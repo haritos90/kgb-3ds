@@ -1,0 +1,26 @@
+part	number	name
+module	6	os
+module	10	gsp
+module	17	fs
+module	26	ndm
+module	27	nwm
+module	28	soc
+module	32	am
+module	39	ac
+module	40	http
+module	46	ssl
+module	47	am
+module	52	nim
+module	61	sd card
+module	65	ps
+summary	0	success
+summary	2	would block
+summary	3	out of resource
+summary	4	not found
+summary	5	invalid state
+summary	6	not supported
+summary	7	invalid argument
+summary	8	invalid argument
+summary	9	canceled
+summary	10	status changed
+summary	11	internal error

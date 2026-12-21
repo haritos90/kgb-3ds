@@ -1,0 +1,14 @@
+[package]
+name = "lang"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Labels and log messages in every language"
+
+[features]
+# A longer, accented copy of English that only the tests draw.
+pseudo = []
+
+[lints]
+workspace = true

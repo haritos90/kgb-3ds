@@ -1,0 +1,177 @@
+//! A paste meeting names its folder holds already.
+
+use server::files::{self as jobs, BESIDE_FROM};
+use server::paths;
+use server::platform::Entry;
+use server::storage::{Change, OnClash};
+use server::undo;
+use ui::Label;
+use ui::model::{Command, Key, Line, Prompt, Tone};
+use ui::screens;
+
+use super::manager::Clipboard;
+use super::prompts::{base, tick};
+use super::{Ask, State};
+use crate::app::App;
+use crate::language;
+
+/// A paste waiting for what its taken names get.
+pub struct Clash {
+    sources: Vec<String>,
+    target: String,
+    is_moving: bool,
+    /// The taken names, as the sources call them.
+    names: Vec<String>,
+    /// The tick: taken names land numbered beside.
+    pub keeps_both: bool,
+    /// The numbered name a lone taken item gets.
+    beside: Option<String>,
+    /// Replaced items go forever, not to the undo space.
+    is_lost: bool,
+}
+
+/// The copy or move of `sources` into `target`.
+fn change(sources: Vec<String>, target: String, is_moving: bool, on_clash: OnClash) -> Change {
+    if is_moving { Change::Move { sources, target, on_clash } } else { Change::Copy { sources, target, on_clash } }
+}
+
+/// Whether `sources` come from `target` itself.
+fn is_home(sources: &[String], target: &str) -> bool {
+    sources.first().is_some_and(|source| paths::is_same(paths::parent(source), target))
+}
+
+/// Names of `sources` that `listed` holds already.
+fn taken(listed: &[Entry], sources: &[String], target: &str, is_moving: bool) -> Vec<String> {
+    // A move onto itself keeps its refusal.
+    if is_moving && is_home(sources, target) {
+        return Vec::new();
+    }
+    let is_listed = |name: &&str| listed.iter().any(|entry| paths::is_same(&entry.name, name));
+    sources.iter().map(|source| paths::name(source)).filter(is_listed).map(str::to_string).collect()
+}
+
+impl Clash {
+    #[cfg(test)]
+    pub(in crate::nav) fn for_hint_test() -> Clash {
+        Clash {
+            sources: vec!["/from/file".into()],
+            target: "/to".into(),
+            is_moving: false,
+            names: vec!["file".into()],
+            keeps_both: false,
+            beside: None,
+            is_lost: false,
+        }
+    }
+
+    /// A copy into the folder it comes from.
+    fn is_home(&self) -> bool {
+        !self.is_moving && is_home(&self.sources, &self.target)
+    }
+
+    /// A move between storages keeps refusing to replace.
+    fn can_replace(&self) -> bool {
+        let crosses = self.is_moving && self.sources.first().is_some_and(|source| jobs::crosses(source, &self.target));
+        !self.is_home() && !crosses
+    }
+
+    /// Whether Y keeps both, numbering the new ones.
+    fn renames(&self) -> bool {
+        self.keeps_both || self.is_home()
+    }
+
+    /// The paste as Y answers it.
+    pub fn confirmed(self) -> Change {
+        let on_clash = if self.renames() { OnClash::Rename } else { OnClash::Replace };
+        change(self.sources, self.target, self.is_moving, on_clash)
+    }
+
+    /// The paste as X answers it: what is there stays.
+    pub fn skipped(self) -> Change {
+        change(self.sources, self.target, self.is_moving, OnClash::Skip)
+    }
+
+    /// B cancels, X skips, Y replaces or keeps both.
+    pub fn prompt(&self) -> Prompt {
+        let names: Vec<&str> = self.names.iter().map(String::as_str).collect();
+        let name = screens::listed(&names, language::locale());
+        if self.is_home() {
+            return self.copy_here(&name);
+        }
+        let title = match names.len() {
+            1 => language::string(Label::PromptNameTaken),
+            many => language::counted(Label::PromptNamesTaken, many),
+        };
+        let line = match () {
+            () if !self.can_replace() => Some(Line::new(language::string(Label::PromptReplaceAcross), Tone::Muted)),
+            () if self.is_lost && !self.keeps_both => {
+                Some(Line::new(language::counted(Label::PromptReplaceLost, names.len()), Tone::Warn))
+            }
+            () => None,
+        };
+        let confirm = match () {
+            () if self.keeps_both => Some(Label::ButtonPaste),
+            () if self.can_replace() => Some(Label::ButtonReplace),
+            () => None,
+        };
+        let beside = self.beside.clone().unwrap_or_default();
+        Prompt {
+            choices: vec![tick(Label::PromptKeepBoth, beside, self.keeps_both)],
+            alternative: Some(Command::new(Key::X, language::string(Label::ButtonSkipExisting))),
+            confirm: confirm.map(|label| Command::new(Key::Y, language::string(label))),
+            is_dangerous: confirm == Some(Label::ButtonReplace) && self.is_lost,
+            ..base(&title, &name, line.into_iter().collect())
+        }
+    }
+
+    /// A copy into its own folder can only keep both.
+    fn copy_here(&self, name: &str) -> Prompt {
+        let line = match &self.beside {
+            Some(beside) => language::fill(Label::PromptCopyNamed, &[beside]),
+            None => language::string(Label::PromptCopiesNumbered),
+        };
+        Prompt {
+            confirm: Some(Command::new(Key::Y, language::string(Label::ButtonPaste))),
+            ..base(language::text(Label::PromptCopyHere), name, vec![Line::new(line, Tone::Muted)])
+        }
+    }
+}
+
+impl State {
+    /// Pastes the clipboard here; taken names ask first.
+    pub(super) fn paste_here(&mut self, app: &App) -> Option<Ask> {
+        let clip = self.manager.clipboard.as_ref()?;
+        let (sources, target, moving) = (clip.paths.clone(), self.dir.clone(), clip.is_moving);
+        let names = taken(self.listed(), &sources, &target, moving);
+        if names.is_empty() {
+            return self.start(app, change(sources, target, moving, OnClash::Fail));
+        }
+        let into = |name: &String| paths::join(&target, name);
+        let is_lost = undo::limit_now(&app.state) == 0 || !names.iter().all(|name| undo::covers(&into(name)));
+        let beside = match names.as_slice() {
+            [name] => self.beside(clip, &into(name)),
+            _ => None,
+        };
+        Some(Ask::Clash(Clash { sources, target, is_moving: moving, names, keeps_both: false, beside, is_lost }))
+    }
+
+    /// The name Keep both gives `path`, as listed here.
+    fn beside(&self, clip: &Clipboard, path: &str) -> Option<String> {
+        let dir = clip
+            .paths
+            .iter()
+            .zip(&clip.is_folder)
+            .find(|(source, _)| paths::is_same(paths::name(source), paths::name(path)))
+            .map_or_else(
+                || self.listed().iter().any(|entry| paths::is_same(&entry.name, paths::name(path)) && entry.is_folder),
+                |(_, &is_folder)| is_folder,
+            );
+        let is_free =
+            |beside: &str| !self.listed().iter().any(|entry| paths::is_same(&entry.name, paths::name(beside)));
+        let beside = paths::free_numbered(path, dir, BESIDE_FROM, is_free)?;
+        Some(paths::name(&beside).to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests;

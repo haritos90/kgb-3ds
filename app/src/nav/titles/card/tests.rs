@@ -1,0 +1,323 @@
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+use server::firm::{Firm, FirmFile, Luma};
+use server::homebrew::games::{GameFolder, Games, Holds, Reading};
+use server::homebrew::{Release, Releases};
+use server::platform::Starts;
+use server::retroarch::System;
+use server::roms::{Rom, RomKind};
+use server::signature::Key as ReleaseKey;
+use server::sources::Sourced;
+use server::titles::families;
+use server::titles::homebrew::HomebrewFile;
+
+use super::*;
+use crate::nav::titles::launch::tests::installed;
+use crate::platform::Platform;
+use crate::tests::{Bench, Fake, answered};
+
+/// A game the table lists, its update and DLC known.
+const GAME: u64 = 0x0004_0000_0007_2A00;
+const UPDATE: u64 = 0x0004_000E_0007_2A00;
+const DLC: u64 = 0x0004_008C_0007_2A00;
+/// A listed DSiWare title, its ID ending in its code.
+const DSIWARE: u64 = 0x0004_8004_4B32_3245;
+/// Listed Virtual Console games: GBA, then Game Boy.
+const GBA: u64 = 0x0004_0000_0007_4800;
+const GAME_BOY: u64 = 0x0004_0000_0004_0A00;
+const SYSTEM: u64 = 0x0004_0010_0002_1800;
+/// IDs the table does not list.
+const APP: u64 = 0x0004_0000_0FFF_FF00;
+const ICON: u64 = 0x0004_0000_0FF4_0001;
+/// makerom's product code, as homebrew carries it.
+const HOMEBREW_CODE: &str = "CTR-P-CTAP";
+const KART_PATH: &str = "/roms/nds/Dash Karts DS (Europe).nds";
+const KART_CODE: &str = "ADKE";
+const KART: &str = "Dash Karts DS";
+/// A launcher's ID, its version file on the card.
+const LAUNCHER: u64 = 0x0004_8004_4C41_554E;
+
+fn title(id: u64, media: Media) -> Title {
+    Title { id, media: Some(media), size: 1, product: HOMEBREW_CODE.into(), ..Title::default() }
+}
+
+/// An icon starting `KART_PATH`; its code is read while there.
+fn icon(is_there: Option<bool>) -> Title {
+    let code = if is_there == Some(true) { KART_CODE } else { "" }.to_string();
+    Title { starts: Some(Arc::new(Starts { path: KART_PATH.into(), is_there, code })), ..title(ICON, Media::Sd) }
+}
+
+fn card_of(titles: Vec<Title>) -> TitleDetail {
+    card_in(titles, None)
+}
+
+/// The card while Luma3DS starts `gba` for GBA-mode titles.
+fn card_in(titles: Vec<Title>, gba: Option<GbaMode>) -> TitleDetail {
+    let family = &families(titles)[0];
+    let (look, news) = (Look::default(), News::default());
+    title_detail(title_offer(family, &look, &news, None, gba), family, &look, DateFormat::default())
+}
+
+fn value(detail: &TitleDetail, attribute: Attribute) -> CellValue {
+    let cell = detail.cells.iter().find(|cell| cell.attribute == attribute);
+    cell.unwrap_or_else(|| panic!("{:?} has no {attribute:?}", detail.card)).value.clone()
+}
+
+fn words(label: Label, tone: Tone) -> CellValue {
+    CellValue::Text(language::string(label), tone)
+}
+
+/// One title of each type, with the card it takes.
+fn every_type() -> Vec<(Vec<Title>, CardType)> {
+    vec![
+        (vec![title(GAME, Media::Sd)], CardType::Game),
+        (vec![title(APP, Media::Sd)], CardType::Homebrew),
+        (vec![title(SYSTEM, Media::Nand)], CardType::System),
+        (vec![title(DSIWARE, Media::Nand)], CardType::Ds),
+        (vec![icon(Some(true))], CardType::Ds),
+        (vec![title(GBA, Media::Sd)], CardType::Gba),
+        (vec![title(GAME_BOY, Media::Sd)], CardType::Older),
+    ]
+}
+
+#[test]
+fn each_type_offers_a_cell_for_every_place_its_row_set_names() {
+    for (titles, card) in every_type() {
+        let detail = card_of(titles);
+        assert_eq!(detail.card, card);
+        let offered: BTreeSet<&str> = detail.cells.iter().map(|cell| cell.attribute.key()).collect();
+        let named: BTreeSet<&str> = card.places().map(|place| place.attribute.key()).collect();
+        assert_eq!(offered, named, "{card:?}");
+    }
+}
+
+#[test]
+fn what_the_app_does_not_read_shows_the_dash() {
+    let gba = card_of(vec![title(GBA, Media::Sd)]);
+    assert_eq!((value(&gba, Attribute::Via), value(&gba, Attribute::Code)), (dash(), dash()));
+    assert_eq!(value(&gba, Attribute::Runs), words(Label::RunsNative, Tone::Plain));
+    let icon = card_of(vec![icon(Some(true))]);
+    assert_eq!(value(&icon, Attribute::Publisher), dash());
+    assert_eq!(value(&icon, Attribute::Via), words(Label::ViaNdsBootstrap, Tone::Plain));
+}
+
+#[test]
+fn a_gba_titles_via_is_what_luma_starts_for_gba_mode() {
+    let via = |gba| value(&card_in(vec![title(GBA, Media::Sd)], gba), Attribute::Via);
+    assert_eq!(via(Some(GbaMode::Nintendo)), words(Label::ViaGbaMode, Tone::Plain));
+    assert_eq!(via(Some(GbaMode::OpenAgbFirm)), words(Label::ViaOpenAgbFirm, Tone::Plain));
+    assert_eq!(via(None), dash());
+    let game = card_in(vec![title(GAME, Media::Sd)], Some(GbaMode::OpenAgbFirm));
+    assert_eq!(value(&game, Attribute::Form), words(Label::FormTitleSd, Tone::Plain));
+    assert!(game.cells.iter().all(|cell| cell.attribute != Attribute::Via), "a 3DS game has no Via");
+}
+
+#[test]
+fn each_type_names_what_it_is_and_how_it_runs() {
+    let older = card_of(vec![title(GAME_BOY, Media::Sd)]);
+    assert_eq!(value(&older, Attribute::Type), words(Label::PlatformGameBoy, Tone::Plain));
+    assert_eq!(value(&older, Attribute::Via), words(Label::TitleTypeVirtualConsole, Tone::Plain));
+    assert_eq!(value(&older, Attribute::Runs), words(Label::RunsEmulated, Tone::Plain));
+    let dsiware = card_of(vec![title(DSIWARE, Media::Nand)]);
+    assert_eq!(value(&dsiware, Attribute::Form), words(Label::FormTitleNand, Tone::Plain));
+    assert_eq!(value(&dsiware, Attribute::Via), words(Label::ViaDsMode, Tone::Plain));
+    assert_eq!(value(&dsiware, Attribute::Code), plain("K22E"));
+    let app = card_of(vec![title(APP, Media::Sd)]);
+    assert_eq!(value(&app, Attribute::Via), words(Label::FlagHomeMenu, Tone::Plain));
+    assert_eq!(value(&app, Attribute::Form), words(Label::FormTitleSd, Tone::Plain));
+    let card = card_of(vec![title(GAME, Media::GameCard)]);
+    assert_eq!(value(&card, Attribute::Type), words(Label::TitleTypeGame, Tone::Plain));
+    assert_eq!(value(&card, Attribute::Form), words(Label::StorageGameCard, Tone::Plain));
+}
+
+#[test]
+fn base_update_and_dlc_show_their_states_with_the_lists_letters() {
+    let letters = |detail: &TitleDetail| -> Vec<Part> {
+        detail.cells.iter().filter_map(|cell| cell.letter.as_ref()).map(|letter| letter.part).collect()
+    };
+    let newest = Title { version: 1040, ..title(UPDATE, Media::Sd) };
+    let counted = Title { items: Some(Items { installed: 3, total: Some(5) }), ..title(DLC, Media::Sd) };
+    let whole = card_of(vec![title(GAME, Media::Sd), newest.clone(), counted]);
+    assert_eq!(value(&whole, Attribute::Base), CellValue::Mark(Part::Whole));
+    assert_eq!(value(&whole, Attribute::Update), CellValue::Text("1.1.0".into(), Tone::Good));
+    assert_eq!(value(&whole, Attribute::Dlc), CellValue::Text("3/5".into(), Tone::Warn));
+    assert_eq!(letters(&whole), [Part::Whole, Part::Whole, Part::Partial]);
+    let older = Title { version: 16, ..title(UPDATE, Media::Sd) };
+    let partial = card_of(vec![title(GAME, Media::Sd), older]);
+    assert_eq!(value(&partial, Attribute::Update), CellValue::Text("0.1.0/1.1.0".into(), Tone::Warn));
+    assert_eq!(value(&partial, Attribute::Dlc), CellValue::Mark(Part::Missing));
+    assert_eq!(letters(&partial), [Part::Whole, Part::Partial, Part::Missing]);
+    let alone = card_of(vec![newest]);
+    assert_eq!(value(&alone, Attribute::Base), words(Label::ValueNotInstalled, Tone::Warn));
+    assert_eq!(value(&alone, Attribute::Type), words(Label::TitleTypeUpdate, Tone::Plain));
+    assert_eq!(letters(&alone), [Part::Missing, Part::Whole, Part::Missing]);
+    let system = card_of(vec![title(SYSTEM, Media::Nand)]);
+    let parts = [Attribute::Base, Attribute::Update, Attribute::Dlc].map(|attribute| value(&system, attribute));
+    // The table lists its update and DLC; neither is installed.
+    assert_eq!(parts, [CellValue::Mark(Part::Whole), CellValue::Mark(Part::Missing), CellValue::Mark(Part::Missing)]);
+    let app = card_of(vec![title(APP, Media::Sd)]);
+    assert!(app.cells.iter().all(|cell| cell.letter.is_none()), "homebrew has no parts");
+}
+
+#[test]
+fn a_dsiware_code_is_its_ids_low_half() {
+    assert_eq!(id_code(DSIWARE), "K22E");
+    assert_eq!(id_code(APP), "");
+}
+
+#[test]
+fn an_icon_shows_its_game_files_code_and_the_dash_once_it_is_gone() {
+    assert_eq!(value(&card_of(vec![icon(Some(true))]), Attribute::Code), plain(KART_CODE));
+    let gone = card_of(vec![icon(Some(false))]);
+    assert_eq!((value(&gone, Attribute::Code), gone.warning.is_some()), (dash(), true));
+}
+
+#[test]
+fn an_icon_whose_game_file_is_gone_carries_the_pill() {
+    let missing = language::string(Label::StateGameFileMissing);
+    assert_eq!(card_of(vec![icon(Some(false))]).warning, Some(missing));
+    assert_eq!(card_of(vec![icon(Some(true))]).warning, None);
+    assert_eq!(card_of(vec![icon(None)]).warning, None);
+}
+
+#[test]
+fn a_game_shows_its_year_and_genres_and_homebrew_none() {
+    let game = card_of(vec![title(GAME, Media::Sd)]);
+    let genres = [Label::GenreAction, Label::GenreAdventure, Label::GenreCommunication].map(language::string);
+    assert_eq!(game.tags[1..], genres);
+    assert_eq!(game.tags[0], time::year(catalog::released(GAME).unwrap()).to_string());
+    assert!(card_of(vec![title(APP, Media::Sd)]).tags.is_empty());
+}
+
+#[test]
+fn a_column_takes_the_widest_value_of_its_types_list() {
+    let date = DateFormat::default();
+    assert_eq!(widest(CardType::Game, Attribute::Form, date), language::string(Label::FormTitleSd));
+    assert_eq!(widest(CardType::Homebrew, Attribute::Via, date), language::string(Label::ViaHbLauncher));
+    assert_eq!(widest(CardType::Ds, Attribute::Type, date), language::string(Label::TitleTypeHomebrew));
+    assert_eq!(widest(CardType::Gba, Attribute::Encryption, date), language::string(Label::EncryptionSeed));
+}
+
+/// The console records play for titles alone.
+const PLAY: [Attribute; 4] = [Attribute::PlayTime, Attribute::ScreenTime, Attribute::Launches, Attribute::Last];
+
+#[test]
+fn a_files_unread_attributes_show_the_dash() {
+    let bench = Bench::on_console("card-files", &answered(), Fake::new(), ReleaseKey([0; 32]));
+    let (frame, titles, news) = (Frame::new(&bench.app, &bench.view), &bench.nav.titles, News::default());
+    let rom = |kind, path: &str| Rom { kind, path: path.into(), code: "AMCE".into(), ..Rom::default() };
+    let ds = titles.rom_card(&frame, &rom(RomKind::Ds, KART_PATH), &[]);
+    let gba = titles.rom_card(&frame, &rom(RomKind::Gba, "/gba/Green Gem.gba"), &[]);
+    let retro = titles.rom_card(&frame, &rom(RomKind::Retro(System::Snes), "/roms/snes/Sky Racer.sfc"), &[]);
+    let firm = Firm::File(FirmFile { path: "/firm/Tool.firm".into(), ..FirmFile::default() });
+    let firm = titles.firm_card(&frame, &firm, &news);
+    let luma = titles.firm_card(&frame, &Firm::Luma(Luma::default()), &news);
+    let file = titles.file_card(&frame, &HomebrewFile::default(), &news);
+    for detail in [&ds, &gba, &retro, &firm, &luma, &file] {
+        let unread = detail
+            .cells
+            .iter()
+            .filter(|cell| PLAY.contains(&cell.attribute) || cell.attribute == Attribute::Encryption);
+        assert!(unread.clone().count() >= 4 && unread.clone().all(|cell| cell.value == dash()), "{:?}", detail.card);
+    }
+    assert_eq!((value(&ds, Attribute::Via), value(&ds, Attribute::Code)), (dash(), plain("AMCE")));
+    assert_eq!(value(&ds, Attribute::Runs), words(Label::RunsNative, Tone::Plain));
+    assert_eq!((value(&gba, Attribute::Via), value(&gba, Attribute::Runs)), (dash(), dash()));
+    assert_eq!((value(&firm, Attribute::Via), value(&firm, Attribute::Version)), (dash(), dash()));
+    assert_eq!((value(&luma, Attribute::Form), value(&luma, Attribute::Via)), (dash(), dash()));
+    assert_eq!((value(&file, Attribute::Version), value(&file, Attribute::Latest)), (dash(), dash()));
+}
+
+/// Launchers whose games column names `kind` folders.
+fn holders(kind: &str) -> Vec<&'static str> {
+    let sources = include_str!("../../../../../tools/homebrew/sources.tsv");
+    let rows = sources.lines().skip(1).map(|line| line.split('\t').collect::<Vec<_>>());
+    let holds = |cells: &Vec<&str>| {
+        cells.get(4).is_some_and(|games| games.split('|').any(|folder| folder.split(':').next() == Some(kind)))
+    };
+    rows.filter(holds).map(|cells| cells[0]).collect()
+}
+
+#[test]
+fn each_kind_of_game_file_has_the_one_launcher_its_via_names() {
+    assert_eq!(holders("gba"), ["open_agb_firm"]);
+    assert_eq!(holders("ds"), ["TWiLight Menu++"]);
+}
+
+/// A launcher keeping `holds` games, its payload on the card.
+fn payload(holds: Holds, file: &str) -> (Release, Firm) {
+    let folder = GameFolder { holds, default: "/gba".into(), reading: None };
+    let games = Games { folders: vec![folder], ..Games::default() };
+    let release = Release { name: "Launcher".into(), files: vec![file.into()], games, ..Release::default() };
+    (release, Firm::File(FirmFile { path: format!("/luma/payloads/{file}"), ..FirmFile::default() }))
+}
+
+#[test]
+fn a_gba_file_runs_natively_through_open_agb_firm_once_it_is_on_the_card() {
+    let mut bench = Bench::on_console("card-gba-file", &answered(), Fake::new(), ReleaseKey([0; 32]));
+    let gba = Rom { kind: RomKind::Gba, path: "/gba/Green Gem.gba".into(), ..Rom::default() };
+    let (release, firm) = payload(Holds::GbaGames, "launcher.firm");
+    bench.nav.titles.cached.releases = Arc::new(Releases { releases: vec![release], ..Releases::default() });
+    let card = |bench: &Bench| bench.nav.titles.rom_card(&Frame::new(&bench.app, &bench.view), &gba, &[]);
+    // In the table, its payload not on the card.
+    assert_eq!((value(&card(&bench), Attribute::Via), value(&card(&bench), Attribute::Runs)), (dash(), dash()));
+    bench.nav.titles.cached.firms = vec![firm];
+    let shown = card(&bench);
+    assert_eq!(value(&shown, Attribute::Via), words(Label::ViaOpenAgbFirm, Tone::Plain));
+    assert_eq!(value(&shown, Attribute::Runs), words(Label::RunsNative, Tone::Plain));
+}
+
+#[test]
+fn a_homebrew_ds_file_says_so_on_the_ds_card() {
+    let bench = Bench::on_console("card-ds-homebrew", &answered(), Fake::new(), ReleaseKey([0; 32]));
+    let homebrew =
+        Rom { kind: RomKind::Ds, is_homebrew: true, path: "/roms/nds/Starfield.nds".into(), ..Rom::default() };
+    let card = bench.nav.titles.rom_card(&Frame::new(&bench.app, &bench.view), &homebrew, &[]);
+    assert_eq!(card.card, CardType::Ds);
+    assert_eq!(value(&card, Attribute::Type), words(Label::TitleTypeHomebrew, Tone::Plain));
+}
+
+#[test]
+fn a_ds_file_names_twlmenu_once_launch_finds_it_installed_else_its_home_icon() {
+    let mut bench = Bench::on_console("card-ds-file", &answered(), Fake::new(), ReleaseKey([0; 32]));
+    let kart = Rom { kind: RomKind::Ds, path: KART_PATH.into(), ..Rom::default() };
+    let via = |bench: &Bench, icons: &[String]| {
+        value(&bench.nav.titles.rom_card(&Frame::new(&bench.app, &bench.view), &kart, icons), Attribute::Via)
+    };
+    let icons = [KART.to_string()];
+    let bootstrap = words(Label::ViaNdsBootstrap, Tone::Plain);
+    assert_eq!((via(&bench, &[]), via(&bench, &icons)), (dash(), bootstrap.clone()));
+    let reading = Reading { file: "/_nds/TWiLightMenu/settings.ini".into(), key: "ROM_FOLDER".into() };
+    let folder = GameFolder { holds: Holds::DsGames, default: "/roms/nds".into(), reading: Some(reading) };
+    let games = Games { folders: vec![folder], ..Games::default() };
+    let launcher = Release { name: "Launcher".into(), ids: vec![LAUNCHER], games, ..Release::default() };
+    bench.nav.titles.cached.releases = Arc::new(Releases { releases: vec![launcher], ..Releases::default() });
+    // Its files alone: Launch refuses, so the card names none.
+    bench.nav.titles.cached.sourced = vec![Sourced { title: LAUNCHER, ..Sourced::default() }];
+    assert_eq!((via(&bench, &[]), via(&bench, &icons)), (dash(), bootstrap));
+    installed(&bench, &[LAUNCHER]);
+    let twlmenu = words(Label::ViaTwlMenu, Tone::Plain);
+    assert_eq!((via(&bench, &[]), via(&bench, &icons)), (twlmenu.clone(), twlmenu));
+}
+
+#[test]
+fn a_retro_game_card_shows_its_core_or_a_dash_and_emulated() {
+    const GAMBATTE: u64 = 0x0004_0000_0BAC_0100;
+    const GEARBOY: u64 = 0x0004_0000_0BAC_D400;
+    let bench = Bench::on_console("card-retro-file", &answered(), Fake::new(), ReleaseKey([0; 32]));
+    let sgb = Rom { kind: RomKind::Retro(System::Gb), path: "/roms/gb/Pocket Hero.sgb".into(), ..Rom::default() };
+    let card = |bench: &Bench| bench.nav.titles.rom_card(&Frame::new(&bench.app, &bench.view), &sgb, &[]);
+    let bare = card(&bench);
+    assert_eq!(bare.card, CardType::Older);
+    assert_eq!(value(&bare, Attribute::Type), words(Label::TitleTypeRetroGame, Tone::Plain));
+    assert_eq!(value(&bare, Attribute::Form), plain("GB file"));
+    assert_eq!(value(&bare, Attribute::Via), dash());
+    assert_eq!(value(&bare, Attribute::Runs), words(Label::RunsEmulated, Tone::Plain));
+    // Gambatte does not open .sgb; Gearboy does.
+    installed(&bench, &[GAMBATTE]);
+    assert_eq!(value(&card(&bench), Attribute::Via), dash());
+    bench.fake.listing().forget();
+    installed(&bench, &[GAMBATTE, GEARBOY]);
+    assert_eq!(value(&card(&bench), Attribute::Via), plain("Gearboy"));
+}

@@ -1,0 +1,242 @@
+"""Tests resumable uploads, tokens, restarts and conflicts in server/web/index/uploads.js under node.
+
+Run: python3 -I -m unittest discover -s tools -p "test_*.py"
+"""
+import json
+import os
+import subprocess
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+WEB = os.path.join(HERE, "..", "server", "web")
+PARTS = [os.path.join(WEB, *part.split("/")) for part in ["numbers.js", "index/base.js", "index/uploads.js"]]
+
+DRIVER = r"""
+const vm = require("node:vm");
+const fs = require("node:fs");
+const [parts, plan] = process.argv.slice(1).map((arg, at) => (at === 0 ? arg.split("\n") : JSON.parse(arg)));
+let now = 0, timers = [], timerId = 0;
+const elements = {}, events = [], notices = [];
+function element(id = "") {
+  return {
+    id, hidden: true, disabled: false, dataset: {}, value: "", innerHTML: "", textContent: "", style: {},
+    classList: { toggle() {}, add() {}, remove() {} },
+    querySelector: () => element(), querySelectorAll: () => [], getBoundingClientRect: () => ({ width: 40 }),
+    setAttribute() {}, replaceChildren() {}, showModal() {}, close() {}, remove() {},
+  };
+}
+const $ = (id) => (elements[id] ||= element(id));
+let putIndex = 0, fetchIndex = 0;
+class FakeXHR {
+  constructor() { this.headers = {}; this.upload = {}; this.status = 0; this.responseText = ""; }
+  open(method, url) { this.method = method; this.url = url; }
+  setRequestHeader(name, value) { this.headers[name.toLowerCase()] = value; }
+  getResponseHeader(name) { return (this.replyHeaders || {})[name.toLowerCase()] || null; }
+  abort() {
+    this.aborted = true;
+    events.push({ kind: "abort", url: this.url, token: this.headers["x-kgb-upload"] || null });
+    if (this.onabort) this.onabort();
+  }
+  send(body) {
+    const step = plan.puts[putIndex++] || { status: 201, body: "" };
+    events.push({
+      kind: "put",
+      url: this.url,
+      range: this.headers["content-range"] || null,
+      token: this.headers["x-kgb-upload"] || null,
+      size: body.size,
+    });
+    if (step.hold) {
+      context.__heldXhr = this;
+      return;
+    }
+    context.setTimeout(() => {
+      if (this.aborted) return;
+      if (step.drop) return void (this.onerror && this.onerror());
+      this.status = step.status;
+      this.responseText = step.body || "";
+      this.replyHeaders = step.headers || {};
+      if (this.onload) this.onload();
+    }, 0);
+  }
+}
+function fakeFetch(url, options = {}) {
+  const method = (options.method || "GET").toUpperCase();
+  const headers = {};
+  for (const [k, v] of Object.entries(options.headers || {})) headers[k.toLowerCase()] = v;
+  events.push({ kind: "fetch", method, url, token: headers["x-kgb-upload"] || null });
+  const step = plan.fetches[fetchIndex++] || { status: 200, body: "{}" };
+  const text = typeof step.body === "string" ? step.body : JSON.stringify(step.body);
+  return Promise.resolve({
+    ok: step.status >= 200 && step.status < 300,
+    status: step.status,
+    text: async () => text,
+    json: async () => JSON.parse(text),
+    clone() { return this; },
+    headers: { get: () => null },
+  });
+}
+const words = (table) => new Proxy({}, { get: (_, key) => (typeof key === "string" ? table(key) : undefined) });
+const context = {
+  T: words((key) => key),
+  F: words((key) => [key, "fix"]),
+  C: words((key) => (key === "api" ? "/:api/" : key === "upload_header" ? "x-kgb-upload" : key === "page_header" ? "x-requested-with" : key === "undo_header" ? "x-undo" : key)),
+  console,
+  location: { host: "192.168.1.20", pathname: "/", replace() {} },
+  document: { body: { appendChild: (n) => n }, styleSheets: [{ insertRule() {} }], getElementById: $, createElement: () => element(), querySelector: () => element(), querySelectorAll: () => [] },
+  matchMedia: () => ({ matches: false }),
+  HTMLInputElement: class {},
+  XMLHttpRequest: FakeXHR,
+  AbortController,
+  performance: { now: () => now },
+  fetch: fakeFetch,
+  addEventListener() {},
+  setTimeout: (fn, ms = 0) => (timers.push({ id: ++timerId, at: now + ms, fn }), timerId),
+  clearTimeout: (id) => (timers = timers.filter((t) => t.id !== id)),
+  notice: (msg) => notices.push(msg),
+  tick() {}, jobsChanged() {}, schedule() {}, relist() {}, offerUndo() {}, poll() {}, restarting() {},
+  warnedInstalls: new Set(), live: (j) => "live:" + j.id, installWarn: () => "", served: () => null, warnInstall() {},
+  types: { install: ".cia,.3dsx", packages: ".cia", archives: "", pictures: "", hint: "" },
+};
+context.window = context;
+vm.createContext(context);
+vm.runInContext(parts.map((p) => fs.readFileSync(p, "utf8")).join("\n"), context);
+const page = (code) => vm.runInContext(code, context);
+page('types = { install: ".cia,.3dsx", packages: ".cia", archives: "", pictures: "", hint: "" }');
+const origNotice = page("notice");
+context.notice = (msg, info, act) => { notices.push(msg); return origNotice(msg, info, act); };
+const settle = async () => { for (let n = 0; n < 30; n++) await new Promise((wake) => setImmediate(wake)); };
+async function advance(ms) {
+  const end = now + ms;
+  for (;;) {
+    await settle();
+    timers.sort((a, b) => a.at - b.at || a.id - b.id);
+    if (!timers.length || timers[0].at > end) break;
+    const t = timers.shift();
+    now = t.at;
+    t.fn();
+  }
+  now = end;
+  await settle();
+}
+function fakeFile(name, size) {
+  return { name, size, slice(start) { return { size: size - start }; } };
+}
+(async () => {
+  for (const action of plan.actions) {
+    if (action.op === "enqueue") {
+      context.__file = fakeFile(action.name, action.size);
+      page(`enqueue(__file, ${JSON.stringify(action.target)}, [], ${!!action.replace}, ${!!action.install})`);
+    } else if (action.op === "cancel") {
+      page(`cancelJob(jobs[${action.index}])`);
+    } else if (action.op === "advance") {
+      await advance(action.ms);
+    }
+    await settle();
+  }
+  await advance(plan.waitMs || 0);
+  const ended = page("ended.map((j) => ({ target: j.target, status: j.status, token: j.token, cause: j.cause || '' }))");
+  console.log(JSON.stringify({ events, ended, notices }));
+})();
+"""
+
+
+def run(plan):
+    done = subprocess.run(
+        ["node", "-e", DRIVER, "\n".join(PARTS), json.dumps(plan)],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+    if done.returncode:
+        raise AssertionError(done.stderr)
+    return json.loads(done.stdout)
+
+
+class WebUploads(unittest.TestCase):
+    def test_resume_sends_one_token_across_drop_probe_and_continuation(self):
+        got = run({
+            "puts": [{"drop": True}, {"status": 201}],
+            "fetches": [{"status": 200, "body": {"received": 400}}],
+            "actions": [{"op": "enqueue", "name": "clip.bin", "target": "/clip.bin", "size": 1000}],
+            "waitMs": 5000,
+        })
+        puts = [e for e in got["events"] if e["kind"] == "put"]
+        fetches = [e for e in got["events"] if e["kind"] == "fetch"]
+        self.assertEqual(len(puts), 2)
+        self.assertEqual(len(fetches), 1)
+        token = puts[0]["token"]
+        self.assertTrue(token)
+        self.assertEqual(fetches[0]["token"], token)
+        self.assertEqual(puts[1]["token"], token)
+        self.assertEqual(puts[0]["range"], "bytes 0-999/1000")
+        self.assertEqual(puts[1]["range"], "bytes 400-999/1000")
+        self.assertEqual(got["ended"][0]["status"], "done")
+
+    def test_restart_after_zero_received_keeps_the_same_token(self):
+        got = run({
+            "puts": [{"status": 416, "body": '{"code":"resume_mismatch"}'}, {"status": 201}],
+            "fetches": [{"status": 200, "body": {"received": 0}}],
+            "actions": [{"op": "enqueue", "name": "note.bin", "target": "/note.bin", "size": 500}],
+            "waitMs": 5000,
+        })
+        puts = [e for e in got["events"] if e["kind"] == "put"]
+        fetches = [e for e in got["events"] if e["kind"] == "fetch"]
+        self.assertEqual(puts[0]["token"], fetches[0]["token"])
+        self.assertEqual(puts[0]["token"], puts[1]["token"])
+        self.assertEqual(puts[1]["range"], "bytes 0-499/500")
+        self.assertEqual(got["ended"][0]["status"], "done")
+
+    def test_conflict_stops_without_retrying_or_deleting_the_other_senders_part(self):
+        got = run({
+            "puts": [{"status": 409, "body": '{"code":"upload_in_progress","error":"upload already in progress","fix":"Wait"}'}],
+            "fetches": [],
+            "actions": [{"op": "enqueue", "name": "clip.bin", "target": "/clip.bin", "size": 1000}],
+            "waitMs": 20000,
+        })
+        self.assertEqual([e["kind"] for e in got["events"]], ["put"])
+        self.assertEqual(got["ended"][0]["status"], "failed")
+        self.assertEqual(len(got["notices"]), 1)
+
+    def test_two_jobs_get_distinct_tokens_and_cancelling_an_unstarted_job_skips_delete(self):
+        got = run({
+            "puts": [{"hold": True}, {"hold": True}],
+            "fetches": [{"status": 204, "body": ""}],
+            "actions": [
+                {"op": "enqueue", "name": "a.bin", "target": "/a.bin", "size": 100},
+                {"op": "enqueue", "name": "b.bin", "target": "/b.bin", "size": 100},
+                {"op": "enqueue", "name": "c.bin", "target": "/c.bin", "size": 100},
+                # Third job is still waiting locally; cancelling sends no DELETE.
+                {"op": "cancel", "index": 2},
+                # First job started; cancelling sends DELETE with its own token.
+                {"op": "cancel", "index": 0},
+            ],
+        })
+        puts = [e for e in got["events"] if e["kind"] == "put"]
+        deletes = [e for e in got["events"] if e["kind"] == "fetch" and e["method"] == "DELETE"]
+        self.assertNotEqual(puts[0]["token"], puts[1]["token"])
+        self.assertEqual(len(deletes), 1)
+        self.assertEqual(deletes[0]["url"], "/:api/part?path=%2Fa.bin")
+        self.assertEqual(deletes[0]["token"], puts[0]["token"])
+
+    def test_install_upload_sends_token_on_put_probe_and_cancel(self):
+        got = run({
+            "puts": [{"drop": True}, {"hold": True}],
+            "fetches": [{"status": 200, "body": {"received": 50}}, {"status": 204, "body": ""}],
+            "actions": [
+                {"op": "enqueue", "name": "game.cia", "target": "/:api/install/game.cia", "size": 200, "install": True},
+                {"op": "advance", "ms": 2000},
+                {"op": "cancel", "index": 0},
+            ],
+        })
+        puts = [e for e in got["events"] if e["kind"] == "put"]
+        fetches = [e for e in got["events"] if e["kind"] == "fetch"]
+        token = puts[0]["token"]
+        self.assertEqual([f["method"] for f in fetches], ["GET", "DELETE"])
+        self.assertEqual([f["token"] for f in fetches], [token, token])
+        self.assertEqual(puts[1]["token"], token)
+
+
+if __name__ == "__main__":
+    unittest.main()

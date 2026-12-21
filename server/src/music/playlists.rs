@@ -1,0 +1,463 @@
+//! Persistent music playlists and the pre-existing Favorites list.
+
+mod format;
+mod inner;
+#[cfg(test)]
+mod tests;
+
+use std::collections::HashSet;
+use std::io;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use super::cache::{Cache as SongCache, Cached};
+use super::queue::Track;
+use crate::card::{self, dirs};
+use crate::lock::LockExt;
+use crate::paths::{self, stem};
+use crate::platform::Fs;
+use crate::storage::PLAYLISTS_FILE;
+use format::{decode, encode};
+use inner::{Inner, Loaded, PendingOp};
+
+/// Stable internal ID for the built-in Favorites playlist.
+pub const FAVORITES_ID: &str = "favorites";
+/// Most playlists kept, including the built-in Favorites list.
+pub const PLAYLISTS_MAX: usize = 64;
+/// Most tracks kept in one playlist.
+pub const TRACKS_MAX: usize = 2_000;
+/// Longest user playlist name in characters.
+pub const NAME_CHARS_MAX: usize = 64;
+/// Longest SD card path stored in a playlist.
+const PATH_BYTES_MAX: usize = 1024;
+/// Largest playlist file read from or written to SD.
+const FILE_BYTES_MAX: u64 = 2 << 20;
+/// Between a song's artist and album in `Track::detail`.
+const JOINER: &str = " · ";
+
+/// One playlist: built-in Favorites or a user-created list.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Playlist {
+    pub id: String,
+    /// User-chosen name; empty for built-in Favorites.
+    pub name: String,
+    pub is_system: bool,
+    pub tracks: Vec<String>,
+}
+
+/// Why a playlist edit was refused.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum PlaylistError {
+    EmptyName,
+    DuplicateName,
+    TooManyPlaylists,
+    TooManyTracks,
+    TooLarge,
+    NotFound,
+    Protected,
+    InvalidPath,
+}
+
+/// Shared playlist store, loaded and saved off the screen thread.
+pub struct Playlists {
+    inner: Mutex<Inner>,
+    write: Mutex<()>,
+    is_loaded: AtomicBool,
+    max_bytes: usize,
+}
+
+impl Default for Playlists {
+    fn default() -> Playlists {
+        Playlists::with_max_bytes(FILE_BYTES_MAX as usize)
+    }
+}
+
+impl Playlists {
+    pub fn with_max_bytes(max_bytes: usize) -> Playlists {
+        Playlists { inner: Mutex::default(), write: Mutex::default(), is_loaded: AtomicBool::new(false), max_bytes }
+    }
+
+    pub fn is_loaded(&self) -> bool {
+        self.is_loaded.load(Ordering::Acquire)
+    }
+
+    pub fn is_dirty(&self) -> bool {
+        self.inner.locked().is_dirty
+    }
+
+    /// Whether unsaved edits await an off-thread flush.
+    pub fn needs_flush(&self) -> bool {
+        let inner = self.inner.locked();
+        inner.is_dirty || !inner.pending.is_empty()
+    }
+
+    /// Monotonic counter bumped on every playlist or favorite change.
+    pub fn revision(&self) -> u64 {
+        self.inner.locked().revision
+    }
+
+    /// Snapshot of all playlists, Favorites pinned first.
+    pub fn snapshot(&self) -> Vec<Playlist> {
+        self.inner.locked().playlists.clone()
+    }
+
+    /// Snapshot of one playlist by ID.
+    pub fn playlist(&self, id: &str) -> Option<Playlist> {
+        self.inner.locked().playlists.iter().find(|list| list.id == id).cloned()
+    }
+
+    /// Number of songs in Favorites.
+    pub fn favorites_count(&self) -> usize {
+        self.inner.locked().favorites.len()
+    }
+
+    /// O(1) FAT32 case-insensitive membership check in Favorites.
+    pub fn is_favorite(&self, path: &str) -> bool {
+        self.inner.locked().favorites.contains(&fold_key(path))
+    }
+
+    /// Toggles `path` in Favorites; returns its new favorited state.
+    pub fn toggle_favorite(&self, path: &str) -> Result<bool, PlaylistError> {
+        if !is_valid_path(path) {
+            return Err(PlaylistError::InvalidPath);
+        }
+        let mut inner = self.inner.locked();
+        let key = fold_key(path);
+        let now_fav = if inner.favorites.contains(&key) {
+            inner.remove_track_raw(FAVORITES_ID, path)?;
+            inner.record_pending(PendingOp::RemoveTrack { id: FAVORITES_ID.to_string(), path: path.to_string() });
+            false
+        } else {
+            inner.add_track_raw(FAVORITES_ID, path, self.max_bytes)?;
+            inner.record_pending(PendingOp::AddTrack { id: FAVORITES_ID.to_string(), path: path.to_string() });
+            true
+        };
+        inner.note_change();
+        Ok(now_fav)
+    }
+
+    /// Creates a new user playlist and returns its stable ID.
+    pub fn create(&self, name: &str, reserved: &[&str]) -> Result<String, PlaylistError> {
+        let cleaned = clean_name(name);
+        if cleaned.is_empty() {
+            return Err(PlaylistError::EmptyName);
+        }
+        let mut inner = self.inner.locked();
+        let id = inner.create_raw(&cleaned, reserved, self.max_bytes)?;
+        inner.record_pending(PendingOp::Create { id: id.clone(), name: cleaned });
+        inner.note_change();
+        Ok(id)
+    }
+
+    /// Renames a user playlist; refuses built-in Favorites.
+    pub fn rename(&self, id: &str, name: &str, reserved: &[&str]) -> Result<(), PlaylistError> {
+        if id == FAVORITES_ID {
+            return Err(PlaylistError::Protected);
+        }
+        let cleaned = clean_name(name);
+        if cleaned.is_empty() {
+            return Err(PlaylistError::EmptyName);
+        }
+        let mut inner = self.inner.locked();
+        if !inner.rename_raw(id, &cleaned, reserved, self.max_bytes)? {
+            return Ok(());
+        }
+        inner.record_pending(PendingOp::Rename { id: id.to_string(), name: cleaned });
+        inner.note_change();
+        Ok(())
+    }
+
+    /// Deletes a user playlist; refuses built-in Favorites.
+    pub fn delete(&self, id: &str) -> Result<(), PlaylistError> {
+        if id == FAVORITES_ID {
+            return Err(PlaylistError::Protected);
+        }
+        let mut inner = self.inner.locked();
+        let before = inner.playlists.len();
+        inner.playlists.retain(|list| list.id != id);
+        if inner.playlists.len() == before {
+            return Err(PlaylistError::NotFound);
+        }
+        inner.record_pending(PendingOp::Delete { id: id.to_string() });
+        inner.note_change();
+        Ok(())
+    }
+
+    /// Whether playlist `id` contains `path` (case-insensitive).
+    pub fn contains(&self, id: &str, path: &str) -> bool {
+        let folded = fold_key(path);
+        let inner = self.inner.locked();
+        if id == FAVORITES_ID {
+            return inner.favorites.contains(&folded);
+        }
+        inner
+            .playlists
+            .iter()
+            .find(|list| list.id == id)
+            .is_some_and(|list| list.tracks.iter().any(|item| fold_key(item) == folded))
+    }
+
+    /// How many user playlists contain `path`.
+    pub fn user_playlists_holding(&self, path: &str) -> usize {
+        let folded = fold_key(path);
+        self.inner
+            .locked()
+            .playlists
+            .iter()
+            .filter(|list| !list.is_system && list.tracks.iter().any(|item| fold_key(item) == folded))
+            .count()
+    }
+
+    /// Adds `path` to playlist `id`; false if already present.
+    pub fn add_track(&self, id: &str, path: &str) -> Result<bool, PlaylistError> {
+        let mut inner = self.inner.locked();
+        let added = inner.add_track_raw(id, path, self.max_bytes)?;
+        if added {
+            inner.record_pending(PendingOp::AddTrack { id: id.to_string(), path: path.to_string() });
+            inner.note_change();
+        }
+        Ok(added)
+    }
+
+    /// Removes `path` from playlist `id`; true if removed.
+    pub fn remove_track(&self, id: &str, path: &str) -> Result<bool, PlaylistError> {
+        let mut inner = self.inner.locked();
+        let removed = inner.remove_track_raw(id, path)?;
+        if removed {
+            inner.record_pending(PendingOp::RemoveTrack { id: id.to_string(), path: path.to_string() });
+            inner.note_change();
+        }
+        Ok(removed)
+    }
+
+    /// Removes track at `index` from playlist `id`; true if removed.
+    pub fn remove_track_at(&self, id: &str, index: usize) -> Result<bool, PlaylistError> {
+        let mut inner = self.inner.locked();
+        let path = inner
+            .playlists
+            .iter()
+            .find(|list| list.id == id)
+            .ok_or(PlaylistError::NotFound)?
+            .tracks
+            .get(index)
+            .cloned();
+        let Some(path) = path else { return Ok(false) };
+        let removed = inner.remove_track_raw(id, &path)?;
+        if removed {
+            inner.record_pending(PendingOp::RemoveTrack { id: id.to_string(), path });
+            inner.note_change();
+        }
+        Ok(removed)
+    }
+
+    /// Toggles `path` in playlist `id`; returns new membership state.
+    pub fn toggle_track(&self, id: &str, path: &str) -> Result<bool, PlaylistError> {
+        if id == FAVORITES_ID {
+            return self.toggle_favorite(path);
+        }
+        if !is_valid_path(path) {
+            return Err(PlaylistError::InvalidPath);
+        }
+        let mut inner = self.inner.locked();
+        let folded = fold_key(path);
+        let has = inner
+            .playlists
+            .iter()
+            .find(|list| list.id == id)
+            .ok_or(PlaylistError::NotFound)?
+            .tracks
+            .iter()
+            .any(|item| fold_key(item) == folded);
+        let now_in = if has {
+            inner.remove_track_raw(id, path)?;
+            inner.record_pending(PendingOp::RemoveTrack { id: id.to_string(), path: path.to_string() });
+            false
+        } else {
+            inner.add_track_raw(id, path, self.max_bytes)?;
+            inner.record_pending(PendingOp::AddTrack { id: id.to_string(), path: path.to_string() });
+            true
+        };
+        inner.note_change();
+        Ok(now_in)
+    }
+
+    /// Moves a track from `from` to `to` within playlist `id`.
+    pub fn move_track(&self, id: &str, from: usize, to: usize) -> Result<bool, PlaylistError> {
+        let mut inner = self.inner.locked();
+        let moved = inner.move_track_raw(id, from, to)?;
+        if moved {
+            inner.record_pending(PendingOp::MoveTrack { id: id.to_string(), from, to });
+            inner.note_change();
+        }
+        Ok(moved)
+    }
+
+    /// Remaps exact and nested paths across every playlist.
+    pub fn remap_prefix(&self, from: &str, to: &str) -> usize {
+        let mut inner = self.inner.locked();
+        let changed = inner.remap_prefix_raw(from, to);
+        if changed > 0 {
+            inner.note_change();
+        }
+        if !inner.is_loaded && !from.trim_end_matches('/').is_empty() && is_valid_path(to) && from != to {
+            inner.record_pending(PendingOp::RemapPrefix { from: from.to_string(), to: to.to_string() });
+        }
+        changed
+    }
+
+    /// Removes exact and nested paths across every playlist.
+    pub fn remove_path_or_prefix(&self, path: &str) -> usize {
+        let mut inner = self.inner.locked();
+        let removed = inner.remove_path_or_prefix_raw(path);
+        if removed > 0 {
+            inner.note_change();
+        }
+        if !inner.is_loaded && !path.trim_end_matches('/').is_empty() {
+            inner.record_pending(PendingOp::RemovePathOrPrefix { path: path.to_string() });
+        }
+        removed
+    }
+
+    /// Removes tracks from playlist `id` absent according to `exists`.
+    pub fn prune_missing(&self, id: &str, mut exists: impl FnMut(&str) -> bool) -> usize {
+        let tracks = {
+            let inner = self.inner.locked();
+            let Some(list) = inner.playlists.iter().find(|list| list.id == id) else { return 0 };
+            list.tracks.clone()
+        };
+        let missing: Vec<String> = tracks.into_iter().filter(|path| !exists(path)).collect();
+        if missing.is_empty() {
+            return 0;
+        }
+        let missing_keys: HashSet<String> = missing.iter().map(|path| fold_key(path)).collect();
+        let mut inner = self.inner.locked();
+        let Some(list) = inner.find_mut(id) else { return 0 };
+        let is_fav = list.is_system;
+        let before = list.tracks.len();
+        list.tracks.retain(|track| !missing_keys.contains(&fold_key(track)));
+        let removed = before - list.tracks.len();
+        if removed > 0 {
+            if is_fav {
+                inner.rebuild_favorites();
+            }
+            for path in missing {
+                inner.record_pending(PendingOp::RemoveTrack { id: id.to_string(), path });
+            }
+            inner.note_change();
+        }
+        removed
+    }
+
+    /// Loads from card; corrupt rebuilds, transient errors keep disk.
+    pub fn load(&self, fs: &dyn Fs) {
+        if self.is_loaded.load(Ordering::Acquire) {
+            return;
+        }
+        let loaded = match card::read_capped(fs, PLAYLISTS_FILE, self.max_bytes as u64) {
+            Ok(bytes) => decode(&bytes).map_or(Loaded::Rebuild, Loaded::List),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Loaded::Missing,
+            Err(error) if matches!(error.kind(), io::ErrorKind::FileTooLarge | io::ErrorKind::InvalidData) => {
+                Loaded::Rebuild
+            }
+            Err(_) => Loaded::Failed,
+        };
+        if matches!(loaded, Loaded::Failed) {
+            return;
+        }
+        let mut inner = self.inner.locked();
+        if inner.is_loaded {
+            return;
+        }
+        inner.is_loaded = true;
+        self.is_loaded.store(true, Ordering::Release);
+        let pending = std::mem::take(&mut inner.pending);
+        match loaded {
+            Loaded::Missing | Loaded::Failed => {
+                inner.ensure_favorites();
+                inner.sync_next_id();
+            }
+            Loaded::Rebuild => {
+                inner.ensure_favorites();
+                inner.sync_next_id();
+                inner.note_change();
+            }
+            Loaded::List(list) => {
+                inner.playlists = list;
+                inner.ensure_favorites();
+                inner.sync_next_id();
+                if pending.is_empty() {
+                    inner.revision += 1;
+                } else if inner.replay(pending, self.max_bytes) {
+                    inner.note_change();
+                } else {
+                    inner.revision += 1;
+                }
+            }
+        }
+    }
+
+    /// Writes atomically when loaded and dirty; false otherwise.
+    pub fn save(&self, fs: &dyn Fs) -> io::Result<bool> {
+        let _writing = self.write.locked();
+        let (generation, snapshot) = {
+            let inner = self.inner.locked();
+            if !inner.is_loaded || !inner.is_dirty {
+                return Ok(false);
+            }
+            (inner.generation, inner.playlists.clone())
+        };
+        let text = encode(&snapshot, self.max_bytes);
+        card::ensure_dirs(fs, dirs::APP)?;
+        card::write_whole(fs, PLAYLISTS_FILE, text.as_bytes())?;
+        let mut inner = self.inner.locked();
+        if inner.generation == generation {
+            inner.is_dirty = false;
+        }
+        Ok(true)
+    }
+
+    /// Retries deferred load if needed, then saves when dirty.
+    pub fn flush(&self, fs: &dyn Fs) -> io::Result<bool> {
+        let needs_load = {
+            let inner = self.inner.locked();
+            !inner.is_loaded && (inner.is_dirty || !inner.pending.is_empty())
+        };
+        if needs_load {
+            self.load(fs);
+        }
+        self.save(fs)
+    }
+
+    /// Saves when loaded and dirty, ignoring card errors.
+    pub fn save_quiet(&self, fs: &dyn Fs) {
+        if self.save(fs).is_err() {}
+    }
+}
+
+/// Hydrates a playlist track from `cache` with zero SD I/O.
+pub fn hydrate_track(path: &str, cache: &SongCache) -> Track {
+    let name = paths::name(path);
+    if let Some(Cached::Song { tags, format }) = cache.peek(path) {
+        let title = if tags.title.is_empty() { stem(name).to_string() } else { tags.title };
+        let detail =
+            [tags.artist, tags.album].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(JOINER);
+        return Track { path: path.to_string(), title, detail, millis: format.millis() };
+    }
+    Track { path: path.to_string(), title: stem(name).to_string(), detail: String::new(), millis: None }
+}
+
+/// Case-folded key matching FAT32 path comparison.
+pub(super) fn fold_key(text: &str) -> String {
+    paths::folded(text).collect()
+}
+
+/// Whether `path` is valid and short enough to persist.
+pub(super) fn is_valid_path(path: &str) -> bool {
+    path.starts_with('/') && path.len() <= PATH_BYTES_MAX && !path.contains('\0')
+}
+
+/// Strips control characters, trims whitespace, and caps length.
+pub(super) fn clean_name(text: &str) -> String {
+    let filtered: String = text.chars().filter(|&letter| !letter.is_control() && letter != '\u{FEFF}').collect();
+    filtered.trim().chars().take(NAME_CHARS_MAX).collect()
+}

@@ -1,0 +1,306 @@
+//! The prompts the Files tab raises.
+
+use server::archive::{Contents, Refusal};
+use server::failure::{Failure, Fault};
+use server::files::Weight;
+use server::loader::{Flaw, Unfit};
+use server::paths;
+use server::retroarch::{Core, System};
+use server::storage::Unpack;
+use server::text::edit::{EDIT_CAP_BYTES, NotOpened, Refusal as EditRefusal};
+use server::titles::dsiware;
+use ui::Label;
+use ui::lang::capitalized;
+use ui::model::{Choice, Command, Key, Line, Prompt, Tone};
+use ui::picture::PictureError;
+use ui::screens;
+
+use super::card::CardAction;
+use super::counting::SaveHint;
+use super::kinds;
+use super::panel::fact;
+
+use crate::language;
+
+const MEBIBYTE: u64 = 1 << 20;
+
+/// Why an item cannot be acted on; one button.
+pub enum Blocked {
+    Repack(Refusal),
+    Picture(PictureError),
+    /// The card would not give the file.
+    Unreadable,
+    /// The file is no Luma3DS crash dump.
+    NotCrashDump,
+    /// Why the archive cannot be read.
+    Archive(Fault),
+    /// Why a cartridge image does not convert.
+    Image(Failure),
+    /// Why the card's game cannot be used for the action.
+    Card(CardAction, Failure),
+    /// Why a typed folder is refused.
+    Folder(Failure),
+    /// Why the installer refused a package.
+    Install(Failure),
+    /// Why a `.3dsx` cannot be launched.
+    Launch(Unfit),
+    /// No core of the system is installed; this one fits.
+    Core(System, Option<Core>),
+    /// The system's installed cores take no file of this ending.
+    Ending(System, &'static str, Option<Core>),
+    /// Why the camera read no code.
+    Scan(Failure),
+    /// Why a text file is not opened for editing.
+    Edit(NotOpened),
+}
+
+pub(super) fn tick(label: Label, value: String, is_on: bool) -> Choice {
+    Choice { label: language::string(label), value, tone: Tone::Plain, is_on, is_enabled: true, key: None }
+}
+
+/// A prompt without facts, ticks or confirm button.
+pub(in crate::nav) fn base(title: &str, name: &str, lines: Vec<Line>) -> Prompt {
+    Prompt {
+        title_warning: None,
+        subtitle: String::new(),
+        title: title.into(),
+        name: name.into(),
+        lines,
+        cancel: Command::new(Key::B, language::string(Label::ButtonCancel)),
+        facts: Vec::new(),
+        choices: Vec::new(),
+        cursor: 0,
+        alternative: None,
+        icon: None,
+        confirm: None,
+        is_dangerous: false,
+        hint: String::new(),
+    }
+}
+
+/// Whole mebibytes, such as "64 MB".
+fn rounded(bytes: u64) -> String {
+    if bytes.is_multiple_of(MEBIBYTE) {
+        language::fill(Label::SizeMegabytes, &[&language::count(bytes / MEBIBYTE)])
+    } else {
+        language::size(bytes)
+    }
+}
+
+/// The line for packages that need a seed, of `chosen`.
+fn seed_line(seeded: usize, chosen: usize) -> Option<Line> {
+    let text = match seeded {
+        0 => return None,
+        _ if chosen == 1 => language::string(Label::PromptNeedsSeed),
+        many => language::counted(Label::PromptNeedsSeedMany, many),
+    };
+    Some(Line::new(text, Tone::Warn))
+}
+
+/// The line describing how save data is handled on reinstall.
+fn save_line(save: SaveHint) -> Option<Line> {
+    let label = match save {
+        SaveHint::None => return None,
+        SaveHint::Kept => Label::PromptSaveKept,
+        SaveHint::ReinstallKept => Label::PromptReinstallSaveKept,
+        SaveHint::BackedUp => Label::PromptSaveBackedUp,
+        SaveHint::ReinstallBackedUp => Label::PromptReinstallSaveBackedUp,
+    };
+    Some(Line::new(language::string(label), Tone::Plain))
+}
+
+/// The tick flips with SELECT or a tap; A installs.
+pub fn install(
+    paths: &[String],
+    deletes_source: bool,
+    (charge, older, seeded): (Option<u8>, Option<&str>, usize),
+    skipped: &[String],
+    dsiware: Option<dsiware::Count>,
+    save: SaveHint,
+) -> Prompt {
+    let names: Vec<&str> = paths.iter().map(|path| paths::name(path)).collect();
+    let title = match (names.len(), older.is_some()) {
+        (1, false) => language::string(Label::PromptInstallOne),
+        (1, true) => language::string(Label::PromptInstallOneOlder),
+        (many, false) => language::counted(Label::PromptInstallMany, many),
+        (many, true) => language::fill(Label::PromptInstallManyOlder, &[&language::count(many as u64)]),
+    };
+    let battery =
+        charge.map(|charge| Line::new(language::fill(Label::PromptBattery, &[&charge.to_string()]), Tone::Warn));
+    let left = match skipped {
+        [] => None,
+        [one] => Some(language::fill(Label::PromptSkippedOne, &[one])),
+        many => Some(language::counted(Label::PromptSkippedMany, many.len())),
+    };
+    let older_line = older.map(|line| Line::new(line.to_string(), Tone::Plain));
+    let save = save_line(save);
+    let warning = dsiware
+        .filter(|count| count.needs_warning())
+        .map(|_| Line::new(language::string(Label::PromptDsiwareLimit), Tone::Warn));
+    let seed = seed_line(seeded, names.len());
+    let left = left.map(|line| Line::new(line, Tone::Muted));
+    let lines = older_line.into_iter().chain(save).chain(warning).chain(seed).chain(battery).chain(left).collect();
+    let facts = dsiware
+        .map(|count| {
+            let now = language::count(count.now as u64);
+            let limit = language::count(dsiware::HOME_MENU_LIMIT as u64);
+            fact(Label::TitleTypeDsiware, language::fill(Label::AmountOf, &[&now, &limit]), Tone::Plain)
+        })
+        .into_iter()
+        .collect();
+    let confirm = if older.is_some() { Label::ButtonInstallOlder } else { Label::ButtonInstall };
+    Prompt {
+        title_warning: older.map(|_| language::string(Label::PromptWithDowngrade)),
+        facts,
+        choices: vec![tick(Label::PromptDeleteAfterInstall, String::new(), deletes_source)],
+        alternative: Some(Command::new(Key::Select, language::string(Label::ButtonSelect))),
+        confirm: Some(Command::new(Key::A, language::string(confirm))),
+        ..base(&title, &screens::listed(&names, language::locale()), lines)
+    }
+}
+
+/// The ticks pick the folder and whether the archive stays.
+pub fn extract(path: &str, contents: Option<Contents>, free: Option<u64>, how: Unpack) -> Prompt {
+    let found = |contents: Contents| {
+        let files = kinds::files(contents.files);
+        [
+            fact(Label::FactContains, files, Tone::Plain),
+            fact(Label::FactUnpacked, language::size(contents.bytes), Tone::Plain),
+        ]
+    };
+    let room = free.map(|free| fact(Label::FactFreeAfter, language::size(free), Tone::Plain));
+    let folder = paths::name(&Unpack::target(path)).to_string();
+    let choices = vec![
+        tick(Label::PromptIntoFolder, folder, how.is_into_folder),
+        tick(Label::PromptDeleteArchive, String::new(), how.deletes_after),
+    ];
+    Prompt {
+        facts: contents.map(found).into_iter().flatten().chain(room).collect(),
+        choices,
+        alternative: Some(Command::new(Key::Select, language::string(Label::ButtonSelect))),
+        confirm: Some(Command::new(Key::A, language::string(Label::ButtonExtract))),
+        ..base(language::text(Label::PromptExtractTitle), paths::name(path), Vec::new())
+    }
+}
+
+/// Before any long job: Y in background, X on screen.
+fn long(name: &str, size: String) -> Prompt {
+    Prompt {
+        subtitle: language::string(Label::PromptLongSubtitle),
+        alternative: Some(Command::new(Key::X, language::string(Label::ButtonWait))),
+        confirm: Some(Command::new(Key::Y, language::string(Label::ButtonYes))),
+        ..base(language::text(Label::PromptLongTitle), name, vec![Line::new(size, Tone::Muted)])
+    }
+}
+
+/// The long-job prompt for a delete.
+pub fn delete_long(paths: &[String], weight: Weight) -> Prompt {
+    let names: Vec<&str> = paths.iter().map(|path| paths::name(path)).collect();
+    let size = match weight.bytes {
+        0 => kinds::items(weight.items),
+        bytes => language::fill(Label::PromptFrees, &[&language::size(bytes)]),
+    };
+    long(&screens::listed(&names, language::locale()), size)
+}
+
+/// A folder by A, a file by X; named next.
+pub fn new_item(folder: &str) -> Prompt {
+    Prompt {
+        alternative: Some(Command::new(Key::X, language::string(Label::ButtonFile))),
+        confirm: Some(Command::new(Key::A, language::string(Label::ButtonFolder))),
+        ..base(language::text(Label::PromptNewTitle), "", vec![Line::new(folder.to_string(), Tone::Muted)])
+    }
+}
+
+/// The cause of `failure` and the way out.
+fn failed(failure: Failure) -> Vec<Line> {
+    let cause = Line::new(capitalized(language::text(failure.message_label())), Tone::Plain);
+    vec![cause, Line::new(capitalized(language::text(failure.fix_label())), Tone::Muted)]
+}
+
+/// Why an image does not convert; how to decrypt one.
+fn image_lines(failure: Failure) -> Vec<Line> {
+    let steps = (failure == Failure::ImageEncrypted)
+        .then(|| Line::new(language::string(Label::PromptDecryptSteps), Tone::Muted));
+    failed(failure).into_iter().chain(steps).collect()
+}
+
+/// A broken `.3dsx`, then the check it failed.
+fn broken_lines(flaw: Flaw) -> Vec<Line> {
+    let words = language::string(flaw.words());
+    let error = language::fill(Label::PromptBrokenLine, &[flaw.code(), &words]);
+    vec![Line::new(language::string(Label::PromptBrokenHomebrew), Tone::Plain), Line::new(error, Tone::Bad)]
+}
+
+/// What no installed core takes, and a core that would.
+fn no_core(missing: String, core: Option<Core>) -> Vec<Line> {
+    let core = core.map_or("", |core| core.name);
+    vec![Line::new(missing, Tone::Plain), Line::new(language::fill(Label::PromptCoreMissingFix, &[core]), Tone::Muted)]
+}
+
+pub fn blocked(name: &str, why: &Blocked) -> Prompt {
+    let plain = |line: Label| vec![Line::new(language::string(line), Tone::Plain)];
+    let back = Command::new(Key::B, language::string(Label::ButtonBack));
+    let (title, facts, lines) = match why {
+        Blocked::Repack(Refusal::SmallerDictionary { dictionary, advised }) => {
+            let facts = vec![
+                fact(Label::FactDictionarySize, rounded(*dictionary), Tone::Bad),
+                fact(Label::FactFitsConsole, language::fill(Label::ValueOrLess, &[&rounded(*advised)]), Tone::Plain),
+            ];
+            (language::text(Label::PromptRepackTitle), facts, plain(Label::PromptRepackSmaller))
+        }
+        Blocked::Repack(Refusal::AnotherFormat { size, advised }) => {
+            let facts = vec![
+                fact(Label::FactArchiveSize, rounded(*size), Tone::Bad),
+                fact(Label::FactFitsConsole, language::fill(Label::ValueOrLess, &[&rounded(*advised)]), Tone::Plain),
+            ];
+            (language::text(Label::PromptRepackTitle), facts, plain(Label::PromptRepackZip))
+        }
+        Blocked::Picture(error) => (language::text(error.label()), Vec::new(), Vec::new()),
+        Blocked::Unreadable => (language::text(Label::PromptCannotRead), Vec::new(), Vec::new()),
+        Blocked::NotCrashDump => (language::text(Label::PromptNotCrashDump), Vec::new(), Vec::new()),
+        Blocked::Archive(fault) => (language::text(Label::PromptCannotExtract), Vec::new(), failed(fault.failure)),
+        Blocked::Image(failure) => (language::text(Label::PromptCannotConvert), Vec::new(), image_lines(*failure)),
+        Blocked::Card(action, failure) => {
+            let title = match action {
+                CardAction::Install => Label::PromptCannotInstall,
+                CardAction::Save => Label::PromptCannotSave,
+                CardAction::Convert => Label::PromptCannotConvert,
+            };
+            (language::text(title), Vec::new(), failed(*failure))
+        }
+        Blocked::Folder(failure) => (language::text(Label::PromptCannotUseFolder), Vec::new(), failed(*failure)),
+        Blocked::Install(failure) => (language::text(Label::PromptCannotInstall), Vec::new(), failed(*failure)),
+        Blocked::Launch(Unfit::Broken(broken)) => {
+            (language::text(Label::PromptCannotLaunch), Vec::new(), broken_lines(broken.flaw))
+        }
+        Blocked::Launch(Unfit::Failure(failure)) => {
+            (language::text(Label::PromptCannotLaunch), Vec::new(), failed(*failure))
+        }
+        Blocked::Core(system, core) => {
+            let missing = language::fill(Label::PromptCoreMissing, &[language::text(system.name())]);
+            (language::text(Label::PromptCannotLaunch), Vec::new(), no_core(missing, *core))
+        }
+        Blocked::Ending(system, ending, core) => {
+            let missing = language::fill(Label::PromptCoreEndingMissing, &[language::text(system.name()), ending]);
+            (language::text(Label::PromptCannotLaunch), Vec::new(), no_core(missing, *core))
+        }
+        Blocked::Scan(failure) => (language::text(Label::PromptCannotScan), Vec::new(), failed(*failure)),
+        Blocked::Edit(NotOpened::Refused(refusal)) => {
+            let cause = match refusal {
+                EditRefusal::TooLarge => language::fill(refusal.cause(), &[&language::size(EDIT_CAP_BYTES)]),
+                other => language::string(other.cause()),
+            };
+            let way_out = refusal.way_out().map(|way| Line::new(language::string(way), Tone::Muted));
+            let lines = [Line::new(cause, Tone::Plain)].into_iter().chain(way_out).collect();
+            (language::text(Label::PromptCannotEdit), Vec::new(), lines)
+        }
+        Blocked::Edit(NotOpened::Failed(fault)) => {
+            (language::text(Label::PromptCannotEdit), Vec::new(), failed(fault.failure))
+        }
+    };
+    Prompt { facts, cancel: back, ..base(title, name, lines) }
+}
+
+#[cfg(test)]
+mod tests;

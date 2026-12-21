@@ -1,0 +1,20 @@
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-large-stack-frames-in-tests = true
+allow-panic-in-tests = true
+allow-print-in-tests = true
+stack-size-threshold = 8192
+array-size-threshold = 4096
+future-size-threshold = 4096
+pass-by-value-size-limit = 256
+enum-variant-size-threshold = 256
+too-many-lines-threshold = 100
+min-ident-chars-threshold = 1
+allowed-idents-below-min-chars = ["x", "y", "w", "h", "i", "n"]
+disallowed-methods = [
+    { path = "std::thread::spawn", reason = "console threads need bounded stacks via Worker" },
+    { path = "std::thread::Builder::spawn", reason = "console threads need bounded stacks via Worker" },
+    { path = "std::thread::Scope::spawn", reason = "console threads need bounded stacks via Worker" },
+    { path = "std::thread::Builder::spawn_scoped", reason = "console threads need bounded stacks via Worker" },
+    { path = "std::net::ToSocketAddrs::to_socket_addrs", reason = "blocking DNS lookup is unsupported on console" },
+]

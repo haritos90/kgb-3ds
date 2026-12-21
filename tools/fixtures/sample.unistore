@@ -1,0 +1,97 @@
+{
+  "storeContent": [
+    {
+      "Checkpoint.3dsx": {
+        "script": [{"file": "https://example.invalid/Checkpoint.3dsx", "output": "%3DSX%/Checkpoint.3dsx", "type": "downloadFile"}],
+        "size": "2.1 MiB"
+      },
+      "info": {
+        "author": "Bernardo Giordano, FlagBrew",
+        "category": ["utility", "save-tool"],
+        "console": ["3DS"],
+        "description": "Fast and simple save manager.\nWith \"quotes\" and \\ backslashes.",
+        "icon_index": 12,
+        "installed_files": ["%3DSX%/Checkpoint.3dsx", "%3DSX%/Checkpoint.cia", "/3ds/Checkpoint/config.json"],
+        "last_updated": "2026-10-13 at 21:43 (UTC)",
+        "screenshots": [{"description": "Main", "url": "https://example.invalid/1.png"}, {"url": "x", "nested": {"deep": [[1, 2], {"a": null}]}}],
+        "stars": 41,
+        "title": "Checkpoint",
+        "title_ids": [773632],
+        "version": "v5.3.0"
+      }
+    },
+    {
+      "info": {
+        "console": ["3DS", "NDS"],
+        "installed_files": ["%NDS%/PixelDoodle.nds", "%3DSX%/Snake2DS/", "/boot.3dsx", "%3DSX%/Multi-Pastéis.3DSX", "%3DSX%/.3dsx"],
+        "last_updated": "2026-09-07 at 18:35 (UTC)",
+        "title": "Multi-Pastéis \"Framework\" 😀",
+        "title_ids": [18331, "18332", -4, 1.5, 4294967296, 4294967295],
+        "version": "v2.0\tbeta"
+      },
+      "Multi.3dsx": {"script": []}
+    },
+    {
+      "info": {
+        "console": ["NDS"],
+        "installed_files": ["%NDS%/scratch-ds.nds"],
+        "last_updated": "2026-01-01 at 10:00 (UTC)",
+        "title": "Scratch DS",
+        "title_ids": [],
+        "version": "1.0"
+      }
+    },
+    {
+      "info": {
+        "console": ["3ds"],
+        "title": "Żappka3DS"
+      }
+    },
+    {
+      "info": {
+        "console": ["3DS"],
+        "last_updated": "",
+        "title": 42,
+        "title_ids": "none",
+        "installed_files": null,
+        "version": ["not", "text"]
+      }
+    },
+    {
+      "info": {
+        "console": ["3DS"],
+        "last_updated": "soon at 12:00",
+        "title": "Odd date",
+        "version": "1"
+      }
+    },
+    {
+      "info": {
+        "console": ["3DS"],
+        "last_updated": "2026-13-40 at 00:00 (UTC)",
+        "title": "Bad month"
+      }
+    },
+    {
+      "info": {
+        "title": "No console",
+        "version": "9"
+      }
+    },
+    {
+      "nothing": "here"
+    },
+    "not an entry",
+    {
+      "info": "not an object"
+    }
+  ],
+  "storeInfo": {
+    "author": "Universal-Team",
+    "file": "universal-db.unistore",
+    "revision": 1234,
+    "sheet": ["universal-db.t3x"],
+    "title": "Universal-DB",
+    "version": 4
+  }
+}

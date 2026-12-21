@@ -1,0 +1,166 @@
+use std::io;
+use std::sync::Arc;
+use std::time::Duration;
+
+use super::*;
+use crate::failure::Failure;
+use crate::music::queue::Track;
+use crate::music::tests::{Fake, card, put, wav};
+
+#[test]
+fn a_turn_applies_commands_and_shows_the_result() {
+    let fs = card("link-turn");
+    put(&fs, "/music/a.wav", &wav(&vec![7; 8000], 8000, 1, &[]));
+    let tracks: Arc<[Track]> =
+        Arc::new([Track { path: "/music/a.wav".into(), title: "a".into(), detail: String::new(), millis: None }]);
+    let (link, mut player, mut out) = (Link::default(), Player::new(), Fake::default());
+    assert_eq!(link.view(), View::default());
+    link.send(Command::Play { tracks, first: 0, seed: 1, start_ms: 0 });
+    assert!(link.turn(&mut player, &fs, &mut out));
+    assert_eq!(link.view().status, Status::Playing);
+    assert!(out.queued() > 0);
+    link.send(Command::Toggle);
+    link.send(Command::Toggle);
+    link.send(Command::Toggle);
+    assert!(link.turn(&mut player, &fs, &mut out));
+    assert_eq!(link.view().status, Status::Paused(super::super::player::Hold::Asked));
+    put(&fs, "/music/a.wav", b"gone");
+    link.send(Command::Stop);
+    link.quit();
+    assert!(!link.turn(&mut player, &fs, &mut out));
+    assert!(!link.view().is_live());
+    assert!(link.take_events().is_empty());
+}
+
+#[test]
+fn failures_reach_the_screens_side() {
+    let fs = card("link-events");
+    let tracks: Arc<[Track]> =
+        Arc::new([Track { path: "/music/none.mp3".into(), title: "none".into(), detail: String::new(), millis: None }]);
+    let (link, mut player, mut out) = (Link::default(), Player::new(), Fake::default());
+    link.send(Command::Play { tracks, first: 0, seed: 1, start_ms: 0 });
+    link.turn(&mut player, &fs, &mut out);
+    let events = link.take_events();
+    assert!(matches!(events.as_slice(), [Event::Failed { path, .. }] if path == "/music/none.mp3"));
+    assert_eq!(link.view().status, Status::Stopped);
+}
+
+/// Long enough for a thread that is not stuck.
+const WAIT: Duration = Duration::from_secs(5);
+
+#[test]
+fn a_thread_settles_each_command_and_closes_its_output() {
+    let fs = Arc::new(card("link-thread"));
+    put(&fs, "/music/a.wav", &wav(&vec![7; 8000], 8000, 1, &[]));
+    let tracks: Arc<[Track]> =
+        Arc::new([Track { path: "/music/a.wav".into(), title: "a".into(), detail: String::new(), millis: None }]);
+    let link = Arc::new(Link::default());
+    let (sound, songs) = (link.clone(), fs.clone());
+    #[expect(clippy::disallowed_methods, reason = "host test runs player loop on helper thread")]
+    let thread = std::thread::spawn(move || sound.run(songs.as_ref(), Box::new(Fake::default())));
+    link.send(Command::Play { tracks, first: 0, seed: 1, start_ms: 0 });
+    assert!(link.settle(WAIT));
+    assert_eq!(link.view().status, Status::Playing);
+    link.send(Command::Toggle);
+    assert!(link.settle(WAIT));
+    assert_eq!(link.view().status, Status::Paused(super::super::player::Hold::Asked));
+    link.quit();
+    assert!(link.wait_done(WAIT));
+    thread.join().unwrap();
+    assert!(link.refusal().is_none());
+}
+
+#[test]
+fn a_refused_start_ends_the_link_with_its_cause() {
+    let link = Link::default();
+    assert!(link.ended().is_none());
+    link.send(Command::Toggle);
+    link.refuse(&Failure::SoundFirmwareMissing.io(io::ErrorKind::NotFound));
+    assert!(link.wait_done(Duration::ZERO));
+    assert!(!link.settle(Duration::ZERO), "nothing applies the command");
+    assert_eq!(link.refusal().map(|fault| fault.failure), Some(Failure::SoundFirmwareMissing));
+    assert_eq!(link.ended().flatten().map(|fault| fault.failure), Some(Failure::SoundFirmwareMissing));
+    let finished = Link::default();
+    finished.finish();
+    assert_eq!(finished.ended(), Some(None));
+}
+
+#[test]
+fn run_lazy_releases_output_on_stop_and_reopens_on_next_play() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct CountedOut {
+        inner: Fake,
+        live: Arc<AtomicUsize>,
+    }
+    impl Drop for CountedOut {
+        fn drop(&mut self) {
+            self.live.fetch_sub(1, Ordering::AcqRel);
+        }
+    }
+    impl Output for CountedOut {
+        fn block(&mut self, block: usize) -> &mut [Frame] {
+            self.inner.block(block)
+        }
+        fn queue(&mut self, block: usize, frames: usize) -> bool {
+            self.inner.queue(block, frames)
+        }
+        fn is_done(&self, block: usize) -> bool {
+            self.inner.is_done(block)
+        }
+        fn heard(&self) -> usize {
+            self.inner.heard()
+        }
+        fn set_rate(&mut self, rate: u32) {
+            self.inner.set_rate(rate);
+        }
+        fn set_paused(&mut self, paused: bool) {
+            self.inner.set_paused(paused);
+        }
+        fn set_volume(&mut self, level: f32) {
+            self.inner.set_volume(level);
+        }
+        fn clear(&mut self) {
+            self.inner.clear();
+        }
+    }
+
+    let fs = Arc::new(card("link-lazy"));
+    put(&fs, "/music/a.wav", &wav(&vec![7; 8000], 8000, 1, &[]));
+    let tracks: Arc<[Track]> =
+        Arc::new([Track { path: "/music/a.wav".into(), title: "a".into(), detail: String::new(), millis: None }]);
+    let opens = Arc::new(AtomicUsize::new(0));
+    let live = Arc::new(AtomicUsize::new(0));
+    let start = Start { volume: 70, ..Start::default() };
+    let link = Arc::new(Link::with_start(start));
+    let (sound, songs, opened, alive) = (link.clone(), fs.clone(), opens.clone(), live.clone());
+    #[expect(clippy::disallowed_methods, reason = "host test runs player loop on helper thread")]
+    let thread = std::thread::spawn(move || {
+        sound.run_lazy(songs.as_ref(), start, || {
+            opened.fetch_add(1, Ordering::AcqRel);
+            alive.fetch_add(1, Ordering::AcqRel);
+            Ok(Box::new(CountedOut { inner: Fake::default(), live: alive.clone() }))
+        });
+    });
+    // Volume before Play does not open audio output.
+    link.send(Command::Volume(55));
+    assert!(link.settle(WAIT));
+    assert_eq!((opens.load(Ordering::Acquire), live.load(Ordering::Acquire)), (0, 0));
+    assert_eq!(link.view().volume, 55);
+    // First Play opens output.
+    link.send(Command::Play { tracks: tracks.clone(), first: 0, seed: 1, start_ms: 0 });
+    assert!(link.settle(WAIT));
+    assert_eq!((opens.load(Ordering::Acquire), live.load(Ordering::Acquire)), (1, 1));
+    // Stop drops output immediately.
+    link.send(Command::Stop);
+    assert!(link.settle(WAIT));
+    assert_eq!((opens.load(Ordering::Acquire), live.load(Ordering::Acquire)), (1, 0));
+    // Second Play lazily reopens output.
+    link.send(Command::Play { tracks, first: 0, seed: 2, start_ms: 0 });
+    assert!(link.settle(WAIT));
+    assert_eq!((opens.load(Ordering::Acquire), live.load(Ordering::Acquire)), (2, 1));
+    link.quit();
+    assert!(link.wait_done(WAIT));
+    thread.join().unwrap();
+    assert_eq!(live.load(Ordering::Acquire), 0);
+}

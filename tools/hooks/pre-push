@@ -1,0 +1,22 @@
+#!/bin/sh
+# Checks new commit subjects, then runs the gate, before a push.
+set -eu
+pattern='^(feat|fix|perf|refactor|chore|docs|test|build|ci|style|revert)(\([a-z0-9/-]+\))?!?: .+'
+while read -r _ local_sha _ remote_sha; do
+    case $local_sha in *[!0]*) ;; *) continue ;; esac
+    case $remote_sha in
+        *[!0]*) range="$remote_sha..$local_sha" ;;
+        *) range="$local_sha --not --remotes" ;;
+    esac
+    wrong=$(git log --no-merges --format=%s $range | grep -vE "$pattern" || true)
+    if [ -n "$wrong" ]; then
+        printf 'Not a Conventional Commits subject:\n%s\n' "$wrong" >&2
+        exit 1
+    fi
+done
+# The gate's own git calls must not land in this repository.
+unset $(git rev-parse --local-env-vars)
+if [ -n "${TOOLCHAIN_ENV:-}" ]; then
+    . "$TOOLCHAIN_ENV"
+fi
+make check

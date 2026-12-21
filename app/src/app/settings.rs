@@ -1,0 +1,285 @@
+//! Loading, applying, restarting into and saving the app's settings.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+
+use server::config::restart::{self, Split};
+use server::config::{Found, Pin, Question, Settings};
+use server::lock::LockExt;
+use server::platform::Worker;
+use server::state::{Note as LogNote, State};
+use server::storage::joined::Storages;
+
+use super::{App, storages};
+use crate::nav::Lane;
+use crate::note::Note;
+
+/// Opens NAND storages off-thread, discarding stale toggles.
+#[derive(Default)]
+pub(super) struct NandOpen {
+    lane: Lane<(u32, Arc<Storages>)>,
+    turn: u32,
+    is_wanted: bool,
+}
+
+impl NandOpen {
+    pub(super) fn has_result(&self) -> bool {
+        self.lane.has_result()
+    }
+
+    pub(super) fn is_free(&self) -> bool {
+        self.lane.is_free()
+    }
+
+    pub(super) fn is_idle(&self) -> bool {
+        self.lane.is_free() && !self.is_wanted
+    }
+
+    /// Cancels any waiting NAND open before shutdown.
+    pub(super) fn cancel(&mut self) {
+        self.is_wanted = false;
+        self.turn = self.turn.wrapping_add(1);
+        self.lane.take();
+    }
+}
+
+/// Serializes settings saves and coalesces runtime edits off-thread.
+#[derive(Default)]
+pub(super) struct Saver {
+    lane: Lane<()>,
+    /// A runtime edit waits behind a running save.
+    has_unsaved: AtomicBool,
+    lock: Arc<Mutex<()>>,
+}
+
+impl Saver {
+    pub(super) fn take(&self) {
+        self.lane.take();
+    }
+
+    pub(super) fn is_free(&self) -> bool {
+        self.lane.is_free()
+    }
+
+    pub(super) fn needs_tick(&self) -> bool {
+        self.has_unsaved.load(Ordering::Acquire) && self.lane.has_result()
+    }
+
+    /// Clears queued flags and reports if a change waited.
+    pub(super) fn take_unsaved(&self, state: &State) -> bool {
+        self.has_unsaved.swap(false, Ordering::AcqRel) | state.take_unsaved()
+    }
+
+    #[cfg(test)]
+    pub(super) fn has_unsaved(&self) -> bool {
+        self.has_unsaved.load(Ordering::Acquire)
+    }
+}
+
+impl App {
+    /// Makes missing secrets; an unreadable file is not saved over.
+    pub(super) fn keep_stored(&self, found: Found, set_pin: Option<Pin>) {
+        let before = self.state.settings();
+        let mut settings = before;
+        self.fill_secrets(&mut settings);
+        // Kept for later starts: programs sending it are never counted.
+        settings.retired_pin = set_pin.or(settings.retired_pin);
+        self.state.set_settings(settings);
+        let is_saved = match found {
+            Found::Unreadable(error) => {
+                self.state.log(LogNote::settings_not_read(&error));
+                false
+            }
+            // Saving again clears the spare.
+            Found::Spare => self.save(&settings),
+            Found::File | Found::Nothing if set_pin.is_some() || settings != before => self.save(&settings),
+            Found::File | Found::Nothing => false,
+        };
+        // A saved file no longer holds the PIN: told once.
+        if set_pin.is_some() && is_saved {
+            self.state.log(LogNote::apps_need_password());
+        }
+    }
+
+    /// Makes missing secrets from the system's random numbers only.
+    fn fill_secrets(&self, settings: &mut Settings) {
+        let besides = self.state.kept_page_pins();
+        let made = settings.fill_secrets(&besides, |bytes| self.plat.secret(bytes));
+        self.state.log_err(made, LogNote::pins_not_made);
+    }
+
+    /// Edits the settings, then schedules a coalesced save when changed.
+    pub fn update_settings(&self, edit: impl FnOnce(&mut Settings)) {
+        if self.state.edit_settings(edit).is_some() {
+            self.queue_save();
+        }
+    }
+
+    /// Applies settings at once; a server that must restarts.
+    pub fn apply(&mut self, settings: &Settings) {
+        self.waiting = None;
+        self.store(settings);
+        let changed = self.served_settings.as_ref().is_some_and(|served| restart::needs_restart(served, settings));
+        if changed && self.server.is_some() {
+            self.stop(Note::SettingsChanged);
+            self.next_start = None;
+        }
+    }
+
+    /// Applies live edits; returns a restart not already waiting.
+    pub fn apply_edited(&mut self, edited: &Settings) -> Option<Settings> {
+        let Some(served) = self.served_settings.filter(|_| self.server.is_some()) else {
+            self.apply(edited);
+            return None;
+        };
+        let Split { now, restart } = restart::split(&served, edited);
+        self.store(&now);
+        match restart {
+            Some(restart) if restart::is_new(&restart, self.waiting.as_ref()) => Some(restart),
+            kept => {
+                self.waiting = kept;
+                None
+            }
+        }
+    }
+
+    /// Restarts the server into `waiting` now.
+    pub fn restart_into(&mut self, waiting: &Settings) {
+        self.apply(&restart::restarted(&self.state.settings(), waiting));
+    }
+
+    /// Restarts into `waiting` once no Activity runs.
+    pub fn plan_restart(&mut self, waiting: &Settings) {
+        self.waiting = Some(*waiting);
+        self.state.log(LogNote::server_restart_planned());
+    }
+
+    /// Drops the restart that waits, and what it would apply.
+    pub fn cancel_restart(&mut self) {
+        self.waiting = None;
+    }
+
+    /// Whether a restart waits for the Activities.
+    pub fn restart_waits(&self) -> bool {
+        self.waiting.is_some()
+    }
+
+    /// `settings` with what the waiting restart applies.
+    pub fn wanted(&self, settings: &Settings) -> Settings {
+        self.waiting.map_or(*settings, |waiting| restart::restarted(settings, &waiting))
+    }
+
+    /// Stores settings; what they switch takes effect.
+    fn store(&mut self, settings: &Settings) {
+        let mut settings = *settings;
+        // Turning NAND access on makes its PIN.
+        self.fill_secrets(&mut settings);
+        let before = self.state.settings();
+        let (had_nand, had_debug, had_pin) = (before.has_nand_access(), before.is_debug, before.nand_access_pin());
+        let had_undo = before.undo_space.bytes();
+        self.state.set_settings(settings);
+        self.queue_save();
+        // A smaller undo space lets its oldest entries go now.
+        if settings.undo_space.bytes() < had_undo {
+            crate::undo::sweep(self);
+        }
+        if settings.is_debug != had_debug {
+            self.state.log(if had_debug { LogNote::debug_off() } else { LogNote::debug_on() });
+        }
+        if settings.has_nand_access() != had_nand {
+            let turned = if had_nand { LogNote::nand_access_off() } else { LogNote::nand_access_on() };
+            self.state.log(turned);
+            self.switch_nand(settings.has_nand_access());
+        }
+        if let Some(pin) = settings.nand_access_pin()
+            && Some(pin) != had_pin
+        {
+            self.state.log(LogNote::nand_pin(&pin.spaced()));
+        }
+    }
+
+    /// Opens NAND storages off-thread when enabled, or drops them immediately.
+    fn switch_nand(&mut self, is_on: bool) {
+        self.nand_open.turn = self.nand_open.turn.wrapping_add(1);
+        if !is_on {
+            self.nand_open.is_wanted = false;
+            self.nand_open.lane.take();
+            self.storages = storages(&self.plat, &self.sd, &self.state, false);
+            return;
+        }
+        self.nand_open.is_wanted = true;
+        self.pump_nand_open();
+    }
+
+    /// Harvests finished NAND opens and starts one when wanted.
+    pub(super) fn pump_nand_open(&mut self) {
+        if let Some((turn, opened)) = self.nand_open.lane.take()
+            && turn == self.nand_open.turn
+            && self.state.settings().has_nand_access()
+        {
+            self.storages = opened;
+        }
+        if !self.nand_open.is_wanted || !self.nand_open.lane.is_free() {
+            return;
+        }
+        let (turn, plat, sd, state) = (self.nand_open.turn, self.plat.clone(), self.sd.clone(), self.state.clone());
+        if self.nand_open.lane.start(self, move || (turn, storages(&plat, &sd, &state, true))) {
+            self.nand_open.is_wanted = false;
+            if let Some((done_turn, opened)) = self.nand_open.lane.take()
+                && done_turn == self.nand_open.turn
+                && self.state.settings().has_nand_access()
+            {
+                self.storages = opened;
+            }
+        }
+    }
+
+    /// Whether `question` waits; never over an unreadable file.
+    pub fn is_asking(&self, question: Question) -> bool {
+        !self.is_settings_unread && self.state.settings().is_waiting(question)
+    }
+
+    /// Saves synchronously during start or shutdown; false when refused.
+    pub(super) fn save(&self, settings: &Settings) -> bool {
+        let _guard = self.saver.lock.locked();
+        let saved = settings.save(self.sd.as_ref(), self.plat.default_formats());
+        self.state.log_err(saved, LogNote::settings_not_saved).is_some()
+    }
+
+    /// Writes any settings edit not yet saved before exit.
+    pub fn flush_settings(&mut self) {
+        if self.saver.take_unsaved(&self.state) {
+            self.save(&self.state.settings());
+        }
+    }
+
+    /// Marks runtime settings dirty and starts a coalesced background save.
+    fn queue_save(&self) {
+        self.saver.has_unsaved.store(true, Ordering::Release);
+        self.save_unsaved();
+    }
+
+    /// Saves queued edits off-thread, coalescing concurrent changes.
+    pub(super) fn save_unsaved(&self) {
+        self.saver.lane.take();
+        if self.state.take_unsaved() {
+            self.saver.has_unsaved.store(true, Ordering::Release);
+        }
+        if !self.saver.has_unsaved.load(Ordering::Acquire) || !self.saver.lane.is_free() {
+            return;
+        }
+        let (sd, state, lock) = (self.sd.clone(), self.state.clone(), self.saver.lock.clone());
+        let formats = self.plat.default_formats();
+        self.saver.has_unsaved.store(false, Ordering::Release);
+        let started = self.saver.lane.start_as(self, Worker::Keep, move || {
+            let _guard = lock.locked();
+            let saved = state.settings().save(sd.as_ref(), formats);
+            state.log_err(saved, LogNote::settings_not_saved);
+        });
+        if started {
+            self.saver.lane.take();
+        } else {
+            self.saver.has_unsaved.store(true, Ordering::Release);
+        }
+    }
+}

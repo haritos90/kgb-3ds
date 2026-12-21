@@ -1,0 +1,9 @@
+Mozilla's list of root certificates, https://wiki.mozilla.org/CA/Included_Certificates
+from the certdata.txt in Firefox's source, https://github.com/mozilla-firefox/firefox
+
+The app checks servers against each root's name, key, path length and
+distrust date, which tools/roots.py takes from this list.
+
+This Source Code Form is subject to the terms of the Mozilla Public
+License, v. 2.0. If a copy of the MPL was not distributed with this
+file, You can obtain one at https://mozilla.org/MPL/2.0/.

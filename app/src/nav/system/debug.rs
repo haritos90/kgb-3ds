@@ -1,0 +1,293 @@
+//! The Debug page of the System tab: pacing and counters.
+
+use std::sync::atomic::Ordering;
+
+use server::config::Offer;
+use server::platform::{Io, MEASURED_IO};
+use server::state::Kind as JobKind;
+use ui::Label;
+use ui::model::{Bottom, DebugInfo, Key, Menu, MenuRow, Opens, Pair, Picker, Place, Speed, Tone, Top};
+use ui::screens::MENU_WINDOW;
+
+use super::pick::{self, Picked};
+use super::{Page, State};
+use crate::language;
+use crate::nav::{Control, Effect, Frame, Keys, diag};
+
+/// Read and write sizes a call may take.
+const CALL_SIZES_KIB: [u32; 6] = [4, 8, 16, 32, 64, 128];
+/// Socket buffer sizes; zero leaves the system's.
+const SOCKET_BYTES: [u32; 5] = [0, 0x4000, 0x8000, 0xC000, 0xFFFF];
+/// Pauses after a read or a write.
+const PAUSES_MS: [u32; 8] = [0, 1, 2, 4, 8, 12, 16, 20];
+const BYTES_PER_KIB: u32 = 1024;
+const BYTES_PER_MIB: f64 = 1_048_576.0;
+/// Decimals a speed in megabytes a second shows.
+const SPEED_PLACES: usize = 1;
+
+/// A size in kibibytes, rounded.
+fn kib_text(bytes: usize) -> String {
+    language::fill(Label::UnitKib, &[&((bytes as u32 + BYTES_PER_KIB / 2) / BYTES_PER_KIB).to_string()])
+}
+
+fn ms_text(milliseconds: u32) -> String {
+    language::fill(Label::UnitMs, &[&milliseconds.to_string()])
+}
+
+/// A pacing value the page can change.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DebugRow {
+    ReadSize,
+    WriteSize,
+    ReadPause,
+    WritePause,
+    SocketBuffer,
+}
+
+impl DebugRow {
+    /// In the order of the rows.
+    const ALL: [DebugRow; 5] =
+        [DebugRow::ReadSize, DebugRow::WriteSize, DebugRow::ReadPause, DebugRow::WritePause, DebugRow::SocketBuffer];
+
+    /// The row at `index`; the last one beyond the end.
+    fn at(index: usize) -> DebugRow {
+        DebugRow::ALL[index.min(DebugRow::ALL.len() - 1)]
+    }
+
+    fn name(self) -> String {
+        language::string(match self {
+            DebugRow::ReadSize => Label::DebugReadSize,
+            DebugRow::WriteSize => Label::DebugWriteSize,
+            DebugRow::ReadPause => Label::DebugReadPause,
+            DebugRow::WritePause => Label::DebugWritePause,
+            DebugRow::SocketBuffer => Label::DebugSocketBuffer,
+        })
+    }
+
+    /// The value in use: bytes, or milliseconds for a pause.
+    fn current(self, io: &Io) -> u32 {
+        match self {
+            DebugRow::ReadSize => io.read_max as u32,
+            DebugRow::WriteSize => io.write_max as u32,
+            DebugRow::ReadPause => io.read_pause_ms,
+            DebugRow::WritePause => io.write_pause_ms,
+            DebugRow::SocketBuffer => io.socket,
+        }
+    }
+
+    /// The default value.
+    fn measured(self) -> u32 {
+        self.current(&MEASURED_IO)
+    }
+
+    /// Every value offered, with the used and default ones.
+    fn offer(self, io: &Io) -> Offer<u32> {
+        let offered: Vec<u32> = match self {
+            DebugRow::ReadSize | DebugRow::WriteSize => CALL_SIZES_KIB.iter().map(|n| n * BYTES_PER_KIB).collect(),
+            DebugRow::ReadPause | DebugRow::WritePause => PAUSES_MS.to_vec(),
+            DebugRow::SocketBuffer => SOCKET_BYTES.to_vec(),
+        };
+        Offer::sorted(&offered, Some(self.current(io)), Some(self.measured()))
+    }
+
+    fn text(self, value: u32) -> String {
+        match self {
+            DebugRow::ReadPause | DebugRow::WritePause => ms_text(value),
+            DebugRow::SocketBuffer if value == 0 => language::string(Label::DebugSystem),
+            _ => kib_text(value as usize),
+        }
+    }
+
+    fn set(self, io: &mut Io, value: u32) {
+        match self {
+            DebugRow::ReadSize => io.read_max = value as usize,
+            DebugRow::WriteSize => io.write_max = value as usize,
+            DebugRow::ReadPause => io.read_pause_ms = value,
+            DebugRow::WritePause => io.write_pause_ms = value,
+            DebugRow::SocketBuffer => io.socket = value,
+        }
+    }
+
+    /// Its values as a list over the page.
+    fn picker(self, io: &Io, place: Place) -> Picker {
+        pick::picker(self.name(), &self.offer(io), place, |value| self.text(*value))
+    }
+}
+
+/// What a row of the page holds.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Line {
+    Diag(usize),
+    Clocks,
+    Screenshot,
+    /// The Pacing label; no cursor rests on it.
+    Heading,
+    Pacing(DebugRow),
+}
+
+/// The Pacing label's row: after diag pages, Clocks and Screenshot.
+const HEADING: usize = diag::ROWS.len() + 2;
+/// Every row, the pacing values last.
+const TOTAL: usize = HEADING + 1 + DebugRow::ALL.len();
+/// The rows the cursor steps past.
+pub(super) const HEADINGS: [usize; 1] = [HEADING];
+
+/// The pacing value at `row`; the last beyond the end.
+fn pacing(row: usize) -> DebugRow {
+    DebugRow::at(row.saturating_sub(HEADING + 1))
+}
+
+fn line(row: usize) -> Line {
+    match row.checked_sub(diag::ROWS.len()) {
+        None => Line::Diag(row),
+        Some(0) => Line::Clocks,
+        Some(1) => Line::Screenshot,
+        Some(_) if row == HEADING => Line::Heading,
+        Some(_) => Line::Pacing(pacing(row)),
+    }
+}
+
+/// Speeds now, buffer sizes and socket counters.
+pub(super) fn top(frame: &Frame) -> Top {
+    use server::http::{READ_WAITS, READS, WRITE_WAITS, WRITES};
+    // From 0.0: an empty float sum would print as -0.0.
+    let speed = |is_counted: fn(JobKind) -> bool| {
+        frame.app.state.with_transfers(|list| {
+            let counted = list.iter().filter(|transfer| is_counted(transfer.job().kind));
+            counted.fold(0.0, |total, transfer| total + frame.rates.get(transfer.id()))
+        })
+    };
+    let up = speed(|kind| matches!(kind, JobKind::Upload | JobKind::Replace | JobKind::Install));
+    let down = speed(|kind| kind == JobKind::Download);
+    let mbs = |value: f64| language::decimal(value / BYTES_PER_MIB, SPEED_PLACES);
+    let (rcv, snd) = frame.app.plat.socket_buffers().unwrap_or((0, 0));
+    let count = |counter: &std::sync::atomic::AtomicU32| language::count(u64::from(counter.load(Ordering::Relaxed)));
+    let info = DebugInfo {
+        tests: vec![
+            Speed {
+                label: language::string(Label::KindUpload),
+                value: mbs(up),
+                unit: language::string(Label::DebugUnitMbps),
+            },
+            Speed {
+                label: language::string(Label::KindDownload),
+                value: mbs(down),
+                unit: language::string(Label::DebugUnitMbps),
+            },
+        ],
+        note: language::string(Label::DebugNow),
+        facts: vec![
+            Pair::new(language::string(Label::DebugReceiveBuffer), kib_text(rcv as usize)),
+            Pair::new(language::string(Label::DebugSendBuffer), kib_text(snd as usize)),
+            Pair::new(language::string(Label::DebugReads), count(&READS)),
+            Pair::new(language::string(Label::DebugReadWaits), count(&READ_WAITS)),
+            Pair::new(language::string(Label::DebugWrites), count(&WRITES)),
+            Pair::new(language::string(Label::DebugWriteWaits), count(&WRITE_WAITS)),
+        ],
+    };
+    Top::Debug(info)
+}
+
+impl State {
+    pub(super) fn debug_input(&mut self, frame: &Frame, keys: &Keys) -> Effect {
+        if let Some(place) = self.debug_pick {
+            return self.debug_pick_input(frame, keys, place);
+        }
+        self.debug.step(keys.up_down, TOTAL, MENU_WINDOW);
+        self.debug.scroll(keys.scroll, TOTAL, MENU_WINDOW);
+        let mut is_chosen = keys.is_pressed(Key::A);
+        if keys.row.is_some_and(|i| self.debug.tap(i, TOTAL, MENU_WINDOW)) {
+            is_chosen = true;
+        }
+        if keys.is_pressed(Key::B) {
+            self.page = Page::Menu;
+            return Effect::None;
+        }
+        if !is_chosen {
+            return Effect::None;
+        }
+        match line(self.debug.cursor()) {
+            Line::Diag(page) => {
+                self.diag.open(page);
+                self.page = Page::Diag;
+            }
+            Line::Clocks => {
+                self.clocks.open();
+                self.page = Page::Clocks;
+            }
+            Line::Screenshot => return Effect::Screenshot,
+            Line::Pacing(row) => {
+                let offer = row.offer(&frame.app.plat.io());
+                self.debug_pick = Some(pick::open(offer.opening(), offer.values.len()));
+            }
+            Line::Heading => {}
+        }
+        Effect::None
+    }
+
+    /// Up and Down move, A or a tap picks.
+    fn debug_pick_input(&mut self, frame: &Frame, keys: &Keys, mut place: Place) -> Effect {
+        let row = pacing(self.debug.cursor());
+        let mut io = frame.app.plat.io();
+        let offer = row.offer(&io);
+        self.debug_pick = match pick::input(&mut place, keys, offer.values.len()) {
+            Picked::Stay => Some(place),
+            Picked::Close => None,
+            Picked::Chosen(i) => {
+                if let Some(value) = offer.values.get(i) {
+                    row.set(&mut io, *value);
+                    frame.app.plat.set_io(io);
+                }
+                None
+            }
+        };
+        Effect::None
+    }
+
+    pub(super) fn debug_controls(&self) -> Vec<Control> {
+        if self.debug_pick.is_some() {
+            return pick::CONTROLS.to_vec();
+        }
+        let act = match line(self.debug.cursor()) {
+            Line::Diag(_) | Line::Clocks => Label::ControlOpen,
+            Line::Screenshot => Label::ControlSave,
+            Line::Pacing(_) | Line::Heading => Label::ControlChoose,
+        };
+        vec![Control::named(&[Key::A], act), Control::named(&[Key::B], Label::ControlBack)]
+    }
+
+    pub(super) fn debug_bottom(&self, frame: &Frame) -> Bottom {
+        let io = frame.app.plat.io();
+        let row = |name: String, value: String, tone: Tone, opens: Opens| MenuRow {
+            name,
+            value,
+            note: String::new(),
+            tone,
+            opens,
+            is_enabled: true,
+        };
+        let page = |label: Label| row(language::string(label), String::new(), Tone::Muted, Opens::Page);
+        let rows = self.debug.list(TOTAL, MENU_WINDOW, |i| match line(i) {
+            Line::Diag(at) => page(diag::ROWS[at]),
+            Line::Clocks => page(Label::DebugRowClocks),
+            Line::Screenshot => {
+                row(language::string(Label::DebugRowScreenshot), String::new(), Tone::Muted, Opens::Nothing)
+            }
+            Line::Heading => {
+                MenuRow::heading(language::string(Label::DebugPacing), language::string(Label::DebugResets))
+            }
+            Line::Pacing(pacing) => row(pacing.name(), pacing.text(pacing.current(&io)), Tone::Accent, Opens::List),
+        });
+        let pacing = pacing(self.debug.cursor());
+        Bottom::Menu(Menu {
+            title: language::string(Label::HeadDebug),
+            note: String::new(),
+            has_back: true,
+            rows,
+            shift: self.debug.shift(TOTAL, MENU_WINDOW),
+            actions: Vec::new(),
+            header: None,
+            picker: self.debug_pick.map(|place| pacing.picker(&io, place)),
+        })
+    }
+}

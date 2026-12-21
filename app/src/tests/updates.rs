@@ -1,0 +1,94 @@
+//! A console running as an installed title, online.
+
+use std::time::{Duration, Instant};
+
+use ed25519_compact::{KeyPair, Seed};
+use server::bytes::hex;
+use server::config::{AppUpdates, Settings};
+use server::homebrew::latest::{LATEST_URL, PACKAGE_URL};
+use server::homebrew::update::PACKAGE_NAME;
+use server::period::UPDATE_CHECK_SETTLE;
+use server::signature::{Key, signature_path};
+use server::state::{Finished, JobEnd, Kind};
+use sha2::{Digest, Sha256};
+
+use super::{Bench, Fake, Served, answered, own_floor};
+
+/// The title the bench console runs as.
+pub const OWN: u64 = 0x0004_0000_0009_9D00;
+pub const NEWER: &str = "99.0.0";
+
+/// Stands in for the release key, which stays private.
+pub fn stand_in() -> KeyPair {
+    KeyPair::from_seed(Seed::new([7; Seed::BYTES]))
+}
+
+/// A package of the running title, sized by its header.
+pub fn package() -> Vec<u8> {
+    let content = 640;
+    let mut bytes = vec![0xAB; 0x2240 + content];
+    bytes[..0x2040].fill(0);
+    bytes[..4].copy_from_slice(&0x2020u32.to_le_bytes());
+    bytes[0x10..0x14].copy_from_slice(&0x200u32.to_le_bytes());
+    bytes[0x18..0x20].copy_from_slice(&(content as u64).to_le_bytes());
+    bytes[0x2040..0x2044].copy_from_slice(&0x10004u32.to_be_bytes());
+    bytes[0x21CC..0x21D4].copy_from_slice(&OWN.to_be_bytes());
+    bytes
+}
+
+/// The release `version` of `bytes`, as `signer` published it.
+pub fn site(version: &str, bytes: &[u8], signer: &KeyPair) -> Served {
+    let file = format!("{version}\t{}\n", hex(&Sha256::digest(bytes)));
+    let signature = signer.sk.sign(file.as_bytes(), None).to_vec();
+    vec![
+        (LATEST_URL.into(), file.into_bytes()),
+        (signature_path(LATEST_URL), signature),
+        (PACKAGE_URL.into(), bytes.to_vec()),
+    ]
+}
+
+/// A launch with `updates` set, the homebrew check off.
+pub fn launched(name: &str, updates: AppUpdates, fake: Fake) -> Bench {
+    let settings = Settings { app_check: updates, has_list_check: false, ..answered() };
+    Bench::on_console(name, &settings, fake, Key(*stand_in().pk))
+}
+
+impl Bench {
+    /// A tick once the launch has settled, online.
+    pub fn tick(&self) {
+        self.app.tick_homebrew(true, Instant::now() + UPDATE_CHECK_SETTLE);
+    }
+
+    pub fn asked(&self) -> Vec<String> {
+        self.fake.asked.lock().unwrap().clone()
+    }
+
+    /// How the download job ended, if one ran.
+    pub fn download_end(&self) -> Option<JobEnd> {
+        self.app.state.finished().into_iter().find_map(|finished| match finished {
+            Finished::Job(ended) if ended.job.kind == Kind::Download => Some(ended.end),
+            _ => None,
+        })
+    }
+
+    /// Waits for the release's install; whether it went in.
+    pub fn installed(&self) -> bool {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            let ended = self.app.state.finished_installs().into_iter().find(|install| install.name == PACKAGE_NAME);
+            if let Some(install) = ended {
+                return install.is_ok();
+            }
+            assert!(Instant::now() < deadline, "the install never ended");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+}
+
+/// The app started again on `bench`'s card, online to `site`.
+pub fn restarted(bench: &Bench, site: Served) -> Bench {
+    let fake = std::sync::Arc::new(Fake::installed(OWN, site));
+    let app = crate::app::App::trusting(fake.clone(), bench.app.sd.clone(), Key(*stand_in().pk), own_floor());
+    let nav = crate::nav::Nav::starting(&app);
+    Bench { view: crate::view::View::new(app.plat.as_ref()), app, nav, fake }
+}

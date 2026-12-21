@@ -1,0 +1,19 @@
+# English: the keyboard every copy of the app has, and the file to copy for a new keyboard.
+# The file's name before .tsv is the keyboard's code: lower-case letters, digits and underscores.
+# Each line is a field name, a tab, then its value. Lines starting with # are notes like these.
+#
+# name   The keyboard's name in its own language, as Settings lists it.
+# label  What the key that opens the letters shows, three or four letters of the keyboard.
+# shift  yes when the letters have capitals: row 3 then starts with a Shift key. no when they do not.
+# row    A row of keys from the top, keys apart by one space, each key one character. Always four rows.
+# upper  A letter, a tab, and its capital: only where Shift would not give that capital by itself.
+# held   A letter, a tab, and the letters holding it offers, apart by one space.
+#
+# For example, a line   held<tab>e<tab>é è ê ë   would offer four accented letters on a held e.
+name	English
+label	abc
+shift	yes
+row	q w e r t y u i o p
+row	a s d f g h j k l
+row	z x c v b n m ,
+row	. / _ - = : " #

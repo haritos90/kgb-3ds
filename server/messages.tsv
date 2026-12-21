@@ -1,0 +1,245 @@
+key	type	text	values	level
+device_connected	info	log_device_connected	device:name	normal
+device_left	info	log_device_left	device:name	normal
+device_name_asked	info	log_device_name_asked	address:name servers:plural	verbose
+device_named	info	log_device_named	address:name name	verbose
+sized_sockets_unavailable	warning	log_sized_sockets_unavailable	cause	key
+plain_sockets	warning	log_plain_sockets		key
+bonjour_unavailable	warning	log_bonjour_unavailable	cause	key
+bonjour_taken	warning	log_bonjour_taken	taken:name next:name	key
+handler_panic	error	log_handler_panic	said	key
+job_panicked	error	log_job_panicked	worker:name said	key
+request_failed	error	log_request_failed	method:name path cause	key
+client_left	info	log_client_left	method:name path	normal
+file_uploaded	success	log_file_uploaded	path figures	key
+upload_cancelled	warning	log_upload_cancelled	path	key
+file_downloaded	success	log_file_downloaded	path figures	key
+file_hashed	success	log_file_hashed	path figures	key
+test_download	success	log_test_download	figures	key
+test_upload	success	log_test_upload	figures	key
+test_card	success	log_test_card	size write:size read:size	key
+test_internet	success	log_test_internet	size rate:size	key
+pacing_kept	success	log_pacing_kept	pacing:text service:text	key
+transfer_stats_in	info	log_transfer_stats_in	request:name stats:text	verbose
+transfer_stats_out	info	log_transfer_stats_out	request:name stats:text	verbose
+https_request	info	log_https_request	host:name client:name	verbose
+certificate_checked	success	log_certificate_checked	host:name	verbose
+certificate_refused	warning	log_certificate_refused	host:name cause	key
+dav_deleted	success	log_dav_deleted	path	normal
+dav_folder_made	success	log_dav_folder_made	path	normal
+dav_copied	success	log_dav_copied	path target:path	normal
+dav_moved	success	log_dav_moved	path target:path	normal
+respell_via	info	log_respell_via	path spare:path	normal
+auth_failed	warning	log_auth_failed	address:name count	key
+auth_locked	warning	log_auth_locked	address:name	key
+auth_slowed	warning	log_auth_slowed		key
+auth_expired	warning	log_auth_expired	address:name	key
+auth_wrong_password	warning	log_auth_wrong_password	address:name	key
+auth_unwritten	warning	log_auth_unwritten		key
+auth_link_refused	info	log_auth_link_refused	address:name	verbose
+list_failed	error	log_list_failed	path cause	key
+remove_failed	error	log_remove_failed	path cause	key
+replace_old_kept	error	log_replace_old_kept	path kept:path cause	key
+create_failed	error	log_create_failed	path cause	key
+size_measured	success	log_size_measured	what:subject size items:plural	key
+copy_item_failed	error	log_copy_item_failed	name cause	key
+move_item_failed	error	log_move_item_failed	name cause	key
+delete_item_failed	error	log_delete_item_failed	name cause	key
+copy_done	success	log_copy_done	what:subject size	key
+move_done	success	log_move_done	what:subject	key
+delete_done	success	log_delete_done	what:subject	key
+delete_cancelled	warning	log_delete_cancelled	what:subject	key
+queued_cancelled	warning	log_queued_cancelled	job	key
+copy_cancelled	warning	log_copy_cancelled	what:subject size files:count	key
+move_cancelled	warning	log_move_cancelled	what:subject moved:count total:count	key
+copy_partly_failed	error	log_copy_partly_failed	what:subject size failed:count	key
+move_partly_failed	error	log_move_partly_failed	what:subject failed:count	key
+copy_done_clashes	success	log_copy_done_clashes	what:subject size clashes	key
+move_done_clashes	success	log_move_done_clashes	what:subject clashes	key
+copy_partly_failed_clashes	error	log_copy_partly_failed_clashes	what:subject size failed:count clashes	key
+move_partly_failed_clashes	error	log_move_partly_failed_clashes	what:subject failed:count clashes	key
+delete_partly_failed	error	log_delete_partly_failed	what:subject failed:count	key
+copy_no_room	error	log_copy_no_room	what:subject needed:size free:size	key
+move_no_room	error	log_move_no_room	what:subject needed:size free:size	key
+undo_index_rebuilt	warning	log_undo_index_rebuilt	entries:plural	key
+undo_save_failed	error	log_undo_save_failed	cause	key
+undo_dropped	info	log_undo_dropped	count:plural size	normal
+undo_swept	info	log_undo_swept	count:plural	normal
+undo_unreadable	warning	log_undo_unreadable	count:plural size	key
+undo_unreadable_kept	warning	log_undo_unreadable_kept	count:plural	key
+undo_adopted	info	log_undo_adopted	count:plural	normal
+undo_forgotten	success	log_undo_forgotten	what:subject	key
+undo_forget_failed	error	log_undo_forget_failed	what:subject cause	key
+undo_restored	success	log_undo_restored	what:subject	key
+undo_beside	info	log_undo_beside	path name	normal
+undo_item_failed	error	log_undo_item_failed	name cause	key
+undo_failed	error	log_undo_failed	what:subject cause	key
+undo_nothing	info	log_undo_nothing	path	key
+undo_not_kept	warning	log_undo_not_kept	what:subject cause	key
+extract_done	success	log_extract_done	name size	key
+extract_cancelled	warning	log_extract_cancelled	name files:plural	key
+extract_failed	error	log_extract_failed	name cause	key
+extract_dictionary_too_large	error	log_extract_dictionary_too_large	name dictionary:size advised:size	key
+extract_too_large	error	log_extract_too_large	name	key
+extract_unreadable	error	log_extract_unreadable	name	key
+convert_done	success	log_convert_done	name size	key
+convert_cancelled	warning	log_convert_cancelled	name	key
+convert_failed	error	log_convert_failed	name cause	key
+convert_unreadable	error	log_convert_unreadable	name	key
+install_queued	info	log_install_queued	name	normal
+links_queued	info	log_links_queued	name more:count	normal
+install_paused	info	log_install_paused	name size	normal
+install_done	success	log_install_done	name size	key
+install_cancelled	warning	log_install_cancelled	name size	key
+install_stale	warning	log_install_stale	name size cause	key
+install_dsiware	warning	log_install_dsiware	name installed:count limit:count	key
+install_dsiware_more	warning	log_install_dsiware_more	more:plural installed:count limit:count	key
+install_needs_seed	warning	log_install_needs_seed	name	key
+install_save_kept	info	log_install_save_kept	name	key
+install_save_restored	success	log_install_save_restored	name	key
+install_save_backup_kept	warning	log_install_save_backup_kept	name path	key
+install_save_restore_failed	warning	log_install_save_restore_failed	name path cause	key
+install_save_size_changed	warning	log_install_save_size_changed	name path	key
+install_save_missing	warning	log_install_save_missing	name path	key
+install_failed	error	log_install_failed	name size cause	key
+install_refused	error	log_install_refused	name cause	key
+install_already_queued	warning	log_install_already_queued	name	key
+queue_cleared	info	log_queue_cleared	count:plural	normal
+homebrew_placed	success	log_homebrew_placed	path	key
+homebrew_updated	success	log_homebrew_updated	apps:plural	key
+homebrew_unchanged	success	log_homebrew_unchanged	apps:plural	verbose
+homebrew_imported	success	log_homebrew_imported	apps:plural	key
+homebrew_check_failed	warning	log_homebrew_check_failed	cause	key
+app_available	success	log_app_available	version:name	key
+app_current	success	log_app_current	version:name	verbose
+app_check_failed	warning	log_app_check_failed	cause	key
+update_ready	success	log_update_ready	version:name size	key
+update_download_failed	error	log_update_download_failed	version:name cause	key
+update_download_cancelled	warning	log_update_download_cancelled	version:name	key
+title_uninstalled	success	log_title_uninstalled	title:name	key
+title_uninstall_failed	error	log_title_uninstall_failed	title:name cause	key
+title_uninstall_cancelled	warning	log_title_uninstall_cancelled	title:name removed:count parts:plural	key
+title_uninstall_stale	warning	log_title_uninstall_stale	title:name cause	key
+title_launched	info	log_title_launched	title:name	key
+homebrew_launched	info	log_homebrew_launched	path	key
+homebrew_launch_failed	error	log_homebrew_launch_failed	path cause	key
+homebrew_launch_broken	error	log_homebrew_launch_broken	path code:text	key
+homebrew_launch_cut	error	log_homebrew_launch_cut	path code:text have:size need:size	key
+save_backed_up	success	log_save_backed_up	title:name size	key
+save_backup_failed	error	log_save_backup_failed	title:name cause	key
+save_backup_cancelled	warning	log_save_backup_cancelled	title:name	key
+save_restored	success	log_save_restored	title:name backup:name	key
+save_restore_failed	error	log_save_restore_failed	title:name cause	key
+save_restore_cancelled	warning	log_save_restore_cancelled	title:name	key
+title_exported	success	log_title_exported	title:name size	key
+title_export_failed	error	log_title_export_failed	title:name cause	key
+title_export_cancelled	warning	log_title_export_cancelled	title:name	key
+save_put_back	success	log_save_put_back	title:name	key
+save_put_back_failed	error	log_save_put_back_failed	title:name path cause	key
+secure_value_deleted	info	log_secure_value_deleted	title:name	normal
+reboot_requested	info	log_reboot_requested		key
+power_off_requested	info	log_power_off_requested		key
+power_refused	error	log_power_refused	cause	key
+pending_titles_removed	success	log_pending_titles_removed		key
+pending_titles_failed	error	log_pending_titles_failed	cause	key
+old_tickets_removed	success	log_old_tickets_removed	count:plural	key
+old_tickets_failed	error	log_old_tickets_failed	cause	key
+tickets_listed_failed	error	log_tickets_listed_failed	cause	key
+tickets_removed	success	log_tickets_removed	count:plural	key
+tickets_not_removed	error	log_tickets_not_removed	cause	key
+ticket_remove_failed	error	log_ticket_remove_failed	title:name cause	key
+tickets_kept_unreadable	warning	log_tickets_kept_unreadable	count:plural	key
+tickets_kept_in_use	warning	log_tickets_kept_in_use	count:plural	key
+tickets_kept_later	warning	log_tickets_kept_later	count:plural	key
+tickets_remove_cancelled	warning	log_tickets_remove_cancelled	removed:count count:plural	key
+mods_listed_failed	error	log_mods_listed_failed	cause	key
+title_names_unavailable	warning	log_title_names_unavailable	cause	key
+title_list_not_kept	warning	log_title_list_not_kept	cause	key
+done_list_not_kept	warning	log_done_list_not_kept	cause	key
+done_list_not_read	warning	log_done_list_not_read	cause	key
+title_scan_stats	info	log_title_scan_stats	stats:text	verbose
+ticket_stats	info	log_ticket_stats	title:name stored:text listed:text reported:number same:word	verbose
+pending_stats	info	log_pending_stats	sd:text nand:text	verbose
+forwarder_path_ignored	info	log_forwarder_path_ignored	title:name cause	verbose
+app_updated	success	log_app_updated	from:name to:name	key
+update_restarting	success	log_update_restarting		key
+closing_for_action	info	log_closing_for_action		key
+restart_waits_for_lid	warning	log_restart_waits_for_lid		key
+restart_waits_for_work	warning	log_restart_waits_for_work		key
+launch_waits_for_lid	info	log_launch_waits_for_lid		key
+launch_waits_for_work	warning	log_launch_waits_for_work		key
+screens_on_failed	error	log_screens_on_failed	cause	key
+screens_off_failed	error	log_screens_off_failed	cause	key
+screens_off_after	info	log_screens_off_after	after:word	key
+service_unavailable	warning	log_service_unavailable	service:word cause	key
+random_failed	error	log_random_failed	cause	key
+led_failed	warning	log_led_failed	cause	key
+system_font_read	info	log_system_font_read	cell:text sheets:count sheet:text format:text characters:count found:text missing:text	verbose
+system_font_unread	info	log_system_font_unread	cause	verbose
+pins_not_made	error	log_pins_not_made	cause	key
+tickets_unread	warning	log_tickets_unread	stored:cause exported:cause	key
+autostart_off	info	log_autostart_off		key
+listening	info	log_listening	port:number	key
+sign_in_hint	info	log_sign_in_hint		key
+app_password_hint	info	log_app_password_hint		key
+apps_need_password	info	log_apps_need_password		key
+server_stopped	info	log_server_stopped	why:text	key
+server_restart_planned	info	log_server_restart_planned		key
+start_failed	error	log_start_failed	cause	key
+settings_not_saved	error	log_settings_not_saved	cause	key
+settings_not_read	error	log_settings_not_read	cause	key
+autorun_restored	info	log_autorun_restored	value:text	key
+autorun_not_restored	warning	log_autorun_not_restored	cause	key
+ds_codes_removed	info	log_ds_codes_removed	path	key
+play_record_not_read	warning	log_play_record_not_read	cause	key
+play_record_not_kept	warning	log_play_record_not_kept	cause	key
+socket_verdict_not_saved	error	log_socket_verdict_not_saved	cause	key
+qr_needs_server	warning	log_qr_needs_server		key
+qr_no_random	warning	log_qr_no_random		key
+folder_missing	error	log_folder_missing	path	key
+folder_made	success	log_folder_made	path	normal
+file_made	success	log_file_made	path	normal
+file_saved	success	log_file_saved	path	normal
+save_failed	error	log_save_failed	path cause	key
+renamed	success	log_renamed	path	normal
+mkdir_failed	error	log_mkdir_failed	path cause	key
+rename_failed	error	log_rename_failed	path cause	key
+view_failed	error	log_view_failed	name cause	key
+date_failed	error	log_date_failed	path cause	key
+worker_not_started	error	log_worker_not_started	worker:name cause	key
+job_not_started	error	log_job_not_started	job cause	key
+log_saved	success	log_log_saved	path	key
+log_not_saved	error	log_log_not_saved	cause	key
+screenshot_saved	success	log_screenshot_saved	took:duration paths	key
+screenshot_not_saved	error	log_screenshot_not_saved	cause	key
+scan_failed	error	log_scan_failed	cause	key
+wifi_connected	info	log_wifi_connected	network:name	key
+wifi_connected_unnamed	info	log_wifi_connected_unnamed		key
+wifi_lost	warning	log_wifi_lost	network:name	key
+wifi_lost_unnamed	warning	log_wifi_lost_unnamed		key
+network_changed	warning	log_network_changed	network:name	key
+wifi_signal_low	warning	log_wifi_signal_low	network:name	key
+wifi_signal_low_unnamed	warning	log_wifi_signal_low_unnamed		key
+nand_access_on	warning	log_nand_access_on		key
+debug_stated	warning	log_debug_stated		key
+nand_access_stated	warning	log_nand_access_stated		key
+debug_on	warning	log_debug_on		key
+debug_off	warning	log_debug_off		key
+nand_access_off	warning	log_nand_access_off		key
+nand_pin	warning	log_nand_pin	pin:text	key
+nand_open_failed	error	log_nand_open_failed	storage:word cause	key
+nand_change_refused	error	log_nand_change_refused	change:text	key
+clock_checked	success	log_clock_checked	network:text system:text	key
+clock_check_failed	error	log_clock_check_failed	cause	key
+clock_system_set	success	log_clock_system_set	system:text offset:text	key
+clock_system_moved	success	log_clock_system_moved	system:text hardware:text	key
+clock_hardware_set	success	log_clock_hardware_set	hardware:text offset:text	key
+clock_hardware_moved	success	log_clock_hardware_moved	hardware:text system:text	key
+clock_synced_system	success	log_clock_synced_system	system:text	key
+clock_synced_hardware	success	log_clock_synced_hardware	hardware:text	key
+clock_offset_set	success	log_clock_offset_set	offset:text system:text	key
+clock_change_failed	error	log_clock_change_failed	call:name cause	key
+clock_read_failed	error	log_clock_read_failed	cause	key
+sound_firmware_made	success	log_sound_firmware_made	path	key
+play_failed	error	log_play_failed	path cause	key
+play_starved	warning	log_play_starved	path	key

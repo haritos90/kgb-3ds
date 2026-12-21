@@ -1,0 +1,43 @@
+[package]
+name = "server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+lang = { path = "../lang" }
+aes = { version = "0.8", default-features = false, features = ["zeroize"] }
+aes-gcm = { version = "0.10", default-features = false, features = ["aes", "zeroize"] }
+claxon = "0.4"
+crc32fast = "1"
+crypto-bigint = { version = "0.5", default-features = false }
+der = { version = "0.7", default-features = false }
+ed25519-compact = { version = "2.6", default-features = false, features = ["opt_size"] }
+embedded-io = { version = "=0.7.1", default-features = false }
+embedded-tls = { version = "=0.19.0", default-features = false }
+ghash = { version = "0.5", default-features = false, features = ["zeroize"] }
+hmac = { version = "0.12", default-features = false }
+lewton = { version = "0.10", default-features = false }
+miniz_oxide = { version = "0.8", default-features = false, features = ["with-alloc"] }
+nanomp3 = { version = "0.2", default-features = false }
+p256 = { version = "0.13", default-features = false, features = ["ecdsa", "ecdh"] }
+p384 = { version = "0.13", default-features = false, features = ["ecdsa"] }
+polyval = { version = "0.6", default-features = false, features = ["zeroize"] }
+rand_core = { version = "0.6", default-features = false }
+rar-codec = "0.1"
+sevenz-rust2 = { version = "0.27", default-features = false }
+sha2 = { version = "0.10", default-features = false }
+subtle = { version = "2", default-features = false }
+zeroize = { version = "1", default-features = false }
+
+[dev-dependencies]
+audio2mp3-core = "0.2"
+sevenz-rust2 = { version = "0.27", default-features = false, features = ["compress"] }
+
+[build-dependencies]
+crc32fast = "1"
+miniz_oxide = { version = "0.8", default-features = false, features = ["with-alloc"] }
+
+[lints]
+workspace = true

@@ -1,0 +1,378 @@
+//! Internal mutable playlist state and pre-load mutation replay.
+
+use std::collections::{HashMap, HashSet};
+
+use super::{FAVORITES_ID, PLAYLISTS_MAX, Playlist, PlaylistError, TRACKS_MAX, fold_key, format, is_valid_path};
+use crate::paths;
+
+/// Mutation recorded before the first disk load succeeds.
+#[derive(Clone)]
+pub(super) enum PendingOp {
+    Create { id: String, name: String },
+    Rename { id: String, name: String },
+    Delete { id: String },
+    AddTrack { id: String, path: String },
+    RemoveTrack { id: String, path: String },
+    MoveTrack { id: String, from: usize, to: usize },
+    RemapPrefix { from: String, to: String },
+    RemovePathOrPrefix { path: String },
+}
+
+/// Result of reading and decoding the card file unlocked.
+pub(super) enum Loaded {
+    Missing,
+    Failed,
+    Rebuild,
+    List(Vec<Playlist>),
+}
+
+pub(super) struct Inner {
+    /// Built-in Favorites stays pinned at index 0.
+    pub playlists: Vec<Playlist>,
+    /// Case-folded paths in Favorites for O(1) lookup.
+    pub favorites: HashSet<String>,
+    /// Next numeric suffix for new user playlist IDs.
+    pub next_id: u64,
+    pub generation: u64,
+    pub revision: u64,
+    pub is_dirty: bool,
+    pub is_loaded: bool,
+    pub pending: Vec<PendingOp>,
+}
+
+impl Default for Inner {
+    fn default() -> Inner {
+        Inner {
+            playlists: vec![favorites_playlist()],
+            favorites: HashSet::new(),
+            next_id: 1,
+            generation: 0,
+            revision: 0,
+            is_dirty: false,
+            is_loaded: false,
+            pending: Vec::new(),
+        }
+    }
+}
+
+pub(super) fn favorites_playlist() -> Playlist {
+    Playlist { id: FAVORITES_ID.to_string(), name: String::new(), is_system: true, tracks: Vec::new() }
+}
+
+impl Inner {
+    pub(super) fn note_change(&mut self) {
+        self.is_dirty = true;
+        self.generation += 1;
+        self.revision += 1;
+    }
+
+    pub(super) fn record_pending(&mut self, op: PendingOp) {
+        if !self.is_loaded {
+            self.pending.push(op);
+        }
+    }
+
+    pub(super) fn rebuild_favorites(&mut self) {
+        self.favorites.clear();
+        if let Some(fav) = self.playlists.first().filter(|list| list.is_system) {
+            self.favorites.extend(fav.tracks.iter().map(|path| fold_key(path)));
+        }
+    }
+
+    pub(super) fn ensure_favorites(&mut self) {
+        if let Some(pos) = self.playlists.iter().position(|list| list.id == FAVORITES_ID) {
+            let mut fav = self.playlists.remove(pos);
+            fav.is_system = true;
+            fav.name.clear();
+            self.playlists.insert(0, fav);
+        } else {
+            if self.playlists.len() >= PLAYLISTS_MAX {
+                self.playlists.truncate(PLAYLISTS_MAX - 1);
+            }
+            self.playlists.insert(0, favorites_playlist());
+        }
+        self.rebuild_favorites();
+    }
+
+    pub(super) fn sync_next_id(&mut self) {
+        let highest =
+            self.playlists.iter().filter_map(|list| list.id.strip_prefix("u-")?.parse::<u64>().ok()).max().unwrap_or(0);
+        self.next_id = self.next_id.max(highest.saturating_add(1));
+    }
+
+    pub(super) fn peek_id(&self) -> (String, u64) {
+        let mut cursor = self.next_id;
+        loop {
+            let candidate = format!("u-{cursor}");
+            cursor = cursor.wrapping_add(1).max(1);
+            if !self.playlists.iter().any(|list| list.id == candidate) {
+                return (candidate, cursor);
+            }
+        }
+    }
+
+    pub(super) fn create_raw(
+        &mut self,
+        cleaned: &str,
+        reserved: &[&str],
+        max_bytes: usize,
+    ) -> Result<String, PlaylistError> {
+        if self.playlists.len() >= PLAYLISTS_MAX {
+            return Err(PlaylistError::TooManyPlaylists);
+        }
+        if self.name_clashes(cleaned, reserved, None) {
+            return Err(PlaylistError::DuplicateName);
+        }
+        let (id, next_id) = self.peek_id();
+        if format::would_exceed_create(&self.playlists, &id, cleaned, max_bytes) {
+            return Err(PlaylistError::TooLarge);
+        }
+        self.next_id = next_id;
+        self.playlists.push(Playlist {
+            id: id.clone(),
+            name: cleaned.to_string(),
+            is_system: false,
+            tracks: Vec::new(),
+        });
+        Ok(id)
+    }
+
+    pub(super) fn rename_raw(
+        &mut self,
+        id: &str,
+        cleaned: &str,
+        reserved: &[&str],
+        max_bytes: usize,
+    ) -> Result<bool, PlaylistError> {
+        let Some(pos) = self.playlists.iter().position(|list| list.id == id) else {
+            return Err(PlaylistError::NotFound);
+        };
+        if self.name_clashes(cleaned, reserved, Some(id)) {
+            return Err(PlaylistError::DuplicateName);
+        }
+        if self.playlists[pos].name == cleaned {
+            return Ok(false);
+        }
+        if format::would_exceed_rename(&self.playlists, pos, cleaned, max_bytes) {
+            return Err(PlaylistError::TooLarge);
+        }
+        self.playlists[pos].name = cleaned.to_string();
+        Ok(true)
+    }
+
+    pub(super) fn name_clashes(&self, cleaned: &str, reserved: &[&str], ignore_id: Option<&str>) -> bool {
+        let folded = fold_key(cleaned);
+        if folded == FAVORITES_ID || reserved.iter().any(|word| fold_key(word) == folded) {
+            return true;
+        }
+        self.playlists
+            .iter()
+            .filter(|list| !list.is_system && ignore_id != Some(list.id.as_str()))
+            .any(|list| fold_key(&list.name) == folded)
+    }
+
+    pub(super) fn find_mut(&mut self, id: &str) -> Option<&mut Playlist> {
+        self.playlists.iter_mut().find(|list| list.id == id)
+    }
+
+    pub(super) fn add_track_raw(&mut self, id: &str, path: &str, max_bytes: usize) -> Result<bool, PlaylistError> {
+        if !is_valid_path(path) {
+            return Err(PlaylistError::InvalidPath);
+        }
+        let folded = fold_key(path);
+        let Some(pos) = self.playlists.iter().position(|list| list.id == id) else {
+            return Err(PlaylistError::NotFound);
+        };
+        if self.playlists[pos].tracks.iter().any(|existing| fold_key(existing) == folded) {
+            return Ok(false);
+        }
+        if self.playlists[pos].tracks.len() >= TRACKS_MAX {
+            return Err(PlaylistError::TooManyTracks);
+        }
+        if format::would_exceed_track(&self.playlists, path, max_bytes) {
+            return Err(PlaylistError::TooLarge);
+        }
+        let is_fav = self.playlists[pos].is_system;
+        self.playlists[pos].tracks.push(path.to_string());
+        if is_fav {
+            self.favorites.insert(folded);
+        }
+        Ok(true)
+    }
+
+    pub(super) fn remove_track_raw(&mut self, id: &str, path: &str) -> Result<bool, PlaylistError> {
+        let folded = fold_key(path);
+        let Some(list) = self.find_mut(id) else {
+            return Err(PlaylistError::NotFound);
+        };
+        let is_fav = list.is_system;
+        let before = list.tracks.len();
+        list.tracks.retain(|existing| fold_key(existing) != folded);
+        let removed = list.tracks.len() < before;
+        if removed && is_fav {
+            self.favorites.remove(&folded);
+        }
+        Ok(removed)
+    }
+
+    pub(super) fn move_track_raw(&mut self, id: &str, from: usize, to: usize) -> Result<bool, PlaylistError> {
+        let Some(list) = self.find_mut(id) else {
+            return Err(PlaylistError::NotFound);
+        };
+        if from >= list.tracks.len() || to >= list.tracks.len() || from == to {
+            return Ok(false);
+        }
+        let item = list.tracks.remove(from);
+        list.tracks.insert(to, item);
+        Ok(true)
+    }
+
+    pub(super) fn remap_prefix_raw(&mut self, from: &str, to: &str) -> usize {
+        let from = from.trim_end_matches('/');
+        let to = to.trim_end_matches('/');
+        if from.is_empty() || !is_valid_path(to) {
+            return 0;
+        }
+        let mut changed = 0usize;
+        for list in &mut self.playlists {
+            let mut next = Vec::with_capacity(list.tracks.len());
+            let mut seen = HashSet::with_capacity(list.tracks.len());
+            for track in std::mem::take(&mut list.tracks) {
+                let (candidate, did_remap) = match remap_path(&track, from, to) {
+                    Some(mapped) => (mapped, true),
+                    None => (track, false),
+                };
+                if did_remap {
+                    changed += 1;
+                }
+                if seen.insert(fold_key(&candidate)) {
+                    next.push(candidate);
+                }
+            }
+            list.tracks = next;
+        }
+        if changed > 0 {
+            self.rebuild_favorites();
+        }
+        changed
+    }
+
+    pub(super) fn remove_path_or_prefix_raw(&mut self, path: &str) -> usize {
+        let target = path.trim_end_matches('/');
+        if target.is_empty() {
+            return 0;
+        }
+        let mut removed = 0usize;
+        for list in &mut self.playlists {
+            let before = list.tracks.len();
+            list.tracks.retain(|track| !paths::is_same(track, target) && !paths::is_inside(target, track));
+            removed += before - list.tracks.len();
+        }
+        if removed > 0 {
+            self.rebuild_favorites();
+        }
+        removed
+    }
+
+    pub(super) fn replay(&mut self, ops: Vec<PendingOp>, max_bytes: usize) -> bool {
+        // Remap provisional IDs so disk playlists are never clobbered.
+        let mut id_map: HashMap<String, Option<String>> = HashMap::new();
+        let mut changed = false;
+        let resolve = |id: &str, map: &HashMap<String, Option<String>>| -> Option<String> {
+            match map.get(id) {
+                Some(mapped) => mapped.clone(),
+                None => Some(id.to_string()),
+            }
+        };
+        for op in ops {
+            match op {
+                PendingOp::Create { id, name } => {
+                    if self.playlists.len() < PLAYLISTS_MAX && !self.name_clashes(&name, &[], None) {
+                        let (actual, next_id) = if self.playlists.iter().any(|list| list.id == id) {
+                            self.peek_id()
+                        } else {
+                            (id.clone(), self.next_id)
+                        };
+                        if format::would_exceed_create(&self.playlists, &actual, &name, max_bytes) {
+                            id_map.insert(id, None);
+                        } else {
+                            self.next_id = next_id;
+                            self.playlists.push(Playlist {
+                                id: actual.clone(),
+                                name,
+                                is_system: false,
+                                tracks: Vec::new(),
+                            });
+                            id_map.insert(id, Some(actual));
+                            changed = true;
+                        }
+                    } else {
+                        id_map.insert(id, None);
+                    }
+                }
+                PendingOp::Rename { id, name } => {
+                    if let Some(target) = resolve(&id, &id_map)
+                        && target != FAVORITES_ID
+                    {
+                        changed |= self.rename_raw(&target, &name, &[], max_bytes).unwrap_or(false);
+                    }
+                }
+                PendingOp::Delete { id } => {
+                    if let Some(target) = resolve(&id, &id_map)
+                        && target != FAVORITES_ID
+                    {
+                        let before = self.playlists.len();
+                        self.playlists.retain(|list| list.id != target);
+                        changed |= self.playlists.len() < before;
+                    }
+                }
+                PendingOp::AddTrack { id, path } => {
+                    if let Some(target) = resolve(&id, &id_map) {
+                        changed |= self.add_track_raw(&target, &path, max_bytes).unwrap_or(false);
+                    }
+                }
+                PendingOp::RemoveTrack { id, path } => {
+                    if let Some(target) = resolve(&id, &id_map) {
+                        changed |= self.remove_track_raw(&target, &path).unwrap_or(false);
+                    }
+                }
+                PendingOp::MoveTrack { id, from, to } => {
+                    if let Some(target) = resolve(&id, &id_map) {
+                        changed |= self.move_track_raw(&target, from, to).unwrap_or(false);
+                    }
+                }
+                PendingOp::RemapPrefix { from, to } => {
+                    changed |= self.remap_prefix_raw(&from, &to) > 0;
+                }
+                PendingOp::RemovePathOrPrefix { path } => {
+                    changed |= self.remove_path_or_prefix_raw(&path) > 0;
+                }
+            }
+        }
+        self.ensure_favorites();
+        self.sync_next_id();
+        changed
+    }
+}
+
+/// Relocates `path` from `from` to `to` case-insensitively.
+fn remap_path(path: &str, from: &str, to: &str) -> Option<String> {
+    if paths::is_same(path, from) {
+        return (path != to).then(|| to.to_string());
+    }
+    if !paths::is_inside(from, path) {
+        return None;
+    }
+    let prefix_slashes = from.bytes().filter(|&byte| byte == b'/').count();
+    let mut seen = 0usize;
+    let slash_at = path.bytes().enumerate().find_map(|(i, byte)| {
+        if byte == b'/' {
+            seen += 1;
+            (seen == prefix_slashes + 1).then_some(i)
+        } else {
+            None
+        }
+    })?;
+    let next = format!("{to}{}", &path[slash_at..]);
+    (next != path && is_valid_path(&next)).then_some(next)
+}

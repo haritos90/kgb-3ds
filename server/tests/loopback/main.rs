@@ -1,0 +1,49 @@
+//! The whole server over real sockets on the loopback interface.
+
+#![expect(clippy::unwrap_used, reason = "a failure here fails the test")]
+
+mod activity;
+mod api;
+mod app_password;
+mod auth;
+mod conditions;
+mod dav;
+mod downloads;
+mod dsiware;
+mod extract;
+mod files;
+mod fixture;
+mod formats;
+mod game_card;
+mod guessing;
+mod http;
+mod install_folder;
+mod install_warnings;
+mod installs;
+mod kept;
+mod links;
+mod lists;
+mod long_names;
+mod marks;
+mod nand;
+mod nand_pin;
+mod net;
+mod page_pin;
+mod press;
+mod reinstall;
+mod releases;
+mod remote;
+mod save_zip;
+mod saves;
+mod slow;
+mod speed;
+mod spellings;
+mod status;
+mod ticket_abuse;
+mod tickets;
+mod undo;
+mod undo_page;
+mod unique;
+mod unlisted;
+mod uploads;
+mod web_theme;

@@ -1,0 +1,124 @@
+//! A card wrapper whose slow calls pause on demand.
+
+use std::io;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
+
+use server::lock::{CondvarExt, LockExt};
+use server::platform::{Entry, FileRead, FileWrite, Fs, Space};
+
+/// A latch tests close to hold worker calls.
+pub struct Gate {
+    calls: AtomicUsize,
+    open: Mutex<bool>,
+    wake: Condvar,
+}
+
+impl Gate {
+    /// Starts open so setup runs without waiting.
+    pub fn open() -> Gate {
+        Gate { calls: AtomicUsize::new(0), open: Mutex::new(true), wake: Condvar::new() }
+    }
+
+    /// Holds future callers until `release`.
+    pub fn close(&self) {
+        *self.open.locked() = false;
+    }
+
+    /// Lets waiting and future callers proceed.
+    pub fn release(&self) {
+        *self.open.locked() = true;
+        self.wake.notify_all();
+    }
+
+    /// Counts a call and waits while closed.
+    pub fn pass(&self) {
+        self.calls.fetch_add(1, Ordering::AcqRel);
+        let mut open = self.open.locked();
+        while !*open {
+            open = self.wake.wait_locked(open);
+        }
+    }
+
+    /// Number of calls that have reached this gate.
+    pub fn calls(&self) -> usize {
+        self.calls.load(Ordering::Acquire)
+    }
+}
+
+/// Card wrapper that can hold space, open, write, remove.
+pub struct SlowFs {
+    inner: Arc<dyn Fs>,
+    pub space_gate: Gate,
+    pub space_value: Mutex<Option<io::Result<Space>>>,
+    pub open_gate: Gate,
+    pub write_gate: Gate,
+    pub remove_gate: Gate,
+}
+
+impl SlowFs {
+    pub fn new(inner: Arc<dyn Fs>) -> Arc<SlowFs> {
+        Arc::new(SlowFs {
+            inner,
+            space_gate: Gate::open(),
+            space_value: Mutex::new(None),
+            open_gate: Gate::open(),
+            write_gate: Gate::open(),
+            remove_gate: Gate::open(),
+        })
+    }
+
+    pub fn set_space(&self, value: Space) {
+        *self.space_value.locked() = Some(Ok(value));
+    }
+}
+
+impl Fs for SlowFs {
+    fn stat(&self, path: &str) -> io::Result<Entry> {
+        self.inner.stat(path)
+    }
+
+    fn list(&self, path: &str, each: &mut dyn FnMut(Entry) -> bool) -> io::Result<()> {
+        self.inner.list(path, each)
+    }
+
+    fn open(&self, path: &str) -> io::Result<Box<dyn FileRead>> {
+        self.open_gate.pass();
+        self.inner.open(path)
+    }
+
+    fn create(&self, path: &str, size: Option<u64>) -> io::Result<Box<dyn FileWrite>> {
+        self.write_gate.pass();
+        self.inner.create(path, size)
+    }
+
+    fn append(&self, path: &str, size: Option<u64>) -> io::Result<Box<dyn FileWrite>> {
+        self.inner.append(path, size)
+    }
+
+    fn mkdir(&self, path: &str) -> io::Result<()> {
+        self.inner.mkdir(path)
+    }
+
+    fn remove_file(&self, path: &str) -> io::Result<()> {
+        self.remove_gate.pass();
+        self.inner.remove_file(path)
+    }
+
+    fn remove_dir(&self, path: &str) -> io::Result<()> {
+        self.inner.remove_dir(path)
+    }
+
+    fn rename(&self, from: &str, to: &str) -> io::Result<()> {
+        self.inner.rename(from, to)
+    }
+
+    fn space(&self) -> io::Result<Space> {
+        self.space_gate.pass();
+        let scripted = self.space_value.locked().as_ref().map(|res| match res {
+            Ok(space) => Ok(*space),
+            Err(error) => Err(io::Error::new(error.kind(), error.to_string())),
+        });
+        scripted.unwrap_or_else(|| self.inner.space())
+    }
+}

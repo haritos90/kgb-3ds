@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>{{c.name}} · {{t.web_speed}}</title>
+  <link rel="icon" href="data:," />
+  <script>
+    "use strict";
+    {{tables}}
+    {{part:theme.js}}
+  </script>
+  <style>
+    {{palette}}
+    {{part:speed.css}}
+  </style>
+  <main>
+    <header>
+      <h1>{{t.web_speed}}</h1>
+      <span id="device" class="muted">{{t.web_connecting}}</span>
+      <a class="button" href="/">{{t.tab_files}}</a>
+    </header>
+    <div id="notice" role="status" hidden>
+      <button id="dismiss">{{t.control_close}}</button><span></span>
+    </div>
+    <section class="panel">
+      <div class="actions">
+        <button id="all" class="primary">{{t.web_run_all}}</button
+        ><button data-test="network">{{t.panel_network}}</button
+        ><button data-test="card">{{t.web_card}}</button
+        ><button data-test="trip">{{t.web_round_trip}}</button
+        ><button data-test="internet">{{t.web_internet}}</button
+        ><button data-test="sweep">{{t.web_sweep}}</button
+        ><button data-test="large">{{t.web_large}}</button
+        ><button data-test="parallel">{{t.web_parallel}}</button
+        ><button id="stop" class="danger" disabled>{{t.button_stop}}</button>
+      </div>
+      <label
+        >{{t.web_internet_file}}<input id="url" type="url" placeholder="{{c.internet_file}}" autocomplete="off"
+      /></label>
+      <progress id="bar" max="100" value="0" aria-label="{{t.web_progress}}"></progress>
+      <p id="status" class="muted" aria-live="polite">{{t.web_ready}}</p>
+    </section>
+    <section class="panel">
+      <h2>{{t.debug_pacing}}</h2>
+      <div class="scroll">
+        <table>
+          <thead>
+            <tr><th></th><th>{{t.debug_now}}</th><th>{{t.web_best}}</th><th>{{t.web_kept}}</th><th>{{t.setting_default}}</th></tr>
+          </thead>
+          <tbody id="settings"></tbody>
+        </table>
+      </div>
+      <div class="actions">
+        <button id="keep">{{t.button_keep}}</button><button id="defaults">{{t.web_back_to_defaults}}</button>
+      </div>
+    </section>
+    <section class="panel">
+      <h2>{{t.web_results}}</h2>
+      <div class="scroll">
+        <table>
+          <thead>
+            <tr><th>{{t.web_test}}</th><th>{{t.debug_pacing}}</th><th>{{t.web_runs}} {{t.debug_unit_mbps}}</th><th>{{t.web_median}}</th><th>{{t.web_per_call}}</th><th>{{t.web_waits}}</th></tr>
+          </thead>
+          <tbody id="results"></tbody>
+        </table>
+      </div>
+      <p id="saved" class="muted"></p>
+    </section>
+  </main>
+  <script>
+    "use strict";
+    {{part:numbers.js}}
+
+    {{part:speed/measure.js}}
+
+    {{part:speed/tests.js}}
+  </script>
+</html>

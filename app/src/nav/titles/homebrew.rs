@@ -1,0 +1,182 @@
+//! Homebrew, FIRMs, DS and GBA games and releases, read together.
+
+use std::sync::Arc;
+use std::time::Instant;
+
+use server::firm::agb::{self, GbaMode};
+use server::firm::{self, Firm};
+use server::homebrew::Releases;
+use server::platform::Fs;
+use server::roms::places::Places;
+use server::roms::{self, Scanned};
+use server::sources::{self, Sourced};
+use server::state::{JobEnd, Kind, Transfer};
+use server::storage::RELEASES_FILE;
+use server::titles::homebrew::{self, HomebrewFile};
+
+use crate::app::App;
+use crate::nav::lane::Lane;
+use crate::period::RETRY_PAUSE;
+use crate::platform::Platform;
+
+/// Reads kept to skip files that have not changed.
+#[derive(Clone, Default)]
+pub struct Cached {
+    /// The `.3dsx` files read; the rows hold them once taken.
+    pub files: Vec<HomebrewFile>,
+    /// The running Luma3DS, then the payloads.
+    pub firms: Vec<Firm>,
+    /// Versions read from apps' files.
+    pub sourced: Vec<Sourced>,
+    /// All games found, and the shelves the limit cut.
+    pub games: Scanned,
+    /// Empty before any homebrew check.
+    pub releases: Arc<Releases>,
+    /// The release list file's size and time, when read.
+    pub table: Option<Stamp>,
+    /// What starts GBA-mode titles, when Luma3DS's settings say.
+    pub gba_mode: Option<GbaMode>,
+}
+
+/// Whether `file` is the program the app runs from.
+pub fn is_running(app: &App, file: &HomebrewFile) -> bool {
+    app.plat.runs_as_homebrew() && homebrew::is_app(&file.path)
+}
+
+/// A file's size and time, to tell when it changed.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Stamp {
+    size: u64,
+    /// Seconds since 1970.
+    written: Option<u64>,
+}
+
+/// The release list, parsed again only when its file changed.
+fn releases(sd: &dyn Fs, known: &Cached) -> (Arc<Releases>, Option<Stamp>) {
+    let table = sd.stat(RELEASES_FILE).ok().map(|entry| Stamp { size: entry.size, written: entry.mtime });
+    if table.is_some() && table == known.table {
+        return (known.releases.clone(), table);
+    }
+    (Arc::new(Releases::parse(&Releases::read_kept(sd))), table)
+}
+
+/// Reads the card as `job`; none when it was cancelled.
+fn read(plat: &dyn Platform, sd: &dyn Fs, language: usize, known: &Cached, job: &Transfer) -> Option<Cached> {
+    let files = homebrew::scan(sd, language, &known.files, job);
+    let (releases, table) = releases(sd, known);
+    let firms = firm::scan(sd, plat.luma(), &releases.releases, &known.firms, job);
+    let sourced = sources::scan(sd, &releases.releases, &known.sourced, job);
+    let places = Places::resolve(sd, releases.releases.iter().map(|release| &release.games));
+    let games = roms::scan(sd, &places, &known.games, language, job);
+    let gba_mode = agb::gba_mode(sd);
+    if job.is_cancelled() {
+        return None;
+    }
+    Some(Cached { files, firms, sourced, games, releases, table, gba_mode })
+}
+
+/// A card reading tagged with the patching stamp when started.
+struct Reading {
+    patching_stamp: u32,
+    cached: Cached,
+}
+
+/// Keeps a newer game-patching save over an older scan.
+fn keep_game_patching(fresh: &mut [Firm], previous: &[Firm]) {
+    let newer = previous.iter().find_map(|firm| match firm {
+        Firm::Luma(luma) => Some(&luma.game_patching),
+        Firm::File(_) => None,
+    });
+    let Some(newer) = newer else { return };
+    for firm in fresh {
+        if let Firm::Luma(luma) = firm {
+            luma.game_patching = newer.clone();
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct Homebrew {
+    /// The scan's result; none when it was cancelled.
+    lane: Lane<Option<Reading>>,
+    /// A reading the list has not taken yet.
+    fresh: Option<Reading>,
+    /// Readings taken, so the list is built again after each.
+    readings: u32,
+    /// Moves whenever game patching saves a newer value.
+    patching_stamp: u32,
+    /// The card may have changed since the last reading.
+    is_stale: bool,
+    /// The earliest the next reading starts.
+    pause: Option<Instant>,
+    /// The newest reading asked for that a started one covers.
+    served: u64,
+}
+
+impl Homebrew {
+    /// Notes a newer game-patching save; older scans keep it.
+    pub fn note_patching_saved(&mut self) {
+        self.patching_stamp = self.patching_stamp.wrapping_add(1);
+    }
+
+    /// Replaces `cached` with the latest reading; returns its files.
+    pub fn take_into(&mut self, cached: &mut Cached) -> Option<Vec<HomebrewFile>> {
+        let mut found = self.fresh.take()?;
+        if found.patching_stamp != self.patching_stamp {
+            keep_game_patching(&mut found.cached.firms, &cached.firms);
+        }
+        *cached = found.cached;
+        Some(std::mem::take(&mut cached.files))
+    }
+
+    pub fn readings(&self) -> u32 {
+        self.readings
+    }
+
+    /// Reads the files and the list again.
+    pub fn reload(&mut self) {
+        self.is_stale = true;
+    }
+
+    /// Whether finished work waits for a reading not yet started.
+    fn is_asked(&self, app: &App) -> bool {
+        app.state.card_read_asked().is_some_and(|asked| asked > self.served)
+    }
+
+    /// Takes a finished reading; starts one, reusing `known` reads.
+    pub fn prepare(&mut self, app: &App, known: impl FnOnce() -> Cached) {
+        // A cancelled reading keeps the old list, yet counts.
+        if let Some(reading) = self.lane.take() {
+            if let Some(found) = reading {
+                self.fresh = Some(found);
+            }
+            self.readings = self.readings.wrapping_add(1);
+        }
+        let is_wanted = self.readings == 0 || self.is_stale || self.is_asked(app);
+        let is_paused = self.pause.is_some_and(|until| Instant::now() < until);
+        if !is_wanted || is_paused || !self.lane.is_free() {
+            return;
+        }
+        let (plat, sd, language, known) = (app.plat.clone(), app.sd.clone(), app.plat.icon_language(), known());
+        let (state, asked) = (app.state.clone(), app.state.card_read_asked());
+        // The first reading is the scan's; later ones, their change's.
+        let scan = (self.readings == 0).then(|| state.scan_pass());
+        let job = scan.as_ref().map_or_else(|| state.unlisted(Kind::TitleScan.into()), |scan| scan.transfer.clone());
+        let patching_stamp = self.patching_stamp;
+        let reading = move || {
+            let found = read(plat.as_ref(), sd.as_ref(), language, &known, &job);
+            if let Some(scan) = scan {
+                scan.end(if found.is_some() { JobEnd::Done } else { JobEnd::Cancelled });
+            }
+            asked.inspect(|asked| state.card_read_done(*asked));
+            found.map(|cached| Reading { patching_stamp, cached })
+        };
+        // A job that never starts drops its scan from Activity.
+        let is_started = self.lane.start(app, reading);
+        if is_started {
+            self.served = asked.unwrap_or(self.served);
+        }
+        self.is_stale &= !is_started;
+        self.pause = (!is_started).then(|| Instant::now() + RETRY_PAUSE);
+    }
+}

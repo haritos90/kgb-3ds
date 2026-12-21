@@ -1,0 +1,450 @@
+//! Uploads to the card: whole, ranged and resumed.
+
+use std::io::{self, Read};
+use std::net::IpAddr;
+
+use crate::bytes;
+use crate::card::{self, FAT_FILE_MAX_BYTES, Wrap, metadata, parent_exists};
+use crate::ctx::Runtime;
+use crate::failure::{Failure, Fault, Result};
+use crate::files::{self, Arrival, Replacing};
+use crate::http::etag;
+use crate::http::{Connection, Method, Reply, Request, Status};
+use crate::json::Object;
+use crate::platform::{Entry, FileWrite, System};
+use crate::pump::{self, Sink, Source};
+use crate::state::Note;
+use crate::state::{Claimed, Job, JobEnd, Kind, State, Subject, Transfer, UploadAsk};
+use crate::undo;
+
+/// Identifies one resumable upload across its ranges.
+pub const UPLOAD_HEADER: &str = concat!("x-", lang::app_id!(), "-upload");
+/// Longest `X-KGB-Upload` token accepted, in bytes.
+const MAX_TOKEN_BYTES: usize = 64;
+/// Random bytes in a server-issued upload token.
+const ISSUED_TOKEN_BYTES: usize = 16;
+
+/// Byte range of one resumable upload request.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Span {
+    pub start: u64,
+    pub end: u64,
+    pub total: u64,
+}
+impl Span {
+    pub fn is_last(&self) -> bool {
+        self.end + 1 == self.total
+    }
+}
+/// Parses `Content-Range: bytes S-E/T` on an upload.
+pub fn span(request: &Request) -> Result<Option<Span>> {
+    let Some(value) = request.header("content-range") else { return Ok(None) };
+    let bad = || Fault::from(Failure::InvalidContentRange);
+    let (range, total) = value.strip_prefix("bytes ").and_then(|rest| rest.split_once('/')).ok_or_else(bad)?;
+    let (first, last) = range.split_once('-').ok_or_else(bad)?;
+    let num = |text: &str| text.trim().parse::<u64>().map_err(|_| bad());
+    let span = Span { start: num(first)?, end: num(last)?, total: num(total)? };
+    if span.start > span.end || span.end >= span.total || request.length != Some(span.end - span.start + 1) {
+        return Err(bad());
+    }
+    Ok(Some(span))
+}
+/// Parses `X-KGB-Upload` when sent; refuses duplicates or bad tokens.
+pub(crate) fn token(request: &Request) -> Result<Option<&str>> {
+    let mut values = request.headers(UPLOAD_HEADER);
+    let Some(value) = values.next() else { return Ok(None) };
+    let is_token = |byte: u8| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.');
+    if values.next().is_some() || value.is_empty() || value.len() > MAX_TOKEN_BYTES || !value.bytes().all(is_token) {
+        return Err(Failure::InvalidHeader.into());
+    }
+    Ok(Some(value))
+}
+/// Fresh random token for a headerless ranged upload.
+pub(crate) fn issue_token(system: &dyn System) -> String {
+    let mut raw = [0u8; ISSUED_TOKEN_BYTES];
+    system.random(&mut raw);
+    bytes::hex(&raw)
+}
+/// Removes expired part files already claimed by the caller.
+pub(crate) fn reap_parts(runtime: &Runtime, files: &[String]) {
+    for file in files {
+        if metadata(runtime.fs.as_ref(), file).is_ok_and(|found| found.is_some()) {
+            runtime.state.log_err(runtime.fs.remove_file(file), |cause| Note::remove_failed(file, cause));
+        }
+    }
+}
+pub(crate) fn refuse_if_closing(runtime: &Runtime) -> Result<()> {
+    if runtime.state.is_closing() {
+        return Err(Failure::Closing.into());
+    }
+    Ok(())
+}
+/// What a resumable upload holds, as the client is told.
+pub(crate) fn received(bytes: u64) -> Object {
+    Object::new().number("received", bytes)
+}
+pub fn part_path(path: &str) -> String {
+    Wrap::Upload.around(path)
+}
+pub enum Put {
+    /// Stored whole, replacing or not, with its undo entry.
+    Done {
+        has_replaced: bool,
+        undo: Option<u32>,
+    },
+    Partial {
+        received: u64,
+        token: String,
+    },
+}
+
+/// Where one upload goes.
+struct Incoming<'a> {
+    path: &'a str,
+    part: &'a str,
+    span: Option<Span>,
+    /// The whole size, when the client gave it.
+    total: Option<u64>,
+    free: u64,
+    replaces: bool,
+    /// The client forbade replacing a file.
+    is_new_only: bool,
+    /// Activity lists how it ends.
+    is_listed: bool,
+}
+
+/// A failed upload, and whether its part file stays.
+struct Failed {
+    error: Fault,
+    keeps: bool,
+}
+
+/// What an incoming file replaces, and its room.
+struct Admitted {
+    span: Option<Span>,
+    old: Option<Entry>,
+    is_new_only: bool,
+    total: Option<u64>,
+    free: u64,
+}
+
+/// Checks a body may come before it is read.
+fn admit(runtime: &Runtime, request: &Request, path: &str) -> Result<Admitted> {
+    refuse_if_closing(runtime)?;
+    let span = span(request)?;
+    parent_exists(runtime.fs.as_ref(), path)?;
+    let old = metadata(runtime.fs.as_ref(), path)?;
+    if old.as_ref().is_some_and(|entry| entry.is_folder) {
+        return Err(Failure::DestinationIsFolder.into());
+    }
+    // Too long for its spares: refused before anything is written.
+    card::spares_fit(runtime.fs.as_ref(), path, &part_path(path), old.is_some())?;
+    let is_new_only = request.forbids_replacing();
+    if is_new_only && old.is_some() {
+        return Err(Failure::DestinationExists.into());
+    }
+    let tag = old.as_ref().and_then(etag).map(|tag| tag.to_string());
+    if let Some(refused) = request.write_refusal(old.is_some(), tag.as_deref()) {
+        return Err(Fault::from(refused));
+    }
+    let total = span.map(|span| span.total).or(request.length);
+    if total.is_some_and(|n| n > FAT_FILE_MAX_BYTES) {
+        return Err(Failure::FatLimit.into());
+    }
+    // Room for the body comes from the undo space first.
+    let free = undo::make_room(runtime.card.as_ref(), &runtime.state, request.length.unwrap_or(0))?;
+    if request.length.is_some_and(|n| n > free) {
+        return Err(Failure::SdFull.into());
+    }
+    Ok(Admitted { span, old, is_new_only, total, free })
+}
+
+/// Takes a file in; listed, even refused, when `is_listed`.
+pub(crate) fn put(
+    runtime: &Runtime,
+    request: &Request,
+    connection: &mut Connection,
+    path: &str,
+    is_listed: bool,
+) -> Result<Put> {
+    let peer = connection.peer;
+    let refused = |fault: Fault| {
+        if is_listed && !runtime.state.holds(path) {
+            let is_file = matches!(metadata(runtime.fs.as_ref(), path), Ok(Some(entry)) if !entry.is_folder);
+            let job = Job::new(if is_file { Kind::Replace } else { Kind::Upload }, Subject::Path(path.into()));
+            runtime.state.begin_from(peer, job, 0, 0).end(JobEnd::Failed(fault.clone()));
+        }
+        fault
+    };
+    let token = token(request).map_err(refused)?;
+    let Admitted { span, old, is_new_only, total, free } = admit(runtime, request, path).map_err(refused)?;
+    let ask = match span {
+        Some(span) if span.start > 0 => UploadAsk::Resume { peer, total: span.total, token },
+        _ => UploadAsk::Start { peer, token, is_ranged: span.is_some() },
+    };
+    // The upload holding the path is listed already.
+    let claimed = runtime
+        .state
+        .claim_upload(path, Some(connection.stream.clone()), ask, || issue_token(runtime.system.as_ref()))?;
+    reap_parts(runtime, &claimed.expired_files);
+    let part = part_path(path);
+    let replaces = old.is_some();
+    let target = Incoming { path, part: &part, span, total, free, replaces, is_new_only, is_listed };
+    receive(runtime, connection, &target, &claimed).map_err(|failed| {
+        if !failed.keeps {
+            runtime.state.log_err(runtime.fs.remove_file(&part), |cause| Note::remove_failed(&part, cause));
+        }
+        if failed.error.is_cancelled() {
+            runtime.state.log(Note::upload_cancelled(path));
+        }
+        failed.error
+    })
+}
+/// Takes the body into the part file and places it.
+fn receive(
+    runtime: &Runtime,
+    connection: &mut Connection,
+    to: &Incoming,
+    claimed: &Claimed,
+) -> std::result::Result<Put, Failed> {
+    let start = to.span.map_or(0, |span| span.start);
+    // A resumed range keeps what it had before this request.
+    let kept = |error: Fault| Failed { error, keeps: start > 0 };
+    let kind = if to.replaces { Kind::Replace } else { Kind::Upload };
+    let job = Job::new(kind, Subject::Path(to.path.into()));
+    let total = to.total.unwrap_or(0);
+    let resumed =
+        if to.is_listed { runtime.state.resume_held(&job, claimed.lease, connection.peer, total, start) } else { None };
+    if claimed.is_restart && resumed.is_none() && to.is_listed {
+        runtime.state.end_held(|held| held.path() == Some(to.path), &JobEnd::Cancelled);
+    }
+    let had_held = resumed.is_some();
+    let begin = if to.is_listed { State::begin_from } else { State::begin_unlisted };
+    let mut active = resumed.unwrap_or_else(|| begin(&runtime.state, connection.peer, job, total, start));
+    let file = match open_part(runtime, to, start) {
+        Ok(file) => file,
+        // A failed resume waits for one that can go on.
+        Err(error) if start > 0 => {
+            if had_held {
+                active.hold();
+            } else {
+                active.end(JobEnd::Failed(error.clone()));
+            }
+            return Err(kept(error));
+        }
+        Err(error) => {
+            claimed.claim.release_part();
+            active.end(JobEnd::Failed(error.clone()));
+            return Err(kept(error));
+        }
+    };
+    let mut limited = Limited::for_card(connection, to.free, start);
+    let (result, sink) = pump::upload(
+        runtime.system.as_ref(),
+        Some(runtime.state.as_ref()),
+        &active.transfer,
+        &mut limited,
+        Sink::File(file),
+    );
+    let placed = match finish(result, sink, &active.transfer, to.span) {
+        End::Whole => {
+            let outcome = place(runtime, to, &active.transfer).map_err(|error| Failed { error, keeps: false });
+            claimed.claim.release_part();
+            outcome
+        }
+        End::Part(next) => {
+            let token = if let Some(tag) = &claimed.tag {
+                let lease = claimed.claim.hold_part(total, connection.peer, tag.clone(), Some(to.part.into()));
+                active.bind_lease(lease);
+                tag.as_str().into()
+            } else {
+                String::new()
+            };
+            active.hold();
+            return Ok(Put::Partial { received: next, token });
+        }
+        // Only a paused body with bytes stays to resume.
+        End::Broken(error) if error.is_paused() && active.transfer.done() > 0 => {
+            if let Some(tag) = &claimed.tag {
+                let lease = claimed.claim.hold_part(total, connection.peer, tag.clone(), Some(to.part.into()));
+                active.bind_lease(lease);
+            }
+            Err(Failed { error, keeps: true })
+        }
+        End::Broken(error) => {
+            claimed.claim.release_part();
+            let error = if error.is_paused() { Failure::UploadInterrupted.into() } else { error };
+            Err(Failed { keeps: false, error })
+        }
+        End::Unsaved(error) => {
+            claimed.claim.release_part();
+            Err(Failed { error, keeps: false })
+        }
+    };
+    let undo = active.transfer.undo();
+    active.close(&placed.as_ref().map_err(|failed| failed.error.clone()));
+    placed.map(|()| Put::Done { has_replaced: to.replaces, undo })
+}
+/// Starts the part file, or reopens it for a resume.
+fn open_part(runtime: &Runtime, to: &Incoming, start: u64) -> Result<Box<dyn FileWrite>> {
+    if start == 0 {
+        return Ok(runtime.fs.create(to.part, to.total)?);
+    }
+    match metadata(runtime.fs.as_ref(), to.part)? {
+        Some(entry) if !entry.is_folder && entry.size == start => Ok(runtime.fs.append(to.part, to.total)?),
+        _ => Err(Failure::ResumeMismatch.into()),
+    }
+}
+/// Moves the finished part file over its target.
+fn place(runtime: &Runtime, to: &Incoming, transfer: &Transfer) -> Result<()> {
+    if to.is_new_only {
+        runtime.fs.rename(to.part, to.path).map_err(|error| match error.kind() {
+            io::ErrorKind::AlreadyExists => Fault::from(Failure::DestinationExists),
+            _ => error.into(),
+        })?;
+    } else {
+        let at = Replacing {
+            fs: runtime.fs.as_ref(),
+            card: Some(runtime.card.as_ref()),
+            state: &runtime.state,
+            transfer,
+            moved_from: None,
+        };
+        files::replace(&at, to.path, Arrival::Renamed(to.part))?;
+    }
+    runtime.state.log(Note::file_uploaded(to.path, transfer.figures()));
+    Ok(())
+}
+/// Bytes held for a resumable upload; ends a stalled one.
+pub(crate) fn part(runtime: &Runtime, request: &Request, peer: IpAddr, path: &str) -> Result<Reply<'static>> {
+    let token = token(request)?;
+    let size = request.query("size").and_then(|text| text.parse::<u64>().ok());
+    let ask = if request.method == Method::Delete {
+        UploadAsk::Delete { peer, token }
+    } else {
+        UploadAsk::Probe { peer, token, size }
+    };
+    let claimed = runtime.state.claim_upload(path, None, ask, || issue_token(runtime.system.as_ref()))?;
+    reap_parts(runtime, &claimed.expired_files);
+    let part = part_path(path);
+    if request.method == Method::Delete {
+        if token.is_none() || claimed.has_held {
+            runtime.state.end_held(|job| job.path() == Some(path), &JobEnd::Cancelled);
+            if metadata(runtime.fs.as_ref(), &part)?.is_some() {
+                runtime.fs.remove_file(&part)?;
+            }
+            claimed.claim.release_part();
+        }
+        return Ok(Reply::new(Status::NO_CONTENT));
+    }
+    if !claimed.has_held {
+        // Drop an unleased preallocated crash leftover on a headerless probe.
+        if token.is_none()
+            && let Some(size) = size
+            && metadata(runtime.fs.as_ref(), &part)?.is_some_and(|entry| !entry.is_folder && entry.size >= size)
+        {
+            runtime.fs.remove_file(&part)?;
+        }
+        return Ok(Reply::json(Status::OK, received(0)));
+    }
+    let held = metadata(runtime.fs.as_ref(), &part)?.filter(|entry| !entry.is_folder).map_or(0, |entry| entry.size);
+    if held == 0 {
+        runtime.state.end_held(|job| job.path() == Some(path), &JobEnd::Cancelled);
+        claimed.claim.release_part();
+    }
+    let reply = Reply::json(Status::OK, received(held));
+    Ok(match claimed.tag.filter(|_| held > 0) {
+        Some(tag) => reply.header(UPLOAD_HEADER, tag.as_str().to_string()),
+        None => reply,
+    })
+}
+/// How the body of one upload request ended.
+pub(crate) enum End {
+    /// Every byte arrived and the sink is closed.
+    Whole,
+    /// The range arrived; the next one starts here.
+    Part(u64),
+    /// Cancelled, dropped or failed on the way in.
+    Broken(Fault),
+    /// All in, but closing the sink failed.
+    Unsaved(Fault),
+}
+/// Closes the sink after the pump, or cancels it.
+pub(crate) fn finish(result: io::Result<u64>, sink: Sink, transfer: &Transfer, span: Option<Span>) -> End {
+    if transfer.is_cancelled() {
+        sink.cancel();
+        return End::Broken(Failure::Cancelled.into());
+    }
+    if let Err(error) = result {
+        sink.cancel();
+        return End::Broken(if span.is_some() && pump::is_dropped(&error) {
+            Failure::Paused.into()
+        } else {
+            error.into()
+        });
+    }
+    if let Err(error) = sink.finish() {
+        return End::Unsaved(error.into());
+    }
+    match span {
+        Some(span) if !span.is_last() => End::Part(span.end + 1),
+        _ => End::Whole,
+    }
+}
+/// A body capped at the card's free room.
+pub(crate) struct Limited<'a> {
+    reader: &'a mut dyn Source,
+    remaining: u64,
+    /// What a longer body is reported as.
+    full: Limit,
+}
+
+/// What caps a body.
+#[derive(Clone, Copy)]
+enum Limit {
+    Space,
+    FatFile,
+}
+
+impl Limit {
+    fn error(self) -> io::Error {
+        match self {
+            Limit::Space => Failure::StorageFull.io(io::ErrorKind::StorageFull),
+            Limit::FatFile => Failure::TooLarge.io(io::ErrorKind::FileTooLarge),
+        }
+    }
+}
+impl<'a> Limited<'a> {
+    /// Stops at the free space or the FAT limit.
+    pub fn for_card(reader: &'a mut dyn Source, free: u64, held: u64) -> Self {
+        let room = FAT_FILE_MAX_BYTES.saturating_sub(held);
+        let full = if free < room { Limit::Space } else { Limit::FatFile };
+        Limited { reader, remaining: free.min(room), full }
+    }
+    fn limit(&self, bytes: &[u8]) -> usize {
+        bytes.len().min(usize::try_from(self.remaining.saturating_add(1)).unwrap_or(usize::MAX))
+    }
+    fn count(&mut self, n: usize) -> io::Result<usize> {
+        if n as u64 > self.remaining {
+            return Err(self.full.error());
+        }
+        self.remaining -= n as u64;
+        Ok(n)
+    }
+}
+impl Read for Limited<'_> {
+    fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
+        let limit = self.limit(bytes);
+        let n = self.reader.read(&mut bytes[..limit])?;
+        self.count(n)
+    }
+}
+impl Source for Limited<'_> {
+    fn read_now(&mut self, bytes: &mut [u8]) -> io::Result<Option<usize>> {
+        let limit = self.limit(bytes);
+        match self.reader.read_now(&mut bytes[..limit])? {
+            Some(n) => self.count(n).map(Some),
+            None => Ok(None),
+        }
+    }
+}

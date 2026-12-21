@@ -1,0 +1,108 @@
+name: CI
+
+on:
+  push:
+    branches-ignore: [data]
+  pull_request:
+  workflow_call:
+    outputs:
+      version:
+        description: The workspace version the package carries
+        value: ${{ jobs.console.outputs.version }}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  host:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26.13.1
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.9.8
+      - name: Install the tools' linter
+        run: pipx install ruff==0.17.6
+      - name: Check the host crates and the tools
+        run: make check-host
+
+  console:
+    runs-on: ubuntu-latest
+    container: devkitpro/devkitarm:20260610
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Install system dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends clang libclang-dev curl unzip zip ca-certificates git build-essential pkg-config libssl-dev xz-utils openssl python3
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Read and validate the version
+        id: version
+        env:
+          IS_TAG: ${{ github.ref_type == 'tag' }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          version=$(make -s version)
+          test -n "$version"
+          if [ "$IS_TAG" = true ] && [ "$REF_NAME" != "v$version" ]; then
+            printf 'Tag %s does not match workspace version v%s\n' "$REF_NAME" "$version" >&2
+            exit 1
+          fi
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
+      - name: Install Rust and the pinned toolchain
+        run: |
+          curl --fail --silent --show-error --location https://sh.rustup.rs -o /tmp/rustup-init.sh
+          sh /tmp/rustup-init.sh -y --profile minimal --default-toolchain none
+          source "$HOME/.cargo/env"
+          printf '%s\n' "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: devkitarm-20260610
+      - name: Install cargo-3ds
+        run: cargo install --locked --git https://github.com/rust3ds/cargo-3ds --rev d7215d6150c13e9402f67f47b48f63ac85cf9224 cargo-3ds
+      - name: Install packaging tools
+        run: |
+          tool_dir=$(mktemp -d)
+          trap 'rm -rf "$tool_dir"' EXIT
+          cd "$tool_dir"
+          curl --fail --silent --show-error --location https://github.com/3DSGuy/Project_CTR/releases/download/makerom-v0.19.0/makerom-v0.19.0-ubuntu_x86_64.zip -o makerom.zip
+          curl --fail --silent --show-error --location https://github.com/carstene1ns/3ds-bannertool/releases/download/1.2.3/bannertool-1.2.3-linux.tar.gz -o bannertool.tar.gz
+          printf '%s\n' '287b809dec064e0ad597e3d272c49ecb7eed41693d5ee6fef9d8a8aa24c2497e  makerom.zip' '748519d200519db18e9fd00c332ac32f5411e41230258291e89953a76c1f7155  bannertool.tar.gz' | sha256sum --check --strict
+          unzip -q makerom.zip
+          tar -xzf bannertool.tar.gz
+          install -m 0755 makerom /usr/local/bin/makerom
+          install -m 0755 bannertool-1.2.3-linux/bannertool /usr/local/bin/bannertool
+      - name: Check the app
+        run: make check-app
+      - name: Package and verify without a signature
+        run: make package
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kgb-${{ steps.version.outputs.version }}
+          if-no-files-found: error
+          path: |
+            out/kgb.3dsx
+            out/kgb.cia
+            out/kgb-${{ steps.version.outputs.version }}.zip
+            out/version.txt

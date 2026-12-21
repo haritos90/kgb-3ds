@@ -1,0 +1,273 @@
+//! The main screen thread never blocks on I/O or IPC.
+
+#![expect(clippy::unwrap_used, reason = "a failure here fails the test")]
+
+mod scan;
+#[expect(dead_code, reason = "the rule tests use the rest")]
+mod source;
+
+use std::fs;
+
+use scan::{find_function_body, mask_allowlisted, mask_worker_closures, strip_comments_and_strings};
+use source::{Source, root, sources};
+
+/// Whole files under `app/src/` outside the main UI loop.
+const SKIPPED_FILES: &[&str] = &[
+    "app/src/plat/",
+    "app/src/run/close.rs",
+    "app/src/homebrew/run.rs",
+    "app/src/nav/music/reading.rs",
+    "app/src/nav/scan/reading.rs",
+    "app/src/undo.rs",
+    "app/src/whole.rs",
+];
+
+/// Startup, shutdown and worker-only functions excluded per file.
+const SKIPPED_FUNCTIONS: &[(&str, &str)] = &[
+    ("app/src/app.rs", "trusting"),
+    ("app/src/app.rs", "shut_down"),
+    ("app/src/app.rs", "storages"),
+    ("app/src/app/settings.rs", "keep_stored"),
+    ("app/src/app/settings.rs", "flush_settings"),
+    ("app/src/app/settings.rs", "save"),
+    ("app/src/done.rs", "restore"),
+    ("app/src/done.rs", "keep_done"),
+    ("app/src/homebrew.rs", "new"),
+    ("app/src/trial.rs", "begin"),
+    ("app/src/trial.rs", "finish_sized"),
+    ("app/src/run.rs", "start"),
+    ("app/src/update.rs", "leave_note"),
+    ("app/src/nav/activity/options.rs", "forget_off_thread"),
+    ("app/src/nav/system/clocks/work.rs", "apply_change"),
+    ("app/src/nav/system/settings.rs", "check_leaving_off_thread"),
+    ("app/src/nav/files/chooser.rs", "nearest"),
+    ("app/src/nav/files/storages.rs", "undo_bytes"),
+    ("app/src/nav/files/typing.rs", "stat_folder"),
+    ("app/src/nav/titles/homebrew.rs", "releases"),
+    ("app/src/nav/titles/homebrew.rs", "read"),
+    ("app/src/nav/titles/played.rs", "reading"),
+    ("app/src/nav/titles/launch/retro.rs", "take_back"),
+    ("app/src/nav/titles/launch/retro.rs", "flush"),
+    ("app/src/nav/titles/launch/retro.rs", "prepared"),
+    ("app/src/nav/titles/launch/retro.rs", "prepare_game"),
+    ("app/src/nav/titles/launch/retro.rs", "settle"),
+    ("app/src/nav/titles/launch/retro.rs", "start_alone"),
+    ("app/src/nav/titles/launch/retro.rs", "start"),
+    ("app/src/nav/titles/launch/work.rs", "handover"),
+    ("app/src/nav/titles/launch/work.rs", "prepare_homebrew"),
+    ("app/src/nav/titles/launch/work.rs", "ds_ask"),
+    ("app/src/nav/titles/launch/work.rs", "prepare_homebrew_start"),
+    ("app/src/nav/titles/launch/work.rs", "prepare_ds_start"),
+    ("app/src/nav/titles/launch/work.rs", "apply_rename"),
+    ("app/src/nav/titles/launch/work.rs", "run"),
+];
+
+/// Impl blocks whose methods run strictly on workers.
+const SKIPPED_IMPLS: &[(&str, &str)] = &[("app/src/app.rs", "Launch")];
+
+/// Blocking wait calls banned on the main UI thread.
+const WAIT_PATTERNS: &[&str] =
+    &["thread::sleep(", ".join()", "wait_timeout(", "wait_locked(", "wait_while(", "std::fs::"];
+
+/// Only dark-idle sleep in the main loop is allowed.
+const WAIT_CEILINGS: &[(&str, usize)] = &[("app/src/run.rs", 1)];
+
+/// Direct card, storage, settings and undo calls banned on UI.
+const FS_PATTERNS: &[&str] = &[
+    ".sd.as_ref()",
+    ".storages.as_ref()",
+    ".sd.space(",
+    ".sd.read_all(",
+    ".sd.write_all(",
+    ".sd.mkdirs(",
+    ".sd.stat(",
+    ".sd.list(",
+    ".sd.open(",
+    ".sd.create(",
+    ".sd.rename(",
+    ".sd.remove_file(",
+    ".sd.remove_dir(",
+    "storages.stat(",
+    "storages.space_of(",
+    "storages.rename(",
+    "storages.mkdir(",
+    "storages.list(",
+    "storages.open(",
+    "storages.create(",
+    "storages.remove_file(",
+    "storages.remove_dir(",
+    "card::write_whole(",
+    "card::create_empty(",
+    "card::ensure_dir(",
+    "settings.save(",
+    "Settings::save(",
+    "self.save(",
+    "undo::entries(",
+    "undo::leaving(",
+    "undo_lock(",
+    "state.reap_abandoned(",
+    "declined::read(",
+    "declined::keep(",
+    "release::discard(",
+    "has_import(",
+    "side_files(",
+    "Releases::read_kept(",
+    "twilight::prepare(",
+    "retroarch::prepare(",
+    "started::note(",
+    "started::take_back(",
+    "started::settle(",
+    "handover.write(",
+    "rename.apply(",
+];
+
+/// Direct card, storage, settings or undo calls stay zero.
+const FS_CEILINGS: &[(&str, usize)] = &[];
+
+/// Blocking console and installer calls banned on UI.
+const PLATFORM_PATTERNS: &[&str] = &[
+    "plat::is_wifi_up(",
+    "plat::connect_wifi(",
+    "plat::stay_connected(",
+    "live::network(",
+    ".stay_connected(",
+    ".open_storage(",
+    ".nand_space(",
+    ".battery(",
+    ".fixed(",
+    "plat.read_slow(",
+    ".read_clocks(",
+    ".open_camera(",
+    ".play_history(",
+    ".tell_homebrew_loader(",
+    ".system.info()",
+    ".plat.info()",
+    "installer.last_links(",
+    "installer.install_links(",
+    "installer.delete_download(",
+    "installer.install_file(",
+    "installer.install_release(",
+    "Installer::last_links(",
+    "Installer::install_links(",
+    "Installer::delete_download(",
+    "Installer::install_file(",
+    "Installer::install_release(",
+    "self.installer().",
+    "app.installer().",
+];
+
+/// Blocking platform or installer calls on UI stay zero.
+const PLATFORM_CEILINGS: &[(&str, usize)] = &[];
+
+/// Synchronous combinators whose `move ||` closures run inline.
+const INLINE_COMBINATORS: &[&str] = &[
+    ".map(",
+    ".map_or_else(",
+    ".and_then(",
+    ".or_else(",
+    ".ok_or_else(",
+    ".unwrap_or_else(",
+    ".filter(",
+    ".then(",
+    ".get_or_insert_with(",
+];
+
+fn ceiling(table: &[(&str, usize)], key: &str) -> usize {
+    table.iter().find(|(name, _)| *name == key).map_or(0, |(_, most)| *most)
+}
+
+fn is_main_ui_file(source: &Source) -> bool {
+    source.path.starts_with("app/src/")
+        && !source.is_test()
+        && !SKIPPED_FILES.iter().any(|skip| source.path.starts_with(skip))
+}
+
+/// Code of `source` that runs on the main UI thread.
+fn main_ui_code(source: &Source) -> String {
+    let stripped = strip_comments_and_strings(source.shipped());
+    let masked = mask_allowlisted(&stripped, &source.path, SKIPPED_IMPLS, SKIPPED_FUNCTIONS);
+    mask_worker_closures(&masked, INLINE_COMBINATORS)
+}
+
+/// Counts matches of `patterns` in `code`, returning line details.
+fn hits(code: &str, patterns: &[&str]) -> Vec<(usize, String)> {
+    let mut found = Vec::new();
+    for (line, text) in code.lines().enumerate() {
+        for &pattern in patterns {
+            for _ in text.match_indices(pattern) {
+                found.push((line + 1, format!("{pattern} ({})", text.trim())));
+            }
+        }
+    }
+    found
+}
+
+/// Asserts main-UI files stay within per-file pattern ceilings.
+fn check_main_ui(patterns: &[&str], ceilings: &[(&str, usize)], label: &str) {
+    let mut faults = Vec::new();
+    for source in sources().iter().filter(|source| is_main_ui_file(source)) {
+        let found = hits(&main_ui_code(source), patterns);
+        let most = ceiling(ceilings, &source.path);
+        if found.len() > most {
+            let sample: Vec<String> = found.iter().map(|(line, text)| format!("L{line}: {text}")).collect();
+            faults.push(format!("{}: {} {label} hits (ceiling {most}): {sample:?}", source.path, found.len()));
+        }
+    }
+    assert!(faults.is_empty(), "{faults:#?}");
+}
+
+#[test]
+fn scanner_masks_worker_closures_and_keeps_inline_calls() {
+    let sample = r#"
+        fn screen() {
+            lane.start(app, move || app.sd.space());
+            plat.spawn(Worker::Keep, Box::new(move || {
+                thread::sleep(pause);
+            }));
+            let x = opt.ok_or_else(move || app.sd.read_all("/a"));
+            let y = app.storages.stat("/b");
+        }
+    "#;
+    let code = mask_worker_closures(&strip_comments_and_strings(sample), INLINE_COMBINATORS);
+    assert!(hits(&code, WAIT_PATTERNS).is_empty());
+    let fs_hits = hits(&code, FS_PATTERNS);
+    assert_eq!(fs_hits.len(), 2, "{fs_hits:?}");
+}
+
+#[test]
+fn main_ui_never_sleeps_joins_or_waits() {
+    check_main_ui(WAIT_PATTERNS, WAIT_CEILINGS, "wait");
+}
+
+#[test]
+fn main_ui_does_not_call_fs_directly() {
+    check_main_ui(FS_PATTERNS, FS_CEILINGS, "fs");
+}
+
+#[test]
+fn main_ui_does_not_call_blocking_platform_or_installer_methods() {
+    check_main_ui(PLATFORM_PATTERNS, PLATFORM_CEILINGS, "platform");
+    let live = strip_comments_and_strings(&fs::read_to_string(root().join("app/src/plat/live.rs")).unwrap());
+    let (open, end) = find_function_body(&live, "readings").expect("Plat::readings");
+    let live_ipc = ["ACU_", "PTMU_", "MCUHWC_", "NDMU_", "gethostid", "wifi::ip", "wifi::is_up", "wifi::connect"];
+    let live_hits = hits(&live[open..end], &live_ipc);
+    assert!(live_hits.is_empty(), "blocking IPC in Plat::readings: {live_hits:#?}");
+    let link = strip_comments_and_strings(&fs::read_to_string(root().join("server/src/install/link.rs")).unwrap());
+    let (open, end) = find_function_body(&link, "own").expect("Installer::own");
+    assert!(!link[open..end].contains(".info()"), "Installer::own must use cached_ip");
+    let park = strip_comments_and_strings(&fs::read_to_string(root().join("server/src/install/park.rs")).unwrap());
+    let (open, end) = find_function_body(&park, "expire_cancelled").expect("Installer::expire_cancelled");
+    assert!(!park[open..end].contains("self.expire("), "expire_cancelled must wake InstallQueue");
+}
+
+#[test]
+fn title_listing_recheck_stays_lock_free() {
+    let listing = strip_comments_and_strings(&fs::read_to_string(root().join("server/src/titles/listing.rs")).unwrap());
+    let (open, end) = find_function_body(&listing, "recheck").expect("Listing::recheck");
+    let locks = listing[open..end].matches(".locked()").count();
+    assert_eq!(locks, 0, "Listing::recheck locks {locks} times, expected 0");
+    let install = strip_comments_and_strings(&fs::read_to_string(root().join("server/src/install/mod.rs")).unwrap());
+    let (open, end) = find_function_body(&install, "start_waiting").expect("Installer::start_waiting");
+    let io_calls = hits(&install[open..end], &["ensure_dir(", "has_leftovers("]).len();
+    assert_eq!(io_calls, 0, "Installer::start_waiting has {io_calls} card calls, expected 0");
+}

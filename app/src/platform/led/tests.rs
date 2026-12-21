@@ -1,0 +1,62 @@
+use super::*;
+
+/// The frames a colour is not dark in.
+fn lit(frames: [u8; FRAMES]) -> Vec<usize> {
+    (0..FRAMES).filter(|at| frames[*at] != 0).collect()
+}
+
+#[test]
+fn off_is_dark_in_every_frame_and_holds() {
+    let bytes = Pattern::OFF.bytes();
+    assert_eq!(bytes[..4], [38, 0, 0xFF, 0]);
+    assert!(bytes[4..].iter().all(|byte| *byte == 0));
+}
+
+#[test]
+fn done_blinks_green_twice() {
+    let done = Pattern::of(Glow::Done);
+    assert_eq!(lit(done.green), [1, 2, 3, 4, 9, 10, 11, 12]);
+    assert!(lit(done.red).is_empty() && lit(done.blue).is_empty());
+    assert!(done.green.iter().all(|level| *level == 0 || *level == 0xFF));
+}
+
+#[test]
+fn failed_blinks_amber_three_times() {
+    let failed = Pattern::of(Glow::Failed);
+    let frames = [1, 2, 3, 4, 9, 10, 11, 12, 17, 18, 19, 20];
+    assert_eq!((lit(failed.red), lit(failed.green)), (frames.to_vec(), frames.to_vec()));
+    assert!(lit(failed.blue).is_empty());
+    // Not red alone, which HOME reads as a low battery.
+    assert_eq!((failed.red[1], failed.green[1]), (0xFF, 0x50));
+}
+
+#[test]
+fn every_round_starts_and_ends_dark() {
+    for glow in [Glow::Done, Glow::Failed] {
+        let pattern = Pattern::of(glow);
+        for colour in [pattern.red, pattern.green, pattern.blue] {
+            assert_eq!((colour[0], colour[FRAMES - 1]), (0, 0), "{glow:?}");
+        }
+        // The pause between rounds is the dark last frame, repeated.
+        assert_eq!((pattern.ticks, pattern.fade, pattern.repeats), (38, 0, 32));
+    }
+}
+
+#[test]
+fn the_bytes_are_the_chips_header_then_red_green_blue() {
+    let failed = Pattern::of(Glow::Failed);
+    let bytes = failed.bytes();
+    assert_eq!(bytes.len(), 100);
+    assert_eq!(bytes[..4], [38, 0, 32, 0]);
+    assert_eq!(bytes[4..36], failed.red);
+    assert_eq!(bytes[36..68], failed.green);
+    assert_eq!(bytes[68..], failed.blue);
+}
+
+#[test]
+fn only_the_dark_pattern_holds_its_last_frame() {
+    assert_eq!(Pattern::OFF.repeats, 0xFF);
+    assert!([Glow::Done, Glow::Failed].iter().all(|glow| Pattern::of(*glow).repeats != 0xFF));
+    assert_ne!(Pattern::of(Glow::Done), Pattern::of(Glow::Failed));
+    assert!([Glow::Done, Glow::Failed].iter().all(|glow| Pattern::of(*glow) != Pattern::OFF));
+}

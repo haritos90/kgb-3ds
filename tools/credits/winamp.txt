@@ -1,0 +1,9 @@
+Winamp, the media player
+
+The Winamp theme is named after the player whose classic skin inspired
+it: a charcoal body, a green display and a blue row for the selected
+track. Green phosphor terminals gave it the colour of its text.
+
+Its colours were chosen for this app. It holds no artwork, skin or
+code of the player. Winamp is a trademark of its owner, with whom this
+app has no tie.

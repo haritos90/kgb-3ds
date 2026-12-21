@@ -1,0 +1,97 @@
+/* remote control: the screens at whole scales, in a drawn console on a computer and over rows of buttons on a phone */
+.rk { display: flex; align-items: center; gap: 12px; min-width: 0; white-space: nowrap }
+.rv { display: flex; flex: 1; align-items: center; justify-content: center; min-height: 0; overflow: hidden }
+.rf { position: relative; flex: none }
+.rf canvas { display: block; image-rendering: pixelated; background: var(--surface) }
+.rv.soft canvas { image-rendering: auto }
+.rv.late .rf { opacity: .5 }
+.rw { position: absolute; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 12px; border: 1px solid var(--outline); background: var(--surface); color: var(--muted-text); text-align: center }
+.rw .i { width: 24px; height: 24px }
+.rf.held .rw { display: flex }
+.rn { flex: none; padding: 0 12px 12px; text-align: center }
+.rt canvas { touch-action: none; cursor: crosshair }
+/* why a press was refused, over the bottom screen's foot, letting touches through */
+#remoteSaid { position: absolute; bottom: 8px; left: 50%; z-index: 1; width: max-content; max-width: calc(100% - 16px); padding: 4px 10px; border: 1px solid var(--outline); border-radius: 6px; background: var(--panel); transform: translateX(-50%); pointer-events: none }
+.rc .b { touch-action: none; user-select: none; -webkit-user-select: none }
+.rc .b.on { border-color: var(--accent); background-color: color-mix(in srgb, var(--button) 90%, var(--surface)); box-shadow: inset 0 2px color-mix(in srgb, var(--bevel-shade) var(--lower-edge-share), transparent); transform: translateY(1px) }
+
+@media (min-width: 900px) {
+  /* stacked: upper half, hinge, lower half with its controls */
+  .rc { display: grid; padding: 8px; grid-template-columns: 16px 152px auto 152px 16px; grid-template-rows: 16px auto 16px 14px 16px auto auto auto 16px }
+  .ru, .rl, .rh { border: 1px solid var(--outline); background: var(--surface) }
+  .ru { grid-area: 1 / 1 / 4 / 6; border-radius: 18px }
+  .rh { grid-area: 4 / 2 / 5 / 5; margin: -1px 12px; border-radius: 7px }
+  .rl { grid-area: 5 / 1 / 10 / 6; border-radius: 18px 18px 30px 30px }
+  .rc .rf { grid-area: 2 / 2 / 3 / 5; place-self: center; box-shadow: 0 0 0 1px var(--outline) }
+  .rc .rt { grid-area: 6 / 3 / 8 / 4; margin: 8px 0 }
+  .rc .b { min-width: 0; padding: 0 }
+  .rc [data-k="L"], .rc [data-k="R"] { grid-area: 5 / 1 / 7 / 3; align-self: start; justify-self: start; width: 52px; height: 32px; border-radius: 18px 4px 10px 4px }
+  .rc [data-k="R"] { grid-column: 4 / 6; justify-self: end; border-radius: 4px 18px 4px 10px }
+  /* ZL and ZR on the same edge, inside L and R */
+  .rc [data-k="ZL"], .rc [data-k="ZR"] { grid-area: 5 / 1 / 7 / 3; align-self: start; justify-self: start; margin-left: 58px; width: 64px; height: 26px; gap: 6px; padding: 0 8px; border-radius: 4px 4px 10px 10px; font-size: 11.5px }
+  .rc [data-k="ZR"] { grid-column: 4 / 6; justify-self: end; margin: 0 58px 0 0 }
+  /* the Circle Pad and the face buttons level, the D-pad under */
+  .rp { grid-area: 6 / 2; align-self: end; justify-self: center; position: relative; width: 96px; height: 96px; padding: 0; border: 1px solid var(--outline); border-radius: 50%; background: none; cursor: grab; touch-action: none }
+  /* the knob moves a share of its size, as the script tilts it */
+  .rp i { position: absolute; inset: 18%; border: 1px solid var(--outline); border-radius: 50%; background: var(--button) }
+  .rp:hover i, .rp i.on { border-color: var(--accent) }
+  .rd, .ra { display: grid; grid-template: repeat(3, 44px) / repeat(3, 44px); place-self: center }
+  .rd { grid-area: 7 / 2; align-self: start; margin-top: 12px }
+  .ra { grid-area: 6 / 4; align-self: end }
+  .rd .b, .rd i, .ra .b { width: 44px; height: 44px }
+  .rd i { grid-area: 2 / 2; background: var(--button) }
+  .rd [data-k="UP"] { grid-area: 1 / 2; border-radius: 6px 6px 0 0 }
+  .rd [data-k="DOWN"] { grid-area: 3 / 2; border-radius: 0 0 6px 6px }
+  .rd [data-k="LEFT"] { grid-area: 2 / 1; border-radius: 6px 0 0 6px }
+  .rd [data-k="RIGHT"] { grid-area: 2 / 3; border-radius: 0 6px 6px 0 }
+  .ra .b { border-radius: 50%; font-weight: 600 }
+  .ra [data-k="X"] { grid-area: 1 / 2 }
+  .ra [data-k="Y"] { grid-area: 2 / 1 }
+  .ra [data-k="A"] { grid-area: 2 / 3 }
+  .ra [data-k="B"] { grid-area: 3 / 2 }
+  .rs { grid-area: 8 / 2 / 9 / 5; justify-self: center; display: flex; align-items: center; gap: 18px; margin-top: 4px }
+  .rs .b { height: 28px; padding: 0 12px; border-radius: 14px; font-size: 11.5px }
+  /* HOME's place: drawn flat, never pressed */
+  .rs i { width: 28px; height: 28px; border: 1px dashed var(--outline); border-radius: 50% }
+
+  /* side by side, in a wide and short window: the halves open like a book */
+  .rv[data-layout="side"] .rc { grid-template-columns: 16px auto 16px 14px 16px 152px auto 152px 16px; grid-template-rows: 28px minmax(96px, auto) 36px minmax(96px, auto) 16px }
+  .rv[data-layout="side"] .ru { grid-area: 1 / 1 / 6 / 4 }
+  .rv[data-layout="side"] .rh { grid-area: 2 / 4 / 5 / 5; margin: 12px -1px }
+  .rv[data-layout="side"] .rl { grid-area: 1 / 5 / 6 / 10; border-radius: 18px }
+  .rv[data-layout="side"] .rc .rf { grid-area: 1 / 2 / 6 / 3 }
+  .rv[data-layout="side"] .rc .rt { grid-area: 2 / 7 / 5 / 8 }
+  .rv[data-layout="side"] .rc [data-k="L"], .rv[data-layout="side"] .rc [data-k="ZL"] { grid-area: 1 / 5 / 3 / 7 }
+  .rv[data-layout="side"] .rc [data-k="R"], .rv[data-layout="side"] .rc [data-k="ZR"] { grid-area: 1 / 8 / 3 / 10 }
+  .rv[data-layout="side"] .rp { grid-area: 2 / 6; justify-self: end }
+  .rv[data-layout="side"] .rd { grid-area: 3 / 6 / 5; margin: 0 }
+  .rv[data-layout="side"] .ra { grid-area: 2 / 8 / 4 }
+  .rv[data-layout="side"] .rs { grid-area: 4 / 8; flex-direction: column; align-self: center; gap: 8px; margin: 0 }
+  .rv[data-layout="side"] .rs i { display: none }
+}
+
+/* a touch screen wide enough for the drawing: every control at least 40 by 40 */
+@media (min-width: 900px) and (pointer: coarse) {
+  .rc { grid-template-columns: 8px 128px auto 128px 8px; grid-template-rows: 8px auto 8px 14px 8px auto auto auto 8px }
+  .rv[data-layout="side"] .rc { grid-template-columns: 8px auto 8px 14px 8px 128px auto 128px 8px; grid-template-rows: 40px minmax(76px, auto) 44px minmax(76px, auto) 8px }
+  .rc [data-k="L"], .rc [data-k="R"], .rc [data-k="ZL"], .rc [data-k="ZR"] { width: 48px; height: 40px }
+  .rc [data-k="ZL"] { margin-left: 54px }
+  .rc [data-k="ZR"] { margin-right: 54px }
+  .rp { width: 76px; height: 76px }
+  .rd, .ra { grid-template: repeat(3, 40px) / repeat(3, 40px) }
+  .rd .b, .rd i, .ra .b { width: 40px; height: 40px }
+  .rs .b { height: 40px; padding: 0 8px; border-radius: 20px }
+}
+
+/* the page's phone layout: the buttons in rows, as the drawing leaves the bottom screen too narrow to tap;
+   the D-pad, the face buttons and SELECT with START each wrap as one */
+@media (max-width: 899px) {
+  .rc { display: flex; flex-flow: row wrap; justify-content: center; align-content: center; gap: 0 6px; padding: 12px 12px 0 }
+  .rc .rf { order: -4; margin: 0 0 12px }
+  .rc .rt { order: -2 }
+  .ru, .rl { order: -3; flex-basis: 100%; height: 0 }
+  .rl { order: -1 }
+  .rv[data-layout="side"] .ru, .rh, .rp, .rd i, .rs i { display: none }
+  .rd, .ra, .rs { display: flex; gap: 0 6px }
+  .rc .b { min-width: 40px; height: 40px; margin-bottom: 8px; padding: 0 6px }
+}

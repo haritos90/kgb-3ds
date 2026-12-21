@@ -1,0 +1,13 @@
+Balatro, the card game
+
+The Balatro theme is named after the card game whose interface inspired
+its palette: a slate ground with dark wells for panels, sheets in pale
+frames, the game's red for buttons, switches and the open tab, dark caps
+for the A, B, X and Y keys, green for the second choice, blue for the
+main one, gold for a held key and orange for what a menu acts on. Text
+on the red, green and blue is white; the blue, the red and the purple of
+text are lightened so that they read on the slate.
+
+Its colours were chosen for this app. It holds no artwork, code or
+files of the game. Balatro is a trademark of its owner, with whom this
+app has no tie.

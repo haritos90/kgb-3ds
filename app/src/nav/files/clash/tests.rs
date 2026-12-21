@@ -1,0 +1,182 @@
+use std::sync::Arc;
+
+use server::state::{Job, Kind, Reach, Subject};
+use ui::model::{Key, Prompt, Tab, Touch};
+
+use crate::app::App;
+use crate::buttons::Buttons;
+use crate::nav::files::actions::Action;
+use crate::nav::tests::{choose, confirm, files, listed, prompt};
+use crate::nav::{Keys, Nav};
+use crate::tests::{Bench, Fake, SpyFs, answered, card};
+use crate::view::View;
+use crate::whole::FsExt;
+
+/// Opens `folder` by its typed path; a frame lists it.
+fn go_to(bench: &mut Bench, folder: &str) {
+    let first = listed(bench).swap_remove(0);
+    choose(bench, &first, Action::GoTo);
+    bench.nav.typed(&bench.app, Some(folder.into()));
+    let none = Buttons::empty();
+    bench.keys(&Keys::new(none, none, none, (none, 0), None));
+}
+
+/// `/a.txt` on the clipboard, Files in `/box` holding another.
+fn into_box(name: &str, action: Action) -> Bench {
+    let mut bench = files(name, &["a.txt", "b.txt"]);
+    bench.app.sd.mkdirs("/box").unwrap();
+    bench.app.sd.write_all("/box/a.txt", b"old").unwrap();
+    choose(&mut bench, "a.txt", action);
+    go_to(&mut bench, "/box");
+    assert_eq!(listed(&mut bench), ["a.txt"]);
+    bench
+}
+
+fn read(bench: &Bench, path: &str) -> String {
+    String::from_utf8(bench.app.sd.read_all(path).unwrap()).unwrap()
+}
+
+/// The question's buttons by key, then its tick.
+fn buttons(prompt: &Prompt) -> (Option<String>, Option<String>, (bool, bool, String)) {
+    let label = |own: &ui::model::Command| own.label.clone();
+    let tick = &prompt.choices[0];
+    (prompt.second().map(label), prompt.confirm.as_ref().map(label), (tick.is_on, tick.is_enabled, tick.value.clone()))
+}
+
+#[test]
+fn a_paste_asks_only_when_a_name_is_taken() {
+    let mut bench = into_box("clash-free", Action::Copy);
+    go_to(&mut bench, "/");
+    choose(&mut bench, "b.txt", Action::Copy);
+    go_to(&mut bench, "/box");
+    choose(&mut bench, "a.txt", Action::Paste);
+    assert!(bench.screens().1.prompt.is_none(), "a free name pastes at once");
+    assert_eq!(read(&bench, "/box/b.txt"), "data");
+    assert_eq!(bench.logged(), "COPY b.txt 4B");
+}
+
+#[test]
+fn a_taken_name_asks_and_b_keeps_everything() {
+    let mut bench = into_box("clash-cancel", Action::Copy);
+    choose(&mut bench, "a.txt", Action::Paste);
+    let asked = prompt(&mut bench);
+    assert_eq!((asked.title.as_str(), asked.name.as_str()), ("This name is taken here", "a.txt"));
+    assert!(asked.lines.is_empty(), "the undo space keeps what Replace replaces");
+    let (skip, replace, tick) = buttons(&asked);
+    assert_eq!((skip.as_deref(), replace.as_deref()), (Some("Skip existing"), Some("Replace")));
+    assert_eq!(tick, (false, true, "a (2).txt".into()));
+    bench.press(Key::B);
+    assert!(bench.screens().1.prompt.is_none());
+    assert_eq!(read(&bench, "/box/a.txt"), "old");
+    choose(&mut bench, "a.txt", Action::Paste);
+    assert!(bench.screens().1.prompt.is_some(), "the clipboard stays after a cancel");
+}
+
+#[test]
+fn x_skips_the_taken_name() {
+    let mut bench = into_box("clash-skip", Action::Copy);
+    choose(&mut bench, "a.txt", Action::Paste);
+    bench.press(Key::X);
+    assert!(bench.screens().1.prompt.is_none());
+    assert_eq!(read(&bench, "/box/a.txt"), "old");
+    assert_eq!(bench.logged(), "COPY a.txt 0B: 1 skipped");
+}
+
+#[test]
+fn y_replaces_and_the_old_can_be_undone() {
+    let mut bench = into_box("clash-replace", Action::Move);
+    choose(&mut bench, "a.txt", Action::Paste);
+    confirm(&mut bench);
+    assert_eq!(read(&bench, "/box/a.txt"), "data");
+    assert!(bench.app.sd.stat("/a.txt").is_err());
+    assert_eq!(bench.logged(), "MOVE a.txt: 1 replaced");
+    choose(&mut bench, "a.txt", Action::Undo);
+    assert_eq!((read(&bench, "/box/a.txt"), read(&bench, "/a.txt")), ("old".into(), "data".into()));
+}
+
+#[test]
+fn the_tick_keeps_both_by_a_or_by_touch() {
+    for tick in [Some(Key::A), None] {
+        let mut bench = into_box("clash-keep-both", Action::Copy);
+        choose(&mut bench, "a.txt", Action::Paste);
+        match tick {
+            Some(key) => bench.press(key),
+            None => bench.tap(Touch::Row(0)),
+        };
+        let (skip, paste, (is_on, ..)) = buttons(&prompt(&mut bench));
+        assert!(is_on && skip.is_some() && paste.as_deref() == Some("Paste"), "{tick:?}");
+        confirm(&mut bench);
+        assert_eq!((read(&bench, "/box/a (2).txt"), read(&bench, "/box/a.txt")), ("data".into(), "old".into()));
+        assert_eq!(bench.logged(), "COPY a.txt 4B: 1 renamed");
+    }
+}
+
+#[test]
+fn a_copy_into_its_own_folder_keeps_both() {
+    let mut bench = files("clash-home", &["a.txt"]);
+    choose(&mut bench, "a.txt", Action::Copy);
+    choose(&mut bench, "a.txt", Action::Paste);
+    let asked = prompt(&mut bench);
+    assert_eq!(asked.title, "Copy into the same folder?");
+    let lines: Vec<&str> = asked.lines.iter().map(|line| line.text.as_str()).collect();
+    assert_eq!(lines, ["The copy is named a (2).txt"]);
+    assert!(asked.choices.is_empty() && asked.second().is_none(), "only Keep both works here");
+    assert_eq!(asked.confirm.map(|own| own.label).as_deref(), Some("Paste"));
+    confirm(&mut bench);
+    assert_eq!((read(&bench, "/a (2).txt"), read(&bench, "/a.txt")), ("data".into(), "data".into()));
+    assert_eq!(bench.logged(), "COPY a.txt 4B: 1 renamed");
+}
+
+#[test]
+fn a_queued_paste_keeps_its_answer() {
+    let mut bench = into_box("clash-queued", Action::Copy);
+    let long = bench.app.state.begin(Job::new(Kind::Delete, Subject::Name("big.cci".into())), 1, Reach::Anywhere);
+    long.transfer.set_long(true);
+    choose(&mut bench, "a.txt", Action::Paste);
+    bench.press(Key::X);
+    assert_eq!(bench.app.state.transfer_count(), 2, "the paste waits in Activity");
+    drop(long);
+    bench.app.sd.write_all("/box/a.txt", b"newer").unwrap();
+    bench.nav.tick(&bench.app, true);
+    assert_eq!(read(&bench, "/box/a.txt"), "newer", "skipped as answered");
+    assert_eq!(bench.logged(), "COPY a.txt 0B: 1 skipped");
+}
+
+#[test]
+fn clash_beside_uses_cached_entries_without_stating_sd() {
+    let inner = card("clash-no-stat");
+    inner.mkdirs("/pack.v1").unwrap();
+    inner.write_all("/note.txt", b"file").unwrap();
+    inner.mkdirs("/box/note.txt").unwrap();
+    inner.write_all("/box/pack.v1", b"clash").unwrap();
+    let spy = SpyFs::new(inner);
+    let fake = Arc::new(Fake::new());
+    let app = App::new(fake.clone(), spy.clone());
+    app.update_settings(|settings| *settings = answered());
+    app.state.show_screens(true);
+    let mut bench = Bench { view: View::new(app.plat.as_ref()), nav: Nav::starting(&app), app, fake };
+    bench.tap(Touch::Tab(Tab::Files));
+    assert!(listed(&mut bench).iter().any(|name| name == "pack.v1"));
+    // A dotted folder numbers after its whole name.
+    choose(&mut bench, "pack.v1", Action::Copy);
+    go_to(&mut bench, "/box");
+    assert_eq!(listed(&mut bench), ["note.txt", "pack.v1"]);
+    spy.clear();
+    choose(&mut bench, "pack.v1", Action::Paste);
+    let stats: Vec<_> = spy.calls().into_iter().filter(|call| call.op == "stat").collect();
+    assert!(stats.is_empty(), "clash beside must not stat SD: {stats:?}");
+    let (_, _, (_, _, beside)) = buttons(&prompt(&mut bench));
+    assert_eq!(beside, "pack.v1 (2)");
+    bench.press(Key::B);
+    // Copying a file onto a folder numbers before its extension.
+    go_to(&mut bench, "/");
+    choose(&mut bench, "note.txt", Action::Copy);
+    go_to(&mut bench, "/box");
+    assert_eq!(listed(&mut bench), ["note.txt", "pack.v1"]);
+    spy.clear();
+    choose(&mut bench, "note.txt", Action::Paste);
+    let stats: Vec<_> = spy.calls().into_iter().filter(|call| call.op == "stat").collect();
+    assert!(stats.is_empty(), "clash beside must not stat SD: {stats:?}");
+    let (_, _, (_, _, beside)) = buttons(&prompt(&mut bench));
+    assert_eq!(beside, "note (2).txt");
+}

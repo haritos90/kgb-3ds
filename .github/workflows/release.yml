@@ -1,0 +1,92 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  sign:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: release
+    steps:
+      # The script and the public key only; no build code runs here.
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            tools/sign.sh
+            tools/release.pub
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: kgb-${{ needs.ci.outputs.version }}
+          path: out
+      - name: Sign the version file
+        env:
+          SIGNING_KEY: ${{ secrets.KGB_SIGNING_KEY }}
+        run: |
+          if [ -z "$SIGNING_KEY" ]; then
+            echo "::error::The KGB_SIGNING_KEY secret is missing, and consoles refuse unsigned releases."
+            exit 1
+          fi
+          key="$RUNNER_TEMP/signing.pem"
+          trap 'rm -f "$key"' EXIT
+          (umask 077 && printf '%s\n' "$SIGNING_KEY" > "$key")
+          sh tools/sign.sh out "$key"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kgb-${{ needs.ci.outputs.version }}-signature
+          if-no-files-found: error
+          path: out/version.txt.sig
+
+  publish:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [ci, sign]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      # Checkout empties the workspace, so the build comes after it.
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: CHANGES.md
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: kgb-${{ needs.ci.outputs.version }}
+          path: out
+      - uses: actions/download-artifact@v4
+        with:
+          name: kgb-${{ needs.ci.outputs.version }}-signature
+          path: out
+      - name: Cut the release notes
+        env:
+          VERSION: ${{ needs.ci.outputs.version }}
+        run: |
+          awk -v header="## $VERSION" '/^## / { found = ($0 == header); next } found' CHANGES.md > notes.md
+          test -s notes.md
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.ci.outputs.version }}
+        run: |
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "KGB $VERSION" --notes-file notes.md \
+            out/kgb.3dsx out/kgb.cia "out/kgb-$VERSION.zip" out/version.txt out/version.txt.sig

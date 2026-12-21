@@ -1,0 +1,163 @@
+//! Removing game files and `.3dsx` programs, with undo copies.
+
+use super::*;
+use crate::config::{Settings, UndoSpace};
+use crate::state::{Finished, Kind as JobKind};
+
+/// A program of `size` bytes, as a card holds one.
+fn program(size: u64) -> Vec<u8> {
+    vec![0; size as usize]
+}
+
+/// Deletes the program at `path` as the app asks.
+fn delete(fs: &HostFs, state: &Arc<State>, path: &str, size: u64) -> io::Result<()> {
+    let files = [Removal { path: path.into(), size }];
+    remove(fs, state, "Tool", &files, crate::titles::homebrew::folder_of(path))
+}
+
+/// The job that ended last.
+fn ended(state: &State) -> crate::state::FinishedJob {
+    let Some(Finished::Job(done)) = state.finished().pop() else { panic!("a finished job") };
+    done
+}
+
+fn logged(state: &State) -> Vec<String> {
+    let text = |line: &crate::state::Line| line.text(lang::Language::DEFAULT.locale());
+    state.with_log_since(0, |fresh| fresh.lines.map(text).collect())
+}
+
+#[test]
+fn an_uninstall_deletes_the_chosen_files_as_one_job() {
+    let fs = launchers_card("remove");
+    let state = State::new(Settings::default());
+    let files = [
+        Removal { path: "/gba/Emerald.gba".into(), size: 512 },
+        Removal { path: "/gba/Emerald.sav".into(), size: 128 },
+    ];
+    remove(&fs, &state, "Emerald", &files, None).unwrap();
+    assert!(fs.stat("/gba/Emerald.gba").is_err() && fs.stat("/gba/Emerald.sav").is_err());
+    let Some(Finished::Job(done)) = state.finished().pop() else { panic!("a finished job") };
+    assert!(remove(&fs, &state, "Gone", &files[..1], None).is_err());
+    assert!(fs.stat("/gba/Homebrew.gba").is_ok());
+    let kept = format!("{}/{}/0", card::dirs::UNDO, done.undo.unwrap());
+    assert!(remove(&fs, &state, "Kept", &[Removal { path: kept.clone(), size: 512 }], None).is_err());
+    assert!(fs.stat(&kept).is_ok(), "the undo space keeps its copy");
+    // The game and its save come back together.
+    let restored = crate::undo::restore(&fs, &state, done.undo.unwrap()).unwrap();
+    assert_eq!(restored.placed.len(), 2);
+    assert!(fs.stat("/gba/Emerald.gba").is_ok() && fs.stat("/gba/Emerald.sav").is_ok());
+}
+
+#[test]
+#[expect(clippy::disallowed_methods, reason = "host test spawns helper thread")]
+fn an_uninstall_whose_list_is_not_read_in_time_ends_as_a_warning() {
+    use crate::failure::Failure;
+    use crate::state::Outcome;
+    let ended = |state: &State| match state.finished().pop() {
+        Some(Finished::Job(done)) => (done.end.clone(), done.outcome()),
+        _ => panic!("a finished job"),
+    };
+    let one = |path: &str| [Removal { path: path.into(), size: 512 }];
+    let (fs, state) = (launchers_card("remove-stale"), State::new(Settings::default()));
+    remove_waiting(&fs, &state, "Emerald", &one("/gba/Emerald.gba"), None, Duration::ZERO).unwrap();
+    assert_eq!(ended(&state), (JobEnd::Done, Outcome::Success), "nothing reads the card");
+    state.serve_card_reads();
+    remove_waiting(&fs, &state, "Emerald", &[], None, Duration::from_millis(10)).unwrap();
+    assert_eq!(ended(&state), (JobEnd::Warned(Failure::ListStale.into()), Outcome::Warning));
+    let line = state
+        .with_log_since(0, |fresh| fresh.lines.map(|line| line.text(lang::Language::DEFAULT.locale())).next_back());
+    assert_eq!(line.as_deref(), Some("UNINSTALL Emerald: list may be out of date"));
+    // The late reading ends before the next job asks.
+    state.card_read_done(state.card_read_asked().unwrap_or_default());
+    let reader = state.clone();
+    let read = std::thread::spawn(move || {
+        while reader.card_read_asked().is_none() {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        reader.card_read_done(reader.card_read_asked().unwrap_or_default());
+    });
+    remove_waiting(&fs, &state, "Emerald", &[], None, REFRESH_LIMIT).unwrap();
+    assert!(read.join().is_ok());
+    assert_eq!(ended(&state), (JobEnd::Done, Outcome::Success), "a list read in time is no warning");
+}
+
+#[test]
+fn a_program_alone_in_its_folder_goes_with_it_and_comes_back_with_it() {
+    let fs = card("program-alone", &[("3ds/Tool/Tool.3dsx", program(64)), ("3ds/Other.3dsx", program(64))]);
+    let state = State::new(Settings::default());
+    delete(&fs, &state, "/3ds/Tool/Tool.3dsx", 64).unwrap();
+    assert!(fs.stat("/3ds/Tool/Tool.3dsx").is_err() && fs.stat("/3ds/Tool").is_err());
+    assert!(fs.stat("/3ds").is_ok() && fs.stat("/3ds/Other.3dsx").is_ok());
+    let done = ended(&state);
+    assert_eq!((done.job.kind, &done.end), (JobKind::Uninstall, &JobEnd::Done));
+    assert_eq!(logged(&state), ["UNINSTALL Tool.3dsx", "UNINSTALL Tool"]);
+    crate::undo::restore(&fs, &state, done.undo.unwrap()).unwrap();
+    assert!(fs.stat("/3ds/Tool/Tool.3dsx").is_ok() && fs.stat("/3ds/Tool").unwrap().is_folder);
+}
+
+#[test]
+fn a_folder_holding_anything_else_stays_as_it_is() {
+    let fs = card(
+        "program-mixed",
+        &[
+            ("3ds/Mixed/Mixed.3dsx", program(64)),
+            ("3ds/Mixed/settings.ini", b"x".to_vec()),
+            ("3ds/Saves/Saves.3dsx", program(64)),
+        ],
+    );
+    fs.mkdir("/3ds/Saves/backups").unwrap();
+    let state = State::new(Settings::default());
+    delete(&fs, &state, "/3ds/Mixed/Mixed.3dsx", 64).unwrap();
+    delete(&fs, &state, "/3ds/Saves/Saves.3dsx", 64).unwrap();
+    assert!(fs.stat("/3ds/Mixed/Mixed.3dsx").is_err() && fs.stat("/3ds/Saves/Saves.3dsx").is_err());
+    assert!(fs.stat("/3ds/Mixed/settings.ini").is_ok(), "a file left keeps its folder");
+    assert!(fs.stat("/3ds/Saves/backups").is_ok(), "a folder left keeps its folder");
+    assert_eq!(logged(&state), ["UNINSTALL Mixed.3dsx", "UNINSTALL Saves.3dsx"]);
+}
+
+#[test]
+fn a_program_straight_in_the_homebrew_folder_takes_no_folder() {
+    let fs = card("program-lone", &[("3ds/Lone.3dsx", program(64))]);
+    // No undo copy lands in `/3ds`.
+    let state = State::new(Settings { undo_space: UndoSpace::OFF, ..Settings::default() });
+    delete(&fs, &state, "/3ds/Lone.3dsx", 64).unwrap();
+    assert!(fs.stat("/3ds/Lone.3dsx").is_err());
+    assert!(fs.stat("/3ds").is_ok(), "the homebrew folder is never removed, even empty");
+    assert_eq!(logged(&state), ["UNINSTALL Lone.3dsx"]);
+}
+
+#[test]
+fn a_program_is_kept_for_undo_by_the_rule_of_a_game_file() {
+    const BIG: u64 = 200 << 20;
+    let off = Settings { undo_space: UndoSpace::OFF, ..Settings::default() };
+    let cases =
+        [("fits", Settings::default(), 64, true), ("big", Settings::default(), BIG, false), ("off", off, 64, false)];
+    for (name, settings, size, is_kept) in cases {
+        let fs = card(&format!("program-undo-{name}"), &[("3ds/Tool/Tool.3dsx", vec![]), ("gba/Game.gba", vec![])]);
+        for file in ["3ds/Tool/Tool.3dsx", "gba/Game.gba"] {
+            std::fs::OpenOptions::new()
+                .write(true)
+                .open(root(&format!("program-undo-{name}")).join(file))
+                .unwrap()
+                .set_len(size)
+                .unwrap();
+        }
+        let state = State::new(settings);
+        delete(&fs, &state, "/3ds/Tool/Tool.3dsx", size).unwrap();
+        let program = ended(&state);
+        remove(&fs, &state, "Game", &[Removal { path: "/gba/Game.gba".into(), size }], None).unwrap();
+        let game = ended(&state);
+        assert_eq!((program.undo.is_some(), game.undo.is_some()), (is_kept, is_kept), "{name}");
+        assert!(fs.stat("/3ds/Tool").is_err() && fs.stat("/3ds/Tool/Tool.3dsx").is_err(), "{name}: gone either way");
+    }
+}
+
+#[test]
+fn a_delete_that_fails_leaves_its_folder() {
+    let fs = card("program-missing", &[("3ds/Other.3dsx", program(64))]);
+    fs.mkdir("/3ds/Tool").unwrap();
+    let state = State::new(Settings::default());
+    assert!(delete(&fs, &state, "/3ds/Tool/Tool.3dsx", 64).is_err());
+    assert!(fs.stat("/3ds/Tool").is_ok());
+    assert!(matches!(ended(&state).end, JobEnd::Failed(_)));
+}

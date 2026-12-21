@@ -1,0 +1,378 @@
+"""Checks 3DS ARM ELF stack depths, recursion cycles, dynamic SP and thread spawners.
+
+Usage: python3 -I -B tools/check_stacks.py --elf ELF [--rsf RSF] [--cia CIA]
+"""
+
+import argparse
+import os
+import sys
+from collections import defaultdict
+
+# Run with -I, Python leaves the tool's own folder off the path.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import cia_read
+import elf_read
+import stack_rules
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+
+
+def tarjan_sccs(nodes, edges, cyclic_only=True):
+    """Iterative Tarjan SCC in reverse topological order over `nodes` and `edges`."""
+    node_set = set(nodes)
+    index = {}
+    low = {}
+    on_stack = set()
+    stack = []
+    comps = []
+    counter = 0
+    for start in sorted(node_set):
+        if start in index:
+            continue
+        work = [(start, iter(sorted(edges.get(start, ()))))]
+        index[start] = low[start] = counter
+        counter += 1
+        stack.append(start)
+        on_stack.add(start)
+        while work:
+            node, it = work[-1]
+            try:
+                nxt = next(it)
+                if nxt not in node_set:
+                    continue
+                if nxt not in index:
+                    index[nxt] = low[nxt] = counter
+                    counter += 1
+                    stack.append(nxt)
+                    on_stack.add(nxt)
+                    work.append((nxt, iter(sorted(edges.get(nxt, ())))))
+                elif nxt in on_stack and index[nxt] < low[node]:
+                    low[node] = index[nxt]
+            except StopIteration:
+                work.pop()
+                if work:
+                    parent = work[-1][0]
+                    low[parent] = min(low[parent], low[node])
+                if low[node] == index[node]:
+                    comp = []
+                    while True:
+                        member = stack.pop()
+                        on_stack.remove(member)
+                        comp.append(member)
+                        if member == node:
+                            break
+                    if not cyclic_only or len(comp) > 1 or node in edges.get(node, ()):
+                        comps.append(sorted(comp))
+    return comps
+
+
+def match_route_handler(symbol, route):
+    """Matches a route handler path against a direct or re-exported ELF symbol."""
+    if "::{closure" in symbol or symbol.startswith("core::ptr::drop_glue::"):
+        return False
+    if symbol == route or symbol.startswith(f"{route}<"):
+        return True
+    if "::" not in route:
+        return False
+    mod_prefix, fn_name = route.rsplit("::", 1)
+    return symbol.startswith(f"{mod_prefix}::") and (
+        symbol.endswith(f"::{fn_name}") or f"::{fn_name}<" in symbol
+    )
+
+
+def build_callgraph(funcs, addr_to_name, stack_sizes, route_handlers):
+    """Builds per-function frames and call graph with injected dyn and HTTP route edges."""
+    frames = {}
+    calls = defaultdict(set)
+    direct_only = defaultdict(set)
+    indirect = set()
+    for addr, fn in funcs.items():
+        addr_to_name.setdefault(addr, fn.raw_name)
+        frames[addr] = max(fn.frame_bytes, stack_sizes.get(addr, 0))
+        for tgt in fn.direct_calls:
+            if tgt in addr_to_name:
+                calls[addr].add(tgt)
+                direct_only[addr].add(tgt)
+        for tgt in fn.tail_branches:
+            if tgt in addr_to_name and tgt != addr:
+                calls[addr].add(tgt)
+                direct_only[addr].add(tgt)
+        if fn.has_indirect:
+            indirect.add(addr)
+
+    def find_addrs(pred):
+        return [a for a, n in addr_to_name.items() if a in frames and pred(n)]
+
+    # Inject HTTP route-table edges into router dispatch/answer (including re-exported handlers).
+    router_nodes = find_addrs(lambda n: n in ("server::router::dispatch", "server::router::answer"))
+    unresolved_routes = []
+    handler_addrs = set()
+    if route_handlers:
+        if not router_nodes:
+            unresolved_routes.append("server::router::dispatch/answer")
+        else:
+            for route in sorted(route_handlers):
+                matched = find_addrs(lambda n, r=route: match_route_handler(n, r))
+                if matched:
+                    handler_addrs.update(matched)
+                else:
+                    unresolved_routes.append(route)
+            for rn in router_nodes:
+                if rn in indirect:
+                    calls[rn].update(handler_addrs)
+
+    # Inject scoped dynamic-dispatch trait edges.
+    for marker, caller_pred in stack_rules.TRAIT_DISPATCH:
+        callees = find_addrs(lambda n, m=marker: m in n)
+        for addr in indirect:
+            if caller_pred(addr_to_name[addr]):
+                calls[addr].update(callees)
+
+    # Fs wrapper layers (Served/Joined/Saves/RomFs) delegate to leaf Archive Fs.
+    leaf_fs = find_addrs(lambda n: "<app::plat::fs::Archive as server::platform::fs::Fs>" in n)
+    for addr in indirect:
+        name = addr_to_name[addr]
+        if " as server::platform::fs::Fs>" in name and "app::plat::fs::Archive" not in name:
+            calls[addr].update(leaf_fs)
+
+    # Scoped io::Read and io::Write edges for 7z/lzma and HTTPS streams.
+    read_7z = find_addrs(
+        lambda n: ("sevenz" in n or "lzma" in n) and ("::io::read::Read>" in n or "::io::Read>" in n)
+    )
+    io_https = find_addrs(
+        lambda n: any(m in n for m in ("server::net::https::Stream", "server::net::tls12::connection::Tls12", "app::plat::http::plain::Plain"))
+        and ("::io::read::Read>" in n or "::io::Read>" in n or "::io::write::Write>" in n or "::io::Write>" in n)
+    )
+    for addr in indirect:
+        name = addr_to_name[addr]
+        if ("server::archive::sevenz" in name or "sevenz_rust2::reader" in name) and "::io::read::Read>" not in name:
+            calls[addr].update(read_7z)
+        if ("server::homebrew::response" in name or "app::plat::http::" in name) and " as core::io::" not in name and " as alloc::io::" not in name:
+            calls[addr].update(io_https)
+
+    return frames, calls, direct_only, unresolved_routes
+
+
+def build_stack_dp(frames, calls, addr_to_name):
+    """Contracts SCCs into a condensation DAG and computes O(V+E) stack depth DP."""
+    warm_nodes = sorted(a for a in frames if not stack_rules.is_cold(addr_to_name[a]))
+    warm_set = set(warm_nodes)
+    warm_edges = {a: sorted(b for b in calls.get(a, ()) if b in warm_set) for a in warm_nodes}
+    comps = tarjan_sccs(warm_nodes, warm_edges, cyclic_only=False)
+    comp_of = {node: cid for cid, comp in enumerate(comps) for node in comp}
+    # Tarjan emits SCCs in reverse topological order, so children precede parents.
+    comp_depths = [0] * len(comps)
+    best_next = [None] * len(comps)
+    for cid, comp in enumerate(comps):
+        comp_cost = sum(frames[node] for node in comp)
+        next_cids = sorted({comp_of[nxt] for node in comp for nxt in warm_edges[node] if comp_of[nxt] != cid})
+        best_depth = 0
+        best_child = None
+        for ncid in next_cids:
+            if comp_depths[ncid] > best_depth:
+                best_depth = comp_depths[ncid]
+                best_child = ncid
+        comp_depths[cid] = comp_cost + best_depth
+        best_next[cid] = best_child
+    return comps, comp_of, comp_depths, best_next
+
+
+def worst_stack(root, frames, calls, addr_to_name, stack_dp=None):
+    """Returns `(bytes, path)` for the worst-case non-cold call chain from `root`."""
+    if root not in frames:
+        return 0, []
+    comps, comp_of, comp_depths, best_next = (
+        stack_dp if stack_dp is not None else build_stack_dp(frames, calls, addr_to_name)
+    )
+    if root not in comp_of:
+        return frames[root], [(addr_to_name[root], frames[root])]
+    cid = comp_of[root]
+    total = comp_depths[cid]
+    chain = []
+    while cid is not None:
+        for node in sorted(comps[cid], key=lambda a: (-frames[a], addr_to_name[a], a)):
+            chain.append((addr_to_name[node], frames[node]))
+        cid = best_next[cid]
+    return total, chain
+
+
+def analyze(
+    funcs,
+    addr_to_name,
+    all_by_name,
+    budgets,
+    route_handlers,
+    stack_sizes=None,
+    elf_stacksize=None,
+    rsf_stacksize=None,
+    cia_stacksize=None,
+    sevenz_path=None,
+    max_frame=stack_rules.DEFAULT_MAX_FRAME,
+    max_ratio=stack_rules.DEFAULT_MAX_RATIO,
+    overhead=stack_rules.TRAMPOLINE_OVERHEAD,
+):
+    """Runs all stack-safety checks and returns `(errors, report_lines)`."""
+    errors = []
+    report = []
+    frames, calls, direct_only, unresolved_routes = build_callgraph(
+        funcs, addr_to_name, stack_sizes or {}, route_handlers
+    )
+    for route in unresolved_routes:
+        errors.append(f"HTTP route handler resolved to zero ELF symbols: {route}")
+
+    src_main = budgets["Main"]
+    if elf_stacksize is not None and elf_stacksize != src_main:
+        errors.append(f"__stacksize__ in ELF ({elf_stacksize:#x}) != app/src/plat/mod.rs ({src_main:#x})")
+    if rsf_stacksize is not None and rsf_stacksize != src_main:
+        errors.append(f"StackSize in app.rsf ({rsf_stacksize:#x}) != app/src/plat/mod.rs ({src_main:#x})")
+    if cia_stacksize is not None and cia_stacksize != src_main:
+        errors.append(f"StackSize in CIA ExHeader ({cia_stacksize:#x}) != app/src/plat/mod.rs ({src_main:#x})")
+
+    for addr, size in sorted(frames.items(), key=lambda item: item[1], reverse=True):
+        name = addr_to_name[addr]
+        ceiling = stack_rules.FRAME_CEILINGS.get(name, max_frame)
+        if size > ceiling:
+            errors.append(f"frame too large: {name} uses {size} B (limit {ceiling} B)")
+
+    thread_roots = []
+    for addr, name in sorted(addr_to_name.items()):
+        if addr not in frames:
+            continue
+        if name == "app::main":
+            thread_roots.append((addr, "Main", "Main", name))
+        elif "FnOnce<()>>::call_once::{shim:vtable#0}" in name:
+            classified = stack_rules.classify_closure(name)
+            if classified is None:
+                errors.append(f"unclassified FnOnce<()> closure: {name}")
+            elif classified[1] is not None:
+                thread_roots.append((addr, classified[0], classified[1], name))
+
+    stack_dp = build_stack_dp(frames, calls, addr_to_name)
+    for addr, label, budget_key, name in thread_roots:
+        budget = budgets[budget_key]
+        raw_depth, chain = worst_stack(addr, frames, calls, addr_to_name, stack_dp=stack_dp)
+        total = raw_depth + overhead
+        limit = int(budget * max_ratio)
+        pct = 100.0 * total / budget if budget else 0.0
+        report.append(f"  {label:14s} {total:6d} / {budget:6d} B ({pct:5.1f}%) {name[:72]}")
+        if total > limit:
+            top = ", ".join(f"{fn}={sz}B" for fn, sz in chain if sz >= 1024)[:160]
+            errors.append(
+                f"stack budget exceeded: {label} ({name}) needs {total} B "
+                f"({pct:.1f}% of {budget} B, limit {limit} B); top frames: {top}"
+            )
+
+    warm_nodes = [a for a in frames if not stack_rules.is_cold(addr_to_name[a])]
+    warm_edges = {
+        a: {b for b in direct_only.get(a, ()) if b in frames and not stack_rules.is_cold(addr_to_name[b])}
+        for a in warm_nodes
+    }
+    for comp in tarjan_sccs(warm_nodes, warm_edges):
+        names = sorted(addr_to_name[a] for a in comp)
+        if not all(any(n.startswith(prefix) for prefix in stack_rules.ALLOWED_SCC_PREFIXES) for n in names):
+            errors.append(f"unallowlisted recursion SCC ({len(names)}): {', '.join(names[:4])}")
+
+    for addr, fn in funcs.items():
+        if fn.dynamic_sp:
+            name = addr_to_name[addr]
+            if name not in stack_rules.ALLOWED_DYNAMIC_SP:
+                errors.append(f"dynamic SP allocation in {name}: {fn.dynamic_sp[0]}")
+
+    for addr, fn in funcs.items():
+        caller = addr_to_name[addr]
+        for tgt in fn.direct_calls | fn.tail_branches:
+            callee = addr_to_name.get(tgt, "")
+            if callee == "pthread_create" and not any(caller.startswith(p) for p in stack_rules.ALLOWED_PTHREAD_CREATE):
+                errors.append(f"disallowed pthread_create caller: {caller}")
+            elif callee == "threadCreate" and caller not in stack_rules.ALLOWED_THREAD_CREATE:
+                errors.append(f"disallowed threadCreate caller: {caller}")
+            elif callee == "svcCreateThread" and caller not in stack_rules.ALLOWED_SVC_CREATE_THREAD:
+                errors.append(f"disallowed svcCreateThread caller: {caller}")
+            elif any(tok in callee for tok in stack_rules.STD_SPAWN_CALLEES) and not any(
+                p in caller for p in stack_rules.ALLOWED_STD_SPAWN
+            ):
+                errors.append(f"disallowed std::thread::spawn caller: {caller} -> {callee}")
+    for sym in all_by_name:
+        if any(tok in sym for tok in stack_rules.STD_SPAWN_CALLEES) and not any(
+            p in sym for p in stack_rules.ALLOWED_STD_SPAWN
+        ):
+            errors.append(f"disallowed std::thread spawn symbol linked: {sym}")
+
+    if sevenz_path is not None:
+        errors.extend(stack_rules.check_sevenz_single_thread(sevenz_path))
+
+    return errors, report
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--elf", required=True, help="Path to app.elf")
+    parser.add_argument("--rsf", default=os.path.join(ROOT, "app/meta/app.rsf"), help="Path to app.rsf")
+    parser.add_argument("--cia", help="Optional path to kgb.cia to cross-check ExHeader StackSize")
+    parser.add_argument("--root", default=ROOT, help="Repository root for source-of-truth budgets")
+    parser.add_argument("--max-frame", type=int, default=stack_rules.DEFAULT_MAX_FRAME)
+    parser.add_argument("--max-ratio", type=float, default=stack_rules.DEFAULT_MAX_RATIO)
+    parser.add_argument("--overhead", type=int, default=stack_rules.TRAMPOLINE_OVERHEAD)
+    parser.add_argument("--verbose", action="store_true", help="Print every thread's stack summary")
+    args = parser.parse_args(argv)
+
+    with open(args.elf, "rb") as handle:
+        elf = elf_read.Elf32(handle.read())
+    addr_to_name, all_by_name = elf_read.read_nm(args.elf)
+    funcs = elf_read.parse_disasm(elf_read.read_objdump(args.elf))
+    stack_sizes = elf.stack_sizes()
+
+    elf_stacksize = elf.read_u32(all_by_name["__stacksize__"][0][0]) if "__stacksize__" in all_by_name else None
+    rsf_stacksize = None
+    if args.rsf and os.path.exists(args.rsf):
+        with open(args.rsf, encoding="utf-8") as handle:
+            rsf_stacksize = cia_read.parse_rsf(handle.read()).stack_size
+    cia_stacksize = None
+    if args.cia:
+        with open(args.cia, "rb") as handle:
+            cia_stacksize = cia_read.parse_cia(handle.read()).stack_size
+
+    budgets = stack_rules.load_budgets(args.root)
+    routes = stack_rules.parse_route_handlers(os.path.join(args.root, "server/src/routes.rs"))
+    sevenz = os.path.join(args.root, "server/src/archive/sevenz.rs")
+
+    errors, report = analyze(
+        funcs=funcs,
+        addr_to_name=addr_to_name,
+        all_by_name=all_by_name,
+        budgets=budgets,
+        route_handlers=routes,
+        stack_sizes=stack_sizes,
+        elf_stacksize=elf_stacksize,
+        rsf_stacksize=rsf_stacksize,
+        cia_stacksize=cia_stacksize,
+        sevenz_path=sevenz,
+        max_frame=args.max_frame,
+        max_ratio=args.max_ratio,
+        overhead=args.overhead,
+    )
+    if not funcs:
+        errors.append("no functions parsed from ELF disassembly")
+    elif sum(len(fn.direct_calls) for fn in funcs.values()) == 0:
+        errors.append("no direct function calls parsed from ELF disassembly")
+    if "app::main" not in addr_to_name.values():
+        errors.append("app::main symbol missing from ELF (stripped binary?)")
+    if elf_stacksize is None:
+        errors.append("__stacksize__ symbol missing from ELF")
+    if not report:
+        errors.append("zero thread roots checked in ELF")
+
+    if args.verbose:
+        for line in report:
+            print(line)
+    if errors:
+        for err in errors:
+            print(f"check_stacks: FAIL: {err}", file=sys.stderr)
+        return 1
+    print(f"check_stacks: OK ({len(report)} thread roots checked)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

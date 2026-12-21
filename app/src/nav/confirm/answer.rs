@@ -1,0 +1,233 @@
+//! What confirming, a second action and a choice do.
+
+use server::files as jobs;
+use server::platform::Power;
+use server::storage::{Change, Pace};
+use server::toast::Toast;
+use ui::model::Key;
+
+use super::{Ask, held, leave_now, power};
+use crate::app::App;
+use crate::language;
+use crate::nav::files::edit::Then;
+use crate::nav::scan::Caller;
+use crate::nav::system::Sweep;
+use crate::nav::when_done::{Leave, Words};
+use crate::nav::{Flow, Nav, link};
+
+impl Nav {
+    /// Makes a file change, or opens what it waits for.
+    fn change(&mut self, app: &App, change: Change) {
+        if let Some(ask) = self.files.start(app, change) {
+            self.open(ask);
+        }
+    }
+
+    /// After the icon warning: the title data one, then NAND's.
+    fn break_icons(&mut self, app: &App, change: Change) {
+        if let Some(ask) = self.files.after_icons(app, change) {
+            self.open(ask);
+        }
+    }
+
+    /// After the title data warning: NAND's unlock, or the change.
+    fn change_title_data(&mut self, app: &App, change: Change) {
+        if let Some(ask) = self.files.after_warning(app, change) {
+            self.open(ask);
+        }
+    }
+
+    /// Saves the open text, or what its save waits for.
+    fn save_text(&mut self, app: &App, then: Option<Then>, is_replacing: bool) {
+        if let Some(ask) = self.files.save_text(app, then, is_replacing) {
+            self.open(ask);
+        }
+    }
+
+    /// Leaves the app, or holds the prompt while work runs.
+    pub(in crate::nav) fn exit(&mut self, app: &App) -> Flow {
+        let Some(hold) = held(app, Leave::Exit) else { return Flow::Exit };
+        self.open(hold);
+        Flow::Stay
+    }
+
+    pub(in crate::nav) fn confirm(&mut self, app: &mut App, ask: Ask) -> Flow {
+        match ask {
+            // A with nothing ticked does nothing.
+            Ask::Uninstall(sheet) if !sheet.has_ticks() => self.ask = Some(Ask::Uninstall(sheet)),
+            Ask::Uninstall(sheet) => self.titles.uninstall(app, sheet),
+            Ask::Launch(launch) => {
+                if let Some(outcome) = self.launching.confirm(app, launch, self.titles.plays()) {
+                    self.apply_launch(app, outcome);
+                }
+            }
+            Ask::GamePatching { is_on, expected } => self.titles.set_game_patching(app, *expected, is_on),
+            Ask::GamePatchingDone { .. } => match held(app, Leave::Restart) {
+                Some(hold) => self.open(hold),
+                None => power(app, Power::Reboot),
+            },
+            Ask::Export(export) if export.wanted.is_empty() => self.ask = Some(Ask::Export(export)),
+            Ask::Export(export) => self.titles.export(app, export),
+            Ask::Restore(restore) => self.titles.restore(app, restore),
+            Ask::Delete { paths, weight, .. } if jobs::is_long(weight) => self.open(Ask::DeleteLong { paths, weight }),
+            Ask::Delete { paths, .. } => self.change(app, Change::Delete { paths, pace: Pace::Short }),
+            Ask::DeleteLong { paths, .. } => self.change(app, Change::Delete { paths, pace: Pace::Background }),
+            Ask::Install { paths, deletes_source: remove, .. } => {
+                self.change(app, Change::Install { paths, deletes_source: remove });
+            }
+            Ask::Extract { path, how, .. } => self.change(app, Change::Extract { archive: path, how }),
+            Ask::New { .. } => return Flow::Type(self.files.name_new(true)),
+            Ask::Clash(clash) => self.change(app, clash.confirmed()),
+            // One button only, which cancels.
+            Ask::Blocked { .. } | Ask::BlockedThen { .. } => {}
+            Ask::CancelJob { id, .. } => {
+                app.state.cancel(id);
+                if let Some(installer) = app.running_installer() {
+                    installer.expire_cancelled();
+                }
+            }
+            Ask::DeleteDownload { id, .. } => app.delete_download(id),
+            Ask::ForgetUndo { id, tickets, .. } => {
+                let warned = if tickets > 0 { server::undo::Warned::OfTickets } else { server::undo::Warned::No };
+                crate::undo::forget(app, id, warned);
+            }
+            Ask::ShrinkUndo { entry, value, .. } => {
+                self.system.set_asked(&app.wanted(&app.state.settings()), entry, value);
+            }
+            ask @ (Ask::CancelUpdate
+            | Ask::CancelAll
+            | Ask::StopServer { .. }
+            | Ask::Hold { .. }
+            | Ask::WhenDone(_)
+            | Ask::Restart(_)
+            | Ask::Release(_)
+            | Ask::Power(_)
+            | Ask::Pending(_)
+            | Ask::Sweep(_)
+            | Ask::EnableNand
+            | Ask::SignOutAll
+            | Ask::ChangeTitleData(_)
+            | Ask::BreakIcons { .. }
+            | Ask::Unlock(_)
+            | Ask::LinkFrom { .. }
+            | Ask::InstallLinks { .. }
+            | Ask::SaveChanges(_)
+            | Ask::ReplaceChanged(_)
+            | Ask::EditNand(_)
+            | Ask::DeletePlaylist { .. }) => return self.confirm_other(app, ask),
+        }
+        Flow::Stay
+    }
+
+    fn confirm_other(&mut self, app: &mut App, ask: Ask) -> Flow {
+        match ask {
+            Ask::CancelUpdate => {
+                app.state.cancel_installs(false);
+            }
+            Ask::CancelAll => app.cancel_all(),
+            Ask::StopServer { .. } => {
+                if app.should_serve {
+                    app.toggle();
+                }
+            }
+            Ask::Hold { leave, .. } | Ask::WhenDone(leave) => {
+                self.plan.set(Some(leave));
+                return Flow::Note(leave.planned());
+            }
+            Ask::Restart(restart) => return restart.confirm(app),
+            Ask::Release(_) => app.install_update(),
+            Ask::Power(action) => power(app, action),
+            Ask::Pending(_) => self.system.clear_pending(app),
+            Ask::Sweep(sweep) => {
+                if let Some(next) = self.system.confirm_sweep(app, sweep) {
+                    self.open(next);
+                }
+            }
+            Ask::EnableNand => self.system.allow_nand(&app.wanted(&app.state.settings())),
+            Ask::SignOutAll => {
+                let ended = app.state.sign_out_all() as u64;
+                app.refusals.toast(Toast::SignedOut, &[&language::count(ended)]);
+            }
+            Ask::ChangeTitleData(change) => self.change_title_data(app, change),
+            Ask::BreakIcons { change, .. } => self.break_icons(app, change),
+            // Its own input confirms it.
+            Ask::Unlock(unlock) => self.ask = Some(Ask::Unlock(unlock)),
+            // Its buttons answer it.
+            ask @ Ask::LinkFrom { .. } => self.ask = Some(ask),
+            Ask::InstallLinks { links } => link::install(app, &links),
+            Ask::SaveChanges(unsaved) => self.save_text(app, Some(unsaved.then()), false),
+            Ask::ReplaceChanged(changed) => self.save_text(app, changed.then(), true),
+            Ask::EditNand(entering) => self.files.enter_edit(entering),
+            Ask::DeletePlaylist { id, .. } => self.music.confirm_delete_playlist(app, &id),
+            _ => {}
+        }
+        Flow::Stay
+    }
+
+    /// The prompt's second action, by its own key.
+    pub(in crate::nav) fn alternate(&mut self, app: &mut App, ask: Ask) -> Flow {
+        match ask {
+            Ask::New { .. } => Flow::Type(self.files.name_new(false)),
+            Ask::Clash(clash) => {
+                self.change(app, clash.skipped());
+                Flow::Stay
+            }
+            Ask::DeleteLong { paths, .. } => {
+                self.change(app, Change::Delete { paths, pace: Pace::Foreground });
+                Flow::Stay
+            }
+            Ask::Hold { leave, jobs, .. } => {
+                // Closing first, as on exit: a link keeps its download.
+                app.state.begin_closing();
+                app.state.cancel_installs(true);
+                jobs.iter().for_each(|transfer| {
+                    app.state.cancel(transfer.id());
+                });
+                leave_now(app, leave)
+            }
+            Ask::Restart(restart) => {
+                restart.now(app);
+                Flow::Stay
+            }
+            Ask::Release(_) => self.delete_release(app),
+            Ask::SaveChanges(unsaved) => match unsaved.then() {
+                Then::Close => {
+                    self.files.leave_edit();
+                    Flow::Stay
+                }
+                Then::Exit => self.exit(app),
+            },
+            // X keeps the purchases; the other tickets go.
+            Ask::Sweep(Sweep::Purchases { plain, .. }) if !plain.is_empty() => {
+                self.system.remove_tickets(app, plain);
+                Flow::Stay
+            }
+            other => {
+                self.ask = Some(other);
+                Flow::Stay
+            }
+        }
+    }
+
+    /// A choice button, pressed by its `key`.
+    pub(in crate::nav) fn chosen(&mut self, app: &App, ask: Ask, key: Key) -> Flow {
+        match (ask, key) {
+            (Ask::LinkFrom { .. }, link::SCAN) => {
+                self.open_scan(app, Caller::RemoteInstall);
+                Flow::Stay
+            }
+            (Ask::LinkFrom { .. }, link::TYPE) => {
+                self.is_typing_link = true;
+                Flow::Type(link::keyboard())
+            }
+            (Ask::LinkFrom { last: Some(links) }, link::LAST) => {
+                self.open(link::entry(app, &links));
+                Flow::Stay
+            }
+            (other, _) => {
+                self.ask = Some(other);
+                Flow::Stay
+            }
+        }
+    }
+}

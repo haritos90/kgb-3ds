@@ -1,0 +1,382 @@
+//! Copy, move and delete as cancellable jobs.
+
+mod asides;
+mod copying;
+mod details;
+mod erase;
+mod listing;
+mod placing;
+mod removal;
+mod replacing;
+#[cfg(test)]
+pub(crate) mod tripwire;
+
+use crate::failure::{Failure, Fault};
+use std::io;
+use std::net::IpAddr;
+use std::ops::Add;
+use std::sync::Arc;
+
+use crate::card;
+use crate::paths;
+use crate::platform::{Entry, Fs};
+use crate::state::{self, Active, JobEnd, Kind, Note, Reach, State, Subject, Transfer};
+use crate::storage::{self as storages, Clashes, OnClash, Storage};
+use crate::undo::{self, Item};
+
+use self::placing::{Placed, Placing};
+use self::removal::Remover;
+
+/// Room a copy leaves free on its target.
+pub(crate) const FREE_RESERVE_BYTES: u64 = 4 << 20;
+
+pub use self::asides::sweep as sweep_asides;
+pub use self::copying::crosses;
+pub(crate) use self::copying::{Ends, copy, copy_contents, copy_over, move_across};
+pub use self::details::{
+    Ask, Detail, DetailRead, Details, Recent, Wanted, read as read_details,
+    read_cancellable as read_details_cancellable,
+};
+pub use self::erase::{estimate, is_long};
+pub use self::listing::{Listed, Progress, Request, list};
+pub use self::placing::BESIDE_FROM;
+pub(crate) use self::replacing::{Arrival, Replacing, note, replace};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Job {
+    Copy,
+    Move,
+    Delete,
+}
+
+impl Job {
+    pub fn kind(self) -> Kind {
+        match self {
+            Job::Copy => Kind::Copy,
+            Job::Move => Kind::Move,
+            Job::Delete => Kind::Delete,
+        }
+    }
+
+    /// The line logged when one of its items fails.
+    fn item_failed(self) -> fn(&str, Fault) -> Note {
+        match self {
+            Job::Copy => Note::copy_item_failed,
+            Job::Move => Note::move_item_failed,
+            Job::Delete => Note::delete_item_failed,
+        }
+    }
+
+    /// Its line when the target lacks room; deletes need none.
+    fn no_room(self) -> Option<fn(Subject, u64, u64) -> Note> {
+        match self {
+            Job::Copy => Some(Note::copy_no_room),
+            Job::Move => Some(Note::move_no_room),
+            Job::Delete => None,
+        }
+    }
+}
+
+/// What a file or a folder's contents add up to.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Weight {
+    pub bytes: u64,
+    /// Files and folders inside; a lone file counts as one.
+    pub items: u64,
+}
+
+impl Add for Weight {
+    type Output = Weight;
+    fn add(self, other: Weight) -> Weight {
+        Weight { bytes: self.bytes + other.bytes, items: self.items + other.items }
+    }
+}
+
+/// Stops early once `transfer` is cancelled.
+fn weigh(fs: &dyn Fs, state: &State, path: &str, transfer: &Transfer) -> Weight {
+    match fs.stat(path) {
+        Ok(entry) if entry.is_folder => weigh_folder(fs, state, path, transfer),
+        Ok(entry) => Weight { bytes: entry.size, items: 1 },
+        Err(_) => Weight::default(),
+    }
+}
+
+fn weigh_folder(fs: &dyn Fs, state: &State, path: &str, transfer: &Transfer) -> Weight {
+    let mut children = Vec::new();
+    let listed = fs.list(path, &mut |entry| {
+        children.push(entry);
+        !transfer.is_cancelled()
+    });
+    state.log_err(listed, |cause| Note::list_failed(path, cause));
+    let each = |entry: &Entry| {
+        if entry.is_folder {
+            weigh_folder(fs, state, &paths::join(path, &entry.name), transfer) + Weight { bytes: 0, items: 1 }
+        } else {
+            Weight { bytes: entry.size, items: 1 }
+        }
+    };
+    children.iter().map(each).fold(Weight::default(), Add::add)
+}
+
+pub(crate) fn weigh_all<'a>(
+    fs: &dyn Fs,
+    state: &State,
+    sources: impl Iterator<Item = &'a String>,
+    transfer: &Transfer,
+) -> Weight {
+    sources.map(|text| weigh(fs, state, text, transfer)).fold(Weight::default(), Add::add)
+}
+
+/// Adding up `sources`, as Activity lists it.
+pub fn measure_job(sources: &[String]) -> state::Job {
+    state::Job::new(Kind::Measure, Subject::of(sources))
+}
+
+/// Adds up `sources` as a job; none when cancelled.
+pub fn measure(fs: &dyn Fs, state: &Arc<State>, sources: &[String]) -> Option<Weight> {
+    let active = state.begin(measure_job(sources), 0, Reach::Anywhere);
+    let weight = weigh_all(fs, state, sources.iter(), &active.transfer);
+    if active.transfer.is_cancelled() {
+        return None;
+    }
+    state.log(Note::size_measured(Subject::of(sources), weight.bytes, weight.items));
+    active.end(JobEnd::Done);
+    Some(weight)
+}
+
+/// Copies `source` into `folder`, made when missing, as a job.
+pub fn copy_into(fs: &dyn Fs, state: &Arc<State>, source: &str, folder: &str, reach: Reach) {
+    if let Err(error) = card::ensure_dirs(fs, folder) {
+        state.log(Note::create_failed(folder, &error));
+        return;
+    }
+    run(fs, state, Job::Copy, &[source.to_string()], folder, reach);
+}
+
+/// `job` on `sources`, as Activity lists it.
+pub fn job(job: Job, sources: &[String]) -> state::Job {
+    state::Job::new(job.kind(), Subject::of(sources))
+}
+
+/// Starts `job` as a transfer, named for its sources.
+pub fn begin(state: &Arc<State>, job: Job, sources: &[String], reach: Reach) -> Active {
+    state.begin(self::job(job, sources), 0, reach)
+}
+
+/// Starts a client's file job, listed unless `is_listed` is false.
+pub(crate) fn begin_for(state: &Arc<State>, peer: IpAddr, kind: Kind, path: &str, is_listed: bool) -> Active {
+    let begin = if is_listed { State::begin_from } else { State::begin_unlisted };
+    begin(state, peer, state::Job::new(kind, Subject::Path(path.into())), 0, 0)
+}
+
+/// Deletes `path`, into the undo space on `card` if given.
+pub(crate) fn delete(
+    fs: &dyn Fs,
+    card: Option<&dyn Fs>,
+    state: &State,
+    path: &str,
+    transfer: &Transfer,
+) -> io::Result<()> {
+    let mut remover = Remover::new(fs, card, state, &[path.to_string()], transfer);
+    let removed = remover.remove(0, path);
+    if let Ok(is_folder) = removed {
+        transfer.record_delete(path, is_folder);
+    }
+    remover.close();
+    removed.map(|_| ())
+}
+
+/// Runs `job`; failed sources and taken names are logged.
+pub fn run(fs: &dyn Fs, state: &Arc<State>, job: Job, sources: &[String], target: &str, reach: Reach) {
+    run_as(begin(state, job, sources, reach), fs, state, job, sources, target, OnClash::Fail);
+}
+
+/// Logs a stopped job with what it kept.
+fn log_cancelled(state: &State, job: Job, what: Subject, size: u64, placed: Placed, sources: usize) {
+    match job {
+        Job::Copy => state.log(Note::copy_cancelled(what, size, placed.files)),
+        Job::Move => state.log(Note::move_cancelled(what, placed.moved, sources as u64)),
+        Job::Delete => state.log(Note::delete_cancelled(what)),
+    }
+}
+
+/// Deletes `sources` as `active` into the undo space only.
+pub fn delete_kept(active: Active, fs: &dyn Fs, state: &Arc<State>, sources: &[String]) {
+    delete_all(active, fs, state, sources, true);
+}
+
+/// Deletes `sources` as `active`, kept for undo when they fit.
+fn delete_all(active: Active, fs: &dyn Fs, state: &Arc<State>, sources: &[String], is_kept_only: bool) {
+    let transfer = &active.transfer;
+    let mut remover = if is_kept_only {
+        Remover::kept_only(fs, state, sources, transfer)
+    } else {
+        Remover::new(fs, Some(fs), state, sources, transfer)
+    };
+    let (mut failed, mut first) = (0, None);
+    for (i, source) in sources.iter().enumerate() {
+        if transfer.is_cancelled() {
+            break;
+        }
+        let Err(error) = remover.remove(i, source).map(|is_folder| transfer.record_delete(source.as_str(), is_folder))
+        else {
+            continue;
+        };
+        if transfer.is_cancelled() {
+            break;
+        }
+        failed += 1;
+        let fault = Fault::of_io(&error);
+        state.log(Note::delete_item_failed(paths::name(source), fault.clone()));
+        first.get_or_insert(fault);
+    }
+    remover.close();
+    let what = Subject::of(sources);
+    let end = match (transfer.is_cancelled(), first) {
+        (true, _) => {
+            state.log(Note::delete_cancelled(what));
+            JobEnd::Cancelled
+        }
+        (false, first) => {
+            log_ended(state, Job::Delete, what, 0, failed, Clashes::default());
+            first.map_or(JobEnd::Done, JobEnd::Failed)
+        }
+    };
+    active.end(end);
+}
+
+/// Logs a job that ran through; `failed` items did not.
+fn log_ended(state: &State, job: Job, what: Subject, size: u64, failed: u64, clashes: Clashes) {
+    let met = !clashes.is_empty();
+    state.log(match job {
+        Job::Copy if failed == 0 && met => Note::copy_done_clashes(what, size, clashes),
+        Job::Copy if failed == 0 => Note::copy_done(what, size),
+        Job::Copy if met => Note::copy_partly_failed_clashes(what, size, failed, clashes),
+        Job::Copy => Note::copy_partly_failed(what, size, failed),
+        Job::Move if failed == 0 && met => Note::move_done_clashes(what, clashes),
+        Job::Move if failed == 0 => Note::move_done(what),
+        Job::Move if met => Note::move_partly_failed_clashes(what, failed, clashes),
+        Job::Move => Note::move_partly_failed(what, failed),
+        Job::Delete if failed == 0 => Note::delete_done(what),
+        Job::Delete => Note::delete_partly_failed(what, failed),
+    });
+}
+
+/// What a job counts: bytes, or items for renames alone.
+struct Measure {
+    total: u64,
+    counts_items: bool,
+}
+
+/// Weighs what `job` places, checks room, logs a shortage.
+fn plan(
+    fs: &dyn Fs,
+    state: &State,
+    job: Job,
+    sources: &[&String],
+    target: &str,
+    transfer: &Transfer,
+    what: &Subject,
+) -> Option<Measure> {
+    // Only a move across storages copies.
+    let copied = sources.iter().copied().filter(|source| job == Job::Copy || crosses(source, target));
+    let weight = weigh_all(fs, state, copied, transfer);
+    // Copying counts bytes; renames count items.
+    let counts_items = job == Job::Move && weight.bytes == 0;
+    let total = if counts_items { sources.len() as u64 } else { weight.bytes };
+    transfer.set_total(total);
+    transfer.set_counts_items(counts_items);
+    let needed = weight.bytes.saturating_add(FREE_RESERVE_BYTES);
+    // Room on the card comes from the undo space first.
+    let on_card = weight.bytes > 0 && Storage::of(target) == Some(Storage::Sd);
+    let room = if on_card { undo::make_room(fs, state, needed) } else { fs.space().map(|space| space.free) };
+    let free = room.unwrap_or(u64::MAX);
+    let is_short = weight.bytes > 0 && needed > free;
+    if let Some(no_room) = job.no_room().filter(|_| is_short) {
+        state.log(no_room(what.clone(), weight.bytes, free));
+        return None;
+    }
+    Some(Measure { total, counts_items })
+}
+
+/// Runs `job` as `active`; `on_clash` says what taken names get.
+pub fn run_as(
+    active: Active,
+    fs: &dyn Fs,
+    state: &Arc<State>,
+    job: Job,
+    sources: &[String],
+    target: &str,
+    on_clash: OnClash,
+) {
+    // Only the undo space's own code changes it.
+    let reaches_undo = job != Job::Delete && storages::places_in_undo(sources, target);
+    if reaches_undo || sources.iter().any(|source| storages::holds_undo(source)) {
+        let failed = job.item_failed();
+        sources.iter().for_each(|source| state.log(failed(paths::name(source), Failure::UndoPrivate.into())));
+        return active.end(JobEnd::Failed(Failure::UndoPrivate.into()));
+    }
+    if job == Job::Delete {
+        return delete_all(active, fs, state, sources, false);
+    }
+    let what = Subject::of(sources);
+    let transfer = &active.transfer;
+    // Names to skip are left out before anything is weighed.
+    let skips = |source: &&String| on_clash == OnClash::Skip && placing::is_taken(fs, job, source, target);
+    let (skipped, placed): (Vec<&String>, Vec<&String>) = sources.iter().partition(skips);
+    let Some(measure) = plan(fs, state, job, &placed, target, transfer, &what) else {
+        return active.end(JobEnd::Failed(Failure::StorageFull.into()));
+    };
+    let mut placing =
+        Placing { fs, state, job, target, on_clash, transfer, placed: Placed::default(), moves: Vec::new() };
+    placing.placed.clashes.skipped = skipped.len() as u64;
+    let (mut failed, mut first) = (0, None);
+    for source in placed {
+        if transfer.is_cancelled() {
+            break;
+        }
+        let result = placing.place(source);
+        if measure.counts_items {
+            transfer.add(1);
+        }
+        if let Err(error) = result {
+            if transfer.is_cancelled() {
+                break;
+            }
+            failed += 1;
+            let fault = Fault::of_io(&error);
+            state.log(job.item_failed()(paths::name(source), fault.clone()));
+            first.get_or_insert(fault);
+        }
+    }
+    let Placing { placed, moves, .. } = placing;
+    if transfer.is_cancelled() {
+        log_cancelled(state, job, what, measure.total, placed, sources.len());
+    } else {
+        log_ended(state, job, what, measure.total, failed, placed.clashes);
+    }
+    note(&Replacing { fs, card: Some(fs), state, transfer, moved_from: None }, moves);
+    let end = match first {
+        _ if transfer.is_cancelled() => JobEnd::Cancelled,
+        Some(fault) => JobEnd::Failed(fault),
+        None => JobEnd::Done,
+    };
+    active.end(end);
+}
+
+/// Lists renames made at once, as one undo change.
+pub fn note_renames(fs: &dyn Fs, state: &Arc<State>, renames: &[(String, String)]) {
+    // The last names the change.
+    let Some((named, _)) = renames.last() else { return };
+    let active = state.begin(state::Job::new(Kind::Rename, Subject::Path(named.clone())), 0, Reach::Anywhere);
+    for (from, to) in renames {
+        active.transfer.record_move(from.as_str(), to.as_str());
+    }
+    let is_folder = |to: &str| fs.stat(to).is_ok_and(|entry| entry.is_folder);
+    let moved = renames.iter().map(|(from, to)| Item::moved(from, to, is_folder(to))).collect();
+    note(&Replacing { fs, card: Some(fs), state, transfer: &active.transfer, moved_from: None }, moved);
+    active.end(JobEnd::Done);
+}
+
+#[cfg(test)]
+mod tests;

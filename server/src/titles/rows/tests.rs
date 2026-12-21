@@ -1,0 +1,315 @@
+use super::*;
+use crate::config::SortKey;
+use crate::firm::{FirmFile, Luma};
+use crate::platform::{Media, Stage, Title};
+use crate::retroarch::System;
+use crate::roms::{Rom, RomKind};
+use crate::titles::families;
+
+const PLAZA: u64 = 0x0004_0010_0002_1800;
+const CHECKPOINT: u64 = 0x0004_0000_0BCF_FF00;
+const LUMEN: u64 = 0x0004_0000_000F_F3FF;
+const KART: u64 = 0x0004_0000_0003_0600;
+
+fn title(id: u64, size: u64, name: &str, version: u16) -> Title {
+    Title { id, media: Some(Media::Sd), size, name: name.into(), version, ..Title::default() }
+}
+
+fn file(path: &str, title: &str, size: u64, written: u64) -> HomebrewFile {
+    HomebrewFile { path: path.into(), title: title.into(), size, written: Some(written), ..HomebrewFile::default() }
+}
+
+fn release(name: &str, version: &str, ids: &[u64], files: &[&str]) -> Release {
+    Release {
+        name: name.into(),
+        version: version.into(),
+        released: "2026-10-13".into(),
+        ids: ids.to_vec(),
+        files: files.iter().map(ToString::to_string).collect(),
+        ..Release::default()
+    }
+}
+
+fn sample(order: Order) -> Vec<Row> {
+    let titles = [
+        title(CHECKPOINT, 30, "Checkpoint", 5 << 10 | 2 << 4),
+        title(KART, 900, "Dash Karts 7", 0),
+        title(PLAZA, 40, "Neighborhood Plaza", 0),
+        title(LUMEN, 20, "Lumen", 16 << 4),
+        title(0x0004_0000_0012_6300, 2700, "Quarry Hunters 4 Ultimate", 0),
+    ];
+    // 2026-02-02 and 2026-11-17.
+    let files = vec![
+        file("/3ds/Checkpoint/Checkpoint.3dsx", "Checkpoint", 27, 1_769_990_400),
+        file("/3ds/ftpd.3dsx", "ftpd", 11, 1_794_873_600),
+        file("/3ds/boot.3dsx", "", 5, 1_794_873_600),
+    ];
+    let releases = [
+        release("Checkpoint", "v5.3.0", &[0xB_CFFF], &["Checkpoint.3dsx"]),
+        release("ftpd", "v3.2.1", &[0xB_EEF5], &["ftpd.3dsx"]),
+    ];
+    rows(families(titles.to_vec()), files, &[], &[], &releases, order)
+}
+
+fn names(rows: &[Row]) -> Vec<String> {
+    let name = |row: &Row| match row {
+        Row::Section { section, count } => format!("{section:?} {count}"),
+        Row::Rom { .. } => format!("{} rom", row.name()),
+        Row::Title { .. } => row.name().to_string(),
+        Row::File { .. } => format!("{} file", row.name()),
+        Row::Firm { .. } => format!("{} firm", row.name()),
+    };
+    rows.iter().map(name).collect()
+}
+
+#[test]
+fn sections_come_in_order_with_their_counts() {
+    let found = sample(Order::default());
+    let expected = [
+        "Games 2",
+        "Dash Karts 7",
+        "Quarry Hunters 4 Ultimate",
+        "System 1",
+        "Neighborhood Plaza",
+        "Homebrew 5",
+        "boot.3dsx file",
+        "Checkpoint",
+        "Checkpoint file",
+        "ftpd file",
+        "Lumen",
+    ];
+    assert_eq!(names(&found), expected);
+    assert_eq!(totals(&found), (8, 3733));
+    let by_size = names(&sample(Order::by(SortKey::Size)));
+    assert_eq!(by_size[1..3], ["Quarry Hunters 4 Ultimate", "Dash Karts 7"]);
+    assert_eq!(by_size[6..], ["Checkpoint", "Checkpoint file", "Lumen", "ftpd file", "boot.3dsx file"]);
+    let alone = rows(Vec::new(), vec![file("/3ds/a.3dsx", "", 1, 0)], &[], &[], &[], Order::default());
+    assert_eq!(names(&alone), ["Homebrew 1", "a.3dsx file"]);
+    assert!(rows(Vec::new(), Vec::new(), &[], &[], &[], Order::default()).is_empty());
+}
+
+#[test]
+fn by_name_a_title_still_unnamed_waits_at_its_section_end_once() {
+    const SAGA: u64 = 0x0004_0000_0005_5D00;
+    let unnamed = |id: u64| Title { stage: Stage::Listed, ..title(id, 10, "", 0) };
+    let listed = [unnamed(SAGA), title(KART, 900, "Dash Karts 7", 0), unnamed(0x0004_0000_0003_0700)];
+    let shown = |titles: &[Title], order| names(&rows(families(titles.to_vec()), Vec::new(), &[], &[], &[], order));
+    let by_name = ["Games 3", "Dash Karts 7", "0004000000030700", "0004000000055D00"];
+    assert_eq!(shown(&listed, Order::default()), by_name);
+    assert_eq!(shown(&listed, Order::default().reversed())[1..], by_name[1..]);
+    assert_eq!(shown(&listed, Order::by(SortKey::Size))[1], "Dash Karts 7");
+    let named = [Title { name: "Alpha".into(), stage: Stage::Named, ..listed[0].clone() }, listed[1].clone()];
+    assert_eq!(shown(&named, Order::default()), ["Games 2", "Alpha", "Dash Karts 7"]);
+    let nameless = Title { stage: Stage::Named, product: String::new(), ..listed[0].clone() };
+    assert_eq!(shown(&[nameless.clone(), listed[1].clone()], Order::default())[2], "0004000000055D00");
+    let coded = Title { stage: Stage::Detailed, product: "CTR-P-AAAA".into(), ..nameless };
+    assert_eq!(shown(&[coded, listed[1].clone()], Order::default())[1], "CTR-P-AAAA");
+}
+
+#[test]
+fn files_sort_by_their_day_and_undated_rows_go_last() {
+    let by_date = names(&sample(Order::by(SortKey::Date)));
+    assert_eq!(by_date[6..], ["boot.3dsx file", "ftpd file", "Checkpoint file", "Checkpoint", "Lumen"]);
+    let oldest = names(&sample(Order::by(SortKey::Date).reversed()));
+    assert_eq!(oldest[6..], ["Checkpoint file", "boot.3dsx file", "ftpd file", "Checkpoint", "Lumen"]);
+}
+
+#[test]
+fn a_filter_keeps_one_section_and_hands_back_hidden_files() {
+    let found = sample(Order::default());
+    assert_eq!(counts(&found), [8, 2, 0, 0, 0, 1, 5]);
+    let (shown, files) = filtered(found, Filter::Games);
+    assert_eq!(names(&shown), ["Games 2", "Dash Karts 7", "Quarry Hunters 4 Ultimate"]);
+    assert_eq!(files.len(), 3);
+    let (all, none) = filtered(sample(Order::default()), Filter::All);
+    assert_eq!((all.len(), none.len()), (11, 0));
+}
+
+fn news(rows: &[Row], at: usize) -> News {
+    match &rows[at] {
+        Row::Title { news, .. } | Row::File { news, .. } | Row::Firm { news, .. } => *news,
+        Row::Section { .. } | Row::Rom { .. } => News::default(),
+    }
+}
+
+#[test]
+fn homebrew_rows_carry_their_release_and_other_form() {
+    let found = sample(Order::default());
+    let checkpoint = news(&found, 7);
+    assert_eq!((checkpoint.standing, checkpoint.other), (Standing::Outdated, Some(Other::File)));
+    assert_eq!(checkpoint.release, Some(0));
+    assert_eq!(news(&found, 8).release, Some(0));
+    let file = news(&found, 8);
+    assert_eq!((file.standing, file.other), (Standing::Outdated, Some(Other::App(5 << 10 | 2 << 4))));
+    assert_eq!((news(&found, 9).standing, news(&found, 9).other), (Standing::Current, None));
+    assert_eq!((news(&found, 10).standing, news(&found, 6).standing), (Standing::Unknown, Standing::Unknown));
+    assert!(news(&found, 1).release.is_none() && news(&found, 4).release.is_none());
+    let files = into_files(found);
+    let paths: Vec<&str> = files.iter().map(|file| file.path.as_str()).collect();
+    assert_eq!(paths, ["/3ds/boot.3dsx", "/3ds/Checkpoint/Checkpoint.3dsx", "/3ds/ftpd.3dsx"]);
+}
+
+#[test]
+fn an_installed_dsiware_title_finds_its_release_by_full_id() {
+    const TWILIGHT: u64 = 0x0004_8004_5352_4C41;
+    let nand = Title { media: Some(Media::Nand), ..title(TWILIGHT, 12, "TWiLight Menu++", 7) };
+    let releases = [release("TWiLight Menu++", "v27.25.1", &[TWILIGHT], &[])];
+    let found = rows(families(vec![nand]), Vec::new(), &[], &[], &releases, Order::default());
+    assert_eq!(names(&found), ["Homebrew 1", "TWiLight Menu++"]);
+    assert_eq!((news(&found, 1).release, news(&found, 1).standing), (Some(0), Standing::Unknown));
+}
+
+#[test]
+fn firms_join_the_homebrew_section() {
+    let path = "/luma/payloads/GodMode9.firm";
+    let godmode = FirmFile {
+        path: path.into(),
+        title: "GodMode9".into(),
+        version: "v2.2.3".into(),
+        size: 9,
+        ..FirmFile::default()
+    };
+    let firms =
+        [Firm::Luma(Luma { name: "Luma3DS".into(), ..Luma::decode(13 << 24 | 4 << 16, None) }), Firm::File(godmode)];
+    let releases =
+        [release("Luma3DS", "v13.5", &[], &["boot.firm"]), release("GodMode9", "v2.2.3", &[], &["GodMode9.firm"])];
+    let found = rows(Vec::new(), Vec::new(), &firms, &[], &releases, Order::default());
+    assert_eq!(names(&found), ["Homebrew 2", "GodMode9 firm", "Luma3DS firm"]);
+    assert_eq!((news(&found, 1).standing, news(&found, 2).standing), (Standing::Current, Standing::Outdated));
+    assert_eq!((news(&found, 1).release, news(&found, 2).release), (Some(1), Some(0)));
+    assert_eq!((found[1].id(), found[2].id()), (Some(RowId::Firm(path.into())), Some(RowId::Luma)));
+    assert!(found[2].is(&RowId::Luma) && !found[1].is(&RowId::Luma) && found[1].is(&RowId::Firm(path.into())));
+    assert_eq!((counts(&found), totals(&found)), ([2, 0, 0, 0, 0, 0, 2], (2, 9)));
+    assert_eq!(outdated(&found), 1);
+    assert!(into_files(found).is_empty());
+}
+
+#[test]
+fn the_cursor_never_rests_on_a_section() {
+    let found = sample(Order::default());
+    assert_eq!(settle(&found, 0), 1);
+    assert_eq!(settle(&found, 3), 4);
+    assert_eq!(step(&found, 2, 1), 4);
+    assert_eq!(step(&found, 4, -1), 2);
+    assert_eq!(step(&found, 1, -1), 10);
+    assert_eq!(step(&found, 10, 1), 1);
+    assert_eq!(step(&found, 0, 0), 1);
+    assert_eq!(step(&found, 1, 3), 6);
+    assert_eq!(page(&found, 1, 1, 4), 6);
+    assert_eq!(page(&found, 1, 2, 8), 10);
+    assert_eq!(page(&found, 7, -1, 8), 1);
+    assert_eq!(page(&found, 6, -1, 3), 4);
+    assert_eq!(step(&[], 0, 1), 0);
+    assert_eq!(page(&[], 0, 1, 8), 0);
+}
+
+#[test]
+fn a_place_counts_within_its_section() {
+    let found = sample(Order::default());
+    assert_eq!(place(&found, 4), Some((1, 1)));
+    assert_eq!(place(&found, 8), Some((3, 5)));
+    assert_eq!(place(&found, 5), None);
+    assert_eq!(place(&found, 99), None);
+    assert_eq!(found[8].id(), Some(RowId::File("/3ds/Checkpoint/Checkpoint.3dsx".into())));
+    assert_eq!((found[0].id(), found[1].id()), (None, Some(RowId::Family(KART))));
+    assert!(found[1].is(&RowId::Family(KART)) && !found[2].is(&RowId::Family(KART)));
+    assert!(found[8].is(&RowId::File("/3ds/Checkpoint/Checkpoint.3dsx".into())));
+}
+
+fn rom(path: &str, kind: RomKind, title: &str, size: u64) -> Arc<Rom> {
+    Arc::new(Rom { kind, path: path.into(), title: title.into(), size, ..Rom::default() })
+}
+
+#[test]
+fn ds_gba_and_older_games_have_sections_of_their_own() {
+    const SPORTS: u64 = 0x0004_8004_4B32_3245;
+    let titles = vec![
+        title(KART, 900, "Dash Karts 7", 0),
+        Title { media: Some(Media::Nand), ..title(SPORTS, 30, "Coastal Super Sports", 0) },
+        title(CHECKPOINT, 30, "Checkpoint", 0),
+    ];
+    let roms = [
+        rom("/roms/nds/Dash Karts DS.nds", RomKind::Ds, "DASHKARTS DS", 64),
+        rom("/gba/Emerald.gba", RomKind::Gba, "GREEN GEM 01", 16),
+        rom("/roms/dsi/Ware.nds", RomKind::Ds, "WARE", 8),
+        rom("/roms/nes/Star Quest.nes", RomKind::Retro(System::Nes), "", 1),
+    ];
+    let found = rows(families(titles), Vec::new(), &[], &roms, &[], Order::default());
+    let expected = [
+        "Games 1",
+        "Dash Karts 7",
+        "DsGames 3",
+        "Coastal Super Sports",
+        "DASHKARTS DS rom",
+        "WARE rom",
+        "GbaGames 1",
+        "Emerald rom",
+        "RetroGames 1",
+        "Star Quest rom",
+        "Homebrew 1",
+        "Checkpoint",
+    ];
+    assert_eq!(names(&found), expected);
+    assert_eq!(counts(&found), [7, 1, 3, 1, 1, 0, 1]);
+    assert_eq!(found[7].id(), Some(RowId::Rom("/gba/Emerald.gba".into())));
+    assert!(found[7].is(&RowId::Rom("/gba/Emerald.gba".into())) && !found[4].is(&RowId::Rom("/x".into())));
+    let (shown, files) = filtered(found.clone(), Filter::GbaGames);
+    assert_eq!((names(&shown), files.len()), (vec!["GbaGames 1".to_string(), "Emerald rom".into()], 0));
+    let (shown, _) = filtered(found, Filter::RetroGames);
+    assert_eq!(names(&shown), ["RetroGames 1", "Star Quest rom"]);
+    let by_size = rows(Vec::new(), Vec::new(), &[], &roms, &[], Order::by(SortKey::Size));
+    assert_eq!(names(&by_size)[1..3], ["DASHKARTS DS rom", "WARE rom"]);
+}
+
+#[test]
+fn a_game_file_names_the_forwarders_that_start_it() {
+    let starter = |id: u64, name: &str, game: &str| Title {
+        starts: Some(forwarder::starts(game.into())),
+        ..title(id, 1, name, 0)
+    };
+    let titles = vec![
+        starter(0x0004_0000_0FF4_0100, "Star Racer", "/ROMS/nds/star racer.nds"),
+        Title {
+            media: Some(Media::Nand),
+            ..starter(0x0004_8004_4B5A_5A41, "Star Racer DSi", "/roms/nds/Star Racer.nds")
+        },
+        starter(0x0004_0000_0FF4_0200, "Puzzle Town", "/roms/nds/Puzzle Town.nds"),
+    ];
+    let roms =
+        [rom("/roms/nds/Star Racer.nds", RomKind::Ds, "STARRACER", 64), rom("/gba/Gem.gba", RomKind::Gba, "GEM", 8)];
+    let found = rows(families(titles), Vec::new(), &[], &roms, &[], Order::default());
+    let icons = |at: &str| {
+        found.iter().find_map(|row| match row {
+            Row::Rom { rom, icons } if rom.path == at => Some(icons.clone()),
+            _ => None,
+        })
+    };
+    assert_eq!(icons("/roms/nds/Star Racer.nds"), Some(vec!["Star Racer".to_string(), "Star Racer DSi".into()]));
+    assert_eq!(icons("/gba/Gem.gba"), Some(Vec::new()));
+    let sections = |section: Section| found.iter().filter(|row| row.section() == section).count();
+    assert_eq!((sections(Section::DsGames), sections(Section::Homebrew)), (5, 0));
+}
+
+#[test]
+fn filters_name_their_section() {
+    let sections =
+        [Section::Games, Section::DsGames, Section::GbaGames, Section::RetroGames, Section::System, Section::Homebrew];
+    assert_eq!(Filter::ALL.map(Filter::section)[1..], sections.map(Some));
+    assert_eq!(Filter::All.section(), None);
+}
+
+#[test]
+fn a_search_keeps_the_rows_it_accepts_in_sections_counted_again() {
+    let (kept, left) = searched(sample(Order::default()), |row| row.name().to_lowercase().contains('k'));
+    assert_eq!(names(&kept), ["Games 1", "Dash Karts 7", "Homebrew 2", "Checkpoint", "Checkpoint file"]);
+    assert_eq!(counts(&kept), [3, 1, 0, 0, 0, 0, 2], "chips count what the search keeps");
+    let paths: Vec<&str> = left.iter().map(|file| file.path.as_str()).collect();
+    assert_eq!(paths, ["/3ds/boot.3dsx", "/3ds/ftpd.3dsx"], "files of the rest stay for the next build");
+}
+
+#[test]
+fn a_search_that_finds_nothing_leaves_no_section() {
+    let (kept, left) = searched(sample(Order::default()), |_| false);
+    assert!(kept.is_empty());
+    assert_eq!(left.len(), 3);
+}

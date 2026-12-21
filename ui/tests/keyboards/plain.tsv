@@ -1,0 +1,8 @@
+# A made-up keyboard that only the tests know: letters without capitals.
+name	Plain Test
+label	αβγ
+shift	no
+row	ς ε ρ τ υ θ ι ο π
+row	α σ δ φ γ η ξ κ λ
+row	ζ χ ψ ω β ν μ
+row	. , ; : ! ? - '

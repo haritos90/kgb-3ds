@@ -1,0 +1,7 @@
+from 50c50a3d5d21f3da414a15d7bb425daceb1f3430286fb5db6a8e211749398005
+to 06b15c50cd2da8cb29cebe0678c0ae96cb85ba6563182c6b5809d0e9a7b2bcf4
+checked	1795700000
+-Checkpoint	v5.2.0	2026-10-13	BCE00	Checkpoint.3dsx							
+-Gone app	v1	2026-01-01		gone.3dsx							
++Checkpoint	v5.3.0	2026-10-13	BCE00	Checkpoint.3dsx		Fast and simple save manager. With "quotes" and \ backslashes.					
++Odd date	1										

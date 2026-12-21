@@ -1,0 +1,155 @@
+//! What a watching page's presses may do.
+
+use server::mirror::ConsoleOnly;
+use server::toast::Toast;
+use ui::Label;
+use ui::model::controls::home;
+use ui::model::{Bottom, Key, Tab, Top};
+
+use super::confirm::Ask;
+use super::files::edit::{DISCARD, Then};
+use super::{Flow, Frame, Keys, Nav, link};
+use crate::app::App;
+use crate::language;
+use crate::remote::Source;
+use crate::view::View;
+
+/// Keys that move or go back, allowed on any screen.
+const MOVES: [Key; 5] = [Key::Up, Key::Down, Key::B, Key::L, Key::R];
+/// Lock, NAND and Debug settings stay the console's.
+const KEPT_SETTINGS: [Label; 7] = [
+    Label::SettingPin,
+    Label::SettingSignOutAll,
+    Label::SettingAppPassword,
+    Label::SettingNewAppPassword,
+    Label::SettingNandAccess,
+    Label::SettingNewNandPin,
+    Label::SettingDebugOptions,
+];
+
+fn is_kept_setting(name: &str) -> bool {
+    KEPT_SETTINGS.iter().any(|label| language::text(*label) == name)
+}
+
+/// Whether answering `ask` with `keys` stays with the console.
+#[deny(clippy::wildcard_enum_match_arm, reason = "each new prompt needs its own answer")]
+fn keeps(ask: &Ask, keys: &Keys) -> bool {
+    match ask {
+        // Lost for good: titles, files, saves, undo space, icons, tickets.
+        Ask::Uninstall(_)
+        | Ask::Sweep(_)
+        | Ask::Delete { .. }
+        | Ask::DeleteLong { .. }
+        | Ask::DeletePlaylist { .. }
+        | Ask::Restore(_)
+        | Ask::ForgetUndo { .. }
+        | Ask::DeleteDownload { .. }
+        | Ask::ShrinkUndo { .. }
+        | Ask::BreakIcons { .. }
+        | Ask::ChangeTitleData(_)
+        // Each ends the app or server, cutting off the page.
+        | Ask::Launch(_)
+        | Ask::StopServer { .. }
+        | Ask::Hold { .. }
+        | Ask::WhenDone(_)
+        | Ask::Restart(_)
+        | Ask::Release(_)
+        | Ask::Power(_)
+        // Signing every browser out cuts off the page too.
+        | Ask::SignOutAll
+        | Ask::GamePatchingDone { .. }
+        // NAND, and a title's own files, stay at the console.
+        | Ask::EnableNand
+        | Ask::Unlock(_)
+        | Ask::EditNand(_)
+        | Ask::Export(_) => true,
+        Ask::Install { deletes_source, .. } => *deletes_source,
+        // Discard drops the text; leaving cuts off the page.
+        Ask::SaveChanges(unsaved) => unsaved.then() == Then::Exit || keys.is_pressed(DISCARD),
+        // Without the undo space, the other version is lost.
+        Ask::ReplaceChanged(changed) => !changed.keeps_old() || changed.then() == Some(Then::Exit),
+        // One byte of the settings file, kept for undo.
+        Ask::GamePatching { .. }
+        | Ask::Extract { .. }
+        | Ask::New { .. }
+        | Ask::Clash(_)
+        | Ask::Blocked { .. }
+        | Ask::BlockedThen { .. }
+        | Ask::CancelJob { .. }
+        | Ask::CancelUpdate
+        | Ask::CancelAll
+        | Ask::Pending(_)
+        | Ask::LinkFrom { .. }
+        | Ask::InstallLinks { .. } => false,
+    }
+}
+
+impl Nav {
+    /// Hands `keys` on; a page's are judged before and after.
+    pub fn handle(&mut self, app: &mut App, view: &View, keys: &Keys) -> Flow {
+        let flow = if keys.source == Source::Console {
+            self.handle_keys(app, view, keys)
+        } else if !self.keeps_keys(app, view, keys) {
+            match self.handle_keys(app, view, keys) {
+                // Only someone at the console could start the app again.
+                Flow::Exit => {
+                    app.refusals.toast(Toast::ConsoleOnly, &[]);
+                    Flow::Stay
+                }
+                // The system draws its keyboard, unseen by the page.
+                Flow::Type(_) => {
+                    self.typed(app, None);
+                    app.refusals.toast(Toast::ConsoleOnly, &[]);
+                    Flow::Stay
+                }
+                flow => flow,
+            }
+        } else {
+            app.refusals.toast(Toast::ConsoleOnly, &[]);
+            Flow::Stay
+        };
+        if self.active_marquee_key(app).is_none() {
+            self.music.reset_marquee();
+        }
+        flow
+    }
+
+    /// Whether `keys` would choose Scan QR code, opening the camera.
+    fn picks_scan(&mut self, app: &App, keys: &Keys) -> bool {
+        if !matches!(self.ask, Some(Ask::LinkFrom { .. })) {
+            return false;
+        }
+        let prompt = self.prompt(app.state.is_writing());
+        prompt.is_some_and(|own| self.choice_pressed(own.choice_buttons(), keys) == Some(link::SCAN))
+    }
+
+    /// Whether the page's `keys` must stay on the console now.
+    fn keeps_keys(&mut self, app: &App, view: &View, keys: &Keys) -> bool {
+        if self.console_only() != ConsoleOnly::None {
+            return true;
+        }
+        // Unseen text: a move may finish a waiting vim command.
+        if self.ask.is_none() && self.hides_editor() && self.files.is_vim_waiting() && !keys.only(&[]) {
+            return true;
+        }
+        if keys.only(&MOVES) {
+            return false;
+        }
+        if self.ask.as_ref().is_some_and(|ask| keeps(ask, keys)) || self.picks_scan(app, keys) {
+            return true;
+        }
+        let (top, bottom) = self.screens(&Frame::new(app, view));
+        let withheld = self.withheld(&top, &bottom);
+        let setting = matches!(&top.body, Top::Setting(help) if is_kept_setting(&help.name));
+        let tapped = |at: usize| matches!(&bottom.body, Bottom::Menu(menu) if menu.rows.rows.get(at).is_some_and(|row| is_kept_setting(&row.name)));
+        let is_tapped = [keys.row, keys.switch].into_iter().flatten().any(tapped);
+        // An open prompt takes the screen's keys.
+        let is_bare = self.ask.is_none();
+        let ids = is_bare && self.tab == Tab::System && matches!(top.body, Top::Facts(_)) && keys.is_pressed(Key::X);
+        let stops = is_bare && self.tab == Tab::Home && keys.is_pressed(home::SERVER) && app.should_serve;
+        withheld.top || withheld.bottom || setting || is_tapped || ids || stops
+    }
+}
+
+#[cfg(test)]
+mod tests;

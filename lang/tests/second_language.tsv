@@ -1,0 +1,14 @@
+key	face	px	letters	en	ru
+language_name	BOLD	170	23	English	Русский
+language_plural	-	-	-	one_other	one_few_many
+tab_home	SMALL	60	10	Home	Главная
+amount_of	BOLD	110	15	{} of {}	{} из {}
+files_free	SMALL	76	12	{} free	свободно {}
+storage_free_of	SMALL	140	23	{} free of {}	из {2} свободно {1}
+count_items	SMALL	100	16	{} item|{} items	{} элемент|{} элемента|{} элементов
+count_files	SMALL	100	16	{} file|{} files	
+list_pair	SMALL	150	25	{}, {}	{}, {}
+number_decimal_mark	SMALL	6	1	.	,
+number_group_mark	SMALL	6	1	,	 
+nand_rename	BODY	260	37	Rename {} to {}	
+log_dav_copied	SMALL	316	53	COPY {path} to {target}	{target} ← {path}

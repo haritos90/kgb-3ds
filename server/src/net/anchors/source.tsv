@@ -1,0 +1,4 @@
+address	https://raw.githubusercontent.com/mozilla-firefox/firefox/6fa1b15d2bfca8e1bef7516890dec7ae48f4c756/security/nss/lib/ckfw/builtins/certdata.txt
+commit	6fa1b15d2bfca8e1bef7516890dec7ae48f4c756
+committed	2026-11-16T23:55:57Z
+sha256	6d177e33ab54b338edfee24dc3868585833636716a320a725137ab4a15927292

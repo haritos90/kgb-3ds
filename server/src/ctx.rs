@@ -1,0 +1,73 @@
+//! What a request handler may use.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+
+use crate::install::Installer;
+use crate::platform::{Fs, System};
+use crate::state::State;
+use crate::storage::joined::Storages;
+use crate::storage::served::Served;
+
+pub(crate) struct Runtime {
+    pub system: Arc<dyn System>,
+    /// The storages as clients may see and change them.
+    pub fs: Arc<dyn Fs>,
+    /// The card as the app sees it, for undo.
+    pub card: Arc<dyn Fs>,
+    pub state: Arc<State>,
+    pub installer: Arc<Installer>,
+    pub port: u16,
+    pub host: Arc<Mutex<Option<String>>>,
+    stopped: Arc<AtomicBool>,
+    /// A connection waits with no worker free for it.
+    crowded: AtomicBool,
+}
+
+impl Runtime {
+    pub fn new(
+        system: Arc<dyn System>,
+        storages: Arc<Storages>,
+        state: Arc<State>,
+        installer: Arc<Installer>,
+        port: u16,
+    ) -> Self {
+        let storages = Arc::new(Arc::unwrap_or_clone(storages).refusing_identifying());
+        // Links learn the name Bonjour answers to.
+        let host = installer.bonjour();
+        Self {
+            system,
+            fs: Arc::new(Served::new(storages.clone(), state.clone())),
+            card: storages,
+            state,
+            installer,
+            port,
+            host,
+            stopped: Arc::default(),
+            crowded: AtomicBool::new(false),
+        }
+    }
+
+    /// Ends idle waits; false when already stopped.
+    pub fn stop(&self) -> bool {
+        !self.stopped.swap(true, Ordering::AcqRel)
+    }
+
+    pub fn is_stopped(&self) -> bool {
+        self.stopped.load(Ordering::Acquire)
+    }
+
+    /// Set once stopped; idle waits end on it.
+    pub fn stop_flag(&self) -> &Arc<AtomicBool> {
+        &self.stopped
+    }
+
+    /// Whether a connection waits with every worker busy.
+    pub fn is_crowded(&self) -> bool {
+        self.crowded.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn set_crowded(&self, is_crowded: bool) {
+        self.crowded.store(is_crowded, Ordering::Release);
+    }
+}

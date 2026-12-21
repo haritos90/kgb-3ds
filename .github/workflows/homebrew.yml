@@ -1,0 +1,86 @@
+name: Homebrew table
+
+on:
+  schedule:
+    - cron: '17 4 * * *'
+  workflow_dispatch:
+    inputs:
+      allow_shrink:
+        description: Publish a table that lost rows or a named app
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: homebrew-table
+  cancel-in-progress: false
+
+jobs:
+  table:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test the converter
+        run: make check-tools
+      - name: Check out the data branch
+        run: |
+          if git ls-remote --exit-code --heads origin data; then
+            git fetch origin data
+            git worktree add --detach data FETCH_HEAD
+          else
+            git worktree add --detach data
+            git -C data checkout --orphan data
+            git -C data rm -rfq .
+          fi
+      - name: Build the table from Universal-DB
+        env:
+          ALLOW_SHRINK: ${{ inputs.allow_shrink }}
+        run: |
+          answer=$(curl -sSI --retry 3 --max-time 60 https://api.github.com)
+          clock=$(printf '%s\n' "$answer" | tr -d '\r' | awk '/^HTTP\// { found = 0; clock = ""; next } tolower(substr($0, 1, 5)) == "date:" && !found { found = 1; sub(/^[^:]*:[ \t]*/, ""); clock = $0 } END { if (clock != "") print clock }')
+          set -- --out data --history --clock "$clock"
+          if [ "$ALLOW_SHRINK" = true ]; then set -- "$@" --allow-shrink; fi
+          python3 -I -B tools/homebrew.py "$@"
+      - name: Sign the table's hash and the run's time
+        env:
+          SIGNING_KEY: ${{ secrets.KGB_SIGNING_KEY }}
+        run: |
+          if [ -z "$SIGNING_KEY" ]; then
+            echo "::error::The KGB_SIGNING_KEY secret is missing, and consoles refuse unsigned tables."
+            exit 1
+          fi
+          export GIT_CEILING_DIRECTORIES="$(pwd -P)"
+          git -C data rev-parse --git-dir >/dev/null
+          has_time='NR == 2 && /^signed\t[0-9]+$/ { found = 1 } END { exit !found }'
+          held=""
+          if git -C data rev-parse -q --verify HEAD >/dev/null; then
+            tracked=$(git -C data ls-tree --name-only HEAD -- homebrew.sha256)
+            if [ -n "$tracked" ]; then
+              held=$(git -C data show HEAD:homebrew.sha256)
+            fi
+          else
+            git -C data symbolic-ref -q HEAD >/dev/null
+          fi
+          if printf '%s\n' "$held" | awk "$has_time" && ! awk "$has_time" data/homebrew.sha256; then
+            echo "::error::The new homebrew.sha256 lost the signed time line the data branch holds, so nothing is signed."
+            exit 1
+          fi
+          key="$RUNNER_TEMP/signing.pem"
+          trap 'rm -f "$key"' EXIT
+          (umask 077 && printf '%s\n' "$SIGNING_KEY" > "$key")
+          openssl pkeyutl -sign -inkey "$key" -rawin -in data/homebrew.sha256 -out data/homebrew.sha256.sig
+          openssl pkeyutl -verify -inkey "$key" -rawin -in data/homebrew.sha256 -sigfile data/homebrew.sha256.sig
+      - name: Commit the table, or only its new signed time
+        run: |
+          cd data
+          git add -A .
+          if git diff --cached --quiet; then
+            echo "Nothing changed."
+            exit 0
+          fi
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -q -m 'chore(data): update the homebrew table'
+          git push origin HEAD:refs/heads/data

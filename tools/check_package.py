@@ -1,0 +1,259 @@
+"""Verifies built 3DS release packages: CIA, 3DSX, SMDH, version.txt and ZIP.
+
+Usage: python3 -I -B tools/check_package.py --out out [--rsf app/meta/app.rsf] [--version VER]
+"""
+
+import argparse
+import hashlib
+import os
+import re
+import subprocess
+import sys
+import zipfile
+
+# Run with -I, Python leaves the tool's own folder off the path.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import cia_read
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+
+REQUIRED_EXEFS = {".code", "banner", "icon", "logo"}
+ZIPPED_FILES = ("kgb.3dsx", "kgb.cia", "LICENSE", "README.md", "THIRD-PARTY.md", "build-info.txt")
+ED25519_SIG_BYTES = 64
+
+
+def parse_makefile_smdh_titles(makefile_path):
+    """Reads `(short, long, publisher)` from `smdhtool --create` in `Makefile`."""
+    with open(makefile_path, encoding="utf-8") as handle:
+        text = handle.read()
+    match = re.search(r'smdhtool\s+--create\s+"([^"]+)"\s+"([^"]+)"\s+"([^"]+)"', text)
+    if not match:
+        raise ValueError(f"smdhtool --create line not found in {makefile_path}")
+    return match.group(1), match.group(2), match.group(3)
+
+
+def verify_signature(version_path, sig_path, pub_key_path):
+    """Verifies a 64-byte Ed25519 signature over `version.txt` via openssl."""
+    with open(sig_path, "rb") as handle:
+        sig = handle.read()
+    if len(sig) != ED25519_SIG_BYTES:
+        return [f"{sig_path}: signature is {len(sig)} B, expected {ED25519_SIG_BYTES} B"]
+    result = subprocess.run(
+        [
+            "openssl",
+            "pkeyutl",
+            "-verify",
+            "-pubin",
+            "-inkey",
+            pub_key_path,
+            "-rawin",
+            "-in",
+            version_path,
+            "-sigfile",
+            sig_path,
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout).strip()
+        return [f"{sig_path}: Ed25519 verification failed: {detail}"]
+    return []
+
+
+def check_package(
+    out_dir,
+    rsf,
+    version,
+    title_version,
+    ticket_id,
+    smdh_titles=None,
+    zip_name=None,
+    pub_key_path=None,
+    require_sig=False,
+):
+    """Validates `kgb.smdh`, `kgb.3dsx`, `kgb.cia`, `version.txt` (+`.sig`) and release ZIP."""
+    errors = []
+
+    smdh_path = os.path.join(out_dir, "kgb.smdh")
+    bnr_path = os.path.join(out_dir, "kgb.bnr")
+    dsx_path = os.path.join(out_dir, "kgb.3dsx")
+    cia_path = os.path.join(out_dir, "kgb.cia")
+    ver_path = os.path.join(out_dir, "version.txt")
+    sig_path = os.path.join(out_dir, "version.txt.sig")
+    zip_path = os.path.join(out_dir, zip_name or f"kgb-{version}.zip")
+
+    for required in (smdh_path, bnr_path, dsx_path, cia_path, ver_path, zip_path):
+        if not os.path.isfile(required):
+            errors.append(f"missing package artifact: {required}")
+    if errors:
+        return errors
+
+    with open(smdh_path, "rb") as handle:
+        smdh_bytes = handle.read()
+    with open(bnr_path, "rb") as handle:
+        bnr_bytes = handle.read()
+    with open(dsx_path, "rb") as handle:
+        dsx_bytes = handle.read()
+    with open(cia_path, "rb") as handle:
+        cia_bytes = handle.read()
+
+    # 1. SMDH icon checks.
+    try:
+        smdh = cia_read.parse_smdh(smdh_bytes)
+        if smdh.region_lockout != cia_read.SMDH_REGION_FREE:
+            errors.append(f"kgb.smdh region lockout is {smdh.region_lockout:#x}, expected region-free 0xffffffff")
+        if smdh_titles is not None:
+            want_short, want_long, want_pub = smdh_titles
+            if (smdh.short_title, smdh.long_title, smdh.publisher) != (want_short, want_long, want_pub):
+                errors.append(
+                    f"kgb.smdh English titles {(smdh.short_title, smdh.long_title, smdh.publisher)!r} "
+                    f"!= expected {(want_short, want_long, want_pub)!r}"
+                )
+        elif not (smdh.short_title and smdh.long_title and smdh.publisher):
+            errors.append("kgb.smdh has empty English title fields")
+    except ValueError as err:
+        errors.append(f"kgb.smdh: {err}")
+
+    # 2. 3DSX header & embedded SMDH checks.
+    try:
+        dsx = cia_read.parse_3dsx(dsx_bytes)
+        if dsx.smdh != smdh_bytes:
+            errors.append("kgb.3dsx embedded SMDH differs from out/kgb.smdh")
+    except ValueError as err:
+        errors.append(f"kgb.3dsx: {err}")
+
+    # 3. CIA header, TMD, Ticket, NCCH, ExHeader and ExeFS checks.
+    try:
+        cia = cia_read.parse_cia(cia_bytes)
+        want_tid = rsf.title_id
+        if cia.tmd_title_id != want_tid:
+            errors.append(f"kgb.cia TMD TitleID {cia.tmd_title_id:016x} != expected {want_tid:016x}")
+        if cia.ticket_title_id != want_tid:
+            errors.append(f"kgb.cia Ticket TitleID {cia.ticket_title_id:016x} != expected {want_tid:016x}")
+        if cia.product_code != rsf.product_code:
+            errors.append(f"kgb.cia ProductCode {cia.product_code!r} != app.rsf {rsf.product_code!r}")
+        if cia.tmd_version != title_version:
+            errors.append(f"kgb.cia TMD version {cia.tmd_version} != TITLE_VERSION {title_version}")
+        if cia.ticket_version != title_version:
+            errors.append(f"kgb.cia Ticket version {cia.ticket_version} != TITLE_VERSION {title_version}")
+        if cia.ticket_id != ticket_id:
+            errors.append(f"kgb.cia Ticket ID {cia.ticket_id:#x} != expected {ticket_id:#x}")
+
+        missing_ef = sorted(REQUIRED_EXEFS - set(cia.exefs))
+        if missing_ef:
+            errors.append(f"kgb.cia ExeFS missing entries: {', '.join(missing_ef)}")
+        for name, ok in sorted(cia.exefs_hashes_ok.items()):
+            if not ok:
+                errors.append(f"kgb.cia ExeFS SHA-256 mismatch for {name}")
+        if cia.exefs.get("icon") != smdh_bytes:
+            errors.append("kgb.cia ExeFS icon differs from out/kgb.smdh")
+        if cia.meta_icon != smdh_bytes:
+            errors.append("kgb.cia Meta icon differs from out/kgb.smdh")
+        if cia.exefs.get("banner") != bnr_bytes:
+            errors.append("kgb.cia ExeFS banner differs from out/kgb.bnr")
+
+        rsf_services = {svc[:8] for svc in rsf.services}
+        cia_services = {svc[:8] for svc in cia.services}
+        if cia_services != rsf_services:
+            missing = sorted(rsf_services - cia_services)
+            extra = sorted(cia_services - rsf_services)
+            errors.append(f"kgb.cia ExHeader ServiceAccessControl mismatch (missing={missing}, extra={extra})")
+        if cia.stack_size != rsf.stack_size:
+            errors.append(f"kgb.cia ExHeader StackSize {cia.stack_size:#x} != app.rsf {rsf.stack_size:#x}")
+        rsf_svc_set = set(rsf.svcs.values())
+        missing_svcs = sorted(rsf_svc_set - cia.svcs)
+        if missing_svcs:
+            errors.append(f"kgb.cia ExHeader missing SVCs declared in app.rsf: {missing_svcs}")
+        extra_svcs = sorted(cia.svcs - rsf_svc_set)
+        if extra_svcs:
+            errors.append(f"kgb.cia ExHeader grants extra SVCs not in app.rsf: {extra_svcs}")
+    except ValueError as err:
+        errors.append(f"kgb.cia: {err}")
+
+    # 4. version.txt and optional Ed25519 signature checks.
+    cia_sha = hashlib.sha256(cia_bytes).hexdigest()
+    with open(ver_path, encoding="utf-8") as handle:
+        ver_text = handle.read()
+    expected_ver_line = f"{version}\t{cia_sha}\n"
+    if ver_text != expected_ver_line:
+        errors.append(f"version.txt content {ver_text!r} != expected {expected_ver_line!r}")
+
+    has_sig = os.path.isfile(sig_path)
+    if require_sig and not has_sig:
+        errors.append(f"missing required signature: {sig_path}")
+    elif has_sig:
+        key_path = pub_key_path or os.path.join(HERE, "release.pub")
+        errors.extend(verify_signature(ver_path, sig_path, key_path))
+
+    # 5. Release ZIP checks: exact file set, mode 0644, uniform timestamp, byte-equal payloads.
+    try:
+        with zipfile.ZipFile(zip_path) as zf:
+            infos = zf.infolist()
+            names = [info.filename for info in infos]
+            if set(names) != set(ZIPPED_FILES) or len(names) != len(ZIPPED_FILES):
+                errors.append(f"{zip_path}: entries {sorted(names)} != expected {sorted(ZIPPED_FILES)}")
+            timestamps = {info.date_time for info in infos}
+            if len(timestamps) > 1:
+                errors.append(f"{zip_path}: non-uniform entry timestamps: {sorted(timestamps)}")
+            for info in infos:
+                mode = (info.external_attr >> 16) & 0o777
+                if mode != 0o644:
+                    errors.append(f"{zip_path}: {info.filename} mode is {oct(mode)}, expected 0o644")
+                if info.filename not in ZIPPED_FILES:
+                    continue
+                disk_path = os.path.join(out_dir, info.filename)
+                if os.path.isfile(disk_path):
+                    with open(disk_path, "rb") as handle:
+                        if zf.read(info.filename) != handle.read():
+                            errors.append(f"{zip_path}: {info.filename} payload differs from {disk_path}")
+                else:
+                    errors.append(f"{zip_path}: cannot compare {info.filename}, missing {disk_path}")
+    except zipfile.BadZipFile as err:
+        errors.append(f"{zip_path}: bad zip: {err}")
+
+    return errors
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--out", default=os.path.join(ROOT, "out"), help="Output directory")
+    parser.add_argument("--rsf", default=os.path.join(ROOT, "app/meta/app.rsf"), help="Path to app.rsf")
+    parser.add_argument("--root", default=ROOT, help="Repository root")
+    parser.add_argument("--version", help="Expected version string (default: from Cargo.toml)")
+    parser.add_argument("--title-version", type=int, help="Expected 16-bit TITLE_VERSION")
+    parser.add_argument("--zip", dest="zip_name", help="ZIP filename inside --out")
+    parser.add_argument("--pub-key", default=os.path.join(HERE, "release.pub"), help="Ed25519 public key PEM")
+    parser.add_argument("--require-sig", action="store_true", help="Fail if version.txt.sig is absent")
+    args = parser.parse_args(argv)
+
+    version = args.version or cia_read.read_workspace_version(os.path.join(args.root, "Cargo.toml"))
+    title_version = args.title_version if args.title_version is not None else cia_read.pack_title_version(version)
+    ticket_id = cia_read.read_app_ticket_id(os.path.join(args.root, "server/src/titles/tickets.rs"))
+    smdh_titles = parse_makefile_smdh_titles(os.path.join(args.root, "Makefile"))
+    with open(args.rsf, encoding="utf-8") as handle:
+        rsf = cia_read.parse_rsf(handle.read())
+
+    errors = check_package(
+        out_dir=args.out,
+        rsf=rsf,
+        version=version,
+        title_version=title_version,
+        ticket_id=ticket_id,
+        smdh_titles=smdh_titles,
+        zip_name=args.zip_name,
+        pub_key_path=args.pub_key,
+        require_sig=args.require_sig,
+    )
+    if errors:
+        for err in errors:
+            print(f"check_package: FAIL: {err}", file=sys.stderr)
+        return 1
+    print(f"check_package: OK (v{version}, TITLE_VERSION={title_version})")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

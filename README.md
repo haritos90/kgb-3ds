@@ -1,0 +1,117 @@
+# kgb-3ds — Konsole Governance Bundle for the 3DS family
+
+**KGB** (*Konsole Governance Bundle*) takes care of your Nintendo 3DS: it surveys every game, save, update, DLC and file on the console and helps to govern them all from one app, directly on-device and remotely over Wi-Fi.
+
+**The Bundle runs on a need-to-know basis.** Anyone who only wants to play never has to know too much — no GBA modes, forwarders, DSiWare slot limits, folder layouts or emulator wiring to keep straight. Files go in, games launch, and KGB quietly handles the bureaucracy. Those with higher clearance still have the full dossier at hand: installed titles with updates and DLC, saves, SD and NAND files, WebDAV, live logs and remote control.
+
+- **Console intelligence:** installed titles with updates and DLC, DS and GBA games, uninstall by parts, storage and hardware facts
+- **Remote control over Wi-Fi:** a web page for desktop and phone browsers, WebDAV for file managers, a one-scan QR code and `kgb.local`
+- Install `.cia`, `.tik`, `.3dsx`, `.nds`, `.srl`, `.dsi`, `.gba` or `.sav` files from the web page or on the console — the bundle puts each where it belongs
+- **On-console file control:** browse the SD card with picture previews and ZIP, 7z and RAR extraction, concurrent transfers, queued installs and resumable uploads
+- **Listen in:** built-in SD music player (MP3, FLAC, Ogg, WAV) with album art, playlists and lid-closed playback
+- **Plant an agent:** point an AI agent or script at [one HTTP API](API.md) to organize and send batches of ROMs, files, music, saves and archives — while KGB watches closely over every change in Activity
+
+Works on every Nintendo 3DS model (the New 3DS family is fastest). Requires custom firmware (Luma3DS).
+
+## Install
+
+- **CIA:** install `kgb.cia` with FBI or another title manager so KGB appears on the HOME Menu.
+- **3DSX:** copy `kgb.3dsx` to `/3ds/` and start it from the Homebrew Launcher.
+- **Updates:** installed as a CIA, the bundle can fetch its newest release at startup and install it when you approve (`Settings → KGB updates`).
+
+## Connect
+
+Start KGB. The top screen displays the address (`http://kgb.local` where mDNS/Bonjour works on Windows 10+, Linux, macOS and iOS, with the IP below) and your PIN. Press `X` for a QR code that opens the web page and grants one browser temporary clearance without typing the PIN (duration set in `Settings → QR code access`).
+
+| With | How |
+|---|---|
+| Any browser (PC, Mac, phone) | Open the address and enter the PIN. |
+| File-transfer & WebDAV clients | Connect over **WebDAV (HTTP)** to the address with any user name and the PIN as password (such as WinSCP, Cyberduck, RaiDrive or rclone — recommended on Windows, since Explorer blocks plain HTTP WebDAV sign-in by default). |
+| Built-in desktop file managers | **Linux (Files, Dolphin):** connect to `dav://kgb.local` (or `dav://<IP>`). **macOS (Finder):** Go → Connect to Server with the address. Any user name, PIN as password. |
+| Phones (Android, iOS) | Open the address in a browser, or use any file manager with WebDAV support. |
+
+Leave the user name blank or type anything; the password is the PIN. Turning the PIN off in Settings opens the console to everyone on the network, so do that only on a network you trust.
+
+Scripts and other programs can use the same server through its HTTP API, described in [API.md](API.md).
+
+## Install files and games
+
+Drop files onto **Install files** on the web page, or pick an existing file in **Files** (web page or console) and press **Install** (or **Install and delete**). The bundle places each format where it belongs:
+
+- `.cia` and `.tik` install directly without using SD space; existing titles are replaced.
+- `.3dsx` goes to `/3ds/`.
+- `.nds` and `.srl` (DS games) go to TWiLight Menu++'s game folder (`/roms/nds/` by default); DSiWare (`.dsi` or DSi-only headers) goes to `/roms/dsi/`.
+- `.gba` goes to the folder `open_agb_firm` last opened (`/gba/` by default).
+- `.sav` goes to the `saves` folder beside its DS game.
+- Existing files of the same name are kept and the upload is refused; other types are refused.
+
+WebDAV only stores files and does not trigger an install. DS and GBA games stay plain files, yet **Titles** lists them right beside installed titles so deleting a game (and optionally its save) works from one place.
+
+### On the console
+
+Six tabs on the touch screen; the top screen shows the list or the details of what is selected.
+
+| Tab | What it does |
+|---|---|
+| Server | Address, PIN and QR code; connected devices; start or stop the server |
+| Activity | Running and finished work with size, speed and time left; rows survive a restart; cancel one or all |
+| Titles | Installed titles with updates and DLC, plus DS and GBA games; properties, launch, uninstall |
+| Files | The SD card: copy, move, rename, delete, install, extract, view pictures |
+| Music | SD music player (MP3, FLAC, Ogg, WAV): folders, artists, albums, playlists, album art, lid-closed playback |
+| System | Console and storage details, settings, log, reboot, power off |
+
+`L` and `R` switch tabs; every action works by both touch and hardware button. `SELECT` turns the screens off while the bundle keeps serving, and closing the lid keeps serving too unless lid sleep is switched on.
+
+## Good to know
+
+- **Wi-Fi ceiling:** transfers top out around 1.8 to 2.1 MB/s close to the router.
+- **Background work:** long operations run in **Activity**; `HOME` is disabled while an install writes.
+- **Lid and battery:** a title launched from the web page while the lid is closed starts as soon as you open it; low battery prompts before installing, and at 10% or less installs are refused.
+- **DS games:** launching a DS game hands off through TWiLight Menu++ (must be installed).
+- **Internal memory (NAND):** hidden unless enabled in Debug options, stays read-only over Wi-Fi behind its own PIN, and holds back console-identifying files and system saves over the network. Settings live in `/3ds/kgb/settings.ini` and are never exposed over Wi-Fi.
+- **No games included:** KGB contains no games and downloads none. Numbers follow your language or a chosen format in Settings (the web page matches it).
+
+<details>
+<summary>HTTPS/TLS 1.2 links, protected NAND files, and <code>.3dsx</code> launch codes</summary>
+
+#### HTTPS links and TLS 1.2
+
+An `https` link is fetched over TLS 1.3 first. When a site answers that it does not speak TLS 1.3, the bundle retries the same address once over TLS 1.2 (ECDHE P-256 with AES-GCM); timeouts, drops or cancels never trigger a second try, and one deadline and one Cancel cover both. As with TLS 1.3, certificates are not verified (matching FBI's remote install), so only paste links you trust. Updates, homebrew tables and the store never use TLS 1.2. Verbose logs record the protocol and suite used.
+
+#### Protected NAND files
+
+Over Wi-Fi, KGB holds back files that identify the console anywhere in internal memory: security info, friend code seed, SD key, hardware calibration, ticket list, temporary title list, DSi factory logs, hardware info, settings, key file and everything inside the system saves folder (Wi-Fi passwords and parental PIN). Renamed copies on the console, system saves moved out of their folder and copies on the SD card are not covered; on-console **Files** can still copy them all.
+
+#### When a `.3dsx` will not launch
+
+Before closing, KGB checks that a `.3dsx` is whole. If not, Launch reports `"This .3dsx homebrew is broken:"` with a code (also written to `System → Log`, alongside `has X of Y` sizes for truncated files `3DSX-4` to `3DSX-8`):
+
+| Code | What it means | What to do |
+|---|---|---|
+| 3DSX-1 | Empty file, or shorter than its header. | Copy again and compare size with the original. |
+| 3DSX-2 | Not a `.3dsx` header (another file type or a Mac `._` leftover). | Check you copied the `.3dsx` itself, not a ZIP, web page or `._` file. |
+| 3DSX-3 | Impossible internal sizes; damaged or not built for 3DS. | Download again; if it repeats, report the code to the program's author. |
+| 3DSX-4 | Ends right after the header, inside relocation counts. | Copy again. |
+| 3DSX-5 | Ends inside code. | Copy again. |
+| 3DSX-6 | Ends inside read-only data. | Copy again. |
+| 3DSX-7 | Ends inside data. | Copy again. |
+| 3DSX-8 | Ends inside relocation tables. | Copy again. |
+
+If `X` is close to `Y`, a copy stopped short; if a fresh copy fails with the same code and sizes, report both to the program's author.
+
+</details>
+
+## Credits
+
+| Project | Credited for |
+|---|---|
+| [ftpd](https://github.com/mtheall/ftpd) | Joining Wi-Fi, keeping StreetPass and SpotPass off it, turning the screens off |
+| [GodMode9](https://github.com/d0k3/GodMode9) | Converting a cartridge image to a CIA; the version in a GodMode9 FIRM |
+| [FBI](https://github.com/Steveice10/FBI) | Pending titles, game card titles, save data, icons and DS banners, region bits, launching |
+| [3DSident](https://github.com/joel16/3DSident) | The facts on the Debug page |
+| [Universal-Updater](https://github.com/Universal-Team/Universal-Updater) | Connection timeouts; its Universal-DB is the homebrew table's source |
+| 3hs | The ticket database layout, installing over a title, content paths, writing large files |
+
+## License
+
+GPL-3.0-or-later. The release zip carries `THIRD-PARTY.md`: the licences and notices of what the bundle contains, among them the Inter and Noto Sans Symbols 2 fonts (SIL Open Font License 1.1), libctru, newlib, Rust's standard library and every crate, such as [embedded-tls](https://github.com/drogue-iot/embedded-tls) for HTTPS and [ed25519-compact](https://github.com/jedisct1/rust-ed25519-compact) for signatures. The table of known updates and DLC comes from an external listing of published titles and [3dsdb](https://github.com/ghost-land/3dsdb) (GPL-3.0).

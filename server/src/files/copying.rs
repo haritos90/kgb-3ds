@@ -1,0 +1,200 @@
+//! Copies and moves that leave whole files or none.
+
+use std::io;
+
+use super::replacing::{Arrival, Replacing, replace};
+use crate::failure::Failure;
+use crate::paths;
+use crate::platform::{FileRead, FileWrite, Fs};
+use crate::pump::{self, Buffer};
+use crate::state::{Note, Transfer};
+use crate::storage::Storage;
+use crate::{card, card::discard};
+
+/// Whether moving `from` into `target` copies between storages.
+pub fn crosses(from: &str, target: &str) -> bool {
+    Storage::of(from) != Storage::of(target)
+}
+
+/// Where a copy reads and where it writes.
+#[derive(Clone, Copy)]
+pub(crate) struct Ends<'a> {
+    pub source: &'a dyn Fs,
+    pub target: &'a dyn Fs,
+}
+
+impl<'a> Ends<'a> {
+    /// Both ends in one file system.
+    fn within(fs: &'a dyn Fs) -> Ends<'a> {
+        Ends { source: fs, target: fs }
+    }
+}
+
+/// Copies a file or folder; `transfer` counts and cancels.
+pub(crate) fn copy(fs: &dyn Fs, from: &str, to: &str, transfer: Option<&Transfer>) -> io::Result<()> {
+    copy_counted(Ends::within(fs), from, to, transfer, &mut 0)
+}
+
+/// What folder `from` holds, copied into the folder `to`.
+pub(crate) fn copy_contents(ends: Ends<'_>, from: &str, to: &str, transfer: Option<&Transfer>) -> io::Result<()> {
+    names(ends.source, from)?
+        .iter()
+        .try_for_each(|name| copy_counted(ends, &paths::join(from, name), &paths::join(to, name), transfer, &mut 0))
+}
+
+fn names(fs: &dyn Fs, folder: &str) -> io::Result<Vec<String>> {
+    let mut names = Vec::new();
+    fs.list(folder, &mut |entry| {
+        names.push(entry.name);
+        true
+    })?;
+    Ok(names)
+}
+
+/// Like `copy`, adding each whole file to `files`.
+fn copy_counted(ends: Ends<'_>, from: &str, to: &str, transfer: Option<&Transfer>, files: &mut u64) -> io::Result<()> {
+    transfer.map_or(Ok(()), pump::stop_if_cancelled)?;
+    if !ends.source.stat(from)?.is_folder {
+        copy_file(ends, from, to, transfer)?;
+        *files += 1;
+        return Ok(());
+    }
+    ends.target.mkdir(to)?;
+    names(ends.source, from)?
+        .iter()
+        .try_for_each(|name| copy_counted(ends, &paths::join(from, name), &paths::join(to, name), transfer, files))
+}
+
+/// A failed copy removes its half file.
+fn copy_file(ends: Ends<'_>, from: &str, to: &str, transfer: Option<&Transfer>) -> io::Result<()> {
+    let mut file = ends.source.open(from)?;
+    let size = file.size();
+    let mut out = ends.target.create(to, Some(size))?;
+    let written = pour(file.as_mut(), out.as_mut(), size, transfer).and_then(|()| out.finish());
+    if written.is_err() {
+        discard(ends.target, to);
+    }
+    written
+}
+
+/// The first `size` bytes of `from` into `to`.
+fn pour(from: &mut dyn FileRead, to: &mut dyn FileWrite, size: u64, transfer: Option<&Transfer>) -> io::Result<()> {
+    let mut buffer = Buffer::default();
+    let mut offset = 0;
+    let changed = || Failure::FileChanged.io(io::ErrorKind::UnexpectedEof);
+    while offset < size {
+        let want = usize::try_from(size - offset).unwrap_or(buffer.len()).min(buffer.len());
+        let read = |at: u64, into: &mut [u8]| {
+            transfer.map_or(Ok(()), pump::stop_if_cancelled)?;
+            from.read_at(at, into)
+        };
+        card::fill_at(read, offset, &mut buffer[..want], changed)?;
+        to.write(&buffer[..want])?;
+        offset += want as u64;
+        if let Some(transfer) = transfer {
+            transfer.add(want);
+        }
+    }
+    Ok(())
+}
+
+/// Copies, then removes the source; a stopped copy is undone.
+pub(crate) fn move_across(fs: &dyn Fs, from: &str, to: &str, transfer: Option<&Transfer>) -> io::Result<()> {
+    if fs.stat(to).is_ok() {
+        return Err(card::exists_already());
+    }
+    if let Err(error) = copy(fs, from, to, transfer) {
+        discard(fs, to);
+        return Err(error);
+    }
+    // Whole now: the move ends, cancelled or not.
+    card::remove(fs, from)
+}
+
+/// A copy that kept no whole file leaves nothing.
+pub(super) fn copy_source(fs: &dyn Fs, from: &str, to: &str, transfer: &Transfer, files: &mut u64) -> io::Result<()> {
+    let before = *files;
+    let copied = copy_counted(Ends::within(fs), from, to, Some(transfer), files);
+    if copied.is_err() && *files == before {
+        discard(fs, to);
+    }
+    copied
+}
+
+/// Copies `from` beside the taken `to`, then lands it there.
+pub(crate) fn copy_over(at: &Replacing, from: &str, to: &str, files: &mut u64) -> io::Result<()> {
+    let spare = card::spare_path(to);
+    let mut copied = 0;
+    let landed = copy_counted(Ends::within(at.fs), from, &spare, Some(at.transfer), &mut copied)
+        .and_then(|()| replace(at, to, Arrival::Renamed(&spare)));
+    match &landed {
+        Ok(()) => *files += copied,
+        // A stopped or failed copy leaves no spare.
+        Err(_) if at.fs.stat(&spare).is_ok() => {
+            at.state.log_err(card::remove_tree(at.fs, &spare), |cause| Note::remove_failed(&spare, cause));
+        }
+        Err(_) => {}
+    }
+    landed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pump::BUFFER_SIZE;
+
+    struct ShortRead<'a> {
+        data: &'a [u8],
+        sizes: &'a [usize],
+        step: usize,
+    }
+
+    impl FileRead for ShortRead<'_> {
+        fn size(&self) -> u64 {
+            self.data.len() as u64
+        }
+
+        fn read_at(&mut self, offset: u64, buffer: &mut [u8]) -> io::Result<usize> {
+            let at = offset as usize;
+            let limit = self.sizes[self.step % self.sizes.len()];
+            self.step += 1;
+            let n = buffer.len().min(self.data.len().saturating_sub(at)).min(limit);
+            buffer[..n].copy_from_slice(&self.data[at..at + n]);
+            Ok(n)
+        }
+    }
+
+    struct RecordedWrite {
+        offset: u64,
+        writes: Vec<(u64, usize)>,
+        data: Vec<u8>,
+    }
+
+    impl FileWrite for RecordedWrite {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<()> {
+            self.writes.push((self.offset, bytes.len()));
+            self.data.extend_from_slice(bytes);
+            self.offset += bytes.len() as u64;
+            Ok(())
+        }
+
+        fn finish(self: Box<Self>) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn pour_keeps_mid_stream_writes_aligned_across_short_reads() {
+        let bytes: Vec<u8> = (0..BUFFER_SIZE * 3 + 7_777).map(|i| ((i * 19) % 251) as u8).collect();
+        let sizes = [1448, 22_712, 99_752];
+        let mut from = ShortRead { data: &bytes, sizes: &sizes, step: 0 };
+        let mut to = RecordedWrite { offset: 0, writes: Vec::new(), data: Vec::new() };
+        pour(&mut from, &mut to, bytes.len() as u64, None).unwrap();
+        assert_eq!(to.data, bytes);
+        assert_eq!(to.writes.len(), 4);
+        for (index, &(offset, len)) in to.writes[..3].iter().enumerate() {
+            assert_eq!((offset, len), ((index * BUFFER_SIZE) as u64, BUFFER_SIZE));
+        }
+        assert_eq!(to.writes[3], ((3 * BUFFER_SIZE) as u64, 7_777));
+    }
+}

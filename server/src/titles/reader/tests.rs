@@ -1,0 +1,198 @@
+use std::path::PathBuf;
+use std::sync::mpsc;
+
+use super::*;
+use crate::config::Settings;
+use crate::host::HostFs;
+use crate::lock::LockExt;
+use crate::state::{Finished, Kind};
+use crate::titles::listing::console::{Console, GAME, OTHER, SYSTEM, UPDATE, build, console};
+
+/// An empty card with the app's folder.
+fn fresh(name: &str) -> HostFs {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/reader-unit").join(name);
+    std::fs::remove_dir_all(&root).ok();
+    std::fs::create_dir_all(root.join("3ds/kgb")).unwrap();
+    HostFs::new(&root).unwrap()
+}
+
+fn names(listing: &Listing) -> Vec<String> {
+    listing.with(|titles| titles.iter().map(|title| title.name.clone()).collect()).unwrap_or_default()
+}
+
+fn name_of(listing: &Listing, id: u64) -> Option<String> {
+    listing.with(|titles| titles.iter().find(|title| title.id == id).map(|title| title.name.clone())).flatten()
+}
+
+/// The scan jobs that ended: done, total, dated and how.
+fn scans(state: &State) -> Vec<(u64, u64, u32, JobEnd)> {
+    let scan = |finished: Finished| match finished {
+        Finished::Job(ended) if ended.job.kind == Kind::TitleScan => {
+            Some((ended.done, ended.total, ended.found, ended.end))
+        }
+        Finished::Job(_) | Finished::Install(_) => None,
+    };
+    state.finished().into_iter().filter_map(scan).collect()
+}
+
+fn log(state: &State) -> Vec<String> {
+    let english = lang::Language::DEFAULT;
+    state.with_log_since(0, |fresh| fresh.lines.map(|line| line.text(english.locale())).collect())
+}
+
+fn run(listing: &Listing, console: &Console, fs: &HostFs) -> Run {
+    listing.list(console, Some(fs)).unwrap();
+    read_all(listing, console, Some(fs), None)
+}
+
+#[test]
+fn a_kept_reading_names_the_next_run_without_a_read() {
+    let fs = fresh("kept");
+    let console = console();
+    let first = Listing::new(1);
+    let read = run(&first, &console, &fs);
+    assert_eq!((read.named.count, read.detailed.count, read.unkept.is_none()), (3, 3, true));
+    console.reads.locked().clear();
+    let next = Listing::new(1);
+    assert_eq!(next.list(console.as_ref(), Some(&fs)).unwrap(), Some(Listed { titles: 3, kept: 3 }));
+    assert_eq!(names(&next), names(&first));
+    let products = next.with(|titles| titles.iter().map(|title| title.product.clone()).collect::<Vec<_>>());
+    assert_eq!(products.unwrap()[0], "CTR-P-6300");
+    assert!(read_all(&next, console.as_ref(), Some(&fs), None).stats(Duration::ZERO).is_none());
+    assert!(console.reads.locked().is_empty());
+}
+
+#[test]
+fn an_install_during_a_reading_leaves_no_stale_name_kept() {
+    let fs = fresh("interrupted");
+    let console = console();
+    let listing = Arc::new(Listing::new(1));
+    let (inner, during) = (console.clone(), listing.clone());
+    let install = move || {
+        inner.install(build(GAME, Media::Sd, 0));
+        during.touch(inner.as_ref(), GAME, Media::Sd);
+    };
+    *console.during.locked() = Some((GAME, Box::new(install)));
+    let read = run(&listing, &console, &fs);
+    assert_eq!((read.dropped, console.reads_of(Stage::Named)), (1, vec![GAME, GAME, UPDATE, SYSTEM]));
+    assert_eq!(name_of(&listing, GAME), Some(console.name(GAME)));
+    let next = Listing::new(1);
+    next.list(console.as_ref(), Some(&fs)).unwrap();
+    assert_eq!(name_of(&next, GAME), Some(console.name(GAME)));
+}
+
+#[test]
+fn an_unnamed_game_is_read_again_and_an_update_is_kept_without_a_name() {
+    let fs = fresh("unnamed");
+    let console = console();
+    console.unreadable.locked().extend([GAME, UPDATE]);
+    run(&Listing::new(1), &console, &fs);
+    let next = Listing::new(1);
+    assert_eq!(next.list(console.as_ref(), Some(&fs)).unwrap(), Some(Listed { titles: 3, kept: 2 }));
+    assert_eq!(next.next().map(|task| task.build.id), Some(GAME));
+}
+
+#[test]
+fn a_scan_counts_its_titles_and_logs_each_stage() {
+    let fs = fresh("scan");
+    let console = console();
+    // Debugging, the log screen shows verbose lines.
+    let state = State::new(Settings { is_debug: true, ..Settings::default() });
+    let first = Listing::new(1);
+    scan(&first, console.as_ref(), &state, Some(&fs), true);
+    assert_eq!(scans(&state), [(3, 3, 0, JobEnd::Done)]);
+    let lines = log(&state);
+    assert!(lines[0].starts_with("STAT titles listed=3 kept=0 ms="), "{lines:?}");
+    assert!(lines[1].starts_with("STAT titles named=3 named_ms="), "{lines:?}");
+    assert!(lines[1].contains(" detailed=3 detailed_ms=") && lines.len() == 2, "{lines:?}");
+    let state = State::new(Settings::default());
+    scan(&Listing::new(1), console.as_ref(), &state, Some(&fs), false);
+    assert_eq!((scans(&state), log(&state)), (vec![(3, 3, 0, JobEnd::Done)], Vec::new()));
+}
+
+#[test]
+fn every_icon_file_failing_is_logged_once() {
+    let console = console();
+    console.unreadable.locked().extend([GAME, UPDATE, SYSTEM]);
+    let state = State::new(Settings::default());
+    scan(&Listing::new(1), console.as_ref(), &state, None, false);
+    assert_eq!(log(&state), ["READ title names: not found (entity not found)"]);
+}
+
+#[test]
+fn a_cancelled_scan_waits_for_the_next_change() {
+    let console = console();
+    let state = State::new(Settings::default());
+    let listing = Arc::new(Listing::new(1));
+    let stopping = state.clone();
+    let stop = move || stopping.with_transfers(|list| list.iter().for_each(|transfer| transfer.cancel()));
+    *console.during.locked() = Some((GAME, Box::new(stop)));
+    assert!(listing.claim());
+    scan(&listing, console.as_ref(), &state, None, false);
+    assert_eq!(scans(&state), [(0, 3, 0, JobEnd::Cancelled)]);
+    assert_eq!((listing.claim(), listing.reading(), listing.waiting()), (false, 0, 3));
+    listing.touch(console.as_ref(), OTHER, Media::Sd);
+    assert!(listing.claim());
+}
+
+#[test]
+#[expect(clippy::disallowed_methods, reason = "host test spawns helper thread")]
+fn the_list_stays_free_while_a_title_is_read() {
+    let console = console();
+    let listing = Arc::new(Listing::new(1));
+    let (asked, answered) = (mpsc::channel(), mpsc::channel::<()>());
+    let (ask, wait) = (asked.0, answered.1);
+    let hold = move || {
+        ask.send(()).unwrap();
+        wait.recv().unwrap();
+    };
+    *console.during.locked() = Some((UPDATE, Box::new(hold)));
+    let reader = {
+        let (listing, console) = (listing.clone(), console.clone());
+        std::thread::spawn(move || run_bare(&listing, &console))
+    };
+    asked.1.recv().unwrap();
+    let shown = listing.with_now(|titles| titles.iter().map(|title| title.stage).collect::<Vec<_>>());
+    assert_eq!(shown, Some(vec![Stage::Named, Stage::Listed, Stage::Listed]), "the list was held");
+    console.install(build(OTHER, Media::Sd, 0));
+    listing.touch(console.as_ref(), OTHER, Media::Sd);
+    answered.0.send(()).unwrap();
+    let read = reader.join().unwrap();
+    assert_eq!((read.named.count, read.detailed.count, listing.waiting()), (4, 4, 0));
+}
+
+#[test]
+fn a_changed_title_is_read_without_a_scan_and_a_new_list_with_one() {
+    let console = console();
+    let state = State::new(Settings::default());
+    let listing = Listing::new(1);
+    scan(&listing, console.as_ref(), &state, None, false);
+    console.install(build(OTHER, Media::Sd, 0));
+    listing.touch(console.as_ref(), OTHER, Media::Sd);
+    assert!(listing.is_reading(OTHER, Media::Sd) && !listing.is_new_list());
+    scan(&listing, console.as_ref(), &state, None, false);
+    assert!(!listing.is_reading(OTHER, Media::Sd));
+    assert_eq!(scans(&state), [(3, 3, 0, JobEnd::Done)]);
+    // A list read again by hand is a scan.
+    listing.forget();
+    scan(&listing, console.as_ref(), &state, None, false);
+    assert_eq!(scans(&state), [(4, 4, 0, JobEnd::Done)]);
+}
+
+fn run_bare(listing: &Listing, console: &Console) -> Run {
+    listing.list(console, None).unwrap();
+    read_all(listing, console, None, None)
+}
+
+#[test]
+fn a_reader_that_panics_gives_its_place_back() {
+    let console = console();
+    let state = State::new(Settings::default());
+    let listing = Listing::new(1);
+    *console.during.locked() = Some((UPDATE, Box::new(|| std::panic::panic_any("a broken icon file"))));
+    assert!(listing.claim());
+    let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        scan(&listing, console.as_ref(), &state, None, false);
+    }));
+    assert!(run.is_err() && listing.claim());
+}

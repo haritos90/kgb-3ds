@@ -1,0 +1,328 @@
+//! Archives on the card, extracted as one job.
+
+pub mod pack;
+mod rar;
+mod sevenz;
+mod zip;
+
+use crate::failure::{Failure, Fault};
+use std::cell::Cell;
+use std::io;
+use std::sync::Arc;
+
+use crate::card::{self, discard, ensure_dir, read_exact_at};
+use crate::file_type::Format;
+use crate::paths::{self, is_valid_name};
+use crate::platform::{FileWrite, Fs};
+use crate::pump::{self, BUFFER_SIZE, Buffer};
+use crate::state::Note;
+use crate::state::{Job, JobEnd, Kind, Reach, State, Subject, Transfer};
+use crate::storage::{self, Unpack};
+use crate::undo::{self, Deleting, Item, Kind as UndoKind};
+
+/// Kept free for transfers while a decoder runs.
+const RESERVE_BYTES: usize = 8 << 20;
+const MAX_DECODER_BYTES: usize = 48 << 20;
+const BUDGET_STEP_BYTES: usize = 4 << 20;
+
+/// The largest dictionary to advise when repacking.
+const ADVISED_DICTIONARY_BYTES: u64 = 16 << 20;
+/// What a 7z decoder holds besides its dictionary, at most.
+const DECODER_EXTRA_BYTES: u64 = 128 * 1024;
+/// The smallest size worth advising.
+const ADVISED_FLOOR_BYTES: u64 = 1 << 20;
+
+/// What an archive holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Contents {
+    pub files: u64,
+    /// Their size once unpacked.
+    pub bytes: u64,
+}
+
+/// Why the console cannot unpack an archive; sizes in bytes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    /// A 7z dictionary too large; `advised` would fit.
+    SmallerDictionary { dictionary: u64, advised: u64 },
+    /// Held in memory and too large; `advised` would fit.
+    AnotherFormat { size: u64, advised: u64 },
+}
+
+impl Refusal {
+    /// A dictionary the memory in `budget` cannot hold.
+    fn dictionary(dictionary: u64, budget: u64) -> Refusal {
+        let room = budget.saturating_sub(DECODER_EXTRA_BYTES);
+        // 7-Zip offers dictionary sizes in powers of two.
+        let fitting = if room == 0 { 0 } else { 1 << room.ilog2() };
+        let advised = fitting.clamp(ADVISED_FLOOR_BYTES, ADVISED_DICTIONARY_BYTES);
+        Refusal::SmallerDictionary { dictionary, advised }
+    }
+
+    /// An archive of `size` bytes that takes `needed` to unpack.
+    fn held(size: u64, needed: u64, budget: u64) -> Refusal {
+        // An archive alike, scaled down to the budget.
+        let fitting = u128::from(size) * u128::from(budget) / u128::from(needed.max(1));
+        let whole = u64::try_from(fitting).unwrap_or(u64::MAX) >> 20 << 20;
+        Refusal::AnotherFormat { size, advised: whole.max(ADVISED_FLOOR_BYTES) }
+    }
+}
+
+/// Why an extraction stopped.
+#[derive(Debug)]
+enum ExtractError {
+    Refused(Refusal),
+    Io(io::Error),
+}
+
+impl From<io::Error> for ExtractError {
+    fn from(error: io::Error) -> ExtractError {
+        ExtractError::Io(error)
+    }
+}
+
+impl From<Refusal> for ExtractError {
+    fn from(refusal: Refusal) -> ExtractError {
+        ExtractError::Refused(refusal)
+    }
+}
+
+/// What is learnt of an archive before extracting it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Inspection {
+    /// None when the archive is too large to read.
+    pub contents: Option<Contents>,
+    /// None when the console can unpack it.
+    pub refusal: Option<Refusal>,
+}
+
+/// Memory a decoder may take now, as the allocator answers.
+fn budget() -> u64 {
+    let fits = |bytes: &usize| Vec::<u8>::new().try_reserve_exact(bytes + RESERVE_BYTES).is_ok();
+    let mut sizes = (1..=MAX_DECODER_BYTES / BUDGET_STEP_BYTES).rev().map(|steps| steps * BUDGET_STEP_BYTES);
+    sizes.find(fits).unwrap_or(0) as u64
+}
+
+/// An extracted file staged into aligned whole blocks.
+struct Output<'a> {
+    file: &'a mut dyn FileWrite,
+    transfer: &'a Transfer,
+    stage: Option<Buffer>,
+    held: usize,
+}
+
+impl<'a> Output<'a> {
+    fn new(file: &'a mut dyn FileWrite, transfer: &'a Transfer) -> Output<'a> {
+        Output { file, transfer, stage: None, held: 0 }
+    }
+
+    fn write_raw(&mut self, bytes: &[u8]) -> io::Result<()> {
+        pump::stop_if_cancelled(self.transfer)?;
+        self.file.write(bytes)?;
+        self.transfer.add(bytes.len());
+        Ok(())
+    }
+
+    fn write(&mut self, mut bytes: &[u8]) -> io::Result<()> {
+        pump::stop_if_cancelled(self.transfer)?;
+        while !bytes.is_empty() {
+            if self.held == 0 && bytes.len() >= BUFFER_SIZE {
+                self.write_raw(&bytes[..BUFFER_SIZE])?;
+                bytes = &bytes[BUFFER_SIZE..];
+                continue;
+            }
+            let stage = self.stage.get_or_insert_default();
+            let take = bytes.len().min(BUFFER_SIZE - self.held);
+            stage[self.held..self.held + take].copy_from_slice(&bytes[..take]);
+            self.held += take;
+            bytes = &bytes[take..];
+            if self.held == BUFFER_SIZE {
+                self.flush()?;
+            }
+        }
+        Ok(())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        if self.held == 0 {
+            return Ok(());
+        }
+        pump::stop_if_cancelled(self.transfer)?;
+        if let Some(stage) = self.stage.as_ref() {
+            self.file.write(&stage[..self.held])?;
+            self.transfer.add(self.held);
+            self.held = 0;
+        }
+        Ok(())
+    }
+
+    /// Writes everything `from` yields.
+    fn fill(&mut self, from: &mut dyn io::Read) -> io::Result<()> {
+        loop {
+            pump::stop_if_cancelled(self.transfer)?;
+            let stage = self.stage.get_or_insert_default();
+            match from.read(&mut stage[self.held..])? {
+                0 => return Ok(()),
+                n => {
+                    self.held += n;
+                    if self.held == BUFFER_SIZE {
+                        self.flush()?;
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The folder that entries land in.
+struct Destination<'a> {
+    fs: &'a dyn Fs,
+    state: &'a State,
+    root: &'a str,
+    transfer: &'a Transfer,
+    /// Made for the archive; else existing files stay.
+    is_new: bool,
+    /// Files written whole so far.
+    kept: Cell<u64>,
+}
+
+impl Destination<'_> {
+    /// Checks room for `total` bytes; makes the new folder.
+    fn begin(&self, total: u64) -> io::Result<()> {
+        if undo::make_room(self.fs, self.state, total)? < total {
+            return Err(Failure::StorageFull.io(io::ErrorKind::StorageFull));
+        }
+        self.transfer.set_total(total);
+        if self.is_new { self.fs.mkdir(self.root) } else { Ok(()) }
+    }
+
+    /// Where `name` lands, its folders made; refuses an escape.
+    fn place(&self, name: &str) -> io::Result<String> {
+        pump::stop_if_cancelled(self.transfer)?;
+        let parts: Vec<&str> = name.split(['/', '\\']).filter(|part| !part.is_empty()).collect();
+        let Some((last, folders)) = parts.split_last().filter(|_| parts.iter().all(|part| is_valid_name(part))) else {
+            return Err(Failure::ArchiveNameRefused.invalid());
+        };
+        // Only the undo space's own code writes inside it.
+        if storage::is_undo(&parts.iter().fold(self.root.to_string(), |path, part| paths::join(&path, part))) {
+            return Err(Failure::UndoPrivate.io(io::ErrorKind::PermissionDenied));
+        }
+        let mut path = self.root.to_string();
+        for folder in folders {
+            path = paths::join(&path, folder);
+            ensure_dir(self.fs, &path)?;
+        }
+        Ok(paths::join(&path, last))
+    }
+
+    fn folder(&self, name: &str) -> io::Result<()> {
+        ensure_dir(self.fs, &self.place(name)?)
+    }
+
+    /// Writes one file through `fill`; a failure leaves none.
+    fn file(&self, name: &str, size: u64, fill: impl FnOnce(&mut Output) -> io::Result<()>) -> io::Result<()> {
+        let to = self.place(name)?;
+        if !self.is_new && self.fs.stat(&to).is_ok() {
+            return Err(card::exists_already());
+        }
+        let written = self.fs.create(&to, Some(size)).and_then(|mut file| {
+            let mut output = Output::new(file.as_mut(), self.transfer);
+            fill(&mut output)?;
+            output.flush()?;
+            file.finish()
+        });
+        match written {
+            Ok(()) => self.kept.set(self.kept.get() + 1),
+            Err(_) => discard(self.fs, &to),
+        }
+        written
+    }
+}
+
+/// Bytes written into `out`.
+fn run(archive: &str, out: &Destination, budget: u64) -> Result<u64, ExtractError> {
+    let format = Format::of(archive).ok_or_else(|| Failure::NotAnArchive.invalid())?;
+    if out.is_new && out.fs.stat(out.root).is_ok() {
+        return Err(card::exists_already().into());
+    }
+    let file = out.fs.open(archive)?;
+    let extracted = match format {
+        Format::Zip => zip::extract(file, out).map_err(ExtractError::Io),
+        Format::SevenZip => sevenz::extract(file, out, budget),
+        Format::Rar => rar::extract(file, out, budget),
+    };
+    if extracted.is_err() && out.is_new && out.kept.get() == 0 {
+        // No file kept: remove the new folder.
+        discard(out.fs, out.root);
+    }
+    extracted
+}
+
+/// Extracting `archive`, as Activity lists it.
+pub fn job(archive: &str) -> Job {
+    Job::new(Kind::Extract, Subject::Name(paths::name(archive).into()))
+}
+
+fn extract_with_budget(fs: &dyn Fs, state: &Arc<State>, archive: &str, budget: u64, how: Unpack, reach: Reach) {
+    let name = paths::name(archive);
+    let root = how.destination(archive);
+    let active = state.begin(job(archive), 0, reach);
+    let transfer = &active.transfer;
+    let out = Destination { fs, state, root: &root, transfer, is_new: how.is_into_folder, kept: Cell::new(0) };
+    let extracted = run(archive, &out, budget);
+    let is_whole = extracted.is_ok() && !active.transfer.is_cancelled();
+    let end = match &extracted {
+        _ if active.transfer.is_cancelled() => JobEnd::Cancelled,
+        Ok(_) => JobEnd::Done,
+        Err(ExtractError::Refused(_)) => JobEnd::Failed(Failure::ArchiveTooLarge.into()),
+        Err(ExtractError::Io(error)) => JobEnd::Failed(Fault::of_io(error)),
+    };
+    match extracted {
+        _ if active.transfer.is_cancelled() => state.log(Note::extract_cancelled(name, out.kept.get())),
+        Ok(bytes) => state.log(Note::extract_done(name, bytes)),
+        Err(ExtractError::Refused(Refusal::SmallerDictionary { dictionary, advised })) => {
+            state.log(Note::extract_dictionary_too_large(name, dictionary, advised));
+        }
+        Err(ExtractError::Refused(Refusal::AnotherFormat { .. })) => state.log(Note::extract_too_large(name)),
+        Err(ExtractError::Io(error)) => state.log(Note::extract_failed(name, &error)),
+    }
+    if how.deletes_after && is_whole {
+        match remove_archive(fs, state, archive, &active.transfer) {
+            Ok(()) => state.log(Note::delete_done(Subject::Name(name.into()))),
+            Err(error) => state.log(Note::delete_item_failed(name, &error)),
+        }
+    }
+    active.end(end);
+}
+
+/// Deletes an extracted archive; into undo when it fits.
+fn remove_archive(fs: &dyn Fs, state: &State, archive: &str, transfer: &Transfer) -> io::Result<()> {
+    let items = vec![Item::stored(UndoKind::Deleted, archive, false, fs.stat(archive)?.size)];
+    let mut deleting = Deleting::plan(fs, state, items);
+    let deleted = deleting.delete(0, archive);
+    deleting.close(transfer);
+    deleted
+}
+
+/// Extracts `archive` as `how` says; `reach` says who may cancel.
+pub fn extract(fs: &dyn Fs, state: &Arc<State>, archive: &str, how: Unpack, reach: Reach) {
+    extract_with_budget(fs, state, archive, budget(), how, reach);
+}
+
+fn inspect_with_budget(fs: &dyn Fs, archive: &str, budget: u64) -> io::Result<Inspection> {
+    let format = Format::of(archive).ok_or_else(|| Failure::NotAnArchive.invalid())?;
+    let file = fs.open(archive)?;
+    match format {
+        Format::Zip => zip::inspect(file),
+        Format::SevenZip => sevenz::inspect(file, budget),
+        Format::Rar => rar::inspect(file, budget),
+    }
+}
+
+/// What `archive` holds, and whether it unpacks here.
+pub fn inspect(fs: &dyn Fs, archive: &str) -> io::Result<Inspection> {
+    inspect_with_budget(fs, archive, budget())
+}
+
+#[cfg(all(test, not(target_os = "horizon")))]
+mod tests;

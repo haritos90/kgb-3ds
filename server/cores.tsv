@@ -1,0 +1,29 @@
+key	name	product	unique	endings
+fceumm	FCeumm Libretro	RARCH-FCEUMM	BAC03	fds|nes|unif|unf
+nestopia	Nestopia Libretro	RARCH-NESTOPIA	BAC04	nes|fds|unf|unif|nsf
+quicknes	QuickNES Libretro	RARCH-QUICKNES	BAC0F	nes
+snes9x2010	Snes9x 2010	RARCH-SNES9XNEXT	BAC0D	smc|fig|sfc|gd3|gd7|dx2|bsx|swc
+snes9x2005_plus	Snes9x 2005 Plus	RARCH-CATSFCPLUS	BAC13	smc|fig|sfc|gd3|gd7|dx2|bsx|swc
+snes9x2005	Snes9x 2005	RARCH-CATSFC	BAC07	smc|fig|sfc|gd3|gd7|dx2|bsx|swc
+snes9x2002	Snes9x 2002	RARCH-POCKETSNES	BAC1A	smc|fig|sfc|gd3|gd7|dx2|bsx|swc
+snes9x	Snes9x	RARCH-SNES9X	BACBA	smc|sfc|swc|fig|bs|st
+genesis_plus_gx	Genesis Plus GX Libretro	RARCH-GENPLUSGX	BAC06	mdx|md|smd|gen|bin|sms|bms|gg|sg|68k|sgd
+picodrive	Picodrive Libretro	RARCH-PICODRIVE	BAC0C	bin|gen|smd|md|32x|sms|gg|sg|sc|68k|sgd|pco
+genesis_plus_gx_wide	Genesis Plus GX Libretro Wide	RARCH-GENPLUSGXW	BACE0	mdx|md|smd|gen|bin|sms|bms|gg|sg|68k|sgd
+smsplus	SMSplus	RARCH-SMSPLUS	BAC97	sms|bin|rom|col|gg|sg
+gearsystem	gearsystem	RARCH-GEARSYSTEM	BACD6	sms|gg|sg|mv|bin|rom
+gambatte	Gambatte Libretro	RARCH-GAMBATTE	BAC01	gb|gbc|dmg
+gearboy	Gearboy	RARCH-GEARBOY	BACD4	gb|dmg|gbc|cgb|sgb
+tgbdual	TGB-Dual	RARCH-TGBDUAL	BACB8	cgb|dmg|gb|gbc|sgb
+mgba	mGBA Libretro	RARCH-MGBA	BAC0E	gb|gbc|gba
+mednafen_pce_fast	Mednafen/Beetle PCE FAST	RARCH-M-PCE-FAST	BAC14	pce
+mednafen_vb	Mednafen VB Libretro	RARCH-M-VB	BAC09	vb|vboy|bin
+mednafen_ngp	Mednafen NGP Libretro	RARCH-M-NGP	BAC0A	ngp|ngc|ngpc|npc
+race	RACE	RARCH-RACE	BAC95	ngp|ngc|ngpc|npc
+mednafen_wswan	Mednafen wswan Libretro	RARCH-M-WSWAN	BAC08	ws|wsc|pc2|pcv2
+stella2014	Stella2014 Libretro	RARCH-STELLA2014	BAC2C	a26|bin
+stella	Stella Libretro	RARCH-STELLA	BAC3D	a26|bin
+prosystem	ProSystem Libretro	RARCH-PROSYSTEM	BAC3C	a78|bin|cdf
+pokemini	PokeMini	RARCH-POKEMINI	BAC20	min
+doublecherrygb	DoubleCherryGB	RARCH-DCGB	BACE8	cgb|dmg|gb|gbc|sgb
+bluemsx	blueMSX	RARCH-BLUEMSX	BAC9A	rom|ri|mx1|mx2|dsk|col|sg|sc|sf|cas

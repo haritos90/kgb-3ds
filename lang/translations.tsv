@@ -1,0 +1,2195 @@
+key	face	px	letters	en
+tab_home	SMALL	51	8	Server
+tab_activity	SMALL	51	8	Activity
+tab_titles	SMALL	51	8	Titles
+tab_files	SMALL	51	8	Files
+tab_system	SMALL	51	8	System
+page_settings	TITLE	140	15	Settings
+head_home	TITLE	140	15	{tab_home}
+head_activity	TITLE	120	13	{tab_activity}
+head_titles	TITLE	120	13	{tab_titles}
+head_files	TITLE	120	13	{tab_files}
+head_log	TITLE	120	13	Log
+head_properties	TITLE	120	13	Details
+head_picture	TITLE	140	15	Picture
+head_text	TITLE	140	15	Text
+head_crash_dump	TITLE	140	15	Crash dump
+head_button_test	TITLE	200	22	Button test
+strip_activity	BOLD	80	11	{tab_activity}
+strip_titles	BOLD	80	11	{tab_titles}
+control_up	FINE	56	10	Up
+control_down	FINE	56	10	Down
+control_page_up	FINE	50	9	Page ↑
+control_page_down	FINE	50	9	Page ↓
+control_line_up	FINE	50	9	Line ↑
+control_line_down	FINE	50	9	Line ↓
+control_older	FINE	56	10	Older
+control_newer	FINE	56	10	Newer
+control_save	FINE	56	10	Save
+control_start	FINE	56	10	Start
+control_stop	FINE	56	10	Stop
+control_qr_code	FINE	56	10	QR code
+qr_access_note	BODY	1068	153	Grants one browser temporary clearance without a PIN.
+qr_valid_for	SMALL	356	60	This code is valid for:
+qr_duration_note	SMALL	712	120	Duration of a QR code can be changed in {page_settings}.
+control_screen_off	FINE	50	9	LCD off
+control_exit	FINE	56	10	Exit
+control_remote_install	FINE	100	18	Remote install
+control_select	FINE	56	10	Select
+control_options	FINE	56	10	Options
+control_previous	FINE	56	10	Previous
+control_next	FINE	56	10	Next
+control_fill	FINE	56	10	Fill
+control_screens	FINE	56	10	Screens
+control_back	FINE	56	10	Back
+control_clear_search	SMALL	100	16	Clear search
+control_search	SMALL	64	10	Search
+button_exit	BOLD	50	6	Exit
+server_on	BOLD	92	12	Server on
+server_off	BOLD	92	12	Server off
+server_serving	SMALL	237	40	Listening
+home_devices	SMALL	48	8	Devices
+home_no_devices	BODY	304	43	No devices
+home_traffic	SMALL	100	16	Rcvd / Sent
+device_amounts	SMALL	130	22	{} / {}
+empty_no_log_lines	BODY	384	55	No log lines
+files_reading	BODY	260	37	Reading
+files_deleting	BODY	260	37	Deleting
+files_stopping	BODY	260	37	Stopping…
+empty_folder	BODY	304	43	Empty folder
+empty_no_match	BODY	304	43	No match
+empty_text	BODY	304	43	No text
+kind_upload	SMALL	70	11	Upload
+kind_replace	SMALL	70	11	Replace
+kind_download	SMALL	70	11	Download
+kind_install	SMALL	70	11	Install
+kind_update	SMALL	70	11	Update
+kind_downgrade	SMALL	70	11	Downgrade
+kind_queued	SMALL	70	11	Queued
+kind_checksum	SMALL	70	11	Checksum
+kind_files	SMALL	70	11	Files
+kind_scan	SMALL	70	11	Scan
+kind_check	SMALL	70	11	Check
+kind_uninstall	SMALL	70	11	Uninstall
+chip_all	SMALL	70	11	All
+chip_games	SMALL	70	11	3DS
+chip_ds_games	SMALL	70	11	DS
+chip_gba_games	SMALL	70	11	GBA
+chip_retro_games	SMALL	70	11	Retro
+chip_system	SMALL	70	11	System
+chip_homebrew	SMALL	70	11	Homebrew
+pill_all	FINE	90	16	All {}
+pill_games	FINE	90	16	3DS {}
+pill_ds_games	FINE	90	16	DS {}
+pill_gba_games	FINE	90	16	GBA {}
+pill_retro_games	FINE	90	16	Retro {}
+pill_system	FINE	90	16	System {}
+pill_homebrew	FINE	90	16	Homebrew {}
+logpage_oldest	SMALL	130	22	Oldest
+logpage_newest	SMALL	130	22	Newest
+logpage_saved	SMALL	60	10	Saved
+fact_done	SMALL	60	10	Done
+fact_speed	SMALL	60	10	Speed
+fact_elapsed	SMALL	60	10	Elapsed
+fact_eta	SMALL	60	10	ETA
+fact_found	SMALL	60	10	Found
+rate_per_second	BOLD	80	11	{}/s
+peak_rate	SMALL	140	23	Peak {}/s
+speed_window	SMALL	130	22	Speed · 60 s
+titles_window	SMALL	130	22	Titles · 60 s
+peak_count	SMALL	140	23	Peak {} per s
+graph_minute	SMALL	40	6	60 s
+monitor_core	TINY	20	4	C{}
+amount_of	BOLD	110	15	{done} of {total}
+amount_of_titles	BOLD	170	23	{done} of {total} title|{done} of {total} titles
+size_bytes	SMALL	60	10	{} B
+size_kilobytes	SMALL	60	10	{} KB
+size_megabytes	SMALL	60	10	{} MB
+size_gigabytes	SMALL	60	10	{} GB
+size_terabytes	SMALL	60	10	{} TB
+size_log_bytes	SMALL	60	10	{}B
+size_log_kilobytes	SMALL	60	10	{}K
+size_log_megabytes	SMALL	60	10	{}M
+size_log_gigabytes	SMALL	60	10	{}G
+size_log_terabytes	SMALL	60	10	{}T
+status_debug	TINY	60	12	debug
+status_no_pin	TINY	60	12	No PIN
+status_pin	SMALL	40	6	PIN
+status_pin_off	TITLE	96	10	off
+status_nand_pin	SMALL	80	13	NAND PIN
+setting_default	SMALL	60	10	Default
+setting_last	SMALL	60	10	Last
+debug_speed_test	SMALL	120	20	Last speed test
+debug_transfer	SMALL	100	16	Transfer
+files_free	SMALL	76	12	{} free
+files_clipboard	SMALL	120	20	Clipboard: {}
+files_type	SMALL	60	10	Type
+files_part_base	SMALL	70	11	Base
+files_part_update	SMALL	70	11	Update
+files_part_dlc	SMALL	70	11	DLC
+files_part_dsiware	SMALL	70	11	DSiWare
+files_part_other	SMALL	70	11	Other
+files_ticket	SMALL	70	11	Ticket
+files_cartridge_image	BOLD	130	18	Cartridge image
+files_ds_game	BOLD	130	18	DS game
+files_gba_game	BOLD	130	18	GBA game
+files_firmware	BOLD	130	18	Firmware
+files_crash_dump	BOLD	130	18	Crash dump
+files_read_only	SMALL	150	25	Read-only
+names_and_more	BOLD	120	16	{names} … and {count} more
+pad_circle	SMALL	100	16	Circle pad
+pad_stick	SMALL	100	16	C-stick
+pad_touch	SMALL	100	16	Touch
+pad_accel	SMALL	120	20	Accelerometer (g)
+pad_gyro	SMALL	120	20	Gyroscope (°/s)
+part_game	LABEL	10	1	B
+part_update	LABEL	10	1	U
+part_dlc	LABEL	10	1	D
+percent_big	TITLE	90	10	{}%
+percent_bold	BOLD	60	8	{}%
+percent_small	SMALL	40	6	{}%
+logpage_range	SMALL	110	18	{first}–{last} / {total}
+home_and_more	SMALL	120	20	… and {} more
+hint_tabs	SMALL	60	10	Tabs
+hint_screenshot	SMALL	80	13	Screenshot
+pad_depth	SMALL	60	10	3D
+pad_volume	SMALL	60	10	Volume
+picture_unsupported	BODY	260	37	Not a picture
+picture_too_large	BODY	260	37	Picture too large
+picture_damaged	BODY	260	37	Picture damaged
+setting_debug_options	BODY	240	34	Debug options
+setting_debug_options_note	SMALL	1068	180	Adds pages and readings used to test the app. Not needed for everyday use.
+setting_group_debug	SMALL	356	60	Debug
+value_on	BIG	60	4	on
+value_off	BOLD	60	8	off
+switch_default	BODY	120	17	(default {})
+setting_requires_note	BODY	170	24	(requires {})
+setting_requires	SMALL	60	10	Requires
+setting_nand_access	BODY	240	34	NAND access
+setting_nand_access_note	SMALL	1068	180	Allows browsing files on the console's internal NAND storage through the served web page.
+setting_new_nand_pin	BODY	240	34	New NAND PIN
+setting_new_nand_pin_note	SMALL	1424	241	NAND PIN is asked for before anything on the console's internal NAND storage is changed, except a save from the text editor, which asks for keys, and before it can be browsed through the served web page.
+nand_enable_title	TITLE	260	29	Enable NAND access?
+nand_edit_title	TITLE	260	29	Edit a file in NAND?
+nand_warning	BODY	520	74	Changes to NAND can stop the console from starting
+nand_pill	TINY	80	16	NAND access
+nand_pill_short	TINY	40	8	NAND
+nand_go_back	BOLD	98	13	Go back
+nand_enable	BOLD	150	20	I understand, enable
+nand_continue	BOLD	150	20	I understand, continue
+nand_enabled	SMALL	150	25	NAND access enabled
+nand_delete	BODY	260	37	Delete {}
+nand_paste	BODY	260	37	Paste {}
+nand_move	BODY	260	37	Move {}
+nand_rename	BODY	260	37	Rename {name} to {target}
+nand_new_folder	BODY	260	37	New folder {}
+nand_new_file	BODY	260	37	New file {}
+nand_save_edit	BODY	260	37	Overwrite {}
+nand_extract	BODY	260	37	Extract {}
+nand_install	BODY	260	37	Install and delete {}
+pin_pad_title	TITLE	300	33	Enter NAND PIN
+pin_pad_wrong	BOLD	120	16	Wrong PIN
+sequence_caption	SMALL	300	50	Press in order
+sequence_wrong	BOLD	300	41	Wrong key
+protection_console_unique	BODY	300	43	Unique to this console
+protection_title_database	BODY	300	43	Title database
+protection_twl_system	BODY	300	43	DSi system file
+protection_named	BODY	300	43	{name} · {reason}
+title_data_title	TITLE	260	29	Change title data?
+title_data_warning	BODY	520	74	Titles and saves on the SD card can stop working
+prompt_icons_title	TITLE	260	29	Break a HOME Menu icon?
+prompt_icons_break	BODY	520	74	{} HOME Menu icon will stop working|{} HOME Menu icons will stop working
+fact_starts	SMALL	60	10	Starts
+fact_game_missing	SMALL	60	10	Missing
+fact_home_icon	SMALL	60	10	HOME icon
+storage_list	BOLD	200	27	Storage
+storage_sd	BOLD	110	15	SD card
+storage_ctr_nand	BOLD	110	15	CTR NAND
+storage_twl_nand	BOLD	110	15	TWL NAND
+storage_game_card	BOLD	110	15	Game card
+storage_saves	BOLD	110	15	Save data
+storage_sd_detail	SMALL	230	38	Memory card
+storage_ctr_nand_detail	SMALL	230	38	System memory
+storage_twl_nand_detail	SMALL	230	38	DSiWare memory
+storage_3ds_card	SMALL	230	38	3DS card
+storage_ds_card	SMALL	230	38	DS card
+storage_free_of	SMALL	140	23	{free} free of {total}
+storage_saves_detail	SMALL	230	38	Games on the SD card
+storage_saves_games	SMALL	140	23	{} game|{} games
+fact_free	SMALL	60	10	Free
+fact_total	SMALL	60	10	Total
+log_device_connected	SMALL	316	53	Device {device} connected
+log_device_left	SMALL	316	53	Device {device} disconnected
+log_device_name_asked	SMALL	316	53	NAME {address} asked {servers} DNS server|NAME {address} asked {servers} DNS servers
+log_device_named	SMALL	316	53	NAME {address} is {name}
+log_sized_sockets_unavailable	SMALL	316	53	OPEN sized sockets: {cause}
+log_plain_sockets	SMALL	316	53	USE plain sockets: sized ones did not answer
+log_bonjour_unavailable	SMALL	316	53	START Bonjour: {cause}
+log_bonjour_taken	SMALL	316	53	RENAME Bonjour {taken} to {next}: name taken
+log_handler_panic	SMALL	316	53	PANIC request: {said}
+log_job_panicked	SMALL	316	53	PANIC {worker}: {said}
+log_request_failed	SMALL	316	53	ANSWER {method} {path}: {cause}
+log_client_left	SMALL	316	53	LEFT {method} {path}
+log_file_uploaded	SMALL	316	53	PUT {path} {figures}
+log_upload_cancelled	SMALL	316	53	PUT {path}: cancelled, nothing kept
+log_file_downloaded	SMALL	316	53	GET {path} {figures}
+log_file_hashed	SMALL	316	53	HASH {path} {figures}
+log_test_download	SMALL	316	53	TEST download {figures}
+log_test_upload	SMALL	316	53	TEST upload {figures}
+log_test_card	SMALL	316	53	TEST card {size} write {write}/s read {read}/s
+log_test_internet	SMALL	316	53	TEST internet {size} {rate}/s
+log_pacing_kept	SMALL	316	53	KEEP pacing {pacing} socket_service={service}
+log_transfer_stats_in	SMALL	316	53	STAT receive {request} {stats}
+log_transfer_stats_out	SMALL	316	53	STAT send {request} {stats}
+log_https_request	SMALL	316	53	HTTPS {host} via {client}
+log_certificate_checked	SMALL	316	53	CHECK certificate of {host}
+log_certificate_refused	SMALL	316	53	CHECK certificate of {host}: {cause}
+log_dav_deleted	SMALL	316	53	DELETE {path}
+log_dav_folder_made	SMALL	316	53	MKCOL {path}
+log_dav_copied	SMALL	316	53	COPY {path} to {target}
+log_dav_moved	SMALL	316	53	MOVE {path} to {target}
+log_respell_via	SMALL	316	53	RENAME {path} by way of {spare}
+log_auth_failed	SMALL	316	53	AUTH {address} try {count}: wrong PIN
+log_auth_locked	SMALL	316	53	AUTH {address}: locked, too many wrong PINs
+log_auth_slowed	SMALL	316	53	AUTH new sign-ins: slowed, too many wrong PINs
+log_auth_link_refused	SMALL	316	53	AUTH {address}: link not accepted
+log_auth_expired	SMALL	316	53	AUTH {address}: PIN expired
+log_auth_wrong_password	SMALL	316	53	AUTH {address}: wrong app password
+log_auth_unwritten	SMALL	316	53	AUTH more refusals: not written this half minute
+log_list_failed	SMALL	316	53	LIST {path}: {cause}
+log_remove_failed	SMALL	316	53	REMOVE {path}: {cause}
+log_replace_old_kept	SMALL	316	53	REPLACE {path}, old kept as {kept}: {cause}
+log_create_failed	SMALL	316	53	CREATE {path}: {cause}
+log_size_measured	SMALL	316	53	SIZE {what} {size} in {items} item|SIZE {what} {size} in {items} items
+log_copy_item_failed	SMALL	316	53	COPY {name}: {cause}
+log_move_item_failed	SMALL	316	53	MOVE {name}: {cause}
+log_delete_item_failed	SMALL	316	53	DELETE {name}: {cause}
+log_copy_done	SMALL	316	53	COPY {what} {size}
+log_move_done	SMALL	316	53	MOVE {what}
+log_delete_done	SMALL	316	53	DELETE {what}
+log_copy_no_room	SMALL	316	53	COPY {what}: needs {needed}, {free} free
+log_move_no_room	SMALL	316	53	MOVE {what}: needs {needed}, {free} free
+log_delete_cancelled	SMALL	316	53	DELETE {what}: cancelled
+log_queued_cancelled	SMALL	316	53	QUEUE {job}: cancelled
+log_copy_cancelled	SMALL	316	53	COPY {what} {size}: cancelled, {files} files kept
+log_move_cancelled	SMALL	316	53	MOVE {what}: cancelled, {moved} of {total} moved, rest kept
+log_copy_partly_failed	SMALL	316	53	COPY {what} {size}: {failed} not copied
+log_move_partly_failed	SMALL	316	53	MOVE {what}: {failed} not moved
+log_delete_partly_failed	SMALL	316	53	DELETE {what}: {failed} not deleted
+log_copy_done_clashes	SMALL	316	53	COPY {what} {size}: {clashes}
+log_move_done_clashes	SMALL	316	53	MOVE {what}: {clashes}
+log_copy_partly_failed_clashes	SMALL	316	53	COPY {what} {size}: {failed} not copied, {clashes}
+log_move_partly_failed_clashes	SMALL	316	53	MOVE {what}: {failed} not moved, {clashes}
+clash_skipped	SMALL	316	53	{} skipped
+clash_replaced	SMALL	316	53	{} replaced
+clash_renamed	SMALL	316	53	{} renamed
+log_extract_done	SMALL	316	53	EXTRACT {name} {size}
+log_extract_cancelled	SMALL	316	53	EXTRACT {name}: cancelled, {files} file kept|EXTRACT {name}: cancelled, {files} files kept
+log_extract_failed	SMALL	316	53	EXTRACT {name}: {cause}
+log_extract_dictionary_too_large	SMALL	316	53	EXTRACT {name}: dictionary {dictionary} too big, repack at {advised} or ZIP
+log_extract_too_large	SMALL	316	53	EXTRACT {name}: too large to unpack here, repack as ZIP or 7z
+log_extract_unreadable	SMALL	316	53	EXTRACT {name}: archive not read
+log_convert_done	SMALL	316	53	CONVERT {name} {size}
+log_convert_cancelled	SMALL	316	53	CONVERT {name}: cancelled, nothing kept
+log_convert_failed	SMALL	316	53	CONVERT {name}: {cause}
+log_convert_unreadable	SMALL	316	53	CONVERT {name}: image not read
+log_install_queued	SMALL	316	53	QUEUE {name}
+log_links_queued	SMALL	316	53	QUEUE {name} and {more} more
+log_install_paused	SMALL	316	53	PAUSED {name} at {size}
+log_install_done	SMALL	316	53	INSTALL {name} {size}
+log_install_cancelled	SMALL	316	53	INSTALL {name} {size}: cancelled, nothing installed
+log_install_stale	SMALL	316	53	INSTALL {name} {size}: {cause}
+log_install_dsiware	SMALL	316	53	INSTALL {name}: HOME Menu DSiWare {installed} of {limit}
+log_install_dsiware_more	SMALL	316	53	INSTALL {more} more title: DSiWare {installed} of {limit}|INSTALL {more} more titles: DSiWare {installed} of {limit}
+log_install_needs_seed	SMALL	316	53	INSTALL {name}: needs a seed to start
+log_install_save_kept	SMALL	316	53	INSTALL {name}: save data kept
+log_install_save_restored	SMALL	316	53	INSTALL {name}: save backed up and restored
+log_install_save_backup_kept	SMALL	316	53	INSTALL {name}: save backup kept in {path}
+log_install_save_restore_failed	SMALL	316	53	INSTALL {name} save not restored, backup in {path}: {cause}
+log_install_save_size_changed	SMALL	316	53	INSTALL {name}: save size changed, backup in {path}
+log_install_save_missing	SMALL	316	53	INSTALL {name}: new package has no save, backup in {path}
+log_install_failed	SMALL	316	53	INSTALL {name} {size}: {cause}
+log_install_refused	SMALL	316	53	INSTALL {name}: {cause}
+log_install_already_queued	SMALL	316	53	QUEUE {name}: queued already
+log_queue_cleared	SMALL	316	53	CLEAR queue of {count} leftover|CLEAR queue of {count} leftovers
+log_homebrew_placed	SMALL	316	53	PLACE {path}
+log_homebrew_updated	SMALL	316	53	Check homebrew {apps} app, table updated|Check homebrew {apps} apps, table updated
+log_homebrew_unchanged	SMALL	316	53	Check homebrew {apps} app, no change|Check homebrew {apps} apps, no change
+log_homebrew_imported	SMALL	316	53	Check homebrew {apps} app, table from card|Check homebrew {apps} apps, table from card
+log_homebrew_check_failed	SMALL	316	53	Check homebrew: {cause}
+log_app_available	SMALL	316	53	Check KGB update: {version} available
+log_app_current	SMALL	316	53	Check KGB update: {version} is the newest
+log_app_check_failed	SMALL	316	53	Check KGB update: {cause}
+log_update_ready	SMALL	316	53	GET KGB {version} {size}, ready to install
+log_update_download_failed	SMALL	316	53	GET KGB {version}: {cause}
+log_update_download_cancelled	SMALL	316	53	GET KGB {version}: cancelled, nothing kept
+log_title_uninstalled	SMALL	316	53	UNINSTALL {title}
+log_title_uninstall_failed	SMALL	316	53	UNINSTALL {title}: {cause}
+log_title_uninstall_cancelled	SMALL	316	53	UNINSTALL {title}: cancelled, {removed} of {parts} part removed|UNINSTALL {title}: cancelled, {removed} of {parts} parts removed
+log_title_uninstall_stale	SMALL	316	53	UNINSTALL {title}: {cause}
+log_title_launched	SMALL	316	53	LAUNCH {title}
+log_homebrew_launched	SMALL	316	53	LAUNCH {path}
+log_homebrew_launch_failed	SMALL	316	53	LAUNCH {path}: {cause}
+log_homebrew_launch_broken	SMALL	316	53	LAUNCH {path}: {code}
+log_homebrew_launch_cut	SMALL	316	53	LAUNCH {path}: {code}, has {have} of {need}
+log_save_backed_up	SMALL	316	53	BACKUP {title} {size}
+log_save_backup_failed	SMALL	316	53	BACKUP {title}: {cause}
+log_save_backup_cancelled	SMALL	316	53	BACKUP {title}: cancelled, nothing kept
+log_save_restored	SMALL	316	53	RESTORE {title} from {backup}
+log_save_restore_failed	SMALL	316	53	RESTORE {title}: {cause}
+log_save_restore_cancelled	SMALL	316	53	RESTORE {title}: cancelled
+log_title_exported	SMALL	316	53	EXPORT {title} {size}
+log_title_export_failed	SMALL	316	53	EXPORT {title}: {cause}
+log_title_export_cancelled	SMALL	316	53	EXPORT {title}: cancelled, nothing written
+log_save_put_back	SMALL	316	53	RESTORE {title}: old save put back
+log_save_put_back_failed	SMALL	316	53	RESTORE {title} not put back, old save in {path}: {cause}
+log_secure_value_deleted	SMALL	316	53	DELETE secure value of {title}
+log_reboot_requested	SMALL	316	53	REBOOT requested
+log_power_off_requested	SMALL	316	53	POWER OFF requested
+log_power_refused	SMALL	316	53	POWER request: {cause}
+log_pending_titles_removed	SMALL	316	53	REMOVE pending titles
+log_pending_titles_failed	SMALL	316	53	REMOVE pending titles: {cause}
+log_old_tickets_removed	SMALL	316	53	REMOVE {count} old KGB ticket|REMOVE {count} old KGB tickets
+log_old_tickets_failed	SMALL	316	53	REMOVE old KGB tickets: {cause}
+log_tickets_listed_failed	SMALL	316	53	LIST unused tickets: {cause}
+log_tickets_removed	SMALL	316	53	REMOVE {count} unused ticket|REMOVE {count} unused tickets
+log_tickets_not_removed	SMALL	316	53	REMOVE unused tickets: {cause}
+log_ticket_remove_failed	SMALL	316	53	REMOVE ticket {title}: {cause}
+log_tickets_kept_unreadable	SMALL	316	53	KEEP {count} ticket not readable whole|KEEP {count} tickets not readable whole
+log_tickets_kept_in_use	SMALL	316	53	KEEP {count} ticket in use now|KEEP {count} tickets in use now
+log_tickets_kept_later	SMALL	316	53	KEEP {count} ticket for a later sweep|KEEP {count} tickets for a later sweep
+log_tickets_remove_cancelled	SMALL	316	53	REMOVE unused tickets: cancelled, {removed} of {count} ticket removed|REMOVE unused tickets: cancelled, {removed} of {count} tickets removed
+log_mods_listed_failed	SMALL	316	53	LIST mods folders: {cause}
+log_title_names_unavailable	SMALL	316	53	READ title names: {cause}
+log_title_list_not_kept	SMALL	316	53	SAVE title list: {cause}
+log_done_list_not_kept	SMALL	316	53	SAVE Done list: {cause}
+log_done_list_not_read	SMALL	316	53	READ Done list, started empty: {cause}
+log_title_scan_stats	SMALL	316	53	STAT titles {stats}
+log_ticket_stats	SMALL	316	53	STAT ticket {title}: record {stored}, list {listed}, AM {reported}, export same {same}
+log_pending_stats	SMALL	316	53	STAT pending installs: SD {sd}, NAND {nand}
+log_forwarder_path_ignored	SMALL	316	53	READ {title} game path: {cause}
+log_app_updated	SMALL	316	53	UPDATE KGB from {from} to {to}
+log_update_restarting	SMALL	316	53	RESTART for the installed update
+log_closing_for_action	SMALL	316	53	CLOSE for the requested action
+log_restart_waits_for_lid	SMALL	316	53	RESTART waits for the lid to open
+log_restart_waits_for_work	SMALL	316	53	RESTART waits for running work to end
+log_launch_waits_for_lid	SMALL	316	53	LAUNCH waits for the lid to open
+log_launch_waits_for_work	SMALL	316	53	LAUNCH waits for running work to end
+log_screens_on_failed	SMALL	316	53	TURN screens on: {cause}
+log_screens_off_failed	SMALL	316	53	TURN screens off: {cause}
+log_screens_off_after	SMALL	316	53	Info: screens turn off after {after} if no key pressed
+log_service_unavailable	SMALL	316	53	OPEN {service}: {cause}
+service_graphics	SMALL	316	53	graphics
+service_sd_card	SMALL	316	53	SD card
+service_input	SMALL	316	53	input
+service_applet	SMALL	316	53	applet
+service_network	SMALL	316	53	network
+service_console_model	SMALL	316	53	console model
+service_console_settings	SMALL	316	53	console settings
+service_title_manager	SMALL	316	53	title manager
+service_title_database	SMALL	316	53	title database
+service_battery_status	SMALL	316	53	battery status
+service_wifi_status	SMALL	316	53	Wi-Fi status
+service_wifi_lock	SMALL	316	53	Wi-Fi lock
+service_battery_level	SMALL	316	53	battery level
+service_random_numbers	SMALL	316	53	random numbers
+service_socket_poller	SMALL	316	53	socket poller
+service_game_card	SMALL	316	53	game card
+service_title_list	SMALL	316	53	title list
+log_random_failed	SMALL	316	53	READ random numbers: {cause}
+log_led_failed	SMALL	316	53	SET notification LED: {cause}
+log_pins_not_made	SMALL	316	53	MAKE PINs: {cause}
+log_tickets_unread	SMALL	316	53	READ ticket details: {stored}; {exported}
+log_autostart_off	SMALL	316	53	START waits: press A
+log_listening	SMALL	316	53	LISTEN on port {port}
+log_sign_in_hint	SMALL	316	53	Info: PIN enabled for web access, a new one every 30 s
+log_app_password_hint	SMALL	316	53	Info: app password enabled for other apps
+log_apps_need_password	SMALL	316	53	Info: other apps now need an app password from {page_settings}
+log_server_stopped	SMALL	316	53	STOP server: {why}
+log_start_failed	SMALL	316	53	START server: {cause}
+log_settings_not_saved	SMALL	316	53	SAVE settings: {cause}
+log_settings_not_read	SMALL	316	53	READ settings, file kept: {cause}
+log_autorun_restored	SMALL	316	53	RESTORE TWiLight Menu++ AUTORUNGAME = {value}
+log_autorun_not_restored	SMALL	316	53	RESTORE TWiLight Menu++ AUTORUNGAME: {cause}
+log_ds_codes_removed	SMALL	316	53	REMOVE {path}
+log_play_record_not_read	SMALL	316	53	READ play record: {cause}
+log_play_record_not_kept	SMALL	316	53	SAVE play record: {cause}
+log_socket_verdict_not_saved	SMALL	316	53	SAVE socket verdict: {cause}
+log_qr_needs_server	SMALL	316	53	SHOW QR code: server stopped
+log_qr_no_random	SMALL	316	53	SHOW QR code: no random bytes
+log_folder_missing	SMALL	316	53	OPEN {path}: no such folder
+log_folder_made	SMALL	316	53	MKDIR {path}
+log_file_made	SMALL	316	53	CREATE {path}
+log_file_saved	SMALL	316	53	SAVE {path}
+log_save_failed	SMALL	316	53	SAVE {path}: {cause}
+log_renamed	SMALL	316	53	RENAME {path}
+log_mkdir_failed	SMALL	316	53	MKDIR {path}: {cause}
+log_rename_failed	SMALL	316	53	RENAME {path}: {cause}
+log_view_failed	SMALL	316	53	VIEW {name}: {cause}
+log_date_failed	SMALL	316	53	DATE {path}: {cause}
+log_worker_not_started	SMALL	316	53	START {worker}: {cause}
+log_job_not_started	SMALL	316	53	START {job}: {cause}
+log_log_saved	SMALL	316	53	SAVE log {path}
+log_log_not_saved	SMALL	316	53	SAVE log: {cause}
+log_screenshot_saved	SMALL	316	53	SAVE screenshot {paths} in {took} s
+log_screenshot_not_saved	SMALL	316	53	SAVE screenshot: {cause}
+log_scan_failed	SMALL	316	53	READ QR code: {cause}
+log_wifi_connected	SMALL	316	53	WIFI {network} connected
+log_wifi_connected_unnamed	SMALL	316	53	WIFI connected
+log_wifi_lost	SMALL	316	53	WIFI {network} lost
+log_wifi_lost_unnamed	SMALL	316	53	WIFI lost
+log_network_changed	SMALL	316	53	WIFI changed to {network}
+log_wifi_signal_low	SMALL	316	53	WIFI {network} signal low
+log_wifi_signal_low_unnamed	SMALL	316	53	WIFI signal low
+log_debug_stated	SMALL	316	53	Info: debug options are enabled
+log_nand_access_stated	SMALL	316	53	Info: NAND access is enabled
+log_debug_on	SMALL	316	53	Debug options enabled
+log_debug_off	SMALL	316	53	Debug options disabled
+log_nand_access_on	SMALL	316	53	NAND access enabled
+log_nand_access_off	SMALL	316	53	NAND access disabled
+log_nand_pin	SMALL	316	53	Info: NAND PIN: {pin}
+log_nand_open_failed	SMALL	316	53	OPEN {storage}: {cause}
+log_nand_change_refused	SMALL	316	53	CHANGE {change}: NAND access off
+title_show_in_files	BODY	240	34	Show in {tab_files}
+title_game_file	BODY	240	34	Game file
+title_properties	BODY	240	34	Details
+title_launch	BODY	240	34	Launch
+title_launch_retroarch	BODY	240	34	Launch RetroArch
+title_launch_no_app	SMALL	170	28	not a launchable title
+title_launch_running	SMALL	170	28	already running
+title_launch_no_file	SMALL	170	28	game file missing
+title_export	BODY	240	34	Export
+title_uninstall	BODY	240	34	Uninstall
+title_delete	BODY	240	34	Delete
+title_install	BODY	240	34	Install
+title_save_cci	BODY	240	34	Save as CCI
+title_convert_cia	BODY	240	34	Convert to CIA
+title_tickets	BODY	240	34	Tickets
+title_save_data	BODY	240	34	Save data
+head_save_data	SMALL	150	25	Save data
+head_backups	SMALL	150	25	Backups
+save_back_up	BODY	240	34	Back up
+save_restore	BODY	240	34	Restore
+prompt_restore_title	TITLE	260	29	Restore save data?
+prompt_restore_replaces	BODY	260	37	The current save is replaced.
+prompt_restore_kept	BODY	260	37	It is backed up first.
+fact_backup	SMALL	133	22	Backup
+button_restore	BOLD	98	13	Restore
+tickets	SMALL	120	20	{} ticket|{} tickets
+empty_no_tickets	BODY	384	55	No tickets
+empty_loading	BODY	384	55	Loading
+ticket_base	BODY	240	34	Base
+ticket_update	BODY	240	34	Update
+ticket_dlc	BODY	240	34	DLC
+head_tickets	TITLE	200	22	Tickets
+console_matches	SMALL	72	12	Matches
+console_no_match	SMALL	72	12	No match
+console_unrestricted	SMALL	72	12	Unrestricted
+fact_title_id	SMALL	133	22	Title ID
+fact_ticket_id	SMALL	64	10	Ticket ID
+fact_issued_for	SMALL	64	10	Issued for
+fact_size	SMALL	133	22	Size
+fact_processor	SMALL	124	20	Processor
+fact_exception	SMALL	124	20	Exception
+fact_process	SMALL	124	20	Process
+fact_code_dump	SMALL	124	20	Code dump
+fact_stack_dump	SMALL	124	20	Stack dump
+dump_arm9	BOLD	226	31	Arm9
+dump_arm11	BOLD	226	31	Arm11, core {}
+dump_fiq	BOLD	226	31	FIQ
+dump_undefined_instruction	BOLD	226	31	Undefined instruction
+dump_prefetch_abort	BOLD	226	31	Prefetch abort
+dump_data_abort	BOLD	226	31	Data abort
+dump_kernel_panic	BOLD	226	31	Prefetch abort (kernel panic)
+dump_svc_break	BOLD	226	31	Prefetch abort (svcBreak)
+dump_other	BOLD	226	31	Type {}
+fact_launch_limit	SMALL	64	10	Launch limit
+fact_console	SMALL	64	10	Console
+fact_issuer	SMALL	64	10	Issuer
+fact_account	SMALL	64	10	Account
+fact_covers	SMALL	64	10	Covers
+value_no_limit	LABEL	108	17	None
+value_launches	LABEL	108	17	{} launch|{} launches
+value_retail	LABEL	69	11	Retail
+value_other	LABEL	69	11	Other
+value_all_content	LABEL	64	10	All content
+value_items_of	LABEL	64	10	{part} of {total}
+fact_play_time	SMALL	60	10	Play time
+fact_screen_time	SMALL	64	10	Screen time
+fact_launches	SMALL	60	10	Launches
+fact_last	SMALL	60	10	Last
+fact_first	SMALL	60	10	First
+played_hours	LABEL	80	13	{hours}h {minutes}m
+played_minutes	LABEL	80	13	{}m
+ticket_position	SMALL	120	20	{place} of {count}
+hint_choose	SMALL	100	16	Choose
+hint_back	SMALL	100	16	Back
+hint_press	SMALL	100	16	Press
+hint_sequence	SMALL	100	16	Sequence
+control_change	SMALL	56	9	Change
+control_undo_changes	BOLD	122	16	Undo changes
+head_settings	TITLE	140	15	{page_settings}
+setting_group_access	SMALL	356	60	Access
+setting_group_server	SMALL	356	60	Server
+setting_group_restart	SMALL	356	60	Require server restart
+setting_group_console	SMALL	356	60	Console
+setting_group_display	SMALL	356	60	Display
+setting_pin	BODY	110	15	PIN
+setting_pin_note	SMALL	1424	241	When PIN is on, the served web page asks for the PIN shown on the {tab_home} tab. It changes every 30 seconds; a browser that signed in stays signed in. Without a PIN anyone who is connected to the same Wi-Fi network can control your console.
+setting_qr_life	BODY	170	24	QR code access
+setting_qr_life_note	SMALL	480	81	QR code access lets access the served web page without a PIN. Set validity period.
+setting_sign_out_all	BODY	240	34	Sign out all browsers
+setting_sign_out_all_note	SMALL	1424	241	Signs out every browser that signed in with the PIN or a QR code; each must enter the PIN again. Apps that use the app password stay signed in.
+value_signed_in	BOLD	170	23	{} signed in
+setting_app_password	BODY	240	34	App password
+setting_new_app_password	BODY	240	34	New app password
+setting_app_password_note	SMALL	1424	241	App password lets other apps sign in, such as a mounted network drive, a script or a sync app: any user name, the app password as password. It stays the same until you make a new one.
+setting_auto_start	BODY	170	24	Auto-start server
+setting_auto_start_note	SMALL	1068	180	Start serving the web page when the app is started. The server can be turned on and off on the {tab_home} tab.
+setting_web_page	BODY	110	15	Web page
+setting_web_page_note	SMALL	1068	180	Serves the web page for browsers. When off, the server still shares files as a network drive.
+setting_port	BODY	110	15	Port
+setting_port_note	SMALL	1424	241	Specifies the port to access the served web page. Value 80 allows entering only the IP address or domain without specifying a port (80 is the default port for HTTP).
+setting_bonjour	BODY	110	15	Bonjour
+setting_bonjour_note	SMALL	1424	241	Allows access to the served web page by a .local domain name. When disabled, the served web page can only be accessed with the IP address of the console.
+setting_lid_closed	BODY	110	15	Lid closed
+setting_lid_closed_note	SMALL	1068	180	Allows the app to continue serving the web page even when the lid is closed.
+setting_date	BODY	110	15	Date format
+setting_time	BODY	110	15	Time format
+setting_theme	BODY	110	15	Theme
+setting_theme_note	SMALL	712	120	This is the theme of the application UI you see on the console.
+setting_language	BODY	110	15	Language
+setting_language_note	SMALL	1068	180	This is the language of the application UI on the console and of the messages shown on the served web page.
+language_name	BOLD	170	23	English
+language_plural	-	-	-	one_other
+number_decimal_mark	SMALL	6	1	.
+number_group_mark	SMALL	6	1	,
+setting_number_format	BODY	170	24	Number format
+setting_number_format_note	SMALL	1068	180	Sets how numbers, sizes and speeds are written, for example 1,234.5 or 1.234,5.
+value_by_language	BOLD	170	23	By language
+setting_list_by_language	BODY	240	34	By language
+value_none	BOLD	170	23	None
+month_jan	BOLD	40	5	Jan
+month_feb	BOLD	40	5	Feb
+month_mar	BOLD	40	5	Mar
+month_apr	BOLD	40	5	Apr
+month_may	BOLD	40	5	May
+month_jun	BOLD	40	5	Jun
+month_jul	BOLD	40	5	Jul
+month_aug	BOLD	40	5	Aug
+month_sep	BOLD	40	5	Sep
+month_oct	BOLD	40	5	Oct
+month_nov	BOLD	40	5	Nov
+month_dec	BOLD	40	5	Dec
+time_am	BOLD	40	5	{time} AM
+time_pm	BOLD	40	5	{time} PM
+time_moment	BOLD	40	5	{date}, {time}
+time_moment_tight	BOLD	40	5	{date} {time}
+setting_preview_keep_serving	BIG	356	26	Keep serving
+setting_long_keep_serving	BODY	560	80	Keep serving the web page when the lid is closed
+setting_preview_sleep	BIG	356	26	Sleep
+value_keep_serving	BOLD	170	23	keep serving
+value_sleep	BOLD	170	23	sleep
+setting_screens_off	BODY	110	15	Screens off after
+setting_screens_off_note	SMALL	1068	180	The app will automatically turn off both screens after the specified time. Helps to save battery charge.
+setting_preview_never	BIG	356	26	Never
+setting_preview_one_minute	BIG	356	26	1 minute
+setting_preview_five_minutes	BIG	356	26	5 minutes
+setting_preview_fifteen_minutes	BIG	356	26	15 minutes
+setting_preview_minutes	BIG	356	26	{} minute|{} minutes
+value_screens_never	BOLD	170	23	never
+value_one_minute	BOLD	170	23	1 min
+value_five_minutes	BOLD	170	23	5 min
+value_fifteen_minutes	BOLD	170	23	15 min
+setting_touch_delay	BODY	110	15	Debounce delay
+setting_touch_delay_note	SMALL	1068	180	Debounce delay helps to use the touchscreen by merging multiple touches into one if the delay between them is shorter than the specified time.
+setting_job_led	BODY	170	24	LED when work ends
+setting_job_led_note	SMALL	1068	180	Blinks green when all background activity items ended successfully, and amber if at least one item failed. A press or touch puts it out.
+setting_editor_keys	BODY	170	24	Editor keys
+setting_editor_keys_note	SMALL	1068	180	Standard types with the keys on the touch screen. Vim adds modes and commands and is experimental. A change applies the next time a file opens in the editor.
+value_standard	BOLD	170	23	Standard
+value_vim	BOLD	170	23	Vim
+setting_tab_animation	BODY	110	15	Tab animation
+setting_tab_animation_note	SMALL	712	120	Animated smooth switch between different tabs.
+setting_status_marks	BODY	170	24	CPU and RAM in status row
+setting_status_marks_note	SMALL	1068	180	Shows estimated processor use and total RAM use in the top status row, in place of the date. Processor use is the busiest core the app can measure; the system core is not included.
+value_dark	BOLD	170	23	Dark
+value_light	BOLD	170	23	Light
+value_gruvbox	BOLD	170	23	Gruvbox
+value_catppuccin	BOLD	170	23	Catppuccin
+value_winamp	BOLD	170	23	Winamp
+value_contrast	BOLD	170	23	Contrast
+value_balatro	BOLD	170	23	Balatro
+setting_web_theme	BODY	110	15	Web theme
+setting_web_theme_note	SMALL	1068	180	This is the theme of the application UI you see on the served web page (usually from mobile or a desktop).
+value_follow_browser	BOLD	170	23	Follow browser
+setting_group_system	SMALL	356	60	System
+setting_app_check	BODY	170	24	KGB updates
+setting_app_check_note	SMALL	712	120	Looks for a newer KGB each time the app is launched. A download asks before it installs, unless set to install.
+setting_list_at_start	BODY	170	24	Check homebrew at start
+setting_list_at_start_note	SMALL	712	120	Looks for newer versions of the homebrew apps on the SD card each time the app is launched. Shown on the {tab_titles} tab.
+setting_never	SMALL	300	50	never
+setting_preview_off	BIG	356	26	Off
+value_download	BOLD	170	23	download
+value_install	BOLD	170	23	install
+setting_preview_download	BIG	356	26	Download
+setting_preview_install	BIG	356	26	Download and install
+setting_list_no_updates	BODY	240	34	No automatic updates
+setting_list_downloads	BODY	240	34	Automatic downloads
+setting_list_installs	BODY	240	34	Automatic downloads and install
+setting_long_downloads	BODY	560	80	Automatic downloads when app is launched
+setting_long_installs	BODY	560	80	Automatic downloads and install when app is launched
+setting_undo_space	BODY	170	24	Undo space
+log_undo_index_rebuilt	SMALL	316	53	READ undo index: rebuilt with {entries} entry|READ undo index: rebuilt with {entries} entries
+log_undo_save_failed	SMALL	316	53	SAVE undo index: {cause}
+log_undo_dropped	SMALL	316	53	CLEAR {count} oldest undo entry {size}|CLEAR {count} oldest undo entries {size}
+log_undo_swept	SMALL	316	53	CLEAR {count} unlisted item from the undo space|CLEAR {count} unlisted items from the undo space
+log_undo_unreadable	SMALL	316	53	CLEAR {count} unreadable undo entry {size}|CLEAR {count} unreadable undo entries {size}
+log_undo_unreadable_kept	SMALL	316	53	KEEP {count} unreadable undo entry with ticket copies|KEEP {count} unreadable undo entries with ticket copies
+log_undo_adopted	SMALL	316	53	KEEP {count} unlisted undo entry|KEEP {count} unlisted undo entries
+log_undo_forgotten	SMALL	316	53	DELETE {what} from the undo space
+log_undo_forget_failed	SMALL	316	53	DELETE {what} from the undo space: {cause}
+log_undo_restored	SMALL	316	53	UNDO {what}
+log_undo_beside	SMALL	316	53	UNDO {path} as {name}
+log_undo_item_failed	SMALL	316	53	UNDO {name}: {cause}
+log_undo_failed	SMALL	316	53	UNDO {what}: {cause}
+log_undo_nothing	SMALL	316	53	UNDO {path}: nothing to undo
+log_undo_not_kept	SMALL	316	53	KEEP {what} for undo: {cause}
+error_undo_private	SMALL	316	53	kept for undo only
+error_undo_holds_tickets	SMALL	316	53	holds copies of deleted tickets
+error_undo_gone	SMALL	316	53	no longer in the undo space
+error_invalid_undo_id	SMALL	316	53	invalid undo id
+fix_use_undo	SMALL	316	53	restore it or delete it forever
+job_rename	TITLE	260	29	Rename {}
+job_undo	TITLE	260	29	Undo {}
+job_clear	TITLE	260	29	Clear {}
+job_backup	TITLE	260	29	Back up {}
+job_restore	TITLE	260	29	Restore {}
+job_export	TITLE	260	29	Export {}
+job_undo_space	TITLE	260	29	undo space
+job_unused_tickets	TITLE	260	29	unused tickets
+job_unused_mods	TITLE	260	29	unused mods
+action_undo	BOLD	140	19	Undo
+action_forget	BODY	140	20	Delete forever
+fact_undo	SMALL	60	10	Undo
+job_undoable	SMALL	110	18	can be undone
+setup_undo_card	BODY	840	120	Your total SD card size is {total}, there is {free} free space on it. Recommended cache size - {size}.
+setup_head	TITLE	140	15	Setup
+setup_greeting	TITLE	356	40	Hello! Let's configure the app first
+setup_keep	BOLD	270	37	Keep
+setup_agree	BOLD	270	37	Agree
+setup_off	BOLD	270	37	Off
+setup_sleep	BOLD	270	37	Change to sleep mode
+setup_sleep_detail	SMALL	280	47	Server will turn off when the lid closes
+setup_updates_title	BOLD	712	98	How should KGB update itself?
+setup_updates_what	BODY	712	102	KGB looks for its own new versions on GitHub.
+setup_updates_waits	BODY	712	102	A downloaded update waits in {tab_system} until you install it.
+setup_updates_restarts	BODY	712	102	Installing an update restarts KGB.
+setup_updates_off	BOLD	270	37	No automatic updates
+setup_updates_download	BOLD	270	37	Automatic downloads
+setup_updates_install	BOLD	270	37	Automatic downloads and install
+setup_undo_title	BOLD	712	98	Reserve space on SD card for app cache for undo feature?
+setup_undo_what	BODY	1068	153	Deleted and replaced files are kept there, so a file action can be undone. Renames and moves can be undone too.
+setup_undo_scope	BODY	356	51	Only for changes made in KGB or on its web page.
+setup_undo_full	BODY	356	51	When it is full, the oldest files are removed.
+setup_undo_large	BODY	356	51	Files larger than cache size are not cached.
+setup_lid_serve_title	BOLD	712	98	Keep serving the web page when the lid is closed?
+setup_lid_serve_what	BODY	712	102	When the lid is closed, the screens turn off to save battery, and the server continues to run.
+setting_home_log	BODY	170	24	{tab_home} log level
+setting_system_log	BODY	170	24	{tab_system} log level
+setting_preview_key	BIG	356	26	Key
+setting_preview_normal	BIG	356	26	Normal
+setting_preview_verbose	BIG	356	26	Verbose
+value_key	BOLD	170	23	key
+value_normal	BOLD	170	23	normal
+value_verbose	BOLD	170	23	verbose
+setting_group_screenshots	SMALL	356	60	Screenshot options
+setting_screenshots	BODY	170	24	Screenshots
+setting_screenshots_note	SMALL	1068	180	Saves both screens in one picture, or the top and the bottom screen as separate files.
+setting_screenshot_keys	BODY	170	24	Screenshot keys
+setting_screenshot_keys_note	SMALL	712	120	The buttons that take a screenshot when pressed together.
+value_x_and_y	BOLD	170	23	X + Y
+value_zl_and_zr	BOLD	170	23	ZL + ZR
+setting_new_3ds	SMALL	300	50	New 3DS
+setting_folder	BODY	170	24	Screenshots folder
+setting_preview_both_in_one	BIG	356	26	Both screens in one file
+setting_preview_top_and_bottom_apart	BIG	356	26	Top and bottom separate files
+value_both_in_one	BOLD	170	23	in one file
+value_apart	BOLD	170	23	separate files
+control_scroll	SMALL	56	9	Scroll
+control_page	FINE	56	10	Page
+control_screens_off	FINE	56	10	Screens off
+control_close	FINE	56	10	Close
+control_open	FINE	56	10	Open
+control_remove	FINE	56	10	Remove
+control_reboot	FINE	56	10	Reboot
+control_power_off	FINE	56	10	Power off
+control_cancel	FINE	56	10	Cancel
+control_when_done	FINE	56	10	When done
+control_ok	FINE	56	10	OK
+control_choose	FINE	56	10	Choose
+control_use_folder	FINE	56	10	Use folder
+control_new_folder	FINE	56	10	New folder
+control_enable	SMALL	56	9	Enable
+control_continue	SMALL	56	9	Continue
+control_background	SMALL	64	10	Background
+fact_uptime	SMALL	60	10	Uptime
+fact_received	SMALL	36	6	Rcvd
+fact_sent	SMALL	36	6	Sent
+fact_sd_free	SMALL	42	7	SD free
+home_not_serving	BIG	250	18	Standing by
+home_bonjour_starting	BODY	200	28	Bonjour starting
+home_bonjour_off	BODY	200	28	Bonjour off
+home_port	SMALL	80	13	Port {}
+home_web_page	SMALL	80	13	web page
+home_bonjour	SMALL	70	11	Bonjour
+note_stopped	SMALL	237	40	stopped
+note_serving	SMALL	237	40	serving
+note_port_busy	SMALL	237	40	port {} busy
+note_start_failed	SMALL	237	40	start failed: {}
+note_exit	SMALL	237	40	exit
+note_waiting_for_wifi	SMALL	237	40	waiting for Wi-Fi
+note_restarting	SMALL	237	40	restarting
+note_settings_changed	SMALL	237	40	settings changed
+note_woke_from_sleep	SMALL	237	40	woke from sleep
+note_socket_size_changed	SMALL	237	40	socket size changed
+note_no_random	SMALL	237	40	start refused: no random numbers
+boot_starting	BIG	250	18	Starting
+update_title	TITLE	260	29	Updating KGB
+update_installing	BODY	260	37	Installing
+update_receiving	BODY	260	37	Receiving
+update_finishing	BODY	260	37	Finishing
+update_restarting	BODY	260	37	Restarting
+update_back_soon	BODY	260	37	Back in a few seconds
+update_starting	BODY	260	37	Starting
+update_done_title	TITLE	260	29	Updated to {}
+update_earlier_version	BODY	120	17	an earlier version
+menu_release_notes	BODY	240	34	Release notes
+control_reader	BOLD	122	16	Reader
+reader_cut	SMALL	280	47	Only the first {} is shown.
+pool_used	SMALL	120	20	{used} / {total} MB
+power_charging	SMALL	120	20	{}% +
+power_heat	SMALL	120	20	{charge} · {heat} °C
+gauge_battery	SMALL	80	13	Battery
+head_system	TITLE	140	15	{tab_system}
+head_debug	TITLE	140	15	Debug
+menu_install_update	BODY	240	34	Install update
+menu_settings	BODY	240	34	{page_settings}
+menu_log	BODY	240	34	Log
+menu_pending	BODY	240	34	Pending titles
+menu_unused_tickets	BODY	240	34	Unused tickets
+menu_unused_mods	BODY	240	34	Unused mods
+head_unused_tickets	TITLE	200	22	Unused tickets
+head_unused_mods	TITLE	200	22	Unused mods
+group_other_tickets	FINE	200	36	Other tickets
+group_purchases	FINE	200	36	eShop purchases
+group_unreadable	FINE	200	36	Not readable, kept
+empty_no_unused_tickets	BODY	240	34	No unused tickets
+empty_no_sd_titles	BODY	240	34	This SD card lists no titles
+empty_no_unused_mods	BODY	240	34	No unused mods
+menu_reboot	BODY	240	34	Reboot
+menu_power_off	BODY	240	34	Power off
+menu_debug	BODY	240	34	Debug
+menu_log_lines	SMALL	120	20	{} line|{} lines
+debug_pacing	FINE	120	21	Pacing
+debug_resets	SMALL	170	28	Resets at restart
+gauge_model	SMALL	80	13	Model
+model_3ds	SMALL	100	16	3DS
+model_3ds_xl	SMALL	100	16	3DS XL
+model_new_3ds	SMALL	100	16	New 3DS
+model_2ds	SMALL	100	16	2DS
+model_new_3ds_xl	SMALL	100	16	New 3DS XL
+model_new_2ds_xl	SMALL	100	16	New 2DS XL
+gauge_system	SMALL	80	13	System
+gauge_address	SMALL	80	13	Address
+gauge_core	SMALL	80	13	Core {}
+gauge_ram	SMALL	80	13	RAM
+gauge_app_ram	SMALL	80	13	App RAM
+gauge_wifi	SMALL	80	13	Wi-Fi
+gauge_wifi_bars	LABEL	90	14	{network} · {bars} / 3
+gauge_receive	SMALL	80	13	Receiving
+gauge_send	SMALL	80	13	Sending
+gauge_devices	SMALL	80	13	Devices
+gauge_sd_card	SMALL	80	13	SD card
+gauge_nand	SMALL	80	13	NAND
+panel_console	SMALL	164	27	Console dossier
+panel_load	SMALL	164	27	Load
+panel_clock	SMALL	100	16	ARM11 · {} MHz
+panel_network	SMALL	164	27	Network
+panel_storage_power	SMALL	164	27	Storage and power
+debug_read_size	BODY	110	15	Read size
+debug_write_size	BODY	110	15	Write size
+debug_read_pause	BODY	110	15	Read pause
+debug_write_pause	BODY	110	15	Write pause
+debug_socket_buffer	BODY	110	15	Socket buffer
+unit_kib	BOLD	120	16	{} KiB
+unit_ms	BOLD	120	16	{} ms
+unit_seconds	BOLD	120	16	{} s
+unit_minutes	BOLD	120	16	{} min
+unit_mib	BOLD	120	16	{} MiB
+unit_mhz	BOLD	120	16	{} MHz
+unit_us	BOLD	120	16	{} µs
+unit_px	SMALL	36	6	{} px
+debug_default	BOLD	120	16	default
+option_default	SMALL	64	10	(default)
+debug_system	BOLD	120	16	System
+debug_unit_mbps	SMALL	50	8	MB/s
+debug_now	SMALL	100	16	Now
+debug_receive_buffer	SMALL	110	18	Receive buffer
+debug_send_buffer	SMALL	110	18	Send buffer
+debug_reads	SMALL	110	18	Reads
+debug_read_waits	SMALL	110	18	Read waits
+debug_writes	SMALL	110	18	Writes
+debug_write_waits	BODY	110	15	Write waits
+empty_no_activity	BODY	384	55	All quiet
+empty_no_titles	BODY	384	55	No titles
+empty_games_cut	BODY	384	55	Only the first {} games are listed
+job_cancelling	SMALL	110	18	Cancelling
+job_waiting	SMALL	110	18	Waiting
+job_queued	SMALL	110	18	Queued
+job_stalled	SMALL	110	18	Stalled
+job_reconnecting	SMALL	110	18	Reconnecting
+job_unfinished	SMALL	110	18	Unfinished
+job_send_again	SMALL	110	18	Resend link
+job_busy	SMALL	110	18	Busy
+when_done_title	TITLE	200	22	When Activities are done
+when_done_nothing	BODY	120	17	Nothing
+when_done_exit	BODY	120	17	Exit KGB
+when_done_restart	BODY	120	17	Restart
+when_done_power_off	BODY	120	17	Power off
+when_done_effect_nothing	BODY	360	51	Activities finish and KGB stays open.
+when_done_effect_exit	BODY	360	51	KGB will close when Activities are completed.
+when_done_effect_restart	BODY	360	51	Console will restart when Activities are completed.
+when_done_effect_power_off	BODY	360	51	Console will turn off when Activities are completed.
+when_done_note_exit	SMALL	120	20	Exit when done
+when_done_note_restart	SMALL	120	20	Restart when done
+when_done_note_power_off	SMALL	120	20	Power off when done
+when_done_restarting	BIG	360	27	Restarting in {} s
+when_done_powering_off	BIG	360	27	Powering off in {} s
+when_done_ended	BODY	360	51	All Activities are done
+when_done_planned_exit	BODY	336	48	Exit planned. See or cancel it in the {tab_activity} tab.
+when_done_planned_restart	BODY	336	48	Restart planned. See or cancel it in the {tab_activity} tab.
+when_done_planned_power_off	BODY	336	48	Power off planned. See or cancel it in the {tab_activity} tab.
+job_ok	SMALL	110	18	OK
+job_failed	SMALL	110	18	Fail
+job_warning	SMALL	110	18	Warning
+job_dsiware	SMALL	316	53	DSiWare {installed} of {limit}
+job_installed	TITLE	260	29	Installed {}
+job_installed_update	TITLE	260	29	Installed update {}
+job_installed_downgrade	TITLE	260	29	Installed downgrade {}
+job_version_change	TITLE	260	29	{from} → {to}
+job_on_nand	SMALL	110	18	{} on NAND
+job_save_kept	SMALL	110	18	save data kept
+job_save_restored	SMALL	110	18	save restored
+job_save_backup_kept	SMALL	110	18	backup kept
+job_cancelled	SMALL	110	18	Cancelled
+job_available	SMALL	110	18	{} available
+job_ready	SMALL	110	18	ready to install
+job_check	TITLE	260	29	Homebrew updates
+job_check_app	TITLE	260	29	KGB updates
+job_titles	TITLE	260	29	Installed titles
+job_copy	TITLE	260	29	Copy {}
+job_move	TITLE	260	29	Move {}
+job_delete	TITLE	260	29	Delete {}
+job_measure	TITLE	260	29	Measure {}
+job_extract	TITLE	260	29	Extract {}
+job_convert	TITLE	260	29	Convert {}
+job_speed_test	TITLE	260	29	Speed test
+job_percent_left	SMALL	110	18	{percent}% · {left}
+activity_total_rate	SMALL	130	22	{}/s in all
+position_of	SMALL	120	20	{place} of {count}
+action_cancel	BOLD	110	15	Cancel
+action_cancel_all	BOLD	110	15	Cancel all
+action_resume	BODY	140	20	Resume
+section_games	FINE	120	21	3DS games
+section_ds_games	FINE	120	21	DS games
+section_gba_games	FINE	120	21	GBA games
+section_retro_games	FINE	120	21	Retro games
+section_system	FINE	120	21	System
+section_homebrew	FINE	120	21	Homebrew
+section_active	FINE	120	21	Active
+section_queued	FINE	120	21	Queued
+section_done	FINE	120	21	Done
+form_app	TINY	26	5	APP
+form_file	TINY	26	5	3DSX
+form_firm	TINY	26	5	FIRM
+form_nds	TINY	26	5	NDS
+form_dsi	TINY	26	5	DSi
+form_gba	TINY	26	5	GBA
+form_nes	TINY	26	5	NES
+form_snes	TINY	26	5	SNES
+form_md	TINY	26	5	MD
+form_sms	TINY	26	5	SMS
+form_gg	TINY	26	5	GG
+form_sg	TINY	26	5	SG
+form_gb	TINY	26	5	GB
+form_gbc	TINY	26	5	GBC
+form_pce	TINY	26	5	PCE
+form_vb	TINY	26	5	VB
+form_ngp	TINY	26	5	NGP
+form_ws	TINY	26	5	WS
+form_a26	TINY	26	5	2600
+form_a78	TINY	26	5	7800
+form_min	TINY	26	5	MIN
+system_nes	SMALL	124	20	NES
+system_snes	SMALL	124	20	Super NES
+system_md	SMALL	124	20	Mega Drive
+system_sms	SMALL	124	20	Master System
+system_gg	SMALL	124	20	Game Gear
+system_sg	SMALL	124	20	SG-1000
+system_gb	SMALL	124	20	Game Boy
+system_gbc	SMALL	124	20	Game Boy Color
+system_pce	SMALL	124	20	PC Engine
+system_vb	SMALL	124	20	Virtual Boy
+system_ngp	SMALL	124	20	Neo Geo Pocket
+system_ws	SMALL	124	20	WonderSwan
+system_a26	SMALL	124	20	Atari 2600
+system_a78	SMALL	124	20	Atari 7800
+system_min	SMALL	124	20	Pokémon mini
+fact_save_data	SMALL	60	10	Save data
+fact_product	SMALL	60	10	Product
+fact_storage	SMALL	60	10	Storage
+fact_also	SMALL	60	10	Also
+fact_file	SMALL	60	10	File
+fact_save_file	SMALL	60	10	Save file
+fact_game_code	SMALL	60	10	Game code
+fact_internal_name	SMALL	110	18	Internal name
+fact_commit	SMALL	60	10	Commit
+fact_about	SMALL	60	10	About
+fact_checked	SMALL	60	10	Checked
+note_clock_ahead	SMALL	300	50	Recorded while the console clock was ahead
+release_installed	SMALL	50	8	Installed
+release_written	SMALL	50	8	Written
+release_code	SMALL	50	8	Code
+release_system	SMALL	50	8	System
+release_date	SMALL	50	8	Date
+release_latest	SMALL	50	8	Latest
+release_released	SMALL	50	8	Released
+card_form	SMALL	64	10	Form
+card_via	SMALL	64	10	Via
+card_runs	SMALL	64	10	Runs
+card_encryption	SMALL	64	10	Encryption
+form_title_sd	LABEL	72	11	Title, SD card
+form_title_nand	LABEL	72	11	Title, NAND
+form_named_file	LABEL	72	11	{} file
+via_hb_launcher	LABEL	74	12	HB Launcher
+via_luma	LABEL	74	12	Luma3DS
+via_ds_mode	LABEL	74	12	DS mode
+via_nds_bootstrap	LABEL	86	14	nds-bootstrap
+via_gba_mode	LABEL	74	12	GBA mode
+via_open_agb_firm	LABEL	86	14	open_agb_firm
+via_twl_menu	LABEL	74	12	TWLMenu++
+runs_native	LABEL	72	11	Native
+runs_emulated	LABEL	72	11	Emulated
+encryption_decrypted	LABEL	72	11	Decrypted
+encryption_encrypted	LABEL	72	11	Encrypted
+encryption_seed	LABEL	72	11	Needs a seed
+state_game_file_missing	SMALL	170	28	Game file missing
+value_nand	LABEL	60	9	NAND
+value_never	LABEL	60	9	never
+uninstall_base_with_saves	BODY	220	31	Base game (with saves)
+uninstall_dlc_of	BODY	220	31	DLC · {installed} of {total}
+uninstall_dlc_items	BODY	220	31	DLC · {}
+uninstall_mods	BODY	220	31	Mods folder
+uninstall_name_update	BODY	260	37	{} update
+uninstall_name_dlc	BODY	260	37	{} DLC
+uninstall_title	TITLE	260	29	Uninstall?
+uninstall_saves_removed	BODY	260	37	Save data will be removed
+uninstall_save_kept	BODY	260	37	Save data stays
+uninstall_expected_at	BODY	260	37	Expected at:
+uninstall_removed_on_purpose	BODY	520	74	Removed the game on purpose? Uninstall the icon.
+button_keep	BOLD	98	13	Keep
+button_keep_them	BOLD	98	13	Keep them
+button_select	BOLD	98	13	Select
+button_uninstall	BOLD	98	13	Uninstall
+count_items	SMALL	100	16	{} item|{} items
+count_files	SMALL	100	16	{} file|{} files
+count_folders	SMALL	100	16	{} folder|{} folders
+count_packages	SMALL	100	16	{} package|{} packages
+control_install	FINE	56	10	Install
+control_copy_to_3ds	FINE	56	10	To /3ds
+control_extract	FINE	56	10	Extract
+control_convert	FINE	56	10	To CIA
+control_view	FINE	56	10	View
+control_properties	FINE	50	9	Details
+type_folder	BOLD	130	18	Folder
+type_homebrew	BOLD	130	18	Homebrew
+type_cia_package	BOLD	130	18	CIA package
+type_archive	BOLD	130	18	{} archive
+type_picture	BOLD	130	18	{} picture
+type_file	BOLD	130	18	File
+type_extension_file	BOLD	130	18	{} file
+monitor_cpu	SMALL	164	27	CPU
+monitor_in	TINY	20	4	In
+monitor_out	TINY	20	4	Out
+panel_memory	SMALL	164	27	Memory
+panel_card_power	SMALL	164	27	Card and power
+area_application	SMALL	80	13	Application
+area_system	SMALL	80	13	System
+area_base	SMALL	80	13	Base
+gauge_card_busy	SMALL	80	13	Card busy
+monitor_socket_buffers	BODY	110	15	Socket buffers
+monitor_buffers	SMALL	170	28	{receive} / {send} KiB
+monitor_transfers	BODY	110	15	Transfers
+monitor_app_memory	BODY	110	15	App memory
+monitor_app_heap	BODY	110	15	App heap
+monitor_linear_heap	BODY	110	15	Linear heap
+monitor_arm11	BODY	110	15	ARM11
+monitor_arm9	BODY	110	15	ARM9
+monitor_arm7	BODY	110	15	ARM7
+monitor_cores	SMALL	80	13	{} core|{} cores
+monitor_arm11_value	SMALL	170	28	{} · {} MHz
+monitor_arm9_role	SMALL	170	28	Boot and storage
+monitor_arm7_role	SMALL	170	28	DS and GBA modes
+monitor_transfers_value	SMALL	170	28	{running} · {queued} queued
+debug_row_monitor	BODY	240	34	Monitor
+debug_row_diagnostics	BODY	240	34	Diagnostics
+debug_row_button_test	BODY	240	34	Button test
+debug_row_font_test	BODY	240	34	Font test
+head_monitor	TITLE	140	15	Monitor
+head_diagnostics	TITLE	140	15	Diagnostics
+head_font_test	TITLE	140	15	Font test
+control_hide_ids	BOLD	122	16	Hide IDs
+control_show_ids	BOLD	122	16	Show IDs
+fact_title	SMALL	110	18	Title
+fact_installed	SMALL	110	18	Installed
+fact_released	SMALL	110	18	Released
+fact_version	SMALL	110	18	Version
+fact_contains	SMALL	110	18	Contains
+fact_unpacked	SMALL	110	18	Unpacked
+fact_goes_to	SMALL	110	18	Goes to
+fact_resolution	SMALL	110	18	Resolution
+fact_free_after	SMALL	110	18	Free after
+fact_location	SMALL	110	18	Location
+fact_modified	SMALL	110	18	Modified
+fact_downloaded	SMALL	133	22	Downloaded
+fact_short_name	SMALL	124	20	Name
+fact_long_name	SMALL	124	20	Full name
+fact_publisher	SMALL	124	20	Publisher
+fact_type	SMALL	124	20	Type
+fact_tickets	SMALL	124	20	Tickets
+fact_mods	SMALL	124	20	Mods
+fact_region	SMALL	124	20	Region
+fact_ratings	SMALL	124	20	Ratings
+fact_flags	SMALL	124	20	Flags
+fact_eula	SMALL	124	20	EULA
+fact_streetpass	SMALL	124	20	StreetPass ID
+fact_matchmaker	SMALL	124	20	Matchmaker
+fact_contents	SMALL	124	20	Contents
+fact_manual	SMALL	124	20	Manual
+fact_download_play	SMALL	124	20	Download Play
+fact_extra_data	SMALL	124	20	Extra data
+fact_latest_update	SMALL	124	20	Latest update
+fact_latest_dlc	SMALL	124	20	Latest DLC
+fact_genre	SMALL	124	20	Genre
+fact_languages	SMALL	124	20	Languages
+fact_features	SMALL	124	20	Features
+fact_sold_as	SMALL	124	20	Sold as
+fact_system	SMALL	124	20	System
+group_title	FINE	200	36	Title
+group_package	FINE	200	36	Package
+group_play	FINE	200	36	Play
+group_store	FINE	200	36	Store data
+group_homebrew	FINE	200	36	Homebrew
+group_started	FINE	200	36	Started from KGB
+value_region_free	BOLD	170	23	Region free
+value_all_ages	BOLD	170	23	All ages
+value_pending	BOLD	170	23	Pending
+value_rating	BOLD	170	23	{board} {age}
+title_type_game	BOLD	170	23	3DS game
+title_type_dsiware	BOLD	170	23	DSiWare
+title_type_homebrew	BOLD	170	23	Homebrew
+title_type_system	BOLD	170	23	System
+title_type_game_card	BOLD	170	23	Game card
+title_type_virtual_console	BOLD	170	23	Virtual Console
+title_type_demo	BOLD	170	23	Demo
+title_type_update	BOLD	170	23	Update
+title_type_dlc	BOLD	170	23	DLC
+title_type_ds_game	BOLD	170	23	DS game
+title_type_gba_game	BOLD	170	23	GBA game
+title_type_retro_game	BOLD	170	23	Retro game
+flag_home_menu	BOLD	170	23	HOME Menu
+flag_auto_boot	BOLD	170	23	Auto-boot
+flag_3d	BOLD	170	23	3D
+flag_eula	BOLD	170	23	EULA
+flag_autosave	BOLD	170	23	Autosave
+flag_extended_banner	BOLD	170	23	Extended banner
+flag_ratings_required	BOLD	170	23	Ratings required
+flag_save_data	BOLD	170	23	Save data
+flag_usage_record	BOLD	170	23	Usage record
+flag_no_save_backups	BOLD	170	23	Save backups off
+flag_new_3ds	BOLD	170	23	New 3DS only
+genre_action	SMALL	170	28	Action
+genre_adventure	SMALL	170	28	Adventure
+genre_arcade	SMALL	170	28	Arcade
+genre_board	SMALL	170	28	Board game
+genre_communication	SMALL	170	28	Communication
+genre_education	SMALL	170	28	Education
+genre_fighting	SMALL	170	28	Fighting
+genre_lifestyle	SMALL	170	28	Lifestyle
+genre_multiplayer	SMALL	170	28	Multiplayer
+genre_music	SMALL	170	28	Music
+genre_party	SMALL	170	28	Party
+genre_platformer	SMALL	170	28	Platformer
+genre_puzzle	SMALL	170	28	Puzzle
+genre_racing	SMALL	170	28	Racing
+genre_role_playing	SMALL	170	28	Role-playing
+genre_shooter	SMALL	170	28	Shooter
+genre_simulation	SMALL	170	28	Simulation
+genre_sports	SMALL	170	28	Sports
+genre_strategy	SMALL	170	28	Strategy
+genre_training	SMALL	170	28	Training
+genre_utility	SMALL	170	28	Utility
+feature_online	BOLD	170	23	Online play
+feature_online_only	BOLD	170	23	Online only
+feature_local	BOLD	170	23	Local play
+feature_download_play	BOLD	170	23	Download Play
+feature_street_pass	BOLD	170	23	StreetPass
+feature_spot_pass	BOLD	170	23	SpotPass
+feature_nintendo_network	BOLD	170	23	Nintendo Network
+feature_mii	BOLD	170	23	Mii
+feature_amiibo	BOLD	170	23	amiibo
+feature_new_3ds	BOLD	170	23	New 3DS enhanced
+feature_circle_pad_pro	BOLD	170	23	Circle Pad Pro
+feature_ds_wireless	BOLD	170	23	DS wireless play
+feature_ds_download_play	BOLD	170	23	DS Download Play
+platform_card_and_download	BOLD	170	23	Card and download
+platform_card	BOLD	170	23	Card only
+platform_download	BOLD	170	23	Download only
+platform_nes	BOLD	170	23	NES
+platform_super_nes	BOLD	170	23	Super NES
+platform_game_boy	BOLD	170	23	Game Boy
+platform_game_boy_color	BOLD	170	23	Game Boy Color
+platform_game_boy_advance	BOLD	170	23	Game Boy Advance
+platform_game_gear	BOLD	170	23	Game Gear
+platform_pc_engine	BOLD	170	23	PC Engine
+fact_dictionary_size	SMALL	110	18	Dictionary size
+fact_fits_console	SMALL	110	18	Fits on this console
+fact_archive_size	SMALL	110	18	Archive size
+value_not_installed	BOLD	133	18	Not installed
+value_or_less	BOLD	133	18	{} or less
+files_lead_region	SMALL	133	22	{lead} · {region}
+files_selected	SMALL	150	25	{} selected
+files_selected_size	SMALL	200	33	{count} selected · {size}
+files_summary	SMALL	200	33	{} · {}
+text_first	SMALL	150	25	first {}
+files_clipboard_move	SMALL	120	20	{} · move
+files_clipboard_copy	SMALL	120	20	{} · copy
+list_pair	SMALL	150	25	{}, {}
+detail_pair	SMALL	150	25	{} · {}
+fault_line	SMALL	316	53	{cause}, {fix}
+fault_line_detailed	SMALL	316	53	{cause}, {fix} ({detail})
+fault_record_detailed	SMALL	316	53	{cause} ({detail})
+figures_rated	SMALL	316	53	{size} {rate}/s
+figures_busy	SMALL	316	53	{size} {rate}/s SD {busy}%
+said_nothing	SMALL	316	53	without a message
+action_copy	BODY	140	20	Copy
+action_move	BODY	140	20	Move
+action_paste	BODY	140	20	Paste here
+action_rename	BODY	140	20	Rename
+action_delete	BOLD	140	19	Delete
+action_properties	BOLD	140	19	Details
+action_open	BOLD	140	19	Open
+action_launch	BOLD	140	19	Launch
+action_install	BOLD	140	19	Install
+action_copy_to_3ds	BODY	140	20	Copy to /3ds
+action_copy_to	BODY	140	20	Copy to
+action_extract	BOLD	140	19	Extract
+action_convert	BOLD	140	19	Convert
+action_new	BOLD	140	19	New
+action_go_to	BODY	140	20	Go to folder
+action_view	BOLD	140	19	View
+action_refresh	BODY	140	20	Refresh
+action_select_all	BODY	140	20	Select all
+action_unselect_all	BODY	140	20	Unselect all
+head_options	TITLE	140	15	Options
+head_view	TITLE	140	15	View
+head_convert	TITLE	140	15	Convert to CIA
+convert_folder	BOLD	170	23	Folder
+convert_name	BOLD	170	23	Name
+convert_start	BOLD	170	23	Convert
+convert_install	BODY	170	24	Install directly
+card_install	BOLD	170	23	Install
+card_save_cci	BOLD	170	23	Save as CCI
+card_convert_cia	BOLD	170	23	Convert to CIA
+view_note	SMALL	150	25	Folders stay first
+view_sections_stay	SMALL	150	25	Sections stay first
+view_key_name	BOLD	170	23	Name
+view_key_size	BOLD	170	23	Size
+view_key_date	BOLD	170	23	Date
+view_key_install_date	BODY	170	24	Install/Update date
+view_ascending	LABEL	170	27	Ascending ↑
+view_descending	LABEL	170	27	Descending ↓
+view_order_ascending	SMALL	60	10	{key} ↑
+view_order_descending	SMALL	60	10	{key} ↓
+view_order	TITLE	170	19	Order
+view_size_column	BODY	170	24	Size column
+view_date_column	BODY	170	24	Date column
+view_parts_column	BODY	170	24	Parts column
+view_region_column	BODY	170	24	Region column
+view_version_column	BODY	170	24	Version column
+view_hidden_items	BODY	170	24	Hidden items
+keyboard_name	BODY	200	28	Name
+keyboard_folder_path	BODY	200	28	Folder path
+keyboard_folder_name	BODY	200	28	Folder name
+keyboard_file_name	BODY	200	28	File name
+keyboard_search	BODY	200	28	Search
+keyboard_cia_name	BODY	200	28	CIA name
+keyboard_link	BODY	200	28	Link
+prompt_install_one	TITLE	260	29	Install?
+prompt_install_one_older	TITLE	260	29	Install (with downgrade)?
+prompt_with_downgrade	TITLE	260	29	(with downgrade)
+prompt_install_many	TITLE	260	29	Install {} package?|Install {} packages?
+prompt_install_many_older	TITLE	260	29	Install {} (with downgrade)?
+prompt_battery	BODY	260	37	Battery {}%
+prompt_dsiware_limit	BODY	520	74	The HOME Menu shows at most 40 DSiWare titles
+prompt_older	BODY	260	37	Current: {current}, downgrade to {older}
+prompt_save_kept	BODY	520	74	Save data is kept
+prompt_reinstall_save_kept	BODY	520	74	Reinstalling: save data is kept
+prompt_save_backed_up	BODY	520	74	Save data is backed up and restored
+prompt_reinstall_save_backed_up	BODY	520	74	Reinstalling: save backed up and restored
+prompt_skipped_one	BODY	260	37	1 other item skipped: {}
+prompt_skipped_many	BODY	260	37	{} other item skipped|{} other items skipped
+prompt_needs_seed	BODY	260	37	Needs a seed to start
+prompt_needs_seed_many	BODY	260	37	{} needs a seed to start|{} need a seed to start
+prompt_decrypt_steps	BODY	260	37	NCSD image options, then Decrypt file
+prompt_delete_after_install	BODY	200	28	Delete the files after install
+prompt_extract_title	TITLE	260	29	Extract?
+prompt_export_title	TITLE	260	29	Export?
+prompt_into_folder	BODY	200	28	Into a new folder
+prompt_export_icon	BODY	200	28	Icon
+prompt_export_exefs	BODY	200	28	ExeFS files
+prompt_delete_archive	BODY	200	28	Delete the archive after
+prompt_name_taken	TITLE	260	29	This name is taken here
+prompt_names_taken	TITLE	260	29	{} name is taken here|{} names are taken here
+prompt_copy_here	TITLE	260	29	Copy into the same folder?
+prompt_copy_named	BODY	260	37	The copy is named {}
+prompt_copies_numbered	BODY	260	37	Each copy gets a number
+prompt_replace_lost	BODY	260	37	Replace deletes the old one forever|Replace deletes the old ones forever
+prompt_replace_across	BODY	260	37	Moves between storages cannot replace
+prompt_keep_both	BODY	200	28	Keep both
+button_skip_existing	BOLD	98	13	Skip existing
+button_replace	BOLD	98	13	Replace
+button_paste	BOLD	98	13	Paste
+prompt_new_title	TITLE	260	29	New
+prompt_repack_title	TITLE	260	29	Archive needs repacking
+prompt_repack_smaller	BODY	260	37	Repack with a smaller one, or as ZIP
+prompt_repack_zip	BODY	260	37	Repack as ZIP or 7z
+prompt_cannot_read	TITLE	260	29	Cannot read file
+prompt_not_crash_dump	TITLE	260	29	Not a crash dump
+prompt_cannot_extract	TITLE	260	29	Cannot extract
+prompt_cannot_use_folder	TITLE	260	29	Cannot use folder
+prompt_cannot_convert	TITLE	260	29	Cannot convert
+prompt_cannot_install	TITLE	260	29	Cannot install
+prompt_remote_install	TITLE	260	29	Remote install
+prompt_cannot_save	TITLE	260	29	Cannot save
+prompt_cannot_launch	TITLE	260	29	Cannot launch
+prompt_cannot_scan	TITLE	260	29	Cannot scan
+scan_title	TITLE	260	29	Scan QR code
+scan_aim	BODY	560	80	Point the outer camera at a QR code that holds a link.
+scan_nothing	BODY	560	80	No QR code in view.
+scan_unreadable	BODY	560	80	QR code found, but not readable. Hold steady, and not too close.
+scan_refused	BODY	560	80	This kind of QR code is not supported.
+scan_no_link	BODY	560	80	This QR code holds no link.
+prompt_launch_title	TITLE	260	29	Launch?
+prompt_launch_closes	BODY	260	37	Closes KGB
+prompt_launch_homebrew	BODY	520	74	This is .3dsx homebrew, requires Homebrew Launcher
+prompt_launch_closes_opens	BODY	260	37	Closes KGB and opens the launcher
+prompt_launch_warning	BODY	260	37	Warning
+prompt_launch_cancels	BODY	520	74	Still running activity items: {}, will be cancelled.
+prompt_launch_ds	BODY	260	37	Closes KGB; TWiLight Menu++ starts it
+prompt_launch_ds_autorun	BODY	520	74	Until KGB runs again, TWiLight Menu++ starts this game first
+prompt_launch_core	BODY	520	74	Closes KGB; RetroArch starts it with {}
+prompt_launch_core_alone	BODY	780	111	Closes KGB; RetroArch starts {} without a game
+prompt_core_missing	BODY	520	74	No RetroArch core for {} games
+prompt_core_ending_missing	BODY	520	74	No installed {} core opens .{} files
+prompt_core_missing_fix	BODY	520	74	Install one as a title, such as {}
+prompt_rename_title	TITLE	260	29	Rename to launch?
+prompt_rename_move_title	TITLE	260	29	Move to launch?
+prompt_rename_letters	BODY	520	74	Its file name has letters TWiLight Menu++ cannot read
+prompt_rename_folder_letters	BODY	520	74	Its folder's name has letters TWiLight Menu++ cannot read
+prompt_rename_moves_to	BODY	520	74	Moves to the DS games folder: {}
+prompt_rename_new_name	BODY	520	74	New name: {}
+prompt_rename_renamed_with	BODY	520	74	Renamed with it: {}
+prompt_rename_moved_with	BODY	520	74	Moved with it: {}
+rename_part_save	BODY	140	20	save
+rename_part_settings	BODY	140	20	game settings
+rename_part_box_art	BODY	140	20	box art
+rename_part_icon	BODY	140	20	icon
+prompt_broken_homebrew	BODY	260	37	This .3dsx homebrew is broken:
+prompt_broken_line	BODY	260	37	{code} · {words}
+broken_short	BODY	200	28	shorter than its header
+broken_magic	BODY	200	28	not a 3DSX file
+broken_sizes	BODY	200	28	impossible sizes
+broken_counts	BODY	200	28	ends inside its relocation counts
+broken_code	BODY	200	28	ends inside its code
+broken_rodata	BODY	200	28	ends inside its read-only data
+broken_data	BODY	200	28	ends inside its data
+broken_tables	BODY	200	28	ends inside its relocation tables
+prompt_install_running	BODY	260	37	Work still running
+prompt_delete_title	TITLE	260	29	Delete?
+prompt_delete_many	TITLE	260	29	Delete {} item?|Delete {} items?
+prompt_frees	BODY	260	37	Frees {}
+prompt_undo_smaller	TITLE	260	29	Shrink the undo space?
+prompt_undo_off	TITLE	260	29	Turn the undo space off?
+prompt_undo_leaving	BODY	260	37	{} undo entry is deleted|{} undo entries are deleted
+prompt_long_title	TITLE	520	58	Long operation expected - execute in background?
+prompt_long_subtitle	SMALL	260	44	Progress can be checked in the {tab_activity} tab.
+prompt_folder_one	BODY	260	37	1 folder with its contents
+prompt_folders_many	BODY	260	37	{} folder with its contents|{} folders with their contents
+prompt_cancel_install	TITLE	260	29	Cancel install?
+prompt_cancel_delete	TITLE	260	29	Cancel delete?
+prompt_cancel_update	TITLE	260	29	Cancel update?
+prompt_install_update	TITLE	260	29	Install update?
+prompt_update_restarts	BODY	260	37	KGB restarts to finish.
+prompt_update_kept	SMALL	260	44	Not now keeps it in {tab_system}.
+prompt_cancel_all	TITLE	260	29	Cancel all?
+prompt_cancel_all_line	BODY	260	37	Transfers and installs
+prompt_sign_out_all	TITLE	260	29	Sign out all browsers?
+prompt_sign_out_all_line	BODY	260	37	Each must enter the PIN again
+prompt_delete_download	TITLE	260	29	Delete download?
+prompt_download_deleted	BODY	260	37	The download so far is deleted
+prompt_stop_server	TITLE	260	29	Stop the server?
+prompt_transfers_running	BODY	260	37	{} transfer running|{} transfers running
+prompt_exit	TITLE	260	29	Exit?
+prompt_hold_exit	TITLE	260	29	Exit on hold
+prompt_hold_restart	TITLE	260	29	Restart on hold
+prompt_hold_power_off	TITLE	260	29	Power off on hold
+prompt_hold_running	BODY	520	74	Operations in the {tab_activity} tab are still running.
+prompt_cut_exit	BODY	260	37	Exiting now stops them part way.
+prompt_cut_restart	BODY	260	37	Restarting now stops them part way.
+prompt_cut_power_off	BODY	260	37	Powering off now stops them part way.
+prompt_hold_active	BODY	260	37	Active operations: {}
+prompt_planned	SMALL	260	44	Planned actions are shown in the {tab_activity} tab.
+prompt_when_exit	TITLE	260	29	Exit when done?
+prompt_when_restart	TITLE	260	29	Restart when done?
+prompt_when_power_off	TITLE	260	29	Power off when done?
+prompt_power_off	TITLE	260	29	Power off?
+prompt_reboot	TITLE	260	29	Reboot?
+prompt_pending_title	TITLE	260	29	Remove pending titles?
+prompt_unfinished	BODY	260	37	{} unfinished
+prompt_unused_tickets	TITLE	260	29	Remove unused tickets?
+prompt_tickets_count	BODY	260	37	{} ticket|{} tickets
+prompt_tickets_now	BODY	260	37	{} of {} tickets
+prompt_tickets_later	SMALL	260	44	Then {} more, after Undo or Delete forever
+prompt_purchases_next	SMALL	260	44	{} eShop purchase is asked next|{} eShop purchases are asked next
+prompt_tickets_elsewhere	BODY	260	37	Games on other SD cards lose them too
+prompt_tickets_undo	BODY	260	37	Undo installs them again
+prompt_tickets_lost	BODY	260	37	{} console ticket is lost forever|{} console tickets are lost forever
+prompt_remove_purchases	TITLE	260	29	Remove eShop purchases?
+prompt_purchases_count	BODY	260	37	{} eShop purchase|{} eShop purchases
+prompt_purchases_needed	BODY	260	37	Their games won't start or install
+prompt_others_go	SMALL	260	44	Keep them: the other {} still go
+prompt_unused_mods	TITLE	260	29	Remove unused mods?
+prompt_mods_card_out	BODY	260	37	Also games on other SD and game cards
+prompt_mods_undo	BODY	260	37	Undo puts them back
+prompt_mods_forever	BODY	260	37	Undo cannot keep them: no way back
+button_install	BOLD	98	13	Install
+button_type_link	BOLD	98	13	Type a link
+button_last_link	BOLD	98	13	Last link
+button_scan_code	BOLD	98	13	Scan QR code
+button_install_older	BOLD	150	20	I understand, install
+button_extract	BOLD	98	13	Extract
+button_export	BOLD	98	13	Export
+button_file	BOLD	98	13	File
+button_folder	BOLD	98	13	Folder
+button_not_now	BOLD	98	13	Not now
+button_back	BOLD	98	13	Back
+button_cancel	BOLD	98	13	Cancel
+button_launch	BOLD	98	13	Launch
+button_rename	BOLD	98	13	Rename
+button_move	BOLD	98	13	Move
+button_delete	BOLD	98	13	Delete
+button_cancel_it	BOLD	98	13	Cancel it
+button_cancel_all	BOLD	98	13	Cancel all
+button_sign_out	BOLD	98	13	Sign out
+button_stop	BOLD	98	13	Stop
+button_power_off	BOLD	98	13	Power off
+button_reboot	BOLD	98	13	Reboot
+button_remove	BOLD	98	13	Remove
+button_wait	BOLD	98	13	I'll wait
+button_yes	BOLD	98	13	Yes
+button_confirm	BOLD	98	13	Confirm
+button_exit_after	BOLD	230	31	Exit when they finish
+button_restart_after	BOLD	230	31	Restart when they finish
+button_power_off_after	BOLD	230	31	Power off when they finish
+button_exit_now	BOLD	230	31	Stop them and exit now
+button_restart_now	BOLD	230	31	Stop them and restart now
+button_power_off_now	BOLD	230	31	Stop them and power off now
+button_restart_at_once	BOLD	200	27	Restart now
+button_power_off_at_once	BOLD	200	27	Power off now
+prompt_restart_server	TITLE	260	29	Restart the server?
+prompt_restart_applies	BODY	520	74	The server restarts to apply the change.
+prompt_restart_running	BODY	520	74	Still running: {}
+button_restart_server_after	BOLD	230	31	Restart when they finish
+button_restart_server_now	BOLD	200	27	Restart now
+button_cancel_change	BOLD	150	20	Cancel change
+control_restart	SMALL	56	9	Restart
+control_later	SMALL	56	9	Later
+running_uploads	BODY	260	37	{} upload|{} uploads
+running_downloads	BODY	260	37	{} download|{} downloads
+running_installs	BODY	260	37	{} install|{} installs
+running_removals	BODY	260	37	{} removal|{} removals
+running_file_jobs	BODY	260	37	{} file job|{} file jobs
+running_checksums	BODY	260	37	{} checksum|{} checksums
+running_scans	BODY	260	37	{} scan|{} scans
+running_checks	BODY	260	37	{} update check|{} update checks
+when_done_server	BODY	120	17	Apply settings
+when_done_control_server	SMALL	60	10	Settings
+when_done_effect_server	BODY	360	51	Server will restart when Activities are completed.
+when_done_note_server	SMALL	120	20	Settings when done
+when_done_planned_server	BODY	520	74	Server restart planned. See or cancel it in the {tab_activity} tab.
+setting_after_restart	BODY	120	17	(after restart)
+setting_value_after_restart	SMALL	170	28	{} (after restart)
+log_server_restart_planned	SMALL	316	53	RESTART server when Activities end
+button_background	BOLD	200	27	Move to background
+diag_sd_cluster	SMALL	130	22	SD cluster
+diag_sd_card	SMALL	130	22	SD card
+diag_ctr_nand	SMALL	130	22	CTR NAND
+diag_twl_nand	SMALL	130	22	TWL NAND
+diag_twl_photo	SMALL	130	22	TWL photo
+diag_manufactured	SMALL	130	22	Manufactured
+diag_titles	SMALL	130	22	Titles
+diag_tickets	SMALL	130	22	Tickets
+diag_wi_fi_signal	SMALL	130	22	Wi-Fi signal
+diag_address	SMALL	130	22	Address
+diag_kernel_version	SMALL	130	22	Kernel version
+diag_firm_version	SMALL	130	22	FIRM version
+diag_system_version	SMALL	130	22	System version
+diag_initial_version	SMALL	130	22	Initial version
+diag_sd_cid	SMALL	130	22	SD CID
+diag_nand_cid	SMALL	130	22	NAND CID
+diag_device_id	SMALL	130	22	Device ID
+diag_model	SMALL	130	22	Model
+diag_region	SMALL	130	22	Region
+diag_language	SMALL	130	22	Language
+diag_mac_address	SMALL	130	22	MAC address
+diag_serial_number	SMALL	130	22	Serial number
+diag_ecs_device_id	SMALL	130	22	ECS device ID
+diag_friend_code_seed	SMALL	130	22	Friend code seed
+diag_level	SMALL	130	22	Level
+diag_charging	SMALL	130	22	Charging
+diag_voltage	SMALL	130	22	Voltage
+diag_temperature	SMALL	130	22	Temperature
+diag_use_rate	SMALL	130	22	Use rate
+diag_adapter	SMALL	130	22	Adapter
+diag_mcu_firmware	SMALL	130	22	MCU firmware
+diag_pmic_vendor	SMALL	130	22	PMIC vendor
+diag_battery_vendor	SMALL	130	22	Battery vendor
+diag_upper_screen	SMALL	130	22	Upper screen
+diag_lower_screen	SMALL	130	22	Lower screen
+diag_headphones	SMALL	130	22	Headphones
+diag_game_card	SMALL	130	22	Game card
+diag_sound_output	SMALL	130	22	Sound output
+diag_brightness	SMALL	130	22	Brightness
+diag_power_saving	SMALL	130	22	Power saving
+diag_3d_slider	SMALL	130	22	3D slider
+diag_volume	SMALL	130	22	Volume
+diag_kernel	SMALL	130	22	Kernel
+diag_system	SMALL	130	22	System
+diag_battery	SMALL	130	22	Battery
+diag_hardware	BODY	130	18	Hardware
+diag_storage	SMALL	130	22	Storage
+diag_misc	BODY	130	18	Misc
+diag_connected	SMALL	130	22	connected
+diag_disconnected	SMALL	130	22	disconnected
+diag_yes	BOLD	130	18	yes
+diag_no	BOLD	130	18	no
+diag_inserted	SMALL	130	22	inserted
+diag_empty	SMALL	130	22	empty
+diag_none	SMALL	130	22	none
+diag_ds_card	SMALL	130	22	ds card
+diag_3ds_card	SMALL	130	22	3ds card
+diag_language_japanese	SMALL	130	22	Japanese
+diag_language_english	SMALL	130	22	English
+diag_language_french	SMALL	130	22	French
+diag_language_german	SMALL	130	22	German
+diag_language_italian	SMALL	130	22	Italian
+diag_language_spanish	SMALL	130	22	Spanish
+diag_language_simplified_chinese	SMALL	130	22	Simplified Chinese
+diag_language_korean	SMALL	130	22	Korean
+diag_language_dutch	SMALL	130	22	Dutch
+diag_language_portuguese	SMALL	130	22	Portuguese
+diag_language_russian	SMALL	130	22	Russian
+diag_language_traditional_chinese	SMALL	130	22	Traditional Chinese
+diag_sound_mono	SMALL	130	22	Mono
+diag_sound_stereo	SMALL	130	22	Stereo
+diag_sound_surround	SMALL	130	22	Surround
+diag_free	SMALL	80	13	Free
+diag_used	SMALL	80	13	Used
+diag_total	SMALL	80	13	Total
+diag_title_counts	SMALL	130	22	SD {sd} · NAND {nand}
+diag_wifi_bars	SMALL	130	22	{} / 3
+diag_volts	SMALL	130	22	{} V
+diag_celsius	SMALL	130	22	{} °C
+diag_use_rate_measuring	BOLD	130	18	Measuring
+diag_use_rate_charging	BOLD	130	18	Charging
+diag_use_rate_under	BOLD	130	18	Under {} %/h
+diag_use_rate_figure	BOLD	170	23	{rate} %/h, about {power} W (last {minutes} min)
+diag_brightness_auto	SMALL	130	22	{} · auto
+diag_brightness_manual	SMALL	130	22	{} · manual
+diag_hidden	BOLD	130	18	hidden
+debug_row_clocks	BODY	240	34	Clocks
+debug_row_screenshot	BODY	240	34	Screenshot
+screenshot_saved	BODY	300	43	Screenshot taken and saved to {}
+screenshots_saved	BODY	300	43	Screenshots taken and saved to {}
+screenshot_not_saved	BODY	300	43	Screenshot not saved: {}
+screenshot_saving	BODY	300	43	Saving screenshot…
+screenshot_busy	BODY	300	43	Still saving the last screenshot
+toast_folder_missing	BODY	300	43	No such folder: {}
+toast_name_not_allowed	BODY	300	43	Name not allowed: {}
+toast_not_renamed	BODY	300	43	Not renamed: {}
+toast_not_created	BODY	300	43	Not created: {}
+toast_not_changed	BODY	300	43	Not changed: {}
+toast_queued_already	BODY	300	43	Queued already: {}
+toast_not_copied	BODY	300	43	Not copied: {}
+toast_not_converted	BODY	300	43	Not converted: {}
+toast_not_started	BODY	300	43	Not started: {}
+toast_not_opened	BODY	300	43	Not opened: {}
+toast_folder_not_read	BODY	300	43	Folder not read: {}
+toast_nothing_to_undo	BODY	300	43	Nothing to undo here
+toast_console_only	BODY	300	43	Only on the console
+toast_not_undone	BODY	300	43	Not undone: {}
+toast_tickets_kept	BODY	300	43	Kept {}: not readable whole
+toast_tickets_later	BODY	300	43	Kept {}: no room for more copies
+toast_tickets_in_use	BODY	300	43	Kept {}: now in use
+toast_pins_not_made	BODY	300	43	PINs not made: {}
+toast_signed_out	BODY	300	43	Browsers signed out: {}
+head_clocks	TITLE	140	15	Clocks
+clocks_check	BODY	240	34	Check network time
+clocks_zone	BODY	240	34	Time zone
+clocks_offset	BODY	240	34	User offset
+clocks_set_system	BODY	240	34	Set system time
+clocks_set_hardware	BODY	240	34	Set hardware clock
+clocks_sync	BODY	240	34	Sync clocks
+clocks_checking	SMALL	120	20	checking
+fact_system_time	SMALL	150	25	System time
+fact_hardware_clock	SMALL	150	25	Hardware clock
+fact_user_offset	SMALL	150	25	User offset
+fact_network_time	SMALL	150	25	Network time
+fact_system_time_is	SMALL	150	25	System time is
+clocks_checked_at	BOLD	200	27	{time} · {host}
+clocks_behind_seconds	BOLD	200	27	{} s behind
+clocks_ahead_seconds	BOLD	200	27	{} s ahead
+clocks_behind	BOLD	200	27	{} behind
+clocks_ahead	BOLD	200	27	{} ahead
+clocks_on_time	BOLD	200	27	on time
+clocks_set_system_title	TITLE	260	29	Set system time?
+clocks_set_hardware_title	TITLE	260	29	Set hardware clock?
+clocks_sync_title	TITLE	260	29	Sync clocks to?
+clocks_offset_title	TITLE	260	29	User offset
+clocks_change	BOLD	200	27	{from} → {to}
+clocks_to_hardware	BOLD	99	13	Hardware clock
+clocks_to_system	BOLD	99	13	System time
+button_go_back	BOLD	98	13	Go back
+button_set	BOLD	98	13	Set
+clocks_unit_hours	SMALL	40	6	h
+clocks_unit_minutes	SMALL	40	6	m
+clocks_unit_seconds	SMALL	40	6	s
+clocks_place	BODY	200	28	{place} · {offset}
+zone_honolulu	BODY	110	15	Honolulu
+zone_anchorage	BODY	110	15	Anchorage
+zone_los_angeles	BODY	110	15	Los Angeles
+zone_phoenix	BODY	110	15	Phoenix
+zone_denver	BODY	110	15	Denver
+zone_mexico_city	BODY	110	15	Mexico City
+zone_chicago	BODY	110	15	Chicago
+zone_bogota	BODY	110	15	Bogotá
+zone_new_york	BODY	110	15	New York
+zone_halifax	BODY	110	15	Halifax
+zone_st_johns	BODY	110	15	St. John's
+zone_sao_paulo	BODY	110	15	São Paulo
+zone_reykjavik	BODY	110	15	Reykjavik
+zone_london	BODY	110	15	London
+zone_lagos	BODY	110	15	Lagos
+zone_berlin	BODY	110	15	Berlin
+zone_paris	BODY	110	15	Paris
+zone_madrid	BODY	110	15	Madrid
+zone_athens	BODY	110	15	Athens
+zone_johannesburg	BODY	110	15	Johannesburg
+zone_moscow	BODY	110	15	Moscow
+zone_istanbul	BODY	110	15	Istanbul
+zone_tehran	BODY	110	15	Tehran
+zone_dubai	BODY	110	15	Dubai
+zone_karachi	BODY	110	15	Karachi
+zone_mumbai	BODY	110	15	Mumbai
+zone_kathmandu	BODY	110	15	Kathmandu
+zone_bangkok	BODY	110	15	Bangkok
+zone_beijing	BODY	110	15	Beijing
+zone_singapore	BODY	110	15	Singapore
+zone_perth	BODY	110	15	Perth
+zone_tokyo	BODY	110	15	Tokyo
+zone_seoul	BODY	110	15	Seoul
+zone_adelaide	BODY	110	15	Adelaide
+zone_darwin	BODY	110	15	Darwin
+zone_brisbane	BODY	110	15	Brisbane
+zone_sydney	BODY	110	15	Sydney
+zone_melbourne	BODY	110	15	Melbourne
+zone_auckland	BODY	110	15	Auckland
+log_clock_checked	SMALL	316	53	CHECK network time {network}, system time {system}
+log_clock_check_failed	SMALL	316	53	CHECK network time: {cause}
+log_clock_system_set	SMALL	316	53	SET system time {system}, offset {offset}
+log_clock_system_moved	SMALL	316	53	SET system time {system}, hardware clock {hardware}
+log_clock_hardware_set	SMALL	316	53	SET hardware clock {hardware}, offset {offset}
+log_clock_hardware_moved	SMALL	316	53	SET hardware clock {hardware}, system time {system}
+log_clock_synced_system	SMALL	316	53	SYNC clocks to system time {system}, restart to finish
+log_clock_synced_hardware	SMALL	316	53	SYNC clocks to hardware clock {hardware}, offset 0
+log_clock_offset_set	SMALL	316	53	SET user offset {offset}, system time {system}
+log_clock_change_failed	SMALL	316	53	SET clocks {call}: {cause}
+log_clock_read_failed	SMALL	316	53	READ hardware clock: {cause}
+log_system_font_read	SMALL	316	53	READ system font {cell} cells, {sheets} sheets {sheet} {format}, {characters} characters, has {found}, lacks {missing}
+log_system_font_unread	SMALL	316	53	READ system font: {cause}
+error_not_found	SMALL	316	53	not found
+error_invalid_path	SMALL	316	53	invalid path
+error_not_on_card	SMALL	316	53	not on the SD card
+error_path_too_long	SMALL	316	53	path too long
+error_missing_path	SMALL	316	53	missing path
+error_invalid_content_range	SMALL	316	53	invalid content range
+error_invalid_request_line	SMALL	316	53	invalid request line
+error_invalid_header	SMALL	316	53	invalid header
+error_duplicate_framing	SMALL	316	53	duplicate header
+error_invalid_length	SMALL	316	53	invalid length
+error_invalid_framing	SMALL	316	53	invalid framing
+error_invalid_request	SMALL	316	53	invalid request
+error_invalid_data	SMALL	316	53	unexpected data
+error_cross_site	SMALL	316	53	request from another site
+error_unsigned_release	SMALL	316	53	KGB package not signed
+error_release_signature_wrong	SMALL	316	53	release signature wrong
+error_wrong_host	SMALL	316	53	not this console's address
+error_too_many_tries	SMALL	316	53	too many wrong PINs
+error_other_server	SMALL	316	53	destination on another server
+error_invalid_transfer_id	SMALL	316	53	invalid transfer id
+error_invalid_sequence	SMALL	316	53	invalid sequence
+error_invalid_media	SMALL	316	53	invalid media
+error_invalid_title_id	SMALL	316	53	invalid title id
+error_not_launchable	SMALL	316	53	not a launchable title
+error_invalid_depth	SMALL	316	53	invalid depth
+error_unknown_algorithm	SMALL	316	53	unknown algorithm
+error_missing_destination	SMALL	316	53	missing destination
+error_invalid_destination	SMALL	316	53	invalid destination
+error_invalid_size	SMALL	316	53	invalid size
+error_missing_install_name	SMALL	316	53	missing install name
+error_missing_file_stem	SMALL	316	53	missing file stem
+error_missing_link	SMALL	316	53	missing link
+error_link_invalid	SMALL	316	53	unreadable link
+error_link_credentials	SMALL	316	53	links with a user name or password are not supported
+error_link_unsupported	SMALL	316	53	link is not http or https
+error_link_too_long	SMALL	316	53	link too long
+error_link_to_console	SMALL	316	53	link points to this console
+error_too_many_links	SMALL	316	53	too many links
+error_links_waiting	SMALL	316	53	too many links waiting
+error_into_itself	SMALL	316	53	into itself
+error_unauthorized	SMALL	316	53	authentication required
+error_pin_expired	SMALL	316	53	PIN expired
+error_nand_pin_needed	SMALL	316	53	NAND PIN needed
+error_collection_read_only	SMALL	316	53	collection is not writable
+error_system_not_installed	SMALL	316	53	system titles are not installed
+error_system_not_removed	SMALL	316	53	system titles are not removed
+error_root_protected	SMALL	316	53	cannot delete root
+error_nand_read_only	SMALL	316	53	NAND is read-only
+error_game_card_read_only	SMALL	316	53	the game card is read-only
+error_saves_read_only	SMALL	316	53	save data changes only by a restore
+error_kept_read_only	SMALL	316	53	settings change on the console
+error_settings_unreadable	SMALL	316	53	settings.ini holds the app password and NAND PIN
+error_unique_to_console	SMALL	316	53	unique to this console
+error_destination_refused	SMALL	316	53	invalid destination
+error_infinite_depth	SMALL	316	53	infinite depth unsupported
+error_access_denied	SMALL	316	53	access denied
+error_nand_off	SMALL	316	53	NAND access off
+error_nand_unconfirmed	SMALL	316	53	NAND change not confirmed
+error_unknown_title	SMALL	316	53	unknown title
+error_game_card_missing	SMALL	316	53	no game card inserted
+error_card_unreadable	SMALL	316	53	apps cannot read this card's game data
+error_launcher_missing	SMALL	316	53	no Homebrew Launcher title installed
+error_twilight_missing	SMALL	316	53	no TWiLight Menu++ title installed
+error_twilight_files_missing	SMALL	316	53	missing TWiLight Menu++ files
+error_bootstrap_missing	SMALL	316	53	missing or incomplete nds-bootstrap
+error_game_path_unwritable	SMALL	316	53	folder names TWiLight Menu++ cannot read
+error_core_missing	SMALL	316	53	no RetroArch core title installed
+error_core_path_too_long	SMALL	316	53	path too long for RetroArch
+error_core_path_unreadable	SMALL	316	53	path RetroArch cannot open
+error_unknown_endpoint	SMALL	316	53	unknown endpoint
+error_web_disabled	SMALL	316	53	web page disabled
+error_method_not_allowed	SMALL	316	53	method not allowed
+error_collection_exists	SMALL	316	53	already exists
+error_request_timeout	SMALL	316	53	request timed out
+error_destination_is_folder	SMALL	316	53	destination is a directory
+error_upload_in_progress	SMALL	316	53	upload already in progress
+error_upload_running	SMALL	316	53	upload still running
+error_parent_missing	SMALL	316	53	parent missing
+error_not_a_folder	SMALL	316	53	not a directory
+error_not_a_file	SMALL	316	53	not a file
+error_upload_interrupted	SMALL	316	53	upload interrupted
+error_interrupted	SMALL	316	53	app closed before it ended
+error_running_app_replace	SMALL	316	53	cannot replace the running app
+error_same_version	SMALL	316	53	this version is already installed
+error_release_mismatch	SMALL	316	53	package is not the signed release
+error_running_app_delete	SMALL	316	53	cannot delete the running app
+error_battery_critical	SMALL	316	53	battery critical, connect the charger
+error_needs_new_console	SMALL	316	53	requires a New 3DS
+error_exists	SMALL	316	53	exists already
+error_already_in_place	SMALL	316	53	already in place
+error_no_game_folder	SMALL	316	53	no folder known for this game
+error_already_running	SMALL	316	53	already running
+error_already_closing	SMALL	316	53	already closing
+error_transfers_running	SMALL	316	53	transfers are running
+error_sweep_running	SMALL	316	53	unused tickets are being removed
+error_no_activity	SMALL	316	53	no activity running
+error_not_adjustable	SMALL	316	53	not adjustable here
+error_cancelled	SMALL	316	53	cancelled
+error_console_only	SMALL	316	53	only the console can press now
+error_remote_not_watching	SMALL	316	53	this page does not watch the screens
+error_touch_held	SMALL	316	53	another page holds the touch screen
+error_destination_exists	SMALL	316	53	destination exists
+error_file_changed	SMALL	316	53	file changed since it was read
+error_too_large	SMALL	316	53	file too large
+error_exefs_too_large	SMALL	316	53	ExeFS file over the 16 MiB limit
+error_fat_limit	SMALL	316	53	file exceeds FAT limit
+error_cia_too_large	BODY	316	45	CIA over the 4 GiB file limit
+error_spool_fat_limit	SMALL	316	53	spool exceeds FAT limit
+error_property_too_large	SMALL	316	53	property document too large
+error_invalid_cia_header	SMALL	316	53	invalid CIA header
+error_invalid_package_size	SMALL	316	53	invalid package size
+error_package_header_large	SMALL	316	53	package header exceeds 64 KiB
+error_missing_package_title	SMALL	316	53	missing package title
+error_unsupported_package	SMALL	316	53	unsupported package
+error_image_encrypted	SMALL	316	53	encrypted cartridge image
+error_image_damaged	SMALL	316	53	cartridge image damaged or incomplete
+error_certificates_missing	SMALL	316	53	console certificates not found
+error_install_needs_file	SMALL	316	53	install source must be a file
+error_collection_body	SMALL	316	53	collection body unsupported
+error_resume_mismatch	SMALL	316	53	resume offset mismatch
+error_range_not_satisfiable	SMALL	316	53	range past the end
+error_bad_expectation	SMALL	316	53	unsupported expectation
+error_head_too_large	SMALL	316	53	request head too large
+error_failed	SMALL	316	53	operation failed
+error_closing	SMALL	316	53	console is closing
+error_random_unavailable	SMALL	316	53	no random numbers from the console
+error_sd_full	SMALL	316	53	insufficient SD space
+error_spool_full	SMALL	316	53	insufficient spool space
+error_nand_full	SMALL	316	53	insufficient NAND space
+error_storage_full	SMALL	316	53	not enough space
+error_paused	SMALL	316	53	upload paused
+error_archive_too_large	SMALL	316	53	archive directory too large
+error_not_an_archive	SMALL	316	53	not an archive
+error_not_a_program	SMALL	316	53	not a 3DSX program
+error_archive_encrypted	SMALL	316	53	encrypted archive
+error_archive_multi_part	SMALL	316	53	multi-part archive
+error_archive_unsupported	SMALL	316	53	unsupported compression
+error_archive_damaged	SMALL	316	53	damaged archive
+error_archive_checksum	SMALL	316	53	archive checksum mismatch
+error_archive_name_refused	SMALL	316	53	name in the archive not allowed
+error_ticket_db_unreadable	SMALL	316	53	ticket database unreadable
+error_ticket_unreadable	SMALL	316	53	ticket unreadable
+error_undo_needed	SMALL	316	53	the undo space is off or too small
+error_ticket_copies_full	SMALL	316	53	the undo space holds 2,000 ticket copies
+error_no_sd_titles	SMALL	316	53	the SD card lists no titles
+error_tickets_taken_along	SMALL	316	53	the console deleted more tickets than asked
+error_ticket_not_deleted	SMALL	316	53	the ticket is still on the console
+error_ticket_not_installed	SMALL	316	53	the ticket is not on the console after installing
+error_copy_differs	SMALL	316	53	the kept copy reads back different
+error_ticket_differs	SMALL	316	53	a different ticket with this ID is on the console
+error_line_too_long	SMALL	316	53	line too long
+error_invalid_reply	SMALL	316	53	unreadable reply
+error_helper_stopped	SMALL	316	53	transfer helper stopped
+error_connection_closed	SMALL	316	53	connection closed early
+error_secure_failed	SMALL	316	53	secure connection failed
+error_site_answered	SMALL	316	53	{} answered an error ({})
+site_unnamed	SMALL	60	10	site
+error_too_many_redirects	SMALL	316	53	too many redirects
+error_insecure_redirect	SMALL	316	53	redirect away from HTTPS
+error_old_security	SMALL	316	53	site only offers older security
+error_not_encrypted	SMALL	316	53	address not encrypted
+error_unknown_authority	SMALL	316	53	unknown certificate authority
+error_certificate_wrong_name	SMALL	316	53	certificate names another site
+error_certificate_expired	SMALL	316	53	certificate expired
+error_certificate_unsupported	SMALL	316	53	certificate not supported
+error_certificate_signature_wrong	SMALL	316	53	certificate signature wrong
+error_no_certificate	SMALL	316	53	no certificate from the site
+error_certificate_changed	SMALL	316	53	certificate changed
+error_connect_failed	SMALL	316	53	connection failed
+error_host_not_found	SMALL	316	53	host not found
+error_dns_refused	SMALL	316	53	DNS server refused
+error_time_unsynchronized	SMALL	316	53	time server not synchronized
+error_time_refused	SMALL	316	53	time server refused
+error_no_time_reply	SMALL	316	53	no reply from the time server
+error_list_stale	SMALL	316	53	list may be out of date
+error_list_older	SMALL	316	53	homebrew list older than the last one
+error_save_backup_failed	SMALL	316	53	save data could not be backed up
+error_save_not_restored	SMALL	316	53	save data not restored, backup kept
+error_save_size_changed	SMALL	316	53	save size changed, backup kept
+error_save_missing	SMALL	316	53	new title has no save, backup kept
+error_no_wifi	SMALL	316	53	no Wi-Fi
+error_no_dns_server	SMALL	316	53	no DNS server
+error_no_dns_reply	SMALL	316	53	no DNS reply
+error_reply_too_large	SMALL	316	53	reply too large
+error_published_unreadable	SMALL	316	53	published file unreadable
+error_published_unsigned	SMALL	316	53	published file unsigned
+error_published_signature_wrong	SMALL	316	53	published signature wrong
+error_hash_mismatch	SMALL	316	53	table hash mismatch
+error_table_unpack_failed	SMALL	316	53	table did not unpack
+error_no_thread	SMALL	316	53	no thread free
+error_loader_missing	SMALL	316	53	homebrew loader not answering
+error_titles_unread	SMALL	316	53	title list still being read
+error_remote_busy	SMALL	316	53	two pages watch the screens already
+error_presses_waiting	SMALL	316	53	the console has not taken the last presses
+error_port_unavailable	SMALL	316	53	server port unavailable
+error_camera_unavailable	SMALL	316	53	camera unavailable
+error_camera_busy	SMALL	316	53	camera in use
+error_camera_failed	SMALL	316	53	camera stopped working
+error_camera_frames	SMALL	316	53	camera keeps dropping pictures
+fix_check_path	BODY	316	45	check the path
+fix_reload	SMALL	316	53	reload the page
+fix_try_again	SMALL	316	53	try again
+fix_retry_later	SMALL	316	53	try again later
+fix_report_if_lasts	SMALL	316	53	report it if it lasts
+fix_restart_console	SMALL	316	53	restart the console
+fix_wait	SMALL	316	53	wait until it ends
+fix_free_space	SMALL	316	53	free some space
+fix_sign_in	SMALL	316	53	sign in with the app password as password, any user name
+fix_pin_expired	SMALL	316	53	enter the PIN shown now, or use the app password
+sign_in_realm	SMALL	316	53	app password as password, any user name
+sign_in_apps	SMALL	316	53	Other apps: any user name, the app password as password
+sign_in_apps_nand	SMALL	316	53	Other apps: any user name, the NAND PIN as password
+web_connecting	SMALL	316	53	Connecting…
+web_speed	SMALL	316	53	Speed
+web_install_files	SMALL	316	53	Install files
+web_upload_files	SMALL	316	53	Upload files
+web_upload_folder	SMALL	316	53	Upload folder
+web_new_folder	SMALL	316	53	New folder
+web_http_status	SMALL	316	53	HTTP {}
+web_rebooting	SMALL	316	53	The console is rebooting.
+web_powering_off	SMALL	316	53	The console is powering off.
+web_launching	SMALL	316	53	The console is switching to the title.
+web_launch_waits	SMALL	316	53	The title starts when the lid opens.
+web_copy_failed	SMALL	316	53	Unable to copy. Select the checksum to copy it.
+web_checksum_copied	SMALL	316	53	Checksum copied.
+web_install_delete	SMALL	316	53	Install and delete
+web_install_link	SMALL	316	53	Install from link
+web_remote_install	SMALL	316	53	Remote install
+web_link_lines	SMALL	316	53	Links, one per line
+web_unreachable	SMALL	316	53	Not reachable
+web_resuming	SMALL	316	53	Resuming…
+web_reconnecting	SMALL	316	53	Reconnecting… {seconds} s · {attempt}/{attempts}
+web_replace_ask	SMALL	316	53	Replace {}?
+web_replace	SMALL	316	53	Replace
+web_replace_all	SMALL	316	53	Replace all
+web_skip	SMALL	316	53	Skip
+web_skip_all	SMALL	316	53	Skip all
+web_pin_prompt	SMALL	316	53	Enter the PIN shown on the console's {tab_home} tab.
+web_pin_expired	SMALL	316	53	This PIN has expired. Enter the PIN shown now.
+web_pin_held	SMALL	316	53	Or scan the console's QR code to sign in at once.
+web_list_or	SMALL	316	53	{list} or {last}
+web_filter	SMALL	316	53	Filter
+web_sign_out	SMALL	316	53	Sign out
+web_product_code	SMALL	316	53	Product code
+web_type_info	SMALL	316	53	Info
+web_type_success	SMALL	316	53	Success
+web_type_warning	SMALL	316	53	Warning
+web_type_error	SMALL	316	53	Error
+web_screens_on	SMALL	316	53	Screens on
+web_remote_control	SMALL	316	53	Remote control
+web_remote_tab	SMALL	316	53	Remote
+web_remote_watching	SMALL	316	53	{} watching
+web_remote_withheld	SMALL	316	53	Shown on the console only
+web_remote_slowed	SMALL	316	53	Slowed during transfers
+web_remote_waiting	SMALL	316	53	Waiting for the console
+web_remote_closed	SMALL	316	53	Closed on the console
+web_remote_typing	SMALL	316	53	Typing on the console
+web_remote_scanning	SMALL	316	53	Scanning on the console
+web_remote_console_only	SMALL	316	53	Only on the console
+web_remote_touch_held	SMALL	316	53	Another page is touching the screen
+web_undo_nothing	SMALL	316	53	Nothing to undo
+web_places	SMALL	316	53	Places
+web_pin	SMALL	316	53	Pin
+web_unpin	SMALL	316	53	Unpin
+web_run_all	SMALL	316	53	Run all
+web_card	SMALL	316	53	Card
+web_round_trip	SMALL	316	53	Round trip
+web_internet	SMALL	316	53	Internet
+web_sweep	SMALL	316	53	Sweep
+web_large	SMALL	316	53	Large
+web_parallel	SMALL	316	53	Parallel
+web_internet_file	SMALL	316	53	Internet file
+web_progress	SMALL	316	53	Progress
+web_ready	SMALL	316	53	Ready
+web_best	SMALL	316	53	Best
+web_kept	SMALL	316	53	Kept
+web_back_to_defaults	SMALL	316	53	Back to defaults
+web_results	SMALL	316	53	Results
+web_test	SMALL	316	53	Test
+web_runs	SMALL	316	53	Runs
+web_median	SMALL	316	53	Median
+web_per_call	SMALL	316	53	Per call
+web_waits	SMALL	316	53	Waits
+web_wait	SMALL	316	53	Wait
+web_pause_on	SMALL	316	53	Pause on
+web_card_queue	SMALL	316	53	Card queue
+web_blocks	SMALL	316	53	{} blocks
+web_poller_rest	SMALL	316	53	Poller rest
+web_clock	SMALL	316	53	Clock
+web_socket_got	SMALL	316	53	Socket got
+web_socket_service	SMALL	316	53	Socket service
+web_slow	SMALL	316	53	slow
+web_card_write	SMALL	316	53	Card write
+web_card_read	SMALL	316	53	Card read
+web_best_round_trip	SMALL	316	53	Best round trip
+web_large_round_trip	SMALL	316	53	Large round trip
+web_both_ways	SMALL	316	53	Both ways
+web_each	SMALL	316	53	{} each
+web_total	SMALL	316	53	{} total
+web_results_not_saved	SMALL	316	53	Results not saved: {}
+web_console_silent	SMALL	316	53	Console not answering. Restart KGB, then run again.
+fix_open_own_page	SMALL	316	53	open the console's own page
+fix_send_release_signature	SMALL	316	53	send it with version.txt and its signature
+fix_use_console_address	SMALL	316	53	use the address on the console
+fix_nand_pin	SMALL	316	53	enter the NAND PIN
+fix_on_console	SMALL	316	53	do it on the console
+fix_restore_on_console	SMALL	316	53	restore a backup in {tab_titles} on the console
+fix_undo_space	SMALL	316	53	turn the undo space on or make it larger
+fix_own_sd_card	SMALL	316	53	insert this console's own SD card
+fix_undo_job	SMALL	316	53	undo the job in {tab_activity}
+fix_undo_sweep	SMALL	316	53	undo an earlier sweep or delete it forever
+fix_keep_or_forget	SMALL	316	53	keep the copy, or delete it forever
+fix_other_name	SMALL	316	53	choose another name
+fix_other_place	SMALL	316	53	choose another place
+fix_other_version	BODY	316	45	install another version
+fix_name_file	SMALL	316	53	name the file
+fix_check_package	SMALL	316	53	check the package file
+fix_check_saves	SMALL	316	53	find the backup in saves
+fix_check_file	SMALL	316	53	check the file
+fix_check_link	SMALL	316	53	check the link
+fix_fewer_links	SMALL	316	53	send 128 links or fewer
+fix_wait_links	SMALL	316	53	wait until some links end
+fix_decrypt_image	BODY	316	45	decrypt it in GodMode9 first
+fix_dump_again	SMALL	316	53	dump the cartridge again
+fix_build_in_godmode9	BODY	316	45	build the CIA in GodMode9
+fix_charge	SMALL	316	53	connect the charger
+fix_new_console	SMALL	316	53	use a New 3DS
+fix_close_app	SMALL	316	53	quit the app first
+fix_enable_web	SMALL	316	53	turn on the web page
+fix_pick_file	SMALL	316	53	choose a file
+fix_pick_title	SMALL	316	53	choose an installed title
+fix_make_parent	SMALL	316	53	create the folder first
+fix_refresh	SMALL	316	53	refresh the list
+fix_check_homebrew	SMALL	316	53	check homebrew updates
+fix_insert_game_card	SMALL	316	53	insert the game card
+fix_dump_in_godmode9	BODY	316	45	dump the card in GodMode9 first
+fix_install_launcher	BODY	316	45	install hblauncher_loader first
+fix_install_twilight	BODY	316	45	install TWiLight Menu++ first
+fix_reinstall_twilight	BODY	316	45	install TWiLight Menu++ again
+fix_rename_folders	BODY	316	45	rename its folder and the DS games folder
+fix_install_core	BODY	316	45	install a RetroArch core as a title
+fix_shorten_path	BODY	316	45	use a shorter name or folder
+fix_rename_path	BODY	316	45	rename the file or its folder
+fix_export_in_godmode9	BODY	316	45	dump the title in GodMode9
+fix_update_luma	BODY	316	45	update Luma3DS
+fix_smaller	SMALL	316	53	send a smaller file
+fix_split_file	SMALL	316	53	split it under 4 GiB
+fix_install_directly	BODY	316	45	use Install directly
+fix_skip_settings	SMALL	316	53	leave settings.ini out
+fix_resume	SMALL	316	53	resume the upload
+fix_extract_on_computer	BODY	316	45	extract it on a computer
+fix_repack_zip	SMALL	316	53	repack it as ZIP
+fix_copy_again	SMALL	316	53	copy the file again
+fix_check_wifi	SMALL	316	53	check the Wi-Fi settings
+fix_connect_wifi	SMALL	316	53	connect to Wi-Fi
+control_zoom	FINE	56	10	Zoom
+control_pan	SMALL	56	9	Pan
+fact_zoom	SMALL	60	10	Zoom
+zoom_fit	BOLD	60	8	Fit
+editor_unsaved	SMALL	70	11	Unsaved
+editor_line	SMALL	90	15	Line {}
+editor_column	SMALL	80	13	Column {}
+hint_enter	SMALL	100	16	Enter
+hint_pages	SMALL	100	16	Pages
+button_save	BOLD	98	13	Save
+key_digits	BOLD	32	4	123
+key_marks	BOLD	32	4	#+=
+key_space	BOLD	72	10	Space
+key_line_start	BOLD	72	10	Line start
+key_line_end	BOLD	72	10	Line end
+key_page_up	BOLD	72	10	Page ↑
+key_page_down	BOLD	72	10	Page ↓
+key_word_left	BOLD	72	10	← Word
+key_word_right	BOLD	72	10	Word →
+key_file_start	BOLD	72	10	File start
+key_file_end	BOLD	72	10	File end
+key_new_line	BOLD	72	10	New line
+key_tab	BOLD	72	10	Tab
+key_delete_to_end	BOLD	116	16	Delete to line end
+key_escape	FINE	46	8	Esc
+vim_normal	SMALL	90	15	NORMAL
+vim_insert	SMALL	90	15	INSERT
+vim_visual	SMALL	90	15	VISUAL
+vim_visual_line	SMALL	90	15	VISUAL LINE
+vim_replace	SMALL	90	15	REPLACE
+vim_not_found	SMALL	300	50	Not found
+vim_unknown_command	SMALL	300	50	Unknown command
+action_edit	BODY	140	20	Edit
+prompt_save_changes	TITLE	260	29	Save changes?
+prompt_old_in_undo	BODY	260	37	The old version goes to the undo space.
+prompt_nand_no_undo	BODY	260	37	NAND files have no undo space.
+prompt_replace_changed	TITLE	260	29	Replace the changed file?
+prompt_changed_since	BODY	260	37	Changed at {} after it was opened.
+prompt_other_in_undo	BODY	260	37	That version goes to the undo space.
+prompt_cannot_edit	TITLE	260	29	Cannot edit
+button_keep_editing	BOLD	98	13	Keep editing
+button_discard	BOLD	98	13	Discard
+toast_saved	BODY	300	43	Saved, old version in the undo space
+edit_too_large	BODY	260	37	Larger than {}
+edit_not_utf8	BODY	260	37	Not UTF-8 text
+edit_own_settings	BODY	260	37	Rewritten by KGB as it runs
+edit_nand_off	BODY	260	37	NAND access is off
+edit_on_computer	BODY	260	37	Edit it from a computer
+edit_in_settings	BODY	260	37	Change it in {page_settings}
+edit_enable_nand	BODY	260	37	Turn on NAND access in {page_settings}
+edit_undo_space	BODY	260	37	Kept in the undo space
+edit_restore_first	BODY	260	37	Restore it with Undo first
+toast_saved_unkept	BODY	300	43	Saved, old version not kept
+toast_not_saved	BODY	300	43	Not saved: {}
+tab_music	SMALL	51	8	Music
+head_playing	TITLE	140	15	Playing
+control_play	FINE	56	10	Play
+control_pause	FINE	56	10	Pause
+control_back_10	FINE	56	10	−10 s
+control_ahead_10	FINE	56	10	+10 s
+control_shuffle	FINE	56	10	Shuffle
+control_repeat	FINE	56	10	Repeat
+music_playing	SMALL	120	20	Playing
+music_paused	SMALL	120	20	Paused
+music_up_next	FINE	120	21	Up next
+music_lid_closed	FINE	120	21	Closed-lid keys
+music_on	LABEL	64	10	on
+music_off	LABEL	64	10	off
+value_repeat_folder	LABEL	64	10	folder
+value_repeat_song	LABEL	64	10	song
+value_not_supported	BOLD	140	19	{format} · not supported
+fact_format	SMALL	60	10	Format
+fact_length	SMALL	60	10	Length
+fact_bit_rate	SMALL	60	10	Bit rate
+fact_shuffle	SMALL	60	10	Shuffle
+fact_repeat	SMALL	60	10	Repeat
+hint_music_previous	SMALL	60	10	Previous
+hint_music_next	SMALL	60	10	Next
+hint_music_pause	SMALL	60	10	Pause
+count_songs	SMALL	100	16	{} song|{} songs
+notice_no_music	BIG	360	27	No music found
+notice_no_music_where	BODY	360	51	Songs play from {folder} and the folders in it.
+notice_no_music_formats	BODY	360	51	MP3, WAV, FLAC and OGG files play.
+button_choose_folder	BOLD	98	13	Choose folder
+notice_no_sound	BIG	360	27	Sound unavailable
+notice_no_sound_fix	BODY	360	51	Rosalina menu → Miscellaneous options →
+notice_no_sound_path	BODY	360	51	Dump DSP firmware
+button_try_again	BOLD	98	13	Try again
+setting_group_music	SMALL	356	60	{tab_music}
+setting_music_folder	BODY	110	15	{tab_music} folder
+setting_music_folder_note	SMALL	1068	180	Songs play from this folder and the folders in it.
+log_sound_firmware_made	SMALL	316	53	SAVE {path}: sound firmware
+log_play_failed	SMALL	316	53	PLAY {path}: {cause}
+log_play_starved	SMALL	316	53	PLAY {path}: the sound ran short
+error_song_damaged	SMALL	316	53	damaged song
+error_song_unsupported	SMALL	316	53	song format not supported
+error_sound_firmware_missing	SMALL	316	53	no sound firmware in the HOME Menu
+fix_other_song	SMALL	316	53	choose another song
+fix_dump_sound_firmware	BODY	316	45	dump it from Rosalina's menu
+music_lid_keys_off	SMALL	200	33	No keys while screens are off
+setting_music_lid_keys	BODY	110	15	Closed-lid keys
+setting_music_lid_keys_note	SMALL	1068	180	When screens are off or the lid is closed, L plays the previous song, R the next, and L and R together pause.
+value_kbps	SMALL	100	16	{} kb/s
+value_khz	SMALL	100	16	{} kHz
+value_mono	SMALL	100	16	{} · mono
+value_stereo	SMALL	100	16	{} · stereo
+action_stop	BOLD	140	19	Stop
+action_show_in_files	BODY	140	20	Show in {tab_files}
+fact_game_patching	SMALL	124	20	Game patching
+title_game_patching	BODY	240	34	Game patching
+fact_on	BOLD	170	23	On
+fact_off	BOLD	170	23	Off
+prompt_game_patching_on	TITLE	260	29	Turn game patching on?
+prompt_game_patching_off	TITLE	260	29	Turn game patching off?
+prompt_game_patching_mods_on	BODY	520	74	Mods and patches under /luma/titles will apply.
+prompt_game_patching_mods_off	BODY	520	74	Mods and patches under /luma/titles will no longer apply.
+prompt_game_patching_next_start	BODY	520	74	It takes effect at the next start of the console.
+prompt_game_patching_rosalina_undo	BODY	520	74	Saving settings in Rosalina before then can undo it.
+prompt_game_patching_applied_on	BODY	520	74	Game patching will be on from the next start of the console.
+prompt_game_patching_applied_off	BODY	520	74	Game patching will be off from the next start of the console.
+prompt_game_patching_before_reboot	BODY	520	74	Do not save Rosalina settings before rebooting.
+button_turn_on	BOLD	98	13	Turn on
+button_turn_off	BOLD	98	13	Turn off
+button_later	BOLD	98	13	Later
+luma_cause_location_unknown	SMALL	316	53	settings location unknown
+luma_cause_internal_memory	SMALL	316	53	settings in internal memory
+luma_cause_file_missing	SMALL	316	53	/luma/config.ini not found
+luma_cause_file_empty	SMALL	316	53	config.ini is empty
+luma_cause_file_nul	SMALL	316	53	config.ini holds a NUL byte
+luma_cause_section_missing	SMALL	316	53	no [boot] section
+luma_cause_key_missing	SMALL	316	53	enable_game_patching missing
+luma_cause_key_twice	SMALL	316	53	game patching is set twice
+luma_cause_value_invalid	SMALL	316	53	the saved value is not 0 or 1
+luma_cause_file_broken	SMALL	316	53	config.ini has a broken line
+menu_check_updates	BODY	240	34	Check for updates
+menu_updates	BODY	240	34	Updates
+head_updates	TITLE	140	15	Updates
+value_never_checked	SMALL	120	20	never checked
+value_up_to_date	SMALL	150	25	up to date · {}
+value_checked_at	SMALL	150	25	checked {}
+value_available	SMALL	120	20	{} available
+value_download_at	SMALL	120	20	{version} · {percent}%
+value_ready	SMALL	120	20	{} ready
+value_check_failed	SMALL	120	20	could not check
+toast_not_checked	BODY	300	43	Not checked: {}
+fact_homebrew	SMALL	150	25	Homebrew
+value_homebrew_found	BOLD	200	27	{count} update · {time}|{count} updates · {time}
+control_check	FINE	56	10	Check
+control_download	FINE	56	10	Download
+control_playing	FINE	56	10	Playing
+control_sort	FINE	56	10	Sort
+head_sort	TITLE	140	15	Sort
+action_play	BODY	140	20	Play
+action_play_all	BODY	140	20	Play all
+action_shuffle_all	BODY	140	20	Shuffle all
+action_sort	BODY	140	20	Sort
+view_key_track	BODY	170	24	Track
+view_key_title	BODY	170	24	Title
+view_key_artist	BODY	170	24	Artist
+view_key_length	BODY	170	24	Length
+music_collecting	BODY	260	37	Gathering songs…
+fact_volume	SMALL	60	10	Volume
+music_muted	LABEL	53	8	muted
+chip_folders	SMALL	70	11	Folders
+chip_artists	SMALL	70	11	Artists
+chip_albums	SMALL	70	11	Albums
+chip_playlists	SMALL	70	11	Playlists
+count_artists	SMALL	100	16	{} artist|{} artists
+count_albums	SMALL	100	16	{} album|{} albums
+count_playlists	SMALL	100	16	{} playlist|{} playlists
+music_favorites	BODY	170	24	Favorites
+music_unknown_artist	BODY	170	24	Unknown artist
+music_unknown_album	BODY	170	24	Unknown album
+music_various_artists	BODY	170	24	Various artists
+music_all_songs	BODY	170	24	All songs
+action_add_favorite	BODY	220	31	Add to Favorites
+action_remove_favorite	BODY	220	31	Remove from Favorites
+action_add_to_playlist	BODY	220	31	Add to playlist
+action_remove_from_playlist	BODY	220	31	Remove from playlist
+action_new_playlist	BODY	220	31	New playlist
+action_move_up	BODY	140	20	Move up
+action_move_down	BODY	140	20	Move down
+control_new	FINE	56	10	New
+head_playlists	TITLE	140	15	Playlists
+keyboard_playlist_name	BODY	200	28	Playlist name
+prompt_delete_playlist	TITLE	260	29	Delete playlist?
+prompt_playlist_files_stay	BODY	260	37	Songs on the SD card stay.
+fact_songs	SMALL	60	10	Songs
+fact_albums	SMALL	60	10	Albums
+fact_playlists	SMALL	60	10	Playlists
+music_scanning	SMALL	100	16	Reading…
+music_scanning_songs	SMALL	150	25	Reading · {}
+music_scan_progress	SMALL	120	20	{done}/{total} ({percent}%)
+music_scan_progress_songs	SMALL	150	25	{done}/{total} song ({percent}%)|{done}/{total} songs ({percent}%)
+music_missing	SMALL	100	16	Missing
+action_remove_missing	BODY	220	31	Remove missing
+action_screens_off	BODY	140	20	Screens off
+action_playing	BODY	140	20	Playing
+control_player	BOLD	90	12	Player

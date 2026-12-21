@@ -1,0 +1,278 @@
+//! The project's written rules, checked against every source file.
+
+#![expect(clippy::unwrap_used, reason = "a failure here fails the test")]
+
+mod pages;
+#[expect(dead_code, reason = "the rule tests use the rest")]
+mod source;
+
+use std::collections::HashSet;
+use std::fs;
+use std::path::Path;
+
+use pages::{PAGES, WEB, page, page_colours, page_words, parts};
+use source::{Source, THIRD_PARTY, root, sources, tracked};
+
+const MAX_FILE_LINES: usize = 500;
+/// Code held to it: Rust, the pages and their parts, the tools.
+const SIZED: [&str; 6] = ["rs", "html", "css", "js", "py", "sh"];
+
+/// Size each oversized file may not pass.
+const LONG_FILES: &[(&str, usize)] = &[];
+
+/// Most `let _ =` outside tests, per crate.
+const DISCARDED_RESULTS: &[(&str, usize)] = &[("app", 23), ("lang", 0), ("server", 12), ("ui", 0)];
+
+/// The console layer and the host stand-in.
+const UNSAFE_HOMES: &[&str] = &["app/src/plat/", "server/src/host/ffi.rs"];
+
+/// Unsafe Rust functions that have no safe form.
+const UNSAFE_RUST_CALLS: &[&str] = &["TcpListener::from_raw_fd", "TcpStream::from_raw_fd", "Box::from_raw"];
+
+/// Ways an address would carry a PIN.
+const PIN_IN_ADDRESS: [&str; 4] = ["?pin=", "&pin=", "?nand_pin=", "&nand_pin="];
+
+/// The one file that writes out colour values.
+const THEME_TABLE: &str = "ui/themes.tsv";
+/// Hex digits in a 0xRRGGBB colour, and in each of its channels.
+const COLOUR_DIGITS: usize = 6;
+const CHANNEL_DIGITS: usize = 2;
+
+/// The one file that writes dates.
+const TIME_MODULE: &str = "server/src/time.rs";
+const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/// Format arguments that spell a date by hand.
+const DATE_PARTS: [&str; 4] = ["{day", "{month", "{year", "format_day"];
+
+fn ceiling(table: &[(&str, usize)], key: &str) -> usize {
+    table.iter().find(|(name, _)| *name == key).map_or(0, |(_, most)| *most)
+}
+
+/// C functions a file imports or declares.
+fn c_names(text: &str) -> HashSet<&str> {
+    let mut names = HashSet::new();
+    for library in ["use ctru_sys::", "use libc::"] {
+        for list in text.split(library).skip(1).filter_map(|rest| rest.split(';').next()) {
+            names.extend(list.split([',', '{', '}']).map(str::trim).filter(|name| !name.is_empty()));
+        }
+    }
+    for block in text.split("unsafe extern \"C\" {").skip(1).filter_map(|rest| rest.split("\n}").next()) {
+        let declared = block.split("fn ").skip(1).filter_map(|rest| rest.split('(').next());
+        names.extend(declared.map(str::trim));
+    }
+    // A C function handed over as an argument.
+    let handed = text.split(": unsafe extern \"C\" fn").filter_map(|before| before.rsplit(['(', ' ', ',']).next());
+    names.extend(handed);
+    names
+}
+
+/// How many 0xRRGGBB values `text` writes out, grouped or not.
+fn colour_literals(text: &str) -> usize {
+    let is_word = |character: char| character.is_alphanumeric() || character == '_';
+    let is_colour = |(at, _): &(usize, &str)| {
+        let literal: String =
+            text[at + 2..].chars().take_while(|character| character.is_ascii_hexdigit() || *character == '_').collect();
+        let groups: Vec<&str> = literal.split('_').collect();
+        let is_paired = groups.len() == 1 || groups.iter().all(|group| group.len() == CHANNEL_DIGITS);
+        !text[..*at].ends_with(is_word) && is_paired && groups.concat().len() == COLOUR_DIGITS
+    };
+    text.match_indices("0x").filter(is_colour).count()
+}
+
+/// What is wrong with the `unsafe` before `rest`.
+fn unsafe_fault(before: &str, rest: &str, names: &HashSet<&str>) -> Option<String> {
+    let rest = rest.trim_start();
+    if before.ends_with("#[") || rest.starts_with("extern \"C\"") {
+        return None;
+    }
+    let Some(body) = rest.strip_prefix('{') else {
+        return Some(format!("not a block: unsafe {}", rest.lines().next().unwrap_or_default()));
+    };
+    let body = body.trim_start();
+    let call = body.strip_prefix("let _ = ").unwrap_or(body).split('(').next().unwrap_or_default().trim();
+    let name = call.rsplit("::").next().unwrap_or_default();
+    let is_c = call.starts_with("libc::") || call.starts_with("ctru_sys::") || names.contains(name);
+    (!is_c && !UNSAFE_RUST_CALLS.contains(&call)).then(|| format!("not a C call: {call}"))
+}
+
+fn unsafe_faults(source: &Source) -> Vec<String> {
+    let names = c_names(&source.text);
+    let code: String =
+        source.text.lines().filter(|line| !line.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n");
+    let mut faults = Vec::new();
+    let mut parts = code.split("unsafe");
+    let mut before = parts.next().unwrap_or_default();
+    for rest in parts {
+        let is_word = !rest.starts_with(|character: char| character.is_alphanumeric() || character == '_')
+            && !before.ends_with(|character: char| character.is_alphanumeric() || character == '_');
+        if is_word {
+            faults.extend(unsafe_fault(before, rest, &names).map(|fault| format!("{}: {fault}", source.path)));
+        }
+        before = rest;
+    }
+    faults
+}
+
+#[test]
+fn files_stay_small() {
+    let is_sized = |path: &String| {
+        Path::new(path).extension().is_some_and(|extension| SIZED.iter().any(|kind| extension == *kind))
+    };
+    let too_long = |path: String| {
+        let lines = fs::read_to_string(root().join(&path)).ok()?.lines().count();
+        let most = ceiling(LONG_FILES, &path).max(MAX_FILE_LINES);
+        (lines > most).then(|| format!("{path} has {lines} lines, over {most}; split it by job"))
+    };
+    let is_ours = |path: &String| !path.starts_with(THIRD_PARTY);
+    let faults: Vec<String> = tracked().into_iter().filter(is_ours).filter(is_sized).filter_map(too_long).collect();
+    assert!(faults.is_empty(), "{faults:#?}");
+}
+
+#[test]
+fn results_are_not_discarded() {
+    let sources = sources();
+    let over = |(name, most): &(&str, usize)| {
+        let shipped = sources.iter().filter(|source| source.crate_name() == *name && !source.is_test());
+        let found: usize = shipped.map(|source| source.shipped().matches("let _ =").count()).sum();
+        (found > *most).then(|| format!("{name}: {found} discarded results, the ceiling is {most}"))
+    };
+    let faults: Vec<String> = DISCARDED_RESULTS.iter().filter_map(over).collect();
+    assert!(faults.is_empty(), "{faults:#?}");
+}
+
+#[test]
+fn unsafe_wraps_single_c_calls_in_its_homes() {
+    let sources = sources();
+    let outside = |source: &&Source| !UNSAFE_HOMES.iter().any(|home| source.path.starts_with(home));
+    let strays: Vec<&str> = sources
+        .iter()
+        .filter(outside)
+        .filter(|source| {
+            source.text.contains("unsafe {") || source.text.contains("unsafe impl") || source.text.contains("unsafe fn")
+        })
+        .map(|source| source.path.as_str())
+        .collect();
+    assert!(strays.is_empty(), "unsafe outside its homes: {strays:?}");
+    let faults: Vec<String> = sources.iter().filter(|source| !outside(source)).flat_map(unsafe_faults).collect();
+    assert!(faults.is_empty(), "{faults:#?}");
+}
+
+#[test]
+fn shipped_code_keeps_to_plain_names_and_stays_quiet() {
+    let banned = ["fn get_", "println!", "eprintln!", "dbg!(", "todo!(", ".lock().unwrap()"];
+    let fault = |source: &Source| {
+        banned.iter().find(|word| source.shipped().contains(**word)).map(|word| format!("{}: {word}", source.path))
+    };
+    let faults: Vec<String> = sources().iter().filter(|source| !source.is_test()).filter_map(fault).collect();
+    assert!(faults.is_empty(), "{faults:#?}");
+}
+
+#[test]
+fn colours_are_written_only_in_the_theme_table() {
+    assert_eq!(colour_literals("0x0E151C 0xFFFF 0x1F_FF_FF 0x12345678 x0xABCDEF 0x40_0000 0x2_0000"), 2);
+    let fault =
+        |source: &Source| (!source.is_test() && colour_literals(source.shipped()) > 0).then(|| source.path.clone());
+    let faults: Vec<String> = sources().iter().filter_map(fault).collect();
+    assert!(faults.is_empty(), "colours outside {THEME_TABLE}: {faults:#?}");
+}
+
+/// What in `line` writes a date by hand.
+fn hand_written_date(line: &str) -> Option<String> {
+    let digit_before =
+        |at: usize| line[..at].trim_end_matches(' ').ends_with(|character: char| character.is_ascii_digit());
+    let digit_after =
+        |end: usize| line[end..].trim_start_matches(' ').starts_with(|character: char| character.is_ascii_digit());
+    let month = MONTHS.iter().find_map(|month| {
+        let quoted = line.contains(&format!("\"{month}\""));
+        let is_word = |at: usize| line[at..].starts_with(|character: char| character.is_ascii_alphabetic());
+        let spelled = |(at, _): (usize, &str)| {
+            !is_word(at + month.len()) && !line[..at].ends_with(|character: char| character.is_ascii_alphabetic())
+        };
+        let beside = line.match_indices(month).filter(|found| spelled(*found));
+        let beside = beside.into_iter().any(|(at, _)| digit_before(at) || digit_after(at + month.len()));
+        (quoted || beside).then(|| (*month).to_string())
+    });
+    let part = DATE_PARTS.iter().find(|part| line.contains(**part)).map(|part| (*part).to_string());
+    let bytes = line.as_bytes();
+    let numeric = (0..bytes.len().saturating_sub(9)).find_map(|at| {
+        let ten = &bytes[at..at + 10];
+        let is_day_first = ten.iter().enumerate().all(|(i, byte)| match i {
+            2 | 5 => matches!(byte, b'/' | b'.'),
+            _ => byte.is_ascii_digit(),
+        });
+        is_day_first.then(|| String::from_utf8_lossy(ten).into_owned())
+    });
+    month.or(part).or(numeric)
+}
+
+#[test]
+fn dates_are_written_only_in_the_time_module() {
+    assert_eq!(hand_written_date("format!(\"{day:02}\")").as_deref(), Some("{day"));
+    assert_eq!(hand_written_date("let d = \"26 Nov 2026\";").as_deref(), Some("Nov"));
+    assert_eq!(hand_written_date("[\"Jan\", \"Feb\"]").as_deref(), Some("Jan"));
+    assert_eq!(hand_written_date("\"Sep 30, 2013\"").as_deref(), Some("Sep"));
+    assert_eq!(hand_written_date("on 27.05.2052 at noon").as_deref(), Some("27.05.2052"));
+    assert_eq!(hand_written_date("Mark the Decision on May Day, 2026-11-27 and 192.168.1.20"), None);
+    let fault = |source: &Source| {
+        let code = source.text.lines().enumerate().filter(|(_, line)| !line.trim_start().starts_with("//"));
+        let line = code.into_iter().find_map(|(at, line)| Some((at + 1, hand_written_date(line)?)))?;
+        Some(format!("{}:{}: {}", source.path, line.0, line.1))
+    };
+    let faults: Vec<String> = sources().iter().filter(|source| source.path != TIME_MODULE).filter_map(fault).collect();
+    assert!(faults.is_empty(), "dates written outside {TIME_MODULE}: {faults:#?}");
+}
+
+#[test]
+fn pages_take_their_colours_from_the_theme_table() {
+    let sample = "a { color: #fff; background: #10203088 } #add-1 &#8230; white-space: pre; b { color: white }";
+    assert_eq!(page_colours(sample), ["#fff", "#10203088", "white"]);
+    let colours = |name: &&str| {
+        page_colours(&page(name)).into_iter().map(|colour| format!("{name}: {colour}")).collect::<Vec<_>>()
+    };
+    let faults: Vec<String> = PAGES.iter().flat_map(colours).collect();
+    assert!(faults.is_empty(), "colours outside {THEME_TABLE}: {faults:#?}");
+}
+
+#[test]
+fn pages_mark_their_words() {
+    assert_eq!(page_words("<p>{{t.tab_files}} · 3</p><b title=\"Size\">x</b>"), ["x", "Size"]);
+    let script =
+        "<script>\n  // It's \"Spelled\".\n  a(\"x-requested-with\", 'Cancel', \"Not found\", \"Wait…\")</script>";
+    assert_eq!(page_words(script), ["Cancel", "Not found", "Wait…"]);
+    let words =
+        |name: &&str| page_words(&page(name)).into_iter().map(|word| format!("{name}: {word}")).collect::<Vec<_>>();
+    let faults: Vec<String> = PAGES.iter().flat_map(words).collect();
+    assert!(faults.is_empty(), "words not taken from the text table: {faults:#?}");
+}
+
+#[test]
+fn every_web_file_is_a_page_or_a_part() {
+    let read = |name: &&str| fs::read_to_string(root().join(WEB).join(name)).unwrap();
+    let pages: Vec<String> = PAGES.iter().map(read).collect();
+    let named: HashSet<&str> = PAGES.into_iter().chain(pages.iter().flat_map(|page| parts(page))).collect();
+    let folder = format!("{WEB}/");
+    let tracked = tracked();
+    let strays: Vec<&str> = tracked
+        .iter()
+        .filter_map(|path| path.strip_prefix(folder.as_str()))
+        .filter(|name| !named.contains(name))
+        .collect();
+    assert!(strays.is_empty(), "files in {WEB} that no page puts in: {strays:?}");
+}
+
+#[test]
+fn no_address_the_app_builds_or_the_pages_send_carries_a_pin() {
+    let carries = |text: &str| PIN_IN_ADDRESS.iter().find(|spelled| text.contains(**spelled));
+    assert_eq!(carries("format!(\"{url}/?pin={pin}\")"), Some(&"?pin="));
+    assert_eq!(carries("fetch(\"/?x=1&nand_pin=\" + pin)"), Some(&"&nand_pin="));
+    assert_eq!(carries("{url}/?ticket={ticket}\", body: \"pin=\" + pin"), None);
+    let in_code = |source: &Source| {
+        let spelled = carries(source.shipped())?;
+        Some(format!("{}: {spelled}", source.path))
+    };
+    let faults: Vec<String> = sources().iter().filter(|source| !source.is_test()).filter_map(in_code).collect();
+    assert!(faults.is_empty(), "a PIN in an address: {faults:#?}");
+    let in_page = |name: &&str| carries(&page(name)).map(|spelled| format!("{name}: {spelled}"));
+    let faults: Vec<String> = PAGES.iter().filter_map(in_page).collect();
+    assert!(faults.is_empty(), "a PIN in an address: {faults:#?}");
+}

@@ -1,0 +1,218 @@
+//! The system keyboard in Files, and its text.
+
+use std::io;
+
+use server::failure::{Failure, Fault};
+use server::paths;
+use server::platform::Fs;
+use server::state::Note;
+use server::storage::joined::Storages;
+use server::storage::{Change, Storage};
+use server::toast::Toast;
+use ui::Label;
+
+use super::change::Made;
+use super::looks::Item;
+use super::manager::Typing;
+use super::{Ask, Effect, State, TextInput};
+use crate::app::App;
+use crate::language;
+use crate::nav::lane::Lane;
+
+/// What a background folder check resolves to.
+pub(super) enum FolderDone {
+    GoTo { turn: u32, typed: String, path: Option<String> },
+    ConvertFolder { turn: u32, image: Item, typed: String, path: Option<String> },
+    Nearest { turn: u32, path: String },
+}
+
+/// Cleaned folder path, with the raw typed path for logs.
+struct TypedPath {
+    path: Option<String>,
+    typed: String,
+}
+
+/// Cleans a typed folder path; blank segments leave `path` empty.
+fn parse_typed(text: &str) -> TypedPath {
+    let parts: Vec<&str> = text.split('/').filter(|part| !part.is_empty() && *part != ".").collect();
+    let typed = format!("/{}", parts.join("/"));
+    // The card drops a name's trailing dots and spaces.
+    let names: Vec<&str> = parts.iter().map(|part| part.trim_end_matches(['.', ' '])).collect();
+    let path = (!names.contains(&"")).then(|| format!("/{}", names.join("/")));
+    TypedPath { path, typed }
+}
+
+/// Returns `path` when it names an existing folder.
+fn stat_folder(storages: &Storages, path: String) -> Option<String> {
+    storages.stat(&path).is_ok_and(|entry| entry.is_folder).then_some(path)
+}
+
+/// Logs and toasts a missing typed folder.
+fn folder_missing(app: &App, typed: &str) {
+    app.state.log(Note::folder_missing(typed));
+    app.refusals.toast(Toast::FolderMissing, &[typed]);
+}
+
+impl State {
+    /// Opens the system keyboard for `typing`.
+    pub(super) fn type_for(&mut self, typing: Typing, hint: &'static str, initial: String) -> Effect {
+        self.manager.typing = Some(typing);
+        Effect::Type(TextInput { hint, initial })
+    }
+
+    /// The keyboard for a new folder's or file's name.
+    pub fn name_new(&mut self, is_folder: bool) -> TextInput {
+        let (typing, hint) = if is_folder {
+            (Typing::NewFolder, language::text(Label::KeyboardFolderName))
+        } else {
+            (Typing::NewFile, language::text(Label::KeyboardFileName))
+        };
+        self.manager.typing = Some(typing);
+        TextInput { hint, initial: String::new() }
+    }
+
+    /// Starts a folder check lane; returns its new turn.
+    pub(super) fn next_folder_lane(&mut self) -> u32 {
+        self.folder_turn = self.folder_turn.wrapping_add(1);
+        self.folder_lane = Lane::default();
+        self.folder_turn
+    }
+
+    /// Opens the folder at a typed path, checked off-thread.
+    fn go_to(&mut self, app: &App, text: &str) {
+        let TypedPath { path, typed } = parse_typed(text);
+        let Some(path) = path else {
+            folder_missing(app, &typed);
+            return;
+        };
+        let turn = self.next_folder_lane();
+        let storages = app.storages.clone();
+        let logged = typed.clone();
+        let started =
+            self.folder_lane.start(app, move || FolderDone::GoTo { turn, typed, path: stat_folder(&storages, path) });
+        if !started {
+            app.state.log(Note::list_failed(&logged, Failure::NoThread));
+            app.refusals.because(Toast::NotOpened, Failure::NoThread);
+            return;
+        }
+        self.poll_pending(app);
+    }
+
+    /// Checks a Convert destination folder off the screen thread.
+    pub(super) fn start_convert_folder(&mut self, app: &App, image: Item, text: &str) -> Option<Ask> {
+        let TypedPath { path, typed } = parse_typed(text);
+        let Some(path) = path else {
+            folder_missing(app, &typed);
+            return None;
+        };
+        let turn = self.next_folder_lane();
+        let storages = app.storages.clone();
+        let logged = typed.clone();
+        let started = self.folder_lane.start(app, move || FolderDone::ConvertFolder {
+            turn,
+            image,
+            typed,
+            path: stat_folder(&storages, path),
+        });
+        if !started {
+            app.state.log(Note::convert_failed(&logged, Failure::NoThread));
+            app.refusals.because(Toast::NotOpened, Failure::NoThread);
+            return None;
+        }
+        self.take_folder(app)
+    }
+
+    /// Takes a completed folder check if still current.
+    pub(super) fn take_folder(&mut self, app: &App) -> Option<Ask> {
+        let Some(done) = self.folder_lane.take() else {
+            if self.is_choosing
+                && !self.is_listed
+                && self.opening().is_none()
+                && self.next.is_none()
+                && self.folder_lane.is_free()
+            {
+                self.open_folder(Storage::Sd.root().into());
+            }
+            return None;
+        };
+        match done {
+            FolderDone::GoTo { turn, typed, path } => {
+                if turn == self.folder_turn && self.opening().is_none() {
+                    match path {
+                        Some(path) => self.open_folder(path),
+                        None => folder_missing(app, &typed),
+                    }
+                }
+                None
+            }
+            FolderDone::ConvertFolder { turn, image, typed, path } => {
+                if turn != self.folder_turn
+                    || self.converting.as_ref().is_none_or(|converting| converting.image != image)
+                {
+                    return None;
+                }
+                if let Some(path) = path {
+                    self.apply_convert_folder(app, &image, path)
+                } else {
+                    folder_missing(app, &typed);
+                    None
+                }
+            }
+            FolderDone::Nearest { turn, path } => {
+                if turn == self.folder_turn && !self.is_listed && self.opening().is_none() {
+                    self.open_folder(path);
+                }
+                None
+            }
+        }
+    }
+
+    /// Takes finished entry and folder jobs, returning any prompt.
+    pub(super) fn take_pending(&mut self, app: &App) -> Option<Ask> {
+        self.take_entries();
+        self.take_folder(app)
+    }
+
+    /// Takes finished jobs, queueing any refusal prompt.
+    pub(super) fn poll_pending(&mut self, app: &App) {
+        if let Some(Ask::Blocked { name, why }) = self.take_pending(app) {
+            app.refusals.block(&name, why);
+        }
+    }
+
+    /// Acts on the typed text; NAND changes ask first.
+    pub fn typed(&mut self, app: &App, text: Option<String>) -> Option<Ask> {
+        let typing = self.manager.typing.take()?;
+        let name = text.map(|typed| typed.trim().to_string())?;
+        let (change, made) = match typing {
+            Typing::GoTo => {
+                self.go_to(app, &name);
+                return None;
+            }
+            Typing::Search => {
+                self.search_for(&name);
+                return None;
+            }
+            Typing::ConvertFolder => return self.convert_folder(app, &name),
+            Typing::ConvertName => {
+                self.convert_name(app, &name);
+                return None;
+            }
+            Typing::NewFolder => (Change::NewFolder { path: self.path_of(&name) }, Made::Folder),
+            Typing::NewFile => (Change::NewFile { path: self.path_of(&name) }, Made::File),
+            Typing::Rename(from) => {
+                (Change::Rename { to: paths::join(paths::parent(&from), &name), from }, Made::Rename)
+            }
+        };
+        if !paths::is_valid_name(&name) {
+            let refused = Failure::InvalidPath.io(io::ErrorKind::InvalidInput);
+            app.state.log(made.failed()(&name, Fault::of_io(&refused)));
+            app.refusals.toast(Toast::NameNotAllowed, &[&name]);
+            return None;
+        }
+        self.start(app, change)
+    }
+}
+
+#[cfg(test)]
+mod tests;

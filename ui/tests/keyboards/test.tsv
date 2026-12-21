@@ -1,0 +1,12 @@
+# A made-up keyboard that only the tests know: twelve keys in a row,
+# a capital given by hand, and letters that offer more when held.
+name	Test Keys
+label	абв
+shift	yes
+row	й ц у к е н г ш щ з х ъ
+row	ф ы в а п р о л д ж э
+row	я ч с м и т ь б ю
+row	i ı . , ; ? ! -
+upper	i	İ
+held	е	ё є ѐ
+held	а	ä á à â

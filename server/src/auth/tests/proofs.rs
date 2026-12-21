@@ -1,0 +1,148 @@
+//! What proves an address, and what forgets the proof.
+
+use super::*;
+
+/// Two guessers behind the pause for all.
+fn pause(runtime: &Runtime) {
+    (100..104).for_each(|guesser| guessed(runtime, [192, 168, 1, guesser], 5));
+}
+
+/// A browser posting `pin` as the NAND PIN.
+fn nand(pin: &str) -> String {
+    typed(pin).replace("pin=", "nand_pin=").replace("Content-Length: 10", "Content-Length: 15")
+}
+
+/// The page's script posting `pin` as the NAND PIN.
+fn script(pin: &str) -> String {
+    nand(pin).replacen("POST / ", "POST /:api/session ", 1)
+}
+
+#[test]
+fn a_nand_program_forgives_no_guesser_at_its_address() {
+    let shared = runtime(&with_nand(), "shared");
+    let guesser = [192, 168, 1, 40];
+    let guess = |runtime: &Runtime, n: u32| status(runtime, guesser, &basic(&format!("{:06}", 500_000 + n)));
+    // The program's request follows each of the guesser's.
+    let (guesses, program): (Vec<u16>, Vec<u16>) =
+        (0..7).map(|n| (guess(&shared, n), status(&shared, guesser, &mount("135791")))).unzip();
+    let alone = runtime(&with_nand(), "alone");
+    assert_eq!(guesses, (0..7).map(|n| guess(&alone, n)).collect::<Vec<_>>(), "held as an address alone");
+    assert_eq!(program, [404, 404, 404, 404, 404, 429, 429], "let in until its address is locked");
+}
+
+/// Settings, a right sign-in, its answer, and whether it forgives.
+type Way = (Settings, fn(&Runtime) -> String, u16, bool);
+
+#[test]
+fn only_a_sign_in_a_person_makes_forgives_the_wrong_pins_before_it() {
+    let ticket = |runtime: &Runtime| {
+        let draw = |bytes: &mut [u8]| {
+            bytes.fill(5);
+            Ok(())
+        };
+        let link = runtime.state.sign_in_link("http://192.168.1.20", draw, Instant::now()).unwrap();
+        let path = link.address().trim_start_matches("http://192.168.1.20");
+        format!("GET {path} HTTP/1.1\r\nHost: 192.168.1.20\r\nAccept: text/html\r\n\r\n")
+    };
+    let ways: [Way; 4] = [
+        (with_nand(), |_| nand("135791"), 303, true),
+        (Settings::default(), ticket, 303, true),
+        (with_nand(), |_| script("135791"), 204, false),
+        (with_nand(), |_| mount("135791"), 404, false),
+    ];
+    for (n, (settings, way, signed_in, forgives)) in ways.into_iter().enumerate() {
+        let runtime = runtime(&settings, &format!("forgives-{n}"));
+        let guess = |n: u32| status(&runtime, [192, 168, 1, 41], &basic(&format!("{:06}", 900_000 + n)));
+        assert!((0..5).all(|n| guess(n) == 401));
+        assert_eq!(status(&runtime, [192, 168, 1, 41], &way(&runtime)), signed_in, "way {n}");
+        // Forgiven, five are free again; else the seventh is held.
+        assert_eq!([guess(5), guess(6)], if forgives { [401, 401] } else { [401, 429] }, "way {n}");
+    }
+}
+
+#[test]
+fn a_page_pin_proof_ends_at_every_move_of_the_access_number() {
+    let resets: [fn(&Runtime); 2] = [
+        |runtime| _ = runtime.state.sign_out_all(),
+        |runtime| {
+            runtime.state.edit_settings(|settings| settings.is_pin_enabled = false);
+            runtime.state.edit_settings(|settings| settings.is_pin_enabled = true);
+        },
+    ];
+    for (n, reset) in resets.into_iter().enumerate() {
+        let runtime = runtime(&Settings::default(), &format!("move-{n}"));
+        let phone = [192, 168, 1, 41];
+        show(&runtime, 0, 100_000);
+        assert_eq!(status(&runtime, phone, &typed("100000")), 303);
+        reset(&runtime);
+        show(&runtime, 1, 200_000);
+        pause(&runtime);
+        assert_eq!(status(&runtime, phone, &typed("200000")), 429, "held like a new address: {n}");
+    }
+}
+
+#[test]
+fn the_app_password_proves_nothing() {
+    let runtime = runtime(&with_apps(), "apps-prove-nothing");
+    let program = [192, 168, 1, 30];
+    show(&runtime, 0, 100_000);
+    assert_eq!(status(&runtime, program, &basic(LETTERS)), 200);
+    pause(&runtime);
+    assert_eq!(status(&runtime, program, &basic("100000")), 429);
+    assert_eq!(status(&runtime, program, &basic(LETTERS)), 200, "never held itself");
+}
+
+#[test]
+fn an_expired_page_pin_sent_as_the_nand_pin_is_counted() {
+    let runtime = runtime(&with_nand(), "expired-as-nand");
+    show(&runtime, 0, 111_111);
+    show(&runtime, 2, 100_000);
+    assert_eq!(status(&runtime, [192, 168, 1, 44], &nand("111111")), 401);
+    let lines = runtime
+        .state
+        .with_log_since(0, |fresh| fresh.lines.map(|line| line.text(Language::DEFAULT.locale())).collect::<Vec<_>>());
+    assert!(lines.iter().any(|line| line == "AUTH 192.168.1.44 try 1: wrong PIN"), "{lines:?}");
+}
+
+#[test]
+fn a_normal_proof_typing_the_nand_pin_in_a_pause_is_held_and_kept() {
+    let runtime = runtime(&with_nand(), "normal-asks-nand");
+    let phone = [192, 168, 1, 41];
+    show(&runtime, 0, 100_000);
+    assert_eq!(status(&runtime, phone, &typed("100000")), 303);
+    pause(&runtime);
+    assert_eq!(status(&runtime, phone, &nand("135791")), 429);
+    assert_eq!(status(&runtime, phone, &typed("100000")), 303, "its proof kept");
+}
+
+#[test]
+#[expect(clippy::disallowed_methods, reason = "host test spawns helper thread")]
+fn a_sign_in_judged_across_sign_out_all_pushes_out_no_session_since() {
+    let runtime = runtime(&with_nand(), "stale-session");
+    let (mut client, mut connection) = connected(&runtime, [192, 168, 1, 41]);
+    client.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+    let head = nand("135791").replace("\r\n\r\n", "\r\nExpect: 100-continue\r\n\r\n");
+    let (head, body) = head.split_once("\r\n\r\n").unwrap();
+    client.write_all(format!("{head}\r\n\r\n").as_bytes()).unwrap();
+    let shared = &runtime;
+    let tokens = std::thread::scope(|scope| {
+        scope.spawn(move || crate::router::answer(shared, &mut connection));
+        let mut asked = [0; 25];
+        client.read_exact(&mut asked).unwrap();
+        runtime.state.sign_out_all();
+        // As many sessions as are kept, all opened since.
+        let tokens: Vec<String> = (150..166).map(|n| signed_in(&runtime, [192, 168, 1, n], &nand("135791"))).collect();
+        client.write_all(body.as_bytes()).unwrap();
+        client.shutdown(std::net::Shutdown::Write).unwrap();
+        client.read_to_string(&mut String::new()).unwrap();
+        tokens
+    });
+    assert!(tokens.iter().all(|token| runtime.state.is_session(Realm::Nand, token)));
+}
+
+/// The session token `head` from `peer` gets.
+fn signed_in(runtime: &Runtime, peer: [u8; 4], head: &str) -> String {
+    let reply = reply(runtime, peer, head);
+    let set = reply.lines().find_map(|line| line.strip_prefix("Set-Cookie: ")).unwrap_or_else(|| panic!("{reply}"));
+    set.split(['=', ';']).nth(1).unwrap_or_default().to_string()
+}

@@ -1,0 +1,16 @@
+key	form	name	endings	folder	cores
+nes	form_nes	system_nes	nes|fds|unf|unif	/roms/nes	fceumm|nestopia|quicknes
+snes	form_snes	system_snes	sfc|smc|swc|fig|bs|bsx|st|gd3|gd7|dx2	/roms/snes	snes9x2010|snes9x2005_plus|snes9x2005|snes9x2002|snes9x
+md	form_md	system_md	md|gen|smd|bin	/roms/gen	genesis_plus_gx|picodrive|genesis_plus_gx_wide
+sms	form_sms	system_sms	sms|bin|rom	/roms/sms	genesis_plus_gx|picodrive|smsplus|gearsystem|genesis_plus_gx_wide
+gg	form_gg	system_gg	gg|bin|rom	/roms/gg	genesis_plus_gx|smsplus|gearsystem|picodrive|genesis_plus_gx_wide
+sg	form_sg	system_sg	sg|bin|rom	/roms/sg	genesis_plus_gx|gearsystem|genesis_plus_gx_wide|bluemsx
+gb	form_gb	system_gb	gb|sgb|dmg	/roms/gb	gambatte|gearboy|tgbdual|mgba|doublecherrygb
+gbc	form_gbc	system_gbc	gbc|cgb	/roms/gb	gambatte|gearboy|tgbdual|mgba|doublecherrygb
+pce	form_pce	system_pce	pce	/roms/tg16	mednafen_pce_fast
+vb	form_vb	system_vb	vb|vboy|bin	/roms/vb	mednafen_vb
+ngp	form_ngp	system_ngp	ngp|ngc|ngpc|npc	/roms/ngp	mednafen_ngp|race
+ws	form_ws	system_ws	ws|wsc|pc2|pcv2	/roms/ws	mednafen_wswan
+a26	form_a26	system_a26	a26|bin	/roms/a26	stella2014|stella
+a78	form_a78	system_a78	a78|bin	/roms/a78	prosystem
+min	form_min	system_min	min	/roms/min	pokemini

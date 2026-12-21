@@ -1,0 +1,169 @@
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+use std::time::{Duration, Instant};
+
+use server::cci;
+use ui::model::{Key, Tab, Touch};
+
+use super::Converting;
+use crate::app::App;
+use crate::nav::files::Page;
+use crate::nav::files::looks::{Found, Item, Look};
+use crate::nav::tests::on;
+use crate::nav::{Flow, Nav};
+use crate::tests::{Bench, Fake, SpyFs, answered, card};
+use crate::view::View;
+use crate::whole::FsExt;
+
+const IMAGE: &str = "game.3ds";
+
+/// The Convert page open for an image on the card.
+fn convert_page(name: &str) -> Bench {
+    let mut bench = on(name, Tab::Home);
+    bench.app.sd.write_all(&format!("/{IMAGE}"), b"data").unwrap();
+    bench.tap(Touch::Tab(Tab::Files));
+    bench.screens();
+    let files = &mut bench.nav.files;
+    let entry = files.entries.iter().find(|entry| entry.name == IMAGE).unwrap().clone();
+    let image = Item::new(&files.dir, &entry);
+    files.converting = Some(Converting { image, folder: "/".into(), name: "game.cia".into(), bytes: 4 });
+    files.page = Page::Convert { cursor: 0 };
+    bench
+}
+
+/// The prompt's title, name and lines.
+fn prompt(bench: &mut Bench) -> (String, String, Vec<String>) {
+    let (_, bottom) = bench.screens();
+    let prompt = bottom.prompt.expect("a prompt");
+    (prompt.title.clone(), prompt.name.clone(), prompt.lines.iter().map(|line| line.text.clone()).collect())
+}
+
+#[test]
+fn a_typed_name_the_card_refuses_says_so() {
+    let mut bench = convert_page("convert-name");
+    assert!(matches!(bench.tap(Touch::Row(1)), Flow::Type(_)));
+    bench.nav.typed(&bench.app, Some("a?b".into()));
+    assert_eq!(bench.toast().as_deref(), Some("Name not allowed: a?b.cia"));
+    assert_eq!(bench.logged(), "CONVERT a?b.cia: invalid path");
+}
+
+#[test]
+fn a_typed_folder_that_is_not_there_says_so() {
+    let mut bench = convert_page("convert-folder");
+    assert!(matches!(bench.tap(Touch::Row(0)), Flow::Type(_)));
+    bench.nav.typed(&bench.app, Some("/nowhere".into()));
+    assert_eq!(bench.toast().as_deref(), Some("No such folder: /nowhere"));
+    assert_eq!(bench.logged(), "OPEN /nowhere: no such folder");
+    assert!(bench.nav.files.converting.as_ref().is_some_and(|converting| converting.folder == "/"));
+}
+
+#[test]
+fn a_conversion_without_certificates_opens_its_prompt() {
+    let mut bench = convert_page("convert-certificates");
+    bench.tap(Touch::Row(2));
+    let (title, name, lines) = prompt(&mut bench);
+    assert_eq!((title.as_str(), name.as_str()), ("Cannot convert", IMAGE));
+    assert_eq!(lines, ["Console certificates not found", "Build the CIA in GodMode9"]);
+    assert_eq!(bench.logged(), "CONVERT game.3ds: console certificates not found");
+}
+
+#[test]
+fn a_conversion_already_running_says_so() {
+    let mut bench = convert_page("convert-running");
+    let running = bench.app.state.begin(cci::job(IMAGE), 0, server::state::Reach::Anywhere);
+    bench.tap(Touch::Row(2));
+    assert_eq!(bench.toast().as_deref(), Some("Not converted: already running"));
+    assert_eq!(bench.logged(), "CONVERT game.3ds: already running");
+    drop(running);
+}
+
+#[test]
+fn existing_target_is_checked_off_thread_inside_convert_worker() {
+    let main = std::thread::current().id();
+    let inner = card("convert-exists-off-thread");
+    inner.write_all(&format!("/{IMAGE}"), b"data").unwrap();
+    inner.write_all("/game.cia", b"old").unwrap();
+    let spy = SpyFs::new(inner);
+    let fake = Arc::new(Fake::new());
+    let app = App::new(fake.clone(), spy.clone());
+    app.update_settings(|settings| *settings = answered());
+    app.state.show_screens(true);
+    let mut bench = Bench { view: View::new(app.plat.as_ref()), nav: Nav::starting(&app), app, fake };
+    bench.tap(Touch::Tab(Tab::Files));
+    bench.screens();
+    let files = &mut bench.nav.files;
+    let entry = files.entries.iter().find(|entry| entry.name == IMAGE).unwrap().clone();
+    let image = Item::new(&files.dir, &entry);
+    files.converting = Some(Converting { image, folder: "/".into(), name: "game.cia".into(), bytes: 4 });
+    files.page = Page::Convert { cursor: 0 };
+    spy.clear();
+    bench.fake.workers_apart.store(true, Ordering::Relaxed);
+    let pause = bench.fake.lane_pause.clone();
+    let held = pause.lock().unwrap();
+    bench.tap(Touch::Row(2));
+    assert!(spy.calls().iter().all(|call| call.path != "/game.cia"), "start_convert stated target on main thread");
+    drop(held);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let (_, bottom) = bench.screens();
+        if let Some(prompt) = bottom.prompt {
+            assert_eq!((prompt.title.as_str(), prompt.name.as_str()), ("Cannot convert", "game.cia"));
+            break;
+        }
+        assert!(Instant::now() < deadline, "convert refusal never arrived");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let stats: Vec<_> = spy.calls().into_iter().filter(|call| call.op == "stat" && call.path == "/game.cia").collect();
+    assert!(!stats.is_empty() && stats.iter().all(|call| call.thread != main), "{stats:?}");
+}
+
+#[test]
+fn convert_folder_checks_path_off_thread_and_ignores_stale_result() {
+    let mut bench = convert_page("convert-folder-async");
+    bench.app.sd.mkdirs("/out").unwrap();
+    bench.app.sd.mkdirs("/other").unwrap();
+    bench.fake.lanes_apart.store(true, Ordering::Relaxed);
+    assert!(matches!(bench.tap(Touch::Row(0)), Flow::Type(_)));
+    let pause = bench.fake.lane_pause.clone();
+    let held = pause.lock().unwrap();
+    bench.nav.typed(&bench.app, Some("/out".into()));
+    assert_eq!(bench.nav.files.converting.as_ref().map(|converting| converting.folder.as_str()), Some("/"));
+    drop(held);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while bench.nav.files.converting.as_ref().map(|converting| converting.folder.as_str()) != Some("/out") {
+        assert!(Instant::now() < deadline, "convert folder check never completed");
+        bench.screens();
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    // Closing Convert discards a stale missing folder without toasting.
+    assert!(matches!(bench.tap(Touch::Row(0)), Flow::Type(_)));
+    let pause = bench.fake.lane_pause.clone();
+    let held = pause.lock().unwrap();
+    bench.nav.typed(&bench.app, Some("/ghost-convert".into()));
+    bench.press(Key::B);
+    assert!(bench.nav.files.converting.is_none());
+    drop(held);
+    std::thread::sleep(Duration::from_millis(25));
+    bench.screens();
+    assert!(bench.nav.files.converting.is_none());
+    assert!(bench.toast().is_none(), "stale missing ConvertFolder toasted");
+    let logged = bench.app.state.with_log_since(0, |mut fresh| {
+        fresh.lines.any(|line| line.text(ui::Language::DEFAULT.locale()).contains("/ghost-convert"))
+    });
+    assert!(!logged, "stale missing ConvertFolder logged");
+    // Reopening Convert discards an earlier in-flight folder check.
+    let entry = bench.nav.files.entries.iter().find(|entry| entry.name == IMAGE).unwrap().clone();
+    let image = Item::new(&bench.nav.files.dir, &entry);
+    let facts = cci::Facts { name: None, bytes: 4 };
+    bench.nav.files.looks.keep(image.clone(), Look { mtime: None, found: Found::Image(Ok(facts)) });
+    assert!(bench.nav.files.convert_open(&image).is_none());
+    assert!(matches!(bench.tap(Touch::Row(0)), Flow::Type(_)));
+    let pause = bench.fake.lane_pause.clone();
+    let held = pause.lock().unwrap();
+    bench.nav.typed(&bench.app, Some("/other".into()));
+    assert!(bench.nav.files.convert_open(&image).is_none());
+    drop(held);
+    std::thread::sleep(Duration::from_millis(25));
+    bench.screens();
+    assert_eq!(bench.nav.files.converting.as_ref().map(|converting| converting.folder.as_str()), Some("/"));
+}

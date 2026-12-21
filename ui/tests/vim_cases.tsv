@@ -1,0 +1,1469 @@
+# The vim mode's expected results, taken from vim 9.1 run without any configuration.
+# Columns: group, text, caret, keys, text after, caret after, register, its kind, mode, Visual start, note.
+# Texts escape \\, \n, \r and \t; carets are byte offsets; keys use vim's notation.
+# Searches ran very nomagic (\V, with \ and the delimiter escaped), so they find plain text.
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	h	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	l	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	1			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	j	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	18			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	k	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	w	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	b	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	e	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	4			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	0	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	^	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	$	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	16			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	gg	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	G	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	41			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	{	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	}	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	<BS>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	<Space>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	1			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	<Left>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	<Right>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	1			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	<Up>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	<Down>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	18			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	3h	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	3l	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	3			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	2j	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	2k	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	3w	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	12			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	2b	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	2e	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	9			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	2$	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	38			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	2G	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	20			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	3gg	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	2{	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	2}	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	3<Space>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	3			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	3<BS>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	10l	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	10			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	9j	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	41			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	99G	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	41			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	3<Down>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	41			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	8	h	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	7			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	8	l	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	9			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	8	j	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	26			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	8	k	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	8			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	8	w	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	10			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	8	b	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	8	e	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	9			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	8	0	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	8	^	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	8	$	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	16			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	8	gg	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	8	G	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	41			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	8	{	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	8	}	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	8	<BS>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	7			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	8	<Space>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	9			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	8	<Left>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	7			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	8	<Right>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	9			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	8	<Up>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	8			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	8	<Down>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	26			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	8	3h	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	5			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	8	3l	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	11			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	8	2j	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	8	2k	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	8			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	8	3w	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	20			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	8	2b	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	8	2e	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	10			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	8	2$	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	38			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	8	2G	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	20			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	8	3gg	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	8	2{	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	8			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	8	2}	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	8	3<Space>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	11			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	8	3<BS>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	5			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	8	10l	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	16			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	8	9j	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	49			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	8	99G	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	41			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	8	3<Down>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	49			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	10	h	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	9			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	10	l	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	11			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	10	j	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	28			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	10	k	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	10			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	10	w	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	12			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	10	b	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	10	e	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	16			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	10	0	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	10	^	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	10	$	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	16			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	10	gg	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	10	G	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	41			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	10	{	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	10	}	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	10	<BS>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	9			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	10	<Space>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	11			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	10	<Left>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	9			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	10	<Right>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	11			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	10	<Up>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	10			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	10	<Down>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	28			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	10	3h	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	7			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	10	3l	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	13			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	10	2j	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	10	2k	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	10			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	10	3w	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	25			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	10	2b	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	10	2e	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	24			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	10	2$	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	38			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	10	2G	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	20			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	10	3gg	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	10	2{	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	10			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	10	2}	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	10	3<Space>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	13			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	10	3<BS>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	7			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	10	10l	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	16			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	10	9j	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	10	99G	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	41			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	10	3<Down>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	16	h	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	15			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	16	l	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	16			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	16	j	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	34			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	16	k	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	16			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	16	w	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	20			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	16	b	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	12			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	16	e	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	24			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	16	0	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	16	^	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	16	$	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	16			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	16	gg	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	16	G	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	41			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	16	{	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	16	}	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	16	<BS>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	15			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	16	<Space>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	18			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	16	<Left>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	15			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	16	<Right>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	16			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	16	<Up>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	16			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	16	<Down>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	34			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	16	3h	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	13			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	16	3l	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	16			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	16	2j	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	16	2k	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	16			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	16	3w	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	26			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	16	2b	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	10			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	16	2e	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	25			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	16	2$	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	38			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	16	2G	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	20			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	16	3gg	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	16	2{	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	16			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	16	2}	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	16	3<Space>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	20			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	16	3<BS>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	13			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	16	10l	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	16			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	16	9j	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	16	99G	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	41			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	16	3<Down>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	h	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	l	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	j	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	41			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	k	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	18			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	w	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	41			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	b	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	35			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	e	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	44			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	0	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	^	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	$	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	gg	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	G	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	41			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	{	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	}	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	<BS>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	38			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	<Space>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	41			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	<Left>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	<Right>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	<Up>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	18			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	<Down>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	41			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	3h	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	3l	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	2j	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	41			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	2k	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	3w	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	2b	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	33			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	2e	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	49			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	2$	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	2G	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	20			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	3gg	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	2{	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	2}	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	3<Space>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	43			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	3<BS>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	36			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	10l	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	9j	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	41			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	99G	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	41			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	3<Down>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	41			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	18	h	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	18			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	18	l	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	19			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	18	j	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	18	k	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	18	w	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	20			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	18	b	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	12			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	18	e	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	24			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	18	0	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	18			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	18	^	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	20			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	18	$	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	38			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	18	gg	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	18	G	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	41			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	18	{	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	18	}	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	18	<BS>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	16			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	18	<Space>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	19			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	18	<Left>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	18			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	18	<Right>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	19			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	18	<Up>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	18	<Down>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	18	3h	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	18			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	18	3l	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	21			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	18	2j	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	41			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	18	2k	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	18	3w	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	26			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	18	2b	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	10			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	18	2e	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	25			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	18	2$	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	18	2G	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	20			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	18	3gg	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	18	2{	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	18			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	18	2}	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	18	3<Space>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	21			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	18	3<BS>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	14			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	18	10l	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	28			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	18	9j	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	41			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	18	99G	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	41			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	18	3<Down>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	41			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54	h	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	53			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54	l	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54	j	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54	k	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54	w	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54	b	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54	e	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54	0	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	41			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54	^	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	41			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54	$	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54	gg	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54	G	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	41			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54	{	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54	}	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54	<BS>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	53			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54	<Space>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54	<Left>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	53			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54	<Right>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54	<Up>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54	<Down>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54	3h	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54	3l	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54	2j	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54	2k	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	31			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54	3w	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54	2b	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	46			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54	2e	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54	2$	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54	2G	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	20			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54	3gg	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54	2{	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54	2}	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54	3<Space>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54	3<BS>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54	10l	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54	9j	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54	99G	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	41			normal		
+move	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54	3<Down>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54			normal		
+word	foo.bar(baz) == qux; end	0	w	foo.bar(baz) == qux; end	3			normal		
+word	foo.bar(baz) == qux; end	0	b	foo.bar(baz) == qux; end	0			normal		
+word	foo.bar(baz) == qux; end	0	e	foo.bar(baz) == qux; end	2			normal		
+word	foo.bar(baz) == qux; end	0	3w	foo.bar(baz) == qux; end	7			normal		
+word	foo.bar(baz) == qux; end	0	2e	foo.bar(baz) == qux; end	3			normal		
+word	foo.bar(baz) == qux; end	0	$	foo.bar(baz) == qux; end	23			normal		
+word	foo.bar(baz) == qux; end	0	l	foo.bar(baz) == qux; end	1			normal		
+word	foo.bar(baz) == qux; end	0	4l	foo.bar(baz) == qux; end	4			normal		
+word	foo.bar(baz) == qux; end	0	j	foo.bar(baz) == qux; end	0			normal		
+word	foo.bar(baz) == qux; end	0	0	foo.bar(baz) == qux; end	0			normal		
+word	foo.bar(baz) == qux; end	16	w	foo.bar(baz) == qux; end	19			normal		
+word	foo.bar(baz) == qux; end	16	b	foo.bar(baz) == qux; end	13			normal		
+word	foo.bar(baz) == qux; end	16	e	foo.bar(baz) == qux; end	18			normal		
+word	foo.bar(baz) == qux; end	16	3w	foo.bar(baz) == qux; end	23			normal		
+word	foo.bar(baz) == qux; end	16	2e	foo.bar(baz) == qux; end	19			normal		
+word	foo.bar(baz) == qux; end	16	$	foo.bar(baz) == qux; end	23			normal		
+word	foo.bar(baz) == qux; end	16	l	foo.bar(baz) == qux; end	17			normal		
+word	foo.bar(baz) == qux; end	16	4l	foo.bar(baz) == qux; end	20			normal		
+word	foo.bar(baz) == qux; end	16	j	foo.bar(baz) == qux; end	16			normal		
+word	foo.bar(baz) == qux; end	16	0	foo.bar(baz) == qux; end	0			normal		
+word	Café crème — 日本語 ✓ end	3	w	Café crème — 日本語 ✓ end	6			normal		
+word	Café crème — 日本語 ✓ end	3	b	Café crème — 日本語 ✓ end	0			normal		
+word	Café crème — 日本語 ✓ end	3	e	Café crème — 日本語 ✓ end	11			normal		
+word	Café crème — 日本語 ✓ end	3	3w	Café crème — 日本語 ✓ end	17			normal		
+word	Café crème — 日本語 ✓ end	3	2e	Café crème — 日本語 ✓ end	13			normal		
+word	Café crème — 日本語 ✓ end	3	$	Café crème — 日本語 ✓ end	33			normal		
+word	Café crème — 日本語 ✓ end	3	l	Café crème — 日本語 ✓ end	5			normal		
+word	Café crème — 日本語 ✓ end	3	4l	Café crème — 日本語 ✓ end	8			normal		
+word	Café crème — 日本語 ✓ end	3	j	Café crème — 日本語 ✓ end	3			normal		
+word	Café crème — 日本語 ✓ end	3	0	Café crème — 日本語 ✓ end	0			normal		
+word	Café crème x	0	w	Café crème x	7			normal		
+word	Café crème x	0	b	Café crème x	0			normal		
+word	Café crème x	0	e	Café crème x	3			normal		
+word	Café crème x	0	3w	Café crème x	15			normal		
+word	Café crème x	0	2e	Café crème x	13			normal		
+word	Café crème x	0	$	Café crème x	15			normal		
+word	Café crème x	0	l	Café crème x	1			normal		
+word	Café crème x	0	4l	Café crème x	6			normal		
+word	Café crème x	0	j	Café crème x	0			normal		
+word	Café crème x	0	0	Café crème x	0			normal		
+word	日本語abc テスト	0	w	日本語abc テスト	9			normal		
+word	日本語abc テスト	0	b	日本語abc テスト	0			normal		
+word	日本語abc テスト	0	e	日本語abc テスト	6			normal		
+word	日本語abc テスト	0	3w	日本語abc テスト	19			normal		
+word	日本語abc テスト	0	2e	日本語abc テスト	11			normal		
+word	日本語abc テスト	0	$	日本語abc テスト	19			normal		
+word	日本語abc テスト	0	l	日本語abc テスト	3			normal		
+word	日本語abc テスト	0	4l	日本語abc テスト	10			normal		
+word	日本語abc テスト	0	j	日本語abc テスト	0			normal		
+word	日本語abc テスト	0	0	日本語abc テスト	0			normal		
+word	\tkey\t=\tvalue\n\t\tnext x\n	0	w	\tkey\t=\tvalue\n\t\tnext x\n	1			normal		
+word	\tkey\t=\tvalue\n\t\tnext x\n	0	b	\tkey\t=\tvalue\n\t\tnext x\n	0			normal		
+word	\tkey\t=\tvalue\n\t\tnext x\n	0	e	\tkey\t=\tvalue\n\t\tnext x\n	3			normal		
+word	\tkey\t=\tvalue\n\t\tnext x\n	0	3w	\tkey\t=\tvalue\n\t\tnext x\n	7			normal		
+word	\tkey\t=\tvalue\n\t\tnext x\n	0	2e	\tkey\t=\tvalue\n\t\tnext x\n	5			normal		
+word	\tkey\t=\tvalue\n\t\tnext x\n	0	$	\tkey\t=\tvalue\n\t\tnext x\n	11			normal		
+word	\tkey\t=\tvalue\n\t\tnext x\n	0	l	\tkey\t=\tvalue\n\t\tnext x\n	1			normal		
+word	\tkey\t=\tvalue\n\t\tnext x\n	0	4l	\tkey\t=\tvalue\n\t\tnext x\n	4			normal		
+word	\tkey\t=\tvalue\n\t\tnext x\n	0	j	\tkey\t=\tvalue\n\t\tnext x\n	13			normal		
+word	\tkey\t=\tvalue\n\t\tnext x\n	0	0	\tkey\t=\tvalue\n\t\tnext x\n	0			normal		
+word	one\n\n  two\n\nthree	7	w	one\n\n  two\n\nthree	11			normal		
+word	one\n\n  two\n\nthree	7	b	one\n\n  two\n\nthree	4			normal		
+word	one\n\n  two\n\nthree	7	e	one\n\n  two\n\nthree	9			normal		
+word	one\n\n  two\n\nthree	7	3w	one\n\n  two\n\nthree	16			normal		
+word	one\n\n  two\n\nthree	7	2e	one\n\n  two\n\nthree	16			normal		
+word	one\n\n  two\n\nthree	7	$	one\n\n  two\n\nthree	9			normal		
+word	one\n\n  two\n\nthree	7	l	one\n\n  two\n\nthree	8			normal		
+word	one\n\n  two\n\nthree	7	4l	one\n\n  two\n\nthree	9			normal		
+word	one\n\n  two\n\nthree	7	j	one\n\n  two\n\nthree	11			normal		
+word	one\n\n  two\n\nthree	7	0	one\n\n  two\n\nthree	5			normal		
+word	a b\nc	1	w	a b\nc	2			normal		
+word	a b\nc	1	b	a b\nc	0			normal		
+word	a b\nc	1	e	a b\nc	2			normal		
+word	a b\nc	1	3w	a b\nc	4			normal		
+word	a b\nc	1	2e	a b\nc	4			normal		
+word	a b\nc	1	$	a b\nc	2			normal		
+word	a b\nc	1	l	a b\nc	2			normal		
+word	a b\nc	1	4l	a b\nc	2			normal		
+word	a b\nc	1	j	a b\nc	4			normal		
+word	a b\nc	1	0	a b\nc	0			normal		
+word	x	0	w	x	0			normal		
+word	x	0	b	x	0			normal		
+word	x	0	e	x	0			normal		
+word	x	0	3w	x	0			normal		
+word	x	0	2e	x	0			normal		
+word	x	0	$	x	0			normal		
+word	x	0	l	x	0			normal		
+word	x	0	4l	x	0			normal		
+word	x	0	j	x	0			normal		
+word	x	0	0	x	0			normal		
+word	Café crème — 日本語 ✓ end	0	$b	Café crème — 日本語 ✓ end	31			normal		
+word	Café crème — 日本語 ✓ end	0	$2b	Café crème — 日本語 ✓ end	27			normal		
+word	Café crème — 日本語 ✓ end	0	$h	Café crème — 日本語 ✓ end	32			normal		
+word	Café crème — 日本語 ✓ end	0	$e	Café crème — 日本語 ✓ end	33			normal		
+word	Café crème x	0	$b	Café crème x	7			normal		
+word	Café crème x	0	$2b	Café crème x	0			normal		
+word	Café crème x	0	$h	Café crème x	14			normal		
+word	Café crème x	0	$e	Café crème x	15			normal		
+column	abcdefghij\n\tx\nabcdefghij	0	j	abcdefghij\n\tx\nabcdefghij	11			normal		
+column	abcdefghij\n\tx\nabcdefghij	0	jj	abcdefghij\n\tx\nabcdefghij	14			normal		
+column	abcdefghij\n\tx\nabcdefghij	0	2j	abcdefghij\n\tx\nabcdefghij	14			normal		
+column	abcdefghij\n\tx\nabcdefghij	0	jk	abcdefghij\n\tx\nabcdefghij	0			normal		
+column	abcdefghij\n\tx\nabcdefghij	0	$j	abcdefghij\n\tx\nabcdefghij	12			normal		
+column	abcdefghij\n\tx\nabcdefghij	0	$jj	abcdefghij\n\tx\nabcdefghij	23			normal		
+column	abcdefghij\n\tx\nabcdefghij	0	<Down>	abcdefghij\n\tx\nabcdefghij	11			normal		
+column	abcdefghij\n\tx\nabcdefghij	0	<Down><Down>	abcdefghij\n\tx\nabcdefghij	14			normal		
+column	abcdefghij\n\tx\nabcdefghij	3	j	abcdefghij\n\tx\nabcdefghij	11			normal		
+column	abcdefghij\n\tx\nabcdefghij	3	jj	abcdefghij\n\tx\nabcdefghij	17			normal		
+column	abcdefghij\n\tx\nabcdefghij	3	2j	abcdefghij\n\tx\nabcdefghij	17			normal		
+column	abcdefghij\n\tx\nabcdefghij	3	jk	abcdefghij\n\tx\nabcdefghij	3			normal		
+column	abcdefghij\n\tx\nabcdefghij	3	$j	abcdefghij\n\tx\nabcdefghij	12			normal		
+column	abcdefghij\n\tx\nabcdefghij	3	$jj	abcdefghij\n\tx\nabcdefghij	23			normal		
+column	abcdefghij\n\tx\nabcdefghij	3	<Down>	abcdefghij\n\tx\nabcdefghij	11			normal		
+column	abcdefghij\n\tx\nabcdefghij	3	<Down><Down>	abcdefghij\n\tx\nabcdefghij	17			normal		
+column	abcdefghij\n\tx\nabcdefghij	6	j	abcdefghij\n\tx\nabcdefghij	11			normal		
+column	abcdefghij\n\tx\nabcdefghij	6	jj	abcdefghij\n\tx\nabcdefghij	20			normal		
+column	abcdefghij\n\tx\nabcdefghij	6	2j	abcdefghij\n\tx\nabcdefghij	20			normal		
+column	abcdefghij\n\tx\nabcdefghij	6	jk	abcdefghij\n\tx\nabcdefghij	6			normal		
+column	abcdefghij\n\tx\nabcdefghij	6	$j	abcdefghij\n\tx\nabcdefghij	12			normal		
+column	abcdefghij\n\tx\nabcdefghij	6	$jj	abcdefghij\n\tx\nabcdefghij	23			normal		
+column	abcdefghij\n\tx\nabcdefghij	6	<Down>	abcdefghij\n\tx\nabcdefghij	11			normal		
+column	abcdefghij\n\tx\nabcdefghij	6	<Down><Down>	abcdefghij\n\tx\nabcdefghij	20			normal		
+column	日本語です\nabcdefghij\n日本	0	j	日本語です\nabcdefghij\n日本	16			normal		
+column	日本語です\nabcdefghij\n日本	0	jj	日本語です\nabcdefghij\n日本	27			normal		
+column	日本語です\nabcdefghij\n日本	0	2j	日本語です\nabcdefghij\n日本	27			normal		
+column	日本語です\nabcdefghij\n日本	0	jk	日本語です\nabcdefghij\n日本	0			normal		
+column	日本語です\nabcdefghij\n日本	0	$j	日本語です\nabcdefghij\n日本	25			normal		
+column	日本語です\nabcdefghij\n日本	0	$jj	日本語です\nabcdefghij\n日本	30			normal		
+column	日本語です\nabcdefghij\n日本	0	<Down>	日本語です\nabcdefghij\n日本	16			normal		
+column	日本語です\nabcdefghij\n日本	0	<Down><Down>	日本語です\nabcdefghij\n日本	27			normal		
+column	日本語です\nabcdefghij\n日本	9	j	日本語です\nabcdefghij\n日本	22			normal		
+column	日本語です\nabcdefghij\n日本	9	jj	日本語です\nabcdefghij\n日本	30			normal		
+column	日本語です\nabcdefghij\n日本	9	2j	日本語です\nabcdefghij\n日本	30			normal		
+column	日本語です\nabcdefghij\n日本	9	jk	日本語です\nabcdefghij\n日本	9			normal		
+column	日本語です\nabcdefghij\n日本	9	$j	日本語です\nabcdefghij\n日本	25			normal		
+column	日本語です\nabcdefghij\n日本	9	$jj	日本語です\nabcdefghij\n日本	30			normal		
+column	日本語です\nabcdefghij\n日本	9	<Down>	日本語です\nabcdefghij\n日本	22			normal		
+column	日本語です\nabcdefghij\n日本	9	<Down><Down>	日本語です\nabcdefghij\n日本	30			normal		
+column	日本語です\nabcdefghij\n日本	16	j	日本語です\nabcdefghij\n日本	27			normal		
+column	日本語です\nabcdefghij\n日本	16	jj	日本語です\nabcdefghij\n日本	27			normal		
+column	日本語です\nabcdefghij\n日本	16	2j	日本語です\nabcdefghij\n日本	27			normal		
+column	日本語です\nabcdefghij\n日本	16	jk	日本語です\nabcdefghij\n日本	16			normal		
+column	日本語です\nabcdefghij\n日本	16	$j	日本語です\nabcdefghij\n日本	30			normal		
+column	日本語です\nabcdefghij\n日本	16	$jj	日本語です\nabcdefghij\n日本	30			normal		
+column	日本語です\nabcdefghij\n日本	16	<Down>	日本語です\nabcdefghij\n日本	27			normal		
+column	日本語です\nabcdefghij\n日本	16	<Down><Down>	日本語です\nabcdefghij\n日本	27			normal		
+column	éééé\nabcdefgh\nx	0	j	éééé\nabcdefgh\nx	13			normal		
+column	éééé\nabcdefgh\nx	0	jj	éééé\nabcdefgh\nx	22			normal		
+column	éééé\nabcdefgh\nx	0	2j	éééé\nabcdefgh\nx	22			normal		
+column	éééé\nabcdefgh\nx	0	jk	éééé\nabcdefgh\nx	0			normal		
+column	éééé\nabcdefgh\nx	0	$j	éééé\nabcdefgh\nx	20			normal		
+column	éééé\nabcdefgh\nx	0	$jj	éééé\nabcdefgh\nx	22			normal		
+column	éééé\nabcdefgh\nx	0	<Down>	éééé\nabcdefgh\nx	13			normal		
+column	éééé\nabcdefgh\nx	0	<Down><Down>	éééé\nabcdefgh\nx	22			normal		
+column	éééé\nabcdefgh\nx	4	j	éééé\nabcdefgh\nx	14			normal		
+column	éééé\nabcdefgh\nx	4	jj	éééé\nabcdefgh\nx	22			normal		
+column	éééé\nabcdefgh\nx	4	2j	éééé\nabcdefgh\nx	22			normal		
+column	éééé\nabcdefgh\nx	4	jk	éééé\nabcdefgh\nx	3			normal		
+column	éééé\nabcdefgh\nx	4	$j	éééé\nabcdefgh\nx	20			normal		
+column	éééé\nabcdefgh\nx	4	$jj	éééé\nabcdefgh\nx	22			normal		
+column	éééé\nabcdefgh\nx	4	<Down>	éééé\nabcdefgh\nx	14			normal		
+column	éééé\nabcdefgh\nx	4	<Down><Down>	éééé\nabcdefgh\nx	22			normal		
+column	éééé\nabcdefgh\nx	9	j	éééé\nabcdefgh\nx	16			normal		
+column	éééé\nabcdefgh\nx	9	jj	éééé\nabcdefgh\nx	22			normal		
+column	éééé\nabcdefgh\nx	9	2j	éééé\nabcdefgh\nx	22			normal		
+column	éééé\nabcdefgh\nx	9	jk	éééé\nabcdefgh\nx	9			normal		
+column	éééé\nabcdefgh\nx	9	$j	éééé\nabcdefgh\nx	20			normal		
+column	éééé\nabcdefgh\nx	9	$jj	éééé\nabcdefgh\nx	22			normal		
+column	éééé\nabcdefgh\nx	9	<Down>	éééé\nabcdefgh\nx	16			normal		
+column	éééé\nabcdefgh\nx	9	<Down><Down>	éééé\nabcdefgh\nx	22			normal		
+column	short\nlonger line\nab\nlonger line	0	j	short\nlonger line\nab\nlonger line	6			normal		
+column	short\nlonger line\nab\nlonger line	0	jj	short\nlonger line\nab\nlonger line	18			normal		
+column	short\nlonger line\nab\nlonger line	0	2j	short\nlonger line\nab\nlonger line	18			normal		
+column	short\nlonger line\nab\nlonger line	0	jk	short\nlonger line\nab\nlonger line	0			normal		
+column	short\nlonger line\nab\nlonger line	0	$j	short\nlonger line\nab\nlonger line	16			normal		
+column	short\nlonger line\nab\nlonger line	0	$jj	short\nlonger line\nab\nlonger line	19			normal		
+column	short\nlonger line\nab\nlonger line	0	<Down>	short\nlonger line\nab\nlonger line	6			normal		
+column	short\nlonger line\nab\nlonger line	0	<Down><Down>	short\nlonger line\nab\nlonger line	18			normal		
+column	short\nlonger line\nab\nlonger line	3	j	short\nlonger line\nab\nlonger line	9			normal		
+column	short\nlonger line\nab\nlonger line	3	jj	short\nlonger line\nab\nlonger line	19			normal		
+column	short\nlonger line\nab\nlonger line	3	2j	short\nlonger line\nab\nlonger line	19			normal		
+column	short\nlonger line\nab\nlonger line	3	jk	short\nlonger line\nab\nlonger line	3			normal		
+column	short\nlonger line\nab\nlonger line	3	$j	short\nlonger line\nab\nlonger line	16			normal		
+column	short\nlonger line\nab\nlonger line	3	$jj	short\nlonger line\nab\nlonger line	19			normal		
+column	short\nlonger line\nab\nlonger line	3	<Down>	short\nlonger line\nab\nlonger line	9			normal		
+column	short\nlonger line\nab\nlonger line	3	<Down><Down>	short\nlonger line\nab\nlonger line	19			normal		
+column	short\nlonger line\nab\nlonger line	6	j	short\nlonger line\nab\nlonger line	18			normal		
+column	short\nlonger line\nab\nlonger line	6	jj	short\nlonger line\nab\nlonger line	21			normal		
+column	short\nlonger line\nab\nlonger line	6	2j	short\nlonger line\nab\nlonger line	21			normal		
+column	short\nlonger line\nab\nlonger line	6	jk	short\nlonger line\nab\nlonger line	6			normal		
+column	short\nlonger line\nab\nlonger line	6	$j	short\nlonger line\nab\nlonger line	19			normal		
+column	short\nlonger line\nab\nlonger line	6	$jj	short\nlonger line\nab\nlonger line	31			normal		
+column	short\nlonger line\nab\nlonger line	6	<Down>	short\nlonger line\nab\nlonger line	18			normal		
+column	short\nlonger line\nab\nlonger line	6	<Down><Down>	short\nlonger line\nab\nlonger line	21			normal		
+change	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	7	cwX<Esc>	alpha bX, gamma\n  delta(epsilon) zeta\n\nlast line here\n	7	eta	chars	normal		
+change	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	cwX<Esc>	alpha X, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	beta	chars	normal		
+change	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	9	cwX<Esc>	alpha betX, gamma\n  delta(epsilon) zeta\n\nlast line here\n	9	a	chars	normal		
+change	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	5	cwX<Esc>	alphaXbeta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	5	 	chars	normal		
+change	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	10	cwX<Esc>	alpha betaX gamma\n  delta(epsilon) zeta\n\nlast line here\n	10	,	chars	normal		
+change	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	12	cwX<Esc>	alpha beta, X\n  delta(epsilon) zeta\n\nlast line here\n	12	gamma	chars	normal		
+change	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	2cwX<Esc>	X, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	alpha beta	chars	normal		
+change	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	c2wX<Esc>	X, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	alpha beta	chars	normal		
+change	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	ceX<Esc>	X beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	alpha	chars	normal		
+change	a b c\n	2	cwX<Esc>	a X c\n	2	b	chars	normal		
+change	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	12	dw	alpha beta, \n  delta(epsilon) zeta\n\nlast line here\n	11	gamma	chars	normal		
+change	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	35	dw	alpha beta, gamma\n  delta(epsilon) \n\nlast line here\n	34	zeta	chars	normal		
+change	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	dw	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line \n	50	here	chars	normal		
+change	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	dw	alpha beta, gamma\n  delta(epsilon) zeta\nlast line here\n	40	\n	lines	normal		
+change	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	12	2dw	alpha beta, (epsilon) zeta\n\nlast line here\n	12	gamma\n  delta	chars	normal		
+change	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	d2w	alpha gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	beta, 	chars	normal		
+change	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	2d3w	alpha ) zeta\n\nlast line here\n	6	beta, gamma\n  delta(epsilon	chars	normal		
+change	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	3d2w	epsilon) zeta\n\nlast line here\n	0	alpha beta, gamma\n  delta(	chars	normal		
+change	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	8	de	alpha be, gamma\n  delta(epsilon) zeta\n\nlast line here\n	8	ta	chars	normal		
+change	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	8	db	alpha ta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	be	chars	normal		
+change	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	8	d0	ta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	alpha be	chars	normal		
+change	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	26	d^	alpha beta, gamma\n  epsilon) zeta\n\nlast line here\n	20	delta(	chars	normal		
+change	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	8	d$	alpha be\n  delta(epsilon) zeta\n\nlast line here\n	7	ta, gamma	chars	normal		
+change	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	dj	\nlast line here\n	0	alpha beta, gamma\n  delta(epsilon) zeta\n	lines	normal		
+change	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	20	dk	\nlast line here\n	0	alpha beta, gamma\n  delta(epsilon) zeta\n	lines	normal		
+change	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	20	dgg	\nlast line here\n	0	alpha beta, gamma\n  delta(epsilon) zeta\n	lines	normal		
+change	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	20	dG	alpha beta, gamma\n	0	  delta(epsilon) zeta\n\nlast line here\n	lines	normal		
+change	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	d}	alpha \n\nlast line here\n	5	beta, gamma\n  delta(epsilon) zeta	chars	normal		
+change	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	d}	\nlast line here\n	0	alpha beta, gamma\n  delta(epsilon) zeta\n	lines	normal		
+change	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	41	d{	alpha beta, gamma\n  delta(epsilon) zeta\nlast line here\n	40	\n	lines	normal		
+change	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	dh	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0			normal		
+change	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	16	dl	alpha beta, gamm\n  delta(epsilon) zeta\n\nlast line here\n	15	a	chars	normal		
+change	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	14	d5l	alpha beta, ga\n  delta(epsilon) zeta\n\nlast line here\n	13	mma	chars	normal		
+change	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	16	x	alpha beta, gamm\n  delta(epsilon) zeta\n\nlast line here\n	15	a	chars	normal		
+change	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	x	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40			normal		
+change	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	14	5x	alpha beta, ga\n  delta(epsilon) zeta\n\nlast line here\n	13	mma	chars	normal		
+change	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	16	xp	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	16	a	chars	normal		
+change	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	xp	lapha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	1	a	chars	normal		
+change	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	16	xP	alpha beta, gamam\n  delta(epsilon) zeta\n\nlast line here\n	15	a	chars	normal		
+change	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54	dd	alpha beta, gamma\n  delta(epsilon) zeta\n\n	40	last line here\n	lines	normal		
+change	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here	54	dd	alpha beta, gamma\n  delta(epsilon) zeta\n	40	last line here\n	lines	normal		
+change	only\n	0	dd		0	only\n	lines	normal		
+change	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54	2dd	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54			normal		
+change	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	20	5dd	alpha beta, gamma\n	0	  delta(epsilon) zeta\n\nlast line here\n	lines	normal		
+change	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	dd	alpha beta, gamma\n  delta(epsilon) zeta\nlast line here\n	40	\n	lines	normal		
+change	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	D	alpha \n  delta(epsilon) zeta\n\nlast line here\n	5	beta, gamma	chars	normal		
+change	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	2D	alpha \n\nlast line here\n	5	beta, gamma\n  delta(epsilon) zeta	chars	normal		
+change	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	CX<Esc>	alpha X\n  delta(epsilon) zeta\n\nlast line here\n	6	beta, gamma	chars	normal		
+change	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	D	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40			normal		
+change	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	rX	alpha Xeta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6			normal		
+change	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	3rX	alpha XXXa, gamma\n  delta(epsilon) zeta\n\nlast line here\n	8			normal		
+change	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	14	5rX	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	14			normal		
+change	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	rX	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40			normal		
+change	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	5	r<CR>	alpha\nbeta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6			normal		
+change	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	cc	\n  delta(epsilon) zeta\n\nlast line here\n	0	alpha beta, gamma\n	lines	insert		
+change	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	20	ccX<Esc>	alpha beta, gamma\nX\n\nlast line here\n	18	  delta(epsilon) zeta\n	lines	normal		
+change	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	20	2ccX<Esc>	alpha beta, gamma\nX\nlast line here\n	18	  delta(epsilon) zeta\n\n	lines	normal		
+change	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	ccX<Esc>	alpha beta, gamma\n  delta(epsilon) zeta\n\nX\n	41	last line here\n	lines	normal		
+change	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	20	cjX<Esc>	alpha beta, gamma\nX\nlast line here\n	18	  delta(epsilon) zeta\n\n	lines	normal		
+change	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	c$X<Esc>	alpha X\n  delta(epsilon) zeta\n\nlast line here\n	6	beta, gamma	chars	normal		
+change	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	c0X<Esc>	Xbeta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	alpha 	chars	normal		
+insert	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	iX<Esc>	alpha Xbeta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6			normal		
+insert	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	aX<Esc>	alpha bXeta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	7			normal		
+insert	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	16	aX<Esc>	alpha beta, gammaX\n  delta(epsilon) zeta\n\nlast line here\n	17			normal		
+insert	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	26	IX<Esc>	alpha beta, gamma\n  Xdelta(epsilon) zeta\n\nlast line here\n	20			normal		
+insert	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	26	AX<Esc>	alpha beta, gamma\n  delta(epsilon) zetaX\n\nlast line here\n	39			normal		
+insert	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	AX<Esc>	alpha beta, gamma\n  delta(epsilon) zeta\nX\nlast line here\n	40			normal		
+insert	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	IX<Esc>	alpha beta, gamma\n  delta(epsilon) zeta\nX\nlast line here\n	40			normal		
+insert	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	oX<Esc>	alpha beta, gamma\nX\n  delta(epsilon) zeta\n\nlast line here\n	18			normal		
+insert	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	OX<Esc>	X\nalpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0			normal		
+insert	alpha beta, gamma\r\n  delta(epsilon) zeta\r\n\r\nlast line here\r\n	6	oX<Esc>	alpha beta, gamma\r\nX\r\n  delta(epsilon) zeta\r\n\r\nlast line here\r\n	19			normal		
+insert	alpha beta, gamma\r\n  delta(epsilon) zeta\r\n\r\nlast line here\r\n	6	OX<Esc>	X\r\nalpha beta, gamma\r\n  delta(epsilon) zeta\r\n\r\nlast line here\r\n	0			normal		
+insert	alpha beta, gamma\r\n  delta(epsilon) zeta\r\n\r\nlast line here\r\n	54	oX<Esc>	alpha beta, gamma\r\n  delta(epsilon) zeta\r\n\r\nlast line here\r\nX\r\n	60			normal		
+insert	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here	51	oX<Esc>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\nX	56			normal		
+insert	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	OX<Esc>	X\nalpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0			normal		
+insert	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	iX<CR>Y<Esc>	alpha X\nYbeta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	8			normal		
+insert	alpha beta, gamma\r\n  delta(epsilon) zeta\r\n\r\nlast line here\r\n	6	iX<CR>Y<Esc>	alpha X\r\nYbeta, gamma\r\n  delta(epsilon) zeta\r\n\r\nlast line here\r\n	9			normal		
+insert	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	iXY<BS>Z<Esc>	alpha XZbeta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	7			normal		
+insert	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	3iab<Esc>	alpha abababbeta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	11			normal		
+insert	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	2aX<Esc>	alpha bXXeta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	8			normal		
+insert	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	2oX<Esc>	alpha beta, gamma\nX\nX\n  delta(epsilon) zeta\n\nlast line here\n	20			normal		
+insert	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	3OX<Esc>	X\nX\nX\nalpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	4			normal		
+insert	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	2AX<Esc>	alpha beta, gammaXX\n  delta(epsilon) zeta\n\nlast line here\n	18			normal		
+insert	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	iX	alpha Xbeta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	7			insert		
+insert	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	16	a	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	17			insert		
+insert	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	o	alpha beta, gamma\n\n  delta(epsilon) zeta\n\nlast line here\n	18			insert		
+insert	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	iab<Left>X<Esc>	alpha aXbbeta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	7			normal		
+insert	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	iab<Right><Right>X<Esc>	alpha abbeXta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	10			normal		
+insert	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	i<Esc>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	5			normal		
+insert	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	i<Esc>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0			normal		
+insert	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	i<Tab>X<Esc>	alpha \tXbeta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	7			normal		
+insert		0	iX<Esc>	X\n	0			normal		
+insert		0	oX<Esc>	\nX\n	1			normal		
+insert	\n	0	oX<Esc>	\nX\n	1			normal		
+object	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	diw	alpha , gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	beta	chars	normal		
+object	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	8	diw	alpha , gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	beta	chars	normal		
+object	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	9	diw	alpha , gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	beta	chars	normal		
+object	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	5	diw	alphabeta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	5	 	chars	normal		
+object	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	10	diw	alpha beta gamma\n  delta(epsilon) zeta\n\nlast line here\n	10	,	chars	normal		
+object	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	daw	alpha, gamma\n  delta(epsilon) zeta\n\nlast line here\n	5	 beta	chars	normal		
+object	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	12	daw	alpha beta,\n  delta(epsilon) zeta\n\nlast line here\n	10	 gamma	chars	normal		
+object	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	5	daw	alpha, gamma\n  delta(epsilon) zeta\n\nlast line here\n	5	 beta	chars	normal		
+object	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	daw	beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	alpha 	chars	normal		
+object	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	35	daw	alpha beta, gamma\n  delta(epsilon)\n\nlast line here\n	33	 zeta	chars	normal		
+object	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	ciwX<Esc>	alpha X, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	beta	chars	normal		
+object	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	cawX<Esc>	alphaX, gamma\n  delta(epsilon) zeta\n\nlast line here\n	5	 beta	chars	normal		
+object	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	yiw	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	beta	chars	normal		
+object	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	yaw	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	5	 beta	chars	normal		
+object	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	d2aw	, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	alpha beta	chars	normal		
+object	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	c2iwX<Esc>	Xbeta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	alpha 	chars	normal		
+object	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	diw	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40			normal		
+object	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	dip	\nlast line here\n	0	alpha beta, gamma\n  delta(epsilon) zeta\n	lines	normal		
+object	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	20	dap	last line here\n	0	alpha beta, gamma\n  delta(epsilon) zeta\n\n	lines	normal		
+object	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	dip	alpha beta, gamma\n  delta(epsilon) zeta\nlast line here\n	40	\n	lines	normal		
+object	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	dap	alpha beta, gamma\n  delta(epsilon) zeta\n	20	\nlast line here\n	lines	normal		
+object	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	41	dap	alpha beta, gamma\n  delta(epsilon) zeta\n	20	\nlast line here\n	lines	normal		
+object	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	41	dip	alpha beta, gamma\n  delta(epsilon) zeta\n\n	40	last line here\n	lines	normal		
+object	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	cipX<Esc>	X\n\nlast line here\n	0	alpha beta, gamma\n  delta(epsilon) zeta\n	lines	normal		
+object	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	yap	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	alpha beta, gamma\n  delta(epsilon) zeta\n\n	lines	normal		
+object	one\ntwo\n\n\nthree\nfour\n\nfive\n	10	dap	one\ntwo\n\n\nfive\n	10	three\nfour\n\n	lines	normal		
+object	one\ntwo\n\n\nthree\nfour\n\nfive\n	4	d2ap	five\n	0	one\ntwo\n\n\nthree\nfour\n\n	lines	normal		
+object	say "hello there" and "bye" now\n	5	di"	say "" and "bye" now\n	5	hello there	chars	normal		
+object	say "hello there" and "bye" now\n	4	di"	say "" and "bye" now\n	5	hello there	chars	normal		
+object	say "hello there" and "bye" now\n	16	di"	say "" and "bye" now\n	5	hello there	chars	normal		
+object	say "hello there" and "bye" now\n	0	di"	say "" and "bye" now\n	5	hello there	chars	normal		
+object	say "hello there" and "bye" now\n	17	di"	say "hello there""bye" now\n	17	 and 	chars	normal		
+object	say "hello there" and "bye" now\n	28	di"	say "hello there" and "bye" now\n	28			normal		
+object	say "hello there" and "bye" now\n	5	da"	say and "bye" now\n	4	"hello there" 	chars	normal		
+object	say "hello there" and "bye" now\n	23	da"	say "hello there" and now\n	22	"bye" 	chars	normal		
+object	say "hello there" and "bye" now\n	5	ci"X<Esc>	say "X" and "bye" now\n	5	hello there	chars	normal		
+object	say "hello there" and "bye" now\n	5	yi"	say "hello there" and "bye" now\n	5	hello there	chars	normal		
+object	x = ""\n	4	ci"X<Esc>	x = "X"\n	5			normal		
+object	a "b\\"c" d\n	3	di"	a "" d\n	3	b\\"c	chars	normal		
+object	it's 'quoted' here\n	6	di'	it's '' here\n	6	quoted	chars	normal		
+object	it's 'quoted' here\n	6	da'	it's here\n	5	'quoted' 	chars	normal		
+object	call(one, (two), three) end\nf(\n  x\n)\n	5	di(	call() end\nf(\n  x\n)\n	5	one, (two), three	chars	normal		
+object	call(one, (two), three) end\nf(\n  x\n)\n	4	di(	call() end\nf(\n  x\n)\n	5	one, (two), three	chars	normal		
+object	call(one, (two), three) end\nf(\n  x\n)\n	22	di(	call() end\nf(\n  x\n)\n	5	one, (two), three	chars	normal		
+object	call(one, (two), three) end\nf(\n  x\n)\n	11	di(	call(one, (), three) end\nf(\n  x\n)\n	11	two	chars	normal		
+object	call(one, (two), three) end\nf(\n  x\n)\n	10	di(	call(one, (), three) end\nf(\n  x\n)\n	11	two	chars	normal		
+object	call(one, (two), three) end\nf(\n  x\n)\n	11	da(	call(one, , three) end\nf(\n  x\n)\n	10	(two)	chars	normal		
+object	call(one, (two), three) end\nf(\n  x\n)\n	5	da(	call end\nf(\n  x\n)\n	4	(one, (two), three)	chars	normal		
+object	call(one, (two), three) end\nf(\n  x\n)\n	24	di(	call(one, (two), three) end\nf(\n)\n	31	  x\n	lines	normal		
+object	call(one, (two), three) end\nf(\n  x\n)\n	0	di(	call() end\nf(\n  x\n)\n	5	one, (two), three	chars	normal		
+object	call(one, (two), three) end\nf(\n  x\n)\n	31	di(	call(one, (two), three) end\nf(\n)\n	31	  x\n	lines	normal		
+object	call(one, (two), three) end\nf(\n  x\n)\n	31	da(	call(one, (two), three) end\nf\n	28	(\n  x\n)	chars	normal		
+object	call(one, (two), three) end\nf(\n  x\n)\n	31	ci(X<Esc>	call(one, (two), three) end\nf(\nX\n)\n	31	  x\n	lines	normal		
+object	call(one, (two), three) end\nf(\n  x\n)\n	5	ci(X<Esc>	call(X) end\nf(\n  x\n)\n	5	one, (two), three	chars	normal		
+object	call(one, (two), three) end\nf(\n  x\n)\n	5	dib	call() end\nf(\n  x\n)\n	5	one, (two), three	chars	normal		
+object	call(one, (two), three) end\nf(\n  x\n)\n	5	di)	call() end\nf(\n  x\n)\n	5	one, (two), three	chars	normal		
+object	call(one, (two), three) end\nf(\n  x\n)\n	11	dab	call(one, , three) end\nf(\n  x\n)\n	10	(two)	chars	normal		
+object	call(one, (two), three) end\nf(\n  x\n)\n	5	yi(	call(one, (two), three) end\nf(\n  x\n)\n	5	one, (two), three	chars	normal		
+object	x = ()\n	4	di(	x = ()\n	5			normal		
+object	x = ()\n	4	ci(X<Esc>	x = (X)\n	5			normal		
+object	[section]\nkey = {a, [b]}\n	1	di[	[]\nkey = {a, [b]}\n	1	section	chars	normal		
+object	[section]\nkey = {a, [b]}\n	21	di[	[section]\nkey = {a, []}\n	21	b	chars	normal		
+object	[section]\nkey = {a, [b]}\n	21	da[	[section]\nkey = {a, }\n	20	[b]	chars	normal		
+object	[section]\nkey = {a, [b]}\n	17	di{	[section]\nkey = {}\n	17	a, [b]	chars	normal		
+object	[section]\nkey = {a, [b]}\n	17	da{	[section]\nkey = \n	15	{a, [b]}	chars	normal		
+object	[section]\nkey = {a, [b]}\n	17	diB	[section]\nkey = {}\n	17	a, [b]	chars	normal		
+object	[section]\nkey = {a, [b]}\n	17	di}	[section]\nkey = {}\n	17	a, [b]	chars	normal		
+yank	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	yyp	alpha beta, gamma\nalpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	18	alpha beta, gamma\n	lines	normal		
+yank	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	yyP	alpha beta, gamma\nalpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	alpha beta, gamma\n	lines	normal		
+yank	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	ywp	alpha bbetaeta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	10	beta	chars	normal		
+yank	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	ywP	alpha betabeta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	9	beta	chars	normal		
+yank	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	y$p	alpha bbeta, gammaeta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	17	beta, gamma	chars	normal		
+yank	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	yiwP	alpha betabeta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	9	beta	chars	normal		
+yank	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	2yyp	alpha beta, gamma\nalpha beta, gamma\n  delta(epsilon) zeta\n  delta(epsilon) zeta\n\nlast line here\n	18	alpha beta, gamma\n  delta(epsilon) zeta\n	lines	normal		
+yank	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	yjp	alpha beta, gamma\nalpha beta, gamma\n  delta(epsilon) zeta\n  delta(epsilon) zeta\n\nlast line here\n	18	alpha beta, gamma\n  delta(epsilon) zeta\n	lines	normal		
+yank	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	20	ykP	alpha beta, gamma\n  delta(epsilon) zeta\nalpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	alpha beta, gamma\n  delta(epsilon) zeta\n	lines	normal		
+yank	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	y}p	alpha beta, gamma\nalpha beta, gamma\n  delta(epsilon) zeta\n  delta(epsilon) zeta\n\nlast line here\n	18	alpha beta, gamma\n  delta(epsilon) zeta\n	lines	normal		
+yank	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	y}P	alpha beta, gamma\n  delta(epsilon) zetabeta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	beta, gamma\n  delta(epsilon) zeta	chars	normal		
+yank	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here	51	yyp	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\nlast line here	56	last line here\n	lines	normal		
+yank	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here	51	yyP	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\nlast line here	41	last line here\n	lines	normal		
+yank	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	yy3p	alpha beta, gamma\nalpha beta, gamma\nalpha beta, gamma\nalpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	18	alpha beta, gamma\n	lines	normal		
+yank	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	yw3p	alpha bbetabetabetaeta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	18	beta	chars	normal		
+yank	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	ddp	  delta(epsilon) zeta\nalpha beta, gamma\n\nlast line here\n	22	alpha beta, gamma\n	lines	normal		
+yank	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	ddp	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	41	last line here\n	lines	normal		
+yank	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	ddP	alpha beta, gamma\n  delta(epsilon) zeta\nlast line here\n\n	40	last line here\n	lines	normal		
+yank	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	dwP	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	9	beta	chars	normal		
+yank	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	Dp	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	16	beta, gamma	chars	normal		
+yank	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	Dj$p	alpha \n  delta(epsilon) zetabeta, gamma\n\nlast line here\n	38	beta, gamma	chars	normal		
+yank	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	cwX<Esc>p	alpha Xbeta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	10	beta	chars	normal		
+yank	alpha beta, gamma\r\n  delta(epsilon) zeta\r\n\r\nlast line here\r\n	6	yyp	alpha beta, gamma\r\nalpha beta, gamma\r\n  delta(epsilon) zeta\r\n\r\nlast line here\r\n	19	alpha beta, gamma\n	lines	normal		
+yank	alpha beta, gamma\r\n  delta(epsilon) zeta\r\n\r\nlast line here\r\n	6	yjP	alpha beta, gamma\r\n  delta(epsilon) zeta\r\nalpha beta, gamma\r\n  delta(epsilon) zeta\r\n\r\nlast line here\r\n	0	alpha beta, gamma\n  delta(epsilon) zeta\n	lines	normal		
+yank	alpha beta, gamma\r\n  delta(epsilon) zeta\r\n\r\nlast line here\r\n	6	ywp	alpha bbetaeta, gamma\r\n  delta(epsilon) zeta\r\n\r\nlast line here\r\n	10	beta	chars	normal		
+yank	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	yy	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	alpha beta, gamma\n	lines	normal		
+yank	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	yw	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	beta	chars	normal		
+yank	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	yb	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	alpha 	chars	normal		
+yank	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	8	yb	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	be	chars	normal		
+yank	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	20	yk	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	2	alpha beta, gamma\n  delta(epsilon) zeta\n	lines	normal		
+yank	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	y2w	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	beta, 	chars	normal		
+yank	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	2yw	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	beta, 	chars	normal		
+yank	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	16	yl$p	alpha beta, gammaa\n  delta(epsilon) zeta\n\nlast line here\n	17	a	chars	normal		
+yank	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	d}p	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	beta, gamma\n  delta(epsilon) zeta	chars	normal		
+yank	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	d}P	alphabeta, gamma\n  delta(epsilon) zeta \n\nlast line here\n	5	beta, gamma\n  delta(epsilon) zeta	chars	normal		
+yank	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	yy2jp	alpha beta, gamma\n  delta(epsilon) zeta\n\nalpha beta, gamma\nlast line here\n	41	alpha beta, gamma\n	lines	normal		
+yank	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	yyGp	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\nalpha beta, gamma\n	56	alpha beta, gamma\n	lines	normal		
+yank	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	xp	lapha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	1	a	chars	normal		
+yank	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54	xp	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54	e	chars	normal		
+dot	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	ciwX<Esc>w.	X X, gamma\n  delta(epsilon) zeta\n\nlast line here\n	2	beta	chars	normal		
+dot	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	ciwX<Esc>ww.	X betaX gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	,	chars	normal		
+dot	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	dd.	\nlast line here\n	0	  delta(epsilon) zeta\n	lines	normal		
+dot	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	3iab<Esc>.	ababaabababbalpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	10			normal		
+dot	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	3iab<Esc>2.	ababaababbalpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	8			normal		
+dot	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	x.	pha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	l	chars	normal		
+dot	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	3x.	beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	ha 	chars	normal		
+dot	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	3x2.	 beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	ha	chars	normal		
+dot	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	ywP.	alphaalpha  alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	10	alpha 	chars	normal		
+dot	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	yyp.	alpha beta, gamma\nalpha beta, gamma\nalpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	36	alpha beta, gamma\n	lines	normal		
+dot	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	rXl.	XXpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	1			normal		
+dot	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	rX3.	XXXha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	2			normal		
+dot	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	oX<Esc>.	alpha beta, gamma\nX\nX\n  delta(epsilon) zeta\n\nlast line here\n	20			normal		
+dot	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	A;<Esc>j.	alpha beta, gamma;\n  delta(epsilon) zeta;\n\nlast line here\n	40			normal		
+dot	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	dw.	, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	beta	chars	normal		
+dot	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	2dw.	\n  delta(epsilon) zeta\n\nlast line here\n	0	, gamma	chars	normal		
+dot	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	d2w.	\n  delta(epsilon) zeta\n\nlast line here\n	0	, gamma	chars	normal		
+dot	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	2dw3.	(epsilon) zeta\n\nlast line here\n	0	, gamma\n  delta	chars	normal		
+dot	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	cwnew<Esc>w.	new new, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	beta	chars	normal		
+dot	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	daw.	, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	beta	chars	normal		
+dot	call(one, (two), three) end\nf(\n  x\n)\n	5	di(j.	call() end\nf(\n)\n	14	  x\n	lines	normal		
+dot	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	Dj.	alpha \n  del\n\nlast line here\n	11	ta(epsilon) zeta	chars	normal		
+dot	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	CX<Esc>j.	alpha X\n  deltX\n\nlast line here\n	14	a(epsilon) zeta	chars	normal		
+dot	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	I# <Esc>j.	# alpha beta, gamma\n  # delta(epsilon) zeta\n\nlast line here\n	23			normal		
+dot	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	xyy.	pha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	l	chars	normal		
+dot	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	xu.	lpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	a	chars	normal		
+dot	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	2ccX<Esc>j.	X\nX\n	2	\nlast line here\n	lines	normal		
+dot	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	iab<Left>X<Esc>w.	aXbalpha Xbeta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	9			normal		
+dot	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	2oX<Esc>.	alpha beta, gamma\nX\nX\nX\nX\n  delta(epsilon) zeta\n\nlast line here\n	24			normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	xu	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	b	chars	normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	xu<C-R>	alpha eta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	b	chars	normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	xuu	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	b	chars	normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	xu<C-R><C-R>	alpha eta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	b	chars	normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	ddu	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	alpha beta, gamma\n	lines	normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	ddu<C-R>	  delta(epsilon) zeta\n\nlast line here\n	0	alpha beta, gamma\n	lines	normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	dduu	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	alpha beta, gamma\n	lines	normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	ddu<C-R><C-R>	  delta(epsilon) zeta\n\nlast line here\n	0	alpha beta, gamma\n	lines	normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	ciwX<Esc>u	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	beta	chars	normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	ciwX<Esc>u<C-R>	alpha X, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	beta	chars	normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	ciwX<Esc>uu	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	beta	chars	normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	ciwX<Esc>u<C-R><C-R>	alpha X, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	beta	chars	normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	iX<Esc>u	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6			normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	iX<Esc>u<C-R>	alpha Xbeta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6			normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	iX<Esc>uu	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6			normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	iX<Esc>u<C-R><C-R>	alpha Xbeta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6			normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	oX<Esc>u	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6			normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	oX<Esc>u<C-R>	alpha beta, gamma\nX\n  delta(epsilon) zeta\n\nlast line here\n	6			normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	oX<Esc>uu	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6			normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	oX<Esc>u<C-R><C-R>	alpha beta, gamma\nX\n  delta(epsilon) zeta\n\nlast line here\n	6			normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	OX<Esc>u	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6			normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	OX<Esc>u<C-R>	X\nalpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0			normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	OX<Esc>uu	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6			normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	OX<Esc>u<C-R><C-R>	X\nalpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0			normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	yypu	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	alpha beta, gamma\n	lines	normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	yypu<C-R>	alpha beta, gamma\nalpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	alpha beta, gamma\n	lines	normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	yypuu	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	alpha beta, gamma\n	lines	normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	yypu<C-R><C-R>	alpha beta, gamma\nalpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	alpha beta, gamma\n	lines	normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	yyPu	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	alpha beta, gamma\n	lines	normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	yyPu<C-R>	alpha beta, gamma\nalpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	alpha beta, gamma\n	lines	normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	yyPuu	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	alpha beta, gamma\n	lines	normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	yyPu<C-R><C-R>	alpha beta, gamma\nalpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	alpha beta, gamma\n	lines	normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	ywpu	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	beta	chars	normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	ywpu<C-R>	alpha bbetaeta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	beta	chars	normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	ywpuu	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	beta	chars	normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	ywpu<C-R><C-R>	alpha bbetaeta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	beta	chars	normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	3xu	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	bet	chars	normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	3xu<C-R>	alpha a, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	bet	chars	normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	3xuu	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	bet	chars	normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	3xu<C-R><C-R>	alpha a, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	bet	chars	normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	AX<Esc>u	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	16			normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	AX<Esc>u<C-R>	alpha beta, gammaX\n  delta(epsilon) zeta\n\nlast line here\n	17			normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	AX<Esc>uu	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	16			normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	AX<Esc>u<C-R><C-R>	alpha beta, gammaX\n  delta(epsilon) zeta\n\nlast line here\n	17			normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	Du	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	beta, gamma	chars	normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	Du<C-R>	alpha \n  delta(epsilon) zeta\n\nlast line here\n	5	beta, gamma	chars	normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	Duu	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	beta, gamma	chars	normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	Du<C-R><C-R>	alpha \n  delta(epsilon) zeta\n\nlast line here\n	5	beta, gamma	chars	normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	rXu	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6			normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	rXu<C-R>	alpha Xeta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6			normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	rXuu	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6			normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	rXu<C-R><C-R>	alpha Xeta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6			normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	dapu	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	alpha beta, gamma\n  delta(epsilon) zeta\n\n	lines	normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	dapu<C-R>	last line here\n	0	alpha beta, gamma\n  delta(epsilon) zeta\n\n	lines	normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	dapuu	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	alpha beta, gamma\n  delta(epsilon) zeta\n\n	lines	normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	dapu<C-R><C-R>	last line here\n	0	alpha beta, gamma\n  delta(epsilon) zeta\n\n	lines	normal		
+undo	call(one, (two), three) end\nf(\n  x\n)\n	5	di(u	call(one, (two), three) end\nf(\n  x\n)\n	5	one, (two), three	chars	normal		
+undo	call(one, (two), three) end\nf(\n  x\n)\n	5	di(u<C-R>	call() end\nf(\n  x\n)\n	5	one, (two), three	chars	normal		
+undo	call(one, (two), three) end\nf(\n  x\n)\n	5	di(uu	call(one, (two), three) end\nf(\n  x\n)\n	5	one, (two), three	chars	normal		
+undo	call(one, (two), three) end\nf(\n  x\n)\n	5	di(u<C-R><C-R>	call() end\nf(\n  x\n)\n	5	one, (two), three	chars	normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	2ddu	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	alpha beta, gamma\n  delta(epsilon) zeta\n	lines	normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	2ddu<C-R>	\nlast line here\n	0	alpha beta, gamma\n  delta(epsilon) zeta\n	lines	normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	2dduu	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	alpha beta, gamma\n  delta(epsilon) zeta\n	lines	normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	2ddu<C-R><C-R>	\nlast line here\n	0	alpha beta, gamma\n  delta(epsilon) zeta\n	lines	normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	3iab<Esc>u	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6			normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	3iab<Esc>u<C-R>	alpha abababbeta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6			normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	3iab<Esc>uu	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6			normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	3iab<Esc>u<C-R><C-R>	alpha abababbeta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6			normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	iab<Left>X<Esc>u	alpha abbeta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	7			normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	iab<Left>X<Esc>u<C-R>	alpha aXbbeta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	7			normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	iab<Left>X<Esc>uu	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6			normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	iab<Left>X<Esc>u<C-R><C-R>	alpha aXbbeta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	7			normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	xxu	alpha eta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	e	chars	normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	xxu<C-R>	alpha ta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	e	chars	normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	xxuu	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	e	chars	normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	xxu<C-R><C-R>	alpha ta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	e	chars	normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	dwu	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	beta	chars	normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	dwu<C-R>	alpha , gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	beta	chars	normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	dwuu	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	beta	chars	normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	dwu<C-R><C-R>	alpha , gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	beta	chars	normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	d}u	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	beta, gamma\n  delta(epsilon) zeta	chars	normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	d}u<C-R>	alpha \n\nlast line here\n	5	beta, gamma\n  delta(epsilon) zeta	chars	normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	d}uu	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	beta, gamma\n  delta(epsilon) zeta	chars	normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	d}u<C-R><C-R>	alpha \n\nlast line here\n	5	beta, gamma\n  delta(epsilon) zeta	chars	normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	ccX<Esc>u	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	alpha beta, gamma\n	lines	normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	ccX<Esc>u<C-R>	X\n  delta(epsilon) zeta\n\nlast line here\n	0	alpha beta, gamma\n	lines	normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	ccX<Esc>uu	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	alpha beta, gamma\n	lines	normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	ccX<Esc>u<C-R><C-R>	X\n  delta(epsilon) zeta\n\nlast line here\n	0	alpha beta, gamma\n	lines	normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	2oX<Esc>u	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6			normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	2oX<Esc>u<C-R>	alpha beta, gamma\nX\nX\n  delta(epsilon) zeta\n\nlast line here\n	6			normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	2oX<Esc>uu	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6			normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	2oX<Esc>u<C-R><C-R>	alpha beta, gamma\nX\nX\n  delta(epsilon) zeta\n\nlast line here\n	6			normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	xggu	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	h	chars	normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	xGu	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	a	chars	normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	xjxjx2u	lpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	17	 	chars	normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	xjxjx3u2<C-R>	lpha beta, gamma\n delta(epsilon) zeta\n\nlast line here\n	17	 	chars	normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	u	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0			normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	<C-R>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0			normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	ddu	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	41	last line here\n	lines	normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	ddu<C-R>	alpha beta, gamma\n  delta(epsilon) zeta\n\n	40	last line here\n	lines	normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	20	ddkPu	alpha beta, gamma\n\nlast line here\n	0	  delta(epsilon) zeta\n	lines	normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	xuxu	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	a	chars	normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	x$u	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	a	chars	normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	dwwdwbu	alpha , gamma\n  delta(epsilon) zeta\n\nlast line here\n	8	gamma	chars	normal		
+undo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	dwjdwkuu	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	a	chars	normal		
+wide	Café crème\n	0	l	Café crème\n	1			normal		
+wide	Café crème\n	0	2l	Café crème\n	2			normal		
+wide	Café crème\n	0	h	Café crème\n	0			normal		
+wide	Café crème\n	0	$	Café crème\n	11			normal		
+wide	Café crème\n	0	x	afé crème\n	0	C	chars	normal		
+wide	Café crème\n	0	rX	Xafé crème\n	0			normal		
+wide	Café crème\n	0	e	Café crème\n	3			normal		
+wide	Café crème\n	0	w	Café crème\n	6			normal		
+wide	Café crème\n	0	b	Café crème\n	0			normal		
+wide	Café crème\n	0	ylp	CCafé crème\n	1	C	chars	normal		
+wide	Café crème\n	0	xp	aCfé crème\n	1	C	chars	normal		
+wide	Café crème\n	0	iZ<Esc>	ZCafé crème\n	0			normal		
+wide	Café crème\n	0	aZ<Esc>	CZafé crème\n	1			normal		
+wide	Café crème\n	0	dl	afé crème\n	0	C	chars	normal		
+wide	Café crème\n	0	cwZ<Esc>	Z crème\n	0	Café	chars	normal		
+wide	Café crème\n	1	l	Café crème\n	2			normal		
+wide	Café crème\n	1	2l	Café crème\n	3			normal		
+wide	Café crème\n	1	h	Café crème\n	0			normal		
+wide	Café crème\n	1	$	Café crème\n	11			normal		
+wide	Café crème\n	1	x	Cfé crème\n	1	a	chars	normal		
+wide	Café crème\n	1	rX	CXfé crème\n	1			normal		
+wide	Café crème\n	1	e	Café crème\n	3			normal		
+wide	Café crème\n	1	w	Café crème\n	6			normal		
+wide	Café crème\n	1	b	Café crème\n	0			normal		
+wide	Café crème\n	1	ylp	Caafé crème\n	2	a	chars	normal		
+wide	Café crème\n	1	xp	Cfaé crème\n	2	a	chars	normal		
+wide	Café crème\n	1	iZ<Esc>	CZafé crème\n	1			normal		
+wide	Café crème\n	1	aZ<Esc>	CaZfé crème\n	2			normal		
+wide	Café crème\n	1	dl	Cfé crème\n	1	a	chars	normal		
+wide	Café crème\n	1	cwZ<Esc>	CZ crème\n	1	afé	chars	normal		
+wide	Café crème\n	3	l	Café crème\n	5			normal		
+wide	Café crème\n	3	2l	Café crème\n	6			normal		
+wide	Café crème\n	3	h	Café crème\n	2			normal		
+wide	Café crème\n	3	$	Café crème\n	11			normal		
+wide	Café crème\n	3	x	Caf crème\n	3	é	chars	normal		
+wide	Café crème\n	3	rX	CafX crème\n	3			normal		
+wide	Café crème\n	3	e	Café crème\n	11			normal		
+wide	Café crème\n	3	w	Café crème\n	6			normal		
+wide	Café crème\n	3	b	Café crème\n	0			normal		
+wide	Café crème\n	3	ylp	Caféé crème\n	5	é	chars	normal		
+wide	Café crème\n	3	xp	Caf écrème\n	4	é	chars	normal		
+wide	Café crème\n	3	iZ<Esc>	CafZé crème\n	3			normal		
+wide	Café crème\n	3	aZ<Esc>	CaféZ crème\n	5			normal		
+wide	Café crème\n	3	dl	Caf crème\n	3	é	chars	normal		
+wide	Café crème\n	3	cwZ<Esc>	CafZ crème\n	3	é	chars	normal		
+wide	Café crème\n	0	l	Café crème\n	1			normal		
+wide	Café crème\n	0	2l	Café crème\n	2			normal		
+wide	Café crème\n	0	h	Café crème\n	0			normal		
+wide	Café crème\n	0	$	Café crème\n	13			normal		
+wide	Café crème\n	0	x	afé crème\n	0	C	chars	normal		
+wide	Café crème\n	0	rX	Xafé crème\n	0			normal		
+wide	Café crème\n	0	e	Café crème\n	3			normal		
+wide	Café crème\n	0	w	Café crème\n	7			normal		
+wide	Café crème\n	0	b	Café crème\n	0			normal		
+wide	Café crème\n	0	ylp	CCafé crème\n	1	C	chars	normal		
+wide	Café crème\n	0	xp	aCfé crème\n	1	C	chars	normal		
+wide	Café crème\n	0	iZ<Esc>	ZCafé crème\n	0			normal		
+wide	Café crème\n	0	aZ<Esc>	CZafé crème\n	1			normal		
+wide	Café crème\n	0	dl	afé crème\n	0	C	chars	normal		
+wide	Café crème\n	0	cwZ<Esc>	Z crème\n	0	Café	chars	normal		
+wide	Café crème\n	1	l	Café crème\n	2			normal		
+wide	Café crème\n	1	2l	Café crème\n	3			normal		
+wide	Café crème\n	1	h	Café crème\n	0			normal		
+wide	Café crème\n	1	$	Café crème\n	13			normal		
+wide	Café crème\n	1	x	Cfé crème\n	1	a	chars	normal		
+wide	Café crème\n	1	rX	CXfé crème\n	1			normal		
+wide	Café crème\n	1	e	Café crème\n	3			normal		
+wide	Café crème\n	1	w	Café crème\n	7			normal		
+wide	Café crème\n	1	b	Café crème\n	0			normal		
+wide	Café crème\n	1	ylp	Caafé crème\n	2	a	chars	normal		
+wide	Café crème\n	1	xp	Cfaé crème\n	2	a	chars	normal		
+wide	Café crème\n	1	iZ<Esc>	CZafé crème\n	1			normal		
+wide	Café crème\n	1	aZ<Esc>	CaZfé crème\n	2			normal		
+wide	Café crème\n	1	dl	Cfé crème\n	1	a	chars	normal		
+wide	Café crème\n	1	cwZ<Esc>	CZ crème\n	1	afé	chars	normal		
+wide	Café crème\n	3	l	Café crème\n	6			normal		
+wide	Café crème\n	3	2l	Café crème\n	7			normal		
+wide	Café crème\n	3	h	Café crème\n	2			normal		
+wide	Café crème\n	3	$	Café crème\n	13			normal		
+wide	Café crème\n	3	x	Caf crème\n	3	é	chars	normal		
+wide	Café crème\n	3	rX	CafX crème\n	3			normal		
+wide	Café crème\n	3	e	Café crème\n	13			normal		
+wide	Café crème\n	3	w	Café crème\n	7			normal		
+wide	Café crème\n	3	b	Café crème\n	0			normal		
+wide	Café crème\n	3	ylp	Caféé crème\n	6	é	chars	normal		
+wide	Café crème\n	3	xp	Caf écrème\n	4	é	chars	normal		
+wide	Café crème\n	3	iZ<Esc>	CafZé crème\n	3			normal		
+wide	Café crème\n	3	aZ<Esc>	CaféZ crème\n	6			normal		
+wide	Café crème\n	3	dl	Caf crème\n	3	é	chars	normal		
+wide	Café crème\n	3	cwZ<Esc>	CafZ crème\n	3	é	chars	normal		
+wide	日本語 テキスト\n	0	l	日本語 テキスト\n	3			normal		
+wide	日本語 テキスト\n	0	2l	日本語 テキスト\n	6			normal		
+wide	日本語 テキスト\n	0	h	日本語 テキスト\n	0			normal		
+wide	日本語 テキスト\n	0	$	日本語 テキスト\n	19			normal		
+wide	日本語 テキスト\n	0	x	本語 テキスト\n	0	日	chars	normal		
+wide	日本語 テキスト\n	0	rX	X本語 テキスト\n	0			normal		
+wide	日本語 テキスト\n	0	e	日本語 テキスト\n	6			normal		
+wide	日本語 テキスト\n	0	w	日本語 テキスト\n	10			normal		
+wide	日本語 テキスト\n	0	b	日本語 テキスト\n	0			normal		
+wide	日本語 テキスト\n	0	ylp	日日本語 テキスト\n	3	日	chars	normal		
+wide	日本語 テキスト\n	0	xp	本日語 テキスト\n	3	日	chars	normal		
+wide	日本語 テキスト\n	0	iZ<Esc>	Z日本語 テキスト\n	0			normal		
+wide	日本語 テキスト\n	0	aZ<Esc>	日Z本語 テキスト\n	3			normal		
+wide	日本語 テキスト\n	0	dl	本語 テキスト\n	0	日	chars	normal		
+wide	日本語 テキスト\n	0	cwZ<Esc>	Z テキスト\n	0	日本語	chars	normal		
+wide	日本語 テキスト\n	3	l	日本語 テキスト\n	6			normal		
+wide	日本語 テキスト\n	3	2l	日本語 テキスト\n	9			normal		
+wide	日本語 テキスト\n	3	h	日本語 テキスト\n	0			normal		
+wide	日本語 テキスト\n	3	$	日本語 テキスト\n	19			normal		
+wide	日本語 テキスト\n	3	x	日語 テキスト\n	3	本	chars	normal		
+wide	日本語 テキスト\n	3	rX	日X語 テキスト\n	3			normal		
+wide	日本語 テキスト\n	3	e	日本語 テキスト\n	6			normal		
+wide	日本語 テキスト\n	3	w	日本語 テキスト\n	10			normal		
+wide	日本語 テキスト\n	3	b	日本語 テキスト\n	0			normal		
+wide	日本語 テキスト\n	3	ylp	日本本語 テキスト\n	6	本	chars	normal		
+wide	日本語 テキスト\n	3	xp	日語本 テキスト\n	6	本	chars	normal		
+wide	日本語 テキスト\n	3	iZ<Esc>	日Z本語 テキスト\n	3			normal		
+wide	日本語 テキスト\n	3	aZ<Esc>	日本Z語 テキスト\n	6			normal		
+wide	日本語 テキスト\n	3	dl	日語 テキスト\n	3	本	chars	normal		
+wide	日本語 テキスト\n	3	cwZ<Esc>	日Z テキスト\n	3	本語	chars	normal		
+wide	日本語 テキスト\n	9	l	日本語 テキスト\n	10			normal		
+wide	日本語 テキスト\n	9	2l	日本語 テキスト\n	13			normal		
+wide	日本語 テキスト\n	9	h	日本語 テキスト\n	6			normal		
+wide	日本語 テキスト\n	9	$	日本語 テキスト\n	19			normal		
+wide	日本語 テキスト\n	9	x	日本語テキスト\n	9	 	chars	normal		
+wide	日本語 テキスト\n	9	rX	日本語Xテキスト\n	9			normal		
+wide	日本語 テキスト\n	9	e	日本語 テキスト\n	19			normal		
+wide	日本語 テキスト\n	9	w	日本語 テキスト\n	10			normal		
+wide	日本語 テキスト\n	9	b	日本語 テキスト\n	0			normal		
+wide	日本語 テキスト\n	9	ylp	日本語  テキスト\n	10	 	chars	normal		
+wide	日本語 テキスト\n	9	xp	日本語テ キスト\n	12	 	chars	normal		
+wide	日本語 テキスト\n	9	iZ<Esc>	日本語Z テキスト\n	9			normal		
+wide	日本語 テキスト\n	9	aZ<Esc>	日本語 Zテキスト\n	10			normal		
+wide	日本語 テキスト\n	9	dl	日本語テキスト\n	9	 	chars	normal		
+wide	日本語 テキスト\n	9	cwZ<Esc>	日本語Zテキスト\n	9	 	chars	normal		
+wide	a\tb\tc\n	0	l	a\tb\tc\n	1			normal		
+wide	a\tb\tc\n	0	2l	a\tb\tc\n	2			normal		
+wide	a\tb\tc\n	0	h	a\tb\tc\n	0			normal		
+wide	a\tb\tc\n	0	$	a\tb\tc\n	4			normal		
+wide	a\tb\tc\n	0	x	\tb\tc\n	0	a	chars	normal		
+wide	a\tb\tc\n	0	rX	X\tb\tc\n	0			normal		
+wide	a\tb\tc\n	0	e	a\tb\tc\n	2			normal		
+wide	a\tb\tc\n	0	w	a\tb\tc\n	2			normal		
+wide	a\tb\tc\n	0	b	a\tb\tc\n	0			normal		
+wide	a\tb\tc\n	0	ylp	aa\tb\tc\n	1	a	chars	normal		
+wide	a\tb\tc\n	0	xp	\tab\tc\n	1	a	chars	normal		
+wide	a\tb\tc\n	0	iZ<Esc>	Za\tb\tc\n	0			normal		
+wide	a\tb\tc\n	0	aZ<Esc>	aZ\tb\tc\n	1			normal		
+wide	a\tb\tc\n	0	dl	\tb\tc\n	0	a	chars	normal		
+wide	a\tb\tc\n	0	cwZ<Esc>	Z\tb\tc\n	0	a	chars	normal		
+wide	a\tb\tc\n	1	l	a\tb\tc\n	2			normal		
+wide	a\tb\tc\n	1	2l	a\tb\tc\n	3			normal		
+wide	a\tb\tc\n	1	h	a\tb\tc\n	0			normal		
+wide	a\tb\tc\n	1	$	a\tb\tc\n	4			normal		
+wide	a\tb\tc\n	1	x	ab\tc\n	1	\t	chars	normal		
+wide	a\tb\tc\n	1	rX	aXb\tc\n	1			normal		
+wide	a\tb\tc\n	1	e	a\tb\tc\n	2			normal		
+wide	a\tb\tc\n	1	w	a\tb\tc\n	2			normal		
+wide	a\tb\tc\n	1	b	a\tb\tc\n	0			normal		
+wide	a\tb\tc\n	1	ylp	a\t\tb\tc\n	2	\t	chars	normal		
+wide	a\tb\tc\n	1	xp	ab\t\tc\n	2	\t	chars	normal		
+wide	a\tb\tc\n	1	iZ<Esc>	aZ\tb\tc\n	1			normal		
+wide	a\tb\tc\n	1	aZ<Esc>	a\tZb\tc\n	2			normal		
+wide	a\tb\tc\n	1	dl	ab\tc\n	1	\t	chars	normal		
+wide	a\tb\tc\n	1	cwZ<Esc>	aZb\tc\n	1	\t	chars	normal		
+wide	a\tb\tc\n	3	l	a\tb\tc\n	4			normal		
+wide	a\tb\tc\n	3	2l	a\tb\tc\n	4			normal		
+wide	a\tb\tc\n	3	h	a\tb\tc\n	2			normal		
+wide	a\tb\tc\n	3	$	a\tb\tc\n	4			normal		
+wide	a\tb\tc\n	3	x	a\tbc\n	3	\t	chars	normal		
+wide	a\tb\tc\n	3	rX	a\tbXc\n	3			normal		
+wide	a\tb\tc\n	3	e	a\tb\tc\n	4			normal		
+wide	a\tb\tc\n	3	w	a\tb\tc\n	4			normal		
+wide	a\tb\tc\n	3	b	a\tb\tc\n	2			normal		
+wide	a\tb\tc\n	3	ylp	a\tb\t\tc\n	4	\t	chars	normal		
+wide	a\tb\tc\n	3	xp	a\tbc\t\n	4	\t	chars	normal		
+wide	a\tb\tc\n	3	iZ<Esc>	a\tbZ\tc\n	3			normal		
+wide	a\tb\tc\n	3	aZ<Esc>	a\tb\tZc\n	4			normal		
+wide	a\tb\tc\n	3	dl	a\tbc\n	3	\t	chars	normal		
+wide	a\tb\tc\n	3	cwZ<Esc>	a\tbZc\n	3	\t	chars	normal		
+wide	ö=ü;ß\n	0	l	ö=ü;ß\n	2			normal		
+wide	ö=ü;ß\n	0	2l	ö=ü;ß\n	3			normal		
+wide	ö=ü;ß\n	0	h	ö=ü;ß\n	0			normal		
+wide	ö=ü;ß\n	0	$	ö=ü;ß\n	6			normal		
+wide	ö=ü;ß\n	0	x	=ü;ß\n	0	ö	chars	normal		
+wide	ö=ü;ß\n	0	rX	X=ü;ß\n	0			normal		
+wide	ö=ü;ß\n	0	e	ö=ü;ß\n	2			normal		
+wide	ö=ü;ß\n	0	w	ö=ü;ß\n	2			normal		
+wide	ö=ü;ß\n	0	b	ö=ü;ß\n	0			normal		
+wide	ö=ü;ß\n	0	ylp	öö=ü;ß\n	2	ö	chars	normal		
+wide	ö=ü;ß\n	0	xp	=öü;ß\n	1	ö	chars	normal		
+wide	ö=ü;ß\n	0	iZ<Esc>	Zö=ü;ß\n	0			normal		
+wide	ö=ü;ß\n	0	aZ<Esc>	öZ=ü;ß\n	2			normal		
+wide	ö=ü;ß\n	0	dl	=ü;ß\n	0	ö	chars	normal		
+wide	ö=ü;ß\n	0	cwZ<Esc>	Z=ü;ß\n	0	ö	chars	normal		
+wide	ö=ü;ß\n	2	l	ö=ü;ß\n	3			normal		
+wide	ö=ü;ß\n	2	2l	ö=ü;ß\n	5			normal		
+wide	ö=ü;ß\n	2	h	ö=ü;ß\n	0			normal		
+wide	ö=ü;ß\n	2	$	ö=ü;ß\n	6			normal		
+wide	ö=ü;ß\n	2	x	öü;ß\n	2	=	chars	normal		
+wide	ö=ü;ß\n	2	rX	öXü;ß\n	2			normal		
+wide	ö=ü;ß\n	2	e	ö=ü;ß\n	3			normal		
+wide	ö=ü;ß\n	2	w	ö=ü;ß\n	3			normal		
+wide	ö=ü;ß\n	2	b	ö=ü;ß\n	0			normal		
+wide	ö=ü;ß\n	2	ylp	ö==ü;ß\n	3	=	chars	normal		
+wide	ö=ü;ß\n	2	xp	öü=;ß\n	4	=	chars	normal		
+wide	ö=ü;ß\n	2	iZ<Esc>	öZ=ü;ß\n	2			normal		
+wide	ö=ü;ß\n	2	aZ<Esc>	ö=Zü;ß\n	3			normal		
+wide	ö=ü;ß\n	2	dl	öü;ß\n	2	=	chars	normal		
+wide	ö=ü;ß\n	2	cwZ<Esc>	öZü;ß\n	2	=	chars	normal		
+wide	ö=ü;ß\n	5	l	ö=ü;ß\n	6			normal		
+wide	ö=ü;ß\n	5	2l	ö=ü;ß\n	6			normal		
+wide	ö=ü;ß\n	5	h	ö=ü;ß\n	3			normal		
+wide	ö=ü;ß\n	5	$	ö=ü;ß\n	6			normal		
+wide	ö=ü;ß\n	5	x	ö=üß\n	5	;	chars	normal		
+wide	ö=ü;ß\n	5	rX	ö=üXß\n	5			normal		
+wide	ö=ü;ß\n	5	e	ö=ü;ß\n	6			normal		
+wide	ö=ü;ß\n	5	w	ö=ü;ß\n	6			normal		
+wide	ö=ü;ß\n	5	b	ö=ü;ß\n	3			normal		
+wide	ö=ü;ß\n	5	ylp	ö=ü;;ß\n	6	;	chars	normal		
+wide	ö=ü;ß\n	5	xp	ö=üß;\n	7	;	chars	normal		
+wide	ö=ü;ß\n	5	iZ<Esc>	ö=üZ;ß\n	5			normal		
+wide	ö=ü;ß\n	5	aZ<Esc>	ö=ü;Zß\n	6			normal		
+wide	ö=ü;ß\n	5	dl	ö=üß\n	5	;	chars	normal		
+wide	ö=ü;ß\n	5	cwZ<Esc>	ö=üZß\n	5	;	chars	normal		
+none	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	<Esc>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6			normal		
+none	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	d<Esc>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6			normal		
+none	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	c<Esc>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6			normal		
+none	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	2<Esc>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6			normal		
+none	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	dix	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6			normal		
+none	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	g<Esc>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6			normal		
+none	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	r<Esc>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6			normal		
+none	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	dyw	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	10			normal		
+none	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	d2<Esc>w	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	10			normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	v	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6			visual	6	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	vl	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	7			visual	6	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	vj	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	24			visual	6	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	vk	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6			visual	6	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	vw	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	10			visual	6	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	vb	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0			visual	6	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	ve	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	9			visual	6	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	v$	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	17			visual	6	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	v0	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0			visual	6	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	v^	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0			visual	6	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	vG	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	41			visual	6	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	vgg	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0			visual	6	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	v}	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40			visual	6	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	v{	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0			visual	6	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	v3l	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	9			visual	6	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	vjo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6			visual	24	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	vjoh	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	5			visual	24	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	vd	alpha eta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	b	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	vld	alpha ta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	be	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	v3ld	alpha , gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	beta	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	vwd	alpha  gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	beta,	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	vex	alpha , gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	beta	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	vjd	alpha (epsilon) zeta\n\nlast line here\n	6	beta, gamma\n  delta	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	vkd	alpha eta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	b	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	vhd	alphaeta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	5	 b	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	vbd	eta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	alpha b	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	v2bd	eta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	alpha b	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	v$d	alpha   delta(epsilon) zeta\n\nlast line here\n	6	beta, gamma\n	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	vjjd	alpha last line here\n	6	beta, gamma\n  delta(epsilon) zeta\n\n	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	vGd	alpha ast line here\n	6	beta, gamma\n  delta(epsilon) zeta\n\nl	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	vggd	eta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	alpha b	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	v}d	alpha last line here\n	6	beta, gamma\n  delta(epsilon) zeta\n\n	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	v{d	eta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	alpha b	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	vey	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	beta	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	vjy	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	beta, gamma\n  delta	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	vky	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	b	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	v$y	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	beta, gamma\n	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	vecX<Esc>	alpha X, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	beta	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	vjcX<Esc>	alpha X(epsilon) zeta\n\nlast line here\n	6	beta, gamma\n  delta	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	vkcX<Esc>	alpha Xeta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	b	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	vlloy	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	bet	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	vllohd	alphaa, gamma\n  delta(epsilon) zeta\n\nlast line here\n	5	 bet	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	vj<Esc>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	24			normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	vjv	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	24			normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	vjV	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	24			line	6	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	v<Right><Right>d	alpha a, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	bet	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	v<Down>d	alpha (epsilon) zeta\n\nlast line here\n	6	beta, gamma\n  delta	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	v<Up>d	alpha eta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	b	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	v<Left>d	alphaeta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	5	 b	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	V	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6			line	6	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	Vj	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	24			line	6	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	Vk	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6			line	6	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	Vjo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6			line	24	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	Vd	  delta(epsilon) zeta\n\nlast line here\n	2	alpha beta, gamma\n	lines	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	Vjd	\nlast line here\n	0	alpha beta, gamma\n  delta(epsilon) zeta\n	lines	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	Vkd	  delta(epsilon) zeta\n\nlast line here\n	2	alpha beta, gamma\n	lines	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	Vjy	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	alpha beta, gamma\n  delta(epsilon) zeta\n	lines	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	VjyP	alpha beta, gamma\n  delta(epsilon) zeta\nalpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	alpha beta, gamma\n  delta(epsilon) zeta\n	lines	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	Vjyp	alpha beta, gamma\nalpha beta, gamma\n  delta(epsilon) zeta\n  delta(epsilon) zeta\n\nlast line here\n	18	alpha beta, gamma\n  delta(epsilon) zeta\n	lines	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	VcX<Esc>	X\n  delta(epsilon) zeta\n\nlast line here\n	0	alpha beta, gamma\n	lines	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	VjcX<Esc>	X\n\nlast line here\n	0	alpha beta, gamma\n  delta(epsilon) zeta\n	lines	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	Vx	  delta(epsilon) zeta\n\nlast line here\n	2	alpha beta, gamma\n	lines	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	VGd		0	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	lines	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	Vggd	  delta(epsilon) zeta\n\nlast line here\n	2	alpha beta, gamma\n	lines	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	V}d	last line here\n	0	alpha beta, gamma\n  delta(epsilon) zeta\n\n	lines	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	Vjv	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	24			visual	6	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	VjV	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	24			normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	V<Esc>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6			normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	Vjod	\nlast line here\n	0	alpha beta, gamma\n  delta(epsilon) zeta\n	lines	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	viwd	alpha , gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	beta	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	viwy	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	beta	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	vawd	alpha, gamma\n  delta(epsilon) zeta\n\nlast line here\n	5	 beta	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	vipd	\nlast line here\n	0	alpha beta, gamma\n  delta(epsilon) zeta\n	lines	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	Vipd	\nlast line here\n	0	alpha beta, gamma\n  delta(epsilon) zeta\n	lines	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	v	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22			visual	22	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	vl	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	23			visual	22	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	vj	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40			visual	22	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	vk	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	4			visual	22	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	vw	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	25			visual	22	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	vb	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	20			visual	22	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	ve	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	24			visual	22	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	v$	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	39			visual	22	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	v0	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	18			visual	22	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	v^	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	20			visual	22	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	vG	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	41			visual	22	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	vgg	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0			visual	22	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	v}	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40			visual	22	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	v{	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0			visual	22	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	v3l	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	25			visual	22	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	vjo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22			visual	40	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	vjoh	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	21			visual	40	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	vd	alpha beta, gamma\n  deta(epsilon) zeta\n\nlast line here\n	22	l	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	vld	alpha beta, gamma\n  dea(epsilon) zeta\n\nlast line here\n	22	lt	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	v3ld	alpha beta, gamma\n  deepsilon) zeta\n\nlast line here\n	22	lta(	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	vwd	alpha beta, gamma\n  deepsilon) zeta\n\nlast line here\n	22	lta(	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	vex	alpha beta, gamma\n  de(epsilon) zeta\n\nlast line here\n	22	lta	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	vjd	alpha beta, gamma\n  delast line here\n	22	lta(epsilon) zeta\n\n	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	vkd	alphta(epsilon) zeta\n\nlast line here\n	4	a beta, gamma\n  del	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	vhd	alpha beta, gamma\n  dta(epsilon) zeta\n\nlast line here\n	21	el	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	vbd	alpha beta, gamma\n  ta(epsilon) zeta\n\nlast line here\n	20	del	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	v2bd	alpha beta, ta(epsilon) zeta\n\nlast line here\n	12	gamma\n  del	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	v$d	alpha beta, gamma\n  de\nlast line here\n	21	lta(epsilon) zeta\n	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	vjjd	alpha beta, gamma\n  deline here\n	22	lta(epsilon) zeta\n\nlast 	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	vGd	alpha beta, gamma\n  deast line here\n	22	lta(epsilon) zeta\n\nl	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	vggd	ta(epsilon) zeta\n\nlast line here\n	0	alpha beta, gamma\n  del	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	v}d	alpha beta, gamma\n  delast line here\n	22	lta(epsilon) zeta\n\n	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	v{d	ta(epsilon) zeta\n\nlast line here\n	0	alpha beta, gamma\n  del	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	vey	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	lta	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	vjy	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	lta(epsilon) zeta\n\n	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	vky	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	4	a beta, gamma\n  del	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	v$y	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	lta(epsilon) zeta\n	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	vecX<Esc>	alpha beta, gamma\n  deX(epsilon) zeta\n\nlast line here\n	22	lta	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	vjcX<Esc>	alpha beta, gamma\n  deXlast line here\n	22	lta(epsilon) zeta\n\n	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	vkcX<Esc>	alphXta(epsilon) zeta\n\nlast line here\n	4	a beta, gamma\n  del	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	vlloy	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	lta	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	vllohd	alpha beta, gamma\n  d(epsilon) zeta\n\nlast line here\n	21	elta	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	vj<Esc>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40			normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	vjv	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40			normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	vjV	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40			line	22	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	v<Right><Right>d	alpha beta, gamma\n  de(epsilon) zeta\n\nlast line here\n	22	lta	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	v<Down>d	alpha beta, gamma\n  delast line here\n	22	lta(epsilon) zeta\n\n	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	v<Up>d	alphta(epsilon) zeta\n\nlast line here\n	4	a beta, gamma\n  del	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	v<Left>d	alpha beta, gamma\n  dta(epsilon) zeta\n\nlast line here\n	21	el	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	V	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22			line	22	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	Vj	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40			line	22	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	Vk	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	4			line	22	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	Vjo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22			line	40	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	Vd	alpha beta, gamma\n\nlast line here\n	18	  delta(epsilon) zeta\n	lines	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	Vjd	alpha beta, gamma\nlast line here\n	18	  delta(epsilon) zeta\n\n	lines	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	Vkd	\nlast line here\n	0	alpha beta, gamma\n  delta(epsilon) zeta\n	lines	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	Vjy	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	18	  delta(epsilon) zeta\n\n	lines	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	VjyP	alpha beta, gamma\n  delta(epsilon) zeta\n\n  delta(epsilon) zeta\n\nlast line here\n	20	  delta(epsilon) zeta\n\n	lines	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	Vjyp	alpha beta, gamma\n  delta(epsilon) zeta\n  delta(epsilon) zeta\n\n\nlast line here\n	42	  delta(epsilon) zeta\n\n	lines	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	VcX<Esc>	alpha beta, gamma\nX\n\nlast line here\n	18	  delta(epsilon) zeta\n	lines	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	VjcX<Esc>	alpha beta, gamma\nX\nlast line here\n	18	  delta(epsilon) zeta\n\n	lines	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	Vx	alpha beta, gamma\n\nlast line here\n	18	  delta(epsilon) zeta\n	lines	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	VGd	alpha beta, gamma\n	0	  delta(epsilon) zeta\n\nlast line here\n	lines	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	Vggd	\nlast line here\n	0	alpha beta, gamma\n  delta(epsilon) zeta\n	lines	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	V}d	alpha beta, gamma\nlast line here\n	18	  delta(epsilon) zeta\n\n	lines	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	Vjv	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40			visual	22	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	VjV	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40			normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	V<Esc>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22			normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	Vjod	alpha beta, gamma\nlast line here\n	18	  delta(epsilon) zeta\n\n	lines	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	viwd	alpha beta, gamma\n  (epsilon) zeta\n\nlast line here\n	20	delta	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	viwy	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	20	delta	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	vawd	alpha beta, gamma\n  (epsilon) zeta\n\nlast line here\n	20	delta	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	vipd	\nlast line here\n	0	alpha beta, gamma\n  delta(epsilon) zeta\n	lines	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	22	Vipd	\nlast line here\n	0	alpha beta, gamma\n  delta(epsilon) zeta\n	lines	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	v	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51			visual	51	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	vl	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	52			visual	51	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	vj	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51			visual	51	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	vk	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40			visual	51	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	vw	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	55			visual	51	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	vb	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	46			visual	51	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	ve	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54			visual	51	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	v$	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	55			visual	51	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	v0	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	41			visual	51	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	v^	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	41			visual	51	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	vG	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	41			visual	51	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	vgg	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0			visual	51	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	v}	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54			visual	51	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	v{	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40			visual	51	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	v3l	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54			visual	51	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	vjo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51			visual	51	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	vjoh	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	50			visual	51	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	vd	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line ere\n	51	h	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	vld	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line re\n	51	he	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	v3ld	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line \n	50	here	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	vwd	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line \n	50	here	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	vex	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line \n	50	here	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	vjd	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line ere\n	51	h	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	vkd	alpha beta, gamma\n  delta(epsilon) zeta\nere\n	40	\nlast line h	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	vhd	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast lineere\n	50	 h	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	vbd	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast ere\n	46	line h	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	v2bd	alpha beta, gamma\n  delta(epsilon) zeta\n\nere\n	41	last line h	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	v$d	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line \n	50	here	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	vjjd	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line ere\n	51	h	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	vGd	alpha beta, gamma\n  delta(epsilon) zeta\n\nere\n	41	last line h	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	vggd	ere\n	0	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line h	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	v}d	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line \n	50	here	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	v{d	alpha beta, gamma\n  delta(epsilon) zeta\nere\n	40	\nlast line h	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	vey	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	here	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	vjy	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	h	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	vky	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	\nlast line h	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	v$y	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	here	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	vecX<Esc>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line X\n	51	here	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	vjcX<Esc>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line Xere\n	51	h	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	vkcX<Esc>	alpha beta, gamma\n  delta(epsilon) zeta\nXere\n	40	\nlast line h	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	vlloy	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	her	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	vllohd	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast linee\n	50	 her	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	vj<Esc>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51			normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	vjv	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51			normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	vjV	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51			line	51	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	v<Right><Right>d	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line e\n	51	her	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	v<Down>d	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line ere\n	51	h	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	v<Up>d	alpha beta, gamma\n  delta(epsilon) zeta\nere\n	40	\nlast line h	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	v<Left>d	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast lineere\n	50	 h	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	V	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51			line	51	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	Vj	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51			line	51	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	Vk	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40			line	51	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	Vjo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51			line	51	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	Vd	alpha beta, gamma\n  delta(epsilon) zeta\n\n	40	last line here\n	lines	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	Vjd	alpha beta, gamma\n  delta(epsilon) zeta\n\n	40	last line here\n	lines	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	Vkd	alpha beta, gamma\n  delta(epsilon) zeta\n	20	\nlast line here\n	lines	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	Vjy	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	41	last line here\n	lines	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	VjyP	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\nlast line here\n	41	last line here\n	lines	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	Vjyp	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\nlast line here\n	56	last line here\n	lines	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	VcX<Esc>	alpha beta, gamma\n  delta(epsilon) zeta\n\nX\n	41	last line here\n	lines	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	VjcX<Esc>	alpha beta, gamma\n  delta(epsilon) zeta\n\nX\n	41	last line here\n	lines	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	Vx	alpha beta, gamma\n  delta(epsilon) zeta\n\n	40	last line here\n	lines	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	VGd	alpha beta, gamma\n  delta(epsilon) zeta\n\n	40	last line here\n	lines	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	Vggd		0	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	lines	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	V}d	alpha beta, gamma\n  delta(epsilon) zeta\n\n	40	last line here\n	lines	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	Vjv	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51			visual	51	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	VjV	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51			normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	V<Esc>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51			normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	Vjod	alpha beta, gamma\n  delta(epsilon) zeta\n\n	40	last line here\n	lines	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	viwd	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line \n	50	here	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	viwy	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	here	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	vawd	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line\n	49	 here	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	vipd	alpha beta, gamma\n  delta(epsilon) zeta\n\n	40	last line here\n	lines	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	Vipd	alpha beta, gamma\n  delta(epsilon) zeta\n\n	40	last line here\n	lines	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	v	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40			visual	40	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	vl	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40			visual	40	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	vj	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	41			visual	40	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	vk	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	18			visual	40	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	vw	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	41			visual	40	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	vb	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	35			visual	40	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	ve	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	44			visual	40	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	v$	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40			visual	40	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	v0	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40			visual	40	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	v^	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40			visual	40	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	vG	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	41			visual	40	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	vgg	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0			visual	40	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	v}	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54			visual	40	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	v{	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0			visual	40	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	v3l	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40			visual	40	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	vjo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40			visual	41	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	vjoh	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40			visual	41	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	vd	alpha beta, gamma\n  delta(epsilon) zeta\nlast line here\n	40	\n	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	vld	alpha beta, gamma\n  delta(epsilon) zeta\nlast line here\n	40	\n	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	v3ld	alpha beta, gamma\n  delta(epsilon) zeta\nlast line here\n	40	\n	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	vwd	alpha beta, gamma\n  delta(epsilon) zeta\nast line here\n	40	\nl	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	vex	alpha beta, gamma\n  delta(epsilon) zeta\n line here\n	40	\nlast	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	vjd	alpha beta, gamma\n  delta(epsilon) zeta\nast line here\n	40	\nl	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	vkd	alpha beta, gamma\nlast line here\n	18	  delta(epsilon) zeta\n\n	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	vhd	alpha beta, gamma\n  delta(epsilon) zeta\nlast line here\n	40	\n	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	vbd	alpha beta, gamma\n  delta(epsilon) last line here\n	35	zeta\n\n	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	v2bd	alpha beta, gamma\n  delta(epsilonlast line here\n	33	) zeta\n\n	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	v$d	alpha beta, gamma\n  delta(epsilon) zeta\nlast line here\n	40	\n	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	vjjd	alpha beta, gamma\n  delta(epsilon) zeta\nast line here\n	40	\nl	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	vGd	alpha beta, gamma\n  delta(epsilon) zeta\nast line here\n	40	\nl	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	vggd	last line here\n	0	alpha beta, gamma\n  delta(epsilon) zeta\n\n	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	v}d	alpha beta, gamma\n  delta(epsilon) zeta\n\n	40	\nlast line here	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	v{d	last line here\n	0	alpha beta, gamma\n  delta(epsilon) zeta\n\n	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	vey	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	\nlast	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	vjy	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	\nl	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	vky	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	18	  delta(epsilon) zeta\n\n	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	v$y	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	\n	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	vecX<Esc>	alpha beta, gamma\n  delta(epsilon) zeta\nX line here\n	40	\nlast	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	vjcX<Esc>	alpha beta, gamma\n  delta(epsilon) zeta\nXast line here\n	40	\nl	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	vkcX<Esc>	alpha beta, gamma\nXlast line here\n	18	  delta(epsilon) zeta\n\n	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	vlloy	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	\n	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	vllohd	alpha beta, gamma\n  delta(epsilon) zeta\nlast line here\n	40	\n	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	vj<Esc>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	41			normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	vjv	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	41			normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	vjV	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	41			line	40	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	v<Right><Right>d	alpha beta, gamma\n  delta(epsilon) zeta\nlast line here\n	40	\n	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	v<Down>d	alpha beta, gamma\n  delta(epsilon) zeta\nast line here\n	40	\nl	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	v<Up>d	alpha beta, gamma\nlast line here\n	18	  delta(epsilon) zeta\n\n	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	v<Left>d	alpha beta, gamma\n  delta(epsilon) zeta\nlast line here\n	40	\n	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	V	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40			line	40	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	Vj	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	41			line	40	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	Vk	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	18			line	40	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	Vjo	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40			line	41	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	Vd	alpha beta, gamma\n  delta(epsilon) zeta\nlast line here\n	40	\n	lines	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	Vjd	alpha beta, gamma\n  delta(epsilon) zeta\n	20	\nlast line here\n	lines	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	Vkd	alpha beta, gamma\nlast line here\n	18	  delta(epsilon) zeta\n\n	lines	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	Vjy	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	\nlast line here\n	lines	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	VjyP	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n\nlast line here\n	40	\nlast line here\n	lines	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	Vjyp	alpha beta, gamma\n  delta(epsilon) zeta\n\n\nlast line here\nlast line here\n	41	\nlast line here\n	lines	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	VcX<Esc>	alpha beta, gamma\n  delta(epsilon) zeta\nX\nlast line here\n	40	\n	lines	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	VjcX<Esc>	alpha beta, gamma\n  delta(epsilon) zeta\nX\n	40	\nlast line here\n	lines	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	Vx	alpha beta, gamma\n  delta(epsilon) zeta\nlast line here\n	40	\n	lines	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	VGd	alpha beta, gamma\n  delta(epsilon) zeta\n	20	\nlast line here\n	lines	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	Vggd	last line here\n	0	alpha beta, gamma\n  delta(epsilon) zeta\n\n	lines	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	V}d	alpha beta, gamma\n  delta(epsilon) zeta\n	20	\nlast line here\n	lines	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	Vjv	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	41			visual	40	
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	VjV	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	41			normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	V<Esc>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40			normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	Vjod	alpha beta, gamma\n  delta(epsilon) zeta\n	20	\nlast line here\n	lines	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	viwd	alpha beta, gamma\n  delta(epsilon) zeta\nlast line here\n	40	\n	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	viwy	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	\n	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	vawd	alpha beta, gamma\n  delta(epsilon) zeta\n line here\n	40	\nlast	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	vipd	alpha beta, gamma\n  delta(epsilon) zeta\nlast line here\n	40	\n	lines	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	Vipd	alpha beta, gamma\n  delta(epsilon) zeta\n	20	\nlast line here\n	lines	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	vjdu	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	beta, gamma\n  delta	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	vjdu<C-R>	alpha (epsilon) zeta\n\nlast line here\n	6	beta, gamma\n  delta	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	VjdU	\nlast line here\n	0	alpha beta, gamma\n  delta(epsilon) zeta\n	lines	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	Vjdu	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	alpha beta, gamma\n  delta(epsilon) zeta\n	lines	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	VjcX<Esc>u	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	18	alpha beta, gamma\n  delta(epsilon) zeta\n	lines	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	vecX<Esc>u	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	beta	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	Vjd.		0	\nlast line here\n	lines	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	vlld.	beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	ha 	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	vlld3.	beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	ha 	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	vjd.	alpha last line here\n	6	(epsilon) zeta\n\n	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	vecX<Esc>w.	X X gamma\n  delta(epsilon) zeta\n\nlast line here\n	2	beta,	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	Vy.	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	alpha beta, gamma\n	lines	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here	51	Vd	alpha beta, gamma\n  delta(epsilon) zeta\n	40	last line here\n	lines	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here	51	vd	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line ere	51	h	chars	normal		
+visual	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here	54	vld	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line her	53	e	chars	normal		
+visual	alpha beta, gamma\r\n  delta(epsilon) zeta\r\n\r\nlast line here\r\n	6	Vjd	\r\nlast line here\r\n	0	alpha beta, gamma\n  delta(epsilon) zeta\n	lines	normal		
+visual	alpha beta, gamma\r\n  delta(epsilon) zeta\r\n\r\nlast line here\r\n	6	vjd	alpha (epsilon) zeta\r\n\r\nlast line here\r\n	6	beta, gamma\n  delta	chars	normal		
+visual	alpha beta, gamma\r\n  delta(epsilon) zeta\r\n\r\nlast line here\r\n	6	v$d	alpha   delta(epsilon) zeta\r\n\r\nlast line here\r\n	6	beta, gamma\n	chars	normal		
+visual	alpha beta, gamma\r\n  delta(epsilon) zeta\r\n\r\nlast line here\r\n	6	VjyP	alpha beta, gamma\r\n  delta(epsilon) zeta\r\nalpha beta, gamma\r\n  delta(epsilon) zeta\r\n\r\nlast line here\r\n	0	alpha beta, gamma\n  delta(epsilon) zeta\n	lines	normal		
+visual	Café crème\n	3	vld	Cafcrème\n	3	é 	chars	normal		
+visual	a\tb\n\tc\n	2	vjd	a\t\n	1	b\n\tc	chars	normal		
+visual	日本語 テキスト\n	3	vey	日本語 テキスト\n	3	本語	chars	normal		
+visual	call(one, (two), three) end\nf(\n  x\n)\n	11	vi(d	call(one, (), three) end\nf(\n  x\n)\n	11	two	chars	normal		
+visual	call(one, (two), three) end\nf(\n  x\n)\n	11	va(d	call(one, , three) end\nf(\n  x\n)\n	10	(two)	chars	normal		
+visual	say "hello there" and "bye" now\n	5	vi"d	say "" and "bye" now\n	5	hello there	chars	normal		
+search	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	/gamma<CR>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	12			normal		
+search	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	/a<CR>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	4			normal		
+search	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	/a<CR>n	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	9			normal		
+search	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	/a<CR>nN	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	4			normal		
+search	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	/a<CR>3n	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	16			normal		
+search	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	3/a<CR>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	13			normal		
+search	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	/alpha<CR>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0			normal		
+search	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51	/a<CR>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0			normal		
+search	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	?a<CR>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	4			normal		
+search	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	?a<CR>n	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0			normal		
+search	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	?a<CR>N	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	9			normal		
+search	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	?a<CR>nn	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	42			normal		
+search	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	?here<CR>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	51			normal		
+search	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	?e<CR>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	54			normal		
+search	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	2?e<CR>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	52			normal		
+search	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	/zz<CR>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0			normal		not found
+search	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	?zz<CR>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0			normal		not found
+search	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	/beta<CR>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6			normal		
+search	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	?beta<CR>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6			normal		
+search	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	/ta, g<CR>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	8			normal		
+search	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	/(epsilon)<CR>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	25			normal		
+search	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	/e<BS>z<CR>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	35			normal		
+search	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	/gam<Esc>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0			normal		
+search	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	/gam<Esc>x	lpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	a	chars	normal		
+search	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	/<BS>x	lpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	a	chars	normal		
+search	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	/a<CR>/<CR>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	9			normal		
+search	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	/a<CR>?<CR>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0			normal		
+search	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	d/zeta<CR>	zeta\n\nlast line here\n	0	alpha beta, gamma\n  delta(epsilon) 	chars	normal		
+search	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	d/last<CR>	last line here\n	0	alpha beta, gamma\n  delta(epsilon) zeta\n\n	lines	normal		
+search	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	18	d/last<CR>	alpha beta, gamma\nlast line here\n	18	  delta(epsilon) zeta\n\n	lines	normal		
+search	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	35	d?beta<CR>	alpha zeta\n\nlast line here\n	6	beta, gamma\n  delta(epsilon) 	chars	normal		
+search	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	c/gamma<CR>X<Esc>	Xgamma\n  delta(epsilon) zeta\n\nlast line here\n	0	alpha beta, 	chars	normal		
+search	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	y/gamma<CR>P	alpha beta, alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	11	alpha beta, 	chars	normal		
+search	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	/a<CR>dn	alpha, gamma\n  delta(epsilon) zeta\n\nlast line here\n	4	a bet	chars	normal		
+search	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	/a<CR>dN	a beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	alph	chars	normal		
+search	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	d/zz<CR>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0			normal		not found
+search	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	d/a<CR>.	a, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	a bet	chars	normal		
+search	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	d/a<CR>u	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	alph	chars	normal		
+search	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	v/zeta<CR>d	eta\n\nlast line here\n	0	alpha beta, gamma\n  delta(epsilon) z	chars	normal		
+search	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	35	v?beta<CR>d	alpha eta\n\nlast line here\n	6	beta, gamma\n  delta(epsilon) z	chars	normal		
+search	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	V/last<CR>d		0	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	lines	normal		
+search	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	/a<CR>vnd	alph, gamma\n  delta(epsilon) zeta\n\nlast line here\n	4	a beta	chars	normal		
+search	dir = C:\\games\\gba\nsave = a/b?c\nalpha alpha\n	0	/\gba<CR>	dir = C:\\games\\gba\nsave = a/b?c\nalpha alpha\n	14			normal		
+search	dir = C:\\games\\gba\nsave = a/b?c\nalpha alpha\n	0	/a/b<CR>	dir = C:\\games\\gba\nsave = a/b?c\nalpha alpha\n	26			normal		
+search	dir = C:\\games\\gba\nsave = a/b?c\nalpha alpha\n	0	/b?c<CR>	dir = C:\\games\\gba\nsave = a/b?c\nalpha alpha\n	28			normal		
+search	dir = C:\\games\\gba\nsave = a/b?c\nalpha alpha\n	38	?a/b?<CR>	dir = C:\\games\\gba\nsave = a/b?c\nalpha alpha\n	26			normal		
+search	dir = C:\\games\\gba\nsave = a/b?c\nalpha alpha\n	0	/alpha<CR>nn	dir = C:\\games\\gba\nsave = a/b?c\nalpha alpha\n	32			normal		
+search	dir = C:\\games\\gba\nsave = a/b?c\nalpha alpha\n	0	/.<CR>	dir = C:\\games\\gba\nsave = a/b?c\nalpha alpha\n	0			normal		not found
+search	dir = C:\\games\\gba\nsave = a/b?c\nalpha alpha\n	0	/g*<CR>	dir = C:\\games\\gba\nsave = a/b?c\nalpha alpha\n	0			normal		not found
+search	日本語 テキスト 日本\n	6	/日本<CR>	日本語 テキスト 日本\n	23			normal		
+search	日本語 テキスト 日本\n	6	?テ<CR>	日本語 テキスト 日本\n	10			normal		
+search	Café crème\n	0	/é<CR>	Café crème\n	3			normal		
+search	alpha beta, gamma\r\n  delta(epsilon) zeta\r\n\r\nlast line here\r\n	0	/last<CR>	alpha beta, gamma\r\n  delta(epsilon) zeta\r\n\r\nlast line here\r\n	44			normal		
+search	alpha beta, gamma\r\n  delta(epsilon) zeta\r\n\r\nlast line here\r\n	0	d/last<CR>	last line here\r\n	0	alpha beta, gamma\n  delta(epsilon) zeta\n\n	lines	normal		
+replace	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	RXY<Esc>	alpha XYta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	7			normal		
+replace	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	RXY	alpha XYta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	8			replace		
+replace	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	15	RXYZW<Esc>	alpha beta, gamXYZW\n  delta(epsilon) zeta\n\nlast line here\n	18			normal		
+replace	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	16	RXY<Esc>	alpha beta, gammXY\n  delta(epsilon) zeta\n\nlast line here\n	17			normal		
+replace	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	RXY<BS><Esc>	alpha Xeta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6			normal		
+replace	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	RXY<BS><BS><Esc>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	5			normal		
+replace	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	RXY<BS><BS><BS><Esc>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	4			normal		
+replace	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	RXY<BS><BS><BS>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	5			replace		
+replace	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	15	RXYZW<BS><BS><BS><Esc>	alpha beta, gamXa\n  delta(epsilon) zeta\n\nlast line here\n	15			normal		
+replace	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	RX<CR>Y<Esc>	alpha X\nYta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	8			normal		
+replace	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	RX<CR><BS><Esc>	alpha Xeta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6			normal		
+replace	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	RX<CR><BS><BS><Esc>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	5			normal		
+replace	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	16	R<CR><Esc>	alpha beta, gamm\na\n  delta(epsilon) zeta\n\nlast line here\n	17			normal		
+replace	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	3RXY<Esc>	alpha XYXYXYgamma\n  delta(epsilon) zeta\n\nlast line here\n	11			normal		
+replace	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	15	3RXY<Esc>	alpha beta, gamXYXYXY\n  delta(epsilon) zeta\n\nlast line here\n	20			normal		
+replace	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	2RX<CR><Esc>	alpha X\nX\nta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	10			normal		
+replace	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	RXY<Esc>j.	XYpha beta, gamma\n XYelta(epsilon) zeta\n\nlast line here\n	20			normal		
+replace	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	RXY<Esc>w3.	XYpha XYXYXYgamma\n  delta(epsilon) zeta\n\nlast line here\n	11			normal		
+replace	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	3RXY<Esc>j.	XYXYXYbeta, gamma\n  delXYXYXYilon) zeta\n\nlast line here\n	28			normal		
+replace	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	RXY<Esc>u	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0			normal		
+replace	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	RXY<Esc>u<C-R>	XYpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0			normal		
+replace	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0	RX<CR>Y<Esc>u	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	0			normal		
+replace	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	RXY<Esc>	alpha beta, gamma\n  delta(epsilon) zeta\nXY\nlast line here\n	41			normal		
+replace	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	RXY<BS><Esc>	alpha beta, gamma\n  delta(epsilon) zeta\nX\nlast line here\n	40			normal		
+replace	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here	54	RXYZ<Esc>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line herXYZ	56			normal		
+replace	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	R<Esc>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	5			normal		
+replace	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	R<BS><Esc>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	4			normal		
+replace	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	18	R<BS><BS><Esc>	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	15			normal		
+replace	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	18	RX<BS><BS>Y<Esc>	alpha beta, gammaY\n  delta(epsilon) zeta\n\nlast line here\n	17			normal		
+replace	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	40	R<BS>X<Esc>	alpha beta, gamma\n  delta(epsilon) zetaX\n\nlast line here\n	39			normal		
+replace	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	RXY<BS><BS><BS>Z<Esc>	alphaZbeta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	5			normal		
+replace	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	RXY<Left>Z<Esc>	alpha XZta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	7			normal		
+replace	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	RXY<Left><BS><Esc>	alpha XYta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	5			normal		
+replace	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	RX<Right>Y<Esc>	alpha XeYa, gamma\n  delta(epsilon) zeta\n\nlast line here\n	8			normal		
+replace	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	RX<Down>Y<Esc>	alpha Xeta, gamma\n  deltaYepsilon) zeta\n\nlast line here\n	25			normal		
+replace	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	RXY<Left>Z<Esc>u	alpha XYta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	7			normal		
+replace	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	R<Space><Tab><Esc>	alpha  \tta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	7			normal		
+replace	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	RXY<Esc>0.	XYpha XYta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	1			normal		
+replace	alpha beta, gamma\r\n  delta(epsilon) zeta\r\n\r\nlast line here\r\n	6	RXY<CR>Z<Esc>	alpha XY\r\nZa, gamma\r\n  delta(epsilon) zeta\r\n\r\nlast line here\r\n	10			normal		
+replace	alpha beta, gamma\r\n  delta(epsilon) zeta\r\n\r\nlast line here\r\n	6	RX<CR><BS><Esc>	alpha Xeta, gamma\r\n  delta(epsilon) zeta\r\n\r\nlast line here\r\n	6			normal		
+replace	alpha beta, gamma\r\n  delta(epsilon) zeta\r\n\r\nlast line here\r\n	15	RXYZW<Esc>	alpha beta, gamXYZW\r\n  delta(epsilon) zeta\r\n\r\nlast line here\r\n	18			normal		
+replace	日本語 テキスト\n	3	RXY<Esc>	日XY テキスト\n	4			normal		
+replace	日本語 テキスト\n	3	RXY<BS><BS><Esc>	日本語 テキスト\n	0			normal		
+replace	abc def\n	1	R日本<Esc>	a日本 def\n	4			normal		
+replace	abc def\n	1	R日本<BS><Esc>	a日c def\n	1			normal		
+replace	日本語 テキスト\n	10	R日本語テキスト<Esc>	日本語 日本語テキスト\n	28			normal		
+replace	x 👩‍💻 code 👨‍👩‍👧 end\n	2	RX<Esc>	x X‍💻 code 👨‍👩‍👧 end\n	2			normal		
+replace	x 👩‍💻 code 👨‍👩‍👧 end\n	2	RXY<BS><BS><Esc>	x 👩‍💻 code 👨‍👩‍👧 end\n	1			normal		
+replace	x 👩‍💻 code 👨‍👩‍👧 end\n	19	RXYZ<Esc>	x 👩‍💻 code XYZ‍👧 end\n	21			normal		
+replace	x 👩‍💻 code 👨‍👩‍👧 end\n	14	R👩‍💻<Esc>	x 👩‍💻 👩‍💻e 👨‍👩‍👧 end\n	21			normal		
+replace	Café crème\n	3	RX<Esc>	CafX crème\n	3			normal		
+replace	Café crème\n	3	RX<BS><Esc>	Café crème\n	2			normal		
+replace	a\tb\n	1	RX<Esc>	aXb\n	1			normal		
+replace	日本語 テキスト\n	3	rX	日X語 テキスト\n	3			normal		
+replace	日本語 テキスト\n	3	2rX	日XX テキスト\n	4			normal		
+replace	x 👩‍💻 code 👨‍👩‍👧 end\n	2	rX	x X‍💻 code 👨‍👩‍👧 end\n	2			normal		
+replace	x 👩‍💻 code 👨‍👩‍👧 end\n	19	rX	x 👩‍💻 code X‍👩‍👧 end\n	19			normal		
+replace	Café crème\n	3	rX	CafX crème\n	3			normal		
+replace	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	2r<CR>	alpha \nta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	7			normal		
+replace	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	15	3rX	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	15			normal		
+replace	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	r日	alpha 日eta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6			normal		
+replace	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6	3r<CR>u	alpha beta, gamma\n  delta(epsilon) zeta\n\nlast line here\n	6			normal		

@@ -1,0 +1,104 @@
+//! Thread, socket, console and randomness impls for `Fake`.
+
+use std::io;
+use std::net::{Ipv4Addr, TcpStream};
+use std::os::fd::RawFd;
+use std::sync::atomic::Ordering;
+
+use server::failure::Failure;
+use server::lock::LockExt;
+use server::net::waits::{Deadline, Wake};
+use server::platform::{Console, Internet, Pacing, Power, Random, Sockets, SysInfo, Threads, Worker};
+
+use super::Fake;
+
+impl Threads for Fake {
+    /// Runs apart when requested; queue, scan and music always wait.
+    #[expect(clippy::disallowed_methods, reason = "host test spawns helper thread")]
+    fn spawn(&self, worker: Worker, work: Box<dyn FnOnce() + Send>) -> io::Result<()> {
+        if worker == Worker::Lane {
+            self.lane_spawns.fetch_add(1, Ordering::AcqRel);
+        }
+        if self.is_full.load(Ordering::Relaxed) {
+            return Err(Failure::NoThread.io(io::ErrorKind::Other));
+        }
+        if matches!(worker, Worker::UploadIo | Worker::DownloadIo) {
+            return Err(io::ErrorKind::Unsupported.into());
+        }
+        let workers = self.workers_apart.load(Ordering::Relaxed) || self.all_workers_apart.load(Ordering::Relaxed);
+        let apart = match worker {
+            Worker::Lane | Worker::Keep | Worker::Card | Worker::ClockChange => {
+                self.lanes_apart.load(Ordering::Relaxed) || workers
+            }
+            _ => workers,
+        };
+        match worker {
+            Worker::Scan if self.scan_full.load(Ordering::Relaxed) => {
+                return Err(Failure::NoThread.io(io::ErrorKind::Other));
+            }
+            Worker::Scan => {
+                self.scan_spawns.fetch_add(1, Ordering::AcqRel);
+                drop(std::thread::spawn(work));
+            }
+            Worker::InstallQueue | Worker::Music => drop(std::thread::spawn(work)),
+            _ if apart => {
+                let pause = self.lane_pause.clone();
+                drop(std::thread::spawn(move || {
+                    drop(pause.locked());
+                    work();
+                }));
+            }
+            _ => work(),
+        }
+        Ok(())
+    }
+}
+
+impl Sockets for Fake {
+    fn tune(&self, _stream: &TcpStream) {}
+
+    fn readable(&self, _fd: RawFd, _until: Deadline, _wake: Wake<'_>) -> io::Result<bool> {
+        Ok(false)
+    }
+
+    fn writable(&self, _fd: RawFd, _until: Deadline) -> io::Result<bool> {
+        Ok(false)
+    }
+}
+
+impl Pacing for Fake {}
+
+impl Console for Fake {
+    fn info(&self) -> SysInfo {
+        self.guard.check("Console::info");
+        SysInfo::default()
+    }
+
+    fn cached_ip(&self) -> Option<Ipv4Addr> {
+        *self.cached_ip.locked()
+    }
+
+    fn wifi_bars(&self) -> u8 {
+        0
+    }
+
+    fn clock_mhz(&self) -> u32 {
+        if self.is_new_3ds { 804 } else { 268 }
+    }
+
+    /// As the console's: one request until the app closes.
+    fn power(&self, action: Power) -> io::Result<()> {
+        if !self.host.power.locked().is_empty() {
+            return Err(Failure::AlreadyClosing.io(io::ErrorKind::AlreadyExists));
+        }
+        self.host.power(action)
+    }
+}
+
+impl Random for Fake {
+    fn random(&self, buffer: &mut [u8]) {
+        buffer.iter_mut().enumerate().for_each(|(i, byte)| *byte = i as u8);
+    }
+}
+
+impl Internet for Fake {}

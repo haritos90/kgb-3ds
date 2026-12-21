@@ -1,0 +1,196 @@
+//! The queue's thread, started once work waits.
+
+use std::io;
+use std::sync::atomic::Ordering;
+use std::time::Instant;
+
+use super::park::{Parked, Report};
+use super::run::Ended;
+use super::slot::{Holder, Reservation};
+use super::{Counted, Installer, Job, Opened, Origin, Warnings};
+use crate::card;
+use crate::card::dirs::{self, QUEUE};
+use crate::failure::{Fault, Result};
+use crate::lock::{CondvarExt, LockExt};
+use crate::paths;
+use crate::period::PARKED_INSTALL_POLL;
+use crate::platform::Worker;
+use crate::state::{Active, Note, Versions};
+
+impl Installer {
+    /// Starts the queue's thread unless it runs.
+    pub(super) fn wake_worker(&self) -> io::Result<()> {
+        if self.has_worker.swap(true, Ordering::AcqRel) {
+            return Ok(());
+        }
+        let Some(me) = self.me.upgrade() else { return Ok(()) };
+        let started = self.system.spawn(Worker::InstallQueue, Box::new(move || me.run()));
+        if started.is_err() {
+            self.has_worker.store(false, Ordering::Release);
+        }
+        started
+    }
+
+    /// Like `wake_worker`, logging a thread that would not start.
+    pub(super) fn wake_worker_logged(&self) {
+        if let Err(error) = self.wake_worker() {
+            self.state.log(Note::worker_not_started(Worker::InstallQueue.as_str(), &error));
+        }
+    }
+
+    /// Readies folders and drops earlier spools on a worker.
+    pub(super) fn start_cleanup(&self) {
+        let me = self.me.clone();
+        let run = Box::new(move || {
+            if let Some(installer) = me.upgrade() {
+                installer.prepare();
+            }
+        });
+        if let Err(error) = self.system.spawn(Worker::InstallQueue, run) {
+            self.state.log(Note::worker_not_started(Worker::InstallQueue.as_str(), &error));
+        }
+    }
+
+    /// Makes install folders and drops earlier spools once.
+    pub(super) fn prepare(&self) {
+        let mut is_prepared = self.is_prepared.locked();
+        if *is_prepared || self.stopped.load(Ordering::Acquire) {
+            return;
+        }
+        let mut is_ready = true;
+        for dir in [dirs::HOMEBREW, dirs::APP, QUEUE] {
+            let made = card::ensure_dir(self.fs.as_ref(), dir);
+            is_ready &= made.is_ok();
+            self.state.log_err(made, |cause| Note::create_failed(dir, cause));
+        }
+        if is_ready {
+            self.clean();
+            *is_prepared = true;
+        }
+    }
+
+    /// Removes spool files from earlier runs.
+    fn clean(&self) {
+        let ours = format!("{}-", self.run_prefix);
+        let mut stale = Vec::new();
+        let listed = self.fs.list(QUEUE, &mut |entry| {
+            if !entry.name.starts_with(&ours) {
+                stale.push(entry.name);
+            }
+            true
+        });
+        self.state.log_err(listed, |cause| Note::list_failed(QUEUE, cause));
+        for name in &stale {
+            let path = paths::join(QUEUE, name);
+            self.state.log_err(card::remove(self.fs.as_ref(), &path), |cause| Note::remove_failed(&path, cause));
+        }
+        if !stale.is_empty() {
+            self.state.log(Note::queue_cleared(stale.len() as u64));
+        }
+    }
+    fn run(&self) {
+        self.prepare();
+        while let Some((job, slot)) = self.next_job() {
+            self.work(job, slot);
+        }
+    }
+    /// Waits for a job; none once stopped.
+    fn next_job(&self) -> Option<(Job, Reservation<'_>)> {
+        loop {
+            let stopped = self.stopped.load(Ordering::Acquire);
+            let ended = |parked: &Parked| {
+                stopped || parked.live.active.transfer.is_cancelled() || Instant::now() >= parked.until
+            };
+            if let Some((parked, _slot)) = self.take_parked(Holder::Queued, ended) {
+                self.expire(parked, Report::Record);
+                continue;
+            }
+            let mut queue = self.queue.locked();
+            if stopped {
+                let jobs: Vec<_> = queue.jobs.drain(..).collect();
+                drop(queue);
+                for job in jobs {
+                    self.abandon(&job);
+                }
+                return None;
+            }
+            if let Some(next) = self.start_next(&mut queue) {
+                return Some(next);
+            }
+            if let Some(parked) = queue.parked() {
+                if parked.live.active.transfer.is_cancelled() || Instant::now() >= parked.until {
+                    continue;
+                }
+                drop(self.wake.wait_timeout_locked(queue, PARKED_INSTALL_POLL));
+            } else {
+                drop(self.wake.wait_locked(queue));
+            }
+        }
+    }
+
+    /// Gives up a job still waiting when the queue stops.
+    fn abandon(&self, job: &Job) {
+        if job.origin == Origin::Spool {
+            card::discard(self.fs.as_ref(), &job.path);
+        }
+        let transfer = &job.active.transfer;
+        let (size, took) = (transfer.total(), transfer.started().elapsed());
+        self.record(&job.name, size, Versions::default(), took, Some(&Fault::cancelled()), None);
+    }
+
+    /// Installs one queued job and records how it went.
+    fn work(&self, job: Job, _slot: Reservation<'_>) {
+        if job.origin == Origin::Link {
+            return self.work_link(job);
+        }
+        let Job { path, name, origin, active: queued, release, crowd } = job;
+        let size = queued.transfer.total();
+        let opened = self.validate_job(&path, &name, size, &queued).and_then(|mut opened| {
+            match (origin, release) {
+                // Signed when queued: checked as it installs.
+                (_, Some(release)) => opened.prefix.release = Some(release),
+                // Spools and HTTP card installs came from the network.
+                (Origin::Spool | Origin::Card { is_network: true, .. }, None) => {
+                    opened.prefix.vouch(self.system.as_ref(), None)?;
+                }
+                (Origin::Card { is_network: false, .. } | Origin::Link, None) => {}
+            }
+            Ok(opened)
+        });
+        // The job stays listed until its end is recorded.
+        let mut save_backup = None;
+        let (result, listed) = match opened {
+            Ok(Opened { mut reader, prefix, .. }) => {
+                let versions = prefix.versions(self.system.as_ref());
+                let running = self.state.begin_install(None, &name, size, versions);
+                Warnings {
+                    dsiware: self.dsiware_past(prefix.title, versions),
+                    needs_seed: queued.transfer.needs_seed() || prefix.needs_seed(),
+                }
+                .apply(&running.transfer);
+                if queued.transfer.is_cancelled() {
+                    running.transfer.cancel();
+                }
+                drop(queued);
+                (self.consume(&mut reader, prefix, &running, &name, Counted::Local, &mut save_backup), running)
+            }
+            Err(fault) => (Err(fault), queued),
+        };
+        if origin.removes(result.is_ok()) {
+            self.state.log_err(self.fs.remove_file(&path), |cause| Note::remove_failed(&path, cause));
+        }
+        let (versions, took) = (listed.transfer.versions(), listed.transfer.started().elapsed());
+        self.record_ended(Ended { name: &name, size, versions, took, result, save_backup }, &crowd);
+    }
+
+    /// Opens a queued package and checks that it may install.
+    fn validate_job(&self, path: &str, name: &str, size: u64, queued: &Active) -> Result<Opened> {
+        if queued.transfer.is_cancelled() {
+            return Err(Fault::cancelled());
+        }
+        let opened = self.open_package(path, name)?;
+        opened.prefix.validate(self.system.as_ref(), self.fs.as_ref(), &self.state, Some(size))?;
+        self.state.aim_update(opened.prefix.update_target(self.system.as_ref()));
+        Ok(opened)
+    }
+}

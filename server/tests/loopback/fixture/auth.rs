@@ -1,0 +1,78 @@
+//! Sign-in helpers for the loopback tests.
+
+use std::fmt::Write as _;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::Instant;
+
+use server::period::PAGE_PIN_WINDOW;
+use server::state::State;
+
+/// The page PIN a fixture shows while PIN is on.
+pub const PAGE_PIN: &str = "123456";
+/// Where `PAGE_PIN` shows: ahead of any test's clock.
+pub const PIN_WINDOW: u32 = 10;
+
+/// The middle of `window`, counted from the server's start.
+pub(super) fn in_window(state: &State, window: u32) -> Instant {
+    state.started() + PAGE_PIN_WINDOW * window + PAGE_PIN_WINDOW / 2
+}
+
+/// Draws `shown` for `PIN_WINDOW` while PIN is on.
+pub(super) fn show_pin(state: &State, shown: &str) {
+    // Home draws a PIN only on lit screens.
+    if state.settings().is_pin_enabled {
+        state.show_screens(true);
+    }
+    let pin: u32 = shown.parse().unwrap();
+    let drawn = state.page_pin(in_window(state, PIN_WINDOW), |bytes| {
+        bytes.fill(0);
+        bytes[..4].copy_from_slice(&pin.to_be_bytes());
+        Ok(())
+    });
+    assert!(drawn.unwrap().is_none_or(|drawn| drawn.pin.as_str() == shown));
+}
+
+/// A wrong PIN that no earlier call returned.
+pub fn wrong_pin() -> String {
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    format!("9{:05}", NEXT.fetch_add(1, Ordering::Relaxed) % 100_000)
+}
+
+/// The session cookie holding `value`.
+pub fn session_cookie(value: &str) -> String {
+    format!("{}={value}", server::ID)
+}
+
+/// The NAND session cookie holding `value`.
+pub fn nand_cookie(value: &str) -> String {
+    format!("{}_nand={value}", server::ID)
+}
+
+/// What a refused client shows beside its fields.
+pub fn realm() -> String {
+    format!("Basic realm=\"{}: app password as password, any user name\"", server::NAME)
+}
+
+/// What a client refused for the NAND PIN shows.
+pub fn nand_realm() -> String {
+    format!("Basic realm=\"{} NAND\"", server::NAME)
+}
+
+/// A Basic `Authorization` value with a fresh wrong PIN.
+pub fn wrong_basic() -> String {
+    format!("Basic {}", base64(format!("x:{}", wrong_pin()).as_bytes()))
+}
+
+/// `bytes` in base64, spelt here a second time.
+pub fn base64(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let bits = bytes.iter().fold(String::new(), |mut bits, byte| {
+        write!(bits, "{byte:08b}").unwrap();
+        bits
+    });
+    let padded = format!("{bits}{}", "0".repeat((6 - bits.len() % 6) % 6));
+    let digits =
+        (0..padded.len() / 6).map(|at| ALPHABET[usize::from_str_radix(&padded[at * 6..at * 6 + 6], 2).unwrap()]);
+    let text: String = digits.map(char::from).collect();
+    format!("{text}{}", "=".repeat((4 - text.len() % 4) % 4))
+}
