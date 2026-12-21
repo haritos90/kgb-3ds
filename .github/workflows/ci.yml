@@ -78,7 +78,15 @@ jobs:
           rustup toolchain install
       - uses: Swatinem/rust-cache@v2
         with:
-          key: devkitarm-20260610
+          key: devkitarm-20260610-libctru-2.7.1
+      - name: Install libctru 2.7.1
+        run: |
+          ctru_dir=$(mktemp -d)
+          trap 'rm -rf "$ctru_dir"' EXIT
+          git clone --depth 1 --branch v2.7.1 https://github.com/devkitPro/libctru.git "$ctru_dir"
+          test "$(git -C "$ctru_dir" rev-parse HEAD)" = "62b7c42c88b1ee837f513358409d2e5c8f9001a9"
+          make -C "$ctru_dir/libctru" -j"$(nproc)"
+          make -C "$ctru_dir/libctru" install
       - name: Install cargo-3ds
         run: cargo install --locked --git https://github.com/rust3ds/cargo-3ds --rev d7215d6150c13e9402f67f47b48f63ac85cf9224 cargo-3ds
       - name: Install packaging tools
