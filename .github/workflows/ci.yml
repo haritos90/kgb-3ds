@@ -62,6 +62,8 @@ jobs:
           IS_TAG: ${{ github.ref_type == 'tag' }}
           REF_NAME: ${{ github.ref_name }}
         run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          test -n "$(git log -1 --format=%ct)"
           version=$(make -s version)
           test -n "$version"
           if [ "$IS_TAG" = true ] && [ "$REF_NAME" != "v$version" ]; then
