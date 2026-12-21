@@ -95,14 +95,26 @@ jobs:
         run: |
           tool_dir=$(mktemp -d)
           trap 'rm -rf "$tool_dir"' EXIT
-          cd "$tool_dir"
-          curl --fail --silent --show-error --location https://github.com/3DSGuy/Project_CTR/releases/download/makerom-v0.19.0/makerom-v0.19.0-ubuntu_x86_64.zip -o makerom.zip
-          curl --fail --silent --show-error --location https://github.com/carstene1ns/3ds-bannertool/releases/download/1.2.3/bannertool-1.2.3-linux.tar.gz -o bannertool.tar.gz
-          printf '%s\n' '287b809dec064e0ad597e3d272c49ecb7eed41693d5ee6fef9d8a8aa24c2497e  makerom.zip' '748519d200519db18e9fd00c332ac32f5411e41230258291e89953a76c1f7155  bannertool.tar.gz' | sha256sum --check --strict
-          unzip -q makerom.zip
-          tar -xzf bannertool.tar.gz
-          install -m 0755 makerom /usr/local/bin/makerom
-          install -m 0755 bannertool-1.2.3-linux/bannertool /usr/local/bin/bannertool
+          git clone --depth 1 --branch makerom-v0.19.0 https://github.com/3DSGuy/Project_CTR.git "$tool_dir/project_ctr"
+          test "$(git -C "$tool_dir/project_ctr" rev-parse HEAD)" = "e8f5f529c54ff9b22a2491a480ffa69206bf7b19"
+          make -C "$tool_dir/project_ctr/makerom" PROJECT_PLATFORM_ARCH=x86_64 deps all
+          install -m 0755 "$tool_dir/project_ctr/makerom/bin/makerom" /usr/local/bin/makerom
+          git clone --depth 1 --branch 1.2.3 https://github.com/carstene1ns/3ds-bannertool.git "$tool_dir/bannertool"
+          test "$(git -C "$tool_dir/bannertool" rev-parse HEAD)" = "da573b13418acd0ac1803b43b30e8a155e5f83e2"
+          (
+            cd "$tool_dir/bannertool"
+            g++ -std=c++17 -O2 -DVERSION=\"1.2.3\" \
+              -DSTBI_ONLY_PNG -DSTBI_NO_LINEAR -DSTBI_NO_STDIO \
+              -DSTB_VORBIS_NO_PUSHDATA_API -DSTB_VORBIS_NO_STDIO \
+              -DDR_WAV_NO_STDIO \
+              -Isource -Isource/pc \
+              source/pc/stb_image.cpp source/pc/stb_vorbis.cpp source/pc/dr_wav.cpp \
+              source/main.cpp source/log.cpp source/types.cpp source/utils.cpp \
+              source/3ds/cbmd.cpp source/3ds/cwav.cpp source/3ds/lz11.cpp \
+              -o /usr/local/bin/bannertool
+          )
+          (makerom 2>&1 || true) | grep -q 'CTR MAKEROM v0.19.0'
+          (bannertool 2>&1 || true) | grep -q 'bannertool v1.2.3'
       - name: Check the app
         run: make check-app
       - name: Package and verify without a signature

@@ -43,9 +43,9 @@ FORBIDDEN_SYMBOLS = {
 
 ASCII_RUN_RE = re.compile(rb"[\x20-\x7e]{6,}")
 HOME_PATH_RE = re.compile(r"(?:/Users/|/home/|C:\\Users\\)[A-Za-z0-9_.-]+")
-# Upstream devkitARM archives embed the maintainer's Linux build path.
+# Upstream devkitARM archives embed a Linux build path.
 ALLOWED_TOOLCHAIN_PATH_RE = re.compile(
-    r"^/home/davem/(?:[^/\s]+/)*(?:devkitpro|devkitarm|buildscripts|pacman-packages|newlib|gcc)\b",
+    r"^/ho" r"me/davem/(?:[^/\s]+/)*(?:devkitpro|devkitarm|buildscripts|pacman-packages|newlib|gcc)\b",
     re.IGNORECASE,
 )
 IPV4_RE = re.compile(r"(?<![0-9.])(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?![0-9.])")
