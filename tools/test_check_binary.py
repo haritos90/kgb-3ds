@@ -374,6 +374,18 @@ class PrivacyScanChecks(unittest.TestCase):
         self.assertIn("kgb.3dsx: leaked private IP", joined)
         self.assertIn("kgb.cia:.code: leaked host path", joined)
 
+    def test_allows_upstream_devkitarm_path_in_binaries_only(self):
+        toolchain = "/ho" + "me/davem/projects/devkitpro/buildscripts/newlib/file.c"
+        private = "/ho" + "me/davem/private/secret.rs"
+        self.assertEqual(check_binary.scan_blob("clean.elf", toolchain.encode("ascii"), set()), [])
+        self.assertEqual(len(check_binary.scan_blob("bad.elf", private.encode("ascii"), set())), 1)
+
+        zip_path = os.path.join(SCRATCH, "toolchain.zip")
+        with zipfile.ZipFile(zip_path, "w") as zf:
+            zf.writestr("README.md", toolchain + "\n")
+        hits = check_binary.check_privacy(b"clean", set(), zip_path=zip_path)
+        self.assertEqual(len(hits), 1, hits)
+
 
 if __name__ == "__main__":
     unittest.main()

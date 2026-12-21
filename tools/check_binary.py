@@ -43,6 +43,11 @@ FORBIDDEN_SYMBOLS = {
 
 ASCII_RUN_RE = re.compile(rb"[\x20-\x7e]{6,}")
 HOME_PATH_RE = re.compile(r"(?:/Users/|/home/|C:\\Users\\)[A-Za-z0-9_.-]+")
+# Upstream devkitARM archives embed the maintainer's Linux build path.
+ALLOWED_TOOLCHAIN_PATH_RE = re.compile(
+    r"^/home/davem/(?:[^/\s]+/)*(?:devkitpro|devkitarm|buildscripts|pacman-packages|newlib|gcc)\b",
+    re.IGNORECASE,
+)
 IPV4_RE = re.compile(r"(?<![0-9.])(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?![0-9.])")
 EMAIL_RE = re.compile(r"\b([A-Za-z0-9._%+-]+)@([A-Za-z0-9.-]+\.[A-Za-z]{2,})\b")
 LEDGER_PREFIXES = ("task", "decision", "doc")
@@ -137,11 +142,13 @@ def _is_allowed_email(local, domain, allowed_emails):
     return any(low == known or low.endswith(f".{known}") for known in ALLOWED_MAIL_DOMAINS)
 
 
-def scan_strings(label, strings, allowed_emails, check_emails=True):
+def scan_strings(label, strings, allowed_emails, check_emails=True, allow_toolchain_paths=False):
     """Scans iterable of text lines/strings for host paths, private IPs, emails and ledger IDs."""
     hits = []
     for text in strings:
         for match in HOME_PATH_RE.finditer(text):
+            if allow_toolchain_paths and ALLOWED_TOOLCHAIN_PATH_RE.match(text[match.start() :]):
+                continue
             hits.append(f"{label}: leaked host path: {match.group(0)}")
         for match in IPV4_RE.finditer(text):
             octets = tuple(int(part) for part in match.groups())
@@ -159,7 +166,7 @@ def scan_strings(label, strings, allowed_emails, check_emails=True):
 def scan_blob(label, blob, allowed_emails):
     """Scans ASCII string runs inside a binary artifact for private leaks."""
     strings = (match.group(0).decode("ascii") for match in ASCII_RUN_RE.finditer(blob))
-    return scan_strings(label, strings, allowed_emails, check_emails=True)
+    return scan_strings(label, strings, allowed_emails, check_emails=True, allow_toolchain_paths=True)
 
 
 def check_elf_and_rsf(elf, funcs, addr_to_name, all_by_name, rsf, cia=None):
