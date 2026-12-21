@@ -476,6 +476,7 @@ fn naming(needle: &str) -> Vec<String> {
             }
         }
     }
+    found.sort();
     found
 }
 
