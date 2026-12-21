@@ -17,7 +17,7 @@ DENO       := DENO_DIR=target/deno DENO_NO_UPDATE_CHECK=1 NO_COLOR=1
 DENO_RULES := --rules-exclude=no-window,no-window-prefix
 ZIP     := $(APP_ID)-$(VERSION).zip
 ZIPPED  := $(APP_ID).3dsx $(APP_ID).cia LICENSE README.md THIRD-PARTY.md build-info.txt
-export PATH := $(DEVKITPRO)/tools/bin:$(PATH)
+export PATH := $(DEVKITPRO)/tools/bin:$(DEVKITARM)/bin:$(PATH)
 # Recipes find the repository by folder, whoever started make.
 unexport GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_IMPLICIT_WORK_TREE
 # The binary names no builder's folders: crates, std and this tree.
