@@ -1,13 +1,14 @@
 //! What removing an app takes: shown first, then deleted.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
-use super::note::{File, Moved, Noted, Origin, Placed};
+use super::note::{File, Moved, Noted, Origin, Placed, folded};
 use super::place;
 use crate::card::{self, metadata};
 use crate::failure::Result;
 use crate::files;
-use crate::paths::is_junk;
+use crate::paths::{is_junk, join};
 use crate::platform::{Fs, Title, Titles};
 use crate::state::{Note, Reach, State};
 use crate::title_id::media_for;
@@ -29,7 +30,7 @@ pub struct Removal {
     pub origin: Origin,
     pub app: String,
     pub files: Vec<Leaving>,
-    /// Folders the app's scripts made; full ones stay.
+    /// Folders the app's scripts made that will be empty.
     pub folders: Vec<String>,
     /// Titles to uninstall under Titles; no removal takes them.
     pub titles: Vec<u64>,
@@ -66,6 +67,28 @@ impl<'a> Held<'a> {
     fn has_title(&self, title: u64) -> bool {
         self.0.iter().any(|placed| placed.titles().contains(&title))
     }
+}
+
+/// Those of `folders`, outer first, that are empty without `files`.
+fn emptied(fs: &dyn Fs, folders: Vec<String>, files: &[Leaving]) -> Result<Vec<String>> {
+    let mut going: HashSet<String> = files.iter().map(|file| folded(&file.path)).collect();
+    let mut emptied = Vec::new();
+    for folder in folders.into_iter().rev() {
+        if !metadata(fs, &folder)?.is_some_and(|found| found.is_folder) {
+            continue;
+        }
+        let mut is_empty = true;
+        fs.list(&folder, &mut |entry| {
+            is_empty = going.contains(&folded(&join(&folder, &entry.name)));
+            is_empty
+        })?;
+        if is_empty {
+            going.insert(folded(&folder));
+            emptied.push(folder);
+        }
+    }
+    emptied.reverse();
+    Ok(emptied)
 }
 
 impl Removal {
@@ -119,7 +142,7 @@ impl Removal {
             .moved
             .retain(|moved| is_sound(&moved.from) && is_sound(&moved.to) && !placed.holds(&moved.to) && stands(moved));
         let folders = placed.folders().filter(|folder| place::folder(folder).is_ok_and(|path| path == *folder));
-        removal.folders = folders.map(Into::into).collect();
+        removal.folders = emptied(fs, folders.map(Into::into).collect(), &removal.files)?;
         Ok(removal)
     }
 

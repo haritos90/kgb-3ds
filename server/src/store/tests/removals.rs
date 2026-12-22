@@ -55,3 +55,24 @@ fn a_macs_metadata_takes_no_other_file_from_undo() {
     let kept: Vec<&str> = undo.iter().flat_map(|entry| &entry.items).map(|item| item.path.as_str()).collect();
     assert_eq!(kept, [theme]);
 }
+
+#[test]
+fn a_removal_names_only_folders_that_it_empties() {
+    let rig = rig("removal-folders");
+    let folders = ["/3ds/own", "/3ds/own/a", "/3ds/own/a/b", "/3ds/own/c"];
+    rig.serve("/x", b"one");
+    let made = folders.map(|folder| ["directory", folder]);
+    let mut steps: Vec<Line<'_>> = made.iter().map(|folder| ("mkdir", &folder[..])).collect();
+    steps.push(("downloadFile", &["file", "https://example.com/x", "output", "/3ds/own/a/b/own.bin"]));
+    rig.end(&rig.start(order("One", "folders", &steps))).unwrap();
+    let named = || removal_of(&rig, &Origin::Table, "One").folders;
+    assert_eq!(named(), folders);
+    // A person's file keeps its folder and those around it.
+    rig.put("3ds/own/a/save.bin", "mine");
+    assert_eq!(named(), folders[2..]);
+    rig.fs.remove_dir(folders[3]).unwrap();
+    let removal = removal_of(&rig, &Origin::Table, "One");
+    assert_eq!(removal.folders, folders[2..3]);
+    rig.store.remove(&removal, Reach::Anywhere, true);
+    assert_eq!(rig.card(), ["3ds/own/a/save.bin=mine"]);
+}

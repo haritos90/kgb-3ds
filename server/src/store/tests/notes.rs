@@ -107,7 +107,7 @@ fn folders_go_with_the_app_that_took_the_last_file_in_them() {
     for (origin, app) in [(added("1"), "Nice"), (Origin::Table, "Other")] {
         place(&rig, &origin, app, path, "other");
         // A folder without its files does not pass.
-        assert_eq!(removal_of(&rig, &origin, app).folders, [outer, inner], "{app}");
+        assert_eq!(removal_of(&rig, &origin, app).folders, [inner], "{app}");
     }
     rig.store.remove(&removal_of(&rig, &Origin::Table, "Other"), Reach::Anywhere, true);
     assert_eq!(rig.card(), ["3ds/good/empty/"]);
@@ -193,7 +193,7 @@ fn a_run_too_large_to_list_is_noted_by_its_folders() {
     let runs = rig.store.noted().unwrap();
     assert_eq!((runs.installed[0].placed.unlisted(), runs.installed[0].placed.files().count()), (5200, 0));
     let removal = removal_of(&rig, &Origin::Table, "Sample");
-    assert_eq!((removal.unlisted, removal.files.len(), removal.folders.len()), (5200, 0, 1));
+    assert_eq!((removal.unlisted, removal.files.len(), removal.folders.len()), (5200, 0, 0));
     // What it did not list is still no other app's.
     let listed = [format!("/{folder}/7")];
     let row = Removal::listed(rig.fs.as_ref(), rig.system.as_ref(), &runs, "Other", &[&listed[0]], &[]);

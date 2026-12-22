@@ -304,7 +304,8 @@ fn a_power_cut_at_any_moment_leaves_a_true_note() {
             assert!(was != Some(text) || !goes(path), "{cut}: {path} in {told:?}");
             assert!(text.as_deref() != Some("my game") || !goes(path), "{cut}: {path} in {told:?}");
             // What was not there before is told.
-            let is_known = if text.is_some() { is_told(path) } else { told.folders.contains(path) };
+            let is_noted = || noted.unfinished.iter().any(|run| run.placed.folders().any(|folder| folder == path));
+            let is_known = if text.is_some() { is_told(path) } else { is_noted() };
             assert!(was.is_some() || is_known, "{cut}: {path} not in {told:?}");
         }
     }

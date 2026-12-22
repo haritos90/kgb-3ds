@@ -76,7 +76,8 @@ fn a_removal_takes_what_was_placed_and_nothing_else() {
     let files = ["/3ds/Sample/a.3dsx", "/3ds/Sample/covered", "/3ds/Sample/data/x/y", "/full/a"];
     assert_eq!(names(&removal.files), files);
     assert_eq!(removal.files.iter().filter(|file| file.is_replaced).count(), 1);
-    assert_eq!(removal.folders, ["/3ds/Sample/data", "/3ds/Sample/data/x", "/full"]);
+    // Another file keeps its folder.
+    assert_eq!(removal.folders, ["/3ds/Sample/data", "/3ds/Sample/data/x"]);
     assert_eq!((removal.app.as_str(), removal.titles.len(), removal.left.len()), ("Sample", 0, 0));
     rig.store.remove(&removal, Reach::Anywhere, false);
     assert_eq!(rig.card(), ["3ds/Sample/own.sav=save", "3ds/other.3dsx=other", "full/own=mine"]);
