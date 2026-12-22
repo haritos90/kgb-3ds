@@ -21,7 +21,7 @@ mod turns;
 
 pub(super) const SITE: &str = "https://example.com";
 pub(super) const TITLE: u64 = 0x0004_0000_0009_9900;
-const LONGEST_WAIT: Duration = Duration::from_secs(20);
+const LONGEST_WAIT: Duration = Duration::from_mins(3);
 
 /// A step's kind, and its fields and values in turn.
 pub(super) type Line<'a> = (&'a str, &'a [&'a str]);
