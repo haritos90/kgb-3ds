@@ -131,6 +131,18 @@ fn a_script_of_an_added_store_reaches_no_start_up_path() {
 }
 
 #[test]
+fn a_step_of_more_fields_than_any_kind_knows_is_refused() {
+    let step = |count: usize| {
+        let others: Vec<String> = (0..count).map(|at| format!(r#""{}":0,"#, at / 2)).collect();
+        format!(r#"{{{}"type":"skip","count":1}}"#, others.concat())
+    };
+    assert_eq!((refusal(&step(7)), refusal(&step(8))), (None, Some(Failure::ScriptStep.into())));
+    // What follows it in the entry is still read.
+    let found = scripts(&format!(r#""a":[{}],"b":[{}]"#, step(9000), step(0)));
+    assert_eq!(found, [("a".into(), Err(Failure::ScriptStep.into())), ("b".into(), Ok(1))]);
+}
+
+#[test]
 fn a_nested_value_never_reads_as_a_field_left_out() {
     let step = r#"{"type":"downloadRelease","repo":"a/b","file":"x","output":"/x","includePrereleases":{"a":[true]}}"#;
     assert!(refusal(step).is_some());

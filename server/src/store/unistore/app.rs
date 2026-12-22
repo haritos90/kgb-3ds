@@ -10,6 +10,8 @@ use crate::store::note::Origin;
 use crate::store::script::Plan;
 use crate::store::words::{MOST_NAME_BYTES, named};
 
+/// The most fields of one step; every kind knows fewer.
+const MOST_FIELDS: usize = 8;
 /// A nested value, as a step's checks see it.
 const NESTED: &str = "[]";
 
@@ -100,7 +102,7 @@ fn steps<R: Read>(values: &mut Values<R>, script: &mut Script) -> io::Result<()>
     }
 }
 
-/// A step's kind, then its fields and values in turn.
+/// A step's kind, fields and values; nothing of too many.
 fn step<R: Read>(values: &mut Values<R>) -> io::Result<Vec<String>> {
     let inside = values.depth();
     let (mut kind, mut cells) = (None, vec![String::new()]);
@@ -109,6 +111,8 @@ fn step<R: Read>(values: &mut Values<R>) -> io::Result<Vec<String>> {
         values.leave(inside)?;
         if key == "type" {
             kind.get_or_insert(value);
+        } else if cells.len() > 2 * MOST_FIELDS {
+            return Ok(Vec::new());
         } else {
             cells.extend([key, value]);
         }
