@@ -117,16 +117,15 @@ fn a_store_says_who_it_is_first_or_last() {
 }
 
 #[test]
-fn a_store_not_newer_is_left_where_its_revision_is_read() {
+fn a_store_of_the_known_revision_is_left_where_that_is_read() {
     let first =
         |revision: i64| format!(r#"{{"storeInfo":{},"storeContent":[{}"#, own_lines(revision), "x".repeat(9999));
-    for revision in [-1, 4, 5] {
-        assert!(read(first(revision).as_bytes(), Some(5)).unwrap().is_none(), "{revision}");
-        let last = store(revision, &[&entry("Paper")]);
-        assert!(read(last.as_bytes(), Some(5)).unwrap().is_none(), "{revision}");
+    assert!(read(first(5).as_bytes(), Some(5)).unwrap().is_none());
+    assert!(read(store(5, &[&entry("Paper")]).as_bytes(), Some(5)).unwrap().is_none());
+    for revision in [-1, 4, 6] {
+        assert!(read(first(revision).as_bytes(), Some(5)).is_err(), "{revision} is read on");
+        assert_eq!(read(store(revision, &[]).as_bytes(), Some(5)).unwrap().unwrap().info.revision, revision);
     }
-    assert!(read(first(6).as_bytes(), Some(5)).is_err(), "a newer one is read on");
-    assert_eq!(read(store(6, &[]).as_bytes(), Some(5)).unwrap().unwrap().info.revision, 6);
 }
 
 #[test]

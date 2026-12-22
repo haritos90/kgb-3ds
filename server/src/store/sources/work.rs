@@ -3,7 +3,7 @@
 use std::io;
 
 use super::fetch::ask_info;
-use super::identity::{StoreId, address, refuse_covered};
+use super::identity::{StoreId, address, own_info, refuse_covered};
 use super::list::{self, Listed};
 use super::{MOST_STORES, Source, Sources, changed};
 use crate::archive::members::Load;
@@ -160,8 +160,6 @@ impl Sources {
     }
 
     fn land_new(&self, web: &Web<'_>, link: &str, id: StoreId, apps: &Apps) -> Result<()> {
-        // A copy elsewhere still names the address it copies.
-        apps.info.link.as_deref().map_or(Ok(()), refuse_covered)?;
         let _held = self.card.locked();
         // A removal cancels, then waits for the lock.
         if web.transfer.is_cancelled() {
@@ -203,14 +201,14 @@ impl Sources {
         landed
     }
 
-    /// The store at its address, if its revision rose.
+    /// The store at its address, if its revision differs.
     fn newer(&self, web: &Web<'_>, old: &Source) -> Result<Option<Apps>> {
         // A kept file that cannot be read is fetched again.
         let known = self.catalogue(old.id).is_ok().then_some(old.revision);
         if let (Some(known), Some(link)) = (known, &old.info_link) {
             // Without an answer the store's own file tells.
             match ask_info(web, link) {
-                Ok(info) if info.revision <= known => return Ok(None),
+                Ok(info) if info.revision == known => return Ok(None),
                 _ if web.transfer.is_cancelled() => return Err(Fault::cancelled()),
                 _ => {}
             }
@@ -239,7 +237,7 @@ fn source(link: &str, id: StoreId, apps: &Apps) -> Source {
         title: info.title,
         author: info.author,
         revision: info.revision,
-        info_link: info.info_link.filter(|link| address(link).is_ok()),
+        info_link: info.info_link.and_then(|info| own_info(link, info)),
         checked: time::now(),
         fault: None,
     }

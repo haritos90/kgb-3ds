@@ -87,6 +87,12 @@ pub fn address(text: &str) -> Result<String> {
     if link.len() > MOST_LINK_BYTES { Err(Failure::LinkTooLong.into()) } else { Ok(link) }
 }
 
+/// `info`, if it lies on the host of `link`.
+pub(super) fn own_info(link: &str, info: String) -> Option<String> {
+    let host = |link: &str| Address::parse(link).ok().map(|address| address.host);
+    Some(info).filter(|info| address(info).is_ok() && host(info) == host(link))
+}
+
 /// Refuses `link` when the signed table holds its apps already.
 pub(super) fn refuse_covered(link: &str) -> Result<()> {
     if address(link).is_ok_and(|link| link == COVERED) {

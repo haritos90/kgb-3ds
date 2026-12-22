@@ -2,7 +2,7 @@
 
 use std::io;
 
-use super::identity::{StoreId, address};
+use super::identity::{StoreId, address, own_info};
 use super::{MOST_STORES, Source};
 use crate::card::{self, app_path, dirs, metadata};
 use crate::failure::{Failure, Fault};
@@ -39,11 +39,11 @@ fn source(line: &str) -> Option<Source> {
     });
     Some(Source {
         id: StoreId::of(&link),
+        info_link: own_info(&link, info_link),
         link,
         title: named(&title),
         author: named(&author),
         revision: revision.parse().ok()?,
-        info_link: filled(info_link),
         checked: checked.parse().ok()?,
         fault,
     })

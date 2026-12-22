@@ -3,7 +3,7 @@
 use std::io::{self, Read};
 
 use super::Sources;
-use super::identity::StoreId;
+use super::identity::{StoreId, refuse_covered};
 use crate::card::{self, dirs, part_path};
 use crate::failure::{Failure, Result};
 use crate::files::FREE_RESERVE_BYTES;
@@ -73,7 +73,7 @@ pub(super) fn ask_info(web: &Web<'_>, link: &str) -> Result<Info> {
 }
 
 impl Sources {
-    /// Fetches `id`'s part file; none unless newer than `known`.
+    /// Fetches `id`'s part file; none at the revision `known`.
     pub(super) fn fetch(&self, web: &Web<'_>, link: &str, id: StoreId, known: Option<i64>) -> Result<Option<Apps>> {
         let part = part_path(&id.file());
         let mut found = None;
@@ -95,11 +95,13 @@ impl Sources {
             }
             Ok(0)
         });
-        if asked.is_err() || found.is_none() {
+        // A copy elsewhere still names the address it copies.
+        let link = found.as_ref().and_then(|apps: &Apps| apps.info.link.as_deref());
+        let checked = asked.map_err(fault).and_then(|_| link.map_or(Ok(()), refuse_covered));
+        if checked.is_err() || found.is_none() {
             card::discard(web.fs, &part);
         }
-        asked.map_err(fault)?;
-        Ok(found)
+        checked.map(|()| found)
     }
 
     /// The most bytes to take, and what more would mean.

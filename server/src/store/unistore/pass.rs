@@ -27,7 +27,7 @@ pub(in crate::store) struct Apps {
     names: HashSet<String>,
 }
 
-/// Reads a whole store file; none unless newer than `known`.
+/// Reads a whole store file; none at the revision `known`.
 pub(in crate::store) fn read(source: impl Read, known: Option<i64>) -> io::Result<Option<Apps>> {
     let mut values = Values::new(source, MOST_LINK_BYTES);
     if !values.enters_object()? {
@@ -39,7 +39,7 @@ pub(in crate::store) fn read(source: impl Read, known: Option<i64>) -> io::Resul
             "storeInfo" if info.is_none() => {
                 let found = store_info(&mut values)?;
                 // Nothing after these lines can matter.
-                if known.is_some_and(|known| found.revision <= known) {
+                if known.is_some_and(|known| found.revision == known) {
                     return Ok(None);
                 }
                 info = Some(found);

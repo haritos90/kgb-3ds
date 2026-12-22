@@ -3,6 +3,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::*;
+use crate::storage::STORES_FILE;
 
 /// What a failed refresh must leave as it was.
 fn kept(shop: &Shop, id: StoreId) -> (Vec<u8>, Vec<u8>, Vec<String>, i64) {
@@ -28,15 +29,53 @@ fn failed(shop: &Shop, id: StoreId) -> Failure {
 fn an_unmoved_revision_costs_one_small_request() {
     let (shop, id) = stocked("unmoved", &[&entry("Paper")]);
     let before = kept(&shop, id);
-    for revision in [5, 4] {
-        shop.serve(INFO, &own_lines(revision));
-        shop.refreshed(id).unwrap();
-        assert_eq!(
-            (shop.asked().split_off(1), kept(&shop, id)),
-            (vec![INFO.into(); 6 - revision as usize], before.clone())
-        );
-    }
+    shop.serve(INFO, &own_lines(5));
+    shop.refreshed(id).unwrap();
+    assert_eq!((shop.asked().split_off(1), kept(&shop, id)), (vec![INFO.to_string()], before));
     assert_eq!(shop.last(), (Kind::Check, None));
+}
+
+#[test]
+fn a_store_comes_back_from_any_revision() {
+    let (shop, id) = stocked("pinned", &[&entry("Paper")]);
+    for (revision, name) in [(i64::MAX, "Stone"), (6, "Leaf"), (5, "Paper"), (i64::MIN, "Reed"), (0, "Moss")] {
+        shop.serve(INFO, &own_lines(revision));
+        shop.serve(LINK, &store(revision, &[&entry(name)]));
+        shop.refreshed(id).unwrap();
+        assert_eq!((shop.names(id), shop.sources.list()[0].revision), (vec![name.to_string()], revision));
+    }
+}
+
+#[test]
+fn an_info_address_of_another_host_is_never_asked() {
+    let shop = shop("info-elsewhere");
+    let elsewhere = "https://info.example.org/info.json";
+    let text = |revision, name| store(revision, &[&entry(name)]).replace(INFO, elsewhere);
+    shop.serve(LINK, &text(5, "Paper"));
+    let id = shop.added(LINK).unwrap();
+    assert_eq!(shop.sources.list()[0].info_link, None);
+    shop.serve(elsewhere, &own_lines(5));
+    shop.serve(LINK, &text(6, "Stone"));
+    shop.refreshed(id).unwrap();
+    assert_eq!((shop.names(id), shop.asked()), (vec!["Stone".to_string()], vec![LINK.to_string(); 2]));
+    // Nor is one written into the list by hand.
+    let list = String::from_utf8(shop.read(STORES_FILE)).unwrap().replace("\t6\t\t", &format!("\t6\t{elsewhere}\t"));
+    assert!(list.contains(elsewhere), "{list}");
+    shop.rig.put(&STORES_FILE[1..], &list);
+    assert_eq!(shop.restarted().load().unwrap()[0].info_link, None);
+    // The host alone is not enough.
+    for refused in ["http://store.example.org/info.json", "https://me:word@store.example.org/info.json", ""] {
+        assert_eq!(identity::own_info(LINK, refused.into()), None, "{refused}");
+    }
+    assert_eq!(identity::own_info(LINK, INFO.into()).as_deref(), Some(INFO));
+}
+
+#[test]
+fn a_refresh_never_becomes_the_store_the_signed_table_covers() {
+    let (shop, id) = stocked("becomes-covered", &[&entry("Paper")]);
+    let covered = "https://db.universal-team.net/unistore/universal-db.unistore";
+    shop.serve(LINK, &store(6, &[&entry("Stone")]).replace(LINK, covered));
+    assert_eq!(failed(&shop, id), Failure::StoreListed);
 }
 
 #[test]
