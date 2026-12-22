@@ -205,7 +205,9 @@ mod tests {
             assert!(kept < text.find("<style>").unwrap() && kept < text.find("<main>").unwrap());
         }
         let index = whole(&INDEX);
-        let options: Vec<&str> = index.match_indices("<option ").map(|(at, _)| &index[at..]).collect();
+        let (_, select) = index.split_once("<select id=\"webTheme\">").unwrap();
+        let (themes, _) = select.split_once("</select>").unwrap();
+        let options: Vec<&str> = themes.match_indices("<option ").map(|(at, _)| &themes[at..]).collect();
         assert_eq!(options.len(), WebTheme::ALL.len());
         for (option, theme) in options.iter().zip(WebTheme::ALL) {
             let label = Language::DEFAULT.text(theme.label());
