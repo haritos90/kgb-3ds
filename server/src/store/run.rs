@@ -1,5 +1,6 @@
 //! A script's steps, run in the install queue's turn.
 
+use std::cell::Cell;
 use std::io;
 use std::iter::once;
 use std::sync::Arc;
@@ -92,11 +93,38 @@ struct Work<'a, 't> {
     /// Archives read, and members they gave.
     archives: usize,
     members: usize,
+    journal: Journal<'a>,
+}
+
+/// Keeps the note of a run true while it goes.
+struct Journal<'a> {
+    notes: &'a Notes,
+    order: &'a Order,
+    /// When the run began.
+    when: u64,
+    /// One failure to write says enough.
+    has_failed: Cell<bool>,
+}
+
+impl Journal<'_> {
+    /// Notes the run with what it `placed`.
+    fn add(&self, fs: &dyn Fs, state: &State, placed: Placed, is_unfinished: bool) {
+        let Order { origin, app, script, version, released, .. } = self.order;
+        let [app, script, version, released] = [app, script, version, released].map(Clone::clone);
+        let (origin, when) = (origin.clone(), self.when);
+        let run = Installed { is_unfinished, origin, app, script, version, released, when, placed };
+        if let Err(error) = self.notes.add(fs, state, run)
+            && !self.has_failed.replace(true)
+        {
+            state.log(Note::create_failed(STORE_FILE, Fault::of_io(&error)));
+        }
+    }
 }
 
 impl Errand for Run {
     fn run(self: Box<Self>, turn: &mut Turn<'_>) -> Result<()> {
         let Run { order, follow, notes, ending: _ending } = *self;
+        let journal = Journal { notes: &notes, order: &order, when: time::now(), has_failed: Cell::new(false) };
         follow.begin(turn.transfer().clone());
         // What this run puts into undo makes no room.
         let _hold = undo::hold(turn.fs(), turn.state());
@@ -117,6 +145,7 @@ impl Errand for Run {
             load: Load::of(bounds::FILES, bounds::BYTES),
             archives: 0,
             members: 0,
+            journal,
         };
         let ended = work.all();
         work.scratch.clear(work.turn.fs());
@@ -126,13 +155,7 @@ impl Errand for Run {
             Err(_) if transfer.is_cancelled() => Err(Fault::cancelled()),
             ended => ended,
         };
-        if ended.is_ok() {
-            let Order { origin, app, script, version, released, .. } = order;
-            let (fs, state) = (turn.fs(), turn.state());
-            let when = time::now();
-            let noted = notes.add(fs, state, Installed { origin, app, script, version, released, when, placed });
-            turn.state().log_err(noted, |cause| Note::create_failed(STORE_FILE, cause));
-        }
+        work.journal.add(work.turn.fs(), work.turn.state(), placed, ended.is_err());
         follow.end(ended.clone());
         ended
     }
@@ -195,9 +218,13 @@ impl Work<'_, '_> {
 
     /// Changes the card through `change`, which notes what it placed.
     fn change(&mut self, change: impl FnOnce(&Ground<'_>, &mut Placed) -> Result<()>) -> Result<()> {
-        let Work { follow, turn, transfer, order, placed, owned, .. } = self;
+        let Work { follow, turn, transfer, order, placed, owned, journal, .. } = self;
         let may_lose = |paths| answered(follow, turn, transfer, Ask::Lost(paths));
-        change(&Ground::new(turn.fs(), turn.state(), &order.app, owned, &may_lose), placed)
+        let coming = |coming| journal.add(turn.fs(), turn.state(), coming, true);
+        let changed = change(&Ground::new(turn.fs(), turn.state(), &order.app, owned, &may_lose, &coming), placed);
+        // Also what a change that failed had placed.
+        journal.add(turn.fs(), turn.state(), placed.clone(), true);
+        changed
     }
 
     fn ask(&self, ask: Ask) -> Result<bool> {
@@ -306,6 +333,7 @@ impl Work<'_, '_> {
         let source = self.source(package)?;
         let title = self.turn.install(&source, paths::name(package))?;
         self.placed.add_title(title);
+        self.journal.add(self.turn.fs(), self.turn.state(), self.placed.clone(), true);
         Ok(())
     }
 

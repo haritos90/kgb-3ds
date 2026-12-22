@@ -6,7 +6,8 @@ fn run(app: &str, script: &str, files: &[&str]) -> Installed {
     let mut placed = Placed::default();
     files.iter().for_each(|file| placed.add_file(file, false));
     let (version, released) = ("v1\t2".into(), "2026-05-01".into());
-    Installed { origin: Origin::Table, app: app.into(), script: script.into(), version, released, when: 7, placed }
+    let (app, script) = (app.into(), script.into());
+    Installed { app, script, version, released, when: 7, placed, ..Installed::default() }
 }
 
 #[test]
@@ -17,8 +18,8 @@ fn runs_read_back_as_written() {
     one.placed.add_title(0x0004_0000_0009_9900);
     one.placed.unlisted = 3;
     let two = Installed { origin: Origin::Added("a@\tb".into()), ..run("Two", "b", &[]) };
-    let mut three = Installed { origin: Origin::Added(String::new()), ..run("Three", "c", &[]) };
-    three.placed.moved("/from\\there", "/to", false, false);
+    let mut three = Installed { origin: Origin::Added(String::new()), is_unfinished: true, ..run("Three", "c", &[]) };
+    three.placed.moved("/from\there", "/to", false, false);
     let runs = vec![one, two, three];
     let text: String = runs.iter().map(Installed::text).collect();
     assert_eq!(parse(&text), runs);
@@ -107,7 +108,7 @@ fn a_write_the_power_cut_leaves_the_old_note() {
     // The old file is aside, the new one not there.
     fs.rename(STORE_FILE, &card::aside_path(STORE_FILE)).unwrap();
     notes.add(&fs, &state, run("Two", "a", &["/b"])).unwrap();
-    let apps = notes.read(&fs, &state).unwrap().into_iter().map(|run| run.app).collect::<Vec<String>>();
+    let apps = notes.read(&fs, &state).unwrap().installed.into_iter().map(|run| run.app).collect::<Vec<String>>();
     assert_eq!(apps, ["Two", "One"]);
     assert!(fs.stat(&card::aside_path(STORE_FILE)).is_err());
 }
@@ -119,7 +120,7 @@ fn no_run_leaves_when_the_note_is_full() {
     for run in ["One", "Two"].map(long) {
         notes.add(&fs, &state, Installed { origin: Origin::Added(run.app.clone()), ..run }).unwrap();
     }
-    let apps = || notes.read(&fs, &state).unwrap().into_iter().map(|run| run.app).collect::<Vec<String>>();
+    let apps = || notes.read(&fs, &state).unwrap().installed.into_iter().map(|run| run.app).collect::<Vec<String>>();
     let refused = notes.add(&fs, &state, long("Three")).unwrap_err();
     assert_eq!((Failure::of_io(&refused), apps()), (Failure::TooLarge, vec!["Two".into(), "One".into()]));
     notes.add(&fs, &state, run("Four", "a", &["/a"])).unwrap();

@@ -24,7 +24,7 @@ fn install(rig: &Rig, script: &str, members: &[(&str, &[u8])]) {
 /// Each run noted: script, files as marked, folders.
 fn noted(rig: &Rig) -> Vec<String> {
     let mut lines = Vec::new();
-    for run in rig.store.installed().unwrap() {
+    for run in rig.store.noted().unwrap().installed {
         lines.push(run.script);
         lines.extend(
             run.placed.files().map(|file| format!("{}{}", if file.is_replaced { '*' } else { '+' }, file.path)),
@@ -39,7 +39,7 @@ fn removal(rig: &Rig) -> Removal {
 }
 
 pub(super) fn removal_of(rig: &Rig, origin: &Origin, app: &str) -> Removal {
-    Removal::noted(rig.fs.as_ref(), rig.system.as_ref(), &rig.store.installed().unwrap(), origin, app).unwrap()
+    Removal::noted(rig.fs.as_ref(), rig.system.as_ref(), &rig.store.noted().unwrap(), origin, app).unwrap()
 }
 
 /// Places `text` at `path` as the app `app` of `origin`.
@@ -51,7 +51,7 @@ pub(super) fn place(rig: &Rig, origin: &Origin, app: &str, path: &str, text: &st
 }
 
 pub(super) fn apps(rig: &Rig) -> Vec<(Origin, String)> {
-    rig.store.installed().unwrap().into_iter().map(|run| (run.origin, run.app)).collect()
+    rig.store.noted().unwrap().installed.into_iter().map(|run| (run.origin, run.app)).collect()
 }
 
 fn names(files: &[removal::Leaving]) -> Vec<&str> {
@@ -117,7 +117,8 @@ fn start_up_files_stay_and_are_named() {
         rig.put(file, "x");
     }
     rig.put("3ds/kgb/settings.ini", "");
-    let removal = Removal::listed(rig.fs.as_ref(), rig.system.as_ref(), &[], "Sample", &listed, &[TITLE]).unwrap();
+    let removal =
+        Removal::listed(rig.fs.as_ref(), rig.system.as_ref(), &Noted::default(), "Sample", &listed, &[TITLE]).unwrap();
     assert_eq!(names(&removal.files), ["/3ds/a.3dsx"]);
     assert_eq!((removal.left.len(), removal.titles.len(), removal.folders.len()), (2, 0, 0));
 }
@@ -131,8 +132,15 @@ fn a_title_is_named_and_left_to_its_own_uninstall() {
     assert_eq!((removal.titles.clone(), removal.is_empty()), (vec![TITLE], false));
     rig.store.remove(&removal, Reach::Anywhere, false);
     assert_eq!((rig.titles(), noted(&rig)), (vec![TITLE], vec!["a.cia".into()]));
-    let listed =
-        Removal::listed(rig.fs.as_ref(), rig.system.as_ref(), &[], "Sample", &[], &[TITLE, TITLE + 0x100]).unwrap();
+    let listed = Removal::listed(
+        rig.fs.as_ref(),
+        rig.system.as_ref(),
+        &Noted::default(),
+        "Sample",
+        &[],
+        &[TITLE, TITLE + 0x100],
+    )
+    .unwrap();
     assert_eq!(listed.titles, [TITLE]);
 }
 

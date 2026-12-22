@@ -42,7 +42,7 @@ fn a_store_never_speaks_for_another_stores_app() {
     let row = Removal::listed(
         rig.fs.as_ref(),
         rig.system.as_ref(),
-        &rig.store.installed().unwrap(),
+        &rig.store.noted().unwrap(),
         "Sample",
         &["%3DSX%/good.3dsx", "%3DSX%/first.3dsx"],
         &[],
@@ -70,8 +70,8 @@ fn a_run_too_large_to_list_is_noted_by_its_folders() {
     let run = Installed { app: "Sample".into(), script: "a".into(), when: 1, placed, ..Installed::default() };
     rig.store.notes.add(rig.fs.as_ref(), &rig.state, run).unwrap();
     assert_eq!(apps(&rig), [(Origin::Table, "Sample".into()), (Origin::Table, "Other".into())]);
-    let runs = rig.store.installed().unwrap();
-    assert_eq!((runs[0].placed.unlisted(), runs[0].placed.files().count()), (5200, 0));
+    let runs = rig.store.noted().unwrap();
+    assert_eq!((runs.installed[0].placed.unlisted(), runs.installed[0].placed.files().count()), (5200, 0));
     let removal = removal_of(&rig, &Origin::Table, "Sample");
     assert_eq!((removal.unlisted, removal.files.len(), removal.folders.len()), (5200, 0, 1));
     // What it did not list is still no other app's.
@@ -124,6 +124,7 @@ fn a_noted_title_the_system_needs_is_never_offered() {
     let text = format!("run\t\tSample\ta\tv1\t2026-01-01\t5\n=\t{menu:016X}\n=\t{module:016X}\n=\t{game:016X}\n");
     crate::card::write_whole(rig.fs.as_ref(), STORE_FILE, text.as_bytes()).unwrap();
     assert_eq!(removal_of(&rig, &Origin::Table, "Sample").titles, [game]);
-    let row = Removal::listed(rig.fs.as_ref(), rig.system.as_ref(), &[], "Sample", &[], &[menu, module, game]);
+    let row =
+        Removal::listed(rig.fs.as_ref(), rig.system.as_ref(), &Noted::default(), "Sample", &[], &[menu, module, game]);
     assert_eq!(row.unwrap().titles, [game]);
 }

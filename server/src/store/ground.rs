@@ -24,6 +24,8 @@ pub struct Ground<'a> {
     owned: &'a Owned,
     /// Asks whether files undo cannot keep may go.
     may_lose: &'a dyn Fn(Listed) -> Result<bool>,
+    /// Hears what will stand, before each change.
+    coming: &'a dyn Fn(Placed),
 }
 
 /// Old files a change takes, kept or agreed to go.
@@ -50,9 +52,10 @@ impl<'a> Ground<'a> {
         app: &'a str,
         owned: &'a Owned,
         may_lose: &'a dyn Fn(Listed) -> Result<bool>,
+        coming: &'a dyn Fn(Placed),
     ) -> Ground<'a> {
         let quiet = state.unlisted(Job::new(Kind::Install, Subject::Name(app.into())));
-        Ground { fs, state, quiet, app, owned, may_lose }
+        Ground { fs, state, quiet, app, owned, may_lose, coming }
     }
 
     /// Holds `path` against uploads; refused while one writes there.
@@ -169,6 +172,22 @@ impl<'a> Ground<'a> {
         Ok(())
     }
 
+    /// Tells of new `files` and folders before they stand.
+    fn announce<'p>(&self, files: impl Iterator<Item = &'p String>, folders: &'p [String], placed: &Placed) {
+        let (mut coming, mut seen) = (placed.clone(), HashSet::new());
+        let mut needed: Vec<&str> = folders.iter().map(String::as_str).collect();
+        for path in files {
+            needed.push(paths::parent(path));
+            coming.add_file(path, false);
+        }
+        for folder in needed.into_iter().flat_map(folders_to) {
+            if seen.insert(folded(folder)) && metadata(self.fs, folder).is_ok_and(|found| found.is_none()) {
+                coming.add_folder(folder);
+            }
+        }
+        (self.coming)(coming);
+    }
+
     /// Makes `folders`, then puts files at their paths.
     pub fn land(&self, files: &[(String, String)], folders: &[String], placed: &mut Placed) -> Result<()> {
         // Two files for one path: the later one stays.
@@ -187,6 +206,7 @@ impl<'a> Ground<'a> {
             items.extend(found.map(|found| Item::stored(UndoKind::Replaced, to, false, found.size)));
         }
         let mut old = self.ready(items, placed)?;
+        self.announce(files().zip(&places).filter(|(_, old)| old.is_none()).map(|((_, to), _)| to), folders, placed);
         let land = || {
             folders.iter().try_for_each(|folder| self.make_folders(folder, placed))?;
             let mut parents = HashSet::new();
@@ -254,6 +274,14 @@ impl<'a> Ground<'a> {
         // A file this run made needs no way back.
         items.extend((!placed.is_new(from)).then(|| Item::moved(from, to, found.is_folder)));
         let mut old = self.ready(items, placed)?;
+        // A file not yet covered is not the script's.
+        if covered.is_none() || !placed.holds(from) {
+            let mut coming = placed.clone();
+            coming.moved(from, to, false, found.is_folder);
+            placed.files().for_each(|file| coming.add_file(&file.path, file.is_replaced));
+            placed.folders().for_each(|folder| coming.add_folder(folder));
+            (self.coming)(coming);
+        }
         let mut land = || {
             self.make_folders(paths::parent(to), placed)?;
             let (_from, _to) = (self.claim(from)?, self.claim(to)?);

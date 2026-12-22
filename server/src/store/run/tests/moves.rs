@@ -33,6 +33,7 @@ fn an_apps_own_file_stays_its_own_wherever_it_moves() {
     rig.run(&[("move", &["old", "%3DSX%/Sample/a.3dsx", "new", "/b.3dsx"])]).unwrap();
     let told = removal(&rig);
     assert_eq!((leaving(&told), told.moved.len()), (vec![("/b.3dsx", false)], 0));
+    assert_eq!(rig.store.noted().unwrap().unfinished, []);
 }
 
 #[test]

@@ -33,7 +33,7 @@ use crate::platform::Fs;
 use crate::state::{Note, Reach, State};
 use crate::storage::STORE_FILE;
 use follow::{Ending, Follow};
-use note::{Installed, Notes};
+use note::{Noted, Notes};
 use removal::Removal;
 pub use run::Order;
 use run::Run;
@@ -75,8 +75,8 @@ impl Store {
         self.runs.locked().clone()
     }
 
-    /// Every run noted, each app's newest first; reads the card.
-    pub fn installed(&self) -> io::Result<Vec<Installed>> {
+    /// Every run noted; reads the card.
+    pub fn noted(&self) -> io::Result<Noted> {
         self.notes.read(self.fs.as_ref(), &self.state)
     }
 

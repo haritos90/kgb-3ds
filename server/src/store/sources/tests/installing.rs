@@ -25,7 +25,8 @@ fn install(shop: &Shop, id: StoreId, row: usize) -> Result<()> {
 /// Removes `origin`'s app `app`, and names what went.
 fn remove(shop: &Shop, origin: &Origin, app: &str) -> Vec<String> {
     let rig = &shop.rig;
-    let removal = Removal::noted(rig.fs.as_ref(), rig.system.as_ref(), &shop.noted(), origin, app).unwrap();
+    let removal =
+        Removal::noted(rig.fs.as_ref(), rig.system.as_ref(), &rig.store.noted().unwrap(), origin, app).unwrap();
     rig.store.remove(&removal, Reach::Anywhere, false);
     removal.files.into_iter().map(|file| file.path).collect()
 }

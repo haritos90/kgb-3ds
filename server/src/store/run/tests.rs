@@ -20,6 +20,7 @@ mod losses;
 mod moves;
 mod questions;
 mod releases;
+mod unfinished;
 mod unsigned;
 mod updates;
 
@@ -35,7 +36,7 @@ fn extract<'a>(fields: &'a [&'a str; 6]) -> (&'a str, &'a [&'a str]) {
 
 /// What removing Sample would take.
 fn removal(rig: &Rig) -> Removal {
-    let noted = rig.store.installed().unwrap();
+    let noted = rig.store.noted().unwrap();
     Removal::noted(rig.fs.as_ref(), rig.system.as_ref(), &noted, &Origin::Table, "Sample").unwrap()
 }
 
@@ -50,7 +51,7 @@ fn moved(from: &str, to: &str) -> Moved {
 
 /// The newest note's files and folders, marked.
 fn noted(rig: &Rig) -> Vec<String> {
-    let runs = rig.store.installed().unwrap();
+    let runs = rig.store.noted().unwrap().installed;
     let Some(run) = runs.first() else { return Vec::new() };
     let file = |file: &super::super::note::File| format!("{}{}", if file.is_replaced { '*' } else { '+' }, file.path);
     let folders = run.placed.folders().map(|folder| format!("{folder}/"));
@@ -63,7 +64,7 @@ fn a_download_lands_whole_and_is_noted() {
     rig.serve("/a.3dsx", b"program");
     rig.run(&[DOWNLOAD]).unwrap();
     assert_eq!(rig.card(), ["3ds/Sample/a.3dsx=program"]);
-    let runs = rig.store.installed().unwrap();
+    let runs = rig.store.noted().unwrap().installed;
     let run = &runs[0];
     assert_eq!((run.app.as_str(), run.script.as_str()), ("Sample", "Sample.zip"));
     assert_eq!((run.version.as_str(), run.released.as_str()), ("v1.0", "2026-05-01"));
@@ -161,7 +162,7 @@ fn a_package_made_to_be_deleted_never_reaches_the_card_root() {
     ])
     .unwrap();
     assert_eq!((rig.card(), rig.titles()), (vec!["Sample.cia=own".into()], vec![TITLE]));
-    assert_eq!(rig.store.installed().unwrap()[0].placed.titles(), [TITLE]);
+    assert_eq!(rig.store.noted().unwrap().installed[0].placed.titles(), [TITLE]);
     assert!(rig.undone().is_empty() && noted(&rig).is_empty());
 }
 
@@ -348,12 +349,12 @@ fn folders_are_made_with_what_leads_to_them() {
 }
 
 #[test]
-fn a_later_step_failing_leaves_the_earlier_ones_and_no_note() {
+fn a_later_step_failing_leaves_what_the_earlier_ones_did() {
     let rig = rig("fails-late");
     rig.serve("/a.3dsx", b"program");
     assert_eq!(rig.failure(&[DOWNLOAD, ("installCia", &["file", "/none.cia"])]), Failure::NotFound);
     assert_eq!(rig.card(), ["3ds/Sample/a.3dsx=program"]);
-    assert!(rig.store.installed().unwrap().is_empty());
+    assert!(rig.store.noted().unwrap().installed.is_empty());
 }
 
 #[test]

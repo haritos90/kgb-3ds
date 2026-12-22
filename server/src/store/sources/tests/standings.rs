@@ -49,7 +49,7 @@ fn installed(titles: &[(u64, u16)], files: &[&str], signed: &[Release]) -> Vec<R
 
 fn run(origin: Origin, app: &str, version: &str, released: &str, placed: Placed) -> Installed {
     let [app, script, version, released] = [app, "a", version, released].map(String::from);
-    Installed { origin, app, script, version, released, when: 1, placed }
+    Installed { is_unfinished: false, origin, app, script, version, released, when: 1, placed }
 }
 
 /// `owned` over a shop's card.

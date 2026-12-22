@@ -55,7 +55,7 @@ fn a_question_and_its_row_show_plain_letters() {
     assert_eq!(answer(&follow, true), Ask::Store { text: "Go on?\nPress A.".into(), name: None });
     rig.end(&follow).unwrap();
     assert_eq!(rig.state.finished_installs().pop().unwrap().name, "Sample");
-    let run = &rig.store.installed().unwrap()[0];
+    let run = &rig.store.noted().unwrap().installed[0];
     assert_eq!((run.app.as_str(), run.script.as_str()), ("Sample", "a b"));
 }
 

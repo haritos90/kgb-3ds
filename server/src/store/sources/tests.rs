@@ -102,7 +102,7 @@ impl Shop {
 
     /// Every run noted, each app's newest first.
     fn noted(&self) -> Vec<Installed> {
-        self.rig.store.installed().unwrap()
+        self.rig.store.noted().unwrap().installed
     }
 
     fn names(&self, id: StoreId) -> Vec<String> {

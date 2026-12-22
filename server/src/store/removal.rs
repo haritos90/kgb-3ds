@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use super::note::{File, Installed, Moved, Origin, Placed};
+use super::note::{File, Moved, Noted, Origin, Placed};
 use super::place;
 use crate::card::{self, metadata};
 use crate::failure::Result;
@@ -44,8 +44,8 @@ pub struct Removal {
 struct Held<'a>(Vec<&'a Placed>);
 
 impl<'a> Held<'a> {
-    fn new(runs: &'a [Installed], origin: &Origin, app: &str) -> Held<'a> {
-        Held(runs.iter().filter(|run| !run.is_of(origin, app)).map(|run| &run.placed).collect())
+    fn new(runs: &'a Noted, origin: &Origin, app: &str) -> Held<'a> {
+        Held(runs.all().filter(|run| !run.is_of(origin, app)).map(|run| &run.placed).collect())
     }
 
     fn has_file(&self, path: &str) -> bool {
@@ -85,11 +85,11 @@ impl Removal {
         self.titles.extend(titles.iter().filter(may_go));
     }
 
-    /// What an app left here, by the `runs` of all.
-    pub fn noted(fs: &dyn Fs, system: &dyn Titles, runs: &[Installed], origin: &Origin, app: &str) -> Result<Removal> {
+    /// What an app left here, unfinished runs included.
+    pub fn noted(fs: &dyn Fs, system: &dyn Titles, runs: &Noted, origin: &Origin, app: &str) -> Result<Removal> {
         let mut placed = Placed::default();
         let mut removal = Removal { origin: origin.clone(), app: app.into(), ..Removal::default() };
-        for run in runs.iter().filter(|run| run.is_of(origin, app)) {
+        for run in runs.all().filter(|run| run.is_of(origin, app)) {
             removal.moved.extend(run.placed.moves().iter().cloned());
             removal.unlisted += run.placed.unlisted();
             run.placed.files().for_each(|file| placed.add_file(&file.path, file.is_replaced));
@@ -117,7 +117,7 @@ impl Removal {
     pub fn listed(
         fs: &dyn Fs,
         system: &dyn Titles,
-        runs: &[Installed],
+        runs: &Noted,
         app: &str,
         files: &[&str],
         titles: &[u64],
@@ -131,9 +131,9 @@ impl Removal {
         Ok(removal)
     }
 
-    /// Whether no file goes and no title is named.
+    /// Whether no file, folder or title is named.
     pub fn is_empty(&self) -> bool {
-        self.files.is_empty() && self.titles.is_empty()
+        self.files.is_empty() && self.folders.is_empty() && self.titles.is_empty()
     }
 
     /// Whether undo keeps every file that goes.

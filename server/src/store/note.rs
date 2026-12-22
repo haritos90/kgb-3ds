@@ -23,6 +23,7 @@ const MOST_NOTE_BYTES: usize = 1024 * 1024;
 const BAD_FILE: &str = app_path!("/store-v1.bad");
 /// Line kinds, by their first cell.
 const RUN: &str = "run";
+const UNFINISHED: &str = "part";
 const NEW: &str = "+";
 const REPLACED: &str = "*";
 const FOLDER: &str = "/";
@@ -68,14 +69,16 @@ pub(super) fn folded(path: &str) -> String {
     paths::folded(path).collect()
 }
 
-/// One script's last run that ended well.
+/// One script's last run.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Installed {
+    /// It failed, was cancelled, or still runs.
+    pub is_unfinished: bool,
     pub origin: Origin,
     /// The app's name in its store.
     pub app: String,
     pub script: String,
-    /// The version and day the table gave then.
+    /// The version and day given then; unfinished, not installed.
     pub version: String,
     pub released: String,
     /// Seconds since 1970.
@@ -88,6 +91,12 @@ pub(super) fn escaped(text: &str) -> String {
 }
 
 impl Installed {
+    /// Whether nothing is left that a removal could tell.
+    fn is_void(&self) -> bool {
+        let is_bare = self.placed.folders.is_empty() && self.placed.moves.is_empty();
+        self.placed.is_empty() && (is_bare || !self.is_unfinished)
+    }
+
     /// Whether it is of `origin`'s app `app`.
     pub fn is_of(&self, origin: &Origin, app: &str) -> bool {
         self.origin == *origin && self.app == app
@@ -97,23 +106,25 @@ impl Installed {
     fn text(&self) -> String {
         let cells =
             [&self.origin.cell(), &self.app, &self.script, &self.version, &self.released].map(|cell| escaped(cell));
-        let mut lines = vec![format!("{RUN}\t{}\t{}\n", cells.join("\t"), self.when)];
+        let kind = if self.is_unfinished { UNFINISHED } else { RUN };
+        let mut lines = vec![format!("{kind}\t{}\t{}\n", cells.join("\t"), self.when)];
         let file =
             |file: &File| format!("{}\t{}\n", if file.is_replaced { REPLACED } else { NEW }, escaped(&file.path));
         lines.extend(self.placed.files().map(file));
         lines.extend(self.placed.folders().map(|folder| format!("{FOLDER}\t{}\n", escaped(folder))));
         lines.extend(self.placed.titles.iter().map(|title| format!("{TITLE}\t{title:016X}\n")));
-        lines.extend((self.placed.unlisted > 0).then(|| format!("{UNLISTED}\t{}\n", self.placed.unlisted)));
         let moved = |moved: &Moved| format!("{MOVED}\t{}\t{}\n", escaped(&moved.from), escaped(&moved.to));
         lines.extend(self.placed.moves.iter().map(moved));
+        lines.extend((self.placed.unlisted > 0).then(|| format!("{UNLISTED}\t{}\n", self.placed.unlisted)));
         lines.concat()
     }
 
-    fn parse(cells: &[String]) -> Option<Installed> {
+    fn parse(kind: &str, cells: &[String]) -> Option<Installed> {
         let [origin, app, script, version, released, when] = cells else { return None };
         let [app, script, version, released] = [app, script, version, released].map(Clone::clone);
         let (origin, when) = (Origin::parse(origin)?, when.parse().ok()?);
-        Some(Installed { origin, app, script, version, released, when, placed: Placed::default() })
+        let is_unfinished = kind == UNFINISHED;
+        Some(Installed { is_unfinished, origin, app, script, version, released, when, placed: Placed::default() })
     }
 }
 
@@ -125,11 +136,11 @@ fn parse(text: &str) -> Vec<Installed> {
     for line in text.lines() {
         let (kind, rest) = line.split_once('\t').unwrap_or((line, ""));
         let Some(cells) = rest.split('\t').map(unescape).collect::<Option<Vec<String>>>() else {
-            is_whole &= kind != RUN;
+            is_whole &= !matches!(kind, RUN | UNFINISHED);
             continue;
         };
-        if kind == RUN {
-            let run = Installed::parse(&cells);
+        if matches!(kind, RUN | UNFINISHED) {
+            let run = Installed::parse(kind, &cells);
             is_whole = run.is_some();
             runs.extend(run);
             continue;
@@ -163,10 +174,15 @@ fn merged(runs: Vec<Installed>, mut run: Installed, is_there: &dyn Fn(&str) -> b
     }
     let mut kept = Vec::new();
     for mut old in own {
+        // An unfinished run changes nothing of what is installed.
+        if run.is_unfinished && !old.is_unfinished {
+            kept.push(old);
+            continue;
+        }
         if old.script != run.script {
             old.placed.give_up(&run.placed);
         }
-        if old.script == run.script || old.placed.is_empty() {
+        if old.script == run.script || old.is_void() {
             run.placed.take_over(old.placed, is_there);
         } else {
             kept.push(old);
@@ -176,8 +192,10 @@ fn merged(runs: Vec<Installed>, mut run: Installed, is_there: &dyn Fn(&str) -> b
     for other in others.iter_mut().filter(|other| other.origin == run.origin) {
         other.placed.give_up(&run.placed);
     }
-    others.retain(|other| other.origin != run.origin || !other.placed.is_empty());
-    kept.insert(0, run);
+    others.retain(|other| other.origin != run.origin || !other.is_void());
+    if !run.is_void() {
+        kept.insert(0, run);
+    }
     kept.append(&mut others);
     kept
 }
@@ -192,6 +210,30 @@ fn write(fs: &dyn Fs, runs: &[Installed]) -> io::Result<()> {
     let text = text(runs).ok_or_else(|| Failure::TooLarge.io(io::ErrorKind::FileTooLarge))?;
     card::ensure_dirs(fs, dirs::APP)?;
     card::write_whole(fs, STORE_FILE, text.as_bytes())
+}
+
+/// Every run noted, each app's newest first.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Noted {
+    /// The last run of each script that ended well.
+    pub installed: Vec<Installed>,
+    /// Runs that did not, and the one under way.
+    pub unfinished: Vec<Installed>,
+}
+
+impl Noted {
+    fn new(runs: Vec<Installed>) -> Noted {
+        let (unfinished, installed) = runs.into_iter().partition(|run| run.is_unfinished);
+        Noted { installed, unfinished }
+    }
+
+    pub fn all(&self) -> impl Iterator<Item = &Installed> {
+        self.unfinished.iter().chain(&self.installed)
+    }
+
+    fn into_all(self) -> impl Iterator<Item = Installed> {
+        self.unfinished.into_iter().chain(self.installed)
+    }
 }
 
 /// The runs' file, changed by one thread at once.
@@ -229,33 +271,41 @@ impl Notes {
         Ok(parse(&String::from_utf8_lossy(&bytes)))
     }
 
-    /// Every run noted, each app's newest first; reads the card.
-    pub fn read(&self, fs: &dyn Fs, state: &State) -> io::Result<Vec<Installed>> {
+    /// Every run noted; reads the card.
+    pub fn read(&self, fs: &dyn Fs, state: &State) -> io::Result<Noted> {
         let _held = self.0.locked();
-        Self::load(fs, state)
+        Self::load(fs, state).map(Noted::new)
     }
 
-    /// Notes a run that ended well, beside every other.
+    /// Notes what a run placed, beside every other run.
     pub fn add(&self, fs: &dyn Fs, state: &State, mut run: Installed) -> io::Result<()> {
         let _held = self.0.locked();
         let before = Self::load(fs, state)?;
         let own = before.iter().filter(|old| old.is_of(&run.origin, &run.app));
         own.for_each(|old| run.placed.follow(&old.placed));
-        if run.placed.is_empty() {
-            return change(fs, &before, &run.origin, &run.app, |_, _| {});
+        if !run.is_unfinished && run.placed.is_empty() {
+            return change(fs, &before, &run.origin, &run.app, |old, _| {
+                if old.script == run.script && old.is_unfinished && old.placed.is_empty() {
+                    old.placed = Placed::default();
+                }
+            });
         }
-        let mut runs = merged(before, run, &|path| fs.stat(path).is_ok());
+        let mut runs = merged(before.clone(), run, &|path| fs.stat(path).is_ok());
         if text(&runs).is_none() {
             runs[0].placed.unlist();
         }
-        write(fs, &runs)
+        if runs == before { Ok(()) } else { write(fs, &runs) }
     }
 
     /// Drops what a removal took; what others hold is theirs.
     pub fn removed(&self, fs: &dyn Fs, state: &State, origin: &Origin, app: &str) -> io::Result<()> {
         let _held = self.0.locked();
-        let give_up = |placed: &mut Placed, others: &[Placed]| others.iter().for_each(|other| placed.give_up(other));
-        change(fs, &Self::load(fs, state)?, origin, app, give_up)
+        change(fs, &Self::load(fs, state)?, origin, app, |run, others| {
+            others.iter().for_each(|other| run.placed.give_up(other));
+            if run.placed.is_empty() && run.placed.folders.is_empty() {
+                run.placed.moves.clear();
+            }
+        })
     }
 }
 
@@ -265,16 +315,16 @@ fn change(
     before: &[Installed],
     origin: &Origin,
     app: &str,
-    change: impl Fn(&mut Placed, &[Placed]),
+    change: impl Fn(&mut Installed, &[Placed]),
 ) -> io::Result<()> {
     let others: Vec<Placed> =
         before.iter().filter(|run| !run.is_of(origin, app)).map(|run| run.placed.clone()).collect();
     let mut runs = before.to_vec();
     for run in runs.iter_mut().filter(|run| run.is_of(origin, app)) {
         run.placed.prune(&|path| fs.stat(path).is_ok());
-        change(&mut run.placed, &others);
+        change(run, &others);
     }
-    runs.retain(|run| !run.is_of(origin, app) || !run.placed.is_empty());
+    runs.retain(|run| !run.is_of(origin, app) || !run.is_void());
     if runs == before { Ok(()) } else { write(fs, &runs) }
 }
 

@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use super::fetch::Web;
 use super::follow::{Ask, Listed, Look, Phase, Question};
-use super::note::{Origin, Placed};
+use super::note::{Installed, Noted, Origin, Placed};
 use super::script::{Plan, Step};
 use super::*;
 use crate::archive::members::Load;
