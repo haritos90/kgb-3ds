@@ -18,8 +18,8 @@ use server::titles::rows::{News, Row, RowId};
 use server::titles::title_type::{self, TitleType};
 use server::titles::{self as families, Family};
 use server::version::Version;
-use ui::model::{Bottom, FactGroup, FactPage, FactRow, FileKind, Key, List, Pager, Pair, Top};
-use ui::screens::{PROPERTY_ROWS, PROPERTY_WINDOW, fact_column, property_rows};
+use ui::model::{Bottom, FactGroup, FactRow, Key, Pair, Top};
+use ui::screens::{PROPERTY_WINDOW, property_rows};
 use ui::{Label, Language};
 
 use super::facts::{self, Found};
@@ -27,6 +27,8 @@ use super::panel::{self, NONE, PENDING, fact, title_id};
 use super::{Built, Origin, Page, State, firm, patching, release, rom};
 use crate::app::App;
 use crate::language;
+pub(super) use crate::nav::fact_page::group;
+use crate::nav::fact_page::{self, Head, scrolled};
 use crate::nav::files::kinds;
 use crate::nav::lane::Lane;
 use crate::nav::{Frame, Keys};
@@ -181,10 +183,6 @@ fn read_value<T: Copy>(read: Option<&Read>, field: fn(&Read) -> Option<T>, value
 /// A size, a dash for none.
 fn size_or_none(bytes: Option<u64>) -> String {
     bytes.map_or_else(|| NONE.to_string(), language::size)
-}
-
-pub(super) fn group(heading: Label, facts: Vec<Pair>) -> FactGroup {
-    FactGroup { heading: language::string(heading), facts, ..FactGroup::default() }
 }
 
 /// `group` with the facts dated after the clock marked.
@@ -396,33 +394,14 @@ impl State {
             self.page = from.page();
             return;
         }
-        let total = self.rows().len();
-        let by = (keys.up_down + keys.side * PROPERTY_ROWS as i32) * PROPERTY_WINDOW.pitch;
-        let properties = &mut self.properties;
-        if by != 0 {
-            // Keys land on whole rows.
-            let near = (properties.offset + PROPERTY_WINDOW.pitch / 2) / PROPERTY_WINDOW.pitch * PROPERTY_WINDOW.pitch;
-            properties.offset = PROPERTY_WINDOW.clamp(near + by, total);
-        } else if let Some(offset) = keys.scroll {
-            properties.offset = PROPERTY_WINDOW.clamp(offset, total);
-        }
+        self.properties.offset = scrolled(self.properties.offset, keys, PROPERTY_WINDOW, self.rows().len());
     }
 
     pub(super) fn properties_top(&self) -> Top {
-        let rows = self.rows();
-        let (total, value_left) = (rows.len(), fact_column(rows.iter().filter_map(FactRow::label)));
-        let offset = PROPERTY_WINDOW.clamp(self.properties.offset, total);
-        let touched = PROPERTY_WINDOW.touched(offset, total);
-        let first = touched.start;
-        let shown = rows.iter().skip(first).take(touched.len()).cloned().collect();
-        let rows = List { rows: shown, cursor: None, first, total };
-        Top::Properties(FactPage { rows, shift: PROPERTY_WINDOW.shift(offset), value_left })
+        fact_page::top(self.rows(), self.properties.offset)
     }
 
     pub(super) fn properties_bottom(&self) -> Bottom {
-        let total = self.rows().len();
-        let offset = PROPERTY_WINDOW.clamp(self.properties.offset, total);
-        let first = PROPERTY_WINDOW.first(offset);
         let look = self.current_look();
         let detail = match self.current_row() {
             Some(Row::Title { family, .. }) => panel::publisher(look, family),
@@ -430,19 +409,8 @@ impl State {
             Some(Row::Rom { rom, .. }) => rom.publisher().to_string(),
             _ => String::new(),
         };
-        let icon = self.card_icon(look);
-        Bottom::Pager(Pager {
-            head: language::string(Label::HeadProperties),
-            name: self.current_row().map_or_default(|row| self.shown_name(row)),
-            detail,
-            icon: icon.filter(|icon| !icon.is_empty()),
-            kind: FileKind::Package,
-            window: PROPERTY_WINDOW,
-            first,
-            shown: total.saturating_sub(first).min(PROPERTY_ROWS),
-            total,
-            shift: PROPERTY_WINDOW.shift(offset),
-            header: None,
-        })
+        let name = self.current_row().map_or_default(|row| self.shown_name(row));
+        let icon = self.card_icon(look).filter(|icon| !icon.is_empty());
+        fact_page::bottom(Head { name, detail, icon }, self.properties.offset, self.rows().len())
     }
 }

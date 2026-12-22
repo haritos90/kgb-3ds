@@ -9,6 +9,7 @@ mod control;
 mod ctx;
 mod cursor;
 mod diag;
+mod fact_page;
 mod files;
 mod flow;
 mod home;

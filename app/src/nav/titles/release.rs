@@ -70,7 +70,7 @@ pub(super) fn other(other: Other) -> String {
 }
 
 /// The release's version in full; as published when numbered apart.
-pub(super) fn latest(release: &Release) -> Option<String> {
+pub fn latest(release: &Release) -> Option<String> {
     let text = &release.version;
     let version = standing::comparable(text).map_or_else(|| text.clone(), |version| version.to_string());
     Some(version).filter(|version| !version.is_empty())

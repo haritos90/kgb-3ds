@@ -23,9 +23,8 @@ use super::{Page, State, firm, release, rom};
 use crate::language;
 use crate::nav::Frame;
 
-/// Shown for a value that does not apply.
-pub(super) const NONE: &str = "—";
 pub(super) use crate::language::PENDING;
+pub(super) use crate::nav::fact_page::{NONE, fact};
 /// How far past the clock a stamp may lie.
 const CLOCK_SLACK: u64 = time::DAY_SECONDS;
 
@@ -49,11 +48,6 @@ fn parts(family: &Family) -> [Part; 3] {
 
 fn action(binding: Binding, is_primary: bool, is_enabled: bool) -> Action {
     Action { binding, is_primary, is_enabled }
-}
-
-/// A label and its value, as a card's fact.
-pub(super) fn fact(label: Label, value: impl Into<String>) -> Pair {
-    Pair::new(language::string(label), value.into())
 }
 
 /// A forwarder's game; the label says when it is missing.

@@ -12,6 +12,7 @@ use super::looks::Item;
 use super::prompts::Blocked;
 use super::{Ask, Keys, Page, State};
 use crate::app::App;
+use crate::nav::fact_page::scrolled;
 use crate::nav::lane::Lane;
 
 /// Reads a file's contents for its page.
@@ -144,14 +145,7 @@ impl<T: Send + 'static> Reading<T> {
             self.close();
             return Step::Leave(None);
         }
-        let by = (keys.up_down + keys.side * window.rows as i32) * window.pitch;
-        if by != 0 {
-            // Keys land on whole rows.
-            let near = (self.scrolled(window, total) + window.pitch / 2) / window.pitch * window.pitch;
-            self.offset = window.clamp(near + by, total);
-        } else if let Some(offset) = keys.scroll {
-            self.offset = window.clamp(offset, total);
-        }
+        self.offset = scrolled(self.offset, keys, window, total);
         Step::Stay
     }
 }

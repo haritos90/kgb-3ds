@@ -128,7 +128,7 @@ pub(super) fn banner_settings(product: Option<&str>) -> Vec<Pair> {
     vec![fact(Label::FactRegion, region::label(None, product).unwrap_or_else(|| NONE.to_string()))]
 }
 
-pub(super) fn type_label(title_type: TitleType) -> Label {
+pub fn type_label(title_type: TitleType) -> Label {
     match title_type {
         TitleType::Game => Label::TitleTypeGame,
         TitleType::DsiWare => Label::TitleTypeDsiware,
@@ -145,7 +145,7 @@ pub(super) fn type_label(title_type: TitleType) -> Label {
     }
 }
 
-pub(super) fn genre_label(genre: Genre) -> Label {
+pub fn genre_label(genre: Genre) -> Label {
     match genre {
         Genre::Action => Label::GenreAction,
         Genre::Adventure => Label::GenreAdventure,
@@ -190,7 +190,7 @@ fn feature_label(feature: Feature) -> Label {
 }
 
 /// The system a Virtual Console game is from, else none.
-pub(super) fn system_label(platform: Platform) -> Option<Label> {
+pub fn system_label(platform: Platform) -> Option<Label> {
     match platform {
         Platform::Nes => Some(Label::PlatformNes),
         Platform::SuperNes => Some(Label::PlatformSuperNes),
@@ -218,7 +218,7 @@ fn platform_fact(platform: Option<Platform>) -> Pair {
 }
 
 /// Genres, languages, features and platform, as the eShop lists them.
-pub(super) fn store(store: Store) -> Vec<Pair> {
+pub fn store(store: Store) -> Vec<Pair> {
     let genres: Vec<String> = store.genres().map(|genre| language::string(genre_label(genre))).collect();
     let languages: Vec<String> = store.languages().map(str::to_string).collect();
     let features: Vec<String> = store.features().map(|feature| language::string(feature_label(feature))).collect();
