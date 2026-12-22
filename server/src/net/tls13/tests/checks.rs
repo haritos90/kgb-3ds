@@ -1,10 +1,10 @@
 //! The certificate check through whole handshakes with a scripted server.
 
-use embedded_tls::SignatureScheme;
 use embedded_tls::blocking::{
     Aes256GcmSha384, CertificateEntryRef, CertificateRef, CertificateVerifyRef, CryptoProvider, TlsConnection,
     TlsVerifier,
 };
+use embedded_tls::{SignatureScheme, TlsError};
 use sha2::{Digest, Sha256, Sha384};
 
 use super::super::{Anchors, Checker, Checking, READ_RECORD_BYTES, Unopened, Verdict, WRITE_RECORD_BYTES, handshake};
@@ -281,14 +281,31 @@ fn a_handshake_message_after_the_handshake_ends_the_read_under_every_trust() {
     // A KeyUpdate; a CertificateRequest without context or extensions.
     for (kind, body) in [(KEY_UPDATE, &[0][..]), (CERTIFICATE_REQUEST, &[0, 0, 0])] {
         for trust in [Trust::Unchecked, Trust::Proven, Trust::Public] {
-            let (mut read_records, mut write_records) = (vec![0; READ_RECORD_BYTES], vec![0; WRITE_RECORD_BYTES]);
-            let wire = Wire::new(made.script(HOST).after(kind, body));
-            let mut connection = TlsConnection::new(wire, &mut read_records, &mut write_records);
-            let opened = handshake(&mut connection, HOST, trust, anchors, &mut Counted(7));
-            assert!(opened.is_ok(), "{kind} {trust:?}: {opened:?}");
-            let read = connection.read(&mut [0; 64]);
+            let read = first_read(made.script(HOST).after(kind, body), trust, anchors);
             assert!(read.is_err(), "{kind} {trust:?}: {read:?}");
         }
+    }
+}
+
+/// What the first read after a whole handshake gives.
+fn first_read(script: Script, trust: Trust, anchors: Anchors<'_>) -> Result<usize, TlsError> {
+    let (mut read_records, mut write_records) = (vec![0; READ_RECORD_BYTES], vec![0; WRITE_RECORD_BYTES]);
+    let mut connection = TlsConnection::new(Wire::new(script), &mut read_records, &mut write_records);
+    let opened = handshake(&mut connection, HOST, trust, anchors, &mut Counted(7));
+    assert!(opened.is_ok(), "{trust:?}: {opened:?}");
+    connection.read(&mut [0; 64])
+}
+
+#[test]
+fn a_record_that_opens_to_nothing_is_refused_in_and_after_the_handshake() {
+    let made = Made::new();
+    let roots = made.anchors();
+    let anchors = Anchors { roots: &roots, limited: &[], floor: CAPTURED };
+    for trust in [Trust::Unchecked, Trust::Proven, Trust::Public] {
+        let ran = run(made.script(HOST).steps(&[Step::Empty]), HOST, trust, anchors);
+        assert!(matches!(ran.opened, Err(Unopened::Failed(TlsError::InvalidRecord))), "{trust:?}: {:?}", ran.opened);
+        let read = first_read(made.script(HOST).empty_after(), trust, anchors);
+        assert!(matches!(read, Err(TlsError::InvalidRecord)), "{trust:?}: {read:?}");
     }
 }
 

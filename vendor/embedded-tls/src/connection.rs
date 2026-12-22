@@ -58,8 +58,9 @@ where
             app_data.truncate(index + 1);
         };
 
-        let content_type =
-            ContentType::of(*app_data.as_slice().last().unwrap()).ok_or(TlsError::InvalidRecord)?;
+        // Differs from the published 0.19.0, which panics on an empty record.
+        let content_type = app_data.as_slice().last().and_then(|last| ContentType::of(*last));
+        let content_type = content_type.ok_or(TlsError::InvalidRecord)?;
 
         trace!("Decrypting: content type = {:?}", content_type);
 

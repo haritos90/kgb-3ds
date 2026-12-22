@@ -55,6 +55,8 @@ pub enum Step {
     Finished,
     /// Ends a record; the next step starts another.
     Cut,
+    /// A record that opens to nothing, not even its type.
+    Empty,
 }
 
 /// What a well-behaved server sends.
@@ -67,7 +69,7 @@ pub struct Script {
     /// Signs CertificateVerify, as ECDSA P-256 with SHA-256.
     pub signer: TestKey,
     pub steps: Vec<Step>,
-    /// Handshake messages sent after the flight, before the reply.
+    /// What records after the flight open to, before the reply.
     pub after: Vec<Vec<u8>>,
     /// Application data sent after the flight.
     pub reply: Vec<u8>,
@@ -85,7 +87,13 @@ impl Script {
 
     /// Sends a handshake message of `kind` after the handshake.
     pub fn after(mut self, kind: u8, body: &[u8]) -> Script {
-        self.after.push(message(kind, body));
+        self.after.push([&message(kind, body)[..], &[HANDSHAKE]].concat());
+        self
+    }
+
+    /// Sends a record that opens to nothing after the handshake.
+    pub fn empty_after(mut self) -> Script {
+        self.after.push(Vec::new());
         self
     }
 
@@ -139,7 +147,11 @@ impl Keys {
     }
 
     fn seal(&mut self, kind: u8, content: &[u8]) -> Vec<u8> {
-        let mut inner = [content, &[kind]].concat();
+        self.seal_inner([content, &[kind]].concat())
+    }
+
+    /// Seals `inner` as it is, its type included.
+    fn seal_inner(&mut self, mut inner: Vec<u8>) -> Vec<u8> {
         let header = record_header(APPLICATION_DATA, inner.len() + TAG_BYTES);
         let nonce = self.nonce();
         let tag = self.cipher.encrypt_in_place_detached(Nonce::from_slice(&nonce), &header, &mut inner).unwrap();
@@ -283,6 +295,10 @@ fn answer(script: &Script, hello: &Hello) -> Answered {
                 record.clear();
                 continue;
             }
+            Step::Empty => {
+                heard.extend(server_keys.seal_inner(Vec::new()));
+                continue;
+            }
         };
         last = transcript.len();
         transcript.extend_from_slice(&sent);
@@ -299,8 +315,8 @@ fn answer(script: &Script, hello: &Hello) -> Answered {
     let hashed = Sha256::digest(&transcript[..through_finished.unwrap_or(transcript.len())]);
     let mut server_traffic = Keys::of(&expand(&master, "s ap traffic", &hashed, 32));
     let client_traffic = Keys::of(&expand(&master, "c ap traffic", &hashed, 32));
-    for sent in &script.after {
-        heard.extend(server_traffic.seal(HANDSHAKE, sent));
+    for inner in &script.after {
+        heard.extend(server_traffic.seal_inner(inner.clone()));
     }
     heard.extend(server_traffic.seal(APPLICATION_DATA, &script.reply));
     if script.is_polite {
