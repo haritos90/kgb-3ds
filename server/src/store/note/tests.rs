@@ -4,7 +4,7 @@ fn run(app: &str, script: &str, files: &[&str]) -> Installed {
     let mut placed = Placed::default();
     files.iter().for_each(|file| placed.add_file(file, false));
     let (version, released) = ("v1\t2".into(), "2026-05-01".into());
-    Installed { app: app.into(), script: script.into(), version, released, when: 7, placed }
+    Installed { origin: Origin::Table, app: app.into(), script: script.into(), version, released, when: 7, placed }
 }
 
 #[test]
@@ -13,7 +13,9 @@ fn runs_read_back_as_written() {
     one.placed.add_file("/old", true);
     one.placed.add_folder("/B");
     one.placed.add_title(0x0004_0000_0009_9900);
-    let runs = vec![one, run("Two", "b", &[])];
+    one.placed.unlisted = 3;
+    let two = Installed { origin: Origin::Added("a@\tb".into()), ..run("Two", "b", &[]) };
+    let runs = vec![one, two, Installed { origin: Origin::Added(String::new()), ..run("Three", "c", &[]) }];
     let text: String = runs.iter().map(Installed::text).collect();
     assert_eq!(parse(&text), runs);
     assert!(text.contains("=\t0004000000099900\n") && text.contains("*\t/old\n"), "{text}");
@@ -21,7 +23,8 @@ fn runs_read_back_as_written() {
 
 #[test]
 fn damaged_lines_are_passed_over() {
-    let text = "+\t/stray\nrun\tOne\ta\tv\td\t5\n+\t/a\n+\t/b\\x\nlater\tx\n=\tnone\nrun\tTwo\n+\t/c\nrun\tThree\\x\ta\tv\td\t5\n+\t/d\n";
+    let text = "+\t/stray\nrun\t\tOne\ta\tv\td\t5\n+\t/a\n+\t/b\\x\nlater\tx\n=\tnone\nrun\t\tTwo\n+\t/c\n\
+        run\t\tThree\\x\ta\tv\td\t5\n+\t/d\nrun\tstore\tFour\ta\tv\td\t5\n+\t/e\n";
     let runs = parse(text);
     assert_eq!(runs.len(), 1);
     let files: Vec<&str> = runs[0].placed.files().map(|file| file.path.as_str()).collect();
@@ -56,16 +59,31 @@ fn renames_and_deletes_are_followed() {
 }
 
 #[test]
-fn the_oldest_runs_leave_when_the_note_is_full() {
+fn an_update_remembers_files_that_were_not_listed() {
+    let mut older = run("One", "a", &[]);
+    (older.placed.unlisted, older.placed.folders) = (5, [("/d".into(), "/D".into())].into());
+    let after = |paths: &[&str]| merged(vec![older.clone()], run("One", "a", paths), &|_| true).remove(0).placed;
+    let small = after(&["/d/1", "/d/2"]);
+    assert_eq!((small.unlisted, small.files().count(), small.folders().count()), (3, 2, 1));
+    assert!(small.holds("/d/4") && !small.holds("/e"));
+    assert_eq!(after(&["/d/1", "/d/2", "/d/3", "/d/4", "/d/5"]).unlisted, 0);
+}
+
+#[test]
+fn no_run_leaves_when_the_note_is_full() {
     let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/store-unit/note-full");
     std::fs::remove_dir_all(&root).ok();
     std::fs::create_dir_all(&root).unwrap();
     let fs = crate::host::HostFs::new(&root).unwrap();
-    let notes = Notes::default();
+    let (notes, state) = (Notes::default(), State::new(crate::config::Settings::default()));
     let long = |app: &str| run(app, &"a".repeat(MOST_NOTE_BYTES / 5 * 2), &["/a"]);
-    for app in ["One", "Two", "Three"] {
-        notes.add(&fs, long(app)).unwrap();
+    let two = ["One", "Two"].map(|app| Installed { placed: Placed::default(), ..long(app) });
+    for run in two {
+        notes.add(&fs, &state, Installed { origin: Origin::Added(run.app.clone()), ..run }).unwrap();
     }
-    let apps: Vec<String> = notes.read(&fs).unwrap().into_iter().map(|run| run.app).collect();
-    assert_eq!(apps, ["Three", "Two"]);
+    let apps = || notes.read(&fs, &state).unwrap().into_iter().map(|run| run.app).collect::<Vec<String>>();
+    let refused = notes.add(&fs, &state, long("Three")).unwrap_err();
+    assert_eq!((Failure::of_io(&refused), apps()), (Failure::TooLarge, vec!["Two".into(), "One".into()]));
+    notes.add(&fs, &state, run("Four", "a", &["/a"])).unwrap();
+    assert_eq!(apps(), ["Four", "Two", "One"]);
 }

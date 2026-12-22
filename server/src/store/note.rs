@@ -5,20 +5,53 @@ use std::io;
 use std::sync::Mutex;
 
 use super::details::unescape;
-use crate::card::{self, dirs, metadata};
+use crate::card::{self, app_path, dirs, metadata};
+use crate::failure::Failure;
 use crate::lock::LockExt;
 use crate::paths;
 use crate::platform::Fs;
+use crate::state::{Note, State};
 use crate::storage::STORE_FILE;
 
-/// The most the file holds; the oldest runs leave.
+/// The most the file holds.
 const MOST_NOTE_BYTES: usize = 1024 * 1024;
+/// Where a file too large to read goes.
+const BAD_FILE: &str = app_path!("/store-v1.bad");
 /// Line kinds, by their first cell.
 const RUN: &str = "run";
 const NEW: &str = "+";
 const REPLACED: &str = "*";
 const FOLDER: &str = "/";
 const TITLE: &str = "=";
+const UNLISTED: &str = "#";
+/// Starts an added store's identity; the signed table has none.
+const ADDED: char = '@';
+
+/// The store an app comes from; none speaks for another's.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Origin {
+    /// The signed table.
+    #[default]
+    Table,
+    /// An added store, by an identity that never changes.
+    Added(String),
+}
+
+impl Origin {
+    fn cell(&self) -> String {
+        match self {
+            Origin::Table => String::new(),
+            Origin::Added(store) => format!("{ADDED}{store}"),
+        }
+    }
+
+    fn parse(cell: &str) -> Option<Origin> {
+        match cell.strip_prefix(ADDED) {
+            Some(store) => Some(Origin::Added(store.into())),
+            None => cell.is_empty().then_some(Origin::Table),
+        }
+    }
+}
 
 /// `path` as the card compares it.
 pub(super) fn folded(path: &str) -> String {
@@ -40,6 +73,8 @@ pub struct Placed {
     files: BTreeMap<String, File>,
     folders: BTreeMap<String, String>,
     titles: Vec<u64>,
+    /// Files it placed beside these, too many to list.
+    unlisted: usize,
 }
 
 impl Placed {
@@ -57,9 +92,25 @@ impl Placed {
         &self.titles
     }
 
+    /// Files it placed beside `files`, too many to list.
+    pub fn unlisted(&self) -> usize {
+        self.unlisted
+    }
+
     /// Whether it holds no file and no title.
     pub fn is_empty(&self) -> bool {
-        self.files.is_empty() && self.titles.is_empty()
+        self.files.is_empty() && self.titles.is_empty() && (self.unlisted == 0 || self.folders.is_empty())
+    }
+
+    /// Whether `path` is one of its files, listed or not.
+    pub fn holds(&self, path: &str) -> bool {
+        self.files.contains_key(&folded(path))
+            || (self.unlisted > 0 && self.folders().any(|folder| paths::is_inside(folder, path)))
+    }
+
+    /// Counts its files instead of listing them.
+    fn unlist(&mut self) {
+        self.unlisted += std::mem::take(&mut self.files).len();
     }
 
     /// Whether it made `path` where no other file was.
@@ -119,19 +170,22 @@ impl Placed {
             }
         }
         older.titles.into_iter().for_each(|title| self.add_title(title));
+        // Files it could not list may be there still.
+        self.unlisted = self.unlisted.max(older.unlisted.saturating_sub(self.files.len()));
     }
 
-    /// Drops what `newer` placed again.
-    fn give_up(&mut self, newer: &Placed) {
-        self.files.retain(|key, _| !newer.files.contains_key(key));
-        self.titles.retain(|title| !newer.titles.contains(title));
+    /// Drops what `other` placed too.
+    fn give_up(&mut self, other: &Placed) {
+        self.files.retain(|_, file| !other.holds(&file.path));
+        self.titles.retain(|title| !other.titles.contains(title));
     }
 }
 
 /// One script's last run that ended well.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Installed {
-    /// The app's name in its table.
+    pub origin: Origin,
+    /// The app's name in its store.
     pub app: String,
     pub script: String,
     /// The version and day the table gave then.
@@ -147,22 +201,30 @@ fn escaped(text: &str) -> String {
 }
 
 impl Installed {
+    /// Whether it is of `origin`'s app `app`.
+    pub fn is_of(&self, origin: &Origin, app: &str) -> bool {
+        self.origin == *origin && self.app == app
+    }
+
     /// Its lines, the run's own first.
     fn text(&self) -> String {
-        let cells = [&self.app, &self.script, &self.version, &self.released].map(|cell| escaped(cell));
+        let cells =
+            [&self.origin.cell(), &self.app, &self.script, &self.version, &self.released].map(|cell| escaped(cell));
         let mut lines = vec![format!("{RUN}\t{}\t{}\n", cells.join("\t"), self.when)];
         let file =
             |file: &File| format!("{}\t{}\n", if file.is_replaced { REPLACED } else { NEW }, escaped(&file.path));
         lines.extend(self.placed.files().map(file));
         lines.extend(self.placed.folders().map(|folder| format!("{FOLDER}\t{}\n", escaped(folder))));
         lines.extend(self.placed.titles.iter().map(|title| format!("{TITLE}\t{title:016X}\n")));
+        lines.extend((self.placed.unlisted > 0).then(|| format!("{UNLISTED}\t{}\n", self.placed.unlisted)));
         lines.concat()
     }
 
     fn parse(cells: &[String]) -> Option<Installed> {
-        let [app, script, version, released, when] = cells else { return None };
+        let [origin, app, script, version, released, when] = cells else { return None };
         let [app, script, version, released] = [app, script, version, released].map(Clone::clone);
-        Some(Installed { app, script, version, released, when: when.parse().ok()?, placed: Placed::default() })
+        let (origin, when) = (Origin::parse(origin)?, when.parse().ok()?);
+        Some(Installed { origin, app, script, version, released, when, placed: Placed::default() })
     }
 }
 
@@ -192,15 +254,17 @@ fn parse(text: &str) -> Vec<Installed> {
             REPLACED => placed.add_file(cell, true),
             FOLDER => placed.add_folder(cell),
             TITLE => u64::from_str_radix(cell, 16).iter().for_each(|title| placed.add_title(*title)),
+            UNLISTED => placed.unlisted = cell.parse().unwrap_or(0),
             _ => {}
         }
     }
     runs
 }
 
-/// `runs` with `run` first, its files taken from others.
+/// `runs` with `run` first, its files only there.
 fn merged(runs: Vec<Installed>, mut run: Installed, is_there: &dyn Fn(&str) -> bool) -> Vec<Installed> {
-    let (own, mut others): (Vec<Installed>, Vec<Installed>) = runs.into_iter().partition(|old| old.app == run.app);
+    let (own, mut others): (Vec<Installed>, Vec<Installed>) =
+        runs.into_iter().partition(|old| old.is_of(&run.origin, &run.app));
     // The app's own earlier file was no foreign one.
     for file in run.placed.files.values_mut() {
         file.is_replaced &= !own.iter().any(|old| old.placed.is_new(&file.path));
@@ -216,21 +280,24 @@ fn merged(runs: Vec<Installed>, mut run: Installed, is_there: &dyn Fn(&str) -> b
             kept.push(old);
         }
     }
+    // What another store noted is not this one's to change.
+    for other in others.iter_mut().filter(|other| other.origin == run.origin) {
+        other.placed.give_up(&run.placed);
+    }
+    others.retain(|other| other.origin != run.origin || !other.placed.is_empty());
     kept.insert(0, run);
     kept.append(&mut others);
     kept
 }
 
-/// Writes `runs`, the oldest left out past the bound.
+/// The file `runs` make, unless it would be too large.
+fn text(runs: &[Installed]) -> Option<String> {
+    Some(runs.iter().map(Installed::text).collect::<String>()).filter(|text| text.len() <= MOST_NOTE_BYTES)
+}
+
+/// Writes `runs`; too many leave the file alone.
 fn write(fs: &dyn Fs, runs: &[Installed]) -> io::Result<()> {
-    let mut text = String::new();
-    for run in runs {
-        let lines = run.text();
-        if text.len() + lines.len() > MOST_NOTE_BYTES {
-            break;
-        }
-        text.push_str(&lines);
-    }
+    let text = text(runs).ok_or_else(|| Failure::TooLarge.io(io::ErrorKind::FileTooLarge))?;
     card::ensure_dirs(fs, dirs::APP)?;
     card::write_whole(fs, STORE_FILE, text.as_bytes())
 }
@@ -240,8 +307,16 @@ fn write(fs: &dyn Fs, runs: &[Installed]) -> io::Result<()> {
 pub struct Notes(Mutex<()>);
 
 impl Notes {
-    fn load(fs: &dyn Fs) -> io::Result<Vec<Installed>> {
-        if metadata(fs, STORE_FILE)?.is_none() {
+    fn load(fs: &dyn Fs, state: &State) -> io::Result<Vec<Installed>> {
+        let Some(found) = metadata(fs, STORE_FILE)? else { return Ok(Vec::new()) };
+        // Nothing this app wrote is that large.
+        if found.size > MOST_NOTE_BYTES as u64 {
+            state.log(Note::list_failed(STORE_FILE, Failure::TooLarge));
+            if metadata(fs, BAD_FILE)?.is_some() {
+                card::remove(fs, BAD_FILE)?;
+            }
+            fs.rename(STORE_FILE, BAD_FILE)?;
+            state.log(Note::renamed(BAD_FILE));
             return Ok(Vec::new());
         }
         let bytes = card::read_capped(fs, STORE_FILE, MOST_NOTE_BYTES as u64)?;
@@ -249,28 +324,50 @@ impl Notes {
     }
 
     /// Every run noted, each app's newest first; reads the card.
-    pub fn read(&self, fs: &dyn Fs) -> io::Result<Vec<Installed>> {
+    pub fn read(&self, fs: &dyn Fs, state: &State) -> io::Result<Vec<Installed>> {
         let _held = self.0.locked();
-        Self::load(fs)
+        Self::load(fs, state)
     }
 
-    /// Notes a run that ended well.
-    pub fn add(&self, fs: &dyn Fs, run: Installed) -> io::Result<()> {
+    /// Notes a run that ended well, beside every other.
+    pub fn add(&self, fs: &dyn Fs, state: &State, run: Installed) -> io::Result<()> {
         let _held = self.0.locked();
-        let runs = Self::load(fs)?;
-        write(fs, &merged(runs, run, &|path| fs.stat(path).is_ok()))
+        let mut runs = merged(Self::load(fs, state)?, run, &|path| fs.stat(path).is_ok());
+        if text(&runs).is_none() {
+            runs[0].placed.unlist();
+        }
+        write(fs, &runs)
     }
 
-    /// Drops from `app`'s runs the files and folders now gone.
-    pub fn prune(&self, fs: &dyn Fs, app: &str) -> io::Result<()> {
+    /// Drops from an app's runs what is gone.
+    pub fn prune(&self, fs: &dyn Fs, state: &State, origin: &Origin, app: &str) -> io::Result<()> {
+        self.change(fs, state, origin, app, |_, _| {})
+    }
+
+    /// Like `prune`, after a removal: what others hold is theirs.
+    pub fn removed(&self, fs: &dyn Fs, state: &State, origin: &Origin, app: &str) -> io::Result<()> {
+        self.change(fs, state, origin, app, |placed, others| others.iter().for_each(|other| placed.give_up(other)))
+    }
+
+    fn change(
+        &self,
+        fs: &dyn Fs,
+        state: &State,
+        origin: &Origin,
+        app: &str,
+        change: impl Fn(&mut Placed, &[Placed]),
+    ) -> io::Result<()> {
         let _held = self.0.locked();
-        let before = Self::load(fs)?;
+        let before = Self::load(fs, state)?;
+        let others: Vec<Placed> =
+            before.iter().filter(|run| !run.is_of(origin, app)).map(|run| run.placed.clone()).collect();
         let mut runs = before.clone();
-        for run in runs.iter_mut().filter(|run| run.app == app) {
+        for run in runs.iter_mut().filter(|run| run.is_of(origin, app)) {
             run.placed.files.retain(|_, file| fs.stat(&file.path).is_ok());
             run.placed.folders.retain(|_, folder| fs.stat(folder).is_ok());
+            change(&mut run.placed, &others);
         }
-        runs.retain(|run| run.app != app || !run.placed.is_empty());
+        runs.retain(|run| !run.is_of(origin, app) || !run.placed.is_empty());
         if runs == before { Ok(()) } else { write(fs, &runs) }
     }
 }

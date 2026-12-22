@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use super::follow::{Ask, Listed, Look, Phase, Question};
+use super::note::{Origin, Placed};
 use super::script::{Plan, Step};
 use super::*;
 use crate::config::{Settings, UndoSpace};
@@ -17,6 +18,7 @@ use crate::platform::{Space, Titles};
 use crate::undo;
 
 mod card;
+mod notes;
 mod turns;
 
 pub(super) const SITE: &str = "https://example.com";
@@ -72,7 +74,7 @@ pub(super) fn plan(lines: &[Line<'_>]) -> Plan {
 
 pub(super) fn order(app: &str, script: &str, lines: &[Line<'_>]) -> Order {
     let (version, released) = ("v1.0".into(), "2026-05-01".into());
-    Order { app: app.into(), script: script.into(), version, released, plan: plan(lines) }
+    Order { origin: Origin::Table, app: app.into(), script: script.into(), version, released, plan: plan(lines) }
 }
 
 /// Gives the undo space `megabytes`; none turns it off.

@@ -8,7 +8,7 @@ use super::consent::{Consent, start_up_in};
 use super::fetch::Web;
 use super::follow::{Ask, Ending, Follow, Listed};
 use super::ground::Ground;
-use super::note::{Installed, Notes, Placed};
+use super::note::{Installed, Notes, Origin, Placed};
 use super::pattern::Pattern;
 use super::place::Output;
 use super::release;
@@ -30,7 +30,8 @@ use crate::undo;
 /// A script to run, as its app's page offers it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Order {
-    /// The app's name in its table.
+    pub origin: Origin,
+    /// The app's name in its store.
     pub app: String,
     pub script: String,
     /// The version and day the table gives.
@@ -115,11 +116,13 @@ impl Errand for Run {
             ended => ended,
         };
         if ended.is_ok() {
-            let Order { app, script, version, released, .. } = order;
+            let Order { origin, app, script, version, released, .. } = order;
+            let (fs, state) = (turn.fs(), turn.state());
             let noted = if placed.is_empty() {
-                notes.prune(turn.fs(), &app)
+                notes.prune(fs, state, &origin, &app)
             } else {
-                notes.add(turn.fs(), Installed { app, script, version, released, when: time::now(), placed })
+                let when = time::now();
+                notes.add(fs, state, Installed { origin, app, script, version, released, when, placed })
             };
             turn.state().log_err(noted, |cause| Note::create_failed(STORE_FILE, cause));
         }

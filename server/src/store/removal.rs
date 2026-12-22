@@ -2,14 +2,15 @@
 
 use std::sync::Arc;
 
-use super::note::{File, Installed, Placed};
+use super::note::{File, Installed, Origin, Placed};
 use super::place;
 use crate::card::{self, metadata};
 use crate::failure::Result;
 use crate::files;
-use crate::platform::{Fs, Titles};
+use crate::platform::{Fs, Title, Titles};
 use crate::state::{Note, Reach, State};
 use crate::title_id::media_for;
+use crate::titles::is_removable;
 use crate::undo::{self, Item, Kind};
 
 /// A file a removal takes.
@@ -24,6 +25,7 @@ pub struct Leaving {
 /// Everything a removal touches, by name.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Removal {
+    pub origin: Origin,
     pub app: String,
     pub files: Vec<Leaving>,
     /// Folders the app's scripts made; full ones stay.
@@ -32,13 +34,35 @@ pub struct Removal {
     pub titles: Vec<u64>,
     /// Files left, as the console starts from them.
     pub left: Vec<String>,
+    /// Files its scripts placed that no note lists.
+    pub unlisted: usize,
+}
+
+/// What no removal of `origin`'s app `app` may take.
+struct Held<'a>(Vec<&'a Placed>);
+
+impl<'a> Held<'a> {
+    fn new(runs: &'a [Installed], origin: &Origin, app: &str) -> Held<'a> {
+        Held(runs.iter().filter(|run| !run.is_of(origin, app)).map(|run| &run.placed).collect())
+    }
+
+    fn has_file(&self, path: &str) -> bool {
+        self.0.iter().any(|placed| placed.holds(path))
+    }
+
+    fn has_title(&self, title: u64) -> bool {
+        self.0.iter().any(|placed| placed.titles().contains(&title))
+    }
 }
 
 impl Removal {
     /// Adds the file at `path` if it may go.
-    fn add(&mut self, fs: &dyn Fs, file: File) -> Result<()> {
+    fn add(&mut self, fs: &dyn Fs, file: File, held: &Held<'_>) -> Result<()> {
         let File { path, is_replaced } = file;
         let Some(found) = metadata(fs, &path)?.filter(|found| !found.is_folder) else { return Ok(()) };
+        if held.has_file(&path) {
+            return Ok(());
+        }
         if place::is_start_file(&path) {
             self.left.push(path);
         } else {
@@ -47,38 +71,53 @@ impl Removal {
         Ok(())
     }
 
-    /// Names the installed ones of `titles`.
-    fn add_titles(&mut self, system: &dyn Titles, titles: &[u64]) {
-        let is_installed = |title: &&u64| system.installed_version(**title, media_for(**title)).is_some();
-        self.titles.extend(titles.iter().filter(is_installed));
+    /// Names the ones of `titles` that Titles would uninstall.
+    fn add_titles(&mut self, system: &dyn Titles, titles: &[u64], held: &Held<'_>) {
+        let own = system.own_title().map(|(id, _)| id);
+        let may_go = |id: &&u64| {
+            let title = Title { id: **id, media: Some(media_for(**id)), ..Title::default() };
+            is_removable(&title, own)
+                && !held.has_title(title.id)
+                && system.installed_version(title.id, media_for(title.id)).is_some()
+        };
+        self.titles.extend(titles.iter().filter(may_go));
     }
 
-    /// What `runs` of one app left on the console.
-    pub fn noted(fs: &dyn Fs, system: &dyn Titles, runs: &[Installed]) -> Result<Removal> {
+    /// What an app left here, by the `runs` of all.
+    pub fn noted(fs: &dyn Fs, system: &dyn Titles, runs: &[Installed], origin: &Origin, app: &str) -> Result<Removal> {
         let mut placed = Placed::default();
-        for run in runs {
+        let mut removal = Removal { origin: origin.clone(), app: app.into(), ..Removal::default() };
+        for run in runs.iter().filter(|run| run.is_of(origin, app)) {
+            removal.unlisted += run.placed.unlisted();
             run.placed.files().for_each(|file| placed.add_file(&file.path, file.is_replaced));
             run.placed.folders().for_each(|folder| placed.add_folder(folder));
             run.placed.titles().iter().for_each(|title| placed.add_title(*title));
         }
-        let app = runs.first().map_or_default(|run| run.app.clone());
-        let mut removal = Removal { app, ..Removal::default() };
-        removal.add_titles(system, placed.titles());
+        let held = Held::new(runs, origin, app);
+        removal.add_titles(system, placed.titles(), &held);
         // Anyone can edit the note: its paths are checked.
         for file in placed.files().filter(|file| place::file(&file.path).is_ok_and(|path| path == file.path)) {
-            removal.add(fs, file.clone())?;
+            removal.add(fs, file.clone(), &held)?;
         }
         let folders = placed.folders().filter(|folder| place::folder(folder).is_ok_and(|path| path == *folder));
         removal.folders = folders.map(Into::into).collect();
         Ok(removal)
     }
 
-    /// What an app's table row names, folder words included.
-    pub fn listed(fs: &dyn Fs, system: &dyn Titles, app: &str, files: &[&str], titles: &[u64]) -> Result<Removal> {
+    /// What the signed table's row of `app` names.
+    pub fn listed(
+        fs: &dyn Fs,
+        system: &dyn Titles,
+        runs: &[Installed],
+        app: &str,
+        files: &[&str],
+        titles: &[u64],
+    ) -> Result<Removal> {
         let mut removal = Removal { app: app.into(), ..Removal::default() };
-        removal.add_titles(system, titles);
+        let held = Held::new(runs, &Origin::Table, app);
+        removal.add_titles(system, titles, &held);
         for path in files.iter().filter_map(|path| place::file(path).ok()) {
-            removal.add(fs, File { path, is_replaced: false })?;
+            removal.add(fs, File { path, is_replaced: false }, &held)?;
         }
         Ok(removal)
     }

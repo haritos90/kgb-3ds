@@ -35,7 +35,23 @@ fn noted(rig: &Rig) -> Vec<String> {
 }
 
 fn removal(rig: &Rig) -> Removal {
-    Removal::noted(rig.fs.as_ref(), rig.system.as_ref(), &rig.store.installed().unwrap()).unwrap()
+    removal_of(rig, &Origin::Table, "Sample")
+}
+
+pub(super) fn removal_of(rig: &Rig, origin: &Origin, app: &str) -> Removal {
+    Removal::noted(rig.fs.as_ref(), rig.system.as_ref(), &rig.store.installed().unwrap(), origin, app).unwrap()
+}
+
+/// Places `text` at `path` as the app `app` of `origin`.
+pub(super) fn place(rig: &Rig, origin: &Origin, app: &str, path: &str, text: &str) {
+    rig.serve("/x", text.as_bytes());
+    let line: [Line<'_>; 1] = [("downloadFile", &["file", "https://example.com/x", "output", path])];
+    let order = Order { origin: origin.clone(), ..order(app, "a", &line) };
+    rig.end(&rig.start(order)).unwrap();
+}
+
+pub(super) fn apps(rig: &Rig) -> Vec<(Origin, String)> {
+    rig.store.installed().unwrap().into_iter().map(|run| (run.origin, run.app)).collect()
 }
 
 fn names(files: &[removal::Leaving]) -> Vec<&str> {
@@ -101,7 +117,7 @@ fn start_up_files_stay_and_are_named() {
         rig.put(file, "x");
     }
     rig.put("3ds/kgb/settings.ini", "");
-    let removal = Removal::listed(rig.fs.as_ref(), rig.system.as_ref(), "Sample", &listed, &[TITLE]).unwrap();
+    let removal = Removal::listed(rig.fs.as_ref(), rig.system.as_ref(), &[], "Sample", &listed, &[TITLE]).unwrap();
     assert_eq!(names(&removal.files), ["/3ds/a.3dsx"]);
     assert_eq!((removal.left.len(), removal.titles.len(), removal.folders.len()), (2, 0, 0));
 }
@@ -115,7 +131,8 @@ fn a_title_is_named_and_left_to_its_own_uninstall() {
     assert_eq!((removal.titles.clone(), removal.is_empty()), (vec![TITLE], false));
     rig.store.remove(&removal, Reach::Anywhere, false);
     assert_eq!((rig.titles(), noted(&rig)), (vec![TITLE], vec!["a.cia".into()]));
-    let listed = Removal::listed(rig.fs.as_ref(), rig.system.as_ref(), "Sample", &[], &[TITLE, TITLE + 0x100]).unwrap();
+    let listed =
+        Removal::listed(rig.fs.as_ref(), rig.system.as_ref(), &[], "Sample", &[], &[TITLE, TITLE + 0x100]).unwrap();
     assert_eq!(listed.titles, [TITLE]);
 }
 
@@ -162,7 +179,7 @@ fn a_changed_note_never_leads_a_removal_astray() {
     rig.put("keep.txt", "x");
     std::fs::create_dir_all(rig.root.join("Nintendo 3DS")).unwrap();
     rig.put("Nintendo 3DS/a", "x");
-    let text = "run\tSample\ta\tv1\t2026-01-01\t5\n+\t/3ds/kgb/settings.ini\n+\t/Nintendo 3DS/a\n+\t/x/../keep.txt\n\
+    let text = "run\t\tSample\ta\tv1\t2026-01-01\t5\n+\t/3ds/kgb/settings.ini\n+\t/Nintendo 3DS/a\n+\t/x/../keep.txt\n\
         +\tkeep.txt\n+\t/3ds\n/\t/3ds\n/\t/3ds/kgb\n/\t/\n=\tFFFF\n";
     let fs = rig.fs.as_ref();
     crate::card::ensure_dirs(fs, dirs::APP).unwrap();
