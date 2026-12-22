@@ -1,6 +1,6 @@
 //! What one script's run put on the console.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use super::folded;
 use crate::paths;
@@ -38,8 +38,10 @@ pub struct Placed {
     pub(super) unlisted: usize,
     /// What was not its own, and where that went.
     pub(super) moves: Vec<Moved>,
-    /// Where a move under way may have put someone's file.
-    pub(super) arriving: Option<String>,
+    /// Where a change under way may have put another's file.
+    pub(super) arriving: Vec<String>,
+    /// Another app's titles it is about to replace.
+    pub(super) arriving_titles: Vec<u64>,
 }
 
 impl Placed {
@@ -84,7 +86,7 @@ impl Placed {
     }
 
     /// Whether it lists `path` as its file.
-    pub(super) fn lists(&self, path: &str) -> bool {
+    pub fn lists(&self, path: &str) -> bool {
         self.files.contains_key(&folded(path))
     }
 
@@ -100,7 +102,7 @@ impl Placed {
     }
 
     /// Where the file at `path` was before the run.
-    pub(super) fn came_from(&self, path: &str) -> String {
+    pub fn came_from(&self, path: &str) -> String {
         let back = self.nearest(path).and_then(|moved| paths::remap_prefix(path, &moved.to, &moved.from));
         back.unwrap_or_else(|| path.into())
     }
@@ -131,9 +133,13 @@ impl Placed {
 
     /// Drops `path` and all inside.
     pub fn forget(&mut self, path: &str) {
-        let key = folded(path);
-        let is_kept =
-            |kept: &String| kept.strip_prefix(&key).is_none_or(|rest| !(rest.is_empty() || rest.starts_with('/')));
+        self.forget_all(&HashSet::from([folded(path)]));
+    }
+
+    /// Drops all `gone`, folded, and what is inside.
+    pub(super) fn forget_all(&mut self, gone: &HashSet<String>) {
+        let is_inside = |kept: &str| kept.match_indices('/').any(|(at, _)| gone.contains(&kept[..at]));
+        let is_kept = |kept: &String| !gone.contains(kept) && !is_inside(kept);
         self.files.retain(|kept, _| is_kept(kept));
         self.folders.retain(|kept, _| is_kept(kept));
         self.moves.retain(|moved| is_kept(&folded(&moved.to)));
@@ -166,10 +172,20 @@ impl Placed {
     pub fn announce_move(&mut self, from: &str, to: &str, is_folder: bool) {
         let (files, folders) = (self.files.clone(), self.folders.clone());
         self.moved(from, to, false, is_folder);
-        self.arriving = (!self.lists(to)).then(|| to.into());
+        self.arriving.extend((!self.lists(to)).then(|| to.into()));
         // What it leaves behind stands until then.
         files.into_values().for_each(|file| self.add_file(&file.path, file.is_replaced));
         folders.into_values().for_each(|folder| self.add_folder(&folder));
+    }
+
+    /// Tells of another app's file before it is covered.
+    pub fn announce_file(&mut self, path: &str) {
+        self.arriving.push(path.into());
+    }
+
+    /// Tells of another app's title before it is replaced.
+    pub fn announce_title(&mut self, title: u64) {
+        self.arriving_titles.push(title);
     }
 
     /// Keeps as its own what `older` placed and this moved.
@@ -220,9 +236,9 @@ impl Placed {
         self.files.retain(|_, file| !is_covered(&file.path));
     }
 
-    /// Drops what `other` placed too.
+    /// Drops what `other` lists; what it only counted, it lost.
     pub(super) fn give_up(&mut self, other: &Placed) {
-        self.files.retain(|_, file| !other.holds(&file.path));
+        self.files.retain(|_, file| !other.lists(&file.path));
         self.titles.retain(|title| !other.titles.contains(title));
         self.moves.retain(|moved| !other.lists(&moved.to));
     }

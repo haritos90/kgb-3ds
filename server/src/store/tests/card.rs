@@ -46,8 +46,12 @@ pub(super) fn removal_of(rig: &Rig, origin: &Origin, app: &str) -> Removal {
 pub(super) fn place(rig: &Rig, origin: &Origin, app: &str, path: &str, text: &str) {
     rig.serve("/x", text.as_bytes());
     let line: [Line<'_>; 1] = [("downloadFile", &["file", "https://example.com/x", "output", path])];
-    let order = Order { origin: origin.clone(), ..order(app, "a", &line) };
-    rig.end(&rig.start(order)).unwrap();
+    let follow = rig.start(Order { origin: origin.clone(), ..order(app, "a", &line) });
+    wait("the end", || follow.is_ended() || matches!(follow.look().phase, Phase::Asking(_)));
+    if !follow.is_ended() {
+        answer(&follow, true);
+    }
+    rig.end(&follow).unwrap();
 }
 
 pub(super) fn apps(rig: &Rig) -> Vec<(Origin, String)> {

@@ -52,19 +52,21 @@ impl<'a> Held<'a> {
         self.0.iter().any(|placed| placed.holds(path))
     }
 
+    /// Whether one names `path`, not only its folder.
+    fn lists_file(&self, path: &str) -> bool {
+        self.0.iter().any(|placed| placed.lists(path))
+    }
+
     fn has_title(&self, title: u64) -> bool {
         self.0.iter().any(|placed| placed.titles().contains(&title))
     }
 }
 
 impl Removal {
-    /// Adds the file at `path` if it may go.
-    fn add(&mut self, fs: &dyn Fs, file: File, held: &Held<'_>) -> Result<()> {
+    /// Adds a file that no other run holds.
+    fn add(&mut self, fs: &dyn Fs, file: File) -> Result<()> {
         let File { path, is_replaced } = file;
         let Some(found) = metadata(fs, &path)?.filter(|found| !found.is_folder) else { return Ok(()) };
-        if held.has_file(&path) {
-            return Ok(());
-        }
         if place::is_start_file(&path) {
             self.left.push(path);
         } else {
@@ -100,7 +102,9 @@ impl Removal {
         removal.add_titles(system, placed.titles(), &held);
         // Anyone can edit the note: its paths are checked.
         for file in placed.files().filter(|file| place::file(&file.path).is_ok_and(|path| path == file.path)) {
-            removal.add(fs, file.clone(), &held)?;
+            if !held.lists_file(&file.path) {
+                removal.add(fs, file.clone())?;
+            }
         }
         // Two runs may tell of one file.
         let is_sound = |path: &str| place::file(path).is_ok_and(|sound| sound == path);
@@ -125,8 +129,8 @@ impl Removal {
         let mut removal = Removal { app: app.into(), ..Removal::default() };
         let held = Held::new(runs, &Origin::Table, app);
         removal.add_titles(system, titles, &held);
-        for path in files.iter().filter_map(|path| place::file(path).ok()) {
-            removal.add(fs, File { path, is_replaced: false }, &held)?;
+        for path in files.iter().filter_map(|path| place::file(path).ok()).filter(|path| !held.has_file(path)) {
+            removal.add(fs, File { path, is_replaced: false })?;
         }
         Ok(removal)
     }

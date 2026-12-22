@@ -32,13 +32,11 @@ fn a_removal_leaves_what_another_app_placed_since() {
 fn a_store_never_speaks_for_another_stores_app() {
     let rig = rig("two-stores");
     let (table, first, second) = (Origin::Table, added("1"), added("2"));
-    for (origin, path) in [(&table, "/3ds/good.3dsx"), (&first, "/3ds/first.3dsx"), (&second, "/3ds/good.3dsx")] {
+    for (origin, path) in [(&table, "/3ds/good.3dsx"), (&first, "/3ds/first.3dsx"), (&second, "/3ds/second.3dsx")] {
         place(&rig, origin, "Sample", path, "x");
     }
     let all = [&second, &first, &table].map(|origin| (origin.clone(), "Sample".to_string()));
     assert_eq!(apps(&rig), all);
-    // What two of them hold, neither removal takes.
-    assert!(removal_of(&rig, &table, "Sample").is_empty() && removal_of(&rig, &second, "Sample").is_empty());
     let row = Removal::listed(
         rig.fs.as_ref(),
         rig.system.as_ref(),
@@ -47,15 +45,47 @@ fn a_store_never_speaks_for_another_stores_app() {
         &["%3DSX%/good.3dsx", "%3DSX%/first.3dsx"],
         &[],
     );
-    assert!(row.unwrap().is_empty());
+    assert_eq!(names(&row.unwrap()), ["/3ds/good.3dsx"]);
     let removal = removal_of(&rig, &first, "Sample");
     assert_eq!((names(&removal), &removal.origin), (vec!["/3ds/first.3dsx"], &first));
     rig.store.remove(&removal, Reach::Anywhere, false);
     assert_eq!(apps(&rig), [all[0].clone(), all[2].clone()]);
-    // The last app that holds a file takes it.
-    rig.store.remove(&removal_of(&rig, &second, "Sample"), Reach::Anywhere, false);
-    assert_eq!((apps(&rig), rig.card().len()), (vec![all[2].clone()], 1));
-    assert_eq!(names(&removal_of(&rig, &table, "Sample")), ["/3ds/good.3dsx"]);
+}
+
+#[test]
+fn a_file_belongs_to_the_store_whose_run_placed_it_last() {
+    let rig = rig("placed-last");
+    let (table, store, path) = (Origin::Table, added("1"), "/3ds/good.3dsx");
+    place(&rig, &table, "Good", "/3ds/more.3dsx", "good");
+    for (last, earlier) in [(&table, &store), (&store, &table), (&table, &store)] {
+        place(&rig, last, "Good", path, "x");
+        assert!(names(&removal_of(&rig, last, "Good")).contains(&path), "{last:?}");
+        assert!(!names(&removal_of(&rig, earlier, "Good")).contains(&path), "{earlier:?}");
+    }
+    // The added store's app has nothing left to its name.
+    assert_eq!(apps(&rig), [(table, "Good".to_string())]);
+}
+
+#[test]
+fn a_file_an_app_lists_goes_with_it_whoever_counts_its_folder() {
+    let rig = rig("listed-or-counted");
+    let folder = format!("/3ds/{}", "d".repeat(200));
+    let mut placed = Placed::default();
+    placed.add_folder(&folder);
+    (0..5200).for_each(|at| placed.add_file(&format!("{folder}/{at:04}"), false));
+    let run = Installed {
+        origin: added("1"),
+        app: "Nice".into(),
+        script: "a".into(),
+        when: 1,
+        placed,
+        ..Installed::default()
+    };
+    rig.store.notes.add(rig.fs.as_ref(), &rig.state, run).unwrap();
+    let path = format!("{folder}/good.3dsx");
+    place(&rig, &Origin::Table, "Good", &path, "good");
+    assert_eq!(names(&removal_of(&rig, &Origin::Table, "Good")), [path]);
+    assert!(removal_of(&rig, &added("1"), "Nice").unlisted > 0);
 }
 
 #[test]

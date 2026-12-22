@@ -113,12 +113,64 @@ fn a_write_the_power_cut_leaves_the_old_note() {
     assert!(fs.stat(&card::aside_path(STORE_FILE)).is_err());
 }
 
+/// `count` files in `folder`, as the app `Sample` of `origin`.
+fn many(origin: &Origin, folder: &str, count: usize) -> Installed {
+    let paths: Vec<String> = (0..count).map(|at| format!("{folder}/{at:05}")).collect();
+    let paths: Vec<&str> = paths.iter().map(String::as_str).collect();
+    let mut run = Installed { origin: origin.clone(), ..run("Sample", "a", &paths) };
+    run.placed.add_folder(folder);
+    run
+}
+
+fn counts(run: &Installed) -> (usize, usize) {
+    (run.placed.files().count(), run.placed.unlisted())
+}
+
+#[test]
+fn many_claims_end_before_the_files_are_covered() {
+    let (fs, state, notes) = bench("note-many-coming");
+    for (at, count) in [MOST_ARRIVING, MOST_ARRIVING + 1].into_iter().enumerate() {
+        let folder = format!("/{at}");
+        notes.add(&fs, &state, Installed { app: folder.clone(), ..many(&Origin::Table, &folder, 200) }).unwrap();
+        let mut coming = Installed { is_unfinished: true, ..run("Nice", "a", &["/own"]) };
+        coming.origin = Origin::Added("1".into());
+        (0..count).for_each(|file| coming.placed.announce_file(&format!("{folder}/{file:05}")));
+        notes.add(&fs, &state, coming.clone()).unwrap();
+        // The file names them, or no longer claims them.
+        let text = String::from_utf8(card::read_capped(&fs, STORE_FILE, 1 << 20).unwrap()).unwrap();
+        assert_eq!(text.matches("?\t").count(), if at == 0 { count } else { 0 });
+        let left = || counts(&notes.read(&fs, &state).unwrap().installed[0]).0;
+        assert_eq!(left(), 200 - count, "a cut now leaves them to no one");
+        // A run that failed first changed nothing.
+        coming.placed.arriving.clear();
+        notes.add(&fs, &state, coming).unwrap();
+        assert_eq!(left(), if at == 0 { 200 } else { 200 - count });
+    }
+}
+
+#[test]
+fn a_title_about_to_be_replaced_is_no_ones_after_a_cut() {
+    let (fs, state, notes) = bench("note-title-coming");
+    let mut older = run("Good", "a", &["/a"]);
+    (older.placed.titles, older.when) = (vec![1, 2], 1);
+    notes.add(&fs, &state, older).unwrap();
+    let mut coming = Installed { is_unfinished: true, ..run("Nice", "a", &[]) };
+    coming.placed.announce_title(2);
+    notes.add(&fs, &state, coming.clone()).unwrap();
+    let titles = || notes.read(&fs, &state).unwrap().all().map(|run| run.placed.titles.clone()).collect::<Vec<_>>();
+    assert_eq!(titles(), [[1]]);
+    // The install failed: the title is as it was.
+    coming.placed.arriving_titles.clear();
+    notes.add(&fs, &state, coming).unwrap();
+    assert_eq!(titles(), [[1, 2]]);
+}
+
 #[test]
 fn no_run_leaves_when_the_note_is_full() {
     let (fs, state, notes) = bench("note-full");
-    let long = |app: &str| run(app, &"a".repeat(MOST_NOTE_BYTES / 5 * 2), &["/a"]);
+    let long = |app: &str| run(app, &"a".repeat(MOST_NOTE_BYTES / 5 * 2), &[&format!("/{app}")]);
     for run in ["One", "Two"].map(long) {
-        notes.add(&fs, &state, Installed { origin: Origin::Added(run.app.clone()), ..run }).unwrap();
+        notes.add(&fs, &state, run).unwrap();
     }
     let apps = || notes.read(&fs, &state).unwrap().installed.into_iter().map(|run| run.app).collect::<Vec<String>>();
     let refused = notes.add(&fs, &state, long("Three")).unwrap_err();

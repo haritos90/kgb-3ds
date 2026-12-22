@@ -3,6 +3,7 @@
 mod owned;
 mod placed;
 
+use std::collections::HashSet;
 use std::io;
 use std::sync::Mutex;
 
@@ -14,11 +15,13 @@ use crate::paths;
 use crate::platform::Fs;
 use crate::state::{Note, State};
 use crate::storage::STORE_FILE;
-pub use owned::Owned;
+pub use owned::{Holder, Owned};
 pub use placed::{File, Moved, Placed};
 
 /// The most the file holds.
 const MOST_NOTE_BYTES: usize = 1024 * 1024;
+/// The most files of others that a change names ahead.
+const MOST_ARRIVING: usize = 128;
 /// Where a file too large to read goes.
 const BAD_FILE: &str = app_path!("/store-v1.bad");
 /// Line kinds, by their first cell.
@@ -31,6 +34,7 @@ const TITLE: &str = "=";
 const UNLISTED: &str = "#";
 const MOVED: &str = ">";
 const ARRIVING: &str = "?";
+const ARRIVING_TITLE: &str = "~";
 /// Starts an added store's identity; the signed table has none.
 const ADDED: char = '@';
 
@@ -94,7 +98,8 @@ pub(super) fn escaped(text: &str) -> String {
 impl Installed {
     /// Whether nothing is left that a removal could tell.
     fn is_void(&self) -> bool {
-        let is_bare = self.placed.folders.is_empty() && self.placed.moves.is_empty();
+        let Placed { folders, moves, arriving, arriving_titles, .. } = &self.placed;
+        let is_bare = folders.is_empty() && moves.is_empty() && arriving.is_empty() && arriving_titles.is_empty();
         self.placed.is_empty() && (is_bare || !self.is_unfinished)
     }
 
@@ -118,10 +123,12 @@ impl Installed {
             |file: &File| format!("{}\t{}\n", if file.is_replaced { REPLACED } else { NEW }, escaped(&file.path));
         lines.extend(self.placed.files().map(file));
         lines.extend(self.placed.folders().map(|folder| format!("{FOLDER}\t{}\n", escaped(folder))));
-        lines.extend(self.placed.titles.iter().map(|title| format!("{TITLE}\t{title:016X}\n")));
+        let title = |kind: &'static str| move |title: &u64| format!("{kind}\t{title:016X}\n");
+        lines.extend(self.placed.titles.iter().map(title(TITLE)));
         let moved = |moved: &Moved| format!("{MOVED}\t{}\t{}\n", escaped(&moved.from), escaped(&moved.to));
         lines.extend(self.placed.moves.iter().map(moved));
         lines.extend(self.placed.arriving.iter().map(|path| format!("{ARRIVING}\t{}\n", escaped(path))));
+        lines.extend(self.placed.arriving_titles.iter().map(title(ARRIVING_TITLE)));
         lines.extend((self.placed.unlisted > 0).then(|| format!("{UNLISTED}\t{}\n", self.placed.unlisted)));
         lines.concat()
     }
@@ -162,7 +169,8 @@ fn parse(text: &str) -> Vec<Installed> {
             FOLDER => placed.add_folder(cell),
             TITLE => u64::from_str_radix(cell, 16).iter().for_each(|title| placed.add_title(*title)),
             UNLISTED => placed.unlisted = cell.parse().unwrap_or(0),
-            ARRIVING => placed.arriving = Some(cell.clone()),
+            ARRIVING => placed.arriving.push(cell.clone()),
+            ARRIVING_TITLE => placed.arriving_titles.extend(u64::from_str_radix(cell, 16)),
             MOVED => {
                 placed.moves.extend(cells.get(1).map(|to| Moved { from: cell.clone(), to: to.clone() }));
             }
@@ -196,11 +204,9 @@ fn merged(runs: Vec<Installed>, mut run: Installed, is_there: &dyn Fn(&str) -> b
             kept.push(old);
         }
     }
-    // What another store noted is not this one's to change.
-    for other in others.iter_mut().filter(|other| other.origin == run.origin) {
-        other.placed.give_up(&run.placed);
-    }
-    others.retain(|other| other.origin != run.origin || !other.is_void());
+    // What stands there now is this run's, whoever noted it.
+    others.iter_mut().for_each(|other| other.placed.give_up(&run.placed));
+    others.retain(|other| !other.is_void());
     if !run.is_void() {
         kept.insert(0, run);
     }
@@ -208,18 +214,29 @@ fn merged(runs: Vec<Installed>, mut run: Installed, is_there: &dyn Fn(&str) -> b
     kept
 }
 
-/// Ends the claims where a cut-off run moved something.
-fn settle(runs: &mut [Installed], under_way: Option<&Installed>) {
+/// Ends claims to what a cut-off run may have changed.
+fn settle(runs: &mut Vec<Installed>, under_way: Option<&Installed>) {
+    let is_under_way = |run: &Installed| under_way.is_some_and(|now| run.is_same_run(now));
+    let mut has_ended = false;
     for at in 0..runs.len() {
-        if under_way.is_some_and(|now| runs[at].is_same_run(now)) {
+        if is_under_way(&runs[at]) {
             continue;
         }
-        let Some(path) = runs[at].placed.arriving.take() else { continue };
+        let placed = &mut runs[at].placed;
+        let paths: HashSet<String> = placed.arriving.drain(..).map(|path| folded(&path)).collect();
+        let titles = std::mem::take(&mut placed.arriving_titles);
+        if paths.is_empty() && titles.is_empty() {
+            continue;
+        }
+        has_ended = true;
         // Its own list still tells of the move.
-        runs[at].placed.files.remove(&folded(&path));
-        let others = runs.iter_mut().enumerate().filter(|(other, _)| *other != at);
-        others.for_each(|(_, other)| other.placed.forget(&path));
+        placed.files.retain(|path, _| !paths.contains(path));
+        for (_, other) in runs.iter_mut().enumerate().filter(|(other, _)| *other != at) {
+            other.placed.forget_all(&paths);
+            other.placed.titles.retain(|title| !titles.contains(title));
+        }
     }
+    runs.retain(|run| !has_ended || is_under_way(run) || !run.is_void());
 }
 
 /// The file `runs` make, unless it would be too large.
@@ -296,6 +313,11 @@ impl Notes {
         settle(&mut runs, Some(&run));
         let own = runs.iter().filter(|old| old.is_of(&run.origin, &run.app));
         own.for_each(|old| run.placed.follow(&old.placed));
+        if run.placed.arriving.len() > MOST_ARRIVING {
+            // Too many to name: the claims to them end now.
+            let coming = run.placed.arriving.drain(..).map(|path| folded(&path)).collect();
+            runs.iter_mut().for_each(|old| old.placed.forget_all(&coming));
+        }
         // A moved file is no app's, whatever store noted it.
         runs.iter_mut().for_each(|old| old.placed.leave(&run.placed, &is_there));
         if !run.is_unfinished && run.placed.is_empty() {

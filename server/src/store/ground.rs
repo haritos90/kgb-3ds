@@ -172,13 +172,22 @@ impl<'a> Ground<'a> {
         Ok(())
     }
 
-    /// Tells of new `files` and folders before they stand.
-    fn announce<'p>(&self, files: impl Iterator<Item = &'p String>, folders: &'p [String], placed: &Placed) {
+    /// Whether another store's app placed the file at `path`.
+    fn is_held(&self, path: &str, placed: &Placed) -> bool {
+        self.owned.holder(path, placed).is_some()
+    }
+
+    /// Tells of files, new or not, before they stand.
+    fn announce<'p>(&self, files: impl Iterator<Item = (&'p String, bool)>, folders: &'p [String], placed: &Placed) {
         let (mut coming, mut seen) = (placed.clone(), HashSet::new());
         let mut needed: Vec<&str> = folders.iter().map(String::as_str).collect();
-        for path in files {
-            needed.push(paths::parent(path));
-            coming.add_file(path, false);
+        for (path, is_new) in files {
+            if is_new {
+                needed.push(paths::parent(path));
+                coming.add_file(path, false);
+            } else if self.is_held(path, placed) {
+                coming.announce_file(path);
+            }
         }
         for folder in needed.into_iter().flat_map(folders_to) {
             if seen.insert(folded(folder)) && metadata(self.fs, folder).is_ok_and(|found| found.is_none()) {
@@ -206,7 +215,7 @@ impl<'a> Ground<'a> {
             items.extend(found.map(|found| Item::stored(UndoKind::Replaced, to, false, found.size)));
         }
         let mut old = self.ready(items, placed)?;
-        self.announce(files().zip(&places).filter(|(_, old)| old.is_none()).map(|((_, to), _)| to), folders, placed);
+        self.announce(files().zip(&places).map(|((_, to), old)| (to, old.is_none())), folders, placed);
         let land = || {
             folders.iter().try_for_each(|folder| self.make_folders(folder, placed))?;
             let mut parents = HashSet::new();
@@ -275,9 +284,14 @@ impl<'a> Ground<'a> {
         items.extend((!placed.is_new(from)).then(|| Item::moved(from, to, found.is_folder)));
         let mut old = self.ready(items, placed)?;
         // A file not yet covered is not the script's.
-        if covered.is_none() || !placed.holds(from) {
+        let is_told = covered.is_none() || !placed.holds(from);
+        if is_told || self.is_held(to, placed) {
             let mut coming = placed.clone();
-            coming.announce_move(from, to, found.is_folder);
+            if is_told {
+                coming.announce_move(from, to, found.is_folder);
+            } else {
+                coming.announce_file(to);
+            }
             (self.coming)(coming);
         }
         let mut land = || {
