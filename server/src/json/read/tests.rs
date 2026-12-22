@@ -326,3 +326,9 @@ fn a_cancelled_read_ends_with_its_cause() {
     let failed = all_of(Cancelled, LIMITS);
     assert!(matches!(failed, Err(Error::Source(error)) if Failure::carried(&error) == Some(Failure::Cancelled)));
 }
+
+#[test]
+fn skipped_text_is_passed_over_unchecked() {
+    let bytes = b"{\"a\":\"\xff\xfe\"}";
+    assert!(is_malformed(bytes) && Reader::new(&bytes[..], LIMITS).skip().is_ok());
+}

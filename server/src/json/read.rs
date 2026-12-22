@@ -264,7 +264,7 @@ impl<R: Read> Reader<R> {
         }))
     }
 
-    /// Passes the next value whole, with its key if any.
+    /// Passes the next value and its key, letters unchecked.
     pub fn skip(&mut self) -> Result<()> {
         let outside = self.open.len();
         while let Some(token) = self.advance(false)? {
