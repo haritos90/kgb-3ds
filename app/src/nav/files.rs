@@ -203,7 +203,7 @@ pub struct State {
     /// The delete shown on the top screen.
     watching: Option<Watching>,
     /// Card work waiting behind a long job.
-    queue: Queue<queue::Queued>,
+    queue: Queue<queue::Held>,
     /// The image the Convert page is for.
     converting: Option<convert::Converting>,
     /// SD card folders alone, for one to be chosen.

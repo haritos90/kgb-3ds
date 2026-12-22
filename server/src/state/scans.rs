@@ -66,7 +66,7 @@ impl ScanPass {
         let mut scan = self.state.scan.locked();
         match end {
             JobEnd::Failed(fault) => drop(scan.failure.get_or_insert(fault)),
-            JobEnd::Cancelled => scan.is_cancelled = true,
+            JobEnd::Cancelled | JobEnd::Dropped(_) => scan.is_cancelled = true,
             JobEnd::Done | JobEnd::Newer(_) | JobEnd::Ready | JobEnd::Warned(_) => {}
         }
         scan.running = scan.running.saturating_sub(1);

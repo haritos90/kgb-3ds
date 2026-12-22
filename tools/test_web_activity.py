@@ -129,6 +129,13 @@ class WebActivity(unittest.TestCase):
         got = run([], rows)["recents"]
         self.assertEqual([r["cause"] for r in got], ["prompt_needs_seed", "list_stale · prompt_needs_seed", "job_dsiware(41,40)"])
 
+    def test_a_row_cancelled_before_it_began_says_why_and_any_other_does_not(self):
+        plain = {"kind": "copy", "name": "a.zip", "state": "cancelled", "message": "cancelled", "code": "cancelled", "error": "cancelled", "fix": "Try again"}
+        dropped = {**plain, "message": "NAND access off", "code": "nand_off", "error": "NAND access off", "fix": "do it on the console"}
+        got = run([], (), [plain, dropped])
+        self.assertNotIn("Try again", got["endedHtml"][0])
+        self.assertIn("nand_off", got["endedHtml"][1])
+
     def test_warning_and_cancelled_rows_show_save_status_and_backup_path(self):
         backup = "/3ds/kgb/saves/dsiware/000480044B4A4F4A/20261220-010203"
         rows = [

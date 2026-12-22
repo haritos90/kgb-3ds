@@ -316,7 +316,7 @@ pub(crate) fn cancel(runtime: &Runtime, request: &Request, _: &mut Connection, _
 /// How a finished line ended, as words.
 fn ended(
     obj: Object,
-    failure: Option<&Fault>,
+    (failure, is_cancelled): (Option<&Fault>, bool),
     warning: Option<&Fault>,
     (dsiware, needs_seed): (Option<usize>, bool),
     ended_at: Option<u64>,
@@ -325,7 +325,7 @@ fn ended(
     let language = locale.language;
     let state = match (failure, warning) {
         (None, None) if dsiware.is_none() && !needs_seed => "done",
-        (Some(fault), _) if fault.is_cancelled() => "cancelled",
+        (Some(_), _) if is_cancelled => "cancelled",
         (Some(_), _) => "failed",
         (None, _) => "warning",
     };
@@ -368,7 +368,7 @@ pub(crate) fn recent(runtime: &Runtime, _: &Request, connection: &mut Connection
             let (failure, warning) = (install.failure.as_ref(), install.warning.as_ref());
             ended(
                 obj.number("size", install.size),
-                failure,
+                (failure, failure.is_some_and(Fault::is_cancelled)),
                 warning,
                 (install.dsiware, install.needs_seed),
                 install.ended_at,
@@ -381,7 +381,7 @@ pub(crate) fn recent(runtime: &Runtime, _: &Request, connection: &mut Connection
             let (failure, warning) = match &ended_job.end {
                 JobEnd::Done | JobEnd::Newer(_) | JobEnd::Ready => (None, None),
                 JobEnd::Cancelled => (Some(&cancelled), None),
-                JobEnd::Failed(fault) => (Some(fault), None),
+                JobEnd::Dropped(fault) | JobEnd::Failed(fault) => (Some(fault), None),
                 JobEnd::Warned(fault) => (None, Some(fault)),
             };
             let size = ended_job.counts_bytes().then_some(ended_job.total).filter(|total| *total > 0);
@@ -391,7 +391,8 @@ pub(crate) fn recent(runtime: &Runtime, _: &Request, connection: &mut Connection
             let is_kept = ended_job.undo.is_some() && job.removes_tickets();
             let obj = if is_kept { obj.bool("tickets", true) } else { obj };
             let obj = obj.optional_number("undo", ended_job.undo.map(u64::from)).optional_number("size", size);
-            ended(obj, failure, warning, (None, false), ended_job.ended_at, locale)
+            let is_cancelled = matches!(ended_job.end, JobEnd::Dropped(_)) || failure.is_some_and(Fault::is_cancelled);
+            ended(obj, (failure, is_cancelled), warning, (None, false), ended_job.ended_at, locale)
         }
     };
     Ok(Reply::rows(Frame::array(), runtime.state.finished(), row))

@@ -150,7 +150,7 @@ impl State {
 
     /// The era a sign-in reads before judging its PIN.
     pub(crate) fn era(&self) -> Era {
-        Era { access: self.access(), nand_access: self.nand_access.load(Ordering::Acquire) }
+        Era { access: self.access(), nand_access: self.nand_turn() }
     }
 
     /// Fails once a move ended the NAND sign-ins of `era`.

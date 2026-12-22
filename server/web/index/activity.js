@@ -49,7 +49,8 @@ const endedItem = (j) => ({
 const saveWords = { kept: T.job_save_kept, restored: T.job_save_restored, backup_kept: T.job_save_backup_kept };
 const saveWarnCodes = new Set(["save_not_restored", "save_size_changed", "save_missing"]);
 function recentItem(r, key) {
-  const e = r.state === "failed" || r.state === "warning" ? fault(r, r.message) : {},
+  // A job cancelled before it began carries a reason of its own.
+  const e = r.state === "failed" || r.state === "warning" || (r.state === "cancelled" && r.code !== "cancelled") ? fault(r, r.message) : {},
     warn = r.state === "warning" ? installWarn(r) : "",
     cause = r.code ? [e.brief, warn].filter(Boolean).join(" · ") : warn || e.brief;
   const redundant = r.state === "warning" && r.save === "backup_kept" && saveWarnCodes.has(r.code);

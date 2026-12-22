@@ -289,6 +289,7 @@ log_copy_no_room	SMALL	316	53	COPY {what}: needs {needed}, {free} free
 log_move_no_room	SMALL	316	53	MOVE {what}: needs {needed}, {free} free
 log_delete_cancelled	SMALL	316	53	DELETE {what}: cancelled
 log_queued_cancelled	SMALL	316	53	QUEUE {job}: cancelled
+log_queued_dropped	SMALL	316	53	QUEUE {job}: cancelled, {cause}
 log_copy_cancelled	SMALL	316	53	COPY {what} {size}: cancelled, {files} files kept
 log_move_cancelled	SMALL	316	53	MOVE {what}: cancelled, {moved} of {total} moved, rest kept
 log_copy_partly_failed	SMALL	316	53	COPY {what} {size}: {failed} not copied

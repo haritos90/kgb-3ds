@@ -50,6 +50,7 @@ move_done	success	log_move_done	what:subject	key
 delete_done	success	log_delete_done	what:subject	key
 delete_cancelled	warning	log_delete_cancelled	what:subject	key
 queued_cancelled	warning	log_queued_cancelled	job	key
+queued_dropped	warning	log_queued_dropped	job cause	key
 copy_cancelled	warning	log_copy_cancelled	what:subject size files:count	key
 move_cancelled	warning	log_move_cancelled	what:subject moved:count total:count	key
 copy_partly_failed	error	log_copy_partly_failed	what:subject size failed:count	key

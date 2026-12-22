@@ -11,11 +11,12 @@ fn begin(state: &Arc<State>, kind: Kind) -> crate::state::Active {
 }
 
 /// Every way a job can end.
-fn endings() -> [JobEnd; 6] {
+fn endings() -> [JobEnd; 7] {
     let fault = || Failure::ConnectionClosed.into();
     [
         JobEnd::Done,
         JobEnd::Cancelled,
+        JobEnd::Dropped(fault()),
         JobEnd::Failed(fault()),
         JobEnd::Newer("1.2.3".into()),
         JobEnd::Ready,
@@ -57,7 +58,9 @@ fn every_kind_counts_each_ending_by_its_weight() {
         for end in endings() {
             let state = State::new(Settings::default());
             let expected = match (&end, kind.weight()) {
-                (_, Weight::Minor) | (JobEnd::Cancelled | JobEnd::Warned(_), _) => Ended::default(),
+                (_, Weight::Minor) | (JobEnd::Cancelled | JobEnd::Dropped(_) | JobEnd::Warned(_), _) => {
+                    Ended::default()
+                }
                 (JobEnd::Failed(_), Weight::Major) => Ended { ok: 0, failed: 1 },
                 (JobEnd::Done | JobEnd::Newer(_) | JobEnd::Ready, Weight::Major) => Ended { ok: 1, failed: 0 },
             };

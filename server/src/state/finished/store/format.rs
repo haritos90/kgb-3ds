@@ -103,6 +103,7 @@ fn end_fields(end: &JobEnd) -> (&'static str, String, &str) {
         JobEnd::Cancelled => ("cancelled", String::new(), ""),
         JobEnd::Newer(version) => ("newer", version.clone(), ""),
         JobEnd::Ready => ("ready", String::new(), ""),
+        JobEnd::Dropped(fault) => faulted("dropped", fault),
         JobEnd::Failed(fault) => faulted("failed", fault),
         JobEnd::Warned(fault) => faulted("warned", fault),
     }
@@ -314,6 +315,7 @@ fn end(fields: &mut Fields<'_>) -> Option<JobEnd> {
         "cancelled" => JobEnd::Cancelled,
         "newer" => JobEnd::Newer(argument),
         "ready" => JobEnd::Ready,
+        "dropped" => JobEnd::Dropped(fault_of(&argument, detail)),
         "failed" => JobEnd::Failed(fault_of(&argument, detail)),
         "warned" => JobEnd::Warned(fault_of(&argument, detail)),
         _ => return None,

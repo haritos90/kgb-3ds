@@ -189,8 +189,8 @@ fn recent_row(finished_install: &FinishedInstall, clock: (Formats, u64)) -> JobR
 fn ending(end: &JobEnd, is_card: bool) -> String {
     match end {
         JobEnd::Done => language::string(Label::JobOk),
-        JobEnd::Cancelled => language::string(Label::JobCancelled),
-        JobEnd::Failed(fault) | JobEnd::Warned(fault) if is_card => language::cause(fault),
+        JobEnd::Dropped(fault) | JobEnd::Failed(fault) | JobEnd::Warned(fault) if is_card => language::cause(fault),
+        JobEnd::Cancelled | JobEnd::Dropped(_) => language::string(Label::JobCancelled),
         JobEnd::Failed(_) => language::string(Label::JobFailed),
         JobEnd::Warned(_) => language::string(Label::JobWarning),
         JobEnd::Newer(version) if is_card => {

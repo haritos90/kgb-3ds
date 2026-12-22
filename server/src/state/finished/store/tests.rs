@@ -89,6 +89,7 @@ fn every_row() -> Vec<Finished> {
     let ends = [
         JobEnd::Done,
         JobEnd::Cancelled,
+        JobEnd::Dropped(fault(Failure::NandOff, "")),
         JobEnd::Failed(fault(Failure::SdFull, "")),
         JobEnd::Failed(fault(Failure::Failed, "os error 5")),
         JobEnd::Newer("0.99.0".into()),

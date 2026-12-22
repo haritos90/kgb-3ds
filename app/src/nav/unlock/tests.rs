@@ -125,3 +125,5 @@ fn a_guarded_path_asks_its_own_keys_after_the_unlock_and_every_time() {
     make(&mut bench, GUARDED, "b");
     assert_eq!(asked(&mut bench).reason, own, "its own keys alone");
 }
+
+mod waiting;

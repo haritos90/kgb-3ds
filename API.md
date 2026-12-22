@@ -120,8 +120,8 @@ An error on a file path, one outside `/:api/`, is plain text, `error, fix` with 
 Work the console lists in its Activity screen is a job: an upload, an install, a copy, a hash, a backup. Two ways to follow one:
 
 - `GET /:api/transfers` lists the jobs running or waiting now, each with an `id`, how much is `done` of `total`, its `rate` in bytes per second and its `eta` in seconds, the time left that Activity on the console shows too.
-- `GET /:api/recent` lists the jobs that finished, oldest first, with their outcome: `state` is `done`, `warning`, `failed` or `cancelled`, and a failed one carries the error object's fields.
-- `POST /:api/cancel` with the job's `id` stops it, unless only the console may cancel it (`console_only` in `transfers`). A cancelled job ends with the error `cancelled`.
+- `GET /:api/recent` lists the jobs that finished, oldest first, with their outcome: `state` is `done`, `warning`, `failed` or `cancelled`, and a failed or cancelled one carries the error object's fields.
+- `POST /:api/cancel` with the job's `id` stops it, unless only the console may cancel it (`console_only` in `transfers`). A cancelled job ends with the error `cancelled`; one the console dropped before it began ends `cancelled` with the reason as its error, such as `nand_off`.
 
 Which routes answer when:
 

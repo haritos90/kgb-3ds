@@ -283,6 +283,11 @@ impl State {
         (before != after).then_some(after)
     }
 
+    /// Moves whenever NAND access goes on or off.
+    pub fn nand_turn(&self) -> u32 {
+        self.nand_access.load(Ordering::Acquire)
+    }
+
     /// Moves whenever the settings change.
     pub fn settings_stamp(&self) -> u32 {
         self.settings_stamp.load(Ordering::Relaxed)

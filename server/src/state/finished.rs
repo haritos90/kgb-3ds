@@ -41,6 +41,8 @@ pub enum JobEnd {
     /// Every step went well.
     Done,
     Cancelled,
+    /// Cancelled before it began; the fault says why.
+    Dropped(Fault),
     /// A step failed; its first fault says why.
     Failed(Fault),
     /// A newer build of the app is out: its version.
@@ -194,7 +196,7 @@ impl FinishedJob {
     pub fn outcome(&self) -> Outcome {
         match self.end {
             JobEnd::Done | JobEnd::Newer(_) | JobEnd::Ready => Outcome::Success,
-            JobEnd::Cancelled => Outcome::Neutral,
+            JobEnd::Cancelled | JobEnd::Dropped(_) => Outcome::Neutral,
             JobEnd::Warned(_) => Outcome::Warning,
             JobEnd::Failed(_) if self.job.kind == Kind::Check => Outcome::Warning,
             JobEnd::Failed(_) => Outcome::Failure,

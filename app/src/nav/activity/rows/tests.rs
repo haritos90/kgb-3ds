@@ -192,3 +192,13 @@ fn a_failed_install_shows_its_advice_and_what_its_packages_warned_of() {
     install.failure = Some(Fault::cancelled());
     assert!(recent_detail(&install).advice.is_empty(), "a cancel needs no advice");
 }
+
+#[test]
+fn a_job_dropped_before_it_began_reads_cancelled_and_its_card_says_why() {
+    let end = JobEnd::Dropped(Failure::NandOff.into());
+    let dropped = FinishedJob { end, ..ended(JobKind::Copy, false) };
+    let row = ended_row(&dropped, (Formats::default(), 0));
+    let card = ended_detail(&dropped);
+    assert_eq!((row.note.as_str(), card.peer.as_str()), ("Cancelled", "NAND access off"));
+    assert_eq!((row.tone, card.tone), (Tone::Muted, Tone::Muted));
+}
