@@ -61,9 +61,8 @@ fn update_all_leaves_the_running_app_out_and_says_why() {
     ];
     let mut bench = placed("store-own-every", &apps, &[("one", b"1"), ("two", b"2"), ("app", b"3")]);
     bench.fake.runs_as_homebrew.store(true, Ordering::Relaxed);
-    for file in [one, two, program()] {
-        bench.app.sd.write_all(file, b"old").unwrap();
-    }
+    every::install(&mut bench, &["Amber One", "Birch Two"]);
+    bench.app.sd.write_all(program(), b"old").unwrap();
     bench.nav.titles.reload_homebrew();
     settle(&mut bench);
     assert_eq!(list(&mut bench).counts[2], 3);

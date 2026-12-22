@@ -1,16 +1,16 @@
 //! The sheet before every update runs.
 
-use server::store::Order;
+use server::failure::Fault;
 use ui::Label;
 use ui::lang::capitalized;
 use ui::model::{FactGroup, Line, Pair, Prompt, Tone};
 use ui::screens;
 
-use super::{Need, Outcome, Reading, asking, confirm, unread};
+use super::{Need, Outcome, Reading, asking, confirm, failed, unread};
 use crate::language;
 use crate::nav::fact_page::group;
 use crate::nav::store::deeds;
-use crate::nav::store::placing::{Left, Offered, Ready, Wanted};
+use crate::nav::store::orders::{Left, Offered, Placing, Ready, Wanted};
 
 /// Apps with an update, and those that need no choice.
 pub struct Every {
@@ -22,6 +22,19 @@ pub struct Every {
 fn named(label: Label, apps: &[&str], tone: Tone) -> Option<Line> {
     let line = || screens::naming(label, apps, apps.len(), language::locale());
     (!apps.is_empty()).then(|| Line::alone(line(), tone))
+}
+
+/// Why an app does not go with the rest.
+fn reason(left: &Left) -> String {
+    match left {
+        Left::Choice => language::string(Label::ValueNeedsChoice),
+        Left::Form => language::string(Label::ValueOtherForm),
+        Left::Note => language::string(Label::ValueReadNote),
+        Left::TakesOthers => language::string(Label::ValueTakesOthers),
+        Left::Shares(app) => language::fill(Label::ValueSharesWith, &[app]),
+        Left::NotOffered => language::string(Label::ValueNotOffered),
+        Left::Fault(fault) | Left::Unread(fault) => capitalized(&language::cause(fault)),
+    }
 }
 
 impl Every {
@@ -50,32 +63,56 @@ impl Every {
         self.read().iter().filter_map(|(wanted, found)| Some((wanted, found.as_ref().err()?)))
     }
 
-    /// Whether any script that goes changes start-up or system files.
-    pub(super) fn is_warning(&self) -> bool {
-        self.going().filter_map(|(_, offered)| offered.plan()).any(|plan| !plan.guarded().is_empty())
+    /// What kept every app from being read, if none goes.
+    fn unread(&self) -> Option<&Fault> {
+        if self.going().next().is_some() {
+            return None;
+        }
+        self.read().iter().find_map(|(_, found)| if let Err(Left::Unread(fault)) = found { Some(fault) } else { None })
+    }
+
+    /// Whether anything that goes changes files of others.
+    pub(super) fn is_for_console(&self) -> bool {
+        self.going().any(|(_, offered)| !offered.is_plain())
     }
 
     pub(super) fn confirmed(&mut self) -> Outcome {
-        let orders: Vec<Order> = self.going().filter_map(|(wanted, offered)| offered.order(wanted)).collect();
-        if orders.is_empty() { Outcome::Stay } else { Outcome::Install(orders) }
+        let placings: Vec<Placing> = self.going().filter_map(|(wanted, offered)| offered.order(wanted)).collect();
+        if !placings.is_empty() {
+            return Outcome::Install(placings);
+        }
+        if self.unread().is_some() {
+            self.ready = Reading::Waiting;
+        }
+        Outcome::Stay
     }
 
     pub(super) fn prompt(&self) -> Prompt {
         let going: Vec<&str> = self.going().map(|(wanted, _)| wanted.app.as_str()).collect();
-        let is_read = matches!(self.ready, Reading::Read(_));
         let all = || self.apps.iter().map(|wanted| wanted.app.as_str()).collect();
-        let names: Vec<&str> = if is_read { going.clone() } else { all() };
+        let names: Vec<&str> = if going.is_empty() { all() } else { going.clone() };
+        let named_apps = screens::listed(&names, language::locale());
         let title = language::counted(Label::PromptUpdateMany, names.len());
-        let asked = asking(&title, &screens::listed(&names, language::locale()), Label::ButtonCancel);
-        if !is_read {
+        let asked = asking(&title, &named_apps, Label::ButtonCancel);
+        if !matches!(self.ready, Reading::Read(_)) {
             return unread(asked, &self.ready);
+        }
+        if let Some(fault) = self.unread() {
+            return Prompt { lines: failed(fault), confirm: Some(confirm(Label::ButtonTryAgain)), ..asked };
         }
         let plans = self.going().filter_map(|(_, offered)| offered.plan());
         let warned: Vec<_> = plans.flat_map(deeds::guarded).collect();
         let left: Vec<&str> = self.left().map(|(wanted, _)| wanted.app.as_str()).collect();
-        let lines = deeds::lines(&warned).into_iter().chain(named(Label::PlanLeftOut, &left, Tone::Muted)).collect();
+        let left = named(Label::PlanLeftOut, &left, Tone::Muted);
+        if going.is_empty() {
+            let left = left.map_or_default(|line| line.text);
+            let above = Line::alone(language::text(Label::PlanGoesOn), Tone::Muted);
+            let asked = asking(language::text(Label::PromptUpdateNone), &left, Label::ButtonBack);
+            return Prompt { lines: vec![above], ..asked };
+        }
+        let lines = deeds::lines(&warned).into_iter().chain(left).collect();
         let lines = screens::sheet_lines(lines, language::current());
-        Prompt { lines, confirm: (!going.is_empty()).then(|| confirm(Label::ButtonUpdate)), ..asked }
+        Prompt { lines, confirm: Some(confirm(Label::ButtonUpdate)), ..asked }
     }
 
     pub(super) fn groups(&self) -> Vec<FactGroup> {
@@ -84,14 +121,8 @@ impl Every {
             let warned: Vec<_> = offered.plan().into_iter().flat_map(deeds::guarded).collect();
             [script].into_iter().chain(deeds::facts(&warned)).collect::<Vec<_>>()
         };
-        let stays = |(wanted, left): (&Wanted, &Left)| {
-            let why = match left {
-                Left::Choice => language::string(Label::ValueNeedsChoice),
-                Left::Fault(fault) => capitalized(&language::cause(fault)),
-            };
-            Pair::new(wanted.app.clone(), why)
-        };
-        let waiting = self.apps.iter().filter(|_| self.read().is_empty());
+        let stays = |(wanted, left): (&Wanted, &Left)| Pair::new(wanted.app.clone(), reason(left));
+        let waiting = self.apps.iter().filter(|_| matches!(self.ready, Reading::Waiting));
         let waiting = waiting.map(|wanted| Pair::new(wanted.app.clone(), language::PENDING));
         vec![
             group(Label::StoreUpdateAll, waiting.chain(self.going().flat_map(goes)).collect()),

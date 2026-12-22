@@ -8,6 +8,7 @@ mod game_card;
 mod games;
 mod homebrew;
 mod options;
+mod orders;
 mod pages;
 mod placing;
 mod reading;

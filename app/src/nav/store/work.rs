@@ -1,27 +1,61 @@
-//! What the Store's sheets read, and what its note tells.
+//! What the Store's sheets read and start, and its note.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use server::paths;
+use server::store::Order;
+use server::store::follow::Follow;
 use server::store::homebrew::Apps;
 use server::store::note::Origin;
 use server::titles::found::{Installed, Proof};
 
-use super::placing::{Leaves, Source, Trace};
-use super::sheet::{Found, Kind, Sheet};
+use super::orders::{self, Leaves, Placing, Task, Trace};
+use super::sheet::{Found, Kind, Need, Sheet};
 use crate::app::App;
 use crate::nav::Lane;
 
+/// Readings at once; a closed one may still wait.
+pub const MOST_READINGS: usize = 3;
+
+/// The reading of one sheet, which stops when dropped.
+struct Reading {
+    /// The sheet's own number.
+    number: u32,
+    lane: Lane<Found>,
+    is_closed: Arc<AtomicBool>,
+}
+
+impl Drop for Reading {
+    fn drop(&mut self) {
+        self.is_closed.store(true, Ordering::Release);
+    }
+}
+
+/// The app and script of a run.
+#[derive(Clone, PartialEq, Eq)]
+struct Named {
+    origin: Origin,
+    app: String,
+    script: String,
+}
+
 #[derive(Default)]
 pub struct Work {
-    source: Option<Source>,
     /// The sheets opened so far; each reading names its own.
     sheets: u32,
-    reads: Lane<(u32, Found)>,
-    noting: Lane<Vec<Trace>>,
+    reading: Option<Reading>,
+    /// Shared with every reading that has not ended.
+    readers: Arc<()>,
+    /// The note's traces, and tasks that were over before.
+    noting: Lane<(Vec<Arc<Task>>, Vec<Trace>)>,
     traces: Vec<Trace>,
     /// When the note was last asked for, as jobs end.
     noted_at: Option<u32>,
+    /// Work begun here, until the note was read after it.
+    tasks: Vec<Arc<Task>>,
+    /// Each app's last run whose questions a page may answer.
+    plain: Vec<Named>,
     /// The apps as found, and as the note corrects them.
     corrected: Option<(Arc<Apps>, Arc<Apps>)>,
 }
@@ -39,21 +73,20 @@ fn is_partial(traces: &[Trace], app: &str, found: &Installed) -> bool {
 }
 
 impl Work {
-    fn source(&mut self, app: &App) -> Source {
-        self.source.get_or_insert_with(|| Source::of(app)).clone()
-    }
-
-    /// Reads the note again after jobs that may write it.
+    /// Reads the note again after work that may write it.
     pub fn follow(&mut self, app: &App) {
-        if let Some(traces) = self.noting.take()
-            && traces != self.traces
-        {
-            (self.traces, self.corrected) = (traces, None);
+        if let Some((over, traces)) = self.noting.take() {
+            self.tasks.retain(|task| !over.iter().any(|one| Arc::ptr_eq(one, task)));
+            if traces != self.traces {
+                (self.traces, self.corrected) = (traces, None);
+            }
         }
         let now = app.state.finished_stamp();
-        if self.noted_at != Some(now) && self.noting.is_free() && !app.state.is_installing() {
-            let source = self.source(app);
-            if self.noting.start(app, move || source.traces()) {
+        let over: Vec<Arc<Task>> = self.tasks.iter().filter(|task| task.is_over()).cloned().collect();
+        let is_due = !over.is_empty() || (self.noted_at != Some(now) && !app.state.is_installing());
+        if is_due && self.noting.is_free() {
+            let source = orders::source(app, Arc::default());
+            if self.noting.start(app, move || (over, source.traces())) {
                 self.noted_at = Some(now);
             }
         }
@@ -79,6 +112,15 @@ impl Work {
         self.traces.iter().any(|trace| trace.app == app)
     }
 
+    /// Tells the apps that a run or removal works on.
+    pub fn under_way(&self, app: &App) -> impl Fn(&Origin, &str) -> bool {
+        let runs: Vec<Arc<Follow>> = app.store_runs().into_iter().filter(|run| !run.is_ended()).collect();
+        move |origin, name| {
+            self.tasks.iter().any(|task| task.origin == *origin && task.app == name)
+                || runs.iter().any(|run| run.origin == *origin && run.app == name)
+        }
+    }
+
     pub fn sheet(&mut self, kind: Kind) -> Box<Sheet> {
         self.sheets = self.sheets.wrapping_add(1);
         Sheet::new(self.sheets, kind)
@@ -86,26 +128,69 @@ impl Work {
 
     /// Reads what `sheet` waits for; true when it came.
     pub fn serve(&mut self, app: &App, sheet: &mut Sheet) -> bool {
-        let found = self.reads.take().filter(|(number, _)| *number == sheet.number);
+        // An earlier sheet's reading is wanted no more.
+        self.reading.take_if(|reading| reading.number != sheet.number);
+        let found = self.reading.as_ref().and_then(|reading| reading.lane.take());
         let has_come = found.is_some();
-        if let Some((_, found)) = found {
+        if let Some(found) = found {
             sheet.show(found);
+            self.reading = None;
         }
         if let Some(need) = sheet.need()
-            && self.reads.is_free()
+            && self.reading.is_none()
+            && self.readings() < MOST_READINGS
         {
-            let (source, number) = (self.source(app), sheet.number);
-            self.reads.start(app, move || (number, source.read(need)));
+            self.reading = self.read(app, sheet.number, need);
         }
         has_come
     }
 
-    pub fn remove(&mut self, app: &App, leaves: Box<Leaves>) {
-        self.source(app).start_removal(app, leaves);
+    /// Readings that go on, those of closed sheets too.
+    pub fn readings(&self) -> usize {
+        Arc::strong_count(&self.readers) - 1
     }
-}
 
-/// Whether a run of the signed list's `name` goes on.
-pub fn is_under_way(app: &App, name: &str) -> bool {
-    app.store_runs().iter().any(|run| run.origin == Origin::Table && run.app == name && !run.is_ended())
+    /// Starts reading `need`; none without a thread.
+    fn read(&self, app: &App, number: u32, need: Need) -> Option<Reading> {
+        let reader = self.readers.clone();
+        let is_closed = Arc::<AtomicBool>::default();
+        let source = orders::source(app, is_closed.clone());
+        let reading = Reading { number, lane: Lane::default(), is_closed };
+        let read = move || {
+            let found = source.read(need);
+            drop(reader);
+            found
+        };
+        reading.lane.start(app, read).then_some(reading)
+    }
+
+    /// Stops the reading of a sheet that closed.
+    pub fn close(&mut self) {
+        self.reading = None;
+    }
+
+    /// Queues `placings`, and notes whose questions a page may answer.
+    pub fn install(&mut self, app: &App, placings: Vec<Placing>) {
+        let mut wanted: Vec<Order> = Vec::new();
+        for Placing { order, is_plain } in placings {
+            self.plain.retain(|run| run.origin != order.origin || run.app != order.app);
+            if is_plain {
+                let (origin, app, script) = (order.origin.clone(), order.app.clone(), order.script.clone());
+                self.plain.push(Named { origin, app, script });
+            }
+            wanted.push(order);
+        }
+        self.tasks.extend(orders::install(app, wanted));
+    }
+
+    /// Whether `run` changes nothing but its app's own files.
+    pub fn is_plain(&self, run: &Follow) -> bool {
+        let is_same = |own: &Named| own.origin == run.origin && own.app == run.app && own.script == run.script;
+        self.plain.iter().any(is_same)
+    }
+
+    pub fn remove(&mut self, app: &App, leaves: Box<Leaves>) {
+        let source = orders::source(app, Arc::default());
+        self.tasks.push(orders::remove(app, source, leaves));
+    }
 }

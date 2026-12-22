@@ -17,6 +17,8 @@ use crate::nav::store::deeds::{is_in_root, listed};
 pub struct Asked {
     run: Arc<Follow>,
     question: Question,
+    /// Its run changes nothing but its app's own files.
+    is_plain: bool,
 }
 
 /// How one kind of question reads on both screens.
@@ -113,9 +115,9 @@ fn wording(ask: &Ask) -> Wording {
 
 impl Asked {
     /// The question the first waiting run of `runs` asks.
-    pub fn next(runs: Vec<Arc<Follow>>) -> Option<Asked> {
+    pub fn next(runs: Vec<Arc<Follow>>, is_plain: impl Fn(&Follow) -> bool) -> Option<Asked> {
         runs.into_iter().find_map(|run| match run.look().phase {
-            Phase::Asking(question) => Some(Asked { run, question }),
+            Phase::Asking(question) => Some(Asked { is_plain: is_plain(&run), run, question }),
             _ => None,
         })
     }
@@ -125,9 +127,9 @@ impl Asked {
         !matches!(self.run.look().phase, Phase::Asking(question) if question.number == self.question.number)
     }
 
-    /// Whether Yes changes files the run may not touch unasked.
-    pub(super) fn changes_files(&self) -> bool {
-        !matches!(self.question.ask.as_ref(), Ask::Store { .. })
+    /// Whether a Yes may reach files of others.
+    pub(super) fn is_for_console(&self) -> bool {
+        !self.is_plain || !matches!(self.question.ask.as_ref(), Ask::Store { .. })
     }
 
     pub(super) fn answer(&self, is_yes: bool) -> Outcome {

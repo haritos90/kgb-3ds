@@ -7,7 +7,7 @@ use ui::Label;
 use ui::model::{Line, Pair, Tone};
 use ui::screens;
 
-use super::placing::Offered;
+use super::orders::Offered;
 use crate::language;
 use crate::nav::fact_page::fact;
 

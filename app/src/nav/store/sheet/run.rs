@@ -12,7 +12,7 @@ use crate::nav::Keys;
 use crate::nav::fact_page::{fact, group};
 use crate::nav::store::card::known;
 use crate::nav::store::deeds;
-use crate::nav::store::placing::{Offer, Offered, Wanted};
+use crate::nav::store::orders::{Offer, Offered, Wanted};
 
 /// An app of any store, and its chosen script.
 pub struct Run {
@@ -66,9 +66,9 @@ impl Run {
         self.scripts().len() > 1
     }
 
-    /// Whether the chosen script changes start-up or system files.
-    pub(super) fn is_warning(&self) -> bool {
-        self.chosen().and_then(Offered::plan).is_some_and(|plan| !plan.guarded().is_empty())
+    /// Whether the chosen script changes more than the app's files.
+    pub(super) fn is_for_console(&self) -> bool {
+        self.chosen().is_some_and(|offered| offered.plan().is_some() && !offered.is_plain())
     }
 
     /// Up, Down and taps choose; true when the script changed.
@@ -94,7 +94,8 @@ impl Run {
     /// Such as "Lantern Sync 1.0 → 1.2".
     fn name(&self) -> String {
         let Wanted { app, latest: version, installed, standing, .. } = &self.wanted;
-        let versions = if *standing == Standing::Update && !installed.is_empty() {
+        let is_other = matches!(standing, Standing::Update | Standing::Ahead);
+        let versions = if is_other && !installed.is_empty() {
             language::fill(Label::JobVersionChange, &[installed, version])
         } else {
             version.clone()
@@ -121,7 +122,7 @@ impl Run {
     pub(super) fn prompt(&self) -> Prompt {
         let (title, button) = match self.wanted.standing {
             Standing::Absent | Standing::New => (Label::PromptInstallOne, Label::ButtonInstall),
-            Standing::Installed => (Label::PromptInstallAgain, Label::ButtonInstall),
+            Standing::Installed | Standing::Ahead => (Label::PromptInstallAgain, Label::ButtonInstall),
             Standing::Update => (Label::PromptUpdateOne, Label::ButtonUpdate),
         };
         let asked = asking(language::text(title), &self.name(), Label::ButtonCancel);

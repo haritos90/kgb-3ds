@@ -3,7 +3,7 @@
 use server::failure::Fault;
 use server::paths::name;
 use server::store::follow::MOST_LISTED;
-use server::store::removal::{Leaving, Removal};
+use server::store::removal::Leaving;
 use server::title_id;
 use ui::Label;
 use ui::model::{FactGroup, Line, Pair, Prompt, Tone};
@@ -13,7 +13,7 @@ use super::{Need, Outcome, Reading, asking, confirm, more, unread};
 use crate::language;
 use crate::nav::fact_page::{fact, group};
 use crate::nav::store::deeds::listed;
-use crate::nav::store::placing::{Leaves, Wanted};
+use crate::nav::store::orders::{Leaves, Wanted};
 
 pub struct Remove {
     wanted: Wanted,
@@ -40,8 +40,7 @@ impl Leaves {
 
     /// Something stays and nothing goes: nothing to confirm.
     fn only_stays(&self) -> bool {
-        let Removal { left, titles, moved, unlisted, .. } = &self.removal;
-        !self.has_files() && (!left.is_empty() || !titles.is_empty() || !moved.is_empty() || *unlisted > 0)
+        !self.has_files() && !self.removal.is_gone()
     }
 
     fn lines(&self) -> Vec<Line> {
@@ -50,8 +49,7 @@ impl Leaves {
         let tone = if self.is_kept { Tone::Muted } else { Tone::Bad };
         let count = removal.files.len();
         let undo = (count > 0).then(|| Line::alone(language::counted(undo, count), tone));
-        let has_nothing = !self.has_files() && !self.only_stays();
-        let nothing = has_nothing.then(|| Line::alone(language::text(Label::RemovalNothing), Tone::Muted));
+        let nothing = removal.is_gone().then(|| Line::alone(language::text(Label::RemovalNothing), Tone::Muted));
         let goes = if removal.files.is_empty() {
             named(Label::PlanRemoves, removal.folders.iter().map(String::as_str), Tone::Plain)
         } else {

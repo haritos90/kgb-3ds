@@ -1,14 +1,17 @@
 //! Installs, updates and removals from the Store, on made-up sites.
 
 mod deeds;
+mod every;
 mod guarded;
 mod pages;
 mod questions;
 mod removals;
 mod running;
+mod tasks;
 mod waiting;
 
 use std::fmt::Write as _;
+use std::sync::Arc;
 use std::time::Duration;
 
 use server::archive::pack::Zip;
@@ -16,10 +19,11 @@ use server::bytes::hex;
 use server::config::UndoSpace;
 use server::homebrew::fetch::DATA_BASE;
 use server::host::Site;
+use server::platform::Fs;
 use sha2::{Digest, Sha256};
 use ui::model::{BottomScreen, Line, Prompt, Tone};
 
-use super::super::homebrew::Running;
+use super::super::homebrew::{Running, wanted};
 use super::super::sheet::{Kind, Run};
 use super::*;
 use crate::buttons::Buttons;
@@ -105,8 +109,13 @@ fn site_of(apps: &[Made]) -> (String, Served) {
 }
 
 fn placed_on(test: &str, apps: &[Made], bodies: &[(&str, &[u8])], settings: &Settings) -> Bench {
+    placed_over(crate::tests::card(test), apps, bodies, settings)
+}
+
+/// The same on `sd`.
+fn placed_over(sd: Arc<dyn Fs>, apps: &[Made], bodies: &[(&str, &[u8])], settings: &Settings) -> Bench {
     let (table, site) = site_of(apps);
-    let bench = Bench::on_console(test, settings, Fake::installed(OWN, site));
+    let bench = Bench::on_card(sd, settings, Fake::installed(OWN, site));
     for (name, body) in bodies {
         let answer = Site::Body { bytes: body.to_vec(), length: Some(body.len() as u64) };
         bench.fake.host.sites.serve(&format!("{WEB}/{name}"), answer);
@@ -200,7 +209,17 @@ fn standing(bench: &mut Bench) -> Standing {
     names(bench)[0].1
 }
 
-/// Runs the only app's `label` from Options and confirms it.
+/// Moves the cursor to the app `name`.
+fn move_to(bench: &mut Bench, name: &str) {
+    let to = names(bench).iter().position(|(own, _)| own == name).expect(name);
+    let at = list(bench).rows.cursor.expect("a cursor");
+    let key = if at < to { Key::Down } else { Key::Up };
+    for _ in 0..at.abs_diff(to) {
+        bench.press(key);
+    }
+}
+
+/// Runs the chosen app's `label` from Options and confirms it.
 fn run(bench: &mut Bench, label: &str) {
     option(bench, label);
     let sheet = prompt(bench);
@@ -341,37 +360,6 @@ fn outdated(name: &'static str, file: &'static str, details: String) -> Made {
 }
 
 #[test]
-fn update_all_queues_what_needs_no_choice_and_names_the_rest() {
-    let (one, two, both) = ("/3ds/one.3dsx", "/3ds/two.3dsx", "/3ds/both.3dsx");
-    let apps = [
-        outdated("Amber One", one, script("one.3dsx", &[download("one", one)])),
-        outdated("Birch Two", two, script("two.3dsx", &[download("two", two)])),
-        outdated(
-            "Cedar Both",
-            both,
-            [script("a", &[download("a", both)]), script("b", &[download("b", both)])].concat(),
-        ),
-    ];
-    let mut bench = placed("store-update-all", &apps, &[("one", b"1"), ("two", b"2"), ("a", b"a"), ("b", b"b")]);
-    for file in [one, two, both] {
-        bench.app.sd.write_all(file, b"old").unwrap();
-    }
-    bench.nav.titles.reload_homebrew();
-    settle(&mut bench);
-    assert_eq!(list(&mut bench).counts[2], 3);
-    option(&mut bench, "Update all");
-    let sheet = prompt(&mut bench);
-    assert_eq!((sheet.title.as_str(), sheet.name.as_str()), ("Update 2 apps?", "Amber One, Birch Two"));
-    assert_eq!(lines(&sheet), ["Left out: Cedar Both"]);
-    assert_eq!(value(&page(&mut bench), "Cedar Both"), Some("Needs a choice"));
-    answer(&mut bench, Key::Y);
-    // Files the Store did not place are undo's to keep.
-    finish(&mut bench);
-    let [first, second, third] = [one, two, both].map(|file| on_card(&bench, file).unwrap());
-    assert_eq!((&first[..], &second[..], &third[..]), (&b"1"[..], &b"2"[..], &b"old"[..]));
-}
-
-#[test]
 fn details_offers_the_same_action_on_a() {
     let mut bench = placed("store-details", &[lantern("")], &[("lantern.3dsx", b"new")]);
     bench.press(Key::A);
@@ -417,7 +405,7 @@ fn a_page_may_install_but_changes_no_system_file_and_removes_nothing() {
 #[test]
 fn another_stores_question_stands_above_what_the_script_does() {
     let mut bench = placed("store-extra", &[lantern("")], &[]);
-    let wanted = bench.nav.store.homebrew.wanted(0, Running::of(&bench.app)).unwrap();
+    let wanted = wanted(bench.nav.store.homebrew.app(0).unwrap(), Running::of(&bench.app));
     let extra = Line::alone("Not checked by this app", Tone::Bad);
     let sheet = bench.nav.store.work.sheet(Kind::Run(Run::new(wanted, Some(extra))));
     bench.nav.open(Ask::Store(sheet));

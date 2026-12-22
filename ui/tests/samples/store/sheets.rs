@@ -170,6 +170,28 @@ fn update_all() -> BottomScreen {
     update_many(vec![warned_of(Label::PlanSystemFiles, &["config.ini"]), left], Label::ButtonUpdate)
 }
 
+fn update_all_unread() -> BottomScreen {
+    let cause = Line::alone(sentence(Label::ErrorSecureFailed), Tone::Bad);
+    update_many(vec![cause, muted(sentence(Label::FixRetryLater))], Label::ButtonTryAgain)
+}
+
+/// Apps left out, and each one's reason.
+fn left_out() -> [(&'static str, String); 5] {
+    [
+        ("Cedar Chat", text(Label::ValueNeedsChoice)),
+        ("Dune Notes", text(Label::ValueReadNote)),
+        ("Ember Maps", text(Label::ValueTakesOthers)),
+        ("Fig Reader", text(Label::ValueOtherForm)),
+        ("Harbor Chat", fill(Label::ValueSharesWith, &["Cedar Chat"])),
+    ]
+}
+
+fn update_none() -> BottomScreen {
+    let left = named(Label::PlanLeftOut, &left_out().map(|(app, _)| app));
+    let above = muted(text(Label::PlanGoesOn));
+    over(sheet(text(Label::PromptUpdateNone), &left, vec![above], (Label::ButtonBack, None)))
+}
+
 /// The removal's sheet, confirmed by `yes` if at all.
 fn removal(lines: Vec<Line>, yes: Option<Label>) -> BottomScreen {
     let no = if yes.is_some() { Label::ButtonKeep } else { Label::ButtonBack };
@@ -295,6 +317,16 @@ fn deleting_page() -> TopScreen {
     page(&[about(chosen(FILE, "2.9 MB")), group(Label::GroupPlan, done)], Label::ButtonCancel)
 }
 
+fn update_none_page() -> TopScreen {
+    let left = left_out().map(|(app, why)| Pair::new(own(app), why)).to_vec();
+    page(&[group(Label::GroupLeftOut, left)], Label::ButtonBack)
+}
+
+fn update_all_unread_page() -> TopScreen {
+    let left = GOING.map(|app| Pair::new(own(app), sentence(Label::ErrorSecureFailed))).to_vec();
+    page(&[group(Label::GroupLeftOut, left)], Label::ButtonCancel)
+}
+
 fn removes_page() -> TopScreen {
     let goes = vec![
         fact(Label::FactDeletes, PLACE),
@@ -341,6 +373,8 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
         ("store-run-refused", refused_page()),
         ("store-run-loading", page(&[about(Vec::new())], Label::ButtonCancel)),
         ("store-update-all", update_all_page()),
+        ("store-update-all-none", update_none_page()),
+        ("store-update-all-unread", update_all_unread_page()),
         ("store-remove", removes_page()),
         ("store-remove-no-undo", removes_for_good_page()),
         ("store-remove-title", removes_a_title_page()),
@@ -368,6 +402,8 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         ("store-run-loading", unread(false)),
         ("store-run-unread", unread(true)),
         ("store-update-all", update_all()),
+        ("store-update-all-none", update_none()),
+        ("store-update-all-unread", update_all_unread()),
         ("store-remove", removes()),
         ("store-remove-no-undo", removes_for_good()),
         ("store-remove-title", removes_a_title()),

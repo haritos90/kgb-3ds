@@ -2316,6 +2316,7 @@ button_continue	BOLD	98	13	Continue
 button_no	BOLD	98	13	No
 prompt_update_one	TITLE	260	29	Update?
 prompt_update_many	TITLE	260	29	Update {} app?|Update {} apps?
+prompt_update_none	TITLE	260	29	{store_update_all}
 prompt_install_again	TITLE	260	29	Install again?
 prompt_remove_app	TITLE	260	29	Remove?
 prompt_change_start	TITLE	260	29	Change start-up files?
@@ -2373,4 +2374,8 @@ fact_lost	SMALL	133	22	Lost forever
 fact_answer	SMALL	133	22	Answer
 value_unstable	BOLD	133	18	{} · may break
 value_needs_choice	BOLD	133	18	Needs a choice
+value_other_form	BOLD	260	36	Installed in another form
+value_read_note	BOLD	260	36	Read its note first
+value_takes_others	BOLD	260	36	Changes files it did not place
+value_shares_with	BOLD	260	36	Uses a file of {}
 value_and_more	BOLD	133	18	and {} more

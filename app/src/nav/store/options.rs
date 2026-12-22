@@ -7,10 +7,9 @@ use ui::Label;
 use ui::model::{Bottom, Command, Key, List, Menu, MenuRow, Opens, Pager, StoreSection, Tone};
 use ui::screens::MENU_WINDOW;
 
-use super::homebrew::Running;
-use super::placing::Wanted;
+use super::homebrew::{Running, wanted};
+use super::orders::Wanted;
 use super::sheet::{Every, Kind, Remove, Run};
-use super::work::is_under_way;
 use super::{Page, State};
 use crate::app::App;
 use crate::language;
@@ -80,7 +79,7 @@ impl State {
             StoreSection::Homebrew => {
                 let wanted = self.selected(app).filter(|wanted| !wanted.is_running);
                 let is_placed = wanted.as_ref().is_some_and(|wanted| self.work.is_placed(&wanted.app));
-                let has_updates = self.homebrew.updates(Running::of(app)).len() > 1;
+                let has_updates = self.homebrew.updates().nth(1).is_some();
                 vec![(Act::Run, wanted.is_some()), (Act::Remove, is_placed), (Act::UpdateAll, has_updates)]
             }
         };
@@ -88,12 +87,14 @@ impl State {
     }
 
     fn selected(&self, app: &App) -> Option<Wanted> {
-        self.homebrew.wanted(self.homebrew.chosen.cursor.cursor(), Running::of(app))
+        let listed = self.homebrew.app(self.homebrew.chosen.cursor.cursor());
+        listed.map(|listed| wanted(listed, Running::of(app)))
     }
 
-    /// The selected app, unless it is running or queued.
+    /// The selected app, unless it runs or is worked on.
     fn free_app(&self, app: &App) -> Option<Wanted> {
-        self.selected(app).filter(|wanted| !wanted.is_running && !is_under_way(app, &wanted.app))
+        let is_under_way = self.work.under_way(app);
+        self.selected(app).filter(|wanted| !wanted.is_running && !is_under_way(&wanted.origin, &wanted.app))
     }
 
     /// The same, when the store has scripts for it.
@@ -103,8 +104,9 @@ impl State {
 
     /// The updates that no run brings already.
     fn free_updates(&self, app: &App) -> Vec<Wanted> {
-        let updates = self.homebrew.updates(Running::of(app)).into_iter();
-        updates.filter(|wanted| !wanted.file.is_empty() && !is_under_way(app, &wanted.app)).collect()
+        let (is_under_way, running) = (self.work.under_way(app), Running::of(app));
+        let updates = self.homebrew.updates().map(|listed| wanted(listed, running));
+        updates.filter(|wanted| !is_under_way(&wanted.origin, &wanted.app)).collect()
     }
 
     fn open_sheet(&mut self, kind: Kind) -> Effect {

@@ -6,7 +6,6 @@ mod remove;
 mod run;
 
 use server::failure::Fault;
-use server::store::Order;
 use ui::Label;
 use ui::lang::capitalized;
 use ui::model::{CONFIRM_KEY, Command, FactGroup, Hint, Key, Line, Prompt, Tone, Top};
@@ -16,7 +15,7 @@ pub use self::every::Every;
 pub use self::remove::Remove;
 pub use self::run::Run;
 use super::details::Details;
-use super::placing::{Leaves, Offer, Ready, Wanted};
+use super::orders::{Leaves, Offer, Placing, Ready, Wanted};
 use crate::language;
 use crate::nav::Keys;
 use crate::nav::fact_page::{fact, group};
@@ -59,7 +58,7 @@ pub enum Outcome {
     /// It stays, and now asks about another script.
     Moved,
     Closed,
-    Install(Vec<Order>),
+    Install(Vec<Placing>),
     Remove(Box<Leaves>),
 }
 
@@ -150,13 +149,13 @@ impl Sheet {
         Sheet::new(0, Kind::Every(Every::new(Vec::new())))
     }
 
-    /// Whether only the console may answer: files or system change.
+    /// Whether only the console may answer: others' files may change.
     pub fn is_for_console(&self) -> bool {
         match &self.kind {
-            Kind::Run(run) => run.is_warning(),
-            Kind::Every(every) => every.is_warning(),
+            Kind::Run(run) => run.is_for_console(),
+            Kind::Every(every) => every.is_for_console(),
             Kind::Remove(_) => true,
-            Kind::Asked(asked) => asked.changes_files(),
+            Kind::Asked(asked) => asked.is_for_console(),
         }
     }
 

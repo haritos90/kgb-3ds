@@ -124,7 +124,11 @@ impl Bench {
 
     /// The app on `fake`, trusting the tests' keys.
     pub fn on_console(name: &str, settings: &Settings, fake: Fake) -> Bench {
-        let sd = card(name);
+        Bench::on_card(card(name), settings, fake)
+    }
+
+    /// The console on `sd`, which holds `settings`.
+    pub fn on_card(sd: Arc<dyn Fs>, settings: &Settings, fake: Fake) -> Bench {
         sd.mkdirs(dirs::APP).unwrap();
         settings.save(sd.as_ref(), Formats::default()).unwrap();
         let fake = Arc::new(fake);

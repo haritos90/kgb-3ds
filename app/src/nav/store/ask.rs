@@ -2,7 +2,6 @@
 
 use ui::model::{Hint, Prompt, Top};
 
-use super::placing;
 use super::sheet::{Asked, Kind, Outcome, Sheet};
 use crate::app::App;
 use crate::nav::control;
@@ -16,11 +15,11 @@ impl Nav {
             self.ask = None;
         }
         let is_covered = self.ask.is_some() || self.qr.is_some() || self.is_editing() || self.is_in_reader();
-        if !is_covered && let Some(asked) = Asked::next(app.store_runs()) {
+        if !is_covered && let Some(asked) = Asked::next(app.store_runs(), |run| self.store.work.is_plain(run)) {
             let sheet = self.store.work.sheet(Kind::Asked(asked));
             self.open(Ask::Store(sheet));
         }
-        let Some(Ask::Store(sheet)) = &mut self.ask else { return };
+        let Some(Ask::Store(sheet)) = &mut self.ask else { return self.store.work.close() };
         let has_come = self.store.work.serve(app, sheet);
         sheet.fit();
         if has_come {
@@ -35,8 +34,8 @@ impl Nav {
     pub(in crate::nav) fn sheet_input(&mut self, app: &App, mut sheet: Box<Sheet>, keys: &Keys) -> Flow {
         match sheet.input(keys, self.ask_since.elapsed() < CONFIRM_GUARD) {
             Outcome::Closed => return Flow::Stay,
-            Outcome::Install(orders) => {
-                placing::install(app, orders);
+            Outcome::Install(placings) => {
+                self.store.work.install(app, placings);
                 return Flow::Stay;
             }
             Outcome::Remove(leaves) => {

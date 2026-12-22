@@ -98,3 +98,20 @@ fn a_runs_question_and_its_answer_touch_no_card_on_the_screen_thread() {
     frames_until(&mut bench, "the run's end", |bench| !bench.app.state.finished_installs().is_empty());
     disarmed(bench);
 }
+
+#[test]
+fn the_stores_own_question_touches_no_card_on_the_screen_thread() {
+    let ask = step("promptMessage", &["message", "Add the theme too?", "count", "1"]);
+    let app = with_steps(&[ask, download("theme.zip", "/theme.zip")]);
+    let (mut bench, sd) = armed("store-guarded-asks", app, &[("lantern.3dsx", b"new"), ("theme.zip", b"theme")]);
+    option(&mut bench, "Install");
+    read_sheet(&mut bench);
+    answer(&mut bench, Key::Y);
+    let is_asked = |bench: &mut Bench| asked(bench).is_some_and(|sheet| sheet.title == "The store asks");
+    frames_until(&mut bench, "the question", is_asked);
+    page(&mut bench);
+    answer(&mut bench, Key::Y);
+    frames_until(&mut bench, "the theme", |_| sd.stat("/theme.zip").is_ok());
+    frames_until(&mut bench, "the run's end", |bench| !bench.app.state.finished_installs().is_empty());
+    disarmed(bench);
+}

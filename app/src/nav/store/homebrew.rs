@@ -6,12 +6,13 @@ use server::homebrew::Release;
 use server::homebrew::standing::lists_title;
 use server::store::homebrew::{App, Apps, Narrowed, View};
 use server::store::note::Origin;
+use server::store::words::named;
 use server::store::{Counts, Filter, Section, Sort, Standing};
 use server::titles::homebrew;
 use ui::screens::STORE_LIST_ROWS;
 
 use super::Chosen;
-use super::placing::Wanted;
+use super::orders::Wanted;
 use crate::nav::RowCursor;
 use crate::nav::titles::release::latest;
 
@@ -39,17 +40,18 @@ impl Running {
         Running { title: app.plat.own_title().map(|(id, _)| id), is_program: app.plat.runs_as_homebrew() }
     }
 
-    fn is(self, release: &Release) -> bool {
+    pub fn is(self, release: &Release) -> bool {
         let is_own = |file: &String| homebrew::is_program(file) && homebrew::is_app(file);
         self.title.is_some_and(|id| lists_title(release, id)) || (self.is_program && release.files.iter().any(is_own))
     }
 }
 
-fn wanted(app: App<'_>, running: Running) -> Wanted {
+/// What a sheet needs of `app`.
+pub fn wanted(app: App<'_>, running: Running) -> Wanted {
     let App { release, standing, found } = app;
     Wanted {
         origin: Origin::Table,
-        app: release.name.clone(),
+        app: named(&release.name),
         version: release.version.clone(),
         latest: latest(release).unwrap_or_default(),
         released: release.released.clone(),
@@ -128,16 +130,15 @@ impl Homebrew {
         apps.app(*self.narrowed.shown.get(at)?)
     }
 
-    /// What a sheet needs of the app in row `at`.
-    pub fn wanted(&self, at: usize, running: Running) -> Option<Wanted> {
-        self.app(at).map(|app| wanted(app, running))
+    /// Every app of the table, whatever the view keeps.
+    fn every(&self) -> impl Iterator<Item = App<'_>> {
+        let apps = self.built.as_ref().map(|(apps, _)| apps);
+        apps.into_iter().flat_map(|apps| (0..apps.len() as u16).filter_map(|at| apps.app(at)))
     }
 
     /// Every app with a newer version, whatever the view keeps.
-    pub fn updates(&self, running: Running) -> Vec<Wanted> {
-        let apps = self.built.as_ref().map(|(apps, _)| apps);
-        let every = apps.into_iter().flat_map(|apps| (0..apps.len() as u16).filter_map(|at| apps.app(at)));
-        every.filter(|app| app.standing == Standing::Update).map(|app| wanted(app, running)).collect()
+    pub fn updates(&self) -> impl Iterator<Item = App<'_>> {
+        self.every().filter(|app| app.standing == Standing::Update)
     }
 
     pub fn narrowed(&self) -> &Narrowed {

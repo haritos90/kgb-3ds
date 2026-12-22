@@ -1,6 +1,5 @@
 //! Each question a run asks, answered yes and no.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use server::store::follow::Phase;
