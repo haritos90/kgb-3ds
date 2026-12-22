@@ -1,6 +1,7 @@
 //! The install queue against a stand-in console.
 
 mod startup;
+mod worker;
 
 use super::park::Report;
 use super::prefix::cia;

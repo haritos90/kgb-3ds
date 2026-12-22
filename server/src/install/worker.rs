@@ -1,6 +1,7 @@
 //! The queue's thread, started once work waits.
 
 use std::io;
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Instant;
 
@@ -10,12 +11,33 @@ use super::slot::{Holder, Reservation};
 use super::{Counted, Installer, Job, Opened, Origin, Warnings};
 use crate::card;
 use crate::card::dirs::{self, QUEUE};
-use crate::failure::{Fault, Result};
+use crate::failure::{Failure, Fault, Result};
 use crate::lock::{CondvarExt, LockExt};
 use crate::paths;
 use crate::period::PARKED_INSTALL_POLL;
 use crate::platform::Worker;
-use crate::state::{Active, Note, Versions};
+use crate::state::{Active, Note, Transfer, Versions};
+
+/// The queue's thread; one that panics is replaced.
+struct Standing<'a> {
+    installer: &'a Installer,
+    /// The name and row of the job being worked.
+    working: Option<(String, Arc<Transfer>)>,
+}
+
+impl Drop for Standing<'_> {
+    fn drop(&mut self) {
+        let installer = self.installer;
+        if let Some((name, transfer)) = self.working.take() {
+            let (size, took) = (transfer.total(), transfer.started().elapsed());
+            installer.record(&name, size, transfer.versions(), took, Some(&Failure::Failed.into()), None);
+        }
+        installer.has_worker.store(false, Ordering::Release);
+        if !installer.stopped.load(Ordering::Acquire) {
+            installer.wake_worker_logged();
+        }
+    }
+}
 
 impl Installer {
     /// Starts the queue's thread unless it runs.
@@ -53,8 +75,10 @@ impl Installer {
 
     /// Makes install folders and drops earlier spools once.
     pub(super) fn prepare(&self) {
+        // Cleaning that panicked once is not tried again.
+        let has_failed = self.is_prepared.is_poisoned();
         let mut is_prepared = self.is_prepared.locked();
-        if *is_prepared || self.stopped.load(Ordering::Acquire) {
+        if *is_prepared || has_failed || self.stopped.load(Ordering::Acquire) {
             return;
         }
         let mut is_ready = true;
@@ -89,9 +113,12 @@ impl Installer {
         }
     }
     fn run(&self) {
+        let mut standing = Standing { installer: self, working: None };
         self.prepare();
         while let Some((job, slot)) = self.next_job() {
+            standing.working = Some((job.name.clone(), job.active.transfer.clone()));
             self.work(job, slot);
+            standing.working = None;
         }
     }
     /// Waits for a job; none once stopped.
