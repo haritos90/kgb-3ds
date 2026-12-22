@@ -101,6 +101,7 @@ fn state_of(app: &App, check: Check) -> CheckState {
     match app.homebrew.check_state(check) {
         checks::CheckState::Running => CheckState::Checking,
         checks::CheckState::Failed(_) => CheckState::Failed,
+        _ if check == Check::Games && app.homebrew.library().has_given_up() => CheckState::Failed,
         checks::CheckState::Idle | checks::CheckState::Ok => {
             app.homebrew.last_checked(check).map_or(CheckState::Never, |_| CheckState::Current)
         }

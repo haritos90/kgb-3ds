@@ -9,7 +9,7 @@ use server::storage::{GAMES_FILE, GAMES_INDEX_FILE};
 use ui::model::{Opens, StoreCheck, StoreSection};
 
 use super::*;
-use crate::tests::{Fake, OWN, game_row, games_signer, games_site};
+use crate::tests::{Fake, OWN, SlowFs, cancel_checks, game_row, games_signer, games_site};
 
 /// Plain rows after the named ones, to scroll through.
 const FILLER: usize = 60;
@@ -336,6 +336,23 @@ fn an_index_that_cannot_be_made_says_the_check_failed() {
     settle(&mut bench);
     settle(&mut bench);
     assert_eq!(bench.app.homebrew.stamp(), tried, "it is not tried without end");
+}
+
+#[test]
+fn an_index_cancelled_each_time_says_the_check_failed() {
+    let card = SlowFs::new(crate::tests::card("store-games-cancelled"));
+    let mut bench = Bench::on_card(card.clone(), &unchecked(), Fake::new());
+    place(&bench);
+    bench.list_versioned([(DUSK, 0)], Media::Sd);
+    cancel_checks(&card, &bench.app);
+    settle(&mut bench);
+    let mut bench = games_of(opened(bench));
+    let shown = list(&mut bench);
+    assert_eq!((shown.check, shown.rows.total), (StoreCheck::Failed, 0), "nothing runs, nothing will");
+    assert_eq!(bench.app.state.shelf().share().games, server::store::CheckState::Failed, "the pages hear it too");
+    card.open_gate.watch(|| ());
+    bench.app.tick_homebrew(true, Instant::now());
+    assert_eq!(list(&mut bench).check, StoreCheck::Failed);
 }
 
 #[test]

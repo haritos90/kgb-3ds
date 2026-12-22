@@ -47,6 +47,15 @@ impl Library {
         self.is_new.swap(false, Ordering::AcqRel)
     }
 
+    fn may_try(&self) -> bool {
+        self.index_tries.load(Ordering::Acquire) < INDEX_TRIES
+    }
+
+    /// Whether the table stays without the index it needs.
+    pub fn has_given_up(&self) -> bool {
+        self.needs_index.load(Ordering::Acquire) && !self.may_try()
+    }
+
     /// Asks for an index, as a reading found none.
     pub fn want_index(&self) {
         self.needs_index.store(true, Ordering::Release);
@@ -64,8 +73,7 @@ impl App {
     /// Indexes a kept games table that has no index.
     pub(super) fn index_games(&self) {
         let (homebrew, library) = (&self.homebrew, &self.homebrew.library);
-        let may_try = library.index_tries.load(Ordering::Acquire) < INDEX_TRIES;
-        let is_waiting = library.needs_index.load(Ordering::Acquire) && may_try;
+        let is_waiting = library.needs_index.load(Ordering::Acquire) && library.may_try();
         if !is_waiting || self.state.is_writing() || homebrew.is_running.swap(true, Ordering::AcqRel) {
             return;
         }
@@ -79,7 +87,7 @@ impl App {
             let _running = running;
             let active = run::begin_row(&state, Check::Games, 1);
             let made = check::reindex(sd.as_ref(), &active.transfer).map(|games| library.follow(games, true));
-            if made.is_err() {
+            if made.is_err() && !active.transfer.is_cancelled() {
                 library.index_tries.store(INDEX_TRIES, Ordering::Release);
             }
             run::settle(&state, active, &track, made, check::failure_note);

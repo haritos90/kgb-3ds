@@ -7,8 +7,12 @@ use std::sync::{Arc, Condvar, Mutex};
 use server::lock::{CondvarExt, LockExt};
 use server::platform::{Entry, FileRead, FileWrite, Fs, Space};
 
+/// What a test does as a worker calls.
+type Watch = Box<dyn Fn() + Send + Sync>;
+
 /// A latch tests close to hold worker calls.
 pub struct Gate {
+    watch: Mutex<Option<Watch>>,
     calls: AtomicUsize,
     open: Mutex<bool>,
     wake: Condvar,
@@ -17,7 +21,12 @@ pub struct Gate {
 impl Gate {
     /// Starts open so setup runs without waiting.
     pub fn open() -> Gate {
-        Gate { calls: AtomicUsize::new(0), open: Mutex::new(true), wake: Condvar::new() }
+        Gate { watch: Mutex::default(), calls: AtomicUsize::new(0), open: Mutex::new(true), wake: Condvar::new() }
+    }
+
+    /// Runs `watch` at each call from now on.
+    pub fn watch(&self, watch: impl Fn() + Send + Sync + 'static) {
+        *self.watch.locked() = Some(Box::new(watch));
     }
 
     /// Holds future callers until `release`.
@@ -34,6 +43,9 @@ impl Gate {
     /// Counts a call and waits while closed.
     pub fn pass(&self) {
         self.calls.fetch_add(1, Ordering::AcqRel);
+        if let Some(watch) = self.watch.locked().as_ref() {
+            watch();
+        }
         let mut open = self.open.locked();
         while !*open {
             open = self.wake.wait_locked(open);

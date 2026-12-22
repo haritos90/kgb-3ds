@@ -11,10 +11,10 @@ use server::homebrew::latest::{LATEST_URL, PACKAGE_URL};
 use server::homebrew::update::PACKAGE_NAME;
 use server::period::UPDATE_CHECK_SETTLE;
 use server::signature::{Key, Keys, signature_path};
-use server::state::{Finished, JobEnd, Kind};
+use server::state::{Finished, JobEnd, Kind, Transfer};
 use sha2::{Digest, Sha256};
 
-use super::{Bench, Fake, Served, answered};
+use super::{Bench, Fake, Served, SlowFs, answered};
 
 /// The title the bench console runs as.
 pub const OWN: u64 = 0x0004_0000_0009_9D00;
@@ -148,4 +148,13 @@ pub fn restarted(bench: &Bench, site: Served) -> Bench {
     let app = crate::app::App::trusting(fake.clone(), bench.app.sd.clone(), trusted());
     let nav = crate::nav::Nav::starting(&app);
     Bench { view: crate::view::View::new(app.plat.as_ref()), app, nav, fake }
+}
+
+/// Cancels every check's row whenever `card` opens a file.
+pub fn cancel_checks(card: &SlowFs, app: &crate::app::App) {
+    let state = app.state.clone();
+    card.open_gate.watch(move || {
+        let is_check = |row: &&std::sync::Arc<Transfer>| row.job().kind == Kind::Check;
+        state.with_transfers(|list| list.iter().filter(is_check).for_each(|row| row.cancel()));
+    });
 }

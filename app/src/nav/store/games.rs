@@ -12,14 +12,13 @@ use server::games::{TitleIds, play_later};
 use server::state::Note;
 use server::storage::GAMES_FILE;
 use server::store::games::{IS_ONE_PER_GAME, Rows, View};
-use server::store::{self, Counts, Filter, Section, Sort};
+use server::store::{self, CheckState, Counts, Filter, Section, Sort};
 use server::toast::Toast;
 use ui::screens::STORE_LIST_ROWS;
 
-use super::Chosen;
 use super::reading::{Answer, Line, Source};
+use super::{Chosen, state_of};
 use crate::app::App;
-use crate::homebrew::CheckState;
 use crate::language;
 use crate::nav::RowCursor;
 use crate::nav::lane::Lane;
@@ -264,7 +263,7 @@ impl Games {
 
     /// Whether what the list holds is unknown yet.
     pub fn is_unread(&self, app: &App) -> bool {
-        let is_settled = matches!(app.homebrew.check_state(Check::Games), CheckState::Failed(_) | CheckState::Running);
+        let is_settled = matches!(state_of(app, Check::Games), CheckState::Failed | CheckState::Checking);
         match &self.shown {
             None => !self.has_failed(),
             Some(Shown { key, answer }) if answer.rows.is_empty() => {

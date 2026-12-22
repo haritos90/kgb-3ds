@@ -5,7 +5,7 @@ use server::state::Checks;
 use server::storage::{GAMES_FILE, GAMES_INDEX_FILE};
 
 use super::*;
-use crate::tests::{game_row, games_signer, games_site};
+use crate::tests::{SlowFs, cancel_checks, game_row, games_signer, games_site};
 
 const GAMES: Check = Check::Games;
 const ID: u64 = 0x0004_0000_0012_3400;
@@ -182,6 +182,26 @@ fn an_index_that_cannot_be_made_is_tried_once_and_says_why() {
     assert_eq!(next.app.homebrew.check_state(GAMES), CheckState::Failed(fault.clone()));
     let why = format!("Check game library: {}", crate::language::cause(fault));
     assert!(log(&next.app).iter().any(|line| line.starts_with(&why)), "{why}");
+}
+
+#[test]
+fn a_cancelled_index_spends_one_try_of_three() {
+    let first = Bench::on_console("games-index-cancelled", &games_only(), Fake::installed(OWN, one_game("Zorbel")));
+    first.tick();
+    first.app.update_settings(|settings| settings.has_games_check = false);
+    for (cancels, end) in [(2, JobEnd::Done), (3, JobEnd::Cancelled)] {
+        first.app.sd.remove_file(GAMES_INDEX_FILE).unwrap();
+        let card = SlowFs::new(first.app.sd.clone());
+        let app = App::trusting(Arc::new(Fake::installed(OWN, Vec::new())), card.clone(), trusted());
+        cancel_checks(&card, &app);
+        for _ in 0..cancels {
+            app.tick_homebrew(false, Instant::now());
+            assert_eq!(ends(&app), [(GAMES, JobEnd::Cancelled)]);
+        }
+        card.open_gate.watch(|| ());
+        app.tick_homebrew(false, Instant::now());
+        assert_eq!(ends(&app), [(GAMES, end)], "after {cancels} cancels");
+    }
 }
 
 #[test]
