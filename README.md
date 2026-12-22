@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/banner.png" width="512" alt="KGB: Konsole Governance Bundle"></p>
+
 # kgb-3ds — Konsole Governance Bundle for the 3DS family
 
 **KGB** (*Konsole Governance Bundle*) takes care of your Nintendo 3DS: it surveys every game, save, update, DLC and file on the console and helps to govern them all from one app, directly on-device and remotely over Wi-Fi.

@@ -3,13 +3,14 @@
 Usage:
   python3 -I -B tools/banner.py model PARTS MODEL.cgfx
   python3 -I -B tools/banner.py check BANNER.bnr MODEL.cgfx
+  python3 -I -B tools/banner.py flat PARTS PICTURE.png
 
 PARTS holds one picture per part, each the banner's size and clear outside the part. The card
 is a slab: the backdrop on its front and, turned half round, on its back, so each face reads
 the right way, and an edge round its outline. The other parts stand off both faces at heights
 of their own, thick parts as slices. Nothing is turned: the HOME Menu turns the model. `check`
 fails unless BANNER.bnr holds MODEL.cgfx and a sound, and the model is one the HOME Menu draws
-at every angle of a turn.
+at every angle of a turn. `flat` saves the card seen straight on, enlarged, for the README.
 """
 
 import math
@@ -58,6 +59,8 @@ SCREEN = (400, 240)
 QUAD_MARGIN = 1
 # Most units between two slices of a thick part.
 SLICE_STEP = 0.1
+# How many times the banner's size the README's picture is.
+FLAT_SCALE = 4
 # Where the edge's texture is read across the card's thickness.
 EDGE_BACK_U, EDGE_FRONT_U = 0.25, 0.75
 MOST_VERTICES = 256
@@ -278,11 +281,27 @@ def stands():
     return found
 
 
-def model_parts(folder):
-    """The model's three parts: opaque card faces, opaque edge, and translucent standing parts."""
+def read_parts(folder):
+    """Each part's picture, by its name."""
     pictures = {part.name: banner_art.read_png(os.path.join(folder, f"{part.name}.png")) for part in PARTS}
     sizes = {(picture.width, picture.height) for picture in pictures.values()}
     require(sizes == {(BANNER_WIDTH, BANNER_HEIGHT)}, f"parts of other sizes: {sizes}")
+    return pictures
+
+
+def flat(folder):
+    """The card seen straight on: its parts laid on it, the nearest last."""
+    pictures = read_parts(folder)
+    seen = banner_art.Picture(BANNER_WIDTH, BANNER_HEIGHT, bytearray(pictures[PLATE].pixels))
+    whole = banner_art.Cell(banner_art.Box(0, 0, BANNER_WIDTH, BANNER_HEIGHT), 0, 0)
+    for part in sorted(PARTS, key=lambda part: part.height):
+        banner_art.copy(pictures[part.name], whole, seen)
+    return banner_art.enlarged(seen, FLAT_SCALE)
+
+
+def model_parts(folder):
+    """The model's three parts: opaque card faces, opaque edge, and translucent standing parts."""
+    pictures = read_parts(folder)
     placed = stands()
     points = outline(pictures[PLATE])
     plate_vertices, plate_indices = plate_mesh(points)
@@ -323,6 +342,8 @@ def main(args):
     elif len(args) == 3 and args[0] == "check":
         with open(args[1], "rb") as file, open(args[2], "rb") as other:
             check(file.read(), other.read())
+    elif len(args) == 3 and args[0] == "flat":
+        banner_art.write_png(args[2], flat(args[1]))
     else:
         print(__doc__, file=sys.stderr)
         return 2

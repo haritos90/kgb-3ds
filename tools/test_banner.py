@@ -24,6 +24,7 @@ PARTS = os.path.join(META, "banner")
 SOUND = os.path.join(META, "banner.wav")
 SCRATCH = os.path.join(HERE, "..", "target", "banner-tool-unit")
 PICTURES = os.path.join(HERE, "..", "target", "banner-art-unit")
+README_PICTURE = os.path.join(HERE, "..", "docs", "banner.png")
 # What the HOME Menu draws over the top screen: status bar, hint bar, camera hint.
 STATUS_BAR_END, HINT_BAR_START = 19, 218
 CAMERA_HINT = (318, 194)
@@ -129,6 +130,19 @@ class Texture(unittest.TestCase):
         self.assertEqual(raw[3:6], bytes([30, 20, 10]))
         self.assertEqual(raw[6:9], bytes([60, 50, 40]))
 
+    def test_an_enlarged_picture_saves_and_reads_back(self):
+        picture = banner_art.Picture(2, 2, bytearray([200, 10, 20, 255, 0, 0, 0, 0, 1, 2, 3, 255, 9, 8, 7, 255]))
+        path = os.path.join(PICTURES, "saved.png")
+        os.makedirs(PICTURES, exist_ok=True)
+        self.addCleanup(shutil.rmtree, PICTURES, True)
+        banner_art.write_png(path, banner_art.enlarged(picture, 3))
+        saved = banner_art.read_png(path)
+        self.assertEqual((saved.width, saved.height), (6, 6))
+        for y in range(6):
+            for x in range(6):
+                at, source = saved.at(x, y), picture.at(x // 3, y // 3)
+                self.assertEqual(saved.pixels[at : at + 4], picture.pixels[source : source + 4], f"{x}, {y}")
+
     def test_clear_texels_take_a_colour_their_opaque_neighbours_have(self):
         picture = banner_art.Picture(4, 4, bytearray(4 * 4 * 4))
         picture.pixels[picture.at(1, 1) : picture.at(1, 1) + 4] = bytes([200, 10, 20, 255])
@@ -176,6 +190,26 @@ class Parts(unittest.TestCase):
                 for x in range(box.left, box.right):
                     if picture.is_opaque(x, y):
                         self.assertTrue(plate.is_opaque(x, y), f"{name} at {x}, {y}")
+
+    def test_seen_straight_on_each_texel_is_its_nearest_part(self):
+        pictures, seen = layers(), banner.flat(PARTS)
+        nearest_first = sorted(banner.PARTS, key=lambda part: part.height, reverse=True)
+        self.assertEqual((seen.width, seen.height), (banner.BANNER_WIDTH * banner.FLAT_SCALE, banner.BANNER_HEIGHT * banner.FLAT_SCALE))
+        covered = 0
+        for y in range(banner.BANNER_HEIGHT):
+            for x in range(banner.BANNER_WIDTH):
+                over = [pictures[part.name] for part in nearest_first if pictures[part.name].is_opaque(x, y)]
+                covered += len(over) > 1
+                at = seen.at(x * banner.FLAT_SCALE, y * banner.FLAT_SCALE)
+                want = over[0].pixels[over[0].at(x, y) :][:4] if over else bytes(4)
+                self.assertEqual(seen.pixels[at : at + 4], want, f"{x}, {y}")
+        self.assertGreater(covered, 0)
+
+    def test_the_readme_picture_is_the_card_seen_straight_on(self):
+        kept, seen = banner_art.read_png(README_PICTURE), banner.flat(PARTS)
+        again = "python3 -I -B tools/banner.py flat app/meta/banner docs/banner.png"
+        self.assertEqual((kept.width, kept.height), (seen.width, seen.height), again)
+        self.assertEqual(kept.pixels, seen.pixels, again)
 
     def test_the_atlas_keeps_each_part_and_shades_its_side(self):
         pictures = layers()

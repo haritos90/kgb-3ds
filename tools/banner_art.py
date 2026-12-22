@@ -125,6 +125,31 @@ def read_png(path):
     return Picture(width, height, pixels)
 
 
+def write_png(path, picture):
+    """Saves `picture` as `read_png` reads one."""
+
+    def chunk(kind, body):
+        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+
+    stride = picture.width * BYTES_PER_PIXEL
+    lines = b"".join(b"\0" + picture.pixels[at : at + stride] for at in range(0, len(picture.pixels), stride))
+    header = struct.pack(">IIBBBBB", picture.width, picture.height, PNG_DEPTH, PNG_RGBA, 0, 0, 0)
+    with open(path, "wb") as file:
+        file.write(PNG_SIGNATURE + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(lines)) + chunk(b"IEND", b""))
+
+
+def enlarged(picture, times):
+    """`picture` with each texel `times` wide and high."""
+    pixels = bytearray()
+    for y in range(picture.height):
+        line = bytearray()
+        for x in range(picture.width):
+            at = picture.at(x, y)
+            line += picture.pixels[at : at + BYTES_PER_PIXEL] * times
+        pixels += line * times
+    return Picture(picture.width * times, picture.height * times, pixels)
+
+
 def extent(picture):
     """The box around a picture's opaque texels."""
     opaque = [(x, y) for y in range(picture.height) for x in range(picture.width) if picture.is_opaque(x, y)]
