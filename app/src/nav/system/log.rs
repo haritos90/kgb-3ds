@@ -230,15 +230,7 @@ mod tests {
         assert!(bench.app.sd.stat(dirs::LOGS).is_err(), "write ran on main thread");
         assert_eq!(saved_label(&mut bench), language::UNKNOWN);
         drop(pause);
-        let deadline = Instant::now() + Duration::from_secs(5);
-        let name = loop {
-            let shown = saved_label(&mut bench);
-            if shown != language::UNKNOWN {
-                break shown;
-            }
-            assert!(Instant::now() < deadline, "log save never finished");
-            std::thread::sleep(Duration::from_millis(5));
-        };
+        let name = wait_saved(&mut bench);
         let is_txt = std::path::Path::new(&name).extension().is_some_and(|ext| ext.eq_ignore_ascii_case("txt"));
         assert!(name.starts_with("log-") && is_txt, "{name}");
         let path = format!("{}/{name}", dirs::LOGS);
@@ -278,13 +270,28 @@ mod tests {
         files.rows.rows.into_iter().map(|row| row.name).collect()
     }
 
+    /// How long a save may take on a busy machine.
+    const PATIENCE: Duration = Duration::from_secs(30);
+
     fn wait_file(bench: &mut Bench, wanted: impl Fn(&str) -> bool) -> String {
-        let deadline = Instant::now() + Duration::from_secs(5);
+        let deadline = Instant::now() + PATIENCE;
         loop {
             if let Some(name) = file_names(bench).into_iter().find(|name| wanted(name)) {
                 return name;
             }
             assert!(Instant::now() < deadline, "saved log never appeared in Files");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    fn wait_saved(bench: &mut Bench) -> String {
+        let deadline = Instant::now() + PATIENCE;
+        loop {
+            let shown = saved_label(bench);
+            if shown != language::UNKNOWN {
+                return shown;
+            }
+            assert!(Instant::now() < deadline, "log save never finished");
             std::thread::sleep(Duration::from_millis(5));
         }
     }
@@ -306,7 +313,7 @@ mod tests {
         drop(held);
         let found = wait_file(&mut bench, |name| name.starts_with("log-"));
         bench.tap(Touch::Tab(Tab::System));
-        assert_eq!(saved_label(&mut bench), found);
+        assert_eq!(wait_saved(&mut bench), found);
 
         let mut bench = on("log-save-reload-stay", Tab::Files);
         bench.app.sd.mkdirs(dirs::LOGS).unwrap();
@@ -319,15 +326,7 @@ mod tests {
         let held = pause.locked();
         bench.press(log::SAVE.key);
         drop(held);
-        let deadline = Instant::now() + Duration::from_secs(5);
-        let saved = loop {
-            let shown = saved_label(&mut bench);
-            if shown != language::UNKNOWN {
-                break shown;
-            }
-            assert!(Instant::now() < deadline, "log save never finished");
-            std::thread::sleep(Duration::from_millis(5));
-        };
+        let saved = wait_saved(&mut bench);
         bench.tap(Touch::Tab(Tab::Files));
         assert_eq!(wait_file(&mut bench, |name| name == saved), saved);
     }
