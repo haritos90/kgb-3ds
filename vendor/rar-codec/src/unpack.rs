@@ -554,6 +554,11 @@ impl Unpacker {
         }
 
         let start = self.len + block_start;
+        // Differs from the published 0.1.11, where the list grows with the
+        // packed data. No packer leaves near as many waiting.
+        if self.filters.len() >= crate::MAX_PENDING_FILTERS {
+            return Err(Error::Malformed("too many pending filters"));
+        }
         self.filters.push(FilterInfo {
             ftype,
             block_start: start,

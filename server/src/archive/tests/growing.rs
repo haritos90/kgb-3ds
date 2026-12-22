@@ -28,15 +28,11 @@ impl Bits {
     }
 }
 
-/// One block: an `A`, then a match that is repeated.
-fn stream(repeats: usize) -> Vec<u8> {
-    // Codes for `A`, a repeat, a match and distance one.
-    let mut lengths = [0u8; 306 + 64 + 16 + 44];
-    (lengths[65], lengths[257], lengths[305], lengths[306]) = (2, 1, 2, 1);
-    let mut bits = Bits::default();
+/// The code tables of both formats, by their codes' lengths.
+fn put_lengths(bits: &mut Bits, lengths: &[u8]) {
     // Their code: 0, 1, 2, and 19 for many zeros.
     (0..20).for_each(|symbol| bits.put(if matches!(symbol, 0..=2 | 19) { 2 } else { 0 }, 4));
-    let mut left = &lengths[..];
+    let mut left = lengths;
     while let [next, rest @ ..] = left {
         let zeros = left.iter().take_while(|length| **length == 0).count().min(138);
         if let Some(more) = u32::try_from(zeros).unwrap().checked_sub(11) {
@@ -48,14 +44,28 @@ fn stream(repeats: usize) -> Vec<u8> {
             left = rest;
         }
     }
+}
+
+/// The only block of a RAR5 file.
+fn block(bits: &Bits) -> Vec<u8> {
+    let [low, middle, high, _] = u32::try_from(bits.bytes.len()).unwrap().to_le_bytes();
+    let flags = 0xD0 | u8::try_from((bits.count - 1) % 8).unwrap();
+    [&[flags, 0x5A ^ flags ^ low ^ middle ^ high, low, middle, high], &bits.bytes[..]].concat()
+}
+
+/// An `A`, then a match that is repeated.
+fn stream(repeats: usize) -> Vec<u8> {
+    // Codes for `A`, a repeat, a match and distance one.
+    let mut lengths = [0u8; 306 + 64 + 16 + 44];
+    (lengths[65], lengths[257], lengths[305], lengths[306]) = (2, 1, 2, 1);
+    let mut bits = Bits::default();
+    put_lengths(&mut bits, &lengths);
     bits.put(0b10, 2);
     bits.put(0b11, 2);
     bits.put(0x1FF, 9);
     // Distance one, then the repeats: one zero bit each.
     (0..=repeats).for_each(|_| bits.put(0, 1));
-    let [low, middle, high, _] = u32::try_from(bits.bytes.len()).unwrap().to_le_bytes();
-    let flags = 0xD0 | u8::try_from((bits.count - 1) % 8).unwrap();
-    [&[flags, 0x5A ^ flags ^ low ^ middle ^ high, low, middle, high], &bits.bytes[..]].concat()
+    block(&bits)
 }
 
 fn number(mut value: usize) -> Vec<u8> {
@@ -75,28 +85,31 @@ fn header(fields: &[usize], tail: &[u8]) -> Vec<u8> {
     [&rar_codec::crc32(&region).to_le_bytes()[..], &region].concat()
 }
 
-/// One file that says it holds `stated` bytes.
-fn archive(repeats: usize, stated: usize, flags: u64) -> Vec<u8> {
-    let packed = stream(repeats);
+/// One file, packed as `packed`, that states `stated` bytes.
+fn rar5(packed: &[u8], stated: usize, flags: u64) -> Vec<u8> {
     // The fastest method, and a dictionary of 128 KiB.
     let file = [2, 2, packed.len(), usize::try_from(flags).unwrap(), stated, 0, 1 << 7, 0, 1];
     let start = b"Rar!\x1a\x07\x01\x00".to_vec();
-    [start, header(&[1, 0, 0], b""), header(&file, b"a"), packed, header(&[5, 0, 0], b"")].concat()
+    [start, header(&[1, 0, 0], b""), header(&file, b"a"), packed.to_vec(), header(&[5, 0, 0], b"")].concat()
+}
+
+/// Why the first file of `bytes` cannot be unpacked.
+fn failure(bytes: &[u8]) -> Error {
+    let opened = Archive::open(bytes).unwrap();
+    opened.extract(&opened.entries()[0]).unwrap_err()
 }
 
 #[test]
 fn a_rar_stops_at_the_size_it_states() {
     let whole = 1 + 3 * REPEAT_BYTES;
-    let (root, fs, state) = card("rar-states", "pack.rar", &archive(2, whole, 0));
+    let (root, fs, state) = card("rar-states", "pack.rar", &rar5(&stream(2), whole, 0));
     extract(&fs, &state, "/pack.rar", Unpack::default(), Reach::Anywhere);
     assert_eq!(std::fs::read(root.join("pack/a")).unwrap(), vec![b'A'; whole], "{}", last(&state));
     // Two kilobytes that would make 64 MB; one byte more.
     for (test, repeats, stated) in [("rar-grows", 16_000, 1), ("rar-one-more", 2, whole - 1)] {
-        let bytes = archive(repeats, stated, 0);
+        let bytes = rar5(&stream(repeats), stated, 0);
         assert!(bytes.len() < 2200, "{}", bytes.len());
-        let opened = Archive::open(&bytes).unwrap();
-        let grown = opened.extract(&opened.entries()[0]);
-        assert_eq!(grown, Err(Error::Malformed("output exceeds declared size")), "{test}");
+        assert_eq!(failure(&bytes), Error::Malformed("output exceeds declared size"), "{test}");
         let (root, fs, state) = card(test, "pack.rar", &bytes);
         extract(&fs, &state, "/pack.rar", Unpack::default(), Reach::Anywhere);
         assert!(last(&state).contains("damaged archive"), "{}", last(&state));
@@ -106,7 +119,7 @@ fn a_rar_stops_at_the_size_it_states() {
 
 #[test]
 fn a_rar_that_states_no_size_is_refused() {
-    let (root, fs, state) = card("rar-unsized", "pack.rar", &archive(16_000, 1, SIZE_UNKNOWN));
+    let (root, fs, state) = card("rar-unsized", "pack.rar", &rar5(&stream(16_000), 1, SIZE_UNKNOWN));
     assert_eq!(Failure::of_io(&inspect(&fs, "/pack.rar").unwrap_err()), Failure::ArchiveUnsupported);
     extract(&fs, &state, "/pack.rar", Unpack::default(), Reach::Anywhere);
     assert!(last(&state).contains("unsupported compression"), "{}", last(&state));
@@ -130,10 +143,6 @@ fn rar4(packed: &[u8]) -> Vec<u8> {
 fn a_text_model_that_no_console_holds_is_refused() {
     // The packed bytes name the size, one less, in MiB.
     let of = |megabytes: u8| rar4(&[&[0xA1, megabytes - 1][..], &[0; 12]].concat());
-    let failure = |bytes: &[u8]| {
-        let opened = Archive::open(bytes).unwrap();
-        opened.extract(&opened.entries()[0]).unwrap_err()
-    };
     assert_eq!((of(128).len(), failure(&of(128))), (74, Error::Unsupported("text model beyond 32 MiB")));
     assert_eq!(failure(&of(33)), Error::Unsupported("text model beyond 32 MiB"));
     // One that fits is built, and its byte is wrong.
@@ -142,4 +151,46 @@ fn a_text_model_that_no_console_holds_is_refused() {
     extract(&fs, &state, "/pack.rar", Unpack::default(), Reach::Anywhere);
     assert!(last(&state).contains("unsupported compression"), "{}", last(&state));
     assert!(!root.join("pack/a").exists());
+}
+
+/// A RAR5 with `count` filters for bytes that never come.
+fn filters5(count: usize) -> Vec<u8> {
+    let mut lengths = [0u8; 306 + 64 + 16 + 44];
+    (lengths[65], lengths[256], lengths[306]) = (1, 1, 1);
+    let mut bits = Bits::default();
+    put_lengths(&mut bits, &lengths);
+    for _ in 0..count {
+        // The filter's code, its start, four bytes, its kind.
+        [(1, 1), (0, 10), (4, 10), (1, 3)].iter().for_each(|(value, width)| bits.put(*value, *width));
+    }
+    rar5(&block(&bits), 1, 0)
+}
+
+/// The same as a RAR4.
+fn filters4(count: usize) -> Vec<u8> {
+    let mut lengths = [0u8; 299 + 60 + 17 + 28];
+    (lengths[65], lengths[257]) = (1, 1);
+    let mut bits = Bits::default();
+    bits.put(0, 2);
+    put_lengths(&mut bits, &lengths);
+    // The first brings its length and a program, 26 bits.
+    [(1, 1), (0x23, 8), (0, 6), (1, 6), (1, 6), (0, 14)].iter().for_each(|(value, width)| bits.put(*value, *width));
+    // The others are like it: their code, flags and start.
+    (1..count).for_each(|_| bits.put(1 << 16, 17));
+    rar4(&bits.bytes)
+}
+
+#[test]
+fn a_rar_leaves_only_so_many_filters_waiting() {
+    let full = Error::Malformed("too many pending filters");
+    // As many as may wait fail later, without output.
+    assert_eq!(failure(&filters5(8192)), Error::Malformed("unpacked size mismatch"));
+    assert_eq!(failure(&filters4(8192)), Error::Unsupported("RAR VM program filter"));
+    for (test, bytes) in [("rar5-filters", filters5(8193)), ("rar4-filters", filters4(8193))] {
+        assert_eq!(failure(&bytes), full, "{test}");
+        let (root, fs, state) = card(test, "pack.rar", &bytes);
+        extract(&fs, &state, "/pack.rar", Unpack::default(), Reach::Anywhere);
+        assert!(last(&state).contains("damaged archive"), "{}", last(&state));
+        assert!(!root.join("pack/a").exists(), "{test}");
+    }
 }

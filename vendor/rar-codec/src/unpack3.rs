@@ -1073,6 +1073,11 @@ impl Unpacker3 {
             return Err(Error::Malformed("truncated filter data"));
         }
 
+        // Differs from the published 0.1.11, where the list grows with the
+        // packed data. No packer leaves near as many waiting.
+        if self.filters.stack.len() >= crate::MAX_PENDING_FILTERS {
+            return Err(Error::Malformed("too many pending filters"));
+        }
         self.filters.stack.push(Filter {
             prog: prog_idx,
             initialregisters: registers,

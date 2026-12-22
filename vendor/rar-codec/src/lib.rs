@@ -82,6 +82,9 @@ extern crate std;
 
 extern crate alloc;
 
+/// Filters that may wait for their output at once. Not in the published 0.1.11.
+const MAX_PENDING_FILTERS: usize = 8192;
+
 mod bitreader;
 mod crc32;
 mod error;
