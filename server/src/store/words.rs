@@ -68,6 +68,8 @@ impl Shape {
     pub fn cut(self, raw: &str, most: usize) -> String {
         let mut text = self.clean(raw);
         text.truncate(text.floor_char_boundary(most));
+        // Else a second pass would shorten it again.
+        text.truncate(text.trim_end().len());
         text
     }
 }
@@ -112,5 +114,19 @@ mod tests {
             assert_eq!((shape.cut("éé", 3), shape.cut("日日", 5)), ("é".into(), "日".into()));
         }
         assert_eq!(named(&"a".repeat(MOST_NAME_BYTES + 1)).len(), MOST_NAME_BYTES);
+    }
+
+    #[test]
+    fn filtering_a_filtered_text_changes_nothing() {
+        // A name or a version, and an app's notes.
+        for (shape, most) in [(Shape::Line, MOST_NAME_BYTES), (Shape::Lines, 64 * 1024)] {
+            for part in ["", " ", "  ", "\u{3000}", "\t", "\n", "\n  ", "\u{202e} ", "é ", "\u{200d} "] {
+                for before in most - 6..=most + 1 {
+                    let once = shape.cut(&format!(" {}{part}end ", "a".repeat(before)), most);
+                    let is_same = shape.cut(&once, most) == once && shape.read(&once, most).as_ref() == Some(&once);
+                    assert!(is_same && once.len() <= most, "{shape:?} {part:?} {before}");
+                }
+            }
+        }
     }
 }

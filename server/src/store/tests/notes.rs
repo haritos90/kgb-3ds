@@ -128,3 +128,14 @@ fn a_noted_title_the_system_needs_is_never_offered() {
         Removal::listed(rig.fs.as_ref(), rig.system.as_ref(), &Noted::default(), "Sample", &[], &[menu, module, game]);
     assert_eq!(row.unwrap().titles, [game]);
 }
+
+#[test]
+fn a_version_is_noted_as_it_is_shown() {
+    let rig = rig("note-version");
+    let shown = words::named(&format!("{} beta", "1".repeat(words::MOST_NAME_BYTES - 1)));
+    let steps =
+        [("mkdir", &["directory", "/a"][..]), ("downloadFile", &["file", "https://example.com/a", "output", "/a/b"])];
+    rig.serve("/a", b"a");
+    rig.end(&rig.start(Order { version: shown.clone(), ..order("Sample", "a", &steps) })).unwrap();
+    assert_eq!(rig.store.noted().unwrap().installed[0].version, shown);
+}
