@@ -2,12 +2,12 @@
 
 use std::time::Duration;
 
-use server::state::{Ask as Watching, Watch};
+use server::state::{Ask as Watching, PageKey, Watch};
 use ui::model::BottomScreen;
 use ui::screens::{Finger, Press, hit};
 
 use super::*;
-use crate::nav::LoneKeys;
+use crate::nav::{Filtered, LoneKeys};
 use crate::period::KEY_HOLD_AFTER;
 use crate::remote::{Console, Inputs, Read};
 
@@ -37,10 +37,30 @@ impl Hands {
         let console = Console { keys, finger: Finger::Up, stick: 0 };
         let mut joined = self.inputs.join(console, &bench.app.state, self.now, bench.nav.takes_presses());
         let Read { mut down, up, mut repeat, held } = joined.keys;
-        let filtered = self.lone.filter(&mut down, &mut repeat, (held, joined.own), up, self.now);
+        let filtered = if bench.nav.takes_presses() {
+            self.lone.forget();
+            Filtered { is_chord: false, pad_edge: down }
+        } else {
+            self.lone.filter(&mut down, &mut repeat, (held, joined.own), up, self.now)
+        };
         let touch = joined.touch(&mut self.press, Some(&bench.screens().1), self.now);
         let keys = Keys::new(down, repeat, filtered.pad_edge, (held, joined.stick), touch);
         bench.keys(&keys.with_chord(filtered.is_chord).by(joined.source));
+    }
+
+    /// The console's `key` pressed and let go.
+    fn tap(&mut self, bench: &mut Bench, key: Buttons) {
+        self.pass(bench, FRAME, (key, key, NONE));
+        self.pass(bench, FRAME, (NONE, NONE, key));
+    }
+
+    /// The page presses every button and lets none go.
+    fn page_holds_all(&mut self, bench: &mut Bench) {
+        let lines: Vec<String> =
+            (1..).zip(PageKey::ALL).map(|(seq, key)| format!("{seq} d {} 0", key.word())).collect();
+        self.page(bench, &lines.join("\n"));
+        self.pass(bench, FRAME, (NONE, NONE, NONE));
+        assert!(self.inputs.holds());
     }
 
     /// `lines` from the page's browser, read in the next pass.
@@ -88,28 +108,82 @@ fn a_page_finger_takes_no_ride_on_the_consoles_press() {
     assert!(!refused(&bench), "nor stops the console's press");
 }
 
-#[test]
-fn a_key_a_page_holds_spoils_no_press_of_the_console() {
-    let mut bench = listed("page-holds-key");
+/// Files in `/deep`, the cursor on `a.txt` of two.
+fn deep(name: &str) -> Bench {
+    let mut bench = listed(name);
     bench.app.sd.mkdirs("/deep").unwrap();
     for name in ["/deep/a.txt", "/deep/b.txt"] {
         bench.app.sd.write_all(name, b"words").unwrap();
     }
     bench.nav.files.show("/deep/a.txt");
     assert!((0..100).any(|_| at_cursor(&mut bench) == "a.txt"), "listed");
+    bench
+}
+
+#[test]
+fn a_key_a_page_holds_spoils_no_press_of_the_console() {
+    let mut bench = deep("page-holds-key");
     let mut hands = Hands::new(&bench);
     hands.page(&bench, "1 d L 0");
     hands.pass(&mut bench, FRAME, (NONE, NONE, NONE));
-    let mut tap = |bench: &mut Bench, key: Buttons| {
-        hands.pass(bench, FRAME, (key, key, NONE));
-        hands.pass(bench, FRAME, (NONE, NONE, key));
-        assert!(hands.inputs.holds(), "the page still holds L");
-    };
-    tap(&mut bench, Buttons::DPAD_DOWN);
+    hands.tap(&mut bench, Buttons::DPAD_DOWN);
     assert_eq!(at_cursor(&mut bench), "b.txt", "the D-pad steps");
-    tap(&mut bench, Buttons::B);
+    hands.tap(&mut bench, Buttons::B);
     pump(&mut bench);
     assert_eq!(at_cursor(&mut bench), "deep", "B goes up");
-    tap(&mut bench, Buttons::R);
+    hands.tap(&mut bench, Buttons::R);
     assert_eq!(bench.screens().1.tab, Tab::Music, "R turns the tab and opens no search");
+    assert!(hands.inputs.holds(), "the page still holds L");
+}
+
+#[test]
+fn a_page_that_holds_every_button_takes_none_from_the_console() {
+    let mut bench = deep("page-holds-all");
+    let mut hands = Hands::new(&bench);
+    hands.page_holds_all(&mut bench);
+    let before = at_cursor(&mut bench);
+    hands.tap(&mut bench, Buttons::DPAD_DOWN);
+    assert_ne!(at_cursor(&mut bench), before, "the D-pad steps");
+    hands.tap(&mut bench, Buttons::B);
+    pump(&mut bench);
+    assert_eq!(at_cursor(&mut bench), "deep", "B goes up");
+    hands.tap(&mut bench, Buttons::L);
+    assert_eq!(bench.screens().1.tab, Tab::Titles, "L turns the tab");
+    assert!(hands.inputs.holds() && !refused(&bench), "the page still holds them");
+}
+
+#[test]
+fn a_page_that_holds_every_button_leaves_a_key_sequence_to_the_console() {
+    let mut bench = on("page-holds-sequence", Tab::Activity);
+    let mut hands = Hands::new(&bench);
+    hands.page_holds_all(&mut bench);
+    let change = Change::SaveEdit { path: format!("/:ctrnand/title/{NOTE}"), is_replacing: false };
+    let Gate::Shut(unlock) = Gate::of(&bench.app, change) else { panic!("a locked save asks for keys") };
+    bench.nav.ask = Some(Ask::Unlock(unlock));
+    let keys = shown_keys(&mut bench).expect("keys to press").keys;
+    for (done, key) in keys.iter().enumerate() {
+        assert_eq!(shown_keys(&mut bench).map(|shown| shown.done), Some(done), "{key:?}");
+        hands.tap(&mut bench, Buttons::from(*key));
+    }
+    assert!(bench.nav.ask.is_none(), "every key counted once");
+}
+
+#[test]
+fn a_page_that_holds_every_button_leaves_the_pin_pad_to_the_console() {
+    let mut bench = on("page-holds-pad", Tab::Activity);
+    let mut hands = Hands::new(&bench);
+    hands.page_holds_all(&mut bench);
+    let change = Change::NewFolder { path: "/:ctrnand/new".into() };
+    let Gate::Shut(unlock) = Gate::of(&bench.app, change) else { panic!("a locked change asks for the PIN") };
+    bench.nav.ask = Some(Ask::Unlock(unlock));
+    let typed = |bench: &mut Bench| match bench.screens().1.body {
+        Bottom::Unlock(ui::model::Unlock::Pin(pad)) => pad.typed.len(),
+        _ => panic!("not the PIN pad"),
+    };
+    for count in 1..=2 {
+        hands.tap(&mut bench, Buttons::A);
+        assert_eq!(typed(&mut bench), count, "A types the lit digit");
+    }
+    hands.tap(&mut bench, Buttons::B);
+    assert!(bench.nav.ask.is_none(), "B cancels");
 }

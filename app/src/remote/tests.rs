@@ -85,7 +85,7 @@ fn a_tap_or_a_touch_takes_two_passes_and_moves_end_where_the_finger_is() {
 }
 
 #[test]
-fn keys_join_as_one_persons_and_the_console_goes_first() {
+fn keys_join_and_the_consoles_own_always_count() {
     let (state, mut inputs, now) = (watched(), Inputs::default(), Instant::now());
     state.press(1, "1 d A 0", now).unwrap();
     let both = inputs.join(console(Buttons::DPAD_DOWN, NONE), &state, now, false);
@@ -93,9 +93,14 @@ fn keys_join_as_one_persons_and_the_console_goes_first() {
     let page = inputs.join(console(NONE, Buttons::DPAD_DOWN), &state, now, false);
     assert_eq!((page.keys.down, page.keys.held), (Buttons::A, Buttons::A | Buttons::DPAD_DOWN));
     let again = inputs.join(console(Buttons::A, Buttons::DPAD_DOWN), &state, now, false);
-    assert!(!again.keys.down.contains(Buttons::A), "held already, by the page");
+    assert!(again.keys.down.contains(Buttons::A), "pressed anew, though the page holds it");
+    let released = Console { keys: Read { up: Buttons::A, ..Read::default() }, ..STILL };
+    let let_go = inputs.join(released, &state, now, false);
+    assert!(let_go.keys.up.contains(Buttons::A) && let_go.keys.held.contains(Buttons::A), "the page still holds it");
+    let held = inputs.join(console(NONE, Buttons::A), &state, now + PAGE_REPEAT_DELAY, false);
+    assert!(held.keys.repeat.is_empty(), "no page repeats a key the console holds");
     state.press(1, "2 u A 0", now).unwrap();
-    let let_go = inputs.join(console(NONE, Buttons::A), &state, now, false);
+    let let_go = inputs.join(console(NONE, Buttons::A), &state, now + PAGE_REPEAT_DELAY, false);
     assert!(let_go.keys.up.is_empty() && let_go.keys.held.contains(Buttons::A), "the console still holds it");
 }
 

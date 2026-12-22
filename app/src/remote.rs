@@ -71,11 +71,15 @@ impl Read {
     }
 }
 
-/// The console's keys and a page's, as one person's.
+/// Both sides' keys; one the console holds is its own.
 pub fn merge(console: Read, page: Read) -> Read {
-    let held = console.held | page.held;
-    let down = (console.down - (page.held - page.down)) | (page.down - console.held);
-    Read { down, up: (console.up | page.up) - held, repeat: console.repeat | page.repeat, held }
+    let join = |own: Buttons, pages: Buttons| own | (pages - console.held);
+    Read {
+        down: join(console.down, page.down),
+        up: join(console.up, page.up),
+        repeat: join(console.repeat, page.repeat),
+        held: console.held | page.held,
+    }
 }
 
 /// A page's input in one pass.
