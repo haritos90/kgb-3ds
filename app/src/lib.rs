@@ -19,6 +19,7 @@ pub mod period;
 pub mod platform;
 pub mod remote;
 pub mod screen;
+pub mod starting;
 pub mod takeover;
 #[cfg(test)]
 mod tests;

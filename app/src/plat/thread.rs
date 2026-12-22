@@ -2,22 +2,19 @@
 
 use std::ffi::{c_int, c_void};
 use std::mem::MaybeUninit;
-use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::panic::catch_unwind;
 
-pub type Job = Box<dyn FnOnce() + Send>;
+use crate::starting;
+pub use crate::starting::Job;
 
-extern "C" fn entry(raw: *mut c_void) -> *mut c_void {
-    if !raw.is_null() {
-        let raw = raw.cast::<Job>();
-        // SAFETY: `spawn` boxed `raw` for this thread.
-        let job = unsafe { Box::from_raw(raw) };
-        let _ = catch_unwind(AssertUnwindSafe(*job));
-    }
+/// Its argument is the job's number, not an address.
+extern "C" fn entry(number: *mut c_void) -> *mut c_void {
+    let _ = catch_unwind(|| starting::run(number.addr()));
     std::ptr::null_mut()
 }
 
 /// Asks the system for a detached thread that runs `entry`.
-fn create(core: c_int, priority: c_int, stack: usize, arg: *mut c_void) -> bool {
+fn create(core: c_int, priority: c_int, stack: usize, number: usize) -> bool {
     let mut attribute = MaybeUninit::<libc::pthread_attr_t>::uninit();
     let attribute = attribute.as_mut_ptr();
     let parameter = libc::sched_param { sched_priority: priority };
@@ -30,8 +27,9 @@ fn create(core: c_int, priority: c_int, stack: usize, arg: *mut c_void) -> bool 
     unsafe { libc::pthread_attr_setschedparam(attribute, &raw const parameter) };
     // SAFETY: that set and a plain core number.
     unsafe { libc::pthread_attr_setprocessorid_np(attribute, core) };
-    // SAFETY: `thread`, `attribute` and `arg` are live.
-    let code = unsafe { libc::pthread_create(&raw mut thread, attribute, entry, arg) };
+    let number = std::ptr::without_provenance_mut(number);
+    // SAFETY: `thread` and `attribute` are live; `entry` only reads `number`.
+    let code = unsafe { libc::pthread_create(&raw mut thread, attribute, entry, number) };
     // SAFETY: ends the set `pthread_attr_init` made.
     unsafe { libc::pthread_attr_destroy(attribute) };
     if code == 0 {
@@ -43,11 +41,5 @@ fn create(core: c_int, priority: c_int, stack: usize, arg: *mut c_void) -> bool 
 
 /// Runs `job` on a new thread, or hands it back.
 pub fn spawn(core: c_int, priority: c_int, stack: usize, job: Job) -> Result<(), Job> {
-    let raw = Box::into_raw(Box::new(job));
-    if create(core, priority, stack, raw.cast()) {
-        return Ok(());
-    }
-    // SAFETY: `pthread_create` failed; no thread took `raw`.
-    let job = unsafe { Box::from_raw(raw) };
-    Err(*job)
+    starting::start(job, |number| create(core, priority, stack, number))
 }

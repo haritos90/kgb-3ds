@@ -12,6 +12,7 @@ mod slow_fs;
 mod sound;
 mod spy;
 mod table;
+mod threads;
 mod titles;
 mod updates;
 

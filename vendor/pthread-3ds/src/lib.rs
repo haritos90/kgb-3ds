@@ -6,5 +6,6 @@ mod condvar;
 mod misc;
 mod mutex;
 mod rwlock;
+mod table;
 mod thread;
 mod thread_keys;

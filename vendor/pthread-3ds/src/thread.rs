@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use std::ptr;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use crate::table::{self, PThread};
 use crate::thread_keys;
 
 pub mod attr;
@@ -17,7 +18,7 @@ const MAIN_THREAD_ID: libc::pthread_t = 0;
 static NEXT_ID: AtomicUsize = AtomicUsize::new(1);
 
 // This is a spin-lock RwLock which yields the thread every loop.
-static THREADS: RwLock<BTreeMap<libc::pthread_t, PThread>, spin::Yield> =
+static THREADS: RwLock<BTreeMap<libc::pthread_t, Thread>, spin::Yield> =
     RwLock::new(BTreeMap::new());
 
 // Initialize to zero (main thread ID) since the main thread will have the
@@ -25,14 +26,8 @@ static THREADS: RwLock<BTreeMap<libc::pthread_t, PThread>, spin::Yield> =
 #[thread_local]
 static mut THREAD_ID: libc::pthread_t = MAIN_THREAD_ID;
 
-#[derive(Copy, Clone)]
-struct PThread {
-    thread: ShareablePtr<ctru_sys::Thread_tag>,
-    os_thread_id: u32,
-    is_detached: bool,
-    is_finished: bool,
-    result: ShareablePtr<libc::c_void>,
-}
+// Differs from the published 5d9e47a, which has the struct itself here.
+type Thread = PThread<ShareablePtr<ctru_sys::Thread_tag>, ShareablePtr<libc::c_void>>;
 
 /// Pointers are not Send or Sync, though it's really just a lint. This struct
 /// lets us ignore that "lint".
@@ -45,6 +40,11 @@ impl<T> Copy for ShareablePtr<T> {}
 impl<T> Clone for ShareablePtr<T> {
     fn clone(&self) -> Self {
         *self
+    }
+}
+impl<T> Default for ShareablePtr<T> {
+    fn default() -> Self {
+        Self(ptr::null_mut())
     }
 }
 
@@ -78,24 +78,17 @@ pub unsafe extern "C" fn pthread_create(
 
         let result = entrypoint(value);
 
+        // Differs from the published 5d9e47a, which ran these under the lock
+        // below, and not at all for a thread it did not find in the map.
+        thread_keys::run_local_destructors();
+
         // Update the threads map with the result, and remove this thread if
         // it's detached.
         // We hold the lock the whole time so there isn't a race condition.
         // (ex. we copy out the thread data, pthread_detach is called, we
         // check is_detached and it's still false, so thread is never
         // removed from the map)
-        let mut thread_map = THREADS.write();
-        if let Some(pthread) = thread_map.get_mut(&thread_id) {
-            pthread.is_finished = true;
-            pthread.result.0 = result;
-
-            thread_keys::run_local_destructors();
-
-            if pthread.is_detached {
-                // libctru will call threadFree once this thread dies
-                thread_map.remove(&thread_id);
-            }
-        }
+        table::finished(&mut THREADS.write(), thread_id, ShareablePtr(result));
     })));
 
     let thread = ctru_sys::threadCreate(
@@ -118,23 +111,13 @@ pub unsafe extern "C" fn pthread_create(
     // Get the OS thread ID
     let os_handle = ctru_sys::threadGetHandle(thread);
     let mut os_thread_id = 0;
-    let result = ctru_sys::svcGetThreadId(&mut os_thread_id, os_handle);
-    if ctru_sys::R_FAILED(result) {
-        // TODO: improve error handling? Different codes?
-        return libc::EPERM;
-    }
+    // Differs from the published 5d9e47a, which answered EPERM when this
+    // failed. It does for a thread that has finished by now: that one started
+    // well, and nobody asks for its ID, since it is entered as finished.
+    let _ = ctru_sys::svcGetThreadId(&mut os_thread_id, os_handle);
 
-    // Insert the thread into our map
-    THREADS.write().insert(
-        thread_id,
-        PThread {
-            thread: ShareablePtr(thread),
-            os_thread_id,
-            is_detached: false,
-            is_finished: false,
-            result: ShareablePtr(ptr::null_mut()),
-        },
-    );
+    // Insert the thread into our map, or complete what it entered at its end
+    table::started(&mut THREADS.write(), thread_id, ShareablePtr(thread), os_thread_id);
 
     *native = thread_id;
 

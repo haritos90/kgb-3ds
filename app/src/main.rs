@@ -22,6 +22,7 @@ mod platform;
 mod remote;
 mod run;
 mod screen;
+mod starting;
 mod takeover;
 mod toast;
 mod trial;
