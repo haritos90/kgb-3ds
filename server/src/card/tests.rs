@@ -141,6 +141,48 @@ fn respell_notes_a_bounded_stepping_stone_before_its_first_rename() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+#[test]
+fn a_kept_file_is_read_after_a_save_stopped_between_its_renames() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/card-read-kept");
+    let _ = std::fs::remove_dir_all(&root);
+    let fs = HostFs::new(&root).unwrap();
+    let missing = |fs: &HostFs| read_kept(fs, "/kept", 8).unwrap_err().kind() == io::ErrorKind::NotFound;
+    assert!(missing(&fs));
+    write_whole(&fs, "/kept", b"old").unwrap();
+    write_part(&fs, "/kept", &[b"new"]).unwrap();
+    fs.rename("/kept", &aside_path("/kept")).unwrap();
+    assert_eq!(read_kept(&fs, "/kept", 8).unwrap(), b"old");
+    assert!(metadata(&fs, &aside_path("/kept")).unwrap().is_none());
+
+    // Removed with what an earlier save left aside.
+    write_whole(&fs, &aside_path("/kept"), b"older").unwrap();
+    remove_kept(&fs, "/kept").unwrap();
+    assert!(missing(&fs));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn nothing_is_put_back_while_a_save_renames() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/card-swap-alone");
+    let _ = std::fs::remove_dir_all(&root);
+    let renames = Arc::new(Mutex::new(Vec::new()));
+    let seen = renames.clone();
+    let snag = Snag {
+        inner: HostFs::new(&root).unwrap(),
+        state: State::new(Settings::default()),
+        at: Box::new(move |op| {
+            if matches!(op, Op::Rename(..)) {
+                seen.locked().push(SWAPPING.try_lock().is_err());
+            }
+            None
+        }),
+    };
+    write_whole(&snag, "/kept", b"old").unwrap();
+    write_whole(&snag, "/kept", b"new").unwrap();
+    assert_eq!(*renames.locked(), [true; 3]);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 struct RaceMkdirFs {
     inner: HostFs,
     makes_file: bool,

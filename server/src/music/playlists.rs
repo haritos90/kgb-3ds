@@ -340,7 +340,7 @@ impl Playlists {
         if self.is_loaded.load(Ordering::Acquire) {
             return;
         }
-        let loaded = match card::read_capped(fs, PLAYLISTS_FILE, self.max_bytes as u64) {
+        let loaded = match card::read_kept(fs, PLAYLISTS_FILE, self.max_bytes as u64) {
             Ok(bytes) => decode(&bytes).map_or(Loaded::Rebuild, Loaded::List),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Loaded::Missing,
             Err(error) if matches!(error.kind(), io::ErrorKind::FileTooLarge | io::ErrorKind::InvalidData) => {

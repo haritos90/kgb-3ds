@@ -4,11 +4,13 @@ pub mod former;
 
 use std::io;
 use std::iter;
+use std::sync::Mutex;
 
 use sha2::{Digest, Sha256};
 
 use crate::bytes;
 use crate::failure::{Failure, Fault, Result};
+use crate::lock::LockExt;
 use crate::paths;
 use crate::platform::{Entry, FileRead, Fs};
 
@@ -36,6 +38,9 @@ macro_rules! app_path {
     };
 }
 pub(crate) use app_path;
+
+/// Held while a file makes way for its successor.
+static SWAPPING: Mutex<()> = Mutex::new(());
 
 /// Folders on the card.
 pub mod dirs {
@@ -262,10 +267,12 @@ pub fn replace(
 }
 /// Puts the file `part` in the place of `path`.
 pub fn replace_with(fs: &dyn Fs, part: &str, path: &str) -> io::Result<()> {
+    let _alone = SWAPPING.locked();
     replace(fs, path, || fs.rename(part, path), |old| remove(fs, old), |_, _| {})
 }
 /// What is at `path`, an old one put back first.
 pub fn put_back(fs: &dyn Fs, path: &str) -> io::Result<Option<Entry>> {
+    let _alone = SWAPPING.locked();
     if let Some(found) = metadata(fs, path)? {
         return Ok(Some(found));
     }
@@ -370,6 +377,23 @@ pub fn read_capped(fs: &dyn Fs, path: &str, most: u64) -> io::Result<Vec<u8>> {
     bytes.resize(length, 0);
     read_exact_at(file.as_mut(), 0, &mut bytes)?;
     Ok(bytes)
+}
+
+/// `read_capped` for what `write_whole` wrote, put back when set aside.
+pub fn read_kept(fs: &dyn Fs, path: &str, most: u64) -> io::Result<Vec<u8>> {
+    let read = read_capped(fs, path, most);
+    let is_missing = read.as_ref().is_err_and(|error| error.kind() == io::ErrorKind::NotFound);
+    if is_missing && put_back(fs, path)?.is_some() { read_capped(fs, path, most) } else { read }
+}
+
+/// Removes what `write_whole` wrote, first the one set aside.
+pub fn remove_kept(fs: &dyn Fs, path: &str) -> io::Result<()> {
+    let _alone = SWAPPING.locked();
+    let aside = aside_path(path);
+    if metadata(fs, &aside)?.is_some() {
+        remove(fs, &aside)?;
+    }
+    fs.remove_file(path)
 }
 
 /// Makes an empty file; fails when the name is taken.
