@@ -143,6 +143,27 @@ fn a_step_of_more_fields_than_any_kind_knows_is_refused() {
 }
 
 #[test]
+fn an_app_keeps_so_many_patterns_and_no_more() {
+    let step = |input: &str| format!(r#"{{"type":"extractFile","file":"/a.zip","input":"{input}","output":"/a"}}"#);
+    // Seven parts: one place of six runs.
+    let spaces = r"\\s".repeat(8);
+    let script = |count: usize, input: &str| format!("[{}]", vec![step(input); count].join(","));
+    let kept = |second: usize| {
+        let steps = [(64, spaces.as_str()), (second, &spaces), (9, "x"), (8, "x")];
+        let entry: Vec<String> = steps
+            .iter()
+            .enumerate()
+            .map(|(at, (count, input))| format!(r#""{at}":{}"#, script(*count, input)))
+            .collect();
+        scripts(&entry.join(",")).into_iter().map(|(_, plan)| plan.map_err(|fault| fault.failure)).collect::<Vec<_>>()
+    };
+    let refused = Err(Failure::ScriptPattern);
+    assert_eq!(kept(9), [Ok(64), Ok(9), refused, Ok(8)], "to the last part");
+    // One refused takes none of the room.
+    assert_eq!(kept(10), [Ok(64), refused, Ok(9), Ok(8)]);
+}
+
+#[test]
 fn a_nested_value_never_reads_as_a_field_left_out() {
     let step = r#"{"type":"downloadRelease","repo":"a/b","file":"x","output":"/x","includePrereleases":{"a":[true]}}"#;
     assert!(refusal(step).is_some());

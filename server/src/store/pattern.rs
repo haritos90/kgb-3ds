@@ -185,6 +185,12 @@ impl Pattern {
         Some(Pattern { pieces, is_at_start, is_at_end })
     }
 
+    /// What it keeps in memory: its places and their runs.
+    pub fn parts(&self) -> usize {
+        let runs = |piece: &Piece| if let Letters::Set { runs, .. } = &piece.letters { runs.len() } else { 0 };
+        self.pieces.iter().map(|piece| 1 + runs(piece)).sum()
+    }
+
     /// What follows the first match in `name`, if one exists.
     pub fn after<'a>(&self, name: &'a str, run: &Looks) -> io::Result<Option<&'a str>> {
         let mut looks = Count { name: 0, run };

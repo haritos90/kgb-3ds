@@ -5,13 +5,16 @@ use std::io::{self, Read};
 use super::App;
 use super::facts::Facts;
 use super::values::{Value, Values, not_a_store};
+use crate::failure::Failure;
 use crate::store::details::{MOST_FILE_BYTES, MOST_SCRIPTS, Script};
 use crate::store::note::Origin;
-use crate::store::script::Plan;
+use crate::store::script::{Plan, Step};
 use crate::store::words::{MOST_NAME_BYTES, named};
 
 /// The most fields of one step; every kind knows fewer.
 const MOST_FIELDS: usize = 8;
+/// The most parts of patterns one app keeps while open.
+const MOST_PATTERN_PARTS: usize = 4096;
 /// A nested value, as a step's checks see it.
 const NESTED: &str = "[]";
 
@@ -24,6 +27,7 @@ impl App {
         }
         let mut facts = None;
         let mut scripts: Vec<Script> = Vec::new();
+        let mut parts = 0;
         while let Some(key) = values.key()? {
             let is_whole = key.len() <= MOST_NAME_BYTES;
             let name = named(&key);
@@ -32,7 +36,11 @@ impl App {
                 "info" if facts.is_none() => facts = Some(Facts::read(&mut values)?),
                 "info" => values.skip()?,
                 _ if is_whole && !name.is_empty() && !is_taken && scripts.len() < MOST_SCRIPTS => {
-                    scripts.extend(script(&mut values, name, from)?);
+                    let mut found = script(&mut values, name, from)?;
+                    if let Some(script) = &mut found {
+                        keep(script, &mut parts);
+                    }
+                    scripts.extend(found);
                 }
                 _ => values.skip()?,
             }
@@ -41,6 +49,21 @@ impl App {
         let mut facts = facts.flatten().ok_or_else(|| not_a_store("info"))?;
         facts.details.scripts = scripts;
         Ok(App { release: facts.release, details: facts.details })
+    }
+}
+
+/// Refuses `script` when its patterns pass the app's `parts`.
+fn keep(script: &mut Script, parts: &mut usize) {
+    let Ok(plan) = &script.plan else { return };
+    let of = |step: &Step| match step {
+        Step::Release { file: pattern, .. } | Step::Extract { members: pattern, .. } => pattern.parts(),
+        _ => 0,
+    };
+    let sum = *parts + plan.steps.iter().map(of).sum::<usize>();
+    if sum > MOST_PATTERN_PARTS {
+        script.plan = Err(Failure::ScriptPattern.into());
+    } else {
+        *parts = sum;
     }
 }
 
