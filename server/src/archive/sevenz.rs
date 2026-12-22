@@ -4,7 +4,7 @@ use std::io::{self, BufReader, Read, Seek, SeekFrom};
 
 use sevenz_rust2::{Archive, ArchiveEntry, ArchiveReader, Coder, EncoderMethod, Error, Password};
 
-use super::{Contents, DECODER_EXTRA_BYTES, Destination, ExtractError, Inspection, Refusal};
+use super::{Contents, DECODER_EXTRA_BYTES, ExtractError, Inspection, Refusal, Target, pass};
 use crate::bytes::u32_le;
 use crate::failure::Failure;
 use crate::platform::FileRead;
@@ -108,7 +108,7 @@ pub(super) fn inspect(file: Box<dyn FileRead>, budget: u64) -> io::Result<Inspec
     Ok(Inspection { contents: Some(contents), refusal: refusal(&archive, budget) })
 }
 
-pub(super) fn extract(file: Box<dyn FileRead>, out: &Destination, budget: u64) -> Result<u64, ExtractError> {
+pub(super) fn extract(file: Box<dyn FileRead>, out: &dyn Target, budget: u64) -> Result<u64, ExtractError> {
     let opened = ArchiveReader::new_with_memory_limit(stream(file), Password::empty(), limit_kb(budget));
     let mut reader = opened.map_err(|error| explain(error, budget))?;
     if let Some(refusal) = refusal(reader.archive(), budget) {
@@ -116,15 +116,32 @@ pub(super) fn extract(file: Box<dyn FileRead>, out: &Destination, budget: u64) -
     }
     // One thread: each decoder takes memory.
     reader.set_thread_count(1);
-    let total = reader.archive().files.iter().map(|entry| entry.size).sum();
+    let (mut total, mut left) = (0, 0);
+    for entry in &reader.archive().files {
+        if out.wants(&entry.name)? {
+            (total, left) = (total + entry.size, left + 1);
+        }
+    }
     out.begin(total)?;
-    let each = |entry: &ArchiveEntry, data: &mut dyn Read| {
-        let placed = if entry.is_directory {
-            out.folder(&entry.name)
+    let mut place = |entry: &ArchiveEntry, data: &mut dyn Read| {
+        if left == 0 {
+            // Skips the rest of the block unread.
+            return Ok(false);
+        }
+        if !out.wants(&entry.name)? {
+            // Later files of the block need it read.
+            return pass(data, out.transfer()).map(|()| true);
+        }
+        left -= 1;
+        if entry.is_directory {
+            out.folder(&entry.name)?;
         } else {
-            out.file(&entry.name, entry.size, |output| output.fill(data))
-        };
-        placed.map(|()| true).map_err(|error| Error::Io(error, "extract".into()))
+            out.file(&entry.name, entry.size, &mut |output| output.fill(data))?;
+        }
+        Ok(true)
+    };
+    let each = |entry: &ArchiveEntry, data: &mut dyn Read| {
+        place(entry, data).map_err(|error| Error::Io(error, "extract".into()))
     };
     reader.for_each_entries(each).map_err(|error| explain(error, budget))?;
     Ok(total)

@@ -5,7 +5,7 @@ use std::io;
 
 use rar_codec::{Archive, Entry, EntryKind};
 
-use super::{Contents, Destination, ExtractError, Inspection, Refusal, read_exact_at};
+use super::{Contents, ExtractError, Inspection, Refusal, Target, read_exact_at};
 use crate::bytes::{u16_le, u32_le};
 use crate::failure::Failure;
 use crate::platform::FileRead;
@@ -155,7 +155,7 @@ pub(super) fn inspect(mut file: Box<dyn FileRead>, budget: u64) -> io::Result<In
     Ok(Inspection { contents: Some(contents), refusal: too_large(size, entries, budget) })
 }
 
-pub(super) fn extract(mut file: Box<dyn FileRead>, out: &Destination, budget: u64) -> Result<u64, ExtractError> {
+pub(super) fn extract(mut file: Box<dyn FileRead>, out: &dyn Target, budget: u64) -> Result<u64, ExtractError> {
     let size = file.size();
     let bytes = load(file.as_mut(), budget)?.ok_or_else(|| unread(size, budget))?;
     drop(file);
@@ -167,17 +167,23 @@ pub(super) fn extract(mut file: Box<dyn FileRead>, out: &Destination, budget: u6
     if let Some(failure) = refusal(entries) {
         return Err(failure.invalid().into());
     }
-    let total = entries.iter().filter(|entry| is_file(entry)).map(|entry| entry.unpacked_size).sum();
+    let mut total = 0;
+    for entry in entries.iter().filter(|entry| is_file(entry)) {
+        total += if out.wants(&entry.name)? { entry.unpacked_size } else { 0 };
+    }
     out.begin(total)?;
     let parents = parents(entries);
     for entry in entries {
+        if !out.wants(&entry.name)? {
+            continue;
+        }
         match entry.kind {
             _ if is_folder(entry, &parents) => out.folder(&entry.name)?,
             EntryKind::File => {
                 let data = archive.extract(entry).map_err(|error| damaged(&error))?;
-                let write =
+                let mut write =
                     |output: &mut super::Output| data.chunks(BUFFER_SIZE).try_for_each(|part| output.write(part));
-                out.file(&entry.name, entry.unpacked_size, write)?;
+                out.file(&entry.name, entry.unpacked_size, &mut write)?;
             }
             _ => {}
         }

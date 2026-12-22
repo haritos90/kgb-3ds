@@ -1,5 +1,6 @@
 //! Archives on the card, extracted as one job.
 
+pub mod members;
 pub mod pack;
 mod rar;
 mod sevenz;
@@ -13,7 +14,7 @@ use std::sync::Arc;
 use crate::card::{self, discard, ensure_dir, read_exact_at};
 use crate::file_type::Format;
 use crate::paths::{self, is_valid_name};
-use crate::platform::{FileWrite, Fs};
+use crate::platform::{FileRead, FileWrite, Fs};
 use crate::pump::{self, BUFFER_SIZE, Buffer};
 use crate::state::Note;
 use crate::state::{Job, JobEnd, Kind, Reach, State, Subject, Transfer};
@@ -174,6 +175,51 @@ impl<'a> Output<'a> {
     }
 }
 
+/// Where an archive's entries go.
+trait Target {
+    fn transfer(&self) -> &Transfer;
+    /// Whether the entry `name` is unpacked at all.
+    fn wants(&self, _name: &str) -> io::Result<bool> {
+        Ok(true)
+    }
+    /// Readies room for the `total` bytes wanted.
+    fn begin(&self, total: u64) -> io::Result<()>;
+    fn folder(&self, name: &str) -> io::Result<()>;
+    /// Writes one file through `fill`; a failure leaves none.
+    fn file(&self, name: &str, size: u64, fill: &mut dyn FnMut(&mut Output) -> io::Result<()>) -> io::Result<()>;
+}
+
+/// Reads `from` to its end; what it yields is dropped.
+fn pass(from: &mut dyn io::Read, transfer: &Transfer) -> io::Result<()> {
+    let mut buffer = Buffer::default();
+    loop {
+        pump::stop_if_cancelled(transfer)?;
+        if from.read(&mut buffer)? == 0 {
+            return Ok(());
+        }
+    }
+}
+
+/// Creates `to` through `fill`; a failure leaves no file.
+fn write_file(
+    fs: &dyn Fs,
+    to: &str,
+    size: u64,
+    transfer: &Transfer,
+    fill: &mut dyn FnMut(&mut Output) -> io::Result<()>,
+) -> io::Result<()> {
+    let written = fs.create(to, Some(size)).and_then(|mut file| {
+        let mut output = Output::new(file.as_mut(), transfer);
+        fill(&mut output)?;
+        output.flush()?;
+        file.finish()
+    });
+    if written.is_err() {
+        discard(fs, to);
+    }
+    written
+}
+
 /// The folder that entries land in.
 struct Destination<'a> {
     fs: &'a dyn Fs,
@@ -187,15 +233,6 @@ struct Destination<'a> {
 }
 
 impl Destination<'_> {
-    /// Checks room for `total` bytes; makes the new folder.
-    fn begin(&self, total: u64) -> io::Result<()> {
-        if undo::make_room(self.fs, self.state, total)? < total {
-            return Err(Failure::StorageFull.io(io::ErrorKind::StorageFull));
-        }
-        self.transfer.set_total(total);
-        if self.is_new { self.fs.mkdir(self.root) } else { Ok(()) }
-    }
-
     /// Where `name` lands, its folders made; refuses an escape.
     fn place(&self, name: &str) -> io::Result<String> {
         pump::stop_if_cancelled(self.transfer)?;
@@ -214,28 +251,43 @@ impl Destination<'_> {
         }
         Ok(paths::join(&path, last))
     }
+}
+
+impl Target for Destination<'_> {
+    fn transfer(&self) -> &Transfer {
+        self.transfer
+    }
+
+    /// Checks room for `total` bytes; makes the new folder.
+    fn begin(&self, total: u64) -> io::Result<()> {
+        if undo::make_room(self.fs, self.state, total)? < total {
+            return Err(Failure::StorageFull.io(io::ErrorKind::StorageFull));
+        }
+        self.transfer.set_total(total);
+        if self.is_new { self.fs.mkdir(self.root) } else { Ok(()) }
+    }
 
     fn folder(&self, name: &str) -> io::Result<()> {
         ensure_dir(self.fs, &self.place(name)?)
     }
 
-    /// Writes one file through `fill`; a failure leaves none.
-    fn file(&self, name: &str, size: u64, fill: impl FnOnce(&mut Output) -> io::Result<()>) -> io::Result<()> {
+    fn file(&self, name: &str, size: u64, fill: &mut dyn FnMut(&mut Output) -> io::Result<()>) -> io::Result<()> {
         let to = self.place(name)?;
         if !self.is_new && self.fs.stat(&to).is_ok() {
             return Err(card::exists_already());
         }
-        let written = self.fs.create(&to, Some(size)).and_then(|mut file| {
-            let mut output = Output::new(file.as_mut(), self.transfer);
-            fill(&mut output)?;
-            output.flush()?;
-            file.finish()
-        });
-        match written {
-            Ok(()) => self.kept.set(self.kept.get() + 1),
-            Err(_) => discard(self.fs, &to),
-        }
-        written
+        write_file(self.fs, &to, size, self.transfer, fill)?;
+        self.kept.set(self.kept.get() + 1);
+        Ok(())
+    }
+}
+
+/// Unpacks what `out` wants of `file`; returns its bytes.
+fn unpack(file: Box<dyn FileRead>, format: Format, out: &dyn Target, budget: u64) -> Result<u64, ExtractError> {
+    match format {
+        Format::Zip => zip::extract(file, out).map_err(ExtractError::Io),
+        Format::SevenZip => sevenz::extract(file, out, budget),
+        Format::Rar => rar::extract(file, out, budget),
     }
 }
 
@@ -245,12 +297,7 @@ fn run(archive: &str, out: &Destination, budget: u64) -> Result<u64, ExtractErro
     if out.is_new && out.fs.stat(out.root).is_ok() {
         return Err(card::exists_already().into());
     }
-    let file = out.fs.open(archive)?;
-    let extracted = match format {
-        Format::Zip => zip::extract(file, out).map_err(ExtractError::Io),
-        Format::SevenZip => sevenz::extract(file, out, budget),
-        Format::Rar => rar::extract(file, out, budget),
-    };
+    let extracted = unpack(out.fs.open(archive)?, format, out, budget);
     if extracted.is_err() && out.is_new && out.kept.get() == 0 {
         // No file kept: remove the new folder.
         discard(out.fs, out.root);

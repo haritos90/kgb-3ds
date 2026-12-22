@@ -5,7 +5,7 @@ use std::io;
 use miniz_oxide::inflate::stream::{InflateState, inflate};
 use miniz_oxide::{DataFormat, MZFlush, MZStatus};
 
-use super::{Contents, Destination, Inspection, Output, read_exact_at};
+use super::{Contents, Inspection, Output, Target, read_exact_at};
 use crate::bytes::{u16_le, u32_le};
 use crate::failure::Failure;
 use crate::platform::FileRead;
@@ -195,8 +195,17 @@ pub(super) fn inspect(mut file: Box<dyn FileRead>) -> io::Result<Inspection> {
     Ok(Inspection { contents: Some(contents), refusal: None })
 }
 
-pub(super) fn extract(mut file: Box<dyn FileRead>, out: &Destination) -> io::Result<u64> {
-    let entries = entries(file.as_mut())?;
+pub(super) fn extract(mut file: Box<dyn FileRead>, out: &dyn Target) -> io::Result<u64> {
+    let mut entries = entries(file.as_mut())?;
+    let mut refused = Ok(());
+    entries.retain(|entry| {
+        refused.is_ok()
+            && out.wants(&entry.name).unwrap_or_else(|error| {
+                refused = Err(error);
+                false
+            })
+    });
+    refused?;
     let total = entries.iter().map(|entry| entry.size).sum();
     out.begin(total)?;
     let mut inflater = None;
@@ -204,7 +213,8 @@ pub(super) fn extract(mut file: Box<dyn FileRead>, out: &Destination) -> io::Res
         if entry.is_dir {
             out.folder(&entry.name)?;
         } else {
-            out.file(&entry.name, entry.size, |output| write_entry(file.as_mut(), entry, output, &mut inflater))?;
+            let mut fill = |output: &mut Output| write_entry(file.as_mut(), entry, output, &mut inflater);
+            out.file(&entry.name, entry.size, &mut fill)?;
         }
     }
     Ok(total)

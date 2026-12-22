@@ -26,12 +26,12 @@ pub(super) fn last(state: &State) -> String {
     })
 }
 
-fn pattern(bytes: u32) -> Vec<u8> {
+pub(super) fn pattern(bytes: u32) -> Vec<u8> {
     (0..bytes).map(|n| (n % 251) as u8 ^ (n / 4096) as u8).collect()
 }
 
 /// A 7z file with a folder and two members.
-fn seven_zip(large: &[u8], dictionary_bytes: u32) -> Vec<u8> {
+pub(super) fn seven_zip(large: &[u8], dictionary_bytes: u32) -> Vec<u8> {
     let mut options = Lzma2Options::from_level(1);
     options.set_dictionary_size(dictionary_bytes);
     seven_zip_packed(large, options.into())
@@ -180,7 +180,7 @@ fn inspects_fixtures_and_names_where_they_unpack() {
 }
 
 /// What the compressed fixtures hold, by name.
-fn fixture_files() -> [(&'static str, Vec<u8>); 3] {
+pub(super) fn fixture_files() -> [(&'static str, Vec<u8>); 3] {
     let step = |seed: &mut u32| {
         *seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
         Some((*seed >> 16) as u8)
@@ -258,7 +258,7 @@ impl Fs for RecordingFs {
     fn list(&self, path: &str, each: &mut dyn FnMut(crate::platform::Entry) -> bool) -> io::Result<()> {
         self.inner.list(path, each)
     }
-    fn open(&self, path: &str) -> io::Result<Box<dyn crate::platform::FileRead>> {
+    fn open(&self, path: &str) -> io::Result<Box<dyn FileRead>> {
         self.inner.open(path)
     }
     fn create(&self, path: &str, size: Option<u64>) -> io::Result<Box<dyn FileWrite>> {
