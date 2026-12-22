@@ -1,5 +1,6 @@
 //! The install queue against a stand-in console.
 
+mod admission;
 mod startup;
 mod worker;
 

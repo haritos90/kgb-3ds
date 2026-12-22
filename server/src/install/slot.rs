@@ -6,6 +6,8 @@ use super::park::Parked;
 use super::{Installer, Job, Origin};
 use crate::failure::{Fault, Result};
 use crate::lock::LockExt;
+use crate::paths;
+use crate::state::State;
 
 /// What runs while the slot is held.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -25,28 +27,58 @@ enum Slot {
     Parked(Box<Parked>),
 }
 
+/// The job the slot's holder took from the queue.
+struct Taken {
+    origin: Origin,
+    path: String,
+    name: String,
+}
+
 /// The slot and the waiting jobs, under one lock.
 pub(super) struct Queue {
     slot: Slot,
     pub(super) jobs: VecDeque<Job>,
-    /// The link the slot's holder works, if a link.
-    running_link: Option<String>,
+    running: Option<Taken>,
 }
 
 impl Queue {
     pub(super) fn new() -> Queue {
-        Queue { slot: Slot::Free, jobs: VecDeque::new(), running_link: None }
+        Queue { slot: Slot::Free, jobs: VecDeque::new(), running: None }
+    }
+
+    /// Origin and path of every job waiting or running.
+    fn each(&self) -> impl Iterator<Item = (Origin, &str)> {
+        let running = self.running.as_ref().map(|taken| (taken.origin, taken.path.as_str()));
+        self.jobs.iter().map(|job| (job.origin, job.path.as_str())).chain(running)
     }
 
     /// Links waiting or running.
     pub(super) fn links(&self) -> usize {
-        self.jobs.iter().filter(|job| job.origin == Origin::Link).count() + usize::from(self.running_link.is_some())
+        self.each_link().count()
     }
 
     /// Every link waiting or running.
     pub(super) fn each_link(&self) -> impl Iterator<Item = &str> {
-        let waiting = self.jobs.iter().filter(|job| job.origin == Origin::Link).map(|job| job.path.as_str());
-        waiting.chain(self.running_link.as_deref())
+        self.each().filter(|(origin, _)| *origin == Origin::Link).map(|(_, path)| path)
+    }
+
+    /// Card packages waiting or running.
+    pub(super) fn cards(&self) -> usize {
+        self.each().filter(|(origin, _)| origin.is_card()).count()
+    }
+
+    /// The origin of card package `path`, queued and not cancelled.
+    pub(super) fn card(&self, state: &State, path: &str) -> Option<Origin> {
+        let is_it = |origin: Origin, queued: &str| origin.is_card() && paths::is_same(queued, path);
+        let waiting = self.jobs.iter().find(|job| is_it(job.origin, &job.path) && !job.active.transfer.is_cancelled());
+        waiting.map(|job| job.origin).or_else(|| {
+            let taken = self.running.as_ref().filter(|taken| is_it(taken.origin, &taken.path))?;
+            // The running row is the worker's, known by its name.
+            let is_ending = state.with_transfers(|rows| {
+                rows.iter().any(|row| row.job().package() == Some(taken.name.as_str()) && row.is_cancelled())
+            });
+            (!is_ending).then_some(taken.origin)
+        })
     }
 
     /// Whether nothing runs, is paused or waits.
@@ -90,7 +122,7 @@ impl Queue {
 
     fn free(&mut self) {
         self.slot = Slot::Free;
-        self.running_link = None;
+        self.running = None;
     }
 }
 
@@ -152,7 +184,7 @@ impl Installer {
             return None;
         }
         let job = queue.jobs.pop_front()?;
-        queue.running_link = (job.origin == Origin::Link).then(|| job.path.clone());
+        queue.running = Some(Taken { origin: job.origin, path: job.path.clone(), name: job.name.clone() });
         Some((job, Reservation { installer: self, is_held: true }))
     }
 

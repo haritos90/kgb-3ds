@@ -1720,6 +1720,7 @@ error_link_too_long	SMALL	316	53	link too long
 error_link_to_console	SMALL	316	53	link points to this console
 error_too_many_links	SMALL	316	53	too many links
 error_links_waiting	SMALL	316	53	too many links waiting
+error_installs_waiting	SMALL	316	53	too many installs waiting
 error_into_itself	SMALL	316	53	into itself
 error_unauthorized	SMALL	316	53	authentication required
 error_pin_expired	SMALL	316	53	PIN expired

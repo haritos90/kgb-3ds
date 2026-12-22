@@ -32,6 +32,7 @@ link_too_long	400	error_link_too_long	fix_check_link
 link_to_console	400	error_link_to_console	fix_check_link
 too_many_links	400	error_too_many_links	fix_fewer_links
 links_waiting	409	error_links_waiting	fix_wait_links
+installs_waiting	409	error_installs_waiting	fix_retry_later
 missing_file_stem	400	error_missing_file_stem	fix_name_file
 into_itself	400	error_into_itself	fix_other_place
 unauthorized	401	error_unauthorized	fix_sign_in

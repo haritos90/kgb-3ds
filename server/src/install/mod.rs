@@ -46,6 +46,8 @@ use slot::{Queue, Reservation};
 fn millis(duration: Duration) -> u32 {
     u32::try_from(duration.as_millis()).unwrap_or(u32::MAX)
 }
+/// Card packages waiting or running at once.
+const MOST_CARDS: usize = 128;
 /// Where a queued package came from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Origin {
@@ -59,6 +61,9 @@ enum Origin {
     Errand,
 }
 impl Origin {
+    fn is_card(self) -> bool {
+        matches!(self, Origin::Card { .. })
+    }
     /// Whether the file goes after an install that ended `installed`.
     fn removes(self, installed: bool) -> bool {
         match self {
@@ -235,7 +240,31 @@ impl Installer {
     }
     fn enqueue(&self, item: Queued) -> Result<usize> {
         self.wake_worker()?;
+        self.push(&mut self.queue.locked(), item)
+    }
+    /// Queues a card package unless it waits or runs already.
+    fn enqueue_card(&self, item: Queued) -> Result<()> {
+        self.wake_worker()?;
         let mut queue = self.queue.locked();
+        if let Some(first) = queue.card(&self.state, &item.path) {
+            // Nothing would delete the file as this one asks.
+            if item.origin.removes(true) && !first.removes(true) {
+                return Err(Failure::AlreadyRunning.into());
+            }
+            drop(queue);
+            self.state.log(Note::install_already_queued(&item.name));
+            return Ok(());
+        }
+        if queue.cards() >= MOST_CARDS {
+            return Err(Failure::InstallsWaiting.into());
+        }
+        let source = item.path.clone();
+        self.push(&mut queue, item)?;
+        drop(queue);
+        self.state.log(Note::install_queued(&source));
+        Ok(())
+    }
+    fn push(&self, queue: &mut Queue, item: Queued) -> Result<usize> {
         if self.is_closing() {
             return Err(Fault::closing());
         }
@@ -297,7 +326,7 @@ impl Installer {
                 && !title_id::is_dsiware(prefix.title)
                 && (prefix.needs_seed() || cia::needs_seed_file(self.fs.as_ref(), source)),
         };
-        self.enqueue(Queued {
+        self.enqueue_card(Queued {
             path: source.into(),
             name: name.into(),
             size,
@@ -306,7 +335,6 @@ impl Installer {
             crowd,
             warnings,
         })?;
-        self.state.log(Note::install_queued(source));
         Ok(warnings)
     }
     /// Copies a `.3dsx` to where the Homebrew Launcher looks.
