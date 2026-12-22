@@ -331,6 +331,7 @@ fn an_index_that_cannot_be_made_says_the_check_failed() {
     let mut bench = games_of(opened(bench));
     let shown = list(&mut bench);
     assert_eq!((shown.check, shown.has_table, shown.rows.total), (StoreCheck::Failed, false, 0));
+    assert!(shown.counts.is_empty(), "the table is there, its games uncounted");
     let tried = bench.app.homebrew.stamp();
     settle(&mut bench);
     settle(&mut bench);

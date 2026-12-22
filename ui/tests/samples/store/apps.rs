@@ -214,7 +214,7 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
         ("store-list-newest", list(Sort::Newest, 0).top()),
         ("store-list-installed", installed.top()),
         ("store-list-search", searched.top()),
-        ("store-list-reading", by_name(0).unchecked(StoreCheck::Reading).top()),
+        ("store-list-reading", by_name(0).unread().top()),
         ("store-list-never", by_name(0).unchecked(StoreCheck::Never).top()),
         ("store-list-checking", by_name(0).unchecked(StoreCheck::Checking).top()),
         ("store-list-checking-kept", Listing { check: StoreCheck::Checking, ..by_name(4) }.top()),

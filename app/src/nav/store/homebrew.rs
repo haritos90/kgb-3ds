@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use server::store::homebrew::{App, Apps, Narrowed, View};
-use server::store::{Filter, Section, Sort};
+use server::store::{Counts, Filter, Section, Sort};
 use ui::screens::STORE_LIST_ROWS;
 
 use super::Chosen;
@@ -90,6 +90,11 @@ impl Homebrew {
 
     pub fn narrowed(&self) -> &Narrowed {
         &self.narrowed
+    }
+
+    /// Rows each filter shows; none before the first reading.
+    pub fn counts(&self) -> Option<Counts> {
+        self.built.as_ref().map(|_| self.narrowed.counts)
     }
 
     /// Whether a table is kept; none before the first reading.

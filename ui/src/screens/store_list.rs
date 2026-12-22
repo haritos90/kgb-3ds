@@ -9,6 +9,7 @@ use super::measure::{
 use super::parts::Rect;
 use super::search;
 use super::select::{self, Band};
+use super::store_panel::chip_label;
 use super::top_list::{Note, Pill, Pills, backdrop, changed_rows, empty, pill_run, row_area, strip};
 use super::writing::{clip, middle_baseline, put_right};
 use crate::canvas::Canvas;
@@ -36,12 +37,13 @@ fn pill_label(filter: StoreFilter) -> Label {
     }
 }
 
-/// Each filter's pill with how many rows it shows.
+/// Each filter's pill: its name, and its rows once counted.
 fn pill_labels(locale: Locale, section: StoreSection, counts: &[usize]) -> Vec<String> {
-    let label = |(filter, count): (&StoreFilter, &usize)| {
-        locale.language.fill(pill_label(*filter), &[&locale.marks.count(*count as u64)])
+    let label = |(i, filter): (usize, &StoreFilter)| match counts.get(i) {
+        Some(count) => locale.language.fill(pill_label(*filter), &[&locale.marks.count(*count as u64)]),
+        None => locale.language.text(chip_label(*filter)).to_string(),
     };
-    StoreFilter::of(section).iter().zip(counts).map(label).collect()
+    StoreFilter::of(section).iter().enumerate().map(label).collect()
 }
 
 /// The note's slot: a search's chip, or the sort.

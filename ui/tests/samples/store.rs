@@ -31,7 +31,7 @@ struct Listing {
     is_narrowed: bool,
     has_table: bool,
     filter: StoreFilter,
-    /// By filter, in the section's order.
+    /// By filter, in the section's order; empty while unread.
     counts: Vec<usize>,
     focus: Focus,
 }
@@ -40,6 +40,11 @@ impl Listing {
     /// No table kept, under `check`.
     fn unchecked(self, check: StoreCheck) -> Listing {
         Listing { check, has_table: false, ..self.unmatched(StoreFilter::All, 0) }
+    }
+
+    /// The first reading has not answered.
+    fn unread(self) -> Listing {
+        Listing { counts: Vec::new(), ..self.unchecked(StoreCheck::Reading) }
     }
 
     /// A kept table whose rows `filter` leaves out.

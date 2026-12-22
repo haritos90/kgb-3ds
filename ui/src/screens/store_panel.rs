@@ -28,7 +28,7 @@ fn head(section: StoreSection) -> Label {
     }
 }
 
-fn chip_label(filter: StoreFilter) -> Label {
+pub(super) fn chip_label(filter: StoreFilter) -> Label {
     match filter {
         StoreFilter::All => Label::ChipAll,
         StoreFilter::Installed => Label::ChipInstalled,

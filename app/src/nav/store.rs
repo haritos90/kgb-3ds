@@ -227,13 +227,14 @@ impl State {
         }
     }
 
-    /// Rows each of the section's filters shows.
+    /// Rows each of the section's filters shows; empty while unread.
     fn counts(&self) -> Vec<usize> {
-        let counts: Counts = match self.section {
-            StoreSection::Homebrew => self.homebrew.narrowed().counts,
+        let counts = match self.section {
+            StoreSection::Homebrew => self.homebrew.counts(),
             StoreSection::Games => self.games.counts(),
         };
-        Filter::of(self.listed()).iter().map(|filter| counts.of(*filter)).collect()
+        let shown = |counts: Counts| Filter::of(self.listed()).iter().map(|filter| counts.of(*filter)).collect();
+        counts.map_or_default(shown)
     }
 
     /// The row under the cursor, once read.

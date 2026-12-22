@@ -246,7 +246,7 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
         ("store-games-not-installed", absent().top()),
         ("store-games-search", searched().top()),
         ("store-games-list-unread", unread().top()),
-        ("store-games-reading", list(0).unchecked(StoreCheck::Reading).top()),
+        ("store-games-reading", list(0).unread().top()),
         ("store-games-never", list(0).unchecked(StoreCheck::Never).top()),
         ("store-games-checking", list(0).unchecked(StoreCheck::Checking).top()),
         ("store-games-failed", list(0).unchecked(StoreCheck::Failed).top()),

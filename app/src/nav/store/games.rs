@@ -242,8 +242,10 @@ impl Games {
         self.rows().map_or_default(Rows::len)
     }
 
-    pub fn counts(&self) -> Counts {
-        self.rows().map_or_default(Rows::counts)
+    /// Rows each filter shows; none while unread or unindexed.
+    pub fn counts(&self) -> Option<Counts> {
+        let answered = self.shown.as_ref().filter(|shown| !shown.answer.is_unindexed);
+        answered.map(|shown| shown.answer.rows.counts())
     }
 
     pub fn has_table(&self) -> bool {
@@ -278,7 +280,7 @@ impl Games {
     }
 
     pub fn is_later_full(&self) -> bool {
-        self.counts().of(Filter::PlayLater) >= ENTRIES_MAX
+        self.rows().is_some_and(|rows| rows.counts().of(Filter::PlayLater) >= ENTRIES_MAX)
     }
 
     /// Puts game `id` on Play later, or takes it off.

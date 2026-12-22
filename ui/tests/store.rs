@@ -127,6 +127,19 @@ fn an_empty_play_later_says_why() {
 }
 
 #[test]
+fn a_filter_shows_its_name_alone_until_it_is_counted() {
+    for (name, unread, counted) in [
+        ("store-list-reading", ["All", "Installed", "Updates"], "All 0"),
+        ("store-games-reading", ["All", "Installed", "Not installed"], "All 0"),
+        ("store-list-never", ["All 0", "Installed 0", "Updates 0"], "All"),
+    ] {
+        let words = words(&sample_top(name));
+        assert!(unread.iter().all(|pill| words.iter().any(|word| word == pill)), "{name}: {words:?}");
+        assert!(!words.iter().any(|word| word == counted), "{name}: {words:?}");
+    }
+}
+
+#[test]
 fn four_chips_fit_and_the_pills_slide_to_the_chosen_one() {
     let locale = samples::texts::language().locale();
     let sections: [(StoreSection, &[usize]); 2] =

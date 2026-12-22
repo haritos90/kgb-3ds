@@ -219,10 +219,10 @@ fn before_the_first_reading_the_list_says_it_loads() {
     let mut bench = Bench::new("store-reading", Some(&unchecked()));
     bench.tap(Touch::Tab(Tab::Store));
     let Top::Store(shown) = bench.screens().0.body else { panic!("not the Store") };
-    assert_eq!((shown.check, shown.has_table), (StoreCheck::Reading, false));
+    assert_eq!((shown.check, shown.has_table, shown.counts), (StoreCheck::Reading, false, Vec::new()));
     bench.press(Key::Select);
     let Top::Store(shown) = bench.screens().0.body else { panic!("not the Store") };
-    assert_eq!((shown.check, shown.has_table), (StoreCheck::Reading, false));
+    assert_eq!((shown.check, shown.has_table, shown.counts), (StoreCheck::Reading, false, Vec::new()));
 }
 
 #[test]

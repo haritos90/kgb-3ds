@@ -137,7 +137,7 @@ pub struct StoreList {
     /// How far the filter pills slid, in pixels.
     pub shift: i32,
     pub focus: Focus,
-    /// Rows each filter shows, in `StoreFilter::of` order.
+    /// Rows by `StoreFilter::of`; empty until a reading answered.
     pub counts: Vec<usize>,
     pub rows: List<StoreRow>,
 }
