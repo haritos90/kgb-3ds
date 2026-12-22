@@ -162,6 +162,7 @@ fn the_signed_table_claims_names_titles_and_files() {
     ];
     let apps = [
         release("paddle", &[], &[]),
+        release("Pad\u{200d}dle ", &[], &[]),
         release("Paddle 2", &[0xF_A001], &[]),
         release("Whole", &[PADDLE], &[]),
         release("Copy", &[], &["/3DS/paddle.3dsx"]),
@@ -171,6 +172,7 @@ fn the_signed_table_claims_names_titles_and_files() {
     ];
     let by = |signed: usize, by: Clash| Some(Claimed { signed, by });
     let wanted = [
+        by(0, Clash::Name),
         by(0, Clash::Name),
         by(0, Clash::Title),
         by(0, Clash::Title),

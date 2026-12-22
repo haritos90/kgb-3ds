@@ -30,6 +30,30 @@ pub fn is_hidden(letter: char) -> bool {
         )
 }
 
+/// Whether `letter` leaves no ink on a screen.
+fn is_blank(letter: char) -> bool {
+    letter.is_whitespace()
+        || is_hidden(letter)
+        || matches!(
+            letter,
+            '\u{34F}'
+                | '\u{115F}'..='\u{1160}'
+                | '\u{17B4}'..='\u{17B5}'
+                | '\u{180B}'..='\u{180F}'
+                | '\u{200C}'..='\u{200D}'
+                | '\u{2800}'
+                | '\u{3164}'
+                | '\u{FE00}'..='\u{FE0F}'
+                | '\u{FFA0}'
+                | '\u{E0100}'..='\u{E01EF}'
+        )
+}
+
+/// `name` for comparing by sight: its ink alone, case folded.
+pub fn drawn(name: &str) -> String {
+    name.chars().filter(|letter| !is_blank(*letter)).flat_map(char::to_lowercase).collect()
+}
+
 /// Whether a line ends at `letter`.
 fn is_break(letter: char) -> bool {
     matches!(letter, '\n' | '\r' | '\u{85}' | '\u{2028}' | '\u{2029}')
@@ -93,6 +117,18 @@ mod tests {
         // Letters of any script stay, joined ones too.
         for text in ["Пример 日本 éa", "عربي עברית", "👩\u{200d}🚀"] {
             assert_eq!(named(text), text);
+        }
+    }
+
+    #[test]
+    fn names_that_draw_alike_compare_as_one() {
+        let letters =
+            "\u{200d}\u{200c}\u{34f}\u{115f}\u{1160}\u{3164}\u{2800}\u{fe0f}\u{180e}\u{ffa0}\u{e0100}\u{17b4}";
+        for blank in letters.chars().chain(['\u{a0}', ' ', '\u{3000}', '\u{200b}']) {
+            assert_eq!(drawn(&format!("{blank}Lamp{blank} PLUS")), "lampplus", "{blank:?}");
+        }
+        for other in ["Lamp-Plus", "Lamp Plus 2", "Lämp Plus"] {
+            assert_ne!(drawn(other), "lampplus");
         }
     }
 

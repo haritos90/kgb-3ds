@@ -9,6 +9,7 @@ use crate::platform::Fs;
 use crate::state::Transfer;
 use crate::store::note::{Installed, folded};
 use crate::store::unistore::Catalogue;
+use crate::store::words::drawn;
 use crate::title_id;
 use crate::titles::found::{Placed, found_of_another};
 use crate::titles::rows::Row;
@@ -71,7 +72,7 @@ fn paths(release: &Release) -> impl Iterator<Item = String> {
 pub fn claimed(signed: &[Release], apps: &[Release]) -> Vec<Option<Claimed>> {
     let (mut names, mut titles, mut files) = (HashMap::new(), HashMap::new(), HashMap::new());
     for (at, release) in signed.iter().enumerate() {
-        names.entry(release.name.to_lowercase()).or_insert(at);
+        names.entry(drawn(&release.name)).or_insert(at);
         for id in &release.ids {
             titles.entry(plain_id(*id)).or_insert(at);
         }
@@ -84,7 +85,7 @@ pub fn claimed(signed: &[Release], apps: &[Release]) -> Vec<Option<Claimed>> {
         let title = || app.ids.iter().find_map(|id| titles.get(&plain_id(*id)));
         let file = || paths(app).find_map(|path| files.get(&path).copied());
         names
-            .get(&app.name.to_lowercase())
+            .get(&drawn(&app.name))
             .map(by(Clash::Name))
             .or_else(|| title().map(by(Clash::Title)))
             .or_else(|| file().as_ref().map(by(Clash::File)))
