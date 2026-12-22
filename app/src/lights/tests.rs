@@ -1,6 +1,7 @@
 mod jump;
 mod launch;
 mod pocket;
+mod restart;
 mod serving;
 
 use std::io;
@@ -249,78 +250,6 @@ impl Bench {
 /// A transfer that writes to the card while it lives.
 fn writing(state: &Arc<State>) -> Active {
     state.begin(Job::new(Kind::Upload, Subject::Name("a.cia".into())), 1, Reach::Anywhere)
-}
-
-#[test]
-fn a_restart_under_a_closed_lid_serves_until_lit_then_waits_two_seconds() {
-    let mut bench = Bench::new(&Settings::default());
-    bench.work = SERVING_UNDER_LID;
-    bench.console.lid_open = false;
-    assert!(!bench.frame(NO_INPUT, None));
-    assert!(!bench.lights.is_lit() && !bench.console.lit, "the closed lid darkens the screens");
-    assert!(!bench.console.allowed.sleep, "serving keeps the console awake");
-    // The update installs and asks to restart.
-    assert!(!bench.frame(NO_INPUT, Some(Power::Restart)));
-    assert!(bench.has_logged(&Note::restart_waits_for_lid()));
-    assert!(!bench.state.is_closing(), "the server keeps serving meanwhile");
-    bench.later(UPDATE_RESTART_PAUSE * 4);
-    assert!(!bench.frame(NO_INPUT, None), "a due restart waits for the lid");
-    assert!(!bench.state.is_closing());
-    // The lid opens: the screens come back first.
-    bench.console.lid_open = true;
-    assert!(!bench.frame(NO_INPUT, None));
-    assert!(bench.lights.is_lit() && bench.console.lit && bench.console.relit == 1);
-    assert!(!bench.state.is_closing(), "work is refused only once lit");
-    bench.later(Duration::from_millis(100));
-    assert!(!bench.frame(NO_INPUT, None));
-    assert!(bench.state.is_closing() && bench.has_logged(&Note::closing_for_action()));
-    bench.later(RESTART_SETTLE.saturating_sub(MOMENT));
-    assert!(!bench.frame(NO_INPUT, None), "the screens stay lit a moment first");
-    bench.later(MOMENT);
-    assert!(bench.frame(NO_INPUT, None), "two seconds lit, the restart goes");
-}
-
-#[test]
-fn a_restart_with_the_lid_open_closes_at_once_and_leaves_after_its_note() {
-    let mut bench = Bench::new(&Settings::default());
-    assert!(!bench.frame(NO_INPUT, Some(Power::Restart)));
-    assert!(bench.state.is_closing() && !bench.has_logged(&Note::restart_waits_for_lid()));
-    bench.later(UPDATE_RESTART_PAUSE);
-    // Lit since the request: the note's pause covers the settling.
-    assert!(bench.frame(NO_INPUT, None));
-}
-
-#[test]
-fn a_restart_waits_for_writing_and_says_so_once() {
-    let mut bench = Bench::new(&Settings::default());
-    let upload = writing(&bench.state);
-    assert!(!bench.frame(NO_INPUT, Some(Power::Restart)));
-    bench.later(UPDATE_RESTART_PAUSE);
-    assert!(!bench.frame(NO_INPUT, None) && !bench.frame(NO_INPUT, None));
-    let told = bench
-        .state
-        .with_log_since(0, |since| since.lines.filter(|line| line.note == Note::restart_waits_for_work()).count());
-    assert_eq!(told, 1);
-    drop(upload);
-    bench.state.with_transfers(|list| assert!(list.is_empty()));
-    assert!(!bench.frame(NO_INPUT, None), "lit again from now");
-    bench.later(RESTART_SETTLE);
-    assert!(bench.frame(NO_INPUT, None));
-}
-
-#[test]
-fn a_restart_waits_for_unsaved_text_and_refuses_no_work_meanwhile() {
-    let mut bench = Bench::new(&Settings::default());
-    bench.console.unsaved = "scale = 2";
-    assert!(!bench.frame(NO_INPUT, Some(Power::Restart)));
-    bench.later(UPDATE_RESTART_PAUSE * 4);
-    assert!(!bench.frame(NO_INPUT, None), "restarted over unsaved text");
-    assert!(!bench.state.is_closing(), "the text can still be saved");
-    assert!(!bench.has_logged(&Note::restart_waits_for_lid()));
-    bench.console.unsaved = "";
-    assert!(!bench.frame(NO_INPUT, None) && bench.state.is_closing());
-    bench.later(RESTART_SETTLE);
-    assert!(bench.frame(NO_INPUT, None), "settled, the restart goes");
 }
 
 #[test]
