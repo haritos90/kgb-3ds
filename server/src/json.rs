@@ -1,4 +1,6 @@
-//! JSON text, built piece by piece.
+//! JSON text, built piece by piece; `read` takes it apart.
+
+pub mod read;
 
 use std::fmt::Write;
 
