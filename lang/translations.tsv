@@ -186,7 +186,7 @@ switch_default_off	BODY	120	17	(default off)
 setting_requires_note	BODY	170	24	(requires {})
 setting_requires	SMALL	60	10	Requires
 setting_nand_access	BODY	240	34	NAND access
-setting_nand_access_note	SMALL	1068	180	The NAND PIN, new every 30 seconds, opens the internal NAND storage to the web page, read-only. Changes in {tab_files} ask for keys shown on the console instead.
+setting_nand_access_note	SMALL	1068	180	The NAND PIN, new every 30 seconds, opens the internal NAND storage to the web page, read-only. Changes in {tab_files} are unlocked for 30 minutes by keys shown on the console.
 nand_enable_title	TITLE	260	29	Enable NAND access?
 nand_edit_title	TITLE	260	29	Edit a file in NAND?
 nand_warning	BODY	520	74	Changes to NAND can stop the console from starting
@@ -205,7 +205,7 @@ nand_new_file	BODY	260	37	New file {}
 nand_save_edit	BODY	260	37	Overwrite {}
 nand_extract	BODY	260	37	Extract {}
 nand_install	BODY	260	37	Install and delete {}
-sequence_unlocks	BODY	300	43	Unlocks NAND changes
+sequence_unlocks	BODY	300	43	Unlocks NAND changes for {} minute|Unlocks NAND changes for {} minutes
 sequence_caption	SMALL	300	50	Press in order
 sequence_wrong	BOLD	300	41	Wrong key
 protection_console_unique	BODY	300	43	Unique to this console

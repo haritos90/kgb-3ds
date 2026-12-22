@@ -409,7 +409,7 @@ fn the_keys_before_a_nand_change_take_nothing_from_a_page() {
             assert!(matches!(from_page(&mut bench, key), Flow::Stay) && refused(&bench), "{key:?}");
         }
         assert_eq!(shown_keys(&mut bench).map(|after| after.done), Some(0), "no key counted");
-        assert!(!bench.app.state.is_nand_unlocked());
+        assert!(!bench.app.state.is_nand_unlocked(Instant::now()));
     }
 }
 

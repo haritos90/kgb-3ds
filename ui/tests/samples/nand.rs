@@ -274,7 +274,7 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         warning("Change title data?", "Delete Nintendo 3DS", (TITLE_DATA_WARNING, Tone::Warn), (Key::Y, CONTINUE));
     let named = "SecureInfo_A · Unique to this console";
     let twl = ("DSi system file", Tone::Warn);
-    let unlocks = ("Unlocks NAND changes", Tone::Warn);
+    let unlocks = ("Unlocks NAND changes for 30 minutes", Tone::Warn);
     vec![
         ("settings-debug", settings_at(DEBUG_OPTIONS, ["Off", "Off"], None)),
         ("settings-debug-on", settings_at(DEBUG_OPTIONS, ["On", "Off"], None)),

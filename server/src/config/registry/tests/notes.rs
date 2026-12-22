@@ -67,7 +67,7 @@ fn the_notes_say_what_each_setting_asked_for() {
         ),
         (
             "nand",
-            "The NAND PIN, new every 30 seconds, opens the internal NAND storage to the web page, read-only. Changes in Files ask for keys shown on the console instead.",
+            "The NAND PIN, new every 30 seconds, opens the internal NAND storage to the web page, read-only. Changes in Files are unlocked for 30 minutes by keys shown on the console.",
         ),
         ("lid", "Allows the app to continue serving the web page even when the lid is closed."),
         (
@@ -93,6 +93,12 @@ fn a_note_names_a_tab_by_its_row() {
     let text = |label: Label| Language::DEFAULT.text(label);
     assert!(text(Label::SettingAutoStartNote).ends_with(&format!("on the {} tab.", text(Label::TabHome))));
     assert!(text(Label::SettingListAtStartNote).ends_with(&format!("on the {} tab.", text(Label::TabTitles))));
+}
+
+#[test]
+fn the_nand_note_says_how_long_the_keys_unlock() {
+    let minutes = crate::period::NAND_UNLOCK.as_secs() / 60;
+    assert!(note("nand").contains(&format!("for {minutes} minutes by keys")));
 }
 
 #[test]

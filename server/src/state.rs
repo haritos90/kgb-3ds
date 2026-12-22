@@ -28,6 +28,7 @@ mod job;
 mod journal;
 mod link_tickets;
 mod mirror;
+mod nand_lock;
 mod pins;
 mod press;
 mod queue;
@@ -60,6 +61,7 @@ pub(crate) use link_tickets::LINK_TICKET_QUERY;
 use link_tickets::LinkTickets;
 pub use link_tickets::SignInLink;
 pub use mirror::{Ask, Due, MOST_WATCHERS, Watch};
+use nand_lock::NandLock;
 use pins::Pins;
 pub use pins::ShownPin;
 pub(crate) use pins::Typed;
@@ -138,8 +140,7 @@ pub struct State {
     tickets: LinkTickets,
     /// Wrong PINs by address, for the whole app run.
     throttle: Throttle,
-    /// Console NAND changes are open: the NAND PIN was typed.
-    nand_unlocked: AtomicBool,
+    nand_lock: NandLock,
     devices: Roster,
     /// Held while undo changes; entries from its id on stay.
     undo: Mutex<Option<u32>>,
@@ -210,7 +211,7 @@ impl State {
             pins: Pins::default(),
             tickets: LinkTickets::default(),
             throttle: Throttle::default(),
-            nand_unlocked: AtomicBool::new(false),
+            nand_lock: NandLock::default(),
             devices: Roster::default(),
             undo: Mutex::default(),
             undo_snapshot: Mutex::new(None),
@@ -383,29 +384,15 @@ impl State {
     /// Drops the NAND cookie and lock; cancels reads inside NAND.
     fn end_nand_sessions(&self) {
         self.sessions.end_all(Realm::Nand);
-        self.nand_unlocked.store(false, Ordering::Relaxed);
+        self.nand_lock.shut();
         let transfers = self.transfers.locked();
         let is_in_nand = |transfer: &&Arc<Transfer>| transfer.job().path().and_then(in_nand).is_some();
         transfers.iter().filter(is_in_nand).for_each(|transfer| transfer.cancel());
     }
 
-    /// Opens console NAND changes while NAND access is on.
-    pub fn unlock_nand(&self) {
-        // Held, so NAND access cannot end in between.
-        let settings = self.settings.read_locked();
-        if settings.has_nand_access() {
-            self.nand_unlocked.store(true, Ordering::Relaxed);
-        }
-    }
-
     /// Wrong PINs by address; a server started again keeps them.
     pub(crate) fn throttle(&self) -> &Throttle {
         &self.throttle
-    }
-
-    /// Whether the console may change NAND without the PIN.
-    pub fn is_nand_unlocked(&self) -> bool {
-        self.nand_unlocked.load(Ordering::Relaxed) && self.settings().has_nand_access()
     }
 
     /// Adds a line that a view shows; others are dropped.

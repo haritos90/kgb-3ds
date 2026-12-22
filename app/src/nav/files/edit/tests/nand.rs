@@ -1,5 +1,7 @@
 //! NAND saves ask for keys and unlock nothing.
 
+use std::time::Instant;
+
 use server::storage::protected::TWL_SYSTEM_KEYS;
 use ui::Label;
 use ui::model::{Bottom, Key, KeySequence, SEQUENCE_KEYS, Tone};
@@ -18,6 +20,11 @@ pub(in crate::nav) fn shown_keys(bench: &mut Bench) -> Option<KeySequence> {
         Bottom::Unlock(keys) => Some(keys),
         _ => None,
     }
+}
+
+/// Why the keys that unlock NAND changes are asked for.
+pub(in crate::nav) fn unlocks() -> String {
+    language::counted(Label::SequenceUnlocks, 30)
 }
 
 /// Presses every key shown, in order.
@@ -64,7 +71,7 @@ fn the_keys_let_one_save_through_and_nand_stays_locked() {
     assert!(shown_keys(&mut bench).is_none() && bench.nav.ask.is_none(), "through");
     assert_eq!(in_memory(&bench), format!("q{TEXT}"));
     assert!(!page(&mut bench).is_unsaved);
-    assert!(!bench.app.state.is_nand_unlocked(), "the keys unlock nothing");
+    assert!(!bench.app.state.is_nand_unlocked(Instant::now()), "the keys unlock nothing");
     tap_letter(&mut bench, 'z');
     save(&mut bench);
     assert!(shown_keys(&mut bench).is_some(), "the next save asks again");
@@ -76,7 +83,7 @@ fn the_keys_let_one_save_through_and_nand_stays_locked() {
     choose(&mut bench, NOTE, Action::Delete);
     confirm(&mut bench);
     let asked = shown_keys(&mut bench).expect("a delete asks for the keys that unlock");
-    assert_eq!(asked.reason, language::text(Label::SequenceUnlocks));
+    assert_eq!(asked.reason, unlocks());
 }
 
 #[test]
@@ -108,13 +115,13 @@ fn a_guarded_file_asks_its_own_keys_once() {
     pump(&mut bench);
     assert!(shown_keys(&mut bench).is_none(), "one sequence, nothing after");
     assert_eq!(in_memory_at(&bench, GUARDED), format!("q{TEXT}"));
-    assert!(!bench.app.state.is_nand_unlocked());
+    assert!(!bench.app.state.is_nand_unlocked(Instant::now()));
 }
 
 #[test]
 fn an_unlocked_session_saves_an_unguarded_file_without_keys() {
     let bench = in_nand("keys-unlocked");
-    bench.app.state.unlock_nand();
+    bench.app.state.unlock_nand(Instant::now());
     let mut bench = typed_in(bench, "q");
     save(&mut bench);
     assert!(shown_keys(&mut bench).is_none() && bench.nav.ask.is_none());

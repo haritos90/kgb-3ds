@@ -9,7 +9,7 @@ mod saving;
 mod warning;
 mod withheld;
 
-pub(in crate::nav) use self::nand::{press_keys, shown_keys};
+pub(in crate::nav) use self::nand::{press_keys, shown_keys, unlocks};
 pub(in crate::nav) use self::warning::{NOTE, in_nand, in_nand_at};
 
 use server::config::EditorKeys;

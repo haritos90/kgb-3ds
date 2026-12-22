@@ -1,12 +1,17 @@
-//! NAND changes ask for keys once, guarded paths every time.
+//! Keys unlock NAND changes for a while, never guarded paths.
 
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use server::platform::Fs;
+use server::storage::OnClash;
+use server::storage::joined::Storages;
 
 use super::*;
-use crate::nav::files::edit::tests::{in_nand_at, press_keys, pump, shown_keys};
-use crate::tests::Bench;
+use crate::nav::files::edit::tests::{in_nand_at, press_keys, pump, shown_keys, unlocks};
+use crate::tests::{Bench, SlowFs};
+use crate::whole::FsExt;
 
 const FOLDER: &str = "/:ctrnand/title";
 /// This console's own system saves.
@@ -23,14 +28,18 @@ fn is_there(bench: &Bench, folder: &str, name: &str) -> bool {
     bench.app.storages.stat(&paths::join(folder, name)).is_ok()
 }
 
+fn wait_until(done: impl Fn() -> bool, what: &str) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !done() {
+        assert!(Instant::now() < deadline, "{what}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
 /// Waits for the worker that makes `name`; nothing asks more.
 fn is_made(bench: &mut Bench, folder: &str, name: &str) {
     assert!(shown_keys(bench).is_none() && bench.nav.ask.is_none(), "still asking");
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while !is_there(bench, folder, name) {
-        assert!(Instant::now() < deadline, "{name} was never made");
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    wait_until(|| is_there(bench, folder, name), "never made");
 }
 
 fn asked(bench: &mut Bench) -> KeySequence {
@@ -43,7 +52,7 @@ fn the_first_change_asks_for_keys_and_the_next_ask_nothing_until_nand_access_goe
     make(&mut bench, FOLDER, "a");
     let shown = asked(&mut bench);
     assert_eq!(shown.change, language::fill(Label::NandNewFolder, &["a"]));
-    assert_eq!((shown.reason.as_str(), shown.tone), (language::text(Label::SequenceUnlocks), Tone::Warn));
+    assert_eq!((shown.reason.as_str(), shown.tone), (unlocks().as_str(), Tone::Warn));
     assert_eq!((shown.keys.len(), shown.done), (TWL_SYSTEM_KEYS, 0));
     assert!(!is_there(&bench, FOLDER, "a"));
     press_keys(&mut bench);
@@ -53,7 +62,36 @@ fn the_first_change_asks_for_keys_and_the_next_ask_nothing_until_nand_access_goe
     bench.app.state.edit_settings(|settings| settings.is_nand_on = false);
     bench.app.state.edit_settings(|settings| settings.is_nand_on = true);
     make(&mut bench, FOLDER, "c");
-    assert_eq!(asked(&mut bench).reason, language::text(Label::SequenceUnlocks), "locked again");
+    assert_eq!(asked(&mut bench).reason, unlocks(), "locked again");
+}
+
+#[test]
+fn once_the_keys_time_is_over_work_begun_finishes_and_the_next_change_asks_again() {
+    let mut bench = in_nand_at("unlock-over", FOLDER);
+    let names = ["a", "b"];
+    bench.app.sd.mkdirs("/from").unwrap();
+    for name in names {
+        bench.app.sd.write_all(&paths::join("/from", name), b"data").unwrap();
+    }
+    let slow = SlowFs::new(Arc::new(bench.app.storages.with_nand_writes()));
+    bench.app.storages = Arc::new(Storages::new(bench.app.sd.clone()).with_nand(Some(slow.clone()), None));
+    bench.fake.workers_apart.store(true, Ordering::Relaxed);
+    slow.write_gate.close();
+    let sources = names.map(|name| paths::join("/from", name)).to_vec();
+    let copy = Change::Copy { sources, target: FOLDER.into(), on_clash: OnClash::Fail };
+    bench.nav.ask = bench.nav.files.after_warning(&bench.app, copy);
+    press_keys(&mut bench);
+    wait_until(|| slow.write_gate.calls() == 1, "the copy never began");
+    // As if the keys had been pressed that long ago.
+    bench.app.state.unlock_nand(Instant::now().checked_sub(NAND_UNLOCK).unwrap());
+    make(&mut bench, FOLDER, "c");
+    assert_eq!(asked(&mut bench).reason, unlocks(), "asks again");
+    slow.write_gate.release();
+    wait_until(|| names.iter().all(|name| is_there(&bench, FOLDER, name)), "the copy never finished");
+    press_keys(&mut bench);
+    is_made(&mut bench, FOLDER, "c");
+    make(&mut bench, FOLDER, "d");
+    is_made(&mut bench, FOLDER, "d");
 }
 
 #[test]
@@ -69,7 +107,7 @@ fn a_wrong_key_starts_over_and_b_leaves_nand_locked_and_unchanged() {
     bench.press(Key::B);
     pump(&mut bench);
     assert!(shown_keys(&mut bench).is_none() && bench.nav.ask.is_none());
-    assert!(!bench.app.state.is_nand_unlocked() && !is_there(&bench, FOLDER, "a"));
+    assert!(!bench.app.state.is_nand_unlocked(Instant::now()) && !is_there(&bench, FOLDER, "a"));
 }
 
 #[test]
@@ -77,11 +115,11 @@ fn a_guarded_path_asks_its_own_keys_after_the_unlock_and_every_time() {
     let mut bench = in_nand_at("unlock-guarded", GUARDED);
     let own = language::text(Label::ProtectionConsoleUnique);
     make(&mut bench, GUARDED, "a");
-    assert_eq!(asked(&mut bench).reason, language::text(Label::SequenceUnlocks));
+    assert_eq!(asked(&mut bench).reason, unlocks());
     press_keys(&mut bench);
     let shown = asked(&mut bench);
     assert_eq!((shown.reason.as_str(), shown.tone, shown.keys.len(), shown.done), (own, Tone::Bad, 6, 0));
-    assert!(bench.app.state.is_nand_unlocked() && !is_there(&bench, GUARDED, "a"));
+    assert!(bench.app.state.is_nand_unlocked(Instant::now()) && !is_there(&bench, GUARDED, "a"));
     press_keys(&mut bench);
     is_made(&mut bench, GUARDED, "a");
     make(&mut bench, GUARDED, "b");

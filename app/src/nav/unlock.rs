@@ -1,6 +1,9 @@
 //! A NAND change waiting for the keys shown.
 
+use std::time::Instant;
+
 use server::paths;
+use server::period::NAND_UNLOCK;
 use server::storage::protected::{self, Protected, Protection, TWL_SYSTEM_KEYS};
 use server::storage::{Change, Storage};
 use ui::Label;
@@ -18,9 +21,9 @@ pub enum Gate {
 }
 
 impl Gate {
-    /// Keys that unlock the session, then a guard's own.
+    /// Keys that unlock for a while, then a guard's own.
     pub fn of(app: &App, change: Change) -> Gate {
-        let is_unlocked = app.state.is_nand_unlocked();
+        let is_unlocked = app.state.is_nand_unlocked(Instant::now());
         let keys = match &change {
             // A save's keys let it through and unlock nothing.
             Change::SaveEdit { path, .. } => {
@@ -29,12 +32,12 @@ impl Gate {
             _ if is_unlocked => sequence(app, &change),
             _ => None,
         };
-        let (keys, is_session) = match keys {
+        let (keys, is_lasting) = match keys {
             Some(keys) => (keys, false),
             None if is_unlocked => return Gate::Open(change),
             None => (unlocking(app, &change), true),
         };
-        Gate::Shut(Unlock { change, keys, is_session })
+        Gate::Shut(Unlock { change, keys, is_lasting })
     }
 }
 
@@ -43,7 +46,7 @@ pub struct Unlock {
     change: Change,
     keys: KeySequence,
     /// Whether they unlock the changes after it too.
-    is_session: bool,
+    is_lasting: bool,
 }
 
 /// What a frame's input leaves of an unlock.
@@ -64,11 +67,11 @@ impl Unlock {
         if !self.keys.is_done() {
             return Unlocked::Waiting(self);
         }
-        if self.is_session {
-            app.state.unlock_nand();
+        if self.is_lasting {
+            app.state.unlock_nand(Instant::now());
             // Unlocked, a guarded path still wants its own keys.
             if let Some(keys) = sequence(app, &self.change) {
-                (self.keys, self.is_session) = (keys, false);
+                (self.keys, self.is_lasting) = (keys, false);
                 return Unlocked::Waiting(self);
             }
         }
@@ -90,7 +93,8 @@ impl Unlock {
 
 /// The keys that unlock NAND changes: the fewest.
 fn unlocking(app: &App, change: &Change) -> KeySequence {
-    let reason = Line::new(language::text(Label::SequenceUnlocks), Tone::Warn);
+    let minutes = NAND_UNLOCK.as_secs() / 60;
+    let reason = Line::new(language::counted(Label::SequenceUnlocks, minutes as usize), Tone::Warn);
     KeySequence::new(nand::line(change), reason, TWL_SYSTEM_KEYS, |bytes| app.plat.random(bytes))
 }
 

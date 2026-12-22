@@ -1,6 +1,6 @@
 //! The log, the transfer list and the finished list.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use lang::Language;
 
@@ -389,16 +389,20 @@ fn nand_access_moving_ends_nand_sessions_and_reads_and_a_turned_pin_nothing() {
 #[test]
 fn console_changes_stay_unlocked_until_nand_access_goes_off() {
     let state = with_nand();
-    assert!(!state.is_nand_unlocked());
-    state.unlock_nand();
+    let now = Instant::now();
+    assert!(!state.is_nand_unlocked(now));
+    state.unlock_nand(now);
     state.edit_settings(|settings| settings.port = 8080);
     state.sign_out_all();
-    assert!(state.is_nand_unlocked());
+    assert!(state.is_nand_unlocked(now));
+    state.lock_nand();
+    assert!(!state.is_nand_unlocked(now), "a wake from sleep locks");
+    state.unlock_nand(now);
     state.edit_settings(|settings| settings.is_nand_on = false);
-    state.unlock_nand();
-    assert!(!state.is_nand_unlocked(), "refused while NAND access is off");
+    state.unlock_nand(now);
+    assert!(!state.is_nand_unlocked(now), "refused while NAND access is off");
     state.edit_settings(|settings| settings.is_nand_on = true);
-    assert!(!state.is_nand_unlocked(), "on again, NAND asks again");
+    assert!(!state.is_nand_unlocked(now), "on again, NAND asks again");
 }
 
 #[test]

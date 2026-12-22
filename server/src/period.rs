@@ -35,6 +35,10 @@ pub const PIN_FAILURE_FADE: Duration = PIN_LONGEST_LOCK;
 pub const LINK_TICKET_LIFE: Duration = Duration::from_mins(3);
 /// A NAND session ends after a quarter hour unused.
 pub const NAND_SESSION_IDLE: Duration = Duration::from_mins(15);
+/// Keys pressed on the console open NAND changes this long.
+pub const NAND_UNLOCK: Duration = Duration::from_mins(30);
+/// Clocks half a minute apart: one missed a sleep.
+pub const CLOCKS_APART: Duration = Duration::from_secs(30);
 
 // Jobs.
 

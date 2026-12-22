@@ -219,7 +219,7 @@ fn a_page_pastes_nothing_out_of_nand() {
     let landed = paths::join("/out", NOTE);
     for action in [Action::Copy, Action::Move] {
         let mut bench = in_nand("page-out-of-nand");
-        bench.app.state.unlock_nand();
+        bench.app.state.unlock_nand(Instant::now());
         bench.app.sd.mkdirs("/out").unwrap();
         choose(&mut bench, NOTE, action);
         go_to(&mut bench, "/out");
