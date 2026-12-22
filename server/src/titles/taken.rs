@@ -11,7 +11,7 @@ use crate::paths;
 use crate::platform::{Fs, Titles};
 use crate::roms;
 use crate::state::{Note, State};
-use crate::store::note::{Installed, Moved, Noted, Notes};
+use crate::store::note::{Installed, Moved, Noted};
 use crate::store::removal::{Leaving, Removal};
 use crate::store::{place, words};
 
@@ -50,15 +50,18 @@ fn is_moved(fs: &dyn Fs, runs: &Noted, path: &str) -> bool {
     runs.all().any(left)
 }
 
-/// What the Store's scripts placed.
-fn noted(fs: &dyn Fs, state: &State) -> io::Result<Noted> {
-    Notes::default().read(fs, state)
-}
-
 impl Taken {
-    /// Reads what goes with the program at `path`, of `app`.
-    pub fn read(fs: &dyn Fs, system: &dyn Titles, state: &State, path: &str, app: Option<&Release>) -> Taken {
-        let listed = app.map_or_else(|| Ok(Taken::default()), |app| Taken::of_app(fs, system, state, path, app));
+    /// What goes with `app`'s program at `path`; `noted` as placed.
+    pub fn read(
+        fs: &dyn Fs,
+        system: &dyn Titles,
+        state: &State,
+        path: &str,
+        app: Option<&Release>,
+        noted: impl FnOnce() -> io::Result<Noted>,
+    ) -> Taken {
+        let of_app = |app| Taken::of_app(fs, system, &noted()?, path, app);
+        let listed = app.map_or_else(|| Ok(Taken::default()), of_app);
         // Files that could not be looked up stay.
         let mut taken = listed.unwrap_or_else(|fault| {
             state.log(Note::list_failed(path, fault));
@@ -71,12 +74,12 @@ impl Taken {
     }
 
     /// The files `app` lists, and its other programs' own two.
-    fn of_app(fs: &dyn Fs, system: &dyn Titles, state: &State, path: &str, app: &Release) -> Result<Taken> {
-        let (runs, name) = (noted(fs, state)?, words::named(&app.name));
+    fn of_app(fs: &dyn Fs, system: &dyn Titles, runs: &Noted, path: &str, app: &Release) -> Result<Taken> {
+        let name = words::named(&app.name);
         // A person's file that a script moved stays too.
         let going = |files: &[&str]| -> Result<Vec<roms::Removal>> {
-            let removal = Removal::listed(fs, system, &runs, &name, files, &[])?;
-            let may_go = |path: &str| !homebrew::is_app(path) && !is_moved(fs, &runs, path);
+            let removal = Removal::listed(fs, system, runs, &name, files, &[])?;
+            let may_go = |path: &str| !homebrew::is_app(path) && !is_moved(fs, runs, path);
             let files = removal.files.into_iter().filter(|file| may_go(&file.path));
             Ok(files.map(|Leaving { path, size, .. }| roms::Removal { path, size }).collect())
         };

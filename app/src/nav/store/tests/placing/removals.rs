@@ -3,8 +3,9 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use server::card::dirs;
+use server::card::{aside_path, dirs};
 use server::state::Which;
+use server::storage::STORE_FILE;
 use server::time::Formats;
 
 use super::*;
@@ -166,4 +167,18 @@ fn an_install_and_a_removal_touch_no_card_on_the_screen_thread() {
     frames_until(&mut bench, "the removal", |_| sd.stat(LANTERN).is_err());
     bench.fake.guard.disarm();
     wait_until(|| !bench.app.is_settling(), "the app's rest");
+}
+
+#[test]
+fn a_note_left_aside_by_a_power_cut_still_offers_remove() {
+    let mut bench = placed("store-note-aside", &[lantern("")], &[("lantern.3dsx", b"new")]);
+    run(&mut bench, "Install");
+    finish(&mut bench);
+    bench.app.sd.rename(STORE_FILE, &aside_path(STORE_FILE)).unwrap();
+    // A new launch reads the note for the first time.
+    bench.nav.store = super::super::super::State::new();
+    let mut bench = opened(bench);
+    settle(&mut bench);
+    bench.press(Key::X);
+    assert!(pairs(&menu(&mut bench)).iter().any(|(name, _)| *name == "Remove"));
 }

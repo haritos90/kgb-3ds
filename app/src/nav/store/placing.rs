@@ -1,6 +1,5 @@
 //! Reads and queues the Store's work, off the screen thread.
 
-use std::io;
 use std::sync::{Arc, Mutex};
 
 use server::failure::{Failure, Fault};
@@ -216,17 +215,9 @@ impl Source {
         Ok(details)
     }
 
-    /// The Store's note; a card without one opens no Store.
-    fn noted(&self) -> io::Result<Noted> {
-        match self.fs.stat(STORE_FILE) {
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Noted::default()),
-            _ => self.opener.open()?.noted(),
-        }
-    }
-
     /// The note; one that does not read is logged.
     fn noted_or_none(&self) -> Noted {
-        self.state.log_err(self.noted(), |cause| Note::list_failed(STORE_FILE, cause)).unwrap_or_default()
+        self.state.log_err(self.opener.noted(), |cause| Note::list_failed(STORE_FILE, cause)).unwrap_or_default()
     }
 
     pub fn read(&self, need: Need) -> Found {
@@ -260,7 +251,7 @@ impl Source {
 
     /// What removing `origin`'s `app` takes and leaves.
     fn leaves(&self, origin: &Origin, app: &str) -> Result<Leaves, Fault> {
-        let noted = self.noted().map_err(|error| Fault::of_io(&error))?;
+        let noted = self.opener.noted().map_err(|error| Fault::of_io(&error))?;
         let removal = Removal::noted(self.fs.as_ref(), self.plat.as_ref(), &noted, origin, app)?;
         Ok(Leaves { is_kept: removal.is_kept(&self.state), removal })
     }

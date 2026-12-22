@@ -1,5 +1,6 @@
 #![expect(clippy::unwrap_used, reason = "a failure here fails the test")]
 
+use std::cell::Cell;
 use std::path::PathBuf;
 
 use super::*;
@@ -7,6 +8,7 @@ use crate::card::write_whole;
 use crate::config::Settings;
 use crate::host::{HostFs, HostSystem};
 use crate::storage::STORE_FILE;
+use crate::store::note::Notes;
 
 const TOOL: &str = "/3ds/Tool/Tool.3dsx";
 
@@ -35,7 +37,7 @@ fn program(path: &str) -> HomebrewFile {
 fn taken(fs: &HostFs, files: &[&str]) -> [Vec<String>; 3] {
     let state = State::new(Settings::default());
     let app = release("Tool", files);
-    let taken = Taken::read(fs, &HostSystem::default(), &state, TOOL, Some(&app));
+    let taken = Taken::read(fs, &HostSystem::default(), &state, TOOL, Some(&app), || Notes::default().read(fs, &state));
     let paths = |files: &[roms::Removal]| files.iter().map(|file| file.path.clone()).collect();
     assert!(taken.files().all(|file| file.size == 4));
     [paths(&taken.beside), paths(&taken.listed), taken.left]
@@ -129,7 +131,9 @@ fn another_listed_program_brings_its_own_two_files_and_its_folder() {
     assert_eq!((beside, left.len()), (sides.map(String::from).to_vec(), 0));
     assert_eq!(listed, others[..2]);
     let app = release("Tool", &files);
-    let taken = Taken::read(&fs, &HostSystem::default(), &State::new(Settings::default()), TOOL, Some(&app));
+    let taken = Taken::read(&fs, &HostSystem::default(), &State::new(Settings::default()), TOOL, Some(&app), || {
+        Ok(Noted::default())
+    });
     assert_eq!(taken.folders(TOOL), ["/3ds/Tool", "/3ds/Wide"], "a listed game's folder is not taken");
 }
 
@@ -145,6 +149,12 @@ fn another_programs_icon_file_held_by_another_app_stays() {
 #[test]
 fn an_unknown_program_takes_only_its_own_two_files() {
     let fs = card("unknown", &[TOOL, "/3ds/Tool/Tool.xml", "/tool.nds"]);
-    let taken = Taken::read(&fs, &HostSystem::default(), &State::new(Settings::default()), TOOL, None);
+    let is_asked = Cell::new(false);
+    let noted = || {
+        is_asked.set(true);
+        Ok(Noted::default())
+    };
+    let taken = Taken::read(&fs, &HostSystem::default(), &State::new(Settings::default()), TOOL, None, noted);
+    assert!(!is_asked.get(), "the note is read for a listed app alone");
     assert_eq!((taken.beside.len(), taken.listed.len(), taken.left.len()), (1, 0, 0));
 }
