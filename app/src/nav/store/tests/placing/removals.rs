@@ -10,7 +10,7 @@ use server::storage::STORE_FILE;
 use super::*;
 
 /// A body that stops halfway, and its release.
-fn paused(bytes: &[u8]) -> (Site, Arc<AtomicBool>) {
+pub fn paused(bytes: &[u8]) -> (Site, Arc<AtomicBool>) {
     let go = Arc::new(AtomicBool::new(false));
     (Site::Paused { bytes: bytes.to_vec(), at: 1, go: go.clone() }, go)
 }

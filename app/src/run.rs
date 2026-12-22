@@ -340,6 +340,7 @@ impl Loop {
     /// Reads the buttons and what the touch acts on.
     fn read_input(&mut self, now: Instant) -> Pressed {
         self.hid.scan_input();
+        self.nav.drop_presses(&mut self.lone, &mut self.press);
         let (down, up) = (plat::buttons(self.hid.keys_down()), plat::buttons(self.hid.keys_up()));
         let keys = Read { down, up, repeat: plat::keys_repeating(), held: plat::buttons(self.hid.keys_held()) };
         let settings = self.app.state.settings();

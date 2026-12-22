@@ -56,8 +56,8 @@ impl<T> Reading<T> {
 pub enum Outcome {
     /// It stays open.
     Stay,
-    /// It stays, and now warns of something new.
-    Warned,
+    /// It stays, and now asks about another script.
+    Moved,
     Closed,
     Install(Vec<Order>),
     Remove(Box<Leaves>),
@@ -210,7 +210,7 @@ impl Sheet {
         {
             self.is_moved = true;
             self.page.open();
-            return if run.is_warning() { Outcome::Warned } else { Outcome::Stay };
+            return Outcome::Moved;
         }
         Outcome::Stay
     }

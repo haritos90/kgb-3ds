@@ -1,7 +1,5 @@
 //! The Store's sheet as the open question, on any tab.
 
-use std::time::Instant;
-
 use ui::model::{Hint, Prompt, Top};
 
 use super::placing;
@@ -23,12 +21,14 @@ impl Nav {
             self.open(Ask::Store(sheet));
         }
         let Some(Ask::Store(sheet)) = &mut self.ask else { return };
-        if self.store.work.serve(app, sheet) {
-            // A press made while it loaded confirms nothing.
-            (self.ask_since, self.ask_row) = (Instant::now(), sheet.row());
-            self.ask_stamp = self.ask_stamp.wrapping_add(1);
-        }
+        let has_come = self.store.work.serve(app, sheet);
         sheet.fit();
+        if has_come {
+            // A press made while it loaded confirms nothing.
+            self.ask_row = sheet.row();
+            self.ask_stamp = self.ask_stamp.wrapping_add(1);
+            self.guard();
+        }
     }
 
     /// Answers the open sheet with `keys`.
@@ -43,7 +43,7 @@ impl Nav {
                 self.store.work.remove(app, leaves);
                 return Flow::Stay;
             }
-            Outcome::Warned => self.ask_since = Instant::now(),
+            Outcome::Moved => self.guard(),
             Outcome::Stay => {}
         }
         self.ask_row = sheet.row();

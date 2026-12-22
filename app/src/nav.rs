@@ -87,6 +87,8 @@ pub struct Nav {
     ask_stamp: u32,
     /// When `ask` opened; its confirm waits a moment.
     ask_since: Instant,
+    /// Presses begun before that are still to be dropped.
+    is_ask_fresh: bool,
     /// The prompt last shown, with what it was built from.
     shown_prompt: Option<(asking::Makings, Arc<Prompt>)>,
     qr: Option<Code>,
@@ -146,6 +148,7 @@ impl Nav {
             ask_row: 0,
             ask_stamp: 0,
             ask_since: Instant::now(),
+            is_ask_fresh: false,
             shown_prompt: None,
             qr: None,
             is_typing_link: false,

@@ -1,4 +1,5 @@
 mod monitor_ram;
+pub(super) mod presses;
 mod readings;
 mod resume;
 mod rollover;

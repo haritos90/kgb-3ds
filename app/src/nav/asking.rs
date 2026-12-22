@@ -1,13 +1,15 @@
 //! The open prompt: its input, and its model kept.
 
+use std::mem;
 use std::sync::Arc;
 use std::time::Instant;
 
 use ui::Language;
 use ui::model::{Choice, Key, Prompt};
+use ui::screens::Press;
 
 use super::confirm::Ask;
-use super::{Flow, Keys, Nav};
+use super::{Flow, Keys, LoneKeys, Nav};
 use crate::app::App;
 use crate::language;
 use crate::period::CONFIRM_GUARD;
@@ -78,8 +80,21 @@ impl Nav {
     pub(super) fn open(&mut self, ask: Ask) {
         self.ask = Some(ask);
         self.ask_row = 0;
-        self.ask_since = Instant::now();
+        self.guard();
         self.ask_changed();
+    }
+
+    /// What is asked changed: only a later press answers it.
+    pub(super) fn guard(&mut self) {
+        (self.ask_since, self.is_ask_fresh) = (Instant::now(), true);
+    }
+
+    /// Drops the button and finger down since before the prompt.
+    pub fn drop_presses(&mut self, lone: &mut LoneKeys, press: &mut Press) {
+        if mem::take(&mut self.is_ask_fresh) {
+            lone.forget();
+            press.forget();
+        }
     }
 
     /// The ask may differ now; its prompt is built again.
@@ -186,13 +201,13 @@ impl Nav {
             }
             Some(Ask::Launch(launch)) => {
                 let jobs = app.state.transfer_count();
-                std::mem::replace(&mut launch.jobs, jobs) != jobs
+                mem::replace(&mut launch.jobs, jobs) != jobs
             }
             Some(Ask::Install { counts, older, .. }) => {
                 let before = counts.warnings(older.is_some());
                 let is_changed = counts.refresh(app);
                 if counts.warnings(older.is_some()) & !before != 0 {
-                    self.ask_since = Instant::now();
+                    self.guard();
                 }
                 is_changed
             }

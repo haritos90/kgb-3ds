@@ -1,6 +1,7 @@
 //! Installs, updates and removals from the Store, on made-up sites.
 
 mod guarded;
+mod pages;
 mod questions;
 mod removals;
 mod running;

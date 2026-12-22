@@ -1,6 +1,71 @@
 //! Each question a run asks, answered yes and no.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use server::store::follow::Phase;
+use ui::screens::Point;
+
+use super::removals::paused;
 use super::*;
+use crate::nav::tests::presses::{Hands, spot, wait_out_the_guard};
+
+/// A run that asks as `steps` say, once let go.
+fn about_to_ask(test: &str, steps: &[String]) -> (Bench, Arc<AtomicBool>) {
+    let mut bench = placed(test, &[with_steps(steps)], &[("theme.zip", b"theme")]);
+    let (site, go) = paused(b"new");
+    bench.fake.host.sites.serve(&format!("{WEB}/lantern.3dsx"), site);
+    run(&mut bench, "Install");
+    bench.screens();
+    (bench, go)
+}
+
+/// Lets the run come to its question, still unseen.
+fn go_on(bench: &Bench, go: &AtomicBool) {
+    go.store(true, Ordering::Release);
+    let is_asking = || bench.app.store_runs().iter().any(|run| matches!(run.look().phase, Phase::Asking(_)));
+    wait_until(is_asking, "the question");
+}
+
+#[test]
+fn a_button_down_before_a_question_loses_nothing_for_good() {
+    let notes = "/3ds/notes.txt";
+    let (mut bench, go) = about_to_ask("store-held-button", &[step("deleteFile", &["file", notes])]);
+    bench.app.sd.write_all(notes, b"mine").unwrap();
+    bench.app.update_settings(|settings| settings.undo_space = no_undo());
+    go_on(&bench, &go);
+    let mut hands = Hands::default();
+    hands.hold(&mut bench, Key::Y);
+    assert_eq!(asked(&mut bench).expect("the question").title, "Continue without undo?");
+    wait_out_the_guard();
+    hands.lift(&mut bench, Key::Y);
+    assert!(asked(&mut bench).is_some(), "the lift answered");
+    answer(&mut bench, Key::B);
+    finish(&mut bench);
+    assert_eq!(on_card(&bench, notes).as_deref(), Some(&b"mine"[..]));
+}
+
+#[test]
+fn a_finger_down_before_a_question_answers_nothing() {
+    let ask = step("promptMessage", &["message", "Add the theme too?", "count", "1"]);
+    let (mut bench, go) = about_to_ask("store-held-finger", &[ask, download("theme.zip", "/theme.zip")]);
+    let mut hands = Hands::default();
+    hands.touch(&mut bench, None);
+    let before = spot(&bench.screens().1, Key::Y);
+    let (x, y) = (253, 166);
+    hands.touch(&mut bench, Some(Point { x, y }));
+    go_on(&bench, &go);
+    hands.touch(&mut bench, Some(Point { x, y }));
+    assert!(asked(&mut bench).is_some());
+    let after = spot(&bench.screens().1, Key::Y);
+    assert!([before, after].iter().all(|spots| spots.contains(&(x, y))), "a spot that acts as Y on both");
+    wait_out_the_guard();
+    hands.touch(&mut bench, None);
+    assert!(asked(&mut bench).is_some(), "the lift answered");
+    answer(&mut bench, Key::B);
+    finish(&mut bench);
+    assert_eq!(on_card(&bench, "/theme.zip"), None);
+}
 
 /// A foreign file where Lantern goes, and no undo.
 fn foreign(test: &str) -> Bench {
