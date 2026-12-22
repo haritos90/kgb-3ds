@@ -30,7 +30,7 @@ pub struct Anchors<'a> {
 
 /// The carried roots, at the trusted time.
 pub fn carried() -> Anchors<'static> {
-    Anchors { roots: roots(), limited: limited(), floor: floor::built() }
+    Anchors { roots: roots(), limited: limited(), floor: floor::FLOOR.now() }
 }
 
 /// What the list holds after its date.

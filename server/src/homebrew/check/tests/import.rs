@@ -100,7 +100,7 @@ fn a_refused_tables_line_names_its_folder_and_file() {
         place(&root, &hash, &site.table);
         let no_network = &mut |_: &str, _: &mut Take<'_>| Err(FetchError::NoNetwork.into());
         let warn = &mut |note: Note| lines.push(note.text(lang::Language::DEFAULT.locale()));
-        check(&fs, 10, &stand_in_key(), no_network, warn).unwrap_err();
+        check(&fs, 10, &stand_in_key(), &Floor::new(), no_network, warn).unwrap_err();
     }
     let expected = [
         "Check homebrew: table hash mismatch (/3ds/kgb/import/homebrew.tsv.refused)",

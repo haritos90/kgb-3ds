@@ -773,6 +773,7 @@ Every failure has a `code` and a status. `error` is the English text of the defa
 | `transfers_running` | 409 | transfers are running |
 | `sweep_running` | 409 | unused tickets are being removed |
 | `no_activity` | 409 | no activity running |
+| `list_older` | 409 | table older than the last one |
 | `not_adjustable` | 409 | not adjustable here |
 | `cancelled` | 409 | cancelled |
 | `console_only` | 409 | only the console can press now |

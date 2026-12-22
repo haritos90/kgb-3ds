@@ -110,6 +110,7 @@ already_closing	409	error_already_closing	fix_wait
 transfers_running	409	error_transfers_running	fix_wait
 sweep_running	409	error_sweep_running	fix_wait
 no_activity	409	error_no_activity	fix_refresh
+list_older	409	error_list_older	fix_retry_later
 not_adjustable	409	error_not_adjustable	fix_on_console
 cancelled	409	error_cancelled	fix_try_again
 console_only	409	error_console_only	fix_on_console

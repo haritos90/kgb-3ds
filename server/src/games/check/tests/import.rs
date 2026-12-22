@@ -29,7 +29,7 @@ fn no_network(_: &str, _: &mut Take<'_>) -> Result<Vec<u8>, Failure> {
 /// A check without network, and what it warned of.
 fn offline(fs: &dyn Fs) -> (Result<Outcome, Failure>, usize) {
     let mut warned = 0;
-    let found = check(fs, 60, &stand_in_key(), &mut no_network, &job().transfer, &mut |_| warned += 1);
+    let found = check(fs, 60, &stand_in_key(), &Floor::new(), &mut no_network, &job().transfer, &mut |_| warned += 1);
     (found, warned)
 }
 
@@ -51,7 +51,8 @@ fn both_tables_are_taken_and_the_folder_goes_once_empty() {
     let (fs, root) = card("check-import-both");
     place_table(&root, GAMES, fixture::table().as_bytes());
     place_table(&root, ["homebrew.tsv", "homebrew.sha256"], published(&[app("Paddle", "v1", "")]).as_bytes());
-    let apps = homebrew::check(&fs, 60, &stand_in_key(), &mut no_network, &mut |_| panic!("signed and whole"));
+    let apps =
+        homebrew::check(&fs, 60, &stand_in_key(), &Floor::new(), &mut no_network, &mut |_| panic!("signed and whole"));
     assert_eq!(apps, Ok(Outcome::Imported(1)));
     assert!(has_import(&fs), "the games table still waits");
     assert_eq!(offline(&fs), (Ok(Outcome::Imported(fixture::ROWS)), 0));
@@ -100,7 +101,7 @@ fn a_refused_table_is_set_aside_and_told_once() {
     place(&root, "games.sha256", &hash);
     let mut site = Site::publishing(&grown());
     let mut get = |address: &str, take: &mut Take<'_>| site.get(address, take, &job().transfer);
-    let found = check(&fs, 60, &stand_in_key(), &mut get, &job().transfer, &mut |_| {});
+    let found = check(&fs, 60, &stand_in_key(), &Floor::new(), &mut get, &job().transfer, &mut |_| {});
     assert_eq!(found, Ok(Outcome::Updated(fixture::ROWS + 1)));
     assert!(!has_import(&fs));
 }
@@ -112,7 +113,8 @@ fn an_import_cancelled_midway_stays_and_asks_nothing() {
     let active = job();
     active.transfer.cancel();
     let mut get = |_: &str, _: &mut Take<'_>| -> Result<Vec<u8>, Failure> { panic!("asked after a cancel") };
-    let found = check(&fs, 60, &stand_in_key(), &mut get, &active.transfer, &mut |_| panic!("not refused"));
+    let found =
+        check(&fs, 60, &stand_in_key(), &Floor::new(), &mut get, &active.transfer, &mut |_| panic!("not refused"));
     assert_eq!(found, Err(Failure::Unreachable(Fault::cancelled())));
     assert!(has_import(&fs) && kept(&root) == [const { None }; 5]);
 }

@@ -10,12 +10,13 @@ use std::time::Instant;
 
 use server::config::{Check, Question};
 use server::failure::Fault;
-use server::games::check::KeptGames;
+use server::games::check::{KeptGames, TABLE as GAMES};
 use server::homebrew::check;
 use server::homebrew::latest::{self, Newest};
 use server::homebrew::schedule::{self, Moment};
 use server::homebrew::update::{self as release, Ready, declined};
 use server::lock::LockExt;
+use server::net::anchors::floor::FLOOR;
 use server::platform::{Fs, Worker};
 use server::signature::{Key, Keys};
 use server::state::Note;
@@ -116,11 +117,13 @@ impl Homebrew {
     pub fn new(sd: &dyn Fs, start: Instant, keys: Keys) -> Homebrew {
         let ready = release::tidy(sd, &keys.release, server::VERSION).map(|ready| Kept::read(sd, ready));
         let declined = ready.as_ref().and_then(|_| declined::read(sd));
-        let games = KeptGames::read(sd);
+        let (games, list_checked) = (KeptGames::read(sd), check::last_checked(sd));
+        check::TABLE.lift(sd, &keys.table, &FLOOR);
+        GAMES.lift(sd, &keys.games, &FLOOR);
         Homebrew {
             is_running: Arc::default(),
             app: Track::new(latest::last_checked(sd)),
-            list: Track::new(check::last_checked(sd)),
+            list: Track::new(list_checked),
             games: Track::new(games.checked),
             library: Library::of(&games),
             is_new: Arc::default(),

@@ -12,3 +12,15 @@ fn the_commit_time_is_digits_alone() {
         assert!(std::panic::catch_unwind(|| seconds(wrong)).is_err(), "{wrong:?}");
     }
 }
+
+#[test]
+fn the_floor_only_moves_forward() {
+    let floor = Floor::new();
+    assert_eq!(floor.now(), built());
+    floor.lift(built() - 1);
+    assert_eq!(floor.now(), built());
+    for (signed, now) in [(9, 9), (5, 9), (0, 9), (10, 10)] {
+        floor.lift(built() + signed);
+        assert_eq!(floor.now(), built() + now);
+    }
+}

@@ -9,6 +9,7 @@ use crate::homebrew::check::{Failure, Outcome, Published};
 use crate::homebrew::fetch::GAMES_BASE;
 use crate::homebrew::signed::{Keeper, Table, Verified};
 use crate::homebrew::update::{Get, Take, not_saved};
+use crate::net::anchors::floor::Floor;
 use crate::platform::Fs;
 use crate::signature::Key;
 use crate::state::{Note, Transfer};
@@ -47,6 +48,8 @@ pub fn check(
     fs: &dyn Fs,
     now: u64,
     key: &Key,
+    // Signed times lift it.
+    floor: &Floor,
     get: &mut Get<'_>,
     // Its steps and its cancel.
     job: &Transfer,
@@ -60,7 +63,7 @@ pub fn check(
         }
         Ok(got)
     };
-    TABLE.check(fs, now, key, &mut stepping, &mut Games { fs, job, warn })
+    TABLE.check(fs, now, key, floor, &mut stepping, &mut Games { fs, job, warn })
 }
 
 /// Whether a table waits on the card.

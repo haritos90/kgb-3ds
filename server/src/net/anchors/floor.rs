@@ -1,5 +1,33 @@
 //! The trusted time: certificates that ended before it fail.
 
+use std::sync::Mutex;
+
+use crate::lock::LockExt;
+
+/// Starts at the app's date; only signed times move it.
+pub static FLOOR: Floor = Floor::new();
+
+/// A floor that only moves forward, kept in memory alone.
+#[derive(Debug, Default)]
+pub struct Floor(Mutex<u64>);
+
+impl Floor {
+    pub const fn new() -> Floor {
+        Floor(Mutex::new(0))
+    }
+
+    /// The floor now, never before the app's own date.
+    pub fn now(&self) -> u64 {
+        self.0.locked().max(built())
+    }
+
+    /// Moves forward to `seconds`, a time a table's key signed.
+    pub fn lift(&self, seconds: u64) {
+        let mut floor = self.0.locked();
+        *floor = floor.max(seconds);
+    }
+}
+
 /// The build's commit time; a console build fails without it.
 #[cfg(target_os = "horizon")]
 const COMMITTED: Option<u64> = Some(seconds(env!("SOURCE_DATE_EPOCH")));

@@ -12,6 +12,7 @@ use server::homebrew::fetch::Trust;
 use server::homebrew::latest::{self, Newest};
 use server::homebrew::update::{self as release, Take, declined};
 use server::lock::LockExt;
+use server::net::anchors::floor::FLOOR;
 use server::platform::{Fs, System};
 use server::signature::{Key, Keys};
 use server::state::{Active, Counter, Job, JobEnd, Kind, Note, Reach, State, Subject, Transfer};
@@ -338,9 +339,9 @@ impl Run {
         };
         let (sd, warn) = (self.sd.as_ref(), &mut |note| self.state.log(note));
         let (kept, note): (_, fn(Outcome) -> Note) = if due.check == Check::Games {
-            (games::check(sd, now, &self.keys.games, &mut get, &job, warn), games::note)
+            (games::check(sd, now, &self.keys.games, &FLOOR, &mut get, &job, warn), games::note)
         } else {
-            (check::check(sd, now, &self.keys.table, &mut get, warn), check::note)
+            (check::check(sd, now, &self.keys.table, &FLOOR, &mut get, warn), check::note)
         };
         let kept = kept.map(|outcome| {
             due.checked.set(now);

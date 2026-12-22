@@ -17,6 +17,7 @@ use crate::signature::{RELEASE_KEY, SIGNATURE_BYTES, TABLE_KEY, signature_path};
 use crate::state::Note;
 
 mod import;
+mod signed_time;
 
 fn card(name: &str) -> (PathBuf, HostFs) {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/homebrew-check-unit").join(name);
@@ -67,6 +68,8 @@ struct Site {
     key: Key,
     table: Vec<u8>,
     asked: Vec<String>,
+    /// What its accepted signed times lift.
+    floor: Floor,
     /// Causes of the lines a check logged besides its result.
     warned: Vec<Row>,
 }
@@ -79,7 +82,8 @@ impl Site {
     /// A site publishing `table`, whatever it holds.
     fn holding(table: Vec<u8>) -> Site {
         let (sign, key) = (Some(stand_in_signature as Signer), stand_in_key());
-        Site { hash: hash_of(&table), sign, key, table, asked: Vec::new(), warned: Vec::new() }
+        let hash = hash_of(&table);
+        Site { hash, sign, key, table, asked: Vec::new(), floor: Floor::new(), warned: Vec::new() }
     }
 
     fn get(&mut self, url: &str, take: &mut Take<'_>) -> Result<Vec<u8>, Failure> {
@@ -97,10 +101,10 @@ impl Site {
     }
 
     fn check(&mut self, fs: &HostFs, now: u64) -> Result<Outcome, Failure> {
-        let (key, mut warned) = (self.key, Vec::new());
+        let (key, floor, mut warned) = (self.key, std::mem::take(&mut self.floor), Vec::new());
         let get = &mut |url: &str, take: &mut Take<'_>| self.get(url, take);
-        let result = check(fs, now, &key, get, &mut |note| warned.push(cause(&note)));
-        self.warned.extend(warned);
+        let result = check(fs, now, &key, &floor, get, &mut |note| warned.push(cause(&note)));
+        (self.floor, self.warned) = (floor, [std::mem::take(&mut self.warned), warned].concat());
         result
     }
 }
@@ -111,7 +115,7 @@ const WHOLE: [&str; 3] = ["homebrew.sha256", "homebrew.sha256.sig", "homebrew.ts
 fn offline(fs: &dyn Fs, now: u64, key: &Key) -> (Result<Outcome, Failure>, Vec<Row>) {
     let mut warned = Vec::new();
     let no_network = &mut |_: &str, _: &mut Take<'_>| Err(FetchError::NoNetwork.into());
-    let result = check(fs, now, key, no_network, &mut |note| warned.push(cause(&note)));
+    let result = check(fs, now, key, &Floor::new(), no_network, &mut |note| warned.push(cause(&note)));
     (result, warned)
 }
 
@@ -279,7 +283,7 @@ fn an_answer_that_fails_keeps_its_cause_and_the_kept_table() {
         let get = &mut |url: &str, take: &mut Take<'_>| {
             if url.ends_with(&format!("/{name}")) { Err(error.clone().into()) } else { site.get(url, take) }
         };
-        assert_eq!(check(&fs, 20, &stand_in_key(), get, &mut |_| {}), Err(failure), "{name}");
+        assert_eq!(check(&fs, 20, &stand_in_key(), &Floor::new(), get, &mut |_| {}), Err(failure), "{name}");
         assert_eq!((Releases::kept(&fs).releases, last_checked(&fs)), (vec![paddle()], 10));
     }
 }
@@ -329,6 +333,7 @@ fn every_ending_has_its_own_line() {
         Failure::BadSignature,
         Published::Hash.unreadable(),
         Failure::NotSaved(Row::SdFull.into()),
+        Failure::Older,
     ];
     let rows = [
         Row::NoWifi,
@@ -339,6 +344,7 @@ fn every_ending_has_its_own_line() {
         Row::PublishedSignatureWrong,
         Row::PublishedUnreadable,
         Row::SdFull,
+        Row::ListOlder,
     ];
     assert!(failures.iter().map(|failure| failure.fault().failure).eq(rows));
     let full = failure_note(&Failure::NotSaved(Row::SdFull.into()));

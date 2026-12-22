@@ -39,10 +39,12 @@ fn the_carried_list_holds_the_subjects_nss_limits_in_its_own_code() {
 }
 
 #[test]
-fn fetches_check_at_the_apps_date() {
+fn fetches_check_at_the_apps_date_or_a_later_signed_time() {
     let anchors = carried();
     assert_eq!((anchors.roots.len(), anchors.limited.len()), (roots().len(), limited().len()));
     assert!(anchors.floor == floor::built() && floor::built() >= LISTED);
+    floor::FLOOR.lift(floor::built() + 1);
+    assert_eq!(carried().floor, floor::built() + 1, "a signed time moves it");
 }
 
 #[test]

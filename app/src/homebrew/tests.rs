@@ -8,17 +8,18 @@ use server::failure::Failure;
 use server::homebrew::fetch::{DATA_BASE, HASH_NAME, TABLE_NAME, Trust};
 use server::homebrew::latest::{LATEST_URL, PACKAGE_URL};
 use server::homebrew::update::{PACKAGE_FILE, job};
+use server::net::anchors::floor::{FLOOR, built};
 use server::period::UPDATE_CHECK_SETTLE;
 use server::signature::signature_path;
 use server::state::{Finished, JobEnd, Kind, Reach, Subject};
-use server::storage::RELEASES_FILE;
+use server::storage::{GAMES_HASH_FILE, GAMES_HASH_SIGNATURE_FILE, HASH_FILE, HASH_SIGNATURE_FILE, RELEASES_FILE};
 use ui::model::{Bottom, JobLine, Key as Button, Tab, Top, Touch};
 
 use super::CheckState;
 use crate::app::App;
 use crate::tests::{
-    Bench, Fake, NEWER, OWN, Served, SpyFs, answered, card, launched, package, row, site, stand_in, table_signer,
-    table_site, trusted,
+    Bench, Fake, NEWER, OWN, Served, SpyFs, answered, card, games_signer, launched, package, row, site, stand_in,
+    table_signer, table_site, trusted,
 };
 use crate::whole::FsExt;
 
@@ -315,6 +316,26 @@ fn each_bad_answer_ends_the_homebrew_check_with_its_cause() {
     }
     let (end, _) = relaunched(&bench, Fake::installed(OWN, good()));
     assert_eq!((end, bench.app.sd.read_all(RELEASES_FILE).unwrap()), (JobEnd::Done, good()[2].1.clone()));
+}
+
+#[test]
+fn a_start_lifts_the_certificate_floor_to_the_kept_tables_times() {
+    let sd = card("floor-start");
+    sd.mkdirs(server::card::dirs::APP).unwrap();
+    let tables = [
+        (HASH_FILE, HASH_SIGNATURE_FILE, table_signer()),
+        (GAMES_HASH_FILE, GAMES_HASH_SIGNATURE_FILE, games_signer()),
+    ];
+    for ((hash, signature, signer), ahead) in tables.into_iter().zip(1..) {
+        let signed = built() + ahead;
+        let file = format!("{}\nsigned\t{signed}\n", "0a".repeat(32)).into_bytes();
+        sd.write_all(hash, &file).unwrap();
+        for (signer, floor) in [(stand_in(), signed - 1), (signer, signed)] {
+            sd.write_all(signature, signer.sk.sign(&file, None).as_slice()).unwrap();
+            App::trusting(Arc::new(Fake::new()), sd.clone(), trusted());
+            assert_eq!(FLOOR.now(), floor, "{hash}");
+        }
+    }
 }
 
 #[test]

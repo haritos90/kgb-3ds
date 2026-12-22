@@ -75,11 +75,24 @@ Seven tabs on the touch screen; the top screen shows the list or the details of 
 - **No games included:** KGB contains no games and downloads none. Numbers follow your language or a chosen format in Settings (the web page matches it).
 
 <details>
-<summary>HTTPS/TLS 1.2 links, protected NAND files, and <code>.3dsx</code> launch codes</summary>
+<summary>HTTPS/TLS 1.2 links, homebrew and games tables, protected NAND files, and <code>.3dsx</code> launch codes</summary>
 
 #### HTTPS links and TLS 1.2
 
 An `https` link is fetched over TLS 1.3 first. When a site answers that it does not speak TLS 1.3, the bundle retries the same address once over TLS 1.2 (ECDHE P-256 with AES-GCM); timeouts, drops or cancels never trigger a second try, and one deadline and one Cancel cover both. As with TLS 1.3, certificates are not verified (matching FBI's remote install), so only paste links you trust. Updates, homebrew tables and the store never use TLS 1.2. Verbose logs record the protocol and suite used.
+
+#### Homebrew and games tables
+
+The Store reads two tables from GitHub, each published as three files: `homebrew.tsv`, `homebrew.sha256` and `homebrew.sha256.sig`, and the same three named `games`. For a console without internet access, copy the three files into `/3ds/kgb/import` on the SD card; the next check takes them from there. A table that is damaged, unsigned or older than the one on the console is not used: `.refused` is added to the names of its files, and `System → Log` names the reason.
+
+The `.sha256` file has two lines, each closed by a line feed (`\n`): the SHA-256 of the table in hex, then `signed`, one tab, and the time the table was made, in whole seconds since 1970-01-01 UTC. The `.sig` file is the 64-byte Ed25519 signature of the whole `.sha256` file. For example, 83 bytes:
+
+```
+0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+signed	1795700000
+```
+
+A console that has a table with a time takes no table with an earlier time, with no time, or with the same time and another SHA-256. A second line that is missing or looks different counts as no time.
 
 #### Protected NAND files
 

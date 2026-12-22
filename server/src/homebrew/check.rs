@@ -8,6 +8,7 @@ use super::signed::{Keeper, Table, Verified};
 use super::update::{Get, not_saved};
 use super::{MAX_TABLE_BYTES, Releases, is_table};
 use crate::failure::{self, Fault};
+use crate::net::anchors::floor::Floor;
 use crate::platform::Fs;
 use crate::signature::{Key, SIGNATURE_BYTES, signature_path};
 use crate::state::Note;
@@ -48,6 +49,8 @@ pub enum Failure {
     Unreadable(Fault),
     /// Writing the table to the card failed.
     NotSaved(Fault),
+    /// Signed before the kept table, or at no known time.
+    Older,
 }
 
 /// A published file that did not hold what it should.
@@ -95,6 +98,7 @@ impl Failure {
             Failure::Unsigned => failure::Failure::PublishedUnsigned.into(),
             Failure::BadSignature => failure::Failure::PublishedSignatureWrong.into(),
             Failure::Unreachable(fault) | Failure::Unreadable(fault) | Failure::NotSaved(fault) => fault.clone(),
+            Failure::Older => failure::Failure::ListOlder.into(),
         }
     }
 }
@@ -178,12 +182,14 @@ pub fn check(
     fs: &dyn Fs,
     now: u64,
     key: &Key,
+    // Signed times lift it.
+    floor: &Floor,
     get: &mut Get<'_>,
     // Hears why a card table was refused.
     warn: &mut dyn FnMut(Note),
 ) -> Result<Outcome, Failure> {
     card::put_back(fs, NEWS_FILE).ok();
-    TABLE.check(fs, now, key, get, &mut Apps { fs, now, warn })
+    TABLE.check(fs, now, key, floor, get, &mut Apps { fs, now, warn })
 }
 
 /// Whether a table waits on the card.

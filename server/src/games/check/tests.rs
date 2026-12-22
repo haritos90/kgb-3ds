@@ -106,7 +106,9 @@ impl Site {
     fn check_at(&mut self, fs: &dyn Fs, now: u64) -> (Result<Outcome, Failure>, u64) {
         let active = job();
         let mut get = |address: &str, take: &mut Take<'_>| self.get(address, take, &active.transfer);
-        let found = check(fs, now, &stand_in_key(), &mut get, &active.transfer, &mut |_| panic!("nothing waits"));
+        let found = check(fs, now, &stand_in_key(), &Floor::new(), &mut get, &active.transfer, &mut |_| {
+            panic!("nothing waits")
+        });
         (found, active.transfer.done())
     }
 
@@ -215,6 +217,22 @@ fn a_save_cut_between_its_renames_keeps_the_table() {
     assert_eq!(KeptGames::read(&fs), KeptGames { checked: 50, games: fixture::ROWS, needs_index: false });
     site.asked.clear();
     assert_eq!((site.check(&fs), site.asked.len()), (Ok(Outcome::Unchanged(fixture::ROWS)), 1));
+}
+
+#[test]
+fn a_table_signed_before_the_kept_one_is_refused() {
+    let (fs, root) = card("check-older");
+    let timed = |table: &str, seconds: u64| {
+        let hash = [hash_file(table.as_bytes()), format!("signed\t{seconds}\n").into_bytes()].concat();
+        Site { signature: Some(stand_in_signature(&hash)), hash, ..Site::publishing(table) }
+    };
+    timed(&grown(), 1_795_700_000).check(&fs).unwrap();
+    let before = kept(&root);
+    for mut replay in [timed(&fixture::table(), 1_795_600_000), Site::publishing(&fixture::table())] {
+        assert_eq!(replay.check(&fs), Err(Failure::Older));
+        assert_eq!((replay.asked.as_slice(), kept(&root)), (&WHOLE.map(String::from)[..2], before.clone()));
+    }
+    assert_eq!(timed(&fixture::table(), 1_795_800_000).check(&fs), Ok(Outcome::Updated(fixture::ROWS)));
 }
 
 /// Each bad answer, with its own cause.

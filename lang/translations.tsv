@@ -1873,6 +1873,7 @@ error_published_unreadable	SMALL	316	53	published file unreadable
 error_published_unsigned	SMALL	316	53	published file unsigned
 error_published_signature_wrong	SMALL	316	53	published signature wrong
 error_hash_mismatch	SMALL	316	53	table hash mismatch
+error_list_older	SMALL	316	53	table older than the last one
 error_no_thread	SMALL	316	53	no thread free
 error_loader_missing	SMALL	316	53	homebrew loader not answering
 error_titles_unread	SMALL	316	53	title list still being read

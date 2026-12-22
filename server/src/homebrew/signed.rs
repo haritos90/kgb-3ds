@@ -10,6 +10,7 @@ use super::update::{Get, digest_of, not_saved};
 use crate::bytes::hex;
 use crate::card::{self, app_path, dirs, read_capped};
 use crate::failure::{self, Fault};
+use crate::net::anchors::floor::Floor;
 use crate::platform::Fs;
 use crate::pump::Buffer;
 use crate::signature::{Key, SIGNATURE_BYTES, signature_path};
@@ -18,6 +19,8 @@ use crate::signature::{Key, SIGNATURE_BYTES, signature_path};
 pub const IMPORT_DIR: &str = app_path!("/import");
 /// Most bytes of a published hash file.
 pub(super) const MAX_HASH_BYTES: usize = 128;
+/// Starts a hash file's second line, before its time.
+const SIGNED_PREFIX: &str = "signed\t";
 /// Ends the names of a refused table's files.
 const REFUSED_SUFFIX: &str = ".refused";
 /// Most bytes of the file with a check's time.
@@ -79,6 +82,40 @@ fn hash_in(bytes: &[u8]) -> Result<String, Failure> {
     if is_sha256_hex(hash) { Ok(hash.to_ascii_lowercase()) } else { Err(Published::Hash.unreadable()) }
 }
 
+/// The time on a hash file's second line, if any.
+fn signed_time(file: &[u8]) -> Option<u64> {
+    let digits = std::str::from_utf8(file).ok()?.lines().nth(1)?.strip_prefix(SIGNED_PREFIX)?;
+    // Milliseconds, a likely slip, do not fit.
+    digits.parse::<u32>().ok().map(u64::from)
+}
+
+/// What a hash file says of its table.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Stated {
+    hash: String,
+    /// Seconds since 1970; none in a file without them.
+    signed: Option<u64>,
+}
+
+impl Stated {
+    fn read(file: &[u8]) -> Result<Stated, Failure> {
+        Ok(Stated { hash: hash_in(file)?, signed: signed_time(file) })
+    }
+
+    /// Refuses a table signed before `kept`; else lifts `floor`.
+    fn follow(&self, kept: Option<&Stated>, floor: &Floor) -> Result<(), Failure> {
+        // No time sorts first; one time names one table.
+        let is_older = |kept: &Stated| {
+            kept.signed.is_some() && (self.signed < kept.signed || self.signed == kept.signed && self.hash != kept.hash)
+        };
+        if kept.is_some_and(is_older) {
+            return Err(Failure::Older);
+        }
+        floor.lift(self.signed.unwrap_or(0));
+        Ok(())
+    }
+}
+
 /// Whether `hash` spells `digest`.
 fn spells(hash: &str, digest: &[u8]) -> bool {
     hex(digest).eq_ignore_ascii_case(hash)
@@ -88,7 +125,7 @@ fn spells(hash: &str, digest: &[u8]) -> bool {
 fn is_lasting(why: &Failure) -> bool {
     use failure::Failure::{HashMismatch, PublishedUnreadable, TooLarge};
     match why {
-        Failure::Unsigned | Failure::BadSignature => true,
+        Failure::Unsigned | Failure::BadSignature | Failure::Older => true,
         Failure::Unreadable(fault) => matches!(fault.failure, HashMismatch | PublishedUnreadable | TooLarge),
         _ => false,
     }
@@ -133,18 +170,28 @@ impl Table {
         fs: &dyn Fs,
         now: u64,
         key: &Key,
+        floor: &Floor,
         get: &mut Get<'_>,
         keeper: &mut dyn Keeper,
     ) -> Result<Outcome, Failure> {
         self.mend(fs);
-        let outcome = self.settle(fs, key, get, keeper)?;
+        let outcome = self.settle(fs, key, floor, get, keeper)?;
         write(fs, self.checked, format!("{now}\n").as_bytes())?;
         Ok(outcome)
     }
 
-    fn settle(&self, fs: &dyn Fs, key: &Key, get: &mut Get<'_>, keeper: &mut dyn Keeper) -> Result<Outcome, Failure> {
+    fn settle(
+        &self,
+        fs: &dyn Fs,
+        key: &Key,
+        floor: &Floor,
+        get: &mut Get<'_>,
+        keeper: &mut dyn Keeper,
+    ) -> Result<Outcome, Failure> {
+        let kept = self.stated(fs, key);
+        let kept = kept.as_ref();
         if self.has_import(fs) {
-            match self.placed(fs, key).and_then(|table| keeper.keep(&table)) {
+            match self.placed(fs, key, kept, floor).and_then(|table| keeper.keep(&table)) {
                 Ok(count) => {
                     self.remove_import(fs);
                     return Ok(Outcome::Imported(count));
@@ -152,7 +199,7 @@ impl Table {
                 Err(why) => {
                     let path = if is_lasting(&why) { self.set_aside(fs) } else { self.give_back(fs) };
                     match why {
-                        Failure::Unsigned | Failure::BadSignature | Failure::Unreadable(_) => {
+                        Failure::Unsigned | Failure::BadSignature | Failure::Older | Failure::Unreadable(_) => {
                             keeper.refuse(located(&why, &path));
                         }
                         _ => return Err(why),
@@ -160,7 +207,7 @@ impl Table {
                 }
             }
         }
-        let Some(table) = self.ask(fs, key, get)? else { return keeper.count().map(Outcome::Unchanged) };
+        let Some(table) = self.ask(fs, key, kept, floor, get)? else { return keeper.count().map(Outcome::Unchanged) };
         let kept = keeper.keep(&table);
         if kept.is_err() {
             card::discard(fs, &table.path);
@@ -169,17 +216,32 @@ impl Table {
     }
 
     /// The published table; none when the kept one is it.
-    fn ask(&self, fs: &dyn Fs, key: &Key, get: &mut Get<'_>) -> Result<Option<Verified>, Failure> {
+    fn ask(
+        &self,
+        fs: &dyn Fs,
+        key: &Key,
+        kept: Option<&Stated>,
+        floor: &Floor,
+        get: &mut Get<'_>,
+    ) -> Result<Option<Verified>, Failure> {
         let url = self.url(self.hash_name);
         let mut small = |url: &str, most: usize| get(url, &mut |body| read_at_most(body, most));
         let file = small(&url, MAX_HASH_BYTES)?;
-        let published = hash_in(&file)?;
-        if self.is_kept(fs, key, &published) {
+        let published = Stated::read(&file)?;
+        let is_held = kept.is_some_and(|kept| kept.hash == published.hash)
+            && digest_of(fs, self.kept).is_ok_and(|digest| spells(&published.hash, &digest));
+        if is_held && kept == Some(&published) {
             return Ok(None);
         }
         let hash = signed(key, &url, file, &mut small)?;
+        published.follow(kept, floor)?;
+        if is_held {
+            // The same table, signed at a later time.
+            self.write_hash(fs, &hash)?;
+            return Ok(None);
+        }
         let received = get(&self.url(self.name), &mut |body| self.receive(fs, body));
-        match received.and_then(|digest| if spells(&published, &digest) { Ok(()) } else { Err(mismatch()) }) {
+        match received.and_then(|digest| if spells(&published.hash, &digest) { Ok(()) } else { Err(mismatch()) }) {
             Ok(()) => Ok(Some(Verified { path: self.part(), hash })),
             Err(failure) => {
                 card::discard(fs, &self.part());
@@ -188,14 +250,19 @@ impl Table {
         }
     }
 
-    /// Whether the kept table is whole, signed and `published`.
-    fn is_kept(&self, fs: &dyn Fs, key: &Key, published: &str) -> bool {
-        let read = |path: &str, most: usize| read_capped(fs, path, most as u64).ok();
-        let hash = read(self.kept_hash, MAX_HASH_BYTES).filter(|file| hash_in(file).as_deref() == Ok(published));
-        let is_signed = hash
-            .zip(read(self.kept_signature, SIGNATURE_BYTES))
-            .is_some_and(|(file, signature)| key.has_signed(&file, &signature));
-        is_signed && digest_of(fs, self.kept).is_ok_and(|digest| spells(published, &digest))
+    /// What the kept hash file says, once `key` signed it.
+    fn stated(&self, fs: &dyn Fs, key: &Key) -> Option<Stated> {
+        let file = read_capped(fs, self.kept_hash, MAX_HASH_BYTES as u64).ok()?;
+        let signature = read_capped(fs, self.kept_signature, SIGNATURE_BYTES as u64).ok()?;
+        Stated::read(&file).ok().filter(|_| key.has_signed(&file, &signature))
+    }
+
+    /// Lifts `floor` to the time the kept table was signed.
+    pub fn lift(&self, fs: &dyn Fs, key: &Key, floor: &Floor) {
+        let file = read_capped(fs, self.kept_hash, MAX_HASH_BYTES as u64).unwrap_or_default();
+        // Without a time there is no signature to check.
+        let kept = signed_time(&file).and_then(|_| self.stated(fs, key));
+        floor.lift(kept.and_then(|kept| kept.signed).unwrap_or(0));
     }
 
     /// Writes `body` to the part file; returns its SHA-256.
@@ -227,7 +294,7 @@ impl Table {
     }
 
     /// The table placed on the card, once `key` signed it.
-    fn placed(&self, fs: &dyn Fs, key: &Key) -> Result<Verified, Failure> {
+    fn placed(&self, fs: &dyn Fs, key: &Key, kept: Option<&Stated>, floor: &Floor) -> Result<Verified, Failure> {
         let path = self.part();
         card::discard(fs, &path);
         // Moved before it is read: the network never writes here.
@@ -242,6 +309,7 @@ impl Table {
         if !key.has_signed(&file, &signature) {
             return Err(Failure::BadSignature);
         }
+        Stated::read(&file)?.follow(kept, floor)?;
         if fs.stat(&path).map_err(unreadable)?.size > self.max_bytes {
             return Err(Failure::Unreadable(failure::Failure::TooLarge.into()));
         }
@@ -284,8 +352,12 @@ impl Table {
         card::ensure_dirs(fs, dirs::APP).map_err(not_saved)?;
         // Table first: a lost hash only means a fresh download.
         card::replace_with(fs, &table.path, self.kept).map_err(not_saved)?;
-        write(fs, self.kept_hash, &table.hash.file)?;
-        write(fs, self.kept_signature, &table.hash.signature)
+        self.write_hash(fs, &table.hash)
+    }
+
+    fn write_hash(&self, fs: &dyn Fs, hash: &Signed) -> Result<(), Failure> {
+        write(fs, self.kept_hash, &hash.file)?;
+        write(fs, self.kept_signature, &hash.signature)
     }
 
     /// The last check's time; none without a readable one.
@@ -305,5 +377,33 @@ mod tests {
         assert_eq!(hash_in(format!("{hash}  table.tsv\n").as_bytes()), Ok(hash.to_ascii_lowercase()));
         assert_eq!(hash_in(b"not a hash\n"), Err(Published::Hash.unreadable()));
         assert_eq!(hash_in(&[0xFF, 0xFE]), Err(Published::Hash.unreadable()));
+    }
+
+    #[test]
+    fn the_second_line_holds_the_time_and_any_other_shape_none() {
+        let hash = "0123456789abcdef".repeat(4);
+        let stated = |rest: &str| Stated::read(format!("{hash}{rest}").as_bytes()).unwrap();
+        let file = b"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\nsigned\t1795700000\n";
+        assert_eq!(Stated::read(file), Ok(Stated { hash: hash.clone(), signed: Some(1_795_700_000) }));
+        assert_eq!(file.len(), 83);
+        for kept in ["\nsigned\t1795700000", "\r\nsigned\t1795700000\r\n", "\nsigned\t1795700000\nmore\n"] {
+            assert_eq!(stated(kept).signed, Some(1_795_700_000), "{kept:?}");
+        }
+        let shapes = [
+            "",
+            "\n",
+            "\nsigned 1795700000\n",
+            "\nsigned\t\t1795700000\n",
+            "\nsigned\t1795700000 \n",
+            "\nsigned\t1795700000000\n",
+            "\nsigned\t-5\n",
+            "\nsigned\t\n",
+            "\nSigned\t1795700000\n",
+            "\n\nsigned\t1795700000\n",
+            " signed\t1795700000\n",
+        ];
+        for other in shapes {
+            assert_eq!(stated(other), Stated { hash: hash.clone(), signed: None }, "{other:?}");
+        }
     }
 }
