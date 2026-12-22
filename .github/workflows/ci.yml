@@ -38,6 +38,12 @@ jobs:
           deno-version: v2.9.8
       - name: Install the tools' linter
         run: pipx install ruff==0.17.6
+      - name: Fetch the published games table for the names check
+        run: |
+          curl --fail --silent --show-error --location -o "$RUNNER_TEMP/games.tsv" \
+            https://raw.githubusercontent.com/haritos90/3ds-games-info/d1e8b206318b13ca805020a3d4aaded18a7d5223/games.tsv
+          echo "c2443298807ffc655566ef1a2722a47ec93ff8316d3b0c6ef26b412037d25648  $RUNNER_TEMP/games.tsv" | sha256sum --check --strict -
+          printf 'KGB_GAMES_TABLE=%s\n' "$RUNNER_TEMP/games.tsv" >> "$GITHUB_ENV"
       - name: Check the host crates and the tools
         run: make check-host
 
