@@ -18,6 +18,7 @@ use crate::card::{self, dirs};
 use crate::failure::Failure;
 use crate::lock::LockExt;
 use crate::platform::Fs;
+use crate::state::Transfer;
 use crate::storage::{GAMES_FILE, GAMES_INDEX_FILE};
 
 /// The largest table indexed.
@@ -200,7 +201,7 @@ impl Made {
     pub(super) fn place(self, fs: &dyn Fs) -> io::Result<Catalogue> {
         if Stamp::of(fs, GAMES_FILE)? != Some(self.head.table) {
             // The card dated the table anew as it moved.
-            return make(fs, GAMES_FILE, &|| false)?.settle(fs);
+            return make(fs, GAMES_FILE, None)?.settle(fs);
         }
         self.settle(fs)
     }
@@ -218,21 +219,22 @@ impl Made {
 
 /// Reads the table once and writes its index beside it.
 pub fn build(fs: &dyn Fs) -> io::Result<Catalogue> {
-    rebuild(fs, &|| false)
+    rebuild(fs, None)
 }
 
-/// As `build`, ended early once `is_cancelled`.
-pub(super) fn rebuild(fs: &dyn Fs, is_cancelled: &dyn Fn() -> bool) -> io::Result<Catalogue> {
+/// As `build`, ended early once `job` is cancelled.
+pub(super) fn rebuild(fs: &dyn Fs, job: Option<&Transfer>) -> io::Result<Catalogue> {
     let _building = alone();
-    make(fs, GAMES_FILE, is_cancelled)?.settle(fs)
+    make(fs, GAMES_FILE, job)?.settle(fs)
 }
 
 /// Reads the table at `path` once and writes its index.
-pub(super) fn make(fs: &dyn Fs, path: &str, is_cancelled: &dyn Fn() -> bool) -> io::Result<Made> {
+pub(super) fn make(fs: &dyn Fs, path: &str, job: Option<&Transfer>) -> io::Result<Made> {
     let table = Stamp::of(fs, path)?.ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
     if table.size > TABLE_MAX_BYTES {
         return Err(Failure::TooLarge.io(io::ErrorKind::FileTooLarge));
     }
+    let is_cancelled = || job.is_some_and(Transfer::is_cancelled);
     let going = || if is_cancelled() { Err(Failure::Cancelled.io(io::ErrorKind::Interrupted)) } else { Ok(()) };
     let mut file = fs.open(path)?;
     let mut sha256 = Sha256::new();

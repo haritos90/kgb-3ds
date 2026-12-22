@@ -7,7 +7,7 @@ use server::config::Check;
 use server::games::check::{self, KeptGames};
 use server::lock::LockExt;
 use server::platform::Worker;
-use server::state::{Checks, Counter, Note};
+use server::state::{Counter, Note};
 
 use super::CheckState;
 use super::run::{self, Running};
@@ -53,13 +53,6 @@ impl Library {
 }
 
 impl App {
-    /// Checks the games table alone, by hand.
-    pub fn check_games(&self) {
-        if let Some(games) = Checks::of(|check| check == Check::Games) {
-            self.check_by_hand(games);
-        }
-    }
-
     /// Indexes a kept games table that has no index.
     pub(super) fn index_games(&self) {
         let (homebrew, library) = (&self.homebrew, &self.homebrew.library);

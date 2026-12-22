@@ -1,6 +1,7 @@
 //! The games table's check beside the others.
 
 use server::homebrew::signed::IMPORT_DIR;
+use server::state::Checks;
 use server::storage::{GAMES_FILE, GAMES_INDEX_FILE};
 
 use super::*;
@@ -75,7 +76,7 @@ fn the_games_check_does_not_run_while_its_switch_is_off() {
     bench.tick();
     assert!(bench.asked().is_empty() && ends(&bench.app).is_empty());
     // By hand it runs whatever the switch says.
-    bench.app.check_games();
+    bench.app.check_by_hand(Checks::of(|check| check == GAMES).unwrap());
     assert_eq!(ends(&bench.app), [(GAMES, JobEnd::Done)]);
 }
 

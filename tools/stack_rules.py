@@ -121,6 +121,7 @@ CLOSURE_RULES = (
     ("<<app::app::App>::delete_download::", "", "Lane", "Worker::Lane"),
     ("<<app::app::App>::download_update::", "", "UpdateCheck", "Worker::UpdateCheck"),
     ("<<app::app::App>::start_checks::", "", "UpdateCheck", "Worker::UpdateCheck"),
+    ("<<app::app::App>::index_games::", "", "UpdateCheck", "Worker::UpdateCheck"),
     ("<<app::nav::titles::launch::retro::NotedJumps>::pump::", "", "Keep", "Worker::Keep"),
     ("<<app::nav::system::clocks::work::Work>::check::", "", "ClockCheck", "Worker::ClockCheck"),
     ("<<app::nav::system::clocks::work::Work>::change::", "", "ClockChange", "Worker::ClockChange"),

@@ -70,7 +70,7 @@ pub fn has_import(fs: &dyn Fs) -> bool {
 
 /// Makes the kept table's index again; its count of games.
 pub fn reindex(fs: &dyn Fs, job: &Transfer) -> Result<usize, Failure> {
-    making::rebuild(fs, &|| job.is_cancelled()).map(|catalogue| catalogue.rows()).map_err(unindexed)
+    making::rebuild(fs, Some(job)).map(|catalogue| catalogue.rows()).map_err(unindexed)
 }
 
 /// The kept table: when it was checked, and its games.
@@ -117,7 +117,7 @@ struct Games<'a> {
 impl Keeper for Games<'_> {
     fn keep(&mut self, table: &Verified) -> Result<usize, Failure> {
         let _building = making::alone();
-        let made = making::make(self.fs, &table.path, &|| self.job.is_cancelled()).map_err(unindexed)?;
+        let made = making::make(self.fs, &table.path, Some(self.job)).map_err(unindexed)?;
         let games = made.rows();
         let placed = if games == 0 { Err(Published::Table.unreadable()) } else { TABLE.place(self.fs, table) };
         if let Err(failure) = placed {
