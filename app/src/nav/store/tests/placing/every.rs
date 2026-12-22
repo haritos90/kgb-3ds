@@ -24,12 +24,14 @@ fn stood(test: &str, apps: &[Made], noted: &[&str]) -> Bench {
     bench
 }
 
+/// Installs `names`; then the table brings newer versions.
 pub fn install(bench: &mut Bench, names: &[&str]) {
     for name in names {
         move_to(bench, name);
         run(bench, "Install");
         finish(bench);
     }
+    publish(bench);
 }
 
 /// Puts files at `paths` as another tool would.
@@ -129,7 +131,9 @@ fn it_brings_a_title_no_second_copy_as_a_file() {
 
 #[test]
 fn it_puts_no_app_over_another() {
-    let mut bench = stood("store-every-fork", &trio(made("Birch Fork", "three", TWO, &[])), &BOTH);
+    let fork = made("Birch Fork", "three", THREE, &[download("two", TWO)]);
+    let mut bench = stood("store-every-fork", &trio(fork), &BOTH);
+    put(&mut bench, &[THREE]);
     assert_eq!(reason(&mut bench, "Birch Fork"), "Uses a file of Birch Two");
 }
 

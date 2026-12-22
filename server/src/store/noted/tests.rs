@@ -121,13 +121,24 @@ fn a_noted_app_stands_by_the_version_its_note_gives() {
 }
 
 #[test]
+fn a_file_that_two_rows_name_is_the_app_the_note_tells() {
+    let card = Card::new("shared", &[("/3ds/Relay.3dsx", LATE)]);
+    let named = |name| Release { files: vec!["%3DSX%/Relay.3dsx".into()], ..app(name, "v3", "2026-05-01") };
+    let releases = [named("Relay"), named("Relay Fork")];
+    assert_eq!(card.standings(&releases, &[]).0, [(Shown::Absent, 0); 2]);
+    card.note(Origin::Table, "Relay Fork", "v2", "2026-04-01", file("/3ds/Relay.3dsx"));
+    assert_eq!(card.standings(&releases, &[]).0, [(Shown::Absent, 0), (Shown::Update, 1)]);
+}
+
+#[test]
 fn an_app_ahead_of_its_table_is_installed_and_no_update() {
     let card = Card::new("ahead", &[("/3ds/Relay.3dsx", EARLY)]);
     card.note(Origin::Table, "Relay", "v4", "2026-06-01", file("/3ds/Relay.3dsx"));
     let releases = [app("Relay", "v3", "2026-05-01")];
     assert_eq!(card.standings(&releases, &[]).0, [(Shown::Ahead, 1)]);
     let releases = Releases { releases: releases.to_vec(), ..Releases::default() };
-    let found = Installed { release: 0, proofs: Vec::new(), standing: Standing::Current, version: None };
+    let found =
+        Installed { release: 0, proofs: Vec::new(), standing: Standing::Current, version: None, is_shared: false };
     let apps = Apps::new(&Arc::new(releases), &News::default(), vec![found]).with_ahead(&[0]);
     let shown = |filter| apps.narrow(&View { filter, ..View::default() }).shown.len();
     assert_eq!((shown(Filter::Installed), shown(Filter::Updates)), (1, 0));

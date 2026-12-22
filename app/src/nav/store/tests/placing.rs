@@ -7,6 +7,7 @@ mod pages;
 mod questions;
 mod removals;
 mod running;
+mod shared;
 mod tasks;
 mod waiting;
 
@@ -20,6 +21,7 @@ use server::config::UndoSpace;
 use server::homebrew::fetch::DATA_BASE;
 use server::host::Site;
 use server::platform::Fs;
+use server::storage::STORE_FILE;
 use sha2::{Digest, Sha256};
 use ui::model::{BottomScreen, Line, Prompt, Tone};
 
@@ -27,6 +29,7 @@ use super::super::homebrew::{Running, wanted};
 use super::super::sheet::{Kind, Run};
 use super::*;
 use crate::buttons::Buttons;
+use crate::nav::tests::answer;
 use crate::nav::{Ask, Keys};
 use crate::remote::Source;
 use crate::tests::{Fake, OWN, Served, package};
@@ -125,6 +128,16 @@ fn placed_over(sd: Arc<dyn Fs>, apps: &[Made], bodies: &[(&str, &[u8])], setting
     opened(bench)
 }
 
+/// A table with a newer version of every app.
+fn publish(bench: &mut Bench) {
+    let table = String::from_utf8(bench.app.sd.read_all(RELEASES_FILE).unwrap()).unwrap();
+    let newer = [("2099-02-01", "2099-03-01"), ("2099-01-01", "2099-02-01")];
+    let newer = newer.iter().fold(table, |table, (old, new)| table.replace(&format!("\t{old}"), &format!(".1\t{new}")));
+    bench.app.sd.write_all(RELEASES_FILE, newer.as_bytes()).unwrap();
+    bench.nav.titles.reload_homebrew();
+    settle(bench);
+}
+
 fn prompt(bench: &mut Bench) -> Prompt {
     bench.screens();
     bench.screens();
@@ -166,12 +179,6 @@ fn page(bench: &mut Bench) -> Vec<(String, String)> {
         FactRow::Note(note) => panic!("{note}"),
     };
     page.rows.rows.into_iter().map(fact).collect()
-}
-
-/// Presses `key` once repeated presses count again.
-fn answer(bench: &mut Bench, key: Key) {
-    std::thread::sleep(crate::period::CONFIRM_GUARD);
-    bench.press(key);
 }
 
 fn wait_until(mut is_done: impl FnMut() -> bool, what: &str) {
@@ -268,7 +275,8 @@ fn an_update_replaces_the_apps_own_file_unasked() {
     let mut bench = placed("store-updates", &[lantern("")], &[("lantern.3dsx", b"one")]);
     run(&mut bench, "Install");
     finish(&mut bench);
-    // Its file is older than the release the table names.
+    assert_eq!(standing(&mut bench), Standing::Installed);
+    publish(&mut bench);
     assert_eq!(standing(&mut bench), Standing::Update);
     let answer_of = Site::Body { bytes: b"two".to_vec(), length: Some(3) };
     bench.fake.host.sites.serve(&format!("{WEB}/lantern.3dsx"), answer_of);
@@ -376,6 +384,19 @@ fn answer_from_page(bench: &mut Bench, key: Key) {
     std::thread::sleep(crate::period::CONFIRM_GUARD);
     let bit = Buttons::from(key);
     bench.keys(&Keys::new(bit, bit, bit, (Buttons::empty(), 0), None).by(Source::Page));
+}
+
+#[test]
+fn an_app_ahead_of_the_table_names_both_versions_when_installed_again() {
+    let sd = crate::tests::card("store-ahead");
+    sd.mkdirs("/3ds/lantern").unwrap();
+    sd.write_all(LANTERN, b"new").unwrap();
+    let note = format!("run\t\tLantern Sync\tlantern.3dsx\t1.3.0\t2099-02-01\t5\n+\t{LANTERN}\n");
+    sd.mkdirs(server::paths::parent(STORE_FILE)).unwrap();
+    sd.write_all(STORE_FILE, note.as_bytes()).unwrap();
+    let mut bench = placed_over(sd, &[lantern("")], &[("lantern.3dsx", b"old")], &unchecked());
+    option(&mut bench, "Install again");
+    assert_eq!(prompt(&mut bench).name, "Lantern Sync 1.3.0 → 1.2.0");
 }
 
 #[test]

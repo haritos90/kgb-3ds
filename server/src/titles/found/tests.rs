@@ -78,7 +78,7 @@ fn homebrew(path: &str, written: u64) -> HomebrewFile {
 fn placed(fs: &HostFs, releases: &[Release]) -> Placed {
     let state = State::new(Settings::default());
     let job = state.begin(Kind::TitleScan.into(), 0, Reach::Anywhere);
-    Placed::read(fs, releases, &job.transfer)
+    Placed::read(fs, releases, &Shared::of(releases), &job.transfer)
 }
 
 /// An app's name, its proofs, standing and version.
@@ -89,7 +89,7 @@ type Seen = (&'static str, Vec<Proof>, Standing, Option<&'static str>);
 fn assert_found(fs: &HostFs, families: Vec<Family>, files: Vec<HomebrewFile>, firms: &[Firm], expected: &[Seen]) {
     let releases = releases();
     let listed = rows(families, files, firms, &[], &releases, Order::default());
-    let found = found(&placed(fs, &releases), &listed, &releases);
+    let found = found(&placed(fs, &releases), &listed, &releases, &Shared::of(&releases));
     let seen = found
         .iter()
         .map(|app| (releases[app.release].name.as_str(), app.proofs.clone(), app.standing, app.version.as_deref()));
@@ -164,17 +164,51 @@ fn several_files_are_each_a_proof_and_an_old_one_counts() {
     assert_found(&fs, Vec::new(), files, &[], &[("Relay", proofs, Standing::Outdated, None)]);
 }
 
+/// Each app found, its proofs, and whether others name them.
+fn seen(
+    fs: &HostFs,
+    titles: Vec<Family>,
+    files: Vec<HomebrewFile>,
+    releases: &[Release],
+) -> Vec<(usize, Vec<Proof>, bool)> {
+    let listed = rows(titles, files, &[], &[], releases, Order::default());
+    let found = found(&placed(fs, releases), &listed, releases, &Shared::of(releases));
+    found.into_iter().map(|app| (app.release, app.proofs, app.is_shared)).collect()
+}
+
 #[test]
-fn apps_that_share_an_id_or_a_file_name_are_all_found() {
+fn a_shared_id_finds_every_app_and_a_shared_file_name_proves_none() {
     let releases = [
         release("Paddle", "v1.0.0", &[0xF_A001], &["%3DSX%/game.3dsx"]),
-        release("Paddle Two", "v2.0.0", &[0xF_A001], &["%3DSX%/game.3dsx"]),
+        release("Paddle Two", "v2.0.0", &[0xF_A001], &["%3DSX%/Two/GAME.3dsx"]),
     ];
+    let fs = card("shared-name", &[]);
+    let file = || vec![homebrew("/3ds/game.3dsx", LATE)];
+    let scanned = || vec![Proof::Scanned("/3ds/game.3dsx".into())];
+    assert_eq!(seen(&fs, Vec::new(), file(), &releases), [(0, scanned(), true), (1, scanned(), true)]);
     let titles = families(vec![title(PADDLE, "Paddle", 1 << 10)]);
-    let listed = rows(titles, vec![homebrew("/3ds/game.3dsx", LATE)], &[], &[], &releases, Order::default());
-    let found = found(&Placed::default(), &listed, &releases);
-    let seen: Vec<_> = found.iter().map(|app| (app.release, app.proofs.len(), app.standing)).collect();
-    assert_eq!(seen, [(0, 2, Standing::Current), (1, 2, Standing::Outdated)]);
+    let by_title = || vec![Proof::Title(PADDLE)];
+    assert_eq!(seen(&fs, titles, file(), &releases), [(0, by_title(), false), (1, by_title(), false)]);
+}
+
+#[test]
+fn a_path_two_rows_name_proves_neither_and_an_own_one_proves_its_app() {
+    let shared = "/luma/plugins/default.3gx";
+    let releases = [
+        release("Plugin", "v1", &[], &[shared, shared]),
+        release("Other", "v1", &[], &["/luma/plugins/Default.3gx", "/other.bin"]),
+        release("Twice", "v1", &[], &["/twice.bin", "/twice.bin"]),
+    ];
+    let of = |name: &str, paths: &[&str]| {
+        let files: Vec<(&str, u64)> = paths.iter().map(|path| (*path, LATE)).collect();
+        seen(&card(name, &files), Vec::new(), Vec::new(), &releases)
+    };
+    let both = vec![Proof::Path(shared.into()); 2];
+    let other = "/luma/plugins/Default.3gx";
+    assert_eq!(of("shared-path", &[shared]), [(0, both.clone(), true), (1, path(other), true)]);
+    let expected =
+        [(0, both, true), (1, path("/other.bin"), false), (2, vec![Proof::Path("/twice.bin".into()); 2], false)];
+    assert_eq!(of("own-path", &[shared, "/other.bin", "/twice.bin"]), expected);
 }
 
 #[test]
@@ -236,6 +270,6 @@ fn a_cancelled_reading_stops_asking_the_card() {
     let state = State::new(Settings::default());
     let job = state.begin(Kind::TitleScan.into(), 0, Reach::Anywhere);
     job.transfer.cancel();
-    assert_eq!(Placed::read(&fs, &releases(), &job.transfer), Placed::default());
+    assert_eq!(Placed::read(&fs, &releases(), &Shared::default(), &job.transfer), Placed::default());
     assert_ne!(placed(&fs, &releases()), Placed::default());
 }

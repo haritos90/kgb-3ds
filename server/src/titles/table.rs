@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use super::found::{self, Installed, Placed};
+use super::found::{self, Installed, Placed, Shared};
 use super::rows::Row;
 use crate::homebrew::Releases;
 use crate::homebrew::news::News;
@@ -23,6 +23,8 @@ struct Stamp {
 pub struct KeptTable {
     /// Empty before any homebrew check.
     pub releases: Arc<Releases>,
+    /// What several of its rows name.
+    shared: Arc<Shared>,
     /// The apps the newest tables brought or changed.
     pub news: News,
     /// The apps' files that no Titles row shows.
@@ -35,14 +37,20 @@ impl KeptTable {
     pub fn read(fs: &dyn Fs, known: &KeptTable, now: u64, job: &Transfer) -> KeptTable {
         let stamp = fs.stat(RELEASES_FILE).ok().map(|entry| Stamp { size: entry.size, written: entry.mtime });
         let is_known = stamp.is_some() && stamp == known.stamp;
-        let releases = if is_known { known.releases.clone() } else { Arc::new(Releases::kept(fs)) };
-        let placed = Placed::read(fs, &releases.releases, job);
-        KeptTable { news: News::read(fs, now), placed, releases, stamp }
+        let (releases, shared) = if is_known {
+            (known.releases.clone(), known.shared.clone())
+        } else {
+            let releases = Releases::kept(fs);
+            let shared = Shared::of(&releases.releases);
+            (Arc::new(releases), Arc::new(shared))
+        };
+        let placed = Placed::read(fs, &releases.releases, &shared, job);
+        KeptTable { news: News::read(fs, now), placed, releases, shared, stamp }
     }
 
     /// The table's apps on the console, from `rows` and files.
     pub fn installed(&self, rows: &[Row]) -> Vec<Installed> {
-        found::found(&self.placed, rows, &self.releases.releases)
+        found::found(&self.placed, rows, &self.releases.releases, &self.shared)
     }
 }
 
@@ -91,6 +99,7 @@ mod tests {
         write(NEWS_FILE, "name\tseen\tmark\nRelay\t90\tnew\n");
         let second = read(&fs, &first);
         assert!(Arc::ptr_eq(&first.releases, &second.releases), "the table is held once");
+        assert!(Arc::ptr_eq(&first.shared, &second.shared), "what rows share is counted once");
         assert_eq!((second.installed(&[]).len(), second.news.mark("Relay")), (1, Some(Mark::New)));
         write(RELEASES_FILE, &published(&[app("Relay", "v1", ""), app("Paddle", "v1", "")]));
         assert_eq!(read(&fs, &second).releases.releases.len(), 2);

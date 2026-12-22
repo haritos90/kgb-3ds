@@ -114,7 +114,7 @@ impl NotedApps {
             }
             let standing = if is_outdated { Standing::Outdated } else { Standing::Current };
             let version = Some(run.version.clone()).filter(|version| !version.is_empty());
-            let noted = Installed { release, proofs: vec![proof], standing, version };
+            let noted = Installed { release, proofs: vec![proof], standing, version, is_shared: false };
             match at {
                 Ok(at) => found[at] = joined(noted, std::mem::take(&mut found[at].proofs)),
                 Err(at) => found.insert(at, noted),

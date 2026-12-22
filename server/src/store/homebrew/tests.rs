@@ -30,7 +30,13 @@ fn table(rows: &[Row]) -> Arc<Releases> {
 }
 
 fn installed(release: usize, standing: Age) -> Installed {
-    Installed { release, proofs: vec![Proof::Title(release as u64)], standing, version: Some("1.0.0".into()) }
+    Installed {
+        release,
+        proofs: vec![Proof::Title(release as u64)],
+        standing,
+        version: Some("1.0.0".into()),
+        is_shared: false,
+    }
 }
 
 fn news(marks: &[(&str, Mark)]) -> News {
@@ -193,4 +199,15 @@ fn an_app_with_partial_files_alone_reads_as_not_installed() {
     assert_eq!(of(&without, "Anvil Backup"), (Standing::Update, true));
     let (before, after) = (counts(&apps, &View::default()), counts(&without, &View::default()));
     assert_eq!((after[0], after[1]), (before[0], before[1] - 1));
+}
+
+#[test]
+fn an_app_whose_files_others_name_reads_as_not_installed() {
+    let shared = |release| Installed { is_shared: true, version: None, ..installed(release, Age::Outdated) };
+    let marks = news(&[("Ion Sketch", Mark::New)]);
+    let apps = Apps::new(&table(&ROWS), &marks, vec![shared(0), installed(2, Age::Current), shared(5)]);
+    let of = |at| apps.app(at).map(|app| (app.standing, app.found.is_some()));
+    assert_eq!([0, 2].map(of), [Some((Standing::Absent, false)), Some((Standing::Installed, true))]);
+    assert_eq!(of(5), Some((Standing::New, false)));
+    assert_eq!(counts(&apps, &View::default()), [7, 1, 0, 1]);
 }

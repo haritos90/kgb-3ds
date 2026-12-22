@@ -1,6 +1,6 @@
 //! The homebrew table's apps on the console, and their age.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::homebrew::{self, HomebrewFile};
 use super::rows::{self, News, Row, Section};
@@ -17,6 +17,46 @@ const SCANNED: &str = "3dsx";
 
 /// Most paths looked for on behalf of one added store.
 const MOST_ADDED: usize = 2048;
+
+/// Card paths and file names that several rows name.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Shared {
+    paths: HashSet<String>,
+    /// Names in the homebrew folder, where a file may move.
+    names: HashSet<String>,
+}
+
+/// What more than one of `rows` names, folded.
+fn repeated<T: AsRef<str>, R: Iterator<Item = T>>(rows: impl Iterator<Item = R>) -> HashSet<String> {
+    let mut last: HashMap<String, usize> = HashMap::new();
+    let mut found = HashSet::new();
+    for (at, row) in rows.enumerate() {
+        for text in row {
+            let text: String = paths::folded(text.as_ref()).collect();
+            if last.insert(text.clone(), at).is_some_and(|before| before != at) {
+                found.insert(text);
+            }
+        }
+    }
+    found
+}
+
+impl Shared {
+    pub fn of(releases: &[Release]) -> Shared {
+        let paths = releases.iter().map(|row| row.files.iter().filter_map(|file| words::card_path(file)));
+        Shared { paths: repeated(paths), names: repeated(releases.iter().map(Release::homebrew_names)) }
+    }
+
+    /// Whether the file `row` shows is named by several rows.
+    fn has(&self, row: &Row) -> bool {
+        let holds = |all: &HashSet<String>, text: &str| all.contains(&paths::folded(text).collect::<String>());
+        match row {
+            Row::File { file, .. } => holds(&self.names, file.file_name()),
+            Row::Firm { firm, .. } => firm.file().is_some_and(|file| holds(&self.paths, &file.path)),
+            Row::Title { .. } | Row::Section { .. } | Row::Rom { .. } => false,
+        }
+    }
+}
 
 /// What shows an app is on the console.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -47,11 +87,19 @@ struct Shown {
     standing: Standing,
     /// The version it tells, when it tells one.
     version: Option<String>,
+    /// Another row names the same file.
+    is_shared: bool,
 }
 
 impl Shown {
     fn dated(proof: Proof, release: &Release, written: Option<u64>) -> Shown {
-        Shown { proof, rank: Rank::Dated, standing: standing::file_standing(Some(release), written), version: None }
+        Shown {
+            proof,
+            rank: Rank::Dated,
+            standing: standing::file_standing(Some(release), written),
+            version: None,
+            is_shared: false,
+        }
     }
 }
 
@@ -65,6 +113,8 @@ pub struct Installed {
     pub standing: Standing,
     /// The installed version; a dated file tells none.
     pub version: Option<String>,
+    /// Other rows name all its proofs: they prove no app.
+    pub is_shared: bool,
 }
 
 /// A path a row names, found on the card.
@@ -74,6 +124,7 @@ struct Placement {
     path: String,
     /// Seconds since 1970, when the card tells.
     written: Option<u64>,
+    is_shared: bool,
 }
 
 /// The table's paths found that no Titles scan reads.
@@ -82,21 +133,22 @@ pub struct Placed(Vec<Placement>);
 
 impl Placed {
     /// Looks for each path the signed table's `releases` name.
-    pub fn read(fs: &dyn Fs, releases: &[Release], job: &Transfer) -> Placed {
+    pub fn read(fs: &dyn Fs, releases: &[Release], shared: &Shared, job: &Transfer) -> Placed {
         // Some of its rows name a folder of their own.
-        Placed::look(releases, usize::MAX, job, |path| fs.stat(path).ok().map(|entry| entry.mtime))
+        Placed::look(releases, shared, usize::MAX, job, |path| fs.stat(path).ok().map(|entry| entry.mtime))
     }
 
     /// As `read` for an added store, whose word proves less.
     pub fn read_added(fs: &dyn Fs, releases: &[Release], job: &Transfer) -> Placed {
         // It may name a folder that every card has.
         let written = |path: &str| fs.stat(path).ok().filter(|entry| !entry.is_folder).map(|entry| entry.mtime);
-        Placed::look(releases, MOST_ADDED, job, written)
+        Placed::look(releases, &Shared::default(), MOST_ADDED, job, written)
     }
 
     /// Asks `written` once a path, until `job` is cancelled.
     fn look(
         releases: &[Release],
+        shared: &Shared,
         most: usize,
         job: &Transfer,
         written: impl Fn(&str) -> Option<Option<u64>>,
@@ -107,8 +159,10 @@ impl Placed {
         });
         let mut seen: HashMap<String, Option<Option<u64>>> = HashMap::new();
         let found = named.take(most).take_while(|_| !job.is_cancelled()).filter_map(|(release, path)| {
-            let written = *seen.entry(paths::folded(&path).collect()).or_insert_with(|| written(&path));
-            written.map(|written| Placement { release, path, written })
+            let folded: String = paths::folded(&path).collect();
+            let is_shared = shared.paths.contains(&folded);
+            let written = *seen.entry(folded).or_insert_with(|| written(&path));
+            written.map(|written| Placement { release, path, written, is_shared })
         });
         Placed(found.collect())
     }
@@ -122,8 +176,9 @@ enum Table {
 }
 
 /// The apps of `releases` that `rows` or the card show.
-pub fn found(placed: &Placed, rows: &[Row], releases: &[Release]) -> Vec<Installed> {
-    each(placed, rows, releases, Table::Own, &|_| true)
+pub fn found(placed: &Placed, rows: &[Row], releases: &[Release], shared: &Shared) -> Vec<Installed> {
+    let rows: Vec<(&Row, bool)> = rows.iter().map(|row| (row, shared.has(row))).collect();
+    each(placed, &rows, releases, Table::Own, &|_| true)
 }
 
 /// As `found`, for an added store, by its free proofs.
@@ -133,12 +188,13 @@ pub fn found_added(
     releases: &[Release],
     is_free: &dyn Fn(&Proof) -> bool,
 ) -> Vec<Installed> {
-    each(placed, rows, releases, Table::Other, is_free)
+    let rows: Vec<(&Row, bool)> = rows.iter().map(|row| (row, false)).collect();
+    each(placed, &rows, releases, Table::Other, is_free)
 }
 
 fn each(
     placed: &Placed,
-    rows: &[Row],
+    rows: &[(&Row, bool)],
     releases: &[Release],
     table: Table,
     is_free: &dyn Fn(&Proof) -> bool,
@@ -148,10 +204,14 @@ fn each(
     let each = releases.iter().enumerate().filter_map(|(at, release)| {
         // A row's news counts places in its own table.
         let own = (table == Table::Own).then_some(at);
-        let mut proofs: Vec<Shown> = rows.iter().filter_map(|row| from_row(row, own, release)).collect();
+        let shown = |(row, is_shared): &(&Row, bool)| {
+            from_row(row, own, release).map(|shown| Shown { is_shared: *is_shared, ..shown })
+        };
+        let mut proofs: Vec<Shown> = rows.iter().filter_map(shown).collect();
         while let Some(placement) = placements.next_if(|placement| placement.release == at) {
             if !is_shown(&placement.path, &proofs) {
-                proofs.push(Shown::dated(Proof::Path(placement.path.clone()), release, placement.written));
+                let shown = Shown::dated(Proof::Path(placement.path.clone()), release, placement.written);
+                proofs.push(Shown { is_shared: placement.is_shared, ..shown });
             }
         }
         proofs.retain(|shown| is_free(&shown.proof));
@@ -172,6 +232,7 @@ fn from_row(row: &Row, own: Option<usize>, release: &Release) -> Option<Shown> {
                 rank: Rank::Title,
                 standing: rows::family_standing(Some(release), family),
                 version: title_type::installed_version(family).map(|version| version.to_string()),
+                is_shared: false,
             })
         }
         Row::File { file, news } => {
@@ -185,6 +246,7 @@ fn from_row(row: &Row, own: Option<usize>, release: &Release) -> Option<Shown> {
                 rank: if version.is_some() { Rank::Read } else { Rank::Dated },
                 standing: news.standing,
                 version,
+                is_shared: false,
             })
         }
         Row::Firm { .. } | Row::Section { .. } | Row::Rom { .. } => None,
@@ -201,13 +263,15 @@ fn is_shown(path: &str, proofs: &[Shown]) -> bool {
 }
 
 /// The release at `release`, when any proof shows it.
-fn installed(release: usize, proofs: Vec<Shown>) -> Option<Installed> {
+fn installed(release: usize, mut proofs: Vec<Shown>) -> Option<Installed> {
+    let is_shared = proofs.iter().all(|shown| shown.is_shared);
+    proofs.retain(|shown| shown.is_shared == is_shared);
     let best = proofs.iter().map(|shown| shown.rank).min()?;
     let deciding = || proofs.iter().filter(|shown| shown.rank == best);
     let standing = deciding().map(|shown| shown.standing).fold(Standing::Unknown, worse);
     let version = deciding().find_map(|shown| shown.version.clone());
     let proofs = proofs.into_iter().map(|shown| shown.proof).collect();
-    Some(Installed { release, proofs, standing, version })
+    Some(Installed { release, proofs, standing, version, is_shared })
 }
 
 /// Whether the Titles scan reads the file at `path` itself.

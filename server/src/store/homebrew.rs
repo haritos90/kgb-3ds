@@ -110,7 +110,7 @@ impl Apps {
         let mut entries: Vec<Entry> = (releases.releases.iter())
             .map(|release| Entry { standing: standing(None, news.mark(&release.name)), found: None })
             .collect();
-        for (at, installed) in (0..).zip(&found) {
+        for (at, installed) in (0..).zip(&found).filter(|(_, installed)| !installed.is_shared) {
             if let Some(entry) = entries.get_mut(installed.release) {
                 *entry = Entry { standing: standing(Some(installed), None), found: Some(at) };
             }
