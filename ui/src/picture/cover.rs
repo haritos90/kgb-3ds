@@ -1,13 +1,13 @@
 //! Bounded album cover decode and aspect-fit scaling.
 
-use super::{Layout, Picture, PictureError, Tap, bilinear, new_jpeg};
+use super::{Layout, Picture, PictureError, Tap, bilinear, new_jpeg, new_png, png_error};
 use crate::canvas::pack;
 
 /// Maximum cover width or height accepted before decoding.
 pub const COVER_MAX_DIM: usize = 3072;
-/// Maximum baseline JPEG pixel count (~2048x2048, ~13.5 MiB RGB24).
+/// Maximum single-scan JPEG pixel count (~2048x2048, ~13.5 MiB RGB24).
 pub const COVER_MAX_PIXELS: usize = 4_500_000;
-/// Maximum progressive JPEG pixel count (~1600x1600, ~15 MiB peak).
+/// Maximum pixel count of a JPEG in several scans (~1600x1600).
 pub const COVER_PROG_MAX_PIXELS: usize = 2_621_440;
 /// Maximum non-interlaced PNG pixels (streamed row by row).
 const COVER_PNG_STREAM_MAX_PIXELS: usize = COVER_MAX_DIM * COVER_MAX_DIM;
@@ -55,33 +55,10 @@ fn check_cover_dims(width: usize, height: usize, max_pixels: usize) -> Result<(u
     }
 }
 
-/// Whether JPEG headers contain a progressive SOF2 (`0xFF 0xC2`) marker.
-fn is_progressive_jpeg(bytes: &[u8]) -> bool {
-    let mut at = 2usize;
-    while at + 1 < bytes.len() {
-        while at < bytes.len() && bytes[at] != 0xFF {
-            at += 1;
-        }
-        while at < bytes.len() && bytes[at] == 0xFF {
-            at += 1;
-        }
-        let Some(&marker) = bytes.get(at) else { break };
-        at += 1;
-        match marker {
-            0xC2 | 0xC6 | 0xCA | 0xCE => return true,
-            0xC0 | 0xC1 | 0xC3 | 0xDA | 0xD9 => return false,
-            0x00 | 0x01 | 0xD0..=0xD8 => {}
-            _ => {
-                let Some(len_bytes) = bytes.get(at..at + 2) else { break };
-                let seg_len = usize::from(u16::from_be_bytes([len_bytes[0], len_bytes[1]]));
-                if seg_len < 2 {
-                    break;
-                }
-                at = at.saturating_add(seg_len);
-            }
-        }
-    }
-    false
+/// Whether a scan lacks one of its `components`.
+fn has_partial_scan(bytes: &[u8], components: u8) -> bool {
+    // The start of a scan: marker, length, component count.
+    bytes.windows(5).any(|at| matches!(*at, [0xFF, 0xDA, 0, _, count] if count < components))
 }
 
 /// Decodes a JPEG cover and downscales directly from RGB24.
@@ -90,8 +67,12 @@ fn jpeg_cover(bytes: &[u8], side: usize) -> Result<Picture, PictureError> {
     let mut decoder = new_jpeg(bytes);
     decoder.decode_headers().map_err(|_| PictureError::Damaged)?;
     let info = decoder.info().ok_or(PictureError::Damaged)?;
-    let max_pixels = if is_progressive_jpeg(bytes) { COVER_PROG_MAX_PIXELS } else { COVER_MAX_PIXELS };
-    let (width, height) = check_cover_dims(usize::from(info.width), usize::from(info.height), max_pixels)?;
+    let (width, height) = check_cover_dims(usize::from(info.width), usize::from(info.height), COVER_MAX_PIXELS)?;
+    // Until the last scan the decoder holds every block.
+    let holds_blocks = || info.sof.is_progressive() || has_partial_scan(bytes, info.components);
+    if width * height > COVER_PROG_MAX_PIXELS && holds_blocks() {
+        return Err(PictureError::TooLarge);
+    }
     let needed = decoder.output_buffer_size().ok_or(PictureError::Damaged)?;
     if needed < width * height * 3 {
         return Err(PictureError::Damaged);
@@ -113,9 +94,7 @@ fn jpeg_cover(bytes: &[u8], side: usize) -> Result<Picture, PictureError> {
 /// Decodes a PNG cover, streaming rows when non-interlaced.
 #[inline(never)]
 fn png_cover(bytes: &[u8], side: usize, background: u32) -> Result<Picture, PictureError> {
-    let mut decoder = png::Decoder::new(bytes);
-    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
-    let mut reader = decoder.read_info().map_err(|_| PictureError::Damaged)?;
+    let mut reader = new_png(bytes).read_info().map_err(|error| png_error(&error))?;
     let (width, height) = (reader.info().width as usize, reader.info().height as usize);
     let layout = match reader.output_color_type().0 {
         png::ColorType::Grayscale => Layout::Gray,

@@ -1,6 +1,7 @@
 //! Pictures decoded from files and fitted to a screen.
 
 use std::io::Cursor;
+use std::num::NonZeroU64;
 
 use zune_jpeg::JpegDecoder;
 use zune_jpeg::zune_core::colorspace::ColorSpace;
@@ -277,11 +278,26 @@ fn bilinear(rows: [[u16; 2]; 2], across: u32, down: u32) -> u16 {
     pack(channel(0) << 16 | channel(1) << 8 | channel(2))
 }
 
+/// A decoder whose memory is capped for any shown picture.
+fn new_png(bytes: &[u8]) -> png::Decoder<&[u8]> {
+    let limits = png::Limits { bytes: MAX_PIXELS * Layout::Rgba.bytes() + bytes.len() };
+    let mut decoder = png::Decoder::new_with_limits(bytes, limits);
+    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+    // A few packed bytes can unpack to a huge profile.
+    decoder.set_ignore_iccp_chunk(true);
+    decoder
+}
+
+fn png_error(error: &png::DecodingError) -> PictureError {
+    match error {
+        png::DecodingError::LimitsExceeded => PictureError::TooLarge,
+        _ => PictureError::Damaged,
+    }
+}
+
 #[inline(never)]
 fn png(bytes: &[u8], background: u32) -> Result<Picture, PictureError> {
-    let mut decoder = png::Decoder::new(bytes);
-    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
-    let mut reader = decoder.read_info().map_err(|_| PictureError::Damaged)?;
+    let mut reader = new_png(bytes).read_info().map_err(|error| png_error(&error))?;
     let size = checked_size(reader.info().width as usize, reader.info().height as usize)?;
     let layout = match reader.output_color_type().0 {
         png::ColorType::Grayscale => Layout::Gray,
@@ -326,15 +342,19 @@ fn jpeg(bytes: &[u8], background: u32) -> Result<Picture, PictureError> {
 fn gif(bytes: &[u8], background: u32) -> Result<Picture, PictureError> {
     let mut options = gif::DecodeOptions::new();
     options.set_color_output(gif::ColorOutput::Indexed);
+    options
+        .set_memory_limit(gif::MemoryLimit::Bytes(NonZeroU64::MIN.saturating_add((MAX_PIXELS + bytes.len()) as u64)));
     let mut decoder = options.read_info(bytes).map_err(|_| PictureError::Damaged)?;
     let (width, height) = checked_size(usize::from(decoder.width()), usize::from(decoder.height()))?;
     let global = decoder.global_palette().unwrap_or_default().to_vec();
-    let frame = decoder.read_next_frame().map_err(|_| PictureError::Damaged)?.ok_or(PictureError::Damaged)?;
+    let frame = decoder.next_frame_info().map_err(|_| PictureError::Damaged)?.ok_or(PictureError::Damaged)?.clone();
     let (left, top) = (usize::from(frame.left), usize::from(frame.top));
-    let (frame_w, frame_h) = (usize::from(frame.width), usize::from(frame.height));
-    if left + frame_w > width || top + frame_h > height || frame_w == 0 {
+    let (frame_w, frame_h) = checked_size(usize::from(frame.width), usize::from(frame.height))?;
+    if left + frame_w > width || top + frame_h > height {
         return Err(PictureError::Damaged);
     }
+    let mut indexes = vec![0; frame_w * frame_h];
+    decoder.read_into_buffer(&mut indexes).map_err(|_| PictureError::Damaged)?;
     let palette = frame.palette.as_deref().unwrap_or(&global);
     // A see-through or missing colour shows the background.
     let colors: [u16; PALETTE_SIZE] = std::array::from_fn(|i| {
@@ -342,7 +362,7 @@ fn gif(bytes: &[u8], background: u32) -> Result<Picture, PictureError> {
         rgb.map_or(pack(background), |rgb| pack(Layout::Rgb.color(rgb, background)))
     });
     let mut pixels = vec![pack(background); width * height];
-    for (y, row) in frame.buffer.chunks_exact(frame_w).take(frame_h).enumerate() {
+    for (y, row) in indexes.chunks_exact(frame_w).enumerate() {
         let target = &mut pixels[(top + y) * width + left..][..frame_w];
         target.iter_mut().zip(row).for_each(|(slot, index)| *slot = colors[usize::from(*index)]);
     }

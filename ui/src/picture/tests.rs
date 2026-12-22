@@ -117,6 +117,45 @@ fn a_gif_frame_shows_its_palette_over_the_background() {
     assert_eq!(picture.pixels, [bg, pack(RED), bg, bg, pack(BLUE), green]);
 }
 
+#[test]
+fn a_gif_frame_larger_than_any_picture_is_refused_before_its_pixels() {
+    let mut file = b"GIF89a\x01\0\x01\0\x80\0\0".to_vec();
+    file.extend([0, 0, 0, 255, 255, 255]);
+    file.extend(b",\0\0\0\0");
+    // A frame of 1500 by 1500, a one-pixel screen.
+    file.extend([1500u16.to_le_bytes(), 1500u16.to_le_bytes()].concat());
+    file.extend([0, 2, 0]);
+    assert_eq!(decode(&file, BLACK), Err(PictureError::TooLarge));
+    assert_eq!(decode_cover(&file, 76, BLACK), Err(PictureError::TooLarge));
+}
+
+/// A red one-pixel PNG, its profile `size` bytes.
+fn profiled(size: usize) -> Vec<u8> {
+    let mut file = Vec::new();
+    let mut info = png::Info::with_size(1, 1);
+    info.color_type = png::ColorType::Rgb;
+    info.icc_profile = Some(vec![0; size].into());
+    let mut writer = png::Encoder::with_info(&mut file, info).unwrap().write_header().unwrap();
+    writer.write_image_data(&[255, 0, 0]).unwrap();
+    writer.finish().unwrap();
+    file
+}
+
+#[test]
+fn a_png_shows_without_its_packed_colour_profile() {
+    let file = profiled(1 << 20);
+    assert!(file.len() < 1 << 13, "{} bytes", file.len());
+    assert_eq!(decode(&file, BLACK).unwrap().pixels, [pack(RED)]);
+    assert!(new_png(&file).read_info().unwrap().info().icc_profile.is_none(), "the profile was unpacked");
+}
+
+#[test]
+fn a_png_row_wider_than_any_picture_is_refused_by_the_decoder() {
+    let wide = halves(MAX_PIXELS as u32 * 2, 1, png::ColorType::Rgb);
+    assert!(matches!(new_png(&wide).read_info(), Err(png::DecodingError::LimitsExceeded)));
+    assert_eq!(decode(&wide, BLACK), Err(PictureError::TooLarge));
+}
+
 const ROOM: (usize, usize) = (400, 240);
 
 fn at(area: &[u16], x: usize, y: usize) -> u16 {
@@ -410,6 +449,24 @@ fn decode_cover_enforces_jpeg_pixel_caps_and_downsamples() {
     let down = decode_cover(&wide_jpg, 76, BLACK).unwrap();
     assert_eq!((down.width, down.height), (76, 57));
     assert!(red_of(&down) > 220);
+}
+
+#[test]
+fn a_cover_whose_blocks_are_all_held_has_the_lower_cap() {
+    let start = [0xFF, 0xD8];
+    // The decoder passes over what a restart marker's length covers.
+    let hidden = [&start[..], &[0xFF, 0xD0, 0, 4, 0xFF, 0xC0], &uniform_jpeg(0xC2, 1700, 1700, 232)[2..]].concat();
+    assert_eq!(decode_cover(&hidden, 76, BLACK), Err(PictureError::TooLarge));
+
+    // One component a scan: every block waits.
+    let whole = segment(0xDA, &[3, 1, 0, 2, 0, 3, 0, 0, 63, 0]);
+    let in_scans = |side: u16| {
+        let file = uniform_jpeg(0xC0, side, side, 232);
+        let at = file.windows(whole.len()).position(|part| part == whole).unwrap();
+        [&file[..at], &segment(0xDA, &[1, 1, 0, 0, 63, 0]), &file[at + whole.len()..]].concat()
+    };
+    assert_eq!(decode_cover(&in_scans(1700), 76, BLACK), Err(PictureError::TooLarge));
+    assert!(decode_cover(&in_scans(80), 76, BLACK).is_ok());
 }
 
 #[test]
