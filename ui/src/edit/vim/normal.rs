@@ -2,7 +2,7 @@
 
 use super::cursor::Cursor;
 use super::motion::{self, Kind, Move, Target, Want};
-use super::{Ask, Change, Document, Operator, Pending, Vim, VimKey, operate, settle};
+use super::{Ask, Change, Document, MOST_COUNT, Operator, Pending, Vim, VimKey, operate, settle};
 use crate::model::VimMode;
 
 impl Vim {
@@ -39,7 +39,7 @@ impl Vim {
         if let Some(digit) = character.to_digit(10).filter(|digit| *digit > 0 || self.pending.has_count()) {
             let count =
                 if self.pending.operator.is_some() { &mut self.pending.count_after } else { &mut self.pending.count };
-            *count = count.saturating_mul(10).saturating_add(digit as usize).min(usize::from(u16::MAX));
+            add_digit(count, digit);
             return None;
         }
         self.pending.keys.push(VimKey::Char(character));
@@ -100,10 +100,11 @@ impl Vim {
         let mut line = Cursor::new(document.text(), document.caret());
         let mut is_short = false;
         for _ in 1..self.pending.total() {
-            match line.next_line() {
-                Some(start) => line.at = start,
-                None => is_short = true,
-            }
+            let Some(start) = line.next_line() else {
+                is_short = true;
+                break;
+            };
+            line.at = start;
         }
         // Only `dd` and `cc` refuse a count past the end.
         if is_short
@@ -150,6 +151,11 @@ impl Vim {
         self.is_replaying = false;
         self.repeat = Some(Change { count, ..change });
     }
+}
+
+/// One more digit typed on a count.
+pub(super) fn add_digit(count: &mut usize, digit: u32) {
+    *count = count.saturating_mul(10).saturating_add(digit as usize).min(MOST_COUNT);
 }
 
 /// The move a key makes, if any.

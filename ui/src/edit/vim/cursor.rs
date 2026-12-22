@@ -22,20 +22,38 @@ pub enum Stepped {
 pub struct Cursor<'a> {
     pub text: &'a str,
     pub at: usize,
+    /// The start and break of a line it stood in.
+    line: (usize, usize),
+}
+
+/// Where the line holding byte `at` starts and breaks.
+fn line_at(text: &str, at: usize) -> (usize, usize) {
+    (rows::line_start(text, at), rows::line_break(text, at))
 }
 
 impl<'a> Cursor<'a> {
     pub fn new(text: &'a str, at: usize) -> Cursor<'a> {
-        Cursor { text, at }
+        Cursor { text, at, line: line_at(text, at) }
+    }
+
+    /// Its line; a step within one reads no text.
+    fn line(&self) -> (usize, usize) {
+        let (start, stop) = self.line;
+        if (start..=stop).contains(&self.at) { self.line } else { line_at(self.text, self.at) }
+    }
+
+    fn step_to(&mut self, at: usize) {
+        self.at = at;
+        self.line = self.line();
     }
 
     pub fn start(&self) -> usize {
-        rows::line_start(self.text, self.at)
+        self.line().0
     }
 
     /// Where the line's characters end, before its break.
     pub fn end(&self) -> usize {
-        rows::line_end(self.text, self.at)
+        rows::line_end(self.text, self.line().1)
     }
 
     pub fn is_at_end(&self) -> bool {
@@ -53,7 +71,7 @@ impl<'a> Cursor<'a> {
 
     /// The next line's start; none past the last line.
     pub fn next_line(&self) -> Option<usize> {
-        let at = rows::line_break(self.text, self.at) + 1;
+        let at = self.line().1 + 1;
         (at < self.text.len()).then_some(at)
     }
 
@@ -81,7 +99,7 @@ impl<'a> Cursor<'a> {
         }
         match self.next_line() {
             Some(at) => {
-                self.at = at;
+                self.step_to(at);
                 Stepped::Across
             }
             None => Stepped::Stuck,
@@ -96,7 +114,7 @@ impl<'a> Cursor<'a> {
         }
         match self.previous_line() {
             Some(at) => {
-                self.at = rows::line_end(self.text, at);
+                self.step_to(rows::line_end(self.text, at));
                 Stepped::Across
             }
             None => Stepped::Stuck,

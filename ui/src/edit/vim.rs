@@ -20,6 +20,9 @@ use self::motion::{Context, Move, Want};
 /// How long the second `j` of `jj` may take.
 pub const JJ_WAIT_MS: u64 = 1000;
 
+/// The largest count, enough for any file open to edit.
+const MOST_COUNT: usize = u16::MAX as usize;
+
 /// A key as the vim mode reads it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VimKey {
@@ -90,7 +93,7 @@ impl Pending {
     }
 
     fn total(&self) -> usize {
-        self.count.max(1) * self.count_after.max(1)
+        self.count.max(1).saturating_mul(self.count_after.max(1)).min(MOST_COUNT)
     }
 }
 
@@ -287,7 +290,9 @@ impl Vim {
         let (from, from_row) = (document.caret(), document.caret_row());
         let want = motion::resolved(Cursor::new(document.text(), from), self.want);
         for _ in 0..count {
-            document.move_caret(motion);
+            if !document.move_caret(motion) {
+                break;
+            }
         }
         let text = document.text();
         if document.caret() == text.len() && text.ends_with('\n') {

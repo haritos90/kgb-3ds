@@ -136,11 +136,12 @@ impl Vim {
 
     /// `p` and `P`: the register after or before the caret.
     pub(super) fn put(&mut self, document: &mut Document, after: bool) {
-        if self.register.text.is_empty() {
+        let (text, caret, count) = (document.text(), document.caret(), self.pending.total());
+        let room = document.most.saturating_sub(text.len());
+        if self.register.text.is_empty() || self.register.text.len().saturating_mul(count) > room {
             return;
         }
-        let block = self.register.text.repeat(self.pending.total());
-        let (text, caret) = (document.text(), document.caret());
+        let block = self.register.text.repeat(count);
         let cursor = Cursor::new(text, caret);
         if self.register.is_lines {
             let end = rows::line_break(text, caret);
@@ -156,7 +157,9 @@ impl Vim {
                 }
             };
             let first = at + if at == text.len() && after { document.newline().as_str().len() } else { 0 };
-            document.replace(at, at, &put, Join::Alone);
+            if !document.replace(at, at, &put, Join::Alone) {
+                return;
+            }
             document.put_caret(Cursor::new(document.text(), first).first_shown());
         } else {
             let at = if after && !cursor.is_at_end() { clusters::next(text, caret) } else { caret };
@@ -187,9 +190,10 @@ impl Vim {
             document.replace(caret, end, newline, Join::Alone);
         } else {
             let with: String = std::iter::repeat_n(character, count).collect();
-            document.replace(caret, end, &with, Join::Alone);
-            let after = caret + with.len();
-            document.put_caret(clusters::previous(document.text(), after).max(caret));
+            if document.replace(caret, end, &with, Join::Alone) {
+                let after = caret + with.len();
+                document.put_caret(clusters::previous(document.text(), after).max(caret));
+            }
         }
         self.changed();
         self.pending = super::Pending::default();

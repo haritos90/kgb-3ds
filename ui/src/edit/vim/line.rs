@@ -143,15 +143,16 @@ fn starts<'a>(text: &'a str, pattern: &'a str) -> impl Iterator<Item = usize> + 
 
 /// The `count`th match of `pattern` from `from`, wrapping round.
 fn find(text: &str, from: usize, pattern: &str, is_forward: bool, count: usize) -> Option<usize> {
-    let first = starts(text, pattern).next().filter(|_| !pattern.is_empty())?;
-    let mut at = from;
-    for _ in 0..count {
-        at = if is_forward {
-            starts(text, pattern).find(|start| *start > at).unwrap_or(first)
-        } else {
-            let before = starts(text, pattern).take_while(|start| *start < at).last();
-            before.or_else(|| starts(text, pattern).last()).unwrap_or(first)
-        };
+    if pattern.is_empty() {
+        return None;
     }
-    Some(at)
+    let matches = starts(text, pattern).count();
+    // Whole rounds come back to the same match.
+    let further = count.saturating_sub(1).checked_rem(matches)?;
+    let nth = if is_forward {
+        starts(text, pattern).take_while(|start| *start <= from).count() + further
+    } else {
+        starts(text, pattern).take_while(|start| *start < from).count() + matches - 1 - further
+    };
+    starts(text, pattern).nth(nth % matches)
 }

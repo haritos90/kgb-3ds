@@ -121,12 +121,8 @@ impl Vim {
     /// Escape: the count's repeats, then the caret back one.
     fn end_insert(&mut self, document: &mut Document) {
         let typed = std::mem::take(&mut self.insert.typed);
-        let repeats = if self.insert.is_too_long { 1 } else { self.insert.count };
-        for _ in 1..repeats {
-            if self.insert.opens_line {
-                document.type_text(document.newline().as_str());
-            }
-            typed.iter().for_each(|key| self.type_in_mode(document, *key));
+        if self.insert.count > 1 && !self.insert.is_too_long {
+            self.type_again(document, &typed, self.insert.count - 1);
         }
         let cursor = Cursor::new(document.text(), document.caret());
         if cursor.at > cursor.start() {
@@ -137,6 +133,59 @@ impl Vim {
         self.want = super::Want::Here;
         self.insert.replaced = Replaced::default();
         self.finish_change();
+    }
+
+    /// The stay's keys typed `times` more, put as one edit.
+    fn type_again(&self, document: &mut Document, typed: &[VimKey], times: usize) {
+        let (text, caret, newline) = (document.text(), document.caret(), document.newline().as_str());
+        let is_replacing = self.mode == VimMode::Replace;
+        let opened = self.insert.opens_line.then_some(VimKey::NewLine);
+        let line_end = Cursor::new(text, caret).end();
+        let past = |at: usize| if at < line_end { clusters::next(text, at) } else { at };
+        // Text up to the caret; where the rest starts.
+        let (mut before, mut rest) = (text[..caret].to_string(), caret);
+        let mut first = caret;
+        // Where Backspace returns to in Replace.
+        let mut steps = Vec::new();
+        for _ in 0..times {
+            let was = (before.len(), rest);
+            steps.clear();
+            for key in opened.iter().chain(typed) {
+                let mut letter = [0; 4];
+                let (piece, after) = match *key {
+                    VimKey::Char(character) => {
+                        (&*character.encode_utf8(&mut letter), if is_replacing { past(rest) } else { rest })
+                    }
+                    VimKey::NewLine => (newline, rest),
+                    VimKey::Delete => ("", past(rest)),
+                    VimKey::Backspace if is_replacing => {
+                        // Back past where it began, it is typed once.
+                        let Some((end, start)) = steps.pop() else { return };
+                        before.truncate(end);
+                        rest = start;
+                        continue;
+                    }
+                    VimKey::Backspace => {
+                        before.truncate(clusters::previous(&before, before.len()));
+                        first = first.min(before.len());
+                        continue;
+                    }
+                    VimKey::Escape | VimKey::Move(_) => continue,
+                };
+                if before.len() + piece.len() + (text.len() - after) > document.most {
+                    continue;
+                }
+                if !piece.is_empty() {
+                    steps.push((before.len(), rest));
+                }
+                before.push_str(piece);
+                rest = after;
+            }
+            if (before.len(), rest) == was {
+                break;
+            }
+        }
+        document.replace(first, rest, &before[first..], Join::Typing);
     }
 
     /// A key typed as the mode types it.

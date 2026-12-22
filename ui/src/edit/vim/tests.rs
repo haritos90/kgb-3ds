@@ -1,4 +1,7 @@
-use super::super::tests::{Fixed, open};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use super::super::Layout;
+use super::super::tests::{Fixed, MOST, open};
 use super::*;
 use crate::model::{Band, KeyAction, VimBoard};
 
@@ -297,4 +300,86 @@ fn in_replace_a_strip_word_writes_over_from_what_this_stay_wrote() {
     assert_eq!((document.text(), document.caret()), ("a = Moonlitx end\n", 11));
     press(&mut vim, &mut document, "⎋u");
     assert_eq!(document.text(), "a = Mxxxxxxx end\n", "one step");
+}
+
+#[test]
+fn counts_on_both_sides_stay_within_what_a_text_holds() {
+    let text = "one\ntwo\nthree\n";
+    let (mut document, mut vim) = (open(text), Vim::new());
+    press(&mut vim, &mut document, "G65535d65535");
+    assert_eq!(vim.pending.total(), MOST_COUNT);
+    press(&mut vim, &mut document, "d");
+    assert_eq!(document.text(), text, "no line follows the last");
+    press(&mut vim, &mut document, "gg65535");
+    vim.press(&mut document, VimKey::Move(CaretMove::Down), 0);
+    assert_eq!(document.caret(), text.len() - "three\n".len());
+    press(&mut vim, &mut document, "gg65535d65535d");
+    assert_eq!(document.text(), "");
+}
+
+#[test]
+fn a_counted_search_goes_round_the_matches() {
+    let (mut document, mut vim) = (open("a b a b a b a\n"), Vim::new());
+    assert_eq!(run(&mut vim, &mut document, "/a"), None);
+    let places = [("65535n", 0), ("n", 4), ("65534N", 12), ("2N", 4), ("5n", 8), ("N", 4), ("N", 0), ("N", 12)];
+    for (keys, at) in places {
+        press(&mut vim, &mut document, keys);
+        assert_eq!(document.caret(), at, "{keys}");
+    }
+}
+
+#[test]
+fn a_put_or_a_replace_past_the_cap_changes_nothing() {
+    let text = "one two\nthree\n";
+    let (mut document, mut vim) = (open(text), Vim::new());
+    for keys in ["yw65535p", "yw65535P", "yy65535p", "Gyy65535p"] {
+        press(&mut vim, &mut document, keys);
+        assert_eq!((document.text(), document.can_undo()), (text, false), "{keys}");
+    }
+    let mut full = Document::new("abc\n".to_string(), 4, &Fixed);
+    press(&mut vim, &mut full, "3r日");
+    assert_eq!((full.text(), full.caret()), ("abc\n", 0));
+}
+
+/// `Fixed`, counting the lines it wraps.
+struct Counted(AtomicUsize);
+
+impl Layout for Counted {
+    fn shown(&self) -> usize {
+        Fixed.shown()
+    }
+
+    fn wrap(&self, line: &str, row: &mut dyn FnMut(usize, usize)) {
+        self.0.fetch_add(1, Ordering::Relaxed);
+        Fixed.wrap(line, row);
+    }
+
+    fn width(&self, text: &str) -> i32 {
+        Fixed.width(text)
+    }
+}
+
+#[test]
+fn a_count_types_its_keys_again_as_one_edit_up_to_the_cap() {
+    static COUNTED: Counted = Counted(AtomicUsize::new(0));
+    let cases = [
+        ("", "65535ia⎋", "a".repeat(MOST)),
+        ("", "65535oa⎋", "\na".repeat(MOST / 2)),
+        ("xyz\n", "65535Ra⎋", format!("{}\n", "a".repeat(MOST - 1))),
+        ("xyz\nend\n", "65535i⌦⎋", "\nend\n".to_string()),
+        ("abc\nxyz\n", "j$65535i⌫⎋", "z\n".to_string()),
+        ("xyz\n", "65535i⎋", "xyz\n".to_string()),
+        ("xyz\n", "3iab⌫c⎋", "acacacxyz\n".to_string()),
+        ("uvwxyz\n", "3Rab⌫c⎋", "acacac\n".to_string()),
+    ];
+    for (text, keys, expected) in cases {
+        let (mut document, mut vim) = (Document::new(text.to_string(), MOST, &COUNTED), Vim::new());
+        press(&mut vim, &mut document, keys);
+        assert_eq!(document.text(), expected, "{keys}");
+        let wrapped = COUNTED.0.swap(0, Ordering::Relaxed);
+        assert!(wrapped < 16 + expected.lines().count(), "{keys}: {wrapped} lines wrapped");
+        press(&mut vim, &mut document, "u");
+        assert_eq!(document.text(), text, "{keys}, undone");
+        COUNTED.0.store(0, Ordering::Relaxed);
+    }
 }

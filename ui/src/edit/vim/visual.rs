@@ -5,7 +5,7 @@ use std::ops::Range;
 use super::super::{Document, clusters, rows};
 use super::cursor::Cursor;
 use super::motion::{Kind, Move};
-use super::normal::char_move;
+use super::normal::{add_digit, char_move};
 use super::object;
 use super::operate::{self, Reach};
 use super::{Operator, Pending, Vim, VimKey, settle};
@@ -83,9 +83,7 @@ impl Vim {
             return;
         }
         if let Some(digit) = character.to_digit(10).filter(|digit| *digit > 0 || self.pending.has_count()) {
-            self.pending.count =
-                self.pending.count.saturating_mul(10).saturating_add(digit as usize).min(usize::from(u16::MAX));
-            return;
+            return add_digit(&mut self.pending.count, digit);
         }
         if let Some(motion) = char_move(character) {
             return self.motion(document, motion);
