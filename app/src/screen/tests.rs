@@ -11,7 +11,7 @@ use server::mirror::{self, ConsoleOnly, Header, Readout, Target, Withheld, decod
 use server::period::{BUSY_PICTURE_PACE, PICTURE_PACE, WATCHER_SILENCE};
 use server::state::{Ask, Job, JobEnd, Kind, Note, Reach, Subject, Watch};
 use ui::model::Key;
-use ui::slide::Slide;
+use ui::slide::{Slide, Turn};
 
 use super::*;
 use crate::tests::glass::{Recorder, Shown, digest};
@@ -25,42 +25,56 @@ fn whole(side: Side, canvas: &Canvas) -> Shown {
     Shown { side, runs: 1, pixels: canvas.pixels().len(), digest: digest(&[(0, canvas.pixels())]) }
 }
 
-/// The calls a bench's pictures make: boot, show, slide, fade.
-pub fn presents(name: &str, between: &mut dyn FnMut(&mut Screens)) -> Vec<Vec<Shown>> {
-    let mut bench = Bench::new(name, Some(&answered()));
-    let (glass, mut screens) = (Recorder::default(), Screens::default());
-    let mut calls = Vec::new();
-    let mut look = |screens: &mut Screens, glass: &Recorder, calls: &mut Vec<Vec<Shown>>| {
-        between(screens);
-        calls.push(glass.take());
-    };
-    screens.boot(&glass, false);
-    look(&mut screens, &glass, &mut calls);
-    let (top, bottom) = bench.screens();
-    screens.show(&glass, top.clone(), bottom.clone());
-    look(&mut screens, &glass, &mut calls);
-    screens.show(&glass, top, bottom);
-    look(&mut screens, &glass, &mut calls);
-    bench.press(Key::R);
-    let turn = bench.nav.take_turn().expect("a tab change");
-    screens.slide(Slide::after(turn, SLIDE_FRAMES, true));
-    let (top, bottom) = bench.screens();
-    screens.show(&glass, top, bottom);
-    look(&mut screens, &glass, &mut calls);
-    // Two steps, then the third settles.
-    for _ in 0..SLIDE_FRAMES {
-        screens.step(&glass, false);
-        look(&mut screens, &glass, &mut calls);
+/// What a bench shows before and after one tab change.
+struct Scenes {
+    first: (TopScreen, BottomScreen),
+    turn: Turn,
+    second: (TopScreen, BottomScreen),
+}
+
+impl Scenes {
+    fn of(name: &str) -> Scenes {
+        let mut bench = Bench::new(name, Some(&answered()));
+        let first = bench.screens();
+        bench.press(Key::R);
+        let turn = bench.nav.take_turn().expect("a tab change");
+        Scenes { first, turn, second: bench.screens() }
     }
-    screens.dim(&glass, 128);
-    look(&mut screens, &glass, &mut calls);
-    calls
+
+    /// The calls these pictures make: boot, show, slide, fade.
+    fn presents(&self, between: &mut dyn FnMut(&mut Screens)) -> Vec<Vec<Shown>> {
+        let (glass, mut screens) = (Recorder::default(), Screens::default());
+        let mut calls = Vec::new();
+        let mut look = |screens: &mut Screens, glass: &Recorder, calls: &mut Vec<Vec<Shown>>| {
+            between(screens);
+            calls.push(glass.take());
+        };
+        screens.boot(&glass, false);
+        look(&mut screens, &glass, &mut calls);
+        let (top, bottom) = self.first.clone();
+        screens.show(&glass, top.clone(), bottom.clone());
+        look(&mut screens, &glass, &mut calls);
+        screens.show(&glass, top, bottom);
+        look(&mut screens, &glass, &mut calls);
+        screens.slide(Slide::after(self.turn, SLIDE_FRAMES, true));
+        let (top, bottom) = self.second.clone();
+        screens.show(&glass, top, bottom);
+        look(&mut screens, &glass, &mut calls);
+        // Two steps, then the third settles.
+        for _ in 0..SLIDE_FRAMES {
+            screens.step(&glass, false);
+            look(&mut screens, &glass, &mut calls);
+        }
+        screens.dim(&glass, 128);
+        look(&mut screens, &glass, &mut calls);
+        calls
+    }
 }
 
 #[test]
 fn the_glass_gets_whole_screens_slides_and_fades_as_drawn() {
     let mut canvases = Vec::new();
-    let calls = presents("screen-presents", &mut |screens| {
+    let calls = Scenes::of("screen-presents").presents(&mut |screens| {
         canvases.push((whole(Side::Top, &screens.top), whole(Side::Bottom, &screens.bottom)));
     });
     let both = |at: usize| vec![canvases[at].0, canvases[at].1];
@@ -135,8 +149,10 @@ const DARK: Seen = Seen {
 #[test]
 fn never_watched_holds_0_bytes_publishes_nothing_and_changes_no_frame() {
     let state = State::new(Settings::default());
-    let plain = presents("screen-plain", &mut |_| {});
-    let published = presents("screen-published", &mut |screens| {
+    // One bench: Home counts seconds, so two would differ.
+    let scenes = Scenes::of("screen-published");
+    let plain = scenes.presents(&mut |_| {});
+    let published = scenes.presents(&mut |screens| {
         screens.publish(&state, DARK, Instant::now(), true);
         assert_eq!(screens.held_bytes(), 0);
     });
