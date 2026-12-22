@@ -131,29 +131,27 @@ impl Nav {
         if !prompt.choice_buttons().is_empty() {
             return self.press_choice(app, keys, prompt.choice_buttons(), is_guarded);
         }
-        let ticks = prompt.ticks();
-        let open: Vec<usize> = (0..ticks.len()).filter(|i| ticks[*i].is_enabled).collect();
         let is_second = prompt.second().is_some_and(|own| keys.is_pressed(own.key));
-        // With tick rows, A ticks as a tick key does.
-        let is_tick = prompt.tick_key().is_some_and(|own| keys.is_pressed(own.key))
-            || (!open.is_empty() && keys.is_pressed(Key::A));
-        if open.is_empty() || is_second {
-            return match self.ask.take() {
-                Some(ask) if is_second => self.alternate(app, ask),
-                kept => {
-                    self.ask = kept;
-                    Flow::Stay
-                }
-            };
+        if is_second && let Some(ask) = self.ask.take() {
+            return self.alternate(app, ask);
         }
-        let at = open.iter().position(|row| *row == self.ask_row).unwrap_or(0) as i32;
-        self.ask_row = open[(at + keys.up_down).rem_euclid(open.len() as i32) as usize];
-        let tapped = keys.row.filter(|row| open.contains(row));
-        if let Some(row) = tapped.or(is_tick.then_some(self.ask_row)) {
+        if let Some((row, is_flipped)) = self.ticked(&prompt, keys) {
             self.ask_row = row;
-            self.ask.iter_mut().for_each(|ask| ask.flip(row));
+            self.ask.iter_mut().filter(|_| is_flipped).for_each(|ask| ask.flip(row));
         }
         Flow::Stay
+    }
+
+    /// The tick row `keys` reach, and whether they flip it.
+    pub(super) fn ticked(&self, prompt: &Prompt, keys: &Keys) -> Option<(usize, bool)> {
+        let ticks = prompt.ticks();
+        let open: Vec<usize> = (0..ticks.len()).filter(|i| ticks[*i].is_enabled).collect();
+        let at = open.iter().position(|row| *row == self.ask_row).unwrap_or(0) as i32;
+        let stepped = *open.get((at + keys.up_down).checked_rem_euclid(open.len() as i32)? as usize)?;
+        let tapped = keys.row.filter(|row| open.contains(row));
+        // With tick rows, A ticks as a tick key does.
+        let is_tick = prompt.tick_key().is_some_and(|own| keys.is_pressed(own.key)) || keys.is_pressed(Key::A);
+        Some((tapped.unwrap_or(stepped), tapped.is_some() || is_tick))
     }
 
     /// Keeps the open question's facts up to date.

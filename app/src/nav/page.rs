@@ -4,7 +4,7 @@ use server::mirror::ConsoleOnly;
 use server::toast::Toast;
 use ui::Label;
 use ui::model::controls::home;
-use ui::model::{Bottom, Key, Tab, Top};
+use ui::model::{Bottom, CONFIRM_KEY, Key, Tab, Top};
 
 use super::confirm::Ask;
 use super::files::edit::{DISCARD, Then};
@@ -45,6 +45,7 @@ fn keeps(ask: &Ask, keys: &Keys) -> bool {
         | Ask::ForgetUndo { .. }
         | Ask::DeleteDownload { .. }
         | Ask::ShrinkUndo { .. }
+        | Ask::Pending(_)
         | Ask::BreakIcons { .. }
         | Ask::ChangeTitleData(_)
         // Each ends the app or server, cutting off the page.
@@ -69,19 +70,28 @@ fn keeps(ask: &Ask, keys: &Keys) -> bool {
         // Without the undo space, the other version is lost.
         Ask::ReplaceChanged(changed) => !changed.keeps_old() || changed.then() == Some(Then::Exit),
         // The app trusts its own files as it starts.
-        Ask::Clash(clash) => clash.places_kept(),
+        Ask::Clash(clash) => clash.places_kept() || (clash.loses_old() && keys.is_pressed(CONFIRM_KEY)),
+        Ask::Extract { how, .. } => how.deletes_after,
         // One byte of the settings file, kept for undo.
         Ask::GamePatching { .. }
-        | Ask::Extract { .. }
         | Ask::New { .. }
         | Ask::Blocked { .. }
         | Ask::BlockedThen { .. }
         | Ask::CancelJob { .. }
         | Ask::CancelUpdate
         | Ask::CancelAll
-        | Ask::Pending(_)
         | Ask::LinkFrom { .. }
         | Ask::InstallLinks { .. } => false,
+    }
+}
+
+/// Whether flipping tick `row` makes `ask` lose something.
+fn arms(ask: &Ask, row: usize) -> bool {
+    match (ask, row) {
+        (Ask::Install { deletes_source: is_armed, .. }, 0) => !is_armed,
+        (Ask::Extract { how, .. }, 1) => !how.deletes_after,
+        (Ask::Clash(clash), 0) => clash.is_lost && clash.keeps_both,
+        _ => false,
     }
 }
 
@@ -125,6 +135,13 @@ impl Nav {
         prompt.is_some_and(|own| self.choice_pressed(own.choice_buttons(), keys) == Some(link::SCAN))
     }
 
+    /// Whether `keys` would tick what makes the prompt lose something.
+    fn arms_prompt(&mut self, app: &App, keys: &Keys) -> bool {
+        let ticked = self.prompt(app.state.is_writing()).and_then(|prompt| self.ticked(&prompt, keys));
+        let flipped = ticked.filter(|(_, is_flipped)| *is_flipped);
+        flipped.is_some_and(|(row, _)| self.ask.as_ref().is_some_and(|ask| arms(ask, row)))
+    }
+
     /// Whether the page's `keys` must stay on the console now.
     fn keeps_keys(&mut self, app: &App, view: &View, keys: &Keys) -> bool {
         if self.console_only() != ConsoleOnly::None {
@@ -137,7 +154,8 @@ impl Nav {
         if keys.only(&MOVES) {
             return false;
         }
-        if self.ask.as_ref().is_some_and(|ask| keeps(ask, keys)) || self.picks_scan(app, keys) {
+        let is_kept = self.ask.as_ref().is_some_and(|ask| keeps(ask, keys));
+        if is_kept || self.arms_prompt(app, keys) || self.picks_scan(app, keys) {
             return true;
         }
         let (top, bottom) = self.screens(&Frame::new(app, view));

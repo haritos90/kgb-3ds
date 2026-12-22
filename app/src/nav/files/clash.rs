@@ -27,7 +27,7 @@ pub struct Clash {
     /// The numbered name a lone taken item gets.
     beside: Option<String>,
     /// Replaced items go forever, not to the undo space.
-    is_lost: bool,
+    pub is_lost: bool,
 }
 
 /// The copy or move of `sources` into `target`.
@@ -85,6 +85,11 @@ impl Clash {
         self.keeps_both || self.is_home()
     }
 
+    /// Whether Y ends an old item for good.
+    pub fn loses_old(&self) -> bool {
+        self.is_lost && !self.renames()
+    }
+
     /// The paste as Y answers it.
     pub fn confirmed(self) -> Change {
         let on_clash = if self.renames() { OnClash::Rename } else { OnClash::Replace };
@@ -109,7 +114,7 @@ impl Clash {
         };
         let line = match () {
             () if !self.can_replace() => Some(Line::new(language::string(Label::PromptReplaceAcross), Tone::Muted)),
-            () if self.is_lost && !self.keeps_both => {
+            () if self.loses_old() => {
                 Some(Line::new(language::counted(Label::PromptReplaceLost, names.len()), Tone::Warn))
             }
             () => None,
