@@ -112,6 +112,7 @@ const FS_PATTERNS: &[&str] = &[
     "release::discard(",
     "has_import(",
     "side_files(",
+    "Taken::read(",
     "Releases::kept(",
     "News::read(",
     "Placed::read(",

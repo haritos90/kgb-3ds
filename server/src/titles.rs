@@ -17,6 +17,7 @@ pub mod rows;
 mod save;
 pub mod started;
 pub mod table;
+pub mod taken;
 pub mod ticket_db;
 pub mod tickets;
 pub mod title_type;

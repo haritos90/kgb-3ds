@@ -86,6 +86,7 @@ const LAYERS: [(&str, &[&str]); 7] = [
             "store",
             "text",
             "titles",
+            "titles::taken",
             "undo",
             "wifi",
         ],
