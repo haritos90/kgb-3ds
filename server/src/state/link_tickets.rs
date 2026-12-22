@@ -119,7 +119,7 @@ impl LinkTickets {
 mod tests {
     use super::*;
     use crate::config::Settings;
-    use crate::period::{LINK_TICKET_LIFE, PAGE_PIN_WINDOW};
+    use crate::period::{LINK_TICKET_LIFE, PIN_TURN};
     use crate::state::State;
 
     /// The access number tickets are made under.
@@ -310,7 +310,7 @@ mod tests {
         state.edit_settings(|settings| (settings.has_app_password, settings.link_life) = (true, LinkLife::ALL[5]));
         // Page PINs turn; a ticket lives on.
         for window in 0..4u8 {
-            let later = now + PAGE_PIN_WINDOW * u32::from(window);
+            let later = now + PIN_TURN * u32::from(window);
             state.page_pin(later, filled(window)).unwrap();
         }
         assert!(kept(&state));

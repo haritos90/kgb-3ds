@@ -19,8 +19,8 @@ pub const MDNS_LEAST_WAIT: Duration = Duration::from_millis(1);
 
 // Signing in.
 
-/// The page PIN turns every half minute.
-pub const PAGE_PIN_WINDOW: Duration = Duration::from_secs(30);
+/// Both PINs turn every half minute.
+pub const PIN_TURN: Duration = Duration::from_secs(30);
 /// Wrong PINs lock an address 2 s, doubling each time.
 pub const PIN_FIRST_LOCK: Duration = Duration::from_secs(2);
 /// Five minutes at most: a mistyped PIN never locks long.

@@ -41,7 +41,7 @@ static LOGIN_POLICY: OnceLock<String> = OnceLock::new();
 pub(crate) enum Notice {
     Nothing,
     WrongPin,
-    /// A page PIN of the minutes before.
+    /// A PIN of the minutes before.
     Expired,
     /// Too many wrong PINs, in the refusal's own words.
     Held(&'static str),

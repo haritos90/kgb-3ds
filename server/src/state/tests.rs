@@ -9,7 +9,7 @@ use super::*;
 use crate::config::{Check, Pin};
 use crate::failure::{Failure, Fault};
 use crate::message::Kind as MessageKind;
-use crate::period::PAGE_PIN_WINDOW;
+use crate::period::PIN_TURN;
 use crate::version::Version;
 
 fn english(line: &Line) -> String {
@@ -358,7 +358,7 @@ fn with_nand() -> Arc<State> {
 
 /// Home shows `pin` as the NAND PIN, `windows` on.
 fn show_nand(state: &State, windows: u32, pin: u32) {
-    let shown = state.nand_pin(state.started() + PAGE_PIN_WINDOW * windows, |bytes| {
+    let shown = state.nand_pin(state.started() + PIN_TURN * windows, |bytes| {
         bytes.fill(0);
         bytes[..4].copy_from_slice(&pin.to_be_bytes());
         Ok(())

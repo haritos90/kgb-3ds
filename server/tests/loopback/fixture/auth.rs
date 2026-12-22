@@ -5,7 +5,7 @@ use std::io;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Instant;
 
-use server::period::PAGE_PIN_WINDOW;
+use server::period::PIN_TURN;
 use server::state::State;
 
 /// The page PIN a fixture shows while PIN is on.
@@ -17,7 +17,7 @@ pub const PIN_WINDOW: u32 = 10;
 
 /// The middle of `window`, counted from the server's start.
 pub(super) fn in_window(state: &State, window: u32) -> Instant {
-    state.started() + PAGE_PIN_WINDOW * window + PAGE_PIN_WINDOW / 2
+    state.started() + PIN_TURN * window + PIN_TURN / 2
 }
 
 /// Draws `shown` for `PIN_WINDOW` while PIN is on.

@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use super::{Realm, State};
 use crate::config::Pin;
 use crate::lock::LockExt;
-use crate::period::PAGE_PIN_WINDOW;
+use crate::period::PIN_TURN;
 
 /// PINs kept: the one shown, the one before, ten expired.
 const KEPT_PINS: u64 = 12;
@@ -150,13 +150,13 @@ impl Pins {
 
 /// The window `now` falls in, counted from `started`.
 fn window(started: Instant, now: Instant) -> u64 {
-    now.saturating_duration_since(started).as_secs() / PAGE_PIN_WINDOW.as_secs()
+    now.saturating_duration_since(started).as_secs() / PIN_TURN.as_secs()
 }
 
 /// What is left of `now`'s window.
 fn left(started: Instant, now: Instant) -> Duration {
-    let into = now.saturating_duration_since(started).as_millis() % PAGE_PIN_WINDOW.as_millis();
-    PAGE_PIN_WINDOW.saturating_sub(Duration::from_millis(u64::try_from(into).unwrap_or_default()))
+    let into = now.saturating_duration_since(started).as_millis() % PIN_TURN.as_millis();
+    PIN_TURN.saturating_sub(Duration::from_millis(u64::try_from(into).unwrap_or_default()))
 }
 
 impl State {
@@ -291,7 +291,7 @@ mod tests {
         assert_eq!(state.page_pin(at(&state, 29), spelling(6)).unwrap().unwrap().pin, first.pin);
         let second = state.page_pin(at(&state, 30), offering([5, 8])).unwrap().unwrap();
         assert_eq!((first.pin.as_str(), second.pin.as_str()), ("000005", "000008"));
-        assert_eq!(second.left, PAGE_PIN_WINDOW);
+        assert_eq!(second.left, PIN_TURN);
         let broken = state.page_pin(at(&state, 60), |_| Err(io::ErrorKind::Unsupported.into()));
         assert!(broken.is_err());
         // A source stuck on one value fails rather than spin.

@@ -211,7 +211,7 @@ impl Book {
 pub(crate) enum Refused {
     /// A password that is no PIN.
     Password,
-    /// A page PIN of the minutes before.
+    /// A PIN of the minutes before.
     Expired,
     /// A link's ticket not accepted.
     Link,

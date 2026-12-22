@@ -3,7 +3,7 @@
 use std::time::{Duration, Instant};
 
 use server::failure::Failure;
-use server::period::PAGE_PIN_WINDOW;
+use server::period::PIN_TURN;
 use server::state;
 use server::toast::Toast;
 use ui::Label;
@@ -109,7 +109,7 @@ fn digits(is_on: bool, shown: Option<state::ShownPin>) -> Option<String> {
 /// The PIN's time left in whole seconds, rounded up.
 pub(super) fn clock(left: Duration) -> PinClock {
     let whole = |time: Duration| u8::try_from(time.as_millis().div_ceil(1000)).unwrap_or(u8::MAX);
-    PinClock { left: whole(left), period: whole(PAGE_PIN_WINDOW) }
+    PinClock { left: whole(left), period: whole(PIN_TURN) }
 }
 
 pub fn top(frame: &Frame) -> Top {

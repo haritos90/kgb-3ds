@@ -8,7 +8,7 @@ use std::time::Instant;
 use server::card::dirs;
 use server::config::{Answer, Question, Settings};
 use server::host::HostFs;
-use server::period::PAGE_PIN_WINDOW;
+use server::period::PIN_TURN;
 use server::platform::{Fs, Media};
 use server::storage::{SETTINGS_FILE, STORE_FILE};
 use server::time::Formats;
@@ -212,13 +212,13 @@ impl Bench {
 
     /// Home shows `pin` until a window past the next.
     pub fn show_pin(&self, pin: &str) {
-        let shown = self.app.state.page_pin(Instant::now() + PAGE_PIN_WINDOW, spelling(pin));
+        let shown = self.app.state.page_pin(Instant::now() + PIN_TURN, spelling(pin));
         assert_eq!(shown.unwrap().map(|shown| shown.pin.to_string()), Some(pin.to_string()));
     }
 
     /// Home shows `pin` as the NAND PIN, taken now.
     pub fn show_nand_pin(&self, pin: &str) {
-        let shown = self.app.state.nand_pin(Instant::now() + PAGE_PIN_WINDOW, spelling(pin));
+        let shown = self.app.state.nand_pin(Instant::now() + PIN_TURN, spelling(pin));
         assert_eq!(shown.unwrap().map(|shown| shown.pin.to_string()), Some(pin.to_string()));
     }
 

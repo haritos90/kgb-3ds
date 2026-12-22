@@ -85,7 +85,7 @@ pub enum WebAccess {
     Open,
 }
 
-/// The page PIN's whole seconds left of its `period`.
+/// A PIN's whole seconds left of its `period`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct PinClock {
     pub left: u8,

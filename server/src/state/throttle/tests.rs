@@ -4,7 +4,7 @@ use std::sync::{Arc, mpsc};
 use std::thread;
 
 use super::*;
-use crate::period::PAGE_PIN_WINDOW;
+use crate::period::PIN_TURN;
 
 const HOME: IpAddr = IpAddr::V4(std::net::Ipv4Addr::new(192, 168, 1, 20));
 const DAY: Duration = Duration::from_hours(24);
@@ -218,7 +218,7 @@ impl Guesser {
             return;
         }
         self.tried += 1;
-        let window = self.now.duration_since(self.start).as_secs() / PAGE_PIN_WINDOW.as_secs();
+        let window = self.now.duration_since(self.start).as_secs() / PIN_TURN.as_secs();
         let guess = format!("{:06}", self.tried);
         self.counted += u32::from(self.throttle.strike(ip, &guess, window, self.now).is_some());
     }
@@ -275,7 +275,7 @@ fn informed(addresses: usize, needed: Realm, days: u32) -> u32 {
             return judged;
         }
         tried += 1;
-        let window = now.duration_since(start).as_secs() / PAGE_PIN_WINDOW.as_secs();
+        let window = now.duration_since(start).as_secs() / PIN_TURN.as_secs();
         let read = throttle.read(ip, needed, &format!("{tried:06}"), window, now, |reach| (reach, true));
         judged += u32::from(matches!(read, Some((Realm::Nand, Some(_)))));
         // Its page PIN is right each time, and quickly sent.
@@ -336,7 +336,7 @@ fn beside_a_program(every: Duration, burst: u32) -> u32 {
     let (throttle, start) = (Throttle::default(), Instant::now());
     let (mut sent, mut counted, mut tried) = (start, 0, 0);
     while sent < start + DAY {
-        let window = sent.duration_since(start).as_secs() / PAGE_PIN_WINDOW.as_secs();
+        let window = sent.duration_since(start).as_secs() / PIN_TURN.as_secs();
         // Its right PIN proves, and forgives nothing.
         if throttle.read(HOME, Realm::Nand, "135791", window, sent, |_| ((), false)).is_some() {
             throttle.admit(HOME, Realm::Nand, false, sent);
@@ -369,9 +369,9 @@ fn a_program_sharing_an_address_gains_its_guesser_nothing() {
 /// How long a new address waits while `senders` repeat themselves.
 fn stale(throttle: &Throttle, senders: usize, minutes: u32) -> Vec<Option<Duration>> {
     let start = Instant::now();
-    let windows = u64::from(minutes) * 60 / PAGE_PIN_WINDOW.as_secs();
+    let windows = u64::from(minutes) * 60 / PIN_TURN.as_secs();
     let window = |window: u64| {
-        let now = start + PAGE_PIN_WINDOW * u32::try_from(window).unwrap_or_default();
+        let now = start + PIN_TURN * u32::try_from(window).unwrap_or_default();
         // A held sender's PIN is refused unread, so not counted.
         let free = (1..=senders).filter(|&n| throttle.wait(address(n), Realm::Nand, now).is_none());
         free.for_each(|n| _ = throttle.strike(address(n), "000000", window, now));

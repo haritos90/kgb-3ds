@@ -11,7 +11,7 @@ use crate::config::{AppPassword, WebTheme};
 use crate::host::{HostFs, HostSystem};
 use crate::http::Deadlines;
 use crate::install::Installer;
-use crate::period::PAGE_PIN_WINDOW;
+use crate::period::PIN_TURN;
 use crate::platform::{Fs, Random};
 use crate::signature::RELEASE_KEY;
 use crate::state::State;
@@ -111,7 +111,7 @@ fn typed(pin: &str) -> String {
 
 /// The middle of `window`.
 fn in_window(runtime: &Runtime, window: u32) -> Instant {
-    runtime.state.started() + PAGE_PIN_WINDOW * window + PAGE_PIN_WINDOW / 2
+    runtime.state.started() + PIN_TURN * window + PIN_TURN / 2
 }
 
 /// A draw that spells `pin`.
@@ -375,7 +375,7 @@ fn the_retired_pin_never_opens_though_a_draw_offers_it() {
         show(&runtime, window, 100_000 + window);
         assert_eq!(status(&runtime, program, &basic("112233")), 401, "answered expired");
     }
-    let at = runtime.state.started() + PAGE_PIN_WINDOW * 4;
+    let at = runtime.state.started() + PIN_TURN * 4;
     let mut offers = [112_233_u32, 445_566].into_iter();
     let drawn = runtime.state.page_pin(at, |bytes| {
         bytes.fill(0);

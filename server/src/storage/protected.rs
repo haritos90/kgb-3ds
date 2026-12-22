@@ -1,4 +1,4 @@
-//! Paths whose every change needs more than the NAND PIN.
+//! Paths whose every change needs keys of its own.
 
 use std::cmp::Ordering;
 

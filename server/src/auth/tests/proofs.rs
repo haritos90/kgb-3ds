@@ -270,7 +270,7 @@ fn without_random_numbers_no_secret_is_made_and_no_sign_in_opens() {
     assert_eq!(runtime.state.signed_in(), 0);
     let zeros = "0".repeat(32);
     assert!(Realm::ALL.into_iter().all(|realm| !runtime.state.is_session(realm, &zeros)));
-    let later = Instant::now() + PAGE_PIN_WINDOW * 5;
+    let later = Instant::now() + PIN_TURN * 5;
     assert!(runtime.state.page_pin(later, draw).is_err(), "no page PIN");
     assert!(runtime.state.sign_in_link("http://192.168.1.20", draw, later).is_err(), "no ticket");
     assert!(Pin::new_besides(&[], draw).is_err() && AppPassword::new(draw).is_err(), "no NAND PIN or password");
