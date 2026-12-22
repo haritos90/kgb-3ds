@@ -52,22 +52,13 @@ struct Wording {
     prompt: Label,
     /// How a file app signs in.
     apps: Label,
-    /// The field's type and what a browser may fill in.
-    field: (&'static str, &'static str),
 }
 
 impl Wording {
     fn of(realm: Realm) -> Wording {
         match realm {
-            // On screen for a minute: neither hidden nor saved.
-            Realm::Normal => {
-                Wording { prompt: Label::WebPinPrompt, apps: Label::SignInApps, field: ("text", "one-time-code") }
-            }
-            Realm::Nand => Wording {
-                prompt: Label::WebNandPin,
-                apps: Label::SignInAppsNand,
-                field: ("password", "current-password"),
-            },
+            Realm::Normal => Wording { prompt: Label::WebPinPrompt, apps: Label::SignInApps },
+            Realm::Nand => Wording { prompt: Label::WebNandPinPrompt, apps: Label::SignInAppsNand },
         }
     }
 }
@@ -176,8 +167,6 @@ pub(crate) fn login(realm: Realm, notice: Notice, language: Language, theme: Web
         .replace("<!--error-->", &error)
         .replace("<!--prompt-->", language.text(words.prompt))
         .replace("<!--field-->", realm.field())
-        .replace("<!--type-->", words.field.0)
-        .replace("<!--fill-->", words.field.1)
         .replace("<!--apps-->", language.text(words.apps))
         .replace("<!--theme-->", theme.theme().map_or("", |theme| theme.key()))
 }
@@ -225,12 +214,14 @@ mod tests {
     }
 
     #[test]
-    fn the_page_pin_shows_as_typed_and_the_nand_pin_stays_hidden() {
+    fn each_pin_shows_as_typed_and_no_browser_saves_it() {
         let page = |realm| login(realm, Notice::Nothing, Language::DEFAULT, WebTheme::default());
-        let (page_pin, nand_pin) = (page(Realm::Normal), page(Realm::Nand));
-        assert!(page_pin.contains("type=\"text\"") && page_pin.contains("autocomplete=\"one-time-code\""));
-        assert!(nand_pin.contains("type=\"password\"") && nand_pin.contains("autocomplete=\"current-password\""));
-        assert!(!page_pin.contains("<!--") && !nand_pin.contains("<!--"), "a mark is left");
+        for (realm, prompt) in [(Realm::Normal, Label::WebPinPrompt), (Realm::Nand, Label::WebNandPinPrompt)] {
+            let page = page(realm);
+            assert!(page.contains("type=\"text\"") && page.contains("autocomplete=\"one-time-code\""), "{realm:?}");
+            assert!(page.contains(Language::DEFAULT.text(prompt)), "{realm:?}");
+            assert!(!page.contains("<!--"), "a mark is left");
+        }
     }
 
     #[test]

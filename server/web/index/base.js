@@ -1,4 +1,6 @@
 const signedOut = () => location.replace(location.pathname);
+// A NAND PIN refused is asked again on the page.
+const asksNandPin = (error) => error.failure === F.nand_pin_needed || error.failure === F.pin_expired;
 // Marks the page's requests and asks for errors as JSON.
 const pageHeaders = { [C.page_header]: "XMLHttpRequest", Accept: C.json_media };
 const rawFetch = window.fetch.bind(window);
@@ -6,7 +8,7 @@ window.fetch = async (url, options = {}) => {
   const r = await rawFetch(url, { ...options, headers: { ...pageHeaders, ...options.headers } }).catch(() => {
     throw failed([T.web_unreachable]);
   });
-  if (r.status === 401 && failure(await r.clone().text(), r.status).failure !== F.nand_pin_needed) signedOut();
+  if (r.status === 401 && !asksNandPin(failure(await r.clone().text(), r.status))) signedOut();
   return r;
 };
 const $ = (id) => document.getElementById(id),
@@ -300,9 +302,8 @@ function showDialog(title, text, actions, field = null, body = []) {
   input.disabled = !field;
   if (field) {
     $("dlgLabel").textContent = field.label;
-    input.type = field.pin ? "password" : "text";
     input.inputMode = field.pin ? "numeric" : "text";
-    input.autocomplete = field.pin ? "current-password" : "off";
+    input.autocomplete = field.pin ? "one-time-code" : "off";
     input.value = field.value || "";
   }
   $("dlgActions").replaceChildren(...actions, button(T.button_cancel, closeDialog));

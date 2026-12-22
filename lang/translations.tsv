@@ -1939,6 +1939,7 @@ web_replace_all	SMALL	316	53	Replace all
 web_skip	SMALL	316	53	Skip
 web_skip_all	SMALL	316	53	Skip all
 web_pin_prompt	SMALL	316	53	Enter the PIN shown on the console's {tab_home} tab.
+web_nand_pin_prompt	SMALL	316	53	Enter the NAND PIN shown on the console's {tab_home} tab.
 web_nand_pin	SMALL	316	53	Enter NAND PIN
 web_pin_wrong	SMALL	316	53	Wrong PIN
 web_pin_expired	SMALL	316	53	This PIN has expired. Enter the PIN shown now.

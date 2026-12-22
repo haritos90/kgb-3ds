@@ -120,7 +120,7 @@ function uploadAttempt(j, received) {
         return done(null, x.status);
       }
       const error = failure(x.responseText, x.status);
-      if (x.status === 401 && error.failure !== F.nand_pin_needed) signedOut();
+      if (x.status === 401 && !asksNandPin(error)) signedOut();
       error.retry = x.status === 0 || x.status === 416 || (x.status >= 500 && x.status !== 507);
       done(error);
     };

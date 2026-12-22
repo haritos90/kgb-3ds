@@ -82,7 +82,7 @@ async function checksum(item) {
     hashes.delete(p);
   }
 }
-function askNandPin(wrong = false) {
+function askNandPin(refused = "") {
   const open = button(
     T.control_open,
     guard(async () => {
@@ -96,12 +96,12 @@ function askNandPin(wrong = false) {
       });
       if (!r.ok) {
         const e = failure(await r.text(), r.status);
-        if (e.failure === F.nand_pin_needed) return askNandPin(true);
+        if (asksNandPin(e)) return askNandPin(e.failure === F.pin_expired ? T.web_pin_expired : T.web_pin_wrong);
         throw e;
       }
       await list();
     }),
     "p",
   );
-  showDialog(T.web_nand_pin, wrong ? T.web_pin_wrong : "", [open], { label: T.setting_pin, pin: true });
+  showDialog(T.web_nand_pin, refused, [open], { label: T.setting_pin, pin: true });
 }

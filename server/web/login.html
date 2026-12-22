@@ -32,8 +32,8 @@
     <h1>{{c.name}}</h1>
     <p><!--prompt--></p>
     <!--error-->
-    <input name="<!--field-->" type="<!--type-->" inputmode="numeric" pattern="[0-9]{3} ?[0-9]{3}" maxlength="7"
-      autocomplete="<!--fill-->" aria-label="{{t.setting_pin}}" required autofocus />
+    <input name="<!--field-->" type="text" inputmode="numeric" pattern="[0-9]{3} ?[0-9]{3}" maxlength="7"
+      autocomplete="one-time-code" aria-label="{{t.setting_pin}}" required autofocus />
     <button>{{t.control_open}}</button>
     <p class="hint"><!--apps--></p>
   </form>
