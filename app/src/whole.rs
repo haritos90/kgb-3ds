@@ -2,10 +2,22 @@
 
 use std::io;
 
+use server::card;
 use server::platform::Fs;
+
+/// The most bytes a note the app leaves itself holds.
+const NOTE_BYTES_MAX: u64 = 0x1000;
+
+/// A kept note's text; none when missing, unreadable or larger.
+pub fn note(fs: &dyn Fs, path: &str) -> Option<String> {
+    let bytes = card::read_capped(fs, path, NOTE_BYTES_MAX).ok()?;
+    Some(String::from_utf8_lossy(&bytes).into_owned())
+}
 
 /// Whole files at once, and folders down a path.
 pub trait FsExt: Fs {
+    /// Tests only: it trusts the size the card states.
+    #[cfg(test)]
     fn read_all(&self, path: &str) -> io::Result<Vec<u8>> {
         let mut file = self.open(path)?;
         let mut buffer = vec![0; file.size() as usize];

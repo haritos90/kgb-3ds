@@ -15,7 +15,7 @@ use crate::app::App;
 use crate::language;
 use crate::period::UPDATE_RESTART_PAUSE;
 use crate::platform::UpdateStage;
-use crate::whole::FsExt;
+use crate::whole;
 
 /// The whole bar: installing 80%, restarting 10%, starting the rest.
 const WHOLE: u64 = 1000;
@@ -25,10 +25,10 @@ const FIVE_TABS: [Tab; 5] = [Tab::Home, Tab::Activity, Tab::Titles, Tab::Files, 
 
 /// Reads and removes the note; none after a plain start.
 pub fn take_note(sd: &dyn Fs) -> Option<UpdateNote> {
-    let text = sd.read_all(RESUME_FILE).ok().map(|bytes| String::from_utf8_lossy(&bytes).into_owned())?;
-    // Left behind, it only repeats the notice.
+    let text = whole::note(sd, RESUME_FILE);
+    // Unreadable, it goes too: no later start meets it.
     let _ = sd.remove_file(RESUME_FILE);
-    Some(UpdateNote::parse(&text))
+    text.map(|text| UpdateNote::parse(&text))
 }
 
 /// Leaves the note as the app closes to restart.
@@ -162,4 +162,26 @@ pub fn both(notice: Notice, status: Status, tab: Tab) -> (TopScreen, BottomScree
     let top =
         TopScreen { status, body: Top::Notice(notice.clone()), hints, has_tabs: false, screenshot: None, held: None };
     (top, BottomScreen { tab, body: Bottom::Notice(notice), prompt: None, flow: None, held: None })
+}
+
+#[cfg(test)]
+mod tests {
+    use server::card::dirs;
+
+    use super::*;
+    use crate::tests::card;
+    use crate::whole::FsExt;
+
+    #[test]
+    fn a_note_is_read_once_and_one_of_a_wrong_size_goes_unread() {
+        let sd = card("update-note");
+        sd.mkdirs(dirs::APP).unwrap();
+        let note = UpdateNote::leaving(tab_name(Tab::Files), None);
+        for (bytes, read) in [(note.text().into_bytes(), Some(Tab::Files)), (vec![b'1'; 0x2_0000], None)] {
+            sd.write_all(RESUME_FILE, &bytes).unwrap();
+            assert_eq!(take_note(sd.as_ref()).map(|note| noted_tab(&note)), read);
+            assert!(sd.stat(RESUME_FILE).is_err(), "left for the next start");
+        }
+        assert!(take_note(sd.as_ref()).is_none());
+    }
 }

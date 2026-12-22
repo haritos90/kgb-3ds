@@ -12,7 +12,7 @@ use server::storage::NET_FILE;
 
 use crate::app::App;
 use crate::nav::Lane;
-use crate::whole::FsExt;
+use crate::whole;
 
 /// Unanswered runs after which sized sockets are given up.
 const MISSES_ALLOWED: u32 = 2;
@@ -60,8 +60,8 @@ pub struct Proof {
 impl Proof {
     /// Sets the pacing; a bad verdict means plain sockets.
     pub fn begin(app: &App) -> Proof {
-        let verdict = app.sd.read_all(NET_FILE).unwrap_or_default();
-        let verdict = String::from_utf8_lossy(&verdict).trim().to_string();
+        let verdict = whole::note(app.sd.as_ref(), NET_FILE).unwrap_or_default();
+        let verdict = verdict.trim();
         let misses = verdict.parse().unwrap_or(0);
         let is_bad = verdict == "bad" || misses >= MISSES_ALLOWED;
         let settings = app.state.settings();
@@ -187,6 +187,7 @@ mod tests {
 
     use super::*;
     use crate::tests::{Bench, Fake, SlowFs, answered, card};
+    use crate::whole::FsExt;
 
     fn wait_until(done: impl Fn() -> bool, what: &str) {
         let deadline = Instant::now() + Duration::from_secs(5);
@@ -205,6 +206,17 @@ mod tests {
         let proof = Proof::begin(&bench.app);
         bench.fake.lanes_apart.store(true, Ordering::Relaxed);
         (slow, bench, proof)
+    }
+
+    #[test]
+    fn a_verdict_of_a_wrong_size_counts_as_none() {
+        let sd = card("trial-verdict-size");
+        sd.mkdirs(dirs::APP).unwrap();
+        for (length, sockets) in [(3, Sockets::Plain), (0x8000, Sockets::Sized)] {
+            sd.write_all(NET_FILE, format!("{:length$}", "bad").as_bytes()).unwrap();
+            let proof = Proof::begin(&Bench::on(sd.clone()).app);
+            assert_eq!(proof.sockets, sockets, "{length} bytes");
+        }
     }
 
     #[test]
