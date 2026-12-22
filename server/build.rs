@@ -269,6 +269,12 @@ fn bits_for(distinct: &[u32]) -> u32 {
     (distinct.len().max(2) - 1).bit_width()
 }
 
+/// An enum of the variants in `list`, and their keys.
+fn keyed_enum(code: &mut String, name: &str, keys: &str, list: &[(&str, &str)]) {
+    tsv::write_enum(code, "pub", name, &list.iter().map(|(_, variant)| variant.to_string()).collect::<Vec<_>>());
+    tsv::write_array(code, keys, "&str", &list.iter().map(|(key, _)| format!("{key:?}")).collect::<Vec<_>>());
+}
+
 /// The store tables: sets, packed entries, and each row's entry.
 fn store_code(code: &mut String, stores: &[Store]) {
     let (genres, genre_at) = dictionary(stores.iter().map(|store| store.genres));
@@ -286,10 +292,9 @@ fn store_code(code: &mut String, stores: &[Store]) {
     let constants = [("GENRE_BITS", genre_bits), ("FEATURE_BITS", feature_bits), ("LANGUAGE_BITS", language_bits)];
     code.push_str("/// Bits of a store entry taken by each set's place.\n");
     constants.iter().for_each(|(name, bits)| writeln!(code, "const {name}: u32 = {bits};").unwrap());
-    let variants = |list: &[(&str, &str)]| list.iter().map(|(_, variant)| variant.to_string()).collect::<Vec<_>>();
-    tsv::write_enum(code, "pub", "Genre", &variants(&GENRES));
-    tsv::write_enum(code, "pub", "Feature", &variants(&FEATURES));
-    tsv::write_enum(code, "pub", "Platform", &variants(&PLATFORMS));
+    keyed_enum(code, "Genre", "GENRE_KEYS", &GENRES);
+    keyed_enum(code, "Feature", "FEATURE_KEYS", &FEATURES);
+    keyed_enum(code, "Platform", "PLATFORM_KEYS", &PLATFORMS);
     let codes: Vec<String> = LANGUAGES.iter().map(|code| format!("{:?}", code.to_uppercase())).collect();
     tsv::write_array(code, "LANGUAGE_CODES", "&str", &codes);
     let numbers = |values: &[u32]| values.iter().map(u32::to_string).collect::<Vec<_>>();
@@ -361,7 +366,7 @@ fn catalog() {
     let highs = CATALOG_HIGHS.map(|name| format!("title_id::{name}"));
     tsv::write_array(&mut code, "HIGHS", "u32", &highs);
     code.push_str("/// What a row says a title is; `Addon` is an update or DLC without its base.\n");
-    tsv::write_enum(&mut code, "pub(crate)", "Listed", &CATALOG_KINDS.map(|(_, variant)| variant.to_string()));
+    keyed_enum(&mut code, "Listed", "KIND_KEYS", &CATALOG_KINDS);
     tsv::write_array(&mut code, "LOWS", "u32", &lows);
     tsv::write_array(&mut code, "CODES", "u8", &codes);
     tsv::write_array(&mut code, "RELEASED", "u16", &released);

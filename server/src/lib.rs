@@ -25,6 +25,7 @@ pub mod failure;
 pub mod file_type;
 pub mod files;
 pub mod firm;
+pub mod games;
 pub mod homebrew;
 #[cfg(not(target_os = "horizon"))]
 pub mod host;

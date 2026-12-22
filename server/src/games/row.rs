@@ -1,0 +1,206 @@
+//! One line of the games table, split into cells.
+
+use super::{Game, Query};
+use crate::catalog::{Genre, Known, Listed, Platform, Store};
+use crate::region;
+use crate::time::DAY_SECONDS;
+use crate::title_id;
+use crate::version::Version;
+
+/// Splits a line into cells.
+const CELL_SEPARATOR: char = '\t';
+/// What some editors put before a file's first line.
+const BYTE_ORDER_MARK: char = '\u{FEFF}';
+/// The header names of the cells read, in `Row::of` order.
+const NEEDED: [&str; 11] =
+    ["title", "kind", "update", "dlc", "released", "genres", "features", "languages", "platform", "name", "publisher"];
+/// The product code's header name; the column may be missing.
+const PRODUCT: &str = "product";
+/// The place of a column the header lacks.
+const ABSENT: u8 = u8::MAX;
+/// The shortest row: ID, kind, separators, line end.
+pub(super) const LINE_MIN_BYTES: usize = 16 + 4 + NEEDED.len();
+/// Bytes keeping the needed cells' places, the product's, the count.
+pub(super) const COLUMNS_BYTES: usize = NEEDED.len() + 2;
+/// Packed facts: genre bits from 0, platform, kind, then region.
+const PLATFORM_SHIFT: u32 = 21;
+const PLATFORM_MASK: u32 = 0xF;
+const KIND_SHIFT: u32 = 25;
+const KIND_MASK: u32 = 0x7;
+const REGION_SHIFT: u32 = 28;
+const REGION_MASK: u32 = 0x7;
+/// The most game code letters a key packs.
+const GAME_KEY_BYTES: usize = 8;
+
+const _: () = assert!(Genre::ALL.len() <= PLATFORM_SHIFT as usize);
+const _: () = assert!(Platform::ALL.len() < PLATFORM_MASK as usize);
+const _: () = assert!(Listed::ALL.len() <= KIND_MASK as usize + 1);
+const _: () = assert!(region::CODES.len() <= REGION_MASK as usize);
+
+/// Where the needed cells sit in every row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Columns {
+    /// Each needed cell's place, in `NEEDED` order.
+    places: [u8; NEEDED.len()],
+    /// The product code's place, else `ABSENT`.
+    product: u8,
+    /// The cells of each row.
+    count: u8,
+}
+
+impl Columns {
+    /// From the header line; none lacking a needed name.
+    pub(super) fn of_header(line: &str) -> Option<Columns> {
+        let names = || line.trim_start_matches(BYTE_ORDER_MARK).split(CELL_SEPARATOR);
+        let count = u8::try_from(names().count()).ok()?;
+        let place = |needed: &&str| names().position(|name| name == *needed).and_then(|at| u8::try_from(at).ok());
+        let places: Vec<u8> = NEEDED.iter().map(place).collect::<Option<_>>()?;
+        let product = place(&PRODUCT).unwrap_or(ABSENT);
+        Some(Columns { places: places.try_into().ok()?, product, count })
+    }
+
+    pub(super) fn to_bytes(self) -> [u8; COLUMNS_BYTES] {
+        let mut bytes = [self.count; COLUMNS_BYTES];
+        bytes[..NEEDED.len()].copy_from_slice(&self.places);
+        bytes[NEEDED.len()] = self.product;
+        bytes
+    }
+
+    pub(super) fn of_bytes(bytes: [u8; COLUMNS_BYTES]) -> Option<Columns> {
+        let (places, rest) = bytes.split_first_chunk::<{ NEEDED.len() }>()?;
+        let [product, count] = <[u8; 2]>::try_from(rest).ok()?;
+        let is_sane = places.iter().all(|place| *place < count) && (product == ABSENT || product < count);
+        is_sane.then_some(Columns { places: *places, product, count })
+    }
+
+    pub(super) fn has_product(self) -> bool {
+        self.product != ABSENT
+    }
+
+    /// `line`'s needed cells and product; none if counts differ.
+    fn cells(self, line: &str) -> Option<([&str; NEEDED.len()], &str)> {
+        let (mut found, mut product) = ([""; NEEDED.len()], "");
+        let mut count = 0;
+        for (at, cell) in line.split(CELL_SEPARATOR).enumerate() {
+            let slots = self.places.iter().zip(found.iter_mut());
+            slots.filter(|(place, _)| usize::from(**place) == at).for_each(|(_, slot)| *slot = cell);
+            product = if usize::from(self.product) == at { cell } else { product };
+            count = at + 1;
+        }
+        (count == usize::from(self.count)).then_some((found, product))
+    }
+}
+
+/// A row read from one line; its texts borrow it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Row<'a> {
+    pub(super) id: u64,
+    pub(super) kind: Listed,
+    pub(super) known: Known,
+    /// Days from 1970.
+    pub(super) released: Option<u16>,
+    pub(super) store: Store,
+    pub(super) name: &'a str,
+    pub(super) publisher: &'a str,
+    /// Empty without one.
+    pub(super) product: &'a str,
+}
+
+impl<'a> Row<'a> {
+    /// None for rows to skip: bad text, cells, ID, kind.
+    pub(super) fn of(line: &'a [u8], columns: Columns) -> Option<Row<'a>> {
+        let line = std::str::from_utf8(line.strip_suffix(b"\r").unwrap_or(line)).ok()?;
+        let ([title, kind, update, dlc, released, genres, features, languages, platform, name, publisher], product) =
+            columns.cells(line)?;
+        let version =
+            |cell: &str| Version::parse(cell).and_then(Version::to_title).filter(|packed| *packed != u16::MAX);
+        Some(Row {
+            id: title_id::parse(title)?,
+            kind: Listed::of_key(kind)?,
+            known: Known { update: version(update), dlc: version(dlc) },
+            released: released.parse().ok().filter(|days| *days != u16::MAX),
+            store: Store::of_keys(genres, features, languages, platform),
+            name,
+            publisher,
+            product,
+        })
+    }
+
+    /// Its genres, platform, kind and region, packed for the index.
+    pub(super) fn facts(&self) -> u32 {
+        let platform = self.store.platform.map_or(0, |platform| platform as u32 + 1);
+        let region = region::of_product_code(self.product).and_then(region_number).map_or(0, u32::from);
+        self.store.genre_bits() | platform << PLATFORM_SHIFT | (self.kind as u32) << KIND_SHIFT | region << REGION_SHIFT
+    }
+
+    /// Its game code packed, alike across regions; 0 for none.
+    pub(super) fn game_key(&self) -> u64 {
+        let Some(code) = region::game_code(self.product) else { return 0 };
+        let bytes = code.bytes().filter(|byte| *byte != b'-');
+        if bytes.clone().count() > GAME_KEY_BYTES {
+            return 0;
+        }
+        bytes.fold(0, |key, byte| key << 8 | u64::from(byte))
+    }
+
+    pub(super) fn game(&self) -> Game {
+        Game {
+            id: self.id,
+            kind: self.kind,
+            known: self.known,
+            released: self.released.map(|days| u64::from(days) * DAY_SECONDS),
+            store: self.store,
+            name: self.name.to_string(),
+            publisher: self.publisher.to_string(),
+            product: self.product.to_string(),
+            region: region::of_product_code(self.product),
+        }
+    }
+}
+
+/// A region code's number in packed facts; 0 is none.
+pub(super) fn region_number(code: &str) -> Option<u8> {
+    let at = region::CODES.iter().position(|known| *known == code)?;
+    u8::try_from(at + 1).ok()
+}
+
+/// The region number in packed facts.
+pub(super) fn region_of(facts: u32) -> u8 {
+    (facts >> REGION_SHIFT & REGION_MASK) as u8
+}
+
+/// What a query keeps, as masks over packed facts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Filter {
+    kinds: u32,
+    /// Bit 0 stands for rows without a platform.
+    platforms: u32,
+    /// Every one of these genres.
+    genres: u32,
+    /// Bit 0 stands for rows without a region.
+    regions: u32,
+}
+
+impl Filter {
+    pub(super) fn of(query: &Query) -> Filter {
+        let all_if_none = |bits: u32| if bits == 0 { u32::MAX } else { bits };
+        let kinds = query.kinds.iter().fold(0, |bits, kind| bits | 1 << *kind as u32);
+        let platforms = query.platforms.iter().fold(0, |bits, platform| bits | 1 << (*platform as u32 + 1));
+        let regions = query.regions.iter().filter_map(|code| region_number(code)).fold(0, |bits, at| bits | 1 << at);
+        Filter {
+            kinds: all_if_none(kinds),
+            platforms: all_if_none(platforms),
+            genres: query.genre.map_or(0, |genre| 1 << genre as u32),
+            regions: if query.regions.is_empty() { u32::MAX } else { regions },
+        }
+    }
+
+    pub(super) fn keeps(self, facts: u32) -> bool {
+        let (kind, platform) = (facts >> KIND_SHIFT & KIND_MASK, facts >> PLATFORM_SHIFT & PLATFORM_MASK);
+        let region = region_of(facts);
+        self.kinds >> kind & 1 != 0
+            && self.platforms >> platform & 1 != 0
+            && self.regions >> region & 1 != 0
+            && facts & self.genres == self.genres
+    }
+}

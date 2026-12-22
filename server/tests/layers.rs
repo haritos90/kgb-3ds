@@ -66,6 +66,7 @@ const LAYERS: [(&str, &[&str]); 7] = [
             "ds",
             "files",
             "firm",
+            "games",
             "homebrew",
             "install",
             "loader",

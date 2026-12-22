@@ -6,6 +6,8 @@ use crate::version::Version;
 
 /// No version in the table.
 const NONE: u16 = u16::MAX;
+/// Joins the keys of one cell in the games table.
+const KEY_SEPARATOR: char = '|';
 /// Follows a count when a newer DLC exists.
 const NEWER: char = '+';
 
@@ -32,7 +34,7 @@ pub enum Class {
 
 impl Class {
     /// The table decides; an unknown plain title is homebrew.
-    fn of(listed: Option<Listed>, id: u64) -> Class {
+    pub(crate) fn of(listed: Option<Listed>, id: u64) -> Class {
         let high = title_id::high(id);
         match listed {
             _ if high == title_id::SYSTEM => Class::System,
@@ -73,6 +75,49 @@ pub fn known(family: u64) -> Known {
     row(family).and_then(newest).map_or_else(Known::default, |n| Known { update: some(n.update), dlc: some(n.dlc) })
 }
 
+/// The member of `all` whose key in `keys` is `key`.
+fn of_key<T: Copy>(all: &[T], keys: &[&str], key: &str) -> Option<T> {
+    keys.iter().position(|known| *known == key).and_then(|at| all.get(at).copied())
+}
+
+/// Bits of the cell's keys `place` knows; others are skipped.
+fn key_bits(cell: &str, place: impl Fn(&str) -> Option<usize>) -> u32 {
+    cell.split(KEY_SEPARATOR).filter_map(place).fold(0, |bits, at| bits | 1 << at)
+}
+
+impl Listed {
+    /// Its key in the games table, such as `virtual_console`.
+    pub fn key(self) -> &'static str {
+        KIND_KEYS[self as usize]
+    }
+
+    pub fn of_key(key: &str) -> Option<Listed> {
+        of_key(&Listed::ALL, &KIND_KEYS, key)
+    }
+}
+
+impl Genre {
+    /// Its key in the games table, such as `rpg`.
+    pub fn key(self) -> &'static str {
+        GENRE_KEYS[self as usize]
+    }
+
+    pub fn of_key(key: &str) -> Option<Genre> {
+        of_key(&Genre::ALL, &GENRE_KEYS, key)
+    }
+}
+
+impl Platform {
+    /// Its key in the games table, such as `card_download`.
+    pub fn key(self) -> &'static str {
+        PLATFORM_KEYS[self as usize]
+    }
+
+    pub fn of_key(key: &str) -> Option<Platform> {
+        of_key(&Platform::ALL, &PLATFORM_KEYS, key)
+    }
+}
+
 /// What the eShop says of a game.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Store {
@@ -89,6 +134,23 @@ fn members<T: Copy>(all: &'static [T], bits: u32) -> impl Iterator<Item = T> {
 }
 
 impl Store {
+    /// From a games table row's cells; unknown keys are skipped.
+    pub(crate) fn of_keys(genres: &str, features: &str, languages: &str, platform: &str) -> Store {
+        let known = |keys: &'static [&str]| move |key: &str| keys.iter().position(|known| *known == key);
+        let language = |code: &str| LANGUAGE_CODES.iter().position(|known| known.eq_ignore_ascii_case(code));
+        Store {
+            genres: key_bits(genres, known(&GENRE_KEYS)),
+            features: key_bits(features, known(&FEATURE_KEYS)) as u16,
+            languages: key_bits(languages, language) as u16,
+            platform: Platform::of_key(platform),
+        }
+    }
+
+    /// The genres, a bit each in `Genre::ALL` order.
+    pub(crate) fn genre_bits(self) -> u32 {
+        self.genres
+    }
+
     pub fn genres(self) -> impl Iterator<Item = Genre> {
         members(&Genre::ALL, self.genres)
     }

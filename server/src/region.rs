@@ -20,7 +20,7 @@ pub fn locks(bits: u32) -> Vec<&'static str> {
 }
 
 /// The code a product code's last letter names.
-fn of_product_code(code: &str) -> Option<&'static str> {
+pub(crate) fn of_product_code(code: &str) -> Option<&'static str> {
     let letters = code.trim().rsplit('-').next().filter(|tail| tail.len() == CODE_LETTERS)?;
     let letter = letters.as_bytes().get(CODE_LETTER_AT)?;
     // Only the letters 3dbrew confirms.
@@ -30,6 +30,13 @@ fn of_product_code(code: &str) -> Option<&'static str> {
         b'P' => Some("EUR"),
         _ => None,
     }
+}
+
+/// The product code without its region letter, such as `CTR-P-AMK`.
+pub(crate) fn game_code(code: &str) -> Option<&str> {
+    let code = code.trim();
+    let (_, letters) = code.rsplit_once('-').filter(|(_, letters)| letters.len() == CODE_LETTERS)?;
+    code.get(..code.len() - letters.len() + CODE_LETTER_AT)
 }
 
 /// Such as "EUR" or "JPN/USA"; the product code fills in.
@@ -79,6 +86,13 @@ mod tests {
         assert_eq!(label(None, Some("CTR-P-AMK")), None);
         assert_eq!(label(None, Some("")), None);
         assert_eq!(label(None, None), None);
+    }
+
+    #[test]
+    fn regional_copies_share_a_game_code() {
+        assert_eq!(game_code("CTR-P-AMKE"), Some("CTR-P-AMK"));
+        assert_eq!(game_code(" KTR-N-BNEP "), Some("KTR-N-BNE"));
+        assert_eq!((game_code("CTR-P-AMK"), game_code("AMKE"), game_code("")), (None, None, None));
     }
 
     #[test]

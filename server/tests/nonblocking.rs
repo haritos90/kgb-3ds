@@ -119,6 +119,9 @@ const FS_PATTERNS: &[&str] = &[
     "started::settle(",
     "handover.write(",
     "rename.apply(",
+    "games::find(",
+    "games::build(",
+    "games::lookup(",
 ];
 
 /// Direct card, storage, settings or undo calls stay zero.

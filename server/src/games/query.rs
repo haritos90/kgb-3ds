@@ -1,0 +1,249 @@
+//! Queries over the index, and windows of what they keep.
+
+use std::io;
+
+use lang::search::{FOLD_GROWTH, SEARCH_CHARS, Terms};
+
+use super::index::{
+    Catalogue, EDITION_BYTES, Edition, FACTS_AT, FACTS_BYTES, Head, PLACE_BYTES, Place, RANK_BYTES, changed, section,
+};
+use super::lookup::Lines;
+use super::marks::{RowMarks, RowSet};
+use super::row::{Filter, region_number};
+use super::scan::{Piece, lines};
+use super::{CHUNK_BYTES, Game, Presence, Query, Sort};
+use crate::bytes::{u16_le, u32_le};
+use crate::card::read_exact_at;
+use crate::failure::Failure;
+use crate::platform::{FileRead, Fs};
+
+/// The most bytes the searched words take, folded.
+const TERMS_MAX_BYTES: usize = FOLD_GROWTH * SEARCH_CHARS * char::MAX_LEN_UTF8;
+
+/// The most bytes a query works in besides its answer.
+pub const fn query_scratch_bytes(rows: usize) -> usize {
+    CHUNK_BYTES + RowSet::bytes_for(rows) + TERMS_MAX_BYTES
+}
+
+/// What one query works in, each part sized when made.
+pub(super) struct Scratch {
+    chunk: Vec<u8>,
+    /// The rows still kept.
+    kept: RowSet,
+    terms: Terms,
+}
+
+impl Scratch {
+    pub(super) fn new(rows: usize, text: &str) -> Scratch {
+        Scratch { chunk: vec![0; CHUNK_BYTES], kept: RowSet::new(rows), terms: Terms::of(text) }
+    }
+
+    /// The bytes it holds.
+    #[cfg(test)]
+    pub(super) fn bytes(&self) -> usize {
+        self.chunk.capacity() + self.kept.bytes() + self.terms.bytes()
+    }
+}
+
+/// The rows each `Presence` keeps under a query's other filters.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Counts {
+    pub any: usize,
+    pub installed: usize,
+    pub not_installed: usize,
+}
+
+impl Counts {
+    pub fn of(self, presence: Presence) -> usize {
+        match presence {
+            Presence::Any => self.any,
+            Presence::Installed => self.installed,
+            Presence::NotInstalled => self.not_installed,
+        }
+    }
+}
+
+impl Catalogue {
+    /// The rows `query` keeps, in its order.
+    pub fn query(&self, fs: &dyn Fs, query: &Query, marks: &RowMarks) -> io::Result<Matches> {
+        self.run(fs, query, marks, &mut Scratch::new(self.rows(), &query.text))
+    }
+
+    pub(super) fn run(
+        &self,
+        fs: &dyn Fs,
+        query: &Query,
+        marks: &RowMarks,
+        scratch: &mut Scratch,
+    ) -> io::Result<Matches> {
+        marks.check(self)?;
+        let mut index = self.open(fs)?;
+        keep_by_facts(index.as_mut(), self.head, Filter::of(query), scratch)?;
+        if !scratch.terms.is_empty() {
+            keep_by_texts(index.as_mut(), self.head, scratch)?;
+        }
+        if query.is_one_per_game {
+            let first = query.region_first.and_then(region_number);
+            one_per_game(index.as_mut(), self.head, first, marks, scratch)?;
+        }
+        let (any, installed) = (scratch.kept.len(), scratch.kept.shared(&marks.installed));
+        let counts = Counts { any, installed, not_installed: any - installed };
+        if query.presence != Presence::Any {
+            scratch.kept.keep(&marks.installed, query.presence == Presence::Installed);
+        }
+        let rows = ordered(index.as_mut(), self.head, query.sort, scratch)?;
+        Ok(Matches { catalogue: *self, rows, counts })
+    }
+}
+
+/// Keeps the rows whose packed facts pass `filter`.
+fn keep_by_facts(index: &mut dyn FileRead, head: Head, filter: Filter, scratch: &mut Scratch) -> io::Result<()> {
+    let Scratch { chunk, kept, .. } = scratch;
+    section(index, FACTS_AT, head.rows(), FACTS_BYTES, chunk, |row, record| {
+        if u32_le(record, 0).is_some_and(|facts| filter.keeps(facts)) {
+            kept.insert(row);
+        }
+    })
+}
+
+/// Drops the kept rows whose texts lack a word.
+fn keep_by_texts(index: &mut dyn FileRead, head: Head, scratch: &mut Scratch) -> io::Result<()> {
+    let Scratch { chunk, kept, terms } = scratch;
+    let mut row = 0;
+    lines(
+        index,
+        head.texts(),
+        chunk,
+        |_| {},
+        |piece| {
+            let Piece::Line { bytes, .. } = piece else { return Err(changed()) };
+            if kept.contains(row) && !std::str::from_utf8(bytes).is_ok_and(|texts| terms.matches_plain(texts)) {
+                kept.remove(row);
+            }
+            row += 1;
+            Ok(())
+        },
+    )?;
+    if row == head.rows() { Ok(()) } else { Err(changed()) }
+}
+
+/// Of each game's kept copies, leaves the one to show.
+fn one_per_game(
+    index: &mut dyn FileRead,
+    head: Head,
+    region_first: Option<u8>,
+    marks: &RowMarks,
+    scratch: &mut Scratch,
+) -> io::Result<()> {
+    let Scratch { chunk, kept, .. } = scratch;
+    // Lower is better; the first of equals stays.
+    let standing = |row: usize, region: u8| {
+        let ranks = [marks.installed.contains(row), marks.listed.contains(row), region_first == Some(region)];
+        ranks.iter().position(|is_met| *is_met).unwrap_or(ranks.len())
+    };
+    let mut best: Option<(usize, usize)> = None;
+    section(index, head.editions_at(), head.rows(), EDITION_BYTES, chunk, |_, record| {
+        let Some(edition) = Edition::of_bytes(record) else { return };
+        if edition.is_first {
+            best = None;
+        }
+        let row = usize::from(edition.row);
+        if !kept.contains(row) {
+            return;
+        }
+        let own = standing(row, edition.region);
+        match best {
+            Some((_, held)) if held <= own => kept.remove(row),
+            _ => {
+                if let Some((older, _)) = best.replace((row, own)) {
+                    kept.remove(older);
+                }
+            }
+        }
+    })
+}
+
+/// The kept rows in the order of `sort`.
+fn ordered(index: &mut dyn FileRead, head: Head, sort: Sort, scratch: &mut Scratch) -> io::Result<Vec<u16>> {
+    let Scratch { chunk, kept, .. } = scratch;
+    let count = kept.len();
+    let mut rows: Vec<u16> = Vec::new();
+    rows.try_reserve_exact(count).map_err(|_| io::Error::from(io::ErrorKind::OutOfMemory))?;
+    let keyed = head.keyed.of(sort.key);
+    let mut split = 0;
+    section(index, head.order_at(sort.key), head.rows(), RANK_BYTES, chunk, |place, record| {
+        let row = u16_le(record, 0).filter(|row| kept.contains(usize::from(*row)));
+        if let Some(row) = row.filter(|_| rows.len() < count) {
+            rows.push(row);
+            split += usize::from(place < keyed);
+        }
+    })?;
+    if rows.len() != count {
+        return Err(Failure::InvalidData.invalid());
+    }
+    // Rows without the value stay last when the order turns.
+    if sort.is_descending {
+        rows[..split].reverse();
+    }
+    Ok(rows)
+}
+
+/// The rows a query kept, in its order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Matches {
+    catalogue: Catalogue,
+    rows: Vec<u16>,
+    counts: Counts,
+}
+
+/// A game in a window, installed or listed here.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Shown {
+    pub game: Game,
+    /// A title with this exact ID is installed.
+    pub is_installed: bool,
+    /// It is on Play later.
+    pub is_listed: bool,
+}
+
+impl Matches {
+    pub fn len(&self) -> usize {
+        self.rows.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.rows.is_empty()
+    }
+
+    /// What each installed filter keeps, whichever the query had.
+    pub fn counts(&self) -> Counts {
+        self.counts
+    }
+
+    /// The bytes it holds besides its own size.
+    pub fn bytes(&self) -> usize {
+        self.rows.capacity() * size_of::<u16>()
+    }
+
+    /// Up to `count` games from place `first`; none past it.
+    pub fn window(&self, fs: &dyn Fs, marks: &RowMarks, first: usize, count: usize) -> io::Result<Vec<Shown>> {
+        let rest = self.rows.get(first..).unwrap_or_default();
+        let rows = &rest[..count.min(rest.len())];
+        if rows.is_empty() {
+            return Ok(Vec::new());
+        }
+        marks.check(&self.catalogue)?;
+        let mut index = self.catalogue.open(fs)?;
+        let mut table = Lines::open(fs, self.catalogue.head)?;
+        let shown = |row: &u16| {
+            let row = usize::from(*row);
+            let mut record = [0; PLACE_BYTES];
+            let at = self.catalogue.head.places_at() + (row * PLACE_BYTES) as u64;
+            read_exact_at(index.as_mut(), at, &mut record)?;
+            let game = table.game(Place::of_bytes(&record).ok_or_else(changed)?)?;
+            let (is_installed, is_listed) = (marks.installed.contains(row), marks.listed.contains(row));
+            Ok(Shown { game, is_installed, is_listed })
+        };
+        rows.iter().map(shown).collect()
+    }
+}

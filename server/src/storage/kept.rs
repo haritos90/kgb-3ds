@@ -16,6 +16,16 @@ pub const RELEASES_FILE: &str = app_path!("/homebrew.tsv");
 pub const HASH_FILE: &str = app_path!("/homebrew.sha256");
 /// The app's key's signature over the hash file.
 pub const HASH_SIGNATURE_FILE: &str = app_path!("/homebrew.sha256.sig");
+/// The games table: a row per title the eShop sold.
+pub const GAMES_FILE: &str = app_path!("/games.tsv");
+/// The published hash of the games table kept.
+pub const GAMES_HASH_FILE: &str = app_path!("/games.sha256");
+/// The signature over the games table's hash file.
+pub const GAMES_HASH_SIGNATURE_FILE: &str = app_path!("/games.sha256.sig");
+/// The orders and places read from the games table.
+pub const GAMES_INDEX_FILE: &str = app_path!("/games.index");
+/// The titles marked to play later.
+pub const PLAY_LATER_FILE: &str = app_path!("/play-later.tsv");
 
 /// What the last scan read of each installed title.
 pub const TITLES_FILE: &str = app_path!("/titles-v1");
@@ -41,13 +51,18 @@ pub const PLAYLISTS_FILE: &str = app_path!("/playlists-v1");
 pub const MUSIC_RESUME_FILE: &str = app_path!("/music-resume-v1");
 
 /// What the app trusts as it starts.
-const KEPT_FILES: [&str; 17] = [
+const KEPT_FILES: [&str; 22] = [
     SETTINGS_FILE,
     RESUME_FILE,
     NET_FILE,
     RELEASES_FILE,
     HASH_FILE,
     HASH_SIGNATURE_FILE,
+    GAMES_FILE,
+    GAMES_HASH_FILE,
+    GAMES_HASH_SIGNATURE_FILE,
+    GAMES_INDEX_FILE,
+    PLAY_LATER_FILE,
     TITLES_FILE,
     DONE_FILE,
     AUTORUN_FILE,
@@ -203,6 +218,9 @@ mod tests {
         assert!(is_kept("/3ds/kgb/Playlists-V1") && holds_kept(PLAYLISTS_FILE));
         assert!(is_kept("/3ds/kgb/Music-Resume-V1") && holds_kept(MUSIC_RESUME_FILE));
         assert!(is_kept("/3ds/kgb/Homebrew.sha256.SIG") && holds_kept(HASH_SIGNATURE_FILE));
+        assert!(is_kept("/3ds/kgb/Play-Later.tsv") && holds_kept(PLAY_LATER_FILE));
+        assert!(is_kept("/3ds/kgb/GAMES.TSV") && is_kept("/3ds/kgb/Games.Index.part") && holds_kept(GAMES_INDEX_FILE));
+        assert!(is_kept("/3ds/kgb/Games.sha256") && is_kept("/3ds/kgb/games.SHA256.sig") && holds_kept(GAMES_FILE));
         for path in ["/3ds/kgb/settings.ini.bak", "/3ds/kgb/settings.in", "/3ds/kgb/net-v2", "/settings.ini"] {
             assert!(!is_kept(path) && !holds_kept(path), "{path}");
         }
@@ -347,7 +365,9 @@ mod tests {
 
     #[test]
     fn a_table_placed_for_import_is_not_kept() {
-        for path in ["/3ds/kgb/import", "/3ds/kgb/import/homebrew.tsv.gz", "/3ds/kgb/import/homebrew.sha256"] {
+        let placed =
+            ["/homebrew.tsv.gz", "/homebrew.sha256", "/games.tsv"].map(|name| format!("/3ds/kgb/import{name}"));
+        for path in placed.iter().map(String::as_str).chain(["/3ds/kgb/import"]) {
             assert!(!is_kept(path) && !holds_kept(path), "{path}");
         }
     }

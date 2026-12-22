@@ -1,0 +1,305 @@
+//! The index file: facts, places, orders, groups and texts.
+
+use std::io;
+
+use lang::search::FOLD_GROWTH;
+
+use super::row::{COLUMNS_BYTES, Columns};
+use super::scan::Span;
+use super::{CHUNK_BYTES, Found, LINE_MAX_BYTES, SortKey};
+use crate::card::{metadata, read_exact_at};
+use crate::failure::Failure;
+use crate::platform::{FileRead, Fs};
+use crate::storage::{GAMES_FILE, GAMES_INDEX_FILE};
+
+/// Opens the file; its digit moves with layout and fold.
+const MAGIC: [u8; 4] = *b"KGG1";
+/// Bytes before the first section.
+pub(super) const HEAD_BYTES: usize = 4 + 8 + 8 + 32 + 3 * 4 + 3 * 4 + COLUMNS_BYTES;
+/// A row's packed genres, platform, kind and region.
+pub(super) const FACTS_BYTES: usize = 4;
+/// Where the first section, the rows' facts, starts.
+pub(super) const FACTS_AT: u64 = HEAD_BYTES as u64;
+/// A row's title ID, line offset and line length.
+pub(super) const PLACE_BYTES: usize = 8 + 4 + 2;
+/// A row number in one sort order.
+pub(super) const RANK_BYTES: usize = 2;
+/// A row in game order, a game's start, its region.
+pub(super) const EDITION_BYTES: usize = 2 + 1;
+/// Bytes per row besides its texts.
+pub(super) const INDEX_ROW_BYTES: usize = FACTS_BYTES + PLACE_BYTES + SortKey::ALL.len() * RANK_BYTES + EDITION_BYTES;
+/// The longest line of the texts section, folded and separated.
+pub(super) const TEXTS_LINE_MAX_BYTES: usize = FOLD_GROWTH * LINE_MAX_BYTES;
+/// Ends the file: the CRC-32 of all before it.
+pub(super) const SUM_BYTES: usize = 4;
+
+/// The error for a table changed under its reader.
+pub(super) fn changed() -> io::Error {
+    Failure::FileChanged.io(io::ErrorKind::InvalidData)
+}
+
+/// The table's size and change time, which mark it fresh.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Stamp {
+    pub(super) size: u64,
+    /// Zero when the card does not say.
+    pub(super) mtime: u64,
+}
+
+impl Stamp {
+    /// The table's stamp; none without a table file.
+    pub(super) fn of_table(fs: &dyn Fs) -> io::Result<Option<Stamp>> {
+        let entry = metadata(fs, GAMES_FILE)?.filter(|entry| !entry.is_folder);
+        Ok(entry.map(|entry| Stamp { size: entry.size, mtime: entry.mtime.unwrap_or(0) }))
+    }
+}
+
+/// Rows with a value to sort by, per order.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Keyed {
+    pub(super) name: u32,
+    pub(super) publisher: u32,
+    pub(super) released: u32,
+}
+
+impl Keyed {
+    pub(super) fn of(self, key: SortKey) -> usize {
+        let count = match key {
+            SortKey::Name => self.name,
+            SortKey::Publisher => self.publisher,
+            SortKey::Released => self.released,
+        };
+        count as usize
+    }
+}
+
+/// The start of the index file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Head {
+    pub(super) table: Stamp,
+    pub(super) sha256: [u8; 32],
+    pub(super) rows: u32,
+    pub(super) skipped: u32,
+    /// Bytes of the texts section.
+    pub(super) texts: u32,
+    pub(super) keyed: Keyed,
+    pub(super) columns: Columns,
+}
+
+/// The next `N` bytes of `rest`, which moves on.
+fn take<const N: usize>(rest: &mut &[u8]) -> Option<[u8; N]> {
+    let (taken, left) = rest.split_first_chunk::<N>()?;
+    *rest = left;
+    Some(*taken)
+}
+
+impl Head {
+    pub(super) fn to_bytes(self) -> Vec<u8> {
+        let mut bytes = Vec::with_capacity(HEAD_BYTES);
+        bytes.extend(MAGIC);
+        bytes.extend(self.table.size.to_le_bytes());
+        bytes.extend(self.table.mtime.to_le_bytes());
+        bytes.extend(self.sha256);
+        let Keyed { name, publisher, released } = self.keyed;
+        let counts = [self.rows, self.skipped, self.texts, name, publisher, released];
+        counts.iter().for_each(|count| bytes.extend(count.to_le_bytes()));
+        bytes.extend(self.columns.to_bytes());
+        bytes
+    }
+
+    fn of_bytes(mut rest: &[u8]) -> Option<Head> {
+        let rest = &mut rest;
+        if take::<4>(rest)? != MAGIC {
+            return None;
+        }
+        let table = Stamp { size: u64::from_le_bytes(take(rest)?), mtime: u64::from_le_bytes(take(rest)?) };
+        let sha256 = take(rest)?;
+        let mut count = || take(rest).map(u32::from_le_bytes);
+        let (rows, skipped, texts) = (count()?, count()?, count()?);
+        let keyed = Keyed { name: count()?, publisher: count()?, released: count()? };
+        let columns = Columns::of_bytes(take(rest)?)?;
+        let is_sane = [keyed.name, keyed.publisher, keyed.released].iter().all(|keyed| *keyed <= rows);
+        is_sane.then_some(Head { table, sha256, rows, skipped, texts, keyed, columns })
+    }
+
+    /// The head `file` starts with; none when cut or foreign.
+    fn read(file: &mut dyn FileRead) -> io::Result<Option<Head>> {
+        let mut bytes = [0; HEAD_BYTES];
+        match read_exact_at(file, 0, &mut bytes) {
+            Ok(()) => Ok(Head::of_bytes(&bytes).filter(|head| head.file_bytes() == file.size())),
+            Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
+    pub(super) fn rows(self) -> usize {
+        self.rows as usize
+    }
+
+    pub(super) fn places_at(self) -> u64 {
+        FACTS_AT + (self.rows() * FACTS_BYTES) as u64
+    }
+
+    pub(super) fn order_at(self, key: SortKey) -> u64 {
+        self.places_at() + (self.rows() * (PLACE_BYTES + key as usize * RANK_BYTES)) as u64
+    }
+
+    /// Where the editions, game by game, start.
+    pub(super) fn editions_at(self) -> u64 {
+        self.places_at() + (self.rows() * (PLACE_BYTES + SortKey::ALL.len() * RANK_BYTES)) as u64
+    }
+
+    /// The folded names and publishers, a line per row.
+    pub(super) fn texts(self) -> Span {
+        let start = FACTS_AT + (self.rows() * INDEX_ROW_BYTES) as u64;
+        Span { start, end: start + u64::from(self.texts), longest: TEXTS_LINE_MAX_BYTES }
+    }
+
+    /// Where the sum of all before it lies.
+    fn sum_at(self) -> u64 {
+        self.texts().end
+    }
+
+    /// The size the whole file must have.
+    fn file_bytes(self) -> u64 {
+        self.sum_at() + SUM_BYTES as u64
+    }
+}
+
+/// Where a row's line sits in the table.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Place {
+    pub(super) id: u64,
+    pub(super) at: u32,
+    pub(super) length: u16,
+}
+
+impl Place {
+    pub(super) fn to_bytes(self) -> [u8; PLACE_BYTES] {
+        let mut bytes = [0; PLACE_BYTES];
+        bytes[..8].copy_from_slice(&self.id.to_le_bytes());
+        bytes[8..12].copy_from_slice(&self.at.to_le_bytes());
+        bytes[12..].copy_from_slice(&self.length.to_le_bytes());
+        bytes
+    }
+
+    pub(super) fn of_bytes(mut rest: &[u8]) -> Option<Place> {
+        let rest = &mut rest;
+        let id = u64::from_le_bytes(take(rest)?);
+        Some(Place { id, at: u32::from_le_bytes(take(rest)?), length: u16::from_le_bytes(take(rest)?) })
+    }
+}
+
+/// A row among its game's regional copies.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Edition {
+    pub(super) row: u16,
+    /// The first of its game.
+    pub(super) is_first: bool,
+    /// The region's number in packed facts.
+    pub(super) region: u8,
+}
+
+impl Edition {
+    pub(super) fn to_bytes(self) -> [u8; EDITION_BYTES] {
+        let [low, high] = self.row.to_le_bytes();
+        [low, high, u8::from(self.is_first) | self.region << 1]
+    }
+
+    pub(super) fn of_bytes(record: &[u8]) -> Option<Edition> {
+        let [low, high, flags] = <[u8; EDITION_BYTES]>::try_from(record).ok()?;
+        Some(Edition { row: u16::from_le_bytes([low, high]), is_first: flags & 1 != 0, region: flags >> 1 })
+    }
+}
+
+/// Bytes `at..at + length` of `file`, chunk by chunk.
+fn stream(
+    file: &mut dyn FileRead,
+    at: u64,
+    length: u64,
+    chunk: &mut [u8],
+    mut each: impl FnMut(u64, &[u8]),
+) -> io::Result<()> {
+    let (mut done, most) = (0, chunk.len() as u64);
+    while done < length {
+        let bytes = &mut chunk[..(length - done).min(most) as usize];
+        read_exact_at(file, at + done, bytes)?;
+        each(done, bytes);
+        done += bytes.len() as u64;
+    }
+    Ok(())
+}
+
+/// Each `width`-byte record of a section, numbered from 0.
+pub(super) fn section(
+    file: &mut dyn FileRead,
+    at: u64,
+    count: usize,
+    width: usize,
+    chunk: &mut [u8],
+    mut each: impl FnMut(usize, &[u8]),
+) -> io::Result<()> {
+    let whole = chunk.len() / width * width;
+    stream(file, at, (count * width) as u64, &mut chunk[..whole], |done, bytes| {
+        let first = done as usize / width;
+        bytes.chunks_exact(width).enumerate().for_each(|(offset, record)| each(first + offset, record));
+    })
+}
+
+/// An open index, fresh for the table when opened.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Catalogue {
+    pub(super) head: Head,
+}
+
+impl Catalogue {
+    /// The rows a query may find.
+    pub fn rows(&self) -> usize {
+        self.head.rows()
+    }
+
+    /// Rows that could not be read, or past `ROWS_MAX`.
+    pub fn skipped(&self) -> usize {
+        self.head.skipped as usize
+    }
+
+    /// Whether the table has product codes, and so regions.
+    pub fn has_products(&self) -> bool {
+        self.head.columns.has_product()
+    }
+
+    /// The SHA-256 of the table it indexes.
+    pub fn sha256(&self) -> [u8; 32] {
+        self.head.sha256
+    }
+
+    /// The index file; `changed` once either file is another.
+    pub(super) fn open(&self, fs: &dyn Fs) -> io::Result<Box<dyn FileRead>> {
+        if Stamp::of_table(fs)? != Some(self.head.table) {
+            return Err(changed());
+        }
+        let mut file = fs.open(GAMES_INDEX_FILE)?;
+        if Head::read(file.as_mut())? == Some(self.head) { Ok(file) } else { Err(changed()) }
+    }
+}
+
+/// What the card holds; a stale index counts as none.
+pub fn find(fs: &dyn Fs) -> io::Result<Found> {
+    let Some(table) = Stamp::of_table(fs)? else { return Ok(Found::NoTable) };
+    match fresh(fs, table) {
+        Ok(found) => Ok(found.map_or(Found::Unindexed, |head| Found::Ready(Catalogue { head }))),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Found::Unindexed),
+        Err(error) => Err(error),
+    }
+}
+
+/// The head of `table`'s index; none when stale or damaged.
+fn fresh(fs: &dyn Fs, table: Stamp) -> io::Result<Option<Head>> {
+    let mut file = fs.open(GAMES_INDEX_FILE)?;
+    let Some(head) = Head::read(file.as_mut())?.filter(|head| head.table == table) else { return Ok(None) };
+    let mut sum = crc32fast::Hasher::new();
+    stream(file.as_mut(), 0, head.sum_at(), &mut vec![0; CHUNK_BYTES], |_, bytes| sum.update(bytes))?;
+    let mut stored = [0; SUM_BYTES];
+    read_exact_at(file.as_mut(), head.sum_at(), &mut stored)?;
+    Ok((sum.finalize() == u32::from_le_bytes(stored)).then_some(head))
+}
