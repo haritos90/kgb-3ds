@@ -18,7 +18,7 @@ use crate::title_id;
 use crate::titles::tickets;
 use crate::undo;
 use crate::version::Version;
-use crate::{card, card::dirs};
+use crate::{VERSION, card, card::dirs};
 
 /// The most a package may need before its title shows.
 const MAX_HEAD_BYTES: usize = 64 * 1024;
@@ -122,6 +122,10 @@ impl Prefix {
             return Ok(());
         }
         let release = presented.ok_or_else(|| Fault::from(Failure::UnsignedRelease))?;
+        if self.version.map(Version::of_title) != Some(release.version) {
+            return Err(Fault::from(Failure::ReleaseMismatch));
+        }
+        refuse_old(self.version)?;
         self.release = Some(release);
         Ok(())
     }
@@ -182,9 +186,17 @@ impl Prefix {
         }
     }
 }
+/// Refuses a version no newer than the running app's.
+fn refuse_old(version: Option<u16>) -> Result<()> {
+    let is_newer = version.map(Version::of_title) > Version::parse(VERSION);
+    if is_newer { Ok(()) } else { Err(Fault::from(Failure::ReleaseNotNewer)) }
+}
+
 /// A package's bytes, hashed as they pass, against its release.
 pub(super) struct Check {
     release: Release,
+    /// The version in the package's own head.
+    version: Option<u16>,
     sha: Sha256,
 }
 
@@ -192,11 +204,14 @@ impl Check {
     /// The check `prefix` needs, its head already hashed.
     pub fn of(prefix: &Prefix) -> Option<Check> {
         let release = prefix.release.clone()?;
-        Some(Check { release, sha: Sha256::new_with_prefix(&prefix.buffer[..prefix.length]) })
+        let sha = Sha256::new_with_prefix(&prefix.buffer[..prefix.length]);
+        Some(Check { release, version: prefix.version, sha })
     }
 
-    /// Refuses a package other than the signed release.
+    /// Refuses a package other than the signed, newer release.
     pub fn verify(self) -> Result<()> {
+        // The queue reads a package again before it installs.
+        refuse_old(self.version)?;
         if self.release.is_package(&self.sha.finalize()) { Ok(()) } else { Err(Fault::from(Failure::ReleaseMismatch)) }
     }
 }
@@ -322,6 +337,13 @@ pub(crate) fn cia(title: u64) -> Vec<u8> {
     bytes
 }
 
+/// `package` at the highest title version there is.
+#[cfg(test)]
+pub(crate) fn newest(mut package: Vec<u8>) -> Vec<u8> {
+    package[0x221C..0x221E].copy_from_slice(&u16::MAX.to_be_bytes());
+    package
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -354,7 +376,7 @@ mod tests {
         let mut other = Prefix::read(&mut other_bytes.as_slice(), "other.cia").unwrap();
         assert!(other.vouch(&system, None).is_ok());
         assert_eq!(other.release, None);
-        let own_bytes = cia(OWN);
+        let own_bytes = newest(cia(OWN));
         let mut own = Prefix::read(&mut own_bytes.as_slice(), "own.cia").unwrap();
         assert_eq!(own.vouch(&system, None).err().map(|fault| fault.failure), Some(Failure::UnsignedRelease));
         assert_eq!(own.release, None);
@@ -363,7 +385,7 @@ mod tests {
             let mut part = Prefix::read(&mut bytes.as_slice(), "part.cia").unwrap();
             assert_eq!(part.vouch(&system, None).err().map(|fault| fault.failure), Some(Failure::UnsignedRelease));
         }
-        let line = format!("0.40.0\t{}", hex(&Sha256::digest(&own_bytes)));
+        let line = format!("{}\t{}", Version::of_title(u16::MAX), hex(&Sha256::digest(&own_bytes)));
         let sig = stand_in_signature(format!("{line}\n").as_bytes());
         let release = Release::vouched(&stand_in_key(), &line, &sig).unwrap();
         assert!(own.vouch(&system, Some(release.clone())).is_ok());

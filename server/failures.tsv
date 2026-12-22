@@ -98,6 +98,7 @@ upload_interrupted	409	error_upload_interrupted	fix_try_again
 interrupted	409	error_interrupted	fix_try_again
 running_app_replace	409	error_running_app_replace	fix_close_app
 same_version	409	error_same_version	fix_other_version
+release_not_newer	409	error_release_not_newer	fix_on_console
 running_app_delete	409	error_running_app_delete	fix_close_app
 release_mismatch	409	error_release_mismatch	fix_check_package
 battery_critical	409	error_battery_critical	fix_charge

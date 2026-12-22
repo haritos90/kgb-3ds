@@ -480,7 +480,7 @@ A package that is not one answers:
 {"code":"invalid_cia_header","error":"invalid CIA header","fix":"Check the package file"}
 ```
 
-A ranged install sends `Content-Range: bytes 0-99999/208768` (and optionally `X-KGB-Upload`, as `PUT /{path}` uses), then the next range from the `received` the console answered, and so on; the last range answers 201. After a break, `GET /:api/install/{name}` says where to go on. A package of KGB itself is refused with `unsigned_release` unless the request carries the release's `version.txt` line in `X-KGB-Release` and its signature, in base64, in `X-KGB-Signature`.
+A ranged install sends `Content-Range: bytes 0-99999/208768` (and optionally `X-KGB-Upload`, as `PUT /{path}` uses), then the next range from the `received` the console answered, and so on; the last range answers 201. After a break, `GET /:api/install/{name}` says where to go on. A package of KGB itself is refused with `unsigned_release` unless the request carries the release's `version.txt` line in `X-KGB-Release` and its signature, in base64, in `X-KGB-Signature`. The line must name the package's own version (`release_mismatch`) and a newer one than the running KGB (`release_not_newer`); an older build installs only at the console, from the SD card.
 
 `POST /:api/install` with links answers 202 even when some links are refused, one verdict per link in order; a link that was refused carries the error object's fields. Each `link` is written without a user name, password, query or fragment, here and in `recent` and `log`:
 
@@ -761,6 +761,7 @@ Every failure has a `code` and a status. `error` is the English text of the defa
 | `interrupted` | 409 | app closed before it ended |
 | `running_app_replace` | 409 | cannot replace the running app |
 | `same_version` | 409 | this version is already installed |
+| `release_not_newer` | 409 | release is not newer than this KGB |
 | `running_app_delete` | 409 | cannot delete the running app |
 | `release_mismatch` | 409 | package is not the signed release |
 | `battery_critical` | 409 | battery critical, connect the charger |

@@ -89,6 +89,7 @@ fn a_signed_version_line_vouches_for_its_package_alone() {
     let line = std::str::from_utf8(&SIGNED[..SIGNED.len() - 1]).unwrap();
     let release = Release::vouched(&RELEASE_KEY, line, &bytes(SIGNATURE)).unwrap();
     assert!(release.is_package(&Sha256::digest(b"test")) && !release.is_package(&Sha256::digest(b"other")));
+    assert_eq!(release.version, Version { major: 0, minor: 29, micro: 0 });
     assert_eq!(Release::vouched(&RELEASE_KEY, &line.replace("0.29.0", "0.30.0"), &bytes(SIGNATURE)), None);
     assert_eq!(Release::vouched(&stand_in_key(), line, &bytes(SIGNATURE)), None);
     let unsplit = "0.29.0 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
@@ -96,4 +97,7 @@ fn a_signed_version_line_vouches_for_its_package_alone() {
         Release::vouched(&stand_in_key(), unsplit, &stand_in_signature(format!("{unsplit}\n").as_bytes())),
         None
     );
+    let unnumbered = "next\t9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
+    let signature = stand_in_signature(format!("{unnumbered}\n").as_bytes());
+    assert_eq!(Release::vouched(&stand_in_key(), unnumbered, &signature), None);
 }

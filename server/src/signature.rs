@@ -3,6 +3,7 @@
 use ed25519_compact::{PublicKey, Signature};
 
 use crate::bytes::hex;
+use crate::version::Version;
 
 /// Added to a file's name for its signature's.
 const SIGNATURE_SUFFIX: &str = ".sig";
@@ -56,6 +57,7 @@ impl Key {
 /// A release, as its signed version line names it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Release {
+    pub version: Version,
     /// Its package's SHA-256, in hex.
     package_sha256: String,
 }
@@ -63,9 +65,10 @@ pub struct Release {
 impl Release {
     /// The release `line` names, once `key` signed it.
     pub fn vouched(key: &Key, line: &str, signature: &[u8]) -> Option<Release> {
-        let (_, package_sha256) = line.split_once('\t')?;
+        let (version, package_sha256) = line.split_once('\t')?;
+        let version = Version::parse(version)?;
         let file = format!("{line}\n");
-        key.has_signed(file.as_bytes(), signature).then(|| Release { package_sha256: package_sha256.into() })
+        key.has_signed(file.as_bytes(), signature).then(|| Release { version, package_sha256: package_sha256.into() })
     }
 
     /// Whether `digest` is the SHA-256 of its package.

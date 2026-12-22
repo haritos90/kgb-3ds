@@ -8,6 +8,7 @@ use server::failure::{Failure, Fault};
 use server::host::HostSystem;
 use server::platform::{Media, Titles};
 use server::signature::Key;
+use server::version::Version;
 use sha2::{Digest, Sha256};
 
 use crate::fixture::{Fixture, Response, base64, cia, ranged, ticket, wait_until};
@@ -37,9 +38,27 @@ fn replacing(settings: &Settings, key: Key) -> Fixture {
 
 /// The headers a deploy sends with `package`, signed by `key`.
 fn release(key: &KeyPair, package: &[u8]) -> Vec<(&'static str, String)> {
-    let line = format!("0.30.0\t{}", hex(&Sha256::digest(package)));
+    let packed = u16::from_be_bytes([package[VERSION_AT], package[VERSION_AT + 1]]);
+    named(key, &Version::of_title(packed).to_string(), package)
+}
+
+/// Like `release`, the signed line naming `version`.
+fn named(key: &KeyPair, version: &str, package: &[u8]) -> Vec<(&'static str, String)> {
+    let line = format!("{version}\t{}", hex(&Sha256::digest(package)));
     let signature = key.sk.sign(format!("{line}\n").as_bytes(), None);
     vec![("X-Kgb-Release", line), ("X-Kgb-Signature", base64(signature.as_ref()))]
+}
+
+/// The running app's version, as a title packs it.
+fn running() -> u16 {
+    Version::parse(server::VERSION).and_then(Version::to_title).unwrap()
+}
+
+/// A package of the running title at `version`.
+fn versioned(version: u16, content: usize) -> Vec<u8> {
+    let mut package = cia(OWN, content);
+    package[VERSION_AT..VERSION_AT + 2].copy_from_slice(&version.to_be_bytes());
+    package
 }
 
 fn borrowed<'a>(headers: &'a [(&'static str, String)]) -> Vec<(&'static str, &'a str)> {
@@ -75,12 +94,12 @@ fn the_running_app_updates_itself_only_from_a_signed_release() {
     // The version now running is refused before its body.
     let again = fixture.call("PUT", SELF_PATH, &borrowed(&signed), &package);
     assert!(again.status == 409 && again.text().contains("already installed"), "{}", again.text());
-    // Another package under the signed line fails at its end.
+    // Another version under the signed line fails before its body.
     let mut swapped = package.clone();
     swapped[VERSION_AT..VERSION_AT + 2].copy_from_slice(&1u16.to_be_bytes());
     let refused = fixture.call("PUT", SELF_PATH, &borrowed(&signed), &swapped);
     assert!(refused.status == 409 && refused.text().contains("not the signed release"), "{}", refused.text());
-    assert!(!fixture.system.titles(false).unwrap().iter().any(|title| title.id == OWN));
+    assert!(fixture.system.titles(false).unwrap().iter().any(|title| title.id == OWN));
     // Another key, or half the proof, fails before the body.
     let foreign = KeyPair::from_seed(Seed::new([9; Seed::BYTES]));
     assert_eq!(fixture.call("PUT", SELF_PATH, &borrowed(&release(&foreign, &package)), &package).status, 403);
@@ -227,4 +246,61 @@ fn swapping_a_queued_card_package_to_own_is_refused() {
         assert!(fixture.system.installed.lock().unwrap().is_empty(), "is_debug={is_debug}");
         assert!(!fixture.system.titles(false).unwrap().iter().any(|title| title.id == OWN));
     }
+}
+
+#[test]
+fn only_a_newer_release_replaces_the_app_over_the_network() {
+    let fixture = replacing(&quiet(), Key(*stand_in().pk));
+    let from_card = "/:api/install?path=/self.cia";
+    for version in [1, running() - 1, running()] {
+        let package = versioned(version, 64);
+        let signed = release(&stand_in(), &package);
+        let sent = fixture.call("PUT", SELF_PATH, &borrowed(&signed), &package);
+        assert_eq!(sent.status, 409, "{version}: {}", sent.text());
+        assert!(sent.text().contains("\"code\":\"release_not_newer\""), "{version}: {}", sent.text());
+        assert!(matches!(fixture.call("PUT", "/self.cia", &[], &package).status, 201 | 204), "{version}");
+        let queued = fixture.call("POST", from_card, &borrowed(&signed), b"");
+        assert_eq!(queued.status, 409, "{version}: {}", queued.text());
+        assert!(queued.text().contains("\"code\":\"release_not_newer\""), "{version}: {}", queued.text());
+    }
+    // A signed line speaks for the version it names alone.
+    let (older, newer) = (versioned(running() - 1, 64), versioned(running() + 1, 64));
+    for (version, package) in [("63.0.0", &older), ("63.0.0", &newer), ("0.0.1", &newer)] {
+        let sent = fixture.call("PUT", SELF_PATH, &borrowed(&named(&stand_in(), version, package)), package);
+        assert_eq!(sent.status, 409, "{version}: {}", sent.text());
+        assert!(sent.text().contains("\"code\":\"release_mismatch\""), "{version}: {}", sent.text());
+    }
+    assert!(fixture.system.titles(false).unwrap().is_empty());
+    let updated = fixture.call("PUT", SELF_PATH, &borrowed(&release(&stand_in(), &newer)), &newer);
+    assert_eq!(updated.status, 201, "{}", updated.text());
+    assert_eq!(*fixture.system.installed.lock().unwrap(), newer);
+}
+
+#[test]
+fn an_older_release_is_refused_in_the_queue_too() {
+    let fixture = replacing(&quiet(), Key(*stand_in().pk));
+    let (older, newer) = (versioned(running() - 1, 200_000), versioned(running() + 1, 200_000));
+    assert_eq!(ranged(&fixture, "/:api/install/hold.cia", &cia(OTHER, 200_000), 0, 50_000).status, 202);
+    assert_eq!(ranged_with(&fixture, &newer, 0, 50_000, &borrowed(&release(&stand_in(), &newer))).status, 202);
+    let queue = fixture.root.join("3ds/kgb/queue");
+    let mut waiting = std::fs::read_dir(&queue).unwrap().map(|entry| entry.unwrap().path());
+    let part = waiting.find(|path| path.to_string_lossy().ends_with("-part-self.cia")).unwrap();
+    std::fs::write(part, &older[..50_000]).unwrap();
+    let rest = ranged_with(&fixture, &older, 50_000, older.len(), &borrowed(&release(&stand_in(), &older)));
+    assert!(rest.text().contains("\"queued\":true"), "{}", rest.text());
+    assert_eq!(fixture.call("DELETE", "/:api/install/hold.cia", &[], b"").status, 204);
+    wait_until(|| !fixture.state.is_installing());
+    assert_eq!(self_ended(&fixture), Some(Failure::ReleaseNotNewer));
+    assert!(!fixture.system.titles(false).unwrap().iter().any(|title| title.id == OWN));
+}
+
+#[test]
+fn an_older_build_installs_from_the_card_at_the_console() {
+    let fixture = replacing(&quiet(), Key(*stand_in().pk));
+    let older = versioned(running() - 1, 64);
+    assert_eq!(fixture.call("PUT", "/self.cia", &[], &older).status, 201);
+    fixture.installer.install_file("/self.cia", "self.cia", false).unwrap();
+    wait_until(|| !fixture.state.is_installing());
+    assert_eq!(self_ended(&fixture), None);
+    assert_eq!(*fixture.system.installed.lock().unwrap(), older);
 }

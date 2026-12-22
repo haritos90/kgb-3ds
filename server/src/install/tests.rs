@@ -199,7 +199,7 @@ fn a_release_on_the_card_installs_only_as_signed() {
     let state = State::new(Settings::default());
     let fs = Arc::new(HostFs::new(&root).unwrap());
     let installer = Installer::start_trusting(shared_system.clone(), fs, state.clone(), stand_in_key()).unwrap();
-    let package = cia(OWN);
+    let package = prefix::newest(cia(OWN));
     std::fs::write(root.join("update.cia"), &package).unwrap();
     let signed = |bytes: &[u8]| {
         let line = format!("0.40.0\t{}", hex(&Sha256::digest(bytes)));
