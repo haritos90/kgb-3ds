@@ -102,6 +102,11 @@ pub(super) const SYSTEM: &[Shape] = &[
     Ring((10.5, 5.0), 1.7),
     Ring((5.5, 11.0), 1.7),
 ];
+/// A shopping bag.
+pub(super) const STORE: &[Shape] = &[
+    Closed(&[(3.0, 6.0), (13.0, 6.0), (12.0, 13.5), (4.0, 13.5)]),
+    Open(&[(5.5, 6.0), (5.5, 4.0), (10.5, 4.0), (10.5, 6.0)]),
+];
 /// Two notes joined by a beam.
 pub(super) const NOTES: &[Shape] =
     &[Ring((4.5, 12.0), 2.0), Ring((11.0, 10.5), 2.0), Open(&[(6.5, 12.0), (6.5, 4.0), (13.0, 2.5), (13.0, 10.5)])];
@@ -192,6 +197,10 @@ pub(super) const SEARCH: &[Shape] = &[Ring((6.5, 6.5), 4.5), Open(&[(10.0, 10.0)
 pub(super) const DASH: &[Shape] = &[Open(&[(5.0, 8.0), (11.0, 8.0)])];
 pub(super) const NEXT: &[Shape] = &[Open(&[(6.0, 3.0), (11.0, 8.0), (6.0, 13.0)])];
 pub(super) const BACK: &[Shape] = &[Open(&[(10.0, 3.0), (5.0, 8.0), (10.0, 13.0)])];
+/// An arrow up, taller than a control's.
+pub(super) const UPDATE: &[Shape] = &[Open(&[(8.0, 13.0), (8.0, 3.5)]), Open(&[(4.0, 7.5), (8.0, 3.5), (12.0, 7.5)])];
+/// A bookmark.
+pub(super) const LATER: &[Shape] = &[Closed(&[(4.0, 1.5), (12.0, 1.5), (12.0, 14.5), (8.0, 11.5), (4.0, 14.5)])];
 pub(super) const UP: &[Shape] = &[Open(&[(4.0, 10.0), (8.0, 6.0), (12.0, 10.0)])];
 pub(super) const DOWN: &[Shape] = &[Open(&[(4.0, 6.0), (8.0, 10.0), (12.0, 6.0)])];
 pub(super) const PAD: &[Shape] = &[

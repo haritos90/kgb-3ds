@@ -8,9 +8,9 @@ use super::{
     browse, browse_bottom, clocks, convert, dates, debug, diag, ds_launch, dump, editor, firms, font_test, forwarders,
     game_card, game_patching, held, home, home_off_top, home_top, home_types, installs, job_kinds, jobs, lists, log,
     motion, music, nand, notes, notice, page_pin, pager, paste, picking, picture, qr, reader, refusals, restart,
-    retro_games, roms, save_storage, scan, search, settings, settings_top, setup, status_marks, sweep, system_bottom,
-    system_old_top, system_top, tickets, title_describe, title_game_file, title_menus, title_more, title_pages,
-    title_reading, title_saves, title_table, titles, top, undo, with_status,
+    retro_games, roms, save_storage, scan, search, settings, settings_top, setup, status_marks, store, sweep,
+    system_bottom, system_old_top, system_top, tickets, title_describe, title_game_file, title_menus, title_more,
+    title_pages, title_reading, title_saves, title_table, titles, top, undo, with_status,
 };
 
 type TopGroup = fn() -> Vec<(&'static str, TopScreen)>;
@@ -78,6 +78,7 @@ const TOP_GROUPS: &[TopGroup] = &[
     music::tops,
     page_pin::tops,
     status_marks::tops,
+    store::tops,
     settings::tops,
     clocks::tops,
     setup::tops,
@@ -118,6 +119,7 @@ const BOTTOM_GROUPS: &[BottomGroup] = &[
     game_card::card_refusal_bottoms,
     settings::bottoms,
     status_marks::bottoms,
+    store::bottoms,
     page_pin::bottoms,
     clocks::bottoms,
     debug::bottoms,

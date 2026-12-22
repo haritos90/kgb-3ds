@@ -20,6 +20,7 @@ mod scroll;
 mod search;
 mod settings;
 mod setup;
+mod store;
 mod touch;
 mod unlock;
 mod values;
@@ -60,6 +61,10 @@ pub use scroll::{Place, Window, wrap};
 pub use search::{SEARCH_CHARS, Search};
 pub use settings::{Draft, Picker, SettingHelp};
 pub use setup::{SetupAnswer, SetupAnswers, SetupQuestion};
+pub use store::{
+    Found, GameDetail, Standing, StoreCheck, StoreDetail, StoreFilter, StoreItem, StoreList, StorePanel, StoreRow,
+    StoreSection,
+};
 pub use touch::Touch;
 pub use unlock::{KeySequence, PAD_COLUMNS, PadKey, PinPad, SEQUENCE_KEYS, Unlock};
 pub use values::{
@@ -76,11 +81,12 @@ pub enum Tab {
     Titles,
     Files,
     Music,
+    Store,
     System,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 6] = [Tab::Home, Tab::Activity, Tab::Titles, Tab::Files, Tab::Music, Tab::System];
+    pub const ALL: [Tab; 7] = [Tab::Home, Tab::Activity, Tab::Titles, Tab::Files, Tab::Music, Tab::Store, Tab::System];
 }
 
 /// Buttons shown as badges and returned by taps.
@@ -247,6 +253,7 @@ pub enum Top {
     Editor(EditorPage),
     /// The song that plays, and the queue.
     Playing(Playing),
+    Store(StoreList),
 }
 
 impl Top {
@@ -255,6 +262,7 @@ impl Top {
         match self {
             Top::Files(list) => list.focus = focus,
             Top::Titles(list) => list.focus = focus,
+            Top::Store(list) => list.focus = focus,
             _ => {}
         }
     }
@@ -349,6 +357,7 @@ pub enum Bottom {
     /// The editor's keys under the file.
     Keyboard(Keyboard),
     Player(PlayerPanel),
+    StorePanel(StorePanel),
 }
 
 /// A link drawn as a code over the touch screen.

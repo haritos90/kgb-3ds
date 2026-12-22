@@ -1,0 +1,155 @@
+//! The selected app's card, and the grid a game's shares.
+
+use super::card::panel;
+use super::header::wrapped;
+use super::measure::{BODY_TOP, BUTTON_RADIUS, CARD_WIDTH, INSET_LEFT, INSET_RIGHT, MARGIN, TEXT_GAP, TIGHT_GAP};
+use super::parts::{Rect, rect};
+use super::pill::{self, TAG_HEIGHT};
+use super::writing::{clip, middle_baseline, path_tail, put, put_right};
+use crate::canvas::Canvas;
+use crate::font::Cut;
+use crate::lang::Label;
+use crate::model::{Found, Standing, StoreDetail, Tone};
+use crate::text::Text;
+
+pub(super) const CARD: Rect = rect(MARGIN, BODY_TOP, CARD_WIDTH, 106);
+/// The box at the card's right.
+const BOX: Rect = rect(190, 39, 112, 48);
+const BOX_ROW: i32 = 16;
+const BOX_PAD: i32 = 6;
+/// The left column's rows: maker, kind and tags.
+pub(super) const ROW_TOPS: [i32; 3] = [39, 56, 73];
+pub(super) const LEFT_ROOM: i32 = BOX.x - 2 * TIGHT_GAP - INSET_LEFT;
+const TAG_WIDTH: i32 = 90;
+const STATUS_TOP: i32 = 91;
+const STATUS_HEIGHT: i32 = 14;
+/// The lines at the card's foot, and where each starts.
+pub(super) const ABOUT_TOPS: [i32; 2] = [106, 119];
+pub(super) const ABOUT_LINE: i32 = 13;
+/// A fact's label keeps this room in the status line.
+const FACT_LABEL: i32 = 50;
+
+/// One row of the box; its label may be empty.
+pub(super) struct BoxRow<'a> {
+    pub label: &'a str,
+    pub value: &'a str,
+    pub tone: Tone,
+}
+
+/// A standing's colour.
+fn standing_tone(standing: Standing) -> Tone {
+    match standing {
+        Standing::Absent => Tone::Muted,
+        Standing::New | Standing::Listed => Tone::Accent,
+        Standing::Installed => Tone::Good,
+        Standing::Update | Standing::Missing => Tone::Warn,
+    }
+}
+
+/// The box's rows: labels at left, values at right.
+pub(super) fn boxed(canvas: &mut Canvas, rows: &[BoxRow]) {
+    let colors = canvas.palette;
+    canvas.round_rect(BOX.x, BOX.y, BOX.w, BOX.h, BUTTON_RADIUS, colors.inset);
+    let (left, right) = (BOX.x + BOX_PAD, BOX.right() - BOX_PAD);
+    for (i, BoxRow { label, value, tone }) in rows.iter().enumerate() {
+        let y = BOX.y + i as i32 * BOX_ROW;
+        let end = put(canvas, Text::Caption, left, middle_baseline(Text::Caption, y, BOX_ROW), right - left, label);
+        let room = if label.is_empty() { right - left } else { right - end - TIGHT_GAP };
+        let pen = Text::Compact.inked(colors.tone(*tone));
+        put_right(canvas, pen, right, middle_baseline(pen, y, BOX_ROW), room, value);
+    }
+}
+
+/// The left column's first row, muted.
+pub(super) fn maker(canvas: &mut Canvas, name: &str) {
+    let base = middle_baseline(Text::Caption, ROW_TOPS[0], TAG_HEIGHT);
+    put(canvas, Text::Caption, INSET_LEFT, base, LEFT_ROOM, name);
+}
+
+/// The tags that fit the left column.
+pub(super) fn tags(canvas: &mut Canvas, names: &[String]) {
+    let colors = canvas.palette;
+    let mut x = INSET_LEFT;
+    for name in names {
+        let name = clip(Text::Detail, name, TAG_WIDTH, Cut::End);
+        if x + pill::tag_w(&name) > INSET_LEFT + LEFT_ROOM {
+            break;
+        }
+        x = pill::tag(canvas, x, ROW_TOPS[2], &name, colors.muted_text, colors.tag) + TIGHT_GAP;
+    }
+}
+
+/// The standing in words, then `label`; where its value goes.
+pub(super) fn status(canvas: &mut Canvas, standing: Standing, label: Option<Label>) -> (i32, i32) {
+    let base = middle_baseline(Text::Compact, STATUS_TOP, STATUS_HEIGHT);
+    let pen = Text::Compact.inked(canvas.palette.tone(standing_tone(standing)));
+    let end = put(canvas, pen, INSET_LEFT, base, INSET_RIGHT - INSET_LEFT, canvas.label(standing.label()));
+    let Some(label) = label else { return (end, base) };
+    let caption = middle_baseline(Text::Caption, STATUS_TOP, STATUS_HEIGHT);
+    let left = end + TEXT_GAP * 2;
+    (put(canvas, Text::Caption, left, caption, FACT_LABEL, canvas.label(label)) + TEXT_GAP, base)
+}
+
+/// Installed and latest versions, then the day alone.
+fn versions(canvas: &mut Canvas, app: &StoreDetail) {
+    let (is_update, has_installed) = (app.standing == Standing::Update, !app.installed.is_empty());
+    let mut rows = Vec::with_capacity(3);
+    if has_installed {
+        let tone = if is_update { Tone::Warn } else { Tone::Good };
+        rows.push(BoxRow { label: canvas.label(Label::ReleaseInstalled), value: &app.installed, tone });
+    }
+    if !(has_installed && app.standing == Standing::Installed) {
+        let tone = if is_update { Tone::Good } else { Tone::Plain };
+        rows.push(BoxRow { label: canvas.label(Label::ReleaseLatest), value: &app.version, tone });
+    }
+    rows.push(BoxRow { label: "", value: &app.day, tone: Tone::Muted });
+    boxed(canvas, &rows);
+}
+
+/// Stars and the licence, on one row.
+fn stars(canvas: &mut Canvas, app: &StoreDetail) {
+    let colors = canvas.palette;
+    let y = ROW_TOPS[1];
+    let base = middle_baseline(Text::Value, y, TAG_HEIGHT);
+    let end = put(canvas, Text::Value, INSET_LEFT, base, LEFT_ROOM, &app.stars);
+    let room = INSET_LEFT + LEFT_ROOM - end - TEXT_GAP;
+    if !app.licence.is_empty() && pill::tag_w(&app.licence) <= room {
+        pill::tag(canvas, end + TEXT_GAP, y, &app.licence, colors.muted_text, colors.tag);
+    }
+}
+
+/// The standing, then the title or file found.
+fn found(canvas: &mut Canvas, app: &StoreDetail) {
+    let (label, place) = match &app.found {
+        None => {
+            status(canvas, app.standing, None);
+            return;
+        }
+        Some(Found::Title(id)) => (Label::FactTitleId, id.as_str()),
+        Some(Found::File(path)) => (Label::FactFile, path.as_str()),
+    };
+    let (left, base) = status(canvas, app.standing, Some(label));
+    let (folders, name) = place.split_at(place.rfind('/').map_or(0, |at| at + 1));
+    let shown = path_tail(Text::Compact, folders, name, INSET_RIGHT - left);
+    let muted = canvas.palette.muted_text;
+    let x = canvas.text(Text::Compact.inked(muted), left, base, &shown.folders);
+    canvas.text(Text::Compact, x, base, &shown.name);
+}
+
+/// The description in two lines, cut at a word.
+fn about(canvas: &mut Canvas, app: &StoreDetail) {
+    let lines = wrapped(Text::Detail, &app.description, INSET_RIGHT - INSET_LEFT, ABOUT_TOPS.len());
+    for (line, top) in lines.iter().zip(ABOUT_TOPS) {
+        canvas.text(Text::Detail, INSET_LEFT, middle_baseline(Text::Detail, top, ABOUT_LINE), line);
+    }
+}
+
+pub(super) fn draw(canvas: &mut Canvas, app: &StoreDetail) {
+    panel(canvas, CARD);
+    maker(canvas, &app.author);
+    stars(canvas, app);
+    tags(canvas, &app.categories);
+    versions(canvas, app);
+    found(canvas, app);
+    about(canvas, app);
+}

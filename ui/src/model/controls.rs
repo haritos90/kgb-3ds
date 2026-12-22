@@ -133,6 +133,17 @@ pub mod titles {
     pub const VIEW: Binding = Binding::new(Key::Y, Label::ControlView);
 }
 
+/// The Store's selected row, and the section shown.
+pub mod store {
+    use super::{Binding, Key, Label};
+
+    pub const DETAILS: Binding = Binding::new(Key::A, Label::ControlProperties);
+    pub const OPTIONS: Binding = Binding::new(Key::X, Label::ControlOptions);
+    pub const VIEW: Binding = Binding::new(Key::Y, Label::ControlView);
+    /// Steps to the next section; the key line names it.
+    pub const SECTION: Binding = Binding::new(Key::Select, Label::HintSection);
+}
+
 /// The selected job's actions, and what follows them all.
 pub mod activity {
     use super::{Binding, Key, Label};

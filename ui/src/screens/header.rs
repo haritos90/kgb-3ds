@@ -146,7 +146,7 @@ fn tagged(canvas: &mut Canvas, (x, room): (i32, i32), title: &str, (tag, ink): (
 }
 
 /// Up to `rows` lines, the last cut at a word.
-fn wrapped(role: Text, text: &str, max: i32, rows: usize) -> Vec<String> {
+pub(super) fn wrapped(role: Text, text: &str, max: i32, rows: usize) -> Vec<String> {
     let mut lines = role.face().wrap(text, max);
     if lines.len() > rows {
         let rest = lines.split_off(rows - 1).join(" ");

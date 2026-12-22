@@ -51,14 +51,14 @@ impl Nav {
             Tab::Home => home::stamp(app, shown),
             Tab::System => self.system.stamp(app, shown, self.titles.outdated_homebrew()),
             Tab::Music => self.music.stamp(shown),
-            Tab::Activity | Tab::Titles | Tab::Files => shown,
+            Tab::Activity | Tab::Titles | Tab::Files | Tab::Store => shown,
         };
         let until = match self.tab {
             Tab::Titles => self.titles.until(),
             Tab::Files => self.files.until(),
             Tab::Music => self.music.until(),
             Tab::System => self.system.until(),
-            Tab::Home | Tab::Activity => None,
+            Tab::Home | Tab::Activity | Tab::Store => None,
         };
         Pace::Still { stamp, until }
     }

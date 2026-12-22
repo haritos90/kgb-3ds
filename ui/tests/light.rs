@@ -32,14 +32,15 @@ const CHIP_RIGHT: Area = (295, 145, 17, 14);
 const JOB_DOWN: Area = (100, 166, 58, 32);
 /// The editor's `j` key on the letters page.
 const J_KEY: Area = (210, 80, 28, 36);
-/// The tabs: Home, Activity, Titles, Files, Music, System.
-const TABS: [Area; 6] = [
-    (0, 202, 53, 38),
-    (53, 202, 53, 38),
-    (106, 202, 53, 38),
-    (159, 202, 53, 38),
-    (212, 202, 53, 38),
-    (265, 202, 55, 38),
+/// The tabs: Home, Activity, Titles, Files, Music, Store, System.
+const TABS: [Area; 7] = [
+    (0, 202, 46, 38),
+    (46, 202, 46, 38),
+    (92, 202, 46, 38),
+    (138, 202, 46, 38),
+    (184, 202, 46, 38),
+    (230, 202, 45, 38),
+    (275, 202, 45, 38),
 ];
 
 /// A held sample, and where each screen may change.
@@ -49,7 +50,7 @@ struct Lit {
     bottom: &'static [Area],
 }
 
-const LIT: [Lit; 27] = [
+const LIT: [Lit; 30] = [
     Lit { name: "browse-held-a", top: &[FILE_ROW], bottom: &[INSTALL] },
     Lit { name: "browse-held-b", top: &[], bottom: &[BACK] },
     Lit { name: "browse-held-x", top: &[], bottom: &[OPTIONS] },
@@ -63,8 +64,11 @@ const LIT: [Lit; 27] = [
     Lit { name: "home-held-a", top: &[], bottom: &[(244, 35, 58, 32)] },
     // L and R light the tab they open.
     Lit { name: "browse-held-r", top: &[], bottom: &[TABS[4]] },
-    Lit { name: "settings-held-l", top: &[], bottom: &[TABS[4]] },
-    Lit { name: "home-held-l", top: &[], bottom: &[TABS[5]] },
+    Lit { name: "settings-held-l", top: &[], bottom: &[TABS[5]] },
+    Lit { name: "store-held-l", top: &[], bottom: &[TABS[4]] },
+    Lit { name: "store-held-r", top: &[], bottom: &[TABS[6]] },
+    Lit { name: "home-touched-store", top: &[], bottom: &[TABS[5]] },
+    Lit { name: "home-held-l", top: &[], bottom: &[TABS[6]] },
     Lit { name: "home-held-r", top: &[], bottom: &[TABS[1]] },
     Lit { name: "home-touched-titles", top: &[], bottom: &[TABS[2]] },
     Lit { name: "home-flow-held-r", top: &[], bottom: &[TABS[1]] },

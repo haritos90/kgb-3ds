@@ -3,7 +3,7 @@
 use super::parts::{Rect, rect};
 use super::{
     bottom, code, file_panel, files, home, home_top, job_list, job_panel, key_line, menu, playing, prompt, reader,
-    status_bar, tab_bar, ticket_list, title_list, title_panel, top,
+    status_bar, store_list, store_panel, tab_bar, ticket_list, title_list, title_panel, top,
 };
 use crate::canvas::Canvas;
 use crate::model::{Bottom, BottomScreen, Flowing, Held, Prompt, Top, TopScreen};
@@ -46,6 +46,7 @@ fn changed_areas(shown: &Top, next: &Top) -> Option<Vec<Rect>> {
         (Top::Files(before), Top::Files(after)) => files::changed_files(before, after),
         (Top::Titles(before), Top::Titles(after)) => title_list::changed_titles(before, after),
         (Top::Tickets(before), Top::Tickets(after)) => ticket_list::changed_tickets(before, after),
+        (Top::Store(before), Top::Store(after)) => store_list::changed_store(before, after),
         (Top::System(before), Top::System(after)) => top::changed_cards(before, after),
         _ => None,
     }
@@ -165,10 +166,13 @@ fn redraw_mini_player(canvas: &mut Canvas, shown: &BottomScreen, next: &BottomSc
     true
 }
 
-/// Title chips that alone slid, drawn in their band.
+/// Filter chips that alone slid, drawn in their band.
 fn redraw_chips(canvas: &mut Canvas, shown: &BottomScreen, next: &BottomScreen) -> bool {
-    let (Bottom::TitlePanel(before), Bottom::TitlePanel(after)) = (&shown.body, &next.body) else { return false };
-    let is_slid = title_panel::is_slid(before, after);
+    let is_slid = match (&shown.body, &next.body) {
+        (Bottom::TitlePanel(before), Bottom::TitlePanel(after)) => title_panel::is_slid(before, after),
+        (Bottom::StorePanel(before), Bottom::StorePanel(after)) => store_panel::is_slid(before, after),
+        _ => false,
+    };
     if is_slid {
         within(canvas, &[title_panel::CHIP_BAND], |canvas| bottom::draw_bottom(canvas, next));
     }

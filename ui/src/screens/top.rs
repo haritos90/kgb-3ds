@@ -117,6 +117,7 @@ fn whole(canvas: &mut Canvas, top_screen: &TopScreen) {
         Top::Reader(n) => super::reader::top(canvas, n),
         Top::Files(file_list) => files::list(canvas, file_list),
         Top::Titles(title_list) => super::title_list::draw(canvas, title_list),
+        Top::Store(store_list) => super::store_list::draw(canvas, store_list),
         Top::Tickets(ticket_list) => super::ticket_list::draw(canvas, ticket_list),
         Top::Text(text_page) => super::pager::text(canvas, text_page),
         Top::Properties(rows) => super::pager::properties(canvas, rows),

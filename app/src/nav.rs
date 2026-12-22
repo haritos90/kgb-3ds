@@ -28,6 +28,7 @@ mod scan;
 mod screens;
 mod setup;
 mod stale;
+mod store;
 mod system;
 #[cfg(test)]
 mod tests;
@@ -331,6 +332,7 @@ impl Nav {
             Tab::Titles => self.titles.input(frame, keys),
             Tab::Files => self.files.input(frame, keys),
             Tab::Music => self.music.input(frame, keys),
+            Tab::Store => Effect::None,
             Tab::System => self.system.input(frame, keys),
         }
     }

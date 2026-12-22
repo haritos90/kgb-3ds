@@ -25,6 +25,7 @@ fact_launches	titles-panel	label in the title card's table
 fact_play_time	titles-panel	label in the title card's table
 fact_publisher	titles-panel	label in the title card's table
 fact_screen_time	titles-panel-homebrew	label in the title card's table
+fact_title_id	store-panel-update	label beside a longer standing on the card
 fact_version	titles-panel-system	label in the title card's table
 files_free	browse	free space at the right of the strip
 files_read_only	saves-options	option button reason
@@ -36,9 +37,9 @@ form_gbc	titles-list-retro-games	format tag in the list
 form_nds	titles-list-ds	format tag in the list
 form_nes	titles-list-retro-games	format tag in the list
 form_snes	titles-list-retro-games	format tag in the list
+genre_communication	store-later-card-installed	tag on the game card
 hint_screenshot	settings-restart-ask	hint row, dropped
 job_export	activity-export	job name, cut from a moved start
-job_installed	jobs-list-installs-done	job name, cut from a moved start
 job_installed_downgrade	jobs-list-installs-done	job name, cut from a moved start
 job_installed_update	jobs-list-installs-done	job name, cut from a moved start
 job_ready	update-ready	job end in the Activity list
@@ -62,6 +63,7 @@ page_settings	activity-planned-server	touch button
 part_dlc	titles-list-grouped	one-letter part tag
 part_game	titles-list	one-letter part tag
 part_update	titles-list-grouped	one-letter part tag
+pill_installed	jobs-list-installs-done	job name with the pill's words, cut from a moved start
 prompt_launch_cancels	titles-panel-file-launch-busy	question line past six rows
 prompt_planned	settings-restart-busy	question line
 prompt_purchases_next	sweep-tickets-ask-waiting	question line
@@ -69,6 +71,7 @@ prompt_replace_changed	editor-ask-changed	question title
 prompt_tickets_later	sweep-tickets-ask-waiting	question hint
 release_code	titles-panel-ds	label in the title card's table
 release_latest	titles-panel-homebrew	label in the title card's table
+release_released	store-games-released	sort beside the pills
 setting_last	titles-panel	label in the title card's table
 setting_list_downloads	updates-choice-list	picker row beside default mark
 setting_list_installs	updates-choice-list	picker row
@@ -79,7 +82,11 @@ setup_greeting	setup-lid	greeting line
 setup_undo_full	setup-undo	question lines, dropped
 setup_undo_large	setup-undo	question lines, dropped
 size_megabytes	activity-planned-server	size slot
+store_check_failed	store-list-failed	note beside the pills
+store_checking	store-list-checking-kept	note beside the pills
 switch_default	updates-homebrew	default mark after a long switch name
+tab_activity	system	tab label, seven tabs
+tab_system	system	tab label, seven tabs
 time_pm	titles-panel-restore-widest	backup date and time
 title_type_virtual_console	titles-panel-game-boy	value in the title card's table
 uninstall_base_with_saves	titles-panel-uninstall-mods	tick row of the uninstall question
@@ -91,4 +98,3 @@ when_done_effect_server	activity-when-done-server-list	line of the When done lis
 when_done_exit	when-done-planned	touch button
 when_done_note_server	activity-planned-server	note in the strip
 when_done_title	activity-when-done-server-list	title of the When done page
-tab_activity	music-list	tab label, six tabs

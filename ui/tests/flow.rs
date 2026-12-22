@@ -10,9 +10,9 @@ use ui::palette::{Theme, ThemePalette};
 use ui::screens::{BOTTOM, draw_bottom, redraw_bottom};
 
 /// The Activity arrows' box, clear of mark and label.
-const FLOW_BOX: Area = (71, 207, 16, 16);
+const FLOW_BOX: Area = (61, 207, 16, 16);
 /// The Music note's box, clear of mark and label.
-const NOTE_BOX: Area = (230, 207, 16, 16);
+const NOTE_BOX: Area = (199, 207, 16, 16);
 /// Poses in the Music note's dance.
 const NOTE_POSES: u32 = 8;
 /// Flowing samples beside their resting ones: Activity open, then closed.
@@ -49,7 +49,7 @@ fn the_arrows_flow_only_inside_their_box() {
             let (still, moved) = (drawn(resting, theme), drawn(name, theme));
             assert!(pixels(&moved, FLOW_BOX) != pixels(&still, FLOW_BOX), "{theme:?} {name}");
             // The tab's mark, name and all else stay untouched.
-            for outside in [(0, 0, 320, 207), (0, 223, 320, 17), (0, 207, 71, 16), (87, 207, 233, 16)] {
+            for outside in [(0, 0, 320, 207), (0, 223, 320, 17), (0, 207, 61, 16), (77, 207, 243, 16)] {
                 assert_same(&moved, &still, outside);
             }
         }
@@ -180,7 +180,7 @@ fn the_music_note_dances_only_inside_its_box() {
             for step in 0..NOTE_POSES {
                 let moved = drawn_screen(&BottomScreen { flow: Some(Flowing::song(step)), ..base.clone() }, theme);
                 assert!(pixels(&moved, NOTE_BOX) != pixels(&still, NOTE_BOX), "{theme:?} step {step}");
-                for outside in [(0, 0, 320, 207), (0, 223, 320, 17), (0, 207, 230, 16), (246, 207, 74, 16)] {
+                for outside in [(0, 0, 320, 207), (0, 223, 320, 17), (0, 207, 199, 16), (215, 207, 105, 16)] {
                     assert_same(&moved, &still, outside);
                 }
             }

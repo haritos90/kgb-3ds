@@ -5,7 +5,6 @@ mod support;
 
 use support::*;
 use ui::Canvas;
-use ui::model::Tab;
 use ui::palette::{Theme, ThemePalette};
 use ui::screens::{BOTTOM, TOP, draw_bottom, draw_top};
 
@@ -97,15 +96,20 @@ fn a_lit_row_points_in_the_lit_ink() {
 
 #[test]
 fn a_mark_tops_the_open_tab_alone() {
-    let width = BOTTOM.0 / Tab::ALL.len() as i32;
     for theme in Theme::ALL {
         let ink = packed(theme.palette().open_tab_text);
-        for (name, open) in [("home", 0), ("jobs-panel", 1), ("titles-panel", 2), ("music-list", 4), ("settings", 5)] {
+        for (name, open) in [
+            ("home", 0),
+            ("jobs-panel", 1),
+            ("titles-panel", 2),
+            ("music-list", 4),
+            ("store-panel", 5),
+            ("settings", 6),
+        ] {
             let canvas = drawn(&Selected { name, row: (0, 0, 0, 0), is_top: false }, theme);
-            let tops: Vec<i32> =
-                (0..Tab::ALL.len() as i32).filter(|i| canvas.pixel(i * width + width / 2, TABS_TOP) == ink).collect();
-            assert_eq!(tops, [open], "{theme:?} {name}");
-            let middle = open * width + width / 2;
+            let middle = TAB_MIDDLES[open];
+            let tops: Vec<i32> = TAB_MIDDLES.into_iter().filter(|x| canvas.pixel(*x, TABS_TOP) == ink).collect();
+            assert_eq!(tops, [middle], "{theme:?} {name}");
             for i in 0..MARK_ROWS {
                 let y = TABS_TOP + i;
                 let row: Vec<bool> =

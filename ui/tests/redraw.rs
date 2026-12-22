@@ -11,8 +11,8 @@ use support::*;
 use ui::Canvas;
 use ui::model::controls::screenshot;
 use ui::model::{
-    Bottom, BottomScreen, Flowing, Home, JobDetail, JobLine, List, Prompt, Serve, ShotScreen, StatusMarks, TitleLine,
-    Tone, Top, TopScreen,
+    Bottom, BottomScreen, Flowing, Home, JobDetail, JobLine, List, Prompt, Serve, ShotScreen, StatusMarks, StoreCheck,
+    TitleLine, Tone, Top, TopScreen,
 };
 use ui::palette::{Theme, ThemePalette};
 use ui::screens::{BOTTOM, TOP, draw_bottom, draw_top, redraw_bottom, redraw_top};
@@ -250,6 +250,17 @@ fn a_cursor_step_draws_rows_alone_in_every_top_list() {
         (at + 1..title_list.rows.rows.len()).find(|i| matches!(title_list.rows.rows[*i], TitleLine::Title(_))).unwrap();
     stepped(&mut title_list.rows, to - at);
     assert!(top_in_parts(&titles, &next));
+    for name in ["store-list", "store-games-list", "store-later-list"] {
+        let store = sample_top(name);
+        let mut next = store.clone();
+        let Top::Store(store_list) = &mut next.body else { panic!("not the Store") };
+        stepped(&mut store_list.rows, 1);
+        assert!(top_in_parts(&store, &next), "{name}");
+        // A new check changes the strip's note: drawn whole.
+        let Top::Store(store_list) = &mut next.body else { panic!("not the Store") };
+        store_list.check = StoreCheck::Failed;
+        assert!(!top_in_parts(&store, &next), "{name}");
+    }
     let tickets = sample_top("titles-tickets-many");
     let mut next = tickets.clone();
     let Top::Tickets(ticket_list) = &mut next.body else { panic!("not Tickets") };

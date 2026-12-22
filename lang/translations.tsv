@@ -1,14 +1,19 @@
 key	face	px	letters	en
-tab_home	SMALL	51	8	Server
-tab_activity	SMALL	51	8	Activity
-tab_titles	SMALL	51	8	Titles
-tab_files	SMALL	51	8	Files
-tab_system	SMALL	51	8	System
+tab_home	SMALL	42	7	Server
+tab_activity	SMALL	42	7	Activity
+tab_titles	SMALL	42	7	Titles
+tab_files	SMALL	42	7	Files
+tab_store	SMALL	42	7	Store
+tab_system	SMALL	42	7	System
 page_settings	TITLE	140	15	Settings
 head_home	TITLE	140	15	{tab_home}
 head_activity	TITLE	120	13	{tab_activity}
 head_titles	TITLE	120	13	{tab_titles}
 head_files	TITLE	120	13	{tab_files}
+head_store	TITLE	120	13	{tab_store}
+head_homebrew	TITLE	120	13	{strip_homebrew}
+head_games	TITLE	120	13	{strip_games}
+head_play_later	TITLE	120	13	{strip_play_later}
 head_log	TITLE	120	13	Log
 head_properties	TITLE	120	13	Details
 head_picture	TITLE	140	15	Picture
@@ -17,6 +22,9 @@ head_crash_dump	TITLE	140	15	Crash dump
 head_button_test	TITLE	200	22	Button test
 strip_activity	BOLD	80	11	{tab_activity}
 strip_titles	BOLD	80	11	{tab_titles}
+strip_homebrew	BOLD	80	11	Homebrew
+strip_games	BOLD	80	11	Games
+strip_play_later	BOLD	80	11	Play later
 control_up	FINE	56	10	Up
 control_down	FINE	56	10	Down
 control_page_up	FINE	50	9	Page ↑
@@ -78,6 +86,10 @@ chip_gba_games	SMALL	70	11	GBA
 chip_retro_games	SMALL	70	11	Retro
 chip_system	SMALL	70	11	System
 chip_homebrew	SMALL	70	11	Homebrew
+chip_installed	SMALL	70	11	Installed
+chip_updates	SMALL	70	11	Updates
+chip_new	SMALL	70	11	New
+chip_not_installed	SMALL	90	15	Not installed
 pill_all	FINE	90	16	All {}
 pill_games	FINE	90	16	3DS {}
 pill_ds_games	FINE	90	16	DS {}
@@ -85,6 +97,10 @@ pill_gba_games	FINE	90	16	GBA {}
 pill_retro_games	FINE	90	16	Retro {}
 pill_system	FINE	90	16	System {}
 pill_homebrew	FINE	90	16	Homebrew {}
+pill_installed	FINE	90	16	Installed {}
+pill_updates	FINE	90	16	Updates {}
+pill_new	FINE	90	16	New {}
+pill_not_installed	FINE	110	19	Not installed {}
 logpage_oldest	SMALL	130	22	Oldest
 logpage_newest	SMALL	130	22	Newest
 logpage_saved	SMALL	60	10	Saved
@@ -152,6 +168,7 @@ logpage_range	SMALL	110	18	{first}–{last} / {total}
 home_and_more	SMALL	120	20	… and {} more
 hint_tabs	SMALL	60	10	Tabs
 hint_screenshot	SMALL	80	13	Screenshot
+hint_section	SMALL	100	16	Section
 pad_depth	SMALL	60	10	3D
 pad_volume	SMALL	60	10	Volume
 picture_unsupported	BODY	260	37	Not a picture
@@ -844,6 +861,11 @@ debug_write_waits	BODY	110	15	Write waits
 empty_no_activity	BODY	384	55	All quiet
 empty_no_titles	BODY	384	55	No titles
 empty_games_cut	BODY	384	55	Only the first {} games are listed
+empty_no_apps	BODY	384	55	No apps match
+empty_store_never	BODY	384	55	Not checked yet
+empty_store_checking	BODY	384	55	Checking the store
+empty_store_failed	BODY	384	55	Could not check the store
+empty_play_later	BODY	384	55	No games on Play later
 job_cancelling	SMALL	110	18	Cancelling
 job_waiting	SMALL	110	18	Waiting
 job_queued	SMALL	110	18	Queued
@@ -1229,6 +1251,16 @@ view_parts_column	BODY	170	24	Parts column
 view_region_column	BODY	170	24	Region column
 view_version_column	BODY	170	24	Version column
 view_hidden_items	BODY	170	24	Hidden items
+view_key_stars	BOLD	170	23	Stars
+view_key_newest	BOLD	170	23	Newest
+view_category	BODY	170	24	Category
+view_section	BODY	170	24	{hint_section}
+view_key_publisher	BOLD	170	23	{fact_publisher}
+view_key_released	BOLD	170	23	{fact_released}
+view_key_added	BOLD	170	23	{fact_added}
+view_type	BODY	170	24	{fact_type}
+view_genre	BODY	170	24	{fact_genre}
+view_one_per_game	BODY	170	24	One row per game
 keyboard_name	BODY	200	28	Name
 keyboard_folder_path	BODY	200	28	Folder path
 keyboard_folder_name	BODY	200	28	Folder name
@@ -2044,7 +2076,7 @@ edit_undo_space	BODY	260	37	Kept in the undo space
 edit_restore_first	BODY	260	37	Restore it with Undo first
 toast_saved_unkept	BODY	300	43	Saved, old version not kept
 toast_not_saved	BODY	300	43	Not saved: {}
-tab_music	SMALL	51	8	Music
+tab_music	SMALL	42	7	Music
 head_playing	TITLE	140	15	Playing
 control_play	FINE	56	10	Play
 control_pause	FINE	56	10	Pause
@@ -2196,3 +2228,29 @@ action_remove_missing	BODY	220	31	Remove missing
 action_screens_off	BODY	140	20	Screens off
 action_playing	BODY	140	20	Playing
 control_player	BOLD	90	12	Player
+count_stars	BOLD	100	13	{} star|{} stars
+store_standing_absent	LABEL	120	19	Not installed
+store_standing_new	LABEL	120	19	New in the store
+store_standing_installed	LABEL	120	19	Installed
+store_standing_update	LABEL	120	19	Update available
+store_standing_listed	LABEL	120	19	On Play later
+store_standing_missing	LABEL	120	19	Not in the table
+store_checking	SMALL	76	12	Checking…
+store_check_failed	SMALL	76	12	Check failed
+store_search	BODY	200	28	Search
+store_clear_search	BODY	200	28	Clear search
+store_check_now	BODY	200	28	Check now
+store_add_later	BODY	200	28	Add to Play later
+store_remove_later	BODY	200	28	Remove from Play later
+fact_author	SMALL	133	22	Author
+fact_licence	SMALL	133	22	Licence
+fact_stars	SMALL	133	22	Stars
+fact_categories	SMALL	133	22	Categories
+fact_status	SMALL	133	22	Status
+fact_added	SMALL	110	18	Added
+fact_download	SMALL	133	22	Download
+value_not_offered	BOLD	133	18	Not offered
+value_full	SMALL	133	22	Full
+group_app	FINE	200	36	App
+group_game	FINE	200	36	Game
+group_here	FINE	200	36	On this console

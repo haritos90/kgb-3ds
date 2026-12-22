@@ -53,6 +53,7 @@ mod search;
 mod settings;
 mod setup;
 mod status_marks;
+mod store;
 mod sweep;
 mod system;
 pub mod texts;

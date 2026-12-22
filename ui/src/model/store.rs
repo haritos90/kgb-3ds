@@ -1,0 +1,259 @@
+//! The Store tab: its sections, lists and cards.
+
+use super::{Action, Focus, List};
+use crate::lang::Label;
+
+/// One of the tab's lists.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum StoreSection {
+    #[default]
+    Homebrew,
+    Games,
+    /// Games marked to play one day.
+    PlayLater,
+}
+
+impl StoreSection {
+    pub const ALL: [StoreSection; 3] = [StoreSection::Homebrew, StoreSection::Games, StoreSection::PlayLater];
+
+    /// The section after this one, round again.
+    pub fn next(self) -> StoreSection {
+        match self {
+            StoreSection::Homebrew => StoreSection::Games,
+            StoreSection::Games => StoreSection::PlayLater,
+            StoreSection::PlayLater => StoreSection::Homebrew,
+        }
+    }
+
+    /// Its name on the strip and among the choices.
+    pub fn label(self) -> Label {
+        match self {
+            StoreSection::Homebrew => Label::StripHomebrew,
+            StoreSection::Games => Label::StripGames,
+            StoreSection::PlayLater => Label::StripPlayLater,
+        }
+    }
+}
+
+/// Which rows a section shows.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum StoreFilter {
+    #[default]
+    All,
+    /// Found here, as a title or a file.
+    Installed,
+    /// Installed, with a newer version in the store.
+    Updates,
+    /// In the store since the last look.
+    New,
+    NotInstalled,
+}
+
+impl StoreFilter {
+    /// The filters `section` offers, in order.
+    pub fn of(section: StoreSection) -> &'static [StoreFilter] {
+        match section {
+            StoreSection::Homebrew => {
+                &[StoreFilter::All, StoreFilter::Installed, StoreFilter::Updates, StoreFilter::New]
+            }
+            StoreSection::Games | StoreSection::PlayLater => {
+                &[StoreFilter::All, StoreFilter::Installed, StoreFilter::NotInstalled]
+            }
+        }
+    }
+
+    /// Its place among the filters of `section`.
+    pub fn index(self, section: StoreSection) -> usize {
+        StoreFilter::of(section).iter().position(|filter| *filter == self).unwrap_or_default()
+    }
+}
+
+/// Where an app or a game stands on this console.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Standing {
+    /// Not installed, not new, not listed.
+    Absent,
+    /// Not installed; in the store since the last look.
+    New,
+    Installed,
+    /// Installed; the store holds a newer version.
+    Update,
+    /// Not installed; on the Play later list.
+    Listed,
+    /// On the Play later list; the table lacks its row.
+    Missing,
+}
+
+impl Standing {
+    /// The words that name it.
+    pub fn label(self) -> Label {
+        match self {
+            Standing::Absent => Label::StoreStandingAbsent,
+            Standing::New => Label::StoreStandingNew,
+            Standing::Installed => Label::StoreStandingInstalled,
+            Standing::Update => Label::StoreStandingUpdate,
+            Standing::Listed => Label::StoreStandingListed,
+            Standing::Missing => Label::StoreStandingMissing,
+        }
+    }
+}
+
+/// Where an installed app was found.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Found {
+    /// An installed title, by its ID.
+    Title(String),
+    /// A file on the card, by its path.
+    File(String),
+}
+
+/// How the last look at a section's table went.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum StoreCheck {
+    /// The list is as the store gave it.
+    #[default]
+    Current,
+    /// No list yet, and no look begun.
+    Never,
+    Checking,
+    /// The look failed; the list kept from before shows.
+    Failed,
+}
+
+/// A section's rows on the top screen.
+#[derive(Clone, PartialEq, Debug)]
+pub struct StoreList {
+    pub section: StoreSection,
+    /// The sort in use, such as "Name ↑".
+    pub summary: String,
+    /// The search narrowing the list; empty without one.
+    pub search: String,
+    pub check: StoreCheck,
+    /// Rows are kept: an empty list means none matches.
+    pub has_table: bool,
+    pub filter: StoreFilter,
+    /// How far the filter pills slid, in pixels.
+    pub shift: i32,
+    pub focus: Focus,
+    /// Rows each filter shows, in `StoreFilter::of` order.
+    pub counts: Vec<usize>,
+    pub rows: List<StoreRow>,
+}
+
+/// One app or game in the list.
+#[derive(Clone, PartialEq, Debug)]
+pub struct StoreRow {
+    pub name: String,
+    pub standing: Standing,
+    /// The fact the sort follows, such as the author.
+    pub detail: String,
+    /// A game's region, such as "EUR"; empty when unknown.
+    pub region: String,
+}
+
+/// The selected row, as its card shows it.
+#[derive(Clone, PartialEq, Debug)]
+pub enum StoreItem {
+    App(StoreDetail),
+    Game(GameDetail),
+}
+
+impl StoreItem {
+    pub fn name(&self) -> &str {
+        match self {
+            StoreItem::App(app) => &app.name,
+            StoreItem::Game(game) => &game.name,
+        }
+    }
+}
+
+/// A homebrew app's card.
+#[derive(Clone, PartialEq, Debug)]
+pub struct StoreDetail {
+    pub name: String,
+    pub author: String,
+    /// Empty when the store names none.
+    pub licence: String,
+    /// The count in words, such as "3,120 stars".
+    pub stars: String,
+    pub categories: Vec<String>,
+    /// The store's newest version.
+    pub version: String,
+    /// The version found here; empty when none is.
+    pub installed: String,
+    /// The day of the newest version.
+    pub day: String,
+    pub description: String,
+    pub standing: Standing,
+    pub found: Option<Found>,
+}
+
+/// A game's card; what the table lacks is empty.
+#[derive(Clone, PartialEq, Debug)]
+pub struct GameDetail {
+    pub name: String,
+    pub publisher: String,
+    /// Such as "3DS game" or "Virtual Console".
+    pub kind: String,
+    /// A Virtual Console game's system, then the genres.
+    pub tags: Vec<String>,
+    /// Such as "EUR".
+    pub region: String,
+    /// Such as "CTR-P-ABCE".
+    pub product: String,
+    /// The day it was released.
+    pub day: String,
+    /// Codes such as "EN, FR".
+    pub languages: String,
+    pub standing: Standing,
+    /// Shown once installed.
+    pub title_id: String,
+    /// The day it joined Play later, while on it.
+    pub added: String,
+}
+
+/// The selected row and its controls.
+#[derive(Clone, PartialEq, Debug)]
+pub struct StorePanel {
+    pub section: StoreSection,
+    /// None when the list is empty.
+    pub item: Option<StoreItem>,
+    /// Such as "7 of 410".
+    pub position: String,
+    /// The filter lit among the chips.
+    pub filter: StoreFilter,
+    /// How far the chips slid, in pixels.
+    pub shift: i32,
+    /// Up to three, after Up and Down.
+    pub actions: Vec<Action>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_filter_knows_its_place() {
+        for section in StoreSection::ALL {
+            for (at, filter) in StoreFilter::of(section).iter().enumerate() {
+                assert_eq!(filter.index(section), at, "{section:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_filter_the_section_lacks_reads_as_all() {
+        assert_eq!(StoreFilter::Updates.index(StoreSection::Games), 0);
+        assert_eq!(StoreFilter::NotInstalled.index(StoreSection::Homebrew), 0);
+    }
+
+    #[test]
+    fn sections_step_in_order_and_round_again() {
+        let mut section = StoreSection::default();
+        for expected in StoreSection::ALL.into_iter().cycle().skip(1).take(StoreSection::ALL.len()) {
+            section = section.next();
+            assert_eq!(section, expected);
+        }
+        assert_eq!(section, StoreSection::default());
+    }
+}

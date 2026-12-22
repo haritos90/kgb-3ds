@@ -1,0 +1,226 @@
+//! The Store's Section, View, Options and Details pages.
+
+use ui::lang::Label;
+use ui::model::{
+    Bottom, BottomScreen, Cell, FactGroup, Focus, Found, Grid, List, Menu, MenuRow, Opens, Pair, Standing, StoreDetail,
+    StoreSection, Switch, Tab, Tone, TopScreen,
+};
+
+use super::super::title_menus::row as menu_row;
+use super::super::title_pages::{group, properties_bottom, properties_top};
+use super::super::{own, text};
+use super::apps::{self, Sort, long_card};
+use super::{games, later, on_store};
+
+/// Apps in a category, as the picker counts them.
+const CATEGORIES: [(&str, usize); 6] =
+    [("", 410), ("emulator", 38), ("game", 164), ("save-tool", 21), ("utility", 97), ("media", 52)];
+/// What the search holds in the samples.
+const QUERY: &str = "em";
+
+/// A menu headed `title`, its note naming where it opened.
+fn menu(title: Label, note: Label, rows: Vec<MenuRow>, cursor: usize) -> BottomScreen {
+    let menu = Menu {
+        title: text(title),
+        note: text(note),
+        has_back: true,
+        rows: List { total: rows.len(), rows, cursor: Some(cursor), first: 0 },
+        shift: 0,
+        actions: Vec::new(),
+        header: None,
+        picker: None,
+    };
+    on_store(Bottom::Menu(menu))
+}
+
+/// What Options offers on the selected game.
+#[derive(Clone, Copy)]
+enum Mark {
+    Add,
+    Remove,
+    /// An installed game joins no list.
+    Installed,
+    Full,
+}
+
+/// Play later's row, greyed with why it cannot act.
+fn mark_row(mark: Mark) -> MenuRow {
+    let off = |why| menu_row(Label::StoreAddLater, &text(why), Tone::Muted, false, false);
+    match mark {
+        Mark::Add => menu_row(Label::StoreAddLater, "", Tone::Plain, true, true),
+        Mark::Remove => menu_row(Label::StoreRemoveLater, "", Tone::Plain, true, true),
+        Mark::Installed => off(Label::StoreStandingInstalled),
+        Mark::Full => off(Label::ValueFull),
+    }
+}
+
+/// Search, Clear search and Check now; Clear needs a search.
+fn options(mark: Option<Mark>, query: &str) -> BottomScreen {
+    let searched = if query.is_empty() { String::new() } else { format!("“{query}”") };
+    let rows = [
+        menu_row(Label::StoreSearch, &searched, Tone::Muted, true, true),
+        menu_row(Label::StoreClearSearch, "", Tone::Plain, true, !query.is_empty()),
+        menu_row(Label::StoreCheckNow, "", Tone::Plain, true, true),
+    ];
+    let rows = mark.map(mark_row).into_iter().chain(rows).collect();
+    menu(Label::HeadStore, Label::HeadOptions, rows, 0)
+}
+
+/// Rows of values under View, the one in use accented.
+fn choices(title: Label, names: impl IntoIterator<Item = (String, String)>, current: usize) -> BottomScreen {
+    let row = |(at, (name, value))| {
+        let tone = if at == current { Tone::Accent } else { Tone::Muted };
+        MenuRow { name, value, note: String::new(), tone, opens: Opens::Page, is_enabled: true }
+    };
+    menu(title, Label::HeadView, names.into_iter().enumerate().map(row).collect(), current)
+}
+
+fn categories(current: usize) -> BottomScreen {
+    let names = CATEGORIES
+        .iter()
+        .map(|(name, count)| (if name.is_empty() { text(Label::ChipAll) } else { own(name) }, count.to_string()));
+    choices(Label::ViewCategory, names, current)
+}
+
+/// Named values with All first, such as the genres.
+fn named(title: Label, labels: &[Label], current: usize) -> BottomScreen {
+    let names = [Label::ChipAll].iter().chain(labels).map(|label| (text(*label), String::new()));
+    choices(title, names.collect::<Vec<_>>(), current)
+}
+
+/// The three sections, `current` accented.
+fn sections(current: StoreSection) -> BottomScreen {
+    let at = StoreSection::ALL.iter().position(|section| *section == current).unwrap();
+    choices(Label::ViewSection, StoreSection::ALL.map(|section| (text(section.label()), String::new())), at)
+}
+
+fn cell(label: Label, value: &str) -> Cell {
+    Cell { label: text(label), value: own(value), is_enabled: true, is_current: false, opens_more: false, switch: None }
+}
+
+/// A row that opens its values, `value` in use.
+fn opener(label: Label, value: Label) -> Cell {
+    Cell { opens_more: true, ..cell(label, &text(value)) }
+}
+
+/// The View page: Section, the sorts, Order, then `rest`.
+fn view(
+    section: StoreSection,
+    sorts: &[Label],
+    on: usize,
+    order: Label,
+    rest: Vec<Cell>,
+    cursor: usize,
+) -> BottomScreen {
+    let sorts = sorts.iter().enumerate().map(|(at, sort)| Cell { is_current: at == on, ..cell(*sort, "") });
+    let cells = [opener(Label::ViewSection, section.label())]
+        .into_iter()
+        .chain(sorts)
+        .chain([cell(Label::ViewOrder, &text(order))])
+        .chain(rest)
+        .collect();
+    on_store(Bottom::Grid(Grid { title: text(Label::HeadView), note: String::new(), columns: 1, cells, cursor }))
+}
+
+/// Homebrew's View with the sort at `on` in use.
+fn homebrew_view(on: usize, order: Label, category: &str, cursor: usize) -> BottomScreen {
+    let sorts = [Label::ViewKeyName, Label::ViewKeyStars, Label::ViewKeyNewest];
+    let category = Cell { opens_more: true, ..cell(Label::ViewCategory, category) };
+    view(StoreSection::Homebrew, &sorts, on, order, vec![category], cursor)
+}
+
+fn games_view() -> BottomScreen {
+    let sorts = [Label::ViewKeyName, Label::ViewKeyPublisher, Label::ViewKeyReleased];
+    let switch = Some(Switch { is_on: true, default: None });
+    let rest = vec![
+        opener(Label::ViewType, Label::ChipAll),
+        opener(Label::ViewGenre, Label::ChipAll),
+        Cell { switch, ..cell(Label::ViewOnePerGame, "") },
+    ];
+    view(StoreSection::Games, &sorts, 0, Label::ViewAscending, rest, 0)
+}
+
+fn later_view(kind: Label, genre: Label) -> BottomScreen {
+    let sorts = [Label::ViewKeyAdded, Label::ViewKeyName, Label::ViewKeyPublisher, Label::ViewKeyReleased];
+    let rest = vec![opener(Label::ViewType, kind), opener(Label::ViewGenre, genre)];
+    view(StoreSection::PlayLater, &sorts, 0, Label::ViewDescending, rest, 1)
+}
+
+const TYPES: [Label; 4] =
+    [Label::TitleTypeGame, Label::TitleTypeVirtualConsole, Label::TitleTypeDsiware, Label::TitleTypeDemo];
+const GENRES: [Label; 5] =
+    [Label::GenreAction, Label::GenreAdventure, Label::GenreArcade, Label::GenreBoard, Label::GenreCommunication];
+
+fn fact(label: Label, value: &str) -> Pair {
+    Pair::new(text(label), value)
+}
+
+/// Every fact of an app's card, in three groups.
+fn groups(app: &StoreDetail) -> Vec<FactGroup> {
+    let about = vec![
+        fact(Label::FactAuthor, &app.author),
+        fact(Label::FactLicence, &app.licence),
+        fact(Label::FactStars, &app.stars),
+        fact(Label::FactCategories, &app.categories.join(", ")),
+        fact(Label::FactAbout, &app.description),
+    ];
+    let mut releases = vec![fact(Label::ReleaseLatest, &app.version), fact(Label::ReleaseReleased, &app.day)];
+    if !app.installed.is_empty() {
+        releases.insert(1, fact(Label::ReleaseInstalled, &app.installed));
+    }
+    let mut here = vec![fact(Label::FactStatus, &text(app.standing.label()))];
+    match &app.found {
+        Some(Found::Title(id)) => here.push(fact(Label::FactTitleId, id)),
+        Some(Found::File(path)) => here.push(fact(Label::FactFile, path)),
+        None => {}
+    }
+    [(Label::GroupApp, about), (Label::GroupHomebrew, releases), (Label::GroupHere, here)]
+        .map(|(heading, facts)| group(heading, facts))
+        .into()
+}
+
+/// The facts of the long card, as Details opens them.
+fn details() -> (TopScreen, BottomScreen) {
+    let found = Some(Found::File(own("/3ds/lantern-remote/lantern-remote-3ds-v1.3.0.3dsx")));
+    let app =
+        StoreDetail { installed: own("Lantern-Remote-3DS-v1.3.0"), standing: Standing::Update, found, ..long_card() };
+    let groups = groups(&app);
+    let screen = properties_bottom(&app.name, &app.author, None, &groups);
+    (properties_top(&groups, 0), BottomScreen { tab: Tab::Store, ..screen })
+}
+
+pub fn tops() -> Vec<(&'static str, TopScreen)> {
+    vec![
+        ("store-list-options", apps::list(Sort::Name, 4).under(Focus::Item)),
+        ("store-list-view", apps::list(Sort::Name, 4).under(Focus::List)),
+        ("store-list-sorting", apps::list(Sort::Stars, 1).under(Focus::List)),
+        ("store-games-options", games::list(2).under(Focus::Item)),
+        ("store-games-view", games::list(2).under(Focus::List)),
+        ("store-later-options", later::list(0).under(Focus::Item)),
+        ("store-later-view", later::list(0).under(Focus::List)),
+        ("store-details", details().0),
+    ]
+}
+
+pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
+    let all = text(Label::ChipAll);
+    vec![
+        ("store-options", options(None, "")),
+        ("store-options-searched", options(None, QUERY)),
+        ("store-view", homebrew_view(0, Label::ViewAscending, &all, 1)),
+        ("store-view-stars", homebrew_view(1, Label::ViewDescending, "utility", 2)),
+        ("store-categories", categories(4)),
+        ("store-section-page", sections(StoreSection::Games)),
+        ("store-games-view", games_view()),
+        ("store-games-options", options(Some(Mark::Add), "")),
+        ("store-games-options-installed", options(Some(Mark::Installed), "")),
+        ("store-games-options-full", options(Some(Mark::Full), "")),
+        ("store-games-options-listed", options(Some(Mark::Remove), QUERY)),
+        ("store-games-types", named(Label::ViewType, &TYPES, 0)),
+        ("store-games-genres", named(Label::ViewGenre, &GENRES, 2)),
+        ("store-later-view", later_view(Label::ChipAll, Label::ChipAll)),
+        ("store-later-view-narrowed", later_view(Label::TitleTypeVirtualConsole, Label::GenreRolePlaying)),
+        ("store-later-options", options(Some(Mark::Remove), "")),
+        ("store-details-panel", details().1),
+    ]
+}

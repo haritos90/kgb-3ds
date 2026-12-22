@@ -6,7 +6,7 @@ pub mod rows;
 pub mod samples;
 
 use ui::Canvas;
-use ui::model::{Attribute, Bottom, BottomScreen, TableCell, TitleDetail, TopScreen, Touch};
+use ui::model::{Attribute, Bottom, BottomScreen, Tab, TableCell, TitleDetail, TopScreen, Touch};
 use ui::palette::{DARK, Palette, Theme, ThemePalette};
 use ui::screens::{BOTTOM, TOP, draw_bottom, draw_top, hit};
 
@@ -18,6 +18,9 @@ pub const SELECTED: u32 = DARK.selected_row;
 pub const SHEET: u32 = DARK.sheet;
 /// A left, top, width and height.
 pub type Area = (i32, i32, i32, i32);
+
+/// The middle of each tab's slot, left to right.
+pub const TAB_MIDDLES: [i32; Tab::ALL.len()] = [23, 69, 115, 161, 207, 252, 297];
 
 /// Every theme's palette, the default first.
 pub fn palettes() -> [&'static Palette; Theme::ALL.len()] {

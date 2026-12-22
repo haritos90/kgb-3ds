@@ -1,0 +1,243 @@
+//! The Homebrew section: its list, card and states.
+
+use ui::lang::Label;
+use ui::model::{
+    BottomScreen, Focus, Found, Standing, StoreCheck, StoreDetail, StoreFilter, StoreItem, StoreRow, StoreSection,
+    TopScreen,
+};
+
+use super::super::{dates, language, own};
+use super::{Listing, at, summary};
+
+const SECTION: StoreSection = StoreSection::Homebrew;
+/// Apps in the store, as the list counts them.
+const ALL: usize = 410;
+/// Apps each of the section's filters shows.
+const COUNTS: [usize; 4] = [ALL, 12, 3, 7];
+
+/// What the sort follows in a row's detail.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Sort {
+    Name,
+    Stars,
+    Newest,
+}
+
+/// One app as the samples know it.
+struct Sample {
+    name: &'static str,
+    author: &'static str,
+    stars: u64,
+    day: &'static str,
+    standing: Standing,
+}
+
+const fn sample(name: &'static str, author: &'static str, stars: u64, day: &'static str, standing: Standing) -> Sample {
+    Sample { name, author, stars, day, standing }
+}
+
+/// Eight apps in the middle of the list, by name.
+const APPS: [Sample; 8] = [
+    sample("Dune Racer 3D", "Mira Alder", 1240, "2026-10-02", Standing::Absent),
+    sample("Ember Player", "Tomas Velde", 14762, "2026-11-12", Standing::Installed),
+    sample("Fjord Notes", "Nova Studio", 38, "2025-08-19", Standing::Absent),
+    sample("Gearbox Saves", "Kestrel Labs", 3120, "2026-11-20", Standing::Update),
+    sample("Harbor Sync", "Ivo Penn", 612, "2026-09-14", Standing::Absent),
+    sample("Ion Sketch", "Lena Brook", 7, "2026-11-24", Standing::New),
+    sample("Juniper Radio", "Oskar Finch", 905, "2026-06-30", Standing::Installed),
+    sample("Kestrel Chess", "Pia Marsh", 86, "2024-12-05", Standing::Absent),
+];
+
+/// Eight installed apps, the Installed filter's rows.
+const MINE: [Sample; 8] = [
+    sample("Anvil Backup", "Dara Quill", 211, "2026-08-03", Standing::Installed),
+    sample("Ember Player", "Tomas Velde", 14762, "2026-11-12", Standing::Installed),
+    sample("Frost Calendar", "Nova Studio", 54, "2026-05-21", Standing::Installed),
+    sample("Gearbox Saves", "Kestrel Labs", 3120, "2026-11-20", Standing::Update),
+    sample("Hollow Notes", "Ivo Penn", 19, "2025-12-11", Standing::Installed),
+    sample("Juniper Radio", "Oskar Finch", 905, "2026-06-30", Standing::Installed),
+    sample("Kite Browser", "Lena Brook", 402, "2026-10-29", Standing::Update),
+    sample("Lumen Camera", "Pia Marsh", 77, "2026-04-17", Standing::Installed),
+];
+
+/// Eight apps a search for "em" finds.
+const MATCHES: [Sample; 8] = [
+    sample("Anemone Draw", "Mira Alder", 33, "2026-03-09", Standing::Absent),
+    sample("Chemist Quiz", "Oskar Finch", 8, "2025-02-14", Standing::Absent),
+    sample("Ember Player", "Tomas Velde", 14762, "2026-11-12", Standing::Installed),
+    sample("Gem Quest", "Kestrel Labs", 640, "2026-09-02", Standing::Absent),
+    sample("Lemon Tracker", "Dara Quill", 121, "2026-11-22", Standing::New),
+    sample("Memory Cards", "Nova Studio", 96, "2026-07-30", Standing::Absent),
+    sample("Remote Pad", "Ivo Penn", 2210, "2026-10-08", Standing::Update),
+    sample("Tempo Clock", "Lena Brook", 15, "2026-01-19", Standing::Absent),
+];
+
+/// A star count in words, grouped as the settings say.
+fn stars(count: u64) -> String {
+    language().locale().counted(Label::CountStars, count as usize)
+}
+
+fn row(app: &Sample, sort: Sort) -> StoreRow {
+    let detail = match sort {
+        Sort::Name => own(app.author),
+        Sort::Stars => stars(app.stars),
+        Sort::Newest => dates::full(app.day),
+    };
+    StoreRow { name: own(app.name), standing: app.standing, detail, region: String::new() }
+}
+
+/// The apps by `sort`: names rise, stars and days fall.
+fn ordered(apps: &'static [Sample], sort: Sort) -> Vec<&'static Sample> {
+    let mut apps: Vec<&Sample> = apps.iter().collect();
+    match sort {
+        Sort::Name => {}
+        Sort::Stars => apps.sort_by_key(|app| std::cmp::Reverse(app.stars)),
+        Sort::Newest => apps.sort_by_key(|app| std::cmp::Reverse(app.day)),
+    }
+    apps
+}
+
+/// `apps` under `sort`, `cursor` on one.
+fn listing(apps: &'static [Sample], sort: Sort, cursor: usize) -> Listing {
+    let (key, is_rising) = match sort {
+        Sort::Name => (Label::ViewKeyName, true),
+        Sort::Stars => (Label::ViewKeyStars, false),
+        Sort::Newest => (Label::ViewKeyNewest, false),
+    };
+    Listing {
+        section: SECTION,
+        rows: ordered(apps, sort).into_iter().map(|app| row(app, sort)).collect(),
+        cursor: Some(cursor),
+        first: 120,
+        total: ALL,
+        summary: summary(key, is_rising),
+        search: String::new(),
+        check: StoreCheck::Current,
+        has_table: true,
+        filter: StoreFilter::All,
+        counts: COUNTS.into(),
+        focus: Focus::None,
+    }
+}
+
+/// The eight apps under `sort`, `cursor` on one.
+pub(super) fn list(sort: Sort, cursor: usize) -> Listing {
+    listing(&APPS, sort, cursor)
+}
+
+fn detail_of(app: &Sample, description: &str) -> StoreDetail {
+    StoreDetail {
+        name: own(app.name),
+        author: own(app.author),
+        licence: own("GPL-3.0"),
+        stars: stars(app.stars),
+        categories: vec![own("utility"), own("save-tool")],
+        version: own("2.4.1"),
+        installed: String::new(),
+        day: dates::full(app.day),
+        description: own(description),
+        standing: app.standing,
+        found: None,
+    }
+}
+
+const SYNC: &str = "Keeps your save files in step between this console and a shared folder on your network.";
+
+/// An app not installed: no version here, no place.
+fn plain_card() -> StoreDetail {
+    detail_of(&APPS[4], SYNC)
+}
+
+/// An installed app with a newer version in the store.
+fn update_card() -> StoreDetail {
+    let description = "Back up and restore the save data of your games, one title or all of them at once.";
+    let found = Some(Found::Title(own("000400000EF1E500")));
+    StoreDetail { installed: own("2.3.0"), version: own("2.4.1"), found, ..detail_of(&APPS[3], description) }
+}
+
+/// Found only as a file, which tells no version.
+fn file_card() -> StoreDetail {
+    let found = Some(Found::File(own("/3ds/ember/ember-player.3dsx")));
+    let description = "A music player for MP3, FLAC and Ogg files, with playlists and a sleep timer.";
+    let rest = detail_of(&APPS[1], description);
+    StoreDetail { version: own("5.0.2"), found, licence: own("MIT"), ..rest }
+}
+
+/// An app in the store since the last look.
+fn new_card() -> StoreDetail {
+    let description = "Draw with the stylus on layers, then export to a PNG on the card.";
+    StoreDetail { version: own("0.1.0"), licence: String::new(), ..detail_of(&APPS[5], description) }
+}
+
+const LONG_DESCRIPTION: &str = "This fork adds local wireless play to a racing game that had none. The goal is to let \
+    two consoles race each other while each console runs the game by itself, with a shared \
+    clock and a small lobby where the players choose the track.";
+
+/// A long name, author and description.
+pub(super) fn long_card() -> StoreDetail {
+    let rest = detail_of(&APPS[0], LONG_DESCRIPTION);
+    StoreDetail {
+        name: own("Yet Another Racing Clone: Local Wireless Multiplayer Edition 3DS"),
+        author: own("Kestrel Labs, Nova Studio, Mira Alder (icon, banner, in app art)"),
+        version: own("Lantern-Remote-3DS-v1.4.0"),
+        categories: vec![own("utility"), own("save-tool"), own("emulator")],
+        ..rest
+    }
+}
+
+/// A list whose first name and author overrun their rooms.
+fn long_list() -> Listing {
+    let mut listing = list(Sort::Name, 0);
+    listing.rows[0].name = own("Yet Another Racing Clone: Local Wireless Multiplayer Edition 3DS");
+    listing.rows[1].detail = own("Kestrel Labs, Nova Studio, Mira Alder (icon, banner, in app art)");
+    listing
+}
+
+pub fn tops() -> Vec<(&'static str, TopScreen)> {
+    let by_name = |cursor| list(Sort::Name, cursor);
+    let installed =
+        Listing { filter: StoreFilter::Installed, first: 4, total: COUNTS[1], ..listing(&MINE, Sort::Name, 1) };
+    let searched =
+        Listing { search: own("em"), counts: vec![9, 3, 1, 0], first: 1, total: 9, ..listing(&MATCHES, Sort::Name, 2) };
+    let failed_unmatched = Listing {
+        check: StoreCheck::Failed,
+        counts: vec![ALL, 12, 0, 7],
+        ..by_name(0).unmatched(StoreFilter::Updates, ALL)
+    };
+    vec![
+        ("store-list", by_name(4).top()),
+        ("store-list-update", by_name(3).top()),
+        ("store-list-file", by_name(1).top()),
+        ("store-list-new", by_name(5).top()),
+        ("store-list-stars", list(Sort::Stars, 1).top()),
+        ("store-list-newest", list(Sort::Newest, 0).top()),
+        ("store-list-installed", installed.top()),
+        ("store-list-search", searched.top()),
+        ("store-list-never", by_name(0).unchecked(StoreCheck::Never).top()),
+        ("store-list-checking", by_name(0).unchecked(StoreCheck::Checking).top()),
+        ("store-list-checking-kept", Listing { check: StoreCheck::Checking, ..by_name(4) }.top()),
+        ("store-list-failed", Listing { check: StoreCheck::Failed, ..by_name(4) }.top()),
+        ("store-list-failed-empty", by_name(0).unchecked(StoreCheck::Failed).top()),
+        ("store-list-empty", by_name(0).unmatched(StoreFilter::Updates, 0).top()),
+        ("store-list-failed-unmatched", failed_unmatched.top()),
+        ("store-list-long", long_list().top()),
+    ]
+}
+
+fn panel(filter: StoreFilter, card: Option<StoreDetail>, position: &str) -> BottomScreen {
+    super::panel((SECTION, filter), card.map(StoreItem::App), position)
+}
+
+pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
+    let all = |card, place| panel(StoreFilter::All, Some(card), &at(place, ALL));
+    vec![
+        ("store-panel", all(plain_card(), 125)),
+        ("store-panel-update", all(update_card(), 124)),
+        ("store-panel-file", all(file_card(), 122)),
+        ("store-panel-new", all(new_card(), 126)),
+        ("store-panel-long", all(long_card(), 121)),
+        ("store-panel-installed", panel(StoreFilter::Installed, Some(file_card()), &at(6, COUNTS[1]))),
+        ("store-panel-empty", panel(StoreFilter::Updates, None, "")),
+        ("store-panel-never", panel(StoreFilter::All, None, "")),
+    ]
+}

@@ -194,6 +194,7 @@ const SHARED: &[(&[&str], &str)] = &[
         "the server, not the tab",
     ),
     (&["setting_group_server"], "the group of settings about the server"),
+    (&["group_store"], "the official shop's record of a title, not the tab"),
 ];
 
 #[test]

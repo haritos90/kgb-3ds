@@ -35,10 +35,11 @@ fn place(tab: Tab) -> usize {
     Tab::ALL.iter().position(|each| *each == tab).unwrap_or_default()
 }
 
-/// The slot of tab `i`; drawing and touch share it.
+/// Tab `i`'s slot; the first ones take spare pixels.
 fn slot(i: usize) -> Rect {
-    let w = TABS.w / Tab::ALL.len() as i32;
-    rect(TABS.x + w * i as i32, TABS.y, w, TABS.h)
+    let (i, count) = (i as i32, Tab::ALL.len() as i32);
+    let (each, spare) = (TABS.w / count, TABS.w % count);
+    rect(TABS.x + each * i + i.min(spare), TABS.y, each + i32::from(i < spare), TABS.h)
 }
 
 /// A tab's icon and label.
@@ -49,6 +50,7 @@ fn face(tab: Tab) -> (&'static [ink::Shape], Label) {
         Tab::Titles => (ink::TITLES, Label::TabTitles),
         Tab::Files => (ink::FOLDER, Label::TabFiles),
         Tab::Music => (ink::NOTES, Label::TabMusic),
+        Tab::Store => (ink::STORE, Label::TabStore),
         Tab::System => (ink::SYSTEM, Label::TabSystem),
     }
 }
@@ -157,11 +159,9 @@ pub(super) fn redraw_flow(canvas: &mut Canvas, bottom_screen: &BottomScreen) {
     }
 }
 
-/// The tab under a tap; the last takes leftover pixels.
+/// The tab under a tap.
 pub(super) fn hit(x: i32, y: i32) -> Option<Touch> {
-    let found = Tab::ALL.iter().enumerate().find(|(i, _)| TABS.has(x, y) && slot(*i).has(x, y));
-    let last = Tab::ALL.last().copied().filter(|_| TABS.has(x, y));
-    found.map(|(_, tab)| *tab).or(last).map(Touch::Tab)
+    Tab::ALL.iter().enumerate().find(|(i, _)| slot(*i).has(x, y)).map(|(_, tab)| Touch::Tab(*tab))
 }
 
 #[cfg(test)]
@@ -171,10 +171,18 @@ mod tests {
     use crate::palette::{Theme, ThemePalette};
 
     #[test]
+    fn slots_fill_the_bar_the_first_a_pixel_wider() {
+        let slots: Vec<Rect> = (0..Tab::ALL.len()).map(slot).collect();
+        assert_eq!(slots.iter().map(|slot| slot.w).collect::<Vec<_>>(), [46, 46, 46, 46, 46, 45, 45]);
+        assert_eq!((slots[0].x, slots[Tab::ALL.len() - 1].right()), (TABS.x, TABS.right()));
+        assert!(slots.windows(2).all(|pair| pair[0].right() == pair[1].x));
+    }
+
+    #[test]
     fn the_arrows_flow_between_the_border_and_the_label() {
         assert_eq!(TAB_LABEL_TOP, TAB_LABEL_BASELINE - i32::from(Text::Detail.face().glyph('A').top));
         let at = flow_box(Tab::Activity);
-        assert_eq!((at.x, at.y, at.w, at.h), (71, 207, 16, 16));
+        assert_eq!((at.x, at.y, at.w, at.h), (61, 207, 16, 16));
         assert!(at.y > TABS.y + MARK_ROWS);
         assert!(TAB_ICON_TOP + TAB_ICON < at.y + at.h && at.y + at.h < TAB_LABEL_TOP);
         let slot = slot(place(Tab::Activity));
@@ -219,7 +227,7 @@ mod tests {
     #[test]
     fn the_music_note_dances_between_the_border_and_the_label() {
         let at = flow_box(Tab::Music);
-        assert_eq!((at.x, at.y, at.w, at.h), (230, 207, 16, 16));
+        assert_eq!((at.x, at.y, at.w, at.h), (199, 207, 16, 16));
         assert!(at.y > TABS.y + MARK_ROWS);
         assert!(TAB_ICON_TOP + TAB_ICON < at.y + at.h && at.y + at.h < TAB_LABEL_TOP);
         let slot = slot(place(Tab::Music));

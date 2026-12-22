@@ -1,0 +1,165 @@
+//! A Store section's rows on the top screen.
+
+use super::STORE_LIST_ROWS;
+use super::bar;
+use super::ink;
+use super::measure::{
+    COLUMN_GAP, DOT_RADIUS, LIST_RIGHT, LIST_ROW_HEIGHT, LIST_TOP, LIST_TRACK, MARGIN, MARK_SIDE, STRIP, STROKE,
+};
+use super::parts::Rect;
+use super::search;
+use super::select::{self, Band};
+use super::top_list::{Note, Pill, Pills, backdrop, changed_rows, empty, pill_run, row_area, strip};
+use super::writing::{clip, middle_baseline, put_right};
+use crate::canvas::Canvas;
+use crate::font::Cut;
+use crate::lang::{Label, Locale};
+use crate::model::{Focus, Standing, StoreCheck, StoreFilter, StoreList, StoreRow, StoreSection, Tone};
+use crate::text::Text;
+
+const NAME_LEFT: i32 = MARGIN + MARK_SIDE + COLUMN_GAP;
+/// The most room a row's detail takes.
+const DETAIL_ROOM: i32 = 150;
+/// A game's region, right of its detail.
+const REGION_ROOM: i32 = 26;
+/// The strip's note, wide enough for the sort.
+const NOTE_ROOM: i32 = 76;
+
+fn pill_label(filter: StoreFilter) -> Label {
+    match filter {
+        StoreFilter::All => Label::PillAll,
+        StoreFilter::Installed => Label::PillInstalled,
+        StoreFilter::Updates => Label::PillUpdates,
+        StoreFilter::New => Label::PillNew,
+        StoreFilter::NotInstalled => Label::PillNotInstalled,
+    }
+}
+
+/// Each filter's pill with how many rows it shows.
+fn pill_labels(locale: Locale, section: StoreSection, counts: &[usize]) -> Vec<String> {
+    let label = |(filter, count): (&StoreFilter, &usize)| {
+        locale.language.fill(pill_label(*filter), &[&locale.marks.count(*count as u64)])
+    };
+    StoreFilter::of(section).iter().zip(counts).map(label).collect()
+}
+
+/// The note's slot: a search's chip, or the sort.
+fn note_slot(search: &str) -> i32 {
+    search::room(search, NOTE_ROOM)
+}
+
+/// Where the strip's pills rest for `filter`, moved from `shift`.
+pub fn store_pills_rest(
+    locale: Locale,
+    (section, filter): (StoreSection, StoreFilter),
+    counts: &[usize],
+    search: &str,
+    shift: i32,
+) -> i32 {
+    let labels = pill_labels(locale, section, counts);
+    let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
+    pill_run(locale.language, section.label(), &labels, note_slot(search)).rest(filter.index(section), shift)
+}
+
+/// The check's state over kept rows, else search or sort.
+fn note<'a>(canvas: &Canvas, list: &'a StoreList) -> Note<'a> {
+    let slot = note_slot(&list.search);
+    let state = |label, tone| Note { text: canvas.label(label), tone, slot, search: "" };
+    // Play later keeps its games without a table.
+    let is_kept = list.has_table || list.section == StoreSection::PlayLater;
+    match list.check {
+        StoreCheck::Checking if is_kept => state(Label::StoreChecking, Tone::Muted),
+        StoreCheck::Failed if is_kept => state(Label::StoreCheckFailed, Tone::Warn),
+        _ => Note { text: &list.summary, tone: Tone::Muted, slot, search: &list.search },
+    }
+}
+
+/// What an empty list says: no match, else why.
+fn empty_label(list: &StoreList) -> Label {
+    let no_match = match list.section {
+        StoreSection::Homebrew => Label::EmptyNoApps,
+        StoreSection::Games | StoreSection::PlayLater => Label::EmptyNoMatch,
+    };
+    match list.check {
+        _ if list.has_table => no_match,
+        _ if list.section == StoreSection::PlayLater => Label::EmptyPlayLater,
+        StoreCheck::Current => no_match,
+        StoreCheck::Never => Label::EmptyStoreNever,
+        StoreCheck::Checking => Label::EmptyStoreChecking,
+        StoreCheck::Failed => Label::EmptyStoreFailed,
+    }
+}
+
+/// A standing's mark, by shape and colour.
+fn standing(canvas: &mut Canvas, x: i32, y: i32, standing: Standing) {
+    let colors = canvas.palette;
+    let (shape, ink) = match standing {
+        Standing::Absent | Standing::Missing => return,
+        Standing::New => return canvas.circle(x + MARK_SIDE / 2, y + MARK_SIDE / 2, DOT_RADIUS, colors.accent),
+        Standing::Installed => (ink::CHECK, colors.tone(Tone::Good)),
+        Standing::Update => (ink::UPDATE, colors.tone(Tone::Warn)),
+        Standing::Listed => (ink::LATER, colors.accent),
+    };
+    ink::drawn(shape, MARK_SIDE, STROKE).paint(canvas, x, y, ink);
+}
+
+fn row(canvas: &mut Canvas, y: i32, (section, row): (StoreSection, &StoreRow), selected_with: Option<Focus>) {
+    let band = selected_with.map(|focus| if focus == Focus::None { Band::Raised } else { Band::Tint });
+    select::band(canvas, (y, LIST_ROW_HEIGHT), band, |canvas| {
+        // Every game on Play later is listed: no mark.
+        if section != StoreSection::PlayLater || row.standing != Standing::Listed {
+            standing(canvas, MARGIN, y + (LIST_ROW_HEIGHT - MARK_SIDE) / 2, row.standing);
+        }
+        let base = middle_baseline(Text::Caption, y, LIST_ROW_HEIGHT);
+        let mut right = LIST_RIGHT;
+        if section != StoreSection::Homebrew {
+            put_right(canvas, Text::Caption, right, base, REGION_ROOM, &row.region);
+            right -= REGION_ROOM + COLUMN_GAP;
+        }
+        if !row.detail.is_empty() {
+            right = put_right(canvas, Text::Caption, right, base, DETAIL_ROOM, &row.detail) - COLUMN_GAP;
+        }
+        let name = clip(Text::Body, &row.name, right - NAME_LEFT, Cut::Middle);
+        canvas.text(Text::Body, NAME_LEFT, middle_baseline(Text::Body, y, LIST_ROW_HEIGHT), &name);
+    });
+}
+
+/// Whether the strip and the backdrop show the same.
+fn is_same_frame(before: &StoreList, after: &StoreList) -> bool {
+    let frame = |list: &StoreList| (list.section, list.check, list.has_table, list.filter, list.focus);
+    frame(before) == frame(after)
+        && (&before.summary, &before.search, &before.counts) == (&after.summary, &after.search, &after.counts)
+}
+
+/// Lines of `after` drawn alone; none when more changed.
+pub(super) fn changed_store(before: &StoreList, after: &StoreList) -> Option<Vec<Rect>> {
+    if !is_same_frame(before, after) {
+        return None;
+    }
+    if before.shift == after.shift {
+        return changed_rows(&before.rows, &after.rows, STORE_LIST_ROWS, |i| row_area(i, LIST_ROW_HEIGHT));
+    }
+    // A slide alone draws the strip again.
+    (before.rows == after.rows).then(|| vec![STRIP])
+}
+
+pub(super) fn draw(canvas: &mut Canvas, list: &StoreList) {
+    let labels = pill_labels(canvas.locale(), list.section, &list.counts);
+    let pills: Vec<Pill> = labels
+        .iter()
+        .zip(StoreFilter::of(list.section))
+        .map(|(label, filter)| Pill { label, is_on: *filter == list.filter })
+        .collect();
+    let note = note(canvas, list);
+    strip(canvas, ink::STORE, list.section.label(), &Pills { list: &pills, shift: list.shift }, &note, list.focus);
+    let shown = &list.rows.rows[..list.rows.rows.len().min(STORE_LIST_ROWS)];
+    backdrop(canvas, LIST_ROW_HEIGHT, STORE_LIST_ROWS, list.focus);
+    if shown.is_empty() {
+        empty(canvas, LIST_ROW_HEIGHT, STORE_LIST_ROWS, canvas.label(empty_label(list)));
+    }
+    for (i, each) in shown.iter().enumerate() {
+        let selected_with = (list.rows.cursor == Some(i)).then_some(list.focus);
+        row(canvas, LIST_TOP + i as i32 * LIST_ROW_HEIGHT, (list.section, each), selected_with);
+    }
+    bar::list_thumb(canvas, LIST_TRACK, shown.len(), &list.rows);
+}

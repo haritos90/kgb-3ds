@@ -59,9 +59,8 @@ fn tabs_answer_on_every_page() {
         if has_sheet || bottom_screen.prompt.is_some() || is_alone {
             continue;
         }
-        let width = 320 / Tab::ALL.len() as i32;
-        for (i, tab) in Tab::ALL.iter().enumerate() {
-            assert_eq!(touch(&bottom_screen, width * i as i32 + width / 2, 221), Some(Touch::Tab(*tab)), "{name}");
+        for (x, tab) in TAB_MIDDLES.into_iter().zip(Tab::ALL) {
+            assert_eq!(touch(&bottom_screen, x, 221), Some(Touch::Tab(tab)), "{name}");
         }
         assert_eq!(touch(&bottom_screen, 0, 202), Some(Touch::Tab(Tab::Home)), "{name}");
         assert_eq!(touch(&bottom_screen, 319, 239), Some(Touch::Tab(Tab::System)), "{name}");

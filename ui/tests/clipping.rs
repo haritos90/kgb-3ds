@@ -38,7 +38,7 @@ struct Allowed {
 }
 
 /// Names and paths the screens shorten on purpose.
-const ALLOWED: [Allowed; 29] = [
+const ALLOWED: [Allowed; 37] = [
     allow(
         &["home*", "log*", "qr*", "shot-*", "pin-home-*"],
         Screen::Top,
@@ -126,13 +126,21 @@ const ALLOWED: [Allowed; 29] = [
         (150, 222, 100, 4),
         "the Screenshot keys give way to A, B and Search",
     ),
+    allow(&["store-*"], Screen::Top, (28, 51, 5, 160), "app and game names in the Store list"),
+    allow(&["store-list-*"], Screen::Top, (236, 51, 16, 160), "authors beside the names"),
+    allow(&["store-*"], Screen::Top, (-400, 24, 715, 12), "pills cut at their room's ends"),
+    allow(&["store-*"], Screen::Top, (150, 222, 100, 4), "the Screenshot keys give way to A, SELECT and B"),
+    allow(&["store-panel-*"], Screen::Bottom, (18, 42, 5, 13), "a long author on the card"),
+    allow(&["store-panel-*"], Screen::Bottom, (236, 42, 10, 13), "a version wider than its box"),
+    allow(&["store-details-panel"], Screen::Bottom, (76, 77, 5, 13), "the author under the name"),
+    allow(&["store-panel-*"], Screen::Bottom, (18, 121, 5, 13), "the description ends in an ellipsis"),
     allow(&["reader-*"], Screen::Top, (0, 224, TOP.0, 16), "the line at the hinge goes on below"),
     allow(&["reader-*"], Screen::Bottom, (0, -16, BOTTOM.0, 16), "the line at the hinge starts above"),
     allow(&["reader-*"], Screen::Bottom, (0, 224, BOTTOM.0, 16), "the column runs on past the foot"),
 ];
 
 /// Samples whose values are made far too wide on purpose.
-const LONG: [&str; 9] = [
+const LONG: [&str; 10] = [
     "browse-grid-long",
     "browse-panel-long",
     "browse-properties-long",
@@ -142,6 +150,7 @@ const LONG: [&str; 9] = [
     "browse-ask-extract-long",
     "convert-page-long",
     "titles-properties-long",
+    "store-games-card-long",
 ];
 
 const fn allow(samples: &'static [&'static str], screen: Screen, area: Area, why: &'static str) -> Allowed {

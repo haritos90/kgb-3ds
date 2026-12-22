@@ -32,7 +32,7 @@ fn a_note_of_a_five_tab_version_reopens_the_tab_at_its_place() {
 }
 
 #[test]
-fn a_note_this_version_leaves_reopens_each_of_the_six_tabs() {
+fn a_note_this_version_leaves_reopens_each_tab() {
     let mut bench = on("resume-named", Tab::Home);
     for tab in Tab::ALL {
         bench.nav.tab = tab;
@@ -40,6 +40,12 @@ fn a_note_this_version_leaves_reopens_each_of_the_six_tabs() {
         let note = update::take_note(bench.app.sd.as_ref()).unwrap();
         assert_eq!(reopened(&mut bench, &note), tab);
     }
+}
+
+#[test]
+fn every_tab_keeps_the_name_a_note_gives_it() {
+    let names = ["home", "activity", "titles", "files", "music", "store", "system"];
+    assert_eq!(Tab::ALL.map(update::tab_name), names);
 }
 
 #[test]

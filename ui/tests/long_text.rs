@@ -253,9 +253,8 @@ fn long_strings_stay_inside_the_bottom_screen() {
         if !matches!(bottom_screen.body, Bottom::Menu(_)) {
             assert_plain(&canvas, (312, 150, 8, 52), BG);
         }
-        let width = 320 / Tab::ALL.len() as i32;
-        for (i, tab) in Tab::ALL.iter().enumerate() {
-            assert_eq!(touch(&bottom_screen, width * i as i32 + width / 2, 221), Some(Touch::Tab(*tab)));
+        for (x, tab) in TAB_MIDDLES.into_iter().zip(Tab::ALL) {
+            assert_eq!(touch(&bottom_screen, x, 221), Some(Touch::Tab(tab)));
         }
     }
 }
