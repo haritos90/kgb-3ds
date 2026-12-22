@@ -24,6 +24,7 @@ mod order;
 mod pacing;
 mod question;
 mod reader;
+mod region_first;
 pub mod registry;
 pub mod restart;
 mod touch;
@@ -44,6 +45,7 @@ pub use order::{Layout, Order, SortKey, Sorted};
 pub use pacing::{SOCKET_SERVICE_BYTES, is_socket_service};
 pub use question::{Answer, Answered, Press, Question, Reply, Wording};
 pub use reader::ReaderSize;
+pub use region_first::RegionFirst;
 pub use touch::TouchDelay;
 pub use undo::{UNDO_SPACE_OFFERED, UndoSpace};
 pub use updates::AppUpdates;
@@ -264,6 +266,8 @@ pub struct Settings {
     pub titles: View,
     /// How large the reader draws its text.
     pub reader: ReaderSize,
+    /// The region whose copy of a game the Store shows.
+    pub store_region: RegionFirst,
     /// What a launch does about the app's newest version.
     pub app_check: AppUpdates,
     /// The homebrew list is fetched at each launch.
@@ -333,6 +337,7 @@ impl Default for Settings {
             files: Layout::default(),
             titles: View::default(),
             reader: ReaderSize::default(),
+            store_region: RegionFirst::default(),
             app_check: AppUpdates::default(),
             has_list_check: true,
             has_games_check: true,

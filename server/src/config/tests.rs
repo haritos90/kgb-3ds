@@ -47,6 +47,7 @@ fn round_trip() {
         files: Layout { order: Order::by(SortKey::Date), has_sizes: false, has_dates: true, has_hidden: true },
         titles: View { order: Order::by(SortKey::Date).reversed(), filter: Filter::Homebrew, ..View::default() },
         reader: ReaderSize::Large,
+        store_region: RegionFirst::Jpn,
         app_check: AppUpdates::Install,
         has_list_check: false,
         has_games_check: false,
@@ -151,6 +152,16 @@ fn reader_sizes_of_an_earlier_release_read_and_save_in_pixels() {
     assert!(serialize(&parse("reader_size=small")).contains("\nreader_size=11\n"));
     // The middle size is the default and is not written.
     assert!(!serialize(&parse("reader_size=medium")).contains("reader_size"));
+}
+
+#[test]
+fn the_region_whose_copy_leads_is_kept_once_chosen() {
+    let chosen = Settings { store_region: RegionFirst::Eur, ..Settings::default() };
+    let file = serialize(&chosen);
+    assert!(file.contains("\nstore_region=EUR\n"), "{file}");
+    assert_eq!(parse(&file).store_region, RegionFirst::Eur);
+    assert!(!serialize(&Settings::default()).contains("store_region"));
+    assert_eq!(parse("store_region=moon").store_region, RegionFirst::Console);
 }
 
 #[test]

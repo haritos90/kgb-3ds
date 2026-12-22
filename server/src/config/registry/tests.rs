@@ -226,12 +226,12 @@ fn keys_are_unique_and_hidden_settings_have_no_row() {
         "utc_offset",
         "zone",
     ];
-    assert_eq!(hidden[13..15], ["titles_sizes", "reader_size"]);
-    assert_eq!(hidden[15..26], older);
+    assert_eq!(hidden[13..16], ["titles_sizes", "reader_size", "store_region"]);
+    assert_eq!(hidden[16..27], older);
     let pacing = ["read_size", "write_size", "read_pause", "write_pause", "socket_buffer", "receive_buffer"];
-    assert_eq!(hidden[26..32], pacing);
-    assert_eq!(hidden[32..34], ["send_buffer", "socket_service"]);
-    assert_eq!(hidden[34..], ["answered_app_check", "answered_undo_space", "answered_lid", "retired_pin"]);
+    assert_eq!(hidden[27..33], pacing);
+    assert_eq!(hidden[33..35], ["send_buffer", "socket_service"]);
+    assert_eq!(hidden[35..], ["answered_app_check", "answered_undo_space", "answered_lid", "retired_pin"]);
     let updates: Vec<&str> = UPDATES.iter().map(|page_row| page_row.entry.key).collect();
     assert_eq!(updates, ["app_check", "homebrew_at_start", "games_at_start"]);
     let read_only = ENTRIES.iter().filter(|entry| matches!(entry.saved, Saved::Never));

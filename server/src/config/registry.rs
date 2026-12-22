@@ -27,7 +27,7 @@ pub use list::{HEADINGS, LIST, ListRow, is_under_its_need, setting_at};
 pub use updates::UPDATES;
 
 /// Every setting in file order; reading follows it too.
-pub static ENTRIES: [Entry; 71] = [
+pub static ENTRIES: [Entry; 72] = [
     access::PIN,
     access::LINK_LIFE,
     access::SIGN_OUT_ALL,
@@ -279,6 +279,11 @@ pub static ENTRIES: [Entry; 71] = [
     .saved(Saved::UnlessDefault),
     Entry::new("reader_size", &Choice::new(|settings| settings.reader, |settings, size| settings.reader = size))
         .saved(Saved::UnlessDefault),
+    Entry::new(
+        "store_region",
+        &Choice::new(|settings| settings.store_region, |settings, region| settings.store_region = region),
+    )
+    .saved(Saved::UnlessDefault),
     // Former keys, read until the next save.
     updates::HOMEBREW_CHECK,
     updates::UPDATE_CHECK,
