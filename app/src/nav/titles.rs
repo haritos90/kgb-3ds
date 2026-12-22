@@ -480,6 +480,6 @@ impl State {
         if is_reading {
             self.fit_properties(frame);
         }
-        self.next_sheet(frame.app)
+        self.next_sheet(frame)
     }
 }

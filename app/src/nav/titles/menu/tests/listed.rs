@@ -211,7 +211,7 @@ fn with_only_a_start_file_listed_the_question_adds_that_it_stays() {
     let mut bench = on_tool("listed-start", &["/boot.3dsx"], &["/boot.3dsx"]);
     let asked = asked(&mut bench);
     assert_eq!((asked.title.as_str(), asked.name.as_str(), asked.facts.len()), ("Delete?", "Tool.3dsx", 1));
-    assert_eq!(lines(&asked), ["Stays:", "/boot.3dsx"]);
+    assert_eq!(lines(&asked), ["Undo puts it back", "Stays:", "/boot.3dsx"]);
     delete(&mut bench);
     assert_eq!(present(&bench, &[TOOL, "/boot.3dsx"]), ["/boot.3dsx"]);
 }
@@ -232,7 +232,7 @@ fn what_undo_cannot_keep_goes_only_by_a_button_that_says_forever() {
     let mut bench = on_tool("listed-lost", &["/tool.nds"], &["/tool.nds"]);
     set_undo(&bench, UndoSpace::OFF);
     let asked = asked(&mut bench);
-    let forever = language::string(Label::PromptModsForever);
+    let forever = language::counted(Label::PromptModsForever, 2);
     assert_eq!(lines(&asked), [forever.as_str(), TOOL, "/tool.nds"]);
     assert_eq!((asked.lines[0].tone, button(&asked)), (Tone::Bad, "Delete forever"));
     delete(&mut bench);
@@ -258,7 +258,7 @@ fn a_program_the_table_does_not_know_or_that_has_a_copy_goes_alone() {
     for (test, shown) in [("listed-unknown", "Tool.3dsx"), ("listed-copy", "Tool")] {
         let mut bench = on_card(test, &files, shown);
         let (title, name, lines) = words(&asked(&mut bench));
-        assert_eq!((title.as_str(), name.as_str(), lines.len()), ("Delete?", "Tool.3dsx", 0), "{test}");
+        assert_eq!((title.as_str(), name.as_str(), lines.len()), ("Delete?", "Tool.3dsx", 1), "{test}");
         delete(&mut bench);
         assert_eq!(present(&bench, &["/tool.nds"]), ["/tool.nds"], "{test}");
         files[0] = table(&[OWN, "/tool.nds"]);

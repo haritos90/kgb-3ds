@@ -1427,8 +1427,9 @@ prompt_purchases_needed	BODY	260	37	Their games won't start or install
 prompt_others_go	SMALL	260	44	Keep them: the other {} still go
 prompt_unused_mods	TITLE	260	29	Remove unused mods?
 prompt_mods_card_out	BODY	260	37	Also games on other SD and game cards
-prompt_mods_undo	BODY	260	37	Undo puts them back
-prompt_mods_forever	BODY	260	37	Undo cannot keep them: no way back
+prompt_mods_undo	BODY	260	37	Undo puts it back|Undo puts them back
+prompt_mods_forever	BODY	260	37	Undo cannot keep it: no way back|Undo cannot keep them: no way back
+prompt_some_forever	BODY	260	37	No way back for {} item|No way back for {} items
 button_install	BOLD	98	13	Install
 button_type_link	BOLD	98	13	Type a link
 button_last_link	BOLD	98	13	Last link

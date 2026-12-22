@@ -16,7 +16,7 @@ use crate::app::App;
 
 /// Card work; it starts now or after the long job.
 pub enum Work {
-    Delete { fs: Arc<dyn Fs>, paths: Vec<String>, pace: Pace, reach: Reach },
+    Delete { fs: Arc<dyn Fs>, paths: Vec<String>, pace: Pace, reach: Reach, is_kept_only: bool },
     Paste { fs: Arc<dyn Fs>, job: Job, sources: Vec<String>, target: String, on_clash: OnClash, reach: Reach },
     Extract { fs: Arc<dyn Fs>, archive: String, how: Unpack, reach: Reach },
     Install { path: String, deletes_source: bool },
@@ -70,10 +70,10 @@ impl State {
     /// A delete that waited on screen goes on there.
     fn begin_work(&mut self, app: &App, work: Work, has_waited: bool) {
         match work {
-            Work::Delete { fs, paths, pace, reach } => {
+            Work::Delete { fs, paths, pace, reach, is_kept_only } => {
                 let title = kinds::name_or_count(&paths);
                 let follows = pace == Pace::Foreground && (!has_waited || self.is_watching_started(app));
-                if let Some(transfer) = work::delete(app, fs, paths, pace, reach).filter(|_| follows) {
+                if let Some(transfer) = work::delete(app, fs, paths, pace, reach, is_kept_only).filter(|_| follows) {
                     self.watch(transfer, title);
                 }
             }

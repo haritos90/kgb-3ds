@@ -26,7 +26,7 @@ use crate::retroarch::system::{self, System};
 use crate::state::Note;
 use crate::state::{Job, JobEnd, Kind, Reach, State, Subject, Transfer};
 use crate::storage;
-use crate::undo::{Item, Kind as UndoKind, limit_now, would_keep};
+use crate::undo::{Item, Kind as UndoKind, would_keep};
 
 /// Games kept from all folders.
 const GAMES_MAX: usize = 300;
@@ -399,9 +399,9 @@ pub fn remove_all(
     remove_as(fs, state, name, files, folders, REFRESH_LIMIT, is_kept_only)
 }
 
-/// Whether undo keeps all of `files` as one entry.
-pub fn undo_keeps(state: &State, files: &[Removal]) -> bool {
-    would_keep(limit_now(state), &items(files))
+/// Whether an undo space of `limit` keeps `files` together.
+pub fn undo_keeps(limit: u64, files: &[Removal]) -> bool {
+    would_keep(limit, &items(files))
 }
 
 fn items(files: &[Removal]) -> Vec<Item> {

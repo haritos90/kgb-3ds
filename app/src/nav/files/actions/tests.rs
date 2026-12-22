@@ -1,0 +1,179 @@
+//! What a Delete's question says, and its job keeps to.
+
+use server::config::{Settings, UndoSpace};
+use server::failure::Failure;
+use server::files::Weight;
+use server::lock::LockExt;
+use server::state::{Finished, JobEnd, UndoSummary};
+use ui::Label;
+use ui::model::{Key, Tone};
+
+use super::*;
+use crate::language;
+use crate::nav::files::manager::Measured;
+use crate::nav::tests::{choose, confirm, files, fill_card, prompt, select};
+use crate::tests::Bench;
+use crate::whole::FsExt;
+
+/// More than any undo space holds.
+const HUGE: u64 = 1 << 40;
+
+fn set_undo(bench: &Bench, undo_space: UndoSpace) {
+    let settings = Settings { undo_space, ..bench.app.state.settings() };
+    bench.app.state.set_settings(settings);
+}
+
+/// Reads the folder again; the second frame shows it.
+fn list_again(bench: &mut Bench) {
+    bench.nav.files.reload();
+    bench.screens();
+    bench.screens();
+}
+
+/// The lines Delete asks with on `names`, marked when several.
+fn asked(bench: &mut Bench, names: &[&str]) -> Vec<(String, Tone)> {
+    for name in names.iter().filter(|_| names.len() > 1) {
+        select(bench, name);
+        bench.press(Key::Select);
+    }
+    choose(bench, names[0], Action::Delete);
+    said(bench)
+}
+
+/// The open question's lines.
+fn said(bench: &mut Bench) -> Vec<(String, Tone)> {
+    prompt(bench).lines.into_iter().map(|line| (line.text, line.tone)).collect()
+}
+
+fn line(text: &str, tone: Tone) -> (String, Tone) {
+    (text.to_string(), tone)
+}
+
+fn frees(bytes: u64) -> (String, Tone) {
+    (language::fill(Label::PromptFrees, &[&language::size(bytes)]), Tone::Muted)
+}
+
+fn folder() -> (String, Tone) {
+    (language::string(Label::PromptFolderOne), Tone::Bad)
+}
+
+/// How the last job ended, and whether Undo has it.
+fn ended(bench: &Bench) -> (JobEnd, bool) {
+    let Some(Finished::Job(job)) = bench.app.state.finished().pop() else { panic!("a finished job") };
+    (job.end, job.undo.is_some())
+}
+
+#[test]
+fn files_undo_keeps_are_said_to_come_back_and_free_nothing() {
+    let mut bench = files("ask-delete-kept", &["a.txt", "b.txt"]);
+    assert_eq!(asked(&mut bench, &["a.txt"]), [line("Undo puts it back", Tone::Muted)]);
+    bench.press(Key::B);
+    assert_eq!(asked(&mut bench, &["a.txt", "b.txt"]), [line("Undo puts them back", Tone::Muted)]);
+    confirm(&mut bench);
+    bench.screens();
+    assert!(bench.app.sd.stat("/a.txt").is_err() && bench.app.sd.stat("/b.txt").is_err());
+    assert_eq!(ended(&bench), (JobEnd::Done, true));
+}
+
+#[test]
+fn files_larger_than_the_undo_space_have_no_way_back() {
+    let mut bench = files("ask-delete-large", &["a.txt", "b.txt"]);
+    let at = bench.nav.files.entries.iter().position(|entry| entry.name == "a.txt").unwrap();
+    bench.nav.files.entries[at].size = HUGE;
+    let alone = [frees(HUGE), line("Undo cannot keep it: no way back", Tone::Warn)];
+    assert_eq!(asked(&mut bench, &["a.txt"]), alone);
+    bench.press(Key::B);
+    // One entry holds them all, or none.
+    let both = [frees(HUGE + 4), line("Undo cannot keep them: no way back", Tone::Warn)];
+    assert_eq!(asked(&mut bench, &["a.txt", "b.txt"]), both);
+}
+
+#[test]
+fn with_the_undo_space_off_the_question_says_what_is_freed() {
+    let mut bench = files("ask-delete-off", &["a.txt"]);
+    set_undo(&bench, UndoSpace::OFF);
+    assert_eq!(asked(&mut bench, &["a.txt"]), [frees(4)]);
+    confirm(&mut bench);
+    bench.screens();
+    assert_eq!(ended(&bench), (JobEnd::Done, false));
+}
+
+#[test]
+fn a_folder_is_promised_nothing_until_it_is_weighed() {
+    let mut bench = files("ask-delete-folder", &["a.txt"]);
+    bench.app.sd.mkdirs("/roms").unwrap();
+    bench.app.sd.write_all("/roms/game.nds", b"game").unwrap();
+    list_again(&mut bench);
+    assert_eq!(asked(&mut bench, &["roms"])[0], folder());
+    assert!(!said(&mut bench).iter().any(|(text, _)| text.starts_with("Undo")));
+    bench.press(Key::B);
+    choose(&mut bench, "roms", Action::Properties);
+    bench.screens();
+    bench.press(Key::B);
+    assert!(asked(&mut bench, &["roms"]).contains(&line("Undo puts it back", Tone::Muted)));
+}
+
+#[test]
+fn what_undo_never_covers_is_counted_apart() {
+    let mut bench = files("ask-delete-own", &["a.txt"]);
+    // It holds the app's own files.
+    let own = asked(&mut bench, &["3ds"]);
+    assert_eq!(own[..2], [folder(), line("Undo cannot keep it: no way back", Tone::Warn)]);
+    bench.press(Key::B);
+    let both = asked(&mut bench, &["3ds", "a.txt"]);
+    assert_eq!(both[..2], [folder(), line("No way back for 1 item", Tone::Warn)]);
+}
+
+#[test]
+fn on_a_full_card_a_delete_has_no_way_back_and_still_goes() {
+    let mut bench = files("ask-delete-full", &["a.txt"]);
+    fill_card(&mut bench);
+    let forever = [frees(4), line("Undo cannot keep it: no way back", Tone::Warn)];
+    assert_eq!(asked(&mut bench, &["a.txt"]), forever);
+    // Stands for a space that takes nothing.
+    set_undo(&bench, UndoSpace::OFF);
+    confirm(&mut bench);
+    bench.screens();
+    assert_eq!(ended(&bench), (JobEnd::Done, false), "the card can be cleared");
+}
+
+#[test]
+fn on_a_full_card_undo_keeps_what_an_old_entry_makes_room_for() {
+    let mut bench = files("ask-delete-full-drops", &["a.txt"]);
+    fill_card(&mut bench);
+    let entry = |tickets| UndoSummary { id: 1, paths: Vec::new(), folders: 0, bytes: 0, tickets };
+    bench.app.state.set_undo_snapshot(vec![entry(0)]);
+    assert_eq!(asked(&mut bench, &["a.txt"]), [line("Undo puts it back", Tone::Muted)]);
+    bench.press(Key::B);
+    // Ticket copies never leave unasked.
+    bench.app.state.set_undo_snapshot(vec![entry(1)]);
+    assert_eq!(asked(&mut bench, &["a.txt"])[1], line("Undo cannot keep it: no way back", Tone::Warn));
+}
+
+#[test]
+fn a_promised_delete_fails_once_undo_cannot_keep_it() {
+    let mut bench = files("ask-delete-broken", &["a.txt"]);
+    assert_eq!(asked(&mut bench, &["a.txt"]), [line("Undo puts it back", Tone::Muted)]);
+    set_undo(&bench, UndoSpace::OFF);
+    confirm(&mut bench);
+    bench.screens();
+    assert!(bench.app.sd.stat("/a.txt").is_ok(), "the file stays");
+    assert_eq!(ended(&bench), (JobEnd::Failed(Failure::UndoNeeded.into()), false));
+}
+
+#[test]
+fn the_long_deletes_question_keeps_the_promise_too() {
+    let mut bench = files("ask-delete-long", &["a.txt"]);
+    bench.app.sd.mkdirs("/many").unwrap();
+    list_again(&mut bench);
+    let weight = Some(Weight { bytes: 4, items: 1000 });
+    *bench.nav.files.manager.measured.locked() = Some(Measured { paths: vec!["/many".into()], weight });
+    asked(&mut bench, &["many"]);
+    confirm(&mut bench);
+    let long = [line("1,000 items", Tone::Muted), line("Undo puts it back", Tone::Muted)];
+    assert_eq!(said(&mut bench), long);
+    set_undo(&bench, UndoSpace::OFF);
+    confirm(&mut bench);
+    bench.screens();
+    assert!(bench.app.sd.stat("/many").is_ok(), "the folder stays");
+}

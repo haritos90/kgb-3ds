@@ -229,7 +229,7 @@ pub fn long_prompts() -> Vec<(&'static str, BottomScreen)> {
         ..prompt(
             "Long operation expected - execute in background?",
             "Gem Hunt Y (Europe).cci, Harbor Lights 3D.cci",
-            &[("Frees 1.3 GB", Tone::Muted)],
+            &[("Frees 1.3 GB", Tone::Muted), ("Undo cannot keep them: no way back", Tone::Warn)],
             Vec::new(),
             Some((Key::Y, "Yes")),
         )

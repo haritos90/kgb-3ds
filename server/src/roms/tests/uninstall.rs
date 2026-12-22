@@ -184,7 +184,7 @@ fn a_removal_promised_to_undo_takes_nothing_it_cannot_keep() {
         let on_card = [("3ds/Tool/Tool.3dsx", program(64)), ("tool.nds", program(64))];
         let (fs, state) = (card(&format!("promised-{name}"), &on_card), State::new(settings));
         let present = || files.iter().filter(|file| fs.stat(&file.path).is_ok()).count();
-        assert_eq!(undo_keeps(&state, &files), is_kept, "{name}");
+        assert_eq!(undo_keeps(crate::undo::limit_now(&state), &files), is_kept, "{name}");
         assert_eq!(remove_all(&fs, &state, "Tool", &files, folders.as_slice(), true).is_ok(), is_kept, "{name}");
         let done = ended(&state);
         assert_eq!(done.job.kind, JobKind::Uninstall);

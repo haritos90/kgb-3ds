@@ -15,7 +15,7 @@ use super::{Sweep, controls, item, page, question, quiet, refusal, scrolled};
 use crate::app::App;
 use crate::language;
 use crate::nav::lane::Lane;
-use crate::nav::{Ask, Control, Effect, Keys};
+use crate::nav::{Ask, Control, Effect, Frame, Keys};
 
 #[derive(Default)]
 pub struct Mods {
@@ -100,7 +100,8 @@ impl Mods {
     }
 
     /// Scrolls; A asks before removing them all, unless refused.
-    pub fn input(&mut self, app: &App, keys: &Keys) -> Effect {
+    pub fn input(&mut self, frame: &Frame, keys: &Keys) -> Effect {
+        let app = frame.app;
         self.offset = scrolled(self.offset, keys, self.rows().len());
         let Some(unused) = self.unused.as_ref().filter(|_| keys.is_pressed(Key::A) && self.can_remove()) else {
             return Effect::None;
@@ -109,7 +110,7 @@ impl Mods {
             app.refusals.because(Toast::NotStarted, failure);
             return Effect::None;
         }
-        let keeps = mods::undo_keeps(&app.state, unused);
+        let keeps = mods::undo_keeps(&app.state, unused) && !frame.undo_room().is_full;
         Effect::Ask(Ask::Sweep(Sweep::Mods {
             folders: unused.iter().map(|folder| folder.path.clone()).collect(),
             summary: summary(unused),
@@ -138,13 +139,13 @@ impl Mods {
     }
 }
 
-/// The question; it says whether Undo can bring them back.
-pub fn prompt(summary: &str, keeps: bool) -> Prompt {
+/// The question on `count` folders; says whether Undo helps.
+pub fn prompt(count: usize, summary: &str, keeps: bool) -> Prompt {
     let cards = Line::new(language::string(Label::PromptModsCardOut), Tone::Warn);
     let undo = if keeps {
-        Line::new(language::string(Label::PromptModsUndo), Tone::Muted)
+        Line::new(language::counted(Label::PromptModsUndo, count), Tone::Muted)
     } else {
-        Line::new(language::string(Label::PromptModsForever), Tone::Bad)
+        Line::new(language::counted(Label::PromptModsForever, count), Tone::Bad)
     };
     question(Label::PromptUnusedMods, summary.to_string(), vec![cards, undo], None)
 }

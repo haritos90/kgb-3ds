@@ -6,7 +6,7 @@ use ui::Label;
 use ui::model::{Bottom, Key, Tab, Touch};
 
 use crate::language;
-use crate::nav::tests::{answer, confirm, on, prompt};
+use crate::nav::tests::{answer, confirm, fill_card, on, prompt};
 use crate::tests::{Bench, answered};
 use crate::whole::FsExt;
 
@@ -117,7 +117,21 @@ fn with_the_undo_space_off_the_mods_question_promises_no_undo() {
     assert_eq!(names(&mut bench), ["0004000000055D00"]);
     bench.press(Key::A);
     let lines: Vec<String> = prompt(&mut bench).lines.into_iter().map(|line| line.text).collect();
-    assert!(lines.contains(&text(Label::PromptModsForever)) && !lines.contains(&text(Label::PromptModsUndo)));
+    let said = |label: Label| lines.contains(&language::counted(label, 1));
+    assert!(said(Label::PromptModsForever) && !said(Label::PromptModsUndo));
+}
+
+#[test]
+fn on_a_full_card_the_mods_question_promises_no_undo() {
+    let mut bench = on("sweep-mods-full", Tab::System);
+    bench.app.sd.mkdirs(FOLDER).unwrap();
+    open(&mut bench, MODS_ROW);
+    bench.screens();
+    assert_eq!(names(&mut bench), ["0004000000055D00"]);
+    fill_card(&mut bench);
+    bench.press(Key::A);
+    let lines: Vec<String> = prompt(&mut bench).lines.into_iter().map(|line| line.text).collect();
+    assert!(lines.contains(&language::counted(Label::PromptModsForever, 1)), "{lines:?}");
 }
 
 #[test]

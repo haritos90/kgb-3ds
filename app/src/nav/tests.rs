@@ -79,6 +79,12 @@ pub(crate) fn answer(bench: &mut Bench, key: Key) -> Flow {
     bench.press(key)
 }
 
+/// Fills the card; the undo space holds nothing to drop.
+pub(super) fn fill_card(bench: &mut Bench) {
+    bench.view.status.sd = Some(server::platform::Space { free: 0, total: 1 << 30 });
+    bench.app.state.set_undo_snapshot(Vec::new());
+}
+
 /// Confirms the open prompt once its guard is over.
 pub(super) fn confirm(bench: &mut Bench) -> Flow {
     answer(bench, Key::Y)

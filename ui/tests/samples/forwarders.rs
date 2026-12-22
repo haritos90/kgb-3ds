@@ -5,7 +5,7 @@ use ui::model::{Acts, Bottom, BottomScreen, Command, FileInfo, FileKind, FilePan
 
 use super::browse_bottom::{asking, prompt};
 use super::roms::icons_break;
-use super::{dates, fill, own, text};
+use super::{dates, fill, language, own, text};
 
 const GAME: &str = "Dash Karts DS (Europe).nds";
 
@@ -43,17 +43,32 @@ fn warning(change: &str, icons: usize) -> Prompt {
     Prompt { cancel: Command::new(Key::B, text(Label::NandGoBack)), is_dangerous: true, ..asked }
 }
 
-/// A delete, a move and a rename that break icons.
+/// Files' own delete question, saying what Undo does.
+fn delete(title: &str, name: &str, lines: &[(&str, Tone)]) -> Prompt {
+    let asked = prompt(title, name, lines, Vec::new(), Some((Key::Y, &text(Label::ButtonDelete))));
+    Prompt { is_dangerous: true, cancel: Command::new(Key::B, text(Label::ButtonKeep)), ..asked }
+}
+
+/// Deletes, a move and a rename, most breaking icons.
 pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
     let game = || panel(FileKind::Other, GAME, "32.0 MB · {2026-11-19}, 16:20");
-    let frees = fill(Label::PromptFrees, &["32.0 MB"]);
-    let lines = [(frees.as_str(), Tone::Muted), (&icons_break(1), Tone::Warn)];
-    let delete =
-        prompt(&text(Label::PromptDeleteTitle), GAME, &lines, Vec::new(), Some((Key::Y, &text(Label::ButtonDelete))));
-    let delete = Prompt { is_dangerous: true, cancel: Command::new(Key::B, text(Label::ButtonKeep)), ..delete };
+    let counted = |label: Label, count: usize| language().locale().counted(label, count);
+    let kept = [(&*counted(Label::PromptModsUndo, 1), Tone::Muted), (&icons_break(1), Tone::Warn)];
+    let lost = [
+        (&*fill(Label::PromptFrees, &["512.0 MB"]), Tone::Muted),
+        (&*counted(Label::PromptModsForever, 1), Tone::Warn),
+        (&icons_break(1), Tone::Warn),
+    ];
+    let some = [(&*text(Label::PromptFolderOne), Tone::Bad), (&*counted(Label::PromptSomeForever, 1), Tone::Warn)];
+    let one = text(Label::PromptDeleteTitle);
     let rename = warning(&fill(Label::NandRename, &["nds", "ds"]), 2);
     vec![
-        ("browse-ask-delete-icon", asking(game(), delete)),
+        ("browse-ask-delete-icon", asking(game(), delete(&one, GAME, &kept))),
+        ("browse-ask-delete-lost", asking(game(), delete(&one, GAME, &lost))),
+        (
+            "browse-ask-delete-some",
+            asking(game(), delete(&counted(Label::PromptDeleteMany, 2), "3ds, Notes.txt", &some)),
+        ),
         ("browse-ask-move-icon", asking(game(), warning(&fill(Label::NandMove, &[GAME]), 1))),
         ("browse-ask-rename-icons", asking(panel(FileKind::Folder, "nds", "14 items"), rename)),
     ]

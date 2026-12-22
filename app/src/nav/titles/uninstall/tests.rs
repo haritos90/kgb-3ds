@@ -4,6 +4,7 @@ use server::titles::families;
 use server::titles::mods::Mods;
 
 use super::*;
+use crate::nav::tests::words;
 
 const GAME: u64 = 0x0004_0000_0005_5D00;
 
@@ -37,4 +38,24 @@ fn the_mods_tick_alone_does_not_keep_the_sheet_open() {
     let mut sheet = Sheet::new(&family(), None, None, Some(&folder())).unwrap();
     assert!(sheet.keep_installed(&[Title { id: GAME, ..Title::default() }]));
     assert!(!sheet.keep_installed(&[]));
+}
+
+/// What a game file's question adds of Undo.
+fn game_lines(limit: u64, takes_save: bool) -> Vec<String> {
+    let save = SaveFile { path: "/roms/nds/saves/Kart.sav".into(), size: 10 };
+    let rom = Rom { path: "/roms/nds/Kart.nds".into(), size: 100, save: Some(save), ..Rom::default() };
+    let mut sheet = Sheet::of_rom(&rom, None, 0, UndoRoom { limit, is_full: false });
+    if takes_save {
+        sheet.flip(0);
+    }
+    words(&sheet.prompt()).2.split_off(1)
+}
+
+#[test]
+fn a_game_files_question_says_whether_undo_keeps_all_that_goes() {
+    assert_eq!(game_lines(105, false), ["Undo puts it back"]);
+    // The save makes them too large together.
+    assert_eq!(game_lines(105, true), ["Undo cannot keep them: no way back"]);
+    assert_eq!(game_lines(110, true), ["Undo puts them back"]);
+    assert!(game_lines(0, false).is_empty());
 }

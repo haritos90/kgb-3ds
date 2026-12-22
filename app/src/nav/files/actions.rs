@@ -8,7 +8,7 @@ use server::platform::Entry;
 use server::retroarch::system::{self, System};
 use server::storage::{Change, OnClash, Storage};
 use server::titles::forwarder;
-use server::undo;
+use server::undo::{self, Kind};
 use ui::Label;
 use ui::model::{Bottom, Cell, Grid, Key};
 
@@ -16,6 +16,7 @@ use super::change::refuses_secret;
 use super::clash::pasting;
 use super::looks::{Found, Item};
 use super::manager::{Clipboard, Typing};
+use super::prompts::Undone;
 use super::{Ask, Effect, Frame, Keys, Origin, Page, State, kinds};
 use crate::nav::titles::Launch;
 
@@ -314,6 +315,21 @@ impl State {
         self.act(frame, ACTIONS[i], from)
     }
 
+    /// The question before `targets`, at `paths`, go.
+    fn ask_delete(&self, frame: &Frame, targets: &[Entry], paths: Vec<String>) -> Ask {
+        let folders = targets.iter().filter(|entry| entry.is_folder).count();
+        let bytes = targets.iter().filter(|entry| !entry.is_folder).map(|entry| entry.size).sum();
+        let count = targets.len() as u64;
+        let measured = self.weight_of(&paths);
+        let weight = measured.unwrap_or(Weight { bytes, items: count });
+        let item =
+            |(entry, path): (&Entry, &String)| undo::Item::stored(Kind::Deleted, path, entry.is_folder, entry.size);
+        let items = targets.iter().zip(&paths).map(item).collect();
+        let undone = Undone::of(frame.undo_room(), items, measured);
+        let icons = frame.app.plat.with_titles_now(|titles| forwarder::starters(titles, &paths).count());
+        Ask::Delete { paths, folders, weight, undone, icons: icons.unwrap_or_default() }
+    }
+
     fn act(&mut self, frame: &Frame, action: Action, from: Origin) -> Effect {
         let targets: Vec<Entry> = self.targets(from).into_iter().cloned().collect();
         let paths: Vec<String> = targets.iter().map(|entry| self.path_of(&entry.name)).collect();
@@ -342,14 +358,7 @@ impl State {
                     );
                 }
             }
-            Action::Delete => {
-                let folders = targets.iter().filter(|entry| entry.is_folder).count();
-                let bytes = targets.iter().filter(|entry| !entry.is_folder).map(|entry| entry.size).sum();
-                let items = targets.len() as u64;
-                let weight = self.weight_of(&paths).unwrap_or(Weight { bytes, items });
-                let icons = frame.app.plat.with_titles_now(|titles| forwarder::starters(titles, &paths).count());
-                return Effect::Ask(Ask::Delete { paths, folders, weight, icons: icons.unwrap_or_default() });
-            }
+            Action::Delete => return Effect::Ask(self.ask_delete(frame, &targets, paths)),
             Action::Properties => {
                 self.page = Page::Properties { from };
                 self.measure(frame.app, &targets, paths);
@@ -457,3 +466,6 @@ impl State {
         Bottom::Grid(Grid { title: language::string(Label::HeadOptions), note, columns: COLUMNS, cells, cursor })
     }
 }
+
+#[cfg(test)]
+mod tests;

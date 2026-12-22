@@ -34,7 +34,7 @@ impl Sweep {
         match self {
             Sweep::Tickets { plain, purchases, share } => tickets::first_prompt(plain, purchases, *share),
             Sweep::Purchases { plain, purchases } => tickets::purchases_prompt(plain, purchases),
-            Sweep::Mods { summary, keeps, .. } => mods::prompt(summary, *keeps),
+            Sweep::Mods { folders, summary, keeps } => mods::prompt(folders.len(), summary, *keeps),
         }
     }
 }

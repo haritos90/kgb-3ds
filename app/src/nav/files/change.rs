@@ -12,7 +12,7 @@ use server::platform::Fs;
 use server::state::{self, FinishedJob, Note, Subject};
 use server::storage::joined::Storages;
 use server::storage::protected;
-use server::storage::{Change, Storage};
+use server::storage::{Change, Pace, Storage};
 use server::text::edit::Over;
 use server::titles::forwarder;
 use server::toast::Toast;
@@ -136,7 +136,7 @@ impl State {
     pub fn after_warning(&mut self, app: &App, change: Change) -> Option<Ask> {
         if !change.changes_nand() {
             // NAND stays read-only for anything not unlocked.
-            self.run(app, &app.storages, change);
+            self.run(app, &app.storages, change, false);
             return None;
         }
         match Gate::of(app, change) {
@@ -156,10 +156,15 @@ impl State {
             app.refusals.because(Toast::NotChanged, Failure::NandOff);
             return;
         }
-        self.run(app, &app.storages.with_nand_writes(), change);
+        self.run(app, &app.storages.with_nand_writes(), change, false);
     }
 
-    fn run(&mut self, app: &App, storages: &Storages, change: Change) {
+    /// Deletes `paths` into the undo space, or not at all.
+    pub fn delete_kept(&mut self, app: &App, paths: Vec<String>, pace: Pace) {
+        self.run(app, &app.storages, Change::Delete { paths, pace }, true);
+    }
+
+    fn run(&mut self, app: &App, storages: &Storages, change: Change, is_kept_only: bool) {
         if refuses_secret(app, &change) {
             return;
         }
@@ -182,7 +187,7 @@ impl State {
         match change {
             Change::Delete { paths, pace } => {
                 self.clear_marks();
-                self.submit(app, Work::Delete { fs: shared(None), paths, pace, reach });
+                self.submit(app, Work::Delete { fs: shared(None), paths, pace, reach, is_kept_only });
             }
             // The target's storage tells the room left.
             Change::Copy { sources, target, on_clash } => {

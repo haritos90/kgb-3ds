@@ -150,9 +150,9 @@ fn ask_purchases() -> BottomScreen {
 
 fn ask_mods(keeps: bool) -> BottomScreen {
     let undo = if keeps {
-        Line::new(text(Label::PromptModsUndo), Tone::Muted)
+        Line::new(counted(Label::PromptModsUndo, 3), Tone::Muted)
     } else {
-        Line::new(text(Label::PromptModsForever), Tone::Bad)
+        Line::new(counted(Label::PromptModsForever, 3), Tone::Bad)
     };
     let lines = vec![Line::new(text(Label::PromptModsCardOut), Tone::Warn), undo];
     let name = fill(Label::FilesSummary, &[&counted(Label::CountFolders, 3), "245.1 MB"]);

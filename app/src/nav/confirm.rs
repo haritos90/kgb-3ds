@@ -24,7 +24,7 @@ use super::Flow;
 use super::files::clash::Clash;
 use super::files::counting::Counting;
 use super::files::edit::{Changed, Entering, Unsaved};
-use super::files::prompts;
+use super::files::prompts::{self, Undone};
 use super::release::Release;
 use super::restart::Restart;
 use super::system::Sweep;
@@ -54,6 +54,7 @@ pub enum Ask {
         paths: Vec<String>,
         folders: usize,
         weight: Weight,
+        undone: Undone,
         /// HOME Menu icons whose games go.
         icons: usize,
     },
@@ -61,6 +62,7 @@ pub enum Ask {
     DeleteLong {
         paths: Vec<String>,
         weight: Weight,
+        undone: Undone,
     },
     /// `deletes_source` is the tick; `charge` the battery level when low.
     Install {

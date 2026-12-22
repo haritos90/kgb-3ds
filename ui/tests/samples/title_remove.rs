@@ -1,5 +1,7 @@
 //! A program's Delete with the other files its app lists.
 
+use std::iter::once;
+
 use ui::lang::Label;
 use ui::model::{BottomScreen, Command, Fact, Focus, Hint, Key, Line, Prompt, Tone, TopScreen};
 use ui::screens;
@@ -35,8 +37,8 @@ fn counted(label: Label, count: usize) -> String {
     language().locale().counted(label, count)
 }
 
-fn lost() -> Line {
-    Line::alone(text(Label::PromptModsForever), Tone::Bad)
+fn lost(files: usize) -> Line {
+    Line::alone(counted(Label::PromptModsForever, files), Tone::Bad)
 }
 
 /// The question about `files`, `left` staying, after `warnings`.
@@ -56,10 +58,11 @@ fn delete(warnings: Vec<Line>, files: &[&str], left: &[&str], size: f64) -> Bott
 
 /// Nothing else goes, but a listed file stays.
 fn alone() -> BottomScreen {
+    let undone = Line::new(counted(Label::PromptModsUndo, 1), Tone::Muted);
     let size = Fact { label: text(Label::FactSize), value: bytes(3.0 * MB), tone: Tone::Plain, mark: None };
     let prompt = Prompt {
         facts: vec![size],
-        lines: screens::staying(&["/boot.3dsx"], language().locale()),
+        lines: once(undone).chain(screens::staying(&["/boot.3dsx"], language().locale())).collect(),
         icon: Some(art(48, 3)),
         confirm: Some(Command::new(Key::Y, text(Label::ButtonDelete))),
         is_dangerous: true,
@@ -72,7 +75,7 @@ fn alone() -> BottomScreen {
 fn fullest() -> BottomScreen {
     let icons = Line::new(counted(Label::PromptIconsBreak, 12), Tone::Warn);
     let kept = ["/boot.3dsx", "/luma/payloads/orbit-notes.firm", "/shared-notes.nds"];
-    delete(vec![lost(), icons], &[PROGRAM].repeat(999), &kept, 1023.9 * MB)
+    delete(vec![lost(999), icons], &[PROGRAM].repeat(999), &kept, 1023.9 * MB)
 }
 
 pub fn tops() -> Vec<(&'static str, TopScreen)> {
@@ -84,7 +87,7 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
     vec![
         ("titles-panel-delete-listed", delete(vec![], &all, &[], 7.4 * MB)),
         ("titles-panel-delete-listed-stays", delete(vec![], &all[..3], &["/boot.3dsx"], 5.1 * MB)),
-        ("titles-panel-delete-listed-lost", delete(vec![lost()], &all, &[], 212.0 * MB)),
+        ("titles-panel-delete-listed-lost", delete(vec![lost(all.len())], &all, &[], 212.0 * MB)),
         ("titles-panel-delete-listed-alone", alone()),
         ("titles-panel-delete-listed-long", delete(vec![], &[DEEP, OTHERS[1]], &[], 3.4 * MB)),
         ("titles-panel-delete-listed-fullest", fullest()),

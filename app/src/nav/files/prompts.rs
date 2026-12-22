@@ -9,6 +9,7 @@ use server::retroarch::{Core, System};
 use server::storage::Unpack;
 use server::text::edit::{EDIT_CAP_BYTES, NotOpened, Refusal as EditRefusal};
 use server::titles::dsiware;
+use server::undo::{self, Item};
 use ui::Label;
 use ui::lang::capitalized;
 use ui::model::{Choice, Command, Key, Line, Prompt, Tone};
@@ -21,6 +22,7 @@ use super::kinds;
 use super::panel::fact;
 
 use crate::language;
+use crate::nav::ctx::UndoRoom;
 
 const MEBIBYTE: u64 = 1 << 20;
 
@@ -52,6 +54,70 @@ pub enum Blocked {
     Scan(Failure),
     /// Why a text file is not opened for editing.
     Edit(NotOpened),
+}
+
+/// What Undo does with the items of a delete.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Undone {
+    /// The undo space is off.
+    Off,
+    /// A folder is not weighed yet.
+    Unknown,
+    All,
+    /// This many go forever; the others come back.
+    AllBut(usize),
+    Nothing,
+}
+
+impl Undone {
+    /// For items that fit the space whole or not.
+    pub fn whole(room: UndoRoom, is_fitting: bool) -> Undone {
+        match room.limit {
+            0 => Undone::Off,
+            _ if is_fitting && !room.is_full => Undone::All,
+            _ => Undone::Nothing,
+        }
+    }
+
+    /// For `items`, those not covered erased; `weight` measured all.
+    pub fn of(room: UndoRoom, items: Vec<Item>, weight: Option<Weight>) -> Undone {
+        let limit = room.limit;
+        let (kept, lost): (Vec<Item>, Vec<Item>) = items.into_iter().partition(|item| undo::covers(&item.path));
+        if limit > 0 && kept.is_empty() {
+            return Undone::Nothing;
+        }
+        let known = Undone::whole(room, undo::would_keep(limit, &kept));
+        if known != Undone::All {
+            return known;
+        }
+        let is_weighed = weight.is_some_and(|weight| weight.bytes <= limit);
+        if !is_weighed && kept.iter().any(|item| item.is_folder) {
+            // The weight may be that of the items not covered.
+            return if weight.is_some() && lost.is_empty() { Undone::Nothing } else { Undone::Unknown };
+        }
+        if lost.is_empty() { Undone::All } else { Undone::AllBut(lost.len()) }
+    }
+
+    /// The question said that everything comes back.
+    pub fn is_promised(self) -> bool {
+        self == Undone::All
+    }
+
+    /// Whether the bytes leave the card.
+    pub fn frees(self) -> bool {
+        matches!(self, Undone::Off | Undone::Nothing)
+    }
+
+    /// What the question says of its `count` items.
+    pub fn line(self, count: usize) -> Option<Line> {
+        let (label, count, tone) = match self {
+            Undone::Off | Undone::Unknown => return None,
+            Undone::All => (Label::PromptModsUndo, count, Tone::Muted),
+            Undone::AllBut(lost) => (Label::PromptSomeForever, lost, Tone::Warn),
+            Undone::Nothing => (Label::PromptModsForever, count, Tone::Warn),
+        };
+        Some(Line::new(language::counted(label, count), tone))
+    }
 }
 
 pub(super) fn tick(label: Label, value: String, is_on: bool) -> Choice {
@@ -194,13 +260,15 @@ fn long(name: &str, size: String) -> Prompt {
 }
 
 /// The long-job prompt for a delete.
-pub fn delete_long(paths: &[String], weight: Weight) -> Prompt {
+pub fn delete_long(paths: &[String], weight: Weight, undone: Undone) -> Prompt {
     let names: Vec<&str> = paths.iter().map(|path| paths::name(path)).collect();
     let size = match weight.bytes {
-        0 => kinds::items(weight.items),
-        bytes => language::fill(Label::PromptFrees, &[&language::size(bytes)]),
+        bytes if bytes > 0 && undone.frees() => language::fill(Label::PromptFrees, &[&language::size(bytes)]),
+        _ => kinds::items(weight.items),
     };
-    long(&screens::listed(&names, language::locale()), size)
+    let mut prompt = long(&screens::listed(&names, language::locale()), size);
+    prompt.lines.extend(undone.line(paths.len()));
+    prompt
 }
 
 /// A folder by A, a file by X; named next.

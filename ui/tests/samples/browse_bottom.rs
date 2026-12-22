@@ -465,7 +465,7 @@ fn prompts() -> Vec<(&'static str, BottomScreen)> {
     let mut delete = prompt(
         "Delete 2 items?",
         "17694r2.zip, 5985.zip",
-        &[("Frees 4.0 MB", Tone::Muted)],
+        &[("Undo puts them back", Tone::Muted)],
         Vec::new(),
         Some((Key::Y, "Delete")),
     );

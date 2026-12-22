@@ -257,7 +257,7 @@ impl State {
             }
             Row::Uninstall | Row::Delete => {
                 self.page = Page::Panel;
-                return self.uninstall_sheet(frame.app);
+                return self.uninstall_sheet(frame);
             }
             Row::SaveData => self.open_save_data(frame.app),
             Row::Tickets => {

@@ -7,10 +7,10 @@ use std::sync::Arc;
 use server::failure::Failure;
 use server::platform::{Fs, Items, Media, Title};
 use server::roms::{self, Rom, SaveFile};
-use server::state::{self, Note};
+use server::state::Note;
 use server::title_id::Slot;
 use server::titles::forwarder;
-use server::titles::homebrew::{self, HomebrewFile};
+use server::titles::homebrew::HomebrewFile;
 use server::titles::mods::{Mods, uninstall_with};
 use server::titles::rows::Row;
 use server::titles::taken::{Taken, app_of};
@@ -23,9 +23,11 @@ use ui::screens::{leaving, staying};
 use super::{Page, State, own_id};
 use crate::app::App;
 use crate::language;
+use crate::nav::ctx::UndoRoom;
 use crate::nav::files::kinds;
+use crate::nav::files::prompts::Undone;
 use crate::nav::lane::Lane;
-use crate::nav::{Ask, Effect, nand};
+use crate::nav::{Ask, Effect, Frame, nand};
 
 /// What a tick removes.
 pub enum Target {
@@ -56,8 +58,7 @@ pub struct GameFile {
     pub is_program: bool,
     /// What goes with a `.3dsx`, and what stays.
     pub taken: Taken,
-    /// Undo cannot keep all of what the question lists.
-    pub is_lost: bool,
+    pub undo_room: UndoRoom,
 }
 
 impl GameFile {
@@ -81,10 +82,18 @@ impl GameFile {
         once(&self.path).chain(self.taken.listed.iter().map(|file| &file.path)).map(String::as_str).collect()
     }
 
-    /// All that goes, the game or program first.
-    fn files(&self) -> Vec<roms::Removal> {
+    /// All that goes, the game first; `ticks` add saves.
+    fn files<'a>(&self, ticks: impl IntoIterator<Item = &'a Tick>) -> Vec<roms::Removal> {
         let own = roms::Removal { path: self.path.clone(), size: self.size };
-        once(own).chain(self.taken.files().cloned()).collect()
+        let saves = ticks.into_iter().filter(|tick| tick.is_on).filter_map(|tick| match &tick.target {
+            Target::Save(save) => Some(roms::Removal { path: save.path.clone(), size: save.size }),
+            Target::Part { .. } | Target::Mods { .. } => None,
+        });
+        once(own).chain(self.taken.files().cloned()).chain(saves).collect()
+    }
+
+    fn undone(&self, files: &[roms::Removal]) -> Undone {
+        Undone::whole(self.undo_room, roms::undo_keeps(self.undo_room.limit, files))
     }
 }
 
@@ -166,17 +175,16 @@ impl Sheet {
     }
 
     /// A game file `icons` start; its save starts kept.
-    pub fn of_rom(rom: &Rom, icon: Option<Icon>, icons: usize) -> Sheet {
+    pub fn of_rom(rom: &Rom, icon: Option<Icon>, icons: usize, undo_room: UndoRoom) -> Sheet {
         let taken = Taken::default();
-        let game = GameFile { path: rom.path.clone(), size: rom.size, is_program: false, taken, is_lost: false };
+        let game = GameFile { path: rom.path.clone(), size: rom.size, is_program: false, taken, undo_room };
         let ticks = rom.save.iter().map(|save| Tick { target: Target::Save(save.clone()), is_on: false }).collect();
         Sheet { name: rom.name().to_string(), icon, ticks, game: Some(game), icons, expected: None }
     }
 
     /// A `.3dsx` and what it takes along; nothing to tick.
-    pub fn of_program(file: &HomebrewFile, taken: Taken, icon: Option<Icon>, state: &state::State) -> Sheet {
-        let mut game = GameFile { path: file.path.clone(), size: file.size, is_program: true, taken, is_lost: false };
-        game.is_lost = game.is_listed() && !roms::undo_keeps(state, &game.files());
+    pub fn of_program(file: &HomebrewFile, taken: Taken, icon: Option<Icon>, undo_room: UndoRoom) -> Sheet {
+        let game = GameFile { path: file.path.clone(), size: file.size, is_program: true, taken, undo_room };
         let name = file.name().to_string();
         Sheet { name, icon, ticks: Vec::new(), game: Some(game), icons: 0, expected: None }
     }
@@ -192,8 +200,10 @@ impl Sheet {
     /// The question that lists each file that goes.
     fn listing(&self, game: &GameFile, asked: Prompt) -> Prompt {
         let files = game.named();
-        let lost = game.is_lost.then(|| Line::alone(language::string(Label::PromptModsForever), Tone::Bad));
-        let button = if game.is_lost { Label::ActionForget } else { Label::ButtonDelete };
+        let is_lost = !game.undone(&game.files([])).is_promised();
+        let forever = || language::counted(Label::PromptModsForever, files.len());
+        let lost = is_lost.then(|| Line::alone(forever(), Tone::Bad));
+        let button = if is_lost { Label::ActionForget } else { Label::ButtonDelete };
         let warnings = lost.into_iter().chain(nand::icons_line(self.icons)).collect();
         Prompt {
             title: language::counted(Label::PromptDeleteMany, files.len()),
@@ -255,12 +265,14 @@ impl Sheet {
                 false if save_goes => Some(Line::new(language::string(Label::UninstallSavesRemoved), Tone::Warn)),
                 false => Some(Line::new(language::string(Label::UninstallSaveKept), Tone::Muted)),
             };
+            let undone = game.undone(&game.files(&self.ticks)).line(1 + usize::from(save_goes));
             return Prompt {
                 facts: vec![size_fact(game.whole())],
                 choices: self.ticks.iter().map(choice).collect(),
                 alternative: select.filter(|_| !self.ticks.is_empty()),
                 lines: effect
                     .into_iter()
+                    .chain(undone)
                     .chain(nand::icons_line(self.icons))
                     .chain(staying(&game.left(), language::locale()))
                     .collect(),
@@ -312,23 +324,15 @@ fn part_word(slot: Slot) -> &'static str {
 }
 
 /// Deletes the game and ticked save; false without a thread.
-fn remove_game(app: &App, lane: &Lane<io::Result<()>>, name: String, game: &GameFile, ticked: Vec<Tick>) -> bool {
-    let folder = game.is_program.then(|| homebrew::folder_of(&game.path)).flatten().map(str::to_string);
-    let saves = ticked.into_iter().filter_map(|tick| match tick.target {
-        Target::Save(save) => Some(roms::Removal { path: save.path, size: save.size }),
-        Target::Part { .. } | Target::Mods { .. } => None,
-    });
-    let files: Vec<roms::Removal> = game.files().into_iter().chain(saves).collect();
+fn remove_game(app: &App, lane: &Lane<io::Result<()>>, name: String, game: GameFile, ticked: &[Tick]) -> bool {
+    let files = game.files(ticked);
+    // Only a question that said so may lose files.
+    let is_kept_only = game.undone(&files).is_promised();
     let (fs, state): (Arc<dyn Fs>, _) = (app.sd.clone(), app.state.clone());
-    if game.is_listed() {
-        let (path, taken) = (game.path.clone(), game.taken.clone());
-        // Only a question that said so may lose listed files.
-        let is_kept_only = !game.is_lost;
-        return lane.start(app, move || {
-            roms::remove_all(fs.as_ref(), &state, &name, &files, &taken.folders(&path), is_kept_only)
-        });
-    }
-    lane.start(app, move || roms::remove(fs.as_ref(), &state, &name, &files, folder.as_deref()))
+    lane.start(app, move || {
+        let folders = if game.is_program { game.taken.folders(&game.path) } else { Vec::new() };
+        roms::remove_all(fs.as_ref(), &state, &name, &files, &folders, is_kept_only)
+    })
 }
 
 /// Uninstalls ticked parts, then mods; false without a thread.
@@ -362,7 +366,7 @@ pub fn run(app: &App, lane: &Lane<io::Result<()>>, sheet: Sheet) {
     }
     let ticked: Vec<Tick> = ticks.into_iter().filter(|tick| tick.is_on).collect();
     let started = if let Some(game) = game {
-        remove_game(app, lane, name.clone(), &game, ticked)
+        remove_game(app, lane, name.clone(), game, &ticked)
     } else {
         remove_parts(app, lane, &name, ticked)
     };
@@ -374,11 +378,12 @@ pub fn run(app: &App, lane: &Lane<io::Result<()>>, sheet: Sheet) {
 
 impl State {
     /// Asks what of the selected family or game file goes.
-    pub(super) fn uninstall_sheet(&mut self, app: &App) -> Effect {
+    pub(super) fn uninstall_sheet(&mut self, frame: &Frame) -> Effect {
+        let app = frame.app;
         let icon = self.card_icon(self.current_look());
         let sheet = match self.current_row() {
             Some(Row::Title { family, .. }) => Sheet::new(family, own_id(app), icon, self.mods.kept(family.id, app)),
-            Some(Row::Rom { rom, icons }) => Some(Sheet::of_rom(rom, icon, icons.len())),
+            Some(Row::Rom { rom, icons }) => Some(Sheet::of_rom(rom, icon, icons.len(), frame.undo_room())),
             Some(Row::File { file, .. }) => {
                 let path = file.path.clone();
                 // Asked again, the running reading keeps its turn.
@@ -386,7 +391,7 @@ impl State {
                 if !self.wanted_sheet.as_ref().is_some_and(is_read) {
                     self.wanted_sheet = Some(Wanted { path, is_started: false });
                 }
-                return self.next_sheet(app).map_or(Effect::None, Effect::Ask);
+                return self.next_sheet(frame).map_or(Effect::None, Effect::Ask);
             }
             _ => None,
         };
@@ -394,10 +399,10 @@ impl State {
     }
 
     /// The wanted program's question; an outdated reading ends first.
-    pub(super) fn next_sheet(&mut self, app: &App) -> Option<Ask> {
+    pub(super) fn next_sheet(&mut self, frame: &Frame) -> Option<Ask> {
         let mut done = self.sheet_lane.take();
         if !self.wanted_sheet.as_ref()?.is_started {
-            if !self.sheet_lane.is_free() || !self.read_sheet(app) {
+            if !self.sheet_lane.is_free() || !self.read_sheet(frame) {
                 return None;
             }
             done = self.sheet_lane.take();
@@ -408,20 +413,22 @@ impl State {
     }
 
     /// Reads what the wanted program takes along; false when refused.
-    fn read_sheet(&mut self, app: &App) -> bool {
+    fn read_sheet(&mut self, frame: &Frame) -> bool {
+        let app = frame.app;
         let Some(Row::File { file, .. }) = self.current_row() else { return false };
         let (file, icon) = (file.clone(), self.card_icon(self.current_look()));
         let releases = &self.cached.table.releases.releases;
         let programs = self.shown.iter().filter_map(Row::file).chain(&self.hidden);
         let listed_by = app_of(releases, &file, programs).cloned();
         let (sd, plat, state) = (app.sd.clone(), app.plat.clone(), app.state.clone());
+        let undo_room = frame.undo_room();
         let job = move || {
             let taken = Taken::read(sd.as_ref(), plat.as_ref(), &state, &file.path, listed_by.as_ref());
             let paths: Vec<String> = taken.listed.iter().map(|file| file.path.clone()).collect();
             let icons = plat.with_titles_now(|titles| forwarder::starters(titles, &paths).count());
             // The app's name stands for all its files.
             let named = listed_by.filter(|_| !taken.listed.is_empty());
-            let sheet = Sheet::of_program(&file, taken, icon, &state);
+            let sheet = Sheet::of_program(&file, taken, icon, undo_room);
             let name = named.map_or(sheet.name, |app| app.name);
             Ask::Uninstall(Sheet { name, icons: icons.unwrap_or(0), ..sheet })
         };

@@ -11,6 +11,7 @@ use super::{Ask, held, leave_now, power};
 use crate::app::App;
 use crate::language;
 use crate::nav::files::edit::Then;
+use crate::nav::files::prompts::Undone;
 use crate::nav::scan::Caller;
 use crate::nav::system::Sweep;
 use crate::nav::when_done::{Leave, Words};
@@ -22,6 +23,14 @@ impl Nav {
         if let Some(ask) = self.files.start(app, change) {
             self.open(ask);
         }
+    }
+
+    /// A promise of the question holds, or nothing is deleted.
+    fn delete(&mut self, app: &App, paths: Vec<String>, pace: Pace, undone: Undone) {
+        if undone.is_promised() {
+            return self.files.delete_kept(app, paths, pace);
+        }
+        self.change(app, Change::Delete { paths, pace });
     }
 
     /// After the icon warning: the title data one, then NAND's.
@@ -70,9 +79,11 @@ impl Nav {
             Ask::Export(export) if export.wanted.is_empty() => self.ask = Some(Ask::Export(export)),
             Ask::Export(export) => self.titles.export(app, export),
             Ask::Restore(restore) => self.titles.restore(app, restore),
-            Ask::Delete { paths, weight, .. } if jobs::is_long(weight) => self.open(Ask::DeleteLong { paths, weight }),
-            Ask::Delete { paths, .. } => self.change(app, Change::Delete { paths, pace: Pace::Short }),
-            Ask::DeleteLong { paths, .. } => self.change(app, Change::Delete { paths, pace: Pace::Background }),
+            Ask::Delete { paths, weight, undone, .. } if jobs::is_long(weight) => {
+                self.open(Ask::DeleteLong { paths, weight, undone });
+            }
+            Ask::Delete { paths, undone, .. } => self.delete(app, paths, Pace::Short, undone),
+            Ask::DeleteLong { paths, undone, .. } => self.delete(app, paths, Pace::Background, undone),
             Ask::Install { paths, deletes_source: remove, .. } => {
                 self.change(app, Change::Install { paths, deletes_source: remove });
             }
@@ -166,8 +177,8 @@ impl Nav {
                 self.change(app, clash.skipped());
                 Flow::Stay
             }
-            Ask::DeleteLong { paths, .. } => {
-                self.change(app, Change::Delete { paths, pace: Pace::Foreground });
+            Ask::DeleteLong { paths, undone, .. } => {
+                self.delete(app, paths, Pace::Foreground, undone);
                 Flow::Stay
             }
             Ask::Hold { leave, jobs, .. } => {

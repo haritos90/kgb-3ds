@@ -16,7 +16,7 @@ use crate::nav::control;
 use crate::nav::files::clash::Clash;
 use crate::nav::files::counting::Counting;
 use crate::nav::files::edit::{Changed, Entering, Then, Unsaved};
-use crate::nav::files::prompts::Blocked;
+use crate::nav::files::prompts::{Blocked, Undone};
 use crate::nav::release::Release;
 use crate::nav::restart::Restart;
 use crate::nav::system::Sweep;
@@ -54,8 +54,14 @@ fn every_ask(app: &App) -> Vec<Ask> {
             wanted: Wanted { icon: true, exefs: true },
         }),
         Ask::Restore(Restore::for_hint_test()),
-        Ask::Delete { paths: vec!["/file".into()], folders: 0, weight: Weight::default(), icons: 0 },
-        Ask::DeleteLong { paths: vec!["/file".into()], weight: Weight::default() },
+        Ask::Delete {
+            paths: vec!["/file".into()],
+            folders: 0,
+            weight: Weight::default(),
+            undone: Undone::Off,
+            icons: 0,
+        },
+        Ask::DeleteLong { paths: vec!["/file".into()], weight: Weight::default(), undone: Undone::Off },
         Ask::Install {
             paths: vec!["/game.cia".into()],
             deletes_source: false,

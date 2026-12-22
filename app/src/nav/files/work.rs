@@ -141,12 +141,24 @@ pub fn paste(
 }
 
 /// Deletes `sources` as a job; a long one holds others.
-pub fn delete(app: &App, fs: Arc<dyn Fs>, sources: Vec<String>, pace: Pace, reach: Reach) -> Option<Arc<Transfer>> {
+pub fn delete(
+    app: &App,
+    fs: Arc<dyn Fs>,
+    sources: Vec<String>,
+    pace: Pace,
+    reach: Reach,
+    is_kept_only: bool,
+) -> Option<Arc<Transfer>> {
     let state = app.state.clone();
     let active = jobs::begin(&state, Job::Delete, &sources, reach);
     active.transfer.set_long(pace != Pace::Short);
     let transfer = active.transfer.clone();
-    let run = Box::new(move || jobs::run_as(active, fs.as_ref(), &state, Job::Delete, &sources, "", OnClash::Fail));
+    let run = Box::new(move || {
+        if is_kept_only {
+            return jobs::delete_kept(active, fs.as_ref(), &state, &sources);
+        }
+        jobs::run_as(active, fs.as_ref(), &state, Job::Delete, &sources, "", OnClash::Fail);
+    });
     begin(app, Worker::Delete, transfer.job(), run).then_some(transfer)
 }
 

@@ -341,13 +341,15 @@ fn uninstall(card: &Card, save: Option<bool>, (filter, position): (TitleFilter, 
             Line::new(text(Label::UninstallSaveKept), Tone::Muted)
         }
     });
+    let goes = 1 + usize::from(save == Some(true));
+    let undone = Line::new(language().locale().counted(Label::PromptModsUndo, goes), Tone::Muted);
     let icons = (!card.icons.is_empty()).then(|| Line::new(icons_break(card.icons.len()), Tone::Warn));
     let prompt = Prompt {
         title_warning: None,
         subtitle: String::new(),
         title: text(Label::UninstallTitle),
         name: own(card.name),
-        lines: effect.into_iter().chain(icons).collect(),
+        lines: effect.into_iter().chain([undone]).chain(icons).collect(),
         cancel: Command::new(Key::B, text(Label::ButtonKeep)),
         facts: vec![size],
         alternative: save.map(|_| Command::new(Key::Select, text(Label::ButtonSelect))),

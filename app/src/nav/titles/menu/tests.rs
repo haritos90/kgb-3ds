@@ -15,7 +15,7 @@ use ui::model::{Key, Tab, Touch};
 
 use super::Row;
 use crate::language;
-use crate::nav::tests::{confirm, on, prompt, words};
+use crate::nav::tests::{confirm, fill_card, on, prompt, words};
 use crate::nav::titles::launch::tests::{HOMEBREW_CHIP, installed, menu, pick, program, shown};
 use crate::tests::Bench;
 use crate::whole::FsExt;
@@ -107,6 +107,15 @@ fn only_a_3dsx_menu_ends_with_delete() {
 }
 
 #[test]
+fn on_a_full_card_a_programs_delete_has_no_way_back() {
+    let mut bench = on_programs("delete-full-card", &["/3ds/Tool.3dsx"], "Tool.3dsx");
+    fill_card(&mut bench);
+    bench.press(Key::A);
+    bench.tap(Touch::Row(DELETE_ROW));
+    assert_eq!(words(&prompt(&mut bench)).2, ["Undo cannot keep it: no way back"]);
+}
+
+#[test]
 fn delete_asks_by_the_programs_name_and_then_removes_it_with_its_empty_folder() {
     let mut bench = on_programs("delete-asks", &["/3ds/Tool/Tool.3dsx", "/3ds/Other.3dsx"], "Tool.3dsx");
     bench.press(Key::A);
@@ -114,7 +123,7 @@ fn delete_asks_by_the_programs_name_and_then_removes_it_with_its_empty_folder() 
     assert_eq!(rows.last(), Some(&(language::string(Label::TitleDelete), true)));
     bench.tap(Touch::Row(DELETE_ROW));
     let asked = prompt(&mut bench);
-    assert_eq!(words(&asked), ("Delete?".to_string(), "Tool.3dsx".to_string(), Vec::new()));
+    assert_eq!(words(&asked), ("Delete?".to_string(), "Tool.3dsx".to_string(), vec!["Undo puts it back".to_string()]));
     assert_eq!(asked.confirm.as_ref().map(|confirm| confirm.label.as_str()), Some("Delete"));
     assert_eq!(asked.cancel.label, "Keep");
     let hints: Vec<_> =

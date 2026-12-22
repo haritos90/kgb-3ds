@@ -238,7 +238,7 @@ impl State {
                 Effect::None
             }
             Page::Tickets => self.tickets.input(frame.app, keys),
-            Page::Mods => self.mods.input(frame.app, keys),
+            Page::Mods => self.mods.input(frame, keys),
         }
     }
 

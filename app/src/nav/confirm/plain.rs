@@ -8,7 +8,7 @@ use ui::screens;
 use super::Ask;
 use crate::language;
 use crate::nav::files::counting::Counting;
-use crate::nav::files::prompts;
+use crate::nav::files::prompts::{self, Undone};
 use crate::nav::{link, nand, when_done};
 
 /// A question about `name`; B keeps things as they are.
@@ -19,6 +19,21 @@ fn question(title: &str, name: &str, lines: Vec<Line>, yes: Label, is_dangerous:
 
 fn muted(text: String) -> Line {
     Line::new(text, Tone::Muted)
+}
+
+/// What a delete of `count` items, some `folders`, takes along.
+fn leaving_lines(ask: &Ask, count: usize, folders: usize, bytes: u64) -> Vec<Line> {
+    let (undone, icons) = match ask {
+        Ask::Delete { undone, icons, .. } => (*undone, nand::icons_line(*icons)),
+        _ => (Undone::Off, None),
+    };
+    // A folder's size is unread: warn by count.
+    let line = match folders {
+        0 => undone.frees().then(|| muted(language::fill(Label::PromptFrees, &[&language::size(bytes)]))),
+        1 => Some(Line::new(language::string(Label::PromptFolderOne), Tone::Bad)),
+        many => Some(Line::new(language::counted(Label::PromptFoldersMany, many), Tone::Bad)),
+    };
+    line.into_iter().chain(undone.line(count)).chain(icons).chain(tickets_lost(ask)).collect()
 }
 
 /// `ask` as shown; `is_busy` warns of work cut short.
@@ -34,14 +49,7 @@ pub(super) fn prompt(ask: &Ask, is_busy: bool) -> Option<Prompt> {
                 1 => language::string(Label::PromptDeleteTitle),
                 many => language::counted(Label::PromptDeleteMany, many),
             };
-            // A folder's size is unread: warn by count.
-            let line = match folders {
-                0 => muted(language::fill(Label::PromptFrees, &[&language::size(weight.bytes)])),
-                1 => Line::new(language::string(Label::PromptFolderOne), Tone::Bad),
-                many => Line::new(language::counted(Label::PromptFoldersMany, *many), Tone::Bad),
-            };
-            let icons = if let Ask::Delete { icons, .. } = ask { nand::icons_line(*icons) } else { None };
-            let lines = [line].into_iter().chain(icons).chain(tickets_lost(ask)).collect();
+            let lines = leaving_lines(ask, paths.len(), *folders, weight.bytes);
             question(&title, &screens::listed(&names, language::locale()), lines, Label::ButtonDelete, true)
         }
         Ask::ShrinkUndo { name, leaving, .. } => {
@@ -54,7 +62,7 @@ pub(super) fn prompt(ask: &Ask, is_busy: bool) -> Option<Prompt> {
         }
         Ask::GamePatching { is_on, .. } => game_patching(*is_on),
         Ask::GamePatchingDone { is_on } => restart_for_patching(*is_on, leaving()),
-        Ask::DeleteLong { paths, weight } => prompts::delete_long(paths, *weight),
+        Ask::DeleteLong { paths, weight, undone } => prompts::delete_long(paths, *weight, *undone),
         Ask::Install { paths, deletes_source, charge, skipped, older, counts } => {
             install_ask(paths, *deletes_source, *charge, older.as_deref().or_else(|| counts.older()), skipped, counts)
         }
