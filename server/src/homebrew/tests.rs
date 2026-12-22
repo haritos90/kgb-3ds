@@ -1,6 +1,8 @@
 use super::*;
 use crate::store::words::MOST_NAME_BYTES;
 
+pub(crate) mod swapped;
+
 pub(crate) const HEADER: &str =
     "name\tversion\treleased\tids\tfiles\tauthor\tcategories\tlicence\tstars\tdescription\tapp\tsaves";
 /// Names a details file, as every row must.

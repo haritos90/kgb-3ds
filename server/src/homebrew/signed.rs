@@ -38,12 +38,18 @@ pub struct Table {
     pub max_bytes: u64,
 }
 
-/// A table on the card whose signed hash holds.
+/// A table in its part file whose signed hash holds.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Verified {
-    /// The part file, or the file placed for import.
     pub path: String,
     hash: Signed,
+}
+
+impl Verified {
+    /// Fails unless the signed hash spells `digest`.
+    pub fn check(&self, digest: &[u8]) -> Result<(), Failure> {
+        if spells(&hash_in(&self.hash.file)?, digest) { Ok(()) } else { Err(mismatch()) }
+    }
 }
 
 /// What one kind of table does around the shared check.
@@ -124,8 +130,16 @@ impl Table {
                     self.remove_import(fs);
                     return Ok(Outcome::Imported(count));
                 }
-                Err(why @ (Failure::Unsigned | Failure::BadSignature | Failure::Unreadable(_))) => keeper.refuse(&why),
-                Err(failed) => return Err(failed),
+                Err(failed) => {
+                    // The network may have placed another there since.
+                    fs.rename(&self.part(), &import_path(self.name)).ok();
+                    let is_refused =
+                        matches!(failed, Failure::Unsigned | Failure::BadSignature | Failure::Unreadable(_));
+                    if !is_refused {
+                        return Err(failed);
+                    }
+                    keeper.refuse(&failed);
+                }
             }
         }
         let Some(table) = self.ask(fs, key, get)? else { return keeper.count().map(Outcome::Unchanged) };
@@ -190,11 +204,16 @@ impl Table {
 
     /// Whether a table waits on the card.
     pub fn has_import(&self, fs: &dyn Fs) -> bool {
-        [self.hash_name, self.name].iter().all(|name| fs.stat(&import_path(name)).is_ok())
+        let is_file = |name: &&str| fs.stat(&import_path(name)).is_ok_and(|entry| !entry.is_folder);
+        [self.hash_name, self.name].iter().all(is_file)
     }
 
     /// The table placed on the card, once `key` signed it.
     fn placed(&self, fs: &dyn Fs, key: &Key) -> Result<Verified, Failure> {
+        let path = self.part();
+        card::discard(fs, &path);
+        // Moved before it is read: the network never writes here.
+        fs.rename(&import_path(self.name), &path).map_err(not_saved)?;
         let read = |name: &str, most: usize| read_capped(fs, &import_path(name), most as u64);
         let file = read(self.hash_name, MAX_HASH_BYTES).map_err(unreadable)?;
         let signature = match read(&signature_path(self.hash_name), SIGNATURE_BYTES) {
@@ -204,19 +223,17 @@ impl Table {
         if !key.has_signed(&file, &signature) {
             return Err(Failure::BadSignature);
         }
-        let (published, path) = (hash_in(&file)?, import_path(self.name));
         if fs.stat(&path).map_err(unreadable)?.size > self.max_bytes {
             return Err(Failure::Unreadable(failure::Failure::TooLarge.into()));
         }
-        if !spells(&published, &digest_of(fs, &path).map_err(unreadable)?) {
-            return Err(mismatch());
-        }
-        Ok(Verified { path, hash: Signed { file, signature } })
+        let digest = digest_of(fs, &path).map_err(unreadable)?;
+        let table = Verified { path, hash: Signed { file, signature } };
+        table.check(&digest).map(|()| table)
     }
 
-    /// Takes the used files away, and the folder once empty.
+    /// Takes the table's other files, and the folder once empty.
     fn remove_import(&self, fs: &dyn Fs) {
-        for name in [self.hash_name.to_string(), signature_path(self.hash_name), self.name.to_string()] {
+        for name in [self.hash_name.to_string(), signature_path(self.hash_name)] {
             fs.remove_file(&import_path(&name)).ok();
         }
         card::remove_empty(fs, IMPORT_DIR).ok();

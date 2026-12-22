@@ -120,7 +120,9 @@ impl Keeper for Games<'_> {
         let _building = making::alone();
         let made = making::make(self.fs, &table.path, Some(self.job)).map_err(unindexed)?;
         let games = made.rows();
-        let placed = if games == 0 { Err(Published::Table.unreadable()) } else { TABLE.place(self.fs, table) };
+        // The rows read are the bytes signed.
+        let read = if games == 0 { Err(Published::Table.unreadable()) } else { table.check(&made.sha256()) };
+        let placed = read.and_then(|()| TABLE.place(self.fs, table));
         if let Err(failure) = placed {
             made.discard(self.fs);
             return Err(failure);

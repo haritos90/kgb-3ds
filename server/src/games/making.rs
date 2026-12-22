@@ -201,6 +201,11 @@ impl Made {
         self.head.rows()
     }
 
+    /// The SHA-256 of the table it was made from.
+    pub(super) fn sha256(&self) -> [u8; 32] {
+        self.head.sha256
+    }
+
     /// Puts the index in place, once its table is.
     pub(super) fn place(self, fs: &dyn Fs) -> io::Result<Catalogue> {
         if Stamp::of(fs, GAMES_FILE)? != Some(self.head.table) {

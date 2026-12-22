@@ -1,6 +1,7 @@
 //! Tables placed on the card.
 
 use super::*;
+use crate::homebrew::tests::swapped::Swapped;
 
 /// Places a table, its hash and the stand-in's signature.
 fn place(root: &Path, hash: &[u8], table: &[u8]) {
@@ -43,6 +44,18 @@ fn a_table_on_the_card_is_used_like_a_download_and_removed() {
     assert!(Outcome::Imported(1).is_new() && !Outcome::Unchanged(1).is_new());
     assert_eq!(note(Outcome::Imported(1)).message, Message::HomebrewImported);
     assert_eq!(offline(&fs, 20, &stand_in_key()).0, Err(Failure::NoWifi));
+}
+
+#[test]
+fn a_table_swapped_while_it_is_checked_is_never_kept() {
+    let (root, fs) = card("import-swapped");
+    let site = Site::publishing(&[paddle()]);
+    place(&root, &site.hash, &site.table);
+    let other = published(&[newer()]).into_bytes();
+    let fs = Swapped::new(fs, TABLE, root.join("3ds/kgb/import/homebrew.tsv"), other.clone());
+    assert_eq!(offline(&fs, 10, &stand_in_key()), (Ok(Outcome::Imported(1)), Vec::new()));
+    assert_eq!(hash_of(&kept(&root, "homebrew.tsv")), kept(&root, "homebrew.sha256"));
+    assert_eq!(std::fs::read(root.join("3ds/kgb/import/homebrew.tsv")).unwrap(), other, "what came later stays");
 }
 
 #[test]

@@ -3,6 +3,7 @@
 use super::*;
 use crate::homebrew::check as homebrew;
 use crate::homebrew::signed::IMPORT_DIR;
+use crate::homebrew::tests::swapped::Swapped;
 use crate::homebrew::tests::{app, published};
 
 fn place(root: &Path, name: &str, bytes: &[u8]) {
@@ -26,7 +27,7 @@ fn no_network(_: &str, _: &mut Take<'_>) -> Result<Vec<u8>, Failure> {
 }
 
 /// A check without network, and what it warned of.
-fn offline(fs: &HostFs) -> (Result<Outcome, Failure>, usize) {
+fn offline(fs: &dyn Fs) -> (Result<Outcome, Failure>, usize) {
     let mut warned = 0;
     let found = check(fs, 60, &stand_in_key(), &mut no_network, &job().transfer, &mut |_| warned += 1);
     (found, warned)
@@ -57,6 +58,22 @@ fn both_tables_are_taken_and_the_folder_goes_once_empty() {
     assert!(!on_card(&root, IMPORT_DIR).exists());
     let both = (homebrew::last_checked(&fs), KeptGames::read(&fs).checked);
     assert_eq!(both, (60, 60));
+}
+
+#[test]
+fn a_table_swapped_while_it_is_checked_is_never_kept() {
+    let table = fixture::table();
+    let part = crate::card::part_path(GAMES_FILE);
+    // Where the network writes, then where only the app does.
+    for (path, is_kept) in [(format!("{IMPORT_DIR}/games.tsv"), true), (part, false)] {
+        let (fs, root) = card("check-import-swapped");
+        place_table(&root, GAMES, table.as_bytes());
+        let fs = Swapped::new(fs, TABLE, on_card(&root, &path), grown().into_bytes());
+        let ended = if is_kept { (Ok(Outcome::Imported(fixture::ROWS)), 0) } else { (Err(Failure::NoWifi), 1) };
+        assert_eq!(offline(&fs), ended, "{path}");
+        assert_eq!(kept(&root)[0], is_kept.then(|| table.clone().into_bytes()), "{path}");
+        assert!(!has_part(&root), "{path}");
+    }
 }
 
 #[test]
