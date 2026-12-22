@@ -89,6 +89,21 @@ fn addresses_that_may_not_be_asked_are_refused_unasked() {
 }
 
 #[test]
+fn a_waiting_store_is_named_by_its_file_without_hidden_letters() {
+    let shop = shop("shown");
+    let names = [
+        ("skins.unistore", "skins.unistore"),
+        ("%E2%80%AEsk%E2%80%8Bins.unistore", "skins.unistore"),
+        ("%E2%80%8B", "store.example.org"),
+        ("", "store.example.org"),
+    ];
+    for (file, name) in names {
+        shop.added(&format!("https://store.example.org/{file}")).unwrap_err();
+        assert_eq!(shop.last_job().job.subject, Subject::Title(name.into()), "{file}");
+    }
+}
+
+#[test]
 fn a_store_is_added_once() {
     let (shop, _) = stocked("once", &[]);
     assert_eq!(refusal(&shop, "store.EXAMPLE.org/skins.unistore"), Failure::StoreListed);

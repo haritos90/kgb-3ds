@@ -6,7 +6,7 @@ use super::*;
 use crate::files::tripwire::{Act, Moment, Op};
 use crate::host::{HostSystem, Site};
 use crate::platform::Space;
-use crate::state::{Finished, FinishedJob, JobEnd, Kind, Reach};
+use crate::state::{Finished, FinishedJob, JobEnd, Kind, Reach, Subject};
 use crate::store::note::{Installed, Origin};
 use crate::store::tests::{Rig, once, rig_with, wait};
 use crate::store::unistore::tests::{entry, own_lines, store};

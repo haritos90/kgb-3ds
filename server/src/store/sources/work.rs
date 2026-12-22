@@ -16,6 +16,7 @@ use crate::state::{Active, Job, Kind, Reach, Subject};
 use crate::store::bounds;
 use crate::store::fetch::Web;
 use crate::store::unistore::{Apps, index};
+use crate::store::words::named;
 use crate::time;
 
 /// A store to add or refresh, listed as it waits.
@@ -41,8 +42,9 @@ impl Ask {
 
 /// What an address is called before its store is read.
 fn shown(link: &str) -> String {
-    let address = Address::parse(link).ok();
-    address.and_then(|address| address.file_name().or(Some(address.host))).unwrap_or_default()
+    let Ok(address) = Address::parse(link) else { return String::new() };
+    let name = address.file_name().map(|name| named(&name));
+    name.filter(|name| !name.is_empty()).unwrap_or(address.host)
 }
 
 /// Refuses one store more than are kept.
