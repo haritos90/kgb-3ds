@@ -1732,6 +1732,7 @@ error_access_denied	SMALL	316	53	access denied
 error_nand_off	SMALL	316	53	NAND access off
 error_nand_unconfirmed	SMALL	316	53	NAND change not confirmed
 error_unknown_title	SMALL	316	53	unknown title
+error_not_in_games_table	SMALL	316	53	the title is not in the games table
 error_game_card_missing	SMALL	316	53	no game card inserted
 error_card_unreadable	SMALL	316	53	apps cannot read this card's game data
 error_launcher_missing	SMALL	316	53	no Homebrew Launcher title installed
@@ -1816,6 +1817,8 @@ error_ticket_db_unreadable	SMALL	316	53	ticket database unreadable
 error_ticket_unreadable	SMALL	316	53	ticket unreadable
 error_undo_needed	SMALL	316	53	the undo space is off or too small
 error_ticket_copies_full	SMALL	316	53	the undo space holds 2,000 ticket copies
+error_play_later_installed	SMALL	316	53	installed titles are not added to Play later
+error_play_later_full	SMALL	316	53	Play later is full
 error_no_sd_titles	SMALL	316	53	the SD card lists no titles
 error_tickets_taken_along	SMALL	316	53	the console deleted more tickets than asked
 error_ticket_not_deleted	SMALL	316	53	the ticket is still on the console
@@ -2003,6 +2006,7 @@ fix_pick_file	SMALL	316	53	choose a file
 fix_pick_title	SMALL	316	53	choose an installed title
 fix_make_parent	SMALL	316	53	create the folder first
 fix_refresh	SMALL	316	53	refresh the list
+fix_remove_from_later	SMALL	316	53	remove a game from Play later first
 fix_insert_game_card	SMALL	316	53	insert the game card
 fix_dump_in_godmode9	BODY	316	45	dump the card in GodMode9 first
 fix_install_launcher	BODY	316	45	install hblauncher_loader first

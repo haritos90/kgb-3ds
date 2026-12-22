@@ -1,9 +1,11 @@
-//! Homebrew from the Store: its details, download scripts and removal.
+//! The Store: its lists, and homebrew's details, scripts and removal.
 
 pub mod details;
 mod fetch;
 pub mod follow;
+pub mod games;
 mod ground;
+pub mod later;
 pub mod note;
 pub mod pattern;
 pub mod place;
@@ -12,6 +14,8 @@ pub mod removal;
 mod run;
 mod scratch;
 pub mod script;
+mod section;
+pub mod shelf;
 
 use std::io;
 use std::sync::{Arc, Mutex};
@@ -27,6 +31,7 @@ use note::{Installed, Notes};
 use removal::Removal;
 pub use run::Order;
 use run::Run;
+pub use section::{CheckState, Counts, Filter, Section, Sort, SortKey, Standing, installed};
 
 /// The Store's work: scripts queued as installs, and their notes.
 pub struct Store {

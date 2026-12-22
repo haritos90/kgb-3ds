@@ -258,6 +258,7 @@ impl Server {
         let pool = &self.pool;
         pool.accept_exited.wait();
         pool.closing.shut();
+        pool.context.state.shelf().drop_query();
         if let Some(responder) = &self.mdns {
             responder.stop();
         }
@@ -296,6 +297,7 @@ fn accept(pool: &Arc<Pool>, listener: TcpListener) {
         pool.closing.sweep();
         turn_away_stale(pool);
         pool.context.state.reap_abandoned(pool.context.fs.as_ref());
+        pool.context.state.shelf().sweep(Instant::now());
         match heard {
             Ok(true) => {}
             Ok(false) => continue,

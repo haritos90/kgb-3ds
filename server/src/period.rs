@@ -130,6 +130,8 @@ pub const PICTURE_BUDGET_WINDOW: Duration = Duration::from_secs(2);
 pub const PRESS_SILENCE: Duration = Duration::from_secs(1);
 /// A batch of presses replays over a second at most.
 pub const REPLAY_MOST: Duration = Duration::from_secs(1);
+/// A Store query goes when no page asked that long.
+pub const STORE_QUERY_KEPT: Duration = Duration::from_mins(1);
 
 // Readings.
 

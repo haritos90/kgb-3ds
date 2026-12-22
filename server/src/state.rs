@@ -18,8 +18,10 @@ pub(crate) mod asides;
 mod cancel;
 mod card_reads;
 mod claims;
+mod counter;
 mod devices;
 mod eta;
+mod extensions;
 mod finished;
 mod job;
 mod journal;
@@ -45,6 +47,7 @@ pub use active::Active;
 pub use cancel::{Cancels, Reach, Which};
 use claims::Claims;
 pub use claims::{Claimed, UploadAsk, UploadClaim, UploadTag, install_claim_key};
+pub use counter::Counter;
 use devices::Roster;
 pub use devices::{Device, Heard};
 pub use eta::TimeLeft;
@@ -77,32 +80,6 @@ pub use work::Ended;
 pub const LOG_LINES: usize = 2048;
 /// Most bytes the log's lines hold beside its ring.
 pub const LOG_BYTES: usize = 256 * 1024;
-
-/// A locked 64-bit counter; the 3DS's atomics are 32-bit.
-#[derive(Debug, Default)]
-pub struct Counter(Mutex<u64>);
-
-impl Counter {
-    pub const fn new(value: u64) -> Counter {
-        Counter(Mutex::new(value))
-    }
-
-    pub fn get(&self) -> u64 {
-        *self.0.locked()
-    }
-
-    pub fn set(&self, value: u64) {
-        *self.0.locked() = value;
-    }
-
-    /// Adds `n` and returns the old value.
-    pub fn add(&self, n: u64) -> u64 {
-        let mut value = self.0.locked();
-        let old = *value;
-        *value = old.wrapping_add(n);
-        old
-    }
-}
 
 pub struct State {
     settings: RwLock<Settings>,
@@ -175,6 +152,7 @@ pub struct State {
     card_read: Condvar,
     /// Times the battery's drops, as the status row reads it.
     battery: Mutex<Tracker>,
+    extensions: extensions::Extensions,
 }
 
 impl State {
@@ -240,6 +218,7 @@ impl State {
             scan: Mutex::default(),
             card_read: Condvar::new(),
             battery: Mutex::default(),
+            extensions: extensions::Extensions::default(),
         })
     }
 

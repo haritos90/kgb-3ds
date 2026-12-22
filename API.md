@@ -660,6 +660,7 @@ Every failure has a `code` and a status. `error` is the English text of the defa
 | `unsigned_release` | 403 | KGB package not signed |
 | `release_signature_wrong` | 403 | release signature wrong |
 | `unknown_title` | 404 | unknown title |
+| `not_in_games_table` | 404 | the title is not in the games table |
 | `game_card_missing` | 404 | no game card inserted |
 | `card_unreadable` | 500 | apps cannot read this card's game data |
 | `launcher_missing` | 404 | no Homebrew Launcher title installed |
@@ -671,6 +672,8 @@ Every failure has a `code` and a status. `error` is the English text of the defa
 | `ticket_unreadable` | 500 | ticket unreadable |
 | `undo_needed` | 409 | the undo space is off or too small |
 | `ticket_copies_full` | 409 | the undo space holds 2,000 ticket copies |
+| `play_later_installed` | 409 | installed titles are not added to Play later |
+| `play_later_full` | 409 | Play later is full |
 | `no_sd_titles` | 409 | the SD card lists no titles |
 | `tickets_taken_along` | 500 | the console deleted more tickets than asked |
 | `ticket_not_deleted` | 500 | the ticket is still on the console |
