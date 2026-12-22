@@ -134,6 +134,18 @@ impl Apps {
         self
     }
 
+    /// The same apps; those `is_partial` tells read as not installed.
+    pub fn without(&self, is_partial: impl Fn(&str, &Installed) -> bool) -> Apps {
+        let mut apps = self.clone();
+        for (release, entry) in self.releases.releases.iter().zip(&mut apps.entries) {
+            let found = entry.found.and_then(|at| self.found.get(usize::from(at)));
+            if found.is_some_and(|found| is_partial(&release.name, found)) {
+                *entry = Entry { standing: Standing::Absent, found: None };
+            }
+        }
+        apps
+    }
+
     pub fn len(&self) -> usize {
         self.entries.len()
     }

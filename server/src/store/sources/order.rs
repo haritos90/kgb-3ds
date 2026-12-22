@@ -11,7 +11,7 @@ use crate::store::script::Step;
 const RELEASE_HOSTS: [&str; 2] = ["api.github.com", "github.com"];
 
 /// The hosts `step` names, before any redirect.
-fn hosts(step: &Step) -> Vec<String> {
+pub fn hosts(step: &Step) -> Vec<String> {
     match step {
         Step::Download { link, .. } => Address::parse(link).map(|address| address.host).into_iter().collect(),
         Step::Release { .. } => RELEASE_HOSTS.map(String::from).into(),

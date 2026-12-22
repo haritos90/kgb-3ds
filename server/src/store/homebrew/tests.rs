@@ -176,3 +176,21 @@ fn what_is_kept_beside_the_table_stays_small() {
     let bytes = kept + proofs.sum::<usize>() + apps.narrow(&View::default()).shown.capacity() * size_of::<u16>();
     assert!(bytes <= KEPT_MAX_BYTES, "{bytes}");
 }
+
+#[test]
+fn an_app_with_partial_files_alone_reads_as_not_installed() {
+    let apps = apps();
+    let without = apps.without(|name, found| {
+        assert!(!found.proofs.is_empty());
+        name == "Ember Player"
+    });
+    let of = |apps: &Apps, name: &str| {
+        let at = (0..apps.len() as u16).find(|at| apps.app(*at).unwrap().release.name == name).unwrap();
+        let app = apps.app(at).unwrap();
+        (app.standing, app.found.is_some())
+    };
+    assert_eq!(of(&without, "Ember Player"), (Standing::Absent, false));
+    assert_eq!(of(&without, "Anvil Backup"), (Standing::Update, true));
+    let (before, after) = (counts(&apps, &View::default()), counts(&without, &View::default()));
+    assert_eq!((after[0], after[1]), (before[0], before[1] - 1));
+}
