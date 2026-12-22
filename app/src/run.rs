@@ -323,7 +323,7 @@ impl Loop {
         }
         if plat::take_woke() {
             // The clock may have stood still.
-            self.app.state.lock_nand();
+            self.nav.lock_nand(&self.app);
             // The lid read before sleep is stale.
             self.lid.refresh();
             self.plat.poll_lid();

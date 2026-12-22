@@ -105,6 +105,17 @@ fn a_wrong_key_starts_over_and_b_keeps_the_text_unsaved() {
 }
 
 #[test]
+fn waking_closes_a_saves_keys_and_keeps_the_text_unsaved() {
+    let mut bench = typed_in(in_nand("keys-woken"), "q");
+    save(&mut bench);
+    assert!(shown_keys(&mut bench).is_some());
+    bench.nav.lock_nand(&bench.app);
+    pump(&mut bench);
+    assert!(shown_keys(&mut bench).is_none() && bench.nav.files.is_editing() && page(&mut bench).is_unsaved);
+    assert_eq!(in_memory(&bench), TEXT);
+}
+
+#[test]
 fn a_guarded_file_asks_its_own_keys_once() {
     let mut bench = typed_in(in_nand_at("keys-guarded", GUARDED), "q");
     save(&mut bench);

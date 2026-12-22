@@ -126,4 +126,22 @@ fn a_guarded_path_asks_its_own_keys_after_the_unlock_and_every_time() {
     assert_eq!(asked(&mut bench).reason, own, "its own keys alone");
 }
 
+#[test]
+fn waking_closes_an_open_keys_prompt_and_its_change_never_runs() {
+    for (folder, is_unlocked) in [(FOLDER, false), (GUARDED, false), (GUARDED, true)] {
+        let mut bench = in_nand_at("unlock-woken", folder);
+        if is_unlocked {
+            bench.app.state.unlock_nand(Instant::now());
+        }
+        make(&mut bench, folder, "a");
+        let keys = asked(&mut bench).keys;
+        bench.press(keys[0]);
+        bench.nav.lock_nand(&bench.app);
+        assert!(shown_keys(&mut bench).is_none() && bench.nav.ask.is_none());
+        keys[1..].iter().for_each(|key| _ = bench.press(*key));
+        pump(&mut bench);
+        assert!(!bench.app.state.is_nand_unlocked(Instant::now()) && !is_there(&bench, folder, "a"));
+    }
+}
+
 mod waiting;
