@@ -1,3 +1,5 @@
+#![expect(clippy::unwrap_used, reason = "a failure here fails the test")]
+
 use super::*;
 
 fn run(app: &str, script: &str, files: &[&str]) -> Installed {
@@ -89,13 +91,30 @@ fn an_update_remembers_files_that_were_not_listed() {
     assert_eq!(after(&["/d/1", "/d/2", "/d/3", "/d/4", "/d/5"]).unlisted, 0);
 }
 
-#[test]
-fn no_run_leaves_when_the_note_is_full() {
-    let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/store-unit/note-full");
+/// An empty card, and a note on it.
+fn bench(test: &str) -> (crate::host::HostFs, std::sync::Arc<State>, Notes) {
+    let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/store-unit").join(test);
     std::fs::remove_dir_all(&root).ok();
     std::fs::create_dir_all(&root).unwrap();
-    let fs = crate::host::HostFs::new(&root).unwrap();
-    let (notes, state) = (Notes::default(), State::new(crate::config::Settings::default()));
+    let state = State::new(crate::config::Settings::default());
+    (crate::host::HostFs::new(&root).unwrap(), state, Notes::default())
+}
+
+#[test]
+fn a_write_the_power_cut_leaves_the_old_note() {
+    let (fs, state, notes) = bench("note-cut");
+    notes.add(&fs, &state, run("One", "a", &["/a"])).unwrap();
+    // The old file is aside, the new one not there.
+    fs.rename(STORE_FILE, &card::aside_path(STORE_FILE)).unwrap();
+    notes.add(&fs, &state, run("Two", "a", &["/b"])).unwrap();
+    let apps = notes.read(&fs, &state).unwrap().into_iter().map(|run| run.app).collect::<Vec<String>>();
+    assert_eq!(apps, ["Two", "One"]);
+    assert!(fs.stat(&card::aside_path(STORE_FILE)).is_err());
+}
+
+#[test]
+fn no_run_leaves_when_the_note_is_full() {
+    let (fs, state, notes) = bench("note-full");
     let long = |app: &str| run(app, &"a".repeat(MOST_NOTE_BYTES / 5 * 2), &["/a"]);
     for run in ["One", "Two"].map(long) {
         notes.add(&fs, &state, Installed { origin: Origin::Added(run.app.clone()), ..run }).unwrap();
