@@ -111,6 +111,7 @@ fn a_title_app_says_what_it_installs() {
     let sheet = prompt(&mut bench);
     assert!(lines(&sheet).iter().any(|line| line.starts_with("Uninstall its title in")), "{sheet:?}");
     assert_eq!(sheet.confirm, None, "a title goes under Titles");
+    assert_eq!(sheet.cancel.label, "Back", "nothing here is kept or removed");
 }
 
 /// Screens again until `is_ready`, as frames go by.

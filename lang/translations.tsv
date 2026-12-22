@@ -2318,6 +2318,7 @@ prompt_update_one	TITLE	260	29	Update?
 prompt_update_many	TITLE	260	29	Update {} app?|Update {} apps?
 prompt_install_again	TITLE	260	29	Install again?
 prompt_remove_app	TITLE	260	29	Remove?
+prompt_change_start	TITLE	260	29	Change start-up files?
 prompt_change_system	TITLE	260	29	Change system files?
 prompt_without_undo	TITLE	260	29	Continue without undo?
 prompt_store_asks	TITLE	260	29	The store asks

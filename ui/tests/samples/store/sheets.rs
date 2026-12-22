@@ -151,7 +151,8 @@ fn update_all() -> BottomScreen {
 
 /// The removal's sheet, confirmed by `yes` if at all.
 fn removal(lines: Vec<Line>, yes: Option<Label>) -> BottomScreen {
-    let asked = sheet(text(Label::PromptRemoveApp), APP, sheet_lines(lines), (Label::ButtonKeep, yes));
+    let no = if yes.is_some() { Label::ButtonKeep } else { Label::ButtonBack };
+    let asked = sheet(text(Label::PromptRemoveApp), APP, sheet_lines(lines), (no, yes));
     over(Prompt { is_dangerous: true, ..asked })
 }
 
@@ -199,6 +200,11 @@ fn asks_folder() -> BottomScreen {
 
 fn asks_guarded() -> BottomScreen {
     let lines = vec![warned(listed(&["boot.firm", "boot.3dsx"], language().locale())), ends()];
+    asks(Label::PromptChangeStart, lines, (Label::ButtonCancel, Label::ButtonContinue), true)
+}
+
+fn asks_guarded_system() -> BottomScreen {
+    let lines = vec![warned(listed(&["boot.3dsx", "config.ini"], language().locale())), ends()];
     asks(Label::PromptChangeSystem, lines, (Label::ButtonCancel, Label::ButtonContinue), true)
 }
 
@@ -313,18 +319,18 @@ fn removes_page() -> TopScreen {
 }
 
 /// The app alone, then what `label` heads.
-fn removal_page(label: Label, facts: Vec<Pair>) -> TopScreen {
+fn removal_page(label: Label, facts: Vec<Pair>, no: Label) -> TopScreen {
     let app = group(Label::GroupHomebrew, vec![fact(Label::GroupApp, APP)]);
-    page(&[app, group(label, facts)], Label::ButtonKeep)
+    page(&[app, group(label, facts)], no)
 }
 
 fn removes_for_good_page() -> TopScreen {
     let files = vec![fact(Label::FactDeletes, PLACE), Pair::new(String::new(), "/3ds/lantern/lantern.cfg")];
-    removal_page(Label::GroupGoes, files)
+    removal_page(Label::GroupGoes, files, Label::ButtonKeep)
 }
 
 fn removes_a_title_page() -> TopScreen {
-    removal_page(Label::GroupStays, vec![fact(Label::FactTitleId, "000400000EF1E500")])
+    removal_page(Label::GroupStays, vec![fact(Label::FactTitleId, "000400000EF1E500")], Label::ButtonBack)
 }
 
 /// The run a question is about, then `about`.
@@ -347,6 +353,7 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
         fact(Label::FactAnswer, "themes"),
     ];
     let starts = vec![fact(Label::FactStartFile, "/boot.firm"), Pair::new(String::new(), "/boot.3dsx")];
+    let systems = vec![fact(Label::FactStartFile, "/boot.3dsx"), fact(Label::FactSystemFile, "/luma/config.ini")];
     vec![
         ("store-run", title_page()),
         ("store-run-one", file_page(None, Label::FactWrites)),
@@ -363,6 +370,7 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
             asked_page(Label::GroupGoes, vec![fact(Label::FactDeletesFolder, "/3ds/old-lantern")], Label::ButtonKeep),
         ),
         ("store-ask-guarded", asked_page(Label::GroupPlan, starts, Label::ButtonCancel)),
+        ("store-ask-guarded-system", asked_page(Label::GroupPlan, systems, Label::ButtonCancel)),
         ("store-ask-lost", lost_page()),
         ("store-ask-words", asked_page(Label::GroupQuestion, words, Label::ButtonNo)),
     ]
@@ -392,6 +400,7 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         ("store-remove-title", removes_a_title()),
         ("store-ask-folder", asks_folder()),
         ("store-ask-guarded", asks_guarded()),
+        ("store-ask-guarded-system", asks_guarded_system()),
         ("store-ask-lost", asks_lost()),
         ("store-ask-words", asks_words()),
     ]

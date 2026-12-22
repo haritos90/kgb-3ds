@@ -57,15 +57,20 @@ fn wording(ask: &Ask) -> Wording {
             facts: group(Label::GroupGoes, paths(Label::FactDeletesFolder, of)),
         },
         Ask::Guarded(of) => {
-            let is_start = |path: &String| place::is_start_file(path);
-            let label = if of.first.iter().all(is_start) { Label::FactStartFile } else { Label::FactSystemFile };
+            let (start, system): (Vec<&String>, Vec<&String>) =
+                of.first.iter().partition(|path| place::is_start_file(path));
+            // Files past the list may be of either kind.
+            let is_start = system.is_empty() && of.count == start.len();
+            let each = |label, paths: Vec<&String>| listed(label, paths.into_iter().cloned());
+            let rest = more(of.count, of.first.len()).map(|more| Pair::new(String::new(), more));
+            let files = [each(Label::FactStartFile, start), each(Label::FactSystemFile, system)].concat();
             Wording {
-                title: Label::PromptChangeSystem,
+                title: if is_start { Label::PromptChangeStart } else { Label::PromptChangeSystem },
                 lines: vec![Line::alone(names(of), Tone::Warn), ends()],
                 no: Label::ButtonCancel,
                 yes: Label::ButtonContinue,
                 is_dangerous: true,
-                facts: group(Label::GroupPlan, paths(label, of)),
+                facts: group(Label::GroupPlan, files.into_iter().chain(rest).collect()),
             }
         }
         Ask::Lost(of) => Wording {

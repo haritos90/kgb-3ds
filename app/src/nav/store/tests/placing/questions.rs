@@ -68,12 +68,30 @@ fn a_start_up_file_an_archive_brings_is_asked_about_by_name() {
         let mut bench = placed(test, &[app], &[("lantern.3dsx", b"new"), ("lantern.zip", &pack)]);
         run(&mut bench, "Install");
         let asked_now = question(&mut bench);
-        assert_eq!((asked_now.title.as_str(), lines(&asked_now)[0]), ("Change system files?", "boot.3dsx"));
+        assert_eq!((asked_now.title.as_str(), lines(&asked_now)[0]), ("Change start-up files?", "boot.3dsx"));
         assert_eq!(value(&page(&mut bench), "Start-up file"), Some("/boot.3dsx"));
         answer(&mut bench, if is_yes { Key::Y } else { Key::B });
         finish(&mut bench);
         assert_eq!(on_card(&bench, "/boot.3dsx").is_some(), is_yes);
     }
+}
+
+#[test]
+fn a_system_file_among_start_up_files_names_the_question_and_each_kind() {
+    let unpack = |name: &str| step("extractFile", &["file", name, "input", "", "output", "/"]);
+    let (menu, system) = (zip("boot.3dsx", b"menu"), zip("luma/config.ini", b"set"));
+    let both = [download("a.zip", "/a.zip"), unpack("/a.zip"), download("b.zip", "/b.zip"), unpack("/b.zip")];
+    let bodies: [(&str, &[u8]); 3] = [("lantern.3dsx", b"new"), ("a.zip", &menu), ("b.zip", &system)];
+    let mut bench = placed("store-guarded-both", &[with_steps(&both)], &bodies);
+    run(&mut bench, "Install");
+    let first = question(&mut bench);
+    assert_eq!((first.title.as_str(), lines(&first)[0]), ("Change start-up files?", "boot.3dsx"));
+    answer(&mut bench, Key::Y);
+    let second = question(&mut bench);
+    assert_eq!((second.title.as_str(), lines(&second)[0]), ("Change system files?", "config.ini"));
+    assert_eq!(value(&page(&mut bench), "System file"), Some("/luma/config.ini"));
+    answer(&mut bench, Key::B);
+    finish(&mut bench);
 }
 
 #[test]

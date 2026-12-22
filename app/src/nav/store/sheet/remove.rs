@@ -91,7 +91,9 @@ impl Remove {
     }
 
     pub(super) fn prompt(&self) -> Prompt {
-        let asked = asking(language::text(Label::PromptRemoveApp), &self.wanted.app, Label::ButtonKeep);
+        let is_for_titles = matches!(&self.leaves, Reading::Read(leaves) if leaves.is_for_titles());
+        let no = if is_for_titles { Label::ButtonBack } else { Label::ButtonKeep };
+        let asked = asking(language::text(Label::PromptRemoveApp), &self.wanted.app, no);
         let Reading::Read(leaves) = &self.leaves else { return unread(asked, &self.leaves) };
         let button = if leaves.is_kept { Label::ButtonRemove } else { Label::ButtonDelete };
         let confirm = (!leaves.is_for_titles()).then(|| confirm(button));
