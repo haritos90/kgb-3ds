@@ -112,6 +112,11 @@ fn a_missing_list_lets_no_file_go() {
     // The list in memory names it, the card does not.
     shop.sources.work();
     assert_eq!((shop.files().len(), shop.names(id)), (2, vec!["Paper".to_string()]));
+    // Nor does a list of which a line is damaged.
+    shop.rig.put(&STORES_FILE[1..], "\0\0\0\0");
+    let next = shop.restarted();
+    next.work();
+    assert_eq!((next.load().unwrap().len(), shop.files().len()), (0, 2));
 }
 
 #[test]

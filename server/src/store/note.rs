@@ -264,9 +264,9 @@ pub struct Notes(Mutex<()>);
 
 impl Notes {
     fn load(fs: &dyn Fs, state: &State) -> io::Result<Vec<Installed>> {
-        let Some(found) = card::put_back(fs, STORE_FILE)? else { return Ok(Vec::new()) };
+        let Some(size) = card::put_back(fs, STORE_FILE)?.map(|found| found.size) else { return Ok(Vec::new()) };
         // Nothing this app wrote is that large.
-        if found.size > MOST_NOTE_BYTES as u64 {
+        if size > MOST_NOTE_BYTES as u64 {
             state.log(Note::list_failed(STORE_FILE, Failure::TooLarge));
             if metadata(fs, BAD_FILE)?.is_some() {
                 card::remove(fs, BAD_FILE)?;

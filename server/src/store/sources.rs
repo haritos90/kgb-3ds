@@ -92,7 +92,7 @@ impl Sources {
         if let Some(list) = self.list.locked().clone() {
             return Ok(list);
         }
-        let read = Arc::new(list::read(self.fs.as_ref())?);
+        let read = Arc::new(list::read(self.fs.as_ref(), &self.state)?.sources);
         *self.list.locked() = Some(read.clone());
         Ok(read)
     }

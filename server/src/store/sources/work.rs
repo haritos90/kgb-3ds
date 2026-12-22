@@ -4,6 +4,7 @@ use std::io;
 
 use super::fetch::ask_info;
 use super::identity::{StoreId, address, refuse_covered};
+use super::list::{self, Listed};
 use super::{MOST_STORES, Source, Sources, changed};
 use crate::archive::members::Load;
 use crate::card::{self, dirs, part_path};
@@ -12,7 +13,6 @@ use crate::install::link::Address;
 use crate::lock::LockExt;
 use crate::paths;
 use crate::state::{Active, Job, Kind, Reach, Subject};
-use crate::storage::STORES_FILE;
 use crate::store::bounds;
 use crate::store::fetch::Web;
 use crate::store::unistore::{Apps, index};
@@ -101,11 +101,9 @@ impl Sources {
     /// Deletes what power cuts left; listed stores keep theirs.
     fn sweep(&self) {
         let (_held, fs) = (self.card.locked(), self.fs.as_ref());
-        let Ok(sources) = self.loaded() else { return };
-        // A missing list cannot tell whose the files are.
-        let is_listed = card::metadata(fs, STORES_FILE).is_ok_and(|list| list.is_some());
-        let is_back = |source: &Source| card::put_back(fs, &source.id.file()).is_ok();
-        if !is_listed || !sources.iter().all(is_back) {
+        // A missing or damaged list cannot tell whose they are.
+        let Ok(Listed { sources, is_whole: true }) = list::read(fs, &self.state) else { return };
+        if !sources.iter().all(|source| card::put_back(fs, &source.id.file()).is_ok()) {
             return;
         }
         let is_kept = |path: &str| {

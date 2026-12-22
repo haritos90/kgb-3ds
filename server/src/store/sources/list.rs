@@ -4,32 +4,44 @@ use std::io;
 
 use super::identity::{StoreId, address};
 use super::{MOST_STORES, Source};
-use crate::card::{self, dirs};
+use crate::card::{self, app_path, dirs, metadata};
 use crate::failure::{Failure, Fault};
 use crate::platform::Fs;
+use crate::state::{Note, State};
 use crate::storage::STORES_FILE;
 use crate::store::details::unescape;
 use crate::store::note::escaped;
+use crate::store::words::named;
 
 /// The most bytes read: eight stores of the longest addresses.
 const MOST_BYTES: u64 = 64 << 10;
+/// Where a list too large to read goes.
+const BAD_FILE: &str = app_path!("/stores-v1.bad");
+
+/// What the card's list holds.
+#[derive(Default)]
+pub(super) struct Listed {
+    pub(super) sources: Vec<Source>,
+    /// Whether it is there and every line reads.
+    pub(super) is_whole: bool,
+}
 
 /// A store's line; none when it is damaged.
 fn source(line: &str) -> Option<Source> {
     let cells: Vec<String> = line.split('\t').map(unescape).collect::<Option<_>>()?;
     let [link, title, author, revision, info_link, checked, failure, detail] = <[String; 8]>::try_from(cells).ok()?;
-    // Anyone can edit the file: its addresses are checked.
+    // Anyone can edit the file: its texts are checked again.
     let link = address(&link).ok()?;
     let filled = |cell: String| Some(cell).filter(|cell| !cell.is_empty());
     let fault = filled(failure).map(|key| {
         let failure = Failure::of_key(&key).unwrap_or(Failure::Failed);
-        Fault { failure, detail: filled(detail) }
+        Fault { failure, detail: filled(named(&detail)) }
     });
     Some(Source {
         id: StoreId::of(&link),
         link,
-        title,
-        author,
+        title: named(&title),
+        author: named(&author),
         revision: revision.parse().ok()?,
         info_link: filled(info_link),
         checked: checked.parse().ok()?,
@@ -48,18 +60,29 @@ fn line(source: &Source) -> String {
 }
 
 /// The stores listed; none without a file.
-pub(super) fn read(fs: &dyn Fs) -> io::Result<Vec<Source>> {
-    if card::put_back(fs, STORES_FILE)?.is_none() {
-        return Ok(Vec::new());
+pub(super) fn read(fs: &dyn Fs, state: &State) -> io::Result<Listed> {
+    let Some(found) = card::put_back(fs, STORES_FILE)? else { return Ok(Listed::default()) };
+    if found.size > MOST_BYTES {
+        state.log(Note::list_failed(STORES_FILE, Failure::TooLarge));
+        if metadata(fs, BAD_FILE)?.is_some() {
+            card::remove(fs, BAD_FILE)?;
+        }
+        fs.rename(STORES_FILE, BAD_FILE)?;
+        state.log(Note::renamed(BAD_FILE));
+        return Ok(Listed::default());
     }
     let bytes = card::read_capped(fs, STORES_FILE, MOST_BYTES)?;
-    let mut found: Vec<Source> = Vec::new();
-    for source in String::from_utf8_lossy(&bytes).lines().filter_map(source) {
-        if found.len() < MOST_STORES && !found.iter().any(|kept| kept.id == source.id) {
-            found.push(source);
+    let mut listed = Listed { sources: Vec::new(), is_whole: true };
+    for line in String::from_utf8_lossy(&bytes).lines() {
+        let Some(source) = source(line) else {
+            listed.is_whole = false;
+            continue;
+        };
+        if listed.sources.len() < MOST_STORES && !listed.sources.iter().any(|kept| kept.id == source.id) {
+            listed.sources.push(source);
         }
     }
-    Ok(found)
+    Ok(listed)
 }
 
 pub(super) fn write(fs: &dyn Fs, sources: &[Source]) -> io::Result<()> {

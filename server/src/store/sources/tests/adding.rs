@@ -232,6 +232,35 @@ fn a_damaged_list_keeps_its_good_lines() {
 }
 
 #[test]
+fn a_list_too_large_to_read_is_set_aside_and_logged() {
+    let shop = shop("long-list");
+    let most = 64 << 10;
+    shop.rig.put(&STORES_FILE[1..], &"x".repeat(most));
+    assert_eq!(shop.sources.load().unwrap().len(), 0);
+    assert!(!shop.rig.root.join("3ds/kgb/stores-v1.bad").exists(), "one byte less is read");
+    for text in ["x", "y"] {
+        let long = text.repeat(most + 1);
+        shop.rig.put(&STORES_FILE[1..], &long);
+        let lines = shop.rig.state.log_len();
+        assert_eq!((shop.restarted().load().unwrap().len(), shop.rig.state.log_len()), (0, lines + 2));
+        assert!(shop.read("/3ds/kgb/stores-v1.bad") == long.as_bytes(), "the last one is kept");
+    }
+    shop.serve(LINK, &store(5, &[&entry("Paper")]));
+    assert!(shop.added(LINK).is_ok());
+}
+
+#[test]
+fn a_listed_text_changed_on_the_card_hides_no_letter() {
+    let shop = shop("list-letters");
+    let line = format!("{LINK}\tSa\u{202e}fe\\nStore\tMi\u{200b}ka\t5\t\t100\tnot_a_store\tby\u{202e}te\n");
+    shop.rig.put(&STORES_FILE[1..], &line);
+    let list = shop.sources.load().unwrap();
+    let source = &list[0];
+    let detail = source.fault.as_ref().unwrap().detail.as_deref();
+    assert_eq!((source.title.as_str(), source.author.as_str(), detail), ("Safe Store", "Mika", Some("byte")));
+}
+
+#[test]
 fn a_list_that_cannot_be_read_is_not_written_over() {
     let at: Moment = Box::new(|op| matches!(op, Op::Open(STORES_FILE)).then_some(Act::Fail));
     let shop = shop_with("unread", None, at);
