@@ -75,6 +75,8 @@ pub struct Transfer {
     fills_part: AtomicBool,
     /// The package asks for a seed to start.
     needs_seed: AtomicBool,
+    /// Its script waits for a person's answer.
+    pub(super) is_asking: AtomicBool,
     /// DSiWare titles held past 40; zero for none.
     dsiware: AtomicU32,
     /// The undo entry of what it changed; zero for none.
@@ -436,6 +438,7 @@ impl State {
             holds_part: AtomicBool::new(false),
             fills_part: AtomicBool::new(false),
             needs_seed: AtomicBool::new(false),
+            is_asking: AtomicBool::new(false),
             dsiware: AtomicU32::new(0),
             undo: AtomicU32::new(0),
             reach,

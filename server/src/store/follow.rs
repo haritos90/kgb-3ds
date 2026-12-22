@@ -235,6 +235,15 @@ impl Follow {
 
     /// Asks and waits; none once `is_stopped` says so.
     pub(super) fn ask(&self, ask: Ask, is_stopped: impl Fn() -> bool) -> Option<bool> {
+        let row = self.stand.locked().row.clone();
+        let tell = |is_asking: bool| row.iter().for_each(|row| row.set_asking(is_asking));
+        tell(true);
+        let answer = self.wait(ask, is_stopped);
+        tell(false);
+        answer
+    }
+
+    fn wait(&self, ask: Ask, is_stopped: impl Fn() -> bool) -> Option<bool> {
         let mut stand = self.stand.locked();
         stand.asked += 1;
         stand.answer = None;

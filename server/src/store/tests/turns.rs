@@ -1,7 +1,7 @@
 //! Runs in the queue: order, questions, cancels and progress.
 
 use super::*;
-use crate::state::Kind;
+use crate::state::{JobEnd, Kind};
 
 /// A question that passes steps over on a No.
 fn prompt<'a>(count: &'a [&'a str; 6]) -> Line<'a> {
@@ -108,6 +108,23 @@ fn an_answer_meets_only_its_own_question() {
     assert!(follow.answer(second.number, true));
     assert_eq!(rig.end(&follow), Ok(()));
     assert!(!follow.answer(second.number, true));
+}
+
+#[test]
+fn the_state_tells_of_a_run_that_waits_for_an_answer() {
+    let rig = rig("asking");
+    let told = || (rig.state.is_asking(), rig.state.is_only_asking());
+    assert_eq!(told(), (false, false));
+    let ask = prompt(&["message", "Go on?", "count", "0", "name", "n3ds"]);
+    let asking = rig.start(order("One", "a", &[ask, FIRST]));
+    let number = question(&asking).number;
+    let behind = rig.start(order("Two", "b", &[SECOND]));
+    assert_eq!(told(), (true, true), "what waits for its turn writes nothing");
+    let upload = rig.state.begin(Kind::Upload.into(), 1, Reach::Anywhere);
+    assert_eq!(told(), (true, false));
+    upload.end(JobEnd::Done);
+    assert!(asking.answer(number, true));
+    assert_eq!((rig.end(&asking), rig.end(&behind), told()), (Ok(()), Ok(()), (false, false)));
 }
 
 #[test]
