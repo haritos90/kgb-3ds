@@ -49,10 +49,10 @@ fn line(source: &Source) -> String {
 
 /// The stores listed; none without a file.
 pub(super) fn read(fs: &dyn Fs) -> io::Result<Vec<Source>> {
-    let bytes = match card::read_capped(fs, STORES_FILE, MOST_BYTES) {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-        read => read?,
-    };
+    if card::put_back(fs, STORES_FILE)?.is_none() {
+        return Ok(Vec::new());
+    }
+    let bytes = card::read_capped(fs, STORES_FILE, MOST_BYTES)?;
     let mut found: Vec<Source> = Vec::new();
     for source in String::from_utf8_lossy(&bytes).lines().filter_map(source) {
         if found.len() < MOST_STORES && !found.iter().any(|kept| kept.id == source.id) {

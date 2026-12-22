@@ -12,6 +12,7 @@ use crate::install::link::Address;
 use crate::lock::LockExt;
 use crate::paths;
 use crate::state::{Active, Job, Kind, Reach, Subject};
+use crate::storage::STORES_FILE;
 use crate::store::bounds;
 use crate::store::fetch::Web;
 use crate::store::unistore::{Apps, index};
@@ -97,21 +98,28 @@ impl Sources {
         }
     }
 
-    /// Deletes files of unlisted stores, left by power cuts.
+    /// Deletes what power cuts left; listed stores keep theirs.
     fn sweep(&self) {
-        let _held = self.card.locked();
+        let (_held, fs) = (self.card.locked(), self.fs.as_ref());
         let Ok(sources) = self.loaded() else { return };
-        let is_listed = |name: &str| {
-            let id = name.split_once('.').and_then(|(id, _)| StoreId::parse(id));
-            id.is_some_and(|id| sources.iter().any(|source| source.id == id))
+        // A missing list cannot tell whose the files are.
+        let is_listed = card::metadata(fs, STORES_FILE).is_ok_and(|list| list.is_some());
+        let is_back = |source: &Source| card::put_back(fs, &source.id.file()).is_ok();
+        if !is_listed || !sources.iter().all(is_back) {
+            return;
+        }
+        let is_kept = |path: &str| {
+            let is_its =
+                |source: &Source| [source.id.file(), source.id.index()].iter().any(|own| paths::is_same(own, path));
+            sources.iter().any(is_its)
         };
         let mut left = Vec::new();
-        let listed = self.fs.list(dirs::STORES, &mut |entry| {
-            left.extend((!is_listed(&entry.name)).then(|| paths::join(dirs::STORES, &entry.name)));
+        let listed = fs.list(dirs::STORES, &mut |entry| {
+            left.push(paths::join(dirs::STORES, &entry.name));
             true
         });
         if listed.is_ok() {
-            left.iter().for_each(|path| card::discard(self.fs.as_ref(), path));
+            left.iter().filter(|path| !is_kept(path)).for_each(|path| card::discard(fs, path));
         }
     }
 

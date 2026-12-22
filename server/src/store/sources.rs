@@ -131,6 +131,7 @@ impl Sources {
     /// As `catalogue`, for a caller that holds `card`.
     fn indexed(&self, id: StoreId) -> Result<Catalogue> {
         let (fs, path) = (self.fs.as_ref(), id.file());
+        card::put_back(fs, &path)?;
         let stamp = index::Stamp::of(fs, &path)?.ok_or_else(changed)?;
         if stamp.size > unistore::MOST_FILE_BYTES {
             return Err(changed());

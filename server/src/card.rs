@@ -264,6 +264,19 @@ pub fn replace(
 pub fn replace_with(fs: &dyn Fs, part: &str, path: &str) -> io::Result<()> {
     replace(fs, path, || fs.rename(part, path), |old| remove(fs, old), |_, _| {})
 }
+/// What is at `path`, an old one put back first.
+pub fn put_back(fs: &dyn Fs, path: &str) -> io::Result<Option<Entry>> {
+    if let Some(found) = metadata(fs, path)? {
+        return Ok(Some(found));
+    }
+    // The power went between the two renames of a replace.
+    let aside = aside_path(path);
+    let old = metadata(fs, &aside)?;
+    if old.is_some() {
+        fs.rename(&aside, path)?;
+    }
+    Ok(old)
+}
 /// Writes `bytes` beside `path`, then puts them in its place.
 pub fn write_whole(fs: &dyn Fs, path: &str, bytes: &[u8]) -> io::Result<()> {
     let part = write_part(fs, path, &[bytes])?;
