@@ -139,11 +139,14 @@ impl Installer {
     }
 
     /// Installs one queued job and records how it went.
-    fn work(&self, job: Job, _slot: Reservation<'_>) {
+    fn work(&self, mut job: Job, _slot: Reservation<'_>) {
+        if let Some(errand) = job.errand.take() {
+            return self.work_errand(job, errand);
+        }
         if job.origin == Origin::Link {
             return self.work_link(job);
         }
-        let Job { path, name, origin, active: queued, release, crowd } = job;
+        let Job { path, name, origin, active: queued, release, crowd, .. } = job;
         let size = queued.transfer.total();
         let opened = self.validate_job(&path, &name, size, &queued).and_then(|mut opened| {
             match (origin, release) {
@@ -153,7 +156,7 @@ impl Installer {
                 (Origin::Spool | Origin::Card { is_network: true, .. }, None) => {
                     opened.prefix.vouch(self.system.as_ref(), None)?;
                 }
-                (Origin::Card { is_network: false, .. } | Origin::Link, None) => {}
+                (Origin::Card { is_network: false, .. } | Origin::Link | Origin::Errand, None) => {}
             }
             Ok(opened)
         });

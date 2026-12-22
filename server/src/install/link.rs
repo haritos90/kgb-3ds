@@ -100,7 +100,7 @@ pub fn check(text: &str, own: &Own) -> Result<Vec<Verdict>> {
 }
 
 /// A fetcher's error as the failure it stands for.
-fn carried(error: io::Error) -> io::Error {
+pub(crate) fn carried(error: io::Error) -> io::Error {
     let Some(fetch) = error.get_ref().and_then(|inner| inner.downcast_ref::<FetchError>()) else { return error };
     let fault = fetch.fault();
     match fault.detail {
@@ -110,20 +110,20 @@ fn carried(error: io::Error) -> io::Error {
 }
 
 /// A link's body: counted, bounded, stopped by a cancel.
-struct Incoming<'a> {
+pub(crate) struct Incoming<'a> {
     body: &'a mut dyn Read,
     transfer: Arc<Transfer>,
     read: u64,
     /// Where the body ends, from its length or its header.
     ends_at: Option<u64>,
     /// The most it may hold, and the failure past that.
-    most: Option<(u64, Failure)>,
+    pub(crate) most: Option<(u64, Failure)>,
     /// The network failed it or cut it short.
     dropped: bool,
 }
 
 impl<'a> Incoming<'a> {
-    fn new(body: &'a mut dyn Read, transfer: Arc<Transfer>, ends_at: Option<u64>) -> Incoming<'a> {
+    pub(crate) fn new(body: &'a mut dyn Read, transfer: Arc<Transfer>, ends_at: Option<u64>) -> Incoming<'a> {
         Incoming { body, transfer, read: 0, ends_at, most: None, dropped: false }
     }
 }
@@ -247,7 +247,7 @@ impl Installer {
             let name = job_name(link);
             let active = self.state.begin_queued(&name, 0);
             let (path, origin, release, crowd) = ((*link).to_string(), Origin::Link, None, crowd.clone());
-            queue.jobs.push_back(Job { path, name, origin, active, release, crowd });
+            queue.jobs.push_back(Job { path, name, origin, active, release, crowd, errand: None });
         }
         Ok(())
     }

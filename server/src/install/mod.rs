@@ -22,6 +22,7 @@ use crate::title_id;
 use crate::{card, card::dirs};
 
 mod crowd;
+pub mod errand;
 pub(crate) mod http;
 pub mod link;
 mod park;
@@ -32,6 +33,7 @@ mod slot;
 mod worker;
 
 use crowd::{Crowd, Warnings};
+use errand::Errand;
 pub use prefix::Identity;
 use prefix::{Check, Prefix, homebrew_target, is_homebrew};
 use run::Ended;
@@ -51,6 +53,8 @@ enum Origin {
     Spool,
     /// A link, fetched when its turn comes.
     Link,
+    /// Another module's work, which finds its own packages.
+    Errand,
 }
 impl Origin {
     /// Whether the file goes after an install that ended `installed`.
@@ -58,7 +62,7 @@ impl Origin {
         match self {
             Origin::Card { deletes_source: remove, .. } => remove && installed,
             Origin::Spool => true,
-            Origin::Link => false,
+            Origin::Link | Origin::Errand => false,
         }
     }
 }
@@ -76,6 +80,8 @@ struct Job {
     /// What the network sent to vouch for a spool.
     release: Option<Release>,
     crowd: Arc<Crowd>,
+    /// What to run instead of installing `path`.
+    errand: Option<Box<dyn Errand>>,
 }
 struct Live {
     name: String,
@@ -240,6 +246,7 @@ impl Installer {
             active,
             release: item.release,
             crowd: item.crowd,
+            errand: None,
         };
         queue.jobs.push_back(job);
         let position = queue.jobs.len();

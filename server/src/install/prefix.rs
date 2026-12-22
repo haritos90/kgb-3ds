@@ -303,7 +303,7 @@ pub(super) fn homebrew_target(fs: &dyn Fs, name: &str) -> Result<String> {
 
 /// A smallest package, for the tests here and above.
 #[cfg(test)]
-pub(super) fn cia(title: u64) -> Vec<u8> {
+pub(crate) fn cia(title: u64) -> Vec<u8> {
     let mut bytes = vec![0; 0x2300];
     bytes[..4].copy_from_slice(&0x2020u32.to_le_bytes());
     bytes[0x2040..0x2044].copy_from_slice(&0x10004u32.to_be_bytes());

@@ -56,6 +56,8 @@ pub const PARKED_INSTALL_GRACE: Duration = Duration::from_secs(120);
 pub const HELD_UPLOAD_GRACE: Duration = PARKED_INSTALL_GRACE;
 /// Twice a second notices soon that a parked install ended.
 pub const PARKED_INSTALL_POLL: Duration = Duration::from_millis(500);
+/// A waiting script sees a cancel in half a second.
+pub const ANSWER_POLL: Duration = PARKED_INSTALL_POLL;
 /// A new upload waits five seconds for a stalled one.
 pub const UPLOAD_TAKEOVER_TIMEOUT: Duration = Duration::from_secs(5);
 /// The stalled upload is looked at twenty times a second.
