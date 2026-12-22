@@ -179,7 +179,7 @@ const PLATFORM_PATTERNS: &[&str] = &[
     "Installer::install_file(",
     "Installer::install_release(",
     "store.install(",
-    "store.installed(",
+    "store.noted(",
     "store.remove(",
     "Removal::noted(",
     "Removal::listed(",
