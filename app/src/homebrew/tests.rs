@@ -172,6 +172,7 @@ fn the_download_row_offers_install_in_its_options() {
     let install = grid.cells.iter().position(|cell| cell.label == "Install").unwrap();
     assert!(grid.cells[install].is_enabled);
     bench.tap(Touch::Row(install));
+    answer(&mut bench, Button::Y);
     assert!(bench.installed());
 }
 

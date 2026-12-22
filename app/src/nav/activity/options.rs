@@ -13,6 +13,7 @@ use crate::app::App;
 use crate::language;
 use crate::nav::files::actions;
 use crate::nav::link;
+use crate::nav::release::Release;
 use crate::nav::{Ask, Control, Effect, Frame, Keys};
 use crate::remote::Source;
 
@@ -185,8 +186,7 @@ impl State {
             (Choice::Forget, Some(id)) => self.forget(frame, id),
             (Choice::Undo, None) => Effect::None,
             (Choice::Install, _) => {
-                frame.app.install_update();
-                Effect::None
+                Release::of(frame.app, true).map_or(Effect::None, |release| Effect::Ask(Ask::Release(release)))
             }
             // Delete forever on a kept download deletes the download.
             (Choice::Resume | Choice::Forget, _) => {
@@ -235,7 +235,8 @@ impl State {
                 value: held_back.map_or_default(language::string),
                 is_enabled,
                 is_current: false,
-                opens_more: matches!(choice, Choice::CancelAll | Choice::Forget) || (*choice == Choice::Cancel && asks),
+                opens_more: matches!(choice, Choice::CancelAll | Choice::Forget | Choice::Install)
+                    || (*choice == Choice::Cancel && asks),
                 switch: None,
             }
         };
