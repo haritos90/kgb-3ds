@@ -6,7 +6,7 @@ use lang::search::FOLD_GROWTH;
 
 use super::row::{COLUMNS_BYTES, Columns};
 use super::scan::Span;
-use super::{CHUNK_BYTES, Found, LINE_MAX_BYTES, SortKey};
+use super::{CHUNK_BYTES, Found, LINE_MAX_BYTES, ROWS_MAX, SortKey};
 use crate::card::{metadata, read_exact_at};
 use crate::failure::Failure;
 use crate::platform::{FileRead, Fs};
@@ -124,7 +124,8 @@ impl Head {
         let keyed = Keyed { name: count()?, publisher: count()?, released: count()? };
         let columns = Columns::of_bytes(take(rest)?)?;
         let is_sane = [keyed.name, keyed.publisher, keyed.released].iter().all(|keyed| *keyed <= rows);
-        is_sane.then_some(Head { table, sha256, rows, skipped, texts, keyed, columns })
+        // Every reader counts rows in 16 bits.
+        (is_sane && rows as usize <= ROWS_MAX).then_some(Head { table, sha256, rows, skipped, texts, keyed, columns })
     }
 
     /// The head `file` starts with; none when cut or foreign.
@@ -141,22 +142,27 @@ impl Head {
         self.rows as usize
     }
 
+    /// Where sections of so many bytes a row end.
+    fn past(self, row_bytes: usize) -> u64 {
+        FACTS_AT + u64::from(self.rows) * row_bytes as u64
+    }
+
     pub(super) fn places_at(self) -> u64 {
-        FACTS_AT + (self.rows() * FACTS_BYTES) as u64
+        self.past(FACTS_BYTES)
     }
 
     pub(super) fn order_at(self, key: SortKey) -> u64 {
-        self.places_at() + (self.rows() * (PLACE_BYTES + key as usize * RANK_BYTES)) as u64
+        self.past(FACTS_BYTES + PLACE_BYTES + key as usize * RANK_BYTES)
     }
 
     /// Where the editions, game by game, start.
     pub(super) fn editions_at(self) -> u64 {
-        self.places_at() + (self.rows() * (PLACE_BYTES + SortKey::ALL.len() * RANK_BYTES)) as u64
+        self.past(FACTS_BYTES + PLACE_BYTES + SortKey::ALL.len() * RANK_BYTES)
     }
 
     /// The folded names and publishers, a line per row.
     pub(super) fn texts(self) -> Span {
-        let start = FACTS_AT + (self.rows() * INDEX_ROW_BYTES) as u64;
+        let start = self.past(INDEX_ROW_BYTES);
         Span { start, end: start + u64::from(self.texts), longest: TEXTS_LINE_MAX_BYTES }
     }
 
@@ -245,7 +251,7 @@ pub(super) fn section(
     mut each: impl FnMut(usize, &[u8]),
 ) -> io::Result<()> {
     let whole = chunk.len() / width * width;
-    stream(file, at, (count * width) as u64, &mut chunk[..whole], |done, bytes| {
+    stream(file, at, count as u64 * width as u64, &mut chunk[..whole], |done, bytes| {
         let first = done as usize / width;
         bytes.chunks_exact(width).enumerate().for_each(|(offset, record)| each(first + offset, record));
     })

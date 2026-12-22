@@ -117,6 +117,22 @@ fn no_table_is_a_state_and_a_fresh_index_is_found() {
 }
 
 #[test]
+fn an_index_of_more_rows_than_are_counted_reads_as_none() {
+    const ROWS_AT: usize = 4 + 8 + 8 + 32;
+    let (fs, root, catalogue) = indexed("rows-over", fixture::table().as_bytes());
+    let path = on_card(&root, GAMES_INDEX_FILE);
+    let made = std::fs::read(&path).unwrap();
+    for (rows, is_read) in [(ROWS_MAX, true), (ROWS_MAX + 1, false)] {
+        let mut bytes = made.clone();
+        bytes[ROWS_AT..ROWS_AT + 4].copy_from_slice(&u32::try_from(rows).unwrap().to_le_bytes());
+        bytes.resize(made.len() + (rows - fixture::ROWS) * index::INDEX_ROW_BYTES, 0);
+        std::fs::write(&path, bytes).unwrap();
+        assert_eq!(matches!(glance(&fs).unwrap(), Found::Ready(_)), is_read, "{rows} rows");
+        assert!(!catalogue.is_fresh(&fs).unwrap());
+    }
+}
+
+#[test]
 fn an_index_in_an_older_order_is_made_again() {
     let (fs, root, catalogue) = indexed("older", fixture::table().as_bytes());
     let path = on_card(&root, GAMES_INDEX_FILE);
