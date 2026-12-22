@@ -12,7 +12,7 @@ use super::noted::NotedApps;
 use super::{Counts, Filter, Section, Sort, SortKey, Standing};
 use crate::homebrew::news::{Mark, News};
 use crate::homebrew::standing::Standing as Age;
-use crate::homebrew::{Release, Releases};
+use crate::homebrew::{Release, Releases, words};
 use crate::time;
 use crate::titles::found::Installed;
 use crate::titles::rows::Row;
@@ -166,6 +166,13 @@ impl Apps {
         let (release, entry) = (self.releases.releases.get(at)?, self.entries.get(at)?);
         let found = entry.found.and_then(|found| self.found.get(usize::from(found)));
         Some(App { release, standing: entry.standing, found })
+    }
+
+    /// Card paths that the apps here list, but for `name`.
+    pub fn paths_beside(&self, name: &str) -> Vec<String> {
+        let here = self.releases.releases.iter().zip(&self.entries).filter(|(_, entry)| entry.found.is_some());
+        let others = here.filter(|(release, _)| release.name != name);
+        others.flat_map(|(release, _)| &release.files).filter_map(|file| words::card_path(file)).collect()
     }
 
     /// The apps `view` keeps, with every filter's count.

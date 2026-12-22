@@ -432,10 +432,11 @@ impl State {
         let listed_by = app_of(releases, &file, programs).cloned();
         let (sd, plat, state) = (app.sd.clone(), app.plat.clone(), app.state.clone());
         let undo_room = frame.undo_room();
-        let opener = app.store_opener();
+        let (opener, apps) = (app.store_opener(), self.apps.clone());
         let job = move || {
-            let noted = || opener.noted();
-            let taken = Taken::read(sd.as_ref(), plat.as_ref(), &state, &file.path, listed_by.as_ref(), noted);
+            let (noted, app) = (|| opener.noted(), listed_by.as_ref());
+            let others = apps.zip(app).map_or_default(|(apps, app)| apps.paths_beside(&app.name));
+            let taken = Taken::read(sd.as_ref(), plat.as_ref(), &state, &file.path, app, &others, noted);
             let paths: Vec<String> = taken.listed.iter().map(|file| file.path.clone()).collect();
             let may_start = paths.iter().any(|path| kinds::is_ds_game(path));
             let icons = if may_start { nand::icons_read(plat.as_ref(), &paths) } else { Some(0) };

@@ -35,9 +35,14 @@ fn program(path: &str) -> HomebrewFile {
 
 /// Paths beside the program, listed, and left.
 fn taken(fs: &HostFs, files: &[&str]) -> [Vec<String>; 3] {
-    let state = State::new(Settings::default());
-    let app = release("Tool", files);
-    let taken = Taken::read(fs, &HostSystem::default(), &state, TOOL, Some(&app), || Notes::default().read(fs, &state));
+    taken_beside(fs, files, &[])
+}
+
+/// As `taken`, while other apps list the paths of `others`.
+fn taken_beside(fs: &HostFs, files: &[&str], others: &[&str]) -> [Vec<String>; 3] {
+    let (state, others) = (State::new(Settings::default()), others.iter().map(ToString::to_string).collect::<Vec<_>>());
+    let (app, noted) = (release("Tool", files), || Notes::default().read(fs, &state));
+    let taken = Taken::read(fs, &HostSystem::default(), &state, TOOL, Some(&app), &others, noted);
     let paths = |files: &[roms::Removal]| files.iter().map(|file| file.path.clone()).collect();
     assert!(taken.files().all(|file| file.size == 4));
     [paths(&taken.beside), paths(&taken.listed), taken.left]
@@ -64,11 +69,11 @@ fn an_app_is_known_by_its_file_alone() {
 
 #[test]
 fn a_program_takes_the_files_its_app_lists() {
-    let fs = card("listed", &[TOOL, "/3ds/Tool/Tool.smdh", "/3ds/Extra.3dsx", "/tool.nds", "/3ds/Tool/notes.txt"]);
-    let files = ["%3DSX%/Tool/Tool.3dsx", "%3DSX%/Extra.3dsx", "/tool.nds", "/gone.nds", "/TOOL.nds"];
+    let fs = card("listed", &[TOOL, "/3ds/Tool/Tool.smdh", "/3ds/extra.bin", "/tool.dat", "/3ds/Tool/notes.txt"]);
+    let files = ["%3DSX%/Tool/Tool.3dsx", "%3DSX%/extra.bin", "/tool.dat", "/gone.dat", "/TOOL.dat"];
     let [beside, listed, left] = taken(&fs, &files);
     assert_eq!(beside, ["/3ds/Tool/Tool.smdh"]);
-    assert_eq!((listed, left.len()), (vec!["/3ds/Extra.3dsx".to_string(), "/tool.nds".into()], 0));
+    assert_eq!((listed, left.len()), (vec!["/3ds/extra.bin".to_string(), "/tool.dat".into()], 0));
 }
 
 #[test]
@@ -120,27 +125,65 @@ fn a_persons_file_that_an_unfinished_run_moved_stays() {
     assert_eq!(left, ["/tool.nds", "/3ds/data/own.nds"]);
 }
 
+/// Programs listed beside `TOOL`, and their own two files.
+const OTHERS: [&str; 7] = [
+    "/3ds/Wide/Wide.3dsx",
+    "/3ds/Data/tool.nds",
+    "/tool.cia",
+    "/tool.dsi",
+    "/3ds/Wide/Wide.smdh",
+    "/3ds/Wide/wide.XML",
+    "/3ds/Data/tool.xml",
+];
+
 #[test]
-fn another_listed_program_brings_its_own_two_files_and_its_folder() {
-    let sides = ["/3ds/Tool/Tool.smdh", "/3ds/Wide/Wide.smdh", "/3ds/Wide/wide.XML"];
-    let others = ["/3ds/Wide/Wide.3dsx", "/3ds/Data/tool.nds", "/3ds/Data/tool.xml", "/3ds/Wide/Wide.png"];
-    let fs = card("others", &[&[TOOL], &sides[..], &others[..]].concat());
+fn another_listed_program_stays_with_its_own_two_files() {
+    let fs =
+        card("others", &[&[TOOL, "/3ds/Tool/Tool.smdh", "/tool/data.bin", "/3ds/Tool/Tool.xml"], &OTHERS[..]].concat());
+    let own = ["%3DSX%/Tool/Tool.3dsx", "/tool/data.bin", "%3DSX%/Tool/Tool.xml"];
+    let [beside, listed, left] = taken(&fs, &[&own, &OTHERS[..]].concat());
+    assert_eq!(beside, ["/3ds/Tool/Tool.smdh"]);
+    assert_eq!(listed, ["/tool/data.bin", "/3ds/Tool/Tool.xml"]);
+    assert_eq!(left, OTHERS);
+    // Files beside it that no row lists stay unsaid.
+    let [beside, listed, left] = taken(&fs, &[&own, &OTHERS[..1]].concat());
+    assert_eq!((beside.len(), listed.len(), left), (1, 2, vec![OTHERS[0].to_string()]));
+}
+
+#[test]
+fn another_program_that_a_run_of_the_app_placed_goes_with_its_own_two_files_and_folder() {
+    let sides = ["/3ds/Wide/Wide.smdh", "/3ds/Wide/wide.XML"];
+    let fs = card("noted-program", &[&[TOOL, "/3ds/Wide/Wide.3dsx", "/3ds/Data/tool.nds"], &sides[..]].concat());
+    let note = "run\t\tTool\ta\tv1\t2026-01-01\t5\n+\t/3ds/Wide/Wide.3dsx\n";
+    write_whole(&fs, STORE_FILE, note.as_bytes()).unwrap();
     let files = ["%3DSX%/Tool.3dsx", "%3DSX%/Wide/Wide.3dsx", "%3DSX%/Data/tool.nds"];
     let [mut beside, listed, left] = taken(&fs, &files);
     beside.sort();
-    assert_eq!((beside, left.len()), (sides.map(String::from).to_vec(), 0));
-    assert_eq!(listed, others[..2]);
-    let app = release("Tool", &files);
-    let taken = Taken::read(&fs, &HostSystem::default(), &State::new(Settings::default()), TOOL, Some(&app), || {
-        Ok(Noted::default())
-    });
-    assert_eq!(taken.folders(TOOL), ["/3ds/Tool", "/3ds/Wide"], "a listed game's folder is not taken");
+    assert_eq!((beside, listed), (sides.map(String::from).to_vec(), vec!["/3ds/Wide/Wide.3dsx".to_string()]));
+    assert_eq!(left, ["/3ds/Data/tool.nds"], "no run placed it");
+    let (app, state) = (release("Tool", &files), State::new(Settings::default()));
+    let noted = || Notes::default().read(&fs, &state);
+    let taken = Taken::read(&fs, &HostSystem::default(), &state, TOOL, Some(&app), &[], noted);
+    assert_eq!(taken.folders(TOOL), ["/3ds/Tool", "/3ds/Wide"], "a game's folder is not taken");
+}
+
+#[test]
+fn a_file_that_another_app_here_lists_stays() {
+    let fs = card("shared", &[TOOL, "/shared/core.bin", "/shared/own.bin"]);
+    let files = ["%3DSX%/Tool/Tool.3dsx", "/shared/core.bin", "/shared/own.bin"];
+    let core = vec!["/shared/core.bin".to_string()];
+    let [_, listed, left] = taken_beside(&fs, &files, &["/3ds/Other.3dsx", "/Shared/core.BIN"]);
+    assert_eq!((listed, left), (vec!["/shared/own.bin".to_string()], core.clone()));
+    let note = "run\t\tTool\ta\tv1\t2026-01-01\t5\n+\t/shared/core.bin\n";
+    write_whole(&fs, STORE_FILE, note.as_bytes()).unwrap();
+    assert_eq!(taken_beside(&fs, &files, &["/shared/core.bin"])[2], core, "its own run placed it for both");
 }
 
 #[test]
 fn another_programs_icon_file_held_by_another_app_stays() {
     let fs = card("others-held", &[TOOL, "/3ds/Wide.3dsx", "/3ds/Wide.smdh", "/3ds/Wide.xml"]);
-    let note = "run\t\tOther\ta\tv1\t2026-01-01\t5\n+\t/3ds/Wide.smdh\n";
+    let run = |app: &str, path: &str| format!("run\t\t{app}\ta\tv1\t2026-01-01\t5\n+\t{path}\n");
+    let note = [run("Other", "/3ds/Wide.smdh"), run("Tool", "/3ds/Wide.3dsx")].concat();
     write_whole(&fs, STORE_FILE, note.as_bytes()).unwrap();
     let [beside, listed, _] = taken(&fs, &["%3DSX%/Tool.3dsx", "%3DSX%/Wide.3dsx"]);
     assert_eq!((beside, listed), (vec!["/3ds/Wide.xml".to_string()], vec!["/3ds/Wide.3dsx".to_string()]));
@@ -154,7 +197,8 @@ fn an_unknown_program_takes_only_its_own_two_files() {
         is_asked.set(true);
         Ok(Noted::default())
     };
-    let taken = Taken::read(&fs, &HostSystem::default(), &State::new(Settings::default()), TOOL, None, noted);
+    let state = State::new(Settings::default());
+    let taken = Taken::read(&fs, &HostSystem::default(), &state, TOOL, None, &[], noted);
     assert!(!is_asked.get(), "the note is read for a listed app alone");
     assert_eq!((taken.beside.len(), taken.listed.len(), taken.left.len()), (1, 0, 0));
 }

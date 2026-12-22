@@ -13,7 +13,7 @@ use crate::tests::{Bench, row, table_of};
 use crate::whole::FsExt;
 
 const PROGRAM: &str = "/3ds/tool/tool.3dsx";
-const EXTRA: &str = "/tool.nds";
+const EXTRA: &str = "/tool.dat";
 
 #[test]
 fn a_listed_program_is_asked_about_and_deleted_off_the_main_thread() {
@@ -21,7 +21,7 @@ fn a_listed_program_is_asked_about_and_deleted_off_the_main_thread() {
         sd.mkdirs("/3ds/tool").unwrap();
         sd.write_all(PROGRAM, b"3DSX").unwrap();
         sd.write_all(EXTRA, b"data").unwrap();
-        let app = row("Tool", "v1.0", "", "%3DSX%/tool/tool.3dsx|/tool.nds");
+        let app = row("Tool", "v1.0", "", "%3DSX%/tool/tool.3dsx|/tool.dat");
         sd.write_all(RELEASES_FILE, table_of(&app).as_bytes()).unwrap();
     });
     bench.app.should_serve = false;

@@ -11,9 +11,12 @@ use crate::paths;
 use crate::platform::{Fs, Titles};
 use crate::roms;
 use crate::state::{Note, State};
-use crate::store::note::{Installed, Moved, Noted};
+use crate::store::note::{Installed, Moved, Noted, Origin};
 use crate::store::removal::{Leaving, Removal};
 use crate::store::{place, words};
+
+/// Kinds of files that are a program each.
+const PROGRAMS: &[&str] = &["3dsx", "nds", "dsi", "cia", "firm"];
 
 /// The files that go with a program, and what stays.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -51,16 +54,17 @@ fn is_moved(fs: &dyn Fs, runs: &Noted, path: &str) -> bool {
 }
 
 impl Taken {
-    /// What goes with `app`'s program at `path`; `noted` as placed.
+    /// What goes with `app`'s program; other apps list `others`.
     pub fn read(
         fs: &dyn Fs,
         system: &dyn Titles,
         state: &State,
         path: &str,
         app: Option<&Release>,
+        others: &[String],
         noted: impl FnOnce() -> io::Result<Noted>,
     ) -> Taken {
-        let of_app = |app| Taken::of_app(fs, system, &noted()?, path, app);
+        let of_app = |app| Taken::of_app(fs, system, &noted()?, path, app, others);
         let listed = app.map_or_else(|| Ok(Taken::default()), of_app);
         // Files that could not be looked up stay.
         let mut taken = listed.unwrap_or_else(|fault| {
@@ -73,13 +77,33 @@ impl Taken {
         taken
     }
 
-    /// The files `app` lists, and its other programs' own two.
-    fn of_app(fs: &dyn Fs, system: &dyn Titles, runs: &Noted, path: &str, app: &Release) -> Result<Taken> {
+    /// The files `app` lists, and what of them stays.
+    fn of_app(
+        fs: &dyn Fs,
+        system: &dyn Titles,
+        runs: &Noted,
+        path: &str,
+        app: &Release,
+        others: &[String],
+    ) -> Result<Taken> {
         let name = words::named(&app.name);
+        let is_own = |run: &&Installed| run.is_of(&Origin::Table, &name);
+        let is_noted = |file: &str| runs.all().filter(is_own).any(|run| run.placed.lists(file));
+        // Another program may be in use without this one.
+        let is_other =
+            |file: &str| !paths::is_same(file, path) && paths::has_extension(file, PROGRAMS) && !is_noted(file);
+        let staying: Vec<String> = (app.files.iter().filter_map(|file| place::file(file).ok()))
+            .filter(|file| is_other(file) && fs.stat(file).is_ok())
+            .collect();
+        let is_beside = |file: &str| {
+            !homebrew::is_side(file, path) && staying.iter().any(|program| homebrew::is_side(file, program))
+        };
+        let is_shared = |file: &str| others.iter().any(|other| paths::is_same(other, file));
+        let stays = |file: &str| is_other(file) || is_beside(file) || is_shared(file);
         // A person's file that a script moved stays too.
         let going = |files: &[&str]| -> Result<Vec<roms::Removal>> {
             let removal = Removal::listed(fs, system, runs, &name, files, &[])?;
-            let may_go = |path: &str| !homebrew::is_app(path) && !is_moved(fs, runs, path);
+            let may_go = |path: &str| !homebrew::is_app(path) && !is_moved(fs, runs, path) && !stays(path);
             let files = removal.files.into_iter().filter(|file| may_go(&file.path));
             Ok(files.map(|Leaving { path, size, .. }| roms::Removal { path, size }).collect())
         };

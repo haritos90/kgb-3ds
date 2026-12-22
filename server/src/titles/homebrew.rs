@@ -122,14 +122,18 @@ pub fn folder_of(path: &str) -> Option<&str> {
     is_own.then_some(folder)
 }
 
+/// Whether `file` would be the icon or description of `program`.
+pub fn is_side(file: &str, program: &str) -> bool {
+    let place = |path: &str| paths::join(paths::parent(path), paths::stem(paths::name(path)));
+    paths::has_extension(file, SIDE) && paths::is_same(&place(file), &place(program))
+}
+
 /// The icon and description files named like the program.
 pub fn side_files(fs: &dyn Fs, path: &str) -> Vec<Removal> {
-    let (folder, stem) = (paths::parent(path), paths::stem(paths::name(path)));
-    let is_side = |entry: &Entry| {
-        !entry.is_folder && paths::has_extension(&entry.name, SIDE) && paths::is_same(paths::stem(&entry.name), stem)
-    };
-    let beside = |entry: Entry| Removal { path: paths::join(folder, &entry.name), size: entry.size };
-    listed(fs, folder).into_iter().filter(is_side).map(beside).collect()
+    let folder = paths::parent(path);
+    let files = listed(fs, folder).into_iter().filter(|entry| !entry.is_folder);
+    let beside = files.map(|entry| Removal { path: paths::join(folder, &entry.name), size: entry.size });
+    beside.filter(|file| is_side(&file.path, path)).collect()
 }
 
 /// Whether `path` is a homebrew program's file.
