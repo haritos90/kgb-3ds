@@ -27,6 +27,18 @@ pub(super) struct Ask {
     row: Active,
 }
 
+impl Ask {
+    /// Whether it is `id`'s and still to run.
+    fn waits_for(&self, id: StoreId) -> bool {
+        self.id == id && self.is_wanted()
+    }
+
+    /// Whether nothing cancelled it.
+    fn is_wanted(&self) -> bool {
+        !self.row.transfer.is_cancelled()
+    }
+}
+
 /// What an address is called before its store is read.
 fn shown(link: &str) -> String {
     let address = Address::parse(link).ok();
@@ -50,8 +62,8 @@ impl Sources {
         let id = StoreId::of(&link);
         let listed = self.list();
         let mut asks = self.asks.locked();
-        let waiting = asks.iter().filter(|ask| ask.is_new).count();
-        if listed.iter().any(|source| source.id == id) || asks.iter().any(|ask| ask.id == id) {
+        let waiting = asks.iter().filter(|ask| ask.is_new && ask.is_wanted()).count();
+        if listed.iter().any(|source| source.id == id) || asks.iter().any(|ask| ask.waits_for(id)) {
             return Err(listed_already());
         }
         refuse_full(listed.len() + waiting)?;
@@ -65,7 +77,7 @@ impl Sources {
         let listed = self.list();
         let source = listed.iter().find(|source| source.id == id).ok_or_else(changed)?;
         let mut asks = self.asks.locked();
-        if asks.iter().any(|ask| ask.id == id) {
+        if asks.iter().any(|ask| ask.waits_for(id)) {
             return Ok(false);
         }
         let row = self.state.queue(Job::new(Kind::Check, Subject::Title(source.title.clone())), reach);

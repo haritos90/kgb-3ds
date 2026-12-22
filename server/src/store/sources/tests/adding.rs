@@ -201,6 +201,26 @@ fn a_store_removed_while_it_waits_is_never_asked() {
 }
 
 #[test]
+fn a_store_cancelled_while_it_waits_can_be_added_again() {
+    let shop = shop("again");
+    let link = |at: usize| format!("https://store.example.org/{at}.unistore");
+    shop.serve(&link(0), &store(5, &[&entry("Paper")]));
+    // Those cancelled take no place among the eight.
+    for at in (0..MOST_STORES).chain([0]) {
+        let id = shop.sources.add(&link(at), Reach::Anywhere).unwrap();
+        shop.sources.remove(id).unwrap();
+    }
+    let id = shop.sources.add(&link(0), Reach::Anywhere).unwrap();
+    assert_eq!(refusal(&shop, &link(0)), Failure::StoreListed);
+    shop.sources.work();
+    assert_eq!((shop.last(), shop.names(id), shop.asked().len()), ((Kind::Download, None), vec!["Paper".into()], 1));
+    // A check cancelled while it waits leaves room for another.
+    assert!(shop.sources.refresh(id, Reach::Anywhere).unwrap());
+    shop.rig.state.with_transfers(|list| list.iter().for_each(|transfer| transfer.cancel()));
+    assert!(shop.sources.refresh(id, Reach::Anywhere).unwrap());
+}
+
+#[test]
 #[expect(clippy::disallowed_methods, reason = "host test spawns helper thread")]
 fn a_store_cancelled_before_it_lands_is_not_added() {
     let shop = shop("cancel-landing");
