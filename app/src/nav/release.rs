@@ -86,7 +86,7 @@ impl Nav {
         {
             self.ask = None;
         }
-        if self.ask.is_some() || self.notes.is_some() {
+        if self.ask.is_some() || self.notes.is_some() || self.is_editing() {
             return;
         }
         let is_manual = app.homebrew.has_manual_ask();

@@ -43,6 +43,8 @@ fn old_version(keeps_old: bool, is_nand: bool, kept: Label) -> Vec<Line> {
 pub struct Unsaved {
     path: String,
     then: Then,
+    /// What the app does by itself once it is answered.
+    next: Option<Label>,
     keeps_old: bool,
     is_nand: bool,
 }
@@ -50,7 +52,17 @@ pub struct Unsaved {
 impl Unsaved {
     pub fn new(app: &App, path: &str, then: Then) -> Unsaved {
         let keeps_old = edit::keeps_old(&app.state, path);
-        Unsaved { path: path.to_string(), then, keeps_old, is_nand: storage::is_on_nand(path) }
+        Unsaved { path: path.to_string(), then, next: None, keeps_old, is_nand: storage::is_on_nand(path) }
+    }
+
+    /// Asked because `next` waits for the answer.
+    pub fn before(self, next: Label) -> Unsaved {
+        Unsaved { next: Some(next), ..self }
+    }
+
+    /// Whether it opened by itself, with nobody there perhaps.
+    pub fn is_raised(&self) -> bool {
+        self.next.is_some()
     }
 
     pub fn then(&self) -> Then {
@@ -58,7 +70,8 @@ impl Unsaved {
     }
 
     pub fn prompt(&self) -> Prompt {
-        let lines = old_version(self.keeps_old, self.is_nand, Label::PromptOldInUndo);
+        let next = self.next.iter().map(|next| Line::new(language::string(*next), Tone::Plain));
+        let lines = next.chain(old_version(self.keeps_old, self.is_nand, Label::PromptOldInUndo)).collect();
         Prompt {
             alternative: Some(Command::new(DISCARD, language::string(Label::ButtonDiscard))),
             cancel: Command::new(Key::B, language::string(Label::ButtonKeepEditing)),

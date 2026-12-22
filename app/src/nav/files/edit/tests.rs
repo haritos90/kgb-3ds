@@ -1,6 +1,7 @@
 //! The editor on the bench, in and out.
 
 mod entry;
+mod held;
 mod keys;
 mod leaving;
 mod nand;

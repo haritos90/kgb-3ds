@@ -286,7 +286,7 @@ impl Nav {
 
     /// Dark screens, an update or a countdown end the scan.
     pub fn follow_camera(&mut self, app: &App, is_lit: bool) {
-        let is_taken = app.plat.update_stage() != UpdateStage::Idle || self.plan.counting().is_some();
+        let is_taken = self.update_stage(app) != UpdateStage::Idle || self.plan.counting().is_some();
         if (!is_lit || is_taken)
             && let Some(scan) = self.scan.open.take()
         {

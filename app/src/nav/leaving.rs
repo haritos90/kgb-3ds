@@ -1,0 +1,89 @@
+//! What ends the app by itself waits for text.
+
+use ui::Label;
+
+use super::when_done::Words;
+use super::{Ask, Flow, Nav, confirm};
+use crate::app::App;
+use crate::platform::UpdateStage;
+
+/// What waits until the editor's text is saved or dropped.
+#[derive(Default)]
+pub(super) struct Waiting {
+    /// "Install update?" was confirmed over unsaved text.
+    is_install_due: bool,
+    /// What the last question said comes next; asked once.
+    asked: Option<Label>,
+}
+
+impl Nav {
+    /// Whether the editor holds text leaving would lose.
+    pub fn holds_text(&self) -> bool {
+        self.files.holds_text()
+    }
+
+    /// How far an update is; finished, it waits for text.
+    pub(super) fn update_stage(&self, app: &App) -> UpdateStage {
+        match app.plat.update_stage() {
+            UpdateStage::Updated if self.holds_text() => UpdateStage::Idle,
+            stage => stage,
+        }
+    }
+
+    /// Installs the downloaded release once no text is unsaved.
+    pub(super) fn install_release(&mut self, app: &App) {
+        if self.holds_text() {
+            self.waiting.is_install_due = true;
+        } else {
+            app.install_update();
+        }
+    }
+
+    /// Whether a planned exit is due; asks for due power.
+    pub fn is_leaving(&mut self, app: &App) -> bool {
+        if self.files.take_exit_due() && matches!(self.exit(app), Flow::Exit) {
+            return true;
+        }
+        self.plan.follow(&app.state);
+        if self.holds_text() {
+            self.ask_to_save(app);
+            return false;
+        }
+        if std::mem::take(&mut self.waiting).is_install_due {
+            app.install_update();
+        }
+        let due = self.plan.due(|| app.state.transfer_count());
+        due.is_some_and(|leave| matches!(confirm::leave_now(app, leave), Flow::Exit))
+    }
+
+    /// Whether the open question came up without a press.
+    pub(super) fn is_ask_raised(&self) -> bool {
+        matches!(&self.ask, Some(Ask::SaveChanges(unsaved)) if unsaved.is_raised())
+    }
+
+    /// Holds the plan; asks once about the text.
+    fn ask_to_save(&mut self, app: &App) {
+        let planned = self.plan.hold().map(Words::effect);
+        let (next, is_due) = match app.plat.update_stage() {
+            // The update has the screens, and drops any question.
+            UpdateStage::Updating => (None, false),
+            UpdateStage::Idle if !self.waiting.is_install_due => (planned, app.state.transfer_count() == 0),
+            UpdateStage::Idle | UpdateStage::Updated => (Some(Label::PromptUpdateRestarts), true),
+        };
+        // What it named no longer comes next.
+        if next != self.waiting.asked && self.is_ask_raised() {
+            self.ask = None;
+            self.ask_changed();
+        }
+        if next.is_none() {
+            self.waiting.asked = None;
+        }
+        if !is_due || next == self.waiting.asked || self.ask.is_some() {
+            return;
+        }
+        if let Some(ask) = next.and_then(|next| self.files.ask_to_save(app, next)) {
+            self.waiting.asked = next;
+            self.open(ask);
+        }
+    }
+}

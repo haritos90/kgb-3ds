@@ -110,8 +110,9 @@ pub fn launched(name: &str, updates: AppUpdates, fake: Fake) -> Bench {
 }
 
 impl Bench {
-    /// A tick once the launch has settled, online.
+    /// A tick once the launch has settled, online, nothing edited.
     pub fn tick(&self) {
+        self.app.install_when_free();
         self.app.tick_homebrew(true, Instant::now() + UPDATE_CHECK_SETTLE);
     }
 

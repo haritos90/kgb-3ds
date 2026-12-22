@@ -172,7 +172,7 @@ impl App {
     }
 
     /// Installs at once, as set, once no other work writes.
-    pub(super) fn install_when_free(&self) {
+    pub fn install_when_free(&self) {
         let homebrew = &self.homebrew;
         let is_due = self.state.settings().app_check.installs()
             && !homebrew.is_running()

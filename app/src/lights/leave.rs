@@ -13,7 +13,7 @@ use crate::period::{EXIT_FADE_FRAMES, LEAVE_PAUSE, RESTART_SETTLE, UPDATE_RESTAR
 pub(super) struct Leaving {
     action: Power,
     at: Instant,
-    /// Waits for an open lid, settled screens and no writing.
+    /// Waits for an open lid, settled screens, text and writing.
     is_held: bool,
     /// Whether the log said a due leave waits for work.
     is_wait_logged: bool,
@@ -33,6 +33,11 @@ fn close_for_action(state: &State) {
 fn wait_for_lid(state: &State, action: &Power) {
     state.reopen();
     state.log(if *action == Power::Restart { Note::restart_waits_for_lid() } else { Note::launch_waits_for_lid() });
+}
+
+/// Whether `action`, asked by an install, would lose unsaved text.
+fn waits_for_text(shell: &impl Shell, action: &Power) -> bool {
+    *action == Power::Restart && shell.holds_text()
 }
 
 impl Lights {
@@ -75,10 +80,12 @@ impl Lights {
             return;
         }
         // A jump under a closed lid keeps serving meanwhile.
-        let is_closing = !action.is_jump() || self.is_lid_open(shell, now);
+        let is_seen = !action.is_jump() || self.is_lid_open(shell, now);
+        // Saving the text is work, so none is refused yet.
+        let is_closing = is_seen && !waits_for_text(shell, &action);
         if is_closing {
             close_for_action(state);
-        } else {
+        } else if !is_seen {
             wait_for_lid(state, &action);
         }
         // An update shows that it is restarting for a moment.
@@ -100,7 +107,7 @@ impl Lights {
         false
     }
 
-    /// Held leaves wait for lit, settled screens and writing jobs.
+    /// Held leaves wait for lit, settled screens, text and writing.
     fn may_leave(&mut self, shell: &mut impl Shell, state: &State, action: &Power, now: Instant) -> bool {
         let is_lid_open = self.is_lid_open(shell, now);
         let Some(leaving) = &mut self.leaving else { return true };
@@ -112,7 +119,7 @@ impl Lights {
         if !leaving.is_held {
             return true;
         }
-        let is_free = is_lid_open && !state.is_writing();
+        let is_free = is_lid_open && !state.is_writing() && !waits_for_text(shell, action);
         // Screens dark by choice come on by the usual path.
         if is_free && self.is_dark && !self.is_lid_dark {
             self.light(shell, state, true);

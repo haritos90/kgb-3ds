@@ -111,6 +111,10 @@ impl Shell for Console<'_> {
     fn sleeps_unserved(&mut self) {
         self.app.state.log(Note::sleep_under_lid(&self.app.note.text()));
     }
+
+    fn holds_text(&self) -> bool {
+        self.nav.holds_text()
+    }
 }
 
 impl Loop {

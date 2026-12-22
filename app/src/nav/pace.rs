@@ -102,9 +102,10 @@ impl Nav {
 
     /// Whether a prompt, button test or update holds screens lit.
     pub fn holds_screens(&self, app: &App) -> bool {
-        self.ask.is_some()
+        // A due leave's own question may wait all night.
+        (self.ask.is_some() && !self.is_ask_raised())
             || self.system.is_testing()
-            || app.plat.update_stage() != UpdateStage::Idle
+            || self.update_stage(app) != UpdateStage::Idle
             || self.plan.counting().is_some()
     }
 
@@ -113,7 +114,7 @@ impl Nav {
         let is_lit = app.state.screens() == Some(true);
         // Job arrows, song note and plaque marquee move while lit.
         (is_lit && (app.music.view().keeps_awake() || self.has_mini_marquee(app)))
-            || app.plat.update_stage() != UpdateStage::Idle
+            || self.update_stage(app) != UpdateStage::Idle
             || self.plan.counting().is_some()
             || (matches!(&self.ask, Some(Ask::Install { counts, .. }) if counts.waits_for_titles())
                 && app.plat.has_titles())

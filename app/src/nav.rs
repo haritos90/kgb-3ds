@@ -15,6 +15,7 @@ mod flow;
 mod home;
 mod keys;
 mod lane;
+mod leaving;
 mod link;
 mod music;
 mod nand;
@@ -111,6 +112,8 @@ pub struct Nav {
     started: Instant,
     /// What follows once every Activity ends.
     plan: Plan,
+    /// What waits for the editor's text.
+    waiting: leaving::Waiting,
     /// Moves when a tick changed lists the screens show.
     news: u32,
     /// The questions this start asks until answered.
@@ -160,6 +163,7 @@ impl Nav {
             browse_done: stale::BrowseDone::starting(app),
             started: Instant::now(),
             plan: Plan::default(),
+            waiting: leaving::Waiting::default(),
             news: 0,
             setup: setup::Setup::new(settings, may_ask),
             settled_release: None,
@@ -169,6 +173,9 @@ impl Nav {
 
     /// Once a second: the speed sample, and stale lists.
     pub fn tick(&mut self, app: &App, is_lit: bool) {
+        if !self.holds_text() {
+            app.install_when_free();
+        }
         self.take_launch(app);
         self.sample_meter(app, is_lit);
         self.activity.sample(app);
@@ -265,7 +272,7 @@ impl Nav {
     }
 
     fn handle_keys(&mut self, app: &mut App, view: &View, keys: &Keys) -> Flow {
-        let stage = app.plat.update_stage();
+        let stage = self.update_stage(app);
         if stage != UpdateStage::Idle {
             return self.update_input(app, keys, stage);
         }
@@ -435,7 +442,7 @@ impl Nav {
     pub fn steers(&self, app: &App) -> bool {
         let is_bare = self.ask.is_none() && self.qr.is_none() && self.plan.counting().is_none();
         let is_filled = self.notes.is_some() || self.is_in_reader() || self.is_editing();
-        is_filled && is_bare && app.plat.update_stage() == UpdateStage::Idle
+        is_filled && is_bare && self.update_stage(app) == UpdateStage::Idle
     }
 
     /// Whether text or the log fills one column; tabs wait.
@@ -446,16 +453,6 @@ impl Nav {
     /// Whether the editor is open; it takes the tabs' keys.
     fn is_editing(&self) -> bool {
         self.tab == Tab::Files && self.files.is_editing()
-    }
-
-    /// Whether a planned exit is due; asks for due power.
-    pub fn is_leaving(&mut self, app: &App) -> bool {
-        if self.files.take_exit_due() && matches!(self.exit(app), Flow::Exit) {
-            return true;
-        }
-        self.plan.follow(&app.state);
-        let due = self.plan.due(|| app.state.transfer_count());
-        due.is_some_and(|leave| matches!(confirm::leave_now(app, leave), Flow::Exit))
     }
 
     /// Whether the countdown before a power action shows.

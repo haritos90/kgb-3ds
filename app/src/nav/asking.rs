@@ -74,7 +74,7 @@ impl Nav {
     }
 
     /// The ask may differ now; its prompt is built again.
-    fn ask_changed(&mut self) {
+    pub(super) fn ask_changed(&mut self) {
         self.ask_stamp = self.ask_stamp.wrapping_add(1);
     }
 

@@ -376,7 +376,10 @@ impl Nav {
         frame: &Frame,
         bar: &ui::model::Status,
     ) -> Option<(TopScreen, BottomScreen)> {
-        let updating = self.update.phase(frame.app).map(|phase| update::screens(&phase, bar.clone(), self.tab));
+        let updating = self
+            .update
+            .phase(frame.app, self.update_stage(frame.app))
+            .map(|phase| update::screens(&phase, bar.clone(), self.tab));
         let counting = || self.plan.counting().and_then(|left| when_done::countdown(left, bar.clone(), self.tab));
         let (top, bottom) = updating.or_else(counting)?;
         let is_running = frame.app.plat.update_stage() == UpdateStage::Updating;
@@ -395,7 +398,7 @@ impl Nav {
             || self.notes.is_some()
             || self.scan.is_open()
             || self.setup.is_asking()
-            || app.plat.update_stage() != UpdateStage::Idle
+            || self.update_stage(app) != UpdateStage::Idle
             || self.plan.counting().is_some()
         {
             return None;

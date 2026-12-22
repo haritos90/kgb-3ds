@@ -403,10 +403,9 @@ impl App {
         started.is_ok()
     }
 
-    /// Once a second: notes Wi-Fi, installs, starts what is due.
+    /// Once a second: notes Wi-Fi, starts what is due.
     pub fn tick_homebrew(&self, has_wifi: bool, now: Instant) {
         self.homebrew.has_wifi.store(has_wifi, Ordering::Relaxed);
-        self.install_when_free();
         self.index_games();
         if let Some(due) = self.due_checks(has_wifi, now).filter(|_| !self.homebrew.is_running()) {
             self.start_checks(due, false);

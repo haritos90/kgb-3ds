@@ -129,7 +129,7 @@ impl Nav {
                 return Flow::Note(leave.planned());
             }
             Ask::Restart(restart) => return restart.confirm(app),
-            Ask::Release(_) => app.install_update(),
+            Ask::Release(_) => self.install_release(app),
             Ask::Power(action) => power(app, action),
             Ask::Pending(_) => self.system.clear_pending(app),
             Ask::Sweep(sweep) => {
@@ -184,13 +184,13 @@ impl Nav {
                 Flow::Stay
             }
             Ask::Release(_) => self.delete_release(app),
-            Ask::SaveChanges(unsaved) => match unsaved.then() {
-                Then::Close => {
-                    self.files.leave_edit();
-                    Flow::Stay
+            Ask::SaveChanges(unsaved) => {
+                self.files.leave_edit();
+                match unsaved.then() {
+                    Then::Close => Flow::Stay,
+                    Then::Exit => self.exit(app),
                 }
-                Then::Exit => self.exit(app),
-            },
+            }
             // X keeps the purchases; the other tickets go.
             Ask::Sweep(Sweep::Purchases { plain, .. }) if !plain.is_empty() => {
                 self.system.remove_tickets(app, plain);

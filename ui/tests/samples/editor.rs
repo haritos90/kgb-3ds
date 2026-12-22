@@ -6,7 +6,7 @@ use ui::lang::{Label, capitalized};
 use ui::model::FileKind::{Folder, Package, Text};
 use ui::model::{
     Bottom, BottomScreen, CaretMove, Command, EditorPage, FileEntry, FileKind, FileList, Focus, Hint, Key, KeyPage,
-    KeySequence, Keyboard, List, Prompt, Shift, Spot, Status, Storage, Tab, Tone, Top, TopScreen, Unlock,
+    KeySequence, Keyboard, Line, List, Prompt, Shift, Spot, Status, Storage, Tab, Tone, Top, TopScreen, Unlock,
 };
 use ui::screens::{EDITOR_LAYOUT, words_shown};
 
@@ -172,6 +172,7 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
         ("editor-marks", top(page(&section()))),
         ("editor-move", opened),
         ("editor-ask-save", TopScreen { hints: vec![hint(Key::B, Label::ButtonKeepEditing)], ..typed.clone() }),
+        ("editor-ask-save-due", TopScreen { hints: vec![hint(Key::B, Label::ButtonKeepEditing)], ..typed.clone() }),
         ("editor-ask-save-nand", TopScreen { hints: vec![hint(Key::B, Label::ButtonKeepEditing)], ..nand }),
         ("editor-ask-changed", TopScreen { hints: vec![hint(Key::B, Label::ButtonKeepEditing)], ..typed }),
         ("editor-ask-edit-nand", nand_files_top()),
@@ -241,6 +242,7 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         ("editor-marks", keys(marks)),
         ("editor-move", keys(moves)),
         ("editor-ask-save", leaving(save_question(false))),
+        ("editor-ask-save-due", leaving(due_question())),
         ("editor-ask-save-nand", leaving(save_question(true))),
         ("editor-ask-changed", leaving(changed_question())),
         ("editor-ask-edit-nand", asking(text_panel(SIZE), nand_entry_question())),
@@ -303,6 +305,13 @@ fn save_question(is_nand: bool) -> Prompt {
     question.alternative = Some(Command::new(Key::X, text(Label::ButtonDiscard)));
     question.cancel = Command::new(Key::B, text(Label::ButtonKeepEditing));
     question.is_dangerous = is_nand;
+    question
+}
+
+/// As a planned leave asks it: what follows, first.
+fn due_question() -> Prompt {
+    let mut question = save_question(false);
+    question.lines.insert(0, Line::new(text(Label::WhenDoneEffectPowerOff), Tone::Plain));
     question
 }
 

@@ -80,11 +80,11 @@ pub struct Progress {
 }
 
 impl Progress {
-    /// Where an update stands, while it has the screens.
-    pub fn phase(&mut self, app: &App) -> Option<Phase> {
+    /// Where an update at `stage` stands, while on screen.
+    pub fn phase(&mut self, app: &App, stage: UpdateStage) -> Option<Phase> {
         let to = app.state.update_target().map(|value| Version::of_title(value).to_string());
         let change = to.map(|to| format!("{} \u{2192} {to}", server::VERSION));
-        match app.plat.update_stage() {
+        match stage {
             UpdateStage::Updating => {
                 let install = |list: &[Arc<Transfer>]| {
                     let job = list.iter().find(|transfer| transfer.job().kind == Kind::Install);

@@ -48,6 +48,8 @@ pub trait Shell {
     fn now(&self) -> Instant;
     /// A held power request was replaced or dropped.
     fn drop_power(&mut self, _action: &Power) {}
+    /// Whether the editor's text would be lost now.
+    fn holds_text(&self) -> bool;
     /// The wanted server stayed away: a closed lid sleeps now.
     fn sleeps_unserved(&mut self) {}
 }

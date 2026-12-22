@@ -24,6 +24,7 @@ pub use self::save::{Changed, DISCARD, Then, Unsaved};
 use super::looks::Item;
 use super::prompts::Blocked;
 use super::{Ask, Frame, Page, State};
+use crate::app::App;
 use crate::language;
 use crate::nav::control::Control;
 use crate::nav::lane::Lane;
@@ -157,6 +158,17 @@ impl State {
     /// Whether vim waits for keys that a move would finish.
     pub fn is_vim_waiting(&self) -> bool {
         self.session.as_ref().and_then(|session| session.vim.as_ref()).is_some_and(|vim| !vim.can_close())
+    }
+
+    /// Whether text is unsaved, or a save of it runs.
+    pub fn holds_text(&self) -> bool {
+        self.session.as_ref().is_some_and(|session| session.document.is_unsaved() || !session.saving.is_free())
+    }
+
+    /// Asks about the text before `next`; not while it saves.
+    pub fn ask_to_save(&self, app: &App, next: Label) -> Option<Ask> {
+        let session = self.session.as_ref().filter(|session| session.saving.is_free())?;
+        Some(Ask::SaveChanges(Unsaved::new(app, &session.path, Then::Close).before(next)))
     }
 
     /// The editor closes, its text dropped.

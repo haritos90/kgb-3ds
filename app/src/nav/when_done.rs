@@ -306,6 +306,12 @@ impl Plan {
         })
     }
 
+    /// Keeps the planned leave waiting, its countdown not begun.
+    pub fn hold(&mut self) -> Option<Leave> {
+        self.since = None;
+        self.leave
+    }
+
     /// The leave counting down, and the milliseconds left.
     pub fn counting(&self) -> Option<(Leave, u128)> {
         let (leave, since) = (self.leave?, self.since?);

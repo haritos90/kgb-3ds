@@ -89,6 +89,10 @@ impl Shell for TestShell<'_> {
     fn drop_power(&mut self, action: &Power) {
         self.bench.app.noted_jumps.take_back_off_thread(&self.bench.app, action);
     }
+
+    fn holds_text(&self) -> bool {
+        self.bench.nav.holds_text()
+    }
 }
 
 /// Polls until `done` turns true, or panics on timeout.

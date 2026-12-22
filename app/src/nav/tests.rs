@@ -73,10 +73,15 @@ pub(super) fn choose(bench: &mut Bench, name: &str, action: Action) -> Flow {
     bench.tap(Touch::Row(position(action)))
 }
 
+/// Presses `key` once the open prompt's guard is over.
+pub(super) fn answer(bench: &mut Bench, key: Key) -> Flow {
+    bench.nav.ask_since = Instant::now().checked_sub(CONFIRM_GUARD).unwrap();
+    bench.press(key)
+}
+
 /// Confirms the open prompt once its guard is over.
 pub(super) fn confirm(bench: &mut Bench) -> Flow {
-    bench.nav.ask_since = Instant::now().checked_sub(CONFIRM_GUARD).unwrap();
-    bench.press(Key::Y)
+    answer(bench, Key::Y)
 }
 
 /// The prompt on the touch screen.
@@ -358,8 +363,7 @@ fn leaving_now_closes_before_it_cancels_the_work() {
     for leave in server::state::Leave::ALL {
         let mut bench = on("leave-now", Tab::Home);
         bench.nav.ask = Some(crate::nav::confirm::Ask::Hold { leave, jobs: Vec::new(), active: 0 });
-        bench.nav.ask_since = Instant::now().checked_sub(CONFIRM_GUARD).unwrap();
-        bench.press(Key::X);
+        answer(&mut bench, Key::X);
         assert!(bench.app.state.is_closing(), "{leave:?}");
     }
 }

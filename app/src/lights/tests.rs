@@ -58,6 +58,8 @@ struct Console {
     jumps: usize,
     /// How often the screens said that the button waits.
     told_waits: usize,
+    /// What the editor holds unsaved.
+    unsaved: &'static str,
 }
 
 impl Console {
@@ -78,6 +80,7 @@ impl Console {
             presses: 0,
             jumps: 0,
             told_waits: 0,
+            unsaved: "",
         }
     }
 
@@ -157,6 +160,10 @@ impl Shell for Console {
 
     fn sleeps_unserved(&mut self) {
         self.slept_unserved += 1;
+    }
+
+    fn holds_text(&self) -> bool {
+        !self.unsaved.is_empty()
     }
 }
 
@@ -299,6 +306,21 @@ fn a_restart_waits_for_writing_and_says_so_once() {
     assert!(!bench.frame(NO_INPUT, None), "lit again from now");
     bench.later(RESTART_SETTLE);
     assert!(bench.frame(NO_INPUT, None));
+}
+
+#[test]
+fn a_restart_waits_for_unsaved_text_and_refuses_no_work_meanwhile() {
+    let mut bench = Bench::new(&Settings::default());
+    bench.console.unsaved = "scale = 2";
+    assert!(!bench.frame(NO_INPUT, Some(Power::Restart)));
+    bench.later(UPDATE_RESTART_PAUSE * 4);
+    assert!(!bench.frame(NO_INPUT, None), "restarted over unsaved text");
+    assert!(!bench.state.is_closing(), "the text can still be saved");
+    assert!(!bench.has_logged(&Note::restart_waits_for_lid()));
+    bench.console.unsaved = "";
+    assert!(!bench.frame(NO_INPUT, None) && bench.state.is_closing());
+    bench.later(RESTART_SETTLE);
+    assert!(bench.frame(NO_INPUT, None), "settled, the restart goes");
 }
 
 #[test]
