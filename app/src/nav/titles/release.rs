@@ -89,7 +89,7 @@ pub(super) fn display<'a>(release: Option<&'a Release>, name: &'a str) -> &'a st
 
 impl State {
     pub(super) fn release(&self, news: &News) -> Option<&Release> {
-        news.release.and_then(|at| self.cached.releases.releases.get(at))
+        news.release.and_then(|at| self.cached.table.releases.releases.get(at))
     }
 
     /// A file or FIRM takes its release's title.

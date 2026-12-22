@@ -1,18 +1,17 @@
 //! Homebrew, FIRMs, DS and GBA games and releases, read together.
 
-use std::sync::Arc;
 use std::time::Instant;
 
 use server::firm::agb::{self, GbaMode};
 use server::firm::{self, Firm};
-use server::homebrew::Releases;
 use server::platform::Fs;
 use server::roms::places::Places;
 use server::roms::{self, Scanned};
 use server::sources::{self, Sourced};
 use server::state::{JobEnd, Kind, Transfer};
-use server::storage::RELEASES_FILE;
+use server::time;
 use server::titles::homebrew::{self, HomebrewFile};
+use server::titles::table::KeptTable;
 
 use crate::app::App;
 use crate::nav::lane::Lane;
@@ -30,10 +29,7 @@ pub struct Cached {
     pub sourced: Vec<Sourced>,
     /// All games found, and the shelves the limit cut.
     pub games: Scanned,
-    /// Empty before any homebrew check.
-    pub releases: Arc<Releases>,
-    /// The release list file's size and time, when read.
-    pub table: Option<Stamp>,
+    pub table: KeptTable,
     /// What starts GBA-mode titles, when Luma3DS's settings say.
     pub gba_mode: Option<GbaMode>,
 }
@@ -43,27 +39,10 @@ pub fn is_running(app: &App, file: &HomebrewFile) -> bool {
     app.plat.runs_as_homebrew() && homebrew::is_app(&file.path)
 }
 
-/// A file's size and time, to tell when it changed.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub struct Stamp {
-    size: u64,
-    /// Seconds since 1970.
-    written: Option<u64>,
-}
-
-/// The release list, parsed again only when its file changed.
-fn releases(sd: &dyn Fs, known: &Cached) -> (Arc<Releases>, Option<Stamp>) {
-    let table = sd.stat(RELEASES_FILE).ok().map(|entry| Stamp { size: entry.size, written: entry.mtime });
-    if table.is_some() && table == known.table {
-        return (known.releases.clone(), table);
-    }
-    (Arc::new(Releases::kept(sd)), table)
-}
-
 /// Reads the card as `job`; none when it was cancelled.
 fn read(plat: &dyn Platform, sd: &dyn Fs, language: usize, known: &Cached, job: &Transfer) -> Option<Cached> {
     let files = homebrew::scan(sd, language, &known.files, job);
-    let (releases, table) = releases(sd, known);
+    let table = KeptTable::read(sd, &known.table, time::now(), job);
     let firms = firm::scan(sd, plat.luma(), &known.firms, job);
     let sourced = sources::scan(sd, &known.sourced, job);
     let games = roms::scan(sd, &Places::read(sd), &known.games, language, job);
@@ -71,7 +50,7 @@ fn read(plat: &dyn Platform, sd: &dyn Fs, language: usize, known: &Cached, job: 
     if job.is_cancelled() {
         return None;
     }
-    Some(Cached { files, firms, sourced, games, releases, table, gba_mode })
+    Some(Cached { files, firms, sourced, games, table, gba_mode })
 }
 
 /// A card reading tagged with the patching stamp when started.

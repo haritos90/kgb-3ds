@@ -1,0 +1,214 @@
+use std::path::PathBuf;
+use std::time::{Duration, UNIX_EPOCH};
+
+use super::*;
+use crate::config::{Order, Settings};
+use crate::firm::{Firm, FirmFile, Luma};
+use crate::homebrew::known;
+use crate::host::HostFs;
+use crate::platform::{Media, Title};
+use crate::state::{Kind, Reach, State};
+use crate::titles::rows::rows;
+use crate::titles::{Family, families};
+use crate::version::Version;
+
+const PADDLE: u64 = 0x0004_0000_0FA0_0100;
+const WIDE: u64 = 0x0004_0000_88B9_6200;
+/// 2026-11-20, after every release here.
+const LATE: u64 = 1_795_132_800;
+/// 2016-01-01, before them.
+const EARLY: u64 = 1_451_606_400;
+
+fn release(name: &str, version: &str, ids: &[u64], files: &[&str]) -> Release {
+    Release {
+        name: name.into(),
+        version: version.into(),
+        released: "2026-05-01".into(),
+        ids: ids.to_vec(),
+        files: files.iter().map(ToString::to_string).collect(),
+        ..Release::default()
+    }
+}
+
+fn releases() -> Vec<Release> {
+    vec![
+        release("Paddle", "v5.3.0", &[0xF_A001], &["%3DSX%/Paddle.3dsx"]),
+        release("Wide", "v1.0.4", &[0x88_B962], &[]),
+        release("Relay", "v3", &[], &["%3DSX%/Relay.3dsx", "%NDS%/relay.nds"]),
+        release("Folder", "v1", &[], &["%3DSX%/Folder/"]),
+        release("Probe", "v1", &[], &["%FIRM%/probe.firm"]),
+        release("Plugin", "v1", &[], &["/luma/plugins/default.3gx"]),
+        release("Start", "v1", &[], &["/boot.3dsx"]),
+        release("Luma3DS", "v13.5", &[], &["/boot.firm"]),
+        release("GodMode9", "v2.2.3", &[], &["%FIRM%/GodMode9.firm"]),
+        release("open_agb_firm", "beta_2026-05-01", &[], &["%FIRM%/open_agb_firm.firm"]),
+        release("TWiLight Menu++", "v27.25.1", &[known::TWILIGHT_TITLE], &["/_nds/TWiLightMenu/main.srldr"]),
+    ]
+}
+
+/// A card of `files` and their times; `/` ends folders.
+fn card(name: &str, files: &[(&str, u64)]) -> HostFs {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/found-unit").join(name);
+    std::fs::remove_dir_all(&root).ok();
+    std::fs::create_dir_all(&root).unwrap();
+    for (path, written) in files {
+        let at = root.join(path.trim_start_matches('/'));
+        if path.ends_with('/') {
+            std::fs::create_dir_all(&at).unwrap();
+            continue;
+        }
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        let file = std::fs::File::create(&at).unwrap();
+        file.set_modified(UNIX_EPOCH + Duration::from_secs(*written)).unwrap();
+    }
+    HostFs::new(&root).unwrap()
+}
+
+fn title(id: u64, name: &str, version: u16) -> Title {
+    Title { id, media: Some(Media::Sd), size: 1, name: name.into(), version, ..Title::default() }
+}
+
+fn homebrew(path: &str, written: u64) -> HomebrewFile {
+    HomebrewFile { path: path.into(), size: 1, written: Some(written), ..HomebrewFile::default() }
+}
+
+fn placed(fs: &HostFs, releases: &[Release]) -> Placed {
+    let state = State::new(Settings::default());
+    let job = state.begin(Kind::TitleScan.into(), 0, Reach::Anywhere);
+    Placed::read(fs, releases, &job.transfer)
+}
+
+/// An app's name, its proofs, standing and version.
+type Seen = (&'static str, Vec<Proof>, Standing, Option<&'static str>);
+
+/// Checks what a card and its scans prove.
+#[track_caller]
+fn assert_found(fs: &HostFs, families: Vec<Family>, files: Vec<HomebrewFile>, firms: &[Firm], expected: &[Seen]) {
+    let releases = releases();
+    let listed = rows(families, files, firms, &[], &releases, Order::default());
+    let found = found(&placed(fs, &releases), &listed, &releases);
+    let seen = found
+        .iter()
+        .map(|app| (releases[app.release].name.as_str(), app.proofs.clone(), app.standing, app.version.as_deref()));
+    assert_eq!(seen.collect::<Vec<_>>(), expected);
+}
+
+fn path(path: &str) -> Vec<Proof> {
+    vec![Proof::Path(path.into())]
+}
+
+#[test]
+fn an_unlisted_title_or_file_finds_nothing() {
+    let fs = card("none", &[("/3ds/unlisted.3dsx", LATE), ("/notes.txt", LATE)]);
+    let titles = families(vec![title(0x0004_0000_0012_3400, "Unlisted", 0)]);
+    assert_found(&fs, titles, vec![homebrew("/3ds/unlisted.3dsx", LATE)], &[], &[]);
+}
+
+#[test]
+fn a_title_of_its_ids_is_compared_by_version() {
+    let fs = card("by-id", &[]);
+    let found = |version, standing, shown| {
+        let titles = families(vec![title(PADDLE, "Paddle", version)]);
+        assert_found(&fs, titles, Vec::new(), &[], &[("Paddle", vec![Proof::Title(PADDLE)], standing, Some(shown))]);
+    };
+    found(5 << 10 | 3 << 4, Standing::Current, "5.3.0");
+    found(5 << 10 | 2 << 4, Standing::Outdated, "5.2.0");
+    // The table may list every bit above the variation.
+    let wide = families(vec![title(WIDE, "Wide", 1 << 10 | 4)]);
+    assert_found(&fs, wide, Vec::new(), &[], &[("Wide", vec![Proof::Title(WIDE)], Standing::Current, Some("1.0.4"))]);
+}
+
+#[test]
+fn a_title_counts_before_an_older_file_of_the_app() {
+    let fs = card("both", &[]);
+    let titles = families(vec![title(PADDLE, "Paddle", 5 << 10 | 3 << 4)]);
+    let proofs = vec![Proof::Title(PADDLE), Proof::Scanned("/3ds/Paddle.3dsx".into())];
+    let files = vec![homebrew("/3ds/Paddle.3dsx", EARLY)];
+    assert_found(&fs, titles, files, &[], &[("Paddle", proofs, Standing::Current, Some("5.3.0"))]);
+}
+
+#[test]
+fn each_folder_word_leads_to_its_file_and_the_day_decides() {
+    let named = [
+        ("Relay", "/relay.nds", "/relay.nds"),
+        ("Folder", "/3ds/Folder/", "/3ds/Folder"),
+        ("Probe", "/luma/payloads/probe.firm", "/luma/payloads/probe.firm"),
+        ("Plugin", "/luma/plugins/default.3gx", "/luma/plugins/default.3gx"),
+        // The scan reads no `.3dsx` outside `/3ds`.
+        ("Start", "/boot.3dsx", "/boot.3dsx"),
+    ];
+    for (name, file, shown) in named {
+        let fs = card(name, &[(file, LATE)]);
+        assert_found(&fs, Vec::new(), Vec::new(), &[], &[(name, path(shown), Standing::Current, None)]);
+    }
+    let fs = card("old", &[("/relay.nds", EARLY)]);
+    assert_found(&fs, Vec::new(), Vec::new(), &[], &[("Relay", path("/relay.nds"), Standing::Outdated, None)]);
+}
+
+#[test]
+fn a_scanned_file_is_found_in_its_own_folder() {
+    let fs = card("scanned", &[("/3ds/Paddle/Paddle.3dsx", LATE)]);
+    let proofs = vec![Proof::Scanned("/3ds/Paddle/Paddle.3dsx".into())];
+    let files = vec![homebrew("/3ds/Paddle/Paddle.3dsx", LATE)];
+    assert_found(&fs, Vec::new(), files, &[], &[("Paddle", proofs, Standing::Current, None)]);
+}
+
+#[test]
+fn several_files_are_each_a_proof_and_an_old_one_counts() {
+    let fs = card("several", &[("/relay.nds", EARLY), ("/3ds/Relay.3dsx", LATE)]);
+    let proofs = vec![Proof::Scanned("/3ds/Relay.3dsx".into()), Proof::Path("/relay.nds".into())];
+    let files = vec![homebrew("/3ds/Relay.3dsx", LATE)];
+    assert_found(&fs, Vec::new(), files, &[], &[("Relay", proofs, Standing::Outdated, None)]);
+}
+
+#[test]
+fn apps_that_share_an_id_or_a_file_name_are_all_found() {
+    let releases = [
+        release("Paddle", "v1.0.0", &[0xF_A001], &["%3DSX%/game.3dsx"]),
+        release("Paddle Two", "v2.0.0", &[0xF_A001], &["%3DSX%/game.3dsx"]),
+    ];
+    let titles = families(vec![title(PADDLE, "Paddle", 1 << 10)]);
+    let listed = rows(titles, vec![homebrew("/3ds/game.3dsx", LATE)], &[], &[], &releases, Order::default());
+    let found = found(&Placed::default(), &listed, &releases);
+    let seen: Vec<_> = found.iter().map(|app| (app.release, app.proofs.len(), app.standing)).collect();
+    assert_eq!(seen, [(0, 2, Standing::Current), (1, 2, Standing::Outdated)]);
+}
+
+#[test]
+fn the_four_known_apps_are_found_their_own_way() {
+    let files = [
+        ("/boot.firm", EARLY),
+        ("/luma/payloads/GodMode9.firm", EARLY),
+        ("/luma/payloads/open_agb_firm.firm", LATE),
+        ("/_nds/TWiLightMenu/main.srldr", EARLY),
+    ];
+    let fs = card("known", &files);
+    let payload = |name: &str, version: &str, written| {
+        let path = format!("/luma/payloads/{name}");
+        Firm::File(FirmFile { path, version: version.into(), written: Some(written), ..FirmFile::default() })
+    };
+    let luma = Firm::Luma(Luma::decode(13 << 24 | 5 << 16, None));
+    let firms = [luma, payload("GodMode9.firm", "v2.2.3", EARLY), payload("open_agb_firm.firm", "", LATE)];
+    let nand = Title { media: Some(Media::Nand), ..title(known::TWILIGHT_TITLE, "TWiLight Menu++", 0) };
+    let mut twilight = families(vec![nand]);
+    twilight[0].file_version = Some(Version { major: 27, minor: 25, micro: 1 });
+    let scanned = |name: &str| vec![Proof::Scanned(format!("/luma/payloads/{name}"))];
+    let menu = vec![Proof::Title(known::TWILIGHT_TITLE), Proof::Path("/_nds/TWiLightMenu/main.srldr".into())];
+    let expected = [
+        ("Luma3DS", vec![Proof::Running, Proof::Path("/boot.firm".into())], Standing::Current, Some("13.5.0")),
+        ("GodMode9", scanned("GodMode9.firm"), Standing::Current, Some("2.2.3")),
+        ("open_agb_firm", scanned("open_agb_firm.firm"), Standing::Current, None),
+        ("TWiLight Menu++", menu, Standing::Current, Some("27.25.1")),
+    ];
+    assert_found(&fs, twilight, Vec::new(), &firms, &expected);
+}
+
+#[test]
+fn a_cancelled_reading_stops_asking_the_card() {
+    let fs = card("cancelled", &[("/relay.nds", LATE)]);
+    let state = State::new(Settings::default());
+    let job = state.begin(Kind::TitleScan.into(), 0, Reach::Anywhere);
+    job.transfer.cancel();
+    assert_eq!(Placed::read(&fs, &releases(), &job.transfer), Placed::default());
+    assert_ne!(placed(&fs, &releases()), Placed::default());
+}

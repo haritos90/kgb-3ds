@@ -254,6 +254,14 @@ pub fn installed(family: &Family) -> u16 {
     family.lead().map_or(0, |title| title.version)
 }
 
+/// An installed app's age, first by its file's version.
+pub fn family_standing(release: Option<&Release>, family: &Family) -> Standing {
+    match family.file_version {
+        Some(version) => standing::version_standing(release, version),
+        None => standing::app_standing(release, family.id, installed(family), family.installed),
+    }
+}
+
 /// Each section sorted by `order`; empty sections are left out.
 pub fn rows(
     families: Vec<Family>,
@@ -282,10 +290,7 @@ pub fn rows(
             .iter()
             .zip(&file_releases)
             .any(|(file, &other)| standing::is_same_app(app, named(file.name(), other)));
-        let standing = match family.file_version {
-            Some(version) => standing::version_standing(release(found), version),
-            None => standing::app_standing(release(found), family.id, installed(family), family.installed),
-        };
+        let standing = family_standing(release(found), family);
         News { release: found, standing, other: has_file.then_some(Other::File) }
     });
     let file_news = files.iter().zip(&file_releases).map(|(file, &found)| {

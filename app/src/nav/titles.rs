@@ -242,7 +242,7 @@ impl State {
             files
         };
         sources::apply(&mut found, &self.cached.sourced);
-        let releases = &self.cached.releases.releases;
+        let releases = &self.cached.table.releases.releases;
         let listed = rows::rows(found, files, &self.cached.firms, &self.cached.games.roms, releases, self.view.order);
         self.outdated = (key.homebrew > 0).then(|| rows::outdated(&listed));
         let search = &self.search.text;
