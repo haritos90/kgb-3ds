@@ -142,6 +142,10 @@ impl Platform for Plat {
         Plat::recheck_games(self);
     }
 
+    fn reread_facts(&self) {
+        Plat::reread_facts(self);
+    }
+
     fn load_titles(self: Arc<Self>, state: &Arc<State>, storages: &Arc<Storages>) {
         Plat::load_titles(&self, state, storages);
     }

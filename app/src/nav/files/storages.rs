@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use server::card::FOLDER_ENTRIES_MAX;
+use server::games::Facts;
 use server::platform::{Fs, Space};
 use server::region;
 use server::storage::Storage;
@@ -134,12 +135,12 @@ pub(super) fn card_name(card: &Inserted) -> String {
 }
 
 /// Product, version and size; a DS card's publisher.
-fn card_facts(card: &Inserted) -> Vec<Fact> {
+fn card_facts(table: &Facts, card: &Inserted) -> Vec<Fact> {
     let plain = |label: Label, value: String| fact(label, value, Tone::Plain);
     if let Some(title) = &card.title {
         let product = Some(title.product.clone()).filter(|code| !code.is_empty());
         let product = product.map(|code| plain(Label::FactProduct, code));
-        let version = plain(Label::FactVersion, version_text(title.id, title.version));
+        let version = plain(Label::FactVersion, version_text(table, (title.id, &title.product), title.version));
         let bytes = Some(title.size).filter(|bytes| *bytes > 0);
         let size = plain(Label::FactSize, bytes.map_or_else(|| language::UNKNOWN.to_string(), size));
         return product.into_iter().chain([version, size]).collect();
@@ -456,7 +457,7 @@ impl State {
                 name: card_name(&card.inserted),
                 position,
                 detail: card_detail(&card.inserted),
-                facts: card_facts(&card.inserted),
+                facts: card_facts(&frame.app.plat.title_facts(), &card.inserted),
                 preview: card.preview.clone(),
             },
             _ => FileInfo {

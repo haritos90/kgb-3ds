@@ -99,7 +99,7 @@ impl State {
             .said(Attribute::Runs, runs)
             .with(Attribute::Publisher, card::plain(rom.publisher()))
             .with(Attribute::Code, card::plain(rom.code.clone()));
-        let tags = card::tags(None, &self.current_look().region);
+        let tags = card::tags(card, None, &self.current_look().region);
         TitleDetail { tags, ..offer.detail(rom.name().to_string(), frame.settings.date) }
     }
 }

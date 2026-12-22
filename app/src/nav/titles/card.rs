@@ -2,6 +2,7 @@
 
 use server::catalog::{self, Class, Platform, Store};
 use server::firm::agb::GbaMode;
+use server::games::Fact;
 use server::homebrew::Release;
 use server::homebrew::standing::Standing;
 use server::platform::{Items, Media, Title};
@@ -336,13 +337,15 @@ fn id_code(id: u64) -> String {
     if is_code { String::from_utf8_lossy(&bytes).into_owned() } else { String::new() }
 }
 
-/// The year, genres and region, for a game's strip.
-pub(super) fn tags(id: Option<u64>, region: &str) -> Vec<String> {
-    let year = id.and_then(catalog::released).map(|at| time::year(at).to_string());
-    let store = id.and_then(catalog::store);
+/// The year, publisher, genres and region, for a game's strip.
+pub(super) fn tags(card: CardType, table: Option<&Fact>, region: &str) -> Vec<String> {
+    let year = table.and_then(|row| row.released).map(|at| time::year(at).to_string());
+    // Most cards have a cell for it.
+    let publisher = table.filter(|_| !card.shows(Attribute::Publisher)).map(|row| row.publisher.to_string());
+    let store = table.map(|row| row.store);
     let genres = store.into_iter().flat_map(Store::genres).map(|genre| language::string(facts::genre_label(genre)));
-    let region = Some(region.to_string()).filter(|region| !region.is_empty());
-    year.into_iter().chain(genres).chain(region).collect()
+    let tags = year.into_iter().chain(publisher).chain(genres).chain([region.to_string()]);
+    tags.filter(|tag| !tag.is_empty()).collect()
 }
 
 /// The newest release, green when newer, else the dash.
@@ -351,16 +354,16 @@ pub(super) fn newer(news: &News, release: Option<&Release>) -> CellValue {
     latest.map_or_else(dash, |latest| CellValue::Text(latest, Tone::Good))
 }
 
-/// The publisher the icon file names; pending while read.
+/// The publisher; pending while the icon file is read.
 fn publisher(look: &Look, family: &Family) -> CellValue {
     let is_reading = look.named.is_none() && family.members().any(Title::is_reading);
-    if is_reading { plain(PENDING) } else { plain(panel::publisher(look)) }
+    if is_reading { plain(PENDING) } else { plain(panel::publisher(look, family)) }
 }
 
-/// What the listing, catalogue and SD card tell; play aside.
+/// What the listing, tables and SD card tell; play aside.
 fn title_offer(family: &Family, look: &Look, news: &News, release: Option<&Release>, gba: Option<GbaMode>) -> Offer {
     let title_type = TitleType::of(family, news.release.is_some());
-    let platform = catalog::store(family.id).and_then(|store| store.platform);
+    let platform = family.table.as_ref().and_then(|row| row.store.platform);
     let card = card_type(family, title_type, platform);
     let code = match family.starts() {
         Some(starts) => starts.code.clone(),
@@ -389,7 +392,7 @@ fn title_detail(offer: Offer, family: &Family, look: &Look, date: DateFormat) ->
     let gone = family.starts().filter(|starts| starts.is_there == Some(false));
     TitleDetail {
         description,
-        tags: if has_tags { tags(Some(family.id), &look.region) } else { Vec::new() },
+        tags: if has_tags { tags(offer.card, family.table.as_ref(), &look.region) } else { Vec::new() },
         warning: gone.map(|_| language::string(Label::StateGameFileMissing)),
         ..offer.detail(name, date)
     }

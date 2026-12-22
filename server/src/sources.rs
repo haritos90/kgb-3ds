@@ -69,7 +69,7 @@ mod tests {
     use crate::platform::{Media, Title};
     use crate::state::{Kind, Reach, State};
     use crate::titles::rows::{self, Row};
-    use crate::titles::{families, title_type};
+    use crate::titles::{known_families as families, title_type};
 
     const PATH: &str = "/_nds/TWiLightMenu/settings.srldr";
     const TEXT_MAX_BYTES: usize = 16;

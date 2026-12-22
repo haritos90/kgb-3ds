@@ -1,6 +1,7 @@
 //! Properties of one item or of several.
 
 use server::files::Weight;
+use server::games::Facts;
 use server::lock::LockExt;
 use server::platform::{Entry, Title};
 use ui::Label;
@@ -62,7 +63,7 @@ impl State {
         }
     }
 
-    fn kind_facts(&self, titles: &[Title], entry: &Entry) -> Vec<Fact> {
+    fn kind_facts(&self, titles: &[Title], table: &Facts, entry: &Entry) -> Vec<Fact> {
         let item = Item::new(&self.dir, entry);
         let found = self.looks.get(&item).map(|look| &look.found);
         match (kinds::of(entry), found) {
@@ -75,7 +76,7 @@ impl State {
                 contains.into_iter().chain([self.measured_size(&[item.path])]).collect()
             }
             (FileKind::Package, Some(Found::Package(package))) => {
-                let found = package_facts(titles, package);
+                let found = package_facts(titles, table, package);
                 vec![found.title, found.installed]
             }
             (FileKind::Archive, Some(Found::Archive(Ok(inspection)))) => archive_facts(inspection),
@@ -93,7 +94,9 @@ impl State {
         let modified =
             self.mtime_of(entry).map(|mtime| plain(Label::FactModified, stamp(frame, mtime, Label::TimeMoment)));
         let general = [Some(location), Some(plain(Label::FilesType, kinds::type_label(entry))), size, modified];
-        let mut facts: Vec<Fact> = general.into_iter().flatten().chain(self.kind_facts(titles, entry)).collect();
+        let table = frame.app.plat.title_facts();
+        let kind = self.kind_facts(titles, &table, entry);
+        let mut facts: Vec<Fact> = general.into_iter().flatten().chain(kind).collect();
         facts.truncate(MAX_FACTS);
         let position = language::fill(
             Label::PositionOf,

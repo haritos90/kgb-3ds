@@ -1,27 +1,101 @@
-//! Each title's class, newest versions, release day and store data.
+//! What the games table names: kinds, store data, versions.
 
-use crate::time::DAY_SECONDS;
 use crate::title_id;
 use crate::version::Version;
 
-/// No version in the table.
-const NONE: u16 = u16::MAX;
 /// Joins the keys of one cell in the games table.
 const KEY_SEPARATOR: char = '|';
 /// Follows a count when a newer DLC exists.
 const NEWER: char = '+';
+/// StreetPass Mii Plaza in each region, by low half.
+const PLAZAS: [u32; 4] = [0x0002_0800, 0x0002_1800, 0x0002_2800, 0x0002_7800];
 
-/// The newest versions of the row at `row`.
-pub(crate) struct Newest {
-    row: u16,
-    update: u16,
-    dlc: u16,
+/// An enum and its games table keys, in bit order.
+macro_rules! keyed {
+    ($(#[$doc:meta])* $name:ident, $keys:ident, { $($variant:ident = $key:literal,)+ }) => {
+        $(#[$doc])*
+        #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+        pub enum $name {
+            $($variant,)+
+        }
+
+        impl $name {
+            pub const ALL: [$name; [$($key),+].len()] = [$($name::$variant),+];
+        }
+
+        static $keys: [&str; [$($key),+].len()] = [$($key),+];
+    };
 }
 
-// The rows and their store tables, from `build.rs`.
-include!(concat!(env!("OUT_DIR"), "/catalog.rs"));
+keyed!(
+    /// What a title is; `Addon` rows have no base.
+    Listed, KIND_KEYS, {
+        Game = "game",
+        VirtualConsole = "virtual_console",
+        Demo = "demo",
+        DsiWare = "dsiware",
+        Addon = "addon",
+    }
+);
 
-const KIND_MASK: u8 = (1 << HIGH_SHIFT) - 1;
+keyed!(Genre, GENRE_KEYS, {
+    Action = "action",
+    Adventure = "adventure",
+    Arcade = "arcade",
+    Board = "board",
+    Communication = "communication",
+    Education = "education",
+    Fighting = "fighting",
+    Lifestyle = "lifestyle",
+    Multiplayer = "multiplayer",
+    Music = "music",
+    Party = "party",
+    Platformer = "platformer",
+    Puzzle = "puzzle",
+    Racing = "racing",
+    RolePlaying = "rpg",
+    Shooter = "shooter",
+    Simulation = "simulation",
+    Sports = "sports",
+    Strategy = "strategy",
+    Training = "training",
+    Utility = "utility",
+});
+
+keyed!(Feature, FEATURE_KEYS, {
+    Online = "online",
+    OnlineOnly = "online_only",
+    Local = "local",
+    DownloadPlay = "download_play",
+    StreetPass = "streetpass",
+    SpotPass = "spotpass",
+    NintendoNetwork = "nintendo_network",
+    Mii = "mii",
+    Amiibo = "amiibo",
+    New3ds = "new_3ds",
+    CirclePadPro = "circle_pad_pro",
+    DsWireless = "ds_wireless",
+    DsDownloadPlay = "ds_download_play",
+});
+
+keyed!(
+    /// How a game was sold, or its original system.
+    Platform, PLATFORM_KEYS, {
+        CardAndDownload = "card_download",
+        Card = "card",
+        Download = "download",
+        Nes = "nes",
+        SuperNes = "snes",
+        GameBoy = "game_boy",
+        GameBoyColor = "game_boy_color",
+        GameBoyAdvance = "game_boy_advance",
+        GameGear = "game_gear",
+        PcEngine = "pc_engine",
+    }
+);
+
+/// The table's language codes, in bit order.
+static LANGUAGE_CODES: [&str; 11] = ["EN", "JA", "FR", "DE", "IT", "ES", "NL", "PT", "RU", "KO", "ZH"];
 
 /// Who a title belongs to.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -52,27 +126,6 @@ pub struct Known {
     pub update: Option<u16>,
     /// The newest DLC's version.
     pub dlc: Option<u16>,
-}
-
-/// The row of a title; bases match their high half.
-fn row(id: u64) -> Option<usize> {
-    let at = LOWS.binary_search(&title_id::low(id)).ok()?;
-    let is_own = HIGHS.get(usize::from(CODES[at] >> HIGH_SHIFT)) == Some(&title_id::high(id));
-    (is_own || listed(at) == Some(Listed::Addon)).then_some(at)
-}
-
-fn listed(at: usize) -> Option<Listed> {
-    Listed::ALL.get(usize::from(CODES[at] & KIND_MASK)).copied()
-}
-
-/// What the table knows of `family`.
-pub fn known(family: u64) -> Known {
-    let some = |version: u16| Some(version).filter(|&version| version != NONE);
-    let newest = |at: usize| {
-        let at = u16::try_from(at).ok()?;
-        NEWEST.binary_search_by_key(&at, |entry| entry.row).ok().map(|n| &NEWEST[n])
-    };
-    row(family).and_then(newest).map_or_else(Known::default, |n| Known { update: some(n.update), dlc: some(n.dlc) })
 }
 
 /// The member of `all` whose key in `keys` is `key`.
@@ -165,44 +218,9 @@ impl Store {
     }
 }
 
-/// `bits` wide from `shift` in `packed`.
-fn field(packed: u32, shift: u32, bits: u32) -> usize {
-    (packed >> shift & ((1 << bits) - 1)) as usize
-}
-
-/// The store data of `id`; none without a row.
-pub fn store(id: u64) -> Option<Store> {
-    let packed = *STORES.get(usize::from(*STORE.get(row(id)?)?))?;
-    let (feature_shift, language_shift) = (GENRE_BITS, GENRE_BITS + FEATURE_BITS);
-    let platform_shift = language_shift + LANGUAGE_BITS;
-    let platform = (packed >> platform_shift).checked_sub(1).and_then(|at| Platform::ALL.get(at as usize));
-    Some(Store {
-        genres: *GENRE_SETS.get(field(packed, 0, GENRE_BITS))?,
-        features: *FEATURE_SETS.get(field(packed, feature_shift, FEATURE_BITS))?,
-        languages: *LANGUAGE_SETS.get(field(packed, language_shift, LANGUAGE_BITS))?,
-        platform: platform.copied(),
-    })
-}
-
-/// Seconds from 1970 to midnight of the release day.
-pub fn released(id: u64) -> Option<u64> {
-    let days = *RELEASED.get(row(id)?)?;
-    (days != NONE).then(|| u64::from(days) * DAY_SECONDS)
-}
-
-/// The class of the title `id`, by the table.
-pub fn class(id: u64) -> Class {
-    Class::of(listed_as(id), id)
-}
-
-/// What the table's row says `id` is.
-pub(crate) fn listed_as(id: u64) -> Option<Listed> {
-    row(id).and_then(listed)
-}
-
-/// A system application the table has a row for.
+/// A system application listed beside the games.
 pub fn is_system_app(id: u64) -> bool {
-    title_id::high(id) == title_id::SYSTEM && row(id).is_some()
+    title_id::high(id) == title_id::SYSTEM && PLAZAS.contains(&title_id::low(id))
 }
 
 /// `installed/newest` when it fits, else the newest.
@@ -223,104 +241,40 @@ pub fn dlc_status(count: String, installed: u16, newest: Option<u16>, fits: impl
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::time;
 
-    const KART_LISTED: u64 = 0x0004_0000_0003_0600;
-    const PLAZA: u64 = 0x0004_0010_0002_1800;
-
-    fn id_at(at: usize) -> u64 {
-        title_id::with_high(u64::from(LOWS[at]), HIGHS[usize::from(CODES[at] >> HIGH_SHIFT)])
+    #[test]
+    fn each_key_names_its_member_and_back() {
+        assert!(Listed::ALL.iter().all(|kind| Listed::of_key(kind.key()) == Some(*kind)));
+        assert!(Genre::ALL.iter().all(|genre| Genre::of_key(genre.key()) == Some(*genre)));
+        assert!(Platform::ALL.iter().all(|platform| Platform::of_key(platform.key()) == Some(*platform)));
+        assert_eq!((Genre::ALL.len(), Feature::ALL.len(), Platform::ALL.len()), (21, 13, 10));
+        assert_eq!((Genre::RolePlaying.key(), Listed::of_key("tool")), ("rpg", None));
     }
 
     #[test]
-    fn the_table_is_small_and_sorted() {
-        let bytes = size_of_val(&LOWS) + size_of_val(&CODES) + size_of_val(&NEWEST);
-        assert!(bytes < 64 * 1024, "{bytes} bytes");
-        assert_eq!(LOWS.len(), CODES.len());
-        assert_eq!(LOWS.len(), RELEASED.len());
-        assert!(LOWS.windows(2).all(|pair| pair[0] < pair[1]));
-        assert!(NEWEST.windows(2).all(|pair| pair[0].row < pair[1].row));
-        assert!(NEWEST.iter().all(|entry| entry.update != NONE || entry.dlc != NONE));
-        assert!((0..LOWS.len()).all(|at| listed(at).is_some() && row(id_at(at)) == Some(at)));
+    fn store_data_reads_its_keys_and_skips_others() {
+        let store = Store::of_keys("party|racing|unheard", "streetpass|mii", "en|Fr|xx", "game_boy");
+        assert_eq!(store.genres().collect::<Vec<_>>(), [Genre::Party, Genre::Racing]);
+        assert_eq!(store.features().collect::<Vec<_>>(), [Feature::StreetPass, Feature::Mii]);
+        assert_eq!(store.languages().collect::<Vec<_>>(), ["EN", "FR"]);
+        assert_eq!(store.platform, Some(Platform::GameBoy));
+        assert_eq!(Store::of_keys("", "", "", ""), Store::default());
     }
 
     #[test]
-    fn a_listed_game_has_its_versions() {
-        // Dash Karts 7 (Japan).
-        assert_eq!(known(KART_LISTED).update, Some(3 << 10 | 5 << 4));
-        assert!(NEWEST.iter().any(|newest| newest.update != NONE && newest.dlc != NONE));
-        let only_dlc = NEWEST.iter().find(|entry| entry.update == NONE).map_or(0, |entry| usize::from(entry.row));
-        let found = known(id_at(only_dlc));
-        assert_eq!(found.update, None);
-        assert!(found.dlc.is_some());
-    }
-
-    #[test]
-    fn a_game_has_its_store_data() {
-        // Dash Karts 7 (Europe).
-        let kart = store(0x0004_0000_0003_0700).unwrap_or_default();
-        assert_eq!(kart.genres().collect::<Vec<_>>(), [Genre::Party, Genre::Racing]);
-        assert!(kart.features().any(|feature| feature == Feature::StreetPass));
-        assert_eq!(kart.languages().collect::<Vec<_>>(), ["EN", "FR", "DE", "IT", "ES", "NL", "PT", "RU"]);
-        assert_eq!(kart.platform, Some(Platform::CardAndDownload));
-        assert_eq!(store(0x0004_0000_0FFF_FF00), None);
-        // A base-less update has a row, no store data.
-        assert_eq!(store(0x0004_000E_004C_5700), Some(Store::default()));
-        let bytes = size_of_val(&STORE) + size_of_val(&STORES);
-        let sets = size_of_val(&GENRE_SETS) + size_of_val(&FEATURE_SETS) + size_of_val(&LANGUAGE_SETS);
-        assert!(bytes + sets < 32 * 1024, "{bytes} + {sets} bytes");
-        assert_eq!(STORE.len(), LOWS.len());
-    }
-
-    #[test]
-    fn a_virtual_console_game_names_its_system() {
-        let first = |kind: Listed| (0..LOWS.len()).filter(move |&at| listed(at) == Some(kind));
-        let systems = first(Listed::VirtualConsole).filter_map(|at| store(id_at(at))?.platform);
-        assert!(systems.into_iter().any(|platform| platform == Platform::GameBoy));
-    }
-
-    #[test]
-    fn a_game_has_its_release_day() {
-        assert_eq!(released(KART_LISTED), time::parse_day("2012-11-01"));
-        assert_eq!(released(0x0004_0000_0FFF_FF00), None);
-        assert!((0..LOWS.len()).any(|at| RELEASED[at] == NONE && released(id_at(at)).is_none()));
-    }
-
-    #[test]
-    fn a_dlc_at_version_zero_is_listed() {
-        // Imagine Fashion Life (US): DLC 0.0.0, no update.
-        assert_eq!(known(0x0004_0000_0004_7800), Known { update: None, dlc: Some(0) });
-    }
-
-    #[test]
-    fn other_titles_know_nothing() {
-        assert_eq!(known(0x0004_0000_0FFF_FF00), Known::default());
-        assert_eq!(known(0x0004_8004_0003_0600), Known::default());
-        assert_eq!(known(0x0004_000E_0003_0600), Known::default());
-        assert_eq!(known(0), Known::default());
-    }
-
-    #[test]
-    fn the_table_tells_games_system_apps_and_the_rest_apart() {
-        assert_eq!(class(KART_LISTED), Class::Game);
-        assert_eq!(class(PLAZA), Class::System);
-        assert!(is_system_app(PLAZA) && !is_system_app(KART_LISTED));
-        assert!(!is_system_app(0x0004_0010_0FFF_FF00) && is_system_app(0x0004_0010_0002_2800));
-        // The Welcome amiibo update has a row but no base.
-        assert_eq!(class(0x0004_000E_004C_5700), Class::Game);
-        assert_eq!(class(0x0004_0000_004C_5700), Class::Game);
-        assert_eq!(known(PLAZA).update, Some(14 << 10 | 6 << 4));
-        // Virtual Console, DSiWare and demo.
-        let first = |kind: Listed| (0..LOWS.len()).find(|&at| listed(at) == Some(kind));
-        for kind in [Listed::VirtualConsole, Listed::DsiWare, Listed::Demo] {
-            assert_eq!(class(id_at(first(kind).unwrap_or_default())), Class::Game, "{kind:?}");
-        }
-        assert_eq!(class(0x0004_0000_0FFF_FF00), Class::Homebrew);
-        assert_eq!(class(0x0004_8004_0FFF_FF00), Class::Homebrew);
-        assert_eq!(class(0x0004_000E_0FFF_FF00), Class::Game);
+    fn a_class_follows_the_row_and_the_id() {
         assert_eq!(Class::of(None, 0x0004_0000_0000_0001), Class::Homebrew);
+        assert_eq!(Class::of(None, 0x0004_8004_0FFF_FF00), Class::Homebrew);
+        assert_eq!(Class::of(None, 0x0004_000E_0FFF_FF00), Class::Game);
         assert_eq!(Class::of(Some(Listed::Addon), 0x0004_0010_0000_0001), Class::System);
         assert_eq!(Class::of(Some(Listed::DsiWare), 0), Class::Game);
+    }
+
+    #[test]
+    fn only_the_plazas_are_listed_system_apps() {
+        let plazas = [0x0004_0010_0002_0800, 0x0004_0010_0002_1800, 0x0004_0010_0002_2800, 0x0004_0010_0002_7800];
+        assert!(plazas.into_iter().all(is_system_app));
+        assert!(!is_system_app(0x0004_0010_0002_1000) && !is_system_app(0x0004_000E_0002_1800));
     }
 
     #[test]

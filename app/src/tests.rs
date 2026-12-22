@@ -11,6 +11,7 @@ mod read_only;
 mod slow_fs;
 mod sound;
 mod spy;
+mod table;
 mod titles;
 mod updates;
 
@@ -49,6 +50,7 @@ pub use self::read_only::ReadOnly;
 pub use self::slow_fs::{Gate, SlowFs};
 pub use self::sound::{WAIT, firmware, settled, wav};
 pub use self::spy::SpyFs;
+pub use self::table::{Installed, known, name};
 pub use self::updates::{
     NEWER, OWN, game_row, games_signer, games_site, launched, package, restarted, row, site, stand_in, table_signer,
     table_site, trusted,
@@ -346,6 +348,10 @@ impl Platform for Fake {
     }
 
     fn recheck_games(&self) {}
+
+    fn reread_facts(&self) {
+        self.listing.table_changed();
+    }
 
     fn load_titles(self: Arc<Self>, _state: &Arc<State>, _storages: &Arc<Storages>) {}
 

@@ -1,5 +1,6 @@
 //! The title list: published at once, each row read after.
 
+mod facts;
 mod source;
 
 use std::io;
@@ -9,6 +10,7 @@ use std::sync::{Arc, Mutex};
 pub use self::source::{Details, Found, Listed, Task, TitleSource};
 use super::forwarder;
 use super::kept::{Build, Kept, Reading};
+use crate::games::Facts;
 use crate::lock::LockExt;
 use crate::platform::{Fs, Media, Stage, Starts, Title};
 use crate::roms;
@@ -140,6 +142,12 @@ pub struct Listing {
     language: u8,
     /// Forwarders' games are to be looked for again.
     wants_check: AtomicBool,
+    /// The games table's rows; locked only to swap or share.
+    facts: Mutex<Arc<Facts>>,
+    /// The table or the titles changed since `facts`.
+    wants_facts: AtomicBool,
+    /// A new table came, whatever its stamp says.
+    is_table_new: AtomicBool,
     /// Moves whenever a row changes.
     stamp: AtomicU32,
     /// Moves as titles come and go, or are relisted.
@@ -159,8 +167,13 @@ impl Listing {
         self.wants_check.load(Ordering::Acquire) && held.has_forwarders()
     }
 
+    /// Whether rows, forwarders or facts wait.
+    fn has_work(&self, held: &Held) -> bool {
+        held.waiting() > 0 || self.wants_check(held) || self.wants_facts.load(Ordering::Acquire)
+    }
+
     fn wants_reader(&self, held: &Held) -> bool {
-        held.reader == Reader::Idle && (!held.is_listed || held.waiting() > 0 || self.wants_check(held))
+        held.reader == Reader::Idle && (!held.is_listed || self.has_work(held))
     }
 
     pub fn stamp(&self) -> u32 {
@@ -209,6 +222,7 @@ impl Listing {
                 if held.publish(rows) {
                     self.wants_check.store(true, Ordering::Release);
                 }
+                self.wants_facts.store(true, Ordering::Release);
                 count
             });
             let lent = read(&held.titles);
@@ -295,7 +309,7 @@ impl Listing {
     /// Gives the place back unless work came meanwhile.
     pub fn finish(&self) -> bool {
         let mut held = self.held.locked();
-        let is_done = held.waiting() == 0 && !self.wants_check(&held);
+        let is_done = !self.has_work(&held);
         if is_done {
             held.stop_reading();
             held.is_unread = false;
@@ -340,6 +354,7 @@ impl Listing {
             (None, Some(build)) => held.push(bare(&build)),
             (None, None) => return,
         }
+        self.wants_facts.store(true, Ordering::Release);
         drop((held, scan));
         self.changed(true);
     }
@@ -350,6 +365,7 @@ impl Listing {
         held.keep_card(false);
         if let Some(card) = card {
             held.push(Title { media: Some(Media::GameCard), stage: Stage::Detailed, ..card });
+            self.wants_facts.store(true, Ordering::Release);
         }
         drop(held);
         self.changed(true);

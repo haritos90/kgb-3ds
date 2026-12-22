@@ -185,6 +185,9 @@ impl Nav {
         if self.tab == Tab::System && (changes.has_installed || !changes.ended.is_empty()) {
             self.system.refresh_pending();
         }
+        if app.homebrew.library().take_new() {
+            app.plat.reread_facts();
+        }
         let has_releases = app.homebrew.take_new();
         if has_releases {
             self.titles.reload_homebrew();

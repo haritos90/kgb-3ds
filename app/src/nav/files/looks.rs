@@ -178,6 +178,8 @@ pub struct Package {
     pub name: Option<String>,
     /// What it is locked to, such as "EUR".
     pub region: Option<String>,
+    /// Empty when its files name none.
+    pub product: String,
 }
 
 impl Look {
@@ -251,20 +253,15 @@ fn thumb(picture: &Picture) -> Thumb {
     Thumb { width: picture.width, height: picture.height, preview }
 }
 
-/// The name and region a CIA's own files give.
-struct Details {
-    name: Option<String>,
-    region: Option<String>,
-}
-
-fn package_details(fs: &dyn Fs, path: &str, language: usize) -> Details {
+/// What a CIA's own files tell besides `identity`.
+fn package(fs: &dyn Fs, path: &str, language: usize, identity: Identity) -> Package {
     let icon = cia::read_icon(fs, path).ok().flatten().and_then(|icon| smdh::names(&icon, language));
     let name = icon.as_ref().map(|found| found.name.clone()).filter(|name| !name.is_empty());
     let bits = icon.map(|found| found.region);
-    let inside = cia::read_inside(fs, path).unwrap_or_default();
+    let product = cia::read_inside(fs, path).unwrap_or_default().product_code.unwrap_or_default();
     // An unlocked icon: the product code names the region.
-    let code = inside.product_code.filter(|_| bits.is_none_or(|bits| bits == 0));
-    Details { name, region: region::label(bits, code.as_deref()) }
+    let code = Some(product.as_str()).filter(|code| !code.is_empty() && bits.is_none_or(|bits| bits == 0));
+    Package { identity, name, region: region::label(bits, code), product }
 }
 
 /// What a browsing look is given besides the item.
@@ -287,11 +284,7 @@ pub fn look(fs: &dyn Fs, means: &Means, item: Item) -> Done {
         }
         FileKind::Package if kinds::is_package(&entry.name) => {
             let identity = means.installer.and_then(|installer| installer.inspect(path).ok());
-            let named = |identity| {
-                let details = package_details(fs, path, means.language);
-                Package { identity, name: details.name, region: details.region }
-            };
-            identity.map_or(Found::Nothing, |identity| Found::Package(named(identity)))
+            identity.map_or(Found::Nothing, |identity| Found::Package(package(fs, path, means.language, identity)))
         }
         FileKind::Package if kinds::needs_conversion(&entry.name) => {
             Found::Image(cci::inspect(fs, path, means.language).map_err(|error| Failure::of_io(&error)))

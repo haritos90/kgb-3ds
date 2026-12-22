@@ -121,6 +121,8 @@ pub trait Platform: System {
     fn listing(&self) -> &Listing;
     /// Looks for forwarders' games again, as after file changes.
     fn recheck_games(&self);
+    /// Reads the titles' rows of a new games table.
+    fn reread_facts(&self);
     /// Lists and reads titles on another thread, one at once.
     fn load_titles(self: Arc<Self>, state: &Arc<State>, storages: &Arc<Storages>);
     /// The console's language, as icon files number them.
@@ -219,6 +221,11 @@ impl dyn Platform + '_ {
     /// Runs `read` on the titles; empty while busy or unlisted.
     pub fn with_listed<T>(&self, read: impl FnOnce(&[Title]) -> T) -> T {
         self.listing().with_listed(read)
+    }
+
+    /// The games table's rows for the titles, as last read.
+    pub fn title_facts(&self) -> Arc<server::games::Facts> {
+        self.listing().facts()
     }
 
     /// Moves whenever a row of the list changes.

@@ -17,6 +17,8 @@ use crate::catalog::{Genre, Known, Listed, Platform, Store};
 use crate::region;
 use crate::time;
 
+#[cfg(test)]
+pub(crate) use self::facts::tests::{known, table as known_table};
 pub use self::facts::{Fact, Facts};
 pub use self::index::{Catalogue, find, glance};
 pub use self::lookup::lookup;

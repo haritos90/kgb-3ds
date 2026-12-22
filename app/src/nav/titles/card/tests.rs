@@ -1,9 +1,10 @@
 use std::collections::BTreeSet;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use server::firm::{Firm, FirmFile, Luma};
+use server::games::Facts;
 use server::homebrew::known::TWILIGHT_TITLE;
-use server::platform::Starts;
+use server::platform::{Named, Starts};
 use server::retroarch::System;
 use server::roms::{Rom, RomKind};
 use server::sources::Sourced;
@@ -13,7 +14,7 @@ use server::titles::homebrew::HomebrewFile;
 use super::*;
 use crate::nav::titles::launch::tests::installed;
 use crate::platform::Platform;
-use crate::tests::{Bench, Fake, answered};
+use crate::tests::{Bench, Fake, answered, known};
 
 /// A game the table lists, its update and DLC known.
 const GAME: u64 = 0x0004_0000_0007_2A00;
@@ -34,6 +35,17 @@ const KART_PATH: &str = "/roms/nds/Dash Karts DS (Europe).nds";
 const KART_CODE: &str = "ADKE";
 const KART: &str = "Dash Karts DS";
 
+/// The games table's rows for the listed titles above.
+const ROWS: [&str; 5] = [
+    "0004000000040A00\tvirtual_console\t\t\t15132\taction|platformer\t\ten\tgame_boy\tPebble Hopper\tOwlfeather\t",
+    "0004000000072A00\tgame\t1.1.0\t0.0.0\t15673\taction|adventure|communication\tlocal\tja\tcard_download\tCavern Choir 4\tFernhollow\t",
+    "0004000000074800\tvirtual_console\t\t\t\t\t\ten|ja\tgame_boy_advance\tSundial Valley\tBrindle Works\t",
+    "0004000E00021800\taddon\t14.6.0\t0.2.0\t\t\t\t\t\tMosaic Update\t\t",
+    "000480044B323245\tdsiware\t\t\t15841\taction|racing|sports\t\ten\tdownload\tCoastline Sports\tOwlfeather\t",
+];
+static KNOWN: LazyLock<Facts> =
+    LazyLock::new(|| known("card-facts", &ROWS, [GAME, DSIWARE, GBA, GAME_BOY, SYSTEM, APP, ICON]));
+
 fn title(id: u64, media: Media) -> Title {
     Title { id, media: Some(media), size: 1, product: HOMEBREW_CODE.into(), ..Title::default() }
 }
@@ -50,9 +62,13 @@ fn card_of(titles: Vec<Title>) -> TitleDetail {
 
 /// The card while Luma3DS starts `gba` for GBA-mode titles.
 fn card_in(titles: Vec<Title>, gba: Option<GbaMode>) -> TitleDetail {
-    let family = &families(titles)[0];
-    let (look, news) = (Look::default(), News::default());
-    title_detail(title_offer(family, &look, &news, None, gba), family, &look, DateFormat::default())
+    card_by(&KNOWN, titles, &Look::default(), gba)
+}
+
+/// The card by the games table's `facts`.
+fn card_by(facts: &Facts, titles: Vec<Title>, look: &Look, gba: Option<GbaMode>) -> TitleDetail {
+    let family = &families(titles, facts)[0];
+    title_detail(title_offer(family, look, &News::default(), None, gba), family, look, DateFormat::default())
 }
 
 fn value(detail: &TitleDetail, attribute: Attribute) -> CellValue {
@@ -182,8 +198,42 @@ fn a_game_shows_its_year_and_genres_and_homebrew_none() {
     let game = card_of(vec![title(GAME, Media::Sd)]);
     let genres = [Label::GenreAction, Label::GenreAdventure, Label::GenreCommunication].map(language::string);
     assert_eq!(game.tags[1..], genres);
-    assert_eq!(game.tags[0], time::year(catalog::released(GAME).unwrap()).to_string());
+    assert_eq!(game.tags[0], "2012");
     assert!(card_of(vec![title(APP, Media::Sd)]).tags.is_empty());
+}
+
+#[test]
+fn the_publisher_has_a_cell_else_a_pill_after_the_year() {
+    let game = card_of(vec![title(GAME, Media::Sd)]);
+    assert_eq!(value(&game, Attribute::Publisher), plain("Fernhollow"));
+    assert!(game.tags.iter().all(|tag| tag != "Fernhollow"), "told once");
+    let named = Named { publisher: "Fernhollow Co., Ltd.".into(), ..Named::default() };
+    let look = Look { named: Some(Arc::new(named)), ..Look::default() };
+    let own = card_by(&KNOWN, vec![title(GAME, Media::Sd)], &look, None);
+    assert_eq!(value(&own, Attribute::Publisher), plain("Fernhollow Co., Ltd."), "the icon file's comes first");
+    assert_eq!(card_of(vec![title(GAME_BOY, Media::Sd)]).tags[..2], ["2011", "Owlfeather"]);
+    assert_eq!(card_of(vec![title(GBA, Media::Sd)]).tags, ["Brindle Works"]);
+}
+
+#[test]
+fn without_a_table_each_card_leaves_out_what_it_does_not_know() {
+    let bare = |titles| card_by(&Facts::default(), titles, &Look::default(), None);
+    for (titles, _) in every_type() {
+        let card = bare(titles);
+        assert!(card.tags.is_empty() && !card.cells.is_empty(), "{:?}", card.card);
+    }
+    let retail = |id| Title { product: "CTR-N-QAAE".into(), ..title(id, Media::Sd) };
+    for id in [GAME, GBA, GAME_BOY] {
+        let card = bare(vec![retail(id)]);
+        assert_eq!((card.card, value(&card, Attribute::Publisher)), (CardType::Game, dash()));
+        assert_eq!(value(&card, Attribute::Type), words(Label::TitleTypeGame, Tone::Plain));
+    }
+    let older = Title { version: 16, ..title(UPDATE, Media::Sd) };
+    let updated = bare(vec![retail(GAME), older]);
+    assert_eq!(value(&updated, Attribute::Update), CellValue::Text("0.1.0".into(), Tone::Good));
+    assert_eq!(value(&updated, Attribute::Dlc), dash());
+    let system = bare(vec![title(SYSTEM, Media::Nand)]);
+    assert_eq!((system.card, value(&system, Attribute::Update)), (CardType::System, dash()));
 }
 
 #[test]

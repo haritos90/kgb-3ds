@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use server::banner;
-use server::catalog::{self, Class};
+use server::catalog::Class;
 use server::firm::Firm;
 use server::platform::{Fs, Media, Title};
 use server::retroarch;
@@ -272,9 +272,9 @@ impl State {
         kept.into_iter().chain(played).collect()
     }
 
-    /// The built-in catalogue's facts; none for titles it lacks.
+    /// The games table's facts; none for titles it lacks.
     fn store_facts(frame: &Frame, family: &Family) -> Vec<Pair> {
-        let Some(store) = catalog::store(family.id) else { return Vec::new() };
+        let Some(row) = &family.table else { return Vec::new() };
         let newest = |version: Option<u16>| {
             version.map_or_else(|| NONE.to_string(), |value| Version::of_title(value).to_string())
         };
@@ -283,7 +283,7 @@ impl State {
             fact(Label::FactLatestUpdate, newest(family.known.update)),
             fact(Label::FactLatestDlc, newest(family.known.dlc)),
         ];
-        [released].into_iter().chain(facts::store(store)).chain(versions).collect()
+        [released].into_iter().chain(facts::store(row.store)).chain(versions).collect()
     }
 
     /// Universal-DB's newest release, then the app's other form.
@@ -425,7 +425,7 @@ impl State {
         let first = PROPERTY_WINDOW.first(offset);
         let look = self.current_look();
         let detail = match self.current_row() {
-            Some(Row::Title { .. }) => panel::publisher(look),
+            Some(Row::Title { family, .. }) => panel::publisher(look, family),
             Some(Row::File { file, .. }) => file.publisher.clone(),
             Some(Row::Rom { rom, .. }) => rom.publisher().to_string(),
             _ => String::new(),

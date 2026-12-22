@@ -11,6 +11,7 @@ fn names(listing: &Listing) -> Vec<String> {
 
 /// Takes every waiting reading, as the reader does.
 fn read_all(listing: &Listing, source: &dyn TitleSource) {
+    listing.check_facts(None);
     while let Some(task) = listing.next() {
         let found = match task.stage {
             Stage::Named => Found::Named(source.named(&task.build).ok()),
@@ -54,6 +55,7 @@ fn names_come_first_and_each_reading_changes_its_row_alone() {
     .collect();
     let detailed = [GAME, UPDATE, SYSTEM].map(|id| (id, Stage::Detailed));
     assert_eq!(order, [(UPDATE, Stage::Named), (SYSTEM, Stage::Named)].into_iter().chain(detailed).collect::<Vec<_>>());
+    listing.check_facts(None);
     assert_eq!((listing.reading(), listing.finish()), (0, true));
 }
 

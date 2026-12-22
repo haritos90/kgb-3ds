@@ -1,19 +1,23 @@
 //! What the games table says of the installed titles.
 
 use std::io;
+use std::sync::Arc;
 
 use super::index::Stamp;
 use super::row::Row;
 use super::{CHUNK_BYTES, scan};
 use crate::catalog::{Class, Known, Listed, Store};
-use crate::platform::Fs;
+use crate::platform::{FileRead, Fs};
 use crate::storage::GAMES_FILE;
 use crate::time::DAY_SECONDS;
-use crate::title_id::{self, SYSTEM};
+use crate::title_id;
+
+/// The two counts an `Arc` keeps beside its text.
+const ARC_COUNTS_BYTES: usize = 2 * size_of::<usize>();
 
 /// What the table's row says of a title.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Fact<'a> {
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Fact {
     pub kind: Listed,
     /// The newest update's and DLC's versions.
     pub known: Known,
@@ -21,7 +25,7 @@ pub struct Fact<'a> {
     pub released: Option<u64>,
     pub store: Store,
     /// Empty when the table names none.
-    pub publisher: &'a str,
+    pub publisher: Arc<str>,
 }
 
 /// A row kept, by its title ID.
@@ -49,40 +53,49 @@ pub struct Facts {
     /// Their rows, by low half.
     rows: Vec<Kept>,
     /// Each publisher of `rows` once.
-    publishers: Vec<Box<str>>,
+    publishers: Vec<Arc<str>>,
 }
 
 impl Facts {
     /// One pass over the table; an unreadable one tells nothing.
     pub fn read(fs: &dyn Fs, ids: impl IntoIterator<Item = u64>) -> io::Result<Facts> {
+        let mut facts = Facts { table: Stamp::of_table(fs)?, ..Facts::asking(ids) };
+        if facts.table.is_some() {
+            facts.fill(fs.open(GAMES_FILE)?.as_mut())?;
+        }
+        Ok(facts)
+    }
+
+    /// No rows yet, for the titles `ids`.
+    fn asking(ids: impl IntoIterator<Item = u64>) -> Facts {
         let mut asked: Vec<u32> = ids.into_iter().map(title_id::low).collect();
         asked.sort_unstable();
         asked.dedup();
         asked.shrink_to_fit();
-        let mut facts = Facts { table: Stamp::of_table(fs)?, asked, ..Facts::default() };
-        if facts.table.is_none() {
-            return Ok(facts);
-        }
-        let mut file = fs.open(GAMES_FILE)?;
+        Facts { asked, ..Facts::default() }
+    }
+
+    /// Keeps the rows asked for out of the table `file`.
+    fn fill(&mut self, file: &mut dyn FileRead) -> io::Result<()> {
         let mut chunk = vec![0; CHUNK_BYTES];
         let read = scan::rows(
-            file.as_mut(),
+            file,
             &mut chunk,
             |_| {},
             |placed| {
-                facts.keep(&placed.row);
+                self.keep(&placed.row);
                 Ok(())
             },
         );
         match read {
-            Ok(_) => facts.is_read = true,
+            Ok(_) => self.is_read = true,
             Err(error) if error.kind() == io::ErrorKind::InvalidData => {}
             Err(error) => return Err(error),
         }
-        facts.rows.sort_by_key(|kept| title_id::low(kept.id));
-        facts.rows.shrink_to_fit();
-        facts.publishers.shrink_to_fit();
-        Ok(facts)
+        self.rows.sort_by_key(|kept| title_id::low(kept.id));
+        self.rows.shrink_to_fit();
+        self.publishers.shrink_to_fit();
+        Ok(())
     }
 
     /// Keeps `row` when it was asked about.
@@ -121,43 +134,43 @@ impl Facts {
     }
 
     /// The row of `id`, else an add-on's of its family.
-    pub fn of(&self, id: u64) -> Option<Fact<'_>> {
+    pub fn of(&self, id: u64) -> Option<Fact> {
+        self.kept(id).map(|kept| self.fact(kept))
+    }
+
+    fn kept(&self, id: u64) -> Option<&Kept> {
         let low = title_id::low(id);
         let start = self.rows.partition_point(|kept| title_id::low(kept.id) < low);
         let family = || self.rows[start..].iter().take_while(|kept| title_id::low(kept.id) == low);
         let own = family().find(|kept| title_id::high(kept.id) == title_id::high(id));
-        own.or_else(|| family().find(|kept| kept.kind == Listed::Addon)).map(|kept| self.fact(kept))
+        own.or_else(|| family().find(|kept| kept.kind == Listed::Addon))
     }
 
-    fn fact(&self, kept: &Kept) -> Fact<'_> {
+    fn fact(&self, kept: &Kept) -> Fact {
         Fact {
             kind: kept.kind,
             known: kept.known,
             released: kept.released.map(|days| u64::from(days) * DAY_SECONDS),
             store: kept.store,
-            publisher: self.publishers.get(usize::from(kept.publisher)).map_or("", |publisher| publisher),
+            publisher: self.publishers.get(usize::from(kept.publisher)).cloned().unwrap_or_default(),
         }
     }
 
     /// Whose title it is; none unless a table was asked.
     pub fn class(&self, id: u64) -> Option<Class> {
-        (self.is_read && self.is_asked(id)).then(|| Class::of(self.of(id).map(|fact| fact.kind), id))
-    }
-
-    /// False only for asked system apps the table lacks.
-    pub fn lists(&self, id: u64) -> bool {
-        title_id::high(id) != SYSTEM || !self.is_read || !self.is_asked(id) || self.of(id).is_some()
+        (self.is_read && self.is_asked(id)).then(|| Class::of(self.kept(id).map(|kept| kept.kind), id))
     }
 
     /// Bytes it holds besides its own size.
     pub fn bytes(&self) -> usize {
-        let names: usize = self.publishers.iter().map(|publisher| publisher.len()).sum();
+        let name = |publisher: &Arc<str>| publisher.len() + ARC_COUNTS_BYTES;
+        let names: usize = self.publishers.iter().map(name).sum();
         self.asked.capacity() * size_of::<u32>()
             + self.rows.capacity() * size_of::<Kept>()
-            + self.publishers.capacity() * size_of::<Box<str>>()
+            + self.publishers.capacity() * size_of::<Arc<str>>()
             + names
     }
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

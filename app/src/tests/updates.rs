@@ -52,6 +52,10 @@ pub fn table_site(rows: &str, signer: &KeyPair) -> Served {
     published(format!("{header}\n{rows}").into_bytes(), [DATA_BASE, HASH_NAME, TABLE_NAME], signer)
 }
 
+/// The games table's first line.
+pub const GAMES_HEADER: &str =
+    "title\tkind\tupdate\tdlc\treleased\tgenres\tfeatures\tlanguages\tplatform\tname\tpublisher\tproduct";
+
 /// A made-up game's row in the games table.
 pub fn game_row(name: &str, id: u64, publisher: &str) -> String {
     format!("{id:016X}\tgame\t\t\t15549\tpuzzle\t\ten\tcard_download\t{name}\t{publisher}\t\n")
@@ -59,8 +63,7 @@ pub fn game_row(name: &str, id: u64, publisher: &str) -> String {
 
 /// The games table of `rows`, as `signer` published it.
 pub fn games_site(rows: &str, signer: &KeyPair) -> Served {
-    let header = "title\tkind\tupdate\tdlc\treleased\tgenres\tfeatures\tlanguages\tplatform\tname\tpublisher\tproduct";
-    published(format!("{header}\n{rows}").into_bytes(), [GAMES.base, GAMES.hash_name, GAMES.name], signer)
+    published(format!("{GAMES_HEADER}\n{rows}").into_bytes(), [GAMES.base, GAMES.hash_name, GAMES.name], signer)
 }
 
 /// `table` with its signed hash, named as `[base, hash, table]`.

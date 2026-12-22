@@ -14,9 +14,7 @@ use crate::platform::Platform;
 use crate::tests::Bench;
 use crate::whole::FsExt;
 
-/// An ID the games table does not list.
 const APP: u64 = 0x0004_0000_0FFF_FF00;
-/// An ID the games table lists.
 const GAME: u64 = 0x0004_0000_0012_6300;
 const NAME: &str = "Orbit Notes";
 const LONG: &str = "A notebook for jotting ideas on the touch screen";
@@ -40,8 +38,10 @@ impl TitleSource for Shop {
         found.map(|(_, named)| named.clone()).ok_or_else(|| io::ErrorKind::NotFound.into())
     }
 
-    fn details(&self, _build: &Build) -> Details {
-        Details::default()
+    /// The app carries makerom's product code.
+    fn details(&self, build: &Build) -> Details {
+        let product = if build.id == APP { "CTR-P-CTAP" } else { "" };
+        Details { product: product.into(), items: None }
     }
 }
 
@@ -65,7 +65,7 @@ fn card_of(test: &str, id: u64, (name, long): (&str, Option<&str>)) -> TitleDeta
     while let Some(task) = listing.next() {
         let found = match task.stage {
             Stage::Named => Found::Named(shop.named(&task.build).ok()),
-            _ => Found::Details { details: Details::default(), installed: None, starts: None },
+            _ => Found::Details { details: shop.details(&task.build), installed: None, starts: None },
         };
         listing.take(&task, found);
     }

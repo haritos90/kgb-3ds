@@ -1,10 +1,12 @@
 //! What a title is: game, DSiWare, homebrew and more.
 
 use super::{Family, rows};
-use crate::catalog::{self, Class, Listed};
+use crate::catalog::{Class, Listed};
+use crate::games::Facts;
+use crate::homebrew::known::TWILIGHT_TITLE;
 use crate::platform::Media;
 use crate::roms::{Rom, RomKind};
-use crate::title_id::{self, DEMO, DSIWARE, Kind};
+use crate::title_id::{self, DEMO, DLC, DSIWARE, Kind, SYSTEM, UPDATE};
 use crate::version::Version;
 
 /// makerom's product code when a build names none.
@@ -67,7 +69,7 @@ impl TitleType {
     /// By the table's row, else Universal-DB or the product code.
     fn of_application(family: &Family, is_released: bool) -> TitleType {
         let product = family.lead().map_or("", |title| title.product.as_str());
-        match catalog::listed_as(family.id) {
+        match family.table.as_ref().map(|row| row.kind) {
             Some(Listed::VirtualConsole) => TitleType::VirtualConsole,
             Some(Listed::Demo) => TitleType::Demo,
             Some(Listed::DsiWare) => TitleType::DsiWare,
@@ -75,6 +77,17 @@ impl TitleType {
             Some(Listed::Game | Listed::Addon) | None => TitleType::Game,
         }
     }
+}
+
+/// Whose title: by the table, else its product code.
+pub fn class(facts: &Facts, id: u64, product: &str) -> Class {
+    facts.class(id).unwrap_or_else(|| match title_id::high(id) {
+        SYSTEM => Class::System,
+        _ if id == TWILIGHT_TITLE => Class::Homebrew,
+        UPDATE | DLC | DSIWARE => Class::Game,
+        _ if is_homebrew_code(product) => Class::Homebrew,
+        _ => Class::Game,
+    })
 }
 
 /// The installed version; none where 0 stands for no version.
@@ -106,7 +119,7 @@ pub fn is_homebrew_code(code: &str) -> bool {
 mod tests {
     use super::*;
     use crate::platform::Title;
-    use crate::titles::families;
+    use crate::titles::{families as listed, known_families as families};
 
     const KART_LISTED: u64 = 0x0004_0000_0003_0600;
     const JUMPER_LAND: u64 = 0x0004_0000_0004_0800;
@@ -132,6 +145,22 @@ mod tests {
         assert_eq!(sd(SKYGLIDER_DEMO), TitleType::Demo);
         assert_eq!(sd(0x0004_0002_0012_3400), TitleType::Demo);
         assert_eq!(type_of(&[title(CALIFORNIA_SPORTS, Media::Nand, "")], false), TitleType::DsiWare);
+    }
+
+    #[test]
+    fn without_a_table_the_id_and_the_product_code_tell() {
+        let found = |id, product| {
+            let family = listed(vec![title(id, Media::Sd, product)], &Facts::default()).remove(0);
+            (family.class, TitleType::of(&family, false))
+        };
+        let game = (Class::Game, TitleType::Game);
+        assert_eq!([found(KART_LISTED, "CTR-P-AMKJ"), found(KART_LISTED, "")], [game; 2]);
+        assert_eq!([found(JUMPER_LAND, "CTR-N-QAAE"), found(SKYGLIDER_DEMO, "CTR-N-QBBE")], [game; 2]);
+        assert_eq!(found(CHECKPOINT, "CTR-P-CTAP"), (Class::Homebrew, TitleType::Homebrew));
+        assert_eq!(found(CALIFORNIA_SPORTS, "TWL-N-K2ZE"), (Class::Game, TitleType::DsiWare));
+        assert_eq!(found(TWILIGHT, ""), (Class::Homebrew, TitleType::DsiWare));
+        assert_eq!(found(PLAZA, "CTR-N-HAAA"), (Class::System, TitleType::System));
+        assert_eq!(found(0x0004_000E_0003_0600, "ftpd"), (Class::Game, TitleType::Update));
     }
 
     #[test]

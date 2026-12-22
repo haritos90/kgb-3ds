@@ -227,8 +227,9 @@ impl State {
         if self.built == Some(key) {
             return;
         }
+        let facts = app.plat.title_facts();
         // The old list stays shown while a new one loads.
-        let Some(mut found) = app.plat.with_titles_now(|all| families::families(all.to_vec())) else {
+        let Some(mut found) = app.plat.with_titles_now(|all| families::families(all.to_vec(), &facts)) else {
             return self.keep_listed(app);
         };
         // Files from a new reading, else from the old rows.

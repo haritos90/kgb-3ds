@@ -9,7 +9,7 @@ use crate::host::HostFs;
 use crate::platform::{Media, Title};
 use crate::state::{Kind, Reach, State};
 use crate::titles::rows::rows;
-use crate::titles::{Family, families};
+use crate::titles::{Family, known_families as families};
 use crate::version::Version;
 
 const PADDLE: u64 = 0x0004_0000_0FA0_0100;

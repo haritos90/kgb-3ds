@@ -86,7 +86,10 @@ impl Plat {
             card.poll(
                 slot,
                 |kind| if kind == Slot::Twl { read_twl(&plat.names) } else { read_ctr(&plat.names) },
-                |title| plat.titles.set_card(title),
+                |title| {
+                    plat.titles.set_card(title);
+                    plat.wake();
+                },
                 |note| plat.notes.locked().push(note),
             );
         });

@@ -147,6 +147,12 @@ impl Plat {
         self.wake();
     }
 
+    /// Reads the titles' rows of a new games table.
+    pub fn reread_facts(&self) {
+        self.titles.table_changed();
+        self.wake();
+    }
+
     /// Lists one title again: installed, updated or removed.
     pub(super) fn touch(&self, id: u64, media: Media) {
         self.titles.touch(self.names.as_ref(), id, media);

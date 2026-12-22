@@ -2,12 +2,14 @@
 
 use server::archive::Inspection;
 use server::card::dirs;
-use server::catalog::{self, Class};
+use server::catalog::Class;
 use server::file_type::Action;
+use server::games::Facts;
 use server::paths;
 use server::platform::{Entry, Title};
 use server::storage::{self, Storage as Place};
 use server::title_id::Kind;
+use server::titles::title_type;
 use ui::Label;
 use ui::model::controls::files;
 use ui::model::{Acts, Fact, FileEntry, FileInfo, FileKind, FileList, FilePanel, Focus, Key, Mark, Storage, Tone};
@@ -27,8 +29,8 @@ pub fn fact(label: Label, value: impl Into<String>, tone: Tone) -> Fact {
 const NONE: &str = "—";
 
 /// `id`'s version; a dash where 0 stands for none.
-pub fn version_text(id: u64, version: u16) -> String {
-    let is_zero_unset = catalog::class(id) == Class::Homebrew || Kind::of(id) == Kind::DsiWare;
+pub fn version_text(table: &Facts, (id, product): (u64, &str), version: u16) -> String {
+    let is_zero_unset = title_type::class(table, id, product) == Class::Homebrew || Kind::of(id) == Kind::DsiWare;
     match Version::of_app(version) {
         Some(found) => found.to_string(),
         None if is_zero_unset => NONE.to_string(),
@@ -87,7 +89,7 @@ fn lead(package: &Package, installed: Option<&Title>) -> Lead {
 }
 
 /// Named as installed, else by its icon file or ID.
-pub fn package_facts(titles: &[Title], package: &Package) -> PackageFacts {
+pub fn package_facts(titles: &[Title], table: &Facts, package: &Package) -> PackageFacts {
     let identity = &package.identity;
     let installed = titles.iter().find(|title| title.id == identity.title);
     let name = installed.map(|title| title.name.clone()).filter(|name| !name.is_empty());
@@ -98,16 +100,15 @@ pub fn package_facts(titles: &[Title], package: &Package) -> PackageFacts {
         Some(title) => {
             let is_current = identity.version.is_none_or(|version| title.version >= version);
             let tone = if is_current { Tone::Good } else { Tone::Warn };
-            fact(Label::FactInstalled, version_text(title.id, title.version), tone)
+            fact(Label::FactInstalled, version_text(table, (title.id, &title.product), title.version), tone)
         }
         None => fact(Label::FactInstalled, language::text(Label::ValueNotInstalled), Tone::Muted),
     };
+    let version = |value| version_text(table, (identity.title, &package.product), value);
     PackageFacts {
         title,
         lead,
-        version: identity
-            .version
-            .map(|value| fact(Label::FactVersion, version_text(identity.title, value), Tone::Plain)),
+        version: identity.version.map(|value| fact(Label::FactVersion, version(value), Tone::Plain)),
         installed,
     }
 }
@@ -291,7 +292,7 @@ impl State {
     }
 
     /// Up to three facts for the panel, by kind.
-    fn facts(&self, titles: &[Title], entry: &Entry) -> Vec<Fact> {
+    fn facts(&self, titles: &[Title], table: &Facts, entry: &Entry) -> Vec<Fact> {
         if let Some(folder) = self.ds_target(entry) {
             return vec![fact(Label::FactGoesTo, folder, Tone::Plain)];
         }
@@ -304,7 +305,7 @@ impl State {
                 vec![fact(Label::FilesType, kinds::type_label(entry), Tone::Plain)]
             }
             (FileKind::Package, Some(Found::Package(package))) => {
-                let found = package_facts(titles, package);
+                let found = package_facts(titles, table, package);
                 let title = Fact { label: found.lead.label, mark: found.lead.mark, ..found.title };
                 [Some(title), found.version, Some(found.installed)].into_iter().flatten().collect()
             }
@@ -355,7 +356,7 @@ impl State {
                 &[&language::count(self.file.cursor() as u64 + 1), &language::count(self.entries.len() as u64)],
             ),
             detail,
-            facts: self.facts(titles, entry),
+            facts: self.facts(titles, &frame.app.plat.title_facts(), entry),
             preview,
         }
     }

@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use server::catalog::{self, Class};
+use server::catalog::Class;
 use server::config::Columns;
 use server::config::Filter;
 use server::platform::{Media, Named, Starts, Title};
@@ -64,7 +64,8 @@ pub(super) fn starts_fact(starts: &Starts) -> Pair {
 
 /// The release day in `date`'s pattern, or unknown.
 pub(super) fn release(family: &Family, date: DateFormat) -> Pair {
-    let day = catalog::released(family.id).map_or_else(|| language::UNKNOWN.to_string(), |at| language::date(at, date));
+    let released = family.table.as_ref().and_then(|row| row.released);
+    let day = released.map_or_else(|| language::UNKNOWN.to_string(), |at| language::date(at, date));
     fact(Label::FactReleased, day)
 }
 
@@ -144,9 +145,10 @@ pub(super) fn app_description(look: &Look, name: &str) -> String {
     long.map_or_default(|text| describe(name, text))
 }
 
-/// The publisher the icon file names, else empty.
-pub(super) fn publisher(look: &Look) -> String {
-    look.named.as_ref().map_or_default(|named| named.publisher.clone())
+/// The publisher the icon file names, else the table's.
+pub(super) fn publisher(look: &Look, family: &Family) -> String {
+    let own = look.named.as_ref().map(|named| named.publisher.clone()).filter(|name| !name.is_empty());
+    own.unwrap_or_else(|| family.table.as_ref().map_or_default(|row| row.publisher.to_string()))
 }
 
 /// The title ID of the family's first part.

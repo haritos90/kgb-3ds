@@ -1,3 +1,4 @@
+use server::games::Facts;
 use server::platform::{Media, Title};
 use server::titles::families;
 use server::titles::mods::Mods;
@@ -8,7 +9,7 @@ const GAME: u64 = 0x0004_0000_0005_5D00;
 
 fn family() -> Family {
     let game = Title { id: GAME, media: Some(Media::Sd), size: 2_000_000, ..Title::default() };
-    families(vec![game]).remove(0)
+    families(vec![game], &Facts::default()).remove(0)
 }
 
 fn folder() -> Mods {

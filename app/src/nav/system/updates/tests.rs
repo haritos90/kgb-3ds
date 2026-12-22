@@ -12,17 +12,15 @@ use server::platform::Media;
 use server::state::{Finished, JobEnd, Kind, Reach, Subject};
 use server::storage::SETTINGS_FILE;
 use server::time::DateFormat;
-use server::titles::kept::Build;
 use ui::model::{Bottom, Fact, Key as Button, Menu, Opens, Tab, Tone, Top, Touch};
 
-use self::support::{CountingFs, Installed, full_site, other};
+use self::support::{CountingFs, full_site, other};
 use crate::app::App;
 use crate::language;
 use crate::nav::Nav;
 use crate::nav::tests::confirm;
-use crate::platform::Platform;
 use crate::tests::{
-    Bench, Fake, NEWER, OWN, Served, answered, launched, package, restarted, row, site, stand_in, trusted,
+    Bench, Fake, Installed, NEWER, OWN, Served, answered, launched, package, restarted, row, site, stand_in, trusted,
 };
 use crate::view::View;
 use crate::whole::FsExt;
@@ -383,8 +381,7 @@ fn homebrew_outdated_count_shows_on_updates_without_visiting_titles() {
     let settings = Settings { app_check: AppUpdates::Off, has_list_check: false, has_games_check: false, ..answered() };
     let mut bench = bench_with("updates-homebrew-count", &settings, full_site(server::VERSION, &relay));
     // 0x0400 is v1.0.0, behind v3.2.1.
-    let one = Installed(vec![Build { id: HOMEBREW_ID, media: Media::Sd, version: 0x0400, size: 1 << 20 }]);
-    bench.fake.listing().list(&one, None).unwrap();
+    bench.read_titles(&[Installed { id: HOMEBREW_ID, media: Media::Sd, version: 0x0400, product: "CTR-P-CTAP" }]);
     online(&bench);
     // Start scan finishes via ticks without ever visiting Titles.
     let deadline = Instant::now() + Duration::from_secs(3);
@@ -412,7 +409,7 @@ fn homebrew_outdated_count_shows_on_updates_without_visiting_titles() {
     );
     // With zero outdated homebrew, Homebrew says up to date.
     let mut current = bench_with("updates-homebrew-zero", &settings, full_site(server::VERSION, &other()));
-    current.fake.listing().list(&Installed(Vec::new()), None).unwrap();
+    current.read_titles(&[]);
     online(&current);
     let deadline = Instant::now() + Duration::from_secs(3);
     while current.nav.titles.outdated_homebrew().is_none() {

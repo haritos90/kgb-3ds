@@ -2,9 +2,7 @@ use std::io;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use server::platform::{Entry, FileRead, FileWrite, Fs, Media, Named, Space};
-use server::titles::kept::Build;
-use server::titles::listing::{Details, TitleSource};
+use server::platform::{Entry, FileRead, FileWrite, Fs, Space};
 
 use crate::tests::{
     Served, game_row, games_signer, games_site, package, row, site, stand_in, table_signer, table_site,
@@ -50,24 +48,6 @@ impl Fs for CountingFs {
     fn space(&self) -> io::Result<Space> {
         self.reads.fetch_add(1, Ordering::Relaxed);
         self.inner.space()
-    }
-}
-
-/// Minimal title source for listing homebrew titles in tests.
-pub(super) struct Installed(pub(super) Vec<Build>);
-
-impl TitleSource for Installed {
-    fn builds(&self) -> io::Result<Vec<Build>> {
-        Ok(self.0.clone())
-    }
-    fn build(&self, id: u64, media: Media) -> Option<Build> {
-        self.0.iter().copied().find(|build| build.id == id && build.media == media)
-    }
-    fn named(&self, _: &Build) -> io::Result<Named> {
-        Err(io::ErrorKind::NotFound.into())
-    }
-    fn details(&self, _: &Build) -> Details {
-        Details::default()
     }
 }
 

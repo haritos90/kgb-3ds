@@ -131,6 +131,7 @@ const FS_PATTERNS: &[&str] = &[
     "reindex(",
     "KeptGames::read(",
     "Facts::read(",
+    "check_facts(",
     "play_later::add(",
     "play_later::remove(",
     "play_later::entries(",

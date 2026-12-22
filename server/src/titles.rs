@@ -26,6 +26,7 @@ pub mod unused;
 use std::collections::{HashMap, HashSet};
 
 use crate::catalog::{self, Class, Known};
+use crate::games::{Fact, Facts};
 use crate::platform::{Media, Starts, Title};
 use crate::title_id::{self, GAME, Kind, SYSTEM, Slot};
 use crate::version::Version;
@@ -74,6 +75,8 @@ pub struct Family {
     pub dlc: Option<Title>,
     /// What exists besides what is installed.
     pub known: Known,
+    /// The games table's row; none without one.
+    pub table: Option<Fact>,
     pub class: Class,
     /// When a part was last installed, once read.
     pub installed: Option<u64>,
@@ -154,8 +157,9 @@ impl Family {
     }
 
     /// By the table; an update alone, a forwarder are games.
-    fn classed(&self) -> Class {
-        match catalog::class(self.id) {
+    fn classed(&self, facts: &Facts) -> Class {
+        let product = self.lead().map_or("", |title| title.product.as_str());
+        match title_type::class(facts, self.id, product) {
             Class::Homebrew if self.base.is_none() || self.starts().is_some() => Class::Game,
             class => class,
         }
@@ -173,18 +177,20 @@ impl Family {
 /// System titles and the running app stay.
 pub fn is_removable(title: &Title, own: Option<u64>) -> bool {
     let media = title.media.unwrap_or(Media::Sd);
-    title_id::is_removable(title.id, media) && own != Some(title.id) && catalog::class(title.id) != Class::System
+    title_id::is_removable(title.id, media) && own != Some(title.id) && title_id::high(title.id) != SYSTEM
 }
 
 /// Groups `titles` by family, in the order first listed.
-pub fn families(titles: Vec<Title>) -> Vec<Family> {
+pub fn families(titles: Vec<Title>, facts: &Facts) -> Vec<Family> {
     let mut found: Vec<Family> = Vec::new();
     let mut at: HashMap<u64, usize> = HashMap::new();
     let systems: HashSet<u64> = titles.iter().map(|title| title.id).filter(|&id| catalog::is_system_app(id)).collect();
     for title in titles {
         let id = family_id(title.id, &systems);
         let i = *at.entry(id).or_insert_with(|| {
-            found.push(Family { id, known: catalog::known(id), ..Family::default() });
+            let table = facts.of(id);
+            let known = table.as_ref().map_or_default(|row| row.known);
+            found.push(Family { id, known, table, ..Family::default() });
             found.len() - 1
         });
         let family = &mut found[i];
@@ -197,10 +203,17 @@ pub fn families(titles: Vec<Title>) -> Vec<Family> {
     }
     found.iter_mut().for_each(|family| {
         family.name = family.named();
-        family.class = family.classed();
+        family.class = family.classed(facts);
         family.installed = family.members().filter_map(|title| title.installed).max();
     });
     found
+}
+
+/// `families` by the test table's rows.
+#[cfg(test)]
+pub(crate) fn known_families(titles: Vec<Title>) -> Vec<Family> {
+    let facts = crate::games::known(titles.iter().map(|title| title.id));
+    families(titles, &facts)
 }
 
 #[cfg(test)]

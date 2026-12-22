@@ -4,7 +4,7 @@ use crate::firm::{FirmFile, Luma};
 use crate::platform::{Media, Stage, Title};
 use crate::retroarch::System;
 use crate::roms::{Rom, RomKind};
-use crate::titles::families;
+use crate::titles::known_families as families;
 
 const PLAZA: u64 = 0x0004_0010_0002_1800;
 const CHECKPOINT: u64 = 0x0004_0000_0BCF_FF00;

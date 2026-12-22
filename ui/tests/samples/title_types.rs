@@ -196,7 +196,7 @@ const SD: (Label, &str) = (Label::FactStorage, "SD card");
 const NEVER: [(Label, &str); 2] = [(Label::FactPlayTime, NONE), (Label::FactLaunches, NONE)];
 const HELD: [&str; 3] = ["2", "1.2 MB", NONE];
 
-/// A title of each type the catalogue or media tell.
+/// A title of each type the table or media tell.
 fn typed() -> [(&'static str, Typed<'static>); 6] {
     [
         (

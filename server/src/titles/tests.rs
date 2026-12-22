@@ -1,4 +1,4 @@
-use super::*;
+use super::{known_families as families, *};
 use crate::config::Order;
 use crate::platform::Items;
 
@@ -160,9 +160,22 @@ fn a_missing_update_is_not_offered_for_removal() {
 
 #[test]
 fn families_take_what_the_table_knows() {
-    let table = catalog::known(0x0004_0000_0003_0600);
-    assert!(table.update.is_some());
-    assert_eq!(families(vec![title(0x0004_0000_0003_0600, 1, "Kart")])[0].known, table);
+    let kart = families(vec![title(0x0004_0000_0003_0600, 1, "Kart")]).remove(0);
+    assert_eq!(kart.known, Known { update: Some(3 << 10 | 5 << 4), dlc: None });
+    assert_eq!(kart.table.map(|row| row.publisher).as_deref(), Some("Fernhollow"));
+    let bare = super::families(vec![title(0x0004_0000_0003_0600, 1, "Kart")], &Facts::default()).remove(0);
+    assert_eq!((bare.known, bare.table, bare.class), (Known::default(), None, Class::Game));
+    assert_eq!(bare.name, "Kart");
+}
+
+#[test]
+fn without_a_table_installed_parts_still_show_whole() {
+    let titles = vec![title(HUNTERS, 2700, "Hunters"), update(0x0410), dlc(0x0012_6300, 12, 14)];
+    let found = super::families(titles, &Facts::default());
+    assert_eq!((found.len(), found[0].parts()), (1, [Part::Whole, Part::Whole, Part::Partial]));
+    let plaza = vec![title(0x0004_000E_0002_1800, 70, "Plaza update"), title(PLAZA, 9, "")];
+    let found = super::families(plaza, &Facts::default());
+    assert_eq!((found.len(), found[0].id, found[0].class), (1, PLAZA, Class::System), "one system app");
 }
 
 #[test]

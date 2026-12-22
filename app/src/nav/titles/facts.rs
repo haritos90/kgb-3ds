@@ -1,4 +1,4 @@
-//! Properties facts from icon files, DS banners and the catalogue.
+//! Properties facts from icon files, DS banners and tables.
 
 use server::banner;
 use server::catalog::{Feature, Genre, Platform, Store};
@@ -229,3 +229,6 @@ pub(super) fn store(store: Store) -> Vec<Pair> {
         platform_fact(store.platform),
     ]
 }
+
+#[cfg(test)]
+mod tests;

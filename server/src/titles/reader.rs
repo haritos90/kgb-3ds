@@ -144,6 +144,7 @@ pub fn read_all(listing: &Listing, source: &dyn TitleSource, fs: Option<&dyn Fs>
         counted = counted.max(wanted);
     };
     loop {
+        listing.check_facts(fs);
         count(read);
         while !is_stopped()
             && let Some(task) = listing.next()
