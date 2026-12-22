@@ -201,6 +201,13 @@ impl Placed {
         self.unlisted = self.unlisted.max(older.unlisted.saturating_sub(self.files.len()));
     }
 
+    /// Drops the paths onto which `other` moved something.
+    pub(super) fn leave(&mut self, other: &Placed, is_there: &dyn Fn(&str) -> bool) {
+        let is_covered =
+            |path: &str| !other.lists(path) && other.nearest(path).is_some_and(|moved| moved.stands(is_there));
+        self.files.retain(|_, file| !is_covered(&file.path));
+    }
+
     /// Drops what `other` placed too.
     pub(super) fn give_up(&mut self, other: &Placed) {
         self.files.retain(|_, file| !other.holds(&file.path));

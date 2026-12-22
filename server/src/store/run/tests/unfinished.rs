@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::*;
@@ -113,6 +114,39 @@ fn what_an_unfinished_run_holds_no_other_app_removes() {
     let failed = rig.end(&rig.start(order("Other", "other", &[DOWNLOAD, FAILS])));
     assert_eq!(failed.unwrap_err().failure, Failure::NotFound);
     assert!(removal(&rig).files.is_empty());
+    // Nor does the signed table's row.
+    let (noted, row) = (rig.store.noted().unwrap(), ["/3ds/Sample/a.3dsx"]);
+    let told = Removal::listed(rig.fs.as_ref(), rig.system.as_ref(), &noted, "Sample", &row, &[]).unwrap();
+    assert_eq!(told.files, []);
+}
+
+#[test]
+fn each_change_is_noted_before_the_next_step() {
+    let package = ("downloadFile", &["file", "https://example.com/Sample.cia", "output", "/Sample.cia"][..]);
+    let install = ("installCia", &["file", "/Sample.cia"][..]);
+    let title = format!("{TITLE:016X}");
+    let cases: [(&str, &[Line<'_>], &str); 2] = [
+        ("noted-files", &[ARCHIVE, UNPACK, DELETE_ARCHIVE, FAILS], "/s/old"),
+        ("noted-title", &[package, install, FAILS], &title),
+    ];
+    for (test, steps, told) in cases {
+        let note = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/store-unit").join(test);
+        let (note, seen) = (note.join(&STORE_FILE[1..]), Arc::new(Mutex::new(String::new())));
+        let last = seen.clone();
+        // The note as it is when the last step begins.
+        let at = move |op: Op<'_>| {
+            if matches!(op, Op::Stat("/none")) {
+                *last.lock().unwrap() = std::fs::read_to_string(&note).unwrap_or_default();
+            }
+            None
+        };
+        let rig = rig_at(test, Box::new(at));
+        rig.put("s/old", "old");
+        rig.serve("/Sample.cia", &test_cia(TITLE));
+        rig.serve("/a.zip", &zip(&[("s/old", b"new")]));
+        assert_eq!(rig.failure(steps), Failure::NotFound);
+        assert!(seen.lock().unwrap().contains(told), "{test}: {seen:?}");
+    }
 }
 
 /// Copies `from` whole to `to`.

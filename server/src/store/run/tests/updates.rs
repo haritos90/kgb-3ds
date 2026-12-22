@@ -1,6 +1,9 @@
 //! With undo off, only others' files are asked about.
 
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use super::*;
+use crate::files::tripwire::Moment;
 use crate::storage::STORE_FILE;
 use crate::store::tests::{question, size_undo};
 
@@ -8,7 +11,11 @@ const UNPACK: (&str, &[&str]) = ("extractFile", &["file", "/a.zip", "input", "",
 
 /// A card without undo, on which Sample's `files` stand.
 fn installed(test: &str, files: &[(&str, &[u8])]) -> Rig {
-    let rig = rig(test);
+    installed_at(test, Box::new(|_| None), files)
+}
+
+fn installed_at(test: &str, at: Moment, files: &[(&str, &[u8])]) -> Rig {
+    let rig = rig_at(test, at);
     size_undo(&rig, 0);
     rig.serve("/a.zip", &zip(files));
     rig.run(&[ARCHIVE, UNPACK, DELETE_ARCHIVE]).unwrap();
@@ -19,15 +26,21 @@ fn sample(steps: &[(&str, &[&str])]) -> Order {
     order("Sample", "Sample.zip", steps)
 }
 
-/// Runs `order` with every question answered Yes; returns them.
+/// Runs `order` to a good end, every question answered Yes.
 fn asked(rig: &Rig, order: Order) -> Vec<Ask> {
+    let (asked, ended) = asked_until(rig, order);
+    ended.unwrap();
+    asked
+}
+
+/// The questions of a run, and how it ended.
+fn asked_until(rig: &Rig, order: Order) -> (Vec<Ask>, Result<()>) {
     let follow = rig.start(order);
     let mut asked = Vec::new();
     loop {
         wait("a question or the end", || !matches!(follow.look().phase, Phase::Waiting | Phase::Running));
         if follow.is_ended() {
-            rig.end(&follow).unwrap();
-            return asked;
+            return (asked, rig.end(&follow));
         }
         let question = question(&follow);
         assert!(follow.answer(question.number, true));
@@ -85,9 +98,10 @@ fn a_file_another_app_placed_since_is_asked_about() {
 fn a_run_too_large_to_list_owns_what_its_folders_hold() {
     let rig = rig("update-unlisted");
     size_undo(&rig, 0);
-    let note = "run\t\tSample\tSample.zip\tv1.0\t2026-05-01\t7\n/\t/big\n#\t9\n";
-    rig.put(STORE_FILE.trim_start_matches('/'), note);
-    for path in ["big/a", "big/b", "beside", "mine"] {
+    let own = "run\t\tSample\tSample.zip\tv1.0\t2026-05-01\t7\n/\t/big\n#\t9\n";
+    let other = "run\t@1\tOther\tother\tv1.0\t2026-05-01\t8\n+\t/other\n>\t/roms\t/big/roms\n";
+    rig.put(STORE_FILE.trim_start_matches('/'), &[own, other].concat());
+    for path in ["big/a", "big/b", "beside", "mine", "big/roms/a"] {
         rig.put(path, "old");
     }
     rig.serve("/a.zip", &zip(&[("big/a", b"2"), ("beside", b"2")]));
@@ -96,11 +110,15 @@ fn a_run_too_large_to_list_owns_what_its_folders_hold() {
         UNPACK,
         DELETE_ARCHIVE,
         ("deleteFile", &["file", "/big/b"][..]),
-        // Moved there, it is still the person's.
+        // Moved there by anyone, a file is still the person's.
+        ("deleteFile", &["file", "/big/roms/a"]),
         ("move", &["old", "/mine", "new", "/big/mine"]),
         ("deleteFile", &["file", "/big/mine"]),
     ];
-    assert_eq!(asked(&rig, sample(&steps)), [lost(&["/beside"]), lost(&["/big/mine"])].concat());
+    assert_eq!(
+        asked(&rig, sample(&steps)),
+        [lost(&["/beside"]), lost(&["/big/roms/a"]), lost(&["/big/mine"])].concat()
+    );
 }
 
 #[test]
@@ -129,6 +147,27 @@ fn a_removed_folder_is_lost_only_with_others_files_inside() {
         wanted.extend(is_lost.then(|| Ask::Lost(listed(&["/s"]))));
         assert_eq!(asked(&rig, sample(&[("rmdir", &["directory", "/s"])])), wanted, "{test}");
     }
+}
+
+#[test]
+fn a_folder_that_cannot_be_read_is_asked_about() {
+    let mut asked_unread = 0;
+    for failing in 1..=6 {
+        let listings = Arc::new(AtomicUsize::new(usize::MAX / 2));
+        let count = listings.clone();
+        let at = move |op: Op<'_>| {
+            let is_next = matches!(op, Op::List("/s/deep")) && count.fetch_add(1, Ordering::Relaxed) + 1 == failing;
+            is_next.then_some(Act::Fail)
+        };
+        let rig = installed_at("update-unread", Box::new(at), &[("s/deep/one", b"1")]);
+        rig.put("s/deep/save", "mine");
+        listings.store(0, Ordering::Relaxed);
+        let (asked, _) = asked_until(&rig, sample(&[("rmdir", &["directory", "/s"])]));
+        let is_asked = asked.contains(&Ask::Lost(listed(&["/s"])));
+        assert!(is_asked || rig.root.join("s/deep/save").exists(), "{failing}: {asked:?}");
+        asked_unread += usize::from(is_asked);
+    }
+    assert!(asked_unread > 0);
 }
 
 #[test]

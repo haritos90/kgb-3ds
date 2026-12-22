@@ -31,8 +31,9 @@ impl Owned {
         }
         // This run may have moved it there.
         let before = placed.came_from(path);
+        let is_moved = || self.own.iter().chain(&self.others).any(|run| run.has_moved(&before));
         let is_own = self.own.iter().any(|run| run.lists(&before))
-            || (self.own.iter().any(|run| run.holds(&before)) && !self.own.iter().any(|run| run.has_moved(&before)));
+            || (self.own.iter().any(|run| run.holds(&before)) && !is_moved());
         is_own && !self.others.iter().any(|run| run.holds(&before))
     }
 }

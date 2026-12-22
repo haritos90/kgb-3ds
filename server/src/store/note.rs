@@ -281,51 +281,61 @@ impl Notes {
     pub fn add(&self, fs: &dyn Fs, state: &State, mut run: Installed) -> io::Result<()> {
         let _held = self.0.locked();
         let before = Self::load(fs, state)?;
+        let is_there = |path: &str| fs.stat(path).is_ok();
         let own = before.iter().filter(|old| old.is_of(&run.origin, &run.app));
         own.for_each(|old| run.placed.follow(&old.placed));
+        let mut runs = before.clone();
+        // A moved file is no app's, whatever store noted it.
+        runs.iter_mut().for_each(|old| old.placed.leave(&run.placed, &is_there));
         if !run.is_unfinished && run.placed.is_empty() {
-            return change(fs, &before, &run.origin, &run.app, |old, _| {
+            let runs = changed(runs, &run.origin, &run.app, &is_there, |old, _| {
                 if old.script == run.script && old.is_unfinished && old.placed.is_empty() {
                     old.placed = Placed::default();
                 }
             });
+            return save(fs, &before, &runs);
         }
-        let mut runs = merged(before.clone(), run, &|path| fs.stat(path).is_ok());
+        let mut runs = merged(runs, run, &is_there);
         if text(&runs).is_none() {
             runs[0].placed.unlist();
         }
-        if runs == before { Ok(()) } else { write(fs, &runs) }
+        save(fs, &before, &runs)
     }
 
     /// Drops what a removal took; what others hold is theirs.
     pub fn removed(&self, fs: &dyn Fs, state: &State, origin: &Origin, app: &str) -> io::Result<()> {
         let _held = self.0.locked();
-        change(fs, &Self::load(fs, state)?, origin, app, |run, others| {
+        let before = Self::load(fs, state)?;
+        let runs = changed(before.clone(), origin, app, &|path| fs.stat(path).is_ok(), |run, others| {
             others.iter().for_each(|other| run.placed.give_up(other));
             if run.placed.is_empty() && run.placed.folders.is_empty() {
                 run.placed.moves.clear();
             }
-        })
+        });
+        save(fs, &before, &runs)
     }
 }
 
 /// Prunes the runs of an app, then `change`s them.
-fn change(
-    fs: &dyn Fs,
-    before: &[Installed],
+fn changed(
+    mut runs: Vec<Installed>,
     origin: &Origin,
     app: &str,
+    is_there: &dyn Fn(&str) -> bool,
     change: impl Fn(&mut Installed, &[Placed]),
-) -> io::Result<()> {
-    let others: Vec<Placed> =
-        before.iter().filter(|run| !run.is_of(origin, app)).map(|run| run.placed.clone()).collect();
-    let mut runs = before.to_vec();
+) -> Vec<Installed> {
+    let others: Vec<Placed> = runs.iter().filter(|run| !run.is_of(origin, app)).map(|run| run.placed.clone()).collect();
     for run in runs.iter_mut().filter(|run| run.is_of(origin, app)) {
-        run.placed.prune(&|path| fs.stat(path).is_ok());
+        run.placed.prune(is_there);
         change(run, &others);
     }
     runs.retain(|run| !run.is_of(origin, app) || !run.is_void());
-    if runs == before { Ok(()) } else { write(fs, &runs) }
+    runs
+}
+
+/// Writes `runs` unless they are what stands there.
+fn save(fs: &dyn Fs, before: &[Installed], runs: &[Installed]) -> io::Result<()> {
+    if runs == before { Ok(()) } else { write(fs, runs) }
 }
 
 #[cfg(all(test, not(target_os = "horizon")))]

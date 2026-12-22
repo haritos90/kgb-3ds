@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::state::Reach;
+use crate::store::note::Noted;
 
 #[test]
 fn a_file_the_script_only_moved_is_told_and_never_removed() {
@@ -20,7 +21,7 @@ fn a_file_the_script_only_moved_is_told_and_never_removed() {
     rig.run(&[DOWNLOAD, file]).unwrap();
     let told = removal(&rig);
     assert_eq!(leaving(&told), [("/3ds/Sample/a.3dsx", false)]);
-    assert!(told.moved.contains(&moved("/other/a.sfc", "/3ds/Sample/a.sfc")), "{told:?}");
+    assert_eq!(told.moved, [moved("/other/a.sfc", "/3ds/Sample/a.sfc"), moved("/roms", "/other")]);
     rig.store.remove(&told, Reach::Anywhere, false);
     assert_eq!(rig.card(), ["3ds/Sample/a.sfc=my game", "other/"]);
 }
@@ -34,6 +35,40 @@ fn an_apps_own_file_stays_its_own_wherever_it_moves() {
     let told = removal(&rig);
     assert_eq!((leaving(&told), told.moved.len()), (vec![("/b.3dsx", false)], 0));
     assert_eq!(rig.store.noted().unwrap().unfinished, []);
+    // So does a folder it made, with what is inside.
+    rig.serve("/a.zip", &zip(&[("s/one", b"1")]));
+    let unpack = ("extractFile", &["file", "/a.zip", "input", "", "output", "/"][..]);
+    rig.run(&[ARCHIVE, unpack, DELETE_ARCHIVE]).unwrap();
+    rig.run(&[("move", &["old", "/s", "new", "/t"])]).unwrap();
+    let told = removal(&rig);
+    assert_eq!((leaving(&told), told.moved.len()), (vec![("/b.3dsx", false), ("/t/one", false)], 0));
+}
+
+#[test]
+fn a_move_that_fails_leaves_a_noted_path_to_its_app() {
+    let rig = rig_at("moved-failed", once(Act::Fail, |op| matches!(op, Op::Rename("/roms/a", _))));
+    rig.put("roms/a", "mine");
+    rig.serve("/a.3dsx", b"program");
+    rig.end(&rig.start(order("Other", "other", &[DOWNLOAD]))).unwrap();
+    let onto = ("move", &["old", "/roms/a", "new", "%3DSX%/Sample/a.3dsx"][..]);
+    assert_eq!(rig.failure(&[onto]), Failure::AccessDenied);
+    let noted = rig.store.noted().unwrap();
+    let told = Removal::noted(rig.fs.as_ref(), rig.system.as_ref(), &noted, &Origin::Table, "Other").unwrap();
+    assert_eq!(
+        (leaving(&told), rig.card()),
+        (vec![("/3ds/Sample/a.3dsx", false)], vec!["3ds/Sample/a.3dsx=program".into(), "roms/a=mine".into()])
+    );
+}
+
+#[test]
+fn a_moved_path_the_note_misspells_is_not_told() {
+    let rig = rig("moved-misspelled");
+    rig.put("b", "mine");
+    for (from, to, told) in [("/a", "/b", 1), ("/c/../a", "/b", 0), ("/a", "/c/../b", 0)] {
+        let note = format!("run\t\tSample\tSample.zip\tv1.0\t2026-05-01\t7\n>\t{from}\t{to}\n");
+        rig.put(STORE_FILE.trim_start_matches('/'), &note);
+        assert_eq!(removal(&rig).moved.len(), told, "{from} {to}");
+    }
 }
 
 #[test]
@@ -45,4 +80,49 @@ fn a_moved_file_put_back_is_not_told() {
     assert_eq!(removal(&rig).moved, [moved("/roms/a", "/b")]);
     std::fs::rename(rig.root.join("b"), rig.root.join("roms/a")).unwrap();
     assert_eq!(removal(&rig).moved, []);
+}
+
+#[test]
+fn nothing_stays_noted_of_a_removed_app() {
+    let rig = rig("moved-removed");
+    rig.put("roms/a", "mine");
+    rig.serve("/a.3dsx", b"program");
+    rig.run(&[DOWNLOAD, ("move", &["old", "/roms/a", "new", "/b"])]).unwrap();
+    rig.store.remove(&removal(&rig), Reach::Anywhere, false);
+    assert_eq!((rig.card(), rig.store.noted().unwrap()), (vec!["b=mine".into(), "roms/".into()], Noted::default()));
+}
+
+#[test]
+fn a_file_moved_onto_a_noted_path_is_no_apps() {
+    let delete = ("deleteFile", &["file", "%3DSX%/Sample/a.3dsx"][..]);
+    let put = ("move", &["old", "/roms/a", "new", "%3DSX%/Sample/a.3dsx"][..]);
+    let store = || Origin::Added("https://example.org/store".into());
+    // By this script, another, another app, another store, the run.
+    let earlier = [
+        Some((Origin::Table, "Sample", "Sample.zip")),
+        Some((Origin::Table, "Sample", "other")),
+        Some((Origin::Table, "Other", "other")),
+        Some((store(), "Sample", "Sample.zip")),
+        None,
+    ];
+    for (at, noted) in earlier.into_iter().enumerate() {
+        let rig = rig(&format!("moved-onto-{at}"));
+        rig.put("roms/a", "mine");
+        rig.serve("/a.3dsx", b"program");
+        let steps = match noted.clone() {
+            Some((origin, app, script)) => {
+                rig.end(&rig.start(Order { origin, ..order(app, script, &[DOWNLOAD]) })).unwrap();
+                vec![delete, put]
+            }
+            None => vec![DOWNLOAD, delete, put],
+        };
+        rig.run(&steps).unwrap();
+        for (origin, app) in [(Origin::Table, "Sample"), (Origin::Table, "Other"), (store(), "Sample")] {
+            let noted = rig.store.noted().unwrap();
+            let told = Removal::noted(rig.fs.as_ref(), rig.system.as_ref(), &noted, &origin, app).unwrap();
+            assert_eq!(leaving(&told), [], "{noted:?}");
+            rig.store.remove(&told, Reach::Anywhere, false);
+        }
+        assert!(rig.card().contains(&"3ds/Sample/a.3dsx=mine".into()), "{noted:?}: {:?}", rig.card());
+    }
 }
