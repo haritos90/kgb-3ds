@@ -1,10 +1,11 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::card::{create_empty, dirs, spare_path};
 use crate::config::{Settings, UndoSpace};
 use crate::failure::Failure;
-use crate::files::tripwire::{Act, Moment, Op, Snag, Tripwire};
+use crate::files::tripwire::{Act, Moment, Op, Snag, Tripwire, power_lost_at};
 use crate::files::{Job, begin, move_across, run_as};
 use crate::host::HostFs;
 use crate::platform::Fs;
@@ -105,6 +106,77 @@ fn a_replace_keeps_each_old_item_for_undo() {
     assert_eq!(undo_of_last(&state), Some(kept[1].id));
     undo::restore(&fs, &state, kept[0].id).unwrap();
     assert_eq!(read(&root, "dest/save.sav"), "old", "the old comes back on its name");
+}
+
+/// The names in `folder`, sorted.
+fn names(root: &Path, folder: &str) -> Vec<String> {
+    let list = std::fs::read_dir(root.join(folder)).unwrap();
+    let mut names: Vec<String> = list.map(|entry| entry.unwrap().file_name().into_string().unwrap()).collect();
+    names.sort();
+    names
+}
+
+#[test]
+fn a_copy_cut_short_stands_under_no_final_name_and_the_next_one_lands() {
+    for (source, cut_at, spare, whole) in [
+        ("/save.sav", "save.sav", ".save.sav.kgb-copy", "into/save.sav"),
+        ("/game", "data.bin", ".game.kgb-copy", "into/game/data.bin"),
+    ] {
+        let (root, inner, state) = card("cut-copy");
+        std::fs::create_dir(root.join("into")).unwrap();
+        let expected = std::fs::read(root.join(whole.trim_start_matches("into/"))).unwrap();
+        let fs = Snag { inner, state: state.clone(), at: power_lost_at(cut_at) };
+        paste(&fs, &state, Job::Copy, &[source], "/into", OnClash::Fail);
+        assert_eq!(names(&root, "into"), [spare], "{source}");
+        // Its room is free before the next copy is weighed.
+        let leftover = root.join("into").join(spare);
+        let at: Moment = Box::new(move |op| (op == Op::Space && leftover.exists()).then_some(Act::Fail));
+        let fs = Snag { inner: fs.inner, state: state.clone(), at };
+        let line = paste(&fs, &state, Job::Copy, &[source], "/into", OnClash::Fail);
+        assert!(!line.contains("not copied"), "{line}");
+        assert_eq!(names(&root, "into"), [source.trim_start_matches('/')]);
+        assert_eq!(std::fs::read(root.join(whole)).unwrap(), expected);
+    }
+}
+
+#[test]
+fn a_stopped_folder_copy_keeps_its_whole_files_under_its_name() {
+    let (root, inner, state) = card("stopped-folder");
+    std::fs::write(root.join("game/more.bin"), b"more new").unwrap();
+    std::fs::create_dir(root.join("into")).unwrap();
+    let made = AtomicUsize::new(0);
+    let is_second = move |op: Op| matches!(op, Op::Create(_)) && made.fetch_add(1, Ordering::Relaxed) == 1;
+    let fs = Snag { inner, state: state.clone(), at: Box::new(move |op| is_second(op).then_some(Act::Cancel)) };
+    let line = paste(&fs, &state, Job::Copy, &["/game"], "/into", OnClash::Fail);
+    assert!(line.ends_with(": cancelled, 1 files kept"), "{line}");
+    assert_eq!((names(&root, "into"), names(&root, "into/game").len()), (vec!["game".into()], 1));
+}
+
+#[test]
+fn a_move_between_storages_cut_short_keeps_the_source_and_a_spare() {
+    let (root, inner, state) = card("cut-move");
+    std::fs::create_dir(root.join("into")).unwrap();
+    let fs = Snag { inner, state, at: power_lost_at("data.bin") };
+    move_across(&fs, "/game", "/into/game", None).unwrap_err();
+    assert_eq!(
+        (names(&root, "into"), read(&root, "game/data.bin")),
+        (vec![".game.kgb-copy".into()], "new data".into())
+    );
+    move_across(&fs.inner, "/game", "/into/game", None).unwrap();
+    assert_eq!((names(&root, "into"), read(&root, "into/game/data.bin")), (vec!["game".into()], "new data".into()));
+    assert!(!root.join("game").exists());
+}
+
+#[test]
+fn a_replace_clears_the_spare_a_cut_one_left() {
+    let (root, fs, state) = card("stale-spare");
+    std::fs::create_dir(root.join("dest/.game.kgb-copy")).unwrap();
+    std::fs::write(root.join("dest/.game.kgb-copy/stale.bin"), b"stale").unwrap();
+    assert_eq!(paste(&fs, &state, Job::Copy, &["/game"], "/dest", OnClash::Replace), "COPY game 8B: 1 replaced");
+    assert_eq!(
+        (names(&root, "dest"), names(&root, "dest/game")),
+        (vec!["game".into(), "save.sav".into()], vec!["data.bin".into()])
+    );
 }
 
 #[test]

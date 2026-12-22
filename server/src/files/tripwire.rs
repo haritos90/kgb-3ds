@@ -2,6 +2,7 @@
 
 use std::io;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::card;
 use crate::host::HostFs;
@@ -78,6 +79,8 @@ pub(crate) enum Act {
     Gone,
     /// The operation goes on, then its file loses its bytes.
     Empty,
+    /// A new file stands at full size, unwritten; then refused.
+    Cut,
 }
 
 /// What a snag does at each operation, if anything.
@@ -88,6 +91,19 @@ pub(crate) struct Snag {
     pub inner: HostFs,
     pub state: Arc<State>,
     pub at: Moment,
+}
+
+/// The power goes as `name` is written; nothing works after.
+pub(crate) fn power_lost_at(name: &'static str) -> Moment {
+    let is_off = AtomicBool::new(false);
+    Box::new(move |op| {
+        if is_off.load(Ordering::Relaxed) {
+            return Some(Act::Fail);
+        }
+        let is_cut = matches!(op, Op::Create(path) if paths::name(path).contains(name));
+        is_off.store(is_cut, Ordering::Relaxed);
+        is_cut.then_some(Act::Cut)
+    })
 }
 
 impl Snag {
@@ -123,8 +139,14 @@ impl Fs for Snag {
         Ok(opened)
     }
     fn create(&self, path: &str, size: Option<u64>) -> io::Result<Box<dyn FileWrite>> {
-        self.catch(Op::Create(path), path)?;
-        self.inner.create(path, size)
+        let act = self.catch(Op::Create(path), path)?;
+        let mut made = self.inner.create(path, size)?;
+        if act == Some(Act::Cut) {
+            made.write(&vec![0; size.unwrap_or_default() as usize])?;
+            made.finish()?;
+            return Err(io::ErrorKind::BrokenPipe.into());
+        }
+        Ok(made)
     }
     fn append(&self, path: &str, size: Option<u64>) -> io::Result<Box<dyn FileWrite>> {
         self.inner.append(path, size)

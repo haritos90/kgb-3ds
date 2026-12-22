@@ -32,7 +32,7 @@ pub(crate) const FREE_RESERVE_BYTES: u64 = 4 << 20;
 
 pub use self::asides::sweep as sweep_asides;
 pub use self::copying::crosses;
-pub(crate) use self::copying::{Ends, copy, copy_contents, copy_over, move_across};
+pub(crate) use self::copying::{Ends, clear_spare, copy, copy_contents, copy_over, move_across};
 pub use self::details::{
     Ask, Detail, DetailRead, Details, Recent, Wanted, read as read_details,
     read_cancellable as read_details_cancellable,
@@ -286,7 +286,7 @@ fn log_refused<'a>(state: &State, job: Job, sources: impl IntoIterator<Item = &'
 /// Weighs what `job` places; logs what keeps it from starting.
 fn plan(
     fs: &dyn Fs,
-    state: &State,
+    state: &Arc<State>,
     job: Job,
     sources: &[&String],
     target: &str,
@@ -294,8 +294,14 @@ fn plan(
     what: &Subject,
 ) -> Result<Measure, Fault> {
     // Only a move across storages copies.
-    let copied = sources.iter().copied().filter(|source| job == Job::Copy || crosses(source, target));
-    let weight = weigh_all(fs, state, copied, transfer);
+    let copied = || sources.iter().copied().filter(|source| job == Job::Copy || crosses(source, target));
+    // Copies cut short must not take the room.
+    for source in copied() {
+        let to = placing::destination(source, target);
+        // A failure stops that item in its turn.
+        hold(state, &to).and_then(|_held| clear_spare(fs, &to)).ok();
+    }
+    let weight = weigh_all(fs, state, copied(), transfer);
     // Copying counts bytes; renames count items.
     let counts_items = job == Job::Move && weight.bytes == 0;
     let total = if counts_items { sources.len() as u64 } else { weight.bytes };

@@ -30,9 +30,15 @@ impl<'a> Ends<'a> {
     }
 }
 
+/// Removes what a copy cut short left beside `to`.
+pub(crate) fn clear_spare(fs: &dyn Fs, to: &str) -> io::Result<()> {
+    let spare = card::spare_path(to);
+    if card::metadata(fs, &spare)?.is_some() { card::remove_tree(fs, &spare) } else { Ok(()) }
+}
+
 /// Copies a file or folder; `transfer` counts and cancels.
 pub(crate) fn copy(fs: &dyn Fs, from: &str, to: &str, transfer: Option<&Transfer>) -> io::Result<()> {
-    copy_counted(Ends::within(fs), from, to, transfer, &mut 0)
+    copy_source(fs, from, to, transfer, &mut 0)
 }
 
 /// What folder `from` holds, copied into the folder `to`.
@@ -98,13 +104,16 @@ fn pour(from: &mut dyn FileRead, to: &mut dyn FileWrite, size: u64, transfer: Op
     Ok(())
 }
 
-/// Copies, then removes the source; a stopped copy is undone.
+/// Copies, then removes the source; a stopped copy leaves nothing.
 pub(crate) fn move_across(fs: &dyn Fs, from: &str, to: &str, transfer: Option<&Transfer>) -> io::Result<()> {
     if card::metadata(fs, to)?.is_some() {
         return Err(card::exists_already());
     }
-    if let Err(error) = copy(fs, from, to, transfer) {
-        discard(fs, to);
+    clear_spare(fs, to)?;
+    let spare = card::spare_path(to);
+    let copied = copy_counted(Ends::within(fs), from, &spare, transfer, &mut 0);
+    if let Err(error) = copied.and_then(|()| fs.rename(&spare, to)) {
+        discard(fs, &spare);
         return Err(error);
     }
     // Whole now: the move ends, cancelled or not.
@@ -112,17 +121,29 @@ pub(crate) fn move_across(fs: &dyn Fs, from: &str, to: &str, transfer: Option<&T
 }
 
 /// A copy that kept no whole file leaves nothing.
-pub(super) fn copy_source(fs: &dyn Fs, from: &str, to: &str, transfer: &Transfer, files: &mut u64) -> io::Result<()> {
-    let before = *files;
-    let copied = copy_counted(Ends::within(fs), from, to, Some(transfer), files);
-    if copied.is_err() && *files == before {
-        discard(fs, to);
+pub(super) fn copy_source(
+    fs: &dyn Fs,
+    from: &str,
+    to: &str,
+    transfer: Option<&Transfer>,
+    files: &mut u64,
+) -> io::Result<()> {
+    clear_spare(fs, to)?;
+    let spare = card::spare_path(to);
+    let mut whole = 0;
+    let copied = copy_counted(Ends::within(fs), from, &spare, transfer, &mut whole);
+    if copied.is_err() && whole == 0 {
+        discard(fs, &spare);
+        return copied;
     }
+    fs.rename(&spare, to).inspect_err(|_| discard(fs, &spare))?;
+    *files += whole;
     copied
 }
 
 /// Copies `from` beside the taken `to`, then lands it there.
 pub(crate) fn copy_over(at: &Replacing, from: &str, to: &str, files: &mut u64) -> io::Result<()> {
+    clear_spare(at.fs, to)?;
     let spare = card::spare_path(to);
     let mut copied = 0;
     let landed = copy_counted(Ends::within(at.fs), from, &spare, Some(at.transfer), &mut copied)

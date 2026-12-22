@@ -40,7 +40,7 @@ enum Landing {
 }
 
 /// Where `from` goes in `target`, by its own name.
-fn destination(from: &str, target: &str) -> String {
+pub(super) fn destination(from: &str, target: &str) -> String {
     paths::join(target, paths::name(from))
 }
 
@@ -120,7 +120,7 @@ impl Placing<'_> {
     fn land(&mut self, from: &str, to: &str, is_folder: bool) -> io::Result<()> {
         let _held = self.hold(from, to)?;
         if self.job == Job::Copy {
-            return copy_source(self.fs, from, to, self.transfer, &mut self.placed.files);
+            return copy_source(self.fs, from, to, Some(self.transfer), &mut self.placed.files);
         }
         let renames = !crosses(from, self.target);
         if renames { self.fs.rename(from, to) } else { move_across(self.fs, from, to, Some(self.transfer)) }?;

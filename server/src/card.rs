@@ -66,7 +66,7 @@ pub mod dirs {
 pub enum Wrap {
     /// An old entry while its successor lands.
     Aside,
-    /// A copy until it replaces its target.
+    /// A copy until it is whole.
     Spare,
     /// Beside a file while its new contents are written.
     Part,
@@ -163,7 +163,7 @@ pub fn peeled(name: &str) -> impl Iterator<Item = String> + use<> {
     iter::successors(Some(name.to_string()), |name| peel(name))
 }
 
-/// Where a copy waits until it replaces `path`.
+/// Where a copy to `path` waits until it is whole.
 pub fn spare_path(path: &str) -> String {
     Wrap::Spare.around(path)
 }

@@ -218,6 +218,7 @@ fn place(
         Landing::Copy => {
             let weight = files::weigh_all(fs, &runtime.state, [&from.to_string()].into_iter(), transfer);
             transfer.set_total(weight.bytes);
+            files::clear_spare(fs, to)?;
             if undo::make_room(runtime.card.as_ref(), &runtime.state, weight.bytes)
                 .is_ok_and(|free| free < weight.bytes)
             {
