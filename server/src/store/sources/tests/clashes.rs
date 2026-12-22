@@ -38,7 +38,7 @@ fn opened(shop: &Shop, entry: &str) -> Opened {
     shop.serve(LINK, &store(5, &[entry]));
     let id = StoreId::of(LINK);
     if shop.added(LINK).is_err() {
-        shop.sources.remove(id).unwrap();
+        shop.remove(id).unwrap();
         shop.added(LINK).unwrap();
     }
     shop.sources.open(id, &shop.sources.catalogue(id).unwrap(), 0).unwrap()

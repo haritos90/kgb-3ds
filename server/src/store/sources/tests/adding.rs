@@ -148,7 +148,7 @@ fn eight_stores_are_kept_and_no_ninth() {
     next.work();
     assert_eq!(shop.last().1.unwrap().failure, Failure::StoresFull);
     assert_eq!((next.list().len(), shop.files().len()), (MOST_STORES, 16));
-    shop.sources.remove(ids[0]).unwrap();
+    shop.remove(ids[0]).unwrap();
     assert!(shop.added(&link(8)).is_ok());
 }
 
@@ -158,19 +158,19 @@ fn a_removed_store_leaves_no_file() {
     let other = "https://store.example.org/other.unistore";
     shop.serve(other, &store(2, &[&entry("Stone")]));
     let kept = shop.added(other).unwrap();
-    shop.sources.remove(id).unwrap();
+    shop.remove(id).unwrap();
     assert_eq!(shop.files(), [format!("{kept}.index"), format!("{kept}.unistore")]);
     assert_eq!(shop.restarted().load().unwrap().iter().map(|source| source.id).collect::<Vec<_>>(), [kept]);
     assert_eq!(shop.sources.catalogue(id).unwrap_err().failure, Failure::FileChanged);
     assert_eq!(shop.sources.refresh(id, Reach::Anywhere).unwrap_err().failure, Failure::FileChanged);
-    shop.sources.remove(id).unwrap();
+    shop.remove(id).unwrap();
 }
 
 #[test]
 fn a_store_removed_while_it_waits_is_not_fetched() {
     let (shop, id) = stocked("remove-waiting", &[]);
     shop.sources.refresh(id, Reach::Anywhere).unwrap();
-    shop.sources.remove(id).unwrap();
+    shop.remove(id).unwrap();
     let asked = shop.asked().len();
     shop.sources.work();
     assert_eq!((shop.asked().len(), shop.last().1), (asked, Some(Fault::cancelled())));
@@ -180,14 +180,14 @@ fn a_store_removed_while_it_waits_is_not_fetched() {
 #[test]
 fn a_store_removed_while_it_is_fetched_stays_away() {
     // Removed as its new file is about to land.
-    type Slot = Mutex<Option<(Arc<Sources>, StoreId)>>;
+    type Slot = Mutex<Option<(Arc<Sources>, Store, StoreId)>>;
     let slot = Arc::<Slot>::default();
     let inner = slot.clone();
     let at: Moment = Box::new(move |op| {
         let Op::Stat(path) = op else { return None };
         let held = inner.locked().take_if(|_| path.ends_with("/stores"));
-        if let Some((sources, id)) = held {
-            sources.remove(id).unwrap();
+        if let Some((sources, store, id)) = held {
+            sources.remove(id, &store).unwrap();
         }
         None
     });
@@ -195,7 +195,8 @@ fn a_store_removed_while_it_is_fetched_stays_away() {
     let id = shop.stock(&[&entry("Paper")]);
     shop.serve(INFO, &own_lines(6));
     shop.serve(LINK, &store(6, &[&entry("Stone")]));
-    *slot.locked() = Some((shop.sources.clone(), id));
+    let store = Store::new(shop.rig.installer.clone(), shop.rig.fs.clone(), shop.rig.state.clone());
+    *slot.locked() = Some((shop.sources.clone(), store, id));
     shop.sources.refresh(id, Reach::Anywhere).unwrap();
     // The folder is stood for again as the body arrives.
     shop.sources.work();
@@ -209,7 +210,7 @@ fn a_store_removed_while_it_waits_is_never_asked() {
     let shop = shop("remove-new");
     shop.serve(LINK, &store(5, &[&entry("Paper")]));
     let id = shop.sources.add(LINK, Reach::Anywhere).unwrap();
-    shop.sources.remove(id).unwrap();
+    shop.remove(id).unwrap();
     shop.sources.work();
     assert_eq!((shop.last(), shop.asked().len()), ((Kind::Download, Some(Fault::cancelled())), 0));
     assert!(shop.files().is_empty() && shop.sources.list().is_empty());
@@ -223,7 +224,7 @@ fn a_store_cancelled_while_it_waits_can_be_added_again() {
     // Those cancelled take no place among the eight.
     for at in (0..MOST_STORES).chain([0]) {
         let id = shop.sources.add(&link(at), Reach::Anywhere).unwrap();
-        shop.sources.remove(id).unwrap();
+        shop.remove(id).unwrap();
     }
     let id = shop.sources.add(&link(0), Reach::Anywhere).unwrap();
     assert_eq!(refusal(&shop, &link(0)), Failure::StoreListed);
@@ -336,9 +337,7 @@ fn a_list_that_cannot_be_read_is_not_written_over() {
     shop.rig.put("3ds/kgb/stores-v1", "kept");
     shop.rig.put("3ds/kgb/stores/0123456789abcdef.unistore", "kept");
     shop.serve(LINK, &store(5, &[]));
-    assert!(
-        shop.added(LINK).is_err() && shop.sources.load().is_err() && shop.sources.remove(StoreId::of(LINK)).is_err()
-    );
+    assert!(shop.added(LINK).is_err() && shop.sources.load().is_err() && shop.remove(StoreId::of(LINK)).is_err());
     assert_eq!((shop.read(STORES_FILE), shop.files().len()), (b"kept".to_vec(), 1));
 }
 

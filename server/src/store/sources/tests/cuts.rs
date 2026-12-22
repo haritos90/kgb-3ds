@@ -86,7 +86,7 @@ fn a_power_cut_while_a_store_is_added_or_removed_loses_no_other() {
     let kept = cuts.shop.stock(&[&entry("Paper")]);
     cuts.shop.serve(OTHER, &store(1, &[&entry("Stone")]));
     cuts.survive(&[kept], |shop| shop.added(OTHER));
-    cuts.survive(&[kept], |shop| shop.sources.remove(StoreId::of(OTHER)));
+    cuts.survive(&[kept], |shop| shop.remove(StoreId::of(OTHER)));
 }
 
 #[test]

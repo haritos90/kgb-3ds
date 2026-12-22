@@ -25,7 +25,7 @@ impl Opened {
     }
 
     /// What installs its script at `at`, noted under the store.
-    pub fn order(&self, at: usize) -> Result<Order> {
+    pub(super) fn order(&self, at: usize) -> Result<Order> {
         let (release, script) = (&self.app.release, self.script(at)?);
         Ok(Order {
             origin: self.store.origin(),

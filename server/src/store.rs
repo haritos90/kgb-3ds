@@ -32,8 +32,8 @@ use crate::lock::LockExt;
 use crate::platform::Fs;
 use crate::state::{Note, Reach, State};
 use crate::storage::STORE_FILE;
-use follow::{Ending, Follow};
-use note::{Noted, Notes};
+use follow::{Ending, Follow, Phase};
+use note::{Noted, Notes, Origin};
 use removal::Removal;
 pub use run::Order;
 use run::Run;
@@ -73,6 +73,13 @@ impl Store {
     /// Runs under way, and those ended since the last.
     pub fn runs(&self) -> Vec<Arc<Follow>> {
         self.runs.locked().clone()
+    }
+
+    /// Stops what waits of `origin`'s; what runs goes on.
+    pub fn cancel_waiting(&self, origin: &Origin) {
+        let runs = self.runs();
+        let waiting = runs.iter().filter(|run| run.origin == *origin && run.look().phase == Phase::Waiting);
+        waiting.for_each(|run| run.cancel());
     }
 
     /// Every run noted; reads the card.

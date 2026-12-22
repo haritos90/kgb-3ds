@@ -3,7 +3,7 @@
 use super::*;
 use crate::archive::members::tests::zip;
 use crate::store::removal::Removal;
-use crate::store::tests::order;
+use crate::store::tests::{answer, order, question};
 
 const ARCHIVE: &str = "https://files.example.org/a.zip";
 
@@ -17,8 +17,8 @@ fn publish(shop: &Shop, members: &[(&str, &[u8])]) {
 /// Installs the first script of the app in `row`.
 fn install(shop: &Shop, id: StoreId, row: usize) -> Result<()> {
     let catalogue = shop.sources.catalogue(id).unwrap();
-    let order = shop.sources.open(id, &catalogue, row).unwrap().order(0)?;
-    let follow = shop.rig.start(order);
+    let opened = shop.sources.open(id, &catalogue, row).unwrap();
+    let follow = shop.sources.install(&shop.rig.store, &opened, 0)?;
     shop.rig.end(&follow)
 }
 
@@ -41,9 +41,48 @@ fn an_app_installs_is_noted_and_is_removed() {
     assert_eq!((&run.origin, run.app.as_str()), (&id.origin(), "Paper"));
     assert_eq!((run.script.as_str(), run.version.as_str(), run.released.as_str()), ("Paper.zip", "v1.0", "2026-05-01"));
     // The store goes, the note of its app stays.
-    shop.sources.remove(id).unwrap();
+    shop.remove(id).unwrap();
     assert_eq!(remove(&shop, &id.origin(), "Paper"), ["/skins/more/paper.txt", "/skins/paper.png"]);
     assert_eq!((shop.rig.card(), shop.noted()), (Vec::<String>::new(), Vec::new()));
+}
+
+#[test]
+fn a_removed_stores_waiting_scripts_never_run() {
+    let (shop, id) = stocked("removed-queue", &[&entry("Paper")]);
+    let other = "https://store.example.org/other.unistore";
+    shop.serve(other, &store(1, &[&entry("Paper").replace("/skins/", "/other/")]));
+    let second = shop.added(other).unwrap();
+    publish(&shop, &[("paper.png", b"1")]);
+    let open = |id: StoreId| shop.sources.open(id, &shop.sources.catalogue(id).unwrap(), 0).unwrap();
+    let (gone, stays) = (open(id), open(second));
+    let install = |opened: &Opened| shop.sources.install(&shop.rig.store, opened, 0);
+    let ask: [(&str, &[&str]); 1] = [("promptMessage", &["message", "Go on?", "count", "0"])];
+    let first = shop.rig.start(order("First", "a", &ask));
+    question(&first);
+    let waiting = [install(&gone).unwrap(), install(&stays).unwrap()];
+    shop.remove(id).unwrap();
+    // A page left open orders nothing more, and queues nothing.
+    assert_eq!(install(&gone).err().unwrap().failure, Failure::FileChanged);
+    assert_eq!(shop.rig.store.runs().len(), 3);
+    answer(&first, true);
+    shop.rig.end(&first).unwrap();
+    assert_eq!(shop.rig.end(&waiting[0]), Err(Fault::cancelled()));
+    shop.rig.end(&waiting[1]).unwrap();
+    assert_eq!(shop.rig.card(), ["other/paper.png=1"]);
+}
+
+#[test]
+fn a_script_under_way_outlives_its_store() {
+    let ask = r#"{"info":{"title":"Asks"},"a":[{"type":"promptMessage","message":"Go on?","count":0},
+        {"type":"mkdir","directory":"/made"}]}"#;
+    let (shop, id) = stocked("removed-running", &[ask]);
+    let opened = shop.sources.open(id, &shop.sources.catalogue(id).unwrap(), 0).unwrap();
+    let follow = shop.sources.install(&shop.rig.store, &opened, 0).unwrap();
+    question(&follow);
+    shop.remove(id).unwrap();
+    answer(&follow, true);
+    shop.rig.end(&follow).unwrap();
+    assert_eq!(shop.rig.card(), ["made/"]);
 }
 
 #[test]
@@ -117,7 +156,7 @@ fn a_run_shows_the_name_its_store_gives() {
     let (shop, id) = stocked("shown-name", &[&entry("Paper")]);
     publish(&shop, &[("paper.png", b"1")]);
     let opened = shop.sources.open(id, &shop.sources.catalogue(id).unwrap(), 0).unwrap();
-    let follow = shop.rig.start(opened.order(0).unwrap());
+    let follow = shop.sources.install(&shop.rig.store, &opened, 0).unwrap();
     shop.rig.end(&follow).unwrap();
     assert_eq!((&follow.origin, follow.app.as_str()), (&id.origin(), "Paper"));
     let name = |row: Finished| if let Finished::Install(row) = row { Some(row.name) } else { None };

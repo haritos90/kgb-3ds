@@ -70,6 +70,10 @@ impl Shop {
         }
     }
 
+    fn remove(&self, id: StoreId) -> Result<()> {
+        self.sources.remove(id, &self.rig.store)
+    }
+
     /// Checks a store and runs it to its end.
     fn refreshed(&self, id: StoreId) -> Result<()> {
         assert!(self.sources.refresh(id, Reach::Anywhere)?);

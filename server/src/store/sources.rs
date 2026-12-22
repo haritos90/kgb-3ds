@@ -12,6 +12,8 @@ use std::collections::VecDeque;
 use std::io;
 use std::sync::{Arc, Mutex};
 
+use super::Store;
+use super::follow::Follow;
 use super::unistore::{self, App, Catalogue, MOST_ENTRY_BYTES, index};
 use crate::card;
 use crate::failure::{Failure, Fault, Result};
@@ -105,13 +107,14 @@ impl Sources {
         Ok(())
     }
 
-    /// Takes a store off, with its files; its apps stay.
-    pub fn remove(&self, id: StoreId) -> Result<()> {
+    /// Takes a store off, with its files and waiting installs.
+    pub fn remove(&self, id: StoreId, store: &Store) -> Result<()> {
         self.forget(id);
         let _held = self.card.locked();
         let mut sources = self.loaded()?.to_vec();
         sources.retain(|source| source.id != id);
         self.keep(sources)?;
+        store.cancel_waiting(&id.origin());
         self.discard(id);
         Ok(())
     }
@@ -168,6 +171,22 @@ impl Sources {
         let entry = Reader { file: fs.open(&path)?, offset: mark.at, remaining: mark.length.into() };
         let app = App::read(entry, &id.origin())?;
         if app.release.name == release.name { Ok(Opened { store: id, app }) } else { Err(changed()) }
+    }
+
+    /// Queues an opened app's script while its store is listed.
+    pub fn install(&self, store: &Store, opened: &Opened, at: usize) -> Result<Arc<Follow>> {
+        let is_listed = || self.list().iter().any(|source| source.id == opened.store);
+        let order = opened.order(at)?;
+        if !is_listed() {
+            return Err(changed());
+        }
+        let follow = store.install(order)?;
+        if is_listed() {
+            return Ok(follow);
+        }
+        // Removed in between, too early to be found waiting.
+        follow.cancel();
+        Err(changed())
     }
 
     /// Logs a failure to write the list.
