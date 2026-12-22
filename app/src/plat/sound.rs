@@ -2,6 +2,7 @@
 
 use std::ffi::c_int;
 use std::io;
+use std::mem::ManuallyDrop;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
@@ -54,7 +55,7 @@ impl Sound {
     pub fn open() -> io::Result<Sound> {
         let mut ndsp = Ndsp::new().map_err(from_ctru)?;
         ndsp.set_output_mode(OutputMode::Stereo);
-        let _linear = linear::hold();
+        let _linear = linear::hold().ok_or_else(|| Failure::Closing.io(io::ErrorKind::Other))?;
         let mut waves = Vec::with_capacity(BLOCKS);
         for _ in 0..BLOCKS {
             let mut buffer = Vec::new_in(LinearAllocator);
@@ -259,8 +260,13 @@ impl Drop for Sound {
             }
         }
         self.wait_retired();
-        let _linear = linear::hold();
-        self.waves.clear();
+        let waves = std::mem::take(&mut self.waves);
+        if let Some(_linear) = linear::hold() {
+            drop(waves);
+        } else {
+            // Left behind, so that the service still closes.
+            let _left = ManuallyDrop::new(waves);
+        }
     }
 }
 
