@@ -92,7 +92,8 @@ impl<R: Read> Input<R> {
             match self.source.read(&mut self.chunk) {
                 Ok(0) => break,
                 Ok(count) => self.end = count.min(self.chunk.len()),
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                // A cancel is interrupted too, and carries its cause.
+                Err(error) if error.kind() == io::ErrorKind::Interrupted && error.get_ref().is_none() => {}
                 Err(error) => return Err(Error::Source(error)),
             }
         }

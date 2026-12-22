@@ -368,6 +368,19 @@ fn a_cancel_stops_a_download_that_stands_still() {
 }
 
 #[test]
+fn a_cancel_stops_a_release_lookup_midway() {
+    let rig = rig("cancel-lookup");
+    let answer = "https://api.github.com/repos/sample/app/releases/latest";
+    let bytes = format!("{{\"body\":\"{}\"}}", "x".repeat(50_000)).into_bytes();
+    rig.system.sites.serve(answer, Site::Paused { bytes, at: 20_000, go: Arc::default() });
+    let step = ("downloadRelease", &["repo", "sample/app", "file", "a.3dsx", "output", "/a.3dsx"][..]);
+    let follow = rig.start(order("Sample", "a", &[step]));
+    wait("the question to GitHub", || !rig.system.sites.asked().is_empty());
+    follow.cancel();
+    assert_eq!(rig.end(&follow), Err(Fault::cancelled()));
+}
+
+#[test]
 fn a_cancel_while_files_land_waits_for_the_step() {
     let rig = rig_at("cancel-lands", once(Act::Cancel, |op| matches!(op, Op::Rename(_, "/s/one"))));
     rig.serve("/a.zip", &zip(&[("s/one", b"1"), ("s/two", b"2")]));

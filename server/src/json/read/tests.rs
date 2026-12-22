@@ -1,4 +1,5 @@
 use super::*;
+use crate::failure::Failure;
 
 const LIMITS: Limits = Limits { depth: 8, text: 64, long: LongText::Cut };
 
@@ -312,4 +313,16 @@ fn an_interrupted_read_is_asked_again() {
         }
     }
     assert_eq!(all_of(Interrupted(0), LIMITS).unwrap(), ["1"]);
+}
+
+#[test]
+fn a_cancelled_read_ends_with_its_cause() {
+    struct Cancelled;
+    impl Read for Cancelled {
+        fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+            Err(Failure::Cancelled.io(io::ErrorKind::Interrupted))
+        }
+    }
+    let failed = all_of(Cancelled, LIMITS);
+    assert!(matches!(failed, Err(Error::Source(error)) if Failure::carried(&error) == Some(Failure::Cancelled)));
 }
