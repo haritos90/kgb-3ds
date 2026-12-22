@@ -118,7 +118,12 @@ const ALLOWED: [Allowed; 37] = [
     allow(&["home-*"], Screen::Bottom, (31, 97, 4, 40), "device names"),
     allow(&["browse-ask-*"], Screen::Bottom, (24, 42, 10, 60), "file names in prompts"),
     allow(&["home-link-*"], Screen::Bottom, (24, 40, 10, 80), "links shown by their host's end"),
-    allow(&["titles-panel-icon-uninstall-long"], Screen::Bottom, (31, 60, 10, 64), "a long path keeps its end"),
+    allow(
+        &["titles-panel-icon-uninstall-long", "titles-panel-delete-listed-long"],
+        Screen::Bottom,
+        (24, 60, 17, 64),
+        "a long path keeps its end",
+    ),
     allow(&LONG, Screen::Bottom, (0, 0, BOTTOM.0, BOTTOM.1), "values far wider than the app makes"),
     allow(
         &["titles-list-search-long", "browse-search-long"],

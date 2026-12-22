@@ -65,6 +65,7 @@ mod title_more;
 mod title_pages;
 mod title_places;
 mod title_reading;
+mod title_remove;
 mod title_saves;
 mod title_table;
 mod title_types;

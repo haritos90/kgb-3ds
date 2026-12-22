@@ -10,7 +10,7 @@ use super::{
     motion, music, nand, notes, notice, page_pin, pager, paste, picking, picture, qr, reader, refusals, restart,
     retro_games, roms, save_storage, scan, search, settings, settings_top, setup, status_marks, store, sweep,
     system_bottom, system_old_top, system_top, tickets, title_describe, title_game_file, title_menus, title_more,
-    title_pages, title_reading, title_saves, title_table, titles, top, undo, with_status,
+    title_pages, title_reading, title_remove, title_saves, title_table, titles, top, undo, with_status,
 };
 
 type TopGroup = fn() -> Vec<(&'static str, TopScreen)>;
@@ -54,6 +54,7 @@ const TOP_GROUPS: &[TopGroup] = &[
     ds_launch::tops,
     retro_games::tops,
     title_describe::tops,
+    title_remove::tops,
     title_pages::tops,
     firms::tops,
     game_patching::tops,
@@ -106,6 +107,7 @@ const BOTTOM_GROUPS: &[BottomGroup] = &[
     ds_launch::bottoms,
     retro_games::bottoms,
     title_describe::bottoms,
+    title_remove::bottoms,
     title_pages::bottoms,
     title_saves::bottoms,
     firms::bottoms,
