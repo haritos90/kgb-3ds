@@ -5,7 +5,7 @@ use ui::Label;
 use ui::model::{Bottom, Key, Tab, Touch};
 
 use crate::language;
-use crate::nav::tests::{confirm, on, prompt};
+use crate::nav::tests::{answer, confirm, on, prompt};
 use crate::tests::{Bench, answered};
 use crate::whole::FsExt;
 
@@ -151,7 +151,7 @@ fn unused_tickets_are_listed_purchases_asked_apart_and_x_keeps_them() {
         (second.title, second.lines[0].text.clone()),
         (text(Label::PromptRemovePurchases), text(Label::PromptPurchasesNeeded))
     );
-    bench.press(Key::X);
+    answer(&mut bench, Key::X);
     bench.screens();
     let host = &bench.fake.host;
     assert_eq!((host.ticket_ids(GONE).unwrap(), host.ticket_ids(BOUGHT).unwrap()), (vec![], vec![6]));

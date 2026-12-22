@@ -18,8 +18,8 @@ use crate::language;
 use crate::nav::files::prompts::base;
 use crate::nav::files::{Ask, Frame, State};
 
-/// Drops the unsaved text in "Save changes?".
-pub const DISCARD: Key = Key::X;
+/// Drops the unsaved text; not a key that edits it.
+pub const DISCARD: Key = Key::Start;
 
 /// What follows a save or discard that ends editing.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

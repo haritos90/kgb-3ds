@@ -302,7 +302,7 @@ fn save_question(is_nand: bool) -> Prompt {
     let save = text(Label::ButtonSave);
     let mut question =
         prompt(&text(Label::PromptSaveChanges), NAME, &[(&line, tone)], Vec::new(), Some((Key::Y, &save)));
-    question.alternative = Some(Command::new(Key::X, text(Label::ButtonDiscard)));
+    question.alternative = Some(Command::new(Key::Start, text(Label::ButtonDiscard)));
     question.cancel = Command::new(Key::B, text(Label::ButtonKeepEditing));
     question.is_dangerous = is_nand;
     question

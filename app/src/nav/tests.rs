@@ -367,3 +367,13 @@ fn leaving_now_closes_before_it_cancels_the_work() {
         assert!(bench.app.state.is_closing(), "{leave:?}");
     }
 }
+
+#[test]
+fn a_second_action_waits_for_the_guard() {
+    use crate::nav::confirm::Ask;
+
+    let mut bench = on("guard-second", Tab::Home);
+    bench.nav.open(Ask::Hold { leave: server::state::Leave::Exit, jobs: Vec::new(), active: 0 });
+    bench.press(Key::X);
+    assert!(bench.nav.ask.is_some() && !bench.app.state.is_closing(), "left at once");
+}

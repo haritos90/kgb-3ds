@@ -131,7 +131,7 @@ impl Nav {
         if !prompt.choice_buttons().is_empty() {
             return self.press_choice(app, keys, prompt.choice_buttons(), is_guarded);
         }
-        let is_second = prompt.second().is_some_and(|own| keys.is_pressed(own.key));
+        let is_second = !is_guarded && prompt.second().is_some_and(|own| keys.is_pressed(own.key));
         if is_second && let Some(ask) = self.ask.take() {
             return self.alternate(app, ask);
         }

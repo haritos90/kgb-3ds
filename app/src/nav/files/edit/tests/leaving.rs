@@ -6,7 +6,8 @@ use ui::model::{Bottom, Key, Tab, Top, Touch};
 use super::*;
 use crate::language;
 use crate::nav::Flow;
-use crate::nav::tests::{at_cursor, confirm};
+use crate::nav::files::edit::DISCARD;
+use crate::nav::tests::{answer, at_cursor, confirm};
 
 /// The Files list is back, its cursor on the file.
 fn is_back_on_the_list(bench: &mut Bench) -> bool {
@@ -68,7 +69,7 @@ fn b_with_unsaved_text_asks_and_each_answer_does_its_own_thing() {
     assert!(bench.screens().1.prompt.is_none());
     // Discard.
     bench.press(Key::B);
-    bench.press(Key::X);
+    answer(&mut bench, DISCARD);
     assert!(is_back_on_the_list(&mut bench), "Discard goes back");
     assert_eq!(on_card(&bench, PATH), TEXT, "and writes nothing");
     // Save.
@@ -79,6 +80,24 @@ fn b_with_unsaved_text_asks_and_each_answer_does_its_own_thing() {
     pump(&mut bench);
     assert_eq!(on_card(&bench, PATH), format!("z{TEXT}"));
     assert!(is_back_on_the_list(&mut bench), "Save then goes back");
+}
+
+#[test]
+fn a_press_meant_for_the_text_never_discards_it() {
+    let mut bench = unsaved("leave-habit");
+    bench.press(Key::B);
+    for key in [Key::X, Key::A, Key::L, Key::R, Key::Up, Key::Select] {
+        answer(&mut bench, key);
+        assert!(bench.nav.files.is_editing() && bench.nav.ask.is_some(), "{key:?} answered the question");
+    }
+}
+
+#[test]
+fn discard_waits_for_the_guard_as_save_does() {
+    let mut bench = unsaved("leave-guard");
+    bench.press(Key::B);
+    bench.press(DISCARD);
+    assert!(bench.nav.files.is_editing() && bench.nav.ask.is_some(), "the text is gone");
 }
 
 #[test]
@@ -118,7 +137,7 @@ fn start_leaves_the_app_and_asks_first_when_text_is_unsaved() {
     bench.press(Key::B);
     assert!(bench.nav.files.is_editing(), "Keep editing stays");
     bench.press(Key::Start);
-    assert!(matches!(bench.press(Key::X), Flow::Exit), "Discard leaves the app");
+    assert!(matches!(answer(&mut bench, DISCARD), Flow::Exit), "Discard leaves the app");
     assert_eq!(on_card(&bench, PATH), TEXT);
 }
 

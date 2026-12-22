@@ -14,7 +14,7 @@ use crate::app::App;
 use crate::buttons::Buttons;
 use crate::language;
 use crate::nav::confirm::Ask;
-use crate::nav::tests::confirm;
+use crate::nav::tests::{answer, confirm};
 use crate::nav::{Keys, Nav};
 use crate::remote::Source;
 use crate::tests::{Bench, Fake, NEWER, OWN, SpyFs, answered, launched, package, restarted, site, stand_in, trusted};
@@ -187,7 +187,7 @@ fn delete_removes_the_release_and_what_was_said_about_it() {
     bench.press(Key::B);
     assert!(declined::read(bench.app.sd.as_ref()).is_some());
     from_row(&mut bench);
-    bench.press(Key::X);
+    answer(&mut bench, Key::X);
     assert!(question(&mut bench).is_none());
     assert!(bench.app.sd.stat(PACKAGE_FILE).is_err(), "the file is gone");
     assert!(declined::read(bench.app.sd.as_ref()).is_none(), "Not now is forgotten");
@@ -325,7 +325,7 @@ fn raise_release_reads_no_sd_and_not_now_and_delete_run_off_thread() {
     from_row(&mut bench);
     let pause = bench.fake.lane_pause.clone();
     let held = pause.lock().unwrap();
-    bench.press(Key::X);
+    answer(&mut bench, Key::X);
     assert!(bench.app.homebrew.ready().is_none());
     assert!(spy.calls().is_empty(), "Delete blocked on SD discard");
     drop(held);
@@ -354,7 +354,7 @@ fn stale_not_now_worker_does_not_recreate_declined_after_delete() {
     // Run Delete synchronously before the paused Not now worker wakes.
     bench.fake.workers_apart.store(false, Ordering::Relaxed);
     from_row(&mut bench);
-    bench.press(Key::X);
+    answer(&mut bench, Key::X);
     assert!(bench.app.sd.stat(UPDATE_DIR).is_err(), "delete completed first");
     drop(held);
     wait_until(|| !bench.app.homebrew.is_writing(), "stale keep worker never ended");

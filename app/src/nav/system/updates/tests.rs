@@ -18,7 +18,7 @@ use self::support::{CountingFs, full_site, other};
 use crate::app::App;
 use crate::language;
 use crate::nav::Nav;
-use crate::nav::tests::confirm;
+use crate::nav::tests::{answer, confirm};
 use crate::tests::{
     Bench, Fake, Installed, NEWER, OWN, Served, answered, launched, package, restarted, row, site, stand_in, trusted,
 };
@@ -332,7 +332,7 @@ fn deleting_or_installing_updates_the_page_and_system_row() {
     bench.press(Button::B);
     open_updates(&mut bench);
     bench.press(Button::A);
-    bench.press(Button::X);
+    answer(&mut bench, Button::X);
     let shown = menu(&mut bench);
     assert_eq!(
         (shown.rows.rows[0].name.as_str(), shown.rows.rows[0].value.as_str()),
@@ -350,7 +350,7 @@ fn deleting_or_installing_updates_the_page_and_system_row() {
     let mut next = restarted(&first, Vec::new());
     open_updates(&mut next);
     next.press(Button::A);
-    next.press(Button::X);
+    answer(&mut next, Button::X);
     let shown = menu(&mut next);
     assert!(shown.rows.rows[0].value.starts_with("checked "), "{}", shown.rows.rows[0].value);
     assert_eq!(a_hint(&mut next).as_deref(), Some("Check"));

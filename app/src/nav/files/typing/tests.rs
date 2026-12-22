@@ -12,7 +12,7 @@ use crate::buttons::Buttons;
 use crate::nav::files::actions::Action;
 use crate::nav::files::chooser::Chose;
 use crate::nav::files::{self};
-use crate::nav::tests::{choose, confirm, listed};
+use crate::nav::tests::{answer, choose, confirm, listed};
 use crate::nav::{Flow, Frame, Keys, Nav};
 use crate::tests::{Bench, Fake, SpyFs, answered, card};
 use crate::view::View;
@@ -64,7 +64,7 @@ fn rename_new_folder_and_new_file_run_off_the_main_thread() {
     assert_eq!(bench.nav.files.cursor_name().as_deref(), Some("fresh"));
     // New file runs off-thread and selects the new file.
     choose(&mut bench, "a.txt", Action::New);
-    assert!(matches!(bench.press(Key::X), Flow::Type(_)));
+    assert!(matches!(answer(&mut bench, Key::X), Flow::Type(_)));
     spy.clear();
     let pause = bench.fake.lane_pause.clone();
     let held = pause.lock().unwrap();

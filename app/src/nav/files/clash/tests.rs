@@ -8,7 +8,7 @@ use ui::model::{Key, Prompt, Tab, Touch};
 use crate::app::App;
 use crate::buttons::Buttons;
 use crate::nav::files::actions::Action;
-use crate::nav::tests::{choose, confirm, files, listed, prompt, select};
+use crate::nav::tests::{answer, choose, confirm, files, listed, prompt, select};
 use crate::nav::{Keys, Nav};
 use crate::tests::{Bench, Fake, SpyFs, answered, card, root};
 use crate::view::View;
@@ -158,7 +158,7 @@ fn a_folder_is_called_lost_until_it_is_weighed_and_fits() {
 fn x_skips_the_taken_name() {
     let mut bench = into_box("clash-skip", Action::Copy);
     choose(&mut bench, "a.txt", Action::Paste);
-    bench.press(Key::X);
+    answer(&mut bench, Key::X);
     assert!(bench.screens().1.prompt.is_none());
     assert_eq!(read(&bench, "/box/a.txt"), "old");
     assert_eq!(bench.logged(), "COPY a.txt 0B: 1 skipped");
@@ -215,7 +215,7 @@ fn a_queued_paste_keeps_its_answer() {
     let long = bench.app.state.begin(Job::new(Kind::Delete, Subject::Name("big.cci".into())), 1, Reach::Anywhere);
     long.transfer.set_long(true);
     choose(&mut bench, "a.txt", Action::Paste);
-    bench.press(Key::X);
+    answer(&mut bench, Key::X);
     assert_eq!(bench.app.state.transfer_count(), 2, "the paste waits in Activity");
     drop(long);
     bench.app.sd.write_all("/box/a.txt", b"newer").unwrap();
