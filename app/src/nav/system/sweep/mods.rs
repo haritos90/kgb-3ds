@@ -24,9 +24,12 @@ pub struct Mods {
     /// Why the last reading failed.
     failed: Option<String>,
     reading: Lane<io::Result<Vec<Folder>>>,
-    removal: Lane<()>,
+    /// Counts the folders kept, their games in use by now.
+    removal: Lane<usize>,
     /// Read again once the lanes are free.
     is_stale: bool,
+    /// A title was installing or uninstalling at the last look.
+    was_changing: bool,
     /// Pixels the list is scrolled.
     offset: i32,
 }
@@ -59,12 +62,19 @@ impl Mods {
             self.failed = read.as_ref().err().map(|error| language::cause_of(Failure::of_io(error)).to_string());
             self.unused = read.ok();
         }
-        if self.removal.take().is_some() {
+        if let Some(kept) = self.removal.take() {
+            if kept > 0 {
+                app.refusals.toast(Toast::TicketsInUse, &[&language::counted(Label::CountFolders, kept)]);
+            }
             // The menu's count is read again too.
             (self.unused, self.is_stale) = (None, true);
         }
+        // A list read before a title change ended is old.
+        let is_changing = app.state.is_changing_titles();
+        self.is_stale |= self.was_changing && !is_changing;
+        self.was_changing = is_changing;
         let is_due = self.is_stale || is_shown && self.unused.is_none() && self.failed.is_none();
-        if is_due && self.reading.is_free() && self.removal.is_free() {
+        if is_due && !is_changing && self.reading.is_free() && self.removal.is_free() {
             let (plat, fs): (_, Arc<dyn Fs>) = (app.plat.clone(), app.storages.clone());
             let read = move || mods::unused(plat.as_ref(), &mods::scan(fs.as_ref())?);
             self.is_stale = !self.reading.start(app, read);
@@ -83,9 +93,10 @@ impl Mods {
         unused.iter().map(row).collect()
     }
 
-    /// Only a list read just now is offered.
+    /// Only a list newer than any title change is offered.
     fn can_remove(&self) -> bool {
-        self.reading.is_free() && !self.is_stale && self.unused.as_ref().is_some_and(|unused| !unused.is_empty())
+        let is_fresh = self.reading.is_free() && !self.is_stale && !self.was_changing;
+        is_fresh && self.unused.as_ref().is_some_and(|unused| !unused.is_empty())
     }
 
     /// Scrolls; A asks before removing them all, unless refused.
@@ -120,8 +131,8 @@ impl Mods {
             app.refusals.because(Toast::NotStarted, failure);
             return;
         }
-        let (fs, state): (Arc<dyn Fs>, _) = (app.storages.clone(), app.state.clone());
-        if !self.removal.start(app, move || mods::remove(fs.as_ref(), &state, &folders, keeps)) {
+        let (plat, fs, state): (_, Arc<dyn Fs>, _) = (app.plat.clone(), app.storages.clone(), app.state.clone());
+        if !self.removal.start(app, move || mods::remove(plat.as_ref(), fs.as_ref(), &state, &folders, keeps)) {
             app.refusals.because(Toast::NotStarted, Failure::NoThread);
         }
     }

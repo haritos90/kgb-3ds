@@ -180,7 +180,7 @@ fn ticket_copies_outlast_a_mods_sweep_many_changes_and_a_too_large_upload() {
     let folder = root("outlast").join("luma/titles/0004000000055D00");
     std::fs::create_dir_all(&folder).unwrap();
     std::fs::File::create(folder.join("romfs.bin")).unwrap().set_len((128 << 20) - 512).unwrap();
-    crate::titles::mods::remove(&fs, &state, &["/luma/titles/0004000000055D00".to_string()], true);
+    crate::titles::mods::remove(&console, &fs, &state, &["/luma/titles/0004000000055D00".to_string()], true);
     assert_eq!(ticket_entries(&fs, &state), 1);
     for n in 0..undo::ENTRIES_MAX {
         let moved = undo::Item::moved(&format!("/a{n}.txt"), &format!("/b{n}.txt"), false);

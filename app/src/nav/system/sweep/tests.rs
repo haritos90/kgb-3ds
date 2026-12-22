@@ -1,5 +1,6 @@
 use server::config::{Settings, UndoSpace};
 use server::platform::{Media, Title, Titles};
+use server::state::{Job, JobEnd, Kind, Reach, Subject};
 use server::undo;
 use ui::Label;
 use ui::model::{Bottom, Key, Tab, Touch};
@@ -12,6 +13,7 @@ use crate::whole::FsExt;
 mod held;
 
 const FOLDER: &str = "/luma/titles/0004000000055D00";
+const OTHER_FOLDER: &str = "/luma/titles/0004000000194F00";
 const PLAYED: u64 = 0x0004_0000_0012_6300;
 const GONE: u64 = 0x0004_0000_0005_5D00;
 const BOUGHT: u64 = 0x0004_0000_0019_4F00;
@@ -116,6 +118,41 @@ fn with_the_undo_space_off_the_mods_question_promises_no_undo() {
     bench.press(Key::A);
     let lines: Vec<String> = prompt(&mut bench).lines.into_iter().map(|line| line.text).collect();
     assert!(lines.contains(&text(Label::PromptModsForever)) && !lines.contains(&text(Label::PromptModsUndo)));
+}
+
+#[test]
+fn mods_of_a_game_installed_while_the_page_is_open_leave_the_list() {
+    let mut bench = on("sweep-mods-installed", Tab::System);
+    bench.app.sd.mkdirs(FOLDER).unwrap();
+    open(&mut bench, MODS_ROW);
+    bench.screens();
+    assert_eq!(names(&mut bench), ["0004000000055D00"]);
+    let install = Job::new(Kind::Install, Subject::Path("/game.cia".into()));
+    let install = bench.app.state.begin(install, 0, Reach::Anywhere);
+    bench.screens();
+    bench.fake.host.add_title(Title { id: GONE, media: Some(Media::Sd), ..Title::default() });
+    install.end(JobEnd::Done);
+    bench.screens();
+    assert_eq!(names(&mut bench), [text(Label::EmptyNoUnusedMods)]);
+    bench.press(Key::A);
+    assert!(bench.nav.ask.is_none());
+}
+
+#[test]
+fn a_game_installed_under_the_mods_question_keeps_its_folder() {
+    let mut bench = on("sweep-mods-asked", Tab::System);
+    [FOLDER, OTHER_FOLDER].into_iter().for_each(|folder| bench.app.sd.mkdirs(folder).unwrap());
+    open(&mut bench, MODS_ROW);
+    bench.screens();
+    assert_eq!(names(&mut bench).len(), 2);
+    bench.press(Key::A);
+    prompt(&mut bench);
+    bench.fake.host.add_title(Title { id: GONE, media: Some(Media::Sd), ..Title::default() });
+    confirm(&mut bench);
+    bench.screens();
+    let is_there = |folder: &str| bench.app.sd.stat(folder).is_ok();
+    assert_eq!((is_there(FOLDER), is_there(OTHER_FOLDER)), (true, false));
+    assert_eq!(bench.toast().as_deref(), Some("Kept 1 folder: now in use"));
 }
 
 #[test]

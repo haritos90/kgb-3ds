@@ -9,10 +9,11 @@ use std::sync::Arc;
 use super::uninstall::{Removal, uninstall};
 use super::unused::Uses;
 use crate::card;
+use crate::failure::Fault;
 use crate::files::{self, Job as FileJob};
 use crate::paths;
 use crate::platform::{Fs, Titles};
-use crate::state::{Job, Kind, Reach, State, Subject};
+use crate::state::{Job, JobEnd, Kind, Reach, State, Subject};
 use crate::storage::OnClash;
 use crate::title_id;
 use crate::undo::{self, Item, Kind as UndoKind};
@@ -56,11 +57,15 @@ pub fn scan(fs: &dyn Fs) -> io::Result<Vec<Mods>> {
     Ok(all)
 }
 
+/// Whether no game uses mods of `title`, no system one.
+fn is_unused(system: &dyn Titles, uses: &Uses, title: u64) -> bool {
+    !title_id::is_system(title) && !uses.has_game(system, title)
+}
+
 /// Folders of games neither installed nor inserted; never system ones.
 pub fn unused(system: &dyn Titles, found: &[Mods]) -> io::Result<Vec<Mods>> {
     let uses = Uses::read(system)?;
-    let is_unused = |mods: &&Mods| !title_id::is_system(mods.title) && !uses.has_game(system, mods.title);
-    Ok(found.iter().filter(is_unused).cloned().collect())
+    Ok(found.iter().filter(|mods| is_unused(system, &uses, mods.title)).cloned().collect())
 }
 
 /// Whether the undo space would keep all of `folders` now.
@@ -69,18 +74,37 @@ pub fn undo_keeps(state: &State, folders: &[Mods]) -> bool {
     undo::would_keep(undo::limit_now(state), &folders.iter().map(item).collect::<Vec<_>>())
 }
 
-/// Deletes mods `folders` as one job, keeping a promised Undo.
-pub fn remove(fs: &dyn Fs, state: &Arc<State>, folders: &[String], is_undo_promised: bool) {
+/// Deletes mods `folders` still unused, in one job; counts others.
+pub fn remove(
+    system: &dyn Titles,
+    fs: &dyn Fs,
+    state: &Arc<State>,
+    folders: &[String],
+    is_undo_promised: bool,
+) -> usize {
     let folders: Vec<String> = folders.iter().filter(|path| is_mods_path(path)).cloned().collect();
     if folders.is_empty() {
-        return;
+        return 0;
     }
-    let active = state.begin(Job::new(Kind::Delete, Subject::UnusedMods), 0, Reach::Anywhere);
+    let begin = || state.begin(Job::new(Kind::Delete, Subject::UnusedMods), 0, Reach::Anywhere);
+    let uses = match Uses::read(system) {
+        Ok(uses) => uses,
+        Err(error) => {
+            begin().end(JobEnd::Failed(Fault::of_io(&error)));
+            return 0;
+        }
+    };
+    let may_go = |path: &String| title_id::parse(paths::name(path)).is_some_and(|id| is_unused(system, &uses, id));
+    let (going, kept): (Vec<String>, Vec<String>) = folders.into_iter().partition(may_go);
+    if going.is_empty() {
+        return kept.len();
+    }
     if is_undo_promised {
-        files::delete_kept(active, fs, state, &folders);
+        files::delete_kept(begin(), fs, state, &going);
     } else {
-        files::run_as(active, fs, state, FileJob::Delete, &folders, "", OnClash::Fail);
+        files::run_as(begin(), fs, state, FileJob::Delete, &going, "", OnClash::Fail);
     }
+    kept.len()
 }
 
 /// Uninstalls `parts`; once they are gone, deletes `mods` too.

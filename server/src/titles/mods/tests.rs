@@ -84,7 +84,7 @@ fn the_sweep_moves_folders_into_the_undo_space_and_undo_brings_them_back() {
     let state = State::new(Settings::default());
     let folders: Vec<String> = scan(&fs).unwrap().into_iter().map(|mods| mods.path).collect();
     let others = ["/luma/titles/notes".to_string(), "/luma/plugins/0004000000055D00".to_string()];
-    remove(&fs, &state, &[folders.clone(), others.to_vec()].concat(), true);
+    remove(&console(&[]), &fs, &state, &[folders.clone(), others.to_vec()].concat(), true);
     assert!(!root.join("luma/titles/0004000000055D00").exists() && !root.join("luma/titles/0004000000194F00").exists());
     let [(JobEnd::Done, Some(id))] = ends(&state, &Subject::UnusedMods)[..] else { panic!() };
     undo::restore(&fs, &state, id).unwrap();
@@ -97,9 +97,24 @@ fn told_there_is_no_way_back_the_sweep_deletes_forever() {
     let (root, fs) = card("forever", &["0004000000055D00"]);
     let state = State::new(Settings { undo_space: UndoSpace::OFF, ..Settings::default() });
     assert!(!undo_keeps(&state, &scan(&fs).unwrap()));
-    remove(&fs, &state, &["/luma/titles/0004000000055D00".to_string()], false);
+    remove(&console(&[]), &fs, &state, &["/luma/titles/0004000000055D00".to_string()], false);
     assert!(!root.join("luma/titles/0004000000055D00").exists());
     assert!(matches!(ends(&state, &Subject::UnusedMods)[..], [(JobEnd::Done, None)]));
+}
+
+#[test]
+fn mods_of_a_game_installed_since_the_list_was_read_stay() {
+    let (root, fs) = card("since", &["0004000000055D00", "0004000000194F00"]);
+    let (system, state) = (console(&[]), State::new(Settings::default()));
+    let listed = paths_of(&unused(&system, &scan(&fs).unwrap()).unwrap());
+    assert_eq!(listed.len(), 2);
+    system.add_title(Title { id: GONE, media: Some(Media::Sd), ..Title::default() });
+    assert_eq!(remove(&system, &fs, &state, &listed, true), 1);
+    let is_there = |folder: &str| root.join("luma/titles").join(folder).exists();
+    assert_eq!((is_there("0004000000055D00"), is_there("0004000000194F00")), (true, false));
+    assert_eq!(remove(&system, &fs, &state, &listed[..1], false), 1);
+    assert!(is_there("0004000000055D00"));
+    assert_eq!(ends(&state, &Subject::UnusedMods).len(), 1);
 }
 
 /// Uninstalls `GONE` with the mods tick as given.
@@ -201,7 +216,7 @@ fn mods_larger_than_the_undo_space_stay_when_undo_was_promised() {
     std::fs::File::create(folder.join("romfs.bin")).unwrap().set_len(65 << 20).unwrap();
     let found = scan(&fs).unwrap();
     assert!(!undo_keeps(&state, &found), "the question warns, and uninstall offers no tick");
-    remove(&fs, &state, &paths_of(&found), true);
+    remove(&console(&[]), &fs, &state, &paths_of(&found), true);
     assert!(folder.join("romfs.bin").exists());
     assert!(matches!(ends(&state, &Subject::UnusedMods)[..], [(JobEnd::Failed(_), None)]));
 }
@@ -212,7 +227,7 @@ fn a_folder_that_cannot_move_into_the_undo_space_stays() {
     let (fs, state) = (Stubborn(fs), State::new(Settings::default()));
     let found = scan(&fs).unwrap();
     assert!(undo_keeps(&state, &found));
-    remove(&fs, &state, &paths_of(&found), true);
+    remove(&console(&[]), &fs, &state, &paths_of(&found), true);
     let is_there = |name: &str| root.join("luma/titles").join(name).join("code.ips").exists();
     assert!(is_there("0004000000055D00") && is_there("0004000000194F00"));
     assert!(matches!(ends(&state, &Subject::UnusedMods)[..], [(JobEnd::Failed(_), None)]));
