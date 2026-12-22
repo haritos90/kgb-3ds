@@ -1,5 +1,0 @@
-name	how	places	marker	games	saves
-Luma3DS	luma	/boot.firm			
-GodMode9	firm	/luma/payloads/*.firm	GodMode9 v		
-open_agb_firm	firm	/luma/payloads/*.firm		gba:/gba:/3ds/open_agb_firm/lastdir.txt	/3ds/open_agb_firm/saves:/3ds/open_agb_firm/config.ini:[general]useSavesFolder:true
-TWiLight Menu++	file	/_nds/TWiLightMenu/settings.srldr	v	ds:/roms/nds:/_nds/TWiLightMenu/settings.ini:ROM_FOLDER|dsi:/roms/dsi	saves
