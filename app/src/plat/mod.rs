@@ -10,6 +10,7 @@ pub mod clock;
 mod content;
 mod contract;
 pub mod diag;
+mod exit;
 mod font;
 pub mod fs;
 pub mod http;
