@@ -235,7 +235,7 @@ impl Loop {
     pub fn run(mut self: Box<Self>) {
         // Left by the app itself, the screens are its own.
         let is_shown = loop {
-            if !self.apt.main_loop() {
+            if !self.heed_system() {
                 break false;
             }
             match self.frame() {

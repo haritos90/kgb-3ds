@@ -68,7 +68,7 @@ Seven tabs on the touch screen; the top screen shows the list or the details of 
 ## Good to know
 
 - **Wi-Fi ceiling:** transfers top out around 1.8 to 2.1 MB/s close to the router.
-- **Background work:** long operations run in **Activity**; `HOME` is disabled while an install writes.
+- **Background work:** long operations run in **Activity**; `HOME` is disabled and `POWER` waits while an install writes.
 - **Lid and battery:** a title launched from the web page while the lid is closed starts as soon as you open it; low battery prompts before installing, and at 10% or less installs are refused.
 - **DS games:** launching a DS game hands off through TWiLight Menu++ (must be installed).
 - **Internal memory (NAND):** hidden unless enabled in Debug options, stays read-only over Wi-Fi behind its own PIN, and holds back console-identifying files and system saves over the network. Settings live in `/3ds/kgb/settings.ini` and are never exposed over Wi-Fi.

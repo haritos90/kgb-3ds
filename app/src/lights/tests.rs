@@ -1,3 +1,4 @@
+mod jump;
 mod launch;
 mod pocket;
 mod serving;
@@ -52,6 +53,11 @@ struct Console {
     dropped: Vec<Power>,
     /// How often the log said it sleeps without a server.
     slept_unserved: usize,
+    /// Presses of HOME or POWER; a jump answers one.
+    presses: usize,
+    jumps: usize,
+    /// How often the screens said that the button waits.
+    told_waits: usize,
 }
 
 impl Console {
@@ -69,6 +75,9 @@ impl Console {
             lid_sync_refreshed: 0,
             dropped: Vec::new(),
             slept_unserved: 0,
+            presses: 0,
+            jumps: 0,
+            told_waits: 0,
         }
     }
 
@@ -115,6 +124,19 @@ impl Shell for Console {
 
     fn set_sleep_allowed(&mut self, on: bool) {
         self.allowed.sleep = on;
+    }
+
+    fn is_jump_asked(&self) -> bool {
+        self.presses > self.jumps
+    }
+
+    fn jump(&mut self) {
+        self.jumps += 1;
+    }
+
+    fn say_jump_waits(&mut self) {
+        assert!(self.lit || !self.lid_open, "told on dark screens");
+        self.told_waits += 1;
     }
 
     fn relit(&mut self) {

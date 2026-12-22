@@ -23,6 +23,12 @@ pub fn noted() -> Vec<(&'static str, Noted)> {
         text: super::fill(Label::ToastPinsNotMade, &["no random numbers from the console"]),
         tone: Tone::Bad,
     };
+    let waits = Noted {
+        top: super::tops().into_iter().find(|(name, _)| *name == "activity-running").unwrap().1,
+        bottom: super::bottoms().into_iter().find(|(name, _)| *name == "activity-row-running").unwrap().1,
+        text: super::fill(Label::ToastButtonsWait, &[]),
+        tone: Tone::Warn,
+    };
     let long = "Moonlit Keep - Symphony of the Dusk (USA) [T-En by Gemini v1.1].cia";
     vec![
         ("browse-refused-folder-missing", said(Label::ToastFolderMissing, "/roms/gba/translations", Tone::Bad)),
@@ -43,6 +49,7 @@ pub fn noted() -> Vec<(&'static str, Noted)> {
         ("browse-refused-undo-nothing", said(Label::ToastNothingToUndo, "", Tone::Plain)),
         ("browse-refused-undo", said(Label::ToastNotUndone, "no longer in the undo space", Tone::Bad)),
         ("settings-refused-pins", settings),
+        ("activity-buttons-wait", waits),
     ]
 }
 

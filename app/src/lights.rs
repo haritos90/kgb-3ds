@@ -34,6 +34,12 @@ pub trait Shell {
     fn is_home_allowed(&self) -> bool;
     fn set_home_allowed(&mut self, is_on: bool);
     fn set_sleep_allowed(&mut self, is_on: bool);
+    /// Whether HOME or POWER asks for the HOME Menu.
+    fn is_jump_asked(&self) -> bool;
+    /// Goes to the HOME Menu; returns when back.
+    fn jump(&mut self);
+    /// The screens say that the button waits.
+    fn say_jump_waits(&mut self);
     /// The screens came back: drawn whole, with fresh readings.
     fn relit(&mut self);
     /// Darkens what both screens show by `share` of 255.
@@ -65,6 +71,14 @@ struct Outage {
     until: Instant,
     /// Whether the log said that the console sleeps.
     is_told: bool,
+}
+
+/// What became of the last press for the HOME Menu.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum HomePress {
+    Heeded,
+    /// Until nothing is written; the screens said so.
+    Waits,
 }
 
 /// A frame's keys and taps, as the lights read them.
@@ -135,6 +149,7 @@ pub struct Lights {
     pocket_until: Option<Instant>,
     /// Since the wanted server last ran; one grace for each.
     outage: Option<Outage>,
+    home_press: HomePress,
 }
 
 impl Lights {
@@ -154,6 +169,7 @@ impl Lights {
             dark_step: DARK_STEP,
             pocket_until: None,
             outage: None,
+            home_press: HomePress::Heeded,
         }
     }
 
@@ -318,6 +334,24 @@ impl Lights {
             // A switch that failed waits a whole period again.
             self.last_input = now;
             self.darken(shell, state, now);
+        }
+    }
+
+    /// Goes to HOME when asked, once nothing is written.
+    pub fn heed_jump(&mut self, shell: &mut impl Shell, state: &State) {
+        let is_asked = shell.is_jump_asked();
+        let press = if is_asked && state.is_writing() { HomePress::Waits } else { HomePress::Heeded };
+        let before = std::mem::replace(&mut self.home_press, press);
+        match press {
+            HomePress::Waits if before != press => {
+                // Dark screens would hide the note.
+                if self.is_dark && !self.is_lid_dark {
+                    self.light(shell, state, true);
+                }
+                shell.say_jump_waits();
+            }
+            HomePress::Heeded if is_asked => shell.jump(),
+            HomePress::Waits | HomePress::Heeded => {}
         }
     }
 

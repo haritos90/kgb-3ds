@@ -11,8 +11,9 @@ use ctru::services::ptm::sysm::PTMSysM;
 use ctru_sys::{
     APT_DoApplicationJump, APT_HardwareResetAsync, APT_HookType, APT_PrepareToDoApplicationJump, APTHOOK_ONEXIT,
     APTHOOK_ONRESTORE, APTHOOK_ONSLEEP, APTHOOK_ONSUSPEND, APTHOOK_ONWAKEUP, GSPLCD_PowerOffBacklight,
-    GSPLCD_PowerOnBacklight, GSPLCD_SCREEN_BOTH, aptHook, aptHookCookie, aptSetChainloader, aptSetChainloaderArgs,
-    aptUnhook, gspLcdExit, gspLcdInit, osSetSpeedupEnable, srvPublishToSubscriber,
+    GSPLCD_PowerOnBacklight, GSPLCD_SCREEN_BOTH, aptHandleSleep, aptHook, aptHookCookie, aptSetChainloader,
+    aptSetChainloaderArgs, aptShouldClose, aptShouldJumpToHome, aptUnhook, gspLcdExit, gspLcdInit, osSetSpeedupEnable,
+    srvPublishToSubscriber,
 };
 use server::lock::LockExt;
 use server::platform::{HMAC_BYTES, Handoff, Media, PARAMETER_BYTES, Power};
@@ -195,6 +196,24 @@ pub fn take_resumed() -> Option<Duration> {
 /// True once after the console woke from sleep.
 pub fn take_woke() -> bool {
     WOKE.swap(false, Ordering::Relaxed)
+}
+
+/// Sleeps if the system asked for it; returns awake.
+pub fn sleep_when_asked() {
+    // SAFETY: takes nothing.
+    unsafe { aptHandleSleep() };
+}
+
+/// Whether HOME or POWER asks for the HOME Menu.
+pub fn is_home_asked() -> bool {
+    // SAFETY: reads libctru's flags; takes nothing.
+    unsafe { aptShouldJumpToHome() }
+}
+
+/// Whether the system ordered the app to close.
+pub fn is_close_ordered() -> bool {
+    // SAFETY: reads libctru's flags; takes nothing.
+    unsafe { aptShouldClose() }
 }
 
 pub fn hook_apt() {

@@ -70,6 +70,14 @@ impl Shell for TestShell<'_> {
 
     fn set_sleep_allowed(&mut self, _is_on: bool) {}
 
+    fn is_jump_asked(&self) -> bool {
+        false
+    }
+
+    fn jump(&mut self) {}
+
+    fn say_jump_waits(&mut self) {}
+
     fn relit(&mut self) {}
 
     fn dim(&mut self, _share: u32) {}

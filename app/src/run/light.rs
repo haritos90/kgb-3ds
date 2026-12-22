@@ -7,6 +7,7 @@ use ctru::services::apt::Apt;
 use ctru::services::gfx::Gfx;
 use server::music::player::{Hold, Status};
 use server::state::Note;
+use server::toast::Toast;
 use ui::pace::Frames;
 
 use super::{Loop, Pressed};
@@ -74,6 +75,19 @@ impl Shell for Console<'_> {
         self.apt.set_sleep_allowed(is_on);
     }
 
+    fn is_jump_asked(&self) -> bool {
+        plat::is_home_asked()
+    }
+
+    fn jump(&mut self) {
+        self.apt.jump_to_home_menu();
+    }
+
+    fn say_jump_waits(&mut self) {
+        self.app.refusals.toast(Toast::ButtonsWait, &[]);
+        self.frames.forget();
+    }
+
     fn relit(&mut self) {
         self.screens.forget();
         self.frames.forget();
@@ -114,6 +128,15 @@ impl Loop {
             graphics: &self.graphics,
         };
         (&mut self.lights, console)
+    }
+
+    /// Sleeps or goes HOME as the system asks; false closes.
+    pub(super) fn heed_system(&mut self) -> bool {
+        plat::sleep_when_asked();
+        let (lights, mut console) = self.lights();
+        let app = console.app();
+        lights.heed_jump(&mut console, &app.state);
+        !plat::is_close_ordered()
     }
 
     pub(super) fn is_lit(&self) -> bool {
