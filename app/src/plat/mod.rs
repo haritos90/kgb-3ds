@@ -42,7 +42,7 @@ use ctru::services::ps::Ps;
 use ctru_sys::{
     AM_InitializeExternalTitleDatabase, AM_QueryAvailableExternalTitleDatabase, APT_CheckNew3DS, APT_GetProgramID,
     CFGU_GetSystemModel, CFGU_SecureInfoGetRegion, SYSTEM_MEDIATYPE_CTR_NAND, acInit, amInit, envIsHomebrew,
-    mcuHwcInit, ndmuInit, ptmuInit,
+    mcuHwcInit, ndmuInit, ptmSysmInit, ptmuInit,
 };
 use server::battery::capacity_mah;
 use server::failure::Failure;
@@ -214,6 +214,8 @@ impl Plat {
             );
         }
         open_service(&mut problems, Label::ServiceBatteryStatus, ptmuInit);
+        // Kept open: no thread then meets a closing handle.
+        open_service(&mut problems, Label::ServicePowerAndClock, ptmSysmInit);
         open_service(&mut problems, Label::ServiceWifiStatus, acInit);
         open_service(&mut problems, Label::ServiceWifiLock, ndmuInit);
         let mcu = open_service(&mut problems, Label::ServiceBatteryLevel, mcuHwcInit);

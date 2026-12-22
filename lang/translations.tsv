@@ -413,6 +413,7 @@ service_battery_status	SMALL	316	53	battery status
 service_wifi_status	SMALL	316	53	Wi-Fi status
 service_wifi_lock	SMALL	316	53	Wi-Fi lock
 service_battery_level	SMALL	316	53	battery level
+service_power_and_clock	SMALL	316	53	power and clock
 service_random_numbers	SMALL	316	53	random numbers
 service_socket_poller	SMALL	316	53	socket poller
 service_game_card	SMALL	316	53	game card

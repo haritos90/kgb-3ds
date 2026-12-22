@@ -30,10 +30,14 @@ const UNSAFE_HOMES: &[&str] = &["app/src/plat/", "server/src/host/ffi.rs"];
 const UNSAFE_RUST_CALLS: &[&str] = &["TcpListener::from_raw_fd", "TcpStream::from_raw_fd", "Box::from_raw"];
 
 /// What needs care for other threads, and its homes.
-const SHARED_WITH_THREADS: [(&str, &[&str]); 3] = [
+const SHARED_WITH_THREADS: [(&str, &[&str]); 6] = [
     ("socInit(", &["app/src/plat/sockets.rs"]),
     ("LinearAllocator::free_space(", &["app/src/plat/linear.rs"]),
     ("LinearAllocator", &["app/src/plat/linear.rs", "app/src/plat/screen.rs", "app/src/plat/sound.rs"]),
+    // One session stays open, so no thread closes the last.
+    ("ptmSysmInit", &["app/src/plat/mod.rs"]),
+    ("ptmSysmExit", &[]),
+    ("PTMSysM::new", &["app/src/plat/power.rs"]),
 ];
 
 /// The main loop's last fields, in the order they must drop.

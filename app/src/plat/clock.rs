@@ -4,7 +4,6 @@ use std::io;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use ctru::services::ptm::sysm::PTMSysM;
 use ctru_sys::{
     CFG_GetConfigInfoBlk4, CFG_SetConfigInfoBlk4, CFG_UpdateConfigSavegame, PTMSETS_SetSystemTime, PTMSYSM_GetRtcTime,
     PTMSYSM_SetRtcTime, PTMSYSM_SetUserTime, osGetTime, ptmSetsExit, ptmSetsInit,
@@ -12,7 +11,7 @@ use ctru_sys::{
 use server::clock::{self, Change, Reading};
 use server::lock::LockExt;
 
-use super::result::{check, from_ctru};
+use super::result::check;
 use crate::platform::Failed;
 
 /// Config blocks: the user time offset and the system time's.
@@ -20,18 +19,13 @@ const USER_TIME_OFFSET: u32 = 0x30001;
 const SYSTEM_TIME_OFFSET: u32 = 0x30002;
 const OFFSET_BYTES: u32 = 8;
 
-/// libctru counts ptm sessions unlocked: one thread at a time.
+/// libctru counts ptm:sets sessions unlocked: one thread at a time.
 static SESSIONS: Mutex<()> = Mutex::new(());
 
 /// The system time HOME shows.
 pub fn system_time() -> i64 {
     // SAFETY: reads the shared clock page; takes nothing.
     clock::from_1900(unsafe { osGetTime() })
-}
-
-/// A ptm:sysm session, closed on drop.
-fn sysm() -> io::Result<PTMSysM> {
-    PTMSysM::new().map_err(from_ctru)
 }
 
 /// A ptm:sets session, closed on drop.
@@ -62,8 +56,6 @@ fn stored_offset() -> Option<i64> {
 
 /// Both clocks now.
 pub fn read() -> io::Result<Reading> {
-    let _one = SESSIONS.locked();
-    let _session = sysm()?;
     let mut hardware: i64 = 0;
     // SAFETY: the pointer is to a live local.
     check(unsafe { PTMSYSM_GetRtcTime(&raw mut hardware) })?;
@@ -74,14 +66,10 @@ fn called(call: &'static str, code: ctru_sys::Result) -> Result<(), Failed> {
     check(code).map_err(|error| Failed { call, error })
 }
 
-fn opened<T>(call: &'static str, session: io::Result<T>) -> Result<T, Failed> {
-    session.map_err(|error| Failed { call, error })
-}
-
 /// The user time: ptm:sysm keeps it, ptm:sets records it.
 fn set_user_time(milliseconds: i64) -> Result<(), Failed> {
     let _one = SESSIONS.locked();
-    let (_sysm, _sets) = (opened("ptm:sysm", sysm())?, opened("ptm:sets", Sets::open())?);
+    let _sets = Sets::open().map_err(|error| Failed { call: "ptm:sets", error })?;
     // SAFETY: takes a plain number.
     called("PTMSYSM_SetUserTime", unsafe { PTMSYSM_SetUserTime(milliseconds) })?;
     // SAFETY: takes a plain number.
@@ -92,8 +80,6 @@ fn set_user_time(milliseconds: i64) -> Result<(), Failed> {
 fn set_hardware(milliseconds: i64) -> Result<(), Failed> {
     let aligned = clock::whole_second(milliseconds);
     std::thread::sleep(Duration::from_millis(aligned.wait_ms));
-    let _one = SESSIONS.locked();
-    let _sysm = opened("ptm:sysm", sysm())?;
     // SAFETY: takes a plain number.
     called("PTMSYSM_SetRtcTime", unsafe { PTMSYSM_SetRtcTime(aligned.at) })
 }
