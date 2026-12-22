@@ -2,9 +2,12 @@
 
 use std::sync::Arc;
 
+use server::homebrew::Release;
+use server::homebrew::standing::lists_title;
 use server::store::homebrew::{App, Apps, Narrowed, View};
 use server::store::note::Origin;
 use server::store::{Counts, Filter, Section, Sort, Standing};
+use server::titles::homebrew;
 use ui::screens::STORE_LIST_ROWS;
 
 use super::Chosen;
@@ -24,7 +27,25 @@ pub struct Homebrew {
     selected: Option<String>,
 }
 
-fn wanted(app: App<'_>) -> Wanted {
+/// The app that runs now, by title or program.
+#[derive(Clone, Copy)]
+pub struct Running {
+    title: Option<u64>,
+    is_program: bool,
+}
+
+impl Running {
+    pub fn of(app: &crate::app::App) -> Running {
+        Running { title: app.plat.own_title().map(|(id, _)| id), is_program: app.plat.runs_as_homebrew() }
+    }
+
+    fn is(self, release: &Release) -> bool {
+        let is_own = |file: &String| homebrew::is_program(file) && homebrew::is_app(file);
+        self.title.is_some_and(|id| lists_title(release, id)) || (self.is_program && release.files.iter().any(is_own))
+    }
+}
+
+fn wanted(app: App<'_>, running: Running) -> Wanted {
     let App { release, standing, found } = app;
     Wanted {
         origin: Origin::Table,
@@ -36,6 +57,7 @@ fn wanted(app: App<'_>) -> Wanted {
         standing,
         installed: found.and_then(|found| found.version.clone()).unwrap_or_default(),
         proofs: found.map_or_default(|found| found.proofs.clone()),
+        is_running: running.is(release),
     }
 }
 
@@ -107,15 +129,15 @@ impl Homebrew {
     }
 
     /// What a sheet needs of the app in row `at`.
-    pub fn wanted(&self, at: usize) -> Option<Wanted> {
-        self.app(at).map(wanted)
+    pub fn wanted(&self, at: usize, running: Running) -> Option<Wanted> {
+        self.app(at).map(|app| wanted(app, running))
     }
 
     /// Every app with a newer version, whatever the view keeps.
-    pub fn updates(&self) -> Vec<Wanted> {
+    pub fn updates(&self, running: Running) -> Vec<Wanted> {
         let apps = self.built.as_ref().map(|(apps, _)| apps);
         let every = apps.into_iter().flat_map(|apps| (0..apps.len() as u16).filter_map(|at| apps.app(at)));
-        every.filter(|app| app.standing == Standing::Update).map(wanted).collect()
+        every.filter(|app| app.standing == Standing::Update).map(|app| wanted(app, running)).collect()
     }
 
     pub fn narrowed(&self) -> &Narrowed {

@@ -40,6 +40,8 @@ pub struct Wanted {
     pub installed: String,
     /// What shows that it is here.
     pub proofs: Vec<Proof>,
+    /// It is this app, which its own updater replaces.
+    pub is_running: bool,
 }
 
 /// A script as a sheet offers it.
@@ -238,6 +240,9 @@ impl Source {
     fn every(&self, apps: Vec<Wanted>) -> Vec<Ready> {
         let (noted, mut web) = (self.noted_or_none(), self.plat.downloads(Trust::Public));
         let mut ready = |wanted: &Wanted| {
+            if wanted.is_running {
+                return Err(Left::Fault(Failure::RunningAppReplace.into()));
+            }
             let details = self.details(web.as_mut(), &wanted.file).map_err(Left::Fault)?;
             Offer::new(self.fs.as_ref(), &details, wanted, &noted).sure()
         };

@@ -7,6 +7,7 @@ use ui::Label;
 use ui::model::{Bottom, Command, Key, List, Menu, MenuRow, Opens, Pager, StoreSection, Tone};
 use ui::screens::MENU_WINDOW;
 
+use super::homebrew::Running;
 use super::placing::Wanted;
 use super::sheet::{Every, Kind, Remove, Run};
 use super::work::is_under_way;
@@ -73,23 +74,26 @@ impl State {
     }
 
     /// What Options offers on the row under the cursor.
-    pub(super) fn acts(&self) -> Vec<Act> {
+    pub(super) fn acts(&self, app: &App) -> Vec<Act> {
         let own = match self.section {
             StoreSection::Games => vec![(Act::Later, self.has_item())],
             StoreSection::Homebrew => {
-                let app = self.homebrew.app(self.homebrew.chosen.cursor.cursor());
-                let is_placed = app.is_some_and(|app| self.work.is_placed(&app.release.name));
-                let has_updates = self.homebrew.updates().len() > 1;
-                vec![(Act::Run, app.is_some()), (Act::Remove, is_placed), (Act::UpdateAll, has_updates)]
+                let wanted = self.selected(app).filter(|wanted| !wanted.is_running);
+                let is_placed = wanted.as_ref().is_some_and(|wanted| self.work.is_placed(&wanted.app));
+                let has_updates = self.homebrew.updates(Running::of(app)).len() > 1;
+                vec![(Act::Run, wanted.is_some()), (Act::Remove, is_placed), (Act::UpdateAll, has_updates)]
             }
         };
         own.into_iter().filter(|(_, is_shown)| *is_shown).map(|(act, _)| act).chain(LIST_ACTS).collect()
     }
 
-    /// The selected app, unless its run is under way.
+    fn selected(&self, app: &App) -> Option<Wanted> {
+        self.homebrew.wanted(self.homebrew.chosen.cursor.cursor(), Running::of(app))
+    }
+
+    /// The selected app, unless it is running or queued.
     fn free_app(&self, app: &App) -> Option<Wanted> {
-        let wanted = self.homebrew.wanted(self.homebrew.chosen.cursor.cursor())?;
-        (!is_under_way(app, &wanted.app)).then_some(wanted)
+        self.selected(app).filter(|wanted| !wanted.is_running && !is_under_way(app, &wanted.app))
     }
 
     /// The same, when the store has scripts for it.
@@ -99,7 +103,7 @@ impl State {
 
     /// The updates that no run brings already.
     fn free_updates(&self, app: &App) -> Vec<Wanted> {
-        let updates = self.homebrew.updates().into_iter();
+        let updates = self.homebrew.updates(Running::of(app)).into_iter();
         updates.filter(|wanted| !wanted.file.is_empty() && !is_under_way(app, &wanted.app)).collect()
     }
 
@@ -152,7 +156,7 @@ impl State {
         match act {
             Act::Run => self.runnable(app).is_some(),
             Act::Remove => self.free_app(app).is_some(),
-            Act::UpdateAll => !self.free_updates(app).is_empty(),
+            Act::UpdateAll => self.free_updates(app).iter().any(|wanted| !wanted.is_running),
             Act::Later => matches!(self.later(), Some(Later::Add | Later::Remove)),
             Act::Search => true,
             Act::ClearSearch => self.chosen().search.is_active(),

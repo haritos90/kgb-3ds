@@ -2,6 +2,7 @@
 
 mod questions;
 mod removals;
+mod running;
 
 use std::fmt::Write as _;
 use std::time::Duration;
@@ -13,6 +14,7 @@ use server::host::Site;
 use sha2::{Digest, Sha256};
 use ui::model::{BottomScreen, Line, Prompt, Tone};
 
+use super::super::homebrew::Running;
 use super::super::sheet::{Kind, Run};
 use super::*;
 use crate::buttons::Buttons;
@@ -380,7 +382,7 @@ fn a_page_may_install_but_changes_no_system_file_and_removes_nothing() {
 #[test]
 fn another_stores_question_stands_above_what_the_script_does() {
     let mut bench = placed("store-extra", &[lantern("")], &[]);
-    let wanted = bench.nav.store.homebrew.wanted(0).unwrap();
+    let wanted = bench.nav.store.homebrew.wanted(0, Running::of(&bench.app)).unwrap();
     let extra = Line::alone("Not checked by this app", Tone::Bad);
     let sheet = bench.nav.store.work.sheet(Kind::Run(Run::new(wanted, Some(extra))));
     bench.nav.open(Ask::Store(sheet));

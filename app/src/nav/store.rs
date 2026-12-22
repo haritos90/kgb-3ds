@@ -302,7 +302,7 @@ impl State {
 
     pub fn input(&mut self, frame: &Frame, keys: &Keys) -> Effect {
         match self.page {
-            Page::Panel => return self.panel_input(keys),
+            Page::Panel => return self.panel_input(frame.app, keys),
             Page::Options => return self.options_input(frame.app, keys),
             Page::View { at } => self.view_input(keys, at),
             Page::Values { of, at } => self.values_input(frame.app, keys, of, at),
@@ -314,7 +314,7 @@ impl State {
     }
 
     /// Arrows and chips move and filter; SELECT turns the section.
-    fn panel_input(&mut self, keys: &Keys) -> Effect {
+    fn panel_input(&mut self, app: &App, keys: &Keys) -> Effect {
         let total = self.total();
         self.chosen_mut().cursor.step(keys.up_down, total, STORE_LIST_ROWS);
         self.select();
@@ -334,7 +334,7 @@ impl State {
         } else if keys.is_pressed(VIEW.key) {
             self.page = Page::View { at: RowCursor::default() };
         } else if keys.is_pressed(OPTIONS.key) {
-            (self.page, self.place, self.acts) = (Page::Options, Place::default(), self.acts());
+            (self.page, self.place, self.acts) = (Page::Options, Place::default(), self.acts(app));
         } else if keys.is_pressed(DETAILS.key) && self.has_item() {
             self.details.open();
             self.page = Page::Details;

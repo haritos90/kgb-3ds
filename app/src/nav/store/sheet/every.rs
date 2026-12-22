@@ -2,6 +2,7 @@
 
 use server::store::Order;
 use ui::Label;
+use ui::lang::capitalized;
 use ui::model::{FactGroup, Line, Pair, Prompt, Tone};
 use ui::screens;
 
@@ -86,7 +87,7 @@ impl Every {
         let stays = |(wanted, left): (&Wanted, &Left)| {
             let why = match left {
                 Left::Choice => language::string(Label::ValueNeedsChoice),
-                Left::Fault(fault) => language::cause(fault),
+                Left::Fault(fault) => capitalized(&language::cause(fault)),
             };
             Pair::new(wanted.app.clone(), why)
         };

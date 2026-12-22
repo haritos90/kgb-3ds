@@ -1,6 +1,7 @@
 //! The Store's sheets: before a run or removal, and during.
 
 use ui::lang::Label;
+use ui::lang::app::NAME;
 use ui::model::{
     BottomScreen, CONFIRM_KEY, Choice, Command, FactGroup, Hint, Key, Line, PICK_KEY, Pair, Prompt, StoreDetail,
     StoreFilter, StoreItem, StoreSection, Tone, TopScreen,
@@ -143,7 +144,7 @@ fn update_all() -> BottomScreen {
     let title = language().locale().counted(Label::PromptUpdateMany, going.len());
     let lines = vec![
         warned(named(Label::PlanSystemFiles, &["config.ini"])),
-        muted(named(Label::PlanLeftOut, &["Cedar Chat", "Remote Pad"])),
+        muted(named(Label::PlanLeftOut, &["Cedar Chat", NAME])),
     ];
     over(sheet(title, &listed(&going, language().locale()), lines, (Label::ButtonCancel, Some(Label::ButtonUpdate))))
 }
@@ -289,7 +290,7 @@ fn update_all_page() -> TopScreen {
     let going = going.into_iter().chain([changed]).collect();
     let left = vec![
         Pair::new(own("Cedar Chat"), text(Label::ValueNeedsChoice)),
-        Pair::new(own("Remote Pad"), sentence(Label::ErrorScriptRar)),
+        Pair::new(own(NAME), sentence(Label::ErrorRunningAppReplace)),
     ];
     page(&[group(Label::StoreUpdateAll, going), group(Label::GroupLeftOut, left)], Label::ButtonCancel)
 }
