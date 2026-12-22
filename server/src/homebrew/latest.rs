@@ -165,6 +165,8 @@ mod tests {
         std::fs::remove_dir_all(&root).ok();
         let fs = crate::host::HostFs::new(&root).unwrap();
         assert_eq!(last_checked(&fs), 0);
+        let times = [CHECKED_FILE, check::TABLE.checked, crate::games::check::TABLE.checked];
+        assert!(times.into_iter().all(crate::storage::is_kept), "no visitor sets one");
         keep_checked(&fs, 1_795_700_000).unwrap();
         assert_eq!(last_checked(&fs), 1_795_700_000);
         std::fs::write(root.join("3ds/kgb/kgb.checked"), "soon").unwrap();

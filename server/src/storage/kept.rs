@@ -60,7 +60,7 @@ pub const STORES_FILE: &str = app_path!("/stores-v1");
 pub const LAST_LINKS_FILE: &str = app_path!("/last-links");
 
 /// What the app trusts as it starts.
-const KEPT_FILES: [&str; 26] = [
+const KEPT_FILES: [&str; 29] = [
     SETTINGS_FILE,
     RESUME_FILE,
     NET_FILE,
@@ -87,6 +87,9 @@ const KEPT_FILES: [&str; 26] = [
     STORE_FILE,
     STORES_FILE,
     LAST_LINKS_FILE,
+    app_path!("/homebrew.checked"),
+    app_path!("/games.checked"),
+    app_path!("/", lang::app_id!(), ".checked"),
 ];
 
 /// Files holding a secret, and why nobody is sent them.
@@ -297,6 +300,9 @@ mod tests {
         assert!(is_kept("/3ds/kgb/Play-Later.tsv") && holds_kept(PLAY_LATER_FILE));
         assert!(is_kept("/3ds/kgb/GAMES.TSV") && is_kept("/3ds/kgb/Games.Index.part") && holds_kept(GAMES_INDEX_FILE));
         assert!(is_kept("/3ds/kgb/Games.sha256") && is_kept("/3ds/kgb/games.SHA256.sig") && holds_kept(GAMES_FILE));
+        for path in ["/3ds/kgb/homebrew.checked", "/3ds/kgb/Games.Checked", "/3ds/kgb/kgb.checked"] {
+            assert!(is_kept(path) && holds_kept(path), "{path}");
+        }
         for path in ["/3ds/kgb/settings.ini.bak", "/3ds/kgb/settings.in", "/3ds/kgb/net-v2", "/settings.ini"] {
             assert!(!is_kept(path) && !holds_kept(path), "{path}");
         }
