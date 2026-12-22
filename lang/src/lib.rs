@@ -1,6 +1,7 @@
 //! Languages, texts and theme names, from `translations.tsv` and `themes.tsv`.
 
 pub mod app;
+pub mod search;
 
 mod shared {
     include!(concat!(env!("OUT_DIR"), "/shared.rs"));

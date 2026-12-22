@@ -1,74 +1,15 @@
-//! A list's text search, and how it matches words.
+//! A list's text search, typed and changed.
 
-use std::iter::once;
+use lang::search::{self, Terms};
 
-/// The most characters a search keeps.
-pub const SEARCH_CHARS: usize = 64;
-
-/// Letters that match their plain form, in lower case.
-const ACCENTED: [(char, &str); 20] = [
-    ('a', "àáâãäåāăą"),
-    ('c', "çćĉċč"),
-    ('d', "ďđð"),
-    ('e', "èéêëēĕėęě"),
-    ('g', "ĝğġģ"),
-    ('h', "ĥħ"),
-    ('i', "ìíîïĩīĭįı"),
-    ('j', "ĵ"),
-    ('k', "ķ"),
-    ('l', "ĺļľŀł"),
-    ('n', "ñńņňŉ"),
-    ('o', "òóôõöøōŏő"),
-    ('r', "ŕŗř"),
-    ('s', "śŝşš"),
-    ('t', "ţťŧ"),
-    ('u', "ùúûüũūŭůűų"),
-    ('w', "ŵ"),
-    ('y', "ýÿŷ"),
-    ('z', "źżž"),
-    ('е', "ё"),
-];
-/// Letters that match two plain ones.
-const LIGATURES: [(char, [char; 2]); 3] = [('ß', ['s', 's']), ('æ', ['a', 'e']), ('œ', ['o', 'e'])];
-/// Marks that join the letter before them.
-const COMBINING: std::ops::RangeInclusive<char> = '\u{300}'..='\u{36F}';
-
-/// `character`, its accent off; a ligature gives two.
-fn plain(character: char) -> impl Iterator<Item = char> + Clone {
-    if let Some((_, [first, second])) = LIGATURES.iter().find(|(own, _)| *own == character) {
-        return once(*first).chain(Some(*second));
-    }
-    let base = ACCENTED.iter().find(|(_, accented)| accented.contains(character)).map_or(character, |(base, _)| *base);
-    once(base).chain(None)
-}
-
-/// `text` lower case, accents and joining marks off.
-fn folded(text: &str) -> impl Iterator<Item = char> + Clone + '_ {
-    let letters = text.chars().flat_map(char::to_lowercase).filter(|character| !COMBINING.contains(character));
-    letters.flat_map(plain)
-}
-
-/// Whether `term` lies inside `word`, as folded.
-fn has_term(word: &str, term: &[char]) -> bool {
-    let mut rest = folded(word);
-    loop {
-        let mut probe = rest.clone();
-        if term.iter().all(|wanted| probe.next() == Some(*wanted)) {
-            return true;
-        }
-        if rest.next().is_none() {
-            return false;
-        }
-    }
-}
+pub use lang::search::SEARCH_CHARS;
 
 /// What narrows a list: typed words found in row words.
 #[derive(Clone, Default, Debug)]
 pub struct Search {
     /// As shown: single-spaced, at most `SEARCH_CHARS` long.
     text: String,
-    /// The typed words, folded.
-    terms: Vec<Vec<char>>,
+    terms: Terms,
     /// Moves with every change of the text.
     stamp: u32,
 }
@@ -89,15 +30,12 @@ impl Search {
 
     /// Takes `text`; a blank one clears.
     pub fn set(&mut self, text: &str) {
-        let spaced = text.split_whitespace().collect::<Vec<_>>().join(" ");
-        let kept: String = spaced.chars().take(SEARCH_CHARS).collect();
-        let kept = kept.trim_end();
+        let kept = search::tidied(text);
         if kept == self.text {
             return;
         }
-        let terms = kept.split(' ').map(|word| folded(word).collect::<Vec<char>>());
-        self.terms = terms.filter(|term| !term.is_empty()).collect();
-        self.text = kept.to_string();
+        self.terms = Terms::of(&kept);
+        self.text = kept;
         self.stamp = self.stamp.wrapping_add(1);
     }
 
@@ -110,7 +48,7 @@ impl Search {
 
     /// Whether every typed word is in `words`; no search, always.
     pub fn matches(&self, words: &[&str]) -> bool {
-        self.terms.iter().all(|term| words.iter().any(|word| has_term(word, term)))
+        self.terms.matches(words)
     }
 }
 
@@ -156,6 +94,15 @@ mod tests {
         assert!(found("伝説", "ゼルダの伝説"));
         assert!(!found("ぜるだ", "ゼルダの伝説"));
         assert!(found("مرحبا", "مرحبا بالعالم"));
+    }
+
+    #[test]
+    fn full_widths_and_more_letters_match_their_plain_forms() {
+        assert!(found("quarry 3d", "ＱＵＡＲＲＹ ３Ｄ"));
+        assert!(found("３ｄ", "Quarry 3D"));
+        assert!(found("thorn", "Þorn") && found("þorn", "Thorn"));
+        assert!(found("ijssel", "Ĳssel") && found("sofnj", "ſofŋj"));
+        assert!(found("σοφίας", "ΣΟΦΊΑΣ"));
     }
 
     #[test]
