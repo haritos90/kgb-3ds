@@ -100,7 +100,7 @@ fn pour(from: &mut dyn FileRead, to: &mut dyn FileWrite, size: u64, transfer: Op
 
 /// Copies, then removes the source; a stopped copy is undone.
 pub(crate) fn move_across(fs: &dyn Fs, from: &str, to: &str, transfer: Option<&Transfer>) -> io::Result<()> {
-    if fs.stat(to).is_ok() {
+    if card::metadata(fs, to)?.is_some() {
         return Err(card::exists_already());
     }
     if let Err(error) = copy(fs, from, to, transfer) {

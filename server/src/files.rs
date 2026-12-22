@@ -268,7 +268,13 @@ struct Measure {
     counts_items: bool,
 }
 
-/// Weighs what `job` places, checks room, logs a shortage.
+/// Logs that `job` leaves `sources` where they are.
+fn log_refused<'a>(state: &State, job: Job, sources: impl IntoIterator<Item = &'a String>, fault: &Fault) {
+    let failed = job.item_failed();
+    sources.into_iter().for_each(|source| state.log(failed(paths::name(source), fault.clone())));
+}
+
+/// Weighs what `job` places; logs what keeps it from starting.
 fn plan(
     fs: &dyn Fs,
     state: &State,
@@ -277,7 +283,7 @@ fn plan(
     target: &str,
     transfer: &Transfer,
     what: &Subject,
-) -> Option<Measure> {
+) -> Result<Measure, Fault> {
     // Only a move across storages copies.
     let copied = sources.iter().copied().filter(|source| job == Job::Copy || crosses(source, target));
     let weight = weigh_all(fs, state, copied, transfer);
@@ -286,17 +292,19 @@ fn plan(
     let total = if counts_items { sources.len() as u64 } else { weight.bytes };
     transfer.set_total(total);
     transfer.set_counts_items(counts_items);
-    let needed = weight.bytes.saturating_add(FREE_RESERVE_BYTES);
-    // Room on the card comes from the undo space first.
-    let on_card = weight.bytes > 0 && Storage::of(target) == Some(Storage::Sd);
-    let room = if on_card { undo::make_room(fs, state, needed) } else { fs.space().map(|space| space.free) };
-    let free = room.unwrap_or(u64::MAX);
-    let is_short = weight.bytes > 0 && needed > free;
-    if let Some(no_room) = job.no_room().filter(|_| is_short) {
-        state.log(no_room(what.clone(), weight.bytes, free));
-        return None;
+    if weight.bytes > 0 {
+        let needed = weight.bytes.saturating_add(FREE_RESERVE_BYTES);
+        // Room on the card comes from the undo space first.
+        let on_card = Storage::of(target) == Some(Storage::Sd);
+        let room = if on_card { undo::make_room(fs, state, needed) } else { fs.space().map(|space| space.free) };
+        let free =
+            room.map_err(Fault::from).inspect_err(|fault| log_refused(state, job, sources.iter().copied(), fault))?;
+        if let Some(no_room) = job.no_room().filter(|_| needed > free) {
+            state.log(no_room(what.clone(), weight.bytes, free));
+            return Err(Failure::StorageFull.into());
+        }
     }
-    Some(Measure { total, counts_items })
+    Ok(Measure { total, counts_items })
 }
 
 /// Why `job` takes none of `sources`, if it may not.
@@ -321,8 +329,7 @@ pub fn run_as(
     on_clash: OnClash,
 ) {
     if let Some(failure) = refusal(job, sources, target) {
-        let failed = job.item_failed();
-        sources.iter().for_each(|source| state.log(failed(paths::name(source), failure.into())));
+        log_refused(state, job, sources, &failure.into());
         return active.end(JobEnd::Failed(failure.into()));
     }
     if job == Job::Delete {
@@ -333,8 +340,9 @@ pub fn run_as(
     // Names to skip are left out before anything is weighed.
     let skips = |source: &&String| on_clash == OnClash::Skip && placing::is_taken(fs, job, source, target);
     let (skipped, placed): (Vec<&String>, Vec<&String>) = sources.iter().partition(skips);
-    let Some(measure) = plan(fs, state, job, &placed, target, transfer, &what) else {
-        return active.end(JobEnd::Failed(Failure::StorageFull.into()));
+    let measure = match plan(fs, state, job, &placed, target, transfer, &what) {
+        Ok(measure) => measure,
+        Err(fault) => return active.end(JobEnd::Failed(fault)),
     };
     let mut placing =
         Placing { fs, state, job, target, on_clash, transfer, placed: Placed::default(), moves: Vec::new() };

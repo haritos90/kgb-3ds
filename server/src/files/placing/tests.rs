@@ -1,13 +1,14 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use crate::card::{dirs, spare_path};
+use crate::card::{create_empty, dirs, spare_path};
 use crate::config::{Settings, UndoSpace};
-use crate::files::tripwire::Tripwire;
-use crate::files::{Job, begin, run_as};
+use crate::failure::Failure;
+use crate::files::tripwire::{Act, Moment, Op, Snag, Tripwire};
+use crate::files::{Job, begin, move_across, run_as};
 use crate::host::HostFs;
 use crate::platform::Fs;
-use crate::state::{Finished, Reach, State};
+use crate::state::{Finished, JobEnd, Reach, State};
 use crate::storage::joined::Storages;
 use crate::storage::{OnClash, Storage};
 use crate::undo;
@@ -66,6 +67,29 @@ fn a_copy_onto_taken_names_fails_skips_or_keeps_both() {
     assert_eq!((read(&root, "dest/save.sav"), read(&root, "dest/game/old.bin")), ("old".into(), "old data".into()));
     paste(&fs, &state, Job::Copy, &["/save.sav"], "/dest", OnClash::Rename);
     assert_eq!(read(&root, "dest/save (3).sav"), "new", "the next free number");
+}
+
+#[test]
+fn a_name_that_cannot_be_looked_up_is_not_free() {
+    let (root, inner, state) = card("unread-name");
+    let at: Moment = Box::new(|op| (op == Op::Stat("/dest/save.sav")).then_some(Act::Fail));
+    let fs = Snag { inner, state: state.clone(), at };
+    let line = paste(&fs, &state, Job::Copy, &["/save.sav"], "/dest", OnClash::Fail);
+    assert_eq!((line.as_str(), read(&root, "dest/save.sav").as_str()), ("COPY save.sav 3B: 1 not copied", "old"));
+    assert!(move_across(&fs, "/save.sav", "/dest/save.sav", None).is_err());
+    assert!(create_empty(&fs, "/dest/save.sav").is_err());
+    assert_eq!((read(&root, "save.sav"), read(&root, "dest/save.sav")), ("new".into(), "old".into()));
+}
+
+#[test]
+fn a_card_whose_room_cannot_be_read_takes_no_copy() {
+    let (root, inner, state) = card("unread-room");
+    let fs = Snag { inner, state: state.clone(), at: Box::new(|op| (op == Op::Space).then_some(Act::Fail)) };
+    paste(&fs, &state, Job::Copy, &["/save.sav"], "/game", OnClash::Fail);
+    assert!(!root.join("game/save.sav").exists());
+    let Some(Finished::Job(done)) = state.finished().pop() else { panic!("a finished job") };
+    assert!(matches!(&done.end, JobEnd::Failed(fault) if fault.failure == Failure::AccessDenied), "{:?}", done.end);
+    assert_eq!(paste(&fs, &state, Job::Move, &["/save.sav"], "/game", OnClash::Fail), "MOVE save.sav");
 }
 
 #[test]

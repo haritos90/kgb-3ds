@@ -10,6 +10,7 @@ use super::*;
 use crate::bytes::{u16_be, u32_be, u32_le, u64_be};
 use crate::cia::{self, Header};
 use crate::config::Settings;
+use crate::files::tripwire::{Act, Moment, Op, Snag};
 use crate::host::{HostFs, HostSystem};
 use crate::lock::LockExt;
 use crate::platform::Titles;
@@ -194,6 +195,11 @@ fn an_existing_file_or_a_short_chain_leaves_nothing_new() {
     assert!(!root.join("b.cia").exists());
     let lines = log(&state);
     assert!(lines.iter().any(|line| line.contains("console certificates not found")), "{lines:?}");
+    // A name that cannot be looked up is not free.
+    let at: Moment = Box::new(|op| (op == Op::Stat("/a.cia")).then_some(Act::Fail));
+    let fs = Snag { inner: fs, state: state.clone(), at };
+    convert_image(&fs, &state, "/a.3ds", &chain(), Output::File("/a.cia"));
+    assert_eq!(std::fs::read(root.join("a.cia")).unwrap(), b"mine");
 }
 
 /// A large game's cartridge, zeros past its header.

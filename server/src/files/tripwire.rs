@@ -64,6 +64,7 @@ pub(crate) enum Op<'a> {
     Rename(&'a str, &'a str),
     /// A file or a folder.
     Remove(&'a str),
+    Space,
 }
 
 /// What a snag does to an operation it caught.
@@ -147,6 +148,7 @@ impl Fs for Snag {
         self.inner.rename(from, to)
     }
     fn space(&self) -> io::Result<Space> {
+        self.catch(Op::Space, "/")?;
         self.inner.space()
     }
 }

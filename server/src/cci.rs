@@ -79,7 +79,7 @@ fn check_room(fs: &dyn Fs, state: &State, plan: &Plan, output: Output) -> io::Re
     // Room on the card comes from the undo space first.
     let room = |bytes: u64| undo::make_room(fs, state, bytes);
     let refused = match output {
-        Output::File(path) if fs.stat(path).is_ok() => return Err(card::exists_already()),
+        Output::File(path) if card::metadata(fs, path)?.is_some() => return Err(card::exists_already()),
         Output::File(_) if plan.total() > FAT_FILE_MAX_BYTES => Some(Failure::CiaTooLarge),
         Output::File(_) => file_refusal(plan.total(), room(plan.total())?),
         Output::Install { .. } => (room(plan.header.content)? < plan.header.content).then_some(Failure::SdFull),

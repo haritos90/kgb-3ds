@@ -72,7 +72,7 @@ impl Placing<'_> {
         if paths::is_inside(from, to) || (is_itself && self.job != Job::Copy) {
             return Err(into_itself());
         }
-        if !is_itself && self.fs.stat(to).is_err() {
+        if !is_itself && card::metadata(self.fs, to)?.is_none() {
             return Ok(Landing::Free);
         }
         match self.on_clash {

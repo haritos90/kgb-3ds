@@ -374,7 +374,7 @@ pub fn read_capped(fs: &dyn Fs, path: &str, most: u64) -> io::Result<Vec<u8>> {
 
 /// Makes an empty file; fails when the name is taken.
 pub fn create_empty(fs: &dyn Fs, path: &str) -> io::Result<()> {
-    if fs.stat(path).is_ok() {
+    if metadata(fs, path)?.is_some() {
         return Err(exists_already());
     }
     fs.create(path, None)?.finish()
