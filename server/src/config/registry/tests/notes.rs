@@ -65,7 +65,10 @@ fn the_notes_say_what_each_setting_asked_for() {
             "mdns",
             "Allows access to the served web page by a .local domain name. When disabled, the served web page can only be accessed with the IP address of the console.",
         ),
-        ("nand", "Allows browsing files on the console's internal NAND storage through the served web page."),
+        (
+            "nand",
+            "The NAND PIN, new every 30 seconds, opens the internal NAND storage to the web page, read-only, and to changes in Files. Saves from the text editor ask for keys instead.",
+        ),
         ("lid", "Allows the app to continue serving the web page even when the lid is closed."),
         (
             "screens_off",

@@ -1,12 +1,9 @@
-use std::time::Duration;
-
 use lang::{Language, NumberFormat};
 
 use super::*;
 use crate::config::restart::needs_restart;
 use crate::config::{AppPassword, AppUpdates, Check, Folder, LinkLife, Pin};
 use crate::message::level::Level;
-use crate::state::State;
 use crate::time::{DateFormat, Formats, TimeFormat, format_date};
 
 mod levels;
@@ -16,7 +13,7 @@ mod samples;
 mod updates;
 
 /// The Settings rows as the UI samples draw them.
-const BOARD_ROWS: [(&str, &str); 33] = [
+const BOARD_ROWS: [(&str, &str); 32] = [
     ("Theme", "Dark"),
     ("Web theme", "Follow browser"),
     ("Language", "English"),
@@ -49,7 +46,6 @@ const BOARD_ROWS: [(&str, &str); 33] = [
     ("Music folder", "/music"),
     ("Closed-lid keys", "On"),
     ("Debug options", "Off"),
-    ("New NAND PIN", ""),
 ];
 const LETTERS: &str = "kmtprvxehwqabzcn";
 /// 25 Nov 2026, 14:02 UTC.
@@ -116,14 +112,13 @@ fn the_page_shows_the_boards_rows_in_order() {
             "Screenshot options",
             "Music",
             "Music",
-            "Debug",
             "Debug"
         ]
     );
-    // Signing out and the secrets' rows act instead of listing.
-    let is_action = |i: &usize| matches!(PAGE[*i].entry.kind(), Kind::SignOut | Kind::Pin | Kind::Password);
+    // Signing out and New app password act instead of listing.
+    let is_action = |i: &usize| matches!(PAGE[*i].entry.kind(), Kind::SignOut | Kind::Password);
     let actions: Vec<usize> = (0..PAGE.len()).filter(is_action).collect();
-    assert_eq!(actions, [7, 9, 32]);
+    assert_eq!(actions, [7, 9]);
     let typed: Vec<&str> =
         PAGE.iter().filter(|row| row.entry.kind() == Kind::Folder).map(|row| row.entry.key).collect();
     assert_eq!(typed, ["screenshot_folder", "music_folder"]);
@@ -152,7 +147,7 @@ fn the_restart_group_holds_what_restarts_the_server_and_nothing_else() {
         PAGE.iter().filter(|page_row| in_group(page_row.entry)).map(|page_row| page_row.entry.key).collect();
     assert_eq!(group, ["web", "port", "mdns", "nand"]);
     // The debug options only lead to NAND access.
-    assert!(!restarts(entry("debug")) && !restarts(entry("nand_pin")));
+    assert!(!restarts(entry("debug")));
 }
 
 #[test]
@@ -177,7 +172,7 @@ fn the_list_heads_each_group_with_its_name() {
     assert_eq!(lines[28..32], ["[System]", "Undo space", "Server log level", "System log level"]);
     assert_eq!(lines[32..36], ["[Screenshot options]", "Screenshot keys", "Screenshots", "Screenshots folder"]);
     assert_eq!(lines[36..39], ["[Music]", "Music folder", "Closed-lid keys"]);
-    assert_eq!(lines[39..], ["[Debug]", "Debug options", "New NAND PIN"]);
+    assert_eq!(lines[39..], ["[Debug]", "Debug options"]);
     assert_eq!(HEADINGS, [0, 6, 12, 14, 19, 28, 32, 36, 39]);
     // The settings keep the page's order.
     let keys = |rows: &mut dyn Iterator<Item = PageRow>| rows.map(|row| row.entry.key).collect::<Vec<_>>();
@@ -196,8 +191,8 @@ fn the_list_heads_each_group_with_its_name() {
             "music_folder",
             "music_lid_keys",
             "debug",
-            "nand_pin",
-            "nand_pin"
+            "debug",
+            "debug"
         ]
     );
 }
@@ -260,7 +255,7 @@ fn every_listed_value_reads_back_from_its_word() {
             assert_eq!(entry.field.read(&word), Some(value), "{} {word}", entry.key);
         }
     }
-    let code = entry("nand_pin");
+    let code = entry("retired_pin");
     assert_eq!(code.field.read("012345"), Some(Value::Pin(Pin::parse("012345"))));
     assert_eq!(code.word(&defaults), "");
     let password = entry("app_password");
@@ -359,9 +354,8 @@ fn cards_preview_the_value_and_name_some_defaults() {
     let card = card();
     assert_eq!(text("date", &board(), card), format_date(NOW, DateFormat::DayMonthNameYear, Language::DEFAULT));
     assert_eq!(text("time", &Settings { time: TimeFormat::TwelveHour, ..board() }, card), "2:02 PM");
-    let secrets = Settings { nand_pin: Pin::parse("112233"), app_password: AppPassword::parse(LETTERS), ..board() };
-    assert_eq!(text("nand_pin", &secrets, card), "112 233");
-    assert_eq!(text("nand_pin", &Settings::default(), card), "");
+    let secrets = Settings { retired_pin: Pin::parse("112233"), app_password: AppPassword::parse(LETTERS), ..board() };
+    assert_eq!(text("retired_pin", &secrets, card), "", "no card shows a PIN");
     assert_eq!(text("app_password", &secrets, card), "kmtp-rvxe-hwqa-bzcn");
     assert_eq!(
         (text("app_password", &secrets, Spot::Row), text("app_password", &secrets, Spot::List)),
@@ -433,48 +427,21 @@ fn choosing_a_value_changes_only_its_setting() {
 }
 
 #[test]
-fn only_secrets_are_made_anew() {
+fn only_the_app_password_is_made_anew() {
     let mut drawn = [5u32, 6].into_iter();
     let mut random = |bytes: &mut [u8]| {
         bytes.fill(0);
         bytes[..4].copy_from_slice(&drawn.next().unwrap_or(7).to_be_bytes());
         Ok(())
     };
-    let mut settings = Settings { nand_pin: Pin::parse("000004"), ..board() };
-    entry("nand_pin").renew(&mut settings, &[], &mut random).unwrap();
-    assert_eq!(settings.nand_pin, Pin::parse("000005"));
-    entry("app_password").renew(&mut settings, &[], &mut random).unwrap();
-    assert_eq!(settings.app_password.map(|password| password.to_string()), Some("aaag-aaaa-aaaa-aaaa".into()));
+    let mut settings = Settings { retired_pin: Pin::parse("000004"), ..board() };
+    entry("app_password").renew(&mut settings, &mut random).unwrap();
+    assert_eq!(settings.app_password.map(|password| password.to_string()), Some("aaaf-aaaa-aaaa-aaaa".into()));
     let before = settings;
-    entry("web").renew(&mut settings, &[], &mut random).unwrap();
+    for key in ["web", "retired_pin"] {
+        entry(key).renew(&mut settings, &mut random).unwrap();
+    }
     assert_eq!(settings, before);
-}
-
-#[test]
-fn new_nand_pin_skips_the_old_one_the_retired_pin_and_kept_page_pins() {
-    let mut settings = Settings { nand_pin: Pin::parse("135791"), retired_pin: Pin::parse("112233"), ..board() };
-    let state = State::new(settings);
-    state.show_screens(true);
-    let draw = |seconds: u64, number: u32| {
-        let at = state.started() + Duration::from_secs(seconds);
-        state
-            .page_pin(at, |bytes| {
-                bytes.fill(0);
-                bytes[..4].copy_from_slice(&number.to_be_bytes());
-                Ok(())
-            })
-            .unwrap();
-    };
-    draw(1, 482_913);
-    draw(31, 246_802);
-    let mut offers = [135_791_u32, 112_233, 482_913, 246_802, 975_310].into_iter();
-    let mut random = |bytes: &mut [u8]| {
-        bytes.fill(0);
-        bytes[..4].copy_from_slice(&offers.next().unwrap_or_default().to_be_bytes());
-        Ok(())
-    };
-    entry("nand_pin").renew(&mut settings, &state.kept_page_pins(), &mut random).unwrap();
-    assert_eq!(settings.nand_pin, Pin::parse("975310"));
 }
 
 #[test]
@@ -489,8 +456,6 @@ fn a_question_shows_a_long_value_where_one_is_given() {
     // Else the card's words; lists keep the short ones.
     assert_eq!(text("lid", &Settings { serves_with_lid_closed: false, ..board() }, asked), "Sleep");
     assert_eq!(text("undo_space", &board(), asked), text("undo_space", &board(), card()));
-    let nand = Settings { nand_pin: Pin::parse("112233"), ..board() };
-    assert_eq!(text("nand_pin", &nand, asked), "112 233");
     assert_eq!(text("date", &board(), asked), format_date(NOW, DateFormat::DayMonthNameYear, Language::DEFAULT));
     assert_eq!(
         (text("app_check", &board(), Spot::List), text("app_check", &board(), Spot::Row)),

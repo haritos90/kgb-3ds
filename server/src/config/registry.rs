@@ -27,7 +27,7 @@ pub use list::{HEADINGS, LIST, ListRow, is_under_its_need, setting_at};
 pub use updates::UPDATES;
 
 /// Every setting in file order; reading follows it too.
-pub static ENTRIES: [Entry; 72] = [
+pub static ENTRIES: [Entry; 71] = [
     access::PIN,
     access::LINK_LIFE,
     access::SIGN_OUT_ALL,
@@ -153,13 +153,6 @@ pub static ENTRIES: [Entry; 72] = [
     .shown(Row::new(Group::Restart, Label::SettingNandAccess).noting(&[Label::SettingNandAccessNote]))
     .needing("debug")
     .asking_first()
-    .saved(Saved::UnlessDefault),
-    Entry::new(
-        "nand_pin",
-        &PinCode { get: |settings| settings.nand_pin, set: |settings, pin| settings.nand_pin = pin },
-    )
-    .shown(Row::new(Group::Debug, Label::SettingNewNandPin).noting(&[Label::SettingNewNandPinNote]))
-    .needing("nand")
     .saved(Saved::UnlessDefault),
     Entry::new(
         "theme",

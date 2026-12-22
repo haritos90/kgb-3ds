@@ -24,7 +24,7 @@ not_saved	error	toast_not_saved
 tickets_kept	warning	toast_tickets_kept	
 tickets_in_use	warning	toast_tickets_in_use	
 tickets_later	warning	toast_tickets_later	
-pins_not_made	error	toast_pins_not_made	
+password_not_made	error	toast_password_not_made	
 signed_out	success	toast_signed_out	
 not_checked	warning	toast_not_checked	
 buttons_wait	warning	toast_buttons_wait	

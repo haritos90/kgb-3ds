@@ -3,7 +3,6 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use server::config::Pin;
 use server::host::HostFs;
 use server::platform::Fs;
 use server::storage::Storage;
@@ -47,8 +46,8 @@ pub(super) fn in_nand_at(name: &str, folder: &str) -> Bench {
     bench.app.update_settings(|settings| {
         settings.is_debug = true;
         settings.is_nand_on = true;
-        settings.nand_pin = Pin::parse(PIN);
     });
+    bench.show_nand_pin(PIN);
     bench.nav.files.open_folder(folder.into());
     pump(&mut bench);
     assert_eq!(crate::nav::tests::listed(&mut bench), [NOTE]);

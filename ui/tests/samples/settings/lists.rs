@@ -23,7 +23,7 @@ pub(super) const DATES: [&str; 6] =
     ["MM/DD/YYYY", "MMM DD, YYYY", "DD/MM/YYYY", "DD MMM YYYY", "DD.MM.YYYY", "YYYY-MM-DD"];
 
 /// Every row as the app lists them, headings included.
-pub const ROWS: [(&str, &str); 42] = [
+pub const ROWS: [(&str, &str); 41] = [
     ("Display", ""),
     ("Theme", "Dark"),
     ("Web theme", "Follow browser"),
@@ -65,5 +65,4 @@ pub const ROWS: [(&str, &str); 42] = [
     ("Closed-lid keys", "On"),
     ("Debug", ""),
     ("Debug options", "Off"),
-    ("New NAND PIN", ""),
 ];

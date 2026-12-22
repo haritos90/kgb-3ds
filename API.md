@@ -642,7 +642,7 @@ Where the server differs from the standard:
 | The app's own state files in `/3ds/kgb/` (`settings.ini`, `resume`, `net-v1`, `homebrew.tsv`, `homebrew.sha256`, `homebrew.sha256.sig`, `homebrew.icons`, `games.tsv`, `games.sha256`, `games.sha256.sig`, `games.index`, `play-later.tsv`, `homebrew.checked`, `games.checked`, `kgb.checked`, `titles-v1`, `done-v1`, `autorun-v1`, `removed-v1`, `codes-checked-v1`, `plays-v1`, `asides-v1`, `parts-v1`, `music-v1`, `dirs-v1`, `playlists-v1`, `music-resume-v1`, `store-v1`, `stores-v1`, `views-v1`, `last-links`), what a save leaves of them, what did not read and has `.bad` after its name, the folders `stores` and `update` beside them with all they hold, and every folder above them, `/` included | 403 `kept_read_only`. |
 | The undo space, `/3ds/kgb/undo` | 403 `undo_private` for the folder itself. Inside it, a path answers as a missing one does, 404 `not_found` or 409 `parent_missing`; the space does not show in listings. |
 
-`COPY`, `POST /:api/extract`, and `POST /:api/install` with a `path` and no `delete=1`, refuse their source: anything in NAND with 403 `nand_read_only`, or 403 `unique_to_console` for the files that identify the console; the state files and what holds them with 403 `kept_read_only`; and `settings.ini`, which holds the app password and NAND PIN, and every folder that holds it, the root included, with 403 `settings_unreadable`. A copy out of `/!card` or `/!saves` is allowed. A `COPY` out of the undo space answers 404 `not_found`; `POST /:api/install` with a `path` in it answers 403 `undo_private`, with `delete=1` or without, and so does `POST /:api/extract`.
+`COPY`, `POST /:api/extract`, and `POST /:api/install` with a `path` and no `delete=1`, refuse their source: anything in NAND with 403 `nand_read_only`, or 403 `unique_to_console` for the files that identify the console; the state files and what holds them with 403 `kept_read_only`; and `settings.ini`, which holds the app password, and every folder that holds it, the root included, with 403 `settings_unreadable`. A copy out of `/!card` or `/!saves` is allowed. A `COPY` out of the undo space answers 404 `not_found`; `POST /:api/install` with a `path` in it answers 403 `undo_private`, with `delete=1` or without, and so does `POST /:api/extract`.
 
 Reading is refused less: a `GET` of `settings.ini` answers 403 `settings_unreadable`, and a `GET` of a file in NAND that identifies the console answers 403 `unique_to_console`; `ls` and `tree` mark those files `unreadable`. The other state files can be read.
 
@@ -720,7 +720,7 @@ Every failure has a `code` and a status. `error` is the English text of the defa
 | `undo_private` | 403 | Kept for undo only |
 | `undo_holds_tickets` | 403 | Holds copies of deleted tickets |
 | `undo_gone` | 404 | No longer in the undo space |
-| `settings_unreadable` | 403 | settings.ini holds the app password and NAND PIN |
+| `settings_unreadable` | 403 | settings.ini holds the app password |
 | `unique_to_console` | 403 | Unique to this console |
 | `destination_refused` | 403 | Invalid destination |
 | `infinite_depth` | 403 | Infinite depth unsupported |

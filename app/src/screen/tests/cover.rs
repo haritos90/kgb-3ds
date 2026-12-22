@@ -2,7 +2,8 @@
 
 use std::time::{Duration, Instant};
 
-use server::config::{Pin, Settings};
+use server::config::Settings;
+use server::lock::LockExt;
 use server::period::PICTURE_PACE;
 use server::state::{Ask, Note, Watch};
 
@@ -28,13 +29,7 @@ fn step(
 
 #[test]
 fn incremental_cover_transitions_for_home_log_and_nand_pin_match_covered_screen() {
-    let settings = Settings {
-        is_pin_enabled: false,
-        is_nand_on: false,
-        is_debug: true,
-        nand_pin: Pin::parse("246810"),
-        ..answered()
-    };
+    let settings = Settings { is_pin_enabled: false, is_nand_on: false, is_debug: true, ..answered() };
     let mut bench = Bench::new("screen-cover-transitions", Some(&settings));
     let (glass, mut screens, state) = (Recorder::default(), judging(), bench.app.state.clone());
     watched(&state);
@@ -73,19 +68,20 @@ fn incremental_cover_transitions_for_home_log_and_nand_pin_match_covered_screen(
     }
 
     // None -> Some when NAND access turns on.
+    bench.fake.secret_offers.locked().extend([246_810]);
     state.edit_settings(|current| current.is_nand_on = true);
     let (header, is_same) = step(&mut bench, &mut screens, &glass, &mut page, (next_at(), since));
     assert!(!header.flags.is_keyframe && is_same, "enabling NAND access matches covered screen");
     assert!(screens.cover.is_some() && page.top != screens.top.pixels());
     since = header.number;
 
-    // Rotating the NAND PIN alone changes no covered pixel.
+    // The NAND PIN turning alone changes no covered pixel.
     let before_raw = screens.top.pixels().to_vec();
-    state.edit_settings(|current| current.nand_pin = Pin::parse("975310"));
+    bench.show_nand_pin("975310");
     bench.view.log.pull(&state);
     draw(&mut screens, &mut bench, &glass);
     assert!(screens.top.pixels() != before_raw.as_slice(), "raw canvas shows the new NAND PIN");
-    assert!(page.top == covered(&screens), "covered screen stays identical after PIN rotation");
+    assert!(page.top == covered(&screens), "covered screen stays identical once the PIN turned");
     screens.publish(&state, Seen::default(), next_at(), false);
     let ask = Ask { watcher: 1, since, until: Instant::now() };
     assert!(matches!(state.watch(ask, &|| true), Watch::Nothing), "no frame sent for identical cover");

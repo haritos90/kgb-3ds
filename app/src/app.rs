@@ -287,9 +287,6 @@ impl App {
         }
         if settings.has_nand_access() {
             self.state.log(LogNote::nand_access_stated());
-            if let Some(pin) = settings.nand_access_pin() {
-                self.state.log(LogNote::nand_pin(&pin.spaced()));
-            }
         }
         if settings.screens_off.after().is_some() {
             self.state.log(LogNote::screens_off_after(settings.screens_off.label()));

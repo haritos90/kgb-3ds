@@ -6,8 +6,8 @@ use server::host::HostSystem;
 use server::platform::{CoreLoad, Live, Media, Space, Title};
 use server::state::{Job, JobEnd, Kind, Leave, Reach, Subject, Unfinished};
 
-use crate::fixture::Fixture;
-use crate::nand::{NAND_BASIC, NAND_PIN, console, open};
+use crate::fixture::{Fixture, NAND_PIN};
+use crate::nand::{NAND_BASIC, console, open};
 
 fn info(fixture: &Fixture, query: &str, headers: &[(&str, &str)]) -> String {
     let response = fixture.call("GET", &format!("/:api/info{query}"), headers, b"");

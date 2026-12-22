@@ -186,9 +186,7 @@ switch_default_off	BODY	120	17	(default off)
 setting_requires_note	BODY	170	24	(requires {})
 setting_requires	SMALL	60	10	Requires
 setting_nand_access	BODY	240	34	NAND access
-setting_nand_access_note	SMALL	1068	180	Allows browsing files on the console's internal NAND storage through the served web page.
-setting_new_nand_pin	BODY	240	34	New NAND PIN
-setting_new_nand_pin_note	SMALL	1424	241	NAND PIN is asked for before anything on the console's internal NAND storage is changed, except a save from the text editor, which asks for keys, and before it can be browsed through the served web page.
+setting_nand_access_note	SMALL	1068	180	The NAND PIN, new every 30 seconds, opens the internal NAND storage to the web page, read-only, and to changes in {tab_files}. Saves from the text editor ask for keys instead.
 nand_enable_title	TITLE	260	29	Enable NAND access?
 nand_edit_title	TITLE	260	29	Edit a file in NAND?
 nand_warning	BODY	520	74	Changes to NAND can stop the console from starting
@@ -425,7 +423,7 @@ service_game_card	SMALL	316	53	game card
 service_title_list	SMALL	316	53	title list
 log_random_failed	SMALL	316	53	READ random numbers: {cause}
 log_led_failed	SMALL	316	53	SET notification LED: {cause}
-log_pins_not_made	SMALL	316	53	MAKE PINs: {cause}
+log_password_not_made	SMALL	316	53	MAKE app password: {cause}
 log_tickets_unread	SMALL	316	53	READ ticket details: {stored}; {exported}
 log_autostart_off	SMALL	316	53	START waits: press A
 log_listening	SMALL	316	53	LISTEN on port {port}
@@ -1614,7 +1612,7 @@ toast_not_undone	BODY	300	43	Not undone: {}
 toast_tickets_kept	BODY	300	43	Kept {}: not readable whole
 toast_tickets_later	BODY	300	43	Kept {}: no room for more copies
 toast_tickets_in_use	BODY	300	43	Kept {}: now in use
-toast_pins_not_made	BODY	300	43	PINs not made: {}
+toast_password_not_made	BODY	300	43	App password not made: {}
 toast_signed_out	BODY	300	43	Browsers signed out: {}
 toast_buttons_wait	BODY	300	43	HOME and POWER wait for work to end
 head_clocks	TITLE	140	15	Clocks
@@ -1753,7 +1751,7 @@ error_nand_read_only	SMALL	316	53	NAND is read-only
 error_game_card_read_only	SMALL	316	53	the game card is read-only
 error_saves_read_only	SMALL	316	53	save data changes only by a restore
 error_kept_read_only	SMALL	316	53	settings change on the console
-error_settings_unreadable	SMALL	316	53	settings.ini holds the app password and NAND PIN
+error_settings_unreadable	SMALL	316	53	settings.ini holds the app password
 error_unique_to_console	SMALL	316	53	unique to this console
 error_destination_refused	SMALL	316	53	invalid destination
 error_infinite_depth	SMALL	316	53	infinite depth unsupported

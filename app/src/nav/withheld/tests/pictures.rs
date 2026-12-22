@@ -1,6 +1,6 @@
 //! What a saved picture holds, by whose keys took it.
 
-use server::config::{Pin, ReaderSize, Screenshots};
+use server::config::{ReaderSize, Screenshots};
 use server::state::Note;
 use server::time::Formats;
 use ui::Canvas;
@@ -17,14 +17,14 @@ const SECOND: &str = "975313";
 const PASSWORD: &str = "kmtprvxehwqabzcn";
 const BOTH_WAYS: [Source; 2] = [Source::Console, Source::Page];
 
-/// Settings where Home shows both PINs, NAND's `pin`.
-fn pins(pin: &str) -> Settings {
-    Settings { is_debug: true, is_nand_on: true, nand_pin: Pin::parse(pin), ..answered() }
+/// Settings where Home shows both PINs.
+fn pins() -> Settings {
+    Settings { is_debug: true, is_nand_on: true, ..answered() }
 }
 
 /// `pin` as a card and the log write it.
 fn spaced(pin: &str) -> String {
-    Pin::parse(pin).unwrap().spaced()
+    format!("{} {}", &pin[..3], &pin[3..])
 }
 
 /// Takes the saved pictures off the card.
@@ -72,7 +72,8 @@ fn nothing() -> Vec<u8> {
 
 #[test]
 fn no_picture_of_home_tells_one_pin_from_another() {
-    let mut bench = Bench::new("picture-home", Some(&pins(FIRST)));
+    let mut bench = Bench::new("picture-home", Some(&pins()));
+    bench.show_nand_pin(FIRST);
     bench.app.state.log(Note::nand_pin(&spaced(FIRST)));
     bench.view.log.pull(&bench.app.state.clone());
     let (top, bottom) = bench.screens();
@@ -129,17 +130,11 @@ fn texts(pin: &str) -> Vec<(&'static str, Bench)> {
     };
     let mut reader = log("picture-log-reader");
     reader.press(controls::log::READER.key);
-    let mut setting = Bench::new("picture-setting", Some(&pins(pin)));
-    setting.tap(Touch::Tab(Tab::System));
-    // Settings, then up to its last row.
-    for key in [Key::Down, Key::A, Key::Up] {
-        setting.press(key);
-    }
     let mut viewer = in_files("picture-viewer");
-    viewer.app.update_settings(|settings| *settings = pins(pin));
+    // A line an older version wrote.
     viewer.app.sd.write_all(SETTINGS_FILE, format!("nand_pin = {pin}\n").as_bytes()).unwrap();
     read(&mut viewer, SETTINGS_FILE);
-    vec![("log", log("picture-log")), ("log reader", reader), ("setting", setting), ("viewer", viewer)]
+    vec![("log", log("picture-log")), ("log reader", reader), ("viewer", viewer)]
 }
 
 /// Opens the text file `path` in Files.
@@ -170,7 +165,7 @@ fn a_pin_in_a_text_is_starred_in_every_picture() {
 
 /// The benches showing the app password, by a name.
 fn passwords() -> Vec<(&'static str, Bench)> {
-    let settings = Settings { has_app_password: true, app_password: AppPassword::parse(PASSWORD), ..pins(FIRST) };
+    let settings = Settings { has_app_password: true, app_password: AppPassword::parse(PASSWORD), ..pins() };
     let mut card = Bench::new("picture-password", Some(&settings));
     card.tap(Touch::Tab(Tab::System));
     for key in [Key::Down, Key::A] {
@@ -275,7 +270,7 @@ fn other_texts_keep_their_digits_in_a_picture() {
 
 #[test]
 fn a_picture_waits_for_both_screens_and_never_reaches_the_glass_or_a_page() {
-    let mut bench = Bench::new("picture-waits", Some(&pins(FIRST)));
+    let mut bench = Bench::new("picture-waits", Some(&pins()));
     let (glass, mut screens, state) = (Recorder::default(), Screens::default(), bench.app.state.clone());
     let ask = || Question { watcher: 1, since: 0, until: Instant::now() };
     assert!(matches!(state.watch(ask(), &|| true), Watch::Nothing));

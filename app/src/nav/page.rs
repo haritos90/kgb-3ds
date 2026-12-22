@@ -18,13 +18,12 @@ use crate::view::View;
 /// Keys that move or go back, allowed on any screen.
 const MOVES: [Key; 5] = [Key::Up, Key::Down, Key::B, Key::L, Key::R];
 /// Lock, NAND and Debug settings stay the console's.
-const KEPT_SETTINGS: [Label; 7] = [
+const KEPT_SETTINGS: [Label; 6] = [
     Label::SettingPin,
     Label::SettingSignOutAll,
     Label::SettingAppPassword,
     Label::SettingNewAppPassword,
     Label::SettingNandAccess,
-    Label::SettingNewNandPin,
     Label::SettingDebugOptions,
 ];
 

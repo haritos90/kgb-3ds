@@ -65,13 +65,17 @@ impl Realm {
     pub(crate) fn is_guarded(self, settings: &Settings) -> bool {
         match self {
             Realm::Normal => settings.is_pin_enabled,
-            Realm::Nand => settings.nand_access_pin().is_some(),
+            Realm::Nand => settings.has_nand_access(),
         }
     }
 
     /// The realm whose PIN a refusal asks for.
     pub(crate) fn asked_by(fault: &Fault) -> Realm {
-        if fault.failure == Failure::NandPinNeeded { Realm::Nand } else { Realm::Normal }
+        match fault.failure {
+            Failure::NandPinNeeded => Realm::Nand,
+            Failure::PinExpired if fault.detail.as_deref() == Some(NAND_PIN_FIELD) => Realm::Nand,
+            _ => Realm::Normal,
+        }
     }
 
     fn refusal(self) -> Fault {
@@ -223,8 +227,8 @@ pub(crate) fn sign_in<'a>(
         }
         _ if is_open => Realm::Normal,
         Opened::Into(_) => return Err(asked.refusal()),
-        Opened::Expired if asked == Realm::Normal => return Err(expired(runtime, peer, &typed.pin)),
-        Opened::Expired | Opened::Wrong => return Err(reject(runtime, peer, asked, struck)),
+        Opened::Expired(realm) if realm >= asked => return Err(expired(runtime, peer, asked, &typed.pin)),
+        Opened::Expired(_) | Opened::Wrong => return Err(reject(runtime, peer, asked, struck)),
     };
     let cookie = start_session(runtime, realm, &settings, era)?;
     if *way == SignIn::Script {
@@ -318,8 +322,8 @@ pub(crate) fn authorize(
     }
     let asked = asked(proven, needed);
     Err(match (password.as_deref(), opened) {
-        (Some(typed), Some(Opened::Expired)) if asked == Realm::Normal => expired(runtime, peer, typed),
-        (Some(_), Some(Opened::Expired | Opened::Wrong)) if is_pin => reject(runtime, peer, asked, struck),
+        (Some(typed), Some(Opened::Expired(realm))) if realm >= asked => expired(runtime, peer, asked, typed),
+        (Some(_), Some(Opened::Expired(_) | Opened::Wrong)) if is_pin => reject(runtime, peer, asked, struck),
         (Some(_), Some(Opened::Wrong)) => wrong_password(runtime, peer, asked),
         _ => asked.refusal(),
     })
@@ -355,17 +359,18 @@ pub(crate) fn retry_after(runtime: &Runtime, ip: IpAddr) -> Option<String> {
 
 /// Notes the proof; a person's widest forgets the address's failures.
 fn admit(runtime: &Runtime, ip: IpAddr, realm: Realm, settings: &Settings, era: Era, by: By) {
-    let is_widest = realm == Realm::Nand || settings.nand_access_pin().is_none();
+    let is_widest = realm == Realm::Nand || !settings.has_nand_access();
     let shown = Proven { realm, is_widest, forgives: by == By::Person && is_widest };
     runtime.state.admit(ip, shown, era);
 }
 
-/// Answers a page PIN of the minutes before: logged once.
-fn expired(runtime: &Runtime, ip: IpAddr, typed: &str) -> Fault {
+/// Answers a PIN of the minutes before: logged once.
+fn expired(runtime: &Runtime, ip: IpAddr, asked: Realm, typed: &str) -> Fault {
     if runtime.state.throttle().is_new_expired(ip, typed, Instant::now()) {
         runtime.state.log_refusal(Refused::Expired, ip, || Note::auth_expired(&ip.to_string()));
     }
-    Failure::PinExpired.into()
+    // The detail names the field to send again.
+    Fault { failure: Failure::PinExpired, detail: (asked == Realm::Nand).then(|| NAND_PIN_FIELD.to_string()) }
 }
 
 /// Answers a password no PIN: logged once a window.

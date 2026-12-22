@@ -39,7 +39,6 @@ pub(super) fn applied(edit: &Edit<Settings>, current: &Settings) -> Settings {
         number_format,
         is_debug,
         is_nand_on,
-        nand_pin,
         retired_pin,
         theme,
         web_theme,

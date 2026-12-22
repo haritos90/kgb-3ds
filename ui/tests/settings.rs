@@ -15,7 +15,7 @@ const PAGES: [&str; 6] = [
     "settings-web-theme",
     "settings-undo",
     "settings-switch",
-    "settings-nand-pin",
+    "settings-nand-on",
     "settings-edited",
     "settings-scrolled",
 ];
@@ -64,13 +64,8 @@ fn six_rows_answer_above_the_tabs_but_not_their_headings() {
 
 #[test]
 fn nand_rows_answer_only_while_what_they_need_is_on() {
-    // The page's end: Debug options, then the NAND PIN, last.
-    for (name, answers) in [("settings-debug", [true, false]), ("settings-nand-pin", [true, true])] {
-        let bottom_screen = sample(name);
-        for (place, answers) in (4..6).zip(answers) {
-            assert_eq!(touch(&bottom_screen, 160, row_y(place)).is_some(), answers, "{name} row {place}");
-        }
-    }
+    // Debug options ends the page.
+    assert_eq!(touch(&sample("settings-debug"), 160, row_y(5)), Some(Touch::Row(5)));
     // NAND access, fifth in the group's view, follows Debug options.
     assert_eq!(touch(&sample("settings-restart"), 160, row_y(4)), None);
     assert_eq!(touch(&sample("settings-nand"), 160, row_y(4)), Some(Touch::Row(4)));
@@ -291,7 +286,6 @@ fn a_greyed_row_names_the_setting_it_requires_unless_right_under_it() {
         ("settings-pin-off", "New app password", ""),
         ("settings-new-app-password-off", "New app password", ""),
         ("settings-restart", "NAND access", "(requires Debug options)"),
-        ("settings-debug", "New NAND PIN", "(requires NAND access)"),
     ];
     for (page, name, note) in greyed {
         let row = row_named(page, name);
@@ -303,7 +297,6 @@ fn a_greyed_row_names_the_setting_it_requires_unless_right_under_it() {
         ("settings-access", "Sign out all browsers"),
         ("settings-access", "New app password"),
         ("settings-nand", "NAND access"),
-        ("settings-nand-pin", "New NAND PIN"),
     ];
     for (page, name) in enabled {
         let row = row_named(page, name);
@@ -385,7 +378,7 @@ fn every_card_carries_its_note_but_five() {
 
 #[test]
 fn a_greyed_card_keeps_its_note() {
-    let greyed = ["settings-qr-life-pin-off", "settings-restart-nand", "settings-nand-pin-off", "settings-pin-off"];
+    let greyed = ["settings-qr-life-pin-off", "settings-restart-nand", "settings-pin-off"];
     for name in greyed.into_iter().chain(["settings-new-app-password-off"]) {
         let Top::Setting(help) = sample_top(name).body else { panic!("no card on {name}") };
         // Under its setting, the New app password card names nothing.

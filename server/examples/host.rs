@@ -41,14 +41,18 @@ fn main() -> io::Result<()> {
     println!("http://127.0.0.1:{}/", server.port());
     // This terminal is the console's screen, always lit.
     state.show_screens(true);
-    // The page PIN turns: each new one is told here.
-    let mut told = None;
+    // Both PINs turn: each new one is told here.
+    let mut told = [None; 2];
     loop {
-        let drawn = state.page_pin(Instant::now(), |bytes| system.secret(bytes))?;
-        let pin = drawn.map(|drawn| drawn.pin);
-        if pin != told {
-            println!("PIN: {}", pin.map_or_else(|| "off".into(), |pin| pin.to_string()));
-            told = pin;
+        let now = Instant::now();
+        let random = |bytes: &mut [u8]| system.secret(bytes);
+        let drawn = [("PIN", state.page_pin(now, random)?), ("NAND PIN", state.nand_pin(now, random)?)];
+        for ((name, drawn), told) in drawn.into_iter().zip(&mut told) {
+            let pin = drawn.map(|drawn| drawn.pin);
+            if pin != *told {
+                println!("{name}: {}", pin.map_or_else(|| "off".into(), |pin| pin.to_string()));
+                *told = pin;
+            }
         }
         std::thread::sleep(Duration::from_secs(1));
     }

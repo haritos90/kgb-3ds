@@ -6,7 +6,7 @@ use std::io;
 use lang::{Label, Locale};
 
 use crate::config::field::{Field, Kind, Spot, Value};
-use crate::config::{Check, Offer, Pin, Settings};
+use crate::config::{Check, Offer, Settings};
 
 /// The Settings page's groups, in its order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -194,14 +194,13 @@ impl Entry {
         self.field.sample(settings, value)
     }
 
-    /// Makes a new secret besides `besides`; other kinds stay.
+    /// Makes a new secret; other kinds stay.
     pub fn renew(
         &self,
         settings: &mut Settings,
-        besides: &[Pin],
         random: &mut dyn FnMut(&mut [u8]) -> io::Result<()>,
     ) -> io::Result<()> {
-        self.field.renew(settings, besides, random)
+        self.field.renew(settings, random)
     }
 
     pub(super) fn is_saved(&self, settings: &Settings, defaults: &Settings) -> bool {

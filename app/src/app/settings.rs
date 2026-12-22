@@ -125,9 +125,8 @@ impl App {
 
     /// Makes missing secrets from the system's random numbers only.
     fn fill_secrets(&self, settings: &mut Settings) {
-        let besides = self.state.kept_page_pins();
-        let made = settings.fill_secrets(&besides, |bytes| self.plat.secret(bytes));
-        self.state.log_err(made, LogNote::pins_not_made);
+        let made = settings.fill_secrets(|bytes| self.plat.secret(bytes));
+        self.state.log_err(made, LogNote::password_not_made);
     }
 
     /// Edits the settings, then schedules a coalesced save when changed.
@@ -213,10 +212,10 @@ impl App {
     /// Stores settings; what they switch takes effect.
     fn store(&mut self, settings: &Settings) {
         let mut settings = *settings;
-        // Turning NAND access on makes its PIN.
+        // Turning App password on makes its letters.
         self.fill_secrets(&mut settings);
         let before = self.state.settings();
-        let (had_nand, had_debug, had_pin) = (before.has_nand_access(), before.is_debug, before.nand_access_pin());
+        let (had_nand, had_debug) = (before.has_nand_access(), before.is_debug);
         let had_undo = before.undo_space.bytes();
         self.state.set_settings(settings);
         self.queue_save();
@@ -231,11 +230,6 @@ impl App {
             let turned = if had_nand { LogNote::nand_access_off() } else { LogNote::nand_access_on() };
             self.state.log(turned);
             self.switch_nand(settings.has_nand_access());
-        }
-        if let Some(pin) = settings.nand_access_pin()
-            && Some(pin) != had_pin
-        {
-            self.state.log(LogNote::nand_pin(&pin.spaced()));
         }
     }
 

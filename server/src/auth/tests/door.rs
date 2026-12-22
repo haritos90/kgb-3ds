@@ -3,9 +3,8 @@
 use super::*;
 
 const PAGE_PIN: u32 = 100_000;
-/// The NAND PIN `with_nand` sets.
-const NAND_PIN: &str = "135791";
-const OLD_NAND_PIN: &str = "246802";
+/// Shown once the first NAND PIN has turned.
+const NEXT_NAND_PIN: u32 = 246_802;
 const WRONG: &str = "987654";
 /// An address that never sent a PIN.
 const STRANGER: [u8; 4] = [192, 168, 1, 61];
@@ -72,6 +71,12 @@ fn page() -> String {
     format!("{PAGE_PIN:06}")
 }
 
+/// The NAND PIN Home shows, as typed.
+fn nand(runtime: &Runtime) -> String {
+    let shown = runtime.state.nand_pin(in_window(runtime, 0), |_| Err(std::io::ErrorKind::Unsupported.into()));
+    shown.unwrap().unwrap().pin.to_string()
+}
+
 fn situations() -> Vec<Situation> {
     let situation = |name, build: fn() -> (Runtime, String)| Situation { name, build };
     vec![
@@ -87,6 +92,7 @@ fn situations() -> Vec<Situation> {
             assert_eq!(status(&runtime, PRESENTER, &typed("222222")), 303);
             runtime.state.sign_out_all();
             show(&runtime, 0, PAGE_PIN);
+            show_nand(&runtime, 0, NEXT_NAND_PIN);
             pause(&runtime);
             (runtime, String::new())
         }),
@@ -98,11 +104,30 @@ fn situations() -> Vec<Situation> {
             pause(&runtime);
             (runtime, String::new())
         }),
-        situation("a NAND PIN's prover after New NAND PIN", || {
-            let runtime = runtime(&Settings { nand_pin: Pin::parse(OLD_NAND_PIN), ..with_nand() }, "door-new-nand");
+        situation("a NAND PIN's prover after NAND access moved", || {
+            let runtime = runtime(&with_nand(), "door-nand-moved");
             show(&runtime, 0, PAGE_PIN);
-            assert_eq!(status(&runtime, PRESENTER, &posted("/", "nand_pin", OLD_NAND_PIN, "")), 303);
-            runtime.state.edit_settings(|settings| settings.nand_pin = Pin::parse(NAND_PIN));
+            assert_eq!(status(&runtime, PRESENTER, &posted("/", "nand_pin", &nand(&runtime), "")), 303);
+            move_nand_access(&runtime);
+            show_nand(&runtime, 0, NEXT_NAND_PIN);
+            pause(&runtime);
+            (runtime, String::new())
+        }),
+        situation("a NAND PIN's prover once it turned", || {
+            let runtime = runtime(&with_nand(), "door-nand-turned");
+            assert_eq!(status(&runtime, PRESENTER, &posted("/", "nand_pin", &nand(&runtime), "")), 303);
+            show_nand(&runtime, 2, NEXT_NAND_PIN);
+            show(&runtime, 2, PAGE_PIN);
+            pause(&runtime);
+            (runtime, String::new())
+        }),
+        situation("a NAND program whose PIN turned beside a guesser", || {
+            let runtime = runtime(&with_nand(), "door-program-turned");
+            let head = sent("PROPFIND", "/!ctrnand", &nand(&runtime), "");
+            assert_eq!(status(&runtime, PRESENTER, &head), 404, "no NAND folder here");
+            show_nand(&runtime, 2, NEXT_NAND_PIN);
+            show(&runtime, 2, PAGE_PIN);
+            guessed(&runtime, PRESENTER, 1);
             pause(&runtime);
             (runtime, String::new())
         }),
@@ -116,7 +141,7 @@ fn situations() -> Vec<Situation> {
         situation("an address signed in to NAND", || {
             let runtime = runtime(&with_nand(), "door-nand");
             show(&runtime, 0, PAGE_PIN);
-            assert_eq!(status(&runtime, PRESENTER, &posted("/", "nand_pin", NAND_PIN, "")), 303);
+            assert_eq!(status(&runtime, PRESENTER, &posted("/", "nand_pin", &nand(&runtime), "")), 303);
             pause(&runtime);
             (runtime, String::new())
         }),
@@ -162,9 +187,10 @@ fn while_held_a_wrong_pin_is_counted_or_answered_as_the_right_one() {
             if counted(&runtime) > before {
                 continue;
             }
-            let page = page();
-            let rights = if way.realm == Realm::Nand { vec![NAND_PIN] } else { vec![page.as_str(), NAND_PIN] };
-            for right in rights {
+            // Right now, or once shown: no answer may differ.
+            let shown = [nand(&runtime), format!("{NAND_PIN:06}"), page()];
+            let is_nand = way.realm == Realm::Nand;
+            for right in shown.iter().take(if is_nand { 2 } else { 3 }) {
                 let (runtime, cookie) = (situation.build)();
                 let answer = status(&runtime, PRESENTER, &(way.head)(right, &cookie));
                 if answer != wrong {

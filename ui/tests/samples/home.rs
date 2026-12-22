@@ -117,7 +117,7 @@ fn refused_top(note: &str) -> TopScreen {
     screen.hints = hints(&[(&[Key::A], "Stop"), (&[Key::Select], "Screens off"), (&[Key::Start], "Exit")]);
     if let Top::Home(home) = &mut screen.body {
         home.note = own(note);
-        let line = ("14:05:40", Label::LogPinsNotMade, &["no random numbers from the console"][..], Tone::Bad);
+        let line = ("14:05:40", Label::LogPasswordNotMade, &["no random numbers from the console"][..], Tone::Bad);
         home.log = log::lines(&[line]).into();
     }
     screen

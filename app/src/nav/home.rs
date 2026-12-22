@@ -96,10 +96,14 @@ pub(super) fn page_pin(frame: &Frame) -> Option<state::ShownPin> {
     frame.app.state.page_pin(Instant::now(), |bytes| frame.app.plat.secret(bytes)).ok().flatten()
 }
 
-/// The digits Home shows; unknown while PIN is on.
-fn digits(frame: &Frame, shown: Option<state::ShownPin>) -> Option<String> {
-    let unknown = || frame.settings.is_pin_enabled.then(|| language::UNKNOWN.to_string());
-    shown.map(|shown| shown.pin.to_string()).or_else(unknown)
+/// The NAND PIN now; none while off or none drawn.
+fn nand_pin(frame: &Frame) -> Option<state::ShownPin> {
+    frame.app.state.nand_pin(Instant::now(), |bytes| frame.app.plat.secret(bytes)).ok().flatten()
+}
+
+/// The digits Home shows; unknown while none is drawn.
+fn digits(is_on: bool, shown: Option<state::ShownPin>) -> Option<String> {
+    is_on.then(|| shown.map_or_else(|| language::UNKNOWN.to_string(), |shown| shown.pin.to_string()))
 }
 
 /// The PIN's time left in whole seconds, rounded up.
@@ -110,7 +114,7 @@ pub(super) fn clock(left: Duration) -> PinClock {
 
 pub fn top(frame: &Frame) -> Top {
     let serve = serve(frame);
-    let shown = page_pin(frame);
+    let (shown, nand) = (page_pin(frame), nand_pin(frame));
     let (address, second) =
         match (frame.status.is_serving && !frame.status.url.is_empty(), &frame.status.host, frame.settings.has_mdns) {
             (false, _, _) => (language::string(Label::HomeNotServing), String::new()),
@@ -123,8 +127,8 @@ pub fn top(frame: &Frame) -> Top {
         note: capitalized(&frame.status.note.text()),
         address,
         second,
-        pin: digits(frame, shown),
-        nand_pin: frame.settings.nand_access_pin().map(|pin| pin.to_string()),
+        pin: digits(frame.settings.is_pin_enabled, shown),
+        nand_pin: digits(frame.settings.has_nand_access(), nand),
         clock: shown.map(|shown| clock(shown.left)),
         facts: vec![
             Pair::new(language::string(Label::FactUptime), screens::clock(frame.app.state.uptime().as_secs())),

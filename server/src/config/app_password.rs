@@ -140,12 +140,12 @@ mod tests {
             Ok(())
         };
         let mut off = Settings::default();
-        off.fill_secrets(&[], ones).unwrap();
+        off.fill_secrets(ones).unwrap();
         assert_eq!((off.has_app_password, off.app_password, off.apps_password()), (false, None, None));
         let file = off.serialize(formats);
         assert!(!file.contains("apps=") && !file.contains("app_password="), "{file}");
         let mut on = Settings { has_app_password: true, ..off };
-        on.fill_secrets(&[], ones).unwrap();
+        on.fill_secrets(ones).unwrap();
         let made = AppPassword::parse(&"b".repeat(APP_PASSWORD_LETTERS));
         assert_eq!((on.app_password, on.apps_password()), (made, made));
         let file = on.serialize(formats);

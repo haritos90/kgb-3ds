@@ -1,5 +1,7 @@
 //! What proves an address, and what forgets the proof.
 
+use std::collections::BTreeSet;
+
 use super::*;
 
 /// Two guessers behind the pause for all.
@@ -104,6 +106,69 @@ fn an_expired_page_pin_sent_as_the_nand_pin_is_counted() {
     assert!(lines.iter().any(|line| line == "AUTH 192.168.1.44 try 1: wrong PIN"), "{lines:?}");
 }
 
+/// The log's lines, in English.
+fn logged(runtime: &Runtime) -> Vec<String> {
+    runtime.state.with_log_since(0, |fresh| fresh.lines.map(|line| line.text(Language::DEFAULT.locale())).collect())
+}
+
+#[test]
+fn an_expired_nand_pin_is_answered_as_expired_and_counted_nowhere() {
+    let resets: [fn(&Runtime); 4] = [
+        |runtime| show_nand(runtime, 2, 246_802),
+        |runtime| show_nand(runtime, 11, 246_802),
+        |runtime| _ = runtime.state.sign_out_all(),
+        |runtime| _ = runtime.state.edit_settings(|settings| settings.is_nand_on = false),
+    ];
+    for (n, reset) in resets.into_iter().enumerate() {
+        let runtime = runtime(&with_nand(), &format!("expired-nand-{n}"));
+        reset(&runtime);
+        let asker = [192, 168, 1, 44];
+        for head in [mount("135791"), basic("135791"), nand("135791"), typed("135791"), script("135791")] {
+            let reply = reply(&runtime, asker, &head);
+            assert!(reply.starts_with("HTTP/1.1 401") && !reply.contains("Set-Cookie"), "{n}: {reply}");
+            assert!(reply.contains(Language::DEFAULT.text(Label::ErrorPinExpired)), "{n}: {reply}");
+        }
+        let lines = logged(&runtime);
+        assert!(!lines.iter().any(|line| line.contains("wrong PIN") || line.contains("135791")), "{lines:?}");
+        assert_eq!(lines.iter().filter(|line| *line == "AUTH 192.168.1.44: PIN expired").count(), 1, "{lines:?}");
+        // Held, it is answered as any other PIN is.
+        pause(&runtime);
+        assert_eq!([nand("135791"), nand("987654")].map(|head| status(&runtime, asker, &head)), [429, 429], "{n}");
+    }
+}
+
+#[test]
+fn a_program_with_the_nand_pin_is_let_in_for_two_windows_then_told_it_expired() {
+    let runtime = runtime(&with_nand(), "program-turns");
+    let program = [192, 168, 1, 33];
+    let mut answers = Vec::new();
+    for window in 1..=12 {
+        answers.push(status(&runtime, program, &mount("135791")));
+        show_nand(&runtime, window, 200_000 + window);
+    }
+    assert_eq!(answers[..3], [404, 404, 401], "no NAND folder here");
+    assert!(answers[2..].iter().all(|answer| *answer == 401), "{answers:?}");
+    assert!(logged(&runtime).iter().all(|line| !line.contains("wrong PIN")));
+    // Past the last kept window it is any wrong PIN.
+    assert_eq!(status(&runtime, program, &mount("135791")), 401);
+    assert!(logged(&runtime).iter().any(|line| line == "AUTH 192.168.1.33 try 1: wrong PIN"));
+}
+
+#[test]
+fn only_two_nand_pins_open_nand_at_any_moment() {
+    let runtime = runtime(&with_nand(), "nand-odds");
+    show(&runtime, 0, 100_000);
+    (1..12).for_each(|window| show_nand(&runtime, window, 200_000 + window));
+    let settings = runtime.state.settings();
+    let opened = |typed: u32| proof::by_pin(&runtime, &settings, &format!("{typed:06}"), Realm::Nand);
+    // Every PIN drawn, and values from all over the range.
+    let typed: BTreeSet<u32> = (0..1_000_000).step_by(97).chain(200_000..200_020).chain([100_000, NAND_PIN]).collect();
+    let counted: Vec<Opened> = typed.into_iter().map(opened).filter(|opened| *opened != Opened::Wrong).collect();
+    let of = |wanted: Opened| counted.iter().filter(|opened| **opened == wanted).count();
+    assert_eq!((of(Opened::Into(Realm::Nand)), of(Opened::Expired(Realm::Nand))), (2, 10));
+    assert_eq!((of(Opened::Into(Realm::Normal)), of(Opened::Expired(Realm::Normal))), (0, 1));
+}
+
 #[test]
 fn a_normal_proof_typing_the_nand_pin_in_a_pause_is_held_and_kept() {
     let runtime = runtime(&with_nand(), "normal-asks-nand");
@@ -121,7 +186,7 @@ fn a_sign_in_judged_across_sign_out_all_pushes_out_no_session_since() {
     let runtime = runtime(&with_nand(), "stale-session");
     let (mut client, mut connection) = connected(&runtime, [192, 168, 1, 41]);
     client.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
-    let head = nand("135791").replace("\r\n\r\n", "\r\nExpect: 100-continue\r\n\r\n");
+    let head = nand("975310").replace("\r\n\r\n", "\r\nExpect: 100-continue\r\n\r\n");
     let (head, body) = head.split_once("\r\n\r\n").unwrap();
     client.write_all(format!("{head}\r\n\r\n").as_bytes()).unwrap();
     let shared = &runtime;
@@ -130,8 +195,9 @@ fn a_sign_in_judged_across_sign_out_all_pushes_out_no_session_since() {
         let mut asked = [0; 25];
         client.read_exact(&mut asked).unwrap();
         runtime.state.sign_out_all();
+        show_nand(&runtime, 0, 975_310);
         // As many sessions as are kept, all opened since.
-        let tokens: Vec<String> = (150..166).map(|n| signed_in(&runtime, [192, 168, 1, n], &nand("135791"))).collect();
+        let tokens: Vec<String> = (150..166).map(|n| signed_in(&runtime, [192, 168, 1, n], &nand("975310"))).collect();
         client.write_all(body.as_bytes()).unwrap();
         client.shutdown(std::net::Shutdown::Write).unwrap();
         client.read_to_string(&mut String::new()).unwrap();

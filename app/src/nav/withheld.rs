@@ -4,7 +4,7 @@ use server::mirror::{ConsoleOnly, Withheld};
 use server::paths;
 use server::storage::{is_on_nand, is_settings, is_undo, secret_at};
 use ui::Label;
-use ui::model::{Bottom, BottomScreen, Menu, Tab, Top, TopScreen, Unlock};
+use ui::model::{Bottom, BottomScreen, SettingHelp, Tab, Top, TopScreen, Unlock};
 
 use self::starred::Reads;
 use super::files::places::Places;
@@ -13,10 +13,8 @@ use crate::language;
 
 pub mod starred;
 
-/// Rows showing a secret; a menu listing one is withheld.
-const SECRET_ROWS: [Label; 1] = [Label::SettingNewNandPin];
-/// Settings whose cards show a secret.
-const SECRET_CARDS: [Label; 2] = [Label::SettingNewNandPin, Label::SettingNewAppPassword];
+/// The setting whose card shows a secret; no row does.
+const SECRET_CARD: Label = Label::SettingNewAppPassword;
 
 /// Whether a screen may reach a watching page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,24 +37,19 @@ impl Judged {
     pub const UNKNOWN: Judged = Judged { withheld: Withheld { top: true, bottom: true }, reads: Reads::Settings };
 }
 
-fn is_named(secrets: &[Label], name: &str) -> bool {
-    secrets.iter().any(|label| language::text(*label) == name)
+/// Whether the card shows a secret.
+fn shows_secret(card: &SettingHelp) -> bool {
+    card.name == language::text(SECRET_CARD)
 }
 
 fn verdict(is_withheld: bool) -> Verdict {
     if is_withheld { Verdict::Withheld } else { Verdict::Sent }
 }
 
-/// Whether a menu lists or picks a secret setting.
-fn lists_secret(menu: &Menu) -> bool {
-    let is_picked = menu.picker.as_ref().is_some_and(|picker| is_named(&SECRET_ROWS, &picker.title));
-    is_picked || menu.rows.rows.iter().any(|row| is_named(&SECRET_ROWS, &row.name))
-}
-
 #[deny(clippy::wildcard_enum_match_arm, reason = "each new screen model needs its own verdict")]
 fn top_verdict(top: &Top) -> Verdict {
     match top {
-        Top::Setting(help) => verdict(is_named(&SECRET_CARDS, &help.name)),
+        Top::Setting(card) => verdict(shows_secret(card)),
         // Each ticket's own ID, tied to its purchase.
         Top::Tickets(_)
         // The camera's picture never leaves the console.
@@ -103,8 +96,8 @@ fn bottom_verdict(bottom: &Bottom) -> Verdict {
         | Bottom::Qr(_)
         // What the camera is asked to look for.
         | Bottom::Scan(_) => Verdict::Withheld,
-        Bottom::Menu(menu) => verdict(lists_secret(menu)),
-        Bottom::Unlock(Unlock::Sequence(_))
+        Bottom::Menu(_)
+        | Bottom::Unlock(Unlock::Sequence(_))
         | Bottom::Home(_)
         | Bottom::FilePanel(_)
         | Bottom::TitlePanel(_)

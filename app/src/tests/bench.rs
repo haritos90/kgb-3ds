@@ -55,6 +55,16 @@ pub fn answered() -> Settings {
     settings
 }
 
+/// A draw that spells `pin`.
+fn spelling(pin: &str) -> impl FnMut(&mut [u8]) -> io::Result<()> {
+    let number: u32 = pin.parse().unwrap();
+    move |bytes| {
+        bytes.fill(0);
+        bytes[..4].copy_from_slice(&number.to_be_bytes());
+        Ok(())
+    }
+}
+
 /// A title manager holding `builds`.
 struct Manager(Vec<Build>);
 
@@ -202,13 +212,14 @@ impl Bench {
 
     /// Home shows `pin` until a window past the next.
     pub fn show_pin(&self, pin: &str) {
-        let number: u32 = pin.parse().unwrap();
-        let shown = self.app.state.page_pin(Instant::now() + PAGE_PIN_WINDOW, |bytes| {
-            bytes.fill(0);
-            bytes[..4].copy_from_slice(&number.to_be_bytes());
-            Ok(())
-        });
-        assert_eq!(shown.unwrap().map(|shown| shown.pin.as_str().to_string()), Some(pin.to_string()));
+        let shown = self.app.state.page_pin(Instant::now() + PAGE_PIN_WINDOW, spelling(pin));
+        assert_eq!(shown.unwrap().map(|shown| shown.pin.to_string()), Some(pin.to_string()));
+    }
+
+    /// Home shows `pin` as the NAND PIN, taken now.
+    pub fn show_nand_pin(&self, pin: &str) {
+        let shown = self.app.state.nand_pin(Instant::now() + PAGE_PIN_WINDOW, spelling(pin));
+        assert_eq!(shown.unwrap().map(|shown| shown.pin.to_string()), Some(pin.to_string()));
     }
 
     /// The text of the toast raised last, if any.

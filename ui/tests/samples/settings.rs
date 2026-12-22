@@ -80,8 +80,6 @@ pub(super) const SCREENSHOTS: usize = row("Screenshots");
 /// Only a New 3DS offers another pair.
 const SCREENSHOT_KEYS: usize = row("Screenshot keys");
 pub(super) const DEBUG_OPTIONS: usize = row("Debug options");
-/// The NAND PIN acts only while NAND access is on.
-pub(super) const NAND_PIN: usize = row("New NAND PIN");
 const LID: usize = row("Lid closed");
 const SCREENS_OFF: usize = row("Screens off after");
 const TOUCH_DELAY: usize = row("Debounce delay");
@@ -99,7 +97,7 @@ const FOLDER: usize = row("Screenshots folder");
 pub(super) const MUSIC_FOLDER: usize = row("Music folder");
 pub(super) const MUSIC_LID_KEYS: usize = row("Closed-lid keys");
 /// The rows that act at once: signing out, new secrets.
-const ACTION_ROWS: [usize; 3] = [SIGN_OUT_ALL, NEW_APP_PASSWORD, NAND_PIN];
+const ACTION_ROWS: [usize; 2] = [SIGN_OUT_ALL, NEW_APP_PASSWORD];
 /// The switch rows and their defaults.
 const SWITCHES: [(usize, bool); 11] = [
     (TAB_ANIMATION, true),
@@ -131,7 +129,6 @@ fn needs(row: usize) -> Option<usize> {
         QR_LIFE | SIGN_OUT_ALL | APP_PASSWORD => Some(PIN),
         NEW_APP_PASSWORD => Some(APP_PASSWORD),
         NAND => Some(DEBUG_OPTIONS),
-        NAND_PIN => Some(NAND),
         _ => None,
     }
 }
@@ -194,10 +191,10 @@ pub(super) fn page(cursor: usize, offset: i32) -> BottomScreen {
     screen(rows(cursor, offset, &ROWS))
 }
 
-/// `values` for Debug options, NAND access, NAND PIN; `cursor` shown.
-pub(super) fn debug_rows(cursor: usize, values: [&str; 3]) -> BottomScreen {
+/// `values` for Debug options and NAND access; `cursor` shown.
+pub(super) fn debug_rows(cursor: usize, values: [&str; 2]) -> BottomScreen {
     let mut all = ROWS;
-    [DEBUG_OPTIONS, NAND, NAND_PIN].into_iter().zip(values).for_each(|(at, value)| all[at].1 = value);
+    [DEBUG_OPTIONS, NAND].into_iter().zip(values).for_each(|(at, value)| all[at].1 = value);
     let offset = if cursor < DEBUG_OPTIONS { GROUP_AT } else { MENU_WINDOW.end(all.len()) };
     screen(rows(cursor, offset, &all))
 }

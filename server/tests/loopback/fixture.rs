@@ -26,7 +26,10 @@ use server::storage::{GameCardSlot, Storage};
 
 mod auth;
 
-pub use auth::{PAGE_PIN, PIN_WINDOW, base64, nand_cookie, nand_realm, realm, session_cookie, wrong_basic, wrong_pin};
+pub use auth::{
+    NAND_PIN, PAGE_PIN, PIN_WINDOW, base64, nand_cookie, nand_realm, realm, session_cookie, show_nand_pin, wrong_basic,
+    wrong_pin,
+};
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
 /// How long a test client waits for reply bytes.
@@ -112,6 +115,7 @@ impl Fixture {
         }
         let state = State::new(*settings);
         auth::show_pin(&state, PAGE_PIN);
+        show_nand_pin(&state, PIN_WINDOW, NAND_PIN);
         let system = Arc::new(host_system);
         let card = card(fs);
         let slot = GameCardSlot::default();
@@ -140,7 +144,11 @@ impl Fixture {
     pub fn show_pin(&self, pin: &str) {
         auth::show_pin(&self.state, pin);
     }
-    /// The middle of the page PIN's `window`.
+    /// Shows `pin` as the NAND PIN, `windows` later.
+    pub fn show_nand_pin(&self, windows: u32, pin: &str) {
+        show_nand_pin(&self.state, PIN_WINDOW + windows, pin);
+    }
+    /// The middle of the PINs' `window`.
     pub fn in_window(&self, window: u32) -> Instant {
         auth::in_window(&self.state, window)
     }

@@ -10,7 +10,7 @@ use ui::model::{
 };
 
 use super::dates;
-use super::settings::{DEBUG_OPTIONS, NAND, NAND_PIN, restart_help};
+use super::settings::{DEBUG_OPTIONS, NAND, restart_help};
 use super::{own, status};
 
 const WARNING: &str = "Changes to NAND can stop the console from starting";
@@ -61,20 +61,14 @@ fn nand_card() -> TopScreen {
     super::settings::switch_card(restart_help("NAND access", "Off"))
 }
 
-/// The NAND PIN's card while NAND access is off.
-fn nand_pin_off_top() -> TopScreen {
-    let help = super::settings::help("Debug", "New NAND PIN", "");
-    super::settings::greyed_card(super::settings::needing(help, NAND))
-}
-
 /// The card while the enable prompt is open.
 fn enabling_top() -> TopScreen {
     let hints = prompt_line([(Key::B, "Go back")]);
     TopScreen { hints, ..nand_card() }
 }
 
-/// The Settings page on `cursor`, with the Debug rows' values.
-fn settings_at(cursor: usize, debug: [&str; 3], prompt: Option<Prompt>) -> BottomScreen {
+/// The Settings page on `cursor`, with both rows' values.
+fn settings_at(cursor: usize, debug: [&str; 2], prompt: Option<Prompt>) -> BottomScreen {
     BottomScreen { prompt: prompt.map(Arc::new), ..super::settings::debug_rows(cursor, debug) }
 }
 
@@ -268,17 +262,10 @@ fn title_data_panel() -> Bottom {
 
 /// Every top screen of the NAND samples, by file name.
 pub fn tops() -> Vec<(&'static str, TopScreen)> {
-    let pin = TopScreen {
-        status: nand_status(),
-        hints: super::hints(&[(&[Key::A], "Change"), (&[Key::B], "Apply")]),
-        ..debug_card("New NAND PIN", "246 810", None)
-    };
     vec![
         ("settings-debug", debug_card("Debug options", "Off", None)),
         ("settings-debug-on", debug_card("Debug options", "On", None)),
         ("settings-nand", nand_card()),
-        ("settings-nand-pin", pin),
-        ("settings-nand-pin-off", nand_pin_off_top()),
         ("nand-enable", enabling_top()),
         ("storage", storage_top()),
         ("nand-folder", nand_folder_top()),
@@ -296,12 +283,11 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
     let named = "SecureInfo_A · Unique to this console";
     let twl = ("DSi system file", Tone::Warn);
     vec![
-        ("settings-debug", settings_at(DEBUG_OPTIONS, ["Off", "Off", ""], None)),
-        ("settings-debug-on", settings_at(DEBUG_OPTIONS, ["On", "Off", ""], None)),
-        ("settings-nand", settings_at(NAND, ["On", "Off", ""], None)),
-        ("settings-nand-pin", settings_at(NAND_PIN, ["On", "On", "246810"], None)),
-        ("settings-nand-pin-off", settings_at(NAND_PIN, ["On", "Off", ""], None)),
-        ("nand-enable", settings_at(NAND, ["On", "Off", ""], Some(enable))),
+        ("settings-debug", settings_at(DEBUG_OPTIONS, ["Off", "Off"], None)),
+        ("settings-debug-on", settings_at(DEBUG_OPTIONS, ["On", "Off"], None)),
+        ("settings-nand", settings_at(NAND, ["On", "Off"], None)),
+        ("settings-nand-on", settings_at(NAND, ["On", "On"], None)),
+        ("nand-enable", settings_at(NAND, ["On", "Off"], Some(enable))),
         ("storage", files(storage_panel(), None)),
         ("storage-closed", files(closed_panel(), None)),
         ("nand-folder", files(folder_panel(), None)),

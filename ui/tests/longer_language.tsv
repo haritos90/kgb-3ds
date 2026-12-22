@@ -85,7 +85,6 @@ release_up_to_date	store-panel-newest	line under the installed version
 setting_last	titles-panel	label in the title card's table
 setting_list_downloads	updates-choice-list	picker row beside default mark
 setting_list_installs	updates-choice-list	picker row
-setting_new_nand_pin_note	settings-nand-pin	note's last line is shortened
 setting_pin_note	settings-access	note's padding word is wider than a line
 setting_status_marks_note	settings-status-marks-off	note's padding word is wider than a line
 setup_greeting	setup-lid	greeting line

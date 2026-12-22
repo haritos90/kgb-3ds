@@ -3,15 +3,12 @@
 use super::*;
 
 #[test]
-fn nand_rows_need_the_debug_options_and_nand_access() {
-    let (nand, pin) = (entry("nand"), entry("nand_pin"));
+fn nand_access_needs_the_debug_options() {
+    let nand = entry("nand");
     let off = board();
     let debugging = Settings { is_debug: true, ..off };
-    let allowed = Settings { is_nand_on: true, ..debugging };
-    assert_eq!([nand, pin].map(|entry| entry.is_available(&off)), [false, false]);
-    assert_eq!([nand, pin].map(|entry| entry.is_available(&debugging)), [true, false]);
-    assert_eq!([nand, pin].map(|entry| entry.is_available(&allowed)), [true, true]);
-    assert!(nand.asks_first && !pin.asks_first && !entry("debug").asks_first);
+    assert!(!nand.is_available(&off) && nand.is_available(&debugging));
+    assert!(nand.asks_first && !entry("debug").asks_first);
     assert!(entry("web").is_available(&off));
 }
 
@@ -39,7 +36,7 @@ fn a_row_that_can_grey_names_the_switch_it_needs() {
     assert!(unknown.is_empty(), "needs a setting that does not exist: {unknown:?}");
     let needs: Vec<(&str, &str)> = PAGE.iter().filter_map(|row| Some((row.entry.key, row.entry.need()?.key))).collect();
     let access = [("link_life", "pin"), ("sign_out_all", "pin"), ("apps", "pin"), ("app_password", "apps")];
-    assert_eq!(needs, [&access[..], &[("nand", "debug"), ("nand_pin", "nand")]].concat());
+    assert_eq!(needs, [&access[..], &[("nand", "debug")]].concat());
     // Right under what it requires, a greyed row names nothing.
     let under: Vec<&str> = PAGE.iter().filter(|row| is_under_its_need(row.entry)).map(|row| row.entry.key).collect();
     assert_eq!(under, ["link_life", "app_password"]);

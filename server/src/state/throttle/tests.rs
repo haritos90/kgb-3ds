@@ -116,8 +116,9 @@ fn a_proof_is_forgotten_when_the_door_is_reset() {
     throttle.forget_nand_proofs();
     assert!(throttle.wait(HOME, Realm::Normal, now).is_none() && throttle.wait(laptop, Realm::Normal, now).is_some());
     throttle.admit(laptop, Realm::Nand, true, now);
-    throttle.forget_normal_proofs();
-    assert!(throttle.wait(HOME, Realm::Normal, now).is_some() && throttle.wait(laptop, Realm::Nand, now).is_none());
+    assert!(throttle.wait(laptop, Realm::Nand, now).is_none());
+    throttle.forget_proofs();
+    assert!(throttle.wait(HOME, Realm::Normal, now).is_some() && throttle.wait(laptop, Realm::Normal, now).is_some());
 }
 
 #[test]

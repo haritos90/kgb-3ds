@@ -286,9 +286,9 @@ impl Throttle {
         Some((judged, if is_wrong { book.strike(ip, guess, now) } else { None }))
     }
 
-    /// Forgets the proofs that showed no NAND PIN.
-    pub(crate) fn forget_normal_proofs(&self) {
-        self.book.locked().proven.retain(|_, proof| proof.realm == Realm::Nand);
+    /// Forgets every proof.
+    pub(crate) fn forget_proofs(&self) {
+        self.book.locked().proven.clear();
     }
 
     /// Clears the count of all and who is behind it.
@@ -298,7 +298,7 @@ impl Throttle {
         (book.normal, book.nand) = Default::default();
     }
 
-    /// Forgets the proofs of a NAND PIN that changed.
+    /// Forgets the proofs that showed a NAND PIN.
     pub(crate) fn forget_nand_proofs(&self) {
         self.book.locked().proven.retain(|_, proof| proof.realm < Realm::Nand);
     }

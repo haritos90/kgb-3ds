@@ -97,7 +97,7 @@ fn held(runtime: &Runtime, request: &Request, settings: &Settings, obj: Object) 
     obj.string("clock", &time::format_time(now, settings.time, settings.language))
         .string("date", &time::format_date(now, settings.date, settings.language))
         .bool("nand_access", settings.has_nand_access())
-        .bool("nand_locked", settings.nand_access_pin().is_some() && !auth::opens_nand(runtime, request))
+        .bool("nand_locked", settings.has_nand_access() && !auth::opens_nand(runtime, request))
         .optional_number("titles", titles)
         .optional_object("gamecard", card)
         .optional_object("log", newest)
@@ -436,7 +436,7 @@ mod tests {
         let formats = "\"date\":\"DD MMM YYYY\",\"time\":\"h:MM:SS AM\"";
         assert_eq!(text, format!("{{{words},{formats},\"web_theme\":\"light\"}}"));
         let password = crate::config::AppPassword::parse("kmtprvxehwqabzcn");
-        let secret = Settings { nand_pin: crate::config::Pin::parse("123456"), app_password: password, ..off };
+        let secret = Settings { retired_pin: crate::config::Pin::parse("123456"), app_password: password, ..off };
         let text = reported(&Settings { has_app_password: true, ..secret }).end();
         assert!(!text.contains("123456") && !text.contains("kmtp"), "{text}");
     }

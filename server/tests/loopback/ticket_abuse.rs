@@ -3,7 +3,7 @@
 use std::sync::{Arc, Barrier};
 use std::time::Instant;
 
-use server::config::{Pin, Settings};
+use server::config::Settings;
 use server::host::HostSystem;
 use server::state::SignInLink;
 
@@ -152,7 +152,7 @@ fn changes_that_leave_the_pin_on_leave_the_tickets_alone() {
     let fixture = guarded();
     let link = made(&fixture, 0x47, Instant::now());
     fixture.state.edit_settings(|settings| settings.is_debug = true);
-    fixture.state.edit_settings(|settings| (settings.nand_pin, settings.is_nand_on) = (Pin::parse("246810"), true));
+    fixture.state.edit_settings(|settings| settings.is_nand_on = true);
     fixture.state.edit_settings(|settings| settings.has_app_password = true);
     assert!(fixture.state.link_left(&link, Instant::now()).is_some());
     assert_eq!(open(&fixture, path(&link)).status, 303);

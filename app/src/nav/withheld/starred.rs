@@ -3,7 +3,7 @@
 use server::config::registry::{ENTRIES, Kind, Line};
 use ui::model::{Bottom, ReaderRow, ReaderView, Top, Unlock};
 
-use super::{SECRET_CARDS, SECRET_ROWS, is_named};
+use super::shows_secret;
 
 /// What an open text may give away.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -66,17 +66,13 @@ pub fn star(top: &mut Top, bottom: &mut Bottom, reads: Reads) {
             let lines = log.lines.rows.iter_mut().filter(|line| line.is_console_only);
             lines.flat_map(|line| &mut line.values).for_each(star_digits);
         }
-        Top::Setting(help) if is_named(&SECRET_CARDS, &help.name) => star_word(&mut help.preview),
+        Top::Setting(card) if shows_secret(card) => star_word(&mut card.preview),
         // The editor opens no settings file.
         Top::Reader(view) => star_reader(view, star_text),
         Top::Text(page) => page.rows.rows.iter_mut().for_each(star_text),
         _ => {}
     }
     match bottom {
-        Bottom::Menu(menu) => {
-            let rows = menu.rows.rows.iter_mut().filter(|row| is_named(&SECRET_ROWS, &row.name));
-            rows.for_each(|row| star_digits(&mut row.value));
-        }
         Bottom::Reader(view) => star_reader(view, star_text),
         // The ring stands on the digit typed last.
         Bottom::Unlock(Unlock::Pin(pad)) => pad.cursor = usize::MAX,

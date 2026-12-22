@@ -181,7 +181,7 @@ random_failed	error	log_random_failed	cause	key
 led_failed	warning	log_led_failed	cause	key
 system_font_read	info	log_system_font_read	cell:text sheets:count sheet:text format:text characters:count found:text missing:text	verbose
 system_font_unread	info	log_system_font_unread	cause	verbose
-pins_not_made	error	log_pins_not_made	cause	key
+password_not_made	error	log_password_not_made	cause	key
 tickets_unread	warning	log_tickets_unread	stored:cause exported:cause	key
 autostart_off	info	log_autostart_off		key
 listening	info	log_listening	port:number	key

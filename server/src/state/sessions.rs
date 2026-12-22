@@ -33,20 +33,20 @@ impl Realm {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Era {
     pub(super) access: u32,
-    /// The NAND PIN's changes, counted.
-    nand_pins: u32,
+    /// How often NAND access went on or off.
+    nand_access: u32,
 }
 
 impl Era {
     /// Whether what was judged in `self` stands in `current`.
     fn stands(self, realm: Realm, current: Era) -> bool {
-        // The NAND PIN guards its own realm only.
-        self.access == current.access && (realm == Realm::Normal || self.nand_pins == current.nand_pins)
+        // NAND access moves its own realm only.
+        self.access == current.access && (realm == Realm::Normal || self.nand_access == current.nand_access)
     }
 
     /// Whether `self` is no older than `current`, for `realm`.
     fn is_since(self, realm: Realm, current: Era) -> bool {
-        self.access >= current.access && (realm == Realm::Normal || self.nand_pins >= current.nand_pins)
+        self.access >= current.access && (realm == Realm::Normal || self.nand_access >= current.nand_access)
     }
 }
 
@@ -149,7 +149,7 @@ impl State {
 
     /// The era a sign-in reads before judging its PIN.
     pub(crate) fn era(&self) -> Era {
-        Era { access: self.access(), nand_pins: self.nand_pins.load(Ordering::Acquire) }
+        Era { access: self.access(), nand_access: self.nand_access.load(Ordering::Acquire) }
     }
 
     /// Notes what `ip` showed, unless `judged` moved since.
@@ -157,12 +157,11 @@ impl State {
         self.throttle.admit_while(ip, shown, Instant::now(), || judged.stands(shown.realm, self.era()));
     }
 
-    /// Ends sessions, tickets, normal proofs and pictures made before.
+    /// Ends sessions, tickets, proofs and pictures made before.
     pub(super) fn move_access(&self) {
         self.access.fetch_add(1, Ordering::AcqRel);
         self.tickets.clear();
-        // A NAND proof stands: its PIN is unchanged.
-        self.throttle.forget_normal_proofs();
+        self.throttle.forget_proofs();
         self.follow_access();
     }
 
@@ -194,7 +193,7 @@ impl State {
     /// Ends sessions, links and the pause; how many were in.
     pub fn sign_out_all(&self) -> usize {
         let count = self.signed_in();
-        self.spend_page_pins();
+        Realm::ALL.into_iter().for_each(|realm| self.spend_pins(realm));
         self.move_access();
         // Only the console presses it: let every new device in.
         self.throttle.clear_all();
@@ -218,7 +217,7 @@ mod tests {
     use crate::period::NAND_SESSION_IDLE;
 
     /// The era the tests sign in under.
-    const ERA: Era = Era { access: 3, nand_pins: 0 };
+    const ERA: Era = Era { access: 3, nand_access: 0 };
     /// After Sign out all, or PIN off and on.
     const MOVED: Era = Era { access: 4, ..ERA };
 
@@ -273,11 +272,11 @@ mod tests {
         assert!(!sessions.is_open(Realm::Normal, MOVED, &token, later));
         assert!(!sessions.is_open(Realm::Nand, MOVED, &nand, now));
         assert_eq!((sessions.count(MOVED, now), sessions.count(ERA, now)), (0, 0));
-        // A new NAND PIN ends NAND sessions only.
+        // NAND access moving ends NAND sessions only.
         let (token, nand) = (open(&sessions, Realm::Normal, 7, now), open(&sessions, Realm::Nand, 8, now));
-        let new_nand_pin = Era { nand_pins: 1, ..ERA };
-        assert!(sessions.is_open(Realm::Normal, new_nand_pin, &token, now));
-        assert!(!sessions.is_open(Realm::Nand, new_nand_pin, &nand, now));
+        let nand_moved = Era { nand_access: 1, ..ERA };
+        assert!(sessions.is_open(Realm::Normal, nand_moved, &token, now));
+        assert!(!sessions.is_open(Realm::Nand, nand_moved, &nand, now));
     }
 
     #[test]

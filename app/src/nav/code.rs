@@ -86,7 +86,7 @@ pub(super) mod tests {
     use std::sync::Arc;
     use std::sync::atomic::Ordering;
 
-    use server::config::{LinkLife, Pin, Settings};
+    use server::config::{LinkLife, Settings};
     use server::host::HostSystem;
     use server::net::Server;
     use server::period::LINK_TICKET_LIFE;
@@ -112,7 +112,7 @@ pub(super) mod tests {
     }
 
     pub(in crate::nav) fn pinned() -> Settings {
-        Settings { nand_pin: Pin::parse(NAND_PIN), is_debug: true, is_nand_on: true, ..answered() }
+        Settings { is_debug: true, is_nand_on: true, ..answered() }
     }
 
     /// The top's seconds left, and the bottom's code.
@@ -131,6 +131,7 @@ pub(super) mod tests {
     fn the_qr_link_holds_a_ticket_and_neither_pin() {
         let (mut bench, url) = serving("qr-ticket", &pinned());
         bench.show_pin(PIN);
+        bench.show_nand_pin(NAND_PIN);
         assert!(url.starts_with("http://192.168.1.20"));
         bench.press(Key::X);
         let link = shown(&mut bench);

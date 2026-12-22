@@ -1,8 +1,7 @@
 use std::sync::atomic::Ordering;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
-use server::config::{APP_PASSWORD_LETTERS, Pin, Settings, WebTheme};
-use server::lock::LockExt;
+use server::config::{APP_PASSWORD_LETTERS, Settings, WebTheme};
 use ui::model::{Key, Tab, Touch};
 
 use super::*;
@@ -121,78 +120,6 @@ fn sign_out_all_waits_for_the_pin() {
     assert_eq!(row_value(&mut bench, Label::SettingSignOutAll), "");
     bench.press(Key::A);
     assert!(bench.nav.ask.is_none(), "a greyed row asks nothing");
-}
-
-#[test]
-fn new_nand_pin_skips_the_old_one_the_retired_pin_and_kept_page_pins() {
-    let start = Settings {
-        is_debug: true,
-        is_nand_on: true,
-        nand_pin: Pin::parse("135791"),
-        retired_pin: Pin::parse("112233"),
-        ..answered()
-    };
-    let mut bench = settings_page("settings-nand-pin-skip", &start);
-    bench.app.state.show_screens(true);
-    let draw = |seconds: u64, number: u32| {
-        let at = bench.app.state.started() + Duration::from_secs(seconds);
-        bench
-            .app
-            .state
-            .page_pin(at, |bytes| {
-                bytes.fill(0);
-                bytes[..4].copy_from_slice(&number.to_be_bytes());
-                Ok(())
-            })
-            .unwrap();
-    };
-    draw(1, 482_913);
-    draw(31, 246_802);
-    go_to(&mut bench, Label::SettingNewNandPin);
-    // First press skips old, retired and page PINs.
-    bench.fake.secret_offers.locked().extend([135_791, 112_233, 482_913, 246_802, 975_310]);
-    bench.press(Key::A);
-    assert_eq!(card(&mut bench).preview, "975 310");
-    // Second press still skips the saved NAND PIN.
-    bench.fake.secret_offers.locked().extend([135_791, 975_310, 112_233, 482_913, 642_088]);
-    bench.press(Key::A);
-    assert_eq!(card(&mut bench).preview, "642 088");
-}
-
-#[test]
-fn applying_new_nand_pin_logs_console_only_and_undo_logs_nothing() {
-    use server::message::Message;
-
-    let start = Settings { is_debug: true, is_nand_on: true, nand_pin: Pin::parse("135791"), ..answered() };
-    let mut bench = settings_page("settings-nand-pin-log", &start);
-    go_to(&mut bench, Label::SettingNewNandPin);
-    bench.fake.secret_offers.locked().extend([975_310]);
-    bench.press(Key::A);
-    assert_eq!(card(&mut bench).preview, "975 310");
-    // X discards the draft without logging.
-    bench.press(Key::X);
-    let count = |bench: &Bench| {
-        bench
-            .app
-            .state
-            .with_log_since(0, |fresh| fresh.lines.filter(|line| line.note.message == Message::NandPin).count())
-    };
-    assert_eq!(count(&bench), 0);
-
-    // A then B applies the new PIN and logs it.
-    bench.press(Key::A);
-    go_to(&mut bench, Label::SettingNewNandPin);
-    bench.fake.secret_offers.locked().extend([642_088]);
-    bench.press(Key::A);
-    bench.press(Key::B);
-    let logged: Vec<(String, bool)> = bench.app.state.with_log_since(0, |fresh| {
-        fresh
-            .lines
-            .filter(|line| line.note.message == Message::NandPin)
-            .map(|line| (line.text(language::locale()), line.is_console_only))
-            .collect()
-    });
-    assert_eq!(logged, vec![("Info: NAND PIN: 642 088".into(), true)]);
 }
 
 #[test]

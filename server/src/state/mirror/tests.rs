@@ -6,7 +6,7 @@ use std::time::Duration;
 use sha2::{Digest, Sha256};
 
 use super::*;
-use crate::config::{Pin, Settings};
+use crate::config::Settings;
 use crate::mirror::{BOTTOM, Coded, Damage, HEADER_BYTES, TOP, Target, decode, encode_changes, encode_whole};
 use crate::state::{Job, Kind, Reach, Subject};
 
@@ -249,7 +249,7 @@ fn a_new_access_number_drops_every_picture_made_before_it() {
         |settings| settings.is_pin_enabled = false,
         |settings| settings.is_debug = true,
         |settings| settings.is_pin_enabled = true,
-        |settings| settings.nand_pin = Pin::parse("222222"),
+        |settings| settings.is_nand_on = true,
     ];
     // Unrelated, off, unrelated, on, unrelated.
     for (edit, moves) in edits.into_iter().zip([false, true, false, true, false]) {

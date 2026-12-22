@@ -78,7 +78,7 @@ fn a_page_changes_no_lock_nand_or_debug_setting() {
         kept.push(help.name.clone());
     }
     // Walked up from the first row, so from the last.
-    let nand = ["New NAND PIN", "Debug options", "NAND access"];
+    let nand = ["Debug options", "NAND access"];
     let lock = ["New app password", "App password", "Sign out all browsers", "PIN"];
     assert_eq!(kept, [nand.as_slice(), &lock].concat());
 }

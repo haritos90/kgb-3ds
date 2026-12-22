@@ -35,7 +35,6 @@ fn round_trip() {
         number_format: NumberFormat::SpaceComma,
         is_debug: true,
         is_nand_on: true,
-        nand_pin: Pin::parse("987654"),
         retired_pin: Pin::parse("112233"),
         theme: Theme::Light,
         web_theme: WebTheme::Theme(Theme::Dark),
@@ -213,40 +212,21 @@ fn spelling<const N: usize>(digits: [u32; N]) -> impl FnMut(&mut [u8]) -> io::Re
 }
 
 #[test]
-fn the_nand_pin_reads_back_and_stays_while_nand_access_is_off() {
-    let on = parse("debug=on\nnand=on\npin_code=111111\nnand_pin=222222");
-    assert_eq!((on.nand_pin, on.nand_access_pin()), (Pin::parse("222222"), Pin::parse("222222")));
-    assert!(serialize(&on).contains("\nnand=on\nnand_pin=222222\n"), "{}", serialize(&on));
-    let off = Settings { is_nand_on: false, ..on };
-    assert!(serialize(&off).contains("\nnand_pin=222222\n") && off.nand_access_pin().is_none());
-    let again = Settings { is_nand_on: true, ..parse(&serialize(&off)) };
-    assert_eq!(again.nand_access_pin(), Pin::parse("222222"));
-    assert_eq!(parse("debug=on\nnand_pin=222222").nand_access_pin(), None);
-    for text in ["nand_pin=", "nand_pin=12345", "nand_pin=abcdef", "nand_pin=1234567"] {
-        assert_eq!(parse(text).nand_pin, None, "{text:?}");
-    }
-    assert!(!serialize(&Settings::default()).contains("nand_pin"));
-    assert!(Pin::parse("333333").is_some_and(|pin| pin.matches("333333") && !pin.matches("33333")));
+fn a_fixed_nand_pin_of_an_older_version_is_read_as_nothing_and_saved_no_more() {
+    let read = parse("debug=on\nnand=on\nnand_pin=222222");
+    assert_eq!(read, Settings { is_debug: true, is_nand_on: true, ..Settings::default() });
+    assert!(read.has_nand_access() && !serialize(&read).contains("222222"), "{}", serialize(&read));
 }
 
 #[test]
-fn the_nand_pin_is_made_only_with_nand_access() {
-    let mut card = Settings::default();
-    card.fill_secrets(&[], spelling([123_456, 7])).unwrap();
-    assert_eq!(card, Settings::default());
-    let mut nand = Settings { is_debug: true, is_nand_on: true, retired_pin: Pin::parse("112233"), ..card };
-    let page = [Pin::parse("482913").unwrap()];
-    nand.fill_secrets(&page, spelling([112_233, 482_913, 654_321])).unwrap();
-    assert_eq!(nand.nand_pin, Pin::parse("654321"));
-    let mut kept = nand;
-    kept.fill_secrets(&[], spelling([1, 2])).unwrap();
-    assert_eq!(kept, nand);
+fn a_new_pin_is_none_taken_and_none_without_random() {
     let taken = [Pin::parse("000005").unwrap()];
     assert_eq!(Pin::new_besides(&taken, spelling([5, 6])).unwrap().as_str(), "000006");
-    let mut refused = Settings { is_debug: true, is_nand_on: true, ..Settings::default() };
-    let no_random = |_: &mut [u8]| Err(io::ErrorKind::Unsupported.into());
-    assert!(refused.fill_secrets(&[], no_random).is_err());
-    assert_eq!(refused.nand_pin, None);
+    assert!(Pin::new_besides(&taken, |_| Err(io::ErrorKind::Unsupported.into())).is_err());
+    assert!(Pin::parse("333333").is_some_and(|pin| pin.matches("333333") && !pin.matches("33333")));
+    for text in ["", "12345", "abcdef", "1234567"] {
+        assert_eq!(Pin::parse(text), None, "{text:?}");
+    }
 }
 
 /// The settings file at the defaults.
@@ -262,7 +242,7 @@ const HAND_WRITTEN: [(&str, &str); 6] = [
         files_order=descending\nfiles_sizes=off\nfiles_dates=on\nfiles_hidden=on\ntitles_sort=date\n\
         titles_order=ascending\ntitles_filter=homebrew\nupdate_check=daily\nutc_offset=-210\n",
         "pin=off\nautostart=off\nweb=off\nport=8080\nlid=sleep\nmdns=off\ndate=DD.MM.YYYY\n\
-        time=h:MM AM\ndebug=on\nnand=on\nnand_pin=987654\ntheme=light\nlanguage=en\nfiles_sort=date\n\
+        time=h:MM AM\ndebug=on\nnand=on\ntheme=light\nlanguage=en\nfiles_sort=date\n\
         files_order=descending\nfiles_sizes=off\nfiles_dates=on\nfiles_hidden=on\ntitles_sort=date\n\
         titles_order=ascending\ntitles_filter=homebrew\napp_check=download\nhomebrew_at_start=on\ngames_at_start=on\nzone=utc-03:30\n",
     ),
@@ -280,7 +260,7 @@ const HAND_WRITTEN: [(&str, &str); 6] = [
     ),
     (
         "nand=on\ndebug=on\nnand_pin=222222\npin_code=222222\ntitles_order=descending\ntitles_sort=name\n",
-        "pin=on\nautostart=on\nweb=on\nport=80\nlid=serve\nmdns=on\ndebug=on\nnand=on\nnand_pin=222222\n\
+        "pin=on\nautostart=on\nweb=on\nport=80\nlid=serve\nmdns=on\ndebug=on\nnand=on\n\
         theme=dark\nlanguage=en\nfiles_sort=name\nfiles_order=ascending\nfiles_sizes=on\nfiles_dates=off\n\
         files_hidden=off\ntitles_sort=name\ntitles_order=descending\ntitles_filter=all\napp_check=download\nhomebrew_at_start=on\ngames_at_start=on\n",
     ),

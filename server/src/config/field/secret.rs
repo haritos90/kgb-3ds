@@ -1,4 +1,4 @@
-//! Secrets: the NAND PIN and the app password.
+//! Secrets: a retired PIN and the app password.
 
 use std::borrow::Cow;
 use std::io;
@@ -8,7 +8,7 @@ use lang::Locale;
 use super::{Field, Kind, Offer, Settings, Spot, Value};
 use crate::config::{AppPassword, Pin};
 
-/// Six digits, made anew by its row.
+/// Six digits, in the settings file alone.
 pub(in crate::config) struct PinCode {
     pub get: fn(&Settings) -> Option<Pin>,
     pub set: fn(&mut Settings, Option<Pin>),
@@ -42,24 +42,9 @@ impl Field for PinCode {
         Offer::default()
     }
 
-    /// The card splits the digits in two.
-    fn text(&self, value: Value, spot: Spot, _: Locale) -> String {
-        match (value, spot.as_card()) {
-            (Value::Pin(Some(pin)), Spot::Card { .. }) => pin.spaced(),
-            _ => self.word(value).into_owned(),
-        }
-    }
-
-    fn renew(
-        &self,
-        settings: &mut Settings,
-        besides: &[Pin],
-        random: &mut dyn FnMut(&mut [u8]) -> io::Result<()>,
-    ) -> io::Result<()> {
-        let taken: Vec<Pin> =
-            [(self.get)(settings), settings.retired_pin].into_iter().flatten().chain(besides.iter().copied()).collect();
-        (self.set)(settings, Some(Pin::new_besides(&taken, random)?));
-        Ok(())
+    /// No row shows it.
+    fn text(&self, _: Value, _: Spot, _: Locale) -> String {
+        String::new()
     }
 }
 
@@ -105,12 +90,7 @@ impl Field for PasswordCode {
         }
     }
 
-    fn renew(
-        &self,
-        settings: &mut Settings,
-        _besides: &[Pin],
-        random: &mut dyn FnMut(&mut [u8]) -> io::Result<()>,
-    ) -> io::Result<()> {
+    fn renew(&self, settings: &mut Settings, random: &mut dyn FnMut(&mut [u8]) -> io::Result<()>) -> io::Result<()> {
         (self.set)(settings, Some(AppPassword::new(random)?));
         Ok(())
     }

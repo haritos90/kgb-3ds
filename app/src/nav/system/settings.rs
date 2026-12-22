@@ -117,8 +117,8 @@ fn shrink_ask(entry: &'static Entry, value: Value, name: String, leaving: Option
 /// Tells of a secret the random source could not make.
 fn not_made(frame: &Frame, made: std::io::Result<()>) {
     frame.app.state.log_err(made, |fault| {
-        frame.app.refusals.because(Toast::PinsNotMade, fault.failure);
-        Note::pins_not_made(fault)
+        frame.app.refusals.because(Toast::PasswordNotMade, fault.failure);
+        Note::password_not_made(fault)
     });
 }
 
@@ -200,15 +200,12 @@ impl State {
             Kind::Switch => {
                 let effect = self.flip(&saved, entry);
                 // Turned on, App password shows its letters at once.
-                let besides = frame.app.state.kept_page_pins();
-                let made = self.edited.edit(saved).fill_secrets(&besides, |bytes| frame.app.plat.secret(bytes));
+                let made = self.edited.edit(saved).fill_secrets(|bytes| frame.app.plat.secret(bytes));
                 not_made(frame, made);
                 return effect;
             }
-            Kind::Pin | Kind::Password => {
-                let mut besides = frame.app.state.kept_page_pins();
-                besides.extend(saved.nand_pin);
-                let renewed = entry.renew(self.edited.edit(saved), &besides, &mut |bytes| frame.app.plat.secret(bytes));
+            Kind::Password => {
+                let renewed = entry.renew(self.edited.edit(saved), &mut |bytes| frame.app.plat.secret(bytes));
                 not_made(frame, renewed);
             }
             Kind::SignOut => return Effect::Ask(Ask::SignOutAll),
@@ -221,8 +218,8 @@ impl State {
                 let offer = entry.offer(self.edited.shown(&saved), &self.default_settings());
                 self.pick = Some(pick::open(offer.opening(), offer.values.len()));
             }
-            // The Clocks page lists the zones.
-            Kind::Zone => {}
+            // No row holds a PIN; Clocks lists the zones.
+            Kind::Pin | Kind::Zone => {}
         }
         Effect::None
     }

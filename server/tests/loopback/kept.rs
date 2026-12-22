@@ -3,14 +3,14 @@
 use std::fs;
 
 use server::card::dirs;
-use server::config::{Pin, Settings};
+use server::config::Settings;
 use server::homebrew::update::declined::DECLINED_FILE;
 use server::host::HostSystem;
 use server::platform::Fs;
 use server::storage::{LAST_LINKS_FILE, STORES_FILE};
 
 use crate::fixture::{Ask, Fixture, ask};
-use crate::nand::{NAND_BASIC, NAND_PIN};
+use crate::nand::NAND_BASIC;
 
 const SETTINGS: &str = "/3ds/kgb/settings.ini";
 /// What a too long name leaves of the settings.
@@ -87,7 +87,7 @@ fn the_settings_cannot_be_read_in_any_form_yet_stay_listed() {
     for Ask { method, path, headers, body } in asks {
         let answer = fixture.call(method, path, headers, body);
         assert_eq!(answer.status, 403, "{method} {path}: {}", answer.text());
-        let expected = if method == "HEAD" { "" } else { "settings.ini holds the app password and NAND PIN" };
+        let expected = if method == "HEAD" { "" } else { "settings.ini holds the app password" };
         assert!(answer.text().contains(expected) && !answer.text().contains("kmtp"), "{method} {path}");
     }
     let copied = fixture.call("COPY", SETTINGS, &away, b"");
@@ -105,13 +105,10 @@ fn the_settings_cannot_be_read_in_any_form_yet_stay_listed() {
 
 #[test]
 fn the_nand_pin_does_not_open_the_settings_either() {
-    let settings = Settings { is_debug: true, is_nand_on: true, nand_pin: Pin::parse(NAND_PIN), ..Settings::default() };
+    let settings = Settings { is_debug: true, is_nand_on: true, ..Settings::default() };
     let fixture = serving(Fixture::configured(&settings, HostSystem::default(), None));
     let answer = fixture.call("GET", SETTINGS, &[NAND_BASIC], b"");
-    assert_eq!(
-        (answer.status, answer.text()),
-        (403, "settings.ini holds the app password and NAND PIN, leave settings.ini out")
-    );
+    assert_eq!((answer.status, answer.text()), (403, "settings.ini holds the app password, leave settings.ini out"));
     assert_eq!(fixture.call("GET", "/3ds/kgb/net-v1", &[NAND_BASIC], b"").body, b"ok");
 }
 

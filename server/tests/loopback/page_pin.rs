@@ -89,21 +89,6 @@ fn an_expired_pin_is_no_wrong_try_and_is_logged_once_without_its_digits() {
 }
 
 #[test]
-fn a_nand_pin_that_is_also_the_pin_shown_opens_no_nand() {
-    let fixture = guarded();
-    let nand = Pin::parse(PAGE_PIN);
-    fixture
-        .state
-        .edit_settings(|settings| (settings.is_debug, settings.is_nand_on, settings.nand_pin) = (true, true, nand));
-    assert_eq!(info(&fixture, PAGE_PIN).status, 200);
-    let nand = || fixture.call("POST", "/", &[FORM], format!("nand_pin={PAGE_PIN}").as_bytes()).status;
-    assert_eq!(nand(), 401);
-    // Once the page PIN turned, it is the NAND PIN.
-    turn(&fixture, 2, 222_222);
-    assert_eq!(nand(), 303);
-}
-
-#[test]
 fn a_session_outlives_any_number_of_windows_and_ends_only_with_sign_out_all() {
     let fixture = guarded();
     let signed = typed(&fixture, PAGE_PIN);

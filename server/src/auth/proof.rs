@@ -12,8 +12,8 @@ use crate::state::{Realm, Typed};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Opened {
     Into(Realm),
-    /// A page PIN of the minutes before: no guess.
-    Expired,
+    /// `realm`'s PIN of the minutes before.
+    Expired(Realm),
     Wrong,
 }
 
@@ -21,27 +21,32 @@ impl Opened {
     pub(super) fn realm(self) -> Option<Realm> {
         match self {
             Opened::Into(realm) => Some(realm),
-            Opened::Expired | Opened::Wrong => None,
+            Opened::Expired(_) | Opened::Wrong => None,
         }
     }
 
     /// Whether it counts as a wrong PIN for `asked`.
     pub(super) fn is_guess(self, asked: Realm) -> bool {
-        // An expired page PIN guesses nothing at the page PIN.
-        self == Opened::Wrong || (self == Opened::Expired && asked == Realm::Nand)
+        match self {
+            Opened::Into(_) => false,
+            // An expired page PIN is still a guess at NAND's.
+            Opened::Expired(realm) => realm < asked,
+            Opened::Wrong => true,
+        }
     }
 }
 
 /// What `typed` opens as a PIN, up to `reach`.
 pub(super) fn by_pin(runtime: &Runtime, settings: &Settings, typed: &str, reach: Realm) -> Opened {
-    let page = if settings.is_pin_enabled { runtime.state.typed_page_pin(typed, Instant::now()) } else { Typed::Wrong };
-    let is_nand = reach == Realm::Nand && settings.nand_access_pin().is_some_and(|nand| nand.matches(typed));
-    match (page, is_nand) {
-        // A NAND PIN shown as page PIN opens no NAND.
+    let typed_as = |realm| runtime.state.typed_pin(realm, typed, Instant::now());
+    let page = if settings.is_pin_enabled { typed_as(Realm::Normal) } else { Typed::Wrong };
+    let has_nand = reach == Realm::Nand && settings.has_nand_access();
+    match (page, typed_as(Realm::Nand)) {
         (Typed::Taken, _) => Opened::Into(Realm::Normal),
-        (_, true) => Opened::Into(Realm::Nand),
-        (Typed::Expired, false) => Opened::Expired,
-        (Typed::Wrong, false) => Opened::Wrong,
+        (_, Typed::Taken) if has_nand => Opened::Into(Realm::Nand),
+        (Typed::Expired, _) => Opened::Expired(Realm::Normal),
+        (Typed::Wrong, Typed::Expired) => Opened::Expired(Realm::Nand),
+        (Typed::Wrong, Typed::Taken | Typed::Wrong) => Opened::Wrong,
     }
 }
 

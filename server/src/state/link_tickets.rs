@@ -118,7 +118,7 @@ impl LinkTickets {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::{Pin, Settings};
+    use crate::config::Settings;
     use crate::period::{LINK_TICKET_LIFE, PAGE_PIN_WINDOW};
     use crate::state::State;
 
@@ -306,7 +306,7 @@ mod tests {
         };
         let kept = live(&state, 1);
         state.edit_settings(|settings| settings.is_debug = !settings.is_debug);
-        state.edit_settings(|settings| (settings.nand_pin, settings.is_nand_on) = (Pin::parse("135791"), true));
+        state.edit_settings(|settings| (settings.is_debug, settings.is_nand_on) = (true, true));
         state.edit_settings(|settings| (settings.has_app_password, settings.link_life) = (true, LinkLife::ALL[5]));
         // Page PINs turn; a ticket lives on.
         for window in 0..4u8 {

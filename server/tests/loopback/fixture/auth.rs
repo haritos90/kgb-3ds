@@ -1,6 +1,7 @@
 //! Sign-in helpers for the loopback tests.
 
 use std::fmt::Write as _;
+use std::io;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Instant;
 
@@ -9,7 +10,9 @@ use server::state::State;
 
 /// The page PIN a fixture shows while PIN is on.
 pub const PAGE_PIN: &str = "123456";
-/// Where `PAGE_PIN` shows: ahead of any test's clock.
+/// The NAND PIN a fixture shows, NAND access on.
+pub const NAND_PIN: &str = "246810";
+/// Where both show: ahead of any test's clock.
 pub const PIN_WINDOW: u32 = 10;
 
 /// The middle of `window`, counted from the server's start.
@@ -23,13 +26,27 @@ pub(super) fn show_pin(state: &State, shown: &str) {
     if state.settings().is_pin_enabled {
         state.show_screens(true);
     }
-    let pin: u32 = shown.parse().unwrap();
-    let drawn = state.page_pin(in_window(state, PIN_WINDOW), |bytes| {
-        bytes.fill(0);
-        bytes[..4].copy_from_slice(&pin.to_be_bytes());
-        Ok(())
-    });
+    let drawn = state.page_pin(in_window(state, PIN_WINDOW), spelling(shown));
     assert!(drawn.unwrap().is_none_or(|drawn| drawn.pin.as_str() == shown));
+}
+
+/// Draws `shown` for `window` while NAND access is on.
+pub fn show_nand_pin(state: &State, window: u32, shown: &str) {
+    if state.settings().has_nand_access() {
+        state.show_screens(true);
+    }
+    let drawn = state.nand_pin(in_window(state, window), spelling(shown));
+    assert!(drawn.unwrap().is_none_or(|drawn| drawn.pin.as_str() == shown));
+}
+
+/// A draw that spells `pin`.
+fn spelling(pin: &str) -> impl FnMut(&mut [u8]) -> io::Result<()> {
+    let number: u32 = pin.parse().unwrap();
+    move |bytes| {
+        bytes.fill(0);
+        bytes[..4].copy_from_slice(&number.to_be_bytes());
+        Ok(())
+    }
 }
 
 /// A wrong PIN that no earlier call returned.

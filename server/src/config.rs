@@ -190,12 +190,6 @@ impl Pin {
         std::str::from_utf8(&self.0).unwrap_or_default()
     }
 
-    /// The six digits split in two for reading.
-    pub fn spaced(&self) -> String {
-        let (first, last) = self.as_str().split_at(PIN_DIGITS / 2);
-        format!("{first} {last}")
-    }
-
     /// Whether `text` spells it, in time that hides the digits.
     pub fn matches(&self, text: &str) -> bool {
         is_same_secret(&self.0, text.as_bytes())
@@ -243,8 +237,6 @@ pub struct Settings {
     pub is_debug: bool,
     /// Files may open NAND; only with `is_debug`.
     pub is_nand_on: bool,
-    /// Opens NAND over the network; no page PIN equals it.
-    pub nand_pin: Option<Pin>,
     /// Set by hand in an older version: answered as expired.
     pub retired_pin: Option<Pin>,
     pub theme: Theme,
@@ -325,7 +317,6 @@ impl Default for Settings {
             number_format: NumberFormat::default(),
             is_debug: false,
             is_nand_on: false,
-            nand_pin: None,
             retired_pin: None,
             theme: Theme::default(),
             web_theme: WebTheme::default(),
@@ -400,28 +391,15 @@ impl Settings {
         self.is_debug && self.is_nand_on
     }
 
-    /// The NAND PIN while NAND access is on.
-    pub fn nand_access_pin(&self) -> Option<Pin> {
-        self.nand_pin.filter(|_| self.has_nand_access())
-    }
-
     /// The app password while it and the PIN are on.
     pub fn apps_password(&self) -> Option<AppPassword> {
         self.app_password.filter(|_| self.is_pin_enabled && self.has_app_password)
     }
 
     /// Makes each missing secret that is needed now.
-    pub fn fill_secrets(
-        &mut self,
-        besides: &[Pin],
-        mut random: impl FnMut(&mut [u8]) -> io::Result<()>,
-    ) -> io::Result<()> {
-        if self.has_nand_access() && self.nand_pin.is_none() {
-            let taken: Vec<Pin> = self.retired_pin.into_iter().chain(besides.iter().copied()).collect();
-            self.nand_pin = Some(Pin::new_besides(&taken, &mut random)?);
-        }
+    pub fn fill_secrets(&mut self, random: impl FnMut(&mut [u8]) -> io::Result<()>) -> io::Result<()> {
         if self.has_app_password && self.app_password.is_none() {
-            self.app_password = Some(AppPassword::new(&mut random)?);
+            self.app_password = Some(AppPassword::new(random)?);
         }
         Ok(())
     }

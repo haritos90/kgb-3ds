@@ -34,58 +34,44 @@ const BOTH: Withheld = Withheld { top: true, bottom: true };
 const APP_PASSWORD: &str = "kmtprvxehwqabzcn";
 
 #[test]
-fn every_shown_secret_setting_has_a_verdict_and_only_secrets_match() {
+fn every_shown_secret_setting_has_a_verdict() {
     let made = Settings { app_password: AppPassword::parse(APP_PASSWORD), ..answered() };
     for entry in &ENTRIES {
         let Some(row) = entry.row else { continue };
-        let (is_secret_row, is_secret_card) = (SECRET_ROWS.contains(&row.label), SECRET_CARDS.contains(&row.label));
-        match entry.kind() {
-            // A PIN being chosen is never a page's to see.
-            Kind::Pin => assert!(is_secret_row && is_secret_card, "{} is withheld", entry.key),
+        let is_password = entry.kind() == Kind::Password;
+        assert!(entry.kind() != Kind::Pin && is_password == (row.label == SECRET_CARD), "{}", entry.key);
+        if is_password {
             // Its row and list show nothing; its card the letters.
-            Kind::Password => {
-                assert!(!is_secret_row && is_secret_card, "{} is withheld", entry.key);
-                let value = entry.value(&made);
-                for spot in [Spot::Row, Spot::List] {
-                    assert_eq!(entry.text(value, spot, language::locale()), "", "{spot:?}");
-                }
-                let card = entry.text(value, Spot::Card { now: 0 }, language::locale());
-                assert_eq!(card.replace('-', ""), APP_PASSWORD);
+            let value = entry.value(&made);
+            for spot in [Spot::Row, Spot::List] {
+                assert_eq!(entry.text(value, spot, language::locale()), "", "{spot:?}");
             }
-            Kind::Switch | Kind::Choice | Kind::Number | Kind::Folder | Kind::Zone | Kind::SignOut => {}
+            let card = entry.text(value, Spot::Card { now: 0 }, language::locale());
+            assert_eq!(card.replace('-', ""), APP_PASSWORD);
         }
-        assert!(!is_secret_row || is_secret_card, "{}", entry.key);
-        assert_eq!(is_named(&SECRET_ROWS, language::text(row.label)), is_secret_row, "{}", entry.key);
-        assert_eq!(is_named(&SECRET_CARDS, language::text(row.label)), is_secret_card, "{}", entry.key);
     }
 }
 
 #[test]
-fn the_nand_pin_row_withholds_the_menu_and_its_card_the_top() {
-    let mut settings = answered();
-    settings.is_debug = true;
+fn of_the_settings_only_the_app_password_card_is_withheld() {
+    let settings = Settings { is_debug: true, is_nand_on: true, ..answered() };
     let mut bench = Bench::new("withheld-settings", Some(&settings));
     bench.tap(Touch::Tab(Tab::System));
     // Settings sits below Updates.
     bench.press(Key::Down);
     bench.press(Key::A);
-    assert_eq!(judged(&mut bench), Withheld::default(), "the first rows are sent");
-    let mut walked = Vec::new();
-    // Up wraps to the last row, which stays in view.
+    let mut withheld = Vec::new();
     for _ in 0..LIST.len() - HEADINGS.len() {
-        bench.press(Key::Up);
         let (top, bottom) = bench.screens();
         let Top::Setting(help) = &top.body else { panic!("not a setting's card") };
-        let Bottom::Menu(menu) = &bottom.body else { panic!("not the settings list") };
         let judged = bench.nav.withheld(&top, &bottom);
-        assert_eq!(judged.bottom, lists_secret(menu), "{}", help.name);
-        walked.push((is_named(&SECRET_CARDS, &help.name), judged));
+        assert!(!judged.bottom, "{}", help.name);
+        if judged.top {
+            withheld.push(help.name.clone());
+        }
+        bench.press(Key::Down);
     }
-    let carded = walked.iter().filter(|(is_card, _)| *is_card).count();
-    assert!(carded == SECRET_CARDS.len() && walked[0] == (true, BOTH), "{walked:?}");
-    let listed = walked.iter().take_while(|(_, withheld)| withheld.bottom).count();
-    assert!(listed > 1 && listed < walked.len(), "listed above the cursor, then scrolled away");
-    assert!(walked.iter().all(|(is_card, withheld)| withheld.top == *is_card), "{walked:?}");
+    assert_eq!(withheld, [language::string(SECRET_CARD)]);
 }
 
 #[test]
@@ -421,7 +407,6 @@ fn identifiers_are_hidden_and_shown_only_where_withheld() {
 
 #[test]
 fn console_only_log_withholds_log_and_reader_and_covers_home_nand_pin() {
-    use server::config::Pin;
     use server::state::Note;
 
     let mut bench = on("withheld-log-plain", Tab::System);
@@ -454,15 +439,10 @@ fn console_only_log_withholds_log_and_reader_and_covers_home_nand_pin() {
     // Home covers the NAND PIN with page PIN off.
     let mut seen = Vec::new();
     for digits in ["000000", "246810", "975310", "999999"] {
-        let cfg = Settings {
-            is_pin_enabled: false,
-            is_debug: true,
-            is_nand_on: true,
-            nand_pin: Pin::parse(digits),
-            ..answered()
-        };
+        let cfg = Settings { is_pin_enabled: false, is_debug: true, is_nand_on: true, ..answered() };
         let mut bench = Bench::new(&format!("withheld-home-nand-{digits}"), Some(&cfg));
-        bench.app.state.log(Note::nand_pin(&Pin::parse(digits).unwrap().spaced()));
+        bench.show_nand_pin(digits);
+        bench.app.state.log(Note::nand_pin(digits));
         let (console, cover) = drawn_top(&mut bench);
         let (header, [top, _], _) = decoded(&mut bench);
         assert_eq!(header.flags.marks.withheld, Withheld::default());

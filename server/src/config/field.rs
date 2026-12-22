@@ -133,13 +133,8 @@ pub(super) trait Field: Sync {
     fn sample(&self, _settings: &Settings, _value: Value) -> Option<String> {
         None
     }
-    /// Makes a new value besides `besides`; only secrets have one.
-    fn renew(
-        &self,
-        _settings: &mut Settings,
-        _besides: &[Pin],
-        _random: &mut dyn FnMut(&mut [u8]) -> io::Result<()>,
-    ) -> io::Result<()> {
+    /// Makes a new value; only the app password has one.
+    fn renew(&self, _settings: &mut Settings, _random: &mut dyn FnMut(&mut [u8]) -> io::Result<()>) -> io::Result<()> {
         Ok(())
     }
 }

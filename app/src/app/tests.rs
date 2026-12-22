@@ -3,11 +3,13 @@ use std::sync::Arc;
 use server::card::dirs;
 use server::config::{AppPassword, Pin, Settings};
 use server::host::HostSystem;
+use server::lock::LockExt;
 use server::net::Server;
 use server::state::{Job, Kind, Reach, Subject};
 use server::storage::SETTINGS_FILE;
 use ui::lang::Language;
 
+use crate::language;
 use crate::note::Note;
 use crate::period::{HOME_PEEK, TYPING};
 use crate::platform::Behind;
@@ -391,7 +393,6 @@ fn update_settings_and_apply_save_off_thread_and_coalesce() {
 fn enabling_nand_opens_storages_off_thread_and_drops_stale_opens() {
     use std::sync::atomic::Ordering;
 
-    use server::lock::LockExt;
     use server::storage::Storage;
     use server::time::Formats;
 
@@ -433,63 +434,35 @@ fn enabling_nand_opens_storages_off_thread_and_drops_stale_opens() {
 }
 
 #[test]
-fn nand_pin_is_logged_console_only_on_start_enable_and_renewal() {
-    use server::message::{Level, Message};
+fn home_shows_the_nand_pin_while_nand_access_is_on_and_no_log_line_does() {
     use ui::model::Top;
 
-    let start = Settings { is_debug: true, is_nand_on: true, nand_pin: Pin::parse("246810"), ..answered() };
-    let mut bench = Bench::new("nand-pin-start-log", Some(&start));
-    bench.app.log_what_is_on();
-    bench.app.log_what_is_on();
-    let pins = |bench: &Bench| -> Vec<(String, bool, Level)> {
-        let locale = Language::DEFAULT.locale();
-        bench.app.state.with_log_since(0, |fresh| {
-            fresh
-                .lines
-                .filter(|line| line.note.message == Message::NandPin)
-                .map(|line| (line.text(locale), line.is_console_only, line.level()))
-                .collect()
-        })
+    let start = Settings { is_debug: true, is_nand_on: true, ..answered() };
+    let mut bench = Bench::new("nand-pin-home", Some(&start));
+    let pins = |bench: &mut Bench| {
+        let Top::Home(home) = bench.screens().0.body else { panic!("not Home") };
+        (home.pin.unwrap_or_default(), home.nand_pin)
     };
-    assert_eq!(pins(&bench), vec![("Info: NAND PIN: 246 810".into(), true, Level::Key)]);
+    bench.app.log_what_is_on();
+    // Dark screens draw none: neither PIN is known.
+    bench.app.state.show_screens(false);
+    assert_eq!(pins(&mut bench), (language::UNKNOWN.into(), Some(language::UNKNOWN.into())));
+    bench.app.state.show_screens(true);
+    bench.fake.secret_offers.locked().extend([112_233, 112_233, 246_810]);
+    assert_eq!(pins(&mut bench), ("112233".into(), Some("246810".into())));
+    bench.show_nand_pin("975310");
+    assert_eq!(pins(&mut bench), ("112233".into(), Some("975310".into())));
 
-    // Home shows the NAND PIN and moves its stamp.
-    let (top, _) = bench.screens();
-    let Top::Home(home) = top.body else { panic!("not Home") };
-    assert_eq!(home.nand_pin.as_deref(), Some("246810"));
-    let first_stamp = bench.nav.pace(&bench.app, &bench.view);
-
-    // Unrelated setting edit does not re-log the NAND PIN.
-    let themed = Settings { has_tab_animation: false, ..bench.app.state.settings() };
-    bench.app.apply(&themed);
-    assert_eq!(pins(&bench).len(), 1);
-
-    // Rotating the NAND PIN logs it and moves stamp.
-    let rotated = Settings { nand_pin: Pin::parse("975310"), ..bench.app.state.settings() };
-    bench.app.apply(&rotated);
-    assert_eq!(
-        pins(&bench),
-        vec![
-            ("Info: NAND PIN: 246 810".into(), true, Level::Key),
-            ("Info: NAND PIN: 975 310".into(), true, Level::Key),
-        ]
-    );
-    assert_ne!(bench.nav.pace(&bench.app, &bench.view), first_stamp);
-    let (top, _) = bench.screens();
-    let Top::Home(home) = top.body else { panic!("not Home") };
-    assert_eq!(home.nand_pin.as_deref(), Some("975310"));
-
-    // Disabling NAND hides it and logs no PIN.
     let off = Settings { is_nand_on: false, ..bench.app.state.settings() };
+    let on = Settings { is_nand_on: true, ..off };
     bench.app.apply(&off);
-    assert_eq!(pins(&bench).len(), 2);
-    let (top, _) = bench.screens();
-    let Top::Home(home) = top.body else { panic!("not Home") };
-    assert_eq!(home.nand_pin, None);
-
-    // Re-enabling NAND access logs the active NAND PIN again.
-    let on = Settings { is_nand_on: true, ..bench.app.state.settings() };
+    assert_eq!(pins(&mut bench).1, None);
+    // Turned on again, NAND access shows another.
     bench.app.apply(&on);
-    assert_eq!(pins(&bench).len(), 3);
-    assert_eq!(pins(&bench)[2], ("Info: NAND PIN: 975 310".into(), true, Level::Key));
+    bench.fake.secret_offers.locked().extend([246_810, 975_310, 642_088]);
+    assert_eq!(pins(&mut bench).1.as_deref(), Some("642088"));
+
+    let lines = lines(&bench);
+    let spelled = |digits: &str| lines.iter().any(|line| line.replace(' ', "").contains(digits));
+    assert!(!lines.is_empty() && !["246810", "975310", "642088"].into_iter().any(spelled), "{lines:?}");
 }

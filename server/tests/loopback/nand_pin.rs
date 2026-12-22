@@ -3,16 +3,16 @@
 use std::time::{Duration, Instant};
 
 use lang::Language;
-use server::config::{Pin, Settings};
+use server::config::Settings;
 
 use crate::fixture::{
-    Ask, Fixture, Response, ask, nand_cookie, nand_realm, realm, session_cookie, wrong_basic, wrong_pin,
+    Ask, Fixture, NAND_PIN, Response, ask, nand_cookie, nand_realm, realm, session_cookie, wrong_basic, wrong_pin,
 };
-use crate::nand::{KEY, NAND_BASIC, NAND_PIN, SECRET, call, console, open};
+use crate::nand::{KEY, NAND_BASIC, SECRET, call, console, open};
 
 const NORMAL_BASIC: (&str, &str) = ("Authorization", "Basic eDoxMjM0NTY=");
-const NEW_NAND_PIN: &str = "135791";
-const NEW_NAND_BASIC: (&str, &str) = ("Authorization", "Basic eDoxMzU3OTE=");
+const NEXT_NAND_PIN: &str = "135791";
+const NEXT_NAND_BASIC: (&str, &str) = ("Authorization", "Basic eDoxMzU3OTE=");
 const HTML: (&str, &str) = ("Accept", "text/html,application/xhtml+xml");
 const FORM: (&str, &str) = ("Content-Type", "application/x-www-form-urlencoded");
 const PAGE: (&str, &str) = ("X-Requested-With", "XMLHttpRequest");
@@ -21,7 +21,7 @@ const FIRST_LOCK: Duration = Duration::from_millis(2100);
 /// A quick refusal: well under the first lock.
 const AT_ONCE: Duration = Duration::from_millis(1900);
 
-/// The normal PIN on, beside NAND access and its PIN.
+/// The normal PIN on, beside NAND access.
 fn guarded() -> Settings {
     Settings { is_pin_enabled: true, ..open() }
 }
@@ -214,22 +214,29 @@ fn the_nand_pin_is_posted_by_the_page_and_its_script() {
 }
 
 #[test]
-fn a_new_nand_pin_refuses_the_old_cookie_and_password_at_once() {
+fn a_nand_pin_that_turned_expires_and_its_cookie_stays_until_nand_access_moves() {
     let fixture = console(&open());
-    let old = cookie_of(&fixture.call("POST", "/", &[FORM], b"nand_pin=246810"));
-    assert_eq!(fixture.call("GET", KEY, &[("Cookie", &old)], b"").body, SECRET);
-    fixture.state.set_settings(Settings { nand_pin: Pin::parse(NEW_NAND_PIN), ..open() });
-    asks_nand_pin(&fixture.call("GET", KEY, &[("Cookie", &old)], b""), "old cookie");
-    asks_nand_pin(&fixture.call("GET", KEY, &[NAND_BASIC], b""), "old password");
-    assert_eq!(fixture.call("GET", KEY, &[NEW_NAND_BASIC], b"").body, SECRET);
-    let new = cookie_of(&fixture.call("POST", "/", &[FORM], b"nand_pin=135791"));
-    assert_ne!(new, old);
-    assert_eq!(fixture.call("GET", KEY, &[("Cookie", &new)], b"").body, SECRET);
-    // NAND access off and on keeps the PIN, not cookies.
-    fixture.state.set_settings(Settings { is_nand_on: false, ..fixture.state.settings() });
-    fixture.state.set_settings(Settings { is_nand_on: true, ..fixture.state.settings() });
-    asks_nand_pin(&fixture.call("GET", KEY, &[("Cookie", &new)], b""), "cookie across NAND access");
-    assert_eq!(fixture.call("GET", KEY, &[NEW_NAND_BASIC], b"").body, SECRET);
+    let cookie = cookie_of(&fixture.call("POST", "/", &[FORM], b"nand_pin=246810"));
+    let with_cookie = || fixture.call("GET", KEY, &[("Cookie", &cookie)], b"");
+    let is_expired = |answer: &Response| answer.text().contains("PIN expired");
+    // Taken in its window and the next.
+    fixture.show_nand_pin(1, NEXT_NAND_PIN);
+    assert_eq!(fixture.call("GET", KEY, &[NAND_BASIC], b"").body, SECRET);
+    fixture.show_nand_pin(2, "975310");
+    let late = fixture.call("GET", KEY, &[NAND_BASIC], b"");
+    asks_nand_pin(&late, "turned twice");
+    let script = fixture.call("POST", "/:api/session", &[FORM, PAGE], b"nand_pin=246810");
+    asks_nand_pin(&script, "turned twice, from a script");
+    assert!(is_expired(&late) && script.text().contains("\"code\":\"pin_expired\""), "{}", script.text());
+    assert_eq!(fixture.call("GET", KEY, &[NEXT_NAND_BASIC], b"").body, SECRET);
+    assert_eq!(with_cookie().body, SECRET);
+    // NAND access off ends the cookie and spends the PINs.
+    fixture.state.edit_settings(|settings| settings.is_nand_on = false);
+    fixture.state.edit_settings(|settings| settings.is_nand_on = true);
+    asks_nand_pin(&with_cookie(), "cookie across NAND access");
+    assert!(is_expired(&fixture.call("GET", KEY, &[NEXT_NAND_BASIC], b"")));
+    // No expired PIN was a guess.
+    assert_eq!(auth_failures(&fixture), 0);
 }
 
 #[test]

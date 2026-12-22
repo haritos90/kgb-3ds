@@ -17,7 +17,7 @@ use server::storage::Storage;
 use server::storage::joined::Storages;
 
 use super::{bytes_of, shows_bytes};
-use crate::fixture::Kept;
+use crate::fixture::{Kept, NAND_PIN, PIN_WINDOW, show_nand_pin};
 use crate::nand::{NAND_BASIC, open};
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -177,6 +177,7 @@ impl Console {
         let storages = Arc::new(Storages::new(sd.clone()).with_nand(Some(ctr), Some(twl)));
         let system = Arc::new(HostSystem::default());
         let state = State::new(open());
+        show_nand_pin(&state, PIN_WINDOW, NAND_PIN);
         let installer = Installer::start_trusting(system.clone(), sd, state.clone(), RELEASE_KEY).unwrap();
         let server = Server::start_with(system, storages, state, installer, 0, Timeouts::default()).unwrap();
         Console { server, root, kept: Kept::default() }

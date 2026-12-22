@@ -4,10 +4,9 @@ use server::config::{AppPassword, Pin, Settings};
 use server::host::HostSystem;
 use server::net::{Server, Timeouts};
 
-use crate::fixture::{Client, Fixture, PAGE_PIN, Response, base64, wrong_basic};
+use crate::fixture::{Client, Fixture, NAND_PIN, PAGE_PIN, Response, base64, wrong_basic};
 
 const FORM: (&str, &str) = ("Content-Type", "application/x-www-form-urlencoded");
-const NAND_PIN: &str = "135791";
 const LETTERS: &str = "kmtprvxehwqabzcn";
 /// A PIN set by hand in an older version.
 const OLD_PIN: &str = "112233";
@@ -42,7 +41,6 @@ fn the_app_password_opens_no_nand() {
         app_password: AppPassword::parse(LETTERS),
         is_debug: true,
         is_nand_on: true,
-        nand_pin: Pin::parse(NAND_PIN),
         ..Settings::default()
     };
     let fixture = Fixture::configured(&settings, HostSystem::default(), None);
@@ -85,7 +83,7 @@ fn signed_in(fixture: &Fixture) -> String {
 
 #[test]
 fn a_signed_in_browser_cannot_try_nand_pins_uncounted() {
-    let settings = Settings { is_debug: true, is_nand_on: true, nand_pin: Pin::parse(NAND_PIN), ..Settings::default() };
+    let settings = Settings { is_debug: true, is_nand_on: true, ..Settings::default() };
     let fixture = Fixture::configured(&settings, HostSystem::default(), None);
     let cookie = signed_in(&fixture);
     let tried = |method: &str, path: &str, pin: &str| {

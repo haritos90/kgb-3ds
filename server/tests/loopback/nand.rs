@@ -3,25 +3,18 @@
 use std::fs;
 use std::path::Path;
 
-use server::config::{Pin, Settings};
+use server::config::Settings;
 use server::storage::Storage;
 
-use crate::fixture::{Ask, Fixture, Response, ask, nand_root};
+use crate::fixture::{Ask, Fixture, NAND_PIN, Response, ask, nand_root};
 
 pub const SECRET: &[u8] = b"made-up system";
 pub const KEY: &str = "/!ctrnand/rw/sys/notes.dat";
-pub const NAND_PIN: &str = "246810";
-/// HTTP Basic with the NAND PIN.
+/// HTTP Basic with the NAND PIN a fixture shows.
 pub const NAND_BASIC: (&str, &str) = ("Authorization", "Basic eDoyNDY4MTA=");
 
 pub fn open() -> Settings {
-    Settings {
-        is_pin_enabled: false,
-        is_debug: true,
-        is_nand_on: true,
-        nand_pin: Pin::parse(NAND_PIN),
-        ..Settings::default()
-    }
+    Settings { is_pin_enabled: false, is_debug: true, is_nand_on: true, ..Settings::default() }
 }
 
 /// `f.call` signed in with the NAND PIN.
@@ -212,6 +205,7 @@ fn nand_is_unknown_while_access_is_off() {
     assert!(!call(&fixture, "GET", "/:api/tree?path=/", &[], b"").text().contains("nand"));
     // The share follows the setting at once.
     fixture.state.set_settings(open());
+    fixture.show_nand_pin(0, NAND_PIN);
     assert_eq!(call(&fixture, "GET", KEY, &[], b"").body, SECRET);
     fixture.state.set_settings(Settings { is_debug: false, ..open() });
     assert_eq!(call(&fixture, "GET", KEY, &[], b"").status, 404);

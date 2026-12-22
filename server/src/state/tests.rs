@@ -9,6 +9,7 @@ use super::*;
 use crate::config::{Check, Pin};
 use crate::failure::{Failure, Fault};
 use crate::message::Kind as MessageKind;
+use crate::period::PAGE_PIN_WINDOW;
 use crate::version::Version;
 
 fn english(line: &Line) -> String {
@@ -348,40 +349,60 @@ fn a_resumed_update_lists_one_install_and_counts_its_sender() {
     assert!(old.received.get() == 0 && old.device_count() == 0);
 }
 
+/// Debug and NAND access on, on lit screens.
+fn with_nand() -> Arc<State> {
+    let state = State::new(Settings { is_debug: true, is_nand_on: true, ..Settings::default() });
+    state.show_screens(true);
+    state
+}
+
+/// Home shows `pin` as the NAND PIN, `windows` on.
+fn show_nand(state: &State, windows: u32, pin: u32) {
+    let shown = state.nand_pin(state.started() + PAGE_PIN_WINDOW * windows, |bytes| {
+        bytes.fill(0);
+        bytes[..4].copy_from_slice(&pin.to_be_bytes());
+        Ok(())
+    });
+    assert_eq!(shown.unwrap().map(|shown| shown.pin), Pin::parse(&format!("{pin:06}")));
+}
+
 #[test]
-fn a_new_nand_pin_ends_nand_sessions_and_reads_but_nothing_else() {
-    let nand = Settings { is_debug: true, is_nand_on: true, nand_pin: Pin::parse("246810"), ..Settings::default() };
-    let state = State::new(nand);
+fn nand_access_moving_ends_nand_sessions_and_reads_and_a_turned_pin_nothing() {
+    let state = with_nand();
     assert!(!state.is_session(Realm::Nand, ""));
     let token = state.open_session(Realm::Nand, state.era(), filled(1)).unwrap();
     let card = state.open_session(Realm::Normal, state.era(), filled(2)).unwrap();
     assert!(state.is_session(Realm::Nand, &token) && !state.is_session(Realm::Nand, &card));
     let read = state.begin(at(Kind::Download, "/!ctrnand/rw/sys/SecureInfo_A"), 9, Reach::Anywhere);
     let card_read = state.begin(at(Kind::Download, "/3ds/a.cia"), 9, Reach::Anywhere);
-    state.set_settings(Settings { port: 8080, ..nand });
+    state.edit_settings(|settings| settings.port = 8080);
+    (0..20).for_each(|window| show_nand(&state, window, 200_000 + window));
     assert!(!read.transfer.is_cancelled() && state.is_session(Realm::Nand, &token));
-    state.set_settings(Settings { nand_pin: Pin::parse("135791"), ..nand });
+    state.edit_settings(|settings| settings.is_nand_on = false);
     assert!(read.transfer.is_cancelled() && !card_read.transfer.is_cancelled());
+    state.edit_settings(|settings| settings.is_nand_on = true);
     assert!(!state.is_session(Realm::Nand, &token) && state.is_session(Realm::Normal, &card));
     assert_eq!(state.sign_out_all(), 1);
     assert!(!state.is_session(Realm::Normal, &card));
 }
 
 #[test]
-fn the_nand_pin_unlocks_console_changes_until_access_or_the_pin_changes() {
-    let nand = Settings { is_debug: true, is_nand_on: true, nand_pin: Pin::parse("246810"), ..Settings::default() };
-    let state = State::new(nand);
-    assert!(!state.is_nand_unlocked());
+fn a_nand_pin_shown_now_unlocks_console_changes_until_nand_access_moves() {
+    let state = with_nand();
+    assert!(!state.unlock_nand("000000") && !state.is_nand_unlocked(), "none drawn");
+    show_nand(&state, 0, 246_810);
     assert!(!state.unlock_nand("000000") && !state.unlock_nand("24681") && !state.is_nand_unlocked());
     assert!(state.unlock_nand("246810") && state.is_nand_unlocked());
-    state.set_settings(Settings { port: 8080, ..nand });
-    assert!(state.is_nand_unlocked());
-    state.set_settings(Settings { nand_pin: Pin::parse("135791"), ..nand });
-    assert!(!state.is_nand_unlocked() && !state.unlock_nand("246810") && state.unlock_nand("135791"));
-    state.set_settings(Settings { is_nand_on: false, ..nand });
-    assert!(!state.is_nand_unlocked() && !state.unlock_nand("246810"));
-    state.set_settings(nand);
-    assert!(!state.is_nand_unlocked());
+    state.edit_settings(|settings| settings.port = 8080);
+    // The PIN has turned twice; the console stays unlocked.
+    show_nand(&state, 2, 135_791);
+    assert!(state.is_nand_unlocked() && !state.unlock_nand("246810") && state.unlock_nand("135791"));
+    state.sign_out_all();
+    assert!(state.is_nand_unlocked() && !state.unlock_nand("135791"));
+    state.edit_settings(|settings| settings.is_nand_on = false);
+    assert!(!state.is_nand_unlocked() && !state.unlock_nand("135791"));
+    state.edit_settings(|settings| settings.is_nand_on = true);
+    assert!(!state.is_nand_unlocked() && !state.unlock_nand("135791"));
 }
 
 #[test]

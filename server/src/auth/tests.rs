@@ -23,6 +23,8 @@ mod proofs;
 mod told;
 
 const LETTERS: &str = "kmtprvxehwqabzcn";
+/// The NAND PIN a new runtime shows with NAND access.
+const NAND_PIN: u32 = 135_791;
 
 #[test]
 fn the_pin_page_signs_in_with_its_realm_field() {
@@ -38,7 +40,7 @@ fn with_apps() -> Settings {
     Settings { has_app_password: true, app_password: AppPassword::parse(LETTERS), ..Settings::default() }
 }
 
-/// A server's runtime over its own card folder.
+/// A server's runtime over its own card, screens lit.
 fn runtime(settings: &Settings, name: &str) -> Runtime {
     runtime_on(Arc::default(), settings, name)
 }
@@ -53,7 +55,11 @@ fn runtime_on(system: Arc<HostSystem>, settings: &Settings, name: &str) -> Runti
     let state = State::new(*settings);
     state.show_screens(true);
     let installer = Installer::start_trusting(system.clone(), card.clone(), state.clone(), RELEASE_KEY).unwrap();
-    Runtime::new(system, Arc::new(Storages::new(card)), state, installer, 80)
+    let runtime = Runtime::new(system, Arc::new(Storages::new(card)), state, installer, 80);
+    if settings.has_nand_access() {
+        show_nand(&runtime, 0, NAND_PIN);
+    }
+    runtime
 }
 
 /// The status `head` gets when `peer` sends it.
@@ -103,15 +109,36 @@ fn typed(pin: &str) -> String {
     format!("POST / HTTP/1.1\r\nHost: 192.168.1.20\r\n{form}\r\nContent-Length: {}\r\n\r\n{body}", body.len())
 }
 
-/// Home shows `pin` in `window`.
-fn show(runtime: &Runtime, window: u32, pin: u32) {
-    let at = runtime.state.started() + PAGE_PIN_WINDOW * window + PAGE_PIN_WINDOW / 2;
-    let drawn = runtime.state.page_pin(at, |bytes| {
+/// The middle of `window`.
+fn in_window(runtime: &Runtime, window: u32) -> Instant {
+    runtime.state.started() + PAGE_PIN_WINDOW * window + PAGE_PIN_WINDOW / 2
+}
+
+/// A draw that spells `pin`.
+fn spelling(pin: u32) -> impl FnMut(&mut [u8]) -> std::io::Result<()> {
+    move |bytes| {
         bytes.fill(0);
         bytes[..4].copy_from_slice(&pin.to_be_bytes());
         Ok(())
-    });
+    }
+}
+
+/// Home shows `pin` in `window`.
+fn show(runtime: &Runtime, window: u32, pin: u32) {
+    let drawn = runtime.state.page_pin(in_window(runtime, window), spelling(pin));
     assert_eq!(drawn.unwrap().map(|shown| shown.pin), Pin::parse(&format!("{pin:06}")));
+}
+
+/// Home shows `pin` as the NAND PIN in `window`.
+fn show_nand(runtime: &Runtime, window: u32, pin: u32) {
+    let drawn = runtime.state.nand_pin(in_window(runtime, window), spelling(pin));
+    assert_eq!(drawn.unwrap().map(|shown| shown.pin), Pin::parse(&format!("{pin:06}")));
+}
+
+/// NAND access goes off and on again.
+fn move_nand_access(runtime: &Runtime) {
+    runtime.state.edit_settings(|settings| settings.is_nand_on = false);
+    runtime.state.edit_settings(|settings| settings.is_nand_on = true);
 }
 
 #[test]
@@ -166,15 +193,22 @@ fn a_pin_judged_before_every_browser_is_signed_out_proves_and_opens_nothing() {
 }
 
 #[test]
-fn a_nand_pin_judged_before_new_nand_pin_proves_and_opens_nothing() {
-    let reset =
-        |runtime: &Runtime| _ = runtime.state.edit_settings(|settings| settings.nand_pin = Pin::parse("975310"));
-    assert_eq!(judged_before(&with_nand(), "135791", Realm::Nand, reset), (false, false));
+fn a_nand_pin_judged_before_a_reset_proves_and_opens_nothing() {
+    let sign_out = |runtime: &Runtime| _ = runtime.state.sign_out_all();
+    for reset in [move_nand_access, sign_out] {
+        assert_eq!(judged_before(&with_nand(), "135791", Realm::Nand, reset), (false, false));
+    }
 }
 
-/// Debug and NAND access on, behind a NAND PIN.
+#[test]
+fn a_nand_pin_that_turned_since_it_was_judged_proves_and_opens_nand() {
+    let turn = |runtime: &Runtime| (1..5).for_each(|window| show_nand(runtime, window, 200_000 + window));
+    assert_eq!(judged_before(&with_nand(), "135791", Realm::Nand, turn), (true, true));
+}
+
+/// Debug and NAND access on.
 fn with_nand() -> Settings {
-    Settings { is_debug: true, is_nand_on: true, nand_pin: Pin::parse("135791"), ..Settings::default() }
+    Settings { is_debug: true, is_nand_on: true, ..Settings::default() }
 }
 
 /// `count` wrong PINs from `ip`, past every wait.
@@ -270,7 +304,7 @@ fn a_sign_in_reads_the_access_number_before_the_pin_it_judges() {
     let runtime = runtime(&with_nand(), "access-first");
     let (mut client, mut connection) = connected(&runtime, [192, 168, 1, 41]);
     client.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
-    let body = "nand_pin=135791";
+    let body = "nand_pin=975310";
     let form = "Content-Type: application/x-www-form-urlencoded\r\nExpect: 100-continue";
     let head = format!("POST / HTTP/1.1\r\nHost: 192.168.1.20\r\n{form}\r\nContent-Length: {}\r\n\r\n", body.len());
     client.write_all(head.as_bytes()).unwrap();
@@ -281,6 +315,7 @@ fn a_sign_in_reads_the_access_number_before_the_pin_it_judges() {
         let mut asked = [0; 25];
         client.read_exact(&mut asked).unwrap();
         runtime.state.sign_out_all();
+        show_nand(&runtime, 0, 975_310);
         client.write_all(body.as_bytes()).unwrap();
         client.shutdown(std::net::Shutdown::Write).unwrap();
         let mut reply = String::new();
@@ -351,19 +386,32 @@ fn the_retired_pin_never_opens_though_a_draw_offers_it() {
     assert_eq!(drawn.unwrap().map(|shown| shown.pin), Pin::parse("445566"));
 }
 
+/// A reset, and what a fresh request then answers.
+type Reset = (fn(&Runtime), u16);
+
 #[test]
-fn a_nand_program_is_let_through_a_pause_after_any_reset_but_new_nand_pin() {
-    let runtime = runtime(&with_nand(), "nand-program");
-    let program = [192, 168, 1, 33];
-    let pause = || (100..104).for_each(|guesser| guessed(&runtime, [192, 168, 1, guesser], 5));
-    assert_eq!(status(&runtime, program, &mount("135791")), 404, "let in, no NAND folder here");
-    runtime.state.sign_out_all();
-    runtime.state.edit_settings(|settings| settings.is_pin_enabled = false);
-    runtime.state.edit_settings(|settings| settings.is_pin_enabled = true);
-    pause();
-    assert_eq!(status(&runtime, program, &mount("135791")), 404, "held after the resets");
-    runtime.state.edit_settings(|settings| settings.nand_pin = Pin::parse("975310"));
-    assert_eq!(status(&runtime, program, &mount("975310")), 429, "its proof was of the old one");
+fn a_nand_proof_outlives_its_pin_and_ends_at_every_reset() {
+    let resets: [Reset; 4] = [
+        (|_| (), 404),
+        (move_nand_access, 429),
+        (|runtime| _ = runtime.state.sign_out_all(), 429),
+        (
+            |runtime| {
+                runtime.state.edit_settings(|settings| settings.is_pin_enabled = false);
+                runtime.state.edit_settings(|settings| settings.is_pin_enabled = true);
+            },
+            429,
+        ),
+    ];
+    for (n, (reset, answer)) in resets.into_iter().enumerate() {
+        let runtime = runtime(&with_nand(), &format!("nand-program-{n}"));
+        let program = [192, 168, 1, 33];
+        assert_eq!(status(&runtime, program, &mount("135791")), 404, "let in, no NAND folder here");
+        reset(&runtime);
+        show_nand(&runtime, 3, 975_310);
+        (100..104).for_each(|guesser| guessed(&runtime, [192, 168, 1, guesser], 5));
+        assert_eq!(status(&runtime, program, &mount("975310")), answer, "after reset {n}");
+    }
 }
 
 #[test]
@@ -386,7 +434,7 @@ fn a_proof_judged_across_sign_out_all_is_held_like_a_new_address() {
     let laptop = [192, 168, 1, 41];
     let (mut client, mut connection) = connected(&runtime, laptop);
     client.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
-    let body = "nand_pin=135791";
+    let body = "nand_pin=975310";
     let form = "Content-Type: application/x-www-form-urlencoded";
     let head =
         |expect: &str| format!("POST / HTTP/1.1\r\nHost: 192.168.1.20\r\n{form}{expect}\r\nContent-Length: 15\r\n\r\n");
@@ -398,6 +446,7 @@ fn a_proof_judged_across_sign_out_all_is_held_like_a_new_address() {
         let mut asked = [0; 25];
         client.read_exact(&mut asked).unwrap();
         runtime.state.sign_out_all();
+        show_nand(&runtime, 0, 975_310);
         client.write_all(body.as_bytes()).unwrap();
         client.shutdown(std::net::Shutdown::Write).unwrap();
         let mut reply = String::new();

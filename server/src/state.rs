@@ -132,8 +132,8 @@ pub struct State {
     sessions: Sessions,
     /// Moves when PIN access starts again: sessions and tickets end.
     access: AtomicU32,
-    /// Moves with the NAND PIN: NAND proofs and sessions end.
-    nand_pins: AtomicU32,
+    /// Moves with NAND access: NAND proofs and sessions end.
+    nand_access: AtomicU32,
     pins: Pins,
     tickets: LinkTickets,
     /// Wrong PINs by address, for the whole app run.
@@ -206,7 +206,7 @@ impl State {
             reap_wake: Mutex::default(),
             sessions: Sessions::default(),
             access: AtomicU32::new(0),
-            nand_pins: AtomicU32::new(0),
+            nand_access: AtomicU32::new(0),
             pins: Pins::default(),
             tickets: LinkTickets::default(),
             throttle: Throttle::default(),
@@ -265,9 +265,10 @@ impl State {
             edit(&mut current);
             (before, *current)
         };
-        if before.nand_access_pin() != after.nand_access_pin() {
-            // First: a sign-in judged before then admits nothing.
-            self.nand_pins.fetch_add(1, Ordering::AcqRel);
+        if before.has_nand_access() != after.has_nand_access() {
+            self.spend_pins(Realm::Nand);
+            // Then: a sign-in judged before now admits nothing.
+            self.nand_access.fetch_add(1, Ordering::AcqRel);
             self.end_nand_sessions();
             self.throttle.forget_nand_proofs();
         }
@@ -388,11 +389,11 @@ impl State {
         transfers.iter().filter(is_in_nand).for_each(|transfer| transfer.cancel());
     }
 
-    /// Opens console NAND changes when `typed` is the NAND PIN.
+    /// Opens console NAND changes if `typed` is taken now.
     pub fn unlock_nand(&self, typed: &str) -> bool {
-        // Held, so a new PIN cannot slip in between.
+        // Held, so NAND access cannot end in between.
         let settings = self.settings.read_locked();
-        let is_pin = settings.nand_access_pin().is_some_and(|pin| pin.matches(typed));
+        let is_pin = settings.has_nand_access() && self.typed_pin(Realm::Nand, typed, Instant::now()) == Typed::Taken;
         if is_pin {
             self.nand_unlocked.store(true, Ordering::Relaxed);
         }
