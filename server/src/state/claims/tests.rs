@@ -206,16 +206,16 @@ fn headerless_delete_cannot_drop_tokenized_held_part() {
 #[test]
 fn held_parts_and_abandoned_queue_stay_bounded() {
     let state = State::new(Settings::default());
-    let start = Instant::now();
     for i in 0..200 {
         let path = format!("/d/f{i}.bin");
         let ask = UploadAsk::Start { peer: PEER, token: None, is_ranged: true };
         let claimed = state.claim_upload(&path, None, ask, || format!("t{i}")).unwrap();
         claimed.claim.hold_part(2, PEER, claimed.tag.clone().unwrap(), Some(format!("/d/.f{i}.bin.part")));
     }
+    let held = Instant::now();
     let mut claims = state.claims.locked();
     assert!(claims.parts.len() <= 64, "unbounded held parts: {}", claims.parts.len());
-    claims.purge_expired(start + HELD_UPLOAD_GRACE + std::time::Duration::from_secs(1));
+    claims.purge_expired(held + HELD_UPLOAD_GRACE);
     assert!(claims.parts.is_empty());
     assert!(claims.abandoned.len() <= 128, "unbounded abandoned parts: {}", claims.abandoned.len());
 }
