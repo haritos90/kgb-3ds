@@ -48,8 +48,13 @@ pub fn row(name: &str, version: &str, ids: &str, files: &str) -> String {
 
 /// The homebrew table of `rows`, as `signer` published it.
 pub fn table_site(rows: &str, signer: &KeyPair) -> Served {
+    published(table_of(rows).into_bytes(), [DATA_BASE, HASH_NAME, TABLE_NAME], signer)
+}
+
+/// The homebrew table of `rows`, as the card keeps it.
+pub fn table_of(rows: &str) -> String {
     let header = "name\tversion\treleased\tids\tfiles\tauthor\tcategories\tlicence\tstars\tdescription\tapp\tsaves";
-    published(format!("{header}\n{rows}").into_bytes(), [DATA_BASE, HASH_NAME, TABLE_NAME], signer)
+    format!("{header}\n{rows}")
 }
 
 /// The games table's first line.

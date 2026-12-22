@@ -52,8 +52,8 @@ pub use self::sound::{WAIT, firmware, settled, wav};
 pub use self::spy::SpyFs;
 pub use self::table::{Installed, known, name};
 pub use self::updates::{
-    NEWER, OWN, game_row, games_signer, games_site, launched, package, restarted, row, site, stand_in, table_signer,
-    table_site, trusted,
+    NEWER, OWN, game_row, games_signer, games_site, launched, package, restarted, row, site, stand_in, table_of,
+    table_signer, table_site, trusted,
 };
 use crate::platform::{
     Battery, Camera, Download, Failed, Fixed, Inserted, Known, Memory, Pattern, Platform, Readings, Section, Slow,

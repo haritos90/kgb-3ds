@@ -23,6 +23,7 @@ use crate::whole::FsExt;
 mod beside;
 mod game_file;
 mod kinds;
+mod listed;
 
 /// Delete's place in a `.3dsx` file's menu.
 const DELETE_ROW: usize = 3;
@@ -56,10 +57,15 @@ fn reading(state: Arc<State>) -> std::thread::JoinHandle<bool> {
 
 /// The Homebrew list over `files`, the cursor on `name`.
 fn on_programs(test: &str, files: &[&str], name: &str) -> Bench {
+    on_card(test, &files.iter().map(|path| (*path, program())).collect::<Vec<_>>(), name)
+}
+
+/// The Homebrew list over a card holding `files`.
+fn on_card(test: &str, files: &[(&str, Vec<u8>)], name: &str) -> Bench {
     let mut bench = on(test, Tab::Home);
-    for path in files {
+    for (path, bytes) in files {
         bench.app.sd.mkdirs(server::paths::parent(path)).unwrap();
-        bench.app.sd.write_all(path, &program()).unwrap();
+        bench.app.sd.write_all(path, bytes).unwrap();
     }
     installed(&bench, &[]);
     bench.tap(Touch::Tab(Tab::Titles));
