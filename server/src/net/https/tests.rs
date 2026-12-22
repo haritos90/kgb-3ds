@@ -6,7 +6,7 @@ use std::rc::Rc;
 use super::*;
 use crate::net::tls12::tests::server::Counted;
 use crate::net::tls13::tests::checks::Made;
-use crate::net::tls13::tests::server::{Script, Step, Wire};
+use crate::net::tls13::tests::server::{OK_REPLY, Script, Step, Wire};
 use crate::x509::tests::CAPTURED;
 use crate::x509::tests::build::{Spec, TestKey};
 use crate::x509::{Refusal, Root, Untrusted};
@@ -238,4 +238,26 @@ fn a_checked_link_talks_once_and_only_to_a_proven_host() {
         assert_eq!(ask(&mut sites), Err(FetchError::Certificate(refusal)));
         assert_eq!(sites.connected, [FIRST], "{refusal:?}: no second try");
     }
+}
+
+#[test]
+fn a_body_without_length_is_whole_only_after_a_goodbye() {
+    let made = Made::new();
+    let fetch = |reply: &'static [u8], is_polite: bool, trust: Trust| {
+        let mut sites = Sites::new(&made, |_| Script { is_polite, ..made.script(FIRST).reply(reply) });
+        sites.get(URL, trust)
+    };
+    let open_ended: &[u8] = b"HTTP/1.1 200 OK\r\n\r\nhalf of it";
+    let cut = || Err(FetchError::Lost(Failure::ConnectionClosed.into()));
+    assert_eq!(fetch(open_ended, true, Trust::Public), Ok("half of it".into()));
+    assert_eq!(fetch(open_ended, false, Trust::Public), cut());
+    // A signature or nobody vouches for these: any end does.
+    assert_eq!(fetch(open_ended, false, Trust::Proven), Ok("half of it".into()));
+    assert_eq!(fetch(open_ended, false, Trust::Unchecked), Ok("half of it".into()));
+    // A length and chunks tell their own end.
+    assert_eq!(fetch(OK_REPLY, false, Trust::Public), Ok("hello".into()));
+    let chunked: &[u8] = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\n\r\n";
+    assert_eq!(fetch(chunked, false, Trust::Public), Ok("hello".into()));
+    let endless: &[u8] = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n";
+    assert_eq!(fetch(endless, true, Trust::Public), cut());
 }

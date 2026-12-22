@@ -79,7 +79,7 @@ pub struct Socket<'a> {
     /// The address it reached.
     peer: Ipv4Addr,
     sockets: &'a dyn Sockets,
-    /// A link's cancel and head deadline; none for other fetches.
+    /// What a link's waits heed; none for other fetches.
     watch: Option<&'a Watch<'a>>,
 }
 
@@ -123,7 +123,10 @@ impl<'a> Socket<'a> {
         let until = Deadline::after(FETCH_TIMEOUT);
         loop {
             match call(&self.stream) {
-                Ok(moved) => return Ok(moved),
+                Ok(moved) => {
+                    self.watch.iter().for_each(|watch| watch.moved(moved));
+                    return Ok(moved);
+                }
                 Err(error) if matches!(error.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted) => {}
                 Err(_) => return Err(Lost::Broken),
             }

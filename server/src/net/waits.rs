@@ -46,6 +46,10 @@ pub const ACCEPT_RETRY: Duration = Duration::from_millis(50);
 pub const SWEEP: Duration = Duration::from_millis(50);
 /// One link hop's wait for its whole head, as FBI's.
 pub const LINK_HEAD_TIMEOUT: Duration = Duration::from_secs(100);
+/// Waiting that a script's download may take per `SLOW_BYTES`.
+pub const SLOW_TIMEOUT: Duration = Duration::from_mins(3);
+/// Bytes a script's download must bring in that time.
+pub const SLOW_BYTES: u64 = 3 * STALL_BYTES;
 /// The longest a link's wait goes without a cancel check.
 pub const CANCEL_CHECK: Duration = Duration::from_millis(250);
 
@@ -104,22 +108,68 @@ pub enum Waited {
     Cancelled,
 }
 
-/// What a link's waits heed: its cancel and head deadline.
+/// The least a body must bring while waited for.
+struct Pace {
+    window: Duration,
+    least: u64,
+    waited: Cell<Duration>,
+    moved: Cell<u64>,
+}
+
+impl Pace {
+    fn begin(&self) {
+        self.waited.set(Duration::ZERO);
+        self.moved.set(0);
+    }
+
+    /// Whether a whole window brought too little.
+    fn is_slow(&self) -> bool {
+        if self.waited.get() < self.window {
+            return false;
+        }
+        let is_slow = self.moved.get() < self.least;
+        if !is_slow {
+            self.begin();
+        }
+        is_slow
+    }
+}
+
+/// What a link's waits heed: cancel, head deadline, pace.
 pub struct Watch<'a> {
     stop: &'a dyn Fn() -> bool,
     /// While the head is read; none after.
     head: Cell<Option<Deadline>>,
+    pace: Option<Pace>,
 }
 
 impl<'a> Watch<'a> {
     /// A hop whose head must arrive within `limit`.
     pub fn new(stop: &'a dyn Fn() -> bool, limit: Duration) -> Watch<'a> {
-        Watch { stop, head: Cell::new(Some(Deadline::after(limit))) }
+        Watch { stop, head: Cell::new(Some(Deadline::after(limit))), pace: None }
     }
 
-    /// The head arrived; idle waits alone bound the body.
+    /// Ends a body bringing under `least` per `window` waited.
+    pub fn paced(self, window: Duration, least: u64) -> Watch<'a> {
+        let pace = Pace { window, least, waited: Cell::default(), moved: Cell::default() };
+        Watch { pace: Some(pace), ..self }
+    }
+
+    /// The head arrived; idle waits and pace bound the body.
     pub fn head_read(&self) {
         self.head.set(None);
+        self.pace.iter().for_each(Pace::begin);
+    }
+
+    /// Counts bytes that arrived or left.
+    pub fn moved(&self, bytes: usize) {
+        if let Some(pace) = &self.pace {
+            pace.moved.set(pace.moved.get().saturating_add(bytes as u64));
+        }
+    }
+
+    pub fn is_paced(&self) -> bool {
+        self.pace.is_some()
     }
 
     /// The head's deadline, while it is read.
@@ -127,11 +177,11 @@ impl<'a> Watch<'a> {
         self.head.get()
     }
 
-    /// Whether a cancel or the head's deadline ends the hop.
+    /// Whether a cancel, late head or slow body ends it.
     pub fn check(&self) -> Waited {
         if (self.stop)() {
             Waited::Cancelled
-        } else if self.head.get().is_some_and(Deadline::is_past) {
+        } else if self.head.get().is_some_and(Deadline::is_past) || self.pace.as_ref().is_some_and(Pace::is_slow) {
             Waited::TimedOut
         } else {
             Waited::Ready
@@ -147,7 +197,13 @@ impl<'a> Watch<'a> {
                 Waited::Ready => {}
                 ended => return Ok(ended),
             }
-            if ready(until.min(Deadline::after(CANCEL_CHECK)))? {
+            let asked = Instant::now();
+            let is_ready = ready(until.min(Deadline::after(CANCEL_CHECK)))?;
+            if let Some(pace) = &self.pace {
+                // A console that slept meanwhile counts no more.
+                pace.waited.set(pace.waited.get() + asked.elapsed().min(CANCEL_CHECK));
+            }
+            if is_ready {
                 return Ok(Waited::Ready);
             }
         }
@@ -211,5 +267,37 @@ mod tests {
         });
         assert_eq!(watched(None, Deadline::now(), |_| Ok(true)).unwrap(), Waited::Ready);
         assert_eq!(watched(None, Deadline::now(), |_| Ok(false)).unwrap(), Waited::TimedOut);
+    }
+
+    #[test]
+    fn a_body_that_only_trickles_ends_and_a_steady_one_goes_on() {
+        let never = || false;
+        let (step, window) = (Duration::from_millis(5), Duration::from_millis(50));
+        let arrives = |_: Deadline| -> io::Result<bool> {
+            std::thread::sleep(step);
+            Ok(true)
+        };
+        let read = |watch: &Watch<'_>, bytes: usize| {
+            (0..100).find(|_| {
+                let waited = watch.wait(Deadline::after(FETCH_TIMEOUT), arrives).unwrap();
+                watch.moved(bytes);
+                waited == Waited::TimedOut
+            })
+        };
+        let watch = || Watch::new(&never, LINK_HEAD_TIMEOUT).paced(window, 100);
+        let trickling = watch();
+        assert!(read(&trickling, 1).is_some_and(|ended| ended <= 10));
+        assert_eq!(trickling.check(), Waited::TimedOut);
+        assert_eq!(read(&watch(), 100), None);
+        assert_eq!(read(&Watch::new(&never, LINK_HEAD_TIMEOUT), 1), None);
+        // Time spent on anything but waiting never counts.
+        let busy = watch();
+        std::thread::sleep(2 * window);
+        assert_eq!(busy.check(), Waited::Ready);
+        // What the head took is not the body's.
+        let late = watch();
+        assert!(late.wait(Deadline::after(window), |_| Ok(false)).unwrap() == Waited::TimedOut);
+        late.head_read();
+        assert_eq!(late.check(), Waited::Ready);
     }
 }

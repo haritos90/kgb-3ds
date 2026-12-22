@@ -97,6 +97,38 @@ fn an_archive_with_one_path_as_file_and_folder_changes_nothing() {
 }
 
 #[test]
+fn a_body_without_a_length_lands_only_when_it_ended_in_order() {
+    let rig = rig("cut-body");
+    rig.put("3ds/Sample/a.3dsx", "old program");
+    let every = std::time::Duration::ZERO;
+    let serve = |site: Site| rig.system.sites.serve(&format!("{SITE}/a.3dsx"), site);
+    serve(Site::Dripped { wire: b"HTTP/1.1 200 OK\r\n\r\nhalf of the new pro".to_vec(), every });
+    assert_eq!(rig.failure(&[DOWNLOAD]), Failure::ConnectionClosed);
+    assert_eq!((rig.card(), rig.undone().len()), (vec!["3ds/Sample/a.3dsx=old program".into()], 0));
+    // Chunks tell their own end.
+    let head = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nnew\r\n";
+    serve(Site::Dripped { wire: head.into(), every });
+    assert_eq!(rig.failure(&[DOWNLOAD]), Failure::ConnectionClosed);
+    serve(Site::Dripped { wire: format!("{head}0\r\n\r\n").into(), every });
+    rig.run(&[DOWNLOAD]).unwrap();
+    assert_eq!(rig.card(), ["3ds/Sample/a.3dsx=new"]);
+    serve(Site::Body { bytes: b"newer".into(), length: None });
+    rig.run(&[DOWNLOAD]).unwrap();
+    assert_eq!(rig.card(), ["3ds/Sample/a.3dsx=newer"]);
+}
+
+#[test]
+fn every_fetch_of_a_script_has_a_lowest_speed() {
+    let rig = rig("paced");
+    rig.system.sites.serve(&format!("{SITE}/a.3dsx"), Site::Moved("https://example.org/b".into()));
+    rig.system.sites.serve("https://example.org/b", Site::Body { bytes: b"program".into(), length: None });
+    rig.run(&[DOWNLOAD]).unwrap();
+    let release = ("downloadRelease", &["repo", "a/b", "file", "c", "output", "/c"][..]);
+    rig.failure(&[release]);
+    assert_eq!(rig.system.sites.paced(), [true; 3]);
+}
+
+#[test]
 fn a_run_matches_names_only_so_long() {
     let rig = rig("looks");
     let names: Vec<String> = (0..400).map(|at| format!("{}{at:03}", "a".repeat(28))).collect();

@@ -34,7 +34,7 @@ pub enum Site {
     Body { bytes: Vec<u8>, length: Option<u64> },
     /// A body that stops after `at` bytes until `go`.
     Paused { bytes: Vec<u8>, at: usize, go: Arc<AtomicBool> },
-    /// A whole answer, head included, one byte each `every`.
+    /// An answer sent one byte each `every`, then cut.
     Dripped { wire: Vec<u8>, every: Duration },
     /// A TLS handshake one byte each `every`, never done.
     Handshake { every: Duration },
@@ -127,6 +127,8 @@ pub struct Sites {
     answered: Mutex<HashMap<String, usize>>,
     /// The time each asked hop had left for its head.
     heads: Mutex<Vec<Duration>>,
+    /// Whether each asked hop must keep a pace.
+    paced: Mutex<Vec<bool>>,
 }
 
 /// A read ended by a cancel or a passed deadline.
@@ -179,7 +181,10 @@ struct Drip<'w> {
 
 impl Read for Drip<'_> {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
-        let Some((first, byte)) = buffer.first_mut().zip(self.wire.get(self.at)) else { return Ok(0) };
+        let Some(first) = buffer.first_mut() else { return Ok(0) };
+        let Some(byte) = self.wire.get(self.at) else {
+            return Err(Failure::ConnectionClosed.io(io::ErrorKind::UnexpectedEof));
+        };
         let due = Deadline::after(self.every);
         // The console's socket waits so, in slices.
         ended(self.watch.wait(Deadline::after(FETCH_TIMEOUT), |slice| {
@@ -187,6 +192,7 @@ impl Read for Drip<'_> {
             Ok(due.is_past())
         })?)?;
         *first = *byte;
+        self.watch.moved(1);
         self.at += 1;
         Ok(1)
     }
@@ -224,6 +230,11 @@ impl Sites {
         self.heads.locked().clone()
     }
 
+    /// Whether each asked hop had to keep a pace.
+    pub fn paced(&self) -> Vec<bool> {
+        self.paced.locked().clone()
+    }
+
     pub(super) fn get(
         &self,
         link: &str,
@@ -239,6 +250,7 @@ impl Sites {
             *count += 1;
             *count - 1
         };
+        self.paced.locked().push(watch.is_paced());
         self.heads.locked().push(watch.head().map_or(Duration::ZERO, Deadline::left));
         let site = match self.answers.locked().get(link).cloned() {
             Some(Site::Steps(steps)) => steps.get(n).or_else(|| steps.last()).cloned(),

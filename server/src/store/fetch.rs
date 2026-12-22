@@ -9,7 +9,7 @@ use crate::failure::{Failure, Fault, Result};
 use crate::files::FREE_RESERVE_BYTES;
 use crate::homebrew::fetch::FetchError;
 use crate::install::link::{Address, Incoming, carried, logged};
-use crate::net::waits::{LINK_HEAD_TIMEOUT, Watch};
+use crate::net::waits::{LINK_HEAD_TIMEOUT, SLOW_BYTES, SLOW_TIMEOUT, Watch};
 use crate::platform::{Answer, Fs, STATUS_OK, Said, System, Trust};
 use crate::pump::{self, Sink};
 use crate::state::{State, Transfer};
@@ -78,7 +78,7 @@ impl Web<'_> {
         for hop in 0..=MOST_REDIRECTS {
             pump::stop_if_cancelled(self.transfer)?;
             let address = allowed(&url, hop)?;
-            let watch = Watch::new(&stop, LINK_HEAD_TIMEOUT);
+            let watch = Watch::new(&stop, LINK_HEAD_TIMEOUT).paced(SLOW_TIMEOUT, SLOW_BYTES);
             let (mut moved, mut taken) = (None, None);
             let asked = self.system.link(&url, Trust::Public, None, &watch, &mut |answer| {
                 match answer {

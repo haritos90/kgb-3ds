@@ -199,7 +199,7 @@ where
         return (Tried::Ended(Err(FetchError::Refused)), None);
     }
     match opened {
-        Ok(verdict) => (Tried::Ended(talk(Stream(connection))), verdict),
+        Ok(verdict) => (Tried::Ended(talk(Stream { connection, needs_goodbye: trust == Trust::Public })), verdict),
         Err(Unopened::Certificate(refusal)) => (Tried::Ended(Err(FetchError::Certificate(refusal))), None),
         Err(Unopened::Failed(error)) => (Tried::Refused(refusal(error)), None),
     }
@@ -220,13 +220,19 @@ fn lost(error: TlsError) -> io::Error {
 }
 
 /// An open connection, as `std::io` for the response reader.
-pub struct Stream<'a, S: embedded_io::Read + embedded_io::Write>(TlsConnection<'a, S, Suite>);
+pub struct Stream<'a, S: embedded_io::Read + embedded_io::Write> {
+    connection: TlsConnection<'a, S, Suite>,
+    /// Without the site's goodbye, an end is a cut.
+    needs_goodbye: bool,
+}
 
 impl<S: embedded_io::Read + embedded_io::Write> Read for Stream<'_, S> {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
-        match self.0.read(buffer) {
-            // A goodbye, or the socket closed between records.
-            Err(TlsError::ConnectionClosed | TlsError::IoError) => Ok(0),
+        match self.connection.read(buffer) {
+            Err(TlsError::ConnectionClosed) => Ok(0),
+            // The socket closed without a goodbye.
+            Err(TlsError::IoError) if self.needs_goodbye => Err(lost(TlsError::Io(ErrorKind::ConnectionAborted))),
+            Err(TlsError::IoError) => Ok(0),
             read => read.map_err(lost),
         }
     }
@@ -234,11 +240,11 @@ impl<S: embedded_io::Read + embedded_io::Write> Read for Stream<'_, S> {
 
 impl<S: embedded_io::Read + embedded_io::Write> Write for Stream<'_, S> {
     fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
-        self.0.write(buffer).map_err(lost)
+        self.connection.write(buffer).map_err(lost)
     }
 
     fn flush(&mut self) -> io::Result<()> {
-        self.0.flush().map_err(lost)
+        self.connection.flush().map_err(lost)
     }
 }
 

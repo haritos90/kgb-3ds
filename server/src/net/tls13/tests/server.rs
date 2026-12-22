@@ -37,6 +37,8 @@ const SECP256R1: u16 = 0x0017;
 const TLS13: u16 = 0x0304;
 const AES_128_GCM_SHA256: u16 = 0x1301;
 const ECDSA_P256_SHA256: u16 = 0x0403;
+/// The alert that ends a connection in order.
+const GOODBYE: [u8; 2] = [1, 0];
 /// HTTP's answer once the handshake is done.
 pub const OK_REPLY: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello";
 
@@ -69,13 +71,16 @@ pub struct Script {
     pub after: Vec<Vec<u8>>,
     /// Application data sent after the flight.
     pub reply: Vec<u8>,
+    /// Says goodbye after the reply; else the stream just ends.
+    pub is_polite: bool,
     /// An alert's description sent in place of the server's hello.
     pub refuses: Option<u8>,
 }
 
 impl Script {
     pub fn new(chain: Vec<Vec<u8>>, signer: TestKey) -> Script {
-        Script { chain, signer, steps: PROOF.to_vec(), after: Vec::new(), reply: OK_REPLY.to_vec(), refuses: None }
+        let (steps, after, reply) = (PROOF.to_vec(), Vec::new(), OK_REPLY.to_vec());
+        Script { chain, signer, steps, after, reply, is_polite: false, refuses: None }
     }
 
     /// Sends a handshake message of `kind` after the handshake.
@@ -298,6 +303,9 @@ fn answer(script: &Script, hello: &Hello) -> Answered {
         heard.extend(server_traffic.seal(HANDSHAKE, sent));
     }
     heard.extend(server_traffic.seal(APPLICATION_DATA, &script.reply));
+    if script.is_polite {
+        heard.extend(server_traffic.seal(ALERT, &GOODBYE));
+    }
     Answered { heard, client_handshake: Keys::of(&client_secret), client_traffic, host: hello.host.clone() }
 }
 
