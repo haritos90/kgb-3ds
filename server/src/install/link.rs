@@ -11,7 +11,7 @@ use crate::failure::{Failure, Fault, Result};
 use crate::homebrew::fetch::FetchError;
 use crate::lock::LockExt;
 use crate::platform::{Fs, Package};
-use crate::pump::{self, Reader, Source};
+use crate::pump::{self, Source};
 use crate::state::{Note, State, Transfer, Versions};
 use crate::storage::LAST_LINKS_FILE;
 use crate::{card, card::dirs};
@@ -162,11 +162,8 @@ fn job_name(link: &str) -> String {
 
 /// The links the last accepted request kept, if any.
 fn last_links(fs: &dyn Fs) -> Option<String> {
-    let file = fs.open(LAST_LINKS_FILE).ok()?;
-    let size = file.size();
-    let mut text = String::new();
-    let reader = Reader { file, offset: 0, remaining: size };
-    reader.take(MOST_LINKS_BODY as u64).read_to_string(&mut text).ok()?;
+    let bytes = card::read_kept(fs, LAST_LINKS_FILE, MOST_LINKS_BODY as u64).ok()?;
+    let text = String::from_utf8(bytes).ok()?;
     (!text.trim().is_empty()).then_some(text)
 }
 

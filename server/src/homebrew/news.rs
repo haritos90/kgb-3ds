@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use super::Release;
-use crate::card::read_capped;
+use crate::card::read_kept;
 use crate::period::NEWS_KEPT;
 use crate::platform::Fs;
 use crate::storage::NEWS_FILE;
@@ -105,7 +105,7 @@ impl News {
 
     /// The kept marks still shown at `now`.
     pub fn read(fs: &dyn Fs, now: u64) -> News {
-        let bytes = read_capped(fs, NEWS_FILE, MAX_NEWS_BYTES).unwrap_or_default();
+        let bytes = read_kept(fs, NEWS_FILE, MAX_NEWS_BYTES).unwrap_or_default();
         News::parse(&String::from_utf8_lossy(&bytes)).fresh(now)
     }
 

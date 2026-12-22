@@ -13,7 +13,7 @@ pub mod standing;
 pub mod update;
 pub mod words;
 
-use crate::card::read_capped;
+use crate::card::read_kept;
 use crate::paths;
 use crate::platform::Fs;
 use crate::storage::RELEASES_FILE;
@@ -174,7 +174,7 @@ impl Releases {
 
     /// The table kept on the card; empty before any check.
     pub fn kept(fs: &dyn Fs) -> Releases {
-        let bytes = read_capped(fs, RELEASES_FILE, MAX_TABLE_BYTES as u64).unwrap_or_default();
+        let bytes = read_kept(fs, RELEASES_FILE, MAX_TABLE_BYTES as u64).unwrap_or_default();
         Releases::parse(&String::from_utf8_lossy(&bytes)).unwrap_or_default()
     }
 }

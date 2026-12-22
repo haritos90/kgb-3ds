@@ -15,7 +15,7 @@ use crate::platform::{Fs, System};
 use crate::pump::{self, Buffer, Sink, Source};
 use crate::signature::{Key, Release, SIGNATURE_BYTES, signature_path};
 use crate::state::{Job, JobEnd, Kind, Note, Reach, State, Subject, Transfer};
-use crate::{NAME, card, card::app_path, card::read_capped};
+use crate::{NAME, card, card::app_path, card::read_kept};
 
 /// Where a downloaded release waits.
 pub const UPDATE_DIR: &str = app_path!("/update");
@@ -69,8 +69,8 @@ pub fn job(version: &str) -> Job {
 /// The release kept on the card: signed, whole and newer.
 #[optimize(size)]
 pub fn kept(fs: &dyn Fs, key: &Key, running: &str) -> Option<Ready> {
-    let file = read_capped(fs, RELEASE_FILE, MAX_LATEST_BYTES as u64).ok()?;
-    let signature = read_capped(fs, &signature_path(RELEASE_FILE), SIGNATURE_BYTES as u64).ok()?;
+    let file = read_kept(fs, RELEASE_FILE, MAX_LATEST_BYTES as u64).ok()?;
+    let signature = read_kept(fs, &signature_path(RELEASE_FILE), SIGNATURE_BYTES as u64).ok()?;
     let newest = Newest::of(Signed { file, signature })?;
     let ready = Ready::of(&newest).filter(|ready| ready.release(key).is_some())?;
     let is_whole = fs.stat(PACKAGE_FILE).is_ok_and(|entry| !entry.is_folder);

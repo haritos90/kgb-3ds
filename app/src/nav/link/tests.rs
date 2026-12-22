@@ -230,7 +230,7 @@ fn many_links_show_the_rows_that_fit_then_how_many_more() {
 fn a_planted_list_of_many_lines_is_refused_on_last_link() {
     let mut bench = on("link-planted", Tab::Home);
     bench.app.sd.mkdirs(server::paths::parent(LAST_LINKS_FILE)).unwrap();
-    bench.app.sd.write_all(LAST_LINKS_FILE, "a\n".repeat(MOST_LINKS_BODY).as_bytes()).unwrap();
+    bench.app.sd.write_all(LAST_LINKS_FILE, "a\n".repeat(MOST_LINKS_BODY / 2).as_bytes()).unwrap();
     bench.press(Key::Y);
     assert_eq!(prompt(&mut bench).lines.len(), 2, "one row, then how many more");
     unguarded(&mut bench);

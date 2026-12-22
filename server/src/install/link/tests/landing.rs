@@ -101,14 +101,17 @@ fn a_program_whose_nested_path_is_too_long_installs_flat() {
 }
 
 #[test]
-fn a_planted_list_of_last_links_is_read_only_up_to_its_bound() {
+fn last_links_are_read_within_their_bound_and_after_a_stopped_save() {
     let rig = rig("planted");
     let file = rig.root.join(&LAST_LINKS_FILE[1..]);
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     std::fs::write(&file, "a\n".repeat(4 * MOST_LINKS_BODY)).unwrap();
+    assert_eq!(rig.installer.last_links(), None, "larger than any list kept");
+    std::fs::write(&file, b"\xff\xfe binary").unwrap();
+    assert_eq!(rig.installer.last_links(), None);
+    std::fs::write(&file, "a\n".repeat(MOST_LINKS_BODY / 2)).unwrap();
+    std::fs::rename(&file, rig.root.join(&crate::card::aside_path(LAST_LINKS_FILE)[1..])).unwrap();
     let read = rig.installer.last_links().unwrap();
     assert_eq!(read.len(), MOST_LINKS_BODY);
     assert_eq!(rig.installer.check_links(&read).err().map(|fault| fault.failure), Some(Failure::TooManyLinks));
-    std::fs::write(&file, b"\xff\xfe binary").unwrap();
-    assert_eq!(rig.installer.last_links(), None);
 }

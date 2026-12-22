@@ -50,6 +50,7 @@ const READ_DIRECTLY: &[(&str, &str)] = &[
     ("server/src/files/asides.rs", "falls back to both files beside it"),
     ("server/src/firm/agb.rs", "Luma3DS's settings, saved as a person's file"),
     ("server/src/firm/patching.rs", "Luma3DS's settings, saved as a person's file"),
+    ("server/src/games/", "put back as the app starts, the index made again"),
     ("server/src/install/link/part.rs", "falls back to the file set aside"),
     ("server/src/music/cover.rs", "a person's pictures"),
     ("server/src/music/firmware.rs", "made again from the console's own"),
@@ -60,9 +61,6 @@ const READ_DIRECTLY: &[(&str, &str)] = &[
     ("server/src/titles/started.rs", "falls back to both files beside it"),
     ("server/src/undo/", "the index is made again from records that fall back"),
 ];
-/// Kept files that a stopped save can still hide.
-const TO_READ_AS_KEPT: &[&str] = &["server/src/games/", "server/src/homebrew", "server/src/install/link.rs"];
-
 /// Ways an address would carry a PIN.
 const PIN_IN_ADDRESS: [&str; 4] = ["?pin=", "&pin=", "?nand_pin=", "&nand_pin="];
 
@@ -355,7 +353,7 @@ fn kept_files_are_read_with_the_one_a_stopped_save_set_aside() {
         .filter_map(|source| Some((source.path.clone(), direct_read(source.shipped())?)))
         .collect();
     let excused = || READ_DIRECTLY.iter().map(|(path, _)| *path);
-    let is_known = |path: &str| excused().chain(TO_READ_AS_KEPT.iter().copied()).any(|known| path.starts_with(known));
+    let is_known = |path: &str| excused().any(|known| path.starts_with(known));
     let strays: Vec<&(String, String)> = direct.iter().filter(|(path, _)| !is_known(path)).collect();
     assert!(strays.is_empty(), "read through card::read_kept, or listed with a reason: {strays:#?}");
     let idle: Vec<&str> = excused().filter(|known| !direct.iter().any(|(path, _)| path.starts_with(known))).collect();
