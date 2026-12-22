@@ -938,8 +938,6 @@ checksum = "ec0be4795e2f6a28069bec0b5ff3e2ac9bafc99e6a9a7dc3547996c5c816922c"
 [[package]]
 name = "rar-codec"
 version = "0.1.11"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "83060cde6e1ff3460c679bafa672355ccdd2f626c7607fe1aac03d6a535d8af5"
 
 [[package]]
 name = "regex"
