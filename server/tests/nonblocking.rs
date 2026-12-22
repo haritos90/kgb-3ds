@@ -196,6 +196,9 @@ const PLATFORM_PATTERNS: &[&str] = &[
     "stores.catalogue(",
     "stores.open(",
     "standing::owned(",
+    "standing::claimed(",
+    ".clash(",
+    ".script_clash(",
     "self.installer().",
     "app.installer().",
 ];
