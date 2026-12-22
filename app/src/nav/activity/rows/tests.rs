@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use server::config::Settings;
+use server::failure::Failure;
 use server::json::Object;
 use server::state::{FinishedJob, Job, JobEnd, Kind as JobKind, Reach, State, Subject};
 use server::time::{self, DateFormat, Formats, TimeFormat};
@@ -173,4 +174,21 @@ fn finished_install_card_shows_how_save_data_was_handled() {
     cancelled.save_backup = Some(path.into());
     let cancelled_card = recent_detail(&cancelled);
     assert_eq!((cancelled_card.peer.as_str(), cancelled_card.note.as_str()), ("Cancelled", "backup kept"));
+}
+
+#[test]
+fn a_failed_install_shows_its_advice_and_what_its_packages_warned_of() {
+    let mut install = FinishedInstall::new("Lantern Sync", 4096, Duration::from_secs(2), Some(Failure::SdFull.into()));
+    let alone = recent_detail(&install);
+    let advice: Vec<_> = alone.advice.iter().map(|line| (line.text.as_str(), line.tone)).collect();
+    assert_eq!(advice, [(capitalized(Failure::SdFull.fix(language::current())).as_str(), Tone::Plain)]);
+    install.warning = Some(Failure::ListStale.into());
+    let warned = recent_detail(&install);
+    assert_eq!(warned.advice.len(), 2);
+    assert_eq!(warned.advice[1], Line::alone(capitalized(&language::cause(&Failure::ListStale.into())), Tone::Warn));
+    install.warning = None;
+    install.dsiware = Some(41);
+    assert_eq!(recent_detail(&install).advice[1].text, "DSiWare 41 of 40");
+    install.failure = Some(Fault::cancelled());
+    assert!(recent_detail(&install).advice.is_empty(), "a cancel needs no advice");
 }

@@ -90,13 +90,14 @@ fn card(kind: Kind, (name, version): (&str, &str), end: Option<(&str, Tone)>) ->
         counts: Counts::Bytes,
         tone: end.map_or(Tone::Muted, |(_, tone)| tone),
         found: 0,
+        advice: Vec::new(),
     }
 }
 
 fn at(item: JobDetail, is_done: bool) -> BottomScreen {
     let actions = job_options();
     let when_done = when_done("Nothing", false, !is_done);
-    let (item, position) = (Some(item), own("1 of 3"));
+    let (item, position) = (Some(Box::new(item)), own("1 of 3"));
     let body = Bottom::JobPanel(JobPanel { item, position, actions, when_done, picker: None });
     BottomScreen { tab: Tab::Activity, body, prompt: None, flow: None, held: None }
 }

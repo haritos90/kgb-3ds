@@ -3,6 +3,7 @@
 #[cfg(test)]
 mod tests;
 
+use server::failure::Fault;
 use server::state::sections::Section;
 use server::state::{
     Finished, FinishedInstall, FinishedJob, InstallKind, Job, JobEnd, Kind as JobKind, Outcome, SaveNote, Transfer,
@@ -11,7 +12,8 @@ use server::state::{
 use server::time::Formats;
 use server::titles::dsiware;
 use ui::Label;
-use ui::model::{Counts, JobDetail, JobRow, Kind, RowSize, Tone};
+use ui::lang::capitalized;
+use ui::model::{Counts, JobDetail, JobRow, Kind, Line, RowSize, Tone};
 use ui::screens;
 
 use crate::language;
@@ -231,6 +233,7 @@ fn ended_detail(finished_job: &FinishedJob) -> JobDetail {
         counts: counts(finished_job.job.kind, finished_job.counts_items),
         tone: tone(finished_job.outcome()),
         found: u64::from(finished_job.found),
+        advice: if let JobEnd::Failed(fault) = &finished_job.end { vec![advice(fault)] } else { Vec::new() },
     }
 }
 
@@ -255,6 +258,25 @@ fn save_note(finished_install: &FinishedInstall) -> String {
         SaveNote::BackupKept if finished_install.warning.is_none() => language::string(Label::JobSaveBackupKept),
         SaveNote::None | SaveNote::BackupKept => String::new(),
     }
+}
+
+/// The way out of `fault`.
+fn advice(fault: &Fault) -> Line {
+    Line::alone(capitalized(fault.failure.fix(language::current())), Tone::Plain)
+}
+
+/// A failure's way out, then what a package warned of.
+fn recent_advice(finished_install: &FinishedInstall) -> Vec<Line> {
+    let FinishedInstall { failure, warning, dsiware, needs_seed, .. } = finished_install;
+    let Some(fault) = failure.as_ref().filter(|_| finished_install.outcome() == Outcome::Failure) else {
+        return warning.iter().map(advice).collect();
+    };
+    let warned = match (warning, dsiware) {
+        (Some(warning), _) => Some(capitalized(&language::cause(warning))),
+        (None, Some(held)) => Some(dsiware::words(*held, language::locale())),
+        (None, None) => needs_seed.then(|| language::string(Label::PromptNeedsSeed)),
+    };
+    [advice(fault)].into_iter().chain(warned.map(|text| Line::alone(text, Tone::Warn))).collect()
 }
 
 fn recent_detail(finished_install: &FinishedInstall) -> JobDetail {
@@ -295,6 +317,7 @@ fn recent_detail(finished_install: &FinishedInstall) -> JobDetail {
         counts: Counts::Bytes,
         tone: tone(outcome),
         found: 0,
+        advice: recent_advice(finished_install),
     }
 }
 
@@ -336,6 +359,7 @@ pub(super) fn transfer_detail(transfer: &Transfer, rates: &Rates, history: Vec<u
         counts: counts(transfer.job().kind, transfer.counts_items()),
         tone: if is_reconnecting { Tone::Warn } else { Tone::Muted },
         found: u64::from(transfer.found()),
+        advice: Vec::new(),
     }
 }
 
@@ -380,6 +404,7 @@ pub(super) fn unfinished_detail(kept: &Unfinished) -> JobDetail {
         counts: Counts::Bytes,
         tone: Tone::Warn,
         found: 0,
+        advice: Vec::new(),
     }
 }
 

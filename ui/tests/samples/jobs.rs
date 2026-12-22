@@ -112,6 +112,7 @@ fn uninstall((name, bytes): (&str, f64), part: f64, end: Option<(&str, bool)>) -
         counts: Counts::Bytes,
         tone,
         found: 0,
+        advice: Vec::new(),
     }
 }
 
@@ -195,6 +196,7 @@ pub(super) fn counting(kind: Kind, name: &str, (done, total): (u64, u64), elapse
         counts: if kind == Kind::Scan { Counts::Titles } else { Counts::Items },
         tone: Tone::Muted,
         found: 0,
+        advice: Vec::new(),
     }
 }
 
@@ -243,7 +245,7 @@ fn answered(name: &str, who: &str, status: u32) -> JobDetail {
 
 pub(super) fn at(position: &str, item: JobDetail, is_done: bool, actions: Vec<Action>) -> BottomScreen {
     let when_done = when_done("Nothing", false, !is_done);
-    let (item, position) = (Some(item), own(position));
+    let (item, position) = (Some(Box::new(item)), own(position));
     let body = Bottom::JobPanel(JobPanel { item, position, actions, when_done, picker: None });
     BottomScreen { tab: Tab::Activity, body, prompt: None, flow: None, held: None }
 }

@@ -35,6 +35,10 @@ const FACT_GAP: i32 = 14;
 const PEER_WIDTH: i32 = 180;
 const CHART: Rect = rect(BAR.x, 126, BAR.w, 13);
 const ACTION_LIMIT: usize = 2;
+/// Rows of advice in the graph's card.
+pub const ADVICE_ROWS: usize = 2;
+const ADVICE_PITCH: i32 = 14;
+const ADVICE_TOP: i32 = GRAPH_CARD.y + (GRAPH_CARD.h - ADVICE_ROWS as i32 * ADVICE_PITCH) / 2;
 
 /// Up, Down, the actions, then the When done control.
 fn pads(job_panel: &JobPanel, language: Language) -> Vec<Button<'_>> {
@@ -104,6 +108,13 @@ fn card(canvas: &mut Canvas, job_detail: &JobDetail) {
 fn graph(canvas: &mut Canvas, job_detail: &JobDetail) {
     let colors = canvas.palette;
     panel(canvas, GRAPH_CARD);
+    if !job_detail.advice.is_empty() {
+        for (at, line) in job_detail.advice.iter().take(ADVICE_ROWS).enumerate() {
+            let base = middle_baseline(Text::Detail, ADVICE_TOP + at as i32 * ADVICE_PITCH, ADVICE_PITCH);
+            put_cut(canvas, Text::Detail.inked(colors.tone(line.tone)), (BAR.x, base, BAR.w), &line.text, Cut::End);
+        }
+        return;
+    }
     let base = below(Text::Detail, GRAPH_CARD.y + GRAPH_TITLE_TOP);
     // Scans count per second; other items have no speed.
     let count = || canvas.language.fill(Label::PeakCount, &[&canvas.marks.count(u64::from(job_detail.peak))]);
@@ -127,8 +138,8 @@ pub(super) const PARTS: [Part<JobPanel>; 2] = [
 fn is_same_graph(before: &JobPanel, after: &JobPanel) -> bool {
     match (&before.item, &after.item) {
         (Some(before), Some(after)) => {
-            (&before.history, before.peak, before.kind, before.counts)
-                == (&after.history, after.peak, after.kind, after.counts)
+            (&before.history, &before.advice, before.peak, before.kind, before.counts)
+                == (&after.history, &after.advice, after.peak, after.kind, after.counts)
         }
         (before, after) => before.is_none() && after.is_none(),
     }

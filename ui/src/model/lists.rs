@@ -107,7 +107,7 @@ pub struct JobList {
 #[derive(Clone, PartialEq, Debug)]
 pub struct JobPanel {
     /// None when the list is empty.
-    pub item: Option<JobDetail>,
+    pub item: Option<Box<JobDetail>>,
     /// Such as "1 of 3", within its section.
     pub position: String,
     /// After Up and Down, up to two.

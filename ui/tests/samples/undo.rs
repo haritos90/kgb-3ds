@@ -53,13 +53,14 @@ fn undoable() -> JobDetail {
         counts: Counts::Items,
         tone: Tone::Good,
         found: 0,
+        advice: Vec::new(),
     }
 }
 
 fn panel() -> BottomScreen {
     let when_done = when_done("Nothing", false, false);
     let body = Bottom::JobPanel(JobPanel {
-        item: Some(undoable()),
+        item: Some(Box::new(undoable())),
         position: own("1 of 3"),
         actions: job_options(),
         when_done,

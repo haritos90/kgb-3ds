@@ -1,6 +1,6 @@
 //! A job's kind, row and card.
 
-use super::Tone;
+use super::{Line, Tone};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
@@ -89,6 +89,8 @@ pub struct JobDetail {
     pub tone: Tone,
     /// Matches a scan found.
     pub found: u64,
+    /// What to do after it ended; takes the graph's place.
+    pub advice: Vec<Line>,
 }
 
 /// The size a row shows under its note, in bytes.

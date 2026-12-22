@@ -245,6 +245,7 @@ fn job_detail(kind: Kind, name: &str, peer: &str, part: f64, total: f64) -> JobD
         counts: Counts::Bytes,
         tone: Tone::Muted,
         found: 0,
+        advice: Vec::new(),
     }
 }
 
@@ -289,6 +290,7 @@ fn widest_detail() -> JobDetail {
 fn job_panel(item: Option<JobDetail>, actions: Vec<Action>) -> BottomScreen {
     let position = own(if item.is_some() { "1 of 3" } else { "" });
     let when_done = when_done("Nothing", false, item.is_some());
+    let item = item.map(Box::new);
     let body = Bottom::JobPanel(JobPanel { item, position, actions, when_done, picker: None });
     BottomScreen { tab: Tab::Activity, body, prompt: None, flow: None, held: None }
 }

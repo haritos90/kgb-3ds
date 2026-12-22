@@ -256,7 +256,7 @@ impl State {
             is_enabled: self.offers(frame.app).has_any(),
         }];
         let when_done = plan.control(self.sections.transfers().next().is_some(), frame.app.restart_waits());
-        let (item, picker) = (self.detail(frame.rates), plan.picker());
+        let (item, picker) = (self.detail(frame.rates).map(Box::new), plan.picker());
         Bottom::JobPanel(JobPanel { item, position, actions, when_done, picker })
     }
 }

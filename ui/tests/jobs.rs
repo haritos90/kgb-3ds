@@ -4,8 +4,8 @@
 mod support;
 
 use support::*;
-use ui::Canvas;
-use ui::canvas::record;
+use ui::canvas::{Canvas, record};
+use ui::lang::{Label, Language, capitalized};
 use ui::model::*;
 use ui::palette::DARK;
 use ui::screens::{JOB_LIST_ROWS, size};
@@ -214,4 +214,24 @@ fn a_cause_that_answers_with_a_status_keeps_the_status_however_long_the_name() {
     }
     let (shown, _) = drawn_on(&sample("jobs-panel-check-answered-long"));
     assert!(shown.iter().any(|text| text.starts_with("releases") && text.contains('…')), "{shown:?}");
+}
+
+/// No job ends on a sign-in; its advice is long.
+fn is_of_a_job(label: Label) -> bool {
+    label.key().starts_with("fix_") && label != Label::FixSignIn
+}
+
+#[test]
+fn every_way_out_fits_its_line_under_an_ended_job() {
+    let mut screen = sample("activity-run-failed");
+    let mut lost = Vec::new();
+    for label in Label::ALL.iter().filter(|label| is_of_a_job(**label)) {
+        let advice = capitalized(Language::DEFAULT.text(*label));
+        let Bottom::JobPanel(JobPanel { item: Some(job), .. }) = &mut screen.body else { panic!("a job card") };
+        job.advice = vec![Line::alone(advice.as_str(), Tone::Plain)];
+        record::start();
+        bottom(&screen);
+        lost.extend(record::finish().into_iter().map(|clip| clip.whole).filter(|whole| *whole == advice));
+    }
+    assert!(lost.is_empty(), "{lost:?}");
 }

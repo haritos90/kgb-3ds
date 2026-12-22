@@ -1,9 +1,9 @@
 //! Activity's one list in sections, its cards and Options.
 
-use ui::lang::Label;
+use ui::lang::{Label, capitalized};
 use ui::model::{
-    Bottom, BottomScreen, Cell, Counts, Grid, Hint, JobDetail, JobLine, JobList, JobPanel, JobRow, Key, Kind, List,
-    Tab, Tone, TopScreen,
+    Bottom, BottomScreen, Cell, Counts, Grid, Hint, JobDetail, JobLine, JobList, JobPanel, JobRow, Key, Kind, Line,
+    List, Tab, Tone, TopScreen,
 };
 use ui::screens::JOB_LIST_ROWS;
 
@@ -204,11 +204,12 @@ pub(super) fn card(row: &JobRow, peer: &str, note: &str, is_running: bool) -> Jo
         counts: Counts::Bytes,
         tone: row.tone,
         found: 0,
+        advice: Vec::new(),
     }
 }
 
 pub(super) fn panel(item: JobDetail, position: &str) -> BottomScreen {
-    let (item, position, when_done) = (Some(item), own(position), when_done("Nothing", false, true));
+    let (item, position, when_done) = (Some(Box::new(item)), own(position), when_done("Nothing", false, true));
     let body = Bottom::JobPanel(JobPanel { item, position, actions: job_options(), when_done, picker: None });
     BottomScreen { tab: Tab::Activity, body, prompt: None, flow: None, held: None }
 }
@@ -218,13 +219,35 @@ fn installed_card() -> JobDetail {
     JobDetail { name: own("Checkpoint"), ..card(&ended()[0], &text(Label::JobOk), "", false) }
 }
 
+/// A line of what to do after a job ended.
+fn advice(label: Label, tone: Tone) -> Line {
+    Line::alone(capitalized(&text(label)), tone)
+}
+
+/// A failed run of the Store, its whole size counted.
+fn failed_run() -> JobRow {
+    marked(job_row(Kind::Install, "Lantern Sync", 1.0, 3.4 * MB, &text(Label::JobFailed)), "", Tone::Bad)
+}
+
+fn failed_run_card() -> JobDetail {
+    let advice = vec![advice(Label::FixFreeSpace, Tone::Plain), advice(Label::ErrorListStale, Tone::Warn)];
+    JobDetail { advice, ..card(&failed_run(), &text(Label::ErrorSdFull), "", false) }
+}
+
+/// The same run, newest of the ended.
+fn after_a_failed_run() -> Vec<JobLine> {
+    sections(Vec::new(), Vec::new(), [failed_run()].into_iter().chain(ended()).collect())
+}
+
 fn failed_card() -> JobDetail {
-    card(&ended()[1], "operation failed", "", false)
+    let advice = vec![advice(Label::FixTryAgain, Tone::Plain)];
+    JobDetail { advice, ..card(&ended()[1], "operation failed", "", false) }
 }
 
 /// The warned install's card: done, the list may lag.
 fn warned_card() -> JobDetail {
-    JobDetail { name: own("Checkpoint"), ..card(&kept()[0], &text(Label::ErrorListStale), "", false) }
+    let advice = vec![advice(Label::FixRefresh, Tone::Plain)];
+    JobDetail { name: own("Checkpoint"), advice, ..card(&kept()[0], &text(Label::ErrorListStale), "", false) }
 }
 
 /// The finished install that passed the HOME Menu's room.
@@ -273,6 +296,7 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
         ("activity-row-queued", in_all(3, 0)),
         ("activity-row-finished", in_all(5, 0)),
         ("activity-row-failed", in_all(6, 1)),
+        ("activity-run-failed", jobs(window(after_a_failed_run(), 0, 1), "")),
         ("activity-options-running", choosing(in_all(1, 0))),
         ("activity-options-queued", choosing(in_all(3, 0))),
         ("activity-options-finished", choosing(in_all(5, 0))),
@@ -294,6 +318,7 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         ("activity-row-queued", panel(waiting_card(), "1 of 1")),
         ("activity-row-finished", panel(installed_card(), "1 of 5")),
         ("activity-row-failed", panel(failed_card(), "2 of 5")),
+        ("activity-run-failed", panel(failed_run_card(), "1 of 6")),
         ("activity-row-warning", panel(warned_card(), "1 of 4")),
         ("activity-row-dsiware", panel(crowded_card(), "1 of 4")),
         ("activity-row-interrupted", panel(interrupted_card(), "2 of 4")),
