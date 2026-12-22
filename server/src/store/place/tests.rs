@@ -1,5 +1,5 @@
 use super::*;
-use crate::storage::Storage;
+use crate::storage::{LAST_LINKS_FILE, SETTINGS_FILE, STORES_FILE, Storage};
 
 /// Paths no script reaches, whatever their case.
 const NEVER: [&str; 12] = [
@@ -118,6 +118,19 @@ fn title_data_and_the_apps_folder_are_never_reached() {
     }
     for text in ["/Nintendo 3DS 2/a", "/3ds/kgb2/a", "/3ds/kgb.3dsx", "/roms/Nintendo 3DS/a", "/3ds/a~1.txt"] {
         assert_eq!(file(text).as_deref(), Ok(text), "{text}");
+    }
+}
+
+#[test]
+fn no_step_reaches_a_file_with_a_secret() {
+    for path in [SETTINGS_FILE, LAST_LINKS_FILE, STORES_FILE] {
+        let (folder, name) = path.rsplit_once('/').unwrap();
+        let left = [path.to_string(), format!("{path}.part"), format!("{folder}/.{name}.kgb-old"), path.to_uppercase()];
+        for text in left {
+            assert_eq!(file(&text), Err(refused(&text)), "{text}");
+            assert_eq!(new_folder(&text), Err(refused(&text)), "{text}");
+        }
+        assert!(Output::parse("/3ds/").unwrap().at(&format!("kgb/{name}")).is_err(), "{name}");
     }
 }
 

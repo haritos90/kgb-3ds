@@ -4,7 +4,7 @@ use std::io;
 use std::sync::Arc;
 
 use super::protected::{holds_identifying, is_identifying};
-use super::{GameCardSlot, Storage, locate};
+use super::{GameCardSlot, Storage, locate, secret_at, secret_within};
 use crate::failure::Failure;
 use crate::files;
 use crate::platform::{Entry, FileRead, FileWrite, Fs, Space};
@@ -28,6 +28,8 @@ pub struct Storages {
     writes_nand: bool,
     /// Off for the network: what identifies this console stays.
     reads_identifying: bool,
+    /// Off for a page's keys: files with a secret stay.
+    writes_secrets: bool,
     /// The storage whose room `space` reports.
     room: Storage,
 }
@@ -43,6 +45,7 @@ impl Storages {
             saves: None,
             writes_nand: false,
             reads_identifying: true,
+            writes_secrets: true,
             room: Storage::Sd,
         }
     }
@@ -70,6 +73,11 @@ impl Storages {
     /// The network's copy: what identifies this console stays unread.
     pub fn refusing_identifying(self) -> Storages {
         Storages { reads_identifying: false, ..self }
+    }
+
+    /// A copy for pages' keys: files with secrets stay.
+    pub fn sparing_secrets(&self) -> Storages {
+        Storages { writes_secrets: false, ..self.clone() }
     }
 
     /// A copy whose `space` is the room of `storage`.
@@ -130,7 +138,14 @@ impl Storages {
         if storage.is_nand() && !self.writes_nand {
             return Err(refused(Failure::NandUnconfirmed));
         }
+        self.spare_secret(path, secret_at)?;
         self.member(storage)
+    }
+
+    /// Refuses changing `path` when `secret` names it, for pages.
+    fn spare_secret(&self, path: &str, secret: fn(&str) -> Option<Failure>) -> io::Result<()> {
+        let is_spared = !self.writes_secrets && secret(path).is_some();
+        if is_spared { Err(refused(Failure::KeptReadOnly)) } else { Ok(()) }
     }
 
     /// Refuses `path` when it `reaches` what stays unread here.
@@ -185,6 +200,7 @@ impl Fs for Storages {
     fn rename(&self, from: &str, to: &str) -> io::Result<()> {
         let member = self.writer(from)?;
         self.writer(to)?;
+        [from, to].into_iter().try_for_each(|path| self.spare_secret(path, secret_within))?;
         // Under a new name, such a file would be read.
         self.refuse_identifying(from, holds_identifying)?;
         if Storages::storage_of(from)? == Storages::storage_of(to)? {
@@ -285,6 +301,36 @@ mod tests {
         assert_eq!(crate::card::read_capped(&storages, key, 64).unwrap(), b"ctr/rw/sys");
         storages.with_nand_writes().rename(key, "/:ctrnand/rw/sys/kept").unwrap();
         assert!(root.join("ctr/rw/sys/kept").exists());
+    }
+
+    #[test]
+    fn a_pages_copy_changes_no_file_with_a_secret() {
+        let Console { root, storages } = console("sparing");
+        std::fs::create_dir_all(root.join("sd/3ds/kgb")).unwrap();
+        let spared = [super::super::SETTINGS_FILE, super::super::LAST_LINKS_FILE, super::super::STORES_FILE];
+        for path in spared {
+            std::fs::write(root.join("sd").join(&path[1..]), b"kept").unwrap();
+        }
+        let page = storages.sparing_secrets();
+        let why = |result: io::Result<()>| result.err().and_then(|error| Failure::carried(&error));
+        for path in spared {
+            let changes = [
+                page.create(path, None).map(drop),
+                page.append(path, None).map(drop),
+                page.remove_file(path),
+                page.shrink(path, 0),
+                page.rename(path, "/taken"),
+                page.rename("/card.txt", path),
+            ];
+            for change in changes {
+                assert_eq!(why(change), Some(Failure::KeptReadOnly), "{path}");
+            }
+            assert_eq!(std::fs::read(root.join("sd").join(&path[1..])).unwrap(), b"kept");
+        }
+        assert_eq!(why(page.rename("/3ds", "/moved")), Some(Failure::KeptReadOnly));
+        page.rename("/card.txt", "/3ds/kgb/card.txt").unwrap();
+        storages.remove_file(spared[0]).unwrap();
+        assert_eq!(why(page.create(spared[0], None).map(drop)), Some(Failure::KeptReadOnly), "nor puts one there");
     }
 
     #[test]

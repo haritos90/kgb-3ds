@@ -5,6 +5,7 @@ use std::fs;
 use server::config::{Pin, Settings};
 use server::host::HostSystem;
 use server::platform::Fs;
+use server::storage::{LAST_LINKS_FILE, STORES_FILE};
 
 use crate::fixture::{Ask, Fixture, ask};
 use crate::nand::{NAND_BASIC, NAND_PIN};
@@ -110,6 +111,36 @@ fn the_nand_pin_does_not_open_the_settings_either() {
         (403, "settings.ini holds the app password and NAND PIN, leave settings.ini out")
     );
     assert_eq!(fixture.call("GET", "/3ds/kgb/net-v1", &[NAND_BASIC], b"").body, b"ok");
+}
+
+#[test]
+fn lists_of_links_are_neither_read_nor_changed() {
+    let fixture = console();
+    let token = b"https://example.com/a.cia?token=kmtprvx\n";
+    for path in [LAST_LINKS_FILE, STORES_FILE] {
+        fs::write(fixture.root.join(&path[1..]), token).unwrap();
+        for (method, asked) in [("GET", path.to_string()), ("GET", format!("/:api/hash?path={path}"))] {
+            let answer = fixture.call(method, &asked, &[], b"");
+            let is_refused = answer.status == 403 && answer.text().contains("the links in it can hold a secret token");
+            assert!(is_refused, "{asked}: {}", answer.text());
+        }
+        let (away, onto) = ([("Destination", "/moved.txt")], [("Destination", path)]);
+        let changes = [
+            ask("COPY", path, &away, b""),
+            ask("MOVE", path, &away, b""),
+            ask("COPY", "/folder/settings.ini", &onto, b""),
+            ask("MOVE", "/folder/settings.ini", &onto, b""),
+            ask("PUT", path, &[], b"https://example.com/b.cia\n"),
+            ask("DELETE", path, &[], b""),
+        ];
+        for Ask { method, path, headers, body } in changes {
+            let answer = fixture.call(method, path, headers, body);
+            assert_eq!(answer.status, 403, "{method} {path}: {}", answer.text());
+            assert!(answer.text().contains("settings change on the console"), "{method} {path}: {}", answer.text());
+        }
+        assert_eq!(fs::read(fixture.root.join(&path[1..])).unwrap(), token);
+    }
+    assert!(!fixture.root.join("moved.txt").exists() && fixture.root.join("folder/settings.ini").exists());
 }
 
 #[test]

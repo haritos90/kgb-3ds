@@ -1,0 +1,161 @@
+//! A page replaces no file that holds a secret.
+
+use std::time::Instant;
+
+use server::storage::Unpack;
+use ui::model::Touch;
+
+use super::*;
+use crate::buttons::Buttons;
+use crate::nav::Keys;
+use crate::nav::files::actions::position;
+use crate::nav::files::edit::tests::listed;
+use crate::nav::tests::{prompt, select};
+use crate::period::CONFIRM_GUARD;
+
+const OWN: &[u8] = b"port=5000\n";
+const PLANTED: &[u8] = b"port=8080\n";
+/// A ZIP of a `settings.ini` that holds `PLANTED`.
+const ARCHIVE: &[u8] = b"PK\x03\x04\x14\0\0\0\0\0\0\0!\0\x1e\xb5>\xac\n\0\0\0\n\0\0\0\x0c\0\0\0settings.iniport=8080\n\
+PK\x01\x02\x14\x03\x14\0\0\0\0\0\0\0!\0\x1e\xb5>\xac\n\0\0\0\n\0\0\0\x0c\0\0\0\0\0\0\0\0\0\0\0\x80\x01\0\0\0\0settings.ini\
+PK\x05\x06\0\0\0\0\x01\0\x01\0:\0\0\x004\0\0\0\0\0";
+
+/// Files at `/in`, a prepared file of each name there.
+fn planted(name: &str) -> Bench {
+    let mut bench = listed(name);
+    let sd = bench.app.sd.clone();
+    ["/in", "/3ds/kgb"].into_iter().for_each(|folder| sd.mkdirs(folder).unwrap());
+    for file in [SETTINGS_FILE, LAST_LINKS_FILE, STORES_FILE] {
+        sd.write_all(&paths::join("/in", paths::name(file)), PLANTED).unwrap();
+    }
+    go_to(&mut bench, "/in");
+    bench
+}
+
+/// `key` pressed and let go on a watching page.
+fn from_page(bench: &mut Bench, key: Key) {
+    let bit = Buttons::from(key);
+    bench.keys(&Keys::new(bit, bit, bit, (Buttons::empty(), 0), None).by(Source::Page));
+}
+
+fn choose_from_page(bench: &mut Bench, action: Action) {
+    from_page(bench, Key::X);
+    let (none, row) = (Buttons::empty(), Some(Touch::Row(position(action))));
+    bench.keys(&Keys::new(none, none, none, (none, 0), row).by(Source::Page));
+}
+
+/// Whether the console said the press stays there.
+fn refused(bench: &Bench) -> bool {
+    bench.app.refusals.take_toast().is_some_and(|raised| raised.toast == Toast::ConsoleOnly)
+}
+
+/// The bytes at `path`, if a file is there.
+fn at(bench: &Bench, path: &str) -> Option<Vec<u8>> {
+    bench.app.sd.stat(path).is_ok().then(|| bench.app.sd.read_all(path).unwrap())
+}
+
+#[test]
+fn a_page_pastes_no_file_with_a_secret_where_none_is() {
+    for action in [Action::Copy, Action::Move] {
+        for file in [SETTINGS_FILE, LAST_LINKS_FILE, STORES_FILE] {
+            let mut bench = planted("page-plants");
+            let _ = bench.app.sd.remove_file(file);
+            select(&mut bench, paths::name(file));
+            choose_from_page(&mut bench, action);
+            go_to(&mut bench, dirs::APP);
+            choose_from_page(&mut bench, Action::Paste);
+            assert!(refused(&bench), "{action:?} {file}");
+            pump(&mut bench);
+            assert_eq!(at(&bench, file), None, "{action:?} {file}");
+            bench.press(Key::X);
+            bench.tap(Touch::Row(position(Action::Paste)));
+            pump(&mut bench);
+            assert_eq!(at(&bench, file).as_deref(), Some(PLANTED), "the console may: {file}");
+        }
+    }
+}
+
+#[test]
+fn a_page_cannot_answer_a_prompt_that_replaces_the_settings() {
+    let mut bench = planted("page-replaces");
+    let sd = bench.app.sd.clone();
+    sd.write_all(SETTINGS_FILE, OWN).unwrap();
+    for name in ["a.txt", "b.txt", "c.txt", "d.txt", "e.txt", "f.txt"] {
+        [dirs::APP, "/in"].into_iter().for_each(|folder| sd.write_all(&paths::join(folder, name), b"words").unwrap());
+    }
+    go_to(&mut bench, "/in");
+    choose_from_page(&mut bench, Action::SelectAll);
+    choose_from_page(&mut bench, Action::Copy);
+    go_to(&mut bench, dirs::APP);
+    choose_from_page(&mut bench, Action::Paste);
+    let shown = prompt(&mut bench);
+    assert!(shown.name.starts_with("settings.ini"), "the prompt names it first: {}", shown.name);
+    bench.nav.ask_since = Instant::now().checked_sub(CONFIRM_GUARD).unwrap();
+    for key in [Key::Y, Key::X] {
+        from_page(&mut bench, key);
+        assert!(refused(&bench) && bench.nav.ask.is_some(), "{key:?}");
+    }
+    pump(&mut bench);
+    assert_eq!(at(&bench, SETTINGS_FILE).as_deref(), Some(OWN));
+    bench.press(Key::Y);
+    pump(&mut bench);
+    assert_eq!(at(&bench, SETTINGS_FILE).as_deref(), Some(PLANTED), "the console may");
+}
+
+#[test]
+fn a_page_unpacks_no_settings_file() {
+    let unpack = |bench: &mut Bench, is_page: bool| {
+        let how = Unpack { is_into_folder: false, deletes_after: false };
+        let change = Change::Extract { archive: "/3ds/kgb/pack.zip".into(), how };
+        bench.nav.files.source = if is_page { Source::Page } else { Source::Console };
+        assert!(bench.nav.files.start(&bench.app, change).is_none());
+        pump(bench);
+    };
+    let mut bench = planted("page-unpacks");
+    bench.app.sd.write_all("/3ds/kgb/pack.zip", ARCHIVE).unwrap();
+    let _ = bench.app.sd.remove_file(SETTINGS_FILE);
+    unpack(&mut bench, true);
+    assert_eq!(at(&bench, SETTINGS_FILE), None);
+    assert!(bench.logged().contains("settings change on the console"), "{}", bench.logged());
+    unpack(&mut bench, false);
+    assert_eq!(at(&bench, SETTINGS_FILE).as_deref(), Some(PLANTED), "the console may");
+}
+
+#[test]
+fn a_page_plants_no_former_versions_folder() {
+    let mut bench = planted("page-former");
+    let old = former::folder(former::IDS[0]);
+    let prepared = paths::join("/in", paths::name(&old));
+    bench.app.sd.mkdirs(&prepared).unwrap();
+    bench.app.sd.write_all(&paths::join(&prepared, "settings.ini"), PLANTED).unwrap();
+    go_to(&mut bench, "/in");
+    select(&mut bench, paths::name(&old));
+    choose_from_page(&mut bench, Action::Copy);
+    go_to(&mut bench, paths::parent(&old));
+    choose_from_page(&mut bench, Action::Paste);
+    assert!(refused(&bench));
+    pump(&mut bench);
+    assert!(bench.app.sd.stat(&old).is_err());
+}
+
+#[test]
+fn undo_takes_no_file_moved_onto_the_settings_back_out() {
+    let mut settings = answered();
+    settings.undo_space = UndoSpace::ALL[5];
+    let mut bench = Bench::new("page-undo-settings", Some(&settings));
+    let sd = bench.app.sd.clone();
+    ["/in", "/3ds/kgb"].into_iter().for_each(|folder| sd.mkdirs(folder).unwrap());
+    let _ = sd.remove_file(SETTINGS_FILE);
+    for (from, to) in [("/in/a.ini", SETTINGS_FILE), ("/in/b.txt", "/3ds/kgb/b.txt")] {
+        sd.write_all(from, PLANTED).unwrap();
+        let change = Change::Rename { from: from.into(), to: to.into() };
+        assert!(bench.nav.files.start(&bench.app, change).is_none());
+        pump(&mut bench);
+    }
+    let undone: Vec<String> = undo::entries(sd.as_ref(), &bench.app.state)
+        .unwrap()
+        .into_iter()
+        .flat_map(|entry| entry.items.into_iter().filter_map(|item| item.to))
+        .collect();
+    assert_eq!(undone, ["/3ds/kgb/b.txt"]);
+}

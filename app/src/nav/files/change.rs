@@ -25,6 +25,7 @@ use crate::nav::Refusals;
 use crate::nav::lane::Lane;
 use crate::nav::nand;
 use crate::nav::unlock::Gate;
+use crate::remote::Source;
 
 /// Outcome of a rename, new folder or new file job.
 pub(super) struct EntryDone {
@@ -96,18 +97,16 @@ fn refused(change: &Change, fault: Fault) -> Note {
     }
 }
 
-/// Refuses `change` when it takes the settings file elsewhere.
-pub(super) fn refuses_settings(app: &App, change: &Change) -> bool {
-    if !change.takes_settings() {
-        return false;
-    }
+/// Refuses `change` when it takes a secret elsewhere.
+pub(super) fn refuses_secret(app: &App, change: &Change) -> bool {
+    let Some(why) = change.takes_secret() else { return false };
     let toast = match change {
         Change::Copy { .. } => Toast::NotCopied,
         Change::Rename { .. } => Toast::NotRenamed,
         _ => Toast::NotChanged,
     };
-    app.refusals.because(toast, Failure::SettingsUnreadable);
-    app.state.log(refused(change, Failure::SettingsUnreadable.into()));
+    app.refusals.because(toast, why);
+    app.state.log(refused(change, why.into()));
     true
 }
 
@@ -161,9 +160,16 @@ impl State {
     }
 
     fn run(&mut self, app: &App, storages: &Storages, change: Change) {
-        if refuses_settings(app, &change) {
+        if refuses_secret(app, &change) {
             return;
         }
+        let is_from_page = self.source == Source::Page;
+        if is_from_page && change.lands_on_secret() {
+            app.refusals.toast(Toast::ConsoleOnly, &[]);
+            return;
+        }
+        // An archive tells its names only as it unpacks.
+        let storages = &if is_from_page { storages.sparing_secrets() } else { storages.clone() };
         if change.touches_undo() {
             app.refusals.because(Toast::NotChanged, Failure::UndoPrivate);
             app.state.log(refused(&change, Failure::UndoPrivate.into()));

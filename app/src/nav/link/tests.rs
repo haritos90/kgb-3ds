@@ -1,4 +1,5 @@
-use server::install::link::{LAST_LINKS_FILE, MOST_LINKS_BODY};
+use server::install::link::MOST_LINKS_BODY;
+use server::storage::LAST_LINKS_FILE;
 use ui::Language;
 use ui::model::{Bottom, Key, Line, Prompt, Tab, Tone};
 

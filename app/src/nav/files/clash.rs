@@ -3,7 +3,7 @@
 use server::files::{self as jobs, BESIDE_FROM};
 use server::paths;
 use server::platform::Entry;
-use server::storage::{Change, OnClash};
+use server::storage::{Change, OnClash, secret_within};
 use server::undo;
 use ui::Label;
 use ui::model::{Command, Key, Line, Prompt, Tone};
@@ -67,6 +67,11 @@ impl Clash {
     /// A copy into the folder it comes from.
     fn is_home(&self) -> bool {
         !self.is_moving && is_home(&self.sources, &self.target)
+    }
+
+    /// Whether a taken name is a file with a secret.
+    pub fn lands_on_secret(&self) -> bool {
+        self.names.iter().any(|name| secret_within(&paths::join(&self.target, name)).is_some())
     }
 
     /// A move between storages keeps refusing to replace.
@@ -142,11 +147,13 @@ impl State {
     pub(super) fn paste_here(&mut self, app: &App) -> Option<Ask> {
         let clip = self.manager.clipboard.as_ref()?;
         let (sources, target, moving) = (clip.paths.clone(), self.dir.clone(), clip.is_moving);
-        let names = taken(self.listed(), &sources, &target, moving);
+        let mut names = taken(self.listed(), &sources, &target, moving);
         if names.is_empty() {
             return self.start(app, pasting(sources, target, moving, OnClash::Fail));
         }
         let into = |name: &String| paths::join(&target, name);
+        // The prompt names the first; the rest may be counted.
+        names.sort_by_key(|name| secret_within(&into(name)).is_none());
         let is_lost = undo::limit_now(&app.state) == 0 || !names.iter().all(|name| undo::covers(&into(name)));
         let beside = match names.as_slice() {
             [name] => self.beside(clip, &into(name)),

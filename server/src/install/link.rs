@@ -13,7 +13,8 @@ use crate::lock::LockExt;
 use crate::platform::{Fs, Package};
 use crate::pump::{self, Reader, Source};
 use crate::state::{Note, State, Transfer, Versions};
-use crate::{card, card::app_path, card::dirs};
+use crate::storage::LAST_LINKS_FILE;
+use crate::{card, card::dirs};
 
 mod address;
 mod fetch;
@@ -37,8 +38,6 @@ pub const MOST_LINKS_BODY: usize = MOST_LINKS * (MOST_LINK_BYTES + 1);
 pub const MOST_REDIRECTS: usize = 31;
 /// Far more than any ticket; a length-less body stops there.
 const MOST_TICKET_BYTES: u64 = 1024 * 1024;
-/// The links of the last accepted request, one per line.
-pub const LAST_LINKS_FILE: &str = app_path!("/last-links");
 /// What a line without a scheme is taken to mean.
 const BARE_SCHEME: &str = "http://";
 

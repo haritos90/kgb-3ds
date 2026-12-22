@@ -58,6 +58,7 @@ use self::watching::Watching;
 pub use self::work::note_renames;
 use super::{Ask, Effect, Frame, Keys, RowCursor, TextInput};
 use crate::nav::lane::Lane as JobLane;
+use crate::remote::Source;
 use crate::view::Status;
 
 /// The page of the tab on the touch screen.
@@ -212,6 +213,8 @@ pub struct State {
     folder_lane: JobLane<typing::FolderDone>,
     /// Moves on each new folder check; discards stale results.
     folder_turn: u32,
+    /// Whose keys are handled now.
+    pub source: Source,
 }
 
 impl State {
@@ -256,6 +259,7 @@ impl State {
             entry_lanes: Vec::new(),
             folder_lane: JobLane::default(),
             folder_turn: 0,
+            source: Source::Console,
         })
     }
 

@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use super::joined::Storages;
 use super::shared::{InFolder, in_folder};
-use super::{Storage, holds_kept, is_settings, is_undo};
+use super::{Storage, holds_kept, is_undo, secret_at};
 use crate::card::dirs;
 use crate::failure::Failure;
 use crate::paths;
@@ -81,8 +81,8 @@ impl Fs for Served {
     }
 
     fn open(&self, path: &str) -> io::Result<Box<dyn FileRead>> {
-        if is_settings(path) {
-            return Err(Failure::SettingsUnreadable.io(io::ErrorKind::PermissionDenied));
+        if let Some(why) = secret_at(path) {
+            return Err(why.io(io::ErrorKind::PermissionDenied));
         }
         self.storages.open(&self.source(path)?)
     }

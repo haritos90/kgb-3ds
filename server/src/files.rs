@@ -302,8 +302,8 @@ fn plan(
 /// Why `job` takes none of `sources`, if it may not.
 fn refusal(job: Job, sources: &[String], target: &str) -> Option<Failure> {
     // Another path would let anybody read the secrets.
-    if job != Job::Delete && storages::holds_any_settings(sources) {
-        return Some(Failure::SettingsUnreadable);
+    if let Some(secret) = storages::secret_among(sources).filter(|_| job != Job::Delete) {
+        return Some(secret);
     }
     // Only the undo space's own code changes it.
     let reaches_undo = job != Job::Delete && storages::places_in_undo(sources, target);

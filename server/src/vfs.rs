@@ -8,7 +8,7 @@ use crate::json::Object;
 use crate::paths;
 use crate::platform::Entry;
 use crate::storage::protected::{holds_identifying, is_identifying};
-use crate::storage::{SHARED_FOLDERS, holds_kept, holds_settings, in_folder, in_nand, is_kept};
+use crate::storage::{SHARED_FOLDERS, holds_kept, in_folder, in_nand, is_kept, secret_within};
 use crate::titles::forwarder;
 
 /// The most levels a walk goes below its start.
@@ -46,16 +46,11 @@ pub(crate) fn refuse_change(runtime: &Runtime, path: &str) -> Result<()> {
     if holds_kept(path) { Err(Failure::KeptReadOnly.into()) } else { Ok(()) }
 }
 
-/// Refuses copying NAND, an app file or settings' folders.
+/// Refuses copying NAND, an app file or secrets' folders.
 pub(crate) fn refuse_copy(runtime: &Runtime, path: &str) -> Result<()> {
     refuse_in_folder(runtime, path, true)?;
-    if is_kept(path) {
-        Err(Failure::KeptReadOnly.into())
-    } else if holds_settings(path) {
-        Err(Failure::SettingsUnreadable.into())
-    } else {
-        Ok(())
-    }
+    let why = if is_kept(path) { Some(Failure::KeptReadOnly) } else { secret_within(path) };
+    why.map_or(Ok(()), |why| Err(why.into()))
 }
 
 /// The storage folders open now.

@@ -1,11 +1,11 @@
-//! The settings file stays where no page reads it.
+//! Files with a secret stay where no page reads them.
 
 use server::card::{dirs, former};
 use server::config::{AppPassword, Settings, UndoSpace};
 use server::platform::Fs;
-use server::storage::{OnClash, SETTINGS_FILE, is_settings};
+use server::storage::{LAST_LINKS_FILE, OnClash, SETTINGS_FILE, STORES_FILE, is_settings, secret_at};
 use server::time::Formats;
-use ui::model::{Key, Tab};
+use ui::model::{Key, Tab, Top};
 
 use super::*;
 use crate::nav::files::actions::Action;
@@ -13,6 +13,8 @@ use crate::nav::files::edit::tests::pump;
 use crate::nav::tests::{choose, confirm};
 use crate::tests::{Bench, answered};
 use crate::whole::FsExt;
+
+mod page;
 
 const PASSWORD: &str = "kmtprvxehwqabzcn";
 
@@ -117,6 +119,28 @@ fn a_change_made_elsewhere_takes_no_settings_file_either() {
     before.sort_unstable();
     assert_eq!(after, before);
     assert!(after.iter().all(|path| is_settings(path)), "no download sends them: {after:?}");
+}
+
+#[test]
+fn files_neither_shows_a_list_of_links_nor_takes_it_elsewhere() {
+    let mut bench = holding("links-stay");
+    for file in [LAST_LINKS_FILE, STORES_FILE] {
+        bench.app.sd.write_all(file, b"https://example.com/a.cia?token=kmtprvx").unwrap();
+        for action in [Action::Copy, Action::Move, Action::Rename] {
+            go_to(&mut bench, dirs::APP);
+            choose(&mut bench, paths::name(file), action);
+            let cause = crate::language::cause_of(Failure::LinksUnreadable);
+            assert!(bench.toast().is_some_and(|said| said.contains(cause)), "{action:?} of {file}");
+            assert!(bench.nav.files.manager.clipboard.is_none() && bench.nav.files.manager.typing.is_none());
+        }
+        assert!(secret_at(file).is_some(), "no download sends it");
+        choose(&mut bench, paths::name(file), Action::Edit);
+        bench.press(Key::B);
+        bench.press(Key::A);
+        pump(&mut bench);
+        let (top, _) = bench.screens();
+        assert!(matches!(top.body, Top::Files(_)) && !format!("{top:?}").contains("kmtp"), "{file}: {top:?}");
+    }
 }
 
 #[test]

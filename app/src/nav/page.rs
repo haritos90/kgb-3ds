@@ -68,11 +68,12 @@ fn keeps(ask: &Ask, keys: &Keys) -> bool {
         Ask::SaveChanges(unsaved) => unsaved.then() == Then::Exit || keys.is_pressed(DISCARD),
         // Without the undo space, the other version is lost.
         Ask::ReplaceChanged(changed) => !changed.keeps_old() || changed.then() == Some(Then::Exit),
+        // Over the settings, or links that carry a token.
+        Ask::Clash(clash) => clash.lands_on_secret(),
         // One byte of the settings file, kept for undo.
         Ask::GamePatching { .. }
         | Ask::Extract { .. }
         | Ask::New { .. }
-        | Ask::Clash(_)
         | Ask::Blocked { .. }
         | Ask::BlockedThen { .. }
         | Ask::CancelJob { .. }
@@ -87,6 +88,7 @@ fn keeps(ask: &Ask, keys: &Keys) -> bool {
 impl Nav {
     /// Hands `keys` on; a page's are judged before and after.
     pub fn handle(&mut self, app: &mut App, view: &View, keys: &Keys) -> Flow {
+        self.files.source = keys.source;
         let flow = if keys.source == Source::Console {
             self.handle_keys(app, view, keys)
         } else if !self.keeps_keys(app, view, keys) {

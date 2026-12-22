@@ -2,7 +2,7 @@
 
 use server::mirror::{ConsoleOnly, Withheld};
 use server::paths;
-use server::storage::{is_on_nand, is_settings, is_undo};
+use server::storage::{is_on_nand, is_settings, is_undo, secret_at};
 use ui::Label;
 use ui::model::{Bottom, BottomScreen, Menu, Tab, Top, TopScreen, Unlock};
 
@@ -126,16 +126,16 @@ fn bottom_verdict(bottom: &Bottom) -> Verdict {
     }
 }
 
-/// Whether a file being read may be the settings file.
-fn reads_settings(places: &Places) -> bool {
-    places.read.iter().any(|path| is_settings(path) || is_undo(path))
+/// Whether a file being read may hold a secret.
+fn reads_secret(places: &Places) -> bool {
+    places.read.iter().any(|path| secret_at(path).is_some() || is_undo(path))
 }
 
-/// Whether Files shows NAND or undo space, or reads settings.
+/// Whether Files shows NAND or undo space, or reads secrets.
 fn files_secret(places: &Places) -> bool {
     let is_hidden = |path: &str| is_on_nand(path) || is_undo(path);
     let is_picked = places.picked.iter().any(|name| is_undo(&paths::join(places.dir, name)));
-    reads_settings(places) || is_picked || is_hidden(places.dir) || places.next.is_some_and(is_hidden)
+    reads_secret(places) || is_picked || is_hidden(places.dir) || places.next.is_some_and(is_hidden)
 }
 
 impl Nav {
@@ -144,7 +144,7 @@ impl Nav {
         let places = self.files.places();
         let reads = match self.tab {
             Tab::Files if places.read.iter().any(|path| is_settings(path)) => Reads::Settings,
-            Tab::Files if reads_settings(&places) => Reads::Pins,
+            Tab::Files if reads_secret(&places) => Reads::Pins,
             _ if self.reads_secret_log() => Reads::Pins,
             _ => Reads::Nothing,
         };

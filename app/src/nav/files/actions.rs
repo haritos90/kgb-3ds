@@ -12,7 +12,7 @@ use server::undo;
 use ui::Label;
 use ui::model::{Bottom, Cell, Grid, Key};
 
-use super::change::refuses_settings;
+use super::change::refuses_secret;
 use super::clash::pasting;
 use super::looks::{Found, Item};
 use super::manager::{Clipboard, Typing};
@@ -323,7 +323,7 @@ impl State {
             Action::Copy | Action::Move => {
                 let is_moving = action == Action::Move;
                 // Refused now, no clipboard is left to paste.
-                if !refuses_settings(frame.app, &pasting(paths.clone(), self.dir.clone(), is_moving, OnClash::Fail)) {
+                if !refuses_secret(frame.app, &pasting(paths.clone(), self.dir.clone(), is_moving, OnClash::Fail)) {
                     let is_folder = targets.iter().map(|entry| entry.is_folder).collect();
                     self.manager.clipboard = Some(Clipboard { paths, is_folder, is_moving });
                     self.manager.marked.clear();
@@ -333,7 +333,7 @@ impl State {
             Action::Paste => return self.paste_here(frame.app).map_or(Effect::None, Effect::Ask),
             Action::Rename => {
                 if let ([entry], [path]) = (targets.as_slice(), paths.as_slice())
-                    && !refuses_settings(frame.app, &Change::Rename { from: path.clone(), to: path.clone() })
+                    && !refuses_secret(frame.app, &Change::Rename { from: path.clone(), to: path.clone() })
                 {
                     return self.type_for(
                         Typing::Rename(path.clone()),

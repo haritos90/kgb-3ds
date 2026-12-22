@@ -1,6 +1,7 @@
 //! The app's own files: changed on console; settings read there.
 
 use super::{Storage, locate};
+use crate::failure::Failure;
 use crate::paths::{self, folded};
 use crate::{card, card::app_path, card::dirs, card::former};
 
@@ -55,9 +56,11 @@ pub const MUSIC_RESUME_FILE: &str = app_path!("/music-resume-v1");
 pub const STORE_FILE: &str = app_path!("/store-v1");
 /// The stores added by link.
 pub const STORES_FILE: &str = app_path!("/stores-v1");
+/// The links of the last accepted request, one per line.
+pub const LAST_LINKS_FILE: &str = app_path!("/last-links");
 
 /// What the app trusts as it starts.
-const KEPT_FILES: [&str; 25] = [
+const KEPT_FILES: [&str; 26] = [
     SETTINGS_FILE,
     RESUME_FILE,
     NET_FILE,
@@ -83,6 +86,15 @@ const KEPT_FILES: [&str; 25] = [
     MUSIC_RESUME_FILE,
     STORE_FILE,
     STORES_FILE,
+    LAST_LINKS_FILE,
+];
+
+/// Files holding a secret, and why nobody is sent them.
+const SECRET_FILES: [(&str, Failure); 3] = [
+    (SETTINGS_FILE, Failure::SettingsUnreadable),
+    // A link's query may carry a token.
+    (LAST_LINKS_FILE, Failure::LinksUnreadable),
+    (STORES_FILE, Failure::LinksUnreadable),
 ];
 
 /// Whether `path` is `file` or a folder above it.
@@ -188,9 +200,23 @@ pub fn is_settings(path: &str) -> bool {
     here_or_former(path, |path| is_own(path, SETTINGS_FILE) || is_short_name(path))
 }
 
-/// Whether copying `path` would copy the settings file.
-pub fn holds_settings(path: &str) -> bool {
-    here_or_former(path, |path| leads_to(path, SETTINGS_FILE)) || is_settings(path)
+/// The refusal of the first secret file that `test` finds.
+fn secret_by(path: &str, test: fn(&str, &str) -> bool) -> Option<Failure> {
+    let own = former::in_app_folder(path);
+    let is_found = |file: &str| test(path, file) || own.as_deref().is_some_and(|own| test(own, file));
+    let found = SECRET_FILES.iter().find(|(file, _)| is_found(file)).map(|(_, why)| *why);
+    // A short name may stand for any of them.
+    found.or_else(|| here_or_former(path, is_short_name).then_some(Failure::SettingsUnreadable))
+}
+
+/// Why nobody is sent `path`: it is a secret file.
+pub fn secret_at(path: &str) -> Option<Failure> {
+    secret_by(path, is_own)
+}
+
+/// Why `path` is copied nowhere: it is or holds one.
+pub fn secret_within(path: &str) -> Option<Failure> {
+    secret_by(path, |path, file| leads_to(path, file) || card::is_left_by(path, file))
 }
 
 #[cfg(test)]
@@ -198,6 +224,39 @@ mod tests {
     use super::*;
     use crate::card::dirs;
     use crate::paths;
+
+    /// Whether copying `path` would copy the settings file.
+    fn holds_settings(path: &str) -> bool {
+        secret_within(path) == Some(Failure::SettingsUnreadable)
+    }
+
+    #[test]
+    fn a_file_with_a_secret_is_kept_and_named_by_one_list() {
+        assert!(SECRET_FILES.iter().all(|(file, _)| KEPT_FILES.contains(file)));
+        let links = [
+            LAST_LINKS_FILE,
+            "/3DS/Kgb/LAST-LINKS",
+            "/3ds/kgb/last-links.part",
+            "/3ds/kgb/.last-links.kgb-old",
+            STORES_FILE,
+            "/3ds/kgb/stores-v1.part",
+        ];
+        for path in links {
+            assert_eq!(secret_at(path), Some(Failure::LinksUnreadable), "{path}");
+            assert_eq!(secret_within(path), Some(Failure::LinksUnreadable), "{path}");
+            assert!(is_kept(path) && !is_settings(path), "{path}");
+        }
+        for id in former::IDS {
+            let old = paths::join(&former::folder(id), "last-links");
+            assert_eq!(secret_at(&old), Some(Failure::LinksUnreadable), "{id}");
+        }
+        for path in ["/", "/3ds", "/3DS/Kgb"] {
+            assert!(secret_at(path).is_none() && secret_within(path).is_some(), "{path}");
+        }
+        for path in [STORE_FILE, DONE_FILE, dirs::STORES, dirs::LOGS, "/last-links", "/3ds/kgb/last-links.txt"] {
+            assert!(secret_at(path).is_none() && secret_within(path).is_none(), "{path}");
+        }
+    }
 
     #[test]
     fn kept_files_live_in_the_app_folder() {

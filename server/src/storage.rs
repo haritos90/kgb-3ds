@@ -21,11 +21,12 @@ pub use self::clash::{Clashes, OnClash};
 pub use self::game_card::{GameCard, GameCardSlot, ROMFS_FOLDER, SAVE_FOLDER};
 pub use self::kept::{
     ASIDES_FILE, AUTORUN_FILE, CHECKED_FILE, DIRS_FILE, DONE_FILE, GAMES_FILE, GAMES_HASH_FILE,
-    GAMES_HASH_SIGNATURE_FILE, GAMES_INDEX_FILE, HASH_FILE, HASH_SIGNATURE_FILE, MUSIC_FILE, MUSIC_RESUME_FILE,
-    NET_FILE, NEWS_FILE, PLAY_LATER_FILE, PLAYLISTS_FILE, PLAYS_FILE, RELEASES_FILE, REMOVED_FILE, RESUME_FILE,
-    SETTINGS_FILE, STORE_FILE, STORES_FILE, TITLES_FILE, holds_undo, is_settings, is_undo,
+    GAMES_HASH_SIGNATURE_FILE, GAMES_INDEX_FILE, HASH_FILE, HASH_SIGNATURE_FILE, LAST_LINKS_FILE, MUSIC_FILE,
+    MUSIC_RESUME_FILE, NET_FILE, NEWS_FILE, PLAY_LATER_FILE, PLAYLISTS_FILE, PLAYS_FILE, RELEASES_FILE, REMOVED_FILE,
+    RESUME_FILE, SETTINGS_FILE, STORE_FILE, STORES_FILE, TITLES_FILE, holds_undo, is_settings, is_undo, secret_at,
+    secret_within,
 };
-pub(crate) use self::kept::{holds_kept, holds_settings, is_kept};
+pub(crate) use self::kept::{holds_kept, is_kept};
 pub use self::romfs::RomFs;
 #[cfg(test)]
 pub(crate) use self::romfs::tests::{file as memory_file, image as romfs_image};
@@ -242,24 +243,44 @@ impl Change {
         }
     }
 
-    /// Whether it takes the settings file somewhere else.
-    pub fn takes_settings(&self) -> bool {
+    /// Why it runs for nobody: it takes a secret elsewhere.
+    pub fn takes_secret(&self) -> Option<Failure> {
         match self {
-            Change::Copy { sources, .. } | Change::Move { sources, .. } => holds_any_settings(sources),
-            Change::Rename { from, .. } => holds_settings(from),
+            Change::Copy { sources, .. } | Change::Move { sources, .. } => secret_among(sources),
+            Change::Rename { from, .. } => secret_within(from),
             Change::Delete { .. }
             | Change::NewFolder { .. }
             | Change::NewFile { .. }
             | Change::Extract { .. }
             | Change::Install { .. }
-            | Change::SaveEdit { .. } => false,
+            | Change::SaveEdit { .. } => None,
+        }
+    }
+
+    /// Whether it replaces or removes a file holding a secret.
+    pub fn lands_on_secret(&self) -> bool {
+        let is_secret = |path: &str| secret_within(path).is_some();
+        match self {
+            Change::Copy { sources, target, .. } | Change::Move { sources, target, .. } => {
+                sources.iter().any(|source| is_secret(&paths::join(target, paths::name(source))))
+            }
+            Change::Delete { paths, .. } | Change::Install { paths, deletes_source: true } => {
+                paths.iter().any(|path| is_secret(path))
+            }
+            Change::Rename { to: path, .. }
+            | Change::NewFolder { path }
+            | Change::NewFile { path }
+            | Change::SaveEdit { path, .. } => is_secret(path),
+            // What it unpacks is told only as it unpacks.
+            Change::Extract { archive, how } => how.is_into_folder && is_secret(&Unpack::target(archive)),
+            Change::Install { .. } => false,
         }
     }
 }
 
-/// Whether one of `sources` is or holds the settings file.
-pub fn holds_any_settings(sources: &[String]) -> bool {
-    sources.iter().any(|source| holds_settings(source))
+/// Why one of `sources` is copied nowhere, if so.
+pub fn secret_among(sources: &[String]) -> Option<Failure> {
+    sources.iter().find_map(|source| secret_within(source))
 }
 
 /// Whether placing `sources` into `target` reaches the undo space.
