@@ -72,6 +72,27 @@ fn work_waiting_to_reach_nand_is_dropped_and_says_so_once_nand_access_goes_off()
 }
 
 #[test]
+fn a_confirmed_change_runs_in_its_turn_after_the_keys_time_and_after_a_sleep() {
+    let ends: [fn(&Bench); 2] = [
+        |bench| bench.app.state.unlock_nand(Instant::now().checked_sub(NAND_UNLOCK).unwrap()),
+        // As waking does.
+        |bench| bench.app.state.lock_nand(),
+    ];
+    for end in ends {
+        let mut bench = unlocked("waiting-over");
+        let long = long_job(&bench);
+        copy(&mut bench, &["/from/a"], FOLDER);
+        end(&bench);
+        assert!(!bench.app.state.is_nand_unlocked(Instant::now()));
+        drop(long);
+        bench.nav.files.pump(&bench.app);
+        assert!(is_there(&bench, FOLDER, "a"));
+        make(&mut bench, FOLDER, "c");
+        assert_eq!(asked(&mut bench).reason, unlocks(), "the next change asks");
+    }
+}
+
+#[test]
 fn a_copy_begun_in_nand_finishes_though_nand_access_goes_off() {
     let mut bench = unlocked("waiting-begun");
     let nand = bench.app.storages.clone();
