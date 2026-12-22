@@ -82,7 +82,7 @@ pub fn prompt_hints(prompt: &Prompt, short: Option<Label>) -> Vec<Hint> {
     let tick_key = prompt.tick_key().filter(|_| short.is_none()).map(|own: &Command| own.key);
     let keys: Vec<Key> = [Key::A].into_iter().chain(tick_key).collect();
     // A also presses the button the pad has lit.
-    let open = prompt.choices.iter().any(|choice| choice.is_enabled);
+    let open = prompt.picks().is_empty() && prompt.choices.iter().any(|choice| choice.is_enabled);
     let tick = open.then(|| Hint::new(keys, language::string(Label::ButtonSelect)));
     // Keyed buttons show their own keys; A and B stay.
     [cancel].into_iter().chain(tick).collect()

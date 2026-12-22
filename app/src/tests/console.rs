@@ -7,8 +7,10 @@ use std::sync::atomic::Ordering;
 
 use server::failure::Failure;
 use server::lock::LockExt;
-use server::net::waits::{Deadline, Wake};
-use server::platform::{Console, Internet, Pacing, Power, Random, Sockets, SysInfo, Threads, Worker};
+use server::net::waits::{Deadline, Wake, Watch};
+use server::platform::{
+    Answer, Console, Internet, Pacing, Power, Random, Rest, Sockets, SysInfo, Threads, Trust, Worker,
+};
 
 use super::Fake;
 
@@ -119,4 +121,16 @@ impl Random for Fake {
     }
 }
 
-impl Internet for Fake {}
+impl Internet for Fake {
+    fn link(
+        &self,
+        url: &str,
+        trust: Trust,
+        rest: Option<&Rest>,
+        watch: &Watch<'_>,
+        take: &mut dyn FnMut(Answer<'_>) -> io::Result<u64>,
+    ) -> io::Result<u64> {
+        self.guard.check("Internet::link");
+        self.host.link(url, trust, rest, watch, take)
+    }
+}

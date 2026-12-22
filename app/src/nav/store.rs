@@ -1,15 +1,20 @@
 //! The Store tab: homebrew apps and games to look through.
 
+mod ask;
 mod card;
+mod deeds;
 mod details;
 mod game_card;
 mod games;
 mod homebrew;
 mod options;
 mod pages;
+mod placing;
 mod reading;
+mod sheet;
 #[cfg(test)]
 mod tests;
+mod work;
 
 use std::mem;
 use std::sync::Arc;
@@ -33,7 +38,10 @@ use ui::screens::{self, STORE_LIST_ROWS};
 use self::details::Details;
 use self::games::Games;
 use self::homebrew::Homebrew;
+use self::options::Act;
 use self::pages::Choice;
+pub use self::sheet::Sheet;
+use self::work::Work;
 use super::fact_page::{self, Head};
 use super::{Control, Effect, Frame, Keys, RowCursor, TextInput, cycle, titles};
 use crate::app::App;
@@ -76,7 +84,10 @@ pub struct State {
     is_typing: bool,
     /// The row of Options, or of View's values.
     place: Place,
+    /// The rows Options opened with.
+    acts: Vec<Act>,
     details: Details,
+    work: Work,
     /// The filter pills above and the chips below, sliding.
     pills: Glide,
     chips: Glide,
@@ -125,7 +136,9 @@ impl State {
             games: Games::default(),
             is_typing: false,
             place: Place::default(),
+            acts: Vec::new(),
             details: Details::default(),
+            work: Work::default(),
             pills: Glide::new(SLIDE, SLIDE_STEP),
             chips: Glide::new(SLIDE, SLIDE_STEP),
             has_published: false,
@@ -144,9 +157,10 @@ impl State {
 
     /// Once a second: tells the pages, reads what went stale.
     pub fn tick(&mut self, app: &App, titles: &titles::State) {
+        self.work.follow(app);
         let region = app.plat.region().and_then(|at| CODES.get(usize::from(at)).copied());
         app.state.shelf().publish(Share {
-            apps: titles.apps().cloned(),
+            apps: titles.apps().map(|apps| self.work.correct(apps)),
             homebrew: state_of(app, Check::List),
             games: state_of(app, Check::Games),
             region,
@@ -159,7 +173,7 @@ impl State {
     }
 
     fn follow(&mut self, app: &App, apps: Option<&Arc<Apps>>) {
-        self.homebrew.follow(apps);
+        self.homebrew.follow(apps.map(|apps| self.work.correct(apps)));
         if self.has_published {
             self.games.follow(app, app.state.settings().store_region);
         }
@@ -167,6 +181,7 @@ impl State {
 
     /// Follows the lists, slides the filters, fits Details.
     pub fn prepare(&mut self, frame: &Frame, titles: &titles::State) {
+        self.work.follow(frame.app);
         self.follow(frame.app, titles.apps());
         self.slide_filters(frame.now);
         if self.page == Page::Details {
@@ -292,6 +307,7 @@ impl State {
             Page::View { at } => self.view_input(keys, at),
             Page::Values { of, at } => self.values_input(frame.app, keys, of, at),
             Page::Details if keys.is_pressed(Key::B) => self.page = Page::Panel,
+            Page::Details if keys.is_pressed(Key::A) => return self.run_sheet(frame.app),
             Page::Details => self.details.input(keys),
         }
         Effect::None
@@ -318,7 +334,7 @@ impl State {
         } else if keys.is_pressed(VIEW.key) {
             self.page = Page::View { at: RowCursor::default() };
         } else if keys.is_pressed(OPTIONS.key) {
-            (self.page, self.place) = (Page::Options, Place::default());
+            (self.page, self.place, self.acts) = (Page::Options, Place::default(), self.acts());
         } else if keys.is_pressed(DETAILS.key) && self.has_item() {
             self.details.open();
             self.page = Page::Details;
@@ -367,7 +383,7 @@ impl State {
             }
             Page::Options => self.can_choose(frame.app).then_some(choose).into_iter().chain([back]).collect(),
             Page::View { .. } | Page::Values { .. } => vec![choose, back],
-            Page::Details => vec![back],
+            Page::Details => self.run_control(frame.app).into_iter().chain([back]).collect(),
         }
     }
 
@@ -451,7 +467,7 @@ impl State {
                     None => Default::default(),
                 };
                 let (offset, total) = self.details.place();
-                fact_page::bottom(Head { name, detail, icon: None }, offset, total)
+                self.with_run(frame.app, fact_page::bottom(Head { name, detail, icon: None }, offset, total))
             }
         }
     }

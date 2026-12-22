@@ -27,13 +27,17 @@ pub fn group(heading: Label, facts: Vec<Pair>) -> FactGroup {
 
 /// Up and Down step rows, Left and Right pages.
 pub fn scrolled(offset: i32, keys: &Keys, window: Window, total: usize) -> i32 {
-    let by = (keys.up_down + keys.side * window.rows as i32) * window.pitch;
+    let by = keys.up_down + keys.side * window.rows as i32;
     if by == 0 {
         return keys.scroll.map_or(offset, |to| window.clamp(to, total));
     }
-    // Keys land on whole rows.
+    moved(offset, by, window, total)
+}
+
+/// `offset` moved `by` rows, onto a whole one.
+pub fn moved(offset: i32, by: i32, window: Window, total: usize) -> i32 {
     let near = (window.clamp(offset, total) + window.pitch / 2) / window.pitch * window.pitch;
-    window.clamp(near + by, total)
+    window.clamp(if by == 0 { offset } else { near + by * window.pitch }, total)
 }
 
 /// The rows in view, `offset` pixels down.

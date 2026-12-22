@@ -1,0 +1,167 @@
+//! The sheet before a script runs: which, and what follows.
+
+use server::failure::Fault;
+use server::store::Standing;
+use ui::Label;
+use ui::model::{Choice, FactGroup, Line, PICK_KEY, Prompt, Tone};
+use ui::screens;
+
+use super::{Need, Outcome, Reading, asking, confirm, failed, unread};
+use crate::language;
+use crate::nav::Keys;
+use crate::nav::fact_page::{fact, group};
+use crate::nav::store::card::known;
+use crate::nav::store::deeds;
+use crate::nav::store::placing::{Offer, Offered, Wanted};
+
+/// An app of any store, and its chosen script.
+pub struct Run {
+    wanted: Wanted,
+    /// Asked with the question, above what the script does.
+    extra: Option<Line>,
+    offer: Reading<Offer>,
+    pub(super) row: usize,
+}
+
+/// The hosts a script downloads from, as many as fit.
+fn hosts(offered: &Offered) -> Option<Line> {
+    let hosts: Vec<&str> = offered.hosts.iter().map(String::as_str).collect();
+    let line = || screens::naming(Label::PlanHosts, &hosts, hosts.len(), language::locale());
+    (!hosts.is_empty()).then(|| Line::alone(line(), Tone::Muted))
+}
+
+/// One script's facts: what it does, or why not.
+fn script_groups(offered: &Offered) -> Vec<FactGroup> {
+    if let Err(fault) = &offered.script.plan {
+        return vec![super::refusal(fault)];
+    }
+    let changes = deeds::changes(offered);
+    let hosts = deeds::listed(Label::FactHosts, offered.hosts.iter().cloned());
+    vec![group(Label::GroupPlan, deeds::facts(&changes).into_iter().chain(hosts).collect())]
+}
+
+impl Run {
+    pub fn new(wanted: Wanted, extra: Option<Line>) -> Run {
+        Run { wanted, extra, offer: Reading::Waiting, row: 0 }
+    }
+
+    pub(super) fn need(&self) -> Option<Need> {
+        matches!(self.offer, Reading::Waiting).then(|| Need::Offer(Box::new(self.wanted.clone())))
+    }
+
+    pub(super) fn show(&mut self, offer: Result<Offer, Fault>) {
+        self.row = offer.as_ref().map_or(0, Offer::first);
+        self.offer = Reading::of(offer);
+    }
+
+    fn scripts(&self) -> &[Offered] {
+        if let Reading::Read(offer) = &self.offer { &offer.scripts } else { &[] }
+    }
+
+    fn chosen(&self) -> Option<&Offered> {
+        self.scripts().get(self.row)
+    }
+
+    pub(super) fn has_rows(&self) -> bool {
+        self.scripts().len() > 1
+    }
+
+    /// Whether the chosen script changes start-up or system files.
+    pub(super) fn is_warning(&self) -> bool {
+        self.chosen().and_then(Offered::plan).is_some_and(|plan| !plan.guarded().is_empty())
+    }
+
+    /// Up, Down and taps choose; true when the script changed.
+    pub(super) fn steer(&mut self, keys: &Keys) -> bool {
+        let total = self.scripts().len();
+        if total == 0 {
+            return false;
+        }
+        let stepped = (self.row as i32 + keys.up_down).rem_euclid(total as i32) as usize;
+        let row = keys.row.filter(|row| *row < total).unwrap_or(stepped);
+        std::mem::replace(&mut self.row, row) != row
+    }
+
+    pub(super) fn confirmed(&mut self) -> Outcome {
+        if matches!(self.offer, Reading::Failed(_)) {
+            self.offer = Reading::Waiting;
+            return Outcome::Stay;
+        }
+        let order = self.chosen().and_then(|offered| offered.order(&self.wanted));
+        order.map_or(Outcome::Stay, |order| Outcome::Install(vec![order]))
+    }
+
+    /// Such as "Lantern Sync 1.0 → 1.2".
+    fn name(&self) -> String {
+        let Wanted { app, latest: version, installed, standing, .. } = &self.wanted;
+        let versions = if *standing == Standing::Update && !installed.is_empty() {
+            language::fill(Label::JobVersionChange, &[installed, version])
+        } else {
+            version.clone()
+        };
+        if versions.is_empty() { app.clone() } else { format!("{app} {versions}") }
+    }
+
+    /// Under the rows: warnings, the extra question, what is done.
+    fn lines(&self, offered: &Offered) -> Vec<Line> {
+        let done = match &offered.script.plan {
+            Err(fault) => failed(fault),
+            Ok(_) => deeds::lines(&deeds::changes(offered)).into_iter().chain(hosts(offered)).collect(),
+        };
+        let (warnings, done): (Vec<Line>, Vec<Line>) = done.into_iter().partition(|line| line.tone == Tone::Warn);
+        let all = warnings.into_iter().chain(self.extra.clone()).chain(done);
+        screens::pick_lines(self.scripts().len(), all.collect())
+    }
+
+    pub(super) fn prompt(&self) -> Prompt {
+        let (title, button) = match self.wanted.standing {
+            Standing::Absent | Standing::New => (Label::PromptInstallOne, Label::ButtonInstall),
+            Standing::Installed => (Label::PromptInstallAgain, Label::ButtonInstall),
+            Standing::Update => (Label::PromptUpdateOne, Label::ButtonUpdate),
+        };
+        let asked = asking(language::text(title), &self.name(), Label::ButtonCancel);
+        if !matches!(self.offer, Reading::Read(_)) {
+            return unread(asked, &self.offer);
+        }
+        let Some(chosen) = self.chosen() else {
+            let none = Line::new(language::string(Label::ValueNotOffered), Tone::Muted);
+            return Prompt { lines: vec![none], ..asked };
+        };
+        let choice = |(at, offered): (usize, &Offered)| {
+            let is_open = offered.plan().is_some();
+            let size = offered.script.size.clone().unwrap_or_default();
+            Choice {
+                label: offered.script.name.clone(),
+                value: if is_open { size } else { language::string(Label::ValueNotOffered) },
+                tone: Tone::Plain,
+                is_on: at == self.row,
+                is_enabled: is_open,
+                key: Some(PICK_KEY),
+            }
+        };
+        Prompt {
+            choices: self.scripts().iter().enumerate().map(choice).collect(),
+            lines: self.lines(chosen),
+            cursor: self.row,
+            confirm: chosen.plan().map(|_| confirm(button)),
+            ..asked
+        }
+    }
+
+    pub(super) fn groups(&self) -> Vec<FactGroup> {
+        let Wanted { app, latest: version, installed, .. } = &self.wanted;
+        let here = (!installed.is_empty()).then(|| fact(Label::ReleaseInstalled, installed.as_str()));
+        let chosen = self.chosen();
+        let script = chosen.map(|offered| fact(Label::FactDownload, offered.script.name.as_str()));
+        let size = chosen.and_then(|offered| offered.script.size.as_deref()).map(|size| fact(Label::FactSize, size));
+        let unstable = |build: &str| fact(Label::FactBuild, language::fill(Label::ValueUnstable, &[build]));
+        let build = chosen.and_then(|offered| offered.script.build.as_deref()).map(unstable);
+        let about = [known(Label::GroupApp, app), known(Label::ReleaseLatest, version)];
+        let about = about.into_iter().chain(here).chain(script).chain(size).chain(build).collect();
+        let before = if let Reading::Read(offer) = &self.offer { offer.before.as_deref() } else { None };
+        let paragraphs = before.into_iter().flat_map(str::lines).filter(|line| !line.trim().is_empty());
+        let note = deeds::listed(Label::FactNote, paragraphs.map(Into::into));
+        let done = chosen.map_or_default(script_groups);
+        [group(Label::GroupHomebrew, about)].into_iter().chain(done).chain([group(Label::GroupBefore, note)]).collect()
+    }
+}

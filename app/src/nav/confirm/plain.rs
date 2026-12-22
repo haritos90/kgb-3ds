@@ -36,6 +36,11 @@ fn leaving_lines(ask: &Ask, count: usize, folders: usize, bytes: u64) -> Vec<Lin
     line.into_iter().chain(undone.line(count)).chain(icons).chain(tickets_lost(ask)).collect()
 }
 
+/// A question about nothing by name, with one muted line.
+fn explained(title: Label, line: Label, confirm: Label, is_dangerous: bool) -> Prompt {
+    question(language::text(title), "", vec![muted(language::string(line))], confirm, is_dangerous)
+}
+
 /// `ask` as shown; `is_busy` warns of work cut short.
 pub(super) fn prompt(ask: &Ask, is_busy: bool) -> Option<Prompt> {
     // Leaving the app ends a running install.
@@ -81,13 +86,7 @@ pub(super) fn prompt(ask: &Ask, is_busy: bool) -> Option<Prompt> {
         Ask::CancelUpdate => {
             question(language::text(Label::PromptCancelUpdate), "", vec![], Label::ButtonCancelIt, true)
         }
-        Ask::CancelAll => question(
-            language::text(Label::PromptCancelAll),
-            "",
-            vec![muted(language::string(Label::PromptCancelAllLine))],
-            Label::ButtonCancelAll,
-            true,
-        ),
+        Ask::CancelAll => explained(Label::PromptCancelAll, Label::PromptCancelAllLine, Label::ButtonCancelAll, true),
         Ask::StopServer { transfers } => Prompt {
             cancel: Command::new(Key::B, language::string(Label::ButtonCancel)),
             ..question(
@@ -114,13 +113,7 @@ pub(super) fn prompt(ask: &Ask, is_busy: bool) -> Option<Prompt> {
             true,
         ),
         Ask::EnableNand => nand::enable(),
-        Ask::SignOutAll => question(
-            language::text(Label::PromptSignOutAll),
-            "",
-            vec![muted(language::string(Label::PromptSignOutAllLine))],
-            Label::ButtonSignOut,
-            false,
-        ),
+        Ask::SignOutAll => explained(Label::PromptSignOutAll, Label::PromptSignOutAllLine, Label::ButtonSignOut, false),
         Ask::ChangeTitleData(change) => nand::title_data(change),
         Ask::BreakIcons { change, icons } => nand::icons(change, *icons),
         Ask::LinkFrom { last } => link::chooser(last.as_deref()),
@@ -129,9 +122,13 @@ pub(super) fn prompt(ask: &Ask, is_busy: bool) -> Option<Prompt> {
         Ask::ReplaceChanged(changed) => changed.prompt(),
         Ask::EditNand(entering) => entering.prompt(),
         Ask::DeletePlaylist { name, songs, .. } => delete_playlist(name, *songs),
-        Ask::Uninstall(_) | Ask::Launch(_) | Ask::Export(_) | Ask::Restore(_) | Ask::Unlock(_) | Ask::Sweep(_) => {
-            return None;
-        }
+        Ask::Uninstall(_)
+        | Ask::Launch(_)
+        | Ask::Export(_)
+        | Ask::Restore(_)
+        | Ask::Unlock(_)
+        | Ask::Sweep(_)
+        | Ask::Store(_) => return None,
     })
 }
 

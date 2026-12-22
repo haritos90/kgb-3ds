@@ -1,19 +1,29 @@
-//! Options: Play later, the search and the check.
+//! Options: the row's actions, the search and the check.
 
 use server::config::Check;
 use server::state::Checks;
+use server::store::Standing;
 use ui::Label;
-use ui::model::{Bottom, Key, List, Menu, MenuRow, Opens, StoreSection, Tone};
+use ui::model::{Bottom, Command, Key, List, Menu, MenuRow, Opens, Pager, StoreSection, Tone};
 use ui::screens::MENU_WINDOW;
 
+use super::placing::Wanted;
+use super::sheet::{Every, Kind, Remove, Run};
+use super::work::is_under_way;
 use super::{Page, State};
 use crate::app::App;
 use crate::language;
-use crate::nav::{Effect, Keys};
+use crate::nav::{Ask, Control, Effect, Keys};
 
 /// The rows of Options, top to bottom.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Act {
+pub enum Act {
+    /// Installs the app, updates it, or installs it again.
+    Run,
+    /// Removes what the Store placed.
+    Remove,
+    /// Updates every app that has a newer version.
+    UpdateAll,
     /// Puts the game on Play later, or takes it off.
     Later,
     Search,
@@ -21,7 +31,6 @@ enum Act {
     CheckNow,
 }
 
-const GAME_ACTS: [Act; 4] = [Act::Later, Act::Search, Act::ClearSearch, Act::CheckNow];
 const LIST_ACTS: [Act; 3] = [Act::Search, Act::ClearSearch, Act::CheckNow];
 
 /// What Play later's row offers for the selected game.
@@ -63,8 +72,72 @@ impl State {
         })
     }
 
-    fn acts(&self) -> &'static [Act] {
-        if self.section == StoreSection::Games && self.has_item() { &GAME_ACTS } else { &LIST_ACTS }
+    /// What Options offers on the row under the cursor.
+    pub(super) fn acts(&self) -> Vec<Act> {
+        let own = match self.section {
+            StoreSection::Games => vec![(Act::Later, self.has_item())],
+            StoreSection::Homebrew => {
+                let app = self.homebrew.app(self.homebrew.chosen.cursor.cursor());
+                let is_placed = app.is_some_and(|app| self.work.is_placed(&app.release.name));
+                let has_updates = self.homebrew.updates().len() > 1;
+                vec![(Act::Run, app.is_some()), (Act::Remove, is_placed), (Act::UpdateAll, has_updates)]
+            }
+        };
+        own.into_iter().filter(|(_, is_shown)| *is_shown).map(|(act, _)| act).chain(LIST_ACTS).collect()
+    }
+
+    /// The selected app, unless its run is under way.
+    fn free_app(&self, app: &App) -> Option<Wanted> {
+        let wanted = self.homebrew.wanted(self.homebrew.chosen.cursor.cursor())?;
+        (!is_under_way(app, &wanted.app)).then_some(wanted)
+    }
+
+    /// The same, when the store has scripts for it.
+    fn runnable(&self, app: &App) -> Option<Wanted> {
+        self.free_app(app).filter(|wanted| !wanted.file.is_empty())
+    }
+
+    /// The updates that no run brings already.
+    fn free_updates(&self, app: &App) -> Vec<Wanted> {
+        let updates = self.homebrew.updates().into_iter();
+        updates.filter(|wanted| !wanted.file.is_empty() && !is_under_way(app, &wanted.app)).collect()
+    }
+
+    fn open_sheet(&mut self, kind: Kind) -> Effect {
+        Effect::Ask(Ask::Store(self.work.sheet(kind)))
+    }
+
+    /// The sheet before the selected app's install or update.
+    pub(super) fn run_sheet(&mut self, app: &App) -> Effect {
+        let wanted = self.runnable(app).filter(|_| self.section == StoreSection::Homebrew);
+        wanted.map_or(Effect::None, |wanted| self.open_sheet(Kind::Run(Run::new(wanted, None))))
+    }
+
+    /// Install, Update or Install again, as the app stands.
+    fn run_label(&self) -> Label {
+        let app = self.homebrew.app(self.homebrew.chosen.cursor.cursor());
+        match app.map(|app| app.standing) {
+            Some(Standing::Installed) => Label::StoreInstallAgain,
+            Some(Standing::Update) => Label::StoreUpdate,
+            Some(Standing::Absent | Standing::New) | None => Label::StoreInstall,
+        }
+    }
+
+    /// Details' own key for it, where it can run.
+    pub(super) fn run_control(&self, app: &App) -> Option<Control> {
+        let is_open = self.section == StoreSection::Homebrew && self.runnable(app).is_some();
+        is_open.then(|| Control::hint(&[Key::A], language::text(self.run_label())))
+    }
+
+    /// `page` with the app's action in its header.
+    pub(super) fn with_run(&self, app: &App, page: Bottom) -> Bottom {
+        match page {
+            Bottom::Pager(pager) if self.run_control(app).is_some() => {
+                let header = Some(Command::new(Key::A, language::string(self.run_label())));
+                Bottom::Pager(Pager { header, ..pager })
+            }
+            other => other,
+        }
     }
 
     /// The check that brings the section's table.
@@ -77,6 +150,9 @@ impl State {
 
     fn can(&self, app: &App, act: Act) -> bool {
         match act {
+            Act::Run => self.runnable(app).is_some(),
+            Act::Remove => self.free_app(app).is_some(),
+            Act::UpdateAll => !self.free_updates(app).is_empty(),
             Act::Later => matches!(self.later(), Some(Later::Add | Later::Remove)),
             Act::Search => true,
             Act::ClearSearch => self.chosen().search.is_active(),
@@ -85,8 +161,7 @@ impl State {
     }
 
     fn act(&self) -> Act {
-        let acts = self.acts();
-        acts.get(self.place.cursor()).copied().unwrap_or(Act::CheckNow)
+        self.acts.get(self.place.cursor()).copied().unwrap_or(Act::CheckNow)
     }
 
     /// Whether the row under the cursor may act.
@@ -100,7 +175,7 @@ impl State {
             self.page = Page::Panel;
             return Effect::None;
         }
-        let total = self.acts().len();
+        let total = self.acts.len();
         self.place.step(keys.up_down, total, MENU_WINDOW);
         if let Some(row) = keys.row {
             self.place.tap(row, total, MENU_WINDOW);
@@ -111,6 +186,15 @@ impl State {
         }
         self.page = Page::Panel;
         match self.act() {
+            Act::Run => return self.run_sheet(app),
+            Act::Remove => {
+                let wanted = self.free_app(app);
+                return wanted.map_or(Effect::None, |wanted| self.open_sheet(Kind::Remove(Remove::new(wanted))));
+            }
+            Act::UpdateAll => {
+                let updates = self.free_updates(app);
+                return self.open_sheet(Kind::Every(Every::new(updates)));
+            }
             Act::Later => {
                 if let Some(line) = self.games.line(self.games.chosen.cursor.cursor()) {
                     self.games.mark(app, line.row.id(), !line.row.is_listed());
@@ -149,13 +233,25 @@ impl State {
     }
 
     pub(super) fn options_bottom(&self, app: &App) -> Bottom {
-        let acts = self.acts();
+        let acts = &self.acts;
         let search = self.chosen().search.text();
         let searched = if search.is_empty() { String::new() } else { format!("“{search}”") };
         let plain = |act: Act, name: Label, value: &str, tone: Tone| {
             menu_row(language::string(name), value.to_string(), tone, Opens::Page, self.can(app, act))
         };
+        let run = |act: Act, name: Label| {
+            let is_offered = act != Act::Run || self.runnable(app).is_some() || self.free_app(app).is_none();
+            let why = match (self.can(app, act), is_offered) {
+                (true, _) => String::new(),
+                (false, true) => language::string(Label::JobQueued),
+                (false, false) => language::string(Label::ValueNotOffered),
+            };
+            plain(act, name, &why, Tone::Muted)
+        };
         let row = |at: usize| match acts[at] {
+            Act::Run => run(Act::Run, self.run_label()),
+            Act::Remove => run(Act::Remove, Label::StoreRemove),
+            Act::UpdateAll => run(Act::UpdateAll, Label::StoreUpdateAll),
             Act::Later => self.later_row(),
             Act::Search => plain(Act::Search, Label::StoreSearch, &searched, Tone::Muted),
             Act::ClearSearch => plain(Act::ClearSearch, Label::StoreClearSearch, "", Tone::Plain),

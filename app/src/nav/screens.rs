@@ -256,6 +256,7 @@ impl Nav {
         {
             self.ask_stamp = self.ask_stamp.wrapping_add(1);
         }
+        self.follow_store_sheet(frame.app);
         // A refusal's prompt waits for the open one.
         if self.ask.is_none()
             && let Some(ask) = frame.app.refusals.take_blocked()
@@ -287,7 +288,7 @@ impl Nav {
     ) -> TopScreen {
         let mut body = match self.qr.as_ref().and_then(Code::seconds) {
             Some(seconds) => Top::Code(CodeTimer { seconds }),
-            None => self.tab_top(frame),
+            None => self.sheet_top().unwrap_or_else(|| self.tab_top(frame)),
         };
         if let Some(focus) = self.ask.as_ref().and_then(Ask::focus) {
             body.set_focus(focus);
@@ -297,7 +298,7 @@ impl Nav {
         } else if let Some(Ask::Unlock(unlock)) = &self.ask {
             unlock.hints()
         } else if let Some(prompt) = prompt {
-            control::prompt_hints(prompt, self.ask.as_ref().and_then(Ask::short_confirm))
+            self.prompt_hints(prompt)
         } else {
             control::hints(controls)
         };

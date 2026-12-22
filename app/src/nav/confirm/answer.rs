@@ -1,7 +1,5 @@
 //! What confirming, a second action and a choice do.
 
-use std::time::Instant;
-
 use server::files as jobs;
 use server::platform::Power;
 use server::state::Which;
@@ -55,7 +53,7 @@ impl Nav {
         if is_changed {
             self.ask_stamp = self.ask_stamp.wrapping_add(1);
             // A key pressed as a line appears confirms nothing.
-            self.ask_since = Instant::now();
+            self.guard();
         }
         is_changed
     }
@@ -134,7 +132,8 @@ impl Nav {
             | Ask::SaveChanges(_)
             | Ask::ReplaceChanged(_)
             | Ask::EditNand(_)
-            | Ask::DeletePlaylist { .. }) => return self.confirm_other(app, ask),
+            | Ask::DeletePlaylist { .. }
+            | Ask::Store(_)) => return self.confirm_other(app, ask),
         }
         Flow::Stay
     }
@@ -168,10 +167,8 @@ impl Nav {
             }
             Ask::ChangeTitleData(change) => self.change_title_data(app, change),
             Ask::BreakIcons { change, .. } => self.break_icons(app, change),
-            // Its own input confirms it.
-            Ask::Unlock(unlock) => self.ask = Some(Ask::Unlock(unlock)),
-            // Its buttons answer it.
-            ask @ Ask::LinkFrom { .. } => self.ask = Some(ask),
+            // Their own input confirms them.
+            ask @ (Ask::Unlock(_) | Ask::Store(_) | Ask::LinkFrom { .. }) => self.ask = Some(ask),
             Ask::InstallLinks { links } => link::install(app, &links),
             Ask::SaveChanges(unsaved) => self.save_text(app, Some(unsaved.then()), false),
             Ask::ReplaceChanged(changed) => self.save_text(app, changed.then(), true),

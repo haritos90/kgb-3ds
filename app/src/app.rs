@@ -32,8 +32,11 @@ use crate::whole::FsExt;
 
 mod installer;
 mod settings;
+mod store;
 
 use installer::{InstallerSlot, LastLinks};
+pub use store::StoreOpener;
+use store::StoreSlot;
 
 /// What a server job off the screen thread ended with.
 enum Outcome {
@@ -118,6 +121,8 @@ pub struct App {
     pub homebrew: Homebrew,
     /// The install queue, started at its first use.
     installer: InstallerSlot,
+    /// The Store's engine, opened at its first use.
+    store: StoreSlot,
     /// Refreshes cached last links off the screen thread.
     last_links: LastLinks,
     /// Starts or stops a server, one at a time.
@@ -175,6 +180,7 @@ impl App {
             renewal: None,
             homebrew,
             installer: InstallerSlot::default(),
+            store: StoreSlot::default(),
             last_links: LastLinks::default(),
             serving: Lane::default(),
             saver: settings::Saver::default(),

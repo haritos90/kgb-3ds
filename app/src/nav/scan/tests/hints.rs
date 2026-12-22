@@ -19,6 +19,7 @@ use crate::nav::files::edit::{Changed, Entering, Then, Unsaved};
 use crate::nav::files::prompts::{Blocked, Undone};
 use crate::nav::release::Release;
 use crate::nav::restart::Restart;
+use crate::nav::store::Sheet as StoreSheet;
 use crate::nav::system::Sweep;
 use crate::nav::titles::uninstall::Sheet;
 use crate::nav::titles::{Export, Launch, Restore};
@@ -109,6 +110,7 @@ fn every_ask(app: &App) -> Vec<Ask> {
         Ask::ReplaceChanged(Changed::for_hint_test()),
         Ask::EditNand(Entering::for_hint_test()),
         Ask::DeletePlaylist { id: "u-1".into(), name: "Road".into(), songs: 3 },
+        Ask::Store(StoreSheet::for_hint_test()),
     ]
 }
 
@@ -153,6 +155,7 @@ fn variant(ask: &Ask) -> &'static str {
         Ask::ReplaceChanged(_) => "ReplaceChanged",
         Ask::EditNand(_) => "EditNand",
         Ask::DeletePlaylist { .. } => "DeletePlaylist",
+        Ask::Store(_) => "Store",
     }
 }
 

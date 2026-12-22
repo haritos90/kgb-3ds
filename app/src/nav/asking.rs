@@ -116,6 +116,10 @@ impl Nav {
         if matches!(self.ask, Some(Ask::Install { .. })) {
             self.check_ask(app);
         }
+        self.ask = match self.ask.take() {
+            Some(Ask::Store(sheet)) => return self.sheet_input(app, sheet, keys),
+            other => other,
+        };
         // Only an unlock has no prompt.
         let Some(prompt) = self.prompt(app.state.is_writing()) else {
             return self.unlock_input(app, keys);

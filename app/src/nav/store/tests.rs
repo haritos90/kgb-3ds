@@ -3,6 +3,7 @@
 mod games;
 mod homebrew;
 mod later;
+mod placing;
 mod sections;
 mod shared;
 

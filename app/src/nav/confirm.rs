@@ -28,6 +28,7 @@ use super::files::prompts::{self, Undone};
 use super::nand;
 use super::release::Release;
 use super::restart::Restart;
+use super::store::Sheet as StoreSheet;
 use super::system::Sweep;
 use super::unlock::Unlock;
 use super::when_done::Leave;
@@ -186,6 +187,8 @@ pub enum Ask {
         name: String,
         songs: usize,
     },
+    /// The Store asks, before a run or during one.
+    Store(Box<StoreSheet>),
 }
 
 impl Ask {
@@ -244,6 +247,7 @@ impl Ask {
             Ask::Export(export) => export.prompt(),
             Ask::Restore(restore) => restore.prompt(),
             Ask::Sweep(sweep) => sweep.prompt(),
+            Ask::Store(sheet) => sheet.prompt(),
             _ => plain::prompt(self, is_busy)?,
         };
         prompt.confirm =

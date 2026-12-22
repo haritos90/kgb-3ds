@@ -1,0 +1,65 @@
+//! The Store's sheet as the open question, on any tab.
+
+use std::time::Instant;
+
+use ui::model::{Hint, Prompt, Top};
+
+use super::placing;
+use super::sheet::{Asked, Kind, Outcome, Sheet};
+use crate::app::App;
+use crate::nav::control;
+use crate::nav::{Ask, Flow, Keys, Nav};
+use crate::period::CONFIRM_GUARD;
+
+impl Nav {
+    /// Raises a run's question; brings an open sheet its facts.
+    pub(in crate::nav) fn follow_store_sheet(&mut self, app: &App) {
+        if matches!(&self.ask, Some(Ask::Store(sheet)) if sheet.is_over()) {
+            self.ask = None;
+        }
+        let is_covered = self.ask.is_some() || self.qr.is_some() || self.is_editing() || self.is_in_reader();
+        if !is_covered && let Some(asked) = Asked::next(app.store_runs()) {
+            let sheet = self.store.work.sheet(Kind::Asked(asked));
+            self.open(Ask::Store(sheet));
+        }
+        let Some(Ask::Store(sheet)) = &mut self.ask else { return };
+        if self.store.work.serve(app, sheet) {
+            // A press made while it loaded confirms nothing.
+            (self.ask_since, self.ask_row) = (Instant::now(), sheet.row());
+            self.ask_stamp = self.ask_stamp.wrapping_add(1);
+        }
+        sheet.fit();
+    }
+
+    /// Answers the open sheet with `keys`.
+    pub(in crate::nav) fn sheet_input(&mut self, app: &App, mut sheet: Box<Sheet>, keys: &Keys) -> Flow {
+        match sheet.input(keys, self.ask_since.elapsed() < CONFIRM_GUARD) {
+            Outcome::Closed => return Flow::Stay,
+            Outcome::Install(orders) => {
+                placing::install(app, orders);
+                return Flow::Stay;
+            }
+            Outcome::Remove(leaves) => {
+                self.store.work.remove(app, leaves);
+                return Flow::Stay;
+            }
+            Outcome::Warned => self.ask_since = Instant::now(),
+            Outcome::Stay => {}
+        }
+        self.ask_row = sheet.row();
+        self.ask = Some(Ask::Store(sheet));
+        Flow::Stay
+    }
+
+    /// The open sheet's facts, in place of the tab's list.
+    pub(in crate::nav) fn sheet_top(&self) -> Option<Top> {
+        if let Some(Ask::Store(sheet)) = &self.ask { Some(sheet.top()) } else { None }
+    }
+
+    /// A prompt's keys, and those that scroll a sheet's facts.
+    pub(in crate::nav) fn prompt_hints(&self, prompt: &Prompt) -> Vec<Hint> {
+        let scroll = if let Some(Ask::Store(sheet)) = &self.ask { sheet.scroll_hint() } else { None };
+        let hints = control::prompt_hints(prompt, self.ask.as_ref().and_then(Ask::short_confirm));
+        hints.into_iter().chain(scroll).collect()
+    }
+}

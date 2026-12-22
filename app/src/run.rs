@@ -16,7 +16,7 @@ use ctru::services::gspgpu::FramebufferFormat;
 use server::config::Settings;
 use server::mirror::ConsoleOnly;
 use server::net::backoff::Backoff;
-use server::state::Note as LogNote;
+use server::state::{Note as LogNote, UpdateNote};
 use server::time::Formats;
 use server::wifi::Link;
 use ui::Label;
@@ -137,9 +137,18 @@ fn new_screens() -> Box<Screens> {
     Box::default()
 }
 
+/// The screens, as an update's `note` left them.
 #[inline(never)]
-fn new_nav(app: &App) -> Box<Nav> {
-    Box::new(Nav::starting(app))
+fn new_nav(app: &App, note: Option<&UpdateNote>) -> Box<Nav> {
+    let mut nav = Box::new(Nav::starting(app));
+    if let Some(note) = note {
+        nav.restore(note);
+        let from = update::replaced(note);
+        app.state.log(LogNote::app_updated(&from, server::VERSION));
+        app.state.resume_update(note);
+        nav.updated(&from, &app.state.settings());
+    }
+    nav
 }
 
 impl Loop {
@@ -185,14 +194,7 @@ impl Loop {
         undo::sweep_at_start(&app);
         left.into_iter().for_each(|left| app.state.log(LogNote::move_item_failed(&left.path, left.cause)));
         let proof = Proof::begin(&app);
-        let mut nav = new_nav(&app);
-        if let Some(note) = &resume {
-            nav.restore(note);
-            let from = update::replaced(note);
-            app.state.log(LogNote::app_updated(&from, server::VERSION));
-            app.state.resume_update(note);
-            nav.updated(&from, &app.state.settings());
-        }
+        let nav = new_nav(&app, resume.as_ref());
         let now = Instant::now();
         let audio_active = app.music.audio_active_flag();
         let mut started = Box::new(Loop {

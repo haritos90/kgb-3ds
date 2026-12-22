@@ -3,11 +3,14 @@
 use std::sync::Arc;
 
 use server::store::homebrew::{App, Apps, Narrowed, View};
-use server::store::{Counts, Filter, Section, Sort};
+use server::store::note::Origin;
+use server::store::{Counts, Filter, Section, Sort, Standing};
 use ui::screens::STORE_LIST_ROWS;
 
 use super::Chosen;
+use super::placing::Wanted;
 use crate::nav::RowCursor;
+use crate::nav::titles::release::latest;
 
 /// The apps shown, and what chose them.
 pub struct Homebrew {
@@ -19,6 +22,21 @@ pub struct Homebrew {
     narrowed: Narrowed,
     /// The app under the cursor, which the cursor follows.
     selected: Option<String>,
+}
+
+fn wanted(app: App<'_>) -> Wanted {
+    let App { release, standing, found } = app;
+    Wanted {
+        origin: Origin::Table,
+        app: release.name.clone(),
+        version: release.version.clone(),
+        latest: latest(release).unwrap_or_default(),
+        released: release.released.clone(),
+        file: release.app.clone(),
+        standing,
+        installed: found.and_then(|found| found.version.clone()).unwrap_or_default(),
+        proofs: found.map_or_default(|found| found.proofs.clone()),
+    }
 }
 
 impl Default for Homebrew {
@@ -45,16 +63,16 @@ impl Homebrew {
     }
 
     /// Narrows `apps` again once they or the view changed.
-    pub fn follow(&mut self, apps: Option<&Arc<Apps>>) {
+    pub fn follow(&mut self, apps: Option<Arc<Apps>>) {
         let Some(apps) = apps else { return };
         let view = self.view();
-        let was = self.built.take_if(|(known, shown)| !Arc::ptr_eq(known, apps) || *shown != view);
+        let was = self.built.take_if(|(known, shown)| !Arc::ptr_eq(known, &apps) || *shown != view);
         if self.built.is_some() {
             return;
         }
         self.narrowed = apps.narrow(&view);
         let is_same_view = was.is_some_and(|(_, shown)| shown == view);
-        self.built = Some((apps.clone(), view));
+        self.built = Some((apps, view));
         let total = self.narrowed.shown.len();
         let wanted = self.selected.take();
         if let Some(at) = wanted.and_then(|name| (0..total).find(|at| self.name(*at) == Some(&name))) {
@@ -86,6 +104,18 @@ impl Homebrew {
     pub fn app(&self, at: usize) -> Option<App<'_>> {
         let (apps, _) = self.built.as_ref()?;
         apps.app(*self.narrowed.shown.get(at)?)
+    }
+
+    /// What a sheet needs of the app in row `at`.
+    pub fn wanted(&self, at: usize) -> Option<Wanted> {
+        self.app(at).map(wanted)
+    }
+
+    /// Every app with a newer version, whatever the view keeps.
+    pub fn updates(&self) -> Vec<Wanted> {
+        let apps = self.built.as_ref().map(|(apps, _)| apps);
+        let every = apps.into_iter().flat_map(|apps| (0..apps.len() as u16).filter_map(|at| apps.app(at)));
+        every.filter(|app| app.standing == Standing::Update).map(wanted).collect()
     }
 
     pub fn narrowed(&self) -> &Narrowed {

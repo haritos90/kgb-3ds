@@ -65,6 +65,7 @@ fn keeps(ask: &Ask, keys: &Keys) -> bool {
         | Ask::EditNand(_)
         | Ask::Export(_) => true,
         Ask::Install { deletes_source, .. } => *deletes_source,
+        Ask::Store(sheet) => sheet.is_for_console(),
         // Discard drops the text; leaving cuts off the page.
         Ask::SaveChanges(unsaved) => unsaved.then() == Then::Exit || keys.is_pressed(DISCARD),
         // Without the undo space, the other version is lost.
