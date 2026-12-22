@@ -388,7 +388,7 @@ mod tests;
 impl super::State {
     /// Logs a few a window; then one line: more unwritten.
     pub(crate) fn log_refusal(&self, kind: Refused, ip: IpAddr, note: impl FnOnce() -> Note) {
-        match self.throttle.tell(kind, ip, self.page_window(Instant::now())) {
+        match self.throttle.tell(kind, ip, self.pin_window(Instant::now())) {
             Tell::Line => self.log(note()),
             Tell::Unwritten => self.log(Note::auth_unwritten()),
             Tell::Nothing => {}

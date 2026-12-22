@@ -340,7 +340,7 @@ fn read<T>(
     judge: impl FnOnce(Realm) -> (T, bool),
 ) -> Result<(T, Option<Struck>)> {
     let now = Instant::now();
-    let window = runtime.state.page_window(now);
+    let window = runtime.state.pin_window(now);
     let judged = runtime.state.throttle().read(ip, needed, pin, window, now, judge);
     judged.ok_or_else(|| Failure::TooManyTries.into())
 }

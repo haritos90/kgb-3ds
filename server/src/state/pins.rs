@@ -1,10 +1,10 @@
-//! The page PIN: six random digits for each half-minute window.
+//! The PINs that turn: six random digits each half-minute window.
 
 use std::io;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use super::State;
+use super::{Realm, State};
 use crate::config::Pin;
 use crate::lock::LockExt;
 use crate::period::PAGE_PIN_WINDOW;
@@ -35,35 +35,71 @@ pub(crate) enum Typed {
 
 /// The PIN shown now and its window's time left.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PagePin {
+pub struct ShownPin {
     pub pin: Pin,
     pub left: Duration,
 }
 
-/// The PINs drawn, oldest first; in memory only.
+/// The PINs drawn for each realm, in memory only.
 #[derive(Default)]
-pub(super) struct PagePins {
-    drawn: Mutex<Vec<Drawn>>,
+pub(super) struct Pins {
+    // One lock: a draw for one realm avoids the other's.
+    drawn: Mutex<Drawer>,
 }
 
-impl PagePins {
+/// Each realm's PINs, oldest first.
+#[derive(Default)]
+struct Drawer {
+    page: Vec<Drawn>,
+    nand: Vec<Drawn>,
+}
+
+impl Drawer {
+    fn of(&self, realm: Realm) -> &Vec<Drawn> {
+        match realm {
+            Realm::Normal => &self.page,
+            Realm::Nand => &self.nand,
+        }
+    }
+
+    fn of_mut(&mut self, realm: Realm) -> &mut Vec<Drawn> {
+        match realm {
+            Realm::Normal => &mut self.page,
+            Realm::Nand => &mut self.nand,
+        }
+    }
+
+    /// Every PIN kept, of both realms.
+    fn kept(&self) -> impl Iterator<Item = &Drawn> {
+        self.page.iter().chain(&self.nand)
+    }
+
+    /// The window now: a later window shown is now.
+    fn current(&self, window: u64) -> u64 {
+        self.kept().map(|old| old.window).fold(window, u64::max)
+    }
+}
+
+impl Pins {
     /// The PIN of `window`, drawn when first asked for.
     fn pin(
         &self,
+        realm: Realm,
         window: u64,
         besides: [Option<Pin>; 2],
         random: impl FnMut(&mut [u8]) -> io::Result<()>,
     ) -> io::Result<Pin> {
-        let mut drawn = self.drawn.locked();
-        let newest = drawn.last().copied();
+        let mut drawer = self.drawn.locked();
+        let newest = drawer.of(realm).last().copied();
         // A window already drawn, or behind the newest, draws nothing.
         if let Some(newest) = newest.filter(|newest| newest.window >= window && !newest.is_spent) {
             return Ok(newest.pin);
         }
-        let window = current(&drawn, window);
+        let window = drawer.current(window);
         // A PIN kept, even expired, would open again.
-        let taken: Vec<Pin> = drawn.iter().map(|old| old.pin).chain(besides.into_iter().flatten()).collect();
+        let taken: Vec<Pin> = drawer.kept().map(|old| old.pin).chain(besides.into_iter().flatten()).collect();
         let pin = Pin::new_besides(&taken, random)?;
+        let drawn = drawer.of_mut(realm);
         drawn.retain(|old| window - old.window < KEPT_PINS);
         // Sign out all draws again within a window: count too.
         let excess = drawn.len().saturating_sub(usize::try_from(KEPT_PINS - 1).unwrap_or(usize::MAX));
@@ -72,27 +108,27 @@ impl PagePins {
         Ok(pin)
     }
 
-    /// The newest PIN drawn, drawing none.
-    fn newest(&self) -> Option<Pin> {
-        self.drawn.locked().last().map(|newest| newest.pin)
+    /// `realm`'s newest PIN drawn, drawing none.
+    fn newest(&self, realm: Realm) -> Option<Pin> {
+        self.drawn.locked().of(realm).last().map(|newest| newest.pin)
     }
 
     /// Every page PIN kept in memory, oldest first.
     fn kept(&self) -> Vec<Pin> {
-        self.drawn.locked().iter().map(|old| old.pin).collect()
+        self.drawn.locked().page.iter().map(|old| old.pin).collect()
     }
 
     fn now(&self, window: u64) -> u64 {
-        current(&self.drawn.locked(), window)
+        self.drawn.locked().current(window)
     }
 
     /// What `typed` is in `window`, timed alike whatever matches.
-    fn typed(&self, window: u64, typed: &str, retired: Option<Pin>) -> Typed {
-        let drawn = self.drawn.locked();
-        let window = current(&drawn, window);
+    fn typed(&self, realm: Realm, window: u64, typed: &str, retired: Option<Pin>) -> Typed {
+        let drawer = self.drawn.locked();
+        let window = drawer.current(window);
         let retired = retired.map_or(0, |pin| u8::from(pin.matches(typed)));
         // Bits, not booleans: no match ends the fold early.
-        let (taken, expired) = drawn.iter().fold((0_u8, retired), |(taken, expired), old| {
+        let (taken, expired) = drawer.of(realm).iter().fold((0_u8, retired), |(taken, expired), old| {
             let age = window - old.window;
             let is_match = u8::from(old.pin.matches(typed));
             let is_taken = u8::from(age < TAKEN_WINDOWS) & u8::from(!old.is_spent);
@@ -108,18 +144,13 @@ impl PagePins {
         }
     }
 
-    fn clear(&self) {
-        self.drawn.locked().clear();
+    fn clear(&self, realm: Realm) {
+        self.drawn.locked().of_mut(realm).clear();
     }
 
-    fn spend(&self) {
-        self.drawn.locked().iter_mut().for_each(|old| old.is_spent = true);
+    fn spend(&self, realm: Realm) {
+        self.drawn.locked().of_mut(realm).iter_mut().for_each(|old| old.is_spent = true);
     }
-}
-
-/// The window now: a later window shown is now.
-fn current(drawn: &[Drawn], window: u64) -> u64 {
-    drawn.last().map_or(window, |newest| newest.window.max(window))
 }
 
 /// The window `now` falls in, counted from `started`.
@@ -139,7 +170,7 @@ impl State {
         &self,
         now: Instant,
         random: impl FnMut(&mut [u8]) -> io::Result<()>,
-    ) -> io::Result<Option<PagePin>> {
+    ) -> io::Result<Option<ShownPin>> {
         let settings = self.settings();
         if !settings.is_pin_enabled {
             return Ok(None);
@@ -147,36 +178,36 @@ impl State {
         let left = left(self.started, now);
         // Drawn only while the console's lit screens show it.
         if self.screens() != Some(true) {
-            return Ok(self.page_key.newest().map(|pin| PagePin { pin, left }));
+            return Ok(self.pins.newest(Realm::Normal).map(|pin| ShownPin { pin, left }));
         }
         let besides = [settings.nand_pin, settings.retired_pin];
-        let pin = self.page_key.pin(window(self.started, now), besides, random)?;
-        Ok(Some(PagePin { pin, left }))
+        let pin = self.pins.pin(Realm::Normal, window(self.started, now), besides, random)?;
+        Ok(Some(ShownPin { pin, left }))
     }
 
     /// What `typed` is as a page PIN at `now`.
     pub(crate) fn typed_page_pin(&self, typed: &str, now: Instant) -> Typed {
-        self.page_key.typed(window(self.started, now), typed, self.settings().retired_pin)
+        self.pins.typed(Realm::Normal, window(self.started, now), typed, self.settings().retired_pin)
     }
 
-    /// The page PIN's window at `now`, counted from the start.
-    pub(crate) fn page_window(&self, now: Instant) -> u64 {
-        self.page_key.now(window(self.started, now))
+    /// The PINs' window at `now`, counted from the start.
+    pub(crate) fn pin_window(&self, now: Instant) -> u64 {
+        self.pins.now(window(self.started, now))
     }
 
     /// Page PINs kept in memory.
     pub fn kept_page_pins(&self) -> Vec<Pin> {
-        self.page_key.kept()
+        self.pins.kept()
     }
 
     /// No PIN drawn before opens anything.
     pub(super) fn forget_page_pins(&self) {
-        self.page_key.clear();
+        self.pins.clear(Realm::Normal);
     }
 
     /// PINs drawn before answer expired; a new one is drawn.
     pub(super) fn spend_page_pins(&self) {
-        self.page_key.spend();
+        self.pins.spend(Realm::Normal);
     }
 }
 
@@ -242,7 +273,7 @@ mod tests {
         let state = lit(&Settings::default());
         state.page_pin(at(&state, 1), spelling(111_111)).unwrap();
         state.page_pin(at(&state, 61), spelling(222_222)).unwrap();
-        assert_eq!((state.page_window(at(&state, 2)), state.page_window(at(&state, 120))), (2, 4));
+        assert_eq!((state.pin_window(at(&state, 2)), state.pin_window(at(&state, 120))), (2, 4));
         assert_eq!(state.typed_page_pin("111111", at(&state, 2)), Typed::Expired);
         assert_eq!(state.typed_page_pin("222222", at(&state, 2)), Typed::Taken);
         assert_eq!(state.typed_page_pin("222222", at(&state, 95)), Typed::Taken);
@@ -255,7 +286,7 @@ mod tests {
         for n in 0..20u32 {
             state.page_pin(at(&state, u64::from(n) * 30), spelling(100 + n)).unwrap();
         }
-        assert_eq!(state.page_key.drawn.locked().len() as u64, KEPT_PINS);
+        assert_eq!(state.pins.drawn.locked().page.len() as u64, KEPT_PINS);
         let now = at(&state, 19 * 30);
         assert_eq!(state.typed_page_pin("000119", now), Typed::Taken);
         assert_eq!(state.typed_page_pin("000118", now), Typed::Taken);
@@ -291,7 +322,7 @@ mod tests {
             state.sign_out_all();
             state.page_pin(at(&state, 1), spelling(100_000 + n)).unwrap();
         }
-        assert_eq!(state.page_key.drawn.locked().len(), usize::try_from(KEPT_PINS).unwrap());
+        assert_eq!(state.pins.drawn.locked().page.len(), usize::try_from(KEPT_PINS).unwrap());
     }
 
     #[test]

@@ -28,7 +28,7 @@ mod job;
 mod journal;
 mod link_tickets;
 mod mirror;
-mod page_key;
+mod pins;
 mod press;
 mod queue;
 mod remote;
@@ -60,9 +60,9 @@ pub(crate) use link_tickets::LINK_TICKET_QUERY;
 use link_tickets::LinkTickets;
 pub use link_tickets::SignInLink;
 pub use mirror::{Ask, Due, MOST_WATCHERS, Watch};
-pub use page_key::PagePin;
-use page_key::PagePins;
-pub(crate) use page_key::Typed;
+use pins::Pins;
+pub use pins::ShownPin;
+pub(crate) use pins::Typed;
 pub use press::{MOST_PRESS_BYTES, MOST_PRESS_LINES, PageKey, Press, STICK_REACH, TOUCH_HEIGHT, TOUCH_WIDTH};
 pub use queue::Queue;
 pub use remote::Leave;
@@ -134,7 +134,7 @@ pub struct State {
     access: AtomicU32,
     /// Moves with the NAND PIN: NAND proofs and sessions end.
     nand_pins: AtomicU32,
-    page_key: PagePins,
+    pins: Pins,
     tickets: LinkTickets,
     /// Wrong PINs by address, for the whole app run.
     throttle: Throttle,
@@ -207,7 +207,7 @@ impl State {
             sessions: Sessions::default(),
             access: AtomicU32::new(0),
             nand_pins: AtomicU32::new(0),
-            page_key: PagePins::default(),
+            pins: Pins::default(),
             tickets: LinkTickets::default(),
             throttle: Throttle::default(),
             nand_unlocked: AtomicBool::new(false),

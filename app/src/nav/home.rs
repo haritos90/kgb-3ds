@@ -91,13 +91,13 @@ fn serve(frame: &Frame) -> Serve {
 }
 
 /// The page PIN now; none while off or none drawn.
-pub(super) fn page_pin(frame: &Frame) -> Option<state::PagePin> {
+pub(super) fn page_pin(frame: &Frame) -> Option<state::ShownPin> {
     // A failing source logs itself and stops the server.
     frame.app.state.page_pin(Instant::now(), |bytes| frame.app.plat.secret(bytes)).ok().flatten()
 }
 
 /// The digits Home shows; unknown while PIN is on.
-fn digits(frame: &Frame, shown: Option<state::PagePin>) -> Option<String> {
+fn digits(frame: &Frame, shown: Option<state::ShownPin>) -> Option<String> {
     let unknown = || frame.settings.is_pin_enabled.then(|| language::UNKNOWN.to_string());
     shown.map(|shown| shown.pin.to_string()).or_else(unknown)
 }
