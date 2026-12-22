@@ -11,6 +11,8 @@ use super::*;
 use crate::config::Settings;
 use crate::host::HostFs;
 
+mod growing;
+
 /// A fresh card holding one file.
 pub(super) fn card(test: &str, name: &str, contents: &[u8]) -> (PathBuf, HostFs, Arc<State>) {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/archive-unit").join(test);

@@ -467,9 +467,22 @@ impl Unpacker {
 
     // ------------------------------------------------------------- matches
 
+    // Differs from the published 0.1.11, which compares the size only in
+    // `finish` and lets a member grow without limit until then.
+    /// Refuse output that would pass the member's declared size.
+    #[inline]
+    fn check_room(&self, more: usize) -> Result<()> {
+        let produced = (self.len - self.member_start) as u64 + more as u64;
+        if self.unpacked_target.is_some_and(|target| produced > target) {
+            return Err(Error::Malformed("output exceeds declared size"));
+        }
+        Ok(())
+    }
+
     /// Append one literal to the window and the member output.
     #[inline]
     fn push_byte(&mut self, b: u8) -> Result<()> {
+        self.check_room(1)?;
         self.window[self.len & self.window_mask] = b;
         self.len += 1;
         self.out.push(b);
@@ -486,6 +499,7 @@ impl Unpacker {
         if dist > self.len {
             return Err(Error::Malformed("match distance beyond output"));
         }
+        self.check_room(len)?;
         for _ in 0..len {
             let b = self.window[(self.len - dist) & self.window_mask];
             self.window[self.len & self.window_mask] = b;

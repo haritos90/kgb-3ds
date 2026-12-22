@@ -80,7 +80,7 @@ fn refusal(entries: &[Entry]) -> Option<Failure> {
         Some(Failure::ArchiveEncrypted)
     } else if any(|entry| entry.split_before || entry.split_after) {
         Some(Failure::ArchiveMultiPart)
-    } else if any(|entry| entry.compression_version == RAR7_VERSION) {
+    } else if any(|entry| entry.compression_version == RAR7_VERSION || (is_file(entry) && entry.size_unknown)) {
         Some(Failure::ArchiveUnsupported)
     } else {
         None
@@ -228,6 +228,8 @@ mod tests {
         assert_eq!(refused(|entry| entry.encrypted = true), Some(Failure::ArchiveEncrypted));
         assert_eq!(refused(|entry| entry.split_after = true), Some(Failure::ArchiveMultiPart));
         assert_eq!(refused(|entry| entry.compression_version = RAR7_VERSION), Some(Failure::ArchiveUnsupported));
+        // The decoder would unpack it without end.
+        assert_eq!(refused(|entry| entry.size_unknown = true), Some(Failure::ArchiveUnsupported));
         let of = |error: rar_codec::Error| Failure::of_io(&damaged(&error));
         assert_eq!(of(rar_codec::Error::BadMagic), Failure::NotAnArchive);
         assert_eq!(of(rar_codec::Error::Truncated), Failure::ArchiveDamaged);
