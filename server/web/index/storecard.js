@@ -113,9 +113,11 @@ function storeTools() {
   for (const span of bar.querySelectorAll("[data-count]")) span.textContent = answer ? count(answer.counts[span.dataset.count]) : "";
 }
 bars.store = () => {
-  const section = (v, label) => `<button data-a="section" data-v="${v}" aria-pressed="${S.store === v}">${esc(label)}</button>`;
+  const isGames = S.store === "games",
+    section = (v, label) => `<button data-a="section" data-v="${v}" aria-pressed="${S.store === v}">${esc(label)}</button>`;
   return (
     `<div class="seg" role="group" aria-label="${esc(T.view_section)}">${section("homebrew", T.strip_homebrew)}${section("games", T.strip_games)}</div><span class="gap"></span>` +
+    (isGames ? `<button class="b lb" data-a="lookups" aria-label="${esc(T.web_lookup_links)}">${icon("link")}<span class="wide">${esc(T.web_lookup_links)}</span></button>` : "") +
     `<label class="filter wide">${icon("search")}<input type="search" data-filter="${S.store}" value="${esc(S.q[S.store])}" placeholder="${esc(T.store_search)}" aria-label="${esc(T.store_search)}" autocomplete="off" spellcheck="false" /></label>` +
     (S.q[S.store].trim() ? iconButton("unseek", "x", T.store_clear_search, " narrow") : iconButton("seek", "search", T.store_search, " narrow"))
   );
@@ -220,7 +222,8 @@ function gameCard(g) {
     `${kv(T.fact_publisher, orDash(g.publisher))}${kv(T.fact_released, orDash(storeDay(g.released)))}${kv(T.fact_type, orDash(storeKinds[g.kind]))}` +
     `${platform ? kv(soldAs, esc(platform)) : ""}${kv(T.fact_genre, orDash((g.genres || []).map((k) => genreNames[k] || k).join(", ")))}` +
     `${kv(T.fact_languages, orDash((g.languages || []).join(", ")))}${kv(T.fact_region, orDash(g.region))}` +
-    `${kv(T.fact_title_id, codeText(g.id))}${g.product ? kv(T.web_product_code, codeText(g.product)) : ""}${kv(T.fact_download, esc(T.value_not_offered))}</dl>`
+    `${kv(T.fact_title_id, codeText(g.id))}${g.product ? kv(T.web_product_code, codeText(g.product)) : ""}${kv(T.fact_download, esc(T.value_not_offered))}</dl>` +
+    lookupHtml(g)
   );
 }
 panes.store = () => {

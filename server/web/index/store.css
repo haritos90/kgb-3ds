@@ -1,4 +1,4 @@
-/* store: two sections, their choices, a list drawn in windows */
+/* store: two sections, their choices, a list drawn in windows, lookup links */
 main:not([data-v="store"]) #storeTools { display: none }
 #storeTools { flex-wrap: wrap; height: auto; min-height: 44px; padding: 7px 10px }
 #storeTools .chips { flex: none }
@@ -26,10 +26,24 @@ main:not([data-v="store"]) #storeTools { display: none }
 .mk .dot { background: currentColor }
 .ib > .lbl { margin-top: 16px }
 .ab { margin-top: 6px; overflow-wrap: anywhere }
+.lks { display: grid; gap: 6px; margin-top: 8px }
+.lks .b { justify-content: flex-start }
+.lul { display: grid; gap: 6px; max-height: 50vh; margin: 12px 0 0; padding: 0; overflow: auto; list-style: none }
+.lul li { display: flex; align-items: center; gap: 6px }
+.lu { display: grid; flex: 1; grid-template-columns: minmax(0, 1fr) auto; gap: 0 8px; min-width: 0; padding: 6px 10px; border: 1px solid var(--outline); border-radius: 6px; background: var(--inset); text-align: left; cursor: pointer }
+.lu:hover { border-color: var(--accent) }
+.lu b, .lu span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.lu small, .lu span { color: var(--muted-text); font-size: 12px }
+.lu span { grid-column: 1 / -1 }
+.flip { transform: rotate(180deg) }
+.lut { display: flex; flex-wrap: wrap; gap: 4px }
+.lut .chip { height: 26px; padding: 0 8px; color: var(--text); font-size: 12px }
+.fld select { height: 36px; font-size: 16px }
+.le { color: var(--error) }
 
 @media (min-width: 900px) {
   .wt th, .wt td, .wt th:nth-child(2), .wt td:nth-child(2) { width: auto; max-width: none }
-  .so { display: none }
+  .lb .i, .so { display: none }
 }
 /* a computer orders the list by its column heads, so those that order stay */
 @media (min-width: 900px) and (max-width: 1499px) { .later .c-kd { display: none } }
@@ -40,8 +54,10 @@ main:not([data-v="store"]) #storeTools { display: none }
 @media (max-width: 899px) {
   #storeTools { flex-wrap: nowrap; min-height: 52px; padding: 7px 8px; overflow-x: auto; scrollbar-width: none }
   .seg { flex: 1 }
+  .lb { width: 28px; padding: 0 }
   .seg button { flex: 1; height: 34px; padding: 0 8px }
   main[data-v="store"] .tb .gap { display: none }
   .wt th:not(.c-mk, .c-nm, .fact), .wt td[class]:not(.c-mk, .c-nm, .fact) { display: none }
   .wt .fact { display: table-cell; width: 38%; text-align: right; color: var(--muted-text) }
+  .lut .chip { height: 34px }
 }

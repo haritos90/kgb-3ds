@@ -32,6 +32,9 @@ const UNSAFE_RUST_CALLS: &[&str] = &["TcpListener::from_raw_fd", "TcpStream::fro
 /// Ways an address would carry a PIN.
 const PIN_IN_ADDRESS: [&str; 4] = ["?pin=", "&pin=", "?nand_pin=", "&nand_pin="];
 
+/// The one network that samples of addresses name.
+const SAMPLE_NETWORK: &str = "192.168.1.";
+
 /// The one file that writes out colour values.
 const THEME_TABLE: &str = "ui/themes.tsv";
 /// Hex digits in a 0xRRGGBB colour, and in each of its channels.
@@ -275,4 +278,28 @@ fn no_address_the_app_builds_or_the_pages_send_carries_a_pin() {
     let in_page = |name: &&str| carries(&page(name)).map(|spelled| format!("{name}: {spelled}"));
     let faults: Vec<String> = PAGES.iter().filter_map(in_page).collect();
     assert!(faults.is_empty(), "a PIN in an address: {faults:#?}");
+}
+
+/// What the pages and their tests may hold: 192.168.1.x and bare schemes.
+fn outside_address(text: &str) -> Option<&str> {
+    let hosts = ["http://", "https://"].into_iter().flat_map(|scheme| text.split(scheme).skip(1));
+    let host = |rest| {
+        str::split(rest, |character: char| !character.is_alphanumeric() && !".-{}$[]_".contains(character)).next()
+    };
+    let is_ours = |host: &&str| host.is_empty() || host.starts_with(SAMPLE_NETWORK) || host.starts_with(['{', '$']);
+    hosts.filter_map(host).find(|host| !is_ours(host))
+}
+
+#[test]
+fn the_pages_name_no_site() {
+    assert_eq!(outside_address("[{ address: \"https://games.example/{name}\" }]"), Some("games.example"));
+    assert_eq!(outside_address("https:// \"http://\" + host http://192.168.1.30/{code} http://{name}/"), None);
+    let covered = [WEB, "lang/", "server/failures.tsv", "server/messages.tsv", "tools/test_web_"];
+    let holds = |path: &String| covered.iter().any(|start| path.starts_with(start));
+    let fault = |path: String| {
+        let text = fs::read_to_string(root().join(&path)).ok()?;
+        outside_address(&text).map(|host| format!("{path}: {host}"))
+    };
+    let faults: Vec<String> = tracked().into_iter().filter(holds).filter_map(fault).collect();
+    assert!(faults.is_empty(), "outside addresses: {faults:#?}");
 }

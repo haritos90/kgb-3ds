@@ -1944,6 +1944,17 @@ web_undo_nothing	SMALL	316	53	Nothing to undo
 web_places	SMALL	316	53	Places
 web_pin	SMALL	316	53	Pin
 web_unpin	SMALL	316	53	Unpin
+web_lookup_links	SMALL	316	53	Lookup links
+web_lookup_add	SMALL	316	53	Add link
+web_lookup_edit	SMALL	316	53	Edit link
+web_lookup_label	SMALL	316	53	Label
+web_lookup_tokens	SMALL	316	53	Tokens
+web_lookup_unlabelled	SMALL	316	53	Label missing
+web_lookup_long	SMALL	316	53	{field}: {count} characters at most
+web_lookup_scheme	SMALL	316	53	Address: http:// or https:// only
+web_lookup_unknown	SMALL	316	53	Unknown token {token}
+web_lookup_invalid	SMALL	316	53	Address not valid
+web_lookup_not_kept	SMALL	316	53	Not kept by this browser
 web_run_all	SMALL	316	53	Run all
 web_card	SMALL	316	53	Card
 web_round_trip	SMALL	316	53	Round trip
