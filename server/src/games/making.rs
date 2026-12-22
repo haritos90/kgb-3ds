@@ -75,7 +75,7 @@ pub(super) struct Gathered {
 impl Gathered {
     pub(super) fn add(&mut self, placed: &Placed<'_>) -> io::Result<()> {
         let too_large = |_| Failure::TooLarge.io(io::ErrorKind::FileTooLarge);
-        let row = placed.row;
+        let row = &placed.row;
         let at = u32::try_from(placed.at).map_err(too_large)?;
         let length = u16::try_from(placed.length).map_err(too_large)?;
         make_room(&mut self.facts, FACTS_BYTES)?;
@@ -84,7 +84,7 @@ impl Gathered {
         self.places.extend(Place { id: row.id, at, length }.to_bytes());
         make_room(&mut self.texts, FOLD_GROWTH * (row.name.len() + row.publisher.len()) + TEXT_ENDS)?;
         make_room(&mut self.names, 1)?;
-        let (name, end) = (self.fold(row.name, b'\t'), self.fold(row.publisher, b'\n'));
+        let (name, end) = (self.fold(&row.name, b'\t'), self.fold(&row.publisher, b'\n'));
         self.names.push(name);
         make_room(&mut self.ends, 1)?;
         self.ends.push(end);

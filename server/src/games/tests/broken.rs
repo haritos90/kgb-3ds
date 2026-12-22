@@ -48,6 +48,31 @@ fn bad_rows_are_skipped_and_counted() {
 }
 
 #[test]
+fn letters_that_show_nothing_reach_no_name_and_a_nameless_row_is_skipped() {
+    let row = |n: usize, name: &str, publisher: &str| {
+        format!("{:016X}\tgame\t\t\t\t\t\t\t\t{name}\t{publisher}\n", fixture::id(n))
+    };
+    let rows = [
+        row(0, " Zor\u{202e}bel\u{200b}", "\u{200f}Brindle\u{3000}Works "),
+        row(1, "\u{202e}\u{200b} ", "Brindle Works"),
+        row(2, "", "Owlfeather"),
+        row(3, "ヨル\u{2066}ノミチ", "\u{feff}"),
+    ];
+    let (fs, _, catalogue) = indexed("hidden", format!("{}\n{}", fixture::PLAIN_HEADER, rows.concat()).as_bytes());
+    assert_eq!((catalogue.rows(), catalogue.skipped()), (2, 2));
+    let texts = |games: Vec<Game>| games.into_iter().map(|game| (game.name, game.publisher)).collect::<Vec<_>>();
+    let expected = [("Zorbel", "Brindle\u{3000}Works"), ("ヨルノミチ", "")].map(|(name, by)| (name.into(), by.into()));
+    assert_eq!(texts(all(&fs, &catalogue)), expected);
+    let ids = TitleIds::new((0..4).map(fixture::id));
+    for catalogue in [Some(&catalogue), None] {
+        assert_eq!(texts(lookup(&fs, catalogue, &ids).unwrap().unwrap()), expected);
+    }
+    let search = Query { text: "zorbel".into(), ..Query::default() };
+    let marks = Console::default().marks(&fs, &catalogue);
+    assert_eq!(catalogue.query(&fs, &search, &marks).unwrap().len(), 1);
+}
+
+#[test]
 fn columns_are_found_by_name_whatever_their_order() {
     let row = "Lindqvarn Hollow\t0004000000ABCD00\tExtra\tgame\t1.0.0\t\t15500\tpuzzle\t\ten\tcard\tFarrow Ink\n";
     let header = "name\ttitle\tnotes\tkind\tupdate\tdlc\treleased\tgenres\tfeatures\tlanguages\tplatform\tpublisher\n";

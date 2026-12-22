@@ -39,7 +39,7 @@ fn the_table_answers_when_the_index_cannot() {
     let index = on_card(&root, GAMES_INDEX_FILE);
     let good = std::fs::read(&index).unwrap();
     for broken in
-        [&good[..good.len() - 9], &good[..20], b"KGG3", b"", b"another app's file, long enough to hold a head"]
+        [&good[..good.len() - 9], &good[..20], b"KGG4", b"", b"another app's file, long enough to hold a head"]
     {
         std::fs::write(&index, broken).unwrap();
         assert_eq!(lookup(&fs, Some(&catalogue), &ids).unwrap(), whole);

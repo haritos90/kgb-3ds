@@ -1,4 +1,5 @@
 use super::*;
+use crate::store::words::MOST_NAME_BYTES;
 
 pub(crate) const HEADER: &str =
     "name\tversion\treleased\tids\tfiles\tauthor\tcategories\tlicence\tstars\tdescription\tapp\tsaves";
@@ -113,6 +114,38 @@ fn a_written_table_reads_back() {
     let mut rows = vec![sample()];
     rows.extend(judged.map(|saves| Release { saves, ..app("Paddle", "v2", "") }));
     assert_eq!(Releases::parse(&published(&rows)), Some(Releases { releases: rows, skipped: 0 }));
+}
+
+#[test]
+fn letters_that_show_nothing_or_turn_the_text_stay_out_of_every_row() {
+    let marked = |text: &str| format!(" \u{202e}{text}\u{200b}\u{7} ");
+    let [name, version, author, licence] = ["Sample", "v1.0.0", "Pat", "mit"].map(marked);
+    let (categories, description) = (format!("{}|\u{200b}", marked("app")), marked("A\u{2066} test."));
+    let cells = [
+        &name,
+        &version,
+        "2026-05-01",
+        "1A2B3",
+        "%3DSX%/Sample.3dsx",
+        &author,
+        &categories,
+        &licence,
+        "4",
+        description.as_str(),
+    ];
+    assert_eq!(parsed(&[row(&cells)]), Releases { releases: vec![sample()], skipped: 0 });
+    let list = parsed(&[row(&["\u{202e}\u{200b} "]), row(&["Kept"])]);
+    assert_eq!((names(&list), list.skipped), (vec!["Kept"], 1), "a name of nothing seen");
+}
+
+#[test]
+fn a_text_past_what_the_lists_show_is_cut() {
+    let long = "Ж".repeat(MOST_NAME_BYTES);
+    let told = "Ж".repeat(MOST_DESCRIPTION_BYTES);
+    let release = parsed(&[row(&[&long, &long, "", "", "", &long, "app", &long, "", &told])]).releases.remove(0);
+    let texts = [&release.name, &release.version, &release.author, &release.licence];
+    assert_eq!(texts.map(String::len), [MOST_NAME_BYTES; 4]);
+    assert_eq!(release.description.len(), MOST_DESCRIPTION_BYTES);
 }
 
 #[test]

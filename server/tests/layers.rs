@@ -22,6 +22,7 @@ const LAYERS: [(&str, &[&str]); 7] = [
             "message::level",
             "paths",
             "period",
+            "store::words",
             "time",
             "toast",
             "version",

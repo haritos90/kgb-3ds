@@ -17,6 +17,7 @@ use crate::card::read_capped;
 use crate::paths;
 use crate::platform::Fs;
 use crate::storage::RELEASES_FILE;
+use crate::store::words::{Shape, named};
 use crate::time;
 
 /// Most bytes of the table, with room to grow.
@@ -46,6 +47,9 @@ const ID_DIGITS_MAX: usize = 16;
 /// `YYYY-MM-DD`, its dashes at these places.
 const DAY_BYTES: usize = 10;
 const DAY_DASHES: [usize; 2] = [4, 7];
+
+/// The longest description kept.
+const MOST_DESCRIPTION_BYTES: usize = 1024;
 
 /// Whether `text` is a SHA-256 in hex, in either case.
 fn is_sha256_hex(text: &str) -> bool {
@@ -179,6 +183,7 @@ impl Release {
     /// A row; none when a cell breaks its rule.
     fn parse(cells: [&str; COLUMNS.len()]) -> Option<Release> {
         let [name, version, released, ids, files, author, categories, licence, stars, description, app, saves] = cells;
+        let name = named(name);
         let is_sound = !name.is_empty()
             && (released.is_empty() || is_day(released))
             && stars.bytes().all(|byte| byte.is_ascii_digit())
@@ -189,21 +194,21 @@ impl Release {
         }
         let text = String::from;
         let mut ids = split(ids).map(parse_id).collect::<Option<Vec<u64>>>()?;
-        ids.extend(known::title_of(name).filter(|title| !ids.contains(title)));
+        ids.extend(known::title_of(&name).filter(|title| !ids.contains(title)));
         Some(Release {
-            name: text(name),
-            version: text(version),
+            name,
+            version: named(version),
             released: text(released),
             ids: fitted(ids),
             files: split(files)
                 .map(|file| words::is_path(file).then(|| text(file)))
                 .collect::<Option<_>>()
                 .map(fitted)?,
-            author: text(author),
-            categories: fitted(split(categories).map(text).collect()),
-            licence: text(licence),
+            author: named(author),
+            categories: fitted(split(categories).map(named).filter(|category| !category.is_empty()).collect()),
+            licence: named(licence),
             stars: if stars.is_empty() { None } else { Some(stars.parse().ok()?) },
-            description: text(description),
+            description: Shape::Line.cut(description, MOST_DESCRIPTION_BYTES),
             app: text(app),
             saves: Saves::parse(saves),
         })

@@ -91,7 +91,6 @@ pub fn id(n: usize) -> u64 {
 pub fn name(n: usize) -> String {
     let plain = format!("{} {}", FIRST[n / 3 % 8], SECOND[n / 5 % 6]);
     match n % 4 {
-        _ if n % 97 == 50 => String::new(),
         0 => format!("{} {}", OTHER[n / 4 % 8], n / 32),
         1 => format!("{} {}", ACCENTED[n / 4 % 4], FIRST[n / 3 % 8]),
         _ if n % 10 == 2 => plain.to_uppercase(),

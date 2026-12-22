@@ -39,7 +39,7 @@ fn marks_take_two_bits_a_row() {
 
 #[test]
 fn a_build_gathers_within_its_stated_bytes() {
-    let tiny = |n: usize| format!("{:016X}\tgame\t\t\t\t\t\t\t\t\t\n", 0x0004_0000_0000_0000 + n);
+    let tiny = |n: usize| format!("{:016X}\tgame\t\t\t\t\t\t\t\tA\t\n", 0x0004_0000_0000_0000 + n);
     let shortest = format!("{}\n{}", fixture::PLAIN_HEADER, (0..20_000).map(tiny).collect::<String>());
     let widest =
         format!("{}\n{}", fixture::PLAIN_HEADER, tiny(1).replace('\n', &format!("{}\n", "\u{23A}".repeat(400))));

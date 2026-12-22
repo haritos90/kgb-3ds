@@ -1,8 +1,11 @@
 //! One line of the games table, split into cells.
 
+use std::borrow::Cow;
+
 use super::{Game, Query};
 use crate::catalog::{Genre, Known, Listed, Platform, Store};
 use crate::region;
+use crate::store::words::{MOST_NAME_BYTES, is_hidden, named};
 use crate::time::DAY_SECONDS;
 use crate::title_id;
 use crate::version::Version;
@@ -93,8 +96,15 @@ impl Columns {
     }
 }
 
+/// `cell` as lists show it; borrowed when that changes nothing.
+fn shown(cell: &str) -> Cow<'_, str> {
+    let is_seen = |letter: char| !is_hidden(letter) && !matches!(letter, '\u{2028}' | '\u{2029}');
+    let is_ready = cell.len() <= MOST_NAME_BYTES && cell.trim().len() == cell.len() && cell.chars().all(is_seen);
+    if is_ready { Cow::Borrowed(cell) } else { Cow::Owned(named(cell)) }
+}
+
 /// A row read from one line; its texts borrow it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Row<'a> {
     pub(super) id: u64,
     pub(super) kind: Listed,
@@ -102,14 +112,14 @@ pub(super) struct Row<'a> {
     /// Days from 1970.
     pub(super) released: Option<u16>,
     pub(super) store: Store,
-    pub(super) name: &'a str,
-    pub(super) publisher: &'a str,
+    pub(super) name: Cow<'a, str>,
+    pub(super) publisher: Cow<'a, str>,
     /// Empty without one.
     pub(super) product: &'a str,
 }
 
 impl<'a> Row<'a> {
-    /// None for rows to skip: bad text, cells, ID, kind.
+    /// None to skip: bad text, cells, ID, kind or name.
     pub(super) fn of(line: &'a [u8], columns: Columns) -> Option<Row<'a>> {
         let line = std::str::from_utf8(line.strip_suffix(b"\r").unwrap_or(line)).ok()?;
         let ([title, kind, update, dlc, released, genres, features, languages, platform, name, publisher], product) =
@@ -122,8 +132,8 @@ impl<'a> Row<'a> {
             known: Known { update: version(update), dlc: version(dlc) },
             released: released.parse().ok().filter(|days| *days != u16::MAX),
             store: Store::of_keys(genres, features, languages, platform),
-            name,
-            publisher,
+            name: Some(shown(name)).filter(|name| !name.is_empty())?,
+            publisher: shown(publisher),
             product,
         })
     }

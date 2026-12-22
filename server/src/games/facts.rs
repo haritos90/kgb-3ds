@@ -105,7 +105,7 @@ impl Facts {
         }
         let known = self.publishers.iter().position(|publisher| **publisher == *row.publisher);
         let publisher = known.unwrap_or_else(|| {
-            self.publishers.push(row.publisher.into());
+            self.publishers.push(row.publisher.as_ref().into());
             self.publishers.len() - 1
         });
         self.rows.push(Kept {
