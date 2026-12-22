@@ -1,0 +1,200 @@
+use super::*;
+
+/// A step of `kind`; `fields` alternates names and values.
+fn step(kind: &str, fields: &[&str]) -> Result<Step, Fault> {
+    let fields: Vec<String> = fields.iter().map(|field| (*field).into()).collect();
+    Step::parse(kind, &fields)
+}
+
+fn plan(steps: &[(&str, &[&str])]) -> Plan {
+    Plan { steps: steps.iter().map(|(kind, fields)| step(kind, fields).unwrap()).collect() }
+}
+
+fn refused(failure: Failure, detail: &str) -> Result<Step, Fault> {
+    Err(Fault { failure, detail: Some(detail.into()) })
+}
+
+/// Every kind this console runs, with the fields it needs.
+const WHOLE: [(&str, &[&str]); 10] = [
+    ("downloadFile", &["file", "https://example.com/a.zip", "output", "/a.zip"]),
+    ("downloadRelease", &["file", "a.zip", "output", "/a.zip", "repo", "sample/app"]),
+    ("extractFile", &["file", "/a.zip", "input", "^3ds", "output", "/3ds"]),
+    ("installCia", &["file", "/a.cia"]),
+    ("deleteFile", &["file", "/a.zip"]),
+    ("move", &["old", "/a", "new", "/b"]),
+    ("mkdir", &["directory", "/a/"]),
+    ("rmdir", &["directory", "/a"]),
+    ("promptMessage", &["message", "Go on?", "count", "2"]),
+    ("skip", &["count", "1"]),
+];
+
+#[test]
+fn every_kind_reads_its_fields() {
+    let output = Output::parse("/3ds").unwrap();
+    let wanted = [
+        Step::Download { link: "https://example.com/a.zip".into(), to: "/a.zip".into() },
+        Step::Release {
+            project: "sample/app".into(),
+            file: Pattern::parse("a.zip").unwrap(),
+            to: "/a.zip".into(),
+            takes_prereleases: false,
+        },
+        Step::Extract { archive: "/a.zip".into(), members: Pattern::parse("^3ds").unwrap(), to: output },
+        Step::Install { package: "/a.cia".into() },
+        Step::Delete { path: "/a.zip".into() },
+        Step::Move { from: "/a".into(), to: "/b".into() },
+        Step::MakeFolder { path: "/a".into() },
+        Step::RemoveFolder { path: "/a".into() },
+        Step::Ask { question: "Go on?".into(), passes: 2, name: None },
+        Step::Skip { steps: 1 },
+    ];
+    for ((kind, fields), wanted) in WHOLE.into_iter().zip(wanted) {
+        assert_eq!(step(kind, fields), Ok(wanted), "{kind}");
+    }
+}
+
+#[test]
+fn a_missing_field_is_named() {
+    for (kind, fields) in WHOLE {
+        for at in (0..fields.len()).step_by(2) {
+            let mut fewer = fields.to_vec();
+            let name = fewer.drain(at..at + 2).next().unwrap();
+            assert_eq!(step(kind, &fewer), refused(Failure::ScriptStep, &format!("{kind} {name}")));
+        }
+    }
+}
+
+#[test]
+fn a_kind_not_run_is_named() {
+    for kind in ["copy", "exit", "bootTitle", "", "DownloadFile"] {
+        assert_eq!(step(kind, &["file", "/a"]), refused(Failure::ScriptStep, kind));
+    }
+}
+
+#[test]
+fn fields_not_known_are_passed_over() {
+    assert!(step("extractFile", &["file", "/a.zip", "input", "", "output", "/", "message", "Wait"]).is_ok());
+    // A field cut from its value is no field.
+    assert_eq!(step("installCia", &["file"]), refused(Failure::ScriptStep, "installCia file"));
+}
+
+#[test]
+fn a_link_is_encrypted_short_and_without_credentials() {
+    assert_eq!(link("https://example.com:8443/a?b=1"), Ok("https://example.com:8443/a?b=1".into()));
+    let failure = |text: &str| link(text).unwrap_err().failure;
+    assert_eq!(link("http://example.com/a").unwrap_err().detail.as_deref(), Some("example.com"));
+    assert_eq!(failure("http://example.com/a"), Failure::NotEncrypted);
+    assert_eq!(failure("https://user:word@example.com/a"), Failure::LinkCredentials);
+    assert_eq!(failure("https://example.com@192.168.1.9/a"), Failure::LinkCredentials);
+    assert_eq!(failure("ftp://example.com/a"), Failure::LinkUnsupported);
+    for text in ["", "example.com/a", "https://", "https://exam ple.com/", "https://example.com/a\nb"] {
+        assert_eq!(failure(text), Failure::LinkInvalid, "{text:?}");
+    }
+    let start = "https://example.com/";
+    let long = |bytes: usize| format!("{start}{}", "a".repeat(bytes - start.len()));
+    assert!(link(&long(MOST_LINK_BYTES)).is_ok());
+    assert_eq!(failure(&long(MOST_LINK_BYTES + 1)), Failure::LinkTooLong);
+    assert_eq!(failure_of("downloadFile", &["file", "http://example.com/a", "output", "/a"]), Failure::NotEncrypted);
+}
+
+fn failure_of(kind: &str, fields: &[&str]) -> Failure {
+    step(kind, fields).unwrap_err().failure
+}
+
+#[test]
+fn every_path_of_a_step_is_checked() {
+    let closed = "/3ds/kgb/settings.ini";
+    let cases: [(&str, &[&str]); 9] = [
+        ("downloadFile", &["file", "https://example.com/a", "output", closed]),
+        ("downloadRelease", &["file", "a", "output", closed, "repo", "a/b"]),
+        ("extractFile", &["file", closed, "input", "", "output", "/"]),
+        ("extractFile", &["file", "/a.zip", "input", "", "output", closed]),
+        ("installCia", &["file", closed]),
+        ("deleteFile", &["file", closed]),
+        ("move", &["old", closed, "new", "/a"]),
+        ("move", &["old", "/a", "new", closed]),
+        ("rmdir", &["directory", closed]),
+    ];
+    for (kind, fields) in cases {
+        assert_eq!(step(kind, fields), refused(Failure::ScriptPath, closed), "{kind}");
+    }
+    assert_eq!(failure_of("mkdir", &["directory", closed]), Failure::ScriptPath);
+}
+
+#[test]
+fn a_pattern_not_matched_here_is_refused() {
+    let fields = ["file", "/a.zip", "input", "(a|b)", "output", "/"];
+    assert_eq!(step("extractFile", &fields), refused(Failure::ScriptPattern, "(a|b)"));
+    let fields = ["file", "a{2}", "output", "/a", "repo", "a/b"];
+    assert_eq!(step("downloadRelease", &fields), refused(Failure::ScriptPattern, "a{2}"));
+}
+
+#[test]
+fn a_project_is_an_account_and_a_name() {
+    let of = |project: &str| step("downloadRelease", &["file", "a", "output", "/a", "repo", project]);
+    assert!(of("sample-dev/Sample.App_2").is_ok());
+    let long = format!("a/{}", "b".repeat(MOST_PROJECT_BYTES - 1));
+    for project in ["", "sample", "/app", "sample/", "a/b/c", "../app", "a/..", "a/b?c", "a/b#c", "a b/c", &long] {
+        assert_eq!(of(project), refused(Failure::ScriptStep, "downloadRelease repo"), "{project}");
+    }
+}
+
+#[test]
+fn counts_and_flags_are_plain() {
+    for count in ["", "-1", "+1", "a", "1.5", "99999999999999999999999"] {
+        assert_eq!(step("skip", &["count", count]), refused(Failure::ScriptStep, "skip count"), "{count}");
+    }
+    let of =
+        |flag: &str| step("downloadRelease", &["file", "a", "output", "/a", "repo", "a/b", "includePrereleases", flag]);
+    let takes = |flag: &str| matches!(of(flag), Ok(Step::Release { takes_prereleases: true, .. }));
+    assert!(takes("true") && !takes("false") && of("yes").is_err());
+}
+
+#[test]
+fn a_question_and_its_name_are_bounded() {
+    let of = |question: usize, name: usize| {
+        step("promptMessage", &["message", &"a".repeat(question), "count", "0", "name", &"b".repeat(name)])
+    };
+    assert!(of(MOST_QUESTION_BYTES, MOST_ANSWER_BYTES).is_ok());
+    assert!(of(MOST_QUESTION_BYTES + 1, 1).is_err() && of(1, MOST_ANSWER_BYTES + 1).is_err());
+}
+
+const DOWNLOAD: (&str, &[&str]) = ("downloadFile", &["file", "https://example.com/a", "output", "/a.cia"]);
+const DELETE: (&str, &[&str]) = ("deleteFile", &["file", "/A.cia"]);
+
+#[test]
+fn a_file_made_and_later_deleted_is_scratch() {
+    let whole = plan(&[DOWNLOAD, ("installCia", &["file", "/a.cia"]), DELETE]);
+    assert!(whole.is_scratch("/a.cia") && whole.is_deleted_after(1, "/a.cia") && !whole.is_deleted_after(3, "/a.cia"));
+    assert!(!whole.is_scratch("/b.cia"));
+    // Kept, or gone before it is made.
+    assert!(!plan(&[DOWNLOAD]).is_scratch("/a.cia"));
+    assert!(!plan(&[DELETE, DOWNLOAD]).is_scratch("/a.cia"));
+    assert!(!plan(&[DELETE]).is_scratch("/a.cia"));
+    assert!(!plan(&[DELETE, DOWNLOAD, DELETE]).is_scratch("/a.cia"));
+}
+
+#[test]
+fn a_member_put_at_its_own_path_can_be_scratch() {
+    let whole = plan(&[
+        ("extractFile", &["file", "/a.zip", "input", "^a.cia", "output", "/a.cia"]),
+        ("installCia", &["file", "/a.cia"]),
+        DELETE,
+    ]);
+    assert!(whole.is_scratch("/a.cia"));
+}
+
+#[test]
+fn guarded_paths_are_named_once_and_scratch_never() {
+    let whole = plan(&[
+        ("downloadFile", &["file", "https://example.com/a", "output", "/a.firm"]),
+        ("extractFile", &["file", "/a.zip", "input", "^boot.firm", "output", "/boot.firm"]),
+        ("extractFile", &["file", "/a.zip", "input", "^config", "output", "/config"]),
+        ("move", &["old", "/BOOT.firm", "new", "/luma/payloads/b.firm"]),
+        ("mkdir", &["directory", "/gm9/scripts"]),
+        ("rmdir", &["directory", "/luma/titles/0004000000000100"]),
+        ("deleteFile", &["file", "/luma/config.ini"]),
+        ("deleteFile", &["file", "/a.firm"]),
+    ]);
+    assert_eq!(whole.guarded(), ["/boot.firm", "/luma/payloads/b.firm", "/gm9/scripts", "/luma/config.ini"]);
+}

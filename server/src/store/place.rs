@@ -1,0 +1,152 @@
+//! Where a script may write, move and delete.
+
+use std::io;
+
+use crate::card::dirs;
+use crate::card::{TITLE_DATA, former};
+use crate::failure::{Failure, Fault};
+use crate::paths;
+
+/// The longest path taken, in bytes.
+pub const MOST_PATH_BYTES: usize = 240;
+/// The card's own name, optional before a path.
+const CARD: &str = "sdmc:";
+/// Folder words that start a path, and their meanings.
+const WORDS: [(&str, &str); 4] =
+    [("%3DSX%", dirs::HOMEBREW), ("%NDS%", ""), ("%ARCHIVE_DEFAULT%", ""), ("%FIRM%", PAYLOADS)];
+/// Start-up programs that Luma3DS offers.
+const PAYLOADS: &str = "/luma/payloads";
+/// Folders no script may reach.
+const CLOSED: [&str; 2] = [TITLE_DATA, dirs::APP];
+const LUMA: &str = "/luma";
+/// Luma3DS's plugins, free to change.
+const PLUGINS: &str = "/luma/plugins";
+/// Game patches, one folder for each title.
+const PATCHES: &str = "/luma/titles";
+/// Folders whose every change is named first.
+const NAMED: [&str; 3] = [LUMA, "/gm9", "/private"];
+/// Start-up programs, by extension; the second is its short form.
+const PROGRAM: [&str; 2] = ["firm", "fir"];
+/// What the console starts first: no removal takes them.
+const START_FILES: [&str; 2] = ["/boot.firm", "/boot.3dsx"];
+
+/// The refusal of `path`, which the detail names.
+fn refused(path: &str) -> Fault {
+    Fault { failure: Failure::ScriptPath, detail: Some(path.into()) }
+}
+
+/// Whether `path` is `folder` or inside it.
+fn is_within(folder: &str, path: &str) -> bool {
+    paths::is_same(folder, path) || paths::is_inside(folder, path)
+}
+
+/// Whether `text` still holds a word such as `%NAME%`.
+fn has_word(text: &str) -> bool {
+    let is_word = |part: &str| {
+        !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
+    };
+    let parts: Vec<&str> = text.split('%').collect();
+    parts.len() > 2 && parts[1..parts.len() - 1].iter().any(|part| is_word(part))
+}
+
+/// `text` as a card path with its word replaced.
+fn expanded(text: &str) -> Option<String> {
+    let word = WORDS.iter().find_map(|(word, folder)| Some((text.strip_prefix(word)?, *folder)));
+    let (rest, folder) = word.unwrap_or((text.strip_prefix(CARD).unwrap_or(text), ""));
+    // Only a slash may follow a word.
+    ((rest.starts_with('/') || (rest.is_empty() && word.is_some())) && !has_word(rest))
+        .then(|| format!("{folder}{rest}"))
+}
+
+/// Whether the card takes `path` as it is written.
+fn is_clean(path: &str) -> bool {
+    path.len() <= MOST_PATH_BYTES
+        && path.strip_prefix('/').is_some_and(|rest| rest.split('/').all(paths::is_valid_name))
+}
+
+/// Whether `path` lies in a folder no script may reach.
+fn is_closed(path: &str) -> bool {
+    let first = path.split('/').nth(1).unwrap_or_default();
+    // A short name may stand for a closed folder.
+    CLOSED.iter().any(|folder| is_within(folder, path))
+        || former::in_app_folder(path).is_some()
+        || paths::is_short_name(first)
+}
+
+/// Whether a closed folder lies inside `path`.
+fn holds_closed(path: &str) -> bool {
+    path == "/" || CLOSED.iter().any(|folder| paths::is_inside(path, folder))
+}
+
+/// Whether `path` is one title's patches or a plugin.
+fn is_open_in_luma(path: &str) -> bool {
+    is_within(PLUGINS, path) || paths::is_inside(PATCHES, path)
+}
+
+/// Whether changing `path` is named before the script runs.
+pub fn is_guarded(path: &str) -> bool {
+    paths::has_extension(paths::name(path), &PROGRAM)
+        || (NAMED.iter().any(|folder| is_within(folder, path)) && !is_open_in_luma(path))
+}
+
+/// Whether the console starts from `path`: no removal takes it.
+pub fn is_start_file(path: &str) -> bool {
+    START_FILES.iter().any(|file| paths::is_same(file, path)) || is_within(PAYLOADS, path)
+}
+
+/// The file `text` names, if a script may reach it.
+pub fn file(text: &str) -> Result<String, Fault> {
+    let path = expanded(text).filter(|path| is_clean(path)).ok_or_else(|| refused(text))?;
+    if is_closed(&path) || holds_closed(&path) { Err(refused(text)) } else { Ok(path) }
+}
+
+/// Like `file`, for a folder; one slash may end it.
+pub fn folder(text: &str) -> Result<String, Fault> {
+    file(text.strip_suffix('/').unwrap_or(text)).map_err(|_| refused(text))
+}
+
+/// A folder to make, which may hold the app's own.
+pub fn new_folder(text: &str) -> Result<String, Fault> {
+    let path = expanded(text.strip_suffix('/').unwrap_or(text)).filter(|path| is_clean(path));
+    path.filter(|path| !is_closed(path)).ok_or_else(|| refused(text))
+}
+
+/// Where an archive's files go: the start of their paths.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Output(String);
+
+impl Output {
+    pub fn parse(text: &str) -> Result<Output, Fault> {
+        let start = expanded(text).ok_or_else(|| refused(text))?;
+        let whole = start.strip_suffix('/').unwrap_or(&start);
+        let is_allowed = whole.is_empty() || (is_clean(whole) && !is_closed(whole));
+        if is_allowed { Ok(Output(start)) } else { Err(refused(text)) }
+    }
+
+    /// Where a file goes whose name ends in `rest`.
+    pub fn at(&self, rest: &str) -> io::Result<String> {
+        let mut path = String::with_capacity(self.0.len() + rest.len() + 1);
+        for part in [&self.0, rest].concat().split(['/', '\\']).filter(|part| !part.is_empty()) {
+            if !paths::is_valid_name(part) {
+                return Err(Failure::ArchiveNameRefused.io_with(io::ErrorKind::InvalidData, part.into()));
+            }
+            path.push('/');
+            path.push_str(part);
+        }
+        if path.len() > MOST_PATH_BYTES {
+            return Err(Failure::PathTooLong.io(io::ErrorKind::InvalidFilename));
+        }
+        if is_closed(&path) {
+            return Err(Failure::ScriptPath.io_with(io::ErrorKind::PermissionDenied, path));
+        }
+        Ok(if path.is_empty() { "/".into() } else { path })
+    }
+
+    /// Its text, without a slash at its end.
+    pub fn start(&self) -> &str {
+        self.0.strip_suffix('/').unwrap_or(&self.0)
+    }
+}
+
+#[cfg(test)]
+mod tests;

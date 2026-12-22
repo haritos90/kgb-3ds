@@ -1,0 +1,249 @@
+//! Download scripts, checked whole before any is offered.
+
+use super::pattern::Pattern;
+use super::place::{self, Output};
+use crate::failure::{Failure, Fault};
+use crate::install::link::Address;
+use crate::paths;
+
+/// The most steps one script takes.
+pub const MOST_STEPS: usize = 64;
+/// The longest link to a download, in bytes.
+pub const MOST_LINK_BYTES: usize = 1024;
+/// The longest question, in bytes.
+const MOST_QUESTION_BYTES: usize = 512;
+/// The longest name an answer is kept under, in bytes.
+const MOST_ANSWER_BYTES: usize = 64;
+/// GitHub's longest account and project names, and a slash.
+const MOST_PROJECT_BYTES: usize = 39 + 1 + 100;
+
+/// One thing a script does, its fields checked.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Step {
+    Download {
+        link: String,
+        to: String,
+    },
+    /// Downloads a file of a project's newest release.
+    Release {
+        /// `name/project` on GitHub.
+        project: String,
+        file: Pattern,
+        to: String,
+        takes_prereleases: bool,
+    },
+    Extract {
+        archive: String,
+        members: Pattern,
+        to: Output,
+    },
+    Install {
+        package: String,
+    },
+    Delete {
+        path: String,
+    },
+    Move {
+        from: String,
+        to: String,
+    },
+    MakeFolder {
+        path: String,
+    },
+    /// Asks first, then removes a folder and all inside.
+    RemoveFolder {
+        path: String,
+    },
+    Ask {
+        question: String,
+        /// Steps a No passes over; zero ends the script.
+        passes: usize,
+        /// What the store calls the answer.
+        name: Option<String>,
+    },
+    Skip {
+        steps: usize,
+    },
+}
+
+/// The value after `name`; `fields` alternates names and values.
+pub(super) fn field<'a>(fields: &'a [String], name: &str) -> Option<&'a str> {
+    let (pairs, _) = fields.as_chunks::<2>();
+    pairs.iter().find(|[known, _]| known == name).map(|[_, value]| value.as_str())
+}
+
+/// The fields of one step, by name.
+struct Fields<'a> {
+    kind: &'a str,
+    fields: &'a [String],
+}
+
+impl<'a> Fields<'a> {
+    fn find(&self, name: &str) -> Option<&'a str> {
+        field(self.fields, name)
+    }
+
+    /// A step without `name` cannot run.
+    fn need(&self, name: &str) -> Result<&'a str, Fault> {
+        self.find(name).ok_or_else(|| self.refused(name))
+    }
+
+    fn count(&self, name: &str) -> Result<usize, Fault> {
+        let text = self.need(name)?;
+        let is_plain = text.bytes().all(|byte| byte.is_ascii_digit());
+        text.parse().ok().filter(|_| is_plain).ok_or_else(|| self.refused(name))
+    }
+
+    fn flag(&self, name: &str) -> Result<bool, Fault> {
+        match self.find(name) {
+            None | Some("false") => Ok(false),
+            Some("true") => Ok(true),
+            Some(_) => Err(self.refused(name)),
+        }
+    }
+
+    fn text(&self, name: &str, most: usize) -> Result<String, Fault> {
+        Some(self.need(name)?).filter(|text| text.len() <= most).map(Into::into).ok_or_else(|| self.refused(name))
+    }
+
+    fn pattern(&self, name: &str) -> Result<Pattern, Fault> {
+        let text = self.need(name)?;
+        Pattern::parse(text).ok_or_else(|| Fault { failure: Failure::ScriptPattern, detail: Some(text.into()) })
+    }
+
+    fn refused(&self, name: &str) -> Fault {
+        unsupported(format!("{} {name}", self.kind))
+    }
+}
+
+fn unsupported(what: String) -> Fault {
+    Fault { failure: Failure::ScriptStep, detail: Some(what) }
+}
+
+/// `text`, if it is an encrypted link without credentials.
+pub fn link(text: &str) -> Result<String, Fault> {
+    if text.len() > MOST_LINK_BYTES {
+        return Err(Failure::LinkTooLong.into());
+    }
+    let address = Address::parse(text)?;
+    if address.is_secure {
+        Ok(text.into())
+    } else {
+        Err(Fault { failure: Failure::NotEncrypted, detail: Some(address.host) })
+    }
+}
+
+/// Whether `text` is `name/project`, as GitHub writes them.
+fn is_project(text: &str) -> bool {
+    let is_name = |part: &str| {
+        !part.is_empty()
+            && !part.bytes().all(|byte| byte == b'.')
+            && part.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+    };
+    text.len() <= MOST_PROJECT_BYTES
+        && text.split_once('/').is_some_and(|(name, project)| is_name(name) && is_name(project))
+}
+
+impl Step {
+    /// Reads a step of `kind`; `fields` alternates names and values.
+    pub fn parse(kind: &str, fields: &[String]) -> Result<Step, Fault> {
+        let fields = Fields { kind, fields };
+        let path = |name: &str| place::file(fields.need(name)?);
+        Ok(match kind {
+            "downloadFile" => Step::Download { link: link(fields.need("file")?)?, to: path("output")? },
+            "downloadRelease" => Step::Release {
+                project: Some(fields.need("repo")?)
+                    .filter(|project| is_project(project))
+                    .map(Into::into)
+                    .ok_or_else(|| fields.refused("repo"))?,
+                file: fields.pattern("file")?,
+                to: path("output")?,
+                takes_prereleases: fields.flag("includePrereleases")?,
+            },
+            "extractFile" => Step::Extract {
+                archive: path("file")?,
+                members: fields.pattern("input")?,
+                to: Output::parse(fields.need("output")?)?,
+            },
+            "installCia" => Step::Install { package: path("file")? },
+            "deleteFile" => Step::Delete { path: path("file")? },
+            "move" => Step::Move { from: path("old")?, to: path("new")? },
+            "mkdir" => Step::MakeFolder { path: place::new_folder(fields.need("directory")?)? },
+            "rmdir" => Step::RemoveFolder { path: place::folder(fields.need("directory")?)? },
+            "promptMessage" => Step::Ask {
+                question: fields.text("message", MOST_QUESTION_BYTES)?,
+                passes: fields.count("count")?,
+                name: fields.find("name").map(|_| fields.text("name", MOST_ANSWER_BYTES)).transpose()?,
+            },
+            "skip" => Step::Skip { steps: fields.count("count")? },
+            _ => return Err(unsupported(kind.into())),
+        })
+    }
+
+    /// The paths it changes, as far as known.
+    fn changes(&self) -> Vec<&str> {
+        match self {
+            Step::Download { to, .. } | Step::Release { to, .. } => vec![to],
+            Step::Extract { to, .. } => vec![to.start()],
+            Step::Delete { path } | Step::MakeFolder { path } | Step::RemoveFolder { path } => vec![path],
+            Step::Move { from, to } => vec![from, to],
+            Step::Install { .. } | Step::Ask { .. } | Step::Skip { .. } => Vec::new(),
+        }
+    }
+
+    /// The one file it makes, if it makes just one.
+    pub fn makes(&self) -> Option<&str> {
+        match self {
+            Step::Download { to, .. } | Step::Release { to, .. } => Some(to),
+            // One exact member may get its own path.
+            Step::Extract { to, .. } => Some(to.start()).filter(|path| !path.is_empty()),
+            _ => None,
+        }
+    }
+}
+
+/// Whether `step` deletes `path`.
+fn deletes(step: &Step, path: &str) -> bool {
+    matches!(step, Step::Delete { path: gone } if paths::is_same(gone, path))
+}
+
+/// The steps of a script this console runs.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Plan {
+    pub steps: Vec<Step>,
+}
+
+impl Plan {
+    /// Whether a step from `next` on deletes `path`.
+    pub fn is_deleted_after(&self, next: usize, path: &str) -> bool {
+        self.steps.iter().skip(next).any(|step| deletes(step, path))
+    }
+
+    /// Whether `path` is only ever made to be deleted.
+    pub fn is_scratch(&self, path: &str) -> bool {
+        for (at, step) in self.steps.iter().enumerate() {
+            if step.makes().is_some_and(|made| paths::is_same(made, path)) {
+                return self.is_deleted_after(at + 1, path);
+            }
+            if step.changes().iter().any(|changed| paths::is_same(changed, path)) {
+                return false;
+            }
+        }
+        false
+    }
+
+    /// Start-up and system paths it changes, named before it runs.
+    pub fn guarded(&self) -> Vec<&str> {
+        let mut found: Vec<&str> = Vec::new();
+        for path in self.steps.iter().flat_map(Step::changes) {
+            let is_named = found.iter().any(|named| paths::is_same(named, path));
+            if place::is_guarded(path) && !is_named && !self.is_scratch(path) {
+                found.push(path);
+            }
+        }
+        found
+    }
+}
+
+#[cfg(test)]
+mod tests;

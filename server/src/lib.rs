@@ -57,6 +57,7 @@ pub mod smdh;
 pub mod sources;
 pub mod state;
 pub mod storage;
+pub mod store;
 pub mod text;
 pub mod time;
 pub mod title_id;

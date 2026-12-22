@@ -83,6 +83,7 @@ const LAYERS: [(&str, &[&str]); 7] = [
             "storage::joined",
             "storage::saves",
             "storage::served",
+            "store",
             "text",
             "titles",
             "undo",

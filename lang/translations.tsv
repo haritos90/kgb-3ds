@@ -2087,6 +2087,13 @@ log_play_starved	SMALL	316	53	PLAY {path}: the sound ran short
 error_song_damaged	SMALL	316	53	damaged song
 error_song_unsupported	SMALL	316	53	song format not supported
 error_sound_firmware_missing	SMALL	316	53	no sound firmware in the HOME Menu
+error_details_mismatch	SMALL	316	53	app details do not match the table
+error_script_step	SMALL	316	53	install step not supported
+error_script_path	SMALL	316	53	install path not allowed
+error_script_pattern	SMALL	316	53	file name pattern not supported
+error_release_file_missing	SMALL	316	53	no matching file in the release
+error_release_limit	SMALL	316	53	GitHub takes no more requests this hour
+error_nothing_extracted	SMALL	316	53	nothing to install in the archive
 fix_other_song	SMALL	316	53	choose another song
 fix_dump_sound_firmware	BODY	316	45	dump it from Rosalina's menu
 music_lid_keys_off	SMALL	200	33	No keys while screens are off
