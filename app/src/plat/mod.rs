@@ -190,6 +190,8 @@ type Notes = Arc<Mutex<Vec<Note>>>;
 impl Plat {
     /// Opens the services; failures become `problems`.
     pub fn new() -> Plat {
+        // The first count, before a thread can hold the allocator.
+        linear::free_bytes();
         let mut problems = Vec::new();
         let mut new_3ds = false;
         // SAFETY: the pointer is to a live local.

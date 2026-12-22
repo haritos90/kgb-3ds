@@ -51,7 +51,7 @@ impl Drop for Service {
     /// Not `socExit`: it removes the device live threads still use.
     fn drop(&mut self) {
         // SAFETY: a plain request to the service; takes nothing.
-        unsafe { SOCU_ShutdownSockets() };
+        let _ = unsafe { SOCU_ShutdownSockets() };
     }
 }
 
