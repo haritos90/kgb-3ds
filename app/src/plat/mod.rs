@@ -17,6 +17,7 @@ pub mod http;
 mod info;
 mod keys;
 mod led;
+mod linear;
 pub mod live;
 mod load;
 mod loader;

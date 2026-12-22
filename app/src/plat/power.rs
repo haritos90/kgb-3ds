@@ -21,6 +21,7 @@ use super::am;
 use super::camera;
 use super::info::relaunches;
 use super::led;
+use super::linear;
 use super::motion;
 use super::result::check;
 use super::sound;
@@ -218,6 +219,7 @@ pub struct Held;
 impl Drop for Held {
     fn drop(&mut self) {
         release();
+        linear::close();
     }
 }
 

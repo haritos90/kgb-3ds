@@ -1,6 +1,5 @@
 //! Live readings: load, memory, Wi-Fi, power.
 
-use ctru::linear::LinearAllocator;
 use ctru::os::MemRegion;
 use ctru_sys::{ACU_GetSSID, ACU_GetSSIDLength, envGetHeapSize, envGetLinearHeapSize, osGetApplicationMemType};
 
@@ -8,7 +7,7 @@ pub use server::platform::CoreLoad;
 use server::platform::Space;
 
 use super::info::text_until_nul;
-use super::{Plat, clock_mhz, wifi_bars};
+use super::{Plat, clock_mhz, linear, wifi_bars};
 use crate::platform::{Areas, Memory, Readings, application_area};
 
 /// The longest network name Wi-Fi allows.
@@ -61,7 +60,7 @@ impl Plat {
         // SAFETY: newlib's count, returned by value.
         let heap = Space { free: heap_bytes.saturating_sub(unsafe { mallinfo() }.uordblks as u64), total: heap_bytes };
         let linear = Space {
-            free: u64::from(LinearAllocator::free_space()),
+            free: u64::from(linear::free_bytes()),
             // SAFETY: reads a libctru global; takes nothing.
             total: u64::from(unsafe { envGetLinearHeapSize() }),
         };

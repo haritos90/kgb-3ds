@@ -17,6 +17,7 @@ use server::music::Frame;
 use server::music::player::Output;
 use server::music::ring::{BLOCK_FRAMES, BLOCKS};
 
+use super::linear;
 use super::result::{check, from_ctru};
 use crate::music::mix::{UNPAUSE_RAMP_STEPS, scaled_mix, stereo_gain};
 use crate::period::{SOUND_CLEAR_POLL, SOUND_CLEAR_WAIT, SOUND_RAMP_PAUSE, SOUND_RAMP_STEP};
@@ -53,6 +54,7 @@ impl Sound {
     pub fn open() -> io::Result<Sound> {
         let mut ndsp = Ndsp::new().map_err(from_ctru)?;
         ndsp.set_output_mode(OutputMode::Stereo);
+        let _linear = linear::hold();
         let mut waves = Vec::with_capacity(BLOCKS);
         for _ in 0..BLOCKS {
             let mut buffer = Vec::new_in(LinearAllocator);
@@ -257,6 +259,8 @@ impl Drop for Sound {
             }
         }
         self.wait_retired();
+        let _linear = linear::hold();
+        self.waves.clear();
     }
 }
 
