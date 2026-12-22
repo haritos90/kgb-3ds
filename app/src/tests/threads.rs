@@ -1,13 +1,70 @@
 //! The thread library's bookkeeping, tried without a console.
 
+#[path = "../../../vendor/pthread-3ds/src/destructors.rs"]
+mod destructors;
 #[path = "../../../vendor/pthread-3ds/src/table.rs"]
 mod table;
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::ptr;
 
 use table::{PThread, finished, started};
 
 const ID: u32 = 7;
+const KEY: u32 = 1;
+
+/// A thread's values, by key.
+type Values = RefCell<BTreeMap<u32, *mut u8>>;
+
+/// A value that is only told apart.
+fn value(at: usize) -> *mut u8 {
+    ptr::without_provenance_mut(at)
+}
+
+/// Ends a thread that holds `values`; gives what was destroyed.
+fn destroyed(keys: &BTreeMap<u32, Option<char>>, values: &Values, on: impl Fn(char)) -> Vec<(char, usize)> {
+    let mut all = Vec::new();
+    let take = |last| destructors::take(keys, &mut values.borrow_mut(), last);
+    destructors::run(take, |destructor, value| {
+        all.push((destructor, value.addr()));
+        on(destructor);
+    });
+    all
+}
+
+#[test]
+fn every_thread_that_ends_runs_the_destructor_of_a_shared_key() {
+    let keys = BTreeMap::from([(KEY, Some('a'))]);
+    for at in [10, 20] {
+        let values = RefCell::new(BTreeMap::from([(KEY, value(at))]));
+        assert_eq!(destroyed(&keys, &values, |_| {}), [('a', at)]);
+    }
+}
+
+#[test]
+fn a_value_is_cleared_first_and_one_set_meanwhile_is_destroyed_too() {
+    let keys = BTreeMap::from([(1, Some('a')), (2, None), (3, Some('c')), (4, Some('d'))]);
+    let values = RefCell::new(BTreeMap::from([(1, value(10)), (2, value(20)), (3, value(30)), (4, value(0))]));
+    let sets_once = |destructor| {
+        let mut values = values.borrow_mut();
+        if destructor == 'c' {
+            assert!(values[&3].is_null() && !values[&2].is_null());
+            values.insert(1, value(11));
+        }
+    };
+    assert_eq!(destroyed(&keys, &values, sets_once), [('a', 10), ('c', 30), ('a', 11)]);
+}
+
+#[test]
+fn a_destructor_that_always_sets_its_value_ends_after_four_rounds() {
+    let keys = BTreeMap::from([(KEY, Some('a'))]);
+    let values = RefCell::new(BTreeMap::from([(KEY, value(10))]));
+    let sets_again = |_| {
+        values.borrow_mut().insert(KEY, value(10));
+    };
+    assert_eq!(destroyed(&keys, &values, sets_again).len(), 4);
+}
 
 /// `PThread` as its thread, whether finished, and its result.
 fn seen(threads: &BTreeMap<u32, PThread<char, u8>>) -> Option<(char, bool, u8)> {

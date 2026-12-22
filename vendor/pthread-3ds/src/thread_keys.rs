@@ -3,9 +3,11 @@
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::{mem, ptr};
+use std::ptr;
 
 use spin::rwlock::RwLock;
+
+use crate::destructors;
 
 type Key = libc::pthread_t;
 type Destructor = unsafe extern "C" fn(*mut libc::c_void);
@@ -23,29 +25,20 @@ fn is_valid_key(key: Key) -> bool {
     KEYS.read().contains_key(&key)
 }
 
+// Differs from the published 5d9e47a: see `destructors`.
 pub(crate) fn run_local_destructors() {
-    // We iterate all the thread-local keys set.
-    //
     // When using `std` and the `thread_local!` macro there should be only one key registered here,
     // which is the list of keys to destroy.
-    for (key, arg) in LOCALS.take().iter_mut() {
-        // We retrieve the destructor for a key from the static list. It's important
-        // that we drop the KEYS write lock here to avoid deadlock that could arise
-        // if the destructor itself tries to obtain a lock on KEYS.
-        let maybe_dtor = {
-            let mut keys = KEYS.write();
-            // If the destructor is registered for a key, deregister it...
-            keys.get_mut(key).and_then(Option::take)
-        };
+    //
+    // It's important that neither the KEYS lock nor the LOCALS borrow is held
+    // while a destructor runs, since it may use both.
+    destructors::run(
+        |last| destructors::take(&KEYS.read(), &mut LOCALS.borrow_mut(), last),
+        |destructor, value| unsafe { destructor(value) },
+    );
 
-        if let Some(destructor) = maybe_dtor {
-            // ... and clean up its soon-to-maybe-be-dangling arg pointer
-            let arg = mem::replace(arg, ptr::null_mut());
-            unsafe {
-                destructor(arg);
-            }
-        }
-    }
+    // Nothing else frees this map: thread-local statics are not dropped.
+    drop(LOCALS.take());
 }
 
 #[no_mangle]
