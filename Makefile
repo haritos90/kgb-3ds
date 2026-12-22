@@ -84,19 +84,21 @@ package: 3dsx cia
 	rm -f $(OUT)/version.txt.sig
 	$(MAKE) --no-print-directory verify-package
 
+CHECK_PACKAGE = python3 -I -B tools/check_package.py --out $(OUT) --rsf $(META)/app.rsf \
+	--version $(VERSION) --title-version $(TITLE_VERSION) --zip $(ZIP)
+
 verify-package:
 	python3 -I -B tools/check_stacks.py --elf $(ELF) --rsf $(META)/app.rsf --cia $(OUT)/$(APP_ID).cia
 	python3 -I -B tools/check_binary.py --elf $(ELF) --rsf $(META)/app.rsf \
 		--cia $(OUT)/$(APP_ID).cia --3dsx $(OUT)/$(APP_ID).3dsx --zip $(OUT)/$(ZIP)
-	python3 -I -B tools/check_package.py --out $(OUT) --rsf $(META)/app.rsf \
-		--version $(VERSION) --title-version $(TITLE_VERSION) --zip $(ZIP)
+	$(CHECK_PACKAGE)
 
 # Signs a packaged version.txt; the release job runs the same script.
 sign:
 	@test -n "$$KGB_SIGNING_KEY" || { echo "set KGB_SIGNING_KEY to sign $(OUT)/version.txt" >&2; exit 1; }
 	sh tools/sign.sh $(OUT) "$$KGB_SIGNING_KEY"
-	RUSTFLAGS="$(strip $(RUSTFLAGS) -D warnings)" cargo run -q --locked --release -p server --example verify -- $(OUT)/version.txt || \
-		{ rm -f $(OUT)/version.txt.sig; exit 1; }
+	RUSTFLAGS="$(strip $(RUSTFLAGS) -D warnings)" cargo run -q --locked --release -p server --example verify -- $(OUT)/version.txt && \
+		$(CHECK_PACKAGE) --require-sig || { rm -f $(OUT)/version.txt.sig; exit 1; }
 	@echo "signed $(OUT)/version.txt"
 
 # The console program's library runs its tests here too.

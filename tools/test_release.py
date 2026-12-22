@@ -211,5 +211,11 @@ class ReleaseTree(unittest.TestCase):
         self.write("notes.txt", "loose")
         self.assertTrue(self.record()["commit"].endswith(" with changes"))
 
+    def test_signing_ends_with_a_check_of_the_signed_package(self):
+        steps = recipe("sign")
+        signed = next(at for at, step in enumerate(steps) if "tools/sign.sh" in step)
+        checked = [at for at, step in enumerate(steps) if "check_package.py" in step and "--require-sig" in step]
+        self.assertTrue(checked and checked[0] > signed, steps)
+
     def test_dist_checks_the_tree_before_it_builds(self):
         self.assertIn("tools/release-tree.sh", recipe("dist")[0])
