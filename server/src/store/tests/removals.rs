@@ -76,3 +76,20 @@ fn a_removal_names_only_folders_that_it_empties() {
     rig.store.remove(&removal, Reach::Anywhere, true);
     assert_eq!(rig.card(), ["3ds/own/a/save.bin=mine"]);
 }
+
+#[test]
+fn what_stays_is_told_apart_from_nothing_there() {
+    let rig = rig("removal-gone");
+    place(&rig, &Origin::Table, "One", "/boot.3dsx", "menu");
+    place(&rig, &Origin::Table, "One", "/3ds/own.bin", "one");
+    let read = || {
+        let removal = removal_of(&rig, &Origin::Table, "One");
+        (removal.is_empty(), removal.is_gone(), removal.left)
+    };
+    let left = vec!["/boot.3dsx".to_string()];
+    assert_eq!(read(), (false, false, left.clone()));
+    rig.fs.remove_file("/3ds/own.bin").unwrap();
+    assert_eq!(read(), (true, false, left));
+    rig.fs.remove_file("/boot.3dsx").unwrap();
+    assert_eq!(read(), (true, true, Vec::new()));
+}

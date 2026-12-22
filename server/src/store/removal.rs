@@ -180,9 +180,14 @@ impl Removal {
         Removal { files: self.files.iter().filter(may_go).cloned().collect(), ..self.clone() }
     }
 
-    /// Whether no file, folder or title is named.
+    /// Whether nothing goes; something may stay.
     pub fn is_empty(&self) -> bool {
         self.files.is_empty() && self.folders.is_empty() && self.titles.is_empty()
+    }
+
+    /// Whether nothing goes and nothing it could name stays.
+    pub fn is_gone(&self) -> bool {
+        self.is_empty() && self.left.is_empty() && self.moved.is_empty() && self.unlisted == 0
     }
 
     /// Whether undo keeps every file that goes.
