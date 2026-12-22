@@ -2,8 +2,10 @@
 
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use server::host::HostFs;
+use server::platform::{Entry, FileRead, FileWrite, Space};
 use server::storage::{DONE_FILE, RELEASES_FILE, RESUME_FILE};
 use server::titles::homebrew::is_app;
 
@@ -22,6 +24,55 @@ const HELD: [(&str, &str); 9] = [
     ("logs/log-20261201.txt", "START\n"),
     ("queue/spool.cia", "queued"),
 ];
+
+/// A card that lists settings first and renames once.
+struct Cut {
+    sd: HostFs,
+    is_cut: AtomicBool,
+}
+
+impl Fs for Cut {
+    fn stat(&self, path: &str) -> io::Result<Entry> {
+        self.sd.stat(path)
+    }
+    fn list(&self, path: &str, each: &mut dyn FnMut(Entry) -> bool) -> io::Result<()> {
+        let mut entries = Vec::new();
+        self.sd.list(path, &mut |entry| {
+            entries.push(entry);
+            true
+        })?;
+        entries.sort_by_key(|entry| entry.name != "settings.ini");
+        entries.into_iter().all(each);
+        Ok(())
+    }
+    fn open(&self, path: &str) -> io::Result<Box<dyn FileRead>> {
+        self.sd.open(path)
+    }
+    fn create(&self, path: &str, size: Option<u64>) -> io::Result<Box<dyn FileWrite>> {
+        self.sd.create(path, size)
+    }
+    fn append(&self, path: &str, size: Option<u64>) -> io::Result<Box<dyn FileWrite>> {
+        self.sd.append(path, size)
+    }
+    fn mkdir(&self, path: &str) -> io::Result<()> {
+        self.sd.mkdir(path)
+    }
+    fn remove_file(&self, path: &str) -> io::Result<()> {
+        self.sd.remove_file(path)
+    }
+    fn remove_dir(&self, path: &str) -> io::Result<()> {
+        self.sd.remove_dir(path)
+    }
+    fn rename(&self, from: &str, to: &str) -> io::Result<()> {
+        if self.is_cut.swap(true, Ordering::Relaxed) {
+            return Err(io::ErrorKind::Other.into());
+        }
+        self.sd.rename(from, to)
+    }
+    fn space(&self) -> io::Result<Space> {
+        self.sd.space()
+    }
+}
 
 fn card(name: &str) -> (PathBuf, HostFs) {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/app-unit/takeover").join(name);
@@ -101,6 +152,19 @@ fn a_former_folder_joins_an_app_folder_that_holds_no_settings() {
     std::fs::write(&program, "3DSX").unwrap();
     assert!(take_over(&sd).is_empty());
     assert!(holds_all(&root, dirs::APP) && program.exists() && !on(&root, &old).exists());
+}
+
+#[test]
+fn a_take_over_cut_short_goes_on_at_the_next_start() {
+    let (root, sd) = card("cut");
+    let old = former::folder(former::IDS[0]);
+    fill(&root, &old);
+    std::fs::create_dir_all(on(&root, dirs::APP)).unwrap();
+    let cut = Cut { sd, is_cut: AtomicBool::new(false) };
+    let entries = std::fs::read_dir(on(&root, &old)).unwrap().count();
+    assert_eq!(take_over(&cut).len(), entries - 1);
+    assert!(take_over(&cut.sd).is_empty());
+    assert!(holds_all(&root, dirs::APP) && !on(&root, &old).exists());
 }
 
 #[test]

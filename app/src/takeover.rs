@@ -48,6 +48,8 @@ fn merged(sd: &dyn Fs, old: &str) -> Vec<Left> {
     }) {
         return vec![Left { path: old.to_string(), cause }];
     }
+    // Once settings are there, no start takes the rest.
+    names.sort_by_key(|name| paths::is_same(name, paths::name(SETTINGS_FILE)));
     let mut left = Vec::new();
     for name in names {
         let (from, to) = (paths::join(old, &name), paths::join(dirs::APP, &name));
