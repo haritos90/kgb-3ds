@@ -20,6 +20,7 @@ enum Rule {
     Conversation,
     LedgerId,
     Role,
+    Secret,
 }
 
 /// Words that betray a private conversation.
@@ -57,6 +58,27 @@ const ROLES: [&str; 19] = [
     "tester",
     "customer",
 ];
+/// A private key's first line: the kind stands between these.
+const KEY_HEADER: [&str; 2] = ["-----BEGIN ", "PRIVATE KEY"];
+/// What the access tokens of common services start with.
+const TOKEN_PREFIXES: [&str; 14] = [
+    "ghp_",
+    "gho_",
+    "ghu_",
+    "ghs_",
+    "ghr_",
+    "github_pat_",
+    "glpat-",
+    "xoxb-",
+    "xoxp-",
+    "npm_",
+    "hf_",
+    "sk-",
+    "AKIA",
+    "AIza",
+];
+/// Fewer letters after such a start make no token.
+const MIN_TOKEN_REST: usize = 16;
 /// Names a games table file to check names against.
 const GAMES_TABLE: &str = "KGB_GAMES_TABLE";
 /// Shorter names, or ones without small letters, read as words.
@@ -166,6 +188,22 @@ fn names_a_role(line: &str) -> bool {
     names.flat_map(name_parts).any(|part| is_role(&part))
 }
 
+fn opens_a_private_key(line: &str) -> bool {
+    let [start, end] = KEY_HEADER;
+    let is_kind = |kind: &str| kind.chars().all(|letter| letter.is_ascii_uppercase() || letter == ' ');
+    line.split(start).skip(1).filter_map(|rest| rest.split_once(end)).any(|(kind, _)| is_kind(kind))
+}
+
+/// Whether `line` holds a private key or an access token.
+fn holds_a_secret(line: &str) -> bool {
+    let is_token_char = |character: char| character.is_ascii_alphanumeric() || character == '_' || character == '-';
+    let is_token = |word: &str| {
+        let rests = TOKEN_PREFIXES.iter().filter_map(|prefix| word.strip_prefix(prefix));
+        rests.map(str::len).any(|length| length >= MIN_TOKEN_REST)
+    };
+    opens_a_private_key(line) || line.split(|letter| !is_token_char(letter)).any(is_token)
+}
+
 /// The rules a line breaks.
 fn broken(line: &str) -> Vec<Rule> {
     let lower = line.to_lowercase();
@@ -176,6 +214,7 @@ fn broken(line: &str) -> Vec<Rule> {
         (Rule::Conversation, PHRASES.iter().any(|phrase| lower.contains(phrase))),
         (Rule::LedgerId, names_a_ledger_id(line)),
         (Rule::Role, names_a_role(line)),
+        (Rule::Secret, holds_a_secret(line)),
     ];
     checks.into_iter().filter(|(_, hit)| *hit).map(|(rule, _)| rule).collect()
 }
@@ -304,6 +343,11 @@ fn each_rule_catches_its_kind_of_line() {
         (join(&["fn ", "owner", "s_card()"]), Rule::Role),
         (join(&["let ", "dad", "Pick = 1;"]), Rule::Role),
         (join(&["the ", "MAINTAINER", "_NOTE"]), Rule::Role),
+        (join(&["-----BEGIN ", "PRIVATE KEY-----"]), Rule::Secret),
+        (join(&["key = \"-----BEGIN ENCRYPTED ", "PRIVATE KEY-----\\n"]), Rule::Secret),
+        (format!("token: {}{}", "ghp_", "a1B2".repeat(9)), Rule::Secret),
+        (format!("https://x:{}{}@host", "github_pat_", "a1B2_".repeat(9)), Rule::Secret),
+        (format!("\"{}{}\"", "AKIA", "A1B2".repeat(4)), Rule::Secret),
     ];
     for (line, rule) in cases {
         assert_eq!(broken(&line), [rule], "{line}");
@@ -363,6 +407,8 @@ fn neutral_lines_pass() {
         "a subtask-list and a doc comment, doc-comment",
         "the copyright holder",
         "let reason = json(person, ownership, 0x005DAD, soundtrack);",
+        "-----BEGIN PUBLIC KEY-----",
+        "a private key, ghp_ and a task-list-of-many-long-words",
     ];
     for line in lines {
         assert_eq!(broken(line), [], "{line}");

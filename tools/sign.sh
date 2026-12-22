@@ -6,6 +6,11 @@ key=$2
 public=${KGB_PUBLIC_KEY:-$(dirname "$0")/release.pub}
 package="$out/kgb.cia"
 rm -f "$out/version.txt.sig"
+case "$(realpath "$key")" in
+    "$(realpath "$(dirname "$0")/..")"/*)
+        echo "$key is inside the repository; keep the key outside it" >&2
+        exit 1 ;;
+esac
 sum=$({ sha256sum "$package" 2>/dev/null || shasum -a 256 "$package"; } | cut -d ' ' -f 1)
 if [ "$(cut -f 2 "$out/version.txt")" != "$sum" ]; then
     echo "$out/version.txt does not name $package" >&2

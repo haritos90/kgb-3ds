@@ -54,34 +54,54 @@ class Sign(unittest.TestCase):
         shutil.rmtree(SCRATCH, ignore_errors=True)
         os.makedirs(SCRATCH)
         self.addCleanup(shutil.rmtree, SCRATCH, True)
+        self.tools = os.path.join(SCRATCH, "repository", "tools")
+        os.makedirs(self.tools)
+        shutil.copy(SIGN, self.tools)
+        self.out = os.path.join(SCRATCH, "out")
+        os.makedirs(self.out)
         self.key = os.path.join(SCRATCH, "stand-in.pem")
         self.public = os.path.join(SCRATCH, "stand-in.pub")
         openssl("genpkey", "-algorithm", "ed25519", "-out", self.key)
         openssl("pkey", "-in", self.key, "-pubout", "-out", self.public)
         package = b"not a real package"
-        with open(os.path.join(SCRATCH, "kgb.cia"), "wb") as file:
+        with open(os.path.join(self.out, "kgb.cia"), "wb") as file:
             file.write(package)
         self.digest = hashlib.sha256(package).hexdigest()
 
     def sign(self, digest):
-        with open(os.path.join(SCRATCH, "version.txt"), "w", encoding="utf-8") as file:
+        with open(os.path.join(self.out, "version.txt"), "w", encoding="utf-8") as file:
             file.write(f"1.2.3\t{digest}\n")
         env = dict(os.environ, KGB_PUBLIC_KEY=self.public)
-        return subprocess.run(["sh", SIGN, SCRATCH, self.key], env=env, capture_output=True, check=False)
+        command = ["sh", os.path.join(self.tools, "sign.sh"), self.out, self.key]
+        return subprocess.run(command, env=env, capture_output=True, text=True, check=False)
 
     def signature(self):
-        return os.path.join(SCRATCH, "version.txt.sig")
+        return os.path.join(SCRATCH, "out", "version.txt.sig")
 
     def test_a_version_file_naming_the_package_is_signed(self):
         self.assertEqual(self.sign(self.digest).returncode, 0)
         args = ["pkeyutl", "-verify", "-pubin", "-inkey", self.public, "-rawin"]
-        found = openssl(*args, "-in", os.path.join(SCRATCH, "version.txt"), "-sigfile", self.signature())
+        found = openssl(*args, "-in", os.path.join(self.out, "version.txt"), "-sigfile", self.signature())
         self.assertEqual(found.returncode, 0)
 
     def test_a_version_file_naming_another_package_is_refused(self):
         self.assertEqual(self.sign(self.digest).returncode, 0)
         self.assertNotEqual(self.sign("0" * len(self.digest)).returncode, 0)
         self.assertFalse(os.path.exists(self.signature()))
+
+    def test_a_key_inside_the_repository_is_refused(self):
+        outside = self.key
+        for inside in ("stand-in.pem", "deep/er/stand-in.pem"):
+            path = os.path.join(SCRATCH, "repository", inside)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            shutil.copy(outside, path)
+            link = os.path.join(SCRATCH, f"link-{os.path.basename(os.path.dirname(path))}.pem")
+            os.symlink(os.path.abspath(path), link)
+            for self.key in (path, link):
+                found = self.sign(self.digest)
+                self.assertNotEqual(found.returncode, 0, self.key)
+                self.assertIn("inside the repository", found.stderr)
+                self.assertFalse(os.path.exists(self.signature()))
 
     def test_a_key_that_is_not_the_trusted_one_is_refused(self):
         self.public = PUBLIC
