@@ -172,6 +172,20 @@ fn a_file_made_and_later_deleted_is_scratch() {
     assert!(!plan(&[DELETE, DOWNLOAD]).is_scratch("/a.cia"));
     assert!(!plan(&[DELETE]).is_scratch("/a.cia"));
     assert!(!plan(&[DELETE, DOWNLOAD, DELETE]).is_scratch("/a.cia"));
+    // Made again, or moved in between.
+    assert!(!plan(&[DOWNLOAD, DELETE, DOWNLOAD]).is_scratch("/a.cia"));
+    assert!(!plan(&[DOWNLOAD, ("move", &["old", "/A.cia", "new", "/b.cia"]), DELETE]).is_scratch("/a.cia"));
+}
+
+#[test]
+fn a_step_that_may_be_passed_over_makes_nothing_scratch() {
+    let skip = ("skip", &["count", "1"][..]);
+    let ask = ("promptMessage", &["message", "Go on?", "count", "1"][..]);
+    for passing in [skip, ask] {
+        for steps in [[passing, DOWNLOAD, DELETE], [DOWNLOAD, passing, DELETE], [DOWNLOAD, DELETE, passing]] {
+            assert!(!plan(&steps).is_scratch("/a.cia"), "{steps:?}");
+        }
+    }
 }
 
 #[test]

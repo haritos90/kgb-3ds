@@ -71,7 +71,10 @@ fn a_removal_takes_what_was_placed_and_nothing_else() {
 fn start_up_files_stay_and_are_named() {
     let rig = rig("remove-start");
     let members: [(&str, &[u8]); 3] = [("boot.3dsx", b"1"), ("a.txt", b"2"), ("b.txt", b"3")];
-    install(&rig, "a.zip", &members);
+    rig.serve("/a.zip", &zip(&members));
+    let follow = rig.start(order("Sample", "a.zip", &[ARCHIVE, UNPACK, DELETE_ARCHIVE]));
+    assert_eq!(answer(&follow, true), Ask::Guarded(vec!["/boot.3dsx".into()]));
+    rig.end(&follow).unwrap();
     let removal = removal(&rig);
     assert_eq!((names(&removal.files), removal.left.clone()), (vec!["/a.txt", "/b.txt"], vec!["/boot.3dsx".into()]));
     rig.store.remove(&removal, Reach::Anywhere);

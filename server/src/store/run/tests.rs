@@ -12,6 +12,7 @@ use crate::platform::Space;
 use crate::state::Counter;
 use crate::store::follow::Phase;
 
+mod guarded;
 mod hostile;
 mod releases;
 

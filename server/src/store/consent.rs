@@ -1,0 +1,74 @@
+//! What a run was allowed, before it and by answers.
+
+use super::place;
+use super::script::Plan;
+use crate::failure::Result;
+use crate::paths;
+use crate::platform::Fs;
+use crate::pump;
+use crate::state::Transfer;
+
+/// What the person agreed to so far.
+pub struct Consent<'a> {
+    /// Start-up and system paths named before the run.
+    named: Vec<&'a str>,
+    /// Folders asked about, and whether they may go.
+    folders: Vec<(String, bool)>,
+}
+
+impl<'a> Consent<'a> {
+    pub fn new(plan: &'a Plan) -> Consent<'a> {
+        Consent { named: plan.guarded(), folders: Vec::new() }
+    }
+
+    /// Whether changing `path` needs a question; an extraction fills `into`.
+    pub fn is_unnamed(&self, into: Option<&str>, path: &str) -> bool {
+        let is_named = |path: &str| self.named.iter().any(|named| paths::is_same(named, path));
+        // A folder speaks only for what is extracted into it.
+        let is_covered = || {
+            into.is_some_and(|folder| is_named(folder) && paths::is_inside(folder, path))
+                && !place::is_named_alone(path)
+        };
+        place::is_guarded(path) && !is_named(path) && !is_covered()
+    }
+
+    /// Keeps the answer about `folders`.
+    pub fn answered(&mut self, folders: Vec<String>, may_go: bool) {
+        self.folders.extend(folders.into_iter().map(|folder| (folder, may_go)));
+    }
+
+    pub fn is_answered(&self, folder: &str) -> bool {
+        self.folders.iter().any(|(known, _)| paths::is_same(known, folder))
+    }
+
+    /// Whether `folder` may go; a Yes holds for one removal.
+    pub fn take(&mut self, folder: &str) -> bool {
+        let is_yes = |(known, may_go): &(String, bool)| *may_go && paths::is_same(known, folder);
+        self.folders.iter().position(is_yes).map(|at| self.folders.swap_remove(at)).is_some()
+    }
+
+    /// Forgets answers about folders whose contents `path` changes.
+    pub fn filled(&mut self, path: &str) {
+        let is_other = |folder: &str| !paths::is_inside(folder, path) && !paths::is_inside(path, folder);
+        self.folders.retain(|(folder, _)| !paths::is_same(folder, path) && is_other(folder));
+    }
+}
+
+/// Start-up files in `folder`, named as below each of `roots`.
+pub fn start_up_in(fs: &dyn Fs, transfer: &Transfer, folder: &str, roots: &[&str]) -> Result<Vec<String>> {
+    let (mut found, mut below) = (Vec::new(), vec![String::new()]);
+    while let Some(inner) = below.pop() {
+        pump::stop_if_cancelled(transfer)?;
+        fs.list(&format!("{folder}{inner}"), &mut |entry| {
+            let path = format!("{inner}/{}", entry.name);
+            let at = roots.iter().map(|root| format!("{root}{path}"));
+            found.extend(at.filter(|at| !entry.is_folder && place::is_named_alone(at)));
+            if entry.is_folder {
+                below.push(path);
+            }
+            true
+        })?;
+    }
+    found.sort_unstable();
+    Ok(found)
+}

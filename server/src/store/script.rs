@@ -219,17 +219,18 @@ impl Plan {
         self.steps.iter().skip(next).any(|step| deletes(step, path))
     }
 
-    /// Whether `path` is only ever made to be deleted.
+    /// Whether every step runs, whatever is answered.
+    fn is_straight(&self) -> bool {
+        !self.steps.iter().any(|step| matches!(step, Step::Ask { .. } | Step::Skip { .. }))
+    }
+
+    /// Whether `path` is made once, deleted once, and nothing else.
     pub fn is_scratch(&self, path: &str) -> bool {
-        for (at, step) in self.steps.iter().enumerate() {
-            if step.makes().is_some_and(|made| paths::is_same(made, path)) {
-                return self.is_deleted_after(at + 1, path);
-            }
-            if step.changes().iter().any(|changed| paths::is_same(changed, path)) {
-                return false;
-            }
-        }
-        false
+        let touches = |step: &&Step| step.changes().iter().any(|changed| paths::is_same(changed, path));
+        let mut touching = self.steps.iter().filter(touches);
+        let is_made = touching.next().is_some_and(|step| step.makes().is_some_and(|made| paths::is_same(made, path)));
+        let is_deleted = touching.next().is_some_and(|step| deletes(step, path));
+        is_made && is_deleted && touching.next().is_none() && self.is_straight()
     }
 
     /// Start-up and system paths it changes, named before it runs.

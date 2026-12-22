@@ -98,6 +98,7 @@ fn start_up_files_not_named_before_are_asked_about() {
     assert_eq!(answer(&follow, true), asked);
     assert_eq!((rig.end(&follow), rig.card().len()), (Ok(()), 3));
     // Named up front, no question comes.
+    rig.serve("/a.zip", &zip(&[("luma/sysmodules/0004013000004002.ips", b"1")]));
     let named = [ARCHIVE, extract(&["file", "/a.zip", "input", "^luma", "output", "/luma"]), DELETE_ARCHIVE];
     assert_eq!(rig.run(&named), Ok(()));
 }

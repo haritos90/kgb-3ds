@@ -6,6 +6,7 @@ use crate::card::dirs;
 use crate::card::{TITLE_DATA, former};
 use crate::failure::{Failure, Fault};
 use crate::paths;
+use crate::title_id;
 
 /// The longest path taken, in bytes.
 pub const MOST_PATH_BYTES: usize = 240;
@@ -29,6 +30,8 @@ const NAMED: [&str; 3] = [LUMA, "/gm9", "/private"];
 const PROGRAM: [&str; 2] = ["firm", "fir"];
 /// What the console starts first: no removal takes them.
 const START_FILES: [&str; 2] = ["/boot.firm", "/boot.3dsx"];
+/// Luma3DS's settings.
+const LUMA_CONFIG: &str = "/luma/config.ini";
 
 /// The refusal of `path`, which the detail names.
 fn refused(path: &str) -> Fault {
@@ -78,15 +81,24 @@ fn holds_closed(path: &str) -> bool {
     path == "/" || CLOSED.iter().any(|folder| paths::is_inside(path, folder))
 }
 
-/// Whether `path` is one title's patches or a plugin.
+/// Whether `path` is a plugin or patches an ordinary title.
 fn is_open_in_luma(path: &str) -> bool {
-    is_within(PLUGINS, path) || paths::is_inside(PATCHES, path)
+    let is_patch = || {
+        let title = path.split('/').nth(PATCHES.split('/').count()).and_then(title_id::parse);
+        paths::is_inside(PATCHES, path) && title.is_some_and(|title| !title_id::is_system(title))
+    };
+    is_within(PLUGINS, path) || is_patch()
+}
+
+/// Whether `path` is named by itself, never by its folder.
+pub fn is_named_alone(path: &str) -> bool {
+    paths::has_extension(paths::name(path), &PROGRAM)
+        || START_FILES.iter().chain([&LUMA_CONFIG]).any(|file| paths::is_same(file, path))
 }
 
 /// Whether changing `path` is named before the script runs.
 pub fn is_guarded(path: &str) -> bool {
-    paths::has_extension(paths::name(path), &PROGRAM)
-        || (NAMED.iter().any(|folder| is_within(folder, path)) && !is_open_in_luma(path))
+    is_named_alone(path) || (NAMED.iter().any(|folder| is_within(folder, path)) && !is_open_in_luma(path))
 }
 
 /// Whether the console starts from `path`: no removal takes it.

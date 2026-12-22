@@ -1,5 +1,6 @@
 //! The Store: its lists, and homebrew's details, scripts and removal.
 
+mod consent;
 pub mod details;
 mod fetch;
 pub mod follow;

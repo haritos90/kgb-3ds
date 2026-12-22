@@ -1,14 +1,16 @@
 //! A script's steps, run in the install queue's turn.
 
 use std::io;
+use std::iter::once;
 use std::sync::Arc;
 
+use super::consent::{Consent, start_up_in};
 use super::fetch::Web;
 use super::follow::{Ask, Ending, Follow};
 use super::ground::Ground;
 use super::note::{Installed, Notes, Placed};
 use super::pattern::Pattern;
-use super::place::{self, Output};
+use super::place::Output;
 use super::release;
 use super::scratch::{Found, Scratch};
 use super::script::{Plan, Step};
@@ -74,8 +76,7 @@ struct Work<'a, 't> {
     transfer: Arc<Transfer>,
     scratch: Scratch,
     placed: Placed,
-    /// Folders asked about, and whether they may go.
-    asked: Vec<(String, bool)>,
+    consent: Consent<'a>,
     /// Archives read, and members they gave.
     archives: usize,
     members: usize,
@@ -93,7 +94,7 @@ impl Errand for Run {
             transfer: transfer.clone(),
             scratch: Scratch::default(),
             placed: Placed::default(),
-            asked: Vec::new(),
+            consent: Consent::new(&order.plan),
             archives: 0,
             members: 0,
         };
@@ -136,7 +137,7 @@ impl Work<'_, '_> {
         }
         // A file whose delete was passed over is kept.
         let left = self.scratch.left();
-        self.land(&left)?;
+        self.land(None, &left, &[])?;
         if self.archives > 0 && self.members == 0 && self.placed.is_empty() {
             return Err(Failure::NothingExtracted.into());
         }
@@ -154,7 +155,7 @@ impl Work<'_, '_> {
             Step::Install { package } => self.install(package)?,
             Step::Delete { path } => self.delete(path)?,
             Step::Move { from, to } => self.rename(at, from, to)?,
-            Step::MakeFolder { path } => self.change(|ground, placed| ground.make_folders(path, placed))?,
+            Step::MakeFolder { path } => self.land(None, &[], std::slice::from_ref(path))?,
             Step::RemoveFolder { path } => self.remove_folder(at, path)?,
             Step::Ask { question, passes, name } => {
                 let ask = Ask::Store { text: question.clone(), name: name.clone() };
@@ -186,12 +187,26 @@ impl Work<'_, '_> {
         answer.ok_or_else(Fault::cancelled)
     }
 
-    /// Puts files of aside and path at their paths.
-    fn land(&mut self, files: &[(String, String)]) -> Result<()> {
-        if files.is_empty() {
+    /// Asks about changes no one named; a No ends it.
+    fn agree<'p>(&self, into: Option<&str>, paths: impl Iterator<Item = &'p String>) -> Result<()> {
+        let found: Vec<String> = paths.filter(|path| self.consent.is_unnamed(into, path)).cloned().collect();
+        if found.is_empty() || self.ask(Ask::Guarded(found))? { Ok(()) } else { Err(Fault::cancelled()) }
+    }
+
+    /// Makes folders, then puts files at their paths.
+    fn land(&mut self, into: Option<&str>, files: &[(String, String)], folders: &[String]) -> Result<()> {
+        if files.is_empty() && folders.is_empty() {
             return Ok(());
         }
-        self.change(|ground, placed| ground.land(files, placed))?;
+        let paths = || files.iter().map(|(_, to)| to).chain(folders);
+        self.agree(into, paths())?;
+        self.change(|ground, placed| {
+            folders.iter().try_for_each(|folder| ground.make_folders(folder, placed))?;
+            ground.land(files, placed)
+        })?;
+        for path in paths() {
+            self.consent.filled(path);
+        }
         for (_, path) in files {
             self.scratch.forget(self.turn.fs(), path);
         }
@@ -200,18 +215,24 @@ impl Work<'_, '_> {
 
     /// Settles the one file at `aside`; a failure drops it.
     fn settle_one(&mut self, at: usize, aside: &str, to: &str) -> Result<()> {
-        let landed = self.settle(at, vec![(aside.into(), to.into())]);
+        let landed = self.settle(at, None, vec![(aside.into(), to.into())], &[]);
         landed.inspect_err(|_| discard(self.turn.fs(), aside))
     }
 
     /// Keeps aside what a step after `at` deletes.
-    fn settle(&mut self, at: usize, files: Vec<(String, String)>) -> Result<()> {
+    fn settle(
+        &mut self,
+        at: usize,
+        into: Option<&str>,
+        files: Vec<(String, String)>,
+        folders: &[String],
+    ) -> Result<()> {
         let is_scratch = |(_, path): &(String, String)| self.order.plan.is_deleted_after(at + 1, path);
         let (scratch, kept): (Vec<_>, Vec<_>) = files.into_iter().partition(is_scratch);
         for (aside, path) in scratch {
             self.scratch.hold(self.turn.fs(), &path, aside);
         }
-        self.land(&kept)
+        self.land(into, &kept, folders)
     }
 
     fn download(&mut self, at: usize, link: &str, to: &str) -> Result<()> {
@@ -250,23 +271,7 @@ impl Work<'_, '_> {
         let files: Vec<(String, String)> =
             files.into_iter().filter_map(|member| Some((member.aside?, member.to))).collect();
         let folders: Vec<String> = folders.into_iter().map(|member| member.to).collect();
-        self.confirm_guarded(at, files.iter().map(|(_, to)| to).chain(&folders))?;
-        for folder in &folders {
-            self.change(|ground, placed| ground.make_folders(folder, placed))?;
-        }
-        self.settle(at, files)
-    }
-
-    /// Asks before files reach guarded paths not named up front.
-    fn confirm_guarded<'p>(&self, at: usize, paths: impl Iterator<Item = &'p String>) -> Result<()> {
-        let plan = &self.order.plan;
-        let named = plan.guarded();
-        let is_named =
-            |path: &str| named.iter().any(|named| paths::is_same(named, path) || paths::is_inside(named, path));
-        let is_new =
-            |path: &&String| place::is_guarded(path) && !is_named(path) && !plan.is_deleted_after(at + 1, path);
-        let found: Vec<String> = paths.filter(is_new).cloned().collect();
-        if found.is_empty() || self.ask(Ask::Guarded(found))? { Ok(()) } else { Err(Fault::cancelled()) }
+        self.settle(at, Some(members.to.start()), files, &folders)
     }
 
     fn install(&mut self, package: &str) -> Result<()> {
@@ -282,7 +287,15 @@ impl Work<'_, '_> {
             return Ok(());
         }
         let source = self.source(path)?;
+        self.agree(None, once(&source))?;
         self.change(|ground, placed| ground.delete_file(&source, placed))
+    }
+
+    /// What changing `folder` touches: itself, and start-up files inside.
+    fn touched(&self, folder: &str, roots: &[&str]) -> Result<Vec<String>> {
+        let fs = self.turn.fs();
+        let inside = if is_folder(fs, folder)? { start_up_in(fs, &self.transfer, folder, roots)? } else { Vec::new() };
+        Ok(roots.iter().map(|root| (*root).into()).chain(inside).collect())
     }
 
     fn rename(&mut self, at: usize, from: &str, to: &str) -> Result<()> {
@@ -291,7 +304,9 @@ impl Work<'_, '_> {
         if let Some(aside) = self.scratch.take(from) {
             return self.settle_one(at, &aside, to);
         }
+        self.agree(None, self.touched(from, &[from, to])?.iter())?;
         self.change(|ground, placed| ground.rename(from, to, placed))?;
+        self.consent.filled(to);
         self.scratch.forget(self.turn.fs(), to);
         Ok(())
     }
@@ -301,16 +316,16 @@ impl Work<'_, '_> {
         if !is_folder(self.turn.fs(), path)? {
             return Ok(());
         }
-        let known = self.asked.iter().find(|(folder, _)| paths::is_same(folder, path));
-        let may_go = if let Some((_, may_go)) = known {
-            *may_go
-        } else {
+        if !self.consent.is_answered(path) {
             let folders = self.folders_from(at)?;
             let may_go = self.ask(Ask::Remove(folders.clone()))?;
-            self.asked.extend(folders.into_iter().map(|folder| (folder, may_go)));
-            may_go
-        };
-        if may_go { self.change(|ground, placed| ground.delete(path, placed)) } else { Ok(()) }
+            self.consent.answered(folders, may_go);
+        }
+        if !self.consent.take(path) {
+            return Ok(());
+        }
+        self.agree(None, self.touched(path, &[path])?.iter())?;
+        self.change(|ground, placed| ground.delete(path, placed))
     }
 
     /// The folders step `at` and later ones remove, if there.

@@ -140,7 +140,14 @@ fn start_up_and_system_paths_are_named_but_allowed() {
         "/luma/payloads/a.firm",
         "/luma",
         "/luma/config.ini",
+        "/boot.3dsx",
+        "/Boot.3DSX",
         "/luma/titles",
+        "/luma/titles/a",
+        "/luma/titles/0004000000000100x/code.ips",
+        "/luma/titles/0004003000008F02/code.ips",
+        "/Luma/Titles/0004013000001602",
+        "/luma/titles/0004001000021000/romfs/a",
         "/luma/sysmodules/0004013000004202.ips",
         "/LUMA/Config.ini",
         "/luma/plugins/a.firm",
@@ -153,9 +160,11 @@ fn start_up_and_system_paths_are_named_but_allowed() {
         assert_eq!(file(path).as_deref(), Ok(path), "{path}");
     }
     let open = [
-        "/boot.3dsx",
+        "/3ds/boot.3dsx",
         "/luma/titles/0004000000000100/code.ips",
         "/luma/titles/0004000000000100",
+        "/LUMA/titles/0004000e00055d00/romfs/a",
+        "/luma/titles/00048004484E4741/code.ips",
         "/luma/plugins",
         "/luma/plugins/0004000000000100/a.3gx",
         "/luma2/a",
@@ -165,6 +174,16 @@ fn start_up_and_system_paths_are_named_but_allowed() {
     ];
     for path in open {
         assert!(!is_guarded(path), "{path}");
+    }
+}
+
+#[test]
+fn start_up_programs_and_settings_are_named_by_themselves() {
+    for path in ["/boot.firm", "/Boot.3dsx", "/a/b.firm", "/luma/payloads/a.FIRM", "/LUMA/Config.ini"] {
+        assert!(is_named_alone(path), "{path}");
+    }
+    for path in ["/luma", "/luma/payloads", "/luma/titles/0004003000008F02/code.ips", "/3ds/Sample/config.ini"] {
+        assert!(!is_named_alone(path), "{path}");
     }
 }
 
