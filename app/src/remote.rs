@@ -186,6 +186,8 @@ pub struct Console {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Joined {
     pub keys: Read,
+    /// The keys the console itself holds.
+    pub own: Buttons,
     pub source: Source,
     /// What the touch follower follows.
     pub finger: Finger,
@@ -237,6 +239,7 @@ impl Inputs {
         let (finger, is_finger_taken) = self.finger(console.finger, page.finger);
         Joined {
             keys: merge(console.keys, page.keys),
+            own: console.keys.held,
             source: if page.is_new() { Source::Page } else { Source::Console },
             finger,
             is_finger_taken,

@@ -8,6 +8,7 @@ use ui::model::{Key, Touch};
 use super::{Keys, LoneKeys};
 use crate::buttons::Buttons;
 use crate::period::PRESS_LIMIT;
+use crate::remote::Source;
 
 const NONE: Buttons = Buttons::empty();
 const XY: ScreenshotKeys = ScreenshotKeys::XAndY;
@@ -44,7 +45,7 @@ impl Lone {
     /// A frame as the loop reads it: shot, then filter.
     fn seen(&mut self, keys: ScreenshotKeys, (down, held, up): (Buttons, Buttons, Buttons)) -> Seen {
         let (mut down, mut repeat) = (down, down);
-        let is_shot = LoneKeys::take_shot(keys, &mut down, &mut repeat, held);
+        let is_shot = LoneKeys::take_shot(keys, &mut down, &mut repeat, (held, held)).is_some();
         self.keys.filter(&mut down, &mut repeat, held, up, self.now);
         Seen { acts: down, is_shot, lit: self.keys.held(held) }
     }
@@ -136,10 +137,11 @@ fn the_dpad_keeps_its_repeat_past_the_press_limit() {
 fn zl_and_zr_held_together_take_one_screenshot_when_chosen() {
     let (keys, both) = (ScreenshotKeys::ZlAndZr, Buttons::ZL | Buttons::ZR);
     let (mut down, mut repeat) = (Buttons::ZR, Buttons::ZR);
-    assert!(LoneKeys::take_shot(keys, &mut down, &mut repeat, both));
+    let shot = LoneKeys::take_shot(keys, &mut down, &mut repeat, (both, both));
+    assert_eq!(shot, Some(Source::Console));
     assert!(down.is_empty() && repeat.is_empty(), "neither key acts alone");
     let (mut down, mut repeat) = (NONE, NONE);
-    assert!(!LoneKeys::take_shot(keys, &mut down, &mut repeat, both), "still held: no second");
+    assert_eq!(LoneKeys::take_shot(keys, &mut down, &mut repeat, (both, both)), None, "still held: no second");
     // Chosen apart, X and Y are keys again.
     let mut lone = Lone::new();
     let xy = Buttons::X | Buttons::Y;

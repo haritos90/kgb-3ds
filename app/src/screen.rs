@@ -3,31 +3,25 @@
 use std::io;
 use std::time::Instant;
 
-use server::config::{Screenshots, Theme};
-use server::failure::{Failure, Fault};
-use server::paths;
-use server::platform::{Fs, Worker};
-use server::screenshot::{self, Part, Press, Progress};
-use server::state::{Note, State};
-use server::time;
-use server::toast::Toast;
-use ui::bmp;
+use server::config::Theme;
+use server::mirror::Withheld;
+use server::screenshot::Progress;
+use server::state::State;
 use ui::model::{Bottom, BottomScreen, Home, HomeControls, Serve, Tab, Tone, Top, TopScreen};
-use ui::palette::{MATTE, ThemePalette};
-use ui::picture::Picture;
+use ui::palette::ThemePalette;
 use ui::screens::{self, Cover};
 use ui::slide::{self, Rows, Run, Slide};
 use ui::{Canvas, Label};
 
-use crate::app::App;
 use crate::language;
 use crate::mirror::{Mirror, Seen};
-use crate::nav::Lane;
+use crate::nav::{Judged, Lane};
 use crate::period::NOTE_SHOWN;
+use crate::remote::Source;
 use crate::toast::{self, Raised, Shown};
 use crate::update::{self, Phase};
-use crate::whole::FsExt;
-use server::mirror::Withheld;
+
+mod shot;
 
 /// One of the two screens.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -85,48 +79,6 @@ fn boot(is_updated: bool) -> (TopScreen, BottomScreen) {
     (top, BottomScreen { tab: Tab::Home, body: Bottom::Home(controls), prompt: None, flow: None, held: None })
 }
 
-/// The toast of a finished screenshot.
-fn of_screenshot(saved: &io::Result<Vec<String>>) -> Shown {
-    let now = Instant::now();
-    match saved {
-        Ok(paths) => {
-            let toast = if paths.len() > 1 { Toast::ScreenshotsSaved } else { Toast::ScreenshotSaved };
-            Shown::raise(toast, &[paths.first().map_or("", |path| paths::parent(path))], now)
-        }
-        Err(error) => Shown::raise(Toast::ScreenshotNotSaved, &[&language::cause(&Fault::of_io(error))], now),
-    }
-}
-
-/// One screen alone as a picture.
-fn alone(canvas: &Canvas) -> Picture {
-    Picture::from_screens(canvas, &Canvas::new(canvas.w, 0), MATTE)
-}
-
-/// The pictures `layout` saves, as `screenshot::parts` orders them.
-fn pictures(layout: Screenshots, top: &Canvas, bottom: &Canvas) -> Vec<Picture> {
-    let picture = |part: &Part| match part {
-        Part::Both => Picture::from_screens(top, bottom, MATTE),
-        Part::Top => alone(top),
-        Part::Bottom => alone(bottom),
-    };
-    screenshot::parts(layout).iter().map(picture).collect()
-}
-
-/// Writes the pictures into `folder`; gives the paths.
-fn save(sd: &dyn Fs, folder: &str, layout: Screenshots, pictures: &[Picture]) -> io::Result<Vec<String>> {
-    sd.mkdirs(folder)?;
-    let stamp = time::file_stamp(time::now());
-    let path = |name: &str| paths::join(folder, name);
-    let names = screenshot::free_names(&stamp, layout, |name| sd.stat(&path(name)).is_ok())?;
-    let paths: Vec<String> = names.iter().map(|name| path(name)).collect();
-    for (path, picture) in paths.iter().zip(pictures) {
-        let mut file = sd.create(path, Some(bmp::file_bytes(picture)))?;
-        file.write(&bmp::encode(picture))?;
-        file.finish()?;
-    }
-    Ok(paths)
-}
-
 /// The old pictures, kept while a tab change slides.
 struct Sliding {
     slide: Slide,
@@ -164,6 +116,10 @@ pub struct Screens {
     withheld: Option<Withheld>,
     /// What hides the PIN the top canvas holds from them.
     cover: Option<Cover>,
+    /// The screens last drawn, judged for pictures too.
+    judged: Judged,
+    /// Whose picture waits for both canvases to be drawn.
+    asked: Option<Source>,
 }
 
 const _: () = assert!(size_of::<Screens>() <= 2048);
@@ -185,6 +141,8 @@ impl Default for Screens {
             is_unseen: false,
             withheld: None,
             cover: None,
+            judged: Judged::UNKNOWN,
+            asked: None,
         }
     }
 }
@@ -254,7 +212,7 @@ impl Screens {
         self.bottom.dim(share);
         present(glass, Side::Top, &self.top);
         present(glass, Side::Bottom, &self.bottom);
-        self.mirror.faded();
+        self.mirror.unshown();
         // The canvases no longer show their models.
         self.forget();
     }
@@ -316,9 +274,10 @@ impl Screens {
         self.withheld = withheld;
     }
 
-    /// Judges the screens next drawn, only while pages may watch.
-    pub fn judge(&mut self, state: &State, withheld: impl FnOnce() -> Withheld) {
-        self.withhold(state.keeps_pictures().then(withheld));
+    /// Judges the screens next drawn, for pages and for pictures.
+    pub fn judge(&mut self, state: &State, judged: Judged) {
+        self.judged = judged;
+        self.withhold(state.keeps_pictures().then_some(judged.withheld));
     }
 
     /// Bytes held for pages: the mirror's and the cover's.
@@ -380,26 +339,6 @@ impl Screens {
         self.shown_bottom.as_ref()
     }
 
-    /// Whether a held key lights either screen.
-    fn is_lit(&self) -> bool {
-        self.shown_top.as_ref().is_some_and(|top| top.held.is_some())
-            || self.shown_bottom.as_ref().is_some_and(|bottom| bottom.held.is_some())
-    }
-
-    /// Draws the screens again as last shown, with no light.
-    fn redraw(&mut self, glass: &impl Glass) {
-        if let Some(top) = self.shown_top.take() {
-            let top = TopScreen { held: None, ..top };
-            self.draw_top(glass, &top);
-            self.shown_top = Some(top);
-        }
-        if let Some(bottom) = self.shown_bottom.take() {
-            let bottom = BottomScreen { held: None, ..bottom };
-            self.draw_bottom(glass, &bottom);
-            self.shown_bottom = Some(bottom);
-        }
-    }
-
     /// Shows `label` over both screens for a moment.
     pub fn note(&mut self, label: Label) {
         self.note = Some(Shown::plain(label, NOTE_SHOWN, Instant::now()));
@@ -416,7 +355,7 @@ impl Screens {
     fn follow_note(&mut self, now: Instant) {
         if let Some(saved) = self.screenshot.take() {
             self.progress.finish();
-            self.note = Some(of_screenshot(&saved));
+            self.note = Some(shot::toast(&saved));
             return self.forget();
         }
         let mut changed = self.note.as_ref().is_some_and(|note| note.is_over(now));
@@ -431,40 +370,6 @@ impl Screens {
             }
         }
         if changed {
-            self.forget();
-        }
-    }
-
-    /// Saves both screens as drawn; the card is written meanwhile.
-    pub fn shoot(&mut self, glass: &impl Glass, app: &App) {
-        if self.progress.press(Instant::now()) == Press::Busy {
-            return;
-        }
-        // Notes and lights stay out of the picture.
-        if self.note.take().is_some() || self.is_lit() {
-            self.redraw(glass);
-        }
-        let (layout, folder) = {
-            let settings = app.state.settings();
-            (settings.screenshots, settings.screenshot_folder)
-        };
-        let pictures = pictures(layout, &self.top, &self.bottom);
-        let (sd, state) = (app.sd.clone(), app.state.clone());
-        let job = move || {
-            let began = Instant::now();
-            let paths = save(sd.as_ref(), folder.as_str(), layout, &pictures);
-            let took = began.elapsed();
-            match &paths {
-                Ok(paths) => state.log(Note::screenshot_saved(took, paths)),
-                Err(error) => state.log(Note::screenshot_not_saved(error)),
-            }
-            paths
-        };
-        if !self.screenshot.start_as(app, Worker::Screenshot, job) {
-            self.progress.finish();
-            let refused = Failure::NoThread.io(io::ErrorKind::Other);
-            app.state.log(Note::screenshot_not_saved(&refused));
-            self.note = Some(of_screenshot(&Err(refused)));
             self.forget();
         }
     }

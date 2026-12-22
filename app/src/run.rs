@@ -56,7 +56,7 @@ fn opened<T, E: fmt::Debug>(outcome: Result<T, E>, service: Label) -> T {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Combo {
     /// The screenshot keys came to be held together.
-    Screenshot,
+    Screenshot(Source),
     /// L and R together, as the lights admit them.
     Search,
 }
@@ -306,6 +306,7 @@ impl Loop {
             }
             Drawing::Unseen | Drawing::Nothing => {}
         }
+        self.screens.save_shot(&self.app);
         self.screens.publish(&self.app.state, self.seen(), now, false);
         // Dark and idle: fewer wakeups, and a New 3DS slows.
         let is_full = self.is_lit() || self.app.state.transfer_count() > 0 || self.app.plat.io().is_full_speed;
@@ -347,7 +348,8 @@ impl Loop {
         self.take_lid_keys(&mut console, now);
         let joined = self.inputs.join(console, &self.app.state, now, self.nav.takes_presses());
         let Read { mut down, up, mut repeat, held } = joined.keys;
-        let shot = LoneKeys::take_shot(settings.screenshot_keys.on(self.plat.is_new_3ds), &mut down, &mut repeat, held);
+        let shot_keys = settings.screenshot_keys.on(self.plat.is_new_3ds);
+        let shot = LoneKeys::take_shot(shot_keys, &mut down, &mut repeat, (held, joined.own));
         if !(down - Buttons::TOUCH).is_empty() {
             self.press.stop();
         }
@@ -360,7 +362,7 @@ impl Loop {
         };
         // Shoulders reach past a closed lid; read it again.
         let is_chord = is_chord && self.admits_chord(now);
-        let combo = if shot { Some(Combo::Screenshot) } else { is_chord.then_some(Combo::Search) };
+        let combo = shot.map(Combo::Screenshot).or(is_chord.then_some(Combo::Search));
         if joined.is_finger_taken {
             self.press = Press::default();
         }
@@ -416,8 +418,8 @@ impl Loop {
             self.lone.forget();
             return Acted::Nothing;
         }
-        if pressed.combo == Some(Combo::Screenshot) && self.is_lit() {
-            self.screens.shoot(&self.graphics, &self.app);
+        if let Some(Combo::Screenshot(by)) = pressed.combo.filter(|_| self.is_lit()) {
+            self.screens.shoot(by);
         }
         // Page presses act on dark screens, which stay dark.
         let is_acting = self.is_lit() || is_page || self.inputs.holds();
@@ -449,7 +451,7 @@ impl Loop {
                 self.nav.typed(&self.app, text);
                 self.screens.forget();
             }
-            Flow::Screenshot => self.screens.shoot(&self.graphics, &self.app),
+            Flow::Screenshot => self.screens.shoot(pressed.joined.source),
             Flow::Note(label) => self.screens.note(label),
             Flow::Stay => {}
             Flow::Still => return Acted::Nothing,
@@ -490,7 +492,7 @@ impl Loop {
             self.screens.raise(&raised);
         }
         self.screens.set_unseen(!self.is_lit());
-        self.screens.judge(&self.app.state, || self.nav.withheld(&top, &bottom));
+        self.screens.judge(&self.app.state, self.nav.judged(&top, &bottom));
         self.screens.show(&self.graphics, top, bottom);
     }
 }

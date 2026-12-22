@@ -9,7 +9,7 @@ use std::time::Duration;
 use server::config::Settings;
 use server::mirror::{self, ConsoleOnly, Header, Readout, Target, Withheld, decode};
 use server::period::{BUSY_PICTURE_PACE, PICTURE_PACE, WATCHER_SILENCE};
-use server::state::{Ask, Job, JobEnd, Kind, Reach, Subject, Watch};
+use server::state::{Ask, Job, JobEnd, Kind, Note, Reach, Subject, Watch};
 use ui::model::Key;
 use ui::slide::Slide;
 
@@ -383,7 +383,7 @@ fn a_page_hears_a_transfer_start_and_end_with_nothing_redrawn() {
 /// Draws as the app does: judged while pages may watch.
 fn draw(screens: &mut Screens, bench: &mut Bench, glass: &Recorder) {
     let (top, bottom) = bench.screens();
-    screens.judge(&bench.app.state.clone(), || bench.nav.withheld(&top, &bottom));
+    screens.judge(&bench.app.state, bench.nav.judged(&top, &bottom));
     screens.show(glass, top, bottom);
 }
 

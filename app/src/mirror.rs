@@ -147,8 +147,8 @@ impl Mirror {
         }
     }
 
-    /// The canvases were darkened: no picture until drawn again.
-    pub fn faded(&mut self) {
+    /// No canvas shows its screen: no picture until drawn again.
+    pub fn unshown(&mut self) {
         self.drawn = [false; 2];
         self.pictured = [false; 2];
     }

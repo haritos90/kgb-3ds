@@ -233,6 +233,11 @@ impl Canvas {
         &self.pixels
     }
 
+    /// Every pixel, to paint a cover over.
+    pub(crate) fn pixels_mut(&mut self) -> &mut [u16] {
+        &mut self.pixels
+    }
+
     /// Fills where drawing lands: the whole canvas unless clipped.
     pub fn clear(&mut self, color: u32) {
         let Bounds { left, top, right, bottom } = self.bounds;

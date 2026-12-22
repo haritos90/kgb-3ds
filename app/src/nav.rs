@@ -63,6 +63,7 @@ pub use self::pace::retry_refused;
 pub use self::refusals::Refusals;
 pub use self::titles::NotedJumps;
 use self::when_done::Plan;
+pub use self::withheld::{Judged, starred};
 use crate::app::App;
 use crate::meter::Meter;
 use crate::platform::{PadReading, UpdateStage};

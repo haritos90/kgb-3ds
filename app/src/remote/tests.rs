@@ -4,11 +4,12 @@ use std::fmt::Write as _;
 use std::sync::Arc;
 use std::time::Duration;
 
-use server::config::Settings;
+use server::config::{ScreenshotKeys, Settings};
 use server::period::{PRESS_SILENCE, REPLAY_MOST};
 use server::state::{Ask, STICK_REACH, TOUCH_HEIGHT, TOUCH_WIDTH, Watch};
 
 use super::*;
+use crate::nav::LoneKeys;
 
 const MS: Duration = Duration::from_millis(1);
 const NONE: Buttons = Buttons::empty();
@@ -220,4 +221,27 @@ fn any_page_presses_leave_nothing_held_a_second_after_the_last_and_lose_no_conso
         let ended = inputs.join(STILL, &state, now, false);
         assert!(!inputs.holds() && ended.keys.held.is_empty() && ended.finger == Finger::Up, "seed {seed}");
     }
+}
+
+#[test]
+fn a_shot_is_the_consoles_only_while_it_holds_both_keys_itself() {
+    let both = Buttons::X | Buttons::Y;
+    let shot = |joined: Joined| {
+        let Read { mut down, mut repeat, held, .. } = joined.keys;
+        LoneKeys::take_shot(ScreenshotKeys::XAndY, &mut down, &mut repeat, (held, joined.own))
+    };
+    let (state, now) = (watched(), Instant::now());
+    let mut inputs = Inputs::default();
+    assert_eq!(shot(inputs.join(console(both, NONE), &state, now, false)), Some(Source::Console));
+    state.press(1, "1 d X 0", now).unwrap();
+    assert_eq!(shot(inputs.join(STILL, &state, now, false)), None, "one key alone");
+    // The page still holds X while the console presses.
+    assert_eq!(shot(inputs.join(console(Buttons::Y, NONE), &state, now, false)), Some(Source::Page));
+    assert_eq!(shot(inputs.join(console(Buttons::Y, Buttons::X), &state, now, false)), Some(Source::Console));
+    state.press(1, "2 d Y 0", now).unwrap();
+    assert_eq!(shot(inputs.join(STILL, &state, now, false)), Some(Source::Page));
+    state.press(1, "3 u Y 0\n4 d Y 0", now).unwrap();
+    let held = inputs.join(console(NONE, Buttons::X), &state, now, false);
+    assert_eq!(shot(held), None, "Y let go");
+    assert_eq!(shot(inputs.join(console(NONE, Buttons::X), &state, now, false)), Some(Source::Page), "Y again");
 }

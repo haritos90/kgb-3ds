@@ -146,6 +146,12 @@ impl Cover {
         self.patches.iter().for_each(|patch| patch.paint_column(x, column));
     }
 
+    /// Draws itself over `canvas`, the screen it was made from.
+    pub fn draw(&self, canvas: &mut Canvas) {
+        let h = canvas.h as usize;
+        self.paint(canvas.pixels_mut(), h);
+    }
+
     /// Draws itself over `pixels`, a screen `h` pixels high.
     pub fn paint(&self, pixels: &mut [u16], h: usize) {
         pixels.chunks_exact_mut(h).enumerate().for_each(|(x, column)| self.paint_column(x, column));

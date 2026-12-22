@@ -10,6 +10,8 @@ use super::files::places::Places;
 use super::{Ask, Nav};
 use crate::language;
 
+pub mod starred;
+
 /// Rows showing a secret; a menu listing one is withheld.
 const SECRET_ROWS: [Label; 1] = [Label::SettingNewNandPin];
 /// Settings whose cards show a secret.
@@ -20,6 +22,20 @@ const SECRET_CARDS: [Label; 2] = [Label::SettingNewNandPin, Label::SettingNewApp
 enum Verdict {
     Sent,
     Withheld,
+}
+
+/// What two drawn screens may give away.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Judged {
+    /// The screens kept from watching pages.
+    pub withheld: Withheld,
+    /// Their open text may hold a PIN: pictures star digits.
+    pub reads_pin: bool,
+}
+
+impl Judged {
+    /// Before any judging: everything is kept back.
+    pub const UNKNOWN: Judged = Judged { withheld: Withheld { top: true, bottom: true }, reads_pin: true };
 }
 
 fn is_named(secrets: &[Label], name: &str) -> bool {
@@ -109,20 +125,35 @@ fn bottom_verdict(bottom: &Bottom) -> Verdict {
     }
 }
 
+/// Whether a file being read may be the settings file.
+fn reads_settings(places: &Places) -> bool {
+    places.read.iter().any(|path| is_settings(path) || is_undo(path))
+}
+
 /// Whether Files shows NAND or undo space, or reads settings.
 fn files_secret(places: &Places) -> bool {
     let is_hidden = |path: &str| is_on_nand(path) || is_undo(path);
-    let is_read = places.read.iter().any(|path| is_settings(path) || is_undo(path));
     let is_picked = places.picked.iter().any(|name| is_undo(&paths::join(places.dir, name)));
-    is_read || is_picked || is_hidden(places.dir) || places.next.is_some_and(is_hidden)
+    reads_settings(places) || is_picked || is_hidden(places.dir) || places.next.is_some_and(is_hidden)
 }
 
 impl Nav {
+    /// What `top` and `bottom` may give away.
+    pub fn judged(&self, top: &TopScreen, bottom: &BottomScreen) -> Judged {
+        let is_file = self.tab == Tab::Files && reads_settings(&self.files.places());
+        Judged { withheld: self.withheld(top, bottom), reads_pin: is_file || self.reads_secret_log() }
+    }
+
+    /// Whether the log's reader holds a console-only line.
+    fn reads_secret_log(&self) -> bool {
+        self.tab == Tab::System && self.system.hides_log_reader()
+    }
+
     /// The screens of `top` and `bottom` kept from watching pages.
     pub fn withheld(&self, top: &TopScreen, bottom: &BottomScreen) -> Withheld {
         let files = self.tab == Tab::Files && files_secret(&self.files.places());
         let ids = matches!(top.body, Top::Facts(_)) && self.system.shows_ids();
-        let log_reader = self.tab == Tab::System && self.system.hides_log_reader();
+        let log_reader = self.reads_secret_log();
         Withheld {
             top: files || ids || log_reader || top_verdict(&top.body) == Verdict::Withheld,
             bottom: files || log_reader || bottom_verdict(&bottom.body) == Verdict::Withheld,

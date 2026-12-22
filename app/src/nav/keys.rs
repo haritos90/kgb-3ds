@@ -343,14 +343,20 @@ impl LoneKeys {
         })
     }
 
-    /// Removes ZL and ZR; true as `keys` become held.
-    pub fn take_shot(keys: ScreenshotKeys, down: &mut Buttons, repeat: &mut Buttons, held: Buttons) -> bool {
+    /// Removes ZL and ZR; whose shot, as `keys` become held.
+    pub fn take_shot(
+        keys: ScreenshotKeys,
+        down: &mut Buttons,
+        repeat: &mut Buttons,
+        (held, own): (Buttons, Buttons),
+    ) -> Option<Source> {
         let keys = shot_buttons(keys);
         // X and Y stay: each held spoils the other's release.
         let is_shot = held.contains(keys) && down.intersects(keys);
         down.remove(SHOULDERS);
         repeat.remove(SHOULDERS);
-        is_shot
+        // A page's key makes the shot a page's.
+        is_shot.then(|| if own.contains(keys) { Source::Console } else { Source::Page })
     }
 
     /// Drops presses that only woke the screens.
