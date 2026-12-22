@@ -35,51 +35,58 @@ pub struct Picker {
     pub samples: Vec<Option<String>>,
 }
 
+/// A value as an edit found it, and as edited.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Edit<T> {
+    pub opened: T,
+    pub edited: T,
+}
+
 /// Changes kept aside until applied or thrown away.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Draft<T> {
-    edited: Option<T>,
+    edit: Option<Edit<T>>,
 }
 
 impl<T> Default for Draft<T> {
     fn default() -> Draft<T> {
-        Draft { edited: None }
+        Draft { edit: None }
     }
 }
 
 impl<T: Copy + PartialEq> Draft<T> {
     /// Starts over from `saved`.
     pub fn begin(&mut self, saved: T) {
-        self.edited = Some(saved);
+        self.edit = Some(Edit { opened: saved, edited: saved });
     }
 
     /// The value to change, from `saved` when none began.
     pub fn edit(&mut self, saved: T) -> &mut T {
-        self.edited.get_or_insert(saved)
+        &mut self.edit.get_or_insert(Edit { opened: saved, edited: saved }).edited
     }
 
     /// The edited value, while there is one.
     pub fn edited(&self) -> Option<&T> {
-        self.edited.as_ref()
+        self.edit.as_ref().map(|edit| &edit.edited)
     }
 
     /// The value as edited so far.
     pub fn shown<'a>(&'a self, saved: &'a T) -> &'a T {
-        self.edited.as_ref().unwrap_or(saved)
+        self.edited().unwrap_or(saved)
     }
 
-    /// Whether applying would change `saved`.
-    pub fn has_changes(&self, saved: &T) -> bool {
-        self.edited.as_ref().is_some_and(|edited| edited != saved)
+    /// Whether anything differs from what the edit found.
+    pub fn has_changes(&self) -> bool {
+        self.edit.as_ref().is_some_and(|edit| edit.edited != edit.opened)
     }
 
-    /// The edits to apply; the draft ends.
-    pub fn take(&mut self) -> Option<T> {
-        self.edited.take()
+    /// The edits to apply, if any; the draft ends.
+    pub fn take(&mut self) -> Option<Edit<T>> {
+        self.edit.take().filter(|edit| edit.edited != edit.opened)
     }
 
     /// Throws the edits away.
     pub fn discard(&mut self) {
-        self.edited = None;
+        self.edit = None;
     }
 }

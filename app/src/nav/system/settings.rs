@@ -186,7 +186,7 @@ impl State {
             return Effect::ApplySettings;
         }
         let saved = saved(frame);
-        if keys.is_pressed(Key::X) && self.edited.has_changes(&saved) {
+        if keys.is_pressed(Key::X) && self.edited.has_changes() {
             self.cancel_shrink();
             self.edited.discard();
             self.page = Page::Menu;
@@ -381,7 +381,7 @@ impl State {
             rows,
             shift: self.setting.shift(total, MENU_WINDOW),
             actions: Vec::new(),
-            header: self.edited.has_changes(&saved).then_some(undo),
+            header: self.edited.has_changes().then_some(undo),
             picker,
         })
     }

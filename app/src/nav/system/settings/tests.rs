@@ -1,7 +1,7 @@
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
-use server::config::{APP_PASSWORD_LETTERS, Pin, Settings};
+use server::config::{APP_PASSWORD_LETTERS, Pin, Settings, WebTheme};
 use server::lock::LockExt;
 use ui::model::{Key, Tab, Touch};
 
@@ -193,4 +193,22 @@ fn applying_new_nand_pin_logs_console_only_and_undo_logs_nothing() {
             .collect()
     });
     assert_eq!(logged, vec![("Info: NAND PIN: 642 088".into(), true)]);
+}
+
+#[test]
+fn leaving_the_page_keeps_what_changed_elsewhere_meanwhile() {
+    let dark = WebTheme::Theme(ui::palette::Theme::Dark);
+    let mut bench = settings_page("settings-meanwhile", &answered());
+    bench.app.state.change_settings(|settings| settings.web_theme = dark);
+    bench.press(Key::B);
+    assert_eq!(bench.app.state.settings().web_theme, dark, "nothing was edited here");
+    // An edited row goes in beside it.
+    bench.press(Key::A);
+    let was_debug = bench.app.state.settings().is_debug;
+    go_to(&mut bench, Label::SettingDebugOptions);
+    bench.press(Key::A);
+    bench.app.state.change_settings(|settings| settings.web_theme = WebTheme::default());
+    bench.press(Key::B);
+    let kept = bench.app.state.settings();
+    assert_eq!((kept.web_theme, kept.is_debug), (WebTheme::default(), !was_debug));
 }

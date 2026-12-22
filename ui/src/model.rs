@@ -59,7 +59,7 @@ pub use scan::{Corner, ScanCard, Viewfinder};
 pub(crate) use scroll::{Glide, Trail};
 pub use scroll::{Place, Window, wrap};
 pub use search::{SEARCH_CHARS, Search};
-pub use settings::{Draft, Picker, SettingHelp};
+pub use settings::{Draft, Edit, Picker, SettingHelp};
 pub use setup::{SetupAnswer, SetupAnswers, SetupQuestion};
 pub use store::{
     Found, GameDetail, Standing, StoreCheck, StoreDetail, StoreFilter, StoreItem, StoreList, StorePanel, StoreRow,

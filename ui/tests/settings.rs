@@ -154,17 +154,21 @@ fn cancel_shows_with_edits_and_answers_x() {
 fn a_draft_applies_or_throws_away_its_edits() {
     let saved = 4;
     let mut draft = Draft::default();
-    assert!(!draft.has_changes(&saved) && draft.edited().is_none());
+    assert!(!draft.has_changes() && draft.edited().is_none());
     draft.begin(saved);
-    assert!(!draft.has_changes(&saved));
+    assert!(!draft.has_changes());
     *draft.edit(saved) = 7;
-    assert_eq!((draft.has_changes(&saved), *draft.shown(&saved)), (true, 7));
+    assert_eq!((draft.has_changes(), *draft.shown(&saved)), (true, 7));
     // Cancel: nothing left to save; the saved value shows.
     draft.discard();
-    assert_eq!((draft.take(), *draft.shown(&saved), draft.has_changes(&saved)), (None, 4, false));
+    assert_eq!((draft.take(), *draft.shown(&saved), draft.has_changes()), (None, 4, false));
     // Apply hands the edits over once.
     *draft.edit(saved) = 9;
-    assert_eq!((draft.take(), draft.take()), (Some(9), None));
+    let edit = Edit { opened: saved, edited: 9 };
+    assert_eq!((draft.take(), draft.take()), (Some(edit), None));
+    // Opened and left alone, it has nothing to apply.
+    draft.begin(saved);
+    assert_eq!(draft.take(), None);
 }
 
 #[test]

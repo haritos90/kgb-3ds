@@ -264,7 +264,7 @@ impl Nav {
 
     /// Applies edited settings at once, as the app closes.
     pub fn apply(&mut self, app: &mut App) {
-        if let Some(settings) = self.system.take_edited() {
+        if let Some(settings) = self.system.take_edited(app) {
             app.apply(&settings);
         }
         self.music.snapshot_resume(app);
@@ -367,7 +367,7 @@ impl Nav {
             Effect::Type(input) => return Flow::Type(input),
             Effect::ToggleServer => app.toggle(),
             Effect::ApplySettings => {
-                let edited = self.system.take_edited();
+                let edited = self.system.take_edited(app);
                 self.apply_edited(app, edited.as_ref());
                 self.keep_views(app);
             }

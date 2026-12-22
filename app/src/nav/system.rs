@@ -2,6 +2,7 @@
 
 mod clocks;
 mod debug;
+mod draft;
 mod folder;
 mod log;
 mod log_reader;
@@ -107,7 +108,7 @@ impl State {
 
     /// Hands over unapplied settings; the page stays, its lists close.
     pub fn leave(&mut self, app: &App) -> Option<Settings> {
-        let edited = if self.page == Page::Settings { self.edited.take() } else { None };
+        let edited = if self.page == Page::Settings { self.take_edited(app) } else { None };
         self.pick = None;
         self.cancel_shrink();
         self.updates.close_pick();
@@ -138,9 +139,10 @@ impl State {
         self.shrink_lane.take();
     }
 
-    /// Settings edited and still unapplied.
-    pub fn take_edited(&mut self) -> Option<Settings> {
-        self.edited.take()
+    /// The settings of now with the page's edits; none unedited.
+    pub fn take_edited(&mut self, app: &App) -> Option<Settings> {
+        let edit = self.edited.take()?;
+        Some(draft::applied(&edit, &app.wanted(&app.state.settings())))
     }
 
     /// The theme being edited, shown before it is applied.
