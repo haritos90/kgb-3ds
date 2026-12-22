@@ -113,9 +113,8 @@ pub struct State {
     /// Removes what an uninstall sheet ticked; failures are logged.
     removal: Lane<std::io::Result<()>>,
     /// Reads `.3dsx` side files off-thread before uninstalling.
-    sheet_lane: Lane<(u32, String, Ask)>,
-    /// Counts sheet exits and row moves to drop stale prompts.
-    sheet_turn: u32,
+    sheet_lane: Lane<Ask>,
+    wanted_sheet: Option<uninstall::Wanted>,
     exporting: Exporting,
     page: Page,
     search: search::Narrowed,
@@ -154,7 +153,7 @@ impl State {
             backups: Backups::default(),
             removal: Lane::default(),
             sheet_lane: Lane::default(),
-            sheet_turn: 0,
+            wanted_sheet: None,
             exporting: Exporting::default(),
             page: Page::Panel,
             search: search::Narrowed::default(),
@@ -292,10 +291,9 @@ impl State {
         }
     }
 
-    /// Invalidates any in-flight `.3dsx` uninstall sheet read.
+    /// Forgets the program whose question is still to open.
     pub fn cancel_sheet(&mut self) {
-        self.sheet_turn = self.sheet_turn.wrapping_add(1);
-        self.sheet_lane.take();
+        self.wanted_sheet = None;
     }
 
     fn current_row(&self) -> Option<&Row> {
@@ -482,9 +480,6 @@ impl State {
         if is_reading {
             self.fit_properties(frame);
         }
-        let (turn, path, ask) = self.sheet_lane.take()?;
-        let is_current =
-            turn == self.sheet_turn && self.page == Page::Panel && self.current_path() == Some(path.as_str());
-        is_current.then_some(ask)
+        self.next_sheet(frame.app)
     }
 }

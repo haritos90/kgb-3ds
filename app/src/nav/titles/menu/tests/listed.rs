@@ -1,6 +1,9 @@
 //! A program's Delete takes the files its app lists.
 
+use std::sync::atomic::Ordering;
+
 use server::config::UndoSpace;
+use server::lock::LockExt;
 use server::state::{JobEnd, Kind, Subject};
 use server::storage::{RELEASES_FILE, STORE_FILE};
 use ui::lang::Label;
@@ -10,7 +13,7 @@ use ui::screens::SHEET_LINE_ROWS;
 use super::{choose_delete, ended, on_card, reading};
 use crate::language;
 use crate::nav::tests::{confirm, prompt, words};
-use crate::nav::titles::launch::tests::program;
+use crate::nav::titles::launch::tests::{pick, program};
 use crate::tests::{Bench, row, table_of};
 
 const TOOL: &str = "/3ds/Tool/Tool.3dsx";
@@ -261,4 +264,42 @@ fn a_program_the_table_does_not_know_or_that_has_a_copy_goes_alone() {
         files[0] = table(&[OWN, "/tool.nds"]);
         files.push(("/3ds/Copy/Tool.3dsx", program()));
     }
+}
+
+/// Draws until a question opens; one must be coming.
+fn opened(bench: &mut Bench) -> Prompt {
+    while bench.nav.ask.is_none() {
+        assert!(!bench.nav.titles.sheet_lane.is_free(), "no question opens");
+        bench.screens();
+        std::thread::yield_now();
+    }
+    prompt(bench)
+}
+
+#[test]
+fn delete_chosen_again_while_its_question_is_made_opens_it() {
+    let mut bench = on_tool("listed-twice", &["/tool.nds"], &["/tool.nds"]);
+    bench.fake.lanes_apart.store(true, Ordering::Relaxed);
+    let pause = bench.fake.lane_pause.clone();
+    let held = pause.locked();
+    choose_delete(&mut bench);
+    choose_delete(&mut bench);
+    assert!(bench.screens().1.prompt.is_none());
+    drop(held);
+    assert_eq!(lines(&opened(&mut bench)), [TOOL, "/tool.nds"]);
+}
+
+#[test]
+fn the_question_names_the_program_delete_was_chosen_on_last() {
+    let others = [(TOOL, program()), ("/3ds/Other.3dsx", program())];
+    let mut bench = on_card("listed-last", &others, "Tool.3dsx");
+    bench.fake.lanes_apart.store(true, Ordering::Relaxed);
+    let pause = bench.fake.lane_pause.clone();
+    let held = pause.locked();
+    choose_delete(&mut bench);
+    pick(&mut bench, "Other.3dsx");
+    choose_delete(&mut bench);
+    assert!(bench.screens().1.prompt.is_none());
+    drop(held);
+    assert_eq!(opened(&mut bench).name, "Other.3dsx");
 }

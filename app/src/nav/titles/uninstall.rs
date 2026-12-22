@@ -20,7 +20,7 @@ use ui::Label;
 use ui::model::{Choice, Command, Fact, Icon, Key, Line, Prompt, Tone};
 use ui::screens::{leaving, staying};
 
-use super::{State, own_id};
+use super::{Page, State, own_id};
 use crate::app::App;
 use crate::language;
 use crate::nav::files::kinds;
@@ -98,6 +98,13 @@ pub struct Sheet {
     pub icons: usize,
     /// Where an icon's lost game was; asks about the icon.
     pub expected: Option<String>,
+}
+
+/// The program last asked about, until its question opens.
+pub(super) struct Wanted {
+    path: String,
+    /// The lane reads for it, not for an earlier one.
+    is_started: bool,
 }
 
 /// Such as "DLC · 12 of 14".
@@ -373,39 +380,58 @@ impl State {
             Some(Row::Title { family, .. }) => Sheet::new(family, own_id(app), icon, self.mods.kept(family.id, app)),
             Some(Row::Rom { rom, icons }) => Some(Sheet::of_rom(rom, icon, icons.len())),
             Some(Row::File { file, .. }) => {
-                let file = file.clone();
-                let releases = &self.cached.table.releases.releases;
-                let programs = self.shown.iter().filter_map(Row::file).chain(&self.hidden);
-                let listed_by = app_of(releases, &file, programs).cloned();
-                self.cancel_sheet();
-                let turn = self.sheet_turn;
-                if self.sheet_lane.is_free() {
-                    let (sd, plat, state) = (app.sd.clone(), app.plat.clone(), app.state.clone());
-                    let job = move || {
-                        let path = file.path.clone();
-                        let taken = Taken::read(sd.as_ref(), plat.as_ref(), &state, &path, listed_by.as_ref());
-                        let paths: Vec<String> = taken.listed.iter().map(|file| file.path.clone()).collect();
-                        let icons = plat.with_titles_now(|titles| forwarder::starters(titles, &paths).count());
-                        // The app's name stands for all its files.
-                        let named = listed_by.filter(|_| !taken.listed.is_empty());
-                        let sheet = Sheet::of_program(&file, taken, icon, &state);
-                        let name = named.map_or(sheet.name, |app| app.name);
-                        (turn, path, Ask::Uninstall(Sheet { name, icons: icons.unwrap_or(0), ..sheet }))
-                    };
-                    if !self.sheet_lane.start(app, job) {
-                        app.refusals.because(Toast::NotStarted, Failure::NoThread);
-                    }
+                let path = file.path.clone();
+                // Asked again, the running reading keeps its turn.
+                let is_read = |wanted: &Wanted| wanted.is_started && wanted.path == path && !self.sheet_lane.is_free();
+                if !self.wanted_sheet.as_ref().is_some_and(is_read) {
+                    self.wanted_sheet = Some(Wanted { path, is_started: false });
                 }
-                let ask = self
-                    .sheet_lane
-                    .take()
-                    .filter(|(done, path, _)| *done == turn && self.current_path() == Some(path.as_str()))
-                    .map(|(_, _, ask)| ask);
-                return ask.map_or(Effect::None, Effect::Ask);
+                return self.next_sheet(app).map_or(Effect::None, Effect::Ask);
             }
             _ => None,
         };
         sheet.map_or(Effect::None, |sheet| Effect::Ask(Ask::Uninstall(sheet)))
+    }
+
+    /// The wanted program's question; an outdated reading ends first.
+    pub(super) fn next_sheet(&mut self, app: &App) -> Option<Ask> {
+        let mut done = self.sheet_lane.take();
+        if !self.wanted_sheet.as_ref()?.is_started {
+            if !self.sheet_lane.is_free() || !self.read_sheet(app) {
+                return None;
+            }
+            done = self.sheet_lane.take();
+        }
+        let ask = done?;
+        let wanted = self.wanted_sheet.take()?;
+        (self.page == Page::Panel && self.current_path() == Some(wanted.path.as_str())).then_some(ask)
+    }
+
+    /// Reads what the wanted program takes along; false when refused.
+    fn read_sheet(&mut self, app: &App) -> bool {
+        let Some(Row::File { file, .. }) = self.current_row() else { return false };
+        let (file, icon) = (file.clone(), self.card_icon(self.current_look()));
+        let releases = &self.cached.table.releases.releases;
+        let programs = self.shown.iter().filter_map(Row::file).chain(&self.hidden);
+        let listed_by = app_of(releases, &file, programs).cloned();
+        let (sd, plat, state) = (app.sd.clone(), app.plat.clone(), app.state.clone());
+        let job = move || {
+            let taken = Taken::read(sd.as_ref(), plat.as_ref(), &state, &file.path, listed_by.as_ref());
+            let paths: Vec<String> = taken.listed.iter().map(|file| file.path.clone()).collect();
+            let icons = plat.with_titles_now(|titles| forwarder::starters(titles, &paths).count());
+            // The app's name stands for all its files.
+            let named = listed_by.filter(|_| !taken.listed.is_empty());
+            let sheet = Sheet::of_program(&file, taken, icon, &state);
+            let name = named.map_or(sheet.name, |app| app.name);
+            Ask::Uninstall(Sheet { name, icons: icons.unwrap_or(0), ..sheet })
+        };
+        let is_started = self.sheet_lane.start(app, job);
+        if !is_started {
+            app.refusals.because(Toast::NotStarted, Failure::NoThread);
+        }
+        self.wanted_sheet =
+            self.wanted_sheet.take().filter(|_| is_started).map(|wanted| Wanted { is_started, ..wanted });
+        is_started
     }
 
     /// Removes the ticked parts off the screen thread.
