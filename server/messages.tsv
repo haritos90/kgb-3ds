@@ -188,6 +188,7 @@ sign_in_hint	info	log_sign_in_hint		key
 app_password_hint	info	log_app_password_hint		key
 apps_need_password	info	log_apps_need_password		key
 server_stopped	info	log_server_stopped	why:text	key
+sleep_under_lid	warning	log_sleep_under_lid	why:text	key
 server_restart_planned	info	log_server_restart_planned		key
 start_failed	error	log_start_failed	cause	key
 settings_not_saved	error	log_settings_not_saved	cause	key

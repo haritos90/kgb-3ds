@@ -21,6 +21,7 @@ use server::storage::saves::Saves;
 use server::toast::Toast;
 
 use crate::homebrew::Homebrew;
+use crate::lights::Presence;
 use crate::music::Music;
 use crate::nav::{Lane, NotedJumps, Refusals};
 use crate::note::Note;
@@ -396,6 +397,19 @@ impl App {
         self.next_start = None;
         if !self.should_serve {
             self.stop(Note::Stopped);
+        }
+    }
+
+    /// How the server stands by what the user asked for.
+    pub fn presence(&self) -> Presence {
+        if !self.should_serve {
+            Presence::Unwanted
+        } else if self.server.is_some() {
+            Presence::Here
+        } else if self.serving.is_free() {
+            Presence::Away
+        } else {
+            Presence::Coming
         }
     }
 

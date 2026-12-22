@@ -35,7 +35,7 @@ const KINDS: [(&str, &str, &str); 16] = [
     ("paths", "&[String]", "Value::paths({})"),
 ];
 /// The verbs a log text starts with.
-const VERBS: [&str; 60] = [
+const VERBS: [&str; 61] = [
     "ANSWER",
     "AUTH",
     "BACKUP",
@@ -84,6 +84,7 @@ const VERBS: [&str; 60] = [
     "SET",
     "SHOW",
     "SIZE",
+    "SLEEP",
     "START",
     "STAT",
     "STOP",

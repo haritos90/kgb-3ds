@@ -6,11 +6,12 @@ use std::time::Instant;
 use ctru::services::apt::Apt;
 use ctru::services::gfx::Gfx;
 use server::music::player::{Hold, Status};
+use server::state::Note;
 use ui::pace::Frames;
 
 use super::{Loop, Pressed};
 use crate::app::App;
-use crate::lights::{Lights, Shell, Work};
+use crate::lights::{Lights, Presence, Shell, Work};
 use crate::nav::Nav;
 use crate::plat::{self, Lid, Plat};
 use crate::screen::Screens;
@@ -91,6 +92,10 @@ impl Shell for Console<'_> {
 
     fn drop_power(&mut self, action: &server::platform::Power) {
         self.app.noted_jumps.take_back_off_thread(self.app, action);
+    }
+
+    fn sleeps_unserved(&mut self) {
+        self.app.state.log(Note::sleep_under_lid(&self.app.note.text()));
     }
 }
 
@@ -186,7 +191,7 @@ impl Loop {
         let work = Work {
             is_writing: self.app.state.is_writing(),
             is_testing: self.nav.is_testing(),
-            is_serving_under_lid: settings.serves_with_lid_closed && self.app.server.is_some(),
+            server: if settings.serves_with_lid_closed { self.app.presence() } else { Presence::Unwanted },
             is_playing: view.keeps_awake(),
             is_listening: settings.music_lid_keys && view.is_live(),
             can_pocket_resume: is_pocket_paused && settings.music_lid_keys && plat::has_headphones(),

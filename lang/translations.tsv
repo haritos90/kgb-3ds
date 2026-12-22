@@ -427,6 +427,7 @@ log_sign_in_hint	SMALL	316	53	Info: PIN enabled for web access, a new one every 
 log_app_password_hint	SMALL	316	53	Info: app password enabled for other apps
 log_apps_need_password	SMALL	316	53	Info: other apps now need an app password from {page_settings}
 log_server_stopped	SMALL	316	53	STOP server: {why}
+log_sleep_under_lid	SMALL	316	53	SLEEP while the lid is closed: {why}
 log_start_failed	SMALL	316	53	START server: {cause}
 log_settings_not_saved	SMALL	316	53	SAVE settings: {cause}
 log_settings_not_read	SMALL	316	53	READ settings, file kept: {cause}

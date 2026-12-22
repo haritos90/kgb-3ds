@@ -15,7 +15,7 @@ use self::leave::Leaving;
 use crate::buttons::Buttons;
 use crate::period::{
     DARK_FADE_FRAMES, DARK_STEP, LID_EVERY, LID_LISTEN_STEP, LID_PROVED_OPEN, LIGHT_AGAIN, LIGHT_BY_PRESS_EVERY,
-    POCKET_PAUSE_GRACE,
+    POCKET_PAUSE_GRACE, SERVING_GRACE,
 };
 
 /// The keys a closed lid leaves in reach.
@@ -42,6 +42,29 @@ pub trait Shell {
     fn now(&self) -> Instant;
     /// A held power request was replaced or dropped.
     fn drop_power(&mut self, _action: &Power) {}
+    /// The wanted server stayed away: a closed lid sleeps now.
+    fn sleeps_unserved(&mut self) {}
+}
+
+/// How a server that a lid should not stop stands.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Presence {
+    /// Switched off, or the lid may stop it.
+    #[default]
+    Unwanted,
+    /// Wanted, but Wi-Fi is gone or it did not start.
+    Away,
+    /// Starting, or letting the last one go.
+    Coming,
+    Here,
+}
+
+/// A wanted server is not there.
+struct Outage {
+    /// Keeps the console awake until then.
+    until: Instant,
+    /// Whether the log said that the console sleeps.
+    is_told: bool,
 }
 
 /// A frame's keys and taps, as the lights read them.
@@ -62,8 +85,8 @@ pub struct Work {
     pub is_writing: bool,
     /// The button test reads HOME itself.
     pub is_testing: bool,
-    /// A server runs that a closed lid should not stop.
-    pub is_serving_under_lid: bool,
+    /// The server that a closed lid should not stop.
+    pub server: Presence,
     /// A song plays; sleep would stop it.
     pub is_playing: bool,
     /// Keys under a closed lid reach the player.
@@ -110,6 +133,8 @@ pub struct Lights {
     dark_step: Duration,
     /// Paused pocket playback keeps awake until this time.
     pocket_until: Option<Instant>,
+    /// Since the wanted server last ran; one grace for each.
+    outage: Option<Outage>,
 }
 
 impl Lights {
@@ -128,6 +153,7 @@ impl Lights {
             lid_step: LID_EVERY,
             dark_step: DARK_STEP,
             pocket_until: None,
+            outage: None,
         }
     }
 
@@ -295,6 +321,20 @@ impl Lights {
         }
     }
 
+    /// Whether the server, or a grace for it, prevents sleep.
+    fn is_kept_for(&mut self, server: Presence, now: Instant) -> bool {
+        match server {
+            Presence::Unwanted | Presence::Here => {
+                self.outage = None;
+                server == Presence::Here
+            }
+            Presence::Away | Presence::Coming => {
+                let outage = self.outage.get_or_insert(Outage { until: now + SERVING_GRACE, is_told: false });
+                server == Presence::Coming || now < outage.until
+            }
+        }
+    }
+
     /// Keeps HOME, sleep and the lid from breaking running work.
     pub fn guard_work(&mut self, shell: &mut impl Shell, work: Work, now: Instant) {
         let hold = work.is_writing || work.is_testing;
@@ -308,7 +348,11 @@ impl Lights {
             self.pocket_until = Some(now + POCKET_PAUSE_GRACE);
         }
         let pocket_awake = self.pocket_until.is_some_and(|until| now < until);
-        let keep_awake = work.is_serving_under_lid || work.is_writing || work.is_playing || pocket_awake;
+        let is_served = self.is_kept_for(work.server, now);
+        let keep_awake = is_served || work.is_writing || work.is_playing || pocket_awake;
+        if !keep_awake && self.outage.as_mut().is_some_and(|outage| !std::mem::replace(&mut outage.is_told, true)) {
+            shell.sleeps_unserved();
+        }
         // Keys under dark screens want a quick answer.
         self.lid_step = if work.is_listening { LID_LISTEN_STEP } else { LID_EVERY };
         self.dark_step = if work.is_listening { LID_LISTEN_STEP } else { DARK_STEP };

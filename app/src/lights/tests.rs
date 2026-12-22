@@ -1,5 +1,6 @@
 mod launch;
 mod pocket;
+mod serving;
 
 use std::io;
 use std::sync::Arc;
@@ -12,7 +13,7 @@ use ui::Canvas;
 use ui::model::Key;
 use ui::screens::{self, BOTTOM, TOP};
 
-use super::{Fade, Input, Lights, Shell, Wait, Work, opens_lid};
+use super::{Fade, Input, Lights, Presence, Shell, Wait, Work, opens_lid};
 use crate::buttons::Buttons;
 use crate::nav::Flow;
 use crate::period::{
@@ -49,6 +50,8 @@ struct Console {
     lid_refreshed: usize,
     lid_sync_refreshed: usize,
     dropped: Vec<Power>,
+    /// How often the log said it sleeps without a server.
+    slept_unserved: usize,
 }
 
 impl Console {
@@ -65,6 +68,7 @@ impl Console {
             lid_refreshed: 0,
             lid_sync_refreshed: 0,
             dropped: Vec::new(),
+            slept_unserved: 0,
         }
     }
 
@@ -128,6 +132,10 @@ impl Shell for Console {
     fn drop_power(&mut self, action: &Power) {
         self.dropped.push(action.clone());
     }
+
+    fn sleeps_unserved(&mut self) {
+        self.slept_unserved += 1;
+    }
 }
 
 /// The lights, the console and the state, frame by frame.
@@ -149,7 +157,7 @@ const SHOULDER_KEY: Input = Input { wakes: true, opens: false, is_any: true };
 const SERVING_UNDER_LID: Work = Work {
     is_writing: false,
     is_testing: false,
-    is_serving_under_lid: true,
+    server: Presence::Here,
     is_playing: false,
     is_listening: false,
     can_pocket_resume: false,

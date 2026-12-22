@@ -94,6 +94,8 @@ pub const LID_LISTEN_STEP: Duration = Duration::from_millis(25);
 pub const LID_CHORD_WINDOW: Duration = Duration::from_millis(90);
 /// Paused pocket playback waits this long before sleep.
 pub const POCKET_PAUSE_GRACE: Duration = Duration::from_mins(3);
+/// Without its wanted server, a closed lid sleeps after this.
+pub const SERVING_GRACE: Duration = Duration::from_mins(10);
 /// A closed lid is noticed within a quarter second.
 pub const LID_EVERY: Duration = Duration::from_millis(250);
 /// Screens going dark fade over thirty blanks, half a second.
