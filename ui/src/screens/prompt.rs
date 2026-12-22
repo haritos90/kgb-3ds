@@ -17,7 +17,7 @@ pub(super) const LINE_PITCH: i32 = 16;
 const BUTTONS_PLAIN: i32 = 146;
 const BUTTONS_FACTS: i32 = sheet::PROMPT_BOTTOM - sheet::PADDING - ACTION_HEIGHT;
 /// The text column, and the gap between the two buttons.
-const ROOM: i32 = sheet::WIDTH - 2 * sheet::PADDING;
+pub(super) const ROOM: i32 = sheet::WIDTH - 2 * sheet::PADDING;
 const BUTTON_GAP: i32 = COLUMN_GAP;
 const TOTAL: i32 = ROOM - BUTTON_GAP;
 const HALF: i32 = TOTAL / 2;

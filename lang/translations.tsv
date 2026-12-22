@@ -1371,6 +1371,7 @@ prompt_install_running	BODY	260	37	Work still running
 prompt_delete_title	TITLE	260	29	Delete?
 prompt_delete_many	TITLE	260	29	Delete {} item?|Delete {} items?
 prompt_frees	BODY	260	37	Frees {}
+prompt_stays	BODY	260	37	Stays:
 prompt_undo_smaller	TITLE	260	29	Shrink the undo space?
 prompt_undo_off	TITLE	260	29	Turn the undo space off?
 prompt_undo_leaving	BODY	260	37	{} undo entry is deleted|{} undo entries are deleted
