@@ -5,7 +5,7 @@ use std::sync::atomic::Ordering;
 use std::sync::{Mutex, MutexGuard};
 use std::time::Instant;
 
-use super::State;
+use super::{Proven, State};
 use crate::config::is_same_secret;
 use crate::lock::LockExt;
 use crate::period::NAND_SESSION_IDLE;
@@ -144,9 +144,9 @@ impl State {
         Era { access: self.access(), nand_pins: self.nand_pins.load(Ordering::Acquire) }
     }
 
-    /// Notes that `ip` proved `realm`, unless `judged` moved since.
-    pub(crate) fn admit(&self, ip: IpAddr, realm: Realm, forgives: bool, judged: Era) {
-        self.throttle.admit_while(ip, (realm, forgives), Instant::now(), || judged.stands(realm, self.era()));
+    /// Notes what `ip` showed, unless `judged` moved since.
+    pub(crate) fn admit(&self, ip: IpAddr, shown: Proven, judged: Era) {
+        self.throttle.admit_while(ip, shown, Instant::now(), || judged.stands(shown.realm, self.era()));
     }
 
     /// Ends sessions, tickets, normal proofs and pictures made before.

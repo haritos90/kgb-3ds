@@ -146,3 +146,42 @@ fn signed_in(runtime: &Runtime, peer: [u8; 4], head: &str) -> String {
     let set = reply.lines().find_map(|line| line.strip_prefix("Set-Cookie: ")).unwrap_or_else(|| panic!("{reply}"));
     set.split(['=', ';']).nth(1).unwrap_or_default().to_string()
 }
+
+/// Sends a PIN; the right one's answer, free and held.
+type Try = (fn(&str) -> String, u16, u16);
+
+#[test]
+fn the_page_pin_after_every_guess_buys_no_guess_at_the_nand_pin() {
+    // Through a pause the page's form reads page PINs alone.
+    let tries: [Try; 3] = [(nand, 303, 429), (mount, 404, 429), (typed, 303, 401)];
+    for (n, (way, opened, held)) in tries.into_iter().enumerate() {
+        let runtime = runtime(&with_nand(), &format!("informed-{n}"));
+        show(&runtime, 0, 100_000);
+        assert_eq!(status(&runtime, [192, 168, 1, 41], &way("135791")), opened, "way {n}");
+        let from = |tried: u32| [10, 0, 0, 1 + (tried % 70) as u8];
+        let judged = (0..250).filter(|tried| {
+            let guess = status(&runtime, from(*tried), &way(&format!("{:06}", 300_000 + tried)));
+            status(&runtime, from(*tried), &typed("100000"));
+            guess == 401
+        });
+        let judged = judged.count();
+        assert!(held == 401 || (10..=20).contains(&judged), "way {n}: {judged} of 250 judged");
+        assert_eq!(status(&runtime, from(200), &way("135791")), held, "way {n}: the right one opens nothing");
+    }
+}
+
+#[test]
+fn a_nand_typo_beside_a_lone_guesser_is_retried_with_the_page_pin_between() {
+    for (name, has_page_pin) in [("nand-typo", false), ("nand-typo-page", true)] {
+        let runtime = runtime(&with_nand(), name);
+        show(&runtime, 0, 100_000);
+        guessed(&runtime, [192, 168, 1, 99], 14);
+        let phone = [192, 168, 1, 41];
+        assert_eq!(status(&runtime, phone, &nand("123456")), 401);
+        if has_page_pin {
+            assert_eq!(status(&runtime, phone, &typed("100000")), 303);
+        }
+        assert_eq!(status(&runtime, phone, &nand("135791")), 303, "{name}: not held");
+        assert_eq!(status(&runtime, [192, 168, 1, 42], &nand("135791")), 303, "{name}: nor is a new phone");
+    }
+}

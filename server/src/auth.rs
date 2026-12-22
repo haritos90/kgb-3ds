@@ -12,7 +12,7 @@ use crate::failure::{Failure, Fault, Result};
 use crate::http::media::{FORM_TYPE, HTML_MEDIA};
 use crate::http::{Connection, Method, Reply, Request, Status};
 use crate::paths;
-use crate::state::{Era, LINK_TICKET_QUERY, Note, Realm, Refused, Struck};
+use crate::state::{Era, LINK_TICKET_QUERY, Note, Proven, Realm, Refused, Struck};
 use proof::Opened;
 
 pub(crate) mod base64;
@@ -340,15 +340,17 @@ fn read<T>(
 
 /// Seconds `ip` must wait, for a `Retry-After` header.
 pub(crate) fn retry_after(runtime: &Runtime, ip: IpAddr) -> Option<String> {
-    // The widest realm's wait: the longest any refusal meant.
-    let wait = runtime.state.throttle().wait(ip, Realm::Nand, Instant::now());
+    // Which realm was refused is unknown here: the longer wait.
+    let (throttle, now) = (runtime.state.throttle(), Instant::now());
+    let wait = Realm::ALL.into_iter().filter_map(|realm| throttle.wait(ip, realm, now)).max();
     wait.map(|left| left.as_millis().div_ceil(1000).to_string())
 }
 
 /// Notes the proof; a person's widest forgets the address's failures.
 fn admit(runtime: &Runtime, ip: IpAddr, realm: Realm, settings: &Settings, era: Era, by: By) {
     let is_widest = realm == Realm::Nand || settings.nand_access_pin().is_none();
-    runtime.state.admit(ip, realm, by == By::Person && is_widest, era);
+    let shown = Proven { realm, is_widest, forgives: by == By::Person && is_widest };
+    runtime.state.admit(ip, shown, era);
 }
 
 /// Answers a page PIN of the minutes before: logged once.

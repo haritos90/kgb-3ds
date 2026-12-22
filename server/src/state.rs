@@ -69,7 +69,7 @@ pub use scans::ScanPass;
 use sessions::Sessions;
 pub(crate) use sessions::{Era, Realm};
 use throttle::Throttle;
-pub(crate) use throttle::{Refused, Struck};
+pub(crate) use throttle::{Proven, Refused, Struck};
 pub use transfers::{Figures, LARGE_TRANSFER_BYTES, Phase, Transfer, detail_size, human};
 pub use undo::UndoSummary;
 pub use unfinished::Unfinished;

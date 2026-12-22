@@ -260,6 +260,42 @@ impl Guesser {
     }
 }
 
+/// NAND PINs judged in `days` from `addresses`, typed for `needed`.
+fn informed(addresses: usize, needed: Realm, days: u32) -> u32 {
+    let (throttle, start) = (Throttle::default(), Instant::now());
+    let (mut now, mut tried, mut judged) = (start, 0, 0);
+    let wait = |ip: IpAddr, now| throttle.wait(ip, Realm::Nand, now).unwrap_or_default();
+    loop {
+        // The next address in turn, unless another waits less.
+        let turn = (0..addresses).map(|n| address(1 + (tried as usize + n) % addresses));
+        let Some(ip) = turn.min_by_key(|ip| wait(*ip, now)) else { return judged };
+        now += wait(ip, now);
+        if now >= start + DAY * days {
+            return judged;
+        }
+        tried += 1;
+        let window = now.duration_since(start).as_secs() / PAGE_PIN_WINDOW.as_secs();
+        let read = throttle.read(ip, needed, &format!("{tried:06}"), window, now, |reach| (reach, true));
+        judged += u32::from(matches!(read, Some((Realm::Nand, Some(_)))));
+        // Its page PIN is right each time, and quickly sent.
+        throttle.admit(ip, Realm::Normal, false, now);
+        now += Duration::from_secs(1);
+    }
+}
+
+#[test]
+fn a_right_page_pin_after_every_guess_buys_no_guess_at_the_nand_pin() {
+    for addresses in [1, 64, 66, 250] {
+        for needed in Realm::ALL {
+            let (one, seven) = (informed(addresses, needed, 1), informed(addresses, needed, 7));
+            assert!(
+                one <= STEADY_DAY + FIRST_BURST && seven <= STEADY_DAY * 7 + FIRST_BURST,
+                "{addresses}, {needed:?}: {one}, {seven}"
+            );
+        }
+    }
+}
+
 /// The most `addresses` get in `days`, over bursts and rests.
 fn most(addresses: usize, days: u32) -> u32 {
     let rests = [0, 1, 5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240].map(Duration::from_mins);
