@@ -1,4 +1,4 @@
-"""Tests the release signing: the committed key and tools/sign.sh.
+"""Tests what a release is built from, its record and its signing.
 
 Run: python3 -I -m unittest discover -s tools -p "test_*.py"
 """
@@ -13,8 +13,11 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 PUBLIC = os.path.join(HERE, "release.pub")
 SIGN = os.path.join(HERE, "sign.sh")
+TREE = os.path.join(HERE, "release-tree.sh")
+RECORD = os.path.join(HERE, "build-info.sh")
 SIGNATURE_RS = os.path.join(HERE, "..", "server", "src", "signature.rs")
 SCRATCH = os.path.join(HERE, "..", "target", "release-tool-unit")
+REPO = os.path.join(HERE, "..", "target", "release-tree-unit")
 ED25519_PREFIX = bytes.fromhex("302a300506032b6570032100")
 KEY_BYTES = 32
 BEGIN = "-----BEGIN PUBLIC KEY-----"
@@ -85,3 +88,108 @@ class Sign(unittest.TestCase):
         self.assertNotEqual(self.sign(self.digest).returncode, 0)
         self.assertFalse(os.path.exists(self.signature()))
         self.assertFalse(os.path.exists(self.signature() + ".part"))
+
+
+def plain_env(**extra):
+    """The environment without what changes a build, git or make."""
+    ambient = ("GIT_", "MAKE", "RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "CI", "GNUMAKEFLAGS", "MFLAGS")
+    return {**{name: value for name, value in os.environ.items() if not name.startswith(ambient)}, **extra}
+
+
+def recipe(target):
+    """The commands `make target` would run, none of them run."""
+    command = ["make", "--no-print-directory", "-C", os.path.join(HERE, ".."), "-n", target]
+    found = subprocess.run(command, env=plain_env(), capture_output=True, text=True, check=True)
+    return found.stdout.splitlines()
+
+
+class ReleaseTree(unittest.TestCase):
+    def setUp(self):
+        shutil.rmtree(REPO, ignore_errors=True)
+        os.makedirs(REPO)
+        self.addCleanup(shutil.rmtree, REPO, True)
+        self.git("init", "-q")
+        self.write(".gitignore", "/target\n/out\n__pycache__/\n.DS_Store\n*.log\n")
+        self.write("code.rs", "one\n")
+        self.git("add", ".")
+        self.commit()
+
+    def git(self, *args):
+        identity = ["-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+        command = ["git", "-C", REPO, *identity, *args]
+        return subprocess.run(command, capture_output=True, check=True, text=True, env=plain_env()).stdout.strip()
+
+    def commit(self):
+        self.git("commit", "-q", "--allow-empty", "-m", "test: a commit")
+
+    def write(self, name, text):
+        path = os.path.join(REPO, name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as file:
+            file.write(text)
+
+    def run_tool(self, tool, **extra):
+        env = plain_env(DEVKITARM=REPO, DEVKITPRO=REPO, **extra)
+        return subprocess.run(["sh", tool, "1.2.3"], cwd=REPO, env=env, capture_output=True, text=True, check=False)
+
+    def assert_refused(self, reason, **extra):
+        found = self.run_tool(TREE, **extra)
+        self.assertNotEqual(found.returncode, 0)
+        self.assertIn(reason, found.stderr)
+
+    def record(self, **extra):
+        lines = self.run_tool(RECORD, **extra).stdout.splitlines()
+        return dict(line.split("\t", 1) for line in lines)
+
+    def test_the_clean_tag_of_the_version_passes(self):
+        self.git("tag", "v1.2.3")
+        for left in ("target/release/app.elf", "out/kgb.cia", "tools/__pycache__/a.pyc", "tools/.DS_Store"):
+            self.write(left, "built")
+        found = self.run_tool(TREE)
+        self.assertEqual(found.returncode, 0, found.stderr)
+
+    def test_an_annotated_tag_passes_too(self):
+        self.git("tag", "-a", "-m", "a release", "v1.2.3")
+        self.assertEqual(self.run_tool(TREE).returncode, 0)
+
+    def test_a_commit_without_the_versions_tag_is_refused(self):
+        self.assert_refused("v1.2.3")
+        self.git("tag", "v1.2.4")
+        self.assert_refused("v1.2.3")
+        self.git("tag", "v1.2.3")
+        self.commit()
+        self.assert_refused("v1.2.3")
+
+    def test_a_changed_tree_is_refused(self):
+        self.git("tag", "v1.2.3")
+        self.write("code.rs", "two\n")
+        self.assert_refused("code.rs")
+        self.git("add", "code.rs")
+        self.assert_refused("code.rs")
+
+    def test_an_untracked_file_is_refused_ignored_or_not(self):
+        self.git("tag", "v1.2.3")
+        for name in ("notes.txt", "build.log", "server/target/a.rs"):
+            self.write(name, "loose")
+            self.assert_refused(name.split("/")[0])
+            os.remove(os.path.join(REPO, name))
+
+    def test_flags_from_the_shell_are_refused(self):
+        self.git("tag", "v1.2.3")
+        for name in ("RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS"):
+            self.assert_refused("RUSTFLAGS", **{name: "-Copt-level=0"})
+
+    def test_the_record_names_the_tag_the_tree_and_the_builder(self):
+        self.assertEqual(self.record()["tag"], "none")
+        self.git("tag", "v1.2.3")
+        record = self.record()
+        self.assertEqual(record["tag"], "v1.2.3")
+        self.assertEqual(record["commit"], self.git("rev-parse", "HEAD"))
+        self.assertEqual(record["tree"], self.git("rev-parse", "HEAD^{tree}"))
+        self.assertEqual(record["built by"], "local")
+        self.assertEqual(self.record(CI="true")["built by"], "ci")
+        self.write("notes.txt", "loose")
+        self.assertTrue(self.record()["commit"].endswith(" with changes"))
+
+    def test_dist_checks_the_tree_before_it_builds(self):
+        self.assertIn("tools/release-tree.sh", recipe("dist")[0])

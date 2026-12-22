@@ -35,7 +35,7 @@ CHECK_EPOCH = 0
 
 .PHONY: all elf verify-elf 3dsx cia dist package verify-package sign test check check-host check-tools check-scripts check-app hooks version clean
 
-all: dist
+all: package
 
 elf:
 	SOURCE_DATE_EPOCH=$(EPOCH) RUSTFLAGS="$(strip $(RUSTFLAGS) -D warnings $(REMAP))" cargo 3ds build --release --locked -p app
@@ -65,8 +65,10 @@ cia: elf $(OUT)/$(APP_ID).smdh $(OUT)/$(APP_ID).bnr
 		-elf $(ELF) -icon $(OUT)/$(APP_ID).smdh -banner $(OUT)/$(APP_ID).bnr
 	RUSTFLAGS="$(strip $(RUSTFLAGS) -D warnings)" cargo run -q --locked --release -p server --example ciaver -- $(OUT)/$(APP_ID).cia $(TITLE_VERSION)
 
-# The release, signed when KGB_SIGNING_KEY names the private key.
-dist: package
+# The release from its clean tag, signed when KGB_SIGNING_KEY names the key.
+dist:
+	sh tools/release-tree.sh $(VERSION)
+	$(MAKE) --no-print-directory package
 	@if [ -n "$$KGB_SIGNING_KEY" ]; then $(MAKE) --no-print-directory sign; else \
 		echo "warning: unsigned build, set KGB_SIGNING_KEY to sign $(OUT)/version.txt" >&2; fi
 
