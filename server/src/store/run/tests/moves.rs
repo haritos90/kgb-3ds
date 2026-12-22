@@ -84,12 +84,16 @@ fn a_moved_file_put_back_is_not_told() {
 
 #[test]
 fn nothing_stays_noted_of_a_removed_app() {
-    let rig = rig("moved-removed");
-    rig.put("roms/a", "mine");
-    rig.serve("/a.3dsx", b"program");
-    rig.run(&[DOWNLOAD, ("move", &["old", "/roms/a", "new", "/b"])]).unwrap();
-    rig.store.remove(&removal(&rig), Reach::Anywhere, false);
-    assert_eq!((rig.card(), rig.store.noted().unwrap()), (vec!["b=mine".into(), "roms/".into()], Noted::default()));
+    let steps = [DOWNLOAD, ("move", &["old", "/roms/a", "new", "/b"]), ("deleteFile", &["file", "/none"])];
+    // One run ends well, one fails at its last step.
+    for steps in [&steps[..2], &steps] {
+        let rig = rig("moved-removed");
+        rig.put("roms/a", "mine");
+        rig.serve("/a.3dsx", b"program");
+        assert_eq!(rig.run(steps).is_ok(), steps.len() == 2);
+        rig.store.remove(&removal(&rig), Reach::Anywhere, false);
+        assert_eq!((rig.card(), rig.store.noted().unwrap()), (vec!["b=mine".into(), "roms/".into()], Noted::default()));
+    }
 }
 
 #[test]
