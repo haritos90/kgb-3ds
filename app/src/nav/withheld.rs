@@ -6,6 +6,7 @@ use server::storage::{is_on_nand, is_settings, is_undo};
 use ui::Label;
 use ui::model::{Bottom, BottomScreen, Menu, Tab, Top, TopScreen, Unlock};
 
+use self::starred::Reads;
 use super::files::places::Places;
 use super::{Ask, Nav};
 use crate::language;
@@ -29,13 +30,13 @@ enum Verdict {
 pub struct Judged {
     /// The screens kept from watching pages.
     pub withheld: Withheld,
-    /// Their open text may hold a PIN: pictures star digits.
-    pub reads_pin: bool,
+    /// What pictures star in their open text.
+    pub reads: Reads,
 }
 
 impl Judged {
     /// Before any judging: everything is kept back.
-    pub const UNKNOWN: Judged = Judged { withheld: Withheld { top: true, bottom: true }, reads_pin: true };
+    pub const UNKNOWN: Judged = Judged { withheld: Withheld { top: true, bottom: true }, reads: Reads::Settings };
 }
 
 fn is_named(secrets: &[Label], name: &str) -> bool {
@@ -140,8 +141,14 @@ fn files_secret(places: &Places) -> bool {
 impl Nav {
     /// What `top` and `bottom` may give away.
     pub fn judged(&self, top: &TopScreen, bottom: &BottomScreen) -> Judged {
-        let is_file = self.tab == Tab::Files && reads_settings(&self.files.places());
-        Judged { withheld: self.withheld(top, bottom), reads_pin: is_file || self.reads_secret_log() }
+        let places = self.files.places();
+        let reads = match self.tab {
+            Tab::Files if places.read.iter().any(|path| is_settings(path)) => Reads::Settings,
+            Tab::Files if reads_settings(&places) => Reads::Pins,
+            _ if self.reads_secret_log() => Reads::Pins,
+            _ => Reads::Nothing,
+        };
+        Judged { withheld: self.withheld(top, bottom), reads }
     }
 
     /// Whether the log's reader holds a console-only line.

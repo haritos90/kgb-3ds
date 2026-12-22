@@ -113,7 +113,7 @@ impl Screens {
         // Notes and lights stay out of the picture.
         self.note = None;
         let (mut top, mut bottom) = (TopScreen { held: None, ..top }, BottomScreen { held: None, ..bottom });
-        starred::star(&mut top.body, &mut bottom.body, self.judged.reads_pin);
+        starred::star(&mut top.body, &mut bottom.body, self.judged.reads);
         screens::draw_top(&mut self.top, &top);
         if let Some(cover) = screens::pin_cover(&self.top, &top) {
             cover.draw(&mut self.top);

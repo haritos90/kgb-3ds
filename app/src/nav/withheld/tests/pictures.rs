@@ -1,18 +1,21 @@
 //! What a saved picture holds, by whose keys took it.
 
-use server::config::{Pin, Screenshots};
+use server::config::{Pin, ReaderSize, Screenshots};
 use server::state::Note;
+use server::time::Formats;
+use ui::model::TextPage;
 use ui::palette::MATTE;
 use ui::picture::Picture;
 use ui::{Canvas, bmp};
 
 use super::*;
 use crate::nav::files::edit::tests::{in_nand, listed as in_files, pump};
-use crate::nav::withheld::starred::star;
+use crate::nav::withheld::starred::{Reads, star};
 use crate::remote::Source;
 
 const FIRST: &str = "246810";
 const SECOND: &str = "975313";
+const PASSWORD: &str = "kmtprvxehwqabzcn";
 const BOTH_WAYS: [Source; 2] = [Source::Console, Source::Page];
 
 /// Settings where Home shows both PINs, NAND's `pin`.
@@ -159,11 +162,84 @@ fn a_pin_in_a_text_is_starred_in_every_picture() {
         assert!(holds(&top, &bottom), "{name} shows the PIN: {top:?}");
         let judged = bench.nav.judged(&top, &bottom);
         let (mut starred_top, mut starred_bottom) = (top.clone(), bottom.clone());
-        star(&mut starred_top.body, &mut starred_bottom.body, judged.reads_pin);
+        star(&mut starred_top.body, &mut starred_bottom.body, judged.reads);
         assert!(!holds(&starred_top, &starred_bottom), "{name}: {starred_top:?}");
         let console = shot(&bench, (top, bottom), Source::Console);
         assert!(console == [plain(&starred_top, &starred_bottom)], "{name}: the rest of it is kept");
     }
+}
+
+/// The benches showing the app password, by a name.
+fn passwords() -> Vec<(&'static str, Bench)> {
+    let settings = Settings { has_app_password: true, app_password: AppPassword::parse(PASSWORD), ..pins(FIRST) };
+    let mut card = Bench::new("picture-password", Some(&settings));
+    card.tap(Touch::Tab(Tab::System));
+    for key in [Key::Down, Key::A] {
+        card.press(key);
+    }
+    let name = language::text(Label::SettingNewAppPassword);
+    let is_shown = |bench: &mut Bench| matches!(&bench.screens().0.body, Top::Setting(help) if help.name == name);
+    assert!((0..LIST.len()).any(|_| {
+        card.press(Key::Down);
+        is_shown(&mut card)
+    }));
+    let file = |name: &str, size: ReaderSize| {
+        let mut bench = in_files(name);
+        bench.app.update_settings(|kept| *kept = Settings { reader: size, ..settings });
+        let text = bench.app.state.settings().serialize(Formats::default());
+        bench.app.sd.write_all(SETTINGS_FILE, text.as_bytes()).unwrap();
+        read(&mut bench, SETTINGS_FILE);
+        bench
+    };
+    let mut benches = vec![("card", card), ("viewer", file("picture-password-viewer", ReaderSize::default()))];
+    for (name, size) in [("reader", ReaderSize::Smallest), ("large reader", ReaderSize::Largest)] {
+        let mut reader = file("picture-password-reader", size);
+        reader.press(Key::Y);
+        assert!(matches!(reader.screens().0.body, Top::Reader(_)));
+        benches.push((name, reader));
+    }
+    benches
+}
+
+#[test]
+fn the_app_password_is_starred_in_every_picture() {
+    let letters: Vec<char> = PASSWORD.chars().collect();
+    let parts: Vec<String> = letters.chunks(4).map(|part| part.iter().collect()).collect();
+    for (name, mut bench) in passwords() {
+        let (top, bottom) = bench.screens();
+        let told = |top: &TopScreen, bottom: &BottomScreen| {
+            let text = format!("{top:?} {bottom:?}");
+            parts.iter().filter(|part| text.contains(part.as_str())).count()
+        };
+        assert!(told(&top, &bottom) > 2, "{name} shows the password: {top:?}");
+        let (mut starred_top, mut starred_bottom) = (top.clone(), bottom.clone());
+        star(&mut starred_top.body, &mut starred_bottom.body, bench.nav.judged(&top, &bottom).reads);
+        assert_eq!(told(&starred_top, &starred_bottom), 0, "{name}: {starred_top:?}");
+        let console = shot(&bench, (top, bottom), Source::Console);
+        assert!(console == [plain(&starred_top, &starred_bottom)], "{name}: the rest of it is kept");
+    }
+}
+
+#[test]
+fn only_the_secrets_of_the_settings_file_are_starred() {
+    let rows = [
+        ("port=8080", "port=8080"),
+        ("pin=on", "pin=on"),
+        ("nand_pin = 246810", "nand_pin = ******"),
+        ("app_password=kmtprvx", "app_password=*******"),
+        // What a narrow page wraps continues a word.
+        ("ehwqabzcn", "*********"),
+        ("word=kmtp-rvxe", "word=****-****"),
+        // A key unknown now may be a former secret.
+        ("pin_code=246810", "pin_code=******"),
+        ("#nand_pin=246810", "#nand_pin=******"),
+    ];
+    let list = List { rows: rows.map(|(row, _)| row.to_string()).to_vec(), cursor: None, first: 0, total: rows.len() };
+    let mut top = Top::Text(TextPage { rows: list, shift: 0, empty: String::new() });
+    let (_, mut bottom) = on("picture-rows", Tab::Activity).screens();
+    star(&mut top, &mut bottom.body, Reads::Settings);
+    let Top::Text(page) = top else { panic!("not a text") };
+    assert_eq!(page.rows.rows, rows.map(|(_, starred)| starred.to_string()));
 }
 
 #[test]
