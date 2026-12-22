@@ -29,6 +29,10 @@ const UNSAFE_HOMES: &[&str] = &["app/src/plat/", "server/src/host/ffi.rs"];
 /// Unsafe Rust functions that have no safe form.
 const UNSAFE_RUST_CALLS: &[&str] = &["TcpListener::from_raw_fd", "TcpStream::from_raw_fd", "Box::from_raw"];
 
+/// Calls that need care for other threads, and their homes.
+const SHARED_WITH_THREADS: [(&str, &str); 2] =
+    [("Soc::", "app/src/plat/sockets.rs"), ("LinearAllocator::free_space(", "app/src/plat/linear.rs")];
+
 /// Ways an address would carry a PIN.
 const PIN_IN_ADDRESS: [&str; 4] = ["?pin=", "&pin=", "?nand_pin=", "&nand_pin="];
 
@@ -158,6 +162,19 @@ fn unsafe_wraps_single_c_calls_in_its_homes() {
     assert!(strays.is_empty(), "unsafe outside its homes: {strays:?}");
     let faults: Vec<String> = sources.iter().filter(|source| !outside(source)).flat_map(unsafe_faults).collect();
     assert!(faults.is_empty(), "{faults:#?}");
+}
+
+#[test]
+fn services_shared_with_threads_are_reached_through_one_home() {
+    let sources = sources();
+    for (call, home) in SHARED_WITH_THREADS {
+        let users: Vec<&str> = sources
+            .iter()
+            .filter(|source| !source.is_test() && source.shipped().contains(call))
+            .map(|source| source.path.as_str())
+            .collect();
+        assert_eq!(users, [home], "{call} is called outside its home, or no longer there");
+    }
 }
 
 #[test]
