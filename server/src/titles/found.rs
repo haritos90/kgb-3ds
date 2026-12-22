@@ -1,5 +1,7 @@
 //! The homebrew table's apps on the console, and their age.
 
+use std::collections::HashMap;
+
 use super::homebrew::{self, HomebrewFile};
 use super::rows::{self, News, Row, Section};
 use super::title_type;
@@ -12,6 +14,9 @@ use crate::state::Transfer;
 
 /// What the Titles scan reads by itself.
 const SCANNED: &str = "3dsx";
+
+/// Most paths looked for on behalf of one added store.
+const MOST_ADDED: usize = 2048;
 
 /// What shows an app is on the console.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -76,15 +81,34 @@ struct Placement {
 pub struct Placed(Vec<Placement>);
 
 impl Placed {
-    /// Looks for each path `releases` name, until `job` is cancelled.
+    /// Looks for each path the signed table's `releases` name.
     pub fn read(fs: &dyn Fs, releases: &[Release], job: &Transfer) -> Placed {
+        // Some of its rows name a folder of their own.
+        Placed::look(releases, usize::MAX, job, |path| fs.stat(path).ok().map(|entry| entry.mtime))
+    }
+
+    /// As `read` for an added store, whose word proves less.
+    pub fn read_added(fs: &dyn Fs, releases: &[Release], job: &Transfer) -> Placed {
+        // It may name a folder that every card has.
+        let written = |path: &str| fs.stat(path).ok().filter(|entry| !entry.is_folder).map(|entry| entry.mtime);
+        Placed::look(releases, MOST_ADDED, job, written)
+    }
+
+    /// Asks `written` once a path, until `job` is cancelled.
+    fn look(
+        releases: &[Release],
+        most: usize,
+        job: &Transfer,
+        written: impl Fn(&str) -> Option<Option<u64>>,
+    ) -> Placed {
         let named = releases.iter().enumerate().flat_map(|(release, row)| {
             let paths = row.files.iter().filter_map(|file| words::card_path(file));
             paths.filter(|path| !is_scanned(path)).map(move |path| (release, path))
         });
-        let found = named.take_while(|_| !job.is_cancelled()).filter_map(|(release, path)| {
-            let written = fs.stat(&path).ok()?.mtime;
-            Some(Placement { release, path, written })
+        let mut seen: HashMap<String, Option<Option<u64>>> = HashMap::new();
+        let found = named.take(most).take_while(|_| !job.is_cancelled()).filter_map(|(release, path)| {
+            let written = *seen.entry(paths::folded(&path).collect()).or_insert_with(|| written(&path));
+            written.map(|written| Placement { release, path, written })
         });
         Placed(found.collect())
     }
@@ -99,24 +123,38 @@ enum Table {
 
 /// The apps of `releases` that `rows` or the card show.
 pub fn found(placed: &Placed, rows: &[Row], releases: &[Release]) -> Vec<Installed> {
-    each(placed, rows, releases, Table::Own)
+    each(placed, rows, releases, Table::Own, &|_| true)
 }
 
-/// As `found`, for releases the rows were not made with.
-pub fn found_of_another(placed: &Placed, rows: &[Row], releases: &[Release]) -> Vec<Installed> {
-    each(placed, rows, releases, Table::Other)
+/// As `found`, for an added store, by its free proofs.
+pub fn found_added(
+    placed: &Placed,
+    rows: &[Row],
+    releases: &[Release],
+    is_free: &dyn Fn(&Proof) -> bool,
+) -> Vec<Installed> {
+    each(placed, rows, releases, Table::Other, is_free)
 }
 
-fn each(placed: &Placed, rows: &[Row], releases: &[Release], table: Table) -> Vec<Installed> {
+fn each(
+    placed: &Placed,
+    rows: &[Row],
+    releases: &[Release],
+    table: Table,
+    is_free: &dyn Fn(&Proof) -> bool,
+) -> Vec<Installed> {
+    // Both run through the releases in one order.
+    let mut placements = placed.0.iter().peekable();
     let each = releases.iter().enumerate().filter_map(|(at, release)| {
         // A row's news counts places in its own table.
         let own = (table == Table::Own).then_some(at);
         let mut proofs: Vec<Shown> = rows.iter().filter_map(|row| from_row(row, own, release)).collect();
-        for placement in placed.0.iter().filter(|placement| placement.release == at) {
+        while let Some(placement) = placements.next_if(|placement| placement.release == at) {
             if !is_shown(&placement.path, &proofs) {
                 proofs.push(Shown::dated(Proof::Path(placement.path.clone()), release, placement.written));
             }
         }
+        proofs.retain(|shown| is_free(&shown.proof));
         installed(at, proofs)
     });
     each.collect()

@@ -1,8 +1,11 @@
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, UNIX_EPOCH};
 
 use super::*;
 use crate::config::{Order, Settings};
+use crate::files::tripwire::{Moment, Op, Snag};
 use crate::firm::{Firm, FirmFile, Luma};
 use crate::homebrew::known;
 use crate::host::HostFs;
@@ -201,6 +204,30 @@ fn the_four_known_apps_are_found_their_own_way() {
         ("TWiLight Menu++", menu, Standing::Current, Some("27.25.1")),
     ];
     assert_found(&fs, twilight, Vec::new(), &firms, &expected);
+}
+
+#[test]
+fn an_added_store_has_so_many_looks_and_one_a_path() {
+    let looks = Arc::new(AtomicUsize::new(0));
+    let counted = looks.clone();
+    let at: Moment = Box::new(move |op| {
+        counted.fetch_add(usize::from(matches!(op, Op::Stat(_))), Ordering::Relaxed);
+        None
+    });
+    let state = State::new(Settings::default());
+    let fs = Snag { inner: card("looks", &[("/a", LATE)]), state: state.clone(), at };
+    let job = state.begin(Kind::TitleScan.into(), 0, Reach::Anywhere);
+    let read = |releases: &[Release]| {
+        looks.store(0, Ordering::Relaxed);
+        let found = Placed::read_added(&fs, releases, &job.transfer).0;
+        (looks.load(Ordering::Relaxed), found.iter().map(|placement| placement.release).collect::<Vec<_>>())
+    };
+    let named = |file: &str| release("App", "v1", &[], &[file]);
+    let same: Vec<Release> = ["/a", "/A", "//a/", "/b", "/B"].map(named).into();
+    assert_eq!(read(&same), (2, vec![0, 1, 2]));
+    let mut many: Vec<Release> = (0..MOST_ADDED - 1).map(|at| named(&format!("/{at}.png"))).collect();
+    many.extend([named("/a"), named("/a"), named("/c")]);
+    assert_eq!(read(&many), (MOST_ADDED, vec![MOST_ADDED - 1]));
 }
 
 #[test]

@@ -7,11 +7,11 @@ use crate::homebrew::standing::{Standing, unique_id};
 use crate::homebrew::{Release, words};
 use crate::platform::Fs;
 use crate::state::Transfer;
-use crate::store::note::{Installed, folded};
+use crate::store::note::{Installed, Noted, folded};
 use crate::store::unistore::Catalogue;
 use crate::store::words::drawn;
 use crate::title_id;
-use crate::titles::found::{Placed, found_of_another};
+use crate::titles::found::{Placed, Proof, found_added};
 use crate::titles::rows::Row;
 
 /// What makes two tables' apps one and the same.
@@ -49,8 +49,7 @@ pub struct Console<'a> {
     pub fs: &'a dyn Fs,
     /// The Titles rows, as the signed table made them.
     pub rows: &'a [Row],
-    /// Every run noted, each app's newest first.
-    pub notes: &'a [Installed],
+    pub notes: &'a Noted,
     /// The signed table's apps.
     pub signed: &'a [Release],
 }
@@ -115,14 +114,23 @@ pub fn owned(store: StoreId, catalogue: &Catalogue, console: &Console<'_>, job: 
         .filter_map(|row| if let Row::Title { family, .. } = row { Some(family.id) } else { None })
         .collect();
     let origin = store.origin();
-    let own = console.notes.iter().filter(|run| run.origin == origin && is_there(console, &titles, run));
+    let own = console.notes.installed.iter().filter(|run| run.origin == origin && is_there(console, &titles, run));
     // The newest run that is still there speaks.
     let mut runs: HashMap<&str, &Installed> = HashMap::new();
     for run in own {
         runs.entry(&run.app).or_insert(run);
     }
-    let placed = Placed::read(console.fs, apps, job);
-    let mut found = found_of_another(&placed, console.rows, apps).into_iter().peekable();
+    // What another store's note holds is its app's alone.
+    let others: Vec<&Installed> = console.notes.all().filter(|run| run.origin != origin).collect();
+    let is_free = |proof: &Proof| {
+        !others.iter().any(|run| match proof {
+            Proof::Title(id) => run.placed.titles().contains(id),
+            Proof::Scanned(path) | Proof::Path(path) => run.placed.holds(path),
+            Proof::Running => false,
+        })
+    };
+    let placed = Placed::read_added(console.fs, apps, job);
+    let mut found = found_added(&placed, console.rows, apps, &is_free).into_iter().peekable();
     let claimed = claimed(console.signed, apps);
     let each = apps.iter().zip(claimed).enumerate().filter_map(|(row, (app, claimed))| {
         let scanned = found.next_if(|found| found.release == row);

@@ -6,7 +6,7 @@ use crate::config::Order as Sorting;
 use crate::homebrew::Release;
 use crate::homebrew::standing::Standing;
 use crate::platform::{Media, Title};
-use crate::store::note::Placed;
+use crate::store::note::{Noted, Placed};
 use crate::titles::homebrew::HomebrewFile;
 use crate::titles::known_families as families;
 use crate::titles::rows::{Row, rows};
@@ -54,7 +54,8 @@ fn run(origin: Origin, app: &str, version: &str, released: &str, placed: Placed)
 
 /// `owned` over a shop's card.
 fn seen(shop: &Shop, apps: Vec<Release>, rows: &[Row], notes: &[Installed], signed: &[Release]) -> Vec<Owned> {
-    let console = Console { fs: shop.rig.fs.as_ref(), rows, notes, signed };
+    let (unfinished, installed) = notes.iter().cloned().partition(|run| run.is_unfinished);
+    let console = Console { fs: shop.rig.fs.as_ref(), rows, notes: &Noted { installed, unfinished }, signed };
     let job = shop.rig.state.begin(Kind::TitleScan.into(), 0, Reach::Anywhere);
     owned(StoreId::of(LINK), &catalogue(apps), &console, &job.transfer)
 }
@@ -125,21 +126,52 @@ fn the_note_speaks_before_any_scan() {
         seen(&shop, app.clone(), &[], &notes, &[])[0].standing
     };
     assert_eq!([two("/skins/leaf.png"), two("/skins/gone.png")], [Standing::Current, Standing::Outdated]);
-    // Notes of a gone, a signed and another store's app.
-    let others = [
-        run(origin(), "Leaf", "v1.0", "2026-05-01", placed("/skins/gone.png")),
-        run(Origin::Table, "Leaf", "v0.9", "2026-01-01", placed("/skins/leaf.png")),
-        run(
-            StoreId::of("https://store.example.org/b").origin(),
-            "Leaf",
-            "v0.9",
-            "2026-01-01",
-            placed("/skins/leaf.png"),
-        ),
-    ];
-    for note in others {
-        assert_eq!(seen(&shop, app.clone(), &[], &[note], &[]), [scanned(0, Standing::Current, None)]);
+    // Once its files are gone, a note leaves the word.
+    let gone = run(origin(), "Leaf", "v1.0", "2026-05-01", placed("/skins/gone.png"));
+    assert_eq!(seen(&shop, app, &[], &[gone], &[]), [scanned(0, Standing::Current, None)]);
+}
+
+#[test]
+fn what_another_store_installed_is_not_this_ones() {
+    let shop = shop("another-stores");
+    shop.rig.put("skins/leaf.png", "x");
+    shop.rig.put("skins/reed.png", "x");
+    let mut placed = Placed::default();
+    placed.add_title(PADDLE);
+    placed.add_file("/skins/leaf.png", false);
+    placed.add_file("/3ds/Relay.3dsx", false);
+    let apps = || {
+        vec![
+            release("Paddle", &[0xF_A001], &[]),
+            release("Leaf", &[], &["/Skins/LEAF.png"]),
+            release("Relay", &[], &["%3DSX%/Relay.3dsx"]),
+            release("Reed", &[], &["/skins/reed.png", "/skins/leaf.png"]),
+        ]
+    };
+    let rows = installed(&[(PADDLE, 1 << 10)], &["/3ds/Relay.3dsx"], &[]);
+    assert_eq!(seen(&shop, apps(), &rows, &[], &[]).len(), 4);
+    for origin in [Origin::Table, StoreId::of("https://store.example.org/b").origin()] {
+        // Another app of its name does not speak for it.
+        for (app, is_unfinished) in [("Lamp", false), ("Lamp", true), ("Leaf", false)] {
+            let note = Installed { is_unfinished, ..run(origin.clone(), app, "v9", "2026-09-01", placed.clone()) };
+            // The file no note holds still speaks for its app.
+            assert_eq!(seen(&shop, apps(), &rows, &[note], &[]), [scanned(3, Standing::Current, None)]);
+        }
     }
+    // A note under an older name is still its own.
+    let renamed = run(StoreId::of(LINK).origin(), "Lamp", "v9", "2026-09-01", placed);
+    assert_eq!(seen(&shop, apps(), &rows, &[renamed], &[]).len(), 4);
+}
+
+#[test]
+fn a_folder_proves_no_app_of_an_added_store() {
+    let shop = shop("folder-proof");
+    shop.rig.put("3ds/some.3dsx", "x");
+    shop.rig.put("skins/leaf.png", "x");
+    let apps = [&["/3ds"][..], &["%3DSX%/"], &["/"], &["/skins"], &["/skins", "/skins/leaf.png"]];
+    let mut apps: Vec<Release> = apps.iter().map(|files| release("App", &[], files)).collect();
+    apps.iter_mut().for_each(|app| app.released = "2099-01-01".into());
+    assert_eq!(seen(&shop, apps, &[], &[], &[]), [scanned(4, Standing::Outdated, None)]);
 }
 
 #[test]
