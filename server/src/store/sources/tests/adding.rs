@@ -33,6 +33,22 @@ fn an_address_has_one_spelling_and_one_identity() {
     for text in same {
         assert_eq!(identity::address(text).unwrap(), LINK, "{text}");
     }
+    let spelled = [
+        ("/%73kins%2eunistore", "/skins.unistore"),
+        ("/a/./b/../skins.unistore?", "/a/skins.unistore"),
+        ("/../a/%2E%2e/skins.unistore?#x", "/skins.unistore"),
+        ("/a/b/..", "/a/"),
+        ("/a//b/.", "/a//b/"),
+        ("", "/"),
+        ("/é%c3%a9%2f?q=%7e%3d..", "/%C3%A9%C3%A9%2F?q=~%3D.."),
+        ("/%%41%4%zz%", "/%25A%254%25zz%25"),
+        ("/?a?b/../c", "/?a?b/../c"),
+    ];
+    for (typed, kept) in spelled {
+        let kept = format!("https://store.example.org{kept}");
+        assert_eq!(identity::address(&format!("https://store.example.org{typed}")).unwrap(), kept, "{typed}");
+        assert_eq!(identity::address(&kept).unwrap(), kept, "one spelling stays as it is");
+    }
     let id = StoreId::of(LINK);
     assert_eq!((id.to_string().len(), StoreId::parse(&id.to_string())), (16, Some(id)));
     for other in ["https://store.example.org/Skins.unistore", "https://store.example.org/skins.unistore?v=2"] {
@@ -41,6 +57,24 @@ fn an_address_has_one_spelling_and_one_identity() {
     for text in ["", "0", "00000000000000000", "000000000000000g", "+00000000000000a"] {
         assert_eq!(StoreId::parse(text), None, "{text}");
     }
+}
+
+#[test]
+fn the_length_of_an_address_counts_as_it_is_kept() {
+    let shop = shop("long-letters");
+    let at = |path: &str| format!("https://store.example.org/{path}");
+    assert_eq!(refusal(&shop, &at(&"ж".repeat(200))), Failure::LinkTooLong);
+    // The longest one kept outlives a start.
+    let longest = "ж".repeat(166) + "a";
+    let link = identity::address(&at(&longest)).unwrap();
+    assert_eq!((link.len(), refusal(&shop, &at(&(longest.clone() + "a")))), (1023, Failure::LinkTooLong));
+    shop.serve(&link, &store(5, &[&entry("Paper")]));
+    let id = shop.added(&at(&longest)).unwrap();
+    let next = shop.restarted();
+    next.work();
+    assert_eq!((next.load().unwrap()[0].id, shop.files().len()), (id, 2));
+    let dotted = "a/../".repeat(300) + "skins.unistore";
+    assert_eq!(identity::address(&at(&dotted)).unwrap(), LINK);
 }
 
 #[test]

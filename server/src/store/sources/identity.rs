@@ -4,11 +4,13 @@ use std::fmt;
 
 use sha2::{Digest, Sha256};
 
+use crate::bytes;
 use crate::card::dirs;
 use crate::failure::{Failure, Fault, Result};
 use crate::install::link::{Address, MOST_LINK_BYTES, logged};
 use crate::paths;
 use crate::store::note::Origin;
+use crate::store::words::named;
 
 /// What an address typed without one starts with.
 const SCHEME: &str = "https://";
@@ -29,18 +31,60 @@ impl fmt::Display for StoreId {
     }
 }
 
+/// `text` with plain letters unescaped, other escapes in capitals.
+fn unescaped(text: &str) -> String {
+    let (mut found, mut rest) = (String::with_capacity(text.len()), text);
+    while let Some((before, after)) = rest.split_once('%') {
+        found.push_str(before);
+        let digits = after.get(..2).filter(|digits| digits.bytes().all(|digit| digit.is_ascii_hexdigit()));
+        let byte = digits.and_then(|digits| u8::from_str_radix(digits, HEX).ok());
+        rest = if byte.is_some() { &after[2..] } else { after };
+        match byte.map(char::from) {
+            Some(letter) if letter.is_ascii_alphanumeric() || "-._~".contains(letter) => found.push(letter),
+            // A mark that escapes nothing stands for itself.
+            _ => {
+                found.push('%');
+                found.push_str(&bytes::hex(&[byte.unwrap_or(b'%')]));
+            }
+        }
+    }
+    found + rest
+}
+
+/// `path` without its dots, and without an empty query.
+fn plain(path: &str) -> String {
+    let (path, query) = path.split_once('?').unwrap_or((path, ""));
+    let parts: Vec<String> = path.split('/').skip(1).map(unescaped).collect();
+    let mut kept: Vec<&str> = Vec::new();
+    for (at, part) in parts.iter().enumerate() {
+        match part.as_str() {
+            "." => {}
+            ".." => {
+                kept.pop();
+            }
+            part => {
+                kept.push(part);
+                continue;
+            }
+        }
+        // Dots at the end name a folder.
+        kept.extend((at + 1 == parts.len()).then_some(""));
+    }
+    let query = if query.is_empty() { String::new() } else { format!("?{}", unescaped(query)) };
+    format!("/{}{query}", kept.join("/"))
+}
+
 /// `text` as a store's address: encrypted, without credentials, one spelling.
 pub fn address(text: &str) -> Result<String> {
     let text = text.trim();
     let link = if text.contains("://") { text.into() } else { format!("{SCHEME}{text}") };
-    if link.len() > MOST_LINK_BYTES {
-        return Err(Failure::LinkTooLong.into());
-    }
     let address = Address::parse(&link)?;
     if !address.is_secure {
-        return Err(Fault { failure: Failure::NotEncrypted, detail: Some(logged(&link).into_owned()) });
+        return Err(Fault { failure: Failure::NotEncrypted, detail: Some(named(&logged(&link))) });
     }
-    Ok(format!("{SCHEME}{}{}", address.authority(), address.path))
+    let link = format!("{SCHEME}{}{}", address.authority(), plain(&address.path));
+    // Escapes make it longer than what was typed.
+    if link.len() > MOST_LINK_BYTES { Err(Failure::LinkTooLong.into()) } else { Ok(link) }
 }
 
 /// Refuses `link` when the signed table holds its apps already.
