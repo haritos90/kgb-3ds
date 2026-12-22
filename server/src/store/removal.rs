@@ -147,6 +147,15 @@ impl Removal {
         Ok(removal)
     }
 
+    /// What is still its own by `runs`, read since.
+    pub(super) fn without_others(&self, runs: &Noted) -> Removal {
+        let held = Held::new(runs, &self.origin, &self.app);
+        let is_own = |path: &str| runs.all().any(|run| run.is_of(&self.origin, &self.app) && run.placed.lists(path));
+        let may_go =
+            |file: &&Leaving| !held.lists_file(&file.path) && (is_own(&file.path) || !held.has_file(&file.path));
+        Removal { files: self.files.iter().filter(may_go).cloned().collect(), ..self.clone() }
+    }
+
     /// Whether no file, folder or title is named.
     pub fn is_empty(&self) -> bool {
         self.files.is_empty() && self.folders.is_empty() && self.titles.is_empty()

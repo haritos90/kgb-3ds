@@ -22,6 +22,7 @@ use crate::undo;
 
 mod card;
 mod notes;
+mod removals;
 mod rows;
 mod turns;
 

@@ -1,0 +1,40 @@
+//! What a removal finds and leaves on the card.
+
+use super::card::{place, removal_of};
+use super::*;
+
+fn names(removal: &Removal) -> Vec<&str> {
+    removal.files.iter().map(|file| file.path.as_str()).collect()
+}
+
+#[test]
+fn a_removal_leaves_what_another_app_placed_since_it_was_read() {
+    let paths = ["/3ds/shared.bin", "/3ds/own.bin"];
+    for other in [Origin::Table, Origin::Added("1".into())] {
+        let rig = rig("removal-since");
+        paths.iter().for_each(|path| place(&rig, &Origin::Table, "One", path, "one"));
+        let noted = rig.store.noted().unwrap();
+        let row = Removal::listed(rig.fs.as_ref(), rig.system.as_ref(), &noted, "One", &paths, &[]).unwrap();
+        let read = removal_of(&rig, &Origin::Table, "One");
+        assert_eq!((names(&read).len(), names(&row)), (2, paths.to_vec()));
+        place(&rig, &other, "Two", paths[0], "two");
+        for removal in [read, row] {
+            rig.store.remove(&removal, Reach::Anywhere, true);
+            assert_eq!(rig.card(), ["3ds/shared.bin=two"], "{other:?}");
+        }
+        assert_eq!(names(&removal_of(&rig, &other, "Two")), [paths[0]]);
+        assert_eq!(names(&removal_of(&rig, &Origin::Table, "One")), [""; 0]);
+    }
+}
+
+#[test]
+fn a_removal_deletes_nothing_while_the_notes_cannot_be_read() {
+    let rig = rig("removal-unread");
+    place(&rig, &Origin::Table, "One", "/3ds/own.bin", "one");
+    let removal = removal_of(&rig, &Origin::Table, "One");
+    // A folder in its place reads as no file.
+    rig.fs.remove_file(STORE_FILE).unwrap();
+    rig.fs.mkdir(STORE_FILE).unwrap();
+    rig.store.remove(&removal, Reach::Anywhere, true);
+    assert!(rig.card().iter().any(|file| file == "3ds/own.bin=one"), "{:?}", rig.card());
+}

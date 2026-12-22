@@ -26,7 +26,7 @@ pub mod words;
 use std::io;
 use std::sync::{Arc, Mutex};
 
-use crate::failure::Result;
+use crate::failure::{Fault, Result};
 use crate::install::Installer;
 use crate::lock::LockExt;
 use crate::platform::Fs;
@@ -91,7 +91,12 @@ impl Store {
 
     /// Deletes `removal`'s files; past undo only if `may_lose`.
     pub fn remove(&self, removal: &Removal, reach: Reach, may_lose: bool) {
-        removal.run(self.fs.as_ref(), &self.state, reach, may_lose);
+        // Another app may have placed some of them since.
+        let noted = match self.noted() {
+            Ok(noted) => noted,
+            Err(cause) => return self.state.log(Note::list_failed(STORE_FILE, Fault::of_io(&cause))),
+        };
+        removal.without_others(&noted).run(self.fs.as_ref(), &self.state, reach, may_lose);
         let pruned = self.notes.removed(self.fs.as_ref(), &self.state, &removal.origin, &removal.app);
         self.state.log_err(pruned, |cause| Note::create_failed(STORE_FILE, cause));
     }
