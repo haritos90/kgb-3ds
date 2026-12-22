@@ -10,7 +10,7 @@ use super::consent::{Consent, picked_in};
 use super::fetch::Web;
 use super::follow::{Ask, Ending, Follow, Listed};
 use super::ground::Ground;
-use super::note::{Installed, Notes, Origin, Owned, Placed, folded};
+use super::note::{Installed, Noted, Notes, Origin, Owned, Placed, folded};
 use super::pattern::{Looks, Pattern};
 use super::place;
 use super::place::Output;
@@ -24,10 +24,11 @@ use crate::install::errand::{Errand, Turn};
 use crate::paths;
 use crate::platform::Fs;
 use crate::pump;
-use crate::state::{Note, State, Transfer};
+use crate::state::{Note, State, Transfer, Versions, VersionsOf};
 use crate::storage::STORE_FILE;
 use crate::time;
 use crate::undo;
+use crate::version::Version;
 
 mod theirs;
 
@@ -42,6 +43,15 @@ pub struct Order {
     pub version: String,
     pub released: String,
     pub plan: Plan,
+}
+
+impl Order {
+    /// What its row reads: the app's versions, known or new.
+    pub(super) fn versions(&self, noted: &Noted) -> Versions {
+        let before = noted.installed.iter().find(|run| run.is_of(&self.origin, &self.app));
+        let of = if before.is_some() { VersionsOf::KnownApp } else { VersionsOf::NewApp };
+        Versions { from: before.and_then(|run| Version::parse(&run.version)), to: Version::parse(&self.version), of }
+    }
 }
 
 /// An order with who follows it.
@@ -134,7 +144,10 @@ impl Errand for Run {
         let transfer = turn.transfer().clone();
         let noted = notes.read(turn.fs(), turn.state());
         let noted = turn.state().log_err(noted, |cause| Note::list_failed(STORE_FILE, cause));
-        let owned = Owned::new(noted.unwrap_or_default(), &order.origin, &order.app);
+        let noted = noted.unwrap_or_default();
+        // An earlier run in the queue may have installed it.
+        transfer.set_versions(order.versions(&noted));
+        let owned = Owned::new(noted, &order.origin, &order.app);
         let mut work = Work {
             order: &order,
             follow: &follow,

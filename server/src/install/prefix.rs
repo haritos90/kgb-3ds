@@ -109,7 +109,7 @@ impl Prefix {
     /// The installed version, and the one it brings.
     pub fn versions(&self, system: &dyn Titles) -> Versions {
         let from = system.installed_version(self.title, self.media()).map(Version::of_title);
-        Versions { from, to: self.version.map(Version::of_title) }
+        Versions { from, to: self.version.map(Version::of_title), ..Versions::default() }
     }
     /// Whether it is of `title`, or its update or add-on.
     pub fn is_part_of(&self, title: u64) -> bool {

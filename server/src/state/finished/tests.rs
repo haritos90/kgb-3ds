@@ -60,7 +60,11 @@ fn a_reading_moves_up_past_other_work_and_adds_its_time() {
 
 #[test]
 fn an_install_reads_as_its_title_what_it_did_and_versions() {
-    let at = |from: Option<&str>, to: &str| Versions { from: from.and_then(Version::parse), to: Version::parse(to) };
+    let at = |from: Option<&str>, to: &str| Versions {
+        from: from.and_then(Version::parse),
+        to: Version::parse(to),
+        ..Versions::default()
+    };
     let mut install = FinishedInstall::new("/cias/Pocket Garden.cia", 1, Duration::ZERO, None);
     install.versions = at(Some("1.0.0"), "1.2.0");
     let words = |install: &FinishedInstall| (install.text(Language::DEFAULT), install.versions.text(Language::DEFAULT));

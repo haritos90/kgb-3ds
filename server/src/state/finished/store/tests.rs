@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use super::*;
 use crate::host::HostFs;
-use crate::state::{Outcome, Subject};
+use crate::state::{Outcome, Subject, VersionsOf};
 
 const PHONE: IpAddr = IpAddr::V4(Ipv4Addr::new(192, 168, 1, 20));
 const ENDED_AT: u64 = 1_795_702_591;
@@ -47,7 +47,7 @@ fn job(kind: Kind, subject: Subject, end: JobEnd) -> FinishedJob {
 
 /// An install's row.
 fn install(name: &str, failure: Option<Fault>, warning: Option<Fault>) -> FinishedInstall {
-    let versions = Versions { from: Version::parse("1.0.0"), to: Version::parse("1.2.3") };
+    let versions = Versions { from: Version::parse("1.0.0"), to: Version::parse("1.2.3"), ..Versions::default() };
     let took = Duration::from_millis(41_250);
     FinishedInstall {
         versions,
@@ -56,6 +56,12 @@ fn install(name: &str, failure: Option<Fault>, warning: Option<Fault>) -> Finish
         ended_at: Some(ENDED_AT),
         ..FinishedInstall::new(name, 3_341_984, took, failure)
     }
+}
+
+/// The row of a script that installed the app `name`.
+fn of_app(name: &str, of: VersionsOf) -> FinishedInstall {
+    let row = install(name, None, None);
+    FinishedInstall { versions: Versions { of, ..row.versions }, ..row }
 }
 
 /// A row for every kind, subject, end and outcome.
@@ -102,6 +108,8 @@ fn every_row() -> Vec<Finished> {
         FinishedInstall { ended_at: None, ..install("Timeless.cia", None, None) },
         FinishedInstall { needs_seed: true, ..install("Crystal Harbor.cia", None, None) },
         FinishedInstall::new("ticket.tik", 0, Duration::ZERO, None),
+        of_app("Lantern Bay", VersionsOf::NewApp),
+        of_app("Lantern Bay 2.0", VersionsOf::KnownApp),
     ];
     let timeless_job =
         FinishedJob { ended_at: None, ..job(Kind::Copy, Subject::Path("/old.bin".into()), JobEnd::Done) };

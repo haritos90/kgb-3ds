@@ -22,6 +22,7 @@ use crate::undo;
 
 mod card;
 mod notes;
+mod rows;
 mod turns;
 
 pub(super) const SITE: &str = "https://example.com";

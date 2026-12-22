@@ -8,7 +8,7 @@ use std::time::Duration;
 use super::super::{FINISHED_KEPT, Finished, FinishedInstall, FinishedJob, JobEnd, SaveNote};
 use crate::config::Check;
 use crate::failure::{Failure, Fault};
-use crate::state::{Job, Kind, Subject, Versions};
+use crate::state::{Job, Kind, Subject, Versions, VersionsOf};
 use crate::version::Version;
 
 /// The first line: this word, then the format's number.
@@ -109,7 +109,7 @@ fn end_fields(end: &JobEnd) -> (&'static str, String, &str) {
 }
 
 pub(super) fn install_line(install: &FinishedInstall) -> String {
-    let Versions { from, to } = install.versions;
+    let Versions { from, to, of } = install.versions;
     let line = Line::new(INSTALL)
         .words(&install.name, TEXT_BYTES_MAX)
         .maybe(from)
@@ -122,10 +122,12 @@ pub(super) fn install_line(install: &FinishedInstall) -> String {
         .maybe(install.dsiware)
         .maybe(install.ended_at)
         .plain(u8::from(install.needs_seed));
-    if install.save == SaveNote::None && install.save_backup.is_none() {
+    if install.save == SaveNote::None && install.save_backup.is_none() && of == VersionsOf::Title {
         return line.0;
     }
-    line.plain(install.save.as_str()).words(install.save_backup.as_deref().unwrap_or_default(), TEXT_BYTES_MAX).0
+    let backup = install.save_backup.as_deref().unwrap_or_default();
+    let line = line.plain(install.save.as_str()).words(backup, TEXT_BYTES_MAX);
+    if of == VersionsOf::Title { line.0 } else { line.plain(of.as_str()).0 }
 }
 
 fn job_line(ended: &FinishedJob) -> String {
@@ -230,6 +232,11 @@ impl<'a> Fields<'a> {
         self.split.next().map_or(SaveNote::None, SaveNote::parse)
     }
 
+    /// What the versions are of; older rows lack it.
+    fn later_of(&mut self) -> VersionsOf {
+        self.split.next().map_or(VersionsOf::Title, VersionsOf::parse)
+    }
+
     /// Escaped text older rows lack; empty reads as none.
     fn later_words(&mut self) -> Option<String> {
         let raw = self.split.next()?;
@@ -315,11 +322,12 @@ fn end(fields: &mut Fields<'_>) -> Option<JobEnd> {
 
 fn install_row(mut fields: Fields<'_>) -> Option<Finished> {
     let name = fields.words();
-    let versions = Versions { from: fields.version(), to: fields.version() };
+    let (from, to) = (fields.version(), fields.version());
     let (size, took, peer) = (fields.number(), fields.millis(), fields.peer());
     let (failure, warning) = (fields.fault(), fields.fault());
     let (dsiware, ended_at, needs_seed) = (fields.later_number(), fields.later_number(), fields.flag());
     let (save, save_backup) = (fields.later_save(), fields.later_words());
+    let versions = Versions { from, to, of: fields.later_of() };
     let install = FinishedInstall {
         name,
         versions,

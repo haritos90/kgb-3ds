@@ -8,7 +8,7 @@ use crate::failure::{Failure, Fault, Result};
 use crate::lock::LockExt;
 use crate::platform::{Fs, Package, System};
 use crate::pump::Reader;
-use crate::state::{Active, FinishedInstall, Note, SaveNote, State, Transfer, Versions};
+use crate::state::{Active, FinishedInstall, Note, SaveNote, State, Transfer, Versions, VersionsOf};
 use crate::title_id;
 
 /// Work the install queue runs, such as a script.
@@ -104,7 +104,10 @@ impl Turn<'_> {
         let (title, versions) = (prefix.title, prefix.versions(system));
         let transfer = &self.running.transfer;
         transfer.add_total(size);
-        transfer.set_versions(versions);
+        // A script's row tells of its app.
+        if transfer.versions().of == VersionsOf::Title {
+            transfer.set_versions(versions);
+        }
         let earlier = transfer.dsiware();
         installer.mark_transfer(transfer, &prefix, versions);
         if transfer.dsiware().is_none() {
@@ -124,13 +127,14 @@ impl Turn<'_> {
 
 impl Installer {
     /// Queues `errand`, listed as `name`; returns its waiting row.
-    pub fn queue_errand(&self, name: &str, errand: Box<dyn Errand>) -> Result<Arc<Transfer>> {
+    pub fn queue_errand(&self, name: &str, versions: Versions, errand: Box<dyn Errand>) -> Result<Arc<Transfer>> {
         self.wake_worker()?;
         let mut queue = self.queue.locked();
         if self.is_closing() {
             return Err(Fault::closing());
         }
         let active = self.state.begin_queued(name, 0);
+        active.transfer.set_versions(versions);
         let transfer = active.transfer.clone();
         queue.jobs.push_back(Job {
             path: String::new(),
@@ -150,7 +154,7 @@ impl Installer {
     /// Runs a queued errand and records how it ended.
     pub(super) fn work_errand(&self, job: Job, errand: Box<dyn Errand>) {
         let Job { name, active: queued, .. } = job;
-        let running = self.state.begin_install(None, &name, 0, Versions::default());
+        let running = self.state.begin_install(None, &name, 0, queued.transfer.versions());
         let waited = queued.transfer.clone();
         drop(queued);
         running.transfer.carry_cancel(&waited);

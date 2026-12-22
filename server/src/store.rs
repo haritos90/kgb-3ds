@@ -60,10 +60,12 @@ impl Store {
             *text = words::named(text);
         }
         let follow = Arc::new(Follow::new(order.origin.clone(), &order.app, &order.script, order.plan.steps.len()));
+        // The run tells it if the note cannot be read.
+        let versions = order.versions(&self.noted().unwrap_or_default());
         let name = order.app.clone();
         let (notes, ending) = (self.notes.clone(), Ending(follow.clone()));
         let run = Run { order, follow: follow.clone(), notes, ending };
-        follow.wait_under(self.installer.queue_errand(&name, Box::new(run))?);
+        follow.wait_under(self.installer.queue_errand(&name, versions, Box::new(run))?);
         let mut runs = self.runs.locked();
         runs.retain(|run| !run.is_ended());
         runs.push(follow.clone());

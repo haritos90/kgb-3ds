@@ -73,7 +73,7 @@ pub(crate) use throttle::{Proven, Refused, Struck};
 pub use transfers::{Figures, LARGE_TRANSFER_BYTES, Phase, Transfer, detail_size, human};
 pub use undo::UndoSummary;
 pub use unfinished::Unfinished;
-pub use versions::{InstallKind, Versions};
+pub use versions::{InstallKind, Versions, VersionsOf};
 pub use weight::Weight;
 pub use work::Ended;
 

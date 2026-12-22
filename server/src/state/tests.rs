@@ -256,7 +256,7 @@ fn the_finished_list_is_lent_again_only_once_it_changed() {
 fn installs_are_named_by_what_they_do_to_the_title() {
     let version = Version::parse;
     let kind = |from: Option<&str>, to: Option<&str>| {
-        Versions { from: from.and_then(Version::parse), to: to.and_then(Version::parse) }.kind()
+        Versions { from: from.and_then(Version::parse), to: to.and_then(Version::parse), ..Versions::default() }.kind()
     };
     assert_eq!(kind(None, Some("1.2.0")), InstallKind::Install);
     assert_eq!(kind(Some("1.2.0"), Some("1.2.0")), InstallKind::Install);
@@ -264,11 +264,11 @@ fn installs_are_named_by_what_they_do_to_the_title() {
     assert_eq!(kind(Some("3.0.0"), Some("1.0.0")), InstallKind::Downgrade);
     // A ticket carries no version.
     assert_eq!(kind(Some("1.0.0"), None), InstallKind::Install);
-    let newer = Versions { from: version("1.0.0"), to: version("1.2.0") };
+    let newer = Versions { from: version("1.0.0"), to: version("1.2.0"), ..Versions::default() };
     assert_eq!((newer.title("/cias/Game v1.2.cia"), Versions::default().title("key.tik")), ("Game v1.2", "key.tik"));
     assert_eq!(Versions { to: version("0.25.25"), ..newer }.title("KGB"), "KGB");
     let state = State::new(Settings::default());
-    let update = Versions { from: version("1.0.0"), to: version("1.2.0") };
+    let update = Versions { from: version("1.0.0"), to: version("1.2.0"), ..Versions::default() };
     let job = state.begin_install(None, "game.cia", 9, update);
     assert!(
         *job.transfer.job() == named(Kind::Install, "game.cia")
@@ -333,7 +333,8 @@ fn a_resumed_update_lists_one_install_and_counts_its_sender() {
     state.resume_update(&note);
     let installs = state.finished_installs();
     assert_eq!(installs.len(), 1);
-    let versions = Versions { from: Version::parse("0.25.2"), to: Version::parse(crate::VERSION) };
+    let versions =
+        Versions { from: Version::parse("0.25.2"), to: Version::parse(crate::VERSION), ..Versions::default() };
     assert!(installs[0].is_ok() && installs[0].name == crate::NAME && installs[0].size == 3_341_984);
     assert_eq!((installs[0].versions, installs[0].versions.kind()), (versions, InstallKind::Update));
     assert_eq!(installs[0].took, Duration::from_millis(41_250));

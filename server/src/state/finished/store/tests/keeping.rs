@@ -244,7 +244,7 @@ fn an_update_lists_once_though_both_runs_listed_it() {
     let fs = card("update");
     let before = State::new(Settings::default());
     let mut sent = install("kgb-new.cia", None, None);
-    sent.versions = Versions { from: Version::parse("0.1.0"), to: Version::parse(VERSION) };
+    sent.versions = Versions { from: Version::parse("0.1.0"), to: Version::parse(VERSION), ..Versions::default() };
     sent.peer = Some(PHONE);
     before.finish_install(install("Other.cia", None, None));
     before.finish_install(sent.clone());

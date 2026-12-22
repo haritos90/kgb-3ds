@@ -359,7 +359,8 @@ impl UpdateNote {
 
     /// The update as the Done list shows it.
     pub fn install(&self) -> FinishedInstall {
-        let versions = Versions { from: self.from.as_deref().and_then(Version::parse), to: Version::parse(VERSION) };
+        let from = self.from.as_deref().and_then(Version::parse);
+        let versions = Versions { from, to: Version::parse(VERSION), ..Versions::default() };
         FinishedInstall { versions, peer: self.peer, ..FinishedInstall::new(NAME, self.size, self.took, None) }
     }
 }
