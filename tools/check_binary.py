@@ -6,6 +6,7 @@ Usage: python3 -I -B tools/check_binary.py --elf ELF [--rsf RSF] [--cia CIA] [--
 import argparse
 import os
 import re
+import struct
 import sys
 import zipfile
 
@@ -39,6 +40,8 @@ FORBIDDEN_SYMBOLS = {
     "httpcInit",
     "sslcInit",
     "romfsInit",
+    # Removes the device that threads with an open socket still use.
+    "socExit",
 }
 
 # The app's own functions at the end of the process, weak or missing in libctru.
@@ -54,6 +57,8 @@ EXIT_CALLS = (
 MEMORY_FN = "svcControlMemory"
 MEMORY_SVC = 0x01
 MEMORY_CALLERS = {"__system_allocateHeaps"}
+# Section types with contents: SHT_PROGBITS, SHT_INIT_ARRAY, SHT_FINI_ARRAY.
+CONTENT_KINDS = {1, 14, 15}
 
 ASCII_RUN_RE = re.compile(rb"[\x20-\x7e]{6,}")
 HOME_PATH_RE = re.compile(r"(?:/Users/|/home/|C:\\Users\\)[A-Za-z0-9_.-]+")
@@ -134,7 +139,24 @@ def _callers_of(target, funcs, addr_to_name):
     return callers
 
 
-def check_exit(funcs, addr_to_name, all_by_name):
+def _data_words_naming(target, elf, addr_to_name):
+    """Addresses of the aligned words, outside the code, that hold the address of `target`."""
+    found = []
+    needles = [struct.pack("<I", addr) for addr, name in addr_to_name.items() if name == target]
+    for section in elf.sections.values():
+        if not section.addr or section.kind not in CONTENT_KINDS or section.name == ".text":
+            continue
+        raw = elf.section_bytes(section.name)
+        for needle in needles:
+            at = raw.find(needle)
+            while at >= 0:
+                if (section.addr + at) % 4 == 0:
+                    found.append(section.addr + at)
+                at = raw.find(needle, at + 1)
+    return sorted(found)
+
+
+def check_exit(elf, funcs, addr_to_name, all_by_name):
     """Checks that the app's own exit is linked and that nothing can unmap the heap."""
     errors = []
     for name in EXIT_FNS:
@@ -147,6 +169,8 @@ def check_exit(funcs, addr_to_name, all_by_name):
     callers = _callers_of(MEMORY_FN, funcs, addr_to_name)
     if callers != MEMORY_CALLERS:
         errors.append(f"{MEMORY_FN} is used by {sorted(callers)}, expected {sorted(MEMORY_CALLERS)}")
+    for at in _data_words_naming(MEMORY_FN, elf, addr_to_name):
+        errors.append(f"the address of {MEMORY_FN} is kept in data at {at:#x}, where any code can call it")
     for addr, fn in funcs.items():
         name = addr_to_name.get(addr, fn.raw_name)
         if MEMORY_SVC in fn.svcs and name != MEMORY_FN:
@@ -299,7 +323,7 @@ def check_elf_and_rsf(elf, funcs, addr_to_name, all_by_name, rsf, cia=None):
         errors.append(f"forbidden symbol linked into ELF: {sym}")
 
     # 6. The process ends with its memory mapped.
-    errors.extend(check_exit(funcs, addr_to_name, all_by_name))
+    errors.extend(check_exit(elf, funcs, addr_to_name, all_by_name))
 
     return errors
 

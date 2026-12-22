@@ -283,6 +283,7 @@ class ServiceSvcAndRamChecks(unittest.TestCase):
         names[0x1000A0] = "v7_fn"
         all_syms["getaddrinfo"] = [(0x1000B0, "T")]
         all_syms["httpcInit"] = [(0x1000C0, "T")]
+        all_syms["socExit"] = [(0x1000D0, "T")]
         errors = check_binary.check_elf_and_rsf(elf, funcs, names, all_syms, base_rsf())
         joined = "\n".join(errors)
         self.assertIn(".text size", joined)
@@ -295,6 +296,7 @@ class ServiceSvcAndRamChecks(unittest.TestCase):
         self.assertIn("bfc", joined)
         self.assertIn("forbidden symbol linked into ELF: getaddrinfo", joined)
         self.assertIn("forbidden symbol linked into ELF: httpcInit", joined)
+        self.assertIn("forbidden symbol linked into ELF: socExit", joined)
 
     def test_catches_cia_exheader_service_svc_and_stacksize_drift(self):
         elf = elf_read.Elf32(build_synthetic_elf(rodata=self._make_rodata()))
@@ -343,10 +345,11 @@ class ServiceSvcAndRamChecks(unittest.TestCase):
 class ExitChecks(unittest.TestCase):
     MEMORY = "\n00100070 <svcControlMemory>:\n  100070: ef000001 svc 0x00000001\n"
 
-    def _errors(self, disasm, kinds=("T",), renamed=None):
+    def _errors(self, disasm, kinds=("T",), renamed=None, data=b""):
+        elf = elf_read.Elf32(build_synthetic_elf(rodata=data))
         names = {0x100070: "svcControlMemory"} | EXIT_NAMES | (renamed or {})
         symbols = {"__libctru_exit": [(0x100220, kind) for kind in kinds], "userAppExit": [(0x100310, "T")]}
-        return "\n".join(check_binary.check_exit(elf_read.parse_disasm(disasm), names, symbols))
+        return "\n".join(check_binary.check_exit(elf, elf_read.parse_disasm(disasm), names, symbols))
 
     def test_passes_the_apps_own_exit(self):
         self.assertEqual(self._errors(self.MEMORY + EXIT_DISASM), "")
@@ -366,6 +369,13 @@ class ExitChecks(unittest.TestCase):
         self.assertIn("used by ['__system_allocateHeaps', 'closing']", self._errors(self.MEMORY + EXIT_DISASM + held))
         raw = "\n00100240 <closing>:\n  100240: ef000001 svc 0x00000001\n"
         self.assertIn("SVC 0x1 in closing", self._errors(self.MEMORY + EXIT_DISASM + raw))
+
+    def test_catches_the_unmapping_calls_address_in_data(self):
+        full = self.MEMORY + EXIT_DISASM
+        address = struct.pack("<I", 0x100070)
+        self.assertIn("kept in data at 0x200004", self._errors(full, data=bytes(4) + address))
+        # The same bytes across two words name nothing.
+        self.assertEqual(self._errors(full, data=bytes(2) + address + bytes(2)), "")
 
     def test_fails_when_a_function_it_looks_for_is_gone(self):
         full = self.MEMORY + EXIT_DISASM
