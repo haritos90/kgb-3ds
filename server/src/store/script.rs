@@ -274,7 +274,7 @@ impl Plan {
     pub fn check(&self, from: &Origin) -> Result<(), Fault> {
         let guarded = self.steps.iter().flat_map(Step::names).find(|path| place::is_guarded(path));
         match guarded.filter(|_| !from.is_signed()) {
-            Some(path) => Err(Fault { failure: Failure::ScriptPath, detail: Some(path.into()) }),
+            Some(path) => Err(Fault { failure: Failure::ScriptUnsigned, detail: Some(path.into()) }),
             None => Ok(()),
         }
     }

@@ -209,6 +209,7 @@ save_missing	409	error_save_missing	fix_check_saves
 details_mismatch	502	error_details_mismatch	fix_retry_later
 script_step	415	error_script_step	fix_report_if_lasts
 script_path	403	error_script_path	fix_report_if_lasts
+script_unsigned	403	error_script_unsigned	fix_signed_store
 script_pattern	415	error_script_pattern	fix_report_if_lasts
 script_looks	415	error_script_looks	fix_report_if_lasts
 script_files	413	error_script_files	fix_report_if_lasts

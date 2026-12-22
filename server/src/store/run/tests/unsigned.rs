@@ -10,7 +10,7 @@ fn unsigned(steps: &[(&str, &[&str])]) -> Order {
 }
 
 fn refused(path: &str) -> Fault {
-    Fault { failure: Failure::ScriptPath, detail: Some(path.into()) }
+    Fault { failure: Failure::ScriptUnsigned, detail: Some(path.into()) }
 }
 
 #[test]

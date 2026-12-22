@@ -123,7 +123,7 @@ fn a_script_of_an_added_store_reaches_no_start_up_path() {
         r#"{"type":"move","old":"/boot.firm","new":"/a"}"#,
         r#"{"type":"rmdir","directory":"/luma/payloads"}"#,
     ] {
-        assert_eq!(refusal(step).map(|fault| fault.failure), Some(Failure::ScriptPath), "{step}");
+        assert_eq!(refusal(step).map(|fault| fault.failure), Some(Failure::ScriptUnsigned), "{step}");
         let entry = format!(r#"{{"info":{{"title":"A"}},"a":[{step}]}}"#);
         let signed = App::read(entry.as_bytes(), &Origin::Table).unwrap();
         assert!(signed.details.scripts[0].plan.is_ok(), "{step}");

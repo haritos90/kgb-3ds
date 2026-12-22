@@ -236,7 +236,7 @@ impl Work<'_, '_> {
         let found = Listed::new(paths.filter(|path| self.consent.is_unnamed(into, path)));
         if let Some(first) = found.first.first().filter(|_| !self.order.origin.is_signed()) {
             // An unsigned store never changes these.
-            return Err(Fault { failure: Failure::ScriptPath, detail: Some(first.clone()) });
+            return Err(Fault { failure: Failure::ScriptUnsigned, detail: Some(first.clone()) });
         }
         if found.count == 0 || self.ask(Ask::Guarded(found))? { Ok(()) } else { Err(Fault::cancelled()) }
     }

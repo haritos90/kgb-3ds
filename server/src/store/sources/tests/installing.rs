@@ -99,7 +99,7 @@ fn a_start_up_path_is_refused_as_the_app_opens() {
     let step = r#"{"type":"downloadFile","file":"https://files.example.org/boot.firm","output":"/boot.firm"}"#;
     let (shop, id) = stocked("guarded", &[&format!(r#"{{"info":{{"title":"Boot"}},"a":[{step}]}}"#)]);
     let opened = shop.sources.open(id, &shop.sources.catalogue(id).unwrap(), 0).unwrap();
-    let refused = Fault { failure: Failure::ScriptPath, detail: Some("/boot.firm".into()) };
+    let refused = Fault { failure: Failure::ScriptUnsigned, detail: Some("/boot.firm".into()) };
     assert_eq!(opened.app.details.scripts[0].plan, Err(refused.clone()));
     assert_eq!((opened.order(0), opened.hosts(0)), (Err(refused.clone()), Err(refused)));
 }
@@ -108,7 +108,7 @@ fn a_start_up_path_is_refused_as_the_app_opens() {
 fn an_archive_with_a_start_up_file_lands_nothing() {
     let (shop, id) = stocked("guarded-member", &[&entry("Paper").replace("/skins/", "/")]);
     publish(&shop, &[("paper.png", b"1"), ("boot.firm", b"2")]);
-    assert_eq!(install(&shop, id, 0).unwrap_err().failure, Failure::ScriptPath);
+    assert_eq!(install(&shop, id, 0).unwrap_err().failure, Failure::ScriptUnsigned);
     assert_eq!((shop.rig.card(), shop.noted()), (Vec::<String>::new(), Vec::new()));
 }
 

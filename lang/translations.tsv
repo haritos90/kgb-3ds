@@ -2146,6 +2146,7 @@ error_sound_firmware_missing	SMALL	316	53	no sound firmware in the HOME Menu
 error_details_mismatch	SMALL	316	53	app details do not match the table
 error_script_step	SMALL	316	53	install step not supported
 error_script_path	SMALL	316	53	install path not allowed
+error_script_unsigned	SMALL	316	53	start-up or system file, for the signed store only
 error_script_pattern	SMALL	316	53	file name pattern not supported
 error_script_looks	SMALL	316	53	file name search takes too long
 error_script_files	SMALL	316	53	more files than one install may bring
@@ -2160,6 +2161,7 @@ error_store_too_many_apps	SMALL	316	53	too many apps in the store
 error_store_listed	SMALL	316	53	store already added
 error_stores_full	SMALL	316	53	no room for another store
 fix_remove_store	SMALL	316	53	remove a store first
+fix_signed_store	SMALL	316	53	look for the app under {strip_homebrew}
 fix_other_song	SMALL	316	53	choose another song
 fix_dump_sound_firmware	BODY	316	45	dump it from Rosalina's menu
 music_lid_keys_off	SMALL	200	33	No keys while screens are off

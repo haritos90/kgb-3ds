@@ -168,7 +168,7 @@ fn an_unsigned_stores_script_names_no_start_up_or_system_path() {
     };
     for path in ["/boot.firm", "/luma/x", "/gm9/scripts", "/3ds/A/b.firm"] {
         for (kind, fields) in of(path) {
-            assert_eq!(check(kind, &fields, &added), Err((Failure::ScriptPath, path.into())), "{kind} {fields:?}");
+            assert_eq!(check(kind, &fields, &added), Err((Failure::ScriptUnsigned, path.into())), "{kind} {fields:?}");
             assert_eq!(check(kind, &fields, &Origin::Table), Ok(()), "{kind} {fields:?}");
         }
     }
