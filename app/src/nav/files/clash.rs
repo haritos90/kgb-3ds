@@ -3,7 +3,8 @@
 use server::files::{self as jobs, BESIDE_FROM};
 use server::paths;
 use server::platform::Entry;
-use server::storage::{Change, OnClash, holds_kept, places_kept};
+use server::storage::{Change, OnClash, holds_kept, is_on_nand, places_kept};
+use server::toast::Toast;
 use server::undo;
 use ui::Label;
 use ui::model::{Command, Key, Line, Prompt, Tone};
@@ -14,6 +15,7 @@ use super::prompts::{base, tick};
 use super::{Ask, State};
 use crate::app::App;
 use crate::language;
+use crate::remote::Source;
 
 /// A paste waiting for what its taken names get.
 pub struct Clash {
@@ -38,6 +40,11 @@ pub(super) fn pasting(sources: Vec<String>, target: String, is_moving: bool, on_
 /// Whether `sources` come from `target` itself.
 fn is_home(sources: &[String], target: &str) -> bool {
     sources.first().is_some_and(|source| paths::is_same(paths::parent(source), target))
+}
+
+/// Whether one of `sources` lies in NAND.
+fn are_from_nand(sources: &[String]) -> bool {
+    sources.iter().any(|source| is_on_nand(source))
 }
 
 /// Names of `sources` that `listed` holds already.
@@ -72,6 +79,11 @@ impl Clash {
     /// Whether an item lands as one of the app's files.
     pub fn places_kept(&self) -> bool {
         places_kept(&self.sources, &self.target)
+    }
+
+    /// Whether an item comes out of NAND.
+    pub fn takes_from_nand(&self) -> bool {
+        are_from_nand(&self.sources)
     }
 
     /// A move between storages keeps refusing to replace.
@@ -151,6 +163,11 @@ impl State {
     /// Pastes the clipboard here; taken names ask first.
     pub(super) fn paste_here(&mut self, app: &App) -> Option<Ask> {
         let clip = self.manager.clipboard.as_ref()?;
+        // On the card, a page could download it.
+        if self.source == Source::Page && are_from_nand(&clip.paths) {
+            app.refusals.toast(Toast::ConsoleOnly, &[]);
+            return None;
+        }
         let (sources, target, moving) = (clip.paths.clone(), self.dir.clone(), clip.is_moving);
         let mut names = taken(self.listed(), &sources, &target, moving);
         if names.is_empty() {

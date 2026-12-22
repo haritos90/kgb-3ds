@@ -9,7 +9,7 @@ use super::*;
 use crate::buttons::Buttons;
 use crate::nav::Keys;
 use crate::nav::files::actions::position;
-use crate::nav::files::edit::tests::listed;
+use crate::nav::files::edit::tests::{NOTE, TEXT, in_nand, listed};
 use crate::nav::tests::{prompt, select};
 use crate::period::CONFIRM_GUARD;
 
@@ -212,4 +212,37 @@ fn undo_takes_no_file_moved_onto_the_settings_back_out() {
         .flat_map(|entry| entry.items.into_iter().filter_map(|item| item.to))
         .collect();
     assert_eq!(undone, ["/3ds/kgb/b.txt"]);
+}
+
+#[test]
+fn a_page_pastes_nothing_out_of_nand() {
+    let landed = paths::join("/out", NOTE);
+    for action in [Action::Copy, Action::Move] {
+        let mut bench = in_nand("page-out-of-nand");
+        assert!(bench.app.state.unlock_nand("135790"));
+        bench.app.sd.mkdirs("/out").unwrap();
+        choose(&mut bench, NOTE, action);
+        go_to(&mut bench, "/out");
+        choose_from_page(&mut bench, Action::Paste);
+        assert!(refused(&bench) && bench.nav.ask.is_none(), "{action:?}");
+        pump(&mut bench);
+        assert_eq!(at(&bench, &landed), None, "{action:?}");
+    }
+    let mut bench = in_nand("page-over-nand");
+    bench.app.sd.mkdirs("/out").unwrap();
+    bench.app.sd.write_all(&landed, OWN).unwrap();
+    choose(&mut bench, NOTE, Action::Copy);
+    go_to(&mut bench, "/out");
+    bench.press(Key::X);
+    bench.tap(Touch::Row(position(Action::Paste)));
+    bench.nav.ask_since = Instant::now().checked_sub(CONFIRM_GUARD).unwrap();
+    for key in [Key::X, Key::Y] {
+        from_page(&mut bench, key);
+        assert!(refused(&bench) && matches!(bench.nav.ask, Some(Ask::Clash(_))), "{key:?}");
+    }
+    pump(&mut bench);
+    assert_eq!(at(&bench, &landed).as_deref(), Some(OWN));
+    bench.press(Key::Y);
+    pump(&mut bench);
+    assert_eq!(at(&bench, &landed).as_deref(), Some(TEXT.as_bytes()), "the console may");
 }

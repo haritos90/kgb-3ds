@@ -70,7 +70,10 @@ fn keeps(ask: &Ask, keys: &Keys) -> bool {
         // Without the undo space, the other version is lost.
         Ask::ReplaceChanged(changed) => !changed.keeps_old() || changed.then() == Some(Then::Exit),
         // The app trusts its own files as it starts.
-        Ask::Clash(clash) => clash.places_kept() || (clash.loses_old() && keys.is_pressed(CONFIRM_KEY)),
+        Ask::Clash(clash) => {
+            let loses = clash.loses_old() && keys.is_pressed(CONFIRM_KEY);
+            loses || clash.places_kept() || clash.takes_from_nand()
+        }
         Ask::Extract { how, .. } => how.deletes_after,
         // One byte of the settings file, kept for undo.
         Ask::GamePatching { .. }
