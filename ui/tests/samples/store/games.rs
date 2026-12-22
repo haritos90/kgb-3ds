@@ -117,6 +117,16 @@ fn absent() -> Listing {
     }
 }
 
+/// The cursor went past the rows read so far.
+fn unread() -> Listing {
+    let mut listing = list(7);
+    for row in listing.rows.iter_mut().skip(5) {
+        *row =
+            StoreRow { name: String::new(), standing: Standing::Absent, detail: String::new(), region: String::new() };
+    }
+    listing
+}
+
 /// A made-up product code, which ends in the region's letter.
 fn product(game: &Sample) -> String {
     let region = match game.region {
@@ -235,6 +245,8 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
         ("store-games-released", released().top()),
         ("store-games-not-installed", absent().top()),
         ("store-games-search", searched().top()),
+        ("store-games-list-unread", unread().top()),
+        ("store-games-reading", list(0).unchecked(StoreCheck::Reading).top()),
         ("store-games-never", list(0).unchecked(StoreCheck::Never).top()),
         ("store-games-checking", list(0).unchecked(StoreCheck::Checking).top()),
         ("store-games-failed", list(0).unchecked(StoreCheck::Failed).top()),
@@ -260,6 +272,7 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         ("store-games-card-console", one(4, console_card())),
         ("store-games-card-unknown", one(6, unknown_card())),
         ("store-games-card-long", one(7, long_card())),
+        ("store-games-card-unread", panel(None, &at(FIRST + 8, ALL))),
         ("store-games-empty", panel(None, "")),
         ("store-games-search-card", super::searched(panel(Some(card(&GAMES[0])), &at(1, 2)))),
         ("store-games-search-none", super::searched(panel(None, ""))),

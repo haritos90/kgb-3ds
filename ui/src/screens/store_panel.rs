@@ -66,11 +66,8 @@ pub(super) fn is_slid(before: &StorePanel, after: &StorePanel) -> bool {
 
 impl Page for StorePanel {
     fn shape(&self, Locale { language, .. }: Locale) -> Shape<'_> {
-        let (name, position) = match &self.item {
-            Some(item) => (item.name(), self.position.as_str()),
-            None => (language.text(head(self.section)), ""),
-        };
-        let header = Header::new(name, position).until(search::header_end(true)).fit(Fit::Wrap);
+        let name = self.item.as_ref().map_or_else(|| language.text(head(self.section)), StoreItem::name);
+        let header = Header::new(name, &self.position).until(search::header_end(true)).fit(Fit::Wrap);
         Shape::new(header, pads(self, language))
     }
 

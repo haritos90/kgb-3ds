@@ -83,6 +83,7 @@ fn empty_label(list: &StoreList) -> Label {
     };
     let is_later = list.filter == StoreFilter::PlayLater;
     match list.check {
+        StoreCheck::Reading => Label::EmptyLoading,
         _ if is_later && list.search.is_empty() && !list.is_narrowed => Label::EmptyPlayLater,
         _ if is_later || list.has_table => no_match,
         StoreCheck::Current => no_match,

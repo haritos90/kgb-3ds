@@ -111,6 +111,8 @@ pub enum StoreCheck {
     /// The list is as the store gave it.
     #[default]
     Current,
+    /// The card is being read: what it holds is unknown.
+    Reading,
     /// No list yet, and no look begun.
     Never,
     Checking,
@@ -216,9 +218,9 @@ pub struct GameDetail {
 #[derive(Clone, PartialEq, Debug)]
 pub struct StorePanel {
     pub section: StoreSection,
-    /// None when the list is empty.
+    /// None in an empty list, or while unread.
     pub item: Option<StoreItem>,
-    /// Such as "7 of 410".
+    /// Such as "7 of 410"; empty in an empty list.
     pub position: String,
     /// The filter lit among the chips.
     pub filter: StoreFilter,

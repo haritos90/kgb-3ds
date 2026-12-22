@@ -14,7 +14,7 @@ use super::{games, later, on_store};
 
 /// Apps in a category, as the picker counts them.
 const CATEGORIES: [(&str, usize); 6] =
-    [("", 410), ("emulator", 38), ("game", 164), ("save-tool", 21), ("utility", 97), ("media", 52)];
+    [("", 410), ("emulator", 38), ("game", 164), ("media", 52), ("save-tool", 21), ("utility", 97)];
 /// What the search holds in the samples.
 const QUERY: &str = "em";
 
@@ -230,7 +230,7 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         ("store-options-searched", options(None, QUERY)),
         ("store-view", homebrew_view(0, Label::ViewAscending, &all, 1)),
         ("store-view-stars", homebrew_view(1, Label::ViewDescending, "utility", 2)),
-        ("store-categories", categories(4)),
+        ("store-categories", categories(5)),
         ("store-section-page", sections(StoreSection::Games)),
         ("store-games-view", games_view(true, 0, 0)),
         ("store-games-view-region", games_view(true, 2, 8)),

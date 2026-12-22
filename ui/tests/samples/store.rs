@@ -53,7 +53,9 @@ impl Listing {
     fn top(self) -> TopScreen {
         let chosen = (self.section, self.filter);
         let shift = store_pills_rest(language().locale(), chosen, &self.counts, &self.search, 0);
-        let hints = list_hints(self.cursor.is_some(), !self.search.is_empty());
+        // A row not read yet opens no Details.
+        let has_row = self.cursor.is_some_and(|at| !self.rows[at].name.is_empty());
+        let hints = list_hints(has_row, !self.search.is_empty());
         let body = StoreList {
             section: self.section,
             summary: self.summary,
@@ -99,7 +101,7 @@ fn panel((section, filter): (StoreSection, StoreFilter), item: Option<StoreItem>
     let shift = store_chips_rest(language(), (section, filter), 0);
     let action = |binding, is_primary, is_enabled| Action { binding, is_primary, is_enabled };
     let actions = vec![action(DETAILS, true, item.is_some()), action(OPTIONS, false, true), action(VIEW, false, true)];
-    let position = if item.is_some() { own(position) } else { String::new() };
+    let position = own(position);
     let is_searched = false;
     on_store(Bottom::StorePanel(StorePanel { section, item, position, filter, shift, is_searched, actions }))
 }

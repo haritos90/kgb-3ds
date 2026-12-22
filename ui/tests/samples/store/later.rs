@@ -108,7 +108,7 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         ("store-games-later-card", one(0, games::card(&GAMES[1]))),
         ("store-games-later-card-installed", one(INSTALLED, installed)),
         ("store-games-later-card-missing", one(MISSING, bare_card(&GONE, Standing::Missing))),
-        ("store-games-later-card-no-table", one(0, bare_card(&GAMES[1], Standing::Absent))),
+        ("store-games-later-card-no-table", one(0, bare_card(&GAMES[1], Standing::Listed))),
         ("store-games-later-panel-empty", panel(None, "")),
     ]
 }
