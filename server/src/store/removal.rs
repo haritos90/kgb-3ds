@@ -7,6 +7,7 @@ use super::place;
 use crate::card::{self, metadata};
 use crate::failure::Result;
 use crate::files;
+use crate::paths::is_junk;
 use crate::platform::{Fs, Title, Titles};
 use crate::state::{Note, Reach, State};
 use crate::title_id::media_for;
@@ -164,8 +165,9 @@ impl Removal {
     /// Whether undo keeps every file that goes.
     pub fn is_kept(&self, state: &State) -> bool {
         let item = |file: &Leaving| Item::stored(Kind::Deleted, &file.path, false, file.size);
-        self.files.is_empty()
-            || undo::would_keep(undo::limit_now(state), &self.files.iter().map(item).collect::<Vec<_>>())
+        // Undo never keeps a Mac's metadata; the rest decides.
+        let kept: Vec<Item> = self.files.iter().filter(|file| !is_junk(&file.path)).map(item).collect();
+        self.files.is_empty() || (!kept.is_empty() && undo::would_keep(undo::limit_now(state), &kept))
     }
 
     /// Deletes the files as one job, then emptied folders.
@@ -174,7 +176,11 @@ impl Removal {
         if !sources.is_empty() && may_lose {
             files::run(fs, state, files::Job::Delete, &sources, "", reach);
         } else if !sources.is_empty() {
+            let (junk, sources): (Vec<String>, Vec<String>) = sources.into_iter().partition(|path| is_junk(path));
             files::delete_kept(files::begin(state, files::Job::Delete, &sources, reach), fs, state, &sources);
+            for path in junk {
+                state.log_err(fs.remove_file(&path), |cause| Note::remove_failed(&path, cause));
+            }
         }
         // Inner folders come after the ones that hold them.
         for folder in self.folders.iter().rev() {

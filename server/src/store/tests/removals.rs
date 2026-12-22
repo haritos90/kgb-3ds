@@ -38,3 +38,20 @@ fn a_removal_deletes_nothing_while_the_notes_cannot_be_read() {
     rig.store.remove(&removal, Reach::Anywhere, true);
     assert!(rig.card().iter().any(|file| file == "3ds/own.bin=one"), "{:?}", rig.card());
 }
+
+#[test]
+fn a_macs_metadata_takes_no_other_file_from_undo() {
+    let rig = rig("removal-junk");
+    let [theme, metadata] = ["/3ds/own/theme.bin", "/3ds/own/.DS_Store"];
+    place(&rig, &Origin::Table, "One", metadata, "x");
+    let only = removal_of(&rig, &Origin::Table, "One");
+    assert!(!only.is_kept(&rig.state), "undo holds none of it");
+    place(&rig, &Origin::Table, "One", theme, "theme");
+    let removal = removal_of(&rig, &Origin::Table, "One");
+    assert!(removal.is_kept(&rig.state));
+    rig.store.remove(&removal, Reach::Anywhere, false);
+    assert!(!rig.card().iter().any(|file| file.starts_with("3ds/own")), "{:?}", rig.card());
+    let undo = undo::entries(rig.fs.as_ref(), &rig.state).unwrap();
+    let kept: Vec<&str> = undo.iter().flat_map(|entry| &entry.items).map(|item| item.path.as_str()).collect();
+    assert_eq!(kept, [theme]);
+}
