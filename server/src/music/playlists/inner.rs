@@ -15,7 +15,6 @@ pub(super) enum PendingOp {
     RemoveTrack { id: String, path: String },
     MoveTrack { id: String, from: usize, to: usize },
     RemapPrefix { from: String, to: String },
-    RemovePathOrPrefix { path: String },
 }
 
 /// Result of reading and decoding the card file unlocked.
@@ -257,23 +256,6 @@ impl Inner {
         changed
     }
 
-    pub(super) fn remove_path_or_prefix_raw(&mut self, path: &str) -> usize {
-        let target = path.trim_end_matches('/');
-        if target.is_empty() {
-            return 0;
-        }
-        let mut removed = 0usize;
-        for list in &mut self.playlists {
-            let before = list.tracks.len();
-            list.tracks.retain(|track| !paths::is_same(track, target) && !paths::is_inside(target, track));
-            removed += before - list.tracks.len();
-        }
-        if removed > 0 {
-            self.rebuild_favorites();
-        }
-        removed
-    }
-
     pub(super) fn replay(&mut self, ops: Vec<PendingOp>, max_bytes: usize) -> bool {
         // Remap provisional IDs so disk playlists are never clobbered.
         let mut id_map: HashMap<String, Option<String>> = HashMap::new();
@@ -343,9 +325,6 @@ impl Inner {
                 }
                 PendingOp::RemapPrefix { from, to } => {
                     changed |= self.remap_prefix_raw(&from, &to) > 0;
-                }
-                PendingOp::RemovePathOrPrefix { path } => {
-                    changed |= self.remove_path_or_prefix_raw(&path) > 0;
                 }
             }
         }

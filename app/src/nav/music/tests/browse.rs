@@ -382,7 +382,7 @@ fn console_new_folder_new_file_and_rename_emit_single_jobs_and_update_caches() {
 }
 
 #[test]
-fn playlists_reconcile_on_folder_rename_delete_and_offer_remove_missing() {
+fn playlists_follow_a_folder_rename_and_offer_remove_missing_after_deletes() {
     let mut bench = music("music-playlist-reconcile", &["AlbumA/01.wav", "keep.wav", "gone.wav"]);
     let list_id = bench.nav.music.playlists.create("Road", &[]).unwrap();
     bench.nav.music.playlists.toggle_favorite("/music/AlbumA/01.wav").unwrap();
@@ -409,7 +409,7 @@ fn playlists_reconcile_on_folder_rename_delete_and_offer_remove_missing() {
         ["/music/AlbumB/01.wav", "/music/keep.wav", "/music/gone.wav"]
     );
 
-    // Single-path Delete removes AlbumB/01.wav from Favorites and Road.
+    // A deleted song stays in Favorites and Road.
     assert!(
         bench
             .nav
@@ -418,26 +418,25 @@ fn playlists_reconcile_on_folder_rename_delete_and_offer_remove_missing() {
             .is_none()
     );
     bench.screens();
-    assert!(!bench.nav.music.playlists.is_favorite("/music/AlbumB/01.wav"));
-    assert_eq!(bench.nav.music.playlists.playlist(&list_id).unwrap().tracks, ["/music/keep.wav", "/music/gone.wav"]);
+    assert!(bench.nav.music.playlists.is_favorite("/music/AlbumB/01.wav"));
+    assert_eq!(bench.nav.music.playlists.playlist(&list_id).unwrap().tracks.len(), 3);
 
-    // Delete gone.wav externally so playlists hold a dead path.
+    // gone.wav leaves the card outside the app.
     bench.app.sd.remove_file("/music/gone.wav").unwrap();
 
-    // Open Road: gone.wav shows Missing and cannot play.
+    // Open Road: both show Missing and cannot play.
     bench.tap(Touch::Filter(3));
     bench.screens();
     bench.press(Key::Down);
     bench.press(Key::A);
     bench.screens();
     let Top::Files(list) = top(&mut bench) else { panic!("not playlist view") };
-    assert_eq!(list.rows.rows.len(), 2);
-    assert_eq!(list.rows.rows[0].kind, FileKind::Audio);
-    assert_eq!(list.rows.rows[1].kind, FileKind::Other);
-    assert_eq!(list.rows.rows[1].meta, language::string(Label::MusicMissing));
+    let kinds: Vec<FileKind> = list.rows.rows.iter().map(|row| row.kind).collect();
+    assert_eq!(kinds, [FileKind::Other, FileKind::Audio, FileKind::Other]);
+    assert_eq!(list.rows.rows[0].meta, language::string(Label::MusicMissing));
+    assert_eq!(list.rows.rows[2].meta, language::string(Label::MusicMissing));
 
     // Missing row disables Play and offers Remove missing.
-    bench.press(Key::Down);
     let Bottom::FilePanel(panel) = bench.screens().1.body else { panic!("not FilePanel") };
     assert!(!panel.is_primary_on, "missing track disables Play");
     assert_eq!(panel.item.as_ref().unwrap().detail, language::string(Label::MusicMissing));
@@ -451,7 +450,7 @@ fn playlists_reconcile_on_folder_rename_delete_and_offer_remove_missing() {
         .iter()
         .position(|cell| cell.label == language::string(Label::ActionRemoveMissing))
         .expect("Remove missing choice shown");
-    assert_eq!(grid.cells[remove_idx].value, "1");
+    assert_eq!(grid.cells[remove_idx].value, "2");
     bench.tap(Touch::Row(remove_idx));
     bench.screens();
     assert_eq!(bench.nav.music.playlists.playlist(&list_id).unwrap().tracks, ["/music/keep.wav"]);

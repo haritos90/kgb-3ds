@@ -20,7 +20,7 @@ use server::platform::{Entry, Fs};
 use server::state::State as ServerState;
 
 use super::super::collect::{collect_tracks, sort_folder_entries};
-use super::super::playlists::is_missing_audio;
+use super::super::playlists::{find_missing_tracks, fold_key, is_missing_audio};
 use super::reconcile::{PendingResumeOp, Replay, apply_ops};
 
 /// Between a song's artist and album in `Track::detail`.
@@ -221,10 +221,19 @@ pub(super) fn build_resume_queue(work: &ResumeWork<'_>, saved: &Resume) -> Queue
                 work.playlists.load(work.fs);
             }
             if let Some(list) = work.playlists.playlist(id)
-                && let Some(first) = list.tracks.iter().position(|path| paths::is_same(path, &saved.track_path))
+                && list.tracks.iter().any(|path| paths::is_same(path, &saved.track_path))
             {
-                let tracks: Vec<Track> = list.tracks.iter().map(|path| hydrate_track(path, work.songs)).collect();
-                return QueueBuild::Ready { tracks, first, source: ResumeSource::Playlist(id.clone()) };
+                let mut kept = list.tracks;
+                let Some(missing) =
+                    find_missing_tracks(work.fs, work.state, &kept, work.cancel, work.audio_active, false)
+                else {
+                    return QueueBuild::Cancelled;
+                };
+                kept.retain(|path| !missing.contains(&fold_key(path)));
+                if let Some(first) = kept.iter().position(|path| paths::is_same(path, &saved.track_path)) {
+                    let tracks = kept.iter().map(|path| hydrate_track(path, work.songs)).collect();
+                    return QueueBuild::Ready { tracks, first, source: ResumeSource::Playlist(id.clone()) };
+                }
             }
         }
         ResumeSource::Folder(folder) => {

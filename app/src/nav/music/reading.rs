@@ -235,7 +235,6 @@ impl State {
             self.remap_resume_if_moved(app, from, to);
         }
         for (path, _) in &ended.deleted {
-            playlists_changed |= self.playlists.remove_path_or_prefix(path) > 0;
             self.forget_resume_if_deleted(app, path);
         }
         if changes(job, "/") {

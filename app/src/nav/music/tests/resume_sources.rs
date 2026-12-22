@@ -422,3 +422,34 @@ fn homonym_and_album_artist_sources_restore_distinct_queues_across_restart() {
     assert_eq!(view.now, Some(0));
     fourth.app.music.quit();
 }
+
+#[test]
+fn resuming_a_playlist_leaves_out_the_songs_that_are_gone() {
+    let bench = on("resume-playlist-gone", Tab::Home);
+    seed_library(&bench);
+    let id = bench.nav.music.playlists.create("Mix", &[]).unwrap();
+    for path in ["/music/CompA/01.wav", "/music/CompB/02.wav", "/music/Ada/Dawn/01.wav", "/music/Ada/Dawn/02.wav"] {
+        bench.nav.music.playlists.add_track(&id, path).unwrap();
+    }
+    for gone in ["/music/CompA/01.wav", "/music/Ada/Dawn/01.wav"] {
+        bench.app.sd.remove_file(gone).unwrap();
+    }
+    let saved = Resume {
+        track_path: "/music/CompB/02.wav".into(),
+        title: "Mix Two".into(),
+        artist: String::new(),
+        elapsed_ms: 0,
+        length_ms: Some(40_000),
+        source: ResumeSource::Playlist(id.clone()),
+    };
+    resume::save(bench.app.sd.as_ref(), &saved).unwrap();
+    let mut next = finish_and_restart(bench);
+    next.tap(Touch::Playing);
+    next.screens();
+    settled(&next.app);
+    let view = next.app.music.view();
+    let queued: Vec<&str> = view.tracks.as_ref().unwrap().iter().map(|track| track.path.as_str()).collect();
+    assert_eq!((queued, view.now), (vec!["/music/CompB/02.wav", "/music/Ada/Dawn/02.wav"], Some(0)));
+    assert_eq!(next.nav.music.resume.active_source(), &ResumeSource::Playlist(id));
+    next.app.music.quit();
+}

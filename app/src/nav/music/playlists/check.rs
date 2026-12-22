@@ -151,7 +151,7 @@ impl Io {
     }
 }
 
-pub(super) fn fold_key(path: &str) -> String {
+pub(in crate::nav::music) fn fold_key(path: &str) -> String {
     paths::folded(path).collect()
 }
 
@@ -164,12 +164,12 @@ pub(in crate::nav::music) fn is_missing_audio(fs: &dyn Fs, path: &str) -> bool {
 }
 
 /// Scans `tracks` off-thread for missing files; none when cancelled.
-pub(super) fn find_missing_tracks(
+pub(in crate::nav::music) fn find_missing_tracks(
     fs: &dyn Fs,
     state: &ServerState,
     tracks: &[String],
     cancel: &AtomicBool,
-    audio_active: &AtomicBool,
+    audio_active: Option<&AtomicBool>,
     wait_first: bool,
 ) -> Option<HashSet<String>> {
     let mut missing = HashSet::new();
@@ -187,7 +187,7 @@ pub(super) fn find_missing_tracks(
             missing.insert(fold_key(path));
         }
         if (idx + 1).is_multiple_of(PLAYLIST_YIELD_EVERY) && !cancel.load(Ordering::Relaxed) {
-            yield_for_audio(Some(audio_active));
+            yield_for_audio(audio_active);
         }
     }
     (!cancel.load(Ordering::Relaxed)).then_some(missing)

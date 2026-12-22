@@ -4,8 +4,9 @@ use std::time::{Duration, Instant};
 
 use server::card::dirs;
 use server::platform::Fs;
-use server::state::{FinishedJob, Job, Kind, Subject};
+use server::storage::{Change, Pace};
 use server::time::Formats;
+use server::undo;
 use ui::Label;
 use ui::model::{Bottom, Key, Tab, Touch};
 
@@ -311,7 +312,7 @@ fn fast_scroll_at_top_level_playlists_cancels_previous_check_and_checks_next() {
 }
 
 #[test]
-fn song_options_resolves_live_playlist_position_after_concurrent_delete() {
+fn song_options_resolves_live_playlist_position_after_concurrent_removal() {
     let mut bench = music("music-song-options-live-pos", &["a.wav", "b.wav", "c.wav"]);
     let mix = bench.nav.music.playlists.create("Mix", &[]).unwrap();
     for path in ["/music/a.wav", "/music/b.wav", "/music/c.wav"] {
@@ -336,13 +337,8 @@ fn song_options_resolves_live_playlist_position_after_concurrent_delete() {
     let down_idx = find_row(&initial, Label::ActionMoveDown);
     assert!(initial.cells[up_idx].is_enabled && initial.cells[down_idx].is_enabled);
 
-    // Delete A concurrently; B shifts to index 0.
-    bench.app.sd.remove_file("/music/a.wav").unwrap();
-    let del_a = Job::new(Kind::Delete, Subject::Path("/music/a.wav".into()));
-    bench
-        .app
-        .state
-        .finish_job(FinishedJob { deleted: vec![("/music/a.wav".into(), false)], ..FinishedJob::done(del_a) });
+    // A leaves concurrently; B shifts to index 0.
+    bench.nav.music.playlists.remove_track(&mix, "/music/a.wav").unwrap();
     let Bottom::Grid(shifted) = bench.screens().1.body else { panic!("Song Options stayed open") };
     assert!(!shifted.cells[up_idx].is_enabled, "MoveUp disables once B shifts to index 0");
     assert!(shifted.cells[down_idx].is_enabled, "MoveDown stays enabled at index 0 of 2");
@@ -361,7 +357,6 @@ fn song_options_resolves_live_playlist_position_after_concurrent_delete() {
     assert!(matches!(bench.screens().1.body, Bottom::FilePanel(_)), "Remove closed Song Options");
 
     // Target vanishing while Song Options stays open closes cleanly.
-    bench.app.sd.write_all("/music/a.wav", &wav()).unwrap();
     let vanish = bench.nav.music.playlists.create("Vanish", &[]).unwrap();
     for path in ["/music/a.wav", "/music/b.wav", "/music/c.wav"] {
         bench.nav.music.playlists.add_track(&vanish, path).unwrap();
@@ -374,15 +369,41 @@ fn song_options_resolves_live_playlist_position_after_concurrent_delete() {
     bench.press(Key::Down);
     bench.press(Key::X);
     bench.screens();
-    bench.app.sd.remove_file("/music/b.wav").unwrap();
-    let del_b = Job::new(Kind::Delete, Subject::Path("/music/b.wav".into()));
-    bench
-        .app
-        .state
-        .finish_job(FinishedJob { deleted: vec![("/music/b.wav".into(), false)], ..FinishedJob::done(del_b) });
+    bench.nav.music.playlists.remove_track(&vanish, "/music/b.wav").unwrap();
     let Bottom::Grid(gone) = bench.screens().1.body else { panic!("Song Options grid") };
     assert!(!gone.cells[remove_idx].is_enabled && !gone.cells[up_idx].is_enabled && !gone.cells[down_idx].is_enabled);
     bench.tap(Touch::Row(down_idx));
     assert!(matches!(bench.screens().1.body, Bottom::FilePanel(_)), "vanished target closes Song Options cleanly");
     assert_eq!(bench.nav.music.playlists.playlist(&vanish).unwrap().tracks, ["/music/a.wav", "/music/c.wav"]);
+}
+
+#[test]
+fn undoing_a_deletion_leaves_the_star_and_the_playlist_entry() {
+    let mut bench = music("music-undo-delete-keeps-star", &["Album/one.wav", "Album/two.wav"]);
+    let list_id = bench.nav.music.playlists.create("Mix", &[]).unwrap();
+    let songs = ["/music/Album/one.wav", "/music/Album/two.wav"];
+    for path in songs {
+        bench.nav.music.playlists.toggle_favorite(path).unwrap();
+        bench.nav.music.playlists.add_track(&list_id, path).unwrap();
+    }
+    bench.screens();
+
+    let missing = |bench: &mut Bench| {
+        bench.nav.music.start_playlist_check(&bench.app, &list_id);
+        bench.screens();
+        bench.nav.music.playlist_missing_count(&list_id)
+    };
+    for (deleted, folder) in [("/music/Album/one.wav", "/music/Album"), ("/music/Album", "/music")] {
+        let change = Change::Delete { paths: vec![deleted.into()], pace: Pace::Foreground };
+        assert!(bench.nav.files.start(&bench.app, change).is_none());
+        bench.screens();
+        assert!(missing(&mut bench) > 0, "{deleted} is shown as missing");
+
+        undo::restore_in_job(bench.app.sd.as_ref(), &bench.app.state, folder).unwrap().unwrap();
+        bench.screens();
+        assert!(songs.iter().all(|path| bench.nav.music.playlists.is_favorite(path)), "{deleted} keeps its star");
+        assert_eq!(bench.nav.music.playlists.playlist(&list_id).unwrap().tracks, songs);
+        assert_eq!(missing(&mut bench), 0, "{deleted} is back");
+    }
+    bench.app.music.quit();
 }

@@ -9,8 +9,8 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 
-use check::{CheckedPlaylist, MissingCheck, PrunedPlaylist, find_missing_tracks, fold_key};
-pub(super) use check::{Io, is_missing_audio};
+use check::{CheckedPlaylist, MissingCheck, PrunedPlaylist};
+pub(super) use check::{Io, find_missing_tracks, fold_key, is_missing_audio};
 pub(super) use picker::Picker;
 use server::failure::Failure;
 use server::music::playlists::PlaylistError;
@@ -210,7 +210,7 @@ impl State {
         let (fs, state, audio_active) = (app.sd.clone(), app.state.clone(), app.music.audio_active_flag());
         let (playlist_id, tracks) = (id.to_string(), list.tracks);
         let started = self.playlist_io.checking.start(app, move || {
-            let missing = find_missing_tracks(fs.as_ref(), &state, &tracks, &stop, &audio_active, true);
+            let missing = find_missing_tracks(fs.as_ref(), &state, &tracks, &stop, Some(&audio_active), true);
             MissingCheck { id: check_id, playlist_id, revision, missing }
         });
         if started {
@@ -276,7 +276,8 @@ impl State {
         let (fs, state, audio_active) = (app.sd.clone(), app.state.clone(), app.music.audio_active_flag());
         let (playlists, target, tracks) = (self.playlists.clone(), id.to_string(), list.tracks);
         let started = self.playlist_io.pruning.start(app, move || {
-            let Some(missing) = find_missing_tracks(fs.as_ref(), &state, &tracks, &stop, &audio_active, false) else {
+            let Some(missing) = find_missing_tracks(fs.as_ref(), &state, &tracks, &stop, Some(&audio_active), false)
+            else {
                 return PrunedPlaylist {
                     id: prune_id,
                     playlist_id: target,

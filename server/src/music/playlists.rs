@@ -305,19 +305,6 @@ impl Playlists {
         changed
     }
 
-    /// Removes exact and nested paths across every playlist.
-    pub fn remove_path_or_prefix(&self, path: &str) -> usize {
-        let mut inner = self.inner.locked();
-        let removed = inner.remove_path_or_prefix_raw(path);
-        if removed > 0 {
-            inner.note_change();
-        }
-        if !inner.is_loaded && !path.trim_end_matches('/').is_empty() {
-            inner.record_pending(PendingOp::RemovePathOrPrefix { path: path.to_string() });
-        }
-        removed
-    }
-
     /// Removes tracks from playlist `id` absent according to `exists`.
     pub fn prune_missing(&self, id: &str, mut exists: impl FnMut(&str) -> bool) -> usize {
         let tracks = {

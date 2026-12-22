@@ -315,18 +315,13 @@ fn remap_prefix_handles_files_folders_case_insensitivity_and_dedup() {
 }
 
 #[test]
-fn remove_path_or_prefix_and_prune_missing_clean_favorites_and_playlists() {
+fn prune_missing_cleans_favorites_and_playlists() {
     let store = Playlists::default();
     let list = store.create("Mix", &[]).unwrap();
-    for path in ["/music/Sub/a.mp3", "/music/Sub/Nested/b.mp3", "/music/Sub2/c.mp3", "/music/keep.mp3"] {
+    for path in ["/music/Sub2/c.mp3", "/music/keep.mp3"] {
         store.toggle_favorite(path).unwrap();
         store.add_track(&list, path).unwrap();
     }
-
-    // Deleting /music/Sub removes nested tracks but spares /music/Sub2.
-    assert_eq!(store.remove_path_or_prefix("/MUSIC/SUB"), 4);
-    assert_eq!(store.playlist(FAVORITES_ID).unwrap().tracks, ["/music/Sub2/c.mp3", "/music/keep.mp3"]);
-    assert!(!store.is_favorite("/music/Sub/a.mp3") && store.is_favorite("/music/Sub2/c.mp3"));
 
     // Prune missing removes absent paths without holding lock during callback.
     let pruned = store.prune_missing(&list, |path| {
@@ -340,33 +335,31 @@ fn remove_path_or_prefix_and_prune_missing_clean_favorites_and_playlists() {
 }
 
 #[test]
-fn preload_remap_and_delete_replay_on_load_and_noop_stays_clean() {
+fn preload_remap_replays_on_load_and_noop_stays_clean() {
     let fs = card("playlists-preload-replay");
     let seed = Playlists::default();
     let list_id = seed.create("Road", &[]).unwrap();
     seed.toggle_favorite("/music/AlbumA/01.mp3").unwrap();
-    seed.toggle_favorite("/music/drop.mp3").unwrap();
+    seed.toggle_favorite("/music/keep.mp3").unwrap();
     seed.add_track(&list_id, "/music/AlbumA/01.mp3").unwrap();
-    seed.add_track(&list_id, "/music/drop.mp3").unwrap();
+    seed.add_track(&list_id, "/music/keep.mp3").unwrap();
     seed.flush(&fs).unwrap();
 
     // Matching pre-load ops replay on load and mark dirty.
     let replayed = Playlists::default();
     assert_eq!(replayed.remap_prefix("/music/AlbumA", "/music/AlbumB"), 0);
-    assert_eq!(replayed.remove_path_or_prefix("/music/drop.mp3"), 0);
     replayed.load(&fs);
     assert!(replayed.needs_flush(), "matching pre-load replay marks dirty");
     assert!(replayed.is_favorite("/music/AlbumB/01.mp3"));
-    assert!(!replayed.is_favorite("/music/drop.mp3"));
-    assert_eq!(replayed.playlist(&list_id).unwrap().tracks, ["/music/AlbumB/01.mp3"]);
+    assert!(replayed.is_favorite("/music/keep.mp3"));
+    assert_eq!(replayed.playlist(&list_id).unwrap().tracks, ["/music/AlbumB/01.mp3", "/music/keep.mp3"]);
 
     // Non-matching pre-load ops replay cleanly without marking dirty.
     let untouched = Playlists::default();
     untouched.remap_prefix("/music/Other", "/music/Moved");
-    untouched.remove_path_or_prefix("/music/missing.mp3");
     untouched.load(&fs);
     assert!(!untouched.needs_flush(), "non-matching pre-load ops stay clean");
-    assert_eq!(untouched.playlist(&list_id).unwrap().tracks, ["/music/AlbumA/01.mp3", "/music/drop.mp3"]);
+    assert_eq!(untouched.playlist(&list_id).unwrap().tracks, ["/music/AlbumA/01.mp3", "/music/keep.mp3"]);
 
     // No-op folder-prefix remap leaves loaded store clean.
     assert_eq!(untouched.remap_prefix("/music/AlbumA", "/music/AlbumA"), 0);

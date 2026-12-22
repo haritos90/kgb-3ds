@@ -335,7 +335,7 @@ fn keep_music_cache_after_close_spawns_no_lanes_and_flushes_synchronously() {
     assert_eq!(disk_lists.playlist(&mix).unwrap().tracks, ["/music/AlbumA/moved.wav"]);
     assert_eq!(resume::load(moved.app.sd.as_ref()).expect("persisted move").track_path, "/music/AlbumA/moved.wav");
 
-    // Case B: pending delete clears RAM and flushes synchronously.
+    // Case B: pending delete clears resume, keeps playlist entries.
     let mut deleted = on("shutdown-delete-no-lane", Tab::Home);
     seed_tracks(&deleted);
     read_ahead(&mut deleted);
@@ -359,7 +359,7 @@ fn keep_music_cache_after_close_spawns_no_lanes_and_flushes_synchronously() {
     assert!(deleted.nav.music.resume.saved().is_none());
     let disk_lists = Playlists::default();
     disk_lists.load(deleted.app.sd.as_ref());
-    assert!(disk_lists.playlist(&list_id).unwrap().tracks.is_empty());
+    assert_eq!(disk_lists.playlist(&list_id).unwrap().tracks, ["/music/AlbumA/01.wav"]);
     assert!(resume::load(deleted.app.sd.as_ref()).is_none());
 
     // Case C: ring overflow with pending move spawns zero lanes.

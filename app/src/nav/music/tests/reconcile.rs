@@ -13,7 +13,7 @@ use crate::tests::{settled, wav};
 use crate::whole::FsExt;
 
 #[test]
-fn undo_forget_keeps_live_playlists_and_multi_delete_reconciles() {
+fn forgetting_undo_and_deleting_songs_both_keep_playlist_entries() {
     let mut bench = music("music-undo-forget-and-multi-del", &["live.wav", "one.wav", "two.wav"]);
     let list_id = bench.nav.music.playlists.create("Mix", &[]).unwrap();
     for path in ["/music/live.wav", "/music/one.wav", "/music/two.wav"] {
@@ -54,7 +54,7 @@ fn undo_forget_keeps_live_playlists_and_multi_delete_reconciles() {
         "undo forget preserves playlists"
     );
 
-    // Multi-item Change::Delete reconciles every deleted song out of playlists.
+    // Deleted songs keep their entries, shown as missing.
     assert!(
         bench
             .nav
@@ -69,10 +69,9 @@ fn undo_forget_keeps_live_playlists_and_multi_delete_reconciles() {
             .is_none()
     );
     bench.screens();
-    assert!(!bench.nav.music.playlists.is_favorite("/music/one.wav"));
-    assert!(!bench.nav.music.playlists.is_favorite("/music/two.wav"));
-    assert!(bench.nav.music.playlists.is_favorite("/music/live.wav"));
-    assert_eq!(bench.nav.music.playlists.playlist(&list_id).unwrap().tracks, ["/music/live.wav"]);
+    let songs = ["/music/live.wav", "/music/one.wav", "/music/two.wav"];
+    assert!(songs.iter().all(|path| bench.nav.music.playlists.is_favorite(path)));
+    assert_eq!(bench.nav.music.playlists.playlist(&list_id).unwrap().tracks, songs);
 }
 
 #[test]
