@@ -136,7 +136,7 @@ fn room_is_asked_for_what_is_taken_alone() {
 fn members_take_undos_room_only_as_they_are_written() {
     let bytes = zip(&[("one", &[7; 900]), ("two", &[8; 900])]);
     let (root, fs, state) = card("members-undo", "pack", &bytes);
-    std::fs::write(root.join("old"), [1; 9000]).unwrap();
+    std::fs::write(root.join("old"), vec![1; 9000]).unwrap();
     let keep = |fs: &HostFs| {
         crate::files::delete(fs, Some(fs), &state, "/old", &own(&state)).unwrap();
         undo::entries(fs, &state).unwrap().len()

@@ -97,6 +97,21 @@ fn a_note_too_large_is_set_aside_and_begun_anew() {
 }
 
 #[test]
+fn a_title_two_apps_hold_is_offered_by_neither() {
+    let rig = rig("shared-title");
+    rig.system.add_title(Title { id: TITLE, media: Some(Media::Sd), ..Title::default() });
+    rig.run(&[("mkdir", &["directory", "/a"])]).unwrap();
+    let run = |origin: &str| format!("run\t{origin}\tSample\ta\tv1\t2026-01-01\t5\n=\t{TITLE:016X}\n");
+    let write = |text: &str| crate::card::write_whole(rig.fs.as_ref(), STORE_FILE, text.as_bytes()).unwrap();
+    write(&[run(""), run("@1")].concat());
+    for origin in [Origin::Table, added("1")] {
+        assert_eq!(removal_of(&rig, &origin, "Sample").titles, [0; 0]);
+    }
+    write(&run("@1"));
+    assert_eq!(removal_of(&rig, &added("1"), "Sample").titles, [TITLE]);
+}
+
+#[test]
 fn a_noted_title_the_system_needs_is_never_offered() {
     let rig = rig("note-titles");
     let [menu, module, game] = [0x0004_0030_0000_8F02, 0x0004_0010_0002_1000, TITLE];

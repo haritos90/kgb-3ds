@@ -225,4 +225,11 @@ fn the_downloads_of_a_run_share_its_bound() {
         assert_eq!(web.download(&link, "/two").unwrap_err().failure, Failure::ScriptBytes, "{length:?}");
         assert_eq!(rig.card(), ["one=123456"], "{length:?}");
     }
+    // A body without an end stops at the bound.
+    rig.system.sites.serve(&link, Site::Body { bytes: vec![7; 8 << 20], length: None });
+    let transfer = rig.state.unlisted(Job::new(Kind::Install, Subject::Name("Sample".into())));
+    let (system, fs, state) = (rig.system.as_ref(), rig.fs.as_ref(), rig.state.as_ref());
+    let web = Web { system, fs, state, transfer: &transfer, load: &Load::of(0, 1 << 20) };
+    assert_eq!(web.download(&link, "/two").unwrap_err().failure, Failure::ScriptBytes);
+    assert!(transfer.done() <= 2 << 20, "{}", transfer.done());
 }

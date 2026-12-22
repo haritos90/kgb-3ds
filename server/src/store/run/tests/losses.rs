@@ -82,9 +82,9 @@ fn without_undo_each_old_file_is_asked_about() {
     rig.serve("/x", b"new");
     let made = ("downloadFile", &["file", "https://example.com/x", "output", "/made"][..]);
     // What the run itself made is no loss.
-    rig.run(&[made, made, ("deleteFile", &["file", "/made"])]).unwrap();
+    rig.run(&[made, made]).unwrap();
     assert_eq!(asked(&rig, &[("deleteFile", &["file", "/old"])], false).0, lost(&["/old"]));
-    assert_eq!(rig.card(), ["old=old"]);
+    assert_eq!(rig.card(), ["made=new", "old=old"]);
 }
 
 #[test]

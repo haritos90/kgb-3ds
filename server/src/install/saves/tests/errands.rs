@@ -59,8 +59,9 @@ fn a_save_not_restored_is_told_after_a_later_failure() {
     let path = row.save_backup.expect("the backup's folder");
     assert_eq!(backup_file(&rig, &path, "slot.bin"), b"precious");
     // A failed row's line leaves warnings to their own.
-    let is_logged = |line: &String| line.contains("/old.cia") && line.contains("save not restored");
-    assert!(rig.logged().iter().any(is_logged), "{:?}", rig.logged());
+    let own = "INSTALL /old.cia save not restored";
+    let is_logged = |line: &&String| line.contains(": save data not restored") && !line.contains(own);
+    assert_eq!(rig.logged().iter().filter(is_logged).count(), 1, "{:?}", rig.logged());
 }
 
 #[test]

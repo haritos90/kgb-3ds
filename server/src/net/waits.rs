@@ -290,13 +290,18 @@ mod tests {
         assert_eq!(trickling.check(), Waited::TimedOut);
         assert_eq!(read(&watch(), 100), None);
         assert_eq!(read(&Watch::new(&never, LINK_HEAD_TIMEOUT), 1), None);
+        // A quick start makes up for no slow rest.
+        let fading = watch();
+        fading.moved(1 << 20);
+        assert!(read(&fading, 1).is_some_and(|ended| ended <= 20));
         // Time spent on anything but waiting never counts.
         let busy = watch();
         std::thread::sleep(2 * window);
         assert_eq!(busy.check(), Waited::Ready);
         // What the head took is not the body's.
         let late = watch();
-        assert!(late.wait(Deadline::after(window), |_| Ok(false)).unwrap() == Waited::TimedOut);
+        let silent = |slice: Deadline| arrives(slice).map(|_| false);
+        assert_eq!(late.wait(Deadline::after(2 * window), silent).unwrap(), Waited::TimedOut);
         late.head_read();
         assert_eq!(late.check(), Waited::Ready);
     }

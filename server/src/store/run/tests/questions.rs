@@ -32,6 +32,20 @@ fn a_folder_filled_after_its_answer_is_asked_about_again() {
 }
 
 #[test]
+fn a_folder_an_upload_fills_again_is_asked_about_again() {
+    let rig = rig("filled-by-others");
+    rig.put("junk/a", "old");
+    let pause = ("promptMessage", &["message", "Go on?", "count", "0"][..]);
+    let follow = rig.start(order("Sample", "a", &[REMOVE, pause, REMOVE]));
+    assert_eq!(answer(&follow, true), Ask::Remove(listed(&["/junk"])));
+    let paused = question(&follow);
+    rig.put("junk/a.sfc", "my game");
+    assert!(follow.answer(paused.number, true));
+    assert_eq!(answer(&follow, false), Ask::Remove(listed(&["/junk"])));
+    assert_eq!((rig.end(&follow), rig.card()), (Ok(()), vec!["junk/a.sfc=my game".into()]));
+}
+
+#[test]
 fn a_question_and_its_row_show_plain_letters() {
     let rig = rig("plain-letters");
     rig.serve("/a.3dsx", b"program");
