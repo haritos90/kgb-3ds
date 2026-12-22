@@ -24,14 +24,14 @@ jobs:
     environment: release
     steps:
       # The script and the public key only; no build code runs here.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
           sparse-checkout: |
             tools/sign.sh
             tools/release.pub
           sparse-checkout-cone-mode: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: kgb-${{ needs.ci.outputs.version }}
           path: out
@@ -47,7 +47,7 @@ jobs:
           trap 'rm -f "$key"' EXIT
           (umask 077 && printf '%s\n' "$SIGNING_KEY" > "$key")
           sh tools/sign.sh out "$key"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: kgb-${{ needs.ci.outputs.version }}-signature
           if-no-files-found: error
@@ -62,16 +62,16 @@ jobs:
       contents: write
     steps:
       # Checkout empties the workspace, so the build comes after it.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
           sparse-checkout: CHANGES.md
           sparse-checkout-cone-mode: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: kgb-${{ needs.ci.outputs.version }}
           path: out
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: kgb-${{ needs.ci.outputs.version }}-signature
           path: out

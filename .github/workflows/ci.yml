@@ -20,18 +20,20 @@ concurrency:
 jobs:
   host:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
       - name: Install the pinned toolchain
         run: rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
-      - uses: actions/setup-node@v4
+      # A release is built from its sources alone.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: github.ref_type != 'tag'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 26.13.1
-      - uses: denoland/setup-deno@v2
+      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
         with:
           deno-version: v2.9.8
       - name: Install the tools' linter
@@ -41,8 +43,8 @@ jobs:
 
   console:
     runs-on: ubuntu-latest
-    container: devkitpro/devkitarm:20260610
-    timeout-minutes: 60
+    container: devkitpro/devkitarm@sha256:116afba8df8453961de2936ffab20dd441edf4d682856c1ec8b0e53d7ed0bbf5 # 20260610
+    timeout-minutes: 90
     defaults:
       run:
         shell: bash
@@ -53,9 +55,11 @@ jobs:
         run: |
           apt-get update
           apt-get install -y --no-install-recommends clang libclang-dev curl unzip zip ca-certificates git build-essential pkg-config libssl-dev xz-utils openssl python3
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+          # All of main, to find a tagged commit there.
+          fetch-depth: 0
       - name: Read and validate the version
         id: version
         env:
@@ -70,15 +74,24 @@ jobs:
             printf 'Tag %s does not match workspace version v%s\n' "$REF_NAME" "$version" >&2
             exit 1
           fi
+          if [ "$IS_TAG" = true ] && ! git merge-base --is-ancestor HEAD origin/main; then
+            printf 'Tag %s is not on main\n' "$REF_NAME" >&2
+            exit 1
+          fi
           printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
       - name: Install Rust and the pinned toolchain
         run: |
-          curl --fail --silent --show-error --location https://sh.rustup.rs -o /tmp/rustup-init.sh
-          sh /tmp/rustup-init.sh -y --profile minimal --default-toolchain none
+          curl --fail --silent --show-error --location -o /tmp/rustup-init \
+            https://static.rust-lang.org/rustup/archive/1.29.4/x86_64-unknown-linux-gnu/rustup-init
+          echo "dd881cd289f588cae10e098b675fe77e2dc66cba7246a2ef2381f33a0f363c13  /tmp/rustup-init" | sha256sum --check --strict -
+          chmod 0755 /tmp/rustup-init
+          /tmp/rustup-init -y --profile minimal --default-toolchain none
           source "$HOME/.cargo/env"
           printf '%s\n' "$HOME/.cargo/bin" >> "$GITHUB_PATH"
           rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
+      # A release is built from its sources alone.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: github.ref_type != 'tag'
         with:
           key: devkitarm-20260610-libctru-2.7.1
       - name: Install libctru 2.7.1
@@ -119,7 +132,7 @@ jobs:
         run: make check-app
       - name: Package and verify without a signature
         run: make package
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: kgb-${{ steps.version.outputs.version }}
           if-no-files-found: error
