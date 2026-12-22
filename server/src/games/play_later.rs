@@ -155,6 +155,13 @@ pub struct Marked {
     pub is_installed: bool,
 }
 
+impl Marked {
+    /// As the table names it now, else as it did.
+    pub fn name(&self) -> &str {
+        self.game.as_ref().map_or(&self.entry.name, |game| &game.name)
+    }
+}
+
 /// The list, newest first, joined with the table.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Listing {

@@ -8,30 +8,30 @@ use crate::host::HostFs;
 use crate::storage::{GAMES_FILE, GAMES_INDEX_FILE};
 
 mod broken;
-pub(super) mod fixture;
+pub(crate) mod fixture;
 mod lists;
 mod lookups;
 mod memory;
 mod regions;
 
 /// An empty card with the app's folder.
-pub(super) fn card(name: &str) -> (HostFs, PathBuf) {
+pub(crate) fn card(name: &str) -> (HostFs, PathBuf) {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/games-unit").join(name);
     std::fs::remove_dir_all(&root).ok();
     std::fs::create_dir_all(on_card(&root, crate::card::dirs::APP)).unwrap();
     (HostFs::new(&root).unwrap(), root)
 }
 
-pub(super) fn on_card(root: &Path, path: &str) -> PathBuf {
+pub(crate) fn on_card(root: &Path, path: &str) -> PathBuf {
     root.join(path.trim_start_matches('/'))
 }
 
-pub(super) fn place(root: &Path, table: &[u8]) {
+pub(crate) fn place(root: &Path, table: &[u8]) {
     std::fs::write(on_card(root, GAMES_FILE), table).unwrap();
 }
 
 /// A card holding `table`, indexed.
-pub(super) fn indexed(name: &str, table: &[u8]) -> (HostFs, PathBuf, Catalogue) {
+pub(crate) fn indexed(name: &str, table: &[u8]) -> (HostFs, PathBuf, Catalogue) {
     let (fs, root) = card(name);
     place(&root, table);
     let catalogue = build(&fs).unwrap();

@@ -1,6 +1,6 @@
 //! Queries over the index, and windows of what they keep.
 
-use std::io;
+use std::{io, vec};
 
 use lang::search::{FOLD_GROWTH, SEARCH_CHARS, Terms};
 
@@ -227,23 +227,60 @@ impl Matches {
 
     /// Up to `count` games from place `first`; none past it.
     pub fn window(&self, fs: &dyn Fs, marks: &RowMarks, first: usize, count: usize) -> io::Result<Vec<Shown>> {
+        self.read(fs, marks, first, count)?.collect()
+    }
+
+    /// The same, read one by one as they are taken.
+    pub fn read(&self, fs: &dyn Fs, marks: &RowMarks, first: usize, count: usize) -> io::Result<Reading> {
         let rest = self.rows.get(first..).unwrap_or_default();
         let rows = &rest[..count.min(rest.len())];
         if rows.is_empty() {
-            return Ok(Vec::new());
+            return Ok(Reading { files: None, rows: Vec::new().into_iter() });
         }
         marks.check(&self.catalogue)?;
-        let mut index = self.catalogue.open(fs)?;
-        let mut table = Lines::open(fs, self.catalogue.head)?;
-        let shown = |row: &u16| {
-            let row = usize::from(*row);
-            let mut record = [0; PLACE_BYTES];
-            let at = self.catalogue.head.places_at() + (row * PLACE_BYTES) as u64;
-            read_exact_at(index.as_mut(), at, &mut record)?;
-            let game = table.game(Place::of_bytes(&record).ok_or_else(changed)?)?;
-            let (is_installed, is_listed) = (marks.installed.contains(row), marks.listed.contains(row));
-            Ok(Shown { game, is_installed, is_listed })
+        let files = Files { index: self.catalogue.open(fs)?, table: Lines::open(fs, self.catalogue.head)? };
+        let marked = |row: &u16| {
+            let at = usize::from(*row);
+            (*row, marks.installed.contains(at), marks.listed.contains(at))
         };
-        rows.iter().map(shown).collect()
+        let rows: Vec<_> = rows.iter().map(marked).collect();
+        Ok(Reading { files: Some(files), rows: rows.into_iter() })
+    }
+}
+
+/// The index and the table, open.
+struct Files {
+    index: Box<dyn FileRead>,
+    table: Lines,
+}
+
+impl Files {
+    fn game(&mut self, row: u16) -> io::Result<Game> {
+        let mut record = [0; PLACE_BYTES];
+        let at = self.table.head().places_at() + (usize::from(row) * PLACE_BYTES) as u64;
+        read_exact_at(self.index.as_mut(), at, &mut record)?;
+        self.table.game(Place::of_bytes(&record).ok_or_else(changed)?)
+    }
+}
+
+/// A window's games, each read when it is taken.
+pub struct Reading {
+    /// None for an empty window.
+    files: Option<Files>,
+    /// Row, installed, listed.
+    rows: vec::IntoIter<(u16, bool, bool)>,
+}
+
+impl Iterator for Reading {
+    type Item = io::Result<Shown>;
+
+    fn next(&mut self) -> Option<io::Result<Shown>> {
+        let (row, is_installed, is_listed) = self.rows.next()?;
+        let game = self.files.as_mut()?.game(row);
+        Some(game.map(|game| Shown { game, is_installed, is_listed }))
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        self.rows.size_hint()
     }
 }

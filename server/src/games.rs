@@ -10,7 +10,7 @@ mod query;
 mod row;
 mod scan;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use crate::catalog::{Genre, Known, Listed, Platform, Store};
 use crate::region;
@@ -21,7 +21,7 @@ pub use self::index::{Catalogue, find};
 pub use self::lookup::lookup;
 pub use self::making::{TABLE_MAX_BYTES, build, build_scratch_bytes};
 pub use self::marks::RowMarks;
-pub use self::query::{Counts, Matches, Shown, query_scratch_bytes};
+pub use self::query::{Counts, Matches, Reading, Shown, query_scratch_bytes};
 
 /// The longest line read; a longer row is skipped.
 pub const LINE_MAX_BYTES: usize = 1024;
@@ -31,7 +31,7 @@ pub const ROWS_MAX: usize = u16::MAX as usize;
 pub const CHUNK_BYTES: usize = 16 << 10;
 
 /// What the card holds of the games table.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Found {
     /// No table: there is nothing to browse.
     NoTable,
@@ -101,6 +101,10 @@ impl TitleIds {
         ids.dedup();
         ids.shrink_to_fit();
         TitleIds { ids }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.ids.is_empty()
     }
 
     pub fn contains(&self, id: u64) -> bool {

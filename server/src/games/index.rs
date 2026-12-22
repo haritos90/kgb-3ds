@@ -275,11 +275,24 @@ impl Catalogue {
 
     /// The index file; `changed` once either file is another.
     pub(super) fn open(&self, fs: &dyn Fs) -> io::Result<Box<dyn FileRead>> {
+        self.fresh_index(fs)?.ok_or_else(changed)
+    }
+
+    /// Whether the card still holds what this was opened from.
+    pub fn is_fresh(&self, fs: &dyn Fs) -> io::Result<bool> {
+        Ok(self.fresh_index(fs)?.is_some())
+    }
+
+    /// The index file; none when either file changed or went.
+    fn fresh_index(&self, fs: &dyn Fs) -> io::Result<Option<Box<dyn FileRead>>> {
         if Stamp::of_table(fs)? != Some(self.head.table) {
-            return Err(changed());
+            return Ok(None);
         }
-        let mut file = fs.open(GAMES_INDEX_FILE)?;
-        if Head::read(file.as_mut())? == Some(self.head) { Ok(file) } else { Err(changed()) }
+        let mut file = match fs.open(GAMES_INDEX_FILE) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            opened => opened?,
+        };
+        Ok((Head::read(file.as_mut())? == Some(self.head)).then_some(file))
     }
 }
 

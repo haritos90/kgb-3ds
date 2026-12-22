@@ -21,6 +21,10 @@ impl Lines {
         Ok(Lines { table: fs.open(GAMES_FILE)?, head, line: vec![0; LINE_MAX_BYTES] })
     }
 
+    pub(super) fn head(&self) -> Head {
+        self.head
+    }
+
     /// The row at `place`; `changed` when another is there.
     pub(super) fn game(&mut self, place: Place) -> io::Result<Game> {
         let bytes = self.line.get_mut(..usize::from(place.length)).ok_or_else(changed)?;
@@ -41,6 +45,9 @@ pub fn lookup(fs: &dyn Fs, catalogue: Option<&Catalogue>, ids: &TitleIds) -> io:
 
 fn by_index(fs: &dyn Fs, catalogue: &Catalogue, ids: &TitleIds) -> io::Result<Vec<Game>> {
     let mut index = catalogue.open(fs)?;
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
     let mut places: Vec<Place> = Vec::new();
     let mut chunk = vec![0; CHUNK_BYTES];
     let at = catalogue.head.places_at();

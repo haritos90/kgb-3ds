@@ -129,10 +129,26 @@ fn a_changed_table_stales_the_index_and_its_readers() {
     assert!(stale(&matches.window(&fs, &marks, 0, 5).unwrap_err()));
     let newer = build(&fs).unwrap();
     assert_eq!(newer.rows(), fixture::ROWS + 1);
+    assert!(!catalogue.is_fresh(&fs).unwrap() && newer.is_fresh(&fs).unwrap());
     assert!(stale(&newer.query(&fs, &Query::default(), &marks).unwrap_err()), "marks of the older table");
     assert!(stale(&catalogue.query(&fs, &Query::default(), &marks).unwrap_err()), "an index of the newer table");
     std::fs::remove_file(on_card(&root, GAMES_FILE)).unwrap();
     assert_eq!(find(&fs).unwrap(), Found::NoTable);
+    assert!(!newer.is_fresh(&fs).unwrap());
+}
+
+#[test]
+fn an_index_gone_under_its_readers_reads_as_changed() {
+    let (fs, root, catalogue) = indexed("gone", fixture::table().as_bytes());
+    let marks = Console::some().marks(&fs, &catalogue);
+    let matches = catalogue.query(&fs, &Query::default(), &marks).unwrap();
+    let mut reading = matches.read(&fs, &marks, 0, 3).unwrap();
+    assert_eq!(reading.size_hint(), (3, Some(3)));
+    std::fs::remove_file(on_card(&root, GAMES_INDEX_FILE)).unwrap();
+    assert!(!catalogue.is_fresh(&fs).unwrap());
+    assert!(stale(&matches.window(&fs, &marks, 0, 5).unwrap_err()));
+    assert!(reading.all(|shown| shown.is_ok()), "open files read on");
+    assert_eq!(find(&fs).unwrap(), Found::Unindexed);
 }
 
 #[test]
