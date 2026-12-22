@@ -123,6 +123,15 @@ impl<'a> Reply<'a> {
         Reply::new(Status::OK).with(JSON_HEADERS).stream(None, move |out| Ok(out.rows(&frame, items, row)?))
     }
 
+    /// The same of items read while sending; failures cut it.
+    pub fn read_rows<T>(
+        frame: Frame,
+        items: impl IntoIterator<Item = io::Result<T>> + 'a,
+        row: impl Fn(T, Object) -> Object + 'a,
+    ) -> Self {
+        Reply::new(Status::OK).with(JSON_HEADERS).stream(None, move |out| Ok(out.read_rows(&frame, items, row)?))
+    }
+
     /// Lines: one JSON object per line, written as found.
     pub fn lines(write: impl FnOnce(&mut Out<'_>) -> Result<()> + 'a) -> Self {
         let fields = [("Content-Type", LINES_TYPE), ("Cache-Control", "no-store")];
@@ -190,9 +199,20 @@ impl Out<'_> {
         items: impl IntoIterator<Item = T>,
         row: impl Fn(T, Object) -> Object,
     ) -> io::Result<()> {
+        self.read_rows(frame, items.into_iter().map(Ok), row)
+    }
+
+    /// The same of items that may fail to read.
+    fn read_rows<T>(
+        &mut self,
+        frame: &Frame,
+        items: impl IntoIterator<Item = io::Result<T>>,
+        row: impl Fn(T, Object) -> Object,
+    ) -> io::Result<()> {
         self.chunk(&frame.open)?;
         let mut text = String::new();
         for (n, item) in items.into_iter().enumerate() {
+            let item = item?;
             if n > 0 {
                 self.chunk(",")?;
             }
@@ -240,7 +260,7 @@ impl Connection {
 #[cfg(test)]
 mod tests {
     use std::cell::Cell;
-    use std::io::Write;
+    use std::io::{Read, Write};
     use std::net::{TcpListener, TcpStream};
     use std::sync::Arc;
 
@@ -270,6 +290,23 @@ mod tests {
         let (mut connection, _client) = asked(put);
         connection.send(Reply::refusal(Failure::NotFound)).unwrap();
         assert!(!connection.is_body_done() && connection.closes);
+    }
+
+    #[test]
+    fn a_row_that_cannot_be_read_leaves_the_answer_unended() {
+        let sent = |last: fn() -> io::Result<u64>| {
+            let (mut connection, mut client) = asked("GET /f HTTP/1.1\r\nHost: x\r\n\r\n");
+            let rows =
+                Reply::read_rows(Object::new().array_field("rows"), [Ok(1), last()], |n, obj| obj.number("n", n));
+            let result = connection.send(rows).map_err(|fault| fault.failure);
+            connection.flush_out().unwrap();
+            drop(connection);
+            let mut text = String::new();
+            client.read_to_string(&mut text).unwrap();
+            (result, text.ends_with("0\r\n\r\n"))
+        };
+        assert_eq!(sent(|| Ok(2)), (Ok(()), true));
+        assert_eq!(sent(|| Err(Failure::FileChanged.invalid())), (Err(Failure::FileChanged), false));
     }
 
     #[test]

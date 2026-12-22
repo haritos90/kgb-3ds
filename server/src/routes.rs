@@ -1,7 +1,7 @@
 //! Every route: methods, paths, what it needs, its handler.
 
 use crate::api::remote;
-use crate::api::{backups, debug, files, status, titles, undo, web_theme};
+use crate::api::{backups, debug, files, play_later, status, store, titles, undo, web_theme};
 use crate::ctx::Runtime;
 use crate::failure::Result;
 use crate::http::{Connection, Method, Reply, Request};
@@ -127,6 +127,10 @@ pub(crate) const ROUTES: &[Route] = &[
     Route::api("recent", GET, status::recent),
     Route::api("downloads", GET, status::downloads),
     Route::api("titles", GET, titles::list),
+    Route::api("store/games", GET, store::games),
+    Route::api("play_later", GET, play_later::list),
+    Route::api("play_later", POST, play_later::add),
+    Route::api("play_later", &[Method::Delete], play_later::remove),
     Route::api("log", GET, status::log),
     Route::api("hash", GET, files::hash),
     Route::api("debug/zeros", GET, debug::zeros).debug(),

@@ -103,6 +103,7 @@ fn held(runtime: &Runtime, request: &Request, settings: &Settings, obj: Object) 
         .optional_object("log", newest)
         .string("when_done", runtime.state.when_done().map_or(NOTHING, Leave::as_str))
         .number("ended", u64::from(runtime.state.finished_stamp()))
+        .number("store", u64::from(runtime.state.shelf().turn()))
         .bool("undo", undo::limit(settings) > 0)
 }
 

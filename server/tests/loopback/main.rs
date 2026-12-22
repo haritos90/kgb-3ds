@@ -15,6 +15,9 @@ mod files;
 mod fixture;
 mod formats;
 mod game_card;
+#[path = "../../src/games/tests/fixture.rs"]
+#[expect(dead_code, reason = "the reader's own tests use the rest")]
+mod games_table;
 mod guessing;
 mod http;
 mod install_folder;
@@ -29,6 +32,7 @@ mod nand;
 mod nand_pin;
 mod net;
 mod page_pin;
+mod play_later;
 mod press;
 mod reinstall;
 mod releases;
@@ -39,6 +43,7 @@ mod slow;
 mod speed;
 mod spellings;
 mod status;
+mod store;
 mod ticket_abuse;
 mod tickets;
 mod undo;

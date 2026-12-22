@@ -84,7 +84,7 @@ The server sends no CORS headers. `curl` and other scripts send none of these he
 
 ### Success
 
-Answers are JSON with the header `Content-Type: application/json; charset=utf-8` and `Cache-Control: no-store`, except where a route says otherwise. Names are in snake_case and numbers are integers: sizes are bytes, `mtime`, `made`, `ended_at` and the `when` of undo entries are seconds since 1970 (the `when` of a backup is text), and a name ending in `_ms` is milliseconds. A value the console does not know is `null`, or the field is absent.
+Answers are JSON with the header `Content-Type: application/json; charset=utf-8` and `Cache-Control: no-store`, except where a route says otherwise. Names are in snake_case and numbers are integers: sizes are bytes, `mtime`, `made`, `added`, `ended_at` and the `when` of undo entries are seconds since 1970 (the `when` of a backup is text), and a name ending in `_ms` is milliseconds. A value the console does not know is `null`, or the field is absent.
 
 | Status | Means |
 |---|---|
@@ -151,7 +151,7 @@ Each table lists, for one group of routes, the method and path, the query and bo
 `info` answers, shortened:
 
 ```
-{"name":"KGB","version":"0.34.12","model":"Host","new3ds":true,"firmware":"macos","ip":"192.168.1.30","host":null,"port":80,"uptime":0,"connections":1,"devices":2,"rx":14,"tx":0,"sd":{"free":157241597952,"total":944000466944},"nand":null,"battery":null,"charging":false,"battery_lasts_bytes":null,"battery_rate_state":"unread","battery_rate":null,"battery_rate_minutes":null,"battery_watts_tenths":null,"wifi":3,"installs":{"ok":0,"failed":0,"queued":0},"settings":{"pin":false,"autostart":true,"web":true,"lid":"serve","mdns":true,"date":"MM/DD/YYYY","time":"HH:MM","web_theme":"browser"},"marks":{"decimal":".","group":","},"debug":false,"load":null,"clock":"23:27","date":"12/17/2026","nand_access":false,"nand_locked":false,"titles":1,"gamecard":null,"log":{"time":"23:27:09","type":"success","text":"PUT /notes.txt 11B"},"when_done":"nothing","ended":3,"undo":true}
+{"name":"KGB","version":"0.34.12","model":"Host","new3ds":true,"firmware":"macos","ip":"192.168.1.30","host":null,"port":80,"uptime":0,"connections":1,"devices":2,"rx":14,"tx":0,"sd":{"free":157241597952,"total":944000466944},"nand":null,"battery":null,"charging":false,"battery_lasts_bytes":null,"battery_rate_state":"unread","battery_rate":null,"battery_rate_minutes":null,"battery_watts_tenths":null,"wifi":3,"installs":{"ok":0,"failed":0,"queued":0},"settings":{"pin":false,"autostart":true,"web":true,"lid":"serve","mdns":true,"date":"MM/DD/YYYY","time":"HH:MM","web_theme":"browser"},"marks":{"decimal":".","group":","},"debug":false,"load":null,"clock":"23:27","date":"12/17/2026","nand_access":false,"nand_locked":false,"titles":1,"gamecard":null,"log":{"time":"23:27:09","type":"success","text":"PUT /notes.txt 11B"},"when_done":"nothing","ended":3,"store":2,"undo":true}
 ```
 
 | Field | Holds |
@@ -179,6 +179,7 @@ Each table lists, for one group of routes, the method and path, the query and bo
 | `log` | The newest important log line as `time`, `type`, `text`, or `null`. |
 | `when_done` | The plan: `nothing`, `exit`, `restart` or `power_off`. |
 | `ended` | A number that changes whenever the list of finished jobs does. |
+| `store` | A number that changes whenever the Store should be asked about again: a game came on Play later or left it, a new games table was read, or a check began or ended. |
 | `undo` | Whether the undo space is on. |
 | `screens` | Present once the app has told whether its screens are lit. |
 
@@ -320,6 +321,48 @@ Refusing a system title answers:
 ```
 {"code":"system_not_removed","error":"system titles are not removed","fix":"Choose an installed title"}
 ```
+
+### Store
+
+The Store lists the games of the games table the console keeps, and Play later, the games a person marked in it. A list answers in windows: `first` is the place of the first row to send, from 0, and `count` how many, 1 to 100 and 50 by default. Every parameter may be left out or empty.
+
+| Route | Query and body | What it does | Answers | Refuses and fails with |
+|---|---|---|---|---|
+| `GET /:api/store/games` | `filter`, `kind`, `genre`, `copies`, `sort`, `desc`, `q`, `first`, `count` | Lists a window of the games table. | 200, an object | 400 `invalid_request` with the parameter's name as `detail` for a value it does not take; 412 `file_changed` when the table is replaced meanwhile. |
+| `GET /:api/play_later` | `filter`, `kind`, `genre`, `sort`, `desc`, `q`, `first`, `count` | Lists a window of Play later, with or without a games table. | 200, an object | 400 `invalid_request` with the parameter's name as `detail` for a value it does not take. |
+| `POST /:api/play_later` | `id` | Adds a game of the table to Play later, under the table's name. | 200, `{"listed":true,"added":1797550029}`; a game on the list already keeps its first `added` | 400 `invalid_title_id`; 409 `play_later_installed` for an installed title; 404 `not_in_games_table`; 409 `play_later_full` for more than 300 games. |
+| `DELETE /:api/play_later` | `id` | Takes a title off Play later. | 200, `{"listed":false}`, also when it was not on it | 400 `invalid_title_id`. |
+
+| Parameter | Takes |
+|---|---|
+| `filter` | `all`, the default, `installed` or `not_installed`. |
+| `kind` | `game`, `dsiware`, `virtual_console` or `demo`; every kind without it. |
+| `genre` | `action`, `adventure`, `arcade`, `board`, `communication`, `education`, `fighting`, `lifestyle`, `multiplayer`, `music`, `party`, `platformer`, `puzzle`, `racing`, `rpg`, `shooter`, `simulation`, `sports`, `strategy`, `training` or `utility`; every genre without it. |
+| `copies` | `one`, the default, for one copy of a game sold in several regions: the installed one, else the one on Play later, else the console's region's, else the first. `all` for every copy. |
+| `sort` | `name`, `publisher` or `released`, and for Play later also `added`. Games sort by `name` by default, Play later by `added`. Rows without the value come last. |
+| `desc` | `1` for the last first, `0` for the first first. By default `name` and `publisher` run from A to Z, `released` and `added` from the newest. |
+| `q` | Words that must each be in the name or the publisher, whatever their case and accents; the first 64 characters count. |
+
+`store/games` answers:
+
+```
+{"state":"current","table":true,"total":7637,"matched":1,"counts":{"all":1,"installed":0,"not_installed":1},"first":0,"games":[{"id":"0004000000126300","name":"Skyglider Resort","publisher":"Brindle Works","released":"2012-11-01","year":2012,"kind":"game","platform":"card_download","genres":["sports"],"languages":["EN","JA"],"region":"USA","product":"CTR-P-ABCE","installed":false,"listed":false}]}
+```
+
+| Field | Holds |
+|---|---|
+| `state` | How the last check of the table went: `current`, `never`, `checking` or `failed`. |
+| `table` | Whether there is a table to list; without one the games are empty, and Play later shows the names it kept. |
+| `total`, `matched` | The rows of the whole list, and those the filters and the search keep. |
+| `counts` | How many rows each `filter` would keep under the other choices. |
+| `first` | The place asked for. |
+| `released`, `year` | The release day as `YYYY-MM-DD` and its year, or `null`. |
+| `platform` | `card`, `download`, `card_download`, or the older system of a Virtual Console game, such as `nes`; `null` when the table does not say. |
+| `region`, `product` | The region its product code names, such as `EUR`, or `null`, and the product code or nothing. |
+| `installed` | Whether this title is installed; a game card in the slot does not count. |
+| `listed` | Whether it is on Play later. |
+
+A row of `play_later` has two more fields: `added`, when it came on the list, and `found`, whether the table has the title. A title the table lacks shows the name kept when it was added, and `null` or nothing for the table's facts.
 
 ### Backups
 
@@ -570,7 +613,7 @@ Where the server differs from the standard:
 | Inside `/!ctrnand` or `/!twlnand` | 403 `nand_read_only`, or 404 `not_found` while NAND is not open. |
 | Inside `/!card` | 403 `game_card_read_only`. |
 | Inside `/!saves` | 403 `saves_read_only`. |
-| The app's own state files in `/3ds/kgb/` (`settings.ini`, `resume`, `net-v1`, `homebrew.tsv`, `homebrew.sha256`, `homebrew.sha256.sig`, `homebrew-news.tsv`, `titles-v1`, `done-v1`, `autorun-v1`, `removed-v1`, `codes-checked-v1`, `plays-v1`), their leftovers, and every folder above them, `/` included | 403 `kept_read_only`. |
+| The app's own state files in `/3ds/kgb/` (`settings.ini`, `resume`, `net-v1`, `homebrew.tsv`, `homebrew.sha256`, `homebrew.sha256.sig`, `homebrew-news.tsv`, `games.tsv`, `games.sha256`, `games.sha256.sig`, `games.index`, `play-later.tsv`, `titles-v1`, `done-v1`, `autorun-v1`, `removed-v1`, `codes-checked-v1`, `plays-v1`), their leftovers, and every folder above them, `/` included | 403 `kept_read_only`. |
 | The undo space, `/3ds/kgb/undo` | 403 `undo_private` for the folder itself. Inside it, a path answers as a missing one does, 404 `not_found` or 409 `parent_missing`; the space does not show in listings. |
 
 `COPY`, `POST /:api/extract`, and `POST /:api/install` with a `path` and no `delete=1`, refuse their source: anything in NAND with 403 `nand_read_only`, or 403 `unique_to_console` for the files that identify the console; the state files and what holds them with 403 `kept_read_only`; and `settings.ini`, which holds the app password and NAND PIN, and every folder that holds it, the root included, with 403 `settings_unreadable`. A copy out of `/!card` or `/!saves` is allowed. A `COPY` out of the undo space answers 404 `not_found`; `POST /:api/install` with a `path` in it answers 403 `undo_private`, with `delete=1` or without, and so does `POST /:api/extract`.
