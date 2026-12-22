@@ -635,7 +635,7 @@ Where the server differs from the standard:
 | Inside `/!ctrnand` or `/!twlnand` | 403 `nand_read_only`, or 404 `not_found` while NAND is not open. |
 | Inside `/!card` | 403 `game_card_read_only`. |
 | Inside `/!saves` | 403 `saves_read_only`. |
-| The app's own state files in `/3ds/kgb/` (`settings.ini`, `resume`, `net-v1`, `homebrew.tsv`, `homebrew.sha256`, `homebrew.sha256.sig`, `homebrew-news.tsv`, `games.tsv`, `games.sha256`, `games.sha256.sig`, `games.index`, `play-later.tsv`, `titles-v1`, `done-v1`, `autorun-v1`, `removed-v1`, `codes-checked-v1`, `plays-v1`), their leftovers, and every folder above them, `/` included | 403 `kept_read_only`. |
+| The app's own state files in `/3ds/kgb/` (`settings.ini`, `resume`, `net-v1`, `homebrew.tsv`, `homebrew.sha256`, `homebrew.sha256.sig`, `homebrew-news.tsv`, `games.tsv`, `games.sha256`, `games.sha256.sig`, `games.index`, `play-later.tsv`, `titles-v1`, `done-v1`, `autorun-v1`, `removed-v1`, `codes-checked-v1`, `plays-v1`, `stores-v1`), their leftovers, the folder `stores` beside them with all it holds, and every folder above them, `/` included | 403 `kept_read_only`. |
 | The undo space, `/3ds/kgb/undo` | 403 `undo_private` for the folder itself. Inside it, a path answers as a missing one does, 404 `not_found` or 409 `parent_missing`; the space does not show in listings. |
 
 `COPY`, `POST /:api/extract`, and `POST /:api/install` with a `path` and no `delete=1`, refuse their source: anything in NAND with 403 `nand_read_only`, or 403 `unique_to_console` for the files that identify the console; the state files and what holds them with 403 `kept_read_only`; and `settings.ini`, which holds the app password and NAND PIN, and every folder that holds it, the root included, with 403 `settings_unreadable`. A copy out of `/!card` or `/!saves` is allowed. A `COPY` out of the undo space answers 404 `not_found`; `POST /:api/install` with a `path` in it answers 403 `undo_private`, with `delete=1` or without, and so does `POST /:api/extract`.
@@ -883,6 +883,11 @@ Every failure has a `code` and a status. `error` is the English text of the defa
 | `release_file_missing` | 502 | no matching file in the release |
 | `release_limit` | 502 | GitHub takes no more requests this hour |
 | `nothing_extracted` | 502 | nothing to install in the archive |
+| `not_a_store` | 415 | not a store file |
+| `store_version` | 415 | store format not supported |
+| `store_too_many_apps` | 413 | too many apps in the store |
+| `store_listed` | 409 | store already added |
+| `stores_full` | 409 | no room for another store |
 
 ## What is not promised
 

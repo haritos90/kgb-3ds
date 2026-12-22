@@ -1,0 +1,125 @@
+//! Apps of added stores, installed and removed by the engine.
+
+use super::*;
+use crate::archive::members::tests::zip;
+use crate::store::removal::Removal;
+use crate::store::tests::order;
+
+const ARCHIVE: &str = "https://files.example.org/a.zip";
+
+/// Puts `members` where `entry`'s script fetches them.
+fn publish(shop: &Shop, members: &[(&str, &[u8])]) {
+    let bytes = zip(members);
+    let length = Some(bytes.len() as u64);
+    shop.rig.system.sites.serve(ARCHIVE, Site::Body { bytes, length });
+}
+
+/// Installs the first script of the app in `row`.
+fn install(shop: &Shop, id: StoreId, row: usize) -> Result<()> {
+    let catalogue = shop.sources.catalogue(id).unwrap();
+    let order = shop.sources.open(id, &catalogue, row).unwrap().order(0)?;
+    let follow = shop.rig.start(order);
+    shop.rig.end(&follow)
+}
+
+/// Removes `origin`'s app `app`, and names what went.
+fn remove(shop: &Shop, origin: &Origin, app: &str) -> Vec<String> {
+    let rig = &shop.rig;
+    let removal = Removal::noted(rig.fs.as_ref(), rig.system.as_ref(), &shop.noted(), origin, app).unwrap();
+    rig.store.remove(&removal, Reach::Anywhere, false);
+    removal.files.into_iter().map(|file| file.path).collect()
+}
+
+#[test]
+fn an_app_installs_is_noted_and_is_removed() {
+    let (shop, id) = stocked("install", &[&entry("Paper")]);
+    publish(&shop, &[("paper.png", b"1"), ("more/paper.txt", b"2")]);
+    install(&shop, id, 0).unwrap();
+    assert_eq!(shop.rig.card(), ["skins/more/paper.txt=2", "skins/paper.png=1"]);
+    let [run] = &shop.noted()[..] else { panic!("{:?}", shop.noted()) };
+    assert_eq!((&run.origin, run.app.as_str()), (&id.origin(), "Paper"));
+    assert_eq!((run.script.as_str(), run.version.as_str(), run.released.as_str()), ("Paper.zip", "v1.0", "2026-05-01"));
+    // The store goes, the note of its app stays.
+    shop.sources.remove(id).unwrap();
+    assert_eq!(remove(&shop, &id.origin(), "Paper"), ["/skins/more/paper.txt", "/skins/paper.png"]);
+    assert_eq!((shop.rig.card(), shop.noted()), (Vec::<String>::new(), Vec::new()));
+}
+
+#[test]
+fn apps_of_one_name_keep_notes_of_their_own() {
+    let (shop, id) = stocked("same-name", &[&entry("Paper")]);
+    let other = "https://store.example.org/other.unistore";
+    shop.serve(other, &store(1, &[&entry("Paper").replace("/skins/", "/other/")]));
+    let second = shop.added(other).unwrap();
+    publish(&shop, &[("paper.png", b"1")]);
+    install(&shop, id, 0).unwrap();
+    install(&shop, second, 0).unwrap();
+    let steps: [(&str, &[&str]); 2] =
+        [("downloadFile", &["file", ARCHIVE, "output", "/a.zip"]), ("move", &["old", "/a.zip", "new", "/signed.zip"])];
+    shop.rig.end(&shop.rig.start(order("Paper", "Paper.zip", &steps))).unwrap();
+    let noted = || shop.noted().into_iter().map(|run| (run.origin, run.app)).collect::<Vec<_>>();
+    let paper = |origin: Origin| (origin, "Paper".to_string());
+    assert_eq!(noted(), [paper(Origin::Table), paper(second.origin()), paper(id.origin())]);
+    assert_eq!(remove(&shop, &Origin::Table, "Paper"), ["/signed.zip"]);
+    assert_eq!(remove(&shop, &second.origin(), "Paper"), ["/other/paper.png"]);
+    assert_eq!((shop.rig.card(), noted()), (vec!["skins/paper.png=1".into()], vec![paper(id.origin())]));
+}
+
+#[test]
+fn a_refused_script_gives_no_order() {
+    let bad = r#"{"info":{"title":"Bad"},"a":[{"type":"deleteFile","file":"/3ds/kgb/settings.ini"}]}"#;
+    let (shop, id) = stocked("no-order", &[bad]);
+    let catalogue = shop.sources.catalogue(id).unwrap();
+    let opened = shop.sources.open(id, &catalogue, 0).unwrap();
+    assert_eq!(opened.order(0).unwrap_err().failure, Failure::ScriptPath);
+    assert_eq!(opened.order(1).unwrap_err().failure, Failure::FileChanged);
+}
+
+#[test]
+fn the_hosts_a_script_loads_from_are_named_once() {
+    let from = |link: &str| format!(r#"{{"type":"downloadFile","file":"{link}","output":"/a"}}"#);
+    let release = r#"{"type":"downloadRelease","repo":"oakes/relay","file":"a","output":"/b"}"#;
+    let steps = [
+        from("https://Files.example.org:8443/a"),
+        release.into(),
+        r#"{"type":"deleteFile","file":"/a"}"#.into(),
+        from("https://files.example.org/b"),
+    ];
+    let bad = from("http://files.example.org/a");
+    let text = format!(r#"{{"info":{{"title":"Relay"}},"a":[{}],"b":[{bad}]}}"#, steps.join(","));
+    let (shop, id) = stocked("hosts", &[&text]);
+    let opened = shop.sources.open(id, &shop.sources.catalogue(id).unwrap(), 0).unwrap();
+    assert_eq!(opened.hosts(0).unwrap(), ["files.example.org", "api.github.com", "github.com"]);
+    assert_eq!(opened.hosts(1).unwrap_err().failure, Failure::NotEncrypted);
+}
+
+#[test]
+fn a_start_up_path_is_refused_as_the_app_opens() {
+    let step = r#"{"type":"downloadFile","file":"https://files.example.org/boot.firm","output":"/boot.firm"}"#;
+    let (shop, id) = stocked("guarded", &[&format!(r#"{{"info":{{"title":"Boot"}},"a":[{step}]}}"#)]);
+    let opened = shop.sources.open(id, &shop.sources.catalogue(id).unwrap(), 0).unwrap();
+    let refused = Fault { failure: Failure::ScriptPath, detail: Some("/boot.firm".into()) };
+    assert_eq!(opened.app.details.scripts[0].plan, Err(refused.clone()));
+    assert_eq!((opened.order(0), opened.hosts(0)), (Err(refused.clone()), Err(refused)));
+}
+
+#[test]
+fn an_archive_with_a_start_up_file_lands_nothing() {
+    let (shop, id) = stocked("guarded-member", &[&entry("Paper").replace("/skins/", "/")]);
+    publish(&shop, &[("paper.png", b"1"), ("boot.firm", b"2")]);
+    assert_eq!(install(&shop, id, 0).unwrap_err().failure, Failure::ScriptPath);
+    assert_eq!((shop.rig.card(), shop.noted()), (Vec::<String>::new(), Vec::new()));
+}
+
+#[test]
+fn a_run_shows_the_name_its_store_gives() {
+    let (shop, id) = stocked("shown-name", &[&entry("Paper")]);
+    publish(&shop, &[("paper.png", b"1")]);
+    let opened = shop.sources.open(id, &shop.sources.catalogue(id).unwrap(), 0).unwrap();
+    let follow = shop.rig.start(opened.order(0).unwrap());
+    shop.rig.end(&follow).unwrap();
+    assert_eq!((&follow.origin, follow.app.as_str()), (&id.origin(), "Paper"));
+    let name = |row: Finished| if let Finished::Install(row) = row { Some(row.name) } else { None };
+    let shown: Vec<String> = shop.rig.state.finished().into_iter().filter_map(name).collect();
+    assert_eq!(shown, ["Paper"]);
+}

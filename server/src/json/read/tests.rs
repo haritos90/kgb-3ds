@@ -332,3 +332,17 @@ fn skipped_text_is_passed_over_unchecked() {
     let bytes = b"{\"a\":\"\xff\xfe\"}";
     assert!(is_malformed(bytes) && Reader::new(&bytes[..], LIMITS).skip().is_ok());
 }
+
+#[test]
+fn a_values_place_is_known_as_it_is_read() {
+    // Longer than a chunk, so places cross one.
+    let text = format!("[ {{\"a\": \"{}\"}} ,[2]]", "x".repeat(5000));
+    let mut reader = Reader::new(text.as_bytes(), LIMITS);
+    let mut places = Vec::new();
+    while let Some(event) = reader.pull().unwrap() {
+        let is_edge = matches!(event, Event::ObjectStart | Event::ObjectEnd | Event::ArrayStart | Event::ArrayEnd);
+        places.extend(is_edge.then(|| reader.offset() as usize - 1));
+    }
+    let letters: Vec<u8> = places.iter().map(|at| text.as_bytes()[*at]).collect();
+    assert_eq!(letters, *b"[{}[]]");
+}

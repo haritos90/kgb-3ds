@@ -14,6 +14,11 @@ impl Failure {
         KEYS[self as usize]
     }
 
+    /// The failure `key` names, as `key` writes it.
+    pub fn of_key(key: &str) -> Option<Failure> {
+        Failure::ALL.into_iter().find(|failure| failure.key() == key)
+    }
+
     /// The HTTP status it answers with.
     pub fn status(self) -> u16 {
         STATUSES[self as usize]

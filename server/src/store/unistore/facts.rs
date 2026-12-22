@@ -1,0 +1,196 @@
+//! An entry's `info`, worded as the signed table words it.
+
+use std::io::{self, Read};
+
+use super::Mark;
+use super::values::{Value, Values};
+use crate::homebrew::{Release, is_day, words};
+use crate::store::details::{Details, MOST_BEFORE_BYTES, MOST_NOTES_BYTES, MOST_SHOTS, Shot};
+use crate::store::script::{MOST_LINK_BYTES, link};
+use crate::store::words::{MOST_NAME_BYTES, Shape, named};
+
+/// The keys read, in no order.
+const KEYS: [&str; 15] = [
+    "title",
+    "version",
+    "last_updated",
+    "title_ids",
+    "installed_files",
+    "author",
+    "category",
+    "license",
+    "stars",
+    "description",
+    "console",
+    "wiki",
+    "preinstall_message",
+    "releasenotes",
+    "screenshots",
+];
+/// Most IDs, files, categories or consoles taken of one app.
+const MOST_ITEMS: usize = 32;
+/// The longest description kept, in bytes.
+const MOST_DESCRIPTION_BYTES: usize = 1024;
+/// Bytes of the day a time starts with.
+const DAY_BYTES: usize = 10;
+
+/// An app's facts, its downloads left aside.
+#[derive(Default)]
+pub(super) struct Facts {
+    pub(super) release: Release,
+    pub(super) mark: Mark,
+    pub(super) details: Details,
+}
+
+/// `text` single-spaced, without picture codes such as `:video_game:`.
+fn plain(text: &str) -> String {
+    let is_code = |part: &str| {
+        !part.is_empty() && part.bytes().all(|byte| matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'_' | b'+' | b'-'))
+    };
+    let mut found = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some((before, after)) = rest.split_once(':') {
+        found.push_str(before);
+        match after.split_once(':') {
+            Some((code, left)) if is_code(code) => {
+                found.push(' ');
+                rest = left;
+            }
+            _ => {
+                found.push(':');
+                rest = after;
+            }
+        }
+    }
+    found.push_str(rest);
+    found.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// The day that starts `text`: `2026-05-01 at 10:00 (UTC)`.
+fn day(text: &str) -> String {
+    text.get(..DAY_BYTES).filter(|day| is_day(day)).unwrap_or_default().into()
+}
+
+/// The next value as a link a script could follow.
+fn address<R: Read>(values: &mut Values<R>) -> io::Result<Option<String>> {
+    Ok(values.whole_text(MOST_LINK_BYTES)?.and_then(|text| link(&text).ok()))
+}
+
+/// The items of the next list as cells, each once.
+fn cells<R: Read>(values: &mut Values<R>) -> io::Result<Vec<String>> {
+    let mut found: Vec<String> = Vec::new();
+    for item in values.list(MOST_ITEMS, |value| value.whole_text(MOST_NAME_BYTES))? {
+        // An index row joins its items by `|`.
+        let item = named(&item.replace('|', " "));
+        if !item.is_empty() && !found.contains(&item) {
+            found.push(item);
+        }
+    }
+    found.shrink_to_fit();
+    Ok(found)
+}
+
+/// The title IDs of the next list, each once.
+fn ids<R: Read>(values: &mut Values<R>) -> io::Result<Vec<u64>> {
+    let mut found = Vec::new();
+    for id in values.list(MOST_ITEMS, |value| u32::try_from(value.number()?).ok())? {
+        if !found.contains(&u64::from(id)) {
+            found.push(id.into());
+        }
+    }
+    Ok(found)
+}
+
+/// The next value as a name; empty without one.
+pub(super) fn name<R: Read>(values: &mut Values<R>) -> io::Result<String> {
+    Ok(named(&values.whole_text(MOST_NAME_BYTES)?.unwrap_or_default()))
+}
+
+/// The next value's text on one line, bounded.
+fn short<R: Read>(values: &mut Values<R>) -> io::Result<String> {
+    Ok(named(&values.text()?.unwrap_or_default()))
+}
+
+/// The pictures of the next list.
+fn shots<R: Read>(values: &mut Values<R>) -> io::Result<Vec<Shot>> {
+    let depth = values.depth();
+    let mut shots = Vec::new();
+    if matches!(values.value()?, Value::List) {
+        loop {
+            match values.value()? {
+                Value::End => break,
+                Value::Object => shots.extend(shot(values)?.filter(|_| shots.len() < MOST_SHOTS)),
+                _ => {}
+            }
+            values.leave(depth + 1)?;
+        }
+    }
+    values.leave(depth)?;
+    Ok(shots)
+}
+
+/// One picture, its object open.
+fn shot<R: Read>(values: &mut Values<R>) -> io::Result<Option<Shot>> {
+    let (mut picture, mut caption) = (None, None);
+    while let Some(key) = values.key()? {
+        match key.as_str() {
+            "url" if picture.is_none() => picture = Some(address(values)?),
+            "description" if caption.is_none() => caption = Some(short(values)?),
+            _ => values.skip()?,
+        }
+    }
+    Ok(picture.flatten().map(|link| Shot { link, caption: caption.unwrap_or_default() }))
+}
+
+impl Facts {
+    /// The next value's facts; none unless it is an object.
+    pub(super) fn read<R: Read>(values: &mut Values<R>) -> io::Result<Option<Facts>> {
+        if !values.enters_object()? {
+            return Ok(None);
+        }
+        let mut facts = Facts::default();
+        let mut has_read = [false; KEYS.len()];
+        while let Some(key) = values.key()? {
+            match KEYS.iter().position(|known| *known == key) {
+                // The first of two equal keys counts.
+                Some(at) if !std::mem::replace(&mut has_read[at], true) => facts.take(&key, values)?,
+                _ => values.skip()?,
+            }
+        }
+        Ok(Some(facts))
+    }
+
+    fn take<R: Read>(&mut self, key: &str, values: &mut Values<R>) -> io::Result<()> {
+        let Facts { release, mark, details } = self;
+        match key {
+            "title" => release.name = name(values)?,
+            "version" => release.version = name(values)?,
+            "last_updated" => release.released = day(&values.text()?.unwrap_or_default()),
+            "title_ids" => release.ids = ids(values)?,
+            "installed_files" => {
+                release.files = cells(values)?;
+                release.files.retain(|file| words::is_path(file));
+            }
+            "author" => release.author = short(values)?,
+            "category" => release.categories = cells(values)?,
+            "license" => release.licence = short(values)?,
+            "stars" => release.stars = values.number()?.and_then(|stars| u32::try_from(stars).ok()),
+            "description" => {
+                let text = plain(&values.text()?.unwrap_or_default());
+                release.description = Shape::Line.cut(&text, MOST_DESCRIPTION_BYTES);
+            }
+            "console" => mark.consoles = cells(values)?,
+            "wiki" => details.wiki = address(values)?,
+            "preinstall_message" => {
+                let text = Shape::Lines.cut(&values.text()?.unwrap_or_default(), MOST_BEFORE_BYTES);
+                details.before = Some(text).filter(|text| !text.is_empty());
+            }
+            "releasenotes" => {
+                details.notes = Shape::Lines.cut(&values.text()?.unwrap_or_default(), MOST_NOTES_BYTES);
+            }
+            "screenshots" => details.shots = shots(values)?,
+            _ => values.skip()?,
+        }
+        Ok(())
+    }
+}

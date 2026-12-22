@@ -57,6 +57,8 @@ pub mod dirs {
     pub const SAVES: &str = app_path!("/saves");
     /// Titles' icons and ExeFS files, a folder per title.
     pub const EXPORTS: &str = app_path!("/exports");
+    /// Files and indexes of the stores added by link.
+    pub const STORES: &str = app_path!("/stores");
 }
 
 /// A helper's mark on a name it makes from another.

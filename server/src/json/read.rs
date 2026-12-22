@@ -275,6 +275,11 @@ impl<R: Read> Reader<R> {
         Ok(())
     }
 
+    /// Bytes of the source read by now.
+    pub fn offset(&self) -> u64 {
+        self.input.before + self.input.at as u64
+    }
+
     /// Objects and arrays open now.
     pub fn depth(&self) -> usize {
         self.open.len()

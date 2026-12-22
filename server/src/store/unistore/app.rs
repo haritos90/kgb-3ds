@@ -1,0 +1,128 @@
+//! One app's entry, as the Store shows and runs it.
+
+use std::io::{self, Read};
+
+use super::App;
+use super::facts::Facts;
+use super::values::{Value, Values, not_a_store};
+use crate::store::details::{MOST_FILE_BYTES, MOST_SCRIPTS, Script};
+use crate::store::note::Origin;
+use crate::store::script::Plan;
+use crate::store::words::{MOST_NAME_BYTES, named};
+
+/// A nested value, as a step's checks see it.
+const NESTED: &str = "[]";
+
+impl App {
+    /// Reads the one entry `source` holds, of the store `from`.
+    pub(in crate::store) fn read(source: impl Read, from: &Origin) -> io::Result<App> {
+        let mut values = Values::new(source, MOST_FILE_BYTES);
+        if !values.enters_object()? {
+            return Err(not_a_store("byte 0"));
+        }
+        let mut facts = None;
+        let mut scripts: Vec<Script> = Vec::new();
+        while let Some(key) = values.key()? {
+            let is_whole = key.len() <= MOST_NAME_BYTES;
+            let name = named(&key);
+            let is_taken = scripts.iter().any(|script| script.name == name);
+            match key.as_str() {
+                "info" if facts.is_none() => facts = Some(Facts::read(&mut values)?),
+                "info" => values.skip()?,
+                _ if is_whole && !name.is_empty() && !is_taken && scripts.len() < MOST_SCRIPTS => {
+                    scripts.extend(script(&mut values, name, from)?);
+                }
+                _ => values.skip()?,
+            }
+        }
+        values.next()?;
+        let mut facts = facts.flatten().ok_or_else(|| not_a_store("info"))?;
+        facts.details.scripts = scripts;
+        Ok(App { release: facts.release, details: facts.details })
+    }
+}
+
+/// The next value as a download; none without steps.
+fn script<R: Read>(values: &mut Values<R>, name: String, from: &Origin) -> io::Result<Option<Script>> {
+    let mut script = Script { name, size: None, build: None, plan: Ok(Plan::default()) };
+    let outside = values.depth();
+    let has_steps = match values.value()? {
+        Value::List => {
+            steps(values, &mut script)?;
+            true
+        }
+        Value::Object => fields(values, &mut script)?,
+        _ => false,
+    };
+    values.leave(outside)?;
+    script.finish();
+    script.plan = script.plan.and_then(|plan| plan.check(from).map(|()| plan));
+    Ok(has_steps.then_some(script))
+}
+
+/// A download's own fields, its object open.
+fn fields<R: Read>(values: &mut Values<R>, script: &mut Script) -> io::Result<bool> {
+    let inside = values.depth();
+    let mut has_steps = false;
+    while let Some(key) = values.key()? {
+        match key.as_str() {
+            "script" if !has_steps => {
+                has_steps = matches!(values.value()?, Value::List);
+                if has_steps {
+                    steps(values, script)?;
+                }
+            }
+            "size" if script.size.is_none() => script.size = field(values)?,
+            "type" if script.build.is_none() => script.build = field(values)?,
+            _ => values.skip()?,
+        }
+        values.leave(inside)?;
+    }
+    Ok(has_steps)
+}
+
+/// The next value as a download's size or build.
+fn field<R: Read>(values: &mut Values<R>) -> io::Result<Option<String>> {
+    Ok(values.whole_text(MOST_NAME_BYTES)?.map(|text| named(&text)))
+}
+
+/// Adds the open list's steps, checked as signed ones are.
+fn steps<R: Read>(values: &mut Values<R>, script: &mut Script) -> io::Result<()> {
+    let inside = values.depth();
+    loop {
+        match values.value()? {
+            Value::End => return Ok(()),
+            Value::Object => script.add(&step(values)?),
+            // No step at all: its kind is unknown.
+            other => script.add(&[scalar(other)]),
+        }
+        values.leave(inside)?;
+    }
+}
+
+/// A step's kind, then its fields and values in turn.
+fn step<R: Read>(values: &mut Values<R>) -> io::Result<Vec<String>> {
+    let inside = values.depth();
+    let (mut kind, mut cells) = (None, vec![String::new()]);
+    while let Some(key) = values.key()? {
+        let value = scalar(values.value()?);
+        values.leave(inside)?;
+        if key == "type" {
+            kind.get_or_insert(value);
+        } else {
+            cells.extend([key, value]);
+        }
+    }
+    cells[0] = kind.unwrap_or_default();
+    Ok(cells)
+}
+
+/// A step's value as the signed table's files write it.
+fn scalar(value: Value) -> String {
+    match value {
+        Value::Text { text, .. } | Value::Number(text) => text,
+        Value::Bool(is_set) => is_set.to_string(),
+        Value::Object | Value::List => NESTED.into(),
+        Value::Null | Value::End => String::new(),
+    }
+}

@@ -18,6 +18,8 @@ mod scratch;
 pub mod script;
 mod section;
 pub mod shelf;
+pub mod sources;
+pub mod unistore;
 pub mod words;
 
 use std::io;

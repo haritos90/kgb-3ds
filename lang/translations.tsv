@@ -2154,6 +2154,12 @@ error_script_rar	SMALL	316	53	a RAR archive, which install scripts may not use
 error_release_file_missing	SMALL	316	53	no matching file in the release
 error_release_limit	SMALL	316	53	GitHub takes no more requests this hour
 error_nothing_extracted	SMALL	316	53	nothing to install in the archive
+error_not_a_store	SMALL	316	53	not a store file
+error_store_version	SMALL	316	53	store format not supported
+error_store_too_many_apps	SMALL	316	53	too many apps in the store
+error_store_listed	SMALL	316	53	store already added
+error_stores_full	SMALL	316	53	no room for another store
+fix_remove_store	SMALL	316	53	remove a store first
 fix_other_song	SMALL	316	53	choose another song
 fix_dump_sound_firmware	BODY	316	45	dump it from Rosalina's menu
 music_lid_keys_off	SMALL	200	33	No keys while screens are off

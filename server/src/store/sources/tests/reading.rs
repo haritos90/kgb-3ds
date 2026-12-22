@@ -1,0 +1,86 @@
+//! A kept store's index and entries, without the network.
+
+use super::*;
+use crate::store::unistore::MOST_FILE_BYTES;
+
+#[test]
+fn a_stale_index_is_made_again_from_the_kept_file() {
+    let (shop, id) = stocked("stale", &[&entry("Paper")]);
+    let index = shop.read(&id.index());
+    let path = id.index();
+    std::fs::remove_file(shop.rig.root.join(&path[1..])).unwrap();
+    assert_eq!((shop.names(id), shop.read(&path)), (vec!["Paper".into()], index.clone()));
+    shop.rig.put(&path[1..], "damaged");
+    assert_eq!((shop.names(id), shop.read(&path)), (vec!["Paper".into()], index));
+    // Another file under the index of the old one.
+    shop.rig.put(&id.file()[1..], &store(5, &[&entry("Stone"), &entry("Leaf")]));
+    assert_eq!((shop.names(id), shop.asked().len()), (vec!["Stone".into(), "Leaf".into()], 1));
+}
+
+#[test]
+fn a_fresh_index_is_read_without_the_file() {
+    let at: Moment = Box::new(|op| matches!(op, Op::Open(path) if path.ends_with(".unistore")).then_some(Act::Fail));
+    let shop = shop_with("fresh", None, at);
+    let id = shop.stock(&[&entry("Paper")]);
+    assert_eq!(shop.names(id), ["Paper"]);
+}
+
+#[test]
+fn a_file_grown_past_the_cap_is_not_read() {
+    let (shop, id) = stocked("grown", &[&entry("Paper")]);
+    let text = store(5, &[&entry("Paper")]);
+    let grown = text.clone() + &" ".repeat(MOST_FILE_BYTES as usize + 1 - text.len());
+    shop.rig.put(&id.file()[1..], &grown);
+    assert_eq!(shop.sources.catalogue(id).unwrap_err().failure, Failure::FileChanged);
+}
+
+#[test]
+fn an_app_opens_by_its_row() {
+    let (shop, id) = stocked("open", &[&entry("Paper"), &entry("Stone")]);
+    let catalogue = shop.sources.catalogue(id).unwrap();
+    let opened = shop.sources.open(id, &catalogue, 1).unwrap();
+    assert_eq!((opened.store, opened.app.release.name.as_str()), (id, "Stone"));
+    assert_eq!(opened.app.details.scripts[0].plan.as_ref().unwrap().steps.len(), 3);
+    assert_eq!(shop.sources.open(id, &catalogue, 2).unwrap_err().failure, Failure::FileChanged);
+}
+
+#[test]
+fn an_app_of_a_file_that_changed_does_not_open() {
+    let (shop, id) = stocked("open-changed", &[&entry("Paper"), &entry("Stone")]);
+    let catalogue = shop.sources.catalogue(id).unwrap();
+    shop.rig.put(&id.file()[1..], &(store(6, &[&entry("Paper"), &entry("Stone")]) + " "));
+    assert_eq!(shop.sources.open(id, &catalogue, 0).unwrap_err().failure, Failure::FileChanged);
+    let mut moved = shop.sources.catalogue(id).unwrap();
+    moved.marks.swap(0, 1);
+    assert_eq!(shop.sources.open(id, &moved, 0).unwrap_err().failure, Failure::FileChanged, "another app's place");
+}
+
+#[test]
+fn an_entry_past_its_bound_is_listed_and_not_opened() {
+    let notes = |bytes: usize| format!(r#"{{"info":{{"title":"{bytes}","releasenotes":"{}"}}}}"#, "n".repeat(bytes));
+    let (shop, id) = stocked("large", &[&notes(200 << 10), &notes(256 << 10)]);
+    let catalogue = shop.sources.catalogue(id).unwrap();
+    let opened = shop.sources.open(id, &catalogue, 0).unwrap();
+    assert_eq!(opened.app.details.notes.len(), 64 << 10);
+    let fault = shop.sources.open(id, &catalogue, 1).unwrap_err();
+    assert_eq!((fault.failure, fault.detail.as_deref()), (Failure::ReplyTooLarge, Some("256 KiB")));
+}
+
+/// The network and card workers' stack on the console.
+const WORKER_STACK_BYTES: usize = 64 << 10;
+
+#[test]
+#[expect(clippy::disallowed_methods, reason = "bounded-stack host test")]
+fn a_store_is_fetched_and_opened_on_a_workers_stack() {
+    let shop = shop("stack");
+    let work = move || {
+        let id = shop.stock(&[&entry("Paper")]);
+        shop.serve(INFO, &own_lines(6));
+        shop.serve(LINK, &store(6, &[&entry("Paper"), &entry("Stone")]));
+        shop.refreshed(id).unwrap();
+        let catalogue = shop.sources.catalogue(id).unwrap();
+        shop.sources.open(id, &catalogue, 1).unwrap().app.release.name
+    };
+    let thread = std::thread::Builder::new().stack_size(WORKER_STACK_BYTES).spawn(work).unwrap();
+    assert_eq!(thread.join().unwrap(), "Stone");
+}

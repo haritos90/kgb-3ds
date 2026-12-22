@@ -1,0 +1,255 @@
+//! Adding, listing and removing stores.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use super::*;
+use crate::storage::STORES_FILE;
+
+fn refusal(shop: &Shop, link: &str) -> Failure {
+    shop.sources.add(link, Reach::Anywhere).unwrap_err().failure
+}
+
+#[test]
+fn an_added_store_is_listed_with_its_file_and_index() {
+    let (shop, id) = stocked("add", &[&entry("Paper"), &entry("Stone")]);
+    assert_eq!(shop.last(), (Kind::Download, None));
+    let list = shop.sources.list();
+    let [source] = list.as_slice() else { panic!("{list:?}") };
+    assert_eq!((source.id, source.link.as_str(), source.title.as_str()), (id, LINK, "Lantern Skins"));
+    assert_eq!((source.author.as_str(), source.revision, source.fault.clone()), ("Mika Oakes", 5, None));
+    assert!(source.checked > 0 && source.info_link.as_deref() == Some(INFO));
+    assert_eq!(shop.files(), [format!("{id}.index"), format!("{id}.unistore")]);
+    assert_eq!(shop.read(&id.file()), store(5, &[&entry("Paper"), &entry("Stone")]).as_bytes());
+    assert_eq!(shop.names(id), ["Paper", "Stone"]);
+    // The next start reads the same from the card.
+    let next = shop.restarted();
+    assert!(next.list().is_empty());
+    assert_eq!((next.load().unwrap(), next.list()), (list.clone(), list));
+}
+
+#[test]
+fn an_address_has_one_spelling_and_one_identity() {
+    let same = ["HTTPS://Store.Example.org:443/skins.unistore#top", " store.example.org/skins.unistore ", LINK];
+    for text in same {
+        assert_eq!(identity::address(text).unwrap(), LINK, "{text}");
+    }
+    let id = StoreId::of(LINK);
+    assert_eq!((id.to_string().len(), StoreId::parse(&id.to_string())), (16, Some(id)));
+    for other in ["https://store.example.org/Skins.unistore", "https://store.example.org/skins.unistore?v=2"] {
+        assert_ne!(StoreId::of(&identity::address(other).unwrap()), id, "{other}");
+    }
+    for text in ["", "0", "00000000000000000", "000000000000000g", "+00000000000000a"] {
+        assert_eq!(StoreId::parse(text), None, "{text}");
+    }
+}
+
+#[test]
+fn addresses_that_may_not_be_asked_are_refused_unasked() {
+    let shop = shop("refused");
+    assert_eq!(refusal(&shop, "http://store.example.org/a.unistore"), Failure::NotEncrypted);
+    assert_eq!(refusal(&shop, "https://me:word@store.example.org/a"), Failure::LinkCredentials);
+    assert_eq!(refusal(&shop, "ftp://store.example.org/a"), Failure::LinkUnsupported);
+    assert_eq!(refusal(&shop, ""), Failure::LinkInvalid);
+    assert_eq!(refusal(&shop, &format!("https://store.example.org/{}", "a".repeat(1000))), Failure::LinkTooLong);
+    assert!(shop.asked().is_empty() && !shop.sources.is_waiting() && shop.rig.state.finished().is_empty());
+}
+
+#[test]
+fn a_store_is_added_once() {
+    let (shop, _) = stocked("once", &[]);
+    assert_eq!(refusal(&shop, "store.EXAMPLE.org/skins.unistore"), Failure::StoreListed);
+    let other = "https://store.example.org/other.unistore";
+    shop.sources.add(other, Reach::Anywhere).unwrap();
+    assert_eq!(refusal(&shop, other), Failure::StoreListed, "one that waits counts");
+    // Before the first reading only the card can tell.
+    let next = shop.restarted();
+    next.add(LINK, Reach::Anywhere).unwrap();
+    next.work();
+    assert_eq!(shop.last().1.unwrap().failure, Failure::StoreListed);
+    assert_eq!((next.list().len(), shop.files().len()), (1, 2));
+}
+
+#[test]
+fn universal_db_is_covered_by_the_signed_table() {
+    let shop = shop("covered");
+    let own = "https://db.universal-team.net/unistore/universal-db.unistore";
+    let fault = shop.sources.add(own, Reach::Anywhere).unwrap_err();
+    assert_eq!((fault.failure, fault.detail.as_deref()), (Failure::StoreListed, Some("Universal-DB")));
+    let copy = store(5, &[&entry("Paper")]).replace("https://store.example.org/skins.unistore", own);
+    shop.serve(LINK, &copy);
+    assert_eq!(shop.added(LINK).unwrap_err(), fault);
+    assert!(shop.files().is_empty() && shop.sources.list().is_empty());
+}
+
+#[test]
+fn eight_stores_are_kept_and_no_ninth() {
+    let shop = shop("full");
+    let link = |at: usize| format!("https://store.example.org/{at}.unistore");
+    (0..9).for_each(|at| shop.serve(&link(at), &store(5, &[&entry("Paper")])));
+    let ids: Vec<StoreId> = (0..6).map(|at| shop.added(&link(at)).unwrap()).collect();
+    shop.sources.add(&link(6), Reach::Anywhere).unwrap();
+    shop.sources.add(&link(7), Reach::Anywhere).unwrap();
+    assert_eq!(refusal(&shop, &link(8)), Failure::StoresFull, "those that wait count");
+    shop.sources.work();
+    assert_eq!((shop.sources.list().len(), shop.files().len()), (MOST_STORES, 16));
+    assert_eq!(refusal(&shop, &link(8)), Failure::StoresFull);
+    // One that knew nothing of them finds the card full.
+    let next = shop.restarted();
+    next.add(&link(8), Reach::Anywhere).unwrap();
+    next.work();
+    assert_eq!(shop.last().1.unwrap().failure, Failure::StoresFull);
+    assert_eq!((next.list().len(), shop.files().len()), (MOST_STORES, 16));
+    shop.sources.remove(ids[0]).unwrap();
+    assert!(shop.added(&link(8)).is_ok());
+}
+
+#[test]
+fn a_removed_store_leaves_no_file() {
+    let (shop, id) = stocked("remove", &[&entry("Paper")]);
+    let other = "https://store.example.org/other.unistore";
+    shop.serve(other, &store(2, &[&entry("Stone")]));
+    let kept = shop.added(other).unwrap();
+    shop.sources.remove(id).unwrap();
+    assert_eq!(shop.files(), [format!("{kept}.index"), format!("{kept}.unistore")]);
+    assert_eq!(shop.restarted().load().unwrap().iter().map(|source| source.id).collect::<Vec<_>>(), [kept]);
+    assert_eq!(shop.sources.catalogue(id).unwrap_err().failure, Failure::FileChanged);
+    assert_eq!(shop.sources.refresh(id, Reach::Anywhere).unwrap_err().failure, Failure::FileChanged);
+    shop.sources.remove(id).unwrap();
+}
+
+#[test]
+fn a_store_removed_while_it_waits_is_not_fetched() {
+    let (shop, id) = stocked("remove-waiting", &[]);
+    shop.sources.refresh(id, Reach::Anywhere).unwrap();
+    shop.sources.remove(id).unwrap();
+    let asked = shop.asked().len();
+    shop.sources.work();
+    assert_eq!((shop.asked().len(), shop.last().1), (asked, Some(Fault::cancelled())));
+    assert!(shop.files().is_empty() && shop.sources.list().is_empty());
+}
+
+#[test]
+fn a_store_removed_while_it_is_fetched_stays_away() {
+    // Removed as its new file is about to land.
+    type Slot = Mutex<Option<(Arc<Sources>, StoreId)>>;
+    let slot = Arc::<Slot>::default();
+    let inner = slot.clone();
+    let at: Moment = Box::new(move |op| {
+        let Op::Stat(path) = op else { return None };
+        let held = inner.locked().take_if(|_| path.ends_with("/stores"));
+        if let Some((sources, id)) = held {
+            sources.remove(id).unwrap();
+        }
+        None
+    });
+    let shop = shop_with("remove-running", None, at);
+    let id = shop.stock(&[&entry("Paper")]);
+    shop.serve(INFO, &own_lines(6));
+    shop.serve(LINK, &store(6, &[&entry("Stone")]));
+    *slot.locked() = Some((shop.sources.clone(), id));
+    shop.sources.refresh(id, Reach::Anywhere).unwrap();
+    // The folder is stood for again as the body arrives.
+    shop.sources.work();
+    assert!(slot.locked().is_none(), "the removal ran");
+    assert_eq!(shop.last(), (Kind::Check, Some(Fault::cancelled())));
+    assert!(shop.files().is_empty() && shop.sources.list().is_empty() && shop.restarted().load().unwrap().is_empty());
+}
+
+#[test]
+fn a_store_removed_while_it_waits_is_never_asked() {
+    let shop = shop("remove-new");
+    shop.serve(LINK, &store(5, &[&entry("Paper")]));
+    let id = shop.sources.add(LINK, Reach::Anywhere).unwrap();
+    shop.sources.remove(id).unwrap();
+    shop.sources.work();
+    assert_eq!((shop.last(), shop.asked().len()), ((Kind::Download, Some(Fault::cancelled())), 0));
+    assert!(shop.files().is_empty() && shop.sources.list().is_empty());
+}
+
+#[test]
+#[expect(clippy::disallowed_methods, reason = "host test spawns helper thread")]
+fn a_store_cancelled_before_it_lands_is_not_added() {
+    let shop = shop("cancel-landing");
+    let text = store(5, &[&entry("Paper")]);
+    let go = Arc::new(AtomicBool::new(false));
+    shop.rig.system.sites.serve(LINK, Site::Paused { bytes: text.clone().into(), at: 1, go: go.clone() });
+    let id = shop.sources.add(LINK, Reach::Anywhere).unwrap();
+    std::thread::scope(|scope| {
+        scope.spawn(|| shop.sources.work());
+        wait("the part file", || shop.files().len() == 1);
+        // Whole on the card, it waits here to land.
+        let held = shop.sources.card.locked();
+        go.store(true, Ordering::Relaxed);
+        let part = shop.rig.root.join(&card::part_path(&id.file())[1..]);
+        wait("its last byte", || std::fs::read(&part).is_ok_and(|bytes| bytes == text.as_bytes()));
+        shop.sources.forget(id);
+        drop(held);
+    });
+    assert_eq!(shop.last(), (Kind::Download, Some(Fault::cancelled())));
+    assert!(shop.files().is_empty() && shop.sources.list().is_empty());
+}
+
+#[test]
+fn a_cancel_outranks_a_failure_beside_it() {
+    let state = Arc::<Mutex<Option<Arc<State>>>>::default();
+    let inner = state.clone();
+    let at: Moment = Box::new(move |op| {
+        let is_part = matches!(op, Op::Create(path) if path.ends_with(".unistore.part"));
+        let state = inner.locked().take_if(|_| is_part)?;
+        state.with_transfers(|list| list.iter().for_each(|transfer| transfer.cancel()));
+        Some(Act::Fail)
+    });
+    let shop = shop_with("cancel-fails", None, at);
+    *state.locked() = Some(shop.rig.state.clone());
+    shop.serve(LINK, &store(5, &[&entry("Paper")]));
+    assert_eq!(shop.added(LINK), Err(Fault::cancelled()));
+}
+
+#[test]
+fn a_damaged_list_keeps_its_good_lines() {
+    let shop = shop("list");
+    let line = |link: &str, rest: &str| format!("{link}\tSkins\tMika\t5\t\t100\t{rest}\n");
+    let text = [
+        line(LINK, "not_a_store\tbyte 0"),
+        line("http://store.example.org/b.unistore", "\t"),
+        line(LINK, "\t"),
+        "damaged\n".into(),
+        line("https://store.example.org/c", "\t").replace("\t5\t", "\tfive\t"),
+        line("https://store.example.org/d", "not_known_here\tbecause"),
+    ];
+    shop.rig.put("3ds/kgb/stores-v1", &text.concat());
+    let list = shop.sources.load().unwrap();
+    let seen: Vec<_> = list.iter().map(|source| (source.link.as_str(), source.fault.clone())).collect();
+    let fault = |failure: Failure, detail: &str| Some(Fault { failure, detail: Some(detail.into()) });
+    let wanted = [
+        (LINK, fault(Failure::NotAStore, "byte 0")),
+        ("https://store.example.org/d", fault(Failure::Failed, "because")),
+    ];
+    assert_eq!(seen, wanted);
+    let many: String = (0..12).map(|at| line(&format!("https://store.example.org/{at}"), "\t")).collect();
+    shop.rig.put("3ds/kgb/stores-v1", &many);
+    assert_eq!(shop.restarted().load().unwrap().len(), MOST_STORES);
+}
+
+#[test]
+fn a_list_that_cannot_be_read_is_not_written_over() {
+    let at: Moment = Box::new(|op| matches!(op, Op::Open(STORES_FILE)).then_some(Act::Fail));
+    let shop = shop_with("unread", None, at);
+    shop.rig.put("3ds/kgb/stores-v1", "kept");
+    shop.rig.put("3ds/kgb/stores/0123456789abcdef.unistore", "kept");
+    shop.serve(LINK, &store(5, &[]));
+    assert!(
+        shop.added(LINK).is_err() && shop.sources.load().is_err() && shop.sources.remove(StoreId::of(LINK)).is_err()
+    );
+    assert_eq!((shop.read(STORES_FILE), shop.files().len()), (b"kept".to_vec(), 1));
+}
+
+#[test]
+fn files_of_no_listed_store_go_with_the_next_fetch() {
+    let (shop, id) = stocked("sweep", &[&entry("Paper")]);
+    for name in ["0123456789abcdef.unistore.part", "0123456789abcdef.index", "notes"] {
+        shop.rig.put(&format!("3ds/kgb/stores/{name}"), "x");
+    }
+    shop.sources.work();
+    assert_eq!(shop.files(), [format!("{id}.index"), format!("{id}.unistore")]);
+}

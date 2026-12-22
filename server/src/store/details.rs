@@ -16,12 +16,12 @@ pub const NAME_DIGITS: usize = 32;
 pub const MOST_SCRIPTS: usize = 32;
 /// The line kinds read, by their first cell.
 const KINDS: [&str; 7] = ["wiki", "before", "notes", "shot", "save", "script", "step"];
-const MOST_SHOTS: usize = 64;
+pub(super) const MOST_SHOTS: usize = 64;
 const MOST_SAVES: usize = 32;
 /// The longest notice shown before an install, in bytes.
-const MOST_BEFORE_BYTES: usize = 1024;
+pub(super) const MOST_BEFORE_BYTES: usize = 1024;
 /// The longest release notes kept, in bytes.
-const MOST_NOTES_BYTES: usize = 64 * 1024;
+pub(super) const MOST_NOTES_BYTES: usize = 64 * 1024;
 
 /// A picture of the app.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -113,7 +113,7 @@ impl Script {
     }
 
     /// Adds a step; the first one refused decides.
-    fn add(&mut self, cells: &[String]) {
+    pub(super) fn add(&mut self, cells: &[String]) {
         let Ok(plan) = &mut self.plan else { return };
         let step = match cells.split_first() {
             Some((kind, fields)) if plan.steps.len() < MOST_STEPS => Step::parse(kind, fields),
@@ -122,6 +122,13 @@ impl Script {
         match step {
             Ok(step) => plan.steps.push(step),
             Err(fault) => self.plan = Err(fault),
+        }
+    }
+
+    /// Refuses a script of no steps: it places nothing.
+    pub(super) fn finish(&mut self) {
+        if self.plan.as_ref().is_ok_and(|plan| plan.steps.is_empty()) {
+            self.plan = Err(Failure::ScriptStep.into());
         }
     }
 }
@@ -149,12 +156,7 @@ impl Details {
             let cells: Vec<String> = cells.map(unescape).collect::<Option<_>>()?;
             details.add(kind, &cells)?;
         }
-        // A script of no steps places nothing.
-        for script in &mut details.scripts {
-            if script.plan.as_ref().is_ok_and(|plan| plan.steps.is_empty()) {
-                script.plan = Err(Failure::ScriptStep.into());
-            }
-        }
+        details.scripts.iter_mut().for_each(Script::finish);
         Some(details)
     }
 

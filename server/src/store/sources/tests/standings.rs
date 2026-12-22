@@ -1,0 +1,218 @@
+//! What is installed, and what the signed table claims.
+
+use super::standing::{Claimed, Clash, Console, Owned, claimed, owned};
+use super::*;
+use crate::config::Order as Sorting;
+use crate::homebrew::Release;
+use crate::homebrew::standing::Standing;
+use crate::platform::{Media, Title};
+use crate::store::note::Placed;
+use crate::titles::homebrew::HomebrewFile;
+use crate::titles::known_families as families;
+use crate::titles::rows::{Row, rows};
+
+/// 2026-12-20, after every release here.
+const LATE: u64 = 1_797_724_800;
+const PADDLE: u64 = 0x0004_0000_0FA0_0100;
+
+fn release(name: &str, ids: &[u64], files: &[&str]) -> Release {
+    Release {
+        name: name.into(),
+        version: "v1.0".into(),
+        released: "2026-05-01".into(),
+        ids: ids.to_vec(),
+        files: files.iter().map(ToString::to_string).collect(),
+        ..Release::default()
+    }
+}
+
+fn catalogue(releases: Vec<Release>) -> Catalogue {
+    let marks = vec![unistore::Mark::default(); releases.len()];
+    let releases = crate::homebrew::Releases { releases, skipped: 0 };
+    Catalogue { releases, marks, ..Catalogue::default() }
+}
+
+fn installed(titles: &[(u64, u16)], files: &[&str], signed: &[Release]) -> Vec<Row> {
+    let title = |(id, version): &(u64, u16)| Title {
+        id: *id,
+        media: Some(Media::Sd),
+        size: 1,
+        name: "Title".into(),
+        version: *version,
+        ..Title::default()
+    };
+    let file =
+        |path: &&str| HomebrewFile { path: (*path).into(), size: 1, written: Some(LATE), ..HomebrewFile::default() };
+    let titles = families(titles.iter().map(title).collect());
+    rows(titles, files.iter().map(file).collect(), &[], &[], signed, Sorting::default())
+}
+
+fn run(origin: Origin, app: &str, version: &str, released: &str, placed: Placed) -> Installed {
+    let [app, script, version, released] = [app, "a", version, released].map(String::from);
+    Installed { origin, app, script, version, released, when: 1, placed }
+}
+
+/// `owned` over a shop's card.
+fn seen(shop: &Shop, apps: Vec<Release>, rows: &[Row], notes: &[Installed], signed: &[Release]) -> Vec<Owned> {
+    let console = Console { fs: shop.rig.fs.as_ref(), rows, notes, signed };
+    let job = shop.rig.state.begin(Kind::TitleScan.into(), 0, Reach::Anywhere);
+    owned(StoreId::of(LINK), &catalogue(apps), &console, &job.transfer)
+}
+
+fn scanned(row: usize, standing: Standing, version: Option<&str>) -> Owned {
+    Owned { row, standing, version: version.map(Into::into), is_noted: false }
+}
+
+#[test]
+fn an_app_is_found_by_its_title_and_its_files() {
+    let shop = shop("found");
+    shop.rig.put("skins/leaf.png", "x");
+    let apps = vec![
+        release("None", &[0xF_B001], &["/skins/none.png"]),
+        release("Paddle", &[0xF_A001], &[]),
+        release("Relay", &[], &["%3DSX%/Relay.3dsx"]),
+        release("Leaf", &[], &["/skins/leaf.png"]),
+    ];
+    let rows = installed(&[(PADDLE, 1 << 10)], &["/3ds/Relay.3dsx"], &[]);
+    let wanted = [
+        scanned(1, Standing::Current, Some("1.0.0")),
+        scanned(2, Standing::Current, None),
+        scanned(3, Standing::Current, None),
+    ];
+    assert_eq!(seen(&shop, apps.clone(), &rows, &[], &[]), wanted);
+    let older = installed(&[(PADDLE, 0x3FF)], &[], &[]);
+    assert_eq!(seen(&shop, apps, &older, &[], &[])[0].standing, Standing::Outdated);
+}
+
+#[test]
+fn a_row_of_the_signed_table_proves_nothing_by_its_place() {
+    let shop = shop("places");
+    let signed = [release("Relay", &[], &["%3DSX%/Relay.3dsx"])];
+    let rows = installed(&[], &["/3ds/Relay.3dsx"], &signed);
+    // The store's first app is not the signed table's first.
+    assert_eq!(seen(&shop, vec![release("Paper", &[], &[])], &rows, &[], &signed), []);
+}
+
+#[test]
+fn the_note_speaks_before_any_scan() {
+    let shop = shop("noted");
+    shop.rig.put("skins/leaf.png", "x");
+    let origin = || StoreId::of(LINK).origin();
+    let app = vec![release("Leaf", &[], &["/skins/leaf.png"])];
+    let placed = |path: &str| {
+        let mut placed = Placed::default();
+        placed.add_file(path, false);
+        placed
+    };
+    let noted = |version: &str, released: &str| {
+        let note = run(origin(), "Leaf", version, released, placed("/skins/leaf.png"));
+        let found = seen(&shop, app.clone(), &[], &[note], &[]);
+        assert!(
+            found[0].is_noted && found[0].version.as_deref() == Some(version).filter(|version| !version.is_empty())
+        );
+        found[0].standing
+    };
+    assert_eq!(noted("v1.0", "2026-05-01"), Standing::Current);
+    assert_eq!(noted("v0.9", "2026-04-30"), Standing::Outdated);
+    assert_eq!(noted("v1.0", "2026-04-30"), Standing::Outdated, "a new build of one version");
+    assert_eq!(noted("v0.9", "2026-05-01"), Standing::Outdated, "two versions of a day");
+    assert_eq!(noted("v1.1", "2026-05-02"), Standing::Current, "the store went back");
+    assert_eq!(noted("v1.0", ""), Standing::Current);
+    // Two downloads of one app, the newer first.
+    let two = |newer: &str| {
+        let older = run(origin(), "Leaf", "v0.9", "2026-04-30", placed("/skins/leaf.png"));
+        let notes = [run(origin(), "Leaf", "v1.0", "2026-05-01", placed(newer)), older];
+        seen(&shop, app.clone(), &[], &notes, &[])[0].standing
+    };
+    assert_eq!([two("/skins/leaf.png"), two("/skins/gone.png")], [Standing::Current, Standing::Outdated]);
+    // Notes of a gone, a signed and another store's app.
+    let others = [
+        run(origin(), "Leaf", "v1.0", "2026-05-01", placed("/skins/gone.png")),
+        run(Origin::Table, "Leaf", "v0.9", "2026-01-01", placed("/skins/leaf.png")),
+        run(
+            StoreId::of("https://store.example.org/b").origin(),
+            "Leaf",
+            "v0.9",
+            "2026-01-01",
+            placed("/skins/leaf.png"),
+        ),
+    ];
+    for note in others {
+        assert_eq!(seen(&shop, app.clone(), &[], &[note], &[]), [scanned(0, Standing::Current, None)]);
+    }
+}
+
+#[test]
+fn a_noted_title_counts_while_it_is_installed() {
+    let shop = shop("noted-title");
+    let mut placed = Placed::default();
+    placed.add_title(PADDLE);
+    let note = [run(StoreId::of(LINK).origin(), "Paddle", "v1.0", "2026-05-01", placed)];
+    let app = || vec![release("Paddle", &[], &[])];
+    assert!(seen(&shop, app(), &installed(&[(PADDLE, 0)], &[], &[]), &note, &[])[0].is_noted);
+    assert_eq!(seen(&shop, app(), &[], &note, &[]), []);
+}
+
+#[test]
+fn the_signed_table_claims_names_titles_and_files() {
+    let signed = [
+        release("Paddle", &[0xF_A001], &["%3DSX%/Paddle.3dsx"]),
+        release("Relay", &[0x0003_0004_4B41_4441], &["/boot.firm"]),
+        release("Wide", &[0x8B_B962], &[]),
+    ];
+    let apps = [
+        release("paddle", &[], &[]),
+        release("Paddle 2", &[0xF_A001], &[]),
+        release("Whole", &[PADDLE], &[]),
+        release("Copy", &[], &["/3DS/paddle.3dsx"]),
+        release("Boot", &[], &["/boot.firm"]),
+        release("Bits", &[0xB_B962], &[]),
+        release("Other", &[0xF_A002], &["/3ds/Other.3dsx"]),
+    ];
+    let by = |signed: usize, by: Clash| Some(Claimed { signed, by });
+    let wanted = [
+        by(0, Clash::Name),
+        by(0, Clash::Title),
+        by(0, Clash::Title),
+        by(0, Clash::File),
+        by(1, Clash::File),
+        by(2, Clash::Title),
+        None,
+    ];
+    assert_eq!(claimed(&signed, &apps), wanted);
+}
+
+#[test]
+fn a_claimed_app_is_installed_by_its_own_note_alone() {
+    let shop = shop("claimed");
+    shop.rig.put("skins/leaf.png", "x");
+    let signed =
+        [release("Paddle", &[0xF_A001], &[]), release("Leaf", &[], &[]), release("Mine", &[], &["/skins/leaf.png"])];
+    let rows = installed(&[(PADDLE, 1 << 10)], &[], &signed);
+    let apps = || {
+        vec![
+            release("Paddle Two", &[0xF_A001], &[]),
+            release("Leaf", &[], &["/skins/leaf.png"]),
+            release("Theirs", &[], &["/skins/leaf.png"]),
+        ]
+    };
+    assert_eq!(seen(&shop, apps(), &rows, &[], &[]).len(), 3);
+    assert_eq!(seen(&shop, apps(), &rows, &[], &signed), []);
+    let mut placed = Placed::default();
+    placed.add_title(PADDLE);
+    let note = [run(StoreId::of(LINK).origin(), "Paddle Two", "v1.0", "2026-05-01", placed)];
+    let found = seen(&shop, apps(), &rows, &note, &signed);
+    assert_eq!(found, [Owned { row: 0, standing: Standing::Current, version: Some("v1.0".into()), is_noted: true }]);
+}
+
+#[test]
+fn what_the_signed_table_says_does_not_move() {
+    let signed = [release("Paddle", &[0xF_A001], &[])];
+    let before = installed(&[(PADDLE, 1 << 10)], &[], &signed);
+    let shop = shop("unmoved-table");
+    let mut newer = release("Paddle", &[0xF_A001], &[]);
+    newer.version = "v9.0".into();
+    seen(&shop, vec![newer], &before, &[], &signed);
+    let Some(Row::Title { news, .. }) = before.iter().find(|row| !row.is_section()) else { panic!("{before:?}") };
+    assert_eq!((news.release, news.standing), (Some(0), Standing::Current));
+}

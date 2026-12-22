@@ -265,7 +265,7 @@ fn unescape(raw: &str, is_bad: &mut bool) -> String {
 
 /// The failure `key` names, else the general one.
 fn fault_of(key: &str, detail: String) -> Fault {
-    let failure = Failure::ALL.into_iter().find(|failure| failure.key() == key).unwrap_or(Failure::Failed);
+    let failure = Failure::of_key(key).unwrap_or(Failure::Failed);
     Fault { failure, detail: Some(detail).filter(|detail| !detail.is_empty()) }
 }
 

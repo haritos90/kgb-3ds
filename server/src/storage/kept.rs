@@ -53,9 +53,11 @@ pub const PLAYLISTS_FILE: &str = app_path!("/playlists-v1");
 pub const MUSIC_RESUME_FILE: &str = app_path!("/music-resume-v1");
 /// What the Store's scripts placed, for updates and removal.
 pub const STORE_FILE: &str = app_path!("/store-v1");
+/// The stores added by link.
+pub const STORES_FILE: &str = app_path!("/stores-v1");
 
 /// What the app trusts as it starts.
-const KEPT_FILES: [&str; 24] = [
+const KEPT_FILES: [&str; 25] = [
     SETTINGS_FILE,
     RESUME_FILE,
     NET_FILE,
@@ -80,6 +82,7 @@ const KEPT_FILES: [&str; 24] = [
     PLAYLISTS_FILE,
     MUSIC_RESUME_FILE,
     STORE_FILE,
+    STORES_FILE,
 ];
 
 /// Whether `path` is `file` or a folder above it.
@@ -104,15 +107,23 @@ fn here_or_former(path: &str, test: fn(&str) -> bool) -> bool {
     test(path) || former::in_app_folder(path).is_some_and(|own| test(&own))
 }
 
+/// Whether `path` is the added stores' folder or inside it.
+fn in_stores(path: &str) -> bool {
+    paths::is_same(path, dirs::STORES) || paths::is_inside(dirs::STORES, path)
+}
+
 /// Whether `path` names a kept file.
 pub fn is_kept(path: &str) -> bool {
-    here_or_former(path, |path| KEPT_FILES.iter().any(|file| is_own(path, file)) || is_short_name(path))
+    here_or_former(path, |path| {
+        KEPT_FILES.iter().any(|file| is_own(path, file)) || is_short_name(path) || in_stores(path)
+    })
 }
 
 /// Whether removing or replacing `path` changes a kept file.
 pub fn holds_kept(path: &str) -> bool {
     here_or_former(path, |path| {
-        KEPT_FILES.iter().any(|file| leads_to(path, file) || card::is_left_by(path, file)) || is_short_name(path)
+        let is_held = KEPT_FILES.iter().any(|file| leads_to(path, file) || card::is_left_by(path, file));
+        is_held || is_short_name(path) || in_stores(path)
     })
 }
 
@@ -367,6 +378,20 @@ mod tests {
         for path in ["/3ds/kgb/x/../undo", "/roms/..", "/3ds/a:b", "/roms/...", "/:ctrnand/../3ds/kgb/undo"] {
             assert!(is_undo(path) && holds_undo(path), "{path}");
         }
+    }
+
+    #[test]
+    fn the_added_stores_are_kept_with_their_folder() {
+        for path in
+            [STORES_FILE, "/3ds/kgb/Stores-V1.part", dirs::STORES, "/3DS/Kgb/STORES", "/3ds/kgb/stores/0a.index"]
+        {
+            assert!(is_kept(path) && holds_kept(path), "{path}");
+        }
+        for path in ["/3ds/kgb/stores.txt", "/3ds/kgb/storeroom", "/3ds/stores", "/stores/0a.index"] {
+            assert!(!is_kept(path) && !holds_kept(path), "{path}");
+        }
+        let old = paths::join(&former::folder(former::IDS[0]), "stores/0a.unistore");
+        assert!(is_kept(&old) && holds_kept(&old));
     }
 
     #[test]

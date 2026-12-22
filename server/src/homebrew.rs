@@ -57,7 +57,7 @@ fn is_hex(text: &str) -> bool {
 }
 
 /// A real day, written `YYYY-MM-DD`.
-fn is_day(text: &str) -> bool {
+pub(crate) fn is_day(text: &str) -> bool {
     let is_shaped = |(at, byte): (usize, u8)| {
         if DAY_DASHES.contains(&at) { byte == b'-' } else { byte.is_ascii_digit() }
     };

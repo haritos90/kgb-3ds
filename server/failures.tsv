@@ -217,3 +217,8 @@ script_rar	415	error_script_rar	fix_report_if_lasts
 release_file_missing	502	error_release_file_missing	fix_report_if_lasts
 release_limit	502	error_release_limit	fix_retry_later
 nothing_extracted	502	error_nothing_extracted	fix_report_if_lasts
+not_a_store	415	error_not_a_store	fix_check_link
+store_version	415	error_store_version	fix_report_if_lasts
+store_too_many_apps	413	error_store_too_many_apps	fix_report_if_lasts
+store_listed	409	error_store_listed	fix_refresh
+stores_full	409	error_stores_full	fix_remove_store
