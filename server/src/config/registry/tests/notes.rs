@@ -67,7 +67,7 @@ fn the_notes_say_what_each_setting_asked_for() {
         ),
         (
             "nand",
-            "The NAND PIN, new every 30 seconds, opens the internal NAND storage to the web page, read-only, and to changes in Files. Saves from the text editor ask for keys instead.",
+            "The NAND PIN, new every 30 seconds, opens the internal NAND storage to the web page, read-only. Changes in Files ask for keys shown on the console instead.",
         ),
         ("lid", "Allows the app to continue serving the web page even when the lid is closed."),
         (

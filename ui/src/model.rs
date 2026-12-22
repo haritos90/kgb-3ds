@@ -66,7 +66,7 @@ pub use store::{
     StoreList, StorePanel, StoreRow, StoreSection,
 };
 pub use touch::Touch;
-pub use unlock::{KeySequence, PAD_COLUMNS, PadKey, PinPad, SEQUENCE_KEYS, Unlock};
+pub use unlock::{KeySequence, SEQUENCE_KEYS};
 pub use values::{
     CodeTimer, Command, Line, MarkBand, MarkGauge, Pair, PinClock, Progress, Speed, StatusMarks, WebAccess,
 };
@@ -346,7 +346,7 @@ pub enum Bottom {
     Pad(Pad),
     /// Debug: the Clocks menu and its sheets.
     Clocks(ClockPage),
-    Unlock(Unlock),
+    Unlock(KeySequence),
     /// Release notes from edge to edge; B alone leaves.
     Reader(ReaderView),
     /// A start question's answers.

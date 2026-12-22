@@ -148,7 +148,7 @@ impl State {
         }
     }
 
-    /// Makes a NAND change its PIN or keys let through.
+    /// Makes a NAND change its keys let through.
     pub fn confirmed(&mut self, app: &App, change: Change) {
         // Access may have gone while the prompt was open.
         if !app.storages.has_nand() {

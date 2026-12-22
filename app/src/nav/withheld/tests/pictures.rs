@@ -237,27 +237,6 @@ fn only_the_secrets_of_the_settings_file_are_starred() {
 }
 
 #[test]
-fn a_picture_of_the_pin_pad_tells_no_digit_typed() {
-    let pad = |digit: usize| {
-        let mut bench = on("picture-pad", Tab::Activity);
-        let change = Change::NewFolder { path: "/:ctrnand/a".into() };
-        let Gate::Shut(unlock) = Gate::of(&bench.app, change) else { panic!("locked NAND asks its PIN") };
-        bench.nav.ask = Some(Ask::Unlock(unlock));
-        bench.tap(Touch::Row(digit));
-        let (top, bottom) = bench.screens();
-        assert!(
-            matches!(&bottom.body, Bottom::Unlock(Unlock::Pin(pad)) if pad.typed.len() == 1 && pad.cursor == digit)
-        );
-        // One top for both: its clock may turn over.
-        (bench, (TopScreen { body: Top::FontTest, ..top }, bottom))
-    };
-    let ((bench, one), (_, other)) = (pad(0), pad(4));
-    let other = (one.0.clone(), other.1);
-    assert!(plain(&one.0, &one.1) != plain(&other.0, &other.1), "the console's ring follows the finger");
-    assert!(shot(&bench, one, Source::Console) == shot(&bench, other, Source::Console), "the picture has no ring");
-}
-
-#[test]
 fn other_texts_keep_their_digits_in_a_picture() {
     let mut bench = in_files("picture-digits");
     bench.app.sd.write_all("/notes.txt", b"call 246810").unwrap();

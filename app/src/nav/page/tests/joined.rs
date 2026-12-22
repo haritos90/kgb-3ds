@@ -167,23 +167,3 @@ fn a_page_that_holds_every_button_leaves_a_key_sequence_to_the_console() {
     }
     assert!(bench.nav.ask.is_none(), "every key counted once");
 }
-
-#[test]
-fn a_page_that_holds_every_button_leaves_the_pin_pad_to_the_console() {
-    let mut bench = on("page-holds-pad", Tab::Activity);
-    let mut hands = Hands::new(&bench);
-    hands.page_holds_all(&mut bench);
-    let change = Change::NewFolder { path: "/:ctrnand/new".into() };
-    let Gate::Shut(unlock) = Gate::of(&bench.app, change) else { panic!("a locked change asks for the PIN") };
-    bench.nav.ask = Some(Ask::Unlock(unlock));
-    let typed = |bench: &mut Bench| match bench.screens().1.body {
-        Bottom::Unlock(ui::model::Unlock::Pin(pad)) => pad.typed.len(),
-        _ => panic!("not the PIN pad"),
-    };
-    for count in 1..=2 {
-        hands.tap(&mut bench, Buttons::A);
-        assert_eq!(typed(&mut bench), count, "A types the lit digit");
-    }
-    hands.tap(&mut bench, Buttons::B);
-    assert!(bench.nav.ask.is_none(), "B cancels");
-}

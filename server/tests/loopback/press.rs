@@ -69,10 +69,10 @@ fn a_batch_over_1_kib_or_64_lines_is_refused_whole() {
 #[test]
 fn a_console_only_moment_answers_409_with_its_reason() {
     let fixture = watched();
-    fixture.state.show_console_only(ConsoleOnly::NandPin);
+    fixture.state.show_console_only(ConsoleOnly::NandKeys);
     let refused = press(&fixture, 1, "1 d A 0", &[PAGE]);
     assert!(refused.status == 409 && refused.text().contains("console_only"), "{}", refused.text());
-    assert!(refused.text().contains("\"detail\":\"nand_pin\""), "{}", refused.text());
+    assert!(refused.text().contains("\"detail\":\"nand_keys\""), "{}", refused.text());
     fixture.state.show_console_only(ConsoleOnly::None);
     assert_eq!(press(&fixture, 1, "2 d A 0", &[PAGE]).status, 204);
     assert_eq!(taken(&fixture.state), [Press::Down(PageKey::A)]);

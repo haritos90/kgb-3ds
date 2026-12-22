@@ -198,7 +198,7 @@ fn a_header_keeps_every_flag_and_figure() {
 #[test]
 fn every_console_only_reason_has_its_own_byte_and_word() {
     let reasons =
-        [ConsoleOnly::None, ConsoleOnly::NandPin, ConsoleOnly::Typing, ConsoleOnly::ButtonTest, ConsoleOnly::Scanning];
+        [ConsoleOnly::None, ConsoleOnly::NandKeys, ConsoleOnly::Typing, ConsoleOnly::ButtonTest, ConsoleOnly::Scanning];
     for (byte, reason) in reasons.into_iter().enumerate() {
         assert_eq!(ConsoleOnly::of(byte as u8), Some(reason), "{}", reason.word());
         let header = Header { console_only: reason, ..Header::default() };

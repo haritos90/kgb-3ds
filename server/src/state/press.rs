@@ -118,7 +118,7 @@ impl Press {
             ConsoleOnly::None => false,
             // A tap on the test's own B leaves it.
             ConsoleOnly::ButtonTest => !self.lets_go() && !matches!(self, Press::Touch { .. }),
-            ConsoleOnly::NandPin | ConsoleOnly::Typing | ConsoleOnly::Scanning => !self.lets_go(),
+            ConsoleOnly::NandKeys | ConsoleOnly::Typing | ConsoleOnly::Scanning => !self.lets_go(),
         }
     }
 }

@@ -80,7 +80,8 @@ pub enum Slide {
 pub enum ConsoleOnly {
     #[default]
     None,
-    NandPin,
+    /// A NAND change waits for the keys shown.
+    NandKeys,
     /// The system keyboard is open.
     Typing,
     ButtonTest,
@@ -90,7 +91,7 @@ pub enum ConsoleOnly {
 
 impl ConsoleOnly {
     const ALL: [ConsoleOnly; 5] =
-        [ConsoleOnly::None, ConsoleOnly::NandPin, ConsoleOnly::Typing, ConsoleOnly::ButtonTest, ConsoleOnly::Scanning];
+        [ConsoleOnly::None, ConsoleOnly::NandKeys, ConsoleOnly::Typing, ConsoleOnly::ButtonTest, ConsoleOnly::Scanning];
 
     /// The one written as `byte`, if any.
     pub fn of(byte: u8) -> Option<ConsoleOnly> {
@@ -101,7 +102,7 @@ impl ConsoleOnly {
     pub fn word(self) -> &'static str {
         match self {
             ConsoleOnly::None => "none",
-            ConsoleOnly::NandPin => "nand_pin",
+            ConsoleOnly::NandKeys => "nand_keys",
             ConsoleOnly::Typing => "typing",
             ConsoleOnly::ButtonTest => "button_test",
             ConsoleOnly::Scanning => "scanning",

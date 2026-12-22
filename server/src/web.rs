@@ -64,7 +64,7 @@ impl Wording {
                 Wording { prompt: Label::WebPinPrompt, apps: Label::SignInApps, field: ("text", "one-time-code") }
             }
             Realm::Nand => Wording {
-                prompt: Label::PinPadTitle,
+                prompt: Label::WebNandPin,
                 apps: Label::SignInAppsNand,
                 field: ("password", "current-password"),
             },
@@ -163,7 +163,7 @@ pub(crate) fn login(realm: Realm, notice: Notice, language: Language, theme: Web
     let words = Wording::of(realm);
     let error = match notice {
         Notice::Nothing => String::new(),
-        Notice::WrongPin => format!("<p class=\"error\">{}</p>", language.text(Label::PinPadWrong)),
+        Notice::WrongPin => format!("<p class=\"error\">{}</p>", language.text(Label::WebPinWrong)),
         Notice::Expired => format!("<p class=\"error\">{}</p>", language.text(Label::WebPinExpired)),
         // Tickets are never held: name that way in.
         Notice::Held(cause) if realm == Realm::Normal => {

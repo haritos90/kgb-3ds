@@ -62,7 +62,7 @@ impl Loop {
             self.press.stop();
         }
         let Filtered { is_chord, pad_edge } = if self.nav.takes_presses() {
-            // The PIN pad and key sequences type on the press.
+            // Key sequences count on the press.
             self.lone.forget();
             Filtered { is_chord: false, pad_edge: down }
         } else {

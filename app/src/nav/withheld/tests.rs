@@ -75,17 +75,19 @@ fn of_the_settings_only_the_app_password_card_is_withheld() {
 }
 
 #[test]
-fn the_nand_pin_pad_is_withheld_and_keeps_presses_on_the_console() {
-    let mut bench = on("withheld-pad", Tab::Activity);
-    let change = Change::NewFolder { path: "/:ctrnand/a".into() };
-    let Gate::Shut(unlock) = Gate::of(&bench.app, change) else { panic!("locked NAND asks its PIN") };
-    bench.nav.ask = Some(Ask::Unlock(unlock));
-    let (top, bottom) = bench.screens();
-    assert!(matches!(bottom.body, Bottom::Unlock(Unlock::Pin(_))));
-    assert_eq!(bench.nav.withheld(&top, &bottom), Withheld { top: false, bottom: true });
-    assert_eq!(bench.nav.console_only(), ConsoleOnly::NandPin);
-    bench.press(Key::B);
-    assert_eq!((judged(&mut bench), bench.nav.console_only()), (Withheld::default(), ConsoleOnly::None));
+fn the_keys_before_a_nand_change_are_withheld_and_keep_presses_on_the_console() {
+    let path = "/:ctrnand/a".to_string();
+    for change in [Change::NewFolder { path: path.clone() }, Change::SaveEdit { path, is_replacing: false }] {
+        let mut bench = on("withheld-keys", Tab::Activity);
+        let Gate::Shut(unlock) = Gate::of(&bench.app, change) else { panic!("locked NAND asks for keys") };
+        bench.nav.ask = Some(Ask::Unlock(unlock));
+        let (top, bottom) = bench.screens();
+        assert!(matches!(bottom.body, Bottom::Unlock(_)));
+        assert_eq!(bench.nav.withheld(&top, &bottom), Withheld { top: false, bottom: true });
+        assert_eq!(bench.nav.console_only(), ConsoleOnly::NandKeys);
+        bench.press(Key::B);
+        assert_eq!((judged(&mut bench), bench.nav.console_only()), (Withheld::default(), ConsoleOnly::None));
+    }
 }
 
 #[test]

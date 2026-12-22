@@ -4,7 +4,7 @@ use server::mirror::{ConsoleOnly, Withheld};
 use server::paths;
 use server::storage::{is_on_nand, is_settings, is_undo, secret_at};
 use ui::Label;
-use ui::model::{Bottom, BottomScreen, SettingHelp, Tab, Top, TopScreen, Unlock};
+use ui::model::{Bottom, BottomScreen, SettingHelp, Tab, Top, TopScreen};
 
 use self::starred::Reads;
 use super::files::places::Places;
@@ -88,8 +88,8 @@ fn top_verdict(top: &Top) -> Verdict {
 #[deny(clippy::wildcard_enum_match_arm, reason = "each new screen model needs its own verdict")]
 fn bottom_verdict(bottom: &Bottom) -> Verdict {
     match bottom {
-        // The pad lights each digit as it is typed.
-        Bottom::Unlock(Unlock::Pin(_))
+        // The keys that let a NAND change through.
+        Bottom::Unlock(_)
         // This console's device ID and the eShop account.
         | Bottom::TicketPanel(_)
         // The code signs a browser in.
@@ -97,7 +97,6 @@ fn bottom_verdict(bottom: &Bottom) -> Verdict {
         // What the camera is asked to look for.
         | Bottom::Scan(_) => Verdict::Withheld,
         Bottom::Menu(_)
-        | Bottom::Unlock(Unlock::Sequence(_))
         | Bottom::Home(_)
         | Bottom::FilePanel(_)
         | Bottom::TitlePanel(_)
@@ -172,7 +171,7 @@ impl Nav {
         if self.scan.is_open() {
             ConsoleOnly::Scanning
         } else if matches!(self.ask, Some(Ask::Unlock(_))) {
-            ConsoleOnly::NandPin
+            ConsoleOnly::NandKeys
         } else if self.is_testing() {
             ConsoleOnly::ButtonTest
         } else {

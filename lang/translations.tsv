@@ -186,7 +186,7 @@ switch_default_off	BODY	120	17	(default off)
 setting_requires_note	BODY	170	24	(requires {})
 setting_requires	SMALL	60	10	Requires
 setting_nand_access	BODY	240	34	NAND access
-setting_nand_access_note	SMALL	1068	180	The NAND PIN, new every 30 seconds, opens the internal NAND storage to the web page, read-only, and to changes in {tab_files}. Saves from the text editor ask for keys instead.
+setting_nand_access_note	SMALL	1068	180	The NAND PIN, new every 30 seconds, opens the internal NAND storage to the web page, read-only. Changes in {tab_files} ask for keys shown on the console instead.
 nand_enable_title	TITLE	260	29	Enable NAND access?
 nand_edit_title	TITLE	260	29	Edit a file in NAND?
 nand_warning	BODY	520	74	Changes to NAND can stop the console from starting
@@ -205,8 +205,7 @@ nand_new_file	BODY	260	37	New file {}
 nand_save_edit	BODY	260	37	Overwrite {}
 nand_extract	BODY	260	37	Extract {}
 nand_install	BODY	260	37	Install and delete {}
-pin_pad_title	TITLE	300	33	Enter NAND PIN
-pin_pad_wrong	BOLD	120	16	Wrong PIN
+sequence_unlocks	BODY	300	43	Unlocks NAND changes
 sequence_caption	SMALL	300	50	Press in order
 sequence_wrong	BOLD	300	41	Wrong key
 protection_console_unique	BODY	300	43	Unique to this console
@@ -553,7 +552,6 @@ played_minutes	LABEL	80	13	{}m
 ticket_position	SMALL	120	20	{place} of {count}
 hint_choose	SMALL	100	16	Choose
 hint_back	SMALL	100	16	Back
-hint_press	SMALL	100	16	Press
 hint_sequence	SMALL	100	16	Sequence
 control_change	SMALL	56	9	Change
 control_undo_changes	BOLD	122	16	Undo changes
@@ -1942,6 +1940,8 @@ web_replace_all	SMALL	316	53	Replace all
 web_skip	SMALL	316	53	Skip
 web_skip_all	SMALL	316	53	Skip all
 web_pin_prompt	SMALL	316	53	Enter the PIN shown on the console's {tab_home} tab.
+web_nand_pin	SMALL	316	53	Enter NAND PIN
+web_pin_wrong	SMALL	316	53	Wrong PIN
 web_pin_expired	SMALL	316	53	This PIN has expired. Enter the PIN shown now.
 web_pin_held	SMALL	316	53	Or scan the console's QR code to sign in at once.
 web_list_or	SMALL	316	53	{list} or {last}

@@ -25,7 +25,7 @@ use crate::nav::store::adding::Adding;
 use crate::nav::system::Sweep;
 use crate::nav::titles::uninstall::Sheet;
 use crate::nav::titles::{Export, Launch, Restore};
-use crate::nav::unlock::Gate;
+use crate::nav::unlock::{Gate, Unlock};
 use crate::nav::when_done::Leave;
 use crate::tests::{Bench, answered};
 
@@ -185,10 +185,10 @@ fn every_questions_key_line_leaves_keys_to_its_buttons() {
         let needs_prompt = !matches!(ask, Ask::Unlock(_));
         let prompt = ask.prompt(false);
         assert_eq!(prompt.is_some(), needs_prompt, "{name}: question model");
-        let hints = if let Ask::Unlock(unlock) = &ask {
-            unlock.hints()
-        } else {
+        let hints = if needs_prompt {
             control::prompt_hints(prompt.as_ref().unwrap(), ask.short_confirm())
+        } else {
+            Unlock::hints()
         };
         let buttons = prompt.as_ref().map_or_default(button_keys);
         let repeated: Vec<Key> = hints

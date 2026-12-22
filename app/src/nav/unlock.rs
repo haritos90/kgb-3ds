@@ -1,11 +1,10 @@
-//! A NAND change waiting for its PIN or keys.
+//! A NAND change waiting for the keys shown.
 
-use server::config::PIN_DIGITS;
 use server::paths;
 use server::storage::protected::{self, Protected, Protection, TWL_SYSTEM_KEYS};
 use server::storage::{Change, Storage};
 use ui::Label;
-use ui::model::{Bottom, Hint, Key, KeySequence, Line, PadKey, PinPad, SEQUENCE_KEYS, Tone};
+use ui::model::{Bottom, Hint, Key, KeySequence, Line, SEQUENCE_KEYS, Tone};
 
 use super::{Ask, Flow, Keys, Nav, nand};
 use crate::app::App;
@@ -19,35 +18,32 @@ pub enum Gate {
 }
 
 impl Gate {
-    /// The PIN, then a guard's keys; saves ask keys alone.
+    /// Keys that unlock the session, then a guard's own.
     pub fn of(app: &App, change: Change) -> Gate {
         let is_unlocked = app.state.is_nand_unlocked();
         let keys = match &change {
-            // Keys let one save through; only the PIN unlocks.
+            // A save's keys let it through and unlock nothing.
             Change::SaveEdit { path, .. } => {
                 sequence(app, &change).or_else(|| (!is_unlocked).then(|| saving(app, &change, path)).flatten())
             }
             _ if is_unlocked => sequence(app, &change),
             _ => None,
         };
-        let step = match keys {
-            Some(sequence) => Step::Sequence(sequence),
+        let (keys, is_session) = match keys {
+            Some(keys) => (keys, false),
             None if is_unlocked => return Gate::Open(change),
-            None => Step::Pin(PinPad::new(nand::line(&change), PIN_DIGITS)),
+            None => (unlocking(app, &change), true),
         };
-        Gate::Shut(Unlock { change, step })
+        Gate::Shut(Unlock { change, keys, is_session })
     }
 }
 
-/// A NAND change and what it waits for.
+/// A NAND change and the keys it waits for.
 pub struct Unlock {
     change: Change,
-    step: Step,
-}
-
-enum Step {
-    Pin(PinPad),
-    Sequence(KeySequence),
+    keys: KeySequence,
+    /// Whether they unlock the changes after it too.
+    is_session: bool,
 }
 
 /// What a frame's input leaves of an unlock.
@@ -58,65 +54,44 @@ enum Unlocked {
 }
 
 impl Unlock {
-    /// B cancels; the pad types, a sequence takes keys.
+    /// B cancels; every other key counts.
     fn input(mut self, app: &App, keys: &Keys) -> Unlocked {
         if keys.is_pressed(Key::B) {
             return Unlocked::Cancelled;
         }
-        let is_through = match &mut self.step {
-            Step::Pin(pad) => match pressed_cell(pad, keys) {
-                Some(PadKey::Cancel) => return Unlocked::Cancelled,
-                Some(cell) => pad.type_cell(cell).is_some_and(|pin| {
-                    pad.is_wrong = !app.state.unlock_nand(&pin);
-                    !pad.is_wrong
-                }),
-                None => false,
-            },
-            Step::Sequence(sequence) => {
-                let pressed: Vec<Key> = SEQUENCE_KEYS.into_iter().filter(|key| keys.is_pressed(*key)).collect();
-                sequence.press(&pressed);
-                sequence.is_done()
-            }
-        };
-        if !is_through {
+        let pressed: Vec<Key> = SEQUENCE_KEYS.into_iter().filter(|key| keys.is_pressed(*key)).collect();
+        self.keys.press(&pressed);
+        if !self.keys.is_done() {
             return Unlocked::Waiting(self);
         }
-        // Unlocked by the PIN, a guarded path still wants keys.
-        if matches!(self.step, Step::Pin(_))
-            && let Some(sequence) = sequence(app, &self.change)
-        {
-            self.step = Step::Sequence(sequence);
-            return Unlocked::Waiting(self);
+        if self.is_session {
+            app.state.unlock_nand();
+            // Unlocked, a guarded path still wants its own keys.
+            if let Some(keys) = sequence(app, &self.change) {
+                (self.keys, self.is_session) = (keys, false);
+                return Unlocked::Waiting(self);
+            }
         }
         Unlocked::Done(self.change)
     }
 
     /// What A and B do, for the top screen's line.
-    pub fn hints(&self) -> Vec<Hint> {
-        let label = match self.step {
-            Step::Pin(_) => Label::HintPress,
-            Step::Sequence(_) => Label::HintSequence,
-        };
+    pub fn hints() -> Vec<Hint> {
         vec![
-            Hint::fixed(&[Key::A], language::text(label)),
+            Hint::fixed(&[Key::A], language::text(Label::HintSequence)),
             Hint::fixed(&[Key::B], language::text(Label::ControlCancel)),
         ]
     }
 
     pub fn bottom(&self) -> Bottom {
-        Bottom::Unlock(match &self.step {
-            Step::Pin(pad) => ui::model::Unlock::Pin(pad.clone()),
-            Step::Sequence(sequence) => ui::model::Unlock::Sequence(sequence.clone()),
-        })
+        Bottom::Unlock(self.keys.clone())
     }
 }
 
-/// The cell tapped, chosen with A, or by its key.
-fn pressed_cell(pad: &mut PinPad, keys: &Keys) -> Option<PadKey> {
-    let chosen = pad.choose(keys.row, (keys.side, keys.up_down), keys.is_pressed(Key::A));
-    let named =
-        || PadKey::ALL.into_iter().find(|cell| cell.button().is_some_and(|binding| keys.is_pressed(binding.key)));
-    chosen.or_else(named)
+/// The keys that unlock NAND changes: the fewest.
+fn unlocking(app: &App, change: &Change) -> KeySequence {
+    let reason = Line::new(language::text(Label::SequenceUnlocks), Tone::Warn);
+    KeySequence::new(nand::line(change), reason, TWL_SYSTEM_KEYS, |bytes| app.plat.random(bytes))
 }
 
 /// The keys a guarded path in `change` needs.
@@ -160,7 +135,7 @@ impl Nav {
         matches!(self.ask, Some(Ask::Unlock(_)))
     }
 
-    /// Pad or sequence input; once through, the change runs.
+    /// Presses for the keys shown; once through, the change runs.
     pub(super) fn unlock_input(&mut self, app: &App, keys: &Keys) -> Flow {
         match self.ask.take() {
             Some(Ask::Unlock(unlock)) => match unlock.input(app, keys) {
@@ -173,3 +148,6 @@ impl Nav {
         Flow::Stay
     }
 }
+
+#[cfg(test)]
+mod tests;

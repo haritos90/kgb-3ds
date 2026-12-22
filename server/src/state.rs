@@ -389,15 +389,13 @@ impl State {
         transfers.iter().filter(is_in_nand).for_each(|transfer| transfer.cancel());
     }
 
-    /// Opens console NAND changes if `typed` is taken now.
-    pub fn unlock_nand(&self, typed: &str) -> bool {
+    /// Opens console NAND changes while NAND access is on.
+    pub fn unlock_nand(&self) {
         // Held, so NAND access cannot end in between.
         let settings = self.settings.read_locked();
-        let is_pin = settings.has_nand_access() && self.typed_pin(Realm::Nand, typed, Instant::now()) == Typed::Taken;
-        if is_pin {
+        if settings.has_nand_access() {
             self.nand_unlocked.store(true, Ordering::Relaxed);
         }
-        is_pin
     }
 
     /// Wrong PINs by address; a server started again keeps them.

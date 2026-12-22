@@ -179,9 +179,9 @@ fn console_only_refuses_presses_and_still_lets_go() {
     let state = watched(&[1]);
     let now = Instant::now();
     state.press(1, "1 d A 0\n2 c 0 90 0", now).unwrap();
-    state.show_console_only(ConsoleOnly::NandPin);
+    state.show_console_only(ConsoleOnly::NandKeys);
     let refused = state.press(1, "3 d B 0\n4 u A 0\n5 c 0 0 0\n6 t 1 1 0", now).unwrap_err();
-    assert_eq!((refused.failure, refused.detail.as_deref()), (Failure::ConsoleOnly, Some("nand_pin")));
+    assert_eq!((refused.failure, refused.detail.as_deref()), (Failure::ConsoleOnly, Some("nand_keys")));
     let expected =
         [Press::Down(PageKey::A), Press::Stick { x: 0, y: 90 }, Press::Up(PageKey::A), Press::Stick { x: 0, y: 0 }];
     assert_eq!(taken(&state, now), expected);

@@ -134,7 +134,7 @@ fn the_console_finger_wins_and_the_pages_waits_for_its_lift() {
 }
 
 #[test]
-fn the_pin_pad_drops_page_presses_and_what_they_held() {
+fn a_screen_of_the_consoles_own_drops_page_presses_and_what_they_held() {
     let (state, mut inputs, now) = (watched(), Inputs::default(), Instant::now());
     state.press(1, "1 d A 0\n2 c 0 150 0", now).unwrap();
     inputs.join(STILL, &state, now, false);

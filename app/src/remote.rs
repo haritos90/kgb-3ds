@@ -248,7 +248,7 @@ impl Inputs {
         let page = if !state.has_presses() && !self.page.holds() {
             Pass::default()
         } else if takes_presses {
-            // The PIN pad and key sequences are the console's.
+            // Key sequences are pressed on the console alone.
             state.take_presses(now, &mut |_| true);
             self.page = PageInput::default();
             Pass::default()

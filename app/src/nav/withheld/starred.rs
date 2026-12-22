@@ -1,7 +1,7 @@
 //! Secrets starred in a picture, where no cover knows them.
 
 use server::config::registry::{ENTRIES, Kind, Line};
-use ui::model::{Bottom, ReaderRow, ReaderView, Top, Unlock};
+use ui::model::{Bottom, ReaderRow, ReaderView, Top};
 
 use super::shows_secret;
 
@@ -72,10 +72,7 @@ pub fn star(top: &mut Top, bottom: &mut Bottom, reads: Reads) {
         Top::Text(page) => page.rows.rows.iter_mut().for_each(star_text),
         _ => {}
     }
-    match bottom {
-        Bottom::Reader(view) => star_reader(view, star_text),
-        // The ring stands on the digit typed last.
-        Bottom::Unlock(Unlock::Pin(pad)) => pad.cursor = usize::MAX,
-        _ => {}
+    if let Bottom::Reader(view) = bottom {
+        star_reader(view, star_text);
     }
 }

@@ -6,7 +6,7 @@ use ui::lang::Label;
 use ui::model::FileKind::{Folder, Package, Text};
 use ui::model::{
     Bottom, BottomScreen, CaretMove, Command, EditorPage, FileEntry, FileKind, FileList, Focus, Hint, Key, KeyPage,
-    KeySequence, Keyboard, Line, List, Prompt, Shift, Spot, Status, Storage, Tab, Tone, Top, TopScreen, Unlock,
+    KeySequence, Keyboard, Line, List, Prompt, Shift, Spot, Status, Storage, Tab, Tone, Top, TopScreen,
 };
 use ui::screens::{EDITOR_LAYOUT, words_shown};
 
@@ -388,13 +388,7 @@ fn nand_entry_question() -> Prompt {
 fn save_keys(name: &str, (reason, tone, count): Reason, (done, is_wrong): (usize, bool)) -> BottomScreen {
     let (change, reason, keys) = (fill(Label::NandSaveEdit, &[name]), text(reason), SAVE_KEYS[..count].to_vec());
     let sequence = KeySequence { change, reason, tone, keys, done, is_wrong };
-    BottomScreen {
-        tab: Tab::Files,
-        body: Bottom::Unlock(Unlock::Sequence(sequence)),
-        prompt: None,
-        flow: None,
-        held: None,
-    }
+    BottomScreen { tab: Tab::Files, body: Bottom::Unlock(sequence), prompt: None, flow: None, held: None }
 }
 
 /// Edit refused: why, then what to do instead.

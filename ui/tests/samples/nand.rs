@@ -1,12 +1,11 @@
-//! The NAND samples: access, the PIN pad, key sequences.
+//! The NAND samples: access, storages, key sequences.
 
 use std::sync::Arc;
 
 use ui::model::FileKind::{Folder, Other};
 use ui::model::{
     Acts, Bottom, BottomScreen, Command, Fact, FileEntry, FileInfo, FileKind, FileList, FilePanel, Focus, Hint, Key,
-    KeySequence, Line, List, PanelEmpty, PinPad, Prompt, SettingHelp, Status, Storage, Tab, Tone, Top, TopScreen,
-    Unlock,
+    KeySequence, Line, List, PanelEmpty, Prompt, SettingHelp, Status, Storage, Tab, Tone, Top, TopScreen,
 };
 
 use super::dates;
@@ -195,22 +194,15 @@ fn files(body: Bottom, prompt: Option<Prompt>) -> BottomScreen {
     BottomScreen { tab: Tab::Files, body, prompt: prompt.map(Arc::new), flow: None, held: None }
 }
 
-/// The folder under a pad or sequence; `action` names A.
-fn unlocking_top(action: &str) -> TopScreen {
-    TopScreen { hints: super::hints(&[(&[Key::A], action), (&[Key::B], "Cancel")]), ..nand_folder_top() }
-}
-
-fn pad(typed: &str, cursor: usize, is_wrong: bool) -> BottomScreen {
-    files(
-        Bottom::Unlock(Unlock::Pin(PinPad { typed: own(typed), cursor, is_wrong, ..PinPad::new(own(CHANGE), 6) })),
-        None,
-    )
+/// The folder under a sequence.
+fn unlocking_top() -> TopScreen {
+    TopScreen { hints: super::hints(&[(&[Key::A], "Sequence"), (&[Key::B], "Cancel")]), ..nand_folder_top() }
 }
 
 fn sequence(change: &str, (reason, tone): (&str, Tone), keys: &[Key], (done, is_wrong): (usize, bool)) -> BottomScreen {
     let keys = keys.to_vec();
     let sequence = KeySequence { change: own(change), reason: own(reason), tone, keys, done, is_wrong };
-    files(Bottom::Unlock(Unlock::Sequence(sequence)), None)
+    files(Bottom::Unlock(sequence), None)
 }
 
 fn sd_folder(name: &str, items: &str) -> FileEntry {
@@ -269,8 +261,8 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
         ("nand-enable", enabling_top()),
         ("storage", storage_top()),
         ("nand-folder", nand_folder_top()),
-        ("nand-pin", unlocking_top("Press")),
-        ("nand-sequence", unlocking_top("Sequence")),
+        ("nand-unlock", unlocking_top()),
+        ("nand-sequence", unlocking_top()),
         ("title-data", title_data_top()),
     ]
 }
@@ -282,6 +274,7 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         warning("Change title data?", "Delete Nintendo 3DS", (TITLE_DATA_WARNING, Tone::Warn), (Key::Y, CONTINUE));
     let named = "SecureInfo_A · Unique to this console";
     let twl = ("DSi system file", Tone::Warn);
+    let unlocks = ("Unlocks NAND changes", Tone::Warn);
     vec![
         ("settings-debug", settings_at(DEBUG_OPTIONS, ["Off", "Off"], None)),
         ("settings-debug-on", settings_at(DEBUG_OPTIONS, ["On", "Off"], None)),
@@ -291,9 +284,9 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         ("storage", files(storage_panel(), None)),
         ("storage-closed", files(closed_panel(), None)),
         ("nand-folder", files(folder_panel(), None)),
-        ("nand-pin", pad("", 0, false)),
-        ("nand-pin-typed", pad("2468", 4, false)),
-        ("nand-pin-wrong", pad("", 11, true)),
+        ("nand-unlock", sequence(CHANGE, unlocks, &KEYS[..5], (0, false))),
+        ("nand-unlock-half", sequence(CHANGE, unlocks, &KEYS[..5], (2, false))),
+        ("nand-unlock-wrong", sequence(CHANGE, unlocks, &KEYS[..5], (0, true))),
         ("nand-sequence", sequence(CHANGE, (UNIQUE, Tone::Bad), &KEYS, (0, false))),
         ("nand-sequence-half", sequence("Delete 3 items", (named, Tone::Bad), &KEYS, (3, false))),
         ("nand-sequence-wrong", sequence(CHANGE, (UNIQUE, Tone::Bad), &KEYS, (0, true))),

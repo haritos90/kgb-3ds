@@ -158,18 +158,6 @@ fn a_page_never_shows_the_console_identifiers() {
     assert!(!bench.nav.withheld(&top, &bottom).top, "still hidden");
 }
 
-#[test]
-fn the_nand_pin_pad_takes_nothing_from_a_page() {
-    let mut bench = on("page-pad", Tab::Activity);
-    let change = Change::NewFolder { path: "/:ctrnand/a".into() };
-    let Gate::Shut(unlock) = Gate::of(&bench.app, change) else { panic!("locked NAND asks its PIN") };
-    bench.nav.ask = Some(Ask::Unlock(unlock));
-    for key in [Key::Down, Key::Up, Key::B, Key::A, Key::L] {
-        assert!(matches!(from_page(&mut bench, key), Flow::Stay) && refused(&bench), "{key:?}");
-    }
-    assert!(matches!(bench.nav.ask, Some(Ask::Unlock(_))), "still asking");
-}
-
 /// A running copy that `reach` says who may cancel.
 fn copying(bench: &Bench, reach: Reach) -> Active {
     bench.app.state.begin(Job::new(Kind::Copy, Subject::Name("sys".into())), 0, reach)
@@ -409,16 +397,20 @@ fn a_page_never_opens_a_nand_file_in_the_editor() {
 }
 
 #[test]
-fn the_keys_before_a_nand_save_take_nothing_from_a_page() {
-    let mut bench = on("page-sequence", Tab::Activity);
-    let change = Change::SaveEdit { path: format!("/:ctrnand/title/{NOTE}"), is_replacing: false };
-    let Gate::Shut(unlock) = Gate::of(&bench.app, change) else { panic!("a locked save asks for keys") };
-    bench.nav.ask = Some(Ask::Unlock(unlock));
-    let shown = shown_keys(&mut bench).expect("keys to press");
-    for key in [shown.keys[0], Key::Down, Key::Up, Key::B, Key::A, Key::L] {
-        assert!(matches!(from_page(&mut bench, key), Flow::Stay) && refused(&bench), "{key:?}");
+fn the_keys_before_a_nand_change_take_nothing_from_a_page() {
+    let path = format!("/:ctrnand/title/{NOTE}");
+    for change in [Change::SaveEdit { path: path.clone(), is_replacing: false }, Change::NewFolder { path }] {
+        let mut bench = in_nand("page-sequence");
+        let Gate::Shut(unlock) = Gate::of(&bench.app, change) else { panic!("locked NAND asks for keys") };
+        bench.nav.ask = Some(Ask::Unlock(unlock));
+        let shown = shown_keys(&mut bench).expect("keys to press");
+        // Even the right keys, in order.
+        for key in shown.keys.iter().copied().chain([Key::Down, Key::Up, Key::B, Key::A, Key::L]) {
+            assert!(matches!(from_page(&mut bench, key), Flow::Stay) && refused(&bench), "{key:?}");
+        }
+        assert_eq!(shown_keys(&mut bench).map(|after| after.done), Some(0), "no key counted");
+        assert!(!bench.app.state.is_nand_unlocked());
     }
-    assert_eq!(shown_keys(&mut bench).map(|after| after.done), Some(0), "no key counted");
 }
 
 /// A NAND file the console opened in the editor.

@@ -103,5 +103,5 @@ function askNandPin(wrong = false) {
     }),
     "p",
   );
-  showDialog(T.pin_pad_title, wrong ? T.pin_pad_wrong : "", [open], { label: T.setting_pin, pin: true });
+  showDialog(T.web_nand_pin, wrong ? T.web_pin_wrong : "", [open], { label: T.setting_pin, pin: true });
 }

@@ -1,33 +1,27 @@
-//! NAND saves ask for keys; other changes keep the PIN.
+//! NAND saves ask for keys and unlock nothing.
 
 use server::storage::protected::TWL_SYSTEM_KEYS;
 use ui::Label;
-use ui::model::{Bottom, Key, KeySequence, SEQUENCE_KEYS, Tone, Unlock};
+use ui::model::{Bottom, Key, KeySequence, SEQUENCE_KEYS, Tone};
 
 use super::warning::{in_memory, in_memory_at, in_nand_at};
 use super::*;
 use crate::language;
 use crate::nav::tests::confirm;
 
-pub(super) const PIN: &str = "135790";
 /// A folder of this console's own system saves.
 const GUARDED: &str = "/:ctrnand/data/00000001/sysdata";
 
 /// The keys shown on the touch screen, if any.
 pub(in crate::nav) fn shown_keys(bench: &mut Bench) -> Option<KeySequence> {
     match bench.screens().1.body {
-        Bottom::Unlock(Unlock::Sequence(sequence)) => Some(sequence),
+        Bottom::Unlock(keys) => Some(keys),
         _ => None,
     }
 }
 
-/// Whether the PIN pad shows.
-fn has_pad(bench: &mut Bench) -> bool {
-    matches!(bench.screens().1.body, Bottom::Unlock(Unlock::Pin(_)))
-}
-
 /// Presses every key shown, in order.
-pub(super) fn press_keys(bench: &mut Bench) {
+pub(in crate::nav) fn press_keys(bench: &mut Bench) {
     let shown = shown_keys(bench).expect("keys to press");
     for key in shown.keys {
         bench.press(key);
@@ -50,10 +44,9 @@ fn save(bench: &mut Bench) {
 }
 
 #[test]
-fn a_locked_save_shows_keys_naming_the_file_and_its_storage_not_the_pin() {
+fn a_locked_save_shows_keys_naming_the_file_and_its_storage() {
     let mut bench = typed_in(in_nand("keys-shown"), "q");
     save(&mut bench);
-    assert!(!has_pad(&mut bench), "no PIN");
     let shown = shown_keys(&mut bench).expect("keys to press");
     assert_eq!(shown.change, language::fill(Label::NandSaveEdit, &[NOTE]));
     assert_eq!((shown.reason.as_str(), shown.tone), (language::text(Label::StorageCtrNand), Tone::Warn));
@@ -82,7 +75,8 @@ fn the_keys_let_one_save_through_and_nand_stays_locked() {
     assert!(!bench.nav.files.is_editing());
     choose(&mut bench, NOTE, Action::Delete);
     confirm(&mut bench);
-    assert!(has_pad(&mut bench), "a delete still asks for the PIN");
+    let asked = shown_keys(&mut bench).expect("a delete asks for the keys that unlock");
+    assert_eq!(asked.reason, language::text(Label::SequenceUnlocks));
 }
 
 #[test]
@@ -107,13 +101,12 @@ fn a_wrong_key_starts_over_and_b_keeps_the_text_unsaved() {
 fn a_guarded_file_asks_its_own_keys_once() {
     let mut bench = typed_in(in_nand_at("keys-guarded", GUARDED), "q");
     save(&mut bench);
-    assert!(!has_pad(&mut bench), "no PIN before the keys");
     let shown = shown_keys(&mut bench).expect("keys to press");
     let unique = language::text(Label::ProtectionConsoleUnique);
     assert_eq!((shown.reason.as_str(), shown.tone, shown.keys.len()), (unique, Tone::Bad, 6));
     press_keys(&mut bench);
     pump(&mut bench);
-    assert!(shown_keys(&mut bench).is_none() && !has_pad(&mut bench), "one sequence, nothing after");
+    assert!(shown_keys(&mut bench).is_none(), "one sequence, nothing after");
     assert_eq!(in_memory_at(&bench, GUARDED), format!("q{TEXT}"));
     assert!(!bench.app.state.is_nand_unlocked());
 }
@@ -121,10 +114,10 @@ fn a_guarded_file_asks_its_own_keys_once() {
 #[test]
 fn an_unlocked_session_saves_an_unguarded_file_without_keys() {
     let bench = in_nand("keys-unlocked");
-    assert!(bench.app.state.unlock_nand(PIN));
+    bench.app.state.unlock_nand();
     let mut bench = typed_in(bench, "q");
     save(&mut bench);
-    assert!(shown_keys(&mut bench).is_none() && !has_pad(&mut bench) && bench.nav.ask.is_none());
+    assert!(shown_keys(&mut bench).is_none() && bench.nav.ask.is_none());
     assert_eq!(in_memory(&bench), format!("q{TEXT}"));
 }
 

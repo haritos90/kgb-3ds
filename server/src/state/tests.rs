@@ -387,22 +387,18 @@ fn nand_access_moving_ends_nand_sessions_and_reads_and_a_turned_pin_nothing() {
 }
 
 #[test]
-fn a_nand_pin_shown_now_unlocks_console_changes_until_nand_access_moves() {
+fn console_changes_stay_unlocked_until_nand_access_goes_off() {
     let state = with_nand();
-    assert!(!state.unlock_nand("000000") && !state.is_nand_unlocked(), "none drawn");
-    show_nand(&state, 0, 246_810);
-    assert!(!state.unlock_nand("000000") && !state.unlock_nand("24681") && !state.is_nand_unlocked());
-    assert!(state.unlock_nand("246810") && state.is_nand_unlocked());
+    assert!(!state.is_nand_unlocked());
+    state.unlock_nand();
     state.edit_settings(|settings| settings.port = 8080);
-    // The PIN has turned twice; the console stays unlocked.
-    show_nand(&state, 2, 135_791);
-    assert!(state.is_nand_unlocked() && !state.unlock_nand("246810") && state.unlock_nand("135791"));
     state.sign_out_all();
-    assert!(state.is_nand_unlocked() && !state.unlock_nand("135791"));
+    assert!(state.is_nand_unlocked());
     state.edit_settings(|settings| settings.is_nand_on = false);
-    assert!(!state.is_nand_unlocked() && !state.unlock_nand("135791"));
+    state.unlock_nand();
+    assert!(!state.is_nand_unlocked(), "refused while NAND access is off");
     state.edit_settings(|settings| settings.is_nand_on = true);
-    assert!(!state.is_nand_unlocked() && !state.unlock_nand("135791"));
+    assert!(!state.is_nand_unlocked(), "on again, NAND asks again");
 }
 
 #[test]

@@ -10,7 +10,7 @@ use server::storage::joined::Storages;
 use ui::Label;
 use ui::model::{Bottom, Key};
 
-use super::nand::{PIN, press_keys, shown_keys};
+use super::nand::{press_keys, shown_keys};
 use super::*;
 use crate::language;
 use crate::nav::files::Page;
@@ -37,7 +37,7 @@ pub(in crate::nav) fn in_nand(name: &str) -> Bench {
 }
 
 /// Files in the NAND folder `folder` holding `NOTE`, NAND on.
-pub(super) fn in_nand_at(name: &str, folder: &str) -> Bench {
+pub(in crate::nav) fn in_nand_at(name: &str, folder: &str) -> Bench {
     let mut bench = listed(name);
     let part = nand_part(name);
     part.mkdirs(folder).unwrap();
@@ -47,7 +47,6 @@ pub(super) fn in_nand_at(name: &str, folder: &str) -> Bench {
         settings.is_debug = true;
         settings.is_nand_on = true;
     });
-    bench.show_nand_pin(PIN);
     bench.nav.files.open_folder(folder.into());
     pump(&mut bench);
     assert_eq!(crate::nav::tests::listed(&mut bench), [NOTE]);
@@ -171,7 +170,7 @@ fn a_file_on_the_card_shows_none_of_the_steps() {
     assert!(!prompt(&mut bench).is_dangerous);
     confirm(&mut bench);
     pump(&mut bench);
-    assert!(!matches!(bench.screens().1.body, Bottom::Unlock(_)), "neither PIN nor keys");
+    assert!(!matches!(bench.screens().1.body, Bottom::Unlock(_)), "no keys");
     assert_eq!(on_card(&bench, PATH), format!("q{TEXT}"));
     let nand_words = [Label::NandEditTitle, Label::NandWarning, Label::PromptNandNoUndo];
     assert!(nand_words.iter().all(|label| bench.logged() != string(*label)));

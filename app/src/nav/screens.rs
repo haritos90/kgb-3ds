@@ -11,6 +11,7 @@ use ui::model::{Bottom, BottomScreen, CodeTimer, Flowing, Hint, Key, Prompt, QrC
 
 use super::confirm::Ask;
 use super::control::{self, Control};
+use super::unlock::Unlock;
 use super::{Code, Flow, Frame, Keys, Nav, home, music, shot_keys, stale, titles, when_done};
 use crate::app::App;
 use crate::language;
@@ -301,8 +302,8 @@ impl Nav {
         }
         let hints = if self.qr.is_some() {
             vec![Hint::fixed(&[Key::B], language::text(Label::ControlClose))]
-        } else if let Some(Ask::Unlock(unlock)) = &self.ask {
-            unlock.hints()
+        } else if matches!(self.ask, Some(Ask::Unlock(_))) {
+            Unlock::hints()
         } else if let Some(prompt) = prompt {
             self.prompt_hints(prompt)
         } else {
