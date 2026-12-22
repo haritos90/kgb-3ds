@@ -121,7 +121,7 @@ impl Offered {
             }
         }
         let covered = plan.iter().flat_map(Plan::effects).filter_map(|effect| match effect {
-            Effect::Covers(path) => Some(path),
+            Effect::Covers(path) | Effect::Moves { to: path, .. } => Some(path),
             _ => None,
         });
         let there = covered.filter(|path| fs.stat(path).is_ok()).map(Into::into).collect();

@@ -12,7 +12,7 @@ use ui::screens;
 use super::{Outcome, asking, confirm, more};
 use crate::language;
 use crate::nav::fact_page::{fact, group};
-use crate::nav::store::deeds::listed;
+use crate::nav::store::deeds::{is_in_root, listed};
 
 pub struct Asked {
     run: Arc<Follow>,
@@ -30,10 +30,22 @@ struct Wording {
     facts: FactGroup,
 }
 
-/// The files or folders a question is about, by name.
-fn names(listed: &Listed) -> String {
-    let names: Vec<&str> = listed.first.iter().map(|path| name(path)).collect();
-    screens::listed_first(&names, listed.count, language::locale())
+/// The start-up files `of` lists, `/boot.firm` first, and the others.
+fn sorted(of: &Listed) -> (Vec<&String>, Vec<&String>) {
+    let (mut start, others): (Vec<&String>, Vec<&String>) =
+        of.first.iter().partition(|path| place::is_start_file(path));
+    start.sort_by_key(|path| !is_in_root(path));
+    (start, others)
+}
+
+/// What a question is about; every start-up file shows.
+fn names(of: &Listed, tone: Tone) -> Vec<Line> {
+    let (start, others) = sorted(of);
+    let rest = of.count - start.len();
+    let [start, others] = [start, others].map(|paths| paths.into_iter().map(|path| name(path)).collect::<Vec<_>>());
+    let start_names = screens::listed_all(&start, language::current());
+    let others = screens::listed_first(&others, rest, language::locale());
+    [start_names, others].into_iter().filter(|line| !line.is_empty()).map(|line| Line::alone(line, tone)).collect()
 }
 
 /// Each path in full, then how many more there are.
@@ -47,18 +59,17 @@ fn wording(ask: &Ask) -> Wording {
     match ask {
         Ask::Remove(of) => Wording {
             title: Label::PromptDeleteTitle,
-            lines: vec![
-                Line::alone(names(of), Tone::Plain),
-                Line::alone(language::counted(Label::PromptFoldersMany, of.count), Tone::Bad),
-            ],
+            lines: names(of, Tone::Plain)
+                .into_iter()
+                .chain([Line::alone(language::counted(Label::PromptFoldersMany, of.count), Tone::Bad)])
+                .collect(),
             no: Label::ButtonKeep,
             yes: Label::ButtonDelete,
             is_dangerous: true,
             facts: group(Label::GroupGoes, paths(Label::FactDeletesFolder, of)),
         },
         Ask::Guarded(of) => {
-            let (start, system): (Vec<&String>, Vec<&String>) =
-                of.first.iter().partition(|path| place::is_start_file(path));
+            let (start, system) = sorted(of);
             // Files past the list may be of either kind.
             let is_start = system.is_empty() && of.count == start.len();
             let each = |label, paths: Vec<&String>| listed(label, paths.into_iter().cloned());
@@ -66,7 +77,7 @@ fn wording(ask: &Ask) -> Wording {
             let files = [each(Label::FactStartFile, start), each(Label::FactSystemFile, system)].concat();
             Wording {
                 title: if is_start { Label::PromptChangeStart } else { Label::PromptChangeSystem },
-                lines: vec![Line::alone(names(of), Tone::Warn), ends()],
+                lines: names(of, Tone::Warn).into_iter().chain([ends()]).collect(),
                 no: Label::ButtonCancel,
                 yes: Label::ButtonContinue,
                 is_dangerous: true,
@@ -75,11 +86,10 @@ fn wording(ask: &Ask) -> Wording {
         }
         Ask::Lost(of) => Wording {
             title: Label::PromptWithoutUndo,
-            lines: vec![
-                Line::alone(names(of), Tone::Plain),
-                Line::alone(language::text(Label::PromptModsForever), Tone::Bad),
-                ends(),
-            ],
+            lines: names(of, Tone::Plain)
+                .into_iter()
+                .chain([Line::alone(language::counted(Label::PromptModsForever, of.count), Tone::Bad), ends()])
+                .collect(),
             no: Label::ButtonCancel,
             yes: Label::ButtonContinue,
             is_dangerous: true,
@@ -128,7 +138,12 @@ impl Asked {
     pub(super) fn prompt(&self) -> Prompt {
         let Wording { title, lines, no, yes, is_dangerous, .. } = wording(&self.question.ask);
         let asked = asking(language::text(title), &self.run.app, no);
-        Prompt { lines: screens::sheet_lines(lines), confirm: Some(confirm(yes)), is_dangerous, ..asked }
+        Prompt {
+            lines: screens::sheet_lines(lines, language::current()),
+            confirm: Some(confirm(yes)),
+            is_dangerous,
+            ..asked
+        }
     }
 
     pub(super) fn groups(&self) -> Vec<FactGroup> {

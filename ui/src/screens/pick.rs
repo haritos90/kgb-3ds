@@ -4,12 +4,13 @@ use super::bar;
 use super::button::{self, Button, CHOICE_HEIGHT};
 use super::choose::{self, Mark, NAME_HEIGHT, PROMPT_MIDDLE, ROW_GAP, ROW_HEIGHT, TITLE_HEIGHT};
 use super::parts::{Rect, rect};
-use super::prompt::{ALL_ROWS, Flowed, LINE_LEFT, LINE_PITCH, draw_flowed, flow};
+use super::prompt::{Flowed, LINE_LEFT, LINE_PITCH, draw_flowed, flow, leading};
 use super::rows::Rows;
 use super::sheet;
 use super::writing::{below, clip};
 use crate::canvas::Canvas;
 use crate::font::Cut;
+use crate::lang::Language;
 use crate::model::{Line, Prompt, Touch};
 use crate::text::Text;
 
@@ -44,11 +45,8 @@ fn line_rows(choices: usize) -> i32 {
 }
 
 /// The leading `lines` that fit under `choices` rows.
-pub fn pick_lines(choices: usize, mut lines: Vec<Line>) -> Vec<Line> {
-    while lines.len() > 1 && flow(&lines, ALL_ROWS).rows() > line_rows(choices) {
-        lines.pop();
-    }
-    lines
+pub fn pick_lines(choices: usize, lines: Vec<Line>, language: Language) -> Vec<Line> {
+    leading(lines, line_rows(choices), language)
 }
 
 fn layout(prompt: &Prompt) -> Layout<'_> {

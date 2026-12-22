@@ -109,8 +109,13 @@ impl Run {
             Ok(_) => deeds::lines(&deeds::changes(offered)).into_iter().chain(hosts(offered)).collect(),
         };
         let (warnings, done): (Vec<Line>, Vec<Line>) = done.into_iter().partition(|line| line.tone == Tone::Warn);
-        let all = warnings.into_iter().chain(self.extra.clone()).chain(done);
-        screens::pick_lines(self.scripts().len(), all.collect())
+        let mut all: Vec<Line> = warnings.into_iter().chain(self.extra.clone()).chain(done).collect();
+        let fitted = |all: &[Line]| screens::pick_lines(self.scripts().len(), all.to_vec(), language::current());
+        if offered.plan().is_none() && fitted(&all) != all {
+            // The page above gives the advice too.
+            all.pop();
+        }
+        fitted(&all)
     }
 
     pub(super) fn prompt(&self) -> Prompt {

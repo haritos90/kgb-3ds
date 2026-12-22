@@ -29,6 +29,17 @@ pub fn naming(label: Label, names: &[&str], count: usize, locale: Locale) -> Str
     }
 }
 
+/// Every name, for as many rows as they take.
+pub fn listed_all(names: &[&str], language: Language) -> String {
+    let fit = |name: &&str| Text::Body.face().fit(name, NAMES_ROOM, Cut::Middle);
+    language.join(Label::ListPair, &names.iter().map(fit).collect::<Vec<_>>())
+}
+
+/// The line `label` with every one of `names`.
+pub fn naming_all(label: Label, names: &[&str], language: Language) -> String {
+    language.counted_with(label, names.len(), &[&listed_all(names, language)])
+}
+
 /// The first names of `count` that `room` holds.
 fn listed_in(room: i32, names: &[&str], count: usize, locale: Locale) -> String {
     let Locale { language, .. } = locale;

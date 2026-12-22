@@ -178,3 +178,16 @@ fn a_stores_own_question_shows_its_words_and_the_answer_chooses_the_steps() {
         assert!(on_card(&bench, LANTERN).is_some());
     }
 }
+
+#[test]
+fn a_long_question_says_that_it_goes_on_above() {
+    let text = (1..12).map(|at| format!("Line {at} of the words.")).collect::<Vec<_>>().join("\\n");
+    let ask = step("promptMessage", &["message", &format!("{text}\\nDelete your saves?"), "count", "0"]);
+    let mut bench = placed("store-long-question", &[with_steps(&[ask])], &[("lantern.3dsx", b"new")]);
+    run(&mut bench, "Install");
+    let sheet = question(&mut bench);
+    assert_eq!(lines(&sheet).last(), Some(&"More on the top screen"));
+    assert!(every_fact(&mut bench).iter().any(|(_, value)| value == "Delete your saves?"));
+    answer(&mut bench, Key::B);
+    finish(&mut bench);
+}

@@ -51,7 +51,7 @@ fn removal_names_the_start_up_file_that_stays() {
     finish(&mut bench);
     option(&mut bench, "Remove");
     let sheet = prompt(&mut bench);
-    assert_eq!(lines(&sheet)[..3], ["Deletes lantern.3dsx", "Undo puts them back", "A start-up file stays: boot.3dsx"]);
+    assert_eq!(lines(&sheet)[..3], ["Deletes lantern.3dsx", "Undo puts it back", "A start-up file stays: boot.3dsx"]);
     let facts = page(&mut bench);
     assert_eq!((value(&facts, "Deletes"), value(&facts, "Start-up file")), (Some(LANTERN), Some("/boot.3dsx")));
     answer(&mut bench, Key::Y);
@@ -67,7 +67,7 @@ fn removal_past_undo_says_so_and_b_keeps_the_app() {
     bench.app.update_settings(|settings| settings.undo_space = no_undo());
     option(&mut bench, "Remove");
     let sheet = prompt(&mut bench);
-    assert_eq!((sheet.lines[1].text.as_str(), sheet.lines[1].tone), ("Undo cannot keep them: no way back", Tone::Bad));
+    assert_eq!((sheet.lines[1].text.as_str(), sheet.lines[1].tone), ("Undo cannot keep it: no way back", Tone::Bad));
     assert_eq!((sheet.confirm.unwrap().label.as_str(), sheet.is_dangerous), ("Delete", true));
     answer(&mut bench, Key::B);
     assert!(on_card(&bench, LANTERN).is_some());

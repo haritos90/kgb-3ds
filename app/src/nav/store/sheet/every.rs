@@ -74,7 +74,7 @@ impl Every {
         let warned: Vec<_> = plans.flat_map(deeds::guarded).collect();
         let left: Vec<&str> = self.left().map(|(wanted, _)| wanted.app.as_str()).collect();
         let lines = deeds::lines(&warned).into_iter().chain(named(Label::PlanLeftOut, &left, Tone::Muted)).collect();
-        let lines = screens::sheet_lines(lines);
+        let lines = screens::sheet_lines(lines, language::current());
         Prompt { lines, confirm: (!going.is_empty()).then(|| confirm(Label::ButtonUpdate)), ..asked }
     }
 

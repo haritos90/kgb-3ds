@@ -85,7 +85,7 @@ pub use files::FILE_LIST_ROWS;
 pub use keyboard::{KEY_PITCH, words_shown};
 pub use leaving::{leaving, staying};
 pub use log_rows::{LogBounds, LogEntry, LogRows};
-pub use names::{NAMES_ROOM, listed, listed_first, naming};
+pub use names::{NAMES_ROOM, listed, listed_all, listed_first, naming, naming_all};
 pub use note::draw_note;
 #[cfg(test)]
 pub(crate) use pager::wrap_widths;

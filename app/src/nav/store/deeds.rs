@@ -14,25 +14,34 @@ use crate::nav::fact_page::fact;
 /// One kind of change; those that cost most come first.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub enum Deed {
+    /// Deletes what the console starts from.
+    DeletesStart,
+    /// Deletes a file of the console's own software.
+    DeletesSystem,
+    /// Deletes a folder of either.
+    RemovesSystem,
     /// Changes what the console starts from.
     Start,
     /// Changes a file of the console's own software.
     System,
-    Replaces,
     Deletes,
     Removes,
+    Replaces,
     Installs,
     Writes,
     Unpacks,
     Moves,
 }
 
-const DEEDS: [Deed; 9] = [
+const DEEDS: [Deed; 12] = [
+    Deed::DeletesStart,
+    Deed::DeletesSystem,
+    Deed::RemovesSystem,
     Deed::Start,
     Deed::System,
-    Deed::Replaces,
     Deed::Deletes,
     Deed::Removes,
+    Deed::Replaces,
     Deed::Installs,
     Deed::Writes,
     Deed::Unpacks,
@@ -42,11 +51,13 @@ const DEEDS: [Deed; 9] = [
 impl Deed {
     fn line(self) -> Label {
         match self {
+            Deed::DeletesStart => Label::PlanDeletesStart,
+            Deed::DeletesSystem => Label::PlanDeletesSystem,
             Deed::Start => Label::PlanStartFiles,
             Deed::System => Label::PlanSystemFiles,
             Deed::Replaces => Label::PlanReplaces,
             Deed::Deletes => Label::PlanDeletes,
-            Deed::Removes => Label::PlanRemoves,
+            Deed::Removes | Deed::RemovesSystem => Label::PlanRemoves,
             Deed::Installs => Label::PlanInstalls,
             Deed::Writes => Label::PlanWrites,
             Deed::Unpacks => Label::PlanUnpacks,
@@ -56,11 +67,13 @@ impl Deed {
 
     fn fact(self) -> Label {
         match self {
+            Deed::DeletesStart => Label::FactDeletesStart,
+            Deed::DeletesSystem => Label::FactDeletesSystem,
             Deed::Start => Label::FactStartFile,
             Deed::System => Label::FactSystemFile,
             Deed::Replaces => Label::FactReplaces,
             Deed::Deletes => Label::FactDeletes,
-            Deed::Removes => Label::FactDeletesFolder,
+            Deed::Removes | Deed::RemovesSystem => Label::FactDeletesFolder,
             Deed::Installs => Label::FactInstalls,
             Deed::Writes => Label::FactWrites,
             Deed::Unpacks => Label::FactUnpacks,
@@ -68,8 +81,9 @@ impl Deed {
         }
     }
 
-    fn tone(self) -> Tone {
-        if matches!(self, Deed::Start | Deed::System) { Tone::Warn } else { Tone::Plain }
+    /// Whether it reaches start-up or system files.
+    fn is_warning(self) -> bool {
+        self <= Deed::System
     }
 }
 
@@ -81,25 +95,55 @@ pub struct Change<'a> {
     to: Option<&'a str>,
 }
 
-/// The start-up and system files `plan` changes.
-pub fn guarded(plan: &Plan) -> impl Iterator<Item = Change<'_>> {
-    plan.guarded().into_iter().map(|path| {
-        let deed = if place::is_start_file(path) { Deed::Start } else { Deed::System };
-        Change { deed, path, to: None }
-    })
+/// Whether `path` is in the card's root, as `/boot.firm` is.
+pub fn is_in_root(path: &str) -> bool {
+    paths::parent(path) == "/"
+}
+
+/// The start-up and system files `plan` changes, worst first.
+pub fn guarded(plan: &Plan) -> Vec<Change<'_>> {
+    let effects = plan.effects();
+    let deed = |path: &str| {
+        let is_start = place::is_start_file(path);
+        let is_put = effects.iter().any(|effect| match effect {
+            Effect::Covers(own) | Effect::Moves { to: own, .. } => paths::is_same(own, path),
+            _ => false,
+        });
+        match effects
+            .iter()
+            .find(|effect| matches!(effect, Effect::Deletes(own) | Effect::Removes(own) if paths::is_same(own, path)))
+        {
+            Some(Effect::Removes(_)) if !is_put => Deed::RemovesSystem,
+            Some(_) if !is_put && is_start => Deed::DeletesStart,
+            Some(_) if !is_put => Deed::DeletesSystem,
+            _ if is_start => Deed::Start,
+            _ => Deed::System,
+        }
+    };
+    let mut all: Vec<Change> =
+        plan.guarded().into_iter().map(|path| Change { deed: deed(path), path, to: None }).collect();
+    all.sort_by_key(|change| (change.deed, !is_in_root(change.path)));
+    all
 }
 
 /// What `effect` changes; a file among `there` is replaced.
-fn changed<'a>(effect: Effect<'a>, there: &[String]) -> Change<'a> {
-    let (deed, path, to) = match effect {
-        Effect::Covers(path) if there.iter().any(|own| paths::is_same(own, path)) => (Deed::Replaces, path, None),
-        Effect::Covers(path) => (Deed::Writes, path, None),
-        Effect::Fills(path) => (Deed::Unpacks, path, None),
-        Effect::Deletes(path) => (Deed::Deletes, path, None),
-        Effect::Removes(path) => (Deed::Removes, path, None),
-        Effect::Moves { from, to } => (Deed::Moves, from, Some(to)),
-    };
-    Change { deed, path, to }
+fn changed<'a>(effect: Effect<'a>, there: &[String]) -> Vec<Change<'a>> {
+    let is_there = |path: &str| there.iter().any(|own| paths::is_same(own, path));
+    let one = |deed, path| vec![Change { deed, path, to: None }];
+    match effect {
+        Effect::Covers(path) => one(if is_there(path) { Deed::Replaces } else { Deed::Writes }, path),
+        Effect::Fills(path) => one(Deed::Unpacks, path),
+        Effect::Deletes(path) => one(Deed::Deletes, path),
+        Effect::Removes(path) => one(Deed::Removes, path),
+        Effect::Moves { from, to } => {
+            let moved = Change { deed: Deed::Moves, path: from, to: Some(to) };
+            is_there(to)
+                .then_some(Change { deed: Deed::Replaces, path: to, to: None })
+                .into_iter()
+                .chain([moved])
+                .collect()
+        }
+    }
 }
 
 /// Everything `offered` changes, in the order of `DEEDS`.
@@ -109,29 +153,40 @@ pub fn changes(offered: &Offered) -> Vec<Change<'_>> {
         Step::Install { package } => Some(Change { deed: Deed::Installs, path: name(package), to: None }),
         _ => None,
     });
-    let mut all: Vec<Change> = guarded(plan)
-        .chain(plan.effects().into_iter().map(|effect| changed(effect, &offered.there)))
-        .chain(packages)
-        .collect();
+    let warned = guarded(plan);
+    let is_told = |change: &Change| {
+        let is_deletion = matches!(change.deed, Deed::Deletes | Deed::Removes);
+        let is_same = |own: &Change| own.deed <= Deed::RemovesSystem && paths::is_same(own.path, change.path);
+        is_deletion && warned.iter().any(is_same)
+    };
+    let effects = plan.effects().into_iter().flat_map(|effect| changed(effect, &offered.there));
+    let plain: Vec<Change> = effects.filter(|change| !is_told(change)).chain(packages).collect();
+    let mut all = [warned, plain].concat();
     all.sort_by_key(|change| change.deed);
     all
 }
 
-/// A line per kind among `changes`, naming what fits.
+/// A line per kind among `changes`; warnings name every file.
 pub fn lines(changes: &[Change<'_>]) -> Vec<Line> {
     let is_warned = |path: &str| {
-        let mut warned = changes.iter().filter(|change| change.deed.tone() == Tone::Warn);
+        let mut warned = changes.iter().filter(|change| change.deed.is_warning());
         warned.any(|change| paths::is_same(change.path, path))
     };
     let line = |deed: Deed| {
         // A file named by a warning is not named twice.
         let own = changes.iter().filter(|change| change.deed == deed);
         let named: Vec<&str> = own
-            .filter(|change| deed.tone() == Tone::Warn || !is_warned(change.path))
+            .filter(|change| deed.is_warning() || !is_warned(change.path))
             .map(|change| if deed == Deed::Unpacks { change.path } else { name(change.path) })
             .collect();
-        (!named.is_empty())
-            .then(|| Line::alone(screens::naming(deed.line(), &named, named.len(), language::locale()), deed.tone()))
+        if named.is_empty() {
+            return None;
+        }
+        Some(if deed.is_warning() {
+            Line::alone(screens::naming_all(deed.line(), &named, language::current()), Tone::Warn)
+        } else {
+            Line::alone(screens::naming(deed.line(), &named, named.len(), language::locale()), Tone::Plain)
+        })
     };
     DEEDS.into_iter().filter_map(line).collect()
 }

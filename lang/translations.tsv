@@ -2323,6 +2323,8 @@ prompt_change_system	TITLE	260	29	Change system files?
 prompt_without_undo	TITLE	260	29	Continue without undo?
 prompt_store_asks	TITLE	260	29	The store asks
 prompt_cancel_ends	BODY	260	37	{button_cancel} ends the install
+plan_deletes_start	BODY	260	37	Deletes a start-up file: {}|Deletes start-up files: {}
+plan_deletes_system	BODY	260	37	Deletes a system file: {}|Deletes system files: {}
 plan_start_files	BODY	260	37	Changes a start-up file: {}|Changes start-up files: {}
 plan_system_files	BODY	260	37	Changes a system file: {}|Changes system files: {}
 plan_replaces	BODY	260	37	Replaces {}
@@ -2333,6 +2335,7 @@ plan_writes	BODY	260	37	Writes {}
 plan_unpacks	BODY	260	37	Unpacks into {}
 plan_moves	BODY	260	37	Moves {}
 plan_hosts	BODY	260	37	Downloads from {}
+plan_goes_on	BODY	260	37	More on the top screen
 plan_left_out	BODY	260	37	Left out: {}
 removal_left	BODY	260	37	A start-up file stays: {}|Start-up files stay: {}
 removal_moved	BODY	260	37	A moved file stays: {}|Moved files stay: {}
@@ -2346,6 +2349,8 @@ group_goes	FINE	200	36	What goes
 group_stays	FINE	200	36	What stays
 group_left_out	FINE	200	36	Left out
 group_question	FINE	200	36	Question
+fact_deletes_start	SMALL	133	22	Deletes start-up file
+fact_deletes_system	SMALL	133	22	Deletes system file
 fact_start_file	SMALL	133	22	Start-up file
 fact_system_file	SMALL	133	22	System file
 fact_replaces	SMALL	133	22	Replaces

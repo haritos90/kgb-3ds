@@ -9,6 +9,7 @@ use super::sheet;
 use super::writing::{below, clip, link_row, path_ending};
 use crate::canvas::{Canvas, note_dropped};
 use crate::font::Cut;
+use crate::lang::{Label, Language};
 use crate::model::{Command, Key, Line, Prompt, Tone, Touch};
 use crate::text::Text;
 
@@ -134,10 +135,27 @@ pub(super) fn flow(lines: &[Line], rows: i32) -> Flowed {
 }
 
 /// The leading `lines` that the tallest sheet holds.
-pub fn sheet_lines(mut lines: Vec<Line>) -> Vec<Line> {
-    while lines.len() > 1 && flow(&lines, ALL_ROWS).rows() > super::choose::ROOMY_ROWS {
+pub fn sheet_lines(lines: Vec<Line>, language: Language) -> Vec<Line> {
+    leading(lines, super::choose::ROOMY_ROWS, language)
+}
+
+/// What `most` rows hold; a cut says so.
+pub(super) fn leading(mut lines: Vec<Line>, most: i32, language: Language) -> Vec<Line> {
+    if flow(&lines, ALL_ROWS).rows() <= most {
+        return lines;
+    }
+    let room = most - 1;
+    while lines.len() > 1 && flow(&lines, ALL_ROWS).rows() > room {
         lines.pop();
     }
+    // One line alone may still be too long.
+    if flow(&lines, ALL_ROWS).rows() > room
+        && let [Line { text, tone, .. }] = &lines[..]
+    {
+        let rows = wrap_rows(Text::Body, text, ROOM, usize::try_from(room).unwrap_or(1));
+        lines = rows.into_iter().map(|row| Line::alone(row, *tone)).collect();
+    }
+    lines.push(Line::alone(language.text(Label::PlanGoesOn), Tone::Muted));
     lines
 }
 

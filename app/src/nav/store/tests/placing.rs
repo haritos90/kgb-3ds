@@ -1,5 +1,6 @@
 //! Installs, updates and removals from the Store, on made-up sites.
 
+mod deeds;
 mod guarded;
 mod pages;
 mod questions;
@@ -129,6 +130,22 @@ fn asked(bench: &mut Bench) -> Option<Prompt> {
 /// The sheet's lines as text.
 fn lines(prompt: &Prompt) -> Vec<&str> {
     prompt.lines.iter().map(|line| line.text.as_str()).collect()
+}
+
+/// Every fact above the sheet, scrolled through.
+fn every_fact(bench: &mut Bench) -> Vec<(String, String)> {
+    let mut found = page(bench);
+    loop {
+        let seen = found.len();
+        bench.press(Key::Right);
+        let more = page(bench);
+        // A page may repeat rows of the last one.
+        let known = (0..=more.len()).rev().find(|count| found.ends_with(&more[..*count])).unwrap_or(0);
+        found.extend(more.into_iter().skip(known));
+        if found.len() == seen {
+            return found;
+        }
+    }
 }
 
 /// Every fact in view above the sheet.

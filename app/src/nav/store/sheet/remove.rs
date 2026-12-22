@@ -47,7 +47,8 @@ impl Leaves {
         let removal = &self.removal;
         let undo = if self.is_kept { Label::PromptModsUndo } else { Label::PromptModsForever };
         let tone = if self.is_kept { Tone::Muted } else { Tone::Bad };
-        let undo = (!removal.files.is_empty()).then(|| Line::alone(language::text(undo), tone));
+        let count = removal.files.len();
+        let undo = (count > 0).then(|| Line::alone(language::counted(undo, count), tone));
         let nothing = removal.is_empty().then(|| Line::alone(language::text(Label::RemovalNothing), Tone::Muted));
         let goes = if removal.files.is_empty() {
             named(Label::PlanRemoves, removal.folders.iter().map(String::as_str), Tone::Plain)
@@ -62,7 +63,7 @@ impl Leaves {
         let unlisted = (removal.unlisted > 0)
             .then(|| Line::alone(language::counted(Label::RemovalUnlisted, removal.unlisted), Tone::Muted));
         let lines = [nothing, goes, undo, left, titles, moved, unlisted];
-        screens::sheet_lines(lines.into_iter().flatten().collect())
+        screens::sheet_lines(lines.into_iter().flatten().collect(), language::current())
     }
 }
 
