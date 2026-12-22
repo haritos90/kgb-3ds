@@ -93,6 +93,27 @@ fn what_an_added_store_replaced_is_no_longer_the_tables() {
 }
 
 #[test]
+fn folders_go_with_the_app_that_took_the_last_file_in_them() {
+    let rig = rig("folders-pass");
+    let (outer, inner, path) = ("/3ds/good", "/3ds/good/data", "/3ds/good/data/a.bin");
+    rig.serve("/x", b"good");
+    let steps = [
+        ("mkdir", &["directory", outer][..]),
+        ("mkdir", &["directory", inner]),
+        ("mkdir", &["directory", "/3ds/good/empty"]),
+        ("downloadFile", &["file", "https://example.com/x", "output", path]),
+    ];
+    rig.end(&rig.start(order("Good", "a", &steps))).unwrap();
+    for (origin, app) in [(added("1"), "Nice"), (Origin::Table, "Other")] {
+        place(&rig, &origin, app, path, "other");
+        // A folder without its files does not pass.
+        assert_eq!(removal_of(&rig, &origin, app).folders, [outer, inner], "{app}");
+    }
+    rig.store.remove(&removal_of(&rig, &Origin::Table, "Other"), Reach::Anywhere, true);
+    assert_eq!(rig.card(), ["3ds/good/empty/"]);
+}
+
+#[test]
 fn a_file_an_app_lists_goes_with_it_whoever_counts_its_folder() {
     let rig = rig("listed-or-counted");
     let folder = format!("/3ds/{}", "d".repeat(200));

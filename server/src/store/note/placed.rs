@@ -108,6 +108,20 @@ impl Placed {
         }
     }
 
+    /// Takes the folders of `older` around its own files.
+    pub(super) fn take_folders(&mut self, older: &Placed) {
+        let mut around: HashSet<&str> = HashSet::new();
+        for path in self.files.keys() {
+            let mut folder = paths::parent(path);
+            while folder.len() > 1 && around.insert(folder) {
+                folder = paths::parent(folder);
+            }
+        }
+        let taken = older.folders.iter().filter(|(key, _)| around.contains(key.as_str()));
+        let taken: Vec<String> = taken.map(|(_, folder)| folder.clone()).collect();
+        taken.iter().for_each(|folder| self.add_folder(folder));
+    }
+
     /// Whether it lists `path` as its file.
     pub fn lists(&self, path: &str) -> bool {
         self.files.contains_key(&folded(path))

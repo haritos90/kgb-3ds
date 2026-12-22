@@ -213,7 +213,12 @@ fn merged(runs: Vec<Installed>, mut run: Installed, is_there: &dyn Fn(&str) -> b
     }
     // What stands there now is this run's, whoever noted it.
     others.iter_mut().for_each(|other| other.placed.give_up(&run.placed));
-    others.retain(|other| !other.is_void());
+    others.retain(|other| {
+        if other.is_void() {
+            run.placed.take_folders(&other.placed);
+        }
+        !other.is_void()
+    });
     if !run.is_void() {
         kept.insert(0, run);
     }
