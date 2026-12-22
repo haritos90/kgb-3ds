@@ -30,6 +30,7 @@ const FOLDER: &str = "/";
 const TITLE: &str = "=";
 const UNLISTED: &str = "#";
 const MOVED: &str = ">";
+const ARRIVING: &str = "?";
 /// Starts an added store's identity; the signed table has none.
 const ADDED: char = '@';
 
@@ -97,6 +98,11 @@ impl Installed {
         self.placed.is_empty() && (is_bare || !self.is_unfinished)
     }
 
+    /// Whether both are notes of one run.
+    fn is_same_run(&self, other: &Installed) -> bool {
+        self.is_of(&other.origin, &other.app) && self.script == other.script && self.when == other.when
+    }
+
     /// Whether it is of `origin`'s app `app`.
     pub fn is_of(&self, origin: &Origin, app: &str) -> bool {
         self.origin == *origin && self.app == app
@@ -115,6 +121,7 @@ impl Installed {
         lines.extend(self.placed.titles.iter().map(|title| format!("{TITLE}\t{title:016X}\n")));
         let moved = |moved: &Moved| format!("{MOVED}\t{}\t{}\n", escaped(&moved.from), escaped(&moved.to));
         lines.extend(self.placed.moves.iter().map(moved));
+        lines.extend(self.placed.arriving.iter().map(|path| format!("{ARRIVING}\t{}\n", escaped(path))));
         lines.extend((self.placed.unlisted > 0).then(|| format!("{UNLISTED}\t{}\n", self.placed.unlisted)));
         lines.concat()
     }
@@ -155,6 +162,7 @@ fn parse(text: &str) -> Vec<Installed> {
             FOLDER => placed.add_folder(cell),
             TITLE => u64::from_str_radix(cell, 16).iter().for_each(|title| placed.add_title(*title)),
             UNLISTED => placed.unlisted = cell.parse().unwrap_or(0),
+            ARRIVING => placed.arriving = Some(cell.clone()),
             MOVED => {
                 placed.moves.extend(cells.get(1).map(|to| Moved { from: cell.clone(), to: to.clone() }));
             }
@@ -198,6 +206,20 @@ fn merged(runs: Vec<Installed>, mut run: Installed, is_there: &dyn Fn(&str) -> b
     }
     kept.append(&mut others);
     kept
+}
+
+/// Ends the claims where a cut-off run moved something.
+fn settle(runs: &mut [Installed], under_way: Option<&Installed>) {
+    for at in 0..runs.len() {
+        if under_way.is_some_and(|now| runs[at].is_same_run(now)) {
+            continue;
+        }
+        let Some(path) = runs[at].placed.arriving.take() else { continue };
+        // Its own list still tells of the move.
+        runs[at].placed.files.remove(&folded(&path));
+        let others = runs.iter_mut().enumerate().filter(|(other, _)| *other != at);
+        others.for_each(|(_, other)| other.placed.forget(&path));
+    }
 }
 
 /// The file `runs` make, unless it would be too large.
@@ -274,7 +296,9 @@ impl Notes {
     /// Every run noted; reads the card.
     pub fn read(&self, fs: &dyn Fs, state: &State) -> io::Result<Noted> {
         let _held = self.0.locked();
-        Self::load(fs, state).map(Noted::new)
+        let mut runs = Self::load(fs, state)?;
+        settle(&mut runs, None);
+        Ok(Noted::new(runs))
     }
 
     /// Notes what a run placed, beside every other run.
@@ -282,9 +306,10 @@ impl Notes {
         let _held = self.0.locked();
         let before = Self::load(fs, state)?;
         let is_there = |path: &str| fs.stat(path).is_ok();
-        let own = before.iter().filter(|old| old.is_of(&run.origin, &run.app));
-        own.for_each(|old| run.placed.follow(&old.placed));
         let mut runs = before.clone();
+        settle(&mut runs, Some(&run));
+        let own = runs.iter().filter(|old| old.is_of(&run.origin, &run.app));
+        own.for_each(|old| run.placed.follow(&old.placed));
         // A moved file is no app's, whatever store noted it.
         runs.iter_mut().for_each(|old| old.placed.leave(&run.placed, &is_there));
         if !run.is_unfinished && run.placed.is_empty() {
@@ -306,7 +331,9 @@ impl Notes {
     pub fn removed(&self, fs: &dyn Fs, state: &State, origin: &Origin, app: &str) -> io::Result<()> {
         let _held = self.0.locked();
         let before = Self::load(fs, state)?;
-        let runs = changed(before.clone(), origin, app, &|path| fs.stat(path).is_ok(), |run, others| {
+        let mut runs = before.clone();
+        settle(&mut runs, None);
+        let runs = changed(runs, origin, app, &|path| fs.stat(path).is_ok(), |run, others| {
             others.iter().for_each(|other| run.placed.give_up(other));
             if run.placed.is_empty() && run.placed.folders.is_empty() {
                 run.placed.moves.clear();

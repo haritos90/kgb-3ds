@@ -277,9 +277,7 @@ impl<'a> Ground<'a> {
         // A file not yet covered is not the script's.
         if covered.is_none() || !placed.holds(from) {
             let mut coming = placed.clone();
-            coming.moved(from, to, false, found.is_folder);
-            placed.files().for_each(|file| coming.add_file(&file.path, file.is_replaced));
-            placed.folders().for_each(|folder| coming.add_folder(folder));
+            coming.announce_move(from, to, found.is_folder);
             (self.coming)(coming);
         }
         let mut land = || {

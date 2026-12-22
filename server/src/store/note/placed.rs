@@ -38,6 +38,8 @@ pub struct Placed {
     pub(super) unlisted: usize,
     /// What was not its own, and where that went.
     pub(super) moves: Vec<Moved>,
+    /// Where a move under way may have put someone's file.
+    pub(super) arriving: Option<String>,
 }
 
 impl Placed {
@@ -158,6 +160,16 @@ impl Placed {
             self.moves.push(Moved { from: from.into(), to: to.into() });
         }
         self.moves.retain(|moved| !paths::is_same(&moved.from, &moved.to));
+    }
+
+    /// Tells of a move before it is made.
+    pub fn announce_move(&mut self, from: &str, to: &str, is_folder: bool) {
+        let (files, folders) = (self.files.clone(), self.folders.clone());
+        self.moved(from, to, false, is_folder);
+        self.arriving = (!self.lists(to)).then(|| to.into());
+        // What it leaves behind stands until then.
+        files.into_values().for_each(|file| self.add_file(&file.path, file.is_replaced));
+        folders.into_values().for_each(|folder| self.add_folder(&folder));
     }
 
     /// Keeps as its own what `older` placed and this moved.

@@ -180,6 +180,82 @@ fn standing(root: &Path, folder: &str, found: &mut BTreeMap<String, Option<Strin
 }
 
 #[test]
+fn a_power_cut_right_after_a_move_leaves_the_file_to_the_person() {
+    let path = "/3ds/Sample/a.3dsx";
+    let delete = ("deleteFile", &["file", path][..]);
+    let steps = [delete, ("move", &["old", "/roms/a", "new", path])];
+    let store = || Origin::Added("https://example.org/store".into());
+    let apps = [(Origin::Table, "Sample"), (Origin::Table, "Other"), (store(), "Sample")];
+    // Noted before by this script, another, another app, another store.
+    let noted = [(0, "Sample.zip"), (0, "other"), (1, "other"), (2, "Sample.zip")].map(Some);
+    // Without one, the run covers its own file.
+    for earlier in noted.into_iter().chain([None]) {
+        let cut = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/store-unit/moved-cut");
+        std::fs::remove_dir_all(&cut).ok();
+        let (root, to) = (cut.with_file_name("moved-cut-card"), cut.clone());
+        // The card between the move and the note of it.
+        let at = move |_: Op<'_>| {
+            let has_moved = std::fs::read(root.join(&path[1..])).is_ok_and(|text| text == b"mine");
+            if has_moved && !to.exists() {
+                copy(&root, &to);
+            }
+            None
+        };
+        let rig = rig_at("moved-cut-card", Box::new(at));
+        rig.put("roms/a", "mine");
+        rig.serve("/a.3dsx", b"program");
+        if let Some((app, script)) = earlier {
+            let (origin, name) = apps[app].clone();
+            rig.end(&rig.start(Order { origin, ..order(name, script, &[DOWNLOAD]) })).unwrap();
+            rig.run(&steps).unwrap();
+        } else {
+            rig.run(&[DOWNLOAD, steps[1]]).unwrap();
+        }
+        let note = std::fs::read_to_string(cut.join(&STORE_FILE[1..])).unwrap();
+        // The next run begins in another second.
+        let (head, rest) = note.split_once('\n').unwrap();
+        let note = format!("{}\t1\n{rest}", head.rsplit_once('\t').unwrap().0);
+        std::fs::write(cut.join(&STORE_FILE[1..]), &note).unwrap();
+        assert!(earlier.is_none() || note.contains(&format!("+\t{path}\n")), "{note}");
+        let restore = || {
+            std::fs::remove_dir_all(&rig.root).unwrap();
+            copy(&cut, &rig.root);
+        };
+        let remove_all = || {
+            for (origin, app) in &apps {
+                let noted = rig.store.noted().unwrap();
+                let told = Removal::noted(rig.fs.as_ref(), rig.system.as_ref(), &noted, origin, app).unwrap();
+                assert!(leaving(&told).iter().all(|(gone, _)| *gone != path), "{earlier:?}: {told:?}: {note}");
+                rig.store.remove(&told, Reach::Anywhere, false);
+            }
+            assert!(rig.card().contains(&format!("{}=mine", &path[1..])), "{earlier:?}: {:?}", rig.card());
+        };
+        restore();
+        remove_all();
+        // Nor once another run is noted and `/roms/a` is back.
+        for (app, script) in [("Third", "third"), ("Sample", "Sample.zip")] {
+            restore();
+            rig.put("roms/a", "again");
+            let beside = ("downloadFile", &["file", "https://example.com/a.3dsx", "output", "/b"][..]);
+            rig.end(&rig.start(order(app, script, &[beside]))).unwrap();
+            remove_all();
+        }
+        // An app that puts its own there may remove it.
+        restore();
+        rig.end(&rig.start(order("Third", "third", &[DOWNLOAD]))).unwrap();
+        let noted = rig.store.noted().unwrap();
+        let told = Removal::noted(rig.fs.as_ref(), rig.system.as_ref(), &noted, &Origin::Table, "Third").unwrap();
+        assert_eq!(leaving(&told), [(path, true)], "{earlier:?}");
+        // An update asks before it goes for good.
+        restore();
+        size_undo(&rig, 0);
+        let follow = rig.start(order("Sample", "Sample.zip", &[delete]));
+        assert_eq!(answer(&follow, false), Ask::Lost(listed(&[path])), "{earlier:?}");
+        rig.end(&follow).unwrap_err();
+    }
+}
+
+#[test]
 fn a_power_cut_at_any_moment_leaves_a_true_note() {
     let cuts = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/store-unit/power-cuts");
     std::fs::remove_dir_all(&cuts).ok();
