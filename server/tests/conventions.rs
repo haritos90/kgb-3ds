@@ -31,7 +31,7 @@ const UNSAFE_RUST_CALLS: &[&str] = &["TcpListener::from_raw_fd", "TcpStream::fro
 
 /// Calls that need care for other threads, and their homes.
 const SHARED_WITH_THREADS: [(&str, &str); 2] =
-    [("Soc::", "app/src/plat/sockets.rs"), ("LinearAllocator::free_space(", "app/src/plat/linear.rs")];
+    [("socInit(", "app/src/plat/sockets.rs"), ("LinearAllocator::free_space(", "app/src/plat/linear.rs")];
 
 /// Ways an address would carry a PIN.
 const PIN_IN_ADDRESS: [&str; 4] = ["?pin=", "&pin=", "?nand_pin=", "&nand_pin="];

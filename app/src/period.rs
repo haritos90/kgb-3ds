@@ -143,6 +143,8 @@ pub const LIGHT_AGAIN: Duration = Duration::from_millis(1500);
 pub const LIGHT_BY_PRESS_EVERY: Duration = Duration::from_secs(10);
 /// A press proves the lid open for this long.
 pub const LID_PROVED_OPEN: Duration = Duration::from_secs(30);
+/// The socket service may still let the last app go.
+pub const SOCKETS_OPEN_PAUSE: Duration = Duration::from_millis(200);
 /// The console gets five seconds to act on a jump.
 pub const JUMP_WAIT: Duration = Duration::from_secs(5);
 /// Closing waits five seconds for transfers and the server.

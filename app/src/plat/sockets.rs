@@ -2,36 +2,53 @@
 
 use std::ffi::c_int;
 use std::io;
-use std::mem::ManuallyDrop;
 use std::net::{TcpListener, TcpStream};
 use std::os::fd::{AsRawFd, FromRawFd};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::thread;
 
-use ctru::services::soc::Soc;
-use ctru_sys::SOCU_ShutdownSockets;
+use ctru::error::ResultCode;
+use ctru_sys::{SOCU_ShutdownSockets, socInit};
 use server::failure::Failure;
 use server::lock::LockExt;
 use server::platform::Io;
+
+use crate::period::SOCKETS_OPEN_PAUSE;
 
 /// An `int` socket option's size.
 const OPTION_BYTES: libc::socklen_t = size_of::<c_int>() as libc::socklen_t;
 /// Connections the listener keeps waiting.
 const LISTEN_BACKLOG: c_int = 4;
+/// The service's buffer covers whole pages.
+const PAGE_BYTES: usize = 0x1000;
+/// Tries to open the service, a pause apart.
+const OPEN_TRIES: usize = 5;
 
 /// Sockets, for as long as it lives.
 pub struct Service(());
 
 impl Service {
     pub fn open(buffer_bytes: usize) -> ctru::Result<Service> {
-        // Its own drop removes the device that live threads use.
-        let _kept = ManuallyDrop::new(Soc::init_with_buffer_size(buffer_bytes)?);
-        Ok(Service(()))
+        // SAFETY: takes plain numbers.
+        let buffer = unsafe { libc::memalign(PAGE_BYTES, buffer_bytes) };
+        let open = || {
+            // SAFETY: a page-aligned buffer of that size, never freed.
+            ResultCode(unsafe { socInit(buffer.cast(), buffer_bytes as u32) })?;
+            Ok(Service(()))
+        };
+        for _ in 1..OPEN_TRIES {
+            if let Ok(service) = open() {
+                return Ok(service);
+            }
+            thread::sleep(SOCKETS_OPEN_PAUSE);
+        }
+        open()
     }
 }
 
 impl Drop for Service {
-    /// Closes every socket; threads still using one get errors.
+    /// Not `socExit`: it removes the device live threads still use.
     fn drop(&mut self) {
         // SAFETY: a plain request to the service; takes nothing.
         unsafe { SOCU_ShutdownSockets() };
