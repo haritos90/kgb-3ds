@@ -203,6 +203,31 @@ fn start_up_and_system_paths_are_named_but_allowed() {
 }
 
 #[test]
+fn what_luma_loads_into_this_app_is_known() {
+    for path in [
+        "/luma/titles/000400000F3D5E00",
+        "/luma/titles/000400000F3D5E00/code.ips",
+        "/Luma/Titles/000400000f3d5e00/exheader.bin",
+        "/luma/plugins/000400000F3D5E00/a.3gx",
+        // A short name may stand for the folder.
+        "/luma/plugins/000400~1/a.3gx",
+        "/luma/plugins/DEFAULT.3GX",
+    ] {
+        assert!(is_loaded_here(path), "{path}");
+    }
+    for path in [
+        "/luma/titles",
+        "/luma/plugins",
+        "/luma/titles/0004000000000100/code.ips",
+        "/luma/plugins/0004000000000100/default.3gx",
+        "/luma/plugins/000400000F3D5E000/a.3gx",
+        "/3ds/luma/plugins/default.3gx",
+    ] {
+        assert!(!is_loaded_here(path), "{path}");
+    }
+}
+
+#[test]
 fn start_up_programs_and_settings_are_named_by_themselves() {
     for path in ["/boot.firm", "/Boot.3dsx", "/a/b.firm", "/luma/payloads/a.FIRM", "/LUMA/Config.ini"] {
         assert!(is_named_alone(path), "{path}");

@@ -113,7 +113,9 @@ impl Prefix {
     }
     /// Lets a package of this app from the network in.
     pub fn vouch(&mut self, system: &dyn Titles, presented: Option<Release>) -> Result<()> {
-        if !self.is_own(system) {
+        // Its update title would run in its place.
+        let is_part = |(id, _)| title_id::low(id) == title_id::low(self.title);
+        if !system.own_title().is_some_and(is_part) {
             return Ok(());
         }
         let release = presented.ok_or_else(|| Fault::from(Failure::UnsignedRelease))?;
@@ -348,6 +350,11 @@ mod tests {
         let mut own = Prefix::read(&mut own_bytes.as_slice(), "own.cia").unwrap();
         assert_eq!(own.vouch(&system, None).err().map(|fault| fault.failure), Some(Failure::UnsignedRelease));
         assert_eq!(own.release, None);
+        for high in [title_id::UPDATE, title_id::DLC] {
+            let bytes = cia(title_id::with_high(OWN, high));
+            let mut part = Prefix::read(&mut bytes.as_slice(), "part.cia").unwrap();
+            assert_eq!(part.vouch(&system, None).err().map(|fault| fault.failure), Some(Failure::UnsignedRelease));
+        }
         let line = format!("0.40.0\t{}", hex(&Sha256::digest(&own_bytes)));
         let sig = stand_in_signature(format!("{line}\n").as_bytes());
         let release = Release::vouched(&stand_in_key(), &line, &sig).unwrap();

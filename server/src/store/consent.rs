@@ -54,15 +54,21 @@ impl<'a> Consent<'a> {
     }
 }
 
-/// Start-up files in `folder`, named as below each of `roots`.
-pub fn start_up_in(fs: &dyn Fs, transfer: &Transfer, folder: &str, roots: &[&str]) -> Result<Vec<String>> {
+/// Files in `folder` that `picks` takes, named below `roots`.
+pub fn picked_in(
+    fs: &dyn Fs,
+    transfer: &Transfer,
+    folder: &str,
+    roots: &[&str],
+    picks: impl Fn(&str) -> bool,
+) -> Result<Vec<String>> {
     let (mut found, mut below) = (Vec::new(), vec![String::new()]);
     while let Some(inner) = below.pop() {
         pump::stop_if_cancelled(transfer)?;
         fs.list(&format!("{folder}{inner}"), &mut |entry| {
             let path = format!("{inner}/{}", entry.name);
             let at = roots.iter().map(|root| format!("{root}{path}"));
-            found.extend(at.filter(|at| !entry.is_folder && place::is_named_alone(at)));
+            found.extend(at.filter(|at| !entry.is_folder && picks(at)));
             if entry.is_folder {
                 below.push(path);
             }

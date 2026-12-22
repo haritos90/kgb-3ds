@@ -25,7 +25,15 @@ fn a_script_that_names_a_start_up_file_is_never_queued() {
 fn an_archive_that_reaches_a_start_up_file_lands_nothing_and_asks_nothing() {
     let rig = rig("unsigned-archive");
     rig.put("boot.firm", "good");
-    for member in ["boot.firm", "luma/config.ini", "gm9/x", "luma/titles/0004003000008F02/code.ips"] {
+    for member in [
+        "boot.firm",
+        "luma/config.ini",
+        "gm9/x",
+        "luma/titles/0004003000008F02/code.ips",
+        "luma/titles/000400000F3D5E00/code.ips",
+        "luma/plugins/000400000F3D5E00/a.3gx",
+        "luma/plugins/default.3gx",
+    ] {
         rig.serve("/a.zip", &zip(&[("3ds/", b""), ("3ds/a", b"a"), (member, b"other"), ("z", b"z")]));
         let follow = rig.start(unsigned(&[ARCHIVE, UNPACK, DELETE_ARCHIVE]));
         assert_eq!(rig.end(&follow), Err(refused(&format!("/{member}"))), "{member}");
@@ -46,6 +54,24 @@ fn a_folder_with_a_start_up_file_inside_neither_goes_nor_moves() {
         let follow = rig.start(unsigned(&[step]));
         assert_eq!(rig.end(&follow), Err(refused(path)), "{step:?}");
         assert_eq!(rig.card(), ["tools/a.firm=mine"]);
+    }
+}
+
+#[test]
+fn no_folder_brings_or_takes_what_luma_loads_into_this_app() {
+    let move_in: (&str, &[&str]) = ("move", &["old", "/pack", "new", "/luma/plugins"]);
+    let move_out: (&str, &[&str]) = ("move", &["old", "/luma/plugins", "new", "/pack"]);
+    let remove: (&str, &[&str]) = ("rmdir", &["directory", "/luma/plugins"]);
+    let cases = [("pack", move_in), ("luma/plugins", move_out), ("luma/plugins", remove)];
+    for (at, (folder, step)) in cases.into_iter().enumerate() {
+        for file in ["default.3gx", "000400000F3D5E00/a.3gx"] {
+            let rig = rig(&format!("unsigned-own-{at}"));
+            rig.put(&format!("{folder}/{file}"), "code");
+            let before = rig.card();
+            let ended = rig.end(&rig.start(unsigned(&[step])));
+            assert_eq!(ended, Err(refused(&format!("/luma/plugins/{file}"))), "{step:?}");
+            assert_eq!(rig.card(), before, "{step:?}");
+        }
     }
 }
 

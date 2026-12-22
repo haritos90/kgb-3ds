@@ -20,6 +20,8 @@ const MODEL_SHIFT: u32 = 28;
 const MODEL_MASK: u32 = 0xF;
 const MODEL_NEW_3DS: u32 = 2;
 const HEX_DIGITS: usize = 16;
+/// This app's own title.
+pub const OWN: u64 = 0x0004_0000_0F3D_5E00;
 
 /// Sixteen upper-case hex digits.
 pub fn hex(id: u64) -> impl fmt::Display {
@@ -131,6 +133,14 @@ mod tests {
     use super::*;
 
     const GAME_ID: u64 = 0x0004_0000_0005_5D00;
+
+    #[test]
+    fn the_apps_own_id_is_the_one_its_package_gets() {
+        let description = include_str!("../../app/meta/app.rsf");
+        let unique = description.lines().find_map(|line| line.trim().strip_prefix("UniqueId")?.split_once(": 0x"));
+        let unique = unique.and_then(|(_, digits)| u32::from_str_radix(digits, 16).ok());
+        assert_eq!(unique.map(|unique| with_high(u64::from(unique) << 8, GAME)), Some(OWN));
+    }
 
     #[test]
     fn halves_split_and_join() {

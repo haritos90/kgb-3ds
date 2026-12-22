@@ -6,12 +6,13 @@ use std::iter::once;
 use std::sync::Arc;
 
 use super::bounds;
-use super::consent::{Consent, start_up_in};
+use super::consent::{Consent, picked_in};
 use super::fetch::Web;
 use super::follow::{Ask, Ending, Follow, Listed};
 use super::ground::Ground;
 use super::note::{Installed, Notes, Origin, Owned, Placed};
 use super::pattern::{Looks, Pattern};
+use super::place;
 use super::place::Output;
 use super::release;
 use super::scratch::{Found, Scratch};
@@ -231,9 +232,15 @@ impl Work<'_, '_> {
         answered(self.follow, self.turn, &self.transfer, ask)
     }
 
+    /// Whether an unsigned store's script would change this app.
+    fn is_kept_from(&self, path: &str) -> bool {
+        !self.order.origin.is_signed() && place::is_loaded_here(path)
+    }
+
     /// Asks about changes no one named; a No ends it.
     fn agree<'p>(&self, into: Option<&str>, paths: impl Iterator<Item = &'p String>) -> Result<()> {
-        let found = Listed::new(paths.filter(|path| self.consent.is_unnamed(into, path)));
+        let is_told = |path: &&String| self.consent.is_unnamed(into, path) || self.is_kept_from(path);
+        let found = Listed::new(paths.filter(is_told));
         if let Some(first) = found.first.first().filter(|_| !self.order.origin.is_signed()) {
             // An unsigned store never changes these.
             return Err(Fault { failure: Failure::ScriptUnsigned, detail: Some(first.clone()) });
@@ -347,10 +354,12 @@ impl Work<'_, '_> {
         self.change(|ground, placed| ground.delete_file(&source, placed))
     }
 
-    /// What changing `folder` touches: itself, and start-up files inside.
+    /// What changing `folder` touches: itself, and told files inside.
     fn touched(&self, folder: &str, roots: &[&str]) -> Result<Vec<String>> {
         let fs = self.turn.fs();
-        let inside = if is_folder(fs, folder)? { start_up_in(fs, &self.transfer, folder, roots)? } else { Vec::new() };
+        let is_told = |path: &str| place::is_named_alone(path) || self.is_kept_from(path);
+        let is_folder = is_folder(fs, folder)?;
+        let inside = if is_folder { picked_in(fs, &self.transfer, folder, roots, is_told)? } else { Vec::new() };
         Ok(roots.iter().map(|root| (*root).into()).chain(inside).collect())
     }
 

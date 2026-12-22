@@ -146,7 +146,7 @@ fn a_rar_archive_is_refused_by_its_name() {
 }
 
 #[test]
-fn an_unsigned_stores_script_names_no_start_up_or_system_path() {
+fn an_unsigned_stores_script_names_no_start_up_path_and_nothing_of_this_app() {
     let added = Origin::Added("https://example.org/store".into());
     let check = |kind: &str, fields: &[&str], from: &Origin| {
         let plan = Plan { steps: vec![step(kind, fields).unwrap(), step("skip", &["count", "0"]).unwrap()] };
@@ -166,7 +166,8 @@ fn an_unsigned_stores_script_names_no_start_up_or_system_path() {
             ("rmdir", vec!["directory", path]),
         ]
     };
-    for path in ["/boot.firm", "/luma/x", "/gm9/scripts", "/3ds/A/b.firm"] {
+    let own = ["/luma/titles/000400000F3D5E00/code.ips", "/luma/plugins/default.3gx"];
+    for path in ["/boot.firm", "/luma/x", "/gm9/scripts", "/3ds/A/b.firm"].into_iter().chain(own) {
         for (kind, fields) in of(path) {
             assert_eq!(check(kind, &fields, &added), Err((Failure::ScriptUnsigned, path.into())), "{kind} {fields:?}");
             assert_eq!(check(kind, &fields, &Origin::Table), Ok(()), "{kind} {fields:?}");

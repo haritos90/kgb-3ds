@@ -23,6 +23,8 @@ const CLOSED: [&str; 2] = [TITLE_DATA, dirs::APP];
 const LUMA: &str = "/luma";
 /// Luma3DS's plugins, free to change.
 const PLUGINS: &str = "/luma/plugins";
+/// The plugin that Luma3DS loads into every title.
+const DEFAULT_PLUGIN: &str = "/luma/plugins/default.3gx";
 /// Game patches, one folder for each title.
 const PATCHES: &str = "/luma/titles";
 /// Folders whose every change is named first.
@@ -93,6 +95,15 @@ fn is_open_in_luma(path: &str) -> bool {
         paths::is_inside(PATCHES, path) && title.is_some_and(|title| !title_id::is_system(title))
     };
     is_within(PLUGINS, path) || is_patch()
+}
+
+/// Whether Luma3DS loads `path` into this app.
+pub fn is_loaded_here(path: &str) -> bool {
+    let is_ours = |folder: &str| {
+        let title = path.split('/').nth(folder.split('/').count()).filter(|_| paths::is_inside(folder, path));
+        title.is_some_and(|title| title_id::parse(title) == Some(title_id::OWN) || paths::is_short_name(title))
+    };
+    paths::is_same(DEFAULT_PLUGIN, path) || is_ours(PLUGINS) || is_ours(PATCHES)
 }
 
 /// Whether `path` is named by itself, never by its folder.
