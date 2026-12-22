@@ -337,14 +337,12 @@ fn id_code(id: u64) -> String {
     if is_code { String::from_utf8_lossy(&bytes).into_owned() } else { String::new() }
 }
 
-/// The year, publisher, genres and region, for a game's strip.
-pub(super) fn tags(card: CardType, table: Option<&Fact>, region: &str) -> Vec<String> {
+/// The year, genres and region, for a game's strip.
+pub(super) fn tags(table: Option<&Fact>, region: &str) -> Vec<String> {
     let year = table.and_then(|row| row.released).map(|at| time::year(at).to_string());
-    // Most cards have a cell for it.
-    let publisher = table.filter(|_| !card.shows(Attribute::Publisher)).map(|row| row.publisher.to_string());
     let store = table.map(|row| row.store);
     let genres = store.into_iter().flat_map(Store::genres).map(|genre| language::string(facts::genre_label(genre)));
-    let tags = year.into_iter().chain(publisher).chain(genres).chain([region.to_string()]);
+    let tags = year.into_iter().chain(genres).chain([region.to_string()]);
     tags.filter(|tag| !tag.is_empty()).collect()
 }
 
@@ -392,7 +390,7 @@ fn title_detail(offer: Offer, family: &Family, look: &Look, date: DateFormat) ->
     let gone = family.starts().filter(|starts| starts.is_there == Some(false));
     TitleDetail {
         description,
-        tags: if has_tags { tags(offer.card, family.table.as_ref(), &look.region) } else { Vec::new() },
+        tags: if has_tags { tags(family.table.as_ref(), &look.region) } else { Vec::new() },
         warning: gone.map(|_| language::string(Label::StateGameFileMissing)),
         ..offer.detail(name, date)
     }

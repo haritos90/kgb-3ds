@@ -143,7 +143,8 @@ fn a_new_table_brings_its_facts_without_a_restart() {
     assert!(["Genre", "Released", "Latest update"].iter().all(|label| is_told(&facts, label)), "{facts:?}");
     let older = card(&mut bench, GAME_BOY);
     assert_eq!(value(&older, Attribute::Type), CellValue::Text("Game Boy".into(), Tone::Plain));
-    assert_eq!(older.tags[..4], ["2011", "Owlfeather", "Action", "Platformer"]);
+    assert_eq!(value(&older, Attribute::Publisher), CellValue::Text("Owlfeather".into(), Tone::Plain));
+    assert_eq!(older.tags[..3], ["2011", "Action", "Platformer"]);
 }
 
 #[test]

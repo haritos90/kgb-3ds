@@ -43,6 +43,7 @@ gba	1	left	type
 gba	1	right	form
 gba	2	left	via
 gba	2	right	runs
+gba	3	left	publisher
 gba	3	right	code
 gba	4	left	play_time
 gba	4	right	launches
@@ -52,6 +53,7 @@ older	1	left	type
 older	1	right	form
 older	2	left	via
 older	2	right	runs
+older	3	left	publisher
 older	4	left	play_time
 older	4	right	launches
 older	5	left	last

@@ -4,6 +4,7 @@
 mod support;
 
 use support::*;
+use ui::canvas::record::{self, Clip};
 use ui::font::FINE;
 use ui::model::*;
 use ui::screens::*;
@@ -266,19 +267,52 @@ fn a_part_in_part_shows_amber_and_a_whole_one_none() {
     }
 }
 
+/// A card of each type with a game's publisher.
+const PUBLISHED: [&str; 4] =
+    ["titles-panel", "titles-panel-dsiware-game", "titles-panel-gba-title", "titles-panel-game-boy"];
+
+/// Sample `name` with `publisher` in its cell.
+fn published(name: &str, publisher: &str) -> BottomScreen {
+    let mut bottom_screen = sample(name);
+    if let Bottom::TitlePanel(title_panel) = &mut bottom_screen.body {
+        let mut cells = title_panel.item.as_mut().unwrap().cells.iter_mut();
+        let cell = cells.find(|cell| cell.attribute == Attribute::Publisher).unwrap();
+        cell.value = CellValue::Text(publisher.into(), Tone::Plain);
+    }
+    bottom_screen
+}
+
 #[test]
 fn long_pills_and_a_long_publisher_stay_in_their_places() {
-    let mut bottom_screen = sample("titles-panel");
-    if let Bottom::TitlePanel(title_panel) = &mut bottom_screen.body {
-        let item = title_panel.item.as_mut().unwrap();
-        let publisher = item.cells.iter_mut().find(|cell| cell.attribute == Attribute::Publisher).unwrap();
-        publisher.value = CellValue::Text(long(), Tone::Plain);
-        item.tags = vec![long(), long()];
+    for name in PUBLISHED {
+        let mut bottom_screen = published(name, &long());
+        if let Bottom::TitlePanel(title_panel) = &mut bottom_screen.body {
+            title_panel.item.as_mut().unwrap().tags = vec![long(), long()];
+        }
+        let canvas = bottom(&bottom_screen);
+        assert_inside_the_card(&canvas);
+        // The strip ends where the header does.
+        assert_plain(&canvas, (311, 30, 9, 22), BG);
     }
-    let canvas = bottom(&bottom_screen);
-    assert_inside_the_card(&canvas);
-    // The strip ends where the header does.
-    assert_plain(&canvas, (311, 30, 9, 22), BG);
+}
+
+#[test]
+fn a_long_publisher_ends_in_an_ellipsis_and_moves_nothing() {
+    for name in PUBLISHED {
+        record::start();
+        let canvas = bottom(&published(name, &long()));
+        let cut: Vec<Clip> = record::finish().into_iter().filter(|clip| clip.whole == long()).collect();
+        assert_eq!(cut.len(), 1, "{name}: {cut:?}");
+        assert!(cut[0].shown.ends_with('…') && cut[0].shown.len() > 12, "{name}: {cut:?}");
+        let short = bottom(&published(name, "Owl"));
+        let Clip { left, top, right, bottom: end, .. } = cut[0];
+        let (x, y, w, h) = TITLE_CARD;
+        // Around the cell, on all four sides.
+        assert_same(&canvas, &short, (0, 0, 320, top));
+        assert_same(&canvas, &short, (x, top, left - x, end - top));
+        assert_same(&canvas, &short, (right, top, x + w - right, end - top));
+        assert_same(&canvas, &short, (0, end, 320, y + h - end));
+    }
 }
 
 fn with_devices(name: &str, edit: impl Fn(&mut Vec<Device>)) -> BottomScreen {

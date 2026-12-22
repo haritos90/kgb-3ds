@@ -203,16 +203,16 @@ fn a_game_shows_its_year_and_genres_and_homebrew_none() {
 }
 
 #[test]
-fn the_publisher_has_a_cell_else_a_pill_after_the_year() {
-    let game = card_of(vec![title(GAME, Media::Sd)]);
-    assert_eq!(value(&game, Attribute::Publisher), plain("Fernhollow"));
-    assert!(game.tags.iter().all(|tag| tag != "Fernhollow"), "told once");
+fn the_publisher_has_a_cell_and_no_pill() {
+    for (id, publisher) in [(GAME, "Fernhollow"), (GAME_BOY, "Owlfeather"), (GBA, "Brindle Works")] {
+        let card = card_of(vec![title(id, Media::Sd)]);
+        assert_eq!(value(&card, Attribute::Publisher), plain(publisher), "{:?}", card.card);
+        assert!(card.tags.iter().all(|tag| tag != publisher), "{:?}: told once", card.card);
+    }
     let named = Named { publisher: "Fernhollow Co., Ltd.".into(), ..Named::default() };
     let look = Look { named: Some(Arc::new(named)), ..Look::default() };
     let own = card_by(&KNOWN, vec![title(GAME, Media::Sd)], &look, None);
     assert_eq!(value(&own, Attribute::Publisher), plain("Fernhollow Co., Ltd."), "the icon file's comes first");
-    assert_eq!(card_of(vec![title(GAME_BOY, Media::Sd)]).tags[..2], ["2011", "Owlfeather"]);
-    assert_eq!(card_of(vec![title(GBA, Media::Sd)]).tags, ["Brindle Works"]);
 }
 
 #[test]

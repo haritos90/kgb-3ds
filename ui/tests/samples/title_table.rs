@@ -161,12 +161,6 @@ impl Card {
         self
     }
 
-    /// The publisher's pill, on cards without its cell.
-    fn published(mut self, publisher: &str) -> Card {
-        self.tags.insert(1, own(publisher));
-        self
-    }
-
     pub(super) fn warning(mut self, warning: Label) -> Card {
         self.warning = Some(text(warning));
         self
@@ -290,11 +284,11 @@ fn dsiware_game() -> Card {
 fn gba_title() -> Card {
     Card::new(CardType::Gba, "Green Gem")
         .tags(&tags("2002", &[Label::GenrePlatformer], "EUR"))
-        .published("Brindle Works")
         .said(Attribute::Type, Label::TitleTypeGbaGame)
         .said(Attribute::Form, Label::FormTitleSd)
         .said(Attribute::Via, Label::ViaGbaMode)
         .said(Attribute::Runs, Label::RunsNative)
+        .with(Attribute::Publisher, plain("Brindle Works"))
         .said(Attribute::Encryption, Label::EncryptionEncrypted)
         .played(Some((240, 9, "2026-12-03")))
 }
@@ -303,11 +297,11 @@ fn gba_title() -> Card {
 fn game_boy() -> Card {
     Card::new(CardType::Older, "Pocket Lantern")
         .tags(&tags("1995", &[Label::GenrePuzzle], "EUR"))
-        .published("Owlfeather")
         .said(Attribute::Type, Label::PlatformGameBoy)
         .said(Attribute::Form, Label::FormTitleSd)
         .said(Attribute::Via, Label::TitleTypeVirtualConsole)
         .said(Attribute::Runs, Label::RunsEmulated)
+        .with(Attribute::Publisher, plain("Owlfeather"))
         .said(Attribute::Encryption, Label::EncryptionEncrypted)
         .played(Some((61, 3, "2026-11-30")))
 }
@@ -327,9 +321,8 @@ fn widest(card: CardType) -> Card {
     let full = filled.fold(Card::new(card, LONG_TITLE), |made, attribute| made.with(attribute, widest(attribute)));
     let genres = [Label::GenreAction, Label::GenreAdventure, Label::GenrePuzzle, Label::GenreRolePlaying];
     let parts = [CellValue::Mark(Part::Whole), older("34.34.0", WIDEST_VERSION), toned("12/14", Tone::Warn)];
-    let full = full.tags(&tags("1999", &genres, "EUR"));
-    let full = if card.shows(Attribute::Publisher) { full } else { full.published(WIDEST_PUBLISHER) };
-    full.with(Attribute::Publisher, plain(WIDEST_PUBLISHER))
+    full.tags(&tags("1999", &genres, "EUR"))
+        .with(Attribute::Publisher, plain(WIDEST_PUBLISHER))
         .parts([Part::Whole, Part::Partial, Part::Partial], parts)
         .with(Attribute::Latest, toned(WIDEST_VERSION, Tone::Good))
         .played(WIDEST_PLAY)
