@@ -9,15 +9,14 @@ use super::fetch::Web;
 use super::follow::{Ask, Ending, Follow, Listed};
 use super::ground::Ground;
 use super::note::{Installed, Notes, Origin, Placed};
-use super::pattern::Pattern;
+use super::pattern::{Looks, Pattern};
 use super::place::Output;
 use super::release;
 use super::scratch::{Found, Scratch};
-use super::script::{Plan, Step};
+use super::script::{Plan, Step, format};
 use crate::archive::members::{self, Unpacking};
 use crate::card::{discard, metadata};
 use crate::failure::{Failure, Fault, Result};
-use crate::file_type::Format;
 use crate::install::errand::{Errand, Turn};
 use crate::paths;
 use crate::platform::Fs;
@@ -66,12 +65,13 @@ enum Next {
 struct Members<'a> {
     wanted: &'a Pattern,
     to: &'a Output,
+    looks: &'a Looks,
 }
 
 impl Members<'_> {
     /// Where the member `name` goes, if it is taken.
     fn place(&self, name: &str) -> io::Result<Option<String>> {
-        self.wanted.after(name)?.map(|rest| self.to.at(rest)).transpose()
+        self.wanted.after(name, self.looks)?.map(|rest| self.to.at(rest)).transpose()
     }
 }
 
@@ -84,6 +84,7 @@ struct Work<'a, 't> {
     scratch: Scratch,
     placed: Placed,
     consent: Consent<'a>,
+    looks: Looks,
     /// Archives read, and members they gave.
     archives: usize,
     members: usize,
@@ -104,6 +105,7 @@ impl Errand for Run {
             scratch: Scratch::default(),
             placed: Placed::default(),
             consent: Consent::new(&order.plan),
+            looks: Looks::default(),
             archives: 0,
             members: 0,
         };
@@ -159,10 +161,10 @@ impl Work<'_, '_> {
         match step {
             Step::Download { link, to } => self.download(at, link, to)?,
             Step::Release { project, file, to, takes_prereleases } => {
-                let link = release::find(&self.web(), project, file, *takes_prereleases)?;
+                let link = release::find(&self.web(), project, file, *takes_prereleases, &self.looks)?;
                 self.download(at, &link, to)?;
             }
-            Step::Extract { archive, members, to } => self.extract(at, archive, &Members { wanted: members, to })?,
+            Step::Extract { archive, members, to } => self.extract(at, archive, members, to)?,
             Step::Install { package } => self.install(package)?,
             Step::Delete { path } => self.delete(path)?,
             Step::Move { from, to } => self.rename(at, from, to)?,
@@ -205,6 +207,14 @@ impl Work<'_, '_> {
 
     /// Makes folders, then puts files at their paths.
     fn land(&mut self, into: Option<&str>, files: &[(String, String)], folders: &[String]) -> Result<()> {
+        // A folder already there is not changed.
+        let mut made = Vec::new();
+        for folder in folders {
+            if !is_folder(self.turn.fs(), folder).unwrap_or(false) {
+                made.push(folder.clone());
+            }
+        }
+        let folders = &made[..];
         if files.is_empty() && folders.is_empty() {
             return Ok(());
         }
@@ -257,10 +267,10 @@ impl Work<'_, '_> {
         }
     }
 
-    fn extract(&mut self, at: usize, archive: &str, members: &Members<'_>) -> Result<()> {
+    fn extract(&mut self, at: usize, archive: &str, wanted: &Pattern, to: &Output) -> Result<()> {
         let source = self.source(archive)?;
         // Only the script's own name tells the format.
-        let format = Format::of(archive).ok_or(Failure::NotAnArchive)?;
+        let format = format(archive)?.ok_or(Failure::NotAnArchive)?;
         let aside = self.turn.scratch("members");
         let unpacking = Unpacking {
             fs: self.turn.fs(),
@@ -270,6 +280,7 @@ impl Work<'_, '_> {
             format,
             aside: &aside,
         };
+        let members = Members { wanted, to, looks: &self.looks };
         let made = members::extract(&unpacking, &|name| members.place(name))?;
         self.scratch.add_folder(aside);
         self.archives += 1;
@@ -278,7 +289,7 @@ impl Work<'_, '_> {
         let files: Vec<(String, String)> =
             files.into_iter().filter_map(|member| Some((member.aside?, member.to))).collect();
         let folders: Vec<String> = folders.into_iter().map(|member| member.to).collect();
-        self.settle(at, Some(members.to.start()), files, &folders)
+        self.settle(at, Some(to.start()), files, &folders)
     }
 
     fn install(&mut self, package: &str) -> Result<()> {

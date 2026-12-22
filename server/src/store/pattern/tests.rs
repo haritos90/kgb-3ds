@@ -6,11 +6,11 @@ fn pattern(text: &str) -> Pattern {
 
 /// What follows the match of `text` in `name`.
 fn after<'a>(text: &str, name: &'a str) -> Option<&'a str> {
-    pattern(text).after(name).unwrap()
+    pattern(text).after(name, &Looks::default()).unwrap()
 }
 
 fn is_whole(text: &str, name: &str) -> bool {
-    pattern(text).is_whole(name).unwrap()
+    pattern(text).is_whole(name, &Looks::default()).unwrap()
 }
 
 #[test]
@@ -123,10 +123,26 @@ fn what_it_cannot_match_is_not_taken() {
 #[test]
 fn a_pattern_that_never_ends_is_given_up() {
     let hostile = pattern("^.*.*.*.*.*.*x");
-    let failed = hostile.after(&"a".repeat(200)).unwrap_err();
+    let failed = hostile.after(&"a".repeat(200), &Looks::default()).unwrap_err();
     assert_eq!(Failure::of_io(&failed), Failure::ScriptPattern);
-    assert_eq!(Failure::of_io(&pattern(".*.*.*.*b").is_whole(&"a".repeat(240)).unwrap_err()), Failure::ScriptPattern);
+    assert_eq!(
+        Failure::of_io(&pattern(".*.*.*.*b").is_whole(&"a".repeat(240), &Looks::default()).unwrap_err()),
+        Failure::ScriptPattern
+    );
     // A long name that nearly matches is no trouble.
     let usual = pattern("sample-.*-3ds.*/3dsx/sample.3dsx");
-    assert_eq!(usual.after(&"sample-3ds".repeat(12)).unwrap(), None);
+    assert_eq!(usual.after(&"sample-3ds".repeat(12), &Looks::default()).unwrap(), None);
+}
+
+#[test]
+fn the_names_of_a_run_share_one_bound() {
+    let (slow, name, looks) = (pattern("a*a*a*a*b"), "a".repeat(19), Looks::of(1_000_000));
+    let matched = (0..1000).take_while(|_| slow.after(&name, &looks).is_ok()).count();
+    assert!((10..200).contains(&matched), "{matched}");
+    let failed = slow.after(&name, &looks).unwrap_err();
+    assert_eq!(Failure::of_io(&failed), Failure::ScriptLooks);
+    // What real scripts ask stays far below it.
+    let (usual, looks) = (pattern("^3ds"), Looks::default());
+    assert!((0..20_000).all(|_| usual.after("3ds/Sample/romfs/file.bin", &looks).is_ok()));
+    assert!(looks.0.get() > MOST_RUN_LOOKS / 10 * 9);
 }

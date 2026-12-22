@@ -183,3 +183,83 @@ fn an_archive_that_is_none_is_refused() {
         assert!(!root.join("aside").exists());
     }
 }
+
+/// A RAR of two members that state 2^63 bytes each.
+fn endless_rar() -> Vec<u8> {
+    let mut rar = rar_codec::ArchiveBuilder::new();
+    rar.add_stored("a", b"x").unwrap();
+    rar.add_stored("b", b"x").unwrap();
+    let whole = rar.finish();
+    // The signature, then blocks: checksum, size, body, data.
+    let (mut bytes, mut at) = (whole[..8].to_vec(), 8);
+    while at < whole.len() {
+        let size = usize::from(whole[at + 4]);
+        let mut body = whole[at + 5..at + 5 + size].to_vec();
+        let mut data = &[][..];
+        if body[0] == 2 {
+            data = &whole[at + 5 + size..at + 6 + size];
+            // Solid, after the first.
+            body[10] = if body.last() == Some(&b'b') { 0x40 } else { 0 };
+            body.splice(4..5, [[0x80; 9].as_slice(), &[1]].concat());
+        }
+        let region = [&[body.len() as u8][..], &body].concat();
+        bytes.extend(crc32fast::hash(&region).to_le_bytes());
+        bytes.extend(&region);
+        bytes.extend(data);
+        at += 5 + size + data.len();
+    }
+    bytes
+}
+
+/// A 7z of two members that state `size` bytes each.
+fn stored_7z(size: u64) -> Vec<u8> {
+    let long = [&[0xFF][..], &size.to_le_bytes()].concat();
+    let mut header = vec![1, 4, 6, 0, 2, 9, 1, 1, 0, 7, 0x0B, 2, 0, 1, 1, 0, 1, 1, 0, 0x0C];
+    header.extend([&long[..], &long].concat());
+    header.extend([0, 8, 0, 0, 5, 2, 0x11, 9, 0, b'a', 0, 0, 0, b'b', 0, 0, 0, 0, 0]);
+    let lengths = [2_u64.to_le_bytes(), (header.len() as u64).to_le_bytes()].concat();
+    let start = [&lengths[..], &crc32fast::hash(&header).to_le_bytes()].concat();
+    let signature = b"7z\xBC\xAF\x27\x1C\x00\x04";
+    [&signature[..], &crc32fast::hash(&start).to_le_bytes(), &start, b"xy", &header].concat()
+}
+
+#[test]
+fn sizes_past_any_card_are_refused_and_never_wrap() {
+    let root = |name: &str| Ok(Some(format!("/{name}")));
+    let (_, fs, state) = card("members-honest", "pack", &stored_7z(1));
+    assert_eq!(take_all(&fs, &state, Format::SevenZip, &root).map(|made| made.len()), Ok(2));
+    let cases = [(Format::Rar, endless_rar()), (Format::SevenZip, stored_7z(1 << 63))];
+    for (format, bytes) in cases {
+        let (_, fs, state) = card("members-endless", "pack", &bytes);
+        let failed = take_all(&fs, &state, format, &root).unwrap_err();
+        let is_told = matches!(failed, Failure::ArchiveTooLarge | Failure::StorageFull);
+        assert!(is_told, "{format:?}: {failed:?}");
+        // A look at the archive adds the same sizes up.
+        fs.rename("/pack", "/pack.any").unwrap();
+        let named = if format == Format::Rar { "/pack.rar" } else { "/pack.7z" };
+        fs.rename("/pack.any", named).unwrap();
+        crate::archive::inspect(&fs, named).unwrap();
+    }
+}
+
+#[test]
+fn a_cancel_is_heard_between_two_names() {
+    let names: Vec<String> = (0..50).map(|at| format!("n{at}")).collect();
+    let members: Vec<(&str, &[u8])> = names.iter().map(|name| (name.as_str(), &b"x"[..])).collect();
+    let mut rar = rar_codec::ArchiveBuilder::new();
+    for name in &names {
+        rar.add_stored(name, b"x").unwrap();
+    }
+    let seven = seven_zip(&pattern(300), 1 << 20);
+    for (format, bytes) in [(Format::Zip, zip(&members)), (Format::Rar, rar.finish()), (Format::SevenZip, seven)] {
+        let (_, fs, state) = card("members-heard", "pack", &bytes);
+        let (transfer, asked) = (own(&state), std::cell::Cell::new(0));
+        let place = |_: &str| {
+            transfer.cancel();
+            asked.set(asked.get() + 1);
+            Ok(None)
+        };
+        assert_eq!(take(&fs, &state, &transfer, format, &place), Err(Failure::Cancelled), "{format:?}");
+        assert_eq!(asked.get(), 1, "{format:?}");
+    }
+}

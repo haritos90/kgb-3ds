@@ -4,7 +4,7 @@ use std::io::{self, BufReader, Read, Seek, SeekFrom};
 
 use sevenz_rust2::{Archive, ArchiveEntry, ArchiveReader, Coder, EncoderMethod, Error, Password};
 
-use super::{Contents, DECODER_EXTRA_BYTES, ExtractError, Inspection, Refusal, Target, pass};
+use super::{Contents, DECODER_EXTRA_BYTES, ExtractError, Inspection, Refusal, Target, pass, sum, wants};
 use crate::bytes::u32_le;
 use crate::failure::Failure;
 use crate::platform::FileRead;
@@ -104,7 +104,7 @@ pub(super) fn inspect(file: Box<dyn FileRead>, budget: u64) -> io::Result<Inspec
         Err(error) => return Err(damage(error)),
     };
     let files = || archive.files.iter().filter(|entry| !entry.is_directory);
-    let contents = Contents { files: files().count() as u64, bytes: files().map(|entry| entry.size).sum() };
+    let contents = Contents { files: files().count() as u64, bytes: sum(files().map(|entry| entry.size)) };
     Ok(Inspection { contents: Some(contents), refusal: refusal(&archive, budget) })
 }
 
@@ -116,10 +116,10 @@ pub(super) fn extract(file: Box<dyn FileRead>, out: &dyn Target, budget: u64) ->
     }
     // One thread: each decoder takes memory.
     reader.set_thread_count(1);
-    let (mut total, mut left) = (0, 0);
+    let (mut total, mut left) = (0_u64, 0);
     for entry in &reader.archive().files {
-        if out.wants(&entry.name)? {
-            (total, left) = (total + entry.size, left + 1);
+        if wants(out, &entry.name)? {
+            (total, left) = (total.saturating_add(entry.size), left + 1);
         }
     }
     out.begin(total)?;
@@ -128,7 +128,7 @@ pub(super) fn extract(file: Box<dyn FileRead>, out: &dyn Target, budget: u64) ->
             // Skips the rest of the block unread.
             return Ok(false);
         }
-        if !out.wants(&entry.name)? {
+        if !wants(out, &entry.name)? {
             // Later files of the block need it read.
             return pass(data, out.transfer()).map(|()| true);
         }

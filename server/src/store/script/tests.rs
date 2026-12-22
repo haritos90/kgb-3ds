@@ -137,6 +137,15 @@ fn a_plan_tells_what_it_does_to_old_files() {
 }
 
 #[test]
+fn a_rar_archive_is_refused_by_its_name() {
+    for name in ["/a.rar", "/s/B.RAR"] {
+        let fields = ["file", name, "input", "", "output", "/"];
+        assert_eq!(step("extractFile", &fields), refused(Failure::ScriptRar, name));
+    }
+    assert_eq!((format("/a.7z"), format("/a.txt")), (Ok(Some(Format::SevenZip)), Ok(None)));
+}
+
+#[test]
 fn every_path_of_a_step_is_checked() {
     let closed = "/3ds/kgb/settings.ini";
     let cases: [(&str, &[&str]); 9] = [

@@ -5,7 +5,7 @@ use std::io;
 
 use rar_codec::{Archive, Entry, EntryKind};
 
-use super::{Contents, ExtractError, Inspection, Refusal, Target, read_exact_at};
+use super::{Contents, ExtractError, Inspection, Refusal, Target, read_exact_at, sum, wants};
 use crate::bytes::{u16_le, u32_le};
 use crate::failure::Failure;
 use crate::platform::FileRead;
@@ -65,11 +65,12 @@ fn is_file(entry: &Entry) -> bool {
 fn decoder_bytes(entries: &[Entry]) -> u64 {
     let files = || entries.iter().filter(|entry| is_file(entry));
     let packed = files().filter(|entry| !STORED.contains(&entry.method));
-    let window = packed.map(|entry| entry.dictionary_size.next_power_of_two()).max().unwrap_or(0);
+    let window =
+        packed.map(|entry| entry.dictionary_size.checked_next_power_of_two().unwrap_or(u64::MAX)).max().unwrap_or(0);
     // A solid group keeps every member it decoded.
     let sizes = || files().map(|entry| entry.unpacked_size);
-    let kept: u64 = if files().any(|entry| entry.solid) { sizes().sum() } else { sizes().max().unwrap_or(0) };
-    window + kept
+    let kept = if files().any(|entry| entry.solid) { sum(sizes()) } else { sizes().max().unwrap_or(0) };
+    window.saturating_add(kept)
 }
 
 /// Why the archive cannot be extracted here, if so.
@@ -112,7 +113,7 @@ fn load(file: &mut dyn FileRead, budget: u64) -> io::Result<Option<Vec<u8>>> {
 
 /// Why a loaded archive is too large, if it is.
 fn too_large(size: u64, entries: &[Entry], budget: u64) -> Option<Refusal> {
-    let needed = size + decoder_bytes(entries);
+    let needed = size.saturating_add(decoder_bytes(entries));
     (needed > budget).then(|| Refusal::held(size, needed, budget))
 }
 
@@ -151,7 +152,7 @@ pub(super) fn inspect(mut file: Box<dyn FileRead>, budget: u64) -> io::Result<In
     }
     let parents = parents(entries);
     let files = || entries.iter().filter(|entry| is_file(entry) && !is_folder(entry, &parents));
-    let contents = Contents { files: files().count() as u64, bytes: files().map(|entry| entry.unpacked_size).sum() };
+    let contents = Contents { files: files().count() as u64, bytes: sum(files().map(|entry| entry.unpacked_size)) };
     Ok(Inspection { contents: Some(contents), refusal: too_large(size, entries, budget) })
 }
 
@@ -167,14 +168,14 @@ pub(super) fn extract(mut file: Box<dyn FileRead>, out: &dyn Target, budget: u64
     if let Some(failure) = refusal(entries) {
         return Err(failure.invalid().into());
     }
-    let mut total = 0;
+    let mut total: u64 = 0;
     for entry in entries.iter().filter(|entry| is_file(entry)) {
-        total += if out.wants(&entry.name)? { entry.unpacked_size } else { 0 };
+        total = total.saturating_add(if wants(out, &entry.name)? { entry.unpacked_size } else { 0 });
     }
     out.begin(total)?;
     let parents = parents(entries);
     for entry in entries {
-        if !out.wants(&entry.name)? {
+        if !wants(out, &entry.name)? {
             continue;
         }
         match entry.kind {

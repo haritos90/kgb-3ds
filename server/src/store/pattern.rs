@@ -1,5 +1,6 @@
 //! File name patterns of download scripts, a small regular language.
 
+use std::cell::Cell;
 use std::io;
 
 use crate::failure::Failure;
@@ -8,6 +9,8 @@ use crate::failure::Failure;
 pub const MOST_PATTERN_BYTES: usize = 128;
 /// Looks at a letter that one name may take.
 const MOST_LOOKS: u32 = 100_000;
+/// Looks that all names of one run may take.
+const MOST_RUN_LOOKS: u32 = 50_000_000;
 /// Letters that mean more than themselves, unless escaped.
 const SPECIAL: &str = "\\^$.|?*+()[]{}";
 /// What `\s` stands for.
@@ -65,13 +68,43 @@ struct Hold {
     end: usize,
 }
 
-/// Counts a name's looks; past the most, it fails.
-struct Looks(u32);
+/// Looks at letters that a run may still take.
+#[derive(Debug)]
+pub struct Looks(Cell<u32>);
+
+impl Default for Looks {
+    fn default() -> Self {
+        Looks::of(MOST_RUN_LOOKS)
+    }
+}
 
 impl Looks {
+    fn of(most: u32) -> Looks {
+        Looks(Cell::new(most))
+    }
+
+    /// Takes `count` of them; false when fewer are left.
+    fn take(&self, count: u32) -> bool {
+        let left = self.0.get().checked_sub(count);
+        self.0.set(left.unwrap_or(0));
+        left.is_some()
+    }
+}
+
+/// Counts one name's looks; past the most, it fails.
+struct Count<'a> {
+    name: u32,
+    run: &'a Looks,
+}
+
+impl Count<'_> {
     fn add(&mut self, count: usize) -> io::Result<()> {
-        self.0 = self.0.saturating_add(u32::try_from(count).unwrap_or(u32::MAX));
-        if self.0 > MOST_LOOKS { Err(Failure::ScriptPattern.io(io::ErrorKind::InvalidInput)) } else { Ok(()) }
+        let count = u32::try_from(count).unwrap_or(u32::MAX);
+        self.name = self.name.saturating_add(count);
+        if !self.run.take(count) {
+            return Err(Failure::ScriptLooks.io(io::ErrorKind::InvalidInput));
+        }
+        if self.name > MOST_LOOKS { Err(Failure::ScriptPattern.io(io::ErrorKind::InvalidInput)) } else { Ok(()) }
     }
 }
 
@@ -161,8 +194,8 @@ impl Pattern {
     }
 
     /// What follows the first match in `name`, if one exists.
-    pub fn after<'a>(&self, name: &'a str) -> io::Result<Option<&'a str>> {
-        let mut looks = Looks(0);
+    pub fn after<'a>(&self, name: &'a str, run: &Looks) -> io::Result<Option<&'a str>> {
+        let mut looks = Count { name: 0, run };
         let starts = name.char_indices().map(|(at, _)| at).chain([name.len()]);
         for start in starts.take(if self.is_at_start { 1 } else { usize::MAX }) {
             if let Some(end) = self.end_from(name, start, self.is_at_end, &mut looks)? {
@@ -173,12 +206,12 @@ impl Pattern {
     }
 
     /// Whether it matches the whole of `name`.
-    pub fn is_whole(&self, name: &str) -> io::Result<bool> {
-        Ok(self.end_from(name, 0, true, &mut Looks(0))?.is_some())
+    pub fn is_whole(&self, name: &str, run: &Looks) -> io::Result<bool> {
+        Ok(self.end_from(name, 0, true, &mut Count { name: 0, run })?.is_some())
     }
 
     /// Where a match from `start` ends; repeats try longest first.
-    fn end_from(&self, name: &str, start: usize, needs_end: bool, looks: &mut Looks) -> io::Result<Option<usize>> {
+    fn end_from(&self, name: &str, start: usize, needs_end: bool, looks: &mut Count<'_>) -> io::Result<Option<usize>> {
         let mut holds: Vec<Hold> = Vec::new();
         let (mut at, mut next) = (start, 0);
         loop {

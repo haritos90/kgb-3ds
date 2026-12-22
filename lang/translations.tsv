@@ -2129,6 +2129,8 @@ error_details_mismatch	SMALL	316	53	app details do not match the table
 error_script_step	SMALL	316	53	install step not supported
 error_script_path	SMALL	316	53	install path not allowed
 error_script_pattern	SMALL	316	53	file name pattern not supported
+error_script_looks	SMALL	316	53	file name search takes too long
+error_script_rar	SMALL	316	53	a RAR archive, which install scripts may not use
 error_release_file_missing	SMALL	316	53	no matching file in the release
 error_release_limit	SMALL	316	53	GitHub takes no more requests this hour
 error_nothing_extracted	SMALL	316	53	nothing to install in the archive

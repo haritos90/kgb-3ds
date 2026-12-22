@@ -130,3 +130,13 @@ fn an_answer_about_a_file_holds_for_one_change() {
     assert_eq!(answer(&follow, false), guarded(&["/boot.firm"]));
     assert_eq!((rig.end(&follow), rig.undone().len()), (Err(Fault::cancelled()), 0));
 }
+
+#[test]
+fn a_folder_already_there_is_not_asked_about() {
+    let rig = rig("folder-there");
+    std::fs::create_dir_all(rig.root.join("luma/plugins")).unwrap();
+    rig.serve("/a.zip", &zip(&[("luma/", b""), ("luma/plugins/", b""), ("luma/plugins/a.3gx", b"1")]));
+    assert_eq!(rig.run(&[ARCHIVE, UNPACK, DELETE_ARCHIVE]), Ok(()));
+    rig.serve("/a.zip", &zip(&[("luma/", b""), ("luma/new/", b"")]));
+    assert_eq!(asked(&rig, &[ARCHIVE, UNPACK, DELETE_ARCHIVE], false).0, guarded(&["/luma/new"]));
+}

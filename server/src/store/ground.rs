@@ -36,6 +36,12 @@ fn refused(failure: Failure, path: &str) -> Fault {
     Fault { failure, detail: Some(path.into()) }
 }
 
+/// The folders that lead to the folder `path`, and itself.
+fn folders_to(path: &str) -> impl Iterator<Item = &str> {
+    let ends = path.match_indices('/').skip(1).map(|(at, _)| at).chain([path.len()]);
+    ends.map(|end| &path[..end]).filter(|folder| !folder.is_empty() && *folder != "/")
+}
+
 impl<'a> Ground<'a> {
     pub fn new(
         fs: &'a dyn Fs,
@@ -54,9 +60,8 @@ impl<'a> Ground<'a> {
     }
 
     /// Makes `path` and what leads to it, noting new folders.
-    pub fn make_folders(&self, path: &str, placed: &mut Placed) -> Result<()> {
-        let ends = path.match_indices('/').skip(1).map(|(at, _)| at).chain([path.len()]);
-        for folder in ends.map(|end| &path[..end]).filter(|folder| !folder.is_empty() && *folder != "/") {
+    fn make_folders(&self, path: &str, placed: &mut Placed) -> Result<()> {
+        for folder in folders_to(path) {
             match metadata(self.fs, folder)? {
                 Some(found) if found.is_folder => {}
                 Some(_) => return Err(refused(Failure::NotAFolder, folder)),
@@ -122,6 +127,21 @@ impl<'a> Ground<'a> {
         })
     }
 
+    /// Refuses a folder that is or becomes a file.
+    fn check<'p>(&self, files: &HashSet<String>, needed: impl Iterator<Item = &'p str>) -> Result<()> {
+        let mut seen = HashSet::new();
+        for folder in needed.flat_map(folders_to) {
+            let key = folded(folder);
+            if files.contains(&key) {
+                return Err(refused(Failure::ArchiveNameRefused, folder));
+            }
+            if seen.insert(key) && metadata(self.fs, folder)?.is_some_and(|found| !found.is_folder) {
+                return Err(refused(Failure::NotAFolder, folder));
+            }
+        }
+        Ok(())
+    }
+
     /// Makes `folders`, then puts files at their paths.
     pub fn land(&self, files: &[(String, String)], folders: &[String], placed: &mut Placed) -> Result<()> {
         // Two files for one path: the later one stays.
@@ -129,6 +149,7 @@ impl<'a> Ground<'a> {
         let last: Vec<bool> = files.iter().rev().map(|(_, to)| taken.insert(folded(to))).collect();
         let files = || files.iter().zip(last.iter().rev()).filter(|(_, is_last)| **is_last).map(|(file, _)| file);
         // Every refusal comes before the first change.
+        self.check(&taken, files().map(|(_, to)| paths::parent(to)).chain(folders.iter().map(String::as_str)))?;
         let (mut items, mut places) = (Vec::new(), Vec::new());
         for (_, to) in files() {
             let found = metadata(self.fs, to)?;
@@ -196,6 +217,7 @@ impl<'a> Ground<'a> {
         if paths::is_inside(from, to) {
             return Err(refused(Failure::IntoItself, to));
         }
+        self.check(&HashSet::new(), std::iter::once(paths::parent(to)))?;
         let covered = metadata(self.fs, to)?;
         if covered.as_ref().is_some_and(|old| old.is_folder || found.is_folder) {
             return Err(refused(Failure::DestinationExists, to));

@@ -5,7 +5,7 @@ use std::io;
 use miniz_oxide::inflate::stream::{InflateState, inflate};
 use miniz_oxide::{DataFormat, MZFlush, MZStatus};
 
-use super::{Contents, Inspection, Output, Target, read_exact_at};
+use super::{Contents, Inspection, Output, Target, read_exact_at, sum, wants};
 use crate::bytes::{u16_le, u32_le};
 use crate::failure::Failure;
 use crate::platform::FileRead;
@@ -191,7 +191,7 @@ fn write_entry(file: &mut dyn FileRead, entry: &Entry, output: &mut Output, infl
 pub(super) fn inspect(mut file: Box<dyn FileRead>) -> io::Result<Inspection> {
     let entries = entries(file.as_mut())?;
     let files = || entries.iter().filter(|entry| !entry.is_dir);
-    let contents = Contents { files: files().count() as u64, bytes: files().map(|entry| entry.size).sum() };
+    let contents = Contents { files: files().count() as u64, bytes: sum(files().map(|entry| entry.size)) };
     Ok(Inspection { contents: Some(contents), refusal: None })
 }
 
@@ -200,13 +200,13 @@ pub(super) fn extract(mut file: Box<dyn FileRead>, out: &dyn Target) -> io::Resu
     let mut refused = Ok(());
     entries.retain(|entry| {
         refused.is_ok()
-            && out.wants(&entry.name).unwrap_or_else(|error| {
+            && wants(out, &entry.name).unwrap_or_else(|error| {
                 refused = Err(error);
                 false
             })
     });
     refused?;
-    let total = entries.iter().map(|entry| entry.size).sum();
+    let total = sum(entries.iter().map(|entry| entry.size));
     out.begin(total)?;
     let mut inflater = None;
     for entry in &entries {

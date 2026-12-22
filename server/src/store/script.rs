@@ -4,6 +4,7 @@ use super::pattern::Pattern;
 use super::place::{self, Output};
 use super::words::{Shape, named};
 use crate::failure::{Failure, Fault};
+use crate::file_type::Format;
 use crate::install::link::Address;
 use crate::paths;
 
@@ -135,6 +136,15 @@ fn link(text: &str) -> Result<String, Fault> {
     }
 }
 
+/// The format `archive`'s name promises; a RAR is refused.
+pub fn format(archive: &str) -> Result<Option<Format>, Fault> {
+    // Its unpacker cannot stop at the size a member states.
+    match Format::of(archive) {
+        Some(Format::Rar) => Err(Fault { failure: Failure::ScriptRar, detail: Some(named(archive)) }),
+        format => Ok(format),
+    }
+}
+
 /// Whether `text` is `name/project`, as GitHub writes them.
 fn is_project(text: &str) -> bool {
     let is_name = |part: &str| {
@@ -163,7 +173,7 @@ impl Step {
                 takes_prereleases: fields.flag("includePrereleases")?,
             },
             "extractFile" => Step::Extract {
-                archive: path("file")?,
+                archive: path("file").and_then(|archive| format(&archive).map(|_| archive))?,
                 members: fields.pattern("input")?,
                 to: Output::parse(fields.need("output")?)?,
             },

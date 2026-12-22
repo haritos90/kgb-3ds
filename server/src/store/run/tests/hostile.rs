@@ -77,6 +77,39 @@ fn a_member_that_would_leave_its_folder_refuses_the_archive() {
 }
 
 #[test]
+fn an_archive_with_one_path_as_file_and_folder_changes_nothing() {
+    let rig = rig("file-and-folder");
+    rig.put("s/b", "old b");
+    let steps = [ARCHIVE, extract(&["file", "/a.zip", "input", "", "output", "/"]), DELETE_ARCHIVE];
+    let packs: [&[(&str, &[u8])]; 3] = [
+        &[("s/b", b"new b"), ("s/x", b"file"), ("s/X/y", b"inner"), ("s/z", b"z")],
+        &[("s/b", b"new b"), ("n/", b""), ("s/x/", b""), ("s/x", b"file")],
+        &[("n/", b""), ("s/b", b"new b"), ("s/x/y/z", b"inner"), ("S/X", b"file")],
+    ];
+    for members in packs {
+        rig.serve("/a.zip", &zip(members));
+        assert_eq!(rig.failure(&steps), Failure::ArchiveNameRefused, "{members:?}");
+        assert_eq!((rig.card(), rig.undone().len()), (vec!["s/b=old b".into()], 0), "{members:?}");
+    }
+    // The card's own file where a folder should be.
+    rig.serve("/a.zip", &zip(&[("n/", b""), ("s/a", b"a"), ("s/b/c", b"c")]));
+    assert_eq!((rig.failure(&steps), rig.card()), (Failure::NotAFolder, vec!["s/b=old b".into()]));
+}
+
+#[test]
+fn a_run_matches_names_only_so_long() {
+    let rig = rig("looks");
+    let names: Vec<String> = (0..400).map(|at| format!("{}{at:03}", "a".repeat(28))).collect();
+    let mut members: Vec<(&str, &[u8])> = names.iter().map(|name| (name.as_str(), &b""[..])).collect();
+    members.push(("b", b"1"));
+    rig.serve("/a.zip", &zip(&members));
+    // Each name and each step alone stays below its bound.
+    let unpack = extract(&["file", "/a.zip", "input", "a*a*a*b", "output", "/b"]);
+    rig.run(&[ARCHIVE, unpack, DELETE_ARCHIVE]).unwrap();
+    assert_eq!(rig.failure(&[ARCHIVE, unpack, unpack, DELETE_ARCHIVE]), Failure::ScriptLooks);
+}
+
+#[test]
 fn a_pattern_that_never_ends_is_given_up() {
     let rig = rig("endless");
     let name = "a".repeat(200);

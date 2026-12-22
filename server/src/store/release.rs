@@ -3,7 +3,7 @@
 use std::io::{self, Read};
 
 use super::fetch::{Web, fault, is_status};
-use super::pattern::Pattern;
+use super::pattern::{Looks, Pattern};
 use crate::failure::{Failure, Result};
 use crate::install::link::Incoming;
 use crate::json::read::{Error, Event, Limits, LongText, Reader};
@@ -57,7 +57,7 @@ fn asset<R: Read>(reader: &mut Reader<R>) -> io::Result<(Option<String>, Option<
 }
 
 /// The address of the first file `wanted` matches.
-fn read(answer: impl Read, wanted: &Pattern) -> io::Result<Option<String>> {
+fn read(answer: impl Read, wanted: &Pattern, looks: &Looks) -> io::Result<Option<String>> {
     let mut reader = Reader::new(answer, LIMITS);
     let malformed = || Failure::InvalidReply.invalid();
     match reader.pull().map_err(unread)? {
@@ -83,7 +83,7 @@ fn read(answer: impl Read, wanted: &Pattern) -> io::Result<Option<String>> {
     // Nothing past these files is read.
     while let Some(Event::ObjectStart) = reader.pull().map_err(unread)? {
         if let (Some(name), Some(link)) = asset(&mut reader)?
-            && wanted.is_whole(&name)?
+            && wanted.is_whole(&name, looks)?
         {
             return Ok(Some(link));
         }
@@ -92,12 +92,12 @@ fn read(answer: impl Read, wanted: &Pattern) -> io::Result<Option<String>> {
 }
 
 /// The link of the newest release's first matching file.
-pub fn find(web: &Web<'_>, project: &str, wanted: &Pattern, takes_prereleases: bool) -> Result<String> {
+pub fn find(web: &Web<'_>, project: &str, wanted: &Pattern, takes_prereleases: bool, looks: &Looks) -> Result<String> {
     let mut found = None;
     let asked = web.get(&address(project, takes_prereleases), &mut |length, body| {
         let mut incoming = Incoming::new(body, web.transfer.clone(), length);
         incoming.most = Some((MOST_ANSWER_BYTES, Failure::ReplyTooLarge));
-        found = read(incoming, wanted)?;
+        found = read(incoming, wanted, looks)?;
         Ok(0)
     });
     asked.map_err(|error| if is_status(&error, &LIMITED) { Failure::ReleaseLimit.into() } else { fault(error) })?;

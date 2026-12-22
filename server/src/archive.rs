@@ -189,6 +189,17 @@ trait Target {
     fn file(&self, name: &str, size: u64, fill: &mut dyn FnMut(&mut Output) -> io::Result<()>) -> io::Result<()>;
 }
 
+/// Whether `out` takes the entry `name`, unless cancelled.
+fn wants(out: &dyn Target, name: &str) -> io::Result<bool> {
+    pump::stop_if_cancelled(out.transfer())?;
+    out.wants(name)
+}
+
+/// Sizes as archives state them, which may pass any bound.
+fn sum(sizes: impl Iterator<Item = u64>) -> u64 {
+    sizes.fold(0, u64::saturating_add)
+}
+
 /// Reads `from` to its end; what it yields is dropped.
 fn pass(from: &mut dyn io::Read, transfer: &Transfer) -> io::Result<()> {
     let mut buffer = Buffer::default();
