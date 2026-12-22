@@ -81,6 +81,7 @@ fn every_reader_fits_a_workers_stack() {
         let matches = catalogue.query(&fs, &query, &marks).unwrap();
         assert!(!matches.window(&fs, &marks, 0, 20).unwrap().is_empty());
         let ids = TitleIds::new([fixture::id(1), fixture::id(2)]);
+        assert_eq!(play_later::listing(&fs, Some(&catalogue), &ids).unwrap().marked.len(), 0);
         for catalogue in [Some(&catalogue), None] {
             assert_eq!(lookup(&fs, catalogue, &ids).unwrap().unwrap().len(), 2);
         }

@@ -5,6 +5,7 @@ mod index;
 mod lookup;
 mod making;
 mod marks;
+pub mod play_later;
 mod query;
 mod row;
 mod scan;

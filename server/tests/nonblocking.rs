@@ -123,6 +123,11 @@ const FS_PATTERNS: &[&str] = &[
     "games::build(",
     "games::lookup(",
     "Facts::read(",
+    "play_later::add(",
+    "play_later::remove(",
+    "play_later::entries(",
+    "play_later::ids(",
+    "play_later::listing(",
 ];
 
 /// Direct card, storage, settings or undo calls stay zero.
