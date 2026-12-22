@@ -243,9 +243,9 @@ fn a_restore_over_a_save_that_does_not_open_says_so_and_writes_nothing() {
     let ended = bench.ended();
     let Some((Kind::Restore, JobEnd::Failed(fault))) = ended.last() else { panic!("{ended:?}") };
     let (line, logged) = (fault.line(lang::Language::DEFAULT), bench.logged());
-    let advice = "save unreadable, the game must make a new one, start the game once, then restore again";
+    let advice = "save unreadable, start the game once, then restore again";
     assert!(line.starts_with(advice), "{line}");
-    let said = "RESTORE Skyglider: Resort: save unreadable, the game must make a new one";
+    let said = "RESTORE Skyglider: Resort: save unreadable";
     assert!(logged.iter().any(|line| line.starts_with(said)), "{logged:?}");
     assert!(!bench.shelf.save(GAME).exists());
     assert_eq!(bench.shelf.knobs.commits.load(Ordering::Relaxed), 0);

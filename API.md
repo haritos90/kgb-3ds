@@ -762,7 +762,7 @@ Every failure has a `code` and a status. `error` is the English text of the defa
 | `interrupted` | 409 | app closed before it ended |
 | `running_app_replace` | 409 | cannot replace the running app |
 | `same_version` | 409 | this version is already installed |
-| `release_not_newer` | 409 | release is not newer than this KGB |
+| `release_not_newer` | 409 | not newer than this KGB |
 | `running_app_delete` | 409 | cannot delete the running app |
 | `release_mismatch` | 409 | package is not the signed release |
 | `battery_critical` | 409 | battery critical, connect the charger |
@@ -876,7 +876,7 @@ Every failure has a `code` and a status. `error` is the English text of the defa
 | `save_not_restored` | 500 | save data not restored, backup kept |
 | `save_size_changed` | 409 | save size changed, backup kept |
 | `save_missing` | 409 | new title has no save, backup kept |
-| `save_unreadable` | 500 | save unreadable, the game must make a new one |
+| `save_unreadable` | 500 | save unreadable |
 | `details_mismatch` | 502 | app details do not match the table |
 | `script_step` | 415 | install step not supported |
 | `script_path` | 403 | install path not allowed |

@@ -1774,7 +1774,7 @@ error_upload_interrupted	SMALL	316	53	upload interrupted
 error_interrupted	SMALL	316	53	app closed before it ended
 error_running_app_replace	SMALL	316	53	cannot replace the running app
 error_same_version	SMALL	316	53	this version is already installed
-error_release_not_newer	SMALL	316	53	release is not newer than this KGB
+error_release_not_newer	SMALL	316	53	not newer than this KGB
 error_release_mismatch	SMALL	316	53	package is not the signed release
 error_running_app_delete	SMALL	316	53	cannot delete the running app
 error_battery_critical	SMALL	316	53	battery critical, connect the charger
@@ -1871,7 +1871,7 @@ error_save_backup_failed	SMALL	316	53	save data could not be backed up
 error_save_not_restored	SMALL	316	53	save data not restored, backup kept
 error_save_size_changed	SMALL	316	53	save size changed, backup kept
 error_save_missing	SMALL	316	53	new title has no save, backup kept
-error_save_unreadable	SMALL	316	53	save unreadable, the game must make a new one
+error_save_unreadable	SMALL	316	53	save unreadable
 error_no_wifi	SMALL	316	53	no Wi-Fi
 error_no_dns_server	SMALL	316	53	no DNS server
 error_no_dns_reply	SMALL	316	53	no DNS reply
