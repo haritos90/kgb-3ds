@@ -125,7 +125,7 @@ pub struct Loop {
     beacon: Beacon,
     /// Dropped before the services it gives back.
     _console: plat::Held,
-    _soc: Soc,
+    _sockets: plat::SocketService,
     apt: Apt,
     hid: Hid,
     screens: Box<Screens>,
@@ -172,7 +172,7 @@ impl Loop {
         let hid = opened(Hid::new(), Label::ServiceInput);
         let apt = opened(Apt::new(), Label::ServiceApplet);
         plat::full_speed(true);
-        let soc = opened(Soc::init_with_buffer_size(stored.socket_service_bytes as usize), Label::ServiceNetwork);
+        let sockets = opened(plat::SocketService::open(stored.socket_service_bytes as usize), Label::ServiceNetwork);
         let plat = Arc::new(Plat::new());
         plat::hook_apt();
         plat::repeat_keys(KEY_REPEAT_DELAY, KEY_REPEAT_INTERVAL);
@@ -217,7 +217,7 @@ impl Loop {
             status_stamp: 0,
             beacon: Beacon::default(),
             _console: plat::Held,
-            _soc: soc,
+            _sockets: sockets,
             apt,
             hid,
             screens,

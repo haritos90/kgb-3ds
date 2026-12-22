@@ -2,11 +2,14 @@
 
 use std::ffi::c_int;
 use std::io;
+use std::mem::ManuallyDrop;
 use std::net::{TcpListener, TcpStream};
 use std::os::fd::{AsRawFd, FromRawFd};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
+use ctru::services::soc::Soc;
+use ctru_sys::SOCU_ShutdownSockets;
 use server::failure::Failure;
 use server::lock::LockExt;
 use server::platform::Io;
@@ -15,6 +18,25 @@ use server::platform::Io;
 const OPTION_BYTES: libc::socklen_t = size_of::<c_int>() as libc::socklen_t;
 /// Connections the listener keeps waiting.
 const LISTEN_BACKLOG: c_int = 4;
+
+/// Sockets, for as long as it lives.
+pub struct Service(());
+
+impl Service {
+    pub fn open(buffer_bytes: usize) -> ctru::Result<Service> {
+        // Its own drop removes the device that live threads use.
+        let _kept = ManuallyDrop::new(Soc::init_with_buffer_size(buffer_bytes)?);
+        Ok(Service(()))
+    }
+}
+
+impl Drop for Service {
+    /// Closes every socket; threads still using one get errors.
+    fn drop(&mut self) {
+        // SAFETY: a plain request to the service; takes nothing.
+        unsafe { SOCU_ShutdownSockets() };
+    }
+}
 
 /// A step of opening a listener.
 #[derive(Clone, Copy, Debug)]

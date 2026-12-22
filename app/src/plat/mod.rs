@@ -67,6 +67,7 @@ pub use keys::{buttons, keys_repeating, repeat_keys};
 use power::clock_mhz;
 pub use power::{Held, backlight, full_speed, hook_apt, hook_panics, perform, release, take_resumed, take_woke};
 use result::{check, from_ctru};
+pub use sockets::Service as SocketService;
 pub use sound::{has_headphones, take_held as take_sound_held};
 
 use titles::{Feed, Restart, SharedStage, Tracked};
