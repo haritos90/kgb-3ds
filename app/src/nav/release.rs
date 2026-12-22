@@ -70,9 +70,14 @@ impl Release {
         app.update_to_install().is_some_and(|ready| ready.version == self.version)
     }
 
+    /// Whether B means Not now, kept for this version.
+    pub fn is_declinable(&self) -> bool {
+        !self.is_from_system
+    }
+
     /// B: at start, the version is not asked about again.
     pub fn put_off(&self, app: &App) {
-        if !self.is_from_system {
+        if self.is_declinable() {
             app.decline_update(&self.version);
         }
     }

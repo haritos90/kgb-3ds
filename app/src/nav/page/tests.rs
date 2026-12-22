@@ -302,6 +302,7 @@ fn a_page_still_cancels_the_chooser_and_answers_the_scan_failure() {
     bench.fake.lens.refuse(server::failure::Failure::CameraBusy);
     bench.press(Key::A);
     assert!(matches!(bench.nav.ask, Some(Ask::BlockedThen { .. })), "the camera could not start");
+    guard_over(&mut bench);
     from_page(&mut bench, Key::B);
     assert!(!refused(&bench), "going back is a move");
     assert!(matches!(bench.nav.ask, Some(Ask::LinkFrom { .. })), "to the chooser");

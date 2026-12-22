@@ -80,7 +80,7 @@ fn the_question_opens_once_after_the_download() {
     assert!(prompt.alternative.is_none());
     assert_eq!(prompt.hint, "Not now keeps it in System.");
     assert!(question(&mut bench).is_some(), "it stays until answered");
-    bench.press(Key::B);
+    answer(&mut bench, Key::B);
     // Even unkept, an answer settles this launch.
     bench.app.sd.remove_file(declined::DECLINED_FILE).unwrap();
     for _ in 0..3 {
@@ -90,10 +90,23 @@ fn the_question_opens_once_after_the_download() {
 }
 
 #[test]
+fn not_now_waits_for_the_guard_but_back_does_not() {
+    let mut bench = downloaded("ask-guard");
+    assert!(question(&mut bench).is_some());
+    bench.press(Key::B);
+    assert!(question(&mut bench).is_some() && !bench.app.homebrew.is_declined(NEWER), "a stray B declined it");
+    answer(&mut bench, Key::B);
+    assert!(question(&mut bench).is_none() && bench.app.homebrew.is_declined(NEWER));
+    from_row(&mut bench);
+    bench.press(Key::B);
+    assert!(question(&mut bench).is_none(), "Back declines nothing");
+}
+
+#[test]
 fn not_now_is_kept_across_a_restart() {
     let mut bench = downloaded("ask-declined");
     assert!(question(&mut bench).is_some());
-    bench.press(Key::B);
+    answer(&mut bench, Key::B);
     assert_eq!(declined::read(bench.app.sd.as_ref()).as_deref(), Some(NEWER));
     let mut next = restarted(&bench, site(NEWER, &package(), &stand_in()));
     next.tick();
@@ -109,7 +122,7 @@ fn not_now_is_kept_across_a_restart() {
 fn a_newer_release_is_asked_again() {
     let mut bench = downloaded("ask-newer");
     assert!(question(&mut bench).is_some());
-    bench.press(Key::B);
+    answer(&mut bench, Key::B);
     let mut next = restarted(&bench, site(NEWEST, &package(), &stand_in()));
     next.tick();
     assert_eq!(named(&mut next), Some(format!("KGB {NEWEST}")));
@@ -128,7 +141,7 @@ fn the_question_waits_behind_an_open_prompt() {
     bench.tick();
     let (_, bottom) = bench.screens();
     assert_eq!(bottom.prompt.map(|prompt| prompt.title.clone()), Some("Reboot?".into()));
-    bench.press(Key::B);
+    answer(&mut bench, Key::B);
     assert!(question(&mut bench).is_some(), "it opens once the other closes");
 }
 
@@ -157,7 +170,7 @@ fn the_question_is_for_the_download_choice_only() {
 fn the_row_asks_first() {
     let mut bench = downloaded("ask-row");
     assert!(question(&mut bench).is_some());
-    bench.press(Key::B);
+    answer(&mut bench, Key::B);
     let prompt = from_row(&mut bench);
     assert!(!bench.app.state.is_installing() && bench.app.state.finished_installs().is_empty(), "nothing installs yet");
     assert_eq!(prompt.name, format!("KGB {NEWER}"));
@@ -169,7 +182,7 @@ fn the_row_asks_first() {
     assert_eq!(labels, ["Size", "Installed", "Downloaded"]);
     let at = bench.app.sd.mtime(PACKAGE_FILE).unwrap();
     assert_eq!(prompt.facts[2].value, language::date(at, bench.app.state.settings().date));
-    bench.press(Key::B);
+    answer(&mut bench, Key::B);
     assert!(question(&mut bench).is_none() && !bench.app.state.is_installing(), "Back leaves it be");
     assert_eq!(first_row(&mut bench), ("Install update".into(), NEWER.into()));
     bench.press(Key::A);
@@ -184,7 +197,7 @@ fn the_row_asks_first() {
 fn delete_removes_the_release_and_what_was_said_about_it() {
     let mut bench = downloaded("ask-delete");
     assert!(question(&mut bench).is_some());
-    bench.press(Key::B);
+    answer(&mut bench, Key::B);
     assert!(declined::read(bench.app.sd.as_ref()).is_some());
     from_row(&mut bench);
     answer(&mut bench, Key::X);
@@ -194,7 +207,7 @@ fn delete_removes_the_release_and_what_was_said_about_it() {
     assert!(bench.app.sd.stat(UPDATE_DIR).is_err(), "and the folder");
     assert!(bench.app.homebrew.ready().is_none());
     assert_eq!(first_row(&mut bench).0, "Check for updates", "the row is gone");
-    bench.press(Key::B);
+    answer(&mut bench, Key::B);
     assert_eq!(first_row(&mut bench), ("Updates".into(), String::new()));
     // The next start's check downloads it again and asks.
     let mut next = restarted(&bench, site(NEWER, &package(), &stand_in()));
@@ -280,7 +293,7 @@ fn a_watching_page_cannot_install_or_delete_from_the_release_question() {
     bench.keys(&page_press(Key::Y));
     assert!(question(&mut bench).is_some(), "page cannot confirm");
     assert!(!bench.app.state.is_installing() && bench.app.state.finished_installs().is_empty());
-    bench.press(Key::B);
+    answer(&mut bench, Key::B);
     from_row(&mut bench);
     bench.keys(&page_press(Key::X));
     assert!(question(&mut bench).is_some(), "page cannot delete");
@@ -313,7 +326,7 @@ fn raise_release_reads_no_sd_and_not_now_and_delete_run_off_thread() {
     bench.fake.workers_apart.store(true, Ordering::Relaxed);
     let pause = bench.fake.lane_pause.clone();
     let held = pause.lock().unwrap();
-    bench.press(Key::B);
+    answer(&mut bench, Key::B);
     assert!(bench.app.homebrew.is_declined(NEWER));
     assert!(spy.calls().is_empty(), "Not now blocked on SD write");
     drop(held);
@@ -348,7 +361,7 @@ fn stale_not_now_worker_does_not_recreate_declined_after_delete() {
     bench.fake.workers_apart.store(true, Ordering::Relaxed);
     let pause = bench.fake.lane_pause.clone();
     let held = pause.lock().unwrap();
-    bench.press(Key::B);
+    answer(&mut bench, Key::B);
     assert!(bench.app.is_settling(), "settling waits for Keep write");
     std::thread::sleep(Duration::from_millis(10));
     // Run Delete synchronously before the paused Not now worker wakes.
@@ -399,7 +412,7 @@ fn queued_not_now_and_delete_stay_consistent_with_bring() {
     bench.fake.workers_apart.store(true, Ordering::Relaxed);
     let pause = bench.fake.lane_pause.clone();
     let held = pause.lock().unwrap();
-    bench.press(Key::B);
+    answer(&mut bench, Key::B);
     assert!(bench.app.is_settling());
     bench.fake.workers_apart.store(false, Ordering::Relaxed);
     bench.tick();

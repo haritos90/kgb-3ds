@@ -17,6 +17,7 @@ use ui::model::{Bottom, JobLine, Key as Button, Tab, Top, Touch};
 
 use super::CheckState;
 use crate::app::App;
+use crate::nav::tests::answer;
 use crate::tests::{
     Bench, Fake, NEWER, OWN, Served, SpyFs, answered, card, games_signer, launched, package, row, site, stand_in,
     table_signer, table_site, trusted,
@@ -130,7 +131,7 @@ fn downloads_bring_a_newer_release_and_leave_it_waiting() {
     // Not now keeps the release in System.
     let (_, bottom) = bench.screens();
     assert_eq!(bottom.prompt.map(|prompt| prompt.title.clone()), Some("Install update?".into()));
-    bench.press(Button::B);
+    answer(&mut bench, Button::B);
     // System shows it on Updates; the page lists Install first.
     bench.tap(Touch::Tab(Tab::System));
     let (_, bottom) = bench.screens();
@@ -153,7 +154,7 @@ fn the_download_row_offers_install_in_its_options() {
     bench.tick();
     // Not now, so the tabs answer touch again.
     bench.screens();
-    bench.press(Button::B);
+    answer(&mut bench, Button::B);
     bench.tap(Touch::Tab(Tab::Activity));
     let shown = job(NEWER).title(ui::Language::DEFAULT.locale());
     for _ in 0..4 {

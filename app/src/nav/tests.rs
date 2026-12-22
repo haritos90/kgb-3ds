@@ -74,7 +74,7 @@ pub(super) fn choose(bench: &mut Bench, name: &str, action: Action) -> Flow {
 }
 
 /// Presses `key` once the open prompt's guard is over.
-pub(super) fn answer(bench: &mut Bench, key: Key) -> Flow {
+pub(crate) fn answer(bench: &mut Bench, key: Key) -> Flow {
     bench.nav.ask_since = Instant::now().checked_sub(CONFIRM_GUARD).unwrap();
     bench.press(key)
 }
@@ -376,4 +376,20 @@ fn a_second_action_waits_for_the_guard() {
     bench.nav.open(Ask::Hold { leave: server::state::Leave::Exit, jobs: Vec::new(), active: 0 });
     bench.press(Key::X);
     assert!(bench.nav.ask.is_some() && !bench.app.state.is_closing(), "left at once");
+}
+
+#[test]
+fn a_cancel_that_does_something_waits_for_the_guard() {
+    use crate::nav::confirm::Ask;
+    use crate::nav::files::prompts::Blocked;
+
+    let mut bench = on("guard-cancel", Tab::Home);
+    let ask = || Ask::BlockedThen { name: String::new(), why: Blocked::Unreadable, then: Box::new(Ask::CancelAll) };
+    bench.nav.open(ask());
+    bench.press(Key::B);
+    assert!(matches!(bench.nav.ask, Some(Ask::BlockedThen { .. })), "the press that opened it went on");
+    answer(&mut bench, Key::B);
+    assert!(matches!(bench.nav.ask, Some(Ask::CancelAll)), "its next question");
+    bench.press(Key::B);
+    assert!(bench.nav.ask.is_none(), "a plain cancel answers at once");
 }

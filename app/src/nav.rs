@@ -33,7 +33,7 @@ mod stale;
 mod store;
 mod system;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 mod titles;
 mod unlock;
 mod when_done;

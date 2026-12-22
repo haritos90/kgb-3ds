@@ -42,6 +42,15 @@ fn pressed_key(buttons: &[Choice], lit: usize, keys: &Keys) -> Option<Key> {
     buttons.iter().filter(|own| own.is_enabled).filter_map(|own| own.key).find(|key| keys.is_pressed(*key))
 }
 
+/// Whether cancelling `ask` does more than close it.
+fn cancel_acts(ask: &Ask) -> bool {
+    match ask {
+        Ask::BlockedThen { .. } => true,
+        Ask::Release(release) => release.is_declinable(),
+        _ => false,
+    }
+}
+
 impl Nav {
     /// Choice buttons answer their keys, and A the lit one.
     fn press_choice(&mut self, app: &mut App, keys: &Keys, buttons: &[Choice], is_guarded: bool) -> Flow {
@@ -121,6 +130,9 @@ impl Nav {
             return self.confirm(app, ask);
         }
         if keys.is_pressed(prompt.cancel.key) {
+            if is_guarded && self.ask.as_ref().is_some_and(cancel_acts) {
+                return Flow::Stay;
+            }
             match self.ask.take() {
                 Some(Ask::BlockedThen { then, .. }) => self.open(*then),
                 Some(Ask::Release(release)) => release.put_off(app),

@@ -318,7 +318,7 @@ fn a_failed_start_says_why_logs_it_then_goes_back_to_the_chooser() {
     let cause = Failure::CameraBusy.message(language::current());
     assert_eq!(prompt.lines.first().map(|line| line.text.to_lowercase()), Some(cause.to_lowercase()));
     assert_eq!(bench.logged(), format!("READ QR code: {cause}"));
-    bench.press(Key::B);
+    crate::nav::tests::answer(&mut bench, Key::B);
     assert!(is_chooser(&mut bench));
     bench.press(Key::B);
     assert!(bench.nav.ask.is_none());

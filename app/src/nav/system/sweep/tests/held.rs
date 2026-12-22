@@ -14,7 +14,7 @@ use ui::Label;
 use ui::model::{Bottom, Key, Tab, Touch};
 
 use super::{GONE, PLAYED, note, text, ticket};
-use crate::nav::tests::{confirm, prompt};
+use crate::nav::tests::{answer, confirm, prompt};
 use crate::tests::{Bench, Fake, NEWER, OWN, launched, package, site, stand_in};
 use crate::whole::FsExt;
 
@@ -44,7 +44,7 @@ fn installs_sent_during_a_ticket_sweep_wait_and_run_after_it() {
     let mut bench = launched("sweep-held", AppUpdates::Download, fake);
     bench.tick();
     bench.screens();
-    bench.press(Key::B);
+    answer(&mut bench, Key::B);
     let host = &bench.fake.host;
     host.add_title(Title { id: PLAYED, media: Some(Media::Sd), ..Title::default() });
     host.add_ticket(ticket(GONE, 4, 0));

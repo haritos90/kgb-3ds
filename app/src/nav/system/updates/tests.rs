@@ -329,7 +329,7 @@ fn deleting_or_installing_updates_the_page_and_system_row() {
     );
     bench.tick();
     bench.screens();
-    bench.press(Button::B);
+    answer(&mut bench, Button::B);
     open_updates(&mut bench);
     bench.press(Button::A);
     answer(&mut bench, Button::X);
@@ -362,7 +362,7 @@ fn deleting_or_installing_updates_the_page_and_system_row() {
     );
     installing.tick();
     installing.screens();
-    installing.press(Button::B);
+    answer(&mut installing, Button::B);
     open_updates(&mut installing);
     installing.press(Button::A);
     confirm(&mut installing);
