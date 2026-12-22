@@ -182,6 +182,7 @@ const SHARED: &[(&[&str], &str)] = &[
     (&["system_sms"], "a console's name, Master System"),
     (&["genre_music"], "the genre of a game"),
     (&["area_system"], "the System memory area"),
+    (&["fact_system_file"], "a file of the console's system"),
     (&["storage_ctr_nand_detail"], "the console's system memory"),
     (&["fact_system_time", "fact_system_time_is", "clocks_to_system"], "the console's system clock"),
     (&["diag_titles", "titles_window"], "the scan that reads the titles"),
