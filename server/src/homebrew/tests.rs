@@ -135,12 +135,17 @@ fn rows_that_break_a_rule_are_skipped_and_counted() {
         row(&["Stars", "v1", "", "", "", "", "", "", "99999999999"]),
         row(&["App", "v1", "", "", "", "", "", "", "", "", "0123"]),
         row(&["App", "v1", "", "", "", "", "", "", "", "", "0123456789abcdef0123456789abcdeg"]),
-        row(&["Saves", "v1", "", "", "", "", "", "", "", "", APP, "maybe"]),
     ];
     let mut rows = broken.to_vec();
     rows.insert(4, row(&["Kept"]));
     let list = parsed(&rows);
     assert_eq!((names(&list), list.skipped), (vec!["Kept"], broken.len()));
+}
+
+#[test]
+fn a_save_word_of_a_newer_table_reads_as_unknown() {
+    let list = parsed(&[row(&["Later", "v1", "", "", "", "", "", "", "", "", APP, "maybe"])]);
+    assert_eq!((list.releases[0].saves, list.skipped), (Saves::Unknown, 0));
 }
 
 #[test]

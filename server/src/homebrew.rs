@@ -79,14 +79,14 @@ pub enum Saves {
 }
 
 impl Saves {
-    fn parse(text: &str) -> Option<Saves> {
+    /// A word a newer table adds reads as `Unknown`.
+    fn parse(text: &str) -> Saves {
         match text {
-            "" => Some(Saves::Unjudged),
-            "card" => Some(Saves::Card),
-            "settings-only" => Some(Saves::SettingsOnly),
-            "none" => Some(Saves::Nothing),
-            "unknown" => Some(Saves::Unknown),
-            _ => None,
+            "" => Saves::Unjudged,
+            "card" => Saves::Card,
+            "settings-only" => Saves::SettingsOnly,
+            "none" => Saves::Nothing,
+            _ => Saves::Unknown,
         }
     }
 }
@@ -204,7 +204,7 @@ impl Release {
             stars: if stars.is_empty() { None } else { Some(stars.parse().ok()?) },
             description: text(description),
             app: text(app),
-            saves: Saves::parse(saves)?,
+            saves: Saves::parse(saves),
         })
     }
 
