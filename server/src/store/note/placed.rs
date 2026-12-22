@@ -114,7 +114,7 @@ impl Placed {
     }
 
     /// The nearest thing it moved that is or holds `path`.
-    fn nearest(&self, path: &str) -> Option<&Moved> {
+    pub fn nearest(&self, path: &str) -> Option<&Moved> {
         let holds = |moved: &&Moved| paths::is_same(&moved.to, path) || paths::is_inside(&moved.to, path);
         self.moves.iter().filter(holds).max_by_key(|moved| moved.to.len())
     }

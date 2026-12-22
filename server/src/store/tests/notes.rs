@@ -4,6 +4,7 @@ use super::card::{apps, place, removal_of};
 use super::*;
 use crate::platform::{Media, Title};
 use crate::storage::STORE_FILE;
+use crate::store::note::Moved;
 
 const NOTE_LIMIT: usize = 1 << 20;
 
@@ -86,6 +87,49 @@ fn a_file_an_app_lists_goes_with_it_whoever_counts_its_folder() {
     place(&rig, &Origin::Table, "Good", &path, "good");
     assert_eq!(names(&removal_of(&rig, &Origin::Table, "Good")), [path]);
     assert!(removal_of(&rig, &added("1"), "Nice").unlisted > 0);
+}
+
+#[test]
+fn a_listed_removal_leaves_what_a_script_only_moved_there() {
+    let paths = ["/3ds/Good/a.3dsx", "/3ds/Good/b.3dsx"];
+    let listed = |rig: &Rig| {
+        let noted = rig.store.noted().unwrap();
+        let removal = Removal::listed(rig.fs.as_ref(), rig.system.as_ref(), &noted, "Good", &paths, &[]).unwrap();
+        (removal.files.into_iter().map(|file| file.path).collect::<Vec<_>>(), removal.moved)
+    };
+    let moves = [("/roms/a", paths[0], false), ("/roms", "/3ds/Good", true)];
+    let apps = [(Origin::Table, "Good"), (Origin::Table, "Other"), (added("1"), "Good")];
+    for ((from, to, is_folder), (origin, app)) in moves.into_iter().flat_map(|step| apps.clone().map(|app| (step, app)))
+    {
+        for is_cut in [true, false] {
+            let rig = rig("listed-moved");
+            // The card as a cut, or the end, leaves it.
+            rig.put(&paths[0][1..], "mine");
+            let mut placed = Placed::default();
+            // A whole run that placed nothing is not noted.
+            placed.add_file("/3ds/good.cfg", false);
+            if is_cut {
+                placed.announce_move(from, to, is_folder);
+            } else {
+                placed.moved(from, to, false, is_folder);
+            }
+            let (app, script) = (app.into(), "a".into());
+            let run = Installed {
+                is_unfinished: is_cut,
+                origin: origin.clone(),
+                app,
+                script,
+                placed,
+                ..Installed::default()
+            };
+            rig.store.notes.add(rig.fs.as_ref(), &rig.state, run).unwrap();
+            let moved = Moved { from: from.into(), to: to.into() };
+            assert_eq!(listed(&rig), (vec![], vec![moved]), "{from} by {origin:?}");
+            // The app's own file there goes, and its other one.
+            place(&rig, &Origin::Table, "Good", paths[0], "good");
+            assert_eq!(listed(&rig).0, [paths[0]], "{from} by {origin:?}");
+        }
+    }
 }
 
 #[test]

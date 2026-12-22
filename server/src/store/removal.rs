@@ -134,8 +134,15 @@ impl Removal {
         let mut removal = Removal { app: app.into(), ..Removal::default() };
         let (held, program) = (Held::new(runs, &Origin::Table, app), system.own_program());
         removal.add_titles(system, titles, &held);
+        let is_own = |path: &str| runs.all().any(|run| run.is_of(&Origin::Table, app) && run.placed.lists(path));
         for path in files.iter().filter_map(|path| place::file(path).ok()).filter(|path| !held.has_file(path)) {
-            removal.add(fs, File { path, is_replaced: false }, program.as_ref())?;
+            // What a script only moved there is the person's.
+            let moved = runs.all().find_map(|run| run.placed.nearest(&path));
+            match moved.filter(|_| !is_own(&path)) {
+                Some(moved) if removal.moved.contains(moved) || metadata(fs, &path)?.is_none() => {}
+                Some(moved) => removal.moved.push(moved.clone()),
+                None => removal.add(fs, File { path, is_replaced: false }, program.as_ref())?,
+            }
         }
         Ok(removal)
     }
