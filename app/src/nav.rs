@@ -94,6 +94,7 @@ pub struct Nav {
     titles: Box<titles::State>,
     files: Box<files::State>,
     music: Box<music::State>,
+    store: Box<store::State>,
     system: Box<system::State>,
     /// Shared load, traffic and memory history for screens.
     meter: Meter,
@@ -148,6 +149,7 @@ impl Nav {
             titles: titles::State::new(settings.titles),
             files: files::State::new(settings.files),
             music: Box::default(),
+            store: store::State::new(),
             system: system::State::new(defaults),
             meter: Meter::default(),
             update: update::Progress::default(),
@@ -188,6 +190,8 @@ impl Nav {
         }
         if app.homebrew.library().take_new() {
             app.plat.reread_facts();
+            app.state.shelf().forget_games();
+            self.store.reload_games();
         }
         let has_releases = app.homebrew.take_new();
         if has_releases {
@@ -202,6 +206,7 @@ impl Nav {
         self.news =
             self.news.wrapping_add(u32::from(has_news || has_releases || is_asked_anew || has_outdated || has_resume));
         self.titles.prepare_unseen(app);
+        self.store.tick(app, &self.titles);
     }
 
     fn enter(&mut self, tab: Tab, app: &mut App) {
@@ -336,7 +341,7 @@ impl Nav {
             Tab::Titles => self.titles.input(frame, keys),
             Tab::Files => self.files.input(frame, keys),
             Tab::Music => self.music.input(frame, keys),
-            Tab::Store => Effect::None,
+            Tab::Store => self.store.input(frame, keys),
             Tab::System => self.system.input(frame, keys),
         }
     }
@@ -386,6 +391,9 @@ impl Nav {
             self.system.typed(app, text)
         } else if self.titles.take_typing() {
             self.titles.typed(text);
+            None
+        } else if self.store.take_typing() {
+            self.store.typed(text);
             None
         } else if self.music.is_typing() {
             self.music.typed(app, text)

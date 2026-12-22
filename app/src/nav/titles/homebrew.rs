@@ -1,5 +1,6 @@
 //! Homebrew, FIRMs, DS and GBA games and releases, read together.
 
+use std::sync::Arc;
 use std::time::Instant;
 
 use server::firm::agb::{self, GbaMode};
@@ -9,10 +10,13 @@ use server::roms::places::Places;
 use server::roms::{self, Scanned};
 use server::sources::{self, Sourced};
 use server::state::{JobEnd, Kind, Transfer};
+use server::store::homebrew::Apps;
 use server::time;
 use server::titles::homebrew::{self, HomebrewFile};
+use server::titles::rows::Row;
 use server::titles::table::KeptTable;
 
+use super::{Built, State};
 use crate::app::App;
 use crate::nav::lane::Lane;
 use crate::period::RETRY_PAUSE;
@@ -156,5 +160,27 @@ impl Homebrew {
         }
         self.is_stale &= !is_started;
         self.pause = (!is_started).then(|| Instant::now() + RETRY_PAUSE);
+    }
+}
+
+impl State {
+    /// The kept table's apps; none before the first reading.
+    pub fn apps(&self) -> Option<&Arc<Apps>> {
+        self.apps.as_ref()
+    }
+
+    /// Follows the apps among `listed`, every row before a search.
+    pub(super) fn follow_apps(&mut self, listed: &[Row], key: &Built) {
+        let made_of = |built: &Built| (built.stamp, built.turn, built.homebrew);
+        let is_same = self.built.as_ref().is_some_and(|built| made_of(built) == made_of(key));
+        if key.homebrew == 0 || (is_same && self.apps.is_some()) {
+            return;
+        }
+        let table = &self.cached.table;
+        let apps = Apps::new(&table.releases, &table.news, table.installed(listed));
+        // The same apps stay, so what follows them rests.
+        if self.apps.as_deref() != Some(&apps) {
+            self.apps = Some(Arc::new(apps));
+        }
     }
 }

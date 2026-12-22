@@ -7,7 +7,7 @@ use server::time;
 use ui::model::Tab;
 use ui::pace::{Frames, Pace, Stamp};
 
-use super::{Ask, Nav, home};
+use super::{Ask, Nav, home, store};
 use crate::app::App;
 use crate::period::RETRY_PAUSE;
 use crate::platform::UpdateStage;
@@ -51,14 +51,16 @@ impl Nav {
             Tab::Home => home::stamp(app, shown),
             Tab::System => self.system.stamp(app, shown, self.titles.outdated_homebrew()),
             Tab::Music => self.music.stamp(shown),
-            Tab::Activity | Tab::Titles | Tab::Files | Tab::Store => shown,
+            Tab::Store => store::stamp(app, shown),
+            Tab::Activity | Tab::Titles | Tab::Files => shown,
         };
         let until = match self.tab {
             Tab::Titles => self.titles.until(),
             Tab::Files => self.files.until(),
             Tab::Music => self.music.until(),
             Tab::System => self.system.until(),
-            Tab::Home | Tab::Activity | Tab::Store => None,
+            Tab::Store => self.store.until(),
+            Tab::Home | Tab::Activity => None,
         };
         Pace::Still { stamp, until }
     }
@@ -116,7 +118,7 @@ impl Nav {
             || (matches!(&self.ask, Some(Ask::Install { counts, .. }) if counts.waits_for_titles())
                 && app.plat.has_titles())
             || app.state.transfer_count() > 0
-            || (matches!(self.tab, Tab::Titles | Tab::Files) && self.titles.is_behind(app))
+            || (matches!(self.tab, Tab::Titles | Tab::Files | Tab::Store) && self.titles.is_behind(app))
             || (self.tab == Tab::Files && self.files.is_moving())
             || (self.tab == Tab::Music && self.music.is_moving())
             || (self.tab == Tab::System && self.system.is_moving())

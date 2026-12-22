@@ -33,6 +33,7 @@ pub use self::launch::{
 };
 use server::config::{Filter, View};
 use server::sources;
+use server::store::homebrew::Apps;
 use server::titles::homebrew::HomebrewFile;
 use server::titles::play_time::Played;
 use server::titles::rows::{self, Row, RowId};
@@ -96,6 +97,8 @@ pub struct State {
     counts: [usize; Filter::ALL.len()],
     /// Homebrew titles behind their latest release, once scanned.
     outdated: Option<usize>,
+    /// The homebrew table's apps as they stand here.
+    apps: Option<Arc<Apps>>,
     /// Files of rows the filter hides, for the next build.
     hidden: Vec<HomebrewFile>,
     /// The FIRMs, app versions and release list, as last read.
@@ -141,6 +144,7 @@ impl State {
             looks: Vec::new(),
             counts: [0; Filter::ALL.len()],
             outdated: None,
+            apps: None,
             hidden: Vec::new(),
             cached: Cached::default(),
             list_pause: None,
@@ -246,6 +250,7 @@ impl State {
         let releases = &self.cached.table.releases.releases;
         let listed = rows::rows(found, files, &self.cached.firms, &self.cached.games.roms, releases, self.view.order);
         self.outdated = (key.homebrew > 0).then(|| rows::outdated(&listed));
+        self.follow_apps(&listed, &key);
         let search = &self.search.text;
         let (listed, mut unmatched) = rows::searched(listed, |row| search.matches(&[row.name()]));
         self.counts = rows::counts(&listed);

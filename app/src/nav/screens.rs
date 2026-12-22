@@ -11,7 +11,7 @@ use ui::model::{Bottom, BottomScreen, CodeTimer, Flowing, Hint, Key, Prompt, QrC
 
 use super::confirm::Ask;
 use super::control::{self, Control};
-use super::{Code, Flow, Frame, Keys, Nav, home, music, shot_keys, stale, store, titles, when_done};
+use super::{Code, Flow, Frame, Keys, Nav, home, music, shot_keys, stale, titles, when_done};
 use crate::app::App;
 use crate::language;
 use crate::period::FRAME;
@@ -195,7 +195,12 @@ impl Nav {
         self.take_launch(frame.app);
         let patching_ask = self.titles.finish_game_patching(frame.app);
         match self.tab {
-            Tab::Home | Tab::Store => {}
+            Tab::Home => {}
+            Tab::Store => {
+                self.titles.prepare_homebrew(frame.app);
+                self.titles.follow(frame.app);
+                self.store.prepare(frame, &self.titles);
+            }
             Tab::Activity => {
                 if let Some(ask) = self.activity.prepare(frame)
                     && self.ask.is_none()
@@ -268,7 +273,7 @@ impl Nav {
             Tab::Titles => self.titles.controls(frame),
             Tab::Files => self.files.controls(frame),
             Tab::Music => self.music.controls(frame),
-            Tab::Store => Vec::new(),
+            Tab::Store => self.store.controls(frame),
             Tab::System => self.system.controls(frame),
         }
     }
@@ -308,7 +313,7 @@ impl Nav {
             Tab::Titles => self.titles.top(frame),
             Tab::Files => self.files.top(frame),
             Tab::Music => self.music.top(frame),
-            Tab::Store => store::top(),
+            Tab::Store => self.store.top(frame),
             Tab::System => self.system.top(frame, &self.meter, self.titles.outdated_homebrew()),
         }
     }
@@ -338,7 +343,7 @@ impl Nav {
             Tab::Titles => self.titles.bottom(frame),
             Tab::Files => frame.app.plat.with_listed(|titles| self.files.bottom(frame, titles)),
             Tab::Music => self.music.bottom(frame),
-            Tab::Store => store::bottom(),
+            Tab::Store => self.store.bottom(frame),
             Tab::System => self.system.bottom(frame, &self.meter),
         };
         BottomScreen { tab: self.tab, body, prompt, flow: self.flow(frame), held: None }

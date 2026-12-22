@@ -18,6 +18,7 @@ const SKIPPED_FILES: &[&str] = &[
     "app/src/homebrew/run.rs",
     "app/src/nav/music/reading.rs",
     "app/src/nav/scan/reading.rs",
+    "app/src/nav/store/reading.rs",
     "app/src/undo.rs",
     "app/src/whole.rs",
 ];

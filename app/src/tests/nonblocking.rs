@@ -1,5 +1,7 @@
 //! Runtime enforcement that the main UI thread never blocks.
 
+mod tour;
+
 use std::io;
 use std::net::Ipv4Addr;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -16,14 +18,18 @@ use server::install::link::LAST_LINKS_FILE;
 use server::lock::LockExt;
 use server::platform::{Console, Fs, HMAC_BYTES, Handoff, Media, Power, Space};
 use server::signature::Key as SigningKey;
-use server::state::{FinishedJob, Job, JobEnd, Kind, Reach, Subject, Unfinished};
+use server::state::{FinishedJob, Job, JobEnd, Kind, Reach, Subject};
+use server::storage::{GAMES_FILE, RELEASES_FILE};
 use server::time::Formats;
 use server::titles::started::{self, Jump};
 use server::undo::{self, Deleting, Item};
-use ui::model::{Key, Tab, Top, Touch};
+use ui::model::{Key, Tab, Touch};
 
 use super::bench::root;
-use super::{Bench, Fake, GuardedFs, MainThreadGuard, answered, card};
+use super::{
+    Bench, Fake, GuardedFs, MainThreadGuard, answered, card, game_row, games_signer, games_site, row, table_signer,
+    table_site,
+};
 use crate::lights::{Input, Lights, Shell};
 use crate::meter::Meter;
 use crate::platform::{Battery, Platform};
@@ -171,83 +177,6 @@ fn guard_catches_main_thread_fs_and_platform_calls_but_allows_workers() {
     plat_guard.disarm();
 }
 
-/// Exercises Home, Activity, Titles, Files, Music and System tabs.
-fn tour_tabs(bench: &mut Bench, undo_id: u32) {
-    open_tab(bench, Tab::Home);
-    bench.screens();
-    bench.press(Key::Y);
-    bench.screens();
-    bench.press(Key::B);
-    bench.nav.typed(&bench.app, Some(SAMPLE_LINK.into()));
-    bench.screens();
-
-    bench.app.state.list_unfinished(Unfinished {
-        id: "part-1".into(),
-        link: SAMPLE_LINK.into(),
-        name: "sample.cia".into(),
-        held: 0,
-        total: 100,
-        size: 16,
-        full: Some(SAMPLE_LINK.into()),
-    });
-    open_tab(bench, Tab::Activity);
-    bench.screens();
-    bench.app.delete_download("part-1".into());
-    bench.app.cancel_all();
-    assert!(undo_id > 0);
-
-    bench.list_titles([0x0004_0000_0000_0100], Media::Sd);
-    open_tab(bench, Tab::Titles);
-    wait_until(
-        || matches!(bench.screens().0.body, Top::Titles(panel) if panel.rows.rows.len() >= 2),
-        "homebrew scan lane",
-    );
-    bench.press(Key::Down);
-    bench.press(Key::A);
-    bench.screens();
-    bench.press(Key::B);
-
-    for tab in [Tab::Files, Tab::Music, Tab::System] {
-        open_tab(bench, tab);
-        bench.screens();
-    }
-    // Exercise Music views, favorites, and playlist edits under guard.
-    open_tab(bench, Tab::Music);
-    wait_until(
-        || {
-            bench.nav.tick(&bench.app, true);
-            matches!(bench.screens().0.body, Top::Files(_))
-        },
-        "music folder ready",
-    );
-    bench.press(Key::X);
-    bench.press(Key::A);
-    bench.tap(Touch::Filter(1));
-    wait_until(
-        || {
-            bench.nav.tick(&bench.app, true);
-            matches!(bench.screens().0.body, Top::Files(_))
-        },
-        "library index ready",
-    );
-    bench.tap(Touch::Filter(2));
-    bench.screens();
-    bench.tap(Touch::Filter(3));
-    bench.screens();
-    bench.press(Key::A);
-    bench.nav.tick(&bench.app, true);
-    bench.screens();
-    bench.press(Key::B);
-    bench.screens();
-    bench.press(Key::Down);
-    bench.press(Key::A);
-    bench.nav.typed(&bench.app, Some("Chill".into()));
-    bench.nav.tick(&bench.app, true);
-    bench.screens();
-    open_tab(bench, Tab::System);
-    bench.screens();
-}
-
 #[test]
 fn ui_tour_runs_without_blocking_main_thread() {
     let raw_nand = card("nonblocking-tour-nand");
@@ -259,6 +188,14 @@ fn ui_tour_runs_without_blocking_main_thread() {
         sd.write_all("/3ds/tool/tool.3dsx", b"3DSX").unwrap();
         sd.write_all("/3ds/tool/tool.smdh", b"SMDH").unwrap();
         sd.write_all("/sample.cia", b"not-a-cia").unwrap();
+        let games = ["Amber Hollow", "Brass Lantern"].map(|name| game_row(name, name.len() as u64, "Owlfeather"));
+        let tables = [
+            table_site(&row("Anvil", "1.0", "F7A01", ""), &table_signer()),
+            games_site(&games.concat(), &games_signer()),
+        ];
+        for (file, served) in [RELEASES_FILE, GAMES_FILE].into_iter().zip(tables) {
+            sd.write_all(file, &served.last().unwrap().1).unwrap();
+        }
         sd.write_all(LAST_LINKS_FILE, format!("{SAMPLE_LINK}\n").as_bytes()).unwrap();
         *fake.nand_space.locked() = Some(Space { free: 1024, total: 2048 });
         *fake.nand_fs.locked() = Some(GuardedFs::wrapping(raw_nand, fake.guard.clone()));
@@ -323,7 +260,7 @@ fn ui_tour_runs_without_blocking_main_thread() {
     bench.app.tick(false);
     assert!(!bench.app.storages.has_nand());
 
-    tour_tabs(&mut bench, undo_id);
+    tour::tour_tabs(&mut bench, undo_id);
 
     bench.fake.guard.disarm();
     wait_until(|| !bench.app.is_settling(), "app settling after tour");

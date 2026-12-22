@@ -185,6 +185,23 @@ fn an_index_that_cannot_be_made_is_tried_once_and_says_why() {
 }
 
 #[test]
+fn an_index_found_missing_later_is_made_again_a_few_times() {
+    let bench = Bench::on_console("games-index-again", &games_only(), Fake::installed(OWN, one_game("Zorbel")));
+    bench.tick();
+    assert!(bench.app.homebrew.library().take_new());
+    let mut made = 0;
+    for _ in 0..5 {
+        bench.app.sd.remove_file(GAMES_INDEX_FILE).ok();
+        bench.app.tick_homebrew(false, Instant::now());
+        assert!(bench.app.sd.stat(GAMES_INDEX_FILE).is_err(), "only when asked");
+        bench.app.homebrew.library().want_index();
+        bench.app.tick_homebrew(false, Instant::now());
+        made += usize::from(bench.app.homebrew.library().take_new());
+    }
+    assert_eq!(made, 3, "a card that loses each one is left alone");
+}
+
+#[test]
 fn both_tables_placed_on_the_card_are_taken_without_wifi() {
     let bench = Bench::on_console("games-import", &answered(), Fake::installed(OWN, Vec::new()));
     let sd = &bench.app.sd;

@@ -185,6 +185,14 @@ impl Rows {
         self.table.unwrap_or_default()
     }
 
+    /// The bytes the rows' places and marks hold.
+    pub fn bytes(&self) -> usize {
+        match &self.source {
+            Source::Table { matches, marks } => matches.bytes() + marks.bytes(),
+            Source::List(marked) => marked.capacity() * size_of::<Marked>(),
+        }
+    }
+
     /// Each filter's rows; Play later always counts its whole list.
     pub fn counts(&self) -> Counts {
         self.counts

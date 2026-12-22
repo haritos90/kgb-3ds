@@ -121,6 +121,11 @@ impl Apps {
         self.entries.len()
     }
 
+    /// The bytes held beside the table's own rows.
+    pub fn bytes(&self) -> usize {
+        self.entries.capacity() * size_of::<Entry>() + self.found.capacity() * size_of::<Installed>()
+    }
+
     /// Whether no table is kept.
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()

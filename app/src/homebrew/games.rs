@@ -1,7 +1,7 @@
 //! The games table's own part of the checks.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 use server::config::Check;
 use server::games::check::{self, KeptGames};
@@ -13,6 +13,9 @@ use super::CheckState;
 use super::run::{self, Running};
 use crate::app::App;
 
+/// Indexes made in one launch, should each go missing.
+const INDEX_TRIES: u8 = 3;
+
 /// The card's games table, shared with the checks' thread.
 #[derive(Clone)]
 pub struct Library {
@@ -20,8 +23,8 @@ pub struct Library {
     /// The titles' facts are older than the table.
     is_new: Arc<AtomicBool>,
     needs_index: Arc<AtomicBool>,
-    /// The missing index was made or failed this launch.
-    was_indexed: Arc<AtomicBool>,
+    /// Indexes tried this launch; a failure spends them all.
+    index_tries: Arc<AtomicU8>,
 }
 
 impl Library {
@@ -30,7 +33,7 @@ impl Library {
             games: Arc::new(Counter::new(kept.games as u64)),
             is_new: Arc::default(),
             needs_index: Arc::new(AtomicBool::new(kept.needs_index)),
-            was_indexed: Arc::default(),
+            index_tries: Arc::default(),
         }
     }
 
@@ -42,6 +45,11 @@ impl Library {
     /// Whether another table came since the last call.
     pub fn take_new(&self) -> bool {
         self.is_new.swap(false, Ordering::AcqRel)
+    }
+
+    /// Asks for an index, as a reading found none.
+    pub fn want_index(&self) {
+        self.needs_index.store(true, Ordering::Release);
     }
 
     /// Notes the kept table, indexed, of `games`.
@@ -56,11 +64,12 @@ impl App {
     /// Indexes a kept games table that has no index.
     pub(super) fn index_games(&self) {
         let (homebrew, library) = (&self.homebrew, &self.homebrew.library);
-        let is_waiting = library.needs_index.load(Ordering::Acquire) && !library.was_indexed.load(Ordering::Acquire);
+        let may_try = library.index_tries.load(Ordering::Acquire) < INDEX_TRIES;
+        let is_waiting = library.needs_index.load(Ordering::Acquire) && may_try;
         if !is_waiting || self.state.is_writing() || homebrew.is_running.swap(true, Ordering::AcqRel) {
             return;
         }
-        library.was_indexed.store(true, Ordering::Release);
+        library.index_tries.fetch_add(1, Ordering::AcqRel);
         *homebrew.games.state.locked() = CheckState::Running;
         let running = Running::of(homebrew);
         homebrew.bump();
@@ -70,6 +79,9 @@ impl App {
             let _running = running;
             let active = run::begin_row(&state, Check::Games, 1);
             let made = check::reindex(sd.as_ref(), &active.transfer).map(|games| library.follow(games, true));
+            if made.is_err() {
+                library.index_tries.store(INDEX_TRIES, Ordering::Release);
+            }
             run::settle(&state, active, &track, made, check::failure_note);
         };
         if let Err(error) = self.plat.spawn(Worker::UpdateCheck, Box::new(work)) {

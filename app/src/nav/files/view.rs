@@ -40,8 +40,8 @@ pub(in crate::nav) fn key_label(key: SortKey) -> &'static str {
     })
 }
 
-fn direction(order: Order) -> &'static str {
-    language::text(if order.is_descending { Label::ViewDescending } else { Label::ViewAscending })
+pub(in crate::nav) fn direction_label(is_descending: bool) -> &'static str {
+    language::text(if is_descending { Label::ViewDescending } else { Label::ViewAscending })
 }
 
 /// Whether `entry` is listed at all.
@@ -79,7 +79,7 @@ pub(in crate::nav) fn key_cell(order: Order, key: SortKey, label: &str) -> Cell 
 
 /// The cell that turns `order` around.
 pub(in crate::nav) fn direction_cell(order: Order) -> Cell {
-    let (label, value) = (language::string(Label::ViewOrder), direction(order).to_string());
+    let (label, value) = (language::string(Label::ViewOrder), direction_label(order.is_descending).to_string());
     Cell { label, value, is_enabled: true, is_current: false, opens_more: false, switch: None }
 }
 

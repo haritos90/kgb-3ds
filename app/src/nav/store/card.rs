@@ -1,0 +1,104 @@
+//! An app as its row, card and Details show it.
+
+use server::homebrew::Release;
+use server::store::homebrew::App;
+use server::store::{self, SortKey};
+use server::time::{self, DateFormat};
+use server::title_id;
+use server::titles::found::{Installed, Proof};
+use ui::Label;
+use ui::model::{FactGroup, Found, Pair, Standing, StoreDetail, StoreRow};
+
+use crate::language;
+use crate::nav::fact_page::{NONE, fact, group};
+use crate::nav::titles::release::latest;
+
+/// The newest version's day; empty when unknown.
+fn day(release: &Release, date: DateFormat) -> String {
+    time::parse_day(&release.released).map_or_default(|seconds| language::date(seconds, date))
+}
+
+/// Such as "3,120 stars"; empty when the store counts none.
+fn stars(release: &Release) -> String {
+    release.stars.map_or_default(|count| language::counted(Label::CountStars, count as usize))
+}
+
+fn standing(standing: store::Standing) -> Standing {
+    match standing {
+        store::Standing::Absent => Standing::Absent,
+        store::Standing::New => Standing::New,
+        store::Standing::Installed => Standing::Installed,
+        store::Standing::Update => Standing::Update,
+    }
+}
+
+/// The row's name, mark and the fact its sort follows.
+pub fn row(app: App, sort: SortKey, date: DateFormat) -> StoreRow {
+    let detail = match sort {
+        SortKey::Stars => stars(app.release),
+        SortKey::Newest => day(app.release, date),
+        _ => app.release.author.clone(),
+    };
+    StoreRow { name: app.release.name.clone(), standing: standing(app.standing), detail, region: String::new() }
+}
+
+/// Where an app is installed: its title, else its file.
+fn place(installed: &Installed) -> Option<Found> {
+    let title = installed.proofs.iter().find_map(|proof| match proof {
+        Proof::Title(id) => Some(Found::Title(title_id::hex(*id).to_string())),
+        Proof::Running | Proof::Scanned(_) | Proof::Path(_) => None,
+    });
+    let file = || {
+        installed.proofs.iter().find_map(|proof| match proof {
+            Proof::Scanned(path) | Proof::Path(path) => Some(Found::File(path.clone())),
+            Proof::Title(_) | Proof::Running => None,
+        })
+    };
+    title.or_else(file)
+}
+
+pub fn detail(app: App, date: DateFormat) -> StoreDetail {
+    let App { release, found, .. } = app;
+    StoreDetail {
+        name: release.name.clone(),
+        author: release.author.clone(),
+        licence: release.licence.clone(),
+        stars: stars(release),
+        categories: release.categories.clone(),
+        version: latest(release).unwrap_or_default(),
+        installed: found.and_then(|found| found.version.clone()).unwrap_or_default(),
+        day: day(release, date),
+        description: release.description.clone(),
+        standing: standing(app.standing),
+        found: found.and_then(place),
+    }
+}
+
+/// A fact; a dash where the table leaves it empty.
+pub fn known(label: Label, value: &str) -> Pair {
+    fact(label, if value.is_empty() { NONE } else { value })
+}
+
+/// The card's facts: the app, its releases, this console.
+pub fn groups(app: &StoreDetail) -> Vec<FactGroup> {
+    let about = [
+        known(Label::FactAuthor, &app.author),
+        known(Label::FactLicence, &app.licence),
+        known(Label::FactStars, &app.stars),
+        known(Label::FactCategories, &language::current().join(Label::ListPair, &app.categories)),
+    ];
+    let described = (!app.description.is_empty()).then(|| fact(Label::FactAbout, app.description.as_str()));
+    let installed = (!app.installed.is_empty()).then(|| fact(Label::ReleaseInstalled, app.installed.as_str()));
+    let latest = known(Label::ReleaseLatest, &app.version);
+    let releases = [latest].into_iter().chain(installed).chain([known(Label::ReleaseReleased, &app.day)]);
+    let found = app.found.as_ref().map(|found| match found {
+        Found::Title(id) => fact(Label::FactTitleId, id.as_str()),
+        Found::File(path) => fact(Label::FactFile, path.as_str()),
+    });
+    let status = fact(Label::FactStatus, language::text(app.standing.label()));
+    vec![
+        group(Label::GroupApp, about.into_iter().chain(described).collect()),
+        group(Label::GroupHomebrew, releases.collect()),
+        group(Label::GroupHere, [status].into_iter().chain(found).collect()),
+    ]
+}
