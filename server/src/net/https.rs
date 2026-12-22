@@ -229,10 +229,9 @@ pub struct Stream<'a, S: embedded_io::Read + embedded_io::Write> {
 impl<S: embedded_io::Read + embedded_io::Write> Read for Stream<'_, S> {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
         match self.connection.read(buffer) {
-            Err(TlsError::ConnectionClosed) => Ok(0),
             // The socket closed without a goodbye.
             Err(TlsError::IoError) if self.needs_goodbye => Err(lost(TlsError::Io(ErrorKind::ConnectionAborted))),
-            Err(TlsError::IoError) => Ok(0),
+            Err(TlsError::ConnectionClosed | TlsError::IoError) => Ok(0),
             read => read.map_err(lost),
         }
     }
