@@ -137,6 +137,26 @@ fn a_finished_row_keeps_the_cursor_when_installed_again() {
     assert_eq!(mark, sections.mark(1));
 }
 
+#[test]
+fn a_mark_holds_while_its_own_row_or_its_transfers_next_one_is_listed() {
+    let state = State::new(Settings::default());
+    let copy = state.begin(named(Kind::Copy, "a"), 1, Reach::Anywhere);
+    let running = read(&state).mark(1).unwrap();
+    assert!(read(&state).holds(&running));
+    copy.end(JobEnd::Done);
+    assert!(read(&state).holds(&running), "the row it ended as");
+    // The same work once more is another row.
+    let mut sections = Sections { done: vec![Finished::Install(installed("a.cia", 1))], ..Sections::default() };
+    let first = sections.mark(1).unwrap();
+    sections.done = vec![Finished::Install(installed("a.cia", 2))];
+    assert!(!sections.holds(&first));
+    state.list_unfinished(kept("e"));
+    let download = read(&state).mark(1).unwrap();
+    assert!(read(&state).holds(&download));
+    state.take_unfinished("e");
+    assert!(!read(&state).holds(&download));
+}
+
 fn kept(id: &str) -> Unfinished {
     let link = format!("http://192.168.1.20/{id}.cia");
     Unfinished { id: id.into(), link, name: format!("{id}.cia"), held: 1, total: 2, size: 2, full: None }

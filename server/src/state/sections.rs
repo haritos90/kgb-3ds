@@ -259,6 +259,12 @@ impl Sections {
         }
     }
 
+    /// Whether the marked row is listed, perhaps as ended.
+    pub fn holds(&self, mark: &Mark) -> bool {
+        let is_carried = matches!(mark, Mark::Transfer { .. });
+        self.find(mark).is_some_and(|found| found.is_exact || is_carried)
+    }
+
     /// The marked job's line now; the mark moves with it.
     pub fn follow(&self, mark: &mut Option<Mark>, at: usize) -> usize {
         let found = mark.as_ref().and_then(|marked| self.find(marked));

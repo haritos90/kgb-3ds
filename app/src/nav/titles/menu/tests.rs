@@ -22,6 +22,7 @@ use crate::whole::FsExt;
 
 mod beside;
 mod game_file;
+mod gone;
 mod kinds;
 mod listed;
 

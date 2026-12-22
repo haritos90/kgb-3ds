@@ -1,7 +1,9 @@
 use server::config::AppUpdates;
+use server::state::{Job, Reach, Subject, Unfinished};
 use ui::model::{CONFIRM_KEY, Grid, Line, Tab, Tone, Touch};
 
 use super::*;
+use crate::nav::tests::on;
 use crate::tests::{Bench, Fake, NEWER, OWN, launched, package, site, stand_in};
 
 fn offers(kept: Option<Kept>) -> Offers {
@@ -59,4 +61,44 @@ fn install_on_a_downloaded_release_asks_what_the_start_asks() {
     bench.tap(Touch::Row(at));
     assert!(matches!(bench.nav.ask, Some(Ask::Release(_))), "no question");
     assert!(!bench.app.is_installing_update() && bench.app.state.finished_installs().is_empty());
+}
+
+/// A kept download, resumed from its kept link.
+fn kept(id: &str) -> Unfinished {
+    let link = format!("http://192.168.1.20/{id}.cia");
+    Unfinished { id: id.into(), full: Some(link.clone()), link, name: format!("{id}.cia"), held: 1, total: 2, size: 2 }
+}
+
+/// Activity with Options open on its first row.
+fn on_first(bench: &mut Bench) {
+    bench.tap(Touch::Tab(Tab::Activity));
+    bench.press(Key::X);
+    assert!(bench.nav.activity.has_options());
+}
+
+fn row(choice: Choice) -> Touch {
+    Touch::Row(CHOICES.iter().position(|own| *own == choice).unwrap())
+}
+
+#[test]
+fn options_close_with_their_download_and_act_on_no_other() {
+    let mut bench = on("options-gone", Tab::Home);
+    ["B2", "A1"].into_iter().for_each(|id| bench.app.state.list_unfinished(kept(id)));
+    on_first(&mut bench);
+    bench.app.state.take_unfinished("A1").unwrap();
+    bench.tap(row(Choice::Forget));
+    assert!(bench.nav.ask.is_none(), "nothing is asked about its neighbour");
+    assert!(!bench.nav.activity.has_options());
+}
+
+#[test]
+fn options_stay_on_a_job_that_ends_under_them() {
+    let mut bench = on("options-ended", Tab::Home);
+    bench.app.state.list_unfinished(kept("A1"));
+    let copy = bench.app.state.begin(Job::new(JobKind::Copy, Subject::Name("a".into())), 1, Reach::Anywhere);
+    on_first(&mut bench);
+    copy.transfer.set_undo(7);
+    copy.end(JobEnd::Done);
+    bench.screens();
+    assert!(bench.nav.activity.has_options());
 }

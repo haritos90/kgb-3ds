@@ -122,6 +122,10 @@ impl State {
     /// Reads the lists; the cursor follows its job.
     fn read(&mut self, app: &App) {
         self.sections.read(&app.state);
+        // Options never pass on to another row.
+        if !self.mark.as_ref().is_some_and(|mark| self.sections.holds(mark)) {
+            self.options = None;
+        }
         let at = self.sections.follow(&mut self.mark, self.job.cursor());
         self.jump(at);
     }
@@ -140,9 +144,13 @@ impl State {
     }
 
     pub fn input(&mut self, frame: &Frame, keys: &Keys) -> Effect {
+        let had_options = self.has_options();
         self.read(frame.app);
         if let Some(cursor) = self.options {
             return self.options_input(frame, keys, cursor);
+        }
+        if had_options {
+            return Effect::None;
         }
         if keys.up_down != 0 {
             let at = self.sections.step(self.job.cursor(), keys.up_down);

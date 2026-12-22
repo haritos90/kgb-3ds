@@ -28,6 +28,16 @@ pub(super) enum Page {
     Backups,
 }
 
+impl Page {
+    /// The page once the row it belongs to is gone.
+    pub(super) fn without_row(self) -> Page {
+        match self {
+            Page::View { at, .. } => Page::View { at, from: Origin::Panel },
+            _ => Page::Panel,
+        }
+    }
+}
+
 impl Origin {
     pub(super) fn page(self) -> Page {
         match self {

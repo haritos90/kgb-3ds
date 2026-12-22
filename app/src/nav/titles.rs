@@ -288,6 +288,7 @@ impl State {
         if !row.zip(self.selected.as_ref()).is_some_and(|(row, id)| row.is(id)) {
             self.selected = row.and_then(Row::id);
             self.cancel_sheet();
+            self.page = self.page.without_row();
         }
     }
 
@@ -327,22 +328,21 @@ impl State {
         }
     }
 
-    /// Back to the card when its row is gone.
+    /// To the card once the save pages' game is gone.
     fn keep_page(&mut self) {
-        let is_gone = match self.page {
-            Page::Tickets => self.current().is_none(),
-            Page::Menu | Page::Properties { .. } => self.current_row().is_none(),
-            Page::SaveData | Page::Backups => self.is_save_game_gone(),
-            Page::Panel | Page::View { .. } => false,
-        };
-        if is_gone {
+        if matches!(self.page, Page::SaveData | Page::Backups) && self.is_save_game_gone() {
             self.page = Page::Panel;
         }
     }
 
     pub fn input(&mut self, frame: &Frame, keys: &Keys) -> Effect {
+        let page = self.page;
         self.follow(frame.app);
         self.keep_page();
+        // A key meant for a page just closed does nothing.
+        if self.page != page {
+            return Effect::None;
+        }
         match self.page {
             Page::Panel => return self.panel_input(keys),
             Page::Menu => return self.menu_input(frame, keys),
