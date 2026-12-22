@@ -19,17 +19,14 @@ use server::lock::LockExt;
 use server::platform::{Console, Fs, HMAC_BYTES, Handoff, Media, Power, Space};
 use server::signature::Key as SigningKey;
 use server::state::{FinishedJob, Job, JobEnd, Kind, Reach, Subject};
-use server::storage::{GAMES_FILE, LAST_LINKS_FILE, RELEASES_FILE};
+use server::storage::{GAMES_FILE, LAST_LINKS_FILE};
 use server::time::Formats;
 use server::titles::started::{self, Jump};
 use server::undo::{self, Deleting, Item};
 use ui::model::{Key, Tab, Touch};
 
 use super::bench::root;
-use super::{
-    Bench, Fake, GuardedFs, MainThreadGuard, answered, card, game_row, games_signer, games_site, row, table_signer,
-    table_site,
-};
+use super::{Bench, Fake, GuardedFs, MainThreadGuard, answered, card, game_row, games_signer, games_site};
 use crate::lights::{Input, Lights, Shell};
 use crate::meter::Meter;
 use crate::platform::{Battery, Platform};
@@ -201,13 +198,8 @@ fn ui_tour_runs_without_blocking_main_thread() {
         sd.write_all("/3ds/tool/tool.smdh", b"SMDH").unwrap();
         sd.write_all("/sample.cia", b"not-a-cia").unwrap();
         let games = ["Amber Hollow", "Brass Lantern"].map(|name| game_row(name, name.len() as u64, "Owlfeather"));
-        let tables = [
-            table_site(&row("Anvil", "1.0", "F7A01", ""), &table_signer()),
-            games_site(&games.concat(), &games_signer()),
-        ];
-        for (file, served) in [RELEASES_FILE, GAMES_FILE].into_iter().zip(tables) {
-            sd.write_all(file, &served.last().unwrap().1).unwrap();
-        }
+        sd.write_all(GAMES_FILE, &games_site(&games.concat(), &games_signer()).last().unwrap().1).unwrap();
+        tour::stock_store(sd, fake);
         sd.write_all(LAST_LINKS_FILE, format!("{SAMPLE_LINK}\n").as_bytes()).unwrap();
         *fake.nand_space.locked() = Some(Space { free: 1024, total: 2048 });
         *fake.nand_fs.locked() = Some(GuardedFs::wrapping(raw_nand, fake.guard.clone()));

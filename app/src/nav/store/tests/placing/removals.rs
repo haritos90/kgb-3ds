@@ -3,16 +3,11 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use server::card::{aside_path, dirs};
+use server::card::aside_path;
 use server::state::Which;
 use server::storage::STORE_FILE;
-use server::time::Formats;
 
 use super::*;
-use crate::app::App;
-use crate::nav::Nav;
-use crate::tests::{GuardedFs, card, trusted};
-use crate::view::View;
 
 /// A body that stops halfway, and its release.
 fn paused(bytes: &[u8]) -> (Site, Arc<AtomicBool>) {
@@ -112,62 +107,6 @@ fn a_title_app_says_what_it_installs() {
     assert!(lines(&sheet).iter().any(|line| line.starts_with("Uninstall its title in")), "{sheet:?}");
     assert_eq!(sheet.confirm, None, "a title goes under Titles");
     assert_eq!(sheet.cancel.label, "Back", "nothing here is kept or removed");
-}
-
-/// Screens again until `is_ready`, as frames go by.
-fn frames_until(bench: &mut Bench, what: &str, is_ready: impl Fn(&mut Bench) -> bool) {
-    wait_until(
-        || {
-            bench.app.tick_homebrew(false, Instant::now());
-            bench.nav.tick(&bench.app, true);
-            is_ready(bench)
-        },
-        what,
-    );
-}
-
-/// The open sheet once its facts were read.
-fn read_sheet(bench: &mut Bench) {
-    let is_read = |bench: &mut Bench| asked(bench).is_some_and(|sheet| sheet.confirm.is_some());
-    frames_until(bench, "the sheet's facts", is_read);
-}
-
-#[test]
-fn an_install_and_a_removal_touch_no_card_on_the_screen_thread() {
-    let made = lantern("");
-    let site = site_of(std::slice::from_ref(&made));
-    let sd = card("store-guarded-card");
-    sd.mkdirs(dirs::APP).unwrap();
-    unchecked().save(sd.as_ref(), Formats::default()).unwrap();
-    sd.write_all(RELEASES_FILE, site.0.as_bytes()).unwrap();
-    let fake = Arc::new(Fake::installed(OWN, site.1));
-    fake.all_workers_apart.store(true, Ordering::Relaxed);
-    let answer_of = Site::Body { bytes: b"new".to_vec(), length: Some(3) };
-    fake.host.sites.serve(&format!("{WEB}/lantern.3dsx"), answer_of);
-    let app = App::trusting(fake.clone(), GuardedFs::wrapping(sd.clone(), fake.guard.clone()), trusted());
-    app.state.show_screens(true);
-    let mut bench = Bench { view: View::new(app.plat.as_ref()), nav: Nav::starting(&app), app, fake };
-    bench.read_titles(&[]);
-    bench.tap(Touch::Tab(Tab::Store));
-    bench.fake.guard.arm();
-    let has_row = |bench: &mut Bench| matches!(bench.screens().0.body, Top::Store(list) if list.rows.total == 1);
-    frames_until(&mut bench, "the table", has_row);
-    option(&mut bench, "Install");
-    read_sheet(&mut bench);
-    answer(&mut bench, Key::Y);
-    let is_here = |bench: &mut Bench| {
-        bench.press(Key::X);
-        let has_remove = pairs(&menu(bench)).iter().any(|(name, _)| *name == "Remove");
-        bench.press(Key::B);
-        has_remove
-    };
-    frames_until(&mut bench, "the note", is_here);
-    option(&mut bench, "Remove");
-    read_sheet(&mut bench);
-    answer(&mut bench, Key::Y);
-    frames_until(&mut bench, "the removal", |_| sd.stat(LANTERN).is_err());
-    bench.fake.guard.disarm();
-    wait_until(|| !bench.app.is_settling(), "the app's rest");
 }
 
 #[test]

@@ -1,7 +1,5 @@
 //! Each question a run asks, answered yes and no.
 
-use server::archive::pack::Zip;
-
 use super::*;
 
 /// A foreign file where Lantern goes, and no undo.
@@ -43,20 +41,6 @@ fn a_foreign_file_past_undo_stays_when_the_answer_is_no() {
     let ended = bench.app.state.finished_installs();
     assert_eq!(ended.len(), 1);
     assert!(!ended[0].is_ok());
-}
-
-/// The CRC-32 a ZIP keeps of a member.
-fn crc(bytes: &[u8]) -> u32 {
-    let step = |crc: u32, _| if crc & 1 == 1 { (crc >> 1) ^ 0xEDB8_8320 } else { crc >> 1 };
-    !bytes.iter().fold(u32::MAX, |crc, byte| (0..8).fold(crc ^ u32::from(*byte), step))
-}
-
-/// A ZIP that holds one file.
-fn zip(name: &str, bytes: &[u8]) -> Vec<u8> {
-    let mut zip = Zip::new(0);
-    let head = zip.begin(name);
-    let end = zip.end(crc(bytes), bytes.len() as u64);
-    [head, bytes.to_vec(), end, zip.finish()].concat()
 }
 
 #[test]

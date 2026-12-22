@@ -1,14 +1,20 @@
 //! Every tab opened and used while the guard is armed.
 
+use std::fmt::Write as _;
 use std::time::Instant;
 
-use server::platform::Media;
+use server::bytes::hex;
+use server::homebrew::fetch::DATA_BASE;
+use server::platform::{Fs, Media};
 use server::state::{Unfinished, Which};
-use ui::model::{Key, Tab, Top, Touch};
+use server::storage::{RELEASES_FILE, STORE_FILE};
+use sha2::{Digest, Sha256};
+use ui::model::{Bottom, Key, Tab, Top, Touch};
 
-use super::{SAMPLE_LINK, open_tab, wait_until};
+use super::{SAMPLE_LINK, has_prompt, open_tab, wait_until};
 use crate::remote::Source;
-use crate::tests::Bench;
+use crate::tests::{Bench, Fake, Served, row, table_signer, table_site};
+use crate::whole::FsExt;
 
 /// Whether the Store lists as many rows as `wanted`.
 fn lists_games(bench: &mut Bench, wanted: usize) -> bool {
@@ -16,13 +22,48 @@ fn lists_games(bench: &mut Bench, wanted: usize) -> bool {
     matches!(bench.screens().0.body, Top::Store(list) if list.rows.total == wanted)
 }
 
+/// Three apps: two outdated, one placed by the Store.
+pub fn stock_store(sd: &dyn Fs, fake: &mut Fake) {
+    let (mut rows, mut site) = (row("Anvil", "1.0", "F7A01", ""), Served::new());
+    for (name, released) in [("Able", "2099-02-01"), ("Birch", "2099-01-01")] {
+        let file = format!("/3ds/{name}.3dsx");
+        let from = "https://files.example.com/app.3dsx";
+        let details = format!("script\t{name}.3dsx\nstep\tdownloadFile\tfile\t{from}\toutput\t{file}\n");
+        let at = hex(&Sha256::digest(&details))[..32].to_string();
+        writeln!(rows, "{name}\t2.0\t{released}\t\t{file}\tPat\tapp\tmit\t4\tA test.\t{at}\t").unwrap();
+        site.push((format!("{DATA_BASE}/apps/{at}.tsv"), details.into_bytes()));
+        sd.write_all(&file, b"3DSX").unwrap();
+    }
+    sd.write_all(STORE_FILE, b"run\t\tAble\tAble.3dsx\tv1\t2026-01-01\t5\n+\t/3ds/Able.3dsx\n").unwrap();
+    sd.write_all(RELEASES_FILE, &table_site(&rows, &table_signer()).last().unwrap().1).unwrap();
+    fake.site = Some(site);
+}
+
+/// Opens and closes the sheet of each Options row.
+fn tour_sheets(bench: &mut Bench) {
+    for label in ["Update", "Update all", "Remove"] {
+        bench.press(Key::X);
+        let Bottom::Menu(menu) = bench.screens().1.body else { panic!("not Options") };
+        let at = menu.rows.rows.iter().position(|row| row.name == label).expect(label);
+        bench.tap(Touch::Row(at));
+        let is_read = |bench: &mut Bench| {
+            bench.nav.tick(&bench.app, true);
+            bench.screens().1.prompt.is_some_and(|sheet| sheet.confirm.is_some())
+        };
+        wait_until(|| is_read(bench), label);
+        bench.press(Key::B);
+        assert!(!has_prompt(bench), "{label}");
+    }
+}
+
 /// Browses both sections, marks a game, and reads its Details.
 fn tour_store(bench: &mut Bench) {
     open_tab(bench, Tab::Store);
-    wait_until(|| lists_games(bench, 1), "homebrew table");
+    wait_until(|| lists_games(bench, 3), "homebrew table");
     bench.press(Key::A);
     bench.screens();
     bench.press(Key::B);
+    tour_sheets(bench);
     bench.press(Key::Select);
     wait_until(
         || {

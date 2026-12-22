@@ -1,5 +1,6 @@
 //! Installs, updates and removals from the Store, on made-up sites.
 
+mod guarded;
 mod questions;
 mod removals;
 mod running;
@@ -7,6 +8,7 @@ mod running;
 use std::fmt::Write as _;
 use std::time::Duration;
 
+use server::archive::pack::Zip;
 use server::bytes::hex;
 use server::config::UndoSpace;
 use server::homebrew::fetch::DATA_BASE;
@@ -63,6 +65,20 @@ fn anvil() -> Made {
         step("deleteFile", &["file", "/anvil.cia"]),
     ];
     Made { name: "Anvil Backup", version: "v2.4.1", ids: "F7A01", files: "", details: script("Anvil.cia", &steps) }
+}
+
+/// The CRC-32 a ZIP keeps of a member.
+fn crc(bytes: &[u8]) -> u32 {
+    let step = |crc: u32, _| if crc & 1 == 1 { (crc >> 1) ^ 0xEDB8_8320 } else { crc >> 1 };
+    !bytes.iter().fold(u32::MAX, |crc, byte| (0..8).fold(crc ^ u32::from(*byte), step))
+}
+
+/// A ZIP that holds one file.
+fn zip(name: &str, bytes: &[u8]) -> Vec<u8> {
+    let mut zip = Zip::new(0);
+    let head = zip.begin(name);
+    let end = zip.end(crc(bytes), bytes.len() as u64);
+    [head, bytes.to_vec(), end, zip.finish()].concat()
 }
 
 /// The Store over `apps`, whose links answer `bodies`.
