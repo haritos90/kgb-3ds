@@ -129,6 +129,8 @@ CLOSURE_RULES = (
     ("<app::undo::spawn::", "", "Undo", "Worker::Move"),
     ("<app::nav::link::install::", "", "Lane", "Worker::Lane"),
     ("<app::nav::activity::options::resume::", "", "Lane", "Worker::Lane"),
+    ("<app::nav::store::orders::install::", "", "Lane", "Worker::Lane"),
+    ("<app::nav::store::orders::remove::", "", "Delete", "Worker::Delete"),
     ("<app::nav::files::work::install::", "", "Lane", "Worker::Lane"),
     ("<app::nav::files::work::place::", "", "Place", "Worker::Place"),
     ("<app::nav::files::work::paste::", "", "Paste", "Worker::Copy"),
@@ -178,7 +180,14 @@ TRAIT_DISPATCH = (
     (
         " as app::platform::Download>",
         lambda n: any(
-            k in n for k in ("app::homebrew::run", "app::homebrew::update", "download_update", "start_checks")
+            k in n
+            for k in (
+                "app::homebrew::run",
+                "app::homebrew::update",
+                "app::nav::store::placing::",
+                "download_update",
+                "start_checks",
+            )
         )
         and "Download>" not in n,
     ),
