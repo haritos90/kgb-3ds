@@ -15,6 +15,15 @@ use crate::tests::{Bench, row, table_of};
 
 const TOOL: &str = "/3ds/Tool/Tool.3dsx";
 const OWN: &str = "%3DSX%/Tool/Tool.3dsx";
+/// Two programs of one app, then the files beside each.
+const PAIR: [&str; 6] = [
+    TOOL,
+    "/3ds/Wide/Wide.3dsx",
+    "/3ds/Tool/Tool.smdh",
+    "/3ds/Tool/Tool.xml",
+    "/3ds/Wide/Wide.smdh",
+    "/3ds/Wide/Wide.xml",
+];
 
 /// The homebrew table, its one app `Tool` listing `files`.
 fn table(files: &[&str]) -> (&'static str, Vec<u8>) {
@@ -60,8 +69,8 @@ fn undo(bench: &Bench) -> usize {
     server::undo::restore(bench.app.sd.as_ref(), &bench.app.state, kept).unwrap().placed.len()
 }
 
-fn no_undo(bench: &Bench) {
-    let settings = server::config::Settings { undo_space: UndoSpace::OFF, ..bench.app.state.settings() };
+fn set_undo(bench: &Bench, undo_space: UndoSpace) {
+    let settings = server::config::Settings { undo_space, ..bench.app.state.settings() };
     bench.app.state.set_settings(settings);
 }
 
@@ -87,13 +96,15 @@ fn one_listed_file_is_named_goes_and_comes_back_with_the_program() {
 }
 
 #[test]
-fn three_listed_files_and_the_icon_file_are_all_named() {
+fn three_listed_files_are_named_and_the_icon_file_goes_unnamed() {
     let icon = "/3ds/Tool/Tool.smdh";
     let listed = ["/extra.3dsx", "/tool.nds", "/tool-dsi.nds"];
     let mut bench = on_tool("listed-three", &["/extra.3dsx", "/tool.nds", "/tool-dsi.nds", icon], &listed);
     let asked = asked(&mut bench);
-    let all = [TOOL, icon, "/extra.3dsx", "/tool.nds", "/tool-dsi.nds"];
-    assert_eq!((asked.title.as_str(), lines(&asked)), ("Delete 5 items?", all.to_vec()));
+    let all = [TOOL, "/extra.3dsx", "/tool.nds", "/tool-dsi.nds", icon];
+    assert_eq!((asked.title.as_str(), lines(&asked)), ("Delete 4 items?", all[..4].to_vec()));
+    let size = language::size(program().len() as u64 + 4 * 4);
+    assert_eq!(asked.name, format!("Tool · {size}"), "the size counts the icon file");
     delete(&mut bench);
     assert_eq!(present(&bench, &all), [""; 0]);
     assert_eq!(undo(&bench), 5);
@@ -107,7 +118,57 @@ fn deleting_an_apps_other_program_takes_the_first_one_too() {
     // Both rows bear the app's name; the first is chosen.
     assert_eq!(lines(&asked(&mut bench)), [extra, TOOL]);
     delete(&mut bench);
-    assert_eq!(present(&bench, &[extra, TOOL, "/3ds/Tool", "/3ds"]), ["/3ds/Tool", "/3ds"]);
+    assert_eq!(present(&bench, &[extra, TOOL, "/3ds/Tool", "/3ds"]), ["/3ds"]);
+}
+
+/// Tool, its app's other program and `others` on a card.
+fn on_two_programs(test: &str, others: &[(&str, usize)]) -> Bench {
+    let sides = PAIR[2..].iter().map(|path| (*path, vec![0; 4]));
+    let others = others.iter().map(|(path, size)| (*path, vec![0; *size]));
+    let programs = [table(&[OWN, "%3DSX%/Wide/Wide.3dsx"]), (PAIR[0], program()), (PAIR[1], program())];
+    on_card(test, &programs.into_iter().chain(sides).chain(others).collect::<Vec<_>>(), "Tool")
+}
+
+#[test]
+fn another_listed_program_takes_its_own_two_files_and_folder() {
+    let mut bench = on_two_programs("listed-pair", &[]);
+    let asked = asked(&mut bench);
+    assert_eq!((asked.title.as_str(), lines(&asked)), ("Delete 2 items?", PAIR[..2].to_vec()));
+    let size = language::size(2 * program().len() as u64 + 4 * 4);
+    assert_eq!((asked.name.as_str(), button(&asked)), (format!("Tool · {size}").as_str(), "Delete"));
+    delete(&mut bench);
+    assert_eq!(present(&bench, &[&PAIR[..], &["/3ds/Tool", "/3ds/Wide"]].concat()), [""; 0]);
+    assert_eq!(undo(&bench), PAIR.len());
+    assert_eq!(present(&bench, &PAIR), PAIR);
+}
+
+#[test]
+fn another_listed_programs_folder_with_a_persons_file_stays() {
+    let own = "/3ds/Wide/notes.txt";
+    let mut bench = on_two_programs("listed-pair-notes", &[(own, 4)]);
+    assert_eq!(lines(&asked(&mut bench)), PAIR[..2]);
+    delete(&mut bench);
+    assert_eq!(present(&bench, &[&PAIR[..], &["/3ds/Tool", "/3ds/Wide", own]].concat()), ["/3ds/Wide", own]);
+}
+
+#[test]
+fn an_unnamed_file_undo_cannot_keep_turns_the_question_red() {
+    let least = UndoSpace::ALL.into_iter().filter(|space| *space != UndoSpace::OFF).min_by_key(|space| space.bytes());
+    let undo_space = least.unwrap();
+    let mut bench = on_two_programs("listed-pair-lost", &[(PAIR[4], undo_space.bytes() as usize + 1)]);
+    set_undo(&bench, undo_space);
+    let asked = asked(&mut bench);
+    assert_eq!((asked.lines[0].tone, button(&asked)), (Tone::Bad, "Delete forever"));
+    assert_eq!(lines(&asked)[1..], PAIR[..2]);
+}
+
+#[test]
+fn unnamed_files_stay_too_when_undo_shrinks_after_the_question() {
+    let mut bench = on_two_programs("listed-pair-shrunk", &[]);
+    assert_eq!(button(&asked(&mut bench)), "Delete");
+    set_undo(&bench, UndoSpace::OFF);
+    confirm(&mut bench);
+    assert_eq!(present(&bench, &PAIR), PAIR);
 }
 
 #[test]
@@ -128,16 +189,18 @@ fn more_files_than_rows_are_counted_and_all_go() {
 fn a_file_another_app_placed_and_a_start_file_are_named_and_stay() {
     let kept = ["/boot.3dsx", "/shared.nds"];
     let files = [table(&[OWN, "/tool.nds", kept[0], kept[1]]), (TOOL, program()), ("/tool.nds", vec![0; 4])];
-    let note = b"run\t\tOther\ta\tv1\t2026-01-01\t5\n+\t/shared.nds\n".to_vec();
-    let others = [(kept[0], program()), (kept[1], vec![0; 4]), (STORE_FILE, note)];
-    let card: Vec<_> = files.into_iter().chain(others).collect();
-    let mut bench = on_card("listed-stays", &card, "Tool");
-    let asked = asked(&mut bench);
-    assert_eq!(asked.title, "Delete 2 items?");
-    assert_eq!(lines(&asked), [TOOL, "/tool.nds", "Stays:", "/boot.3dsx, /shared.nds"]);
-    delete(&mut bench);
-    assert_eq!(present(&bench, &[TOOL, "/tool.nds"]), [""; 0]);
-    assert_eq!(present(&bench, &kept), kept);
+    // The other app's run may have ended well or not.
+    for (test, kind) in [("listed-stays", "run"), ("listed-stays-unfinished", "part")] {
+        let note = format!("{kind}\t\tOther\ta\tv1\t2026-01-01\t5\n+\t/shared.nds\n").into_bytes();
+        let others = [(kept[0], program()), (kept[1], vec![0; 4]), (STORE_FILE, note)];
+        let mut bench = on_card(test, &files.iter().cloned().chain(others).collect::<Vec<_>>(), "Tool");
+        let asked = asked(&mut bench);
+        assert_eq!(asked.title, "Delete 2 items?", "{test}");
+        assert_eq!(lines(&asked), [TOOL, "/tool.nds", "Stays:", "/boot.3dsx, /shared.nds"], "{test}");
+        delete(&mut bench);
+        assert_eq!(present(&bench, &[TOOL, "/tool.nds"]), [""; 0], "{test}");
+        assert_eq!(present(&bench, &kept), kept, "{test}");
+    }
 }
 
 #[test]
@@ -164,7 +227,7 @@ fn folders_that_hold_anything_stay() {
 #[test]
 fn what_undo_cannot_keep_goes_only_by_a_button_that_says_forever() {
     let mut bench = on_tool("listed-lost", &["/tool.nds"], &["/tool.nds"]);
-    no_undo(&bench);
+    set_undo(&bench, UndoSpace::OFF);
     let asked = asked(&mut bench);
     let forever = language::string(Label::PromptModsForever);
     assert_eq!(lines(&asked), [forever.as_str(), TOOL, "/tool.nds"]);
@@ -179,7 +242,7 @@ fn nothing_goes_when_undo_shrinks_after_the_question() {
     let all = [TOOL, "/tool.nds"];
     let mut bench = on_tool("listed-shrunk", &["/tool.nds"], &["/tool.nds"]);
     assert_eq!(button(&asked(&mut bench)), "Delete");
-    no_undo(&bench);
+    set_undo(&bench, UndoSpace::OFF);
     confirm(&mut bench);
     assert_eq!(present(&bench, &all), all);
     let refused = JobEnd::Failed(server::failure::Failure::UndoNeeded.into());

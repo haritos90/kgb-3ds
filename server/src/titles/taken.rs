@@ -1,6 +1,7 @@
 //! What deleting a `.3dsx` takes along, and what stays.
 
 use std::io;
+use std::iter::once;
 
 use super::homebrew::{self, HomebrewFile};
 use crate::card::metadata;
@@ -10,14 +11,14 @@ use crate::paths;
 use crate::platform::{Fs, Titles};
 use crate::roms;
 use crate::state::{Note, State};
-use crate::store::note::{Noted, Notes};
-use crate::store::removal::Removal;
+use crate::store::note::{Installed, Moved, Noted, Notes};
+use crate::store::removal::{Leaving, Removal};
 use crate::store::{place, words};
 
 /// The files that go with a program, and what stays.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Taken {
-    /// Its icon and description files.
+    /// Icon and description files of every program that goes.
     pub beside: Vec<roms::Removal>,
     /// Others the signed table lists for its app.
     pub listed: Vec<roms::Removal>,
@@ -39,6 +40,16 @@ pub fn app_of<'a>(
     (naming.next().is_none() && !programs.any(is_copy)).then_some(app)
 }
 
+/// Whether a script moved a file to `path`.
+fn is_moved(fs: &dyn Fs, runs: &Noted, path: &str) -> bool {
+    let is_there = |path: &str| fs.stat(path).is_ok();
+    let holds = |moved: &Moved| paths::is_same(&moved.to, path) || paths::is_inside(&moved.to, path);
+    let left = |run: &Installed| {
+        !run.placed.holds(path) && run.placed.moves().iter().any(|moved| holds(moved) && moved.stands(&is_there))
+    };
+    runs.all().any(left)
+}
+
 /// What the Store's scripts placed.
 fn noted(fs: &dyn Fs, state: &State) -> io::Result<Noted> {
     Notes::default().read(fs, state)
@@ -54,26 +65,40 @@ impl Taken {
             Taken::default()
         });
         let beside = homebrew::side_files(fs, path).into_iter().filter(|file| !taken.names(&file.path)).collect();
-        taken.beside = beside;
+        let others = std::mem::replace(&mut taken.beside, beside);
+        taken.beside.extend(others);
         taken
     }
 
-    /// The files `app` lists beside the program at `path`.
+    /// The files `app` lists, and its other programs' own two.
     fn of_app(fs: &dyn Fs, system: &dyn Titles, state: &State, path: &str, app: &Release) -> Result<Taken> {
+        let (runs, name) = (noted(fs, state)?, words::named(&app.name));
+        // A person's file that a script moved stays too.
+        let going = |files: &[&str]| -> Result<Vec<roms::Removal>> {
+            let removal = Removal::listed(fs, system, &runs, &name, files, &[])?;
+            let may_go = |path: &str| !homebrew::is_app(path) && !is_moved(fs, &runs, path);
+            let files = removal.files.into_iter().filter(|file| may_go(&file.path));
+            Ok(files.map(|Leaving { path, size, .. }| roms::Removal { path, size }).collect())
+        };
         let files: Vec<&str> = app.files.iter().map(String::as_str).collect();
-        let removal = Removal::listed(fs, system, &noted(fs, state)?, &words::named(&app.name), &files, &[])?;
+        let goes = going(&files)?;
         let mut taken = Taken::default();
         for file in files.into_iter().filter_map(|file| place::file(file).ok()) {
             if paths::is_same(&file, path) || taken.names(&file) {
                 continue;
             }
-            let leaving = removal.files.iter().find(|leaving| paths::is_same(&leaving.path, &file));
-            match leaving.filter(|_| !homebrew::is_app(&file)) {
-                Some(leaving) => taken.listed.push(roms::Removal { path: file, size: leaving.size }),
+            match goes.iter().find(|going| paths::is_same(&going.path, &file)) {
+                Some(going) => taken.listed.push(going.clone()),
                 None if metadata(fs, &file)?.is_some_and(|found| !found.is_folder) => taken.left.push(file),
                 None => {}
             }
         }
+        let programs = taken.listed.iter().filter(|file| homebrew::is_program(&file.path));
+        let beside: Vec<roms::Removal> = programs
+            .flat_map(|program| homebrew::side_files(fs, &program.path))
+            .filter(|file| !taken.names(&file.path))
+            .collect();
+        taken.beside = going(&beside.iter().map(|file| file.path.as_str()).collect::<Vec<_>>())?;
         Ok(taken)
     }
 
@@ -81,6 +106,18 @@ impl Taken {
     fn names(&self, path: &str) -> bool {
         let goes = self.listed.iter().map(|file| &file.path);
         goes.chain(&self.left).any(|file| paths::is_same(file, path))
+    }
+
+    /// Own folders of the listed programs, `path`'s first.
+    pub fn folders<'a>(&'a self, path: &'a str) -> Vec<&'a str> {
+        let others = self.listed.iter().map(|file| file.path.as_str()).filter(|path| homebrew::is_program(path));
+        let mut folders: Vec<&str> = Vec::new();
+        for folder in once(path).chain(others).filter_map(homebrew::folder_of) {
+            if !folders.iter().any(|known| paths::is_same(known, folder)) {
+                folders.push(folder);
+            }
+        }
+        folders
     }
 
     /// Every file that goes along with the program.

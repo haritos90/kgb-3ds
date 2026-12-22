@@ -387,15 +387,16 @@ pub fn remove(fs: &dyn Fs, state: &Arc<State>, name: &str, files: &[Removal], fo
     remove_waiting(fs, state, name, files, folder, REFRESH_LIMIT)
 }
 
-/// Like `remove`; what undo cannot keep stays.
-pub fn remove_kept(
+/// Like `remove`, for `folders`; only into undo when `is_kept_only`.
+pub fn remove_all(
     fs: &dyn Fs,
     state: &Arc<State>,
     name: &str,
     files: &[Removal],
-    folder: Option<&str>,
+    folders: &[&str],
+    is_kept_only: bool,
 ) -> io::Result<()> {
-    remove_as(fs, state, name, files, folder, REFRESH_LIMIT, true)
+    remove_as(fs, state, name, files, folders, REFRESH_LIMIT, is_kept_only)
 }
 
 /// Whether undo keeps all of `files` as one entry.
@@ -426,16 +427,16 @@ fn remove_waiting(
     folder: Option<&str>,
     limit: Duration,
 ) -> io::Result<()> {
-    remove_as(fs, state, name, files, folder, limit, false)
+    remove_as(fs, state, name, files, folder.as_slice(), limit, false)
 }
 
-/// `remove_waiting`; only into undo when `is_kept_only`.
+/// `remove_all`, waiting `limit` for the list.
 fn remove_as(
     fs: &dyn Fs,
     state: &Arc<State>,
     name: &str,
     files: &[Removal],
-    folder: Option<&str>,
+    folders: &[&str],
     limit: Duration,
     is_kept_only: bool,
 ) -> io::Result<()> {
@@ -468,11 +469,12 @@ fn remove_as(
         }
     }
     // Only a folder every file has left may go.
-    if let Some(folder) = folder.filter(|_| failure.is_none() && !job.transfer.is_cancelled())
-        && let Err(error) = tidy(fs, state, folder)
-    {
-        state.log(Note::title_uninstall_failed(paths::name(folder), &error));
-        failure = Some(error);
+    let is_whole = failure.is_none() && !job.transfer.is_cancelled();
+    for folder in folders.iter().filter(|_| is_whole) {
+        if let Err(error) = tidy(fs, state, folder) {
+            state.log(Note::title_uninstall_failed(paths::name(folder), &error));
+            failure.get_or_insert(error);
+        }
     }
     eraser.close(&job.transfer);
     // The homebrew list is read again within the job.

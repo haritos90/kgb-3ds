@@ -163,16 +163,29 @@ fn a_delete_that_fails_leaves_its_folder() {
 }
 
 #[test]
+fn a_removal_of_two_programs_takes_each_folder_it_empties() {
+    let on_card = ["3ds/Tool/Tool.3dsx", "3ds/Wide/Wide.3dsx", "3ds/Data/Data.3dsx", "3ds/Data/own.txt"];
+    let fs = card("two-folders", &on_card.map(|path| (path, program(64))));
+    let state = State::new(Settings::default());
+    let files: Vec<_> = on_card[..3].iter().map(|path| Removal { path: format!("/{path}"), size: 64 }).collect();
+    remove_all(&fs, &state, "Tool", &files, &["/3ds/Tool", "/3ds/Data", "/3ds/Wide"], true).unwrap();
+    let is_there = ["/3ds/Tool", "/3ds/Wide", "/3ds/Data/own.txt"].map(|path| fs.stat(path).is_ok());
+    assert_eq!(is_there, [false, false, true]);
+    crate::undo::restore(&fs, &state, ended(&state).undo.unwrap()).unwrap();
+    assert!(files.iter().all(|file| fs.stat(&file.path).is_ok()), "one step brings all back");
+}
+
+#[test]
 fn a_removal_promised_to_undo_takes_nothing_it_cannot_keep() {
     let files = ["/3ds/Tool/Tool.3dsx", "/tool.nds"].map(|path| Removal { path: path.into(), size: 64 });
-    let folder = crate::titles::homebrew::folder_of(&files[0].path);
+    let folders = crate::titles::homebrew::folder_of(&files[0].path);
     let off = Settings { undo_space: UndoSpace::OFF, ..Settings::default() };
     for (name, settings, is_kept) in [("on", Settings::default(), true), ("off", off, false)] {
         let on_card = [("3ds/Tool/Tool.3dsx", program(64)), ("tool.nds", program(64))];
         let (fs, state) = (card(&format!("promised-{name}"), &on_card), State::new(settings));
         let present = || files.iter().filter(|file| fs.stat(&file.path).is_ok()).count();
         assert_eq!(undo_keeps(&state, &files), is_kept, "{name}");
-        assert_eq!(remove_kept(&fs, &state, "Tool", &files, folder).is_ok(), is_kept, "{name}");
+        assert_eq!(remove_all(&fs, &state, "Tool", &files, folders.as_slice(), true).is_ok(), is_kept, "{name}");
         let done = ended(&state);
         assert_eq!(done.job.kind, JobKind::Uninstall);
         if !is_kept {

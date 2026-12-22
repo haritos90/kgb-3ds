@@ -76,6 +76,11 @@ impl GameFile {
         self.taken.left.iter().map(String::as_str).collect()
     }
 
+    /// Paths the question names; side files go unnamed.
+    fn named(&self) -> Vec<&str> {
+        once(&self.path).chain(self.taken.listed.iter().map(|file| &file.path)).map(String::as_str).collect()
+    }
+
     /// All that goes, the game or program first.
     fn files(&self) -> Vec<roms::Removal> {
         let own = roms::Removal { path: self.path.clone(), size: self.size };
@@ -179,15 +184,14 @@ impl Sheet {
 
     /// The question that lists each file that goes.
     fn listing(&self, game: &GameFile, asked: Prompt) -> Prompt {
-        let files = game.files();
+        let files = game.named();
         let lost = game.is_lost.then(|| Line::alone(language::string(Label::PromptModsForever), Tone::Bad));
         let button = if game.is_lost { Label::ActionForget } else { Label::ButtonDelete };
         let warnings = lost.into_iter().chain(nand::icons_line(self.icons)).collect();
-        let paths: Vec<&str> = files.iter().map(|file| file.path.as_str()).collect();
         Prompt {
             title: language::counted(Label::PromptDeleteMany, files.len()),
             name: language::fill(Label::FilesSummary, &[&self.name, &language::size(game.whole())]),
-            lines: leaving(warnings, &paths, &game.left(), language::locale()),
+            lines: leaving(warnings, &files, &game.left(), language::locale()),
             confirm: Some(Command::new(Key::A, language::string(button))),
             ..asked
         }
@@ -309,9 +313,15 @@ fn remove_game(app: &App, lane: &Lane<io::Result<()>>, name: String, game: &Game
     });
     let files: Vec<roms::Removal> = game.files().into_iter().chain(saves).collect();
     let (fs, state): (Arc<dyn Fs>, _) = (app.sd.clone(), app.state.clone());
-    // Only a question that said so may lose listed files.
-    let remove = if game.is_listed() && !game.is_lost { roms::remove_kept } else { roms::remove };
-    lane.start(app, move || remove(fs.as_ref(), &state, &name, &files, folder.as_deref()))
+    if game.is_listed() {
+        let (path, taken) = (game.path.clone(), game.taken.clone());
+        // Only a question that said so may lose listed files.
+        let is_kept_only = !game.is_lost;
+        return lane.start(app, move || {
+            roms::remove_all(fs.as_ref(), &state, &name, &files, &taken.folders(&path), is_kept_only)
+        });
+    }
+    lane.start(app, move || roms::remove(fs.as_ref(), &state, &name, &files, folder.as_deref()))
 }
 
 /// Uninstalls ticked parts, then mods; false without a thread.

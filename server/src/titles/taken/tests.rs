@@ -96,6 +96,53 @@ fn a_file_another_apps_script_placed_stays() {
 }
 
 #[test]
+fn a_file_an_unfinished_run_of_another_app_placed_stays_and_an_own_one_goes() {
+    let fs = card("unfinished", &[TOOL, "/tool.nds", "/shared.nds"]);
+    let run = |app: &str, path: &str| format!("part\t\t{app}\ta\tv1\t2026-01-01\t5\n+\t{path}\n");
+    let note = [run("Other", "/shared.nds"), run("Tool", "/tool.nds")].concat();
+    write_whole(&fs, STORE_FILE, note.as_bytes()).unwrap();
+    let [_, listed, left] = taken(&fs, &["%3DSX%/Tool.3dsx", "/tool.nds", "/shared.nds"]);
+    assert_eq!((listed, left), (vec!["/tool.nds".to_string()], vec!["/shared.nds".to_string()]));
+}
+
+#[test]
+fn a_persons_file_that_an_unfinished_run_moved_stays() {
+    let fs = card("moved", &[TOOL, "/tool.nds", "/tool-dsi.nds", "/3ds/data/own.nds"]);
+    let run = "part\t\tTool\ta\tv1\t2026-01-01\t5\n+\t/tool-dsi.nds\n";
+    let moves = [("/mine.nds", "/tool.nds"), ("/gone.nds", "/tool-dsi.nds"), ("/old", "/3ds/data")];
+    let moves = moves.map(|(from, to)| format!(">\t{from}\t{to}\n")).concat();
+    write_whole(&fs, STORE_FILE, (run.to_string() + &moves).as_bytes()).unwrap();
+    let [_, listed, left] = taken(&fs, &["%3DSX%/Tool.3dsx", "/tool.nds", "/tool-dsi.nds", "%3DSX%/data/own.nds"]);
+    // The run itself placed the second one later.
+    assert_eq!(listed, ["/tool-dsi.nds"]);
+    assert_eq!(left, ["/tool.nds", "/3ds/data/own.nds"]);
+}
+
+#[test]
+fn another_listed_program_brings_its_own_two_files_and_its_folder() {
+    let sides = ["/3ds/Tool/Tool.smdh", "/3ds/Wide/Wide.smdh", "/3ds/Wide/wide.XML"];
+    let others = ["/3ds/Wide/Wide.3dsx", "/3ds/Data/tool.nds", "/3ds/Data/tool.xml", "/3ds/Wide/Wide.png"];
+    let fs = card("others", &[&[TOOL], &sides[..], &others[..]].concat());
+    let files = ["%3DSX%/Tool.3dsx", "%3DSX%/Wide/Wide.3dsx", "%3DSX%/Data/tool.nds"];
+    let [mut beside, listed, left] = taken(&fs, &files);
+    beside.sort();
+    assert_eq!((beside, left.len()), (sides.map(String::from).to_vec(), 0));
+    assert_eq!(listed, others[..2]);
+    let app = release("Tool", &files);
+    let taken = Taken::read(&fs, &HostSystem::default(), &State::new(Settings::default()), TOOL, Some(&app));
+    assert_eq!(taken.folders(TOOL), ["/3ds/Tool", "/3ds/Wide"], "a listed game's folder is not taken");
+}
+
+#[test]
+fn another_programs_icon_file_held_by_another_app_stays() {
+    let fs = card("others-held", &[TOOL, "/3ds/Wide.3dsx", "/3ds/Wide.smdh", "/3ds/Wide.xml"]);
+    let note = "run\t\tOther\ta\tv1\t2026-01-01\t5\n+\t/3ds/Wide.smdh\n";
+    write_whole(&fs, STORE_FILE, note.as_bytes()).unwrap();
+    let [beside, listed, _] = taken(&fs, &["%3DSX%/Tool.3dsx", "%3DSX%/Wide.3dsx"]);
+    assert_eq!((beside, listed), (vec!["/3ds/Wide.xml".to_string()], vec!["/3ds/Wide.3dsx".to_string()]));
+}
+
+#[test]
 fn an_unknown_program_takes_only_its_own_two_files() {
     let fs = card("unknown", &[TOOL, "/3ds/Tool/Tool.xml", "/tool.nds"]);
     let taken = Taken::read(&fs, &HostSystem::default(), &State::new(Settings::default()), TOOL, None);

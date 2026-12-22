@@ -132,6 +132,11 @@ pub fn side_files(fs: &dyn Fs, path: &str) -> Vec<Removal> {
     listed(fs, folder).into_iter().filter(is_side).map(beside).collect()
 }
 
+/// Whether `path` is a homebrew program's file.
+pub fn is_program(path: &str) -> bool {
+    paths::has_extension(path, &[EXTENSION])
+}
+
 /// Whether `path` is a program named as the app is.
 pub fn is_app(path: &str) -> bool {
     paths::is_same(paths::stem(paths::name(path)), crate::ID)
