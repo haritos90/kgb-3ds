@@ -260,7 +260,7 @@ pub(super) fn is_homebrew(name: &str) -> bool {
 /// Where a file kept for its launcher goes.
 pub(super) fn placed_target(fs: &dyn Fs, name: &str) -> Result<String> {
     let Some(folder) = ds::Folder::by_name(name) else { return homebrew_target(fs, name) };
-    let folder = folder.path(&Places::read(fs)).ok_or_else(|| Fault::from(Failure::NoGameFolder))?;
+    let folder = folder.path(&Places::read(fs));
     let target = paths::join(&folder, name);
     // A file already there stays as it is.
     if card::metadata(fs, &target)?.is_some() {

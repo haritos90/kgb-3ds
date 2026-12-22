@@ -1,7 +1,7 @@
 use super::*;
 use crate::config::Settings;
 use crate::homebrew::standing::{
-    Named, Standing, app_standing, comparable, file_standing, is_same_app, release_of_app, unique_id,
+    Named, Standing, app_standing, comparable, file_standing, is_same_app, lists_title, release_of_app, unique_id,
 };
 use crate::host::HostFs;
 use crate::state::{Kind, Reach, State};
@@ -23,8 +23,8 @@ fn release(name: &str, version: &str, ids: &[u64], files: &[&str]) -> Release {
 
 fn list() -> Vec<Release> {
     vec![
-        release("Checkpoint", "v5.3.0", &[0xB_CFFF], &["Checkpoint.3dsx"]),
-        release("ftpd", "v3.2.1", &[0xB_EEF5], &["ftpd.3dsx", "ftpd-classic.3dsx"]),
+        release("Checkpoint", "v5.3.0", &[0xB_CFFF], &["%3DSX%/Checkpoint.3dsx"]),
+        release("ftpd", "v3.2.1", &[0xB_EEF5], &["%3DSX%/ftpd.3dsx", "%NDS%/plain.3dsx", "%3DSX%/ftpd-classic.3dsx"]),
         release("Anemone3DS", "v3.0.1", &[0xB_DE0E], &[]),
     ]
 }
@@ -40,6 +40,13 @@ fn an_app_matches_by_its_unique_id() {
     let releases = list();
     assert_eq!(release_of_app(&releases, CHECKPOINT).map(|at| releases[at].name.as_str()), Some("Checkpoint"));
     assert!(release_of_app(&releases, 0x0004_0000_0FFF_FF00).is_none());
+}
+
+#[test]
+fn an_id_wider_than_the_unique_id_matches_too() {
+    const WIDE: u64 = 0x0004_0000_88B9_6200;
+    let lists = |id| lists_title(&release("Wide", "v1", &[id], &[]), WIDE);
+    assert!(lists(0x88_B962) && lists(0x8_B962) && lists(WIDE) && !lists(0x18_B962));
 }
 
 #[test]
@@ -77,6 +84,7 @@ fn a_file_matches_by_name_then_by_title() {
     assert_eq!(name(&file("/3ds/Checkpoint/Checkpoint.3dsx", "Other")), Some("Checkpoint".into()));
     assert_eq!(name(&file("/3ds/boot.3dsx", "")), None);
     assert_eq!(name(&file("/3ds/x.3dsx", "Nothing")), None);
+    assert_eq!(name(&file("/3ds/plain.3dsx", "")), None, "listed for another folder");
     assert!(is_same_text("Ünïcode", "üNÏCODE"));
 }
 

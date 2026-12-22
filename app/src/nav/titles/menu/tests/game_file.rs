@@ -6,7 +6,6 @@ use std::time::{Duration, Instant};
 use server::config::View;
 use server::lock::LockExt;
 use server::platform::{Media, Starts, Title};
-use server::signature::Key as ReleaseKey;
 use server::titles::Family;
 use server::titles::rows::{News, Row as Listed};
 use ui::Label;
@@ -40,7 +39,7 @@ fn icon(is_there: bool) -> Family {
 
 /// Titles on the icon, its game file `is_there` or not.
 fn on_icon(name: &str, is_there: bool) -> Bench {
-    let mut bench = Bench::on_console(name, &answered(), Fake::new(), ReleaseKey([0; 32]));
+    let mut bench = Bench::on_console(name, &answered(), Fake::new());
     bench.nav.titles.shown = vec![Listed::Title { family: Box::new(icon(is_there)), news: News::default() }];
     bench.nav.titles.title = RowCursor::default();
     let turn = bench.app.plat.titles_turn();

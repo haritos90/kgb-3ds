@@ -1,36 +1,30 @@
-//! The homebrew check: asks the data branch, keeps its table.
+//! The homebrew check: fetches the signed table and keeps it.
 
 use std::io::{self, Read};
 
 use sha2::{Digest, Sha256};
 
 use super::fetch::{DATA_BASE, FetchError, HASH_NAME, TABLE_NAME};
-use super::patch::{self, MAX_PATCH_BYTES, PATCH_DIR, PATCH_SUFFIX};
-use super::unpack::gunzip;
-use super::{MAX_TABLE_BYTES, Releases, is_sha256_hex};
+use super::news::{Delta, News};
+use super::{MAX_TABLE_BYTES, Releases, is_sha256_hex, is_table};
 use crate::bytes::hex;
 use crate::failure::{self, Fault};
-use crate::net::anchors::floor::Floor;
 use crate::platform::Fs;
 use crate::signature::{Key, SIGNATURE_BYTES, signature_path};
 use crate::state::Note;
-use crate::storage::{HASH_FILE, HASH_SIGNATURE_FILE, RELEASES_FILE};
+use crate::storage::{HASH_FILE, HASH_SIGNATURE_FILE, NEWS_FILE, RELEASES_FILE};
 use crate::{card, card::app_path, card::dirs, card::read_capped};
 
-/// The last check's time and the table's app count.
+/// The last check's time.
 pub const CHECKED_FILE: &str = app_path!("/homebrew.checked");
 /// Where a table placed on the card waits.
 pub const IMPORT_DIR: &str = app_path!("/import");
 /// Most bytes of a published hash file.
 const MAX_HASH_BYTES: usize = 128;
-/// Most bytes of the check file: two numbers.
+/// Most bytes of the check file.
 const MAX_CHECKED_BYTES: usize = 64;
-/// Most bytes of a compressed table or patch.
-const MAX_PACKED_BYTES: usize = 1 << 18;
-/// Enough of the table for its first line.
-const CHECKED_LINE_BYTES: usize = 32;
-/// Starts a hash file's second line; older apps ignore it.
-const SIGNED_PREFIX: &str = "signed\t";
+/// Enough of the table for its header.
+const HEADER_BYTES: usize = 512;
 /// The status of a file the site lacks.
 const NOT_FOUND: u32 = 404;
 
@@ -52,8 +46,6 @@ pub enum Failure {
     Unreadable(Fault),
     /// Writing the table to the card failed.
     NotSaved(Fault),
-    /// Made before the signed table kept.
-    Older,
 }
 
 /// A published file that did not hold what it should.
@@ -106,7 +98,6 @@ impl Failure {
             Failure::Unsigned => failure::Failure::PublishedUnsigned.into(),
             Failure::BadSignature => failure::Failure::PublishedSignatureWrong.into(),
             Failure::Unreachable(fault) | Failure::Unreadable(fault) | Failure::NotSaved(fault) => fault.clone(),
-            Failure::Older => failure::Failure::ListOlder.into(),
         }
     }
 }
@@ -129,13 +120,6 @@ impl Outcome {
             Outcome::Updated(apps) => Note::homebrew_updated(apps as u64),
             Outcome::Unchanged(apps) => Note::homebrew_unchanged(apps as u64),
             Outcome::Imported(apps) => Note::homebrew_imported(apps as u64),
-        }
-    }
-
-    /// How many apps the kept table lists.
-    fn apps(self) -> usize {
-        match self {
-            Outcome::Updated(apps) | Outcome::Unchanged(apps) | Outcome::Imported(apps) => apps,
         }
     }
 
@@ -168,6 +152,11 @@ pub struct Signed {
 /// The file at `url` with `key`'s signature, once it holds.
 pub fn vouched(key: &Key, url: &str, most: usize, fetch: &mut Fetch<'_>) -> Result<Signed, Failure> {
     let file = fetch(url, most)?;
+    signed(key, url, file, fetch)
+}
+
+/// `file` from `url`, once its published signature holds.
+fn signed(key: &Key, url: &str, file: Vec<u8>, fetch: &mut Fetch<'_>) -> Result<Signed, Failure> {
     let signature = match fetch(&signature_path(url), SIGNATURE_BYTES) {
         Err(Failure::Answered(NOT_FOUND, _)) => return Err(Failure::Unsigned),
         Err(Failure::Unreadable(_)) => return Err(Failure::BadSignature),
@@ -181,185 +170,90 @@ pub fn check(
     fs: &dyn Fs,
     now: u64,
     key: &Key,
-    // Signed times raise it.
-    floor: &Floor,
     fetch: &mut Fetch<'_>,
     // Hears why a card table was refused.
     warn: &mut dyn FnMut(Note),
 ) -> Result<Outcome, Failure> {
     if has_import(fs) {
         match imported(fs, key) {
-            Ok((signed, table)) => match keep(fs, now, floor, &signed, &Kept::read(fs, key), || Ok(table)) {
-                Err(Failure::Older) => warn(Failure::Older.note()),
-                kept => {
-                    let outcome = kept?;
-                    remove_import(fs);
-                    return Ok(Outcome::Imported(outcome.apps()));
-                }
-            },
+            Ok(table) => {
+                let apps = keep(fs, now, &table)?;
+                remove_import(fs);
+                return Ok(Outcome::Imported(apps));
+            }
             Err(refused) => warn(refused.note()),
         }
     }
-    let signed = vouched(key, &format!("{DATA_BASE}/{HASH_NAME}"), MAX_HASH_BYTES, fetch)?;
-    let published = hash_in(&signed.file)?;
-    let kept = Kept::read(fs, key);
-    keep(fs, now, floor, &signed, &kept, || match patched(fs, kept.hash.as_deref(), &published, fetch) {
-        Some(table) => Ok(table.into_bytes()),
-        None => whole(&published, fetch),
-    })
-}
-
-/// The card's hash file: hash, signature and signed time.
-struct Kept {
-    hash: Option<String>,
-    time: Option<u64>,
-    is_signed: bool,
-}
-
-impl Kept {
-    fn read(fs: &dyn Fs, key: &Key) -> Kept {
-        let file = read_capped(fs, HASH_FILE, MAX_HASH_BYTES as u64).unwrap_or_default();
-        let signature = read_capped(fs, HASH_SIGNATURE_FILE, SIGNATURE_BYTES as u64).unwrap_or_default();
-        let is_signed = key.has_signed(&file, &signature);
-        let time = is_signed.then(|| signed_time(&file)).flatten();
-        Kept { hash: hash_in(&file).ok(), time, is_signed }
+    let url = format!("{DATA_BASE}/{HASH_NAME}");
+    let file = fetch(&url, MAX_HASH_BYTES)?;
+    let published = hash_in(&file)?;
+    if let Some(kept) = Table::kept(fs, key).filter(|kept| kept.hash == published) {
+        write_checked(fs, now)?;
+        return Ok(Outcome::Unchanged(kept.list.releases.len()));
     }
+    let signed = signed(key, &url, file, fetch)?;
+    let table = Table::of(signed, fetch(&format!("{DATA_BASE}/{TABLE_NAME}"), MAX_TABLE_BYTES)?)?;
+    keep(fs, now, &table).map(Outcome::Updated)
+}
 
-    /// The kept table's own time, once vouched.
-    fn checked(&self, fs: &dyn Fs) -> u64 {
-        let Some(hash) = self.hash.as_deref().filter(|_| self.is_signed) else { return 0 };
-        let Ok(table) = read_capped(fs, RELEASES_FILE, MAX_TABLE_BYTES as u64) else { return 0 };
-        if !hex(&Sha256::digest(&table)).eq_ignore_ascii_case(hash) {
-            return 0;
+/// A table whose bytes hash to its signed hash.
+struct Table {
+    hash: String,
+    signed: Signed,
+    bytes: Vec<u8>,
+    list: Releases,
+}
+
+impl Table {
+    /// `bytes`, when they match `signed` and list an app.
+    fn of(signed: Signed, bytes: Vec<u8>) -> Result<Table, Failure> {
+        let hash = hash_in(&signed.file)?;
+        if !hex(&Sha256::digest(&bytes)).eq_ignore_ascii_case(&hash) {
+            return Err(Failure::Unreadable(failure::Failure::HashMismatch.into()));
         }
-        Releases::checked_in(&String::from_utf8_lossy(&table))
+        let list = Releases::parse(&String::from_utf8_lossy(&bytes)).filter(|list| !list.releases.is_empty());
+        let list = list.ok_or_else(|| Published::Table.unreadable())?;
+        Ok(Table { hash, signed, bytes, list })
+    }
+
+    /// The card's table; none once a byte of it changed.
+    fn kept(fs: &dyn Fs, key: &Key) -> Option<Table> {
+        let read = |path: &str, most: usize| read_capped(fs, path, most as u64).ok();
+        let signed =
+            Signed { file: read(HASH_FILE, MAX_HASH_BYTES)?, signature: read(HASH_SIGNATURE_FILE, SIGNATURE_BYTES)? };
+        let is_signed = key.has_signed(&signed.file, &signed.signature);
+        Table::of(signed, is_signed.then(|| read(RELEASES_FILE, MAX_TABLE_BYTES)).flatten()?).ok()
     }
 }
 
-/// Keeps the table `signed` names; `kept` is the card's.
-fn keep(
-    fs: &dyn Fs,
-    now: u64,
-    floor: &Floor,
-    signed: &Signed,
-    kept: &Kept,
-    unpacked: impl FnOnce() -> Result<Vec<u8>, Failure>,
-) -> Result<Outcome, Failure> {
-    let published = hash_in(&signed.file)?;
-    let time = signed_time(&signed.file);
-    if time < kept.time {
-        return Err(Failure::Older);
-    }
-    // Its signature has just held.
-    floor.lift(time.unwrap_or(0));
-    let is_same = kept.hash.as_deref() == Some(published.as_str());
-    let is_kept = is_same && fs.stat(RELEASES_FILE).is_ok_and(|entry| !entry.is_folder);
-    if let Some(apps) = is_kept.then(|| kept_apps(fs)).flatten() {
-        if !kept.is_signed || time > kept.time {
-            write_signed(fs, signed)?;
-        }
-        write(fs, CHECKED_FILE, Checked { at: now, apps }.text().as_bytes())?;
-        return Ok(Outcome::Unchanged(apps));
-    }
-    let table = unpacked()?;
-    let list = Releases::parse(&String::from_utf8_lossy(&table));
-    if list.checked == 0 {
-        return Err(Published::Table.unreadable());
-    }
-    if list.checked < kept.checked(fs) {
-        return Err(Failure::Older);
-    }
-    // Only a vouched table gets here.
-    floor.lift(list.checked);
-    let apps = list.releases.len();
+/// Keeps `table` and what it changes; returns its app count.
+fn keep(fs: &dyn Fs, now: u64, table: &Table) -> Result<usize, Failure> {
+    let before = Releases::kept(fs).releases;
+    let delta = Delta::between(&before, &table.list.releases);
+    let news = News::read(fs, now).after(&delta, now, before.is_empty());
+    // News first: a lost table brings the same news again.
+    write(fs, NEWS_FILE, news.text().as_bytes())?;
     // Table first: a lost hash only means a fresh download.
-    write(fs, RELEASES_FILE, &table)?;
-    write_signed(fs, signed)?;
-    write(fs, CHECKED_FILE, Checked { at: now, apps }.text().as_bytes())?;
-    Ok(Outcome::Updated(apps))
+    write(fs, RELEASES_FILE, &table.bytes)?;
+    write(fs, HASH_FILE, &table.signed.file)?;
+    write(fs, HASH_SIGNATURE_FILE, &table.signed.signature)?;
+    write_checked(fs, now)?;
+    Ok(table.list.releases.len())
 }
 
-/// Keeps a hash file as published, with its signature.
-fn write_signed(fs: &dyn Fs, signed: &Signed) -> Result<(), Failure> {
-    write(fs, HASH_FILE, &signed.file)?;
-    write(fs, HASH_SIGNATURE_FILE, &signed.signature)
-}
-
-/// The check file's two numbers.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Checked {
-    /// Seconds since 1970.
-    at: u64,
-    apps: usize,
-}
-
-impl Checked {
-    fn text(self) -> String {
-        format!("{}\t{}\n", self.at, self.apps)
-    }
-
-    fn parse(text: &str) -> Option<Checked> {
-        let (at, apps) = text.trim().split_once('\t')?;
-        Some(Checked { at: at.parse().ok()?, apps: apps.parse().ok()? })
-    }
-
-    fn read(fs: &dyn Fs) -> Option<Checked> {
-        let bytes = read_capped(fs, CHECKED_FILE, MAX_CHECKED_BYTES as u64).ok()?;
-        Checked::parse(std::str::from_utf8(&bytes).ok()?)
-    }
-}
-
-/// Apps the kept table lists, from the check file first.
-fn kept_apps(fs: &dyn Fs) -> Option<usize> {
-    let counted = || {
-        let table = read_capped(fs, RELEASES_FILE, MAX_TABLE_BYTES as u64).ok()?;
-        Some(Releases::parse(&String::from_utf8_lossy(&table))).filter(|list| list.checked != 0)
-    };
-    Checked::read(fs).map(|checked| checked.apps).or_else(|| counted().map(|list| list.releases.len()))
-}
-
-/// The table unpacked and checked against `published`.
-fn verified(packed: &[u8], published: &str) -> Result<Vec<u8>, Failure> {
-    let unpacked = |damage| Fault { failure: failure::Failure::TableUnpackFailed, detail: Some(format!("{damage:?}")) };
-    let table = gunzip(packed, MAX_TABLE_BYTES).map_err(|damage| Failure::Unreadable(unpacked(damage)))?;
-    if !hex(&Sha256::digest(&table)).eq_ignore_ascii_case(published) {
-        return Err(Failure::Unreadable(failure::Failure::HashMismatch.into()));
-    }
-    Ok(table)
-}
-
-/// The whole published table.
-fn whole(published: &str, fetch: &mut Fetch<'_>) -> Result<Vec<u8>, Failure> {
-    verified(&fetch(&format!("{DATA_BASE}/{TABLE_NAME}"), MAX_PACKED_BYTES)?, published)
-}
-
-/// The published table patched from `kept`; None on any doubt.
-fn patched(fs: &dyn Fs, kept: Option<&str>, published: &str, fetch: &mut Fetch<'_>) -> Option<String> {
-    let kept = kept?;
-    let table = read_capped(fs, RELEASES_FILE, MAX_TABLE_BYTES as u64).ok()?;
-    let packed = fetch(&format!("{DATA_BASE}/{PATCH_DIR}/{kept}{PATCH_SUFFIX}"), MAX_PACKED_BYTES).ok()?;
-    let body = gunzip(&packed, MAX_PATCH_BYTES).ok()?;
-    patch::apply(std::str::from_utf8(&table).ok()?, std::str::from_utf8(&body).ok()?, kept, published)
-}
-
-/// The card's hash file and table, once `key` signed it.
-fn imported(fs: &dyn Fs, key: &Key) -> Result<(Signed, Vec<u8>), Failure> {
+/// The table placed on the card, once `key` signed it.
+fn imported(fs: &dyn Fs, key: &Key) -> Result<Table, Failure> {
     let read = |name: &str, most: usize| read_capped(fs, &import_path(name), most as u64);
-    let hash_file = read(HASH_NAME, MAX_HASH_BYTES).map_err(|error| Failure::Unreadable(error.into()))?;
+    let file = read(HASH_NAME, MAX_HASH_BYTES).map_err(|error| Failure::Unreadable(error.into()))?;
     let signature = match read(&signature_path(HASH_NAME), SIGNATURE_BYTES) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Err(Failure::Unsigned),
         signature => signature.map_err(|_| Failure::BadSignature)?,
     };
-    if !key.has_signed(&hash_file, &signature) {
+    if !key.has_signed(&file, &signature) {
         return Err(Failure::BadSignature);
     }
-    let published = hash_in(&hash_file)?;
-    let packed = read(TABLE_NAME, MAX_PACKED_BYTES).map_err(|error| Failure::Unreadable(error.into()))?;
-    let table = verified(&packed, &published)?;
-    if Releases::parse(&String::from_utf8_lossy(&table)).checked == 0 {
-        return Err(Published::Table.unreadable());
-    }
-    Ok((Signed { file: hash_file, signature }, table))
+    let bytes = read(TABLE_NAME, MAX_TABLE_BYTES).map_err(|error| Failure::Unreadable(error.into()))?;
+    Table::of(Signed { file, signature }, bytes)
 }
 
 /// Whether a table waits on the card.
@@ -386,17 +280,6 @@ fn hash_in(bytes: &[u8]) -> Result<String, Failure> {
     if is_sha256_hex(hash) { Ok(hash.to_ascii_lowercase()) } else { Err(Published::Hash.unreadable()) }
 }
 
-/// The kept hash file's signed time, once `key`'s signature holds.
-pub fn kept_time(fs: &dyn Fs, key: &Key) -> Option<u64> {
-    Kept::read(fs, key).time
-}
-
-/// The time a hash file's second line gives.
-fn signed_time(file: &[u8]) -> Option<u64> {
-    let line = std::str::from_utf8(file).ok()?.lines().nth(1)?;
-    line.strip_prefix(SIGNED_PREFIX)?.parse().ok()
-}
-
 /// Writes `path` through a part file; failures keep the old.
 fn write(fs: &dyn Fs, path: &str, bytes: &[u8]) -> Result<(), Failure> {
     replace(fs, path, bytes).map_err(|error| Failure::NotSaved(error.into()))
@@ -407,15 +290,24 @@ fn replace(fs: &dyn Fs, path: &str, bytes: &[u8]) -> io::Result<()> {
     card::write_whole(fs, path, bytes)
 }
 
-/// When the table was last checked; 0 without one.
+/// Keeps when the table was last known current.
+fn write_checked(fs: &dyn Fs, now: u64) -> Result<(), Failure> {
+    write(fs, CHECKED_FILE, format!("{now}\n").as_bytes())
+}
+
+/// The check file's time; a count may follow it.
+fn read_checked(fs: &dyn Fs) -> Option<u64> {
+    let bytes = read_capped(fs, CHECKED_FILE, MAX_CHECKED_BYTES as u64).ok()?;
+    std::str::from_utf8(&bytes).ok()?.split_whitespace().next()?.parse().ok()
+}
+
+/// When the table was checked; 0 without a readable one.
 pub fn last_checked(fs: &dyn Fs) -> u64 {
-    if let Some(checked) = Checked::read(fs) {
-        return checked.at;
-    }
     let Ok(mut file) = fs.open(RELEASES_FILE) else { return 0 };
-    let mut head = [0; CHECKED_LINE_BYTES];
+    let mut head = [0; HEADER_BYTES];
     let n = file.read_at(0, &mut head).unwrap_or(0);
-    Releases::checked_in(&String::from_utf8_lossy(&head[..n]))
+    let is_ours = head.get(..n).is_some_and(|head| is_table(&String::from_utf8_lossy(head)));
+    read_checked(fs).filter(|_| is_ours).unwrap_or(0)
 }
 
 #[cfg(test)]

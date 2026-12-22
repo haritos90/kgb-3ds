@@ -191,19 +191,15 @@ fn header_name(fs: &dyn Fs, path: &str) -> String {
 
 /// Plans the rename of the game at `path`, read only.
 pub fn plan(fs: &dyn Fs, path: &str) -> Result<Rename, Failure> {
-    plan_into(fs, path, Folder::Games.path(&Places::read(fs)).as_deref())
+    plan_into(fs, path, &Folder::Games.path(&Places::read(fs)))
 }
 
 /// Like `plan`; an unreadable folder's game goes to `games`.
-fn plan_into(fs: &dyn Fs, path: &str, games: Option<&str>) -> Result<Rename, Failure> {
+fn plan_into(fs: &dyn Fs, path: &str, games: &str) -> Result<Rename, Failure> {
     let failed = |error: io::Error| Failure::of_io(&error);
     let (dir, name) = (paths::parent(path), paths::name(path));
     let is_whole = |text: &str| text.chars().all(is_readable);
-    let target = match games {
-        _ if is_whole(dir) => dir,
-        Some(games) if is_whole(games) => games,
-        _ => return Err(Failure::GamePathUnwritable),
-    };
+    let target = [dir, games].into_iter().find(|folder| is_whole(folder)).ok_or(Failure::GamePathUnwritable)?;
     // No move may start or end in the undo space.
     if storage::holds_undo(path) || storage::is_undo(target) {
         return Err(Failure::UndoPrivate);

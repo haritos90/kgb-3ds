@@ -1,315 +1,238 @@
-//! Homebrew releases from Universal-DB, as kept on the card.
+//! Homebrew releases from the signed table kept on the card.
 
 pub mod check;
 pub mod fetch;
 pub mod games;
+pub mod known;
 pub mod latest;
-pub mod patch;
+pub mod news;
 pub mod response;
 pub mod schedule;
-pub mod source;
 pub mod standing;
-pub mod unpack;
 pub mod update;
+pub mod words;
 
-use std::fmt::{self, Write};
-
-use self::games::Games;
-use self::source::{How, Source};
 use crate::card::read_capped;
+use crate::paths;
 use crate::platform::Fs;
 use crate::storage::RELEASES_FILE;
+use crate::time;
 
-/// Most bytes of the list.
-pub const MAX_TABLE_BYTES: usize = 1 << 20;
-const CHECKED: &str = "checked";
-pub(crate) const HEADER: &str = "name\tversion\treleased\tids\tfiles\ttitle\tabout\thow\tplaces\tmarker\tgames\tsaves";
-/// Where the games column sits in a row.
-const GAMES_AT: usize = 10;
-/// Joins lists; FAT forbids it in names.
+/// Most bytes of the table, with room to grow.
+pub const MAX_TABLE_BYTES: usize = 1 << 18;
+/// The columns read, wherever the header puts them.
+const COLUMNS: [&str; 12] = [
+    "name",
+    "version",
+    "released",
+    "ids",
+    "files",
+    "author",
+    "categories",
+    "licence",
+    "stars",
+    "description",
+    "app",
+    "saves",
+];
+/// Joins a cell's items; FAT forbids it in names.
 const SEPARATOR: char = '|';
 const SHA256_HEX_DIGITS: usize = 64;
+/// Hex digits that name an app's details file.
+const APP_DIGITS: usize = 32;
+/// Hex digits of a whole title ID.
+const ID_DIGITS_MAX: usize = 16;
+/// `YYYY-MM-DD`, its dashes at these places.
+const DAY_BYTES: usize = 10;
+const DAY_DASHES: [usize; 2] = [4, 7];
 
 /// Whether `text` is a SHA-256 in hex, in either case.
 fn is_sha256_hex(text: &str) -> bool {
-    text.len() == SHA256_HEX_DIGITS && text.bytes().all(|byte| byte.is_ascii_hexdigit())
+    text.len() == SHA256_HEX_DIGITS && is_hex(text)
 }
 
-/// One app's newest release.
+fn is_hex(text: &str) -> bool {
+    text.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+/// A real day, written `YYYY-MM-DD`.
+fn is_day(text: &str) -> bool {
+    let is_shaped = |(at, byte): (usize, u8)| {
+        if DAY_DASHES.contains(&at) { byte == b'-' } else { byte.is_ascii_digit() }
+    };
+    text.len() == DAY_BYTES && text.bytes().enumerate().all(is_shaped) && time::parse_day(text).is_some()
+}
+
+/// Whether a game keeps progress, as the table judges it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Saves {
+    /// Only games are judged.
+    #[default]
+    Unjudged,
+    /// On the SD card.
+    Card,
+    /// Its settings alone.
+    SettingsOnly,
+    Nothing,
+    /// Judged, without a sure answer.
+    Unknown,
+}
+
+impl Saves {
+    fn parse(text: &str) -> Option<Saves> {
+        match text {
+            "" => Some(Saves::Unjudged),
+            "card" => Some(Saves::Card),
+            "settings-only" => Some(Saves::SettingsOnly),
+            "none" => Some(Saves::Nothing),
+            "unknown" => Some(Saves::Unknown),
+            _ => None,
+        }
+    }
+}
+
+/// One app's row: its newest release and the store's facts.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Release {
     pub name: String,
     /// As published, such as `v5.3.0`.
     pub version: String,
-    /// `YYYY-MM-DD`.
+    /// `YYYY-MM-DD`; empty when unknown.
     pub released: String,
     /// Unique IDs, or full title IDs above 32 bits.
     pub ids: Vec<u64>,
-    /// Names of its `.3dsx` and `.firm` files.
+    /// Card paths; `words` turns their folder words into folders.
     pub files: Vec<String>,
-    /// Shown instead of `name` when it differs; empty otherwise.
-    pub title: String,
-    /// One line about the app; empty when unknown.
-    pub about: String,
-    /// Where its installed version lives.
-    pub source: Source,
-    /// Where a launcher keeps games; empty for other apps.
-    pub games: Games,
+    pub author: String,
+    pub categories: Vec<String>,
+    pub licence: String,
+    /// GitHub stars; none when the store has none.
+    pub stars: Option<u32>,
+    /// The whole description, on one line.
+    pub description: String,
+    /// The name of the app's details file, without `.tsv`.
+    pub app: String,
+    pub saves: Saves,
 }
 
-/// The list and when it was fetched.
+/// The table's rows, and how many broke a rule.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Releases {
-    /// Seconds since 1970; 0 when never checked.
-    pub checked: u64,
     pub releases: Vec<Release>,
+    pub skipped: usize,
+}
+
+/// Where a table's header puts each of `COLUMNS`.
+struct Layout {
+    at: [usize; COLUMNS.len()],
+    width: usize,
+}
+
+impl Layout {
+    /// None when a column is missing: not this table.
+    fn of(header: &str) -> Option<Layout> {
+        let names: Vec<&str> = header.split('\t').collect();
+        let mut at = [0; COLUMNS.len()];
+        for (place, column) in at.iter_mut().zip(COLUMNS) {
+            *place = names.iter().position(|name| *name == column)?;
+        }
+        Some(Layout { at, width: names.len() })
+    }
+
+    /// The cells of `COLUMNS`; none at another width.
+    fn cells<'a>(&self, line: &'a str) -> Option<[&'a str; COLUMNS.len()]> {
+        let cells: Vec<&str> = line.split('\t').collect();
+        (cells.len() == self.width).then(|| self.at.map(|at| cells.get(at).copied().unwrap_or_default()))
+    }
+}
+
+/// Whether `text` starts with a table's header.
+fn is_table(text: &str) -> bool {
+    text.lines().next().and_then(Layout::of).is_some()
 }
 
 impl Releases {
-    /// Unreadable rows are skipped; an unknown layout reads as empty.
-    pub fn parse(text: &str) -> Releases {
+    /// The table in `text`; none without its header.
+    pub fn parse(text: &str) -> Option<Releases> {
         let mut lines = text.lines();
-        let checked = lines.next().and_then(checked_line);
-        match (checked, lines.next()) {
-            (Some(checked), Some(HEADER)) => Releases { checked, releases: lines.filter_map(Release::parse).collect() },
-            _ => Releases::default(),
-        }
+        let layout = Layout::of(lines.next()?)?;
+        let mut skipped = 0;
+        let releases = lines
+            .filter_map(|line| {
+                let release = layout.cells(line).and_then(Release::parse);
+                skipped += usize::from(release.is_none());
+                release
+            })
+            .collect();
+        Some(Releases { releases: fitted(releases), skipped })
     }
 
-    /// When `text`'s list was fetched; the first line is enough.
-    pub fn checked_in(text: &str) -> u64 {
-        text.lines().next().and_then(checked_line).unwrap_or(0)
-    }
-
-    /// The launchers' games; other rows are not parsed.
-    pub fn launchers(text: &str) -> Vec<Games> {
-        let mut lines = text.lines();
-        let is_table = lines.next().and_then(checked_line).is_some() && lines.next() == Some(HEADER);
-        let games = lines.filter_map(|line| {
-            let mut fields = line.split('\t').skip(GAMES_AT);
-            let (games, saves) = (fields.next()?, fields.next().unwrap_or_default());
-            (!games.is_empty() && fields.next().is_none()).then(|| Games::parse(games, saves))
-        });
-        if is_table { games.collect() } else { Vec::new() }
-    }
-
-    /// The list kept on the card; empty when unreadable.
-    pub fn read_kept(fs: &dyn Fs) -> String {
+    /// The table kept on the card; empty before any check.
+    pub fn kept(fs: &dyn Fs) -> Releases {
         let bytes = read_capped(fs, RELEASES_FILE, MAX_TABLE_BYTES as u64).unwrap_or_default();
-        String::from_utf8_lossy(&bytes).into_owned()
-    }
-
-    pub fn serialize(&self) -> String {
-        let rows = fmt::from_fn(|formatter| {
-            self.releases.iter().try_for_each(|release| writeln!(formatter, "{}", release.row()))
-        });
-        format!("{CHECKED}\t{}\n{HEADER}\n{rows}", self.checked)
+        Releases::parse(&String::from_utf8_lossy(&bytes)).unwrap_or_default()
     }
 }
 
 impl Release {
-    fn parse(line: &str) -> Option<Release> {
-        let mut fields = line.split('\t');
-        let [name, version, released, ids, files] = [(); 5].map(|()| fields.next());
-        let [title, about, how, places, marker, games, saves] = [(); 7].map(|()| fields.next().unwrap_or_default());
-        if fields.next().is_some() {
+    /// A row; none when a cell breaks its rule.
+    fn parse(cells: [&str; COLUMNS.len()]) -> Option<Release> {
+        let [name, version, released, ids, files, author, categories, licence, stars, description, app, saves] = cells;
+        let is_sound = !name.is_empty()
+            && (released.is_empty() || is_day(released))
+            && stars.bytes().all(|byte| byte.is_ascii_digit())
+            && app.len() == APP_DIGITS
+            && is_hex(app);
+        if !is_sound {
             return None;
         }
-        let source =
-            Source { how: How::parse(how), places: split(places).map(String::from).collect(), marker: marker.into() };
-        let games = Games::parse(games, saves);
-        let ids = split(ids?).map(|id| u64::from_str_radix(id, 16).ok()).collect::<Option<Vec<_>>>()?;
-        let files = split(files?).map(String::from).collect();
         let text = String::from;
+        let mut ids = split(ids).map(parse_id).collect::<Option<Vec<u64>>>()?;
+        ids.extend(known::title_of(name).filter(|title| !ids.contains(title)));
         Some(Release {
-            name: text(name?),
-            version: text(version?),
-            released: text(released?),
-            ids,
-            files,
-            title: text(title),
-            about: text(about),
-            source,
-            games,
+            name: text(name),
+            version: text(version),
+            released: text(released),
+            ids: fitted(ids),
+            files: split(files)
+                .map(|file| words::is_path(file).then(|| text(file)))
+                .collect::<Option<_>>()
+                .map(fitted)?,
+            author: text(author),
+            categories: fitted(split(categories).map(text).collect()),
+            licence: text(licence),
+            stars: if stars.is_empty() { None } else { Some(stars.parse().ok()?) },
+            description: text(description),
+            app: text(app),
+            saves: Saves::parse(saves)?,
         })
     }
 
-    /// The title when there is one, else the name.
-    pub fn title(&self) -> &str {
-        Some(self.title.as_str()).filter(|title| !title.is_empty()).unwrap_or(&self.name)
+    /// Names of its files in the homebrew folder.
+    pub fn homebrew_names(&self) -> impl Iterator<Item = &str> {
+        self.files.iter().filter_map(|file| words::homebrew_name(file))
     }
 
-    fn row(&self) -> impl fmt::Display + '_ {
-        let ids = listed(&self.ids, |id, formatter| write!(formatter, "{id:X}"));
-        let files = listed(&self.files, |file, formatter| write!(formatter, "{}", clean(file)));
-        let (name, version, released) = (clean(&self.name), clean(&self.version), clean(&self.released));
-        let (title, about) = (clean(&self.title), clean(&self.about));
-        let places = listed(&self.source.places, |place, formatter| write!(formatter, "{}", clean(place)));
-        let (how, marker) = (self.source.how.text(), clean(&self.source.marker));
-        let (games, saves) = (self.games.folders_field(), &self.games.saves);
-        fmt::from_fn(move |formatter| {
-            write!(
-                formatter,
-                "{name}\t{version}\t{released}\t{ids}\t{files}\t{title}\t{about}\t{how}\t{places}\t{marker}"
-            )?;
-            write!(formatter, "\t{games}\t{saves}")
-        })
+    /// Names of its files, wherever they go.
+    pub fn file_names(&self) -> impl Iterator<Item = &str> {
+        self.files.iter().map(|file| paths::name(file)).filter(|name| !name.is_empty())
     }
 }
 
-/// `items` shown by `show`, joined by `SEPARATOR`.
-fn listed<T>(items: &[T], show: impl Fn(&T, &mut fmt::Formatter<'_>) -> fmt::Result) -> impl fmt::Display {
-    fmt::from_fn(move |formatter| {
-        items.iter().enumerate().try_for_each(|(i, item)| {
-            if i > 0 {
-                formatter.write_char(SEPARATOR)?;
-            }
-            show(item, formatter)
-        })
-    })
+/// An ID as the store lists it, in hex.
+fn parse_id(text: &str) -> Option<u64> {
+    (is_hex(text) && text.len() <= ID_DIGITS_MAX).then(|| u64::from_str_radix(text, 16).ok()).flatten()
 }
 
-fn checked_line(line: &str) -> Option<u64> {
-    line.strip_prefix(CHECKED)?.strip_prefix('\t')?.parse().ok()
+/// `items` without spare room, as the table stays in memory.
+fn fitted<T>(mut items: Vec<T>) -> Vec<T> {
+    items.shrink_to_fit();
+    items
 }
 
-fn split(field: &str) -> impl Iterator<Item = &str> {
-    field.split(SEPARATOR).filter(|part| !part.is_empty())
-}
-
-/// Tabs, breaks and `|` become spaces.
-fn clean(text: &str) -> impl fmt::Display {
-    fmt::from_fn(move |formatter| {
-        let mut parts = text
-            .split(|character: char| character.is_control() || character == SEPARATOR)
-            .filter(|part| !part.is_empty());
-        parts.next().map_or(Ok(()), |first| formatter.write_str(first))?;
-        parts.try_for_each(|part| write!(formatter, " {part}"))
-    })
+fn split(cell: &str) -> impl Iterator<Item = &str> {
+    cell.split(SEPARATOR).filter(|part| !part.is_empty())
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn checkpoint() -> Release {
-        Release {
-            name: "Checkpoint".into(),
-            version: "v5.3.0".into(),
-            released: "2026-10-13".into(),
-            ids: vec![0xB_CFFF],
-            files: vec!["Checkpoint.3dsx".into()],
-            ..Release::default()
-        }
-    }
-
-    #[test]
-    fn a_list_reads_back_as_written() {
-        let ftpd = Release {
-            ids: vec![0xB_EEF5],
-            files: vec!["ftpd.3dsx".into(), "ftpd-classic.3dsx".into()],
-            ..checkpoint()
-        };
-        let none = Release { name: "Luma3DS".into(), ids: Vec::new(), files: Vec::new(), ..checkpoint() };
-        let list = Releases { checked: 1_795_700_000, releases: vec![checkpoint(), ftpd, none] };
-        assert_eq!(Releases::parse(&list.serialize()), list);
-    }
-
-    #[test]
-    fn breaks_inside_fields_are_flattened() {
-        let odd = Release { name: "Two\tWords\nHere".into(), files: vec!["a|b.3dsx".into()], ..checkpoint() };
-        let back = Releases::parse(&Releases { checked: 1, releases: vec![odd] }.serialize());
-        assert_eq!(back.releases[0].name, "Two Words Here");
-        assert_eq!(back.releases[0].files, ["a b.3dsx"]);
-    }
-
-    #[test]
-    fn damage_reads_as_little_as_possible() {
-        assert_eq!(Releases::parse(""), Releases::default());
-        assert_eq!(Releases::parse("checked\tsoon\nname"), Releases::default());
-        let text =
-            format!("checked\t5\n{HEADER}\nshort row\nCheckpoint\tv1\t2026-01-01\tZZ\t\nok\tv2\t2026-01-02\t1A\t");
-        let read = Releases::parse(&text);
-        assert_eq!(read.checked, 5);
-        assert_eq!(read.releases.len(), 1);
-        assert_eq!(read.releases[0].ids, [0x1A]);
-    }
-
-    #[test]
-    fn the_tools_table_reads_back_as_written() {
-        let text = include_str!("../../tools/fixtures/sample.tsv");
-        let list = Releases::parse(text);
-        assert_eq!(list.serialize(), text);
-        assert_eq!(list.checked, 1_795_700_000);
-        let names: Vec<&str> = list.releases.iter().map(|release| release.name.as_str()).collect();
-        assert_eq!(names, ["", "Bad month", "Checkpoint", "Multi-Pastéis \"Framework\" 😀", "Odd date", "Żappka3DS"]);
-        let about = "Fast and simple save manager. With \"quotes\" and \\ backslashes.";
-        assert_eq!(list.releases[2], Release { ids: vec![773_632], about: about.into(), ..checkpoint() });
-        let multi = &list.releases[3];
-        assert_eq!((multi.version.as_str(), multi.released.as_str()), ("v2.0 beta", "2026-09-07"));
-        assert_eq!(
-            (multi.ids.as_slice(), multi.files.as_slice()),
-            (&[18_331, u64::from(u32::MAX)][..], &["Multi-Pastéis.3DSX".to_string()][..])
-        );
-    }
-
-    #[test]
-    fn the_title_and_line_about_the_app_read_back() {
-        let luma = Release { title: "Luma3DS CFW".into(), about: "Custom firmware".into(), ..checkpoint() };
-        let list = Releases { checked: 1, releases: vec![luma.clone(), checkpoint()] };
-        assert!(list.serialize().contains("\tLuma3DS CFW\tCustom firmware\t\t\t\t\t\n"));
-        assert_eq!(Releases::parse(&list.serialize()), list);
-        assert_eq!((luma.title(), checkpoint().title()), ("Luma3DS CFW", "Checkpoint"));
-    }
-
-    #[test]
-    fn where_the_version_lives_reads_back() {
-        let source = Source {
-            how: How::Firm,
-            places: vec!["/luma/payloads/*.firm".into(), "/boot.firm".into()],
-            marker: "GodMode9 v".into(),
-        };
-        let gm9 = Release { name: "GodMode9".into(), source, ..checkpoint() };
-        let list = Releases { checked: 1, releases: vec![gm9.clone(), checkpoint()] };
-        assert!(list.serialize().contains("\tfirm\t/luma/payloads/*.firm|/boot.firm\tGodMode9 v\t\t\n"));
-        assert_eq!(Releases::parse(&list.serialize()), list);
-        assert_eq!(Releases::parse(&list.serialize()).releases[1].source, Source::default());
-    }
-
-    #[test]
-    fn a_row_with_too_many_columns_is_skipped() {
-        let text = format!("checked\t9\n{HEADER}\na\tv1{}\textra\nb\tv1{}\n", "\t".repeat(10), "\t".repeat(10));
-        let names: Vec<_> = Releases::parse(&text).releases.into_iter().map(|release| release.name).collect();
-        assert_eq!(names, ["b"]);
-    }
-
-    #[test]
-    fn a_launchers_games_read_back_and_alone() {
-        let games = Games::parse("gba:/gba:/3ds/open_agb_firm/lastdir.txt", "/saves:/config.ini:[general]on:true");
-        let agb = Release { name: "open_agb_firm".into(), games: games.clone(), ..checkpoint() };
-        let list = Releases { checked: 1, releases: vec![checkpoint(), agb] };
-        let text = list.serialize();
-        assert!(text.contains("\tgba:/gba:/3ds/open_agb_firm/lastdir.txt\t/saves:/config.ini:[general]on:true\n"));
-        assert_eq!(Releases::parse(&text), list);
-        assert_eq!(Releases::launchers(&text), [games]);
-        assert!(Releases::launchers(&text.replace(HEADER, "name")).is_empty());
-    }
-
-    #[test]
-    fn a_full_title_id_reads_back_as_written() {
-        let twilight = Release { name: "TWiLight Menu++".into(), ids: vec![0x0004_8004_5352_4C41], ..checkpoint() };
-        let list = Releases { checked: 1, releases: vec![twilight] };
-        assert!(list.serialize().contains("\t4800453524C41\t"));
-        assert_eq!(Releases::parse(&list.serialize()), list);
-    }
-
-    #[test]
-    fn the_first_line_gives_the_time() {
-        let list = Releases { checked: 1_795_700_000, releases: vec![checkpoint()] };
-        assert_eq!(Releases::checked_in(&list.serialize()), 1_795_700_000);
-        assert_eq!(Releases::checked_in("checked\t12\nname"), 12);
-        assert_eq!(Releases::checked_in("checked\t12"), 12);
-        assert_eq!(Releases::checked_in("checked\tsoon\n"), 0);
-        assert_eq!(Releases::checked_in(""), 0);
-    }
-}
+pub(crate) mod tests;

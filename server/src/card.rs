@@ -41,6 +41,8 @@ pub(crate) use app_path;
 pub mod dirs {
     /// Where the Homebrew Launcher looks.
     pub const HOMEBREW: &str = "/3ds";
+    /// Where Luma3DS looks for FIRMs to start.
+    pub const PAYLOADS: &str = "/luma/payloads";
     /// Settings, logs and the install queue.
     pub const APP: &str = app_path!();
     /// Spooled packages wait here.

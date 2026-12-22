@@ -3,7 +3,6 @@ use std::path::PathBuf;
 use super::search::tests::firm;
 use super::*;
 use crate::config::Settings;
-use crate::homebrew::source::Source;
 use crate::host::HostFs;
 use crate::state::{Kind, Reach, State};
 use crate::time;
@@ -19,18 +18,12 @@ fn release(name: &str, version: &str, files: &[&str]) -> Release {
     }
 }
 
-fn placed(release: Release, how: How, places: &[&str], marker: &str) -> Release {
-    let places = places.iter().map(ToString::to_string).collect();
-    Release { source: Source { how, places, marker: marker.into() }, ..release }
-}
-
 /// The three rows the table carries for FIRMs.
 fn list() -> Vec<Release> {
-    let payloads = ["/luma/payloads/*.firm"];
     vec![
-        placed(release("GodMode9", "v2.2.3", &["GodMode9.firm"]), How::Firm, &payloads, "GodMode9 v"),
-        placed(release("Luma3DS", "v13.5", &["boot.firm"]), How::Luma, &["/boot.firm"], ""),
-        placed(release("open_agb_firm", "beta_2024-12-24", &["open_agb_firm.firm"]), How::Firm, &payloads, ""),
+        release("GodMode9", "v2.2.3", &["%FIRM%/GodMode9.firm"]),
+        release("Luma3DS", "v13.5", &["/boot.firm"]),
+        release("open_agb_firm", "beta_2024-12-24", &["%FIRM%/open_agb_firm.firm"]),
     ]
 }
 
@@ -53,6 +46,13 @@ fn luma_unpacks_its_version_and_commit() {
     assert_eq!((found.version.to_string(), found.commit_text()), ("13.5.1".to_string(), Some("0012ab34".to_string())));
     assert_eq!(Luma::decode(0xFFFF_FFFF, None).version.to_string(), "255.255.255");
     assert_eq!(Luma::decode(0, None).commit_text(), None);
+}
+
+#[test]
+fn open_agb_firm_is_known_by_its_file_bound_to_a_button_or_not() {
+    let is_agb = |path: &str| is_agb_firm(&file(path, "", ""));
+    assert!(is_agb("/luma/payloads/open_agb_firm.firm") && is_agb("/luma/payloads/x_Open_AGB_Firm.FIRM"));
+    assert!(!is_agb("/luma/payloads/GodMode9.firm") && !is_agb_firm(&luma(13, 5, 0)));
 }
 
 #[test]
@@ -126,7 +126,7 @@ fn scanned(fs: &HostFs, luma: Option<Luma>, known: &[Firm]) -> (Vec<Firm>, (u64,
     let state = State::new(Settings::default());
     let job = state.begin(Kind::TitleScan.into(), 0, Reach::Anywhere);
     let transfer = &job.transfer;
-    let mut found = scan(fs, luma, &list(), known, transfer);
+    let mut found = scan(fs, luma, known, transfer);
     found.sort_by(|left, right| left.file().map(|file| &file.path).cmp(&right.file().map(|file| &file.path)));
     (found, (transfer.done(), transfer.total(), transfer.found()))
 }
@@ -156,7 +156,7 @@ fn boot_without_a_known_build_is_left_out() {
     let stopped = state.begin(Kind::TitleScan.into(), 0, Reach::Anywhere);
     stopped.transfer.cancel();
     let luma = Luma { name: "Luma3DS".into(), ..Luma::default() };
-    assert_eq!(scan(&fs, Some(luma.clone()), &list(), &[], &stopped.transfer), [Firm::Luma(luma)]);
+    assert_eq!(scan(&fs, Some(luma.clone()), &[], &stopped.transfer), [Firm::Luma(luma)]);
     assert_eq!(stopped.transfer.done(), 0);
     std::fs::write(root.join("boot.firm"), firm(&[b"Luma3DS"])).unwrap();
     std::fs::remove_dir_all(root.join("luma")).unwrap();
@@ -225,7 +225,7 @@ fn luma_before_version_eleven_never_reads_config_ini() {
         ..Luma::default()
     };
     let job = state.begin(Kind::TitleScan.into(), 0, Reach::Anywhere);
-    let Firm::Luma(found) = scan(&fs, Some(old), &list(), &[], &job.transfer).remove(0) else {
+    let Firm::Luma(found) = scan(&fs, Some(old), &[], &job.transfer).remove(0) else {
         panic!("Luma3DS comes first");
     };
     assert_eq!(found.game_patching.refusal(), Some(patching::Refusal::LocationUnknown));

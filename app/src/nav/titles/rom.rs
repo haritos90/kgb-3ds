@@ -1,8 +1,7 @@
 //! Game files: rows, cards and properties.
 
-use server::ds::twilight::Launcher;
+use server::ds::twilight;
 use server::firm;
-use server::homebrew::games::Holds;
 use server::retroarch::System;
 use server::roms::{Rom, RomKind};
 use server::titles::title_type::TitleType;
@@ -59,36 +58,22 @@ pub(super) fn rom_row(rom: &Rom, look: &Look) -> TitleRow {
     }
 }
 
-impl State {
-    /// Whether a launcher of `holds` folders is on the card.
-    fn has_launcher(&self, holds: Holds) -> bool {
-        let releases = &self.cached.releases.releases;
-        let keeps = |at: Option<usize>| {
-            let release = at.and_then(|at| releases.get(at));
-            release.is_some_and(|release| release.games.folders.iter().any(|folder| folder.holds == holds))
-        };
-        let firms = self.cached.firms.iter().map(|found| firm::release_of(releases, found));
-        let files = self
-            .cached
-            .sourced
-            .iter()
-            .map(|found| releases.iter().position(|release| release.ids.contains(&found.title)));
-        firms.chain(files).any(keeps)
-    }
+/// Whether Launch would find TWiLight Menu++ installed.
+fn has_ds_launcher(frame: &Frame) -> bool {
+    frame.app.plat.with_listed(|titles| twilight::installed(titles).is_some())
+}
 
-    /// Whether Launch would find TWiLight Menu++ installed.
-    fn has_ds_launcher(&self, frame: &Frame) -> bool {
-        let launcher = Launcher::find(&self.cached.releases.releases);
-        launcher.is_some_and(|launcher| frame.app.plat.with_listed(|titles| launcher.installed(titles).is_some()))
+impl State {
+    /// Whether open_agb_firm is on the card.
+    fn has_agb_firm(&self) -> bool {
+        self.cached.firms.iter().any(firm::is_agb_firm)
     }
 
     /// `rom`'s launcher or core when installed, else its HOME icon's.
     fn rom_via(&self, frame: &Frame, rom: &Rom, icons: &[String]) -> CellValue {
         match rom.kind {
-            RomKind::Gba => {
-                self.has_launcher(Holds::GbaGames).then_some(Label::ViaOpenAgbFirm).map_or_else(card::dash, card::said)
-            }
-            RomKind::Ds if self.has_ds_launcher(frame) => card::said(Label::ViaTwlMenu),
+            RomKind::Gba => self.has_agb_firm().then_some(Label::ViaOpenAgbFirm).map_or_else(card::dash, card::said),
+            RomKind::Ds if has_ds_launcher(frame) => card::said(Label::ViaTwlMenu),
             RomKind::Ds => (!icons.is_empty()).then_some(Label::ViaNdsBootstrap).map_or_else(card::dash, card::said),
             RomKind::Retro(system) => frame
                 .app

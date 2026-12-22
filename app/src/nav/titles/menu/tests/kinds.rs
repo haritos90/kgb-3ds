@@ -9,7 +9,6 @@ use server::firm::{Firm, FirmFile, Luma};
 use server::platform::{Media, Title};
 use server::retroarch::System;
 use server::roms::{Rom, RomKind};
-use server::signature::Key as ReleaseKey;
 use server::titles::Family;
 use server::titles::homebrew::HomebrewFile;
 use server::titles::rows::{News, Row as Listed};
@@ -45,7 +44,7 @@ fn opened(listed: Listed) -> Bench {
     let mut fake = Fake::new();
     fake.host.own = Some((OWN, Media::Sd));
     let name = format!("menu-kinds-{}", CARDS.fetch_add(1, Ordering::Relaxed));
-    let mut bench = Bench::on_console(&name, &answered(), fake, ReleaseKey([0; 32]));
+    let mut bench = Bench::on_console(&name, &answered(), fake);
     bench.nav.titles.shown = vec![listed];
     bench.nav.titles.title = RowCursor::default();
     let turn = bench.app.plat.titles_turn();

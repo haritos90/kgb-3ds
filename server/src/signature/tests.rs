@@ -34,6 +34,14 @@ fn the_release_key_is_the_published_one() {
 }
 
 #[test]
+fn the_table_has_a_key_of_its_own() {
+    assert_eq!(hex(&TABLE_KEY.0), "8D380C04E64F53FE48B861E198F74A7445C5E32A07D182363134448D46711517");
+    assert_eq!(KEYS, Keys { release: RELEASE_KEY, table: TABLE_KEY });
+    assert!(!TABLE_KEY.has_signed(SIGNED, &bytes(SIGNATURE)));
+    assert!(!TABLE_KEY.has_signed(SIGNED, &stand_in_signature(SIGNED)));
+}
+
+#[test]
 fn a_release_signature_holds() {
     assert!(RELEASE_KEY.has_signed(SIGNED, &bytes(SIGNATURE)));
 }

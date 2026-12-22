@@ -4,9 +4,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use server::ds::twilight::rename;
-use server::ds::twilight::{self, Handover, Launcher};
+use server::ds::twilight::{self, Handover};
 use server::failure::{Failure, Fault};
-use server::homebrew::Releases;
 use server::loader::{self, Target, Unfit};
 use server::paths;
 use server::platform::{Fs, Power, Title};
@@ -24,8 +23,7 @@ use crate::platform::Platform;
 /// Launch prompt work dispatched onto a background lane.
 pub enum Prep {
     Homebrew { path: String, name: String, icon: Option<Icon> },
-    DsGame { path: String, name: String, icon: Option<Icon>, launcher: Option<Launcher> },
-    DsFile { path: String },
+    DsGame { path: String, name: String, icon: Option<Icon> },
     RetroGame { path: String, name: String, icon: Option<Icon> },
 }
 
@@ -41,8 +39,8 @@ pub enum Outcome {
 pub struct Launching(Lane<Outcome>);
 
 /// What a DS game launch writes, or why it cannot.
-fn handover(sd: &dyn Fs, plat: &dyn Platform, path: &str, launcher: Option<&Launcher>) -> Result<Handover, Failure> {
-    let prepare = |titles: Option<&[Title]>| twilight::prepare(sd, launcher, titles, path);
+fn handover(sd: &dyn Fs, plat: &dyn Platform, path: &str) -> Result<Handover, Failure> {
+    let prepare = |titles: Option<&[Title]>| twilight::prepare(sd, titles, path);
     plat.with_titles_now(|titles| prepare(Some(titles))).unwrap_or_else(|| prepare(None))
 }
 
@@ -74,18 +72,10 @@ fn prepare_homebrew(
 }
 
 /// Asks to rename, launch, or says why not, off-thread.
-fn ds_ask(
-    sd: &dyn Fs,
-    plat: &dyn Platform,
-    state: &SharedState,
-    path: &str,
-    name: String,
-    icon: Option<Icon>,
-    launcher: Option<Launcher>,
-) -> Ask {
-    let start = match handover(sd, plat, path, launcher.as_ref()) {
-        Ok(_) => Ok(Start::DsGame { path: path.to_string(), launcher }),
-        Err(Failure::GamePathUnwritable) => rename::plan(sd, path).map(|rename| Start::Rename { rename, launcher }),
+fn ds_ask(sd: &dyn Fs, plat: &dyn Platform, state: &SharedState, path: &str, name: String, icon: Option<Icon>) -> Ask {
+    let start = match handover(sd, plat, path) {
+        Ok(_) => Ok(Start::DsGame { path: path.to_string() }),
+        Err(Failure::GamePathUnwritable) => rename::plan(sd, path).map(|rename| Start::Rename { rename }),
         Err(failure) => Err(failure),
     };
     match start {
@@ -95,15 +85,9 @@ fn ds_ask(
 }
 
 /// Writes TWiLight Menu++'s keys and requests power off-thread.
-fn prepare_ds_start(
-    sd: &dyn Fs,
-    plat: &dyn Platform,
-    state: &SharedState,
-    path: &str,
-    launcher: Option<&Launcher>,
-) -> Outcome {
+fn prepare_ds_start(sd: &dyn Fs, plat: &dyn Platform, state: &SharedState, path: &str) -> Outcome {
     // The file may have changed while the question was open.
-    match handover(sd, plat, path, launcher) {
+    match handover(sd, plat, path) {
         Ok(handover) => match handover.write(sd) {
             Ok(()) => match plat.power(handover.power) {
                 Ok(()) => state.log(Note::homebrew_launched(path)),
@@ -160,11 +144,11 @@ fn prepare_homebrew_start(
 
 /// Renames a DS game and its side files off-thread.
 fn apply_rename(sd: &dyn Fs, plat: &dyn Platform, state: &SharedState, launch: Launch) -> Outcome {
-    let Start::Rename { rename, launcher } = launch.start else { return Outcome::Nothing };
+    let Start::Rename { rename } = launch.start else { return Outcome::Nothing };
     // The card may have changed while the question was open.
     let (from, _) = rename.game();
-    let fresh = ds_ask(sd, plat, state, from, launch.name.clone(), launch.icon.clone(), launcher.clone());
-    if !matches!(&fresh, Ask::Launch(Launch { start: Start::Rename { rename: now, .. }, .. }) if *now == rename) {
+    let fresh = ds_ask(sd, plat, state, from, launch.name.clone(), launch.icon.clone());
+    if !matches!(&fresh, Ask::Launch(Launch { start: Start::Rename { rename: now }, .. }) if *now == rename) {
         return Outcome::Renamed { ask: Some(fresh), moves: Vec::new(), failed: None };
     }
     if let Err(stuck) = rename.apply(sd) {
@@ -174,7 +158,7 @@ fn apply_rename(sd: &dyn Fs, plat: &dyn Platform, state: &SharedState, launch: L
     let (from, to) = rename.game();
     // Files names the game by its file; keep that.
     let name = if launch.name == paths::name(from) { paths::name(to).to_string() } else { launch.name };
-    let ask = ds_ask(sd, plat, state, to, name, launch.icon, launcher);
+    let ask = ds_ask(sd, plat, state, to, name, launch.icon);
     Outcome::Renamed { ask: Some(ask), moves: rename.moves, failed: None }
 }
 
@@ -182,12 +166,7 @@ impl Prep {
     fn run(self, sd: &dyn Fs, plat: &dyn Platform, state: &SharedState) -> Outcome {
         let ask = match self {
             Prep::Homebrew { path, name, icon } => prepare_homebrew(sd, plat, state, &path, name, icon),
-            Prep::DsGame { path, name, icon, launcher } => ds_ask(sd, plat, state, &path, name, icon, launcher),
-            Prep::DsFile { path } => {
-                let table = Releases::parse(&Releases::read_kept(sd));
-                let name = paths::name(&path).to_string();
-                ds_ask(sd, plat, state, &path, name, None, Launcher::find(&table.releases))
-            }
+            Prep::DsGame { path, name, icon } => ds_ask(sd, plat, state, &path, name, icon),
             Prep::RetroGame { path, name, icon } => retro::prepare_game(sd, plat, state, &path, name, icon),
         };
         Outcome::Ask(ask)
@@ -226,9 +205,7 @@ impl Launching {
             Start::Homebrew { path, target, jump } => {
                 prepare_homebrew_start(sd.as_ref(), plat.as_ref(), &state, &path, &target, jump)
             }
-            Start::DsGame { path, launcher } => {
-                prepare_ds_start(sd.as_ref(), plat.as_ref(), &state, &path, launcher.as_ref())
-            }
+            Start::DsGame { path } => prepare_ds_start(sd.as_ref(), plat.as_ref(), &state, &path),
             Start::Rename { .. } => apply_rename(sd.as_ref(), plat.as_ref(), &state, launch),
             Start::Core { path, .. } => {
                 retro::start(sd.as_ref(), plat.as_ref(), &state, &jumps, plays.as_deref(), &path)

@@ -2,13 +2,10 @@
 
 use server::firm::Luma;
 use server::firm::patching::{CONFIG_PATH, GamePatching};
-use server::homebrew::source::{How, Source};
-use server::homebrew::{Release, Releases};
+use server::homebrew::known::LUMA;
 use server::lock::LockExt;
 use server::platform::Power;
-use server::signature::Key as ReleaseKey;
 use server::state::{Job, Kind, Reach, Subject};
-use server::storage::RELEASES_FILE;
 use server::version::Version;
 use ui::model::{Bottom, FactRow, Focus, Key, MenuRow, Opens, Switch, Tab, Top, Touch};
 
@@ -27,22 +24,14 @@ const ROW: usize = 1;
 const LABEL: &str = "Game patching";
 const KEY: &str = "enable_game_patching";
 
-/// The table's Luma3DS row, which names the running one.
-fn table() -> String {
-    let source = Source { how: How::Luma, places: vec!["/boot.firm".into()], marker: String::new() };
-    let release = Release { name: "Luma3DS".into(), source, ..Release::default() };
-    Releases { checked: 1, releases: vec![release] }.serialize()
-}
-
 /// Titles on the running Luma3DS, the card holding `config`.
 fn on_luma(name: &str, uses_sd: Option<bool>, config: Option<&[u8]>) -> Bench {
     let version = Version { major: 13, minor: 5, micro: 0 };
-    let luma = Luma { version, commit: Some(0x1a2b_3c4d), uses_sd, ..Luma::default() };
+    let luma = Luma { version, commit: Some(0x1a2b_3c4d), uses_sd, name: LUMA.into(), ..Luma::default() };
     let fake = Fake::new();
     fake.loader.locked().luma = Some(luma);
-    let mut bench = Bench::on_console(name, &answered(), fake, ReleaseKey([0; 32]));
+    let mut bench = Bench::on_console(name, &answered(), fake);
     bench.app.sd.mkdirs("/luma").unwrap();
-    bench.app.sd.write_all(RELEASES_FILE, table().as_bytes()).unwrap();
     if let Some(bytes) = config {
         bench.app.sd.write_all(CONFIG_PATH, bytes).unwrap();
     }
@@ -51,7 +40,7 @@ fn on_luma(name: &str, uses_sd: Option<bool>, config: Option<&[u8]>) -> Bench {
     bench.tap(Touch::Filter(HOMEBREW_CHIP));
     // One frame reads the card, the next takes it.
     bench.screens();
-    pick(&mut bench, "Luma3DS");
+    pick(&mut bench, LUMA);
     bench
 }
 

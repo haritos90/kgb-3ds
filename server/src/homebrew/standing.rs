@@ -1,4 +1,4 @@
-//! What the release table says of an app or file.
+//! What the homebrew table says of an app or file.
 
 use super::Release;
 use crate::time;
@@ -19,10 +19,16 @@ pub fn is_same_text(before: &str, after: &str) -> bool {
     before.chars().flat_map(char::to_lowercase).eq(after.chars().flat_map(char::to_lowercase))
 }
 
-/// The release listing the app; DSiWare by full ID.
+/// Whether `release` lists the title; DSiWare by full ID.
+pub fn lists_title(release: &Release, title: u64) -> bool {
+    // Universal-DB may list every bit above the variation.
+    let listed = [u64::from(unique_id(title)), u64::from(title_id::low(title) >> UNIQUE_SHIFT)];
+    release.ids.iter().any(|id| *id == title || (!title_id::is_dsiware(title) && listed.contains(id)))
+}
+
+/// The first release listing the title.
 pub fn release_of_app(releases: &[Release], title: u64) -> Option<usize> {
-    let unique = (!title_id::is_dsiware(title)).then(|| u64::from(unique_id(title)));
-    releases.iter().position(|release| release.ids.iter().any(|&id| Some(id) == unique || id == title))
+    releases.iter().position(|release| lists_title(release, title))
 }
 
 /// An app or file: its name and release.

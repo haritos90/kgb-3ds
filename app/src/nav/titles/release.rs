@@ -78,13 +78,13 @@ pub(super) fn latest(release: &Release) -> Option<String> {
 
 /// The release's line about the app, when it has one.
 pub(super) fn about(release: Option<&Release>) -> Vec<Pair> {
-    let line = release.map(|release| release.about.as_str()).filter(|about| !about.is_empty());
+    let line = release.map(|release| release.description.as_str()).filter(|line| !line.is_empty());
     line.map(|about| fact(Label::FactAbout, about)).into_iter().collect()
 }
 
-/// The release's title, else `name`.
+/// The release's name, else `name`.
 pub(super) fn display<'a>(release: Option<&'a Release>, name: &'a str) -> &'a str {
-    release.map_or(name, Release::title)
+    release.map_or(name, |release| &release.name)
 }
 
 impl State {

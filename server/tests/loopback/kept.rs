@@ -16,12 +16,13 @@ const BOUNDED_ASIDE: &str = "/3ds/kgb/.~F247846B0AB6C196467CD7E8E41027C7.kgb-old
 /// What only the settings file holds.
 const PINS: &str = "app_password=kmtprvxehwqabzcn\nnand_pin=246810\n";
 /// Each file the app trusts at start, with its bytes.
-const KEPT: [(&str, &[u8]); 5] = [
+const KEPT: [(&str, &[u8]); 6] = [
     ("3ds/kgb/settings.ini", PINS.as_bytes()),
     ("3ds/kgb/resume", b"0\n0.25.0\n"),
     ("3ds/kgb/net-v1", b"ok"),
-    ("3ds/kgb/homebrew.tsv", b"checked\t1\n"),
+    ("3ds/kgb/homebrew.tsv", b"name\tversion\n"),
     ("3ds/kgb/homebrew.sha256", b"00\n"),
+    ("3ds/kgb/homebrew-news.tsv", b"name\tseen\tmark\n"),
 ];
 
 /// A server over the app's files and a decoy folder.

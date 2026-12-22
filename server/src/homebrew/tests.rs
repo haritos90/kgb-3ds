@@ -1,0 +1,187 @@
+use super::*;
+
+pub(crate) const HEADER: &str =
+    "name\tversion\treleased\tids\tfiles\tauthor\tcategories\tlicence\tstars\tdescription\tapp\tsaves";
+/// Names a details file, as every row must.
+pub(crate) const APP: &str = "0123456789abcdef0123456789ABCDEF";
+
+/// A table as published, from its rows.
+pub(crate) fn published(releases: &[Release]) -> String {
+    let rows = releases.iter().map(|release| {
+        let ids: Vec<String> = release.ids.iter().map(|id| format!("{id:X}")).collect();
+        let stars = release.stars.map_or_default(|stars| stars.to_string());
+        let saves = match release.saves {
+            Saves::Unjudged => "",
+            Saves::Card => "card",
+            Saves::SettingsOnly => "settings-only",
+            Saves::Nothing => "none",
+            Saves::Unknown => "unknown",
+        };
+        let cells = [
+            &release.name,
+            &release.version,
+            &release.released,
+            &ids.join("|"),
+            &release.files.join("|"),
+            &release.author,
+            &release.categories.join("|"),
+            &release.licence,
+            &stars,
+            &release.description,
+            &release.app,
+            saves,
+        ];
+        cells.join("\t") + "\n"
+    });
+    format!("{HEADER}\n{}", rows.collect::<String>())
+}
+
+/// A made-up app, `name` its file's name too.
+pub(crate) fn app(name: &str, version: &str, released: &str) -> Release {
+    Release {
+        name: name.into(),
+        version: version.into(),
+        released: released.into(),
+        files: vec![format!("%3DSX%/{name}.3dsx")],
+        app: APP.into(),
+        ..Release::default()
+    }
+}
+
+/// Twelve cells, `cells` replacing the first ones.
+fn row(cells: &[&str]) -> String {
+    let fill = [
+        "Sample",
+        "v1.0.0",
+        "2026-05-01",
+        "1A2B3",
+        "%3DSX%/Sample.3dsx",
+        "Pat",
+        "app",
+        "mit",
+        "4",
+        "A test.",
+        APP,
+        "card",
+    ];
+    let mut row: Vec<&str> = fill.to_vec();
+    row[..cells.len()].copy_from_slice(cells);
+    row.join("\t")
+}
+
+fn parsed(rows: &[String]) -> Releases {
+    Releases::parse(&format!("{HEADER}\n{}\n", rows.join("\n"))).unwrap()
+}
+
+fn names(list: &Releases) -> Vec<&str> {
+    list.releases.iter().map(|release| release.name.as_str()).collect()
+}
+
+fn sample() -> Release {
+    Release {
+        name: "Sample".into(),
+        version: "v1.0.0".into(),
+        released: "2026-05-01".into(),
+        ids: vec![0x1_A2B3],
+        files: vec!["%3DSX%/Sample.3dsx".into()],
+        author: "Pat".into(),
+        categories: vec!["app".into()],
+        licence: "mit".into(),
+        stars: Some(4),
+        description: "A test.".into(),
+        app: APP.into(),
+        saves: Saves::Card,
+    }
+}
+
+#[test]
+fn every_cell_is_read() {
+    assert_eq!(parsed(&[row(&[])]), Releases { releases: vec![sample()], skipped: 0 });
+    let blank = parsed(&[row(&["Blank", "", "", "", "", "", "", "", "", "", APP, ""])]);
+    assert_eq!(blank.releases, [Release { name: "Blank".into(), app: APP.into(), ..Release::default() }]);
+    let many = parsed(&[row(&["Many", "v2", "", "BEEF5|88B962", "/a.3dsx|%NDS%/b.nds||", "", "app|game"])]);
+    let release = &many.releases[0];
+    assert_eq!((release.ids.as_slice(), release.files.len()), (&[0xB_EEF5, 0x88_B962][..], 2));
+    assert_eq!(release.categories, ["app", "game"]);
+    assert_eq!(release.file_names().collect::<Vec<_>>(), ["a.3dsx", "b.nds"]);
+    assert_eq!(release.homebrew_names().count(), 0);
+}
+
+#[test]
+fn a_written_table_reads_back() {
+    let judged = [Saves::SettingsOnly, Saves::Nothing, Saves::Unknown, Saves::Unjudged];
+    let mut rows = vec![sample()];
+    rows.extend(judged.map(|saves| Release { saves, ..app("Paddle", "v2", "") }));
+    assert_eq!(Releases::parse(&published(&rows)), Some(Releases { releases: rows, skipped: 0 }));
+}
+
+#[test]
+fn rows_that_break_a_rule_are_skipped_and_counted() {
+    let short = row(&[]).rsplit_once('\t').unwrap().0.to_string();
+    let long = format!("{}\textra", row(&[]));
+    let broken = [
+        short,
+        long,
+        String::new(),
+        row(&[""]),
+        row(&["Day", "v1", "2026-13-01"]),
+        row(&["Day", "v1", "2026-2-01"]),
+        row(&["Day", "v1", "01-05-2026"]),
+        row(&["Ids", "v1", "", "XYZ"]),
+        row(&["Ids", "v1", "", "+1A"]),
+        row(&["Ids", "v1", "", "00040000000BEEF50"]),
+        row(&["Files", "v1", "", "", "Sample.3dsx"]),
+        row(&["Stars", "v1", "", "", "", "", "", "", "12a"]),
+        row(&["Stars", "v1", "", "", "", "", "", "", "99999999999"]),
+        row(&["App", "v1", "", "", "", "", "", "", "", "", "0123"]),
+        row(&["App", "v1", "", "", "", "", "", "", "", "", "0123456789abcdef0123456789abcdeg"]),
+        row(&["Saves", "v1", "", "", "", "", "", "", "", "", APP, "maybe"]),
+    ];
+    let mut rows = broken.to_vec();
+    rows.insert(4, row(&["Kept"]));
+    let list = parsed(&rows);
+    assert_eq!((names(&list), list.skipped), (vec!["Kept"], broken.len()));
+}
+
+#[test]
+fn a_table_needs_all_its_columns() {
+    assert_eq!(Releases::parse(""), None);
+    assert_eq!(Releases::parse(HEADER), Some(Releases::default()));
+    assert_eq!(Releases::parse(&format!("{HEADER}\n")), Some(Releases::default()));
+    for column in COLUMNS {
+        let renamed: Vec<&str> = HEADER.split('\t').map(|name| if name == column { "other" } else { name }).collect();
+        assert_eq!(Releases::parse(&format!("{}\n{}\n", renamed.join("\t"), row(&[]))), None, "{column}");
+    }
+    let former = "checked\t1\nname\tversion\treleased\tids\tfiles\ttitle\tabout\thow\tplaces\tmarker\tgames\tsaves\n";
+    assert_eq!(Releases::parse(former), None);
+}
+
+#[test]
+fn a_thirteenth_column_is_ignored() {
+    let text = format!("{HEADER}\tmirror\n{}\thttps://example.com/a\n{}\n", row(&["Wide"]), row(&["Narrow"]));
+    let list = Releases::parse(&text).unwrap();
+    assert_eq!((names(&list), list.skipped), (vec!["Wide"], 1));
+    assert_eq!(list.releases[0], Release { name: "Wide".into(), ..sample() });
+}
+
+#[test]
+fn columns_are_found_by_name_in_any_order() {
+    let turned = |line: &str| {
+        let mut cells: Vec<&str> = line.split('\t').collect();
+        cells.reverse();
+        cells.insert(3, "between");
+        cells.join("\t")
+    };
+    let list = Releases::parse(&format!("{}\n{}\n", turned(HEADER), turned(&row(&[])))).unwrap();
+    assert_eq!(list, Releases { releases: vec![sample()], skipped: 0 });
+}
+
+#[test]
+fn twilight_menu_gains_the_title_its_row_lacks() {
+    let row_of = |name: &str, id: &str| parsed(&[row(&[name, "v27", "", id])]).releases.remove(0).ids;
+    let title = known::TWILIGHT_TITLE;
+    assert_eq!(row_of("TWiLight Menu++", ""), [title]);
+    assert_eq!(row_of("twilight menu++", "1A2B3"), [0x1_A2B3, title]);
+    assert_eq!(row_of("TWiLight Menu++", "0004800453524C41"), [title]);
+    assert_eq!(row_of("Sample", ""), [0_u64; 0]);
+}

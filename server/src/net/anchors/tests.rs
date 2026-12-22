@@ -39,10 +39,10 @@ fn the_carried_list_holds_the_subjects_nss_limits_in_its_own_code() {
 }
 
 #[test]
-fn fetches_check_at_the_floor_never_before_the_apps_date() {
+fn fetches_check_at_the_apps_date() {
     let anchors = carried();
     assert_eq!((anchors.roots.len(), anchors.limited.len()), (roots().len(), limited().len()));
-    assert!(anchors.floor >= floor::built() && floor::built() >= LISTED);
+    assert!(anchors.floor == floor::built() && floor::built() >= LISTED);
 }
 
 #[test]

@@ -4,18 +4,11 @@ use super::*;
 use crate::config::Settings;
 use crate::host::HostFs;
 use crate::retroarch::system::{System, holds_game};
-use crate::roms::places::tests::table;
 use crate::state::Kind as JobKind;
-use crate::storage::RELEASES_FILE;
 
 mod cut;
 mod texts;
 mod uninstall;
-
-/// The kept table, as a card file.
-fn kept() -> (&'static str, Vec<u8>) {
-    (&RELEASES_FILE[1..], table().into_bytes())
-}
 
 /// A DS header with a banner naming `name`.
 fn nds(title: &str, code: &str, name: &str, unit: u8) -> Vec<u8> {
@@ -78,7 +71,6 @@ fn launchers_card_files() -> Vec<(&'static str, Vec<u8>)> {
         ("gba/Emerald.gba", gba("GREEN GEM 01", "BPEE")),
         ("gba/Emerald.sav", vec![0; 128]),
         ("gba/Homebrew.gba", gba("", "")),
-        kept(),
     ]
 }
 
@@ -142,7 +134,6 @@ fn saves_follow_open_agb_firms_setting() {
         ("gba/RPG/Amber Coast.gba", gba("Golden_Sun_A", "AGSE")),
         ("3ds/open_agb_firm/saves/Emerald.sav", vec![0; 64]),
         ("3ds/open_agb_firm/saves/Amber Coast.sav", vec![0; 32]),
-        kept(),
     ];
     let fs = card("agb-saves", &files);
     let (found, _) = scanned(&fs, &[]);
@@ -162,7 +153,6 @@ fn subfolders_are_read_within_bounds() {
         ("roms/nds/.hidden/Hidden.nds", vec![0; 4]),
         ("roms/nds/dsi/Twice.nds", vec![0; 4]),
         ("_nds/TWiLightMenu/settings.ini", b"ROM_FOLDER = sd:/roms/nds\n".to_vec()),
-        kept(),
     ];
     let fs = card("subfolders", &files);
     let (found, _) = scanned(&fs, &[]);
@@ -177,7 +167,6 @@ fn a_folder_inside_another_is_read_once() {
     let files = [
         ("roms/dsi/Ware.nds", nds("WARE", "KAAE", "Ware\nMaker", 3)),
         ("_nds/TWiLightMenu/settings.ini", b"ROM_FOLDER = sd:/roms\n".to_vec()),
-        kept(),
     ];
     let (found, counts) = scanned(&card("nested", &files), &[]);
     assert_eq!((found.len(), counts), (1, (1, 1, 1)));
@@ -200,18 +189,10 @@ fn hidden_and_mac_side_files_are_not_games() {
 fn many_folders_are_read_only_up_to_the_bound() {
     let files: Vec<(String, Vec<u8>)> =
         (0..FOLDERS_MAX + 8).map(|i| (format!("gba/{i:03}/Game {i}.gba"), gba("", ""))).collect();
-    let mut files: Vec<(&str, Vec<u8>)> = files.iter().map(|(path, bytes)| (path.as_str(), bytes.clone())).collect();
-    files.push(kept());
+    let files: Vec<(&str, Vec<u8>)> = files.iter().map(|(path, bytes)| (path.as_str(), bytes.clone())).collect();
     let (found, _) = scanned(&card("many", &files), &[]);
     // The GBA folder itself counts as one read.
     assert_eq!(found.len(), FOLDERS_MAX - 1);
-}
-
-#[test]
-fn without_the_table_no_game_folder_is_read() {
-    let fs = card("no-table", &[("roms/nds/Game.nds", vec![0; 4]), ("gba/Race.gba", gba("", ""))]);
-    let (found, counts) = scanned(&fs, &[]);
-    assert!(found.is_empty() && counts == (0, 0, 0));
 }
 
 /// A Mega Drive image's start: its stack and first instruction.
@@ -300,7 +281,7 @@ fn older_systems_games_are_listed_from_their_folders_after_the_launchers() {
     assert_eq!(kinds, expected);
     assert!(found.iter().all(|rom| rom.save.is_none() && rom.title.is_empty()));
     // The limit cuts older systems' games before the launchers'.
-    files.extend([kept(), ("roms/nds/Dash Karts DS.nds", nds("DASHKARTS DS", "AMCE", "Dash Karts DS", 0))]);
+    files.extend([("roms/nds/Dash Karts DS.nds", nds("DASHKARTS DS", "AMCE", "Dash Karts DS", 0))]);
     let fs = card("retro-after", &files);
     let state = State::new(Settings::default());
     let job = state.begin(JobKind::TitleScan.into(), 0, Reach::Anywhere);

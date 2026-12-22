@@ -109,7 +109,7 @@ If `X` is close to `Y`, a copy stopped short; if a fresh copy fails with the sam
 | [GodMode9](https://github.com/d0k3/GodMode9) | Converting a cartridge image to a CIA; the version in a GodMode9 FIRM |
 | [FBI](https://github.com/Steveice10/FBI) | Pending titles, game card titles, save data, icons and DS banners, region bits, launching |
 | [3DSident](https://github.com/joel16/3DSident) | The facts on the Debug page |
-| [Universal-Updater](https://github.com/Universal-Team/Universal-Updater) | Connection timeouts; its Universal-DB is the homebrew table's source |
+| [Universal-Updater](https://github.com/Universal-Team/Universal-Updater) | Connection timeouts; its Universal-DB is the source of the homebrew table, collected by [universal-homebrew-info](https://github.com/haritos90/universal-homebrew-info) |
 | 3hs | The ticket database layout, installing over a title, content paths, writing large files |
 
 ## License

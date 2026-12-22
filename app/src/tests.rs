@@ -2,6 +2,7 @@
 
 mod bench;
 mod console;
+mod downloads;
 pub mod guard;
 mod lens;
 mod loader;
@@ -14,7 +15,7 @@ mod titles;
 mod updates;
 
 use std::collections::VecDeque;
-use std::io::{self, Read};
+use std::io;
 use std::net::Ipv4Addr;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -24,7 +25,7 @@ use std::time::Instant;
 use server::clock::{Change, Reading};
 use server::failure::Failure;
 use server::firm::Luma;
-use server::homebrew::fetch::{FetchError, Trust};
+use server::homebrew::fetch::Trust;
 use server::host::HostSystem;
 use server::loader::Message;
 use server::lock::LockExt;
@@ -38,7 +39,9 @@ use server::titles::contents::Content;
 use server::titles::listing::Listing;
 use ui::model::{Facts, Icon, Pair};
 
-pub use self::bench::{Bench, answered, card, own_floor};
+pub use self::bench::{Bench, answered, card};
+pub use self::downloads::Served;
+use self::downloads::Site;
 pub use self::guard::{GuardedFs, MainThreadGuard};
 pub use self::lens::Lens;
 pub use self::loader::Loader;
@@ -46,16 +49,15 @@ pub use self::read_only::ReadOnly;
 pub use self::slow_fs::{Gate, SlowFs};
 pub use self::sound::{WAIT, firmware, settled, wav};
 pub use self::spy::SpyFs;
-pub use self::updates::{NEWER, OWN, launched, package, restarted, site, stand_in};
+pub use self::updates::{
+    NEWER, OWN, launched, package, restarted, row, site, stand_in, table_signer, table_site, trusted,
+};
 use crate::platform::{
-    Battery, Body, Camera, Download, Failed, Fixed, Inserted, Known, Memory, Pattern, Platform, Readings, Section,
-    Slow, UpdateStage,
+    Battery, Camera, Download, Failed, Fixed, Inserted, Known, Memory, Pattern, Platform, Readings, Section, Slow,
+    UpdateStage,
 };
 
 pub mod glass;
-
-/// Bodies a site serves, by address.
-pub type Served = Vec<(String, Vec<u8>)>;
 
 /// No card; jobs run at once, the install queue apart.
 pub struct Fake {
@@ -95,6 +97,8 @@ pub struct Fake {
     pub host: HostSystem,
     /// What downloads find; none is no network.
     site: Option<Served>,
+    /// The address whose body breaks off halfway.
+    pub cut: Option<String>,
     /// Addresses downloads asked for, in order.
     pub asked: Mutex<Vec<String>>,
     /// The trust each download asked for, in order.
@@ -154,6 +158,7 @@ impl Fake {
             card,
             host,
             site: None,
+            cut: None,
             asked: Mutex::default(),
             trusted: Mutex::default(),
             is_full: AtomicBool::new(false),
@@ -208,21 +213,6 @@ impl Fake {
     /// Whether the motion sensors are on now.
     pub fn is_motion_on(&self) -> bool {
         self.motion_changes.locked().last().copied().unwrap_or(false)
-    }
-}
-
-/// Downloads from the fake's site, or no network.
-struct Site<'a>(&'a Fake, Trust);
-
-impl Download for Site<'_> {
-    fn get(&mut self, url: &str, sink: &mut dyn FnMut(&mut dyn Read) -> Body) -> Result<Body, FetchError> {
-        self.0.asked.locked().push(url.to_string());
-        self.0.trusted.locked().push(self.1);
-        let site = self.0.site.as_ref().ok_or(FetchError::NoNetwork)?;
-        let (_, body) = site.iter().find(|(at, _)| at == url).ok_or_else(|| {
-            FetchError::Status(404, server::homebrew::response::Target::parse(url).map(|target| target.host))
-        })?;
-        Ok(sink(&mut body.as_slice()))
     }
 }
 

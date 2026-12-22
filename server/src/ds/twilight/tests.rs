@@ -1,29 +1,16 @@
 use std::path::PathBuf;
 
 use super::*;
-use crate::homebrew::games::{GameFolder, Games, Reading};
 use crate::host::HostFs;
 use crate::message::Message;
 use crate::storage::{CHECKED_FILE, REMOVED_FILE};
 
-const TWILIGHT: u64 = 0x0004_8004_5352_4C41;
-const SETTINGS: &str = "/_nds/TWiLightMenu/settings.ini";
+const TWILIGHT: u64 = TWILIGHT_TITLE;
+const SETTINGS: &str = TWILIGHT_SETTINGS;
 const GAME: &str = "/roms/nds/Dash Kart.nds";
 /// TWiLight Menu++'s own file, as its menu leaves it.
 const WRITTEN: &str =
     "[SRLOADER]\r\nROM_FOLDER = sd:/roms/nds\r\nROM_PATH = sd:/roms/nds/Old.nds\r\nAUTORUNGAME = 0\r\n";
-
-/// The table's TWiLight Menu++ row.
-fn release() -> Release {
-    let reading = Reading { file: SETTINGS.into(), key: "ROM_FOLDER".into() };
-    let folder = GameFolder { holds: Holds::DsGames, default: "/roms/nds".into(), reading: Some(reading) };
-    let games = Games { folders: vec![folder], ..Games::default() };
-    Release { name: "TWiLight Menu++".into(), ids: vec![TWILIGHT], games, ..Release::default() }
-}
-
-fn launcher() -> Launcher {
-    Launcher::find(&[release()]).unwrap()
-}
 
 /// TWiLight Menu++ installed on NAND.
 fn titles() -> Vec<Title> {
@@ -71,19 +58,7 @@ fn read(root: &std::path::Path, path: &str) -> Option<String> {
 }
 
 fn launch(fs: &HostFs) -> Result<Handover, Failure> {
-    prepare(fs, Some(&launcher()), Some(&titles()), GAME)
-}
-
-#[test]
-fn the_table_names_the_title_and_its_settings_file() {
-    assert_eq!(launcher(), Launcher { title: TWILIGHT, settings: SETTINGS.into() });
-    // Not a title ID, then not a DS launcher.
-    let unique = Release { ids: vec![0xB_CFFF], ..release() };
-    let gba = Games {
-        folders: vec![GameFolder { holds: Holds::GbaGames, ..release().games.folders[0].clone() }],
-        ..Games::default()
-    };
-    assert_eq!(Launcher::find(&[unique, Release { games: gba, ..release() }]), None);
+    prepare(fs, Some(&titles()), GAME)
 }
 
 #[test]
@@ -171,22 +146,19 @@ fn the_header_hooks_tell_homebrew_and_a_short_header_reads_retail() {
 #[test]
 fn each_guard_refuses_before_anything_is_written() {
     let (root, fs) = ready("guards", WRITTEN);
-    let refused = |launcher: Option<&Launcher>, titles: Option<&[Title]>, path: &str| {
-        prepare(&fs, launcher, titles, path).unwrap_err()
-    };
-    assert_eq!(refused(None, Some(&titles()), GAME), Failure::TwilightMissing);
-    assert_eq!(refused(Some(&launcher()), Some(&[]), GAME), Failure::TwilightMissing);
-    assert_eq!(refused(Some(&launcher()), None, GAME), Failure::TitlesUnread);
-    assert_eq!(refused(Some(&launcher()), Some(&titles()), "/roms/nds/Gone.nds"), Failure::NotFound);
-    assert_eq!(refused(Some(&launcher()), Some(&titles()), "/roms/nds"), Failure::NotFound);
+    let refused = |titles: Option<&[Title]>, path: &str| prepare(&fs, titles, path).unwrap_err();
+    assert_eq!(refused(Some(&[]), GAME), Failure::TwilightMissing);
+    assert_eq!(refused(None, GAME), Failure::TitlesUnread);
+    assert_eq!(refused(Some(&titles()), "/roms/nds/Gone.nds"), Failure::NotFound);
+    assert_eq!(refused(Some(&titles()), "/roms/nds"), Failure::NotFound);
     for path in ["/roms/a\nb.nds", "/roms/\u{1F3AE}.nds", "/roms/a.nds "] {
         std::fs::write(root.join(&path[1..]), header(false)).unwrap();
-        assert_eq!(refused(Some(&launcher()), Some(&titles()), path), Failure::GamePathUnwritable, "{path:?}");
+        assert_eq!(refused(Some(&titles()), path), Failure::GamePathUnwritable, "{path:?}");
     }
     let mut dsi = header(false);
     dsi[0x12] = 3;
     std::fs::write(root.join("roms/nds/Ware.nds"), dsi).unwrap();
-    assert_eq!(refused(Some(&launcher()), Some(&titles()), "/roms/nds/Ware.nds"), Failure::NotLaunchable);
+    assert_eq!(refused(Some(&titles()), "/roms/nds/Ware.nds"), Failure::NotLaunchable);
     assert_eq!(read(&root, SETTINGS).as_deref(), Some(WRITTEN));
     // Letters of other scripts are written as they are.
     assert_eq!(sd_path("/roms/nds/Pokémon ポケモン.nds").as_deref(), Some("sd:/roms/nds/Pokémon ポケモン.nds"));
@@ -198,7 +170,7 @@ fn a_game_in_the_undo_space_is_not_started() {
     let kept = format!("{}/4/0.nds", card::dirs::UNDO);
     std::fs::create_dir_all(root.join(&card::dirs::UNDO[1..]).join("4")).unwrap();
     std::fs::write(root.join(&kept[1..]), header(false)).unwrap();
-    let refused = prepare(&fs, Some(&launcher()), Some(&titles()), &kept);
+    let refused = prepare(&fs, Some(&titles()), &kept);
     assert_eq!(refused.err(), Some(Failure::UndoPrivate));
     assert_eq!(read(&root, SETTINGS).as_deref(), Some(WRITTEN));
 }

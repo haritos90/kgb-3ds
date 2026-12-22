@@ -4,10 +4,9 @@ pub mod agb;
 pub mod patching;
 pub(crate) mod search;
 
-use crate::card;
-use crate::homebrew::Release;
-use crate::homebrew::source::{How, Place, has_suffix};
+use crate::card::{self, dirs};
 use crate::homebrew::standing::{self, Standing};
+use crate::homebrew::{Release, known};
 use crate::paths;
 use crate::platform::{Entry, Fs};
 use crate::state::Transfer;
@@ -17,8 +16,7 @@ use self::patching::GamePatching;
 
 /// Files read from one folder.
 const FILES_MAX: usize = 64;
-/// Where Luma3DS looks for FIRMs to start.
-const PAYLOADS: &str = "/luma/payloads";
+const EXTENSION: &str = "firm";
 /// Joins a button to its payload, as in `x_GodMode9.firm`.
 const BUTTON_JOIN: char = '_';
 /// Luma3DS versions from this major on keep `config.ini`.
@@ -27,7 +25,6 @@ const INI_MAJOR_MIN: u32 = 11;
 /// Luma3DS as its kernel reports it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Luma {
-    /// As the table names it.
     pub name: String,
     pub version: Version,
     /// The first eight hex digits of its commit, when told.
@@ -41,7 +38,7 @@ pub struct Luma {
 impl Luma {
     /// From the version, packed as `SYSTEM_VERSION` is, and the commit.
     pub fn decode(packed: u32, commit: Option<u32>) -> Luma {
-        Luma { name: String::new(), version: Version::of_system(packed), commit, ..Luma::default() }
+        Luma { name: known::LUMA.into(), version: Version::of_system(packed), commit, ..Luma::default() }
     }
 
     /// As Luma3DS shows it, such as `1a2b3c4d`.
@@ -81,7 +78,7 @@ impl FirmFile {
 
     /// Whether it sits right in Luma3DS's payloads folder.
     pub fn is_payload(&self) -> bool {
-        paths::parent(&self.path).eq_ignore_ascii_case(PAYLOADS)
+        paths::parent(&self.path).eq_ignore_ascii_case(dirs::PAYLOADS)
     }
 }
 
@@ -133,62 +130,31 @@ struct Candidate {
     is_listed: bool,
 }
 
-/// The programs the table names by marker, with their markers.
-fn markers(releases: &[Release]) -> Vec<(&str, &str)> {
-    let marked = releases.iter().filter(|release| release.source.how == How::Firm && !release.source.marker.is_empty());
-    marked.map(|release| (release.name.as_str(), release.source.marker.as_str())).collect()
+/// Files in the payloads folder, and Luma3DS's own when idle.
+fn candidates(fs: &dyn Fs, has_luma: bool) -> Vec<Candidate> {
+    let boot = (!has_luma).then(|| fs.stat(known::BOOT_FIRM).ok()).flatten();
+    let boot = boot.map(|entry| Candidate { path: known::BOOT_FIRM.into(), entry, is_listed: false });
+    let payloads = card::listed(fs, dirs::PAYLOADS)
+        .into_iter()
+        .filter(|entry| !entry.is_folder && paths::has_extension(&entry.name, &[EXTENSION]))
+        .take(FILES_MAX)
+        .map(|entry| Candidate { path: paths::join(dirs::PAYLOADS, &entry.name), entry, is_listed: true });
+    boot.into_iter().chain(payloads).collect()
 }
 
-/// Files at the FIRM rows' places, and Luma3DS's when idle.
-fn candidates(fs: &dyn Fs, releases: &[Release], has_luma: bool) -> Vec<Candidate> {
-    let wanted = |release: &&Release| match release.source.how {
-        How::Firm => true,
-        How::Luma => !has_luma,
-        _ => false,
-    };
-    let places = releases.iter().filter(wanted).flat_map(|release| &release.source.places);
-    let mut found: Vec<Candidate> = Vec::new();
-    for place in places {
-        let more = match Place::parse(place) {
-            Place::Path(path) => fs
-                .stat(path)
-                .ok()
-                .map(|entry| Candidate { path: path.into(), entry, is_listed: false })
-                .into_iter()
-                .collect(),
-            Place::Files { folder, suffix } => card::listed(fs, folder)
-                .into_iter()
-                .filter(|entry| !entry.is_folder && has_suffix(&entry.name, suffix))
-                .take(FILES_MAX)
-                .map(|entry| Candidate { path: paths::join(folder, &entry.name), entry, is_listed: true })
-                .collect::<Vec<_>>(),
-        };
-        let fresh: Vec<Candidate> =
-            more.into_iter().filter(|new| found.iter().all(|old| old.path != new.path)).collect();
-        found.extend(fresh);
-    }
-    found
-}
-
-/// The table's Luma3DS row with the kernel's report, else nothing.
-fn running(releases: &[Release], luma: Option<Luma>) -> Option<Luma> {
-    let row = releases.iter().find(|release| release.source.how == How::Luma)?;
-    luma.map(|luma| Luma { name: row.name.clone(), ..luma })
-}
-
-/// Luma3DS, then the files the table places; unchanged `known` kept.
-pub fn scan(fs: &dyn Fs, luma: Option<Luma>, releases: &[Release], known: &[Firm], job: &Transfer) -> Vec<Firm> {
-    let luma = running(releases, luma).map(|luma| {
+/// Luma3DS, then its payloads; unchanged `old` files kept.
+pub fn scan(fs: &dyn Fs, luma: Option<Luma>, old: &[Firm], job: &Transfer) -> Vec<Firm> {
+    let luma = luma.map(|luma| {
         let uses_sd = luma.uses_sd.filter(|_| luma.uses_ini());
         Luma { game_patching: patching::read(fs, uses_sd), ..luma }
     });
-    let files = candidates(fs, releases, luma.is_some());
+    let files = candidates(fs, luma.is_some());
     job.add_total(files.len() as u64);
-    let (named, mut buffer) = (markers(releases), vec![0u8; search::CHUNK_BYTES]);
+    let mut buffer = vec![0u8; search::CHUNK_BYTES];
     let files = (files.iter())
         .take_while(|_| !job.is_cancelled())
         .inspect(|_| job.add(1))
-        .map(|candidate| (read(fs, candidate, &named, known, &mut buffer), candidate.is_listed))
+        .map(|candidate| (read(fs, candidate, old, &mut buffer), candidate.is_listed))
         .filter(|(file, is_listed)| *is_listed || !file.title.is_empty())
         .inspect(|_| {
             job.found_one();
@@ -197,16 +163,16 @@ pub fn scan(fs: &dyn Fs, luma: Option<Luma>, releases: &[Release], known: &[Firm
 }
 
 /// The file's facts and the version its build carries.
-fn read(fs: &dyn Fs, candidate: &Candidate, named: &[(&str, &str)], known: &[Firm], buffer: &mut [u8]) -> FirmFile {
+fn read(fs: &dyn Fs, candidate: &Candidate, old: &[Firm], buffer: &mut [u8]) -> FirmFile {
     let (path, entry) = (&candidate.path, &candidate.entry);
     let written = entry.mtime.or_else(|| fs.stat(path).ok().and_then(|found| found.mtime));
     let is_same = |old: &&FirmFile| old.path == *path && old.size == entry.size && old.written == written;
-    if let Some(old) = known.iter().filter_map(Firm::file).find(is_same) {
-        return old.clone();
+    if let Some(same) = old.iter().filter_map(Firm::file).find(is_same) {
+        return same.clone();
     }
-    let markers: Vec<&str> = named.iter().map(|(_, marker)| *marker).collect();
+    let markers = known::MARKED_FIRMS.map(|(_, marker)| marker);
     let marked = fs.open(path).and_then(|mut file| search::marked_version(file.as_mut(), buffer, &markers));
-    let found = marked.ok().flatten().map(|(at, version)| (named[at].0.to_string(), version));
+    let found = marked.ok().flatten().map(|(at, version)| (known::MARKED_FIRMS[at].0.to_string(), version));
     let (title, version) = found.unwrap_or_default();
     FirmFile { path: path.clone(), size: entry.size, written, title, version }
 }
@@ -217,7 +183,7 @@ pub fn release_of(releases: &[Release], firm: &Firm) -> Option<usize> {
     let Firm::File(file) = firm else { return by_name(firm.name()) };
     let by_file = || {
         let name = file.file_name();
-        releases.iter().position(|release| release.files.iter().any(|known| is_payload_of(name, known)))
+        releases.iter().position(|release| release.file_names().any(|known| is_payload_of(name, known)))
     };
     (!file.title.is_empty()).then(|| by_name(&file.title)).flatten().or_else(by_file)
 }
@@ -226,6 +192,11 @@ pub fn release_of(releases: &[Release], firm: &Firm) -> Option<usize> {
 fn is_payload_of(name: &str, known: &str) -> bool {
     let bound = name.split_once(BUTTON_JOIN).is_some_and(|(_, rest)| standing::is_same_text(rest, known));
     bound || standing::is_same_text(name, known)
+}
+
+/// Whether the program is open_agb_firm, which starts GBA games.
+pub fn is_agb_firm(firm: &Firm) -> bool {
+    firm.file().is_some_and(|file| is_payload_of(file.file_name(), known::AGB_FIRM_FILE))
 }
 
 /// By the build's version, else by the file's day.

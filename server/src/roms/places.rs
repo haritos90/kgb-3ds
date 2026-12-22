@@ -1,11 +1,11 @@
-//! Game folders: the table names them, launchers' files place them.
+//! Game folders, as launchers' files on the card place them.
 
 use std::collections::HashMap;
 
 use super::ini::{self, Line};
 use crate::card::read_capped;
-use crate::homebrew::Releases;
-use crate::homebrew::games::{Games, Holds, Reading, SavesRule};
+use crate::homebrew::games::{GameFolder, Holds, Reading, SavesRule};
+use crate::homebrew::known;
 use crate::paths;
 use crate::platform::Fs;
 
@@ -57,28 +57,39 @@ pub struct Place {
     pub saves: Saves,
 }
 
-/// The launchers' folders; none without a table.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Places(Vec<Place>);
+/// The launchers' folders.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Places {
+    ds: Place,
+    dsiware: Place,
+    gba: Place,
+}
 
 /// Launcher files, each read once.
 struct Files<'a> {
     fs: &'a dyn Fs,
-    read: HashMap<String, Option<String>>,
+    read: HashMap<&'static str, Option<String>>,
 }
 
 impl Files<'_> {
-    fn text(&mut self, path: &str) -> Option<&str> {
+    fn text(&mut self, path: &'static str) -> Option<&str> {
         let fs = self.fs;
         let read =
             || read_capped(fs, path, SETTINGS_MAX_BYTES).ok().map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
-        self.read.entry(path.to_string()).or_insert_with(read).as_deref()
+        self.read.entry(path).or_insert_with(read).as_deref()
     }
 
     /// What `reading` finds: its ini key, else the whole text.
     fn value(&mut self, reading: &Reading) -> Option<&str> {
-        let text = self.text(&reading.file)?;
-        if reading.key.is_empty() { Some(text) } else { ini_value(text, &reading.key) }
+        let text = self.text(reading.file)?;
+        reading.key.map_or(Some(text), |key| ini_value(text, key))
+    }
+
+    /// `folder` as its launcher's file names it.
+    fn place(&mut self, folder: &GameFolder) -> Place {
+        let named = folder.reading.as_ref().and_then(|reading| self.value(reading)).and_then(card_path);
+        let path = named.unwrap_or_else(|| folder.default.to_string());
+        Place { holds: folder.holds, path, saves: self.saves(&folder.saves) }
     }
 
     fn saves(&mut self, rule: &SavesRule) -> Saves {
@@ -86,8 +97,7 @@ impl Files<'_> {
             Some(switch) => self.value(&switch.reading).is_none_or(|found| found == switch.on),
             None => true,
         };
-        match rule.folder.as_str() {
-            "" => Saves::Beside,
+        match rule.folder {
             _ if !is_on => Saves::Beside,
             folder if folder.starts_with('/') => paths::normalize(folder).map_or(Saves::Beside, Saves::Folder),
             name => Saves::Inside(name.to_string()),
@@ -126,62 +136,37 @@ fn card_path(text: &str) -> Option<String> {
 }
 
 impl Places {
-    /// The kept table's launchers, placed by their files.
+    /// The launchers' folders, as their files name them.
     pub fn read(fs: &dyn Fs) -> Places {
-        Places::resolve(fs, &Releases::launchers(&Releases::read_kept(fs)))
-    }
-
-    /// `launchers`' folders, as their files on the card name them.
-    pub fn resolve<'a>(fs: &dyn Fs, launchers: impl IntoIterator<Item = &'a Games>) -> Places {
         let mut files = Files { fs, read: HashMap::new() };
-        let mut found = Vec::new();
-        for games in launchers {
-            let saves = files.saves(&games.saves);
-            for folder in &games.folders {
-                let named = folder.reading.as_ref().and_then(|reading| files.value(reading)).and_then(card_path);
-                let path = named.or_else(|| paths::normalize(&folder.default));
-                found.extend(path.map(|path| Place { holds: folder.holds, path, saves: saves.clone() }));
-            }
+        Places {
+            ds: files.place(&known::DS_GAMES),
+            dsiware: files.place(&known::DSIWARE),
+            gba: files.place(&known::GBA_GAMES),
         }
-        Places(found)
     }
 
+    /// DS first: a scan's limit leaves out what comes last.
     pub fn iter(&self) -> impl Iterator<Item = &Place> {
-        self.0.iter()
+        [&self.ds, &self.dsiware, &self.gba].into_iter()
     }
 
-    /// The first folder that holds `holds`.
-    pub fn find(&self, holds: Holds) -> Option<&Place> {
-        self.0.iter().find(|place| place.holds == holds)
+    /// The folder that holds `holds`.
+    pub fn find(&self, holds: Holds) -> &Place {
+        match holds {
+            Holds::DsGames => &self.ds,
+            Holds::DsiWare => &self.dsiware,
+            Holds::GbaGames => &self.gba,
+        }
     }
 }
 
 #[cfg(test)]
-pub(crate) mod tests {
+mod tests {
     use std::path::PathBuf;
 
     use super::*;
     use crate::host::HostFs;
-
-    /// The kept table with the rows `sources.tsv` fills.
-    pub(crate) fn table() -> String {
-        let sources = include_str!("../../../tools/homebrew/sources.tsv");
-        let row = |line: &str| line.split_once('\t').map(|(name, rest)| format!("{name}{}{rest}\n", "\t".repeat(7)));
-        format!(
-            "checked\t1\n{}\n{}",
-            crate::homebrew::HEADER,
-            sources.lines().skip(1).filter_map(row).collect::<String>()
-        )
-    }
-
-    fn launchers() -> Vec<Games> {
-        Releases::launchers(&table())
-    }
-
-    /// The table's folders, as `fs`'s launcher files place them.
-    pub(crate) fn sample(fs: &dyn Fs) -> Places {
-        Places::resolve(fs, &launchers())
-    }
 
     fn card(name: &str, files: &[(&str, &str)]) -> HostFs {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/places-unit").join(name);
@@ -200,7 +185,7 @@ pub(crate) mod tests {
     }
 
     fn gba(places: &Places) -> &Place {
-        places.find(Holds::GbaGames).unwrap()
+        places.find(Holds::GbaGames)
     }
 
     const TWILIGHT: (&str, &str) =
@@ -212,32 +197,21 @@ pub(crate) mod tests {
         let fs = card("both", &[TWILIGHT, ("3ds/open_agb_firm/lastdir.txt", "sdmc:/gba\0"), AGB_OFF]);
         let inside = Saves::Inside("saves".into());
         let expected = [
-            (Holds::GbaGames, "/gba", &Saves::Beside),
             (Holds::DsGames, "/roms/nds", &inside),
             (Holds::DsiWare, "/roms/dsi", &inside),
+            (Holds::GbaGames, "/gba", &Saves::Beside),
         ];
-        assert_eq!(placed(&Places::resolve(&fs, &launchers())), expected);
+        assert_eq!(placed(&Places::read(&fs)), expected);
     }
 
     #[test]
-    fn missing_files_fall_back_to_the_tables_defaults() {
+    fn missing_files_fall_back_to_the_launchers_defaults() {
         let fs = card("missing", &[]);
-        let places = Places::resolve(&fs, &launchers());
-        assert_eq!(
-            (places.find(Holds::DsGames).unwrap().path.as_str(), gba(&places).path.as_str()),
-            ("/roms/nds", "/gba")
-        );
+        let places = Places::read(&fs);
+        assert_eq!((places.find(Holds::DsGames).path.as_str(), gba(&places).path.as_str()), ("/roms/nds", "/gba"));
         assert_eq!(gba(&places).saves, Saves::Folder("/3ds/open_agb_firm/saves".into()));
         let fs = card("no-key", &[("_nds/TWiLightMenu/settings.ini", "[SRLOADER]\nTHEME = 1\n")]);
-        assert_eq!(Places::resolve(&fs, &launchers()), places);
-    }
-
-    #[test]
-    fn without_a_table_no_folder_is_known() {
-        let fs = card("no-table", &[TWILIGHT]);
-        assert_eq!(Places::read(&fs), Places::default());
-        let fs = card("kept-table", &[TWILIGHT, ("3ds/kgb/homebrew.tsv", &table())]);
-        assert_eq!(Places::read(&fs), Places::resolve(&fs, &launchers()));
+        assert_eq!(Places::read(&fs), places);
     }
 
     #[test]
@@ -247,19 +221,16 @@ pub(crate) mod tests {
             ("3ds/open_agb_firm/lastdir.txt", "sdmc:/\0"),
             ("3ds/open_agb_firm/config.ini", "[general]\nuseSavesFolder = TRUE"),
         ];
-        let places = Places::resolve(&card("moved", &files), &launchers());
-        assert_eq!(
-            (places.find(Holds::DsGames).unwrap().path.as_str(), gba(&places).path.as_str()),
-            ("/Games/DS", "/")
-        );
+        let places = Places::read(&card("moved", &files));
+        assert_eq!((places.find(Holds::DsGames).path.as_str(), gba(&places).path.as_str()), ("/Games/DS", "/"));
         // Only the switch's own value counts as on.
         assert_eq!(gba(&places).saves, Saves::Beside);
         // The key counts only in its section.
         let other = card("other-section", &[("3ds/open_agb_firm/config.ini", "[video]\nuseSavesFolder=false")]);
-        assert!(matches!(gba(&Places::resolve(&other, &launchers())).saves, Saves::Folder(_)));
+        assert!(matches!(gba(&Places::read(&other)).saves, Saves::Folder(_)));
         // A flashcard's drive is not the SD card.
         let flashcard = card("flashcard", &[("_nds/TWiLightMenu/settings.ini", "ROM_FOLDER = fat:/roms")]);
-        assert_eq!(Places::resolve(&flashcard, &launchers()).find(Holds::DsGames).unwrap().path, "/roms/nds");
+        assert_eq!(Places::read(&flashcard).find(Holds::DsGames).path, "/roms/nds");
     }
 
     #[test]

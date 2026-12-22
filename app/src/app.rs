@@ -10,11 +10,9 @@ use server::config::restart;
 use server::config::{Found, PORTS, Settings, Stored};
 use server::ds::twilight;
 use server::failure::{Failure, Fault};
-use server::homebrew::check;
 use server::net::Server;
-use server::net::anchors::floor::{FLOOR, Floor};
 use server::platform::{Fs, System, Titles, Worker};
-use server::signature::{Key, RELEASE_KEY};
+use server::signature::{KEYS, Key, Keys};
 use server::state::Note as LogNote;
 use server::state::{SignInLink, State};
 use server::storage::Storage;
@@ -144,13 +142,12 @@ const _: () = assert!(size_of::<App>() <= 2048);
 impl App {
     /// Loads the settings; the server starts with the first tick.
     pub fn new(plat: Arc<dyn Platform>, sd: Arc<dyn Fs>) -> App {
-        App::trusting(plat, sd, RELEASE_KEY, &FLOOR)
+        App::trusting(plat, sd, KEYS)
     }
 
-    /// Like `new`, with `key` signing releases and the table.
-    pub fn trusting(plat: Arc<dyn Platform>, sd: Arc<dyn Fs>, key: Key, floor: &'static Floor) -> App {
+    /// Like `new`, with `keys` signing releases and the table.
+    pub fn trusting(plat: Arc<dyn Platform>, sd: Arc<dyn Fs>, keys: Keys) -> App {
         let made = sd.mkdirs(dirs::APP);
-        floor.lift(check::kept_time(sd.as_ref(), &key).unwrap_or(0));
         let Stored { settings, found, set_pin } = Settings::load(sd.as_ref(), plat.default_formats());
         let is_settings_unread = matches!(found, Found::Unreadable(_));
         let state = State::new(settings);
@@ -158,7 +155,7 @@ impl App {
         // Before the first scan, so its statistics are noted.
         plat.set_verbose(state.wants_verbose());
         let storages = storages(&plat, &sd, &state, settings.has_nand_access());
-        let homebrew = Homebrew::new(sd.as_ref(), Instant::now(), key, floor);
+        let homebrew = Homebrew::new(sd.as_ref(), Instant::now(), keys);
         let app = App {
             plat,
             sd,

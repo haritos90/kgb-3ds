@@ -8,8 +8,8 @@ mod work;
 pub use self::retro::NotedJumps;
 pub use self::work::{Launching, Outcome, Prep, finish};
 
+use server::ds::twilight;
 use server::ds::twilight::rename::{Kind, Rename};
-use server::ds::twilight::{self, Launcher};
 use server::loader::Target;
 use server::paths;
 use server::platform::{Media, Power};
@@ -36,12 +36,10 @@ pub enum Start {
     /// A DS game file TWiLight Menu++ starts.
     DsGame {
         path: String,
-        launcher: Option<Launcher>,
     },
     /// A DS game TWiLight Menu++ cannot read, renamed first.
     Rename {
         rename: Rename,
-        launcher: Option<Launcher>,
     },
     /// An older system's game file `core` starts.
     Core {
@@ -77,13 +75,13 @@ impl Launch {
     }
 
     /// Asks to start DS game `path` off-thread.
-    pub fn ds_game(_app: &App, path: &str, name: String, icon: Option<Icon>, launcher: Option<Launcher>) -> Effect {
-        Effect::PrepareLaunch(Prep::DsGame { path: path.to_string(), name, icon, launcher })
+    pub fn ds_game(_app: &App, path: &str, name: String, icon: Option<Icon>) -> Effect {
+        Effect::PrepareLaunch(Prep::DsGame { path: path.to_string(), name, icon })
     }
 
-    /// Like `ds_game`, for Files; reads the table off-thread.
-    pub fn ds_file(_app: &App, path: &str) -> Effect {
-        Effect::PrepareLaunch(Prep::DsFile { path: path.to_string() })
+    /// Like `ds_game`, for Files.
+    pub fn ds_file(app: &App, path: &str) -> Effect {
+        Launch::ds_game(app, path, paths::name(path).to_string(), None)
     }
 
     pub fn prompt(&self) -> Prompt {
@@ -191,8 +189,7 @@ impl State {
         match self.current_row() {
             Some(Row::File { file, .. }) => return Launch::homebrew(app, &file.path, file.name().to_string(), icon),
             Some(row @ Row::Rom { rom, .. }) if twilight::starts(rom) => {
-                let launcher = Launcher::find(&self.cached.releases.releases);
-                return Launch::ds_game(app, &rom.path, row.name().to_string(), icon, launcher);
+                return Launch::ds_game(app, &rom.path, row.name().to_string(), icon);
             }
             Some(row @ Row::Rom { rom, .. }) if retroarch::starts(rom) => {
                 return Launch::retro_game(app, &rom.path, row.name().to_string(), icon);

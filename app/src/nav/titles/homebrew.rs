@@ -57,17 +57,16 @@ fn releases(sd: &dyn Fs, known: &Cached) -> (Arc<Releases>, Option<Stamp>) {
     if table.is_some() && table == known.table {
         return (known.releases.clone(), table);
     }
-    (Arc::new(Releases::parse(&Releases::read_kept(sd))), table)
+    (Arc::new(Releases::kept(sd)), table)
 }
 
 /// Reads the card as `job`; none when it was cancelled.
 fn read(plat: &dyn Platform, sd: &dyn Fs, language: usize, known: &Cached, job: &Transfer) -> Option<Cached> {
     let files = homebrew::scan(sd, language, &known.files, job);
     let (releases, table) = releases(sd, known);
-    let firms = firm::scan(sd, plat.luma(), &releases.releases, &known.firms, job);
-    let sourced = sources::scan(sd, &releases.releases, &known.sourced, job);
-    let places = Places::resolve(sd, releases.releases.iter().map(|release| &release.games));
-    let games = roms::scan(sd, &places, &known.games, language, job);
+    let firms = firm::scan(sd, plat.luma(), &known.firms, job);
+    let sourced = sources::scan(sd, &known.sourced, job);
+    let games = roms::scan(sd, &Places::read(sd), &known.games, language, job);
     let gba_mode = agb::gba_mode(sd);
     if job.is_cancelled() {
         return None;

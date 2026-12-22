@@ -17,7 +17,7 @@ use crate::nav::confirm::Ask;
 use crate::nav::tests::confirm;
 use crate::nav::{Keys, Nav};
 use crate::remote::Source;
-use crate::tests::{Bench, Fake, NEWER, OWN, SpyFs, answered, launched, own_floor, package, restarted, site, stand_in};
+use crate::tests::{Bench, Fake, NEWER, OWN, SpyFs, answered, launched, package, restarted, site, stand_in, trusted};
 use crate::view::View;
 use crate::whole::FsExt;
 
@@ -301,7 +301,7 @@ fn raise_release_reads_no_sd_and_not_now_and_delete_run_off_thread() {
     let first = downloaded("ask-off-thread");
     let spy = SpyFs::new(first.app.sd.clone());
     let fake = Arc::new(Fake::installed(OWN, site(NEWER, &package(), &stand_in())));
-    let app = App::trusting(fake.clone(), spy.clone(), SigningKey(*stand_in().pk), own_floor());
+    let app = App::trusting(fake.clone(), spy.clone(), trusted());
     app.update_settings(|settings| *settings = Settings { app_check: AppUpdates::Download, ..answered() });
     app.state.show_screens(true);
     let mut bench = Bench { view: View::new(app.plat.as_ref()), nav: Nav::starting(&app), app, fake };
@@ -372,7 +372,7 @@ fn delete_mid_download_does_not_wipe_newly_downloaded_release() {
     let held = gate.lock().unwrap();
     let fake = Arc::new(Fake::installed(OWN, site(NEWEST, &package(), &stand_in())));
     fake.workers_apart.store(true, Ordering::Relaxed);
-    let app = App::trusting(fake.clone(), spy.clone(), SigningKey(*stand_in().pk), own_floor());
+    let app = App::trusting(fake.clone(), spy.clone(), trusted());
     app.update_settings(|settings| *settings = Settings { app_check: AppUpdates::Download, ..answered() });
     app.state.show_screens(true);
     let mut bench = Bench { view: View::new(app.plat.as_ref()), nav: Nav::starting(&app), app, fake };

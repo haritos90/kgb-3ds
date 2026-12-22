@@ -2,12 +2,10 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use server::firm::{Firm, FirmFile, Luma};
-use server::homebrew::games::{GameFolder, Games, Holds, Reading};
-use server::homebrew::{Release, Releases};
+use server::homebrew::known::TWILIGHT_TITLE;
 use server::platform::Starts;
 use server::retroarch::System;
 use server::roms::{Rom, RomKind};
-use server::signature::Key as ReleaseKey;
 use server::sources::Sourced;
 use server::titles::families;
 use server::titles::homebrew::HomebrewFile;
@@ -35,8 +33,6 @@ const HOMEBREW_CODE: &str = "CTR-P-CTAP";
 const KART_PATH: &str = "/roms/nds/Dash Karts DS (Europe).nds";
 const KART_CODE: &str = "ADKE";
 const KART: &str = "Dash Karts DS";
-/// A launcher's ID, its version file on the card.
-const LAUNCHER: u64 = 0x0004_8004_4C41_554E;
 
 fn title(id: u64, media: Media) -> Title {
     Title { id, media: Some(media), size: 1, product: HOMEBREW_CODE.into(), ..Title::default() }
@@ -204,7 +200,7 @@ const PLAY: [Attribute; 4] = [Attribute::PlayTime, Attribute::ScreenTime, Attrib
 
 #[test]
 fn a_files_unread_attributes_show_the_dash() {
-    let bench = Bench::on_console("card-files", &answered(), Fake::new(), ReleaseKey([0; 32]));
+    let bench = Bench::on_console("card-files", &answered(), Fake::new());
     let (frame, titles, news) = (Frame::new(&bench.app, &bench.view), &bench.nav.titles, News::default());
     let rom = |kind, path: &str| Rom { kind, path: path.into(), code: "AMCE".into(), ..Rom::default() };
     let ds = titles.rom_card(&frame, &rom(RomKind::Ds, KART_PATH), &[]);
@@ -229,40 +225,15 @@ fn a_files_unread_attributes_show_the_dash() {
     assert_eq!((value(&file, Attribute::Version), value(&file, Attribute::Latest)), (dash(), dash()));
 }
 
-/// Launchers whose games column names `kind` folders.
-fn holders(kind: &str) -> Vec<&'static str> {
-    let sources = include_str!("../../../../../tools/homebrew/sources.tsv");
-    let rows = sources.lines().skip(1).map(|line| line.split('\t').collect::<Vec<_>>());
-    let holds = |cells: &Vec<&str>| {
-        cells.get(4).is_some_and(|games| games.split('|').any(|folder| folder.split(':').next() == Some(kind)))
-    };
-    rows.filter(holds).map(|cells| cells[0]).collect()
-}
-
-#[test]
-fn each_kind_of_game_file_has_the_one_launcher_its_via_names() {
-    assert_eq!(holders("gba"), ["open_agb_firm"]);
-    assert_eq!(holders("ds"), ["TWiLight Menu++"]);
-}
-
-/// A launcher keeping `holds` games, its payload on the card.
-fn payload(holds: Holds, file: &str) -> (Release, Firm) {
-    let folder = GameFolder { holds, default: "/gba".into(), reading: None };
-    let games = Games { folders: vec![folder], ..Games::default() };
-    let release = Release { name: "Launcher".into(), files: vec![file.into()], games, ..Release::default() };
-    (release, Firm::File(FirmFile { path: format!("/luma/payloads/{file}"), ..FirmFile::default() }))
-}
-
 #[test]
 fn a_gba_file_runs_natively_through_open_agb_firm_once_it_is_on_the_card() {
-    let mut bench = Bench::on_console("card-gba-file", &answered(), Fake::new(), ReleaseKey([0; 32]));
+    let mut bench = Bench::on_console("card-gba-file", &answered(), Fake::new());
     let gba = Rom { kind: RomKind::Gba, path: "/gba/Green Gem.gba".into(), ..Rom::default() };
-    let (release, firm) = payload(Holds::GbaGames, "launcher.firm");
-    bench.nav.titles.cached.releases = Arc::new(Releases { releases: vec![release], ..Releases::default() });
     let card = |bench: &Bench| bench.nav.titles.rom_card(&Frame::new(&bench.app, &bench.view), &gba, &[]);
-    // In the table, its payload not on the card.
+    let firm = |name: &str| Firm::File(FirmFile { path: format!("/luma/payloads/{name}"), ..FirmFile::default() });
+    bench.nav.titles.cached.firms = vec![firm("GodMode9.firm")];
     assert_eq!((value(&card(&bench), Attribute::Via), value(&card(&bench), Attribute::Runs)), (dash(), dash()));
-    bench.nav.titles.cached.firms = vec![firm];
+    bench.nav.titles.cached.firms.push(firm("open_agb_firm.firm"));
     let shown = card(&bench);
     assert_eq!(value(&shown, Attribute::Via), words(Label::ViaOpenAgbFirm, Tone::Plain));
     assert_eq!(value(&shown, Attribute::Runs), words(Label::RunsNative, Tone::Plain));
@@ -270,7 +241,7 @@ fn a_gba_file_runs_natively_through_open_agb_firm_once_it_is_on_the_card() {
 
 #[test]
 fn a_homebrew_ds_file_says_so_on_the_ds_card() {
-    let bench = Bench::on_console("card-ds-homebrew", &answered(), Fake::new(), ReleaseKey([0; 32]));
+    let bench = Bench::on_console("card-ds-homebrew", &answered(), Fake::new());
     let homebrew =
         Rom { kind: RomKind::Ds, is_homebrew: true, path: "/roms/nds/Starfield.nds".into(), ..Rom::default() };
     let card = bench.nav.titles.rom_card(&Frame::new(&bench.app, &bench.view), &homebrew, &[]);
@@ -280,7 +251,7 @@ fn a_homebrew_ds_file_says_so_on_the_ds_card() {
 
 #[test]
 fn a_ds_file_names_twlmenu_once_launch_finds_it_installed_else_its_home_icon() {
-    let mut bench = Bench::on_console("card-ds-file", &answered(), Fake::new(), ReleaseKey([0; 32]));
+    let mut bench = Bench::on_console("card-ds-file", &answered(), Fake::new());
     let kart = Rom { kind: RomKind::Ds, path: KART_PATH.into(), ..Rom::default() };
     let via = |bench: &Bench, icons: &[String]| {
         value(&bench.nav.titles.rom_card(&Frame::new(&bench.app, &bench.view), &kart, icons), Attribute::Via)
@@ -288,15 +259,10 @@ fn a_ds_file_names_twlmenu_once_launch_finds_it_installed_else_its_home_icon() {
     let icons = [KART.to_string()];
     let bootstrap = words(Label::ViaNdsBootstrap, Tone::Plain);
     assert_eq!((via(&bench, &[]), via(&bench, &icons)), (dash(), bootstrap.clone()));
-    let reading = Reading { file: "/_nds/TWiLightMenu/settings.ini".into(), key: "ROM_FOLDER".into() };
-    let folder = GameFolder { holds: Holds::DsGames, default: "/roms/nds".into(), reading: Some(reading) };
-    let games = Games { folders: vec![folder], ..Games::default() };
-    let launcher = Release { name: "Launcher".into(), ids: vec![LAUNCHER], games, ..Release::default() };
-    bench.nav.titles.cached.releases = Arc::new(Releases { releases: vec![launcher], ..Releases::default() });
     // Its files alone: Launch refuses, so the card names none.
-    bench.nav.titles.cached.sourced = vec![Sourced { title: LAUNCHER, ..Sourced::default() }];
+    bench.nav.titles.cached.sourced = vec![Sourced { title: TWILIGHT_TITLE, ..Sourced::default() }];
     assert_eq!((via(&bench, &[]), via(&bench, &icons)), (dash(), bootstrap));
-    installed(&bench, &[LAUNCHER]);
+    installed(&bench, &[TWILIGHT_TITLE]);
     let twlmenu = words(Label::ViaTwlMenu, Tone::Plain);
     assert_eq!((via(&bench, &[]), via(&bench, &icons)), (twlmenu.clone(), twlmenu));
 }
@@ -305,7 +271,7 @@ fn a_ds_file_names_twlmenu_once_launch_finds_it_installed_else_its_home_icon() {
 fn a_retro_game_card_shows_its_core_or_a_dash_and_emulated() {
     const GAMBATTE: u64 = 0x0004_0000_0BAC_0100;
     const GEARBOY: u64 = 0x0004_0000_0BAC_D400;
-    let bench = Bench::on_console("card-retro-file", &answered(), Fake::new(), ReleaseKey([0; 32]));
+    let bench = Bench::on_console("card-retro-file", &answered(), Fake::new());
     let sgb = Rom { kind: RomKind::Retro(System::Gb), path: "/roms/gb/Pocket Hero.sgb".into(), ..Rom::default() };
     let card = |bench: &Bench| bench.nav.titles.rom_card(&Frame::new(&bench.app, &bench.view), &sgb, &[]);
     let bare = card(&bench);

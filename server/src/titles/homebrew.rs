@@ -159,10 +159,15 @@ fn icon_offset(head: &[u8]) -> Option<u64> {
     (is_extended && size >= smdh::SIZE).then_some(u64::from(u32_le(head, ICON_OFFSET_AT)?))
 }
 
+/// Whether `release` lists `name` in the homebrew folder.
+pub fn lists_file(release: &Release, name: &str) -> bool {
+    release.homebrew_names().any(|known| is_same_text(known, name))
+}
+
 /// By the file's name, else by its short title.
 pub fn release_of_file(releases: &[Release], file: &HomebrewFile) -> Option<usize> {
     let name = file.file_name();
-    let by_file = releases.iter().position(|release| release.files.iter().any(|known| is_same_text(known, name)));
+    let by_file = releases.iter().position(|release| lists_file(release, name));
     let by_title =
         || releases.iter().position(|release| !file.title.is_empty() && is_same_text(&release.name, &file.title));
     by_file.or_else(by_title)

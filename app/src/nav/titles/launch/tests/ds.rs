@@ -6,12 +6,11 @@ use std::time::{Duration, Instant};
 use server::card::dirs;
 use server::config::Settings;
 use server::failure::Failure;
-use server::homebrew::games::{GameFolder, Games, Holds, Reading};
-use server::homebrew::{Release, Releases};
+use server::homebrew::known::{TWILIGHT_SETTINGS as SETTINGS, TWILIGHT_TITLE as TWILIGHT};
 use server::lock::LockExt;
 use server::platform::{Fs, Media, Power};
 use server::state::Finished;
-use server::storage::{AUTORUN_FILE, CHECKED_FILE, RELEASES_FILE};
+use server::storage::{AUTORUN_FILE, CHECKED_FILE};
 use server::time::Formats;
 use server::titles::kept::Build;
 use server::titles::rows::Row;
@@ -31,8 +30,6 @@ use crate::remote::Source;
 use crate::tests::{Bench, answered, card};
 use crate::whole::FsExt;
 
-const TWILIGHT: u64 = 0x0004_8004_5352_4C41;
-const SETTINGS: &str = "/_nds/TWiLightMenu/settings.ini";
 const BOOTSTRAP: &str = "/_nds/nds-bootstrap-release.nds";
 const HOMEBREW_BOOTSTRAP: &str = "/_nds/nds-bootstrap-hb-release.nds";
 const MENU: &str = "/_nds/TWiLightMenu/main.srldr";
@@ -47,15 +44,6 @@ const UNREADABLE: &str = "/roms/nds/Dash \u{1F3AE} Kart.nds";
 const UNREADABLE_SAVE: &str = "/roms/nds/saves/Dash \u{1F3AE} Kart.sav";
 /// How long noting a rename for undo may take.
 const NOTE_WAIT: Duration = Duration::from_secs(5);
-
-/// The kept table: TWiLight Menu++'s row alone.
-fn table() -> String {
-    let reading = Reading { file: SETTINGS.into(), key: "ROM_FOLDER".into() };
-    let folder = GameFolder { holds: Holds::DsGames, default: "/roms/nds".into(), reading: Some(reading) };
-    let games = Games { folders: vec![folder], ..Games::default() };
-    let release = Release { name: "TWiLight Menu++".into(), ids: vec![TWILIGHT], games, ..Release::default() };
-    Releases { checked: 1, releases: vec![release] }.serialize()
-}
 
 /// A retail game's header: Nintendo's tools set both hooks.
 fn header() -> Vec<u8> {
@@ -97,7 +85,6 @@ fn on_game(name: &str, settings: &Settings, files: &[(&str, Vec<u8>)], game: &st
 fn on_file(name: &str, settings: &Settings, files: &[(&str, Vec<u8>)], (game, head): (&str, &[u8])) -> Bench {
     let mut bench = Bench::new(name, Some(settings));
     let sd = bench.app.sd.as_ref();
-    put(sd, RELEASES_FILE, table().as_bytes());
     put(sd, game, head);
     files.iter().for_each(|(path, bytes)| put(sd, path, bytes));
     let builds = files.iter().any(|(path, _)| *path == SETTINGS).then_some(Build {
@@ -269,7 +256,6 @@ fn keep_leaves_every_name_and_launches_nothing() {
 fn in_unreadable_folder(name: &str) -> Bench {
     let mut bench = on(name, Tab::Home);
     let sd = bench.app.sd.as_ref();
-    put(sd, RELEASES_FILE, table().as_bytes());
     put(sd, "/\u{1F3AE}/Dash Kart.nds", &header());
     put(sd, "/\u{1F3AE}/saves/Dash Kart.sav", b"save");
     twilight().iter().for_each(|(path, bytes)| put(sd, path, bytes));
@@ -346,7 +332,6 @@ fn a_refused_jump_puts_the_autorun_key_back_at_once() {
 fn files_offers_the_same_launch_for_a_ds_game_on_the_sd_card() {
     let mut bench = on("ds-files", Tab::Home);
     let sd = bench.app.sd.as_ref();
-    put(sd, RELEASES_FILE, table().as_bytes());
     put(sd, "/Dash Kart.nds", &header());
     put(sd, "/Race.gba", b"data");
     twilight().iter().for_each(|(path, bytes)| put(sd, path, bytes));
@@ -428,7 +413,6 @@ fn with_other_codes() -> Vec<(&'static str, Vec<u8>)> {
 fn launched_from_files(name: &str, files: &[(&str, Vec<u8>)], head: &[u8]) -> Bench {
     let mut bench = on(name, Tab::Home);
     let sd = bench.app.sd.as_ref();
-    put(sd, RELEASES_FILE, table().as_bytes());
     put(sd, "/Dash Kart.nds", head);
     files.iter().for_each(|(path, bytes)| put(sd, path, bytes));
     let build = Build { id: TWILIGHT, media: Media::Nand, version: 0, size: 0 };

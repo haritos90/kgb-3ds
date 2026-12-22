@@ -2,17 +2,11 @@ use std::io;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use ed25519_compact::KeyPair;
-use server::bytes::hex;
-use server::homebrew::fetch::{DATA_BASE, HASH_NAME, TABLE_NAME};
-use server::homebrew::{Release as AppRelease, Releases};
 use server::platform::{Entry, FileRead, FileWrite, Fs, Media, Named, Space};
-use server::signature::signature_path;
 use server::titles::kept::Build;
 use server::titles::listing::{Details, TitleSource};
-use sha2::{Digest, Sha256};
 
-use crate::tests::{Served, package, site, stand_in};
+use crate::tests::{Served, package, row, site, stand_in, table_signer, table_site};
 
 /// Wraps `Fs` and counts every card read or stat.
 pub(super) struct CountingFs {
@@ -75,49 +69,14 @@ impl TitleSource for Installed {
     }
 }
 
-/// IEEE CRC32 for uncompressed gzip test tables.
-fn crc32(bytes: &[u8]) -> u32 {
-    let mut crc = 0xFFFF_FFFFu32;
-    for &byte in bytes {
-        crc ^= u32::from(byte);
-        for _ in 0..8 {
-            crc = if crc & 1 != 0 { (crc >> 1) ^ 0xEDB8_8320 } else { crc >> 1 };
-        }
-    }
-    !crc
+/// The table's row of an app that is not installed.
+pub(super) fn other() -> String {
+    row("Paddle", "v1.0.0", "", "%3DSX%/Paddle.3dsx")
 }
 
-/// Packs `plain` as one stored gzip member.
-fn gzip_stored(plain: &[u8]) -> Vec<u8> {
-    let len = u16::try_from(plain.len()).expect("short test table");
-    let mut out = vec![0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 255, 1];
-    out.extend_from_slice(&len.to_le_bytes());
-    out.extend_from_slice(&(!len).to_le_bytes());
-    out.extend_from_slice(plain);
-    out.extend_from_slice(&crc32(plain).to_le_bytes());
-    out.extend_from_slice(&(plain.len() as u32).to_le_bytes());
-    out
-}
-
-/// Signed homebrew table files served from the data branch.
-fn table_site(releases: &Releases, signer: &KeyPair) -> Served {
-    let plain = releases.serialize().into_bytes();
-    let hash = format!("{}  homebrew.tsv\n", hex(&Sha256::digest(&plain)).to_ascii_lowercase()).into_bytes();
-    let signature = signer.sk.sign(&hash, None).to_vec();
-    let hash_url = format!("{DATA_BASE}/{HASH_NAME}");
-    let table_url = format!("{DATA_BASE}/{TABLE_NAME}");
-    vec![(hash_url.clone(), hash), (signature_path(&hash_url), signature), (table_url, gzip_stored(&plain))]
-}
-
-/// Valid published homebrew table with `releases`.
-pub(super) fn table(releases: Vec<AppRelease>) -> Releases {
-    Releases { checked: 1_770_000_000, releases }
-}
-
-/// Serves both KGB release `version` and `releases` table.
-pub(super) fn full_site(version: &str, releases: &Releases) -> Served {
-    let signer = stand_in();
-    let mut served = site(version, &package(), &signer);
-    served.extend(table_site(releases, &signer));
+/// Serves both KGB release `version` and the table of `rows`.
+pub(super) fn full_site(version: &str, rows: &str) -> Served {
+    let mut served = site(version, &package(), &stand_in());
+    served.extend(table_site(rows, &table_signer()));
     served
 }

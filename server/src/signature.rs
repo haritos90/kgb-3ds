@@ -9,15 +9,33 @@ const SIGNATURE_SUFFIX: &str = ".sig";
 /// Bytes of a raw signature.
 pub const SIGNATURE_BYTES: usize = Signature::BYTES;
 
-/// The key releases and the homebrew table are signed with.
+/// The key the app's releases are signed with.
 pub const RELEASE_KEY: Key = Key([
     0x52, 0x63, 0x09, 0x9f, 0x42, 0x93, 0x35, 0xf2, 0x47, 0xb7, 0x4f, 0x1d, 0x16, 0x36, 0x30, 0x72, 0x01, 0x88, 0xe6,
     0xb6, 0x96, 0x9f, 0x9e, 0xd3, 0x05, 0x73, 0x42, 0x55, 0x54, 0xf7, 0x18, 0xfc,
 ]);
 
+/// The key the homebrew table's hash is signed with.
+pub const TABLE_KEY: Key = Key([
+    0x8d, 0x38, 0x0c, 0x04, 0xe6, 0x4f, 0x53, 0xfe, 0x48, 0xb8, 0x61, 0xe1, 0x98, 0xf7, 0x4a, 0x74, 0x45, 0xc5, 0xe3,
+    0x2a, 0x07, 0xd1, 0x82, 0x36, 0x31, 0x34, 0x44, 0x8d, 0x46, 0x71, 0x15, 0x17,
+]);
+
+/// The keys the app trusts.
+pub const KEYS: Keys = Keys { release: RELEASE_KEY, table: TABLE_KEY };
+
 /// An Ed25519 public key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Key(pub [u8; PublicKey::BYTES]);
+
+/// What each published file must be signed with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Keys {
+    /// The app's own releases.
+    pub release: Key,
+    /// The homebrew table.
+    pub table: Key,
+}
 
 impl Key {
     /// Whether `signature` is this key's, over exactly `file`.

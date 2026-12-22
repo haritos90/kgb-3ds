@@ -10,12 +10,14 @@ pub const SETTINGS_FILE: &str = app_path!("/settings.ini");
 pub const RESUME_FILE: &str = app_path!("/resume");
 /// The socket verdict: "ok", "bad" or unanswered starts.
 pub const NET_FILE: &str = app_path!("/net-v1");
-/// The trimmed list a homebrew check writes.
+/// The homebrew table as published, kept by the check.
 pub const RELEASES_FILE: &str = app_path!("/homebrew.tsv");
 /// The published hash of the table kept.
 pub const HASH_FILE: &str = app_path!("/homebrew.sha256");
-/// The app's key's signature over the hash file.
+/// The table key's signature over the hash file.
 pub const HASH_SIGNATURE_FILE: &str = app_path!("/homebrew.sha256.sig");
+/// The apps the newest tables brought or changed.
+pub const NEWS_FILE: &str = app_path!("/homebrew-news.tsv");
 /// The games table: a row per title the eShop sold.
 pub const GAMES_FILE: &str = app_path!("/games.tsv");
 /// The published hash of the games table kept.
@@ -51,13 +53,14 @@ pub const PLAYLISTS_FILE: &str = app_path!("/playlists-v1");
 pub const MUSIC_RESUME_FILE: &str = app_path!("/music-resume-v1");
 
 /// What the app trusts as it starts.
-const KEPT_FILES: [&str; 22] = [
+const KEPT_FILES: [&str; 23] = [
     SETTINGS_FILE,
     RESUME_FILE,
     NET_FILE,
     RELEASES_FILE,
     HASH_FILE,
     HASH_SIGNATURE_FILE,
+    NEWS_FILE,
     GAMES_FILE,
     GAMES_HASH_FILE,
     GAMES_HASH_SIGNATURE_FILE,
@@ -365,8 +368,7 @@ mod tests {
 
     #[test]
     fn a_table_placed_for_import_is_not_kept() {
-        let placed =
-            ["/homebrew.tsv.gz", "/homebrew.sha256", "/games.tsv"].map(|name| format!("/3ds/kgb/import{name}"));
+        let placed = ["/homebrew.tsv", "/homebrew.sha256", "/games.tsv"].map(|name| format!("/3ds/kgb/import{name}"));
         for path in placed.iter().map(String::as_str).chain(["/3ds/kgb/import"]) {
             assert!(!is_kept(path) && !holds_kept(path), "{path}");
         }

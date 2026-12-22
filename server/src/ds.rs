@@ -36,11 +36,10 @@ impl Folder {
         }
     }
 
-    /// Where it lies, as the table and launchers say.
-    pub fn path(self, places: &Places) -> Option<String> {
-        let place = places.find(self.holds())?;
-        let is_saves = self == self.saves();
-        Some(if is_saves { place.saves.target(&place.path) } else { place.path.clone() })
+    /// Where it lies, as its launcher says.
+    pub fn path(self, places: &Places) -> String {
+        let place = places.find(self.holds());
+        if self == self.saves() { place.saves.target(&place.path) } else { place.path.clone() }
     }
 
     /// Where the saves of games kept here go.
@@ -110,10 +109,8 @@ fn save_folder(fs: &dyn Fs, places: &Places, path: &str) -> Option<Folder> {
         games.find(|game| fs.stat(game).is_ok_and(|found| !found.is_folder))
     };
     let beside = game_in(paths::parent(path)).and_then(|game| game_folder(fs, &game).ok());
-    let holds_game = |folder: &Folder| {
-        let game = folder.path(places).and_then(|dir| game_in(&dir));
-        game.is_some_and(|game| RomKind::of(folder.holds()).holds(&game))
-    };
+    let holds_game =
+        |folder: &Folder| game_in(&folder.path(places)).is_some_and(|game| RomKind::of(folder.holds()).holds(&game));
     let placed = || [Folder::DsiWare, Folder::Games, Folder::GbaGames].into_iter().find(holds_game);
     beside.or_else(placed).map(Folder::saves)
 }
@@ -128,10 +125,10 @@ pub fn folder_of(fs: &dyn Fs, places: &Places, path: &str) -> io::Result<Option<
     }
 }
 
-/// A game file's folder, as the table and launchers say.
+/// A game file's folder, as its launcher says.
 pub fn target_of(fs: &dyn Fs, path: &str) -> io::Result<Option<String>> {
     let places = Places::read(fs);
-    Ok(folder_of(fs, &places, path)?.and_then(|folder| folder.path(&places)))
+    Ok(folder_of(fs, &places, path)?.map(|folder| folder.path(&places)))
 }
 
 /// Copies a game into its launcher's folder as a job.

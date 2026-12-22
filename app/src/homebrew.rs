@@ -14,9 +14,8 @@ use server::homebrew::latest::{self, Newest};
 use server::homebrew::schedule::{self, Moment};
 use server::homebrew::update::{self as release, Ready, declined};
 use server::lock::LockExt;
-use server::net::anchors::floor::Floor;
 use server::platform::{Fs, Worker};
-use server::signature::Key;
+use server::signature::{Key, Keys};
 use server::state::Note;
 use server::state::{Checks, Counter};
 use server::toast::Toast;
@@ -81,9 +80,7 @@ pub struct Homebrew {
     has_wifi: AtomicBool,
     started: Instant,
     /// What signs releases and the table.
-    key: Key,
-    /// The trusted time the table's signed times raise.
-    floor: &'static Floor,
+    keys: Keys,
     /// The app's newer release, downloaded and waiting.
     ready: Arc<Mutex<Option<Kept>>>,
     /// The release version answered Not now.
@@ -110,8 +107,8 @@ pub struct Homebrew {
 
 impl Homebrew {
     /// Reads the check times and any release kept on `sd`.
-    pub fn new(sd: &dyn Fs, start: Instant, key: Key, floor: &'static Floor) -> Homebrew {
-        let ready = release::tidy(sd, &key, server::VERSION).map(|ready| Kept::read(sd, ready));
+    pub fn new(sd: &dyn Fs, start: Instant, keys: Keys) -> Homebrew {
+        let ready = release::tidy(sd, &keys.release, server::VERSION).map(|ready| Kept::read(sd, ready));
         let declined = ready.as_ref().and_then(|_| declined::read(sd));
         Homebrew {
             is_running: Arc::default(),
@@ -120,8 +117,7 @@ impl Homebrew {
             is_new: Arc::default(),
             has_wifi: AtomicBool::new(false),
             started: start,
-            key,
-            floor,
+            keys,
             ready: Arc::new(Mutex::new(ready)),
             declined: Arc::new(Mutex::new(declined)),
             ready_turn: Arc::default(),
@@ -237,9 +233,9 @@ impl Homebrew {
         self.stamp.fetch_add(1, Ordering::AcqRel);
     }
 
-    /// What signs releases and the table.
+    /// What signs the app's releases.
     pub fn key(&self) -> Key {
-        self.key
+        self.keys.release
     }
 
     fn track(&self, check: Check) -> &Track {
@@ -317,7 +313,7 @@ impl App {
             plat: self.plat.clone(),
             sd: self.sd.clone(),
             state: self.state.clone(),
-            key: homebrew.key,
+            key: homebrew.keys.release,
             ready: homebrew.ready.clone(),
             declined: homebrew.declined.clone(),
             ready_turn: homebrew.ready_turn.clone(),
@@ -355,8 +351,7 @@ impl App {
             plat: self.plat.clone(),
             sd: self.sd.clone(),
             state: self.state.clone(),
-            key: homebrew.key,
-            floor: homebrew.floor,
+            keys: homebrew.keys,
             has_wifi,
             is_manual,
             refusals: self.refusals.clone(),

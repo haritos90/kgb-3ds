@@ -3,13 +3,6 @@ use std::path::PathBuf;
 use super::*;
 use crate::config::Settings;
 use crate::host::HostFs;
-use crate::roms::places::tests::{sample, table};
-use crate::storage::RELEASES_FILE;
-
-/// The kept table, as a card file.
-fn kept() -> (&'static str, Vec<u8>) {
-    (&RELEASES_FILE[1..], table().into_bytes())
-}
 
 /// A header whose unit code is `unit`.
 fn header(unit: u8) -> Vec<u8> {
@@ -39,11 +32,10 @@ fn names_suggest_a_folder_and_folders_hold_their_insides() {
     assert!(holds("/roms/nds", "/roms/nds") && holds("/roms/nds", "/roms/nds/Action"));
     assert!(!holds("/roms/nds", "/roms/ndsx") && !holds("/roms/nds/saves", "/roms/nds"));
     let (_, fs) = card("names", &[]);
-    let places = sample(&fs);
-    assert_eq!(Folder::DsiWareSaves.path(&places).as_deref(), Some("/roms/dsi/saves"));
-    assert_eq!(Folder::GbaGames.path(&places).as_deref(), Some("/gba"));
-    assert_eq!(Folder::GbaSaves.path(&places).as_deref(), Some("/3ds/open_agb_firm/saves"));
-    assert_eq!(Folder::Games.path(&Places::default()), None);
+    let places = Places::read(&fs);
+    assert_eq!(Folder::DsiWareSaves.path(&places), "/roms/dsi/saves");
+    assert_eq!(Folder::GbaGames.path(&places), "/gba");
+    assert_eq!(Folder::GbaSaves.path(&places), "/3ds/open_agb_firm/saves");
     assert!(is_placed("a.sav") && is_placed("a.nds") && is_placed("a.GBA") && !is_placed("a.3dsx"));
 }
 
@@ -57,13 +49,13 @@ fn the_header_tells_dsiware_from_games() {
         ("in/notes.txt", Vec::new()),
     ];
     let (_, fs) = card("header", &files);
-    let folder = |name: &str| folder_of(&fs, &sample(&fs), &format!("/in/{name}")).unwrap();
+    let folder = |name: &str| folder_of(&fs, &Places::read(&fs), &format!("/in/{name}")).unwrap();
     assert_eq!(folder("Game.nds"), Some(Folder::Games));
     assert_eq!(folder("Ware.nds"), Some(Folder::DsiWare));
     assert_eq!(folder("Tiny.nds"), Some(Folder::Games));
     assert_eq!(folder("Named.dsi"), Some(Folder::DsiWare));
     assert_eq!(folder("notes.txt"), None);
-    assert!(folder_of(&fs, &sample(&fs), "/in/Missing.nds").is_err());
+    assert!(folder_of(&fs, &Places::read(&fs), "/in/Missing.nds").is_err());
 }
 
 #[test]
@@ -78,7 +70,7 @@ fn a_save_follows_its_game() {
         ("roms/nds/Placed.nds", header(0)),
     ];
     let (_, fs) = card("saves", &files);
-    let folder = |name: &str| folder_of(&fs, &sample(&fs), &format!("/in/{name}")).unwrap();
+    let folder = |name: &str| folder_of(&fs, &Places::read(&fs), &format!("/in/{name}")).unwrap();
     assert_eq!(folder("Ware.sav"), Some(Folder::DsiWareSaves));
     assert_eq!(folder("Kept.sav"), Some(Folder::DsiWareSaves));
     assert_eq!(folder("Placed.sav"), Some(Folder::GameSaves));
@@ -92,10 +84,9 @@ fn a_gba_save_follows_open_agb_firms_rule() {
         ("in/Race.sav", Vec::new()),
         ("in/Placed.sav", Vec::new()),
         ("gba/Placed.gba", b"GBA".to_vec()),
-        kept(),
     ];
     let (root, fs) = card("gba-saves", &files);
-    assert_eq!(folder_of(&fs, &sample(&fs), "/in/Race.sav").unwrap(), Some(Folder::GbaSaves));
+    assert_eq!(folder_of(&fs, &Places::read(&fs), "/in/Race.sav").unwrap(), Some(Folder::GbaSaves));
     assert_eq!(target_of(&fs, "/in/Placed.sav").unwrap().as_deref(), Some("/3ds/open_agb_firm/saves"));
     std::fs::create_dir_all(root.join("3ds/open_agb_firm")).unwrap();
     std::fs::write(root.join("3ds/open_agb_firm/config.ini"), "[general]\nuseSavesFolder=false\n").unwrap();
@@ -103,19 +94,15 @@ fn a_gba_save_follows_open_agb_firms_rule() {
 }
 
 #[test]
-fn without_the_table_games_have_no_folder() {
-    let (_, fs) = card("no-table", &[("in/Game.nds", header(0)), ("in/Race.gba", b"GBA".to_vec())]);
-    assert_eq!(target_of(&fs, "/in/Game.nds").unwrap(), None);
-    assert_eq!(target_of(&fs, "/in/Race.gba").unwrap(), None);
-    let state = State::new(Settings::default());
-    copy_to_folder(&fs, &state, "/in/Game.nds");
-    assert!(state.transfers().is_empty() && state.finished().is_empty());
+fn games_have_a_folder_before_a_launcher_names_one() {
+    let (_, fs) = card("no-launcher", &[("in/Game.nds", header(0)), ("in/Race.gba", b"GBA".to_vec())]);
+    assert_eq!(target_of(&fs, "/in/Game.nds").unwrap().as_deref(), Some("/roms/nds"));
+    assert_eq!(target_of(&fs, "/in/Race.gba").unwrap().as_deref(), Some("/gba"));
 }
 
 #[test]
 fn copies_into_a_folder_made_for_it_and_keeps_what_is_there() {
-    let files =
-        [("in/Ware.nds", header(DSI_ONLY)), ("in/Game.nds", header(0)), ("roms/nds/Game.nds", b"old".to_vec()), kept()];
+    let files = [("in/Ware.nds", header(DSI_ONLY)), ("in/Game.nds", header(0)), ("roms/nds/Game.nds", b"old".to_vec())];
     let (root, fs) = card("copy", &files);
     let state = State::new(Settings::default());
     copy_to_folder(&fs, &state, "/in/Ware.nds");
@@ -138,7 +125,6 @@ fn copies_go_where_the_launchers_files_say() {
         ("in/Race.gba", b"gba".to_vec()),
         ("_nds/TWiLightMenu/settings.ini", b"[SRLOADER]\nROM_FOLDER = sd:/Games/DS\n".to_vec()),
         ("3ds/open_agb_firm/lastdir.txt", b"sdmc:/Games/GBA\0".to_vec()),
-        kept(),
     ];
     let (root, fs) = card("places", &files);
     assert_eq!(target_of(&fs, "/in/Race.gba").unwrap().as_deref(), Some("/Games/GBA"));

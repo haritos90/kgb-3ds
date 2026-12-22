@@ -88,6 +88,8 @@ pub const ENRICH_BATCH_BUDGET: Duration = Duration::from_millis(150);
 
 /// Checks wait, so Wi-Fi and the server settle first.
 pub const UPDATE_CHECK_SETTLE: Duration = Duration::from_secs(10);
+/// An app stays marked new or updated this long.
+pub const NEWS_KEPT: Duration = Duration::from_hours(30 * 24);
 
 // Screens.
 

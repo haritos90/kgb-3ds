@@ -5,14 +5,15 @@ use std::time::{Duration, Instant};
 use ed25519_compact::{KeyPair, Seed};
 use server::bytes::hex;
 use server::config::{AppUpdates, Settings};
+use server::homebrew::fetch::{DATA_BASE, HASH_NAME, TABLE_NAME};
 use server::homebrew::latest::{LATEST_URL, PACKAGE_URL};
 use server::homebrew::update::PACKAGE_NAME;
 use server::period::UPDATE_CHECK_SETTLE;
-use server::signature::{Key, signature_path};
+use server::signature::{Key, Keys, signature_path};
 use server::state::{Finished, JobEnd, Kind};
 use sha2::{Digest, Sha256};
 
-use super::{Bench, Fake, Served, answered, own_floor};
+use super::{Bench, Fake, Served, answered};
 
 /// The title the bench console runs as.
 pub const OWN: u64 = 0x0004_0000_0009_9D00;
@@ -21,6 +22,32 @@ pub const NEWER: &str = "99.0.0";
 /// Stands in for the release key, which stays private.
 pub fn stand_in() -> KeyPair {
     KeyPair::from_seed(Seed::new([7; Seed::BYTES]))
+}
+
+/// Stands in for the homebrew table's key, which stays private.
+pub fn table_signer() -> KeyPair {
+    KeyPair::from_seed(Seed::new([8; Seed::BYTES]))
+}
+
+/// The keys the stand-ins sign for.
+pub fn trusted() -> Keys {
+    Keys { release: Key(*stand_in().pk), table: Key(*table_signer().pk) }
+}
+
+/// A made-up app's row in the homebrew table.
+pub fn row(name: &str, version: &str, ids: &str, files: &str) -> String {
+    let app = "0123456789abcdef0123456789abcdef";
+    format!("{name}\t{version}\t2026-05-01\t{ids}\t{files}\tPat\tapp\tmit\t4\tA test.\t{app}\t\n")
+}
+
+/// The homebrew table of `rows`, as `signer` published it.
+pub fn table_site(rows: &str, signer: &KeyPair) -> Served {
+    let header = "name\tversion\treleased\tids\tfiles\tauthor\tcategories\tlicence\tstars\tdescription\tapp\tsaves";
+    let table = format!("{header}\n{rows}").into_bytes();
+    let hash = format!("{}\n", hex(&Sha256::digest(&table)).to_ascii_lowercase()).into_bytes();
+    let signature = signer.sk.sign(&hash, None).to_vec();
+    let at = |name: &str| format!("{DATA_BASE}/{name}");
+    vec![(at(HASH_NAME), hash), (signature_path(&at(HASH_NAME)), signature), (at(TABLE_NAME), table)]
 }
 
 /// A package of the running title, sized by its header.
@@ -50,7 +77,7 @@ pub fn site(version: &str, bytes: &[u8], signer: &KeyPair) -> Served {
 /// A launch with `updates` set, the homebrew check off.
 pub fn launched(name: &str, updates: AppUpdates, fake: Fake) -> Bench {
     let settings = Settings { app_check: updates, has_list_check: false, ..answered() };
-    Bench::on_console(name, &settings, fake, Key(*stand_in().pk))
+    Bench::on_console(name, &settings, fake)
 }
 
 impl Bench {
@@ -88,7 +115,7 @@ impl Bench {
 /// The app started again on `bench`'s card, online to `site`.
 pub fn restarted(bench: &Bench, site: Served) -> Bench {
     let fake = std::sync::Arc::new(Fake::installed(OWN, site));
-    let app = crate::app::App::trusting(fake.clone(), bench.app.sd.clone(), Key(*stand_in().pk), own_floor());
+    let app = crate::app::App::trusting(fake.clone(), bench.app.sd.clone(), trusted());
     let nav = crate::nav::Nav::starting(&app);
     Bench { view: crate::view::View::new(app.plat.as_ref()), app, nav, fake }
 }

@@ -3,9 +3,8 @@
 use std::io;
 
 use crate::firm::search;
-use crate::homebrew::Release;
-use crate::homebrew::source::How;
-use crate::platform::{Entry, Fs};
+use crate::homebrew::known;
+use crate::platform::Fs;
 use crate::state::Transfer;
 use crate::titles::Family;
 use crate::version::Version;
@@ -21,65 +20,32 @@ pub struct Sourced {
     pub version: String,
 }
 
-/// One file the table places for an app's title IDs.
-struct Source<'a> {
-    release: &'a Release,
-    path: &'a str,
-    entry: Entry,
+/// TWiLight Menu++'s version from its file; unchanged `old` kept.
+pub fn scan(fs: &dyn Fs, old: &[Sourced], job: &Transfer) -> Vec<Sourced> {
+    let (path, marker) = known::TWILIGHT_VERSION;
+    let Ok(entry) = fs.stat(path) else { return Vec::new() };
+    job.add_total(1);
+    if job.is_cancelled() {
+        return Vec::new();
+    }
+    job.add(1);
+    let title = known::TWILIGHT_TITLE;
+    let is_same = |old: &&Sourced| old.title == title && old.size == entry.size && old.written == entry.mtime;
+    let sourced = old.iter().find(is_same).cloned().unwrap_or_else(|| {
+        let version = read(fs, path, marker).ok().flatten().unwrap_or_default();
+        Sourced { title, size: entry.size, written: entry.mtime, version }
+    });
+    if !sourced.version.is_empty() {
+        job.found_one();
+    }
+    vec![sourced]
 }
 
-/// Each source's version; unchanged `known` kept.
-pub fn scan(fs: &dyn Fs, releases: &[Release], known: &[Sourced], job: &Transfer) -> Vec<Sourced> {
-    let files = releases.iter().filter(|release| release.source.how == How::File);
-    let present: Vec<Source> = files
-        .flat_map(|release| release.source.places.iter().map(move |path| (release, path)))
-        .filter_map(|(release, path)| fs.stat(path).ok().map(|entry| Source { release, path, entry }))
-        .collect();
-    job.add_total(present.len() as u64);
+/// The first version after `marker` in the file at `path`.
+fn read(fs: &dyn Fs, path: &str, marker: &str) -> io::Result<Option<String>> {
     let mut buffer = vec![0u8; search::CHUNK_BYTES];
-    (present.iter())
-        .take_while(|_| !job.is_cancelled())
-        .inspect(|_| job.add(1))
-        .flat_map(|source| read(fs, source, known, &mut buffer))
-        .inspect(|sourced| {
-            if !sourced.version.is_empty() {
-                job.found_one();
-            }
-        })
-        .collect()
-}
-
-/// The file's version for each title ID of its app.
-fn read(fs: &dyn Fs, source: &Source, known: &[Sourced], buffer: &mut [u8]) -> Vec<Sourced> {
-    let Source { release, path, entry } = source;
-    let cached = |id: u64| {
-        known.iter().find(|old| old.title == id && old.size == entry.size && old.written == entry.mtime).cloned()
-    };
-    let mut read_once = || -> String {
-        let found = fs.open(path).and_then(|mut file| search_file(file.as_mut(), buffer, &release.source.marker));
-        found.ok().flatten().unwrap_or_default()
-    };
-    let mut version = None;
-    release
-        .ids
-        .iter()
-        .map(|&title| {
-            cached(title).unwrap_or_else(|| Sourced {
-                title,
-                size: entry.size,
-                written: entry.mtime,
-                version: version.get_or_insert_with(&mut read_once).clone(),
-            })
-        })
-        .collect()
-}
-
-fn search_file(
-    file: &mut dyn crate::platform::FileRead,
-    buffer: &mut [u8],
-    marker: &str,
-) -> io::Result<Option<String>> {
-    Ok(search::marked_version(file, buffer, &[marker])?.map(|(_, version)| version))
+    let found = search::marked_version(fs.open(path)?.as_mut(), &mut buffer, &[marker])?;
+    Ok(found.map(|(_, version)| version))
 }
 
 /// Gives each family its version from `sourced`.
@@ -96,7 +62,8 @@ mod tests {
 
     use super::*;
     use crate::config::{Order, Settings};
-    use crate::homebrew::source::Source as Placed;
+    use crate::homebrew::Release;
+    use crate::homebrew::known::TWILIGHT_TITLE as TWILIGHT;
     use crate::homebrew::standing::Standing;
     use crate::host::HostFs;
     use crate::platform::{Media, Title};
@@ -104,14 +71,8 @@ mod tests {
     use crate::titles::rows::{self, Row};
     use crate::titles::{families, title_type};
 
-    const TWILIGHT: u64 = 0x0004_8004_5352_4C41;
     const PATH: &str = "/_nds/TWiLightMenu/settings.srldr";
     const TEXT_MAX_BYTES: usize = 16;
-
-    fn table() -> Vec<Release> {
-        let source = Placed { how: How::File, places: vec![PATH.into()], marker: "v".into() };
-        vec![Release { name: "TWiLight Menu++".into(), ids: vec![TWILIGHT], source, ..Release::default() }]
-    }
 
     /// Binary filler with `text` at `at`.
     fn placed(size: usize, at: usize, text: &[u8]) -> Vec<u8> {
@@ -130,7 +91,7 @@ mod tests {
 
     fn scanned(fs: &HostFs, known: &[Sourced]) -> Vec<Sourced> {
         let job = State::new(Settings::default()).begin(Kind::TitleScan.into(), 0, Reach::Anywhere);
-        scan(fs, &table(), known, &job.transfer)
+        scan(fs, known, &job.transfer)
     }
 
     fn version_in(name: &str, bytes: &[u8], chunk: usize) -> Option<String> {
@@ -158,7 +119,7 @@ mod tests {
     }
 
     #[test]
-    fn the_scan_reads_the_table_s_file_and_keeps_unchanged_ones() {
+    fn the_scan_reads_the_apps_file_and_keeps_an_unchanged_one() {
         let fs = card("sources-unit", &placed(4000, 700, b"v27.25.1\0"));
         let found = scanned(&fs, &[]);
         let shown = |found: &[Sourced]| found.iter().map(|one| (one.title, one.version.clone())).collect::<Vec<_>>();

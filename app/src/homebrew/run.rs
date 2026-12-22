@@ -11,9 +11,8 @@ use server::homebrew::fetch::Trust;
 use server::homebrew::latest::{self, Newest};
 use server::homebrew::update::{self as release, Take, declined};
 use server::lock::LockExt;
-use server::net::anchors::floor::Floor;
 use server::platform::{Fs, System};
-use server::signature::Key;
+use server::signature::{Key, Keys};
 use server::state::{Active, Counter, Job, JobEnd, Kind, Note, Reach, State, Subject, Transfer};
 use server::time;
 use server::toast::Toast;
@@ -102,10 +101,10 @@ fn download<'a>(
     move |url, most| client.get(url, &mut |body: &mut dyn Read| check::read_at_most(Cancellable { body, job }, most))?
 }
 
-/// Asks the data branch and keeps its table.
+/// Asks the table's repository and keeps its table.
 fn fetch(run: &Run, client: &mut dyn Download, job: &Transfer, now: u64) -> Result<Outcome, Failure> {
     let (sd, warn) = (run.sd.as_ref(), &mut |note| run.state.log(note));
-    check::check(sd, now, &run.key, run.floor, &mut download(client, job), warn)
+    check::check(sd, now, &run.keys.table, &mut download(client, job), warn)
 }
 
 /// Reads the app's newest version from its releases.
@@ -184,8 +183,7 @@ pub(super) struct Run {
     pub(super) plat: Arc<dyn Platform>,
     pub(super) sd: Arc<dyn Fs>,
     pub(super) state: Arc<State>,
-    pub(super) key: Key,
-    pub(super) floor: &'static Floor,
+    pub(super) keys: Keys,
     pub(super) has_wifi: bool,
     pub(super) is_manual: bool,
     pub(super) refusals: Refusals,
@@ -238,11 +236,10 @@ impl Run {
         // Each check is a row of its own.
         let list_row = self.list.as_ref().map(|_| self.begin_row(Check::List));
         let app_row = self.app.as_ref().map(|_| self.begin_row(Check::App));
-        let mut downloads = self.plat.downloads(Trust::Proven);
-        let client = downloads.as_mut();
         let mut list_err = None;
         if let (Some(list), Some(active)) = (self.list.take(), list_row) {
-            let table = self.table(client, &list.checked, &active.transfer);
+            let mut downloads = self.plat.downloads(Trust::Public);
+            let table = self.table(downloads.as_mut(), &list.checked, &active.transfer);
             active.transfer.add(1);
             let is_cancelled = active.transfer.is_cancelled();
             *list.state.locked() = match &table {
@@ -264,6 +261,8 @@ impl Run {
             self.toast_failure(list_err);
             return;
         };
+        let mut downloads = self.plat.downloads(Trust::Proven);
+        let client = downloads.as_mut();
         let found = self.newest(client, &app.checked, &active.transfer);
         active.transfer.add(1);
         let is_cancelled = active.transfer.is_cancelled();
@@ -339,7 +338,7 @@ impl Run {
             return Err(Failure::NoWifi.fault());
         }
         let now = time::now();
-        match newest(&self.key, client, job) {
+        match newest(&self.keys.release, client, job) {
             Ok(newest) => {
                 checked.set(now);
                 // A lost time only checks again sooner.

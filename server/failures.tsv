@@ -100,8 +100,6 @@ battery_critical	409	error_battery_critical	fix_charge
 needs_new_console	409	error_needs_new_console	fix_new_console
 exists	409	error_exists	fix_other_name
 already_in_place	409	error_already_in_place	fix_refresh
-no_game_folder	409	error_no_game_folder	fix_check_homebrew
-list_older	409	error_list_older	fix_check_homebrew
 already_running	409	error_already_running	fix_wait
 already_closing	409	error_already_closing	fix_wait
 transfers_running	409	error_transfers_running	fix_wait
@@ -169,7 +167,6 @@ published_unreadable	502	error_published_unreadable	fix_retry_later
 published_unsigned	502	error_published_unsigned	fix_retry_later
 published_signature_wrong	502	error_published_signature_wrong	fix_retry_later
 hash_mismatch	502	error_hash_mismatch	fix_retry_later
-table_unpack_failed	502	error_table_unpack_failed	fix_retry_later
 head_too_large	431	error_head_too_large	fix_reload
 line_too_long	431	error_line_too_long	fix_reload
 too_many_tries	429	error_too_many_tries	fix_retry_later

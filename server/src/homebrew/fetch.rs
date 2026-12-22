@@ -16,10 +16,10 @@ macro_rules! repository {
 }
 pub(crate) use repository;
 
-/// The repository's `data` branch.
-pub const DATA_BASE: &str = concat!("https://raw.githubusercontent.com/", repository!(), "/data");
-/// The gzipped table, as `tools/homebrew.py` writes it.
-pub const TABLE_NAME: &str = "homebrew.tsv.gz";
+/// The repository that publishes the table.
+pub const DATA_BASE: &str = "https://raw.githubusercontent.com/haritos90/universal-homebrew-info/main";
+/// The table: column names, then a line per app.
+pub const TABLE_NAME: &str = "homebrew.tsv";
 /// The table's SHA-256, in hex.
 pub const HASH_NAME: &str = "homebrew.sha256";
 

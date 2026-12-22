@@ -217,14 +217,6 @@ fn install_refusals_and_homebrew_placement() {
     assert_eq!(homebrew.status, 201);
     assert!(homebrew.text().contains("/3ds/tool/tool.3dsx"));
     assert_eq!(fs::read(fixture.root.join("3ds/tool/tool.3dsx")).unwrap(), b"new");
-    // Without the homebrew table no game folder is known.
-    let refused = fixture.call("PUT", "/:api/install/Game.nds", &[], b"NDS");
-    assert!(refused.status == 409 && refused.text().contains("Check homebrew updates"), "{}", refused.text());
-    assert!(!fixture.root.join("roms").exists());
-    let sources = include_str!("../../../tools/homebrew/sources.tsv");
-    let rows: String = sources.lines().skip(1).map(|line| line.replacen('\t', &"\t".repeat(7), 1) + "\n").collect();
-    let header = "name\tversion\treleased\tids\tfiles\ttitle\tabout\thow\tplaces\tmarker\tgames\tsaves";
-    fs::write(fixture.root.join("3ds/kgb/homebrew.tsv"), format!("checked\t1\n{header}\n{rows}")).unwrap();
     // DS games go to /roms/nds; one there stays.
     let game = fixture.call("PUT", "/:api/install/Game.nds", &[], b"NDS");
     assert!(game.status == 201 && game.text().contains("/roms/nds/Game.nds"), "{}", game.text());

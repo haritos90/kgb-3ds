@@ -8,10 +8,8 @@ use std::time::Instant;
 use server::card::dirs;
 use server::config::{Answer, Question, Settings};
 use server::host::HostFs;
-use server::net::anchors::floor::Floor;
 use server::period::PAGE_PIN_WINDOW;
 use server::platform::{Fs, Media};
-use server::signature::Key as SigningKey;
 use server::storage::SETTINGS_FILE;
 use server::time::Formats;
 use server::titles::kept::Build;
@@ -19,7 +17,7 @@ use server::titles::listing::{Details, TitleSource};
 use ui::Language;
 use ui::model::{BottomScreen, Key, TopScreen, Touch};
 
-use super::Fake;
+use super::{Fake, trusted};
 use crate::app::App;
 use crate::buttons::Buttons;
 use crate::nav::{Flow, Frame, Keys, Nav};
@@ -38,11 +36,6 @@ pub fn card(name: &str) -> Arc<dyn Fs> {
     std::fs::remove_dir_all(&root).ok();
     std::fs::create_dir_all(&root).unwrap();
     Arc::new(HostFs::new(&root).unwrap())
-}
-
-/// A trusted time of the test's own, never the app's.
-pub fn own_floor() -> &'static Floor {
-    Box::leak(Box::default())
 }
 
 /// Settings with every first-start question answered.
@@ -129,13 +122,13 @@ impl Bench {
         Bench::on_fake(sd, fake)
     }
 
-    /// The app on `fake` and the card `name`, trusting `key`.
-    pub fn on_console(name: &str, settings: &Settings, fake: Fake, key: SigningKey) -> Bench {
+    /// The app on `fake`, trusting the tests' keys.
+    pub fn on_console(name: &str, settings: &Settings, fake: Fake) -> Bench {
         let sd = card(name);
         sd.mkdirs(dirs::APP).unwrap();
         settings.save(sd.as_ref(), Formats::default()).unwrap();
         let fake = Arc::new(fake);
-        Bench::with(App::trusting(fake.clone(), sd, key, own_floor()), fake)
+        Bench::with(App::trusting(fake.clone(), sd, trusted()), fake)
     }
 
     fn with(app: App, fake: Arc<Fake>) -> Bench {

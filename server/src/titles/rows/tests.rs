@@ -45,8 +45,8 @@ fn sample(order: Order) -> Vec<Row> {
         file("/3ds/boot.3dsx", "", 5, 1_794_873_600),
     ];
     let releases = [
-        release("Checkpoint", "v5.3.0", &[0xB_CFFF], &["Checkpoint.3dsx"]),
-        release("ftpd", "v3.2.1", &[0xB_EEF5], &["ftpd.3dsx"]),
+        release("Checkpoint", "v5.3.0", &[0xB_CFFF], &["%3DSX%/Checkpoint.3dsx"]),
+        release("ftpd", "v3.2.1", &[0xB_EEF5], &["%3DSX%/ftpd.3dsx"]),
     ];
     rows(families(titles.to_vec()), files, &[], &[], &releases, order)
 }
@@ -171,8 +171,10 @@ fn firms_join_the_homebrew_section() {
     };
     let firms =
         [Firm::Luma(Luma { name: "Luma3DS".into(), ..Luma::decode(13 << 24 | 4 << 16, None) }), Firm::File(godmode)];
-    let releases =
-        [release("Luma3DS", "v13.5", &[], &["boot.firm"]), release("GodMode9", "v2.2.3", &[], &["GodMode9.firm"])];
+    let releases = [
+        release("Luma3DS", "v13.5", &[], &["/boot.firm"]),
+        release("GodMode9", "v2.2.3", &[], &["%FIRM%/GodMode9.firm"]),
+    ];
     let found = rows(Vec::new(), Vec::new(), &firms, &[], &releases, Order::default());
     assert_eq!(names(&found), ["Homebrew 2", "GodMode9 firm", "Luma3DS firm"]);
     assert_eq!((news(&found, 1).standing, news(&found, 2).standing), (Standing::Current, Standing::Outdated));

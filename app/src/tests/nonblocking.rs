@@ -23,7 +23,7 @@ use server::undo::{self, Deleting, Item};
 use ui::model::{Key, Tab, Top, Touch};
 
 use super::bench::root;
-use super::{Bench, Fake, GuardedFs, MainThreadGuard, answered, card, own_floor};
+use super::{Bench, Fake, GuardedFs, MainThreadGuard, answered, card};
 use crate::lights::{Input, Lights, Shell};
 use crate::meter::Meter;
 use crate::platform::{Battery, Platform};
@@ -433,7 +433,6 @@ fn installer_own_and_expire_cancelled_stay_nonblocking() {
 #[test]
 fn stay_connected_never_runs_on_main_thread() {
     let mut bench = guarded_bench("nonblocking-stay-connected", |_, _| {});
-    let _ = own_floor();
     bench.app.should_serve = true;
     bench.fake.guard.arm();
 

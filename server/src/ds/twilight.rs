@@ -10,9 +10,7 @@ use std::io;
 use crate::bytes::u32_le;
 use crate::card::{self, read_capped, read_exact_at, write_whole};
 use crate::failure::Failure;
-use crate::homebrew::Release;
-use crate::homebrew::games::Holds;
-use crate::paths;
+use crate::homebrew::known::{TWILIGHT_SETTINGS, TWILIGHT_TITLE};
 use crate::platform::{Fs, Media, Power, Title};
 use crate::roms::{DSI_ONLY, Rom, RomKind, UNIT_CODE_AT, ini};
 use crate::state::Note;
@@ -59,29 +57,9 @@ const LOAD_HOOKS: [usize; 2] = [0x70, 0x74];
 /// The whole DS header, as TWiLight Menu++ reads it.
 const HEAD_BYTES: usize = 0x200;
 
-/// TWiLight Menu++ as the homebrew table names it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Launcher {
-    pub title: u64,
-    /// Its settings file, which names the last-run game.
-    pub settings: String,
-}
-
-impl Launcher {
-    /// The release keeping DS games that has a title.
-    pub fn find(releases: &[Release]) -> Option<Launcher> {
-        releases.iter().find_map(|release| {
-            let title = release.ids.iter().copied().find(|id| *id > u64::from(u32::MAX))?;
-            let folder = release.games.folders.iter().find(|folder| folder.holds == Holds::DsGames)?;
-            let settings = paths::normalize(&folder.reading.as_ref()?.file)?;
-            Some(Launcher { title, settings })
-        })
-    }
-
-    /// Its title among `titles`, which a launch needs installed.
-    pub fn installed<'a>(&self, titles: &'a [Title]) -> Option<&'a Title> {
-        titles.iter().find(|title| title.id == self.title)
-    }
+/// Its title among `titles`, which a launch needs installed.
+pub fn installed(titles: &[Title]) -> Option<&Title> {
+    titles.iter().find(|title| title.id == TWILIGHT_TITLE)
 }
 
 /// Whether TWiLight Menu++'s last-run game can be `rom`.
@@ -95,22 +73,15 @@ pub struct Handover {
     /// Codes made for another game, removed first.
     stale: Vec<&'static str>,
     /// Each file with its new text, in writing order.
-    writes: Vec<(String, String)>,
-    /// The autorun value to put back, in which file.
-    put_back: Option<(String, String)>,
+    writes: Vec<(&'static str, String)>,
+    /// The autorun value to put back.
+    put_back: Option<String>,
     pub power: Power,
 }
 
 /// Checks what launching `path` needs, reading only.
-pub fn prepare(
-    fs: &dyn Fs,
-    launcher: Option<&Launcher>,
-    titles: Option<&[Title]>,
-    path: &str,
-) -> Result<Handover, Failure> {
-    let launcher = launcher.ok_or(Failure::TwilightMissing)?;
-    let titles = titles.ok_or(Failure::TitlesUnread)?;
-    let title = launcher.installed(titles).ok_or(Failure::TwilightMissing)?;
+pub fn prepare(fs: &dyn Fs, titles: Option<&[Title]>, path: &str) -> Result<Handover, Failure> {
+    let title = installed(titles.ok_or(Failure::TitlesUnread)?).ok_or(Failure::TwilightMissing)?;
     if !has_program(fs, MENU_PROGRAM)? {
         return Err(Failure::TwilightFilesMissing);
     }
@@ -120,7 +91,7 @@ pub fn prepare(
         return Err(Failure::NotLaunchable);
     }
     let is_homebrew = is_homebrew(&head);
-    let text = settings(fs, &launcher.settings)?;
+    let text = settings(fs, TWILIGHT_SETTINGS)?;
     let is_nightly = ini::value(&text, SECTION, NIGHTLY) == Some(ON);
     if !has_program(fs, BOOTSTRAPS[usize::from(is_homebrew)][usize::from(is_nightly)])? {
         return Err(Failure::BootstrapMissing);
@@ -153,12 +124,12 @@ pub fn prepare(
         let mut pairs = vec![(BOOTSTRAP_GAME, game.as_str())];
         pairs.extend(BOOTSTRAP_PLAIN);
         let named = ini::with_keys(&text, BOOTSTRAP_SECTION, &pairs).ok_or(Failure::GamePathUnwritable)?;
-        writes.push((BOOTSTRAP_SETTINGS.to_string(), named));
+        writes.push((BOOTSTRAP_SETTINGS, named));
     }
-    writes.push((launcher.settings.clone(), new));
+    writes.push((TWILIGHT_SETTINGS, new));
     let stale = codes::stale(fs, &Game { path: &game, header: &head, is_homebrew });
     let power = Power::Launch(title.id, title.media.unwrap_or(Media::Nand));
-    Ok(Handover { stale, writes, put_back: remembered.map(|value| (launcher.settings.clone(), value)), power })
+    Ok(Handover { stale, writes, put_back: remembered, power })
 }
 
 /// Whether TWiLight Menu++ reads `letter` back; libfat keeps 16 bits.
@@ -212,8 +183,8 @@ impl Handover {
     /// Removes stale codes, writes the marker, then the files.
     pub fn write(&self, fs: &dyn Fs) -> io::Result<()> {
         codes::remove(fs, &self.stale)?;
-        if let Some((file, value)) = &self.put_back {
-            write_whole(fs, AUTORUN_FILE, format!("{file}\n{value}\n").as_bytes())?;
+        if let Some(value) = &self.put_back {
+            write_whole(fs, AUTORUN_FILE, format!("{TWILIGHT_SETTINGS}\n{value}\n").as_bytes())?;
         }
         self.writes.iter().try_for_each(|(path, text)| write_whole(fs, path, text.as_bytes()))
     }

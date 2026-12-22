@@ -6,25 +6,23 @@ use std::time::{Duration, Instant};
 
 use server::config::registry::{HEADINGS, LIST};
 use server::config::{AppUpdates, Check, Settings};
-use server::homebrew::Release as AppRelease;
 use server::homebrew::latest::PACKAGE_URL;
 use server::homebrew::update::{self as release, PACKAGE_FILE};
 use server::platform::Media;
-use server::signature::Key;
 use server::state::{Finished, JobEnd, Kind, Reach, Subject};
 use server::storage::SETTINGS_FILE;
 use server::time::DateFormat;
 use server::titles::kept::Build;
 use ui::model::{Bottom, Fact, Key as Button, Menu, Opens, Tab, Tone, Top, Touch};
 
-use self::support::{CountingFs, Installed, full_site, table};
+use self::support::{CountingFs, Installed, full_site, other};
 use crate::app::App;
 use crate::language;
 use crate::nav::Nav;
 use crate::nav::tests::confirm;
 use crate::platform::Platform;
 use crate::tests::{
-    Bench, Fake, NEWER, OWN, Served, answered, launched, own_floor, package, restarted, site, stand_in,
+    Bench, Fake, NEWER, OWN, Served, answered, launched, package, restarted, row, site, stand_in, trusted,
 };
 use crate::view::View;
 use crate::whole::FsExt;
@@ -65,7 +63,7 @@ fn online(bench: &Bench) {
 }
 
 fn bench_with(name: &str, settings: &Settings, served: Served) -> Bench {
-    Bench::on_console(name, settings, Fake::installed(OWN, served), Key(*stand_in().pk))
+    Bench::on_console(name, settings, Fake::installed(OWN, served))
 }
 
 #[test]
@@ -73,9 +71,9 @@ fn opening_updates_shows_facts_and_never_starts_work_or_reads_sd() {
     let inner = crate::tests::card("updates-visit-clean");
     let reads = Arc::new(AtomicUsize::new(0));
     let counting = Arc::new(CountingFs { inner, reads: reads.clone() });
-    let fake = Arc::new(Fake::installed(OWN, full_site(NEWER, &table(Vec::new()))));
+    let fake = Arc::new(Fake::installed(OWN, full_site(NEWER, &other())));
     let settings = Settings { app_check: AppUpdates::Off, has_list_check: false, ..answered() };
-    let app = App::trusting(fake.clone(), counting, Key(*stand_in().pk), own_floor());
+    let app = App::trusting(fake.clone(), counting, trusted());
     app.update_settings(|current| *current = settings);
     let nav = Nav::starting(&app);
     let mut bench = Bench { view: View::new(app.plat.as_ref()), app, nav, fake };
@@ -114,7 +112,7 @@ fn opening_updates_shows_facts_and_never_starts_work_or_reads_sd() {
 #[test]
 fn manual_check_runs_both_checks_even_when_start_checks_are_off() {
     let settings = Settings { app_check: AppUpdates::Off, has_list_check: false, ..answered() };
-    let mut bench = bench_with("updates-both-off", &settings, full_site(server::VERSION, &table(Vec::new())));
+    let mut bench = bench_with("updates-both-off", &settings, full_site(server::VERSION, &other()));
     online(&bench);
     open_updates(&mut bench);
     bench.press(Button::A);
@@ -148,7 +146,7 @@ fn manual_check_runs_both_checks_even_when_start_checks_are_off() {
 #[test]
 fn manual_check_with_off_shows_available_then_a_downloads_and_asks() {
     let settings = Settings { app_check: AppUpdates::Off, has_list_check: false, ..answered() };
-    let mut bench = bench_with("updates-off-download", &settings, full_site(NEWER, &table(Vec::new())));
+    let mut bench = bench_with("updates-off-download", &settings, full_site(NEWER, &other()));
     online(&bench);
     open_updates(&mut bench);
     bench.press(Button::A);
@@ -179,7 +177,7 @@ fn manual_check_with_off_shows_available_then_a_downloads_and_asks() {
 #[test]
 fn manual_check_with_install_choice_asks_and_never_auto_installs() {
     let settings = Settings { app_check: AppUpdates::Install, has_list_check: false, ..answered() };
-    let mut bench = bench_with("updates-manual-no-auto", &settings, full_site(NEWER, &table(Vec::new())));
+    let mut bench = bench_with("updates-manual-no-auto", &settings, full_site(NEWER, &other()));
     online(&bench);
     open_updates(&mut bench);
     bench.press(Button::A);
@@ -232,7 +230,7 @@ fn failed_manual_check_toasts_once_and_start_failure_never_toasts() {
 #[test]
 fn checking_and_downloading_disable_a_and_show_live_values() {
     let settings = Settings { app_check: AppUpdates::Off, has_list_check: false, ..answered() };
-    let mut bench = bench_with("updates-live", &settings, full_site(NEWER, &table(Vec::new())));
+    let mut bench = bench_with("updates-live", &settings, full_site(NEWER, &other()));
     open_updates(&mut bench);
     bench.app.homebrew.mark_checking();
     assert_eq!(
@@ -357,15 +355,9 @@ fn deleting_or_installing_updates_the_page_and_system_row() {
 
 #[test]
 fn homebrew_outdated_count_shows_on_updates_without_visiting_titles() {
-    let releases = table(vec![AppRelease {
-        name: "ftpd".into(),
-        version: "v3.2.1".into(),
-        released: "2026-05-01".into(),
-        ids: vec![HOMEBREW_ID],
-        ..AppRelease::default()
-    }]);
+    let relay = row("Relay", "v3.2.1", &format!("{HOMEBREW_ID:X}"), "");
     let settings = Settings { app_check: AppUpdates::Off, has_list_check: false, ..answered() };
-    let mut bench = bench_with("updates-homebrew-count", &settings, full_site(server::VERSION, &releases));
+    let mut bench = bench_with("updates-homebrew-count", &settings, full_site(server::VERSION, &relay));
     // 0x0400 is v1.0.0, behind v3.2.1.
     let one = Installed(vec![Build { id: HOMEBREW_ID, media: Media::Sd, version: 0x0400, size: 1 << 20 }]);
     bench.fake.listing().list(&one, None).unwrap();
@@ -395,7 +387,7 @@ fn homebrew_outdated_count_shows_on_updates_without_visiting_titles() {
         (format!("1 update · {clock}").as_str(), Tone::Good)
     );
     // With zero outdated homebrew, Homebrew says up to date.
-    let mut current = bench_with("updates-homebrew-zero", &settings, full_site(server::VERSION, &table(Vec::new())));
+    let mut current = bench_with("updates-homebrew-zero", &settings, full_site(server::VERSION, &other()));
     current.fake.listing().list(&Installed(Vec::new()), None).unwrap();
     online(&current);
     let deadline = Instant::now() + Duration::from_secs(3);

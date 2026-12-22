@@ -1729,7 +1729,6 @@ error_battery_critical	SMALL	316	53	battery critical, connect the charger
 error_needs_new_console	SMALL	316	53	requires a New 3DS
 error_exists	SMALL	316	53	exists already
 error_already_in_place	SMALL	316	53	already in place
-error_no_game_folder	SMALL	316	53	no folder known for this game
 error_already_running	SMALL	316	53	already running
 error_already_closing	SMALL	316	53	already closing
 error_transfers_running	SMALL	316	53	transfers are running
@@ -1814,7 +1813,6 @@ error_time_unsynchronized	SMALL	316	53	time server not synchronized
 error_time_refused	SMALL	316	53	time server refused
 error_no_time_reply	SMALL	316	53	no reply from the time server
 error_list_stale	SMALL	316	53	list may be out of date
-error_list_older	SMALL	316	53	homebrew list older than the last one
 error_save_backup_failed	SMALL	316	53	save data could not be backed up
 error_save_not_restored	SMALL	316	53	save data not restored, backup kept
 error_save_size_changed	SMALL	316	53	save size changed, backup kept
@@ -1827,7 +1825,6 @@ error_published_unreadable	SMALL	316	53	published file unreadable
 error_published_unsigned	SMALL	316	53	published file unsigned
 error_published_signature_wrong	SMALL	316	53	published signature wrong
 error_hash_mismatch	SMALL	316	53	table hash mismatch
-error_table_unpack_failed	SMALL	316	53	table did not unpack
 error_no_thread	SMALL	316	53	no thread free
 error_loader_missing	SMALL	316	53	homebrew loader not answering
 error_titles_unread	SMALL	316	53	title list still being read
@@ -1972,7 +1969,6 @@ fix_pick_file	SMALL	316	53	choose a file
 fix_pick_title	SMALL	316	53	choose an installed title
 fix_make_parent	SMALL	316	53	create the folder first
 fix_refresh	SMALL	316	53	refresh the list
-fix_check_homebrew	SMALL	316	53	check homebrew updates
 fix_insert_game_card	SMALL	316	53	insert the game card
 fix_dump_in_godmode9	BODY	316	45	dump the card in GodMode9 first
 fix_install_launcher	BODY	316	45	install hblauncher_loader first

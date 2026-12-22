@@ -3,19 +3,23 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use ed25519_compact::{KeyPair, Seed};
-use server::bytes::hex;
 use server::config::{AppUpdates, Check, Settings};
-use server::homebrew::fetch::Trust;
+use server::failure::Failure;
+use server::homebrew::fetch::{DATA_BASE, HASH_NAME, TABLE_NAME, Trust};
 use server::homebrew::latest::{LATEST_URL, PACKAGE_URL};
 use server::homebrew::update::{PACKAGE_FILE, job};
-use server::signature::{Key, signature_path};
+use server::period::UPDATE_CHECK_SETTLE;
+use server::signature::signature_path;
 use server::state::{Finished, JobEnd, Kind, Reach, Subject};
-use server::storage::{HASH_FILE, HASH_SIGNATURE_FILE};
-use sha2::{Digest, Sha256};
+use server::storage::RELEASES_FILE;
 use ui::model::{Bottom, JobLine, Key as Button, Tab, Top, Touch};
 
 use super::CheckState;
-use crate::tests::{Bench, Fake, NEWER, OWN, SpyFs, answered, card, launched, own_floor, package, site, stand_in};
+use crate::app::App;
+use crate::tests::{
+    Bench, Fake, NEWER, OWN, Served, SpyFs, answered, card, launched, package, row, site, stand_in, table_signer,
+    table_site, trusted,
+};
 use crate::whole::FsExt;
 
 #[test]
@@ -28,7 +32,7 @@ fn no_automatic_updates_asks_nothing_at_launch() {
 /// Whether the homebrew check ran, its switch being `has_list_check`.
 fn list_check_ran(name: &str, has_list_check: bool) -> bool {
     let settings = Settings { app_check: AppUpdates::Off, has_list_check, ..answered() };
-    let bench = Bench::on_console(name, &settings, Fake::installed(OWN, Vec::new()), Key(*stand_in().pk));
+    let bench = Bench::on_console(name, &settings, Fake::installed(OWN, Vec::new()));
     bench.tick();
     bench
         .app
@@ -52,7 +56,7 @@ fn the_homebrew_check_does_not_run_while_its_switch_is_off() {
 fn the_checks_run_once_a_launch_however_long_it_stays_up() {
     let settings = Settings { app_check: AppUpdates::Download, has_list_check: true, ..answered() };
     let fake = Fake::installed(OWN, site(NEWER, &package(), &stand_in()));
-    let bench = Bench::on_console("checks-once", &settings, fake, Key(*stand_in().pk));
+    let bench = Bench::on_console("checks-once", &settings, fake);
     bench.tick();
     let asked = bench.asked().len();
     assert!(asked > 0);
@@ -66,7 +70,7 @@ fn the_checks_run_once_a_launch_however_long_it_stays_up() {
 fn each_check_is_its_own_row_and_ends_on_its_own() {
     let settings = Settings { app_check: AppUpdates::Download, has_list_check: true, ..answered() };
     let fake = Fake::installed(OWN, site(NEWER, &package(), &stand_in()));
-    let bench = Bench::on_console("two-checks", &settings, fake, Key(*stand_in().pk));
+    let bench = Bench::on_console("two-checks", &settings, fake);
     bench.tick();
     let checks: Vec<_> = (bench.app.state.finished().into_iter())
         .filter_map(|finished| match finished {
@@ -83,7 +87,7 @@ fn each_check_is_its_own_row_and_ends_on_its_own() {
 #[test]
 fn a_failed_check_names_who_answered_and_with_which_status() {
     let settings = Settings { app_check: AppUpdates::Download, has_list_check: true, ..answered() };
-    let bench = Bench::on_console("checks-answered", &settings, Fake::installed(OWN, Vec::new()), Key(*stand_in().pk));
+    let bench = Bench::on_console("checks-answered", &settings, Fake::installed(OWN, Vec::new()));
     bench.tick();
     let ends: Vec<_> = (bench.app.state.finished().into_iter())
         .filter_map(|finished| match finished {
@@ -215,12 +219,7 @@ fn a_release_kept_on_the_card_waits_at_the_next_launch() {
     let first =
         launched("updates-kept", AppUpdates::Download, Fake::installed(OWN, site(NEWER, &package(), &stand_in())));
     first.tick();
-    let next = crate::app::App::trusting(
-        Arc::new(Fake::installed(OWN, Vec::new())),
-        first.app.sd.clone(),
-        Key(*stand_in().pk),
-        own_floor(),
-    );
+    let next = App::trusting(Arc::new(Fake::installed(OWN, Vec::new())), first.app.sd.clone(), trusted());
     assert_eq!(next.homebrew.ready().map(|ready| ready.version), Some(NEWER.into()));
     // Not running as an installed title: only the check.
     let mut loose = Fake::installed(OWN, site(NEWER, &package(), &stand_in()));
@@ -238,20 +237,82 @@ fn the_package_keeps_the_title_installed_copies_update_in_place() {
     assert_eq!(unique.map(|(_, id)| id.trim()), Some("0xF3D5E"));
 }
 
+/// A launch that checks only the homebrew table, over with.
+fn table_checked(app: &App, fake: &Fake) -> (JobEnd, Vec<String>) {
+    app.tick_homebrew(true, Instant::now() + UPDATE_CHECK_SETTLE);
+    let mut ends = app.state.finished().into_iter().filter_map(|finished| match finished {
+        Finished::Job(ended) if ended.job.subject == Subject::Check(Check::List) => Some(ended.end),
+        _ => None,
+    });
+    (ends.next_back().unwrap(), fake.asked.lock().unwrap().clone())
+}
+
+/// The first launch on the card `name`, online to `served`.
+fn table_launch(name: &str, served: Served) -> Bench {
+    let settings = Settings { app_check: AppUpdates::Off, has_list_check: true, ..answered() };
+    Bench::on_console(name, &settings, Fake::installed(OWN, served))
+}
+
+/// The next launch on `bench`'s card: its end and requests.
+fn relaunched(bench: &Bench, fake: Fake) -> (JobEnd, Vec<String>) {
+    let fake = Arc::new(fake);
+    let app = App::trusting(fake.clone(), bench.app.sd.clone(), trusted());
+    table_checked(&app, &fake)
+}
+
+fn at(name: &str) -> String {
+    format!("{DATA_BASE}/{name}")
+}
+
+fn paddle(version: &str) -> String {
+    row("Paddle", version, "FA001", "%3DSX%/Paddle.3dsx")
+}
+
 #[test]
-fn the_floor_starts_at_the_kept_hash_files_signed_time() {
-    let sd = card("floor-start");
-    sd.mkdirs(server::card::dirs::APP).unwrap();
-    let file = format!("{}\nsigned\t1900000000\n", hex(&Sha256::digest(b"table"))).into_bytes();
-    sd.write_all(HASH_FILE, &file).unwrap();
-    sd.write_all(HASH_SIGNATURE_FILE, stand_in().sk.sign(&file, None).as_slice()).unwrap();
-    let floor = own_floor();
-    crate::app::App::trusting(Arc::new(Fake::new()), sd.clone(), Key(*stand_in().pk), floor);
-    assert_eq!(floor.now(), 1_900_000_000);
-    let unsigned = own_floor();
-    sd.write_all(HASH_SIGNATURE_FILE, &[0; 64]).unwrap();
-    crate::app::App::trusting(Arc::new(Fake::new()), sd, Key(*stand_in().pk), unsigned);
-    assert_eq!(unsigned.now(), server::net::anchors::floor::built());
+fn the_homebrew_check_keeps_the_signed_table_and_asks_once_when_unchanged() {
+    let served = || table_site(&paddle("v1.0.0"), &table_signer());
+    let bench = table_launch("table-new", served());
+    let (end, asked) = table_checked(&bench.app, &bench.fake);
+    assert_eq!((end, asked), (JobEnd::Done, vec![at(HASH_NAME), signature_path(&at(HASH_NAME)), at(TABLE_NAME)]));
+    assert_eq!(*bench.fake.trusted.lock().unwrap(), [Trust::Public; 3], "the certificate must check out");
+    assert_eq!(bench.app.sd.read_all(RELEASES_FILE).unwrap(), served()[2].1);
+    assert!(bench.app.homebrew.take_new());
+    let log: Vec<String> = bench
+        .app
+        .state
+        .with_log_since(0, |fresh| fresh.lines.map(|line| line.text(ui::Language::DEFAULT.locale())).collect());
+    assert!(log.iter().any(|line| line.contains("1 app")), "{log:?}");
+    let (end, asked) = relaunched(&bench, Fake::installed(OWN, served()));
+    assert_eq!((end, asked), (JobEnd::Done, vec![at(HASH_NAME)]));
+}
+
+#[test]
+fn each_bad_answer_ends_the_homebrew_check_with_its_cause() {
+    let bench = table_launch("table-bad", table_site(&paddle("v1.0.0"), &table_signer()));
+    bench.tick();
+    let kept = bench.app.sd.read_all(RELEASES_FILE).unwrap();
+    let good = || table_site(&paddle("v2.0.0"), &table_signer());
+    let mut wrong_hash = good();
+    wrong_hash[2].1[100] ^= 1;
+    let huge = "x".repeat(server::homebrew::MAX_TABLE_BYTES);
+    let sites = [
+        (wrong_hash, None, Failure::HashMismatch),
+        (table_site(&paddle("v2.0.0"), &stand_in()), None, Failure::PublishedSignatureWrong),
+        (good(), Some(at(TABLE_NAME)), Failure::ConnectionClosed),
+        (good()[..2].to_vec(), None, Failure::SiteMissing),
+        (table_site(&huge, &table_signer()), None, Failure::ReplyTooLarge),
+        (table_site("", &table_signer()), None, Failure::PublishedUnreadable),
+    ];
+    for (served, cut, why) in sites {
+        let mut fake = Fake::installed(OWN, served);
+        fake.cut = cut;
+        let (end, _) = relaunched(&bench, fake);
+        let JobEnd::Failed(fault) = end else { panic!("{why:?}: {end:?}") };
+        assert_eq!(fault.failure, why);
+        assert_eq!(bench.app.sd.read_all(RELEASES_FILE).unwrap(), kept, "{why:?}");
+    }
+    let (end, _) = relaunched(&bench, Fake::installed(OWN, good()));
+    assert_eq!((end, bench.app.sd.read_all(RELEASES_FILE).unwrap()), (JobEnd::Done, good()[2].1.clone()));
 }
 
 #[test]
@@ -259,7 +320,7 @@ fn offline_check_updates_checks_for_import_off_the_main_thread() {
     let main = std::thread::current().id();
     let spy = SpyFs::new(card("offline-import-off-thread"));
     let fake = Arc::new(Fake::installed(OWN, Vec::new()));
-    let app = crate::app::App::trusting(fake.clone(), spy.clone(), Key(*stand_in().pk), own_floor());
+    let app = App::trusting(fake.clone(), spy.clone(), trusted());
     spy.clear();
     fake.workers_apart.store(true, Ordering::Relaxed);
     let held = fake.lane_pause.lock().unwrap();
