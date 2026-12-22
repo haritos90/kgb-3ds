@@ -60,6 +60,7 @@ use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::{Arc, Mutex};
 use ui::Label;
 
+pub use exit::Leaving;
 pub use info::{Lid, relaunches};
 use info::{
     MODELS, battery, battery_heat, config_byte, default_formats, firmware, is_lid_open, luma, read_lid_open, twl_space,

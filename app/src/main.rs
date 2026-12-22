@@ -33,6 +33,7 @@ mod whole;
 use run::Loop;
 
 fn main() {
+    let _leaving = plat::Leaving;
     plat::hook_panics();
     Loop::start().run();
 }

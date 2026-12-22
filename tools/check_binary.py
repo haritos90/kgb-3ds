@@ -41,10 +41,15 @@ FORBIDDEN_SYMBOLS = {
     "romfsInit",
 }
 
-# libctru calls EXIT_CALLER, which calls EXIT_FN: weak in libctru, the app's own here.
-EXIT_CALLER = "__ctru_exit"
-EXIT_FN = "__libctru_exit"
-END_PROCESS_FN = "svcExitProcess"
+# The app's own functions at the end of the process, weak or missing in libctru.
+EXIT_FNS = ("userAppExit", "__libctru_exit")
+# Callers and what they call there: an abort breaks, any other end exits.
+EXIT_CALLS = (
+    ("__appExit", "userAppExit"),
+    ("userAppExit", "svcBreak"),
+    ("__ctru_exit", "__libctru_exit"),
+    ("__libctru_exit", "svcExitProcess"),
+)
 # Freeing the heap unmaps the stacks of threads still running.
 MEMORY_FN = "svcControlMemory"
 MEMORY_SVC = 0x01
@@ -132,13 +137,13 @@ def _callers_of(target, funcs, addr_to_name):
 def check_exit(funcs, addr_to_name, all_by_name):
     """Checks that the app's own exit is linked and that nothing can unmap the heap."""
     errors = []
-    kinds = [kind for _addr, kind in all_by_name.get(EXIT_FN, [])]
-    if kinds != ["T"]:
-        errors.append(f"{EXIT_FN} must be the app's own (one 'T' symbol), found {kinds}")
-    if EXIT_CALLER not in _callers_of(EXIT_FN, funcs, addr_to_name):
-        errors.append(f"{EXIT_CALLER} does not end in {EXIT_FN}")
-    if EXIT_FN not in _callers_of(END_PROCESS_FN, funcs, addr_to_name):
-        errors.append(f"{EXIT_FN} does not call {END_PROCESS_FN}")
+    for name in EXIT_FNS:
+        kinds = [kind for _addr, kind in all_by_name.get(name, [])]
+        if kinds != ["T"]:
+            errors.append(f"{name} must be the app's own (one 'T' symbol), found {kinds}")
+    for caller, called in EXIT_CALLS:
+        if caller not in _callers_of(called, funcs, addr_to_name):
+            errors.append(f"{caller} does not call {called}")
     callers = _callers_of(MEMORY_FN, funcs, addr_to_name)
     if callers != MEMORY_CALLERS:
         errors.append(f"{MEMORY_FN} is used by {sorted(callers)}, expected {sorted(MEMORY_CALLERS)}")
