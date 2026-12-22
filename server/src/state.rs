@@ -138,8 +138,8 @@ pub struct State {
     /// Console NAND changes are open: the NAND PIN was typed.
     nand_unlocked: AtomicBool,
     devices: Roster,
-    /// Held while the undo space changes.
-    undo: Mutex<()>,
+    /// Held while undo changes; entries from its id on stay.
+    undo: Mutex<Option<u32>>,
     undo_snapshot: Mutex<Option<Arc<[UndoSummary]>>>,
     /// Coordinates active replace set-asides, sweeps and journal saves.
     asides: asides::Asides,
@@ -208,7 +208,7 @@ impl State {
             throttle: Throttle::default(),
             nand_unlocked: AtomicBool::new(false),
             devices: Roster::default(),
-            undo: Mutex::new(()),
+            undo: Mutex::default(),
             undo_snapshot: Mutex::new(None),
             asides: asides::Asides::default(),
             remote: remote::Remote::default(),
@@ -234,7 +234,7 @@ impl State {
     }
 
     /// Holds the undo space for one change at a time.
-    pub fn undo_lock(&self) -> std::sync::MutexGuard<'_, ()> {
+    pub fn undo_lock(&self) -> std::sync::MutexGuard<'_, Option<u32>> {
         self.undo.locked()
     }
 

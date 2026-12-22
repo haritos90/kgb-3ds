@@ -13,7 +13,7 @@ use crate::net::waits::{LINK_HEAD_TIMEOUT, Watch};
 use crate::platform::{Answer, Fs, STATUS_OK, Said, System, Trust};
 use crate::pump::{self, Sink};
 use crate::state::{State, Transfer};
-use crate::undo;
+use crate::undo::Room;
 
 /// GitHub's downloads take one or two.
 const MOST_REDIRECTS: usize = 5;
@@ -27,6 +27,20 @@ pub struct Web<'a> {
     pub fs: &'a dyn Fs,
     pub state: &'a State,
     pub transfer: &'a Arc<Transfer>,
+}
+
+/// A body whose bytes get their room as they arrive.
+struct Arriving<'a> {
+    body: &'a mut dyn Read,
+    room: Room<'a>,
+}
+
+impl Read for Arriving<'_> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        let read = self.body.read(buffer)?;
+        self.room.take(read as u64)?;
+        Ok(read)
+    }
 }
 
 /// Takes a body and its stated length.
@@ -90,15 +104,13 @@ impl Web<'_> {
             if size > FAT_FILE_MAX_BYTES {
                 return Err(Failure::FatLimit.io(io::ErrorKind::FileTooLarge));
             }
-            let needed = size.saturating_add(FREE_RESERVE_BYTES);
-            let free = undo::make_room(self.fs, self.state, needed)?;
-            if free < needed {
-                return Err(Failure::StorageFull.io(io::ErrorKind::StorageFull));
-            }
+            let room = Room::plan(self.fs, self.state, size, FREE_RESERVE_BYTES)?;
+            let (sized, most) = (length.filter(|_| room.is_free()), length.unwrap_or(room.left()));
             self.transfer.add_total(size);
-            let mut incoming = Incoming::new(body, self.transfer.clone(), length);
-            incoming.most = Some((free - FREE_RESERVE_BYTES, Failure::StorageFull));
-            let sink = Sink::File(self.fs.create(path, length)?);
+            let mut body = Arriving { body, room };
+            let mut incoming = Incoming::new(&mut body, self.transfer.clone(), length);
+            incoming.most = Some((most, Failure::StorageFull));
+            let sink = Sink::File(self.fs.create(path, sized)?);
             let (written, sink) = pump::upload(self.system, Some(self.state), self.transfer, &mut incoming, sink);
             // The file closes before a failure removes it.
             let ended = match written {

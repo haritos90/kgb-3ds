@@ -14,6 +14,7 @@ use crate::store::follow::Phase;
 
 mod guarded;
 mod hostile;
+mod losses;
 mod questions;
 mod releases;
 
@@ -196,12 +197,12 @@ fn an_extraction_replaces_files_as_one_change() {
     assert_eq!(rig.undone(), [["/3ds/Sample/one", "/3ds/Sample/two"]]);
     assert_eq!(noted(&rig), ["+/3ds/Sample/new", "*/3ds/Sample/one", "*/3ds/Sample/two"]);
     let entry = undo_entry(&rig);
-    crate::undo::restore(rig.fs.as_ref(), &rig.state, entry).unwrap();
+    undo::restore(rig.fs.as_ref(), &rig.state, entry).unwrap();
     assert!(rig.card().contains(&"3ds/Sample/one=old 1".into()), "{:?}", rig.card());
 }
 
 fn undo_entry(rig: &Rig) -> u32 {
-    crate::undo::entries(rig.fs.as_ref(), &rig.state).unwrap()[0].id
+    undo::entries(rig.fs.as_ref(), &rig.state).unwrap()[0].id
 }
 
 #[test]

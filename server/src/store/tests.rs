@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use super::follow::{Ask, Listed, Look, Phase, Question};
 use super::script::{Plan, Step};
 use super::*;
-use crate::config::Settings;
+use crate::config::{Settings, UndoSpace};
 use crate::failure::{Failure, Fault};
 use crate::files::tripwire::{Act, Moment, Op, Snag};
 use crate::host::{HostFs, HostSystem, Site};
@@ -75,6 +75,12 @@ pub(super) fn order(app: &str, script: &str, lines: &[Line<'_>]) -> Order {
     Order { app: app.into(), script: script.into(), version, released, plan: plan(lines) }
 }
 
+/// Gives the undo space `megabytes`; none turns it off.
+pub(super) fn size_undo(rig: &Rig, megabytes: u32) {
+    let undo_space = UndoSpace::ALL.into_iter().find(|space| space.megabytes() == megabytes).unwrap();
+    rig.state.set_settings(Settings { undo_space, ..Settings::default() });
+}
+
 /// Waits for `is_done`, at most `LONGEST_WAIT`.
 pub(super) fn wait(what: &str, is_done: impl Fn() -> bool) {
     let deadline = Instant::now() + LONGEST_WAIT;
@@ -139,6 +145,12 @@ impl Rig {
         let at = self.root.join(path);
         std::fs::create_dir_all(at.parent().unwrap()).unwrap();
         std::fs::write(at, text).unwrap();
+    }
+
+    /// Puts a file of `size` zeros.
+    pub fn put_sized(&self, path: &str, size: u64) {
+        self.put(path, "");
+        std::fs::File::options().write(true).open(self.root.join(path)).unwrap().set_len(size).unwrap();
     }
 
     /// Every file of the card, and every empty folder.

@@ -10,12 +10,22 @@ use crate::files;
 use crate::platform::{Fs, Titles};
 use crate::state::{Note, Reach, State};
 use crate::title_id::media_for;
+use crate::undo::{self, Item, Kind};
+
+/// A file a removal takes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Leaving {
+    pub path: String,
+    /// A file the app never placed was there.
+    pub is_replaced: bool,
+    pub size: u64,
+}
 
 /// Everything a removal touches, by name.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Removal {
     pub app: String,
-    pub files: Vec<File>,
+    pub files: Vec<Leaving>,
     /// Folders the app's scripts made; full ones stay.
     pub folders: Vec<String>,
     /// Titles to uninstall under Titles; no removal takes them.
@@ -27,13 +37,12 @@ pub struct Removal {
 impl Removal {
     /// Adds the file at `path` if it may go.
     fn add(&mut self, fs: &dyn Fs, file: File) -> Result<()> {
-        if metadata(fs, &file.path)?.is_none_or(|found| found.is_folder) {
-            return Ok(());
-        }
-        if place::is_start_file(&file.path) {
-            self.left.push(file.path);
+        let File { path, is_replaced } = file;
+        let Some(found) = metadata(fs, &path)?.filter(|found| !found.is_folder) else { return Ok(()) };
+        if place::is_start_file(&path) {
+            self.left.push(path);
         } else {
-            self.files.push(file);
+            self.files.push(Leaving { path, is_replaced, size: found.size });
         }
         Ok(())
     }
@@ -79,11 +88,20 @@ impl Removal {
         self.files.is_empty() && self.titles.is_empty()
     }
 
+    /// Whether undo keeps every file that goes.
+    pub fn is_kept(&self, state: &State) -> bool {
+        let item = |file: &Leaving| Item::stored(Kind::Deleted, &file.path, false, file.size);
+        self.files.is_empty()
+            || undo::would_keep(undo::limit_now(state), &self.files.iter().map(item).collect::<Vec<_>>())
+    }
+
     /// Deletes the files as one job, then emptied folders.
-    pub(super) fn run(&self, fs: &dyn Fs, state: &Arc<State>, reach: Reach) {
+    pub(super) fn run(&self, fs: &dyn Fs, state: &Arc<State>, reach: Reach, may_lose: bool) {
         let sources: Vec<String> = self.files.iter().map(|file| file.path.clone()).collect();
-        if !sources.is_empty() {
+        if !sources.is_empty() && may_lose {
             files::run(fs, state, files::Job::Delete, &sources, "", reach);
+        } else if !sources.is_empty() {
+            files::delete_kept(files::begin(state, files::Job::Delete, &sources, reach), fs, state, &sources);
         }
         // Inner folders come after the ones that hold them.
         for folder in self.folders.iter().rev() {

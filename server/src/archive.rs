@@ -200,15 +200,15 @@ fn pass(from: &mut dyn io::Read, transfer: &Transfer) -> io::Result<()> {
     }
 }
 
-/// Creates `to` through `fill`; a failure leaves no file.
+/// Fills the file `made` at `to`; a failure leaves none.
 fn write_file(
     fs: &dyn Fs,
     to: &str,
-    size: u64,
+    made: io::Result<Box<dyn FileWrite + '_>>,
     transfer: &Transfer,
     fill: &mut dyn FnMut(&mut Output) -> io::Result<()>,
 ) -> io::Result<()> {
-    let written = fs.create(to, Some(size)).and_then(|mut file| {
+    let written = made.and_then(|mut file| {
         let mut output = Output::new(file.as_mut(), transfer);
         fill(&mut output)?;
         output.flush()?;
@@ -276,7 +276,7 @@ impl Target for Destination<'_> {
         if !self.is_new && self.fs.stat(&to).is_ok() {
             return Err(card::exists_already());
         }
-        write_file(self.fs, &to, size, self.transfer, fill)?;
+        write_file(self.fs, &to, self.fs.create(&to, Some(size)), self.transfer, fill)?;
         self.kept.set(self.kept.get() + 1);
         Ok(())
     }

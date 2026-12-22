@@ -22,19 +22,15 @@ const ROW_LETTERS: u64 = 13;
 
 /// Entries that may leave unasked; ticket copies never do.
 fn droppable(book: &Book) -> impl Iterator<Item = &Entry> {
-    book.entries.iter().filter(|entry| !entry.holds_tickets())
+    book.entries.iter().filter(|entry| !entry.holds_tickets() && !book.is_held(entry))
 }
 
 /// Takes the oldest `count` droppable entries off `book`.
 #[inline(never)]
 #[optimize(size)]
 fn take_oldest(book: &mut Book, count: usize) -> Vec<Entry> {
-    let mut taken = 0;
-    let (gone, kept) = std::mem::take(&mut book.entries).into_iter().partition(|entry: &Entry| {
-        let is_taken = taken < count && !entry.holds_tickets();
-        taken += usize::from(is_taken);
-        is_taken
-    });
+    let ids: Vec<u32> = droppable(book).take(count).map(|entry| entry.id).collect();
+    let (gone, kept) = std::mem::take(&mut book.entries).into_iter().partition(|entry| ids.contains(&entry.id));
     book.entries = kept;
     gone
 }
@@ -43,7 +39,7 @@ fn take_oldest(book: &mut Book, count: usize) -> Vec<Entry> {
 #[optimize(size)]
 pub(super) fn overflow(book: &mut Book, limit: u64) -> Vec<Entry> {
     let (mut bytes, mut items, mut left) = (0, 0, 0);
-    for entry in droppable(book) {
+    for entry in book.entries.iter().filter(|entry| !entry.holds_tickets()) {
         (bytes, items, left) = (bytes + entry.bytes(), items + entry.items.len(), left + 1);
     }
     let mut gone = 0;
@@ -274,7 +270,7 @@ fn entry_most(fs: &dyn Fs, entry: &Entry, cluster: Option<u64>) -> u64 {
 
 /// Whether dropping every droppable entry could free `short` bytes.
 #[optimize(size)]
-fn could_free(fs: &dyn Fs, book: &Book, short: u64) -> bool {
+pub(super) fn could_free(fs: &dyn Fs, book: &Book, short: u64) -> bool {
     let cluster = fs.cluster().filter(|bytes| *bytes > 0);
     // The index shrinks too, by at most what it holds.
     let index = fs.stat(index::INDEX).map_or(0, |found| file_most(found.size, cluster));
@@ -337,8 +333,9 @@ fn survey(fs: &dyn Fs) -> io::Result<(Book, Strays)> {
 #[inline(never)]
 #[optimize(size)]
 pub fn sweep(fs: &dyn Fs, state: &Arc<State>, limit: u64) -> io::Result<()> {
-    let _held = state.undo_lock();
+    let held = state.undo_lock();
     let (mut book, strays) = survey(fs)?;
+    book.held_from = *held;
     let Adopted { entries, junk, unreadable, unreadable_bytes, kept } = strays.adopted;
     if kept > 0 {
         state.log(Note::undo_unreadable_kept(kept));

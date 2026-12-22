@@ -35,6 +35,8 @@ pub enum Ask {
     Remove(Listed),
     /// Whether these start-up or system files may land.
     Guarded(Listed),
+    /// Whether these may go for good: undo cannot keep them.
+    Lost(Listed),
     /// The store's own words.
     Store {
         text: String,

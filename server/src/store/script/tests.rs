@@ -114,6 +114,29 @@ fn a_question_and_every_reason_show_plain_letters() {
 }
 
 #[test]
+fn a_plan_tells_what_it_does_to_old_files() {
+    let all = plan(&[
+        WHOLE[0],
+        ("downloadFile", &["file", "https://example.com/a", "output", "/a"]),
+        ("extractFile", &["file", "/a.zip", "input", "", "output", "/"]),
+        ("extractFile", &["file", "/a.zip", "input", "", "output", "/3ds/"]),
+        WHOLE[4],
+        ("move", &["old", "/b", "new", "/c"]),
+        ("rmdir", &["directory", "/d"]),
+        ("rmdir", &["directory", "/d"]),
+        ("deleteFile", &["file", "/e"]),
+        WHOLE[6],
+    ]);
+    let moved = Effect::Moves { from: "/b", to: "/c" };
+    let rest = [Effect::Covers("/a"), Effect::Fills("/"), Effect::Fills("/3ds"), moved, Effect::Removes("/d")];
+    let wanted = [&rest[..], &[Effect::Deletes("/e")]].concat();
+    assert_eq!(all.effects(), wanted, "a file made and deleted is no one's");
+    // Passed over, the delete leaves the download there.
+    let kept = plan(&[WHOLE[0], ("skip", &["count", "1"]), WHOLE[4]]);
+    assert_eq!(kept.effects(), [Effect::Covers("/a.zip"), Effect::Deletes("/a.zip")]);
+}
+
+#[test]
 fn every_path_of_a_step_is_checked() {
     let closed = "/3ds/kgb/settings.ini";
     let cases: [(&str, &[&str]); 9] = [

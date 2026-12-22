@@ -359,3 +359,74 @@ fn file_most_treats_a_zero_cluster_as_unknown() {
     assert_eq!(file_most(1000, Some(0)), file_most(1000, None));
     assert_eq!(file_most(0, Some(0)), file_most(0, None));
 }
+
+#[test]
+fn entries_a_run_holds_never_leave_for_room() {
+    let (mut card, state) = Card::new("held");
+    card.capacity = Some(100 * MB);
+    let make = |name: &str| {
+        card.sized(name, 20 * MB);
+        deleted(&card, &state, LIMIT, &[name]).unwrap()
+    };
+    let older = make("/older");
+    let hold = hold(&card, &state);
+    let own = make("/own");
+    // All free room and both entries, less what is held.
+    assert!(make_room(&card, &state, 70 * MB).unwrap() >= 70 * MB);
+    assert_eq!(ids(&card, &state), [own], "{older} left alone");
+    assert!(make_room(&card, &state, 95 * MB).unwrap() < 95 * MB);
+    assert_eq!(leaving(&card, &state, MB).unwrap(), Leaving::default());
+    card.sized("/more", 50 * MB);
+    let more = deleted(&card, &state, 60 * MB, &["/more"]).unwrap();
+    assert_eq!(ids(&card, &state), [own, more], "past its size for as long as the run lasts");
+    drop(hold);
+    assert_eq!(leaving(&card, &state, 60 * MB).unwrap().entries, 1);
+}
+
+#[test]
+fn an_allowance_counts_what_a_run_holds() {
+    let (card, state) = Card::new("allowance");
+    let file = |bytes: u64| Item::stored(Kind::Deleted, "/a", false, bytes);
+    let takes = |bytes: u64| Allowance::now(&card, &state).unwrap().takes(&file(bytes));
+    card.sized("/older", 100 * MB);
+    deleted(&card, &state, LIMIT, &["/older"]).unwrap();
+    assert!(takes(LIMIT) && !takes(LIMIT + 1), "older entries leave for it");
+    let _hold = hold(&card, &state);
+    card.sized("/own", 28 * MB);
+    deleted(&card, &state, LIMIT, &["/own"]).unwrap();
+    assert!(takes(100 * MB) && !takes(100 * MB + 1));
+    let mut room = Allowance::now(&card, &state).unwrap();
+    assert!(!room.takes(&Item::stored(Kind::Deleted, "/Nintendo 3DS/x", false, 1)), "not covered");
+    let taken = (0..ITEMS_MAX).filter(|_| room.takes(&file(0))).count();
+    assert_eq!(taken, ITEMS_MAX - 1, "one item is held");
+}
+
+#[test]
+fn entries_leave_for_bytes_only_as_they_arrive() {
+    let (mut card, state) = Card::new("arriving");
+    for name in ["/a", "/b", "/c"] {
+        card.sized(name, 20 * MB);
+        deleted(&card, &state, LIMIT, &[name]).unwrap();
+    }
+    card.capacity = Some(70 * MB);
+    let full = |planned: io::Result<Room<'_>>| Failure::of_io(&planned.err().unwrap());
+    assert_eq!(full(Room::plan(&card, &state, 90 * MB, MB)), Failure::StorageFull);
+    let mut room = Room::plan(&card, &state, 45 * MB, MB).unwrap();
+    assert!(!room.is_free());
+    assert_eq!(ids(&card, &state).len(), 3, "a stated size takes nothing");
+    let mut left = Vec::new();
+    for arrived in 1..=9 {
+        room.take(5 * MB).unwrap();
+        card.sized("/new", arrived * 5 * MB);
+        left.push(ids(&card, &state).len());
+    }
+    assert_eq!(left, [3, 2, 2, 2, 2, 1, 1, 1, 1]);
+    // Past the last entry no room is left.
+    let is_full = |arrived: &u64| {
+        let taken = room.take(5 * MB);
+        card.sized("/new", arrived * 5 * MB);
+        taken.is_err()
+    };
+    assert_eq!((10..=20).find(is_full), Some(14));
+    assert!(ids(&card, &state).is_empty());
+}

@@ -211,9 +211,16 @@ pub(super) struct Book {
     pub next: u32,
     /// Oldest first.
     pub entries: Vec<Entry>,
+    /// Entries from this id on stay, whatever needs room.
+    pub held_from: Option<u32>,
 }
 
 impl Book {
+    /// Whether `entry` stays for as long as a run lasts.
+    pub fn is_held(&self, entry: &Entry) -> bool {
+        self.held_from.is_some_and(|from| entry.id >= from)
+    }
+
     /// The id the next entry takes.
     #[optimize(size)]
     pub fn next_id(&self) -> u32 {
@@ -359,5 +366,5 @@ pub(super) fn parse(text: &str) -> Option<Book> {
             _ => entries.push(Entry { id, when, items: vec![item] }),
         }
     }
-    Some(Book { next, entries })
+    Some(Book { next, entries, held_from: None })
 }

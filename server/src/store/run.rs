@@ -25,6 +25,7 @@ use crate::pump;
 use crate::state::{Note, State, Transfer};
 use crate::storage::STORE_FILE;
 use crate::time;
+use crate::undo;
 
 /// A script to run, as its app's page offers it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -45,6 +46,11 @@ pub(super) struct Run {
     pub notes: Arc<Notes>,
     /// Drops last: a run that never starts ends cancelled.
     pub ending: Ending,
+}
+
+/// Asks and waits for the answer; an error once cancelled.
+fn answered(follow: &Follow, turn: &Turn<'_>, transfer: &Transfer, ask: Ask) -> Result<bool> {
+    follow.ask(ask, || transfer.is_cancelled() || turn.is_closing()).ok_or_else(Fault::cancelled)
 }
 
 /// What follows a step.
@@ -86,6 +92,8 @@ impl Errand for Run {
     fn run(self: Box<Self>, turn: &mut Turn<'_>) -> Result<()> {
         let Run { order, follow, notes, ending: _ending } = *self;
         follow.begin(turn.transfer().clone());
+        // What this run puts into undo makes no room.
+        let _hold = undo::hold(turn.fs(), turn.state());
         let transfer = turn.transfer().clone();
         let mut work = Work {
             order: &order,
@@ -177,14 +185,13 @@ impl Work<'_, '_> {
 
     /// Changes the card through `change`, which notes what it placed.
     fn change(&mut self, change: impl FnOnce(&Ground<'_>, &mut Placed) -> Result<()>) -> Result<()> {
-        let Work { turn, order, placed, .. } = self;
-        change(&Ground::new(turn.fs(), turn.state(), &order.app), placed)
+        let Work { follow, turn, transfer, order, placed, .. } = self;
+        let may_lose = |paths| answered(follow, turn, transfer, Ask::Lost(paths));
+        change(&Ground::new(turn.fs(), turn.state(), &order.app, &may_lose), placed)
     }
 
-    /// Asks and waits for the answer; an error once cancelled.
     fn ask(&self, ask: Ask) -> Result<bool> {
-        let answer = self.follow.ask(ask, || self.transfer.is_cancelled() || self.turn.is_closing());
-        answer.ok_or_else(Fault::cancelled)
+        answered(self.follow, self.turn, &self.transfer, ask)
     }
 
     /// Asks about changes no one named; a No ends it.
@@ -200,10 +207,7 @@ impl Work<'_, '_> {
         }
         let paths = || files.iter().map(|(_, to)| to).chain(folders);
         self.agree(into, paths())?;
-        self.change(|ground, placed| {
-            folders.iter().try_for_each(|folder| ground.make_folders(folder, placed))?;
-            ground.land(files, placed)
-        })?;
+        self.change(|ground, placed| ground.land(files, folders, placed))?;
         for path in paths() {
             self.consent.filled(path);
         }

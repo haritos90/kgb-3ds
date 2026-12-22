@@ -1,8 +1,10 @@
 //! A script's changes to the card, undo included.
 
 use std::collections::HashSet;
+use std::io;
 use std::sync::Arc;
 
+use super::follow::Listed;
 use super::note::{Placed, folded};
 use crate::card::{self, metadata};
 use crate::failure::{Failure, Fault, Result};
@@ -10,7 +12,7 @@ use crate::files::{self, Arrival, Replacing};
 use crate::paths;
 use crate::platform::Fs;
 use crate::state::{Job, Kind, Note, State, Subject, Transfer, UploadClaim};
-use crate::undo::{self, Item, Keeping, Kind as UndoKind};
+use crate::undo::{self, Allowance, Item, Keeping, Kind as UndoKind};
 
 /// The card as a run changes it.
 pub struct Ground<'a> {
@@ -19,6 +21,15 @@ pub struct Ground<'a> {
     /// Shown nowhere, so that no cancel stops a change midway.
     quiet: Arc<Transfer>,
     app: &'a str,
+    /// Asks whether files undo cannot keep may go.
+    may_lose: &'a dyn Fn(Listed) -> Result<bool>,
+}
+
+/// Old files a change takes, kept or agreed to go.
+struct Old<'a> {
+    keeping: Option<Keeping<'a>>,
+    /// Each item's place in the space; none goes for good.
+    slots: Vec<Option<usize>>,
 }
 
 fn refused(failure: Failure, path: &str) -> Fault {
@@ -26,9 +37,14 @@ fn refused(failure: Failure, path: &str) -> Fault {
 }
 
 impl<'a> Ground<'a> {
-    pub fn new(fs: &'a dyn Fs, state: &'a Arc<State>, app: &'a str) -> Ground<'a> {
+    pub fn new(
+        fs: &'a dyn Fs,
+        state: &'a Arc<State>,
+        app: &'a str,
+        may_lose: &'a dyn Fn(Listed) -> Result<bool>,
+    ) -> Ground<'a> {
         let quiet = state.unlisted(Job::new(Kind::Install, Subject::Name(app.into())));
-        Ground { fs, state, quiet, app }
+        Ground { fs, state, quiet, app, may_lose }
     }
 
     /// Holds `path` against uploads; refused while one writes there.
@@ -53,85 +69,114 @@ impl<'a> Ground<'a> {
         Ok(())
     }
 
-    /// Puts files at their paths: `files` holds aside and path.
-    pub fn land(&self, files: &[(String, String)], placed: &mut Placed) -> Result<()> {
+    /// Readies undo for `items`; asks about files it cannot keep.
+    fn ready(&self, items: Vec<Item>, placed: &Placed) -> Result<Old<'a>> {
+        let mut room = Allowance::now(self.fs, self.state).unwrap_or_else(|error| {
+            undo::not_kept(self.state, Subject::Name(self.app.into()), &error);
+            Allowance::default()
+        });
+        let (mut kept, mut slots, mut lost) = (Vec::new(), Vec::new(), Vec::new());
+        for item in items {
+            let is_kept = room.takes(&item);
+            slots.push(is_kept.then_some(kept.len()));
+            if is_kept {
+                kept.push(item);
+            } else if item.kind.is_stored() && !placed.is_new(&item.path) && !paths::is_junk(&item.path) {
+                lost.push(item.path);
+            }
+        }
+        if !lost.is_empty() && !(self.may_lose)(Listed::new(lost.iter()))? {
+            return Err(Fault::cancelled());
+        }
+        if kept.is_empty() {
+            return Ok(Old { keeping: None, slots });
+        }
+        let planned = Keeping::plan(self.fs, self.state, undo::limit_now(self.state), kept)?;
+        Ok(Old { keeping: Some(planned.ok_or(Failure::UndoNeeded)?), slots })
+    }
+
+    /// Lists what undo kept.
+    fn close(&self, old: Old<'_>) {
+        if let Some(keeping) = old.keeping {
+            keeping.close_logged(&self.quiet);
+        }
+    }
+
+    /// Renames `from` onto `to`, whose old file is item `at`.
+    fn cover(&self, from: &str, to: &str, old: &mut Old<'_>, at: Option<usize>) -> Result<()> {
+        let Some(at) = at else { return Ok(self.fs.rename(from, to)?) };
+        let Some((slot, keeping)) = old.slots[at].zip(old.keeping.as_mut()) else {
+            let at = Replacing { fs: self.fs, card: None, state: self.state, transfer: &self.quiet, moved_from: None };
+            return Ok(files::replace(&at, to, Arrival::Renamed(from))?);
+        };
+        match keeping.store(slot) {
+            // It left the card meanwhile: nothing to keep.
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(self.fs.rename(from, to)?),
+            stored => stored?,
+        }
+        self.fs.rename(from, to).map_err(|error| {
+            // It stays listed in the space if this fails.
+            let back = keeping.put_back(slot);
+            self.state.log_err(back, |cause| Note::replace_old_kept(to, &keeping.stored(slot), cause));
+            error.into()
+        })
+    }
+
+    /// Makes `folders`, then puts files at their paths.
+    pub fn land(&self, files: &[(String, String)], folders: &[String], placed: &mut Placed) -> Result<()> {
         // Two files for one path: the later one stays.
         let mut taken = HashSet::new();
         let last: Vec<bool> = files.iter().rev().map(|(_, to)| taken.insert(folded(to))).collect();
         let files = || files.iter().zip(last.iter().rev()).filter(|(_, is_last)| **is_last).map(|(file, _)| file);
         // Every refusal comes before the first change.
-        let (mut parents, mut old) = (HashSet::new(), Vec::new());
+        let (mut items, mut places) = (Vec::new(), Vec::new());
         for (_, to) in files() {
-            let parent = paths::parent(to);
-            if parents.insert(folded(parent)) {
-                self.make_folders(parent, placed)?;
-            }
             let found = metadata(self.fs, to)?;
             if found.as_ref().is_some_and(|found| found.is_folder) {
                 return Err(refused(Failure::DestinationIsFolder, to));
             }
-            old.push(found.map(|found| found.size));
+            places.push(found.as_ref().map(|_| items.len()));
+            items.extend(found.map(|found| Item::stored(UndoKind::Replaced, to, false, found.size)));
         }
-        let kept = |((_, to), size): (&(String, String), &Option<u64>)| {
-            size.map(|size| Item::stored(UndoKind::Replaced, to, false, size))
-        };
-        let items: Vec<Item> = files().zip(&old).filter_map(kept).collect();
-        let mut keeping = if items.is_empty() {
-            None
-        } else {
-            Keeping::plan_logged(Some(self.fs), self.state, items, Subject::Name(self.app.into()))
-        };
-        let (mut at, mut landed) = (0, Ok(()));
-        for ((aside, to), size) in files().zip(&old) {
-            landed = self.claim(to).and_then(|_claim| self.land_one(aside, to, size.is_some(), &mut keeping, at));
-            if landed.is_err() {
-                break;
-            }
-            at += usize::from(size.is_some());
-            placed.add_file(to, size.is_some());
-        }
-        if let Some(keeping) = keeping {
-            keeping.close_logged(&self.quiet);
-        }
-        landed
-    }
-
-    /// Lands one file; `keeping` holds the old as `at`.
-    fn land_one(
-        &self,
-        aside: &str,
-        to: &str,
-        is_replacing: bool,
-        keeping: &mut Option<Keeping<'_>>,
-        at: usize,
-    ) -> Result<()> {
-        if !is_replacing {
-            return Ok(self.fs.rename(aside, to)?);
-        }
-        if let Some(keeping) = keeping {
-            match keeping.store(at) {
-                Ok(()) => {
-                    return self.fs.rename(aside, to).map_err(|error| {
-                        // It stays listed in the space if this fails.
-                        let back = keeping.put_back(at);
-                        self.state.log_err(back, |cause| Note::replace_old_kept(to, &keeping.stored(at), cause));
-                        error.into()
-                    });
+        let mut old = self.ready(items, placed)?;
+        let land = || {
+            folders.iter().try_for_each(|folder| self.make_folders(folder, placed))?;
+            let mut parents = HashSet::new();
+            for ((aside, to), at) in files().zip(places) {
+                let parent = paths::parent(to);
+                if parents.insert(parent) {
+                    self.make_folders(parent, placed)?;
                 }
-                Err(error) => undo::not_kept(self.state, Subject::Name(self.app.into()), &error),
+                let _claim = self.claim(to)?;
+                self.cover(aside, to, &mut old, at)?;
+                placed.add_file(to, at.is_some());
             }
-        }
-        // Without room for undo, the old goes for good.
-        let at = Replacing { fs: self.fs, card: None, state: self.state, transfer: &self.quiet, moved_from: None };
-        Ok(files::replace(&at, to, Arrival::Renamed(aside))?)
+            Ok(())
+        };
+        let landed = land();
+        self.close(old);
+        landed
     }
 
     /// Deletes a file or a whole folder into undo.
     pub fn delete(&self, path: &str, placed: &mut Placed) -> Result<()> {
+        let found = metadata(self.fs, path)?.ok_or_else(|| refused(Failure::NotFound, path))?;
+        let bytes = if found.is_folder { self.weigh(path) } else { found.size };
+        let mut old = self.ready(vec![Item::stored(UndoKind::Deleted, path, found.is_folder, bytes)], placed)?;
         let _claim = self.claim(path)?;
-        files::delete(self.fs, Some(self.fs), self.state, path, &self.quiet)?;
+        let deleted = match &mut old.keeping {
+            Some(keeping) => keeping.store(0).map_err(Fault::from),
+            None => Ok(files::delete(self.fs, None, self.state, path, &self.quiet)?),
+        };
+        self.close(old);
+        deleted?;
         placed.forget(path);
         Ok(())
+    }
+
+    /// Bytes of all files in `folder`.
+    fn weigh(&self, folder: &str) -> u64 {
+        files::weigh_all(self.fs, self.state, std::iter::once(&folder.to_string()), &self.quiet).bytes
     }
 
     /// Deletes the file at `path`; a folder is refused.
@@ -151,18 +196,28 @@ impl<'a> Ground<'a> {
         if paths::is_inside(from, to) {
             return Err(refused(Failure::IntoItself, to));
         }
-        self.make_folders(paths::parent(to), placed)?;
-        let old = metadata(self.fs, to)?;
-        if old.as_ref().is_some_and(|old| old.is_folder || found.is_folder) {
+        let covered = metadata(self.fs, to)?;
+        if covered.as_ref().is_some_and(|old| old.is_folder || found.is_folder) {
             return Err(refused(Failure::DestinationExists, to));
         }
-        let (_from, _to) = (self.claim(from)?, self.claim(to)?);
+        let mut items = Vec::new();
+        items.extend(covered.as_ref().map(|old| Item::stored(UndoKind::Replaced, to, false, old.size)));
         // A file this run made needs no way back.
-        let moved_from = (!placed.is_new(from)).then_some(from);
-        let (fs, state, transfer) = (self.fs, self.state, &self.quiet);
-        let at = Replacing { fs, card: Some(fs), state, transfer, moved_from };
-        files::replace(&at, to, Arrival::Renamed(from))?;
-        placed.moved(from, to, old.is_some(), found.is_folder);
+        items.extend((!placed.is_new(from)).then(|| Item::moved(from, to, found.is_folder)));
+        let mut old = self.ready(items, placed)?;
+        let mut land = || {
+            self.make_folders(paths::parent(to), placed)?;
+            let (_from, _to) = (self.claim(from)?, self.claim(to)?);
+            self.cover(from, to, &mut old, covered.as_ref().map(|_| 0))
+        };
+        let landed = land();
+        let moved = old.slots.get(usize::from(covered.is_some())).copied().flatten();
+        if let (Ok(()), Some(at), Some(keeping)) = (&landed, moved, &mut old.keeping) {
+            keeping.moved(at);
+        }
+        self.close(old);
+        landed?;
+        placed.moved(from, to, covered.is_some(), found.is_folder);
         Ok(())
     }
 }

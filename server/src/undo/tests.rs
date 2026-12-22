@@ -328,7 +328,7 @@ fn lines_read_back_as_written_and_bad_ones_fail_the_whole() {
         ],
     };
     let written = text(9, [&entry]);
-    assert_eq!(parse(&written), Some(Book { next: 9, entries: vec![entry.clone()] }));
+    assert_eq!(parse(&written), Some(Book { next: 9, entries: vec![entry.clone()], held_from: None }));
     for id in crate::card::former::IDS {
         assert_eq!(parse(&written.replacen(crate::ID, id, 1)), parse(&written), "{id}");
     }

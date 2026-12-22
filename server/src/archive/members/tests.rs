@@ -10,6 +10,7 @@ use crate::archive::tests::{card, fixture_files, pattern, seven_zip};
 use crate::host::HostFs;
 use crate::platform::Space;
 use crate::state::{Job, Kind, Subject};
+use crate::undo;
 
 const ASIDE: &str = "/aside";
 
@@ -129,6 +130,30 @@ fn room_is_asked_for_what_is_taken_alone() {
     assert!(!root.join(&ASIDE[1..]).exists());
     let fs = fs.with_space(room(5));
     assert_eq!(take_all(&fs, &state, Format::Zip, &starting("app/")).map(|members| members.len()), Ok(1));
+}
+
+#[test]
+fn members_take_undos_room_only_as_they_are_written() {
+    let bytes = zip(&[("one", &[7; 900]), ("two", &[8; 900])]);
+    let (root, fs, state) = card("members-undo", "pack", &bytes);
+    std::fs::write(root.join("old"), [1; 9000]).unwrap();
+    let keep = |fs: &HostFs| {
+        crate::files::delete(fs, Some(fs), &state, "/old", &own(&state)).unwrap();
+        undo::entries(fs, &state).unwrap().len()
+    };
+    assert_eq!(keep(&fs), 1);
+    let fs = fs.with_space(Space { free: FREE_RESERVE_BYTES + 5, total: 1 << 30 });
+    // A cancel before the first byte leaves undo whole.
+    let transfer = own(&state);
+    let place = |_: &str| {
+        transfer.cancel();
+        Ok(Some("/to".into()))
+    };
+    assert_eq!(take(&fs, &state, &transfer, Format::Zip, &place), Err(Failure::Cancelled));
+    assert_eq!(undo::entries(&fs, &state).unwrap().len(), 1);
+    // The card stays full here, whatever leaves.
+    assert_eq!(take_all(&fs, &state, Format::Zip, &starting("")), Err(Failure::StorageFull));
+    assert!(undo::entries(&fs, &state).unwrap().is_empty() && !root.join("aside").exists());
 }
 
 #[test]

@@ -193,6 +193,17 @@ impl Step {
         }
     }
 
+    fn effect(&self) -> Option<Effect<'_>> {
+        match self {
+            Step::Download { to, .. } | Step::Release { to, .. } => Some(Effect::Covers(to)),
+            Step::Extract { to, .. } => Some(Effect::Fills(if to.start().is_empty() { "/" } else { to.start() })),
+            Step::Delete { path } => Some(Effect::Deletes(path)),
+            Step::Move { from, to } => Some(Effect::Moves { from, to }),
+            Step::RemoveFolder { path } => Some(Effect::Removes(path)),
+            Step::Install { .. } | Step::MakeFolder { .. } | Step::Ask { .. } | Step::Skip { .. } => None,
+        }
+    }
+
     /// The one file it makes, if it makes just one.
     pub fn makes(&self) -> Option<&str> {
         match self {
@@ -202,6 +213,23 @@ impl Step {
             _ => None,
         }
     }
+}
+
+/// What a step does to files already there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Effect<'a> {
+    /// Puts one file there, over an old one.
+    Covers(&'a str),
+    /// Unpacks an archive there, over old files inside.
+    Fills(&'a str),
+    Deletes(&'a str),
+    /// Moves a file or a folder, over an old file.
+    Moves {
+        from: &'a str,
+        to: &'a str,
+    },
+    /// Removes a folder with all inside.
+    Removes(&'a str),
 }
 
 /// Whether `step` deletes `path`.
@@ -233,6 +261,21 @@ impl Plan {
         let is_made = touching.next().is_some_and(|step| step.makes().is_some_and(|made| paths::is_same(made, path)));
         let is_deleted = touching.next().is_some_and(|step| deletes(step, path));
         is_made && is_deleted && touching.next().is_none() && self.is_straight()
+    }
+
+    /// What its text alone tells it does to old files.
+    pub fn effects(&self) -> Vec<Effect<'_>> {
+        let mut found: Vec<Effect<'_>> = Vec::new();
+        for effect in self.steps.iter().filter_map(Step::effect) {
+            let is_scratch = match effect {
+                Effect::Covers(path) | Effect::Fills(path) | Effect::Deletes(path) => self.is_scratch(path),
+                Effect::Moves { .. } | Effect::Removes(_) => false,
+            };
+            if !is_scratch && !found.contains(&effect) {
+                found.push(effect);
+            }
+        }
+        found
     }
 
     /// Start-up and system paths it changes, named before it runs.

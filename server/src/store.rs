@@ -76,9 +76,9 @@ impl Store {
         self.notes.read(self.fs.as_ref())
     }
 
-    /// Deletes what `removal` names, on the caller's thread.
-    pub fn remove(&self, removal: &Removal, reach: Reach) {
-        removal.run(self.fs.as_ref(), &self.state, reach);
+    /// Deletes `removal`'s files; past undo only if `may_lose`.
+    pub fn remove(&self, removal: &Removal, reach: Reach, may_lose: bool) {
+        removal.run(self.fs.as_ref(), &self.state, reach, may_lose);
         let pruned = self.notes.prune(self.fs.as_ref(), &removal.app);
         self.state.log_err(pruned, |cause| Note::create_failed(STORE_FILE, cause));
     }

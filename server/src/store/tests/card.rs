@@ -38,7 +38,7 @@ fn removal(rig: &Rig) -> Removal {
     Removal::noted(rig.fs.as_ref(), rig.system.as_ref(), &rig.store.installed().unwrap()).unwrap()
 }
 
-fn names(files: &[note::File]) -> Vec<&str> {
+fn names(files: &[removal::Leaving]) -> Vec<&str> {
     files.iter().map(|file| file.path.as_str()).collect()
 }
 
@@ -58,13 +58,29 @@ fn a_removal_takes_what_was_placed_and_nothing_else() {
     assert_eq!(removal.files.iter().filter(|file| file.is_replaced).count(), 1);
     assert_eq!(removal.folders, ["/3ds/Sample/data", "/3ds/Sample/data/x", "/full"]);
     assert_eq!((removal.app.as_str(), removal.titles.len(), removal.left.len()), ("Sample", 0, 0));
-    rig.store.remove(&removal, Reach::Anywhere);
+    rig.store.remove(&removal, Reach::Anywhere, false);
     assert_eq!(rig.card(), ["3ds/Sample/own.sav=save", "3ds/other.3dsx=other", "full/own=mine"]);
     let undone = rig.undone().concat();
     assert!(files.iter().all(|file| undone.contains(&(*file).into())), "{undone:?}");
     assert!(noted(&rig).is_empty());
     // A second removal finds nothing.
     assert!(self::removal(&rig).is_empty());
+}
+
+#[test]
+fn a_removal_past_undo_loses_nothing_unless_told() {
+    let rig = rig("remove-large");
+    size_undo(&rig, 64);
+    install(&rig, "a.zip", &[("saves/x.bin", b"tiny"), ("saves/y.bin", b"y")]);
+    assert!(removal(&rig).is_kept(&rig.state));
+    // The app's file grew since.
+    rig.put_sized("saves/x.bin", 65 << 20);
+    let removal = removal(&rig);
+    assert_eq!((removal.files[0].size, removal.is_kept(&rig.state)), (65 << 20, false));
+    rig.store.remove(&removal, Reach::Anywhere, false);
+    assert_eq!((rig.card().len(), rig.undone().len()), (2, 0));
+    rig.store.remove(&removal, Reach::Anywhere, true);
+    assert_eq!((rig.card().len(), rig.undone().len()), (0, 0));
 }
 
 #[test]
@@ -77,7 +93,7 @@ fn start_up_files_stay_and_are_named() {
     rig.end(&follow).unwrap();
     let removal = removal(&rig);
     assert_eq!((names(&removal.files), removal.left.clone()), (vec!["/a.txt", "/b.txt"], vec!["/boot.3dsx".into()]));
-    rig.store.remove(&removal, Reach::Anywhere);
+    rig.store.remove(&removal, Reach::Anywhere, false);
     assert_eq!(rig.card(), ["boot.3dsx=1"]);
     let listed =
         ["%FIRM%/a.firm", "/boot.firm", "%3DSX%/none.3dsx", "%3DSX%/a.3dsx", "/3ds/kgb/settings.ini", "a", "/d"];
@@ -97,7 +113,7 @@ fn a_title_is_named_and_left_to_its_own_uninstall() {
     rig.end(&rig.start(order("Sample", "a.cia", &PACKAGE))).unwrap();
     let removal = removal(&rig);
     assert_eq!((removal.titles.clone(), removal.is_empty()), (vec![TITLE], false));
-    rig.store.remove(&removal, Reach::Anywhere);
+    rig.store.remove(&removal, Reach::Anywhere, false);
     assert_eq!((rig.titles(), noted(&rig)), (vec![TITLE], vec!["a.cia".into()]));
     let listed = Removal::listed(rig.fs.as_ref(), rig.system.as_ref(), "Sample", &[], &[TITLE, TITLE + 0x100]).unwrap();
     assert_eq!(listed.titles, [TITLE]);
@@ -154,7 +170,7 @@ fn a_changed_note_never_leads_a_removal_astray() {
     crate::card::write_whole(fs, STORE_FILE, text.as_bytes()).unwrap();
     let removal = removal(&rig);
     assert!(removal.is_empty() && removal.folders.is_empty(), "{removal:?}");
-    rig.store.remove(&removal, Reach::Anywhere);
+    rig.store.remove(&removal, Reach::Anywhere, false);
     assert!(rig.root.join("Nintendo 3DS/a").exists() && rig.root.join("3ds/kgb/settings.ini").exists());
 }
 

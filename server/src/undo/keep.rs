@@ -6,7 +6,7 @@ use std::sync::MutexGuard;
 use super::index;
 use super::record::{Book, Entry, Item, Kind, Seen, folder_of, is_covered, subject_of};
 use super::shed::{can_free, free_oldest, rotate};
-use super::{ITEMS_MAX, is_full, limit_now, not_kept, open};
+use super::{ENTRIES_MAX, ITEMS_MAX, is_full, limit_now, not_kept, open};
 use crate::card::{self, dirs};
 use crate::failure::Failure;
 use crate::platform::Fs;
@@ -72,6 +72,37 @@ pub fn would_keep(limit: u64, items: &[Item]) -> bool {
     limit > 0 && bytes <= limit && items.len() <= ITEMS_MAX && items.iter().all(is_covered)
 }
 
+/// What the space still takes beside the entries it holds.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Allowance {
+    bytes: u64,
+    items: usize,
+}
+
+impl Allowance {
+    /// What a change made now may keep; nothing while off.
+    pub fn now(fs: &dyn Fs, state: &State) -> io::Result<Allowance> {
+        let limit = limit_now(state);
+        if limit == 0 {
+            return Ok(Allowance::default());
+        }
+        let (_held, book) = open(fs, state)?;
+        let held = || book.entries.iter().filter(|entry| book.is_held(entry) && !entry.holds_tickets());
+        let bytes = limit.saturating_sub(held().map(Entry::bytes).sum());
+        let items = ITEMS_MAX.saturating_sub(held().map(|entry| entry.items.len()).sum());
+        Ok(Allowance { bytes, items: if held().count() < ENTRIES_MAX { items } else { 0 } })
+    }
+
+    /// Whether `item` is kept too; then it counts.
+    pub fn takes(&mut self, item: &Item) -> bool {
+        let is_taken = self.items > 0 && item.bytes <= self.bytes && is_covered(item);
+        if is_taken {
+            (self.bytes, self.items) = (self.bytes - item.bytes, self.items - 1);
+        }
+        is_taken
+    }
+}
+
 /// Ids tried past one a stray folder holds.
 const ID_TRIES: u32 = 16;
 
@@ -79,7 +110,7 @@ const ID_TRIES: u32 = 16;
 pub struct Keeping<'a> {
     fs: &'a dyn Fs,
     state: &'a State,
-    _held: MutexGuard<'a, ()>,
+    _held: MutexGuard<'a, Option<u32>>,
     book: Book,
     limit: u64,
     entry: Entry,

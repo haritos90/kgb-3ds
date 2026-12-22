@@ -5,10 +5,11 @@ mod jobs;
 mod keep;
 mod record;
 mod restore;
+mod room;
 mod shed;
 
 use std::io;
-use std::sync::MutexGuard;
+use std::sync::{Arc, MutexGuard};
 
 use crate::card::TITLE_DATA;
 use crate::config::{Settings, UNDO_SPACE_OFFERED};
@@ -22,9 +23,10 @@ use self::index::Stored;
 use self::record::Book;
 
 pub use self::jobs::{forget_job, restore_in_job, restore_job};
-pub use self::keep::{Deleting, Keeping, note_moves, would_keep};
+pub use self::keep::{Allowance, Deleting, Keeping, note_moves, would_keep};
 pub use self::record::{Entry, Item, Kind, Seen, subject_of};
 pub use self::restore::{Placed, Restored, restore};
+pub use self::room::Room;
 pub use self::shed::{Leaving, Warned, file_most, forget, leaving, leaving_from, make_room, sweep};
 
 /// Most entries kept; the oldest leave first.
@@ -88,15 +90,33 @@ fn publish(state: &State, book: &Book) {
 /// Locks the space; its book, rebuilt when the index fails.
 #[inline(never)]
 #[optimize(size)]
-fn open<'a>(fs: &dyn Fs, state: &'a State) -> io::Result<(MutexGuard<'a, ()>, Book)> {
+fn open<'a>(fs: &dyn Fs, state: &'a State) -> io::Result<(MutexGuard<'a, Option<u32>>, Book)> {
     let held = state.undo_lock();
-    let book = match index::stored(fs)? {
+    let mut book = match index::stored(fs)? {
         Stored::Book(book) => book,
         Stored::Missing => rebuild(fs, state, false)?,
         Stored::Damaged => rebuild(fs, state, true)?,
     };
+    book.held_from = *held;
     publish(state, &book);
     Ok((held, book))
+}
+
+/// Entries made while this lives never leave for room.
+pub struct Hold(Arc<State>);
+
+/// Holds every entry made from now on.
+pub fn hold(fs: &dyn Fs, state: &Arc<State>) -> Hold {
+    // An unread book gives no id: every entry stays.
+    let next = open(fs, state).map_or(0, |(_held, book)| book.next_id());
+    *state.undo_lock() = Some(next);
+    Hold(state.clone())
+}
+
+impl Drop for Hold {
+    fn drop(&mut self) {
+        *self.0.undo_lock() = None;
+    }
 }
 
 /// A new index from the entries' own records.
@@ -108,7 +128,7 @@ fn rebuild(fs: &dyn Fs, state: &State, is_damaged: bool) -> io::Result<Book> {
         return Ok(Book::default());
     }
     let next = ids.iter().max().map_or(1, |id| id.saturating_add(1));
-    let book = Book { next, entries: index::adopt_all(fs, ids).entries };
+    let book = Book { next, entries: index::adopt_all(fs, ids).entries, held_from: None };
     index::write(fs, &book)?;
     state.log(Note::undo_index_rebuilt(book.entries.len() as u64));
     Ok(book)
