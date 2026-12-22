@@ -68,6 +68,31 @@ fn a_file_belongs_to_the_store_whose_run_placed_it_last() {
 }
 
 #[test]
+fn what_an_added_store_replaced_is_no_longer_the_tables() {
+    let rig = rig("standing");
+    let (table, store) = (Origin::Table, added("1"));
+    let paths = ["/3ds/a.3dsx", "/3ds/b.3dsx"];
+    paths.iter().for_each(|path| place(&rig, &table, "Good", path, "good"));
+    rig.serve("/a.cia", &test_cia(TITLE));
+    let package = [
+        ("downloadFile", &["file", "https://example.com/a.cia", "output", "/a.cia"][..]),
+        ("installCia", &["file", "/a.cia"]),
+        ("deleteFile", &["file", "/a.cia"]),
+    ];
+    rig.end(&rig.start(order("Good", "cia", &package))).unwrap();
+    let elsewhere = |origin: &Origin| {
+        let noted = rig.store.noted().unwrap();
+        (paths.map(|path| noted.is_file_of_another(origin, path)), noted.is_title_of_another(origin, TITLE))
+    };
+    assert_eq!((elsewhere(&table), elsewhere(&store)), (([false; 2], false), ([true; 2], true)));
+    place(&rig, &store, "Nice", paths[1], "nice");
+    let follow = rig.start(Order { origin: store.clone(), ..order("Nice", "cia", &package) });
+    assert!(matches!(answer(&follow, true), Ask::Title(_)));
+    rig.end(&follow).unwrap();
+    assert_eq!((elsewhere(&table), elsewhere(&store)), (([false, true], true), ([true, false], false)));
+}
+
+#[test]
 fn a_file_an_app_lists_goes_with_it_whoever_counts_its_folder() {
     let rig = rig("listed-or-counted");
     let folder = format!("/3ds/{}", "d".repeat(200));

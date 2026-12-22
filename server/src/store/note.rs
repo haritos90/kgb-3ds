@@ -293,8 +293,21 @@ impl Noted {
         Noted { installed, unfinished }
     }
 
-    pub fn all(&self) -> impl Iterator<Item = &Installed> {
+    pub fn all(&self) -> impl Iterator<Item = &Installed> + Clone {
         self.unfinished.iter().chain(&self.installed)
+    }
+
+    /// Whether the title now is another store's than `origin`.
+    pub fn is_title_of_another(&self, origin: &Origin, title: u64) -> bool {
+        self.all().any(|run| run.origin != *origin && run.placed.titles.contains(&title))
+    }
+
+    /// Whether the file at `path` is another store's than `origin`.
+    pub fn is_file_of_another(&self, origin: &Origin, path: &str) -> bool {
+        let is_own = || self.all().any(|run| run.origin == *origin && run.placed.lists(path));
+        let mut others = self.all().filter(|run| run.origin != *origin);
+        // A folder with files only counted may hold others too.
+        others.clone().any(|run| run.placed.lists(path)) || (others.any(|run| run.placed.holds(path)) && !is_own())
     }
 
     fn into_all(self) -> impl Iterator<Item = Installed> {
