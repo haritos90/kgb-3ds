@@ -1,4 +1,4 @@
-//! NAND saves ask for keys and unlock nothing.
+//! Saves in locked NAND ask for keys and unlock nothing.
 
 use std::time::Instant;
 

@@ -121,7 +121,7 @@ impl Changed {
 }
 
 impl State {
-    /// Starts saving; in NAND the save waits for keys.
+    /// Starts saving; in locked NAND it waits for keys.
     pub fn save_text(&mut self, app: &App, then: Option<Then>, is_replacing: bool) -> Option<Ask> {
         let session = self.session.as_mut()?;
         session.then = then;
