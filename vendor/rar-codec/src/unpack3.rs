@@ -86,6 +86,8 @@ const DICTIONARY_MAX_SIZE: usize = 0x40000 * 16;
 /// Filter programs run over a 240 KiB work area inside a 256 KiB VM image.
 const PROGRAM_WORK_SIZE: u32 = 0x3C000;
 const PROGRAM_MEM_SIZE: u32 = 0x40000;
+/// Bytes a command may step past the declared size.
+const SLACK: u64 = 260;
 /// Largest PPMd model that is built, in MiB. Not in the published 0.1.11.
 const MAX_MODEL_MIB: u32 = 32;
 
@@ -140,7 +142,8 @@ pub fn unpack(data: &[u8], unp_size: u64) -> Result<Vec<u8>> {
         1usize << (64 - (unp_size | 1).leading_zeros())
     };
     let mut d = Unpacker3::new(window_size);
-    d.run_member(data, unp_size)
+    d.decode_member(data, unp_size)?;
+    Ok(d.out)
 }
 
 // ---------------------------------------------------------------- bit reader
@@ -445,6 +448,15 @@ impl Unpacker3 {
     /// `self.out` accumulates the whole group so far; the returned range is
     /// this member's contribution.
     pub fn run_member(&mut self, data: &[u8], unp_size: u64) -> Result<Vec<u8>> {
+        self.decode_member(data, unp_size)?;
+        crate::copied(&self.out[self.member_base..])
+    }
+
+    /// Decode one member behind the ones in `self.out`.
+    ///
+    /// Not in the published 0.1.11, which copies a member that stands
+    /// alone too.
+    fn decode_member(&mut self, data: &[u8], unp_size: u64) -> Result<()> {
         self.member_base = self.out.len();
         self.cur_unp_size = unp_size;
         // Pending filters never span solid members, and the PPMd model is
@@ -455,8 +467,9 @@ impl Unpacker3 {
         self.ppmd_eod = false;
 
         if unp_size == 0 {
-            return Ok(Vec::new());
+            return Ok(());
         }
+        crate::reserve(&mut self.out, unp_size.saturating_add(SLACK))?;
 
         let mut br = BitReader3::new(data);
         // A first member (or one after a "fresh tables" marker) carries its
@@ -473,6 +486,7 @@ impl Unpacker3 {
     pub fn write_stored(&mut self, data: &[u8]) -> Result<()> {
         self.member_base = self.out.len();
         self.cur_unp_size = data.len() as u64;
+        crate::reserve(&mut self.out, self.cur_unp_size)?;
         let base = self.member_base;
         for (i, &b) in data.iter().enumerate() {
             self.window[(base + i) & self.mask] = b;
@@ -728,7 +742,7 @@ impl Unpacker3 {
         // step a little past it before the exact-size check in
         // `finish_member`. The bound keeps a corrupt stream from growing
         // without limit.
-        if self.member_written() >= self.cur_unp_size + 260 {
+        if self.member_written() >= self.cur_unp_size + SLACK {
             return Err(Error::Malformed("output exceeds declared size"));
         }
         let pos = self.wpos();
@@ -742,9 +756,9 @@ impl Unpacker3 {
             return Err(Error::Malformed("zero match distance"));
         }
         // One bounds check per match, not per byte: the slack is the same
-        // 260 `emit_literal` allows, because a match is a run of bytes the
+        // `SLACK` `emit_literal` allows, because a match is a run of bytes the
         // member could have written as literals.
-        if self.member_written() + u64::from(length) > self.cur_unp_size + 260 {
+        if self.member_written() + u64::from(length) > self.cur_unp_size + SLACK {
             return Err(Error::Malformed("output exceeds declared size"));
         }
         self.out.reserve(length as usize);
@@ -761,7 +775,7 @@ impl Unpacker3 {
         Ok(())
     }
 
-    fn finish_member(&mut self) -> Result<Vec<u8>> {
+    fn finish_member(&mut self) -> Result<()> {
         self.apply_ready_filters()?;
         if let Some(f) = self.filters.stack.first() {
             let end = f
@@ -779,7 +793,7 @@ impl Unpacker3 {
         }
         // `tables_read` already carries the terminating marker's intent:
         // a size-terminated member leaves the table set reusable.
-        Ok(self.out[self.member_base..].to_vec())
+        Ok(())
     }
 
     // ------------------------------------------------------------- tables

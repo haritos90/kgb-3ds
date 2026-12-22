@@ -194,3 +194,9 @@ fn a_rar_leaves_only_so_many_filters_waiting() {
         assert!(!root.join("pack/a").exists(), "{test}");
     }
 }
+
+#[test]
+fn an_output_that_memory_cannot_hold_is_a_failure() {
+    let bytes = rar5(&stream(0), 1 << 62, 0);
+    assert_eq!(failure(&bytes), Error::Unsupported("no memory for the output"));
+}

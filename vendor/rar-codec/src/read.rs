@@ -340,7 +340,7 @@ impl<'a> Archive<'a> {
         }
         let packed = self.packed_bytes_for(idx)?;
         let out = if entry.method == 0 || entry.method == METHOD_STORE {
-            packed.into_owned()
+            crate::copied(&packed)?
         } else if self.format == Format::Rar5 {
             let unp = if entry.size_unknown {
                 None
@@ -490,17 +490,19 @@ impl<'a> Archive<'a> {
                         // Stored member: raw bytes that still occupy the
                         // dictionary for the members after it.
                         unpacker.write_stored(&packed);
-                        Ok(packed.into_owned())
+                        crate::copied(&packed)
                     } else {
-                        unpacker.begin_member(target);
-                        unpacker.run(&packed).and_then(|()| unpacker.finish())
+                        unpacker
+                            .begin_member(target)
+                            .and_then(|()| unpacker.run(&packed))
+                            .and_then(|()| unpacker.finish())
                     }
                 }
                 SolidDecoder::Rar4(unpacker) => {
                     let packed = self.packed_bytes_for(i)?;
                     if e.method == METHOD_STORE {
                         unpacker.write_stored(&packed)?;
-                        Ok(packed.into_owned())
+                        crate::copied(&packed)
                     } else if !(0x31..=0x35).contains(&e.method) {
                         Err(Error::Unsupported("unknown RAR4 compression method"))
                     } else {
@@ -534,8 +536,8 @@ impl<'a> Archive<'a> {
         match &*cache {
             SolidCache::Decoded { outputs, .. } => outputs
                 .get(&idx)
-                .cloned()
-                .ok_or(Error::Malformed("solid member was not decoded")),
+                .ok_or(Error::Malformed("solid member was not decoded"))
+                .and_then(|out| crate::copied(out)),
             SolidCache::Empty => unreachable!(),
         }
     }

@@ -85,6 +85,24 @@ extern crate alloc;
 /// Filters that may wait for their output at once. Not in the published 0.1.11.
 const MAX_PENDING_FILTERS: usize = 8192;
 
+// The published 0.1.11 lets a member grow as it is written, which ends the
+// process when memory is short. The next two answer with an error instead.
+/// Makes room for `more` bytes behind `out`.
+fn reserve(out: &mut alloc::vec::Vec<u8>, more: u64) -> Result<()> {
+    usize::try_from(more)
+        .ok()
+        .and_then(|more| out.try_reserve(more).ok())
+        .ok_or(Error::Unsupported("no memory for the output"))
+}
+
+/// `bytes` in a vector of their own.
+fn copied(bytes: &[u8]) -> Result<alloc::vec::Vec<u8>> {
+    let mut out = alloc::vec::Vec::new();
+    reserve(&mut out, bytes.len() as u64)?;
+    out.extend_from_slice(bytes);
+    Ok(out)
+}
+
 mod bitreader;
 mod crc32;
 mod error;

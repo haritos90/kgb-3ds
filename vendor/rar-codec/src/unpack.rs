@@ -84,7 +84,7 @@ struct Tables {
 /// bounds the back-reference window.
 pub fn unpack(data: &[u8], unpacked_size: Option<u64>, dict_size: u64) -> Result<Vec<u8>> {
     let mut u = Unpacker::new(dict_size);
-    u.begin_member(unpacked_size);
+    u.begin_member(unpacked_size)?;
     u.run(data)?;
     u.finish()
 }
@@ -147,10 +147,13 @@ impl Unpacker {
     /// tables, distance cache and last match length belong to the solid
     /// group and carry over: a later member's blocks may say "no tables"
     /// and its matches may reference bytes of an earlier member.
-    pub fn begin_member(&mut self, unpacked_size: Option<u64>) {
+    ///
+    /// Differs from the published 0.1.11: the output gets its room here.
+    pub fn begin_member(&mut self, unpacked_size: Option<u64>) -> Result<()> {
         self.member_start = self.len;
         self.out.clear();
         self.unpacked_target = unpacked_size;
+        crate::reserve(&mut self.out, unpacked_size.unwrap_or(0))
     }
 
     /// Append raw bytes to the dictionary without decoding (a stored
@@ -210,7 +213,9 @@ impl Unpacker {
             // The bit reader peeks up to 5 bytes ahead; pad so peeks at the
             // tail see zeros rather than erroring. Decoding is terminated by
             // the block's valid-bit count, not by the padding.
-            let mut block_ext = block.to_vec();
+            let mut block_ext = Vec::new();
+            crate::reserve(&mut block_ext, block.len() as u64 + 5)?;
+            block_ext.extend_from_slice(block);
             block_ext.extend_from_slice(&[0u8; 5]);
 
             let bit_size = 1 + (flags & 7) as usize;
@@ -582,7 +587,8 @@ impl Unpacker {
                 break;
             }
             let f = self.filters.remove(0);
-            let mut region = Vec::with_capacity(f.block_length);
+            let mut region = Vec::new();
+            crate::reserve(&mut region, f.block_length as u64)?;
             for p in f.block_start..end {
                 region.push(self.at(p));
             }
@@ -647,7 +653,7 @@ fn run_filter(f: &FilterInfo, region: &[u8]) -> Result<Vec<u8>> {
             // Byte-plane de-delta: `channels` interleaved streams, each a
             // running subtraction over its own lane.
             let channels = f.channels.max(1);
-            let mut out = vec![0u8; len];
+            let mut out = crate::copied(region)?;
             let mut src_pos = 0usize;
             for i in 0..channels {
                 let mut prev: u8 = 0;
@@ -668,7 +674,7 @@ fn run_filter(f: &FilterInfo, region: &[u8]) -> Result<Vec<u8>> {
             // form and the file's absolute form.
             const FILE_SIZE: u32 = 0x1000000;
             let extended = f.ftype == FILTER_E8E9;
-            let mut buf = region.to_vec();
+            let mut buf = crate::copied(region)?;
             let mut i = 0usize;
             while (i as i64) < (len as i64) - 4 {
                 let b = region[i];
@@ -697,7 +703,7 @@ fn run_filter(f: &FilterInfo, region: &[u8]) -> Result<Vec<u8>> {
         FILTER_ARM => {
             // ARM BL/BLX fixup: the 24-bit immediate is a word offset from
             // the branch, so add the absolute word position.
-            let mut buf = region.to_vec();
+            let mut buf = crate::copied(region)?;
             let mut i = 0usize;
             while (i as i64) < (len as i64) - 3 {
                 if region[i + 3] == 0xEB {
