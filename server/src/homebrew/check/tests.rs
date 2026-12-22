@@ -107,6 +107,14 @@ impl Site {
 
 const WHOLE: [&str; 3] = ["homebrew.sha256", "homebrew.sha256.sig", "homebrew.tsv"];
 
+/// A check without network, and what it warned of.
+fn offline(fs: &dyn Fs, now: u64, key: &Key) -> (Result<Outcome, Failure>, Vec<Row>) {
+    let mut warned = Vec::new();
+    let no_network = &mut |_: &str, _: &mut Take<'_>| Err(FetchError::NoNetwork.into());
+    let result = check(fs, now, key, no_network, &mut |note| warned.push(cause(&note)));
+    (result, warned)
+}
+
 #[test]
 fn a_new_table_is_kept_with_the_check_time() {
     let (root, fs) = card("new");
@@ -174,6 +182,30 @@ fn a_kept_table_that_changed_is_fetched_again() {
             (&WHOLE.map(String::from)[..], vec![paddle()])
         );
     }
+}
+
+#[test]
+fn a_save_cut_between_its_renames_keeps_the_table_and_its_marks() {
+    let (root, fs) = card("cut");
+    Site::publishing(&[paddle()]).check(&fs, 10).unwrap();
+    let mut site = Site::publishing(&[newer()]);
+    site.check(&fs, 20).unwrap();
+    let cut = || {
+        for file in [RELEASES_FILE, HASH_FILE, HASH_SIGNATURE_FILE, NEWS_FILE, TABLE.checked] {
+            let at = |path: &str| root.join(path.trim_start_matches('/'));
+            std::fs::rename(at(file), at(&card::aside_path(file))).unwrap();
+        }
+    };
+    let held = || (Releases::kept(&fs).releases, News::read(&fs, 20).mark("Paddle"));
+    let whole = (vec![newer()], Some(Mark::Updated));
+    // A check without an answer, then the next start.
+    cut();
+    assert_eq!(offline(&fs, 30, &stand_in_key()).0, Err(Failure::NoWifi));
+    assert_eq!(held(), whole);
+    cut();
+    assert_eq!((last_checked(&fs), held()), (20, whole));
+    site.asked.clear();
+    assert_eq!((site.check(&fs, 40), site.asked.len()), (Ok(Outcome::Unchanged(1)), 1));
 }
 
 #[test]

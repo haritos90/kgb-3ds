@@ -94,6 +94,14 @@ impl Table {
         card::part_path(self.kept)
     }
 
+    /// Puts back what a cut save left set aside.
+    pub fn mend(&self, fs: &dyn Fs) {
+        for file in [self.kept, self.kept_hash, self.kept_signature, self.checked] {
+            // One that stays aside reads as missing.
+            card::put_back(fs, file).ok();
+        }
+    }
+
     /// Keeps a signed table: the card's, else the published one.
     pub fn check(
         &self,
@@ -103,6 +111,7 @@ impl Table {
         get: &mut Get<'_>,
         keeper: &mut dyn Keeper,
     ) -> Result<Outcome, Failure> {
+        self.mend(fs);
         let outcome = self.settle(fs, key, get, keeper)?;
         write(fs, self.checked, format!("{now}\n").as_bytes())?;
         Ok(outcome)

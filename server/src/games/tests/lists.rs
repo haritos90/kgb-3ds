@@ -37,6 +37,25 @@ fn titles_are_added_once_removed_and_kept_across_starts() {
 }
 
 #[test]
+fn a_save_cut_between_its_renames_loses_no_title() {
+    let _alone = ALONE.locked();
+    let (fs, root) = card("later-cut");
+    let none = TitleIds::default();
+    play_later::add(&fs, FIRST, "Quarrel Bay", 100, &none).unwrap();
+    let cut = || {
+        let aside = crate::card::aside_path(PLAY_LATER_FILE);
+        std::fs::rename(on_card(&root, PLAY_LATER_FILE), on_card(&root, &aside)).unwrap();
+    };
+    cut();
+    assert_eq!(ids(&fs), [FIRST]);
+    cut();
+    assert!(play_later::ids(&fs).unwrap().contains(FIRST));
+    cut();
+    assert!(play_later::add(&fs, FIRST + 0x100, "Second", 200, &none).unwrap());
+    assert_eq!(ids(&fs), [FIRST + 0x100, FIRST]);
+}
+
+#[test]
 fn an_installed_title_is_refused_and_the_list_has_a_limit() {
     let _alone = ALONE.locked();
     let (fs, _) = card("later-limit");

@@ -13,6 +13,7 @@ const MOST_BYTES: u64 = 64;
 /// The version answered Not now; none when nothing was.
 #[optimize(size)]
 pub fn read(fs: &dyn Fs) -> Option<String> {
+    card::put_back(fs, DECLINED_FILE).ok()?;
     let bytes = card::read_capped(fs, DECLINED_FILE, MOST_BYTES).ok()?;
     let version = String::from_utf8(bytes).ok()?;
     Some(version.trim().to_string()).filter(|version| !version.is_empty())
@@ -50,6 +51,8 @@ mod tests {
         assert_eq!(read(&fs).as_deref(), Some("0.35.0"));
         keep(&fs, "0.36.1").unwrap();
         assert_eq!(read(&fs).as_deref(), Some("0.36.1"));
+        fs.rename(DECLINED_FILE, &card::aside_path(DECLINED_FILE)).unwrap();
+        assert_eq!(read(&fs).as_deref(), Some("0.36.1"), "after a save cut short");
     }
 
     #[test]

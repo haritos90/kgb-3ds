@@ -71,8 +71,9 @@ fn entry(line: &str) -> Option<Entry> {
     Some(Entry { id, added, name: clean(fields.next().unwrap_or_default()) })
 }
 
-/// Entries in the order added; none without a file.
+/// Entries in the order added, under `CHANGING`; maybe none.
 fn read(fs: &dyn Fs) -> io::Result<Vec<Entry>> {
+    card::put_back(fs, PLAY_LATER_FILE)?;
     let bytes = match card::read_capped(fs, PLAY_LATER_FILE, FILE_MAX_BYTES) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
         read => read?,
@@ -105,6 +106,7 @@ pub fn turn() -> u32 {
 
 /// The list, newest first: the last added leads.
 pub fn entries(fs: &dyn Fs) -> io::Result<Vec<Entry>> {
+    let _changing = CHANGING.locked();
     let mut entries = read(fs)?;
     entries.reverse();
     Ok(entries)
@@ -112,6 +114,7 @@ pub fn entries(fs: &dyn Fs) -> io::Result<Vec<Entry>> {
 
 /// The listed titles, to mark rows by.
 pub fn ids(fs: &dyn Fs) -> io::Result<TitleIds> {
+    let _changing = CHANGING.locked();
     Ok(TitleIds::new(read(fs)?.iter().map(|entry| entry.id)))
 }
 

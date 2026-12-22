@@ -182,6 +182,7 @@ pub fn check(
     // Hears why a card table was refused.
     warn: &mut dyn FnMut(Note),
 ) -> Result<Outcome, Failure> {
+    card::put_back(fs, NEWS_FILE).ok();
     TABLE.check(fs, now, key, get, &mut Apps { fs, now, warn })
 }
 
@@ -228,6 +229,9 @@ impl Keeper for Apps<'_> {
 
 /// When the table was checked; 0 without a readable one.
 pub fn last_checked(fs: &dyn Fs) -> u64 {
+    // The app starts here, perhaps after a cut save.
+    TABLE.mend(fs);
+    card::put_back(fs, NEWS_FILE).ok();
     let Ok(mut file) = fs.open(RELEASES_FILE) else { return 0 };
     let mut head = [0; HEADER_BYTES];
     let n = file.read_at(0, &mut head).unwrap_or(0);

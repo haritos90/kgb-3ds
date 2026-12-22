@@ -81,6 +81,7 @@ pub fn failure_note(failure: &Failure) -> Note {
 
 /// When the newest version was last read; 0 for never.
 pub fn last_checked(fs: &dyn Fs) -> u64 {
+    card::put_back(fs, CHECKED_FILE).ok();
     let bytes = read_capped(fs, CHECKED_FILE, MAX_CHECKED_BYTES).unwrap_or_default();
     String::from_utf8_lossy(&bytes).trim().parse().unwrap_or(0)
 }
@@ -169,7 +170,10 @@ mod tests {
         assert!(times.into_iter().all(crate::storage::is_kept), "no visitor sets one");
         keep_checked(&fs, 1_795_700_000).unwrap();
         assert_eq!(last_checked(&fs), 1_795_700_000);
-        std::fs::write(root.join("3ds/kgb/kgb.checked"), "soon").unwrap();
+        let checked = root.join("3ds/kgb/kgb.checked");
+        std::fs::rename(&checked, root.join(&card::aside_path(CHECKED_FILE)[1..])).unwrap();
+        assert_eq!(last_checked(&fs), 1_795_700_000, "after a save cut short");
+        std::fs::write(checked, "soon").unwrap();
         assert_eq!(last_checked(&fs), 0);
     }
 

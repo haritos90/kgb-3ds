@@ -204,6 +204,19 @@ fn a_kept_table_that_changed_is_fetched_again() {
     }
 }
 
+#[test]
+fn a_save_cut_between_its_renames_keeps_the_table() {
+    let (fs, root) = card("check-cut");
+    let mut site = Site::publishing(&fixture::table());
+    site.check(&fs).unwrap();
+    for file in [GAMES_FILE, GAMES_HASH_FILE, GAMES_HASH_SIGNATURE_FILE, TABLE.checked] {
+        std::fs::rename(on_card(&root, file), on_card(&root, &crate::card::aside_path(file))).unwrap();
+    }
+    assert_eq!(KeptGames::read(&fs), KeptGames { checked: 50, games: fixture::ROWS, needs_index: false });
+    site.asked.clear();
+    assert_eq!((site.check(&fs), site.asked.len()), (Ok(Outcome::Unchanged(fixture::ROWS)), 1));
+}
+
 /// Each bad answer, with its own cause.
 fn bad_answers() -> Vec<(Site, Failure)> {
     let site = || Site::publishing(&grown());

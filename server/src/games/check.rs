@@ -86,6 +86,7 @@ pub struct KeptGames {
 impl KeptGames {
     /// Reads the check's time and the index's first bytes.
     pub fn read(fs: &dyn Fs) -> KeptGames {
+        TABLE.mend(fs);
         let checked = || TABLE.last_checked(fs).unwrap_or(0);
         match glance(fs) {
             Ok(Found::Ready(catalogue)) => {

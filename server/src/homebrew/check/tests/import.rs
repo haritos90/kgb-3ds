@@ -16,14 +16,6 @@ fn waiting(root: &Path) -> bool {
     names.iter().any(|name| root.join("3ds/kgb/import").join(name).exists())
 }
 
-/// A check without network, and what it warned of.
-fn offline(fs: &HostFs, now: u64, key: &Key) -> (Result<Outcome, Failure>, Vec<Row>) {
-    let mut warned = Vec::new();
-    let no_network = &mut |_: &str, _: &mut Take<'_>| Err(FetchError::NoNetwork.into());
-    let result = check(fs, now, key, no_network, &mut |note| warned.push(cause(&note)));
-    (result, warned)
-}
-
 #[test]
 fn an_import_leaves_other_files_in_its_folder() {
     let (root, fs) = card("import-beside");
