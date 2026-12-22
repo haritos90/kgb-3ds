@@ -234,8 +234,11 @@ impl Work<'_, '_> {
 
     /// Changes the card through `change`, which notes what it placed.
     fn change(&mut self, change: impl FnOnce(&Ground<'_>, &mut Placed) -> Result<()>) -> Result<()> {
-        let Work { follow, turn, transfer, order, placed, owned, journal, .. } = self;
-        let may_lose = |paths| answered(follow, turn, transfer, Ask::Lost(paths));
+        let Work { follow, turn, transfer, order, placed, owned, journal, consent, .. } = self;
+        let may_lose = |paths: Vec<String>| {
+            let untold = Listed::new(paths.iter().filter(|path| !consent.may_lose(path)));
+            if untold.count == 0 { Ok(true) } else { answered(follow, turn, transfer, Ask::Lost(untold)) }
+        };
         let coming = |coming| journal.add(turn.fs(), turn.state(), coming, true);
         let changed = change(&Ground::new(turn.fs(), turn.state(), &order.app, owned, &may_lose, &coming), placed);
         // Also what a change that failed had placed.

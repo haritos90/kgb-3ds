@@ -1,6 +1,6 @@
 //! What a run asks before it changes other stores' apps.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use super::{Work, answered, is_folder};
 use crate::card::metadata;
@@ -11,7 +11,9 @@ use crate::state::Versions;
 use crate::store::consent::picked_in;
 use crate::store::follow::{Ask, Held, Replaced, Theirs};
 use crate::store::note::folded;
+use crate::store::script::Step;
 use crate::title_id;
+use crate::undo::{Allowance, Item, Kind};
 
 /// Files found, by the path their app gave them, folded.
 type Found = BTreeMap<String, Held>;
@@ -69,6 +71,25 @@ impl Work<'_, '_> {
         Ok(found)
     }
 
+    /// Those of `found` that undo has no room for, folded.
+    fn lost(&self, at: usize, found: &Found) -> Result<HashSet<String>> {
+        let (fs, state) = (self.turn.fs(), self.turn.state());
+        let mut room = Allowance::now(fs, state).unwrap_or_default();
+        // A move alone loses no file.
+        let is_moved = |path: &str| {
+            let holds = |from: &str| paths::is_same(from, path) || paths::is_inside(from, path);
+            self.order.plan.steps[at..].iter().any(|step| matches!(step, Step::Move { from, .. } if holds(from)))
+        };
+        let mut lost = HashSet::new();
+        for Held { path, .. } in found.values().filter(|held| !is_moved(&held.path)) {
+            let size = metadata(fs, path)?.map_or(0, |found| found.size);
+            if !room.takes(&Item::stored(Kind::Replaced, path, false, size)) {
+                lost.insert(folded(path));
+            }
+        }
+        Ok(lost)
+    }
+
     /// Asks about `found` and what later steps name.
     pub(super) fn spare(&mut self, at: usize, mut found: Found) -> Result<()> {
         if found.is_empty() {
@@ -79,11 +100,13 @@ impl Work<'_, '_> {
                 found.extend(self.theirs_in(path)?);
             }
         }
+        let lost = self.lost(at, &found)?;
         let (keys, files): (Vec<String>, Vec<Held>) = found.into_iter().unzip();
-        if !self.ask(Ask::Theirs(Theirs::new(files)))? {
+        if !self.ask(Ask::Theirs(Theirs::new(files, lost.len())))? {
             return Err(Fault::cancelled());
         }
         self.consent.allow(keys);
+        self.consent.allow_loss(lost);
         Ok(())
     }
 

@@ -38,7 +38,7 @@ fn held(origin: &Origin, path: &str) -> Held {
 }
 
 fn theirs(files: &[Held]) -> Ask {
-    Ask::Theirs(Theirs { first: files.to_vec(), count: files.len() })
+    Ask::Theirs(Theirs { first: files.to_vec(), count: files.len(), lost: 0 })
 }
 
 fn package(version: u16) -> Vec<u8> {
@@ -156,13 +156,15 @@ fn a_script_asks_before_it_changes_another_stores_file() {
                     assert_eq!(answer(&follow, true), Ask::Remove(listed(&["/apps"])));
                 }
                 let Ask::Theirs(asked) = answer(&follow, is_yes) else { panic!("{test}") };
-                assert_eq!(asked.count, 1, "{test}");
+                // Undo off: one question tells of the loss too.
+                let is_lost = megabytes == 0 && !matches!(test, "moves" | "moves-folder");
+                assert_eq!((asked.count, asked.lost), (1, usize::from(is_lost)), "{test}");
                 assert!(paths::is_same(&asked.first[0].path, GOOD), "{asked:?}");
                 assert_eq!(asked.first[0].holder, held(&origin, "").holder, "{test}");
                 if is_yes {
-                    // Undo off: it says so too, as for any file.
-                    if megabytes == 0 && !matches!(test, "moves" | "moves-folder") {
-                        assert!(matches!(answer(&follow, true), Ask::Lost(_)), "{test}");
+                    // A folder may hold more than was told.
+                    if is_lost && test == "removes-folder" {
+                        assert_eq!(answer(&follow, true), Ask::Lost(listed(&["/apps"])));
                     }
                     assert_eq!(rig.end(&follow), Ok(()), "{test}");
                 } else {

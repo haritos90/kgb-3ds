@@ -4,7 +4,6 @@ use std::collections::HashSet;
 use std::io;
 use std::sync::Arc;
 
-use super::follow::Listed;
 use super::note::{Owned, Placed, folded};
 use crate::card::{self, metadata};
 use crate::failure::{Failure, Fault, Result};
@@ -23,7 +22,7 @@ pub struct Ground<'a> {
     app: &'a str,
     owned: &'a Owned,
     /// Asks whether files undo cannot keep may go.
-    may_lose: &'a dyn Fn(Listed) -> Result<bool>,
+    may_lose: &'a dyn Fn(Vec<String>) -> Result<bool>,
     /// Hears what will stand, before each change.
     coming: &'a dyn Fn(Placed),
 }
@@ -51,7 +50,7 @@ impl<'a> Ground<'a> {
         state: &'a Arc<State>,
         app: &'a str,
         owned: &'a Owned,
-        may_lose: &'a dyn Fn(Listed) -> Result<bool>,
+        may_lose: &'a dyn Fn(Vec<String>) -> Result<bool>,
         coming: &'a dyn Fn(Placed),
     ) -> Ground<'a> {
         let quiet = state.unlisted(Job::new(Kind::Install, Subject::Name(app.into())));
@@ -120,7 +119,7 @@ impl<'a> Ground<'a> {
                 lost.push(item.path);
             }
         }
-        if !lost.is_empty() && !(self.may_lose)(Listed::new(lost.iter()))? {
+        if !lost.is_empty() && !(self.may_lose)(lost)? {
             return Err(Fault::cancelled());
         }
         if kept.is_empty() {

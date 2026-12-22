@@ -88,10 +88,15 @@ fn a_file_another_app_placed_since_is_asked_about() {
     for (test, other) in others {
         let rig = installed(test, &[("s/one", b"1"), ("s/two", b"1")]);
         rig.serve("/a.zip", &zip(&[("s/two", b"other")]));
-        let mut others_run = asked(&rig, other);
-        // Whose file it is comes first, where that is asked.
-        others_run.retain(|ask| !matches!(ask, Ask::Theirs(_)));
-        assert_eq!(others_run, lost(&["/s/two"]), "{test}");
+        let is_added = !other.origin.is_signed();
+        let others_run = asked(&rig, other);
+        if is_added {
+            // One question tells whose it is, and of the loss.
+            let is_one = matches!(&others_run[..], [Ask::Theirs(theirs)] if (theirs.count, theirs.lost) == (1, 1));
+            assert!(is_one, "{others_run:?}");
+        } else {
+            assert_eq!(others_run, lost(&["/s/two"]), "{test}");
+        }
         rig.serve("/a.zip", &zip(&[("s/one", b"2"), ("s/two", b"2")]));
         assert_eq!(asked(&rig, sample(&steps)), lost(&["/s/two"]), "{test}");
     }

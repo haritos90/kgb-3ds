@@ -44,10 +44,12 @@ pub struct Theirs {
     pub first: Vec<Held>,
     /// How many there are.
     pub count: usize,
+    /// How many of them undo could not bring back.
+    pub lost: usize,
 }
 
 impl Theirs {
-    pub(super) fn new(files: Vec<Held>) -> Theirs {
+    pub(super) fn new(files: Vec<Held>, lost: usize) -> Theirs {
         let (count, mut seen) = (files.len(), Vec::new());
         let (mut first, other): (Vec<Held>, Vec<Held>) = files.into_iter().partition(|file| {
             let is_new = !seen.contains(&file.holder);
@@ -56,7 +58,7 @@ impl Theirs {
         });
         first.extend(other);
         first.truncate(MOST_LISTED);
-        Theirs { first, count }
+        Theirs { first, count, lost }
     }
 }
 

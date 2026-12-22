@@ -2,6 +2,7 @@
 
 use std::collections::HashSet;
 
+use super::note::folded;
 use super::place;
 use super::script::Plan;
 use crate::failure::Result;
@@ -18,11 +19,13 @@ pub struct Consent<'a> {
     folders: Vec<(String, bool)>,
     /// Other stores' files it may change, folded.
     files: HashSet<String>,
+    /// Those that it was told will go for good.
+    lost: HashSet<String>,
 }
 
 impl<'a> Consent<'a> {
     pub fn new(plan: &'a Plan) -> Consent<'a> {
-        Consent { named: plan.guarded(), folders: Vec::new(), files: HashSet::new() }
+        Consent { named: plan.guarded(), folders: Vec::new(), files: HashSet::new(), lost: HashSet::new() }
     }
 
     /// Whether changing `path` needs a question; an extraction fills `into`.
@@ -58,6 +61,16 @@ impl<'a> Consent<'a> {
     /// Lets the other stores' `files`, folded, change.
     pub fn allow(&mut self, files: impl IntoIterator<Item = String>) {
         self.files.extend(files);
+    }
+
+    /// Lets the `files`, folded, go for good.
+    pub fn allow_loss(&mut self, files: HashSet<String>) {
+        self.lost.extend(files);
+    }
+
+    /// Whether the file at `path` may go for good.
+    pub fn may_lose(&self, path: &str) -> bool {
+        self.lost.contains(&folded(path))
     }
 
     /// Whether `folder` may go; a Yes holds for one removal.
