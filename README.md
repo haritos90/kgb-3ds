@@ -51,13 +51,14 @@ WebDAV only stores files and does not trigger an install. DS and GBA games stay 
 
 ### On the console
 
-Six tabs on the touch screen; the top screen shows the list or the details of what is selected.
+Seven tabs on the touch screen; the top screen shows the list or the details of what is selected.
 
 | Tab | What it does |
 |---|---|
 | Server | Address, PIN and QR code; connected devices; start or stop the server |
 | Activity | Running and finished work with size, speed and time left; rows survive a restart; cancel one or all |
 | Titles | Installed titles with updates and DLC, plus DS and GBA games; properties, launch, uninstall |
+| Store | Homebrew apps and games to look through, with what is installed, new or outdated; a list of games to play later |
 | Files | The SD card: copy, move, rename, delete, install, extract, view pictures |
 | Music | SD music player (MP3, FLAC, Ogg, WAV): folders, artists, albums, playlists, album art, lid-closed playback |
 | System | Console and storage details, settings, log, reboot, power off |
