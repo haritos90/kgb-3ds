@@ -144,7 +144,25 @@ CLOSURE_RULES = (
     ("<server::api::debug::probe::internet::", "", "SpeedTest", "Worker::SpeedTest"),
 )
 
-# Scoped non-chaining dynamic-dispatch rules: (trait_marker, caller_predicate).
+# Platform traits any code of ours may reach through a pointer.
+SHARED_TRAITS = (
+    "titles::Titles",
+    "install::InstallSink",
+    "sockets::Sockets",
+    "console::Console",
+    "fs::FileRead",
+    "fs::FileWrite",
+    "fs::Fs",
+)
+
+
+def is_above_platform(name):
+    """Whether `name` is code of ours, no layer of the platform itself."""
+    return ("server::" in name or "app::" in name) and " as server::platform::" not in name
+
+
+# Non-chaining dynamic-dispatch rules: (trait_marker, caller_predicate).
+# The costly traits list their callers; a test finds those left out.
 TRAIT_DISPATCH = (
     (
         " as server::music::decode::Decoder>",
@@ -171,101 +189,15 @@ TRAIT_DISPATCH = (
             for k in (
                 "server::install::link::fetch",
                 "Installer>::fetch_link",
+                "server::store::fetch::",
                 "server::api::debug::probe::fetch",
-                "server::api::debug::probe::tls",
+                "server::api::debug::probe::measure",
                 "server::api::debug::probe::internet::{closure",
             )
         )
         and "Internet>" not in n,
     ),
-    (
-        " as server::platform::titles::Titles>",
-        lambda n: any(
-            m in n
-            for m in (
-                "server::storage::saves",
-                "server::install::prefix",
-                "server::music::firmware",
-                "server::saves::",
-                "server::undo::",
-                "server::titles::",
-                "app::nav::titles::",
-                "app::nav::system::sweep::",
-                "server::api::titles::",
-                "server::api::backups::",
-            )
-        )
-        and " as server::platform::" not in n,
-    ),
-    (
-        " as server::platform::install::InstallSink>",
-        lambda n: ("server::install::" in n or "server::pump::" in n) and " as server::platform::" not in n,
-    ),
-    (
-        " as server::platform::sockets::Sockets>",
-        lambda n: any(m in n for m in ("server::net::", "server::http::", "server::mdns::", "app::plat::http::"))
-        and " as server::platform::" not in n,
-    ),
-    (
-        " as server::platform::console::Console>",
-        lambda n: ("server::api::" in n or "server::state::" in n) and " as server::platform::" not in n,
-    ),
-    (
-        " as server::platform::fs::FileRead>",
-        lambda n: any(
-            m in n
-            for m in (
-                "server::archive::",
-                "server::pump::download",
-                "server::music::",
-                "server::dav::",
-                "server::install::",
-                "server::titles::",
-                "server::files::",
-                "server::roms::",
-                "server::saves::",
-            )
-        )
-        and " as server::platform::" not in n,
-    ),
-    (
-        " as server::platform::fs::FileWrite>",
-        lambda n: any(
-            m in n
-            for m in (
-                "server::archive::",
-                "server::pump::upload",
-                "server::dav::",
-                "server::install::",
-                "server::files::",
-                "server::saves::",
-            )
-        )
-        and " as server::platform::" not in n,
-    ),
-    (
-        " as server::platform::fs::Fs>",
-        lambda n: any(
-            m in n
-            for m in (
-                "server::archive::",
-                "server::browse::",
-                "server::files::",
-                "server::saves::",
-                "server::dav::",
-                "server::api::",
-                "server::install::",
-                "server::titles::",
-                "server::undo::",
-                "server::roms::",
-                "server::vfs::",
-                "server::card::",
-                "server::music::",
-                "app::nav::",
-            )
-        )
-        and " as server::platform::" not in n,
-    ),
+    *((f" as server::platform::{trait}>", is_above_platform) for trait in SHARED_TRAITS),
 )
 
 
