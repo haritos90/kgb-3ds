@@ -37,7 +37,7 @@ impl Hands {
         let console = Console { keys, finger: Finger::Up, stick: 0 };
         let mut joined = self.inputs.join(console, &bench.app.state, self.now, bench.nav.takes_presses());
         let Read { mut down, up, mut repeat, held } = joined.keys;
-        let filtered = self.lone.filter(&mut down, &mut repeat, held, up, self.now);
+        let filtered = self.lone.filter(&mut down, &mut repeat, (held, joined.own), up, self.now);
         let touch = joined.touch(&mut self.press, Some(&bench.screens().1), self.now);
         let keys = Keys::new(down, repeat, filtered.pad_edge, (held, joined.stick), touch);
         bench.keys(&keys.with_chord(filtered.is_chord).by(joined.source));
@@ -86,4 +86,30 @@ fn a_page_finger_takes_no_ride_on_the_consoles_press() {
     let before = format!("q{}", text(&bench));
     assert_eq!(rested(&mut bench, (Buttons::ZL, Buttons::ZL, NONE)), before);
     assert!(!refused(&bench), "nor stops the console's press");
+}
+
+#[test]
+fn a_key_a_page_holds_spoils_no_press_of_the_console() {
+    let mut bench = listed("page-holds-key");
+    bench.app.sd.mkdirs("/deep").unwrap();
+    for name in ["/deep/a.txt", "/deep/b.txt"] {
+        bench.app.sd.write_all(name, b"words").unwrap();
+    }
+    bench.nav.files.show("/deep/a.txt");
+    assert!((0..100).any(|_| at_cursor(&mut bench) == "a.txt"), "listed");
+    let mut hands = Hands::new(&bench);
+    hands.page(&bench, "1 d L 0");
+    hands.pass(&mut bench, FRAME, (NONE, NONE, NONE));
+    let mut tap = |bench: &mut Bench, key: Buttons| {
+        hands.pass(bench, FRAME, (key, key, NONE));
+        hands.pass(bench, FRAME, (NONE, NONE, key));
+        assert!(hands.inputs.holds(), "the page still holds L");
+    };
+    tap(&mut bench, Buttons::DPAD_DOWN);
+    assert_eq!(at_cursor(&mut bench), "b.txt", "the D-pad steps");
+    tap(&mut bench, Buttons::B);
+    pump(&mut bench);
+    assert_eq!(at_cursor(&mut bench), "deep", "B goes up");
+    tap(&mut bench, Buttons::R);
+    assert_eq!(bench.screens().1.tab, Tab::Music, "R turns the tab and opens no search");
 }

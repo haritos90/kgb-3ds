@@ -46,28 +46,28 @@ impl Lone {
     fn seen(&mut self, keys: ScreenshotKeys, (down, held, up): (Buttons, Buttons, Buttons)) -> Seen {
         let (mut down, mut repeat) = (down, down);
         let is_shot = LoneKeys::take_shot(keys, &mut down, &mut repeat, (held, held)).is_some();
-        self.keys.filter(&mut down, &mut repeat, held, up, self.now);
+        self.keys.filter(&mut down, &mut repeat, (held, held), up, self.now);
         Seen { acts: down, is_shot, lit: self.keys.held(held) }
     }
 
     /// What one frame hands on: (pressed, repeating).
     fn frame(&mut self, (down, repeat): (Buttons, Buttons), held: Buttons, up: Buttons) -> (Buttons, Buttons) {
         let (mut down, mut repeat) = (down, repeat);
-        self.keys.filter(&mut down, &mut repeat, held, up, self.now);
+        self.keys.filter(&mut down, &mut repeat, (held, held), up, self.now);
         (down, repeat)
     }
 
     /// A frame's filter alone: what acts, and a chord.
     fn chord(&mut self, (down, held, up): (Buttons, Buttons, Buttons)) -> (Buttons, bool) {
         let (mut down, mut repeat) = (down, down);
-        let filtered = self.keys.filter(&mut down, &mut repeat, held, up, self.now);
+        let filtered = self.keys.filter(&mut down, &mut repeat, (held, held), up, self.now);
         (down, filtered.is_chord)
     }
 
     /// One frame filtered into `Keys`, plus its D-pad edges.
     fn keys(&mut self, (down, repeat): (Buttons, Buttons), held: Buttons, up: Buttons) -> (Buttons, Keys) {
         let (mut down, mut repeat) = (down, repeat);
-        let filtered = self.keys.filter(&mut down, &mut repeat, held, up, self.now);
+        let filtered = self.keys.filter(&mut down, &mut repeat, (held, held), up, self.now);
         let keys = Keys::new(down, repeat, filtered.pad_edge, (held, 0), None).with_chord(filtered.is_chord);
         (filtered.pad_edge, keys)
     }

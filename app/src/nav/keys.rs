@@ -207,6 +207,8 @@ enum Company {
 pub struct LoneKeys {
     /// Buttons down with no other button so far.
     alone: Buttons,
+    /// What the console itself held in the last pass.
+    own: Buttons,
     /// When the lone press began.
     since: Option<Instant>,
     /// D-pad keys held, not yet repeating.
@@ -220,7 +222,7 @@ pub struct LoneKeys {
 impl Default for LoneKeys {
     fn default() -> LoneKeys {
         let none = Buttons::empty();
-        LoneKeys { alone: none, since: None, pad_alone: none, pad_spoiled: none, pad_live: none }
+        LoneKeys { alone: none, own: none, since: None, pad_alone: none, pad_spoiled: none, pad_live: none }
     }
 }
 
@@ -236,19 +238,24 @@ impl LoneKeys {
         &mut self,
         down: &mut Buttons,
         repeat: &mut Buttons,
-        held: Buttons,
+        (held, own): (Buttons, Buttons),
         up: Buttons,
         now: Instant,
     ) -> Filtered {
         let buttons = Self::WATCHED.into_iter().fold(Buttons::TOUCH | SHOULDERS, |all, key| all | Buttons::from(key));
-        let pad_edge = self.pad(down, repeat, held, Self::company(*down, held, buttons), up);
+        // Only what the same side holds is a key's company.
+        let consoles = std::mem::replace(&mut self.own, own) | own;
+        let beside = |key: Buttons| if consoles.intersects(key) { own } else { held - own };
+        let pressed = *down;
+        let company = |key: Buttons| Self::company(pressed, beside(key), buttons);
+        let pad_edge = self.pad(down, repeat, held, company, up);
         // Held too long: the release acts on nothing.
         if self.since.take_if(|since| now.duration_since(*since) >= PRESS_LIMIT).is_some() {
             self.alone = Buttons::empty();
         }
-        let is_chord = self.is_chord(*down, held, buttons);
+        let is_chord = self.is_chord(*down, beside(*down - (*down - Buttons::L_AND_R)), buttons);
         for key in Self::WATCHED.map(Buttons::from) {
-            let has_company = held.intersects(buttons - key);
+            let has_company = beside(key).intersects(buttons - key);
             if down.contains(key) {
                 self.alone.set(key, !has_company);
                 if !has_company {
@@ -293,17 +300,17 @@ impl LoneKeys {
         down: &mut Buttons,
         repeat: &mut Buttons,
         held: Buttons,
-        company: Company,
+        company: impl Fn(Buttons) -> Company,
         up: Buttons,
     ) -> Buttons {
         let mut pad_edge = Buttons::empty();
-        let has_company = company != Company::None;
         let is_active = |key: &Buttons| {
             held.contains(*key) || down.contains(*key) || (self.pad_alone.contains(*key) && up.contains(*key))
         };
         let active = Self::PAD.map(Buttons::from).into_iter().filter(is_active).count();
-        let is_rollover = company == Company::Rollover && active == 1;
         for key in Self::PAD.map(Buttons::from) {
+            let has_company = company(key) != Company::None;
+            let is_rollover = company(key) == Company::Rollover && active == 1;
             let (is_press, is_repeat) = (down.contains(key), repeat.contains(key) && !down.contains(key));
             down.remove(key);
             repeat.remove(key);
@@ -362,6 +369,7 @@ impl LoneKeys {
     /// Drops presses that only woke the screens.
     pub fn forget(&mut self) {
         self.alone = Buttons::empty();
+        self.own = Buttons::empty();
         self.since = None;
         self.pad_alone = Buttons::empty();
         self.pad_spoiled = Buttons::empty();

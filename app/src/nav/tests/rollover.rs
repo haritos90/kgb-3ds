@@ -43,7 +43,7 @@ impl Hands {
         self.frames += 1;
         let now = self.start + FRAME * self.frames;
         let (mut pressed, mut repeat) = (down, down);
-        let filtered = self.lone.filter(&mut pressed, &mut repeat, held, up, now);
+        let filtered = self.lone.filter(&mut pressed, &mut repeat, (held, held), up, now);
         let keys = Keys::new(pressed, repeat, filtered.pad_edge, (held, 0), None).with_chord(filtered.is_chord);
         let flow = (!pressed.is_empty() || !repeat.is_empty() || filtered.is_chord).then(|| bench.keys(&keys));
         let lit = self.lone.held(held).map(Held::Key);

@@ -50,7 +50,7 @@ impl Hands {
         self.frames += 1;
         let now = self.start + FRAME * self.frames;
         let (mut pressed, mut repeat) = (down, down);
-        let filtered = self.lone.filter(&mut pressed, &mut repeat, held, up, now);
+        let filtered = self.lone.filter(&mut pressed, &mut repeat, (held, held), up, now);
         let keys = Keys::new(pressed, repeat, filtered.pad_edge, (held, 0), None).with_chord(filtered.is_chord);
         // A slide asked before this frame is not this frame's.
         bench.nav.take_turn();

@@ -358,7 +358,7 @@ impl Loop {
             self.lone.forget();
             Filtered { is_chord: false, pad_edge: down }
         } else {
-            self.lone.filter(&mut down, &mut repeat, held, up, now)
+            self.lone.filter(&mut down, &mut repeat, (held, joined.own), up, now)
         };
         // Shoulders reach past a closed lid; read it again.
         let is_chord = is_chord && self.admits_chord(now);

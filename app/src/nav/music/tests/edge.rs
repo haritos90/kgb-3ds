@@ -346,7 +346,7 @@ fn playing_page_dpad_long_hold_and_rollover_skip_once_through_lone_keys() {
     // Hold D-pad Down past 500 ms: skips once, never again.
     let mut step = |raw_down: Buttons, raw_repeat: Buttons, held: Buttons, up: Buttons, ms: u64| -> Option<usize> {
         let (mut pressed, mut repeat) = (raw_down, raw_repeat);
-        let filtered = lone.filter(&mut pressed, &mut repeat, held, up, start + Duration::from_millis(ms));
+        let filtered = lone.filter(&mut pressed, &mut repeat, (held, held), up, start + Duration::from_millis(ms));
         if !pressed.is_empty() || !repeat.is_empty() || filtered.is_chord {
             let keys = Keys::new(pressed, repeat, filtered.pad_edge, (held, 0), None).with_chord(filtered.is_chord);
             bench.keys(&keys);
