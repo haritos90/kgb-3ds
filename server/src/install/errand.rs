@@ -3,13 +3,12 @@
 use std::sync::Arc;
 
 use super::crowd::Crowd;
-use super::run::Ended;
 use super::{Counted, Installed, Installer, Job, Origin, Prefix};
-use crate::failure::{Fault, Result};
+use crate::failure::{Failure, Fault, Result};
 use crate::lock::LockExt;
 use crate::platform::{Fs, Package, System};
 use crate::pump::Reader;
-use crate::state::{Active, Note, State, Transfer, Versions};
+use crate::state::{Active, FinishedInstall, Note, SaveNote, State, Transfer, Versions};
 
 /// Work the install queue runs, such as a script.
 pub trait Errand: Send {
@@ -22,9 +21,34 @@ pub struct Turn<'a> {
     installer: &'a Installer,
     /// Its row, listed as a running install.
     running: Active,
-    /// The last package it installed.
+    /// The last package it installed, with what all raised.
     installed: Option<Installed>,
+    /// Each package's own warning: its name, size and cause.
+    warnings: Vec<(String, u64, Fault)>,
     save_backup: Option<String>,
+}
+
+/// Two packages' warnings as one; a lost save comes first.
+fn joined(one: Option<Fault>, two: Option<Fault>) -> Option<Fault> {
+    let (Some(one), Some(two)) = (&one, &two) else { return one.or(two) };
+    let (first, last) = if one.failure == Failure::ListStale { (two, one) } else { (one, two) };
+    let details: Vec<&str> = [first, last].into_iter().filter_map(|fault| fault.detail.as_deref()).collect();
+    Some(Fault { failure: first.failure, detail: (!details.is_empty()).then(|| details.join(", ")) })
+}
+
+impl Installed {
+    /// This package's end, with what those `before` it raised.
+    fn after(self, before: Installed) -> Installed {
+        Installed {
+            is_restarting: self.is_restarting || before.is_restarting,
+            stale: joined(before.stale, self.stale),
+            dsiware: self.dsiware.max(before.dsiware),
+            needs_seed: self.needs_seed || before.needs_seed,
+            save: self.save.max(before.save),
+            save_backup: before.save_backup.or(self.save_backup),
+            ..self
+        }
+    }
 }
 
 impl Turn<'_> {
@@ -69,9 +93,19 @@ impl Turn<'_> {
         let transfer = &self.running.transfer;
         transfer.add_total(size);
         transfer.set_versions(versions);
+        let earlier = transfer.dsiware();
         installer.mark_transfer(transfer, &prefix, versions);
+        if transfer.dsiware().is_none() {
+            transfer.set_dsiware(earlier);
+        }
         let kept = &mut self.save_backup;
-        self.installed = Some(installer.consume(&mut reader, prefix, &self.running, name, Counted::Local, kept)?);
+        let placed = installer.consume(&mut reader, prefix, &self.running, name, Counted::Local, kept)?;
+        let placed = installer.alone(placed, versions);
+        self.warnings.extend(placed.stale.clone().map(|fault| (name.into(), size, fault)));
+        self.installed = Some(match self.installed.take() {
+            Some(before) => placed.after(before),
+            None => placed,
+        });
         Ok(title)
     }
 }
@@ -103,22 +137,34 @@ impl Installer {
 
     /// Runs a queued errand and records how it ended.
     pub(super) fn work_errand(&self, job: Job, errand: Box<dyn Errand>) {
-        let Job { name, active: queued, crowd, .. } = job;
+        let Job { name, active: queued, .. } = job;
         let running = self.state.begin_install(None, &name, 0, Versions::default());
         let waited = queued.transfer.clone();
         drop(queued);
         running.transfer.carry_cancel(&waited);
-        let mut turn = Turn { installer: self, running, installed: None, save_backup: None };
+        let mut turn = Turn { installer: self, running, installed: None, warnings: Vec::new(), save_backup: None };
         let result = if turn.running.transfer.is_cancelled() { Err(Fault::cancelled()) } else { errand.run(&mut turn) };
-        let Turn { running, installed, save_backup, .. } = turn;
+        let Turn { running, installed, warnings, save_backup, .. } = turn;
         let transfer = &running.transfer;
         let (size, versions, took) = (transfer.done(), transfer.versions(), transfer.started().elapsed());
-        let result = match (result, installed) {
-            (Ok(()), Some(installed)) => Ok(installed),
-            (Ok(()), None) => return self.record(&name, size, versions, took, None, save_backup),
-            (Err(fault), _) => Err(fault),
-        };
-        self.record_ended(Ended { name: &name, size, versions, took, result, save_backup }, &crowd);
+        // The row's own line tells the first, unless it failed.
+        for (package, size, fault) in warnings.into_iter().skip(result.is_ok().into()) {
+            self.state.log(Note::install_stale(&package, size, fault));
+        }
+        let save = if save_backup.is_some() { SaveNote::BackupKept } else { SaveNote::None };
+        let row = FinishedInstall::new(&name, size, took, result.err());
+        let row = FinishedInstall { versions, save, save_backup, ..row };
+        self.record_install(match installed {
+            Some(installed) => FinishedInstall {
+                warning: installed.stale,
+                dsiware: installed.dsiware,
+                needs_seed: installed.needs_seed,
+                save: row.save.max(installed.save),
+                save_backup: row.save_backup.or(installed.save_backup),
+                ..row
+            },
+            None => row,
+        });
     }
 }
 

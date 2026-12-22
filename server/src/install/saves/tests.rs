@@ -16,6 +16,7 @@ use crate::pump::Source;
 use crate::state::{FinishedInstall, Outcome, SaveNote, State};
 use crate::title_id;
 
+mod errands;
 mod safety;
 
 const GAME: u64 = 0x0004_0000_0005_5D00;

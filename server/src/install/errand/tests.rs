@@ -10,7 +10,7 @@ use crate::config::Settings;
 use crate::failure::Failure;
 use crate::host::{HostFs, HostSystem};
 use crate::install::prefix::cia;
-use crate::platform::{Media, Titles};
+use crate::platform::{Media, Title, Titles};
 use crate::state::FinishedInstall;
 
 const TITLE: u64 = 0x0004_0000_0009_9900;
@@ -143,4 +143,39 @@ fn a_package_that_may_not_install_ends_the_errand() {
     assert_eq!(of("/bad.cia"), Some(Failure::InvalidCiaHeader));
     assert_eq!(of("/none.cia"), Some(Failure::NotFound));
     assert!(rig.system.titles(false).unwrap().is_empty());
+}
+
+/// A package whose first content asks for a seed.
+fn seeded(title: u64) -> Vec<u8> {
+    let (mut bytes, content) = (cia(title), 0x3040);
+    bytes.resize(0x4000, 0);
+    bytes[0x10..0x14].copy_from_slice(&0x1000_u32.to_le_bytes());
+    bytes[content + 0x100..content + 0x104].copy_from_slice(b"NCCH");
+    bytes[content + 0x18F] = 0x20;
+    bytes
+}
+
+#[test]
+fn a_row_keeps_what_every_package_raised() {
+    const DSIWARE: u64 = 0x0004_8004_4B4A_0000;
+    let rig = rig("raised", HostSystem::default());
+    for at in 1..=40 {
+        rig.system.add_title(Title { id: DSIWARE + at, media: Some(Media::Nand), ..Title::default() });
+    }
+    // A failure after them changes nothing about it.
+    for (held, end) in [(41, Ok(())), (42, Err(Failure::NotFound.into()))] {
+        let packages = [cia(DSIWARE + held as u64), seeded(TITLE), cia(TITLE + 0x100)];
+        for (bytes, name) in packages.iter().zip(["a", "b", "c"]) {
+            std::fs::write(rig.root.join(name), bytes).unwrap();
+        }
+        let is_ok = end.is_ok();
+        let row = rig.run(move |turn| {
+            for path in ["/a", "/b", "/c"] {
+                turn.install(path, path)?;
+            }
+            assert_eq!((turn.transfer().dsiware(), turn.transfer().needs_seed()), (Some(held), true));
+            end
+        });
+        assert_eq!((row.failure.is_none(), row.dsiware, row.needs_seed), (is_ok, Some(held), true));
+    }
 }

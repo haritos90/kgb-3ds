@@ -61,8 +61,8 @@ pub enum Outcome {
     Neutral,
 }
 
-/// What an install did with an installed title's save.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// What an install did with a save, the worst last.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub enum SaveNote {
     /// Fresh install, ticket, or title without save data.
     #[default]

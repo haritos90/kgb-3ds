@@ -106,7 +106,7 @@ impl Installer {
         });
     }
 
-    fn record_install(&self, install: FinishedInstall) {
+    pub(super) fn record_install(&self, install: FinishedInstall) {
         let (name, size) = (install.name.as_str(), install.size);
         match (&install.failure, &install.warning) {
             (None, None) => self.state.log(Note::install_done(name, size)),
