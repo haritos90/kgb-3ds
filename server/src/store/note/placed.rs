@@ -81,6 +81,28 @@ impl Placed {
         self.unlisted += std::mem::take(&mut self.files).len();
     }
 
+    /// Whether it lists `path` as its file.
+    pub(super) fn lists(&self, path: &str) -> bool {
+        self.files.contains_key(&folded(path))
+    }
+
+    /// The nearest thing it moved that is or holds `path`.
+    fn nearest(&self, path: &str) -> Option<&Moved> {
+        let holds = |moved: &&Moved| paths::is_same(&moved.to, path) || paths::is_inside(&moved.to, path);
+        self.moves.iter().filter(holds).max_by_key(|moved| moved.to.len())
+    }
+
+    /// Whether what stands at `path` was only moved there.
+    pub(super) fn has_moved(&self, path: &str) -> bool {
+        !self.lists(path) && self.nearest(path).is_some()
+    }
+
+    /// Where the file at `path` was before the run.
+    pub(super) fn came_from(&self, path: &str) -> String {
+        let back = self.nearest(path).and_then(|moved| paths::remap_prefix(path, &moved.to, &moved.from));
+        back.unwrap_or_else(|| path.into())
+    }
+
     /// Whether it made `path` where no other file was.
     pub fn is_new(&self, path: &str) -> bool {
         self.files.get(&folded(path)).is_some_and(|file| !file.is_replaced)
@@ -183,7 +205,7 @@ impl Placed {
     pub(super) fn give_up(&mut self, other: &Placed) {
         self.files.retain(|_, file| !other.holds(&file.path));
         self.titles.retain(|title| !other.titles.contains(title));
-        self.moves.retain(|moved| !other.files.contains_key(&folded(&moved.to)));
+        self.moves.retain(|moved| !other.lists(&moved.to));
     }
 
     /// Drops what is no longer on the card.

@@ -44,6 +44,8 @@ fn a_file_undo_cannot_keep_goes_only_after_a_yes() {
         assert_eq!(asked(&rig, steps, true), (lost(&["/roms/large.3ds"]), Ok(())), "{steps:?}");
         assert!(!rig.card().contains(&format!("roms/large.3ds={LARGE} bytes")), "{steps:?}");
         std::fs::remove_dir_all(rig.root.join("3ds/kgb/undo")).ok();
+        // Noted, it would be the app's own.
+        std::fs::remove_file(rig.root.join(STORE_FILE.trim_start_matches('/'))).ok();
     }
 }
 

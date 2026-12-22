@@ -5,7 +5,7 @@ use std::io;
 use std::sync::Arc;
 
 use super::follow::Listed;
-use super::note::{Placed, folded};
+use super::note::{Owned, Placed, folded};
 use crate::card::{self, metadata};
 use crate::failure::{Failure, Fault, Result};
 use crate::files::{self, Arrival, Replacing};
@@ -21,6 +21,7 @@ pub struct Ground<'a> {
     /// Shown nowhere, so that no cancel stops a change midway.
     quiet: Arc<Transfer>,
     app: &'a str,
+    owned: &'a Owned,
     /// Asks whether files undo cannot keep may go.
     may_lose: &'a dyn Fn(Listed) -> Result<bool>,
 }
@@ -47,10 +48,11 @@ impl<'a> Ground<'a> {
         fs: &'a dyn Fs,
         state: &'a Arc<State>,
         app: &'a str,
+        owned: &'a Owned,
         may_lose: &'a dyn Fn(Listed) -> Result<bool>,
     ) -> Ground<'a> {
         let quiet = state.unlisted(Job::new(Kind::Install, Subject::Name(app.into())));
-        Ground { fs, state, quiet, app, may_lose }
+        Ground { fs, state, quiet, app, owned, may_lose }
     }
 
     /// Holds `path` against uploads; refused while one writes there.
@@ -74,7 +76,32 @@ impl<'a> Ground<'a> {
         Ok(())
     }
 
-    /// Readies undo for `items`; asks about files it cannot keep.
+    /// Whether `item` takes nothing but the app's own files.
+    fn is_own(&self, item: &Item, placed: &Placed) -> bool {
+        if !item.is_folder {
+            return self.owned.holds(&item.path, placed);
+        }
+        let mut below = vec![item.path.clone()];
+        while let Some(folder) = below.pop() {
+            let mut is_own = true;
+            let listed = self.fs.list(&folder, &mut |entry| {
+                let path = paths::join(&folder, &entry.name);
+                if entry.is_folder {
+                    below.push(path);
+                } else {
+                    is_own = paths::is_junk(&path) || self.owned.holds(&path, placed);
+                }
+                is_own
+            });
+            // What cannot be read may be anyone's.
+            if !is_own || listed.is_err() {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// Readies undo for `items`; asks before it loses others' files.
     fn ready(&self, items: Vec<Item>, placed: &Placed) -> Result<Old<'a>> {
         let mut room = Allowance::now(self.fs, self.state).unwrap_or_else(|error| {
             undo::not_kept(self.state, Subject::Name(self.app.into()), &error);
@@ -86,7 +113,7 @@ impl<'a> Ground<'a> {
             slots.push(is_kept.then_some(kept.len()));
             if is_kept {
                 kept.push(item);
-            } else if item.kind.is_stored() && !placed.is_new(&item.path) && !paths::is_junk(&item.path) {
+            } else if item.kind.is_stored() && !paths::is_junk(&item.path) && !self.is_own(&item, placed) {
                 lost.push(item.path);
             }
         }

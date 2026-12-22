@@ -8,7 +8,7 @@ use super::consent::{Consent, start_up_in};
 use super::fetch::Web;
 use super::follow::{Ask, Ending, Follow, Listed};
 use super::ground::Ground;
-use super::note::{Installed, Notes, Origin, Placed};
+use super::note::{Installed, Notes, Origin, Owned, Placed};
 use super::pattern::{Looks, Pattern};
 use super::place::Output;
 use super::release;
@@ -83,6 +83,8 @@ struct Work<'a, 't> {
     transfer: Arc<Transfer>,
     scratch: Scratch,
     placed: Placed,
+    /// What stood on the card before.
+    owned: Owned,
     consent: Consent<'a>,
     looks: Looks,
     load: Load,
@@ -98,6 +100,9 @@ impl Errand for Run {
         // What this run puts into undo makes no room.
         let _hold = undo::hold(turn.fs(), turn.state());
         let transfer = turn.transfer().clone();
+        let noted = notes.read(turn.fs(), turn.state());
+        let noted = turn.state().log_err(noted, |cause| Note::list_failed(STORE_FILE, cause));
+        let owned = Owned::new(noted.unwrap_or_default(), &order.origin, &order.app);
         let mut work = Work {
             order: &order,
             follow: &follow,
@@ -105,6 +110,7 @@ impl Errand for Run {
             transfer: transfer.clone(),
             scratch: Scratch::default(),
             placed: Placed::default(),
+            owned,
             consent: Consent::new(&order.plan),
             looks: Looks::default(),
             load: Load::default(),
@@ -188,9 +194,9 @@ impl Work<'_, '_> {
 
     /// Changes the card through `change`, which notes what it placed.
     fn change(&mut self, change: impl FnOnce(&Ground<'_>, &mut Placed) -> Result<()>) -> Result<()> {
-        let Work { follow, turn, transfer, order, placed, .. } = self;
+        let Work { follow, turn, transfer, order, placed, owned, .. } = self;
         let may_lose = |paths| answered(follow, turn, transfer, Ask::Lost(paths));
-        change(&Ground::new(turn.fs(), turn.state(), &order.app, &may_lose), placed)
+        change(&Ground::new(turn.fs(), turn.state(), &order.app, owned, &may_lose), placed)
     }
 
     fn ask(&self, ask: Ask) -> Result<bool> {

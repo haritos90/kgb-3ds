@@ -1,0 +1,141 @@
+//! With undo off, only others' files are asked about.
+
+use super::*;
+use crate::storage::STORE_FILE;
+use crate::store::tests::{question, size_undo};
+
+const UNPACK: (&str, &[&str]) = ("extractFile", &["file", "/a.zip", "input", "", "output", "/"]);
+
+/// A card without undo, on which Sample's `files` stand.
+fn installed(test: &str, files: &[(&str, &[u8])]) -> Rig {
+    let rig = rig(test);
+    size_undo(&rig, 0);
+    rig.serve("/a.zip", &zip(files));
+    rig.run(&[ARCHIVE, UNPACK, DELETE_ARCHIVE]).unwrap();
+    rig
+}
+
+fn sample(steps: &[(&str, &[&str])]) -> Order {
+    order("Sample", "Sample.zip", steps)
+}
+
+/// Runs `order` with every question answered Yes; returns them.
+fn asked(rig: &Rig, order: Order) -> Vec<Ask> {
+    let follow = rig.start(order);
+    let mut asked = Vec::new();
+    loop {
+        wait("a question or the end", || !matches!(follow.look().phase, Phase::Waiting | Phase::Running));
+        if follow.is_ended() {
+            rig.end(&follow).unwrap();
+            return asked;
+        }
+        let question = question(&follow);
+        assert!(follow.answer(question.number, true));
+        asked.push(Ask::clone(&question.ask));
+    }
+}
+
+fn lost(paths: &[&str]) -> Vec<Ask> {
+    vec![Ask::Lost(listed(paths))]
+}
+
+#[test]
+fn an_update_replaces_and_deletes_its_own_files_unasked() {
+    let rig = installed("update-own", &[("s/one", b"1"), ("s/two", b"1"), ("s/three", b"1")]);
+    rig.serve("/a.zip", &zip(&[("s/one", b"2"), ("S/Moved", b"2")]));
+    let steps = [
+        ("deleteFile", &["file", "/s/two"][..]),
+        ("move", &["old", "/s/three", "new", "/s/moved"]),
+        ARCHIVE,
+        UNPACK,
+        DELETE_ARCHIVE,
+    ];
+    assert_eq!(asked(&rig, sample(&steps)), []);
+    assert_eq!(rig.card(), ["s/Moved=2", "s/one=2"]);
+}
+
+#[test]
+fn a_file_no_note_lists_is_asked_about_at_an_update() {
+    let rig = installed("update-foreign", &[("s/one", b"1")]);
+    rig.put("s/two", "mine");
+    rig.serve("/a.zip", &zip(&[("s/one", b"2"), ("s/two", b"2")]));
+    let steps = [ARCHIVE, UNPACK, DELETE_ARCHIVE];
+    assert_eq!(asked(&rig, sample(&steps)), lost(&["/s/two"]));
+    // From then on it is the app's.
+    assert_eq!(asked(&rig, sample(&steps)), []);
+}
+
+#[test]
+fn a_file_another_app_placed_since_is_asked_about() {
+    let steps = [ARCHIVE, UNPACK, DELETE_ARCHIVE];
+    let others = [
+        ("update-other-app", order("Other", "Sample.zip", &steps)),
+        ("update-other-store", Order { origin: Origin::Added("https://example.org/store".into()), ..sample(&steps) }),
+    ];
+    for (test, other) in others {
+        let rig = installed(test, &[("s/one", b"1"), ("s/two", b"1")]);
+        rig.serve("/a.zip", &zip(&[("s/two", b"other")]));
+        assert_eq!(asked(&rig, other), lost(&["/s/two"]), "{test}");
+        rig.serve("/a.zip", &zip(&[("s/one", b"2"), ("s/two", b"2")]));
+        assert_eq!(asked(&rig, sample(&steps)), lost(&["/s/two"]), "{test}");
+    }
+}
+
+#[test]
+fn a_run_too_large_to_list_owns_what_its_folders_hold() {
+    let rig = rig("update-unlisted");
+    size_undo(&rig, 0);
+    let note = "run\t\tSample\tSample.zip\tv1.0\t2026-05-01\t7\n/\t/big\n#\t9\n";
+    rig.put(STORE_FILE.trim_start_matches('/'), note);
+    for path in ["big/a", "big/b", "beside", "mine"] {
+        rig.put(path, "old");
+    }
+    rig.serve("/a.zip", &zip(&[("big/a", b"2"), ("beside", b"2")]));
+    let steps = [
+        ARCHIVE,
+        UNPACK,
+        DELETE_ARCHIVE,
+        ("deleteFile", &["file", "/big/b"][..]),
+        // Moved there, it is still the person's.
+        ("move", &["old", "/mine", "new", "/big/mine"]),
+        ("deleteFile", &["file", "/big/mine"]),
+    ];
+    assert_eq!(asked(&rig, sample(&steps)), [lost(&["/beside"]), lost(&["/big/mine"])].concat());
+}
+
+#[test]
+fn a_file_moved_onto_an_own_path_is_still_the_persons() {
+    let rig = installed("update-moved", &[("s/one", b"1"), ("s/two", b"1")]);
+    rig.put("roms/a", "mine");
+    rig.put("saves/b", "mine too");
+    let steps = [
+        ("move", &["old", "/roms/a", "new", "/s/one"][..]),
+        ("deleteFile", &["file", "/s/one"]),
+        ("deleteFile", &["file", "/s/two"]),
+        ("move", &["old", "/saves", "new", "/s/saves"]),
+        ("move", &["old", "/s", "new", "/t"]),
+        ("deleteFile", &["file", "/t/saves/b"]),
+    ];
+    assert_eq!(asked(&rig, sample(&steps)), [lost(&["/s/one"]), lost(&["/t/saves/b"])].concat());
+}
+
+#[test]
+fn a_removed_folder_is_lost_only_with_others_files_inside() {
+    for (test, extra, is_lost) in [("update-folder", "s/deep/._x", false), ("update-folder-save", "s/deep/save", true)]
+    {
+        let rig = installed(test, &[("s/deep/one", b"1"), ("s/two", b"1")]);
+        rig.put(extra, "mine");
+        let mut wanted = vec![Ask::Remove(listed(&["/s"]))];
+        wanted.extend(is_lost.then(|| Ask::Lost(listed(&["/s"]))));
+        assert_eq!(asked(&rig, sample(&[("rmdir", &["directory", "/s"])])), wanted, "{test}");
+    }
+}
+
+#[test]
+fn a_file_is_asked_about_once_a_run() {
+    let rig = rig("update-twice");
+    size_undo(&rig, 0);
+    rig.put("3ds/Sample/a.3dsx", "old");
+    rig.serve("/a.3dsx", b"program");
+    assert_eq!(asked(&rig, sample(&[DOWNLOAD, DOWNLOAD])), lost(&["/3ds/Sample/a.3dsx"]));
+}

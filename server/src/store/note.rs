@@ -1,5 +1,6 @@
 //! What each script placed, for updates and removals.
 
+mod owned;
 mod placed;
 
 use std::io;
@@ -13,6 +14,7 @@ use crate::paths;
 use crate::platform::Fs;
 use crate::state::{Note, State};
 use crate::storage::STORE_FILE;
+pub use owned::Owned;
 pub use placed::{File, Moved, Placed};
 
 /// The most the file holds.
