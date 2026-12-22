@@ -2,7 +2,7 @@
 
 use std::cmp::Ordering;
 use std::io;
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard};
 
 use lang::search::{FOLD_GROWTH, plain};
 use sha2::{Digest, Sha256};
@@ -180,28 +180,76 @@ fn bytes(order: &[u16]) -> Vec<u8> {
     bytes
 }
 
+/// Holds others off until the index it makes is kept.
+pub(super) fn alone() -> MutexGuard<'static, ()> {
+    BUILDING.locked()
+}
+
+/// An index written beside the kept one, not yet used.
+pub(super) struct Made {
+    part: String,
+    head: Head,
+}
+
+impl Made {
+    pub(super) fn rows(&self) -> usize {
+        self.head.rows()
+    }
+
+    /// Puts the index in place, once its table is.
+    pub(super) fn place(self, fs: &dyn Fs) -> io::Result<Catalogue> {
+        if Stamp::of(fs, GAMES_FILE)? != Some(self.head.table) {
+            // The card dated the table anew as it moved.
+            return make(fs, GAMES_FILE, &|| false)?.settle(fs);
+        }
+        self.settle(fs)
+    }
+
+    fn settle(self, fs: &dyn Fs) -> io::Result<Catalogue> {
+        card::replace_with(fs, &self.part, GAMES_INDEX_FILE)?;
+        Ok(Catalogue { head: self.head })
+    }
+
+    /// Drops an index whose table was not kept.
+    pub(super) fn discard(self, fs: &dyn Fs) {
+        card::discard(fs, &self.part);
+    }
+}
+
 /// Reads the table once and writes its index beside it.
 pub fn build(fs: &dyn Fs) -> io::Result<Catalogue> {
-    let _building = BUILDING.locked();
-    let table = Stamp::of_table(fs)?.ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
+    rebuild(fs, &|| false)
+}
+
+/// As `build`, ended early once `is_cancelled`.
+pub(super) fn rebuild(fs: &dyn Fs, is_cancelled: &dyn Fn() -> bool) -> io::Result<Catalogue> {
+    let _building = alone();
+    make(fs, GAMES_FILE, is_cancelled)?.settle(fs)
+}
+
+/// Reads the table at `path` once and writes its index.
+pub(super) fn make(fs: &dyn Fs, path: &str, is_cancelled: &dyn Fn() -> bool) -> io::Result<Made> {
+    let table = Stamp::of(fs, path)?.ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
     if table.size > TABLE_MAX_BYTES {
         return Err(Failure::TooLarge.io(io::ErrorKind::FileTooLarge));
     }
-    let mut file = fs.open(GAMES_FILE)?;
+    let going = || if is_cancelled() { Err(Failure::Cancelled.io(io::ErrorKind::Interrupted)) } else { Ok(()) };
+    let mut file = fs.open(path)?;
     let mut sha256 = Sha256::new();
     let mut gathered = Gathered::default();
     let tally = scan::rows(
         file.as_mut(),
         &mut vec![0; CHUNK_BYTES],
         |bytes| sha256.update(bytes),
-        |placed| gathered.add(&placed),
+        |placed| going().and_then(|()| gathered.add(&placed)),
     )?;
     drop(file);
-    if Stamp::of_table(fs)? != Some(table) {
+    if Stamp::of(fs, path)? != Some(table) {
         return Err(changed());
     }
     let (orders, keyed) = gathered.orders();
     let editions = gathered.editions();
+    going()?;
     let head = Head {
         table,
         sha256: sha256.finalize().into(),
@@ -220,7 +268,8 @@ pub fn build(fs: &dyn Fs) -> io::Result<Catalogue> {
     let sum = sum.finalize().to_le_bytes();
     pieces.push(&sum);
     card::ensure_dirs(fs, dirs::APP)?;
-    let part = card::write_part(fs, GAMES_INDEX_FILE, &pieces)?;
-    card::replace_with(fs, &part, GAMES_INDEX_FILE)?;
-    Ok(Catalogue { head })
+    let part = card::write_part(fs, GAMES_INDEX_FILE, &pieces).inspect_err(|_| {
+        card::discard(fs, &card::part_path(GAMES_INDEX_FILE));
+    })?;
+    Ok(Made { part, head })
 }

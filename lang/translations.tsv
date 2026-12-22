@@ -334,6 +334,10 @@ log_homebrew_updated	SMALL	316	53	Check homebrew {apps} app, table updated|Check
 log_homebrew_unchanged	SMALL	316	53	Check homebrew {apps} app, no change|Check homebrew {apps} apps, no change
 log_homebrew_imported	SMALL	316	53	Check homebrew {apps} app, table from card|Check homebrew {apps} apps, table from card
 log_homebrew_check_failed	SMALL	316	53	Check homebrew: {cause}
+log_games_updated	SMALL	316	53	Check game library {games} game, table updated|Check game library {games} games, table updated
+log_games_unchanged	SMALL	316	53	Check game library {games} game, no change|Check game library {games} games, no change
+log_games_imported	SMALL	316	53	Check game library {games} game, table from card|Check game library {games} games, table from card
+log_games_check_failed	SMALL	316	53	Check game library: {cause}
 log_app_available	SMALL	316	53	Check KGB update: {version} available
 log_app_current	SMALL	316	53	Check KGB update: {version} is the newest
 log_app_check_failed	SMALL	316	53	Check KGB update: {cause}
@@ -645,6 +649,8 @@ setting_app_check	BODY	170	24	KGB updates
 setting_app_check_note	SMALL	712	120	Looks for a newer KGB each time the app is launched. A download asks before it installs, unless set to install.
 setting_list_at_start	BODY	170	24	Check homebrew at start
 setting_list_at_start_note	SMALL	712	120	Looks for newer versions of the homebrew apps on the SD card each time the app is launched. Shown on the {tab_titles} tab.
+setting_games_at_start	BODY	240	34	Check game library at start
+setting_games_at_start_note	SMALL	712	120	Looks for a newer games table each time the app is launched. Its facts show on the {tab_titles} tab.
 setting_never	SMALL	300	50	never
 setting_preview_off	BIG	356	26	Off
 value_download	BOLD	170	23	download
@@ -909,6 +915,7 @@ job_available	SMALL	110	18	{} available
 job_ready	SMALL	110	18	ready to install
 job_check	TITLE	260	29	Homebrew updates
 job_check_app	TITLE	260	29	KGB updates
+job_games	TITLE	260	29	Games table
 job_titles	TITLE	260	29	Installed titles
 job_copy	TITLE	260	29	Copy {}
 job_move	TITLE	260	29	Move {}
@@ -2185,7 +2192,9 @@ value_ready	SMALL	120	20	{} ready
 value_check_failed	SMALL	120	20	could not check
 toast_not_checked	BODY	300	43	Not checked: {}
 fact_homebrew	SMALL	150	25	Homebrew
+fact_games	SMALL	150	25	Game library
 value_homebrew_found	BOLD	200	27	{count} update · {time}|{count} updates · {time}
+value_games_checked	BOLD	200	27	{count} game · {time}|{count} games · {time}
 control_check	FINE	56	10	Check
 control_download	FINE	56	10	Download
 control_playing	FINE	56	10	Playing

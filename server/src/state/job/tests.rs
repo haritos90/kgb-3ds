@@ -15,7 +15,7 @@ fn titles_come_from_the_kind_and_its_subject() {
     assert_eq!(Job::from(Kind::TitleScan).title(english()), "Installed titles");
     assert_eq!(Job::new(Kind::Upload, Subject::SpeedTest).title(english()), "Speed test");
     let titles = Check::ALL.map(|check| Job::new(Kind::Check, Subject::Check(check)).title(english()));
-    assert_eq!(titles, [format!("{NAME} updates").as_str(), "Homebrew updates"]);
+    assert_eq!(titles, [format!("{NAME} updates").as_str(), "Homebrew updates", "Games table"]);
     let read = Job::new(Kind::Download, Subject::Path("/3ds/a.cia".into()));
     assert_eq!((read.title(english()), read.name(english())), ("a.cia".into(), "/3ds/a.cia".into()));
 }
@@ -38,11 +38,15 @@ fn an_action_is_named_by_its_path_else_its_count_and_folder() {
 
 #[test]
 fn the_due_checks_are_those_named() {
-    assert_eq!(Checks::of(true, true), Some(Checks::Both));
-    assert_eq!((Checks::of(true, false), Checks::of(false, true)), (Some(Checks::App), Some(Checks::List)));
-    assert_eq!(Checks::of(false, false), None);
-    assert!(Checks::Both.has(Check::App) && Checks::Both.has(Check::List));
-    assert!(Checks::App.has(Check::App) && !Checks::App.has(Check::List) && !Checks::List.has(Check::App));
+    assert_eq!(Checks::of(|_| true), Some(Checks::ALL));
+    assert_eq!(Checks::of(|_| false), None);
+    assert!(Check::ALL.into_iter().all(|check| Checks::ALL.has(check)));
+    for due in Check::ALL {
+        let one = Checks::of(|check| check == due).unwrap();
+        assert!(one.has(due) && one.each().eq([due]), "{due:?}");
+    }
+    let tables = Checks::of(|check| check != Check::App).unwrap();
+    assert!(tables.each().eq([Check::List, Check::Games]));
 }
 
 #[test]

@@ -28,7 +28,7 @@ pub enum Kind {
     CardTest,
     /// The installed titles read, then the card's homebrew and games.
     TitleScan,
-    /// The update check: the app and the homebrew table.
+    /// The update check: the app, or a table.
     Check,
     /// A title's parts removed from the console.
     Uninstall,
@@ -308,34 +308,34 @@ impl Subject {
             Subject::SpeedTest => language.text(Label::JobSpeedTest).to_string(),
             Subject::Check(Check::App) => language.text(Label::JobCheckApp).to_string(),
             Subject::Check(Check::List) => language.text(Label::JobCheck).to_string(),
+            Subject::Check(Check::Games) => language.text(Label::JobGames).to_string(),
             Subject::UndoSpace => language.text(Label::JobUndoSpace).to_string(),
             Subject::None => String::new(),
         }
     }
 }
 
-/// Which checks run: the app's, the homebrew list's, or both.
+/// Which checks run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Checks {
-    App,
-    List,
-    Both,
-}
+pub struct Checks([bool; Check::ALL.len()]);
 
 impl Checks {
-    /// The checks named by which run; none when neither.
-    pub fn of(app: bool, list: bool) -> Option<Checks> {
-        match (app, list) {
-            (true, true) => Some(Checks::Both),
-            (true, false) => Some(Checks::App),
-            (false, true) => Some(Checks::List),
-            (false, false) => None,
-        }
+    pub const ALL: Checks = Checks([true; Check::ALL.len()]);
+
+    /// The checks `runs` keeps; none when it keeps none.
+    pub fn of(runs: impl Fn(Check) -> bool) -> Option<Checks> {
+        let checks = Check::ALL.map(runs);
+        checks.contains(&true).then_some(Checks(checks))
     }
 
     /// Whether `check` runs.
     pub fn has(self, check: Check) -> bool {
-        matches!((self, check), (Checks::Both, _) | (Checks::App, Check::App) | (Checks::List, Check::List))
+        self.each().any(|kept| kept == check)
+    }
+
+    /// The checks that run, in `Check::ALL`'s order.
+    pub fn each(self) -> impl Iterator<Item = Check> {
+        Check::ALL.into_iter().zip(self.0).filter_map(|(check, runs)| runs.then_some(check))
     }
 }
 

@@ -13,6 +13,7 @@ mod levels;
 mod needs;
 mod notes;
 mod samples;
+mod updates;
 
 /// The Settings rows as the UI samples draw them.
 const BOARD_ROWS: [(&str, &str); 33] = [
@@ -218,6 +219,7 @@ fn keys_are_unique_and_hidden_settings_have_no_row() {
         "homebrew_list_check",
         "app_check",
         "homebrew_at_start",
+        "games_at_start",
         "music_shuffle",
         "music_repeat",
         "music_volume",
@@ -225,13 +227,13 @@ fn keys_are_unique_and_hidden_settings_have_no_row() {
         "zone",
     ];
     assert_eq!(hidden[13..15], ["titles_sizes", "reader_size"]);
-    assert_eq!(hidden[15..25], older);
+    assert_eq!(hidden[15..26], older);
     let pacing = ["read_size", "write_size", "read_pause", "write_pause", "socket_buffer", "receive_buffer"];
-    assert_eq!(hidden[25..31], pacing);
-    assert_eq!(hidden[31..33], ["send_buffer", "socket_service"]);
-    assert_eq!(hidden[33..], ["answered_app_check", "answered_undo_space", "answered_lid", "retired_pin"]);
+    assert_eq!(hidden[26..32], pacing);
+    assert_eq!(hidden[32..34], ["send_buffer", "socket_service"]);
+    assert_eq!(hidden[34..], ["answered_app_check", "answered_undo_space", "answered_lid", "retired_pin"]);
     let updates: Vec<&str> = UPDATES.iter().map(|page_row| page_row.entry.key).collect();
-    assert_eq!(updates, ["app_check", "homebrew_at_start"]);
+    assert_eq!(updates, ["app_check", "homebrew_at_start", "games_at_start"]);
     let read_only = ENTRIES.iter().filter(|entry| matches!(entry.saved, Saved::Never));
     assert!(read_only.clone().all(|entry| entry.row.is_none() && !entry.is_reported));
     let former = ["decimal", "thousands", "homebrew_check", "update_check", "homebrew_list_check", "utc_offset"];
@@ -275,6 +277,7 @@ fn switch_lists_start_at_the_default() {
     assert_eq!(list("homebrew_at_start", &Settings::default()), (on_off(), Some(0), Some(0)));
     let unchecked = Settings { has_list_check: false, ..Settings::default() };
     assert_eq!(list("homebrew_at_start", &unchecked), (on_off(), Some(1), Some(0)));
+    assert_eq!(list("games_at_start", &unchecked), (on_off(), Some(0), Some(0)));
     let debugging = list("debug", &Settings { is_debug: true, ..Settings::default() });
     assert_eq!(debugging, (vec!["off".to_string(), "on".to_string()], Some(1), Some(0)));
 }
@@ -373,6 +376,7 @@ fn cards_preview_the_value_and_name_some_defaults() {
         "Download and install"
     );
     assert_eq!(text("homebrew_at_start", &Settings { has_list_check: false, ..board() }, card), "off");
+    assert_eq!(text("games_at_start", &board(), card), "on");
     assert_eq!(text("link_life", &board(), card), "3 minutes");
     assert_eq!(text("link_life", &board(), Spot::Row), "3 min");
     assert_eq!(text("link_life", &Settings { link_life: LinkLife::ALL[0], ..board() }, card), "1 minute");
@@ -399,15 +403,11 @@ fn cards_preview_the_value_and_name_some_defaults() {
     let checks = ["undo_space"];
     let others = ["home_log", "system_log", "screenshot_keys", "screenshots", "screenshot_folder", "music_folder"];
     assert_eq!(named, [formats.as_slice(), &checks, &others].concat());
-    assert!(UPDATES[0].row.names_default && !UPDATES[1].row.names_default);
+    assert!(UPDATES[0].row.names_default && !UPDATES[1].row.names_default && !UPDATES[2].row.names_default);
     assert_eq!(text("home_log", &Settings { home_log: Level::Key, ..board() }, card), "Key");
     let console = Settings::defaults(Formats { date: DateFormat::DayMonthYear, time: TimeFormat::TwentyFourHour });
     assert_eq!(text("date", &console, Spot::List), "DD/MM/YYYY");
     assert_eq!(text("debug", &Settings::default(), Spot::List), "off");
-    let last: Vec<(&str, Check)> =
-        UPDATES.iter().filter_map(|page_row| Some((page_row.entry.key, page_row.row.last_run?))).collect();
-    assert_eq!(last, [("app_check", Check::App), ("homebrew_at_start", Check::List)]);
-    assert!(PAGE.iter().all(|page_row| page_row.row.last_run.is_none()));
 }
 
 #[test]
@@ -423,6 +423,8 @@ fn choosing_a_value_changes_only_its_setting() {
     let mut unchecked = board();
     entry("homebrew_at_start").set(&mut unchecked, Value::Switch(false));
     assert_eq!(unchecked, Settings { has_list_check: false, ..board() });
+    entry("games_at_start").set(&mut unchecked, Value::Switch(false));
+    assert_eq!(unchecked, Settings { has_list_check: false, has_games_check: false, ..board() });
     let mut port = board();
     entry("port").set(&mut port, Value::Number(Some(8080)));
     assert_eq!(port.port, 8080);

@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 
 use server::config::Check;
 use server::failure::Fault;
+use server::games::check as games;
 use server::homebrew::check::{self, Failure, Outcome};
 use server::homebrew::fetch::Trust;
 use server::homebrew::latest::{self, Newest};
@@ -17,7 +18,7 @@ use server::state::{Active, Counter, Job, JobEnd, Kind, Note, Reach, State, Subj
 use server::time;
 use server::toast::Toast;
 
-use super::{CheckState, Homebrew, Kept};
+use super::{CheckState, Homebrew, Kept, Library};
 use crate::language;
 use crate::nav::Refusals;
 use crate::platform::{Download, Platform};
@@ -25,8 +26,7 @@ use crate::platform::{Download, Platform};
 /// Clears the running marks as the job ends.
 pub(super) struct Running {
     active: Arc<AtomicBool>,
-    app: Arc<Mutex<CheckState>>,
-    list: Arc<Mutex<CheckState>>,
+    checks: [Arc<Mutex<CheckState>>; Check::ALL.len()],
     downloading: Arc<Mutex<Option<String>>>,
     stamp: Arc<AtomicU32>,
 }
@@ -35,8 +35,7 @@ impl Running {
     pub(super) fn of(homebrew: &Homebrew) -> Running {
         Running {
             active: homebrew.is_running.clone(),
-            app: homebrew.app.state.clone(),
-            list: homebrew.list.state.clone(),
+            checks: Check::ALL.map(|check| homebrew.track(check).state.clone()),
             downloading: homebrew.downloading.clone(),
             stamp: homebrew.stamp.clone(),
         }
@@ -45,7 +44,7 @@ impl Running {
 
 impl Drop for Running {
     fn drop(&mut self) {
-        for state in [&self.app, &self.list] {
+        for state in &self.checks {
             let mut held = state.locked();
             if matches!(*held, CheckState::Running) {
                 *held = CheckState::Idle;
@@ -70,8 +69,9 @@ impl Drop for DownloadingGuard {
     }
 }
 
-/// One check's shared state.
+/// One due check and its shared state.
 pub(super) struct JobCheck {
+    pub(super) check: Check,
     pub(super) checked: Arc<Counter>,
     pub(super) state: Arc<Mutex<CheckState>>,
     pub(super) has_run: Arc<AtomicBool>,
@@ -93,23 +93,55 @@ impl<R: Read> Read for Cancellable<'_, R> {
     }
 }
 
-/// A check's downloads, each capped and stopped on cancel.
-fn download<'a>(
-    client: &'a mut dyn Download,
-    job: &'a Transfer,
-) -> impl FnMut(&str, usize) -> Result<Vec<u8>, Failure> + 'a {
-    move |url, most| client.get(url, &mut |body: &mut dyn Read| check::read_at_most(Cancellable { body, job }, most))?
+/// Opens an Activity row for `check`, of `steps`.
+pub(super) fn begin_row(state: &Arc<State>, check: Check, steps: u64) -> Active {
+    let active = state.begin(Job::new(Kind::Check, Subject::Check(check)), steps, Reach::Anywhere);
+    active.transfer.set_counts_items(true);
+    active
 }
 
-/// Asks the table's repository and keeps its table.
-fn fetch(run: &Run, client: &mut dyn Download, job: &Transfer, now: u64) -> Result<Outcome, Failure> {
-    let (sd, warn) = (run.sd.as_ref(), &mut |note| run.state.log(note));
-    check::check(sd, now, &run.keys.table, &mut download(client, job), warn)
+/// Ends the row `active` as `result` says; why it failed.
+pub(super) fn settle(
+    state: &State,
+    active: Active,
+    track: &Mutex<CheckState>,
+    result: Result<(), Failure>,
+    note: fn(&Failure) -> Note,
+) -> Option<Fault> {
+    let is_cancelled = active.transfer.is_cancelled();
+    let (now, end, failed) = match result {
+        Ok(()) => {
+            active.transfer.complete();
+            (CheckState::Ok, JobEnd::Done, None)
+        }
+        // A cancelled check tells only how it ended.
+        Err(_) if is_cancelled => (CheckState::Idle, JobEnd::Cancelled, None),
+        Err(failure) => {
+            state.log(note(&failure));
+            let fault = failure.fault();
+            (CheckState::Failed(fault.clone()), JobEnd::Failed(fault.clone()), Some(fault))
+        }
+    };
+    *track.locked() = now;
+    active.end(end);
+    failed
+}
+
+/// How a failure of `check` reads in the log.
+fn failure_note(check: Check) -> fn(&Failure) -> Note {
+    match check {
+        Check::App => latest::failure_note,
+        Check::List => check::failure_note,
+        Check::Games => games::failure_note,
+    }
 }
 
 /// Reads the app's newest version from its releases.
 fn newest(key: &Key, client: &mut dyn Download, job: &Transfer) -> Result<Newest, Failure> {
-    latest::newest(key, &mut download(client, job))
+    let mut read = |url: &str, most: usize| {
+        client.get(url, &mut |body: &mut dyn Read| check::read_at_most(Cancellable { body, job }, most))?
+    };
+    latest::newest(key, &mut read)
 }
 
 /// Shared handles for bringing a release onto the card.
@@ -187,10 +219,10 @@ pub(super) struct Run {
     pub(super) has_wifi: bool,
     pub(super) is_manual: bool,
     pub(super) refusals: Refusals,
-    /// Each check's last success and state; none skips it.
-    pub(super) app: Option<JobCheck>,
-    pub(super) list: Option<JobCheck>,
+    /// The checks to run, in turn.
+    pub(super) due: Vec<JobCheck>,
     pub(super) is_new: Arc<AtomicBool>,
+    pub(super) library: Library,
     pub(super) latest: Arc<Mutex<Option<Newest>>>,
     /// Downloads a newer release when set; none only checks.
     pub(super) bring: Option<Bring>,
@@ -204,69 +236,51 @@ pub(super) struct Run {
 }
 
 impl Run {
-    /// Opens an Activity row for `check`.
-    fn begin_row(&self, check: Check) -> Active {
-        let active = self.state.begin(Job::new(Kind::Check, Subject::Check(check)), 1, Reach::Anywhere);
-        active.transfer.set_counts_items(true);
-        active
-    }
-
     /// Runs and logs each due check, each its own row.
     pub(super) fn run(mut self) {
-        if !self.has_wifi && !check::has_import(self.sd.as_ref()) {
+        let due = std::mem::take(&mut self.due);
+        if !self.has_wifi && !self.has_import() {
+            return self.stay_offline(&due);
+        }
+        due.iter().for_each(|job| job.has_run.store(true, Ordering::Relaxed));
+        let steps = |check| if check == Check::Games { games::STEPS } else { 1 };
+        let rows: Vec<_> = due.iter().map(|job| begin_row(&self.state, job.check, steps(job.check))).collect();
+        let (mut failed, mut tables) = (None, None);
+        for (job, active) in due.iter().zip(rows) {
+            if job.check == Check::App {
+                self.app(job, active, failed.take());
+                continue;
+            }
+            let client = tables.get_or_insert_with(|| self.plat.downloads(Trust::Public));
+            let ended = self.table(job, client.as_mut(), active);
+            failed = failed.or(ended);
+        }
+        self.toast_failure(failed);
+    }
+
+    /// Whether a table waits on the card.
+    fn has_import(&self) -> bool {
+        check::has_import(self.sd.as_ref()) || games::has_import(self.sd.as_ref())
+    }
+
+    /// Ends the `due` checks without a row each.
+    fn stay_offline(&self, due: &[JobCheck]) {
+        due.iter().for_each(|job| self.state.log(failure_note(job.check)(&Failure::NoWifi)));
+        if self.is_manual {
             let fault = Failure::NoWifi.fault();
-            if self.list.is_some() {
-                self.state.log(Failure::NoWifi.note());
-            }
-            if self.app.is_some() {
-                self.state.log(latest::failure_note(&Failure::NoWifi));
-            }
-            if self.is_manual {
-                for check in [self.app.as_ref(), self.list.as_ref()].into_iter().flatten() {
-                    *check.state.locked() = CheckState::Failed(fault.clone());
-                }
-                self.stamp.fetch_add(1, Ordering::AcqRel);
-                self.refusals.toast(Toast::NotChecked, &[&language::cause(&fault)]);
-            }
-            return;
-        }
-        for check in [self.app.as_ref(), self.list.as_ref()].into_iter().flatten() {
-            check.has_run.store(true, Ordering::Relaxed);
-        }
-        // Each check is a row of its own.
-        let list_row = self.list.as_ref().map(|_| self.begin_row(Check::List));
-        let app_row = self.app.as_ref().map(|_| self.begin_row(Check::App));
-        let mut list_err = None;
-        if let (Some(list), Some(active)) = (self.list.take(), list_row) {
-            let mut downloads = self.plat.downloads(Trust::Public);
-            let table = self.table(downloads.as_mut(), &list.checked, &active.transfer);
-            active.transfer.add(1);
-            let is_cancelled = active.transfer.is_cancelled();
-            *list.state.locked() = match &table {
-                Ok(()) => CheckState::Ok,
-                Err(_) if is_cancelled => CheckState::Idle,
-                Err(fault) => {
-                    list_err = Some(fault.clone());
-                    CheckState::Failed(fault.clone())
-                }
-            };
+            due.iter().for_each(|job| *job.state.locked() = CheckState::Failed(fault.clone()));
             self.stamp.fetch_add(1, Ordering::AcqRel);
-            active.end(if is_cancelled {
-                JobEnd::Cancelled
-            } else {
-                latest::ending(Some(table), None, server::VERSION)
-            });
+            self.toast_failure(Some(fault));
         }
-        let (Some(app), Some(active)) = (self.app.take(), app_row) else {
-            self.toast_failure(list_err);
-            return;
-        };
+    }
+
+    /// Reads the newest release, and brings it when set to.
+    fn app(&self, app: &JobCheck, active: Active, tables_failed: Option<Fault>) {
         let mut downloads = self.plat.downloads(Trust::Proven);
         let client = downloads.as_mut();
         let found = self.newest(client, &app.checked, &active.transfer);
         active.transfer.add(1);
         let is_cancelled = active.transfer.is_cancelled();
-        let mut app_err = None;
         *app.state.locked() = match &found {
             Ok(newest) => {
                 *self.latest.locked() = Some(newest.clone());
@@ -274,32 +288,34 @@ impl Run {
                 CheckState::Ok
             }
             Err(_) if is_cancelled => CheckState::Idle,
-            Err(fault) => {
-                app_err = Some(fault.clone());
-                CheckState::Failed(fault.clone())
-            }
+            Err(fault) => CheckState::Failed(fault.clone()),
         };
         self.stamp.fetch_add(1, Ordering::AcqRel);
         if is_cancelled {
             return active.end(JobEnd::Cancelled);
         }
-        active.end(latest::ending(None, Some(found.as_ref().map(|newest| &newest.latest)), server::VERSION));
-        self.toast_failure(app_err.or(list_err));
+        active.end(latest::ending(found.as_ref().map(|newest| &newest.latest), server::VERSION));
+        self.toast_failure(found.as_ref().err().cloned().or(tables_failed));
         if let Ok(newest) = &found {
             if let Some(bring) = &self.bring {
                 bring.run(client, newest);
             } else if !newest.latest.is_newer_than(server::VERSION) && self.ready.locked().is_some() {
-                let _io = self.update_io.locked();
-                release::discard(self.sd.as_ref());
-                let mut ready = self.ready.locked();
-                let mut declined = self.declined.locked();
-                *ready = None;
-                *declined = None;
-                self.ready_turn.fetch_add(1, Ordering::AcqRel);
-                drop((declined, ready));
-                self.stamp.fetch_add(1, Ordering::AcqRel);
+                self.discard_ready();
             }
         }
+    }
+
+    /// Drops the kept release: it is no longer newer.
+    fn discard_ready(&self) {
+        let _io = self.update_io.locked();
+        release::discard(self.sd.as_ref());
+        let mut ready = self.ready.locked();
+        let mut declined = self.declined.locked();
+        *ready = None;
+        *declined = None;
+        self.ready_turn.fetch_add(1, Ordering::AcqRel);
+        drop((declined, ready));
+        self.stamp.fetch_add(1, Ordering::AcqRel);
     }
 
     /// Raises one failure toast for a manual check.
@@ -311,24 +327,33 @@ impl Run {
         }
     }
 
-    /// Fetches the homebrew table, or why it was not kept.
-    fn table(&self, client: &mut dyn Download, checked: &Counter, job: &Transfer) -> Result<(), Fault> {
-        let now = time::now();
-        match fetch(self, client, job, now) {
-            Ok(outcome) => {
-                checked.set(now);
+    /// Checks one table as the row `active`; why it failed.
+    fn table(&self, due: &JobCheck, client: &mut dyn Download, active: Active) -> Option<Fault> {
+        let (now, job) = (time::now(), active.transfer.clone());
+        let mut get = |url: &str, take: &mut Take<'_>| {
+            if !self.has_wifi {
+                return Err(Failure::NoWifi);
+            }
+            client.get(url, &mut |body: &mut dyn Read| take(&mut Cancellable { body, job: &job }))?
+        };
+        let (sd, warn) = (self.sd.as_ref(), &mut |note| self.state.log(note));
+        let (kept, note): (_, fn(Outcome) -> Note) = if due.check == Check::Games {
+            (games::check(sd, now, &self.keys.games, &mut get, &job, warn), games::note)
+        } else {
+            (check::check(sd, now, &self.keys.table, &mut get, warn), check::note)
+        };
+        let kept = kept.map(|outcome| {
+            due.checked.set(now);
+            if due.check == Check::Games {
+                self.library.follow(outcome.count(), outcome.is_new());
+            } else {
                 self.is_new.fetch_or(outcome.is_new(), Ordering::AcqRel);
-                self.state.log(outcome.note());
-                Ok(())
             }
-            Err(failure) => {
-                // A cancelled check tells only how it ended.
-                if !job.is_cancelled() {
-                    self.state.log(failure.note());
-                }
-                Err(failure.fault())
-            }
-        }
+            self.state.log(note(outcome));
+        });
+        let failed = settle(&self.state, active, &due.state, kept, failure_note(due.check));
+        self.stamp.fetch_add(1, Ordering::AcqRel);
+        failed
     }
 
     /// Reads the app's newest version and keeps when.

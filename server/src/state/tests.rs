@@ -221,14 +221,14 @@ fn scans_and_checks_keep_one_row_and_other_work_one_per_run() {
     state.begin(titles.clone(), 0, Reach::Anywhere).end(JobEnd::Failed(Failure::Failed.into()));
     assert_eq!(jobs(&state), [copy.clone(), titles.clone()]);
     // Each check keeps its own row.
-    let [app, list] = Check::ALL.map(|check| Job::new(Kind::Check, Subject::Check(check)));
-    for job in [&app, &list, &app] {
+    let [app, list, games] = Check::ALL.map(|check| Job::new(Kind::Check, Subject::Check(check)));
+    for job in [&app, &games, &list, &games, &app] {
         state.begin(job.clone(), 0, Reach::Anywhere).end(JobEnd::Done);
     }
-    assert_eq!(jobs(&state), [copy.clone(), titles.clone(), list.clone(), app.clone()]);
+    assert_eq!(jobs(&state), [copy.clone(), titles.clone(), list.clone(), games.clone(), app.clone()]);
     let two = Job::new(Kind::Delete, Subject::Items(2));
     (0..2).for_each(|_| state.begin(two.clone(), 0, Reach::Anywhere).end(JobEnd::Done));
-    assert_eq!(jobs(&state), [copy, titles, list, app, two.clone(), two]);
+    assert_eq!(jobs(&state), [copy, titles, list, games, app, two.clone(), two]);
     let install = |size| FinishedInstall::new("a.cia", size, Duration::ZERO, None);
     state.finish_install(install(1));
     state.finish_install(install(2));

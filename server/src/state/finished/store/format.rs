@@ -87,8 +87,7 @@ fn subject_fields(subject: &Subject) -> (&'static str, String, String) {
         Subject::UnusedTickets => words("unused_tickets", ""),
         Subject::UnusedMods => words("unused_mods", ""),
         Subject::SpeedTest => words("speed", ""),
-        Subject::Check(Check::App) => words("check", "app"),
-        Subject::Check(Check::List) => words("check", "list"),
+        Subject::Check(check) => words("check", check_word(*check)),
         Subject::UndoSpace => words("undo_space", ""),
         Subject::None => words("none", ""),
     }
@@ -295,6 +294,7 @@ fn check_word(check: Check) -> &'static str {
     match check {
         Check::App => "app",
         Check::List => "list",
+        Check::Games => "games",
     }
 }
 

@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 use ed25519_compact::{KeyPair, Seed};
 use server::bytes::hex;
 use server::config::{AppUpdates, Settings};
+use server::games::check::TABLE as GAMES;
 use server::homebrew::fetch::{DATA_BASE, HASH_NAME, TABLE_NAME};
 use server::homebrew::latest::{LATEST_URL, PACKAGE_URL};
 use server::homebrew::update::PACKAGE_NAME;
@@ -29,9 +30,14 @@ pub fn table_signer() -> KeyPair {
     KeyPair::from_seed(Seed::new([8; Seed::BYTES]))
 }
 
+/// Stands in for the games table's key, which stays private.
+pub fn games_signer() -> KeyPair {
+    KeyPair::from_seed(Seed::new([9; Seed::BYTES]))
+}
+
 /// The keys the stand-ins sign for.
 pub fn trusted() -> Keys {
-    Keys { release: Key(*stand_in().pk), table: Key(*table_signer().pk) }
+    Keys { release: Key(*stand_in().pk), table: Key(*table_signer().pk), games: Key(*games_signer().pk) }
 }
 
 /// A made-up app's row in the homebrew table.
@@ -43,11 +49,26 @@ pub fn row(name: &str, version: &str, ids: &str, files: &str) -> String {
 /// The homebrew table of `rows`, as `signer` published it.
 pub fn table_site(rows: &str, signer: &KeyPair) -> Served {
     let header = "name\tversion\treleased\tids\tfiles\tauthor\tcategories\tlicence\tstars\tdescription\tapp\tsaves";
-    let table = format!("{header}\n{rows}").into_bytes();
+    published(format!("{header}\n{rows}").into_bytes(), [DATA_BASE, HASH_NAME, TABLE_NAME], signer)
+}
+
+/// A made-up game's row in the games table.
+pub fn game_row(name: &str, id: u64, publisher: &str) -> String {
+    format!("{id:016X}\tgame\t\t\t15549\tpuzzle\t\ten\tcard_download\t{name}\t{publisher}\t\n")
+}
+
+/// The games table of `rows`, as `signer` published it.
+pub fn games_site(rows: &str, signer: &KeyPair) -> Served {
+    let header = "title\tkind\tupdate\tdlc\treleased\tgenres\tfeatures\tlanguages\tplatform\tname\tpublisher\tproduct";
+    published(format!("{header}\n{rows}").into_bytes(), [GAMES.base, GAMES.hash_name, GAMES.name], signer)
+}
+
+/// `table` with its signed hash, named as `[base, hash, table]`.
+fn published(table: Vec<u8>, [base, hash_name, name]: [&str; 3], signer: &KeyPair) -> Served {
     let hash = format!("{}\n", hex(&Sha256::digest(&table)).to_ascii_lowercase()).into_bytes();
     let signature = signer.sk.sign(&hash, None).to_vec();
-    let at = |name: &str| format!("{DATA_BASE}/{name}");
-    vec![(at(HASH_NAME), hash), (signature_path(&at(HASH_NAME)), signature), (at(TABLE_NAME), table)]
+    let at = |name: &str| format!("{base}/{name}");
+    vec![(at(hash_name), hash), (signature_path(&at(hash_name)), signature), (at(name), table)]
 }
 
 /// A package of the running title, sized by its header.
@@ -74,9 +95,9 @@ pub fn site(version: &str, bytes: &[u8], signer: &KeyPair) -> Served {
     ]
 }
 
-/// A launch with `updates` set, the homebrew check off.
+/// A launch with `updates` set, the tables' checks off.
 pub fn launched(name: &str, updates: AppUpdates, fake: Fake) -> Bench {
-    let settings = Settings { app_check: updates, has_list_check: false, ..answered() };
+    let settings = Settings { app_check: updates, has_list_check: false, has_games_check: false, ..answered() };
     Bench::on_console(name, &settings, fake)
 }
 

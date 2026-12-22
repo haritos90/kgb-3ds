@@ -173,7 +173,7 @@ pub(crate) fn digest_of(fs: &dyn Fs, path: &str) -> io::Result<Vec<u8>> {
 }
 
 #[optimize(size)]
-fn not_saved(error: io::Error) -> Failure {
+pub(crate) fn not_saved(error: io::Error) -> Failure {
     Failure::NotSaved(error.into())
 }
 

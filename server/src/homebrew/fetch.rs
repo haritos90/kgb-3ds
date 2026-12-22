@@ -16,12 +16,14 @@ macro_rules! repository {
 }
 pub(crate) use repository;
 
-/// The repository that publishes the table.
+/// The repository that publishes the homebrew table.
 pub const DATA_BASE: &str = "https://raw.githubusercontent.com/haritos90/universal-homebrew-info/main";
 /// The table: column names, then a line per app.
 pub const TABLE_NAME: &str = "homebrew.tsv";
 /// The table's SHA-256, in hex.
 pub const HASH_NAME: &str = "homebrew.sha256";
+/// The repository that publishes the games table.
+pub const GAMES_BASE: &str = "https://raw.githubusercontent.com/haritos90/3ds-games-info/main";
 
 /// The services the app asks, by their domain.
 const SERVICES: &[(&str, &str)] =

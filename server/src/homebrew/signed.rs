@@ -1,0 +1,243 @@
+//! A table published with its signed hash, kept on card.
+
+use std::io::{self, Read};
+
+use sha2::{Digest, Sha256};
+
+use super::check::{Failure, Outcome, Published, Signed, read_at_most, signed};
+use super::is_sha256_hex;
+use super::update::{Get, digest_of, not_saved};
+use crate::bytes::hex;
+use crate::card::{self, app_path, dirs, read_capped};
+use crate::failure;
+use crate::platform::Fs;
+use crate::pump::Buffer;
+use crate::signature::{Key, SIGNATURE_BYTES, signature_path};
+
+/// Where a table placed on the card waits.
+pub const IMPORT_DIR: &str = app_path!("/import");
+/// Most bytes of a published hash file.
+pub(super) const MAX_HASH_BYTES: usize = 128;
+/// Most bytes of the file with a check's time.
+const MAX_CHECKED_BYTES: u64 = 64;
+
+/// Where a table is published and where it is kept.
+#[derive(Clone, Copy, Debug)]
+pub struct Table {
+    /// The repository's files, without a final slash.
+    pub base: &'static str,
+    /// The table's file name, as published and as placed.
+    pub name: &'static str,
+    /// The file with its SHA-256; the signature sits beside it.
+    pub hash_name: &'static str,
+    pub kept: &'static str,
+    pub kept_hash: &'static str,
+    pub kept_signature: &'static str,
+    /// The last check's time.
+    pub checked: &'static str,
+    pub max_bytes: u64,
+}
+
+/// A table on the card whose signed hash holds.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Verified {
+    /// The part file, or the file placed for import.
+    pub path: String,
+    hash: Signed,
+}
+
+/// What one kind of table does around the shared check.
+pub trait Keeper {
+    /// Puts `table` in place if it reads; its count.
+    fn keep(&mut self, table: &Verified) -> Result<usize, Failure>;
+    /// What the kept table counts.
+    fn count(&mut self) -> Result<usize, Failure>;
+    /// Hears why a table placed on the card was refused.
+    fn refuse(&mut self, why: &Failure);
+}
+
+fn mismatch() -> Failure {
+    Failure::Unreadable(failure::Failure::HashMismatch.into())
+}
+
+fn unreadable(error: io::Error) -> Failure {
+    Failure::Unreadable(error.into())
+}
+
+/// The hash a hash file holds.
+fn hash_in(bytes: &[u8]) -> Result<String, Failure> {
+    let text = std::str::from_utf8(bytes).unwrap_or_default();
+    let hash = text.split_whitespace().next().unwrap_or_default();
+    if is_sha256_hex(hash) { Ok(hash.to_ascii_lowercase()) } else { Err(Published::Hash.unreadable()) }
+}
+
+/// Whether `hash` spells `digest`.
+fn spells(hash: &str, digest: &[u8]) -> bool {
+    hex(digest).eq_ignore_ascii_case(hash)
+}
+
+fn import_path(name: &str) -> String {
+    format!("{IMPORT_DIR}/{name}")
+}
+
+/// Writes `path` through a part file; failures keep the old.
+fn write(fs: &dyn Fs, path: &str, bytes: &[u8]) -> Result<(), Failure> {
+    card::write_whole(fs, path, bytes).map_err(not_saved)
+}
+
+impl Table {
+    fn url(&self, name: &str) -> String {
+        format!("{}/{name}", self.base)
+    }
+
+    fn part(&self) -> String {
+        card::part_path(self.kept)
+    }
+
+    /// Keeps a signed table: the card's, else the published one.
+    pub fn check(
+        &self,
+        fs: &dyn Fs,
+        now: u64,
+        key: &Key,
+        get: &mut Get<'_>,
+        keeper: &mut dyn Keeper,
+    ) -> Result<Outcome, Failure> {
+        let outcome = self.settle(fs, key, get, keeper)?;
+        write(fs, self.checked, format!("{now}\n").as_bytes())?;
+        Ok(outcome)
+    }
+
+    fn settle(&self, fs: &dyn Fs, key: &Key, get: &mut Get<'_>, keeper: &mut dyn Keeper) -> Result<Outcome, Failure> {
+        if self.has_import(fs) {
+            match self.placed(fs, key).and_then(|table| keeper.keep(&table)) {
+                Ok(count) => {
+                    self.remove_import(fs);
+                    return Ok(Outcome::Imported(count));
+                }
+                Err(why @ (Failure::Unsigned | Failure::BadSignature | Failure::Unreadable(_))) => keeper.refuse(&why),
+                Err(failed) => return Err(failed),
+            }
+        }
+        let Some(table) = self.ask(fs, key, get)? else { return keeper.count().map(Outcome::Unchanged) };
+        let kept = keeper.keep(&table);
+        if kept.is_err() {
+            card::discard(fs, &table.path);
+        }
+        kept.map(Outcome::Updated)
+    }
+
+    /// The published table; none when the kept one is it.
+    fn ask(&self, fs: &dyn Fs, key: &Key, get: &mut Get<'_>) -> Result<Option<Verified>, Failure> {
+        let url = self.url(self.hash_name);
+        let mut small = |url: &str, most: usize| get(url, &mut |body| read_at_most(body, most));
+        let file = small(&url, MAX_HASH_BYTES)?;
+        let published = hash_in(&file)?;
+        if self.is_kept(fs, key, &published) {
+            return Ok(None);
+        }
+        let hash = signed(key, &url, file, &mut small)?;
+        let received = get(&self.url(self.name), &mut |body| self.receive(fs, body));
+        match received.and_then(|digest| if spells(&published, &digest) { Ok(()) } else { Err(mismatch()) }) {
+            Ok(()) => Ok(Some(Verified { path: self.part(), hash })),
+            Err(failure) => {
+                card::discard(fs, &self.part());
+                Err(failure)
+            }
+        }
+    }
+
+    /// Whether the kept table is whole, signed and `published`.
+    fn is_kept(&self, fs: &dyn Fs, key: &Key, published: &str) -> bool {
+        let read = |path: &str, most: usize| read_capped(fs, path, most as u64).ok();
+        let hash = read(self.kept_hash, MAX_HASH_BYTES).filter(|file| hash_in(file).as_deref() == Ok(published));
+        let is_signed = hash
+            .zip(read(self.kept_signature, SIGNATURE_BYTES))
+            .is_some_and(|(file, signature)| key.has_signed(&file, &signature));
+        is_signed && digest_of(fs, self.kept).is_ok_and(|digest| spells(published, &digest))
+    }
+
+    /// Writes `body` to the part file; returns its SHA-256.
+    fn receive(&self, fs: &dyn Fs, body: &mut dyn Read) -> Result<Vec<u8>, Failure> {
+        card::ensure_dirs(fs, dirs::APP).map_err(not_saved)?;
+        let mut file = fs.create(&self.part(), None).map_err(not_saved)?;
+        let (mut sha, mut buffer, mut left) = (Sha256::new(), Buffer::default(), self.max_bytes);
+        loop {
+            let n = match body.read(&mut buffer) {
+                Ok(0) => break,
+                Ok(n) => n,
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) => return Err(Failure::of_source(&error)),
+            };
+            left = left
+                .checked_sub(n as u64)
+                .ok_or_else(|| Failure::Unreadable(failure::Failure::ReplyTooLarge.into()))?;
+            sha.update(&buffer[..n]);
+            file.write(&buffer[..n]).map_err(not_saved)?;
+        }
+        file.finish().map_err(not_saved)?;
+        Ok(sha.finalize().to_vec())
+    }
+
+    /// Whether a table waits on the card.
+    pub fn has_import(&self, fs: &dyn Fs) -> bool {
+        [self.hash_name, self.name].iter().all(|name| fs.stat(&import_path(name)).is_ok())
+    }
+
+    /// The table placed on the card, once `key` signed it.
+    fn placed(&self, fs: &dyn Fs, key: &Key) -> Result<Verified, Failure> {
+        let read = |name: &str, most: usize| read_capped(fs, &import_path(name), most as u64);
+        let file = read(self.hash_name, MAX_HASH_BYTES).map_err(unreadable)?;
+        let signature = match read(&signature_path(self.hash_name), SIGNATURE_BYTES) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Err(Failure::Unsigned),
+            signature => signature.map_err(|_| Failure::BadSignature)?,
+        };
+        if !key.has_signed(&file, &signature) {
+            return Err(Failure::BadSignature);
+        }
+        let (published, path) = (hash_in(&file)?, import_path(self.name));
+        if fs.stat(&path).map_err(unreadable)?.size > self.max_bytes {
+            return Err(Failure::Unreadable(failure::Failure::TooLarge.into()));
+        }
+        if !spells(&published, &digest_of(fs, &path).map_err(unreadable)?) {
+            return Err(mismatch());
+        }
+        Ok(Verified { path, hash: Signed { file, signature } })
+    }
+
+    /// Takes the used files away, and the folder once empty.
+    fn remove_import(&self, fs: &dyn Fs) {
+        for name in [self.hash_name.to_string(), signature_path(self.hash_name), self.name.to_string()] {
+            fs.remove_file(&import_path(&name)).ok();
+        }
+        card::remove_empty(fs, IMPORT_DIR).ok();
+    }
+
+    /// Puts `table` in the kept one's place, then its hash.
+    pub fn place(&self, fs: &dyn Fs, table: &Verified) -> Result<(), Failure> {
+        card::ensure_dirs(fs, dirs::APP).map_err(not_saved)?;
+        // Table first: a lost hash only means a fresh download.
+        card::replace_with(fs, &table.path, self.kept).map_err(not_saved)?;
+        write(fs, self.kept_hash, &table.hash.file)?;
+        write(fs, self.kept_signature, &table.hash.signature)
+    }
+
+    /// The last check's time; none without a readable one.
+    pub fn last_checked(&self, fs: &dyn Fs) -> Option<u64> {
+        let bytes = read_capped(fs, self.checked, MAX_CHECKED_BYTES).ok()?;
+        std::str::from_utf8(&bytes).ok()?.split_whitespace().next()?.parse().ok()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_hash_file_holds_its_first_word_in_lower_case() {
+        let hash = "AB".repeat(32);
+        assert_eq!(hash_in(format!("{hash}  table.tsv\n").as_bytes()), Ok(hash.to_ascii_lowercase()));
+        assert_eq!(hash_in(b"not a hash\n"), Err(Published::Hash.unreadable()));
+        assert_eq!(hash_in(&[0xFF, 0xFE]), Err(Published::Hash.unreadable()));
+    }
+}

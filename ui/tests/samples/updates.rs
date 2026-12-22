@@ -17,6 +17,8 @@ const VERSION: &str = "0.40.0";
 /// The version the status bar shows as running.
 const RUNNING: &str = "0.3.0";
 const CHECKED: &str = "14:02";
+/// The switches of both tables' checks, on.
+const BOTH: [bool; 2] = [true; 2];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum State {
@@ -27,6 +29,8 @@ enum State {
     CurrentZero,
     Newer,
     Failed(Label),
+    /// Only the games table's check failed.
+    GamesFailed(Label),
     Ready,
 }
 
@@ -95,7 +99,7 @@ fn check_value(state: State) -> (String, Tone) {
         State::Downloading => (fill(Label::ValueDownloadAt, &[VERSION, "40"]), Tone::Accent),
         State::Current | State::CurrentZero => (fill(Label::ValueUpToDate, &[CHECKED]), Tone::Muted),
         State::Newer => (fill(Label::ValueAvailable, &[VERSION]), Tone::Good),
-        State::Failed(_) => (text(Label::ValueCheckFailed), Tone::Warn),
+        State::Failed(_) | State::GamesFailed(_) => (text(Label::ValueCheckFailed), Tone::Warn),
         State::Ready => (fill(Label::ValueCheckedAt, &[CHECKED]), Tone::Muted),
     }
 }
@@ -136,7 +140,16 @@ fn facts(state: State) -> Vec<Fact> {
             fact(Label::FactHomebrew, found, Tone::Good)
         }
     };
-    [installed].into_iter().chain(latest).chain(downloaded).chain([checked, homebrew]).collect()
+    let library = match state {
+        State::Never => fact(Label::FactGames, text(Label::ValueNeverChecked), Tone::Muted),
+        State::Checking => fact(Label::FactGames, text(Label::ClocksChecking), Tone::Muted),
+        State::Failed(err) | State::GamesFailed(err) => fact(Label::FactGames, cause(err), Tone::Warn),
+        _ => {
+            let listed = language().counted_with(Label::ValueGamesChecked, 9340, &["9,340", CHECKED]);
+            fact(Label::FactGames, listed, Tone::Plain)
+        }
+    };
+    [installed].into_iter().chain(latest).chain(downloaded).chain([checked, homebrew, library]).collect()
 }
 
 fn page_top(state: State) -> TopScreen {
@@ -153,15 +166,18 @@ fn menu_row(name: String, value: String, tone: Tone, opens: Opens) -> MenuRow {
     MenuRow { name, value, note: String::new(), tone, opens, is_enabled: true }
 }
 
-fn page_bottom(state: State, choice: Label, switch_on: bool, cursor: usize, picker: Option<Picker>) -> BottomScreen {
+fn page_bottom(state: State, choice: Label, on: [bool; 2], cursor: usize, picker: Option<Picker>) -> BottomScreen {
     let (value, tone) = check_value(state);
     let install = (state == State::Ready)
         .then(|| menu_row(text(Label::MenuInstallUpdate), own(VERSION), Tone::Good, Opens::Nothing));
     let check = menu_row(text(Label::MenuCheckUpdates), value, tone, Opens::Nothing);
     let kgb = menu_row(text(Label::SettingAppCheck), text(choice), Tone::Accent, Opens::List);
-    let switch = Opens::Switch(Switch { is_on: switch_on, default: Some(true) });
-    let homebrew = menu_row(text(Label::SettingListAtStart), String::new(), Tone::Accent, switch);
-    let rows: Vec<MenuRow> = install.into_iter().chain([check, kgb, homebrew]).collect();
+    let at_start = |label: Label, is_on: bool| {
+        let switch = Opens::Switch(Switch { is_on, default: Some(true) });
+        menu_row(text(label), String::new(), Tone::Accent, switch)
+    };
+    let tables = [at_start(Label::SettingListAtStart, on[0]), at_start(Label::SettingGamesAtStart, on[1])];
+    let rows: Vec<MenuRow> = install.into_iter().chain([check, kgb]).chain(tables).collect();
     let total = rows.len();
     let menu = Menu {
         title: text(Label::HeadUpdates),
@@ -211,12 +227,17 @@ fn choice_top(preview: Label) -> TopScreen {
     })
 }
 
+/// A table's switch on the top screen.
+fn at_start_top(name: &str, preview: &str, last: String) -> TopScreen {
+    switch_card(SettingHelp { group: text(Label::HeadUpdates), last: Some(last), ..help("Updates", name, preview) })
+}
+
 fn homebrew_top(preview: &str, last: String) -> TopScreen {
-    switch_card(SettingHelp {
-        group: text(Label::HeadUpdates),
-        last: Some(last),
-        ..help("Updates", "Check homebrew at start", preview)
-    })
+    at_start_top("Check homebrew at start", preview, last)
+}
+
+fn games_top(preview: &str, last: String) -> TopScreen {
+    at_start_top("Check game library at start", preview, last)
 }
 
 fn choice_picker() -> Picker {
@@ -232,7 +253,7 @@ fn choice_picker() -> Picker {
     }
 }
 
-const STATES: [(&str, State, Label); 9] = [
+const STATES: [(&str, State, Label); 10] = [
     ("updates-never", State::Never, Label::ValueDownload),
     ("updates-checking", State::Checking, Label::ValueDownload),
     ("updates-downloading", State::Downloading, Label::ValueDownload),
@@ -241,6 +262,7 @@ const STATES: [(&str, State, Label); 9] = [
     ("updates-newer", State::Newer, Label::ValueOff),
     ("updates-failed", State::Failed(Label::ErrorNoWifi), Label::ValueDownload),
     ("updates-failed-long", State::Failed(Label::ErrorSiteAnswered), Label::ValueDownload),
+    ("updates-games-failed", State::GamesFailed(Label::ErrorSiteAnswered), Label::ValueDownload),
     ("updates-ready", State::Ready, Label::ValueDownload),
 ];
 
@@ -269,15 +291,18 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
         ("updates-choice-list", picking(choice_top(Label::SettingPreviewDownload))),
         ("updates-choice-install", choice_top(Label::SettingPreviewInstall)),
         ("updates-homebrew", homebrew_top("on", last.clone())),
-        ("updates-homebrew-off", homebrew_top("off", last)),
+        ("updates-homebrew-off", homebrew_top("off", last.clone())),
         ("updates-homebrew-never", homebrew_top("on", text(Label::SettingNever))),
+        ("updates-games", games_top("on", last.clone())),
+        ("updates-games-off", games_top("off", last)),
+        ("updates-games-never", games_top("on", text(Label::SettingNever))),
     ];
     all.extend(STATES.iter().map(|(name, state, _)| (*name, page_top(*state))));
     all
 }
 
 pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
-    let ready_page = page_bottom(State::Ready, Label::ValueDownload, true, 0, None);
+    let ready_page = page_bottom(State::Ready, Label::ValueDownload, BOTH, 0, None);
     let mut all = vec![
         ("home-update-ask", BottomScreen { prompt: Some(ask(false).into()), ..home::bottom() }),
         ("update-ask-row", BottomScreen { prompt: Some(ask(true).into()), ..ready_page }),
@@ -287,14 +312,17 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         ("update-check-offline", panel(card(&failed_offline_row(), &text(Label::ErrorNoWifi), "", false), "1 of 1")),
         ("updates-system", system_menu(false)),
         ("update-system", system_menu(true)),
-        ("updates-choice", page_bottom(State::Current, Label::ValueDownload, true, 1, None)),
-        ("updates-choice-list", page_bottom(State::Current, Label::ValueDownload, true, 1, Some(choice_picker()))),
-        ("updates-choice-install", page_bottom(State::Current, Label::ValueInstall, true, 1, None)),
-        ("updates-homebrew", page_bottom(State::Current, Label::ValueInstall, true, 2, None)),
-        ("updates-homebrew-off", page_bottom(State::Current, Label::ValueDownload, false, 2, None)),
-        ("updates-homebrew-never", page_bottom(State::Never, Label::ValueDownload, true, 2, None)),
+        ("updates-choice", page_bottom(State::Current, Label::ValueDownload, BOTH, 1, None)),
+        ("updates-choice-list", page_bottom(State::Current, Label::ValueDownload, BOTH, 1, Some(choice_picker()))),
+        ("updates-choice-install", page_bottom(State::Current, Label::ValueInstall, BOTH, 1, None)),
+        ("updates-homebrew", page_bottom(State::Current, Label::ValueInstall, BOTH, 2, None)),
+        ("updates-homebrew-off", page_bottom(State::Current, Label::ValueDownload, [false, true], 2, None)),
+        ("updates-homebrew-never", page_bottom(State::Never, Label::ValueDownload, BOTH, 2, None)),
+        ("updates-games", page_bottom(State::Current, Label::ValueDownload, BOTH, 3, None)),
+        ("updates-games-off", page_bottom(State::Current, Label::ValueDownload, [true, false], 3, None)),
+        ("updates-games-never", page_bottom(State::Never, Label::ValueDownload, BOTH, 3, None)),
     ];
-    all.extend(STATES.iter().map(|(name, state, choice)| (*name, page_bottom(*state, *choice, true, 0, None))));
+    all.extend(STATES.iter().map(|(name, state, choice)| (*name, page_bottom(*state, *choice, BOTH, 0, None))));
     all
 }
 
@@ -303,7 +331,7 @@ pub fn noted() -> Vec<(&'static str, Noted)> {
     let state = State::Failed(Label::ErrorSiteAnswered);
     let shown = Noted {
         top: page_top(state),
-        bottom: page_bottom(state, Label::ValueDownload, true, 0, None),
+        bottom: page_bottom(state, Label::ValueDownload, BOTH, 0, None),
         text: fill(Label::ToastNotChecked, &[&cause(Label::ErrorSiteAnswered)]),
         tone: Tone::Warn,
     };

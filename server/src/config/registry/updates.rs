@@ -83,8 +83,13 @@ pub(super) const HOMEBREW_AT_START: Entry = Entry::new(
     &Switch { get: |settings| settings.has_list_check, set: |settings, on| settings.has_list_check = on },
 );
 
+pub(super) const GAMES_AT_START: Entry = Entry::new(
+    "games_at_start",
+    &Switch { get: |settings| settings.has_games_check, set: |settings, on| settings.has_games_check = on },
+);
+
 /// The update settings, drawn on the Updates page.
-pub static UPDATES: [PageRow; 2] = [
+pub static UPDATES: [PageRow; 3] = [
     PageRow {
         entry: entry("app_check"),
         row: Row::new(Group::System, Label::SettingAppCheck)
@@ -97,5 +102,11 @@ pub static UPDATES: [PageRow; 2] = [
         row: Row::new(Group::System, Label::SettingListAtStart)
             .naming_last_run(Check::List)
             .noting(&[Label::SettingListAtStartNote]),
+    },
+    PageRow {
+        entry: entry("games_at_start"),
+        row: Row::new(Group::System, Label::SettingGamesAtStart)
+            .naming_last_run(Check::Games)
+            .noting(&[Label::SettingGamesAtStartNote]),
     },
 ];

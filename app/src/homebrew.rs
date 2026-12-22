@@ -1,5 +1,6 @@
-//! The update checks: the app's own and the homebrew list.
+//! The update checks: the app's own and the tables'.
 
+mod games;
 mod run;
 mod update;
 
@@ -9,6 +10,7 @@ use std::time::Instant;
 
 use server::config::{Check, Question};
 use server::failure::Fault;
+use server::games::check::KeptGames;
 use server::homebrew::check;
 use server::homebrew::latest::{self, Newest};
 use server::homebrew::schedule::{self, Moment};
@@ -20,6 +22,7 @@ use server::state::Note;
 use server::state::{Checks, Counter};
 use server::toast::Toast;
 
+use self::games::Library;
 use self::run::{Bring, JobCheck, Run, Running};
 use crate::app::App;
 use crate::language;
@@ -74,12 +77,15 @@ pub struct Homebrew {
     is_running: Arc<AtomicBool>,
     app: Track,
     list: Track,
-    /// A new table was written since the screens last asked.
+    games: Track,
+    /// The games table on the card, as last read.
+    library: Library,
+    /// A new homebrew table since the screens last asked.
     is_new: Arc<AtomicBool>,
     /// Wi-Fi as the last tick saw it.
     has_wifi: AtomicBool,
     started: Instant,
-    /// What signs releases and the table.
+    /// What signs releases and the tables.
     keys: Keys,
     /// The app's newer release, downloaded and waiting.
     ready: Arc<Mutex<Option<Kept>>>,
@@ -110,10 +116,13 @@ impl Homebrew {
     pub fn new(sd: &dyn Fs, start: Instant, keys: Keys) -> Homebrew {
         let ready = release::tidy(sd, &keys.release, server::VERSION).map(|ready| Kept::read(sd, ready));
         let declined = ready.as_ref().and_then(|_| declined::read(sd));
+        let games = KeptGames::read(sd);
         Homebrew {
             is_running: Arc::default(),
             app: Track::new(latest::last_checked(sd)),
             list: Track::new(check::last_checked(sd)),
+            games: Track::new(games.checked),
+            library: Library::of(&games),
             is_new: Arc::default(),
             has_wifi: AtomicBool::new(false),
             started: start,
@@ -203,10 +212,9 @@ impl Homebrew {
         self.track(check).state.locked().clone()
     }
 
-    /// Whether either update check is running right now.
+    /// Whether an update check is running right now.
     pub fn is_checking(&self) -> bool {
-        matches!(*self.app.state.locked(), CheckState::Running)
-            || matches!(*self.list.state.locked(), CheckState::Running)
+        Check::ALL.into_iter().any(|check| matches!(*self.track(check).state.locked(), CheckState::Running))
     }
 
     /// The release version downloading right now.
@@ -242,6 +250,7 @@ impl Homebrew {
         match check {
             Check::App => &self.app,
             Check::List => &self.list,
+            Check::Games => &self.games,
         }
     }
 
@@ -250,9 +259,14 @@ impl Homebrew {
         Some(self.track(check).checked.get()).filter(|at| *at != 0)
     }
 
-    /// Whether a new table came since the last call.
+    /// Whether a new homebrew table came since the last call.
     pub fn take_new(&self) -> bool {
         self.is_new.swap(false, Ordering::AcqRel)
+    }
+
+    /// The games table on the card.
+    pub fn library(&self) -> &Library {
+        &self.library
     }
 
     pub fn is_running(&self) -> bool {
@@ -278,11 +292,10 @@ impl Drop for WriteGuard {
 
 #[cfg(test)]
 impl Homebrew {
-    /// Marks both checks running for a UI test.
+    /// Marks every check running for a UI test.
     pub(crate) fn mark_checking(&self) {
         self.is_running.store(true, Ordering::Release);
-        *self.app.state.locked() = CheckState::Running;
-        *self.list.state.locked() = CheckState::Running;
+        Check::ALL.into_iter().for_each(|check| *self.track(check).state.locked() = CheckState::Running);
         self.bump();
     }
 
@@ -298,12 +311,16 @@ impl Homebrew {
 pub(crate) mod tests;
 
 impl App {
-    /// Runs both update checks at once, by hand.
+    /// Runs every update check at once, by hand.
     pub fn check_updates(&self) {
-        if self.homebrew.is_running() {
-            return;
+        self.check_by_hand(Checks::ALL);
+    }
+
+    /// Runs `checks` by hand, unless some run already.
+    pub fn check_by_hand(&self, checks: Checks) {
+        if !self.homebrew.is_running() {
+            self.start_checks(checks, true);
         }
-        self.start_checks(Checks::Both, true);
     }
 
     /// Shared handles to download a release.
@@ -331,21 +348,19 @@ impl App {
         let homebrew = &self.homebrew;
         let has_wifi = homebrew.has_wifi.load(Ordering::Relaxed);
         if has_wifi {
-            Check::ALL.into_iter().filter(|check| due.has(*check)).for_each(|check| {
-                homebrew.track(check).has_run.store(true, Ordering::Relaxed);
-            });
+            due.each().for_each(|check| homebrew.track(check).has_run.store(true, Ordering::Relaxed));
         }
         if homebrew.is_running.swap(true, Ordering::AcqRel) {
             return false;
         }
         let job = |check: Check| {
-            due.has(check).then(|| {
-                let track = homebrew.track(check);
-                *track.state.locked() = CheckState::Running;
-                JobCheck { checked: track.checked.clone(), state: track.state.clone(), has_run: track.has_run.clone() }
-            })
+            let track = homebrew.track(check);
+            *track.state.locked() = CheckState::Running;
+            let (checked, state, has_run) = (track.checked.clone(), track.state.clone(), track.has_run.clone());
+            JobCheck { check, checked, state, has_run }
         };
-        let list = job(Check::List);
+        // The app's check comes last: its download may follow.
+        let order = [Check::List, Check::Games, Check::App];
         let downloads = due.has(Check::App) && self.state.settings().app_check.downloads() && self.can_update();
         let run = Run {
             plat: self.plat.clone(),
@@ -355,9 +370,9 @@ impl App {
             has_wifi,
             is_manual,
             refusals: self.refusals.clone(),
-            app: job(Check::App),
-            list,
+            due: order.into_iter().filter(|check| due.has(*check)).map(job).collect(),
             is_new: homebrew.is_new.clone(),
+            library: homebrew.library.clone(),
             latest: homebrew.latest.clone(),
             bring: downloads.then(|| self.bring_handles(is_manual)),
             ready: homebrew.ready.clone(),
@@ -375,7 +390,7 @@ impl App {
             self.state.log(Note::worker_not_started(Worker::UpdateCheck.as_str(), error));
             if is_manual {
                 let fault = Fault::of_io(error);
-                for check in Check::ALL.into_iter().filter(|check| due.has(*check)) {
+                for check in due.each() {
                     *homebrew.track(check).state.locked() = CheckState::Failed(fault.clone());
                 }
                 homebrew.bump();
@@ -385,10 +400,11 @@ impl App {
         started.is_ok()
     }
 
-    /// Once a second: notes Wi-Fi, installs, starts the due checks.
+    /// Once a second: notes Wi-Fi, installs, starts what is due.
     pub fn tick_homebrew(&self, has_wifi: bool, now: Instant) {
         self.homebrew.has_wifi.store(has_wifi, Ordering::Relaxed);
         self.install_when_free();
+        self.index_games();
         if let Some(due) = self.due_checks(has_wifi, now).filter(|_| !self.homebrew.is_running()) {
             self.start_checks(due, false);
         }
@@ -404,7 +420,7 @@ impl App {
         let is_due = |check: Check| {
             self.state.settings().is_checked_at_start(check) && schedule::is_due(&self.moment(check, has_wifi, now))
         };
-        Checks::of(is_due(Check::App), is_due(Check::List))
+        Checks::of(is_due)
     }
 
     fn moment(&self, check: Check, has_wifi: bool, now: Instant) -> Moment {

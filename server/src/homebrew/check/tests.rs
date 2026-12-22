@@ -1,9 +1,14 @@
 use std::path::{Path, PathBuf};
 
+use sha2::{Digest, Sha256};
+
 use super::*;
+use crate::bytes::hex;
 use crate::failure::Failure as Row;
 use crate::homebrew::news::Mark;
+use crate::homebrew::signed::MAX_HASH_BYTES;
 use crate::homebrew::tests::{app, published};
+use crate::homebrew::update::Take;
 use crate::homebrew::{MAX_TABLE_BYTES, Release};
 use crate::host::HostFs;
 use crate::message::{Message, Value};
@@ -77,24 +82,24 @@ impl Site {
         Site { hash: hash_of(&table), sign, key, table, asked: Vec::new(), warned: Vec::new() }
     }
 
-    fn fetch(&mut self, url: &str, most: usize) -> Result<Vec<u8>, Failure> {
+    fn get(&mut self, url: &str, take: &mut Take<'_>) -> Result<Vec<u8>, Failure> {
         let name = url.strip_prefix(DATA_BASE).and_then(|rest| rest.strip_prefix('/')).unwrap();
         self.asked.push(name.to_string());
         match name {
-            HASH_NAME => read_at_most(self.hash.as_slice(), most),
-            TABLE_NAME => read_at_most(self.table.as_slice(), most),
+            HASH_NAME => take(&mut self.hash.as_slice()),
+            TABLE_NAME => take(&mut self.table.as_slice()),
             _ => {
                 assert_eq!(name, signature_path(HASH_NAME));
                 let signature = self.sign.map(|sign| sign(&self.hash)).ok_or(FetchError::Status(404, None))?;
-                read_at_most(signature.as_slice(), most)
+                take(&mut signature.as_slice())
             }
         }
     }
 
     fn check(&mut self, fs: &HostFs, now: u64) -> Result<Outcome, Failure> {
         let (key, mut warned) = (self.key, Vec::new());
-        let fetch = &mut |url: &str, most| self.fetch(url, most);
-        let result = check(fs, now, &key, fetch, &mut |note| warned.push(cause(&note)));
+        let get = &mut |url: &str, take: &mut Take<'_>| self.get(url, take);
+        let result = check(fs, now, &key, get, &mut |note| warned.push(cause(&note)));
         self.warned.extend(warned);
         result
     }
@@ -214,7 +219,11 @@ fn a_bad_download_keeps_the_last_good_table() {
     for (mut site, failure, asked) in endings {
         assert_eq!((site.check(&fs, 20), site.asked.len()), (Err(failure), asked));
         assert_eq!((Releases::kept(&fs).releases, last_checked(&fs)), (vec![paddle()], 10));
-        assert!(!root.join("3ds/kgb/homebrew-news.tsv.part").exists());
+        assert!(
+            !["homebrew-news.tsv.part", "homebrew.tsv.part"]
+                .iter()
+                .any(|part| root.join("3ds/kgb").join(part).exists())
+        );
     }
     assert_eq!(fresh().check(&fs, 30), Ok(Outcome::Updated(1)));
 }
@@ -235,10 +244,10 @@ fn an_answer_that_fails_keeps_its_cause_and_the_kept_table() {
         ("homebrew.sha256.sig", FetchError::TimedOut, lost()),
     ];
     for (name, error, failure) in endings {
-        let fetch = &mut |url: &str, most| {
-            if url.ends_with(&format!("/{name}")) { Err(error.clone().into()) } else { site.fetch(url, most) }
+        let get = &mut |url: &str, take: &mut Take<'_>| {
+            if url.ends_with(&format!("/{name}")) { Err(error.clone().into()) } else { site.get(url, take) }
         };
-        assert_eq!(check(&fs, 20, &stand_in_key(), fetch, &mut |_| {}), Err(failure), "{name}");
+        assert_eq!(check(&fs, 20, &stand_in_key(), get, &mut |_| {}), Err(failure), "{name}");
         assert_eq!((Releases::kept(&fs).releases, last_checked(&fs)), (vec![paddle()], 10));
     }
 }
@@ -300,14 +309,14 @@ fn every_ending_has_its_own_line() {
         Row::SdFull,
     ];
     assert!(failures.iter().map(|failure| failure.fault().failure).eq(rows));
-    let note = Failure::NotSaved(Row::SdFull.into()).note();
-    assert_eq!(note.words(lang::Language::DEFAULT.locale()), [Row::SdFull.message(lang::Language::DEFAULT)]);
-    assert!(failures.iter().all(|failure| failure.note().message == Message::HomebrewCheckFailed));
-    assert!(failures.iter().map(|failure| cause(&failure.note())).eq(rows));
+    let full = failure_note(&Failure::NotSaved(Row::SdFull.into()));
+    assert_eq!(full.words(lang::Language::DEFAULT.locale()), [Row::SdFull.message(lang::Language::DEFAULT)]);
+    assert!(failures.iter().all(|failure| failure_note(failure).message == Message::HomebrewCheckFailed));
+    assert!(failures.iter().map(|failure| cause(&failure_note(failure))).eq(rows));
     let endings = [Outcome::Updated(3), Outcome::Unchanged(3), Outcome::Imported(3)];
-    let mut messages: Vec<Message> = endings.iter().map(|outcome| outcome.note().message).collect();
+    let mut messages: Vec<Message> = endings.iter().map(|outcome| note(*outcome).message).collect();
     messages.push(Message::HomebrewCheckFailed);
     let keys: std::collections::HashSet<&str> = messages.iter().map(|message| message.key()).collect();
     assert_eq!(keys.len(), messages.len());
-    assert_eq!(Outcome::Updated(3).note().words(lang::Language::DEFAULT.locale()), ["3"]);
+    assert_eq!(note(Outcome::Updated(3)).words(lang::Language::DEFAULT.locale()), ["3"]);
 }

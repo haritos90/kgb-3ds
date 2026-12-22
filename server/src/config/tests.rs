@@ -49,6 +49,7 @@ fn round_trip() {
         reader: ReaderSize::Large,
         app_check: AppUpdates::Install,
         has_list_check: false,
+        has_games_check: false,
         undo_space: UndoSpace::ALL[5],
         home_log: Level::Verbose,
         system_log: Some(Level::Key),
@@ -132,7 +133,9 @@ fn title_columns_are_saved_only_when_hidden() {
     assert_eq!(hidden.titles.columns, columns);
     let file = serialize(&hidden);
     assert!(
-        file.contains("\ntitles_parts=off\ntitles_sizes=off\napp_check=download\nhomebrew_at_start=on\n"),
+        file.contains(
+            "\ntitles_parts=off\ntitles_sizes=off\napp_check=download\nhomebrew_at_start=on\ngames_at_start=on\n"
+        ),
         "{file}"
     );
     assert_eq!(parse(&file).titles.columns, columns);
@@ -238,7 +241,7 @@ fn the_nand_pin_is_made_only_with_nand_access() {
 /// The settings file at the defaults.
 const DEFAULT_FILE: &str = "pin=on\nautostart=on\nweb=on\nport=80\nlid=serve\nmdns=on\ntheme=dark\nlanguage=en\n\
     files_sort=name\nfiles_order=ascending\nfiles_sizes=on\nfiles_dates=off\nfiles_hidden=off\ntitles_sort=name\n\
-    titles_order=ascending\ntitles_filter=all\napp_check=download\nhomebrew_at_start=on\n";
+    titles_order=ascending\ntitles_filter=all\napp_check=download\nhomebrew_at_start=on\ngames_at_start=on\n";
 
 /// Hand-written files and how each is saved.
 const HAND_WRITTEN: [(&str, &str); 6] = [
@@ -250,37 +253,37 @@ const HAND_WRITTEN: [(&str, &str); 6] = [
         "pin=off\nautostart=off\nweb=off\nport=8080\nlid=sleep\nmdns=off\ndate=DD.MM.YYYY\n\
         time=h:MM AM\ndebug=on\nnand=on\nnand_pin=987654\ntheme=light\nlanguage=en\nfiles_sort=date\n\
         files_order=descending\nfiles_sizes=off\nfiles_dates=on\nfiles_hidden=on\ntitles_sort=date\n\
-        titles_order=ascending\ntitles_filter=homebrew\napp_check=download\nhomebrew_at_start=on\nzone=utc-03:30\n",
+        titles_order=ascending\ntitles_filter=homebrew\napp_check=download\nhomebrew_at_start=on\ngames_at_start=on\nzone=utc-03:30\n",
     ),
     (
         "# KGB\n\n  pin = off \nPIN=on\npin\nnoise=1\nport=0\nport=65536\nport=+81\nlid=Sleep\ntheme=Light\n",
         "pin=off\nautostart=on\nweb=on\nport=81\nlid=serve\nmdns=on\ntheme=dark\nlanguage=en\n\
         files_sort=name\nfiles_order=ascending\nfiles_sizes=on\nfiles_dates=off\nfiles_hidden=off\n\
-        titles_sort=name\ntitles_order=ascending\ntitles_filter=all\napp_check=download\nhomebrew_at_start=on\n",
+        titles_sort=name\ntitles_order=ascending\ntitles_filter=all\napp_check=download\nhomebrew_at_start=on\ngames_at_start=on\n",
     ),
     (
         "lid=sleep\nlid=nap\nutc_offset=60\nutc_offset=61\nport=8000\nport=x\npin_code=111111\npin_code=12\n",
         "pin=on\nautostart=on\nweb=on\nport=8000\nlid=serve\nmdns=on\ntheme=dark\nlanguage=en\n\
         files_sort=name\nfiles_order=ascending\nfiles_sizes=on\nfiles_dates=off\nfiles_hidden=off\n\
-        titles_sort=name\ntitles_order=ascending\ntitles_filter=all\napp_check=download\nhomebrew_at_start=on\n",
+        titles_sort=name\ntitles_order=ascending\ntitles_filter=all\napp_check=download\nhomebrew_at_start=on\ngames_at_start=on\n",
     ),
     (
         "nand=on\ndebug=on\nnand_pin=222222\npin_code=222222\ntitles_order=descending\ntitles_sort=name\n",
         "pin=on\nautostart=on\nweb=on\nport=80\nlid=serve\nmdns=on\ndebug=on\nnand=on\nnand_pin=222222\n\
         theme=dark\nlanguage=en\nfiles_sort=name\nfiles_order=ascending\nfiles_sizes=on\nfiles_dates=off\n\
-        files_hidden=off\ntitles_sort=name\ntitles_order=descending\ntitles_filter=all\napp_check=download\nhomebrew_at_start=on\n",
+        files_hidden=off\ntitles_sort=name\ntitles_order=descending\ntitles_filter=all\napp_check=download\nhomebrew_at_start=on\ngames_at_start=on\n",
     ),
     (
         "homebrew_check=weekly\nhomebrew_check=start\nfiles_order=up\nfiles_sort=size\ntime=HH:MM\ndate=DD/MM/YYYY\n",
         "pin=on\nautostart=on\nweb=on\nport=80\nlid=serve\nmdns=on\ntheme=dark\nlanguage=en\n\
         files_sort=size\nfiles_order=ascending\nfiles_sizes=on\nfiles_dates=off\nfiles_hidden=off\n\
-        titles_sort=name\ntitles_order=ascending\ntitles_filter=all\napp_check=download\nhomebrew_at_start=on\n",
+        titles_sort=name\ntitles_order=ascending\ntitles_filter=all\napp_check=download\nhomebrew_at_start=on\ngames_at_start=on\n",
     ),
     (
         "update_check=hourly\nhomebrew_check=daily\nlanguage=klingon\na=b=c\n=on\n",
         "pin=on\nautostart=on\nweb=on\nport=80\nlid=serve\nmdns=on\ntheme=dark\nlanguage=en\n\
         files_sort=name\nfiles_order=ascending\nfiles_sizes=on\nfiles_dates=off\nfiles_hidden=off\n\
-        titles_sort=name\ntitles_order=ascending\ntitles_filter=all\napp_check=download\nhomebrew_at_start=on\n",
+        titles_sort=name\ntitles_order=ascending\ntitles_filter=all\napp_check=download\nhomebrew_at_start=on\ngames_at_start=on\n",
     ),
 ];
 

@@ -76,6 +76,7 @@ fn every_row() -> Vec<Finished> {
         Subject::SpeedTest,
         Subject::Check(Check::App),
         Subject::Check(Check::List),
+        Subject::Check(Check::Games),
         Subject::UndoSpace,
         Subject::None,
     ];

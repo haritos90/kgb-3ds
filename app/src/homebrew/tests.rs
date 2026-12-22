@@ -22,6 +22,8 @@ use crate::tests::{
 };
 use crate::whole::FsExt;
 
+mod games;
+
 #[test]
 fn no_automatic_updates_asks_nothing_at_launch() {
     let bench = launched("updates-off", AppUpdates::Off, Fake::installed(OWN, site(NEWER, &package(), &stand_in())));
@@ -68,7 +70,7 @@ fn the_checks_run_once_a_launch_however_long_it_stays_up() {
 
 #[test]
 fn each_check_is_its_own_row_and_ends_on_its_own() {
-    let settings = Settings { app_check: AppUpdates::Download, has_list_check: true, ..answered() };
+    let settings = Settings { app_check: AppUpdates::Download, ..answered() };
     let fake = Fake::installed(OWN, site(NEWER, &package(), &stand_in()));
     let bench = Bench::on_console("two-checks", &settings, fake);
     bench.tick();
@@ -78,9 +80,9 @@ fn each_check_is_its_own_row_and_ends_on_its_own() {
             _ => None,
         })
         .collect();
-    let [(list, table), (app, newest)] = checks.as_slice() else { panic!("two check rows: {checks:?}") };
-    assert_eq!((list, app), (&Subject::Check(Check::List), &Subject::Check(Check::App)));
-    assert!(matches!(table, JobEnd::Failed(_)), "the site has no homebrew table");
+    let [(list, apps), (library, table), (app, newest)] = checks.as_slice() else { panic!("three rows: {checks:?}") };
+    assert_eq!([list, library, app], [Check::List, Check::Games, Check::App].map(Subject::Check).each_ref());
+    assert!([apps, table].iter().all(|end| matches!(end, JobEnd::Failed(_))), "the site has no tables");
     assert_eq!(newest, &JobEnd::Newer(NEWER.into()));
 }
 
@@ -99,13 +101,13 @@ fn a_failed_check_names_who_answered_and_with_which_status() {
             other => format!("{other:?}"),
         })
         .collect();
-    assert_eq!(ends, ["GitHub answered an error (404)"; 2]);
+    assert_eq!(ends, ["GitHub answered an error (404)"; 3]);
     let log: Vec<String> = bench
         .app
         .state
         .with_log_since(0, |fresh| fresh.lines.map(|line| line.text(ui::Language::DEFAULT.locale())).collect());
-    for line in ["Check homebrew: GitHub answered an error (404)", "Check KGB update: GitHub answered an error (404)"] {
-        assert!(log.iter().any(|logged| logged == line), "{log:?}");
+    for checked in ["homebrew", "game library", "KGB update"] {
+        assert!(log.contains(&format!("Check {checked}: GitHub answered an error (404)")), "{log:?}");
     }
 }
 
@@ -249,7 +251,7 @@ fn table_checked(app: &App, fake: &Fake) -> (JobEnd, Vec<String>) {
 
 /// The first launch on the card `name`, online to `served`.
 fn table_launch(name: &str, served: Served) -> Bench {
-    let settings = Settings { app_check: AppUpdates::Off, has_list_check: true, ..answered() };
+    let settings = Settings { app_check: AppUpdates::Off, has_games_check: false, ..answered() };
     Bench::on_console(name, &settings, Fake::installed(OWN, served))
 }
 
@@ -335,7 +337,8 @@ fn offline_check_updates_checks_for_import_off_the_main_thread() {
     }
     let calls = spy.calls();
     assert!(!calls.is_empty() && calls.iter().all(|call| call.thread != main), "{calls:?}");
-    assert!(matches!(app.homebrew.check_state(Check::App), CheckState::Failed(_)));
-    assert!(matches!(app.homebrew.check_state(Check::List), CheckState::Failed(_)));
+    for check in Check::ALL {
+        assert!(matches!(app.homebrew.check_state(check), CheckState::Failed(_)), "{check:?}");
+    }
     assert_eq!(app.refusals.take_toast().map(|raised| raised.text()).as_deref(), Some("Not checked: no Wi-Fi"));
 }

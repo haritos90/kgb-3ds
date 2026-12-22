@@ -12,6 +12,8 @@ use crate::platform::{Body, Download};
 
 /// Bodies a site serves, by address.
 pub type Served = Vec<(String, Vec<u8>)>;
+/// Hears the address of each body as it starts.
+pub type Watch = Box<dyn Fn(&str) + Send>;
 
 /// Downloads from the fake's site, or no network.
 pub(super) struct Site<'a>(pub(super) &'a Fake, pub(super) Trust);
@@ -25,6 +27,9 @@ impl Download for Site<'_> {
             .iter()
             .find(|(at, _)| at == url)
             .ok_or_else(|| FetchError::Status(404, Target::parse(url).map(|target| target.host)))?;
+        if let Some(during) = self.0.during.locked().as_ref() {
+            during(url);
+        }
         if self.0.cut.as_deref() == Some(url) {
             return Ok(sink(&mut body[..body.len() / 2].chain(Closing)));
         }

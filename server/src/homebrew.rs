@@ -8,6 +8,7 @@ pub mod latest;
 pub mod news;
 pub mod response;
 pub mod schedule;
+pub mod signed;
 pub mod standing;
 pub mod update;
 pub mod words;

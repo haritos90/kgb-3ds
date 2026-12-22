@@ -19,7 +19,7 @@ fn waiting(root: &Path) -> bool {
 /// A check without network, and what it warned of.
 fn offline(fs: &HostFs, now: u64, key: &Key) -> (Result<Outcome, Failure>, Vec<Row>) {
     let mut warned = Vec::new();
-    let no_network = &mut |_: &str, _| Err(FetchError::NoNetwork.into());
+    let no_network = &mut |_: &str, _: &mut Take<'_>| Err(FetchError::NoNetwork.into());
     let result = check(fs, now, key, no_network, &mut |note| warned.push(cause(&note)));
     (result, warned)
 }
@@ -49,7 +49,7 @@ fn a_table_on_the_card_is_used_like_a_download_and_removed() {
     assert!(!waiting(&root) && !has_import(&fs));
     assert!(!root.join("3ds/kgb/import").exists());
     assert!(Outcome::Imported(1).is_new() && !Outcome::Unchanged(1).is_new());
-    assert_eq!(Outcome::Imported(1).note().message, Message::HomebrewImported);
+    assert_eq!(note(Outcome::Imported(1)).message, Message::HomebrewImported);
     assert_eq!(offline(&fs, 20, &stand_in_key()).0, Err(Failure::NoWifi));
 }
 

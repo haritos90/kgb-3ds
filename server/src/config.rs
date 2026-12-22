@@ -140,10 +140,12 @@ pub enum Check {
     App,
     /// The homebrew list.
     List,
+    /// The games table.
+    Games,
 }
 
 impl Check {
-    pub const ALL: [Check; 2] = [Check::App, Check::List];
+    pub const ALL: [Check; 3] = [Check::App, Check::List, Check::Games];
 }
 
 /// The digits browsers sign in with.
@@ -266,6 +268,8 @@ pub struct Settings {
     pub app_check: AppUpdates,
     /// The homebrew list is fetched at each launch.
     pub has_list_check: bool,
+    /// The games table is fetched at each launch.
+    pub has_games_check: bool,
     /// Room kept to undo deletes and replacements.
     pub undo_space: UndoSpace,
     /// The most Home's log shows.
@@ -331,6 +335,7 @@ impl Default for Settings {
             reader: ReaderSize::default(),
             app_check: AppUpdates::default(),
             has_list_check: true,
+            has_games_check: true,
             undo_space: UndoSpace::default(),
             home_log: Level::default(),
             system_log: None,
@@ -371,6 +376,7 @@ impl Settings {
         match check {
             Check::App => self.app_check.downloads(),
             Check::List => self.has_list_check,
+            Check::Games => self.has_games_check,
         }
     }
 

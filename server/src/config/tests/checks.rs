@@ -18,7 +18,8 @@ fn each_check_reads_back_and_keeps_its_default_on_garbage() {
         let settings = Settings { app_check: app, has_list_check: list, ..Settings::default() };
         assert_eq!(checks(&parse(&serialize(&settings))), (app, list));
     }
-    assert!(serialize(&Settings::default()).contains("\napp_check=download\nhomebrew_at_start=on\n"));
+    let defaults = "\napp_check=download\nhomebrew_at_start=on\ngames_at_start=on\n";
+    assert!(serialize(&Settings::default()).contains(defaults));
     assert_eq!(checks(&parse("app_check=off")), (AppUpdates::Off, true));
     assert_eq!(checks(&parse(" homebrew_at_start = off ")), (AppUpdates::Download, false));
     for text in
@@ -27,7 +28,7 @@ fn each_check_reads_back_and_keeps_its_default_on_garbage() {
         assert_eq!(checks(&parse(text)), (AppUpdates::Download, true), "{text:?}");
     }
     let both = Settings { app_check: AppUpdates::Off, ..Settings::default() };
-    assert_eq!(Check::ALL.map(|check| both.is_checked_at_start(check)), [false, true]);
+    assert_eq!(Check::ALL.map(|check| both.is_checked_at_start(check)), [false, true, true]);
     let install = Settings { app_check: AppUpdates::Install, ..Settings::default() };
     assert!(install.is_checked_at_start(Check::App));
 }
@@ -40,6 +41,15 @@ fn the_homebrew_switch_reads_every_switch_word() {
     for word in ["off", "false", "0", "no"] {
         assert!(!list_check_after(&format!("homebrew_at_start={word}"), true), "{word}");
     }
+}
+
+#[test]
+fn the_games_switch_is_its_own() {
+    let off = parse("games_at_start=off");
+    assert_eq!(Check::ALL.map(|check| off.is_checked_at_start(check)), [true, true, false]);
+    let kept = parse("update_check=off\nhomebrew_at_start=off\n");
+    assert_eq!(Check::ALL.map(|check| kept.is_checked_at_start(check)), [false, false, true]);
+    assert!(serialize(&off).contains("\nhomebrew_at_start=on\ngames_at_start=off\n"));
 }
 
 #[test]

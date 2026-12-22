@@ -27,7 +27,7 @@ pub use list::{HEADINGS, LIST, ListRow, is_under_its_need, setting_at};
 pub use updates::UPDATES;
 
 /// Every setting in file order; reading follows it too.
-pub static ENTRIES: [Entry; 70] = [
+pub static ENTRIES: [Entry; 71] = [
     access::PIN,
     access::LINK_LIFE,
     access::SIGN_OUT_ALL,
@@ -285,6 +285,7 @@ pub static ENTRIES: [Entry; 70] = [
     updates::HOMEBREW_LIST_CHECK,
     updates::APP_CHECK,
     updates::HOMEBREW_AT_START,
+    updates::GAMES_AT_START,
     Entry::new(
         "undo_space",
         &Choice::new(|settings| settings.undo_space, |settings, size| settings.undo_space = size)

@@ -1,5 +1,6 @@
 //! The games table on the card, browsed window by window.
 
+pub mod check;
 mod facts;
 mod index;
 mod lookup;
@@ -17,7 +18,7 @@ use crate::region;
 use crate::time;
 
 pub use self::facts::{Fact, Facts};
-pub use self::index::{Catalogue, find};
+pub use self::index::{Catalogue, find, glance};
 pub use self::lookup::lookup;
 pub use self::making::{TABLE_MAX_BYTES, build, build_scratch_bytes};
 pub use self::marks::RowMarks;

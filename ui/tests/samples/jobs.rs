@@ -60,6 +60,20 @@ fn failures() -> Vec<JobRow> {
     rows
 }
 
+/// The games table's check: running, done or failed.
+fn games_table(end: Option<bool>) -> Vec<JobRow> {
+    let games = text(Label::JobGames);
+    let homebrew = ok(job_row(Kind::Check, &update_check(), 1.0, 1.0, "OK"));
+    match end {
+        None => vec![
+            job_row(Kind::Check, &games, 1.0 / 3.0, 3.0, "1 of 3"),
+            job_row(Kind::Check, &fill(Label::JobCheckApp, &[]), 0.0, 1.0, "0 of 1"),
+        ],
+        Some(true) => vec![ok(job_row(Kind::Check, &games, 1.0, 3.0, "OK")), homebrew],
+        Some(false) => vec![marked(job_row(Kind::Check, &games, 1.0, 3.0, &failed()), "", Tone::Warn), homebrew],
+    }
+}
+
 /// An uninstall running, and two that ended.
 fn uninstalls(is_done: bool) -> Vec<JobRow> {
     if !is_done {
@@ -273,6 +287,9 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
         ("jobs-list-checks", list(false, running())),
         ("jobs-list-checks-done", list(true, finished())),
         ("jobs-list-check-failed", list(true, failures())),
+        ("jobs-list-games-table", list(false, games_table(None))),
+        ("jobs-list-games-table-done", list(true, games_table(Some(true)))),
+        ("jobs-list-games-table-failed", list(true, games_table(Some(false)))),
         ("jobs-list-uninstall", list(false, uninstalls(false))),
         ("jobs-list-uninstall-done", list(true, uninstalls(true))),
         ("activity-when-done-set", powering_off()),
@@ -288,6 +305,10 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
     let jobs = vec![
         ("jobs-panel-scan", at("1 of 3", scan(), false, job_options())),
         ("jobs-panel-check", at("2 of 3", counting(Kind::Check, &update_check(), (0, 1), 2), false, job_options())),
+        (
+            "jobs-panel-games-table",
+            at("1 of 2", counting(Kind::Check, &text(Label::JobGames), (1, 3), 1), false, job_options()),
+        ),
         ("jobs-panel-check-done", at("1 of 5", checked(), true, job_options())),
         (
             "jobs-panel-check-failed",

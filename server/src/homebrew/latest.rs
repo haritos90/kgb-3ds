@@ -91,13 +91,12 @@ pub fn keep_checked(fs: &dyn Fs, at: u64) -> io::Result<()> {
     card::write_whole(fs, CHECKED_FILE, format!("{at}\n").as_bytes())
 }
 
-/// How the run checks ended: news, then the table's failure.
-pub fn ending(table: Option<Result<(), Fault>>, latest: Option<Result<&Latest, &Fault>>, running: &str) -> JobEnd {
-    match (table, latest) {
-        (_, Some(Ok(found))) if found.is_newer_than(running) => JobEnd::Newer(found.version.clone()),
-        (Some(Err(fault)), _) => JobEnd::Failed(fault),
-        (_, Some(Err(fault))) => JobEnd::Failed(fault.clone()),
-        _ => JobEnd::Done,
+/// How the app's check ended: with news, or its failure.
+pub fn ending(latest: Result<&Latest, &Fault>, running: &str) -> JobEnd {
+    match latest {
+        Ok(found) if found.is_newer_than(running) => JobEnd::Newer(found.version.clone()),
+        Ok(_) => JobEnd::Done,
+        Err(fault) => JobEnd::Failed(fault.clone()),
     }
 }
 
@@ -153,25 +152,11 @@ mod tests {
     }
 
     #[test]
-    fn news_outranks_a_failed_table() {
-        let (newer, same) = (latest("0.22.0"), latest("0.21.0"));
-        let (offline, unsigned) = (Failure::NoWifi.fault(), Failure::Unsigned.fault());
-        let failed = || Some(Err(offline.clone()));
-        assert_eq!(ending(failed(), Some(Ok(&newer)), "0.21.0"), JobEnd::Newer("0.22.0".into()));
-        assert_eq!(ending(Some(Ok(())), Some(Ok(&same)), "0.21.0"), JobEnd::Done);
-        assert_eq!(ending(failed(), Some(Ok(&same)), "0.21.0"), JobEnd::Failed(offline.clone()));
-        assert_eq!(ending(Some(Ok(())), Some(Err(&unsigned)), "0.21.0"), JobEnd::Failed(unsigned.clone()));
-        assert_eq!(ending(failed(), Some(Err(&unsigned)), "0.21.0"), JobEnd::Failed(offline.clone()));
-    }
-
-    #[test]
-    fn a_check_alone_ends_by_itself() {
-        let (newer, unsigned) = (latest("0.22.0"), Failure::Unsigned.fault());
-        assert_eq!(ending(None, Some(Ok(&newer)), "0.21.0"), JobEnd::Newer("0.22.0".into()));
-        assert_eq!(ending(None, Some(Ok(&latest("0.21.0"))), "0.21.0"), JobEnd::Done);
-        assert_eq!(ending(None, Some(Err(&unsigned)), "0.21.0"), JobEnd::Failed(unsigned.clone()));
-        assert_eq!(ending(Some(Ok(())), None, "0.21.0"), JobEnd::Done);
-        assert_eq!(ending(Some(Err(unsigned.clone())), None, "0.21.0"), JobEnd::Failed(unsigned));
+    fn the_app_check_ends_with_news_or_its_failure() {
+        let unsigned = Failure::Unsigned.fault();
+        assert_eq!(ending(Ok(&latest("0.22.0")), "0.21.0"), JobEnd::Newer("0.22.0".into()));
+        assert_eq!(ending(Ok(&latest("0.21.0")), "0.21.0"), JobEnd::Done);
+        assert_eq!(ending(Err(&unsigned), "0.21.0"), JobEnd::Failed(unsigned.clone()));
     }
 
     #[test]

@@ -40,8 +40,8 @@ use server::titles::listing::Listing;
 use ui::model::{Facts, Icon, Pair};
 
 pub use self::bench::{Bench, answered, card};
-pub use self::downloads::Served;
 use self::downloads::Site;
+pub use self::downloads::{Served, Watch};
 pub use self::guard::{GuardedFs, MainThreadGuard};
 pub use self::lens::Lens;
 pub use self::loader::Loader;
@@ -50,7 +50,8 @@ pub use self::slow_fs::{Gate, SlowFs};
 pub use self::sound::{WAIT, firmware, settled, wav};
 pub use self::spy::SpyFs;
 pub use self::updates::{
-    NEWER, OWN, launched, package, restarted, row, site, stand_in, table_signer, table_site, trusted,
+    NEWER, OWN, game_row, games_signer, games_site, launched, package, restarted, row, site, stand_in, table_signer,
+    table_site, trusted,
 };
 use crate::platform::{
     Battery, Camera, Download, Failed, Fixed, Inserted, Known, Memory, Pattern, Platform, Readings, Section, Slow,
@@ -99,6 +100,8 @@ pub struct Fake {
     site: Option<Served>,
     /// The address whose body breaks off halfway.
     pub cut: Option<String>,
+    /// Called as each download's body starts.
+    pub during: Mutex<Option<Watch>>,
     /// Addresses downloads asked for, in order.
     pub asked: Mutex<Vec<String>>,
     /// The trust each download asked for, in order.
@@ -159,6 +162,7 @@ impl Fake {
             host,
             site: None,
             cut: None,
+            during: Mutex::default(),
             asked: Mutex::default(),
             trusted: Mutex::default(),
             is_full: AtomicBool::new(false),

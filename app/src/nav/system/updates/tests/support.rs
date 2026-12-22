@@ -6,7 +6,9 @@ use server::platform::{Entry, FileRead, FileWrite, Fs, Media, Named, Space};
 use server::titles::kept::Build;
 use server::titles::listing::{Details, TitleSource};
 
-use crate::tests::{Served, package, row, site, stand_in, table_signer, table_site};
+use crate::tests::{
+    Served, game_row, games_signer, games_site, package, row, site, stand_in, table_signer, table_site,
+};
 
 /// Wraps `Fs` and counts every card read or stat.
 pub(super) struct CountingFs {
@@ -74,9 +76,10 @@ pub(super) fn other() -> String {
     row("Paddle", "v1.0.0", "", "%3DSX%/Paddle.3dsx")
 }
 
-/// Serves both KGB release `version` and the table of `rows`.
+/// Serves release `version`, the table of `rows`, two games.
 pub(super) fn full_site(version: &str, rows: &str) -> Served {
-    let mut served = site(version, &package(), &stand_in());
-    served.extend(table_site(rows, &table_signer()));
-    served
+    let games = [("Zorbel Fennick", 0x0004_0000_0012_3400), ("Mivvik", 0x0004_0000_0012_3500)];
+    let games: String = games.map(|(name, id)| game_row(name, id, "Brindle Works")).concat();
+    let release = site(version, &package(), &stand_in());
+    [release, table_site(rows, &table_signer()), games_site(&games, &games_signer())].concat()
 }

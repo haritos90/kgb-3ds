@@ -22,11 +22,13 @@ mod tests;
 enum Row {
     Install,
     Check,
-    AppCheck,
-    HomebrewAtStart,
+    /// The setting of `UPDATES` at this place.
+    Setting(usize),
 }
 
-const ROWS: [Row; 4] = [Row::Install, Row::Check, Row::AppCheck, Row::HomebrewAtStart];
+const ROWS: [Row; 5] = [Row::Install, Row::Check, Row::Setting(0), Row::Setting(1), Row::Setting(2)];
+/// The setting chosen from a list; the others are switches.
+const APP_CHECK: PageRow = UPDATES[0];
 
 /// The visible rows: install first while a release waits.
 fn rows(app: &App) -> &'static [Row] {
@@ -66,7 +68,8 @@ fn check_row(app: &App) -> CheckRow {
     if let Some(version) = newer {
         return CheckRow::Newer(version);
     }
-    if matches!(app.homebrew.check_state(Check::List), CheckState::Failed(_)) {
+    let has_failed = |check| matches!(app.homebrew.check_state(check), CheckState::Failed(_));
+    if [Check::List, Check::Games].into_iter().any(has_failed) {
         return CheckRow::Failed;
     }
     let app_checked = app.homebrew.last_checked(Check::App);
@@ -124,31 +127,46 @@ fn checked_fact(app: &App, settings: &Settings) -> Fact {
     fact(Label::FactChecked, value, tone)
 }
 
-/// The Homebrew line: count, up to date, or error.
-fn homebrew_fact(app: &App, settings: &Settings, outdated: Option<usize>) -> Fact {
-    let (value, tone) = match app.homebrew.check_state(Check::List) {
+/// A table's line: checking, why it failed, or `kept`.
+fn table_fact(
+    (app, settings): (&App, &Settings),
+    (check, label): (Check, Label),
+    kept: impl FnOnce(&str) -> (String, Tone),
+) -> Fact {
+    let (value, tone) = match app.homebrew.check_state(check) {
         CheckState::Running => (language::string(Label::ClocksChecking), Tone::Muted),
         CheckState::Failed(fault) => (language::cause(&fault), Tone::Warn),
-        CheckState::Idle | CheckState::Ok => match app.homebrew.last_checked(Check::List) {
+        CheckState::Idle | CheckState::Ok => match app.homebrew.last_checked(check) {
             None => (language::string(Label::ValueNeverChecked), Tone::Muted),
-            Some(at) => {
-                let clock = language::clock(at, settings.time);
-                match outdated {
-                    Some(count) if count > 0 => (
-                        language::counted_with(
-                            Label::ValueHomebrewFound,
-                            count,
-                            &[&language::count(count as u64), &clock],
-                        ),
-                        Tone::Good,
-                    ),
-                    Some(0) => (language::fill(Label::ValueUpToDate, &[&clock]), Tone::Plain),
-                    Some(_) | None => (language::fill(Label::ValueCheckedAt, &[&clock]), Tone::Plain),
-                }
-            }
+            Some(at) => kept(&language::clock(at, settings.time)),
         },
     };
-    fact(Label::FactHomebrew, value, tone)
+    fact(label, value, tone)
+}
+
+/// The Homebrew line: how many updates, or up to date.
+fn homebrew_fact(shown: (&App, &Settings), outdated: Option<usize>) -> Fact {
+    table_fact(shown, (Check::List, Label::FactHomebrew), |clock| match outdated {
+        Some(count) if count > 0 => {
+            let count_text = language::count(count as u64);
+            (language::counted_with(Label::ValueHomebrewFound, count, &[&count_text, clock]), Tone::Good)
+        }
+        Some(_) => (language::fill(Label::ValueUpToDate, &[clock]), Tone::Plain),
+        None => (language::fill(Label::ValueCheckedAt, &[clock]), Tone::Plain),
+    })
+}
+
+/// The Game library line: how many games the table lists.
+fn library_fact(shown: (&App, &Settings)) -> Fact {
+    table_fact(shown, (Check::Games, Label::FactGames), |clock| {
+        let text = match shown.0.homebrew.library().games() {
+            0 => language::fill(Label::ValueCheckedAt, &[clock]),
+            games => {
+                language::counted_with(Label::ValueGamesChecked, games as usize, &[&language::count(games), clock])
+            }
+        };
+        (text, Tone::Plain)
+    })
 }
 
 /// The top screen's facts: installed, latest, downloaded, checks.
@@ -176,7 +194,7 @@ fn facts(frame: &Frame, outdated: Option<usize>) -> Vec<Fact> {
         .into_iter()
         .chain(latest)
         .chain(downloaded)
-        .chain([checked_fact(app, settings), homebrew_fact(app, settings, outdated)])
+        .chain([checked_fact(app, settings), homebrew_fact((app, settings), outdated), library_fact((app, settings))])
         .collect()
 }
 
@@ -214,8 +232,7 @@ impl Updates {
 
     fn setting_of(row: Row) -> Option<PageRow> {
         match row {
-            Row::AppCheck => Some(UPDATES[0]),
-            Row::HomebrewAtStart => Some(UPDATES[1]),
+            Row::Setting(i) => UPDATES.get(i).copied(),
             Row::Install | Row::Check => None,
         }
     }
@@ -271,23 +288,26 @@ impl Updates {
                 }
                 Outcome::Stay
             }
-            Row::AppCheck => {
-                let entry = UPDATES[0].entry;
-                let offer = entry.offer(&frame.settings, &Settings::defaults(defaults));
-                self.pick = Some(pick::open(offer.opening(), offer.values.len()));
-                Outcome::Stay
-            }
-            Row::HomebrewAtStart => {
-                let entry = UPDATES[1].entry;
-                let next = Value::Switch(entry.value(&frame.settings) != Value::Switch(true));
-                frame.app.update_settings(|settings| entry.set(settings, next));
+            Row::Setting(_) => {
+                self.change(frame, defaults);
                 Outcome::Stay
             }
         }
     }
 
+    /// Flips the current switch, or opens its values.
+    fn change(&mut self, frame: &Frame, defaults: Formats) {
+        let Some(PageRow { entry, .. }) = Self::setting_of(self.current(frame.app)) else { return };
+        if let Value::Switch(is_on) = entry.value(&frame.settings) {
+            frame.app.update_settings(|settings| entry.set(settings, Value::Switch(!is_on)));
+            return;
+        }
+        let offer = entry.offer(&frame.settings, &Settings::defaults(defaults));
+        self.pick = Some(pick::open(offer.opening(), offer.values.len()));
+    }
+
     fn pick_input(&mut self, frame: &Frame, keys: &Keys, mut place: Place, defaults: Formats) {
-        let entry = UPDATES[0].entry;
+        let entry = APP_CHECK.entry;
         let offer = entry.offer(&frame.settings, &Settings::defaults(defaults));
         self.pick = match pick::input(&mut place, keys, offer.values.len()) {
             Picked::Stay => Some(place),
@@ -313,8 +333,8 @@ impl Updates {
                 CheckRow::Newer(_) if frame.app.can_update() => Some(Label::ControlDownload),
                 _ => Some(Label::ControlCheck),
             },
-            Row::AppCheck => Some(Label::ControlChoose),
-            Row::HomebrewAtStart => Some(Label::ControlChange),
+            Row::Setting(0) => Some(Label::ControlChoose),
+            Row::Setting(_) => Some(Label::ControlChange),
         };
         action.map(|label| Control::named(&[Key::A], label)).into_iter().chain([back]).collect()
     }
@@ -352,11 +372,10 @@ impl Updates {
                 opens: Opens::Nothing,
                 is_enabled: true,
             },
-            Row::AppCheck => menu_row(UPDATES[0], (settings, is_new_3ds, 0), (settings, settings), &defaults),
-            Row::HomebrewAtStart => menu_row(UPDATES[1], (settings, is_new_3ds, 0), (settings, settings), &defaults),
+            Row::Setting(i) => menu_row(UPDATES[i], (settings, is_new_3ds, 0), (settings, settings), &defaults),
         });
         let picker = self.pick.map(|place| {
-            let PageRow { entry, row } = UPDATES[0];
+            let PageRow { entry, row } = APP_CHECK;
             let offer = entry.offer(settings, &defaults);
             let samples = offer.values.iter().map(|value| entry.sample(settings, *value)).collect();
             let words = |value: &Value| entry.text(*value, Spot::List, language::locale());

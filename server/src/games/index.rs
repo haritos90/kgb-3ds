@@ -47,9 +47,14 @@ pub(super) struct Stamp {
 }
 
 impl Stamp {
-    /// The table's stamp; none without a table file.
+    /// The kept table's stamp; none without a table file.
     pub(super) fn of_table(fs: &dyn Fs) -> io::Result<Option<Stamp>> {
-        let entry = metadata(fs, GAMES_FILE)?.filter(|entry| !entry.is_folder);
+        Stamp::of(fs, GAMES_FILE)
+    }
+
+    /// The stamp of the table at `path`, if any.
+    pub(super) fn of(fs: &dyn Fs, path: &str) -> io::Result<Option<Stamp>> {
+        let entry = metadata(fs, path)?.filter(|entry| !entry.is_folder);
         Ok(entry.map(|entry| Stamp { size: entry.size, mtime: entry.mtime.unwrap_or(0) }))
     }
 }
@@ -296,23 +301,36 @@ impl Catalogue {
     }
 }
 
-/// What the card holds; a stale index counts as none.
+/// What the card holds; a bad index counts as none.
 pub fn find(fs: &dyn Fs) -> io::Result<Found> {
+    found(fs, is_whole)
+}
+
+/// As `find`, by the index's first bytes alone.
+pub fn glance(fs: &dyn Fs) -> io::Result<Found> {
+    found(fs, |_, _| Ok(true))
+}
+
+/// What the card holds, once `is_sound` takes the index.
+fn found(fs: &dyn Fs, is_sound: fn(&mut dyn FileRead, Head) -> io::Result<bool>) -> io::Result<Found> {
     let Some(table) = Stamp::of_table(fs)? else { return Ok(Found::NoTable) };
-    match fresh(fs, table) {
+    let read = || -> io::Result<Option<Head>> {
+        let mut file = fs.open(GAMES_INDEX_FILE)?;
+        let Some(head) = Head::read(file.as_mut())?.filter(|head| head.table == table) else { return Ok(None) };
+        Ok(is_sound(file.as_mut(), head)?.then_some(head))
+    };
+    match read() {
         Ok(found) => Ok(found.map_or(Found::Unindexed, |head| Found::Ready(Catalogue { head }))),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Found::Unindexed),
         Err(error) => Err(error),
     }
 }
 
-/// The head of `table`'s index; none when stale or damaged.
-fn fresh(fs: &dyn Fs, table: Stamp) -> io::Result<Option<Head>> {
-    let mut file = fs.open(GAMES_INDEX_FILE)?;
-    let Some(head) = Head::read(file.as_mut())?.filter(|head| head.table == table) else { return Ok(None) };
+/// Whether the index ends in the sum of its bytes.
+fn is_whole(file: &mut dyn FileRead, head: Head) -> io::Result<bool> {
     let mut sum = crc32fast::Hasher::new();
-    stream(file.as_mut(), 0, head.sum_at(), &mut vec![0; CHUNK_BYTES], |_, bytes| sum.update(bytes))?;
+    stream(file, 0, head.sum_at(), &mut vec![0; CHUNK_BYTES], |_, bytes| sum.update(bytes))?;
     let mut stored = [0; SUM_BYTES];
-    read_exact_at(file.as_mut(), head.sum_at(), &mut stored)?;
-    Ok((sum.finalize() == u32::from_le_bytes(stored)).then_some(head))
+    read_exact_at(file, head.sum_at(), &mut stored)?;
+    Ok(sum.finalize() == u32::from_le_bytes(stored))
 }
