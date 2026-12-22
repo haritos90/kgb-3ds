@@ -7,7 +7,6 @@ use server::paths;
 use server::platform::Entry;
 use server::retroarch::system::{self, System};
 use server::storage::{Change, OnClash, Storage};
-use server::titles::forwarder;
 use server::undo::{self, Kind};
 use ui::Label;
 use ui::model::{Bottom, Cell, Grid, Key};
@@ -18,6 +17,7 @@ use super::looks::{Found, Item};
 use super::manager::{Clipboard, Typing};
 use super::prompts::Undone;
 use super::{Ask, Effect, Frame, Keys, Origin, Page, State, kinds};
+use crate::nav::nand;
 use crate::nav::titles::Launch;
 
 use crate::language;
@@ -326,8 +326,9 @@ impl State {
             |(entry, path): (&Entry, &String)| undo::Item::stored(Kind::Deleted, path, entry.is_folder, entry.size);
         let items = targets.iter().zip(&paths).map(item).collect();
         let undone = Undone::of(frame.undo_room(), items, measured);
-        let icons = frame.app.plat.with_titles_now(|titles| forwarder::starters(titles, &paths).count());
-        Ask::Delete { paths, folders, weight, undone, icons: icons.unwrap_or_default() }
+        let may_start = targets.iter().any(|entry| entry.is_folder || kinds::is_ds_game(&entry.name));
+        let icons = nand::icons_now(frame.app, &paths).or((!may_start).then_some(0));
+        Ask::Delete { paths, folders, weight, undone, icons }
     }
 
     fn act(&mut self, frame: &Frame, action: Action, from: Origin) -> Effect {

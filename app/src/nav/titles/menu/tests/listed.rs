@@ -1,9 +1,11 @@
 //! A program's Delete takes the files its app lists.
 
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use server::config::UndoSpace;
 use server::lock::LockExt;
+use server::platform::{Media, Starts, Title};
 use server::state::{JobEnd, Kind, Subject};
 use server::storage::{RELEASES_FILE, STORE_FILE};
 use ui::lang::Label;
@@ -14,6 +16,7 @@ use super::{choose_delete, ended, on_card, reading};
 use crate::language;
 use crate::nav::tests::{confirm, prompt, words};
 use crate::nav::titles::launch::tests::{pick, program};
+use crate::platform::Platform;
 use crate::tests::{Bench, row, table_of};
 
 const TOOL: &str = "/3ds/Tool/Tool.3dsx";
@@ -302,4 +305,20 @@ fn the_question_names_the_program_delete_was_chosen_on_last() {
     assert!(bench.screens().1.prompt.is_none());
     drop(held);
     assert_eq!(opened(&mut bench).name, "Other.3dsx");
+}
+
+#[test]
+fn an_icon_is_warned_about_though_the_title_list_is_being_read() {
+    let mut bench = on_tool("listed-icons", &["/tool.nds"], &["/tool.nds"]);
+    let starts = Starts { path: "/tool.nds".into(), is_there: Some(true), code: String::new() };
+    let icon = Title { id: 0x0004_0000_0FF4_0001, starts: Some(Arc::new(starts)), ..Title::default() };
+    bench.fake.host.add_title(Title { media: Some(Media::Sd), ..icon });
+    bench.fake.lanes_apart.store(true, Ordering::Relaxed);
+    let pause = bench.fake.lane_pause.clone();
+    let held = pause.locked();
+    choose_delete(&mut bench);
+    bench.fake.listing().forget();
+    drop(held);
+    let warning = language::counted(Label::PromptIconsBreak, 1);
+    assert_eq!(lines(&opened(&mut bench)), [warning.as_str(), TOOL, "/tool.nds"]);
 }

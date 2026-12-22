@@ -44,7 +44,7 @@ fn the_mods_tick_alone_does_not_keep_the_sheet_open() {
 fn game_lines(limit: u64, takes_save: bool) -> Vec<String> {
     let save = SaveFile { path: "/roms/nds/saves/Kart.sav".into(), size: 10 };
     let rom = Rom { path: "/roms/nds/Kart.nds".into(), size: 100, save: Some(save), ..Rom::default() };
-    let mut sheet = Sheet::of_rom(&rom, None, 0, UndoRoom { limit, is_full: false });
+    let mut sheet = Sheet::of_rom(&rom, None, Some(0), UndoRoom { limit, is_full: false });
     if takes_save {
         sheet.flip(0);
     }

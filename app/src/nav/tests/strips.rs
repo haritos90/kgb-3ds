@@ -416,7 +416,8 @@ fn a_finished_removal_re_aims_and_settles_filter_strips() {
     assert_eq!(list.counts[place(Filter::Homebrew)], 10);
     // Drop one program so Homebrew narrows to 9.
     run.bench.app.sd.remove_file("/3ds/app00.3dsx").unwrap();
-    let sheet = Sheet { name: "app00".into(), icon: None, ticks: Vec::new(), game: None, icons: 0, expected: None };
+    let sheet =
+        Sheet { name: "app00".into(), icon: None, ticks: Vec::new(), game: None, icons: Some(0), expected: None };
     run.bench.nav.titles.uninstall(&run.bench.app, sheet);
     // Removal finishes, homebrew rescans, then strips re-aim and settle.
     run.take(|_| {}, (BLANK, Duration::ZERO), Order::Before);

@@ -2,11 +2,14 @@
 
 use server::paths;
 use server::storage::Change;
+use server::titles::forwarder;
 use ui::Label;
 use ui::model::{Command, Key, Line, Prompt, Tone};
 
 use super::files::kinds;
+use crate::app::App;
 use crate::language;
+use crate::platform::Platform;
 
 /// A warning that only `key` lets through.
 fn warning(title: Label, name: String, line: Line, (key, confirm): (Key, Label)) -> Prompt {
@@ -53,9 +56,24 @@ fn icons_warning(count: usize) -> Line {
     Line::new(language::counted(Label::PromptIconsBreak, count), Tone::Warn)
 }
 
+/// How many icons start a game in `paths`, once read.
+pub fn icons_now(app: &App, paths: &[String]) -> Option<usize> {
+    app.plat.with_titles_now(|titles| forwarder::icons(titles, paths)).flatten()
+}
+
+/// `icons_now` for a worker: it waits for the list.
+pub fn icons_read(plat: &dyn Platform, paths: &[String]) -> Option<usize> {
+    let mut icons = None;
+    plat.with_titles(&mut |titles| icons = forwarder::icons(titles, paths)).ok()?;
+    icons
+}
+
 /// The warning as a question's line; none without icons.
-pub fn icons_line(count: usize) -> Option<Line> {
-    (count > 0).then(|| icons_warning(count))
+pub fn icons_line(count: Option<usize>) -> Option<Line> {
+    match count {
+        None => Some(Line::new(language::string(Label::PromptIconsUnread), Tone::Muted)),
+        Some(count) => (count > 0).then(|| icons_warning(count)),
+    }
 }
 
 /// Before a move or rename that takes `count` forwarders' games.

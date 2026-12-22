@@ -216,6 +216,7 @@ title_data_title	TITLE	260	29	Change title data?
 title_data_warning	BODY	520	74	Titles and saves on the SD card can stop working
 prompt_icons_title	TITLE	260	29	Break a HOME Menu icon?
 prompt_icons_break	BODY	520	74	{} HOME Menu icon will stop working|{} HOME Menu icons will stop working
+prompt_icons_unread	BODY	260	37	HOME Menu icons not checked yet
 fact_starts	SMALL	60	10	Starts
 fact_game_missing	SMALL	60	10	Missing
 fact_home_icon	SMALL	60	10	HOME icon

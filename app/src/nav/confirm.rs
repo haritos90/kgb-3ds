@@ -25,6 +25,7 @@ use super::files::clash::Clash;
 use super::files::counting::Counting;
 use super::files::edit::{Changed, Entering, Unsaved};
 use super::files::prompts::{self, Undone};
+use super::nand;
 use super::release::Release;
 use super::restart::Restart;
 use super::system::Sweep;
@@ -55,8 +56,8 @@ pub enum Ask {
         folders: usize,
         weight: Weight,
         undone: Undone,
-        /// HOME Menu icons whose games go.
-        icons: usize,
+        /// HOME Menu icons whose games go; none until read.
+        icons: Option<usize>,
     },
     /// A delete that takes long: in Activity, or on screen.
     DeleteLong {
@@ -212,6 +213,11 @@ impl Ask {
     pub fn refresh(&mut self, app: &App) -> bool {
         match self {
             Ask::Restart(restart) => restart.refresh(app),
+            Ask::Delete { paths, icons, .. } if icons.is_none() => {
+                *icons = nand::icons_now(app, paths);
+                icons.is_some()
+            }
+            Ask::Uninstall(sheet) => sheet.refresh(app),
             _ => false,
         }
     }

@@ -1,9 +1,12 @@
 //! What a Delete's question says, and its job keeps to.
 
+use std::sync::Arc;
+
 use server::config::{Settings, UndoSpace};
 use server::failure::Failure;
 use server::files::Weight;
 use server::lock::LockExt;
+use server::platform::{Media, Starts, Title};
 use server::state::{Finished, JobEnd, UndoSummary};
 use ui::Label;
 use ui::model::{Key, Tone};
@@ -12,6 +15,7 @@ use super::*;
 use crate::language;
 use crate::nav::files::manager::Measured;
 use crate::nav::tests::{choose, confirm, files, fill_card, prompt, select};
+use crate::platform::Platform;
 use crate::tests::Bench;
 use crate::whole::FsExt;
 
@@ -176,4 +180,21 @@ fn the_long_deletes_question_keeps_the_promise_too() {
     confirm(&mut bench);
     bench.screens();
     assert!(bench.app.sd.stat("/many").is_ok(), "the folder stays");
+}
+
+#[test]
+fn icons_are_counted_once_the_title_list_is_read() {
+    let mut bench = files("ask-delete-icons", &["Kart.nds", "a.txt"]);
+    let unread = line("HOME Menu icons not checked yet", Tone::Muted);
+    assert!(!asked(&mut bench, &["a.txt"]).contains(&unread), "no icon starts a text");
+    bench.press(Key::B);
+    assert!(asked(&mut bench, &["Kart.nds"]).contains(&unread));
+    let starts = Starts { path: "/Kart.nds".into(), is_there: Some(true), code: String::new() };
+    let icon = Title { id: 0x0004_0000_0FF4_0001, starts: Some(Arc::new(starts)), ..Title::default() };
+    bench.list_titles([], Media::Sd);
+    bench.fake.listing().set_card(Some(icon));
+    bench.nav.tick(&bench.app, true);
+    let lines = said(&mut bench);
+    assert!(lines.contains(&(language::counted(Label::PromptIconsBreak, 1), Tone::Warn)), "{lines:?}");
+    assert!(!lines.contains(&unread));
 }

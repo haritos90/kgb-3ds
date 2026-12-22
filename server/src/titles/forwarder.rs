@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use super::installed::nand_content;
 use super::kept::Build;
-use super::listing::TitleSource;
+use super::listing::{self, TitleSource};
 use crate::card;
 use crate::failure::Failure;
 use crate::paths;
@@ -165,6 +165,11 @@ fn has_game_in(title: &Title, path: &str) -> bool {
 /// Forwarder titles whose game is in one of `paths`.
 pub fn starters<'a>(titles: &'a [Title], paths: &'a [String]) -> impl Iterator<Item = &'a Title> {
     titles.iter().filter(|title| paths.iter().any(|path| has_game_in(title, path)))
+}
+
+/// How many start a game in `paths`; none until read.
+pub fn icons(titles: &[Title], paths: &[String]) -> Option<usize> {
+    (!titles.iter().any(listing::is_waiting)).then(|| starters(titles, paths).count())
 }
 
 /// The forwarder titles `change` leaves without their game.

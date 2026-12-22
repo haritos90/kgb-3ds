@@ -205,7 +205,7 @@ impl Nav {
         if has_releases {
             self.titles.reload_homebrew();
         }
-        let is_asked_anew = self.ask.as_mut().is_some_and(|ask| ask.refresh(app));
+        let is_asked_anew = self.refresh_ask(app);
         self.titles.prepare_homebrew(app);
         let was_outdated = self.titles.outdated_homebrew();
         self.titles.follow(app);

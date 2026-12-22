@@ -1,5 +1,7 @@
 //! What confirming, a second action and a choice do.
 
+use std::time::Instant;
+
 use server::files as jobs;
 use server::platform::Power;
 use server::state::Which;
@@ -45,6 +47,17 @@ impl Nav {
         if let Some(ask) = self.files.after_warning(app, change) {
             self.open(ask);
         }
+    }
+
+    /// Reads the open question's counts again; true when they moved.
+    pub(in crate::nav) fn refresh_ask(&mut self, app: &App) -> bool {
+        let is_changed = self.ask.as_mut().is_some_and(|ask| ask.refresh(app));
+        if is_changed {
+            self.ask_stamp = self.ask_stamp.wrapping_add(1);
+            // A key pressed as a line appears confirms nothing.
+            self.ask_since = Instant::now();
+        }
+        is_changed
     }
 
     /// Saves the open text, or what its save waits for.

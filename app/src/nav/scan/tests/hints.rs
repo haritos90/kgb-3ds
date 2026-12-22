@@ -42,7 +42,7 @@ fn every_ask(app: &App) -> Vec<Ask> {
             icon: None,
             ticks: Vec::new(),
             game: None,
-            icons: 0,
+            icons: Some(0),
             expected: None,
         }),
         Ask::Launch(Launch::for_hint_test()),
@@ -59,7 +59,7 @@ fn every_ask(app: &App) -> Vec<Ask> {
             folders: 0,
             weight: Weight::default(),
             undone: Undone::Off,
-            icons: 0,
+            icons: Some(0),
         },
         Ask::DeleteLong { paths: vec!["/file".into()], weight: Weight::default(), undone: Undone::Off },
         Ask::Install {

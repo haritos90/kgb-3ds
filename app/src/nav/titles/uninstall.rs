@@ -9,7 +9,6 @@ use server::platform::{Fs, Items, Media, Title};
 use server::roms::{self, Rom, SaveFile};
 use server::state::Note;
 use server::title_id::Slot;
-use server::titles::forwarder;
 use server::titles::homebrew::HomebrewFile;
 use server::titles::mods::{Mods, uninstall_with};
 use server::titles::rows::Row;
@@ -103,8 +102,8 @@ pub struct Sheet {
     pub icon: Option<Icon>,
     pub ticks: Vec<Tick>,
     pub game: Option<GameFile>,
-    /// HOME Menu icons that start a file that goes.
-    pub icons: usize,
+    /// HOME Menu icons whose files go; none until read.
+    pub icons: Option<usize>,
     /// Where an icon's lost game was; asks about the icon.
     pub expected: Option<String>,
 }
@@ -171,11 +170,11 @@ impl Sheet {
         }
         let folder = |mods: &Mods| Target::Mods { path: mods.path.clone(), bytes: mods.bytes };
         ticks.extend(mods.map(|mods| Tick { target: folder(mods), is_on: false }));
-        Some(Sheet { name: family.name.clone(), icon, ticks, game: None, icons: 0, expected: None })
+        Some(Sheet { name: family.name.clone(), icon, ticks, game: None, icons: Some(0), expected: None })
     }
 
     /// A game file `icons` start; its save starts kept.
-    pub fn of_rom(rom: &Rom, icon: Option<Icon>, icons: usize, undo_room: UndoRoom) -> Sheet {
+    pub fn of_rom(rom: &Rom, icon: Option<Icon>, icons: Option<usize>, undo_room: UndoRoom) -> Sheet {
         let taken = Taken::default();
         let game = GameFile { path: rom.path.clone(), size: rom.size, is_program: false, taken, undo_room };
         let ticks = rom.save.iter().map(|save| Tick { target: Target::Save(save.clone()), is_on: false }).collect();
@@ -186,7 +185,7 @@ impl Sheet {
     pub fn of_program(file: &HomebrewFile, taken: Taken, icon: Option<Icon>, undo_room: UndoRoom) -> Sheet {
         let game = GameFile { path: file.path.clone(), size: file.size, is_program: true, taken, undo_room };
         let name = file.name().to_string();
-        Sheet { name, icon, ticks: Vec::new(), game: Some(game), icons: 0, expected: None }
+        Sheet { name, icon, ticks: Vec::new(), game: Some(game), icons: Some(0), expected: None }
     }
 
     /// The icon `family` alone, its game file gone.
@@ -194,7 +193,7 @@ impl Sheet {
         let path = family.starts()?.path.clone();
         let title = family.base.clone()?;
         let ticks = vec![Tick { target: Target::Part { slot: Slot::Game, title }, is_on: true }];
-        Some(Sheet { name: family.name.clone(), icon, ticks, game: None, icons: 0, expected: Some(path) })
+        Some(Sheet { name: family.name.clone(), icon, ticks, game: None, icons: Some(0), expected: Some(path) })
     }
 
     /// The question that lists each file that goes.
@@ -294,6 +293,13 @@ impl Sheet {
         }
     }
 
+    /// Counts the icons once every title is read; true then.
+    pub fn refresh(&mut self, app: &App) -> bool {
+        let Some(game) = self.game.as_ref().filter(|_| self.icons.is_none()) else { return false };
+        self.icons = nand::icons_now(app, &game.named().into_iter().map(str::to_string).collect::<Vec<_>>());
+        self.icons.is_some()
+    }
+
     pub fn has_ticks(&self) -> bool {
         self.game.is_some() || self.ticks.iter().any(|tick| tick.is_on)
     }
@@ -383,7 +389,11 @@ impl State {
         let icon = self.card_icon(self.current_look());
         let sheet = match self.current_row() {
             Some(Row::Title { family, .. }) => Sheet::new(family, own_id(app), icon, self.mods.kept(family.id, app)),
-            Some(Row::Rom { rom, icons }) => Some(Sheet::of_rom(rom, icon, icons.len(), frame.undo_room())),
+            Some(Row::Rom { rom, .. }) => {
+                let known = (!kinds::is_ds_game(&rom.path)).then_some(0);
+                let icons = nand::icons_now(app, std::slice::from_ref(&rom.path)).or(known);
+                Some(Sheet::of_rom(rom, icon, icons, frame.undo_room()))
+            }
             Some(Row::File { file, .. }) => {
                 let path = file.path.clone();
                 // Asked again, the running reading keeps its turn.
@@ -425,12 +435,13 @@ impl State {
         let job = move || {
             let taken = Taken::read(sd.as_ref(), plat.as_ref(), &state, &file.path, listed_by.as_ref());
             let paths: Vec<String> = taken.listed.iter().map(|file| file.path.clone()).collect();
-            let icons = plat.with_titles_now(|titles| forwarder::starters(titles, &paths).count());
+            let may_start = paths.iter().any(|path| kinds::is_ds_game(path));
+            let icons = if may_start { nand::icons_read(plat.as_ref(), &paths) } else { Some(0) };
             // The app's name stands for all its files.
             let named = listed_by.filter(|_| !taken.listed.is_empty());
             let sheet = Sheet::of_program(&file, taken, icon, undo_room);
             let name = named.map_or(sheet.name, |app| app.name);
-            Ask::Uninstall(Sheet { name, icons: icons.unwrap_or(0), ..sheet })
+            Ask::Uninstall(Sheet { name, icons, ..sheet })
         };
         let is_started = self.sheet_lane.start(app, job);
         if !is_started {

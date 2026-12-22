@@ -59,11 +59,13 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         (&*counted(Label::PromptModsForever, 1), Tone::Warn),
         (&icons_break(1), Tone::Warn),
     ];
+    let unread = [(&*counted(Label::PromptModsUndo, 1), Tone::Muted), (&*text(Label::PromptIconsUnread), Tone::Muted)];
     let some = [(&*text(Label::PromptFolderOne), Tone::Bad), (&*counted(Label::PromptSomeForever, 1), Tone::Warn)];
     let one = text(Label::PromptDeleteTitle);
     let rename = warning(&fill(Label::NandRename, &["nds", "ds"]), 2);
     vec![
         ("browse-ask-delete-icon", asking(game(), delete(&one, GAME, &kept))),
+        ("browse-ask-delete-icon-unread", asking(game(), delete(&one, GAME, &unread))),
         ("browse-ask-delete-lost", asking(game(), delete(&one, GAME, &lost))),
         (
             "browse-ask-delete-some",

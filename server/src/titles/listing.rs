@@ -46,7 +46,7 @@ fn is_card(title: &Title) -> bool {
 }
 
 /// Whether the reader has work on `title`.
-fn is_waiting(title: &Title) -> bool {
+pub(super) fn is_waiting(title: &Title) -> bool {
     title.is_reading() && title.media.is_some_and(|media| media != Media::GameCard)
 }
 
