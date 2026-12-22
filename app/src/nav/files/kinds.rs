@@ -96,7 +96,11 @@ pub fn type_label(entry: &Entry) -> String {
     if entry.is_folder {
         return language::string(Label::TypeFolder);
     }
-    let name = entry.name.as_str();
+    named_file(&entry.name)
+}
+
+/// The type of the file `name`, such as "7z archive".
+pub fn named_file(name: &str) -> String {
     match file_type::of(name).map(|known| known.name) {
         Some(Name::Own(label)) => language::string(label),
         Some(Name::Archive(format)) => language::fill(Label::TypeArchive, &[format]),

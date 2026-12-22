@@ -3,9 +3,12 @@ use std::time::{Duration, Instant};
 
 use server::lock::LockExt;
 use server::state::{Job, Kind, Reach, Subject};
-use ui::model::{Key, Tab, Top, Touch};
+use ui::model::{Bottom, Key, Tab, Top, Touch};
 
-use crate::nav::tests::{files, listed, on, select};
+use crate::nav::files::Page;
+use crate::nav::files::actions::{Action, position};
+use crate::nav::tests::{files, listed, on, prompt, select};
+use crate::tests::Bench;
 use crate::whole::FsExt;
 
 /// Whether a `kind` job's end lists the folder again.
@@ -194,4 +197,85 @@ fn files_details_cancel_instantly_on_navigation_and_prioritize_cursor() {
         assert!(Instant::now() < deadline, "other never arrived");
         std::thread::sleep(Duration::from_millis(5));
     }
+}
+
+/// Three files listed again, Options open on `b.txt`, `gone` deleted.
+fn on_options(name: &str, gone: &str) -> Bench {
+    let mut bench = files(name, &["a.txt", "b.txt", "c.txt"]);
+    select(&mut bench, "b.txt");
+    bench.press(Key::X);
+    list_without(&mut bench, gone);
+    bench
+}
+
+/// Deletes `/{gone}`; the next frame shows the folder without it.
+fn list_without(bench: &mut Bench, gone: &str) {
+    bench.app.sd.remove_file(&format!("/{gone}")).unwrap();
+    bench.nav.files.reload();
+    bench.screens();
+}
+
+#[test]
+fn options_close_with_their_item_and_the_key_that_meets_it_does_nothing() {
+    let mut bench = on_options("listing-options-gone", "b.txt");
+    bench.tap(Touch::Row(position(Action::Delete)));
+    assert!(bench.nav.ask.is_none(), "nothing is asked about its neighbour");
+    assert!(bench.nav.files.page == Page::List);
+    let mut bench = on_options("listing-options-key", "b.txt");
+    bench.press(Key::A);
+    assert!(bench.nav.files.page == Page::List && bench.nav.files.manager.clipboard.is_none());
+}
+
+#[test]
+fn options_stay_on_their_item_while_others_come_and_go() {
+    let mut bench = on_options("listing-options-kept", "a.txt");
+    // A new file draws the cursor, but not under Options.
+    bench.app.sd.write_all("/z.txt", b"data").unwrap();
+    bench.nav.files.select = Some("z.txt".into());
+    bench.nav.files.reload();
+    bench.screens();
+    bench.screens();
+    bench.tap(Touch::Row(position(Action::Delete)));
+    assert_eq!(prompt(&mut bench).name, "b.txt");
+}
+
+#[test]
+fn options_on_marked_items_close_once_one_of_them_is_gone() {
+    let mut bench = files("listing-options-marked", &["a.txt", "b.txt", "c.txt"]);
+    for name in ["a.txt", "b.txt"] {
+        select(&mut bench, name);
+        bench.press(Key::Select);
+    }
+    bench.press(Key::X);
+    list_without(&mut bench, "a.txt");
+    bench.tap(Touch::Row(position(Action::Delete)));
+    assert!(bench.nav.ask.is_none() && bench.nav.files.page == Page::List);
+}
+
+#[test]
+fn properties_close_with_their_item() {
+    let mut bench = on_options("listing-properties-gone", "c.txt");
+    bench.tap(Touch::Row(position(Action::Properties)));
+    assert!(matches!(bench.nav.files.page, Page::Properties { .. }));
+    list_without(&mut bench, "b.txt");
+    bench.screens();
+    assert!(bench.nav.files.page == Page::List);
+}
+
+#[test]
+fn an_open_text_keeps_its_name_and_size_once_its_file_is_gone() {
+    let mut bench = files("listing-text-gone", &["a.txt", "b.txt"]);
+    bench.app.sd.write_all("/c.txt", &[b'c'; 2000]).unwrap();
+    bench.nav.files.reload();
+    bench.screens();
+    select(&mut bench, "b.txt");
+    bench.press(Key::A);
+    let shown = |bench: &mut Bench| match bench.screens().1.body {
+        Bottom::Pager(pager) => (pager.name, pager.detail),
+        _ => panic!("not the text page"),
+    };
+    let before = shown(&mut bench);
+    assert_eq!(before.0, "b.txt");
+    list_without(&mut bench, "b.txt");
+    assert_eq!(shown(&mut bench), before);
 }

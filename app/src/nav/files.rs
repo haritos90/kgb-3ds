@@ -313,10 +313,10 @@ impl State {
     }
 
     pub fn input(&mut self, frame: &Frame, keys: &Keys) -> Effect {
-        self.poll_pending(frame.app);
-        self.follow_card(frame.app);
-        self.keep_in_reach(frame);
-        self.sync(frame.app);
+        // A key meant for a page just closed does nothing.
+        if !self.keeps_page(frame) {
+            return Effect::None;
+        }
         if self.is_watching() {
             return self.watching_input(keys);
         }

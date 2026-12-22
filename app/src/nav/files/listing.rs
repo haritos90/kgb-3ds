@@ -1,5 +1,6 @@
 //! The folder on its way, read off the screen thread.
 
+use std::collections::BTreeSet;
 use std::mem;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -18,7 +19,7 @@ use server::{paths, storage};
 use ui::Label;
 use ui::model::{self, Bottom, Command, Key, Line, Notice, Tone, Top};
 
-use super::{Page, RowCursor, State, kinds, storages, view};
+use super::{Frame, Origin, Page, RowCursor, State, kinds, storages, view};
 use crate::app::App;
 use crate::language;
 use crate::period::RETRY_PAUSE;
@@ -239,6 +240,31 @@ impl State {
         self.slow_opening().map(|_| Bottom::Notice(keys()))
     }
 
+    /// Follows card and folder; false once an item's page closed.
+    pub(super) fn keeps_page(&mut self, frame: &Frame) -> bool {
+        let (page, is_acting) = (self.page, self.acts_from().is_some());
+        self.poll_pending(frame.app);
+        self.follow_card(frame.app);
+        self.keep_in_reach(frame);
+        self.sync(frame.app);
+        !is_acting || self.page == page
+    }
+
+    /// Whose items the open page acts on, if it does.
+    fn acts_from(&self) -> Option<Origin> {
+        match self.page {
+            Page::Actions { from, .. } | Page::Properties { from } => Some(from),
+            Page::Picture | Page::View { from: Origin::Picture, .. } => Some(Origin::Picture),
+            _ => None,
+        }
+    }
+
+    /// The names of those items.
+    fn acted_on(&self) -> Option<BTreeSet<String>> {
+        let targets = self.targets(self.acts_from()?);
+        Some(targets.into_iter().map(|entry| entry.name.clone()).collect())
+    }
+
     /// Takes a finished listing and starts the one due.
     pub(super) fn sync(&mut self, app: &App) {
         self.end_watching(app);
@@ -330,7 +356,10 @@ impl State {
         self.details.apply(&mut entries);
         self.layout.order.apply(&mut entries);
         let is_relisted = is_shown && !listing.opens;
-        let name = self.select.take().or_else(|| is_relisted.then(|| self.cursor_name()).flatten());
+        let acted_on = self.acted_on().filter(|_| is_relisted);
+        // The cursor stays on what an open page acts on.
+        let selected = self.select.take().filter(|_| acted_on.is_none());
+        let name = selected.or_else(|| is_relisted.then(|| self.cursor_name()).flatten());
         if !is_relisted {
             self.file = RowCursor::default();
             self.manager.marked.clear();
@@ -348,6 +377,9 @@ impl State {
         self.find_pictures();
         self.is_listed = true;
         self.follow(name);
+        if acted_on.is_some() && acted_on != self.acted_on() {
+            self.page = Page::List;
+        }
         self.note_room(app);
     }
 }

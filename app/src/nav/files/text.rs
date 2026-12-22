@@ -12,7 +12,7 @@ use ui::screens::{
 use super::looks::Item;
 use super::prompts::Blocked;
 use super::reading::Reading;
-use super::{Ask, Effect, Frame, Keys, Page, State};
+use super::{Ask, Effect, Frame, Keys, Page, State, kinds};
 use crate::app::App;
 use crate::language;
 use crate::nav::reader::{self, Outcome};
@@ -143,12 +143,12 @@ impl State {
             return Bottom::Reader(below);
         }
         let reading = &self.reading;
-        let entry = self.entries.get(self.file.cursor());
+        let item = reading.items().next();
         let total = rows(reading).len();
         let offset = reading.scrolled(TEXT_WINDOW, total);
         let first = TEXT_WINDOW.first(offset);
-        let size = entry.map_or_default(|entry| language::size(entry.size));
-        let kind = entry.map_or_default(super::kinds::type_label);
+        let size = item.map_or_default(|item| language::size(item.size));
+        let kind = item.map_or_default(|item| kinds::named_file(item.name()));
         let mut detail = language::fill(Label::FilesSummary, &[&kind, &size]);
         if reading.shown().is_some_and(|shown| shown.text.is_cut) {
             let part = language::fill(Label::TextFirst, &[&language::size(TEXT_CAP_BYTES)]);
@@ -156,7 +156,7 @@ impl State {
         }
         Bottom::Pager(Pager {
             head: language::string(Label::HeadText),
-            name: entry.map_or_default(|entry| entry.name.clone()),
+            name: item.map_or_default(|item| item.name().to_string()),
             detail,
             icon: None,
             kind: FileKind::Text,

@@ -3,7 +3,7 @@
 use std::io;
 
 use server::dump::{self, Dump, Exception, Processor};
-use server::platform::Fs;
+use server::platform::{Entry, Fs};
 use server::state::Note;
 use ui::Label;
 use ui::model::{Bottom, DumpPage, DumpRow, FileKind, List, Pager, Top, Word};
@@ -126,18 +126,21 @@ impl State {
     }
 
     pub(super) fn dump_bottom(&self, frame: &Frame) -> Bottom {
-        let entry = self.entries.get(self.file.cursor());
+        let item = self.dumping.items().next();
+        // The row tells the date while it is the dump's.
+        let is_shown = |entry: &&Entry| item.is_some_and(|item| item.name() == entry.name);
+        let entry = self.entries.get(self.file.cursor()).filter(is_shown);
         let total = dump_rows(&self.dumping).len();
         let offset = self.dumping.scrolled(PROPERTY_WINDOW, total);
         let first = PROPERTY_WINDOW.first(offset);
-        let size = entry.map_or_default(|entry| language::size(entry.size));
+        let size = item.map_or_default(|item| language::size(item.size));
         let detail = match entry.and_then(|entry| self.mtime_of(entry)) {
             Some(at) => language::fill(Label::FilesSummary, &[&size, &stamp(frame, at, Label::TimeMoment)]),
             None => size,
         };
         Bottom::Pager(Pager {
             head: language::string(Label::HeadCrashDump),
-            name: entry.map_or_default(|entry| entry.name.clone()),
+            name: item.map_or_default(|item| item.name().to_string()),
             detail,
             icon: None,
             kind: FileKind::Other,
