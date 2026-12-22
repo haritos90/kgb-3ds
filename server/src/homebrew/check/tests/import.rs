@@ -17,6 +17,17 @@ fn waiting(root: &Path) -> bool {
     names.iter().any(|name| root.join("3ds/kgb/import").join(name).exists())
 }
 
+/// The files in the import folder, by name.
+fn placed(root: &Path) -> Vec<String> {
+    let entries = std::fs::read_dir(root.join("3ds/kgb/import")).unwrap();
+    let mut names: Vec<String> = entries.map(|entry| entry.unwrap().file_name().into_string().unwrap()).collect();
+    names.sort_unstable();
+    names
+}
+
+/// What a refused table leaves in the import folder.
+const REFUSED: [&str; 3] = ["homebrew.sha256.refused", "homebrew.sha256.sig.refused", "homebrew.tsv.refused"];
+
 #[test]
 fn an_import_leaves_other_files_in_its_folder() {
     let (root, fs) = card("import-beside");
@@ -59,7 +70,47 @@ fn a_table_swapped_while_it_is_checked_is_never_kept() {
 }
 
 #[test]
-fn a_broken_table_on_the_card_is_ignored() {
+fn a_table_the_card_fails_to_keep_waits_for_the_next_check() {
+    let (root, fs) = card("import-again");
+    let site = Site::publishing(&[paddle()]);
+    let news_part = root.join("3ds/kgb/homebrew-news.tsv.part");
+    std::fs::create_dir_all(&news_part).unwrap();
+    place(&root, &site.hash, &site.table);
+    let (failed, warned) = offline(&fs, 10, &stand_in_key());
+    assert!(matches!(failed, Err(Failure::NotSaved(_))) && warned.is_empty());
+    assert_eq!(placed(&root), ["homebrew.sha256", "homebrew.sha256.sig", "homebrew.tsv"]);
+    std::fs::remove_dir(news_part).unwrap();
+    // A signature the card fails to read is not wrong.
+    let signature = root.join("3ds/kgb/import/homebrew.sha256.sig");
+    std::fs::remove_file(&signature).unwrap();
+    std::fs::create_dir(&signature).unwrap();
+    let (failed, warned) = offline(&fs, 10, &stand_in_key());
+    assert_eq!((failed, warned.len(), has_import(&fs)), (Err(Failure::NoWifi), 1, true));
+    std::fs::remove_dir(&signature).unwrap();
+    std::fs::write(&signature, stand_in_signature(&site.hash)).unwrap();
+    assert_eq!(offline(&fs, 10, &stand_in_key()), (Ok(Outcome::Imported(1)), Vec::new()));
+}
+
+#[test]
+fn a_refused_tables_line_names_its_folder_and_file() {
+    let (root, fs) = card("import-named");
+    let site = Site::publishing(&[paddle()]);
+    let mut lines = Vec::new();
+    for hash in [hash_of(b"another"), b"junk\n".to_vec()] {
+        place(&root, &hash, &site.table);
+        let no_network = &mut |_: &str, _: &mut Take<'_>| Err(FetchError::NoNetwork.into());
+        let warn = &mut |note: Note| lines.push(note.text(lang::Language::DEFAULT.locale()));
+        check(&fs, 10, &stand_in_key(), no_network, warn).unwrap_err();
+    }
+    let expected = [
+        "Check homebrew: table hash mismatch (/3ds/kgb/import/homebrew.tsv.refused)",
+        "Check homebrew: published file unreadable (Hash, /3ds/kgb/import/homebrew.tsv.refused)",
+    ];
+    assert_eq!(lines, expected);
+}
+
+#[test]
+fn a_broken_table_on_the_card_is_set_aside_and_told_once() {
     let (root, fs) = card("import-broken");
     let good = Site::publishing(&[paddle()]);
     let mut wrong = good.table.clone();
@@ -75,8 +126,12 @@ fn a_broken_table_on_the_card_is_ignored() {
     for (hash, table, why) in broken {
         place(&root, hash, table);
         assert_eq!(offline(&fs, 10, &stand_in_key()), (Err(Failure::NoWifi), vec![why]));
-        assert!(waiting(&root));
+        assert_eq!(placed(&root), REFUSED);
+        assert_eq!(std::fs::read(root.join("3ds/kgb/import/homebrew.tsv.refused")).unwrap(), table);
+        assert_eq!(offline(&fs, 10, &stand_in_key()), (Err(Failure::NoWifi), Vec::new()));
+        assert!(!root.join("3ds/kgb/homebrew.tsv.part").exists());
     }
+    place(&root, &good.hash, &good.table);
     std::fs::remove_file(root.join("3ds/kgb/import/homebrew.sha256")).unwrap();
     assert!(!has_import(&fs));
     let mut site = Site::publishing(&[paddle()]);
@@ -105,11 +160,14 @@ fn a_table_on_the_card_needs_the_keys_signature() {
         place(&root, &site.hash, &site.table);
         change();
         assert_eq!(offline(&fs, 10, &key), (Err(Failure::NoWifi), vec![why]));
-        assert!(has_import(&fs) && !root.join("3ds/kgb/homebrew.tsv").exists());
+        assert!(!has_import(&fs) && !root.join("3ds/kgb/homebrew.tsv").exists());
+        let has_signature = why != Row::PublishedUnsigned;
+        assert_eq!(placed(&root).iter().any(|name| name == REFUSED[1]), has_signature, "one set is kept");
     }
     let mut online = Site::publishing(&[paddle()]);
+    place(&root, &site.hash, &site.table);
     std::fs::remove_file(&signature).unwrap();
     assert_eq!(online.check(&fs, 20), Ok(Outcome::Updated(1)));
     assert_eq!(online.warned, [Row::PublishedUnsigned]);
-    assert!(waiting(&root));
+    assert!(!waiting(&root));
 }

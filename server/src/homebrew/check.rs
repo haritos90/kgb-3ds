@@ -222,8 +222,8 @@ impl Keeper for Apps<'_> {
         Ok(listed(self.fs, RELEASES_FILE)?.releases.len())
     }
 
-    fn refuse(&mut self, why: &Failure) {
-        (self.warn)(failure_note(why));
+    fn refuse(&mut self, why: Fault) {
+        (self.warn)(Note::homebrew_check_failed(why));
     }
 }
 

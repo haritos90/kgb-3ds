@@ -9,7 +9,7 @@ use super::is_sha256_hex;
 use super::update::{Get, digest_of, not_saved};
 use crate::bytes::hex;
 use crate::card::{self, app_path, dirs, read_capped};
-use crate::failure;
+use crate::failure::{self, Fault};
 use crate::platform::Fs;
 use crate::pump::Buffer;
 use crate::signature::{Key, SIGNATURE_BYTES, signature_path};
@@ -18,6 +18,8 @@ use crate::signature::{Key, SIGNATURE_BYTES, signature_path};
 pub const IMPORT_DIR: &str = app_path!("/import");
 /// Most bytes of a published hash file.
 pub(super) const MAX_HASH_BYTES: usize = 128;
+/// Ends the names of a refused table's files.
+const REFUSED_SUFFIX: &str = ".refused";
 /// Most bytes of the file with a check's time.
 const MAX_CHECKED_BYTES: u64 = 64;
 
@@ -58,8 +60,8 @@ pub trait Keeper {
     fn keep(&mut self, table: &Verified) -> Result<usize, Failure>;
     /// What the kept table counts.
     fn count(&mut self) -> Result<usize, Failure>;
-    /// Hears why a table placed on the card was refused.
-    fn refuse(&mut self, why: &Failure);
+    /// Hears why a table on the card was not taken.
+    fn refuse(&mut self, why: Fault);
 }
 
 fn mismatch() -> Failure {
@@ -80,6 +82,23 @@ fn hash_in(bytes: &[u8]) -> Result<String, Failure> {
 /// Whether `hash` spells `digest`.
 fn spells(hash: &str, digest: &[u8]) -> bool {
     hex(digest).eq_ignore_ascii_case(hash)
+}
+
+/// Whether the files are at fault, not the card.
+fn is_lasting(why: &Failure) -> bool {
+    use failure::Failure::{HashMismatch, PublishedUnreadable, TooLarge};
+    match why {
+        Failure::Unsigned | Failure::BadSignature => true,
+        Failure::Unreadable(fault) => matches!(fault.failure, HashMismatch | PublishedUnreadable | TooLarge),
+        _ => false,
+    }
+}
+
+/// `why`, naming the file at `path` too.
+fn located(why: &Failure, path: &str) -> Fault {
+    let Fault { failure, detail } = why.fault();
+    let detail = Some(detail.map_or_else(|| path.to_string(), |detail| format!("{detail}, {path}")));
+    Fault { failure, detail }
 }
 
 fn import_path(name: &str) -> String {
@@ -130,15 +149,14 @@ impl Table {
                     self.remove_import(fs);
                     return Ok(Outcome::Imported(count));
                 }
-                Err(failed) => {
-                    // The network may have placed another there since.
-                    fs.rename(&self.part(), &import_path(self.name)).ok();
-                    let is_refused =
-                        matches!(failed, Failure::Unsigned | Failure::BadSignature | Failure::Unreadable(_));
-                    if !is_refused {
-                        return Err(failed);
+                Err(why) => {
+                    let path = if is_lasting(&why) { self.set_aside(fs) } else { self.give_back(fs) };
+                    match why {
+                        Failure::Unsigned | Failure::BadSignature | Failure::Unreadable(_) => {
+                            keeper.refuse(located(&why, &path));
+                        }
+                        _ => return Err(why),
                     }
-                    keeper.refuse(&failed);
                 }
             }
         }
@@ -218,7 +236,8 @@ impl Table {
         let file = read(self.hash_name, MAX_HASH_BYTES).map_err(unreadable)?;
         let signature = match read(&signature_path(self.hash_name), SIGNATURE_BYTES) {
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Err(Failure::Unsigned),
-            signature => signature.map_err(|_| Failure::BadSignature)?,
+            Err(error) if error.kind() == io::ErrorKind::FileTooLarge => return Err(Failure::BadSignature),
+            signature => signature.map_err(unreadable)?,
         };
         if !key.has_signed(&file, &signature) {
             return Err(Failure::BadSignature);
@@ -229,6 +248,27 @@ impl Table {
         let digest = digest_of(fs, &path).map_err(unreadable)?;
         let table = Verified { path, hash: Signed { file, signature } };
         table.check(&digest).map(|()| table)
+    }
+
+    /// Lets the next check try the table again; its path.
+    fn give_back(&self, fs: &dyn Fs) -> String {
+        let path = import_path(self.name);
+        // The network may have placed another since.
+        fs.rename(&self.part(), &path).ok();
+        path
+    }
+
+    /// Hides the files from the next check; the table's path.
+    fn set_aside(&self, fs: &dyn Fs) -> String {
+        let refused = |name: &str| import_path(name) + REFUSED_SUFFIX;
+        let beside = [self.hash_name.to_string(), signature_path(self.hash_name)];
+        let beside = beside.map(|name| (import_path(&name), refused(&name)));
+        let table = refused(self.name);
+        for (from, to) in beside.into_iter().chain([(self.part(), table.clone())]) {
+            card::discard(fs, &to);
+            fs.rename(&from, &to).ok();
+        }
+        table
     }
 
     /// Takes the table's other files, and the folder once empty.

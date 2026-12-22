@@ -138,8 +138,8 @@ impl Keeper for Games<'_> {
         }
     }
 
-    fn refuse(&mut self, why: &Failure) {
-        (self.warn)(failure_note(why));
+    fn refuse(&mut self, why: Fault) {
+        (self.warn)(Note::games_check_failed(why));
     }
 }
 

@@ -77,7 +77,7 @@ fn a_table_swapped_while_it_is_checked_is_never_kept() {
 }
 
 #[test]
-fn a_refused_table_stays_where_it_was_placed() {
+fn a_refused_table_is_set_aside_and_told_once() {
     let (fs, root) = card("check-import-bad");
     let table = fixture::table();
     let hash = hash_file(table.as_bytes());
@@ -92,14 +92,17 @@ fn a_refused_table_stays_where_it_was_placed() {
         place_table(&root, GAMES, table.as_bytes());
         change();
         assert_eq!(offline(&fs), (Err(Failure::NoWifi), 1));
-        assert!(has_import(&fs) && kept(&root) == [const { None }; 5] && !has_part(&root));
+        assert!(!has_import(&fs) && kept(&root) == [const { None }; 5] && !has_part(&root));
+        assert!(on_card(&root, IMPORT_DIR).join("games.tsv.refused").exists());
+        assert_eq!(offline(&fs), (Err(Failure::NoWifi), 0));
     }
+    place_table(&root, GAMES, &table.as_bytes()[1..]);
     place(&root, "games.sha256", &hash);
     let mut site = Site::publishing(&grown());
     let mut get = |address: &str, take: &mut Take<'_>| site.get(address, take, &job().transfer);
     let found = check(&fs, 60, &stand_in_key(), &mut get, &job().transfer, &mut |_| {});
     assert_eq!(found, Ok(Outcome::Updated(fixture::ROWS + 1)));
-    assert!(has_import(&fs));
+    assert!(!has_import(&fs));
 }
 
 #[test]
