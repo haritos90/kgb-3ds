@@ -26,7 +26,7 @@ pub mod words;
 use std::io;
 use std::sync::{Arc, Mutex};
 
-use crate::failure::{Fault, Result};
+use crate::failure::{Failure, Fault, Result};
 use crate::install::Installer;
 use crate::lock::LockExt;
 use crate::platform::Fs;
@@ -53,8 +53,14 @@ impl Store {
         Store { installer, fs, state, notes: Arc::default(), runs: Mutex::default() }
     }
 
-    /// Queues `order` behind other installs; what comes back follows it.
-    pub fn install(&self, mut order: Order) -> Result<Arc<Follow>> {
+    /// Queues a signed `order`; what comes back follows it.
+    pub fn install(&self, order: Order) -> Result<Arc<Follow>> {
+        // `Sources::install` knows which stores are still listed.
+        if order.origin.is_signed() { self.queue(order) } else { Err(Failure::FileChanged.into()) }
+    }
+
+    /// Queues `order`, whose store the caller has checked.
+    fn queue(&self, mut order: Order) -> Result<Arc<Follow>> {
         order.plan.check(&order.origin)?;
         for text in [&mut order.app, &mut order.script, &mut order.version, &mut order.released] {
             *text = words::named(text);

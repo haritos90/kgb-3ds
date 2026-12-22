@@ -180,7 +180,7 @@ impl Sources {
         if !is_listed() {
             return Err(changed());
         }
-        let follow = store.install(order)?;
+        let follow = store.queue(order)?;
         if is_listed() {
             return Ok(follow);
         }

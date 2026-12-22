@@ -185,7 +185,7 @@ impl Rig {
     }
 
     pub fn start(&self, order: Order) -> Arc<Follow> {
-        self.store.install(order).unwrap()
+        self.store.queue(order).unwrap()
     }
 
     /// Waits until `follow` ends and its row is recorded.

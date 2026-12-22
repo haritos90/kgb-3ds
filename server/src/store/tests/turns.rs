@@ -38,6 +38,15 @@ fn several_apps_queue_and_run_in_order() {
 }
 
 #[test]
+fn an_added_stores_order_comes_only_through_the_list_of_stores() {
+    let rig = rig("order-origin");
+    let added = Order { origin: Origin::Added("1".into()), ..order("One", "a", &[FIRST]) };
+    assert_eq!(rig.store.install(added).err(), Some(Failure::FileChanged.into()));
+    assert!(rig.store.runs().is_empty());
+    rig.end(&rig.store.install(order("One", "a", &[FIRST])).unwrap()).unwrap();
+}
+
+#[test]
 fn a_run_cancelled_while_it_waits_does_nothing() {
     let rig = rig("cancel-queued");
     let hold = rig.installer.hold().unwrap();
