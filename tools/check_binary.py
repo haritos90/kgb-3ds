@@ -41,6 +41,15 @@ FORBIDDEN_SYMBOLS = {
     "romfsInit",
 }
 
+# libctru calls EXIT_CALLER, which calls EXIT_FN: weak in libctru, the app's own here.
+EXIT_CALLER = "__ctru_exit"
+EXIT_FN = "__libctru_exit"
+END_PROCESS_FN = "svcExitProcess"
+# Freeing the heap unmaps the stacks of threads still running.
+MEMORY_FN = "svcControlMemory"
+MEMORY_SVC = 0x01
+MEMORY_CALLERS = {"__system_allocateHeaps"}
+
 ASCII_RUN_RE = re.compile(rb"[\x20-\x7e]{6,}")
 HOME_PATH_RE = re.compile(r"(?:/Users/|/home/|C:\\Users\\)[A-Za-z0-9_.-]+")
 # Upstream devkitARM archives embed a Linux build path.
@@ -107,6 +116,37 @@ def extract_linked_services(elf, funcs, addr_to_name):
                     candidates.add(normalize_service(text))
         callers[name] = candidates
     return callers
+
+
+def _callers_of(target, funcs, addr_to_name):
+    """Names of the functions that call `target`, branch to it or hold its address."""
+    addrs = {addr for addr, name in addr_to_name.items() if name == target}
+    callers = set()
+    for addr, fn in funcs.items():
+        name = addr_to_name.get(addr, fn.raw_name)
+        if name != target and (fn.direct_calls | fn.tail_branches | set(fn.words.values())) & addrs:
+            callers.add(name)
+    return callers
+
+
+def check_exit(funcs, addr_to_name, all_by_name):
+    """Checks that the app's own exit is linked and that nothing can unmap the heap."""
+    errors = []
+    kinds = [kind for _addr, kind in all_by_name.get(EXIT_FN, [])]
+    if kinds != ["T"]:
+        errors.append(f"{EXIT_FN} must be the app's own (one 'T' symbol), found {kinds}")
+    if EXIT_CALLER not in _callers_of(EXIT_FN, funcs, addr_to_name):
+        errors.append(f"{EXIT_CALLER} does not end in {EXIT_FN}")
+    if EXIT_FN not in _callers_of(END_PROCESS_FN, funcs, addr_to_name):
+        errors.append(f"{EXIT_FN} does not call {END_PROCESS_FN}")
+    callers = _callers_of(MEMORY_FN, funcs, addr_to_name)
+    if callers != MEMORY_CALLERS:
+        errors.append(f"{MEMORY_FN} is used by {sorted(callers)}, expected {sorted(MEMORY_CALLERS)}")
+    for addr, fn in funcs.items():
+        name = addr_to_name.get(addr, fn.raw_name)
+        if MEMORY_SVC in fn.svcs and name != MEMORY_FN:
+            errors.append(f"SVC {MEMORY_SVC:#x} in {name}, outside {MEMORY_FN}")
+    return errors
 
 
 def load_root_ca_emails(root=ROOT):
@@ -252,6 +292,9 @@ def check_elf_and_rsf(elf, funcs, addr_to_name, all_by_name, rsf, cia=None):
         errors.append(f"... plus {len(v7_hits) - 10} more ARMv7-only instructions")
     for sym in sorted(FORBIDDEN_SYMBOLS & set(all_by_name)):
         errors.append(f"forbidden symbol linked into ELF: {sym}")
+
+    # 6. The process ends with its memory mapped.
+    errors.extend(check_exit(funcs, addr_to_name, all_by_name))
 
     return errors
 

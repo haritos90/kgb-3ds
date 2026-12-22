@@ -158,6 +158,25 @@ def base_rsf(services=("ndm:u", "ptm:play", "APT:U"), svcs=None, stack_size=0x40
     )
 
 
+# The heap is mapped at the start; the app's exit leaves it mapped.
+EXIT_DISASM = """
+00100200 <__system_allocateHeaps>:
+  100200: ebffff9a bl 100070 <svcControlMemory>
+00100210 <svcExitProcess>:
+  100210: ef000003 svc 0x00000003
+00100220 <__libctru_exit>:
+  100220: ebfffffa bl 100210 <svcExitProcess>
+00100230 <__ctru_exit>:
+  100230: eafffffa b 100220 <__libctru_exit>
+"""
+EXIT_NAMES = {
+    0x100200: "__system_allocateHeaps",
+    0x100210: "svcExitProcess",
+    0x100220: "__libctru_exit",
+    0x100230: "__ctru_exit",
+}
+
+
 class ServiceSvcAndRamChecks(unittest.TestCase):
     def _make_rodata(self):
         # 0x200000: __stacksize__ (4), 0x200004: __ctru_linear_heap_size (4)
@@ -192,7 +211,7 @@ class ServiceSvcAndRamChecks(unittest.TestCase):
   100070: ef000001 svc 0x00000001
 00100080 <kgb_control_service>:
   100080: ef0000b0 svc 0x000000b0
-"""
+""" + EXIT_DISASM
 
     def _base_symbols(self):
         names = {
@@ -202,10 +221,11 @@ class ServiceSvcAndRamChecks(unittest.TestCase):
             0x100050: "aptSendCommand",
             0x100070: "svcControlMemory",
             0x100080: "kgb_control_service",
-        }
+        } | EXIT_NAMES
         all_syms = {
             "__stacksize__": [(0x200000, "R")],
             "__ctru_linear_heap_size": [(0x200004, "R")],
+            "__libctru_exit": [(0x100220, "T")],
         }
         return names, all_syms
 
@@ -304,10 +324,45 @@ class ServiceSvcAndRamChecks(unittest.TestCase):
   100070: ef000001     \tsvc\t#0x1
 00100080 <kgb_control_service>:
   100080: ef0000b0     \tsvc\t#0xb0
-"""
+""" + EXIT_DISASM
         funcs = elf_read.parse_disasm(disasm)
         names, all_syms = self._base_symbols()
         self.assertEqual(check_binary.check_elf_and_rsf(elf, funcs, names, all_syms, base_rsf()), [])
+
+
+class ExitChecks(unittest.TestCase):
+    MEMORY = "\n00100070 <svcControlMemory>:\n  100070: ef000001 svc 0x00000001\n"
+
+    def _errors(self, disasm, kinds=("T",), renamed=None):
+        names = {0x100070: "svcControlMemory"} | EXIT_NAMES | (renamed or {})
+        symbols = {"__libctru_exit": [(0x100220, kind) for kind in kinds]}
+        return "\n".join(check_binary.check_exit(elf_read.parse_disasm(disasm), names, symbols))
+
+    def test_passes_the_apps_own_exit(self):
+        self.assertEqual(self._errors(self.MEMORY + EXIT_DISASM), "")
+
+    def test_catches_libctrus_weak_exit_that_unmaps_the_heap(self):
+        call = "  100220: ebfffffa bl 100210"
+        libctrus = EXIT_DISASM.replace(call, "  10021c: ebffff93 bl 100070 <svcControlMemory>\n" + call)
+        self.assertNotEqual(libctrus, EXIT_DISASM)
+        errors = self._errors(self.MEMORY + libctrus, kinds=("W",))
+        self.assertIn("must be the app's own", errors)
+        self.assertIn("svcControlMemory is used by ['__libctru_exit', '__system_allocateHeaps']", errors)
+
+    def test_catches_the_heap_unmapped_by_anything_else(self):
+        called = "\n00100240 <closing>:\n  100240: ebffff8a bl 100070 <svcControlMemory>\n"
+        self.assertIn("used by ['__system_allocateHeaps', 'closing']", self._errors(self.MEMORY + EXIT_DISASM + called))
+        held = "\n00100240 <closing>:\n  100240: 00100070 .word 0x00100070\n"
+        self.assertIn("used by ['__system_allocateHeaps', 'closing']", self._errors(self.MEMORY + EXIT_DISASM + held))
+        raw = "\n00100240 <closing>:\n  100240: ef000001 svc 0x00000001\n"
+        self.assertIn("SVC 0x1 in closing", self._errors(self.MEMORY + EXIT_DISASM + raw))
+
+    def test_fails_when_a_function_it_looks_for_is_gone(self):
+        full = self.MEMORY + EXIT_DISASM
+        self.assertIn("found []", self._errors(full, kinds=()))
+        self.assertIn("__ctru_exit does not end in", self._errors(full, renamed={0x100230: "other"}))
+        self.assertIn("does not call svcExitProcess", self._errors(full, renamed={0x100210: "other"}))
+        self.assertIn("svcControlMemory is used by []", self._errors(full, renamed={0x100070: "other"}))
 
 
 class PrivacyScanChecks(unittest.TestCase):
