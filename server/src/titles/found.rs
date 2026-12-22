@@ -90,10 +90,28 @@ impl Placed {
     }
 }
 
+/// The table `rows` got their news from, or another.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Table {
+    Own,
+    Other,
+}
+
 /// The apps of `releases` that `rows` or the card show.
 pub fn found(placed: &Placed, rows: &[Row], releases: &[Release]) -> Vec<Installed> {
+    each(placed, rows, releases, Table::Own)
+}
+
+/// As `found`, for releases the rows were not made with.
+pub fn found_of_another(placed: &Placed, rows: &[Row], releases: &[Release]) -> Vec<Installed> {
+    each(placed, rows, releases, Table::Other)
+}
+
+fn each(placed: &Placed, rows: &[Row], releases: &[Release], table: Table) -> Vec<Installed> {
     let each = releases.iter().enumerate().filter_map(|(at, release)| {
-        let mut proofs: Vec<Shown> = rows.iter().filter_map(|row| from_row(row, at, release)).collect();
+        // A row's news counts places in its own table.
+        let own = (table == Table::Own).then_some(at);
+        let mut proofs: Vec<Shown> = rows.iter().filter_map(|row| from_row(row, own, release)).collect();
         for placement in placed.0.iter().filter(|placement| placement.release == at) {
             if !is_shown(&placement.path, &proofs) {
                 proofs.push(Shown::dated(Proof::Path(placement.path.clone()), release, placement.written));
@@ -104,9 +122,9 @@ pub fn found(placed: &Placed, rows: &[Row], releases: &[Release]) -> Vec<Install
     each.collect()
 }
 
-/// What `row` proves of `release`, the table's row `at`.
-fn from_row(row: &Row, at: usize, release: &Release) -> Option<Shown> {
-    let is_its = |news: &News| news.release == Some(at);
+/// What `row` proves of `release`, `own` in the rows' table.
+fn from_row(row: &Row, own: Option<usize>, release: &Release) -> Option<Shown> {
+    let is_its = |news: &News| own.is_some() && news.release == own;
     match row {
         // Two apps may share an ID, or a file's name.
         Row::Title { family, .. } => {
