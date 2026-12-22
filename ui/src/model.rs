@@ -32,7 +32,7 @@ pub use card::{
 };
 pub use clocks::{ClockPage, Readings, Sheet, SheetButton, SheetField, Step};
 pub use controls::Binding;
-pub use diag::{Axes, Facts, Graph, Monitor, Motion, Pad, Table, TableRow, Trace};
+pub use diag::{Axes, Facts, Gauge, Graph, Monitor, Motion, Pad, Panel, Table, TableRow, Trace};
 pub use editor::{
     Back, Band, Capital, Caret, CaretMove, ENGLISH, EditorPage, EditorRow, HeldLetter, KeyAction, KeyDef, KeyPage,
     KeyRow, Keyboard, LETTERS, Letters, ROW_KEYS, Shift, Spot, VimBoard, VimMode, VimNote, VimPage,
@@ -257,50 +257,6 @@ impl Top {
             Top::Titles(list) => list.focus = focus,
             _ => {}
         }
-    }
-}
-
-/// Readings under one heading.
-#[derive(Clone, PartialEq, Debug)]
-pub struct Panel {
-    pub title: String,
-    /// Shown at the heading's right end; empty for none.
-    pub note: String,
-    pub rows: Vec<Gauge>,
-}
-
-impl Panel {
-    pub fn new(title: &str, rows: Vec<Gauge>) -> Panel {
-        Panel { title: title.into(), note: String::new(), rows }
-    }
-
-    pub fn with_note(self, note: impl Into<String>) -> Panel {
-        Panel { note: note.into(), ..self }
-    }
-}
-
-/// One reading; `level` draws a bar, `history` a line.
-#[derive(Clone, PartialEq, Debug)]
-pub struct Gauge {
-    pub label: String,
-    pub value: String,
-    /// Percent.
-    pub level: Option<u8>,
-    /// Fixed 0..100 percent history, oldest first.
-    pub history: Option<Vec<u8>>,
-}
-
-impl Gauge {
-    pub fn new(label: &str, value: impl Into<String>) -> Gauge {
-        Gauge { label: label.into(), value: value.into(), level: None, history: None }
-    }
-
-    pub fn with_level(self, percent: u8) -> Gauge {
-        Gauge { level: Some(percent.min(100)), ..self }
-    }
-
-    pub fn with_history(self, points: Vec<u8>) -> Gauge {
-        Gauge { history: Some(points), ..self }
     }
 }
 
