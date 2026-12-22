@@ -276,6 +276,14 @@ impl State {
         effect
     }
 
+    /// Reads again a kept table that shows no app.
+    fn read_unshown(&self, app: &App) {
+        let is_unshown = self.section == StoreSection::Homebrew && self.homebrew.has_table() != Some(true);
+        if is_unshown && app.homebrew.last_checked(Check::List).is_some() {
+            app.state.ask_card_read();
+        }
+    }
+
     fn act_on(&mut self, app: &App, act: Act) -> Effect {
         match act {
             Act::Run => return self.run_sheet(app),
@@ -301,6 +309,7 @@ impl State {
                 if let Some(checks) = Checks::of(|check| check == wanted) {
                     app.check_by_hand(checks);
                 }
+                self.read_unshown(app);
             }
         }
         Effect::None

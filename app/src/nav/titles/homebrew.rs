@@ -49,7 +49,10 @@ pub fn is_running(app: &App, file: &HomebrewFile) -> bool {
 /// Reads the card as `job`; none when it was cancelled.
 fn read(plat: &dyn Platform, sd: &dyn Fs, language: usize, known: &Cached, job: &Transfer) -> Option<Cached> {
     let files = homebrew::scan(sd, language, &known.files, job);
-    let table = KeptTable::read(sd, &known.table, time::now(), job);
+    // A table that read as empty is read again.
+    let unread = KeptTable::default();
+    let known_table = if known.table.releases.releases.is_empty() { &unread } else { &known.table };
+    let table = KeptTable::read(sd, known_table, time::now(), job);
     let noted = Arc::new(NotedApps::read(sd, &table.releases.releases));
     let firms = firm::scan(sd, plat.luma(), &known.firms, job);
     let sourced = sources::scan(sd, &known.sourced, job);
@@ -89,6 +92,8 @@ pub struct Homebrew {
     fresh: Option<Reading>,
     /// Readings taken, so the list is built again after each.
     readings: u32,
+    /// The start scan is over, read or cancelled.
+    has_ended: bool,
     /// Moves whenever game patching saves a newer value.
     patching_stamp: u32,
     /// The card may have changed since the last reading.
@@ -119,6 +124,15 @@ impl Homebrew {
         self.readings
     }
 
+    pub fn has_ended(&self) -> bool {
+        self.has_ended
+    }
+
+    /// Reads again what a cancelled start scan left unread.
+    pub fn read_unread(&mut self) {
+        self.is_stale |= self.has_ended && self.readings == 0;
+    }
+
     /// Reads the files and the list again.
     pub fn reload(&mut self) {
         self.is_stale = true;
@@ -131,14 +145,15 @@ impl Homebrew {
 
     /// Takes a finished reading; starts one, reusing `known` reads.
     pub fn prepare(&mut self, app: &App, known: impl FnOnce() -> Cached) {
-        // A cancelled reading keeps the old list, yet counts.
         if let Some(reading) = self.lane.take() {
-            if let Some(found) = reading {
-                self.fresh = Some(found);
+            self.has_ended = true;
+            // A cancelled reading keeps the old list and starts none.
+            if reading.is_some() {
+                self.fresh = reading;
+                self.readings = self.readings.wrapping_add(1);
             }
-            self.readings = self.readings.wrapping_add(1);
         }
-        let is_wanted = self.readings == 0 || self.is_stale || self.is_asked(app);
+        let is_wanted = !self.has_ended || self.is_stale || self.is_asked(app);
         let is_paused = self.pause.is_some_and(|until| Instant::now() < until);
         if !is_wanted || is_paused || !self.lane.is_free() {
             return;

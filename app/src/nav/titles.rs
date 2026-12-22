@@ -405,9 +405,14 @@ impl State {
         }
     }
 
-    /// Whether the start scan has been read.
+    /// Whether the start scan is over, read or cancelled.
     pub fn has_read(&self) -> bool {
-        self.homebrew.readings() > 0
+        self.homebrew.has_ended()
+    }
+
+    /// A visit reads what a cancelled start scan left unread.
+    pub fn visit(&mut self) {
+        self.homebrew.read_unread();
     }
 
     /// Outdated homebrew count once the start scan finishes.

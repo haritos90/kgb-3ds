@@ -239,6 +239,7 @@ impl Nav {
         match tab {
             Tab::Activity => self.activity.enter(),
             Tab::Files => self.files.enter(),
+            Tab::Titles | Tab::Store => self.titles.visit(),
             Tab::System => {
                 self.system.refresh_pending();
                 if self.system.needs_meter() {
