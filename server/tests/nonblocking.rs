@@ -183,6 +183,17 @@ const PLATFORM_PATTERNS: &[&str] = &[
     "store.remove(",
     "Removal::noted(",
     "Removal::listed(",
+    "sources.load(",
+    "sources.work(",
+    "sources.remove(",
+    "sources.catalogue(",
+    "sources.open(",
+    "stores.load(",
+    "stores.work(",
+    "stores.remove(",
+    "stores.catalogue(",
+    "stores.open(",
+    "standing::owned(",
     "self.installer().",
     "app.installer().",
 ];
@@ -301,4 +312,18 @@ fn title_listing_recheck_stays_lock_free() {
     let (open, end) = find_function_body(&install, "start_waiting").expect("Installer::start_waiting");
     let io_calls = hits(&install[open..end], &["ensure_dir(", "has_leftovers("]).len();
     assert_eq!(io_calls, 0, "Installer::start_waiting has {io_calls} card calls, expected 0");
+}
+
+#[test]
+fn added_stores_are_asked_for_from_memory() {
+    let mut code = String::new();
+    for file in ["server/src/store/sources.rs", "server/src/store/sources/work.rs"] {
+        code += &strip_comments_and_strings(&fs::read_to_string(root().join(file)).unwrap());
+    }
+    let card = [".fs", ".system", "card.locked()", "working.locked()", "loaded()", "self.load()", "self.keep("];
+    for name in ["list", "add", "refresh", "is_waiting"] {
+        let (open, end) = find_function_body(&code, name).expect(name);
+        let found = hits(&code[open..end], &card);
+        assert!(found.is_empty(), "Sources::{name} reaches the card: {found:#?}");
+    }
 }
