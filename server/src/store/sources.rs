@@ -1,5 +1,6 @@
 //! Stores added by link: kept, refreshed, and their apps opened.
 
+pub mod clash;
 mod fetch;
 pub mod identity;
 mod list;

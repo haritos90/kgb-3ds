@@ -14,7 +14,7 @@ use crate::title_id;
 use crate::titles::found::{Placed, Proof, found_added};
 use crate::titles::rows::Row;
 
-/// What makes two tables' apps one and the same.
+/// What makes an app pass for another, or touch it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Clash {
     Name,
@@ -55,7 +55,7 @@ pub struct Console<'a> {
 }
 
 /// `id` as both kinds of listing would name one title.
-fn plain_id(id: u64) -> u64 {
+pub(super) fn plain_id(id: u64) -> u64 {
     match u32::try_from(id) {
         Ok(id) => unique_id(u64::from(id) << 8).into(),
         Err(_) if title_id::is_dsiware(id) => id,

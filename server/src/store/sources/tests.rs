@@ -12,6 +12,7 @@ use crate::store::tests::{Rig, once, rig_with, wait};
 use crate::store::unistore::tests::{entry, own_lines, store};
 
 mod adding;
+mod clashes;
 mod cuts;
 mod failing;
 mod installing;

@@ -111,6 +111,12 @@ pub fn is_start_file(path: &str) -> bool {
     START_FILES.iter().any(|file| paths::is_same(file, path)) || is_within(PAYLOADS, path)
 }
 
+/// The title that the patch at `path` changes.
+pub fn patched(path: &str) -> Option<u64> {
+    let title = path.split('/').nth(PATCHES.split('/').count())?;
+    title_id::parse(title).filter(|_| paths::is_inside(PATCHES, path))
+}
+
 /// The file `text` names, if a script may reach it.
 pub fn file(text: &str) -> Result<String, Fault> {
     let path = expanded(text).filter(|path| is_clean(path)).ok_or_else(|| refused(text))?;

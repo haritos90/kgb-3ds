@@ -15,7 +15,7 @@ use crate::titles::rows::{Row, rows};
 const LATE: u64 = 1_797_724_800;
 const PADDLE: u64 = 0x0004_0000_0FA0_0100;
 
-fn release(name: &str, ids: &[u64], files: &[&str]) -> Release {
+pub(super) fn release(name: &str, ids: &[u64], files: &[&str]) -> Release {
     Release {
         name: name.into(),
         version: "v1.0".into(),
@@ -47,7 +47,7 @@ fn installed(titles: &[(u64, u16)], files: &[&str], signed: &[Release]) -> Vec<R
     rows(titles, files.iter().map(file).collect(), &[], &[], signed, Sorting::default())
 }
 
-fn run(origin: Origin, app: &str, version: &str, released: &str, placed: Placed) -> Installed {
+pub(super) fn run(origin: Origin, app: &str, version: &str, released: &str, placed: Placed) -> Installed {
     let [app, script, version, released] = [app, "a", version, released].map(String::from);
     Installed { is_unfinished: false, origin, app, script, version, released, when: 1, placed }
 }
