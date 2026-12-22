@@ -32,7 +32,11 @@ fn shop(test: &str) -> Shop {
 }
 
 fn shop_with(test: &str, space: Option<Space>, at: Moment) -> Shop {
-    let rig = rig_with(&format!("sources-{test}"), HostSystem::default(), space, at);
+    shop_on(test, HostSystem::default(), space, at)
+}
+
+fn shop_on(test: &str, system: HostSystem, space: Option<Space>, at: Moment) -> Shop {
+    let rig = rig_with(&format!("sources-{test}"), system, space, at);
     let sources = Sources::new(rig.system.clone(), rig.fs.clone(), rig.state.clone());
     Shop { rig, sources: Arc::new(sources) }
 }

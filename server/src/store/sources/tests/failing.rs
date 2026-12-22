@@ -170,6 +170,7 @@ fn every_failed_fetch_leaves_the_kept_store() {
         ("empty", body("", Some(0)), Failure::InvalidReply),
         ("loop", Site::Moved(LINK.into()), Failure::TooManyRedirects),
         ("plain redirect", Site::Moved(http.into()), Failure::InsecureRedirect),
+        ("this console", Site::Moved("https://127.0.0.1/a".into()), Failure::LinkToConsole),
         ("stated past the cap", body(&long, Some(long.len())), Failure::ReplyTooLarge),
         ("past the cap", body(&long, None), Failure::ReplyTooLarge),
         ("a page", whole("<html></html>"), Failure::NotAStore),
@@ -183,6 +184,22 @@ fn every_failed_fetch_leaves_the_kept_store() {
     shop.serve(LINK, &new);
     shop.refreshed(id).unwrap();
     assert_eq!((shop.names(id), shop.sources.list()[0].fault.clone()), (vec!["Stone".into()], None));
+}
+
+#[test]
+fn a_store_may_lie_on_the_local_network_but_not_on_the_console() {
+    let mut system = HostSystem::default();
+    system.info.ip = "192.168.1.30".into();
+    let shop = shop_on("own-address", system, None, Box::new(|_| None));
+    for own in ["https://192.168.1.30/a", "https://localhost:8443/a"] {
+        shop.rig.system.sites.serve(LINK, Site::Moved(own.into()));
+        assert_eq!(shop.added(LINK).unwrap_err().failure, Failure::LinkToConsole, "{own}");
+        assert_eq!(shop.asked().pop().as_deref(), Some(LINK));
+    }
+    let beside = "https://192.168.1.31/a";
+    shop.rig.system.sites.serve(LINK, Site::Moved(beside.into()));
+    shop.serve(beside, &store(5, &[&entry("Paper")]));
+    assert!(shop.added(LINK).is_ok());
 }
 
 #[test]

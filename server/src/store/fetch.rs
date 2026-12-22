@@ -10,7 +10,7 @@ use crate::card::{FAT_FILE_MAX_BYTES, discard};
 use crate::failure::{Failure, Fault, Result};
 use crate::files::FREE_RESERVE_BYTES;
 use crate::homebrew::fetch::FetchError;
-use crate::install::link::{Address, Incoming, carried, logged};
+use crate::install::link::{Address, Incoming, Own, carried, logged};
 use crate::net::waits::{LINK_HEAD_TIMEOUT, Watch};
 use crate::platform::{Answer, Fs, STATUS_OK, Said, System, Trust};
 use crate::pump::{self, Sink};
@@ -60,12 +60,15 @@ fn is_whole(said: &Said) -> bool {
 }
 
 /// `url`, if a checked download may go there.
-fn allowed(url: &str, hop: usize) -> io::Result<Address> {
+fn allowed(url: &str, hop: usize, own: &Own) -> io::Result<Address> {
     let refused = |failure: Failure| failure.io_with(io::ErrorKind::InvalidData, named(&logged(url)));
     if url.len() > MOST_HOP_BYTES {
         return Err(refused(Failure::LinkTooLong));
     }
     let address = Address::parse(url).map_err(refused)?;
+    if address.is_console(own) {
+        return Err(refused(Failure::LinkToConsole));
+    }
     match address.is_secure {
         true => Ok(address),
         false if hop == 0 => Err(refused(Failure::NotEncrypted)),
@@ -77,10 +80,11 @@ impl Web<'_> {
     /// GETs `link`, following redirects; `take` gets the one body.
     pub fn get(&self, link: &str, take: Take<'_>) -> io::Result<u64> {
         let stop = || self.transfer.is_cancelled();
+        let own = Own { ip: self.system.cached_ip(), name: None };
         let mut url = link.to_string();
         for hop in 0..=MOST_REDIRECTS {
             pump::stop_if_cancelled(self.transfer)?;
-            let address = allowed(&url, hop)?;
+            let address = allowed(&url, hop, &own)?;
             let watch = Watch::new(&stop, LINK_HEAD_TIMEOUT).paced(SLOW_TIMEOUT, SLOW_BYTES);
             let (mut moved, mut taken) = (None, None);
             let asked = self.system.link(&url, Trust::Public, None, &watch, &mut |answer| {
