@@ -66,6 +66,10 @@ similar_names = "allow"
 embedded-tls = { path = "vendor/embedded-tls" }
 rar-codec = { path = "vendor/rar-codec" }
 
+# pthread-3ds 5d9e47a, changes marked in its source.
+[patch."https://github.com/rust3ds/pthread-3ds.git"]
+pthread-3ds = { path = "vendor/pthread-3ds" }
+
 [profile.release]
 opt-level = 3
 lto = true

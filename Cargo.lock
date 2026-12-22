@@ -897,7 +897,6 @@ dependencies = [
 [[package]]
 name = "pthread-3ds"
 version = "0.1.0"
-source = "git+https://github.com/rust3ds/pthread-3ds.git#5d9e47ae75fcdbdbf38cc0d9314daeb3c508c75e"
 dependencies = [
  "ctru-sys",
  "libc",
