@@ -35,7 +35,7 @@ use crate::music::lid_keys::LidKeys;
 use crate::nav::{self, Beacon, Filtered, Flow, Frame, Keys, LoneKeys, Nav};
 use crate::note::Note;
 use crate::old_tickets;
-use crate::period::{FRAME, KEY_HOLD_AFTER, KEY_HOLD_EVERY, KEY_REPEAT_DELAY, KEY_REPEAT_INTERVAL, TAB_SLIDE_FRAMES};
+use crate::period::{FRAME, KEY_REPEAT_DELAY, KEY_REPEAT_INTERVAL, TAB_SLIDE_FRAMES};
 use crate::plat::fs::Sd;
 use crate::plat::{self, Lid, Plat};
 use crate::remote::{Console, Inputs, Joined, Read, Source};
@@ -346,7 +346,7 @@ impl Loop {
         let finger = self.debounce.filter(at, now, settings.touch_delay.after());
         let mut console = Console { keys, finger, stick: self.hid.circlepad_position().1 };
         self.take_lid_keys(&mut console, now);
-        let joined = self.inputs.join(console, &self.app.state, now, self.nav.takes_presses());
+        let mut joined = self.inputs.join(console, &self.app.state, now, self.nav.takes_presses());
         let Read { mut down, up, mut repeat, held } = joined.keys;
         let shot_keys = settings.screenshot_keys.on(self.plat.is_new_3ds);
         let shot = LoneKeys::take_shot(shot_keys, &mut down, &mut repeat, (held, joined.own));
@@ -370,10 +370,7 @@ impl Loop {
         if (self.lights.is_dark() || self.lights.is_fading()) && finger != Finger::Up {
             self.press.forget();
         }
-        let touch = self.press.follow_finger(self.screens.shown_bottom(), language::locale(), joined.finger);
-        // A finger kept on a key repeats or holds it.
-        let touch =
-            touch.or_else(|| self.press.rest(self.screens.shown_bottom(), now, (KEY_HOLD_AFTER, KEY_HOLD_EVERY)));
+        let touch = joined.touch(&mut self.press, self.screens.shown_bottom(), now);
         down.remove(Buttons::TOUCH);
         Pressed { down, repeat, pad_edge, touch, joined, combo, held, stick: joined.stick }
     }

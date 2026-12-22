@@ -27,6 +27,7 @@ use crate::period::CONFIRM_GUARD;
 use crate::tests::{Bench, answered};
 use crate::whole::FsExt;
 
+mod joined;
 mod prompts;
 
 /// `key` pressed and let go on a watching page.

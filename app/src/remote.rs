@@ -3,12 +3,13 @@
 use std::time::Instant;
 
 use server::state::{PageKey, Press, State};
-use ui::model::Key;
-use ui::screens::{Finger, Point};
+use ui::model::{BottomScreen, Key, Touch};
+use ui::screens::{Finger, Point, Press as Follower};
 
 use crate::buttons::Buttons;
+use crate::language;
 use crate::lights::{self, Input};
-use crate::period::{PAGE_REPEAT_DELAY, PAGE_REPEAT_INTERVAL};
+use crate::period::{KEY_HOLD_AFTER, KEY_HOLD_EVERY, PAGE_REPEAT_DELAY, PAGE_REPEAT_INTERVAL};
 
 #[cfg(test)]
 mod tests;
@@ -191,6 +192,8 @@ pub struct Joined {
     pub source: Source,
     /// What the touch follower follows.
     pub finger: Finger,
+    /// That finger is a page's.
+    is_page_finger: bool,
     /// The console took the touch screen from a page's finger.
     pub is_finger_taken: bool,
     /// The Circle Pad's height, up positive.
@@ -200,6 +203,21 @@ pub struct Joined {
 }
 
 impl Joined {
+    /// What the finger touches on `screen`, and by whom.
+    pub fn touch(&mut self, press: &mut Follower, screen: Option<&BottomScreen>, now: Instant) -> Option<Touch> {
+        // The console goes first; a page's finger waits a pass.
+        if self.is_page_finger && self.console.is_any {
+            return None;
+        }
+        let touch = press.follow_finger(screen, language::locale(), self.finger);
+        // A finger kept on a key repeats or holds it.
+        let touch = touch.or_else(|| press.rest(screen, now, (KEY_HOLD_AFTER, KEY_HOLD_EVERY)));
+        if self.is_page_finger && touch.is_some() {
+            self.source = Source::Page;
+        }
+        touch
+    }
+
     /// What the backlight hears of `is_any`: the console alone.
     pub fn lights(&self, is_any: bool) -> Input {
         Input { is_any: is_any && self.console.is_any, ..self.console }
@@ -242,6 +260,7 @@ impl Inputs {
             own: console.keys.held,
             source: if page.is_new() { Source::Page } else { Source::Console },
             finger,
+            is_page_finger: self.is_page_finger,
             is_finger_taken,
             stick: if console.stick.abs() >= page.stick.abs() { console.stick } else { page.stick },
             console: Input {
