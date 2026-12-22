@@ -1,6 +1,6 @@
 //! Chosen members of an archive, unpacked aside of their paths.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::io;
 
 use super::{ExtractError, Output, Target, budget, unpack, write_file};
@@ -15,6 +15,45 @@ use crate::undo::Room;
 
 /// Files that wait in one folder; larger ones list slowly.
 const FOLDER_FILES: usize = 64;
+/// The most members one run takes from its archives.
+const MOST_MEMBERS: usize = 20_000;
+/// The most bytes one run downloads and unpacks.
+const MOST_BYTES: u64 = 8 << 30;
+
+/// What a run may still bring, over all its steps.
+pub struct Load {
+    members: Cell<usize>,
+    bytes: Cell<u64>,
+}
+
+impl Default for Load {
+    fn default() -> Load {
+        Load::of(MOST_MEMBERS, MOST_BYTES)
+    }
+}
+
+impl Load {
+    pub fn of(members: usize, bytes: u64) -> Load {
+        Load { members: Cell::new(members), bytes: Cell::new(bytes) }
+    }
+
+    /// Bytes it may still bring.
+    pub fn bytes_left(&self) -> u64 {
+        self.bytes.get()
+    }
+
+    pub fn take_bytes(&self, bytes: u64) -> io::Result<()> {
+        let left = self.bytes.get().checked_sub(bytes);
+        self.bytes.set(left.ok_or_else(|| Failure::ScriptBytes.io(io::ErrorKind::QuotaExceeded))?);
+        Ok(())
+    }
+
+    fn take_member(&self) -> io::Result<()> {
+        let left = self.members.get().checked_sub(1);
+        self.members.set(left.ok_or_else(|| Failure::ScriptFiles.io(io::ErrorKind::QuotaExceeded))?);
+        Ok(())
+    }
+}
 
 /// Where a member goes; none leaves it packed.
 pub type Place<'a> = &'a dyn Fn(&str) -> io::Result<Option<String>>;
@@ -51,6 +90,7 @@ struct Aside<'a> {
     transfer: &'a Transfer,
     place: Place<'a>,
     folder: &'a str,
+    load: &'a Load,
     /// For all members; planned as unpacking begins.
     room: RefCell<Option<Room<'a>>>,
     made: RefCell<Vec<Member>>,
@@ -69,10 +109,16 @@ impl Target for Aside<'_> {
     }
 
     fn wants(&self, name: &str) -> io::Result<bool> {
-        (self.place)(name).map(|to| to.is_some())
+        let is_wanted = (self.place)(name)?.is_some();
+        // Every name is asked for once before unpacking begins.
+        if is_wanted && self.room.borrow().is_none() {
+            self.load.take_member()?;
+        }
+        Ok(is_wanted)
     }
 
     fn begin(&self, total: u64) -> io::Result<()> {
+        self.load.take_bytes(total)?;
         *self.room.borrow_mut() = Some(Room::plan(self.fs, self.state, total, FREE_RESERVE_BYTES)?);
         self.transfer.add_total(total);
         self.fs.mkdir(self.folder)
@@ -109,12 +155,13 @@ pub struct Unpacking<'a> {
     pub format: Format,
     /// Made for the members; none may exist yet.
     pub aside: &'a str,
+    pub load: &'a Load,
 }
 
 /// Unpacks the members `place` takes; a failure leaves none.
 pub fn extract(at: &Unpacking<'_>, place: Place<'_>) -> io::Result<Vec<Member>> {
-    let Unpacking { fs, state, transfer, aside: folder, .. } = *at;
-    let out = Aside { fs, state, transfer, place, folder, room: RefCell::default(), made: RefCell::default() };
+    let Unpacking { fs, state, transfer, aside: folder, load, .. } = *at;
+    let out = Aside { fs, state, transfer, place, folder, load, room: RefCell::default(), made: RefCell::default() };
     let unpacked = unpack(fs.open(at.archive)?, at.format, &out, budget());
     match unpacked {
         Ok(_) => Ok(out.made.into_inner()),

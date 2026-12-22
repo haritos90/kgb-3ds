@@ -4,6 +4,7 @@ use std::io::{self, Read};
 use std::sync::Arc;
 
 use super::words::named;
+use crate::archive::members::Load;
 use crate::card::{FAT_FILE_MAX_BYTES, discard};
 use crate::failure::{Failure, Fault, Result};
 use crate::files::FREE_RESERVE_BYTES;
@@ -27,6 +28,7 @@ pub struct Web<'a> {
     pub fs: &'a dyn Fs,
     pub state: &'a State,
     pub transfer: &'a Arc<Transfer>,
+    pub load: &'a Load,
 }
 
 /// A body whose bytes get their room as they arrive.
@@ -104,12 +106,17 @@ impl Web<'_> {
             if size > FAT_FILE_MAX_BYTES {
                 return Err(Failure::FatLimit.io(io::ErrorKind::FileTooLarge));
             }
+            self.load.take_bytes(size)?;
             let room = Room::plan(self.fs, self.state, size, FREE_RESERVE_BYTES)?;
-            let (sized, most) = (length.filter(|_| room.is_free()), length.unwrap_or(room.left()));
+            let sized = length.filter(|_| room.is_free());
+            let most = match length {
+                None if self.load.bytes_left() < room.left() => (self.load.bytes_left(), Failure::ScriptBytes),
+                length => (length.unwrap_or(room.left()), Failure::StorageFull),
+            };
             self.transfer.add_total(size);
             let mut body = Arriving { body, room };
             let mut incoming = Incoming::new(&mut body, self.transfer.clone(), length);
-            incoming.most = Some((most, Failure::StorageFull));
+            incoming.most = Some(most);
             let sink = Sink::File(self.fs.create(path, sized)?);
             let (written, sink) = pump::upload(self.system, Some(self.state), self.transfer, &mut incoming, sink);
             // The file closes before a failure removes it.
@@ -120,7 +127,10 @@ impl Web<'_> {
                     Err(error)
                 }
             };
-            ended.inspect_err(|_| discard(self.fs, path))
+            // What no head stated is counted as it came.
+            let counted = ended
+                .and_then(|written| self.load.take_bytes(if length.is_none() { written } else { 0 }).map(|()| written));
+            counted.inspect_err(|_| discard(self.fs, path))
         });
         match got.map_err(fault)? {
             0 => {

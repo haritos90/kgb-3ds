@@ -211,6 +211,8 @@ script_step	415	error_script_step	fix_report_if_lasts
 script_path	403	error_script_path	fix_report_if_lasts
 script_pattern	415	error_script_pattern	fix_report_if_lasts
 script_looks	415	error_script_looks	fix_report_if_lasts
+script_files	413	error_script_files	fix_report_if_lasts
+script_bytes	413	error_script_bytes	fix_report_if_lasts
 script_rar	415	error_script_rar	fix_report_if_lasts
 release_file_missing	502	error_release_file_missing	fix_report_if_lasts
 release_limit	502	error_release_limit	fix_retry_later

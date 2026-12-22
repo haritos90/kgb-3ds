@@ -2,6 +2,7 @@
 
 use std::sync::{Arc, Condvar, Mutex};
 
+use super::note::Origin;
 use super::place;
 use crate::failure::{Fault, Result};
 use crate::lock::{CondvarExt, LockExt};
@@ -92,6 +93,8 @@ struct Stand {
 
 /// One queued run, shared by its worker and the screens.
 pub struct Follow {
+    /// The store whose words its questions show.
+    pub origin: Origin,
     pub app: String,
     pub script: String,
     steps: usize,
@@ -100,7 +103,7 @@ pub struct Follow {
 }
 
 impl Follow {
-    pub(super) fn new(app: &str, script: &str, steps: usize) -> Follow {
+    pub(super) fn new(origin: Origin, app: &str, script: &str, steps: usize) -> Follow {
         let stand = Stand {
             phase: Phase::Waiting,
             step: 0,
@@ -111,7 +114,8 @@ impl Follow {
             asked: 0,
             answer: None,
         };
-        Follow { app: app.into(), script: script.into(), steps, stand: Mutex::new(stand), wake: Condvar::new() }
+        let (app, script) = (app.into(), script.into());
+        Follow { origin, app, script, steps, stand: Mutex::new(stand), wake: Condvar::new() }
     }
 
     pub fn look(&self) -> Look {

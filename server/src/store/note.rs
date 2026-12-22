@@ -38,6 +38,11 @@ pub enum Origin {
 }
 
 impl Origin {
+    /// Whether the app's own key vouches for the store.
+    pub fn is_signed(&self) -> bool {
+        *self == Origin::Table
+    }
+
     fn cell(&self) -> String {
         match self {
             Origin::Table => String::new(),

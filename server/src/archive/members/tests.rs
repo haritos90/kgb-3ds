@@ -39,7 +39,7 @@ fn take(
     format: Format,
     place: Place<'_>,
 ) -> Result<Vec<Member>, Failure> {
-    let at = Unpacking { fs, state, transfer, archive: "/pack", format, aside: ASIDE };
+    let at = Unpacking { fs, state, transfer, archive: "/pack", format, aside: ASIDE, load: &Load::default() };
     extract(&at, place).map_err(|error| Failure::of_io(&error))
 }
 
@@ -232,7 +232,7 @@ fn sizes_past_any_card_are_refused_and_never_wrap() {
     for (format, bytes) in cases {
         let (_, fs, state) = card("members-endless", "pack", &bytes);
         let failed = take_all(&fs, &state, format, &root).unwrap_err();
-        let is_told = matches!(failed, Failure::ArchiveTooLarge | Failure::StorageFull);
+        let is_told = matches!(failed, Failure::ArchiveTooLarge | Failure::ScriptBytes);
         assert!(is_told, "{format:?}: {failed:?}");
         // A look at the archive adds the same sizes up.
         fs.rename("/pack", "/pack.any").unwrap();
@@ -253,7 +253,7 @@ fn a_cancel_is_heard_between_two_names() {
     let seven = seven_zip(&pattern(300), 1 << 20);
     for (format, bytes) in [(Format::Zip, zip(&members)), (Format::Rar, rar.finish()), (Format::SevenZip, seven)] {
         let (_, fs, state) = card("members-heard", "pack", &bytes);
-        let (transfer, asked) = (own(&state), std::cell::Cell::new(0));
+        let (transfer, asked) = (own(&state), Cell::new(0));
         let place = |_: &str| {
             transfer.cancel();
             asked.set(asked.get() + 1);
@@ -262,4 +262,30 @@ fn a_cancel_is_heard_between_two_names() {
         assert_eq!(take(&fs, &state, &transfer, format, &place), Err(Failure::Cancelled), "{format:?}");
         assert_eq!(asked.get(), 1, "{format:?}");
     }
+}
+
+#[test]
+fn the_archives_of_a_run_share_its_bounds() {
+    let (_, fs, state) = card("members-load", "pack", &zip(&[("a", b"12345"), ("b", b"1"), ("skip", b"123456789")]));
+    let place = |name: &str| Ok((name != "skip").then(|| format!("/{name}")));
+    let twice = |load: &Load| {
+        [(); 2].map(|()| {
+            let transfer = own(&state);
+            let at = Unpacking {
+                fs: &fs,
+                state: &state,
+                transfer: &transfer,
+                archive: "/pack",
+                format: Format::Zip,
+                aside: ASIDE,
+                load,
+            };
+            let made = extract(&at, &place).map(|made| made.len()).map_err(|error| Failure::of_io(&error));
+            discard(&fs, ASIDE);
+            made
+        })
+    };
+    assert_eq!(twice(&Load::of(4, 12)), [Ok(2), Ok(2)]);
+    assert_eq!(twice(&Load::of(3, 12)), [Ok(2), Err(Failure::ScriptFiles)]);
+    assert_eq!(twice(&Load::of(4, 11)), [Ok(2), Err(Failure::ScriptBytes)]);
 }

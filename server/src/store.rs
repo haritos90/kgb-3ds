@@ -52,10 +52,11 @@ impl Store {
 
     /// Queues `order` behind other installs; what comes back follows it.
     pub fn install(&self, mut order: Order) -> Result<Arc<Follow>> {
+        order.plan.check(&order.origin)?;
         for text in [&mut order.app, &mut order.script, &mut order.version, &mut order.released] {
             *text = words::named(text);
         }
-        let follow = Arc::new(Follow::new(&order.app, &order.script, order.plan.steps.len()));
+        let follow = Arc::new(Follow::new(order.origin.clone(), &order.app, &order.script, order.plan.steps.len()));
         let name = order.app.clone();
         let (notes, ending) = (self.notes.clone(), Ending(follow.clone()));
         let run = Run { order, follow: follow.clone(), notes, ending };

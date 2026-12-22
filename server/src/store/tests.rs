@@ -5,16 +5,19 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use super::fetch::Web;
 use super::follow::{Ask, Listed, Look, Phase, Question};
 use super::note::{Origin, Placed};
 use super::script::{Plan, Step};
 use super::*;
+use crate::archive::members::Load;
 use crate::config::{Settings, UndoSpace};
 use crate::failure::{Failure, Fault};
 use crate::files::tripwire::{Act, Moment, Op, Snag};
 use crate::host::{HostFs, HostSystem, Site};
 use crate::install::test_cia;
 use crate::platform::{Space, Titles};
+use crate::state::{Job, Kind, Subject};
 use crate::undo;
 
 mod card;
@@ -206,4 +209,20 @@ impl Rig {
 pub(super) fn once(act: Act, pick: impl Fn(Op) -> bool + Send + Sync + 'static) -> Moment {
     let has_acted = std::sync::atomic::AtomicBool::new(false);
     Box::new(move |op| (pick(op) && !has_acted.swap(true, std::sync::atomic::Ordering::Relaxed)).then_some(act))
+}
+
+#[test]
+fn the_downloads_of_a_run_share_its_bound() {
+    let rig = rig("load");
+    let link = format!("{SITE}/x");
+    for length in [Some(6), None] {
+        rig.system.sites.serve(&link, Site::Body { bytes: b"123456".into(), length });
+        let transfer = rig.state.unlisted(Job::new(Kind::Install, Subject::Name("Sample".into())));
+        let load = Load::of(0, 11);
+        let (system, fs, state) = (rig.system.as_ref(), rig.fs.as_ref(), rig.state.as_ref());
+        let web = Web { system, fs, state, transfer: &transfer, load: &load };
+        assert_eq!((web.download(&link, "/one"), load.bytes_left()), (Ok(()), 5), "{length:?}");
+        assert_eq!(web.download(&link, "/two").unwrap_err().failure, Failure::ScriptBytes, "{length:?}");
+        assert_eq!(rig.card(), ["one=123456"], "{length:?}");
+    }
 }

@@ -146,6 +146,38 @@ fn a_rar_archive_is_refused_by_its_name() {
 }
 
 #[test]
+fn an_unsigned_stores_script_names_no_start_up_or_system_path() {
+    let added = Origin::Added("https://example.org/store".into());
+    let check = |kind: &str, fields: &[&str], from: &Origin| {
+        let plan = Plan { steps: vec![step(kind, fields).unwrap(), step("skip", &["count", "0"]).unwrap()] };
+        plan.check(from).map_err(|fault| (fault.failure, fault.detail.unwrap()))
+    };
+    let link = "https://example.com/a";
+    let of = |path: &'static str| -> [(&str, Vec<&str>); 9] {
+        [
+            ("downloadFile", vec!["file", link, "output", path]),
+            ("downloadRelease", vec!["repo", "a/b", "file", "c", "output", path]),
+            ("extractFile", vec!["file", "/a.zip", "input", "", "output", path]),
+            ("extractFile", vec!["file", path, "input", "", "output", "/"]),
+            ("installCia", vec!["file", path]),
+            ("deleteFile", vec!["file", path]),
+            ("move", vec!["old", path, "new", "/a"]),
+            ("move", vec!["old", "/a", "new", path]),
+            ("rmdir", vec!["directory", path]),
+        ]
+    };
+    for path in ["/boot.firm", "/luma/x", "/gm9/scripts", "/3ds/A/b.firm"] {
+        for (kind, fields) in of(path) {
+            assert_eq!(check(kind, &fields, &added), Err((Failure::ScriptPath, path.into())), "{kind} {fields:?}");
+            assert_eq!(check(kind, &fields, &Origin::Table), Ok(()), "{kind} {fields:?}");
+        }
+    }
+    for (kind, fields) in of("/luma/plugins/a.3gx") {
+        assert_eq!(check(kind, &fields, &added), Ok(()), "{kind} {fields:?}");
+    }
+}
+
+#[test]
 fn every_path_of_a_step_is_checked() {
     let closed = "/3ds/kgb/settings.ini";
     let cases: [(&str, &[&str]); 9] = [

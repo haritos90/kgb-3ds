@@ -128,6 +128,13 @@ pub fn new_folder(text: &str) -> Result<String, Fault> {
     path.filter(|path| !is_closed(path)).ok_or_else(|| refused(text))
 }
 
+/// Where an app keeps saves; `./` starts one beside it.
+pub fn saves(text: &str) -> Result<String, Fault> {
+    let beside = text.strip_prefix('.').filter(|rest| rest.starts_with('/'));
+    let folder = Output::parse(beside.unwrap_or(text)).map_err(|_| refused(text))?;
+    Ok(format!("{}{}/", if beside.is_some() { "." } else { "" }, folder.start()))
+}
+
 /// Where an archive's files go: the start of their paths.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Output(String);

@@ -1,5 +1,6 @@
 //! Download scripts, checked whole before any is offered.
 
+use super::note::Origin;
 use super::pattern::Pattern;
 use super::place::{self, Output};
 use super::words::{Shape, named};
@@ -124,7 +125,7 @@ fn unsupported(what: &str) -> Fault {
 }
 
 /// `text`, if it is an encrypted link without credentials.
-fn link(text: &str) -> Result<String, Fault> {
+pub(super) fn link(text: &str) -> Result<String, Fault> {
     if text.len() > MOST_LINK_BYTES {
         return Err(Failure::LinkTooLong.into());
     }
@@ -203,6 +204,16 @@ impl Step {
         }
     }
 
+    /// Every path its text names.
+    fn names(&self) -> Vec<&str> {
+        let read = match self {
+            Step::Extract { archive, .. } => Some(archive.as_str()),
+            Step::Install { package } => Some(package.as_str()),
+            _ => None,
+        };
+        self.changes().into_iter().chain(read).collect()
+    }
+
     fn effect(&self) -> Option<Effect<'_>> {
         match self {
             Step::Download { to, .. } | Step::Release { to, .. } => Some(Effect::Covers(to)),
@@ -257,6 +268,15 @@ impl Plan {
     /// Whether a step from `next` on deletes `path`.
     pub fn is_deleted_after(&self, next: usize, path: &str) -> bool {
         self.steps.iter().skip(next).any(|step| deletes(step, path))
+    }
+
+    /// Refuses start-up and system paths in an unsigned store's script.
+    pub fn check(&self, from: &Origin) -> Result<(), Fault> {
+        let guarded = self.steps.iter().flat_map(Step::names).find(|path| place::is_guarded(path));
+        match guarded.filter(|_| !from.is_signed()) {
+            Some(path) => Err(Fault { failure: Failure::ScriptPath, detail: Some(path.into()) }),
+            None => Ok(()),
+        }
     }
 
     /// Whether every step runs, whatever is answered.

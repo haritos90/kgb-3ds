@@ -17,6 +17,7 @@ mod hostile;
 mod losses;
 mod questions;
 mod releases;
+mod unsigned;
 
 const DOWNLOAD: (&str, &[&str]) =
     ("downloadFile", &["file", "https://example.com/a.3dsx", "output", "%3DSX%/Sample/a.3dsx"]);

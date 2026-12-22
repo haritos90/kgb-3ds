@@ -877,6 +877,8 @@ Every failure has a `code` and a status. `error` is the English text of the defa
 | `script_path` | 403 | install path not allowed |
 | `script_pattern` | 415 | file name pattern not supported |
 | `script_looks` | 415 | file name search takes too long |
+| `script_files` | 413 | more files than one install may bring |
+| `script_bytes` | 413 | larger than one install may be |
 | `script_rar` | 415 | a RAR archive, which install scripts may not use |
 | `release_file_missing` | 502 | no matching file in the release |
 | `release_limit` | 502 | GitHub takes no more requests this hour |

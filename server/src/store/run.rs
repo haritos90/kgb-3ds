@@ -14,7 +14,7 @@ use super::place::Output;
 use super::release;
 use super::scratch::{Found, Scratch};
 use super::script::{Plan, Step, format};
-use crate::archive::members::{self, Unpacking};
+use crate::archive::members::{self, Load, Unpacking};
 use crate::card::{discard, metadata};
 use crate::failure::{Failure, Fault, Result};
 use crate::install::errand::{Errand, Turn};
@@ -85,6 +85,7 @@ struct Work<'a, 't> {
     placed: Placed,
     consent: Consent<'a>,
     looks: Looks,
+    load: Load,
     /// Archives read, and members they gave.
     archives: usize,
     members: usize,
@@ -106,6 +107,7 @@ impl Errand for Run {
             placed: Placed::default(),
             consent: Consent::new(&order.plan),
             looks: Looks::default(),
+            load: Load::default(),
             archives: 0,
             members: 0,
         };
@@ -185,7 +187,7 @@ impl Work<'_, '_> {
 
     fn web(&self) -> Web<'_> {
         let state: &State = self.turn.state();
-        Web { system: self.turn.system(), fs: self.turn.fs(), state, transfer: &self.transfer }
+        Web { system: self.turn.system(), fs: self.turn.fs(), state, transfer: &self.transfer, load: &self.load }
     }
 
     /// Changes the card through `change`, which notes what it placed.
@@ -202,6 +204,10 @@ impl Work<'_, '_> {
     /// Asks about changes no one named; a No ends it.
     fn agree<'p>(&self, into: Option<&str>, paths: impl Iterator<Item = &'p String>) -> Result<()> {
         let found = Listed::new(paths.filter(|path| self.consent.is_unnamed(into, path)));
+        if let Some(first) = found.first.first().filter(|_| !self.order.origin.is_signed()) {
+            // An unsigned store never changes these.
+            return Err(Fault { failure: Failure::ScriptPath, detail: Some(first.clone()) });
+        }
         if found.count == 0 || self.ask(Ask::Guarded(found))? { Ok(()) } else { Err(Fault::cancelled()) }
     }
 
@@ -279,6 +285,7 @@ impl Work<'_, '_> {
             archive: &source,
             format,
             aside: &aside,
+            load: &self.load,
         };
         let members = Members { wanted, to, looks: &self.looks };
         let made = members::extract(&unpacking, &|name| members.place(name))?;
@@ -333,6 +340,9 @@ impl Work<'_, '_> {
     fn remove_folder(&mut self, at: usize, path: &str) -> Result<()> {
         if !is_folder(self.turn.fs(), path)? {
             return Ok(());
+        }
+        if !self.order.origin.is_signed() {
+            self.agree(None, self.touched(path, &[path])?.iter())?;
         }
         if !self.consent.is_answered(path) {
             let folders = self.folders_from(at)?;

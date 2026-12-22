@@ -30,7 +30,7 @@ fn every_line_kind_reads() {
     assert_eq!(details.shots, [shot("https://example.com/a.png", "The menu"), shot("https://example.com/b.png", "")]);
     let save = &details.saves[0];
     let fields = [&save.form, &save.path, &save.files, &save.not_save, &save.holds, &save.makes_folder, &save.trust];
-    assert_eq!(fields, ["3dsx", "sdmc:/3ds/Sample/", "*.sav", "*.bak|log/", "progress", "yes", "source"]);
+    assert_eq!(fields, ["3dsx", "/3ds/Sample/", "*.sav", "*.bak|log/", "progress", "yes", "source"]);
     let [first, second] = &details.scripts[..] else { panic!("{:?}", details.scripts) };
     assert_eq!((first.name.as_str(), first.size.as_deref()), ("Sample.cia", Some("3 MiB")));
     assert_eq!((first.build.as_deref(), first.plan.as_ref().unwrap().steps.len()), (Some("prerelease"), 3));
@@ -90,13 +90,11 @@ fn a_file_has_a_largest_size() {
 #[test]
 fn lines_and_texts_are_bounded() {
     let script = format!("script\ta\n{STEPS}");
-    let cases: [(&dyn Fn(usize) -> String, usize); 9] = [
+    let cases: [(&dyn Fn(usize) -> String, usize); 7] = [
         (&|count| script.repeat(count), MOST_SCRIPTS),
         (&|count| "shot\thttps://example.com/a\ta\n".repeat(count), MOST_SHOTS),
         (&|count| "save\tcia\t/a\t*\t\ta\tyes\tsource\n".repeat(count), MOST_SAVES),
-        (&|bytes| format!("wiki\t{}", "a".repeat(bytes)), MOST_LINK_BYTES),
         (&|bytes| format!("before\t{}", "a".repeat(bytes)), MOST_BEFORE_BYTES),
-        (&|bytes| format!("shot\t{}\ta", "a".repeat(bytes)), MOST_LINK_BYTES),
         (&|bytes| format!("shot\ta\t{}", "a".repeat(bytes)), MOST_NAME_BYTES),
         (&|bytes| format!("script\t{}\n{STEPS}", "a".repeat(bytes)), MOST_NAME_BYTES),
         (&|bytes| format!("script\ta\tsize\t{}\n{STEPS}", "a".repeat(bytes)), MOST_NAME_BYTES),
@@ -110,7 +108,8 @@ fn lines_and_texts_are_bounded() {
 #[test]
 fn no_text_hides_a_letter_or_shows_an_empty_line() {
     let details = read(&format!(
-        "before\tRead\u{202e}\\n\\n \\nthis\nnotes\t\u{7}One\\r\\n\\r\\n\\r\\nTwo\nshot\ta\tThe\\nmenu\u{0}\n\
+        "before\tRead\u{202e}\\n\\n \\nthis\nnotes\t\u{7}One\\r\\n\\r\\n\\r\\nTwo\n\
+        shot\thttps://example.com/a\tThe\\nmenu\u{0}\n\
         save\tcia\t/a\t*\t\t\u{2066}all\tyes\t\n\
         script\tSample\\n\\n.cia\tsize\t\u{200f}3 MiB\n{STEPS}script\tb\nstep\tcopy\u{202e}\\n\n"
     ))
@@ -145,4 +144,31 @@ fn a_script_has_a_most_steps() {
     let of = |count: usize| read(&format!("script\ta\n{}", "step\tskip\tcount\t0\n".repeat(count))).unwrap();
     assert_eq!(of(MOST_STEPS).scripts[0].plan.as_ref().unwrap().steps.len(), MOST_STEPS);
     assert_eq!(of(MOST_STEPS + 1).scripts[0].plan, Err(Failure::ScriptStep.into()));
+}
+
+#[test]
+fn a_link_no_script_may_follow_is_left_out() {
+    let of = |link: &str| read(&format!("wiki\t{link}\nshot\t{link}\tMenu\nscript\ta\n{STEPS}")).unwrap();
+    let long = format!("https://example.com/{}", "a".repeat(1024));
+    let refused =
+        ["http://example.com/a", "https://user@example.com/a", "javascript:a", "/a", "", "https://a\u{202e}b/", &long];
+    for link in refused {
+        let details = of(link);
+        assert_eq!((details.wiki, details.shots.len(), details.scripts.len()), (None, 0, 1), "{link}");
+    }
+    assert_eq!((of(&long[..1024]).wiki.as_deref(), of("https://example.com/a").shots.len()), (Some(&long[..1024]), 1));
+}
+
+#[test]
+fn a_save_folder_no_script_may_reach_is_left_out() {
+    let of = |path: &str| read(&format!("save\tany\t{path}\t*\t\ta\tyes\tsource\n")).unwrap().saves.pop();
+    let folder = |path: &str| of(path).map(|save| save.path);
+    for (path, wanted) in
+        [("sdmc:/3ds/A/", "/3ds/A/"), ("sdmc:/", "/"), ("/a", "/a/"), ("./", "./"), ("./a/b", "./a/b/")]
+    {
+        assert_eq!(folder(path).as_deref(), Some(wanted), "{path}");
+    }
+    for path in ["sdmc:/Nintendo 3DS/a/", "/3ds/kgb/", "../a/", "/3ds/../a/", "a/", ".a/", "", "/a\u{202e}/"] {
+        assert_eq!(folder(path), None, "{path}");
+    }
 }

@@ -2,7 +2,8 @@
 
 use sha2::{Digest, Sha256};
 
-use super::script::{MOST_STEPS, Plan, Step, field};
+use super::place;
+use super::script::{MOST_STEPS, Plan, Step, field, link};
 use super::words::{MOST_NAME_BYTES, Shape};
 use crate::bytes::hex;
 use crate::failure::{Failure, Fault};
@@ -17,8 +18,6 @@ pub const MOST_SCRIPTS: usize = 32;
 const KINDS: [&str; 7] = ["wiki", "before", "notes", "shot", "save", "script", "step"];
 const MOST_SHOTS: usize = 64;
 const MOST_SAVES: usize = 32;
-/// The longest link shown, in bytes.
-const MOST_LINK_BYTES: usize = 1024;
 /// The longest notice shown before an install, in bytes.
 const MOST_BEFORE_BYTES: usize = 1024;
 /// The longest release notes kept, in bytes.
@@ -36,6 +35,7 @@ pub struct Shot {
 pub struct Save {
     /// `cia`, `3dsx` or `any`.
     pub form: String,
+    /// A card folder; `./` starts one beside the app.
     pub path: String,
     /// Name patterns joined by `|`.
     pub files: String,
@@ -92,11 +92,6 @@ pub(super) fn unescape(raw: &str) -> Option<String> {
         });
     }
     Some(text)
-}
-
-/// `text`, when no longer than a link may be.
-fn link(text: &str) -> Option<String> {
-    (text.len() <= MOST_LINK_BYTES).then(|| text.into())
 }
 
 /// `text` as a name, a caption or a save field.
@@ -165,23 +160,27 @@ impl Details {
 
     fn add(&mut self, kind: &str, cells: &[String]) -> Option<()> {
         match kind {
-            "wiki" => self.wiki = Some(link(cells.first()?)?),
+            // A link no script may follow is not shown.
+            "wiki" => self.wiki = link(cells.first()?).ok(),
             "before" => self.before = Some(Shape::Lines.read(cells.first()?, MOST_BEFORE_BYTES)?),
             "notes" => self.notes = Shape::Lines.cut(cells.first()?, MOST_NOTES_BYTES),
-            "shot" if self.shots.len() < MOST_SHOTS => self
-                .shots
-                .push(Shot { link: link(cells.first()?)?, caption: name(cells.get(1).map_or("", String::as_str))? }),
+            "shot" if self.shots.len() < MOST_SHOTS => {
+                let (link, caption) = (link(cells.first()?), name(cells.get(1).map_or("", String::as_str))?);
+                self.shots.extend(link.ok().map(|link| Shot { link, caption }));
+            }
             "save" if self.saves.len() < MOST_SAVES => {
                 let field = |at: usize| name(cells.get(at)?);
-                self.saves.push(Save {
+                let save = Save {
                     form: field(0)?,
-                    path: field(1)?,
+                    path: String::new(),
                     files: field(2)?,
                     not_save: field(3)?,
                     holds: field(4)?,
                     makes_folder: field(5)?,
                     trust: field(6)?,
-                });
+                };
+                // A folder no script may reach holds no saves.
+                self.saves.extend(place::saves(cells.get(1)?).ok().map(|path| Save { path, ..save }));
             }
             "script" if self.scripts.len() < MOST_SCRIPTS => self.scripts.push(Script::parse(cells)?),
             "step" => self.scripts.last_mut()?.add(cells),
