@@ -280,7 +280,8 @@ fn reply(
         Close::Cut => out.extend(&sealed(writing, Kind::Data, b"more")[..HEADER_BYTES + 3]),
     }
     stream.write_all(&out)?;
-    stream.shutdown(Shutdown::Write)?;
+    // A client that read all may have hung up.
+    stream.shutdown(Shutdown::Write).ok();
     let mut alerts = Vec::new();
     while let Ok((kind, mut body)) = read_record(stream) {
         if let Ok(opened) = reading.open(Kind::Alert, &mut body).map(|opened| body[opened].to_vec()) {
