@@ -135,23 +135,27 @@ fn namespaces(body: &str) -> Vec<(&str, &str)> {
     found
 }
 
-/// What stands inside each `prop` element of `body`.
-fn prop_contents(body: &str) -> String {
+/// What stands inside each outermost `prop` element of `body`.
+fn prop_contents(body: &str) -> Result<String> {
     let mut props = String::new();
     let mut rest = body;
     while let Some(start) = rest.find('<') {
         rest = &rest[start + 1..];
-        let Some(end) = rest.find('>') else { break };
-        let tag = rest[..end].split_whitespace().next().unwrap_or("");
-        if !tag.starts_with('/') && tag.rsplit(':').next() == Some("prop") {
-            let close = format!("</{tag}>");
-            if let Some(stop) = rest[end + 1..].find(&close) {
-                props.push_str(&rest[end + 1..end + 1 + stop]);
-            }
+        let Some((inside, after)) = rest.split_once('>') else { break };
+        rest = after;
+        let tag = inside.split_whitespace().next().unwrap_or("");
+        if tag.starts_with('/') || tag.rsplit(':').next() != Some("prop") {
+            continue;
         }
-        rest = &rest[end + 1..];
+        // An element that never closes holds all that follows.
+        let Some((content, after)) = rest.split_once(format!("</{tag}>").as_str()) else { break };
+        if props.len() + content.len() > MAX_XML_BYTES {
+            return Err(Failure::PropertyTooLarge.into());
+        }
+        props.push_str(content);
+        rest = after;
     }
-    props
+    Ok(props)
 }
 
 /// Accepts every property and stores none.
@@ -170,7 +174,7 @@ pub(crate) fn proppatch(
     let namespaces = fmt::from_fn(|formatter| {
         declared.iter().try_for_each(|(name, value)| write!(formatter, " xmlns{name}={value}"))
     });
-    let props = prop_contents(&body);
+    let props = prop_contents(&body)?;
     let response = format!(
         "<D:multistatus xmlns:D=\"DAV:\"><D:response><D:href>{}</D:href><D:propstat><D:prop{namespaces}>{props}</D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response></D:multistatus>",
         xml(paths::href(path, false))
@@ -214,4 +218,25 @@ pub(crate) fn lock(
     );
     let reply = Reply::new(if exists { Status::OK } else { Status::CREATED }).header("Content-Type", XML_TYPE);
     Ok(reply.header("Lock-Token", format!("<{token}>")).text(body))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nested_prop_elements_are_answered_once() {
+        let nested = format!("{}</prop>", "<prop>".repeat((MAX_XML_BYTES - "</prop>".len()) / "<prop>".len()));
+        let kept = prop_contents(&nested).unwrap().len();
+        assert!(kept < MAX_XML_BYTES, "{kept} bytes kept of {}", nested.len());
+        let two = "<D:set><D:prop><a/></D:prop></D:set><D:remove><D:prop><b/></D:prop></D:remove>";
+        assert_eq!(prop_contents(two).unwrap(), "<a/><b/>");
+        assert_eq!(prop_contents("<D:prop><a/>").unwrap(), "", "never closed");
+    }
+
+    #[test]
+    fn properties_past_the_cap_are_refused() {
+        let body = format!("<prop>{}</prop>", "x".repeat(MAX_XML_BYTES + 1));
+        assert_eq!(prop_contents(&body).map_err(|fault| fault.failure), Err(Failure::PropertyTooLarge));
+    }
 }
