@@ -20,6 +20,12 @@ pub use placed::{File, Moved, Placed};
 
 /// The most the file holds.
 const MOST_NOTE_BYTES: usize = 1024 * 1024;
+/// The most one app of an added store lists.
+const MOST_ADDED_BYTES: usize = MOST_NOTE_BYTES / 16;
+/// The bytes of a line beside its path.
+const ENTRY_BYTES: usize = 3;
+/// The most bytes that a count of files takes.
+const COUNT_BYTES: usize = 23;
 /// The most files of others that a change names ahead.
 const MOST_ARRIVING: usize = 128;
 /// Where a file too large to read goes.
@@ -239,6 +245,26 @@ fn settle(runs: &mut Vec<Installed>, under_way: Option<&Installed>) {
     runs.retain(|run| !has_ended || is_under_way(run) || !run.is_void());
 }
 
+/// Shortens added stores' runs until those meant take `most` bytes.
+fn shorten(runs: &mut [Installed], most: usize, is_meant: impl Fn(&Installed) -> bool) {
+    let meant = |(at, run): (usize, &Installed)| is_meant(run).then(|| (run.is_unfinished, run.text().len(), at));
+    let mut sizes: Vec<(bool, usize, usize)> = runs.iter().enumerate().filter_map(meant).collect();
+    let mut sum: usize = sizes.iter().map(|(_, size, _)| size).sum();
+    // What is installed stays listed longest.
+    sizes.sort_unstable_by(|one, other| other.cmp(one));
+    // A folder tells more than a file.
+    for (may_drop_folders, (.., at)) in
+        [false, true].into_iter().flat_map(|may| sizes.iter().map(move |run| (may, run)))
+    {
+        let run = &mut runs[*at];
+        if sum > most && !run.origin.is_signed() {
+            let before = run.text().len();
+            run.placed.shorten(sum - most + COUNT_BYTES, may_drop_folders);
+            sum = sum - before + run.text().len();
+        }
+    }
+}
+
 /// The file `runs` make, unless it would be too large.
 fn text(runs: &[Installed]) -> Option<String> {
     Some(runs.iter().map(Installed::text).collect::<String>()).filter(|text| text.len() <= MOST_NOTE_BYTES)
@@ -328,9 +354,15 @@ impl Notes {
             });
             return save(fs, &before, &runs);
         }
+        let (origin, app) = (run.origin.clone(), run.app.clone());
         let mut runs = merged(runs, run, &is_there);
+        shorten(&mut runs, MOST_ADDED_BYTES, |run| !origin.is_signed() && run.is_of(&origin, &app));
         if text(&runs).is_none() {
-            runs[0].placed.unlist();
+            // The signed apps' files come last.
+            shorten(&mut runs, MOST_NOTE_BYTES, |_| true);
+            if text(&runs).is_none() {
+                runs[0].placed.unlist();
+            }
         }
         save(fs, &before, &runs)
     }

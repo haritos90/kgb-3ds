@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use super::folded;
+use super::{ENTRY_BYTES, escaped, folded};
 use crate::paths;
 
 /// A file a script placed.
@@ -83,6 +83,29 @@ impl Placed {
     /// Counts its files instead of listing them.
     pub(super) fn unlist(&mut self) {
         self.unlisted += std::mem::take(&mut self.files).len();
+    }
+
+    /// Only counts its last files, to save `over` bytes.
+    pub(super) fn shorten(&mut self, over: usize, may_drop_folders: bool) {
+        let mut saved = 0;
+        while saved < over
+            && let Some((_, file)) = self.files.pop_last()
+        {
+            saved += escaped(&file.path).len() + ENTRY_BYTES;
+            self.unlisted += 1;
+        }
+        if !may_drop_folders {
+            return;
+        }
+        // Outer folders come first, and stay longest.
+        while saved < over
+            && let Some((_, folder)) = self.folders.pop_last()
+        {
+            saved += escaped(&folder).len() + ENTRY_BYTES;
+        }
+        if saved < over {
+            self.moves.clear();
+        }
     }
 
     /// Whether it lists `path` as its file.

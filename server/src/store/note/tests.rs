@@ -127,6 +127,44 @@ fn counts(run: &Installed) -> (usize, usize) {
 }
 
 #[test]
+fn an_added_app_lists_only_its_share_and_costs_no_other_app_its_list() {
+    let (fs, state, notes) = bench("note-share");
+    let (table, store) = (Origin::Table, |at: usize| Origin::Added(at.to_string()));
+    let folder = format!("/{}", "d".repeat(190));
+    let size = || fs.stat(STORE_FILE).unwrap().size as usize;
+    notes.add(&fs, &state, many(&store(0), &folder, 5230)).unwrap();
+    let runs = notes.read(&fs, &state).unwrap().installed;
+    let (listed, counted) = counts(&runs[0]);
+    assert_eq!((listed + counted, runs[0].placed.folders().count()), (5230, 1));
+    assert!(size() <= MOST_ADDED_BYTES && size() + 300 > MOST_ADDED_BYTES, "{} bytes, {listed} listed", size());
+    // All its scripts share that.
+    let more = Installed { script: "b".into(), ..many(&store(0), "/more", 2000) };
+    notes.add(&fs, &state, more).unwrap();
+    assert!(size() <= MOST_ADDED_BYTES, "{}", size());
+    // Beside many added apps, signed ones are listed whole.
+    (1..20).for_each(|at| notes.add(&fs, &state, many(&store(at), &format!("{folder}{at}"), 400)).unwrap());
+    notes.add(&fs, &state, many(&table, "/signed", 40_000)).unwrap();
+    let runs = notes.read(&fs, &state).unwrap().installed;
+    assert_eq!((counts(&runs[0]), size() <= MOST_NOTE_BYTES), ((40_000, 0), true));
+    // Each added app is still known by its folder.
+    assert_eq!(runs.len(), 22);
+    assert!(runs.iter().all(|run| run.placed.folders().count() == 1), "{runs:?}");
+}
+
+#[test]
+fn a_run_under_way_shortens_its_own_list_before_what_is_installed() {
+    let (fs, state, notes) = bench("note-under-way");
+    let store = Origin::Added("1".into());
+    notes.add(&fs, &state, many(&store, "/first", 3000)).unwrap();
+    let coming = Installed { is_unfinished: true, when: 2, ..many(&store, "/second", 4000) };
+    notes.add(&fs, &state, coming).unwrap();
+    let noted = notes.read(&fs, &state).unwrap();
+    assert_eq!(counts(&noted.installed[0]), (3000, 0));
+    let (listed, counted) = counts(&noted.unfinished[0]);
+    assert!(listed > 0 && counted > 0 && listed + counted == 4000, "{listed} and {counted}");
+}
+
+#[test]
 fn many_claims_end_before_the_files_are_covered() {
     let (fs, state, notes) = bench("note-many-coming");
     for (at, count) in [MOST_ARRIVING, MOST_ARRIVING + 1].into_iter().enumerate() {
