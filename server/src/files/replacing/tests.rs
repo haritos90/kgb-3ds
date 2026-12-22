@@ -275,13 +275,15 @@ fn an_old_larger_than_the_undo_space_goes_forever_and_the_log_says_so() {
 }
 
 #[test]
-fn an_old_undo_cannot_take_leaves_no_entry_folder() {
+fn an_old_the_undo_space_fails_to_take_stays_and_so_does_the_new() {
     let (root, fs, state) = card(
         "undo-refuses",
         Settings::default().undo_space,
         on(Act::Fail, |op| matches!(op, Op::Rename("/dest/save.sav", to) if to.starts_with(dirs::UNDO))),
     );
-    assert_eq!(paste(&fs, &state, Job::Copy, "/save.sav"), "COPY save.sav 3B: 1 replaced");
-    assert_eq!(left(&root), NEW_FILE);
+    assert_eq!(paste(&fs, &state, Job::Copy, "/save.sav"), "COPY save.sav 3B: 1 not copied");
+    assert_eq!(paste(&fs, &state, Job::Move, "/save.sav"), "MOVE save.sav: 1 not moved");
+    assert_eq!(left(&root), OLD_FILE);
+    assert!(root.join("save.sav").exists() && logged(&state, "KEEP save.sav for undo: "));
     assert_eq!(entry_folders(&root), 0);
 }

@@ -232,9 +232,8 @@ fn a_delete_that_fails_is_told_and_touches_no_other_version() {
     let made = make(&bench, 2);
     let faulty = bench.faulty();
     faulty.fail(Op::Rename, &format!("/{}", made[0].name()));
-    faulty.fail(Op::RemoveDir, &format!("/{}", made[0].name()));
     assert!(delete_backup(&faulty, &bench.state, &bench.game, &made[0]).is_err());
-    assert_eq!(seqs(&bench), [2]);
+    assert_eq!(seqs(&bench), [2, 1]);
     assert_eq!(files(&bench.on_disk(&format!("{}/save", made[1].path))), first_save());
     assert!(matches!(bench.ended().last(), Some((Kind::Delete, JobEnd::Failed(_)))));
     let line = format!("DELETE {}: ", made[0].name());
@@ -242,14 +241,14 @@ fn a_delete_that_fails_is_told_and_touches_no_other_version() {
 }
 
 #[test]
-fn a_version_the_undo_space_cannot_keep_is_still_deleted_as_asked() {
+fn a_version_the_undo_space_fails_to_take_stays() {
     let bench = bench("delete-unkept");
     let made = make(&bench, 2);
     let faulty = bench.faulty();
     faulty.fail(Op::Rename, &format!("/{}", made[0].name()));
-    delete_backup(&faulty, &bench.state, &bench.game, &made[0]).unwrap();
-    assert_eq!(seqs(&bench), [2]);
-    assert!(!bench.on_disk(&made[0].path).exists());
+    assert!(delete_backup(&faulty, &bench.state, &bench.game, &made[0]).is_err());
+    assert_eq!(seqs(&bench), [2, 1]);
+    assert_eq!(files(&bench.on_disk(&format!("{}/save", made[0].path))), first_save());
     assert!(bench.logged().iter().any(|line| line.starts_with("KEEP ")), "{:?}", bench.logged());
     assert!(crate::undo::entries(&bench.sd, &bench.state).unwrap().is_empty());
 }

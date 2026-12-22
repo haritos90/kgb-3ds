@@ -104,8 +104,8 @@ pub(crate) fn replace(at: &Replacing, path: &str, arrival: Arrival) -> io::Resul
     let mut items = vec![old];
     items.extend(moved.iter().cloned());
     let what = || Subject::Name(paths::name(path).into());
-    // Unkept, the old goes forever and the change goes ahead.
-    let Some(mut keeping) = Keeping::plan_logged(at.card, at.state, items, what()) else {
+    // The space takes no such item: the old goes forever.
+    let Some(mut keeping) = Keeping::plan_logged(at.card, at.state, items, what())? else {
         set_aside(at, path, land)?;
         note(at, moved);
         return Ok(());
@@ -114,9 +114,7 @@ pub(crate) fn replace(at: &Replacing, path: &str, arrival: Arrival) -> io::Resul
         undo::not_kept(at.state, what(), &error);
         // Nothing stored: closing removes the planned entry.
         keeping.close_logged(at.transfer);
-        set_aside(at, path, land)?;
-        note(at, moved);
-        return Ok(());
+        return Err(error);
     }
     let landed = land();
     match &landed {

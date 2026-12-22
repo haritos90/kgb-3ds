@@ -279,7 +279,7 @@ fn a_full_card_with_nothing_to_drop_deletes_forever_and_says_so() {
 }
 
 #[test]
-fn a_full_card_still_takes_a_replacement() {
+fn a_replacement_waits_for_room_on_a_card_too_full_to_keep_the_old() {
     let (mut card, state) = Card::new("full-replace");
     card.write("/games/.a.txt.part", "newer");
     card.capacity = Some(Card::used(&card.root));
@@ -291,8 +291,10 @@ fn a_full_card_still_takes_a_replacement() {
         transfer: &active.transfer,
         moved_from: None,
     };
-    crate::files::replace(&at, "/games/a.txt", crate::files::Arrival::Renamed("/games/.a.txt.part")).unwrap();
-    assert_eq!(card.read("/games/a.txt"), "newer");
+    let arrival = crate::files::Arrival::Renamed("/games/.a.txt.part");
+    let refused = crate::files::replace(&at, "/games/a.txt", arrival).unwrap_err();
+    assert_eq!(refused.kind(), io::ErrorKind::StorageFull);
+    assert_eq!((card.read("/games/a.txt"), card.read("/games/.a.txt.part")), ("alpha".into(), "newer".into()));
     assert!(logged(&state).iter().any(|line| line.contains("KEEP a.txt for undo: ")), "{:?}", logged(&state));
 }
 

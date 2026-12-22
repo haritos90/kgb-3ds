@@ -15,7 +15,8 @@ pub(super) struct Remover<'a> {
     state: &'a State,
     transfer: &'a Transfer,
     eraser: Eraser<'a>,
-    keeping: Option<Keeping<'a>>,
+    /// Why the space takes nothing now, or what it keeps.
+    keeping: Result<Option<Keeping<'a>>, Failure>,
     sources: Vec<Source>,
     /// Each source's item in the space; none is erased.
     slots: Vec<Option<usize>>,
@@ -44,8 +45,8 @@ impl<'a> Remover<'a> {
         }
         let what = undo::subject_of(&items);
         // Unkept, the sources go forever.
-        let keeping = Keeping::plan_logged(card, state, items, what);
-        if keeping.is_none() {
+        let keeping = Keeping::plan_delete(card, state, items, what);
+        if matches!(keeping, Ok(None)) {
             slots.fill(None);
         }
         let (mut erased, mut all) = (Weight::default(), Weight::default());
@@ -73,11 +74,11 @@ impl<'a> Remover<'a> {
     /// Deletes source `i`; returns true when it was a folder.
     #[optimize(size)]
     pub fn remove(&mut self, i: usize, path: &str) -> io::Result<bool> {
-        let (Some(at), Some(keeping)) = (self.slots[i], self.keeping.as_mut()) else {
-            if self.is_kept_only {
-                return Err(Failure::UndoNeeded.io(io::ErrorKind::StorageFull));
-            }
-            return self.eraser.erase(self.fs, path);
+        let (at, keeping) = match (self.slots[i], &mut self.keeping) {
+            (Some(at), Ok(Some(keeping))) => (at, keeping),
+            (Some(_), Err(failure)) => return Err(failure.io(io::ErrorKind::Other)),
+            _ if self.is_kept_only => return Err(Failure::UndoNeeded.io(io::ErrorKind::StorageFull)),
+            _ => return self.eraser.erase(self.fs, path),
         };
         crate::pump::stop_if_cancelled(self.transfer)?;
         match keeping.store(at) {
@@ -87,7 +88,7 @@ impl<'a> Remover<'a> {
             }
             Err(error) if error.kind() == io::ErrorKind::NotFound || self.is_kept_only => Err(error),
             Err(error) => {
-                undo::not_kept(self.state, Subject::Name(crate::paths::name(path).into()), &error);
+                undo::delete_unkept(self.state, Subject::Name(crate::paths::name(path).into()), error)?;
                 self.eraser.erase(self.fs, path)
             }
         }
@@ -96,7 +97,7 @@ impl<'a> Remover<'a> {
     /// Lists what was kept; the job gets its entry.
     #[optimize(size)]
     pub fn close(self) {
-        let Some(keeping) = self.keeping else { return };
+        let Ok(Some(keeping)) = self.keeping else { return };
         keeping.close_logged(self.transfer);
     }
 }

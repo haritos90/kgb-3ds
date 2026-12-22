@@ -1,15 +1,16 @@
 //! Copies and moves into a folder, taken names as chosen.
 
 use std::io;
+use std::sync::Arc;
 
-use super::Job;
 use super::copying::{copy_over, copy_source, crosses, move_across};
 use super::replacing::{Arrival, Replacing, replace};
+use super::{Job, hold};
 use crate::card;
 use crate::failure::Failure;
 use crate::paths;
 use crate::platform::Fs;
-use crate::state::{State, Transfer};
+use crate::state::{State, Transfer, UploadClaim};
 use crate::storage::{Clashes, OnClash};
 use crate::undo::Item;
 
@@ -53,7 +54,7 @@ pub fn is_taken(fs: &dyn Fs, job: Job, from: &str, target: &str) -> bool {
 /// A copy or move job placing its sources in turn.
 pub(super) struct Placing<'a> {
     pub fs: &'a dyn Fs,
-    pub state: &'a State,
+    pub state: &'a Arc<State>,
     pub job: Job,
     pub target: &'a str,
     pub on_clash: OnClash,
@@ -79,8 +80,9 @@ impl Placing<'_> {
             OnClash::Skip => Ok(Landing::Skipped),
             OnClash::Rename => card::free_beside(self.fs, to, is_folder, BESIDE_FROM).map(Landing::Beside),
             OnClash::Fail | OnClash::Replace if is_itself => Err(into_itself()),
-            // Moves between storages keep refusing.
-            OnClash::Replace if self.job == Job::Copy || !crosses(from, self.target) => Ok(Landing::Over),
+            OnClash::Replace if self.job == Job::Copy => Ok(Landing::Over),
+            // A move refuses between storages, and onto its own folder.
+            OnClash::Replace if !crosses(from, self.target) && !paths::is_inside(to, from) => Ok(Landing::Over),
             OnClash::Fail | OnClash::Replace => Err(card::exists_already()),
         }
     }
@@ -108,8 +110,15 @@ impl Placing<'_> {
         }
     }
 
+    /// Keeps uploads off what placing `from` on `to` changes.
+    fn hold(&self, from: &str, to: &str) -> io::Result<(UploadClaim, Option<UploadClaim>)> {
+        let source = (self.job == Job::Move).then(|| hold(self.state, from)).transpose()?;
+        Ok((hold(self.state, to)?, source))
+    }
+
     /// Copies or moves `from` onto the free `to`.
     fn land(&mut self, from: &str, to: &str, is_folder: bool) -> io::Result<()> {
+        let _held = self.hold(from, to)?;
         if self.job == Job::Copy {
             return copy_source(self.fs, from, to, self.transfer, &mut self.placed.files);
         }
@@ -125,6 +134,7 @@ impl Placing<'_> {
 
     /// Lands `from` on the taken `to`; the old to undo.
     fn land_over(&mut self, from: &str, to: &str) -> io::Result<()> {
+        let _held = self.hold(from, to)?;
         let (fs, state, transfer) = (self.fs, self.state, self.transfer);
         let at = Replacing { fs, card: Some(fs), state, transfer, moved_from: None };
         if self.job == Job::Copy {

@@ -6,7 +6,7 @@ use std::sync::MutexGuard;
 use super::index;
 use super::record::{Book, Entry, Item, Kind, Seen, folder_of, is_covered, subject_of};
 use super::shed::{can_free, free_oldest, rotate};
-use super::{ENTRIES_MAX, ITEMS_MAX, is_full, limit_now, not_kept, open};
+use super::{ENTRIES_MAX, ITEMS_MAX, delete_unkept, is_full, limit_now, not_kept, open};
 use crate::card::{self, dirs};
 use crate::failure::Failure;
 use crate::platform::Fs;
@@ -31,7 +31,7 @@ pub fn note_moves(
 pub struct Deleting<'a> {
     fs: &'a dyn Fs,
     state: &'a State,
-    keeping: Option<Keeping<'a>>,
+    keeping: Result<Option<Keeping<'a>>, Failure>,
 }
 
 impl<'a> Deleting<'a> {
@@ -39,17 +39,21 @@ impl<'a> Deleting<'a> {
     #[optimize(size)]
     pub fn plan(fs: &'a dyn Fs, state: &'a State, items: Vec<Item>) -> Deleting<'a> {
         let what = subject_of(&items);
-        let keeping = Keeping::plan_logged(Some(fs), state, items, what);
+        let keeping = Keeping::plan_delete(Some(fs), state, items, what);
         Deleting { fs, state, keeping }
     }
 
     /// Deletes item `at`: into the space, or forever.
     #[optimize(size)]
     pub fn delete(&mut self, at: usize, path: &str) -> io::Result<()> {
-        let Some(keeping) = &mut self.keeping else { return self.fs.remove_file(path) };
+        let keeping = match &mut self.keeping {
+            Ok(Some(keeping)) => keeping,
+            Ok(None) => return self.fs.remove_file(path),
+            Err(failure) => return Err(failure.io(io::ErrorKind::Other)),
+        };
         match keeping.store(at) {
             Err(error) if error.kind() != io::ErrorKind::NotFound => {
-                not_kept(self.state, Subject::Name(crate::paths::name(path).into()), &error);
+                delete_unkept(self.state, Subject::Name(crate::paths::name(path).into()), error)?;
                 self.fs.remove_file(path)
             }
             stored => stored,
@@ -59,7 +63,7 @@ impl<'a> Deleting<'a> {
     /// Lists what was kept on `transfer`'s job; logs failures.
     #[optimize(size)]
     pub fn close(self, transfer: &Transfer) {
-        if let Some(keeping) = self.keeping {
+        if let Ok(Some(keeping)) = self.keeping {
             keeping.close_logged(transfer);
         }
     }
@@ -203,17 +207,34 @@ impl<'a> Keeping<'a> {
     /// Plans `items` on `card`; logs why not as `what`.
     #[inline(never)]
     #[optimize(size)]
-    pub fn plan_logged(card: Option<&'a dyn Fs>, state: &'a State, items: Vec<Item>, what: Subject) -> Option<Self> {
-        let card = card?;
+    pub fn plan_logged(
+        card: Option<&'a dyn Fs>,
+        state: &'a State,
+        items: Vec<Item>,
+        what: Subject,
+    ) -> io::Result<Option<Self>> {
+        let Some(card) = card else { return Ok(None) };
         let limit = limit_now(state);
         if limit > 0 && items.iter().all(is_covered) && !would_keep(limit, &items) {
             not_kept(state, what, &Failure::UndoNeeded.io(io::ErrorKind::StorageFull));
-            return None;
+            return Ok(None);
         }
-        Keeping::plan(card, state, limit, items).unwrap_or_else(|error| {
-            not_kept(state, what, &error);
-            None
-        })
+        Keeping::plan(card, state, limit, items).inspect_err(|error| not_kept(state, what, error))
+    }
+
+    /// Like `plan_logged`, for a delete a full card allows.
+    #[inline(never)]
+    #[optimize(size)]
+    pub fn plan_delete(
+        card: Option<&'a dyn Fs>,
+        state: &'a State,
+        items: Vec<Item>,
+        what: Subject,
+    ) -> Result<Option<Self>, Failure> {
+        match Keeping::plan_logged(card, state, items, what) {
+            Err(error) if is_full(&error) => Ok(None),
+            planned => planned.map_err(|error| Failure::of_io(&error)),
+        }
     }
 
     #[optimize(size)]

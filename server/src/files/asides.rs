@@ -116,9 +116,10 @@ impl Drop for SweepGuard<'_> {
 
 /// Holds claims and sweep fence for one candidate.
 struct CandidateLock<'a> {
-    _sweep: SweepGuard<'a>,
     _path: UploadClaim,
     _aside: UploadClaim,
+    // Last: whoever waits for it finds both claims free.
+    _sweep: SweepGuard<'a>,
 }
 
 /// Whether `path` lies inside the console's title data folder.
@@ -167,13 +168,13 @@ fn lock_candidate<'a>(
     aside: &str,
     own_id: Option<u32>,
 ) -> Option<CandidateLock<'a>> {
+    let sweep = SweepGuard::try_enter(state, path)?;
     let path_claim = state.claim(path, None, false)?;
     let aside_claim = state.claim(aside, None, false)?;
     if is_busy(state, path, aside, own_id) {
         return None;
     }
-    let sweep = SweepGuard::try_enter(state, path)?;
-    Some(CandidateLock { _sweep: sweep, _path: path_claim, _aside: aside_claim })
+    Some(CandidateLock { _path: path_claim, _aside: aside_claim, _sweep: sweep })
 }
 
 /// Parses unique newline-terminated target lines from `bytes`.

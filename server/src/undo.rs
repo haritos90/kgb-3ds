@@ -64,10 +64,17 @@ fn is_full(error: &io::Error) -> bool {
     error.kind() == io::ErrorKind::StorageFull || matches!(carried, Some(Failure::StorageFull | Failure::SdFull))
 }
 
-/// Logs that a change went ahead without being kept.
+/// Logs that the space did not take `what`.
 #[optimize(size)]
 pub fn not_kept(state: &State, what: Subject, error: &io::Error) {
     state.log(Note::undo_not_kept(what, error));
+}
+
+/// Logs a failed keep; only a full card passes.
+#[optimize(size)]
+pub fn delete_unkept(state: &State, what: Subject, error: io::Error) -> io::Result<()> {
+    not_kept(state, what, &error);
+    if is_full(&error) { Ok(()) } else { Err(error) }
 }
 
 /// Publishes `book`'s entries as a lock-free UI snapshot.

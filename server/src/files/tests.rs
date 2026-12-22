@@ -5,7 +5,7 @@ use crate::host::HostFs;
 use crate::storage::Storage;
 use crate::storage::joined::Storages;
 
-use super::tripwire::Tripwire;
+use super::tripwire::{Act, Moment, Op, Snag, Tripwire};
 
 fn card(name: &str) -> (std::path::PathBuf, HostFs, Arc<State>) {
     let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/files-unit").join(name);
@@ -171,19 +171,63 @@ fn a_delete_larger_than_the_space_or_while_off_is_for_good() {
     assert!(!state.finished().iter().any(undone));
 }
 
+/// The end of the job that ended last.
+fn ended(state: &State) -> JobEnd {
+    let Some(state::Finished::Job(done)) = state.finished().pop() else { panic!("a finished job") };
+    done.end
+}
+
+fn has_line(state: &State, start: &str) -> bool {
+    let starts = |line: &state::Line| line.text(lang::Language::DEFAULT.locale()).starts_with(start);
+    state.with_log_since(0, |mut fresh| fresh.lines.any(starts))
+}
+
 #[test]
-fn a_delete_the_space_cannot_take_goes_ahead_forever_with_a_warning() {
+fn a_delete_the_space_fails_to_take_leaves_the_item() {
     let (root, fs, state) = card("space-refused");
     std::fs::create_dir_all(root.join("3ds/kgb")).unwrap();
     // A file where the space's folder would be.
     std::fs::write(root.join("3ds/kgb/undo"), b"in the way").unwrap();
     run(&fs, &state, Job::Delete, &["/solo.cia".into()], "", Reach::Anywhere);
-    assert!(!root.join("solo.cia").exists());
-    let warned =
-        |line: &state::Line| line.text(lang::Language::DEFAULT.locale()).starts_with("KEEP solo.cia for undo: ");
-    assert!(state.with_log_since(0, |mut fresh| fresh.lines.any(warned)));
-    let Some(state::Finished::Job(done)) = state.finished().pop() else { panic!("a finished job") };
-    assert!(done.end == JobEnd::Done && done.undo.is_none());
+    assert!(root.join("solo.cia").exists() && matches!(ended(&state), JobEnd::Failed(_)));
+    assert!(has_line(&state, "KEEP solo.cia for undo: ") && has_line(&state, "DELETE solo.cia: "));
+
+    // A folder with an open file refuses to move.
+    let (root, inner, state) = card("space-move-refused");
+    let at: Moment =
+        Box::new(|op| matches!(op, Op::Rename("/a", to) if to.starts_with(card::dirs::UNDO)).then_some(Act::Fail));
+    let fs = Snag { inner, state: state.clone(), at };
+    run(&fs, &state, Job::Delete, &["/a".into(), "/solo.cia".into()], "", Reach::Anywhere);
+    assert!(root.join("a/one.bin").exists() && root.join("a/deep/two.txt").exists());
+    assert!(
+        !root.join("solo.cia").exists() && last(&state).ends_with("DELETE 2 items: 1 not deleted"),
+        "{}",
+        last(&state)
+    );
+    assert!(matches!(ended(&state), JobEnd::Failed(fault) if fault.failure == Failure::AccessDenied));
+    assert_eq!(undo::entries(&fs, &state).unwrap()[0].items.len(), 1);
+}
+
+#[test]
+fn nothing_an_upload_is_writing_is_deleted_moved_or_replaced() {
+    let (root, fs, state) = card("uploading");
+    let running = |job: Job, source: &str, target: &str| {
+        let sources = vec![source.to_string()];
+        run_as(begin(&state, job, &sources, Reach::Anywhere), &fs, &state, job, &sources, target, OnClash::Replace);
+        matches!(ended(&state), JobEnd::Failed(fault) if fault.failure == Failure::UploadRunning)
+    };
+    let upload = state.claim("/a/deep/song.mp3", None, false).unwrap();
+    assert!(running(Job::Delete, "/a", "") && running(Job::Move, "/a", "/dest"));
+    assert!(root.join("a/deep/two.txt").exists() && !root.join("dest/a").exists());
+    drop(upload);
+    let _upload = state.claim("/dest/solo.cia", None, false).unwrap();
+    assert!(running(Job::Copy, "/solo.cia", "/dest") && running(Job::Move, "/solo.cia", "/dest"));
+    assert!(!root.join("dest/solo.cia").exists() && root.join("solo.cia").exists());
+    assert!(!running(Job::Move, "/a", "/dest") && root.join("dest/a/one.bin").exists());
+    // A folder that would go with the old it replaces.
+    std::fs::create_dir(root.join("dest/a/a")).unwrap();
+    assert!(!running(Job::Move, "/dest/a/a", "/dest"));
+    assert!(root.join("dest/a/a").exists() && has_line(&state, "MOVE a: exists already"));
 }
 
 #[test]

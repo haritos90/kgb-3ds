@@ -243,6 +243,17 @@ fn a_failed_move_into_the_space_leaves_the_original() {
 }
 
 #[test]
+fn a_file_the_space_fails_to_take_is_not_deleted() {
+    let (mut card, state) = Card::new("refusing-delete");
+    card.refused = Some(dirs::UNDO);
+    let items = vec![Item::stored(Kind::Deleted, "/games/a.txt", false, 5)];
+    let mut deleting = Deleting::plan(&card, &state, items);
+    let refused = deleting.delete(0, "/games/a.txt").unwrap_err();
+    assert_eq!(refused.kind(), io::ErrorKind::PermissionDenied);
+    assert_eq!(card.read("/games/a.txt"), "alpha");
+}
+
+#[test]
 fn a_replaced_file_is_put_back_when_its_successor_fails() {
     let (card, state) = Card::new("put-back");
     let items = vec![Item::stored(Kind::Replaced, "/games/a.txt", false, 5)];

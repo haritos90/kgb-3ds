@@ -317,7 +317,7 @@ fn a_job_on_the_folder_holds_the_change_back() {
 }
 
 #[test]
-fn an_undo_space_that_cannot_take_the_old_file_does_not_stop_the_change() {
+fn an_undo_space_that_fails_to_take_the_old_file_stops_the_change() {
     let in_undo = |path: &str| path.starts_with(dirs::UNDO);
     let at = failing(move |op| match op {
         Op::Create(path) | Op::Remove(path) => in_undo(path),
@@ -327,8 +327,7 @@ fn an_undo_space_that_cannot_take_the_old_file_does_not_stop_the_change() {
     let (root, inner, state) = card("undo-full", OLD);
     let before = read(&inner, Some(true));
     let fs = Snag { inner, state: state.clone(), at };
-    let written = set(&fs, &state, &before, true).unwrap();
-    assert_eq!(written.is_on(), Some(true));
-    assert_eq!(differences(OLD, &config(&root)).len(), 1);
+    assert!(set(&fs, &state, &before, true).is_err());
+    assert_eq!(config(&root), OLD);
     assert!(undo::entries(&fs.inner, &state).unwrap().is_empty());
 }

@@ -326,15 +326,15 @@ fn an_extract_without_room_clears_the_oldest_entries_first() {
 }
 
 #[test]
-fn an_upload_over_a_file_on_a_full_card_goes_ahead() {
+fn an_upload_over_a_file_a_full_card_cannot_keep_is_refused() {
     let quiet = Settings { is_pin_enabled: false, ..Settings::default() };
     let fixture = Fixture::over(&quiet, HostSystem::default(), None, |fs| Arc::new(SmallCard(fs)));
     fs::write(fixture.root.join("save.sav"), vec![1; 1024]).unwrap();
     // The new save fills the card to the last byte.
     let filler = SMALL_CARD - used(&fixture.root) - 2048;
     fs::write(fixture.root.join("filler.bin"), vec![0; usize::try_from(filler).unwrap()]).unwrap();
-    assert_eq!(fixture.call("PUT", "/save.sav", &[], &vec![2; 2048]).status, 204);
-    assert_eq!(fs::read(fixture.root.join("save.sav")).unwrap(), vec![2; 2048]);
+    assert_eq!(fixture.call("PUT", "/save.sav", &[], &vec![2; 2048]).status, 507);
+    assert_eq!(fs::read(fixture.root.join("save.sav")).unwrap(), vec![1; 1024]);
     assert!(fixture.logged().iter().any(|line| line.contains("KEEP save.sav for undo: ")), "{:?}", fixture.logged());
 }
 

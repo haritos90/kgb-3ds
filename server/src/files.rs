@@ -20,7 +20,7 @@ use std::sync::Arc;
 use crate::card;
 use crate::paths;
 use crate::platform::{Entry, Fs};
-use crate::state::{self, Active, JobEnd, Kind, Note, Reach, State, Subject, Transfer};
+use crate::state::{self, Active, JobEnd, Kind, Note, Reach, State, Subject, Transfer, UploadClaim};
 use crate::storage::{self as storages, Clashes, OnClash, Storage};
 use crate::undo::{self, Item};
 
@@ -186,6 +186,15 @@ pub(crate) fn delete(
     removed.map(|_| ())
 }
 
+/// Holds `path` against uploads while a job changes it.
+fn hold(state: &Arc<State>, path: &str) -> io::Result<UploadClaim> {
+    // A start-up sweep claims paths too; this waits for it.
+    state.asides().enter_active(path);
+    let claim = state.claim(path, None, false);
+    state.asides().leave_active(path);
+    claim.ok_or_else(|| Failure::UploadRunning.io(io::ErrorKind::ResourceBusy))
+}
+
 /// Runs `job`; failed sources and taken names are logged.
 pub fn run(fs: &dyn Fs, state: &Arc<State>, job: Job, sources: &[String], target: &str, reach: Reach) {
     run_as(begin(state, job, sources, reach), fs, state, job, sources, target, OnClash::Fail);
@@ -218,8 +227,8 @@ fn delete_all(active: Active, fs: &dyn Fs, state: &Arc<State>, sources: &[String
         if transfer.is_cancelled() {
             break;
         }
-        let Err(error) = remover.remove(i, source).map(|is_folder| transfer.record_delete(source.as_str(), is_folder))
-        else {
+        let removed = hold(state, source).and_then(|_held| remover.remove(i, source));
+        let Err(error) = removed.map(|is_folder| transfer.record_delete(source.as_str(), is_folder)) else {
             continue;
         };
         if transfer.is_cancelled() {
