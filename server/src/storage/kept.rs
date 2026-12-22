@@ -51,9 +51,11 @@ pub const DIRS_FILE: &str = app_path!("/dirs-v1");
 pub const PLAYLISTS_FILE: &str = app_path!("/playlists-v1");
 /// Saved music playback position kept across starts.
 pub const MUSIC_RESUME_FILE: &str = app_path!("/music-resume-v1");
+/// What the Store's scripts placed, for updates and removal.
+pub const STORE_FILE: &str = app_path!("/store-v1");
 
 /// What the app trusts as it starts.
-const KEPT_FILES: [&str; 23] = [
+const KEPT_FILES: [&str; 24] = [
     SETTINGS_FILE,
     RESUME_FILE,
     NET_FILE,
@@ -77,6 +79,7 @@ const KEPT_FILES: [&str; 23] = [
     DIRS_FILE,
     PLAYLISTS_FILE,
     MUSIC_RESUME_FILE,
+    STORE_FILE,
 ];
 
 /// Whether `path` is `file` or a folder above it.

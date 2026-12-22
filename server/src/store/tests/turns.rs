@@ -1,0 +1,177 @@
+//! Runs in the queue: order, questions, cancels and progress.
+
+use super::*;
+use crate::state::Kind;
+
+/// A question that passes steps over on a No.
+fn prompt<'a>(count: &'a [&'a str; 6]) -> Line<'a> {
+    ("promptMessage", count)
+}
+
+const FIRST: Line<'static> = ("mkdir", &["directory", "/first"]);
+const SECOND: Line<'static> = ("mkdir", &["directory", "/second"]);
+const THIRD: Line<'static> = ("mkdir", &["directory", "/third"]);
+
+fn store_ask(text: &str) -> Ask {
+    Ask::Store { text: text.into(), name: Some("n3ds".into()) }
+}
+
+#[test]
+fn several_apps_queue_and_run_in_order() {
+    let rig = rig("queue");
+    let hold = rig.installer.hold().unwrap();
+    let first = rig.start(order("One", "a", &[FIRST]));
+    let second = rig.start(order("Two", "b", &[SECOND]));
+    let waiting = Look { phase: Phase::Waiting, step: 0, steps: 1, done: 0, total: 0 };
+    assert_eq!((first.look(), second.look()), (waiting.clone(), waiting));
+    let names: Vec<String> = rig.store.runs().iter().map(|run| format!("{} {}", run.app, run.script)).collect();
+    assert_eq!(names, ["One a", "Two b"]);
+    assert!(rig.state.transfers().iter().all(|row| row.job().kind == Kind::Queued));
+    drop(hold);
+    assert_eq!((rig.end(&first), rig.end(&second)), (Ok(()), Ok(())));
+    let ended: Vec<String> = rig.state.finished_installs().iter().map(|row| row.name.clone()).collect();
+    assert_eq!(ended, ["One", "Two"]);
+    // The next order drops the ended ones.
+    let third = rig.start(order("Three", "c", &[THIRD]));
+    assert_eq!(rig.store.runs().len(), 1);
+    rig.end(&third).unwrap();
+}
+
+#[test]
+fn a_run_cancelled_while_it_waits_does_nothing() {
+    let rig = rig("cancel-queued");
+    let hold = rig.installer.hold().unwrap();
+    let by_handle = rig.start(order("One", "a", &[FIRST]));
+    let by_row = rig.start(order("Two", "b", &[SECOND]));
+    let kept = rig.start(order("Three", "c", &[THIRD]));
+    by_handle.cancel();
+    rig.state.transfers()[1].cancel();
+    drop(hold);
+    assert_eq!((rig.end(&by_handle), rig.end(&by_row)), (Err(Fault::cancelled()), Err(Fault::cancelled())));
+    assert_eq!((rig.end(&kept), rig.card()), (Ok(()), vec!["third/".into()]));
+    // A cancel after the end changes nothing.
+    kept.cancel();
+    assert_eq!(kept.look().phase, Phase::Ended(Ok(())));
+}
+
+#[test]
+fn a_queue_that_stops_ends_its_runs_as_cancelled() {
+    let rig = rig("stop");
+    let hold = rig.installer.hold().unwrap();
+    let waiting = rig.start(order("One", "a", &[FIRST]));
+    rig.installer.stop();
+    drop(hold);
+    wait("the end", || waiting.is_ended());
+    assert_eq!(waiting.look().phase, Phase::Ended(Err(Fault::cancelled())));
+    assert_eq!(rig.store.install(order("Two", "b", &[SECOND])).err(), Some(Fault::closing()));
+}
+
+#[test]
+fn a_no_passes_over_steps_or_ends_the_script() {
+    let rig = rig("prompt");
+    let one = prompt(&["message", "Go on?", "count", "1", "name", "n3ds"]);
+    let run = |lines: &[Line<'_>], is_yes: bool| {
+        std::fs::remove_dir_all(rig.root.join("first")).ok();
+        std::fs::remove_dir_all(rig.root.join("second")).ok();
+        let follow = rig.start(order("Sample", "a", lines));
+        assert_eq!(answer(&follow, is_yes), store_ask("Go on?"));
+        rig.end(&follow).unwrap();
+        rig.card()
+    };
+    assert_eq!(run(&[one, FIRST, SECOND], true), ["first/", "second/"]);
+    assert_eq!(run(&[one, FIRST, SECOND], false), ["second/"]);
+    let ends = prompt(&["message", "Go on?", "count", "0", "name", "n3ds"]);
+    assert_eq!(run(&[ends, FIRST, SECOND], true), ["first/", "second/"]);
+    assert_eq!(run(&[ends, FIRST, SECOND], false), [""; 0]);
+    let past = prompt(&["message", "Go on?", "count", "9", "name", "n3ds"]);
+    assert_eq!(run(&[past, FIRST, SECOND], false), [""; 0]);
+}
+
+#[test]
+fn a_skip_jumps_over_its_steps() {
+    let rig = rig("skip");
+    rig.run(&[("skip", &["count", "1"]), FIRST, SECOND, ("skip", &["count", "7"]), THIRD]).unwrap();
+    assert_eq!(rig.card(), ["second/"]);
+}
+
+#[test]
+fn an_answer_meets_only_its_own_question() {
+    let rig = rig("answers");
+    let ask = prompt(&["message", "Go on?", "count", "0", "name", "n3ds"]);
+    let follow = rig.start(order("Sample", "a", &[ask, ask]));
+    let first = question(&follow);
+    assert!(!follow.answer(first.number + 1, true) && follow.answer(first.number, true));
+    assert!(!follow.answer(first.number, true), "a second tap answers nothing");
+    wait("the next question", || matches!(follow.look().phase, Phase::Asking(_)));
+    let second = question(&follow);
+    assert!(second.number != first.number && !follow.answer(first.number, false));
+    assert!(follow.answer(second.number, true));
+    assert_eq!(rig.end(&follow), Ok(()));
+    assert!(!follow.answer(second.number, true));
+}
+
+#[test]
+fn a_question_ends_with_a_cancel_or_a_stop() {
+    let ask = prompt(&["message", "Go on?", "count", "0", "name", "n3ds"]);
+    let rig = rig("ask-cancel");
+    let by_handle = rig.start(order("Sample", "a", &[ask, FIRST]));
+    question(&by_handle);
+    by_handle.cancel();
+    assert_eq!(rig.end(&by_handle), Err(Fault::cancelled()));
+    let by_row = rig.start(order("Sample", "a", &[ask, FIRST]));
+    question(&by_row);
+    rig.state.transfers()[0].cancel();
+    assert_eq!(rig.end(&by_row), Err(Fault::cancelled()));
+    let stopped = rig.start(order("Sample", "a", &[ask, FIRST]));
+    question(&stopped);
+    rig.installer.stop();
+    wait("the end", || stopped.is_ended());
+    assert_eq!((stopped.look().phase, rig.card().len()), (Phase::Ended(Err(Fault::cancelled())), 0));
+}
+
+#[test]
+fn folders_to_remove_are_asked_about_once() {
+    let rig = rig("rmdir");
+    for file in ["luma/titles/1/a", "luma/titles/1/b/c", "luma/titles/2/a", "luma/titles/4/a"] {
+        rig.put(file, "x");
+    }
+    let of = |path: &'static str| -> Line<'static> { ("rmdir", Box::leak(Box::new(["directory", path]))) };
+    let lines = [of("/luma/titles/1"), of("/luma/titles/3"), of("/luma/titles/2"), of("/luma/titles/1"), FIRST];
+    let asked = Ask::Remove(vec!["/luma/titles/1".into(), "/luma/titles/2".into()]);
+    let follow = rig.start(order("Sample", "a", &lines));
+    assert_eq!(answer(&follow, false), asked);
+    assert_eq!(rig.end(&follow), Ok(()), "a No goes on with the next step");
+    assert_eq!(rig.card().len(), 5);
+    let follow = rig.start(order("Sample", "a", &lines));
+    assert_eq!(answer(&follow, true), asked);
+    assert_eq!(rig.end(&follow), Ok(()));
+    assert_eq!(rig.card(), ["first/", "luma/titles/4/a=x"]);
+    assert_eq!(rig.undone().concat().len(), 2, "both folders are in the undo space");
+    // Nothing there, nothing asked.
+    assert_eq!(rig.run(&lines), Ok(()));
+    rig.put("file", "x");
+    assert_eq!(rig.run(&[of("/file")]), Ok(()));
+}
+
+#[test]
+fn a_look_tells_the_step_and_its_bytes() {
+    let rig = rig("progress");
+    let go = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    rig.serve("/a", &vec![1; 5000]);
+    rig.system.sites.serve(&format!("{SITE}/b"), Site::Paused { bytes: vec![2; 150_000], at: 90_000, go: go.clone() });
+    let follow = rig.start(order(
+        "Sample",
+        "a",
+        &[
+            ("downloadFile", &["file", "https://example.com/a", "output", "/a"]),
+            ("downloadFile", &["file", "https://example.com/b", "output", "/b"]),
+            FIRST,
+        ],
+    ));
+    wait("the second download", || follow.look().step == 2 && follow.look().total > 0);
+    let look = follow.look();
+    assert_eq!((look.step, look.steps, look.total), (2, 3, 150_000), "each step counts its own bytes");
+    assert!(look.done < 150_000 && rig.state.transfers()[0].total() == 155_000);
+    go.store(true, std::sync::atomic::Ordering::Release);
+    rig.end(&follow).unwrap();
+}

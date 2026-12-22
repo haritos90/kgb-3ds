@@ -1,0 +1,167 @@
+//! What installs note and removals take.
+
+use super::*;
+use crate::archive::members::tests::zip;
+use crate::card::dirs;
+use crate::storage::STORE_FILE;
+
+const ARCHIVE: Line<'static> = ("downloadFile", &["file", "https://example.com/a.zip", "output", "/a.zip"]);
+const UNPACK: Line<'static> = ("extractFile", &["file", "/a.zip", "input", "", "output", "/"]);
+const DELETE_ARCHIVE: Line<'static> = ("deleteFile", &["file", "/a.zip"]);
+const PACKAGE: [Line<'static>; 3] = [
+    ("downloadFile", &["file", "https://example.com/a.cia", "output", "/a.cia"]),
+    ("installCia", &["file", "/a.cia"]),
+    ("deleteFile", &["file", "/a.cia"]),
+];
+
+/// Installs `members` as `script` of the app `Sample`.
+fn install(rig: &Rig, script: &str, members: &[(&str, &[u8])]) {
+    rig.serve("/a.zip", &zip(members));
+    let follow = rig.start(order("Sample", script, &[ARCHIVE, UNPACK, DELETE_ARCHIVE]));
+    rig.end(&follow).unwrap();
+}
+
+/// Each run noted: script, files as marked, folders.
+fn noted(rig: &Rig) -> Vec<String> {
+    let mut lines = Vec::new();
+    for run in rig.store.installed().unwrap() {
+        lines.push(run.script);
+        lines.extend(
+            run.placed.files().map(|file| format!("{}{}", if file.is_replaced { '*' } else { '+' }, file.path)),
+        );
+        lines.extend(run.placed.folders().map(|folder| format!("{folder}/")));
+    }
+    lines
+}
+
+fn removal(rig: &Rig) -> Removal {
+    Removal::noted(rig.fs.as_ref(), rig.system.as_ref(), &rig.store.installed().unwrap()).unwrap()
+}
+
+fn names(files: &[note::File]) -> Vec<&str> {
+    files.iter().map(|file| file.path.as_str()).collect()
+}
+
+#[test]
+fn a_removal_takes_what_was_placed_and_nothing_else() {
+    let rig = rig("remove");
+    rig.put("3ds/Sample/own.sav", "save");
+    rig.put("3ds/other.3dsx", "other");
+    rig.put("3ds/Sample/covered", "before");
+    let members: [(&str, &[u8]); 4] =
+        [("3ds/Sample/a.3dsx", b"1"), ("3ds/Sample/covered", b"2"), ("3ds/Sample/data/x/y", b"3"), ("full/a", b"4")];
+    install(&rig, "a.zip", &members);
+    rig.put("full/own", "mine");
+    let removal = removal(&rig);
+    let files = ["/3ds/Sample/a.3dsx", "/3ds/Sample/covered", "/3ds/Sample/data/x/y", "/full/a"];
+    assert_eq!(names(&removal.files), files);
+    assert_eq!(removal.files.iter().filter(|file| file.is_replaced).count(), 1);
+    assert_eq!(removal.folders, ["/3ds/Sample/data", "/3ds/Sample/data/x", "/full"]);
+    assert_eq!((removal.app.as_str(), removal.titles.len(), removal.left.len()), ("Sample", 0, 0));
+    rig.store.remove(&removal, Reach::Anywhere);
+    assert_eq!(rig.card(), ["3ds/Sample/own.sav=save", "3ds/other.3dsx=other", "full/own=mine"]);
+    let undone = rig.undone().concat();
+    assert!(files.iter().all(|file| undone.contains(&(*file).into())), "{undone:?}");
+    assert!(noted(&rig).is_empty());
+    // A second removal finds nothing.
+    assert!(self::removal(&rig).is_empty());
+}
+
+#[test]
+fn start_up_files_stay_and_are_named() {
+    let rig = rig("remove-start");
+    let members: [(&str, &[u8]); 3] = [("boot.3dsx", b"1"), ("a.txt", b"2"), ("b.txt", b"3")];
+    install(&rig, "a.zip", &members);
+    let removal = removal(&rig);
+    assert_eq!((names(&removal.files), removal.left.clone()), (vec!["/a.txt", "/b.txt"], vec!["/boot.3dsx".into()]));
+    rig.store.remove(&removal, Reach::Anywhere);
+    assert_eq!(rig.card(), ["boot.3dsx=1"]);
+    let listed =
+        ["%FIRM%/a.firm", "/boot.firm", "%3DSX%/none.3dsx", "%3DSX%/a.3dsx", "/3ds/kgb/settings.ini", "a", "/d"];
+    for file in ["luma/payloads/a.firm", "boot.firm", "3ds/a.3dsx", "d/in"] {
+        rig.put(file, "x");
+    }
+    rig.put("3ds/kgb/settings.ini", "");
+    let removal = Removal::listed(rig.fs.as_ref(), rig.system.as_ref(), "Sample", &listed, &[TITLE]).unwrap();
+    assert_eq!(names(&removal.files), ["/3ds/a.3dsx"]);
+    assert_eq!((removal.left.len(), removal.titles.len(), removal.folders.len()), (2, 0, 0));
+}
+
+#[test]
+fn a_title_is_named_and_left_to_its_own_uninstall() {
+    let rig = rig("remove-title");
+    rig.serve("/a.cia", &test_cia(TITLE));
+    rig.end(&rig.start(order("Sample", "a.cia", &PACKAGE))).unwrap();
+    let removal = removal(&rig);
+    assert_eq!((removal.titles.clone(), removal.is_empty()), (vec![TITLE], false));
+    rig.store.remove(&removal, Reach::Anywhere);
+    assert_eq!((rig.titles(), noted(&rig)), (vec![TITLE], vec!["a.cia".into()]));
+    let listed = Removal::listed(rig.fs.as_ref(), rig.system.as_ref(), "Sample", &[], &[TITLE, TITLE + 0x100]).unwrap();
+    assert_eq!(listed.titles, [TITLE]);
+}
+
+#[test]
+fn a_second_install_replaces_the_first_and_its_note() {
+    let rig = rig("again");
+    rig.put("3ds/Sample/covered", "before");
+    let first: [(&str, &[u8]); 4] =
+        [("3ds/Sample/a", b"1"), ("3ds/Sample/covered", b"1"), ("3ds/Sample/d/old", b"1"), ("3ds/Sample/gone", b"1")];
+    install(&rig, "a.zip", &first);
+    std::fs::remove_file(rig.root.join("3ds/Sample/gone")).unwrap();
+    install(&rig, "a.zip", &[("3ds/Sample/a", b"2"), ("3ds/Sample/covered", b"2"), ("3ds/Sample/new", b"2")]);
+    // The app's own files stay new; leftovers stay noted.
+    let wanted =
+        ["a.zip", "+/3ds/Sample/a", "*/3ds/Sample/covered", "+/3ds/Sample/d/old", "+/3ds/Sample/new", "/3ds/Sample/d/"];
+    assert_eq!(noted(&rig), wanted);
+    assert_eq!(rig.card()[0], "3ds/Sample/a=2");
+    assert!(rig.undone().concat().contains(&"/3ds/Sample/a".into()), "the first version can come back");
+}
+
+#[test]
+fn another_script_of_the_app_takes_over_what_it_places() {
+    let rig = rig("two-scripts");
+    install(&rig, "old.zip", &[("s/plugin", b"old"), ("s/only", b"old")]);
+    install(&rig, "new.zip", &[("s/plugin", b"new")]);
+    assert_eq!(noted(&rig), ["new.zip", "+/s/plugin", "old.zip", "+/s/only", "/s/"]);
+    install(&rig, "old.zip", &[("s/plugin", b"old"), ("s/only", b"old")]);
+    assert_eq!(noted(&rig), ["old.zip", "+/s/only", "+/s/plugin", "/s/"]);
+    assert_eq!(names(&removal(&rig).files), ["/s/only", "/s/plugin"]);
+}
+
+#[test]
+fn a_script_that_removes_an_app_clears_its_note() {
+    let rig = rig("remove-script");
+    install(&rig, "a.zip", &[("s/plugin", b"1")]);
+    let steps: [Line<'_>; 1] = [("deleteFile", &["file", "/s/plugin"])];
+    rig.end(&rig.start(order("Sample", "Remove", &steps))).unwrap();
+    assert!(noted(&rig).is_empty() && rig.card() == ["s/"]);
+}
+
+#[test]
+fn a_changed_note_never_leads_a_removal_astray() {
+    let rig = rig("note-changed");
+    rig.put("keep.txt", "x");
+    std::fs::create_dir_all(rig.root.join("Nintendo 3DS")).unwrap();
+    rig.put("Nintendo 3DS/a", "x");
+    let text = "run\tSample\ta\tv1\t2026-01-01\t5\n+\t/3ds/kgb/settings.ini\n+\t/Nintendo 3DS/a\n+\t/x/../keep.txt\n\
+        +\tkeep.txt\n+\t/3ds\n/\t/3ds\n/\t/3ds/kgb\n/\t/\n=\tFFFF\n";
+    let fs = rig.fs.as_ref();
+    crate::card::ensure_dirs(fs, dirs::APP).unwrap();
+    crate::card::write_whole(fs, "/3ds/kgb/settings.ini", b"x").unwrap();
+    crate::card::write_whole(fs, STORE_FILE, text.as_bytes()).unwrap();
+    let removal = removal(&rig);
+    assert!(removal.is_empty() && removal.folders.is_empty(), "{removal:?}");
+    rig.store.remove(&removal, Reach::Anywhere);
+    assert!(rig.root.join("Nintendo 3DS/a").exists() && rig.root.join("3ds/kgb/settings.ini").exists());
+}
+
+#[test]
+fn a_start_clears_what_a_cut_run_left_aside() {
+    let rig = rig("cut-run");
+    // Its own start has cleared the folder once this ran.
+    rig.run(&[("mkdir", &["directory", "/a"])]).unwrap();
+    rig.put("3ds/kgb/queue/0-1-members/0/1", "half");
+    rig.put("3ds/kgb/queue/0-2-a.zip", "half");
+    let _next = Installer::start(rig.system.clone(), rig.fs.clone(), rig.state.clone()).unwrap();
+    wait("a clean folder", || rig.aside().is_empty());
+}

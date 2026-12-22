@@ -1,0 +1,332 @@
+//! A script's steps, run in the install queue's turn.
+
+use std::io;
+use std::sync::Arc;
+
+use super::fetch::Web;
+use super::follow::{Ask, Ending, Follow};
+use super::ground::Ground;
+use super::note::{Installed, Notes, Placed};
+use super::pattern::Pattern;
+use super::place::{self, Output};
+use super::release;
+use super::scratch::{Found, Scratch};
+use super::script::{Plan, Step};
+use crate::archive::members::{self, Unpacking};
+use crate::card::{discard, metadata};
+use crate::failure::{Failure, Fault, Result};
+use crate::file_type::Format;
+use crate::install::errand::{Errand, Turn};
+use crate::paths;
+use crate::platform::Fs;
+use crate::pump;
+use crate::state::{Note, State, Transfer};
+use crate::storage::STORE_FILE;
+use crate::time;
+
+/// A script to run, as its app's page offers it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Order {
+    /// The app's name in its table.
+    pub app: String,
+    pub script: String,
+    /// The version and day the table gives.
+    pub version: String,
+    pub released: String,
+    pub plan: Plan,
+}
+
+/// An order with who follows it.
+pub(super) struct Run {
+    pub order: Order,
+    pub follow: Arc<Follow>,
+    pub notes: Arc<Notes>,
+    /// Drops last: a run that never starts ends cancelled.
+    pub ending: Ending,
+}
+
+/// What follows a step.
+enum Next {
+    /// The step after this many more.
+    After(usize),
+    /// The script is done.
+    End,
+}
+
+/// Which archive members a step takes, and where they go.
+struct Members<'a> {
+    wanted: &'a Pattern,
+    to: &'a Output,
+}
+
+impl Members<'_> {
+    /// Where the member `name` goes, if it is taken.
+    fn place(&self, name: &str) -> io::Result<Option<String>> {
+        self.wanted.after(name)?.map(|rest| self.to.at(rest)).transpose()
+    }
+}
+
+/// The steps as they run.
+struct Work<'a, 't> {
+    order: &'a Order,
+    follow: &'a Follow,
+    turn: &'a mut Turn<'t>,
+    transfer: Arc<Transfer>,
+    scratch: Scratch,
+    placed: Placed,
+    /// Folders asked about, and whether they may go.
+    asked: Vec<(String, bool)>,
+    /// Archives read, and members they gave.
+    archives: usize,
+    members: usize,
+}
+
+impl Errand for Run {
+    fn run(self: Box<Self>, turn: &mut Turn<'_>) -> Result<()> {
+        let Run { order, follow, notes, ending: _ending } = *self;
+        follow.begin(turn.transfer().clone());
+        let transfer = turn.transfer().clone();
+        let mut work = Work {
+            order: &order,
+            follow: &follow,
+            turn,
+            transfer: transfer.clone(),
+            scratch: Scratch::default(),
+            placed: Placed::default(),
+            asked: Vec::new(),
+            archives: 0,
+            members: 0,
+        };
+        let ended = work.all();
+        work.scratch.clear(work.turn.fs());
+        let placed = std::mem::take(&mut work.placed);
+        let ended = match ended {
+            // A cancel outranks the failure it causes.
+            Err(_) if transfer.is_cancelled() => Err(Fault::cancelled()),
+            ended => ended,
+        };
+        if ended.is_ok() {
+            let Order { app, script, version, released, .. } = order;
+            let noted = if placed.is_empty() {
+                notes.prune(turn.fs(), &app)
+            } else {
+                notes.add(turn.fs(), Installed { app, script, version, released, when: time::now(), placed })
+            };
+            turn.state().log_err(noted, |cause| Note::create_failed(STORE_FILE, cause));
+        }
+        follow.end(ended.clone());
+        ended
+    }
+}
+
+fn is_folder(fs: &dyn Fs, path: &str) -> Result<bool> {
+    Ok(metadata(fs, path)?.is_some_and(|found| found.is_folder))
+}
+
+impl Work<'_, '_> {
+    fn all(&mut self) -> Result<()> {
+        let mut next = 0;
+        while let Some(step) = self.order.plan.steps.get(next) {
+            pump::stop_if_cancelled(&self.transfer)?;
+            self.follow.step(next + 1);
+            match self.step(next, step)? {
+                Next::After(passed) => next = next.saturating_add(passed).saturating_add(1),
+                Next::End => break,
+            }
+        }
+        // A file whose delete was passed over is kept.
+        let left = self.scratch.left();
+        self.land(&left)?;
+        if self.archives > 0 && self.members == 0 && self.placed.is_empty() {
+            return Err(Failure::NothingExtracted.into());
+        }
+        Ok(())
+    }
+
+    fn step(&mut self, at: usize, step: &Step) -> Result<Next> {
+        match step {
+            Step::Download { link, to } => self.download(at, link, to)?,
+            Step::Release { project, file, to, takes_prereleases } => {
+                let link = release::find(&self.web(), project, file, *takes_prereleases)?;
+                self.download(at, &link, to)?;
+            }
+            Step::Extract { archive, members, to } => self.extract(at, archive, &Members { wanted: members, to })?,
+            Step::Install { package } => self.install(package)?,
+            Step::Delete { path } => self.delete(path)?,
+            Step::Move { from, to } => self.rename(at, from, to)?,
+            Step::MakeFolder { path } => self.change(|ground, placed| ground.make_folders(path, placed))?,
+            Step::RemoveFolder { path } => self.remove_folder(at, path)?,
+            Step::Ask { question, passes, name } => {
+                let ask = Ask::Store { text: question.clone(), name: name.clone() };
+                return Ok(match (self.ask(ask)?, *passes) {
+                    (true, _) => Next::After(0),
+                    (false, 0) => Next::End,
+                    (false, passes) => Next::After(passes),
+                });
+            }
+            Step::Skip { steps } => return Ok(Next::After(*steps)),
+        }
+        Ok(Next::After(0))
+    }
+
+    fn web(&self) -> Web<'_> {
+        let state: &State = self.turn.state();
+        Web { system: self.turn.system(), fs: self.turn.fs(), state, transfer: &self.transfer }
+    }
+
+    /// Changes the card through `change`, which notes what it placed.
+    fn change(&mut self, change: impl FnOnce(&Ground<'_>, &mut Placed) -> Result<()>) -> Result<()> {
+        let Work { turn, order, placed, .. } = self;
+        change(&Ground::new(turn.fs(), turn.state(), &order.app), placed)
+    }
+
+    /// Asks and waits for the answer; an error once cancelled.
+    fn ask(&self, ask: Ask) -> Result<bool> {
+        let answer = self.follow.ask(ask, || self.transfer.is_cancelled() || self.turn.is_closing());
+        answer.ok_or_else(Fault::cancelled)
+    }
+
+    /// Puts files of aside and path at their paths.
+    fn land(&mut self, files: &[(String, String)]) -> Result<()> {
+        if files.is_empty() {
+            return Ok(());
+        }
+        self.change(|ground, placed| ground.land(files, placed))?;
+        for (_, path) in files {
+            self.scratch.forget(self.turn.fs(), path);
+        }
+        Ok(())
+    }
+
+    /// Settles the one file at `aside`; a failure drops it.
+    fn settle_one(&mut self, at: usize, aside: &str, to: &str) -> Result<()> {
+        let landed = self.settle(at, vec![(aside.into(), to.into())]);
+        landed.inspect_err(|_| discard(self.turn.fs(), aside))
+    }
+
+    /// Keeps aside what a step after `at` deletes.
+    fn settle(&mut self, at: usize, files: Vec<(String, String)>) -> Result<()> {
+        let is_scratch = |(_, path): &(String, String)| self.order.plan.is_deleted_after(at + 1, path);
+        let (scratch, kept): (Vec<_>, Vec<_>) = files.into_iter().partition(is_scratch);
+        for (aside, path) in scratch {
+            self.scratch.hold(self.turn.fs(), &path, aside);
+        }
+        self.land(&kept)
+    }
+
+    fn download(&mut self, at: usize, link: &str, to: &str) -> Result<()> {
+        let aside = self.turn.scratch(paths::name(to));
+        self.web().download(link, &aside)?;
+        self.settle_one(at, &aside, to)
+    }
+
+    /// Where a step finds the file it names.
+    fn source(&self, path: &str) -> Result<String> {
+        match self.scratch.find(path) {
+            Found::Aside(aside) => Ok(aside.into()),
+            Found::Card if metadata(self.turn.fs(), path)?.is_some() => Ok(path.into()),
+            Found::Card | Found::Gone => Err(Fault { failure: Failure::NotFound, detail: Some(path.into()) }),
+        }
+    }
+
+    fn extract(&mut self, at: usize, archive: &str, members: &Members<'_>) -> Result<()> {
+        let source = self.source(archive)?;
+        // Only the script's own name tells the format.
+        let format = Format::of(archive).ok_or(Failure::NotAnArchive)?;
+        let aside = self.turn.scratch("members");
+        let unpacking = Unpacking {
+            fs: self.turn.fs(),
+            state: self.turn.state(),
+            transfer: &self.transfer,
+            archive: &source,
+            format,
+            aside: &aside,
+        };
+        let made = members::extract(&unpacking, &|name| members.place(name))?;
+        self.scratch.add_folder(aside);
+        self.archives += 1;
+        self.members += made.len();
+        let (files, folders): (Vec<_>, Vec<_>) = made.into_iter().partition(|member| member.aside.is_some());
+        let files: Vec<(String, String)> =
+            files.into_iter().filter_map(|member| Some((member.aside?, member.to))).collect();
+        let folders: Vec<String> = folders.into_iter().map(|member| member.to).collect();
+        self.confirm_guarded(at, files.iter().map(|(_, to)| to).chain(&folders))?;
+        for folder in &folders {
+            self.change(|ground, placed| ground.make_folders(folder, placed))?;
+        }
+        self.settle(at, files)
+    }
+
+    /// Asks before files reach guarded paths not named up front.
+    fn confirm_guarded<'p>(&self, at: usize, paths: impl Iterator<Item = &'p String>) -> Result<()> {
+        let plan = &self.order.plan;
+        let named = plan.guarded();
+        let is_named =
+            |path: &str| named.iter().any(|named| paths::is_same(named, path) || paths::is_inside(named, path));
+        let is_new =
+            |path: &&String| place::is_guarded(path) && !is_named(path) && !plan.is_deleted_after(at + 1, path);
+        let found: Vec<String> = paths.filter(is_new).cloned().collect();
+        if found.is_empty() || self.ask(Ask::Guarded(found))? { Ok(()) } else { Err(Fault::cancelled()) }
+    }
+
+    fn install(&mut self, package: &str) -> Result<()> {
+        let source = self.source(package)?;
+        let title = self.turn.install(&source, paths::name(package))?;
+        self.placed.add_title(title);
+        Ok(())
+    }
+
+    fn delete(&mut self, path: &str) -> Result<()> {
+        if let Found::Aside(_) = self.scratch.find(path) {
+            self.scratch.drop_file(self.turn.fs(), path);
+            return Ok(());
+        }
+        let source = self.source(path)?;
+        self.change(|ground, placed| ground.delete_file(&source, placed))
+    }
+
+    fn rename(&mut self, at: usize, from: &str, to: &str) -> Result<()> {
+        // The script's own file, or one of the card's.
+        self.source(from)?;
+        if let Some(aside) = self.scratch.take(from) {
+            return self.settle_one(at, &aside, to);
+        }
+        self.change(|ground, placed| ground.rename(from, to, placed))?;
+        self.scratch.forget(self.turn.fs(), to);
+        Ok(())
+    }
+
+    /// Asks once for every folder the script removes.
+    fn remove_folder(&mut self, at: usize, path: &str) -> Result<()> {
+        if !is_folder(self.turn.fs(), path)? {
+            return Ok(());
+        }
+        let known = self.asked.iter().find(|(folder, _)| paths::is_same(folder, path));
+        let may_go = if let Some((_, may_go)) = known {
+            *may_go
+        } else {
+            let folders = self.folders_from(at)?;
+            let may_go = self.ask(Ask::Remove(folders.clone()))?;
+            self.asked.extend(folders.into_iter().map(|folder| (folder, may_go)));
+            may_go
+        };
+        if may_go { self.change(|ground, placed| ground.delete(path, placed)) } else { Ok(()) }
+    }
+
+    /// The folders step `at` and later ones remove, if there.
+    fn folders_from(&self, at: usize) -> Result<Vec<String>> {
+        let mut found: Vec<String> = Vec::new();
+        for step in self.order.plan.steps.iter().skip(at) {
+            if let Step::RemoveFolder { path } = step
+                && !found.iter().any(|folder| paths::is_same(folder, path))
+                && is_folder(self.turn.fs(), path)?
+            {
+                found.push(path.clone());
+            }
+        }
+        Ok(found)
+    }
+}
+
+#[cfg(all(test, not(target_os = "horizon")))]
+mod tests;

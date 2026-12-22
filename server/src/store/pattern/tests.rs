@@ -102,6 +102,7 @@ fn what_it_cannot_match_is_not_taken() {
         "[a",
         "[z-a]",
         "[[:alpha:]]",
+        "[[a]",
         r"[a-\d]",
         "\\",
         r"\b",

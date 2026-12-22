@@ -164,6 +164,11 @@ const PLATFORM_PATTERNS: &[&str] = &[
     "Installer::delete_download(",
     "Installer::install_file(",
     "Installer::install_release(",
+    "store.install(",
+    "store.installed(",
+    "store.remove(",
+    "Removal::noted(",
+    "Removal::listed(",
     "self.installer().",
     "app.installer().",
 ];

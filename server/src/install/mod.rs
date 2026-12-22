@@ -35,6 +35,8 @@ mod worker;
 use crowd::{Crowd, Warnings};
 use errand::Errand;
 pub use prefix::Identity;
+#[cfg(test)]
+pub(crate) use prefix::cia as test_cia;
 use prefix::{Check, Prefix, homebrew_target, is_homebrew};
 use run::Ended;
 use saves::SaveGuard;

@@ -1,6 +1,77 @@
 //! Homebrew from the Store: its details, download scripts and removal.
 
 pub mod details;
+mod fetch;
+pub mod follow;
+mod ground;
+pub mod note;
 pub mod pattern;
 pub mod place;
+mod release;
+pub mod removal;
+mod run;
+mod scratch;
 pub mod script;
+
+use std::io;
+use std::sync::{Arc, Mutex};
+
+use crate::failure::Result;
+use crate::install::Installer;
+use crate::lock::LockExt;
+use crate::platform::Fs;
+use crate::state::{Note, Reach, State};
+use crate::storage::STORE_FILE;
+use follow::{Ending, Follow};
+use note::{Installed, Notes};
+use removal::Removal;
+pub use run::Order;
+use run::Run;
+
+/// The Store's work: scripts queued as installs, and their notes.
+pub struct Store {
+    installer: Arc<Installer>,
+    fs: Arc<dyn Fs>,
+    state: Arc<State>,
+    notes: Arc<Notes>,
+    runs: Mutex<Vec<Arc<Follow>>>,
+}
+
+impl Store {
+    pub fn new(installer: Arc<Installer>, fs: Arc<dyn Fs>, state: Arc<State>) -> Store {
+        Store { installer, fs, state, notes: Arc::default(), runs: Mutex::default() }
+    }
+
+    /// Queues `order` behind other installs; what comes back follows it.
+    pub fn install(&self, order: Order) -> Result<Arc<Follow>> {
+        let follow = Arc::new(Follow::new(&order.app, &order.script, order.plan.steps.len()));
+        let name = order.app.clone();
+        let (notes, ending) = (self.notes.clone(), Ending(follow.clone()));
+        let run = Run { order, follow: follow.clone(), notes, ending };
+        follow.wait_under(self.installer.queue_errand(&name, Box::new(run))?);
+        let mut runs = self.runs.locked();
+        runs.retain(|run| !run.is_ended());
+        runs.push(follow.clone());
+        Ok(follow)
+    }
+
+    /// Runs under way, and those ended since the last.
+    pub fn runs(&self) -> Vec<Arc<Follow>> {
+        self.runs.locked().clone()
+    }
+
+    /// Every run noted, each app's newest first; reads the card.
+    pub fn installed(&self) -> io::Result<Vec<Installed>> {
+        self.notes.read(self.fs.as_ref())
+    }
+
+    /// Deletes what `removal` names, on the caller's thread.
+    pub fn remove(&self, removal: &Removal, reach: Reach) {
+        removal.run(self.fs.as_ref(), &self.state, reach);
+        let pruned = self.notes.prune(self.fs.as_ref(), &removal.app);
+        self.state.log_err(pruned, |cause| Note::create_failed(STORE_FILE, cause));
+    }
+}
+
+#[cfg(all(test, not(target_os = "horizon")))]
+mod tests;

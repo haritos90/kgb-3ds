@@ -1,0 +1,103 @@
+//! Sites, archives and patterns that mean harm.
+
+use super::*;
+use crate::homebrew::fetch::FetchError;
+use crate::x509::Refusal;
+
+#[test]
+fn a_refused_certificate_ends_the_script() {
+    let mut system = HostSystem::default();
+    system.web_error = Some(FetchError::Certificate(Refusal::WrongName));
+    let rig = rig_with("certificate", system, None, Box::new(|_| None));
+    rig.serve("/a.3dsx", b"program");
+    assert_eq!(rig.failure(&[DOWNLOAD]), Failure::CertificateWrongName);
+    assert!(rig.card().is_empty());
+}
+
+#[test]
+fn a_redirect_is_followed_only_to_checked_addresses() {
+    let rig = rig("redirects");
+    let link = format!("{SITE}/a.3dsx");
+    let moved = |to: &str| rig.system.sites.serve(&link, Site::Moved(to.into()));
+    rig.serve("/b", b"program");
+    moved("/b");
+    assert_eq!((rig.run(&[DOWNLOAD]), rig.card()), (Ok(()), vec!["3ds/Sample/a.3dsx=program".into()]));
+    let refused = [
+        ("http://example.com/b", Failure::InsecureRedirect),
+        ("https://user:word@example.com/b", Failure::LinkCredentials),
+        ("ftp://example.com/b", Failure::LinkUnsupported),
+        ("https:///b", Failure::LinkInvalid),
+    ];
+    for (to, failure) in refused {
+        moved(to);
+        let before = rig.system.sites.asked().len();
+        assert_eq!(rig.failure(&[DOWNLOAD]), failure, "{to}");
+        assert_eq!(rig.system.sites.asked().len(), before + 1, "{to}: never asked");
+    }
+    moved(&format!("/{}", "b".repeat(5000)));
+    assert_eq!(rig.failure(&[DOWNLOAD]), Failure::LinkTooLong);
+    moved("/a.3dsx");
+    let before = rig.system.sites.asked().len();
+    assert_eq!(rig.failure(&[DOWNLOAD]), Failure::TooManyRedirects);
+    assert_eq!(rig.system.sites.asked().len(), before + 6);
+}
+
+#[test]
+fn an_answer_that_is_not_the_whole_file_is_refused() {
+    let rig = rig("part-answer");
+    for head in ["HTTP/1.1 206 \r\nContent-Range: bytes 0-1/9", "HTTP/1.1 200 \r\nContent-Encoding: gzip"] {
+        let wire = format!("{head}\r\nContent-Length: 2\r\n\r\nab").into_bytes();
+        rig.system.sites.serve(&format!("{SITE}/a.3dsx"), Site::Dripped { wire, every: std::time::Duration::ZERO });
+        assert_eq!(rig.failure(&[DOWNLOAD]), Failure::InvalidReply, "{head}");
+    }
+    assert!(rig.card().is_empty());
+}
+
+#[test]
+fn a_member_that_would_leave_its_folder_refuses_the_archive() {
+    let rig = rig("escape");
+    let steps = |input: &'static str, output: &'static str| {
+        let fields: &'static [&'static str] = Box::leak(Box::new(["file", "/a.zip", "input", input, "output", output]));
+        [ARCHIVE, ("extractFile", fields), DELETE_ARCHIVE]
+    };
+    let cases = [
+        ("s/../../boot.firm", "^s", "/3ds/Sample", Failure::ArchiveNameRefused),
+        ("s\\..\\..\\boot.firm", "^s", "/3ds/Sample", Failure::ArchiveNameRefused),
+        ("Nintendo 3DS/a", "", "/", Failure::ScriptPath),
+        ("nintendo 3ds/a", "", "/", Failure::ScriptPath),
+        ("3ds/kgb/settings.ini", "", "/", Failure::ScriptPath),
+        ("gb/settings.ini", "^", "/3ds/k", Failure::ScriptPath),
+        (":ctrnand/a", "", "/", Failure::ArchiveNameRefused),
+    ];
+    for (name, input, output, failure) in cases {
+        rig.serve("/a.zip", &zip(&[("s/fine", b"1"), (name, b"2")]));
+        assert_eq!(rig.failure(&steps(input, output)), failure, "{name}");
+        assert!(rig.card().is_empty(), "{name}: {:?}", rig.card());
+    }
+}
+
+#[test]
+fn a_pattern_that_never_ends_is_given_up() {
+    let rig = rig("endless");
+    let name = "a".repeat(200);
+    rig.serve("/a.zip", &zip(&[(&name, b"1")]));
+    let steps = [ARCHIVE, extract(&["file", "/a.zip", "input", ".*.*.*.*.*b", "output", "/b"]), DELETE_ARCHIVE];
+    assert_eq!(rig.failure(&steps), Failure::ScriptPattern);
+}
+
+#[test]
+fn start_up_files_not_named_before_are_asked_about() {
+    let rig = rig("guarded");
+    rig.serve("/a.zip", &zip(&[("boot.firm", b"1"), ("luma/config.ini", b"2"), ("a.txt", b"3")]));
+    let steps = [ARCHIVE, extract(&["file", "/a.zip", "input", "", "output", "/"]), DELETE_ARCHIVE];
+    let asked = Ask::Guarded(vec!["/boot.firm".into(), "/luma/config.ini".into()]);
+    let follow = rig.start(order("Sample", "a", &steps));
+    assert_eq!(answer(&follow, false), asked);
+    assert_eq!((rig.end(&follow), rig.card().len()), (Err(Fault::cancelled()), 0));
+    let follow = rig.start(order("Sample", "a", &steps));
+    assert_eq!(answer(&follow, true), asked);
+    assert_eq!((rig.end(&follow), rig.card().len()), (Ok(()), 3));
+    // Named up front, no question comes.
+    let named = [ARCHIVE, extract(&["file", "/a.zip", "input", "^luma", "output", "/luma"]), DELETE_ARCHIVE];
+    assert_eq!(rig.run(&named), Ok(()));
+}

@@ -121,7 +121,7 @@ fn unsupported(what: String) -> Fault {
 }
 
 /// `text`, if it is an encrypted link without credentials.
-pub fn link(text: &str) -> Result<String, Fault> {
+fn link(text: &str) -> Result<String, Fault> {
     if text.len() > MOST_LINK_BYTES {
         return Err(Failure::LinkTooLong.into());
     }

@@ -75,7 +75,7 @@ fn name_of(bytes: &[u8]) -> String {
 }
 
 /// `raw` with its escapes read; none for a wrong one.
-fn unescape(raw: &str) -> Option<String> {
+pub(super) fn unescape(raw: &str) -> Option<String> {
     let mut text = String::with_capacity(raw.len());
     let mut letters = raw.chars();
     while let Some(letter) = letters.next() {
@@ -131,7 +131,7 @@ impl Details {
         if bytes.len() > MOST_FILE_BYTES {
             return Err(Failure::ReplyTooLarge.into());
         }
-        if name.len() != NAME_DIGITS || !name_of(bytes).eq_ignore_ascii_case(name) {
+        if !name_of(bytes).eq_ignore_ascii_case(name) {
             return Err(Failure::DetailsMismatch.into());
         }
         let text = std::str::from_utf8(bytes).ok();

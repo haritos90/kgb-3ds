@@ -1,0 +1,188 @@
+//! A script's run as screens follow, answer and cancel it.
+
+use std::sync::{Arc, Condvar, Mutex};
+
+use crate::failure::{Fault, Result};
+use crate::lock::{CondvarExt, LockExt};
+use crate::period::ANSWER_POLL;
+use crate::state::Transfer;
+
+/// What a run asks before it goes on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Ask {
+    /// Whether these folders may go, with all inside.
+    Remove(Vec<String>),
+    /// Whether these start-up or system files may land.
+    Guarded(Vec<String>),
+    /// The store's own words.
+    Store {
+        text: String,
+        /// What the store calls the answer.
+        name: Option<String>,
+    },
+}
+
+/// A question, numbered so late answers meet no other.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Question {
+    pub number: u32,
+    pub ask: Ask,
+}
+
+/// Where a run stands.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Phase {
+    /// Another install runs first.
+    Waiting,
+    Running,
+    /// It waits for `Follow::answer`.
+    Asking(Question),
+    Ended(Result<()>),
+}
+
+/// A run at one moment.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Look {
+    pub phase: Phase,
+    /// The step it is at; zero before the first.
+    pub step: usize,
+    pub steps: usize,
+    /// Bytes of the running step.
+    pub done: u64,
+    /// Zero when unknown.
+    pub total: u64,
+}
+
+struct Stand {
+    phase: Phase,
+    step: usize,
+    /// The row that cancels it: waiting, then running.
+    row: Option<Arc<Transfer>>,
+    is_running: bool,
+    is_cancelled: bool,
+    /// The row's bytes, done and total, before this step.
+    before: (u64, u64),
+    asked: u32,
+    answer: Option<bool>,
+}
+
+/// One queued run, shared by its worker and the screens.
+pub struct Follow {
+    pub app: String,
+    pub script: String,
+    steps: usize,
+    stand: Mutex<Stand>,
+    wake: Condvar,
+}
+
+impl Follow {
+    pub(super) fn new(app: &str, script: &str, steps: usize) -> Follow {
+        let stand = Stand {
+            phase: Phase::Waiting,
+            step: 0,
+            row: None,
+            is_running: false,
+            is_cancelled: false,
+            before: (0, 0),
+            asked: 0,
+            answer: None,
+        };
+        Follow { app: app.into(), script: script.into(), steps, stand: Mutex::new(stand), wake: Condvar::new() }
+    }
+
+    pub fn look(&self) -> Look {
+        let stand = self.stand.locked();
+        let (done, total) = stand.row.as_ref().filter(|_| stand.is_running).map_or((0, 0), |row| row.progress());
+        Look {
+            phase: stand.phase.clone(),
+            step: stand.step,
+            steps: self.steps,
+            done: done.saturating_sub(stand.before.0),
+            total: total.saturating_sub(stand.before.1),
+        }
+    }
+
+    pub fn is_ended(&self) -> bool {
+        matches!(self.stand.locked().phase, Phase::Ended(_))
+    }
+
+    /// Answers question `number`; false when it is no longer asked.
+    pub fn answer(&self, number: u32, is_yes: bool) -> bool {
+        let mut stand = self.stand.locked();
+        let is_asked = matches!(&stand.phase, Phase::Asking(question) if question.number == number);
+        if is_asked {
+            stand.phase = Phase::Running;
+            stand.answer = Some(is_yes);
+            self.wake.notify_all();
+        }
+        is_asked
+    }
+
+    /// Stops it, waiting or running.
+    pub fn cancel(&self) {
+        let mut stand = self.stand.locked();
+        stand.is_cancelled = true;
+        if let Some(row) = &stand.row {
+            row.cancel();
+        }
+        self.wake.notify_all();
+    }
+
+    /// Takes the row it waits under, unless it already runs.
+    pub(super) fn wait_under(&self, row: Arc<Transfer>) {
+        self.stand.locked().row.get_or_insert(row);
+    }
+
+    /// Its turn came, listed as `row`.
+    pub(super) fn begin(&self, row: Arc<Transfer>) {
+        let mut stand = self.stand.locked();
+        if stand.is_cancelled {
+            row.cancel();
+        }
+        stand.is_running = true;
+        stand.row = Some(row);
+        stand.phase = Phase::Running;
+    }
+
+    /// Step `number`, from one, begins.
+    pub(super) fn step(&self, number: usize) {
+        let mut stand = self.stand.locked();
+        stand.before = stand.row.as_ref().map_or((0, 0), |row| row.progress());
+        stand.step = number;
+    }
+
+    /// Asks and waits; none once `is_stopped` says so.
+    pub(super) fn ask(&self, ask: Ask, is_stopped: impl Fn() -> bool) -> Option<bool> {
+        let mut stand = self.stand.locked();
+        stand.asked += 1;
+        stand.answer = None;
+        stand.phase = Phase::Asking(Question { number: stand.asked, ask });
+        loop {
+            if is_stopped() {
+                stand.phase = Phase::Running;
+                return None;
+            }
+            if let Some(answer) = stand.answer.take() {
+                return Some(answer);
+            }
+            stand = self.wake.wait_timeout_locked(stand, ANSWER_POLL);
+        }
+    }
+
+    /// Ends it; the first end stays.
+    pub(super) fn end(&self, ended: Result<()>) {
+        let mut stand = self.stand.locked();
+        if !matches!(stand.phase, Phase::Ended(_)) {
+            stand.phase = Phase::Ended(ended);
+        }
+    }
+}
+
+/// Ends its run as cancelled if nothing else did.
+pub(super) struct Ending(pub Arc<Follow>);
+
+impl Drop for Ending {
+    fn drop(&mut self) {
+        self.0.end(Err(Fault::cancelled()));
+    }
+}
