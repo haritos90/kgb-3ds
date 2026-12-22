@@ -218,7 +218,7 @@ pub(super) fn build_resume_queue(work: &ResumeWork<'_>, saved: &Resume) -> Queue
                 if work.cancel.load(Ordering::Relaxed) {
                     return QueueBuild::Cancelled;
                 }
-                work.playlists.load(work.fs);
+                work.playlists.load(work.fs, work.state);
             }
             if let Some(list) = work.playlists.playlist(id)
                 && list.tracks.iter().any(|path| paths::is_same(path, &saved.track_path))

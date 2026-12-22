@@ -197,7 +197,7 @@ fn restart_never_auto_plays_and_resume_restores_track_position_and_playlist() {
     let pl_id = first.nav.music.playlists.create("Night", &[]).unwrap();
     first.nav.music.playlists.add_track(&pl_id, "/music/AlbumA/01.wav").unwrap();
     first.nav.music.playlists.add_track(&pl_id, "/music/AlbumB/03.wav").unwrap();
-    first.nav.music.playlists.flush(first.app.sd.as_ref()).unwrap();
+    first.nav.music.playlists.flush(first.app.sd.as_ref(), &first.app.state).unwrap();
 
     // Play second playlist track, seek 10 s, then exit.
     first.tap(Touch::Tab(Tab::Music));

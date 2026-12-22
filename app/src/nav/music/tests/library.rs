@@ -202,7 +202,7 @@ fn song_options_favorites_and_playlist_picker_work() {
     // Reload from SD confirms Favorites and Road Trip persisted.
     bench.nav.tick(&bench.app, true);
     let reloaded = Playlists::default();
-    reloaded.load(bench.app.sd.as_ref());
+    reloaded.load(bench.app.sd.as_ref(), &bench.app.state);
     assert!(reloaded.is_favorite("/music/Ada/Dawn/01.wav"));
     assert_eq!(reloaded.snapshot()[1].tracks, ["/music/Ada/Dawn/01.wav", "/music/Ada/Dawn/02.wav"]);
     bench.app.music.quit();
@@ -291,7 +291,7 @@ fn playlists_view_protects_favorites_reorders_renames_and_deletes() {
     // Reload from SD confirms Favorites survived on disk.
     bench.nav.tick(&bench.app, true);
     let reloaded = Playlists::default();
-    reloaded.load(bench.app.sd.as_ref());
+    reloaded.load(bench.app.sd.as_ref(), &bench.app.state);
     assert!(reloaded.is_favorite("/music/Ada/Dawn/01.wav"));
     assert_eq!(reloaded.snapshot().len(), 1);
     bench.app.music.quit();

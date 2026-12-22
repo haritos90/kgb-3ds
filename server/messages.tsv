@@ -197,6 +197,7 @@ autorun_not_restored	warning	log_autorun_not_restored	cause	key
 ds_codes_removed	info	log_ds_codes_removed	path	key
 play_record_not_read	warning	log_play_record_not_read	cause	key
 play_record_not_kept	warning	log_play_record_not_kept	cause	key
+playlists_newer	warning	log_playlists_newer		key
 socket_verdict_not_saved	error	log_socket_verdict_not_saved	cause	key
 qr_needs_server	warning	log_qr_needs_server		key
 qr_no_random	warning	log_qr_no_random		key

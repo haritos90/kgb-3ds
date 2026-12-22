@@ -330,7 +330,7 @@ fn keep_music_cache_after_close_spawns_no_lanes_and_flushes_synchronously() {
     assert!(moved.nav.music.playlists.is_favorite("/music/AlbumA/moved.wav"));
     assert_eq!(moved.nav.music.resume.saved().map(|item| item.track_path.as_str()), Some("/music/AlbumA/moved.wav"));
     let disk_lists = Playlists::default();
-    disk_lists.load(moved.app.sd.as_ref());
+    disk_lists.load(moved.app.sd.as_ref(), &moved.app.state);
     assert!(disk_lists.is_favorite("/music/AlbumA/moved.wav"));
     assert_eq!(disk_lists.playlist(&mix).unwrap().tracks, ["/music/AlbumA/moved.wav"]);
     assert_eq!(resume::load(moved.app.sd.as_ref()).expect("persisted move").track_path, "/music/AlbumA/moved.wav");
@@ -358,7 +358,7 @@ fn keep_music_cache_after_close_spawns_no_lanes_and_flushes_synchronously() {
     assert_eq!(deleted.fake.lane_spawns.load(Ordering::Acquire), spawns_before, "delete shutdown spawns zero lanes");
     assert!(deleted.nav.music.resume.saved().is_none());
     let disk_lists = Playlists::default();
-    disk_lists.load(deleted.app.sd.as_ref());
+    disk_lists.load(deleted.app.sd.as_ref(), &deleted.app.state);
     assert_eq!(disk_lists.playlist(&list_id).unwrap().tracks, ["/music/AlbumA/01.wav"]);
     assert!(resume::load(deleted.app.sd.as_ref()).is_none());
 
@@ -391,7 +391,7 @@ fn keep_music_cache_after_close_spawns_no_lanes_and_flushes_synchronously() {
     assert_eq!(overflow.fake.lane_spawns.load(Ordering::Acquire), spawns_before, "overflow shutdown spawns zero lanes");
     assert!(overflow.nav.music.songs.is_empty());
     let disk_lists = Playlists::default();
-    disk_lists.load(overflow.app.sd.as_ref());
+    disk_lists.load(overflow.app.sd.as_ref(), &overflow.app.state);
     assert_eq!(disk_lists.playlist(&ov_list).unwrap().tracks, ["/music/AlbumA/late.wav"]);
     assert_eq!(
         resume::load(overflow.app.sd.as_ref()).expect("persisted overflow move").track_path,

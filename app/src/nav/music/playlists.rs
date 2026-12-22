@@ -79,17 +79,17 @@ impl State {
             let due = self.playlist_io.last_load_try.is_none_or(|at| now.saturating_duration_since(at) >= RETRY_PAUSE);
             if due {
                 self.playlist_io.last_load_try = Some(now);
-                let (fs, playlists) = (app.sd.clone(), self.playlists.clone());
-                self.playlist_io.loading.start(app, move || playlists.load(fs.as_ref()));
+                let (fs, state, playlists) = (app.sd.clone(), app.state.clone(), self.playlists.clone());
+                self.playlist_io.loading.start(app, move || playlists.load(fs.as_ref(), &state));
             }
         }
         if can_io && self.playlists.needs_flush() && self.playlist_io.saving.is_free() {
             let due = self.playlist_io.last_save_try.is_none_or(|at| now.saturating_duration_since(at) >= RETRY_PAUSE);
             if due {
                 self.playlist_io.last_save_try = Some(now);
-                let (fs, playlists) = (app.sd.clone(), self.playlists.clone());
+                let (fs, state, playlists) = (app.sd.clone(), app.state.clone(), self.playlists.clone());
                 self.playlist_io.saving.start(app, move || {
-                    playlists.flush(fs.as_ref()).ok();
+                    playlists.flush(fs.as_ref(), &state).ok();
                 });
             }
         }
@@ -313,9 +313,9 @@ impl State {
         {
             return;
         }
-        let (fs, playlists) = (app.sd.clone(), self.playlists.clone());
+        let (fs, state, playlists) = (app.sd.clone(), app.state.clone(), self.playlists.clone());
         self.playlist_io.saving.start(app, move || {
-            playlists.flush(fs.as_ref()).ok();
+            playlists.flush(fs.as_ref(), &state).ok();
         });
     }
 

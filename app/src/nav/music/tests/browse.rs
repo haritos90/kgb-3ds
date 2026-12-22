@@ -475,7 +475,7 @@ fn playlists_follow_a_folder_rename_and_offer_remove_missing_after_deletes() {
 
     // Persisted playlists reload cleanly with both missing tracks gone.
     let reloaded = Playlists::default();
-    reloaded.load(bench.app.sd.as_ref());
+    reloaded.load(bench.app.sd.as_ref(), &bench.app.state);
     assert_eq!(reloaded.favorites_count(), 0);
     assert_eq!(reloaded.playlist(&list_id).unwrap().tracks, ["/music/keep.wav"]);
     bench.app.music.quit();

@@ -3,13 +3,20 @@ mod kept;
 
 use std::io;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use super::format::decode;
 use super::*;
+use crate::config::Settings;
 use crate::host::HostFs;
 use crate::music::tags::Tags;
 use crate::music::{Codec, Format};
 use crate::platform::{Entry, FileRead, FileWrite, Fs, Space};
+
+fn state() -> Arc<State> {
+    State::new(Settings::default())
+}
 
 fn card(name: &str) -> HostFs {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/server-unit").join(name);
@@ -135,7 +142,7 @@ fn user_playlist_crud_dedup_and_reorder() {
 fn crc32_round_trip_and_corrupt_rebuild_and_transient_error_safety() {
     let fs = card("playlists-roundtrip");
     let store = Playlists::default();
-    store.load(&fs);
+    store.load(&fs, &state());
     assert!(store.is_loaded());
 
     store.toggle_favorite("/music/Star\tTrack.mp3").unwrap();
@@ -146,7 +153,7 @@ fn crc32_round_trip_and_corrupt_rebuild_and_transient_error_safety() {
 
     // Fresh store reads saved Favorites and user playlist accurately.
     let reloaded = Playlists::default();
-    reloaded.load(&fs);
+    reloaded.load(&fs, &state());
     assert!(reloaded.is_favorite("/MUSIC/STAR\tTRACK.MP3"));
     let lists = reloaded.snapshot();
     assert_eq!(lists.len(), 2);
@@ -157,22 +164,22 @@ fn crc32_round_trip_and_corrupt_rebuild_and_transient_error_safety() {
     // Transient read error preserves disk and replays pre-load edits.
     let faulty = FailingFs { inner: card("playlists-transient"), fail_reads: AtomicBool::new(false) };
     let initial = Playlists::default();
-    initial.load(&faulty);
+    initial.load(&faulty, &state());
     let kept = initial.create("Kept", &[]).unwrap();
     initial.add_track(&kept, "/music/kept.mp3").unwrap();
     initial.save(&faulty).unwrap();
 
     faulty.fail_reads.store(true, Ordering::Relaxed);
     let resilient = Playlists::default();
-    resilient.load(&faulty);
+    resilient.load(&faulty, &state());
     assert!(!resilient.is_loaded());
     resilient.toggle_favorite("/music/new_fav.mp3").unwrap();
     assert!(!resilient.save(&faulty).unwrap(), "unloaded store must not overwrite disk");
 
     faulty.fail_reads.store(false, Ordering::Relaxed);
-    assert!(resilient.flush(&faulty).unwrap());
+    assert!(resilient.flush(&faulty, &state()).unwrap());
     let merged = Playlists::default();
-    merged.load(&faulty);
+    merged.load(&faulty, &state());
     assert!(merged.is_favorite("/music/new_fav.mp3"));
     assert!(merged.snapshot().iter().any(|list| list.name == "Kept" && list.tracks == ["/music/kept.mp3"]));
 
@@ -181,7 +188,7 @@ fn crc32_round_trip_and_corrupt_rebuild_and_transient_error_safety() {
     card::ensure_dirs(&corrupt_fs, dirs::APP).unwrap();
     card::write_whole(&corrupt_fs, PLAYLISTS_FILE, b"playlists\t1\np\tfavorites\ts\t\nend\t1\t00000000\n").unwrap();
     let rebuilt = Playlists::default();
-    rebuilt.load(&corrupt_fs);
+    rebuilt.load(&corrupt_fs, &state());
     assert!(rebuilt.is_loaded() && rebuilt.is_dirty());
     assert_eq!(rebuilt.snapshot().len(), 1);
     assert!(rebuilt.save(&corrupt_fs).unwrap());
@@ -229,7 +236,7 @@ fn bounds_and_track_hydration_work_without_card_io() {
 fn preload_create_collision_remaps_ids_and_preserves_disk_playlists() {
     let fs = card("playlists-replay-remap");
     let seed = Playlists::default();
-    seed.load(&fs);
+    seed.load(&fs, &state());
     let disk_id = seed.create("Kept", &[]).unwrap();
     assert_eq!(disk_id, "u-1");
     seed.add_track(&disk_id, "/music/kept.mp3").unwrap();
@@ -251,7 +258,7 @@ fn preload_create_collision_remaps_ids_and_preserves_disk_playlists() {
     pending.add_track(&clash, "/music/wrong.mp3").unwrap();
     pending.delete(&clash).unwrap();
 
-    pending.load(&fs);
+    pending.load(&fs, &state());
     let lists = pending.snapshot();
     assert_eq!(lists.len(), 3);
     assert_eq!(lists[1].id, "u-1");
@@ -272,7 +279,7 @@ fn max_u64_id_case_variant_favorites_and_max_bytes_stay_safe() {
     card::write_whole(&fs, PLAYLISTS_FILE, full.as_bytes()).unwrap();
 
     let store = Playlists::default();
-    store.load(&fs);
+    store.load(&fs, &state());
     assert_eq!(store.snapshot().len(), 2);
     let added = store.create("After", &[]).unwrap();
     assert_ne!(added, max_id);
@@ -284,7 +291,7 @@ fn max_u64_id_case_variant_favorites_and_max_bytes_stay_safe() {
 
     // Custom max_bytes cap is honoured during load().
     let tiny = Playlists::with_max_bytes(16);
-    tiny.load(&fs);
+    tiny.load(&fs, &state());
     assert!(tiny.is_loaded() && tiny.is_dirty());
     assert_eq!(tiny.snapshot().len(), 1);
 }
@@ -344,12 +351,12 @@ fn preload_remap_replays_on_load_and_noop_stays_clean() {
     seed.toggle_favorite("/music/keep.mp3").unwrap();
     seed.add_track(&list_id, "/music/AlbumA/01.mp3").unwrap();
     seed.add_track(&list_id, "/music/keep.mp3").unwrap();
-    seed.flush(&fs).unwrap();
+    seed.flush(&fs, &state()).unwrap();
 
     // Matching pre-load ops replay on load and mark dirty.
     let replayed = Playlists::default();
     assert_eq!(replayed.remap_prefix("/music/AlbumA", "/music/AlbumB"), 0);
-    replayed.load(&fs);
+    replayed.load(&fs, &state());
     assert!(replayed.needs_flush(), "matching pre-load replay marks dirty");
     assert!(replayed.is_favorite("/music/AlbumB/01.mp3"));
     assert!(replayed.is_favorite("/music/keep.mp3"));
@@ -358,7 +365,7 @@ fn preload_remap_replays_on_load_and_noop_stays_clean() {
     // Non-matching pre-load ops replay cleanly without marking dirty.
     let untouched = Playlists::default();
     untouched.remap_prefix("/music/Other", "/music/Moved");
-    untouched.load(&fs);
+    untouched.load(&fs, &state());
     assert!(!untouched.needs_flush(), "non-matching pre-load ops stay clean");
     assert_eq!(untouched.playlist(&list_id).unwrap().tracks, ["/music/AlbumA/01.mp3", "/music/keep.mp3"]);
 

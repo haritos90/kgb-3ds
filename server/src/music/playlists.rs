@@ -2,6 +2,7 @@
 
 mod format;
 mod inner;
+mod loading;
 #[cfg(test)]
 mod tests;
 
@@ -16,9 +17,11 @@ use crate::card::{self, dirs};
 use crate::lock::LockExt;
 use crate::paths::{self, stem};
 use crate::platform::Fs;
+use crate::state::State;
 use crate::storage::PLAYLISTS_FILE;
-use format::{decode, encode};
-use inner::{Inner, Loaded, PendingOp};
+use format::encode;
+use inner::{Inner, PendingOp};
+use loading::Loaded;
 
 /// Stable internal ID for the built-in Favorites playlist.
 pub const FAVORITES_ID: &str = "favorites";
@@ -335,46 +338,32 @@ impl Playlists {
         removed
     }
 
-    /// Loads from card; corrupt rebuilds, transient errors keep disk.
-    pub fn load(&self, fs: &dyn Fs) {
-        if self.is_loaded.load(Ordering::Acquire) {
+    /// Loads from card; transient errors keep disk for another try.
+    pub fn load(&self, fs: &dyn Fs, state: &State) {
+        let _alone = self.write.locked();
+        if self.is_loaded() {
             return;
         }
-        let loaded = match card::read_kept(fs, PLAYLISTS_FILE, self.max_bytes as u64) {
-            Ok(bytes) => decode(&bytes).map_or(Loaded::Rebuild, Loaded::List),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Loaded::Missing,
-            Err(error) if matches!(error.kind(), io::ErrorKind::FileTooLarge | io::ErrorKind::InvalidData) => {
-                Loaded::Rebuild
-            }
-            Err(_) => Loaded::Failed,
-        };
+        let loaded = loading::load(fs, state, self.max_bytes as u64);
         if matches!(loaded, Loaded::Failed) {
             return;
         }
         let mut inner = self.inner.locked();
-        if inner.is_loaded {
-            return;
-        }
         inner.is_loaded = true;
         self.is_loaded.store(true, Ordering::Release);
         let pending = std::mem::take(&mut inner.pending);
+        let is_damaged = matches!(loaded, Loaded::Damaged(_));
         match loaded {
             Loaded::Missing | Loaded::Failed => {
                 inner.ensure_favorites();
                 inner.sync_next_id();
             }
-            Loaded::Rebuild => {
-                inner.ensure_favorites();
-                inner.sync_next_id();
-                inner.note_change();
-            }
-            Loaded::List(list) => {
+            Loaded::Newer => (inner.is_unsaved, inner.is_dirty) = (true, false),
+            Loaded::Damaged(list) | Loaded::List(list) => {
                 inner.playlists = list;
                 inner.ensure_favorites();
                 inner.sync_next_id();
-                if pending.is_empty() {
-                    inner.revision += 1;
-                } else if inner.replay(pending, self.max_bytes) {
+                if inner.replay(pending, self.max_bytes) || is_damaged {
                     inner.note_change();
                 } else {
                     inner.revision += 1;
@@ -404,13 +393,13 @@ impl Playlists {
     }
 
     /// Retries deferred load if needed, then saves when dirty.
-    pub fn flush(&self, fs: &dyn Fs) -> io::Result<bool> {
+    pub fn flush(&self, fs: &dyn Fs, state: &State) -> io::Result<bool> {
         let needs_load = {
             let inner = self.inner.locked();
             !inner.is_loaded && (inner.is_dirty || !inner.pending.is_empty())
         };
         if needs_load {
-            self.load(fs);
+            self.load(fs, state);
         }
         self.save(fs)
     }

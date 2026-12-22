@@ -14,6 +14,8 @@ const TRACK: &str = "t";
 const SYSTEM: &str = "s";
 const USER: &str = "u";
 const ID_BYTES_MAX: usize = 64;
+/// Enough of a file to tell its format.
+pub(super) const HEAD_BYTES: usize = 32;
 
 /// One TSV line being written.
 struct Line(String);
@@ -214,6 +216,18 @@ fn is_valid_id(id: &str) -> bool {
         && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
 }
 
+/// Whether a later version of the app wrote the file.
+pub(super) fn is_newer(bytes: &[u8]) -> bool {
+    let head = String::from_utf8_lossy(&bytes[..bytes.len().min(HEAD_BYTES)]);
+    let format = head.strip_prefix(MAGIC).and_then(|rest| rest.strip_prefix(FIELD)?.split([FIELD, '\n']).next());
+    format.and_then(|format| format.parse::<u32>().ok()).is_some_and(|format| format > FORMAT)
+}
+
+/// What can still be read of a damaged file.
+pub(super) fn salvage(bytes: &[u8]) -> Vec<Playlist> {
+    lists(String::from_utf8_lossy(bytes).lines()).0
+}
+
 /// Decodes saved playlists; none when damaged or unknown version.
 pub(super) fn decode(bytes: &[u8]) -> Option<Vec<Playlist>> {
     let text = std::str::from_utf8(bytes).ok()?;
@@ -232,7 +246,13 @@ pub(super) fn decode(bytes: &[u8]) -> Option<Vec<Playlist>> {
     let is_known = head.next()? == MAGIC && head.next()?.parse::<u32>().ok()? == FORMAT && head.next().is_none();
     let lines: Vec<&str> = lines.collect();
     (is_known && lines.len() == count).then_some(())?;
+    let (out, is_whole) = lists(lines.into_iter());
+    is_whole.then_some(out)
+}
 
+/// The playlists `lines` spell, and whether every line was sound.
+fn lists<'a>(lines: impl Iterator<Item = &'a str>) -> (Vec<Playlist>, bool) {
+    let mut is_whole = true;
     let mut out: Vec<Playlist> = Vec::new();
     let mut seen_ids: HashSet<String> = HashSet::new();
     let mut seen_names: HashSet<String> = HashSet::new();
@@ -246,14 +266,12 @@ pub(super) fn decode(bytes: &[u8]) -> Option<Vec<Playlist>> {
                 let id = fields.raw().to_string();
                 let kind = fields.raw();
                 let name = fields.words();
-                if !fields.is_done() || !is_valid_id(&id) {
-                    return None;
+                let is_system = kind == SYSTEM && id == FAVORITES_ID;
+                let is_user = kind == USER && !id.eq_ignore_ascii_case(FAVORITES_ID);
+                if !fields.is_done() || !is_valid_id(&id) || !(is_system || is_user) {
+                    (is_whole, accepting) = (false, false);
+                    continue;
                 }
-                let is_system = match kind {
-                    SYSTEM if id == FAVORITES_ID => true,
-                    USER if !id.eq_ignore_ascii_case(FAVORITES_ID) => false,
-                    _ => return None,
-                };
                 if out.len() >= PLAYLISTS_MAX || !seen_ids.insert(id.to_ascii_lowercase()) {
                     accepting = false;
                     continue;
@@ -277,7 +295,8 @@ pub(super) fn decode(bytes: &[u8]) -> Option<Vec<Playlist>> {
             TRACK => {
                 let path = fields.words();
                 if !fields.is_done() || out.is_empty() || !is_valid_path(&path) {
-                    return None;
+                    is_whole = false;
+                    continue;
                 }
                 if !accepting {
                     continue;
@@ -289,8 +308,8 @@ pub(super) fn decode(bytes: &[u8]) -> Option<Vec<Playlist>> {
                     playlist.tracks.push(path);
                 }
             }
-            _ => return None,
+            _ => (is_whole, accepting) = (false, false),
         }
     }
-    Some(out)
+    (out, is_whole)
 }

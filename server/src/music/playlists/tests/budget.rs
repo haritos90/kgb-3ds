@@ -12,7 +12,7 @@ fn byte_budget_refuses_overflowing_mutations_and_round_trips_losslessly() {
 
     // Store capped at exact size refuses any growing edit.
     let store = Playlists::with_max_bytes(exact);
-    store.load(&fs);
+    store.load(&fs, &state());
     let id = store.create("Mix\\1", &[]).unwrap();
     assert_eq!(store.add_track(&id, "/music/a\t1.mp3"), Ok(true));
     assert_eq!(store.add_track(&id, "/music/b.mp3"), Ok(true));
@@ -34,7 +34,7 @@ fn byte_budget_refuses_overflowing_mutations_and_round_trips_losslessly() {
     assert_eq!(store.rename(&id, "Mix", &[]), Ok(()));
     assert!(store.save(&fs).unwrap());
     let reloaded = Playlists::with_max_bytes(exact);
-    reloaded.load(&fs);
+    reloaded.load(&fs, &state());
     assert_eq!(reloaded.snapshot(), store.snapshot());
     assert!(encode(&reloaded.snapshot(), exact).len() <= exact);
 }
@@ -161,7 +161,7 @@ fn oversized_after_remap_allows_shrinking_or_equal_rename_and_refuses_growth() {
 fn preload_replay_enforces_byte_budget_without_clobbering_disk() {
     let fs = card("playlists-replay-budget");
     let seed = Playlists::default();
-    seed.load(&fs);
+    seed.load(&fs, &state());
     let kept_id = seed.create("Kept", &[]).unwrap();
     for path in ["/music/kept_one.mp3", "/music/kept_two.mp3", "/music/kept_three.mp3"] {
         seed.add_track(&kept_id, path).unwrap();
@@ -175,7 +175,7 @@ fn preload_replay_enforces_byte_budget_without_clobbering_disk() {
     let temp = store_a.create("Extra", &[]).unwrap();
     store_a.add_track(&temp, "/music/extra.mp3").unwrap();
     store_a.toggle_favorite("/music/fav_over.mp3").unwrap();
-    store_a.load(&fs);
+    store_a.load(&fs, &state());
     assert_eq!(store_a.snapshot().len(), 2, "disk playlists preserved, overflow create skipped");
     assert_eq!(
         store_a.playlist(&kept_id).unwrap().tracks,
@@ -186,7 +186,7 @@ fn preload_replay_enforces_byte_budget_without_clobbering_disk() {
 
     // Pre-load create fits while later rename and track overflow.
     let with_small = Playlists::default();
-    with_small.load(&fs);
+    with_small.load(&fs, &state());
     with_small.create("A", &[]).unwrap();
     let cap_b = format::encoded_bytes(&with_small.snapshot()) + 2;
 
@@ -194,7 +194,7 @@ fn preload_replay_enforces_byte_budget_without_clobbering_disk() {
     let prov = store_b.create("A", &[]).unwrap();
     store_b.rename(&prov, "WayTooLongPlaylistName", &[]).unwrap();
     store_b.add_track(&prov, "/music/way_too_long_track.mp3").unwrap();
-    store_b.load(&fs);
+    store_b.load(&fs, &state());
     let lists = store_b.snapshot();
     assert_eq!(lists.len(), 3);
     assert_eq!(lists[1].name, "Kept");

@@ -175,7 +175,7 @@ fn restoring_missing_track_at_playlists_root_clears_stale_status_and_respects_wr
     bench.press(Key::B);
 
     // Pruning while writing updates memory and defers disk flush.
-    bench.nav.music.playlists.flush(bench.app.sd.as_ref()).unwrap();
+    bench.nav.music.playlists.flush(bench.app.sd.as_ref(), &bench.app.state).unwrap();
     bench.app.sd.remove_file("/music/a.wav").unwrap();
     bench.nav.music.playlist_io.invalidate_checked();
     let writer = bench.app.state.begin(Job::new(Kind::Upload, Subject::Path("/other.bin".into())), 10, Reach::Anywhere);
@@ -183,7 +183,7 @@ fn restoring_missing_track_at_playlists_root_clears_stale_status_and_respects_wr
     assert!(bench.nav.music.playlists.playlist(&list_id).unwrap().tracks.is_empty());
     assert!(bench.nav.music.playlists.needs_flush(), "flush defers while upload writes");
     let on_disk = Playlists::default();
-    on_disk.load(bench.app.sd.as_ref());
+    on_disk.load(bench.app.sd.as_ref(), &bench.app.state);
     assert_eq!(on_disk.playlist(&list_id).unwrap().tracks, ["/music/a.wav"], "disk untouched during write");
     drop(writer);
     bench.screens();

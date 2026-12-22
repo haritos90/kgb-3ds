@@ -17,14 +17,6 @@ pub(super) enum PendingOp {
     RemapPrefix { from: String, to: String },
 }
 
-/// Result of reading and decoding the card file unlocked.
-pub(super) enum Loaded {
-    Missing,
-    Failed,
-    Rebuild,
-    List(Vec<Playlist>),
-}
-
 pub(super) struct Inner {
     /// Built-in Favorites stays pinned at index 0.
     pub playlists: Vec<Playlist>,
@@ -36,6 +28,8 @@ pub(super) struct Inner {
     pub revision: u64,
     pub is_dirty: bool,
     pub is_loaded: bool,
+    /// A later version's file is kept: edits stay in RAM.
+    pub is_unsaved: bool,
     pub pending: Vec<PendingOp>,
 }
 
@@ -49,6 +43,7 @@ impl Default for Inner {
             revision: 0,
             is_dirty: false,
             is_loaded: false,
+            is_unsaved: false,
             pending: Vec::new(),
         }
     }
@@ -60,7 +55,7 @@ pub(super) fn favorites_playlist() -> Playlist {
 
 impl Inner {
     pub(super) fn note_change(&mut self) {
-        self.is_dirty = true;
+        self.is_dirty = !self.is_unsaved;
         self.generation += 1;
         self.revision += 1;
     }
