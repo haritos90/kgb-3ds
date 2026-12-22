@@ -25,6 +25,8 @@ pub enum Error {
     /// payload, PPMd filters, arbitrary RAR VM filter programs, or the RAR
     /// 7.x compression algorithm.
     Unsupported(&'static str),
+    /// The caller asked to stop. Not in the published 0.1.11.
+    Stopped,
 }
 
 pub type Result<T> = core::result::Result<T, Error>;
@@ -37,6 +39,7 @@ impl fmt::Display for Error {
             Error::Malformed(what) => write!(f, "malformed RAR structure: {what}"),
             Error::BadCrc(what) => write!(f, "CRC mismatch: {what}"),
             Error::Unsupported(what) => write!(f, "unsupported RAR feature: {what}"),
+            Error::Stopped => write!(f, "stopped"),
         }
     }
 }

@@ -35,6 +35,7 @@
 //! ARM branch fixup. Each is declared mid-stream and applied the moment its
 //! range completes, so a later match can reference the filtered bytes.
 
+use alloc::collections::VecDeque;
 use alloc::vec;
 use alloc::vec::Vec;
 
@@ -82,10 +83,15 @@ struct Tables {
 /// `unpacked_size` is the declared size, or `None` when the header said the
 /// size is unknown and extraction runs until the stream ends. `dict_size`
 /// bounds the back-reference window.
-pub fn unpack(data: &[u8], unpacked_size: Option<u64>, dict_size: u64) -> Result<Vec<u8>> {
+pub fn unpack(
+    data: &[u8],
+    unpacked_size: Option<u64>,
+    dict_size: u64,
+    is_stopped: crate::Stop<'_>,
+) -> Result<Vec<u8>> {
     let mut u = Unpacker::new(dict_size);
     u.begin_member(unpacked_size)?;
-    u.run(data)?;
+    u.run(data, is_stopped)?;
     u.finish()
 }
 
@@ -110,7 +116,7 @@ pub struct Unpacker {
     /// Most-recent-first distance cache.
     dist_cache: [usize; 4],
     last_len: usize,
-    filters: Vec<FilterInfo>,
+    filters: VecDeque<FilterInfo>,
     last_filter_start: usize,
     last_filter_len: usize,
 }
@@ -135,7 +141,7 @@ impl Unpacker {
             tables: None,
             dist_cache: [0; 4],
             last_len: 0,
-            filters: Vec::new(),
+            filters: VecDeque::new(),
             last_filter_start: 0,
             last_filter_len: 0,
         }
@@ -170,11 +176,14 @@ impl Unpacker {
 
     /// Feed one packed area. A member may arrive in one call; a solid group
     /// is several calls against the same window.
-    pub fn run(&mut self, data: &[u8]) -> Result<()> {
+    pub fn run(&mut self, data: &[u8], is_stopped: crate::Stop<'_>) -> Result<()> {
         let mut offset = 0usize;
         let mut last_block = false;
         let mut blocks = 0usize;
         while !last_block {
+            if is_stopped() {
+                return Err(Error::Stopped);
+            }
             if data.len() - offset < 3 {
                 return Err(Error::Truncated);
             }
@@ -229,7 +238,7 @@ impl Unpacker {
                 return Err(Error::Malformed("compressed data without huffman tables"));
             }
 
-            self.decode_block(&mut br, valid_bits)?;
+            self.decode_block(&mut br, valid_bits, is_stopped)?;
 
             last_block = flags & 0x40 != 0;
             blocks += 1;
@@ -386,10 +395,20 @@ impl Unpacker {
     // ---------------------------------------------------------- commands
 
     /// Decode commands until the block's valid bits run out.
-    fn decode_block(&mut self, br: &mut BitReader, valid_bits: usize) -> Result<()> {
+    fn decode_block(
+        &mut self,
+        br: &mut BitReader,
+        valid_bits: usize,
+        is_stopped: crate::Stop<'_>,
+    ) -> Result<()> {
+        let mut symbols = 0u8;
         loop {
             if br.bit_pos() >= valid_bits {
                 break;
+            }
+            symbols = symbols.wrapping_add(1);
+            if symbols == 0 && is_stopped() {
+                return Err(Error::Stopped);
             }
             let num = {
                 let t = self.tables.as_ref().ok_or(Error::Malformed("no tables"))?;
@@ -544,10 +563,23 @@ impl Unpacker {
 
         // A filter range must not overlap the previous one and must fit in
         // half the dictionary, which is the format's own bound.
-        let valid_start = self.last_filter_start == 0
-            || self.len + block_start >= self.last_filter_start + self.last_filter_len;
+        //
+        // Differs from the published 0.1.11, which lets any number of
+        // ranges overlap while the previous one began at the first byte.
+        // It also takes one that ends past the member, which never completes,
+        // and on a 32-bit machine such a range may wrap round.
+        let start = self.len.checked_add(block_start);
+        let end = start.and_then(|start| start.checked_add(block_length));
+        let (Some(start), Some(end)) = (start, end) else {
+            return Err(Error::Malformed("invalid filter parameters"));
+        };
+        let valid_start = start >= self.last_filter_start + self.last_filter_len;
+        let is_past = self
+            .unpacked_target
+            .is_some_and(|size| (end - self.member_start) as u64 > size);
         if !(4..=0x400000).contains(&block_length)
             || !valid_start
+            || is_past
             || block_length > self.dict_limit / 2
         {
             return Err(Error::Malformed("invalid filter parameters"));
@@ -558,13 +590,12 @@ impl Unpacker {
             channels = br.take(5)? as usize + 1;
         }
 
-        let start = self.len + block_start;
         // Differs from the published 0.1.11, where the list grows with the
         // packed data. No packer leaves near as many waiting.
         if self.filters.len() >= crate::MAX_PENDING_FILTERS {
             return Err(Error::Malformed("too many pending filters"));
         }
-        self.filters.push(FilterInfo {
+        self.filters.push_back(FilterInfo {
             ftype,
             block_start: start,
             block_length,
@@ -581,12 +612,15 @@ impl Unpacker {
     /// each filter is applied the moment its range completes, replacing the
     /// region bytes in the member output.
     fn apply_ready_filters(&mut self) -> Result<()> {
-        while let Some(f) = self.filters.first() {
+        while let Some(f) = self.filters.front() {
             let end = f.block_start + f.block_length;
             if end > self.len {
                 break;
             }
-            let f = self.filters.remove(0);
+            // A queue, where the published 0.1.11 moves the whole list.
+            let Some(f) = self.filters.pop_front() else {
+                break;
+            };
             let mut region = Vec::new();
             crate::reserve(&mut region, f.block_length as u64)?;
             for p in f.block_start..end {

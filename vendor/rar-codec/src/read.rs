@@ -306,6 +306,16 @@ impl<'a> Archive<'a> {
     /// decompressor for its format. A member split across volumes is refused
     /// unless the archive was opened with [`Archive::open_multi`].
     pub fn extract(&self, entry: &Entry<'a>) -> Result<Vec<u8>> {
+        self.extract_unless(entry, &|| false)
+    }
+
+    /// Like [`Archive::extract`], with [`Error::Stopped`] soon after
+    /// `is_stopped` says so. Not in the published 0.1.11.
+    pub fn extract_unless(
+        &self,
+        entry: &Entry<'a>,
+        is_stopped: &dyn Fn() -> bool,
+    ) -> Result<Vec<u8>> {
         let idx = self
             .entries
             .iter()
@@ -314,10 +324,10 @@ impl<'a> Archive<'a> {
                     || (e.name == entry.name && e.data_offset == entry.data_offset)
             })
             .ok_or(Error::Malformed("entry does not belong to this archive"))?;
-        self.extract_index(idx)
+        self.extract_index(idx, is_stopped)
     }
 
-    fn extract_index(&self, idx: usize) -> Result<Vec<u8>> {
+    fn extract_index(&self, idx: usize, is_stopped: crate::Stop<'_>) -> Result<Vec<u8>> {
         let entry = &self.entries[idx];
         if entry.encrypted {
             return Err(Error::Unsupported("encrypted payload"));
@@ -336,7 +346,7 @@ impl<'a> Archive<'a> {
         // so the shared window and tables stay in sync with the rest of
         // the group.
         if entry.solid {
-            return self.extract_solid(idx);
+            return self.extract_solid(idx, is_stopped);
         }
         let packed = self.packed_bytes_for(idx)?;
         let out = if entry.method == 0 || entry.method == METHOD_STORE {
@@ -347,9 +357,9 @@ impl<'a> Archive<'a> {
             } else {
                 Some(entry.unpacked_size)
             };
-            crate::unpack::unpack(&packed, unp, entry.dictionary_size)?
+            crate::unpack::unpack(&packed, unp, entry.dictionary_size, is_stopped)?
         } else {
-            crate::unpack3::unpack(&packed, entry.unpacked_size)?
+            crate::unpack3::unpack(&packed, entry.unpacked_size, is_stopped)?
         };
         if let Some(want) = entry.crc32 {
             if !entry.split_after && !entry.split_before {
@@ -409,7 +419,7 @@ impl<'a> Archive<'a> {
     /// decoding the run from its first entry. Progress is cached in the
     /// archive so repeated extracts resume where the previous one stopped;
     /// stored members inside the group still occupy the dictionary.
-    fn extract_solid(&self, idx: usize) -> Result<Vec<u8>> {
+    fn extract_solid(&self, idx: usize, is_stopped: crate::Stop<'_>) -> Result<Vec<u8>> {
         // Walk back over solid members and data-less entries to the run's
         // first member — which is not solid-flagged (or has nothing
         // before it).
@@ -494,7 +504,7 @@ impl<'a> Archive<'a> {
                     } else {
                         unpacker
                             .begin_member(target)
-                            .and_then(|()| unpacker.run(&packed))
+                            .and_then(|()| unpacker.run(&packed, is_stopped))
                             .and_then(|()| unpacker.finish())
                     }
                 }
@@ -506,7 +516,7 @@ impl<'a> Archive<'a> {
                     } else if !(0x31..=0x35).contains(&e.method) {
                         Err(Error::Unsupported("unknown RAR4 compression method"))
                     } else {
-                        unpacker.run_member(&packed, e.unpacked_size)
+                        unpacker.run_member(&packed, e.unpacked_size, is_stopped)
                     }
                 }
             };

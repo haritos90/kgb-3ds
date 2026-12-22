@@ -95,6 +95,7 @@ fn damaged(error: &rar_codec::Error) -> io::Error {
         rar_codec::Error::Malformed(part) => (Failure::ArchiveDamaged, part),
         rar_codec::Error::BadCrc(part) => (Failure::ArchiveChecksum, part),
         rar_codec::Error::Unsupported(part) => (Failure::ArchiveUnsupported, part),
+        rar_codec::Error::Stopped => return Failure::Cancelled.io(io::ErrorKind::Interrupted),
     };
     failure.io_with(io::ErrorKind::InvalidData, part.into())
 }
@@ -181,7 +182,8 @@ pub(super) fn extract(mut file: Box<dyn FileRead>, out: &dyn Target, budget: u64
         match entry.kind {
             _ if is_folder(entry, &parents) => out.folder(&entry.name)?,
             EntryKind::File => {
-                let data = archive.extract(entry).map_err(|error| damaged(&error))?;
+                let is_stopped = || out.transfer().is_cancelled();
+                let data = archive.extract_unless(entry, &is_stopped).map_err(|error| damaged(&error))?;
                 let mut write =
                     |output: &mut super::Output| data.chunks(BUFFER_SIZE).try_for_each(|part| output.write(part));
                 out.file(&entry.name, entry.unpacked_size, &mut write)?;
@@ -235,5 +237,6 @@ mod tests {
         assert_eq!(of(rar_codec::Error::Truncated), Failure::ArchiveDamaged);
         assert_eq!(of(rar_codec::Error::BadCrc("data")), Failure::ArchiveChecksum);
         assert_eq!(of(rar_codec::Error::Unsupported("PPMd")), Failure::ArchiveUnsupported);
+        assert_eq!(of(rar_codec::Error::Stopped), Failure::Cancelled);
     }
 }

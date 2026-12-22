@@ -85,6 +85,10 @@ extern crate alloc;
 /// Filters that may wait for their output at once. Not in the published 0.1.11.
 const MAX_PENDING_FILTERS: usize = 8192;
 
+/// Tells, now and then while a member is decoded, whether to stop.
+/// Not in the published 0.1.11.
+type Stop<'a> = &'a dyn Fn() -> bool;
+
 // The published 0.1.11 lets a member grow as it is written, which ends the
 // process when memory is short. The next two answer with an error instead.
 /// Makes room for `more` bytes behind `out`.

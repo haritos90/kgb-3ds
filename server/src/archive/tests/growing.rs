@@ -153,17 +153,19 @@ fn a_text_model_that_no_console_holds_is_refused() {
     assert!(!root.join("pack/a").exists());
 }
 
-/// A RAR5 with `count` filters for bytes that never come.
-fn filters5(count: usize) -> Vec<u8> {
+/// A RAR5 of a megabyte, its filters begun at `starts`.
+fn filters5(starts: impl IntoIterator<Item = u32>) -> Vec<u8> {
     let mut lengths = [0u8; 306 + 64 + 16 + 44];
     (lengths[65], lengths[256], lengths[306]) = (1, 1, 1);
     let mut bits = Bits::default();
     put_lengths(&mut bits, &lengths);
-    for _ in 0..count {
+    for start in starts {
         // The filter's code, its start, four bytes, its kind.
-        [(1, 1), (0, 10), (4, 10), (1, 3)].iter().for_each(|(value, width)| bits.put(*value, *width));
+        [(1, 1), (3, 2), (start.swap_bytes(), 32), (4, 10), (1, 3)]
+            .iter()
+            .for_each(|(value, width)| bits.put(*value, *width));
     }
-    rar5(&block(&bits), 1, 0)
+    rar5(&block(&bits), 1 << 20, 0)
 }
 
 /// The same as a RAR4.
@@ -183,10 +185,11 @@ fn filters4(count: usize) -> Vec<u8> {
 #[test]
 fn a_rar_leaves_only_so_many_filters_waiting() {
     let full = Error::Malformed("too many pending filters");
+    let starts = |count| (0..count).map(|at| 4 * at);
     // As many as may wait fail later, without output.
-    assert_eq!(failure(&filters5(8192)), Error::Malformed("unpacked size mismatch"));
+    assert_eq!(failure(&filters5(starts(8192))), Error::Malformed("unpacked size mismatch"));
     assert_eq!(failure(&filters4(8192)), Error::Unsupported("RAR VM program filter"));
-    for (test, bytes) in [("rar5-filters", filters5(8193)), ("rar4-filters", filters4(8193))] {
+    for (test, bytes) in [("rar5-filters", filters5(starts(8193))), ("rar4-filters", filters4(8193))] {
         assert_eq!(failure(&bytes), full, "{test}");
         let (root, fs, state) = card(test, "pack.rar", &bytes);
         extract(&fs, &state, "/pack.rar", Unpack::default(), Reach::Anywhere);
@@ -199,4 +202,50 @@ fn a_rar_leaves_only_so_many_filters_waiting() {
 fn an_output_that_memory_cannot_hold_is_a_failure() {
     let bytes = rar5(&stream(0), 1 << 62, 0);
     assert_eq!(failure(&bytes), Error::Unsupported("no memory for the output"));
+}
+
+#[test]
+fn a_rars_filters_work_on_each_byte_once() {
+    let lacks_bytes = Error::Malformed("unpacked size mismatch");
+    assert_eq!(failure(&filters5([0, 4])), lacks_bytes);
+    assert_eq!(failure(&filters5([0, 3])), Error::Malformed("invalid filter parameters"));
+    // Its last four bytes, then one past them.
+    let last = (1 << 20) - 4;
+    assert_eq!(failure(&filters5([last])), lacks_bytes);
+    assert_eq!(failure(&filters5([last + 1])), Error::Malformed("invalid filter parameters"));
+}
+
+#[test]
+fn a_rar_stops_soon_after_it_is_told_to() {
+    let bytes = 1 + 16_001 * REPEAT_BYTES;
+    for (test, bytes) in [("rar5", rar5(&stream(16_000), bytes, 0)), ("rar4", filters4(8192))] {
+        let archive = Archive::open(&bytes).unwrap();
+        for most in [0, 1, 30] {
+            let asked = Cell::new(0);
+            let is_stopped = || asked.replace(asked.get() + 1) == most;
+            assert_eq!(archive.extract_unless(&archive.entries()[0], &is_stopped), Err(Error::Stopped), "{test}");
+            assert_eq!(asked.get(), most + 1, "{test}");
+        }
+    }
+}
+
+#[test]
+fn a_rar4_filter_ends_inside_its_member() {
+    // The member is one byte; the filter varies.
+    let of = |start: u32, length: u32| {
+        let mut lengths = [0u8; 299 + 60 + 17 + 28];
+        (lengths[65], lengths[257]) = (1, 1);
+        let mut bits = Bits::default();
+        bits.put(0, 2);
+        put_lengths(&mut bits, &lengths);
+        [(1, 1), (0x26, 8), (0, 8), (3, 2), (start, 32), (length, 6), (1, 6), (0, 10)]
+            .iter()
+            .for_each(|(value, width)| bits.put(*value, *width));
+        failure(&rar4(&[bits.bytes, vec![0; 4]].concat()))
+    };
+    assert_eq!(of(0, 1), Error::Unsupported("RAR VM program filter"));
+    // To 32 bits the last start is minus one.
+    for (start, length) in [(0, 2), (1, 1), (u32::MAX, 1)] {
+        assert_eq!(of(start, length), Error::Malformed("filter block past its member"), "{start} {length}");
+    }
 }

@@ -693,6 +693,20 @@ impl Ppmd7 {
         Ok(p)
     }
 
+    /// A model over `size` bytes, in this one's arena where that is enough.
+    ///
+    /// Not in the published 0.1.11. What the arena held does not matter:
+    /// `restart_model` starts over a used one as well.
+    pub fn renew(mut self, size: u32) -> Result<Ppmd7> {
+        let align = 4 - (size & 3);
+        if size < UNIT_SIZE || self.pool.len() < (align + size + UNIT_SIZE) as usize {
+            drop(self);
+            return Ppmd7::new(size);
+        }
+        (self.pool_size, self.align, self.hi_bits) = (size, align, 0);
+        Ok(self)
+    }
+
     /// Rebuild the context tree from scratch at `max_order`.
     fn restart_model(&mut self) {
         self.free = [0; NUM_INDEXES];

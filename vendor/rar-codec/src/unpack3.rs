@@ -63,6 +63,7 @@
 //!
 //! PPMd var-H blocks are decoded by the companion [`crate::ppmd7`] module.
 
+use alloc::collections::VecDeque;
 use alloc::vec;
 use alloc::vec::Vec;
 
@@ -129,7 +130,7 @@ const FP_AUDIO: u64 = 0xD8BC85E701;
 ///
 /// * `data` — the packed data area
 /// * `unp_size` — declared unpacked size
-pub fn unpack(data: &[u8], unp_size: u64) -> Result<Vec<u8>> {
+pub fn unpack(data: &[u8], unp_size: u64, is_stopped: crate::Stop<'_>) -> Result<Vec<u8>> {
     if unp_size == 0 {
         return Ok(Vec::new());
     }
@@ -142,7 +143,7 @@ pub fn unpack(data: &[u8], unp_size: u64) -> Result<Vec<u8>> {
         1usize << (64 - (unp_size | 1).leading_zeros())
     };
     let mut d = Unpacker3::new(window_size);
-    d.decode_member(data, unp_size)?;
+    d.decode_member(data, unp_size, is_stopped)?;
     Ok(d.out)
 }
 
@@ -354,7 +355,7 @@ struct Filter {
 #[derive(Default)]
 struct FilterState {
     progs: Vec<Program>,
-    stack: Vec<Filter>,
+    stack: VecDeque<Filter>,
     lastfilternum: u32,
 }
 
@@ -447,8 +448,13 @@ impl Unpacker3 {
     ///
     /// `self.out` accumulates the whole group so far; the returned range is
     /// this member's contribution.
-    pub fn run_member(&mut self, data: &[u8], unp_size: u64) -> Result<Vec<u8>> {
-        self.decode_member(data, unp_size)?;
+    pub fn run_member(
+        &mut self,
+        data: &[u8],
+        unp_size: u64,
+        is_stopped: crate::Stop<'_>,
+    ) -> Result<Vec<u8>> {
+        self.decode_member(data, unp_size, is_stopped)?;
         crate::copied(&self.out[self.member_base..])
     }
 
@@ -456,7 +462,12 @@ impl Unpacker3 {
     ///
     /// Not in the published 0.1.11, which copies a member that stands
     /// alone too.
-    fn decode_member(&mut self, data: &[u8], unp_size: u64) -> Result<()> {
+    fn decode_member(
+        &mut self,
+        data: &[u8],
+        unp_size: u64,
+        is_stopped: crate::Stop<'_>,
+    ) -> Result<()> {
         self.member_base = self.out.len();
         self.cur_unp_size = unp_size;
         // Pending filters never span solid members, and the PPMd model is
@@ -477,7 +488,7 @@ impl Unpacker3 {
         if !self.tables_read {
             self.parse_codes(&mut br)?;
         }
-        self.decode_loop(&mut br)?;
+        self.decode_loop(&mut br, is_stopped)?;
         self.finish_member()
     }
 
@@ -506,10 +517,15 @@ impl Unpacker3 {
 
     // ---------------------------------------------------------- the loop
 
-    fn decode_loop(&mut self, br: &mut BitReader3) -> Result<()> {
+    fn decode_loop(&mut self, br: &mut BitReader3, is_stopped: crate::Stop<'_>) -> Result<()> {
+        let mut commands = 0u8;
         loop {
             if self.member_written() >= self.cur_unp_size {
                 break;
+            }
+            commands = commands.wrapping_add(1);
+            if commands == 0 && is_stopped() {
+                return Err(Error::Stopped);
             }
             if self.is_ppmd_block {
                 self.ppmd_step(br)?;
@@ -777,7 +793,7 @@ impl Unpacker3 {
 
     fn finish_member(&mut self) -> Result<()> {
         self.apply_ready_filters()?;
-        if let Some(f) = self.filters.stack.first() {
+        if let Some(f) = self.filters.stack.front() {
             let end = f
                 .blockstartpos
                 .checked_add(f.blocklength as usize)
@@ -946,7 +962,12 @@ impl Unpacker3 {
                 return Err(Error::Malformed("bad PPMd max order"));
             }
             let esc = self.ppmd_escape;
-            let mut model = crate::ppmd7::Ppmd7::new(dict_size)?;
+            // Differs from the published 0.1.11, which holds the old model
+            // while it fills the memory of a new one.
+            let mut model = match self.ppmd.take() {
+                Some(old) => old.renew(dict_size)?,
+                None => crate::ppmd7::Ppmd7::new(dict_size)?,
+            };
             model.init_range_rar(br)?;
             model.init_model(maxorder, esc);
             self.ppmd = Some(model);
@@ -1019,10 +1040,9 @@ impl Unpacker3 {
             None => (None, 0),
         };
 
-        let mut blockstartpos = pbr.next_number() as usize;
-        blockstartpos = blockstartpos.wrapping_add(self.wpos());
+        let mut ahead = u64::from(pbr.next_number());
         if flags & 0x40 != 0 {
-            blockstartpos = blockstartpos.wrapping_add(258);
+            ahead += 258;
         }
         let blocklength = if flags & 0x20 != 0 {
             pbr.next_number()
@@ -1034,6 +1054,13 @@ impl Unpacker3 {
         if blocklength as usize > self.window.len() {
             return Err(Error::Malformed("filter block too large"));
         }
+        // Not in the published 0.1.11: a block that ends past its member
+        // never completes, and on a 32-bit machine a far start wraps round
+        // to bytes that were filtered before.
+        if self.member_written() + ahead + u64::from(blocklength) > self.cur_unp_size {
+            return Err(Error::Malformed("filter block past its member"));
+        }
+        let blockstartpos = self.wpos() + ahead as usize;
 
         // VM registers: R3 points at the work area, R4 carries the block
         // length, R5 the use count of the program, R7 the VM memory size.
@@ -1092,7 +1119,7 @@ impl Unpacker3 {
         if self.filters.stack.len() >= crate::MAX_PENDING_FILTERS {
             return Err(Error::Malformed("too many pending filters"));
         }
-        self.filters.stack.push(Filter {
+        self.filters.stack.push_back(Filter {
             prog: prog_idx,
             initialregisters: registers,
             blockstartpos,
@@ -1104,7 +1131,7 @@ impl Unpacker3 {
     /// Apply every filter whose block has been fully decoded, in stream
     /// order. Filter blocks may not overlap.
     fn apply_ready_filters(&mut self) -> Result<()> {
-        while let Some(f) = self.filters.stack.first() {
+        while let Some(f) = self.filters.stack.front() {
             let end = match f.blockstartpos.checked_add(f.blocklength as usize) {
                 Some(e) => e,
                 None => return Err(Error::Malformed("filter block overflow")),
@@ -1115,7 +1142,10 @@ impl Unpacker3 {
             if f.blockstartpos < self.member_base {
                 return Err(Error::Malformed("filter block spans solid members"));
             }
-            let f = self.filters.stack.remove(0);
+            // A queue, where the published 0.1.11 moves the whole list.
+            let Some(f) = self.filters.stack.pop_front() else {
+                break;
+            };
             let start_local = f.blockstartpos - self.member_base;
             let end_local = start_local + f.blocklength as usize;
             let gstart = self.member_base + start_local;
@@ -1125,7 +1155,7 @@ impl Unpacker3 {
             // far, matching the reference's per-member write counter.
             let filtered = execute_filter(&f, &self.filters.progs[f.prog], region, start_local)?;
             self.out[gstart..gend].copy_from_slice(&filtered);
-            if let Some(next) = self.filters.stack.first() {
+            if let Some(next) = self.filters.stack.front() {
                 if next.blockstartpos < gend {
                     return Err(Error::Malformed("overlapping filter blocks"));
                 }
@@ -1541,7 +1571,7 @@ mod tests {
         old_match(&mut w, 0); // slot 0 = 9 -> copies 6,8; cache unchanged
         old_match(&mut w, 3); // slot 3 = 10 -> copies 8,9; cache [10, 9, 7, 8]
         old_match(&mut w, 1); // slot 1 = 9 -> copies 2,4; cache [9, 10, 7, 8]
-        let out = unpack(&w.into_bytes(), 30).unwrap();
+        let out = unpack(&w.into_bytes(), 30, &|| false).unwrap();
         assert_eq!(
             out,
             vec![
@@ -1571,7 +1601,7 @@ mod tests {
         w.put(0, 1); // clear lengths
         let bytes = w.into_bytes();
         assert!(matches!(
-            unpack(&bytes, 8),
+            unpack(&bytes, 8, &|| false),
             Err(Error::Truncated) | Err(Error::Malformed(_))
         ));
 
@@ -1583,7 +1613,7 @@ mod tests {
         w.put(0, 4); // first precode nibble, then stream ends
         let bytes = w.into_bytes();
         assert!(matches!(
-            unpack(&bytes, 8),
+            unpack(&bytes, 8, &|| false),
             Err(Error::Truncated) | Err(Error::Malformed(_))
         ));
 
@@ -1604,7 +1634,7 @@ mod tests {
         w.put(0b10, 2); // one value 9, then EOF before the repeats
         let bytes = w.into_bytes();
         assert!(matches!(
-            unpack(&bytes, 8),
+            unpack(&bytes, 8, &|| false),
             Err(Error::Truncated) | Err(Error::Malformed(_))
         ));
     }
@@ -1737,7 +1767,7 @@ mod tests {
         for &b in &region {
             lit(&mut w, b);
         }
-        let out2 = unpack(&w.into_bytes(), region.len() as u64).unwrap();
+        let out2 = unpack(&w.into_bytes(), region.len() as u64, &|| false).unwrap();
         assert_eq!(out2, vec![246, 216, 226, 166, 196, 106]);
 
         // R0 = 1 channel: all six bytes integrate in one run.
@@ -1746,7 +1776,7 @@ mod tests {
         for &b in &region {
             lit(&mut w, b);
         }
-        let out1 = unpack(&w.into_bytes(), region.len() as u64).unwrap();
+        let out1 = unpack(&w.into_bytes(), region.len() as u64, &|| false).unwrap();
         assert_ne!(out1, out2, "the register write must reach the filter");
         assert_eq!(out1, vec![246, 226, 196, 156, 106, 46]);
     }
@@ -1776,7 +1806,7 @@ mod tests {
         let (slot, extra) = dist_slot(dist);
         w.put(slot, 6);
         w.put(extra, OFFSET_BITS[slot as usize]);
-        let out = d.run_member(&w.into_bytes(), 4).unwrap();
+        let out = d.run_member(&w.into_bytes(), 4, &|| false).unwrap();
         assert_eq!(out, vec![b'X', 71, 72, 73]);
     }
 
@@ -1887,10 +1917,10 @@ mod tests {
         let corpus_refs: Vec<(&str, &[u8])> =
             corpus.iter().map(|(n, v)| (*n, v.as_slice())).collect();
         never_panics(&corpus_refs, 500, "unpack3", |data| {
-            let _ = unpack(data, 64);
-            let _ = unpack(data, 1 << 20);
+            let _ = unpack(data, 64, &|| false);
+            let _ = unpack(data, 1 << 20, &|| false);
             let mut d = Unpacker3::new(256);
-            let _ = d.run_member(data, 64);
+            let _ = d.run_member(data, 64, &|| false);
             let _ = d.write_stored(data);
         });
     }
@@ -1910,7 +1940,7 @@ mod tests {
         for b in b"w0r" {
             lit(&mut w, *b);
         }
-        let out = d.run_member(&w.into_bytes(), 4).unwrap();
+        let out = d.run_member(&w.into_bytes(), 4, &|| false).unwrap();
         assert_eq!(out, b"Xw0r");
     }
 
@@ -1926,7 +1956,7 @@ mod tests {
         new_match(&mut w, 10, 3); // copies 0,1,2 from 10 back
         w.put(258, 9); // at distance 10 again: copies 3,4,5
         w.put(258, 9); // and 6,7,8
-        let out = unpack(&w.into_bytes(), 19).unwrap();
+        let out = unpack(&w.into_bytes(), 19, &|| false).unwrap();
         assert_eq!(
             out,
             vec![0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0, 1, 2, 3, 4, 5, 6, 7, 8]
