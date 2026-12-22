@@ -1,8 +1,8 @@
-//! A page replaces no file that holds a secret.
+//! A page makes, replaces and removes no kept file.
 
 use std::time::Instant;
 
-use server::storage::Unpack;
+use server::storage::{ASIDES_FILE, AUTORUN_FILE, RESUME_FILE, STORE_FILE, Unpack};
 use ui::model::Touch;
 
 use super::*;
@@ -15,10 +15,25 @@ use crate::period::CONFIRM_GUARD;
 
 const OWN: &[u8] = b"port=5000\n";
 const PLANTED: &[u8] = b"port=8080\n";
-/// A ZIP of a `settings.ini` that holds `PLANTED`.
-const ARCHIVE: &[u8] = b"PK\x03\x04\x14\0\0\0\0\0\0\0!\0\x1e\xb5>\xac\n\0\0\0\n\0\0\0\x0c\0\0\0settings.iniport=8080\n\
-PK\x01\x02\x14\x03\x14\0\0\0\0\0\0\0!\0\x1e\xb5>\xac\n\0\0\0\n\0\0\0\x0c\0\0\0\0\0\0\0\0\0\0\0\x80\x01\0\0\0\0settings.ini\
-PK\x05\x06\0\0\0\0\x01\0\x01\0:\0\0\x004\0\0\0\0\0";
+/// The CRC-32 of `PLANTED`.
+const PLANTED_CRC: u32 = 0xac3e_b51e;
+
+/// A ZIP whose one file, `name`, holds `PLANTED`.
+fn archive(name: &str) -> Vec<u8> {
+    let (length, size) = (u16::try_from(name.len()).unwrap(), u32::try_from(PLANTED.len()).unwrap());
+    let sizes = [PLANTED_CRC, size, size].map(u32::to_le_bytes).concat();
+    let mut zip = [b"PK\x03\x04\x14\0\0\0\0\0\0\0!\0", sizes.as_slice(), &length.to_le_bytes(), b"\0\0"].concat();
+    zip.extend([name.as_bytes(), PLANTED].concat());
+    let listed = u32::try_from(zip.len()).unwrap();
+    zip.extend([b"PK\x01\x02\x14\x03\x14\0\0\0\0\0\0\0!\0", sizes.as_slice(), &length.to_le_bytes()].concat());
+    zip.extend([[0; 16].as_slice(), name.as_bytes()].concat());
+    let list_size = u32::try_from(zip.len()).unwrap() - listed;
+    zip.extend(
+        [b"PK\x05\x06\0\0\0\0\x01\0\x01\0", list_size.to_le_bytes().as_slice(), &listed.to_le_bytes(), b"\0\0"]
+            .concat(),
+    );
+    zip
+}
 
 /// Files at `/in`, a prepared file of each name there.
 fn planted(name: &str) -> Bench {
@@ -103,7 +118,7 @@ fn a_page_cannot_answer_a_prompt_that_replaces_the_settings() {
 }
 
 #[test]
-fn a_page_unpacks_no_settings_file() {
+fn a_page_unpacks_no_kept_file() {
     let unpack = |bench: &mut Bench, is_page: bool| {
         let how = Unpack { is_into_folder: false, deletes_after: false };
         let change = Change::Extract { archive: "/3ds/kgb/pack.zip".into(), how };
@@ -111,14 +126,53 @@ fn a_page_unpacks_no_settings_file() {
         assert!(bench.nav.files.start(&bench.app, change).is_none());
         pump(bench);
     };
-    let mut bench = planted("page-unpacks");
-    bench.app.sd.write_all("/3ds/kgb/pack.zip", ARCHIVE).unwrap();
-    let _ = bench.app.sd.remove_file(SETTINGS_FILE);
-    unpack(&mut bench, true);
-    assert_eq!(at(&bench, SETTINGS_FILE), None);
-    assert!(bench.logged().contains("settings change on the console"), "{}", bench.logged());
-    unpack(&mut bench, false);
-    assert_eq!(at(&bench, SETTINGS_FILE).as_deref(), Some(PLANTED), "the console may");
+    for file in [SETTINGS_FILE, STORE_FILE, AUTORUN_FILE, ASIDES_FILE] {
+        let mut bench = planted("page-unpacks");
+        bench.app.sd.write_all("/3ds/kgb/pack.zip", &archive(paths::name(file))).unwrap();
+        let _ = bench.app.sd.remove_file(file);
+        unpack(&mut bench, true);
+        assert_eq!(at(&bench, file), None, "{file}");
+        assert!(bench.logged().contains("settings change on the console"), "{file}: {}", bench.logged());
+        unpack(&mut bench, false);
+        assert_eq!(at(&bench, file).as_deref(), Some(PLANTED), "the console may: {file}");
+    }
+}
+
+#[test]
+fn a_page_pastes_nothing_over_a_kept_file_and_takes_none_away() {
+    for file in [STORE_FILE, AUTORUN_FILE, RESUME_FILE, "/3ds/kgb/stores/shop.tsv"] {
+        let mut bench = planted("page-kept");
+        let sd = bench.app.sd.clone();
+        let (folder, name) = (paths::parent(file), paths::name(file));
+        [folder, "/out"].into_iter().for_each(|folder| sd.mkdirs(folder).unwrap());
+        sd.write_all(&paths::join("/in", name), PLANTED).unwrap();
+        go_to(&mut bench, "/in");
+        select(&mut bench, name);
+        choose_from_page(&mut bench, Action::Copy);
+        go_to(&mut bench, folder);
+        choose_from_page(&mut bench, Action::Paste);
+        assert!(refused(&bench), "none there: {file}");
+        pump(&mut bench);
+        assert_eq!(at(&bench, file), None, "{file}");
+        sd.write_all(file, OWN).unwrap();
+        go_to(&mut bench, folder);
+        choose_from_page(&mut bench, Action::Paste);
+        bench.nav.ask_since = Instant::now().checked_sub(CONFIRM_GUARD).unwrap();
+        from_page(&mut bench, Key::Y);
+        assert!(refused(&bench) && bench.nav.ask.is_some(), "one there: {file}");
+        from_page(&mut bench, Key::B);
+        select(&mut bench, name);
+        choose_from_page(&mut bench, Action::Move);
+        go_to(&mut bench, "/out");
+        choose_from_page(&mut bench, Action::Paste);
+        assert!(refused(&bench), "taken away: {file}");
+        pump(&mut bench);
+        assert_eq!(at(&bench, file).as_deref(), Some(OWN), "{file}");
+        bench.press(Key::X);
+        bench.tap(Touch::Row(position(Action::Paste)));
+        pump(&mut bench);
+        assert_eq!(at(&bench, &paths::join("/out", name)).as_deref(), Some(OWN), "the console may: {file}");
+    }
 }
 
 #[test]

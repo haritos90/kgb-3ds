@@ -164,12 +164,13 @@ impl State {
             return;
         }
         let is_from_page = self.source == Source::Page;
-        if is_from_page && change.lands_on_secret() {
+        if is_from_page && change.changes_kept() {
             app.refusals.toast(Toast::ConsoleOnly, &[]);
             return;
         }
         // An archive tells its names only as it unpacks.
-        let storages = &if is_from_page { storages.sparing_secrets() } else { storages.clone() };
+        let is_sparing = is_from_page && matches!(change, Change::Extract { .. });
+        let storages = &if is_sparing { storages.sparing_kept() } else { storages.clone() };
         if change.touches_undo() {
             app.refusals.because(Toast::NotChanged, Failure::UndoPrivate);
             app.state.log(refused(&change, Failure::UndoPrivate.into()));

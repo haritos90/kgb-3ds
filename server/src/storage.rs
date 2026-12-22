@@ -19,14 +19,14 @@ use crate::state::Reach;
 
 pub use self::clash::{Clashes, OnClash};
 pub use self::game_card::{GameCard, GameCardSlot, ROMFS_FOLDER, SAVE_FOLDER};
+pub(crate) use self::kept::is_kept;
 pub use self::kept::{
     ASIDES_FILE, AUTORUN_FILE, CHECKED_FILE, DIRS_FILE, DONE_FILE, GAMES_FILE, GAMES_HASH_FILE,
     GAMES_HASH_SIGNATURE_FILE, GAMES_INDEX_FILE, HASH_FILE, HASH_SIGNATURE_FILE, LAST_LINKS_FILE, MUSIC_FILE,
     MUSIC_RESUME_FILE, NET_FILE, NEWS_FILE, PLAY_LATER_FILE, PLAYLISTS_FILE, PLAYS_FILE, RELEASES_FILE, REMOVED_FILE,
-    RESUME_FILE, SETTINGS_FILE, STORE_FILE, STORES_FILE, TITLES_FILE, holds_undo, is_settings, is_undo, secret_at,
-    secret_within,
+    RESUME_FILE, SETTINGS_FILE, STORE_FILE, STORES_FILE, TITLES_FILE, holds_kept, holds_undo, is_settings, is_undo,
+    secret_at, secret_within,
 };
-pub(crate) use self::kept::{holds_kept, is_kept};
 pub use self::romfs::RomFs;
 #[cfg(test)]
 pub(crate) use self::romfs::tests::{file as memory_file, image as romfs_image};
@@ -257,25 +257,25 @@ impl Change {
         }
     }
 
-    /// Whether it replaces or removes a file holding a secret.
-    pub fn lands_on_secret(&self) -> bool {
-        let is_secret = |path: &str| secret_within(path).is_some();
+    /// Whether it makes, replaces or removes a kept file.
+    pub fn changes_kept(&self) -> bool {
+        let any = |list: &[String]| list.iter().any(|path| holds_kept(path));
         match self {
-            Change::Copy { sources, target, .. } | Change::Move { sources, target, .. } => {
-                sources.iter().any(|source| is_secret(&paths::join(target, paths::name(source))))
-            }
-            Change::Delete { paths, .. } | Change::Install { paths, deletes_source: true } => {
-                paths.iter().any(|path| is_secret(path))
-            }
-            Change::Rename { to: path, .. }
-            | Change::NewFolder { path }
-            | Change::NewFile { path }
-            | Change::SaveEdit { path, .. } => is_secret(path),
+            Change::Copy { sources, target, .. } => places_kept(sources, target),
+            Change::Move { sources, target, .. } => any(sources) || places_kept(sources, target),
+            Change::Delete { paths, .. } | Change::Install { paths, deletes_source: true } => any(paths),
+            Change::Rename { from, to } => holds_kept(from) || holds_kept(to),
+            Change::NewFolder { path } | Change::NewFile { path } | Change::SaveEdit { path, .. } => holds_kept(path),
             // What it unpacks is told only as it unpacks.
-            Change::Extract { archive, how } => how.is_into_folder && is_secret(&Unpack::target(archive)),
+            Change::Extract { archive, how } => how.is_into_folder && holds_kept(&Unpack::target(archive)),
             Change::Install { .. } => false,
         }
     }
+}
+
+/// Whether a source lands in `target` as a kept file.
+pub fn places_kept(sources: &[String], target: &str) -> bool {
+    sources.iter().any(|source| holds_kept(&paths::join(target, paths::name(source))))
 }
 
 /// Why one of `sources` is copied nowhere, if so.

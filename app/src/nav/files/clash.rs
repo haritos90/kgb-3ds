@@ -3,7 +3,7 @@
 use server::files::{self as jobs, BESIDE_FROM};
 use server::paths;
 use server::platform::Entry;
-use server::storage::{Change, OnClash, secret_within};
+use server::storage::{Change, OnClash, holds_kept, places_kept};
 use server::undo;
 use ui::Label;
 use ui::model::{Command, Key, Line, Prompt, Tone};
@@ -69,9 +69,9 @@ impl Clash {
         !self.is_moving && is_home(&self.sources, &self.target)
     }
 
-    /// Whether a taken name is a file with a secret.
-    pub fn lands_on_secret(&self) -> bool {
-        self.names.iter().any(|name| secret_within(&paths::join(&self.target, name)).is_some())
+    /// Whether an item lands as one of the app's files.
+    pub fn places_kept(&self) -> bool {
+        places_kept(&self.sources, &self.target)
     }
 
     /// A move between storages keeps refusing to replace.
@@ -153,7 +153,7 @@ impl State {
         }
         let into = |name: &String| paths::join(&target, name);
         // The prompt names the first; the rest may be counted.
-        names.sort_by_key(|name| secret_within(&into(name)).is_none());
+        names.sort_by_key(|name| !holds_kept(&into(name)));
         let is_lost = undo::limit_now(&app.state) == 0 || !names.iter().all(|name| undo::covers(&into(name)));
         let beside = match names.as_slice() {
             [name] => self.beside(clip, &into(name)),

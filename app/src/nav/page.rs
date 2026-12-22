@@ -68,8 +68,8 @@ fn keeps(ask: &Ask, keys: &Keys) -> bool {
         Ask::SaveChanges(unsaved) => unsaved.then() == Then::Exit || keys.is_pressed(DISCARD),
         // Without the undo space, the other version is lost.
         Ask::ReplaceChanged(changed) => !changed.keeps_old() || changed.then() == Some(Then::Exit),
-        // Over the settings, or links that carry a token.
-        Ask::Clash(clash) => clash.lands_on_secret(),
+        // The app trusts its own files as it starts.
+        Ask::Clash(clash) => clash.places_kept(),
         // One byte of the settings file, kept for undo.
         Ask::GamePatching { .. }
         | Ask::Extract { .. }
