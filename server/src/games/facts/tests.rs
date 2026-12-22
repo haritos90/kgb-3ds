@@ -161,10 +161,19 @@ fn sorted(cell: &str) -> Vec<&str> {
 
 /// What the rows of 300 installed titles take.
 const FACTS_FOR_300_MAX_BYTES: usize = 13_600;
+/// The same when no two share a publisher.
+const EACH_PUBLISHER_MAX_BYTES: usize = 32_000;
 
 #[test]
 fn the_rows_of_300_installed_titles_stay_small() {
     let facts = of_table("facts-memory", &fixture::table(), (0..300).map(fixture::id));
     assert_eq!((facts.rows.len(), facts.publishers.len()), (300, 7), "each publisher once");
     assert!(facts.bytes() <= FACTS_FOR_300_MAX_BYTES, "{}", facts.bytes());
+    let row =
+        |n: usize| format!("{:016X}\tgame\t\t\t\t\t\t\t\tGame {n}\tThe Lantern Company {n:03}, Ltd.\n", fixture::id(n));
+    let rows: String = (0..300).map(row).collect();
+    let table = format!("{}\n{rows}", fixture::PLAIN_HEADER);
+    let facts = of_table("facts-publishers", &table, (0..300).map(fixture::id));
+    assert_eq!((facts.rows.len(), facts.publishers.len()), (300, 300));
+    assert!(facts.bytes() <= EACH_PUBLISHER_MAX_BYTES, "{}", facts.bytes());
 }
