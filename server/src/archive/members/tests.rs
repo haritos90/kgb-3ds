@@ -39,7 +39,8 @@ fn take(
     format: Format,
     place: Place<'_>,
 ) -> Result<Vec<Member>, Failure> {
-    let at = Unpacking { fs, state, transfer, archive: "/pack", format, aside: ASIDE, load: &Load::default() };
+    let at =
+        Unpacking { fs, state, transfer, archive: "/pack", format, aside: ASIDE, load: &Load::of(20_000, 1 << 30) };
     extract(&at, place).map_err(|error| Failure::of_io(&error))
 }
 

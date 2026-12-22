@@ -9,8 +9,6 @@ use crate::failure::Failure;
 pub const MOST_PATTERN_BYTES: usize = 128;
 /// Looks at a letter that one name may take.
 const MOST_LOOKS: u32 = 100_000;
-/// Looks that all names of one run may take.
-const MOST_RUN_LOOKS: u32 = 50_000_000;
 /// Letters that mean more than themselves, unless escaped.
 const SPECIAL: &str = "\\^$.|?*+()[]{}";
 /// What `\s` stands for.
@@ -72,14 +70,8 @@ struct Hold {
 #[derive(Debug)]
 pub struct Looks(Cell<u32>);
 
-impl Default for Looks {
-    fn default() -> Self {
-        Looks::of(MOST_RUN_LOOKS)
-    }
-}
-
 impl Looks {
-    fn of(most: u32) -> Looks {
+    pub fn of(most: u32) -> Looks {
         Looks(Cell::new(most))
     }
 

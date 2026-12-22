@@ -15,21 +15,11 @@ use crate::undo::Room;
 
 /// Files that wait in one folder; larger ones list slowly.
 const FOLDER_FILES: usize = 64;
-/// The most members one run takes from its archives.
-const MOST_MEMBERS: usize = 20_000;
-/// The most bytes one run downloads and unpacks.
-const MOST_BYTES: u64 = 8 << 30;
 
 /// What a run may still bring, over all its steps.
 pub struct Load {
     members: Cell<usize>,
     bytes: Cell<u64>,
-}
-
-impl Default for Load {
-    fn default() -> Load {
-        Load::of(MOST_MEMBERS, MOST_BYTES)
-    }
 }
 
 impl Load {

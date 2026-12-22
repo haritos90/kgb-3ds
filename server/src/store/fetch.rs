@@ -3,6 +3,7 @@
 use std::io::{self, Read};
 use std::sync::Arc;
 
+use super::bounds::{SLOW_BYTES, SLOW_TIMEOUT};
 use super::words::named;
 use crate::archive::members::Load;
 use crate::card::{FAT_FILE_MAX_BYTES, discard};
@@ -10,7 +11,7 @@ use crate::failure::{Failure, Fault, Result};
 use crate::files::FREE_RESERVE_BYTES;
 use crate::homebrew::fetch::FetchError;
 use crate::install::link::{Address, Incoming, carried, logged};
-use crate::net::waits::{LINK_HEAD_TIMEOUT, SLOW_BYTES, SLOW_TIMEOUT, Watch};
+use crate::net::waits::{LINK_HEAD_TIMEOUT, Watch};
 use crate::platform::{Answer, Fs, STATUS_OK, Said, System, Trust};
 use crate::pump::{self, Sink};
 use crate::state::{State, Transfer};

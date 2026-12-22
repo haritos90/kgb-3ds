@@ -12,6 +12,7 @@ use crate::install::link::Address;
 use crate::lock::LockExt;
 use crate::paths;
 use crate::state::{Active, Job, Kind, Reach, Subject};
+use crate::store::bounds;
 use crate::store::fetch::Web;
 use crate::store::unistore::{Apps, index};
 use crate::time;
@@ -123,7 +124,7 @@ impl Sources {
         active.transfer.carry_cancel(&row.transfer);
         row.hand_over();
         *self.running.locked() = Some((id, active.transfer.clone()));
-        let (system, fs, load) = (self.system.as_ref(), self.fs.as_ref(), Load::default());
+        let (system, fs, load) = (self.system.as_ref(), self.fs.as_ref(), Load::of(bounds::FILES, bounds::BYTES));
         let web = Web { system, fs, state: &self.state, transfer: &active.transfer, load: &load };
         let result = match is_new {
             _ if active.transfer.is_cancelled() => Err(Fault::cancelled()),

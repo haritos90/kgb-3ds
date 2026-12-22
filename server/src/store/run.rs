@@ -4,6 +4,7 @@ use std::io;
 use std::iter::once;
 use std::sync::Arc;
 
+use super::bounds;
 use super::consent::{Consent, start_up_in};
 use super::fetch::Web;
 use super::follow::{Ask, Ending, Follow, Listed};
@@ -112,8 +113,8 @@ impl Errand for Run {
             placed: Placed::default(),
             owned,
             consent: Consent::new(&order.plan),
-            looks: Looks::default(),
-            load: Load::default(),
+            looks: Looks::of(bounds::LOOKS),
+            load: Load::of(bounds::FILES, bounds::BYTES),
             archives: 0,
             members: 0,
         };
