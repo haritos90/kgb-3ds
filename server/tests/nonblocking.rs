@@ -170,6 +170,7 @@ const PLATFORM_PATTERNS: &[&str] = &[
     ".open_camera(",
     ".play_history(",
     ".tell_homebrew_loader(",
+    ".set_led(",
     ".system.info()",
     ".plat.info()",
     "installer.last_links(",

@@ -29,7 +29,7 @@ use ui::model::{Facts, Icon};
 pub use self::camera::{Camera, Ended, HEIGHT, PIXELS, Picture, Recoveries, WIDTH, luminance};
 pub use self::card::{CardRead, CardWatcher, Inserted, Meta, Slot};
 pub use self::diag::{Fact, Fixed, Gyro, Known, MotionReading, PadReading, Panels, Raw, Section, Slow};
-pub use self::led::{Glow, PATTERN_BYTES, Pattern};
+pub use self::led::{Glow, Led, PATTERN_BYTES, Pattern};
 pub use self::memory::{Areas, Memory, application_area, installed_ram};
 pub use self::status::{StatusSampler, StatusSnapshot};
 
@@ -169,8 +169,8 @@ pub trait Platform: System {
     fn tell_homebrew_loader(&self, messages: &[Message]) -> io::Result<()>;
     /// Whether the app runs as a `.3dsx`.
     fn runs_as_homebrew(&self) -> bool;
-    /// Shows `pattern` on the notification LED.
-    fn set_led(&self, pattern: &Pattern) -> io::Result<()>;
+    /// Notes `pattern` for the worker that lights the LED.
+    fn want_led(&self, pattern: &Pattern);
     /// Starts the outer camera; it stops when dropped.
     fn open_camera(&self) -> io::Result<Box<dyn Camera>>;
     /// Opens the sound service for the sound thread.

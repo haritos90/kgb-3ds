@@ -61,7 +61,9 @@ impl Stage {
     /// One frame, `by` later.
     fn pass(&mut self, by: Duration, is_pressed: bool) {
         self.now += by;
-        self.beacon.follow(&self.bench.app, is_pressed, self.now);
+        let before = self.told().len();
+        let has_changed = self.beacon.follow(&self.bench.app, is_pressed, self.now);
+        assert_eq!(has_changed, self.told().len() > before, "the worker hears of each change");
     }
 
     fn frame(&mut self) {
@@ -109,7 +111,7 @@ impl Stage {
         JobEnd::Failed(Failure::ConnectionClosed.into())
     }
 
-    /// Every pattern the LED was told, in order.
+    /// Every pattern asked for, in order.
     fn told(&self) -> Vec<Pattern> {
         self.bench.fake.led.lock().unwrap().clone()
     }
@@ -121,14 +123,6 @@ impl Stage {
 
     fn glows(&self) -> Vec<Pattern> {
         self.told().into_iter().filter(|pattern| *pattern != Pattern::OFF).collect()
-    }
-
-    /// Lines of the log that name the LED.
-    fn logged(&self) -> usize {
-        let locale = ui::Language::DEFAULT.locale();
-        self.bench.app.state.with_log_since(0, |fresh| {
-            fresh.lines.map(|line| line.text(locale)).filter(|text| text.contains("notification LED")).count()
-        })
     }
 
     /// A job ended well and the spell settled.
@@ -388,19 +382,6 @@ fn stopping_puts_a_lit_led_out_and_lights_nothing_after() {
     stage.beacon.stop(&stage.bench.app);
     stage.frame();
     assert_eq!(stage.told().len(), sent);
-}
-
-#[test]
-fn a_failed_call_is_logged_once_and_never_tried_again() {
-    let mut stage = Stage::new("led-broken");
-    stage.bench.fake.is_led_broken.store(true, std::sync::atomic::Ordering::Relaxed);
-    stage.spell(JobEnd::Done);
-    assert_eq!((stage.told().len(), stage.logged()), (1, 1));
-    // More work, more ends and many frames: no second call.
-    stage.spell(Stage::fail());
-    (0..50).for_each(|_| stage.frame());
-    stage.beacon.stop(&stage.bench.app);
-    assert_eq!((stage.told().len(), stage.logged()), (1, 1));
 }
 
 #[test]

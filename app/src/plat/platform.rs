@@ -28,8 +28,8 @@ use crate::platform::{
 };
 
 impl Platform for Plat {
-    fn set_led(&self, pattern: &Pattern) -> io::Result<()> {
-        if self.has_mcu { led::show(pattern) } else { Err(io::ErrorKind::Unsupported.into()) }
+    fn want_led(&self, pattern: &Pattern) {
+        led::want(pattern);
     }
 
     fn open_sound(&self) -> io::Result<Box<dyn Output>> {

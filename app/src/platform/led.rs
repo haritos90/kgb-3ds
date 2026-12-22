@@ -1,4 +1,10 @@
-//! The notification LED's patterns, as the MCU takes them.
+//! The notification LED: its patterns, and who shows them.
+
+use std::io;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use server::lock::LockExt;
 
 /// Frames in a pattern.
 pub const FRAMES: usize = 32;
@@ -86,6 +92,55 @@ impl Pattern {
         bytes[4 + FRAMES..4 + 2 * FRAMES].copy_from_slice(&self.green);
         bytes[4 + 2 * FRAMES..].copy_from_slice(&self.blue);
         bytes
+    }
+}
+
+/// The pattern wanted, and the worker's calls that show it.
+pub struct Led {
+    /// Locked for a copy only, so the screen thread may.
+    wanted: Mutex<Pattern>,
+    /// The pattern last sent; locked across each call.
+    shown: Mutex<Pattern>,
+    /// A call failed: the worker makes no other.
+    has_failed: AtomicBool,
+}
+
+impl Led {
+    /// Nothing wanted, nothing shown.
+    pub const fn dark() -> Led {
+        Led { wanted: Mutex::new(Pattern::OFF), shown: Mutex::new(Pattern::OFF), has_failed: AtomicBool::new(false) }
+    }
+
+    /// Notes what to show; the worker's next `follow` sends it.
+    pub fn want(&self, pattern: &Pattern) {
+        *self.wanted.locked() = *pattern;
+    }
+
+    /// Sends a changed pattern; tells the first failure, then rests.
+    pub fn follow(&self, send: impl FnOnce(&Pattern) -> io::Result<()>) -> Option<io::Error> {
+        if self.has_failed.load(Ordering::Relaxed) {
+            return None;
+        }
+        let error = self.send_changed(send).err()?;
+        self.has_failed.store(true, Ordering::Relaxed);
+        Some(error)
+    }
+
+    /// Puts it out now; a late `follow` lights nothing.
+    pub fn clear(&self, send: impl FnOnce(&Pattern) -> io::Result<()>) {
+        self.want(&Pattern::OFF);
+        // Nothing is left to try.
+        self.send_changed(send).ok();
+    }
+
+    fn send_changed(&self, send: impl FnOnce(&Pattern) -> io::Result<()>) -> io::Result<()> {
+        let mut shown = self.shown.locked();
+        let wanted = *self.wanted.locked();
+        if *shown != wanted {
+            send(&wanted)?;
+            *shown = wanted;
+        }
+        Ok(())
     }
 }
 

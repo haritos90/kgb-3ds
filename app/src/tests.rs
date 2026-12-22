@@ -120,10 +120,8 @@ pub struct Fake {
     pub exefs: Mutex<Vec<(ExefsPart, Vec<u8>)>>,
     /// Every title a delete was asked for, in order.
     pub deleted: Mutex<Vec<u64>>,
-    /// Every pattern the LED was told, failed calls included.
+    /// Every pattern wanted on the LED.
     pub led: Mutex<Vec<Pattern>>,
-    /// The LED call fails.
-    pub is_led_broken: AtomicBool,
     /// The cores and the network's name the console reports.
     pub cores: Mutex<Vec<CoreLoad>>,
     pub network: Mutex<Option<String>>,
@@ -191,7 +189,6 @@ impl Fake {
             exefs,
             deleted: Mutex::default(),
             led: Mutex::default(),
-            is_led_broken: AtomicBool::new(false),
             cores: Mutex::default(),
             network: Mutex::default(),
             readings_taken: AtomicUsize::new(0),
@@ -240,9 +237,8 @@ impl Platform for Fake {
         self.sound.has_headphones.load(Ordering::Relaxed)
     }
 
-    fn set_led(&self, pattern: &Pattern) -> io::Result<()> {
+    fn want_led(&self, pattern: &Pattern) {
         self.led.locked().push(*pattern);
-        if self.is_led_broken.load(Ordering::Relaxed) { Err(io::ErrorKind::Unsupported.into()) } else { Ok(()) }
     }
 
     fn is_new_3ds(&self) -> bool {

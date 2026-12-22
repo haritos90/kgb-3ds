@@ -312,12 +312,15 @@ impl Plat {
         self.status.is_busy()
     }
 
-    /// Refreshes Wi-Fi, IP, SSID, battery, heat and radio lock.
+    /// Refreshes the LED, Wi-Fi, IP, SSID, battery, heat, radio lock.
     pub fn poll_status(&self, connect: bool, reads_power: bool, wants_connected: bool) {
-        let has_mcu = self.has_mcu;
+        let (has_mcu, notes) = (self.has_mcu, self.notes.clone());
         self.status.poll(
             self,
             move |prior| {
+                if let Some(cause) = led::follow(has_mcu) {
+                    notes.locked().push(Note::led_failed(&cause));
+                }
                 wifi::stay_connected(wants_connected);
                 if connect {
                     wifi::connect_wifi();

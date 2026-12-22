@@ -43,6 +43,14 @@ impl Loop {
         self.next_poll = next_poll(self.app.state.started(), Instant::now());
     }
 
+    /// The light's frame; the status worker sends a change.
+    pub(super) fn follow_beacon(&mut self, is_pressed: bool, now: Instant) {
+        if self.beacon.follow(&self.app, is_pressed, now) {
+            // While it is busy, the next poll sends it.
+            self.plat.poll_status(false, self.is_lit(), self.app.server.is_some());
+        }
+    }
+
     /// True when the background sampler should ask for Wi-Fi.
     fn wants_wifi_connect(&mut self, has_wifi: bool, now: Instant) -> bool {
         if has_wifi || !(self.app.should_serve || self.app.wants_network(now)) {

@@ -60,3 +60,56 @@ fn only_the_dark_pattern_holds_its_last_frame() {
     assert_ne!(Pattern::of(Glow::Done), Pattern::of(Glow::Failed));
     assert!([Glow::Done, Glow::Failed].iter().all(|glow| Pattern::of(*glow) != Pattern::OFF));
 }
+
+/// One worker pass: what it sent, whether it failed.
+fn followed(led: &Led, is_broken: bool) -> (Option<Pattern>, bool) {
+    let mut sent = None;
+    let failed = led.follow(|pattern| {
+        sent = Some(*pattern);
+        if is_broken { Err(io::ErrorKind::Unsupported.into()) } else { Ok(()) }
+    });
+    (sent, failed.is_some())
+}
+
+#[test]
+fn the_worker_sends_a_pattern_only_when_it_changed() {
+    let (led, done) = (Led::dark(), Pattern::of(Glow::Done));
+    assert_eq!(followed(&led, false), (None, false), "dark from the start");
+    led.want(&done);
+    assert_eq!(followed(&led, false), (Some(done), false));
+    led.want(&done);
+    assert_eq!(followed(&led, false), (None, false));
+    led.want(&Pattern::OFF);
+    assert_eq!(followed(&led, false), (Some(Pattern::OFF), false));
+    // Lit and out between looks: nothing to send.
+    led.want(&done);
+    led.want(&Pattern::OFF);
+    assert_eq!(followed(&led, false), (None, false));
+}
+
+#[test]
+fn a_failed_call_is_told_once_and_never_tried_again() {
+    let led = Led::dark();
+    led.want(&Pattern::of(Glow::Done));
+    assert_eq!(followed(&led, true), (Some(Pattern::of(Glow::Done)), true));
+    led.want(&Pattern::of(Glow::Failed));
+    assert_eq!(followed(&led, false), (None, false));
+}
+
+#[test]
+fn clearing_puts_a_lit_led_out_and_a_late_worker_lights_nothing() {
+    let led = Led::dark();
+    let mut sent = Vec::new();
+    let mut send = |pattern: &Pattern| {
+        sent.push(*pattern);
+        Ok(())
+    };
+    led.clear(&mut send);
+    led.want(&Pattern::of(Glow::Done));
+    led.follow(&mut send);
+    // Wanted, but not sent when the app closes.
+    led.want(&Pattern::of(Glow::Failed));
+    led.clear(&mut send);
+    led.follow(&mut send);
+    assert_eq!(sent, [Pattern::of(Glow::Done), Pattern::OFF]);
+}

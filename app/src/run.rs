@@ -283,7 +283,7 @@ impl Loop {
         }
         self.guard_work(now);
         self.app.state.show_lid_closed(self.lights.is_under_lid());
-        self.beacon.follow(&self.app, pressed.joined.console.wakes, now);
+        self.follow_beacon(pressed.joined.console.wakes, now);
         // A finished job shows the frame it ends.
         let finished = nav::take_finished();
         self.apply_status(now);
