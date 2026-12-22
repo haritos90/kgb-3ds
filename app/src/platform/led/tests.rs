@@ -31,8 +31,15 @@ fn failed_blinks_amber_three_times() {
 }
 
 #[test]
+fn asks_blinks_blue_once() {
+    let asks = Pattern::of(Glow::Asks);
+    assert_eq!(lit(asks.blue), [1, 2, 3, 4]);
+    assert!(lit(asks.red).is_empty() && lit(asks.green).is_empty());
+}
+
+#[test]
 fn every_round_starts_and_ends_dark() {
-    for glow in [Glow::Done, Glow::Failed] {
+    for glow in [Glow::Asks, Glow::Done, Glow::Failed] {
         let pattern = Pattern::of(glow);
         for colour in [pattern.red, pattern.green, pattern.blue] {
             assert_eq!((colour[0], colour[FRAMES - 1]), (0, 0), "{glow:?}");

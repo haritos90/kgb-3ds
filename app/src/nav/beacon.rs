@@ -1,4 +1,4 @@
-//! The notification LED once the last job ends.
+//! The notification LED as an install asks and work ends.
 
 use std::time::Instant;
 
@@ -16,13 +16,15 @@ enum Phase {
     Idle,
     /// Work runs; the ends counted when it began.
     Busy(Ended),
+    /// An install asks; a pattern shows until a press.
+    Asking { base: Ended, question: (usize, u32), is_lit: bool },
     /// The work ended; a batch's next job may follow.
     Settling { base: Ended, until: Instant },
     /// A pattern shows.
     Lit,
 }
 
-/// Lights the LED when work ends, until a press.
+/// Lights the LED as work ends or asks.
 #[derive(Default)]
 pub struct Beacon {
     phase: Phase,
@@ -31,9 +33,13 @@ pub struct Beacon {
 impl Beacon {
     /// One frame; true when the LED should change.
     pub fn follow(&mut self, app: &App, is_pressed: bool, now: Instant) -> bool {
-        let was_lit = self.phase == Phase::Lit;
+        let was_lit = self.is_lit();
         self.step(app, is_pressed, now);
-        was_lit != (self.phase == Phase::Lit)
+        was_lit != self.is_lit()
+    }
+
+    fn is_lit(&self) -> bool {
+        matches!(self.phase, Phase::Lit | Phase::Asking { is_lit: true, .. })
     }
 
     /// Running work, a press or touch, the setting.
@@ -44,6 +50,9 @@ impl Beacon {
         }
         if self.phase == Phase::Lit && (is_pressed || work > 0) {
             self.stop(app);
+        }
+        if self.follow_question(app, is_pressed) {
+            return;
         }
         self.phase = match self.phase {
             Phase::Idle if work > 0 => Phase::Busy(ended),
@@ -56,9 +65,26 @@ impl Beacon {
         };
     }
 
+    /// Shows that an install asks; false when none does.
+    fn follow_question(&mut self, app: &App, is_pressed: bool) -> bool {
+        let (base, known, was_lit) = match self.phase {
+            Phase::Busy(base) => (base, None, false),
+            Phase::Asking { base, question, is_lit } => (base, Some(question), is_lit),
+            Phase::Idle | Phase::Settling { .. } | Phase::Lit => return false,
+        };
+        let asking = app.asking();
+        // A press puts out only the question it saw.
+        let is_lit = asking.is_some() && (asking != known || (was_lit && !is_pressed));
+        if is_lit != was_lit {
+            app.plat.want_led(&if is_lit { Pattern::of(Glow::Asks) } else { Pattern::OFF });
+        }
+        self.phase = asking.map_or(Phase::Busy(base), |question| Phase::Asking { base, question, is_lit });
+        asking.is_some()
+    }
+
     /// Puts it out, as the app exits or hands over.
     pub fn stop(&mut self, app: &App) {
-        if self.phase == Phase::Lit {
+        if self.is_lit() {
             app.plat.want_led(&Pattern::OFF);
         }
         self.phase = Phase::Idle;

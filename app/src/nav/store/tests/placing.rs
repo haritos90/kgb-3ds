@@ -5,6 +5,7 @@ mod pages;
 mod questions;
 mod removals;
 mod running;
+mod waiting;
 
 use std::fmt::Write as _;
 use std::time::Duration;

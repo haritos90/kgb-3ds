@@ -99,6 +99,8 @@ pub struct Input {
 #[expect(clippy::struct_excessive_bools, reason = "independent switches")]
 pub struct Work {
     pub is_writing: bool,
+    /// All that writes waits for an answer; it may sleep.
+    pub is_asking: bool,
     /// The button test reads HOME itself.
     pub is_testing: bool,
     /// The server that a closed lid should not stop.
@@ -385,7 +387,8 @@ impl Lights {
         }
         let pocket_awake = self.pocket_until.is_some_and(|until| now < until);
         let is_served = self.is_kept_for(work.server, now);
-        let keep_awake = is_served || work.is_writing || work.is_playing || pocket_awake;
+        let is_at_work = work.is_writing && !work.is_asking;
+        let keep_awake = is_served || is_at_work || work.is_playing || pocket_awake;
         if !keep_awake && self.outage.as_mut().is_some_and(|outage| !std::mem::replace(&mut outage.is_told, true)) {
             shell.sleeps_unserved();
         }

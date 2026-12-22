@@ -217,6 +217,7 @@ impl Loop {
         let is_pocket_paused = view.status == Status::Paused(Hold::Asked);
         let work = Work {
             is_writing: self.app.state.is_writing(),
+            is_asking: self.app.state.is_only_asking(),
             is_testing: self.nav.is_testing(),
             server: if settings.serves_with_lid_closed { self.app.presence() } else { Presence::Unwanted },
             is_playing: view.keeps_awake(),

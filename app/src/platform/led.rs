@@ -22,9 +22,11 @@ const BLINK: usize = 4;
 /// Bytes the call sends: four of header, three colours.
 pub const PATTERN_BYTES: usize = 4 + 3 * FRAMES;
 
-/// What the LED shows once work ends.
+/// What the LED shows as work ends or asks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Glow {
+    /// An install waits for an answer: one blue blink.
+    Asks,
     /// Everything went well: two green blinks.
     Done,
     /// Something failed: three amber blinks.
@@ -78,6 +80,7 @@ impl Pattern {
     pub const fn of(glow: Glow) -> Pattern {
         let round = Pattern { repeats: PAUSE, ..Pattern::OFF };
         match glow {
+            Glow::Asks => Pattern { blue: colour(blinks(1), LIT), ..round },
             Glow::Done => Pattern { green: colour(blinks(2), LIT), ..round },
             // Red alone reads as a low battery; add green.
             Glow::Failed => Pattern { red: colour(blinks(3), LIT), green: colour(blinks(3), AMBER_GREEN), ..round },

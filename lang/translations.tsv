@@ -629,7 +629,7 @@ value_fifteen_minutes	BOLD	170	23	15 min
 setting_touch_delay	BODY	110	15	Debounce delay
 setting_touch_delay_note	SMALL	1068	180	Debounce delay helps to use the touchscreen by merging multiple touches into one if the delay between them is shorter than the specified time.
 setting_job_led	BODY	170	24	LED when work ends
-setting_job_led_note	SMALL	1068	180	Blinks green when all background activity items ended successfully, and amber if at least one item failed. A press or touch puts it out.
+setting_job_led_note	SMALL	1068	180	Blinks green when all background activity items ended successfully, amber if at least one failed, and blue while an install waits for an answer. A press or touch puts it out.
 setting_editor_keys	BODY	170	24	Editor keys
 setting_editor_keys_note	SMALL	1068	180	Standard types with the keys on the touch screen. Vim adds modes and commands and is experimental. A change applies the next time a file opens in the editor.
 value_standard	BOLD	170	23	Standard

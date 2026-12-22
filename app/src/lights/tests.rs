@@ -3,6 +3,7 @@ mod launch;
 mod pocket;
 mod restart;
 mod serving;
+mod waiting;
 
 use std::io;
 use std::sync::Arc;
@@ -186,6 +187,7 @@ const FACE_KEY: Input = Input { wakes: true, opens: true, is_any: true };
 const SHOULDER_KEY: Input = Input { wakes: true, opens: false, is_any: true };
 const SERVING_UNDER_LID: Work = Work {
     is_writing: false,
+    is_asking: false,
     is_testing: false,
     server: Presence::Here,
     is_playing: false,
