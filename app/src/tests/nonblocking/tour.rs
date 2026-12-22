@@ -3,10 +3,11 @@
 use std::time::Instant;
 
 use server::platform::Media;
-use server::state::Unfinished;
+use server::state::{Unfinished, Which};
 use ui::model::{Key, Tab, Top, Touch};
 
 use super::{SAMPLE_LINK, open_tab, wait_until};
+use crate::remote::Source;
 use crate::tests::Bench;
 
 /// Whether the Store lists as many rows as `wanted`.
@@ -64,7 +65,7 @@ pub fn tour_tabs(bench: &mut Bench, undo_id: u32) {
     open_tab(bench, Tab::Activity);
     bench.screens();
     bench.app.delete_download("part-1".into());
-    bench.app.cancel_all();
+    bench.app.cancel(Which::Every, Source::Console);
     assert!(undo_id > 0);
 
     bench.list_titles([0x0004_0000_0000_0100], Media::Sd);

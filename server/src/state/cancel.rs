@@ -47,16 +47,21 @@ pub struct Cancels {
 impl State {
     /// Cancels the running install, or every install and queued item.
     pub fn cancel_installs(&self, cancels_all: bool) -> usize {
-        self.cancel_picked(Which::Installs { all: cancels_all }, |_| false).cancelled
+        self.cancel_from_console(Which::Installs { all: cancels_all }).cancelled
     }
 
     /// Cancels every transfer, queued installs too.
     pub fn cancel_all(&self) -> usize {
-        self.cancel_picked(Which::Every, |_| false).cancelled
+        self.cancel_from_console(Which::Every).cancelled
     }
 
     pub fn cancel(&self, id: u32) -> bool {
-        self.cancel_picked(Which::One(id), |_| false).cancelled > 0
+        self.cancel_from_console(Which::One(id)).cancelled > 0
+    }
+
+    /// As someone at the console asks: any job.
+    pub fn cancel_from_console(&self, which: Which) -> Cancels {
+        self.cancel_picked(which, |_| false)
     }
 
     /// As the network asks: console-only jobs are skipped.

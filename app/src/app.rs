@@ -14,10 +14,11 @@ use server::net::Server;
 use server::platform::{Fs, System, Titles, Worker};
 use server::signature::{KEYS, Key, Keys};
 use server::state::Note as LogNote;
-use server::state::{SignInLink, State};
+use server::state::{SignInLink, State, Which};
 use server::storage::Storage;
 use server::storage::joined::Storages;
 use server::storage::saves::Saves;
+use server::toast::Toast;
 
 use crate::homebrew::Homebrew;
 use crate::music::Music;
@@ -25,6 +26,7 @@ use crate::nav::{Lane, NotedJumps, Refusals};
 use crate::note::Note;
 use crate::period::{SERVER_RESTART_PAUSE, SERVER_START_AGAIN};
 use crate::platform::Platform;
+use crate::remote::Source;
 use crate::whole::FsExt;
 
 mod installer;
@@ -336,7 +338,7 @@ impl App {
         self.should_serve = false;
         self.state.begin_closing();
         self.stop(Note::Exit);
-        self.cancel_work();
+        self.cancel_work(Which::Every, Source::Console);
         self.noted_jumps.flush(self.sd.as_ref(), &self.state);
         self.state.reap_abandoned(self.storages.as_ref());
     }
@@ -366,16 +368,23 @@ impl App {
         }
     }
 
-    fn cancel_work(&self) {
-        self.state.cancel_all();
+    /// Cancels `which`; a page leaves the console's own jobs running.
+    fn cancel_work(&self, which: Which, source: Source) {
+        let cancels = match source {
+            Source::Console => self.state.cancel_from_console(which),
+            Source::Page => self.state.cancel_from_network(which),
+        };
+        if cancels.skipped > 0 {
+            self.refusals.toast(Toast::ConsoleOnly, &[]);
+        }
         if let Some(installer) = self.running_installer() {
             installer.expire_cancelled();
         }
     }
 
-    /// Cancels every install, queued item and job.
-    pub fn cancel_all(&self) {
-        self.cancel_work();
+    /// As `cancel_work`, dropping what the cancelled jobs left.
+    pub fn cancel(&self, which: Which, source: Source) {
+        self.cancel_work(which, source);
         self.reap_abandoned();
     }
 

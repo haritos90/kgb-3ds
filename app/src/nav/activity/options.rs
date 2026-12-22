@@ -4,7 +4,7 @@ use server::failure::{Failure, Fault};
 use server::files::Weight;
 use server::platform::Worker;
 use server::state::sections::Row;
-use server::state::{Finished, JobEnd, Kind as JobKind, UndoSummary, Unfinished};
+use server::state::{Finished, JobEnd, Kind as JobKind, UndoSummary, Unfinished, Which};
 use ui::Label;
 use ui::model::{Bottom, Cell, Grid, Key};
 
@@ -14,6 +14,7 @@ use crate::language;
 use crate::nav::files::actions;
 use crate::nav::link;
 use crate::nav::{Ask, Control, Effect, Frame, Keys};
+use crate::remote::Source;
 
 /// One cell of the Options.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -175,7 +176,7 @@ impl State {
         let Some(i) = chosen else { return Effect::None };
         self.options = None;
         match (CHOICES[i], offers.undo) {
-            (Choice::Cancel, _) => self.cancel_selected(frame),
+            (Choice::Cancel, _) => self.cancel_selected(frame, keys.source),
             (Choice::CancelAll, _) => Effect::Ask(Ask::CancelAll),
             (Choice::Undo, Some(id)) => {
                 crate::undo::restore(frame.app, id);
@@ -211,15 +212,14 @@ impl State {
     }
 
     /// An install is asked about; other jobs stop at once.
-    fn cancel_selected(&self, frame: &Frame) -> Effect {
+    fn cancel_selected(&self, frame: &Frame, source: Source) -> Effect {
         let Some(transfer) = self.selected() else { return Effect::None };
         if matches!(transfer.job().kind, JobKind::Install | JobKind::Queued) {
             let (id, name) = (transfer.id(), rows::shown_name(transfer.job(), &transfer.versions()));
             let deletes_part = transfer.holds_part();
             return Effect::Ask(Ask::CancelJob { id, name, title: Label::PromptCancelInstall, deletes_part });
         }
-        frame.app.state.cancel(transfer.id());
-        frame.app.reap_abandoned();
+        frame.app.cancel(Which::One(transfer.id()), source);
         Effect::None
     }
 

@@ -2,6 +2,7 @@
 
 use server::files as jobs;
 use server::platform::Power;
+use server::state::Which;
 use server::storage::{Change, Pace};
 use server::toast::Toast;
 use ui::model::Key;
@@ -80,12 +81,7 @@ impl Nav {
             Ask::Clash(clash) => self.change(app, clash.confirmed()),
             // One button only, which cancels.
             Ask::Blocked { .. } | Ask::BlockedThen { .. } => {}
-            Ask::CancelJob { id, .. } => {
-                app.state.cancel(id);
-                if let Some(installer) = app.running_installer() {
-                    installer.expire_cancelled();
-                }
-            }
+            Ask::CancelJob { id, .. } => app.cancel(Which::One(id), self.files.source),
             Ask::DeleteDownload { id, .. } => app.delete_download(id),
             Ask::ForgetUndo { id, tickets, .. } => {
                 let warned = if tickets > 0 { server::undo::Warned::OfTickets } else { server::undo::Warned::No };
@@ -121,10 +117,8 @@ impl Nav {
 
     fn confirm_other(&mut self, app: &mut App, ask: Ask) -> Flow {
         match ask {
-            Ask::CancelUpdate => {
-                app.state.cancel_installs(false);
-            }
-            Ask::CancelAll => app.cancel_all(),
+            Ask::CancelUpdate => app.cancel(Which::Installs { all: false }, self.files.source),
+            Ask::CancelAll => app.cancel(Which::Every, self.files.source),
             Ask::StopServer { .. } => {
                 if app.should_serve {
                     app.toggle();

@@ -7,6 +7,7 @@ use server::config::registry::{HEADINGS, LIST};
 use server::config::{EditorKeys, UndoSpace};
 use server::lock::LockExt;
 use server::mirror::Withheld;
+use server::state::{Active, Job, Kind, Reach, Subject};
 use server::storage::{Change, SETTINGS_FILE};
 use server::toast::Toast;
 use ui::model::{Key, KeyAction, Touch};
@@ -25,6 +26,8 @@ use crate::nav::unlock::Gate;
 use crate::period::CONFIRM_GUARD;
 use crate::tests::{Bench, answered};
 use crate::whole::FsExt;
+
+mod prompts;
 
 /// `key` pressed and let go on a watching page.
 fn from_page(bench: &mut Bench, key: Key) -> Flow {
@@ -166,6 +169,11 @@ fn the_nand_pin_pad_takes_nothing_from_a_page() {
     assert!(matches!(bench.nav.ask, Some(Ask::Unlock(_))), "still asking");
 }
 
+/// A running copy that `reach` says who may cancel.
+fn copying(bench: &Bench, reach: Reach) -> Active {
+    bench.app.state.begin(Job::new(Kind::Copy, Subject::Name("sys".into())), 0, reach)
+}
+
 /// Opens `ask` with its guard already over.
 fn asked(bench: &mut Bench, ask: Ask) {
     bench.nav.ask = Some(ask);
@@ -192,9 +200,11 @@ fn a_page_answers_only_prompts_that_lose_nothing() {
     assert!(bench.nav.ask.is_some() && bench.app.should_serve, "still asking, still serving");
     from_page(&mut bench, Key::B);
     assert!(!refused(&bench) && bench.nav.ask.is_none(), "a page may say no");
+    let [console_only, other] = [Reach::Console, Reach::Anywhere].map(|reach| copying(&bench, reach));
     asked(&mut bench, Ask::CancelAll);
     from_page(&mut bench, Key::Y);
-    assert!(!refused(&bench) && bench.nav.ask.is_none(), "answered from the page");
+    assert!(other.transfer.is_cancelled() && !console_only.transfer.is_cancelled(), "all a page may cancel");
+    assert!(refused(&bench) && bench.nav.ask.is_none(), "answered, one job left");
 }
 
 #[test]
