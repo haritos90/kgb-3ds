@@ -121,7 +121,7 @@ fn an_errand_installs_a_package_of_the_card() {
     std::fs::write(rig.root.join("a.part"), &bytes).unwrap();
     let size = bytes.len() as u64;
     let row = rig.run(|turn| {
-        assert_eq!(turn.install("/a.part", "sample.cia")?, TITLE);
+        assert_eq!(turn.install("/a.part", "sample.cia", &mut |_, _, _| Ok(()))?, TITLE);
         Ok(())
     });
     assert_eq!((row.failure, row.size), (None, size));
@@ -137,7 +137,9 @@ fn a_package_that_may_not_install_ends_the_errand() {
     std::fs::write(rig.root.join("own.cia"), cia(TITLE)).unwrap();
     std::fs::write(rig.root.join("bad.cia"), vec![0; 0x2300]).unwrap();
     let of = |path: &'static str| {
-        rig.run(move |turn| turn.install(path, "sample.cia").map(drop)).failure.map(|fault| fault.failure)
+        rig.run(move |turn| turn.install(path, "sample.cia", &mut |_, _, _| Ok(())).map(drop))
+            .failure
+            .map(|fault| fault.failure)
     };
     assert_eq!(of("/own.cia"), Some(Failure::UnsignedRelease));
     assert_eq!(of("/bad.cia"), Some(Failure::InvalidCiaHeader));
@@ -171,7 +173,7 @@ fn a_row_keeps_what_every_package_raised() {
         let is_ok = end.is_ok();
         let row = rig.run(move |turn| {
             for path in ["/a", "/b", "/c"] {
-                turn.install(path, path)?;
+                turn.install(path, path, &mut |_, _, _| Ok(()))?;
             }
             assert_eq!((turn.transfer().dsiware(), turn.transfer().needs_seed()), (Some(held), true));
             end

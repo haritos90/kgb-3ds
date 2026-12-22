@@ -29,6 +29,8 @@ use crate::storage::STORE_FILE;
 use crate::time;
 use crate::undo;
 
+mod theirs;
+
 /// A script to run, as its app's page offers it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Order {
@@ -179,7 +181,7 @@ impl Work<'_, '_> {
         }
         // A file whose delete was passed over is kept.
         let left = self.scratch.left();
-        self.land(None, &left, &[])?;
+        self.land(self.order.plan.steps.len(), None, &left, &[])?;
         if self.archives > 0 && self.members == 0 && self.placed.is_empty() {
             return Err(Failure::NothingExtracted.into());
         }
@@ -195,9 +197,9 @@ impl Work<'_, '_> {
             }
             Step::Extract { archive, members, to } => self.extract(at, archive, members, to)?,
             Step::Install { package } => self.install(package)?,
-            Step::Delete { path } => self.delete(path)?,
+            Step::Delete { path } => self.delete(at, path)?,
             Step::Move { from, to } => self.rename(at, from, to)?,
-            Step::MakeFolder { path } => self.land(None, &[], std::slice::from_ref(path))?,
+            Step::MakeFolder { path } => self.land(at, None, &[], std::slice::from_ref(path))?,
             Step::RemoveFolder { path } => self.remove_folder(at, path)?,
             Step::Ask { question, passes, name } => {
                 let ask = Ask::Store { text: question.clone(), name: name.clone() };
@@ -249,7 +251,7 @@ impl Work<'_, '_> {
     }
 
     /// Makes folders, then puts files at their paths.
-    fn land(&mut self, into: Option<&str>, files: &[(String, String)], folders: &[String]) -> Result<()> {
+    fn land(&mut self, at: usize, into: Option<&str>, files: &[(String, String)], folders: &[String]) -> Result<()> {
         // A folder already there is not changed.
         let mut made = Vec::new();
         for folder in folders {
@@ -263,6 +265,7 @@ impl Work<'_, '_> {
         }
         let paths = || files.iter().map(|(_, to)| to).chain(folders);
         self.agree(into, paths())?;
+        self.spare(at, self.theirs(files.iter().map(|(_, to)| to.as_str()))?)?;
         self.change(|ground, placed| ground.land(files, folders, placed))?;
         for path in paths() {
             self.consent.filled(path);
@@ -292,7 +295,7 @@ impl Work<'_, '_> {
         for (aside, path) in scratch {
             self.scratch.hold(self.turn.fs(), &path, aside);
         }
-        self.land(into, &kept, folders)
+        self.land(at, into, &kept, folders)
     }
 
     fn download(&mut self, at: usize, link: &str, to: &str) -> Result<()> {
@@ -338,19 +341,20 @@ impl Work<'_, '_> {
 
     fn install(&mut self, package: &str) -> Result<()> {
         let source = self.source(package)?;
-        let title = self.turn.install(&source, paths::name(package))?;
+        let title = self.install_from(&source, paths::name(package))?;
         self.placed.add_title(title);
         self.journal.add(self.turn.fs(), self.turn.state(), self.placed.clone(), true);
         Ok(())
     }
 
-    fn delete(&mut self, path: &str) -> Result<()> {
+    fn delete(&mut self, at: usize, path: &str) -> Result<()> {
         if let Found::Aside(_) = self.scratch.find(path) {
             self.scratch.drop_file(self.turn.fs(), path);
             return Ok(());
         }
         let source = self.source(path)?;
         self.agree(None, once(&source))?;
+        self.spare(at, self.theirs(once(source.as_str()))?)?;
         self.change(|ground, placed| ground.delete_file(&source, placed))
     }
 
@@ -370,6 +374,9 @@ impl Work<'_, '_> {
             return self.settle_one(at, &aside, to);
         }
         self.agree(None, self.touched(from, &[from, to])?.iter())?;
+        let mut found = self.theirs_in(from)?;
+        found.extend(self.theirs(once(to))?);
+        self.spare(at, found)?;
         self.change(|ground, placed| ground.rename(from, to, placed))?;
         self.consent.filled(to);
         self.scratch.forget(self.turn.fs(), to);
@@ -393,6 +400,7 @@ impl Work<'_, '_> {
             return Ok(());
         }
         self.agree(None, self.touched(path, &[path])?.iter())?;
+        self.spare(at, self.theirs_in(path)?)?;
         self.change(|ground, placed| ground.delete(path, placed))
     }
 

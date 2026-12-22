@@ -294,6 +294,24 @@ impl Plan {
         is_made && is_deleted && touching.next().is_none() && self.is_straight()
     }
 
+    /// Card paths its steps from `next` on name to change.
+    pub fn named_from(&self, next: usize) -> Vec<&str> {
+        let is_made = |before: usize, path: &str| {
+            self.steps[..before].iter().any(|step| step.makes().is_some_and(|made| paths::is_same(made, path)))
+        };
+        let steps = self.steps.iter().enumerate().skip(next);
+        steps
+            .flat_map(|(at, step)| match step {
+                Step::Download { to, .. } | Step::Release { to, .. } if !self.is_deleted_after(at + 1, to) => vec![to],
+                Step::Delete { path } if !is_made(at, path) => vec![path],
+                Step::Move { from, to } => vec![from, to],
+                Step::RemoveFolder { path } => vec![path],
+                _ => Vec::new(),
+            })
+            .map(String::as_str)
+            .collect()
+    }
+
     /// What its text alone tells it does to old files.
     pub fn effects(&self) -> Vec<Effect<'_>> {
         let mut found: Vec<Effect<'_>> = Vec::new();

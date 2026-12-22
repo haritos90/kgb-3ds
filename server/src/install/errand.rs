@@ -16,6 +16,9 @@ pub trait Errand: Send {
     fn run(self: Box<Self>, turn: &mut Turn<'_>) -> Result<()>;
 }
 
+/// Lets a title of these versions land, or fails.
+pub type Agree<'a> = &'a mut dyn FnMut(&Turn<'_>, u64, Versions) -> Result<()>;
+
 /// What an errand works with while no other install runs.
 pub struct Turn<'a> {
     installer: &'a Installer,
@@ -78,17 +81,20 @@ impl Turn<'_> {
         self.installer.queue_file(name)
     }
 
-    /// Installs the CIA at `path`; returns its title.
-    pub fn install(&mut self, path: &str, name: &str) -> Result<u64> {
+    /// Installs the CIA at `path` if `agree` lets it.
+    pub fn install(&mut self, path: &str, name: &str, agree: Agree<'_>) -> Result<u64> {
         let installer = self.installer;
         let system = installer.system.as_ref();
         let file = installer.fs.open(path)?;
         let size = file.size();
         let mut reader = Reader { file, offset: 0, remaining: size };
         let mut prefix = Prefix::read_as(&mut reader, Package::Cia)?;
-        prefix.validate(system, installer.fs.as_ref(), &installer.state, Some(size))?;
+        prefix.refuse(system)?;
         // It came from the network and carries no signature.
         prefix.vouch(system, None)?;
+        agree(self, prefix.title, prefix.versions(system))?;
+        // Undo makes room only for a package let in.
+        prefix.validate(system, installer.fs.as_ref(), &installer.state, Some(size))?;
         let (title, versions) = (prefix.title, prefix.versions(system));
         let transfer = &self.running.transfer;
         transfer.add_total(size);

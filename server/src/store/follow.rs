@@ -2,12 +2,13 @@
 
 use std::sync::{Arc, Condvar, Mutex};
 
-use super::note::Origin;
+use super::note::{Holder, Origin};
 use super::place;
 use crate::failure::{Fault, Result};
 use crate::lock::{CondvarExt, LockExt};
 use crate::period::ANSWER_POLL;
 use crate::state::Transfer;
+use crate::version::Version;
 
 /// The most paths a question lists.
 pub const MOST_LISTED: usize = 20;
@@ -29,6 +30,55 @@ impl Listed {
     }
 }
 
+/// A file that another store's app placed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Held {
+    pub path: String,
+    pub holder: Holder,
+}
+
+/// Other stores' files that a question is about.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Theirs {
+    /// At most `MOST_LISTED`; one of each app comes first.
+    pub first: Vec<Held>,
+    /// How many there are.
+    pub count: usize,
+}
+
+impl Theirs {
+    pub(super) fn new(files: Vec<Held>) -> Theirs {
+        let (count, mut seen) = (files.len(), Vec::new());
+        let (mut first, other): (Vec<Held>, Vec<Held>) = files.into_iter().partition(|file| {
+            let is_new = !seen.contains(&file.holder);
+            seen.extend(is_new.then(|| file.holder.clone()));
+            is_new
+        });
+        first.extend(other);
+        first.truncate(MOST_LISTED);
+        Theirs { first, count }
+    }
+}
+
+/// An installed title that a package would replace.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Replaced {
+    pub title: u64,
+    /// As the console lists it, when it does.
+    pub name: Option<String>,
+    pub installed: Version,
+    /// The version the package brings.
+    pub package: Version,
+    /// The other store's app that installed it, when noted.
+    pub holder: Option<Holder>,
+}
+
+impl Replaced {
+    pub fn is_older(&self) -> bool {
+        self.package < self.installed
+    }
+}
+
 /// What a run asks before it goes on.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Ask {
@@ -38,6 +88,10 @@ pub enum Ask {
     Guarded(Listed),
     /// Whether these may go for good: undo cannot keep them.
     Lost(Listed),
+    /// Whether an added store's package may replace this title.
+    Title(Replaced),
+    /// Whether an added store's script may change these files.
+    Theirs(Theirs),
     /// The store's own words.
     Store {
         text: String,

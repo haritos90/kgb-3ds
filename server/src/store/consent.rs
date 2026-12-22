@@ -1,5 +1,7 @@
 //! What a run was allowed, before it and by answers.
 
+use std::collections::HashSet;
+
 use super::place;
 use super::script::Plan;
 use crate::failure::Result;
@@ -14,11 +16,13 @@ pub struct Consent<'a> {
     named: Vec<&'a str>,
     /// Folders asked about, and whether they may go.
     folders: Vec<(String, bool)>,
+    /// Other stores' files it may change, folded.
+    files: HashSet<String>,
 }
 
 impl<'a> Consent<'a> {
     pub fn new(plan: &'a Plan) -> Consent<'a> {
-        Consent { named: plan.guarded(), folders: Vec::new() }
+        Consent { named: plan.guarded(), folders: Vec::new(), files: HashSet::new() }
     }
 
     /// Whether changing `path` needs a question; an extraction fills `into`.
@@ -39,6 +43,21 @@ impl<'a> Consent<'a> {
 
     pub fn is_answered(&self, folder: &str) -> bool {
         self.folders.iter().any(|(known, _)| paths::is_same(known, folder))
+    }
+
+    /// Whether `folder` was to stay.
+    pub fn is_refused(&self, folder: &str) -> bool {
+        self.folders.iter().any(|(known, may_go)| !may_go && paths::is_same(known, folder))
+    }
+
+    /// Whether the other store's `file`, folded, may change.
+    pub fn may_change(&self, file: &str) -> bool {
+        self.files.contains(file)
+    }
+
+    /// Lets the other stores' `files`, folded, change.
+    pub fn allow(&mut self, files: impl IntoIterator<Item = String>) {
+        self.files.extend(files);
     }
 
     /// Whether `folder` may go; a Yes holds for one removal.

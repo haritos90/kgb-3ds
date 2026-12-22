@@ -1,0 +1,307 @@
+//! What an added store's run asks about other stores' apps.
+
+use super::*;
+use crate::platform::{Media, Title, Titles};
+use crate::state::Reach;
+use crate::store::follow::{Held, MOST_LISTED, Replaced, Theirs};
+use crate::store::note::Holder;
+use crate::store::tests::{Line, question, size_undo};
+use crate::version::Version;
+
+const GOOD: &str = "/apps/good.3dsx";
+const FETCH: Line<'static> = ("downloadFile", &["file", "https://example.com/new", "output", GOOD]);
+const PACKAGE: [Line<'static>; 3] = [
+    ("downloadFile", &["file", "https://example.com/a.cia", "output", "/a.cia"]),
+    ("installCia", &["file", "/a.cia"]),
+    ("deleteFile", &["file", "/a.cia"]),
+];
+/// Title versions, an older one first.
+const OLD: u16 = 0x0400;
+const NEW: u16 = 0x0800;
+
+fn store(name: &str) -> Origin {
+    Origin::Added(name.into())
+}
+
+/// `steps` as the app `Nice` of an added store.
+fn nice(steps: &[Line<'_>]) -> Order {
+    Order { origin: store("1"), ..order("Nice", "a", steps) }
+}
+
+/// Runs `steps` as `origin`'s app `Good`, before any other app.
+fn good(rig: &Rig, origin: &Origin, steps: &[Line<'_>]) {
+    rig.end(&rig.start(Order { origin: origin.clone(), ..order("Good", "a", steps) })).unwrap();
+}
+
+fn held(origin: &Origin, path: &str) -> Held {
+    Held { path: path.into(), holder: Holder { origin: origin.clone(), app: "Good".into() } }
+}
+
+fn theirs(files: &[Held]) -> Ask {
+    Ask::Theirs(Theirs { first: files.to_vec(), count: files.len() })
+}
+
+fn package(version: u16) -> Vec<u8> {
+    let mut bytes = test_cia(TITLE);
+    bytes[0x221C..0x221E].copy_from_slice(&version.to_be_bytes());
+    bytes
+}
+
+fn version(rig: &Rig) -> Option<u16> {
+    rig.system.installed_version(TITLE, Media::Sd)
+}
+
+/// What removing `Good` or `Nice` would name.
+fn told(rig: &Rig, origin: &Origin, app: &str) -> Removal {
+    Removal::noted(rig.fs.as_ref(), rig.system.as_ref(), &rig.store.noted().unwrap(), origin, app).unwrap()
+}
+
+#[test]
+fn a_package_asks_before_it_replaces_a_title_its_app_did_not_install() {
+    for (at, holder) in [None, Some(Origin::Table), Some(store("2"))].into_iter().enumerate() {
+        for (from, to) in [(OLD, NEW), (NEW, OLD), (OLD, OLD)] {
+            let rig = rig(&format!("title-asked-{at}"));
+            if let Some(origin) = &holder {
+                rig.serve("/a.cia", &package(from));
+                good(&rig, origin, &PACKAGE);
+            } else {
+                let title = Title { id: TITLE, media: Some(Media::Sd), version: from, ..Title::default() };
+                rig.system.add_title(Title { name: "Lantern Bay".into(), ..title });
+            }
+            let before = rig.store.noted().unwrap();
+            rig.serve("/a.cia", &package(to));
+            let ask = Replaced {
+                title: TITLE,
+                name: holder.is_none().then(|| "Lantern Bay".into()),
+                installed: Version::of_title(from),
+                package: Version::of_title(to),
+                holder: holder.as_ref().map(|origin| held(origin, "").holder),
+            };
+            assert_eq!(ask.is_older(), to < from);
+            let follow = rig.start(nice(&PACKAGE));
+            assert_eq!(answer(&follow, false), Ask::Title(ask.clone()));
+            assert_eq!((rig.end(&follow), version(&rig)), (Err(Fault::cancelled()), Some(from)));
+            assert_eq!((rig.store.noted().unwrap(), rig.card().len()), (before, 0));
+            let follow = rig.start(nice(&PACKAGE));
+            assert_eq!(answer(&follow, true), Ask::Title(ask));
+            assert_eq!((rig.end(&follow), version(&rig)), (Ok(()), Some(to)));
+            assert_eq!(told(&rig, &store("1"), "Nice").titles, [TITLE]);
+            let noted = rig.store.noted().unwrap().installed;
+            assert_eq!(noted.len(), 1, "the older claim has ended: {noted:?}");
+        }
+    }
+}
+
+#[test]
+fn a_title_is_asked_about_only_while_another_installed_it() {
+    let rig = rig("title-own");
+    rig.serve("/a.cia", &package(OLD));
+    // Not installed yet; then its own, twice in one run.
+    let twice: Vec<Line<'_>> = PACKAGE.into_iter().chain(PACKAGE).collect();
+    for _ in 0..2 {
+        rig.end(&rig.start(nice(&twice))).unwrap();
+    }
+    // A signed script asks nothing, and takes the title over.
+    good(&rig, &Origin::Table, &PACKAGE);
+    assert_eq!(told(&rig, &Origin::Table, "Good").titles, [TITLE]);
+    let follow = rig.start(nice(&twice));
+    assert!(matches!(answer(&follow, true), Ask::Title(_)));
+    assert_eq!((rig.end(&follow), told(&rig, &Origin::Table, "Good").titles.len()), (Ok(()), 0));
+}
+
+#[test]
+fn undo_makes_no_room_for_a_package_not_let_in() {
+    let space = Space { free: 0, total: 1 << 30 };
+    let rig = rig_with("title-room", HostSystem::default(), Some(space), Box::new(|_| None));
+    rig.system.add_title(Title { id: TITLE, media: Some(Media::Sd), ..Title::default() });
+    rig.put("a.cia", "");
+    std::fs::write(rig.root.join("a.cia"), package(NEW)).unwrap();
+    let install = |is_yes: bool| {
+        let follow = rig.start(nice(&[PACKAGE[1]]));
+        answer(&follow, is_yes);
+        rig.end(&follow).unwrap_err().failure
+    };
+    // No room is a reason only after the answer.
+    assert_eq!((install(false), install(true)), (Failure::Cancelled, Failure::SdFull));
+}
+
+#[test]
+fn a_script_asks_before_it_changes_another_stores_file() {
+    let steps: [(&str, &[Line<'_>], &[&str]); 7] = [
+        ("covers", &[FETCH], &["apps/good.3dsx=new"]),
+        (
+            "unpacks",
+            &[ARCHIVE, ("extractFile", &["file", "/a.zip", "input", "", "output", "/"])],
+            &["apps/good.3dsx=zip"],
+        ),
+        ("deletes", &[("deleteFile", &["file", GOOD])], &[]),
+        ("moves", &[("move", &["old", GOOD, "new", "/other"])], &["other=good"]),
+        ("moves-onto", &[("move", &["old", "/mine", "new", GOOD])], &["apps/good.3dsx=mine"]),
+        ("moves-folder", &[("move", &["old", "/apps", "new", "/more"])], &["more/good.3dsx=good"]),
+        ("removes-folder", &[("rmdir", &["directory", "/apps"])], &[]),
+    ];
+    for (test, steps, after) in steps {
+        for (origin, megabytes) in [(Origin::Table, 0), (Origin::Table, 64), (store("2"), 64)] {
+            let rig = rig(&format!("theirs-{test}"));
+            size_undo(&rig, megabytes);
+            rig.serve("/new", b"good");
+            good(&rig, &origin, &[FETCH]);
+            rig.put("mine", "mine");
+            rig.serve("/new", b"new");
+            rig.serve("/a.zip", &zip(&[("apps/good.3dsx", b"zip")]));
+            let (before, noted) = (rig.card(), rig.store.noted().unwrap().installed);
+            for is_yes in [false, true] {
+                let follow = rig.start(nice(steps));
+                if test == "removes-folder" {
+                    assert_eq!(answer(&follow, true), Ask::Remove(listed(&["/apps"])));
+                }
+                let Ask::Theirs(asked) = answer(&follow, is_yes) else { panic!("{test}") };
+                assert_eq!(asked.count, 1, "{test}");
+                assert!(paths::is_same(&asked.first[0].path, GOOD), "{asked:?}");
+                assert_eq!(asked.first[0].holder, held(&origin, "").holder, "{test}");
+                if is_yes {
+                    // Undo off: it says so too, as for any file.
+                    if megabytes == 0 && !matches!(test, "moves" | "moves-folder") {
+                        assert!(matches!(answer(&follow, true), Ask::Lost(_)), "{test}");
+                    }
+                    assert_eq!(rig.end(&follow), Ok(()), "{test}");
+                } else {
+                    assert_eq!(rig.end(&follow), Err(Fault::cancelled()), "{test}");
+                    // What it downloaded itself may stay, as ever.
+                    let card: Vec<String> = rig.card().into_iter().filter(|file| !file.starts_with("a.zip=")).collect();
+                    assert_eq!((card, rig.store.noted().unwrap().installed), (before.clone(), noted.clone()), "{test}");
+                }
+            }
+            let card = rig.card();
+            assert!(after.iter().all(|file| card.iter().any(|there| there == file)), "{test}: {card:?}");
+            assert_eq!(told(&rig, &origin, "Good").files, [], "{test}: none of it is its own now");
+        }
+    }
+}
+
+#[test]
+fn a_signed_script_asks_nothing_and_takes_over_what_it_places() {
+    let rig = rig("theirs-signed");
+    rig.serve("/new", b"good");
+    rig.end(&rig.start(nice(&[FETCH]))).unwrap();
+    good(&rig, &Origin::Table, &[FETCH]);
+    assert_eq!(told(&rig, &store("1"), "Nice").files, []);
+    assert_eq!(leaving(&told(&rig, &Origin::Table, "Good")), [(GOOD, true)]);
+    // Its own files, and those of its store's other apps.
+    for app in ["Good", "Better"] {
+        rig.end(&rig.start(order(app, "a", &[FETCH]))).unwrap();
+    }
+}
+
+#[test]
+fn a_removal_after_a_yes_takes_the_bytes_of_its_own_app_alone() {
+    let rig = rig("theirs-removed");
+    rig.serve("/new", b"good");
+    good(&rig, &Origin::Table, &[FETCH, ("downloadFile", &["file", "https://example.com/new", "output", "/apps/b"])]);
+    rig.serve("/new", b"new");
+    let follow = rig.start(nice(&[FETCH]));
+    answer(&follow, true);
+    rig.end(&follow).unwrap();
+    let signed = told(&rig, &Origin::Table, "Good");
+    assert_eq!(leaving(&signed), [("/apps/b", false)]);
+    assert_eq!(leaving(&told(&rig, &store("1"), "Nice")), [(GOOD, true)]);
+    rig.store.remove(&signed, Reach::Anywhere, false);
+    assert_eq!(rig.card(), ["apps/good.3dsx=new"]);
+}
+
+#[test]
+fn one_question_names_what_the_whole_script_would_change() {
+    let rig = rig("theirs-once");
+    let paths = ["/apps/a", "/apps/b", "/apps/d/c", "/apps/e", GOOD];
+    rig.serve("/new", b"good");
+    let fetch = paths.map(|path| ["file", "https://example.com/new", "output", path]);
+    let fetch: Vec<Line<'_>> = fetch.iter().map(|fields| ("downloadFile", &fields[..])).collect();
+    good(&rig, &Origin::Table, &fetch);
+    rig.serve("/a.zip", &zip(&[("a", b"zip"), ("e", b"zip")]));
+    let steps: [Line<'_>; 7] = [
+        ("deleteFile", &["file", "/apps/a"]),
+        ("move", &["old", "/apps/d", "new", "/d"]),
+        ("deleteFile", &["file", "/d/c"]),
+        fetch[1],
+        ARCHIVE,
+        ("extractFile", &["file", "/a.zip", "input", "", "output", "/apps/"]),
+        DELETE_ARCHIVE,
+    ];
+    let follow = rig.start(nice(&steps));
+    let files = ["/apps/a", "/apps/b", "/apps/d/c"].map(|path| held(&Origin::Table, path));
+    assert_eq!(answer(&follow, true), theirs(&files));
+    // Only the archive itself tells of this one.
+    assert_eq!(answer(&follow, true), theirs(&[held(&Origin::Table, "/apps/e")]));
+    assert_eq!(rig.end(&follow), Ok(()));
+    assert_eq!(leaving(&told(&rig, &Origin::Table, "Good")), [(GOOD, false)]);
+}
+
+#[test]
+fn a_long_list_names_every_app_first_and_counts_the_rest() {
+    let rig = rig("theirs-many");
+    let names: Vec<String> = (0..60).map(|at| format!("apps/{at:02}")).collect();
+    let members: Vec<(&str, &[u8])> = names.iter().map(|name| (name.as_str(), &b"x"[..])).collect();
+    let unpack = extract(&["file", "/a.zip", "input", "", "output", "/"]);
+    rig.serve("/a.zip", &zip(&members));
+    good(&rig, &Origin::Table, &[ARCHIVE, unpack, DELETE_ARCHIVE]);
+    rig.serve("/new", b"x");
+    rig.end(&rig.start(Order { origin: store("2"), ..order("Last", "a", &[FETCH]) })).unwrap();
+    let steps = [("rmdir", &["directory", "/apps"][..])];
+    let follow = rig.start(nice(&steps));
+    answer(&follow, true);
+    let Ask::Theirs(asked) = answer(&follow, false) else { panic!() };
+    assert_eq!((asked.first.len(), asked.count), (MOST_LISTED, 61));
+    assert_eq!((asked.first[0].path.as_str(), asked.first[1].path.as_str()), ("/apps/00", GOOD));
+    assert_eq!(asked.first[1].holder, Holder { origin: store("2"), app: "Last".into() });
+    assert_eq!((rig.end(&follow), rig.card().len()), (Err(Fault::cancelled()), 61));
+}
+
+#[test]
+fn a_cancel_or_a_cut_while_it_asks_changes_nothing() {
+    for (test, steps) in [("title", &PACKAGE[..]), ("file", &[FETCH][..])] {
+        let rig = rig(&format!("asked-and-cancelled-{test}"));
+        rig.serve("/new", b"good");
+        rig.serve("/a.cia", &package(OLD));
+        good(&rig, &Origin::Table, &[&[FETCH], &PACKAGE[..]].concat());
+        rig.serve("/new", b"new");
+        rig.serve("/a.cia", &package(NEW));
+        let (card, noted) = (rig.card(), rig.store.noted().unwrap());
+        let follow = rig.start(nice(steps));
+        question(&follow);
+        // The card a cut leaves: another start reads it so.
+        let left = Notes::default().read(rig.fs.as_ref(), &rig.state).unwrap();
+        assert_eq!((rig.card(), &left, version(&rig)), (card.clone(), &noted, Some(OLD)), "{test}");
+        follow.cancel();
+        assert_eq!(rig.end(&follow), Err(Fault::cancelled()), "{test}");
+        assert_eq!((rig.card(), rig.store.noted().unwrap(), version(&rig)), (card, noted, Some(OLD)), "{test}");
+        assert_eq!((rig.aside().len(), rig.undone().len()), (0, 0), "{test}");
+    }
+}
+
+#[test]
+fn a_cut_while_files_land_leaves_no_claim_to_them() {
+    // The note once the first of two files landed.
+    let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/store-unit/theirs-cut");
+    let seen = Arc::new(std::sync::Mutex::new(None));
+    let last = seen.clone();
+    let at = move |op: Op<'_>| {
+        if matches!(op, Op::Rename(_, "/apps/b")) {
+            let has_landed = std::fs::read(root.join("apps/a")).is_ok_and(|text| text == b"new");
+            let note = std::fs::read(root.join(&STORE_FILE[1..])).ok();
+            *last.lock().unwrap() = note.filter(|_| has_landed);
+        }
+        None
+    };
+    let rig = rig_at("theirs-cut", Box::new(at));
+    let unpack = extract(&["file", "/a.zip", "input", "", "output", "/"]);
+    rig.serve("/a.zip", &zip(&[("apps/a", b"good"), ("apps/b", b"good"), ("apps/c", b"good")]));
+    good(&rig, &Origin::Table, &[ARCHIVE, unpack, DELETE_ARCHIVE]);
+    rig.serve("/a.zip", &zip(&[("apps/a", b"new"), ("apps/b", b"new")]));
+    let follow = rig.start(nice(&[ARCHIVE, unpack, DELETE_ARCHIVE]));
+    answer(&follow, true);
+    rig.end(&follow).unwrap();
+    let note = seen.lock().unwrap().take().unwrap();
+    crate::card::write_whole(rig.fs.as_ref(), STORE_FILE, &note).unwrap();
+    assert_eq!(leaving(&told(&rig, &Origin::Table, "Good")), [("/apps/c", false)]);
+    assert_eq!(told(&rig, &store("1"), "Nice").files, []);
+}

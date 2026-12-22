@@ -134,13 +134,8 @@ impl Prefix {
     pub fn validate_coming(&self, system: &dyn System, fs: &dyn Fs, size: Option<u64>, coming: u64) -> Result<()> {
         self.validate_in(system, size, |_| fs.space().map(|space| space.free.saturating_sub(coming)))
     }
-    /// Refuses what cannot install; `room` gives the card's free bytes.
-    fn validate_in(
-        &self,
-        system: &dyn System,
-        size: Option<u64>,
-        room: impl FnOnce(u64) -> io::Result<u64>,
-    ) -> Result<()> {
+    /// Refuses what this console never installs, or not now.
+    pub fn refuse(&self, system: &dyn System) -> Result<()> {
         let own = self.is_own(system);
         if own && !(system.replaces_itself() && self.package == Package::Cia) {
             return Err(Fault::from(Failure::RunningAppReplace));
@@ -160,11 +155,21 @@ impl Prefix {
         if title_id::is_new_3ds_only(self.title) && !info.is_new_3ds {
             return Err(Fault::from(Failure::NeedsNewConsole));
         }
+        Ok(())
+    }
+    /// Refuses what cannot install; `room` gives the card's free bytes.
+    fn validate_in(
+        &self,
+        system: &dyn System,
+        size: Option<u64>,
+        room: impl FnOnce(u64) -> io::Result<u64>,
+    ) -> Result<()> {
+        self.refuse(system)?;
         let need = size.unwrap_or(self.total);
         match self.media() {
             Media::Sd if need > room(need)? => Err(Fault::from(Failure::SdFull)),
             Media::Nand => {
-                let room = if title_id::is_dsiware(self.title) { system.twl_space() } else { info.nand };
+                let room = if title_id::is_dsiware(self.title) { system.twl_space() } else { system.info().nand };
                 if room.is_some_and(|space| need > space.free) {
                     return Err(Fault::from(Failure::NandFull));
                 }

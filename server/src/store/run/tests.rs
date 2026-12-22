@@ -20,6 +20,7 @@ mod losses;
 mod moves;
 mod questions;
 mod releases;
+mod theirs;
 mod unfinished;
 mod unsigned;
 mod updates;

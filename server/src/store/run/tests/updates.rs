@@ -88,7 +88,10 @@ fn a_file_another_app_placed_since_is_asked_about() {
     for (test, other) in others {
         let rig = installed(test, &[("s/one", b"1"), ("s/two", b"1")]);
         rig.serve("/a.zip", &zip(&[("s/two", b"other")]));
-        assert_eq!(asked(&rig, other), lost(&["/s/two"]), "{test}");
+        let mut others_run = asked(&rig, other);
+        // Whose file it is comes first, where that is asked.
+        others_run.retain(|ask| !matches!(ask, Ask::Theirs(_)));
+        assert_eq!(others_run, lost(&["/s/two"]), "{test}");
         rig.serve("/a.zip", &zip(&[("s/one", b"2"), ("s/two", b"2")]));
         assert_eq!(asked(&rig, sample(&steps)), lost(&["/s/two"]), "{test}");
     }

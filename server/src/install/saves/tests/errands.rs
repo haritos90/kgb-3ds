@@ -9,9 +9,33 @@ struct Each(Vec<&'static str>, bool);
 impl Errand for Each {
     fn run(self: Box<Self>, turn: &mut Turn<'_>) -> crate::failure::Result<()> {
         for path in self.0 {
-            turn.install(path, path)?;
+            turn.install(path, path, &mut |_, _, _| Ok(()))?;
         }
         if self.1 { Ok(()) } else { Err(Failure::NotFound.into()) }
+    }
+}
+
+/// Queues `errand` and waits until nothing installs.
+fn run(rig: &Rig, errand: Each) -> FinishedInstall {
+    rig.installer.queue_errand("Sample", Box::new(errand)).unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while rig.state.finished_installs().is_empty() || !rig.installer.is_idle() {
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    rig.last_install()
+}
+
+#[test]
+fn a_scripts_package_keeps_a_replaced_titles_save_as_any_install_does() {
+    for (from, to, note) in [(V1, V1, SaveNote::Kept), (V1, V2, SaveNote::Kept), (V2, V1, SaveNote::Restored)] {
+        let rig = Rig::new("errand-replaces", None);
+        seed_sd_title(&rig, GAME, from, Some(("slot.bin", b"progress")));
+        fs::write(rig.sd_path("/a.cia"), cia_version(GAME, to)).unwrap();
+        let row = run(&rig, Each(vec!["/a.cia"], true));
+        assert_eq!((row.failure, row.warning, row.save), (None, None, note), "{from} to {to}");
+        assert_eq!(rig.system.installed_version(GAME, Media::Sd), Some(to));
+        assert_eq!(fs::read(rig.sd_save(GAME).join("slot.bin")).unwrap(), b"progress", "{from} to {to}");
     }
 }
 
@@ -27,13 +51,7 @@ fn after(test: &str, paths: Vec<&'static str>, is_ok: bool) -> (Rig, FinishedIns
     fs::write(rig.sd_path("/old.cia"), cia_version(GAME, V1)).unwrap();
     fs::write(rig.sd_path("/older.cia"), cia_version(OTHER, V1)).unwrap();
     fs::write(rig.sd_path("/next.cia"), cia_version(GAME + 0x200, V1)).unwrap();
-    rig.installer.queue_errand("Sample", Box::new(Each(paths, is_ok))).unwrap();
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
-    while rig.state.finished_installs().is_empty() || !rig.installer.is_idle() {
-        assert!(std::time::Instant::now() < deadline);
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
-    let row = rig.last_install();
+    let row = run(&rig, Each(paths, is_ok));
     (rig, row)
 }
 
