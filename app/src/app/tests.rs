@@ -1,8 +1,15 @@
+use std::sync::Arc;
+
 use server::card::dirs;
 use server::config::{AppPassword, Pin, Settings};
+use server::host::HostSystem;
+use server::net::Server;
+use server::state::{Job, Kind, Reach, Subject};
 use server::storage::SETTINGS_FILE;
 use ui::lang::Language;
 
+use crate::note::Note;
+use crate::period::HOME_PEEK;
 use crate::tests::{Bench, ReadOnly, answered, card};
 use crate::whole::FsExt;
 
@@ -12,6 +19,50 @@ const LETTERS: &str = "kmtprvxehwqabzcn";
 fn lines(bench: &Bench) -> Vec<String> {
     let locale = Language::DEFAULT.locale();
     bench.app.state.with_log_since(0, |fresh| fresh.lines.map(|line| line.text(locale)).collect())
+}
+
+/// Starts `bench`'s server on a free port.
+fn serve(bench: &mut Bench) {
+    let (app, system) = (&mut bench.app, Arc::new(HostSystem::default()));
+    let installer = app.installer().unwrap();
+    app.server = Some(Server::start(system, app.storages.clone(), app.state.clone(), installer, 0).unwrap());
+    (app.should_serve, app.note) = (true, Note::Serving);
+}
+
+#[test]
+fn a_long_stay_behind_the_home_menu_starts_the_server_anew() {
+    let mut bench = Bench::new("home-stay", Some(&answered()));
+    serve(&mut bench);
+    bench.app.returned(HOME_PEEK);
+    bench.app.tick(true);
+    assert!(bench.app.server.is_some() && bench.app.note == Note::Serving, "a look at HOME changes nothing");
+    bench.app.returned(HOME_PEEK * 2);
+    bench.app.tick(true);
+    assert!(bench.app.server.is_none() && bench.app.next_start.is_some(), "the old sockets may be deaf");
+    assert_eq!(bench.app.note, Note::Restarting);
+}
+
+#[test]
+fn a_restart_after_the_home_menu_waits_for_transfers_and_comes_once() {
+    use std::sync::atomic::Ordering;
+
+    let mut bench = Bench::new("home-stay-busy", Some(&answered()));
+    serve(&mut bench);
+    let upload = bench.app.state.begin(Job::new(Kind::Upload, Subject::Name("a.cia".into())), 1, Reach::Anywhere);
+    bench.app.returned(HOME_PEEK * 2);
+    bench.app.returned(HOME_PEEK);
+    bench.app.tick(true);
+    assert!(bench.app.server.is_some(), "the upload goes on");
+    drop(upload);
+    bench.app.tick(true);
+    assert!(bench.app.server.is_none());
+    // Any start since then ends the doubt.
+    bench.fake.is_full.store(true, Ordering::Relaxed);
+    bench.app.next_start = None;
+    bench.app.tick(true);
+    serve(&mut bench);
+    bench.app.tick(true);
+    assert!(bench.app.server.is_some());
 }
 
 #[test]
@@ -235,7 +286,7 @@ fn tick_reaps_abandoned_upload_parts_off_thread_without_blocking() {
 }
 
 /// An app on a card whose removals can wait.
-fn slow_bench(name: &str) -> (Bench, std::sync::Arc<crate::tests::SlowFs>) {
+fn slow_bench(name: &str) -> (Bench, Arc<crate::tests::SlowFs>) {
     use server::time::Formats;
 
     use crate::tests::{Fake, SlowFs};

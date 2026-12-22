@@ -19,6 +19,7 @@ use server::platform::{HMAC_BYTES, Handoff, Media, PARAMETER_BYTES, Power};
 
 use super::am;
 use super::camera;
+use super::clock::system_time;
 use super::info::relaunches;
 use super::led;
 use super::linear;
@@ -85,6 +86,9 @@ static DARK: AtomicBool = AtomicBool::new(false);
 
 static RESUMED: AtomicBool = AtomicBool::new(false);
 
+/// When HOME or sleep took the screens, in system time.
+static LEFT_AT: Mutex<i64> = Mutex::new(0);
+
 static WOKE: AtomicBool = AtomicBool::new(false);
 
 /// The hook's list entry; libctru keeps it.
@@ -125,6 +129,11 @@ pub fn backlight(is_on: bool) -> io::Result<()> {
     Ok(())
 }
 
+/// Counts the time away from now on.
+pub(super) fn note_leaving() {
+    *LEFT_AT.locked() = system_time();
+}
+
 /// The HOME menu and sleep need the screens lit.
 extern "C" fn on_apt(hook: APT_HookType, _: *mut c_void) {
     if hook == APTHOOK_ONRESTORE || hook == APTHOOK_ONWAKEUP {
@@ -143,6 +152,7 @@ extern "C" fn on_apt(hook: APT_HookType, _: *mut c_void) {
     // HOME and sleep pause sound immediately.
     if matches!(hook, APTHOOK_ONSUSPEND | APTHOOK_ONSLEEP) {
         sound::hold();
+        note_leaving();
     }
     if !DARK.load(Ordering::Relaxed) {
         return;
@@ -175,9 +185,11 @@ pub fn clock_mhz(is_new_3ds: bool) -> u32 {
     if is_new_3ds && FULL_SPEED.load(Ordering::Relaxed) { FULL_MHZ } else { NORMAL_MHZ }
 }
 
-/// True once after HOME or sleep handed the screens back.
-pub fn take_resumed() -> bool {
-    RESUMED.swap(false, Ordering::Relaxed)
+/// How long HOME or sleep held the screens, told once.
+pub fn take_resumed() -> Option<Duration> {
+    // Not the system tick, which may stop in sleep.
+    let away = || system_time().saturating_sub(*LEFT_AT.locked()).max(0).unsigned_abs();
+    RESUMED.swap(false, Ordering::Relaxed).then(|| Duration::from_millis(away()))
 }
 
 /// True once after the console woke from sleep.

@@ -2,7 +2,7 @@
 
 use std::io;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use server::browse::DirStatsCache;
 use server::card::dirs;
@@ -25,7 +25,7 @@ use crate::lights::Presence;
 use crate::music::Music;
 use crate::nav::{Lane, NotedJumps, Refusals};
 use crate::note::Note;
-use crate::period::{SERVER_RESTART_PAUSE, SERVER_START_AGAIN};
+use crate::period::{HOME_PEEK, SERVER_RESTART_PAUSE, SERVER_START_AGAIN};
 use crate::platform::Platform;
 use crate::remote::Source;
 use crate::whole::FsExt;
@@ -112,6 +112,8 @@ pub struct App {
     pub served_settings: Option<Settings>,
     /// What the running server restarts into once Activities end.
     waiting: Option<Settings>,
+    /// Why the running server restarts once no transfer runs.
+    renewal: Option<Note>,
     /// The homebrew check and its schedule.
     pub homebrew: Homebrew,
     /// The install queue, started at its first use.
@@ -170,6 +172,7 @@ impl App {
             next_start: None,
             served_settings: None,
             waiting: None,
+            renewal: None,
             homebrew,
             installer: InstallerSlot::default(),
             last_links: LastLinks::default(),
@@ -203,6 +206,7 @@ impl App {
             self.next_start = Some(Instant::now() + SERVER_START_AGAIN);
             return;
         }
+        self.renewal = None;
         let launch = Launch {
             plat: self.plat.clone(),
             sd: self.sd.clone(),
@@ -323,6 +327,13 @@ impl App {
         self.next_start = Some(from + SERVER_RESTART_PAUSE);
     }
 
+    /// Back from HOME: a sleep there may deafen the sockets.
+    pub fn returned(&mut self, away: Duration) {
+        if away > HOME_PEEK {
+            self.renewal = Some(Note::Restarting);
+        }
+    }
+
     /// Stops for good; running work is cancelled and may end.
     pub fn shut_down(&mut self) {
         self.music.quit();
@@ -431,6 +442,10 @@ impl App {
             // The pause counts from after the stop.
             self.stop(Note::Restarting);
             self.next_start = Some(Instant::now() + SERVER_RESTART_PAUSE);
+        }
+        let is_free = |_: &mut Note| self.server.is_some() && self.state.transfer_count() == 0;
+        if let Some(why) = self.renewal.take_if(is_free) {
+            self.restart(why, Instant::now());
         }
         // A waiting restart goes ahead once nothing runs.
         if let Some(waiting) = self.waiting.filter(|_| self.server.is_none() || self.state.transfer_count() == 0) {

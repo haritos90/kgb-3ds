@@ -385,7 +385,8 @@ impl Loop {
 
     /// Picks up after the HOME menu and after sleep.
     fn resume(&mut self, now: Instant) {
-        if plat::take_resumed() {
+        if let Some(away) = plat::take_resumed() {
+            self.app.returned(away);
             self.redraw_all();
             self.press.forget();
             self.lights.resumed(now);
