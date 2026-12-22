@@ -179,7 +179,7 @@ Each table lists, for one group of routes, the method and path, the query and bo
 | `log` | The newest important log line as `time`, `type`, `text`, or `null`. |
 | `when_done` | The plan: `nothing`, `exit`, `restart` or `power_off`. |
 | `ended` | A number that changes whenever the list of finished jobs does. |
-| `store` | A number that changes whenever the Store should be asked about again: a game came on Play later or left it, a new games table was read, or a check began or ended. |
+| `store` | A number that changes whenever the Store should be asked about again: a game came on Play later or left it, the console read other homebrew apps, a new games table was read, or a check began or ended. |
 | `undo` | Whether the undo space is on. |
 | `screens` | Present once the app has told whether its screens are lit. |
 
@@ -324,24 +324,26 @@ Refusing a system title answers:
 
 ### Store
 
-The Store lists the games of the games table the console keeps. A person marks games to play later, and the filter `play_later` lists the marked ones. A list answers in windows: `first` is the place of the first row to send, from 0, and `count` how many, 1 to 100 and 50 by default. Every parameter may be left out or empty.
+The Store has two sections. Homebrew lists the apps of the homebrew table the console keeps, Games the games of its games table. A person marks games to play later, and the filter `play_later` of Games lists the marked ones. A list answers in windows: `first` is the place of the first row to send, from 0, and `count` how many, 1 to 100 and 50 by default. Every parameter may be left out or empty.
 
 | Route | Query and body | What it does | Answers | Refuses and fails with |
 |---|---|---|---|---|
+| `GET /:api/store/homebrew` | `filter`, `category`, `sort`, `desc`, `q`, `first`, `count` | Lists a window of the homebrew apps, as the console last read them. | 200, an object | 400 `invalid_request` with the parameter's name as `detail` for a value it does not take. |
 | `GET /:api/store/games` | `filter`, `kind`, `genre`, `copies`, `region`, `sort`, `desc`, `q`, `first`, `count` | Lists a window of the games, under Play later with or without a games table. | 200, an object | 400 `invalid_request` with the parameter's name as `detail` for a value it does not take; 412 `file_changed` when the table is replaced meanwhile. |
 | `POST /:api/play_later` | `id` | Adds a game of the table to Play later, under the table's name. | 200, `{"listed":true,"added":1797550029}`; a game on the list already keeps its first `added` | 400 `invalid_title_id`; 409 `play_later_installed` for an installed title; 404 `not_in_games_table`; 409 `play_later_full` for more than 300 games. |
 | `DELETE /:api/play_later` | `id` | Takes a title off Play later. | 200, `{"listed":false}`, also when it was not on it | 400 `invalid_title_id`. |
 
 | Parameter | Takes |
 |---|---|
-| `filter` | `all`, the default, `installed`, `not_installed` or `play_later`. |
+| `filter` | `all`, the default, or `installed`. For games also `not_installed` or `play_later`, for homebrew also `updates` or `new`. |
+| `category` | A category of the homebrew table, such as `game`; every category without it. |
 | `kind` | `game`, `dsiware`, `virtual_console` or `demo`; every kind without it. |
 | `genre` | `action`, `adventure`, `arcade`, `board`, `communication`, `education`, `fighting`, `lifestyle`, `multiplayer`, `music`, `party`, `platformer`, `puzzle`, `racing`, `rpg`, `shooter`, `simulation`, `sports`, `strategy`, `training` or `utility`; every genre without it. |
 | `copies` | `one`, the default, for one copy of a game sold in several regions: the installed one, else the one on Play later, else as `region` says. `all` for every copy. Under Play later each marked copy is a row. |
 | `region` | Whose copy a game's one row shows first: `console`, the default, for the console's own region, `USA`, `EUR` or `JPN`. Without such a copy it is the region-free one, else the first there is of `USA`, `EUR` and `JPN`, else the first in the table. |
-| `sort` | `name`, the default, `publisher` or `released`. Under Play later also `added`, its default. Rows without the value come last. |
-| `desc` | `1` for the last first, `0` for the first first. By default `name` and `publisher` run from A to Z, `released` and `added` from the newest. |
-| `q` | Words that must each be in the name or the publisher, whatever their case and accents; the first 64 characters count. |
+| `sort` | `name`, the default. For games also `publisher` or `released`, and under Play later `added`, its default. For homebrew also `stars` or `newest`. Rows without the value come last. |
+| `desc` | `1` for the last first, `0` for the first first. By default `name` and `publisher` run from A to Z, `released`, `added` and `newest` from the newest, `stars` from the most. |
+| `q` | Words that must each be in the name, or in a game's publisher or an app's author, whatever their case and accents; the first 64 characters count. |
 
 `store/games` answers:
 
@@ -363,6 +365,26 @@ The Store lists the games of the games table the console keeps. A person marks g
 | `listed` | Whether it is on Play later. |
 
 Under Play later a row has two more fields: `added`, when it came on the list, and `found`, whether the table has the title. A title the table lacks shows the name kept when it was added, and `null` or nothing for the table's facts.
+
+`store/homebrew` answers:
+
+```
+{"state":"current","table":true,"total":421,"matched":1,"counts":{"all":1,"installed":1,"updates":1,"new":0},"categories":[{"name":"save-tool","apps":1},{"name":"utility","apps":1}],"first":0,"apps":[{"key":"0123456789abcdef0123456789abcdef","name":"Ferry Backup","author":"Dara Quill","version":"v2.4.1","installed":"2.3.0","released":"2026-08-03","stars":211,"licence":"gpl-3.0","categories":["utility","save-tool"],"standing":"update","title":"000400000F7A0100","file":null,"description":"Backs up save data."}]}
+```
+
+| Field | Holds |
+|---|---|
+| `state` | How the last check of the homebrew table went: `current`, `never`, `checking` or `failed`; `loading` until the console has read its apps. |
+| `table` | Whether there is a table to list; without one the apps are empty. |
+| `total`, `matched` | The apps of the whole table, and those the filter, the category and the search keep. |
+| `counts` | How many apps each `filter` would keep under the other choices. |
+| `categories` | Each category of the apps the filter and the search keep, and how many of them it has. |
+| `first` | The place asked for. |
+| `key` | The app's name in the table: 32 hex digits that stay with it. |
+| `version`, `installed` | The newest version, and the installed one, or `null` when it cannot be told. |
+| `released`, `stars` | The day of the newest version as `YYYY-MM-DD`, and its stars on GitHub, or `null`. |
+| `standing` | `update` when a newer version is out, `installed`, `new` for an app that a recent table brought, or `absent`. |
+| `title`, `file` | The installed title's ID and the file on the card that show the app is here, or `null`. |
 
 ### Backups
 

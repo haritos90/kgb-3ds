@@ -1,0 +1,190 @@
+//! The Homebrew section: the kept table's apps, narrowed in memory.
+
+#[cfg(test)]
+mod tests;
+
+use std::cmp::Ordering;
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use lang::search::Terms;
+
+use super::{Counts, Filter, Section, Sort, SortKey, Standing};
+use crate::homebrew::news::{Mark, News};
+use crate::homebrew::standing::Standing as Age;
+use crate::homebrew::{Release, Releases};
+use crate::paths::compare_names;
+use crate::time;
+use crate::titles::found::Installed;
+
+/// What a person chose to see of the apps.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct View {
+    pub filter: Filter,
+    /// As the table writes it; none keeps every category.
+    pub category: Option<String>,
+    pub sort: Sort,
+    pub text: String,
+}
+
+impl Default for View {
+    fn default() -> View {
+        let sort = Sort::first(Section::Homebrew, Filter::All);
+        View { filter: Filter::All, category: None, sort, text: String::new() }
+    }
+}
+
+/// Its standing here, and place among those found.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Entry {
+    standing: Standing,
+    found: Option<u16>,
+}
+
+/// The kept table's apps as they stand on this console.
+#[derive(Clone, Debug, Default)]
+pub struct Apps {
+    releases: Arc<Releases>,
+    found: Vec<Installed>,
+    /// One per release, in the table's order.
+    entries: Vec<Entry>,
+}
+
+impl PartialEq for Apps {
+    /// Alike only over one reading of the table.
+    fn eq(&self, other: &Apps) -> bool {
+        Arc::ptr_eq(&self.releases, &other.releases) && self.entries == other.entries && self.found == other.found
+    }
+}
+
+impl Eq for Apps {}
+
+/// One app of the table.
+#[derive(Clone, Copy, Debug)]
+pub struct App<'a> {
+    pub release: &'a Release,
+    pub standing: Standing,
+    /// What shows it is here; none when nothing does.
+    pub found: Option<&'a Installed>,
+}
+
+/// The apps a view keeps, in order, and counts.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Narrowed {
+    /// Places in the table.
+    pub shown: Vec<u16>,
+    pub counts: Counts,
+    /// The apps kept with no category chosen.
+    pub every: usize,
+    /// Each category of those, A to Z, and its apps.
+    pub categories: Vec<(String, usize)>,
+}
+
+/// Found and outdated: an update; absent and marked new: new.
+fn standing(found: Option<&Installed>, mark: Option<Mark>) -> Standing {
+    match (found.map(|installed| installed.standing), mark) {
+        (Some(Age::Outdated), _) => Standing::Update,
+        (Some(Age::Current | Age::Unknown), _) => Standing::Installed,
+        (None, Some(Mark::New)) => Standing::New,
+        (None, Some(Mark::Updated) | None) => Standing::Absent,
+    }
+}
+
+/// Whether `filter` keeps an app of `standing`.
+fn keeps(filter: Filter, standing: Standing) -> bool {
+    match filter {
+        Filter::All => true,
+        Filter::Installed => matches!(standing, Standing::Installed | Standing::Update),
+        Filter::Updates => standing == Standing::Update,
+        Filter::New => standing == Standing::New,
+        // Filters of the games; apps are not marked.
+        Filter::NotInstalled => matches!(standing, Standing::Absent | Standing::New),
+        Filter::PlayLater => false,
+    }
+}
+
+impl Apps {
+    /// The apps of `releases`, of which `found` are here.
+    pub fn new(releases: &Arc<Releases>, news: &News, found: Vec<Installed>) -> Apps {
+        let mut entries: Vec<Entry> = (releases.releases.iter())
+            .map(|release| Entry { standing: standing(None, news.mark(&release.name)), found: None })
+            .collect();
+        for (at, installed) in (0..).zip(&found) {
+            if let Some(entry) = entries.get_mut(installed.release) {
+                *entry = Entry { standing: standing(Some(installed), None), found: Some(at) };
+            }
+        }
+        Apps { releases: releases.clone(), found, entries }
+    }
+
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    /// Whether no table is kept.
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    /// The app at `place` of the table.
+    pub fn app(&self, place: u16) -> Option<App<'_>> {
+        let at = usize::from(place);
+        let (release, entry) = (self.releases.releases.get(at)?, self.entries.get(at)?);
+        let found = entry.found.and_then(|found| self.found.get(usize::from(found)));
+        Some(App { release, standing: entry.standing, found })
+    }
+
+    /// The apps `view` keeps, with every filter's count.
+    pub fn narrow(&self, view: &View) -> Narrowed {
+        let terms = Terms::of(&view.text);
+        let searched = || self.listed().filter(|app| terms.matches(&[&app.release.name, &app.release.author]));
+        let has_category = |app: &Listed| {
+            view.category.as_ref().is_none_or(|wanted| app.release.categories.iter().any(|own| own == wanted))
+        };
+        let count = |filter| searched().filter(|app| has_category(app) && keeps(filter, app.standing)).count();
+        let counts = Counts::by(count);
+        let mut kept: Vec<Listed> = searched().filter(|app| keeps(view.filter, app.standing)).collect();
+        let mut categories = BTreeMap::new();
+        for name in kept.iter().flat_map(|app| &app.release.categories) {
+            *categories.entry(name.as_str()).or_insert(0) += 1;
+        }
+        let categories = categories.into_iter().map(|(name, count)| (name.to_string(), count)).collect();
+        let every = kept.len();
+        kept.retain(has_category);
+        order(&mut kept, view.sort);
+        Narrowed { shown: kept.iter().map(|app| app.place).collect(), counts, every, categories }
+    }
+
+    fn listed(&self) -> impl Iterator<Item = Listed<'_>> {
+        let apps = (0..).zip(self.releases.releases.iter().zip(&self.entries));
+        apps.map(|(place, (release, entry))| Listed { place, release, standing: entry.standing })
+    }
+}
+
+/// An app while its list is made.
+struct Listed<'a> {
+    place: u16,
+    release: &'a Release,
+    standing: Standing,
+}
+
+/// Sorts `apps`; those without the value come last, either way.
+fn order(apps: &mut [Listed], sort: Sort) {
+    let by_name = |left: &Listed, right: &Listed| {
+        compare_names(&left.release.name, &right.release.name).then(left.place.cmp(&right.place))
+    };
+    let value = |app: &Listed| match sort.key {
+        SortKey::Stars => app.release.stars.map(u64::from),
+        SortKey::Newest => time::parse_day(&app.release.released),
+        _ => None,
+    };
+    let turned = |order: Ordering| if sort.is_descending { order.reverse() } else { order };
+    apps.sort_by(|left, right| match sort.key {
+        SortKey::Stars | SortKey::Newest => {
+            let (first, second) = (value(left), value(right));
+            let missing = first.is_none().cmp(&second.is_none());
+            missing.then(turned(first.cmp(&second))).then_with(|| by_name(left, right))
+        }
+        _ => turned(by_name(left, right)),
+    });
+}

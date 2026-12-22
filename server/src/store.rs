@@ -5,6 +5,7 @@ mod fetch;
 pub mod follow;
 pub mod games;
 mod ground;
+pub mod homebrew;
 pub mod later;
 pub mod note;
 pub mod pattern;

@@ -1,0 +1,165 @@
+//! Made-up apps in every standing, narrowed and ordered.
+
+use super::*;
+use crate::homebrew::news::Entry as Marked;
+use crate::homebrew::tests::app;
+use crate::titles::found::Proof;
+
+/// Name, day, author, categories and stars of each app.
+type Row = (&'static str, &'static str, &'static str, &'static str, Option<u32>);
+
+const ROWS: [Row; 7] = [
+    ("Anvil Backup", "2026-08-03", "Dara Quill", "utility|save-tool", Some(211)),
+    ("Kestrel Chess", "2024-12-05", "Pia Marsh", "game", Some(86)),
+    ("Ember Player", "2026-11-12", "Tomas Velde", "media", Some(14762)),
+    ("Gem Quest", "", "Kestrel Labs", "game", None),
+    ("Harbor Sync", "2025-09-14", "Ivo Penn", "utility", Some(612)),
+    ("Ion Sketch", "2026-11-24", "Lena Brook", "media", Some(7)),
+    ("dune racer 3D", "2026-10-02", "Mira Alder", "game", Some(1240)),
+];
+
+fn table(rows: &[Row]) -> Arc<Releases> {
+    let releases = rows.iter().map(|(name, day, author, categories, stars)| Release {
+        author: (*author).into(),
+        categories: categories.split('|').map(String::from).collect(),
+        stars: *stars,
+        ..app(name, "v1.0", day)
+    });
+    Arc::new(Releases { releases: releases.collect(), skipped: 0 })
+}
+
+fn installed(release: usize, standing: Age) -> Installed {
+    Installed { release, proofs: vec![Proof::Title(release as u64)], standing, version: Some("1.0.0".into()) }
+}
+
+fn news(marks: &[(&str, Mark)]) -> News {
+    News(marks.iter().map(|(name, mark)| Marked { name: (*name).into(), seen: 9, mark: *mark }).collect())
+}
+
+/// Anvil is outdated, Ember and Harbor are here, Ion new.
+fn apps() -> Apps {
+    let marks = news(&[("Ion Sketch", Mark::New), ("Kestrel Chess", Mark::Updated), ("Ember Player", Mark::New)]);
+    let found = vec![installed(0, Age::Outdated), installed(2, Age::Current), installed(4, Age::Unknown)];
+    Apps::new(&table(&ROWS), &marks, found)
+}
+
+fn names(apps: &Apps, view: &View) -> Vec<String> {
+    apps.narrow(view).shown.iter().map(|place| apps.app(*place).unwrap().release.name.clone()).collect()
+}
+
+/// How many apps each filter of the section keeps.
+fn counts(apps: &Apps, view: &View) -> [usize; 4] {
+    let counts = apps.narrow(view).counts;
+    [Filter::All, Filter::Installed, Filter::Updates, Filter::New].map(|filter| counts.of(filter))
+}
+
+#[test]
+fn every_app_has_its_standing_and_each_filter_counts_its_own() {
+    let apps = apps();
+    let standings: Vec<Standing> = (0..7).map(|place| apps.app(place).unwrap().standing).collect();
+    let [absent, installed] = [Standing::Absent, Standing::Installed];
+    assert_eq!(standings, [Standing::Update, absent, installed, absent, installed, Standing::New, absent]);
+    assert_eq!(apps.app(4).unwrap().found.unwrap().release, 4);
+    assert!(apps.app(5).unwrap().found.is_none() && apps.app(7).is_none());
+    let filters = [(Filter::All, 7), (Filter::Installed, 3), (Filter::Updates, 1), (Filter::New, 1)];
+    for (filter, kept) in filters {
+        let view = View { filter, ..View::default() };
+        assert_eq!((names(&apps, &view).len(), counts(&apps, &view)), (kept, [7, 3, 1, 1]), "{filter:?}");
+    }
+    assert_eq!(names(&apps, &View { filter: Filter::New, ..View::default() }), ["Ion Sketch"]);
+}
+
+#[test]
+fn a_category_narrows_the_counts_and_keeps_every_category_countable() {
+    let apps = apps();
+    let media = View { category: Some("media".into()), ..View::default() };
+    assert_eq!((names(&apps, &media).len(), counts(&apps, &media)), (2, [2, 1, 0, 1]));
+    let categories = |view: &View| {
+        let narrowed = apps.narrow(view);
+        (narrowed.every, narrowed.categories)
+    };
+    let all = [("game", 3), ("media", 2), ("save-tool", 1), ("utility", 2)].map(|(name, n)| (name.to_string(), n));
+    assert_eq!(categories(&media), (7, all.to_vec()));
+    let installed = categories(&View { filter: Filter::Installed, text: "em".into(), ..media });
+    assert_eq!(installed, (1, vec![("media".to_string(), 1)]), "after the filter and the search");
+    assert!(names(&apps, &View { category: Some("gone".into()), ..View::default() }).is_empty());
+}
+
+#[test]
+fn a_search_finds_names_and_authors_and_counts_follow_it() {
+    let apps = apps();
+    let search = |text: &str| View { text: text.into(), ..View::default() };
+    assert_eq!(names(&apps, &search("kestrel")), ["Gem Quest", "Kestrel Chess"]);
+    assert_eq!(names(&apps, &search(" QUILL  anvil ")), ["Anvil Backup"], "words from either, in any order");
+    assert_eq!(names(&apps, &search("émber")), ["Ember Player"], "accents fold away");
+    assert_eq!(counts(&apps, &search("em")), [2, 1, 0, 0]);
+    let both = View { category: Some("game".into()), ..search("e") };
+    assert_eq!(counts(&apps, &both), [3, 0, 0, 0]);
+    assert_eq!(counts(&apps, &search("zebra")), [0; 4]);
+}
+
+#[test]
+fn orders_turn_and_apps_without_the_value_stay_last() {
+    let apps = apps();
+    let sorted = |key, is_descending| names(&apps, &View { sort: Sort { key, is_descending }, ..View::default() });
+    let names = ["Anvil Backup", "dune racer 3D", "Ember Player", "Gem Quest", "Harbor Sync", "Ion Sketch"];
+    assert_eq!(sorted(SortKey::Name, false)[..6], names, "letters of either case together");
+    assert_eq!(sorted(SortKey::Name, true)[1..], names.map(String::from).into_iter().rev().collect::<Vec<_>>());
+    let stars = ["Ember Player", "dune racer 3D", "Harbor Sync", "Anvil Backup", "Kestrel Chess", "Ion Sketch"];
+    let days = ["Ion Sketch", "Ember Player", "dune racer 3D", "Anvil Backup", "Harbor Sync", "Kestrel Chess"];
+    for (key, falling) in [(SortKey::Stars, stars), (SortKey::Newest, days)] {
+        assert_eq!(
+            (&sorted(key, true)[..6], sorted(key, true)[6].as_str()),
+            (&falling.map(String::from)[..], "Gem Quest")
+        );
+        let mut rising = falling.map(String::from);
+        rising.reverse();
+        assert_eq!((&sorted(key, false)[..6], sorted(key, false)[6].as_str()), (&rising[..], "Gem Quest"));
+    }
+}
+
+#[test]
+fn apps_alike_in_the_value_go_by_name_whichever_way() {
+    let row = |name| (name, "2026-05-01", "", "", Some(5));
+    let apps = Apps::new(&table(&["Cobble", "alder", "Birch"].map(row)), &News::default(), Vec::new());
+    for key in [SortKey::Stars, SortKey::Newest] {
+        for is_descending in [false, true] {
+            let view = View { sort: Sort { key, is_descending }, ..View::default() };
+            assert_eq!(names(&apps, &view), ["alder", "Birch", "Cobble"], "{key:?} {is_descending}");
+        }
+    }
+}
+
+#[test]
+fn a_reading_equals_another_of_the_same_table_and_standings() {
+    let (releases, marks) = (table(&ROWS), news(&[("Ion Sketch", Mark::New)]));
+    let of = |releases: &Arc<Releases>, news: &News, found| Apps::new(releases, news, found);
+    let one = of(&releases, &marks, vec![installed(2, Age::Current)]);
+    assert_eq!(one, of(&releases, &marks, vec![installed(2, Age::Current)]));
+    assert_ne!(one, of(&releases, &marks, vec![installed(2, Age::Outdated)]));
+    assert_ne!(one, of(&releases, &News::default(), vec![installed(2, Age::Current)]));
+    assert_ne!(one, of(&table(&ROWS), &marks, vec![installed(2, Age::Current)]), "another reading of the table");
+    let gone = of(&releases, &marks, vec![installed(70, Age::Current)]);
+    assert!(gone.narrow(&View::default()).counts.of(Filter::Installed) == 0, "a place past the table");
+    assert!(Apps::default().is_empty() && !one.is_empty() && one.len() == ROWS.len());
+}
+
+/// Most bytes kept beside 411 apps, seventy of them here.
+const KEPT_MAX_BYTES: usize = 14 << 10;
+
+#[test]
+fn what_is_kept_beside_the_table_stays_small() {
+    let row = |at: usize| Release { categories: vec!["game".into()], ..app(&format!("App {at}"), "v1", "2026-05-01") };
+    let releases = Arc::new(Releases { releases: (0..411).map(row).collect(), skipped: 0 });
+    let path = |at: usize| Proof::Path(format!("/3ds/app-{at}/app.3dsx"));
+    let found = (0..70).map(|at| Installed { proofs: vec![path(at)], ..installed(at * 5, Age::Current) }).collect();
+    let apps = Apps::new(&releases, &News::default(), found);
+    assert!(Arc::ptr_eq(&apps.releases, &releases), "one table, shared");
+    let proofs = apps.found.iter().map(|found| {
+        let paths = found.proofs.iter().map(|proof| if let Proof::Path(path) = proof { path.capacity() } else { 0 });
+        found.proofs.capacity() * size_of::<Proof>() + paths.sum::<usize>()
+    });
+    let kept = apps.entries.capacity() * size_of::<Entry>() + apps.found.capacity() * size_of::<Installed>();
+    let bytes = kept + proofs.sum::<usize>() + apps.narrow(&View::default()).shown.capacity() * size_of::<u16>();
+    assert!(bytes <= KEPT_MAX_BYTES, "{bytes}");
+}

@@ -19,6 +19,7 @@ mod game_card;
 #[expect(dead_code, reason = "the reader's own tests use the rest")]
 mod games_table;
 mod guessing;
+mod homebrew_apps;
 mod http;
 mod install_folder;
 mod install_warnings;

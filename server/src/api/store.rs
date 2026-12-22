@@ -1,6 +1,7 @@
 //! The Store's sections, a window of rows per answer.
 
 use std::borrow::Cow;
+use std::sync::Arc;
 use std::time::Instant;
 
 use lang::Language;
@@ -12,9 +13,11 @@ use crate::games::{Game, REGIONS_FIRST, TitleIds};
 use crate::http::{Connection, Reply, Request};
 use crate::json::Object;
 use crate::store::games::{IS_ONE_PER_GAME, KINDS, Row, View, browse_kept};
+use crate::store::homebrew::{self, App, Apps};
 use crate::store::{self, Counts, Filter, Section, Sort, SortKey};
 use crate::time::{self, DateFormat};
 use crate::title_id;
+use crate::titles::found::Proof;
 
 /// The most rows one answer holds.
 const WINDOW_MAX: usize = 100;
@@ -22,6 +25,8 @@ const WINDOW_MAX: usize = 100;
 const WINDOW_DEFAULT: usize = 50;
 /// Puts the console's own region first.
 const CONSOLE_REGION: &str = "console";
+/// The state before the console has read its homebrew apps.
+const LOADING: &str = "loading";
 
 /// The value of `key`; an empty one counts as none.
 fn given<'a>(request: &'a Request, key: &str) -> Option<Cow<'a, str>> {
@@ -81,6 +86,18 @@ fn view(request: &Request) -> Result<View> {
     })
 }
 
+/// The view of the homebrew apps asked for.
+#[optimize(size)]
+fn app_view(request: &Request) -> Result<homebrew::View> {
+    let filter = choice(request, "filter", |key| Filter::of_key(Section::Homebrew, key))?.unwrap_or_default();
+    Ok(homebrew::View {
+        filter,
+        category: given(request, "category").map(Cow::into_owned),
+        sort: sort(request, Section::Homebrew, filter)?,
+        text: given(request, "q").unwrap_or_default().into_owned(),
+    })
+}
+
 /// The titles installed now, from the console's list.
 pub(super) fn installed(runtime: &Runtime) -> Result<TitleIds> {
     let mut found = TitleIds::default();
@@ -88,11 +105,17 @@ pub(super) fn installed(runtime: &Runtime) -> Result<TitleIds> {
     Ok(found)
 }
 
-/// The rows each filter of `section` keeps.
+/// An answer's figures; `total` is none without a table.
 #[optimize(size)]
-fn counted(section: Section, counts: Counts) -> Object {
+fn head(section: Section, state: &str, total: Option<usize>, matched: usize, counts: Counts) -> Object {
     let filters = Filter::of(section).iter();
-    filters.fold(Object::new(), |obj, filter| obj.number(filter.key(), counts.of(*filter) as u64))
+    let counted = filters.fold(Object::new(), |obj, filter| obj.number(filter.key(), counts.of(*filter) as u64));
+    Object::new()
+        .string("state", state)
+        .bool("table", total.is_some())
+        .number("total", total.unwrap_or_default() as u64)
+        .number("matched", matched as u64)
+        .object("counts", counted)
 }
 
 /// What the table says of a title, if it does.
@@ -135,13 +158,58 @@ pub(crate) fn games(runtime: &Runtime, request: &Request, _: &mut Connection, _:
     let (view, (first, count)) = (view(request)?, window(request)?);
     let (shelf, card) = (runtime.state.shelf(), runtime.card.as_ref());
     let rows = browse_kept(&shelf, card, &view, &installed(runtime)?, Instant::now())?;
-    let frame = Object::new()
-        .string("state", shelf.share().games.with_table(rows.has_table()).key())
-        .bool("table", rows.has_table())
-        .number("total", rows.total() as u64)
-        .number("matched", rows.len() as u64)
-        .object("counts", counted(Section::Games, rows.counts()))
-        .number("first", first as u64)
-        .array_field("games");
+    let state = shelf.share().games.with_table(rows.has_table()).key();
+    let total = rows.has_table().then(|| rows.total());
+    let head = head(Section::Games, state, total, rows.len(), rows.counts());
+    let frame = head.number("first", first as u64).array_field("games");
     Ok(Reply::read_rows(frame, rows.read(card, first, count)?, |shown, obj| row(&shown, obj)))
+}
+
+/// An app of the homebrew table, and what is here.
+#[optimize(size)]
+fn app(app: &App, obj: Object) -> Object {
+    let App { release, standing, found } = *app;
+    let proofs = || found.iter().flat_map(|found| &found.proofs);
+    let title = proofs().find_map(|proof| match proof {
+        Proof::Title(id) => Some(title_id::hex(*id).to_string()),
+        Proof::Running | Proof::Scanned(_) | Proof::Path(_) => None,
+    });
+    let file = proofs().find_map(|proof| match proof {
+        Proof::Scanned(path) | Proof::Path(path) => Some(path.as_str()),
+        Proof::Running | Proof::Title(_) => None,
+    });
+    obj.string("key", &release.app)
+        .string("name", &release.name)
+        .string("author", &release.author)
+        .string("version", &release.version)
+        .optional_string("installed", found.and_then(|found| found.version.as_deref()))
+        .optional_string("released", Some(release.released.as_str()).filter(|day| !day.is_empty()))
+        .optional_number("stars", release.stars.map(u64::from))
+        .string("licence", &release.licence)
+        .strings("categories", &release.categories)
+        .string("standing", standing.key())
+        .optional_string("title", title.as_deref())
+        .optional_string("file", file)
+        .string("description", &release.description)
+}
+
+/// A window of the homebrew apps the console last told.
+#[optimize(size)]
+pub(crate) fn homebrew(runtime: &Runtime, request: &Request, _: &mut Connection, _: &str) -> Result<Reply<'static>> {
+    let (view, (first, count)) = (app_view(request)?, window(request)?);
+    let share = runtime.state.shelf().share();
+    let read = |apps: &Arc<Apps>| share.homebrew.with_table(!apps.is_empty()).key();
+    let state = share.apps.as_ref().map_or(LOADING, read);
+    let apps = share.apps.unwrap_or_default();
+    let narrowed = apps.narrow(&view);
+    let total = (!apps.is_empty()).then(|| apps.len());
+    let head = head(Section::Homebrew, state, total, narrowed.shown.len(), narrowed.counts);
+    let categories = narrowed.categories.iter();
+    let categories = categories.map(|(name, count)| Object::new().string("name", name).number("apps", *count as u64));
+    let frame = head.objects("categories", categories).number("first", first as u64).array_field("apps");
+    let places = narrowed.shown.into_iter().skip(first).take(count);
+    Ok(Reply::rows(frame, places, move |place, obj| match apps.app(place) {
+        Some(shown) => app(&shown, obj),
+        None => obj,
+    }))
 }

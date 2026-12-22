@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use super::CheckState;
+use super::homebrew::Apps;
 use crate::games::{self, Catalogue, Found, Matches, Query, RowMarks, TitleIds, play_later};
 use crate::lock::LockExt;
 use crate::period::STORE_QUERY_KEPT;
@@ -16,8 +17,10 @@ use crate::platform::Fs;
 use crate::state::State;
 
 /// What the console tells its pages of the Store.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Share {
+    /// None until the console has read its apps.
+    pub apps: Option<Arc<Apps>>,
     pub homebrew: CheckState,
     pub games: CheckState,
     /// The console's region code, such as `EUR`.
@@ -77,15 +80,18 @@ impl Shelf {
     }
 
     pub fn share(&self) -> Share {
-        *self.share.locked()
+        self.share.locked().clone()
     }
 
     /// Tells the pages `share`; the same again moves nothing.
     pub fn publish(&self, share: Share) {
         let mut held = self.share.locked();
-        if *held != share {
-            *held = share;
-            drop(held);
+        let is_same = *held == share;
+        let old = std::mem::replace(&mut *held, share);
+        drop(held);
+        // Its apps go outside the lock.
+        drop(old);
+        if !is_same {
             self.moved();
         }
     }

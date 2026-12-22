@@ -127,6 +127,7 @@ pub(crate) const ROUTES: &[Route] = &[
     Route::api("recent", GET, status::recent),
     Route::api("downloads", GET, status::downloads),
     Route::api("titles", GET, titles::list),
+    Route::api("store/homebrew", GET, store::homebrew),
     Route::api("store/games", GET, store::games),
     Route::api("play_later", POST, play_later::add),
     Route::api("play_later", &[Method::Delete], play_later::remove),

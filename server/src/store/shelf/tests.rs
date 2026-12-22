@@ -5,6 +5,9 @@ use std::time::Duration;
 use super::*;
 use crate::config::Settings;
 use crate::games::tests::{fixture, indexed, on_card, place};
+use crate::homebrew::Releases;
+use crate::homebrew::news::{Entry, Mark, News};
+use crate::homebrew::tests::app;
 use crate::host::HostFs;
 use crate::storage::GAMES_FILE;
 
@@ -80,12 +83,31 @@ fn a_changed_share_moves_the_turn_and_the_same_does_not() {
         Share { region: Some("EUR"), ..Share::default() },
         Share { games: CheckState::Checking, ..Share::default() },
         Share { homebrew: CheckState::Failed, ..Share::default() },
+        Share { apps: Some(Arc::default()), ..Share::default() },
     ];
     for (at, share) in (1..).zip(shares) {
-        shelf.publish(share);
-        shelf.publish(share);
+        shelf.publish(share.clone());
+        shelf.publish(share.clone());
         assert_eq!((shelf.share(), moves(&shelf)), (share, at));
     }
+}
+
+#[test]
+fn a_reading_of_the_same_apps_moves_nothing() {
+    let releases = Arc::new(Releases { releases: vec![app("Relay", "v1", "2026-05-01")], skipped: 0 });
+    let of = |releases: &Arc<Releases>, news: &News| Share {
+        apps: Some(Arc::new(Apps::new(releases, news, Vec::new()))),
+        ..Share::default()
+    };
+    let shelf = Shelf::default();
+    shelf.publish(of(&releases, &News::default()));
+    shelf.publish(of(&releases, &News::default()));
+    assert_eq!(moves(&shelf), 1);
+    let news = News(vec![Entry { name: "Relay".into(), seen: 1, mark: Mark::New }]);
+    shelf.publish(of(&releases, &news));
+    assert_eq!(moves(&shelf), 2, "another standing");
+    shelf.publish(of(&Arc::new((*releases).clone()), &news));
+    assert_eq!(moves(&shelf), 3, "another table");
 }
 
 #[test]

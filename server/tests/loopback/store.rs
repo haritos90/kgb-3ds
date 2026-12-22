@@ -217,7 +217,9 @@ fn every_bad_parameter_is_refused_by_name() {
 fn the_store_asks_for_the_pin_like_every_other_route() {
     let settings = Settings { is_pin_enabled: true, ..Settings::default() };
     let fixture = Fixture::configured(&settings, HostSystem::default(), None);
-    for (method, path) in [("GET", "store/games"), ("POST", "play_later"), ("DELETE", "play_later")] {
+    for (method, path) in
+        [("GET", "store/homebrew"), ("GET", "store/games"), ("POST", "play_later"), ("DELETE", "play_later")]
+    {
         assert_eq!(fixture.call(method, &format!("/:api/{path}"), &[], b"").status, 401, "{method} {path}");
     }
 }
