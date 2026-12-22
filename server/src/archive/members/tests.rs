@@ -8,6 +8,7 @@ use super::*;
 use crate::archive::pack::Zip;
 use crate::archive::tests::{card, fixture_files, pattern, seven_zip};
 use crate::host::HostFs;
+use crate::platform::Space;
 use crate::state::{Job, Kind, Subject};
 
 const ASIDE: &str = "/aside";
@@ -116,6 +117,18 @@ fn a_refused_name_stops_before_anything_is_written() {
     };
     assert_eq!(take_all(&fs, &state, Format::Zip, &place), Err(Failure::ArchiveNameRefused));
     assert!(!root.join("aside").exists() && !root.join("good").exists());
+}
+
+#[test]
+fn room_is_asked_for_what_is_taken_alone() {
+    let bytes = zip(&[("app/one", b"first"), ("large", &[7; 900])]);
+    let (root, fs, state) = card("members-room", "pack", &bytes);
+    let room = |free: u64| Space { free: FREE_RESERVE_BYTES + free, total: 1 << 30 };
+    let fs = fs.with_space(room(4));
+    assert_eq!(take_all(&fs, &state, Format::Zip, &starting("app/")), Err(Failure::StorageFull));
+    assert!(!root.join(&ASIDE[1..]).exists());
+    let fs = fs.with_space(room(5));
+    assert_eq!(take_all(&fs, &state, Format::Zip, &starting("app/")).map(|members| members.len()), Ok(1));
 }
 
 #[test]
