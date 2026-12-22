@@ -10,7 +10,7 @@ use super::consent::{Consent, picked_in};
 use super::fetch::Web;
 use super::follow::{Ask, Ending, Follow, Listed};
 use super::ground::Ground;
-use super::note::{Installed, Noted, Notes, Origin, Owned, Placed, folded};
+use super::note::{Installed, Noted, Notes, Offered, Origin, Owned, Placed, folded};
 use super::pattern::{Looks, Pattern};
 use super::place;
 use super::place::Output;
@@ -46,10 +46,11 @@ pub struct Order {
 }
 
 impl Order {
-    /// What its row reads: the app's versions, known or new.
+    /// What its row reads: its versions, and whether it updates.
     pub(super) fn versions(&self, noted: &Noted) -> Versions {
         let before = noted.installed.iter().find(|run| run.is_of(&self.origin, &self.app));
-        let of = if before.is_some() { VersionsOf::KnownApp } else { VersionsOf::NewApp };
+        let is_update = |run: &Installed| run.offered(&self.version, &self.released) != Offered::Older;
+        let of = if before.is_some_and(is_update) { VersionsOf::AppUpdate } else { VersionsOf::App };
         Versions { from: before.and_then(|run| Version::parse(&run.version)), to: Version::parse(&self.version), of }
     }
 }

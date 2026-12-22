@@ -108,8 +108,8 @@ fn every_row() -> Vec<Finished> {
         FinishedInstall { ended_at: None, ..install("Timeless.cia", None, None) },
         FinishedInstall { needs_seed: true, ..install("Crystal Harbor.cia", None, None) },
         FinishedInstall::new("ticket.tik", 0, Duration::ZERO, None),
-        of_app("Lantern Bay", VersionsOf::NewApp),
-        of_app("Lantern Bay 2.0", VersionsOf::KnownApp),
+        of_app("Lantern Bay", VersionsOf::App),
+        of_app("Lantern Bay 2.0", VersionsOf::AppUpdate),
     ];
     let timeless_job =
         FinishedJob { ended_at: None, ..job(Kind::Copy, Subject::Path("/old.bin".into()), JobEnd::Done) };

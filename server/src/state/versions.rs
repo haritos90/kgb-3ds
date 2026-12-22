@@ -11,25 +11,25 @@ pub enum VersionsOf {
     /// A package's title.
     #[default]
     Title,
-    /// An app that a script installs for the first time.
-    NewApp,
-    /// An app that a script installed before.
-    KnownApp,
+    /// An app that a script installs, not as an update.
+    App,
+    /// An app that a script updates.
+    AppUpdate,
 }
 
 impl VersionsOf {
     pub fn as_str(self) -> &'static str {
         match self {
             VersionsOf::Title => "",
-            VersionsOf::NewApp => "new_app",
-            VersionsOf::KnownApp => "known_app",
+            VersionsOf::App => "app",
+            VersionsOf::AppUpdate => "app_update",
         }
     }
 
     pub fn parse(word: &str) -> VersionsOf {
         match word {
-            "new_app" => VersionsOf::NewApp,
-            "known_app" => VersionsOf::KnownApp,
+            "app" => VersionsOf::App,
+            "app_update" => VersionsOf::AppUpdate,
             _ => VersionsOf::Title,
         }
     }
@@ -78,7 +78,7 @@ impl Versions {
 
     pub fn kind(&self) -> InstallKind {
         match (self.of, self.from, self.to) {
-            (VersionsOf::KnownApp, ..) => InstallKind::Update,
+            (VersionsOf::AppUpdate, ..) => InstallKind::Update,
             (VersionsOf::Title, Some(from), Some(to)) if from < to => InstallKind::Update,
             (VersionsOf::Title, Some(from), Some(to)) if from > to => InstallKind::Downgrade,
             _ => InstallKind::Install,

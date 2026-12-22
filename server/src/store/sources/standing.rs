@@ -7,7 +7,7 @@ use crate::homebrew::standing::{Standing, unique_id};
 use crate::homebrew::{Release, words};
 use crate::platform::Fs;
 use crate::state::Transfer;
-use crate::store::note::{Installed, Noted, folded};
+use crate::store::note::{Installed, Noted, Offered, folded};
 use crate::store::unistore::Catalogue;
 use crate::store::words::drawn;
 use crate::title_id;
@@ -41,6 +41,8 @@ pub struct Owned {
     pub version: Option<String>,
     /// Whether KGB installed it from this very store.
     pub is_noted: bool,
+    /// Whether the store's version is older than what is here.
+    pub is_ahead: bool,
 }
 
 /// What the scans of the console told.
@@ -98,13 +100,6 @@ fn is_there(console: &Console<'_>, titles: &HashSet<u64>, run: &Installed) -> bo
         || run.placed.files().any(|file| console.fs.stat(&file.path).is_ok())
 }
 
-/// How `release` stands beside the version a run noted.
-fn beside(release: &Release, run: &Installed) -> Standing {
-    let is_later = !run.released.is_empty() && release.released > run.released;
-    let is_other = release.released == run.released && release.version != run.version;
-    if is_later || is_other { Standing::Outdated } else { Standing::Current }
-}
-
 /// The store's installed apps, by note, then by scan.
 pub fn owned(store: StoreId, catalogue: &Catalogue, console: &Console<'_>, job: &Transfer) -> Vec<Owned> {
     let apps = &catalogue.releases.releases;
@@ -136,11 +131,13 @@ pub fn owned(store: StoreId, catalogue: &Catalogue, console: &Console<'_>, job: 
         let scanned = found.next_if(|found| found.release == row);
         if let Some(run) = runs.get(app.name.as_str()) {
             let version = Some(run.version.clone()).filter(|version| !version.is_empty());
-            return Some(Owned { row, standing: beside(app, run), version, is_noted: true });
+            let offered = run.offered(&app.version, &app.released);
+            let standing = if offered == Offered::Newer { Standing::Outdated } else { Standing::Current };
+            return Some(Owned { row, standing, version, is_noted: true, is_ahead: offered == Offered::Older });
         }
         // What the signed table names is its app's alone.
         let scanned = scanned.filter(|_| claimed.is_none())?;
-        Some(Owned { row, standing: scanned.standing, version: scanned.version, is_noted: false })
+        Some(Owned { row, standing: scanned.standing, version: scanned.version, is_noted: false, is_ahead: false })
     });
     each.collect()
 }

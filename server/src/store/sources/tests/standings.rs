@@ -61,7 +61,7 @@ fn seen(shop: &Shop, apps: Vec<Release>, rows: &[Row], notes: &[Installed], sign
 }
 
 fn scanned(row: usize, standing: Standing, version: Option<&str>) -> Owned {
-    Owned { row, standing, version: version.map(Into::into), is_noted: false }
+    Owned { row, standing, version: version.map(Into::into), is_noted: false, is_ahead: false }
 }
 
 #[test]
@@ -119,6 +119,11 @@ fn the_note_speaks_before_any_scan() {
     assert_eq!(noted("v0.9", "2026-05-01"), Standing::Outdated, "two versions of a day");
     assert_eq!(noted("v1.1", "2026-05-02"), Standing::Current, "the store went back");
     assert_eq!(noted("v1.0", ""), Standing::Current);
+    let is_ahead = |version: &str, released: &str| {
+        let note = run(origin(), "Leaf", version, released, placed("/skins/leaf.png"));
+        seen(&shop, app.clone(), &[], &[note], &[])[0].is_ahead
+    };
+    assert!(is_ahead("v1.1", "2026-05-02") && !is_ahead("v1.0", "2026-05-01") && !is_ahead("v0.9", "2026-04-30"));
     // Two downloads of one app, the newer first.
     let two = |newer: &str| {
         let older = run(origin(), "Leaf", "v0.9", "2026-04-30", placed("/skins/leaf.png"));
@@ -236,7 +241,10 @@ fn a_claimed_app_is_installed_by_its_own_note_alone() {
     placed.add_title(PADDLE);
     let note = [run(StoreId::of(LINK).origin(), "Paddle Two", "v1.0", "2026-05-01", placed)];
     let found = seen(&shop, apps(), &rows, &note, &signed);
-    assert_eq!(found, [Owned { row: 0, standing: Standing::Current, version: Some("v1.0".into()), is_noted: true }]);
+    assert_eq!(
+        found,
+        [Owned { row: 0, standing: Standing::Current, version: Some("v1.0".into()), is_noted: true, is_ahead: false }]
+    );
 }
 
 #[test]

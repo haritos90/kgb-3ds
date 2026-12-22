@@ -39,6 +39,8 @@ fn a_run_reads_as_an_install_first_and_as_an_update_from_then_on() {
         ("v3.8.0", InstallKind::Install, "3.8.0"),
         ("3.9.1", InstallKind::Update, "3.8.0 → 3.9.1"),
         ("3.9.1", InstallKind::Update, "3.9.1"),
+        // The store went back: no update.
+        ("3.9.0", InstallKind::Install, "3.9.0"),
         // A version without numbers shows none.
         ("nightly", InstallKind::Update, ""),
         ("4.0", InstallKind::Update, "4.0.0"),

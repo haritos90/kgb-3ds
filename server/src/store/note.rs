@@ -1,5 +1,6 @@
 //! What each script placed, for updates and removals.
 
+mod offered;
 mod owned;
 mod placed;
 
@@ -15,6 +16,7 @@ use crate::paths;
 use crate::platform::Fs;
 use crate::state::{Note, State};
 use crate::storage::STORE_FILE;
+pub use offered::Offered;
 pub use owned::{Holder, Owned};
 pub use placed::{File, Moved, Placed};
 
