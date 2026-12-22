@@ -303,7 +303,10 @@ fn test_data_borrows_no_catalogued_game_name() {
     assert_eq!(borrowed(sample, &crafted), [(1, "Sample Quest"), (1, "Sample")]);
     assert_eq!(game_names("title\tname\tpublisher\n1\tSample Quest\tOwlfeather\n")["Sample"], ["Sample Quest"]);
     // Without the published table, the matcher alone is tested.
-    let Some(path) = std::env::var_os(GAMES_TABLE) else { return };
+    let Some(path) = std::env::var_os(GAMES_TABLE) else {
+        assert!(std::env::var_os("CI").is_none(), "set {GAMES_TABLE} to the path of a games table file");
+        return;
+    };
     let (root, table) = (root(), fs::read_to_string(path).unwrap());
     let names = game_names(&table);
     let found: Vec<String> = tracked()
