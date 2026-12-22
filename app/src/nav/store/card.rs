@@ -27,7 +27,7 @@ fn standing(standing: store::Standing) -> Standing {
     match standing {
         store::Standing::Absent => Standing::Absent,
         store::Standing::New => Standing::New,
-        store::Standing::Installed => Standing::Installed,
+        store::Standing::Installed | store::Standing::Ahead => Standing::Installed,
         store::Standing::Update => Standing::Update,
     }
 }

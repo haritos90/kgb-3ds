@@ -300,6 +300,14 @@ impl Noted {
         Noted { installed, unfinished }
     }
 
+    /// The notes as they stand; none when unreadable.
+    pub fn seen(fs: &dyn Fs) -> Noted {
+        let bytes = card::read_kept(fs, STORE_FILE, MOST_NOTE_BYTES as u64).unwrap_or_default();
+        let mut runs = parse(&String::from_utf8_lossy(&bytes));
+        settle(&mut runs, None);
+        Noted::new(runs)
+    }
+
     pub fn all(&self) -> impl Iterator<Item = &Installed> + Clone {
         self.unfinished.iter().chain(&self.installed)
     }

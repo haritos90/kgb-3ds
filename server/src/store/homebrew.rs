@@ -8,12 +8,15 @@ use std::sync::Arc;
 
 use lang::search::{Terms, name_key};
 
+use super::noted::NotedApps;
 use super::{Counts, Filter, Section, Sort, SortKey, Standing};
 use crate::homebrew::news::{Mark, News};
 use crate::homebrew::standing::Standing as Age;
 use crate::homebrew::{Release, Releases};
 use crate::time;
 use crate::titles::found::Installed;
+use crate::titles::rows::Row;
+use crate::titles::table::KeptTable;
 
 /// What a person chose to see of the apps.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -92,7 +95,7 @@ fn standing(found: Option<&Installed>, mark: Option<Mark>) -> Standing {
 fn keeps(filter: Filter, standing: Standing) -> bool {
     match filter {
         Filter::All => true,
-        Filter::Installed => matches!(standing, Standing::Installed | Standing::Update),
+        Filter::Installed => matches!(standing, Standing::Installed | Standing::Update | Standing::Ahead),
         Filter::Updates => standing == Standing::Update,
         Filter::New => standing == Standing::New,
         // Filters of the games; apps are not marked.
@@ -113,6 +116,22 @@ impl Apps {
             }
         }
         Apps { releases: releases.clone(), found, entries }
+    }
+
+    /// The kept `table`, as `rows` and `noted` show its apps.
+    pub fn noted(table: &KeptTable, noted: &NotedApps, rows: &[Row]) -> Apps {
+        let found = noted.corrected(table.installed(rows), rows, &table.releases.releases);
+        Apps::new(&table.releases, &table.news, found).with_ahead(&noted.ahead(rows))
+    }
+
+    /// Marks `places` that are here as ahead of the table.
+    pub(super) fn with_ahead(mut self, places: &[usize]) -> Apps {
+        for place in places {
+            if let Some(entry) = self.entries.get_mut(*place).filter(|entry| entry.found.is_some()) {
+                entry.standing = Standing::Ahead;
+            }
+        }
+        self
     }
 
     pub fn len(&self) -> usize {

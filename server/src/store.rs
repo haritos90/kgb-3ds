@@ -10,6 +10,7 @@ mod ground;
 pub mod homebrew;
 pub mod later;
 pub mod note;
+pub mod noted;
 pub mod pattern;
 pub mod place;
 mod release;

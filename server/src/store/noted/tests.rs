@@ -1,0 +1,162 @@
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::{Duration, UNIX_EPOCH};
+
+use super::*;
+use crate::card::aside_path;
+use crate::config::{Order, Settings};
+use crate::homebrew::Releases;
+use crate::homebrew::news::News;
+use crate::homebrew::tests::{app, published};
+use crate::host::HostFs;
+use crate::platform::{Media, Title};
+use crate::state::{Kind, Reach, State};
+use crate::storage::{RELEASES_FILE, STORE_FILE};
+use crate::store::homebrew::{Apps, View};
+use crate::store::note::{Notes, Placed};
+use crate::store::{Filter, Standing as Shown};
+use crate::titles::homebrew::HomebrewFile;
+use crate::titles::known_families;
+use crate::titles::rows::{outdated, rows};
+use crate::titles::table::KeptTable;
+
+/// 2026-11-20, after the releases here, and 2016-01-01.
+const LATE: u64 = 1_795_132_800;
+const EARLY: u64 = 1_451_606_400;
+const PADDLE: u64 = 0x0004_0000_0FA0_0100;
+
+/// A card of `files` and their times.
+struct Card {
+    root: PathBuf,
+    fs: HostFs,
+    files: Vec<HomebrewFile>,
+}
+
+impl Card {
+    fn new(name: &str, files: &[(&str, u64)]) -> Card {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/noted-unit").join(name);
+        std::fs::remove_dir_all(&root).ok();
+        std::fs::create_dir_all(root.join("3ds/kgb")).unwrap();
+        for (path, written) in files {
+            let at = root.join(&path[1..]);
+            std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+            let time = UNIX_EPOCH + Duration::from_secs(*written);
+            std::fs::File::create(&at).unwrap().set_modified(time).unwrap();
+        }
+        let of = |(path, written): &(&str, u64)| HomebrewFile {
+            path: (*path).into(),
+            size: 1,
+            written: Some(*written),
+            ..HomebrewFile::default()
+        };
+        Card { fs: HostFs::new(&root).unwrap(), files: files.iter().map(of).collect(), root }
+    }
+
+    /// Notes that `origin`'s `app` came in `version`, with `placed`.
+    fn note(&self, origin: Origin, app: &str, version: &str, released: &str, placed: Placed) {
+        let state = State::new(Settings::default());
+        let (app, script) = (app.into(), "a".into());
+        let (version, released) = (version.into(), released.into());
+        let run = note::Installed { origin, app, script, version, released, placed, ..note::Installed::default() };
+        Notes::default().add(&self.fs, &state, run).unwrap();
+    }
+
+    /// How `releases` stand, and the Titles rows that are outdated.
+    fn standings(&self, releases: &[Release], titles: &[Title]) -> (Vec<(Shown, usize)>, usize) {
+        std::fs::write(self.root.join(&RELEASES_FILE[1..]), published(releases)).unwrap();
+        let state = State::new(Settings::default());
+        let job = state.begin(Kind::TitleScan.into(), 0, Reach::Anywhere);
+        let table = KeptTable::read(&self.fs, &KeptTable::default(), 100, &job.transfer);
+        let rows = rows(known_families(titles.to_vec()), self.files.clone(), &[], &[], releases, Order::default());
+        let noted = NotedApps::read(&self.fs, &table.releases.releases);
+        let apps = Apps::noted(&table, &noted, &rows);
+        let of = |place| apps.app(place).map(|app| (app.standing, app.found.map_or(0, |found| found.proofs.len())));
+        ((0..).map_while(of).collect(), outdated(&rows))
+    }
+}
+
+fn file(path: &str) -> Placed {
+    let mut placed = Placed::default();
+    placed.add_file(path, false);
+    placed
+}
+
+fn paddle(version: u16) -> Title {
+    Title { id: PADDLE, media: Some(Media::Sd), size: 1, name: "Paddle".into(), version, ..Title::default() }
+}
+
+#[test]
+fn the_copy_a_script_placed_decides_for_the_store_alone() {
+    let (old, new) = ("/3ds/Relay.3dsx", "/3ds/relay/Relay.3dsx");
+    let card = Card::new("copies", &[(old, EARLY), (new, LATE)]);
+    let releases = [app("Relay", "v3", "2026-05-01")];
+    assert_eq!(card.standings(&releases, &[]), (vec![(Shown::Update, 2)], 1));
+    card.note(Origin::Table, "Relay", "v3", "2026-05-01", file(new));
+    assert_eq!(card.standings(&releases, &[]), (vec![(Shown::Installed, 2)], 1), "Titles counts each copy");
+    // A power cut in the note's own save changes nothing.
+    card.fs.rename(STORE_FILE, &aside_path(STORE_FILE)).unwrap();
+    assert_eq!(card.standings(&releases, &[]).0, [(Shown::Installed, 2)]);
+    // Once that copy is gone, the other speaks again.
+    std::fs::remove_file(card.root.join(&new[1..])).unwrap();
+    assert_eq!(card.standings(&releases, &[]).0[0].0, Shown::Update);
+}
+
+#[test]
+fn a_noted_app_stands_by_the_version_its_note_gives() {
+    let cases = [
+        ("v2", "2026-04-01", Shown::Update),
+        ("v3", "2026-05-01", Shown::Installed),
+        ("v4", "2026-06-01", Shown::Ahead),
+    ];
+    for (version, released, standing) in cases {
+        // The table names none of its files.
+        let card = Card::new("versions", &[("/data/relay.bin", LATE)]);
+        let releases = [app("Paddle", "v1", "2026-05-01"), app("Relay", "v3", "2026-05-01")];
+        assert_eq!(card.standings(&releases, &[]).0, [(Shown::Absent, 0); 2]);
+        card.note(Origin::Table, "Relay", version, released, file("/data/relay.bin"));
+        assert_eq!(card.standings(&releases, &[]).0, [(Shown::Absent, 0), (standing, 1)], "{version}");
+        std::fs::remove_file(card.root.join("data/relay.bin")).unwrap();
+        assert_eq!(card.standings(&releases, &[]).0, [(Shown::Absent, 0); 2]);
+    }
+}
+
+#[test]
+fn an_app_ahead_of_its_table_is_installed_and_no_update() {
+    let card = Card::new("ahead", &[("/3ds/Relay.3dsx", EARLY)]);
+    card.note(Origin::Table, "Relay", "v4", "2026-06-01", file("/3ds/Relay.3dsx"));
+    let releases = [app("Relay", "v3", "2026-05-01")];
+    assert_eq!(card.standings(&releases, &[]).0, [(Shown::Ahead, 1)]);
+    let releases = Releases { releases: releases.to_vec(), ..Releases::default() };
+    let found = Installed { release: 0, proofs: Vec::new(), standing: Standing::Current, version: None };
+    let apps = Apps::new(&Arc::new(releases), &News::default(), vec![found]).with_ahead(&[0]);
+    let shown = |filter| apps.narrow(&View { filter, ..View::default() }).shown.len();
+    assert_eq!((shown(Filter::Installed), shown(Filter::Updates)), (1, 0));
+}
+
+#[test]
+fn a_title_updated_by_other_means_is_current() {
+    let card = Card::new("title", &[]);
+    let releases = [Release { ids: vec![0xF_A001], ..app("Paddle", "v5.3.0", "2026-05-01") }];
+    let mut placed = Placed::default();
+    placed.add_title(PADDLE);
+    card.note(Origin::Table, "Paddle", "v5.2.0", "2026-04-01", placed);
+    let [older, newer] = [(5 << 10) | (2 << 4), (5 << 10) | (3 << 4)];
+    assert_eq!(card.standings(&releases, &[paddle(older)]).0, [(Shown::Update, 1)]);
+    assert_eq!(card.standings(&releases, &[paddle(newer)]).0, [(Shown::Installed, 1)]);
+    assert_eq!(card.standings(&releases, &[]).0, [(Shown::Absent, 0)]);
+}
+
+#[test]
+fn what_an_added_store_replaced_is_not_the_tables_app() {
+    let path = "/3ds/Relay.3dsx";
+    let card = Card::new("replaced", &[(path, LATE)]);
+    let releases = [Release { ids: vec![0xF_A001], ..app("Relay", "v3", "2026-05-01") }];
+    let titles = [paddle(0xFFFF)];
+    assert_eq!(card.standings(&releases, &titles).0, [(Shown::Installed, 2)]);
+    let mut placed = file(path);
+    card.note(Origin::Added("1".into()), "Relay", "v9", "2026-06-01", placed.clone());
+    assert_eq!(card.standings(&releases, &titles).0, [(Shown::Installed, 1)]);
+    placed.add_title(PADDLE);
+    card.note(Origin::Added("1".into()), "Relay", "v9", "2026-06-01", placed);
+    assert_eq!(card.standings(&releases, &titles).0, [(Shown::Absent, 0)]);
+}

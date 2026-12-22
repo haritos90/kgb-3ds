@@ -11,6 +11,7 @@ use server::roms::{self, Scanned};
 use server::sources::{self, Sourced};
 use server::state::{JobEnd, Kind, Transfer};
 use server::store::homebrew::Apps;
+use server::store::noted::NotedApps;
 use server::time;
 use server::titles::homebrew::{self, HomebrewFile};
 use server::titles::rows::Row;
@@ -34,6 +35,8 @@ pub struct Cached {
     /// All games found, and the shelves the limit cut.
     pub games: Scanned,
     pub table: KeptTable,
+    /// The table's apps that the Store's note proves.
+    pub noted: Arc<NotedApps>,
     /// What starts GBA-mode titles, when Luma3DS's settings say.
     pub gba_mode: Option<GbaMode>,
 }
@@ -47,6 +50,7 @@ pub fn is_running(app: &App, file: &HomebrewFile) -> bool {
 fn read(plat: &dyn Platform, sd: &dyn Fs, language: usize, known: &Cached, job: &Transfer) -> Option<Cached> {
     let files = homebrew::scan(sd, language, &known.files, job);
     let table = KeptTable::read(sd, &known.table, time::now(), job);
+    let noted = Arc::new(NotedApps::read(sd, &table.releases.releases));
     let firms = firm::scan(sd, plat.luma(), &known.firms, job);
     let sourced = sources::scan(sd, &known.sourced, job);
     let games = roms::scan(sd, &Places::read(sd), &known.games, language, job);
@@ -54,7 +58,7 @@ fn read(plat: &dyn Platform, sd: &dyn Fs, language: usize, known: &Cached, job: 
     if job.is_cancelled() {
         return None;
     }
-    Some(Cached { files, firms, sourced, games, table, gba_mode })
+    Some(Cached { files, firms, sourced, games, table, noted, gba_mode })
 }
 
 /// A card reading tagged with the patching stamp when started.
@@ -177,7 +181,7 @@ impl State {
             return;
         }
         let table = &self.cached.table;
-        let apps = Apps::new(&table.releases, &table.news, table.installed(listed));
+        let apps = Apps::noted(table, &self.cached.noted, listed);
         // The same apps stay, so what follows them rests.
         if self.apps.as_deref() != Some(&apps) {
             self.apps = Some(Arc::new(apps));

@@ -151,6 +151,8 @@ pub enum Standing {
     Installed,
     /// Installed, and the table has a newer one.
     Update,
+    /// Installed, and the table has an older one.
+    Ahead,
 }
 
 impl Standing {
@@ -159,7 +161,7 @@ impl Standing {
         match self {
             Standing::Absent => "absent",
             Standing::New => "new",
-            Standing::Installed => "installed",
+            Standing::Installed | Standing::Ahead => "installed",
             Standing::Update => "update",
         }
     }
