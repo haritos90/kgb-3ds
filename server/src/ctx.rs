@@ -5,23 +5,25 @@ use std::sync::{Arc, Mutex};
 
 use crate::install::Installer;
 use crate::platform::{Fs, System};
-use crate::state::State;
+use crate::state::{Era, State};
 use crate::storage::joined::Storages;
 use crate::storage::served::Served;
 
+#[derive(Clone)]
 pub(crate) struct Runtime {
     pub system: Arc<dyn System>,
     /// The storages as clients may see and change them.
     pub fs: Arc<dyn Fs>,
     /// The card as the app sees it, for undo.
     pub card: Arc<dyn Fs>,
+    storages: Arc<Storages>,
     pub state: Arc<State>,
     pub installer: Arc<Installer>,
     pub port: u16,
     pub host: Arc<Mutex<Option<String>>>,
     stopped: Arc<AtomicBool>,
     /// A connection waits with no worker free for it.
-    crowded: AtomicBool,
+    crowded: Arc<AtomicBool>,
 }
 
 impl Runtime {
@@ -38,14 +40,21 @@ impl Runtime {
         Self {
             system,
             fs: Arc::new(Served::new(storages.clone(), state.clone())),
-            card: storages,
+            card: storages.clone(),
+            storages,
             state,
             installer,
             port,
             host,
             stopped: Arc::default(),
-            crowded: AtomicBool::new(false),
+            crowded: Arc::default(),
         }
+    }
+
+    /// As this, for a request that reads NAND in `era`.
+    pub fn within(&self, era: Era) -> Runtime {
+        let served = Served::new(self.storages.clone(), self.state.clone()).within(era);
+        Runtime { fs: Arc::new(served), ..self.clone() }
     }
 
     /// Ends idle waits; false when already stopped.

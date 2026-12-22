@@ -96,6 +96,10 @@ pub(crate) fn answer(runtime: &Runtime, connection: &mut Connection) -> Next {
     };
     let target = Target::of(&request);
     let area = target.area();
+    let realm = target.realm(area, &request);
+    // Read before judging: a move since ends what this reads.
+    let in_era = (realm == Realm::Nand).then(|| runtime.within(runtime.state.era()));
+    let runtime = in_era.as_ref().unwrap_or(runtime);
     let debug = runtime.state.settings().is_debug;
     let found = routes::find(area, target.endpoint(area), request.method, debug);
     let login = if area == Area::Files { SignIn::of_page(&request) } else { None };
@@ -103,7 +107,7 @@ pub(crate) fn answer(runtime: &Runtime, connection: &mut Connection) -> Next {
     let replied = origin::admit(&request, area == Area::Files && login.is_none()).and_then(|()| match &login {
         Some(way) => sign_in(runtime, &request, connection, way, &mut asked),
         None if found.access() != Access::Pin => dispatch(runtime, &request, connection, &target, found),
-        None => authorize(runtime, &request, connection, target.realm(area, &request)).and_then(|()| {
+        None => authorize(runtime, &request, connection, realm).and_then(|()| {
             is_let_in = true;
             dispatch(runtime, &request, connection, &target, found)
         }),

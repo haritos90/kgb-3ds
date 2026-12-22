@@ -30,6 +30,7 @@ mod lists;
 mod long_names;
 mod marks;
 mod nand;
+mod nand_ends;
 mod nand_pin;
 mod net;
 mod page_pin;

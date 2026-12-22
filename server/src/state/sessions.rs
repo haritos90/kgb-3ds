@@ -8,6 +8,7 @@ use std::time::Instant;
 
 use super::{Proven, State};
 use crate::config::is_same_secret;
+use crate::failure::Failure;
 use crate::lock::LockExt;
 use crate::period::NAND_SESSION_IDLE;
 
@@ -152,14 +153,23 @@ impl State {
         Era { access: self.access(), nand_access: self.nand_access.load(Ordering::Acquire) }
     }
 
+    /// Fails once a move ended the NAND sign-ins of `era`.
+    pub(crate) fn check_nand(&self, era: Era) -> io::Result<()> {
+        if era.stands(Realm::Nand, self.era()) {
+            return Ok(());
+        }
+        Err(Failure::Cancelled.io(io::ErrorKind::Interrupted))
+    }
+
     /// Notes what `ip` showed, unless `judged` moved since.
     pub(crate) fn admit(&self, ip: IpAddr, shown: Proven, judged: Era) {
         self.throttle.admit_while(ip, shown, Instant::now(), || judged.stands(shown.realm, self.era()));
     }
 
-    /// Ends sessions, tickets, proofs and pictures made before.
+    /// Ends sessions, NAND reads, tickets, proofs, pictures made before.
     pub(super) fn move_access(&self) {
         self.access.fetch_add(1, Ordering::AcqRel);
+        self.cancel_nand_reads();
         self.tickets.clear();
         self.throttle.forget_proofs();
         self.follow_access();

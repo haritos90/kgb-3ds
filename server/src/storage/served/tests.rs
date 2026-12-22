@@ -212,3 +212,20 @@ fn shares_save_data_read_only_and_copies_it_out() {
     let bare = Served::new(Arc::new(bare), state);
     assert_eq!(kind(bare.stat("/!saves")), io::ErrorKind::NotFound);
 }
+
+#[test]
+fn nand_reads_end_with_the_sign_ins_they_began_under_and_card_reads_go_on() {
+    let Console { state, served, .. } = console("era");
+    let served = served.within(state.era());
+    let is_cancelled = |error: io::Error| Failure::carried(&error) == Some(Failure::Cancelled);
+    let (mut inside, mut card) = (served.open("/!ctrnand/rw/key").unwrap(), served.open("/card.txt").unwrap());
+    assert_eq!((names(&served, "/!ctrnand"), inside.read_at(0, &mut [0; 2]).unwrap()), (vec!["rw".into()], 2));
+    state.sign_out_all();
+    assert!(is_cancelled(inside.read_at(0, &mut [0; 2]).unwrap_err()));
+    assert!(served.list("/!ctrnand/rw", &mut |_| true).is_err_and(is_cancelled), "a walk goes no deeper");
+    assert!(served.open("/!twlnand/sys/log").err().is_some_and(is_cancelled));
+    assert!(served.stat("/!ctrnand/rw/key").is_err_and(is_cancelled));
+    assert_eq!(card.read_at(0, &mut [0; 2]).unwrap(), 2);
+    let again = served.within(state.era());
+    assert_eq!(names(&again, "/!ctrnand/rw"), ["key"], "signed in again");
+}

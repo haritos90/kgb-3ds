@@ -382,8 +382,10 @@ fn nand_access_moving_ends_nand_sessions_and_reads_and_a_turned_pin_nothing() {
     assert!(read.transfer.is_cancelled() && !card_read.transfer.is_cancelled());
     state.edit_settings(|settings| settings.is_nand_on = true);
     assert!(!state.is_session(Realm::Nand, &token) && state.is_session(Realm::Normal, &card));
+    let hash = state.begin(at(Kind::Hash, "/!twlnand/a"), 9, Reach::Anywhere);
     assert_eq!(state.sign_out_all(), 1);
-    assert!(!state.is_session(Realm::Normal, &card));
+    assert!(!state.is_session(Realm::Normal, &card) && hash.transfer.is_cancelled());
+    assert!(!card_read.transfer.is_cancelled());
 }
 
 #[test]

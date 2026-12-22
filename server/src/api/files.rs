@@ -102,7 +102,7 @@ pub(crate) fn hash(runtime: &Runtime, request: &Request, _: &mut Connection, _: 
     }
     if let Err(error) = result {
         let fault = Fault::of_io(&error);
-        active.end(JobEnd::Failed(fault.clone()));
+        active.close(&Err::<(), _>(fault.clone()));
         return Err(fault);
     }
     let mut body = Object::new().string("path", path).number("size", size);

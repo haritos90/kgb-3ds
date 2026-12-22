@@ -5,13 +5,13 @@ use std::io;
 use std::sync::Arc;
 
 use super::joined::Storages;
-use super::shared::{InFolder, in_folder};
+use super::shared::{InFolder, in_folder, in_nand};
 use super::{Storage, holds_kept, is_undo, secret_at};
 use crate::card::dirs;
 use crate::failure::Failure;
 use crate::paths;
 use crate::platform::{Entry, FileRead, FileWrite, Fs, Space};
-use crate::state::State;
+use crate::state::{Era, State};
 
 /// The undo space's name inside the app's folder.
 const UNDO_NAME: &str = "undo";
@@ -24,11 +24,36 @@ fn not_found() -> io::Error {
 pub struct Served {
     storages: Arc<Storages>,
     state: Arc<State>,
+    /// When its reader was let into NAND.
+    era: Option<Era>,
+}
+
+/// A file in NAND, read while its reader's sign-in stands.
+struct InNand {
+    file: Box<dyn FileRead>,
+    state: Arc<State>,
+    era: Era,
+}
+
+impl FileRead for InNand {
+    fn size(&self) -> u64 {
+        self.file.size()
+    }
+
+    fn read_at(&mut self, offset: u64, buffer: &mut [u8]) -> io::Result<usize> {
+        self.state.check_nand(self.era)?;
+        self.file.read_at(offset, buffer)
+    }
 }
 
 impl Served {
     pub fn new(storages: Arc<Storages>, state: Arc<State>) -> Served {
-        Served { storages, state }
+        Served { storages, state, era: None }
+    }
+
+    /// Reads NAND until a move ends the sign-ins of `era`.
+    pub(crate) fn within(self, era: Era) -> Served {
+        Served { era: Some(era), ..self }
     }
 
     /// The storage place of `path`; closed or absent: not found.
@@ -39,6 +64,9 @@ impl Served {
             return if is_card { Ok(None) } else { Err(Failure::InvalidPath.io(io::ErrorKind::InvalidInput)) };
         };
         let storage = found.folder.storage;
+        if let Some(era) = self.era.filter(|_| storage.is_nand()) {
+            self.state.check_nand(era)?;
+        }
         let allowed = !storage.is_nand() || self.state.settings().has_nand_access();
         if allowed && self.storages.has(storage) { Ok(Some(found)) } else { Err(not_found()) }
     }
@@ -84,7 +112,11 @@ impl Fs for Served {
         if let Some(why) = secret_at(path) {
             return Err(why.io(io::ErrorKind::PermissionDenied));
         }
-        self.storages.open(&self.source(path)?)
+        let file = self.storages.open(&self.source(path)?)?;
+        Ok(match self.era.filter(|_| in_nand(path).is_some()) {
+            Some(era) => Box::new(InNand { file, state: self.state.clone(), era }),
+            None => file,
+        })
     }
 
     fn create(&self, path: &str, size: Option<u64>) -> io::Result<Box<dyn FileWrite>> {

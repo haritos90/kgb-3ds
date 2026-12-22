@@ -385,6 +385,11 @@ impl State {
     fn end_nand_sessions(&self) {
         self.sessions.end_all(Realm::Nand);
         self.nand_lock.shut();
+        self.cancel_nand_reads();
+    }
+
+    /// Cancels the listed ones; `check_nand` ends every other.
+    fn cancel_nand_reads(&self) {
         let transfers = self.transfers.locked();
         let is_in_nand = |transfer: &&Arc<Transfer>| transfer.job().path().and_then(in_nand).is_some();
         transfers.iter().filter(is_in_nand).for_each(|transfer| transfer.cancel());
