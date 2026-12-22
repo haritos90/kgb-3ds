@@ -10,14 +10,13 @@ use server::state::{Ask, Watch};
 use server::time;
 use ui::model::{Bottom, Key, MarkBand, MarkGauge, StatusMarks, Tab, Top, Touch, WebAccess};
 use ui::pace::Pace;
-use ui::palette::MATTE;
-use ui::picture::Picture;
-use ui::{Canvas, Label, bmp};
+use ui::{Canvas, Label};
 
 use super::select;
 use crate::language;
 use crate::period::{CONFIRM_GUARD, SAMPLES_STALE};
 use crate::platform::{Areas, Memory, application_area};
+use crate::tests::glass::file_of;
 use crate::tests::{Bench, answered};
 use crate::whole::FsExt;
 
@@ -146,7 +145,7 @@ fn no_consumer_and_no_watcher_stop_all_load_sampling() {
     dark.press(Key::B);
     dark.press(Key::B);
     // Full-screen picture in Files covers the bar; B resumes polling.
-    let shot = bmp::encode(&Picture::from_screens(&Canvas::new(8, 8), &Canvas::new(8, 0), MATTE));
+    let shot = file_of(&Canvas::new(8, 8), &Canvas::new(8, 0));
     dark.app.sd.write_all("/sample.bmp", &shot).unwrap();
     dark.tap(Touch::Tab(Tab::Files));
     dark.screens();

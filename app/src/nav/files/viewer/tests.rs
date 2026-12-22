@@ -1,14 +1,14 @@
 use server::config::Screenshots;
 use server::screenshot::{self, Part};
 use ui::Canvas;
-use ui::bmp;
 use ui::model::{Bottom, BottomScreen, Key, PictureSwitch, Tab, Top, TopScreen, Touch};
 use ui::palette::MATTE;
-use ui::picture::{self, Picture, Scale};
+use ui::picture::{self, Scale};
 use ui::screens::{BOTTOM, TOP, draw_bottom, draw_top};
 
 use crate::nav::tests::{on, select};
 use crate::tests::Bench;
+use crate::tests::glass::file_of;
 use crate::whole::FsExt;
 
 const STAMP: &str = "20261127-101500";
@@ -27,7 +27,7 @@ pub(super) fn gradient(w: i32, h: i32) -> Vec<u8> {
     for (x, y) in (0..h).step_by(8).flat_map(|y| (0..w).step_by(8).map(move |x| (x, y))) {
         canvas.rect(x, y, 8, 8, (x as u32 * 255 / w as u32) << 16 | (y as u32 * 255 / h as u32) << 8 | 0x60);
     }
-    bmp::encode(&Picture::from_screens(&canvas, &Canvas::new(w, 0), MATTE))
+    file_of(&canvas, &Canvas::new(w, 0))
 }
 
 /// Home captured and saved as `layout` has it.
@@ -40,13 +40,13 @@ struct Captured {
 
 /// A screenshot of `top` and `bottom` as `layout` saves it.
 fn saved(layout: Screenshots, top: &Canvas, bottom: &Canvas) -> Vec<Vec<u8>> {
-    let alone = |canvas: &Canvas| Picture::from_screens(canvas, &Canvas::new(canvas.w, 0), MATTE);
+    let alone = |canvas: &Canvas| file_of(canvas, &Canvas::new(canvas.w, 0));
     let picture = |part: &Part| match part {
-        Part::Both => Picture::from_screens(top, bottom, MATTE),
+        Part::Both => file_of(top, bottom),
         Part::Top => alone(top),
         Part::Bottom => alone(bottom),
     };
-    screenshot::parts(layout).iter().map(|part| bmp::encode(&picture(part))).collect()
+    screenshot::parts(layout).iter().map(picture).collect()
 }
 
 /// Captures Home as `layout`, then lists the card with `others`.

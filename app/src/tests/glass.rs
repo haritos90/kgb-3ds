@@ -2,8 +2,12 @@
 
 use std::cell::RefCell;
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::io::Write;
 
+use ui::palette::MATTE;
+use ui::picture::Picture;
 use ui::slide::Run;
+use ui::{Canvas, bmp};
 
 use crate::screen::{Glass, Side};
 
@@ -21,6 +25,13 @@ pub fn digest(runs: &[(usize, &[u16])]) -> u64 {
     let mut hasher = DefaultHasher::new();
     runs.hash(&mut hasher);
     hasher.finish()
+}
+
+/// The file of a screenshot of both screens.
+pub fn file_of(top: &Canvas, bottom: &Canvas) -> Vec<u8> {
+    let (picture, mut file) = (Picture::from_screens(top, bottom, MATTE).unwrap(), Vec::new());
+    bmp::write(&picture, |strip| file.write_all(strip)).unwrap();
+    file
 }
 
 #[derive(Default)]

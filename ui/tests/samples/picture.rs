@@ -1,5 +1,6 @@
 //! The picture view, and the note a screenshot leaves.
 
+use std::io::Write;
 use std::sync::{Arc, OnceLock};
 
 use ui::Canvas;
@@ -145,7 +146,9 @@ fn rooms() -> Canvas {
 fn shot() -> &'static Shot {
     static SHOT: OnceLock<Shot> = OnceLock::new();
     SHOT.get_or_init(|| {
-        let file = bmp::encode(&Picture::from_screens(&hills(), &rooms(), MATTE));
+        let mut file = Vec::new();
+        let picture = Picture::from_screens(&hills(), &rooms(), MATTE).unwrap();
+        bmp::write(&picture, |strip| file.write_all(strip)).unwrap();
         let decoded = || ui::picture::decode(&file, MATTE).unwrap();
         let screens = decoded().into_screens().unwrap();
         Shot { top: screens.top, bottom: screens.bottom, fitted: decoded().fit(400, 240, MATTE).into() }

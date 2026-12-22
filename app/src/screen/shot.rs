@@ -40,12 +40,12 @@ pub(super) fn toast(saved: &io::Result<Vec<String>>) -> Shown {
 }
 
 /// One screen alone as a picture.
-fn alone(canvas: &Canvas) -> Picture {
+fn alone(canvas: &Canvas) -> io::Result<Picture> {
     Picture::from_screens(canvas, &Canvas::new(canvas.w, 0), MATTE)
 }
 
 /// The pictures `layout` saves, as `screenshot::parts` orders them.
-fn pictures(layout: Screenshots, top: &Canvas, bottom: &Canvas) -> Vec<Picture> {
+fn pictures(layout: Screenshots, top: &Canvas, bottom: &Canvas) -> io::Result<Vec<Picture>> {
     let picture = |part: &Part| match part {
         Part::Both => Picture::from_screens(top, bottom, MATTE),
         Part::Top => alone(top),
@@ -63,7 +63,7 @@ fn save(sd: &dyn Fs, folder: &str, layout: Screenshots, pictures: &[Picture]) ->
     let paths: Vec<String> = names.iter().map(|name| path(name)).collect();
     for (path, picture) in paths.iter().zip(pictures) {
         let mut file = sd.create(path, Some(bmp::file_bytes(picture)))?;
-        file.write(&bmp::encode(picture))?;
+        bmp::write(picture, |strip| file.write(strip))?;
         file.finish()?;
     }
     Ok(paths)
@@ -87,21 +87,23 @@ impl Screens {
             (settings.screenshots, settings.screenshot_folder)
         };
         self.pose(by);
-        let pictures = pictures(layout, &self.top, &self.bottom);
-        let (sd, state) = (app.sd.clone(), app.state.clone());
-        let job = move || {
-            let began = Instant::now();
-            let paths = save(sd.as_ref(), folder.as_str(), layout, &pictures);
-            let took = began.elapsed();
-            match &paths {
-                Ok(paths) => state.log(Note::screenshot_saved(took, paths)),
-                Err(error) => state.log(Note::screenshot_not_saved(error)),
-            }
-            paths
-        };
-        if !self.screenshot.start_as(app, Worker::Screenshot, job) {
+        let started = pictures(layout, &self.top, &self.bottom).and_then(|pictures| {
+            let (sd, state) = (app.sd.clone(), app.state.clone());
+            let job = move || {
+                let began = Instant::now();
+                let paths = save(sd.as_ref(), folder.as_str(), layout, &pictures);
+                let took = began.elapsed();
+                match &paths {
+                    Ok(paths) => state.log(Note::screenshot_saved(took, paths)),
+                    Err(error) => state.log(Note::screenshot_not_saved(error)),
+                }
+                paths
+            };
+            let is_started = self.screenshot.start_as(app, Worker::Screenshot, job);
+            is_started.then_some(()).ok_or_else(|| Failure::NoThread.io(io::ErrorKind::Other))
+        });
+        if let Err(refused) = started {
             self.progress.finish();
-            let refused = Failure::NoThread.io(io::ErrorKind::Other);
             app.state.log(Note::screenshot_not_saved(&refused));
             self.note = Some(toast(&Err(refused)));
         }

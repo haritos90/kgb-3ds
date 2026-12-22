@@ -213,18 +213,19 @@ impl Picture {
     }
 
     /// Both screens as shown: the top above the bottom, centred.
-    pub fn from_screens(top: &Canvas, bottom: &Canvas, background: u32) -> Picture {
+    pub fn from_screens(top: &Canvas, bottom: &Canvas, background: u32) -> std::io::Result<Picture> {
         let (columns, empty) = (top.w.max(bottom.w), pack(background));
         let pixel = |screen: &Canvas, x: i32, y: i32| {
             let left = (columns - screen.w) / 2;
             if (left..left + screen.w).contains(&x) { screen.pixel(x - left, y) } else { empty }
         };
         let (width, height) = (columns as usize, (top.h + bottom.h) as usize);
-        let mut pixels = Vec::with_capacity(width * height);
+        let mut pixels = Vec::new();
+        pixels.try_reserve_exact(width * height)?;
         for screen in [top, bottom] {
             pixels.extend((0..screen.h).flat_map(|y| (0..columns).map(move |x| pixel(screen, x, y))));
         }
-        Picture { width, height, pixels }
+        Ok(Picture { width, height, pixels })
     }
 }
 

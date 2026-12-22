@@ -91,7 +91,7 @@ mod tests {
         let (top, bottom) = screens();
         // Bars of any one colour, such as black or grey.
         for bars in [MATTE, 0x000000, 0x7F7F7F] {
-            let screens = Picture::from_screens(&top, &bottom, bars).into_screens().unwrap();
+            let screens = Picture::from_screens(&top, &bottom, bars).unwrap().into_screens().unwrap();
             assert_eq!(*screens.top, *rows(&top));
             assert_eq!(*screens.bottom, *rows(&bottom));
         }
@@ -100,7 +100,7 @@ mod tests {
     #[test]
     fn a_pair_saved_apart_makes_both_screens_when_each_fills_its_own() {
         let (top, bottom) = screens();
-        let alone = |canvas: &Canvas| Picture::from_screens(canvas, &Canvas::new(canvas.w, 0), MATTE);
+        let alone = |canvas: &Canvas| Picture::from_screens(canvas, &Canvas::new(canvas.w, 0), MATTE).unwrap();
         let screens = Screens::of_pair(&alone(&top), &alone(&bottom)).unwrap();
         assert_eq!((&*screens.top, &*screens.bottom), (&*rows(&top), &*rows(&bottom)));
         assert!(Screens::of_pair(&alone(&bottom), &alone(&top)).is_none());
@@ -110,7 +110,7 @@ mod tests {
     #[test]
     fn other_pictures_stay_whole() {
         let (top, bottom) = screens();
-        let mut both = Picture::from_screens(&top, &bottom, MATTE);
+        let mut both = Picture::from_screens(&top, &bottom, MATTE).unwrap();
         assert!(both.is_screens());
         // A bar in two colours is part of a picture.
         for at in [TOP_PIXELS + 3 * TOP_WIDTH + 1, both.pixels.len() - 1] {
@@ -118,8 +118,8 @@ mod tests {
             assert!(!both.is_screens(), "a mark at {at}");
             both.pixels[at] = kept;
         }
-        let single = Picture::from_screens(&top, &Canvas::new(TOP.0, 0), MATTE);
-        let wider = Picture::from_screens(&top, &Canvas::new(TOP.0 + 2, BOTTOM.1), MATTE);
+        let single = Picture::from_screens(&top, &Canvas::new(TOP.0, 0), MATTE).unwrap();
+        let wider = Picture::from_screens(&top, &Canvas::new(TOP.0 + 2, BOTTOM.1), MATTE).unwrap();
         for picture in [single, wider] {
             let size = (picture.width, picture.height);
             assert_eq!(picture.into_screens().unwrap_err().width, size.0, "{size:?}");

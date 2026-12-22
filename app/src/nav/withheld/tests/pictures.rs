@@ -3,15 +3,14 @@
 use server::config::{Pin, ReaderSize, Screenshots};
 use server::state::Note;
 use server::time::Formats;
+use ui::Canvas;
 use ui::model::TextPage;
-use ui::palette::MATTE;
-use ui::picture::Picture;
-use ui::{Canvas, bmp};
 
 use super::*;
 use crate::nav::files::edit::tests::{in_nand, listed as in_files, pump};
 use crate::nav::withheld::starred::{Reads, star};
 use crate::remote::Source;
+use crate::tests::glass::file_of;
 
 const FIRST: &str = "246810";
 const SECOND: &str = "975313";
@@ -62,13 +61,13 @@ fn plain(top: &TopScreen, bottom: &BottomScreen) -> Vec<u8> {
     [&mut above, &mut below].into_iter().for_each(|canvas| canvas.set_locale(language::locale()));
     screens::draw_top(&mut above, top);
     screens::draw_bottom(&mut below, bottom);
-    bmp::encode(&Picture::from_screens(&above, &below, MATTE))
+    file_of(&above, &below)
 }
 
 /// A picture holding neither screen.
 fn nothing() -> Vec<u8> {
     let [above, below] = [TOP, BOTTOM].map(|shape| Canvas::new(shape.w as i32, shape.h as i32));
-    bmp::encode(&Picture::from_screens(&above, &below, MATTE))
+    file_of(&above, &below)
 }
 
 #[test]

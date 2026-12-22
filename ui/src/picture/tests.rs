@@ -214,11 +214,19 @@ fn both_screens_stack_with_the_narrower_centred() {
     top.clear(RED);
     top.rect(0, 1, 1, 1, BLUE);
     bottom.clear(BLUE);
-    let picture = Picture::from_screens(&top, &bottom, BLACK);
+    let picture = Picture::from_screens(&top, &bottom, BLACK).unwrap();
     assert_eq!((picture.width, picture.height), (4, 3));
     let (red, blue) = (pack(RED), pack(BLUE));
     assert_eq!(picture.pixels, [red, red, red, red, blue, red, red, red, 0, blue, blue, 0]);
     assert_eq!(picture.rows().count(), 3);
+}
+
+#[test]
+fn screens_no_block_can_hold_make_no_picture() {
+    let mut top = Canvas::new(4, 2);
+    (top.w, top.h) = (i32::MAX, i32::MAX);
+    let refused = Picture::from_screens(&top, &Canvas::new(2, 0), BLACK).unwrap_err();
+    assert_eq!(refused.kind(), std::io::ErrorKind::OutOfMemory);
 }
 
 /// MSB-first bits, `(value, count)` each, closed with ones.
