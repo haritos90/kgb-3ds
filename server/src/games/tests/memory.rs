@@ -84,6 +84,7 @@ fn every_reader_fits_a_workers_stack() {
         for catalogue in [Some(&catalogue), None] {
             assert_eq!(lookup(&fs, catalogue, &ids).unwrap().unwrap().len(), 2);
         }
+        assert!(Facts::read(&fs, [fixture::id(1)]).unwrap().of(fixture::id(1)).is_some());
     };
     std::thread::Builder::new().stack_size(WORKER_STACK_BYTES).spawn(work).unwrap().join().unwrap();
 }

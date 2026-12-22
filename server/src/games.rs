@@ -1,5 +1,6 @@
 //! The games table on the card, browsed window by window.
 
+mod facts;
 mod index;
 mod lookup;
 mod making;
@@ -14,6 +15,7 @@ use crate::catalog::{Genre, Known, Listed, Platform, Store};
 use crate::region;
 use crate::time;
 
+pub use self::facts::{Fact, Facts};
 pub use self::index::{Catalogue, find};
 pub use self::lookup::lookup;
 pub use self::making::{TABLE_MAX_BYTES, build, build_scratch_bytes};

@@ -122,6 +122,7 @@ const FS_PATTERNS: &[&str] = &[
     "games::find(",
     "games::build(",
     "games::lookup(",
+    "Facts::read(",
 ];
 
 /// Direct card, storage, settings or undo calls stay zero.
