@@ -39,7 +39,7 @@ use ui::screens::{self, STORE_LIST_ROWS};
 use self::details::Details;
 use self::games::Games;
 use self::homebrew::Homebrew;
-use self::options::Act;
+use self::options::Options;
 use self::pages::Choice;
 pub use self::sheet::Sheet;
 use self::work::Work;
@@ -85,8 +85,7 @@ pub struct State {
     is_typing: bool,
     /// The row of Options, or of View's values.
     place: Place,
-    /// The rows Options opened with.
-    acts: Vec<Act>,
+    options: Options,
     details: Details,
     work: Work,
     /// The filter pills above and the chips below, sliding.
@@ -137,7 +136,7 @@ impl State {
             games: Games::default(),
             is_typing: false,
             place: Place::default(),
-            acts: Vec::new(),
+            options: Options::default(),
             details: Details::default(),
             work: Work::default(),
             pills: Glide::new(SLIDE, SLIDE_STEP),
@@ -185,6 +184,7 @@ impl State {
         self.work.follow(frame.app);
         self.follow(frame.app, titles.apps());
         self.slide_filters(frame.now);
+        self.follow_options(frame.app);
         if self.page == Page::Details {
             match self.groups(frame) {
                 Some(groups) => self.details.fit(groups),
@@ -335,7 +335,7 @@ impl State {
         } else if keys.is_pressed(VIEW.key) {
             self.page = Page::View { at: RowCursor::default() };
         } else if keys.is_pressed(OPTIONS.key) {
-            (self.page, self.place, self.acts) = (Page::Options, Place::default(), self.acts(app));
+            self.open_options(app);
         } else if keys.is_pressed(DETAILS.key) && self.has_item() {
             self.details.open();
             self.page = Page::Details;
@@ -382,7 +382,7 @@ impl State {
                 let clear = is_searched.then(|| Control::named(&[Key::B], Label::ControlClearSearch));
                 open.into_iter().chain([section]).chain(clear).collect()
             }
-            Page::Options => self.can_choose(frame.app).then_some(choose).into_iter().chain([back]).collect(),
+            Page::Options => self.ready_act().map(|_| choose).into_iter().chain([back]).collect(),
             Page::View { .. } | Page::Values { .. } => vec![choose, back],
             Page::Details => self.run_control(frame.app).into_iter().chain([back]).collect(),
         }

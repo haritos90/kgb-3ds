@@ -3,12 +3,16 @@
 use server::config::Check;
 use server::state::Checks;
 use server::store::Standing;
+use server::store::homebrew::App as Listed;
+use server::store::note::Origin;
+use server::store::words::named;
 use ui::Label;
-use ui::model::{Bottom, Command, Key, List, Menu, MenuRow, Opens, Pager, StoreSection, Tone};
+use ui::model::{Bottom, Command, Key, List, Menu, MenuRow, Opens, Pager, Place, StoreSection, Tone};
 use ui::screens::MENU_WINDOW;
 
 use super::homebrew::{Running, wanted};
 use super::orders::Wanted;
+use super::reading::Line;
 use super::sheet::{Every, Kind, Remove, Run};
 use super::{Page, State};
 use crate::app::App;
@@ -29,6 +33,20 @@ pub enum Act {
     Search,
     ClearSearch,
     CheckNow,
+}
+
+/// Options while it is open.
+#[derive(Default)]
+pub struct Options {
+    /// The rows it opened with; whether each may act now.
+    acts: Vec<(Act, bool)>,
+    /// What it opened on, wherever the list moves that.
+    target: Option<Target>,
+}
+
+enum Target {
+    App(String),
+    Game(u64),
 }
 
 const LIST_ACTS: [Act; 3] = [Act::Search, Act::ClearSearch, Act::CheckNow];
@@ -62,8 +80,32 @@ pub(super) fn menu(title: Label, note: Label, rows: List<MenuRow>, shift: i32) -
 }
 
 impl State {
+    /// The row under the cursor, as Options remembers it.
+    fn target(&self) -> Option<Target> {
+        let at = self.chosen().cursor.cursor();
+        match self.section {
+            StoreSection::Homebrew => self.homebrew.app(at).map(|app| Target::App(app.release.name.clone())),
+            StoreSection::Games => self.games.line(at).map(|line| Target::Game(line.row.id())),
+        }
+    }
+
+    /// Options' own app, else the one under the cursor.
+    fn acted(&self) -> Option<Listed<'_>> {
+        match (&self.page, &self.options.target) {
+            (Page::Options, Some(Target::App(name))) => self.homebrew.find(name),
+            (Page::Options, _) => None,
+            _ => self.homebrew.app(self.homebrew.chosen.cursor.cursor()),
+        }
+    }
+
+    /// The game Options opened on, while it is listed.
+    fn acted_game(&self) -> Option<&Line> {
+        let Some(Target::Game(id)) = self.options.target else { return None };
+        self.games.line(self.games.place(id)?)
+    }
+
     fn later(&self) -> Option<Later> {
-        let line = self.games.line(self.games.chosen.cursor.cursor())?;
+        let line = self.acted_game()?;
         Some(match &line.row {
             row if row.is_listed() => Later::Remove,
             row if row.is_installed() => Later::Installed,
@@ -72,10 +114,24 @@ impl State {
         })
     }
 
-    /// What Options offers on the row under the cursor.
-    pub(super) fn acts(&self, app: &App) -> Vec<Act> {
+    /// Opens Options on the row under the cursor.
+    pub(super) fn open_options(&mut self, app: &App) {
+        self.options.target = self.target();
+        (self.page, self.place) = (Page::Options, Place::default());
+        self.options.acts = self.offers(app).into_iter().map(|act| (act, self.can(app, act))).collect();
+    }
+
+    /// Notes, once a frame, which rows may act now.
+    pub(super) fn follow_options(&mut self, app: &App) {
+        if self.page == Page::Options {
+            self.options.acts = self.options.acts.iter().map(|(act, _)| (*act, self.can(app, *act))).collect();
+        }
+    }
+
+    /// What Options offers on its row.
+    fn offers(&self, app: &App) -> Vec<Act> {
         let own = match self.section {
-            StoreSection::Games => vec![(Act::Later, self.has_item())],
+            StoreSection::Games => vec![(Act::Later, self.options.target.is_some())],
             StoreSection::Homebrew => {
                 let wanted = self.selected(app).filter(|wanted| !wanted.is_running);
                 let is_placed = wanted.as_ref().is_some_and(|wanted| self.work.is_placed(&wanted.app));
@@ -87,8 +143,7 @@ impl State {
     }
 
     fn selected(&self, app: &App) -> Option<Wanted> {
-        let listed = self.homebrew.app(self.homebrew.chosen.cursor.cursor());
-        listed.map(|listed| wanted(listed, Running::of(app)))
+        self.acted().map(|listed| wanted(listed, Running::of(app)))
     }
 
     /// The selected app, unless it runs or is worked on.
@@ -109,6 +164,13 @@ impl State {
         updates.filter(|wanted| !is_under_way(&wanted.origin, &wanted.app)).collect()
     }
 
+    /// Whether an update may run that no run brings already.
+    fn has_free_update(&self, app: &App) -> bool {
+        let (is_under_way, running) = (self.work.under_way(app), Running::of(app));
+        let is_free = |listed: &Listed| !is_under_way(&Origin::Table, &named(&listed.release.name));
+        self.homebrew.updates().any(|listed| !running.is(listed.release) && is_free(&listed))
+    }
+
     fn open_sheet(&mut self, kind: Kind) -> Effect {
         Effect::Ask(Ask::Store(self.work.sheet(kind)))
     }
@@ -121,9 +183,8 @@ impl State {
 
     /// Install, Update or Install again, as the app stands.
     fn run_label(&self) -> Label {
-        let app = self.homebrew.app(self.homebrew.chosen.cursor.cursor());
-        match app.map(|app| app.standing) {
-            Some(Standing::Installed) => Label::StoreInstallAgain,
+        match self.acted().map(|app| app.standing) {
+            Some(Standing::Installed | Standing::Ahead) => Label::StoreInstallAgain,
             Some(Standing::Update) => Label::StoreUpdate,
             Some(Standing::Absent | Standing::New) | None => Label::StoreInstall,
         }
@@ -158,7 +219,7 @@ impl State {
         match act {
             Act::Run => self.runnable(app).is_some(),
             Act::Remove => self.free_app(app).is_some(),
-            Act::UpdateAll => self.free_updates(app).iter().any(|wanted| !wanted.is_running),
+            Act::UpdateAll => self.has_free_update(app),
             Act::Later => matches!(self.later(), Some(Later::Add | Later::Remove)),
             Act::Search => true,
             Act::ClearSearch => self.chosen().search.is_active(),
@@ -166,13 +227,9 @@ impl State {
         }
     }
 
-    fn act(&self) -> Act {
-        self.acts.get(self.place.cursor()).copied().unwrap_or(Act::CheckNow)
-    }
-
-    /// Whether the row under the cursor may act.
-    pub(super) fn can_choose(&self, app: &App) -> bool {
-        self.can(app, self.act())
+    /// The act under the cursor, if it may act now.
+    pub(super) fn ready_act(&self) -> Option<Act> {
+        self.options.acts.get(self.place.cursor()).filter(|(_, can_act)| *can_act).map(|(act, _)| *act)
     }
 
     /// A chooses, B goes back; a tap chooses its row.
@@ -181,17 +238,23 @@ impl State {
             self.page = Page::Panel;
             return Effect::None;
         }
-        let total = self.acts.len();
+        let total = self.options.acts.len();
         self.place.step(keys.up_down, total, MENU_WINDOW);
         if let Some(row) = keys.row {
             self.place.tap(row, total, MENU_WINDOW);
         }
         let is_chosen = keys.row.is_some() || keys.is_pressed(Key::A);
-        if !is_chosen || !self.can_choose(app) {
-            return Effect::None;
+        let Some(act) = self.ready_act().filter(|_| is_chosen) else { return Effect::None };
+        let effect = self.act_on(app, act);
+        // A closed keyboard comes back to Options.
+        if act != Act::Search {
+            self.page = Page::Panel;
         }
-        self.page = Page::Panel;
-        match self.act() {
+        effect
+    }
+
+    fn act_on(&mut self, app: &App, act: Act) -> Effect {
+        match act {
             Act::Run => return self.run_sheet(app),
             Act::Remove => {
                 let wanted = self.free_app(app);
@@ -202,15 +265,11 @@ impl State {
                 return self.open_sheet(Kind::Every(Every::new(updates)));
             }
             Act::Later => {
-                if let Some(line) = self.games.line(self.games.chosen.cursor.cursor()) {
+                if let Some(line) = self.acted_game() {
                     self.games.mark(app, line.row.id(), !line.row.is_listed());
                 }
             }
-            Act::Search => {
-                // A closed keyboard comes back to Options.
-                self.page = Page::Options;
-                return self.ask_search();
-            }
+            Act::Search => return self.ask_search(),
             Act::ClearSearch => {
                 self.chosen_mut().search.clear();
             }
@@ -234,34 +293,39 @@ impl State {
             Some(Later::Remove) => row(Label::StoreRemoveLater, None),
             Some(Later::Installed) => row(Label::StoreAddLater, Some(Label::StoreStandingInstalled)),
             Some(Later::Full) => row(Label::StoreAddLater, Some(Label::ValueFull)),
-            Some(Later::Add) | None => row(Label::StoreAddLater, None),
+            Some(Later::Add) => row(Label::StoreAddLater, None),
+            // The list no longer has it.
+            None => row(Label::StoreAddLater, Some(Label::ValueNotOffered)),
         }
     }
 
     pub(super) fn options_bottom(&self, app: &App) -> Bottom {
-        let acts = &self.acts;
+        let acts = &self.options.acts;
         let search = self.chosen().search.text();
         let searched = if search.is_empty() { String::new() } else { format!("“{search}”") };
-        let plain = |act: Act, name: Label, value: &str, tone: Tone| {
-            menu_row(language::string(name), value.to_string(), tone, Opens::Page, self.can(app, act))
-        };
-        let run = |act: Act, name: Label| {
-            let is_offered = act != Act::Run || self.runnable(app).is_some() || self.free_app(app).is_none();
-            let why = match (self.can(app, act), is_offered) {
-                (true, _) => String::new(),
-                (false, true) => language::string(Label::JobQueued),
-                (false, false) => language::string(Label::ValueNotOffered),
+        let row = |at: usize| {
+            let (act, can_act) = acts[at];
+            let plain = |name: Label, value: &str, tone: Tone| {
+                menu_row(language::string(name), value.to_string(), tone, Opens::Page, can_act)
             };
-            plain(act, name, &why, Tone::Muted)
-        };
-        let row = |at: usize| match acts[at] {
-            Act::Run => run(Act::Run, self.run_label()),
-            Act::Remove => run(Act::Remove, Label::StoreRemove),
-            Act::UpdateAll => run(Act::UpdateAll, Label::StoreUpdateAll),
-            Act::Later => self.later_row(),
-            Act::Search => plain(Act::Search, Label::StoreSearch, &searched, Tone::Muted),
-            Act::ClearSearch => plain(Act::ClearSearch, Label::StoreClearSearch, "", Tone::Plain),
-            Act::CheckNow => plain(Act::CheckNow, Label::StoreCheckNow, "", Tone::Plain),
+            let run = |name: Label| {
+                let is_offered = act != Act::Run || self.free_app(app).is_none_or(|wanted| !wanted.file.is_empty());
+                let why = match (can_act, is_offered) {
+                    (true, _) => String::new(),
+                    (false, true) => language::string(Label::JobQueued),
+                    (false, false) => language::string(Label::ValueNotOffered),
+                };
+                plain(name, &why, Tone::Muted)
+            };
+            match act {
+                Act::Run => run(self.run_label()),
+                Act::Remove => run(Label::StoreRemove),
+                Act::UpdateAll => run(Label::StoreUpdateAll),
+                Act::Later => self.later_row(),
+                Act::Search => plain(Label::StoreSearch, &searched, Tone::Muted),
+                Act::ClearSearch => plain(Label::StoreClearSearch, "", Tone::Plain),
+                Act::CheckNow => plain(Label::StoreCheckNow, "", Tone::Plain),
+            }
         };
         let rows = self.place.list(acts.len(), MENU_WINDOW, row);
         menu(Label::HeadStore, Label::HeadOptions, rows, self.place.shift(acts.len(), MENU_WINDOW))

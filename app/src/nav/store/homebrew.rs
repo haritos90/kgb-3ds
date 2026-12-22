@@ -136,6 +136,11 @@ impl Homebrew {
         apps.into_iter().flat_map(|apps| (0..apps.len() as u16).filter_map(|at| apps.app(at)))
     }
 
+    /// The app called `name`, whatever the view keeps.
+    pub fn find(&self, name: &str) -> Option<App<'_>> {
+        self.every().find(|app| app.release.name == name)
+    }
+
     /// Every app with a newer version, whatever the view keeps.
     pub fn updates(&self) -> impl Iterator<Item = App<'_>> {
         self.every().filter(|app| app.standing == Standing::Update)

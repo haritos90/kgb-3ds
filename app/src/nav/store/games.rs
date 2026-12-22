@@ -216,7 +216,7 @@ impl Games {
     }
 
     /// Where the window holds game `id`.
-    fn place(&self, id: u64) -> Option<usize> {
+    pub fn place(&self, id: u64) -> Option<usize> {
         let Shown { answer, .. } = self.shown.as_ref()?;
         answer.window.iter().position(|line| line.row.id() == id).map(|at| answer.first + at)
     }

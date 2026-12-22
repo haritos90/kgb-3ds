@@ -303,3 +303,24 @@ fn titles_still_mark_the_tables_apps() {
     bench.tap(Touch::Tab(Tab::Store));
     assert_eq!(list(&mut bench).counts, [7, 3, 1, 1], "the Store reads what Titles read");
 }
+
+#[test]
+fn options_act_on_the_app_they_opened_on() {
+    let mut bench = stocked("store-options-app");
+    relist(&bench, &[app(ANVIL, "2.3.0"), app(EMBER, "4.0.0")]);
+    bench.nav.titles.reload();
+    settle(&mut bench);
+    show(&mut bench, StoreFilter::Updates);
+    assert_eq!(names(&mut bench).len(), 2);
+    bench.press(Key::X);
+    assert_eq!(at_cursor(&mut bench), "Update");
+    // Anvil is updated: the list moves on to Ember.
+    relist(&bench, &[app(ANVIL, "2.4.1"), app(EMBER, "4.0.0")]);
+    bench.nav.titles.reload();
+    settle(&mut bench);
+    assert_eq!(names(&mut bench).len(), 1);
+    assert_eq!(at_cursor(&mut bench), "Install again");
+    bench.press(Key::A);
+    let sheet = bench.screens().1.prompt.expect("a sheet");
+    assert_eq!((sheet.title.as_str(), sheet.name.as_str()), ("Install again?", "Anvil Backup 2.4.1"));
+}
