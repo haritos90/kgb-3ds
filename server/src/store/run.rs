@@ -122,12 +122,8 @@ impl Errand for Run {
         if ended.is_ok() {
             let Order { origin, app, script, version, released, .. } = order;
             let (fs, state) = (turn.fs(), turn.state());
-            let noted = if placed.is_empty() {
-                notes.prune(fs, state, &origin, &app)
-            } else {
-                let when = time::now();
-                notes.add(fs, state, Installed { origin, app, script, version, released, when, placed })
-            };
+            let when = time::now();
+            let noted = notes.add(fs, state, Installed { origin, app, script, version, released, when, placed });
             turn.state().log_err(noted, |cause| Note::create_failed(STORE_FILE, cause));
         }
         follow.end(ended.clone());

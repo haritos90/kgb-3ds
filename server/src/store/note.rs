@@ -1,6 +1,7 @@
 //! What each script placed, for updates and removals.
 
-use std::collections::BTreeMap;
+mod placed;
+
 use std::io;
 use std::sync::Mutex;
 
@@ -12,6 +13,7 @@ use crate::paths;
 use crate::platform::Fs;
 use crate::state::{Note, State};
 use crate::storage::STORE_FILE;
+pub use placed::{File, Moved, Placed};
 
 /// The most the file holds.
 const MOST_NOTE_BYTES: usize = 1024 * 1024;
@@ -24,6 +26,7 @@ const REPLACED: &str = "*";
 const FOLDER: &str = "/";
 const TITLE: &str = "=";
 const UNLISTED: &str = "#";
+const MOVED: &str = ">";
 /// Starts an added store's identity; the signed table has none.
 const ADDED: char = '@';
 
@@ -63,129 +66,6 @@ pub(super) fn folded(path: &str) -> String {
     paths::folded(path).collect()
 }
 
-/// A file a script placed.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct File {
-    pub path: String,
-    /// A file the app never placed was there.
-    pub is_replaced: bool,
-}
-
-/// What a script placed; outer folders come before inner ones.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Placed {
-    /// By path, as the card compares it.
-    files: BTreeMap<String, File>,
-    folders: BTreeMap<String, String>,
-    titles: Vec<u64>,
-    /// Files it placed beside these, too many to list.
-    unlisted: usize,
-}
-
-impl Placed {
-    pub fn files(&self) -> impl Iterator<Item = &File> {
-        self.files.values()
-    }
-
-    /// Folders it made.
-    pub fn folders(&self) -> impl DoubleEndedIterator<Item = &str> {
-        self.folders.values().map(String::as_str)
-    }
-
-    /// Titles its packages installed.
-    pub fn titles(&self) -> &[u64] {
-        &self.titles
-    }
-
-    /// Files it placed beside `files`, too many to list.
-    pub fn unlisted(&self) -> usize {
-        self.unlisted
-    }
-
-    /// Whether it holds no file and no title.
-    pub fn is_empty(&self) -> bool {
-        self.files.is_empty() && self.titles.is_empty() && (self.unlisted == 0 || self.folders.is_empty())
-    }
-
-    /// Whether `path` is one of its files, listed or not.
-    pub fn holds(&self, path: &str) -> bool {
-        self.files.contains_key(&folded(path))
-            || (self.unlisted > 0 && self.folders().any(|folder| paths::is_inside(folder, path)))
-    }
-
-    /// Counts its files instead of listing them.
-    fn unlist(&mut self) {
-        self.unlisted += std::mem::take(&mut self.files).len();
-    }
-
-    /// Whether it made `path` where no other file was.
-    pub fn is_new(&self, path: &str) -> bool {
-        self.files.get(&folded(path)).is_some_and(|file| !file.is_replaced)
-    }
-
-    /// Notes a file; one placed before keeps what it said.
-    pub fn add_file(&mut self, path: &str, is_replacing: bool) {
-        let key = folded(path);
-        let is_new = self.files.get(&key).map_or(!is_replacing, |file| !file.is_replaced);
-        self.files.insert(key, File { path: path.into(), is_replaced: !is_new });
-    }
-
-    pub fn add_folder(&mut self, path: &str) {
-        self.folders.entry(folded(path)).or_insert_with(|| path.into());
-    }
-
-    pub fn add_title(&mut self, title: u64) {
-        if !self.titles.contains(&title) {
-            self.titles.push(title);
-        }
-    }
-
-    /// Drops `path` and all inside.
-    pub fn forget(&mut self, path: &str) {
-        let key = folded(path);
-        let is_kept =
-            |kept: &String| kept.strip_prefix(&key).is_none_or(|rest| !(rest.is_empty() || rest.starts_with('/')));
-        self.files.retain(|kept, _| is_kept(kept));
-        self.folders.retain(|kept, _| is_kept(kept));
-    }
-
-    /// Follows a rename; a landed file counts as placed.
-    pub fn moved(&mut self, from: &str, to: &str, is_replacing: bool, is_folder: bool) {
-        if !is_folder {
-            self.forget(from);
-            return self.add_file(to, is_replacing);
-        }
-        let remap = |path: String| paths::remap_prefix(&path, from, to).unwrap_or(path);
-        let files = std::mem::take(&mut self.files).into_values().map(|file| File { path: remap(file.path), ..file });
-        self.files = files.map(|file| (folded(&file.path), file)).collect();
-        let folders = std::mem::take(&mut self.folders).into_values().map(remap);
-        self.folders = folders.map(|folder| (folded(&folder), folder)).collect();
-    }
-
-    /// Takes over from `older` what is still on the card.
-    fn take_over(&mut self, older: Placed, is_there: &dyn Fn(&str) -> bool) {
-        for (key, file) in older.files {
-            if !self.files.contains_key(&key) && is_there(&file.path) {
-                self.files.insert(key, file);
-            }
-        }
-        for (key, folder) in older.folders {
-            if is_there(&folder) {
-                self.folders.entry(key).or_insert(folder);
-            }
-        }
-        older.titles.into_iter().for_each(|title| self.add_title(title));
-        // Files it could not list may be there still.
-        self.unlisted = self.unlisted.max(older.unlisted.saturating_sub(self.files.len()));
-    }
-
-    /// Drops what `other` placed too.
-    fn give_up(&mut self, other: &Placed) {
-        self.files.retain(|_, file| !other.holds(&file.path));
-        self.titles.retain(|title| !other.titles.contains(title));
-    }
-}
-
 /// One script's last run that ended well.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Installed {
@@ -222,6 +102,8 @@ impl Installed {
         lines.extend(self.placed.folders().map(|folder| format!("{FOLDER}\t{}\n", escaped(folder))));
         lines.extend(self.placed.titles.iter().map(|title| format!("{TITLE}\t{title:016X}\n")));
         lines.extend((self.placed.unlisted > 0).then(|| format!("{UNLISTED}\t{}\n", self.placed.unlisted)));
+        let moved = |moved: &Moved| format!("{MOVED}\t{}\t{}\n", escaped(&moved.from), escaped(&moved.to));
+        lines.extend(self.placed.moves.iter().map(moved));
         lines.concat()
     }
 
@@ -260,6 +142,9 @@ fn parse(text: &str) -> Vec<Installed> {
             FOLDER => placed.add_folder(cell),
             TITLE => u64::from_str_radix(cell, 16).iter().for_each(|title| placed.add_title(*title)),
             UNLISTED => placed.unlisted = cell.parse().unwrap_or(0),
+            MOVED => {
+                placed.moves.extend(cells.get(1).map(|to| Moved { from: cell.clone(), to: to.clone() }));
+            }
             _ => {}
         }
     }
@@ -335,46 +220,46 @@ impl Notes {
     }
 
     /// Notes a run that ended well, beside every other.
-    pub fn add(&self, fs: &dyn Fs, state: &State, run: Installed) -> io::Result<()> {
+    pub fn add(&self, fs: &dyn Fs, state: &State, mut run: Installed) -> io::Result<()> {
         let _held = self.0.locked();
-        let mut runs = merged(Self::load(fs, state)?, run, &|path| fs.stat(path).is_ok());
+        let before = Self::load(fs, state)?;
+        let own = before.iter().filter(|old| old.is_of(&run.origin, &run.app));
+        own.for_each(|old| run.placed.follow(&old.placed));
+        if run.placed.is_empty() {
+            return change(fs, &before, &run.origin, &run.app, |_, _| {});
+        }
+        let mut runs = merged(before, run, &|path| fs.stat(path).is_ok());
         if text(&runs).is_none() {
             runs[0].placed.unlist();
         }
         write(fs, &runs)
     }
 
-    /// Drops from an app's runs what is gone.
-    pub fn prune(&self, fs: &dyn Fs, state: &State, origin: &Origin, app: &str) -> io::Result<()> {
-        self.change(fs, state, origin, app, |_, _| {})
-    }
-
-    /// Like `prune`, after a removal: what others hold is theirs.
+    /// Drops what a removal took; what others hold is theirs.
     pub fn removed(&self, fs: &dyn Fs, state: &State, origin: &Origin, app: &str) -> io::Result<()> {
-        self.change(fs, state, origin, app, |placed, others| others.iter().for_each(|other| placed.give_up(other)))
-    }
-
-    fn change(
-        &self,
-        fs: &dyn Fs,
-        state: &State,
-        origin: &Origin,
-        app: &str,
-        change: impl Fn(&mut Placed, &[Placed]),
-    ) -> io::Result<()> {
         let _held = self.0.locked();
-        let before = Self::load(fs, state)?;
-        let others: Vec<Placed> =
-            before.iter().filter(|run| !run.is_of(origin, app)).map(|run| run.placed.clone()).collect();
-        let mut runs = before.clone();
-        for run in runs.iter_mut().filter(|run| run.is_of(origin, app)) {
-            run.placed.files.retain(|_, file| fs.stat(&file.path).is_ok());
-            run.placed.folders.retain(|_, folder| fs.stat(folder).is_ok());
-            change(&mut run.placed, &others);
-        }
-        runs.retain(|run| !run.is_of(origin, app) || !run.placed.is_empty());
-        if runs == before { Ok(()) } else { write(fs, &runs) }
+        let give_up = |placed: &mut Placed, others: &[Placed]| others.iter().for_each(|other| placed.give_up(other));
+        change(fs, &Self::load(fs, state)?, origin, app, give_up)
     }
+}
+
+/// Prunes the runs of an app, then `change`s them.
+fn change(
+    fs: &dyn Fs,
+    before: &[Installed],
+    origin: &Origin,
+    app: &str,
+    change: impl Fn(&mut Placed, &[Placed]),
+) -> io::Result<()> {
+    let others: Vec<Placed> =
+        before.iter().filter(|run| !run.is_of(origin, app)).map(|run| run.placed.clone()).collect();
+    let mut runs = before.to_vec();
+    for run in runs.iter_mut().filter(|run| run.is_of(origin, app)) {
+        run.placed.prune(&|path| fs.stat(path).is_ok());
+        change(&mut run.placed, &others);
+    }
+    runs.retain(|run| !run.is_of(origin, app) || !run.placed.is_empty());
+    if runs == before { Ok(()) } else { write(fs, &runs) }
 }
 
 #[cfg(all(test, not(target_os = "horizon")))]

@@ -15,7 +15,9 @@ fn runs_read_back_as_written() {
     one.placed.add_title(0x0004_0000_0009_9900);
     one.placed.unlisted = 3;
     let two = Installed { origin: Origin::Added("a@\tb".into()), ..run("Two", "b", &[]) };
-    let runs = vec![one, two, Installed { origin: Origin::Added(String::new()), ..run("Three", "c", &[]) }];
+    let mut three = Installed { origin: Origin::Added(String::new()), ..run("Three", "c", &[]) };
+    three.placed.moved("/from\\there", "/to", false, false);
+    let runs = vec![one, two, three];
     let text: String = runs.iter().map(Installed::text).collect();
     assert_eq!(parse(&text), runs);
     assert!(text.contains("=\t0004000000099900\n") && text.contains("*\t/old\n"), "{text}");
@@ -59,6 +61,24 @@ fn renames_and_deletes_are_followed() {
 }
 
 #[test]
+fn what_was_moved_is_followed_to_where_it_stands() {
+    let mut placed = Placed::default();
+    placed.add_file("/own", false);
+    let told =
+        |placed: &Placed| placed.moves().iter().map(|one| format!("{} {}", one.from, one.to)).collect::<Vec<_>>();
+    placed.moved("/roms/a", "/x/a", false, false);
+    placed.moved("/save", "/x/save", true, false);
+    placed.moved("/x", "/y", false, true);
+    assert_eq!(told(&placed), ["/roms/a /y/a", "/save /y/save", "/x /y"]);
+    // Put back, covered and deleted: nothing to tell.
+    placed.moved("/Y/a", "/roms/A", false, false);
+    placed.add_file("/y/save", true);
+    assert_eq!(told(&placed), ["/x /y"]);
+    placed.forget("/y");
+    assert_eq!((told(&placed).len(), placed.files().count()), (0, 1));
+}
+
+#[test]
 fn an_update_remembers_files_that_were_not_listed() {
     let mut older = run("One", "a", &[]);
     (older.placed.unlisted, older.placed.folders) = (5, [("/d".into(), "/D".into())].into());
@@ -77,8 +97,7 @@ fn no_run_leaves_when_the_note_is_full() {
     let fs = crate::host::HostFs::new(&root).unwrap();
     let (notes, state) = (Notes::default(), State::new(crate::config::Settings::default()));
     let long = |app: &str| run(app, &"a".repeat(MOST_NOTE_BYTES / 5 * 2), &["/a"]);
-    let two = ["One", "Two"].map(|app| Installed { placed: Placed::default(), ..long(app) });
-    for run in two {
+    for run in ["One", "Two"].map(long) {
         notes.add(&fs, &state, Installed { origin: Origin::Added(run.app.clone()), ..run }).unwrap();
     }
     let apps = || notes.read(&fs, &state).unwrap().into_iter().map(|run| run.app).collect::<Vec<String>>();

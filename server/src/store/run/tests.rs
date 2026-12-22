@@ -11,10 +11,13 @@ use crate::install::test_cia;
 use crate::platform::Space;
 use crate::state::Counter;
 use crate::store::follow::Phase;
+use crate::store::note::Moved;
+use crate::store::removal::Removal;
 
 mod guarded;
 mod hostile;
 mod losses;
+mod moves;
 mod questions;
 mod releases;
 mod unsigned;
@@ -27,6 +30,21 @@ const DELETE_ARCHIVE: (&str, &[&str]) = ("deleteFile", &["file", "/a.zip"]);
 /// A step that extracts what `input` finds to `output`.
 fn extract<'a>(fields: &'a [&'a str; 6]) -> (&'a str, &'a [&'a str]) {
     ("extractFile", fields)
+}
+
+/// What removing Sample would take.
+fn removal(rig: &Rig) -> Removal {
+    let noted = rig.store.installed().unwrap();
+    Removal::noted(rig.fs.as_ref(), rig.system.as_ref(), &noted, &Origin::Table, "Sample").unwrap()
+}
+
+/// Its files, and whether each replaced a foreign one.
+fn leaving(removal: &Removal) -> Vec<(&str, bool)> {
+    removal.files.iter().map(|file| (file.path.as_str(), file.is_replaced)).collect()
+}
+
+fn moved(from: &str, to: &str) -> Moved {
+    Moved { from: from.into(), to: to.into() }
 }
 
 /// The newest note's files and folders, marked.

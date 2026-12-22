@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use super::note::{File, Installed, Origin, Placed};
+use super::note::{File, Installed, Moved, Origin, Placed};
 use super::place;
 use crate::card::{self, metadata};
 use crate::failure::Result;
@@ -36,6 +36,8 @@ pub struct Removal {
     pub left: Vec<String>,
     /// Files its scripts placed that no note lists.
     pub unlisted: usize,
+    /// What its scripts moved but never placed; it stays.
+    pub moved: Vec<Moved>,
 }
 
 /// What no removal of `origin`'s app `app` may take.
@@ -88,6 +90,7 @@ impl Removal {
         let mut placed = Placed::default();
         let mut removal = Removal { origin: origin.clone(), app: app.into(), ..Removal::default() };
         for run in runs.iter().filter(|run| run.is_of(origin, app)) {
+            removal.moved.extend(run.placed.moves().iter().cloned());
             removal.unlisted += run.placed.unlisted();
             run.placed.files().for_each(|file| placed.add_file(&file.path, file.is_replaced));
             run.placed.folders().for_each(|folder| placed.add_folder(folder));
@@ -99,6 +102,12 @@ impl Removal {
         for file in placed.files().filter(|file| place::file(&file.path).is_ok_and(|path| path == file.path)) {
             removal.add(fs, file.clone(), &held)?;
         }
+        // Two runs may tell of one file.
+        let is_sound = |path: &str| place::file(path).is_ok_and(|sound| sound == path);
+        let stands = |moved: &Moved| moved.stands(&|path| fs.stat(path).is_ok());
+        removal
+            .moved
+            .retain(|moved| is_sound(&moved.from) && is_sound(&moved.to) && !placed.holds(&moved.to) && stands(moved));
         let folders = placed.folders().filter(|folder| place::folder(folder).is_ok_and(|path| path == *folder));
         removal.folders = folders.map(Into::into).collect();
         Ok(removal)
