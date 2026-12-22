@@ -5,7 +5,7 @@ mod tests;
 
 use std::io;
 
-use lang::search::{Terms, plain};
+use lang::search::{Terms, name_key, plain};
 
 use super::games::{KINDS, View};
 use super::shelf::Shelf;
@@ -60,7 +60,7 @@ fn order(marked: &mut [Marked], sort: Sort) {
     };
     marked.sort_by_cached_key(|row| {
         let value = value(row);
-        (value.is_none(), value, row.name().is_empty(), folded(row.name()))
+        (value.is_none(), value, row.name().is_empty(), name_key(row.name()))
     });
     if sort.is_descending {
         let split = marked.partition_point(|row| value(row).is_some());

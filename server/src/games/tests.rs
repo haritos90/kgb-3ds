@@ -250,6 +250,28 @@ fn each_sort_runs_both_ways_with_rows_lacking_values_last() {
 }
 
 #[test]
+fn names_go_by_their_first_letter_or_digit() {
+    let (fs, _, catalogue) = indexed("marked", fixture::marked_table().as_bytes());
+    let marks = Console::default().marks(&fs, &catalogue);
+    let sorted = |key, is_descending| {
+        let matches =
+            catalogue.query(&fs, &Query { sort: Sort { key, is_descending }, ..Query::default() }, &marks).unwrap();
+        matches.window(&fs, &marks, 0, matches.len()).unwrap()
+    };
+    let names = |shown: &[Shown]| shown.iter().map(|shown| shown.game.name.clone()).collect::<Vec<_>>();
+    // No row has a publisher or day: names decide.
+    for key in SortKey::ALL {
+        let rising = sorted(key, false);
+        assert_eq!(names(&rising), fixture::MARKED, "{key:?}");
+        let twins: Vec<u64> =
+            rising.iter().filter(|shown| shown.game.name == "Zorbel").map(|shown| shown.game.id).collect();
+        assert_eq!(twins, [2, 3].map(fixture::marked_id), "alike in name, by row");
+    }
+    let falling: Vec<&str> = fixture::MARKED.into_iter().rev().collect();
+    assert_eq!(names(&sorted(SortKey::Name, true)), falling);
+}
+
+#[test]
 fn search_ignores_case_accents_and_widths_in_every_script() {
     let (fs, _, catalogue) = indexed("search", fixture::table().as_bytes());
     let search = |text: &str| searched(&fs, &catalogue, text);

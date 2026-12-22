@@ -117,6 +117,23 @@ fn no_table_is_a_state_and_a_fresh_index_is_found() {
 }
 
 #[test]
+fn an_index_in_an_older_order_is_made_again() {
+    let (fs, root, catalogue) = indexed("older", fixture::table().as_bytes());
+    let path = on_card(&root, GAMES_INDEX_FILE);
+    let made = std::fs::read(&path).unwrap();
+    let mut older = made.clone();
+    older[..4].copy_from_slice(b"KGG2");
+    let sum_at = older.len() - index::SUM_BYTES;
+    let sum = crc32fast::hash(&older[..sum_at]);
+    older[sum_at..].copy_from_slice(&sum.to_le_bytes());
+    std::fs::write(&path, older).unwrap();
+    assert_eq!([find(&fs).unwrap(), glance(&fs).unwrap()], [Found::Unindexed; 2]);
+    assert!(!catalogue.is_fresh(&fs).unwrap());
+    build(&fs).unwrap();
+    assert_eq!((find(&fs).unwrap(), std::fs::read(path).unwrap()), (Found::Ready(catalogue), made));
+}
+
+#[test]
 fn a_changed_table_stales_the_index_and_its_readers() {
     let (fs, root, catalogue) = indexed("changed", fixture::table().as_bytes());
     let marks = Console::some().marks(&fs, &catalogue);

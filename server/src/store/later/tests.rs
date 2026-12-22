@@ -8,7 +8,7 @@ use crate::games::play_later::{ENTRIES_MAX, NAME_MAX_BYTES};
 use crate::games::tests::{card, fixture, indexed, on_card, place};
 use crate::host::HostFs;
 use crate::state::State;
-use crate::storage::{GAMES_INDEX_FILE, PLAY_LATER_FILE};
+use crate::storage::{GAMES_FILE, GAMES_INDEX_FILE, PLAY_LATER_FILE};
 use crate::store::games::{Row, Rows, browse, browse_kept};
 use crate::store::{Counts, Filter};
 use crate::title_id;
@@ -101,6 +101,27 @@ fn orders_match_the_other_filters() {
             let games: Vec<Row> = shown(&fs, &every).into_iter().filter(Row::is_listed).collect();
             assert_eq!(ids(&shown(&fs, &View { sort, ..view() })), ids(&games), "{sort:?}");
         }
+    }
+}
+
+#[test]
+fn names_go_by_their_first_letter_or_digit() {
+    let (fs, root, _) = indexed("later-marked", fixture::marked_table().as_bytes());
+    for (at, name) in fixture::MARKED.iter().rev().enumerate() {
+        play_later::add(&fs, fixture::marked_id(at), name, at as u64, &TitleIds::default()).unwrap();
+    }
+    let sorted = |is_descending| -> Vec<String> {
+        let sort = Sort { key: SortKey::Name, is_descending };
+        shown(&fs, &View { sort, ..view() }).iter().map(|row| row.name().to_string()).collect()
+    };
+    let falling: Vec<&str> = fixture::MARKED.into_iter().rev().collect();
+    for has_table in [true, false] {
+        assert_eq!(
+            (sorted(false), sorted(true)),
+            (fixture::MARKED.map(String::from).to_vec(), falling.iter().map(|name| (*name).to_string()).collect()),
+            "{has_table}"
+        );
+        std::fs::remove_file(on_card(&root, GAMES_FILE)).ok();
     }
 }
 

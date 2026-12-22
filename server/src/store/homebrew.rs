@@ -3,17 +3,15 @@
 #[cfg(test)]
 mod tests;
 
-use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use lang::search::Terms;
+use lang::search::{Terms, name_key};
 
 use super::{Counts, Filter, Section, Sort, SortKey, Standing};
 use crate::homebrew::news::{Mark, News};
 use crate::homebrew::standing::Standing as Age;
 use crate::homebrew::{Release, Releases};
-use crate::paths::compare_names;
 use crate::time;
 use crate::titles::found::Installed;
 
@@ -175,21 +173,20 @@ struct Listed<'a> {
 
 /// Sorts `apps`; those without the value come last, either way.
 fn order(apps: &mut [Listed], sort: Sort) {
-    let by_name = |left: &Listed, right: &Listed| {
-        compare_names(&left.release.name, &right.release.name).then(left.place.cmp(&right.place))
-    };
+    // The later sort keeps this order among equals.
+    apps.sort_by_cached_key(|app| (name_key(&app.release.name), app.place));
     let value = |app: &Listed| match sort.key {
         SortKey::Stars => app.release.stars.map(u64::from),
         SortKey::Newest => time::parse_day(&app.release.released),
         _ => None,
     };
-    let turned = |order: Ordering| if sort.is_descending { order.reverse() } else { order };
-    apps.sort_by(|left, right| match sort.key {
-        SortKey::Stars | SortKey::Newest => {
+    match sort.key {
+        SortKey::Stars | SortKey::Newest => apps.sort_by(|left, right| {
             let (first, second) = (value(left), value(right));
-            let missing = first.is_none().cmp(&second.is_none());
-            missing.then(turned(first.cmp(&second))).then_with(|| by_name(left, right))
-        }
-        _ => turned(by_name(left, right)),
-    });
+            let order = if sort.is_descending { second.cmp(&first) } else { first.cmp(&second) };
+            first.is_none().cmp(&second.is_none()).then(order)
+        }),
+        _ if sort.is_descending => apps.reverse(),
+        _ => {}
+    }
 }

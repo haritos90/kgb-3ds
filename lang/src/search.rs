@@ -73,6 +73,17 @@ pub fn plain(text: &str) -> impl Iterator<Item = char> + Clone + '_ {
     text.chars().flat_map(|character| letters(character).into_iter().flatten())
 }
 
+/// `text` from its first letter or digit; all without one.
+pub fn from_letter(text: &str) -> &str {
+    text.find(char::is_alphanumeric).map_or(text, |at| &text[at..])
+}
+
+/// Orders `name` in lists: folded from its letter, then whole.
+pub fn name_key(name: &str) -> (String, String) {
+    let folded: String = plain(name).collect();
+    (from_letter(&folded).to_string(), folded)
+}
+
 /// `text` as a search keeps it: single-spaced, at most `SEARCH_CHARS`.
 pub fn tidied(text: &str) -> String {
     let spaced = text.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -170,6 +181,25 @@ mod tests {
             growth = growth.max(bytes.div_ceil(character.len_utf8()));
         }
         assert_eq!(growth, FOLD_GROWTH);
+    }
+
+    #[test]
+    fn a_name_is_ordered_from_its_first_letter_or_digit() {
+        for (name, start) in [
+            ("(Trial A) Quarry", "Trial A) Quarry"),
+            ("\"Quarry\" 3D", "Quarry\" 3D"),
+            (".quarry", "quarry"),
+            ("¿Quarry?", "Quarry?"),
+            ("~ 7 Quarries", "7 Quarries"),
+            ("Écrelune", "Écrelune"),
+            ("【ヨル】ミチ", "ヨル】ミチ"),
+            ("!?", "!?"),
+            ("", ""),
+        ] {
+            assert_eq!(from_letter(name), start);
+        }
+        assert_eq!(name_key("¡Écrelune!"), ("ecrelune!".into(), "¡ecrelune!".into()));
+        assert!(name_key("(Quarry") < name_key("Quarry"), "the whole name parts them");
     }
 
     #[test]

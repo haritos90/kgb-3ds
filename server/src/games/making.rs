@@ -2,9 +2,10 @@
 
 use std::cmp::Ordering;
 use std::io;
+use std::str;
 use std::sync::{Mutex, MutexGuard};
 
-use lang::search::{FOLD_GROWTH, plain};
+use lang::search::{FOLD_GROWTH, from_letter, plain};
 use sha2::{Digest, Sha256};
 
 use super::index::{
@@ -110,10 +111,10 @@ impl Gathered {
         self.texts.get(start as usize..end as usize).unwrap_or_default()
     }
 
-    fn name(&self, row: u16) -> &[u8] {
+    fn name(&self, row: u16) -> &str {
         let row = usize::from(row);
         let start = row.checked_sub(1).map_or(0, |before| self.ends[before] + 1);
-        self.text(start, self.names[row])
+        str::from_utf8(self.text(start, self.names[row])).unwrap_or_default()
     }
 
     fn publisher(&self, row: u16) -> &[u8] {
@@ -132,7 +133,10 @@ impl Gathered {
     /// Each order, rows with values first; how many have one.
     fn orders(&self) -> ([Vec<u8>; SortKey::ALL.len()], Keyed) {
         let mut order: Vec<u16> = (0..self.rows() as u16).collect();
-        let by_name = |row: &u16| (self.name(*row).is_empty(), self.name(*row), *row);
+        let by_name = |row: &u16| {
+            let name = self.name(*row);
+            (name.is_empty(), from_letter(name), name, *row)
+        };
         sort_rows(&mut order, &|one, other| by_name(one).cmp(&by_name(other)));
         let name = bytes(&order);
         let mut rank = vec![0u16; order.len()];

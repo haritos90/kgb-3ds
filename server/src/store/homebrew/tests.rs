@@ -1,6 +1,7 @@
 //! Made-up apps in every standing, narrowed and ordered.
 
 use super::*;
+use crate::games::tests::fixture::MARKED;
 use crate::homebrew::news::Entry as Marked;
 use crate::homebrew::tests::app;
 use crate::titles::found::Proof;
@@ -116,6 +117,18 @@ fn orders_turn_and_apps_without_the_value_stay_last() {
         rising.reverse();
         assert_eq!((&sorted(key, false)[..6], sorted(key, false)[6].as_str()), (&rising[..], "Gem Quest"));
     }
+}
+
+#[test]
+fn names_go_by_their_first_letter_or_digit() {
+    let row = |name| (name, "2026-05-01", "", "", Some(5));
+    let mut marked = MARKED;
+    marked.reverse();
+    let apps = Apps::new(&table(&marked.map(row)), &News::default(), Vec::new());
+    let sorted = |key, is_descending| names(&apps, &View { sort: Sort { key, is_descending }, ..View::default() });
+    assert_eq!(sorted(SortKey::Name, false), MARKED);
+    assert_eq!(sorted(SortKey::Name, true), marked);
+    assert_eq!(sorted(SortKey::Stars, true), MARKED, "alike in stars");
 }
 
 #[test]

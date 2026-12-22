@@ -30,6 +30,38 @@ const GAME_PLATFORMS: [&str; 4] = ["card_download", "download", "card", ""];
 const OLD_PLATFORMS: [&str; 4] = ["nes", "game_boy", "snes", "game_gear"];
 const REGIONS: [u8; 4] = *b"EJPV";
 
+/// Names as lists order them, marks leading some; two alike.
+pub const MARKED: [&str; 16] = [
+    "***",
+    "...7 Skerra",
+    "80 Vespin",
+    "(Doumet A) Fennick",
+    "Doumet Isle",
+    "Ebbrix",
+    "Écrelune",
+    "“Edge” Wendro",
+    "¿Mivvik?",
+    "\"Plodra\" Nights",
+    "(Quintaro",
+    "Quintaro",
+    "Zorbel",
+    "Zorbel",
+    "★★",
+    "【ヨル】ノミチ",
+];
+
+/// Row `n` of `marked_table`.
+pub fn marked_id(n: usize) -> u64 {
+    0x0004_0000_0020_0000 | (n as u64) << 8
+}
+
+/// A table of `MARKED`, the last name first.
+pub fn marked_table() -> String {
+    let row = |(n, name)| format!("{:016X}\tgame\t\t\t\t\t\t\t\t{name}\t\n", marked_id(n));
+    let rows: String = MARKED.iter().rev().enumerate().map(row).collect();
+    format!("{PLAIN_HEADER}\n{rows}")
+}
+
 /// What row `n` is sold as.
 pub fn kind(n: usize) -> &'static str {
     match n % 10 {
