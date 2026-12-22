@@ -3,8 +3,9 @@
 use std::sync::Arc;
 
 use server::paths::name;
-use server::store::follow::{Ask, Follow, Listed, Phase, Question};
+use server::store::follow::{Ask, Follow, Listed, Phase, Question, Replaced, Theirs};
 use server::store::place;
+use server::title_id;
 use ui::Label;
 use ui::model::{FactGroup, Line, Pair, Prompt, Tone};
 use ui::screens;
@@ -55,9 +56,57 @@ fn paths(label: Label, of: &Listed) -> Vec<Pair> {
     listed(label, of.first.iter().cloned().chain(more(of.count, of.first.len())))
 }
 
+fn ends() -> Line {
+    Line::alone(language::text(Label::PromptCancelEnds), Tone::Muted)
+}
+
+/// An added store's package over an installed title.
+fn replacing(of: &Replaced) -> Wording {
+    let name = of.name.clone().unwrap_or_else(|| title_id::hex(of.title).to_string());
+    let [installed, package] = [of.installed, of.package].map(|version| version.to_string());
+    let change = language::fill(Label::JobVersionChange, &[&installed, &package]);
+    let replaces = Line::alone(language::fill(Label::PlanReplaces, &[&name]), Tone::Plain);
+    let versions = Line::alone(change.clone(), if of.is_older() { Tone::Warn } else { Tone::Plain });
+    let holder = of.holder.iter().map(|holder| fact(Label::GroupApp, holder.app.as_str()));
+    let facts = [fact(Label::FactReplaces, name), Pair::new(String::new(), change)].into_iter().chain(holder);
+    Wording {
+        title: Label::PromptStoreAsks,
+        lines: vec![replaces, versions, ends()],
+        no: Label::ButtonCancel,
+        yes: Label::ButtonContinue,
+        is_dangerous: true,
+        facts: group(Label::GroupPlan, facts.collect()),
+    }
+}
+
+/// How many of `count` files undo cannot bring back.
+fn lost(files: usize, count: usize) -> Option<Line> {
+    let label = if files == count { Label::PromptModsForever } else { Label::PromptSomeForever };
+    (files > 0).then(|| Line::alone(language::counted(label, files), Tone::Bad))
+}
+
+/// An added store's script over other stores' files.
+fn changing(theirs: &Theirs) -> Wording {
+    let of = Listed { first: theirs.first.iter().map(|held| held.path.clone()).collect(), count: theirs.count };
+    let whose = theirs.first.iter().map(|held| format!("{} · {}", held.holder.app, held.path));
+    let says = Line::alone(language::text(Label::ValueTakesOthers), Tone::Warn);
+    Wording {
+        title: Label::PromptStoreAsks,
+        lines: [says]
+            .into_iter()
+            .chain(names(&of, Tone::Plain))
+            .chain(lost(theirs.lost, theirs.count))
+            .chain([ends()])
+            .collect(),
+        no: Label::ButtonCancel,
+        yes: Label::ButtonContinue,
+        is_dangerous: true,
+        facts: group(Label::GroupPlan, listed(Label::GroupApp, whose.chain(more(of.count, of.first.len())))),
+    }
+}
+
 /// The words of `ask`; each kind is one arm.
 fn wording(ask: &Ask) -> Wording {
-    let ends = || Line::alone(language::text(Label::PromptCancelEnds), Tone::Muted);
     match ask {
         Ask::Remove(of) => Wording {
             title: Label::PromptDeleteTitle,
@@ -88,15 +137,14 @@ fn wording(ask: &Ask) -> Wording {
         }
         Ask::Lost(of) => Wording {
             title: Label::PromptWithoutUndo,
-            lines: names(of, Tone::Plain)
-                .into_iter()
-                .chain([Line::alone(language::counted(Label::PromptModsForever, of.count), Tone::Bad), ends()])
-                .collect(),
+            lines: names(of, Tone::Plain).into_iter().chain(lost(of.count, of.count)).chain([ends()]).collect(),
             no: Label::ButtonCancel,
             yes: Label::ButtonContinue,
             is_dangerous: true,
             facts: group(Label::GroupGoes, paths(Label::FactLost, of)),
         },
+        Ask::Title(of) => replacing(of),
+        Ask::Theirs(of) => changing(of),
         Ask::Store { text, name } => {
             let paragraphs = || text.lines().filter(|line| !line.trim().is_empty());
             let words = listed(Label::FactNote, paragraphs().map(Into::into));
@@ -154,3 +202,6 @@ impl Asked {
         vec![group(Label::GroupHomebrew, run), wording(&self.question.ask).facts]
     }
 }
+
+#[cfg(test)]
+mod tests;
