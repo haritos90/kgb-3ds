@@ -90,7 +90,7 @@ fn start_up_files_not_named_before_are_asked_about() {
     let rig = rig("guarded");
     rig.serve("/a.zip", &zip(&[("boot.firm", b"1"), ("luma/config.ini", b"2"), ("a.txt", b"3")]));
     let steps = [ARCHIVE, extract(&["file", "/a.zip", "input", "", "output", "/"]), DELETE_ARCHIVE];
-    let asked = Ask::Guarded(vec!["/boot.firm".into(), "/luma/config.ini".into()]);
+    let asked = Ask::Guarded(listed(&["/boot.firm", "/luma/config.ini"]));
     let follow = rig.start(order("Sample", "a", &steps));
     assert_eq!(answer(&follow, false), asked);
     assert_eq!((rig.end(&follow), rig.card().len()), (Err(Fault::cancelled()), 0));

@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use super::consent::{Consent, start_up_in};
 use super::fetch::Web;
-use super::follow::{Ask, Ending, Follow};
+use super::follow::{Ask, Ending, Follow, Listed};
 use super::ground::Ground;
 use super::note::{Installed, Notes, Placed};
 use super::pattern::Pattern;
@@ -189,8 +189,8 @@ impl Work<'_, '_> {
 
     /// Asks about changes no one named; a No ends it.
     fn agree<'p>(&self, into: Option<&str>, paths: impl Iterator<Item = &'p String>) -> Result<()> {
-        let found: Vec<String> = paths.filter(|path| self.consent.is_unnamed(into, path)).cloned().collect();
-        if found.is_empty() || self.ask(Ask::Guarded(found))? { Ok(()) } else { Err(Fault::cancelled()) }
+        let found = Listed::new(paths.filter(|path| self.consent.is_unnamed(into, path)));
+        if found.count == 0 || self.ask(Ask::Guarded(found))? { Ok(()) } else { Err(Fault::cancelled()) }
     }
 
     /// Makes folders, then puts files at their paths.
@@ -318,7 +318,7 @@ impl Work<'_, '_> {
         }
         if !self.consent.is_answered(path) {
             let folders = self.folders_from(at)?;
-            let may_go = self.ask(Ask::Remove(folders.clone()))?;
+            let may_go = self.ask(Ask::Remove(Listed::new(folders.iter())))?;
             self.consent.answered(folders, may_go);
         }
         if !self.consent.take(path) {

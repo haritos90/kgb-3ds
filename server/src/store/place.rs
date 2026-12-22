@@ -2,6 +2,7 @@
 
 use std::io;
 
+use super::words::{is_hidden, named};
 use crate::card::dirs;
 use crate::card::{TITLE_DATA, former};
 use crate::failure::{Failure, Fault};
@@ -35,7 +36,7 @@ const LUMA_CONFIG: &str = "/luma/config.ini";
 
 /// The refusal of `path`, which the detail names.
 fn refused(path: &str) -> Fault {
-    Fault { failure: Failure::ScriptPath, detail: Some(path.into()) }
+    Fault { failure: Failure::ScriptPath, detail: Some(named(path)) }
 }
 
 /// Whether `path` is `folder` or inside it.
@@ -61,10 +62,14 @@ fn expanded(text: &str) -> Option<String> {
         .then(|| format!("{folder}{rest}"))
 }
 
+/// Whether the card takes `name` and nothing in it hides.
+fn is_plain(name: &str) -> bool {
+    paths::is_valid_name(name) && !name.chars().any(is_hidden)
+}
+
 /// Whether the card takes `path` as it is written.
 fn is_clean(path: &str) -> bool {
-    path.len() <= MOST_PATH_BYTES
-        && path.strip_prefix('/').is_some_and(|rest| rest.split('/').all(paths::is_valid_name))
+    path.len() <= MOST_PATH_BYTES && path.strip_prefix('/').is_some_and(|rest| rest.split('/').all(is_plain))
 }
 
 /// Whether `path` lies in a folder no script may reach.
@@ -139,8 +144,8 @@ impl Output {
     pub fn at(&self, rest: &str) -> io::Result<String> {
         let mut path = String::with_capacity(self.0.len() + rest.len() + 1);
         for part in [&self.0, rest].concat().split(['/', '\\']).filter(|part| !part.is_empty()) {
-            if !paths::is_valid_name(part) {
-                return Err(Failure::ArchiveNameRefused.io_with(io::ErrorKind::InvalidData, part.into()));
+            if !is_plain(part) {
+                return Err(Failure::ArchiveNameRefused.io_with(io::ErrorKind::InvalidData, named(part)));
             }
             path.push('/');
             path.push_str(part);

@@ -73,7 +73,7 @@ fn start_up_files_stay_and_are_named() {
     let members: [(&str, &[u8]); 3] = [("boot.3dsx", b"1"), ("a.txt", b"2"), ("b.txt", b"3")];
     rig.serve("/a.zip", &zip(&members));
     let follow = rig.start(order("Sample", "a.zip", &[ARCHIVE, UNPACK, DELETE_ARCHIVE]));
-    assert_eq!(answer(&follow, true), Ask::Guarded(vec!["/boot.3dsx".into()]));
+    assert_eq!(answer(&follow, true), Ask::Guarded(listed(&["/boot.3dsx"])));
     rig.end(&follow).unwrap();
     let removal = removal(&rig);
     assert_eq!((names(&removal.files), removal.left.clone()), (vec!["/a.txt", "/b.txt"], vec!["/boot.3dsx".into()]));

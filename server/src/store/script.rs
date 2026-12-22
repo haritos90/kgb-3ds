@@ -2,6 +2,7 @@
 
 use super::pattern::Pattern;
 use super::place::{self, Output};
+use super::words::{Shape, named};
 use crate::failure::{Failure, Fault};
 use crate::install::link::Address;
 use crate::paths;
@@ -102,22 +103,23 @@ impl<'a> Fields<'a> {
         }
     }
 
-    fn text(&self, name: &str, most: usize) -> Result<String, Fault> {
-        Some(self.need(name)?).filter(|text| text.len() <= most).map(Into::into).ok_or_else(|| self.refused(name))
+    /// The store's words, none of them hidden.
+    fn text(&self, name: &str, shape: Shape, most: usize) -> Result<String, Fault> {
+        shape.read(self.need(name)?, most).filter(|text| !text.is_empty()).ok_or_else(|| self.refused(name))
     }
 
     fn pattern(&self, name: &str) -> Result<Pattern, Fault> {
         let text = self.need(name)?;
-        Pattern::parse(text).ok_or_else(|| Fault { failure: Failure::ScriptPattern, detail: Some(text.into()) })
+        Pattern::parse(text).ok_or_else(|| Fault { failure: Failure::ScriptPattern, detail: Some(named(text)) })
     }
 
     fn refused(&self, name: &str) -> Fault {
-        unsupported(format!("{} {name}", self.kind))
+        unsupported(&format!("{} {name}", self.kind))
     }
 }
 
-fn unsupported(what: String) -> Fault {
-    Fault { failure: Failure::ScriptStep, detail: Some(what) }
+fn unsupported(what: &str) -> Fault {
+    Fault { failure: Failure::ScriptStep, detail: Some(named(what)) }
 }
 
 /// `text`, if it is an encrypted link without credentials.
@@ -129,7 +131,7 @@ fn link(text: &str) -> Result<String, Fault> {
     if address.is_secure {
         Ok(text.into())
     } else {
-        Err(Fault { failure: Failure::NotEncrypted, detail: Some(address.host) })
+        Err(Fault { failure: Failure::NotEncrypted, detail: Some(named(&address.host)) })
     }
 }
 
@@ -171,12 +173,12 @@ impl Step {
             "mkdir" => Step::MakeFolder { path: place::new_folder(fields.need("directory")?)? },
             "rmdir" => Step::RemoveFolder { path: place::folder(fields.need("directory")?)? },
             "promptMessage" => Step::Ask {
-                question: fields.text("message", MOST_QUESTION_BYTES)?,
+                question: fields.text("message", Shape::Lines, MOST_QUESTION_BYTES)?,
                 passes: fields.count("count")?,
-                name: fields.find("name").map(|_| fields.text("name", MOST_ANSWER_BYTES)).transpose()?,
+                name: fields.find("name").map(|_| fields.text("name", Shape::Line, MOST_ANSWER_BYTES)).transpose()?,
             },
             "skip" => Step::Skip { steps: fields.count("count")? },
-            _ => return Err(unsupported(kind.into())),
+            _ => return Err(unsupported(kind)),
         })
     }
 

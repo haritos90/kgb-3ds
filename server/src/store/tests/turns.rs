@@ -137,7 +137,7 @@ fn folders_to_remove_are_asked_about_once() {
     }
     let of = |path: &'static str| -> Line<'static> { ("rmdir", Box::leak(Box::new(["directory", path]))) };
     let lines = [of("/luma/titles/1"), of("/luma/titles/3"), of("/luma/titles/2"), of("/luma/titles/1"), FIRST];
-    let asked = Ask::Remove(vec!["/luma/titles/1".into(), "/luma/titles/2".into()]);
+    let asked = Ask::Remove(listed(&["/luma/titles/1", "/luma/titles/2"]));
     let follow = rig.start(order("Sample", "a", &lines));
     assert_eq!(answer(&follow, false), asked);
     assert_eq!(rig.end(&follow), Ok(()), "a No goes on with the next step");

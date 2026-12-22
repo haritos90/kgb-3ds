@@ -89,6 +89,18 @@ fn a_malformed_path_is_refused() {
 }
 
 #[test]
+fn a_name_that_hides_letters_is_refused() {
+    for hidden in ['\u{202e}', '\u{200e}', '\u{2066}', '\u{9b}', '\u{feff}'] {
+        let refusal = file(&format!("/a/{hidden}mrif.toob")).unwrap_err();
+        assert_eq!((refusal.failure, refusal.detail.as_deref()), (Failure::ScriptPath, Some("/a/mrif.toob")));
+        assert!(Output::parse(&format!("/a{hidden}/")).is_err());
+        let refusal = Output::parse("/a/").unwrap().at(&format!("b/{hidden}c")).unwrap_err();
+        assert_eq!(Fault::of_io(&refusal).detail.as_deref(), Some("c"));
+        assert_eq!(Failure::of_io(&refusal), Failure::ArchiveNameRefused);
+    }
+}
+
+#[test]
 fn a_path_has_a_longest_form() {
     let long = |bytes: usize| format!("/{}/{}", "a".repeat(100), "b".repeat(bytes - 102));
     assert!(file(&long(MOST_PATH_BYTES)).is_ok() && file(&long(MOST_PATH_BYTES + 1)).is_err());

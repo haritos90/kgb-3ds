@@ -20,7 +20,7 @@ fn asked(rig: &Rig, steps: &[(&str, &[&str])], is_yes: bool) -> (Ask, Result<()>
 }
 
 fn guarded(paths: &[&str]) -> Ask {
-    Ask::Guarded(paths.iter().map(|path| (*path).into()).collect())
+    Ask::Guarded(listed(paths))
 }
 
 #[test]
@@ -71,7 +71,7 @@ fn a_removed_folder_lists_the_start_up_files_inside() {
     rig.put("tools/a.firm", "mine");
     rig.put("tools/b.txt", "mine");
     let follow = rig.start(order("Sample", "a", &[("rmdir", &["directory", "/tools"])]));
-    assert_eq!(answer(&follow, true), Ask::Remove(vec!["/tools".into()]));
+    assert_eq!(answer(&follow, true), Ask::Remove(listed(&["/tools"])));
     assert_eq!(answer(&follow, false), guarded(&["/tools/a.firm"]));
     assert_eq!((rig.end(&follow), rig.card().len()), (Err(Fault::cancelled()), 2));
 }

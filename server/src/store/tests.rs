@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use super::follow::{Ask, Look, Phase, Question};
+use super::follow::{Ask, Listed, Look, Phase, Question};
 use super::script::{Plan, Step};
 use super::*;
 use crate::config::Settings;
@@ -116,11 +116,16 @@ pub(super) fn question(follow: &Follow) -> Question {
     asked.unwrap()
 }
 
+/// What a question about `paths` lists.
+pub(super) fn listed(paths: &[&str]) -> Listed {
+    Listed { first: paths.iter().map(|path| (*path).into()).collect(), count: paths.len() }
+}
+
 /// Answers `follow`'s next question; returns what it asked.
 pub(super) fn answer(follow: &Follow, is_yes: bool) -> Ask {
     let Question { number, ask } = question(follow);
     assert!(follow.answer(number, is_yes));
-    ask
+    Arc::unwrap_or_clone(ask)
 }
 
 impl Rig {

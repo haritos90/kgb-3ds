@@ -3,6 +3,7 @@
 use std::io::{self, Read};
 use std::sync::Arc;
 
+use super::words::named;
 use crate::card::{FAT_FILE_MAX_BYTES, discard};
 use crate::failure::{Failure, Fault, Result};
 use crate::files::FREE_RESERVE_BYTES;
@@ -43,7 +44,7 @@ fn is_whole(said: &Said) -> bool {
 
 /// `url`, if a checked download may go there.
 fn allowed(url: &str, hop: usize) -> io::Result<Address> {
-    let refused = |failure: Failure| failure.io_with(io::ErrorKind::InvalidData, logged(url).into_owned());
+    let refused = |failure: Failure| failure.io_with(io::ErrorKind::InvalidData, named(&logged(url)));
     if url.len() > MOST_HOP_BYTES {
         return Err(refused(Failure::LinkTooLong));
     }

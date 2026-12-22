@@ -2,7 +2,7 @@
 
 #![expect(clippy::unwrap_used, reason = "a failure here fails the test")]
 
-use super::super::tests::{Rig, SITE, TITLE, answer, once, order, rig, rig_at, rig_with, wait};
+use super::super::tests::{Rig, SITE, TITLE, answer, listed, once, order, rig, rig_at, rig_with, wait};
 use super::*;
 use crate::archive::members::tests::zip;
 use crate::files::tripwire::{Act, Op};
@@ -14,6 +14,7 @@ use crate::store::follow::Phase;
 
 mod guarded;
 mod hostile;
+mod questions;
 mod releases;
 
 const DOWNLOAD: (&str, &[&str]) =

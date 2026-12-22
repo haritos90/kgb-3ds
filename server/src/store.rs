@@ -18,6 +18,7 @@ mod scratch;
 pub mod script;
 mod section;
 pub mod shelf;
+pub mod words;
 
 use std::io;
 use std::sync::{Arc, Mutex};
@@ -50,7 +51,10 @@ impl Store {
     }
 
     /// Queues `order` behind other installs; what comes back follows it.
-    pub fn install(&self, order: Order) -> Result<Arc<Follow>> {
+    pub fn install(&self, mut order: Order) -> Result<Arc<Follow>> {
+        for text in [&mut order.app, &mut order.script, &mut order.version, &mut order.released] {
+            *text = words::named(text);
+        }
         let follow = Arc::new(Follow::new(&order.app, &order.script, order.plan.steps.len()));
         let name = order.app.clone();
         let (notes, ending) = (self.notes.clone(), Ending(follow.clone()));

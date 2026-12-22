@@ -102,6 +102,18 @@ fn failure_of(kind: &str, fields: &[&str]) -> Failure {
 }
 
 #[test]
+fn a_question_and_every_reason_show_plain_letters() {
+    let question = step("promptMessage", &["message", "Go\u{202e}\n\n\non?\u{1b}", "count", "0", "name", "a\nb"]);
+    assert_eq!(question, Ok(Step::Ask { question: "Go\non?".into(), passes: 0, name: Some("a b".into()) }));
+    let hidden = ["message", "\u{202e}\n", "count", "0"];
+    assert_eq!(step("promptMessage", &hidden), refused(Failure::ScriptStep, "promptMessage message"));
+    assert_eq!(step("co\u{202e}py\n", &[]), refused(Failure::ScriptStep, "copy"));
+    assert_eq!(step(&"a".repeat(9000), &[]).unwrap_err().detail.unwrap().len(), 240);
+    let pattern = ["file", "/a.zip", "input", "(\u{7}\n\na", "output", "/"];
+    assert_eq!(step("extractFile", &pattern), refused(Failure::ScriptPattern, "( a"));
+}
+
+#[test]
 fn every_path_of_a_step_is_checked() {
     let closed = "/3ds/kgb/settings.ini";
     let cases: [(&str, &[&str]); 9] = [

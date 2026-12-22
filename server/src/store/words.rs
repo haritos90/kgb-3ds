@@ -1,0 +1,116 @@
+//! The one filter for every text of a store.
+
+/// The longest name, version or caption, in bytes.
+pub const MOST_NAME_BYTES: usize = 240;
+
+/// How a text is laid out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shape {
+    /// One line: its breaks become spaces.
+    Line,
+    /// Lines, none of them empty.
+    Lines,
+}
+
+/// Whether `letter` shows nothing or turns the writing direction.
+pub fn is_hidden(letter: char) -> bool {
+    letter.is_control()
+        || matches!(
+            letter,
+            '\u{AD}'
+                | '\u{61C}'
+                | '\u{200B}'
+                | '\u{200E}'
+                | '\u{200F}'
+                | '\u{202A}'..='\u{202E}'
+                | '\u{2060}'..='\u{206F}'
+                | '\u{FEFF}'
+                | '\u{FFF9}'..='\u{FFFB}'
+                | '\u{E0000}'..='\u{E007F}'
+        )
+}
+
+/// Whether a line ends at `letter`.
+fn is_break(letter: char) -> bool {
+    matches!(letter, '\n' | '\r' | '\u{85}' | '\u{2028}' | '\u{2029}')
+}
+
+impl Shape {
+    /// `raw` without hidden letters, empty lines and outer space.
+    fn clean(self, raw: &str) -> String {
+        let end = if self == Shape::Lines { '\n' } else { ' ' };
+        let mut text = String::with_capacity(raw.len());
+        // What parts the next letter from the last.
+        let mut space = String::new();
+        for letter in raw.chars() {
+            if is_break(letter) {
+                space.clear();
+                space.push(end);
+            } else if letter.is_whitespace() {
+                space.push(if letter.is_control() { ' ' } else { letter });
+            } else if !is_hidden(letter) {
+                if !text.is_empty() {
+                    text.push_str(&space);
+                }
+                space.clear();
+                text.push(letter);
+            }
+        }
+        text
+    }
+
+    /// `raw` cleaned; none when over `most` bytes.
+    pub fn read(self, raw: &str, most: usize) -> Option<String> {
+        Some(self.clean(raw)).filter(|text| text.len() <= most)
+    }
+
+    /// `raw` cleaned, its end cut past `most` bytes.
+    pub fn cut(self, raw: &str, most: usize) -> String {
+        let mut text = self.clean(raw);
+        text.truncate(text.floor_char_boundary(most));
+        text
+    }
+}
+
+/// A name, a version or a failure's detail.
+pub fn named(raw: &str) -> String {
+    Shape::Line.cut(raw, MOST_NAME_BYTES)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hidden_letters_are_left_out() {
+        for hidden in ["\0", "\u{7}", "\u{1b}", "\u{9b}", "\u{200e}", "\u{202e}", "\u{2066}", "\u{feff}", "\u{e0041}"] {
+            for shape in [Shape::Line, Shape::Lines] {
+                assert_eq!(shape.cut(&format!("{hidden}Sam{hidden}ple{hidden}"), 9), "Sample", "{hidden:?} {shape:?}");
+            }
+        }
+        // Letters of any script stay, joined ones too.
+        for text in ["Пример 日本 éa", "عربي עברית", "👩\u{200d}🚀"] {
+            assert_eq!(named(text), text);
+        }
+    }
+
+    #[test]
+    fn line_breaks_never_leave_an_empty_line() {
+        let text = " Go on?\n\n\n \u{3000}\t\u{202e}\r\n\r\nPress A.\n  - a\u{2028}\u{2029}- b\n\n";
+        assert_eq!(Shape::Lines.cut(text, 99), "Go on?\nPress A.\n  - a\n- b");
+        assert_eq!(Shape::Line.cut("One\n\nTwo\tThree\n", 99), "One Two Three");
+        assert_eq!(Shape::Lines.cut("\n \n", 99), "");
+    }
+
+    #[test]
+    fn a_text_too_long_is_refused_or_cut() {
+        for shape in [Shape::Line, Shape::Lines] {
+            // What the filter drops does not count.
+            assert_eq!(shape.read("abc\u{202e}\n", 3).as_deref(), Some("abc"));
+            assert_eq!((shape.read("abcd", 3), shape.cut("abcd", 3)), (None, "abc".into()));
+            // A letter is never cut in two.
+            assert_eq!((shape.cut("éé", 3), shape.cut("日日", 5)), ("é".into(), "日".into()));
+        }
+        assert_eq!(named(&"a".repeat(MOST_NAME_BYTES + 1)).len(), MOST_NAME_BYTES);
+    }
+}

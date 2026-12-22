@@ -25,7 +25,7 @@ fn every_line_kind_reads() {
     let details = read(&text).unwrap();
     assert_eq!(details.wiki.as_deref(), Some("https://example.com/wiki"));
     assert_eq!(details.before.as_deref(), Some("Read this\nfirst"));
-    assert_eq!(details.notes, "# One\r\n\ttwo\\three");
+    assert_eq!(details.notes, "# One\n two\\three");
     let shot = |link: &str, caption: &str| Shot { link: link.into(), caption: caption.into() };
     assert_eq!(details.shots, [shot("https://example.com/a.png", "The menu"), shot("https://example.com/b.png", "")]);
     let save = &details.saves[0];
@@ -105,6 +105,26 @@ fn lines_and_texts_are_bounded() {
         assert!(read(&text(most)).is_ok(), "{at}");
         assert_eq!(failure(&text(most + 1)), Failure::InvalidReply, "{at}");
     }
+}
+
+#[test]
+fn no_text_hides_a_letter_or_shows_an_empty_line() {
+    let details = read(&format!(
+        "before\tRead\u{202e}\\n\\n \\nthis\nnotes\t\u{7}One\\r\\n\\r\\n\\r\\nTwo\nshot\ta\tThe\\nmenu\u{0}\n\
+        save\tcia\t/a\t*\t\t\u{2066}all\tyes\t\n\
+        script\tSample\\n\\n.cia\tsize\t\u{200f}3 MiB\n{STEPS}script\tb\nstep\tcopy\u{202e}\\n\n"
+    ))
+    .unwrap();
+    assert_eq!((details.before.as_deref(), details.notes.as_str()), (Some("Read\nthis"), "One\nTwo"));
+    assert_eq!((details.shots[0].caption.as_str(), details.saves[0].holds.as_str()), ("The menu", "all"));
+    assert_eq!((details.scripts[0].name.as_str(), details.scripts[0].size.as_deref()), ("Sample .cia", Some("3 MiB")));
+    assert_eq!(details.scripts[1].plan.as_ref().unwrap_err().detail.as_deref(), Some("copy"));
+}
+
+#[test]
+fn long_release_notes_are_cut() {
+    let details = read(&format!("notes\t{}", "a".repeat(MOST_NOTES_BYTES + 1))).unwrap();
+    assert_eq!(details.notes.len(), MOST_NOTES_BYTES);
 }
 
 #[test]

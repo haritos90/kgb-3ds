@@ -3,6 +3,7 @@
 use sha2::{Digest, Sha256};
 
 use super::script::{MOST_STEPS, Plan, Step, field};
+use super::words::{MOST_NAME_BYTES, Shape};
 use crate::bytes::hex;
 use crate::failure::{Failure, Fault};
 
@@ -20,8 +21,8 @@ const MOST_SAVES: usize = 32;
 const MOST_LINK_BYTES: usize = 1024;
 /// The longest notice shown before an install, in bytes.
 const MOST_BEFORE_BYTES: usize = 1024;
-/// The longest name, caption or save field, in bytes.
-const MOST_NAME_BYTES: usize = 240;
+/// The longest release notes kept, in bytes.
+const MOST_NOTES_BYTES: usize = 64 * 1024;
 
 /// A picture of the app.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -93,22 +94,27 @@ pub(super) fn unescape(raw: &str) -> Option<String> {
     Some(text)
 }
 
-/// `text`, when no longer than `most` bytes.
-fn bounded(text: &str, most: usize) -> Option<String> {
-    (text.len() <= most).then(|| text.into())
+/// `text`, when no longer than a link may be.
+fn link(text: &str) -> Option<String> {
+    (text.len() <= MOST_LINK_BYTES).then(|| text.into())
+}
+
+/// `text` as a name, a caption or a save field.
+fn name(text: &str) -> Option<String> {
+    Shape::Line.read(text, MOST_NAME_BYTES)
 }
 
 impl Script {
     /// A script line's name, and its fields by name.
     fn parse(cells: &[String]) -> Option<Script> {
-        let (name, fields) = cells.split_first()?;
+        let (title, fields) = cells.split_first()?;
         // None for a value too long.
         let text = |wanted: &str| match field(fields, wanted) {
-            Some(value) => bounded(value, MOST_NAME_BYTES).map(Some),
+            Some(value) => name(value).map(Some),
             None => Some(None),
         };
         let (size, build) = (text("size")?, text("type")?);
-        Some(Script { name: bounded(name, MOST_NAME_BYTES)?, size, build, plan: Ok(Plan::default()) })
+        Some(Script { name: name(title)?, size, build, plan: Ok(Plan::default()) })
     }
 
     /// Adds a step; the first one refused decides.
@@ -159,15 +165,14 @@ impl Details {
 
     fn add(&mut self, kind: &str, cells: &[String]) -> Option<()> {
         match kind {
-            "wiki" => self.wiki = Some(bounded(cells.first()?, MOST_LINK_BYTES)?),
-            "before" => self.before = Some(bounded(cells.first()?, MOST_BEFORE_BYTES)?),
-            "notes" => self.notes.clone_from(cells.first()?),
-            "shot" if self.shots.len() < MOST_SHOTS => self.shots.push(Shot {
-                link: bounded(cells.first()?, MOST_LINK_BYTES)?,
-                caption: bounded(cells.get(1).map_or("", String::as_str), MOST_NAME_BYTES)?,
-            }),
+            "wiki" => self.wiki = Some(link(cells.first()?)?),
+            "before" => self.before = Some(Shape::Lines.read(cells.first()?, MOST_BEFORE_BYTES)?),
+            "notes" => self.notes = Shape::Lines.cut(cells.first()?, MOST_NOTES_BYTES),
+            "shot" if self.shots.len() < MOST_SHOTS => self
+                .shots
+                .push(Shot { link: link(cells.first()?)?, caption: name(cells.get(1).map_or("", String::as_str))? }),
             "save" if self.saves.len() < MOST_SAVES => {
-                let field = |at: usize| bounded(cells.get(at)?, MOST_NAME_BYTES);
+                let field = |at: usize| name(cells.get(at)?);
                 self.saves.push(Save {
                     form: field(0)?,
                     path: field(1)?,

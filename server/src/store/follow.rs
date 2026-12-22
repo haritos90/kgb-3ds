@@ -2,18 +2,39 @@
 
 use std::sync::{Arc, Condvar, Mutex};
 
+use super::place;
 use crate::failure::{Fault, Result};
 use crate::lock::{CondvarExt, LockExt};
 use crate::period::ANSWER_POLL;
 use crate::state::Transfer;
 
+/// The most paths a question lists.
+pub const MOST_LISTED: usize = 20;
+
+/// The paths a question is about.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Listed {
+    /// At most `MOST_LISTED`; start-up programs come first.
+    pub first: Vec<String>,
+    /// How many there are.
+    pub count: usize,
+}
+
+impl Listed {
+    pub(super) fn new<'p>(paths: impl Iterator<Item = &'p String>) -> Listed {
+        let (starting, other): (Vec<_>, Vec<_>) = paths.partition(|path| place::is_named_alone(path));
+        let count = starting.len() + other.len();
+        Listed { first: starting.into_iter().chain(other).take(MOST_LISTED).cloned().collect(), count }
+    }
+}
+
 /// What a run asks before it goes on.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Ask {
     /// Whether these folders may go, with all inside.
-    Remove(Vec<String>),
+    Remove(Listed),
     /// Whether these start-up or system files may land.
-    Guarded(Vec<String>),
+    Guarded(Listed),
     /// The store's own words.
     Store {
         text: String,
@@ -26,7 +47,8 @@ pub enum Ask {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Question {
     pub number: u32,
-    pub ask: Ask,
+    /// Shared, so a look copies no text.
+    pub ask: Arc<Ask>,
 }
 
 /// Where a run stands.
@@ -156,7 +178,7 @@ impl Follow {
         let mut stand = self.stand.locked();
         stand.asked += 1;
         stand.answer = None;
-        stand.phase = Phase::Asking(Question { number: stand.asked, ask });
+        stand.phase = Phase::Asking(Question { number: stand.asked, ask: Arc::new(ask) });
         loop {
             if is_stopped() {
                 stand.phase = Phase::Running;
