@@ -3,6 +3,7 @@
 use std::io::Write;
 use std::net::{TcpListener, TcpStream};
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use super::*;
@@ -11,7 +12,7 @@ use crate::host::{HostFs, HostSystem};
 use crate::http::Deadlines;
 use crate::install::Installer;
 use crate::period::PAGE_PIN_WINDOW;
-use crate::platform::Fs;
+use crate::platform::{Fs, Random};
 use crate::signature::RELEASE_KEY;
 use crate::state::State;
 use crate::storage::joined::Storages;
@@ -39,12 +40,16 @@ fn with_apps() -> Settings {
 
 /// A server's runtime over its own card folder.
 fn runtime(settings: &Settings, name: &str) -> Runtime {
+    runtime_on(Arc::default(), settings, name)
+}
+
+/// The same, on `system`.
+fn runtime_on(system: Arc<HostSystem>, settings: &Settings, name: &str) -> Runtime {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../target/auth-tests")
         .join(format!("{name}-{}", std::process::id()));
     std::fs::create_dir_all(&root).unwrap();
     let card: Arc<dyn Fs> = Arc::new(HostFs::new(&root).unwrap());
-    let system = Arc::new(HostSystem::default());
     let state = State::new(*settings);
     state.show_screens(true);
     let installer = Installer::start_trusting(system.clone(), card.clone(), state.clone(), RELEASE_KEY).unwrap();
@@ -148,7 +153,7 @@ fn judged_before(settings: &Settings, pin: &str, realm: Realm, reset: fn(&Runtim
     assert_eq!(proof::by_pin(&runtime, &settings, pin, Realm::Nand), Opened::Into(realm));
     reset(&runtime);
     admit(&runtime, phone, realm, &settings, era, By::Person);
-    let (_, cookie) = start_session(&runtime, realm, &settings, era).unwrap();
+    let (_, cookie) = start_session(&runtime, realm, &settings, era).unwrap().unwrap();
     (100..104).for_each(|guesser| guessed(&runtime, [192, 168, 1, guesser], 5));
     let passes = runtime.state.throttle().wait(phone, realm, Instant::now()).is_none();
     (passes, runtime.state.is_session(realm, cookie.split(['=', ';']).nth(1).unwrap()))
@@ -290,7 +295,7 @@ fn a_sign_in_reads_the_access_number_before_the_pin_it_judges() {
 /// A locked phone's request: its cookie and a wrong PIN.
 fn locked_with_cookie(runtime: &Runtime, phone: [u8; 4]) -> String {
     let era = runtime.state.era();
-    let (_, cookie) = start_session(runtime, Realm::Normal, &runtime.state.settings(), era).unwrap();
+    let (_, cookie) = start_session(runtime, Realm::Normal, &runtime.state.settings(), era).unwrap().unwrap();
     guessed(runtime, phone, 6);
     let cookie = cookie.split(';').next().unwrap_or_default();
     basic("987654").replacen("\r\n\r\n", &format!("\r\nCookie: {cookie}\r\n\r\n"), 1)

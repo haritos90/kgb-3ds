@@ -96,6 +96,24 @@ impl Console for Fake {
 }
 
 impl Random for Fake {
+    fn secret(&self, buffer: &mut [u8]) -> io::Result<()> {
+        if self.is_secret_gone.load(Ordering::Relaxed) {
+            return Err(io::ErrorKind::Unsupported.into());
+        }
+        if let Some(offer) = self.secret_offers.locked().pop_front() {
+            buffer.fill(0);
+            let bytes = offer.to_be_bytes();
+            let take = buffer.len().min(bytes.len());
+            buffer[..take].copy_from_slice(&bytes[..take]);
+            return Ok(());
+        }
+        self.random(buffer);
+        if let Some(first) = buffer.first_mut() {
+            *first ^= self.secret_twist.load(Ordering::Relaxed);
+        }
+        Ok(())
+    }
+
     fn random(&self, buffer: &mut [u8]) {
         buffer.iter_mut().enumerate().for_each(|(i, byte)| *byte = i as u8);
     }

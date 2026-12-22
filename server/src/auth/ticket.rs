@@ -22,5 +22,5 @@ pub(super) fn sign_in(runtime: &Runtime, ip: IpAddr, code: &str, era: Era) -> Re
     }
     // Drawn on the console and spent once, it proves.
     admit(runtime, ip, Realm::Normal, &settings, era, By::Person);
-    Ok(see_other(LINK_PATH, start_session(runtime, Realm::Normal, &settings, era)))
+    Ok(see_other(LINK_PATH, start_session(runtime, Realm::Normal, &settings, era)?))
 }

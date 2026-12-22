@@ -6,11 +6,9 @@ use std::sync::atomic::Ordering;
 use std::time::Instant;
 
 use server::clock::{Change, Reading};
-use server::failure::Failure;
 use server::firm::Luma;
 use server::homebrew::fetch::Trust;
 use server::loader::Message;
-use server::lock::LockExt;
 use server::music::player::Output;
 use server::platform::{Fs, Media, Space};
 use server::state::{Note, State};
@@ -22,7 +20,6 @@ use server::titles::listing::Listing;
 use ui::model::{Facts, Icon};
 
 use super::fs::Archive;
-use super::result::from_ctru;
 use super::sound::Sound;
 use super::{Plat, am, camera, certs, clock, diag, http, led, loader, luma, motion, nand_space, pxi, tickets, wifi};
 use crate::language;
@@ -77,17 +74,6 @@ impl Platform for Plat {
 
     fn set_verbose(&self, is_on: bool) {
         self.is_verbose.store(is_on, Ordering::Relaxed);
-    }
-
-    fn secret(&self, buffer: &mut [u8]) -> io::Result<()> {
-        let Some(ps) = &self.ps else { return Err(Failure::RandomUnavailable.io(io::ErrorKind::Unsupported)) };
-        let drawn = ps.generate_random_bytes(buffer).map_err(from_ctru);
-        if let Err(error) = &drawn
-            && !self.is_random_failing.swap(true, Ordering::Relaxed)
-        {
-            self.notes.locked().push(Note::random_failed(error));
-        }
-        drawn
     }
 
     fn has_random(&self) -> bool {

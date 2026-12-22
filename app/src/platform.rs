@@ -97,8 +97,6 @@ pub trait Platform: System {
     fn problems(&self) -> &[Note];
     /// Follows whether verbose lines are wanted.
     fn set_verbose(&self, is_on: bool);
-    /// Random bytes for secrets; fails rather than guess.
-    fn secret(&self, buffer: &mut [u8]) -> io::Result<()>;
     /// Whether secrets can be made this run.
     fn has_random(&self) -> bool;
     /// Forgets a changed socket buffer size.

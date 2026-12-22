@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use lang::Language;
 
+use super::sessions::filled;
 use super::*;
 use crate::config::{Check, Pin};
 use crate::failure::{Failure, Fault};
@@ -351,8 +352,8 @@ fn a_new_nand_pin_ends_nand_sessions_and_reads_but_nothing_else() {
     let nand = Settings { is_debug: true, is_nand_on: true, nand_pin: Pin::parse("246810"), ..Settings::default() };
     let state = State::new(nand);
     assert!(!state.is_session(Realm::Nand, ""));
-    let token = state.open_session(Realm::Nand, state.era(), |bytes| bytes.fill(1));
-    let card = state.open_session(Realm::Normal, state.era(), |bytes| bytes.fill(2));
+    let token = state.open_session(Realm::Nand, state.era(), filled(1)).unwrap();
+    let card = state.open_session(Realm::Normal, state.era(), filled(2)).unwrap();
     assert!(state.is_session(Realm::Nand, &token) && !state.is_session(Realm::Nand, &card));
     let read = state.begin(at(Kind::Download, "/!ctrnand/rw/sys/SecureInfo_A"), 9, Reach::Anywhere);
     let card_read = state.begin(at(Kind::Download, "/3ds/a.cia"), 9, Reach::Anywhere);

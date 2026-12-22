@@ -185,3 +185,27 @@ fn a_nand_typo_beside_a_lone_guesser_is_retried_with_the_page_pin_between() {
         assert_eq!(status(&runtime, [192, 168, 1, 42], &nand("135791")), 303, "{name}: nor is a new phone");
     }
 }
+
+#[test]
+fn without_random_numbers_no_secret_is_made_and_no_sign_in_opens() {
+    let system = Arc::new(HostSystem::default());
+    let runtime = runtime_on(system.clone(), &with_nand(), "no-random");
+    let draw = |bytes: &mut [u8]| system.secret(bytes);
+    show(&runtime, 0, 100_000);
+    let link = runtime.state.sign_in_link("http://192.168.1.20", draw, Instant::now()).unwrap();
+    let ticket = link.address().trim_start_matches("http://192.168.1.20").to_string();
+    system.fail_random.store(true, Ordering::Release);
+    let opened = format!("GET {ticket} HTTP/1.1\r\nHost: 192.168.1.20\r\nAccept: text/html\r\n\r\n");
+    let phone = [192, 168, 1, 41];
+    for head in [typed("100000"), nand("135791"), script("135791"), opened] {
+        let reply = reply(&runtime, phone, &head);
+        assert!(reply.starts_with("HTTP/1.1 5") && !reply.contains("Set-Cookie"), "{reply}");
+    }
+    assert_eq!(runtime.state.signed_in(), 0);
+    let zeros = "0".repeat(32);
+    assert!(Realm::ALL.into_iter().all(|realm| !runtime.state.is_session(realm, &zeros)));
+    let later = Instant::now() + PAGE_PIN_WINDOW * 5;
+    assert!(runtime.state.page_pin(later, draw).is_err(), "no page PIN");
+    assert!(runtime.state.sign_in_link("http://192.168.1.20", draw, later).is_err(), "no ticket");
+    assert!(Pin::new_besides(&[], draw).is_err() && AppPassword::new(draw).is_err(), "no NAND PIN or password");
+}

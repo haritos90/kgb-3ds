@@ -139,7 +139,15 @@ pub trait Console: Send + Sync {
 }
 
 pub trait Random: Send + Sync {
-    fn random(&self, buffer: &mut [u8]);
+    /// Random bytes for a secret; fails rather than guess.
+    fn secret(&self, buffer: &mut [u8]) -> io::Result<()>;
+
+    /// Random bytes that guard nothing; zeros on a failure.
+    fn random(&self, buffer: &mut [u8]) {
+        if self.secret(buffer).is_err() {
+            buffer.fill(0);
+        }
+    }
 }
 
 #[cfg(test)]

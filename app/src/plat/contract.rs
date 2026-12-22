@@ -1,6 +1,7 @@
 //! `Plat` as each narrow contract the server asks for.
 
 use super::fs::Archive;
+use super::result::from_ctru;
 use super::{
     AssertUnwindSafe, Failure, IO_STACK_BYTES, LISTEN_STACK_BYTES, LockExt, MAIN_CORE, NET_STACK_BYTES, NEW_3DS_CORE,
     Note, Ordering, Plat, PlayEvent, Restart, SERVICE_STACK_BYTES, SOUND_STACK_BYTES, Ticket, Tracked, am, battery,
@@ -8,7 +9,7 @@ use super::{
     thread, tickets, twl_space, wifi, wifi_bars,
 };
 use crate::language;
-use crate::platform::{Platform, UpdateStage};
+use crate::platform::UpdateStage;
 use ctru_sys::{CUR_THREAD_HANDLE, aptIsHomeAllowed, aptSetHomeAllowed, svcGetProcessorID, svcGetThreadPriority};
 use server::homebrew::fetch::Trust;
 use server::net::waits::{Deadline, Wake, Watch};
@@ -187,11 +188,15 @@ impl Console for Plat {
 }
 
 impl Random for Plat {
-    /// Zeros on a failure; the server stops before using them.
-    fn random(&self, buffer: &mut [u8]) {
-        if self.secret(buffer).is_err() {
-            buffer.fill(0);
+    fn secret(&self, buffer: &mut [u8]) -> io::Result<()> {
+        let Some(ps) = &self.ps else { return Err(Failure::RandomUnavailable.io(io::ErrorKind::Unsupported)) };
+        let drawn = ps.generate_random_bytes(buffer).map_err(from_ctru);
+        if let Err(error) = &drawn
+            && !self.is_random_failing.swap(true, Ordering::Relaxed)
+        {
+            self.notes.locked().push(Note::random_failed(error));
         }
+        drawn
     }
 }
 

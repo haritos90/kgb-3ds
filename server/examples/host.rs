@@ -44,10 +44,7 @@ fn main() -> io::Result<()> {
     // The page PIN turns: each new one is told here.
     let mut told = None;
     loop {
-        let drawn = state.page_pin(Instant::now(), |bytes| {
-            system.random(bytes);
-            Ok(())
-        })?;
+        let drawn = state.page_pin(Instant::now(), |bytes| system.secret(bytes))?;
         let pin = drawn.map(|drawn| drawn.pin);
         if pin != told {
             println!("PIN: {}", pin.map_or_else(|| "off".into(), |pin| pin.to_string()));

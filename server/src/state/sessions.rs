@@ -1,5 +1,6 @@
 //! Browser sessions: a token for each sign-in.
 
+use std::io;
 use std::net::IpAddr;
 use std::sync::atomic::Ordering;
 use std::sync::{Mutex, MutexGuard};
@@ -87,15 +88,22 @@ impl Sessions {
     }
 
     /// A new token for a browser signed in under `judged`.
-    fn open(&self, realm: Realm, judged: Era, current: Era, random: impl FnOnce(&mut [u8]), now: Instant) -> String {
+    fn open(
+        &self,
+        realm: Realm,
+        judged: Era,
+        current: Era,
+        random: impl FnOnce(&mut [u8]) -> io::Result<()>,
+        now: Instant,
+    ) -> io::Result<String> {
         let mut bytes = [0u8; TOKEN_BYTES];
-        random(&mut bytes);
+        random(&mut bytes)?;
         let token = format!("{:032x}", u128::from_be_bytes(bytes));
         let mut sessions = self.of(realm);
         sessions.retain(|session| session.is_kept(realm, current, now));
         // Judged before a move: dead, so kept nowhere.
         if !judged.stands(realm, current) {
-            return token;
+            return Ok(token);
         }
         if sessions.len() >= MAX_SESSIONS
             && let Some(least) = (0..sessions.len()).min_by_key(|&at| sessions[at].used)
@@ -103,7 +111,7 @@ impl Sessions {
             sessions.swap_remove(least);
         }
         sessions.push(Session { era: judged, token: token.clone(), used: now });
-        token
+        Ok(token)
     }
 
     /// Whether `token` is live in `current`; marks it used.
@@ -159,7 +167,12 @@ impl State {
     }
 
     /// A new cookie for a browser signed in under `judged`.
-    pub(crate) fn open_session(&self, realm: Realm, judged: Era, random: impl FnOnce(&mut [u8])) -> String {
+    pub(crate) fn open_session(
+        &self,
+        realm: Realm,
+        judged: Era,
+        random: impl FnOnce(&mut [u8]) -> io::Result<()>,
+    ) -> io::Result<String> {
         self.sessions.open(realm, judged, self.era(), random, Instant::now())
     }
 
@@ -190,6 +203,15 @@ impl State {
     }
 }
 
+/// Draws every byte as `with`.
+#[cfg(test)]
+pub(super) fn filled(with: u8) -> impl FnOnce(&mut [u8]) -> io::Result<()> {
+    move |bytes| {
+        bytes.fill(with);
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -201,7 +223,7 @@ mod tests {
     const MOVED: Era = Era { access: 4, ..ERA };
 
     fn open(sessions: &Sessions, realm: Realm, fill: u8, now: Instant) -> String {
-        sessions.open(realm, ERA, ERA, |bytes| bytes.fill(fill), now)
+        sessions.open(realm, ERA, ERA, filled(fill), now).unwrap()
     }
 
     #[test]
@@ -263,12 +285,12 @@ mod tests {
         let state = State::new(crate::config::Settings::default());
         let before = state.era();
         state.sign_out_all();
-        let after = state.open_session(Realm::Normal, state.era(), |bytes| bytes.fill(1));
-        let dead = state.open_session(Realm::Normal, before, |bytes| bytes.fill(2));
+        let after = state.open_session(Realm::Normal, state.era(), filled(1)).unwrap();
+        let dead = state.open_session(Realm::Normal, before, filled(2)).unwrap();
         assert!(state.is_session(Realm::Normal, &after) && !state.is_session(Realm::Normal, &dead));
         // A stale reader ends no session opened since.
         let (sessions, now) = (Sessions::default(), Instant::now());
-        let newer = sessions.open(Realm::Normal, MOVED, MOVED, |bytes| bytes.fill(3), now);
+        let newer = sessions.open(Realm::Normal, MOVED, MOVED, filled(3), now).unwrap();
         assert!(!sessions.is_open(Realm::Normal, ERA, &newer, now));
         assert!(sessions.is_open(Realm::Normal, MOVED, &newer, now));
     }

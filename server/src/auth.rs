@@ -225,7 +225,7 @@ pub(crate) fn sign_in<'a>(
         Opened::Expired if asked == Realm::Normal => return Err(expired(runtime, peer, &typed.pin)),
         Opened::Expired | Opened::Wrong => return Err(reject(runtime, peer, asked, struck)),
     };
-    let cookie = start_session(runtime, realm, &settings, era);
+    let cookie = start_session(runtime, realm, &settings, era)?;
     if *way == SignIn::Script {
         return Ok(Reply::new(Status::NO_CONTENT).header("Cache-Control", "no-store").with(cookie));
     }
@@ -239,12 +239,18 @@ fn see_other<'a>(location: &'a str, cookie: Option<(&'static str, String)>) -> R
     Reply::new(Status::SEE_OTHER).header("Cache-Control", "no-store").header("Location", location).with(cookie)
 }
 
-/// Starts a session under `era`: the cookie.
-fn start_session(runtime: &Runtime, realm: Realm, settings: &Settings, era: Era) -> Option<(&'static str, String)> {
-    realm.is_guarded(settings).then(|| {
-        let token = runtime.state.open_session(realm, era, |bytes| runtime.system.random(bytes));
-        ("Set-Cookie", format!("{}={token}; {COOKIE_ATTRIBUTES}", realm.cookie()))
-    })
+/// Starts a session under `era`: its cookie, if guarded.
+fn start_session(
+    runtime: &Runtime,
+    realm: Realm,
+    settings: &Settings,
+    era: Era,
+) -> Result<Option<(&'static str, String)>> {
+    if !realm.is_guarded(settings) {
+        return Ok(None);
+    }
+    let token = runtime.state.open_session(realm, era, |bytes| runtime.system.secret(bytes))?;
+    Ok(Some(("Set-Cookie", format!("{}={token}; {COOKIE_ATTRIBUTES}", realm.cookie()))))
 }
 
 /// Signs in with the PIN the page's script posts.

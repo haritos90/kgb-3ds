@@ -7,7 +7,7 @@ use std::os::fd::RawFd;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use super::ffi::{self, POLL_IN, POLL_OUT};
 use super::install::{HostInstall, remove_twl_title};
@@ -65,6 +65,8 @@ pub struct HostSystem {
     pub fail_format_save: AtomicBool,
     /// When set, `open_twl_nand` fails.
     pub fail_twl_nand: AtomicBool,
+    /// When set, no secret can be made.
+    pub fail_random: AtomicBool,
     /// The address the server listens on.
     pub listens_on: Ipv4Addr,
     /// The play history; none is unreadable.
@@ -118,6 +120,7 @@ impl Default for HostSystem {
             install_modes: Arc::default(),
             fail_format_save: AtomicBool::new(false),
             fail_twl_nand: AtomicBool::new(false),
+            fail_random: AtomicBool::new(false),
             listens_on: Ipv4Addr::UNSPECIFIED,
             plays: Mutex::default(),
             is_reading: false,
@@ -252,17 +255,11 @@ impl Console for HostSystem {
 }
 
 impl Random for HostSystem {
-    fn random(&self, buffer: &mut [u8]) {
-        if File::open("/dev/urandom").and_then(|mut file| file.read_exact(buffer)).is_ok() {
-            return;
+    fn secret(&self, buffer: &mut [u8]) -> io::Result<()> {
+        if self.fail_random.load(Ordering::Acquire) {
+            return Err(Failure::RandomUnavailable.io(io::ErrorKind::Unsupported));
         }
-        let mut n = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos() as u64;
-        for byte in buffer {
-            n ^= n << 13;
-            n ^= n >> 7;
-            n ^= n << 17;
-            *byte = n as u8;
-        }
+        File::open("/dev/urandom")?.read_exact(buffer)
     }
 }
 
