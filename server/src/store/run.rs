@@ -239,8 +239,18 @@ impl Work<'_, '_> {
         !self.order.origin.is_signed() && place::is_loaded_here(path)
     }
 
+    /// Refuses to change the file the app runs from.
+    fn keep_program<'p>(&self, mut paths: impl Iterator<Item = &'p String>) -> Result<()> {
+        let Some(own) = self.turn.system().own_program() else { return Ok(()) };
+        match paths.find(|path| place::may_name(path, &own)) {
+            Some(path) => Err(Fault { failure: Failure::RunningAppReplace, detail: Some(path.clone()) }),
+            None => Ok(()),
+        }
+    }
+
     /// Asks about changes no one named; a No ends it.
-    fn agree<'p>(&self, into: Option<&str>, paths: impl Iterator<Item = &'p String>) -> Result<()> {
+    fn agree<'p>(&self, into: Option<&str>, paths: impl Iterator<Item = &'p String> + Clone) -> Result<()> {
+        self.keep_program(paths.clone())?;
         let is_told = |path: &&String| self.consent.is_unnamed(into, path) || self.is_kept_from(path);
         let found = Listed::new(paths.filter(is_told));
         if let Some(first) = found.first.first().filter(|_| !self.order.origin.is_signed()) {
@@ -362,7 +372,9 @@ impl Work<'_, '_> {
     /// What changing `folder` touches: itself, and told files inside.
     fn touched(&self, folder: &str, roots: &[&str]) -> Result<Vec<String>> {
         let fs = self.turn.fs();
-        let is_told = |path: &str| place::is_named_alone(path) || self.is_kept_from(path);
+        let own = self.turn.system().own_program();
+        let is_own = |path: &str| own.as_ref().is_some_and(|own| place::may_name(path, own));
+        let is_told = |path: &str| place::is_named_alone(path) || self.is_kept_from(path) || is_own(path);
         let is_folder = is_folder(fs, folder)?;
         let inside = if is_folder { picked_in(fs, &self.transfer, folder, roots, is_told)? } else { Vec::new() };
         Ok(roots.iter().map(|root| (*root).into()).chain(inside).collect())
@@ -389,8 +401,10 @@ impl Work<'_, '_> {
         if !is_folder(self.turn.fs(), path)? {
             return Ok(());
         }
+        let touched = self.touched(path, &[path])?;
+        self.keep_program(touched.iter())?;
         if !self.order.origin.is_signed() {
-            self.agree(None, self.touched(path, &[path])?.iter())?;
+            self.agree(None, touched.iter())?;
         }
         if !self.consent.is_answered(path) {
             let folders = self.folders_from(at)?;

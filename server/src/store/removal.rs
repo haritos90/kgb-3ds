@@ -32,7 +32,7 @@ pub struct Removal {
     pub folders: Vec<String>,
     /// Titles to uninstall under Titles; no removal takes them.
     pub titles: Vec<u64>,
-    /// Files left, as the console starts from them.
+    /// Files left: the console, or this app, starts from them.
     pub left: Vec<String>,
     /// Files its scripts placed that no note lists.
     pub unlisted: usize,
@@ -42,6 +42,11 @@ pub struct Removal {
 
 /// What no removal of `origin`'s app `app` may take.
 struct Held<'a>(Vec<&'a Placed>);
+
+/// Whether the console, or `program`, starts from `path`.
+fn is_start_file(path: &str, program: Option<&String>) -> bool {
+    place::is_start_file(path) || program.is_some_and(|own| place::may_name(path, own))
+}
 
 impl<'a> Held<'a> {
     fn new(runs: &'a Noted, origin: &Origin, app: &str) -> Held<'a> {
@@ -64,10 +69,10 @@ impl<'a> Held<'a> {
 
 impl Removal {
     /// Adds a file that no other run holds.
-    fn add(&mut self, fs: &dyn Fs, file: File) -> Result<()> {
+    fn add(&mut self, fs: &dyn Fs, file: File, program: Option<&String>) -> Result<()> {
         let File { path, is_replaced } = file;
         let Some(found) = metadata(fs, &path)?.filter(|found| !found.is_folder) else { return Ok(()) };
-        if place::is_start_file(&path) {
+        if is_start_file(&path, program) {
             self.left.push(path);
         } else {
             self.files.push(Leaving { path, is_replaced, size: found.size });
@@ -98,12 +103,12 @@ impl Removal {
             run.placed.folders().for_each(|folder| placed.add_folder(folder));
             run.placed.titles().iter().for_each(|title| placed.add_title(*title));
         }
-        let held = Held::new(runs, origin, app);
+        let (held, program) = (Held::new(runs, origin, app), system.own_program());
         removal.add_titles(system, placed.titles(), &held);
         // Anyone can edit the note: its paths are checked.
         for file in placed.files().filter(|file| place::file(&file.path).is_ok_and(|path| path == file.path)) {
             if !held.lists_file(&file.path) {
-                removal.add(fs, file.clone())?;
+                removal.add(fs, file.clone(), program.as_ref())?;
             }
         }
         // Two runs may tell of one file.
@@ -127,10 +132,10 @@ impl Removal {
         titles: &[u64],
     ) -> Result<Removal> {
         let mut removal = Removal { app: app.into(), ..Removal::default() };
-        let held = Held::new(runs, &Origin::Table, app);
+        let (held, program) = (Held::new(runs, &Origin::Table, app), system.own_program());
         removal.add_titles(system, titles, &held);
         for path in files.iter().filter_map(|path| place::file(path).ok()).filter(|path| !held.has_file(path)) {
-            removal.add(fs, File { path, is_replaced: false })?;
+            removal.add(fs, File { path, is_replaced: false }, program.as_ref())?;
         }
         Ok(removal)
     }

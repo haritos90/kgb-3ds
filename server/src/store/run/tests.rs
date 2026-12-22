@@ -18,6 +18,7 @@ mod guarded;
 mod hostile;
 mod losses;
 mod moves;
+mod program;
 mod questions;
 mod releases;
 mod theirs;

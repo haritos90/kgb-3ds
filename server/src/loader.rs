@@ -60,6 +60,11 @@ pub const FORGET: Message<'static> = Message {
     bytes: b"\0",
 };
 
+/// The card path that `argv[0]` tells, if on the card.
+pub fn card_path(argument: &str) -> Option<&str> {
+    argument.strip_prefix(SD_PREFIX).filter(|path| path.starts_with('/'))
+}
+
 /// Why a file cannot launch: no program, or another failure.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Unfit {
@@ -181,6 +186,13 @@ mod tests {
         assert_eq!(file.bytes, b"/3ds/Checkpoint/Checkpoint.3dsx\0");
         assert_eq!(file.descriptor, (32 << 14) | 0x2);
         assert_eq!(file.descriptor, 0x0008_0002);
+    }
+
+    #[test]
+    fn a_program_knows_its_card_path_by_its_first_argument() {
+        assert_eq!(card_path("sdmc:/3ds/kgb.3dsx"), Some("/3ds/kgb.3dsx"));
+        // Sent over the network, it lies on no card.
+        assert_eq!(["3dslink:/kgb.3dsx", "romfs:/a", "sdmc:a", ""].map(card_path), [None; 4]);
     }
 
     #[test]

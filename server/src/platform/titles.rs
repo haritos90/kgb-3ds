@@ -265,6 +265,10 @@ impl ExefsPart {
 pub trait Titles: Send + Sync {
     /// Title id and media of the running app, when installed.
     fn own_title(&self) -> Option<(u64, Media)>;
+    /// The card path of the `.3dsx` the app runs as.
+    fn own_program(&self) -> Option<String> {
+        None
+    }
     fn titles(&self, names: bool) -> io::Result<Vec<Title>>;
     /// Lends the installed titles, named.
     fn with_titles(&self, read: &mut dyn FnMut(&[Title])) -> io::Result<()> {

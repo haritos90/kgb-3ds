@@ -17,6 +17,10 @@ impl Titles for Fake {
         self.host.own_title()
     }
 
+    fn own_program(&self) -> Option<String> {
+        self.host.own_program()
+    }
+
     fn titles(&self, reads_names: bool) -> io::Result<Vec<Title>> {
         self.guard.check("Titles::titles");
         self.host.titles(reads_names)

@@ -36,6 +36,8 @@ pub struct HostSystem {
     /// What System reads live; none like a computer.
     pub live: Option<Live>,
     pub own: Option<(u64, Media)>,
+    /// The `.3dsx` the app runs as.
+    pub program: Option<String>,
     pub install_delay: Duration,
     pub power: Arc<Mutex<Vec<Power>>>,
     pub io: Mutex<Io>,
@@ -98,6 +100,7 @@ impl Default for HostSystem {
                 ..SysInfo::default()
             },
             live: None,
+            program: None,
             own: std::env::var("HOST_OWN_TITLE")
                 .ok()
                 .and_then(|text| u64::from_str_radix(text.trim_start_matches("0x"), 16).ok())
@@ -266,6 +269,9 @@ impl Random for HostSystem {
 impl Titles for HostSystem {
     fn own_title(&self) -> Option<(u64, Media)> {
         self.own
+    }
+    fn own_program(&self) -> Option<String> {
+        self.program.clone()
     }
     fn titles(&self, reads_names: bool) -> io::Result<Vec<Title>> {
         let mut titles = self.titles.locked().clone();

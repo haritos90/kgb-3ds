@@ -106,6 +106,13 @@ pub fn is_loaded_here(path: &str) -> bool {
     paths::is_same(DEFAULT_PLUGIN, path) || is_ours(PLUGINS) || is_ours(PATCHES)
 }
 
+/// Whether `path` may name `file`, by short names too.
+pub fn may_name(path: &str, file: &str) -> bool {
+    let mut parts = file.split('/');
+    let is_part = |part: &str, own: &str| paths::is_same(part, own) || paths::is_short_name(part);
+    path.split('/').all(|part| parts.next().is_some_and(|own| is_part(part, own))) && parts.next().is_none()
+}
+
 /// Whether `path` is named by itself, never by its folder.
 pub fn is_named_alone(path: &str) -> bool {
     paths::has_extension(paths::name(path), &PROGRAM)

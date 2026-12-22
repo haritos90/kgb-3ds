@@ -141,7 +141,7 @@ fn a_package_that_may_not_install_ends_the_errand() {
             .failure
             .map(|fault| fault.failure)
     };
-    assert_eq!(of("/own.cia"), Some(Failure::UnsignedRelease));
+    assert_eq!(of("/own.cia"), Some(Failure::RunningAppReplace));
     assert_eq!(of("/bad.cia"), Some(Failure::InvalidCiaHeader));
     assert_eq!(of("/none.cia"), Some(Failure::NotFound));
     assert!(rig.system.titles(false).unwrap().is_empty());

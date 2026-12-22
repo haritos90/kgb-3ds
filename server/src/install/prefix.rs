@@ -111,11 +111,14 @@ impl Prefix {
         let from = system.installed_version(self.title, self.media()).map(Version::of_title);
         Versions { from, to: self.version.map(Version::of_title) }
     }
+    /// Whether it is of `title`, or its update or add-on.
+    pub fn is_part_of(&self, title: u64) -> bool {
+        title_id::low(title) == title_id::low(self.title)
+    }
     /// Lets a package of this app from the network in.
     pub fn vouch(&mut self, system: &dyn Titles, presented: Option<Release>) -> Result<()> {
         // Its update title would run in its place.
-        let is_part = |(id, _)| title_id::low(id) == title_id::low(self.title);
-        if !system.own_title().is_some_and(is_part) {
+        if !system.own_title().is_some_and(|(id, _)| self.is_part_of(id)) {
             return Ok(());
         }
         let release = presented.ok_or_else(|| Fault::from(Failure::UnsignedRelease))?;

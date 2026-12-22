@@ -4,7 +4,7 @@ use std::io;
 
 use ctru_sys::{Handle, envIsHomebrew, getThreadCommandBuffer, svcCloseHandle, svcConnectToPort, svcSendSyncRequest};
 use libc::memcpy;
-use server::loader::{Message, PORT};
+use server::loader::{Message, PORT, card_path};
 
 use super::result::check;
 
@@ -35,6 +35,12 @@ pub fn tell(messages: &[Message]) -> io::Result<()> {
     // SAFETY: closes the session opened above, once.
     let closed = check(unsafe { svcCloseHandle(session) });
     sent.and(closed)
+}
+
+/// The card path of the `.3dsx` the app runs as.
+pub fn own_program() -> Option<String> {
+    let started = std::env::args_os().next().filter(|_| runs_as_homebrew())?;
+    card_path(started.to_str()?).map(Into::into)
 }
 
 /// Whether the app runs as a `.3dsx`.

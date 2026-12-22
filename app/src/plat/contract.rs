@@ -235,6 +235,10 @@ impl Titles for Plat {
         self.own
     }
 
+    fn own_program(&self) -> Option<String> {
+        super::loader::own_program()
+    }
+
     /// Named where read; the first caller lists for everyone.
     fn titles(&self, _reads_names: bool) -> io::Result<Vec<Title>> {
         self.read_titles(<[Title]>::to_vec)

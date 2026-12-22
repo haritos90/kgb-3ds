@@ -9,6 +9,7 @@ use crate::lock::LockExt;
 use crate::platform::{Fs, Package, System};
 use crate::pump::Reader;
 use crate::state::{Active, FinishedInstall, Note, SaveNote, State, Transfer, Versions};
+use crate::title_id;
 
 /// Work the install queue runs, such as a script.
 pub trait Errand: Send {
@@ -89,6 +90,11 @@ impl Turn<'_> {
         let size = file.size();
         let mut reader = Reader { file, offset: 0, remaining: size };
         let mut prefix = Prefix::read_as(&mut reader, Package::Cia)?;
+        // The app updates only by its own signed release.
+        let own = system.own_title().map(|(id, _)| id);
+        if own.into_iter().chain([title_id::OWN]).any(|own| prefix.is_part_of(own)) {
+            return Err(Failure::RunningAppReplace.into());
+        }
         prefix.refuse(system)?;
         // It came from the network and carries no signature.
         prefix.vouch(system, None)?;
