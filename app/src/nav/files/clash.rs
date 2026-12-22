@@ -1,11 +1,12 @@
 //! A paste meeting names its folder holds already.
 
 use server::files::{self as jobs, BESIDE_FROM};
+use server::lock::LockExt;
 use server::paths;
 use server::platform::Entry;
 use server::storage::{Change, OnClash, holds_kept, is_on_nand, places_kept};
 use server::toast::Toast;
-use server::undo;
+use server::undo::{self, Item};
 use ui::Label;
 use ui::model::{Command, Key, Line, Prompt, Tone};
 use ui::screens;
@@ -30,6 +31,10 @@ pub struct Clash {
     beside: Option<String>,
     /// Replaced items go forever, not to the undo space.
     pub is_lost: bool,
+    /// Folders to replace, called lost until they are weighed.
+    unweighed: Vec<String>,
+    /// Bytes the undo space has left for them.
+    room: u64,
 }
 
 /// The copy or move of `sources` into `target`.
@@ -45,6 +50,18 @@ fn is_home(sources: &[String], target: &str) -> bool {
 /// Whether one of `sources` lies in NAND.
 fn are_from_nand(sources: &[String]) -> bool {
     sources.iter().any(|source| is_on_nand(source))
+}
+
+/// Undo space left beside the files of `olds`; none: lost.
+fn undo_room(app: &App, target: &str, olds: &[Entry]) -> Option<u64> {
+    let item = |old: &Entry| {
+        let bytes = if old.is_folder { 0 } else { old.size };
+        Item::stored(undo::Kind::Replaced, &paths::join(target, &old.name), old.is_folder, bytes)
+    };
+    let (limit, items) = (undo::limit_now(&app.state), olds.iter().map(item).collect::<Vec<_>>());
+    // Each old item takes an entry of its own.
+    let keeps = items.len() <= undo::ENTRIES_MAX && undo::would_keep(limit, &items);
+    keeps.then(|| limit - items.iter().map(|item| item.bytes).sum::<u64>())
 }
 
 /// Names of `sources` that `listed` holds already.
@@ -68,6 +85,8 @@ impl Clash {
             keeps_both: false,
             beside: None,
             is_lost: false,
+            unweighed: Vec::new(),
+            room: 0,
         }
     }
 
@@ -100,6 +119,17 @@ impl Clash {
     /// Whether Y ends an old item for good.
     pub fn loses_old(&self) -> bool {
         self.is_lost && !self.renames()
+    }
+
+    /// Takes the folders' weight once known; true when they fit.
+    pub fn weigh(&mut self, files: &State) -> bool {
+        if self.unweighed.is_empty() {
+            return false;
+        }
+        let Some(weight) = files.weight_of(&self.unweighed) else { return false };
+        self.unweighed.clear();
+        self.is_lost = weight.bytes > self.room;
+        !self.is_lost
     }
 
     /// The paste as Y answers it.
@@ -176,12 +206,45 @@ impl State {
         let into = |name: &String| paths::join(&target, name);
         // The prompt names the first; the rest may be counted.
         names.sort_by_key(|name| !holds_kept(&into(name)));
-        let is_lost = undo::limit_now(&app.state) == 0 || !names.iter().all(|name| undo::covers(&into(name)));
         let beside = match names.as_slice() {
             [name] => self.beside(clip, &into(name)),
             _ => None,
         };
-        Some(Ask::Clash(Clash { sources, target, is_moving: moving, names, keeps_both: false, beside, is_lost }))
+        let mut clash = Clash {
+            sources,
+            target,
+            is_moving: moving,
+            names,
+            keeps_both: false,
+            beside,
+            is_lost: false,
+            unweighed: Vec::new(),
+            room: 0,
+        };
+        if clash.can_replace() {
+            self.weigh_olds(app, &mut clash);
+        }
+        Some(Ask::Clash(clash))
+    }
+
+    /// Whether Replace loses the old; folders start being weighed.
+    fn weigh_olds(&mut self, app: &App, clash: &mut Clash) {
+        let is_old = |entry: &&Entry| clash.names.iter().any(|name| paths::is_same(&entry.name, name));
+        let olds: Vec<Entry> = self.listed().iter().filter(is_old).cloned().collect();
+        let Some(room) = undo_room(app, &clash.target, &olds) else {
+            clash.is_lost = true;
+            return;
+        };
+        let folders: Vec<Entry> = olds.into_iter().filter(|old| old.is_folder).collect();
+        if folders.is_empty() {
+            return;
+        }
+        let into = |folder: &Entry| paths::join(&clash.target, &folder.name);
+        let unweighed: Vec<String> = folders.iter().map(into).collect();
+        // A folder measured before may have grown.
+        *self.manager.measured.locked() = None;
+        self.measure(app, &folders, unweighed.clone());
+        (clash.is_lost, clash.unweighed, clash.room) = (true, unweighed, room);
     }
 
     /// The name Keep both gives `path`, as listed here.

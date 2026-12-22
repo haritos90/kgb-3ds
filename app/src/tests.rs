@@ -40,7 +40,7 @@ use server::titles::contents::Content;
 use server::titles::listing::Listing;
 use ui::model::{Facts, Icon, Pair};
 
-pub use self::bench::{Bench, answered, card};
+pub use self::bench::{Bench, answered, card, root};
 use self::downloads::Site;
 pub use self::downloads::{Served, Watch};
 pub use self::guard::{GuardedFs, MainThreadGuard};

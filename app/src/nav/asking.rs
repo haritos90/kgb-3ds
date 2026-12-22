@@ -180,6 +180,7 @@ impl Nav {
                 }
                 is_changed
             }
+            Some(Ask::Clash(clash)) => clash.weigh(&self.files),
             _ => false,
         };
         if is_changed {

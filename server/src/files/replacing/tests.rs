@@ -265,6 +265,16 @@ fn an_old_that_cannot_leave_undo_stays_listed_and_said() {
 }
 
 #[test]
+fn an_old_larger_than_the_undo_space_goes_forever_and_the_log_says_so() {
+    let small = UndoSpace::ALL[1];
+    let (root, fs, state) = card("undo-small", small, Box::new(|_| None));
+    std::fs::File::create(root.join("dest/save.sav")).unwrap().set_len(small.bytes() + 1).unwrap();
+    assert_eq!(paste(&fs, &state, Job::Copy, "/save.sav"), "COPY save.sav 3B: 1 replaced");
+    assert_eq!(left(&root), NEW_FILE);
+    assert!(logged(&state, "KEEP save.sav for undo: the undo space is off or too small"));
+}
+
+#[test]
 fn an_old_undo_cannot_take_leaves_no_entry_folder() {
     let (root, fs, state) = card(
         "undo-refuses",

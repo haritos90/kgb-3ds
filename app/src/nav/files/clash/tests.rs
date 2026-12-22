@@ -1,14 +1,16 @@
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
+use server::config::{Settings, UndoSpace};
 use server::state::{Job, Kind, Reach, Subject};
 use ui::model::{Key, Prompt, Tab, Touch};
 
 use crate::app::App;
 use crate::buttons::Buttons;
 use crate::nav::files::actions::Action;
-use crate::nav::tests::{choose, confirm, files, listed, prompt};
+use crate::nav::tests::{choose, confirm, files, listed, prompt, select};
 use crate::nav::{Keys, Nav};
-use crate::tests::{Bench, Fake, SpyFs, answered, card};
+use crate::tests::{Bench, Fake, SpyFs, answered, card, root};
 use crate::view::View;
 use crate::whole::FsExt;
 
@@ -70,6 +72,86 @@ fn a_taken_name_asks_and_b_keeps_everything() {
     assert_eq!(read(&bench, "/box/a.txt"), "old");
     choose(&mut bench, "a.txt", Action::Paste);
     assert!(bench.screens().1.prompt.is_some(), "the clipboard stays after a cancel");
+}
+
+/// The undo space at its smallest, `/box` read again.
+fn small_undo(bench: &mut Bench) -> u64 {
+    let small = UndoSpace::ALL[1];
+    bench.app.update_settings(|settings| settings.undo_space = small);
+    go_to(bench, "/");
+    go_to(bench, "/box");
+    small.bytes()
+}
+
+/// A sparse file of `bytes` at `path`.
+fn sized(name: &str, path: &str, bytes: u64) {
+    std::fs::File::create(root(name).join(path)).unwrap().set_len(bytes).unwrap();
+}
+
+/// What the question warns of, and whether it is dangerous.
+fn warned(bench: &mut Bench) -> (Vec<String>, bool) {
+    let asked = prompt(bench);
+    (asked.lines.iter().map(|line| line.text.clone()).collect(), asked.is_dangerous)
+}
+
+fn forever(line: &str) -> (Vec<String>, bool) {
+    (vec![line.to_string()], true)
+}
+
+const KEPT: (Vec<String>, bool) = (Vec::new(), false);
+
+#[test]
+fn a_replace_says_forever_when_the_undo_space_is_too_small_for_the_old() {
+    let name = "clash-too-large";
+    let mut bench = into_box(name, Action::Copy);
+    sized(name, "box/a.txt", UndoSpace::ALL[1].bytes() + 1);
+    let limit = small_undo(&mut bench);
+    choose(&mut bench, "a.txt", Action::Paste);
+    assert_eq!(warned(&mut bench), forever("Replace deletes the old one forever"));
+    bench.press(Key::B);
+    // Each fits alone, both together do not.
+    go_to(&mut bench, "/");
+    for file in ["a.txt", "b.txt"] {
+        select(&mut bench, file);
+        bench.press(Key::Select);
+        sized(name, &format!("box/{file}"), limit / 2 + 1);
+    }
+    choose(&mut bench, "b.txt", Action::Copy);
+    go_to(&mut bench, "/box");
+    choose(&mut bench, "a.txt", Action::Paste);
+    assert_eq!(warned(&mut bench), forever("Replace deletes the old ones forever"));
+    bench.press(Key::B);
+    sized(name, "box/a.txt", limit / 2 - 1);
+    small_undo(&mut bench);
+    choose(&mut bench, "a.txt", Action::Paste);
+    assert_eq!(warned(&mut bench), KEPT);
+}
+
+#[test]
+fn a_folder_is_called_lost_until_it_is_weighed_and_fits() {
+    let name = "clash-folder";
+    let mut bench = files(name, &[]);
+    for folder in ["/pack", "/box/pack"] {
+        bench.app.sd.mkdirs(folder).unwrap();
+        bench.app.sd.write_all(&format!("{folder}/a.bin"), b"data").unwrap();
+    }
+    let limit = small_undo(&mut bench);
+    go_to(&mut bench, "/");
+    choose(&mut bench, "pack", Action::Copy);
+    go_to(&mut bench, "/box");
+    // No thread is free, so nothing weighs it.
+    bench.fake.is_full.store(true, Ordering::Relaxed);
+    choose(&mut bench, "pack", Action::Paste);
+    assert_eq!(warned(&mut bench), forever("Replace deletes the old one forever"));
+    bench.press(Key::B);
+    bench.fake.is_full.store(false, Ordering::Relaxed);
+    choose(&mut bench, "pack", Action::Paste);
+    assert_eq!(warned(&mut bench), KEPT);
+    bench.press(Key::B);
+    // It grew since: an earlier weight counts no more.
+    sized(name, "box/pack/big.bin", limit);
+    choose(&mut bench, "pack", Action::Paste);
+    assert_eq!(warned(&mut bench), forever("Replace deletes the old one forever"));
 }
 
 #[test]
@@ -152,7 +234,8 @@ fn clash_beside_uses_cached_entries_without_stating_sd() {
     let spy = SpyFs::new(inner);
     let fake = Arc::new(Fake::new());
     let app = App::new(fake.clone(), spy.clone());
-    app.update_settings(|settings| *settings = answered());
+    // With undo off no folder is weighed.
+    app.update_settings(|settings| *settings = Settings { undo_space: UndoSpace::OFF, ..answered() });
     app.state.show_screens(true);
     let mut bench = Bench { view: View::new(app.plat.as_ref()), nav: Nav::starting(&app), app, fake };
     bench.tap(Touch::Tab(Tab::Files));

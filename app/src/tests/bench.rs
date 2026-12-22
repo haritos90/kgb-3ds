@@ -26,7 +26,7 @@ use crate::view::View;
 use crate::whole::FsExt;
 
 /// Where the card of the test `name` lives.
-pub(super) fn root(name: &str) -> PathBuf {
+pub fn root(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/app-unit").join(name)
 }
 

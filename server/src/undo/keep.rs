@@ -200,12 +200,17 @@ impl<'a> Keeping<'a> {
         Ok(Some(Keeping { fs, state, _held: held, book, limit, entry, done }))
     }
 
-    /// Plans `items` on `card`; logs a failure as `what`.
+    /// Plans `items` on `card`; logs why not as `what`.
     #[inline(never)]
     #[optimize(size)]
     pub fn plan_logged(card: Option<&'a dyn Fs>, state: &'a State, items: Vec<Item>, what: Subject) -> Option<Self> {
-        let planned = card.map_or(Ok(None), |card| Keeping::plan(card, state, limit_now(state), items));
-        planned.unwrap_or_else(|error| {
+        let card = card?;
+        let limit = limit_now(state);
+        if limit > 0 && items.iter().all(is_covered) && !would_keep(limit, &items) {
+            not_kept(state, what, &Failure::UndoNeeded.io(io::ErrorKind::StorageFull));
+            return None;
+        }
+        Keeping::plan(card, state, limit, items).unwrap_or_else(|error| {
             not_kept(state, what, &error);
             None
         })
