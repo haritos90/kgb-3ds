@@ -41,18 +41,26 @@ fn a_view_shows_one_copy_of_each_game_and_no_add_ons() {
 fn the_copy_shown_is_the_installed_the_listed_or_the_consoles() {
     let (fs, _, _) = indexed("store-region", fixture::table().as_bytes());
     let shelf = Shelf::default();
-    let shown = |installed: &TitleIds| -> Vec<u64> {
-        seen(&shelf, &fs, &View::default(), installed).1.iter().map(|shown| shown.game.id).collect()
+    let under = |region_first, installed: &TitleIds| -> Vec<u64> {
+        let view = View { region_first, ..View::default() };
+        seen(&shelf, &fs, &view, installed).1.iter().map(|shown| shown.game.id).collect()
     };
+    let shown = |installed: &TitleIds| under(None, installed);
     let [japan, america, europe] = [0, 1, 2].map(fixture::id);
-    assert!(shown(&TitleIds::default()).contains(&japan), "the first without a region");
+    assert!(shown(&TitleIds::default()).contains(&america), "no region published");
+    let chosen = |region| under(Some(region), &TitleIds::default());
+    let has_choice = || chosen("JPN").contains(&japan) && chosen("EUR").contains(&europe);
+    assert!(has_choice());
     shelf.publish(Share { region: Some("EUR"), ..Share::default() });
-    assert!(shown(&TitleIds::default()).contains(&europe));
+    assert!(has_choice() && shown(&TitleIds::default()).contains(&europe));
+    let all = |region_first| View { is_one_per_game: false, region_first, ..View::default() }.query(Some("EUR"));
+    assert_eq!(all(Some("JPN")), all(None), "every copy is kept");
     assert!(play_later::add(&fs, america, "Listed", 1, &TitleIds::default()).unwrap());
     let ids = shown(&TitleIds::default());
     assert!(ids.contains(&america) && !ids.contains(&europe));
     let ids = shown(&TitleIds::new([japan]));
     assert!(ids.contains(&japan) && !ids.contains(&america) && !ids.contains(&europe));
+    assert!(under(Some("EUR"), &TitleIds::new([japan])).contains(&japan));
 }
 
 #[test]

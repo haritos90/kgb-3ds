@@ -118,7 +118,18 @@ fn one_copy_of_a_game_is_the_consoles_unless_all_are_asked_for() {
     fixture.state.shelf().publish(share);
     let one = asked(&fixture, "count=100");
     assert_eq!(number(&one, "matched") as usize, games_table::ROWS / 3);
-    assert!(ids(&one) == ids(&asked(&fixture, "copies=one&count=100")) && !one.contains(r#""region":"JPN""#));
+    for same in ["copies=one&count=100", "region=console&count=100", "region=EUR&count=100"] {
+        assert_eq!(asked(&fixture, same), one, "{same}");
+    }
+    assert!(!one.contains(r#""region":"JPN""#));
+    assert_eq!(asked(&fixture, "copies=all&region=JPN"), asked(&fixture, "copies=all"));
+    for region in ["USA", "JPN"] {
+        let chosen = asked(&fixture, &format!("region={region}&count=100"));
+        assert!(chosen.contains(&format!(r#""region":"{region}""#)) && chosen != one, "{region}");
+        assert_eq!(number(&chosen, "matched"), number(&one, "matched"));
+        fixture.state.shelf().publish(Share { region: Some(region), ..Share::default() });
+        assert_eq!(asked(&fixture, "count=100"), chosen, "a console of {region}");
+    }
     let every = asked(&fixture, "copies=all&q=brindle&count=100");
     assert!(every.contains(r#""region":"JPN""#) && !every.contains(r#""kind":"addon""#));
 }
@@ -183,6 +194,8 @@ fn every_bad_parameter_is_refused_by_name() {
         ("kind", "boardgame"),
         ("genre", "none"),
         ("copies", "two"),
+        ("region", "KOR"),
+        ("region", "usa"),
         ("sort", "added"),
         ("sort", "stars"),
         ("desc", "yes"),

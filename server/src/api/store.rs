@@ -8,7 +8,7 @@ use lang::Language;
 use crate::catalog::{Genre, Listed, Platform};
 use crate::ctx::Runtime;
 use crate::failure::{Failure, Fault, Result};
-use crate::games::{Game, TitleIds};
+use crate::games::{Game, REGIONS_FIRST, TitleIds};
 use crate::http::{Connection, Reply, Request};
 use crate::json::Object;
 use crate::store::games::{IS_ONE_PER_GAME, KINDS, Row, View, browse_kept};
@@ -20,6 +20,8 @@ use crate::title_id;
 const WINDOW_MAX: usize = 100;
 /// The rows of an answer when none are asked for.
 const WINDOW_DEFAULT: usize = 50;
+/// Puts the console's own region first.
+const CONSOLE_REGION: &str = "console";
 
 /// The value of `key`; an empty one counts as none.
 fn given<'a>(request: &'a Request, key: &str) -> Option<Cow<'a, str>> {
@@ -63,12 +65,17 @@ fn view(request: &Request) -> Result<View> {
         "all" => Some(false),
         _ => None,
     };
+    let region = |text: &str| match text {
+        CONSOLE_REGION => Some(None),
+        code => REGIONS_FIRST.iter().find(|region| **region == code).map(|region| Some(*region)),
+    };
     let filter = choice(request, "filter", |key| Filter::of_key(Section::Games, key))?.unwrap_or_default();
     Ok(View {
         filter,
         kind: choice(request, "kind", kind)?,
         genre: choice(request, "genre", Genre::of_key)?,
         is_one_per_game: choice(request, "copies", copies)?.unwrap_or(IS_ONE_PER_GAME),
+        region_first: choice(request, "region", region)?.flatten(),
         sort: sort(request, Section::Games, filter)?,
         text: given(request, "q").unwrap_or_default().into_owned(),
     })

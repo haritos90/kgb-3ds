@@ -29,6 +29,8 @@ pub const LINE_MAX_BYTES: usize = 1024;
 pub const ROWS_MAX: usize = u16::MAX as usize;
 /// Bytes read from the card at a time.
 pub const CHUNK_BYTES: usize = 16 << 10;
+/// Regions a person may put first; the others follow so.
+pub const REGIONS_FIRST: [&str; 3] = ["USA", "EUR", "JPN"];
 
 /// What the card holds of the games table.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,9 +52,9 @@ pub struct Query {
     pub genre: Option<Genre>,
     /// Region codes from `region::CODES`; none keeps every row.
     pub regions: Vec<&'static str>,
-    /// One copy per game: installed, listed, `region_first`'s, else the first.
+    /// One copy per game: installed, listed, else by region.
     pub is_one_per_game: bool,
-    /// The console's region code, such as `EUR`.
+    /// The region code whose copy leads, such as `EUR`.
     pub region_first: Option<&'static str>,
     pub presence: Presence,
     /// Words each found in the name or the publisher.

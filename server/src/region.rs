@@ -8,6 +8,8 @@ const AUSTRALIA_BIT: u32 = 1 << 3;
 /// Position of the destination letter, as in `CTR-P-AMKE`.
 const CODE_LETTER_AT: usize = 3;
 const CODE_LETTERS: usize = 4;
+/// The destination letter of copies sold for every region.
+const FREE_LETTER: u8 = b'A';
 
 /// Codes a title is locked to; none when open.
 pub fn locks(bits: u32) -> Vec<&'static str> {
@@ -19,12 +21,21 @@ pub fn locks(bits: u32) -> Vec<&'static str> {
     CODES.iter().enumerate().filter(|(i, _)| wanted & (1 << i) != 0).map(|(_, code)| *code).collect()
 }
 
+/// The letter of a product code that tells its destination.
+fn destination(code: &str) -> Option<u8> {
+    let letters = code.trim().rsplit('-').next().filter(|tail| tail.len() == CODE_LETTERS)?;
+    letters.as_bytes().get(CODE_LETTER_AT).copied()
+}
+
+/// Whether a product code's last letter stands for every region.
+pub(crate) fn is_free(code: &str) -> bool {
+    destination(code) == Some(FREE_LETTER)
+}
+
 /// The code a product code's last letter names.
 pub(crate) fn of_product_code(code: &str) -> Option<&'static str> {
-    let letters = code.trim().rsplit('-').next().filter(|tail| tail.len() == CODE_LETTERS)?;
-    let letter = letters.as_bytes().get(CODE_LETTER_AT)?;
     // Only the letters 3dbrew confirms.
-    match letter {
+    match destination(code)? {
         b'J' => Some("JPN"),
         b'E' => Some("USA"),
         b'P' => Some("EUR"),
@@ -86,6 +97,12 @@ mod tests {
         assert_eq!(label(None, Some("CTR-P-AMK")), None);
         assert_eq!(label(None, Some("")), None);
         assert_eq!(label(None, None), None);
+    }
+
+    #[test]
+    fn a_region_free_copy_names_no_region() {
+        assert!(is_free("CTR-P-ALGA") && is_free(" KTR-N-BNEA "));
+        assert!(!["CTR-P-AMKE", "CTR-P-AMKK", "CTR-P-AMA", "A", ""].into_iter().any(is_free));
     }
 
     #[test]

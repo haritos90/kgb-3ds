@@ -32,6 +32,8 @@ pub struct View {
     pub genre: Option<Genre>,
     /// One copy of each game; not under Play later.
     pub is_one_per_game: bool,
+    /// One of `REGIONS_FIRST`; none for the console's own.
+    pub region_first: Option<&'static str>,
     pub sort: Sort,
     pub text: String,
 }
@@ -43,6 +45,7 @@ impl Default for View {
             kind: None,
             genre: None,
             is_one_per_game: IS_ONE_PER_GAME,
+            region_first: None,
             sort: Sort::first(Section::Games, Filter::All),
             text: String::new(),
         }
@@ -68,19 +71,20 @@ impl View {
         View { filter, sort: if is_kept { self.sort } else { Sort::by(orders[0]) }, ..self }
     }
 
-    /// What the table is asked on a console of `region`.
-    fn query(&self, region: Option<&'static str>) -> Query {
-        let own = games::Sort { key: self.sort.key.into(), is_descending: self.sort.is_descending };
+    /// What a console of region `own` asks the table.
+    fn query(&self, own: Option<&'static str>) -> Query {
+        let sort = games::Sort { key: self.sort.key.into(), is_descending: self.sort.is_descending };
         Query {
             kinds: self.kind.map_or_else(|| KINDS.to_vec(), |kind| vec![kind]),
             platforms: Vec::new(),
             genre: self.genre,
             regions: Vec::new(),
             is_one_per_game: self.is_one_per_game,
-            region_first: region.filter(|_| self.is_one_per_game),
+            region_first: self.region_first.or(own).filter(|_| self.is_one_per_game),
             presence: self.filter.presence(),
             text: tidied(&self.text),
-            sort: if self.filter == Filter::PlayLater { games::Sort::default() } else { own },
+            // Play later asks for the counts alone.
+            sort: if self.filter == Filter::PlayLater { games::Sort::default() } else { sort },
         }
     }
 }

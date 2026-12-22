@@ -328,7 +328,7 @@ The Store lists the games of the games table the console keeps. A person marks g
 
 | Route | Query and body | What it does | Answers | Refuses and fails with |
 |---|---|---|---|---|
-| `GET /:api/store/games` | `filter`, `kind`, `genre`, `copies`, `sort`, `desc`, `q`, `first`, `count` | Lists a window of the games, under Play later with or without a games table. | 200, an object | 400 `invalid_request` with the parameter's name as `detail` for a value it does not take; 412 `file_changed` when the table is replaced meanwhile. |
+| `GET /:api/store/games` | `filter`, `kind`, `genre`, `copies`, `region`, `sort`, `desc`, `q`, `first`, `count` | Lists a window of the games, under Play later with or without a games table. | 200, an object | 400 `invalid_request` with the parameter's name as `detail` for a value it does not take; 412 `file_changed` when the table is replaced meanwhile. |
 | `POST /:api/play_later` | `id` | Adds a game of the table to Play later, under the table's name. | 200, `{"listed":true,"added":1797550029}`; a game on the list already keeps its first `added` | 400 `invalid_title_id`; 409 `play_later_installed` for an installed title; 404 `not_in_games_table`; 409 `play_later_full` for more than 300 games. |
 | `DELETE /:api/play_later` | `id` | Takes a title off Play later. | 200, `{"listed":false}`, also when it was not on it | 400 `invalid_title_id`. |
 
@@ -337,7 +337,8 @@ The Store lists the games of the games table the console keeps. A person marks g
 | `filter` | `all`, the default, `installed`, `not_installed` or `play_later`. |
 | `kind` | `game`, `dsiware`, `virtual_console` or `demo`; every kind without it. |
 | `genre` | `action`, `adventure`, `arcade`, `board`, `communication`, `education`, `fighting`, `lifestyle`, `multiplayer`, `music`, `party`, `platformer`, `puzzle`, `racing`, `rpg`, `shooter`, `simulation`, `sports`, `strategy`, `training` or `utility`; every genre without it. |
-| `copies` | `one`, the default, for one copy of a game sold in several regions: the installed one, else the one on Play later, else the console's region's, else the first. `all` for every copy. Under Play later each marked copy is a row. |
+| `copies` | `one`, the default, for one copy of a game sold in several regions: the installed one, else the one on Play later, else as `region` says. `all` for every copy. Under Play later each marked copy is a row. |
+| `region` | Whose copy a game's one row shows first: `console`, the default, for the console's own region, `USA`, `EUR` or `JPN`. Without such a copy it is the region-free one, else the first there is of `USA`, `EUR` and `JPN`, else the first in the table. |
 | `sort` | `name`, the default, `publisher` or `released`. Under Play later also `added`, its default. Rows without the value come last. |
 | `desc` | `1` for the last first, `0` for the first first. By default `name` and `publisher` run from A to Z, `released` and `added` from the newest. |
 | `q` | Words that must each be in the name or the publisher, whatever their case and accents; the first 64 characters count. |

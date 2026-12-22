@@ -13,7 +13,7 @@ use crate::platform::{FileRead, Fs};
 use crate::storage::{GAMES_FILE, GAMES_INDEX_FILE};
 
 /// Opens the file; its digit moves with layout and fold.
-const MAGIC: [u8; 4] = *b"KGG1";
+const MAGIC: [u8; 4] = *b"KGG2";
 /// Bytes before the first section.
 pub(super) const HEAD_BYTES: usize = 4 + 8 + 8 + 32 + 3 * 4 + 3 * 4 + COLUMNS_BYTES;
 /// A row's packed genres, platform, kind and region.

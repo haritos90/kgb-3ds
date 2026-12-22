@@ -28,14 +28,16 @@ const PLATFORM_MASK: u32 = 0xF;
 const KIND_SHIFT: u32 = 25;
 const KIND_MASK: u32 = 0x7;
 const REGION_SHIFT: u32 = 28;
-const REGION_MASK: u32 = 0x7;
+const REGION_MASK: u32 = 0xF;
+/// The region number of copies sold for every region.
+pub(super) const REGION_FREE: u8 = 8;
 /// The most game code letters a key packs.
 const GAME_KEY_BYTES: usize = 8;
 
 const _: () = assert!(Genre::ALL.len() <= PLATFORM_SHIFT as usize);
 const _: () = assert!(Platform::ALL.len() < PLATFORM_MASK as usize);
 const _: () = assert!(Listed::ALL.len() <= KIND_MASK as usize + 1);
-const _: () = assert!(region::CODES.len() <= REGION_MASK as usize);
+const _: () = assert!(region::CODES.len() < REGION_FREE as usize && REGION_FREE as u32 <= REGION_MASK);
 
 /// Where the needed cells sit in every row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -129,7 +131,8 @@ impl<'a> Row<'a> {
     /// Its genres, platform, kind and region, packed for the index.
     pub(super) fn facts(&self) -> u32 {
         let platform = self.store.platform.map_or(0, |platform| platform as u32 + 1);
-        let region = region::of_product_code(self.product).and_then(region_number).map_or(0, u32::from);
+        let named = || region::of_product_code(self.product).and_then(region_number).unwrap_or_default();
+        let region = u32::from(if region::is_free(self.product) { REGION_FREE } else { named() });
         self.store.genre_bits() | platform << PLATFORM_SHIFT | (self.kind as u32) << KIND_SHIFT | region << REGION_SHIFT
     }
 

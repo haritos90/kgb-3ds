@@ -9,9 +9,9 @@ use super::index::{
 };
 use super::lookup::Lines;
 use super::marks::{RowMarks, RowSet};
-use super::row::{Filter, region_number};
+use super::row::{Filter, REGION_FREE, region_number};
 use super::scan::{Piece, lines};
-use super::{CHUNK_BYTES, Game, Presence, Query, Sort};
+use super::{CHUNK_BYTES, Game, Presence, Query, REGIONS_FIRST, Sort};
 use crate::bytes::{u16_le, u32_le};
 use crate::card::read_exact_at;
 use crate::failure::Failure;
@@ -83,8 +83,8 @@ impl Catalogue {
             keep_by_texts(index.as_mut(), self.head, scratch)?;
         }
         if query.is_one_per_game {
-            let first = query.region_first.and_then(region_number);
-            one_per_game(index.as_mut(), self.head, first, marks, scratch)?;
+            let regions = regions_shown(query.region_first);
+            one_per_game(index.as_mut(), self.head, &regions, marks, scratch)?;
         }
         let (any, installed) = (scratch.kept.len(), scratch.kept.shared(&marks.installed));
         let counts = Counts { any, installed, not_installed: any - installed };
@@ -127,19 +127,26 @@ fn keep_by_texts(index: &mut dyn FileRead, head: Head, scratch: &mut Scratch) ->
     if row == head.rows() { Ok(()) } else { Err(changed()) }
 }
 
+/// Region numbers in the order their copies are shown.
+fn regions_shown(first: Option<&str>) -> [Option<u8>; 2 + REGIONS_FIRST.len()] {
+    let [second, third, fourth] = REGIONS_FIRST.map(region_number);
+    [first.and_then(region_number), Some(REGION_FREE), second, third, fourth]
+}
+
 /// Of each game's kept copies, leaves the one to show.
 fn one_per_game(
     index: &mut dyn FileRead,
     head: Head,
-    region_first: Option<u8>,
+    regions: &[Option<u8>],
     marks: &RowMarks,
     scratch: &mut Scratch,
 ) -> io::Result<()> {
     let Scratch { chunk, kept, .. } = scratch;
     // Lower is better; the first of equals stays.
     let standing = |row: usize, region: u8| {
-        let ranks = [marks.installed.contains(row), marks.listed.contains(row), region_first == Some(region)];
-        ranks.iter().position(|is_met| *is_met).unwrap_or(ranks.len())
+        let has_region = regions.iter().map(|shown| *shown == Some(region));
+        let ranks = [marks.installed.contains(row), marks.listed.contains(row)].into_iter().chain(has_region);
+        ranks.zip(0..).find(|(is_met, _)| *is_met).map_or(usize::MAX, |(_, rank)| rank)
     };
     let mut best: Option<(usize, usize)> = None;
     section(index, head.editions_at(), head.rows(), EDITION_BYTES, chunk, |_, record| {

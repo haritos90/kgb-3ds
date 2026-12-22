@@ -115,8 +115,15 @@ fn expected(query: &Query, console: &Console) -> (Vec<u64>, Counts) {
     let mut kept: Vec<&Expected> = rows.iter().filter(keeps).collect();
     if query.is_one_per_game {
         let standing = |row: &Expected| {
-            let is_first = query.region_first.is_some() && row.region == query.region_first;
-            (!console.installed.contains(row.id), !console.listed.contains(row.id), !is_first, row.row)
+            let has_first = query.region_first.is_some() && row.region == query.region_first;
+            let region = match row.region {
+                _ if has_first => 0,
+                Some("USA") => 1,
+                Some("EUR") => 2,
+                Some("JPN") => 3,
+                _ => 4,
+            };
+            (!console.installed.contains(row.id), !console.listed.contains(row.id), region, row.row)
         };
         let game = |row: &Expected| if row.kind == Listed::Addon { (1, row.row) } else { (0, row.row / 3) };
         let best = |row: &&Expected| {
