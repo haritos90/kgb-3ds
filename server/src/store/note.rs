@@ -77,7 +77,8 @@ impl Origin {
 
 /// `path` as the card compares it.
 pub(super) fn folded(path: &str) -> String {
-    paths::folded(path).collect()
+    // The same for plain letters, and much faster.
+    if path.is_ascii() { path.to_ascii_lowercase() } else { paths::folded(path).collect() }
 }
 
 /// One script's last run.

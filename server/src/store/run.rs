@@ -10,7 +10,7 @@ use super::consent::{Consent, picked_in};
 use super::fetch::Web;
 use super::follow::{Ask, Ending, Follow, Listed};
 use super::ground::Ground;
-use super::note::{Installed, Notes, Origin, Owned, Placed};
+use super::note::{Installed, Notes, Origin, Owned, Placed, folded};
 use super::pattern::{Looks, Pattern};
 use super::place;
 use super::place::Output;
@@ -290,7 +290,8 @@ impl Work<'_, '_> {
         files: Vec<(String, String)>,
         folders: &[String],
     ) -> Result<()> {
-        let is_scratch = |(_, path): &(String, String)| self.order.plan.is_deleted_after(at + 1, path);
+        let deleted = self.order.plan.deleted_from(at + 1);
+        let is_scratch = |(_, path): &(String, String)| deleted.contains(&folded(path));
         let (scratch, kept): (Vec<_>, Vec<_>) = files.into_iter().partition(is_scratch);
         for (aside, path) in scratch {
             self.scratch.hold(self.turn.fs(), &path, aside);

@@ -137,6 +137,24 @@ fn a_plan_tells_what_it_does_to_old_files() {
 }
 
 #[test]
+fn the_longest_script_tells_each_effect_once_whatever_its_case() {
+    let long = "a".repeat(200);
+    let paths: Vec<String> = (0..MOST_STEPS / 4).map(|at| format!("/{long}/{at:02}.CIA")).collect();
+    let lower: Vec<String> = paths.iter().map(|path| path.to_lowercase()).collect();
+    let mut steps = Vec::new();
+    for (at, (path, lower)) in paths.iter().zip(&lower).enumerate() {
+        let download = Step::Download { link: "https://example.com/a.cia".into(), to: path.clone() };
+        // Scratch when even, else deleted before too.
+        let delete = Step::Delete { path: lower.clone() };
+        steps.extend(if at % 2 == 0 { vec![download, delete] } else { vec![delete.clone(), download, delete] });
+    }
+    let wanted: Vec<Effect<'_>> =
+        (1..paths.len()).step_by(2).flat_map(|at| [Effect::Deletes(&lower[at]), Effect::Covers(&paths[at])]).collect();
+    assert!(steps.len() <= MOST_STEPS);
+    assert_eq!(Plan { steps }.effects(), wanted);
+}
+
+#[test]
 fn a_rar_archive_is_refused_by_its_name() {
     for name in ["/a.rar", "/s/B.RAR"] {
         let fields = ["file", name, "input", "", "output", "/"];
@@ -239,19 +257,25 @@ fn a_question_and_its_name_are_bounded() {
 const DOWNLOAD: (&str, &[&str]) = ("downloadFile", &["file", "https://example.com/a", "output", "/a.cia"]);
 const DELETE: (&str, &[&str]) = ("deleteFile", &["file", "/A.cia"]);
 
+fn is_scratch(plan: &Plan, path: &str) -> bool {
+    plan.scratches().contains(&folded(path))
+}
+
 #[test]
 fn a_file_made_and_later_deleted_is_scratch() {
     let whole = plan(&[DOWNLOAD, ("installCia", &["file", "/a.cia"]), DELETE]);
-    assert!(whole.is_scratch("/a.cia") && whole.is_deleted_after(1, "/a.cia") && !whole.is_deleted_after(3, "/a.cia"));
-    assert!(!whole.is_scratch("/b.cia"));
+    assert!(
+        is_scratch(&whole, "/a.cia") && whole.is_deleted_after(1, "/a.cia") && !whole.is_deleted_after(3, "/a.cia")
+    );
+    assert!(!is_scratch(&whole, "/b.cia"));
     // Kept, or gone before it is made.
-    assert!(!plan(&[DOWNLOAD]).is_scratch("/a.cia"));
-    assert!(!plan(&[DELETE, DOWNLOAD]).is_scratch("/a.cia"));
-    assert!(!plan(&[DELETE]).is_scratch("/a.cia"));
-    assert!(!plan(&[DELETE, DOWNLOAD, DELETE]).is_scratch("/a.cia"));
+    assert!(!is_scratch(&plan(&[DOWNLOAD]), "/a.cia"));
+    assert!(!is_scratch(&plan(&[DELETE, DOWNLOAD]), "/a.cia"));
+    assert!(!is_scratch(&plan(&[DELETE]), "/a.cia"));
+    assert!(!is_scratch(&plan(&[DELETE, DOWNLOAD, DELETE]), "/a.cia"));
     // Made again, or moved in between.
-    assert!(!plan(&[DOWNLOAD, DELETE, DOWNLOAD]).is_scratch("/a.cia"));
-    assert!(!plan(&[DOWNLOAD, ("move", &["old", "/A.cia", "new", "/b.cia"]), DELETE]).is_scratch("/a.cia"));
+    assert!(!is_scratch(&plan(&[DOWNLOAD, DELETE, DOWNLOAD]), "/a.cia"));
+    assert!(!is_scratch(&plan(&[DOWNLOAD, ("move", &["old", "/A.cia", "new", "/b.cia"]), DELETE]), "/a.cia"));
 }
 
 #[test]
@@ -260,7 +284,7 @@ fn a_step_that_may_be_passed_over_makes_nothing_scratch() {
     let ask = ("promptMessage", &["message", "Go on?", "count", "1"][..]);
     for passing in [skip, ask] {
         for steps in [[passing, DOWNLOAD, DELETE], [DOWNLOAD, passing, DELETE], [DOWNLOAD, DELETE, passing]] {
-            assert!(!plan(&steps).is_scratch("/a.cia"), "{steps:?}");
+            assert!(!is_scratch(&plan(&steps), "/a.cia"), "{steps:?}");
         }
     }
 }
@@ -272,7 +296,7 @@ fn a_member_put_at_its_own_path_can_be_scratch() {
         ("installCia", &["file", "/a.cia"]),
         DELETE,
     ]);
-    assert!(whole.is_scratch("/a.cia"));
+    assert!(is_scratch(&whole, "/a.cia"));
 }
 
 #[test]

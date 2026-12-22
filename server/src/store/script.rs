@@ -1,6 +1,8 @@
 //! Download scripts, checked whole before any is offered.
 
-use super::note::Origin;
+use std::collections::{HashMap, HashSet};
+
+use super::note::{Origin, folded};
 use super::pattern::Pattern;
 use super::place::{self, Output};
 use super::words::{Shape, named};
@@ -237,7 +239,7 @@ impl Step {
 }
 
 /// What a step does to files already there.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Effect<'a> {
     /// Puts one file there, over an old one.
     Covers(&'a str),
@@ -256,6 +258,15 @@ pub enum Effect<'a> {
 /// Whether `step` deletes `path`.
 fn deletes(step: &Step, path: &str) -> bool {
     matches!(step, Step::Delete { path: gone } if paths::is_same(gone, path))
+}
+
+/// What a script did to one path so far.
+#[derive(PartialEq, Eq)]
+enum Touched {
+    Made,
+    /// Made, then deleted, and nothing else.
+    Scratch,
+    Otherwise,
 }
 
 /// The steps of a script this console runs.
@@ -285,13 +296,29 @@ impl Plan {
         !self.steps.iter().any(|step| matches!(step, Step::Ask { .. } | Step::Skip { .. }))
     }
 
-    /// Whether `path` is made once, deleted once, and nothing else.
-    pub fn is_scratch(&self, path: &str) -> bool {
-        let touches = |step: &&Step| step.changes().iter().any(|changed| paths::is_same(changed, path));
-        let mut touching = self.steps.iter().filter(touches);
-        let is_made = touching.next().is_some_and(|step| step.makes().is_some_and(|made| paths::is_same(made, path)));
-        let is_deleted = touching.next().is_some_and(|step| deletes(step, path));
-        is_made && is_deleted && touching.next().is_none() && self.is_straight()
+    /// Paths, folded, made once, deleted once, and nothing else.
+    fn scratches(&self) -> HashSet<String> {
+        let mut known: HashMap<String, Touched> = HashMap::new();
+        if !self.is_straight() {
+            return HashSet::new();
+        }
+        for step in &self.steps {
+            for path in step.changes().into_iter().map(folded) {
+                let touched = match (known.get(&path), step) {
+                    (None, _) if step.makes().is_some() => Touched::Made,
+                    (Some(Touched::Made), Step::Delete { .. }) => Touched::Scratch,
+                    _ => Touched::Otherwise,
+                };
+                known.insert(path, touched);
+            }
+        }
+        known.into_iter().filter(|(_, touched)| *touched == Touched::Scratch).map(|(path, _)| path).collect()
+    }
+
+    /// Paths, folded, that steps from `next` on delete.
+    pub fn deleted_from(&self, next: usize) -> HashSet<String> {
+        let steps = self.steps.iter().skip(next);
+        steps.filter_map(|step| if let Step::Delete { path } = step { Some(folded(path)) } else { None }).collect()
     }
 
     /// Card paths its steps from `next` on name to change.
@@ -314,29 +341,23 @@ impl Plan {
 
     /// What its text alone tells it does to old files.
     pub fn effects(&self) -> Vec<Effect<'_>> {
-        let mut found: Vec<Effect<'_>> = Vec::new();
-        for effect in self.steps.iter().filter_map(Step::effect) {
-            let is_scratch = match effect {
-                Effect::Covers(path) | Effect::Fills(path) | Effect::Deletes(path) => self.is_scratch(path),
-                Effect::Moves { .. } | Effect::Removes(_) => false,
-            };
-            if !is_scratch && !found.contains(&effect) {
-                found.push(effect);
-            }
-        }
-        found
+        let (scratches, mut seen) = (self.scratches(), HashSet::new());
+        let is_scratch = |effect: &Effect<'_>| match effect {
+            Effect::Covers(path) | Effect::Fills(path) | Effect::Deletes(path) => scratches.contains(&folded(path)),
+            Effect::Moves { .. } | Effect::Removes(_) => false,
+        };
+        let effects = self.steps.iter().filter_map(Step::effect);
+        effects.filter(|effect| !is_scratch(effect) && seen.insert(*effect)).collect()
     }
 
     /// Start-up and system paths it changes, named before it runs.
     pub fn guarded(&self) -> Vec<&str> {
-        let mut found: Vec<&str> = Vec::new();
-        for path in self.steps.iter().flat_map(Step::changes) {
-            let is_named = found.iter().any(|named| paths::is_same(named, path));
-            if place::is_guarded(path) && !is_named && !self.is_scratch(path) {
-                found.push(path);
-            }
-        }
-        found
+        let (scratches, mut seen) = (self.scratches(), HashSet::new());
+        let is_new = |path: &&str| {
+            let key = folded(path);
+            !scratches.contains(&key) && seen.insert(key)
+        };
+        self.steps.iter().flat_map(Step::changes).filter(|path| place::is_guarded(path)).filter(is_new).collect()
     }
 }
 
