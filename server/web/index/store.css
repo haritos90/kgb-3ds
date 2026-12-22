@@ -1,0 +1,47 @@
+/* store: two sections, their choices, a list drawn in windows */
+main:not([data-v="store"]) #storeTools { display: none }
+#storeTools { flex-wrap: wrap; height: auto; min-height: 44px; padding: 7px 10px }
+#storeTools .chips { flex: none }
+#storeTools .chip { scroll-margin-inline: 8px }
+.seg { display: flex; flex: none; border: 1px solid var(--outline); border-radius: 6px; overflow: hidden }
+.seg button { height: 26px; padding: 0 14px; border: 0; background: var(--panel); cursor: pointer }
+.seg button + button { border-left: 1px solid var(--outline) }
+.seg [aria-pressed="true"] { background: var(--chosen); color: var(--on-chosen); font-weight: 600 }
+.seg button:focus-visible { outline-offset: -3px }
+.par { display: flex; align-items: center; gap: 6px; flex: none; margin-left: 6px; color: var(--muted-text); font-size: 12px; white-space: nowrap }
+.par select { max-width: 170px; font-size: 13px }
+.wt { table-layout: fixed }
+.wt .c-mk { width: 32px; padding: 0 0 0 10px }
+.wt .c-by { width: 26% }
+.wt .c-vn, .wt .c-dy { width: 104px }
+.wt .c-st { width: 72px }
+.wt .c-kd { width: 118px }
+.wt .c-rn { width: 64px }
+.t .sp td { height: 0; min-height: 0; padding: 0; border: 0 }
+.gone td { color: var(--muted-text) }
+.mk { display: grid; place-items: center; width: 16px; height: 16px; color: var(--accent) }
+.mk .i { width: 14px; height: 14px; stroke-width: 2 }
+.mk.installed { color: var(--success) }
+.mk.update { color: var(--warning) }
+.mk .dot { background: currentColor }
+.ib > .lbl { margin-top: 16px }
+.ab { margin-top: 6px; overflow-wrap: anywhere }
+
+@media (min-width: 900px) {
+  .wt th, .wt td, .wt th:nth-child(2), .wt td:nth-child(2) { width: auto; max-width: none }
+  .so { display: none }
+}
+/* a computer orders the list by its column heads, so those that order stay */
+@media (min-width: 900px) and (max-width: 1499px) { .later .c-kd { display: none } }
+@media (min-width: 900px) and (max-width: 1199px) {
+  .wt .c-kd, .wt .c-vn, .later .c-rn { display: none }
+  .later .c-by { width: 20% }
+}
+@media (max-width: 899px) {
+  #storeTools { flex-wrap: nowrap; min-height: 52px; padding: 7px 8px; overflow-x: auto; scrollbar-width: none }
+  .seg { flex: 1 }
+  .seg button { flex: 1; height: 34px; padding: 0 8px }
+  main[data-v="store"] .tb .gap { display: none }
+  .wt th:not(.c-mk, .c-nm, .fact), .wt td[class]:not(.c-mk, .c-nm, .fact) { display: none }
+  .wt .fact { display: table-cell; width: 38%; text-align: right; color: var(--muted-text) }
+}

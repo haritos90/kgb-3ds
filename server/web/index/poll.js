@@ -1,5 +1,5 @@
 // Requests: one status read for every view; lists and the log only on screen.
-const docked = () => !narrow.matches && !S.min && (S.v === "files" || S.v === "titles");
+const docked = () => !narrow.matches && !S.min && ["files", "titles", "store"].includes(S.v);
 const activityShown = () => S.v === "activity" || (narrow.matches ? S.v === "home" : docked() && S.dock === "activity");
 const logShown = () => S.v === "log" || (docked() && S.dock === "log");
 function takeInfo(i) {
@@ -28,6 +28,7 @@ function takeInfo(i) {
     box.scrollTop = top;
     renderPane();
   }
+  storeFollow(i.store + " " + i.titles);
   return checkEnded(i.ended);
 }
 const rowSig = (r) =>

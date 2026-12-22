@@ -109,7 +109,7 @@ const context = {
   setTimeout: (fn, ms = 0) => (timers.push({ id: ++timerId, at: now + ms, fn }), timerId),
   clearTimeout: (id) => (timers = timers.filter((t) => t.id !== id)),
   useMarks: () => false, useShape: () => false, takeTheme() {}, themeSending: false, webTheme: "dark",
-  remoteFollow() {}, restarting() {},
+  remoteFollow() {}, storeFollow() {}, restarting() {},
 };
 context.window = context;
 vm.createContext(context);

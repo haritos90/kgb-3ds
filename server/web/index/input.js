@@ -154,6 +154,7 @@ function longPress(at) {
 function rowMenu(e) {
   const node = e.target.closest("tbody tr, .ar[data-key]");
   if (!node) return;
+  if (S.v === "store") return storeMenu(e);
   if (tapping() && !node.matches(".ar")) return rowOptions(rows[node.sectionRowIndex], e.clientX, e.clientY);
   pickRow(node);
   if (!node.matches(".ar")) return openMenu(paneActs(), $("paneTitle").textContent, e.clientX, e.clientY);
@@ -185,6 +186,7 @@ let pressed = false,
   pressAt = [0, 0];
 $("list").addEventListener("click", (e) => {
   if (pressed) return (pressed = false);
+  if (S.v === "store") return storeClick(e);
   const head = e.target.closest("th[data-sort]");
   if (head) {
     const [k, d] = S.sort[S.v];
@@ -206,7 +208,7 @@ $("list").addEventListener("click", (e) => {
 // Phones opened the row at its first tap.
 $("list").addEventListener("dblclick", (e) => {
   const tr = e.target.closest("tbody tr");
-  if (tr && !tapping() && !e.target.closest("[data-a], .ck")) openRow(rows[tr.sectionRowIndex]);
+  if (tr && S.v !== "store" && !tapping() && !e.target.closest("[data-a], .ck")) openRow(rows[tr.sectionRowIndex]);
 });
 $("acts").addEventListener("click", (e) => {
   if (pressed) return (pressed = false);
@@ -342,9 +344,10 @@ document.addEventListener("input", (e) => {
   if (!v) return;
   S.q[v] = e.target.value;
   if (v === "log") for (const row of $("logLines").children) matchLine(row);
+  else if (S.v === "store") storeTyped();
   else renderList();
 });
-// Keys: the key beside each action; arrows, Space, Enter, Backspace; 1-6 for views.
+// Keys: the key beside each action; arrows, Space, Enter, Backspace; 1-7 for views.
 const keyNames = { Enter: "↵", Delete: "⌦", Backspace: "⌫", Escape: "⎋" };
 document.addEventListener("keydown", (e) => {
   if ($("dlg").open) return;
@@ -366,16 +369,17 @@ document.addEventListener("keydown", (e) => {
     S.sel = new Set(rows.filter((r) => !r.job).map(keyOf));
     return paintSel();
   }
-  const n = "123456".indexOf(e.key),
+  const n = "1234567".indexOf(e.key),
     step = { ArrowDown: 1, ArrowUp: -1, PageDown: 10, PageUp: -10, Home: -1e9, End: 1e9 }[e.key];
   if (n >= 0) return show(views[n][0]);
   // Remote control takes the other keys itself.
   if (S.v === "remote") return;
   if (e.key === "/") {
-    const f = document.querySelector(`[data-filter="${S.v}"]`);
+    const f = document.querySelector(`[data-filter="${S.v === "store" ? S.store : S.v}"]`);
     return f && (e.preventDefault(), f.focus());
   }
   if (e.key === "`") return clicks.dmin();
+  if (step && S.v === "store") return e.preventDefault(), storeMove(step);
   if (step && rows.length && ["files", "titles", "activity"].includes(S.v)) return e.preventDefault(), moveCursor(step, e.shiftKey, e.ctrlKey);
   if (k === " " && S.v === "files" && curRow()) {
     e.preventDefault();

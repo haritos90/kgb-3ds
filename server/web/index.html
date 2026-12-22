@@ -13,6 +13,7 @@
     {{palette}}
     {{part:index.css}}
     {{part:index/remote.css}}
+    {{part:index/store.css}}
   </style>
   <main>
     <aside class="side" id="side">
@@ -42,6 +43,7 @@
     <header class="stat" id="stat"></header>
     <section class="main">
       <div class="tb" id="bar"></div>
+      <div class="tb" id="storeTools"></div>
       <div class="tw" id="list" tabindex="0"></div>
       <div class="foot" id="foot"></div>
     </section>
@@ -140,6 +142,8 @@
     <symbol id="i-lock" viewBox="0 0 16 16"><rect x="3.5" y="7" width="9" height="7" rx="1.2" /><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" /></symbol>
     <symbol id="i-remote" viewBox="0 0 16 16"><rect x="2" y="1.5" width="12" height="6.5" rx="1" /><rect x="3.5" y="9.5" width="9" height="5" rx="1" /></symbol>
     <symbol id="i-copy" viewBox="0 0 16 16"><rect x="5.5" y="5.5" width="8" height="8" rx="1" /><path d="M10.5 5.5v-3h-8v8h3" /></symbol>
+    <symbol id="i-store" viewBox="0 0 16 16"><path d="M3 6h10l-1 7.5H4zM5.5 6V4h5v2" /></symbol>
+    <symbol id="i-later" viewBox="0 0 16 16"><path d="M4 1.5h8v13l-4-3-4 3z" /></symbol>
   </svg>
   <script>
     "use strict";
@@ -166,6 +170,10 @@
     {{part:index/links.js}}
 
     {{part:index/remote.js}}
+
+    {{part:index/store.js}}
+
+    {{part:index/storecard.js}}
 
     {{part:index/start.js}}
   </script>

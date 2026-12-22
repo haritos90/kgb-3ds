@@ -1,12 +1,13 @@
 const views = [
   ["files", T.tab_files, "folder"],
   ["titles", T.tab_titles, "grid"],
+  ["store", T.tab_store, "store"],
   ["activity", T.tab_activity, "act"],
   ["system", T.tab_system, "gauge"],
   ["log", T.head_log, "log"],
   ["remote", T.web_remote_control, "remote"],
 ];
-const tabs = [["home", T.tab_home, "home"], views[2], views[1], views[0], views[3], ["remote", T.web_remote_tab, "remote"]];
+const tabs = [["home", T.tab_home, "home"], views[3], views[1], views[0], views[2], views[4], ["remote", T.web_remote_tab, "remote"]];
 const empty = (ic, text, error = false, extra = "") => `<div class="empty${error ? " e" : ""}">${icon(ic)}<b>${esc(text)}</b>${extra}</div>`;
 const filterBox = (v) =>
   `<label class="filter wide">${icon("search")}<input data-filter="${v}" value="${esc(S.q[v])}" placeholder="${esc(T.web_filter)}" ` +
@@ -290,6 +291,7 @@ function renderList() {
     box = $("list"),
     at = v + S.folder,
     top = box.scrollTop;
+  if (v === "store") return storePaint();
   if (v === "files") rows = fileRows();
   else if (v === "titles") rows = titleRows();
   else if (v === "activity") rows = Object.values(activityItems()).flat();
@@ -396,6 +398,7 @@ function show(v) {
   S.v = v;
   render();
   if (v === "titles") loadTitles();
+  if (v === "store") storeOpen();
   if (activityShown() || logShown() || v === "system") poll();
   remoteFollow();
 }

@@ -456,6 +456,7 @@ const activityActions = (a) => [
 function paneActs() {
   if (S.v === "files") return picked().length ? fileActions(picked()) : folderActions();
   if (S.v === "titles") return titleActions(picked()[0]);
+  if (S.v === "store") return storeActs(storePicked());
   if (S.v === "activity") return activityActions(curRow());
   return S.v === "system" ? systemActions() : [];
 }
