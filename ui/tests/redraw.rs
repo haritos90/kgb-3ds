@@ -11,8 +11,8 @@ use support::*;
 use ui::Canvas;
 use ui::model::controls::screenshot;
 use ui::model::{
-    Bottom, BottomScreen, Flowing, Home, JobDetail, JobLine, List, Prompt, Serve, ShotScreen, StatusMarks, StoreCheck,
-    TitleLine, Tone, Top, TopScreen,
+    Bottom, BottomScreen, Flowing, Home, JobDetail, JobLine, List, PinClock, Prompt, Serve, ShotScreen, StatusMarks,
+    StoreCheck, TitleLine, Tone, Top, TopScreen,
 };
 use ui::palette::{Theme, ThemePalette};
 use ui::screens::{BOTTOM, TOP, draw_bottom, draw_top, redraw_bottom, redraw_top};
@@ -89,6 +89,10 @@ fn home_nand_pin_draws_in_parts_and_layout_switch_draws_whole() {
     let both = sample_top("home-both-pins");
     let rotated = with_home(&both, |home| home.nand_pin = Some("975310".into()));
     assert!(top_in_parts(&both, &rotated));
+    let ending = |home: &mut Home| home.nand_clock = Some(PinClock { left: 4, period: 30 });
+    assert!(top_in_parts(&both, &with_home(&both, ending)));
+    let none_yet = |home: &mut Home| (home.nand_pin, home.nand_clock) = (Some("--".into()), None);
+    assert!(top_in_parts(&both, &with_home(&both, none_yet)));
     let page_off = with_home(&both, |home| (home.pin, home.clock) = (None, None));
     assert!(top_in_parts(&both, &page_off));
     let tick = with_home(&both, |home| home.facts[0].value = "1:02:14".into());

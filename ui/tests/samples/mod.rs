@@ -157,6 +157,7 @@ fn home_top() -> TopScreen {
         pin: Some(own("112233")),
         nand_pin: None,
         clock: Some(PinClock { left: 18, period: 30 }),
+        nand_clock: None,
         facts: home_facts(["1:02:13", "2", "3.2 GB", "114.4 MB", "76.4 GB"]),
         log: log::lines(&log::LOG[..9]).into(),
     };
@@ -284,6 +285,7 @@ fn home_off_top() -> TopScreen {
             pin: None,
             nand_pin: None,
             clock: None,
+            nand_clock: None,
             facts: home_facts(["0:12", "0", "0 B", "0 B", "--"]),
             log: log::lines(&[("14:05:40", Label::LogServerStopped, &["stopped"], Tone::Plain)]).into(),
         };

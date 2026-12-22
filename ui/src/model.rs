@@ -283,6 +283,8 @@ pub struct Home {
     pub nand_pin: Option<String>,
     /// The PIN's time left, drawn as a pie.
     pub clock: Option<PinClock>,
+    /// The NAND PIN's time left, drawn the same.
+    pub nand_clock: Option<PinClock>,
     /// One beside the state, then four.
     pub facts: Vec<Pair>,
     /// Newest last; the last `HOME_LOG_ROWS` are shown.

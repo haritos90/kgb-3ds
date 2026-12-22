@@ -62,6 +62,7 @@ fn boot(is_updated: bool) -> (TopScreen, BottomScreen) {
         pin: None,
         nand_pin: None,
         clock: None,
+        nand_clock: None,
         facts: Vec::new(),
         log: std::sync::Arc::new([]),
     };

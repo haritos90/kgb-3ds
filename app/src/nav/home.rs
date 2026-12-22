@@ -130,6 +130,7 @@ pub fn top(frame: &Frame) -> Top {
         pin: digits(frame.settings.is_pin_enabled, shown),
         nand_pin: digits(frame.settings.has_nand_access(), nand),
         clock: shown.map(|shown| clock(shown.left)),
+        nand_clock: nand.map(|shown| clock(shown.left)),
         facts: vec![
             Pair::new(language::string(Label::FactUptime), screens::clock(frame.app.state.uptime().as_secs())),
             Pair::new(language::string(Label::HomeDevices), language::count(frame.app.state.device_count() as u64)),

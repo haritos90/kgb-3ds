@@ -1,10 +1,10 @@
-//! The page PIN's time left: a pie beside its digits.
+//! A PIN's time left: a pie beside its digits.
 
 use std::f32::consts::TAU;
 
 use super::measure::TEXT_GAP;
 use crate::canvas::Canvas;
-use crate::model::{Home, PinClock};
+use crate::model::PinClock;
 use crate::text::Text;
 
 /// About a digit's height across.
@@ -16,14 +16,9 @@ const ENDING_SECONDS: u8 = 5;
 /// Samples per pixel side where the pie's edges blend.
 const SAMPLES: i32 = 4;
 
-/// Home's clock, while its PIN shows.
-pub(super) fn of(h: &Home) -> Option<PinClock> {
-    h.clock.filter(|_| h.pin.is_some())
-}
-
-/// Where Home's digits end: left of the clock, if any.
-pub(super) fn digits_right(h: &Home, right: i32) -> i32 {
-    right - of(h).map_or(0, |_| WIDTH)
+/// Where digits end: left of their clock, if any.
+pub(super) fn digits_right(clock: Option<PinClock>, right: i32) -> i32 {
+    right - clock.map_or(0, |_| WIDTH)
 }
 
 /// Draws `clock` right of digits ending at `right`, on `baseline`.

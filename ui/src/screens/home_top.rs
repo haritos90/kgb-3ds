@@ -12,7 +12,7 @@ use super::writing::{put, put_right, text_within};
 use super::{HOME_LOG_ROWS, LOG_WINDOW};
 use crate::canvas::Canvas;
 use crate::lang::Label;
-use crate::model::{Home, Pair, Serve};
+use crate::model::{Home, Pair, PinClock, Serve};
 use crate::text::Text;
 
 /// Home: one card for the server, then the log.
@@ -104,8 +104,10 @@ fn is_same_log(before: &Home, after: &Home) -> bool {
 }
 
 fn is_same_server(before: &Home, after: &Home) -> bool {
-    (before.serve, &before.note, &before.address, &before.second, &before.pin, &before.nand_pin, before.clock)
-        == (after.serve, &after.note, &after.address, &after.second, &after.pin, &after.nand_pin, after.clock)
+    (before.serve, &before.note, &before.address, &before.second)
+        == (after.serve, &after.note, &after.address, &after.second)
+        && (&before.pin, before.clock, &before.nand_pin, before.nand_clock)
+            == (&after.pin, after.clock, &after.nand_pin, after.nand_clock)
         && state_end(before) == state_end(after)
 }
 
@@ -129,11 +131,8 @@ fn home_card(canvas: &mut Canvas, h: &Home) {
         Some(pin) => (spaced(pin), colors.text),
         None => (canvas.label(Label::StatusPinOff).to_string(), colors.muted_text),
     };
-    let right = pin_clock::digits_right(h, HOME_RIGHT);
-    let x = put_right(canvas, Text::Title.inked(ink), right, ADDRESS_BASELINE, PIN_ROOM, &pin);
-    if let Some(clock) = pin_clock::of(h) {
-        pin_clock::draw(canvas, clock, right, ADDRESS_BASELINE);
-    }
+    let clock = h.clock.filter(|_| h.pin.is_some());
+    let x = turning(canvas, (&pin, ink), clock, ADDRESS_BASELINE);
     let x = canvas.text_right(Text::Caption, x - TEXT_GAP, ADDRESS_BASELINE, canvas.label(Label::StatusPin));
     // A wide address takes the PIN's face.
     let room = x - GROUP_GAP - HOME_LEFT;
@@ -142,16 +141,24 @@ fn home_card(canvas: &mut Canvas, h: &Home) {
     put(canvas, face.inked(ink), HOME_LEFT, ADDRESS_BASELINE, room, &h.address);
     facts(canvas, &h.facts);
     if let Some(nand_pin) = &h.nand_pin {
-        nand_pin_row(canvas, nand_pin);
+        nand_pin_row(canvas, nand_pin, h.nand_clock);
     }
 }
 
+/// A PIN and its time left; returns where it starts.
+fn turning(canvas: &mut Canvas, (pin, ink): (&str, u32), clock: Option<PinClock>, baseline: i32) -> i32 {
+    let right = pin_clock::digits_right(clock, HOME_RIGHT);
+    if let Some(clock) = clock {
+        pin_clock::draw(canvas, clock, right, baseline);
+    }
+    put_right(canvas, Text::Title.inked(ink), right, baseline, PIN_ROOM, pin)
+}
+
 /// NAND access status and NAND PIN under a hairline divider.
-fn nand_pin_row(canvas: &mut Canvas, nand_pin: &str) {
+fn nand_pin_row(canvas: &mut Canvas, nand_pin: &str, clock: Option<PinClock>) {
     let colors = canvas.palette;
     canvas.rect(HOME_LEFT, NAND_DIVIDER_Y, HOME_RIGHT - HOME_LEFT, HAIRLINE, colors.divider);
-    let digits = spaced(nand_pin);
-    let x = put_right(canvas, Text::Title.inked(colors.text), HOME_RIGHT, NAND_PIN_BASELINE, PIN_ROOM, &digits);
+    let x = turning(canvas, (&spaced(nand_pin), colors.text), clock, NAND_PIN_BASELINE);
     let label = canvas.label(Label::StatusNandPin);
     let x = canvas.text_right(Text::Caption, x - TEXT_GAP, NAND_PIN_BASELINE, label);
     canvas.circle(NAND_DOT.0, NAND_DOT.1, DOT_RADIUS, colors.nand);

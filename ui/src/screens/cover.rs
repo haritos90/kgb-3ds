@@ -114,12 +114,13 @@ pub fn pin_cover(canvas: &Canvas, screen: &TopScreen) -> Option<Cover> {
     let Top::Home(home) = &screen.body else { return None };
     let mut patches = Vec::new();
     if let Some(pin) = &home.pin {
-        // The clock stays in sight; only the digits are covered.
-        let right = pin_clock::digits_right(home, HOME_RIGHT);
+        // Each clock stays in sight; only the digits are covered.
+        let right = pin_clock::digits_right(home.clock, HOME_RIGHT);
         patches.extend(pin_patch(canvas, pin, right, ADDRESS_BASELINE));
     }
     if let Some(nand_pin) = &home.nand_pin {
-        patches.extend(pin_patch(canvas, nand_pin, HOME_RIGHT, NAND_PIN_BASELINE));
+        let right = pin_clock::digits_right(home.nand_clock, HOME_RIGHT);
+        patches.extend(pin_patch(canvas, nand_pin, right, NAND_PIN_BASELINE));
     }
     let (log_rect, baseline, rows) = log_geometry(home);
     for (i, line) in home.log[home.log.len().saturating_sub(rows)..].iter().enumerate() {

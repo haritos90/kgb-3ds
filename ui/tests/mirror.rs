@@ -154,17 +154,19 @@ fn no_pixel_a_page_sees_of_home_tells_one_pin_from_another() {
 }
 
 #[test]
-fn a_page_sees_the_time_left_beside_the_covered_pin() {
+fn a_page_sees_the_time_left_beside_each_covered_pin() {
     samples::texts::set_language(Language::DEFAULT);
     let (_, home) = samples::tops().into_iter().find(|(name, _)| *name == "home").unwrap();
     let mut canvas = Canvas::new(TOP.0, TOP.1);
-    let mut seen = |left: u8| {
+    let mut seen = |(left, nand_left): (u8, u8)| {
         let mut screen = home.clone();
         let Top::Home(home) = &mut screen.body else { panic!("not Home") };
         home.clock = Some(PinClock { left, period: 30 });
+        (home.nand_pin, home.nand_clock) = (Some("246810".into()), Some(PinClock { left: nand_left, period: 30 }));
         home_with(&mut canvas, &screen, "123456").1
     };
-    assert_ne!(seen(18), seen(4), "the pie is covered");
+    assert_ne!(seen((18, 18)), seen((4, 18)), "the PIN's pie is covered");
+    assert_ne!(seen((18, 18)), seen((18, 4)), "the NAND PIN's pie is covered");
 }
 
 /// Home with page PIN, NAND PIN and console-only log.
@@ -181,6 +183,7 @@ fn home_with_nand(
     home.pin = pin.map(str::to_string);
     home.clock = pin.map(|_| PinClock { left: 18, period: 30 });
     home.nand_pin = nand_pin.map(str::to_string);
+    home.nand_clock = nand_pin.map(|_| PinClock { left: 18, period: 30 });
     if let Some(logged) = logged_pin {
         let mut rows: Vec<_> = home.log.iter().take(2).cloned().collect();
         rows.push(ui::model::LogLine {

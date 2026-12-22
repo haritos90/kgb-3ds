@@ -2,8 +2,8 @@
 
 use ui::lang::Label;
 use ui::model::{
-    Bottom, BottomScreen, Choice, Command, Device, Hint, HomeControls, Key, Line, Prompt, Serve, Tab, Tone, Top,
-    TopScreen,
+    Bottom, BottomScreen, Choice, Command, Device, Hint, HomeControls, Key, Line, PinClock, Prompt, Serve, Tab, Tone,
+    Top, TopScreen,
 };
 
 use super::texts::{self, capital, fill, text};
@@ -300,7 +300,8 @@ fn both_pins_top() -> TopScreen {
     screen.status = ui::model::Status { is_debug: true, has_nand_access: true, ..screen.status };
     if let Top::Home(home) = &mut screen.body {
         home.pin = Some(own("482913"));
-        home.nand_pin = Some(own("246810"));
+        // Both turn in the same second.
+        (home.nand_pin, home.nand_clock) = (Some(own("246810")), home.clock);
         let lines: [log::Row; 7] = [
             ("14:30:01", Label::LogWifiConnected, &["Home"], Tone::Plain),
             ("14:30:02", Label::LogListening, &["80"], Tone::Plain),
@@ -322,7 +323,7 @@ fn nand_pin_only_top() -> TopScreen {
         ui::model::Status { is_debug: true, has_nand_access: true, web: ui::model::WebAccess::Open, ..screen.status };
     if let Top::Home(home) = &mut screen.body {
         (home.pin, home.clock) = (None, None);
-        home.nand_pin = Some(own("246810"));
+        (home.nand_pin, home.nand_clock) = (Some(own("246810")), Some(PinClock { left: 4, period: 30 }));
         let lines: [log::Row; 5] = [
             ("14:30:01", Label::LogWifiConnected, &["Home"], Tone::Plain),
             ("14:30:02", Label::LogListening, &["80"], Tone::Plain),
@@ -335,12 +336,26 @@ fn nand_pin_only_top() -> TopScreen {
     screen
 }
 
+/// Home before either PIN is drawn.
+fn no_pins_yet_top() -> TopScreen {
+    let mut screen = both_pins_top();
+    if let Top::Home(home) = &mut screen.body {
+        (home.pin, home.clock) = (Some(own("--")), None);
+        (home.nand_pin, home.nand_clock) = (Some(own("--")), None);
+    }
+    screen
+}
+
 pub fn tops() -> Vec<(&'static str, TopScreen)> {
     let widest = ("home-widest", widest_top());
     let (refused, failed) = (("home-refused", refused_top(REFUSED)), ("home-start-failed", refused_top(START_FAILED)));
     let names = [("home-names", home_top()), ("home-names-long", home_top()), ("home-router", home_top())];
     let asked = [("home-stop-ask", stop_top()), ("home-sign-in", sign_in_top()), ("home-start", start_top())];
-    let pins = [("home-both-pins", both_pins_top()), ("home-nand-pin-only", nand_pin_only_top())];
+    let pins = [
+        ("home-both-pins", both_pins_top()),
+        ("home-nand-pin-only", nand_pin_only_top()),
+        ("home-no-pins-yet", no_pins_yet_top()),
+    ];
     let offline = ("home-offline", offline_top());
     names.into_iter().chain([widest, refused, failed, offline]).chain(asked).chain(pins).chain(link_tops()).collect()
 }

@@ -39,6 +39,7 @@ fn long_tops() -> Vec<Top> {
             pin: Some(long()),
             nand_pin: None,
             clock: Some(PinClock { left: 4, period: 30 }),
+            nand_clock: None,
             facts: (0..9).map(|_| pair()).collect(),
             log: vec![
                 LogLine {
@@ -68,6 +69,7 @@ fn long_tops() -> Vec<Top> {
             pin: Some(long()),
             nand_pin: Some(long()),
             clock: Some(PinClock { left: 4, period: 30 }),
+            nand_clock: Some(PinClock { left: 4, period: 30 }),
             facts: (0..9).map(|_| pair()).collect(),
             log: vec![LogLine {
                 time: "14:04:01".into(),
