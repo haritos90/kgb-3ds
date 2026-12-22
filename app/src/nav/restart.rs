@@ -15,6 +15,8 @@ use crate::language;
 /// Settings the running server would restart into, as asked.
 pub struct Restart {
     settings: Settings,
+    /// What B goes back to.
+    before: Settings,
     /// The settings that change, such as "Port, Bonjour".
     names: String,
     /// The Activities still running; empty with none.
@@ -28,17 +30,19 @@ fn running(app: &App) -> String {
 }
 
 impl Restart {
-    fn new(app: &App, settings: &Settings) -> Restart {
-        let current = app.state.settings();
+    fn new(app: &App, settings: &Settings, before: &Settings) -> Restart {
+        // Closed NAND access is named too.
+        let current = restart::with_nand_back(&app.state.settings(), before);
         let after = restart::restarted(&current, settings);
         let names: Vec<&str> =
             restart::changed_rows(&current, &after).map(|row| language::text(row.row.label)).collect();
-        Restart { settings: *settings, names: screens::listed(&names, language::locale()), running: running(app) }
+        let names = screens::listed(&names, language::locale());
+        Restart { settings: *settings, before: *before, names, running: running(app) }
     }
 
     #[cfg(test)]
     pub(in crate::nav) fn for_hint_test(app: &App) -> Restart {
-        Restart::new(app, &Settings::default())
+        Restart::new(app, &Settings::default(), &app.state.settings())
     }
 
     /// Reads the running Activities again; true when they changed.
@@ -104,13 +108,27 @@ impl Restart {
     pub fn now(&self, app: &mut App) {
         app.restart_into(&self.settings);
     }
+
+    /// Whether B opens the NAND access that the edit closed.
+    pub fn reopens_nand(&self) -> bool {
+        self.before.has_nand_access() && !self.settings.has_nand_access()
+    }
+
+    /// B: nothing restarts, and NAND is as open as before.
+    pub fn cancel(&self, app: &mut App) {
+        app.take_back(&self.before);
+    }
 }
 
 impl Nav {
     /// Applies edits; one that restarts the running server asks first.
     pub(super) fn apply_edited(&mut self, app: &mut App, edited: Option<&Settings>) {
+        let before = app.state.settings();
         if let Some(settings) = edited.and_then(|edited| app.apply_edited(edited)) {
-            self.open(Ask::Restart(Box::new(Restart::new(app, &settings))));
+            self.open(Ask::Restart(Box::new(Restart::new(app, &settings, &before))));
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

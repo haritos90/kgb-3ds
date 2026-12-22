@@ -54,7 +54,8 @@ fn what_restarts_waits_and_the_rest_applies_now() {
 fn every_edit_splits_into_a_live_part_and_its_restart() {
     for edited in edits() {
         let Split { now, restart } = split(&served(), &edited);
-        assert!(!needs_restart(&served(), &now), "{edited:?} restarts with its live part");
+        let is_closing = !edited.has_nand_access();
+        assert_eq!(needs_restart(&served(), &now), is_closing, "{edited:?}: only closing NAND is live too");
         assert_eq!(restart.is_some(), needs_restart(&served(), &edited));
         let after = restart.map_or(now, |restart| restarted(&now, &restart));
         assert_eq!(after, edited, "the restart brings the edit whole");
@@ -62,11 +63,23 @@ fn every_edit_splits_into_a_live_part_and_its_restart() {
 }
 
 #[test]
-fn turning_debug_options_off_keeps_them_on_until_the_restart() {
-    let edited = Settings { is_debug: false, is_nand_on: false, ..served() };
-    let Split { now, restart } = split(&served(), &edited);
-    assert!(now.is_debug && now.has_nand_access());
-    assert_eq!(restart, Some(edited));
+fn nand_access_closes_at_once_and_only_the_restart_waits() {
+    let port = Settings { port: 8080, ..served() };
+    for edited in [Settings { is_nand_on: false, ..port }, Settings { is_debug: false, ..port }] {
+        let Split { now, restart } = split(&served(), &edited);
+        assert!(!now.has_nand_access() && now.is_debug == edited.is_debug, "{edited:?}");
+        assert_eq!((now.port, restart), (served().port, Some(edited)));
+    }
+}
+
+#[test]
+fn a_change_taken_back_opens_only_the_nand_access_it_closed() {
+    let off = Settings { is_debug: false, theme: Theme::Light, ..served() };
+    assert_eq!(with_nand_back(&off, &served()), Settings { theme: Theme::Light, ..served() });
+    let never = Settings { is_nand_on: false, ..served() };
+    assert_eq!(with_nand_back(&off, &never), off, "closed before");
+    let port = Settings { port: 8080, ..served() };
+    assert_eq!(with_nand_back(&port, &served()), port, "still open");
 }
 
 #[test]
@@ -83,15 +96,6 @@ fn a_waiting_restart_keeps_what_changed_since() {
     let waiting = Settings { port: 8080, ..served() };
     let current = Settings { theme: Theme::Light, ..served() };
     assert_eq!(restarted(&current, &waiting), Settings { port: 8080, theme: Theme::Light, ..served() });
-}
-
-#[test]
-fn only_a_different_restart_asks_again() {
-    let waiting = Settings { port: 8080, ..served() };
-    assert!(is_new(&waiting, None));
-    assert!(!is_new(&Settings { theme: Theme::Light, ..waiting }, Some(&waiting)));
-    assert!(is_new(&Settings { has_mdns: false, ..waiting }, Some(&waiting)));
-    assert!(is_new(&Settings { port: 8000, ..waiting }, Some(&waiting)));
 }
 
 #[test]

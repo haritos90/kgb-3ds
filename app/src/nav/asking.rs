@@ -50,6 +50,7 @@ fn cancel_acts(ask: &Ask) -> bool {
     match ask {
         Ask::BlockedThen { .. } => true,
         Ask::Release(release) => release.is_declinable(),
+        Ask::Restart(restart) => restart.reopens_nand(),
         _ => false,
     }
 }
@@ -158,6 +159,7 @@ impl Nav {
                 Some(Ask::BlockedThen { then, .. }) => self.open(*then),
                 Some(Ask::Release(release)) => release.put_off(app),
                 Some(Ask::SaveChanges(unsaved)) if unsaved.is_raised() => self.keep_editing(),
+                Some(Ask::Restart(restart)) => restart.cancel(app),
                 _ => {}
             }
             return Flow::Stay;

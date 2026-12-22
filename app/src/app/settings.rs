@@ -173,13 +173,28 @@ impl App {
             return None;
         };
         let Split { now, restart } = restart::split(&served, edited);
+        let is_asked = restart.as_ref().is_some_and(|restart| self.is_new(restart));
         self.store(&now);
-        match restart {
-            Some(restart) if restart::is_new(&restart, self.waiting.as_ref()) => Some(restart),
-            kept => {
-                self.waiting = kept;
-                None
-            }
+        if is_asked {
+            return restart;
+        }
+        // A restart dropped before is not planned again.
+        self.waiting = self.waiting.and(restart);
+        None
+    }
+
+    /// Whether `restart` brings more than is set or planned.
+    fn is_new(&self, restart: &Settings) -> bool {
+        restart::needs_restart(&self.wanted(&self.state.settings()), restart)
+    }
+
+    /// Opens NAND again after a change `before` was refused.
+    pub fn take_back(&mut self, before: &Settings) {
+        let current = self.state.settings();
+        let open = restart::with_nand_back(&current, before);
+        if open != current {
+            self.store(&open);
+            self.waiting = self.waiting.map(|waiting| restart::with_nand_back(&waiting, before));
         }
     }
 
@@ -229,6 +244,10 @@ impl App {
         if settings.has_nand_access() != had_nand {
             let turned = if had_nand { LogNote::nand_access_off() } else { LogNote::nand_access_on() };
             self.state.log(turned);
+            // One waiting already must not open NAND again.
+            if let Some(waiting) = self.waiting.as_mut().filter(|_| had_nand) {
+                (waiting.is_debug, waiting.is_nand_on) = (settings.is_debug, settings.is_nand_on);
+            }
             self.switch_nand(settings.has_nand_access());
         }
     }

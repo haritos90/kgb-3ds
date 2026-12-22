@@ -24,11 +24,11 @@ pub fn split(served: &Settings, edited: &Settings) -> Split {
     if !needs_restart(served, edited) {
         return Split { now: *edited, restart: None };
     }
-    // NAND access keeps the debug options it needs.
-    let nand = served.has_nand_access();
-    let (web, port, mdns, debug) = (served.has_web_page, served.port, served.has_mdns, edited.is_debug || nand);
+    // Closing NAND never waits; opening it does.
+    let nand = served.has_nand_access() && edited.has_nand_access();
+    let (web, port, mdns) = (served.has_web_page, served.port, served.has_mdns);
     Split {
-        now: Settings { has_web_page: web, port, has_mdns: mdns, is_debug: debug, is_nand_on: nand, ..*edited },
+        now: Settings { has_web_page: web, port, has_mdns: mdns, is_nand_on: nand, ..*edited },
         restart: Some(*edited),
     }
 }
@@ -39,9 +39,12 @@ pub fn restarted(current: &Settings, waiting: &Settings) -> Settings {
     Settings { has_web_page: web, port, has_mdns: mdns, is_debug: debug, is_nand_on: nand, ..*current }
 }
 
-/// Whether `restart` differs from the restart already `waiting`.
-pub fn is_new(restart: &Settings, waiting: Option<&Settings>) -> bool {
-    waiting.is_none_or(|waiting| needs_restart(waiting, restart))
+/// `current` with the NAND access `before` had, once closed.
+pub fn with_nand_back(current: &Settings, before: &Settings) -> Settings {
+    if !before.has_nand_access() || current.has_nand_access() {
+        return *current;
+    }
+    Settings { is_debug: before.is_debug, is_nand_on: before.is_nand_on, ..*current }
 }
 
 /// Settings page rows whose value `after` changes from `before`.

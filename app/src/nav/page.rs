@@ -95,6 +95,7 @@ fn cancel_decides(ask: &Ask) -> bool {
     match ask {
         Ask::Store(sheet) => sheet.asks_console(),
         Ask::Release(release) => release.is_declinable(),
+        Ask::Restart(restart) => restart.reopens_nand(),
         Ask::SaveChanges(unsaved) => unsaved.is_raised(),
         _ => false,
     }
