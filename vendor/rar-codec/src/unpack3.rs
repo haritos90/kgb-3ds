@@ -86,6 +86,8 @@ const DICTIONARY_MAX_SIZE: usize = 0x40000 * 16;
 /// Filter programs run over a 240 KiB work area inside a 256 KiB VM image.
 const PROGRAM_WORK_SIZE: u32 = 0x3C000;
 const PROGRAM_MEM_SIZE: u32 = 0x40000;
+/// Largest PPMd model that is built, in MiB. Not in the published 0.1.11.
+const MAX_MODEL_MIB: u32 = 32;
 
 /// Length slot `s`: match length is `LENGTH_BASES[s] + bias + extra`.
 const LENGTH_BASES: [u32; LENGTHCODE_SIZE] = [
@@ -910,8 +912,11 @@ impl Unpacker3 {
             // the failure cannot be caught. WinRAR 3's own switch tops
             // out at 128 MiB, so past that the block is refused by name
             // rather than paid for.
-            if mb > 128 {
-                return Err(Error::Malformed("PPMd memory beyond 128 MiB"));
+            //
+            // Differs from the published 0.1.11, which allows those 128:
+            // a console has 64 MiB for everything.
+            if mb > MAX_MODEL_MIB {
+                return Err(Error::Unsupported("text model beyond 32 MiB"));
             }
             mb << 20
         } else {

@@ -1,4 +1,4 @@
-//! A RAR that may unpack to more than it says.
+//! A RAR that takes more than it says.
 
 use rar_codec::{Archive, Error};
 
@@ -111,4 +111,35 @@ fn a_rar_that_states_no_size_is_refused() {
     extract(&fs, &state, "/pack.rar", Unpack::default(), Reach::Anywhere);
     assert!(last(&state).contains("unsupported compression"), "{}", last(&state));
     assert!(!root.join("pack").exists());
+}
+
+/// A RAR4 of one byte, packed as `packed`.
+fn rar4(packed: &[u8]) -> Vec<u8> {
+    let block = |body: &[u8]| [&rar_codec::crc32(body).to_le_bytes()[..2], body].concat();
+    let [low, high, ..] = u32::try_from(packed.len()).unwrap().to_le_bytes();
+    // Its kind, flags, header length, packed and stated size.
+    let sizes = [0x74, 0, 0x80, 33, 0, low, high, 0, 0, 1, 0, 0, 0];
+    // Unix, no checksum or time, RAR 2.9, normal packing.
+    let rest = [3, 0, 0, 0, 0, 0, 0, 0, 0, 29, 0x33, 1, 0, 0, 0, 0, 0, b'a'];
+    let main = block(&[0x73, 0, 0, 13, 0, 0, 0, 0, 0, 0, 0]);
+    [b"Rar!\x1a\x07\x00", &main[..], &block(&[&sizes[..], &rest].concat()), packed, &block(&[0x7B, 0, 0x40, 7, 0])]
+        .concat()
+}
+
+#[test]
+fn a_text_model_that_no_console_holds_is_refused() {
+    // The packed bytes name the size, one less, in MiB.
+    let of = |megabytes: u8| rar4(&[&[0xA1, megabytes - 1][..], &[0; 12]].concat());
+    let failure = |bytes: &[u8]| {
+        let opened = Archive::open(bytes).unwrap();
+        opened.extract(&opened.entries()[0]).unwrap_err()
+    };
+    assert_eq!((of(128).len(), failure(&of(128))), (74, Error::Unsupported("text model beyond 32 MiB")));
+    assert_eq!(failure(&of(33)), Error::Unsupported("text model beyond 32 MiB"));
+    // One that fits is built, and its byte is wrong.
+    assert_eq!(failure(&of(32)), Error::BadCrc("file data"));
+    let (root, fs, state) = card("rar-model", "pack.rar", &of(128));
+    extract(&fs, &state, "/pack.rar", Unpack::default(), Reach::Anywhere);
+    assert!(last(&state).contains("unsupported compression"), "{}", last(&state));
+    assert!(!root.join("pack/a").exists());
 }

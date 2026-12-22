@@ -72,6 +72,8 @@ const NUM_INDEXES: usize = 38;
 const MAX_FREQ: u32 = 124;
 /// Byte size of one allocation unit (one context, or two states + spare).
 const UNIT_SIZE: u32 = 12;
+/// Memory left to others while a model stands. Not in the published 0.1.11.
+const SPARE_BYTES: usize = 8 << 20;
 /// Byte size of one symbol state.
 const STATE_SIZE: u32 = 6;
 /// Range-coder renormalisation threshold: while `low` and `low+range`
@@ -638,6 +640,18 @@ impl Ppmd7 {
         }
         // Align the pool to a 4-byte boundary (the C layout requires it).
         let align = 4 - (size & 3);
+        // Differs from the published 0.1.11, whose `vec!` ends the process
+        // when memory is short. The first request also covers what the rest
+        // of the program needs, and is given back at once.
+        let bytes = (align + size + UNIT_SIZE) as usize;
+        let has_room = Vec::<u8>::new()
+            .try_reserve_exact(bytes + SPARE_BYTES)
+            .is_ok();
+        let mut pool: Vec<u8> = Vec::new();
+        if !has_room || pool.try_reserve_exact(bytes).is_err() {
+            return Err(Error::Unsupported("no memory for the text model"));
+        }
+        pool.resize(bytes, 0);
         let mut p = Ppmd7 {
             min_context: 0,
             max_context: 0,
@@ -649,7 +663,7 @@ impl Ppmd7 {
             hi_bits: 0,
             run_length: 0,
             run_length_init: 0,
-            pool: vec![0u8; (align + size + UNIT_SIZE) as usize],
+            pool,
             pool_size: size,
             align,
             lo_unit: 0,
