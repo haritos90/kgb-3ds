@@ -143,7 +143,7 @@ const ALLOWED: [Allowed; 37] = [
     allow(&["store-*"], Screen::Top, (150, 222, 100, 4), "the Screenshot keys give way to A, SELECT and B"),
     allow(&["store-panel-*"], Screen::Bottom, (18, 42, 5, 13), "a long author on the card"),
     allow(&["store-panel-*"], Screen::Bottom, (236, 42, 10, 13), "a version wider than its box"),
-    allow(&["store-details-panel"], Screen::Bottom, (76, 77, 5, 13), "the author under the name"),
+    allow(&["store-details-*"], Screen::Bottom, (76, 77, 5, 13), "the author under the name"),
     allow(&["store-panel-*"], Screen::Bottom, (18, 121, 5, 13), "the description ends in an ellipsis"),
     allow(&["reader-*"], Screen::Top, (0, 224, TOP.0, 16), "the line at the hinge goes on below"),
     allow(&["reader-*"], Screen::Bottom, (0, -16, BOTTOM.0, 16), "the line at the hinge starts above"),
@@ -151,7 +151,7 @@ const ALLOWED: [Allowed; 37] = [
 ];
 
 /// Samples whose values are made far too wide on purpose.
-const LONG: [&str; 10] = [
+const LONG: [&str; 11] = [
     "browse-grid-long",
     "browse-panel-long",
     "browse-properties-long",
@@ -162,6 +162,7 @@ const LONG: [&str; 10] = [
     "convert-page-long",
     "titles-properties-long",
     "store-games-card-long",
+    "store-run-long",
 ];
 
 const fn allow(samples: &'static [&'static str], screen: Screen, area: Area, why: &'static str) -> Allowed {

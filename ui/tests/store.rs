@@ -49,10 +49,11 @@ fn seven_tabs_take_slots_of_46_and_45_px() {
 }
 
 #[test]
-fn every_store_page_answers_the_tabs_in_the_bars_order() {
+fn every_store_page_answers_the_tabs_in_the_bars_order_and_no_sheet_does() {
     for (name, screen) in store_bottoms() {
         let found: Vec<Option<Touch>> = TAB_MIDDLES.iter().map(|x| touch(&screen, *x, BAR_ROW)).collect();
-        assert_eq!(found, Tab::ALL.map(|tab| Some(Touch::Tab(tab))), "{name}");
+        let is_asked = screen.prompt.is_some();
+        assert_eq!(found, Tab::ALL.map(|tab| (!is_asked).then_some(Touch::Tab(tab))), "{name}");
     }
 }
 

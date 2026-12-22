@@ -15,6 +15,7 @@ mod apps;
 mod games;
 mod later;
 mod pages;
+mod sheets;
 
 /// A section's list as the app builds it.
 #[derive(Clone)]
@@ -132,9 +133,12 @@ fn summary(key: Label, is_rising: bool) -> String {
 }
 
 pub fn tops() -> Vec<(&'static str, TopScreen)> {
-    [apps::tops(), games::tops(), later::tops(), pages::tops()].into_iter().flatten().collect()
+    [apps::tops(), games::tops(), later::tops(), pages::tops(), sheets::tops()].into_iter().flatten().collect()
 }
 
 pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
-    [apps::bottoms(), games::bottoms(), later::bottoms(), pages::bottoms()].into_iter().flatten().collect()
+    [apps::bottoms(), games::bottoms(), later::bottoms(), pages::bottoms(), sheets::bottoms()]
+        .into_iter()
+        .flatten()
+        .collect()
 }

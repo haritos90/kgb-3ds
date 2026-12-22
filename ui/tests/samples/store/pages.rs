@@ -2,13 +2,13 @@
 
 use ui::lang::Label;
 use ui::model::{
-    Bottom, BottomScreen, Cell, FactGroup, Focus, Found, Grid, List, Menu, MenuRow, Opens, Pair, Standing, StoreDetail,
-    StoreSection, Switch, Tab, Tone, TopScreen,
+    Bottom, BottomScreen, Cell, Command, FactGroup, Focus, Found, Grid, Key, List, Menu, MenuRow, Opens, Pair,
+    Standing, StoreDetail, StoreSection, Switch, Tab, Tone, TopScreen,
 };
 
 use super::super::title_menus::row as menu_row;
 use super::super::title_pages::{group, properties_bottom, properties_top};
-use super::super::{own, text};
+use super::super::{hints, own, text};
 use super::apps::{self, Sort, long_card};
 use super::{games, later, on_store};
 
@@ -54,15 +54,27 @@ fn mark_row(mark: Mark) -> MenuRow {
     }
 }
 
+/// The app's own rows, dimmed by `why`, over the list's.
+fn app_options(own: &[Label], why: &str) -> BottomScreen {
+    let row = |label: &Label| menu_row(*label, why, Tone::Muted, true, why.is_empty());
+    let every = menu_row(Label::StoreUpdateAll, "", Tone::Plain, true, true);
+    list_options(own.iter().map(row).chain([every]).collect(), "")
+}
+
 /// Search, Clear search and Check now; Clear needs a search.
 fn options(mark: Option<Mark>, query: &str) -> BottomScreen {
+    list_options(mark.map(mark_row).into_iter().collect(), query)
+}
+
+/// The rows `own`, then the search and the check.
+fn list_options(own: Vec<MenuRow>, query: &str) -> BottomScreen {
     let searched = if query.is_empty() { String::new() } else { format!("“{query}”") };
     let rows = [
         menu_row(Label::StoreSearch, &searched, Tone::Muted, true, true),
         menu_row(Label::StoreClearSearch, "", Tone::Plain, true, !query.is_empty()),
         menu_row(Label::StoreCheckNow, "", Tone::Plain, true, true),
     ];
-    let rows = mark.map(mark_row).into_iter().chain(rows).collect();
+    let rows = own.into_iter().chain(rows).collect();
     menu(Label::HeadStore, Label::HeadOptions, rows, 0)
 }
 
@@ -210,9 +222,26 @@ fn details() -> (TopScreen, BottomScreen) {
     (properties_top(&groups, 0), BottomScreen { tab: Tab::Store, ..screen })
 }
 
+/// Details with the app's action in the pager's header.
+fn details_action() -> BottomScreen {
+    let mut screen = details().1;
+    if let Bottom::Pager(pager) = &mut screen.body {
+        pager.header = Some(Command::new(Key::A, text(Label::StoreUpdate)));
+    }
+    screen
+}
+
+/// The key line of Details names the action and Back.
+fn details_action_top() -> TopScreen {
+    let (update, back) = (text(Label::StoreUpdate), text(Label::HintBack));
+    TopScreen { hints: hints(&[(&[Key::A], &update), (&[Key::B], &back)]), ..details().0 }
+}
+
 pub fn tops() -> Vec<(&'static str, TopScreen)> {
     vec![
         ("store-list-options", apps::list(Sort::Name, 4).under(Focus::Item)),
+        ("store-options-update", apps::list(Sort::Name, 3).under(Focus::Item)),
+        ("store-options-installed", apps::list(Sort::Name, 1).under(Focus::Item)),
         ("store-list-view", apps::list(Sort::Name, 4).under(Focus::List)),
         ("store-list-sorting", apps::list(Sort::Stars, 1).under(Focus::List)),
         ("store-games-options", games::list(2).under(Focus::Item)),
@@ -220,6 +249,7 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
         ("store-games-later-options", later::list(0).under(Focus::Item)),
         ("store-games-later-view", later::list(0).under(Focus::List)),
         ("store-details", details().0),
+        ("store-details-action", details_action_top()),
     ]
 }
 
@@ -227,6 +257,10 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
     let all = text(Label::ChipAll);
     vec![
         ("store-options", options(None, "")),
+        ("store-options-absent", app_options(&[Label::StoreInstall], "")),
+        ("store-options-update", app_options(&[Label::StoreUpdate, Label::StoreRemove], "")),
+        ("store-options-installed", app_options(&[Label::StoreInstallAgain, Label::StoreRemove], "")),
+        ("store-options-queued", app_options(&[Label::StoreInstall], &text(Label::JobQueued))),
         ("store-options-searched", options(None, QUERY)),
         ("store-view", homebrew_view(0, Label::ViewAscending, &all, 1)),
         ("store-view-stars", homebrew_view(1, Label::ViewDescending, "utility", 2)),
@@ -247,5 +281,6 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         ("store-games-later-view-narrowed", later_view(Label::TitleTypeVirtualConsole, Label::GenreRolePlaying)),
         ("store-games-later-options", options(Some(Mark::Remove), "")),
         ("store-details-panel", details().1),
+        ("store-details-action", details_action()),
     ]
 }

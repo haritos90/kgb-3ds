@@ -145,7 +145,7 @@ fn detail_of(app: &Sample, description: &str) -> StoreDetail {
 const SYNC: &str = "Keeps your save files in step between this console and a shared folder on your network.";
 
 /// An app not installed: no version here, no place.
-fn plain_card() -> StoreDetail {
+pub(super) fn plain_card() -> StoreDetail {
     detail_of(&APPS[4], SYNC)
 }
 

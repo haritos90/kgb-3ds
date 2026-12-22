@@ -53,7 +53,7 @@ pub use log::{LogLine, LogLines, LogPage};
 pub use menu::{Menu, MenuRow, Opens, Switch};
 pub use music::{Flowing, PlayerPanel, Playing, Queued, Repeat};
 pub use pager::{DumpPage, DumpRow, FactGroup, FactPage, FactRow, Pager, TextPage, Word};
-pub use prompt::{CONFIRM_KEY, Choice, Prompt};
+pub use prompt::{CONFIRM_KEY, Choice, PICK_KEY, Prompt};
 pub use reader::{ReaderRow, ReaderSize, ReaderView, Release, Scroll, ScrollPace, Steer};
 pub use scan::{Corner, ScanCard, Viewfinder};
 pub(crate) use scroll::{Glide, Trail};

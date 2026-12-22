@@ -40,6 +40,7 @@ mod notice;
 mod page;
 mod pager;
 mod parts;
+mod pick;
 mod picker;
 mod pill;
 mod pills;
@@ -84,7 +85,7 @@ pub use files::FILE_LIST_ROWS;
 pub use keyboard::{KEY_PITCH, words_shown};
 pub use leaving::{leaving, staying};
 pub use log_rows::{LogBounds, LogEntry, LogRows};
-pub use names::{NAMES_ROOM, listed};
+pub use names::{NAMES_ROOM, listed, listed_first, naming};
 pub use note::draw_note;
 #[cfg(test)]
 pub(crate) use pager::wrap_widths;
@@ -92,9 +93,11 @@ pub use pager::{
     DUMP_WORDS, PROPERTY_ROWS, PROPERTY_WINDOW, TEXT_ROWS, TEXT_WINDOW, TextRow, fact_column, is_drawable,
     property_rows, row_holding, text_rows,
 };
+pub use pick::pick_lines;
 pub use picker::PICKER_WINDOW;
 pub use playing::COVER_SIZE;
 pub use press::{Point, Press};
+pub use prompt::sheet_lines;
 pub use reader::{
     Anchor, NoteText, Outcome, Paragraph, ReaderInput, ReaderLayout, ReaderText, Source, TextSource, paragraphs,
     reader_bottom, reader_input, reader_layout, reader_rows, reader_top, reader_window, resize,

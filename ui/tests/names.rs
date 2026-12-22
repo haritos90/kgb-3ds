@@ -1,8 +1,8 @@
-use ui::font::BOLD;
+use ui::font::{BODY, BOLD};
 use ui::lang::NumberFormat;
 use ui::model::{Line, Tone};
-use ui::screens::{NAMES_ROOM, leaving, listed};
-use ui::{Language, Locale};
+use ui::screens::{NAMES_ROOM, leaving, listed, listed_first, naming};
+use ui::{Label, Language, Locale};
 
 const LANG: Language = Language::DEFAULT;
 
@@ -60,4 +60,31 @@ fn a_delete_question_names_or_counts_every_file_within_its_rows() {
     // A second warning of two rows would hide the files.
     let long = "Words that go on and on until they need another row to end";
     assert_eq!(asked(&["Lost", long], 9, &["/a"])[..2], ["Lost", files[0]]);
+}
+
+#[test]
+fn a_line_names_what_fits_after_its_own_words() {
+    let line = |names: &[&str], count| naming(Label::PlanDeletes, names, count, LANG.locale());
+    assert_eq!(line(&["lantern.3dsx"], 1), "Deletes lantern.3dsx");
+    assert_eq!(line(&["lantern.3dsx", "a.cfg"], 2), "Deletes lantern.3dsx, a.cfg");
+    let names: Vec<String> = (0..20).map(|at| format!("lantern-{at}.bin")).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let long = line(&names, 3000);
+    assert!(long.starts_with("Deletes lantern-0.bin") && long.ends_with(" more"), "{long}");
+    assert!(BODY.width(&long) <= Label::PlanDeletes.px(), "{long}");
+    let one = line(&["a-name-far-too-long-for-one-line-of-any-sheet-of-the-store.3dsx"], 1);
+    assert!(one.contains("…") && one.ends_with("store.3dsx") && BODY.width(&one) <= Label::PlanDeletes.px(), "{one}");
+}
+
+#[test]
+fn a_counted_line_takes_the_form_of_its_count() {
+    let line = |names: &[&str]| naming(Label::PlanStartFiles, names, names.len(), LANG.locale());
+    assert_eq!(line(&["boot.firm"]), "Changes a start-up file: boot.firm");
+    assert_eq!(line(&["a", "b"]), "Changes start-up files: a, b");
+}
+
+#[test]
+fn a_bounded_list_counts_those_it_does_not_hold() {
+    assert_eq!(listed_first(&["a.bin", "b.bin"], 2, LANG.locale()), "a.bin, b.bin");
+    assert!(listed_first(&["a.bin", "b.bin"], 40, LANG.locale()).ends_with(" … and 38 more"));
 }

@@ -39,7 +39,7 @@ const FACT_LINE_ROWS: i32 =
 /// Between runs of text sharing a row.
 const RUN_GAP: i32 = 8;
 /// More rows than any prompt's lines come to.
-const ALL_ROWS: i32 = 100;
+pub(super) const ALL_ROWS: i32 = 100;
 
 /// Where a prompt's sheet and buttons sit.
 struct Frame<'a> {
@@ -102,10 +102,10 @@ pub(super) struct Flowed {
 }
 
 /// Text filling a row, then the next, up to `rows`.
-pub(super) fn flow(prompt: &Prompt, rows: i32) -> Flowed {
+pub(super) fn flow(lines: &[Line], rows: i32) -> Flowed {
     let (mut x, mut row) = (LINE_LEFT, 0);
     let mut flowed = Flowed { runs: Vec::new(), left_out: Vec::new() };
-    for Line { text, tone, is_alone, host, is_path } in &prompt.lines {
+    for Line { text, tone, is_alone, host, is_path } in lines {
         let wrapped = |row: i32| match host {
             Some(host) => vec![link_row(Text::Body, host, text, ROOM)],
             None if *is_path => vec![path_ending(Text::Body, text, ROOM)],
@@ -133,10 +133,18 @@ pub(super) fn flow(prompt: &Prompt, rows: i32) -> Flowed {
     flowed
 }
 
+/// The leading `lines` that the tallest sheet holds.
+pub fn sheet_lines(mut lines: Vec<Line>) -> Vec<Line> {
+    while lines.len() > 1 && flow(&lines, ALL_ROWS).rows() > super::choose::ROOMY_ROWS {
+        lines.pop();
+    }
+    lines
+}
+
 /// Whether the plain card holds every row of `prompt`'s lines.
 pub(super) fn holds(prompt: &Prompt) -> bool {
     let rows = if prompt.facts.is_empty() { LINE_ROWS } else { FACT_LINE_ROWS };
-    flow(prompt, ALL_ROWS).rows() <= rows
+    flow(&prompt.lines, ALL_ROWS).rows() <= rows
 }
 
 impl Flowed {
@@ -186,7 +194,7 @@ fn frame(prompt: &Prompt) -> Frame<'_> {
     let facts = !prompt.facts.is_empty();
     let y = if facts { BUTTONS_FACTS } else { BUTTONS_PLAIN };
     let buttons = buttons(prompt, y);
-    let flowed = flow(prompt, if facts { FACT_LINE_ROWS } else { LINE_ROWS });
+    let flowed = flow(&prompt.lines, if facts { FACT_LINE_ROWS } else { LINE_ROWS });
     let rows = flowed.rows();
     let card = if facts {
         let bottom = y + ACTION_HEIGHT + sheet::PADDING;
@@ -201,10 +209,16 @@ fn frame(prompt: &Prompt) -> Frame<'_> {
 
 /// Where the prompt's card lies over the dimmed page.
 pub(super) fn card(prompt: &Prompt) -> Rect {
+    if super::pick::is_wanted(prompt) {
+        return super::pick::card(prompt);
+    }
     if super::choose::is_wanted(prompt) { super::choose::card(prompt) } else { frame(prompt).card }
 }
 
 pub(super) fn draw(canvas: &mut Canvas, prompt: &Prompt) {
+    if super::pick::is_wanted(prompt) {
+        return super::pick::draw(canvas, prompt);
+    }
     if super::choose::is_wanted(prompt) {
         return super::choose::draw(canvas, prompt);
     }
@@ -229,6 +243,9 @@ pub(super) fn draw(canvas: &mut Canvas, prompt: &Prompt) {
 }
 
 pub(super) fn hit(prompt: &Prompt, x: i32, y: i32) -> Option<Touch> {
+    if super::pick::is_wanted(prompt) {
+        return super::pick::hit(prompt, x, y);
+    }
     if super::choose::is_wanted(prompt) {
         return super::choose::hit(prompt, x, y);
     }

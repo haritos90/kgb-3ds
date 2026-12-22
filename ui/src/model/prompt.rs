@@ -6,6 +6,8 @@ use super::{Command, Fact, Icon, Key, Line, Tone};
 const TICK_KEY: Key = Key::Select;
 /// The key that confirms a question.
 pub const CONFIRM_KEY: Key = Key::Y;
+/// Choices that all have it are rows to pick from.
+pub const PICK_KEY: Key = Key::Down;
 
 /// A tick row inside a prompt.
 #[derive(Clone, PartialEq, Debug)]
@@ -17,7 +19,7 @@ pub struct Choice {
     pub is_on: bool,
     /// False draws it locked.
     pub is_enabled: bool,
-    /// Its key, which makes it a button.
+    /// Its key, which makes it a button; see `PICK_KEY`.
     pub key: Option<Key>,
 }
 
@@ -93,15 +95,24 @@ impl Prompt {
 
     /// Tick rows; choices that each have a key are buttons.
     pub fn ticks(&self) -> &[Choice] {
-        if self.has_choice_buttons() { &[] } else { &self.choices }
+        if self.has_keyed_choices() { &[] } else { &self.choices }
     }
 
     /// Choices drawn as buttons in order, each by its key.
     pub fn choice_buttons(&self) -> &[Choice] {
-        if self.has_choice_buttons() { &self.choices } else { &[] }
+        if self.has_keyed_choices() && !self.is_pick() { &self.choices } else { &[] }
     }
 
-    fn has_choice_buttons(&self) -> bool {
+    /// Rows of which the pad's one is the answer.
+    pub fn picks(&self) -> &[Choice] {
+        if self.is_pick() { &self.choices } else { &[] }
+    }
+
+    fn has_keyed_choices(&self) -> bool {
         !self.choices.is_empty() && self.choices.iter().all(|choice| choice.key.is_some())
+    }
+
+    fn is_pick(&self) -> bool {
+        !self.choices.is_empty() && self.choices.iter().all(|choice| choice.key == Some(PICK_KEY))
     }
 }

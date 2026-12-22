@@ -11,12 +11,33 @@ const ROUNDING: i32 = 1;
 
 /// Names joined by commas; what does not fit is counted.
 pub fn listed(names: &[&str], locale: Locale) -> String {
+    listed_in(NAMES_ROOM, names, names.len(), locale)
+}
+
+/// The first `names` of `count` in one line.
+pub fn listed_first(names: &[&str], count: usize, locale: Locale) -> String {
+    listed_in(NAMES_ROOM, names, count, locale)
+}
+
+/// The line `label` naming `names`, the first of `count`.
+pub fn naming(label: Label, names: &[&str], count: usize, locale: Locale) -> String {
+    let line = |names: &str| locale.language.counted_with(label, count, &[names]);
+    let room = label.px() - Text::Body.width(&line("")) - ROUNDING;
+    match names {
+        [only] if count == 1 => line(&Text::Value.face().fit(only, room, Cut::Middle)),
+        _ => line(&listed_in(room, names, count, locale)),
+    }
+}
+
+/// The first names of `count` that `room` holds.
+fn listed_in(room: i32, names: &[&str], count: usize, locale: Locale) -> String {
     let Locale { language, .. } = locale;
-    if names.len() < 2 || all_fit(names, language) {
+    let is_whole = names.len() == count;
+    if names.is_empty() || (is_whole && (count < 2 || all_fit(room, names, language))) {
         return language.join(Label::ListPair, names);
     }
     // Room kept for the largest count left out.
-    let room = NAMES_ROOM - ROUNDING - Text::Value.width(&more("", names.len() - 1, locale));
+    let room = room - ROUNDING - Text::Value.width(&more("", count - 1, locale));
     let mut shown = Text::Value.face().fit(names[0], room, Cut::Middle);
     let mut taken = 1;
     for name in &names[1..] {
@@ -27,15 +48,15 @@ pub fn listed(names: &[&str], locale: Locale) -> String {
         shown = longer;
         taken += 1;
     }
-    more(&shown, names.len() - taken, locale)
+    more(&shown, count - taken, locale)
 }
 
 /// Whether all names fit; measuring stops past the room.
-fn all_fit(names: &[&str], language: Language) -> bool {
+fn all_fit(room: i32, names: &[&str], language: Language) -> bool {
     let mut line = String::new();
     names.iter().all(|name| {
         line = if line.is_empty() { (*name).to_string() } else { language.fill(Label::ListPair, &[&line, name]) };
-        Text::Value.width(&line) <= NAMES_ROOM
+        Text::Value.width(&line) <= room
     })
 }
 

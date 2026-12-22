@@ -17,20 +17,20 @@ use crate::model::{Choice, Key, Prompt, Tone, Touch};
 use crate::text::Text;
 
 /// The card is centred here and ends above the tabs.
-const PROMPT_MIDDLE: i32 = 116;
+pub(super) const PROMPT_MIDDLE: i32 = 116;
 const CARD_BOTTOM: i32 = sheet::PROMPT_BOTTOM;
 const FACTS_HEIGHT: i32 = 30;
 const ICON_SIDE: i32 = 32;
 const ICON_SOURCE: usize = TITLE_ICON as usize;
 const ICON_RADIUS: i32 = 6;
 const ICON_GAP: i32 = 10;
-const NAME_HEIGHT: i32 = 15;
-const TITLE_HEIGHT: i32 = 18;
+pub(super) const NAME_HEIGHT: i32 = 15;
+pub(super) const TITLE_HEIGHT: i32 = 18;
 /// A wrapped title's second row, and a subtitle's rows.
 const TITLE_PITCH: i32 = 20;
 const SUBTITLE_PITCH: i32 = 14;
-const ROW_HEIGHT: i32 = 20;
-const ROW_GAP: i32 = HAIR_GAP;
+pub(super) const ROW_HEIGHT: i32 = 20;
+pub(super) const ROW_GAP: i32 = HAIR_GAP;
 const MAX_ROWS: usize = 5;
 const ROW_PAD: i32 = 8;
 const VALUE_WIDTH: i32 = 90;
@@ -132,7 +132,7 @@ fn texts(prompt: &Prompt, pad: i32, most: i32) -> Texts {
     let icon = if prompt.icon.is_some() { ICON_SIDE + ICON_GAP } else { 0 };
     let room = sheet::WIDTH - 2 * pad - icon;
     let subtitle = if prompt.subtitle.is_empty() { Vec::new() } else { wrap(Text::Caption, &prompt.subtitle, room) };
-    Texts { title: wrap(Text::Title, &prompt.title, room), subtitle, lines: flow(prompt, most) }
+    Texts { title: wrap(Text::Title, &prompt.title, room), subtitle, lines: flow(&prompt.lines, most) }
 }
 
 /// Rows of `pitch` after a first row `first` high.
@@ -194,7 +194,7 @@ fn sized<'a>(prompt: &'a Prompt, texts: Texts, all: &[(Key, &'a str, Tint)], pad
 }
 
 /// Cancel, a second action, confirm, then choice buttons last first.
-fn buttons(prompt: &Prompt) -> Vec<(Key, &str, Tint)> {
+pub(super) fn buttons(prompt: &Prompt) -> Vec<(Key, &str, Tint)> {
     let confirm = prompt
         .confirm
         .as_ref()
@@ -225,7 +225,7 @@ fn stack<'a>(all: Vec<(Key, &'a str, Tint)>, x: i32, room: i32, y: i32) -> Vec<B
 }
 
 /// Side by side in one row.
-fn pads(all: Vec<(Key, &str, Tint)>, x: i32, room: i32, y: i32) -> Vec<Button<'_>> {
+pub(super) fn pads(all: Vec<(Key, &str, Tint)>, x: i32, room: i32, y: i32) -> Vec<Button<'_>> {
     let widths = widths(&all, room);
     let mut left = x;
     let mut placed = Vec::new();
@@ -254,17 +254,43 @@ fn widths(all: &[(Key, &str, Tint)], room: i32) -> Vec<i32> {
     widths
 }
 
-fn row(canvas: &mut Canvas, rect: Rect, ch: &Choice, is_current: bool) {
+/// What stands before a choice's label.
+#[derive(Clone, Copy)]
+pub(super) enum Mark {
+    /// A box, ticked when it is on.
+    Tick,
+    /// A dot, filled for the row that is on.
+    Pick,
+}
+
+pub(super) fn row(canvas: &mut Canvas, rect: Rect, (ch, mark): (&Choice, Mark), is_current: bool) {
     let ring = Ring { width: HAIRLINE, is_on: is_current };
     select::target(canvas, (rect, ROW_RADIUS), (ring, canvas.palette.panel), ch.is_enabled, |canvas, _| {
-        choice(canvas, rect, ch);
+        choice(canvas, rect, (ch, mark));
     });
 }
 
-/// A choice's tick, value and label; greyed when closed.
-fn choice(canvas: &mut Canvas, rect: Rect, ch: &Choice) {
+/// A ring of `ink`, filled in when `is_on`.
+fn dot(canvas: &mut Canvas, (x, y): (i32, i32), is_on: bool, (ink, inside): (u32, u32)) {
+    let radius = MARK_SIDE / 2;
+    canvas.circle(x + radius, y + radius, radius - 1, ink);
+    canvas.circle(x + radius, y + radius, radius - 2, inside);
+    if is_on {
+        canvas.circle(x + radius, y + radius, radius - 3, ink);
+    }
+}
+
+/// A choice's mark, value and label; greyed when closed.
+fn choice(canvas: &mut Canvas, rect: Rect, (ch, mark): (&Choice, Mark)) {
     let colors = canvas.palette;
-    tick_box(canvas, rect.x + ROW_PAD, rect.y + (rect.h - MARK_SIDE) / 2, ch.is_on, (colors.chosen, colors.on_chosen));
+    let at = (rect.x + ROW_PAD, rect.y + (rect.h - MARK_SIDE) / 2);
+    match mark {
+        Mark::Tick => tick_box(canvas, at.0, at.1, ch.is_on, (colors.chosen, colors.on_chosen)),
+        Mark::Pick => {
+            let ink = if ch.is_on { colors.chosen } else { colors.muted_text };
+            dot(canvas, at, ch.is_on, (ink, colors.panel));
+        }
+    }
     let ink = colors.tone(ch.tone);
     let mut right = rect.right() - ROW_PAD;
     if !ch.value.is_empty() {
@@ -346,7 +372,7 @@ pub(super) fn draw(canvas: &mut Canvas, prompt: &Prompt) {
     draw_flowed(canvas, &layout.texts.lines, (shift, layout.lines));
     facts(canvas, prompt, &layout);
     for (i, (rect, ch)) in layout.rows.iter().zip(prompt.ticks()).enumerate() {
-        row(canvas, *rect, ch, i == prompt.cursor);
+        row(canvas, *rect, (ch, Mark::Tick), i == prompt.cursor);
     }
     button::draw_all(canvas, &layout.pads);
     if !prompt.hint.is_empty() {

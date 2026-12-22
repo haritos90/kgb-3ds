@@ -379,3 +379,46 @@ fn no_sample_question_is_answered_with_a() {
         assert!(confirm.is_none_or(|own| own.key != Key::A), "{name}");
     }
 }
+
+/// The rows taps find in the sheet, top down.
+fn tapped_rows(name: &str) -> Vec<usize> {
+    let bottom_screen = sample(name);
+    let mut rows: Vec<usize> = (0..TABS_TOP)
+        .filter_map(|y| match touch(&bottom_screen, 160, y) {
+            Some(Touch::Row(row)) => Some(row),
+            _ => None,
+        })
+        .collect();
+    rows.dedup();
+    rows
+}
+
+#[test]
+fn a_tap_picks_the_row_it_lands_on_counted_from_the_first_of_all() {
+    assert_eq!(tapped_rows("store-run"), [0, 1]);
+    assert_eq!(tapped_rows("store-run-one"), [0]);
+    // Six scripts, the pad on the fourth.
+    assert_eq!(tapped_rows("store-run-many"), [2, 3, 4]);
+}
+
+#[test]
+fn a_sheet_of_picks_shows_every_line_it_was_given() {
+    for (name, screen) in samples::bottoms() {
+        let Some(prompt) = screen.prompt.as_ref().filter(|prompt| !prompt.picks().is_empty()) else { continue };
+        assert!(prompt.ticks().is_empty() && prompt.choice_buttons().is_empty(), "{name}");
+        let drawn = drawn(&screen).1;
+        for line in &prompt.lines {
+            let start: String = line.text.chars().take(12).collect();
+            assert!(drawn.iter().any(|text| text.text.starts_with(&start)), "{name} leaves out {}", line.text);
+        }
+    }
+}
+
+#[test]
+fn the_card_keeps_its_place_whichever_script_the_pad_is_on() {
+    let first = sample("store-run");
+    let mut second = sample("store-run");
+    let prompt = std::sync::Arc::make_mut(second.prompt.as_mut().unwrap());
+    (prompt.cursor, prompt.lines) = (1, vec![Line::alone("one line", Tone::Plain)]);
+    assert_eq!(span(&first, Key::Y), span(&second, Key::Y));
+}
