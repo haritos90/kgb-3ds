@@ -13,8 +13,6 @@ use crate::period::HELD_UPLOAD_GRACE;
 
 /// Paused uploads kept in memory at once.
 pub(super) const MAX_HELD_PARTS: usize = 64;
-/// Abandoned part files queued for cleanup at once.
-pub(super) const MAX_ABANDONED_PARTS: usize = 128;
 
 /// Active writers, paused uploads and stale parts, under one lock.
 #[derive(Default)]
@@ -169,12 +167,10 @@ impl Claims {
         Some((part.id, added))
     }
 
+    /// Queues a removal; none is forgotten before its file goes.
     pub(super) fn push_abandoned(&mut self, path: String, file: String) -> bool {
         if self.abandoned.iter().any(|item| item.file == file) {
             return false;
-        }
-        if self.abandoned.len() >= MAX_ABANDONED_PARTS {
-            self.abandoned.remove(0);
         }
         self.abandoned.push(Abandoned { path, file });
         true

@@ -340,20 +340,22 @@ impl App {
         self.stop(Note::Exit);
         self.cancel_work(Which::Every, Source::Console);
         self.noted_jumps.flush(self.sd.as_ref(), &self.state);
-        self.state.reap_abandoned(self.storages.as_ref());
     }
 
     /// Whether closing still waits for work or the server.
     pub fn is_settling(&mut self) -> bool {
         self.settle();
-        self.state.is_writing()
+        let is_busy = self.state.is_writing()
             || self.state.connections() > 0
             || !self.serving.is_free()
             || !self.saver.is_free()
-            || !self.reaping.is_free()
             || self.homebrew.is_writing()
             || !self.nand_open.is_free()
-            || self.noted_jumps.is_settling()
+            || self.noted_jumps.is_settling();
+        // Requests that just ended may have paused; none resumes now.
+        self.state.abandon_idle_parts();
+        self.reap_abandoned();
+        is_busy || !self.reaping.is_free()
     }
 
     /// Removes idle abandoned part files off the screen thread.

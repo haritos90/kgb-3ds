@@ -45,13 +45,14 @@ pub fn sweep(app: &App) {
     );
 }
 
-/// Tidies the undo space and leftover replace set-asides at start.
+/// Clears what an earlier run left: part files, undo, set-asides.
 pub fn sweep_at_start(app: &App) {
     let (sd, limit) = (app.sd.clone(), undo::limit_now(&app.state));
     spawn(
         app,
         Worker::Delete,
         Box::new(move |fs, state| {
+            state.sweep_parts(fs);
             state.log_err(undo::sweep(fs, state, limit), Note::undo_save_failed);
             drop_gone_offers(fs, state);
             files::sweep_asides(sd.as_ref(), state);
@@ -107,8 +108,25 @@ mod tests {
     use server::storage::ASIDES_FILE;
 
     use super::{sweep, sweep_at_start};
-    use crate::tests::Bench;
+    use crate::tests::{Bench, card as fresh};
     use crate::whole::FsExt;
+
+    #[test]
+    fn a_start_removes_the_part_of_an_upload_that_a_cut_left() {
+        let sd = fresh("undo-parts");
+        sd.mkdirs("/3ds/kgb").unwrap();
+        sd.mkdirs("/roms").unwrap();
+        sd.write_all("/roms/.game.3ds.part", b"half").unwrap();
+        sd.write_all("/3ds/kgb/parts-v1", b"/roms/game.3ds\n").unwrap();
+        let bench = Bench::on(sd.clone());
+
+        // Mid-session sweeps of the undo space leave it.
+        sweep(&bench.app);
+        assert!(sd.stat("/roms/.game.3ds.part").is_ok());
+
+        sweep_at_start(&bench.app);
+        assert!(sd.stat("/roms/.game.3ds.part").is_err(), "the part file is still there");
+    }
 
     #[test]
     fn start_sweep_drops_landed_asides_while_space_sweep_leaves_them() {

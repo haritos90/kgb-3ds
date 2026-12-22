@@ -204,7 +204,7 @@ fn headerless_delete_cannot_drop_tokenized_held_part() {
 }
 
 #[test]
-fn held_parts_and_abandoned_queue_stay_bounded() {
+fn held_parts_stay_bounded_and_no_removal_is_forgotten() {
     let state = State::new(Settings::default());
     for i in 0..200 {
         let path = format!("/d/f{i}.bin");
@@ -217,7 +217,7 @@ fn held_parts_and_abandoned_queue_stay_bounded() {
     assert!(claims.parts.len() <= 64, "unbounded held parts: {}", claims.parts.len());
     claims.purge_expired(held + HELD_UPLOAD_GRACE);
     assert!(claims.parts.is_empty());
-    assert!(claims.abandoned.len() <= 128, "unbounded abandoned parts: {}", claims.abandoned.len());
+    assert_eq!(claims.abandoned.len(), 200, "a part file is forgotten");
 }
 
 #[test]

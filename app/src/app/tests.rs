@@ -234,6 +234,56 @@ fn tick_reaps_abandoned_upload_parts_off_thread_without_blocking() {
     assert!(slow.stat(part).is_err());
 }
 
+/// An app on a card whose removals can wait.
+fn slow_bench(name: &str) -> (Bench, std::sync::Arc<crate::tests::SlowFs>) {
+    use server::time::Formats;
+
+    use crate::tests::{Fake, SlowFs};
+
+    let raw = card(name);
+    raw.mkdirs(dirs::APP).unwrap();
+    answered().save(raw.as_ref(), Formats::default()).unwrap();
+    let slow = SlowFs::new(raw);
+    let mut bench = Bench::on_fake(slow.clone(), Fake::new());
+    bench.app.should_serve = false;
+    (bench, slow)
+}
+
+#[test]
+fn closing_removes_a_paused_part() {
+    use server::platform::Fs;
+    use server::state::UploadTag;
+
+    let (mut bench, slow) = slow_bench("close-paused-part");
+    let peer = std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST);
+    let part = "/.paused.bin.part";
+    slow.write_all(part, b"partial").unwrap();
+    let claim = bench.app.state.claim("/paused.bin", None, false).unwrap();
+    claim.hold_part(100, peer, UploadTag::Chosen("tok".into()), Some(part.into()));
+    drop(claim);
+    bench.app.shut_down();
+    wait_until(|| !bench.app.is_settling(), "closing never settled");
+    assert!(slow.stat(part).is_err());
+}
+
+#[test]
+fn closing_removes_the_part_of_an_upload_that_ends_while_it_settles() {
+    use server::platform::Fs;
+    use server::state::UploadTag;
+
+    let (mut bench, slow) = slow_bench("close-late-part");
+    let peer = std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST);
+    let part = "/.late.bin.part";
+    slow.write_all(part, b"partial").unwrap();
+    // The request still ends as closing starts.
+    let claim = bench.app.state.claim("/late.bin", None, false).unwrap();
+    bench.app.shut_down();
+    claim.hold_part(100, peer, UploadTag::Chosen("tok".into()), Some(part.into()));
+    drop(claim);
+    wait_until(|| !bench.app.is_settling(), "closing never settled");
+    assert!(slow.stat(part).is_err(), "the part file outlives the app");
+}
+
 #[test]
 fn update_settings_and_apply_save_off_thread_and_coalesce() {
     use std::sync::atomic::Ordering;

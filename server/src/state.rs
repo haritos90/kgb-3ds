@@ -45,8 +45,8 @@ mod work;
 
 pub use active::Active;
 pub use cancel::{Cancels, Reach, Which};
-use claims::Claims;
 pub use claims::{Claimed, UploadAsk, UploadClaim, UploadTag, install_claim_key};
+use claims::{Claims, PartList};
 pub use counter::Counter;
 use devices::Roster;
 pub use devices::{Device, Heard};
@@ -124,6 +124,8 @@ pub struct State {
     last_links: Mutex<Option<String>>,
     claims: Mutex<Claims>,
     released: Condvar,
+    /// The kept list of part files on the card.
+    part_list: PartList,
     /// Server accept flag poked when part files are abandoned.
     reap_wake: Mutex<Option<Weak<AtomicBool>>>,
     sessions: Sessions,
@@ -199,6 +201,7 @@ impl State {
             settings_stamp: AtomicU32::new(0),
             claims: Mutex::default(),
             released: Condvar::new(),
+            part_list: PartList::default(),
             reap_wake: Mutex::default(),
             sessions: Sessions::default(),
             access: AtomicU32::new(0),

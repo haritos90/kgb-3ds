@@ -44,6 +44,8 @@ pub const CHECKED_FILE: &str = app_path!("/codes-checked-v1");
 pub const PLAYS_FILE: &str = app_path!("/plays-v1");
 /// Replace targets whose old set-aside may still wait to go.
 pub const ASIDES_FILE: &str = app_path!("/asides-v1");
+/// Uploads whose part file may still wait to go.
+pub const PARTS_FILE: &str = app_path!("/parts-v1");
 /// Song tags and formats read from the music folder.
 pub const MUSIC_FILE: &str = app_path!("/music-v1");
 /// Recursive directory song and item counts cached on card.
@@ -60,7 +62,7 @@ pub const STORES_FILE: &str = app_path!("/stores-v1");
 pub const LAST_LINKS_FILE: &str = app_path!("/last-links");
 
 /// What the app trusts as it starts.
-const KEPT_FILES: [&str; 29] = [
+const KEPT_FILES: [&str; 30] = [
     SETTINGS_FILE,
     RESUME_FILE,
     NET_FILE,
@@ -80,6 +82,7 @@ const KEPT_FILES: [&str; 29] = [
     CHECKED_FILE,
     PLAYS_FILE,
     ASIDES_FILE,
+    PARTS_FILE,
     MUSIC_FILE,
     DIRS_FILE,
     PLAYLISTS_FILE,

@@ -7,6 +7,7 @@ use server::config::{Settings, UndoSpace};
 use server::host::HostSystem;
 use server::paths;
 use server::platform::Fs;
+use server::state::State;
 
 use crate::fixture::{Fixture, Response, cia, ranged, wait_until};
 
@@ -361,4 +362,53 @@ fn tokenized_delete_console_cancel_restart_total_and_duplicate_headers() {
     let dup_valid =
         fixture.call("GET", "/:api/part?path=/d/dup.bin", &[("X-KGB-Upload", "tok-1"), ("X-KGB-Upload", "tok-2")], b"");
     assert_eq!(dup_valid.status, 400);
+}
+
+#[test]
+fn a_part_is_listed_on_the_card_from_its_first_byte_until_it_goes() {
+    const LIST: &str = "/3ds/kgb/parts-v1";
+    let fixture = console();
+    fixture.storages.mkdir("/d").unwrap();
+    let all = b"AAAAaaaaaaaa";
+    let delete = |path: &str| {
+        let url = format!("/:api/part?path={path}");
+        assert_eq!(fixture.call("DELETE", &url, &[("X-KGB-Upload", "tok")], b"").status, 204);
+    };
+
+    // Between two ranges a power cut would leave the part.
+    assert_eq!(ranged_with(&fixture, "/d/placed.bin", all, 0, 4, "tok").status, 202);
+    assert_eq!(read(&fixture, LIST), b"/d/placed.bin\n");
+    assert_eq!(ranged_with(&fixture, "/d/placed.bin", all, 4, 12, "tok").status, 201);
+    assert!(!exists(&fixture, LIST));
+
+    assert_eq!(ranged_with(&fixture, "/d/dropped.bin", all, 0, 4, "tok").status, 202);
+    assert_eq!(read(&fixture, LIST), b"/d/dropped.bin\n");
+    delete("/d/dropped.bin");
+    assert!(!exists(&fixture, LIST) && !exists(&fixture, "/d/.dropped.bin.part"));
+
+    // An upload that fails in one request leaves nothing either.
+    let mut cut = fixture.connect();
+    cut.send(b"PUT /d/cut.bin HTTP/1.1\r\nHost: x\r\nContent-Length: 4000\r\n\r\n");
+    let before = fixture.state.received_bytes();
+    cut.send(&[b'a'; 1000]);
+    wait_until(|| fixture.state.received_bytes() >= before + 1000);
+    assert_eq!(read(&fixture, LIST), b"/d/cut.bin\n");
+    drop(cut);
+    wait_until(|| !exists(&fixture, LIST));
+    assert!(!exists(&fixture, "/d/.cut.bin.part") && !exists(&fixture, "/d/cut.bin"));
+
+    assert_eq!(fixture.call("PUT", LIST, &[], b"/d/mine.bin\n").status, 403);
+}
+
+#[test]
+fn a_later_run_removes_the_part_that_a_cut_left() {
+    let fixture = console();
+    fixture.storages.mkdir("/d").unwrap();
+    assert_eq!(ranged_with(&fixture, "/d/big.bin", b"AAAAaaaaaaaa", 0, 4, "tok").status, 202);
+    assert!(exists(&fixture, "/d/.big.bin.part"));
+
+    // The power went: only the card is left.
+    State::new(Settings::default()).sweep_parts(fixture.storages.as_ref());
+
+    assert!(!exists(&fixture, "/d/.big.bin.part") && !exists(&fixture, "/3ds/kgb/parts-v1"));
 }

@@ -276,7 +276,7 @@ pub(crate) fn transfers(
             .optional_object("dsiware", transfer.dsiware().map(dsiware::json))
     };
     let list = runtime.state.transfers();
-    runtime.state.reap_abandoned(runtime.fs.as_ref());
+    runtime.state.reap_abandoned(runtime.card.as_ref());
     Ok(Reply::rows(Frame::array(), list, row))
 }
 
@@ -306,7 +306,7 @@ pub(crate) fn cancel(runtime: &Runtime, request: &Request, _: &mut Connection, _
     };
     let Cancels { cancelled, skipped } = runtime.state.cancel_from_network(which);
     runtime.installer.expire_cancelled_now();
-    runtime.state.reap_abandoned(runtime.fs.as_ref());
+    runtime.state.reap_abandoned(runtime.card.as_ref());
     runtime.installer.resume();
     let body = Object::new().number("cancelled", cancelled as u64).number("skipped", skipped as u64);
     Ok(Reply::json(Status::OK, body))

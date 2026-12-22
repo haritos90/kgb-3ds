@@ -296,7 +296,7 @@ fn accept(pool: &Arc<Pool>, listener: TcpListener) {
         pool.rouse.store(false, Ordering::Release);
         pool.closing.sweep();
         turn_away_stale(pool);
-        pool.context.state.reap_abandoned(pool.context.fs.as_ref());
+        pool.context.state.reap_abandoned(pool.context.card.as_ref());
         pool.context.state.shelf().sweep(Instant::now());
         match heard {
             Ok(true) => {}

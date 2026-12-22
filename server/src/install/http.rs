@@ -265,7 +265,7 @@ fn upload(
     let claimed = runtime.state.claim_upload(&install_claim_key(name), Some(connection.stream.clone()), ask, || {
         upload::issue_token(runtime.system.as_ref())
     })?;
-    upload::reap_parts(runtime, &claimed.expired_files);
+    upload::reap_parts(runtime, &claimed);
     if let Some(span) = span
         && span.start > 0
     {
@@ -412,7 +412,7 @@ pub(crate) fn part(
     let claimed = runtime
         .state
         .claim_upload(&install_claim_key(name), None, ask, || upload::issue_token(runtime.system.as_ref()))?;
-    upload::reap_parts(runtime, &claimed.expired_files);
+    upload::reap_parts(runtime, &claimed);
     let file = runtime.installer.part_spool(name);
     let spooled = card::metadata(runtime.fs.as_ref(), &file)?.filter(|entry| !entry.is_folder);
     let is_spool = |job: &Job| job.kind == Kind::Upload && job.subject == Subject::Name(name.into());

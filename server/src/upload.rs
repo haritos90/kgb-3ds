@@ -65,13 +65,14 @@ pub(crate) fn issue_token(system: &dyn System) -> String {
     system.random(&mut raw);
     bytes::hex(&raw)
 }
-/// Removes expired part files already claimed by the caller.
-pub(crate) fn reap_parts(runtime: &Runtime, files: &[String]) {
-    for file in files {
-        if metadata(runtime.fs.as_ref(), file).is_ok_and(|found| found.is_some()) {
-            runtime.state.log_err(runtime.fs.remove_file(file), |cause| Note::remove_failed(file, cause));
-        }
-    }
+/// Removes the claimed path's part file, logging a failure.
+fn drop_part(runtime: &Runtime, claimed: &Claimed, part: &str) {
+    let dropped = claimed.claim.drop_part(runtime.fs.as_ref(), runtime.card.as_ref(), part);
+    runtime.state.log_err(dropped, |cause| Note::remove_failed(part, cause));
+}
+/// Removes the expired part files that `claimed` took over.
+pub(crate) fn reap_parts(runtime: &Runtime, claimed: &Claimed) {
+    claimed.expired_files.iter().for_each(|file| drop_part(runtime, claimed, file));
 }
 pub(crate) fn refuse_if_closing(runtime: &Runtime) -> Result<()> {
     if runtime.state.is_closing() {
@@ -186,13 +187,13 @@ pub(crate) fn put(
     let claimed = runtime
         .state
         .claim_upload(path, Some(connection.stream.clone()), ask, || issue_token(runtime.system.as_ref()))?;
-    reap_parts(runtime, &claimed.expired_files);
+    reap_parts(runtime, &claimed);
     let part = part_path(path);
     let replaces = old.is_some();
     let target = Incoming { path, part: &part, span, total, free, replaces, is_new_only, is_listed };
     receive(runtime, connection, &target, &claimed).map_err(|failed| {
         if !failed.keeps {
-            runtime.state.log_err(runtime.fs.remove_file(&part), |cause| Note::remove_failed(&part, cause));
+            drop_part(runtime, &claimed, &part);
         }
         if failed.error.is_cancelled() {
             runtime.state.log(Note::upload_cancelled(path));
@@ -221,7 +222,7 @@ fn receive(
     let had_held = resumed.is_some();
     let begin = if to.is_listed { State::begin_from } else { State::begin_unlisted };
     let mut active = resumed.unwrap_or_else(|| begin(&runtime.state, connection.peer, job, total, start));
-    let file = match open_part(runtime, to, start) {
+    let file = match open_part(runtime, to, claimed, start) {
         Ok(file) => file,
         // A failed resume waits for one that can go on.
         Err(error) if start > 0 => {
@@ -248,7 +249,9 @@ fn receive(
     );
     let placed = match finish(result, sink, &active.transfer, to.span) {
         End::Whole => {
-            let outcome = place(runtime, to, &active.transfer).map_err(|error| Failed { error, keeps: false });
+            let outcome = place(runtime, to, &active.transfer)
+                .map(|()| claimed.claim.unlist_part(runtime.card.as_ref()))
+                .map_err(|error| Failed { error, keeps: false });
             claimed.claim.release_part();
             outcome
         }
@@ -286,8 +289,9 @@ fn receive(
     placed.map(|()| Put::Done { has_replaced: to.replaces, undo })
 }
 /// Starts the part file, or reopens it for a resume.
-fn open_part(runtime: &Runtime, to: &Incoming, start: u64) -> Result<Box<dyn FileWrite>> {
+fn open_part(runtime: &Runtime, to: &Incoming, claimed: &Claimed, start: u64) -> Result<Box<dyn FileWrite>> {
     if start == 0 {
+        claimed.claim.list_part(runtime.card.as_ref());
         return Ok(runtime.fs.create(to.part, to.total)?);
     }
     match metadata(runtime.fs.as_ref(), to.part)? {
@@ -325,14 +329,12 @@ pub(crate) fn part(runtime: &Runtime, request: &Request, peer: IpAddr, path: &st
         UploadAsk::Probe { peer, token, size }
     };
     let claimed = runtime.state.claim_upload(path, None, ask, || issue_token(runtime.system.as_ref()))?;
-    reap_parts(runtime, &claimed.expired_files);
+    reap_parts(runtime, &claimed);
     let part = part_path(path);
     if request.method == Method::Delete {
         if token.is_none() || claimed.has_held {
             runtime.state.end_held(|job| job.path() == Some(path), &JobEnd::Cancelled);
-            if metadata(runtime.fs.as_ref(), &part)?.is_some() {
-                runtime.fs.remove_file(&part)?;
-            }
+            claimed.claim.drop_part(runtime.fs.as_ref(), runtime.card.as_ref(), &part)?;
             claimed.claim.release_part();
         }
         return Ok(Reply::new(Status::NO_CONTENT));
@@ -343,13 +345,14 @@ pub(crate) fn part(runtime: &Runtime, request: &Request, peer: IpAddr, path: &st
             && let Some(size) = size
             && metadata(runtime.fs.as_ref(), &part)?.is_some_and(|entry| !entry.is_folder && entry.size >= size)
         {
-            runtime.fs.remove_file(&part)?;
+            claimed.claim.drop_part(runtime.fs.as_ref(), runtime.card.as_ref(), &part)?;
         }
         return Ok(Reply::json(Status::OK, received(0)));
     }
     let held = metadata(runtime.fs.as_ref(), &part)?.filter(|entry| !entry.is_folder).map_or(0, |entry| entry.size);
     if held == 0 {
         runtime.state.end_held(|job| job.path() == Some(path), &JobEnd::Cancelled);
+        drop_part(runtime, &claimed, &part);
         claimed.claim.release_part();
     }
     let reply = Reply::json(Status::OK, received(held));

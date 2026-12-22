@@ -4,14 +4,15 @@ use std::net::{IpAddr, TcpStream};
 use std::sync::Arc;
 use std::time::Instant;
 
+mod parts;
 mod store;
 
 use super::{JobEnd, Note, State};
-use crate::card;
 use crate::failure::Failure;
 use crate::lock::{CondvarExt, LockExt};
 use crate::period::{UPLOAD_TAKEOVER_POLL, UPLOAD_TAKEOVER_TIMEOUT};
 use crate::platform::Fs;
+pub(super) use parts::PartList;
 pub(super) use store::Claims;
 use store::{
     HeldPart, MAX_HELD_PARTS, Picked, Writer, can_takeover, edit_part, end_writer, overlaps, pick_held, upload_part,
@@ -352,7 +353,7 @@ impl State {
     }
 
     /// Drops idle file-backed held parts and queues their removal.
-    pub(super) fn abandon_idle_parts(&self) {
+    pub fn abandon_idle_parts(&self) {
         let wake = {
             let mut claims = self.claims.locked();
             let mut added = false;
@@ -414,11 +415,9 @@ impl State {
     }
 
     /// Removes idle abandoned part files under per-path claims.
-    pub fn reap_abandoned(self: &Arc<Self>, fs: &dyn Fs) {
-        for (_claim, file) in self.take_abandoned_parts() {
-            if card::metadata(fs, &file).is_ok_and(|found| found.is_some()) {
-                self.log_err(fs.remove_file(&file), |cause| Note::remove_failed(&file, cause));
-            }
+    pub fn reap_abandoned(self: &Arc<Self>, sd: &dyn Fs) {
+        for (claim, file) in self.take_abandoned_parts() {
+            self.log_err(claim.drop_part(sd, sd, &file), |cause| Note::remove_failed(&file, cause));
         }
     }
 }
