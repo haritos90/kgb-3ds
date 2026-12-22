@@ -39,28 +39,6 @@ pub const TYPES: &[Row] = &[
     ("14:30:12", Label::LogInstallFailed, FAILED, Tone::Bad),
 ];
 
-/// Console log lines with NAND PIN entries.
-pub const NAND_PIN_LOG: &[Row] = &[
-    ("14:30:01", Label::LogWifiConnected, &["Home"], Tone::Plain),
-    ("14:30:02", Label::LogListening, &["80"], Tone::Plain),
-    ("14:30:02", Label::LogSignInHint, &[], Tone::Plain),
-    ("14:30:02", Label::LogDebugStated, &[], Tone::Warn),
-    ("14:30:02", Label::LogNandAccessStated, &[], Tone::Warn),
-    ("14:30:02", Label::LogNandPin, &["246 810"], Tone::Warn),
-    ("14:30:02", Label::LogScreensOffAfter, &["5 min"], Tone::Plain),
-    ("14:31:15", Label::LogDeviceConnected, &["Desk-Laptop 192.168.1.20"], Tone::Plain),
-    ("14:32:04", Label::LogNandPin, &["975 310"], Tone::Warn),
-    ("14:33:10", Label::LogLogSaved, &["/3ds/kgb/logs/log-20261125-143310.txt"], Tone::Good),
-];
-
-/// Console log screen with NAND access active in status bar.
-pub fn nand_pin_top() -> TopScreen {
-    let mut screen = top_screen(NAND_PIN_LOG, 0, NAND_PIN_LOG.len());
-    screen.status.is_debug = true;
-    screen.status.has_nand_access = true;
-    screen
-}
-
 pub fn lines(rows: &[Row]) -> Vec<LogLine> {
     let line = |&(time, label, values, tone): &Row| LogLine {
         time: time.into(),
@@ -68,7 +46,6 @@ pub fn lines(rows: &[Row]) -> Vec<LogLine> {
         values: values.iter().map(ToString::to_string).collect(),
         count: None,
         tone,
-        is_console_only: label == Label::LogNandPin,
     };
     rows.iter().map(line).collect()
 }

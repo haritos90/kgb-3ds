@@ -48,7 +48,6 @@ fn long_tops() -> Vec<Top> {
                     values: vec![long()],
                     count: None,
                     tone: Tone::Plain,
-                    is_console_only: false,
                 },
                 LogLine {
                     time: "14:04:01".into(),
@@ -56,7 +55,6 @@ fn long_tops() -> Vec<Top> {
                     values: vec![long(), long()],
                     count: None,
                     tone: Tone::Bad,
-                    is_console_only: false,
                 },
             ]
             .into(),
@@ -73,11 +71,10 @@ fn long_tops() -> Vec<Top> {
             facts: (0..9).map(|_| pair()).collect(),
             log: vec![LogLine {
                 time: "14:04:01".into(),
-                label: Label::LogNandPin,
+                label: Label::LogDeviceConnected,
                 values: vec![long()],
                 count: None,
                 tone: Tone::Warn,
-                is_console_only: true,
             }]
             .into(),
         }),
@@ -161,7 +158,6 @@ fn home_shows_the_newest_log_lines() {
             values: vec![i.to_string()],
             count: Some(i),
             tone: Tone::Plain,
-            is_console_only: false,
         })
         .chain(kept)
         .collect();

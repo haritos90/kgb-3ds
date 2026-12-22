@@ -67,7 +67,7 @@ pub(super) fn parts(h: &Home) -> &'static [Part<Home>] {
 }
 
 /// Home's log card, first baseline and row count.
-pub(super) fn log_geometry(h: &Home) -> (Rect, i32, usize) {
+fn log_geometry(h: &Home) -> (Rect, i32, usize) {
     if h.nand_pin.is_some() {
         (HOME_NAND_LOG_CARD, HOME_NAND_LOG_BASELINE, HOME_NAND_LOG_ROWS)
     } else {

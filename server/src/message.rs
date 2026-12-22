@@ -66,11 +66,6 @@ impl Message {
     pub fn plural_at(self) -> Option<usize> {
         PLURAL_AT[self as usize]
     }
-
-    /// Whether this message stays on the console screen alone.
-    pub fn is_console_only(self) -> bool {
-        matches!(self, Message::NandPin)
-    }
 }
 
 #[cfg(test)]

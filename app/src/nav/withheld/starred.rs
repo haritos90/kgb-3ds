@@ -62,10 +62,6 @@ pub fn star(top: &mut Top, bottom: &mut Bottom, reads: Reads) {
         Reads::Settings => star_setting,
     };
     match top {
-        Top::Log(log) => {
-            let lines = log.lines.rows.iter_mut().filter(|line| line.is_console_only);
-            lines.flat_map(|line| &mut line.values).for_each(star_digits);
-        }
         Top::Setting(card) if shows_secret(card) => star_word(&mut card.preview),
         // The editor opens no settings file.
         Top::Reader(view) => star_reader(view, star_text),

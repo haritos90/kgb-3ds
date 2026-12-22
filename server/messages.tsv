@@ -234,7 +234,6 @@ nand_access_stated	warning	log_nand_access_stated		key
 debug_on	warning	log_debug_on		key
 debug_off	warning	log_debug_off		key
 nand_access_off	warning	log_nand_access_off		key
-nand_pin	warning	log_nand_pin	pin:text	key
 nand_open_failed	error	log_nand_open_failed	storage:word cause	key
 nand_change_refused	error	log_nand_change_refused	change:text	key
 clock_checked	success	log_clock_checked	network:text system:text	key

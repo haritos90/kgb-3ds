@@ -34,11 +34,6 @@ impl State {
         self.page == Page::Log && self.log_reader.is_some()
     }
 
-    /// Whether the open log reader holds a console-only line.
-    pub fn hides_log_reader(&self) -> bool {
-        self.page == Page::Log && self.log_reader.as_ref().is_some_and(LogReader::has_console_only)
-    }
-
     pub(super) fn log_input(&mut self, frame: &Frame, keys: &Keys) -> Effect {
         if let Some(column) = &mut self.log_reader {
             return match column.input(&frame.app.state, keys) {
@@ -129,9 +124,9 @@ impl State {
         let (sd, state, refusals) = (frame.app.sd.clone(), frame.app.state.clone(), frame.app.refusals.clone());
         let job = move || {
             let mut text = header;
-            // Every public line ends with a newline, the last too.
+            // Every line ends with a newline, the last too.
             state.with_log_since(0, |all| {
-                for line in all.public() {
+                for line in all.lines {
                     text.push_str(&line.saved(locale, date_format));
                     text.push('\n');
                 }
@@ -329,27 +324,5 @@ mod tests {
         let saved = wait_saved(&mut bench);
         bench.tap(Touch::Tab(Tab::Files));
         assert_eq!(wait_file(&mut bench, |name| name == saved), saved);
-    }
-
-    #[test]
-    fn console_log_shows_nand_pin_while_saved_log_file_omits_it() {
-        let mut bench = on("log-save-console-only", Tab::System);
-        bench.app.state.log(Note::nand_access_on());
-        bench.app.state.log(Note::nand_pin("246 810"));
-        open_log(&mut bench);
-        let (top, _) = bench.screens();
-        let ui::model::Top::Log(view) = top.body else { panic!("not Log") };
-        let shown: Vec<(String, bool)> =
-            view.lines.rows.iter().map(|row| (row.text(language::current()), row.is_console_only)).collect();
-        assert!(shown.contains(&("Info: NAND PIN: 246 810".into(), true)), "{shown:?}");
-        bench.press(log::SAVE.key);
-        let name = saved_label(&mut bench);
-        assert_ne!(name, language::UNKNOWN);
-        let written = String::from_utf8(bench.app.sd.read_all(&format!("{}/{name}", dirs::LOGS)).unwrap()).unwrap();
-        assert!(written.contains("NAND access enabled"), "{written}");
-        assert!(
-            !written.contains("246 810") && !written.contains("246810") && !written.contains("nand_pin"),
-            "{written}"
-        );
     }
 }

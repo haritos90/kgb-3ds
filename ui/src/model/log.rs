@@ -13,8 +13,6 @@ pub struct LogLine {
     /// The count that picks a counted text's form.
     pub count: Option<usize>,
     pub tone: Tone,
-    /// True when the line stays on the console alone.
-    pub is_console_only: bool,
 }
 
 impl LogLine {

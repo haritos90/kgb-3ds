@@ -302,13 +302,12 @@ fn both_pins_top() -> TopScreen {
         home.pin = Some(own("482913"));
         // Both turn in the same second.
         (home.nand_pin, home.nand_clock) = (Some(own("246810")), home.clock);
-        let lines: [log::Row; 7] = [
+        let lines: [log::Row; 6] = [
             ("14:30:01", Label::LogWifiConnected, &["Home"], Tone::Plain),
             ("14:30:02", Label::LogListening, &["80"], Tone::Plain),
             ("14:30:02", Label::LogSignInHint, &[], Tone::Plain),
             ("14:30:02", Label::LogDebugStated, &[], Tone::Warn),
             ("14:30:02", Label::LogNandAccessStated, &[], Tone::Warn),
-            ("14:30:02", Label::LogNandPin, &["246 810"], Tone::Warn),
             ("14:30:02", Label::LogScreensOffAfter, &["5 min"], Tone::Plain),
         ];
         home.log = log::lines(&lines).into();
@@ -324,12 +323,11 @@ fn nand_pin_only_top() -> TopScreen {
     if let Top::Home(home) = &mut screen.body {
         (home.pin, home.clock) = (None, None);
         (home.nand_pin, home.nand_clock) = (Some(own("246810")), Some(PinClock { left: 4, period: 30 }));
-        let lines: [log::Row; 5] = [
+        let lines: [log::Row; 4] = [
             ("14:30:01", Label::LogWifiConnected, &["Home"], Tone::Plain),
             ("14:30:02", Label::LogListening, &["80"], Tone::Plain),
             ("14:30:02", Label::LogDebugOn, &[], Tone::Warn),
             ("14:30:05", Label::LogNandAccessOn, &[], Tone::Warn),
-            ("14:30:05", Label::LogNandPin, &["246 810"], Tone::Warn),
         ];
         home.log = log::lines(&lines).into();
     }

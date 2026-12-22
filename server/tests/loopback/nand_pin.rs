@@ -240,6 +240,28 @@ fn a_nand_pin_that_turned_expires_and_its_cookie_stays_until_nand_access_moves()
 }
 
 #[test]
+fn no_log_line_or_status_tells_a_nand_pin() {
+    let fixture = console(&guarded());
+    // One signs in, turns and expires; another is wrong.
+    assert_eq!(fixture.call("POST", "/", &[FORM], b"nand_pin=246810").status, 303);
+    fixture.show_nand_pin(2, NEXT_NAND_PIN);
+    assert_eq!(fixture.call("GET", KEY, &[NAND_BASIC], b"").status, 401);
+    assert_eq!(fixture.call("POST", "/", &[FORM], b"nand_pin=975310").status, 401);
+    let logged = fixture.logged().join("\n");
+    assert!(logged.contains("PIN expired") && logged.contains("wrong PIN"), "{logged}");
+    let answers = ["/:api/log", "/:api/info"].map(|path| {
+        let answer = fixture.call("GET", path, &[NEXT_NAND_BASIC], b"");
+        assert_eq!(answer.status, 200, "{path}");
+        answer.text().replace(' ', "")
+    });
+    for told in answers.iter().chain([&logged.replace(' ', "")]) {
+        for pin in [NAND_PIN, NEXT_NAND_PIN, "975310"] {
+            assert!(!told.contains(pin), "{pin} in {told}");
+        }
+    }
+}
+
+#[test]
 fn closed_nand_answers_as_a_missing_folder_behind_the_normal_pin() {
     let fixture = console(&Settings { is_nand_on: false, ..guarded() });
     let bare = fixture.call("GET", KEY, &[], b"");

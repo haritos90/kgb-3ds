@@ -54,9 +54,7 @@ fn top_verdict(top: &Top) -> Verdict {
         Top::Tickets(_)
         // The camera's picture never leaves the console.
         | Top::Scan(_) => Verdict::Withheld,
-        // Console-only lines keep the Log screen from watching pages.
-        Top::Log(log) => verdict(log.lines.rows.iter().any(|line| line.is_console_only)),
-        // Home's PINs and console-only log lines are covered where drawn.
+        // Home's PINs are covered where drawn.
         Top::Home(_)
         // The QR code's time left; the code itself is below.
         | Top::Code(_)
@@ -68,6 +66,7 @@ fn top_verdict(top: &Top) -> Verdict {
         | Top::Properties(_)
         | Top::Dump(_)
         | Top::Jobs(_)
+        | Top::Log(_)
         | Top::System(_)
         | Top::Debug(_)
         | Top::Notice(_)
@@ -139,25 +138,18 @@ impl Nav {
         let reads = match self.tab {
             Tab::Files if places.read.iter().any(|path| is_settings(path)) => Reads::Settings,
             Tab::Files if reads_secret(&places) => Reads::Pins,
-            _ if self.reads_secret_log() => Reads::Pins,
             _ => Reads::Nothing,
         };
         Judged { withheld: self.withheld(top, bottom), reads }
-    }
-
-    /// Whether the log's reader holds a console-only line.
-    fn reads_secret_log(&self) -> bool {
-        self.tab == Tab::System && self.system.hides_log_reader()
     }
 
     /// The screens of `top` and `bottom` kept from watching pages.
     pub fn withheld(&self, top: &TopScreen, bottom: &BottomScreen) -> Withheld {
         let files = self.tab == Tab::Files && files_secret(&self.files.places());
         let ids = matches!(top.body, Top::Facts(_)) && self.system.shows_ids();
-        let log_reader = self.reads_secret_log();
         Withheld {
-            top: files || ids || log_reader || top_verdict(&top.body) == Verdict::Withheld,
-            bottom: files || log_reader || bottom_verdict(&bottom.body) == Verdict::Withheld,
+            top: files || ids || top_verdict(&top.body) == Verdict::Withheld,
+            bottom: files || bottom_verdict(&bottom.body) == Verdict::Withheld,
         }
     }
 

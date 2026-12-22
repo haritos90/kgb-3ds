@@ -474,7 +474,6 @@ log_debug_on	SMALL	316	53	Debug options enabled
 log_debug_off	SMALL	316	53	Debug options disabled
 log_nand_access_on	SMALL	316	53	NAND access enabled
 log_nand_access_off	SMALL	316	53	NAND access disabled
-log_nand_pin	SMALL	316	53	Info: NAND PIN: {pin}
 log_nand_open_failed	SMALL	316	53	OPEN {storage}: {cause}
 log_nand_change_refused	SMALL	316	53	CHANGE {change}: NAND access off
 title_show_in_files	BODY	240	34	Show in {tab_files}

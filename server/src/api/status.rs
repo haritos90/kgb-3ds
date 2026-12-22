@@ -91,9 +91,9 @@ fn held(runtime: &Runtime, request: &Request, settings: &Settings, obj: Object) 
         card = found
             .map(|title| Object::new().string("id", &title_id::hex(title.id).to_string()).string("name", &title.name));
     });
-    let newest = runtime.state.with_log_since(0, |since| {
-        since.shown_public(Level::Key).next_back().map(|last| line(last, settings.locale()))
-    });
+    let newest = runtime
+        .state
+        .with_log_since(0, |since| since.shown(Level::Key).next_back().map(|last| line(last, settings.locale())));
     obj.string("clock", &time::format_time(now, settings.time, settings.language))
         .string("date", &time::format_date(now, settings.date, settings.language))
         .bool("nand_access", settings.has_nand_access())
@@ -404,7 +404,7 @@ pub(crate) fn log(runtime: &Runtime, request: &Request, _: &mut Connection, _: &
     // The page hides lines above the log screen's level.
     let body = runtime.state.with_log_since(since, |fresh| {
         let obj = Object::new().number("seq", fresh.seq).string("level", level.name());
-        obj.objects("lines", fresh.public().map(|line| line.json(locale)))
+        obj.objects("lines", fresh.lines.map(|line| line.json(locale)))
     });
     Ok(Reply::json(Status::OK, body))
 }

@@ -21,15 +21,13 @@ pub(super) struct LogReader {
     /// The log's sequence number read last, and the level shown.
     seq: u64,
     level: Level,
-    /// True once any console-only line entered the reader.
-    has_console_only: bool,
 }
 
 impl LogReader {
     /// The lines `level` shows at `size`, `from_end` before the newest.
     pub(super) fn open(state: &State, (level, size): (Level, ReaderSize), from_end: Option<usize>) -> LogReader {
         let rows = LogRows::new(size);
-        let mut column = LogReader { rows, scroll: Scroll::default(), size, seq: 0, level, has_console_only: false };
+        let mut column = LogReader { rows, scroll: Scroll::default(), size, seq: 0, level };
         column.pull(state);
         let total = column.rows.total();
         let offset = match from_end {
@@ -53,14 +51,8 @@ impl LogReader {
             seq
         });
         let language = language::current();
-        self.has_console_only |= arrived.iter().any(|line| line.is_console_only);
         arrived.iter().for_each(|line| self.rows.push(line, language));
         !arrived.is_empty()
-    }
-
-    /// Whether any console-only line entered the reader.
-    pub(super) fn has_console_only(&self) -> bool {
-        self.has_console_only
     }
 
     /// New lines join the end; a view there follows.

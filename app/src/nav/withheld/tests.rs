@@ -408,35 +408,14 @@ fn identifiers_are_hidden_and_shown_only_where_withheld() {
 }
 
 #[test]
-fn console_only_log_withholds_log_and_reader_and_covers_home_nand_pin() {
-    use server::state::Note;
-
-    let mut bench = on("withheld-log-plain", Tab::System);
-    bench.app.state.log(Note::nand_access_on());
+fn a_page_sees_the_log_and_no_digit_of_homes_nand_pin() {
+    let mut bench = on("withheld-log", Tab::System);
     bench.press(Key::Down);
     bench.press(Key::Down);
     bench.press(Key::A);
-    assert_eq!(judged(&mut bench), Withheld::default(), "public log is sent");
+    assert_eq!(judged(&mut bench), Withheld::default(), "the log is sent");
     bench.press(controls::log::READER.key);
-    assert_eq!(judged(&mut bench), Withheld::default(), "public log reader is sent");
-    bench.press(Key::B);
-
-    bench.app.state.log(Note::nand_pin("246 810"));
-    assert_eq!(judged(&mut bench), Withheld { top: true, bottom: false }, "console-only log withholds top");
-    let (header, [top, _], _) = decoded(&mut bench);
-    assert_eq!(header.flags.marks.withheld, Withheld { top: true, bottom: false });
-    assert!(top.iter().all(|pixel| *pixel == 0), "no pixel of console-only log reached page");
-
-    let mut reader = on("withheld-log-reader", Tab::System);
-    reader.app.state.log(Note::nand_pin("246 810"));
-    reader.press(Key::Down);
-    reader.press(Key::Down);
-    reader.press(Key::A);
-    reader.press(controls::log::READER.key);
-    assert_eq!(judged(&mut reader), BOTH, "console-only log reader withholds both screens");
-    let (header, [top, bottom], _) = decoded(&mut reader);
-    assert_eq!(header.flags.marks.withheld, BOTH);
-    assert!(top.iter().chain(&bottom).all(|pixel| *pixel == 0));
+    assert_eq!(judged(&mut bench), Withheld::default(), "its reader is sent");
 
     // Home covers the NAND PIN with page PIN off.
     let mut seen = Vec::new();
@@ -444,7 +423,6 @@ fn console_only_log_withholds_log_and_reader_and_covers_home_nand_pin() {
         let cfg = Settings { is_pin_enabled: false, is_debug: true, is_nand_on: true, ..answered() };
         let mut bench = Bench::new(&format!("withheld-home-nand-{digits}"), Some(&cfg));
         bench.show_nand_pin(digits);
-        bench.app.state.log(Note::nand_pin(digits));
         let (console, cover) = drawn_top(&mut bench);
         let (header, [top, _], _) = decoded(&mut bench);
         assert_eq!(header.flags.marks.withheld, Withheld::default());

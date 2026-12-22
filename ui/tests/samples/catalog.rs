@@ -151,7 +151,6 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
         ("settings-date", settings_top()),
         ("settings-date-list", picking(settings_top())),
         ("log", log::top_screen(log::LOG, 242, 256)),
-        ("log-nand-pin", log::nand_pin_top()),
         ("log-empty", log::top_screen(&[], 0, 0)),
         ("log-scrolled", log::scrolled_top(log::lines(log::LOG).into_iter().cycle().take(15).collect(), 120, 256, 6)),
         ("diag", diag::diag_top()),

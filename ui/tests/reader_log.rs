@@ -190,7 +190,6 @@ fn every_row_of_a_line_has_its_type_colour_and_the_time_is_quiet() {
         values: long.iter().map(ToString::to_string).collect(),
         count: None,
         tone,
-        is_console_only: false,
     };
     for theme in Theme::ALL {
         let colors = theme.palette();

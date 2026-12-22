@@ -259,14 +259,7 @@ pub fn toast_tone(kind: toast::Kind) -> Tone {
 pub fn log_line(line: &Line) -> LogLine {
     let tone = tone(line.kind());
     let values = line.note.words(language::locale());
-    LogLine {
-        time: line.time(),
-        label: line.note.message.label(),
-        values,
-        count: line.note.count(),
-        tone,
-        is_console_only: line.is_console_only,
-    }
+    LogLine { time: line.time(), label: line.note.message.label(), values, count: line.note.count(), tone }
 }
 
 impl Log {

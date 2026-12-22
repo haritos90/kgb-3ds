@@ -282,35 +282,3 @@ fn the_log_api_names_the_log_screens_level() {
     fixture.state.edit_settings(|settings| settings.system_log = None);
     assert!(level(&fixture).contains("\"level\":\"verbose\""));
 }
-
-#[test]
-fn console_only_lines_never_reach_the_log_or_info_endpoints() {
-    let fixture = Fixture::new();
-    fixture.state.log(Note::nand_access_on());
-    fixture.state.log(Note::nand_pin("246 810"));
-    let log = fixture.call("GET", "/:api/log", &[], b"");
-    assert_eq!(log.status, 200);
-    let log_text = log.text();
-    assert!(log_text.contains("NAND access enabled"), "{log_text}");
-    assert!(
-        !log_text.contains("246 810") && !log_text.contains("246810") && !log_text.contains("nand_pin"),
-        "{log_text}"
-    );
-    let info = fixture.call("GET", "/:api/info", &[], b"");
-    assert_eq!(info.status, 200);
-    let info_text = info.text();
-    assert!(info_text.contains("\"log\":{"), "{info_text}");
-    assert!(info_text.contains("NAND access enabled"), "{info_text}");
-    assert!(!info_text.contains("246 810") && !info_text.contains("246810"), "{info_text}");
-
-    let alone = Fixture::new();
-    alone.state.log(Note::nand_pin("975 310"));
-    let alone_log = alone.call("GET", "/:api/log", &[], b"");
-    assert_eq!(alone_log.status, 200);
-    let alone_log_text = alone_log.text();
-    assert!(!alone_log_text.contains("975 310") && !alone_log_text.contains("nand_pin"), "{alone_log_text}");
-    let alone_info = alone.call("GET", "/:api/info", &[], b"");
-    assert_eq!(alone_info.status, 200);
-    let alone_info_text = alone_info.text();
-    assert!(alone_info_text.contains("\"log\":null") && !alone_info_text.contains("975 310"), "{alone_info_text}");
-}

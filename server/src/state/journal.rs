@@ -23,8 +23,6 @@ pub struct Note {
     pub message: Message,
     /// In the order of the message's text.
     values: Box<[Value]>,
-    /// True when the line stays on the console alone.
-    pub is_console_only: bool,
 }
 
 const _: () = assert!(size_of::<Note>() <= 64);
@@ -32,7 +30,7 @@ const _: () = assert!(size_of::<Note>() <= 64);
 impl Note {
     /// `message` with its values, in its text's order.
     pub(crate) fn of(message: Message, values: Vec<Value>) -> Note {
-        Note { message, values: values.into_boxed_slice(), is_console_only: message.is_console_only() }
+        Note { message, values: values.into_boxed_slice() }
     }
 
     pub fn kind(&self) -> Kind {
@@ -82,15 +80,12 @@ pub struct Line {
     /// When it was written, seconds since the epoch.
     pub at: u64,
     pub note: Note,
-    /// True when the line stays on the console alone.
-    pub is_console_only: bool,
 }
 
 impl Line {
     /// A line written at `at` seconds.
     pub fn new(at: u64, note: Note) -> Line {
-        let is_console_only = note.is_console_only;
-        Line { at, note, is_console_only }
+        Line { at, note }
     }
 
     pub fn kind(&self) -> Kind {
@@ -172,16 +167,6 @@ impl<'a> LogSince<'a> {
     /// The new lines a view at `level` shows.
     pub fn shown(self, level: Level) -> impl DoubleEndedIterator<Item = &'a Line> {
         self.lines.filter(move |line| level.shows(line.level()))
-    }
-
-    /// The new lines that may leave the console screen.
-    pub fn public(self) -> impl DoubleEndedIterator<Item = &'a Line> {
-        self.lines.filter(|line| !line.is_console_only)
-    }
-
-    /// The new lines a network view at `level` shows.
-    pub fn shown_public(self, level: Level) -> impl DoubleEndedIterator<Item = &'a Line> {
-        self.lines.filter(move |line| !line.is_console_only && level.shows(line.level()))
     }
 }
 
@@ -372,24 +357,6 @@ mod tests {
         let page = journal.page(Level::Normal, Some(1), 5);
         assert_eq!((page.lines.len(), page.first), (3, 0));
         assert_eq!(words(Journal::new(4, usize::MAX).page(Level::Key, None, 3)), (0, 0, Vec::new()));
-    }
-
-    #[test]
-    fn console_only_lines_stay_out_of_public_views() {
-        let mut journal = Journal::new(8, usize::MAX);
-        let public = Note::nand_access_on();
-        let secret = Note::nand_pin("246 810");
-        assert!(!public.is_console_only && secret.is_console_only);
-        journal.push(line(public));
-        journal.push(line(secret));
-        let locale = Language::DEFAULT.locale();
-        let shown: Vec<String> = journal.page(Level::Key, None, 8).lines.map(|row| row.text(locale)).collect();
-        assert_eq!(shown, ["NAND access enabled", "Info: NAND PIN: 246 810"]);
-        assert!(journal.since(0).lines.any(|row| row.is_console_only));
-        let public_all: Vec<String> = journal.since(0).public().map(|row| row.text(locale)).collect();
-        let public_key: Vec<String> = journal.since(0).shown_public(Level::Key).map(|row| row.text(locale)).collect();
-        assert_eq!(public_all, ["NAND access enabled"]);
-        assert_eq!(public_key, ["NAND access enabled"]);
     }
 }
 
