@@ -3,7 +3,7 @@
 use server::failure::Fault;
 use server::paths::name;
 use server::store::follow::MOST_LISTED;
-use server::store::removal::Leaving;
+use server::store::removal::{Leaving, Removal};
 use server::title_id;
 use ui::Label;
 use ui::model::{FactGroup, Line, Pair, Prompt, Tone};
@@ -38,9 +38,10 @@ impl Leaves {
         !self.removal.files.is_empty() || !self.removal.folders.is_empty()
     }
 
-    /// Titles alone go under Titles; there is nothing to confirm.
-    fn is_for_titles(&self) -> bool {
-        !self.has_files() && !self.removal.titles.is_empty()
+    /// Something stays and nothing goes: nothing to confirm.
+    fn only_stays(&self) -> bool {
+        let Removal { left, titles, moved, unlisted, .. } = &self.removal;
+        !self.has_files() && (!left.is_empty() || !titles.is_empty() || !moved.is_empty() || *unlisted > 0)
     }
 
     fn lines(&self) -> Vec<Line> {
@@ -49,7 +50,8 @@ impl Leaves {
         let tone = if self.is_kept { Tone::Muted } else { Tone::Bad };
         let count = removal.files.len();
         let undo = (count > 0).then(|| Line::alone(language::counted(undo, count), tone));
-        let nothing = removal.is_empty().then(|| Line::alone(language::text(Label::RemovalNothing), Tone::Muted));
+        let has_nothing = !self.has_files() && !self.only_stays();
+        let nothing = has_nothing.then(|| Line::alone(language::text(Label::RemovalNothing), Tone::Muted));
         let goes = if removal.files.is_empty() {
             named(Label::PlanRemoves, removal.folders.iter().map(String::as_str), Tone::Plain)
         } else {
@@ -82,7 +84,7 @@ impl Remove {
 
     pub(super) fn confirmed(&mut self) -> Outcome {
         match &self.leaves {
-            Reading::Read(leaves) if leaves.is_for_titles() => Outcome::Stay,
+            Reading::Read(leaves) if leaves.only_stays() => Outcome::Stay,
             Reading::Read(leaves) => Outcome::Remove(Box::new(leaves.clone())),
             _ => {
                 self.leaves = Reading::Waiting;
@@ -92,12 +94,12 @@ impl Remove {
     }
 
     pub(super) fn prompt(&self) -> Prompt {
-        let is_for_titles = matches!(&self.leaves, Reading::Read(leaves) if leaves.is_for_titles());
-        let no = if is_for_titles { Label::ButtonBack } else { Label::ButtonKeep };
+        let only_stays = matches!(&self.leaves, Reading::Read(leaves) if leaves.only_stays());
+        let no = if only_stays { Label::ButtonBack } else { Label::ButtonKeep };
         let asked = asking(language::text(Label::PromptRemoveApp), &self.wanted.app, no);
         let Reading::Read(leaves) = &self.leaves else { return unread(asked, &self.leaves) };
         let button = if leaves.is_kept { Label::ButtonRemove } else { Label::ButtonDelete };
-        let confirm = (!leaves.is_for_titles()).then(|| confirm(button));
+        let confirm = (!only_stays).then(|| confirm(button));
         Prompt { lines: leaves.lines(), confirm, is_dangerous: true, ..asked }
     }
 

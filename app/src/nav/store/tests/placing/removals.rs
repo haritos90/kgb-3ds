@@ -122,3 +122,18 @@ fn a_note_left_aside_by_a_power_cut_still_offers_remove() {
     bench.press(Key::X);
     assert!(pairs(&menu(&mut bench)).iter().any(|(name, _)| *name == "Remove"));
 }
+
+#[test]
+fn a_removal_that_only_leaves_a_file_has_nothing_to_confirm() {
+    let app = with_steps(&[download("menu.3dsx", "/boot.3dsx")]);
+    let mut bench = placed("store-only-stays", &[app], &[("lantern.3dsx", b"new"), ("menu.3dsx", b"menu")]);
+    // The folder was there before, so no run made it.
+    bench.app.sd.mkdirs("/3ds/lantern").unwrap();
+    run(&mut bench, "Install");
+    finish(&mut bench);
+    bench.app.sd.remove_file(LANTERN).unwrap();
+    option(&mut bench, "Remove");
+    let sheet = prompt(&mut bench);
+    assert_eq!(lines(&sheet), ["A start-up file stays: boot.3dsx"]);
+    assert_eq!((sheet.confirm.as_ref(), sheet.cancel.label.as_str()), (None, "Back"));
+}

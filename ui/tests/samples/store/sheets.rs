@@ -204,6 +204,10 @@ fn removes_a_title() -> BottomScreen {
     removal(vec![warned(language().counted_with(Label::RemovalTitles, 1, &[]))], None)
 }
 
+fn removes_nothing() -> BottomScreen {
+    removal(vec![warned(named(Label::RemovalLeft, &["boot.3dsx"]))], None)
+}
+
 pub fn fact(label: Label, value: &str) -> Pair {
     Pair::new(text(label), value)
 }
@@ -319,6 +323,10 @@ fn removes_for_good_page() -> TopScreen {
     removal_page(Label::GroupGoes, files, Label::ButtonKeep)
 }
 
+fn removes_nothing_page() -> TopScreen {
+    removal_page(Label::GroupStays, vec![fact(Label::FactStartFile, "/boot.3dsx")], Label::ButtonBack)
+}
+
 fn removes_a_title_page() -> TopScreen {
     removal_page(Label::GroupStays, vec![fact(Label::FactTitleId, "000400000EF1E500")], Label::ButtonBack)
 }
@@ -336,6 +344,7 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
         ("store-remove", removes_page()),
         ("store-remove-no-undo", removes_for_good_page()),
         ("store-remove-title", removes_a_title_page()),
+        ("store-remove-stays", removes_nothing_page()),
     ]
 }
 
@@ -362,5 +371,6 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         ("store-remove", removes()),
         ("store-remove-no-undo", removes_for_good()),
         ("store-remove-title", removes_a_title()),
+        ("store-remove-stays", removes_nothing()),
     ]
 }
