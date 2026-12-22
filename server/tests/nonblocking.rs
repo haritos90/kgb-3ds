@@ -44,7 +44,6 @@ const SKIPPED_FUNCTIONS: &[(&str, &str)] = &[
     ("app/src/nav/files/chooser.rs", "nearest"),
     ("app/src/nav/files/storages.rs", "undo_bytes"),
     ("app/src/nav/files/typing.rs", "stat_folder"),
-    ("app/src/nav/titles/homebrew.rs", "releases"),
     ("app/src/nav/titles/homebrew.rs", "read"),
     ("app/src/nav/titles/played.rs", "reading"),
     ("app/src/nav/titles/launch/retro.rs", "take_back"),
@@ -282,6 +281,23 @@ fn scanner_masks_worker_closures_and_keeps_inline_calls() {
     assert!(hits(&code, WAIT_PATTERNS).is_empty());
     let fs_hits = hits(&code, FS_PATTERNS);
     assert_eq!(fs_hits.len(), 2, "{fs_hits:?}");
+}
+
+#[test]
+fn every_skip_names_something() {
+    let sources = sources();
+    let has_match = |path: &str, impls: &[(&str, &str)], functions: &[(&str, &str)]| {
+        sources.iter().filter(|source| source.path == path).any(|source| {
+            let code = strip_comments_and_strings(source.shipped());
+            mask_allowlisted(&code, path, impls, functions) != code
+        })
+    };
+    let files = SKIPPED_FILES.iter().filter(|skip| !sources.iter().any(|source| source.path.starts_with(**skip)));
+    let impls = SKIPPED_IMPLS.iter().filter(|skip| !has_match(skip.0, &[**skip], &[]));
+    let functions = SKIPPED_FUNCTIONS.iter().filter(|skip| !has_match(skip.0, &[], &[**skip]));
+    let mut idle: Vec<String> = files.map(ToString::to_string).collect();
+    idle.extend(impls.chain(functions).map(|(path, name)| format!("{path}: {name}")));
+    assert!(idle.is_empty(), "skips that match nothing: {idle:#?}");
 }
 
 #[test]
