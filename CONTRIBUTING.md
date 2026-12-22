@@ -18,7 +18,7 @@ Most of KGB builds and tests on a regular computer without a 3DS:
 | `ui` | Pure screen models, themes, fonts and rendering | `server` and console calls |
 | `app` | Console app: `nav` and `lights` (host-tested), plus `plat` (libctru) and `run` (frame loop) | Logic `server` or `ui` can test on host |
 | `lang` | Translated strings (`lang/translations.tsv`) and keyboards (`lang/keyboards/`) | Dependencies on other crates |
-| `tools/` | Build helpers, table converters, tests and git hooks | Anything run on the console |
+| `tools/` | Build helpers, tests and git hooks | Anything run on the console |
 
 ## Checks
 

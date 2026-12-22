@@ -57,8 +57,8 @@ const ROLES: [&str; 19] = [
     "tester",
     "customer",
 ];
-/// The games catalogue; its last column names each game.
-const CATALOG: &str = "server/catalog.tsv";
+/// Names a games table file to check names against.
+const GAMES_TABLE: &str = "KGB_GAMES_TABLE";
 /// Shorter names, or ones without small letters, read as words.
 const MIN_GAME_NAME: usize = 6;
 /// Test data besides `tests` folders and test modules.
@@ -72,7 +72,6 @@ const ALLOWED: &[(&str, Rule, &str)] = &[
     ("LICENSE", Rule::Role, "the licence's own text"),
     ("vendor/embedded-tls/LICENSE", Rule::Role, "the licence's own text"),
     ("tools/credits/", Rule::Role, "licences and notices that name rights holders"),
-    (CATALOG, Rule::Role, "published game names"),
 ];
 
 fn is_word_char(character: char) -> bool {
@@ -205,9 +204,11 @@ fn file_names_name_no_role() {
 }
 
 /// Catalogued names that are not plain words, by first word.
-fn game_names(catalog: &str) -> HashMap<&str, Vec<&str>> {
+fn game_names(table: &str) -> HashMap<&str, Vec<&str>> {
     let mut names: HashMap<&str, Vec<&str>> = HashMap::new();
-    let rows = catalog.lines().skip(1).filter_map(|row| row.rsplit('\t').next());
+    let mut lines = table.lines();
+    let column = lines.next().and_then(|header| header.split('\t').position(|name| name == "name")).unwrap();
+    let rows = lines.filter_map(|row| row.split('\t').nth(column));
     let is_name = |name: &&str| {
         name.chars().count() >= MIN_GAME_NAME && name.contains(|letter: char| letter.is_ascii_lowercase())
     };
@@ -255,12 +256,14 @@ fn borrowed<'a>(text: &str, names: &HashMap<&str, Vec<&'a str>>) -> Vec<(usize, 
 
 #[test]
 fn test_data_borrows_no_catalogued_game_name() {
-    let root = root();
-    let catalog = fs::read_to_string(root.join(CATALOG)).unwrap();
-    let names = game_names(&catalog);
     let sample = "a [\"Sample Quest\", \"Lone Patch\"] here";
     let crafted = HashMap::from([("Sample", vec!["Sample Quest", "Sample"]), ("Lone", vec!["Lone Patches"])]);
     assert_eq!(borrowed(sample, &crafted), [(1, "Sample Quest"), (1, "Sample")]);
+    assert_eq!(game_names("title\tname\tpublisher\n1\tSample Quest\tOwlfeather\n")["Sample"], ["Sample Quest"]);
+    // Without the published table, the matcher alone is tested.
+    let Some(path) = std::env::var_os(GAMES_TABLE) else { return };
+    let (root, table) = (root(), fs::read_to_string(path).unwrap());
+    let names = game_names(&table);
     let found: Vec<String> = tracked()
         .iter()
         .filter_map(|path| Some((path, test_data(path, fs::read_to_string(root.join(path)).ok()?)?)))

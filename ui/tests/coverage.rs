@@ -13,7 +13,8 @@ const FACES: [&Face; 13] =
 const NAME_FACES: [&Face; 10] = [TITLE, BOLD, BODY, READ_10, READ_12, READ_15, READ_18, READ_21, LABEL, SMALL];
 /// Circled digits stand a little above the capitals.
 const CIRCLE_OVERHANG: i32 = 4;
-const CATALOGUE: &str = "../server/catalog.tsv";
+/// What the games table's names and publishers spell, CJK aside.
+const TABLE_CHARACTERS: &str = " !\"#$&'()+,-./0123456789:?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[]_abcdefghijklmnopqrstuvwxyz~©®´×áäçéñóöüΨω‐―’”•…™ⅠⅡⅢⅣⅦⅧⅩ↑∞≒≠①②③○★☆♡♥♪";
 const TRANSLATIONS: &str = "../lang/translations.tsv";
 /// Hangul, kana, CJK and fullwidth forms.
 const OUT_OF_SCOPE: [(u32, u32); 7] = [
@@ -30,14 +31,10 @@ fn is_in_scope(character: char) -> bool {
     !character.is_control() && !OUT_OF_SCOPE.iter().any(|&(first, last)| (first..=last).contains(&(character as u32)))
 }
 
-fn used_characters(tables: &[&str]) -> BTreeSet<char> {
-    tables
-        .iter()
-        .flat_map(|table| {
-            fs::read_to_string(format!("{}/{table}", env!("CARGO_MANIFEST_DIR"))).unwrap().chars().collect::<Vec<_>>()
-        })
-        .filter(|&character| is_in_scope(character))
-        .collect()
+/// What the translations and `more` spell.
+fn used_characters(more: &str) -> BTreeSet<char> {
+    let translations = fs::read_to_string(format!("{}/{TRANSLATIONS}", env!("CARGO_MANIFEST_DIR"))).unwrap();
+    translations.chars().chain(more.chars()).filter(|&character| is_in_scope(character)).collect()
 }
 
 fn missing(face: &Face, used: &BTreeSet<char>) -> String {
@@ -46,8 +43,7 @@ fn missing(face: &Face, used: &BTreeSet<char>) -> String {
 
 #[test]
 fn name_faces_draw_every_title_character() {
-    let used = used_characters(&[CATALOGUE, TRANSLATIONS]);
-    assert!(used.contains(&'™') && used.contains(&'★'), "the tables were read");
+    let used = used_characters(TABLE_CHARACTERS);
     for face in NAME_FACES {
         let lacking = missing(face, &used);
         assert!(lacking.is_empty(), "{} px lacks {lacking}", face.size_px);
@@ -56,7 +52,7 @@ fn name_faces_draw_every_title_character() {
 
 #[test]
 fn every_face_draws_every_label() {
-    let used = used_characters(&[TRANSLATIONS]);
+    let used = used_characters("");
     for face in FACES {
         let lacking = missing(face, &used);
         assert!(lacking.is_empty(), "{} px lacks {lacking}", face.size_px);
