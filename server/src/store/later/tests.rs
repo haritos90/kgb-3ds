@@ -1,11 +1,17 @@
 //! Play later over a made-up table, and without one.
 
 use super::*;
+use crate::catalog::{Genre, Listed};
+use crate::config::Settings;
+use crate::files::tripwire::{Act, Moment, Op, Snag};
 use crate::games::play_later::{ENTRIES_MAX, NAME_MAX_BYTES};
-use crate::games::tests::{card, fixture, indexed, on_card};
+use crate::games::tests::{card, fixture, indexed, on_card, place};
 use crate::host::HostFs;
-use crate::storage::PLAY_LATER_FILE;
-use crate::{store, title_id};
+use crate::state::State;
+use crate::storage::{GAMES_INDEX_FILE, PLAY_LATER_FILE};
+use crate::store::games::{Row, Rows, browse, browse_kept};
+use crate::store::{Counts, Filter};
+use crate::title_id;
 
 /// A title no table row has.
 const GONE: u64 = 0x0004_0000_0FFF_0000;
@@ -21,109 +27,158 @@ fn list(fs: &HostFs) {
     }
 }
 
-/// The listed IDs `view` shows, in its order.
-fn ids(view: &View, marked: &[Marked]) -> Vec<u64> {
-    let narrowed = narrow(view, marked);
-    assert_eq!(narrowed.shown.len(), narrowed.counts.of(view.filter));
-    narrowed.shown.iter().map(|at| marked[usize::from(*at)].entry.id).collect()
+/// The games as Play later first shows them.
+fn view() -> View {
+    View::default().under(Filter::PlayLater)
+}
+
+fn seen(fs: &HostFs, view: &View, installed: &TitleIds) -> (Rows, Vec<Row>) {
+    let rows = browse(&Shelf::default(), fs, view, installed).unwrap();
+    let window = rows.window(fs, 0, rows.len()).unwrap();
+    assert_eq!(window.len(), rows.len());
+    (rows, window)
+}
+
+fn shown(fs: &HostFs, view: &View) -> Vec<Row> {
+    seen(fs, view, &TitleIds::default()).1
+}
+
+fn ids(rows: &[Row]) -> Vec<u64> {
+    rows.iter().map(Row::id).collect()
+}
+
+/// The rows `counts` has for each filter of games.
+fn counted(counts: Counts) -> [usize; 4] {
+    [Filter::All, Filter::Installed, Filter::NotInstalled, Filter::PlayLater].map(|filter| counts.of(filter))
 }
 
 #[test]
-fn a_new_view_shows_the_last_added_first() {
+fn the_filter_first_shows_the_last_added() {
     let (fs, _, _) = indexed("later-added", fixture::table().as_bytes());
     list(&fs);
-    let listing = read(&Shelf::default(), &fs, &TitleIds::default()).unwrap();
-    assert!(listing.has_table);
     let newest: Vec<u64> = [GONE].into_iter().chain(LISTED.iter().rev().map(|row| fixture::id(*row))).collect();
-    assert_eq!(ids(&View::default(), &listing.marked), newest);
-    let oldest = View { sort: Sort { key: SortKey::Added, is_descending: false }, ..View::default() };
-    assert_eq!(ids(&oldest, &listing.marked), newest.into_iter().rev().collect::<Vec<_>>());
+    let rows = shown(&fs, &view());
+    assert_eq!(ids(&rows), newest);
+    let added: Vec<u64> = rows.iter().filter_map(Row::added).collect();
+    assert_eq!(added, [6, 5, 4, 3, 2, 1, 0]);
+    assert!(rows.iter().all(Row::is_listed));
+    let oldest = View { sort: Sort { key: SortKey::Added, is_descending: false }, ..view() };
+    assert_eq!(ids(&shown(&fs, &oldest)), newest.into_iter().rev().collect::<Vec<_>>());
 }
 
 #[test]
 fn a_row_the_table_lost_keeps_its_name_and_sorts_last_without_facts() {
     let (fs, _, _) = indexed("later-gone", fixture::table().as_bytes());
     list(&fs);
-    let marked = read(&Shelf::default(), &fs, &TitleIds::default()).unwrap().marked;
-    let gone = marked.iter().find(|row| row.entry.id == GONE).unwrap();
-    assert!(gone.game.is_none() && gone.name() == GONE_NAME);
+    let rows = shown(&fs, &view());
+    let gone = rows.iter().find(|row| row.id() == GONE).unwrap();
+    assert!(gone.game().is_none() && gone.name() == GONE_NAME);
+    let lacks = |key: SortKey, row: &Row| match key {
+        SortKey::Publisher => row.game().is_none_or(|game| game.publisher.is_empty()),
+        _ => row.game().is_none_or(|game| game.released.is_none()),
+    };
     for key in [SortKey::Publisher, SortKey::Released] {
         for is_descending in [false, true] {
-            let sorted = ids(&View { sort: Sort { key, is_descending }, ..View::default() }, &marked);
-            let lacks = |id: &u64| {
-                let row = marked.iter().find(|row| row.entry.id == *id).unwrap();
-                row.game.as_ref().is_none_or(|game| match key {
-                    SortKey::Publisher => game.publisher.is_empty(),
-                    _ => game.released.is_none(),
-                })
-            };
-            assert!(sorted.is_sorted_by_key(lacks), "{key:?} {is_descending}");
-            assert!(sorted.len() == marked.len() && lacks(sorted.last().unwrap()));
+            let sorted = shown(&fs, &View { sort: Sort { key, is_descending }, ..view() });
+            assert!(sorted.is_sorted_by_key(|row| lacks(key, row)), "{key:?} {is_descending}");
+            assert!(sorted.len() == rows.len() && lacks(key, sorted.last().unwrap()));
         }
     }
-    let found = ids(&View { text: "teapot UMBRAL".into(), ..View::default() }, &marked);
-    assert_eq!(found, [GONE]);
-    assert!(!ids(&View { kind: Some(Listed::Game), ..View::default() }, &marked).contains(&GONE));
+    assert_eq!(ids(&shown(&fs, &View { text: "teapot UMBRAL".into(), ..view() })), [GONE]);
+    assert!(!ids(&shown(&fs, &View { kind: Some(Listed::Game), ..view() })).contains(&GONE));
 }
 
 #[test]
-fn orders_match_the_games_sections() {
+fn orders_match_the_other_filters() {
     let (fs, _, _) = indexed("later-orders", fixture::table().as_bytes());
     for (at, row) in LISTED.iter().enumerate() {
         play_later::add(&fs, fixture::id(*row), "Kept", at as u64, &TitleIds::default()).unwrap();
     }
-    let (shelf, none) = (Shelf::default(), TitleIds::default());
-    let marked = read(&shelf, &fs, &none).unwrap().marked;
     for key in [SortKey::Name, SortKey::Publisher, SortKey::Released] {
         for is_descending in [false, true] {
             let sort = Sort { key, is_descending };
-            let every = store::games::View { is_one_per_game: false, sort, ..Default::default() };
-            let rows = store::games::browse(&shelf, &fs, &every, &none).unwrap().unwrap();
-            let shown = rows.window(&fs, 0, rows.len()).unwrap();
-            let games: Vec<u64> = shown.iter().filter(|shown| shown.is_listed).map(|shown| shown.game.id).collect();
-            assert_eq!(ids(&View { sort, ..View::default() }, &marked), games, "{sort:?}");
+            let every = View { is_one_per_game: false, sort, ..View::default() };
+            let games: Vec<Row> = shown(&fs, &every).into_iter().filter(Row::is_listed).collect();
+            assert_eq!(ids(&shown(&fs, &View { sort, ..view() })), ids(&games), "{sort:?}");
         }
     }
 }
 
 #[test]
-fn counts_follow_the_kind_the_genre_and_the_search() {
+fn both_copies_of_a_game_stay_on_the_list() {
+    let (fs, _, _) = indexed("later-copies", fixture::table().as_bytes());
+    for (at, row) in [0, 1].into_iter().enumerate() {
+        play_later::add(&fs, fixture::id(row), "Kept", at as u64, &TitleIds::default()).unwrap();
+    }
+    assert!(view().is_one_per_game);
+    assert_eq!(ids(&shown(&fs, &view())), [fixture::id(1), fixture::id(0)]);
+    let games = ids(&shown(&fs, &View::default()));
+    assert!(games.contains(&fixture::id(0)) && !games.contains(&fixture::id(1)));
+}
+
+#[test]
+fn every_filter_answers_the_counts_of_all_four() {
     let (fs, _, _) = indexed("later-counts", fixture::table().as_bytes());
     list(&fs);
     let installed = TitleIds::new([fixture::id(3), fixture::id(5), GONE]);
-    let marked = read(&Shelf::default(), &fs, &installed).unwrap().marked;
-    let counts = |view: &View| {
-        let counts = narrow(view, &marked).counts;
-        [Filter::All, Filter::Installed, Filter::NotInstalled].map(|filter| counts.of(filter))
-    };
-    assert_eq!(counts(&View::default()), [7, 3, 4]);
-    assert_eq!(counts(&View { filter: Filter::Installed, ..View::default() }), [7, 3, 4]);
+    let base = View { is_one_per_game: false, ..View::default() };
+    let views = [
+        base.clone(),
+        View { kind: Some(Listed::Game), ..base.clone() },
+        View { genre: Some(Genre::Action), ..base.clone() },
+        View { text: "zorbel".into(), ..base },
+    ];
+    for chosen in views {
+        let under = |filter| seen(&fs, &chosen.clone().under(filter), &installed);
+        let counts = counted(under(Filter::All).0.counts());
+        assert_eq!((counts[0], counts[3]), (counts[1] + counts[2], LISTED.len() + 1));
+        for filter in [Filter::Installed, Filter::NotInstalled, Filter::PlayLater] {
+            assert_eq!(counted(under(filter).0.counts()), counts, "{filter:?} {chosen:?}");
+        }
+    }
+    let kept = |view: &View| seen(&fs, view, &installed).1;
     let games = LISTED.iter().filter(|row| fixture::kind(**row) == Listed::Game.key()).count();
-    assert_eq!(counts(&View { kind: Some(Listed::Game), ..View::default() })[0], games);
-    assert_eq!(counts(&View { text: GONE_NAME.into(), ..View::default() }), [1, 1, 0]);
-    let is_action =
-        |row: &&Marked| row.game.as_ref().is_some_and(|game| game.store.genres().any(|genre| genre == Genre::Action));
-    let actions = marked.iter().filter(is_action).count();
-    assert!(actions > 0);
-    assert_eq!(counts(&View { genre: Some(Genre::Action), ..View::default() })[0], actions);
-    let shown = ids(&View { filter: Filter::Installed, ..View::default() }, &marked);
-    assert!(shown.len() == 3 && shown.iter().all(|id| installed.contains(*id)));
+    assert_eq!(kept(&View { kind: Some(Listed::Game), ..view() }).len(), games);
+    let actions = kept(&View { genre: Some(Genre::Action), ..view() });
+    let is_action = |row: &Row| row.game().unwrap().store.genres().any(|genre| genre == Genre::Action);
+    assert!(!actions.is_empty() && actions.len() < LISTED.len() && actions.iter().all(is_action));
+    let marked = kept(&view());
+    assert!(marked.iter().all(|row| row.is_installed() == installed.contains(row.id())));
 }
 
 #[test]
 fn without_a_table_the_list_shows_kept_names() {
-    let (fs, _) = card("later-tableless");
+    let (fs, root) = card("later-tableless");
     list(&fs);
     let installed = TitleIds::new([fixture::id(3)]);
-    let listing = read(&Shelf::default(), &fs, &installed).unwrap();
-    assert!(!listing.has_table && listing.marked.iter().all(|row| row.game.is_none()));
-    let by_name = View { sort: Sort::by(SortKey::Name), text: "e".into(), ..View::default() };
-    let names: Vec<&str> =
-        narrow(&by_name, &listing.marked).shown.iter().map(|at| listing.marked[usize::from(*at)].name()).collect();
+    let (rows, window) = seen(&fs, &view(), &installed);
+    assert!(!rows.has_table() && rows.total() == 0 && window.iter().all(|row| row.game().is_none()));
+    assert_eq!(counted(rows.counts()), [0, 0, 0, LISTED.len() + 1]);
+    assert_eq!(window.iter().filter(|row| row.is_installed()).count(), 1);
+    let by_name = shown(&fs, &View { sort: Sort::by(SortKey::Name), text: "e".into(), ..view() });
+    let names: Vec<&str> = by_name.iter().map(Row::name).collect();
     assert!(names.contains(&GONE_NAME) && names.iter().map(|name| folded(name)).is_sorted());
-    assert_eq!(ids(&View { filter: Filter::Installed, ..View::default() }, &listing.marked), [fixture::id(3)]);
     let refused = add(&Shelf::default(), &fs, fixture::id(1), 9, &installed);
     assert_eq!(refused, Err(Failure::NotInGamesTable.into()));
+    place(&root, fixture::table().as_bytes());
+    let (rows, window) = seen(&fs, &view(), &installed);
+    assert!(!rows.has_table() && window[1].game().is_some(), "read, though not indexed");
+}
+
+#[test]
+fn a_damaged_table_or_index_still_shows_the_list() {
+    let (fs, root, _) = indexed("later-broken", fixture::table().as_bytes());
+    list(&fs);
+    let (shelf, none) = (Shelf::default(), TitleIds::default());
+    let whole = ids(&shown(&fs, &view()));
+    let at: Moment = Box::new(|op| (op == Op::Open(GAMES_INDEX_FILE)).then_some(Act::Fail));
+    let snag = Snag { inner: fs, state: State::new(Settings::default()), at };
+    assert!(browse(&shelf, &snag, &View::default(), &none).is_err());
+    let listed = || browse(&shelf, &snag, &view(), &none).unwrap();
+    assert!(!listed().has_table());
+    assert_eq!(ids(&listed().window(&snag, 0, 100).unwrap()), whole);
+    place(&root, b"title\tkind\n");
+    assert_eq!(ids(&listed().window(&snag, 0, 100).unwrap()), whole);
 }
 
 #[test]
@@ -150,9 +205,8 @@ fn a_full_list_refuses_a_new_title_but_not_a_listed_one() {
     let (shelf, none) = (Shelf::default(), TitleIds::default());
     assert_eq!(add(&shelf, &fs, fixture::id(0), 9, &none), Err(Failure::PlayLaterFull.into()));
     assert_eq!(add(&shelf, &fs, GONE + 0x500, 9, &none), Ok(5));
-    let marked = read(&shelf, &fs, &none).unwrap().marked;
-    let narrowed = narrow(&View::default(), &marked);
-    assert_eq!((narrowed.shown.len(), narrowed.counts.of(Filter::All)), (ENTRIES_MAX, ENTRIES_MAX));
+    let (rows, _) = seen(&fs, &view(), &none);
+    assert_eq!((rows.len(), rows.counts().of(Filter::PlayLater)), (ENTRIES_MAX, ENTRIES_MAX));
 }
 
 /// The most bytes a full list of longest names holds.
@@ -165,17 +219,17 @@ fn a_full_list_of_the_longest_names_stays_small() {
     let id = |at: usize| title_id::hex(GONE + at as u64 * 0x100);
     let row = |at: usize| format!("{}\tgame\t\t\t15000\taction\t\ten\tcard\t{name}\t{publisher}\t{product}\n", id(at));
     let table = (0..ENTRIES_MAX).fold(format!("{}\n", fixture::HEADER), |table, at| table + &row(at));
-    let (fs, root, _) = indexed("later-bytes", table.as_bytes());
+    let (fs, root, catalogue) = indexed("later-bytes", table.as_bytes());
     let full = (0..ENTRIES_MAX).fold(String::new(), |list, at| list + &format!("{}\t{at}\t{name}\n", id(at)));
     std::fs::write(on_card(&root, PLAY_LATER_FILE), full).unwrap();
-    let marked = read(&Shelf::default(), &fs, &TitleIds::default()).unwrap().marked;
+    let mut marked = play_later::listing(&fs, Some(&catalogue), &TitleIds::default()).unwrap().marked;
+    narrow(&view(), &mut marked);
     let texts = |row: &Marked| {
         let game = row.game.as_ref().unwrap();
         [&row.entry.name, &game.name, &game.publisher, &game.product].map(String::capacity).iter().sum::<usize>()
     };
     let bytes = marked.capacity() * size_of::<Marked>() + marked.iter().map(texts).sum::<usize>();
     assert!(marked.len() == ENTRIES_MAX && bytes <= LIST_MAX_BYTES, "{bytes}");
-    assert!(narrow(&View::default(), &marked).shown.capacity() <= 2 * ENTRIES_MAX);
 }
 
 /// A connection worker's stack on the console.
@@ -183,19 +237,19 @@ const WORKER_STACK_BYTES: usize = 64 << 10;
 
 #[test]
 #[expect(clippy::disallowed_methods, reason = "bounded-stack host test")]
-fn every_section_fits_a_workers_stack() {
+fn every_filter_fits_a_workers_stack() {
     let (fs, _, _) = indexed("later-stack", fixture::table().as_bytes());
     let work = move || {
         let (shelf, none) = (Shelf::default(), TitleIds::default());
-        let view = store::games::View { text: "zorbel fennick".into(), ..Default::default() };
-        let rows = store::games::browse_kept(&shelf, &fs, &view, &none, std::time::Instant::now());
-        assert!(!rows.unwrap().unwrap().window(&fs, 0, 100).unwrap().is_empty());
+        let seen = |view: &View| {
+            let rows = browse_kept(&shelf, &fs, view, &none, std::time::Instant::now()).unwrap();
+            rows.window(&fs, 0, 100).unwrap().len()
+        };
+        assert!(seen(&View { text: "zorbel fennick".into(), ..View::default() }) > 0);
         for row in 0..30 {
             add(&shelf, &fs, fixture::id(row * 7), 1, &none).unwrap_or_default();
         }
-        let marked = read(&shelf, &fs, &none).unwrap().marked;
-        let view = View { sort: Sort::by(SortKey::Publisher), text: "e".into(), ..View::default() };
-        assert!(!narrow(&view, &marked).shown.is_empty());
+        assert!(seen(&View { sort: Sort::by(SortKey::Publisher), text: "e".into(), ..view() }) > 0);
     };
     std::thread::Builder::new().stack_size(WORKER_STACK_BYTES).spawn(work).unwrap().join().unwrap();
 }

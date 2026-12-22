@@ -38,7 +38,8 @@ pub fn number(answer: &str, key: &str) -> u64 {
     rest.split([',', '}']).next().unwrap().parse().unwrap()
 }
 
-fn asked(fixture: &Fixture, query: &str) -> String {
+/// The answer to a window of the games.
+pub fn asked(fixture: &Fixture, query: &str) -> String {
     let reply = fixture.call("GET", &format!("/:api/store/games?{query}"), &[], b"");
     assert_eq!((reply.status, reply.headers["cache-control"].as_str()), (200, "no-store"), "{query}");
     reply.text().to_string()
@@ -143,7 +144,7 @@ fn without_a_table_the_answer_is_empty_and_says_how_checking_went() {
     let fixture = Fixture::new();
     let empty = |state: &str| {
         format!(
-            r#"{{"state":"{state}","table":false,"total":0,"matched":0,"counts":{{"all":0,"installed":0,"not_installed":0}},"first":0,"games":[]}}"#
+            r#"{{"state":"{state}","table":false,"total":0,"matched":0,"counts":{{"all":0,"installed":0,"not_installed":0,"play_later":0}},"first":0,"games":[]}}"#
         )
     };
     assert_eq!(asked(&fixture, ""), empty("never"));
@@ -194,16 +195,16 @@ fn every_bad_parameter_is_refused_by_name() {
     for (key, value) in bad {
         refuses(&fixture, &format!("/:api/store/games?{key}={value}"), key);
     }
-    assert_eq!(fixture.call("POST", "/:api/store/games", &[], b"").status, 405);
+    for (method, path) in [("POST", "store/games"), ("GET", "play_later")] {
+        assert_eq!(fixture.call(method, &format!("/:api/{path}"), &[], b"").status, 405, "{method} {path}");
+    }
 }
 
 #[test]
 fn the_store_asks_for_the_pin_like_every_other_route() {
     let settings = Settings { is_pin_enabled: true, ..Settings::default() };
     let fixture = Fixture::configured(&settings, HostSystem::default(), None);
-    for (method, path) in
-        [("GET", "store/games"), ("GET", "play_later"), ("POST", "play_later"), ("DELETE", "play_later")]
-    {
+    for (method, path) in [("GET", "store/games"), ("POST", "play_later"), ("DELETE", "play_later")] {
         assert_eq!(fixture.call(method, &format!("/:api/{path}"), &[], b"").status, 401, "{method} {path}");
     }
 }

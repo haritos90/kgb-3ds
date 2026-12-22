@@ -10,17 +10,16 @@ use server::storage::PLAY_LATER_FILE;
 
 use crate::fixture::{Client, Fixture, Response, spawn};
 use crate::games_table;
-use crate::store::{console, ids, number, place, refuses, store_turn};
+use crate::store::{asked, console, ids, number, place, refuses, store_turn};
 
 const KEPT: u64 = 0x0004_0000_00AB_C100;
 const GONE: u64 = 0x0004_0000_00DE_F200;
 const TABLE: &str = "title\tkind\tupdate\tdlc\treleased\tgenres\tfeatures\tlanguages\tplatform\tname\tpublisher\n\
                      0004000000ABC100\tgame\t\t\t16200\tpuzzle|action\t\ten\tcard_download\tMarrowind Tales\tSkiffwright\n";
 
+/// The games under the filter Play later.
 fn listed(fixture: &Fixture, query: &str) -> String {
-    let reply = fixture.call("GET", &format!("/:api/play_later{query}"), &[], b"");
-    assert_eq!((reply.status, reply.headers["cache-control"].as_str()), (200, "no-store"), "{query}");
-    reply.text().to_string()
+    asked(fixture, &format!("filter=play_later&{query}"))
 }
 
 /// Asks to change title `id`.
@@ -36,13 +35,13 @@ fn refused(reply: &Response, status: u16, code: &str) {
 #[test]
 fn the_list_answers_newest_first_with_or_without_the_table() {
     let fixture = Fixture::new();
-    let head = |state: &str, has_table: bool, counts: [usize; 3]| {
-        let [all, installed, rest] = counts;
+    let head = |state: &str, rows: usize, kept: usize| {
         format!(
-            r#"{{"state":"{state}","table":{has_table},"total":{all},"matched":{all},"counts":{{"all":{all},"installed":{installed},"not_installed":{rest}}},"first":0,"games":"#
+            r#"{{"state":"{state}","table":{},"total":{rows},"matched":{kept},"counts":{{"all":{rows},"installed":0,"not_installed":{rows},"play_later":{kept}}},"first":0,"games":"#,
+            rows > 0
         )
     };
-    assert_eq!(listed(&fixture, ""), format!("{}[]}}", head("never", false, [0, 0, 0])));
+    assert_eq!(listed(&fixture, ""), format!("{}[]}}", head("never", 0, 0)));
     let card = HostFs::new(&fixture.root).unwrap();
     play_later::add(&card, KEPT, "Marrowind Tales", 1000, &TitleIds::default()).unwrap();
     play_later::add(&card, GONE, "Pellucid Drift", 2000, &TitleIds::default()).unwrap();
@@ -54,10 +53,10 @@ fn the_list_answers_newest_first_with_or_without_the_table() {
     };
     let gone = missing("0004000000DEF200", "Pellucid Drift", 2000, true);
     let without = missing("0004000000ABC100", "Marrowind Tales", 1000, false);
-    assert_eq!(listed(&fixture, ""), format!("{}[{gone},{without}]}}", head("never", false, [2, 1, 1])));
+    assert_eq!(listed(&fixture, ""), format!("{}[{gone},{without}]}}", head("never", 0, 2)));
     place(&fixture, TABLE);
     let kept = r#"{"id":"0004000000ABC100","name":"Marrowind Tales","publisher":"Skiffwright","released":"2014-05-10","year":2014,"kind":"game","platform":"card_download","genres":["action","puzzle"],"languages":["EN"],"region":null,"product":"","installed":false,"listed":true,"added":1000,"found":true}"#;
-    assert_eq!(listed(&fixture, ""), format!("{}[{gone},{kept}]}}", head("current", true, [2, 1, 1])));
+    assert_eq!(listed(&fixture, ""), format!("{}[{gone},{kept}]}}", head("current", 1, 2)));
 }
 
 #[test]
@@ -73,9 +72,10 @@ fn a_game_is_added_once_and_taken_off_once() {
     let again = change(&fixture, "POST", id);
     assert_eq!((again.status, again.text()), (200, added.text()));
     let rows = listed(&fixture, "");
-    assert_eq!((ids(&rows), number(&rows, "total")), (vec![format!("{id:016X}")], 1));
-    let games = fixture.call("GET", "/:api/store/games?copies=all&q=mivvik&count=100", &[], b"");
-    let marked = games.text().split(r#"{"id":""#).find(|row| row.starts_with(&format!("{id:016X}")));
+    assert_eq!((ids(&rows), number(&rows, "play_later")), (vec![format!("{id:016X}")], 1));
+    let games = asked(&fixture, "copies=all&q=mivvik&count=100");
+    let marked = games.split(r#"{"id":""#).find(|row| row.starts_with(&format!("{id:016X}")));
+    assert_eq!(number(&games, "play_later"), 1);
     assert!(marked.unwrap().contains(r#""listed":true"#));
     let turn = store_turn(&fixture);
     for _ in 0..2 {
@@ -139,17 +139,16 @@ fn the_list_is_narrowed_ordered_and_windowed_as_asked() {
     }
     let all = ids(&listed(&fixture, ""));
     assert_eq!(all[0], format!("{:016X}", games_table::id(33)));
-    assert_eq!(ids(&listed(&fixture, "?first=1&count=2")), all[1..3]);
-    assert!(ids(&listed(&fixture, "?first=5")).is_empty());
-    let mut oldest = ids(&listed(&fixture, "?sort=added&desc=0"));
+    assert_eq!(ids(&listed(&fixture, "first=1&count=2")), all[1..3]);
+    assert!(ids(&listed(&fixture, "first=5")).is_empty());
+    let mut oldest = ids(&listed(&fixture, "sort=added&desc=0"));
     oldest.reverse();
     assert_eq!(oldest, all);
-    let dsiware = listed(&fixture, "?kind=dsiware");
-    assert_eq!((number(&dsiware, "matched"), number(&dsiware, "total")), (1, 5));
-    assert_eq!(number(&listed(&fixture, "?filter=installed"), "matched"), 0);
-    let bad = [("sort", "stars"), ("filter", "new"), ("kind", "addon"), ("genre", "x"), ("desc", "2"), ("count", "0")];
-    for (key, value) in bad {
-        refuses(&fixture, &format!("/:api/play_later?{key}={value}"), key);
+    let dsiware = listed(&fixture, "kind=dsiware");
+    assert_eq!((number(&dsiware, "matched"), number(&dsiware, "play_later")), (1, 5));
+    let counts = |answer: &str| ["all", "installed", "not_installed", "play_later"].map(|key| number(answer, key));
+    assert_eq!(counts(&dsiware), counts(&asked(&fixture, "kind=dsiware")));
+    for (key, value) in [("sort", "stars"), ("kind", "addon"), ("desc", "2"), ("count", "0")] {
+        refuses(&fixture, &format!("/:api/store/games?filter=play_later&{key}={value}"), key);
     }
-    refuses(&fixture, "/:api/play_later?first=x", "first");
 }

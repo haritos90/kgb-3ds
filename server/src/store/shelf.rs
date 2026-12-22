@@ -28,7 +28,7 @@ pub struct Share {
 struct KeptMarks {
     catalogue: Catalogue,
     installed: TitleIds,
-    listed_turn: u32,
+    listed: Arc<TitleIds>,
     marks: Arc<RowMarks>,
 }
 
@@ -45,6 +45,8 @@ struct Slot {
 struct Kept {
     /// None until first looked for.
     found: Option<Found>,
+    /// Play later, and the turn it was read at.
+    listed: Option<(u32, Arc<TitleIds>)>,
     marks: Option<KeptMarks>,
     slot: Option<Slot>,
 }
@@ -113,19 +115,32 @@ impl Shelf {
         Ok(found)
     }
 
+    /// The titles on Play later, read again once it changed.
+    pub fn listed(&self, fs: &dyn Fs) -> io::Result<Arc<TitleIds>> {
+        // Read before the list, so a change meanwhile shows.
+        let turn = play_later::turn();
+        if let Some((read, listed)) = &self.kept.locked().listed
+            && *read == turn
+        {
+            return Ok(listed.clone());
+        }
+        let listed = Arc::new(play_later::ids(fs)?);
+        self.kept.locked().listed = Some((turn, listed.clone()));
+        Ok(listed)
+    }
+
     /// Marks the rows of `installed` and of Play later.
     pub fn marks(&self, fs: &dyn Fs, catalogue: &Catalogue, installed: &TitleIds) -> io::Result<Arc<RowMarks>> {
-        // Read before the list, so a change meanwhile shows.
-        let listed_turn = play_later::turn();
+        let listed = self.listed(fs)?;
         if let Some(kept) = &self.kept.locked().marks
-            && kept.listed_turn == listed_turn
+            && Arc::ptr_eq(&kept.listed, &listed)
             && kept.catalogue == *catalogue
             && kept.installed == *installed
         {
             return Ok(kept.marks.clone());
         }
-        let marks = Arc::new(catalogue.marks(fs, installed, &play_later::ids(fs)?)?);
-        let kept = KeptMarks { catalogue: *catalogue, installed: installed.clone(), listed_turn, marks: marks.clone() };
+        let marks = Arc::new(catalogue.marks(fs, installed, &listed)?);
+        let kept = KeptMarks { catalogue: *catalogue, installed: installed.clone(), listed, marks: marks.clone() };
         self.kept.locked().marks = Some(kept);
         Ok(marks)
     }

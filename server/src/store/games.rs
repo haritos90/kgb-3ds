@@ -4,19 +4,24 @@
 mod tests;
 
 use std::io;
+use std::ops::Range;
 use std::sync::Arc;
 use std::time::Instant;
 
 use lang::search::tidied;
 
 use super::shelf::Shelf;
-use super::{Counts, Filter, Section, Sort, SortKey};
+use super::{Counts, Filter, Section, Sort, SortKey, later};
 use crate::catalog::{Genre, Listed};
-use crate::games::{self, Catalogue, Found, Matches, Query, Reading, RowMarks, Shown, TitleIds};
+use crate::games::play_later::{self, Marked};
+use crate::games::{self, Catalogue, Found, Game, Matches, Query, RowMarks, Shown, TitleIds};
 use crate::platform::Fs;
 
 /// The kinds the Store lists; add-ons belong to their game.
 pub const KINDS: [Listed; 4] = [Listed::Game, Listed::DsiWare, Listed::VirtualConsole, Listed::Demo];
+
+/// Whether a game starts as one row for all regions.
+pub const IS_ONE_PER_GAME: bool = true;
 
 /// What a person chose to see of the games.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -25,7 +30,7 @@ pub struct View {
     /// One of `KINDS`; none keeps them all.
     pub kind: Option<Listed>,
     pub genre: Option<Genre>,
-    /// One copy of a game sold in several regions.
+    /// One copy of each game; not under Play later.
     pub is_one_per_game: bool,
     pub sort: Sort,
     pub text: String,
@@ -37,8 +42,8 @@ impl Default for View {
             filter: Filter::All,
             kind: None,
             genre: None,
-            is_one_per_game: true,
-            sort: Sort::first(Section::Games),
+            is_one_per_game: IS_ONE_PER_GAME,
+            sort: Sort::first(Section::Games, Filter::All),
             text: String::new(),
         }
     }
@@ -56,8 +61,16 @@ impl From<SortKey> for games::SortKey {
 }
 
 impl View {
+    /// The same choices under `filter`, in an order it offers.
+    pub fn under(self, filter: Filter) -> View {
+        let orders = SortKey::of(Section::Games, filter);
+        let is_kept = orders == SortKey::of(Section::Games, self.filter);
+        View { filter, sort: if is_kept { self.sort } else { Sort::by(orders[0]) }, ..self }
+    }
+
     /// What the table is asked on a console of `region`.
-    pub fn query(&self, region: Option<&'static str>) -> Query {
+    fn query(&self, region: Option<&'static str>) -> Query {
+        let own = games::Sort { key: self.sort.key.into(), is_descending: self.sort.is_descending };
         Query {
             kinds: self.kind.map_or_else(|| KINDS.to_vec(), |kind| vec![kind]),
             platforms: Vec::new(),
@@ -67,68 +80,175 @@ impl View {
             region_first: region.filter(|_| self.is_one_per_game),
             presence: self.filter.presence(),
             text: tidied(&self.text),
-            sort: games::Sort { key: self.sort.key.into(), is_descending: self.sort.is_descending },
+            sort: if self.filter == Filter::PlayLater { games::Sort::default() } else { own },
         }
     }
+}
+
+/// A window's row, from the table or Play later.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Row {
+    Table(Shown),
+    Listed(Marked),
+}
+
+impl Row {
+    pub fn id(&self) -> u64 {
+        match self {
+            Row::Table(shown) => shown.game.id,
+            Row::Listed(marked) => marked.entry.id,
+        }
+    }
+
+    pub fn name(&self) -> &str {
+        match self {
+            Row::Table(shown) => &shown.game.name,
+            Row::Listed(marked) => marked.name(),
+        }
+    }
+
+    /// None for a listed title the table lacks.
+    pub fn game(&self) -> Option<&Game> {
+        match self {
+            Row::Table(shown) => Some(&shown.game),
+            Row::Listed(marked) => marked.game.as_ref(),
+        }
+    }
+
+    pub fn is_installed(&self) -> bool {
+        match self {
+            Row::Table(shown) => shown.is_installed,
+            Row::Listed(marked) => marked.is_installed,
+        }
+    }
+
+    /// It is on Play later.
+    pub fn is_listed(&self) -> bool {
+        match self {
+            Row::Table(shown) => shown.is_listed,
+            Row::Listed(_) => true,
+        }
+    }
+
+    /// When it was listed; told under Play later only.
+    pub fn added(&self) -> Option<u64> {
+        match self {
+            Row::Table(_) => None,
+            Row::Listed(marked) => Some(marked.entry.added),
+        }
+    }
+}
+
+/// Where a view's rows come from.
+#[derive(Clone, Debug)]
+enum Source {
+    Table {
+        matches: Arc<Matches>,
+        marks: Arc<RowMarks>,
+    },
+    /// Listed titles as shown; none without a table to browse.
+    List(Arc<Vec<Marked>>),
 }
 
 /// The rows a view keeps, in its order.
 #[derive(Clone, Debug)]
 pub struct Rows {
-    matches: Arc<Matches>,
-    marks: Arc<RowMarks>,
-    total: usize,
+    source: Source,
+    counts: Counts,
+    /// The table's rows; none without a table to browse.
+    table: Option<usize>,
 }
 
 impl Rows {
     pub fn len(&self) -> usize {
-        self.matches.len()
+        match &self.source {
+            Source::Table { matches, .. } => matches.len(),
+            Source::List(marked) => marked.len(),
+        }
     }
 
     pub fn is_empty(&self) -> bool {
-        self.matches.is_empty()
+        self.len() == 0
+    }
+
+    /// Whether the card holds an indexed table.
+    pub fn has_table(&self) -> bool {
+        self.table.is_some()
     }
 
     /// Every row of the table, whatever the view.
     pub fn total(&self) -> usize {
-        self.total
+        self.table.unwrap_or_default()
     }
 
+    /// Each filter's rows; Play later always counts its whole list.
     pub fn counts(&self) -> Counts {
-        let counts = self.matches.counts();
-        Counts::by(|filter| counts.of(filter.presence()))
+        self.counts
     }
 
-    /// The bytes it holds besides its own size.
-    pub fn bytes(&self) -> usize {
-        self.matches.bytes() + self.marks.bytes()
-    }
-
-    /// Up to `count` games from place `first`; none past it.
-    pub fn window(&self, fs: &dyn Fs, first: usize, count: usize) -> io::Result<Vec<Shown>> {
-        self.matches.window(fs, &self.marks, first, count)
+    /// Up to `count` rows from place `first`; none past it.
+    pub fn window(&self, fs: &dyn Fs, first: usize, count: usize) -> io::Result<Vec<Row>> {
+        self.read(fs, first, count)?.collect()
     }
 
     /// The same, read one by one as they are taken.
     pub fn read(&self, fs: &dyn Fs, first: usize, count: usize) -> io::Result<Reading> {
-        self.matches.read(fs, &self.marks, first, count)
+        Ok(match &self.source {
+            Source::Table { matches, marks } => Reading::Table(matches.read(fs, marks, first, count)?),
+            Source::List(marked) => {
+                let end = first.saturating_add(count).min(marked.len());
+                Reading::List { marked: marked.clone(), places: first..end }
+            }
+        })
     }
 }
 
-/// The rows `view` keeps; none without an indexed table.
-pub fn browse(shelf: &Shelf, fs: &dyn Fs, view: &View, installed: &TitleIds) -> io::Result<Option<Rows>> {
+/// A window's rows, each made when it is taken.
+pub enum Reading {
+    Table(games::Reading),
+    List { marked: Arc<Vec<Marked>>, places: Range<usize> },
+}
+
+impl Iterator for Reading {
+    type Item = io::Result<Row>;
+
+    fn next(&mut self) -> Option<io::Result<Row>> {
+        match self {
+            Reading::Table(reading) => Some(reading.next()?.map(Row::Table)),
+            Reading::List { marked, places } => Some(Ok(Row::Listed(marked.get(places.next()?)?.clone()))),
+        }
+    }
+}
+
+/// The rows `view` keeps, with every filter's count.
+pub fn browse(shelf: &Shelf, fs: &dyn Fs, view: &View, installed: &TitleIds) -> io::Result<Rows> {
     rows(shelf, fs, view, installed, |catalogue, query, marks| Ok(Arc::new(catalogue.query(fs, &query, marks)?)))
 }
 
 /// Like `browse`, keeping a page's last answer on the shelf.
-pub fn browse_kept(
+pub fn browse_kept(shelf: &Shelf, fs: &dyn Fs, view: &View, installed: &TitleIds, now: Instant) -> io::Result<Rows> {
+    rows(shelf, fs, view, installed, |catalogue, query, marks| shelf.matches(fs, catalogue, query, marks, now))
+}
+
+/// The table's answer to a view.
+struct Answer {
+    catalogue: Catalogue,
+    marks: Arc<RowMarks>,
+    matches: Arc<Matches>,
+}
+
+/// Asks the table by `find`; none without an indexed one.
+fn answer(
     shelf: &Shelf,
     fs: &dyn Fs,
     view: &View,
     installed: &TitleIds,
-    now: Instant,
-) -> io::Result<Option<Rows>> {
-    rows(shelf, fs, view, installed, |catalogue, query, marks| shelf.matches(fs, catalogue, query, marks, now))
+    find: impl FnOnce(&Catalogue, Query, &Arc<RowMarks>) -> io::Result<Arc<Matches>>,
+) -> io::Result<Option<Answer>> {
+    let Found::Ready(catalogue) = shelf.games(fs)? else { return Ok(None) };
+    let marks = shelf.marks(fs, &catalogue, installed)?;
+    let matches = find(&catalogue, view.query(shelf.share().region), &marks)?;
+    Ok(Some(Answer { catalogue, marks, matches }))
 }
 
 fn rows(
@@ -137,9 +257,26 @@ fn rows(
     view: &View,
     installed: &TitleIds,
     find: impl FnOnce(&Catalogue, Query, &Arc<RowMarks>) -> io::Result<Arc<Matches>>,
-) -> io::Result<Option<Rows>> {
-    let Found::Ready(catalogue) = shelf.games(fs)? else { return Ok(None) };
-    let marks = shelf.marks(fs, &catalogue, installed)?;
-    let matches = find(&catalogue, view.query(shelf.share().region), &marks)?;
-    Ok(Some(Rows { matches, marks, total: catalogue.rows() }))
+) -> io::Result<Rows> {
+    let is_list = view.filter == Filter::PlayLater;
+    let answer = match answer(shelf, fs, view, installed, find) {
+        // The list shows whatever is wrong with the table.
+        Err(_) if is_list => None,
+        found => found?,
+    };
+    let table = answer.as_ref().map(|answer| answer.catalogue.rows());
+    let kept = answer.as_ref().map_or_default(|answer| answer.matches.counts());
+    let counts =
+        |listed| Counts::by(|filter| if filter == Filter::PlayLater { listed } else { kept.of(filter.presence()) });
+    if is_list {
+        let catalogue = answer.map(|answer| answer.catalogue);
+        let mut marked = play_later::listing(fs, catalogue.as_ref(), installed)?.marked;
+        let counts = counts(marked.len());
+        later::narrow(view, &mut marked);
+        return Ok(Rows { source: Source::List(Arc::new(marked)), counts, table });
+    }
+    let counts = counts(shelf.listed(fs)?.len());
+    let source = answer
+        .map_or_else(|| Source::List(Arc::default()), |Answer { marks, matches, .. }| Source::Table { matches, marks });
+    Ok(Rows { source, counts, table })
 }

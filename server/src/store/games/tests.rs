@@ -12,11 +12,15 @@ fn add_ons() -> usize {
 }
 
 fn seen(shelf: &Shelf, fs: &HostFs, view: &View, installed: &TitleIds) -> (Rows, Vec<Shown>) {
-    let rows = browse(shelf, fs, view, installed).unwrap().unwrap();
-    let shown = rows.window(fs, 0, rows.len()).unwrap();
-    assert_eq!(shown.len(), rows.len());
+    let rows = browse(shelf, fs, view, installed).unwrap();
+    let window = rows.window(fs, 0, rows.len()).unwrap();
+    assert!(rows.has_table() && window.len() == rows.len());
     assert_eq!(rows.len(), rows.counts().of(view.filter));
-    (rows, shown)
+    let of_table = |row: Row| match row {
+        Row::Table(shown) => shown,
+        Row::Listed(marked) => panic!("{marked:?}"),
+    };
+    (rows, window.into_iter().map(of_table).collect())
 }
 
 #[test]
@@ -83,6 +87,20 @@ fn orders_run_the_way_they_are_first_wanted() {
 }
 
 #[test]
+fn another_filter_keeps_the_order_unless_it_lacks_it() {
+    let released = Sort { key: SortKey::Released, is_descending: false };
+    let base = View { sort: released, text: "zorbel".into(), ..View::default() };
+    let installed = base.clone().under(Filter::Installed);
+    assert_eq!(installed, View { filter: Filter::Installed, ..base.clone() });
+    let later = installed.under(Filter::PlayLater);
+    assert_eq!((later.sort, later.text.as_str()), (Sort::by(SortKey::Added), "zorbel"));
+    let rising = Sort { key: SortKey::Added, is_descending: false };
+    let turned = View { sort: rising, ..later };
+    assert_eq!(turned.clone().under(Filter::PlayLater), turned);
+    assert_eq!(turned.under(Filter::All).sort, Sort::by(SortKey::Name));
+}
+
+#[test]
 fn an_installed_listed_game_carries_both_marks() {
     let (fs, _, _) = indexed("store-both", fixture::table().as_bytes());
     let id = fixture::id(11);
@@ -97,8 +115,12 @@ fn an_installed_listed_game_carries_both_marks() {
 fn without_an_indexed_table_there_is_nothing_to_browse() {
     let (fs, root) = card("store-none");
     let shelf = Shelf::default();
-    let ready = || browse(&shelf, &fs, &View::default(), &TitleIds::default()).unwrap().is_some();
+    let ready = || browse(&shelf, &fs, &View::default(), &TitleIds::default()).unwrap().has_table();
     assert!(!ready());
+    assert!(play_later::add(&fs, fixture::id(1), "Kept", 1, &TitleIds::default()).unwrap());
+    let rows = browse(&shelf, &fs, &View::default(), &TitleIds::default()).unwrap();
+    assert!(rows.is_empty() && rows.total() == 0 && rows.window(&fs, 0, 50).unwrap().is_empty());
+    assert_eq!(Filter::ALL.map(|filter| rows.counts().of(filter)), [0, 0, 0, 0, 0, 1]);
     place(&root, fixture::table().as_bytes());
     assert!(!ready(), "not indexed yet");
     games::build(&fs).unwrap();
@@ -110,5 +132,7 @@ fn a_view_holds_two_bytes_a_row_and_two_bits_for_marks() {
     let (fs, _, catalogue) = indexed("store-bytes", fixture::table().as_bytes());
     let view = View { is_one_per_game: false, ..View::default() };
     let (rows, _) = seen(&Shelf::default(), &fs, &view, &TitleIds::default());
-    assert_eq!(rows.bytes(), rows.len() * size_of::<u16>() + RowMarks::bytes_for(catalogue.rows()));
+    let Source::Table { matches, marks } = &rows.source else { panic!("{rows:?}") };
+    assert_eq!(matches.bytes(), rows.len() * size_of::<u16>());
+    assert_eq!(marks.bytes(), RowMarks::bytes_for(catalogue.rows()));
 }

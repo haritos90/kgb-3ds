@@ -8,11 +8,10 @@ pub enum Section {
     #[default]
     Homebrew,
     Games,
-    PlayLater,
 }
 
 impl Section {
-    pub const ALL: [Section; 3] = [Section::Homebrew, Section::Games, Section::PlayLater];
+    pub const ALL: [Section; 2] = [Section::Homebrew, Section::Games];
 }
 
 /// Which rows a section keeps, by how they stand here.
@@ -24,16 +23,19 @@ pub enum Filter {
     Updates,
     New,
     NotInstalled,
+    /// The games marked to play later.
+    PlayLater,
 }
 
 impl Filter {
-    pub const ALL: [Filter; 5] = [Filter::All, Filter::Installed, Filter::Updates, Filter::New, Filter::NotInstalled];
+    pub const ALL: [Filter; 6] =
+        [Filter::All, Filter::Installed, Filter::Updates, Filter::New, Filter::NotInstalled, Filter::PlayLater];
 
     /// Those `section` offers, in order.
     pub const fn of(section: Section) -> &'static [Filter] {
         match section {
             Section::Homebrew => &[Filter::All, Filter::Installed, Filter::Updates, Filter::New],
-            Section::Games | Section::PlayLater => &[Filter::All, Filter::Installed, Filter::NotInstalled],
+            Section::Games => &[Filter::All, Filter::Installed, Filter::NotInstalled, Filter::PlayLater],
         }
     }
 
@@ -45,6 +47,7 @@ impl Filter {
             Filter::Updates => "updates",
             Filter::New => "new",
             Filter::NotInstalled => "not_installed",
+            Filter::PlayLater => "play_later",
         }
     }
 
@@ -53,12 +56,12 @@ impl Filter {
         Filter::of(section).iter().copied().find(|filter| filter.key() == key)
     }
 
-    /// The games it keeps; one that games lack keeps all.
+    /// The table rows it keeps; others keep all.
     pub(super) fn presence(self) -> Presence {
         match self {
             Filter::Installed => Presence::Installed,
             Filter::NotInstalled => Presence::NotInstalled,
-            Filter::All | Filter::Updates | Filter::New => Presence::Any,
+            Filter::All | Filter::Updates | Filter::New | Filter::PlayLater => Presence::Any,
         }
     }
 }
@@ -91,12 +94,14 @@ pub enum SortKey {
 }
 
 impl SortKey {
-    /// Those `section` offers, its default first.
-    pub const fn of(section: Section) -> &'static [SortKey] {
-        match section {
-            Section::Homebrew => &[SortKey::Name, SortKey::Stars, SortKey::Newest],
-            Section::Games => &[SortKey::Name, SortKey::Publisher, SortKey::Released],
-            Section::PlayLater => &[SortKey::Added, SortKey::Name, SortKey::Publisher, SortKey::Released],
+    /// Those `filter` of `section` offers, its default first.
+    pub const fn of(section: Section, filter: Filter) -> &'static [SortKey] {
+        match (section, filter) {
+            (Section::Homebrew, _) => &[SortKey::Name, SortKey::Stars, SortKey::Newest],
+            (Section::Games, Filter::PlayLater) => {
+                &[SortKey::Added, SortKey::Name, SortKey::Publisher, SortKey::Released]
+            }
+            (Section::Games, _) => &[SortKey::Name, SortKey::Publisher, SortKey::Released],
         }
     }
 
@@ -112,9 +117,9 @@ impl SortKey {
         }
     }
 
-    /// The key `section` calls `key`.
-    pub fn of_key(section: Section, key: &str) -> Option<SortKey> {
-        SortKey::of(section).iter().copied().find(|sort| sort.key() == key)
+    /// The key `filter` of `section` calls `key`.
+    pub fn of_key(section: Section, filter: Filter, key: &str) -> Option<SortKey> {
+        SortKey::of(section, filter).iter().copied().find(|sort| sort.key() == key)
     }
 }
 
@@ -130,9 +135,9 @@ impl Sort {
         Sort { key, is_descending: !matches!(key, SortKey::Name | SortKey::Publisher) }
     }
 
-    /// The order `section` opens in.
-    pub const fn first(section: Section) -> Sort {
-        Sort::by(SortKey::of(section)[0])
+    /// The order `filter` of `section` opens in.
+    pub const fn first(section: Section, filter: Filter) -> Sort {
+        Sort::by(SortKey::of(section, filter)[0])
     }
 }
 
@@ -207,14 +212,17 @@ mod tests {
             let filters = Filter::of(section);
             assert_eq!(filters[0], Filter::default());
             assert!(filters.iter().all(|filter| Filter::of_key(section, filter.key()) == Some(*filter)));
-            let orders = SortKey::of(section);
-            assert!(orders.iter().all(|key| SortKey::of_key(section, key.key()) == Some(*key)));
-            assert_eq!(Sort::first(section).key, orders[0]);
+            for filter in filters {
+                let orders = SortKey::of(section, *filter);
+                assert!(orders.iter().all(|key| SortKey::of_key(section, *filter, key.key()) == Some(*key)));
+                assert_eq!(Sort::first(section, *filter).key, orders[0]);
+                assert_eq!(orders.contains(&SortKey::Added), *filter == Filter::PlayLater);
+            }
         }
         assert_eq!(Filter::of_key(Section::Games, "updates"), None);
-        assert_eq!(Filter::of_key(Section::Homebrew, "not_installed"), None);
-        assert_eq!(SortKey::of_key(Section::Games, "added"), None);
-        assert_eq!(SortKey::of_key(Section::PlayLater, "stars"), None);
+        assert_eq!(Filter::of_key(Section::Homebrew, "play_later"), None);
+        assert_eq!(SortKey::of_key(Section::Games, Filter::Installed, "added"), None);
+        assert_eq!(SortKey::of_key(Section::Games, Filter::PlayLater, "stars"), None);
         let falling = [SortKey::Stars, SortKey::Newest, SortKey::Released, SortKey::Added];
         assert!(falling.iter().all(|key| Sort::by(*key).is_descending));
         assert!(!Sort::by(SortKey::Name).is_descending && !Sort::by(SortKey::Publisher).is_descending);

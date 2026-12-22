@@ -324,37 +324,36 @@ Refusing a system title answers:
 
 ### Store
 
-The Store lists the games of the games table the console keeps, and Play later, the games a person marked in it. A list answers in windows: `first` is the place of the first row to send, from 0, and `count` how many, 1 to 100 and 50 by default. Every parameter may be left out or empty.
+The Store lists the games of the games table the console keeps. A person marks games to play later, and the filter `play_later` lists the marked ones. A list answers in windows: `first` is the place of the first row to send, from 0, and `count` how many, 1 to 100 and 50 by default. Every parameter may be left out or empty.
 
 | Route | Query and body | What it does | Answers | Refuses and fails with |
 |---|---|---|---|---|
-| `GET /:api/store/games` | `filter`, `kind`, `genre`, `copies`, `sort`, `desc`, `q`, `first`, `count` | Lists a window of the games table. | 200, an object | 400 `invalid_request` with the parameter's name as `detail` for a value it does not take; 412 `file_changed` when the table is replaced meanwhile. |
-| `GET /:api/play_later` | `filter`, `kind`, `genre`, `sort`, `desc`, `q`, `first`, `count` | Lists a window of Play later, with or without a games table. | 200, an object | 400 `invalid_request` with the parameter's name as `detail` for a value it does not take. |
+| `GET /:api/store/games` | `filter`, `kind`, `genre`, `copies`, `sort`, `desc`, `q`, `first`, `count` | Lists a window of the games, under Play later with or without a games table. | 200, an object | 400 `invalid_request` with the parameter's name as `detail` for a value it does not take; 412 `file_changed` when the table is replaced meanwhile. |
 | `POST /:api/play_later` | `id` | Adds a game of the table to Play later, under the table's name. | 200, `{"listed":true,"added":1797550029}`; a game on the list already keeps its first `added` | 400 `invalid_title_id`; 409 `play_later_installed` for an installed title; 404 `not_in_games_table`; 409 `play_later_full` for more than 300 games. |
 | `DELETE /:api/play_later` | `id` | Takes a title off Play later. | 200, `{"listed":false}`, also when it was not on it | 400 `invalid_title_id`. |
 
 | Parameter | Takes |
 |---|---|
-| `filter` | `all`, the default, `installed` or `not_installed`. |
+| `filter` | `all`, the default, `installed`, `not_installed` or `play_later`. |
 | `kind` | `game`, `dsiware`, `virtual_console` or `demo`; every kind without it. |
 | `genre` | `action`, `adventure`, `arcade`, `board`, `communication`, `education`, `fighting`, `lifestyle`, `multiplayer`, `music`, `party`, `platformer`, `puzzle`, `racing`, `rpg`, `shooter`, `simulation`, `sports`, `strategy`, `training` or `utility`; every genre without it. |
-| `copies` | `one`, the default, for one copy of a game sold in several regions: the installed one, else the one on Play later, else the console's region's, else the first. `all` for every copy. |
-| `sort` | `name`, `publisher` or `released`, and for Play later also `added`. Games sort by `name` by default, Play later by `added`. Rows without the value come last. |
+| `copies` | `one`, the default, for one copy of a game sold in several regions: the installed one, else the one on Play later, else the console's region's, else the first. `all` for every copy. Under Play later each marked copy is a row. |
+| `sort` | `name`, the default, `publisher` or `released`. Under Play later also `added`, its default. Rows without the value come last. |
 | `desc` | `1` for the last first, `0` for the first first. By default `name` and `publisher` run from A to Z, `released` and `added` from the newest. |
 | `q` | Words that must each be in the name or the publisher, whatever their case and accents; the first 64 characters count. |
 
 `store/games` answers:
 
 ```
-{"state":"current","table":true,"total":7637,"matched":1,"counts":{"all":1,"installed":0,"not_installed":1},"first":0,"games":[{"id":"0004000000126300","name":"Skyglider Resort","publisher":"Brindle Works","released":"2012-11-01","year":2012,"kind":"game","platform":"card_download","genres":["sports"],"languages":["EN","JA"],"region":"USA","product":"CTR-P-ABCE","installed":false,"listed":false}]}
+{"state":"current","table":true,"total":7637,"matched":1,"counts":{"all":1,"installed":0,"not_installed":1,"play_later":0},"first":0,"games":[{"id":"0004000000126300","name":"Skyglider Resort","publisher":"Brindle Works","released":"2012-11-01","year":2012,"kind":"game","platform":"card_download","genres":["sports"],"languages":["EN","JA"],"region":"USA","product":"CTR-P-ABCE","installed":false,"listed":false}]}
 ```
 
 | Field | Holds |
 |---|---|
 | `state` | How the last check of the table went: `current`, `never`, `checking` or `failed`. |
-| `table` | Whether there is a table to list; without one the games are empty, and Play later shows the names it kept. |
-| `total`, `matched` | The rows of the whole list, and those the filters and the search keep. |
-| `counts` | How many rows each `filter` would keep under the other choices. |
+| `table` | Whether there is a table to list; without one the games are empty, and Play later still lists its games. |
+| `total`, `matched` | The rows of the whole table, and those the filters and the search keep. |
+| `counts` | How many rows each `filter` would keep under the other choices; for `play_later`, always how many games are marked. |
 | `first` | The place asked for. |
 | `released`, `year` | The release day as `YYYY-MM-DD` and its year, or `null`. |
 | `platform` | `card`, `download`, `card_download`, or the older system of a Virtual Console game, such as `nes`; `null` when the table does not say. |
@@ -362,7 +361,7 @@ The Store lists the games of the games table the console keeps, and Play later, 
 | `installed` | Whether this title is installed; a game card in the slot does not count. |
 | `listed` | Whether it is on Play later. |
 
-A row of `play_later` has two more fields: `added`, when it came on the list, and `found`, whether the table has the title. A title the table lacks shows the name kept when it was added, and `null` or nothing for the table's facts.
+Under Play later a row has two more fields: `added`, when it came on the list, and `found`, whether the table has the title. A title the table lacks shows the name kept when it was added, and `null` or nothing for the table's facts.
 
 ### Backups
 
