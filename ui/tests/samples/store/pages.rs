@@ -66,32 +66,40 @@ fn options(mark: Option<Mark>, query: &str) -> BottomScreen {
     menu(Label::HeadStore, Label::HeadOptions, rows, 0)
 }
 
-/// Rows of values under View, the one in use accented.
-fn choices(title: Label, names: impl IntoIterator<Item = (String, String)>, current: usize) -> BottomScreen {
-    let row = |(at, (name, value))| {
-        let tone = if at == current { Tone::Accent } else { Tone::Muted };
-        MenuRow { name, value, note: String::new(), tone, opens: Opens::Page, is_enabled: true }
+/// Rows of values under View, `used` marked.
+fn values(title: Label, names: impl IntoIterator<Item = String>, used: usize, cursor: usize) -> BottomScreen {
+    let row = |(at, name)| MenuRow {
+        name,
+        value: String::new(),
+        note: String::new(),
+        tone: Tone::Muted,
+        opens: Opens::Value(at == used),
+        is_enabled: true,
     };
-    menu(title, Label::HeadView, names.into_iter().enumerate().map(row).collect(), current)
+    menu(title, Label::HeadView, names.into_iter().enumerate().map(row).collect(), cursor)
 }
 
+/// The categories and their counts, the one in use accented.
 fn categories(current: usize) -> BottomScreen {
-    let names = CATEGORIES
-        .iter()
-        .map(|(name, count)| (if name.is_empty() { text(Label::ChipAll) } else { own(name) }, count.to_string()));
-    choices(Label::ViewCategory, names, current)
+    let row = |(at, (name, count)): (usize, &(&str, usize))| MenuRow {
+        name: if name.is_empty() { text(Label::ChipAll) } else { own(name) },
+        value: count.to_string(),
+        note: String::new(),
+        tone: if at == current { Tone::Accent } else { Tone::Muted },
+        opens: Opens::Page,
+        is_enabled: true,
+    };
+    menu(Label::ViewCategory, Label::HeadView, CATEGORIES.iter().enumerate().map(row).collect(), current)
 }
 
 /// Named values with All first, such as the genres.
-fn named(title: Label, labels: &[Label], current: usize) -> BottomScreen {
-    let names = [Label::ChipAll].iter().chain(labels).map(|label| (text(*label), String::new()));
-    choices(title, names.collect::<Vec<_>>(), current)
+fn named(title: Label, labels: &[Label], used: usize, cursor: usize) -> BottomScreen {
+    values(title, [Label::ChipAll].iter().chain(labels).map(|label| text(*label)), used, cursor)
 }
 
-/// The sections, `current` accented.
-fn sections(current: StoreSection) -> BottomScreen {
-    let at = StoreSection::ALL.iter().position(|section| *section == current).unwrap();
-    choices(Label::ViewSection, StoreSection::ALL.map(|section| (text(section.label()), String::new())), at)
+fn sections(used: StoreSection) -> BottomScreen {
+    let at = StoreSection::ALL.iter().position(|section| *section == used).unwrap();
+    values(Label::ViewSection, StoreSection::ALL.map(|section| text(section.label())), at, at)
 }
 
 fn cell(label: Label, value: &str) -> Cell {
@@ -148,8 +156,8 @@ fn games_view(is_one_per_game: bool, region: usize, cursor: usize) -> BottomScre
     view(StoreSection::Games, &sorts, 0, Label::ViewAscending, rest, cursor)
 }
 
-fn region_page(current: usize) -> BottomScreen {
-    choices(Label::ViewRegionFirst, regions().map(|region| (region, String::new())), current)
+fn region_page(used: usize, cursor: usize) -> BottomScreen {
+    values(Label::ViewRegionFirst, regions(), used, cursor)
 }
 
 /// View under Play later, where every marked copy shows.
@@ -227,13 +235,14 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         ("store-games-view", games_view(true, 0, 0)),
         ("store-games-view-region", games_view(true, 2, 8)),
         ("store-games-view-every-copy", games_view(false, 0, 7)),
-        ("store-games-region-page", region_page(0)),
+        ("store-games-region-page", region_page(0, 0)),
+        ("store-games-region-page-moved", region_page(2, 1)),
         ("store-games-options", options(Some(Mark::Add), "")),
         ("store-games-options-installed", options(Some(Mark::Installed), "")),
         ("store-games-options-full", options(Some(Mark::Full), "")),
         ("store-games-options-listed", options(Some(Mark::Remove), QUERY)),
-        ("store-games-types", named(Label::ViewType, &TYPES, 0)),
-        ("store-games-genres", named(Label::ViewGenre, &GENRES, 2)),
+        ("store-games-types", named(Label::ViewType, &TYPES, 0, 0)),
+        ("store-games-genres", named(Label::ViewGenre, &GENRES, 2, 4)),
         ("store-games-later-view", later_view(Label::ChipAll, Label::ChipAll)),
         ("store-games-later-view-narrowed", later_view(Label::TitleTypeVirtualConsole, Label::GenreRolePlaying)),
         ("store-games-later-options", options(Some(Mark::Remove), "")),

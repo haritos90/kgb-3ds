@@ -44,6 +44,8 @@ pub enum Opens {
     Nothing,
     /// Another page, marked by a chevron.
     Page,
+    /// Chosen for the page before; true for the one used.
+    Value(bool),
     /// The row's values; when selected, its value is a pill.
     List,
     /// Flips in place; drawn as a switch.

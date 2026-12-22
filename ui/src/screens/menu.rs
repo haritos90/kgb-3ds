@@ -218,10 +218,16 @@ fn row_inside(canvas: &mut Canvas, rect: Rect, row: &MenuRow, is_selected: bool)
     }
     let ink = text(colors.tone(row.tone));
     let mut right = rect.right() - VALUE_INSET;
-    if row.opens == Opens::Page {
+    if matches!(row.opens, Opens::Page | Opens::Value(_)) {
         let y = rect.y + (rect.h - MARK_SIDE) / 2;
         ink::icon(canvas, ink::NEXT, rect.right() - CHEVRON_INSET, y, MARK_SIDE, fade(colors.muted_text));
         right = rect.right() - CHEVRON_ROOM;
+    }
+    let is_used = row.opens == Opens::Value(true);
+    if is_used {
+        right -= MARK_SIDE;
+        ink::icon(canvas, ink::CHECK, right, rect.y + (rect.h - MARK_SIDE) / 2, MARK_SIDE, colors.accent);
+        right -= COLUMN_GAP;
     }
     right = match (row.opens, is_selected) {
         _ if row.value.is_empty() => right,
@@ -251,7 +257,8 @@ fn row_inside(canvas: &mut Canvas, rect: Rect, row: &MenuRow, is_selected: bool)
                 - COLUMN_GAP
         }
     };
-    switch::label(canvas, (NAME_LEFT, base, right), (&row.name, note), None, (text(colors.text), text(quiet)));
+    let name = if is_used { colors.accent } else { text(colors.text) };
+    switch::label(canvas, (NAME_LEFT, base, right), (&row.name, note), None, (name, text(quiet)));
 }
 
 /// The selected row's value, as a pill opening its list.

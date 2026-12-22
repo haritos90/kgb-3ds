@@ -23,6 +23,11 @@ const REGION: (i32, i32) = (362, 26);
 /// The list's first row, and each row's height.
 const LIST_TOP: i32 = 51;
 const ROW_HEIGHT: i32 = 20;
+/// The check's left edge in a menu row.
+const CHECK_LEFT: i32 = 272;
+/// The first menu row, and the rows' pitch.
+const MENU_TOP: i32 = 32;
+const MENU_PITCH: i32 = 28;
 
 fn store_bottoms() -> Vec<(&'static str, BottomScreen)> {
     samples::bottoms().into_iter().filter(|(_, screen)| screen.tab == Tab::Store).collect()
@@ -195,6 +200,34 @@ fn marks_name_the_standing_by_section_in_every_theme() {
             }
         }
     }
+}
+
+/// The checked rows of menu `name`.
+#[expect(clippy::panic, reason = "test helper fails the test")]
+fn checked(name: &str) -> Vec<usize> {
+    let screen = sample(name);
+    let Bottom::Menu(menu) = &screen.body else { panic!("{name} is no menu") };
+    let canvas = bottom(&screen);
+    let is_checked = |row: &usize| {
+        let area = (CHECK_LEFT, MENU_TOP + *row as i32 * MENU_PITCH + MENU_PITCH / 2 - 4, MARK_SIDE, 8);
+        let ground = canvas.pixel(CHECK_LEFT - 4, area.1);
+        pixels(&canvas, area).into_iter().any(|pixel| pixel != ground)
+    };
+    (0..menu.rows.rows.len()).filter(is_checked).collect()
+}
+
+#[test]
+fn a_page_of_values_checks_the_one_in_use() {
+    for (name, used) in [
+        ("store-section-page", 1),
+        ("store-games-types", 0),
+        ("store-games-genres", 2),
+        ("store-games-region-page", 0),
+        ("store-games-region-page-moved", 2),
+    ] {
+        assert_eq!(checked(name), [used], "{name}");
+    }
+    assert!(checked("store-options").is_empty());
 }
 
 #[test]
