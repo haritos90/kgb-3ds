@@ -1,5 +1,6 @@
 //! DS, GBA and older systems' game files.
 
+mod eraser;
 mod header;
 pub(crate) mod ini;
 pub mod places;
@@ -9,6 +10,7 @@ use std::io;
 use std::sync::Arc;
 use std::time::Duration;
 
+use self::eraser::Eraser;
 pub use self::header::RomKind;
 pub(crate) use self::header::{DSI_ONLY, UNIT_CODE_AT};
 use self::places::{Places, Saves};
@@ -24,7 +26,7 @@ use crate::retroarch::system::{self, System};
 use crate::state::Note;
 use crate::state::{Job, JobEnd, Kind, Reach, State, Subject, Transfer};
 use crate::storage;
-use crate::undo::{Deleting, Item, Kind as UndoKind};
+use crate::undo::{Item, Kind as UndoKind, limit_now, would_keep};
 
 /// Games kept from all folders.
 const GAMES_MAX: usize = 300;
@@ -385,6 +387,26 @@ pub fn remove(fs: &dyn Fs, state: &Arc<State>, name: &str, files: &[Removal], fo
     remove_waiting(fs, state, name, files, folder, REFRESH_LIMIT)
 }
 
+/// Like `remove`; what undo cannot keep stays.
+pub fn remove_kept(
+    fs: &dyn Fs,
+    state: &Arc<State>,
+    name: &str,
+    files: &[Removal],
+    folder: Option<&str>,
+) -> io::Result<()> {
+    remove_as(fs, state, name, files, folder, REFRESH_LIMIT, true)
+}
+
+/// Whether undo keeps all of `files` as one entry.
+pub fn undo_keeps(state: &State, files: &[Removal]) -> bool {
+    would_keep(limit_now(state), &items(files))
+}
+
+fn items(files: &[Removal]) -> Vec<Item> {
+    files.iter().map(|file| Item::stored(UndoKind::Deleted, &file.path, false, file.size)).collect()
+}
+
 /// Removes `folder` when nothing is left in it.
 fn tidy(fs: &dyn Fs, state: &State, folder: &str) -> io::Result<()> {
     if card::count(fs, folder, 1)? > 0 {
@@ -404,6 +426,19 @@ fn remove_waiting(
     folder: Option<&str>,
     limit: Duration,
 ) -> io::Result<()> {
+    remove_as(fs, state, name, files, folder, limit, false)
+}
+
+/// `remove_waiting`; only into undo when `is_kept_only`.
+fn remove_as(
+    fs: &dyn Fs,
+    state: &Arc<State>,
+    name: &str,
+    files: &[Removal],
+    folder: Option<&str>,
+    limit: Duration,
+    is_kept_only: bool,
+) -> io::Result<()> {
     if let Some(kept) = files.iter().find(|file| storage::holds_undo(&file.path)) {
         let error = Failure::UndoPrivate.io(io::ErrorKind::PermissionDenied);
         state.log(Note::title_uninstall_failed(paths::name(&kept.path), &error));
@@ -411,11 +446,17 @@ fn remove_waiting(
     }
     let total = files.iter().map(|file| file.size).sum();
     let job = state.begin(Job::new(Kind::Uninstall, Subject::Title(name.into())), total, Reach::Anywhere);
-    let items = files.iter().map(|file| Item::stored(UndoKind::Deleted, &file.path, false, file.size)).collect();
-    let mut deleting = Deleting::plan(fs, state, items);
+    let mut eraser = match Eraser::plan(fs, state, items(files), is_kept_only) {
+        Ok(eraser) => eraser,
+        Err(error) => {
+            state.log(Note::title_uninstall_failed(name, &error));
+            job.end(JobEnd::Failed(Fault::of_io(&error)));
+            return Err(error);
+        }
+    };
     let mut failure = None;
     for (at, file) in files.iter().enumerate().take_while(|_| !job.transfer.is_cancelled()) {
-        match deleting.delete(at, &file.path) {
+        match eraser.erase(at, &file.path) {
             Ok(()) => {
                 job.transfer.add_done(file.size);
                 state.log(Note::title_uninstalled(paths::name(&file.path)));
@@ -433,7 +474,7 @@ fn remove_waiting(
         state.log(Note::title_uninstall_failed(paths::name(folder), &error));
         failure = Some(error);
     }
-    deleting.close(&job.transfer);
+    eraser.close(&job.transfer);
     // The homebrew list is read again within the job.
     let stale = state.await_listed(limit);
     let end = match (&failure, stale) {

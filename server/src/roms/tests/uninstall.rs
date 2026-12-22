@@ -161,3 +161,27 @@ fn a_delete_that_fails_leaves_its_folder() {
     assert!(fs.stat("/3ds/Tool").is_ok());
     assert!(matches!(ended(&state).end, JobEnd::Failed(_)));
 }
+
+#[test]
+fn a_removal_promised_to_undo_takes_nothing_it_cannot_keep() {
+    let files = ["/3ds/Tool/Tool.3dsx", "/tool.nds"].map(|path| Removal { path: path.into(), size: 64 });
+    let folder = crate::titles::homebrew::folder_of(&files[0].path);
+    let off = Settings { undo_space: UndoSpace::OFF, ..Settings::default() };
+    for (name, settings, is_kept) in [("on", Settings::default(), true), ("off", off, false)] {
+        let on_card = [("3ds/Tool/Tool.3dsx", program(64)), ("tool.nds", program(64))];
+        let (fs, state) = (card(&format!("promised-{name}"), &on_card), State::new(settings));
+        let present = || files.iter().filter(|file| fs.stat(&file.path).is_ok()).count();
+        assert_eq!(undo_keeps(&state, &files), is_kept, "{name}");
+        assert_eq!(remove_kept(&fs, &state, "Tool", &files, folder).is_ok(), is_kept, "{name}");
+        let done = ended(&state);
+        assert_eq!(done.job.kind, JobKind::Uninstall);
+        if !is_kept {
+            assert_eq!(done.end, JobEnd::Failed(Failure::UndoNeeded.into()));
+            assert_eq!((present(), done.undo), (2, None), "nothing goes");
+            continue;
+        }
+        assert_eq!((present(), fs.stat("/3ds/Tool").is_err()), (0, true));
+        assert_eq!(crate::undo::restore(&fs, &state, done.undo.unwrap()).unwrap().placed.len(), 2);
+        assert_eq!(present(), 2, "one step brings both back");
+    }
+}
