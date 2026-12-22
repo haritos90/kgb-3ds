@@ -213,3 +213,29 @@ fn a_handshake_is_timed_and_checked_as_asked() {
     assert!(shake(&mut sites, URL, Trust::Proven).is_ok());
     assert_eq!(sites.verdicts(), [refused(unknown)]);
 }
+
+#[test]
+fn a_checked_link_talks_once_and_only_to_a_proven_host() {
+    let made = Made::new();
+    let ask = |sites: &mut Sites<'_>| {
+        let connect = |sites: &mut Sites<'_>| sites.connect(&Target::parse(URL).unwrap());
+        checked(sites, FIRST, Trust::Public, connect, |mut stream| {
+            stream.write_all(b"GET /file HTTP/1.1\r\n\r\n").map_err(|error| FetchError::of_io(&error))?;
+            Response::read(stream).map(|response| response.status).map_err(|error| FetchError::of_io(&error))
+        })
+    };
+    let mut sites = Sites::new(&made, |_| made.script(FIRST));
+    assert_eq!(ask(&mut sites), Ok(STATUS_OK));
+    assert_eq!((sites.connected.len(), sites.verdicts()), (1, vec![Note::certificate_checked(FIRST)]));
+    let old = || Script { refuses: Some(PROTOCOL_VERSION), ..made.script(FIRST) };
+    let cases: [(&dyn Fn() -> Script, Refusal); 3] = [
+        (&orphan, Refusal::UnknownAuthority(Untrusted::NoRoot)),
+        (&|| made.script(SECOND), Refusal::WrongName),
+        (&old, Refusal::OldSecurity),
+    ];
+    for (serve, refusal) in cases {
+        let mut sites = Sites::new(&made, |_| serve());
+        assert_eq!(ask(&mut sites), Err(FetchError::Certificate(refusal)));
+        assert_eq!(sites.connected, [FIRST], "{refusal:?}: no second try");
+    }
+}

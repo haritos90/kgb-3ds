@@ -212,11 +212,12 @@ impl Internet for Plat {
     fn link(
         &self,
         url: &str,
+        trust: Trust,
         rest: Option<&Rest>,
         watch: &Watch<'_>,
         take: &mut dyn FnMut(Answer<'_>) -> io::Result<u64>,
     ) -> io::Result<u64> {
-        http::Client::new(self).link(url, ip().parse().ok(), rest, watch, take).map_err(io::Error::other)?
+        http::Client::new(self).link(url, trust, ip().parse().ok(), rest, watch, take).map_err(io::Error::other)?
     }
 
     fn dns_servers(&self) -> Vec<SocketAddrV4> {

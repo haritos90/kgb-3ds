@@ -226,10 +226,14 @@ impl Internet for HostSystem {
     fn link(
         &self,
         url: &str,
+        trust: Trust,
         rest: Option<&Rest>,
         watch: &Watch<'_>,
         take: &mut dyn FnMut(Answer<'_>) -> io::Result<u64>,
     ) -> io::Result<u64> {
+        if let Some(error) = self.web_error.as_ref().filter(|_| trust != Trust::Unchecked) {
+            return Err(io::Error::other(error.clone()));
+        }
         self.sites.get(url, rest, watch, take)
     }
 }

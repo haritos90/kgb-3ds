@@ -12,7 +12,7 @@ use crate::homebrew::fetch::FetchError;
 use crate::install::{Installed, Installer};
 use crate::net::waits::{CANCEL_CHECK, LINK_HEAD_TIMEOUT, Watch};
 use crate::period::RECONNECT_LONGEST_PAUSE;
-use crate::platform::{Answer, Said};
+use crate::platform::{Answer, Said, Trust};
 use crate::pump::{self, Sink};
 use crate::state::{Active, Note, Versions};
 
@@ -194,7 +194,7 @@ impl Installer {
             }
             let watch = Watch::new(&stop, LINK_HEAD_TIMEOUT);
             let (mut moved, mut ended) = (None, None);
-            let fetched = self.system.link(&url, rest.as_ref(), &watch, &mut |answer| {
+            let fetched = self.system.link(&url, Trust::Unchecked, rest.as_ref(), &watch, &mut |answer| {
                 match answer {
                     Answer::Moved(location) => moved = Some(location),
                     Answer::Body { length, body, said } => {

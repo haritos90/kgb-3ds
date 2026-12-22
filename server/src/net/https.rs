@@ -112,6 +112,21 @@ where
     ended(tried, trust)
 }
 
+/// Talks once to `host`, checked by `trust`, heeding a cancel.
+pub fn checked<R: Reach, T>(
+    reach: &mut R,
+    host: &str,
+    trust: Trust,
+    connect: impl FnOnce(&mut R) -> Result<R::Socket, FetchError>,
+    talk: impl FnOnce(Stream<'_, R::Socket>) -> Result<T, FetchError>,
+) -> Result<T, FetchError> {
+    let mut random = reach.random()?;
+    let socket = connect(reach)?;
+    let (tried, verdict) = open(socket, host, trust, reach.anchors(), &mut random, true, talk);
+    tell(reach, host, verdict);
+    ended(tried, trust)
+}
+
 /// Logs what the check found; a refusal blocks nothing here.
 fn tell(reach: &mut impl Reach, host: &str, verdict: Verdict) {
     match verdict {

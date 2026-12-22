@@ -59,16 +59,16 @@ impl<'a> Client<'a> {
         https::shake(self, url, trust)
     }
 
-    /// GETs an http or https link once; redirects come back.
+    /// GETs a link once; redirects come back.
     pub fn link(
         &mut self,
         url: &str,
+        trust: Trust,
         own: Option<Ipv4Addr>,
         rest: Option<&Rest>,
         watch: &'a Watch<'a>,
         take: &mut dyn FnMut(Answer<'_>) -> io::Result<u64>,
     ) -> Result<io::Result<u64>, FetchError> {
-        // No certificate is checked, as FBI's remote install checks none.
         let address = Address::parse(url).map_err(|failure| FetchError::Lost(failure.into()))?;
         let found = self.names.addresses(&address.host).map_err(FetchError::Unresolved)?;
         if found.iter().any(|ip| is_console_ip(*ip, own)) {
@@ -76,6 +76,17 @@ impl<'a> Client<'a> {
         }
         let target = Target { host: address.host.clone(), port: address.port, path: address.path.clone() };
         let request = address.request(&agent(), rest);
+        if trust != Trust::Unchecked {
+            if !address.is_secure {
+                return Err(FetchError::Insecure(url.into()));
+            }
+            self.note(Note::https_request(&address.host, CLIENT));
+            let connect = |client: &mut Self| Socket::connect(client.sockets, &mut client.names, &target, Some(watch));
+            return https::checked(self, &target.host, trust, connect, |stream| {
+                ask_link(stream, &target.host, &request, watch, take)
+            });
+        }
+        // Other links check no certificate, as in FBI's remote install.
         if !address.is_secure {
             let socket = Socket::connect(self.sockets, &mut self.names, &target, Some(watch))?;
             return ask_link(Plain(socket), &target.host, &request, watch, take);

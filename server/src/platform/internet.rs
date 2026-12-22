@@ -67,10 +67,11 @@ pub trait Internet: Send + Sync {
     fn handshake(&self, _url: &str, _trust: Trust) -> io::Result<Duration> {
         Err(io::ErrorKind::Unsupported.into())
     }
-    /// One GET of a link, certificates unchecked, heeding `watch`.
+    /// One GET of a link, checked by `trust`, heeding `watch`.
     fn link(
         &self,
         _url: &str,
+        _trust: Trust,
         _rest: Option<&Rest>,
         _watch: &Watch<'_>,
         _take: &mut dyn FnMut(Answer<'_>) -> io::Result<u64>,
