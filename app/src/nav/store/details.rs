@@ -1,12 +1,13 @@
 //! All that is known of the selected row, scrolled.
 
 use ui::Language;
-use ui::model::{FactGroup, FactRow, Top};
+use ui::model::{Bottom, FactGroup, FactRow, StoreItem, Top};
 use ui::screens::{PROPERTY_ROWS, PROPERTY_WINDOW, property_rows};
 
+use super::{Page, State, card, game_card};
 use crate::language;
-use crate::nav::Keys;
-use crate::nav::fact_page::{self, moved, scrolled};
+use crate::nav::fact_page::{self, Head, moved, scrolled};
+use crate::nav::{Frame, Keys};
 
 /// The open row's facts, long values wrapped.
 #[derive(Default)]
@@ -55,5 +56,34 @@ impl Details {
     /// The pixels scrolled and the page's rows.
     pub fn place(&self) -> (i32, usize) {
         (self.offset, self.rows.len())
+    }
+}
+
+impl State {
+    /// The facts of the row under the cursor.
+    fn groups(&self, frame: &Frame) -> Option<Vec<FactGroup>> {
+        Some(match self.item(frame)? {
+            StoreItem::App(app) => card::groups(&app),
+            StoreItem::Game(game) => game_card::groups(self.games.line(self.chosen().cursor.cursor())?, &game),
+        })
+    }
+
+    /// Follows the row's facts while Details is open.
+    pub(super) fn fit_details(&mut self, frame: &Frame) {
+        if self.page == Page::Details
+            && let Some(groups) = self.groups(frame)
+        {
+            self.details.fit(groups);
+        }
+    }
+
+    pub(super) fn details_bottom(&self, frame: &Frame) -> Bottom {
+        let (name, detail) = match self.item(frame) {
+            Some(StoreItem::App(app)) => (app.name, app.author),
+            Some(StoreItem::Game(game)) => (game.name, game.publisher),
+            None => Default::default(),
+        };
+        let (offset, total) = self.details.place();
+        self.with_run(frame.app, fact_page::bottom(Head { name, detail, icon: None }, offset, total))
     }
 }

@@ -10,7 +10,8 @@ use super::super::title_menus::row as menu_row;
 use super::super::title_pages::{group, properties_bottom, properties_top};
 use super::super::{hints, own, text};
 use super::apps::{self, Sort, long_card};
-use super::{games, later, on_store};
+use super::games::{self, GAMES};
+use super::{later, on_store};
 
 /// Apps in a category, as the picker counts them.
 const CATEGORIES: [(&str, usize); 6] =
@@ -19,9 +20,9 @@ const CATEGORIES: [(&str, usize); 6] =
 const QUERY: &str = "em";
 
 /// A menu headed `title`, its note naming where it opened.
-fn menu(title: Label, note: Label, rows: Vec<MenuRow>, cursor: usize) -> BottomScreen {
+fn menu(title: String, note: Label, rows: Vec<MenuRow>, cursor: usize) -> BottomScreen {
     let menu = Menu {
-        title: text(title),
+        title,
         note: text(note),
         has_back: true,
         rows: List { total: rows.len(), rows, cursor: Some(cursor), first: 0 },
@@ -55,19 +56,24 @@ fn mark_row(mark: Mark) -> MenuRow {
 }
 
 /// The app's own rows, dimmed by `why`, over the list's.
-fn app_options(own: &[Label], why: &str) -> BottomScreen {
+fn app_options(name: &str, acts: &[Label], why: &str) -> BottomScreen {
     let row = |label: &Label| menu_row(*label, why, Tone::Muted, true, why.is_empty());
     let every = menu_row(Label::StoreUpdateAll, "", Tone::Plain, true, true);
-    list_options(own.iter().map(row).chain([every]).collect(), "")
+    list_options(own(name), acts.iter().map(row).chain([every]).collect(), "")
 }
 
-/// Search, Clear search and Check now; Clear needs a search.
-fn options(mark: Option<Mark>, query: &str) -> BottomScreen {
-    list_options(mark.map(mark_row).into_iter().collect(), query)
+/// Options on `game`, its mark's row over the list's.
+fn game_options(game: &games::Sample, mark: Mark, query: &str) -> BottomScreen {
+    list_options(own(game.name), vec![mark_row(mark)], query)
 }
 
-/// The rows `own`, then the search and the check.
-fn list_options(own: Vec<MenuRow>, query: &str) -> BottomScreen {
+/// Options on no row: the list's own alone.
+fn options(query: &str) -> BottomScreen {
+    list_options(text(Label::HeadStore), Vec::new(), query)
+}
+
+/// `own`, then Search, Clear search and Check now.
+fn list_options(name: String, own: Vec<MenuRow>, query: &str) -> BottomScreen {
     let searched = if query.is_empty() { String::new() } else { format!("“{query}”") };
     let rows = [
         menu_row(Label::StoreSearch, &searched, Tone::Muted, true, true),
@@ -75,7 +81,7 @@ fn list_options(own: Vec<MenuRow>, query: &str) -> BottomScreen {
         menu_row(Label::StoreCheckNow, "", Tone::Plain, true, true),
     ];
     let rows = own.into_iter().chain(rows).collect();
-    menu(Label::HeadStore, Label::HeadOptions, rows, 0)
+    menu(name, Label::HeadOptions, rows, 0)
 }
 
 /// Rows of values under View, `used` marked.
@@ -88,7 +94,7 @@ fn values(title: Label, names: impl IntoIterator<Item = String>, used: usize, cu
         opens: Opens::Value(at == used),
         is_enabled: true,
     };
-    menu(title, Label::HeadView, names.into_iter().enumerate().map(row).collect(), cursor)
+    menu(text(title), Label::HeadView, names.into_iter().enumerate().map(row).collect(), cursor)
 }
 
 /// The categories and their counts, the one in use accented.
@@ -101,7 +107,7 @@ fn categories(current: usize) -> BottomScreen {
         opens: Opens::Page,
         is_enabled: true,
     };
-    menu(Label::ViewCategory, Label::HeadView, CATEGORIES.iter().enumerate().map(row).collect(), current)
+    menu(text(Label::ViewCategory), Label::HeadView, CATEGORIES.iter().enumerate().map(row).collect(), current)
 }
 
 /// Named values with All first, such as the genres.
@@ -256,12 +262,12 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
 pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
     let all = text(Label::ChipAll);
     vec![
-        ("store-options", options(None, "")),
-        ("store-options-absent", app_options(&[Label::StoreInstall], "")),
-        ("store-options-update", app_options(&[Label::StoreUpdate, Label::StoreRemove], "")),
-        ("store-options-installed", app_options(&[Label::StoreInstallAgain, Label::StoreRemove], "")),
-        ("store-options-queued", app_options(&[Label::StoreInstall], &text(Label::JobQueued))),
-        ("store-options-searched", options(None, QUERY)),
+        ("store-options", options("")),
+        ("store-options-absent", app_options("Harbor Sync", &[Label::StoreInstall], "")),
+        ("store-options-update", app_options("Gearbox Saves", &[Label::StoreUpdate, Label::StoreRemove], "")),
+        ("store-options-installed", app_options("Ember Player", &[Label::StoreInstallAgain, Label::StoreRemove], "")),
+        ("store-options-queued", app_options("Harbor Sync", &[Label::StoreInstall], &text(Label::JobQueued))),
+        ("store-options-searched", options(QUERY)),
         ("store-view", homebrew_view(0, Label::ViewAscending, &all, 1)),
         ("store-view-stars", homebrew_view(1, Label::ViewDescending, "utility", 2)),
         ("store-categories", categories(5)),
@@ -271,15 +277,15 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         ("store-games-view-every-copy", games_view(false, 0, 7)),
         ("store-games-region-page", region_page(0, 0)),
         ("store-games-region-page-moved", region_page(2, 1)),
-        ("store-games-options", options(Some(Mark::Add), "")),
-        ("store-games-options-installed", options(Some(Mark::Installed), "")),
-        ("store-games-options-full", options(Some(Mark::Full), "")),
-        ("store-games-options-listed", options(Some(Mark::Remove), QUERY)),
+        ("store-games-options", game_options(&GAMES[2], Mark::Add, "")),
+        ("store-games-options-installed", game_options(&GAMES[0], Mark::Installed, "")),
+        ("store-games-options-full", game_options(&GAMES[6], Mark::Full, "")),
+        ("store-games-options-listed", game_options(&GAMES[7], Mark::Remove, QUERY)),
         ("store-games-types", named(Label::ViewType, &TYPES, 0, 0)),
         ("store-games-genres", named(Label::ViewGenre, &GENRES, 2, 4)),
         ("store-games-later-view", later_view(Label::ChipAll, Label::ChipAll)),
         ("store-games-later-view-narrowed", later_view(Label::TitleTypeVirtualConsole, Label::GenreRolePlaying)),
-        ("store-games-later-options", options(Some(Mark::Remove), "")),
+        ("store-games-later-options", game_options(&GAMES[1], Mark::Remove, "")),
         ("store-details-panel", details().1),
         ("store-details-action", details_action()),
     ]

@@ -103,7 +103,7 @@ fn the_tab_keeps_its_section_and_page_through_other_tabs() {
     bench.press(Key::X);
     bench.press(Key::R);
     bench.press(Key::L);
-    assert_eq!(menu(&mut bench).title, "Store");
+    assert_eq!(menu(&mut bench).title, "Amber Hollow");
     bench.press(Key::B);
     assert_eq!(list(&mut bench).section, StoreSection::Games);
 }

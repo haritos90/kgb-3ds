@@ -258,7 +258,7 @@ impl State {
             Choice::Section | Choice::Sort(_) | Choice::Direction | Choice::OnePerGame => Label::ViewSection,
         };
         let rows = self.place.list(total, MENU_WINDOW, row);
-        menu(title, Label::HeadView, rows, self.place.shift(total, MENU_WINDOW))
+        menu(language::string(title), Label::HeadView, rows, self.place.shift(total, MENU_WINDOW))
     }
 }
 

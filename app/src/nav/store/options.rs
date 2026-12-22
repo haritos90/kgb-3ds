@@ -8,7 +8,7 @@ use server::store::note::Origin;
 use server::store::words::named;
 use ui::Label;
 use ui::model::{Bottom, Command, Key, List, Menu, MenuRow, Opens, Pager, Place, StoreSection, Tone};
-use ui::screens::MENU_WINDOW;
+use ui::screens::{MENU_WINDOW, STORE_LIST_ROWS};
 
 use super::homebrew::{Running, wanted};
 use super::orders::Wanted;
@@ -35,16 +35,14 @@ pub enum Act {
     CheckNow,
 }
 
-/// Options while it is open.
+/// The rows Options opened with; whether each may act now.
 #[derive(Default)]
 pub struct Options {
-    /// The rows it opened with; whether each may act now.
     acts: Vec<(Act, bool)>,
-    /// What it opened on, wherever the list moves that.
-    target: Option<Target>,
 }
 
-enum Target {
+/// What Options or Details opened on.
+pub enum Target {
     App(String),
     Game(u64),
 }
@@ -66,9 +64,9 @@ pub(super) fn menu_row(name: String, value: String, tone: Tone, opens: Opens, is
 }
 
 /// A menu headed `title`; its note names where it opened.
-pub(super) fn menu(title: Label, note: Label, rows: List<MenuRow>, shift: i32) -> Bottom {
+pub(super) fn menu(title: String, note: Label, rows: List<MenuRow>, shift: i32) -> Bottom {
     Bottom::Menu(Menu {
-        title: language::string(title),
+        title,
         note: language::string(note),
         has_back: true,
         rows,
@@ -80,28 +78,53 @@ pub(super) fn menu(title: Label, note: Label, rows: List<MenuRow>, shift: i32) -
 }
 
 impl State {
-    /// The row under the cursor, as Options remembers it.
-    fn target(&self) -> Option<Target> {
+    /// Opens `page` on the row under the cursor.
+    pub(super) fn open_on_row(&mut self, page: Page) {
         let at = self.chosen().cursor.cursor();
-        match self.section {
+        self.opened = match self.section {
             StoreSection::Homebrew => self.homebrew.app(at).map(|app| Target::App(app.release.name.clone())),
             StoreSection::Games => self.games.line(at).map(|line| Target::Game(line.row.id())),
-        }
+        };
+        self.page = page;
     }
 
-    /// Options' own app, else the one under the cursor.
+    /// Keeps the cursor on the page's row; closes without it.
+    pub(super) fn follow_opened(&mut self) {
+        if !matches!(self.page, Page::Options | Page::Details) {
+            return;
+        }
+        let place = match &self.opened {
+            None => return,
+            Some(Target::App(name)) => self.homebrew.place(name),
+            Some(Target::Game(id)) => self.games.place(*id),
+        };
+        let total = self.total();
+        match place {
+            Some(at) => self.chosen_mut().cursor.follow(at, total, STORE_LIST_ROWS),
+            None => self.page = Page::Panel,
+        }
+        self.select();
+    }
+
+    /// The app that Options or Details opened on.
     fn acted(&self) -> Option<Listed<'_>> {
-        match (&self.page, &self.options.target) {
-            (Page::Options, Some(Target::App(name))) => self.homebrew.find(name),
-            (Page::Options, _) => None,
-            _ => self.homebrew.app(self.homebrew.chosen.cursor.cursor()),
-        }
+        let Some(Target::App(name)) = &self.opened else { return None };
+        self.homebrew.find(name)
     }
 
-    /// The game Options opened on, while it is listed.
+    /// The game they opened on, while it is listed.
     fn acted_game(&self) -> Option<&Line> {
-        let Some(Target::Game(id)) = self.options.target else { return None };
+        let Some(Target::Game(id)) = self.opened else { return None };
         self.games.line(self.games.place(id)?)
+    }
+
+    /// The name of what Options opened on, else the tab's.
+    fn options_head(&self) -> String {
+        match (self.acted(), self.acted_game()) {
+            (Some(app), _) => app.release.name.clone(),
+            (None, Some(line)) => line.row.name().to_string(),
+            (None, None) => language::string(Label::HeadStore),
+        }
     }
 
     fn later(&self) -> Option<Later> {
@@ -116,8 +139,8 @@ impl State {
 
     /// Opens Options on the row under the cursor.
     pub(super) fn open_options(&mut self, app: &App) {
-        self.options.target = self.target();
-        (self.page, self.place) = (Page::Options, Place::default());
+        self.open_on_row(Page::Options);
+        self.place = Place::default();
         self.options.acts = self.offers(app).into_iter().map(|act| (act, self.can(app, act))).collect();
     }
 
@@ -131,7 +154,7 @@ impl State {
     /// What Options offers on its row.
     fn offers(&self, app: &App) -> Vec<Act> {
         let own = match self.section {
-            StoreSection::Games => vec![(Act::Later, self.options.target.is_some())],
+            StoreSection::Games => vec![(Act::Later, self.opened.is_some())],
             StoreSection::Homebrew => {
                 let wanted = self.selected(app).filter(|wanted| !wanted.is_running);
                 let is_placed = wanted.as_ref().is_some_and(|wanted| self.work.is_placed(&wanted.app));
@@ -284,19 +307,14 @@ impl State {
     }
 
     fn later_row(&self) -> MenuRow {
-        let row = |name: Label, why: Option<Label>| {
-            let tone = if why.is_some() { Tone::Muted } else { Tone::Plain };
-            let opens = if why.is_some() { Opens::Nothing } else { Opens::Page };
-            menu_row(language::string(name), why.map_or_default(language::string), tone, opens, why.is_none())
+        let (name, why) = match self.later() {
+            Some(Later::Remove) => (Label::StoreRemoveLater, None),
+            Some(Later::Installed) => (Label::StoreAddLater, Some(Label::StoreStandingInstalled)),
+            Some(Later::Full) => (Label::StoreAddLater, Some(Label::ValueFull)),
+            Some(Later::Add) | None => (Label::StoreAddLater, None),
         };
-        match self.later() {
-            Some(Later::Remove) => row(Label::StoreRemoveLater, None),
-            Some(Later::Installed) => row(Label::StoreAddLater, Some(Label::StoreStandingInstalled)),
-            Some(Later::Full) => row(Label::StoreAddLater, Some(Label::ValueFull)),
-            Some(Later::Add) => row(Label::StoreAddLater, None),
-            // The list no longer has it.
-            None => row(Label::StoreAddLater, Some(Label::ValueNotOffered)),
-        }
+        let (tone, opens) = if why.is_some() { (Tone::Muted, Opens::Nothing) } else { (Tone::Plain, Opens::Page) };
+        menu_row(language::string(name), why.map_or_default(language::string), tone, opens, why.is_none())
     }
 
     pub(super) fn options_bottom(&self, app: &App) -> Bottom {
@@ -328,6 +346,6 @@ impl State {
             }
         };
         let rows = self.place.list(acts.len(), MENU_WINDOW, row);
-        menu(Label::HeadStore, Label::HeadOptions, rows, self.place.shift(acts.len(), MENU_WINDOW))
+        menu(self.options_head(), Label::HeadOptions, rows, self.place.shift(acts.len(), MENU_WINDOW))
     }
 }

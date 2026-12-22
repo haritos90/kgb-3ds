@@ -219,7 +219,7 @@ fn installed_games_and_a_full_list_take_no_mark() {
     select(&mut bench, "Dusk Ferry");
     assert_eq!(first_option(&mut bench), owned(("Add to Play later", "Installed", false)));
     option(&mut bench, "Add to Play later");
-    assert_eq!(menu(&mut bench).title, "Store", "a greyed row keeps the page");
+    assert_eq!(menu(&mut bench).title, "Dusk Ferry", "a greyed row keeps the page");
     bench.press(Key::B);
     let none = TitleIds::default();
     for at in 0..ENTRIES_MAX as u64 {

@@ -39,11 +39,10 @@ use ui::screens::{self, STORE_LIST_ROWS};
 use self::details::Details;
 use self::games::Games;
 use self::homebrew::Homebrew;
-use self::options::Options;
+use self::options::{Options, Target};
 use self::pages::Choice;
 pub use self::sheet::Sheet;
 use self::work::Work;
-use super::fact_page::{self, Head};
 use super::{Control, Effect, Frame, Keys, RowCursor, TextInput, cycle, titles};
 use crate::app::App;
 use crate::period::{SLIDE, SLIDE_STEP};
@@ -87,6 +86,8 @@ pub struct State {
     place: Place,
     options: Options,
     details: Details,
+    /// The row that Options or Details belongs to.
+    opened: Option<Target>,
     work: Work,
     /// The filter pills above and the chips below, sliding.
     pills: Glide,
@@ -138,6 +139,7 @@ impl State {
             place: Place::default(),
             options: Options::default(),
             details: Details::default(),
+            opened: None,
             work: Work::default(),
             pills: Glide::new(SLIDE, SLIDE_STEP),
             chips: Glide::new(SLIDE, SLIDE_STEP),
@@ -184,13 +186,9 @@ impl State {
         self.work.follow(frame.app);
         self.follow(frame.app, titles.apps());
         self.slide_filters(frame.now);
+        self.follow_opened();
         self.follow_options(frame.app);
-        if self.page == Page::Details {
-            match self.groups(frame) {
-                Some(groups) => self.details.fit(groups),
-                None => self.page = Page::Panel,
-            }
-        }
+        self.fit_details(frame);
     }
 
     fn chosen(&self) -> &Chosen {
@@ -273,14 +271,6 @@ impl State {
         }
     }
 
-    /// The facts of the row under the cursor.
-    fn groups(&self, frame: &Frame) -> Option<Vec<ui::model::FactGroup>> {
-        Some(match self.item(frame)? {
-            StoreItem::App(app) => card::groups(&app),
-            StoreItem::Game(game) => game_card::groups(self.games.line(self.chosen().cursor.cursor())?, &game),
-        })
-    }
-
     /// Slides the filters toward the one in use.
     fn slide_filters(&mut self, now: Instant) {
         let (locale, chosen) = (language::locale(), (self.section, filter(self.chosen().filter)));
@@ -338,7 +328,7 @@ impl State {
             self.open_options(app);
         } else if keys.is_pressed(DETAILS.key) && self.has_item() {
             self.details.open();
-            self.page = Page::Details;
+            self.open_on_row(Page::Details);
         }
         Effect::None
     }
@@ -461,15 +451,7 @@ impl State {
             Page::Options => self.options_bottom(frame.app),
             Page::View { at } => self.view_bottom(at),
             Page::Values { of, .. } => self.values_bottom(of),
-            Page::Details => {
-                let (name, detail) = match self.item(frame) {
-                    Some(StoreItem::App(app)) => (app.name, app.author),
-                    Some(StoreItem::Game(game)) => (game.name, game.publisher),
-                    None => Default::default(),
-                };
-                let (offset, total) = self.details.place();
-                self.with_run(frame.app, fact_page::bottom(Head { name, detail, icon: None }, offset, total))
-            }
+            Page::Details => self.details_bottom(frame),
         }
     }
 

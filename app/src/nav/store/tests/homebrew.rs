@@ -139,10 +139,11 @@ fn a_search_finds_names_and_authors_and_b_clears_it() {
     assert_eq!((list_search(&mut bench).as_str(), names(&mut bench).len()), ("", 7));
     // A closed keyboard keeps the search; Clear search ends it.
     search(&mut bench, "gem");
+    assert_eq!(names(&mut bench), named(&[absent("Gem Quest")]));
     option(&mut bench, "Search");
     bench.nav.typed(&bench.app, None);
     assert_eq!(list_search(&mut bench), "gem");
-    assert_eq!(menu(&mut bench).title, "Store", "back on Options");
+    assert_eq!(menu(&mut bench).title, "Gem Quest", "back on Options");
     bench.press(Key::B);
     option(&mut bench, "Clear search");
     assert_eq!((list_search(&mut bench).as_str(), names(&mut bench).len()), ("", 7));
@@ -302,25 +303,4 @@ fn titles_still_mark_the_tables_apps() {
     assert_eq!(titles.counts[homebrew], 2, "both apps are homebrew");
     bench.tap(Touch::Tab(Tab::Store));
     assert_eq!(list(&mut bench).counts, [7, 3, 1, 1], "the Store reads what Titles read");
-}
-
-#[test]
-fn options_act_on_the_app_they_opened_on() {
-    let mut bench = stocked("store-options-app");
-    relist(&bench, &[app(ANVIL, "2.3.0"), app(EMBER, "4.0.0")]);
-    bench.nav.titles.reload();
-    settle(&mut bench);
-    show(&mut bench, StoreFilter::Updates);
-    assert_eq!(names(&mut bench).len(), 2);
-    bench.press(Key::X);
-    assert_eq!(at_cursor(&mut bench), "Update");
-    // Anvil is updated: the list moves on to Ember.
-    relist(&bench, &[app(ANVIL, "2.4.1"), app(EMBER, "4.0.0")]);
-    bench.nav.titles.reload();
-    settle(&mut bench);
-    assert_eq!(names(&mut bench).len(), 1);
-    assert_eq!(at_cursor(&mut bench), "Install again");
-    bench.press(Key::A);
-    let sheet = bench.screens().1.prompt.expect("a sheet");
-    assert_eq!((sheet.title.as_str(), sheet.name.as_str()), ("Install again?", "Anvil Backup 2.4.1"));
 }

@@ -99,7 +99,7 @@ impl Homebrew {
         self.built = Some((apps, view));
         let total = self.narrowed.shown.len();
         let wanted = self.selected.take();
-        if let Some(at) = wanted.and_then(|name| (0..total).find(|at| self.name(*at) == Some(&name))) {
+        if let Some(at) = wanted.and_then(|name| self.place(&name)) {
             if is_same_view {
                 self.chosen.cursor.follow(at, total, STORE_LIST_ROWS);
             } else {
@@ -111,6 +111,11 @@ impl Homebrew {
 
     fn name(&self, at: usize) -> Option<&String> {
         self.app(at).map(|app| &app.release.name)
+    }
+
+    /// Where the list holds the app called `name`.
+    pub fn place(&self, name: &str) -> Option<usize> {
+        (0..self.narrowed.shown.len()).find(|at| self.name(*at).is_some_and(|known| known == name))
     }
 
     /// Keeps the cursor in the list and notes its app.
