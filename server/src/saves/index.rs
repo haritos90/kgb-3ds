@@ -147,7 +147,7 @@ impl Index {
 
     fn read_text(fs: &dyn Fs) -> Option<String> {
         let path = paths::join(dirs::SAVES, INDEX_FILE);
-        let bytes = card::read_capped(fs, &path, INDEX_BYTES_MAX).ok()?;
+        let bytes = card::read_kept(fs, &path, INDEX_BYTES_MAX).ok()?;
         Some(String::from_utf8_lossy(&bytes).into_owned())
     }
 

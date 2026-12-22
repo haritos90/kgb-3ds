@@ -1,9 +1,10 @@
 //! The index is a cache the folders can rebuild.
 
-use super::bench::{Bench, bench};
+use super::bench::{Bench, bench, first_save};
 use super::faulty::Op;
-use crate::card::dirs;
-use crate::saves::{Hash, Index, Options, Origin, Row};
+use crate::card::{self, dirs};
+use crate::platform::Fs;
+use crate::saves::{Hash, Index, Options, Origin, Row, backups};
 use crate::storage::saves::tests::GAME;
 
 const KEY: &str = "3ds/0004000000126300";
@@ -165,4 +166,24 @@ fn rows_of_other_folders_are_not_invented() {
     std::fs::create_dir_all(bench.on_disk(&format!("{}/3ds/not an id/20200101-000000", dirs::SAVES))).unwrap();
     std::fs::create_dir_all(bench.on_disk(&format!("{}/3ds/{GAME:016X} Empty/20200101-000000", dirs::SAVES))).unwrap();
     assert_eq!(Index::load(&bench.sd).rows().len(), 1);
+}
+
+#[test]
+fn an_index_and_notes_a_stopped_save_set_aside_are_found() {
+    let bench = bench("index-stopped");
+    let made = bench.back_up_as(&auto("a")).unwrap().into_backup();
+    let mut index = Index::default();
+    index.set_chosen(&bench.game, true);
+    index.store(&bench.sd).unwrap();
+    let stop_save = |path: String| bench.sd.rename(&path, &card::aside_path(&path)).unwrap();
+    stop_save(format!("{}/index.tsv", dirs::SAVES));
+    assert!(Index::load(&bench.sd).is_chosen(&bench.game));
+    stop_save(format!("{}/backup.ini", made.path));
+    assert_eq!(backups(&bench.sd, &bench.game), std::slice::from_ref(&made));
+
+    // A version without notes is restored unchecked.
+    stop_save(format!("{}/backup.ini", made.path));
+    bench.play();
+    bench.restore(&made).unwrap();
+    assert_eq!(bench.save(), first_save());
 }

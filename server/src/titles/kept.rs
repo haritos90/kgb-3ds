@@ -278,7 +278,7 @@ impl Kept {
     /// Reads the file, the first time only.
     pub fn restore(&self, fs: &dyn Fs, language: u8) {
         self.restored.call_once(|| {
-            let Ok(bytes) = card::read_capped(fs, TITLES_FILE, FILE_BYTES_MAX) else { return };
+            let Ok(bytes) = card::read_kept(fs, TITLES_FILE, FILE_BYTES_MAX) else { return };
             if let Some(rows) = unpack(language, &bytes) {
                 let mut held = self.held.locked();
                 held.saved = sum_of(&bytes);

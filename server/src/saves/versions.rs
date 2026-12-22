@@ -26,7 +26,7 @@ impl Found {
 }
 
 pub(super) fn read_info(fs: &dyn Fs, version: &str) -> Option<Box<Info>> {
-    let bytes = card::read_capped(fs, &info_path(version), INFO_BYTES_MAX).ok()?;
+    let bytes = card::read_kept(fs, &info_path(version), INFO_BYTES_MAX).ok()?;
     Info::parse(&String::from_utf8_lossy(&bytes)).map(Box::new)
 }
 

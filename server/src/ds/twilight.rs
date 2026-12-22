@@ -8,7 +8,7 @@ mod tests;
 use std::io;
 
 use crate::bytes::u32_le;
-use crate::card::{self, read_capped, read_exact_at, write_whole};
+use crate::card::{self, read_exact_at, read_kept, write_whole};
 use crate::failure::Failure;
 use crate::homebrew::known::{TWILIGHT_SETTINGS, TWILIGHT_TITLE};
 use crate::platform::{Fs, Media, Power, Title};
@@ -166,7 +166,7 @@ fn head(fs: &dyn Fs, path: &str) -> Result<Vec<u8>, Failure> {
 
 /// A settings file's text; empty before a first start.
 fn settings(fs: &dyn Fs, path: &str) -> Result<String, Failure> {
-    match read_capped(fs, path, SETTINGS_MAX_BYTES) {
+    match read_kept(fs, path, SETTINGS_MAX_BYTES) {
         Ok(bytes) => String::from_utf8(bytes).map_err(|_| Failure::InvalidData),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(String::new()),
         Err(error) => Err(Failure::of_io(&error)),
@@ -200,7 +200,7 @@ enum Unrestored {
 
 /// Writes `old` back if the key still reads on.
 fn restore(fs: &dyn Fs, file: &str, old: &str) -> Result<bool, Unrestored> {
-    let text = read_capped(fs, file, SETTINGS_MAX_BYTES).map_err(Unrestored::Dropped)?;
+    let text = read_kept(fs, file, SETTINGS_MAX_BYTES).map_err(Unrestored::Dropped)?;
     let text = String::from_utf8(text).map_err(|_| Unrestored::Dropped(Failure::InvalidData.invalid()))?;
     if ini::value(&text, SECTION, AUTORUN) != Some(ON) {
         return Ok(false);
@@ -213,7 +213,7 @@ fn restore(fs: &dyn Fs, file: &str, old: &str) -> Result<bool, Unrestored> {
 
 /// Puts back the autorun value a launch replaced.
 pub fn put_back(fs: &dyn Fs) -> Option<Note> {
-    let marker = match read_capped(fs, AUTORUN_FILE, MARKER_MAX_BYTES) {
+    let marker = match read_kept(fs, AUTORUN_FILE, MARKER_MAX_BYTES) {
         Ok(marker) => String::from_utf8(marker).unwrap_or_default(),
         Err(error) if error.kind() == io::ErrorKind::NotFound => return None,
         Err(error) => return Some(Note::autorun_not_restored(&error)),
@@ -226,6 +226,6 @@ pub fn put_back(fs: &dyn Fs) -> Option<Note> {
         },
         _ => Some(Note::autorun_not_restored(Failure::InvalidData)),
     };
-    let removed = fs.remove_file(AUTORUN_FILE).err().map(|error| Note::autorun_not_restored(&error));
+    let removed = card::remove_kept(fs, AUTORUN_FILE).err().map(|error| Note::autorun_not_restored(&error));
     note.or(removed)
 }

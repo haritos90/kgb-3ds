@@ -74,7 +74,7 @@ fn cut_short(transfer: &Transfer) -> Finished {
 impl State {
     /// Puts the file's rows first; `is_release_waiting` keeps Ready rows.
     pub fn restore_finished(&self, fs: &dyn Fs, is_release_waiting: bool) {
-        let bytes = match card::read_capped(fs, DONE_FILE, FILE_BYTES_MAX) {
+        let bytes = match card::read_kept(fs, DONE_FILE, FILE_BYTES_MAX) {
             Ok(bytes) => bytes,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return,
             Err(error) => return self.start_empty(Note::done_list_not_read(Fault::of_io(&error))),

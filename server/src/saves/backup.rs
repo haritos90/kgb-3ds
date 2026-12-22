@@ -260,6 +260,6 @@ fn equal_newest<'a>(before: &'a [Found], options: &Options, content: &Hash) -> O
 fn note_fingerprint(sd: &dyn Fs, version: &str, fingerprint: Option<&Hash>) -> io::Result<()> {
     let Some(fingerprint) = fingerprint else { return Ok(()) };
     let path = info_path(version);
-    let text = String::from_utf8_lossy(&card::read_capped(sd, &path, INFO_BYTES_MAX)?).into_owned();
+    let text = String::from_utf8_lossy(&card::read_kept(sd, &path, INFO_BYTES_MAX)?).into_owned();
     card::write_whole(sd, &path, with_word(&text, "fingerprint", Some(fingerprint.as_str())).as_bytes())
 }

@@ -84,12 +84,12 @@ pub(super) fn remove(fs: &dyn Fs, files: &[&str]) -> io::Result<()> {
 
 /// Says once which codes the last launch removed.
 pub fn removed(fs: &dyn Fs) -> Vec<Note> {
-    let list = match read_capped(fs, REMOVED_FILE, LIST_MAX_BYTES) {
+    let list = match card::read_kept(fs, REMOVED_FILE, LIST_MAX_BYTES) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Vec::new(),
         read => read.unwrap_or_default(),
     };
     let said: Vec<Note> = String::from_utf8_lossy(&list).lines().map(Note::ds_codes_removed).collect();
-    let left = fs.remove_file(REMOVED_FILE).err().map(|error| Note::remove_failed(REMOVED_FILE, &error));
+    let left = card::remove_kept(fs, REMOVED_FILE).err().map(|error| Note::remove_failed(REMOVED_FILE, &error));
     said.into_iter().chain(left).collect()
 }
 

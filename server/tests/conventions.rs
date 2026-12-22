@@ -11,7 +11,7 @@ use std::fs;
 use std::path::Path;
 
 use pages::{PAGES, WEB, page, page_colours, page_words, parts};
-use source::{Source, THIRD_PARTY, root, sources, tracked};
+use source::{Source, THIRD_PARTY, calls, root, sources, tracked};
 
 const MAX_FILE_LINES: usize = 500;
 /// Code held to it: Rust, the pages and their parts, the tools.
@@ -38,6 +38,30 @@ const SHARED_WITH_THREADS: [(&str, &[&str]); 3] = [
 
 /// The main loop's last fields, in the order they must drop.
 const DROPPED_IN_ORDER: [&str; 3] = ["_console", "_sockets", "graphics"];
+
+/// Who reads a file past `card::read_kept`, and why it may.
+const READ_DIRECTLY: &[(&str, &str)] = &[
+    ("app/src/nav/files/looks.rs", "a person's pictures"),
+    ("app/src/whole.rs", "a note said once at start: an older one would be wrong"),
+    ("server/src/api/debug/probe.rs", "its own test file, made a moment before"),
+    ("server/src/config/file.rs", "falls back to the file being written"),
+    ("server/src/ds/twilight/codes.rs", "the DS launcher's codes, never written"),
+    ("server/src/dump.rs", "Luma3DS's dumps, never written"),
+    ("server/src/files/asides.rs", "falls back to both files beside it"),
+    ("server/src/firm/agb.rs", "Luma3DS's settings, saved as a person's file"),
+    ("server/src/firm/patching.rs", "Luma3DS's settings, saved as a person's file"),
+    ("server/src/install/link/part.rs", "falls back to the file set aside"),
+    ("server/src/music/cover.rs", "a person's pictures"),
+    ("server/src/music/firmware.rs", "made again from the console's own"),
+    ("server/src/music/playlists/loading.rs", "the head of a file too large to read"),
+    ("server/src/store/unistore/index.rs", "made again from the store's file"),
+    ("server/src/text/edit.rs", "a person's file, put back at start"),
+    ("server/src/titles/forwarder.rs", "inside a title"),
+    ("server/src/titles/started.rs", "falls back to both files beside it"),
+    ("server/src/undo/", "the index is made again from records that fall back"),
+];
+/// Kept files that a stopped save can still hide.
+const TO_READ_AS_KEPT: &[&str] = &["server/src/games/", "server/src/homebrew", "server/src/install/link.rs"];
 
 /// Ways an address would carry a PIN.
 const PIN_IN_ADDRESS: [&str; 4] = ["?pin=", "&pin=", "?nand_pin=", "&nand_pin="];
@@ -311,6 +335,31 @@ fn no_address_the_app_builds_or_the_pages_send_carries_a_pin() {
     let in_page = |name: &&str| carries(&page(name)).map(|spelled| format!("{name}: {spelled}"));
     let faults: Vec<String> = PAGES.iter().filter_map(in_page).collect();
     assert!(faults.is_empty(), "a PIN in an address: {faults:#?}");
+}
+
+/// How `text` reads a file without one set aside.
+fn direct_read(text: &str) -> Option<String> {
+    let by_name = |argument: &str| argument.ends_with("_FILE").then(|| format!("open({argument})"));
+    let whole = ["read_capped(", ".read_all("].into_iter().find(|call| text.contains(call)).map(String::from);
+    whole.or_else(|| calls(text, ".open(").find_map(by_name))
+}
+
+#[test]
+fn kept_files_are_read_with_the_one_a_stopped_save_set_aside() {
+    assert_eq!(direct_read("card::read_kept(fs, DONE_FILE, MOST)"), None);
+    assert_eq!(direct_read("fs.open(path)?; fs.open(DONE_FILE)?").as_deref(), Some("open(DONE_FILE)"));
+    let direct: Vec<(String, String)> = sources()
+        .iter()
+        .filter(|source| !source.is_test() && source.path != "server/src/card.rs")
+        .filter(|source| !source.shipped().contains("card::put_back("))
+        .filter_map(|source| Some((source.path.clone(), direct_read(source.shipped())?)))
+        .collect();
+    let excused = || READ_DIRECTLY.iter().map(|(path, _)| *path);
+    let is_known = |path: &str| excused().chain(TO_READ_AS_KEPT.iter().copied()).any(|known| path.starts_with(known));
+    let strays: Vec<&(String, String)> = direct.iter().filter(|(path, _)| !is_known(path)).collect();
+    assert!(strays.is_empty(), "read through card::read_kept, or listed with a reason: {strays:#?}");
+    let idle: Vec<&str> = excused().filter(|known| !direct.iter().any(|(path, _)| path.starts_with(known))).collect();
+    assert!(idle.is_empty(), "listed, but read nothing directly: {idle:?}");
 }
 
 /// What the pages and their tests may hold: 192.168.1.x and bare schemes.

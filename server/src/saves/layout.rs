@@ -108,6 +108,6 @@ pub(super) fn save_path(version: &str) -> String {
 
 /// Where a version keeps the save's files.
 pub(super) fn data_root(fs: &dyn Fs, version: &str) -> io::Result<String> {
-    let is_new = card::metadata(fs, &info_path(version))?.is_some();
+    let is_new = card::put_back(fs, &info_path(version))?.is_some();
     Ok(if is_new { save_path(version) } else { version.to_string() })
 }

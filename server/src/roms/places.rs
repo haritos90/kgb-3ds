@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use super::ini::{self, Line};
-use crate::card::read_capped;
+use crate::card::read_kept;
 use crate::homebrew::games::{GameFolder, Holds, Reading, SavesRule};
 use crate::homebrew::known;
 use crate::paths;
@@ -75,7 +75,7 @@ impl Files<'_> {
     fn text(&mut self, path: &'static str) -> Option<&str> {
         let fs = self.fs;
         let read =
-            || read_capped(fs, path, SETTINGS_MAX_BYTES).ok().map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
+            || read_kept(fs, path, SETTINGS_MAX_BYTES).ok().map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
         self.read.entry(path).or_insert_with(read).as_deref()
     }
 

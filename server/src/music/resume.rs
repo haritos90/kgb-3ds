@@ -263,7 +263,7 @@ pub fn decode(bytes: &[u8]) -> Option<Resume> {
 
 /// Reads saved playback resume; none when missing or bad.
 pub fn load(fs: &dyn Fs) -> Option<Resume> {
-    let bytes = card::read_capped(fs, MUSIC_RESUME_FILE, FILE_BYTES_MAX as u64).ok()?;
+    let bytes = card::read_kept(fs, MUSIC_RESUME_FILE, FILE_BYTES_MAX as u64).ok()?;
     decode(&bytes)
 }
 
@@ -276,7 +276,7 @@ pub fn save(fs: &dyn Fs, resume: &Resume) -> io::Result<()> {
 
 /// Deletes the saved resume file if present.
 pub fn clear(fs: &dyn Fs) -> io::Result<()> {
-    match fs.remove_file(MUSIC_RESUME_FILE) {
+    match card::remove_kept(fs, MUSIC_RESUME_FILE) {
         Ok(()) => Ok(()),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
         Err(error) => Err(error),

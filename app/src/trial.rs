@@ -12,10 +12,11 @@ use server::storage::NET_FILE;
 
 use crate::app::App;
 use crate::nav::Lane;
-use crate::whole;
 
 /// Unanswered runs after which sized sockets are given up.
 const MISSES_ALLOWED: u32 = 2;
+/// More is no verdict.
+const VERDICT_BYTES_MAX: u64 = 16;
 
 /// The pacing for plain 8 KiB sockets.
 fn plain_io() -> Io {
@@ -60,8 +61,8 @@ pub struct Proof {
 impl Proof {
     /// Sets the pacing; a bad verdict means plain sockets.
     pub fn begin(app: &App) -> Proof {
-        let verdict = whole::note(app.sd.as_ref(), NET_FILE).unwrap_or_default();
-        let verdict = verdict.trim();
+        let verdict = card::read_kept(app.sd.as_ref(), NET_FILE, VERDICT_BYTES_MAX).unwrap_or_default();
+        let verdict = String::from_utf8_lossy(&verdict).trim().to_string();
         let misses = verdict.parse().unwrap_or(0);
         let is_bad = verdict == "bad" || misses >= MISSES_ALLOWED;
         let settings = app.state.settings();
@@ -186,7 +187,7 @@ mod tests {
     use server::time::Formats;
 
     use super::*;
-    use crate::tests::{Bench, Fake, SlowFs, answered, card};
+    use crate::tests::{Bench, Fake, SlowFs, answered, card as fresh};
     use crate::whole::FsExt;
 
     fn wait_until(done: impl Fn() -> bool, what: &str) {
@@ -198,7 +199,7 @@ mod tests {
     }
 
     fn setup(name: &str) -> (Arc<SlowFs>, Bench, Proof) {
-        let raw = card(name);
+        let raw = fresh(name);
         raw.mkdirs(dirs::APP).unwrap();
         answered().save(raw.as_ref(), Formats::default()).unwrap();
         let slow = SlowFs::new(raw);
@@ -210,13 +211,21 @@ mod tests {
 
     #[test]
     fn a_verdict_of_a_wrong_size_counts_as_none() {
-        let sd = card("trial-verdict-size");
+        let sd = fresh("trial-verdict-size");
         sd.mkdirs(dirs::APP).unwrap();
         for (length, sockets) in [(3, Sockets::Plain), (0x8000, Sockets::Sized)] {
             sd.write_all(NET_FILE, format!("{:length$}", "bad").as_bytes()).unwrap();
             let proof = Proof::begin(&Bench::on(sd.clone()).app);
             assert_eq!(proof.sockets, sockets, "{length} bytes");
         }
+    }
+
+    #[test]
+    fn a_verdict_a_stopped_write_set_aside_is_found() {
+        let (slow, bench, _) = setup("trial-stopped-write");
+        card::write_whole(slow.as_ref(), NET_FILE, b"bad").unwrap();
+        bench.app.sd.rename(NET_FILE, &card::aside_path(NET_FILE)).unwrap();
+        assert_eq!(Proof::begin(&bench.app).sockets, Sockets::Plain);
     }
 
     #[test]

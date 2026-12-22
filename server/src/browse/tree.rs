@@ -213,7 +213,7 @@ impl DirStatsCache {
         if self.is_loaded.load(Ordering::Acquire) {
             return;
         }
-        let loaded = match card::read_capped(fs, DIRS_FILE, FILE_BYTES_MAX) {
+        let loaded = match card::read_kept(fs, DIRS_FILE, FILE_BYTES_MAX) {
             Ok(bytes) => decode(&bytes, self.limit).map_or(Loaded::Rebuild, Loaded::Rows),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Loaded::Missing,
             Err(error) if matches!(error.kind(), io::ErrorKind::FileTooLarge | io::ErrorKind::InvalidData) => {

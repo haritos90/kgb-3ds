@@ -92,7 +92,7 @@ fn set_kept(sd: &dyn Fs, backup: &Backup, is_kept: bool) -> io::Result<Backup> {
     let mut info =
         read_info(sd, &backup.path).ok_or_else(|| Failure::InvalidRequest.io(io::ErrorKind::InvalidInput))?;
     let path = info_path(&backup.path);
-    let bytes = card::read_capped(sd, &path, INFO_BYTES_MAX)?;
+    let bytes = card::read_kept(sd, &path, INFO_BYTES_MAX)?;
     let text = with_word(&String::from_utf8_lossy(&bytes), "keep", is_kept.then_some(FOREVER));
     card::write_whole(sd, &path, text.as_bytes())?;
     info.is_kept = is_kept;
