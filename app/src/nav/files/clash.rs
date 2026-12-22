@@ -31,7 +31,7 @@ pub struct Clash {
 }
 
 /// The copy or move of `sources` into `target`.
-fn change(sources: Vec<String>, target: String, is_moving: bool, on_clash: OnClash) -> Change {
+pub(super) fn pasting(sources: Vec<String>, target: String, is_moving: bool, on_clash: OnClash) -> Change {
     if is_moving { Change::Move { sources, target, on_clash } } else { Change::Copy { sources, target, on_clash } }
 }
 
@@ -83,12 +83,12 @@ impl Clash {
     /// The paste as Y answers it.
     pub fn confirmed(self) -> Change {
         let on_clash = if self.renames() { OnClash::Rename } else { OnClash::Replace };
-        change(self.sources, self.target, self.is_moving, on_clash)
+        pasting(self.sources, self.target, self.is_moving, on_clash)
     }
 
     /// The paste as X answers it: what is there stays.
     pub fn skipped(self) -> Change {
-        change(self.sources, self.target, self.is_moving, OnClash::Skip)
+        pasting(self.sources, self.target, self.is_moving, OnClash::Skip)
     }
 
     /// B cancels, X skips, Y replaces or keeps both.
@@ -144,7 +144,7 @@ impl State {
         let (sources, target, moving) = (clip.paths.clone(), self.dir.clone(), clip.is_moving);
         let names = taken(self.listed(), &sources, &target, moving);
         if names.is_empty() {
-            return self.start(app, change(sources, target, moving, OnClash::Fail));
+            return self.start(app, pasting(sources, target, moving, OnClash::Fail));
         }
         let into = |name: &String| paths::join(&target, name);
         let is_lost = undo::limit_now(&app.state) == 0 || !names.iter().all(|name| undo::covers(&into(name)));

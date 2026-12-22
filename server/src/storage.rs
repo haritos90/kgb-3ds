@@ -241,6 +241,25 @@ impl Change {
             Change::Install { paths, .. } => paths.iter().any(|path| is_undo(path)),
         }
     }
+
+    /// Whether it takes the settings file somewhere else.
+    pub fn takes_settings(&self) -> bool {
+        match self {
+            Change::Copy { sources, .. } | Change::Move { sources, .. } => holds_any_settings(sources),
+            Change::Rename { from, .. } => holds_settings(from),
+            Change::Delete { .. }
+            | Change::NewFolder { .. }
+            | Change::NewFile { .. }
+            | Change::Extract { .. }
+            | Change::Install { .. }
+            | Change::SaveEdit { .. } => false,
+        }
+    }
+}
+
+/// Whether one of `sources` is or holds the settings file.
+pub fn holds_any_settings(sources: &[String]) -> bool {
+    sources.iter().any(|source| holds_settings(source))
 }
 
 /// Whether placing `sources` into `target` reaches the undo space.

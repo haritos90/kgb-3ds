@@ -6,12 +6,14 @@ use server::files::Weight;
 use server::paths;
 use server::platform::Entry;
 use server::retroarch::system::{self, System};
-use server::storage::Storage;
+use server::storage::{Change, OnClash, Storage};
 use server::titles::forwarder;
 use server::undo;
 use ui::Label;
 use ui::model::{Bottom, Cell, Grid, Key};
 
+use super::change::refuses_settings;
+use super::clash::pasting;
 use super::looks::{Found, Item};
 use super::manager::{Clipboard, Typing};
 use super::{Ask, Effect, Frame, Keys, Origin, Page, State, kinds};
@@ -319,14 +321,20 @@ impl State {
         self.page = Page::List;
         match action {
             Action::Copy | Action::Move => {
-                let is_folder = targets.iter().map(|entry| entry.is_folder).collect();
-                self.manager.clipboard = Some(Clipboard { paths, is_folder, is_moving: action == Action::Move });
-                self.manager.marked.clear();
+                let is_moving = action == Action::Move;
+                // Refused now, no clipboard is left to paste.
+                if !refuses_settings(frame.app, &pasting(paths.clone(), self.dir.clone(), is_moving, OnClash::Fail)) {
+                    let is_folder = targets.iter().map(|entry| entry.is_folder).collect();
+                    self.manager.clipboard = Some(Clipboard { paths, is_folder, is_moving });
+                    self.manager.marked.clear();
+                }
             }
             // Kept until the paste runs, should a prompt be cancelled.
             Action::Paste => return self.paste_here(frame.app).map_or(Effect::None, Effect::Ask),
             Action::Rename => {
-                if let ([entry], [path]) = (targets.as_slice(), paths.as_slice()) {
+                if let ([entry], [path]) = (targets.as_slice(), paths.as_slice())
+                    && !refuses_settings(frame.app, &Change::Rename { from: path.clone(), to: path.clone() })
+                {
                     return self.type_for(
                         Typing::Rename(path.clone()),
                         language::text(Label::KeyboardName),

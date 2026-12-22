@@ -255,3 +255,22 @@ fn deletes_record_authoritative_folder_flags_for_dot_named_dirs_and_files() {
     let Some(state::Finished::Job(erased)) = state.finished().pop() else { panic!("finished erase") };
     assert_eq!(erased.deleted, [("/Vol. 1".into(), true)]);
 }
+
+#[test]
+fn no_job_takes_the_settings_file_or_its_folder_anywhere_but_a_delete_may() {
+    let (root, fs, state) = card("settings");
+    let settings = crate::storage::SETTINGS_FILE;
+    card::ensure_dirs(&fs, paths::parent(settings)).unwrap();
+    card::write_whole(&fs, settings, b"app_password=kmtprvxehwqabzcn\n").unwrap();
+    let refused = |job: Job, source: &str| {
+        run(&fs, &state, job, &["/solo.cia".into(), source.into()], "/dest", Reach::Anywhere);
+        matches!(state.finished().last(), Some(state::Finished::Job(ended))
+            if matches!(&ended.end, JobEnd::Failed(fault) if fault.failure == Failure::SettingsUnreadable))
+    };
+    for source in [settings, paths::parent(settings), "/3ds"] {
+        assert!(refused(Job::Copy, source) && refused(Job::Move, source), "{source}");
+    }
+    assert!(count(&fs, "/dest", 9).unwrap() == 0 && root.join("solo.cia").exists(), "nothing beside it either");
+    run(&fs, &state, Job::Delete, &[settings.into()], "", Reach::Anywhere);
+    assert!(fs.stat(settings).is_err());
+}

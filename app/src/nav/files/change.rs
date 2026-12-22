@@ -96,6 +96,21 @@ fn refused(change: &Change, fault: Fault) -> Note {
     }
 }
 
+/// Refuses `change` when it takes the settings file elsewhere.
+pub(super) fn refuses_settings(app: &App, change: &Change) -> bool {
+    if !change.takes_settings() {
+        return false;
+    }
+    let toast = match change {
+        Change::Copy { .. } => Toast::NotCopied,
+        Change::Rename { .. } => Toast::NotRenamed,
+        _ => Toast::NotChanged,
+    };
+    app.refusals.because(toast, Failure::SettingsUnreadable);
+    app.state.log(refused(change, Failure::SettingsUnreadable.into()));
+    true
+}
+
 impl State {
     /// Makes `change`, or hands back what it waits for first.
     pub fn start(&mut self, app: &App, change: Change) -> Option<Ask> {
@@ -146,6 +161,9 @@ impl State {
     }
 
     fn run(&mut self, app: &App, storages: &Storages, change: Change) {
+        if refuses_settings(app, &change) {
+            return;
+        }
         if change.touches_undo() {
             app.refusals.because(Toast::NotChanged, Failure::UndoPrivate);
             app.state.log(refused(&change, Failure::UndoPrivate.into()));
@@ -288,3 +306,6 @@ impl State {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -32,6 +32,10 @@ pub fn noted() -> Vec<(&'static str, Noted)> {
         ("browse-refused-nand-change", said(Label::ToastNotChanged, "NAND access off", Tone::Bad)),
         ("browse-refused-queued", said(Label::ToastQueuedAlready, long, Tone::Warn)),
         ("browse-refused-copy", said(Label::ToastNotCopied, "already in place", Tone::Bad)),
+        (
+            "browse-refused-settings",
+            said(Label::ToastNotCopied, "settings.ini holds the app password and NAND PIN", Tone::Bad),
+        ),
         ("browse-refused-convert", said(Label::ToastNotConverted, "already running", Tone::Bad)),
         ("browse-refused-thread", said(Label::ToastNotStarted, "no thread free", Tone::Bad)),
         ("browse-refused-open", said(Label::ToastNotOpened, "no thread free", Tone::Bad)),

@@ -299,6 +299,17 @@ fn plan(
     Some(Measure { total, counts_items })
 }
 
+/// Why `job` takes none of `sources`, if it may not.
+fn refusal(job: Job, sources: &[String], target: &str) -> Option<Failure> {
+    // Another path would let anybody read the secrets.
+    if job != Job::Delete && storages::holds_any_settings(sources) {
+        return Some(Failure::SettingsUnreadable);
+    }
+    // Only the undo space's own code changes it.
+    let reaches_undo = job != Job::Delete && storages::places_in_undo(sources, target);
+    (reaches_undo || sources.iter().any(|source| storages::holds_undo(source))).then_some(Failure::UndoPrivate)
+}
+
 /// Runs `job` as `active`; `on_clash` says what taken names get.
 pub fn run_as(
     active: Active,
@@ -309,12 +320,10 @@ pub fn run_as(
     target: &str,
     on_clash: OnClash,
 ) {
-    // Only the undo space's own code changes it.
-    let reaches_undo = job != Job::Delete && storages::places_in_undo(sources, target);
-    if reaches_undo || sources.iter().any(|source| storages::holds_undo(source)) {
+    if let Some(failure) = refusal(job, sources, target) {
         let failed = job.item_failed();
-        sources.iter().for_each(|source| state.log(failed(paths::name(source), Failure::UndoPrivate.into())));
-        return active.end(JobEnd::Failed(Failure::UndoPrivate.into()));
+        sources.iter().for_each(|source| state.log(failed(paths::name(source), failure.into())));
+        return active.end(JobEnd::Failed(failure.into()));
     }
     if job == Job::Delete {
         return delete_all(active, fs, state, sources, false);
