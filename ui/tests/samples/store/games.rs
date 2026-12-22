@@ -13,8 +13,8 @@ use super::{Listing, at, summary};
 const SECTION: StoreSection = StoreSection::Games;
 /// Games in the table, one row for each.
 const ALL: usize = 4182;
-/// All, installed and not installed.
-const COUNTS: [usize; 3] = [ALL, 37, 4145];
+/// Games each of the section's filters shows.
+pub(super) const COUNTS: [usize; 4] = [ALL, 37, 4145, 8];
 /// Where the window of rows starts in the whole list.
 const FIRST: usize = 1896;
 /// Shown for a fact the table lacks.
@@ -50,22 +50,29 @@ pub(super) const GAMES: [Sample; 8] = [
     sample("Jumbo's Bounce Land", "Tin Whistle", ("USA", "2011-09-22"), Standing::Absent, ""),
     sample("Keeper's Manor 2", "Marrow Bay", ("EUR", "2013-03-28"), Standing::Listed, "2026-11-18"),
     sample("Kite Racer DX", "", ("", "2015-01-29"), Standing::Absent, ""),
-    sample("Lantern Tactics: The Fourth Crown", "Northlight Interactive", ("USA", "2016-02-19"), Standing::Absent, ""),
+    sample(
+        "Lantern Tactics: The Fourth Crown",
+        "Northlight Interactive",
+        ("USA", "2016-02-19"),
+        Standing::Listed,
+        "2026-11-21",
+    ),
 ];
 
 /// Eight games out last, the newest first.
 pub(super) const RELEASED: [Sample; 8] = [
     sample("Paper Harbor", "Quarrix", ("EUR", "2019-06-28"), Standing::Absent, ""),
     sample("Moss & Marrow", "Marrow Bay", ("USA", "2019-05-03"), Standing::Listed, "2026-10-30"),
-    sample("Night Ferry", "Pale Comet", ("JPN", "2019-04-11"), Standing::Absent, ""),
-    sample("Quarry Hunters Stories", "Quarrix", ("EUR", "2018-12-07"), Standing::Installed, ""),
+    sample("Night Ferry", "Pale Comet", ("JPN", "2019-04-11"), Standing::Listed, "2026-09-26"),
+    sample("Quarry Hunters Stories", "Quarrix", ("EUR", "2018-12-07"), Standing::Installed, "2026-10-12"),
     sample("Tin Soldier Cup", "Tin Whistle", ("USA", "2018-11-16"), Standing::Absent, ""),
-    sample("Yarn Road", "Juniper House", ("EUR", "2018-10-05"), Standing::Absent, ""),
+    sample("Yarn Road", "Juniper House", ("EUR", "2018-10-05"), Standing::Listed, "2026-08-15"),
     sample("Skyglider Resort Deluxe", "Northlight Interactive", ("JPN", "2018-08-02"), Standing::Absent, ""),
     sample("Umber Trail", "", ("", "2018-07-26"), Standing::Absent, ""),
 ];
 
-fn row(game: &Sample, detail: String) -> StoreRow {
+/// `game` with `detail`, the fact the sort follows.
+pub(super) fn row(game: &Sample, detail: String) -> StoreRow {
     StoreRow { name: own(game.name), standing: game.standing, detail, region: own(game.region) }
 }
 
@@ -80,6 +87,7 @@ pub(super) fn list(cursor: usize) -> Listing {
         summary: summary(Label::ViewKeyName, true),
         search: String::new(),
         check: StoreCheck::Current,
+        is_narrowed: false,
         has_table: true,
         filter: StoreFilter::All,
         counts: COUNTS.into(),
@@ -97,6 +105,18 @@ fn released() -> Listing {
     }
 }
 
+/// The games not installed: the pills slid part way.
+fn absent() -> Listing {
+    let after = [&RELEASED[1], &RELEASED[2]];
+    let absent = GAMES.iter().filter(|game| game.standing != Standing::Installed).chain(after);
+    Listing {
+        rows: absent.map(|game| row(game, own(game.publisher))).collect(),
+        filter: StoreFilter::NotInstalled,
+        total: COUNTS[2],
+        ..list(1)
+    }
+}
+
 /// A made-up product code, which ends in the region's letter.
 fn product(game: &Sample) -> String {
     let region = match game.region {
@@ -111,7 +131,7 @@ fn product(game: &Sample) -> String {
 fn searched() -> Listing {
     let found = GAMES.iter().chain(&RELEASED).filter(|game| game.name.contains("Harbor"));
     let rows: Vec<StoreRow> = found.map(|game| row(game, own(game.publisher))).collect();
-    Listing { total: rows.len(), rows, search: own("harbor"), counts: vec![2, 1, 1], first: 0, ..list(0) }
+    Listing { total: rows.len(), rows, search: own("harbor"), counts: vec![2, 1, 1, 0], first: 0, ..list(0) }
 }
 
 /// The card of `game`, sold as a 3DS game.
@@ -213,6 +233,7 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
         ("store-games-list-console", list(4).top()),
         ("store-games-list-unknown", list(6).top()),
         ("store-games-released", released().top()),
+        ("store-games-not-installed", absent().top()),
         ("store-games-search", searched().top()),
         ("store-games-never", list(0).unchecked(StoreCheck::Never).top()),
         ("store-games-checking", list(0).unchecked(StoreCheck::Checking).top()),
@@ -240,6 +261,8 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         ("store-games-card-unknown", one(6, unknown_card())),
         ("store-games-card-long", one(7, long_card())),
         ("store-games-empty", panel(None, "")),
+        ("store-games-search-card", super::searched(panel(Some(card(&GAMES[0])), &at(1, 2)))),
+        ("store-games-search-none", super::searched(panel(None, ""))),
         ("store-games-details", details(0).1),
     ]
 }

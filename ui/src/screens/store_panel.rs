@@ -8,7 +8,7 @@ use super::page::{Page, Shape};
 use super::pill::CHIP_PADDING;
 use super::pills::{Strip, chip_run};
 use super::store_card::{self, CARD};
-use super::{card, store_game};
+use super::{card, search, store_game};
 use crate::canvas::Canvas;
 use crate::lang::{Label, Language, Locale};
 use crate::model::{StoreFilter, StoreItem, StorePanel, StoreSection, Touch};
@@ -25,7 +25,6 @@ fn head(section: StoreSection) -> Label {
     match section {
         StoreSection::Homebrew => Label::HeadHomebrew,
         StoreSection::Games => Label::HeadGames,
-        StoreSection::PlayLater => Label::HeadPlayLater,
     }
 }
 
@@ -36,6 +35,7 @@ fn chip_label(filter: StoreFilter) -> Label {
         StoreFilter::Updates => Label::ChipUpdates,
         StoreFilter::New => Label::ChipNew,
         StoreFilter::NotInstalled => Label::ChipNotInstalled,
+        StoreFilter::PlayLater => Label::ChipPlayLater,
     }
 }
 
@@ -58,10 +58,10 @@ pub fn store_chips_rest(language: Language, (section, filter): (StoreSection, St
 
 /// Whether the chips alone slid between the two.
 pub(super) fn is_slid(before: &StorePanel, after: &StorePanel) -> bool {
-    let StorePanel { section, item, position, filter, shift, actions } = before;
+    let StorePanel { section, item, position, filter, shift, is_searched, actions } = before;
     *shift != after.shift
-        && (section, item, position, filter, actions)
-            == (&after.section, &after.item, &after.position, &after.filter, &after.actions)
+        && (section, item, position, filter, is_searched, actions)
+            == (&after.section, &after.item, &after.position, &after.filter, &after.is_searched, &after.actions)
 }
 
 impl Page for StorePanel {
@@ -70,7 +70,8 @@ impl Page for StorePanel {
             Some(item) => (item.name(), self.position.as_str()),
             None => (language.text(head(self.section)), ""),
         };
-        Shape::new(Header::new(name, position).fit(Fit::Wrap), pads(self, language))
+        let header = Header::new(name, position).until(search::header_end(true)).fit(Fit::Wrap);
+        Shape::new(header, pads(self, language))
     }
 
     /// The row's card, then the filters' chips.
@@ -81,10 +82,11 @@ impl Page for StorePanel {
             None => card::panel(canvas, CARD),
         }
         chips(canvas.language, self).draw(canvas, Some(self.filter.index(self.section)));
+        search::control(canvas, self.is_searched);
     }
 
     /// A chip between the card and the controls.
     fn touch(&self, language: Language, x: i32, y: i32) -> Option<Touch> {
-        chips(language, self).hit((CARD.bottom(), ROW_TOP), x, y)
+        search::touch(x, y).or_else(|| chips(language, self).hit((CARD.bottom(), ROW_TOP), x, y))
     }
 }

@@ -88,7 +88,7 @@ fn named(title: Label, labels: &[Label], current: usize) -> BottomScreen {
     choices(title, names.collect::<Vec<_>>(), current)
 }
 
-/// The three sections, `current` accented.
+/// The sections, `current` accented.
 fn sections(current: StoreSection) -> BottomScreen {
     let at = StoreSection::ALL.iter().position(|section| *section == current).unwrap();
     choices(Label::ViewSection, StoreSection::ALL.map(|section| (text(section.label()), String::new())), at)
@@ -129,21 +129,34 @@ fn homebrew_view(on: usize, order: Label, category: &str, cursor: usize) -> Bott
     view(StoreSection::Homebrew, &sorts, on, order, vec![category], cursor)
 }
 
-fn games_view() -> BottomScreen {
+/// The region whose copy shows first, as View names it.
+fn regions() -> [String; 4] {
+    [text(Label::ViewRegionConsole), own("USA"), own("EUR"), own("JPN")]
+}
+
+/// Games' View; no region comes first while every copy shows.
+fn games_view(is_one_per_game: bool, region: usize, cursor: usize) -> BottomScreen {
     let sorts = [Label::ViewKeyName, Label::ViewKeyPublisher, Label::ViewKeyReleased];
-    let switch = Some(Switch { is_on: true, default: None });
+    let switch = Some(Switch { is_on: is_one_per_game, default: None });
+    let first = cell(Label::ViewRegionFirst, &regions()[region]);
     let rest = vec![
         opener(Label::ViewType, Label::ChipAll),
         opener(Label::ViewGenre, Label::ChipAll),
         Cell { switch, ..cell(Label::ViewOnePerGame, "") },
+        Cell { opens_more: true, is_enabled: is_one_per_game, ..first },
     ];
-    view(StoreSection::Games, &sorts, 0, Label::ViewAscending, rest, 0)
+    view(StoreSection::Games, &sorts, 0, Label::ViewAscending, rest, cursor)
 }
 
+fn region_page(current: usize) -> BottomScreen {
+    choices(Label::ViewRegionFirst, regions().map(|region| (region, String::new())), current)
+}
+
+/// View under Play later, where every marked copy shows.
 fn later_view(kind: Label, genre: Label) -> BottomScreen {
     let sorts = [Label::ViewKeyAdded, Label::ViewKeyName, Label::ViewKeyPublisher, Label::ViewKeyReleased];
     let rest = vec![opener(Label::ViewType, kind), opener(Label::ViewGenre, genre)];
-    view(StoreSection::PlayLater, &sorts, 0, Label::ViewDescending, rest, 1)
+    view(StoreSection::Games, &sorts, 0, Label::ViewDescending, rest, 1)
 }
 
 const TYPES: [Label; 4] =
@@ -196,8 +209,8 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
         ("store-list-sorting", apps::list(Sort::Stars, 1).under(Focus::List)),
         ("store-games-options", games::list(2).under(Focus::Item)),
         ("store-games-view", games::list(2).under(Focus::List)),
-        ("store-later-options", later::list(0).under(Focus::Item)),
-        ("store-later-view", later::list(0).under(Focus::List)),
+        ("store-games-later-options", later::list(0).under(Focus::Item)),
+        ("store-games-later-view", later::list(0).under(Focus::List)),
         ("store-details", details().0),
     ]
 }
@@ -211,16 +224,19 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         ("store-view-stars", homebrew_view(1, Label::ViewDescending, "utility", 2)),
         ("store-categories", categories(4)),
         ("store-section-page", sections(StoreSection::Games)),
-        ("store-games-view", games_view()),
+        ("store-games-view", games_view(true, 0, 0)),
+        ("store-games-view-region", games_view(true, 2, 8)),
+        ("store-games-view-every-copy", games_view(false, 0, 7)),
+        ("store-games-region-page", region_page(0)),
         ("store-games-options", options(Some(Mark::Add), "")),
         ("store-games-options-installed", options(Some(Mark::Installed), "")),
         ("store-games-options-full", options(Some(Mark::Full), "")),
         ("store-games-options-listed", options(Some(Mark::Remove), QUERY)),
         ("store-games-types", named(Label::ViewType, &TYPES, 0)),
         ("store-games-genres", named(Label::ViewGenre, &GENRES, 2)),
-        ("store-later-view", later_view(Label::ChipAll, Label::ChipAll)),
-        ("store-later-view-narrowed", later_view(Label::TitleTypeVirtualConsole, Label::GenreRolePlaying)),
-        ("store-later-options", options(Some(Mark::Remove), "")),
+        ("store-games-later-view", later_view(Label::ChipAll, Label::ChipAll)),
+        ("store-games-later-view-narrowed", later_view(Label::TitleTypeVirtualConsole, Label::GenreRolePlaying)),
+        ("store-games-later-options", options(Some(Mark::Remove), "")),
         ("store-details-panel", details().1),
     ]
 }

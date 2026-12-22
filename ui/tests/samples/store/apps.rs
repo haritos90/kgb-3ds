@@ -113,6 +113,7 @@ fn listing(apps: &'static [Sample], sort: Sort, cursor: usize) -> Listing {
         summary: summary(key, is_rising),
         search: String::new(),
         check: StoreCheck::Current,
+        is_narrowed: false,
         has_table: true,
         filter: StoreFilter::All,
         counts: COUNTS.into(),
@@ -230,6 +231,7 @@ fn panel(filter: StoreFilter, card: Option<StoreDetail>, position: &str) -> Bott
 
 pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
     let all = |card, place| panel(StoreFilter::All, Some(card), &at(place, ALL));
+    let all_matching = panel(StoreFilter::All, Some(file_card()), &at(4, 9));
     vec![
         ("store-panel", all(plain_card(), 125)),
         ("store-panel-update", all(update_card(), 124)),
@@ -239,5 +241,6 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         ("store-panel-installed", panel(StoreFilter::Installed, Some(file_card()), &at(6, COUNTS[1]))),
         ("store-panel-empty", panel(StoreFilter::Updates, None, "")),
         ("store-panel-never", panel(StoreFilter::All, None, "")),
+        ("store-panel-search", super::searched(all_matching)),
     ]
 }

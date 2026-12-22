@@ -37,7 +37,7 @@ form_gbc	titles-list-retro-games	format tag in the list
 form_nds	titles-list-ds	format tag in the list
 form_nes	titles-list-retro-games	format tag in the list
 form_snes	titles-list-retro-games	format tag in the list
-genre_communication	store-later-card-installed	tag on the game card
+genre_communication	store-games-later-card-installed	tag on the game card
 hint_screenshot	settings-restart-ask	hint row, dropped
 job_export	activity-export	job name, cut from a moved start
 job_installed_downgrade	jobs-list-installs-done	job name, cut from a moved start

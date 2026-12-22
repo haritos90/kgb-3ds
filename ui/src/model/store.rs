@@ -9,19 +9,16 @@ pub enum StoreSection {
     #[default]
     Homebrew,
     Games,
-    /// Games marked to play one day.
-    PlayLater,
 }
 
 impl StoreSection {
-    pub const ALL: [StoreSection; 3] = [StoreSection::Homebrew, StoreSection::Games, StoreSection::PlayLater];
+    pub const ALL: [StoreSection; 2] = [StoreSection::Homebrew, StoreSection::Games];
 
     /// The section after this one, round again.
     pub fn next(self) -> StoreSection {
         match self {
             StoreSection::Homebrew => StoreSection::Games,
-            StoreSection::Games => StoreSection::PlayLater,
-            StoreSection::PlayLater => StoreSection::Homebrew,
+            StoreSection::Games => StoreSection::Homebrew,
         }
     }
 
@@ -30,7 +27,6 @@ impl StoreSection {
         match self {
             StoreSection::Homebrew => Label::StripHomebrew,
             StoreSection::Games => Label::StripGames,
-            StoreSection::PlayLater => Label::StripPlayLater,
         }
     }
 }
@@ -47,6 +43,8 @@ pub enum StoreFilter {
     /// In the store since the last look.
     New,
     NotInstalled,
+    /// Games marked to play one day.
+    PlayLater,
 }
 
 impl StoreFilter {
@@ -56,8 +54,8 @@ impl StoreFilter {
             StoreSection::Homebrew => {
                 &[StoreFilter::All, StoreFilter::Installed, StoreFilter::Updates, StoreFilter::New]
             }
-            StoreSection::Games | StoreSection::PlayLater => {
-                &[StoreFilter::All, StoreFilter::Installed, StoreFilter::NotInstalled]
+            StoreSection::Games => {
+                &[StoreFilter::All, StoreFilter::Installed, StoreFilter::NotInstalled, StoreFilter::PlayLater]
             }
         }
     }
@@ -129,7 +127,9 @@ pub struct StoreList {
     /// The search narrowing the list; empty without one.
     pub search: String,
     pub check: StoreCheck,
-    /// Rows are kept: an empty list means none matches.
+    /// A type, genre or category leaves rows out.
+    pub is_narrowed: bool,
+    /// The section's table is on the card.
     pub has_table: bool,
     pub filter: StoreFilter,
     /// How far the filter pills slid, in pixels.
@@ -224,6 +224,8 @@ pub struct StorePanel {
     pub filter: StoreFilter,
     /// How far the chips slid, in pixels.
     pub shift: i32,
+    /// A search is on: the header offers to clear it.
+    pub is_searched: bool,
     /// Up to three, after Up and Down.
     pub actions: Vec<Action>,
 }

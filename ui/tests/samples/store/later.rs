@@ -1,77 +1,66 @@
-//! The Play later section: games marked for another day.
+//! Games under the filter Play later: marked for another day.
 
 use ui::lang::Label;
-use ui::model::{
-    BottomScreen, Focus, GameDetail, Standing, StoreCheck, StoreFilter, StoreItem, StoreRow, StoreSection, TopScreen,
-};
+use ui::model::{BottomScreen, GameDetail, Standing, StoreCheck, StoreFilter, StoreItem, StoreSection, TopScreen};
 
 use super::super::{dates, own, text};
-use super::games::{self, GAMES, RELEASED, Sample};
+use super::games::{self, COUNTS, GAMES, RELEASED, Sample};
 use super::{Listing, at, summary};
 
-const SECTION: StoreSection = StoreSection::PlayLater;
-/// All, installed and not installed.
-const COUNTS: [usize; 3] = [8, 1, 7];
-/// The listed row that the table lacks.
+const FILTER: StoreFilter = StoreFilter::PlayLater;
+/// Marked games by their kept names.
+const TOTAL: usize = COUNTS[3];
+/// The marked row that the table lacks.
 const MISSING: usize = 3;
 const INSTALLED: usize = 5;
 
-/// A listed game: its name, region, standing and day added.
-const fn listed(name: &'static str, region: &'static str, standing: Standing, added: &'static str) -> Sample {
-    Sample { name, publisher: "", region, day: "", standing, added }
-}
+/// Marked before the table dropped it.
+const GONE: Sample = Sample {
+    name: "Cloud Archer: Rising",
+    publisher: "",
+    region: "",
+    day: "",
+    standing: Standing::Missing,
+    added: "2026-11-03",
+};
 
-/// The list, added last at the top.
-const LISTED: [Sample; 8] = [
-    listed("Hollow Garden 3D", "USA", Standing::Listed, "2026-11-24"),
-    listed("Lantern Tactics: The Fourth Crown", "USA", Standing::Listed, "2026-11-21"),
-    listed("Keeper's Manor 2", "EUR", Standing::Listed, "2026-11-18"),
-    listed("Cloud Archer: Rising", "", Standing::Missing, "2026-11-03"),
-    listed("Moss & Marrow", "USA", Standing::Listed, "2026-10-30"),
-    listed("Quarry Hunters Stories", "EUR", Standing::Installed, "2026-10-12"),
-    listed("Night Ferry", "JPN", Standing::Listed, "2026-09-26"),
-    listed("Yarn Road", "EUR", Standing::Listed, "2026-08-15"),
-];
+/// The marked games, added last at the top.
+const MARKED: [&Sample; TOTAL] =
+    [&GAMES[1], &GAMES[7], &GAMES[5], &GONE, &RELEASED[1], &RELEASED[3], &RELEASED[2], &RELEASED[5]];
 
-fn row(game: &Sample) -> StoreRow {
-    let (name, region) = (own(game.name), own(game.region));
-    StoreRow { name, standing: game.standing, detail: dates::full(game.added), region }
-}
-
-/// The list by the day added, `cursor` on one.
+/// The marked games by the day added, `cursor` on one.
 pub(super) fn list(cursor: usize) -> Listing {
     Listing {
-        section: SECTION,
-        rows: LISTED.iter().map(row).collect(),
-        cursor: Some(cursor),
+        rows: MARKED.iter().map(|game| games::row(game, dates::full(game.added))).collect(),
         first: 0,
-        total: LISTED.len(),
+        total: TOTAL,
         summary: summary(Label::ViewKeyAdded, false),
-        search: String::new(),
-        check: StoreCheck::Current,
-        has_table: true,
-        filter: StoreFilter::All,
-        counts: COUNTS.into(),
-        focus: Focus::None,
+        filter: FILTER,
+        ..games::list(cursor)
     }
 }
 
-/// The list without a games table: names kept, no regions.
+/// No games table: the kept names, without regions.
 fn bare(check: StoreCheck) -> Listing {
-    let mut listing = Listing { check, ..list(0) };
+    let mut listing = Listing { check, has_table: false, counts: vec![0, 0, 0, TOTAL], ..list(0) };
     for row in &mut listing.rows {
         row.region.clear();
-        if row.standing != Standing::Installed {
-            row.standing = Standing::Absent;
+        if row.standing == Standing::Missing {
+            row.standing = Standing::Listed;
         }
     }
     listing
 }
 
-/// Counts in the thousands, which slide the strip's pills.
-fn sliding(filter: StoreFilter) -> TopScreen {
-    let counts = vec![1_300, 150, 1_150];
-    Listing { filter, counts, first: 640, total: 1_150, ..list(2) }.top()
+/// Nothing marked, beside the table's games.
+fn empty() -> Listing {
+    let counts = vec![COUNTS[0], COUNTS[1], COUNTS[2], 0];
+    Listing { counts, ..list(0).unmatched(FILTER, 0) }
+}
+
+/// Nothing marked and no games table.
+fn empty_bare(check: StoreCheck) -> Listing {
+    Listing { check, has_table: false, ..list(0).unmatched(FILTER, 0) }
 }
 
 /// A game known by its kept name and day alone.
@@ -92,35 +81,34 @@ fn bare_card(game: &Sample, standing: Standing) -> GameDetail {
 }
 
 pub fn tops() -> Vec<(&'static str, TopScreen)> {
-    let empty = |check| list(0).unchecked(check).top();
-    let searched = Listing { search: own("zebra"), ..list(0).unmatched(StoreFilter::All, 0) };
+    let searched = Listing { search: own("zebra"), ..list(0).unmatched(FILTER, 0) };
+    let narrowed = Listing { is_narrowed: true, ..list(0).unmatched(FILTER, 0) };
     vec![
-        ("store-later-list", list(0).top()),
-        ("store-later-list-missing", list(MISSING).top()),
-        ("store-later-list-installed", list(INSTALLED).top()),
-        ("store-later-no-table", bare(StoreCheck::Never).top()),
-        ("store-later-no-table-checking", bare(StoreCheck::Checking).top()),
-        ("store-later-no-table-failed", bare(StoreCheck::Failed).top()),
-        ("store-later-empty", empty(StoreCheck::Current)),
-        ("store-later-empty-checking", empty(StoreCheck::Checking)),
-        ("store-later-none", searched.top()),
-        ("store-pills-slide", sliding(StoreFilter::All)),
-        ("store-pills-slide-end", sliding(StoreFilter::NotInstalled)),
+        ("store-games-later", list(0).top()),
+        ("store-games-later-missing", list(MISSING).top()),
+        ("store-games-later-installed", list(INSTALLED).top()),
+        ("store-games-later-no-table", bare(StoreCheck::Never).top()),
+        ("store-games-later-no-table-checking", bare(StoreCheck::Checking).top()),
+        ("store-games-later-no-table-failed", bare(StoreCheck::Failed).top()),
+        ("store-games-later-empty", empty().top()),
+        ("store-games-later-empty-checking", empty_bare(StoreCheck::Checking).top()),
+        ("store-games-later-none", searched.top()),
+        ("store-games-later-narrowed", narrowed.top()),
     ]
 }
 
 fn panel(card: Option<GameDetail>, position: &str) -> BottomScreen {
-    super::panel((SECTION, StoreFilter::All), card.map(StoreItem::Game), position)
+    super::panel((StoreSection::Games, FILTER), card.map(StoreItem::Game), position)
 }
 
 pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
-    let one = |row: usize, card| panel(Some(card), &at(row + 1, LISTED.len()));
+    let one = |row: usize, card| panel(Some(card), &at(row + 1, TOTAL));
     let installed = GameDetail { tags: vec![text(Label::GenreCommunication)], ..games::card(&RELEASED[3]) };
     vec![
-        ("store-later-card", one(0, games::card(&GAMES[1]))),
-        ("store-later-card-installed", one(INSTALLED, installed)),
-        ("store-later-card-missing", one(MISSING, bare_card(&LISTED[MISSING], Standing::Missing))),
-        ("store-later-card-no-table", one(0, bare_card(&LISTED[0], Standing::Absent))),
-        ("store-later-panel-empty", panel(None, "")),
+        ("store-games-later-card", one(0, games::card(&GAMES[1]))),
+        ("store-games-later-card-installed", one(INSTALLED, installed)),
+        ("store-games-later-card-missing", one(MISSING, bare_card(&GONE, Standing::Missing))),
+        ("store-games-later-card-no-table", one(0, bare_card(&GAMES[1], Standing::Absent))),
+        ("store-games-later-panel-empty", panel(None, "")),
     ]
 }

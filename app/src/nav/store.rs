@@ -12,6 +12,7 @@ pub fn top() -> Top {
         summary: String::new(),
         search: String::new(),
         check: StoreCheck::Never,
+        is_narrowed: false,
         has_table: false,
         filter: StoreFilter::All,
         shift: 0,
@@ -30,6 +31,7 @@ pub fn bottom() -> Bottom {
         position: String::new(),
         filter: StoreFilter::All,
         shift: 0,
+        is_searched: false,
         actions: [DETAILS, OPTIONS, VIEW].map(resting).into(),
     })
 }

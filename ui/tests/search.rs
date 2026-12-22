@@ -99,7 +99,12 @@ fn a_changed_search_redraws_as_a_full_draw_does() {
         redrawn::<TopScreen>(&sample_top(from), &sample_top(to), TOP, redraw_top, draw_top);
         redrawn::<TopScreen>(&sample_top(to), &sample_top(from), TOP, redraw_top, draw_top);
     }
-    let panels = [("titles-panel-games", "titles-panel-search"), ("browse-panel", "browse-panel-search")];
+    let panels = [
+        ("titles-panel-games", "titles-panel-search"),
+        ("browse-panel", "browse-panel-search"),
+        ("store-panel", "store-panel-search"),
+        ("store-games-empty", "store-games-search-none"),
+    ];
     for (from, to) in panels {
         redrawn::<BottomScreen>(&sample(from), &sample(to), BOTTOM, redraw_bottom, draw_bottom);
         redrawn::<BottomScreen>(&sample(to), &sample(from), BOTTOM, redraw_bottom, draw_bottom);
@@ -114,7 +119,15 @@ fn control_columns(name: &str) -> Vec<i32> {
 
 #[test]
 fn the_header_control_answers_a_search_at_the_right_edge_alone() {
-    for name in ["titles-panel-search", "titles-panel-search-none", "browse-panel-search", "browse-panel"] {
+    for name in [
+        "titles-panel-search",
+        "titles-panel-search-none",
+        "browse-panel-search",
+        "browse-panel",
+        "store-panel-search",
+        "store-games-card",
+        "store-games-empty",
+    ] {
         let columns = control_columns(name);
         let (first, last) = (*columns.first().expect("a control"), *columns.last().expect("a control"));
         assert_eq!(columns.len() as i32, last - first + 1, "{name}: one piece");

@@ -85,31 +85,55 @@ fn no_tab_name_is_cut_or_shrunk_in_any_theme() {
 
 #[test]
 fn the_chips_answer_in_each_sections_order_between_the_arrows() {
-    for (name, count) in [("store-panel", 4), ("store-games-card", 3), ("store-later-card", 3)] {
+    for name in ["store-panel", "store-games-card", "store-games-later-card"] {
+        let Bottom::StorePanel(panel) = sample(name).body else { panic!("{name} is no Store panel") };
         let mut order = vec![Touch::Key(Key::Left)];
-        order.extend((0..count).map(Touch::Filter));
+        order.extend((0..StoreFilter::of(panel.section).len()).map(Touch::Filter));
         order.push(Touch::Key(Key::Right));
         assert_eq!(sweep(&sample(name), 150), order, "{name}");
     }
 }
 
+/// Every text `screen` draws.
+fn words(screen: &TopScreen) -> Vec<String> {
+    record::start();
+    top(screen);
+    record::finish_with_texts().1.into_iter().map(|drawn| drawn.text).collect()
+}
+
 #[test]
-fn chips_never_slide_and_play_later_shows_every_pill() {
-    let locale = samples::texts::language().locale();
-    let sections: [(StoreSection, &[usize]); 3] = [
-        (StoreSection::Homebrew, &[410, 12, 3, 7]),
-        (StoreSection::Games, &[9999, 99, 9999]),
-        (StoreSection::PlayLater, &[300, 20, 300]),
-    ];
-    for (section, counts) in sections {
-        for filter in StoreFilter::of(section) {
-            let chosen = (section, *filter);
-            assert_eq!(store_chips_rest(locale.language, chosen, 0), 0, "{chosen:?}");
-            // The other sections' pills run past the strip.
-            if section == StoreSection::PlayLater {
-                assert_eq!(store_pills_rest(locale, chosen, counts, "", 0), 0, "{chosen:?}");
-            }
+fn an_empty_play_later_says_why() {
+    let language = samples::texts::language();
+    let (none, no_match) = (Label::EmptyPlayLater, Label::EmptyNoMatch);
+    for (name, said) in [
+        ("store-games-later-empty", none),
+        ("store-games-later-empty-checking", none),
+        ("store-games-later-none", no_match),
+        ("store-games-later-narrowed", no_match),
+        ("store-games-none", no_match),
+        ("store-games-checking", Label::EmptyStoreChecking),
+    ] {
+        let words = words(&sample_top(name));
+        let is_said = |label: Label| words.iter().any(|word| word == language.text(label));
+        for label in [none, no_match, Label::EmptyStoreChecking] {
+            assert_eq!(is_said(label), label == said, "{name}: {label:?}");
         }
+    }
+}
+
+#[test]
+fn four_chips_fit_and_the_pills_slide_to_the_chosen_one() {
+    let locale = samples::texts::language().locale();
+    let sections: [(StoreSection, &[usize]); 2] =
+        [(StoreSection::Homebrew, &[410, 12, 3, 7]), (StoreSection::Games, &[9999, 99, 9999, 300])];
+    for (section, counts) in sections {
+        let rests = |filter: &StoreFilter| {
+            let chosen = (section, *filter);
+            (store_chips_rest(locale.language, chosen, 0), store_pills_rest(locale, chosen, counts, "", 0))
+        };
+        let found: Vec<(i32, i32)> = StoreFilter::of(section).iter().map(rests).collect();
+        assert!(found.iter().all(|(chips, _)| *chips == 0), "{section:?}: {found:?}");
+        assert!(found[0].1 == 0 && found.is_sorted() && found[3].1 > 0, "{section:?}: {found:?}");
     }
 }
 
@@ -146,7 +170,7 @@ fn nearest(canvas: &Canvas, area: Area, ground: u32, inks: [u32; 3]) -> u32 {
 fn marks_name_the_standing_by_section_in_every_theme() {
     for theme in Theme::ALL {
         let colors = theme.palette();
-        for name in ["store-list", "store-games-list", "store-later-list-missing"] {
+        for name in ["store-list", "store-games-list", "store-games-later", "store-games-later-installed"] {
             let screen = sample_top(name);
             let mut canvas = Canvas::new(400, 240);
             canvas.set_palette(colors);
@@ -155,13 +179,11 @@ fn marks_name_the_standing_by_section_in_every_theme() {
             for (i, row) in list.rows.rows.iter().enumerate().filter(|(i, _)| list.rows.cursor != Some(*i)) {
                 let top = LIST_TOP + i as i32 * ROW_HEIGHT;
                 let area = (MARK_LEFT, top, MARK_SIDE, ROW_HEIGHT);
-                let is_listing = list.section == StoreSection::PlayLater;
                 let ink = match row.standing {
                     Standing::Installed => Some(colors.success),
                     Standing::Update => Some(colors.warning),
-                    Standing::New => Some(colors.accent),
-                    Standing::Listed if !is_listing => Some(colors.accent),
-                    Standing::Listed | Standing::Absent | Standing::Missing => None,
+                    Standing::New | Standing::Listed | Standing::Missing => Some(colors.accent),
+                    Standing::Absent => None,
                 };
                 match ink {
                     Some(ink) => {
@@ -204,8 +226,8 @@ fn a_games_card_says_where_it_stands_and_since_when() {
     assert_eq!(shown("store-games-card"), (false, false));
     assert_eq!(shown("store-games-card-installed"), (true, false));
     assert_eq!(shown("store-games-card-listed"), (false, true));
-    assert_eq!(shown("store-later-card-missing"), (false, true));
-    assert_eq!(shown("store-later-card-no-table"), (false, true));
+    assert_eq!(shown("store-games-later-card-missing"), (false, true));
+    assert_eq!(shown("store-games-later-card-no-table"), (false, true));
 }
 
 #[test]

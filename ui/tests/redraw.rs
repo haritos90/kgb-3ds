@@ -250,7 +250,7 @@ fn a_cursor_step_draws_rows_alone_in_every_top_list() {
         (at + 1..title_list.rows.rows.len()).find(|i| matches!(title_list.rows.rows[*i], TitleLine::Title(_))).unwrap();
     stepped(&mut title_list.rows, to - at);
     assert!(top_in_parts(&titles, &next));
-    for name in ["store-list", "store-games-list", "store-later-list"] {
+    for name in ["store-list", "store-games-list", "store-games-later"] {
         let store = sample_top(name);
         let mut next = store.clone();
         let Top::Store(store_list) = &mut next.body else { panic!("not the Store") };

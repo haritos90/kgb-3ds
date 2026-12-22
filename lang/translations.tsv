@@ -13,7 +13,6 @@ head_files	TITLE	120	13	{tab_files}
 head_store	TITLE	120	13	{tab_store}
 head_homebrew	TITLE	120	13	{strip_homebrew}
 head_games	TITLE	120	13	{strip_games}
-head_play_later	TITLE	120	13	{strip_play_later}
 head_log	TITLE	120	13	Log
 head_properties	TITLE	120	13	Details
 head_picture	TITLE	140	15	Picture
@@ -24,7 +23,6 @@ strip_activity	BOLD	80	11	{tab_activity}
 strip_titles	BOLD	80	11	{tab_titles}
 strip_homebrew	BOLD	80	11	Homebrew
 strip_games	BOLD	80	11	Games
-strip_play_later	BOLD	80	11	Play later
 control_up	FINE	56	10	Up
 control_down	FINE	56	10	Down
 control_page_up	FINE	50	9	Page ↑
@@ -90,6 +88,7 @@ chip_installed	SMALL	70	11	Installed
 chip_updates	SMALL	70	11	Updates
 chip_new	SMALL	70	11	New
 chip_not_installed	SMALL	90	15	Not installed
+chip_play_later	SMALL	70	11	Play later
 pill_all	FINE	90	16	All {}
 pill_games	FINE	90	16	3DS {}
 pill_ds_games	FINE	90	16	DS {}
@@ -101,6 +100,7 @@ pill_installed	FINE	90	16	Installed {}
 pill_updates	FINE	90	16	Updates {}
 pill_new	FINE	90	16	New {}
 pill_not_installed	FINE	110	19	Not installed {}
+pill_play_later	FINE	90	16	Play later {}
 logpage_oldest	SMALL	130	22	Oldest
 logpage_newest	SMALL	130	22	Newest
 logpage_saved	SMALL	60	10	Saved
@@ -1261,6 +1261,8 @@ view_key_added	BOLD	170	23	{fact_added}
 view_type	BODY	170	24	{fact_type}
 view_genre	BODY	170	24	{fact_genre}
 view_one_per_game	BODY	170	24	One row per game
+view_region_first	BODY	170	24	Region first
+view_region_console	LABEL	140	22	Console's
 keyboard_name	BODY	200	28	Name
 keyboard_folder_path	BODY	200	28	Folder path
 keyboard_folder_name	BODY	200	28	Folder name

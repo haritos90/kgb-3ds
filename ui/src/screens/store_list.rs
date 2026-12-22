@@ -32,6 +32,7 @@ fn pill_label(filter: StoreFilter) -> Label {
         StoreFilter::Updates => Label::PillUpdates,
         StoreFilter::New => Label::PillNew,
         StoreFilter::NotInstalled => Label::PillNotInstalled,
+        StoreFilter::PlayLater => Label::PillPlayLater,
     }
 }
 
@@ -66,7 +67,7 @@ fn note<'a>(canvas: &Canvas, list: &'a StoreList) -> Note<'a> {
     let slot = note_slot(&list.search);
     let state = |label, tone| Note { text: canvas.label(label), tone, slot, search: "" };
     // Play later keeps its games without a table.
-    let is_kept = list.has_table || list.section == StoreSection::PlayLater;
+    let is_kept = list.has_table || list.filter == StoreFilter::PlayLater;
     match list.check {
         StoreCheck::Checking if is_kept => state(Label::StoreChecking, Tone::Muted),
         StoreCheck::Failed if is_kept => state(Label::StoreCheckFailed, Tone::Warn),
@@ -78,11 +79,12 @@ fn note<'a>(canvas: &Canvas, list: &'a StoreList) -> Note<'a> {
 fn empty_label(list: &StoreList) -> Label {
     let no_match = match list.section {
         StoreSection::Homebrew => Label::EmptyNoApps,
-        StoreSection::Games | StoreSection::PlayLater => Label::EmptyNoMatch,
+        StoreSection::Games => Label::EmptyNoMatch,
     };
+    let is_later = list.filter == StoreFilter::PlayLater;
     match list.check {
-        _ if list.has_table => no_match,
-        _ if list.section == StoreSection::PlayLater => Label::EmptyPlayLater,
+        _ if is_later && list.search.is_empty() && !list.is_narrowed => Label::EmptyPlayLater,
+        _ if is_later || list.has_table => no_match,
         StoreCheck::Current => no_match,
         StoreCheck::Never => Label::EmptyStoreNever,
         StoreCheck::Checking => Label::EmptyStoreChecking,
@@ -94,11 +96,11 @@ fn empty_label(list: &StoreList) -> Label {
 fn standing(canvas: &mut Canvas, x: i32, y: i32, standing: Standing) {
     let colors = canvas.palette;
     let (shape, ink) = match standing {
-        Standing::Absent | Standing::Missing => return,
+        Standing::Absent => return,
         Standing::New => return canvas.circle(x + MARK_SIDE / 2, y + MARK_SIDE / 2, DOT_RADIUS, colors.accent),
         Standing::Installed => (ink::CHECK, colors.tone(Tone::Good)),
         Standing::Update => (ink::UPDATE, colors.tone(Tone::Warn)),
-        Standing::Listed => (ink::LATER, colors.accent),
+        Standing::Listed | Standing::Missing => (ink::LATER, colors.accent),
     };
     ink::drawn(shape, MARK_SIDE, STROKE).paint(canvas, x, y, ink);
 }
@@ -106,13 +108,10 @@ fn standing(canvas: &mut Canvas, x: i32, y: i32, standing: Standing) {
 fn row(canvas: &mut Canvas, y: i32, (section, row): (StoreSection, &StoreRow), selected_with: Option<Focus>) {
     let band = selected_with.map(|focus| if focus == Focus::None { Band::Raised } else { Band::Tint });
     select::band(canvas, (y, LIST_ROW_HEIGHT), band, |canvas| {
-        // Every game on Play later is listed: no mark.
-        if section != StoreSection::PlayLater || row.standing != Standing::Listed {
-            standing(canvas, MARGIN, y + (LIST_ROW_HEIGHT - MARK_SIDE) / 2, row.standing);
-        }
+        standing(canvas, MARGIN, y + (LIST_ROW_HEIGHT - MARK_SIDE) / 2, row.standing);
         let base = middle_baseline(Text::Caption, y, LIST_ROW_HEIGHT);
         let mut right = LIST_RIGHT;
-        if section != StoreSection::Homebrew {
+        if section == StoreSection::Games {
             put_right(canvas, Text::Caption, right, base, REGION_ROOM, &row.region);
             right -= REGION_ROOM + COLUMN_GAP;
         }
@@ -126,7 +125,8 @@ fn row(canvas: &mut Canvas, y: i32, (section, row): (StoreSection, &StoreRow), s
 
 /// Whether the strip and the backdrop show the same.
 fn is_same_frame(before: &StoreList, after: &StoreList) -> bool {
-    let frame = |list: &StoreList| (list.section, list.check, list.has_table, list.filter, list.focus);
+    let frame =
+        |list: &StoreList| (list.section, list.check, list.has_table, list.is_narrowed, list.filter, list.focus);
     frame(before) == frame(after)
         && (&before.summary, &before.search, &before.counts) == (&after.summary, &after.search, &after.counts)
 }

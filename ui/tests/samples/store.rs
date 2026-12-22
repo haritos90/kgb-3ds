@@ -1,4 +1,4 @@
-//! The Store tab: its three sections, their cards and pages.
+//! The Store tab: its two sections, their cards and pages.
 
 use ui::lang::Label;
 use ui::model::controls::store::{DETAILS, OPTIONS, SECTION, VIEW};
@@ -28,6 +28,7 @@ struct Listing {
     summary: String,
     search: String,
     check: StoreCheck,
+    is_narrowed: bool,
     has_table: bool,
     filter: StoreFilter,
     /// By filter, in the section's order.
@@ -58,6 +59,7 @@ impl Listing {
             summary: self.summary,
             search: self.search,
             check: self.check,
+            is_narrowed: self.is_narrowed,
             has_table: self.has_table,
             filter: self.filter,
             shift,
@@ -98,7 +100,16 @@ fn panel((section, filter): (StoreSection, StoreFilter), item: Option<StoreItem>
     let action = |binding, is_primary, is_enabled| Action { binding, is_primary, is_enabled };
     let actions = vec![action(DETAILS, true, item.is_some()), action(OPTIONS, false, true), action(VIEW, false, true)];
     let position = if item.is_some() { own(position) } else { String::new() };
-    on_store(Bottom::StorePanel(StorePanel { section, item, position, filter, shift, actions }))
+    let is_searched = false;
+    on_store(Bottom::StorePanel(StorePanel { section, item, position, filter, shift, is_searched, actions }))
+}
+
+/// `screen` during a search, which the header's cross clears.
+fn searched(mut screen: BottomScreen) -> BottomScreen {
+    if let Bottom::StorePanel(panel) = &mut screen.body {
+        panel.is_searched = true;
+    }
+    screen
 }
 
 /// Such as "1,903 of 4,182".
