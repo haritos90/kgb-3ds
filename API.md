@@ -874,6 +874,7 @@ Every failure has a `code` and a status. `error` is the English text of the defa
 | `save_not_restored` | 500 | save data not restored, backup kept |
 | `save_size_changed` | 409 | save size changed, backup kept |
 | `save_missing` | 409 | new title has no save, backup kept |
+| `save_unreadable` | 500 | save unreadable, the game must make a new one |
 | `details_mismatch` | 502 | app details do not match the table |
 | `script_step` | 415 | install step not supported |
 | `script_path` | 403 | install path not allowed |

@@ -155,3 +155,15 @@ fn a_file_that_cannot_be_read_is_not_called_damaged() {
     assert_eq!(bench.save(), played_save());
     assert_eq!(backups(&bench.sd, &bench.game).len(), 1);
 }
+
+#[test]
+fn a_card_that_cannot_keep_the_save_is_not_an_unreadable_save() {
+    let bench = bench("verify-card");
+    let made = bench.back_up().unwrap();
+    bench.play();
+    let faulty = bench.faulty();
+    faulty.fail(Op::Create, "new.sav");
+    let error = bench.restore_on(&faulty, &made).unwrap_err();
+    assert_eq!(Failure::of_io(&error), Failure::AccessDenied);
+    assert_eq!((bench.save(), bench.commits()), (played_save(), 0));
+}

@@ -5,13 +5,14 @@ use std::sync::Arc;
 
 use super::backup::{ARCHIVE_ROOT, Options, copy_out, copy_stream};
 use super::changed::{Reading, read_marker};
+use super::hash::tree_hash;
 use super::index::Index;
 use super::info::{Origin, SaveKind};
 use super::layout::save_path;
 use super::verify::{checked, checked_kind};
 use super::{Backup, Made, SAVE_JOB, job};
 use crate::card;
-use crate::failure::Fault;
+use crate::failure::{Failure, Fault};
 use crate::files::{self, Ends};
 use crate::lock::LockExt;
 use crate::paths;
@@ -127,6 +128,7 @@ fn keep_and_write(
     let before = Options { origin: Origin::BeforeRestore, device: "", fingerprint: None, keep: None };
     let kept = copy_out(system, sd, state, game, transfer, &before)
         .map(Made::into_backup)
+        .map_err(|error| unkept(system, game, transfer, error))
         .inspect_err(|error| stopped(state, game, transfer, error))?;
     transfer.add_total(backup.bytes);
     let written = write(system, sd, game, &from, Some(transfer)).and_then(|()| system.delete_secure_value(game.id));
@@ -147,6 +149,19 @@ fn keep_and_write(
         Err(back) => state.log(Note::save_put_back_failed(&game.name, &kept.path, &back)),
     }
     Err(error)
+}
+
+/// `error`, or that the save itself cannot be read.
+#[optimize(size)]
+fn unkept(system: &dyn Titles, game: &Game, transfer: &Transfer, error: io::Error) -> io::Error {
+    if transfer.is_cancelled() {
+        return error;
+    }
+    let archive = system.open_save(game.id, Media::Sd);
+    match archive.and_then(|archive| tree_hash(archive.as_ref(), ARCHIVE_ROOT, Some(transfer))) {
+        Err(cause) if !transfer.is_cancelled() => Failure::SaveUnreadable.io_with(cause.kind(), cause.to_string()),
+        _ => error,
+    }
 }
 
 /// Notes the restored save's marker where the index tracks it.

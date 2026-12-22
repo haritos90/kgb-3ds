@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::*;
 use crate::config::Settings;
+use crate::failure::Failure;
 use crate::host::HostFs;
 use crate::lock::LockExt;
 use crate::state::{Finished, JobEnd, State};
@@ -230,6 +231,25 @@ fn a_failed_put_back_names_the_copy_kept() {
     assert_eq!(files(&bench.on_disk(&format!("{}/save", kept.path))), played_save());
     let put_back = format!("RESTORE Skyglider: Resort not put back, old save in {}: ", kept.path);
     assert!(bench.logged().iter().any(|line| line.starts_with(&put_back)), "{:?}", bench.logged());
+}
+
+#[test]
+fn a_restore_over_a_save_that_does_not_open_says_so_and_writes_nothing() {
+    let bench = bench("restore-unreadable");
+    let old = bench.back_up().unwrap();
+    std::fs::remove_dir_all(bench.shelf.save(GAME)).unwrap();
+    let error = bench.restore(&old).unwrap_err();
+    assert_eq!(Failure::of_io(&error), Failure::SaveUnreadable);
+    let ended = bench.ended();
+    let Some((Kind::Restore, JobEnd::Failed(fault))) = ended.last() else { panic!("{ended:?}") };
+    let (line, logged) = (fault.line(lang::Language::DEFAULT), bench.logged());
+    let advice = "save unreadable, the game must make a new one, start the game once, then restore again";
+    assert!(line.starts_with(advice), "{line}");
+    let said = "RESTORE Skyglider: Resort: save unreadable, the game must make a new one";
+    assert!(logged.iter().any(|line| line.starts_with(said)), "{logged:?}");
+    assert!(!bench.shelf.save(GAME).exists());
+    assert_eq!(bench.shelf.knobs.commits.load(Ordering::Relaxed), 0);
+    assert_eq!(backups(&bench.sd, &bench.game), [old]);
 }
 
 #[test]

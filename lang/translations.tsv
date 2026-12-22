@@ -1864,6 +1864,7 @@ error_save_backup_failed	SMALL	316	53	save data could not be backed up
 error_save_not_restored	SMALL	316	53	save data not restored, backup kept
 error_save_size_changed	SMALL	316	53	save size changed, backup kept
 error_save_missing	SMALL	316	53	new title has no save, backup kept
+error_save_unreadable	SMALL	316	53	save unreadable, the game must make a new one
 error_no_wifi	SMALL	316	53	no Wi-Fi
 error_no_dns_server	SMALL	316	53	no DNS server
 error_no_dns_reply	SMALL	316	53	no DNS reply
@@ -2012,6 +2013,7 @@ fix_other_version	BODY	316	45	install another version
 fix_name_file	SMALL	316	53	name the file
 fix_check_package	SMALL	316	53	check the package file
 fix_check_saves	SMALL	316	53	find the backup in saves
+fix_start_game	SMALL	316	53	start the game once, then restore again
 fix_check_file	SMALL	316	53	check the file
 fix_check_link	SMALL	316	53	check the link
 fix_fewer_links	SMALL	316	53	send 128 links or fewer

@@ -208,6 +208,7 @@ save_backup_failed	500	error_save_backup_failed	fix_try_again
 save_not_restored	500	error_save_not_restored	fix_check_saves
 save_size_changed	409	error_save_size_changed	fix_check_saves
 save_missing	409	error_save_missing	fix_check_saves
+save_unreadable	500	error_save_unreadable	fix_start_game
 details_mismatch	502	error_details_mismatch	fix_retry_later
 script_step	415	error_script_step	fix_report_if_lasts
 script_path	403	error_script_path	fix_report_if_lasts
