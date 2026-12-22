@@ -29,9 +29,15 @@ const UNSAFE_HOMES: &[&str] = &["app/src/plat/", "server/src/host/ffi.rs"];
 /// Unsafe Rust functions that have no safe form.
 const UNSAFE_RUST_CALLS: &[&str] = &["TcpListener::from_raw_fd", "TcpStream::from_raw_fd", "Box::from_raw"];
 
-/// Calls that need care for other threads, and their homes.
-const SHARED_WITH_THREADS: [(&str, &str); 2] =
-    [("socInit(", "app/src/plat/sockets.rs"), ("LinearAllocator::free_space(", "app/src/plat/linear.rs")];
+/// What needs care for other threads, and its homes.
+const SHARED_WITH_THREADS: [(&str, &[&str]); 3] = [
+    ("socInit(", &["app/src/plat/sockets.rs"]),
+    ("LinearAllocator::free_space(", &["app/src/plat/linear.rs"]),
+    ("LinearAllocator", &["app/src/plat/linear.rs", "app/src/plat/screen.rs", "app/src/plat/sound.rs"]),
+];
+
+/// The main loop's last fields, in the order they must drop.
+const DROPPED_IN_ORDER: [&str; 3] = ["_console", "_sockets", "graphics"];
 
 /// Ways an address would carry a PIN.
 const PIN_IN_ADDRESS: [&str; 4] = ["?pin=", "&pin=", "?nand_pin=", "&nand_pin="];
@@ -165,16 +171,26 @@ fn unsafe_wraps_single_c_calls_in_its_homes() {
 }
 
 #[test]
-fn services_shared_with_threads_are_reached_through_one_home() {
+fn services_shared_with_threads_stay_in_their_homes() {
     let sources = sources();
-    for (call, home) in SHARED_WITH_THREADS {
+    for (name, homes) in SHARED_WITH_THREADS {
         let users: Vec<&str> = sources
             .iter()
-            .filter(|source| !source.is_test() && source.shipped().contains(call))
+            .filter(|source| !source.is_test() && source.shipped().contains(name))
             .map(|source| source.path.as_str())
             .collect();
-        assert_eq!(users, [home], "{call} is called outside its home, or no longer there");
+        assert_eq!(users, homes, "{name} is used outside its homes, or no longer in one");
     }
+}
+
+#[test]
+fn the_main_loop_lets_go_of_the_console_before_its_services() {
+    let text = fs::read_to_string(root().join("app/src/run.rs")).unwrap();
+    let (_, rest) = text.split_once("pub struct Loop {").unwrap();
+    let (fields, _) = rest.split_once("\n}").unwrap();
+    let names = fields.lines().filter_map(|line| line.trim().split_once(": ").map(|(name, _)| name));
+    let found: Vec<&str> = names.filter(|name| DROPPED_IN_ORDER.contains(name)).collect();
+    assert_eq!(found, DROPPED_IN_ORDER, "fields drop in the order they stand");
 }
 
 #[test]
