@@ -18,6 +18,18 @@ fn a_stale_index_is_made_again_from_the_kept_file() {
 }
 
 #[test]
+fn an_index_with_impossible_counts_is_made_again() {
+    let (shop, id) = stocked("impossible", &[&entry("Paper")]);
+    let index = shop.read(&id.index());
+    let text = String::from_utf8(index.clone()).unwrap();
+    let forged = text.replacen("\t1\t0\t0\n", &format!("\t1\t{}\t1\n", usize::MAX), 1);
+    assert_ne!(forged, text);
+    let body = &forged[..=forged.trim_end().rfind('\n').unwrap()];
+    shop.rig.put(&id.index()[1..], &format!("{body}{:08X}\n", crc32fast::hash(body.as_bytes())));
+    assert_eq!((shop.names(id), shop.read(&id.index())), (vec!["Paper".into()], index));
+}
+
+#[test]
 fn a_fresh_index_is_read_without_the_file() {
     let at: Moment = Box::new(|op| matches!(op, Op::Open(path) if path.ends_with(".unistore")).then_some(Act::Fail));
     let shop = shop_with("fresh", None, at);

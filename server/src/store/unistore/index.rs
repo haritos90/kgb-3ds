@@ -103,7 +103,7 @@ fn row(line: &str) -> Option<(Release, Mark)> {
 fn catalogue(rows: &str, stamp: Stamp, left_out: LeftOut) -> Option<Catalogue> {
     let (releases, marks): (Vec<Release>, Vec<Mark>) =
         rows.lines().map(row).collect::<Option<Vec<_>>>()?.into_iter().unzip();
-    let skipped = left_out.unnamed + left_out.doubled;
+    let skipped = left_out.unnamed.checked_add(left_out.doubled)?;
     Some(Catalogue { stamp, releases: Releases { releases, skipped }, marks, left_out })
 }
 
