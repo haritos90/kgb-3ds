@@ -1,6 +1,7 @@
 //! The main loop: each frame as a row of phases.
 
 mod close;
+mod input;
 mod light;
 mod poll;
 mod sound;
@@ -22,23 +23,23 @@ use server::wifi::Link;
 use ui::Label;
 use ui::model::{Held, Key, Touch};
 use ui::pace::{Frames, Pace};
-use ui::screens::{Debounce, Finger, Point, Press};
+use ui::screens::{Debounce, Press};
 use ui::slide::Slide;
 
+use self::input::{Combo, Pressed};
 use crate::app::App;
-use crate::buttons::Buttons;
 use crate::done;
 use crate::language;
 use crate::lights::{Lights, Wait};
 use crate::mirror::{self, Drawing, Seen};
 use crate::music::lid_keys::LidKeys;
-use crate::nav::{self, Beacon, Filtered, Flow, Frame, Keys, LoneKeys, Nav};
+use crate::nav::{self, Beacon, Flow, Frame, Keys, LoneKeys, Nav};
 use crate::note::Note;
 use crate::old_tickets;
 use crate::period::{FRAME, KEY_REPEAT_DELAY, KEY_REPEAT_INTERVAL, TAB_SLIDE_FRAMES};
 use crate::plat::fs::Sd;
 use crate::plat::{self, Lid, Plat};
-use crate::remote::{Console, Inputs, Joined, Read, Source};
+use crate::remote::{Inputs, Source};
 use crate::screen::{self, Screens};
 use crate::takeover;
 use crate::trial::Proof;
@@ -50,36 +51,6 @@ use crate::view::View;
 #[expect(clippy::panic, reason = "only the panic screen can report early service failure")]
 fn opened<T, E: fmt::Debug>(outcome: Result<T, E>, service: Label) -> T {
     outcome.unwrap_or_else(|error| panic!("{}: {error:?}", language::text(service)))
-}
-
-/// Keys that act as a pair.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Combo {
-    /// The screenshot keys came to be held together.
-    Screenshot(Source),
-    /// L and R together, as the lights admit them.
-    Search,
-}
-
-/// One frame's buttons and touch, the console's and pages'.
-struct Pressed {
-    down: Buttons,
-    repeat: Buttons,
-    pad_edge: Buttons,
-    touch: Option<Touch>,
-    /// Who pressed, and what lights the screens.
-    joined: Joined,
-    /// The pair of keys that came down together.
-    combo: Option<Combo>,
-    /// Keys held now, and the Circle Pad's height.
-    held: Buttons,
-    stick: i16,
-}
-
-impl Pressed {
-    fn is_empty(&self) -> bool {
-        self.down.is_empty() && self.repeat.is_empty() && self.touch.is_none() && self.combo != Some(Combo::Search)
-    }
 }
 
 /// What acting on a frame's input led to.
@@ -337,55 +308,6 @@ impl Loop {
     /// Wi-Fi as the last poll saw it.
     fn is_wifi_seen(&self) -> bool {
         self.link.as_ref().is_some_and(|link| link.is_up)
-    }
-
-    /// Reads the buttons and what the touch acts on.
-    fn read_input(&mut self, now: Instant) -> Pressed {
-        self.hid.scan_input();
-        self.nav.drop_presses(&mut self.lone, &mut self.press);
-        let (down, up) = (plat::buttons(self.hid.keys_down()), plat::buttons(self.hid.keys_up()));
-        let keys = Read { down, up, repeat: plat::keys_repeating(), held: plat::buttons(self.hid.keys_held()) };
-        let settings = self.app.state.settings();
-        let at = keys.held.contains(Buttons::TOUCH).then(|| self.hid.touch_position());
-        let at = at.map(|(x, y)| Point { x: i32::from(x), y: i32::from(y) });
-        let finger = self.debounce.filter(at, now, settings.touch_delay.after());
-        let mut console = Console { keys, finger, stick: self.hid.circlepad_position().1 };
-        self.take_lid_keys(&mut console, now);
-        let mut joined = self.inputs.join(console, &self.app.state, now, self.nav.takes_presses());
-        let Read { mut down, up, mut repeat, held } = joined.keys;
-        let shot_keys = settings.screenshot_keys.on(self.plat.is_new_3ds);
-        let shot = LoneKeys::take_shot(shot_keys, &mut down, &mut repeat, (held, joined.own));
-        if !(down - Buttons::TOUCH).is_empty() {
-            self.press.stop();
-        }
-        let Filtered { is_chord, pad_edge } = if self.nav.takes_presses() {
-            // The PIN pad and key sequences type on the press.
-            self.lone.forget();
-            Filtered { is_chord: false, pad_edge: down }
-        } else {
-            self.lone.filter(&mut down, &mut repeat, (held, joined.own), up, now)
-        };
-        // Shoulders reach past a closed lid; read it again.
-        let is_chord = is_chord && self.admits_chord(now);
-        let combo = shot.map(Combo::Screenshot).or(is_chord.then_some(Combo::Search));
-        if joined.is_finger_taken {
-            self.press = Press::default();
-        }
-        // Console touches on dark or fading screens only light them.
-        if (self.lights.is_dark() || self.lights.is_fading()) && finger != Finger::Up {
-            self.press.forget();
-        }
-        let touch = joined.touch(&mut self.press, self.screens.shown_bottom(), now);
-        down.remove(Buttons::TOUCH);
-        Pressed { down, repeat, pad_edge, touch, joined, combo, held, stick: joined.stick }
-    }
-
-    /// A lone key, else what a still finger touches.
-    fn held(&self, held: Buttons) -> Option<Held> {
-        // Presses that act at once, or a test, light nothing.
-        let is_lighting = self.is_lit() && !self.nav.takes_presses() && !self.nav.is_testing();
-        let spot = || self.press.spot(self.screens.shown_bottom()).map(Held::Spot);
-        self.lone.held(held).map(Held::Key).or_else(|| self.press.held()).or_else(spot).filter(|_| is_lighting)
     }
 
     /// Picks up after the HOME menu and after sleep.
