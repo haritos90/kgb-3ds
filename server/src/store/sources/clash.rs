@@ -115,12 +115,6 @@ impl Named {
 }
 
 impl Opened {
-    /// The app that its name copies or a script touches.
-    pub fn clash(&self, console: &Console<'_>) -> Option<Clashing> {
-        let copied = self.twin(console.signed).filter(|(by, _)| *by == Clash::Name).map(passes);
-        copied.or_else(|| self.among(&self.app.details.scripts, None, console))
-    }
-
     /// Whom its script at `at` touches, its twin last.
     pub fn script_clash(&self, at: usize, console: &Console<'_>) -> Option<Clashing> {
         let script = self.app.details.scripts.get(at..=at)?;

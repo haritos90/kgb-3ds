@@ -60,7 +60,7 @@ fn a_script_that_touches_a_signed_app_is_marked_whatever_the_entry_says() {
     let found = |steps: &str| {
         let opened = opened(&shop, &scripted(&[steps]));
         assert!(opened.app.details.scripts[0].plan.is_ok(), "{steps}: {:?}", opened.app.details.scripts[0].plan);
-        opened.clash(&console(&shop, &noted, &signed)).map(|clash| (clash.app, clash.by, clash.origin))
+        opened.script_clash(0, &console(&shop, &noted, &signed)).map(|clash| (clash.app, clash.by, clash.origin))
     };
     let by = |app: &str, by: Clash| Some((app.to_string(), by, Origin::Table));
     let cases = [
@@ -103,16 +103,19 @@ fn a_script_that_touches_what_another_store_placed_is_marked() {
     let own = StoreId::of(LINK).origin();
     let file = opened(&shop, &scripted(&[&download("/Skins/leaf.png")]));
     let patch = opened(&shop, &scripted(&[&download("/luma/titles/000400000FA00100/code.ips")]));
-    let titled = opened(&shop, r#"{"info":{"title":"Copy","title_ids":[1024001]}}"#);
+    let titled = opened(
+        &shop,
+        &scripted(&[&download("/x")]).replace(r#""title":"Copy""#, r#""title":"Copy","title_ids":[1024001]"#),
+    );
     for (origin, is_unfinished) in [(&other, false), (&other, true), (&Origin::Table, false), (&own, false)] {
         let run = Installed { is_unfinished, ..run(origin.clone(), "Lamp", "v1", "2026-05-01", placed.clone()) };
         let (unfinished, installed) = vec![run].into_iter().partition(|run| run.is_unfinished);
         let noted = Noted { installed, unfinished };
         let console = console(&shop, &noted, &[]);
         let is_other = *origin != own;
-        assert_eq!(file.clash(&console), by(Clash::File, origin).filter(|_| is_other));
-        assert_eq!(patch.clash(&console), by(Clash::Title, origin).filter(|_| is_other));
-        assert_eq!(titled.clash(&console), by(Clash::Title, origin).filter(|_| is_other));
+        assert_eq!(file.script_clash(0, &console), by(Clash::File, origin).filter(|_| is_other));
+        assert_eq!(patch.script_clash(0, &console), by(Clash::Title, origin).filter(|_| is_other));
+        assert_eq!(titled.script_clash(0, &console), by(Clash::Title, origin).filter(|_| is_other));
     }
 }
 
@@ -127,11 +130,9 @@ fn each_script_is_marked_by_itself_and_a_name_marks_all() {
     };
     let by = |app: &str, by: Clash| Some((app.to_string(), by));
     assert_eq!(names(&app), [None, by("Relay", Clash::File), by("Paddle", Clash::File), None]);
-    assert_eq!(app.clash(&console).unwrap().app, "Paddle", "the first of the signed table");
     let named = opened(&shop, &text.replace("Copy", "RE\u{200d}LAY"));
     let relay = by("Relay", Clash::Name);
     assert_eq!(names(&named), [relay.clone(), relay, by("Paddle", Clash::File), None]);
-    assert_eq!(named.clash(&console).unwrap().by, Clash::Name, "the whole app by its name first");
 }
 
 #[test]
@@ -172,7 +173,7 @@ fn files_too_many_to_note_are_marked_by_their_folder() {
         shop.rig.put(&STORE_FILE[1..], &text);
         let noted = shop.rig.store.noted().unwrap();
         assert_eq!(noted.installed.len(), 1);
-        assert_eq!(app.clash(&console(&shop, &noted, &[])).map(|clash| clash.by), by, "{unlisted}");
+        assert_eq!(app.script_clash(0, &console(&shop, &noted, &[])).map(|clash| clash.by), by, "{unlisted}");
     }
 }
 
