@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::*;
+use crate::config::UndoSpace;
 use crate::state::{Finished, JobEnd, Kind};
 
 /// `/apps/tool.3dsx` new and `/3ds/tool.3dsx` older.
@@ -21,8 +22,41 @@ fn bench(name: &str, state: &Arc<State>, at: Moment) -> io::Result<(PathBuf, Arc
 }
 
 #[test]
-fn a_homebrew_copy_is_listed_as_writing_and_ends_done() {
+fn a_homebrew_copy_keeps_the_older_one_for_undo() {
     let state = State::new(Settings::default());
+    let (root, installer) = bench("homebrew-undo", &state, Box::new(|_| None)).unwrap();
+    card::ensure_dirs(installer.fs.as_ref(), dirs::APP).unwrap();
+    assert_eq!(installer.loses_homebrew("/apps/tool.3dsx").unwrap(), None);
+    installer.place_homebrew("/apps/tool.3dsx").unwrap();
+    assert_eq!(std::fs::read(root.join("3ds/tool.3dsx")).unwrap(), b"new build");
+    let entries = undo::entries(installer.fs.as_ref(), &state).unwrap();
+    assert_eq!(entries.len(), 1);
+    undo::restore(installer.fs.as_ref(), &state, entries[0].id).unwrap();
+    assert_eq!(std::fs::read(root.join("3ds/tool.3dsx")).unwrap(), b"old build");
+    installer.stop();
+}
+
+#[test]
+fn a_homebrew_copy_names_the_program_undo_cannot_keep() {
+    let state = State::new(Settings { undo_space: UndoSpace::OFF, ..Settings::default() });
+    let (root, installer) = bench("homebrew-lost", &state, Box::new(|_| None)).unwrap();
+    let loses = |source: &str| installer.loses_homebrew(source).unwrap();
+    assert_eq!(loses("/apps/tool.3dsx").as_deref(), Some("/3ds/tool.3dsx"));
+    assert_eq!((loses("/apps/other.3dsx"), loses("/3ds/TOOL.3DSX")), (None, None));
+    std::fs::create_dir_all(root.join("3ds/tool")).unwrap();
+    std::fs::write(root.join("3ds/tool/tool.3dsx"), b"in its folder").unwrap();
+    assert_eq!(loses("/apps/tool.3dsx").as_deref(), Some("/3ds/tool/tool.3dsx"));
+    let limit = UndoSpace::ALL[1];
+    state.set_settings(Settings { undo_space: limit, ..Settings::default() });
+    assert_eq!(loses("/apps/tool.3dsx"), None);
+    std::fs::File::create(root.join("3ds/tool/tool.3dsx")).unwrap().set_len(limit.bytes() + 1).unwrap();
+    assert_eq!(loses("/apps/tool.3dsx").as_deref(), Some("/3ds/tool/tool.3dsx"));
+    installer.stop();
+}
+
+#[test]
+fn a_homebrew_copy_is_listed_as_writing_and_ends_done() {
+    let state = State::new(Settings { undo_space: UndoSpace::OFF, ..Settings::default() });
     let (saw_copy, saw_drop, all_listed) =
         (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(true)));
     let (copy_flag, drop_flag, listed_flag, watched) =

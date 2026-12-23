@@ -1,5 +1,6 @@
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
+use std::time::Instant;
 
 use server::config::{Settings, UndoSpace};
 use server::state::{Job, Kind, Reach, Subject};
@@ -10,6 +11,8 @@ use crate::buttons::Buttons;
 use crate::nav::files::actions::Action;
 use crate::nav::tests::{answer, choose, confirm, files, listed, prompt, select};
 use crate::nav::{Keys, Nav};
+use crate::period::CONFIRM_GUARD;
+use crate::remote::Source;
 use crate::tests::{Bench, Fake, SpyFs, answered, card, root};
 use crate::view::View;
 use crate::whole::FsExt;
@@ -152,6 +155,39 @@ fn a_folder_is_called_lost_until_it_is_weighed_and_fits() {
     sized(name, "box/pack/big.bin", limit);
     choose(&mut bench, "pack", Action::Paste);
     assert_eq!(warned(&mut bench), forever("Replace deletes the old one forever"));
+}
+
+#[test]
+fn a_program_that_undo_cannot_keep_is_asked_about_before_the_copy() {
+    let name = "clash-homebrew";
+    let mut bench = files(name, &["tool.3dsx"]);
+    bench.app.sd.write_all("/3ds/tool.3dsx", b"old").unwrap();
+    bench.app.update_settings(|settings| settings.undo_space = UndoSpace::OFF);
+    let copy = |bench: &mut Bench| {
+        choose(bench, "tool.3dsx", Action::Install);
+        bench.screens();
+    };
+    copy(&mut bench);
+    assert_eq!(warned(&mut bench), forever("Replace deletes the old one forever"));
+    assert_eq!(prompt(&mut bench).name, "/3ds/tool.3dsx");
+    // A page removes nothing.
+    let replaces = Buttons::from(Key::Y);
+    bench.nav.ask_since = Instant::now().checked_sub(CONFIRM_GUARD).unwrap();
+    bench.keys(&Keys::new(replaces, replaces, replaces, (Buttons::empty(), 0), None).by(Source::Page));
+    assert_eq!(bench.toast().as_deref(), Some("Only on the console"));
+    bench.press(Key::B);
+    assert_eq!(read(&bench, "/3ds/tool.3dsx"), "old");
+    copy(&mut bench);
+    confirm(&mut bench);
+    bench.screens();
+    assert_eq!(read(&bench, "/3ds/tool.3dsx"), read(&bench, "/tool.3dsx"));
+    // One that undo keeps goes there unasked.
+    bench.app.sd.write_all("/3ds/tool.3dsx", b"old").unwrap();
+    bench.app.update_settings(|settings| settings.undo_space = UndoSpace::ALL[1]);
+    copy(&mut bench);
+    assert!(bench.nav.ask.is_none());
+    assert_eq!(read(&bench, "/3ds/tool.3dsx"), read(&bench, "/tool.3dsx"));
+    assert_eq!(server::undo::entries(bench.app.sd.as_ref(), &bench.app.state).unwrap().len(), 1);
 }
 
 #[test]

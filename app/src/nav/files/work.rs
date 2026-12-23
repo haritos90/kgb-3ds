@@ -17,6 +17,8 @@ use server::storage::{self, OnClash, Pace, Storage, Unpack};
 use server::toast::Toast;
 use server::undo;
 
+use super::Ask;
+use super::clash::Clash;
 use super::manager::Measured;
 use super::prompts::Blocked;
 use crate::app::App;
@@ -128,7 +130,13 @@ pub fn place(app: &App, path: String) {
     let (open, state, refusals) = (app.installer_opener(), app.state.clone(), app.refusals.clone());
     let job = jobs::job(Job::Copy, std::slice::from_ref(&path));
     let run = Box::new(move || {
-        let placed = open().map_err(Fault::from).and_then(|installer| installer.place_homebrew(&path));
+        let placed = open().map_err(Fault::from).and_then(|installer| {
+            if let Some(old) = installer.loses_homebrew(&path)? {
+                refusals.ask(Ask::Clash(Clash::ending(path.clone(), &old)));
+                return Ok(());
+            }
+            installer.place_homebrew(&path).map(drop)
+        });
         if let Err(fault) = placed
             && !fault.is_cancelled()
         {

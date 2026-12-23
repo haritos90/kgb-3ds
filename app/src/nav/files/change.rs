@@ -271,7 +271,7 @@ impl State {
 
     /// The clipboard is used up once pasted.
     fn paste(&mut self, app: &App, paste: Work) {
-        self.manager.clipboard = None;
+        self.manager.clipboard.take_if(|clip| matches!(&paste, Work::Paste { sources, .. } if *sources == clip.paths));
         self.clear_marks();
         self.submit(app, paste);
     }

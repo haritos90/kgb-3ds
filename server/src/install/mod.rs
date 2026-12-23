@@ -19,7 +19,7 @@ use crate::state::Note;
 use crate::state::{self, Active, Counter, SaveNote, State, Subject, Versions};
 use crate::storage::joined::Storages;
 use crate::title_id;
-use crate::{card, card::dirs};
+use crate::{card, card::dirs, undo};
 
 mod crowd;
 pub mod errand;
@@ -360,6 +360,16 @@ impl Installer {
         })?;
         Ok(warnings)
     }
+    /// The program that placing `source` would end for good.
+    pub fn loses_homebrew(&self, source: &str) -> Result<Option<String>> {
+        let target = homebrew_target(self.fs.as_ref(), paths::name(source))?;
+        let old = card::metadata(self.fs.as_ref(), &target)?.filter(|_| !paths::is_same(&target, source));
+        let is_lost = old.is_some_and(|old| {
+            let item = undo::Item::stored(undo::Kind::Replaced, &target, old.is_folder, old.size);
+            !undo::would_keep(undo::limit_now(&self.state), &[item])
+        });
+        Ok(is_lost.then_some(target))
+    }
     /// Copies a `.3dsx` to where the Homebrew Launcher looks.
     pub fn place_homebrew(&self, source: &str) -> Result<String> {
         let name = paths::name(source);
@@ -381,7 +391,7 @@ impl Installer {
         let fs = self.fs.as_ref();
         let job = state::Job::new(state::Kind::Copy, Subject::Path(source.into()));
         let active = self.state.begin(job, entry.size, state::Reach::Anywhere);
-        let at = Replacing { fs, card: None, state: &self.state, transfer: &active.transfer, moved_from: None };
+        let at = Replacing { fs, card: Some(fs), state: &self.state, transfer: &active.transfer, moved_from: None };
         let copies = self.state.copies_in(fs, dirs::HOMEBREW);
         // An older copy stays until the new one is whole.
         let copied = files::copy_over(&at, source, &target, &mut 0)

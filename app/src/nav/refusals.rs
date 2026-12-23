@@ -35,7 +35,12 @@ impl Refusals {
 
     /// Opens the blocked prompt: `why` `name` cannot be acted on.
     pub fn block(&self, name: &str, why: Blocked) {
-        self.0.locked().blocked = Some(Ask::Blocked { name: name.to_string(), why });
+        self.ask(Ask::Blocked { name: name.to_string(), why });
+    }
+
+    /// Opens `ask`, which holds a press back.
+    pub(super) fn ask(&self, ask: Ask) {
+        self.0.locked().blocked = Some(ask);
     }
 
     pub fn take_toast(&self) -> Option<Raised> {

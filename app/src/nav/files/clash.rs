@@ -78,14 +78,19 @@ fn taken(listed: &[Entry], sources: &[String], target: &str, is_moving: bool) ->
 impl Clash {
     #[cfg(test)]
     pub(in crate::nav) fn for_hint_test() -> Clash {
+        Clash { is_lost: false, ..Clash::ending("/from/file".into(), "/to/file") }
+    }
+
+    /// A copy of `source` over `old`, which undo cannot keep.
+    pub(super) fn ending(source: String, old: &str) -> Clash {
         Clash {
-            sources: vec!["/from/file".into()],
-            target: "/to".into(),
+            sources: vec![source],
+            target: paths::parent(old).to_string(),
             is_moving: false,
-            names: vec!["file".into()],
+            names: vec![old.to_string()],
             keeps_both: false,
             beside: None,
-            is_lost: false,
+            is_lost: true,
             unweighed: None,
             room: 0,
         }
