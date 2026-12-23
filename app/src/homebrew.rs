@@ -414,7 +414,8 @@ impl App {
 
     /// Whether a check runs, or would start with Wi-Fi.
     pub fn wants_network(&self, now: Instant) -> bool {
-        self.homebrew.is_running() || self.stores.is_waiting() || self.due_checks(true, now).is_some()
+        let is_fetching = || self.stores.list().iter().any(|source| self.stores.is_fetching(source.id));
+        self.homebrew.is_running() || is_fetching() || self.due_checks(true, now).is_some()
     }
 
     /// The checks that are due: each launch, once settled.

@@ -76,6 +76,27 @@ fn an_update_found_at_the_start_shows_when_the_section_opens() {
 }
 
 #[test]
+fn a_fetch_that_waits_or_runs_keeps_the_network() {
+    let mut bench = shop("added-network", &[sold("Moth Radio")]);
+    let id = bench.app.stores.list()[0].id;
+    let wants = |bench: &Bench| bench.app.wants_network(Instant::now());
+    assert!(!wants(&bench));
+    bench.app.stores.refresh(id, server::state::Reach::Anywhere).unwrap();
+    assert!(wants(&bench), "it waits");
+    let go = Arc::<AtomicBool>::default();
+    let bytes = shelf(SHELF, 2, &[]).into_bytes();
+    bench.fake.host.sites.serve(LINK, Site::Paused { bytes, at: 1, go: go.clone() });
+    bench.fake.all_workers_apart.store(true, Ordering::Relaxed);
+    bench.app.work_stores();
+    wait_until(|| !bench.app.stores.is_waiting(), "the fetch's start");
+    assert!(wants(&bench), "it runs");
+    go.store(true, Ordering::Relaxed);
+    wait_until(|| !bench.app.stores.is_fetching(id), "the fetch's end");
+    settle(&mut bench);
+    assert!(!wants(&bench));
+}
+
+#[test]
 fn closing_ends_a_fetch_and_an_install_and_keeps_the_store() {
     for what in ["fetch", "install", "sheet"] {
         let mut bench = shop(&format!("added-close-{what}"), &[sold("Moth Radio")]);
