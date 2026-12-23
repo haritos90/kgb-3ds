@@ -65,7 +65,7 @@ pub(super) fn ask_info(web: &Web<'_>, link: &str) -> Result<Info> {
     let asked = web.get(link, &mut |length, body| {
         let mut incoming = Incoming::new(body, web.transfer.clone(), length);
         incoming.most = Some((MOST_INFO_BYTES, Failure::ReplyTooLarge));
-        found = Some(unistore::info(incoming)?);
+        found = Some(unistore::info(&mut incoming)?);
         Ok(0)
     });
     asked.map_err(fault)?;

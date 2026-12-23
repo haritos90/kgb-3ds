@@ -1,6 +1,6 @@
 //! An entry's `info`, worded as the signed table words it.
 
-use std::io::{self, Read};
+use std::io;
 
 use super::Mark;
 use super::values::{Value, Values};
@@ -72,12 +72,12 @@ fn day(text: &str) -> String {
 }
 
 /// The next value as a link a script could follow.
-fn address<R: Read>(values: &mut Values<R>) -> io::Result<Option<String>> {
+fn address(values: &mut Values<'_>) -> io::Result<Option<String>> {
     Ok(values.whole_text(MOST_LINK_BYTES)?.and_then(|text| link(&text).ok()))
 }
 
 /// The items of the next list as cells, each once.
-fn cells<R: Read>(values: &mut Values<R>) -> io::Result<Vec<String>> {
+fn cells(values: &mut Values<'_>) -> io::Result<Vec<String>> {
     let mut found: Vec<String> = Vec::new();
     for item in values.list(MOST_ITEMS, |value| value.whole_text(MOST_NAME_BYTES))? {
         // An index row joins its items by `|`.
@@ -91,7 +91,7 @@ fn cells<R: Read>(values: &mut Values<R>) -> io::Result<Vec<String>> {
 }
 
 /// The title IDs of the next list, each once.
-fn ids<R: Read>(values: &mut Values<R>) -> io::Result<Vec<u64>> {
+fn ids(values: &mut Values<'_>) -> io::Result<Vec<u64>> {
     let mut found = Vec::new();
     for id in values.list(MOST_ITEMS, |value| u32::try_from(value.number()?).ok())? {
         if !found.contains(&u64::from(id)) {
@@ -102,17 +102,17 @@ fn ids<R: Read>(values: &mut Values<R>) -> io::Result<Vec<u64>> {
 }
 
 /// The next value as a name; empty without one.
-pub(super) fn name<R: Read>(values: &mut Values<R>) -> io::Result<String> {
+pub(super) fn name(values: &mut Values<'_>) -> io::Result<String> {
     Ok(named(&values.whole_text(MOST_NAME_BYTES)?.unwrap_or_default()))
 }
 
 /// The next value's text on one line, bounded.
-fn short<R: Read>(values: &mut Values<R>) -> io::Result<String> {
+fn short(values: &mut Values<'_>) -> io::Result<String> {
     Ok(named(&values.text()?.unwrap_or_default()))
 }
 
 /// The pictures of the next list.
-fn shots<R: Read>(values: &mut Values<R>) -> io::Result<Vec<Shot>> {
+fn shots(values: &mut Values<'_>) -> io::Result<Vec<Shot>> {
     let depth = values.depth();
     let mut shots = Vec::new();
     if matches!(values.value()?, Value::List) {
@@ -130,7 +130,7 @@ fn shots<R: Read>(values: &mut Values<R>) -> io::Result<Vec<Shot>> {
 }
 
 /// One picture, its object open.
-fn shot<R: Read>(values: &mut Values<R>) -> io::Result<Option<Shot>> {
+fn shot(values: &mut Values<'_>) -> io::Result<Option<Shot>> {
     let (mut picture, mut caption) = (None, None);
     while let Some(key) = values.key()? {
         match key.as_str() {
@@ -144,7 +144,7 @@ fn shot<R: Read>(values: &mut Values<R>) -> io::Result<Option<Shot>> {
 
 impl Facts {
     /// The next value's facts; none unless it is an object.
-    pub(super) fn read<R: Read>(values: &mut Values<R>) -> io::Result<Option<Facts>> {
+    pub(super) fn read(values: &mut Values<'_>) -> io::Result<Option<Facts>> {
         if !values.enters_object()? {
             return Ok(None);
         }
@@ -160,7 +160,7 @@ impl Facts {
         Ok(Some(facts))
     }
 
-    fn take<R: Read>(&mut self, key: &str, values: &mut Values<R>) -> io::Result<()> {
+    fn take(&mut self, key: &str, values: &mut Values<'_>) -> io::Result<()> {
         let Facts { release, mark, details } = self;
         match key {
             "title" => release.name = name(values)?,

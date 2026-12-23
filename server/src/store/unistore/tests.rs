@@ -36,7 +36,7 @@ pub(in crate::store) fn entry(title: &str) -> String {
 }
 
 fn apps(text: &str) -> std::io::Result<Apps> {
-    read(text.as_bytes(), None).map(Option::unwrap)
+    read(&mut text.as_bytes(), None).map(Option::unwrap)
 }
 
 fn catalogue(text: &str) -> Catalogue {
@@ -51,11 +51,11 @@ fn added() -> Origin {
 fn open(text: &str, row: usize) -> App {
     let mark = &catalogue(text).marks[row];
     let at = mark.at as usize;
-    App::read(&text.as_bytes()[at..at + mark.length as usize], &added()).unwrap()
+    App::read(&mut &text.as_bytes()[at..at + mark.length as usize], &added()).unwrap()
 }
 
 fn fault(text: &[u8]) -> Fault {
-    let error = read(text, None).err().unwrap();
+    let error = read(&mut &*text, None).err().unwrap();
     Fault::of_io(&error)
 }
 
@@ -111,7 +111,7 @@ fn a_store_says_who_it_is_first_or_last() {
     let first = format!(r#"{{"extra":[1,{{}}],"storeInfo":{},"storeContent":[{}]}}"#, own_lines(5), entry("Paper"));
     let first = apps(&first).unwrap();
     assert_eq!((first.info, first.rows.is_empty(), first.count), (info.clone(), false, 1));
-    assert_eq!(super::info(own_lines(5).as_bytes()).unwrap(), info);
+    assert_eq!(super::info(&mut own_lines(5).as_bytes()).unwrap(), info);
     let four = store(5, &[&entry("Paper")]).replace(r#""version":3"#, r#""version":4"#);
     assert_eq!(apps(&four).unwrap().info, info);
 }
@@ -120,11 +120,11 @@ fn a_store_says_who_it_is_first_or_last() {
 fn a_store_of_the_known_revision_is_left_where_that_is_read() {
     let first =
         |revision: i64| format!(r#"{{"storeInfo":{},"storeContent":[{}"#, own_lines(revision), "x".repeat(9999));
-    assert!(read(first(5).as_bytes(), Some(5)).unwrap().is_none());
-    assert!(read(store(5, &[&entry("Paper")]).as_bytes(), Some(5)).unwrap().is_none());
+    assert!(read(&mut first(5).as_bytes(), Some(5)).unwrap().is_none());
+    assert!(read(&mut store(5, &[&entry("Paper")]).as_bytes(), Some(5)).unwrap().is_none());
     for revision in [-1, 4, 6] {
-        assert!(read(first(revision).as_bytes(), Some(5)).is_err(), "{revision} is read on");
-        assert_eq!(read(store(revision, &[]).as_bytes(), Some(5)).unwrap().unwrap().info.revision, revision);
+        assert!(read(&mut first(revision).as_bytes(), Some(5)).is_err(), "{revision} is read on");
+        assert_eq!(read(&mut store(revision, &[]).as_bytes(), Some(5)).unwrap().unwrap().info.revision, revision);
     }
 }
 

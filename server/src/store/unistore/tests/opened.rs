@@ -125,7 +125,7 @@ fn a_script_of_an_added_store_reaches_no_start_up_path() {
     ] {
         assert_eq!(refusal(step).map(|fault| fault.failure), Some(Failure::ScriptUnsigned), "{step}");
         let entry = format!(r#"{{"info":{{"title":"A"}},"a":[{step}]}}"#);
-        let signed = App::read(entry.as_bytes(), &Origin::Table).unwrap();
+        let signed = App::read(&mut entry.as_bytes(), &Origin::Table).unwrap();
         assert!(signed.details.scripts[0].plan.is_ok(), "{step}");
     }
 }
@@ -209,8 +209,8 @@ fn long_texts_are_cut_and_long_links_dropped() {
 #[test]
 fn an_entry_is_read_from_its_first_byte_to_its_last() {
     let text = entry("Paper");
-    assert!(App::read(text.as_bytes(), &added()).is_ok());
+    assert!(App::read(&mut text.as_bytes(), &added()).is_ok());
     for wrong in [&text[1..], &text[..text.len() - 1], &format!("{text}x"), "[]", "{}", r#"{"a":[]}"#] {
-        assert!(App::read(wrong.as_bytes(), &added()).is_err());
+        assert!(App::read(&mut wrong.as_bytes(), &added()).is_err());
     }
 }

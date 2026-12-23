@@ -28,7 +28,7 @@ pub(in crate::store) struct Apps {
 }
 
 /// Reads a whole store file; none at the revision `known`.
-pub(in crate::store) fn read(source: impl Read, known: Option<i64>) -> io::Result<Option<Apps>> {
+pub(in crate::store) fn read(source: &mut dyn Read, known: Option<i64>) -> io::Result<Option<Apps>> {
     let mut values = Values::new(source, MOST_LINK_BYTES);
     if !values.enters_object()? {
         return Err(not_a_store("byte 0"));
@@ -56,7 +56,7 @@ pub(in crate::store) fn read(source: impl Read, known: Option<i64>) -> io::Resul
 }
 
 /// Reads a file of `storeInfo`'s lines alone.
-pub(in crate::store) fn info(source: impl Read) -> io::Result<Info> {
+pub(in crate::store) fn info(source: &mut dyn Read) -> io::Result<Info> {
     let mut values = Values::new(source, MOST_LINK_BYTES);
     let info = store_info(&mut values)?;
     values.next()?;
@@ -64,7 +64,7 @@ pub(in crate::store) fn info(source: impl Read) -> io::Result<Info> {
 }
 
 /// The next value as a store's own lines.
-fn store_info<R: Read>(values: &mut Values<R>) -> io::Result<Info> {
+fn store_info(values: &mut Values<'_>) -> io::Result<Info> {
     if !values.enters_object()? {
         return Err(not_a_store("storeInfo"));
     }
@@ -101,7 +101,7 @@ fn is_3ds_file(name: &str) -> bool {
 
 impl Apps {
     /// The next value's entries, which must be a list.
-    fn read<R: Read>(values: &mut Values<R>) -> io::Result<Apps> {
+    fn read(values: &mut Values<'_>) -> io::Result<Apps> {
         if !matches!(values.value()?, Value::List) {
             return Err(not_a_store("storeContent"));
         }
@@ -138,7 +138,7 @@ impl Apps {
 }
 
 /// An app's entry, its object open; none without facts.
-fn entry<R: Read>(values: &mut Values<R>) -> io::Result<Option<Facts>> {
+fn entry(values: &mut Values<'_>) -> io::Result<Option<Facts>> {
     let at = values.offset() - 1;
     let mut facts = None;
     let (mut has_3ds_file, mut scripts) = (false, 0);
@@ -171,7 +171,7 @@ struct Download {
 }
 
 /// Looks through the next value, a download, keeping nothing.
-fn download<R: Read>(values: &mut Values<R>) -> io::Result<Download> {
+fn download(values: &mut Values<'_>) -> io::Result<Download> {
     let outside = values.depth();
     let (mut found, mut is_script) = (Download::default(), true);
     loop {

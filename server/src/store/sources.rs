@@ -143,9 +143,9 @@ impl Sources {
         if let Some(found) = index::read(fs, &id.index(), stamp)? {
             return Ok(found);
         }
-        let file = Reader { file: fs.open(&path)?, offset: 0, remaining: stamp.size };
+        let mut file = Reader { file: fs.open(&path)?, offset: 0, remaining: stamp.size };
         // It was whole when kept: whatever fails now changed it.
-        let apps = unistore::read(file, None).ok().flatten().ok_or_else(changed)?;
+        let apps = unistore::read(&mut file, None).ok().flatten().ok_or_else(changed)?;
         self.keep_index(id, stamp, &apps);
         apps.catalogue(stamp).ok_or_else(changed)
     }
@@ -168,8 +168,8 @@ impl Sources {
             let detail = Some(format!("{} KiB", mark.length >> 10));
             return Err(Fault { failure: Failure::ReplyTooLarge, detail });
         }
-        let entry = Reader { file: fs.open(&path)?, offset: mark.at, remaining: mark.length.into() };
-        let app = App::read(entry, &id.origin())?;
+        let mut entry = Reader { file: fs.open(&path)?, offset: mark.at, remaining: mark.length.into() };
+        let app = App::read(&mut entry, &id.origin())?;
         if app.release.name == release.name { Ok(Opened { store: id, app }) } else { Err(changed()) }
     }
 

@@ -53,12 +53,12 @@ impl Letters {
 }
 
 /// A source whose bytes must be UTF-8 throughout.
-pub(super) struct Checked<R> {
-    source: R,
+pub(super) struct Checked<'a> {
+    source: &'a mut dyn Read,
     letters: Letters,
 }
 
-impl<R: Read> Read for Checked<R> {
+impl Read for Checked<'_> {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
         let count = self.source.read(buffer)?;
         if self.letters.follow(&buffer[..count]) { Ok(count) } else { Err(not_a_store("UTF-8")) }
@@ -83,11 +83,11 @@ pub(super) enum Value {
 }
 
 /// The document's values, one at a time.
-pub(super) struct Values<R>(Reader<Checked<R>>);
+pub(super) struct Values<'a>(Reader<Checked<'a>>);
 
-impl<R: Read> Values<R> {
+impl<'a> Values<'a> {
     /// Strings past `text` bytes are cut there.
-    pub(super) fn new(source: R, text: usize) -> Values<R> {
+    pub(super) fn new(source: &'a mut dyn Read, text: usize) -> Values<'a> {
         let limits = Limits { depth: MOST_DEPTH, text, long: LongText::Cut };
         Values(Reader::new(Checked { source, letters: Letters::default() }, limits))
     }

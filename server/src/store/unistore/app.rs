@@ -20,12 +20,12 @@ const NESTED: &str = "[]";
 
 impl App {
     /// Reads the one entry `source` holds, of the store `from`.
-    pub(in crate::store) fn read(source: impl Read, from: &Origin) -> io::Result<App> {
+    pub(in crate::store) fn read(source: &mut dyn Read, from: &Origin) -> io::Result<App> {
         let mut values = Values::new(source, MOST_FILE_BYTES);
         if !values.enters_object()? {
             return Err(not_a_store("byte 0"));
         }
-        let mut facts = None;
+        let (mut app, mut has_facts) = (App::default(), None);
         let mut scripts: Vec<Script> = Vec::new();
         let mut parts = 0;
         while let Some(key) = values.key()? {
@@ -33,22 +33,24 @@ impl App {
             let name = named(&key);
             let is_taken = scripts.iter().any(|script| script.name == name);
             match key.as_str() {
-                "info" if facts.is_none() => facts = Some(Facts::read(&mut values)?),
+                "info" if has_facts.is_none() => has_facts = Some(app.take(&mut values)?),
                 "info" => values.skip()?,
                 _ if is_whole && !name.is_empty() && !is_taken && scripts.len() < MOST_SCRIPTS => {
-                    let mut found = script(&mut values, name, from)?;
-                    if let Some(script) = &mut found {
-                        keep(script, &mut parts);
-                    }
-                    scripts.extend(found);
+                    scripts.extend(script(&mut values, name, from, &mut parts)?);
                 }
                 _ => values.skip()?,
             }
         }
         values.next()?;
-        let mut facts = facts.flatten().ok_or_else(|| not_a_store("info"))?;
-        facts.details.scripts = scripts;
-        Ok(App { release: facts.release, details: facts.details })
+        app.details.scripts = scripts;
+        if has_facts == Some(true) { Ok(app) } else { Err(not_a_store("info")) }
+    }
+
+    /// Takes the next value's facts; false when it has none.
+    fn take(&mut self, values: &mut Values<'_>) -> io::Result<bool> {
+        let Some(Facts { release, details, .. }) = Facts::read(values)? else { return Ok(false) };
+        *self = App { release, details };
+        Ok(true)
     }
 }
 
@@ -68,7 +70,7 @@ fn keep(script: &mut Script, parts: &mut usize) {
 }
 
 /// The next value as a download; none without steps.
-fn script<R: Read>(values: &mut Values<R>, name: String, from: &Origin) -> io::Result<Option<Script>> {
+fn script(values: &mut Values<'_>, name: String, from: &Origin, parts: &mut usize) -> io::Result<Option<Script>> {
     let mut script = Script { name, size: None, build: None, plan: Ok(Plan::default()) };
     let outside = values.depth();
     let has_steps = match values.value()? {
@@ -82,11 +84,12 @@ fn script<R: Read>(values: &mut Values<R>, name: String, from: &Origin) -> io::R
     values.leave(outside)?;
     script.finish();
     script.plan = script.plan.and_then(|plan| plan.check(from).map(|()| plan));
+    keep(&mut script, parts);
     Ok(has_steps.then_some(script))
 }
 
 /// A download's own fields, its object open.
-fn fields<R: Read>(values: &mut Values<R>, script: &mut Script) -> io::Result<bool> {
+fn fields(values: &mut Values<'_>, script: &mut Script) -> io::Result<bool> {
     let inside = values.depth();
     let mut has_steps = false;
     while let Some(key) = values.key()? {
@@ -107,12 +110,12 @@ fn fields<R: Read>(values: &mut Values<R>, script: &mut Script) -> io::Result<bo
 }
 
 /// The next value as a download's size or build.
-fn field<R: Read>(values: &mut Values<R>) -> io::Result<Option<String>> {
+fn field(values: &mut Values<'_>) -> io::Result<Option<String>> {
     Ok(values.whole_text(MOST_NAME_BYTES)?.map(|text| named(&text)))
 }
 
 /// Adds the open list's steps, checked as signed ones are.
-fn steps<R: Read>(values: &mut Values<R>, script: &mut Script) -> io::Result<()> {
+fn steps(values: &mut Values<'_>, script: &mut Script) -> io::Result<()> {
     let inside = values.depth();
     loop {
         match values.value()? {
@@ -126,7 +129,7 @@ fn steps<R: Read>(values: &mut Values<R>, script: &mut Script) -> io::Result<()>
 }
 
 /// A step's kind, fields and values; nothing of too many.
-fn step<R: Read>(values: &mut Values<R>) -> io::Result<Vec<String>> {
+fn step(values: &mut Values<'_>) -> io::Result<Vec<String>> {
     let inside = values.depth();
     let (mut kind, mut cells) = (None, vec![String::new()]);
     while let Some(key) = values.key()? {

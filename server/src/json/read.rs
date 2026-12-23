@@ -74,16 +74,16 @@ pub enum Error {
 type Result<T> = std::result::Result<T, Error>;
 
 /// The source's bytes, one chunk in memory.
-struct Input<R> {
-    source: R,
+struct Input<R: ?Sized> {
     chunk: Box<[u8]>,
     at: usize,
     end: usize,
     /// Bytes of earlier chunks.
     before: u64,
+    source: R,
 }
 
-impl<R: Read> Input<R> {
+impl Input<dyn Read + '_> {
     /// What is left of the chunk; empty at the end.
     fn rest(&mut self) -> Result<&[u8]> {
         while self.at == self.end {
@@ -224,31 +224,57 @@ enum Token {
 }
 
 /// Reads one document from `R`; done after an error.
-pub struct Reader<R> {
-    input: Input<R>,
+pub struct Reader<R: ?Sized> {
     limits: Limits,
     open: Vec<Container>,
     expected: Expected,
     /// The last key, string or number.
     text: String,
     is_whole: bool,
+    input: Input<R>,
 }
+
+/// `Reader`, its source unnamed: compiled once for all.
+type Shared<'a> = Reader<dyn Read + 'a>;
 
 impl<R: Read> Reader<R> {
     pub fn new(source: R, limits: Limits) -> Reader<R> {
         let chunk = vec![0; CHUNK_BYTES].into_boxed_slice();
         Reader {
-            input: Input { source, chunk, at: 0, end: 0, before: 0 },
             limits,
             open: Vec::new(),
             expected: Expected::Value,
             text: String::new(),
             is_whole: true,
+            input: Input { chunk, at: 0, end: 0, before: 0, source },
         }
     }
 
     /// The next event; none once the document ended.
     pub fn pull(&mut self) -> Result<Option<Event<'_>>> {
+        let shared: &mut Shared<'_> = self;
+        shared.event()
+    }
+
+    /// Passes the next value and its key, letters unchecked.
+    pub fn skip(&mut self) -> Result<()> {
+        let shared: &mut Shared<'_> = self;
+        shared.pass()
+    }
+
+    /// Bytes of the source read by now.
+    pub fn offset(&self) -> u64 {
+        self.input.before + self.input.at as u64
+    }
+
+    /// Objects and arrays open now.
+    pub fn depth(&self) -> usize {
+        self.open.len()
+    }
+}
+
+impl Shared<'_> {
+    fn event(&mut self) -> Result<Option<Event<'_>>> {
         let Some(token) = self.advance(true)? else { return Ok(None) };
         let text = Text { text: &self.text, is_whole: self.is_whole };
         Ok(Some(match token {
@@ -264,8 +290,7 @@ impl<R: Read> Reader<R> {
         }))
     }
 
-    /// Passes the next value and its key, letters unchecked.
-    pub fn skip(&mut self) -> Result<()> {
+    fn pass(&mut self) -> Result<()> {
         let outside = self.open.len();
         while let Some(token) = self.advance(false)? {
             if token != Token::Key && self.open.len() <= outside {
@@ -273,16 +298,6 @@ impl<R: Read> Reader<R> {
             }
         }
         Ok(())
-    }
-
-    /// Bytes of the source read by now.
-    pub fn offset(&self) -> u64 {
-        self.input.before + self.input.at as u64
-    }
-
-    /// Objects and arrays open now.
-    pub fn depth(&self) -> usize {
-        self.open.len()
     }
 
     /// Reads one token; `keeps` its text, or only checks it.

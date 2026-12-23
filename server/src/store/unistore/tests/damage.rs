@@ -100,12 +100,12 @@ impl std::io::Read for Pieces<'_> {
 fn a_letter_split_between_two_reads_is_whole() {
     let text = store(5, &[&entry("é漢😀"), &entry("Paper")]);
     for size in 1..=5 {
-        let found = read(Pieces { bytes: text.as_bytes(), size }, None).unwrap().unwrap();
+        let found = read(&mut Pieces { bytes: text.as_bytes(), size }, None).unwrap().unwrap();
         assert_eq!(found.rows, apps(&text).unwrap().rows, "{size}");
         let mut bytes = text.clone().into_bytes();
         let last = text.find('漢').unwrap() + 2;
         bytes[last] = b'x';
-        let broken = read(Pieces { bytes: &bytes, size }, None).err().unwrap();
+        let broken = read(&mut Pieces { bytes: &bytes, size }, None).err().unwrap();
         assert_eq!(Fault::of_io(&broken), not_a_store("UTF-8"), "{size}");
     }
 }
