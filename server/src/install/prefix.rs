@@ -38,7 +38,9 @@ pub struct Identity {
 impl Identity {
     /// Whether it is this app, its update or its add-on.
     pub fn is_ours(self, system: &dyn Titles) -> bool {
-        system.own_title().is_some_and(|(id, _)| title_id::low(id) == title_id::low(self.title))
+        // Started as a `.3dsx`, the app runs as no title.
+        let running = system.own_title().map(|(id, _)| id);
+        running.into_iter().chain([title_id::OWN]).any(|id| title_id::low(id) == title_id::low(self.title))
     }
 }
 
@@ -117,10 +119,6 @@ impl Prefix {
     pub fn versions(&self, system: &dyn Titles) -> Versions {
         let from = system.installed_version(self.title, self.media()).map(Version::of_title);
         Versions { from, to: self.version.map(Version::of_title), ..Versions::default() }
-    }
-    /// Whether it is of `title`, or its update or add-on.
-    pub fn is_part_of(&self, title: u64) -> bool {
-        title_id::low(title) == title_id::low(self.title)
     }
     /// Lets a package of this app from the network in.
     pub fn vouch(&mut self, system: &dyn Titles, presented: Option<Release>) -> Result<()> {

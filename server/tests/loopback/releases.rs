@@ -8,6 +8,7 @@ use server::failure::{Failure, Fault};
 use server::host::HostSystem;
 use server::platform::{Media, Titles};
 use server::signature::Key;
+use server::title_id;
 use server::version::Version;
 use sha2::{Digest, Sha256};
 
@@ -56,7 +57,11 @@ fn running() -> u16 {
 
 /// A package of the running title at `version`.
 fn versioned(version: u16, content: usize) -> Vec<u8> {
-    let mut package = cia(OWN, content);
+    titled(OWN, version, content)
+}
+
+fn titled(title: u64, version: u16, content: usize) -> Vec<u8> {
+    let mut package = cia(title, content);
     package[VERSION_AT..VERSION_AT + 2].copy_from_slice(&version.to_be_bytes());
     package
 }
@@ -327,4 +332,30 @@ fn a_package_the_console_queued_becomes_the_app_only_as_it_was_read() {
         let expected = if ending.is_none() { swapped } else { Vec::new() };
         assert!(*fixture.system.installed.lock().unwrap() == expected, "case {at}");
     }
+}
+
+#[test]
+fn an_app_started_as_a_program_asks_its_package_for_the_signature_too() {
+    let fixture = Fixture::trusting(&quiet(), HostSystem::default(), Key(*stand_in().pk));
+    assert_eq!(fixture.system.own_title(), None);
+    let put = |headers: &[(&str, &str)], package: &[u8]| fixture.call("PUT", SELF_PATH, headers, package);
+    for (version, signed) in [
+        (running() - 1, "\"code\":\"release_not_newer\""),
+        (running(), "\"code\":\"release_not_newer\""),
+        (running() + 1, "\"ok\":true"),
+    ] {
+        let package = titled(title_id::OWN, version, 64);
+        assert!(put(&[], &package).text().contains("\"code\":\"unsigned_release\""), "{version}");
+        let headers = release(&stand_in(), &package);
+        assert!(put(&borrowed(&headers), &package).text().contains(signed), "{version}");
+    }
+    // The console's own press takes any build.
+    let older = titled(title_id::OWN, running() - 1, 64);
+    assert!(matches!(fixture.call("PUT", "/self.cia", &[], &older).status, 201 | 204));
+    let from_card = fixture.call("POST", "/:api/install?path=/self.cia", &[], b"");
+    assert!(from_card.status == 403 && from_card.text().contains("unsigned_release"), "{}", from_card.text());
+    fixture.installer.install_file("/self.cia", "self.cia", false).unwrap();
+    wait_until(|| !fixture.state.is_installing());
+    assert_eq!(self_ended(&fixture), None);
+    assert!(*fixture.system.installed.lock().unwrap() == older);
 }
