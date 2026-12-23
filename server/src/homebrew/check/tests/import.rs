@@ -171,3 +171,39 @@ fn a_table_on_the_card_needs_the_keys_signature() {
     assert_eq!(online.warned, [Row::PublishedUnsigned]);
     assert!(!waiting(&root));
 }
+
+#[test]
+fn a_table_whose_check_was_cut_off_is_checked_again_after_a_start() {
+    let (root, fs) = card("import-cut");
+    let site = Site::publishing(&[paddle()]);
+    let part = root.join("3ds/kgb/homebrew.tsv.part");
+    // The power went once the table was moved.
+    let cut = |bytes: &[u8]| {
+        place(&root, &site.hash, bytes);
+        std::fs::rename(root.join("3ds/kgb/import/homebrew.tsv"), &part).unwrap();
+        assert!(!has_import(&fs));
+        assert_eq!(last_checked(&fs), 0);
+    };
+    cut(&site.table);
+    assert!(has_import(&fs) && !part.exists(), "the start put it back");
+    assert_eq!(offline(&fs, 10, &stand_in_key()), (Ok(Outcome::Imported(1)), Vec::new()));
+    std::fs::remove_file(root.join("3ds/kgb/homebrew.tsv")).unwrap();
+    // One that is not whole is refused and told.
+    cut(&site.table[1..]);
+    assert_eq!(offline(&fs, 20, &stand_in_key()), (Err(Failure::NoWifi), vec![Row::HashMismatch]));
+    assert_eq!(placed(&root), REFUSED);
+}
+
+#[test]
+fn a_download_cut_off_is_no_import() {
+    let (root, fs) = card("import-none");
+    let part = root.join("3ds/kgb/homebrew.tsv.part");
+    std::fs::create_dir_all(root.join("3ds/kgb")).unwrap();
+    std::fs::write(&part, "half").unwrap();
+    assert_eq!(last_checked(&fs), 0);
+    assert!(part.exists() && !root.join("3ds/kgb/import").exists());
+    // A table that waits is not replaced by it.
+    let site = Site::publishing(&[paddle()]);
+    place(&root, &site.hash, &site.table);
+    assert_eq!(offline(&fs, 10, &stand_in_key()), (Ok(Outcome::Imported(1)), Vec::new()));
+}

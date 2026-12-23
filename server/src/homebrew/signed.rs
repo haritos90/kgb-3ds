@@ -142,6 +142,11 @@ fn import_path(name: &str) -> String {
     format!("{IMPORT_DIR}/{name}")
 }
 
+/// Whether the file `name` waits in the import folder.
+fn is_placed(fs: &dyn Fs, name: &str) -> bool {
+    fs.stat(&import_path(name)).is_ok_and(|entry| !entry.is_folder)
+}
+
 /// Writes `path` through a part file; failures keep the old.
 fn write(fs: &dyn Fs, path: &str, bytes: &[u8]) -> Result<(), Failure> {
     card::write_whole(fs, path, bytes).map_err(not_saved)
@@ -156,11 +161,15 @@ impl Table {
         card::part_path(self.kept)
     }
 
-    /// Puts back what a cut save left set aside.
+    /// Puts back what a cut save or check moved.
     pub fn mend(&self, fs: &dyn Fs) {
         for file in [self.kept, self.kept_hash, self.kept_signature, self.checked] {
             // One that stays aside reads as missing.
             card::put_back(fs, file).ok();
+        }
+        // Its hash waits alone: the check was cut off.
+        if is_placed(fs, self.hash_name) && !is_placed(fs, self.name) {
+            self.give_back(fs);
         }
     }
 
@@ -293,8 +302,7 @@ impl Table {
 
     /// Whether a table waits on the card.
     pub fn has_import(&self, fs: &dyn Fs) -> bool {
-        let is_file = |name: &&str| fs.stat(&import_path(name)).is_ok_and(|entry| !entry.is_folder);
-        [self.hash_name, self.name].iter().all(is_file)
+        [self.hash_name, self.name].into_iter().all(|name| is_placed(fs, name))
     }
 
     /// The table placed on the card, once `key` signed it.

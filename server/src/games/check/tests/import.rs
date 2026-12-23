@@ -118,3 +118,14 @@ fn an_import_cancelled_midway_stays_and_asks_nothing() {
     assert_eq!(found, Err(Failure::Unreachable(Fault::cancelled())));
     assert!(has_import(&fs) && kept(&root) == [const { None }; 5]);
 }
+
+#[test]
+fn a_table_whose_check_was_cut_off_waits_again_after_a_start() {
+    let (fs, root) = card("check-import-cut");
+    place_table(&root, GAMES, fixture::table().as_bytes());
+    let part = on_card(&root, &crate::card::part_path(GAMES_FILE));
+    std::fs::rename(on_card(&root, IMPORT_DIR).join(TABLE.name), &part).unwrap();
+    assert_eq!(KeptGames::read(&fs), KeptGames::default());
+    assert!(has_import(&fs) && !part.exists());
+    assert_eq!(offline(&fs), (Ok(Outcome::Imported(fixture::ROWS)), 0));
+}
