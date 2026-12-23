@@ -106,7 +106,7 @@ pub use redraw::{redraw_bottom, redraw_top};
 pub use rows::MENU_WINDOW;
 pub use status_bar::status_marks_fit;
 pub use store_list::{added_pills_rest, store_pills_rest};
-pub use store_panel::store_chips_rest;
+pub use store_panel::{added_chips_rest, store_chips_rest};
 pub use ticket_panel::ticket_facts_fit;
 pub use title_list::{list_icon, title_pills_rest};
 pub use title_panel::{card_widest, part_value_fits, title_chips_rest};

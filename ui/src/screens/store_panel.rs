@@ -52,8 +52,17 @@ fn chips(language: Language, panel: &StorePanel, filters: &[StoreFilter]) -> Str
 
 /// Where the chips rest for `filter`, moved from `shift`.
 pub fn store_chips_rest(language: Language, (section, filter): (StoreSection, StoreFilter), shift: i32) -> i32 {
-    let run = chip_run((CARD.x, CARD.w), TIGHT_GAP, CHIP_PADDING, &chip_labels(language, StoreFilter::of(section)));
-    run.rest(filter.index(section), shift)
+    rest(language, StoreFilter::of(section), filter, shift)
+}
+
+/// As `store_chips_rest`, over an added store's filters.
+pub fn added_chips_rest(language: Language, filter: StoreFilter, shift: i32) -> i32 {
+    rest(language, StoreFilter::ADDED, filter, shift)
+}
+
+fn rest(language: Language, filters: &[StoreFilter], filter: StoreFilter, shift: i32) -> i32 {
+    let run = chip_run((CARD.x, CARD.w), TIGHT_GAP, CHIP_PADDING, &chip_labels(language, filters));
+    run.rest(filters.iter().position(|own| *own == filter).unwrap_or_default(), shift)
 }
 
 /// Whether the chips alone slid between the two.
