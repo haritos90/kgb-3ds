@@ -42,6 +42,8 @@ pub enum StoreFilter {
     Updates,
     /// In the store since the last look.
     New,
+    /// Apps every console with homebrew needs.
+    Essentials,
     NotInstalled,
     /// Games marked to play one day.
     PlayLater,
@@ -51,9 +53,13 @@ impl StoreFilter {
     /// The filters `section` offers, in order.
     pub fn of(section: StoreSection) -> &'static [StoreFilter] {
         match section {
-            StoreSection::Homebrew => {
-                &[StoreFilter::All, StoreFilter::Installed, StoreFilter::Updates, StoreFilter::New]
-            }
+            StoreSection::Homebrew => &[
+                StoreFilter::All,
+                StoreFilter::Installed,
+                StoreFilter::Updates,
+                StoreFilter::New,
+                StoreFilter::Essentials,
+            ],
             StoreSection::Games => {
                 &[StoreFilter::All, StoreFilter::Installed, StoreFilter::NotInstalled, StoreFilter::PlayLater]
             }
@@ -211,7 +217,7 @@ pub struct StoreDetail {
     pub description: String,
     pub standing: Standing,
     pub found: Option<Found>,
-    /// 48 by 48, or without pixels; none where apps have none.
+    /// 48 by 48, or without pixels while read or missing.
     pub icon: Option<Icon>,
 }
 

@@ -61,8 +61,7 @@ pub fn list_icon(icon: &[u16]) -> Option<Icon> {
     shrink(icon, icon.len().isqrt(), ICON_SIDE as usize).map(Icon::from)
 }
 
-/// The icon `list_icon` made, else the card's gamepad.
-/// An icon without pixels is on its way: an empty frame.
+/// The icon, a gamepad without one, a frame while read.
 pub(super) fn icon(canvas: &mut Canvas, (x, y): (i32, i32), icon: Option<&Icon>, is_selected: bool) {
     let colors = canvas.palette;
     if let Some(pixels) = icon.filter(|pixels| pixels.len() == (ICON_SIDE * ICON_SIDE) as usize) {

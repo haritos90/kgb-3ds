@@ -49,6 +49,9 @@ const WIRE_WORDS: &[(&str, &str, &str)] = &[
     ("server/src/x509/handshake.rs", "TLS 1.3", "the context a TLS 1.3 server signs"),
     ("server/src/net/tls12/keys.rs", "", "the labels TLS 1.2 key derivation hashes"),
     ("server/src/music/vorbis.rs", "ALBUM ARTIST", "a Vorbis comment field name"),
+    ("server/src/store/prose.rs", "Full Changelog", "GitHub's own line in release notes"),
+    ("server/src/store/prose.rs", "made their", "GitHub's own line in release notes"),
+    ("server/src/store/prose.rs", "New Contributors", "GitHub's own line in release notes"),
     ("app/src/plat/pxi.rs", ".", "assembler directives"),
     ("app/src/plat/pxi.rs", "bx", "an ARM instruction"),
 ];

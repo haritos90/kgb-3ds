@@ -21,12 +21,13 @@ fn every_app_shows_its_standing_and_each_filter_counts_its_own() {
         absent("Kestrel Chess"),
     ];
     let shown = list(&mut bench);
-    assert_eq!((shown.counts, shown.check, shown.has_table), (vec![7, 3, 1, 1], StoreCheck::Current, true));
+    assert_eq!((shown.counts, shown.check, shown.has_table), (vec![7, 3, 1, 1, 0], StoreCheck::Current, true));
     assert_eq!(names(&mut bench), named(&all));
     let filters = [
         (StoreFilter::Installed, named(&[all[0], all[2], all[4]])),
         (StoreFilter::Updates, named(&all[..1])),
         (StoreFilter::New, named(&all[5..6])),
+        (StoreFilter::Essentials, Vec::new()),
         (StoreFilter::All, named(&all)),
     ];
     for (filter, rows) in filters {
@@ -40,6 +41,23 @@ fn every_app_shows_its_standing_and_each_filter_counts_its_own() {
 }
 
 #[test]
+fn essentials_show_what_is_here_outdated_and_missing() {
+    let rows = ROWS.map(|row| match row.split('\t').next() {
+        Some("Anvil Backup" | "Dune Racer 3D" | "Ember Player") => row.replace("\tmit\t", "|essential\tmit\t"),
+        _ => row.to_string(),
+    });
+    let rows = rows.map(|row| row.replace("utility|save-tool", "utility|essential"));
+    let bench = Bench::new("store-essentials", Some(&unchecked()));
+    stock(&bench, &rows.each_ref().map(String::as_str));
+    let mut bench = opened(bench);
+    bench.press(Key::Left);
+    let shown = list(&mut bench);
+    assert_eq!((shown.filter, shown.counts), (StoreFilter::Essentials, vec![7, 3, 1, 1, 3]));
+    let wanted = [("Anvil Backup", Standing::Update), absent("Dune Racer 3D"), ("Ember Player", Standing::Installed)];
+    assert_eq!(names(&mut bench), named(&wanted));
+}
+
+#[test]
 fn view_sorts_each_way_and_the_rows_fact_follows_the_sort() {
     let mut bench = stocked("store-sorts");
     let order = |bench: &mut Bench| (list(bench).summary, facts(bench));
@@ -47,7 +65,9 @@ fn view_sorts_each_way_and_the_rows_fact_follows_the_sort() {
         rows.iter().map(|(name, fact)| (name.to_string(), fact.to_string())).collect()
     };
     let (summary, rows) = order(&mut bench);
-    let days = owned(&[("Anvil Backup", "08/03/2026"), ("Dune Racer 3D", "10/02/2026")]);
+    let date = bench.app.state.settings().date;
+    let day = |text: &str| time::parse_day(text).map_or_default(|seconds| language::date(seconds, date));
+    let days = owned(&[("Anvil Backup", &day("2026-08-03")), ("Dune Racer 3D", &day("2026-10-02"))]);
     assert_eq!((summary.as_str(), &rows[..2]), ("Name ↑", &days[..]));
     view(&mut bench, "Stars");
     let by_stars = [
@@ -65,8 +85,6 @@ fn view_sorts_each_way_and_the_rows_fact_follows_the_sort() {
     assert_eq!((list(&mut bench).summary.as_str(), rising[0].0.as_str()), ("Stars ↑", "Ion Sketch"));
     assert_eq!(rising[6].0, "Gem Quest", "an unknown count stays last");
     view(&mut bench, "Newest");
-    let date = bench.app.state.settings().date;
-    let day = |text: &str| time::parse_day(text).map_or_default(|seconds| language::date(seconds, date));
     let newest = [
         ("Ion Sketch", "2026-11-24"),
         ("Ember Player", "2026-11-12"),
@@ -101,7 +119,7 @@ fn a_category_from_view_narrows_the_list_and_its_counts() {
     assert_eq!(cells.last().map(|cell| cell.value.as_str()), Some("Media"));
     bench.press(Key::B);
     let shown = list(&mut bench);
-    assert_eq!((shown.counts, shown.is_narrowed), (vec![2, 1, 0, 1], true));
+    assert_eq!((shown.counts, shown.is_narrowed), (vec![2, 1, 0, 1, 0], true));
     assert_eq!(names(&mut bench), named(&[("Ember Player", Standing::Installed), ("Ion Sketch", Standing::New)]));
     // Its page opens on the category in use.
     choose_view(&mut bench, "Category");
@@ -122,7 +140,7 @@ fn a_search_finds_names_and_authors_and_b_clears_it() {
     let mut bench = stocked("store-search");
     search(&mut bench, "em");
     let shown = list(&mut bench);
-    assert_eq!((shown.search.as_str(), shown.counts), ("em", vec![2, 1, 0, 0]));
+    assert_eq!((shown.search.as_str(), shown.counts), ("em", vec![2, 1, 0, 0, 0]));
     assert_eq!(names(&mut bench), named(&[("Ember Player", Standing::Installed), absent("Gem Quest")]));
     let hints: Vec<String> = bench.screens().0.hints.into_iter().map(|hint| hint.label.into_owned()).collect();
     assert_eq!(hints, ["Details", "Section", "Clear search"]);
@@ -132,7 +150,7 @@ fn a_search_finds_names_and_authors_and_b_clears_it() {
     assert_eq!(names(&mut bench), named(&[("Ember Player", Standing::Installed)]), "accents fold away");
     search(&mut bench, "zebra");
     let shown = list(&mut bench);
-    assert!(shown.rows.rows.is_empty() && shown.has_table && shown.counts == [0; 4]);
+    assert!(shown.rows.rows.is_empty() && shown.has_table && shown.counts == [0; 5]);
     let empty = panel(&mut bench);
     assert!(empty.item.is_none() && empty.position.is_empty() && empty.is_searched);
     bench.press(Key::B);
@@ -233,7 +251,7 @@ fn check_now_brings_a_new_table_and_the_list_follows_it() {
     stock(&bench, &ROWS[..2]);
     bench.app.tick_homebrew(true, Instant::now());
     let mut bench = opened(bench);
-    assert_eq!(list(&mut bench).counts, [2, 1, 1, 0]);
+    assert_eq!(list(&mut bench).counts, [2, 1, 1, 0, 0]);
     bench.app.tick_homebrew(true, Instant::now());
     option(&mut bench, "Check now");
     assert_eq!(list_end(&bench), Some(JobEnd::Done));
@@ -302,5 +320,5 @@ fn titles_still_mark_the_tables_apps() {
         server::config::Filter::ALL.iter().position(|filter| *filter == server::config::Filter::Homebrew).unwrap();
     assert_eq!(titles.counts[homebrew], 2, "both apps are homebrew");
     bench.tap(Touch::Tab(Tab::Store));
-    assert_eq!(list(&mut bench).counts, [7, 3, 1, 1], "the Store reads what Titles read");
+    assert_eq!(list(&mut bench).counts, [7, 3, 1, 1, 0], "the Store reads what Titles read");
 }

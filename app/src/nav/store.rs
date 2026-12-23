@@ -130,6 +130,7 @@ fn filter(filter: Filter) -> StoreFilter {
         Filter::Installed => StoreFilter::Installed,
         Filter::Updates => StoreFilter::Updates,
         Filter::New => StoreFilter::New,
+        Filter::Essentials => StoreFilter::Essentials,
         Filter::NotInstalled => StoreFilter::NotInstalled,
         Filter::PlayLater => StoreFilter::PlayLater,
     }

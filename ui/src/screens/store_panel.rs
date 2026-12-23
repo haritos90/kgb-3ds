@@ -34,6 +34,7 @@ pub(super) fn chip_label(filter: StoreFilter) -> Label {
         StoreFilter::Installed => Label::ChipInstalled,
         StoreFilter::Updates => Label::ChipUpdates,
         StoreFilter::New => Label::ChipNew,
+        StoreFilter::Essentials => Label::ChipEssentials,
         StoreFilter::NotInstalled => Label::ChipNotInstalled,
         StoreFilter::PlayLater => Label::ChipPlayLater,
     }

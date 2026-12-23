@@ -275,7 +275,7 @@ fn details_action_top() -> TopScreen {
     TopScreen { hints: hints(&[(&[Key::A], &update), (&[Key::B], &back)]), ..details().0 }
 }
 
-/// The second of an app's screenshots, whole or on its way.
+/// The second of four screenshots, whole or on its way.
 fn shot_controls(view: Option<PictureSwitch>) -> BottomScreen {
     on_store(Bottom::Picture(PictureControls {
         name: own("Pairing by a six-digit code"),

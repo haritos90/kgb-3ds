@@ -47,7 +47,7 @@ fn homebrew_shows_unmarked_until_the_titles_are_listed() {
     bench.read_titles(&[app(ANVIL, "2.3.0"), app(EMBER, "5.0.2")]);
     settle(&mut bench);
     assert_eq!(names(&mut bench)[0], ("Anvil Backup".into(), Standing::Update));
-    assert_eq!(list(&mut bench).counts.len(), 4);
+    assert_eq!(list(&mut bench).counts.len(), 5);
     assert_eq!(first_option(&mut bench), ("Update".into(), String::new(), true));
 }
 

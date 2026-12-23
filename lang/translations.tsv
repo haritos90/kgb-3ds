@@ -87,6 +87,7 @@ chip_homebrew	SMALL	70	11	Homebrew
 chip_installed	SMALL	70	11	Installed
 chip_updates	SMALL	70	11	Updates
 chip_new	SMALL	70	11	New
+chip_essentials	SMALL	70	11	Essentials
 chip_not_installed	SMALL	90	15	Not installed
 chip_play_later	SMALL	70	11	Play later
 pill_all	FINE	90	16	All {}
@@ -99,6 +100,7 @@ pill_homebrew	FINE	90	16	Homebrew {}
 pill_installed	FINE	90	16	Installed {}
 pill_updates	FINE	90	16	Updates {}
 pill_new	FINE	90	16	New {}
+pill_essentials	FINE	90	16	Essentials {}
 pill_not_installed	FINE	110	19	Not installed {}
 pill_play_later	FINE	90	16	Play later {}
 logpage_oldest	SMALL	130	22	Oldest

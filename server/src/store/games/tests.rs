@@ -130,7 +130,7 @@ fn without_an_indexed_table_there_is_nothing_to_browse() {
     assert!(play_later::add(&fs, fixture::id(1), "Kept", 1, &TitleIds::default()).unwrap());
     let rows = browse(&shelf, &fs, &View::default(), &TitleIds::default()).unwrap();
     assert!(rows.is_empty() && rows.total() == 0 && rows.window(&fs, 0, 50).unwrap().is_empty());
-    assert_eq!(Filter::ALL.map(|filter| rows.counts().of(filter)), [0, 0, 0, 0, 0, 1]);
+    assert_eq!(Filter::ALL.map(|filter| rows.counts().of(filter)), [0, 0, 0, 0, 0, 0, 1]);
     place(&root, fixture::table().as_bytes());
     assert!(!ready(), "not indexed yet");
     games::build(&fs).unwrap();

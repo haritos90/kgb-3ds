@@ -15,7 +15,7 @@ fn shown(shots: &[&str]) -> Made {
     lantern(&format!("notes\t## New\\n- **Faster** lists\\n- Fix by @sample in {WEB}/pull/7\n{shots}"))
 }
 
-/// A picture of both screens, and one of the top alone.
+/// A picture of both screens.
 fn both() -> Vec<u8> {
     file_of(&Canvas::new(TOP.0, TOP.1), &Canvas::new(BOTTOM.0, BOTTOM.1))
 }

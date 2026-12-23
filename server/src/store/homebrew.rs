@@ -117,13 +117,18 @@ fn standing(found: Option<&Installed>, mark: Option<Mark>) -> Standing {
     }
 }
 
-/// Whether `filter` keeps an app of `standing`.
-fn keeps(filter: Filter, standing: Standing) -> bool {
+/// The category of the apps every console needs.
+const ESSENTIAL: &str = "essential";
+
+/// Whether `filter` keeps `app`.
+fn keeps(filter: Filter, app: &Listed) -> bool {
+    let standing = app.standing;
     match filter {
         Filter::All => true,
         Filter::Installed => matches!(standing, Standing::Installed | Standing::Update | Standing::Ahead),
         Filter::Updates => standing == Standing::Update,
         Filter::New => standing == Standing::New,
+        Filter::Essentials => app.release.categories.iter().any(|name| name == ESSENTIAL),
         // Filters of the games; apps are not marked.
         Filter::NotInstalled => matches!(standing, Standing::Absent | Standing::New),
         Filter::PlayLater => false,
@@ -237,9 +242,9 @@ impl Apps {
         let has_category = |app: &Listed| {
             view.category.as_ref().is_none_or(|wanted| app.release.categories.iter().any(|own| own == wanted))
         };
-        let count = |filter| searched().filter(|app| has_category(app) && keeps(filter, app.standing)).count();
+        let count = |filter| searched().filter(|app| has_category(app) && keeps(filter, app)).count();
         let counts = Counts::by(count);
-        let mut kept: Vec<Listed> = searched().filter(|app| keeps(view.filter, app.standing)).collect();
+        let mut kept: Vec<Listed> = searched().filter(|app| keeps(view.filter, app)).collect();
         let mut categories = BTreeMap::new();
         for name in kept.iter().flat_map(|app| &app.release.categories) {
             *categories.entry(name.as_str()).or_insert(0) += 1;

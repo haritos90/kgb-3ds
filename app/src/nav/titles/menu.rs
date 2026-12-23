@@ -283,7 +283,7 @@ impl State {
         Effect::None
     }
 
-    /// Update with the newer version, else the way to the app.
+    /// Update with the newer version, else Show in Store.
     fn store_row(&self) -> MenuRow {
         let newer = self.published().filter(|(_, standing)| *standing == Standing::Outdated);
         let (name, value) = match newer {

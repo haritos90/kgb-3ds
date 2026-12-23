@@ -13,7 +13,7 @@ use super::State;
 use crate::app::App;
 use crate::nav::Lane;
 
-/// One app's icon as a row and a card draw it.
+/// An app's icon for its row and its card.
 struct Look {
     name: String,
     row: Option<Icon>,
@@ -90,7 +90,7 @@ impl RowIcons {
         self.icon(name, |look| look.row.clone())
     }
 
-    /// The icon its card draws; without pixels when it has none.
+    /// Its card's icon; without pixels when it has none.
     pub fn card(&self, name: &str) -> Icon {
         self.icon(name, |look| look.card.clone()).unwrap_or_default()
     }

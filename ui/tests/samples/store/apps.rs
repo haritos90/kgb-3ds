@@ -14,7 +14,7 @@ const SECTION: StoreSection = StoreSection::Homebrew;
 /// Apps in the store, as the list counts them.
 const ALL: usize = 410;
 /// Apps each of the section's filters shows.
-const COUNTS: [usize; 4] = [ALL, 12, 3, 7];
+const COUNTS: [usize; 5] = [ALL, 12, 3, 7, 9];
 
 /// What the sort follows in a row's detail.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -223,11 +223,17 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
     let by_name = |cursor| list(Sort::Name, cursor);
     let installed =
         Listing { filter: StoreFilter::Installed, first: 4, total: COUNTS[1], ..listing(&MINE, Sort::Name, 1) };
-    let searched =
-        Listing { search: own("em"), counts: vec![9, 3, 1, 0], first: 1, total: 9, ..listing(&MATCHES, Sort::Name, 2) };
+    let essentials = Listing { filter: StoreFilter::Essentials, total: COUNTS[4], ..by_name(3) };
+    let searched = Listing {
+        search: own("em"),
+        counts: vec![9, 3, 1, 0, 1],
+        first: 1,
+        total: 9,
+        ..listing(&MATCHES, Sort::Name, 2)
+    };
     let failed_unmatched = Listing {
         check: StoreCheck::Failed,
-        counts: vec![ALL, 12, 0, 7],
+        counts: vec![ALL, 12, 0, 7, 9],
         ..by_name(0).unmatched(StoreFilter::Updates, ALL)
     };
     let unlisted_installed =
@@ -240,6 +246,7 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
         ("store-list-stars", list(Sort::Stars, 1).top()),
         ("store-list-newest", list(Sort::Newest, 0).top()),
         ("store-list-installed", installed.top()),
+        ("store-list-essentials", essentials.top()),
         ("store-list-search", searched.top()),
         ("store-list-reading", by_name(0).unread().top()),
         ("store-list-never", by_name(0).unchecked(StoreCheck::Never).top()),

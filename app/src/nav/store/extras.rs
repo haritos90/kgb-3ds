@@ -1,17 +1,15 @@
-//! What an app's own file tells, read once a page needs it.
+//! An app's notes and screenshots, read as a page opens.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use server::failure::Fault;
-use server::homebrew::fetch::Trust;
 use server::store::details::{Details, Shot};
 use server::store::prose;
 use ui::Label;
 use ui::model::{FactGroup, StoreSection};
 
 use super::orders::{self, Told};
-use super::placing::Source;
 use super::{Page, State};
 use crate::app::App;
 use crate::language;
@@ -41,15 +39,9 @@ pub struct Extras {
     is_closed: Arc<AtomicBool>,
 }
 
-impl Source {
-    /// What `told`'s app says of itself.
-    fn extra(&self, told: &Told) -> Result<Extra, Fault> {
-        let Details { notes, shots, .. } = match told {
-            Told::Nowhere => Details::default(),
-            Told::File(file) => self.details(self.plat.downloads(Trust::Public).as_mut(), file)?,
-            Told::Row(shelf, row) => self.stores.open(shelf.id, &shelf.catalogue, usize::from(*row))?.app.details,
-        };
-        Ok(Extra { notes: prose::plain(&notes), shots })
+impl Extra {
+    fn of(Details { notes, shots, .. }: Details) -> Extra {
+        Extra { notes: prose::plain(&notes), shots }
     }
 }
 
@@ -73,7 +65,7 @@ impl Extras {
         let is_closed = self.is_closed.clone();
         let source = orders::source(app, is_closed.clone());
         self.lane.start(app, move || {
-            let found = source.extra(&told);
+            let found = source.told(&told).map(Extra::of);
             (!is_closed.load(Ordering::Acquire)).then_some(Read { told, found })
         });
     }

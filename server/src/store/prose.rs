@@ -1,4 +1,4 @@
-//! Change notes as plain lines: Markdown and HTML told in words.
+//! Change notes as plain lines, without Markdown and HTML.
 
 use super::words::Shape;
 
@@ -14,7 +14,7 @@ const FRAME: [char; 8] = ['-', '=', '*', '_', '|', ':', '+', ' '];
 const ENTITIES: [(&str, &str); 6] =
     [("&amp;", "&"), ("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&#39;", "'"), ("&nbsp;", " ")];
 
-/// `notes` without its markup, a line each; long ones are cut.
+/// `notes` line by line without markup, cut when long.
 pub fn plain(notes: &str) -> Vec<String> {
     let text = uncommented(notes);
     let mut lines = Vec::new();
@@ -43,7 +43,7 @@ fn uncommented(text: &str) -> String {
     kept + rest
 }
 
-/// One line in words; none when it only frames the text.
+/// A line in words; none when it only frames text.
 fn line(raw: &str) -> Option<String> {
     let mut text = raw.trim();
     while let Some(quoted) = text.strip_prefix('>') {
@@ -69,7 +69,10 @@ fn line(raw: &str) -> Option<String> {
 
 /// `text` without the author and link GitHub ends it with.
 fn uncredited(text: &str) -> &str {
-    let is_credit = |credit: &str| credit.split_once(' ').is_some_and(|(_, end)| end.starts_with("in http"));
+    let is_credit = |credit: &str| {
+        let mut words = credit.split(' ').skip(1);
+        words.next() == Some("in") && words.next().is_some_and(|link| link.starts_with("http"))
+    };
     text.rsplit_once(" by @").filter(|(_, credit)| is_credit(credit)).map_or(text, |(change, _)| change)
 }
 
@@ -126,7 +129,7 @@ fn code<'a>(text: &'a str, words: &mut String) -> &'a str {
     end
 }
 
-/// The name of the link `text` starts with, and what follows.
+/// The name of the link that starts `text`; the rest.
 fn link(text: &str) -> Option<(&str, &str)> {
     let mut depth = 0;
     let end = text.char_indices().find_map(|(at, letter)| {
@@ -139,7 +142,7 @@ fn link(text: &str) -> Option<(&str, &str)> {
     Some((name, after))
 }
 
-/// What the tag after a `<` shows, and what follows it.
+/// What the tag after a `<` shows; the rest.
 fn tag(text: &str) -> Option<(&str, &str)> {
     let (inner, end) = text.split_once('>')?;
     if inner.starts_with("http") {
@@ -151,7 +154,7 @@ fn tag(text: &str) -> Option<(&str, &str)> {
     is_tag.then_some((if name.starts_with("br") { " " } else { "" }, end))
 }
 
-/// The words between `mark` and the next one, and what follows.
+/// The words up to the next `mark`; the rest.
 fn stressed(mark: char, last: Option<char>, after: &str) -> Option<(&str, &str)> {
     // Names and paths hold underscores of their own.
     if last.is_some_and(char::is_alphanumeric) || after.starts_with(char::is_whitespace) {

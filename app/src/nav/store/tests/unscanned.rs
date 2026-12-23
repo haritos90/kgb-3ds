@@ -47,7 +47,7 @@ fn a_visit_reads_again_what_a_cancelled_scan_left() {
         assert_eq!(bench.nav.titles.outdated_homebrew(), Some(1));
         bench.tap(Touch::Tab(Tab::Store));
         assert!(is_listed(&mut bench));
-        assert_eq!(list(&mut bench).counts, [7, 3, 1, 1]);
+        assert_eq!(list(&mut bench).counts, [7, 3, 1, 1, 0]);
     }
 }
 

@@ -8,7 +8,7 @@ const storeWindow = 50,
   storeRegions = ["USA", "EUR", "JPN"],
   storeKey = "store",
   storeFilters = {
-    homebrew: [["all", T.chip_all], ["installed", T.chip_installed], ["updates", T.chip_updates], ["new", T.chip_new]],
+    homebrew: [["all", T.chip_all], ["installed", T.chip_installed], ["updates", T.chip_updates], ["new", T.chip_new], ["essentials", T.chip_essentials]],
     games: [["all", T.chip_all], ["installed", T.chip_installed], ["not_installed", T.chip_not_installed], ["play_later", T.chip_play_later]],
   },
   // Each list's orders; Play later has its own.

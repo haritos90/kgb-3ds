@@ -347,6 +347,15 @@ impl Source {
         }
     }
 
+    /// What the app at `told` says of itself.
+    pub(super) fn told(&self, told: &Told) -> Result<Details, Fault> {
+        match told {
+            Told::Nowhere => Ok(Details::default()),
+            Told::File(file) => self.details(self.plat.downloads(Trust::Public).as_mut(), file),
+            Told::Row(shelf, row) => Ok(self.stores.open(shelf.id, &shelf.catalogue, usize::from(*row))?.app.details),
+        }
+    }
+
     /// What `wanted` offers here.
     fn offer(&self, wanted: &Wanted) -> Result<Offer, Fault> {
         let mut web = self.plat.downloads(Trust::Public);

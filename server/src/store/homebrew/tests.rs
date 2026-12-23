@@ -77,6 +77,19 @@ fn every_app_has_its_standing_and_each_filter_counts_its_own() {
 }
 
 #[test]
+fn essentials_are_kept_whether_here_or_not() {
+    let rows = [("Anvil Backup", "", "", "utility|essential", None), ("Dune Racer 3D", "", "", "game", None)];
+    let rows = [rows[0], rows[1], ("Loader", "", "", "essential", None)];
+    let apps = Apps::new(&table(&rows), &News::default(), vec![installed(0, Age::Outdated)]);
+    let view = View { filter: Filter::Essentials, ..View::default() };
+    assert_eq!(names(&apps, &view), ["Anvil Backup", "Loader"]);
+    let counted = apps.narrow(&View::default()).counts;
+    assert_eq!((counted.of(Filter::Essentials), counted.of(Filter::Updates)), (2, 1));
+    let unmarked = Apps::unmarked(&table(&rows));
+    assert_eq!(names(&unmarked, &view).len(), 2, "known before the titles are");
+}
+
+#[test]
 fn a_category_narrows_the_counts_and_keeps_every_category_countable() {
     let apps = apps();
     let media = View { category: Some("media".into()), ..View::default() };

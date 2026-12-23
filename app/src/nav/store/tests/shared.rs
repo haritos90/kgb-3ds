@@ -31,7 +31,7 @@ fn the_pages_hear_of_the_apps_with_no_tab_shown() {
     // The first tick reads the card; the next takes it.
     bench.nav.tick(&bench.app, true);
     bench.nav.tick(&bench.app, true);
-    assert_eq!((bench.nav.tab, told(&bench)), (Tab::Home, vec![7, 3, 1, 1]));
+    assert_eq!((bench.nav.tab, told(&bench)), (Tab::Home, vec![7, 3, 1, 1, 0]));
     let share = bench.app.state.shelf().share();
     assert_eq!((share.homebrew, share.games), (CheckState::Never, CheckState::Never));
     bench.app.homebrew.mark_checking();
@@ -40,7 +40,7 @@ fn the_pages_hear_of_the_apps_with_no_tab_shown() {
     assert_eq!((share.homebrew, share.games), (CheckState::Checking, CheckState::Checking), "within one tick");
     relist(&bench, &[app(ANVIL, "2.4.1")]);
     bench.nav.tick(&bench.app, true);
-    assert_eq!(told(&bench), [7, 2, 0, 1], "an install, and one gone");
+    assert_eq!(told(&bench), [7, 2, 0, 1, 0], "an install, and one gone");
 }
 
 #[test]
@@ -54,10 +54,10 @@ fn a_titles_search_changes_nothing_the_store_or_the_pages_see() {
     let Top::Titles(titles) = bench.screens().0.body else { panic!("not Titles") };
     assert!(titles.counts.iter().all(|count| *count == 0), "the search leaves no title");
     settle(&mut bench);
-    assert_eq!(told(&bench), [7, 3, 1, 1]);
+    assert_eq!(told(&bench), [7, 3, 1, 1, 0]);
     assert_eq!(bench.app.state.shelf().share().homebrew, CheckState::Never);
     bench.tap(Touch::Tab(Tab::Store));
-    assert_eq!(list(&mut bench).counts, [7, 3, 1, 1]);
+    assert_eq!(list(&mut bench).counts, [7, 3, 1, 1, 0]);
 }
 
 #[test]

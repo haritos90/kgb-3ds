@@ -42,6 +42,7 @@ fn pill_label(filter: StoreFilter) -> Label {
         StoreFilter::Installed => Label::PillInstalled,
         StoreFilter::Updates => Label::PillUpdates,
         StoreFilter::New => Label::PillNew,
+        StoreFilter::Essentials => Label::PillEssentials,
         StoreFilter::NotInstalled => Label::PillNotInstalled,
         StoreFilter::PlayLater => Label::PillPlayLater,
     }

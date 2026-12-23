@@ -22,19 +22,28 @@ pub enum Filter {
     Installed,
     Updates,
     New,
+    /// The apps every console with homebrew needs.
+    Essentials,
     NotInstalled,
     /// The games marked to play later.
     PlayLater,
 }
 
 impl Filter {
-    pub const ALL: [Filter; 6] =
-        [Filter::All, Filter::Installed, Filter::Updates, Filter::New, Filter::NotInstalled, Filter::PlayLater];
+    pub const ALL: [Filter; 7] = [
+        Filter::All,
+        Filter::Installed,
+        Filter::Updates,
+        Filter::New,
+        Filter::Essentials,
+        Filter::NotInstalled,
+        Filter::PlayLater,
+    ];
 
     /// Those `section` offers, in order.
     pub const fn of(section: Section) -> &'static [Filter] {
         match section {
-            Section::Homebrew => &[Filter::All, Filter::Installed, Filter::Updates, Filter::New],
+            Section::Homebrew => &[Filter::All, Filter::Installed, Filter::Updates, Filter::New, Filter::Essentials],
             Section::Games => &[Filter::All, Filter::Installed, Filter::NotInstalled, Filter::PlayLater],
         }
     }
@@ -46,6 +55,7 @@ impl Filter {
             Filter::Installed => "installed",
             Filter::Updates => "updates",
             Filter::New => "new",
+            Filter::Essentials => "essentials",
             Filter::NotInstalled => "not_installed",
             Filter::PlayLater => "play_later",
         }
@@ -58,7 +68,7 @@ impl Filter {
 
     /// Whether it keeps rows by what is installed.
     pub const fn tells_installed(self) -> bool {
-        !matches!(self, Filter::All | Filter::PlayLater)
+        !matches!(self, Filter::All | Filter::Essentials | Filter::PlayLater)
     }
 
     /// The table rows it keeps; others keep all.
@@ -66,7 +76,7 @@ impl Filter {
         match self {
             Filter::Installed => Presence::Installed,
             Filter::NotInstalled => Presence::NotInstalled,
-            Filter::All | Filter::Updates | Filter::New | Filter::PlayLater => Presence::Any,
+            Filter::All | Filter::Updates | Filter::New | Filter::Essentials | Filter::PlayLater => Presence::Any,
         }
     }
 }

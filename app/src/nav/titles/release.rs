@@ -92,7 +92,7 @@ impl State {
         news.release.and_then(|at| self.cached.table.releases.releases.get(at))
     }
 
-    /// The release of the row under the cursor, and its standing.
+    /// The selected row's release, and its standing.
     pub(super) fn published(&self) -> Option<(&Release, Standing)> {
         match self.current_row()? {
             Row::Title { news, .. } | Row::File { news, .. } | Row::Firm { news, .. } => {

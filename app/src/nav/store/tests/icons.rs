@@ -1,4 +1,4 @@
-//! The apps' icons beside the rows, on the card and in Details.
+//! The apps' icons in the list, card and Details.
 
 use server::config::Theme;
 use server::homebrew::icons::Icons;
@@ -9,7 +9,7 @@ use ui::palette::ThemePalette;
 use super::*;
 use crate::tests::icons_of;
 
-/// The icons' file on the card, as a check leaves it.
+/// Leaves the icons' file as a check does.
 fn bring(bench: &Bench, names: &[&str]) {
     bench.app.sd.write_all(ICONS_FILE, &icons_of(names)).unwrap();
     bench.app.homebrew.brought.icons.set(Icons::read(bench.app.sd.as_ref()));
