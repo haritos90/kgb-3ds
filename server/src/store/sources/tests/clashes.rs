@@ -175,3 +175,17 @@ fn files_too_many_to_note_are_marked_by_their_folder() {
         assert_eq!(app.clash(&console(&shop, &noted, &[])).map(|clash| clash.by), by, "{unlisted}");
     }
 }
+
+#[test]
+fn a_folder_named_like_a_package_hides_no_app_inside() {
+    let (shop, inside) = (shop("clash-package"), "/3ds/lamp.cia/lamp.3dsx");
+    let package = |kind: &str| format!(r#"{{"type":"{kind}","file":"/3ds/lamp.cia"}}"#);
+    let steps = [fill("/3ds/lamp.cia"), package("installCia"), delete("/3ds/lamp.cia")].join(",");
+    let app = opened(&shop, &scripted(&[&steps]));
+    let signed = [release("Lamp", &[], &[inside])];
+    let noted = Noted::default();
+    let found = || app.script_clash(0, &console(&shop, &noted, &signed)).map(|clash| (clash.app, clash.by));
+    assert_eq!(found(), None);
+    shop.rig.put(&inside[1..], "mine");
+    assert_eq!(found(), Some(("Lamp".into(), Clash::File)));
+}

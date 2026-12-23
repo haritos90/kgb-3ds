@@ -199,7 +199,8 @@ impl Offered {
     /// `script` checked for `origin`, its files looked for.
     #[optimize(size)]
     fn new(claims: &Claims<'_>, script: &Script, origin: &Origin) -> Offered {
-        let plan = script.plan.clone().and_then(|plan| plan.check(origin).map(|()| plan));
+        let is_folder = |path: &str| claims.fs.stat(path).is_ok_and(|found| found.is_folder);
+        let plan = script.plan.clone().and_then(|plan| plan.check(origin).map(|()| plan.on_card(is_folder)));
         let steps = plan.as_ref().map_or(&[][..], |plan| &plan.steps);
         let mut found: Vec<String> = Vec::new();
         for host in steps.iter().flat_map(hosts) {

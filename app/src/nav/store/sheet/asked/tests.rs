@@ -65,7 +65,7 @@ fn a_page_neither_agrees_to_nor_declines_a_change_to_a_game() {
         script: "part.cia".into(),
         version: "1.0".into(),
         released: "2026-05-01".into(),
-        plan: Plan { steps },
+        plan: Plan { steps, ..Plan::default() },
         named: Vec::new(),
         ids: Vec::new(),
         is_step_back: false,

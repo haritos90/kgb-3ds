@@ -51,6 +51,23 @@ fn a_deleted_system_folder_reads_as_deleted() {
 }
 
 #[test]
+fn an_archive_over_a_folder_named_like_a_package_is_told() {
+    let steps = [
+        step("extractFile", &["file", LANTERN, "input", "", "output", "/lamp.cia"]),
+        step("installCia", &["file", "/lamp.cia"]),
+        step("deleteFile", &["file", "/lamp.cia"]),
+    ];
+    for is_folder in [false, true] {
+        let mut bench = placed(&format!("store-package-folder-{is_folder}"), &[with_steps(&steps)], &PLAIN);
+        if is_folder {
+            bench.app.sd.mkdirs("/lamp.cia").unwrap();
+        }
+        let (_, facts) = told(&mut bench);
+        assert_eq!(value(&facts, "Unpacks into"), is_folder.then_some("/lamp.cia"), "{facts:?}");
+    }
+}
+
+#[test]
 fn a_move_over_a_file_replaces_it() {
     let mine = "/3ds/mine.3dsx";
     let app = with_steps(&[step("move", &["old", LANTERN, "new", mine])]);

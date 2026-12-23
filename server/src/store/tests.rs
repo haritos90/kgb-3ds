@@ -75,7 +75,7 @@ pub(super) fn plan(lines: &[Line<'_>]) -> Plan {
         let fields: Vec<String> = fields.iter().map(|field| (*field).into()).collect();
         Step::parse(kind, &fields).unwrap()
     };
-    Plan { steps: lines.iter().map(step).collect() }
+    Plan { steps: lines.iter().map(step).collect(), ..Plan::default() }
 }
 
 pub(super) fn order(app: &str, script: &str, lines: &[Line<'_>]) -> Order {

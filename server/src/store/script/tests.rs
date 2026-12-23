@@ -7,7 +7,8 @@ fn step(kind: &str, fields: &[&str]) -> Result<Step, Fault> {
 }
 
 fn plan(steps: &[(&str, &[&str])]) -> Plan {
-    Plan { steps: steps.iter().map(|(kind, fields)| step(kind, fields).unwrap()).collect() }
+    let steps = steps.iter().map(|(kind, fields)| step(kind, fields).unwrap()).collect();
+    Plan { steps, ..Plan::default() }
 }
 
 fn refused(failure: Failure, detail: &str) -> Result<Step, Fault> {
@@ -151,7 +152,7 @@ fn the_longest_script_tells_each_effect_once_whatever_its_case() {
     let wanted: Vec<Effect<'_>> =
         (1..paths.len()).step_by(2).flat_map(|at| [Effect::Deletes(&lower[at]), Effect::Covers(&paths[at])]).collect();
     assert!(steps.len() <= MOST_STEPS);
-    assert_eq!(Plan { steps }.effects(), wanted);
+    assert_eq!(Plan { steps, ..Plan::default() }.effects(), wanted);
 }
 
 #[test]
@@ -167,7 +168,7 @@ fn a_rar_archive_is_refused_by_its_name() {
 fn a_script_names_no_path_that_its_store_may_not_change() {
     let added = Origin::Added("https://example.org/store".into());
     let check = |kind: &str, fields: &[&str], from: &Origin| {
-        let plan = Plan { steps: vec![step(kind, fields).unwrap(), step("skip", &["count", "0"]).unwrap()] };
+        let plan = plan(&[(kind, fields), ("skip", &["count", "0"])]);
         plan.check(from).map_err(|fault| (fault.failure, fault.detail.unwrap()))
     };
     let link = "https://example.com/a";
@@ -334,6 +335,22 @@ fn what_an_archive_fills_is_told_unless_the_script_reads_it_as_one_file() {
         ("deleteFile", &["file", "/luma/payloads"]),
     ]);
     assert_eq!(guarded.guarded(), ["/luma/payloads"]);
+}
+
+#[test]
+fn a_folder_named_like_a_package_is_filled() {
+    for to in ["/lamp.cia", "/luma/lamp.zip"] {
+        let read = if to.ends_with("cia") { "installCia" } else { "extractFile" };
+        let fields = ["file", to, "input", "", "output", "/b"];
+        let whole = plan(&[
+            ("extractFile", &["file", "/a.zip", "input", "", "output", to]),
+            (read, if read == "installCia" { &fields[..2] } else { &fields }),
+            ("deleteFile", &["file", to]),
+        ]);
+        let tells = |plan: &Plan| (plan.effects().contains(&Effect::Fills(to)), plan.guarded().contains(&to));
+        assert_eq!(tells(&whole.clone().on_card(|_| false)), (false, false), "{to}");
+        assert_eq!(tells(&whole.on_card(|path| path == to)), (true, to.starts_with("/luma")), "{to}");
+    }
 }
 
 #[test]

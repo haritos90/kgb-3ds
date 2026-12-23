@@ -7,6 +7,7 @@ use super::Opened;
 use super::standing::{Clash, Console, plain_id};
 use crate::homebrew::{Release, words as cells};
 use crate::paths;
+use crate::platform::Fs;
 use crate::store::details::Script;
 use crate::store::note::{Installed, Origin, folded};
 use crate::store::place;
@@ -43,11 +44,13 @@ struct Named {
 }
 
 impl Named {
-    fn of(release: &Release, scripts: &[Script]) -> Named {
+    fn of(fs: &dyn Fs, release: &Release, scripts: &[Script]) -> Named {
         let mut named = Named { titles: release.ids.iter().map(|id| plain_id(*id)).collect(), ..Named::default() };
         release.files.iter().filter_map(|file| cells::card_path(file)).for_each(|path| named.add(&path));
-        let plans = scripts.iter().filter_map(|script| script.plan.as_ref().ok());
-        for effect in plans.flat_map(Plan::effects) {
+        let is_folder = |path: &str| fs.stat(path).is_ok_and(|found| found.is_folder);
+        let plans = scripts.iter().filter_map(|script| script.plan.clone().ok());
+        let plans: Vec<Plan> = plans.map(|plan| plan.on_card(is_folder)).collect();
+        for effect in plans.iter().flat_map(Plan::effects) {
             match effect {
                 Effect::Covers(path) | Effect::Deletes(path) => named.add(path),
                 Effect::Fills(folder) => {
@@ -137,7 +140,7 @@ impl Opened {
     /// Signed apps it touches, then others', but no `twin`.
     fn among(&self, scripts: &[Script], twin: Option<&Release>, console: &Console<'_>) -> Option<Clashing> {
         let own = self.store.origin();
-        let named = Named::of(&self.app.release, scripts);
+        let named = Named::of(console.fs, &self.app.release, scripts);
         let is_other = |release: &&Release| twin.is_none_or(|twin| !std::ptr::eq(*release, twin));
         let met = console.signed.iter().filter(is_other).find_map(|release| {
             let (by, path) = named.meets(release)?;

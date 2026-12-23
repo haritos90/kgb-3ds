@@ -286,12 +286,21 @@ enum Touched {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Plan {
     pub steps: Vec<Step>,
+    /// Folders on the card, folded, named like one file.
+    pub folders: HashSet<String>,
 }
 
 impl Plan {
     /// Whether a step from `next` on deletes `path`.
     pub fn is_deleted_after(&self, next: usize, path: &str) -> bool {
         self.steps.iter().skip(next).any(|step| deletes(step, path))
+    }
+
+    /// The plan for a card whose folders `is_folder` tells.
+    pub fn on_card(mut self, is_folder: impl Fn(&str) -> bool) -> Plan {
+        let filled = self.steps.iter().filter(|step| matches!(step, Step::Extract { .. })).filter_map(Step::makes);
+        self.folders = filled.filter(|path| is_packed(path) && is_folder(path)).map(folded).collect();
+        self
     }
 
     /// Refuses what no script of `from` may name.
@@ -314,6 +323,7 @@ impl Plan {
         for step in &self.steps {
             if let Some(path) = step.reads().filter(|path| is_packed(path)).map(folded)
                 && known.get(&path) == Some(&Touched::Filled)
+                && !self.folders.contains(&path)
             {
                 known.insert(path, Touched::Made);
             }
