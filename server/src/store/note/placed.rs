@@ -142,6 +142,14 @@ impl Placed {
     #[optimize(size)]
     pub(super) fn shorten(&mut self, over: usize, may_drop_folders: bool) {
         let mut saved = 0;
+        for file in self.files.values_mut().filter(|file| file.earlier.is_some()) {
+            if saved >= over {
+                break;
+            }
+            let before = file.line().len();
+            file.earlier = None;
+            saved += before - file.line().len();
+        }
         while saved < over
             && let Some((_, file)) = self.files.pop_last()
         {

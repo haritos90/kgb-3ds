@@ -211,3 +211,15 @@ fn no_run_leaves_when_the_note_is_full() {
     notes.add(&fs, &state, run("Four", "a", &["/a"])).unwrap();
     assert_eq!(apps(), ["Four", "Two", "One"]);
 }
+
+#[test]
+fn how_files_were_goes_before_any_file_is_only_counted() {
+    let mut placed = run("One", "a", &["/a", "/b", "/c"]).placed;
+    let listed: usize = placed.files().map(|file| file.line().len()).sum();
+    placed.files.values_mut().for_each(|file| file.earlier = Some(SEEN));
+    let whole: usize = placed.files().map(|file| file.line().len()).sum();
+    placed.shorten(whole - listed, false);
+    assert_eq!((placed.files().count(), placed.unlisted), (3, 0));
+    placed.shorten(1, false);
+    assert_eq!((placed.files().count(), placed.unlisted), (2, 1));
+}
