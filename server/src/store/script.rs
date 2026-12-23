@@ -13,6 +13,8 @@ use crate::paths;
 
 /// The most steps one script takes.
 pub const MOST_STEPS: usize = 64;
+/// What a package's name ends in.
+const PACKAGE: &str = "cia";
 /// The longest link to a download, in bytes.
 pub const MOST_LINK_BYTES: usize = 1024;
 /// The longest question, in bytes.
@@ -206,14 +208,18 @@ impl Step {
         }
     }
 
+    /// The one file it reads.
+    fn reads(&self) -> Option<&str> {
+        match self {
+            Step::Extract { archive, .. } => Some(archive),
+            Step::Install { package } => Some(package),
+            _ => None,
+        }
+    }
+
     /// Every path its text names.
     fn names(&self) -> Vec<&str> {
-        let read = match self {
-            Step::Extract { archive, .. } => Some(archive.as_str()),
-            Step::Install { package } => Some(package.as_str()),
-            _ => None,
-        };
-        self.changes().into_iter().chain(read).collect()
+        self.changes().into_iter().chain(self.reads()).collect()
     }
 
     fn effect(&self) -> Option<Effect<'_>> {
@@ -255,6 +261,11 @@ pub enum Effect<'a> {
     Removes(&'a str),
 }
 
+/// Whether `path` is named as a package or an archive.
+fn is_packed(path: &str) -> bool {
+    paths::has_extension(path, &[PACKAGE]) || format(path).is_ok_and(|format| format.is_some())
+}
+
 /// Whether `step` deletes `path`.
 fn deletes(step: &Step, path: &str) -> bool {
     matches!(step, Step::Delete { path: gone } if paths::is_same(gone, path))
@@ -263,6 +274,8 @@ fn deletes(step: &Step, path: &str) -> bool {
 /// What a script did to one path so far.
 #[derive(PartialEq, Eq)]
 enum Touched {
+    /// Unpacked into: one file if read as one.
+    Filled,
     Made,
     /// Made, then deleted, and nothing else.
     Scratch,
@@ -299,8 +312,14 @@ impl Plan {
             return HashSet::new();
         }
         for step in &self.steps {
+            if let Some(path) = step.reads().filter(|path| is_packed(path)).map(folded)
+                && known.get(&path) == Some(&Touched::Filled)
+            {
+                known.insert(path, Touched::Made);
+            }
             for path in step.changes().into_iter().map(folded) {
                 let touched = match (known.get(&path), step) {
+                    (None, Step::Extract { .. }) => Touched::Filled,
                     (None, _) if step.makes().is_some() => Touched::Made,
                     (Some(Touched::Made), Step::Delete { .. }) => Touched::Scratch,
                     _ => Touched::Otherwise,

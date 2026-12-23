@@ -307,6 +307,36 @@ fn a_member_put_at_its_own_path_can_be_scratch() {
 }
 
 #[test]
+fn what_an_archive_fills_is_told_unless_the_script_reads_it_as_one_file() {
+    let fill = |to: &'static str| ("extractFile", vec!["file", "/a.zip", "input", "", "output", to]);
+    let delete = |path: &'static str| ("deleteFile", vec!["file", path]);
+    let install = |path: &'static str| ("installCia", vec!["file", path]);
+    let unpack = |path: &'static str| ("extractFile", vec!["file", path, "input", "", "output", "/b"]);
+    let cases = [
+        (vec![fill("/3ds/lamp"), delete("/3ds/lamp")], true),
+        (vec![fill("/3ds/lamp/"), delete("/3DS/Lamp")], true),
+        // No folder of programs passes for a package.
+        (vec![fill("/3ds/lamp"), install("/3ds/lamp"), delete("/3ds/lamp")], true),
+        (vec![fill("/lamp.cia"), delete("/lamp.cia")], true),
+        (vec![fill("/lamp.cia"), delete("/lamp.cia"), install("/lamp.cia")], true),
+        (vec![fill("/lamp.cia"), fill("/lamp.cia"), install("/lamp.cia"), delete("/lamp.cia")], true),
+        (vec![fill("/lamp.cia"), install("/LAMP.cia"), delete("/lamp.cia")], false),
+        (vec![fill("/lamp.7z"), unpack("/lamp.7z"), delete("/lamp.7z")], false),
+    ];
+    for (steps, is_told) in cases {
+        let steps: Vec<(&str, &[&str])> = steps.iter().map(|(kind, fields)| (*kind, fields.as_slice())).collect();
+        let whole = plan(&steps);
+        let is_filled = |effect: &Effect<'_>| matches!(effect, Effect::Fills(path) if *path != "/b");
+        assert_eq!(whole.effects().iter().any(is_filled), is_told, "{steps:?}");
+    }
+    let guarded = plan(&[
+        ("extractFile", &["file", "/a.zip", "input", "", "output", "/luma/payloads"]),
+        ("deleteFile", &["file", "/luma/payloads"]),
+    ]);
+    assert_eq!(guarded.guarded(), ["/luma/payloads"]);
+}
+
+#[test]
 fn guarded_paths_are_named_once_and_scratch_never() {
     let whole = plan(&[
         ("downloadFile", &["file", "https://example.com/a", "output", "/a.firm"]),
