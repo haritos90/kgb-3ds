@@ -97,14 +97,28 @@ fn a_folder_that_is_not_there_says_so() {
 #[test]
 fn an_install_already_queued_says_so() {
     let mut bench = files("install-queued", &["game.cia"]);
-    let queued = bench.app.state.begin_queued("game.cia", 4);
+    let installer = bench.app.installer().unwrap();
+    let held = installer.hold().unwrap();
+    // The same name in another folder is another package.
+    let mut package = crate::tests::package();
+    package[0x21CC..0x21D4].copy_from_slice(&0x0004_0000_0000_2000u64.to_be_bytes());
+    bench.app.sd.mkdirs("/b").unwrap();
+    for path in ["/game.cia", "/b/game.cia"] {
+        bench.app.sd.write_all(path, &package).unwrap();
+    }
+    installer.install_file("/b/game.cia", "game.cia", false).unwrap();
     select(&mut bench, "game.cia");
     bench.press(Key::A);
     assert!(prompt(&mut bench).confirm.is_some(), "the install prompt");
     confirm(&mut bench);
+    assert_eq!((bench.toast(), bench.app.state.transfers().len()), (None, 2));
+    bench.press(Key::A);
+    confirm(&mut bench);
     assert_eq!(bench.toast().as_deref(), Some("Queued already: game.cia"));
     assert_eq!(bench.logged(), "QUEUE game.cia: queued already");
-    drop(queued);
+    assert_eq!(bench.app.state.transfers().len(), 2);
+    bench.app.state.cancel_installs(true);
+    drop(held);
 }
 
 #[test]

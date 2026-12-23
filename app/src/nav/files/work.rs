@@ -75,25 +75,16 @@ impl Chosen {
 }
 
 pub fn install(app: &App, path: &str, deletes_source: bool, chosen: Chosen) {
-    let name = paths::name(path);
-    let busy = |transfer: &Arc<Transfer>| transfer.job().package().is_some_and(|package| paths::name(package) == name);
-    if app.state.with_transfers(|list| list.iter().any(busy)) {
-        app.state.log(Note::install_already_queued(name));
-        app.refusals.toast(Toast::QueuedAlready, &[name]);
-        return;
-    }
-    let (path, name) = (path.to_string(), name.to_string());
+    let (path, name) = (path.to_string(), paths::name(path).to_string());
     let (open, state, refusals) = (app.installer_opener(), app.state.clone(), app.refusals.clone());
     let job = state::Job::new(state::Kind::Queued, Subject::Name(name.clone()));
     let run = Box::new(move || {
-        let busy =
-            |transfer: &Arc<Transfer>| transfer.job().package().is_some_and(|package| paths::name(package) == name);
-        if state.with_transfers(|list| list.iter().any(busy)) {
-            state.log(Note::install_already_queued(&name));
-            refusals.toast(Toast::QueuedAlready, &[&name]);
-            return;
-        }
         let queued = open().map_err(Fault::from).and_then(|installer| {
+            if installer.has_card(&path) {
+                state.log(Note::install_already_queued(&name));
+                refusals.toast(Toast::QueuedAlready, &[&name]);
+                return Ok(());
+            }
             let chosen = match chosen {
                 Chosen::Now => return installer.install_file(&path, &name, deletes_source),
                 Chosen::Before(read) => read.get().copied(),

@@ -3,6 +3,7 @@
 use std::sync::OnceLock;
 
 use super::*;
+use crate::state::Kind;
 
 /// The most card packages waiting or running.
 const LIMIT: usize = 128;
@@ -64,12 +65,22 @@ fn a_cancelled_package_can_be_asked_for_again() {
     installer.stop();
 }
 
-/// Asks twice for one package; counts how its installs end.
-fn asked_again_as_it_runs(folder: &str, cancels: bool) -> Result<(u32, u32)> {
+/// What is cancelled before the running package is asked again.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Cancels {
+    Nothing,
+    Itself,
+    /// One that waits, of the same name in another folder.
+    Namesake,
+}
+
+/// Asks twice for one package; counts how all installs end.
+fn asked_again_as_it_runs(folder: &str, cancels: Cancels) -> Result<(u32, u32)> {
     let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/install-unit").join(folder);
     std::fs::remove_dir_all(&root).ok();
-    std::fs::create_dir_all(&root)?;
+    std::fs::create_dir_all(root.join("b"))?;
     std::fs::write(root.join("game.cia"), cia(TITLE))?;
+    std::fs::write(root.join("b/game.cia"), cia(TITLE))?;
     let state = State::new(Settings::default());
     let running: Arc<OnceLock<Weak<Installer>>> = Arc::default();
     let (is_asked, is_accepted) = (AtomicBool::new(false), Arc::new(AtomicBool::new(false)));
@@ -77,8 +88,13 @@ fn asked_again_as_it_runs(folder: &str, cancels: bool) -> Result<(u32, u32)> {
     // Its row exists once the queue opens it.
     let at: Moment = Box::new(move |op| {
         if op == Op::Open("/game.cia") && seen.is_installing() && !is_asked.swap(true, Ordering::Relaxed) {
-            if cancels {
-                seen.cancel_installs(true);
+            match cancels {
+                Cancels::Nothing => {}
+                Cancels::Itself => drop(seen.cancel_installs(true)),
+                Cancels::Namesake => {
+                    let waits = seen.transfers().into_iter().rfind(|row| row.job().kind == Kind::Queued);
+                    waits.iter().for_each(|row| row.cancel());
+                }
             }
             let again = asked.get().and_then(Weak::upgrade);
             let answer = again.map(|installer| installer.install_file("/game.cia", "game.cia", false));
@@ -89,7 +105,12 @@ fn asked_again_as_it_runs(folder: &str, cancels: bool) -> Result<(u32, u32)> {
     let fs = Arc::new(Snag { inner: HostFs::new(&root)?, state: state.clone(), at });
     let installer = Installer::start(Arc::new(HostSystem::default()), fs, state.clone())?;
     running.get_or_init(|| Arc::downgrade(&installer));
+    let slot = installer.reserve();
     installer.install_file("/game.cia", "game.cia", false)?;
+    if cancels == Cancels::Namesake {
+        installer.install_file("/b/game.cia", "game.cia", false)?;
+    }
+    drop(slot);
     settled(&state);
     assert!(is_accepted.load(Ordering::Relaxed), "nothing asked while it ran");
     installer.stop();
@@ -98,9 +119,10 @@ fn asked_again_as_it_runs(folder: &str, cancels: bool) -> Result<(u32, u32)> {
 
 #[test]
 fn a_package_that_installs_is_not_queued_behind_itself() {
-    assert_eq!(asked_again_as_it_runs("again-running", false).unwrap(), (1, 0));
+    assert_eq!(asked_again_as_it_runs("again-running", Cancels::Nothing).unwrap(), (1, 0));
+    assert_eq!(asked_again_as_it_runs("again-namesake", Cancels::Namesake).unwrap(), (1, 1));
     // One that is stopping would not answer the new wish.
-    assert_eq!(asked_again_as_it_runs("again-stopping", true).unwrap(), (1, 1));
+    assert_eq!(asked_again_as_it_runs("again-stopping", Cancels::Itself).unwrap(), (1, 1));
 }
 
 #[test]

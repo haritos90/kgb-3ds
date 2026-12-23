@@ -1,13 +1,14 @@
 //! The install slot and who holds it.
 
 use std::collections::VecDeque;
+use std::sync::Arc;
 
 use super::park::Parked;
 use super::{Installer, Job, Origin};
 use crate::failure::{Fault, Result};
 use crate::lock::LockExt;
 use crate::paths;
-use crate::state::State;
+use crate::state::{Kind, State, Transfer};
 
 /// What runs while the slot is held.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,6 +33,8 @@ struct Taken {
     origin: Origin,
     path: String,
     name: String,
+    /// Its row while it waited; another follows as it installs.
+    waited: Arc<Transfer>,
 }
 
 /// The slot and the waiting jobs, under one lock.
@@ -73,10 +76,11 @@ impl Queue {
         let waiting = self.jobs.iter().find(|job| is_it(job.origin, &job.path) && !job.active.transfer.is_cancelled());
         waiting.map(|job| job.origin).or_else(|| {
             let taken = self.running.as_ref().filter(|taken| is_it(taken.origin, &taken.path))?;
-            // The running row is the worker's, known by its name.
-            let is_ending = state.with_transfers(|rows| {
-                rows.iter().any(|row| row.job().package() == Some(taken.name.as_str()) && row.is_cancelled())
-            });
+            let installs = |row: &Transfer| row.job().kind == Kind::Install && row.is_cancelled();
+            let is_ending = taken.waited.is_cancelled()
+                || state.with_transfers(|rows| {
+                    rows.iter().any(|row| installs(row) && row.job().package() == Some(taken.name.as_str()))
+                });
             (!is_ending).then_some(taken.origin)
         })
     }
@@ -173,6 +177,11 @@ impl Installer {
         Some(Reservation { installer: self, is_held: true })
     }
 
+    /// Whether card package `path` waits or runs, not cancelled.
+    pub fn has_card(&self, path: &str) -> bool {
+        self.queue.locked().card(&self.state, path).is_some()
+    }
+
     /// Whether every install has ended.
     pub fn is_idle(&self) -> bool {
         self.queue.locked().is_idle()
@@ -184,7 +193,12 @@ impl Installer {
             return None;
         }
         let job = queue.jobs.pop_front()?;
-        queue.running = Some(Taken { origin: job.origin, path: job.path.clone(), name: job.name.clone() });
+        queue.running = Some(Taken {
+            origin: job.origin,
+            path: job.path.clone(),
+            name: job.name.clone(),
+            waited: job.active.transfer.clone(),
+        });
         Some((job, Reservation { installer: self, is_held: true }))
     }
 
