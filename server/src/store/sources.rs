@@ -114,6 +114,11 @@ impl Sources {
         self.list.locked().sources.clone()
     }
 
+    /// Whether one more store may join, from memory alone.
+    pub fn has_room(&self) -> bool {
+        self.list().len() < MOST_STORES
+    }
+
     /// The stores, read from the card the first time.
     pub fn load(&self) -> io::Result<Arc<Vec<Source>>> {
         let _held = self.card.locked();

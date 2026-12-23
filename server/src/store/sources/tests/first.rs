@@ -68,8 +68,9 @@ fn a_failed_first_add_can_be_removed_and_counts() {
     shop.sources.work();
     assert_eq!(seen(&shop).len(), MOST_STORES);
     let ninth = |shop: &Shop| shop.sources.add(&link(8), Reach::Anywhere).map_err(|fault| fault.failure);
-    assert_eq!(ninth(&shop), Err(Failure::StoresFull));
+    assert_eq!((ninth(&shop), shop.sources.has_room()), (Err(Failure::StoresFull), false));
     shop.remove(ids[3]).unwrap();
+    assert!(shop.sources.has_room());
     assert!(shop.sources.list().iter().all(|source| source.id != ids[3]) && !has_list(&shop));
     assert_eq!(shop.sources.refresh(ids[3], Reach::Anywhere).unwrap_err().failure, Failure::FileChanged);
     assert!(ninth(&shop).is_ok());

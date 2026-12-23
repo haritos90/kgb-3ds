@@ -79,6 +79,34 @@ fn an_entry_past_its_bound_is_listed_and_not_opened() {
     assert_eq!((fault.failure, fault.detail.as_deref()), (Failure::ReplyTooLarge, Some("256 KiB")));
 }
 
+#[test]
+fn no_lock_that_a_screen_takes_is_held_over_the_card() {
+    let (slot, held) = (Arc::<Mutex<Option<Arc<Sources>>>>::default(), Arc::<Mutex<Vec<String>>>::default());
+    let (inner, told) = (slot.clone(), held.clone());
+    let at: Moment = Box::new(move |op| {
+        let sources = inner.locked();
+        let is_free = |sources: &Arc<Sources>| {
+            sources.asks.try_lock().is_ok() && sources.running.try_lock().is_ok() && sources.list.try_lock().is_ok()
+        };
+        if !sources.as_ref().is_none_or(is_free) {
+            told.locked().push(format!("{op:?}"));
+        }
+        None
+    });
+    let shop = shop_with("locks", None, at);
+    *slot.locked() = Some(shop.sources.clone());
+    let id = shop.stock(&[&entry("Paper")]);
+    shop.serve(LINK, &store(6, &[&entry("Stone")]));
+    shop.refreshed(id).unwrap();
+    shop.sources.open(id, &shop.sources.catalogue(id).unwrap(), 0).unwrap();
+    shop.rig.system.sites.serve(LINK, Site::Steps(Vec::new()));
+    shop.refreshed(id).unwrap_err();
+    shop.added("https://store.example.org/none").unwrap_err();
+    shop.remove(id).unwrap();
+    assert!(held.locked().is_empty(), "{held:?}");
+    *slot.locked() = None;
+}
+
 /// The network and card workers' stack on the console.
 const WORKER_STACK_BYTES: usize = 64 << 10;
 

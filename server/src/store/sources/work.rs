@@ -6,7 +6,7 @@ use std::io;
 use super::fetch::ask_info;
 use super::identity::{StoreId, address, own_info, refuse_covered, shown};
 use super::list::{self, Listed};
-use super::{MOST_STORES, Source, Sources, changed};
+use super::{Source, Sources, changed};
 use crate::archive::members::Load;
 use crate::card::{self, dirs, part_path};
 use crate::config::Check;
@@ -70,7 +70,7 @@ impl Sources {
             // One that failed is tried again.
             Some(source) if source.is_new && !self.is_asked(&asks, id) => source.clone(),
             Some(_) => return Err(Failure::StoreListed.into()),
-            None if listed.len() < MOST_STORES => {
+            None if self.has_room() => {
                 let source = source(link, id, Info::default());
                 self.show(id, Some(source.clone()));
                 source

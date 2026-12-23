@@ -199,11 +199,13 @@ const PLATFORM_PATTERNS: &[&str] = &[
     "sources.remove(",
     "sources.catalogue(",
     "sources.open(",
+    "sources.install(",
     "stores.load(",
     "stores.work(",
     "stores.remove(",
     "stores.catalogue(",
     "stores.open(",
+    "stores.install(",
     "standing::owned(",
     "standing::claimed(",
     ".clash(",
@@ -211,6 +213,10 @@ const PLATFORM_PATTERNS: &[&str] = &[
     "self.installer().",
     "app.installer().",
 ];
+
+/// What `Sources` answers from memory, on any thread.
+const STORES_IN_MEMORY: [&str; 7] =
+    ["list", "has_room", "is_fetching", "is_waiting", "add", "refresh", "check_at_start"];
 
 /// Blocking platform or installer calls on UI stay zero.
 const PLATFORM_CEILINGS: &[(&str, usize)] = &[];
@@ -345,16 +351,31 @@ fn title_listing_recheck_stays_lock_free() {
     assert_eq!(io_calls, 0, "Installer::start_waiting has {io_calls} card calls, expected 0");
 }
 
+/// The code that keeps the added stores.
+fn added_stores() -> String {
+    let files = ["server/src/store/sources.rs", "server/src/store/sources/work.rs"];
+    files.map(|file| strip_comments_and_strings(&fs::read_to_string(root().join(file)).unwrap())).concat()
+}
+
 #[test]
 fn added_stores_are_asked_for_from_memory() {
-    let mut code = String::new();
-    for file in ["server/src/store/sources.rs", "server/src/store/sources/work.rs"] {
-        code += &strip_comments_and_strings(&fs::read_to_string(root().join(file)).unwrap());
-    }
-    let card = [".fs", ".system", "card.locked()", "working.locked()", "loaded()", "self.load()", "self.keep("];
-    for name in ["list", "add", "refresh", "is_waiting"] {
+    let code = added_stores();
+    let card = [".fs", ".system", "card.", "working.", "loaded(", ".load(", ".keep(", ".save(", ".sweep(", ".work("];
+    for name in STORES_IN_MEMORY.iter().chain(&["ask", "is_asked", "show"]) {
         let (open, end) = find_function_body(&code, name).expect(name);
         let found = hits(&code[open..end], &card);
         assert!(found.is_empty(), "Sources::{name} reaches the card: {found:#?}");
     }
+}
+
+#[test]
+fn every_call_of_the_added_stores_is_from_memory_or_banned() {
+    let code = added_stores();
+    let calls = code.lines().filter_map(|line| line.trim().strip_prefix("pub fn ")?.split_once("(&self"));
+    let names: Vec<&str> = calls.map(|(name, _)| name).collect();
+    let is_banned =
+        |name: &str| ["sources", "stores"].iter().all(|of| PLATFORM_PATTERNS.contains(&&*format!("{of}.{name}(")));
+    let unsorted: Vec<_> = names.iter().filter(|name| STORES_IN_MEMORY.contains(*name) == is_banned(name)).collect();
+    assert!(unsorted.is_empty(), "neither from memory nor banned, or both: {unsorted:?}");
+    assert!(STORES_IN_MEMORY.iter().all(|name| names.contains(name)), "{names:?}");
 }
