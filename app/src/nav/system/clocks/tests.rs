@@ -94,10 +94,18 @@ fn clocks_change_and_post_change_refresh_both_run_off_thread() {
     assert!(bench.fake.clock_reads.locked().iter().all(|id| *id != main));
 }
 
-fn wait_lane_ready(bench: &Bench) {
+/// Finishes a reading that no screen has taken yet.
+fn finish_read(bench: &mut Bench) {
     let deadline = Instant::now() + Duration::from_secs(5);
     while !bench.nav.system.clocks.reading.has_result() {
         assert!(Instant::now() < deadline, "clock read lane never finished");
+        if bench.nav.system.clocks.reading.is_free() {
+            bench.nav.system.clocks.last_read = Instant::now().checked_sub(CLOCKS_REFRESH);
+            // Held, so that the same call cannot take it.
+            let pause = bench.fake.lane_pause.clone();
+            let _held = pause.locked();
+            bench.screens();
+        }
         std::thread::sleep(Duration::from_millis(5));
     }
 }
@@ -109,9 +117,7 @@ fn stale_clock_reading_is_discarded_after_open_and_change() {
     let changed = Reading::new(1_700_020_000_000, 1_700_020_000_000, Some(0));
     let mut bench = open_clocks("clocks-stale-discard", stale);
 
-    // Finish a read without taking it yet.
-    bench.screens();
-    wait_lane_ready(&bench);
+    finish_read(&mut bench);
     *bench.fake.clocks.locked() = Some(reopened);
     bench.press(Key::B);
     bench.press(Key::A);
@@ -128,9 +134,7 @@ fn stale_clock_reading_is_discarded_after_open_and_change() {
     bench.press(Key::A);
     bench.screens();
     *bench.fake.clocks.locked() = Some(stale);
-    bench.nav.system.clocks.last_read = Instant::now().checked_sub(CLOCKS_REFRESH);
-    bench.screens();
-    wait_lane_ready(&bench);
+    finish_read(&mut bench);
     *bench.fake.clocks.locked() = Some(changed);
     bench.fake.lanes_apart.store(false, Ordering::Relaxed);
     bench.press(Key::Y);
