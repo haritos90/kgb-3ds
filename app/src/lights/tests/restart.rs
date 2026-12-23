@@ -90,6 +90,19 @@ fn a_restart_lets_the_install_queue_empty_before_it_closes() {
 }
 
 #[test]
+fn a_restart_waits_for_work_that_a_long_job_held() {
+    let mut bench = Bench::new(&Settings::default());
+    let row = || bench.state.queue(Job::new(Kind::Install, Subject::Name("a.cia".into())), Reach::Anywhere);
+    let (waiting, cancelled) = (row(), row());
+    cancelled.transfer.cancel();
+    assert!(!bench.frame(NO_INPUT, Some(Power::Restart)));
+    bench.later(UPDATE_RESTART_PAUSE * 4);
+    assert!(!bench.frame(NO_INPUT, None) && !bench.state.is_closing(), "it starts within a second");
+    waiting.hand_over();
+    assert!(!bench.frame(NO_INPUT, None) && bench.state.is_closing(), "a cancelled one holds nothing");
+}
+
+#[test]
 fn an_install_queued_behind_a_closing_holds_no_restart() {
     let mut bench = Bench::new(&Settings::default());
     assert!(!bench.frame(NO_INPUT, Some(Power::Restart)));

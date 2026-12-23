@@ -7,7 +7,7 @@ use server::cci;
 use server::files::{self as jobs, Job};
 use server::paths;
 use server::platform::Fs;
-use server::state::{self, Kind, Reach, Subject};
+use server::state::{self, Reach};
 use server::storage::{OnClash, Pace, Unpack};
 
 use super::work::{self, Chosen, Converted, Package};
@@ -19,7 +19,6 @@ pub enum Work {
     Delete { fs: Arc<dyn Fs>, paths: Vec<String>, pace: Pace, reach: Reach, is_kept_only: bool },
     Paste { fs: Arc<dyn Fs>, job: Job, sources: Vec<String>, target: String, on_clash: OnClash, reach: Reach },
     Extract { fs: Arc<dyn Fs>, archive: String, how: Unpack, reach: Reach },
-    Install(Package),
     Convert { path: String, to: Converted },
 }
 
@@ -30,9 +29,6 @@ impl Work {
             Work::Delete { paths, .. } => jobs::job(Job::Delete, paths),
             Work::Paste { job, sources, .. } => jobs::job(*job, sources),
             Work::Extract { archive, .. } => archive::job(archive),
-            Work::Install(Package { path, .. }) => {
-                state::Job::new(Kind::Install, Subject::Name(paths::name(path).into()))
-            }
             Work::Convert { path, .. } => cci::job(paths::name(path)),
         }
     }
@@ -40,9 +36,15 @@ impl Work {
     fn reach(&self) -> Reach {
         match self {
             Work::Delete { reach, .. } | Work::Paste { reach, .. } | Work::Extract { reach, .. } => *reach,
-            Work::Install(_) | Work::Convert { .. } => Reach::Anywhere,
+            Work::Convert { .. } => Reach::Anywhere,
         }
     }
+}
+
+/// What waits behind the long job.
+pub enum Queued {
+    Work(Work),
+    Install(Package),
 }
 
 impl State {
@@ -56,7 +58,7 @@ impl State {
             Work::Delete { paths, pace: Pace::Foreground, .. } => Some(kinds::name_or_count(paths)),
             _ => None,
         };
-        let row = self.queue.push(&app.state, job, work.reach(), work);
+        let row = self.queue.push(&app.state, job, work.reach(), Queued::Work(work));
         if let Some(title) = title {
             self.watch(row, title);
         }
@@ -76,32 +78,41 @@ impl State {
         let Some(read) = read else { return false };
         let now = || if is_from_page { Chosen::ByPage } else { Chosen::Now };
         let chosen = read.into_iter().chain(std::iter::repeat_with(now));
-        let package = |(path, chosen): (&String, Chosen)| Package { path: path.clone(), deletes_source, chosen };
-        let packages: Vec<Package> = paths.iter().zip(chosen).map(package).collect();
-        if !is_holding {
-            return work::install(app, packages, false);
+        let listed = |(path, chosen): (&String, Chosen)| {
+            let package = Package { path: path.clone(), deletes_source, chosen };
+            (app.state.queue(package.job(), Reach::Anywhere), package)
+        };
+        let line = paths.iter().zip(chosen).map(listed);
+        if is_holding {
+            line.for_each(|(row, package)| self.queue.add(row, Queued::Install(package)));
+            return true;
         }
-        for work in packages.into_iter().map(Work::Install) {
-            self.queue.push(&app.state, work.job(), work.reach(), work);
-        }
-        true
+        let Err(refused) = work::install(app, line.collect()) else { return true };
+        refused.into_iter().for_each(|(row, _)| row.hand_over());
+        work::refuse_start(app, paths);
+        false
     }
 
     /// Starts what waited, once the long job has ended.
     pub fn pump(&mut self, app: &App) {
-        let package = |work: &Work| if let Work::Install(package) = work { Some(package.clone()) } else { None };
-        loop {
-            let packages = self.queue.next_run(&app.state, package);
-            let count = packages.len();
-            if count > 0 {
-                // Without a free thread they wait on.
-                if !work::install(app, packages, true) {
-                    return;
+        while let Some((row, queued)) = self.queue.next(&app.state, |_| true) {
+            let first = match queued {
+                Queued::Install(first) => first,
+                Queued::Work(work) => {
+                    // The work's own row follows its waiting one.
+                    row.hand_over();
+                    self.begin_work(app, work, true);
+                    continue;
                 }
-                self.queue.begun(count);
-            } else if let Some(work) = self.queue.next(&app.state) {
-                self.begin_work(app, work, true);
-            } else {
+            };
+            let mut line = vec![(row, first)];
+            let is_install = |next: &Queued| matches!(next, Queued::Install(_));
+            while let Some((row, Queued::Install(next))) = self.queue.next(&app.state, is_install) {
+                line.push((row, next));
+            }
+            if let Err(line) = work::install(app, line) {
+                // They wait on for a free thread.
+                line.into_iter().rev().for_each(|(row, package)| self.queue.put_back(row, Queued::Install(package)));
                 return;
             }
         }
@@ -121,8 +132,10 @@ impl State {
                 work::paste(app, fs, job, sources, target, on_clash, reach);
             }
             Work::Extract { fs, archive, how, reach } => work::extract(app, fs, archive, how, reach),
-            Work::Install(package) => drop(work::install(app, vec![package], false)),
             Work::Convert { path, to } => work::convert(app, path, to),
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -1,6 +1,7 @@
 //! Work the Files tab starts: installs, file jobs, extracting, converting.
 
 use std::sync::{Arc, Mutex, OnceLock};
+use std::{io, mem};
 
 use server::archive;
 use server::cci::{self, Output};
@@ -12,7 +13,7 @@ use server::lock::LockExt;
 use server::paths;
 use server::platform::{Fs, Worker};
 use server::state::Note;
-use server::state::{self, Reach, State, Subject, Transfer};
+use server::state::{self, Active, Reach, State, Subject, Transfer};
 use server::storage::{self, OnClash, Pace, Storage, Unpack};
 use server::toast::Toast;
 use server::undo;
@@ -49,15 +50,23 @@ fn begin(app: &App, worker: Worker, job: &state::Job, run: Box<dyn FnOnce() + Se
 }
 
 /// A package to install.
-#[derive(Clone)]
 pub struct Package {
     pub path: String,
     pub deletes_source: bool,
     pub chosen: Chosen,
 }
 
+impl Package {
+    /// Its Activity row until the installer lists it.
+    pub fn job(&self) -> state::Job {
+        state::Job::new(state::Kind::Install, Subject::Name(paths::name(&self.path).into()))
+    }
+}
+
+/// Packages in order, each with its row.
+pub type Line = Vec<(Active, Package)>;
+
 /// Who chose a package to install.
-#[derive(Clone)]
 pub enum Chosen {
     /// A page, which never vouches for this app's own.
     ByPage,
@@ -101,34 +110,46 @@ pub fn refuse_beyond_queue(app: &App, paths: &mut Vec<String>) {
     }
 }
 
-/// Queues `packages` in order; false when no thread is free.
-pub fn install(app: &App, packages: Vec<Package>, has_waited: bool) -> bool {
+/// Says once that no thread was free for `paths`.
+pub fn refuse_start(app: &App, paths: &[String]) {
+    app.state.log(Note::job_not_started(&queuing(paths), Failure::NoThread.io(io::ErrorKind::Other)));
+    app.refusals.because(Toast::NotStarted, Failure::NoThread);
+}
+
+/// Queues `line` on one thread; back when none is free.
+pub fn install(app: &App, line: Line) -> Result<(), Line> {
     let (open, state, refusals) = (app.installer_opener(), app.state.clone(), app.refusals.clone());
-    let paths: Vec<String> = packages.iter().map(|package| package.path.clone()).collect();
+    let left = Arc::new(Mutex::new(line));
+    let taken = left.clone();
     let run = Box::new(move || {
         let installer = open();
-        for Package { path, deletes_source, chosen } in &packages {
-            let name = paths::name(path);
+        for (row, Package { path, deletes_source, chosen }) in mem::take(&mut *taken.locked()) {
+            if row.transfer.is_cancelled() {
+                row.end_unstarted();
+                continue;
+            }
+            let name = paths::name(&path);
             let queued = installer.as_ref().map_err(Fault::of_io).and_then(|installer| {
-                if installer.has_card(path) {
+                if installer.has_card(&path) {
                     state.log(Note::install_already_queued(name));
                     refusals.toast(Toast::QueuedAlready, &[name]);
                     return Ok(());
                 }
                 let chosen = match chosen {
-                    Chosen::Now => return installer.install_file(path, name, *deletes_source),
+                    Chosen::Now => return installer.install_file(&path, name, deletes_source),
                     Chosen::Before(read) => read.get().copied(),
                     Chosen::ByPage => None,
                 };
-                installer.install_chosen(path, name, *deletes_source, chosen)
+                installer.install_chosen(&path, name, deletes_source, chosen)
             });
+            // The installer's own row is listed first.
+            row.hand_over();
             if let Err(fault) = queued {
                 refuse_install(&state, &refusals, name, fault, Blocked::Install);
             }
         }
     });
-    // What waited is asked for again, so nothing is said.
-    if has_waited { app.plat.spawn(Worker::Lane, run).is_ok() } else { begin(app, Worker::Lane, &queuing(&paths), run) }
+    app.plat.spawn(Worker::Lane, run).map_err(|_| mem::take(&mut *left.locked()))
 }
 
 /// Refuses reading out of or writing into the undo space.
@@ -281,7 +302,7 @@ pub fn convert(app: &App, path: String, to: Converted) {
     }
     let (name, job) = (paths::name(&path).to_string(), cci::job(paths::name(&path)));
     if app.state.with_transfers(|list| list.iter().any(|transfer| *transfer.job() == job)) {
-        let busy = Failure::AlreadyRunning.io(std::io::ErrorKind::ResourceBusy);
+        let busy = Failure::AlreadyRunning.io(io::ErrorKind::ResourceBusy);
         app.state.log(Note::convert_failed(&name, &busy));
         app.refusals.because(Toast::NotConverted, Failure::AlreadyRunning);
         return;

@@ -24,9 +24,9 @@ pub(super) struct Leaving {
 }
 
 impl Leaving {
-    /// Whether work holds it; once closing, waiting installs do not.
+    /// Whether work holds it; once closing, waiting work does not.
     fn waits_for_work(&self, state: &State) -> bool {
-        if self.is_closing { state.is_writing_past_queue() } else { state.is_writing() }
+        if self.is_closing { state.is_writing_past_queue() } else { state.is_writing_or_queued() }
     }
 
     /// Refuses new work; false when some began just before.
@@ -37,7 +37,7 @@ impl Leaving {
         if !state.begin_closing() {
             return false;
         }
-        if state.is_writing() {
+        if state.is_writing_or_queued() {
             state.reopen();
             return false;
         }

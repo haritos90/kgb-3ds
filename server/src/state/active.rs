@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use super::claims::install_claim_key;
-use super::{FinishedJob, Job, JobEnd, Kind, Reach, State, Subject, Transfer};
+use super::{FinishedJob, Job, JobEnd, Kind, Note, Reach, State, Subject, Transfer};
 use crate::failure::{Failure, Fault};
 use crate::lock::LockExt;
 use crate::paths;
@@ -53,6 +53,12 @@ impl Active {
             Err(fault) if fault.is_cancelled() => self.end(JobEnd::Cancelled),
             Err(fault) => self.end(JobEnd::Failed(fault.clone())),
         }
+    }
+
+    /// Ends work cancelled before it started.
+    pub fn end_unstarted(self) {
+        self.state.log(Note::queued_cancelled(self.transfer.job()));
+        self.end(JobEnd::Cancelled);
     }
 
     /// Leaves without a row: other work carries the job on.

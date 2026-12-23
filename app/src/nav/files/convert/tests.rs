@@ -12,6 +12,7 @@ use crate::app::App;
 use crate::buttons::Buttons;
 use crate::nav::files::Page;
 use crate::nav::files::looks::{Found, Item, Look};
+use crate::nav::files::queue::Queued;
 use crate::nav::files::work::Converted;
 use crate::nav::tests::on;
 use crate::nav::{Flow, Keys, Nav};
@@ -187,8 +188,8 @@ fn only_the_console_vouches_for_an_image_it_installs() {
         let none = Buttons::empty();
         bench.keys(&Keys::new(none, none, none, (none, 0), Some(Touch::Row(3))).by(source));
         drop(long);
-        let Some(Work::Convert { to: Converted::Install { chosen, .. }, .. }) =
-            bench.nav.files.queue.next(&bench.app.state)
+        let Some((_, Queued::Work(Work::Convert { to: Converted::Install { chosen, .. }, .. }))) =
+            bench.nav.files.queue.next(&bench.app.state, |_| true)
         else {
             panic!("no install waits")
         };

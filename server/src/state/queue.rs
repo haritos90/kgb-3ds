@@ -3,8 +3,7 @@
 use std::collections::VecDeque;
 use std::sync::Arc;
 
-use super::{Active, Job, JobEnd, Reach, State, Transfer};
-use crate::state::Note;
+use super::{Active, Job, Reach, State, Transfer};
 
 /// Work listed as a queued row until it may start.
 struct Waiting<T> {
@@ -33,47 +32,40 @@ impl<T> Queue<T> {
     pub fn push(&mut self, state: &Arc<State>, job: Job, reach: Reach, work: T) -> Arc<Transfer> {
         let row = state.queue(job, reach);
         let transfer = row.transfer.clone();
-        self.waiting.push_back(Waiting { row, work });
+        self.add(row, work);
         transfer
     }
 
-    /// Ends cancelled rows; whether the rest may start.
-    fn is_free(&mut self, state: &State) -> bool {
-        if self.waiting.is_empty() {
-            return false;
-        }
-        let (cancelled, kept) = self.waiting.drain(..).partition(|waiting| waiting.row.transfer.is_cancelled());
-        self.waiting = kept;
-        for waiting in cancelled {
-            state.log(Note::queued_cancelled(waiting.row.transfer.job()));
-            waiting.row.end(JobEnd::Cancelled);
-        }
-        state.long_job().is_none()
+    /// `work` waits behind all others, listed as `row`.
+    pub fn add(&mut self, row: Active, work: T) {
+        self.waiting.push_back(Waiting { row, work });
     }
 
-    /// The next work free to start; cancelled rows end.
-    pub fn next(&mut self, state: &State) -> Option<T> {
-        if !self.is_free(state) {
+    /// What `next` gave is first in line again.
+    pub fn put_back(&mut self, row: Active, work: T) {
+        self.waiting.push_front(Waiting { row, work });
+    }
+
+    /// The first in line, if it may start.
+    pub fn next(&mut self, state: &State, is_wanted: impl FnOnce(&T) -> bool) -> Option<(Active, T)> {
+        if self.waiting.is_empty() {
             return None;
         }
-        // The work's own row follows its waiting one.
-        self.waiting.pop_front().map(|waiting| {
-            waiting.row.hand_over();
-            waiting.work
-        })
-    }
-
-    /// What `pick` takes of the first; listed until `begun`.
-    pub fn next_run<U>(&mut self, state: &State, pick: impl Fn(&T) -> Option<U>) -> Vec<U> {
-        if !self.is_free(state) {
-            return Vec::new();
+        let (cancelled, kept): (VecDeque<_>, _) =
+            self.waiting.drain(..).partition(|waiting| waiting.row.transfer.is_cancelled());
+        self.waiting = kept;
+        cancelled.into_iter().for_each(|waiting| waiting.row.end_unstarted());
+        if state.long_job().is_some() {
+            return None;
         }
-        self.waiting.iter().map_while(|waiting| pick(&waiting.work)).collect()
+        self.waiting.pop_front_if(|waiting| is_wanted(&waiting.work)).map(|waiting| (waiting.row, waiting.work))
     }
+}
 
-    /// The first `count` in line have started.
-    pub fn begun(&mut self, count: usize) {
-        self.waiting.drain(..count).for_each(|waiting| waiting.row.hand_over());
+impl State {
+    /// Whether anything writes, or waits behind a long job.
+    pub fn is_writing_or_queued(&self) -> bool {
+        self.with_transfers(|rows| rows.iter().any(|row| row.writes() || (row.is_queued() && !row.is_cancelled())))
     }
 }
 
@@ -82,10 +74,17 @@ mod tests {
 
     use super::*;
     use crate::config::Settings;
-    use crate::state::{Finished, Kind, Subject};
+    use crate::state::{Finished, JobEnd, Kind, Subject};
 
     fn job(kind: Kind, name: &str) -> Job {
         Job::new(kind, Subject::Name(name.into()))
+    }
+
+    fn next(queue: &mut Queue<u32>, state: &State) -> Option<u32> {
+        queue.next(state, |_| true).map(|(row, work)| {
+            row.hand_over();
+            work
+        })
     }
 
     fn jobs(state: &State) -> Vec<Job> {
@@ -103,9 +102,12 @@ mod tests {
         let row = queue.push(&state, job(Kind::Install, "FBI.cia"), Reach::Anywhere, 1);
         assert!(row.is_queued() && !row.writes());
         queue.push(&state, job(Kind::Copy, "a.zip"), Reach::Anywhere, 2);
-        assert_eq!(queue.next(&state), None);
+        assert_eq!(next(&mut queue, &state), None);
         drop(long);
-        assert_eq!((queue.next(&state), queue.next(&state), queue.next(&state)), (Some(1), Some(2), None));
+        assert_eq!(
+            (next(&mut queue, &state), next(&mut queue, &state), next(&mut queue, &state)),
+            (Some(1), Some(2), None)
+        );
         assert!(state.transfers().is_empty() && !queue.is_holding(&state));
     }
 
@@ -118,12 +120,12 @@ mod tests {
         let small = queue.push(&state, job(Kind::Delete, "small"), Reach::Anywhere, 1);
         queue.push(&state, job(Kind::Extract, "b.zip"), Reach::Anywhere, 2);
         assert!(state.cancel(small.id()));
-        assert_eq!(queue.next(&state), None);
+        assert_eq!(next(&mut queue, &state), None);
         assert_eq!(jobs(&state), [job(Kind::Delete, "big.cci"), job(Kind::Extract, "b.zip")]);
         let ended = state.finished();
         assert!(matches!(ended.as_slice(), [Finished::Job(job)] if job.end == JobEnd::Cancelled));
         drop(long);
-        assert_eq!(queue.next(&state), Some(2));
+        assert_eq!(next(&mut queue, &state), Some(2));
     }
 
     #[test]
