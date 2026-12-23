@@ -1,5 +1,6 @@
 //! The scan screen: hints, outline, endings and hand-over.
 
+mod adding;
 mod hints;
 mod opening;
 

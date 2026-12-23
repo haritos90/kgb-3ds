@@ -1,5 +1,6 @@
 //! Runtime enforcement that the main UI thread never blocks.
 
+mod added;
 mod listed_program;
 mod tour;
 

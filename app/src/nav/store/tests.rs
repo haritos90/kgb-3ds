@@ -1,5 +1,6 @@
 //! The Store through the app: made-up tables, every standing.
 
+mod added;
 mod games;
 mod homebrew;
 mod later;
