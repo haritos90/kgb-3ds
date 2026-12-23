@@ -37,10 +37,10 @@ use crate::tests::{Fake, OWN, Served, package, write_note};
 const WEB: &str = "https://example.com";
 /// Where the stand-in package keeps its title ID.
 const TITLE_ID_AT: usize = 0x21CC;
-const LANTERN: &str = "/3ds/lantern/lantern.3dsx";
+pub(super) const LANTERN: &str = "/3ds/lantern/lantern.3dsx";
 
 /// One app of the made-up store.
-struct Made {
+pub(super) struct Made {
     name: &'static str,
     version: &'static str,
     ids: &'static str,
@@ -62,13 +62,13 @@ fn script(name: &str, steps: &[String]) -> String {
 }
 
 /// An app whose first script downloads one file.
-fn lantern(more: &str) -> Made {
+pub(super) fn lantern(more: &str) -> Made {
     let file = script("lantern.3dsx", &[download("lantern.3dsx", LANTERN)]);
     let details = format!("before\tKeep a copy of your saves.\n{file}{more}");
     Made { name: "Lantern Sync", version: "1.2", ids: "", files: LANTERN, details }
 }
 
-fn anvil() -> Made {
+pub(super) fn anvil() -> Made {
     let steps = [
         download("anvil.cia", "/anvil.cia"),
         step("installCia", &["file", "/anvil.cia"]),
@@ -92,7 +92,7 @@ fn zip(name: &str, bytes: &[u8]) -> Vec<u8> {
 }
 
 /// The Store over `apps`, whose links answer `bodies`.
-fn placed(test: &str, apps: &[Made], bodies: &[(&str, &[u8])]) -> Bench {
+pub(super) fn placed(test: &str, apps: &[Made], bodies: &[(&str, &[u8])]) -> Bench {
     placed_on(test, apps, bodies, &unchecked())
 }
 
@@ -129,7 +129,7 @@ fn placed_over(sd: Arc<dyn Fs>, apps: &[Made], bodies: &[(&str, &[u8])], setting
 }
 
 /// A table with a newer version of every app.
-fn publish(bench: &mut Bench) {
+pub(super) fn publish(bench: &mut Bench) {
     let table = String::from_utf8(bench.app.sd.read_all(RELEASES_FILE).unwrap()).unwrap();
     let newer = [("2099-02-01", "2099-03-01"), ("2099-01-01", "2099-02-01")];
     let newer = newer.iter().fold(table, |table, (old, new)| table.replace(&format!("\t{old}"), &format!(".1\t{new}")));
@@ -138,19 +138,19 @@ fn publish(bench: &mut Bench) {
     settle(bench);
 }
 
-fn prompt(bench: &mut Bench) -> Prompt {
+pub(super) fn prompt(bench: &mut Bench) -> Prompt {
     bench.screens();
     bench.screens();
     asked(bench).expect("a sheet")
 }
 
-fn asked(bench: &mut Bench) -> Option<Prompt> {
+pub(super) fn asked(bench: &mut Bench) -> Option<Prompt> {
     let BottomScreen { prompt, .. } = bench.screens().1;
     prompt.map(|prompt| (*prompt).clone())
 }
 
 /// The sheet's lines as text.
-fn lines(prompt: &Prompt) -> Vec<&str> {
+pub(super) fn lines(prompt: &Prompt) -> Vec<&str> {
     prompt.lines.iter().map(|line| line.text.as_str()).collect()
 }
 
@@ -171,7 +171,7 @@ fn every_fact(bench: &mut Bench) -> Vec<(String, String)> {
 }
 
 /// Every fact in view above the sheet.
-fn page(bench: &mut Bench) -> Vec<(String, String)> {
+pub(super) fn page(bench: &mut Bench) -> Vec<(String, String)> {
     let Top::Properties(page) = bench.screens().0.body else { panic!("no facts above the sheet") };
     let fact = |row: FactRow| match row {
         FactRow::Fact { label, value, .. } => (label, value),
@@ -181,7 +181,7 @@ fn page(bench: &mut Bench) -> Vec<(String, String)> {
     page.rows.rows.into_iter().map(fact).collect()
 }
 
-fn wait_until(mut is_done: impl FnMut() -> bool, what: &str) {
+pub(super) fn wait_until(mut is_done: impl FnMut() -> bool, what: &str) {
     let deadline = Instant::now() + Duration::from_mins(1);
     while !is_done() {
         assert!(Instant::now() < deadline, "{what} never came");
@@ -190,7 +190,7 @@ fn wait_until(mut is_done: impl FnMut() -> bool, what: &str) {
 }
 
 /// Waits for every job's end; the lists follow.
-fn finish(bench: &mut Bench) {
+pub(super) fn finish(bench: &mut Bench) {
     wait_until(|| bench.app.state.transfer_count() == 0 && !bench.app.state.is_installing(), "the queue's end");
     wait_until(|| bench.app.store_runs().iter().all(|run| run.is_ended()), "the run's end");
     settle(bench);
@@ -198,7 +198,7 @@ fn finish(bench: &mut Bench) {
 }
 
 /// Waits for a run's question on screen.
-fn question(bench: &mut Bench) -> Prompt {
+pub(super) fn question(bench: &mut Bench) -> Prompt {
     for _ in 0..2000 {
         if let Some(prompt) = asked(bench) {
             return prompt;
@@ -208,7 +208,7 @@ fn question(bench: &mut Bench) -> Prompt {
     panic!("no question came")
 }
 
-fn on_card(bench: &Bench, path: &str) -> Option<Vec<u8>> {
+pub(super) fn on_card(bench: &Bench, path: &str) -> Option<Vec<u8>> {
     bench.app.sd.read_all(path).ok()
 }
 
@@ -227,7 +227,7 @@ fn move_to(bench: &mut Bench, name: &str) {
 }
 
 /// Runs the chosen app's `label` from Options and confirms it.
-fn run(bench: &mut Bench, label: &str) {
+pub(super) fn run(bench: &mut Bench, label: &str) {
     option(bench, label);
     let sheet = prompt(bench);
     assert!(sheet.confirm.is_some(), "{sheet:?}");

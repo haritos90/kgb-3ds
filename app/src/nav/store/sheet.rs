@@ -2,20 +2,25 @@
 
 mod asked;
 mod every;
+mod forget;
 mod remove;
 mod run;
 
 use server::failure::Fault;
+use server::store::note::Origin;
+use server::store::sources::identity::StoreId;
 use ui::Label;
 use ui::lang::capitalized;
-use ui::model::{CONFIRM_KEY, Command, FactGroup, Hint, Key, Line, Prompt, Tone, Top};
+use ui::model::{CONFIRM_KEY, Command, FactGroup, Hint, Key, Line, Pair, Prompt, Tone, Top};
 
 pub use self::asked::Asked;
 pub use self::every::Every;
+pub use self::forget::Forget;
 pub use self::remove::Remove;
 pub use self::run::Run;
 use super::details::Details;
 use super::orders::{Leaves, Offer, Placing, Ready, Wanted};
+use crate::app::App;
 use crate::language;
 use crate::nav::Keys;
 use crate::nav::fact_page::{fact, group};
@@ -60,6 +65,8 @@ pub enum Outcome {
     Closed,
     Install(Vec<Placing>),
     Remove(Box<Leaves>),
+    /// Takes this added store off.
+    Forget(StoreId),
 }
 
 /// The question a sheet asks.
@@ -67,6 +74,7 @@ pub enum Kind {
     Run(Run),
     Every(Every),
     Remove(Remove),
+    Forget(Forget),
     Asked(Asked),
 }
 
@@ -78,6 +86,12 @@ pub struct Sheet {
     page: Details,
     /// The page's facts are to be written again.
     is_moved: bool,
+}
+
+/// Facts headed by the store `name`; empty means Homebrew.
+pub(super) fn of_store(name: &str, facts: Vec<Pair>) -> FactGroup {
+    let own = group(Label::GroupHomebrew, facts);
+    if name.is_empty() { own } else { FactGroup { heading: name.into(), ..own } }
 }
 
 /// A fault's cause, then the way out.
@@ -132,6 +146,7 @@ impl Sheet {
             Kind::Run(run) => run.prompt(),
             Kind::Every(every) => every.prompt(),
             Kind::Remove(remove) => remove.prompt(),
+            Kind::Forget(forget) => forget.prompt(),
             Kind::Asked(asked) => asked.prompt(),
         }
     }
@@ -142,6 +157,7 @@ impl Sheet {
             Kind::Run(run) => run.groups(),
             Kind::Every(every) => every.groups(),
             Kind::Remove(remove) => remove.groups(),
+            Kind::Forget(forget) => forget.groups(),
             Kind::Asked(asked) => asked.groups(),
         }
     }
@@ -158,7 +174,7 @@ impl Sheet {
         match &self.kind {
             Kind::Run(run) => run.is_for_console(),
             Kind::Every(every) => every.is_for_console(),
-            Kind::Remove(_) => true,
+            Kind::Remove(_) | Kind::Forget(_) => true,
             Kind::Asked(asked) => asked.is_for_console(),
         }
     }
@@ -180,7 +196,7 @@ impl Sheet {
             Kind::Run(run) => run.need(),
             Kind::Every(every) => every.need(),
             Kind::Remove(remove) => remove.need(),
-            Kind::Asked(_) => None,
+            Kind::Forget(_) | Kind::Asked(_) => None,
         }
     }
 
@@ -194,6 +210,23 @@ impl Sheet {
             _ => {}
         }
         self.is_moved = true;
+    }
+
+    /// Follows the runs; false once its own store is gone.
+    pub fn follow(&mut self, app: &App) -> bool {
+        let sources = app.stores.list();
+        let is_listed =
+            |origin: &Origin| origin.is_signed() || sources.iter().any(|source| source.id.origin() == *origin);
+        match &mut self.kind {
+            Kind::Run(run) => is_listed(run.origin()),
+            Kind::Every(every) => every.origin().is_none_or(is_listed),
+            Kind::Forget(forget) => {
+                self.is_moved |= forget.follow(app);
+                sources.iter().any(|source| forget.is_of(source.id))
+            }
+            // What was placed can go without its store.
+            Kind::Remove(_) | Kind::Asked(_) => true,
+        }
     }
 
     /// Whether the run it asks for no longer waits.
@@ -233,6 +266,7 @@ impl Sheet {
             Kind::Run(run) => run.confirmed(),
             Kind::Every(every) => every.confirmed(),
             Kind::Remove(remove) => remove.confirmed(),
+            Kind::Forget(forget) => forget.confirmed(),
             Kind::Asked(asked) => asked.answer(true),
         }
     }

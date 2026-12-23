@@ -81,26 +81,48 @@ pub fn known(label: Label, value: &str) -> Pair {
     fact(label, if value.is_empty() { NONE } else { value })
 }
 
+fn categories(app: &StoreDetail) -> Pair {
+    known(Label::FactCategories, &language::current().join(Label::ListPair, &app.categories))
+}
+
+fn described(app: &StoreDetail) -> Option<Pair> {
+    (!app.description.is_empty()).then(|| fact(Label::FactAbout, app.description.as_str()))
+}
+
+fn releases(app: &StoreDetail) -> impl Iterator<Item = Pair> {
+    let installed = (!app.installed.is_empty()).then(|| fact(Label::ReleaseInstalled, app.installed.as_str()));
+    let latest = known(Label::ReleaseLatest, &app.version);
+    [latest].into_iter().chain(installed).chain([known(Label::ReleaseReleased, &app.day)])
+}
+
+/// How the app stands on this console.
+fn here(app: &StoreDetail) -> FactGroup {
+    let found = app.found.as_ref().map(|found| match found {
+        Found::Title(id) => fact(Label::FactTitleId, id.as_str()),
+        Found::File(path) => fact(Label::FactFile, path.as_str()),
+    });
+    let status = fact(Label::FactStatus, language::text(app.standing.label()));
+    group(Label::GroupHere, [status].into_iter().chain(found).collect())
+}
+
 /// The card's facts: the app, its releases, this console.
 pub fn groups(app: &StoreDetail) -> Vec<FactGroup> {
     let about = [
         known(Label::FactAuthor, &app.author),
         known(Label::FactLicence, &app.licence),
         known(Label::FactStars, &app.stars),
-        known(Label::FactCategories, &language::current().join(Label::ListPair, &app.categories)),
+        categories(app),
     ];
-    let described = (!app.description.is_empty()).then(|| fact(Label::FactAbout, app.description.as_str()));
-    let installed = (!app.installed.is_empty()).then(|| fact(Label::ReleaseInstalled, app.installed.as_str()));
-    let latest = known(Label::ReleaseLatest, &app.version);
-    let releases = [latest].into_iter().chain(installed).chain([known(Label::ReleaseReleased, &app.day)]);
-    let found = app.found.as_ref().map(|found| match found {
-        Found::Title(id) => fact(Label::FactTitleId, id.as_str()),
-        Found::File(path) => fact(Label::FactFile, path.as_str()),
-    });
-    let status = fact(Label::FactStatus, language::text(app.standing.label()));
     vec![
-        group(Label::GroupApp, about.into_iter().chain(described).collect()),
-        group(Label::GroupHomebrew, releases.collect()),
-        group(Label::GroupHere, [status].into_iter().chain(found).collect()),
+        group(Label::GroupApp, about.into_iter().chain(described(app)).collect()),
+        group(Label::GroupHomebrew, releases(app).collect()),
+        here(app),
     ]
+}
+
+/// The same for an app of the added store `from`.
+pub fn groups_from(app: &StoreDetail, from: FactGroup, twin: Option<&str>) -> Vec<FactGroup> {
+    let twin = twin.map(|twin| fact(Label::FactTwin, twin));
+    let about = [known(Label::FactAuthor, &app.author), categories(app)].into_iter().chain(releases(app));
+    vec![from, group(Label::GroupApp, about.chain(twin).chain(described(app)).collect()), here(app)]
 }

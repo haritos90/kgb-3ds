@@ -34,6 +34,7 @@ pub use self::launch::{
 use server::config::{Filter, View};
 use server::sources;
 use server::store::homebrew::Apps;
+use server::store::sources::standing::Here;
 use server::titles::homebrew::HomebrewFile;
 use server::titles::play_time::Played;
 use server::titles::rows::{self, Row, RowId};
@@ -85,6 +86,8 @@ struct Built {
     homebrew: u32,
     /// Moves with every change of the search.
     search: u32,
+    /// Someone added a store, whose apps are looked for.
+    has_added: bool,
 }
 
 pub struct State {
@@ -99,6 +102,8 @@ pub struct State {
     outdated: Option<usize>,
     /// The homebrew table's apps as they stand here.
     apps: Option<Arc<Apps>>,
+    /// What finds added stores' apps; none without a store.
+    here: Option<Arc<Here>>,
     /// Files of rows the filter hides, for the next build.
     hidden: Vec<HomebrewFile>,
     /// The FIRMs, app versions and release list, as last read.
@@ -144,6 +149,7 @@ impl State {
             counts: [0; Filter::ALL.len()],
             outdated: None,
             apps: None,
+            here: None,
             hidden: Vec::new(),
             cached: Cached::default(),
             list_pause: None,
@@ -195,7 +201,8 @@ impl State {
     /// What the rows would be built from now.
     fn key(&self, app: &App) -> Built {
         let (stamp, turn) = (app.plat.titles_stamp(), app.plat.titles_turn());
-        Built { stamp, turn, view: self.view, homebrew: self.homebrew.readings(), search: self.search.text.stamp() }
+        let (homebrew, search) = (self.homebrew.readings(), self.search.text.stamp());
+        Built { stamp, turn, view: self.view, homebrew, search, has_added: !app.stores.list().is_empty() }
     }
 
     /// Whether the rows lag the title list, as when busy.

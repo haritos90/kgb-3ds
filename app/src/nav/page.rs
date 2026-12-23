@@ -8,6 +8,7 @@ use ui::model::{Bottom, CONFIRM_KEY, Key, Tab, Top};
 
 use super::confirm::Ask;
 use super::files::edit::{DISCARD, Then};
+use super::store::adding::Adding;
 use super::{Flow, Frame, Keys, Nav, link};
 use crate::app::App;
 use crate::language;
@@ -85,6 +86,7 @@ fn keeps(ask: &Ask, keys: &Keys) -> bool {
         | Ask::CancelUpdate
         | Ask::CancelAll
         | Ask::LinkFrom { .. }
+        | Ask::AddStore(_)
         | Ask::InstallLinks { .. } => false,
     }
 }
@@ -142,7 +144,7 @@ impl Nav {
 
     /// Whether `keys` would choose Scan QR code, opening the camera.
     fn picks_scan(&mut self, app: &App, keys: &Keys) -> bool {
-        if !matches!(self.ask, Some(Ask::LinkFrom { .. })) {
+        if !matches!(self.ask, Some(Ask::LinkFrom { .. } | Ask::AddStore(Adding::From))) {
             return false;
         }
         let prompt = self.prompt(app.state.is_writing());

@@ -2,19 +2,21 @@
 
 use server::catalog::{Genre, Listed};
 use server::config::RegionFirst;
+use server::store::sources::{MOST_STORES, called};
 use server::store::{Filter, Sort, SortKey};
 use ui::Label;
 use ui::lang::capitalized;
-use ui::model::{Bottom, Cell, Grid, Key, Opens, Place, StoreSection, Tone};
+use ui::model::{Bottom, Cell, Grid, Key, MenuRow, Opens, Place, StoreSection, Tone};
 use ui::screens::MENU_WINDOW;
 
+use super::adding::Adding;
 use super::options::{menu, menu_row};
 use super::{Page, State, game_card};
 use crate::app::App;
 use crate::language;
 use crate::nav::files::view::{direction_label, switch_cell};
 use crate::nav::titles::facts::genre_label;
-use crate::nav::{Keys, RowCursor};
+use crate::nav::{Ask, Effect, Keys, RowCursor};
 
 /// The types offered, the most common first.
 const KINDS: [Listed; 4] = [Listed::Game, Listed::VirtualConsole, Listed::DsiWare, Listed::Demo];
@@ -81,11 +83,10 @@ fn picked<T: Copy>(values: &[T], at: usize) -> Option<T> {
 fn value_name(of: Choice, place: usize) -> String {
     let named = |label: Option<Label>| label.map_or_else(all, language::string);
     match of {
-        Choice::Section => StoreSection::ALL.get(place).map_or_default(|section| named(Some(section.label()))),
         Choice::Kind => named(picked(&KINDS, place).map(game_card::kind_label)),
         Choice::Genre => named(picked(&Genre::ALL, place).map(genre_label)),
         Choice::RegionFirst => RegionFirst::ALL.get(place).map_or_default(|region| region_name(*region)),
-        Choice::Category | Choice::Sort(_) | Choice::Direction | Choice::OnePerGame => String::new(),
+        Choice::Section | Choice::Category | Choice::Sort(_) | Choice::Direction | Choice::OnePerGame => String::new(),
     }
 }
 
@@ -93,7 +94,9 @@ impl State {
     /// The rows of View for the section and its filter.
     fn choices(&self) -> Vec<Choice> {
         let filter = self.chosen().filter;
-        let sorts = SortKey::of(self.listed(), filter).iter().map(|key| Choice::Sort(*key));
+        // An added store counts no stars.
+        let is_told = |key: &&SortKey| self.added.id().is_none() || **key != SortKey::Stars;
+        let sorts = SortKey::of(self.listed(), filter).iter().filter(is_told).map(|key| Choice::Sort(*key));
         let rest: &[Choice] = match (self.section, filter) {
             (StoreSection::Homebrew, _) => &[Choice::Category],
             // Play later shows every copy marked.
@@ -138,11 +141,11 @@ impl State {
         let sort = self.sort();
         let games = &self.games;
         let cell = |choice: &Choice| match choice {
-            Choice::Section => opener(Label::ViewSection, language::string(self.section.label())),
+            Choice::Section => opener(Label::ViewSection, self.section_name()),
             Choice::Sort(key) => Cell { is_current: *key == sort.key, ..cell(sort_label(*key), String::new()) },
             Choice::Direction => cell(Label::ViewOrder, direction_label(sort.is_descending).to_string()),
             Choice::Category => {
-                opener(Label::ViewCategory, self.homebrew.category.as_deref().map_or_else(all, capitalized))
+                opener(Label::ViewCategory, self.apps().category.as_deref().map_or_else(all, capitalized))
             }
             Choice::Kind => opener(
                 Label::ViewType,
@@ -166,11 +169,39 @@ impl State {
         })
     }
 
+    /// A section's name; an added store's check beside it.
+    fn section_row(&self, at: usize) -> MenuRow {
+        let row = |name, value: Option<Label>, tone| {
+            let opens = Opens::Value(at == self.section_at());
+            menu_row(name, value.map_or_default(language::string), tone, opens, true)
+        };
+        if let Some(section) = StoreSection::ALL.get(at) {
+            return row(language::string(section.label()), None, Tone::Muted);
+        }
+        let sources = self.added.sources();
+        let Some(source) = sources.get(at - StoreSection::ALL.len()) else {
+            let name = language::string(Label::StoreAdd);
+            return if sources.len() < MOST_STORES {
+                menu_row(name, String::new(), Tone::Plain, Opens::Page, true)
+            } else {
+                let why = capitalized(language::text(Label::FixRemoveStore));
+                menu_row(name, why, Tone::Muted, Opens::Nothing, false)
+            };
+        };
+        let (state, tone) = match &source.fault {
+            _ if self.added.is_fetching(source.id) => (Some(Label::StoreChecking), Tone::Muted),
+            Some(_) => (Some(Label::StoreCheckFailed), Tone::Warn),
+            None => (None, Tone::Muted),
+        };
+        row(called(sources, source), state, tone)
+    }
+
     /// How many values the row `of` offers.
     fn total_of(&self, of: Choice) -> usize {
         match of {
-            Choice::Section => StoreSection::ALL.len(),
-            Choice::Category => self.homebrew.narrowed().categories.len() + 1,
+            // The last row adds a store.
+            Choice::Section => self.sections() + 1,
+            Choice::Category => self.apps().narrowed().categories.len() + 1,
             Choice::Kind => KINDS.len() + 1,
             Choice::Genre => Genre::ALL.len() + 1,
             Choice::RegionFirst => RegionFirst::ALL.len(),
@@ -181,12 +212,12 @@ impl State {
     /// The place of the value in use, if offered.
     fn used_of(&self, of: Choice) -> Option<usize> {
         match of {
-            Choice::Section => StoreSection::ALL.iter().position(|section| *section == self.section),
+            Choice::Section => Some(self.section_at()),
             Choice::RegionFirst => RegionFirst::ALL.iter().position(|region| *region == self.games.region_first()),
-            Choice::Category => match &self.homebrew.category {
+            Choice::Category => match &self.apps().category {
                 None => Some(0),
                 Some(chosen) => {
-                    let mut names = self.homebrew.narrowed().categories.iter().map(|(name, _)| name);
+                    let mut names = self.apps().narrowed().categories.iter().map(|(name, _)| name);
                     names.position(|name| name == chosen).map(|at| at + 1)
                 }
             },
@@ -197,10 +228,10 @@ impl State {
     }
 
     /// A or a tap picks a value, back on View.
-    pub(super) fn values_input(&mut self, app: &App, keys: &Keys, of: Choice, at: RowCursor) {
+    pub(super) fn values_input(&mut self, app: &App, keys: &Keys, of: Choice, at: RowCursor) -> Effect {
         if keys.is_pressed(Key::B) {
             self.page = Page::View { at };
-            return;
+            return Effect::None;
         }
         let total = self.total_of(of);
         self.place.step(keys.up_down, total, MENU_WINDOW);
@@ -208,24 +239,26 @@ impl State {
         if let Some(row) = keys.row {
             self.place.tap(row, total, MENU_WINDOW);
         }
-        if keys.row.is_some() || keys.is_pressed(Key::A) {
-            self.apply(app, of, self.place.cursor());
-            self.page = Page::View { at };
+        if keys.row.is_none() && !keys.is_pressed(Key::A) {
+            return Effect::None;
         }
+        if of == Choice::Section && self.place.cursor() == self.sections() {
+            // The row itself says why no more fits.
+            return if app.stores.has_room() { Effect::Ask(Ask::AddStore(Adding::From)) } else { Effect::None };
+        }
+        self.apply(app, of, self.place.cursor());
+        self.page = Page::View { at };
+        Effect::None
     }
 
     /// Takes the value at `place` of row `of`.
     fn apply(&mut self, app: &App, of: Choice, place: usize) {
         match of {
-            Choice::Section => {
-                if let Some(section) = StoreSection::ALL.get(place) {
-                    self.show_section(*section);
-                }
-            }
+            Choice::Section => self.show_at(place),
             Choice::Category => {
-                let categories = &self.homebrew.narrowed().categories;
-                let chosen = place.checked_sub(1).and_then(|at| categories.get(at));
-                self.homebrew.category = chosen.map(|(name, _)| name.clone());
+                let categories = &self.apps().narrowed().categories;
+                let chosen = place.checked_sub(1).and_then(|at| categories.get(at)).map(|(name, _)| name.clone());
+                self.apps_mut().category = chosen;
             }
             Choice::Kind => self.games.kind = picked(&KINDS, place),
             Choice::Genre => self.games.genre = picked(&Genre::ALL, place),
@@ -241,7 +274,7 @@ impl State {
 
     pub(super) fn values_bottom(&self, of: Choice) -> Bottom {
         let (total, used) = (self.total_of(of), self.used_of(of));
-        let narrowed = self.homebrew.narrowed();
+        let narrowed = self.apps().narrowed();
         let category = |at: usize| {
             let (name, count) = match at.checked_sub(1).and_then(|at| narrowed.categories.get(at)) {
                 Some((name, count)) => (capitalized(name), *count),
@@ -252,7 +285,11 @@ impl State {
         };
         let value =
             |at: usize| menu_row(value_name(of, at), String::new(), Tone::Muted, Opens::Value(Some(at) == used), true);
-        let row = |at: usize| if of == Choice::Category { category(at) } else { value(at) };
+        let row = |at: usize| match of {
+            Choice::Section => self.section_row(at),
+            Choice::Category => category(at),
+            _ => value(at),
+        };
         let title = match of {
             Choice::Category => Label::ViewCategory,
             Choice::Kind => Label::ViewType,

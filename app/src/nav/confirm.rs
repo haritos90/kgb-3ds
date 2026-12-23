@@ -29,6 +29,7 @@ use super::nand;
 use super::release::Release;
 use super::restart::Restart;
 use super::store::Sheet as StoreSheet;
+use super::store::adding::Adding;
 use super::system::Sweep;
 use super::unlock::Unlock;
 use super::when_done::Leave;
@@ -173,6 +174,8 @@ pub enum Ask {
     LinkFrom {
         last: Option<String>,
     },
+    /// Adds an app store, step by step.
+    AddStore(Adding),
     /// Fetches and installs these links.
     InstallLinks {
         links: Vec<String>,
@@ -251,6 +254,7 @@ impl Ask {
             Ask::Restore(restore) => restore.prompt(),
             Ask::Sweep(sweep) => sweep.prompt(),
             Ask::Store(sheet) => sheet.prompt(),
+            Ask::AddStore(adding) => adding.prompt(),
             _ => plain::prompt(self, is_busy)?,
         };
         prompt.confirm =

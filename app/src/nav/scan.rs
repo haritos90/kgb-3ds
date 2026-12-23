@@ -19,6 +19,7 @@ use self::reading::{Exchange, Found, Seen};
 use super::confirm::Ask;
 use super::files::prompts::Blocked;
 use super::lane::Lane;
+use super::store::adding::{self, Adding};
 use super::{Flow, Frame, Keys, Nav, link};
 use crate::app::App;
 use crate::language;
@@ -30,6 +31,8 @@ use crate::platform::{Camera, Ended, Picture, UpdateStage};
 pub enum Caller {
     /// Remote install's chooser: links go to its question.
     RemoteInstall,
+    /// The Store's: links go to the question to add one.
+    AddStore,
 }
 
 /// A code's text as read, handed on once.
@@ -299,15 +302,18 @@ impl Nav {
         if let Ending::Failed(fault) = &ending {
             app.state.log(Note::scan_failed(fault.clone()));
         }
-        match caller {
-            Caller::RemoteInstall => self.open(match ending {
-                Ending::Read(ScannedText(text)) => link::entry(app, &text),
-                Ending::Cancelled => link::choosing(app),
-                Ending::Failed(fault) => {
-                    let then = Box::new(link::choosing(app));
-                    Ask::BlockedThen { name: String::new(), why: Blocked::Scan(fault.failure), then }
-                }
-            }),
-        }
+        let chooser = || match caller {
+            Caller::RemoteInstall => link::choosing(app),
+            Caller::AddStore => Ask::AddStore(Adding::From),
+        };
+        self.open(match (ending, caller) {
+            (Ending::Read(ScannedText(text)), Caller::RemoteInstall) => link::entry(app, &text),
+            (Ending::Read(ScannedText(text)), Caller::AddStore) => adding::entry(app, &text),
+            (Ending::Cancelled, _) => chooser(),
+            (Ending::Failed(fault), _) => {
+                let (name, why) = (String::new(), Blocked::Scan(fault.failure));
+                Ask::BlockedThen { name, why, then: Box::new(chooser()) }
+            }
+        });
     }
 }

@@ -129,6 +129,7 @@ pub(super) fn prompt(ask: &Ask, is_busy: bool) -> Option<Prompt> {
         | Ask::Restore(_)
         | Ask::Unlock(_)
         | Ask::Sweep(_)
+        | Ask::AddStore(_)
         | Ask::Store(_) => return None,
     })
 }

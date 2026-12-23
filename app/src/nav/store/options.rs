@@ -4,16 +4,15 @@ use server::config::Check;
 use server::state::Checks;
 use server::store::Standing;
 use server::store::homebrew::App as Listed;
-use server::store::note::Origin;
 use server::store::words::named;
 use ui::Label;
 use ui::model::{Bottom, Command, Key, List, Menu, MenuRow, Opens, Pager, Place, StoreSection, Tone};
 use ui::screens::{MENU_WINDOW, STORE_LIST_ROWS};
 
 use super::homebrew::{Running, wanted};
-use super::orders::Wanted;
+use super::orders::{Told, Wanted};
 use super::reading::Line;
-use super::sheet::{Every, Kind, Remove, Run};
+use super::sheet::{Every, Forget, Kind, Remove, Run};
 use super::{Page, State};
 use crate::app::App;
 use crate::language;
@@ -33,6 +32,8 @@ pub enum Act {
     Search,
     ClearSearch,
     CheckNow,
+    /// Takes the added store off.
+    Forget,
 }
 
 /// The rows Options opened with; whether each may act now.
@@ -84,7 +85,7 @@ impl State {
     pub(super) fn open_on_row(&mut self, page: Page) {
         let at = self.chosen().cursor.cursor();
         self.opened = match self.section {
-            StoreSection::Homebrew => self.homebrew.app(at).map(|app| Target::App(app.release.name.clone())),
+            StoreSection::Homebrew => self.apps().app(at).map(|app| Target::App(app.release.name.clone())),
             StoreSection::Games => self.games.line(at).map(|line| Target::Game(line.row.id())),
         };
         self.page = page;
@@ -97,7 +98,7 @@ impl State {
         }
         let place = match &self.opened {
             None => return,
-            Some(Target::App(name)) => self.homebrew.place(name),
+            Some(Target::App(name)) => self.apps().place(name),
             Some(Target::Game(id)) => self.games.place(*id),
         };
         let total = self.total();
@@ -111,7 +112,7 @@ impl State {
     /// The app that Options or Details opened on.
     fn acted(&self) -> Option<Listed<'_>> {
         let Some(Target::App(name)) = &self.opened else { return None };
-        self.homebrew.find(name)
+        self.apps().find(name)
     }
 
     /// The game they opened on, while it is listed.
@@ -160,16 +161,23 @@ impl State {
             StoreSection::Games => vec![(Act::Later, self.opened.is_some())],
             StoreSection::Homebrew => {
                 let wanted = self.selected(app).filter(|wanted| !wanted.is_running);
-                let is_placed = wanted.as_ref().is_some_and(|wanted| self.work.is_placed(&wanted.app));
-                let has_updates = self.homebrew.updates().nth(1).is_some();
+                let is_placed = wanted.as_ref().is_some_and(|wanted| self.work.is_placed(&wanted.origin, &wanted.app));
+                let has_updates = self.apps().updates().nth(1).is_some();
                 vec![(Act::Run, wanted.is_some()), (Act::Remove, is_placed), (Act::UpdateAll, has_updates)]
             }
         };
-        own.into_iter().filter(|(_, is_shown)| *is_shown).map(|(act, _)| act).chain(LIST_ACTS).collect()
+        let forget = self.added.id().map(|_| Act::Forget);
+        own.into_iter().filter(|(_, is_shown)| *is_shown).map(|(act, _)| act).chain(LIST_ACTS).chain(forget).collect()
+    }
+
+    /// `listed` as its store offers it.
+    fn wanted(&self, listed: Listed, running: Running) -> Wanted {
+        let place = listed.place;
+        self.added.offering(wanted(listed, running), place)
     }
 
     fn selected(&self, app: &App) -> Option<Wanted> {
-        self.acted().map(|listed| wanted(listed, Running::of(app)))
+        self.acted().map(|listed| self.wanted(listed, Running::of(app)))
     }
 
     /// The selected app, unless unknown, running or worked on.
@@ -181,21 +189,22 @@ impl State {
 
     /// The same, when the store has scripts for it.
     fn runnable(&self, app: &App) -> Option<Wanted> {
-        self.free_app(app).filter(|wanted| !wanted.file.is_empty())
+        self.free_app(app).filter(|wanted| wanted.told != Told::Nowhere)
     }
 
     /// The updates that no run brings already.
     fn free_updates(&self, app: &App) -> Vec<Wanted> {
         let (is_under_way, running) = (self.work.under_way(app), Running::of(app));
-        let updates = self.homebrew.updates().map(|listed| wanted(listed, running));
+        let updates = self.apps().updates().map(|listed| self.wanted(listed, running));
         updates.filter(|wanted| !is_under_way(&wanted.origin, &wanted.app)).collect()
     }
 
     /// Whether an update may run that no run brings already.
     fn has_free_update(&self, app: &App) -> bool {
         let (is_under_way, running) = (self.work.under_way(app), Running::of(app));
-        let is_free = |listed: &Listed| !is_under_way(&Origin::Table, &named(&listed.release.name));
-        self.homebrew.updates().any(|listed| !running.is(listed.release) && is_free(&listed))
+        let origin = self.origin();
+        let is_free = |listed: &Listed| !is_under_way(&origin, &named(&listed.release.name));
+        self.apps().updates().any(|listed| !running.is(listed.release) && is_free(&listed))
     }
 
     fn open_sheet(&mut self, kind: Kind) -> Effect {
@@ -206,6 +215,15 @@ impl State {
     pub(super) fn run_sheet(&mut self, app: &App) -> Effect {
         let wanted = self.runnable(app).filter(|_| self.section == StoreSection::Homebrew);
         wanted.map_or(Effect::None, |wanted| self.open_sheet(Kind::Run(Run::new(wanted, None))))
+    }
+
+    /// What taking the open store off ends, and what stays.
+    fn forget_sheet(&mut self, app: &App) -> Effect {
+        let Some((id, from)) = self.added.id().zip(self.store_group(None)) else { return Effect::None };
+        let origin = id.origin();
+        let stays = self.work.placed(&origin).map(|trace| (trace.app.clone(), trace.version.clone()));
+        let forget = Forget::new(app, id, from, stays.collect());
+        self.open_sheet(Kind::Forget(forget))
     }
 
     /// Install, Update or Install again, as the app stands.
@@ -248,9 +266,12 @@ impl State {
             Act::Remove => self.free_app(app).is_some(),
             Act::UpdateAll => self.has_free_update(app),
             Act::Later => matches!(self.later(), Some(Later::Add | Later::Remove)),
-            Act::Search => true,
+            Act::Search | Act::Forget => true,
             Act::ClearSearch => self.chosen().search.is_active(),
-            Act::CheckNow => !app.homebrew.is_running(),
+            Act::CheckNow => match self.added.id() {
+                Some(id) => !self.added.is_fetching(id),
+                None => !app.homebrew.is_running(),
+            },
         }
     }
 
@@ -308,6 +329,8 @@ impl State {
             Act::ClearSearch => {
                 self.chosen_mut().search.clear();
             }
+            Act::Forget => return self.forget_sheet(app),
+            Act::CheckNow if self.added.id().is_some() => self.check_added(app),
             Act::CheckNow => {
                 let wanted = self.table_check();
                 if let Some(checks) = Checks::of(|check| check == wanted) {
@@ -341,10 +364,11 @@ impl State {
                 menu_row(language::string(name), value.to_string(), tone, Opens::Page, can_act)
             };
             let run = |name: Label| {
-                let is_offered = act != Act::Run || self.free_app(app).is_none_or(|wanted| !wanted.file.is_empty());
+                let is_offered =
+                    act != Act::Run || self.free_app(app).is_none_or(|wanted| wanted.told != Told::Nowhere);
                 let why = match (can_act, is_offered) {
                     (true, _) => String::new(),
-                    _ if self.homebrew.is_unmarked() => language::string(Label::StoreStandingUnknown),
+                    _ if self.apps().is_unmarked() => language::string(Label::StoreStandingUnknown),
                     (false, true) => language::string(Label::JobQueued),
                     (false, false) => language::string(Label::ValueNotOffered),
                 };
@@ -358,6 +382,7 @@ impl State {
                 Act::Search => plain(Label::StoreSearch, &searched, Tone::Muted),
                 Act::ClearSearch => plain(Label::StoreClearSearch, "", Tone::Plain),
                 Act::CheckNow => plain(Label::StoreCheckNow, "", Tone::Plain),
+                Act::Forget => plain(Label::StoreForget, "", Tone::Plain),
             }
         };
         let rows = self.place.list(acts.len(), MENU_WINDOW, row);

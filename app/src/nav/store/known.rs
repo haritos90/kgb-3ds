@@ -2,7 +2,7 @@
 
 use server::config::Check;
 use server::store::{CheckState, Counts, Filter};
-use ui::model::{StoreCheck, StoreSection};
+use ui::model::{StoreCheck, StoreFilter, StoreSection};
 
 use super::State;
 use crate::app::App;
@@ -21,14 +21,24 @@ pub(super) fn state_of(app: &App, check: Check) -> CheckState {
 }
 
 impl State {
+    /// The section's filters; nothing notes an added store's new apps.
+    pub(super) fn filters(&self) -> &'static [Filter] {
+        let all = Filter::of(self.listed());
+        if self.added.id().is_some() { &all[..StoreFilter::ADDED.len()] } else { all }
+    }
+
     /// Rows each of the section's filters shows; empty while unread.
     pub(super) fn counts(&self) -> Vec<usize> {
         let counts = match self.section {
-            StoreSection::Homebrew => self.homebrew.counts(),
+            // A store that never came has none.
+            StoreSection::Homebrew if self.added.source().is_some_and(|source| source.is_new) => {
+                Some(Counts::default())
+            }
+            StoreSection::Homebrew => self.apps().counts(),
             StoreSection::Games => self.games.counts(),
         };
         // All leads and needs no titles; Play later comes last.
-        let filters = Filter::of(self.listed());
+        let filters = self.filters();
         let is_unlisted = self.section == StoreSection::Games && self.games.is_unlisted();
         let known = if self.is_unmarked() { 1 } else { filters.len() - usize::from(is_unlisted) };
         let shown = |counts: Counts| filters.iter().take(known).map(|filter| counts.of(*filter)).collect();
@@ -37,7 +47,9 @@ impl State {
 
     pub(super) fn has_table(&self) -> bool {
         match self.section {
-            StoreSection::Homebrew => self.homebrew.has_table().unwrap_or_default(),
+            // An added store may have no app for this console.
+            StoreSection::Homebrew if self.added.shelf().is_some() => true,
+            StoreSection::Homebrew => self.apps().has_table().unwrap_or_default(),
             StoreSection::Games => self.games.has_table(),
         }
     }
@@ -45,13 +57,16 @@ impl State {
     /// Whether the rows cannot tell what is installed.
     pub(super) fn is_unmarked(&self) -> bool {
         match self.section {
-            StoreSection::Homebrew => self.homebrew.is_unmarked(),
+            StoreSection::Homebrew => self.apps().is_unmarked(),
             StoreSection::Games => self.games.is_unmarked(),
         }
     }
 
     /// How the list came, or that it is being read.
     pub(super) fn check(&self, app: &App) -> StoreCheck {
+        if let Some(check) = self.added_check() {
+            return check;
+        }
         let (is_misread, is_unread, check) = match self.section {
             StoreSection::Homebrew => (self.homebrew.is_misread, self.homebrew.has_table().is_none(), Check::List),
             StoreSection::Games => (self.games.has_failed(), self.games.is_unread(app), Check::Games),

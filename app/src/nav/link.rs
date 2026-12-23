@@ -37,7 +37,7 @@ pub fn choosing(app: &App) -> Ask {
 }
 
 /// A chooser button; dimmed unless `is_enabled`.
-fn button(key: Key, label: Label, is_enabled: bool) -> Choice {
+pub(super) fn button(key: Key, label: Label, is_enabled: bool) -> Choice {
     let label = language::string(label);
     Choice { label, value: String::new(), tone: Tone::Plain, is_on: false, is_enabled, key: Some(key) }
 }

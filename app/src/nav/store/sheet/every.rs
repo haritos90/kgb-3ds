@@ -1,6 +1,7 @@
 //! The sheet before every update runs.
 
 use server::failure::Fault;
+use server::store::note::Origin;
 use ui::Label;
 use ui::lang::capitalized;
 use ui::model::{FactGroup, Line, Pair, Prompt, Tone};
@@ -41,6 +42,11 @@ fn reason(left: &Left) -> String {
 impl Every {
     pub fn new(apps: Vec<Wanted>) -> Every {
         Every { apps, ready: Reading::Waiting }
+    }
+
+    /// The one store of its apps.
+    pub(super) fn origin(&self) -> Option<&Origin> {
+        self.apps.first().map(|wanted| &wanted.origin)
     }
 
     pub(super) fn need(&self) -> Option<Need> {

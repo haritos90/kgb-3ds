@@ -14,6 +14,7 @@ use server::state::{JobEnd, Kind, Note, Transfer};
 use server::storage::RELEASES_FILE;
 use server::store::homebrew::{Apps, misread};
 use server::store::noted::NotedApps;
+use server::store::sources::standing::Here;
 use server::time;
 use server::titles::homebrew::{self, HomebrewFile};
 use server::titles::rows::Row;
@@ -204,6 +205,11 @@ impl State {
         self.apps.as_ref()
     }
 
+    /// What finds added stores' apps, once titles are listed.
+    pub fn here(&self) -> Option<&Arc<Here>> {
+        self.here.as_ref()
+    }
+
     /// Whether the table on the card gave no app.
     pub fn has_misread(&self) -> bool {
         self.homebrew.latest().unwrap_or(&self.cached).misread.is_some()
@@ -220,7 +226,7 @@ impl State {
 
     /// Follows the apps among `listed`, every row before a search.
     pub(super) fn follow_apps(&mut self, listed: &[Row], key: &Built) {
-        let made_of = |built: &Built| (built.stamp, built.turn, built.homebrew);
+        let made_of = |built: &Built| (built.stamp, built.turn, built.homebrew, built.has_added);
         let is_same = self.built.as_ref().is_some_and(|built| made_of(built) == made_of(key));
         if key.homebrew == 0 || (is_same && self.apps.is_some()) {
             return;
@@ -230,6 +236,10 @@ impl State {
         // The same apps stay, so what follows them rests.
         if self.apps.as_deref() != Some(&apps) {
             self.apps = Some(Arc::new(apps));
+        }
+        let here = key.has_added.then(|| Here::of(listed));
+        if self.here.as_deref() != here.as_ref() {
+            self.here = here.map(Arc::new);
         }
     }
 }

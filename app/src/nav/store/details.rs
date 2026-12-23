@@ -63,7 +63,10 @@ impl State {
     /// The facts of the row under the cursor.
     fn groups(&self, frame: &Frame) -> Option<Vec<FactGroup>> {
         Some(match self.item(frame)? {
-            StoreItem::App(app) => card::groups(&app),
+            StoreItem::App(app) => match self.store_group(Some(frame)) {
+                Some(from) => card::groups_from(&app, from, self.twin(self.chosen().cursor.cursor())),
+                None => card::groups(&app),
+            },
             StoreItem::Game(game) => game_card::groups(self.games.line(self.chosen().cursor.cursor())?, &game),
         })
     }

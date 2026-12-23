@@ -1,6 +1,7 @@
 //! Every question leaves its answer keys below.
 
 use server::config::registry::{ENTRIES, Value};
+use server::failure::Failure;
 use server::files::Weight;
 use server::platform::{Media, Power};
 use server::storage::{Change, OnClash, Unpack};
@@ -20,6 +21,7 @@ use crate::nav::files::prompts::{Blocked, Undone};
 use crate::nav::release::Release;
 use crate::nav::restart::Restart;
 use crate::nav::store::Sheet as StoreSheet;
+use crate::nav::store::adding::Adding;
 use crate::nav::system::Sweep;
 use crate::nav::titles::uninstall::Sheet;
 use crate::nav::titles::{Export, Launch, Restore};
@@ -106,6 +108,9 @@ fn every_ask(app: &App) -> Vec<Ask> {
         Ask::BreakIcons { change: change(), icons: 1 },
         Ask::Unlock(unlock),
         Ask::LinkFrom { last: None },
+        Ask::AddStore(Adding::From),
+        Ask::AddStore(Adding::This("https://apps.example.com/shelf.unistore".into())),
+        Ask::AddStore(Adding::Refused { name: "apps.example.com".into(), fault: Failure::StoresFull.into() }),
         Ask::InstallLinks { links: vec!["http://192.168.1.20/game.cia".into()] },
         Ask::SaveChanges(Unsaved::new(app, "/file", Then::Close)),
         Ask::ReplaceChanged(Changed::for_hint_test()),
@@ -151,6 +156,7 @@ fn variant(ask: &Ask) -> &'static str {
         Ask::BreakIcons { .. } => "BreakIcons",
         Ask::Unlock(_) => "Unlock",
         Ask::LinkFrom { .. } => "LinkFrom",
+        Ask::AddStore(_) => "AddStore",
         Ask::InstallLinks { .. } => "InstallLinks",
         Ask::SaveChanges(_) => "SaveChanges",
         Ask::ReplaceChanged(_) => "ReplaceChanged",

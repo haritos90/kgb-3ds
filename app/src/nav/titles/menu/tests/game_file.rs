@@ -43,7 +43,8 @@ fn on_icon(name: &str, is_there: bool) -> Bench {
     bench.nav.titles.shown = vec![Listed::Title { family: Box::new(icon(is_there)), news: News::default() }];
     bench.nav.titles.title = RowCursor::default();
     let turn = bench.app.plat.titles_turn();
-    bench.nav.titles.built = Some(Built { stamp: 0, turn, view: View::default(), homebrew: 0, search: 0 });
+    bench.nav.titles.built =
+        Some(Built { stamp: 0, turn, view: View::default(), homebrew: 0, search: 0, has_added: false });
     bench.nav.titles.open_menu();
     bench
 }

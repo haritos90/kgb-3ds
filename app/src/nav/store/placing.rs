@@ -17,13 +17,16 @@ use server::store::note::{Installed, Noted, Origin, Owned, Placed, every_file};
 use server::store::noted::shows_program;
 use server::store::removal::Removal;
 use server::store::script::{Effect, Plan, Step};
+use server::store::sources::Sources;
+use server::store::sources::clash::Clashing;
 use server::store::sources::order::hosts;
+use server::store::sources::standing::{Clash, Console, Here};
 use server::titles::found::Proof;
 use server::titles::homebrew;
 use server::toast::Toast;
 use server::undo::{Allowance, Item, Kind};
 
-use super::orders::{Leaves, Left, Offer, Offered, Ready, Trace, Wanted};
+use super::orders::{Leaves, Left, Offer, Offered, Ready, Shared, Told, Trace, Wanted};
 use super::sheet::{Found, Need};
 use crate::app::StoreOpener;
 use crate::nav::Refusals;
@@ -162,7 +165,7 @@ impl<'a> Claims<'a> {
 
     /// Another app that has a file where `effect` changes one.
     #[optimize(size)]
-    fn sharing(&self, effect: Effect<'_>) -> Option<&str> {
+    fn sharing(&self, effect: Effect<'_>) -> Option<Shared> {
         let (taken, put) = match effect {
             Effect::Deletes(path) | Effect::Removes(path) => (Some(path), None),
             Effect::Covers(path) | Effect::Fills(path) => (None, Some(path)),
@@ -170,8 +173,10 @@ impl<'a> Claims<'a> {
         };
         // A new copy of a file of both serves both.
         let put = put.filter(|path| !self.is_own(path, &[]));
-        let holder = self.others.iter().find(|run| taken.iter().chain(&put).any(|path| run.placed.holds(path)));
-        holder.map(|run| run.app.as_str())
+        self.others.iter().find_map(|run| {
+            let path = taken.into_iter().chain(put).find(|path| run.placed.holds(path))?;
+            Some(Shared { app: run.app.clone(), path: path.into() })
+        })
     }
 }
 
@@ -198,7 +203,7 @@ impl Offered {
         let there = changed.flatten().filter(|path| claims.fs.stat(path).is_ok()).map(Into::into).collect();
         let asks = plan.as_ref().is_ok_and(|plan| claims.asks(plan));
         let takes_others = plan.as_ref().is_ok_and(|plan| claims.loses(plan, &[]));
-        let shares_with = effects.iter().find_map(|effect| claims.sharing(*effect)).map(Into::into);
+        let shares_with = effects.iter().find_map(|effect| claims.sharing(*effect));
         let script = Script { plan, ..script.clone() };
         Offered { script, hosts: found, there, asks, takes_others, by_hand: Vec::new(), shares_with }
     }
@@ -254,7 +259,7 @@ impl Offer {
             return Err(Left::Note);
         }
         match &own.shares_with {
-            Some(other) => Err(Left::Shares(other.clone())),
+            Some(other) => Err(Left::Shares(other.app.clone())),
             None if own.asks => Err(Left::Choice),
             None => Ok(own),
         }
@@ -284,6 +289,7 @@ pub struct Source {
     pub(super) fs: Arc<dyn Fs>,
     pub(super) state: Arc<State>,
     pub(super) opener: StoreOpener,
+    pub(super) stores: Arc<Sources>,
     pub(super) refusals: Refusals,
     /// Its sheet closed: what it reads is wanted no more.
     pub(super) is_closed: Arc<AtomicBool>,
@@ -318,9 +324,36 @@ impl Source {
 
     /// What `wanted` offers here.
     fn offer(&self, wanted: &Wanted) -> Result<Offer, Fault> {
-        let details = self.details(self.plat.downloads(Trust::Public).as_mut(), &wanted.file)?;
+        let mut web = self.plat.downloads(Trust::Public);
         let noted = self.noted_or_none();
-        Ok(Offer::new(&Claims::new(self.fs.as_ref(), &noted, wanted), &details, wanted, &noted))
+        self.offered(web.as_mut(), &Claims::new(self.fs.as_ref(), &noted, wanted), wanted, &noted)
+    }
+
+    /// As `offer`, by its details, from where they are told.
+    #[optimize(size)]
+    fn offered(
+        &self,
+        web: &mut dyn Download,
+        claims: &Claims<'_>,
+        wanted: &Wanted,
+        noted: &Noted,
+    ) -> Result<Offer, Fault> {
+        let (shelf, row) = match &wanted.told {
+            Told::Nowhere => return Ok(Offer::default()),
+            Told::File(file) => return Ok(Offer::new(claims, &self.details(web, file)?, wanted, noted)),
+            Told::Row(shelf, row) => (shelf, usize::from(*row)),
+        };
+        let opened = self.stores.open(shelf.id, &shelf.catalogue, row)?;
+        let mut offer = Offer::new(claims, &opened.app.details, wanted, noted);
+        let console = Console { fs: claims.fs, here: &Here::default(), notes: noted, signed: &shelf.signed.releases };
+        for (at, offered) in offer.scripts.iter_mut().enumerate().filter(|(_, own)| own.shares_with.is_none()) {
+            // Its twin is named as such already.
+            let is_twin = |clash: &Clashing| clash.origin.is_signed() && clash.app == wanted.twin;
+            let clash = opened.script_clash(at, &console);
+            let clash = clash.filter(|clash| clash.by != Clash::Name && !is_twin(clash));
+            offered.shares_with = clash.map(|clash| Shared { app: clash.app, path: clash.path });
+        }
+        Ok(offer)
     }
 
     /// What an update of each of `apps` runs.
@@ -332,12 +365,9 @@ impl Source {
             if wanted.is_running {
                 return Err(Left::Fault(Failure::RunningAppReplace.into()));
             }
-            if wanted.file.is_empty() {
-                return Err(Left::NotOffered);
-            }
-            let details = self.details(web.as_mut(), &wanted.file).map_err(Left::Unread)?;
             let claims = Claims::new(self.fs.as_ref(), &noted, wanted);
-            let mut own = Offer::new(&claims, &details, wanted, &noted).sure(wanted)?;
+            let offer = self.offered(web.as_mut(), &claims, wanted, &noted).map_err(Left::Unread)?;
+            let mut own = offer.sure(wanted)?;
             if claims.allows(&mut own, wanted, &mut room) { Ok(own) } else { Err(Left::TakesOthers) }
         };
         apps.into_iter()
@@ -356,13 +386,13 @@ impl Source {
         Ok(Leaves { is_kept: removal.is_kept(&self.state), removal })
     }
 
-    /// Which apps of the table the Store left something of.
+    /// Which apps the Store left something of.
     #[optimize(size)]
     pub fn traces(&self) -> Vec<Trace> {
         let noted = self.noted_or_none();
         let mut traces: Vec<Trace> = Vec::new();
-        for run in noted.all().filter(|run| run.origin.is_signed()) {
-            let is_known = traces.iter().any(|trace| trace.app == run.app);
+        for run in noted.all() {
+            let is_known = traces.iter().any(|trace| trace.app == run.app && trace.origin == run.origin);
             if is_known {
                 continue;
             }
@@ -382,7 +412,9 @@ impl Source {
             } else {
                 Vec::new()
             };
-            traces.push(Trace { app: run.app.clone(), partial });
+            let last = own().find(|own| !own.is_unfinished).unwrap_or(run);
+            let (origin, app, version) = (run.origin.clone(), run.app.clone(), last.version.clone());
+            traces.push(Trace { origin, app, version, partial });
         }
         traces
     }

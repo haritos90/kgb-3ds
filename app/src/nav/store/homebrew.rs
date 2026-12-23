@@ -12,7 +12,7 @@ use server::titles::homebrew;
 use ui::screens::STORE_LIST_ROWS;
 
 use super::Chosen;
-use super::orders::Wanted;
+use super::orders::{Told, Wanted};
 use crate::nav::RowCursor;
 use crate::nav::titles::release::latest;
 
@@ -51,13 +51,16 @@ impl Running {
 /// What a sheet needs of `app`.
 pub fn wanted(app: App<'_>, running: Running) -> Wanted {
     let App { release, standing, found, .. } = app;
+    let told = if release.app.is_empty() { Told::Nowhere } else { Told::File(release.app.clone()) };
     Wanted {
         origin: Origin::Table,
+        store: String::new(),
         app: named(&release.name),
         version: release.version.clone(),
         latest: latest(release).unwrap_or_default(),
         released: release.released.clone(),
-        file: release.app.clone(),
+        told,
+        twin: String::new(),
         standing,
         installed: found.and_then(|found| found.version.clone()).unwrap_or_default(),
         proofs: found.map_or_default(|found| found.proofs.clone()),
@@ -81,6 +84,10 @@ impl Default for Homebrew {
 }
 
 impl Homebrew {
+    pub fn sorted(sort: Sort) -> Homebrew {
+        Homebrew { sort, ..Homebrew::default() }
+    }
+
     fn view(&self) -> View {
         View {
             filter: self.chosen.filter,
@@ -122,8 +129,27 @@ impl Homebrew {
         (0..self.narrowed.shown.len()).find(|at| self.name(*at).is_some_and(|known| known == name))
     }
 
+    /// The same choices without the apps, for a later visit.
+    pub fn rested(self) -> Homebrew {
+        Homebrew { built: None, narrowed: Narrowed::default(), ..self }
+    }
+
+    /// The table's row behind row `at` of the list.
+    pub fn table_row(&self, at: usize) -> Option<u16> {
+        self.narrowed.shown.get(at).copied()
+    }
+
+    /// The table's row under the cursor.
+    pub fn selected_row(&self) -> Option<u16> {
+        self.table_row(self.chosen.cursor.cursor())
+    }
+
     /// Keeps the cursor in the list and notes its app.
     pub fn select(&mut self) {
+        // Unread apps keep the place to come back to.
+        if self.built.is_none() {
+            return;
+        }
         self.chosen.cursor.fit(self.narrowed.shown.len(), STORE_LIST_ROWS);
         self.selected = self.name(self.chosen.cursor.cursor()).cloned();
     }

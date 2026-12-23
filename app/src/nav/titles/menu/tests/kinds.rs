@@ -48,7 +48,8 @@ fn opened(listed: Listed) -> Bench {
     bench.nav.titles.shown = vec![listed];
     bench.nav.titles.title = RowCursor::default();
     let turn = bench.app.plat.titles_turn();
-    bench.nav.titles.built = Some(Built { stamp: 0, turn, view: View::default(), homebrew: 0, search: 0 });
+    bench.nav.titles.built =
+        Some(Built { stamp: 0, turn, view: View::default(), homebrew: 0, search: 0, has_added: false });
     bench.nav.titles.open_menu();
     bench
 }

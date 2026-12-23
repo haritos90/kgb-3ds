@@ -2,17 +2,18 @@
 
 use server::failure::Fault;
 use server::store::Standing;
+use server::store::note::Origin;
 use ui::Label;
 use ui::model::{Choice, FactGroup, Line, PICK_KEY, Prompt, Tone};
 use ui::screens;
 
-use super::{Need, Outcome, Reading, asking, confirm, failed, unread};
+use super::{Need, Outcome, Reading, asking, confirm, failed, of_store, unread};
 use crate::language;
 use crate::nav::Keys;
 use crate::nav::fact_page::{fact, group};
 use crate::nav::store::card::known;
 use crate::nav::store::deeds;
-use crate::nav::store::orders::{Offer, Offered, Wanted};
+use crate::nav::store::orders::{Offer, Offered, Shared, Wanted};
 
 /// An app of any store, and its chosen script.
 pub struct Run {
@@ -32,18 +33,27 @@ fn hosts(offered: &Offered) -> Option<Line> {
 
 /// One script's facts: what it does, or why not.
 #[optimize(size)]
-fn script_groups(offered: &Offered) -> Vec<FactGroup> {
+fn script_groups(offered: &Offered, is_added: bool) -> Vec<FactGroup> {
     if let Err(fault) = &offered.script.plan {
         return vec![super::refusal(fault)];
     }
     let changes = deeds::changes(offered);
     let hosts = deeds::listed(Label::FactHosts, offered.hosts.iter().cloned());
-    vec![group(Label::GroupPlan, deeds::facts(&changes).into_iter().chain(hosts).collect())]
+    // During a signed store's run its own question names them.
+    let shared = offered.shares_with.as_ref().filter(|_| is_added).map(|Shared { app, path }| {
+        let other = if path.is_empty() { app.clone() } else { format!("{app} · {path}") };
+        fact(Label::GroupApp, other)
+    });
+    vec![group(Label::GroupPlan, deeds::facts(&changes).into_iter().chain(shared).chain(hosts).collect())]
 }
 
 impl Run {
     pub fn new(wanted: Wanted, extra: Option<Line>) -> Run {
         Run { wanted, extra, offer: Reading::Waiting, row: 0 }
+    }
+
+    pub(super) fn origin(&self) -> &Origin {
+        &self.wanted.origin
     }
 
     pub(super) fn need(&self) -> Option<Need> {
@@ -107,6 +117,22 @@ impl Run {
         if versions.is_empty() { app.clone() } else { format!("{app} {versions}") }
     }
 
+    /// Whose app it touches, and where its updates come from.
+    #[optimize(size)]
+    fn origins(&self, offered: &Offered) -> (Vec<Line>, Option<Line>) {
+        let Wanted { store, twin, standing, .. } = &self.wanted;
+        if store.is_empty() || offered.plan().is_none() {
+            return (Vec::new(), None);
+        }
+        let line = |label, name: &str, tone| Line::alone(language::fill(label, &[name]), tone);
+        let copied = (!twin.is_empty()).then(|| line(Label::PlanTwin, twin, Tone::Warn));
+        let shared = offered.shares_with.as_ref().filter(|other| other.app != *twin);
+        let shared = shared.map(|other| line(Label::ValueSharesWith, &other.app, Tone::Warn));
+        let is_first = !matches!(standing, Standing::Installed | Standing::Ahead | Standing::Update);
+        let from = is_first.then(|| line(Label::PlanUpdatesFrom, store, Tone::Plain));
+        (copied.into_iter().chain(shared).collect(), from)
+    }
+
     /// Under the rows: warnings, the extra question, what is done.
     #[optimize(size)]
     fn lines(&self, offered: &Offered) -> Vec<Line> {
@@ -115,7 +141,9 @@ impl Run {
             Ok(_) => deeds::lines(&deeds::changes(offered)).into_iter().chain(hosts(offered)).collect(),
         };
         let (warnings, done): (Vec<Line>, Vec<Line>) = done.into_iter().partition(|line| line.tone == Tone::Warn);
-        let mut all: Vec<Line> = warnings.into_iter().chain(self.extra.clone()).chain(done).collect();
+        let (others, from) = self.origins(offered);
+        let all = others.into_iter().chain(warnings).chain(self.extra.clone());
+        let mut all: Vec<Line> = all.chain(from).chain(done).collect();
         let fitted = |all: &[Line]| screens::pick_lines(self.scripts().len(), all.to_vec(), language::current());
         if offered.plan().is_none() && fitted(&all) != all {
             // The page above gives the advice too.
@@ -162,7 +190,8 @@ impl Run {
 
     #[optimize(size)]
     pub(super) fn groups(&self) -> Vec<FactGroup> {
-        let Wanted { app, latest: version, installed, .. } = &self.wanted;
+        let Wanted { app, latest: version, installed, store, twin, .. } = &self.wanted;
+        let twin = (!twin.is_empty()).then(|| fact(Label::FactTwin, twin.as_str()));
         let here = (!installed.is_empty()).then(|| fact(Label::ReleaseInstalled, installed.as_str()));
         let chosen = self.chosen();
         let script = chosen.map(|offered| fact(Label::FactDownload, offered.script.name.as_str()));
@@ -170,11 +199,12 @@ impl Run {
         let unstable = |build: &str| fact(Label::FactBuild, language::fill(Label::ValueUnstable, &[build]));
         let build = chosen.and_then(|offered| offered.script.build.as_deref()).map(unstable);
         let about = [known(Label::GroupApp, app), known(Label::ReleaseLatest, version)];
-        let about = about.into_iter().chain(here).chain(script).chain(size).chain(build).collect();
+        let about = about.into_iter().chain(here).chain(twin).chain(script).chain(size).chain(build).collect();
         let before = if let Reading::Read(offer) = &self.offer { offer.before.as_deref() } else { None };
         let paragraphs = before.into_iter().flat_map(str::lines).filter(|line| !line.trim().is_empty());
         let note = deeds::listed(Label::FactNote, paragraphs.map(Into::into));
-        let done = chosen.map_or_default(script_groups);
-        [group(Label::GroupHomebrew, about)].into_iter().chain(done).chain([group(Label::GroupBefore, note)]).collect()
+        let is_added = !store.is_empty();
+        let done = chosen.map_or_default(|offered| script_groups(offered, is_added));
+        [of_store(store, about)].into_iter().chain(done).chain([group(Label::GroupBefore, note)]).collect()
     }
 }

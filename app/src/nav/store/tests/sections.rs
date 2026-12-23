@@ -72,7 +72,8 @@ fn views_first_row_opens_the_sections() {
     choose_view(&mut bench, "Section");
     let page = menu(&mut bench);
     let rows: Vec<(&str, Opens)> = page.rows.rows.iter().map(|row| (row.name.as_str(), row.opens)).collect();
-    assert_eq!(rows, [("Homebrew", Opens::Value(true)), ("Games", Opens::Value(false))]);
+    let wanted = [("Homebrew", Opens::Value(true)), ("Games", Opens::Value(false)), ("Add a store", Opens::Page)];
+    assert_eq!(rows, wanted);
     assert_eq!((page.title.as_str(), page.note.as_str()), ("Section", "View"));
     bench.press(Key::Down);
     bench.press(Key::A);

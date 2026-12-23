@@ -2,6 +2,7 @@
 
 use ui::model::{Hint, Prompt, Top};
 
+use super::orders;
 use super::sheet::{Asked, Kind, Outcome, Sheet};
 use crate::app::App;
 use crate::nav::control;
@@ -11,11 +12,13 @@ use crate::period::CONFIRM_GUARD;
 impl Nav {
     /// Raises a run's question; brings an open sheet its facts.
     pub(in crate::nav) fn follow_store_sheet(&mut self, app: &App) {
-        if matches!(&self.ask, Some(Ask::Store(sheet)) if sheet.is_over()) {
+        if let Some(Ask::Store(sheet)) = &mut self.ask
+            && (sheet.is_over() || !sheet.follow(app))
+        {
             self.ask = None;
         }
         let is_covered = self.ask.is_some() || self.qr.is_some() || self.is_editing() || self.is_in_reader();
-        if !is_covered && let Some(asked) = Asked::next(app.store_runs(), |run| self.store.work.is_plain(run)) {
+        if !is_covered && let Some(asked) = Asked::next(app, |run| self.store.work.is_plain(run)) {
             let sheet = self.store.work.sheet(Kind::Asked(asked));
             self.open(Ask::Store(sheet));
         }
@@ -40,6 +43,10 @@ impl Nav {
             }
             Outcome::Remove(leaves) => {
                 self.store.work.remove(app, leaves);
+                return Flow::Stay;
+            }
+            Outcome::Forget(id) => {
+                orders::forget(app, id);
                 return Flow::Stay;
             }
             Outcome::Moved => self.guard(),

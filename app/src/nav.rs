@@ -405,9 +405,8 @@ impl Nav {
         } else if self.titles.take_typing() {
             self.titles.typed(text);
             None
-        } else if self.store.take_typing() {
-            self.store.typed(text);
-            None
+        } else if self.store.is_typing() {
+            self.store.typed(app, text)
         } else if self.music.is_typing() {
             self.music.typed(app, text)
         } else {

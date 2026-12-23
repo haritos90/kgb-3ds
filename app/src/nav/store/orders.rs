@@ -9,27 +9,42 @@ use server::store::details::Script;
 use server::store::note::Origin;
 use server::store::removal::Removal;
 use server::store::script::Plan;
+use server::store::sources::identity::StoreId;
 use server::store::{Order, Standing};
 use server::titles::found::Proof;
 use server::toast::Toast;
 use server::undo::Item;
 
 use super::placing::Source;
+use super::shelf::Shelf;
 use crate::app::App;
 use crate::nav::mark_finished;
+
+/// Where a store tells an app's scripts.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Told {
+    Nowhere,
+    /// In the signed table's details file of this name.
+    File(String),
+    /// In this row of an added store's own file.
+    Row(Arc<Shelf>, u16),
+}
 
 /// An app as its store lists it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Wanted {
     pub origin: Origin,
+    /// The added store's name; empty for the signed table.
+    pub store: String,
     /// Its name, as runs and the note tell it.
     pub app: String,
     /// As the table writes it, and as screens show it.
     pub version: String,
     pub latest: String,
     pub released: String,
-    /// The name of its details file; empty for none.
-    pub file: String,
+    pub told: Told,
+    /// The Homebrew app that an added store's copies.
+    pub twin: String,
     pub standing: Standing,
     /// The installed version; empty when unknown.
     pub installed: String,
@@ -55,8 +70,15 @@ pub struct Offered {
     pub takes_others: bool,
     /// Found files it takes, which undo has to keep.
     pub by_hand: Vec<Item>,
-    /// Another app whose place it uses, by the note.
-    pub shares_with: Option<String>,
+    pub shares_with: Option<Shared>,
+}
+
+/// Another app's file that a script changes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Shared {
+    pub app: String,
+    /// Empty where a title is what they share.
+    pub path: String,
 }
 
 /// What an app offers to install.
@@ -80,7 +102,7 @@ pub enum Left {
     Note,
     /// It takes files that are not its own.
     TakesOthers,
-    /// The note gives its place to this app.
+    /// A file of it is this app's too.
     Shares(String),
     /// Its store tells nothing of how to install it.
     NotOffered,
@@ -103,7 +125,9 @@ pub struct Leaves {
 /// What the Store's note tells of one app.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Trace {
+    pub origin: Origin,
     pub app: String,
+    pub version: String,
     /// Files only an unfinished run placed; none once one finished.
     pub partial: Vec<String>,
 }
@@ -158,6 +182,7 @@ pub fn source(app: &App, is_closed: Arc<AtomicBool>) -> Source {
         fs: app.sd.clone(),
         state: app.state.clone(),
         opener: app.store_opener(),
+        stores: app.stores.clone(),
         refusals: app.refusals.clone(),
         is_closed,
     }
@@ -195,7 +220,8 @@ impl Drop for Doing {
 #[optimize(size)]
 pub fn install(app: &App, orders: Vec<Order>) -> Vec<Arc<Task>> {
     let tasks: Vec<Arc<Task>> = orders.iter().map(|order| Task::new(&order.origin, &order.app)).collect();
-    let (opener, refusals, doing) = (app.store_opener(), app.refusals.clone(), Doing(tasks.clone()));
+    let (opener, stores) = (app.store_opener(), app.stores.clone());
+    let (refusals, doing) = (app.refusals.clone(), Doing(tasks.clone()));
     let queue = move || {
         let _doing = doing;
         let store = match opener.open() {
@@ -203,7 +229,8 @@ pub fn install(app: &App, orders: Vec<Order>) -> Vec<Arc<Task>> {
             Err(error) => return refusals.because(Toast::NotStarted, Failure::of_io(&error)),
         };
         for order in orders {
-            if let Err(fault) = store.install(order) {
+            let queued = if order.origin.is_signed() { store.install(order) } else { stores.install(&store, order) };
+            if let Err(fault) = queued {
                 refusals.because(Toast::NotStarted, fault.failure);
             }
         }
@@ -212,6 +239,22 @@ pub fn install(app: &App, orders: Vec<Order>) -> Vec<Arc<Task>> {
         app.refusals.because(Toast::NotStarted, Failure::NoThread);
     }
     tasks
+}
+
+/// Starts taking `id`'s store off, its waiting installs too.
+#[optimize(size)]
+pub fn forget(app: &App, id: StoreId) {
+    let (opener, stores, refusals) = (app.store_opener(), app.stores.clone(), app.refusals.clone());
+    let work = move || {
+        let store = opener.open().map_err(|error| Fault::of_io(&error));
+        if let Err(fault) = store.and_then(|store| stores.remove(id, &store)) {
+            refusals.because(Toast::NotStarted, fault.failure);
+        }
+        mark_finished();
+    };
+    if app.plat.spawn(Worker::Delete, Box::new(work)).is_err() {
+        app.refusals.because(Toast::NotStarted, Failure::NoThread);
+    }
 }
 
 /// Starts removing what `leaves` names.

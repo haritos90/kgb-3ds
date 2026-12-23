@@ -4,13 +4,16 @@ use std::sync::Arc;
 
 use server::paths::name;
 use server::store::follow::{Ask, Follow, Listed, Phase, Question, Replaced, Theirs};
+use server::store::note::Origin;
 use server::store::place;
+use server::store::sources::called;
 use server::title_id;
 use ui::Label;
 use ui::model::{FactGroup, Line, Pair, Prompt, Tone};
 use ui::screens;
 
-use super::{Outcome, asking, confirm, more};
+use super::{Outcome, asking, confirm, more, of_store};
+use crate::app::App;
 use crate::language;
 use crate::nav::fact_page::{fact, group};
 use crate::nav::store::deeds::{is_in_root, listed};
@@ -20,6 +23,8 @@ pub struct Asked {
     question: Question,
     /// Its run changes nothing but its app's own files.
     is_plain: bool,
+    /// The added store it is from, by name.
+    store: String,
 }
 
 /// How one kind of question reads on both screens.
@@ -168,11 +173,24 @@ fn wording(ask: &Ask) -> Wording {
     }
 }
 
+/// The added store's name; a removed one's app stands alone.
+fn store_of(app: &App, origin: &Origin) -> String {
+    let sources = app.stores.list();
+    let source = sources.iter().find(|source| source.id.origin() == *origin);
+    match source {
+        Some(source) => called(&sources, source),
+        None if origin.is_signed() => String::new(),
+        None => language::string(Label::GroupApp),
+    }
+}
+
 impl Asked {
-    /// The question the first waiting run of `runs` asks.
-    pub fn next(runs: Vec<Arc<Follow>>, is_plain: impl Fn(&Follow) -> bool) -> Option<Asked> {
-        runs.into_iter().find_map(|run| match run.look().phase {
-            Phase::Asking(question) => Some(Asked { is_plain: is_plain(&run), run, question }),
+    /// The question that the first waiting run asks.
+    pub fn next(app: &App, is_plain: impl Fn(&Follow) -> bool) -> Option<Asked> {
+        app.store_runs().into_iter().find_map(|run| match run.look().phase {
+            Phase::Asking(question) => {
+                Some(Asked { is_plain: is_plain(&run), store: store_of(app, &run.origin), run, question })
+            }
             _ => None,
         })
     }
@@ -207,7 +225,7 @@ impl Asked {
     pub(super) fn groups(&self) -> Vec<FactGroup> {
         let (app, script) = (self.run.app.as_str(), self.run.script.as_str());
         let run = vec![fact(Label::GroupApp, app), fact(Label::FactDownload, script)];
-        vec![group(Label::GroupHomebrew, run), wording(&self.question.ask).facts]
+        vec![of_store(&self.store, run), wording(&self.question.ask).facts]
     }
 }
 

@@ -71,7 +71,7 @@ fn the_games_are_read_before_the_tab_opens_and_not_by_opening_it() {
     let started = || bench.fake.lane_spawns.load(Ordering::Relaxed);
     let before = started();
     bench.nav.tab = Tab::Store;
-    bench.nav.store.show_section(ui::model::StoreSection::Games);
+    bench.nav.store.show_at(1);
     let Top::Store(shown) = bench.screens().0.body else { panic!("not the Store") };
     assert_eq!(shown.rows.rows[0].name, "Amber Hollow", "its first frame has the rows");
     assert_eq!(bench.fake.lane_spawns.load(Ordering::Relaxed), before, "a visit reads nothing");

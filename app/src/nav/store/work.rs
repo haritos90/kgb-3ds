@@ -50,6 +50,8 @@ pub struct Work {
     /// The note's traces, and tasks that were over before.
     noting: Lane<(Vec<Arc<Task>>, Vec<Trace>)>,
     traces: Vec<Trace>,
+    /// Moves with the traces.
+    turn: u32,
     /// When the note was last asked for, as jobs end.
     noted_at: Option<u32>,
     /// Work begun here, until the note was read after it.
@@ -60,10 +62,11 @@ pub struct Work {
     corrected: Option<(Arc<Apps>, Arc<Apps>)>,
 }
 
-/// Whether an unfinished run alone placed what was `found`.
+/// Whether the signed store's unfinished run alone placed `found`.
 #[optimize(size)]
 fn is_partial(traces: &[Trace], app: &str, found: &Installed) -> bool {
-    let trace = traces.iter().find(|trace| trace.app == app && !trace.partial.is_empty());
+    let is_of = |trace: &&Trace| trace.origin.is_signed() && trace.app == app && !trace.partial.is_empty();
+    let trace = traces.iter().find(is_of);
     let is_own = |proof: &Proof| match proof {
         Proof::Path(path) | Proof::Scanned(path) => {
             trace.is_some_and(|trace| trace.partial.iter().any(|own| paths::is_same(own, path)))
@@ -80,7 +83,7 @@ impl Work {
         if let Some((over, traces)) = self.noting.take() {
             self.tasks.retain(|task| !over.iter().any(|one| Arc::ptr_eq(one, task)));
             if traces != self.traces {
-                (self.traces, self.corrected) = (traces, None);
+                (self.traces, self.corrected, self.turn) = (traces, None, self.turn.wrapping_add(1));
             }
         }
         let now = app.state.finished_stamp();
@@ -97,7 +100,7 @@ impl Work {
     /// `apps`, less those only a stopped run left files of.
     #[optimize(size)]
     pub fn correct(&mut self, apps: &Arc<Apps>) -> Arc<Apps> {
-        if self.traces.iter().all(|trace| trace.partial.is_empty()) {
+        if self.traces.iter().all(|trace| trace.partial.is_empty() || !trace.origin.is_signed()) {
             return apps.clone();
         }
         if let Some((found, corrected)) = &self.corrected
@@ -110,9 +113,19 @@ impl Work {
         corrected
     }
 
-    /// Whether the Store placed files of `app`.
-    pub fn is_placed(&self, app: &str) -> bool {
-        self.traces.iter().any(|trace| trace.app == app)
+    /// Moves with what the note tells.
+    pub fn turn(&self) -> u32 {
+        self.turn
+    }
+
+    /// What runs of `origin` left on the card.
+    pub fn placed(&self, origin: &Origin) -> impl Iterator<Item = &Trace> {
+        self.traces.iter().filter(move |trace| trace.origin == *origin)
+    }
+
+    /// Whether the Store placed files of `origin`'s `app`.
+    pub fn is_placed(&self, origin: &Origin, app: &str) -> bool {
+        self.placed(origin).any(|trace| trace.app == app)
     }
 
     /// Tells the apps that a run or removal works on.

@@ -9,7 +9,7 @@ use ui::Label;
 use ui::model::{FactGroup, Line, Pair, Prompt, Tone};
 use ui::screens;
 
-use super::{Need, Outcome, Reading, asking, confirm, more, unread};
+use super::{Need, Outcome, Reading, asking, confirm, more, of_store, unread};
 use crate::language;
 use crate::nav::fact_page::{fact, group};
 use crate::nav::store::deeds::listed;
@@ -109,7 +109,7 @@ impl Remove {
 
     #[optimize(size)]
     pub(super) fn groups(&self) -> Vec<FactGroup> {
-        let app = group(Label::GroupHomebrew, vec![fact(Label::GroupApp, self.wanted.app.as_str())]);
+        let app = of_store(&self.wanted.store, vec![fact(Label::GroupApp, self.wanted.app.as_str())]);
         let Reading::Read(leaves) = &self.leaves else { return vec![app] };
         let removal = &leaves.removal;
         let (over, own): (Vec<&Leaving>, Vec<&Leaving>) = removal.files.iter().partition(|file| file.is_replaced);
