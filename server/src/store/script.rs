@@ -346,6 +346,14 @@ impl Plan {
         effects.filter(|effect| !is_scratch(effect) && seen.insert(*effect)).collect()
     }
 
+    /// Whether a step puts one file at `path`, by name.
+    pub fn places(&self, path: &str) -> bool {
+        self.effects().iter().any(|effect| match effect {
+            Effect::Covers(to) | Effect::Fills(to) | Effect::Moves { to, .. } => paths::is_same(to, path),
+            Effect::Deletes(_) | Effect::Removes(_) => false,
+        })
+    }
+
     /// Start-up and system paths it changes, named before it runs.
     pub fn guarded(&self) -> Vec<&str> {
         let (scratches, mut seen) = (self.scratches(), HashSet::new());

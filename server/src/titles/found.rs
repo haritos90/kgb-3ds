@@ -145,6 +145,11 @@ impl Placed {
         Placed::look(releases, &Shared::default(), MOST_ADDED, job, written)
     }
 
+    /// The files found, each with the release that names it.
+    pub fn files(&self) -> impl Iterator<Item = (usize, &str)> {
+        self.0.iter().map(|placement| (placement.release, placement.path.as_str()))
+    }
+
     /// Asks `written` once a path, until `job` is cancelled.
     fn look(
         releases: &[Release],
@@ -178,15 +183,15 @@ enum Table {
 /// The apps of `releases` that `rows` or the card show.
 pub fn found(placed: &Placed, rows: &[Row], releases: &[Release], shared: &Shared) -> Vec<Installed> {
     let rows: Vec<(&Row, bool)> = rows.iter().map(|row| (row, shared.has(row))).collect();
-    each(placed, &rows, releases, Table::Own, &|_| true)
+    each(placed, &rows, releases, Table::Own, &|_, _| true)
 }
 
-/// As `found`, for an added store, by its free proofs.
+/// As `found`, for an added store, by free proofs.
 pub fn found_added(
     placed: &Placed,
     rows: &[Row],
     releases: &[Release],
-    is_free: &dyn Fn(&Proof) -> bool,
+    is_free: &dyn Fn(usize, &Proof) -> bool,
 ) -> Vec<Installed> {
     let rows: Vec<(&Row, bool)> = rows.iter().map(|row| (row, false)).collect();
     each(placed, &rows, releases, Table::Other, is_free)
@@ -197,7 +202,7 @@ fn each(
     rows: &[(&Row, bool)],
     releases: &[Release],
     table: Table,
-    is_free: &dyn Fn(&Proof) -> bool,
+    is_free: &dyn Fn(usize, &Proof) -> bool,
 ) -> Vec<Installed> {
     // Both run through the releases in one order.
     let mut placements = placed.0.iter().peekable();
@@ -214,7 +219,7 @@ fn each(
                 proofs.push(Shown { is_shared: placement.is_shared, ..shown });
             }
         }
-        proofs.retain(|shown| is_free(&shown.proof));
+        proofs.retain(|shown| is_free(at, &shown.proof));
         installed(at, proofs)
     });
     each.collect()

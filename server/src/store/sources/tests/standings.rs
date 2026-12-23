@@ -1,5 +1,8 @@
 //! What is installed, and what the signed table claims.
 
+use std::iter;
+
+use super::clashes::{delete, download, fill, shift};
 use super::standing::{Claimed, Clash, Console, Here, Owned, claimed, owned};
 use super::*;
 use crate::config::Order as Sorting;
@@ -37,6 +40,27 @@ fn catalogue(releases: Vec<Release>) -> Catalogue {
     Catalogue { releases, marks, ..Catalogue::default() }
 }
 
+/// `releases` in the store's file, with scripts of `steps`.
+fn kept(shop: &Shop, releases: Vec<Release>, steps: impl Fn(&Release) -> Vec<String>) -> Catalogue {
+    let (mut text, mut found) = (String::new(), catalogue(releases));
+    for (release, mark) in found.releases.releases.iter().zip(&mut found.marks) {
+        let info = format!(r#""info":{{"title":"{}"}}"#, release.name);
+        let scripts = steps(release).into_iter().enumerate().map(|(at, steps)| format!(r#""{at}":[{steps}]"#));
+        let entry = format!("{{{}}}", iter::once(info).chain(scripts).collect::<Vec<_>>().join(","));
+        (mark.at, mark.length, mark.scripts) = (text.len() as u64, entry.len() as u32, 1);
+        text += &entry;
+    }
+    let path = StoreId::of(LINK).file();
+    shop.rig.put(&path[1..], &text);
+    found.stamp = index::Stamp::of(shop.rig.fs.as_ref(), &path).unwrap().unwrap();
+    found
+}
+
+/// A download to each file that `release` names.
+fn honest(release: &Release) -> Vec<String> {
+    release.files.iter().map(|file| download(file)).collect()
+}
+
 fn installed(titles: &[(u64, u16)], files: &[&str], signed: &[Release]) -> Vec<Row> {
     let title = |(id, version): &(u64, u16)| Title {
         id: *id,
@@ -67,13 +91,17 @@ struct Seen {
     is_ahead: bool,
 }
 
-/// `owned` over a shop's card.
+/// `owned` over a shop's card; scripts place every file.
 fn seen(shop: &Shop, apps: Vec<Release>, rows: &[Row], notes: &[Installed], signed: &[Release]) -> Vec<Seen> {
+    seen_in(shop, &kept(shop, apps, honest), rows, notes, signed)
+}
+
+fn seen_in(shop: &Shop, apps: &Catalogue, rows: &[Row], notes: &[Installed], signed: &[Release]) -> Vec<Seen> {
     let (unfinished, installed) = notes.iter().cloned().partition(|run| run.is_unfinished);
     let (here, notes) = (Here::of(rows), Noted { installed, unfinished });
     let console = Console { fs: shop.rig.fs.as_ref(), here: &here, notes: &notes, signed };
     let job = shop.rig.state.begin(Kind::TitleScan.into(), 0, Reach::Anywhere);
-    let found = owned(StoreId::of(LINK), &catalogue(apps), &console, &job.transfer).into_iter();
+    let found = owned(StoreId::of(LINK), apps, &console, &job.transfer).into_iter();
     let told = |Owned { found, is_noted, is_ahead }| {
         assert!(!found.proofs.is_empty(), "{found:?}");
         Seen { row: found.release, standing: found.standing, version: found.version, is_noted, is_ahead }
@@ -177,7 +205,9 @@ fn what_another_store_installed_is_not_this_ones() {
         ]
     };
     let rows = installed(&[(PADDLE, 1 << 10)], &["/3ds/Relay.3dsx"], &[]);
-    assert_eq!(seen(&shop, apps(), &rows, &[], &[]).len(), 4);
+    let found =
+        |notes: &[Installed]| seen(&shop, apps(), &rows, notes, &[]).iter().map(|app| app.row).collect::<Vec<_>>();
+    assert_eq!(found(&[]), [0, 2, 3]);
     for origin in [Origin::Table, StoreId::of("https://store.example.org/b").origin()] {
         // Another app of its name does not speak for it.
         for (app, is_unfinished) in [("Lamp", false), ("Lamp", true), ("Leaf", false)] {
@@ -188,7 +218,7 @@ fn what_another_store_installed_is_not_this_ones() {
     }
     // A note under an older name is still its own.
     let renamed = run(StoreId::of(LINK).origin(), "Lamp", "v9", "2026-09-01", placed);
-    assert_eq!(seen(&shop, apps(), &rows, &[renamed], &[]).len(), 4);
+    assert_eq!(found(&[renamed]), [0, 2, 3]);
 }
 
 #[test]
@@ -200,6 +230,79 @@ fn a_folder_proves_no_app_of_an_added_store() {
     let mut apps: Vec<Release> = apps.iter().map(|files| release("App", &[], files)).collect();
     apps.iter_mut().for_each(|app| app.released = "2099-01-01".into());
     assert_eq!(seen(&shop, apps, &[], &[], &[]), [scanned(4, Standing::Outdated, None)]);
+}
+
+#[test]
+fn a_file_proves_an_app_only_where_its_own_script_puts_it() {
+    let shop = shop("script-proof");
+    for path in ["skins/leaf.png", "luma/config.ini", "luma/plugins/a.3gx", "3ds/Relay.3dsx"] {
+        shop.rig.put(path, "x");
+    }
+    let rows = installed(&[], &["/3ds/Relay.3dsx"], &[]);
+    let (leaf, relay) = ("/skins/leaf.png", "%3DSX%/Relay.3dsx");
+    let cases = [
+        (leaf, download("/Skins/LEAF.png"), true),
+        (leaf, shift("/a", leaf), true),
+        (leaf, fill(leaf), true),
+        (leaf, download("/skins/other.png"), false),
+        (leaf, shift(leaf, "/a"), false),
+        // What an archive holds is not known.
+        (leaf, fill("/skins/"), false),
+        (leaf, fill("/"), false),
+        (leaf, [download(leaf), delete(leaf)].join(","), false),
+        (leaf, [download(leaf), download("/boot.firm")].join(","), false),
+        ("/luma/config.ini", download("/3ds/leaf.3dsx"), false),
+        ("/luma/config.ini", download("/luma/config.ini"), false),
+        ("/luma/plugins/a.3gx", download("/luma/plugins/a.3gx"), false),
+        (relay, download("/3ds/Relay.3dsx"), true),
+        (relay, download("/3ds/relay/Relay.3dsx"), false),
+    ];
+    for (file, steps, is_found) in cases {
+        let apps = kept(&shop, vec![release("App", &[], &[file])], |_| vec![download("/x"), steps.clone()]);
+        let wanted = is_found.then(|| scanned(0, Standing::Current, None));
+        assert_eq!(seen_in(&shop, &apps, &rows, &[], &[]).pop(), wanted, "{file}: {steps}");
+    }
+    // A file that changed since is not the one listed.
+    let apps = kept(&shop, vec![release("App", &[], &[leaf])], honest);
+    assert_eq!(seen_in(&shop, &apps, &[], &[], &[]).len(), 1);
+    shop.rig.put(&StoreId::of(LINK).file()[1..], "{}");
+    assert_eq!(seen_in(&shop, &apps, &[], &[], &[]), []);
+}
+
+#[test]
+fn a_release_day_far_ahead_alone_makes_nothing_installed() {
+    let shop = shop("day-ahead");
+    ["luma/config.ini", "3ds/tools.bin", "3ds/Relay.3dsx"].iter().for_each(|path| shop.rig.put(path, "x"));
+    let rows = installed(&[(PADDLE, 0)], &["/3ds/Relay.3dsx"], &[]);
+    let files = ["/luma/config.ini", "/3ds/tools.bin", "%3DSX%/Relay.3dsx", "/3ds/none.3dsx"];
+    let mut apps: Vec<Release> =
+        (0..).zip(files).map(|(at, file)| release(&format!("App {at}"), &[], &[file])).collect();
+    apps.push(release("App", &[], &[]));
+    apps.iter_mut().for_each(|app| app.released = "2099-01-01".into());
+    let apps = kept(&shop, apps, |app| vec![download(&format!("/3ds/{}.3dsx", app.name))]);
+    assert_eq!(seen_in(&shop, &apps, &rows, &[], &[]), []);
+}
+
+#[test]
+fn a_file_that_several_apps_name_proves_the_noted_or_the_only_one_that_places_it() {
+    let shop = shop("several");
+    let path = "/skins/leaf.png";
+    shop.rig.put(&path[1..], "x");
+    let found = |placers: &[&str], notes: &[Installed]| {
+        let apps = ["Leaf", "Reed", "Fern"].map(|name| release(name, &[], &[path])).to_vec();
+        let steps = |app: &Release| vec![download(if placers.contains(&app.name.as_str()) { path } else { "/x" })];
+        let found = seen_in(&shop, &kept(&shop, apps, steps), &[], notes, &[]);
+        found.into_iter().map(|app| (app.row, app.is_noted)).collect::<Vec<_>>()
+    };
+    assert_eq!(found(&[], &[]), []);
+    assert_eq!(found(&["Reed"], &[]), [(1, false)]);
+    assert_eq!(found(&["Leaf", "Reed"], &[]), [], "either may have put it there");
+    let mut placed = Placed::default();
+    placed.add_file(path, false, look(shop.rig.fs.as_ref(), path));
+    let note = [run(StoreId::of(LINK).origin(), "Leaf", "v1.0", "2026-05-01", placed)];
+    for placers in [&[][..], &["Reed"], &["Leaf", "Reed"], &["Reed", "Fern"]] {
+        assert_eq!(found(placers, &note), [(0, true)], "{placers:?}");
+    }
 }
 
 #[test]
@@ -247,15 +350,15 @@ fn the_signed_table_claims_names_titles_and_files() {
 #[test]
 fn a_claimed_app_is_installed_by_its_own_note_alone() {
     let shop = shop("claimed");
-    shop.rig.put("skins/leaf.png", "x");
+    ["skins/leaf.png", "skins/mine.png"].iter().for_each(|path| shop.rig.put(path, "x"));
     let signed =
-        [release("Paddle", &[0xF_A001], &[]), release("Leaf", &[], &[]), release("Mine", &[], &["/skins/leaf.png"])];
+        [release("Paddle", &[0xF_A001], &[]), release("Leaf", &[], &[]), release("Mine", &[], &["/skins/mine.png"])];
     let rows = installed(&[(PADDLE, 1 << 10)], &[], &signed);
     let apps = || {
         vec![
             release("Paddle Two", &[0xF_A001], &[]),
             release("Leaf", &[], &["/skins/leaf.png"]),
-            release("Theirs", &[], &["/skins/leaf.png"]),
+            release("Theirs", &[], &["/skins/mine.png"]),
         ]
     };
     assert_eq!(seen(&shop, apps(), &rows, &[], &[]).len(), 3);

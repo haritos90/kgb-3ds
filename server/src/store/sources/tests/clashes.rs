@@ -14,19 +14,19 @@ fn scripted(scripts: &[&str]) -> String {
     format!(r#"{{"info":{{"title":"Copy"}},{}}}"#, scripts.join(","))
 }
 
-fn download(to: &str) -> String {
+pub(super) fn download(to: &str) -> String {
     format!(r#"{{"type":"downloadFile","file":"https://files.example.org/x","output":"{to}"}}"#)
 }
 
-fn fill(to: &str) -> String {
+pub(super) fn fill(to: &str) -> String {
     format!(r#"{{"type":"extractFile","file":"/a.zip","input":"x","output":"{to}"}}"#)
 }
 
-fn delete(path: &str) -> String {
+pub(super) fn delete(path: &str) -> String {
     format!(r#"{{"type":"deleteFile","file":"{path}"}}"#)
 }
 
-fn shift(from: &str, to: &str) -> String {
+pub(super) fn shift(from: &str, to: &str) -> String {
     format!(r#"{{"type":"move","old":"{from}","new":"{to}"}}"#)
 }
 
