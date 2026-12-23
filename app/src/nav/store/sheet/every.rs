@@ -8,7 +8,7 @@ use ui::lang::capitalized;
 use ui::model::{FactGroup, Line, Pair, Prompt, Tone};
 use ui::screens;
 
-use super::{Need, Outcome, Reading, asking, confirm, failed, unread};
+use super::{Need, Outcome, Reading, asking, confirm, failed, of_store, unread};
 use crate::language;
 use crate::nav::fact_page::group;
 use crate::nav::store::deeds;
@@ -146,9 +146,11 @@ impl Every {
         let stays = |(wanted, left): (&Wanted, &Left)| Pair::new(wanted.app.clone(), reason(left));
         let waiting = self.apps.iter().filter(|_| matches!(self.ready, Reading::Waiting));
         let waiting = waiting.map(|wanted| Pair::new(wanted.app.clone(), language::PENDING));
-        vec![
-            group(Label::StoreUpdateAll, waiting.chain(self.going().flat_map(goes)).collect()),
-            group(Label::GroupLeftOut, self.left().map(stays).collect()),
-        ]
+        let going = waiting.chain(self.going().flat_map(goes)).collect();
+        let first = match self.apps.first() {
+            Some(wanted) if !wanted.store.is_empty() => of_store(&wanted.store, going),
+            _ => group(Label::StoreUpdateAll, going),
+        };
+        vec![first, group(Label::GroupLeftOut, self.left().map(stays).collect())]
     }
 }

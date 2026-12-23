@@ -117,6 +117,7 @@ fn update_all_takes_the_open_stores_apps_alone() {
         (sheet.title.as_str(), sheet.name.as_str()),
         ("Update 3 apps?", "Lantern Sync, Glass Tides, Moth Radio")
     );
+    assert_eq!(page(&mut bench)[0], (String::new(), SHELF.into()), "whose apps they are");
     answer(&mut bench, Key::Y);
     finish(&mut bench);
     let all = noted(&bench);
