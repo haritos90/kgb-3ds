@@ -85,6 +85,7 @@ pub(super) struct Heard<'a> {
 
 impl Installer {
     /// Fetches a link whole while tries gain, then lands it.
+    #[optimize(size)]
     pub(super) fn fetch_link(
         &self,
         at: &Try<'_>,

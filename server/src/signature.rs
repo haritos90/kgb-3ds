@@ -48,6 +48,7 @@ pub struct Keys {
 
 impl Key {
     /// Whether `signature` is this key's, over exactly `file`.
+    #[optimize(size)]
     pub fn has_signed(&self, file: &[u8], signature: &[u8]) -> bool {
         let Ok(signature) = Signature::from_slice(signature) else { return false };
         PublicKey::new(self.0).verify(file, &signature).is_ok()

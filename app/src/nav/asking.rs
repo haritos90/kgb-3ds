@@ -127,6 +127,7 @@ impl Nav {
         flow
     }
 
+    #[optimize(size)]
     fn answer_prompt(&mut self, app: &mut App, keys: &Keys) -> Flow {
         if matches!(self.ask, Some(Ask::Install { .. })) {
             self.check_ask(app);

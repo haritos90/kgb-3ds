@@ -140,6 +140,7 @@ impl Nav {
     }
 
     /// Lists as `settings` left them; asks unless `may_ask` fails.
+    #[optimize(size)]
     fn new(app: &App, settings: &Settings, may_ask: bool, defaults: Formats) -> Nav {
         Nav {
             tab: Tab::Home,

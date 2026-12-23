@@ -208,6 +208,7 @@ impl Platform for Plat {
         clock::apply(changes, planned)
     }
 
+    #[optimize(size)]
     fn fixed(&self) -> Fixed {
         Plat::fixed(self)
     }
@@ -224,6 +225,7 @@ impl Platform for Plat {
         diag::unread_slow()
     }
 
+    #[optimize(size)]
     fn facts(&self, fixed: &Fixed, slow: &Slow, section: Section, shows_ids: bool, known: &Known) -> Facts {
         Plat::facts(self, fixed, slow, section, shows_ids, known)
     }

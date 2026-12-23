@@ -259,6 +259,7 @@ pub struct Source {
 
 impl Source {
     /// Fetches the details file `file`.
+    #[optimize(size)]
     fn details(&self, web: &mut dyn Download, file: &str) -> Result<Details, Fault> {
         if self.is_closed.load(Ordering::Acquire) {
             return Err(Failure::ConnectionClosed.into());

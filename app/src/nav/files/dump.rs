@@ -79,6 +79,7 @@ fn rows(dump: &Dump) -> Vec<DumpRow> {
 }
 
 /// Reads the dump at `item` and lays it out.
+#[optimize(size)]
 fn read(fs: &dyn Fs, state: &server::state::State, item: &Item) -> Result<Shown, Blocked> {
     match dump::read(fs, &item.path) {
         Ok(dump) => Ok(Shown(rows(&dump))),

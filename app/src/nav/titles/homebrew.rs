@@ -51,6 +51,7 @@ pub fn is_running(app: &App, file: &HomebrewFile) -> bool {
 }
 
 /// Reads the card as `job`; none when it was cancelled.
+#[optimize(size)]
 fn read(plat: &dyn Platform, sd: &dyn Fs, language: usize, known: &Cached, job: &Transfer) -> Option<Cached> {
     let files = homebrew::scan(sd, language, &known.files, job);
     // A table that read as empty is read again.

@@ -463,6 +463,7 @@ fn is_ready(pool: &Pool, connection: &mut Connection) -> bool {
         }
     }
 }
+#[optimize(size)]
 fn serve(pool: &Pool, item: Pending, worker: u32) {
     let mut held = Held { pool, id: item.id, stream: item.stream.clone(), linger: pool.timeouts.linger };
     let mut connection = Connection::new(item.stream, item.peer, pool.context.system.clone(), pool.timeouts.http);

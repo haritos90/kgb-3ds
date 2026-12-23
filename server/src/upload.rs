@@ -161,6 +161,7 @@ fn admit(runtime: &Runtime, request: &Request, path: &str) -> Result<Admitted> {
 }
 
 /// Takes a file in; listed, even refused, when `is_listed`.
+#[optimize(size)]
 pub(crate) fn put(
     runtime: &Runtime,
     request: &Request,
@@ -320,6 +321,7 @@ fn place(runtime: &Runtime, to: &Incoming, transfer: &Transfer) -> Result<()> {
     Ok(())
 }
 /// Bytes held for a resumable upload; ends a stalled one.
+#[optimize(size)]
 pub(crate) fn part(runtime: &Runtime, request: &Request, peer: IpAddr, path: &str) -> Result<Reply<'static>> {
     let token = token(request)?;
     let size = request.query("size").and_then(|text| text.parse::<u64>().ok());

@@ -148,6 +148,7 @@ pub(crate) fn when_done(runtime: &Runtime, request: &Request, _: &mut Connection
     Ok(Reply::new(Status::NO_CONTENT))
 }
 
+#[optimize(size)]
 pub(crate) fn info(
     runtime: &Runtime,
     request: &Request,

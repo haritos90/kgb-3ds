@@ -257,6 +257,7 @@ impl<'a> Scan<'a> {
     }
 
     /// `root` and its subfolders, bounded in depth and count.
+    #[optimize(size)]
     fn walk(&mut self, root: &str, look: Look, saves: Option<&Saves>, roots: &HashSet<&str>) {
         if !self.cut.is_empty() {
             return self.leave_out(look);

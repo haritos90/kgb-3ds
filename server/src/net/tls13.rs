@@ -35,6 +35,7 @@ pub enum Unopened {
 }
 
 /// Opens `connection` to `host`, checking its certificate as `trust` asks.
+#[optimize(size)]
 pub fn handshake<S: Read + Write>(
     connection: &mut TlsConnection<'_, S, Suite>,
     host: &str,

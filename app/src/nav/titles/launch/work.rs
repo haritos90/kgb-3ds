@@ -72,6 +72,7 @@ fn prepare_homebrew(
 }
 
 /// Asks to rename, launch, or says why not, off-thread.
+#[optimize(size)]
 fn ds_ask(sd: &dyn Fs, plat: &dyn Platform, state: &SharedState, path: &str, name: String, icon: Option<Icon>) -> Ask {
     let start = match handover(sd, plat, path) {
         Ok(_) => Ok(Start::DsGame { path: path.to_string() }),

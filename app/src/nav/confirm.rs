@@ -239,6 +239,7 @@ impl Ask {
     }
 
     /// The prompt as shown: Y takes A's place as confirm.
+    #[optimize(size)]
     pub fn prompt(&self, is_busy: bool) -> Option<Prompt> {
         // The Titles tab's prompts build themselves.
         let mut prompt = match self {

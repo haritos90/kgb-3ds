@@ -42,6 +42,7 @@ fn explained(title: Label, line: Label, confirm: Label, is_dangerous: bool) -> P
 }
 
 /// `ask` as shown; `is_busy` warns of work cut short.
+#[optimize(size)]
 pub(super) fn prompt(ask: &Ask, is_busy: bool) -> Option<Prompt> {
     // Leaving the app ends a running install.
     let leaving = || -> Vec<Line> {

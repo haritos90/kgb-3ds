@@ -106,6 +106,7 @@ fn changing(theirs: &Theirs) -> Wording {
 }
 
 /// The words of `ask`; each kind is one arm.
+#[optimize(size)]
 fn wording(ask: &Ask) -> Wording {
     match ask {
         Ask::Remove(of) => Wording {

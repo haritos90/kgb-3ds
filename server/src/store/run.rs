@@ -136,6 +136,7 @@ impl Journal<'_> {
 }
 
 impl Errand for Run {
+    #[optimize(size)]
     fn run(self: Box<Self>, turn: &mut Turn<'_>) -> Result<()> {
         let Run { order, follow, notes, ending: _ending } = *self;
         let journal = Journal { notes: &notes, order: &order, when: time::now(), has_failed: Cell::new(false) };
@@ -278,6 +279,7 @@ impl Work<'_, '_> {
     }
 
     /// Makes folders, then puts files at their paths.
+    #[optimize(size)]
     fn land(&mut self, at: usize, into: Option<&str>, files: &[(String, String)], folders: &[String]) -> Result<()> {
         // A folder already there is not changed.
         let mut made = Vec::new();

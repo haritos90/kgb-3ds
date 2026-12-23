@@ -132,6 +132,7 @@ impl Listed {
 }
 
 /// Reads every waiting title until none waits or `job` stops.
+#[optimize(size)]
 pub fn read_all(listing: &Listing, source: &dyn TitleSource, fs: Option<&dyn Fs>, job: Option<&Transfer>) -> Run {
     let means = Means { dates: fs.map(Dates::new), nand: Nand::default() };
     let mut run = Run::default();

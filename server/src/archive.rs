@@ -294,6 +294,7 @@ impl Target for Destination<'_> {
 }
 
 /// Unpacks what `out` wants of `file`; returns its bytes.
+#[optimize(size)]
 fn unpack(file: Box<dyn FileRead>, format: Format, out: &dyn Target, budget: u64) -> Result<u64, ExtractError> {
     match format {
         Format::Zip => zip::extract(file, out).map_err(ExtractError::Io),

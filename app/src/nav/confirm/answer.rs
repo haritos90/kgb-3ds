@@ -72,6 +72,7 @@ impl Nav {
         Flow::Stay
     }
 
+    #[optimize(size)]
     pub(in crate::nav) fn confirm(&mut self, app: &mut App, ask: Ask) -> Flow {
         match ask {
             // A with nothing ticked does nothing.

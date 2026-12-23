@@ -139,6 +139,7 @@ fn new_screens() -> Box<Screens> {
 
 /// The screens, as an update's `note` left them.
 #[inline(never)]
+#[optimize(size)]
 fn new_nav(app: &App, note: Option<&UpdateNote>) -> Box<Nav> {
     let mut nav = Box::new(Nav::starting(app));
     if let Some(note) = note {
@@ -153,6 +154,7 @@ fn new_nav(app: &App, note: Option<&UpdateNote>) -> Box<Nav> {
 
 impl Loop {
     /// Opens the console's services and shows the first frame.
+    #[optimize(size)]
     pub fn start() -> Box<Loop> {
         // Opened early for the theme; a failure waits for graphics.
         let early = Sd::open().ok();

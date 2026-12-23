@@ -334,6 +334,7 @@ fn refusal(job: Job, sources: &[String], target: &str) -> Option<Failure> {
 }
 
 /// Runs `job` as `active`; `on_clash` says what taken names get.
+#[optimize(size)]
 pub fn run_as(
     active: Active,
     fs: &dyn Fs,

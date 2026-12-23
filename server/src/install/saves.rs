@@ -175,6 +175,7 @@ fn prepare_sd(
     Ok((InstallMode::Replace, SaveGuard::sd_downgrade(name, state, game, backup, format)))
 }
 
+#[optimize(size)]
 fn prepare_dsiware(
     system: &dyn System,
     sd: &dyn Fs,

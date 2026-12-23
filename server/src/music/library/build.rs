@@ -44,6 +44,7 @@ fn group_artist(song: &LibrarySong) -> &str {
 }
 
 /// Groups `songs` into sorted Artists and Albums collections.
+#[optimize(size)]
 pub fn build(songs: Vec<LibrarySong>, is_capped: bool) -> LibraryIndex {
     let mut artist_map: HashMap<String, usize> = HashMap::new();
     let mut artists: Vec<(String, Vec<usize>)> = Vec::new();

@@ -360,6 +360,7 @@ impl Notes {
     }
 
     /// Notes what a run placed, beside every other run.
+    #[optimize(size)]
     pub fn add(&self, fs: &dyn Fs, state: &State, mut run: Installed) -> io::Result<()> {
         let _held = self.0.locked();
         let before = Self::load(fs, state)?;

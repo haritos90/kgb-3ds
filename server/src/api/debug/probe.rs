@@ -172,6 +172,7 @@ fn is_public(url: &str) -> bool {
 }
 
 /// Downloads a public file over the console's HTTPS client.
+#[optimize(size)]
 pub(crate) fn internet(
     runtime: &Runtime,
     request: &Request,

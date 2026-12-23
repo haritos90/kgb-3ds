@@ -190,6 +190,7 @@ pub(crate) fn opens_nand(runtime: &Runtime, request: &Request) -> bool {
 }
 
 /// Signs in by PIN or ticket; `asked` gets the realm.
+#[optimize(size)]
 pub(crate) fn sign_in<'a>(
     runtime: &Runtime,
     request: &'a Request,

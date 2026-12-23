@@ -88,6 +88,7 @@ struct Partitioned {
 }
 
 /// Scans `root` in two progressive phases with live snapshots.
+#[optimize(size)]
 pub fn scan(fs: &dyn Fs, root: &str, cache: &SongCache, control: &ScanControl<'_>) -> LibraryIndex {
     scan_bounded(fs, root, cache, control, ScanBounds::DEFAULT)
 }
