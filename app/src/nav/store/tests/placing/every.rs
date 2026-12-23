@@ -4,21 +4,21 @@ use super::*;
 
 const ONE: &str = "/3ds/one.3dsx";
 const TWO: &str = "/3ds/two.3dsx";
-const THREE: &str = "/3ds/three.3dsx";
+pub const THREE: &str = "/3ds/three.3dsx";
 const BODIES: [(&str, &[u8]); 3] = [("one", b"1"), ("two", b"2"), ("three", b"3")];
 
 /// An app that downloads `from` to `file`, then `more`.
-fn made(name: &'static str, from: &str, file: &'static str, more: &[String]) -> Made {
+pub fn made(name: &'static str, from: &str, file: &'static str, more: &[String]) -> Made {
     outdated(name, file, script("app.3dsx", &[&[download(from, file)], more].concat()))
 }
 
 /// Two apps that need no look, and `third`.
-fn trio(third: Made) -> [Made; 3] {
+pub fn trio(third: Made) -> [Made; 3] {
     [made("Amber One", "one", ONE, &[]), made("Birch Two", "two", TWO, &[]), third]
 }
 
 /// The Store with `apps`, those in `noted` installed by it.
-fn stood(test: &str, apps: &[Made], noted: &[&str]) -> Bench {
+pub fn stood(test: &str, apps: &[Made], noted: &[&str]) -> Bench {
     let mut bench = placed(test, apps, &BODIES);
     install(&mut bench, noted);
     bench
@@ -35,7 +35,7 @@ pub fn install(bench: &mut Bench, names: &[&str]) {
 }
 
 /// Puts files at `paths` as another tool would.
-fn put(bench: &mut Bench, paths: &[&str]) {
+pub fn put(bench: &mut Bench, paths: &[&str]) {
     for path in paths {
         bench.app.sd.write_all(path, b"old").unwrap();
     }
@@ -44,7 +44,7 @@ fn put(bench: &mut Bench, paths: &[&str]) {
 }
 
 /// Why Update all leaves `name` out beside two plain apps.
-fn reason(bench: &mut Bench, name: &str) -> String {
+pub fn reason(bench: &mut Bench, name: &str) -> String {
     option(bench, "Update all");
     let sheet = prompt(bench);
     assert_eq!((sheet.title.as_str(), sheet.name.as_str()), ("Update 2 apps?", "Amber One, Birch Two"));
@@ -52,7 +52,7 @@ fn reason(bench: &mut Bench, name: &str) -> String {
     value(&every_fact(bench), name).expect("a reason").to_string()
 }
 
-const BOTH: [&str; 2] = ["Amber One", "Birch Two"];
+pub const BOTH: [&str; 2] = ["Amber One", "Birch Two"];
 
 #[test]
 fn it_queues_the_plain_apps_and_leaves_a_choice_to_the_person() {
@@ -67,13 +67,6 @@ fn it_queues_the_plain_apps_and_leaves_a_choice_to_the_person() {
     let ended = bench.app.state.finished_installs();
     assert_eq!(ended.iter().filter(|row| row.failure.is_none()).count(), 4, "two installs, two updates");
     assert_eq!(on_card(&bench, THREE).as_deref(), Some(&b"old"[..]));
-}
-
-#[test]
-fn it_leaves_out_a_file_that_the_store_did_not_place() {
-    let mut bench = stood("store-every-hand", &trio(made("Cedar Three", "three", THREE, &[])), &BOTH);
-    put(&mut bench, &[THREE]);
-    assert_eq!(reason(&mut bench, "Cedar Three"), "Changes files it did not place");
 }
 
 #[test]
@@ -148,6 +141,7 @@ fn it_leaves_out_an_app_that_the_store_cannot_install() {
 #[test]
 fn with_no_plain_case_it_only_says_why() {
     let mut bench = stood("store-every-none", &trio(made("Cedar Three", "three", THREE, &[])), &[]);
+    bench.app.update_settings(|settings| settings.undo_space = no_undo());
     put(&mut bench, &[ONE, TWO]);
     option(&mut bench, "Update all");
     let sheet = prompt(&mut bench);

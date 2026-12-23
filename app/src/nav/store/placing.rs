@@ -17,7 +17,9 @@ use server::store::removal::Removal;
 use server::store::script::{Effect, Plan, Step};
 use server::store::sources::order::hosts;
 use server::titles::found::Proof;
+use server::titles::homebrew;
 use server::toast::Toast;
+use server::undo::{Allowance, Item, Kind};
 
 use super::orders::{Leaves, Left, Offer, Offered, Ready, Trace, Wanted};
 use super::sheet::{Found, Need};
@@ -63,17 +65,36 @@ impl<'a> Claims<'a> {
         Claims { fs, own: Owned::new(noted.clone(), &wanted.origin, &wanted.app), others }
     }
 
+    /// Whether the app's runs placed `path`, or `by_hand` names it.
+    fn is_own(&self, path: &str, by_hand: &[Item]) -> bool {
+        self.own.holds(path, &Placed::default()) || by_hand.iter().any(|file| paths::is_same(&file.path, path))
+    }
+
+    /// The program that shows `wanted` here, and its side files.
+    fn by_hand(&self, wanted: &Wanted) -> Vec<Item> {
+        let mut files = Vec::new();
+        for proof in &wanted.proofs {
+            let (Proof::Scanned(path) | Proof::Path(path)) = proof else { continue };
+            let Some(program) = self.fs.stat(path).ok().filter(|found| !found.is_folder) else { continue };
+            files.push(Item::stored(Kind::Replaced, path, false, program.size));
+            let beside = homebrew::side_files(self.fs, path);
+            files.extend(beside.iter().map(|side| Item::stored(Kind::Replaced, &side.path, false, side.size)));
+        }
+        files.retain(|file| !self.is_own(&file.path, &[]));
+        files
+    }
+
     /// Whether something else of the card's goes with `path`.
-    fn is_others(&self, path: &str) -> bool {
+    fn is_others(&self, path: &str, by_hand: &[Item]) -> bool {
         match self.fs.stat(path) {
-            Ok(found) if found.is_folder => self.holds_others(path),
-            Ok(_) => !self.own.holds(path, &Placed::default()),
+            Ok(found) if found.is_folder => self.holds_others(path, by_hand),
+            Ok(_) => !self.is_own(path, by_hand),
             Err(error) => error.kind() != io::ErrorKind::NotFound,
         }
     }
 
     /// Whether `folder` holds a file that is not the app's.
-    fn holds_others(&self, folder: &str) -> bool {
+    fn holds_others(&self, folder: &str, by_hand: &[Item]) -> bool {
         let mut below = vec![folder.to_string()];
         while let Some(folder) = below.pop() {
             let mut is_own = true;
@@ -82,7 +103,7 @@ impl<'a> Claims<'a> {
                 if entry.is_folder {
                     below.push(path);
                 } else {
-                    is_own = paths::is_junk(&path) || self.own.holds(&path, &Placed::default());
+                    is_own = paths::is_junk(&path) || self.is_own(&path, by_hand);
                 }
                 is_own
             });
@@ -94,14 +115,34 @@ impl<'a> Claims<'a> {
         false
     }
 
-    /// Whether `effect` takes a file that is not the app's.
-    fn loses(&self, effect: Effect<'_>) -> bool {
-        match effect {
-            Effect::Covers(path) | Effect::Deletes(path) | Effect::Removes(path) => self.is_others(path),
-            Effect::Moves { from, to } => self.is_others(from) || self.is_others(to),
+    /// Whether `plan` takes a file that is not the app's.
+    fn loses(&self, plan: &Plan, by_hand: &[Item]) -> bool {
+        let is_others = |path| self.is_others(path, by_hand);
+        plan.effects().iter().any(|effect| match *effect {
+            Effect::Covers(path) | Effect::Deletes(path) | Effect::Removes(path) => is_others(path),
+            Effect::Moves { from, to } => is_others(from) || is_others(to),
             // Only the run knows what an archive brings.
-            Effect::Fills(path) => self.fs.stat(path).is_ok_and(|found| !found.is_folder) && self.is_others(path),
+            Effect::Fills(path) => self.fs.stat(path).is_ok_and(|found| !found.is_folder) && is_others(path),
+        })
+    }
+
+    /// Whether `own` runs without a question, undo having `room`.
+    fn allows(&self, own: &mut Offered, wanted: &Wanted, room: &mut Allowance) -> bool {
+        let Ok(plan) = &own.script.plan else { return true };
+        let by_hand = self.by_hand(wanted);
+        if own.takes_others && self.loses(plan, &by_hand) {
+            return false;
         }
+        let is_taken = own.takes_others || by_hand.iter().any(|file| footprint(plan, &file.path));
+        if !is_taken {
+            return true;
+        }
+        let mut left = *room;
+        let is_kept = by_hand.iter().all(|file| left.takes(file));
+        if is_kept {
+            (*room, own.by_hand) = (left, by_hand);
+        }
+        is_kept
     }
 
     /// Another app that has a file where `effect` changes one.
@@ -132,18 +173,18 @@ impl Offered {
             _ => None,
         });
         let there = covered.filter(|path| claims.fs.stat(path).is_ok()).map(Into::into).collect();
-        let takes_others = effects.iter().any(|effect| claims.loses(*effect));
+        let takes_others = plan.as_ref().is_ok_and(|plan| claims.loses(plan, &[]));
         let shares_with = effects.iter().find_map(|effect| claims.sharing(*effect)).map(Into::into);
-        Offered { script: Script { plan, ..script.clone() }, hosts: found, there, takes_others, shares_with }
+        let script = Script { plan, ..script.clone() };
+        Offered { script, hosts: found, there, takes_others, by_hand: Vec::new(), shares_with }
     }
 }
 
 impl Offer {
     /// `details`' scripts for `wanted`, which `noted` may know.
-    pub fn new(fs: &dyn Fs, details: &Details, wanted: &Wanted, noted: &Noted) -> Offer {
-        let claims = Claims::new(fs, noted, wanted);
+    fn new(claims: &Claims<'_>, details: &Details, wanted: &Wanted, noted: &Noted) -> Offer {
         let scripts: Vec<Offered> =
-            details.scripts.iter().map(|script| Offered::new(&claims, script, &wanted.origin)).collect();
+            details.scripts.iter().map(|script| Offered::new(claims, script, &wanted.origin)).collect();
         let run = noted.installed.iter().find(|run| run.is_of(&wanted.origin, &wanted.app));
         let noted = run.and_then(|run| scripts.iter().position(|offered| offered.script.name == run.script));
         let fits = |offered: &Offered| {
@@ -183,7 +224,6 @@ impl Offer {
         }
         match &own.shares_with {
             Some(other) => Err(Left::Shares(other.clone())),
-            None if own.takes_others => Err(Left::TakesOthers),
             None => Ok(own),
         }
     }
@@ -246,12 +286,14 @@ impl Source {
     /// What `wanted` offers here.
     fn offer(&self, wanted: &Wanted) -> Result<Offer, Fault> {
         let details = self.details(self.plat.downloads(Trust::Public).as_mut(), &wanted.file)?;
-        Ok(Offer::new(self.fs.as_ref(), &details, wanted, &self.noted_or_none()))
+        let noted = self.noted_or_none();
+        Ok(Offer::new(&Claims::new(self.fs.as_ref(), &noted, wanted), &details, wanted, &noted))
     }
 
     /// What an update of each of `apps` runs.
     fn every(&self, apps: Vec<Wanted>) -> Vec<Ready> {
         let (noted, mut web) = (self.noted_or_none(), self.plat.downloads(Trust::Public));
+        let mut room = Allowance::now(self.fs.as_ref(), &self.state).unwrap_or_default();
         let mut ready = |wanted: &Wanted| {
             if wanted.is_running {
                 return Err(Left::Fault(Failure::RunningAppReplace.into()));
@@ -260,7 +302,9 @@ impl Source {
                 return Err(Left::NotOffered);
             }
             let details = self.details(web.as_mut(), &wanted.file).map_err(Left::Unread)?;
-            Offer::new(self.fs.as_ref(), &details, wanted, &noted).sure(wanted)
+            let claims = Claims::new(self.fs.as_ref(), &noted, wanted);
+            let mut own = Offer::new(&claims, &details, wanted, &noted).sure(wanted)?;
+            if claims.allows(&mut own, wanted, &mut room) { Ok(own) } else { Err(Left::TakesOthers) }
         };
         apps.into_iter()
             .take_while(|_| !self.is_closed.load(Ordering::Acquire))

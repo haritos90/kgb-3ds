@@ -12,6 +12,7 @@ use server::store::script::Plan;
 use server::store::{Order, Standing};
 use server::titles::found::Proof;
 use server::toast::Toast;
+use server::undo::Item;
 
 use super::placing::Source;
 use crate::app::App;
@@ -48,6 +49,8 @@ pub struct Offered {
     pub there: Vec<String>,
     /// Whether it takes a file that is not the app's.
     pub takes_others: bool,
+    /// Found files it takes, which undo has to keep.
+    pub by_hand: Vec<Item>,
     /// Another app whose place it uses, by the note.
     pub shares_with: Option<String>,
 }
@@ -114,7 +117,8 @@ impl Offered {
 
     /// Whether it changes nothing but the app's own files.
     pub fn is_plain(&self) -> bool {
-        !self.takes_others && self.plan().is_some_and(|plan| plan.guarded().is_empty())
+        let is_own = !self.takes_others && self.by_hand.is_empty();
+        is_own && self.plan().is_some_and(|plan| plan.guarded().is_empty())
     }
 
     /// What installs it as `wanted`.

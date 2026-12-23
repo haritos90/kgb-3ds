@@ -77,7 +77,10 @@ impl Every {
     }
 
     pub(super) fn confirmed(&mut self) -> Outcome {
-        let placings: Vec<Placing> = self.going().filter_map(|(wanted, offered)| offered.order(wanted)).collect();
+        let mut going: Vec<_> = self.going().collect();
+        // Undo was measured for these with nothing else kept before.
+        going.sort_by_key(|(_, offered)| offered.by_hand.is_empty());
+        let placings: Vec<Placing> = going.iter().filter_map(|(wanted, offered)| offered.order(wanted)).collect();
         if !placings.is_empty() {
             return Outcome::Install(placings);
         }

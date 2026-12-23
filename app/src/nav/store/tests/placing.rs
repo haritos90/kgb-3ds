@@ -1,5 +1,6 @@
 //! Installs, updates and removals from the Store, on made-up sites.
 
+mod by_hand;
 mod deeds;
 mod every;
 mod guarded;
