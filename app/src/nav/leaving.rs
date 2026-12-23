@@ -42,6 +42,7 @@ impl Nav {
 
     /// Whether a planned exit is due; asks for due power.
     pub fn is_leaving(&mut self, app: &App) -> bool {
+        app.state.show_unsaved_text(self.holds_text());
         if self.files.take_exit_due() && matches!(self.exit(app), Flow::Exit) {
             return true;
         }

@@ -120,8 +120,12 @@ pub(crate) fn power_off(runtime: &Runtime, _: &Request, _: &mut Connection, _: &
     power(runtime, Power::Off, Note::power_off_requested())
 }
 
-/// Accepts a power action unless something is running.
+/// Accepts a power action unless work or text would suffer.
 fn power(runtime: &Runtime, action: Power, note: Note) -> Result<Reply<'static>> {
+    // Only who typed it may drop it.
+    if runtime.state.holds_unsaved_text() {
+        return Err(Failure::UnsavedText.into());
+    }
     if !runtime.state.begin_closing() {
         return Err(Failure::AlreadyClosing.into());
     }
@@ -166,6 +170,26 @@ mod tests {
     fn the_list_says_how_many_titles_are_still_read() {
         let frame = head(12);
         assert_eq!((frame.open.as_str(), frame.close), ("{\"reading\":12,\"titles\":[", "]}"));
+    }
+
+    #[test]
+    fn unsaved_text_on_the_console_refuses_every_way_a_page_closes_it() {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/api-titles-unit/unsaved");
+        std::fs::create_dir_all(&root).unwrap();
+        let sd: Arc<dyn crate::platform::Fs> = Arc::new(HostFs::new(&root).unwrap());
+        let (system, state) = (Arc::new(HostSystem::default()), State::new(Settings::default()));
+        let installer = Installer::start(system.clone(), sd.clone(), state.clone()).unwrap();
+        let runtime = Runtime::new(system, Arc::new(Storages::new(sd)), state.clone(), installer, 8080);
+        let game = Power::Launch(0x0004_0000_0005_5D00, Media::Sd);
+        for action in [game, Power::Reboot, Power::Off] {
+            state.show_unsaved_text(true);
+            let refused = power(&runtime, action.clone(), Note::reboot_requested()).err().map(|fault| fault.failure);
+            assert_eq!(refused, Some(Failure::UnsavedText), "{action:?} loses the text");
+            assert!(!state.is_closing(), "the text can still be saved");
+            state.show_unsaved_text(false);
+            assert!(power(&runtime, action, Note::reboot_requested()).is_ok());
+            state.reopen();
+        }
     }
 
     #[test]

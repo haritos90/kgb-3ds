@@ -85,6 +85,16 @@ fn a_plan_a_page_makes_waits_for_the_text_too() {
 }
 
 #[test]
+fn a_page_learns_of_the_text_while_it_is_unsaved() {
+    let mut bench = editing("held-told");
+    assert!(!leaves(&mut bench) && !bench.app.state.holds_unsaved_text());
+    tap_letter(&mut bench, 'q');
+    assert!(!leaves(&mut bench) && bench.app.state.holds_unsaved_text());
+    bench.press(Key::Y);
+    assert!(!leaves(&mut bench) && !bench.app.state.holds_unsaved_text());
+}
+
+#[test]
 fn a_dropped_plan_takes_its_question_along() {
     let mut bench = due("held-dropped", Leave::PowerOff);
     assert!(!leaves(&mut bench) && asks_to_save(&bench));

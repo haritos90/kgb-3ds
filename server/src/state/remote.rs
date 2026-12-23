@@ -60,6 +60,8 @@ pub(super) struct Remote {
     asked_lit: AtomicU8,
     /// The lid as the app last read it.
     is_lid_closed: AtomicBool,
+    /// The console's editor holds text not saved yet.
+    holds_text: AtomicBool,
     /// The plan: zero for none, else its place plus one.
     plan: AtomicU8,
     /// Moves on each change of `plan`.
@@ -95,6 +97,16 @@ impl State {
     /// Whether the lid was closed when the app last looked.
     pub fn is_lid_closed(&self) -> bool {
         self.remote.is_lid_closed.load(Ordering::Relaxed)
+    }
+
+    /// Notes whether leaving would lose text typed here.
+    pub fn show_unsaved_text(&self, is_held: bool) {
+        self.remote.holds_text.store(is_held, Ordering::Relaxed);
+    }
+
+    /// Whether it would when the app last looked.
+    pub fn holds_unsaved_text(&self) -> bool {
+        self.remote.holds_text.load(Ordering::Relaxed)
     }
 
     /// What follows once every Activity ends.

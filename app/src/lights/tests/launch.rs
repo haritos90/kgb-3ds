@@ -153,6 +153,22 @@ fn a_waiting_launch_lets_writing_work_end_and_says_so_once() {
     assert_eq!(bench.lights.leaving(), Some(GAME));
 }
 
+#[test]
+fn a_waiting_launch_waits_for_text_typed_meanwhile() {
+    let mut bench = under_a_closed_lid();
+    asked_from_the_page(&mut bench, GAME);
+    bench.console.unsaved = "scale = 2";
+    bench.console.lid_open = true;
+    assert!(!bench.frame(NO_INPUT, None) && !bench.frame(NO_INPUT, None));
+    bench.later(LONG);
+    assert!(!bench.frame(NO_INPUT, None), "launched over unsaved text");
+    assert!(!bench.state.is_closing());
+    bench.console.unsaved = "";
+    assert!(!bench.frame(NO_INPUT, None));
+    bench.later(RESTART_SETTLE);
+    assert!(bench.frame(NO_INPUT, None));
+}
+
 /// What the lights hear after the lid keys.
 fn heard_through_the_lid(bench: &Bench, lid: &mut LidKeys, keys: Read, is_on: bool) -> Input {
     let mut pass = remote::Console { keys, finger: Finger::Up, stick: 0 };

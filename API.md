@@ -127,7 +127,7 @@ Which routes answer when:
 
 - A route that does its work in the request, such as hashing, a backup, a restore, uninstalling or a file upload, answers when the job ends. Another client sees the job in `transfers` meanwhile.
 - `POST /:api/install` answers 202 at once when it has queued the install; its jobs then show as `queued` and `install`, and their end in `recent`.
-- `POST /:api/launch`, `POST /:api/reboot` and `POST /:api/poweroff` answer 202 `{"ok":true}` when the console accepted the action, and the app closes afterwards. A launch asked while the console's lid is closed answers `{"ok":true,"waits":"lid"}`: the title starts when the lid opens. A reboot or a power-off does not wait for the lid.
+- `POST /:api/launch`, `POST /:api/reboot` and `POST /:api/poweroff` answer 202 `{"ok":true}` when the console accepted the action, and the app closes afterwards. A launch asked while the console's lid is closed answers `{"ok":true,"waits":"lid"}`: the title starts when the lid opens. A reboot or a power-off does not wait for the lid. While text typed on the console is unsaved, all three answer 409 `unsaved_text`: the person at the console saves or drops it.
 - A ranged upload answers 202 `{"received":N}` with `X-KGB-Upload` for every part but the last. Ask `GET /:api/part` or `GET /:api/install/{name}` how many bytes the console holds to resume after a break.
 
 ## Routes
@@ -294,10 +294,10 @@ Titles are the installed games and apps. `id` is the 16 hex digits of the title 
 |---|---|---|---|---|
 | `GET /:api/titles` | `names=1` and `refresh=1` | Lists the installed titles; `refresh=1` forgets the list and reads every title again. | 200, `{"reading","titles"}`; `reading` counts the titles whose files are still being read | Nothing of its own. |
 | `DELETE /:api/titles/{id}` | `media` | Uninstalls a title, as a job. | 204 | 400 `invalid_title_id`; 400 `invalid_media`; 403 `system_not_removed` for system titles; 409 `running_app_delete` for the running app; 404 `unknown_title`; 409 `sweep_running` while the console removes unused tickets. |
-| `POST /:api/launch` | `id`; `media` | Starts an installed title by ID; KGB closes. Does not start game files (such as DS or older systems' games). | 202, `{"ok":true}`; `{"ok":true,"waits":"lid"}` when the lid is closed, and the title starts once it opens | 400 `invalid_title_id`; 400 `invalid_media`; 400 `not_launchable` for anything but a game; 409 `already_running`; 404 `unknown_title`; 409 `already_closing`; 409 `transfers_running`; and, from the console, `launcher_missing`, `loader_missing`, `titles_unread`, `twilight_missing`, `twilight_files_missing`, `bootstrap_missing`, `game_path_unwritable`. |
+| `POST /:api/launch` | `id`; `media` | Starts an installed title by ID; KGB closes. Does not start game files (such as DS or older systems' games). | 202, `{"ok":true}`; `{"ok":true,"waits":"lid"}` when the lid is closed, and the title starts once it opens | 400 `invalid_title_id`; 400 `invalid_media`; 400 `not_launchable` for anything but a game; 409 `already_running`; 404 `unknown_title`; 409 `unsaved_text`; 409 `already_closing`; 409 `transfers_running`; and, from the console, `launcher_missing`, `loader_missing`, `titles_unread`, `twilight_missing`, `twilight_files_missing`, `bootstrap_missing`, `game_path_unwritable`. |
 | `POST /:api/backup` | `id` of a game | Backs the game's save up as a job; answers when it ends. | 204 | 400 `invalid_title_id`; 404 `unknown_title` for an id that is not an installed game. |
-| `POST /:api/reboot` | none | Restarts the console. | 202, `{"ok":true}` | 409 `already_closing`; 409 `transfers_running`. |
-| `POST /:api/poweroff` | none | Turns the console off. | 202, `{"ok":true}` | 409 `already_closing`; 409 `transfers_running`. |
+| `POST /:api/reboot` | none | Restarts the console. | 202, `{"ok":true}` | 409 `unsaved_text`; 409 `already_closing`; 409 `transfers_running`. |
+| `POST /:api/poweroff` | none | Turns the console off. | 202, `{"ok":true}` | 409 `unsaved_text`; 409 `already_closing`; 409 `transfers_running`. |
 
 `titles` answers:
 
@@ -772,6 +772,7 @@ Every failure has a `code` and a status. `error` is the English text of the defa
 | `already_running` | 409 | already running |
 | `already_closing` | 409 | already closing |
 | `transfers_running` | 409 | transfers are running |
+| `unsaved_text` | 409 | the console holds unsaved text |
 | `sweep_running` | 409 | unused tickets are being removed |
 | `no_activity` | 409 | no activity running |
 | `list_older` | 409 | table older than the last one |

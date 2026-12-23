@@ -1785,6 +1785,7 @@ error_already_in_place	SMALL	316	53	already in place
 error_already_running	SMALL	316	53	already running
 error_already_closing	SMALL	316	53	already closing
 error_transfers_running	SMALL	316	53	transfers are running
+error_unsaved_text	SMALL	316	53	the console holds unsaved text
 error_sweep_running	SMALL	316	53	unused tickets are being removed
 error_no_activity	SMALL	316	53	no activity running
 error_not_adjustable	SMALL	316	53	not adjustable here

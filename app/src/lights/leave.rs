@@ -59,11 +59,6 @@ fn wait_for_lid(state: &State, action: &Power) {
     state.log(if *action == Power::Restart { Note::restart_waits_for_lid() } else { Note::launch_waits_for_lid() });
 }
 
-/// Whether `action`, asked by an install, would lose unsaved text.
-fn waits_for_text(shell: &impl Shell, action: &Power) -> bool {
-    *action == Power::Restart && shell.holds_text()
-}
-
 impl Lights {
     /// The launch, reboot or power-off the app closes for.
     #[cfg(test)]
@@ -146,7 +141,7 @@ impl Lights {
         if !leaving.is_held {
             return true;
         }
-        let is_free = is_lid_open && !leaving.waits_for_work(state) && !waits_for_text(shell, action);
+        let is_free = is_lid_open && !leaving.waits_for_work(state) && !shell.holds_text();
         // Screens dark by choice come on by the usual path.
         if is_free && self.is_dark && !self.is_lid_dark {
             self.light(shell, state, true);
