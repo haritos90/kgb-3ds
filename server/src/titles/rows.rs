@@ -4,7 +4,7 @@ use std::cmp::Ordering;
 use std::sync::Arc;
 
 use super::homebrew::{self, HomebrewFile};
-use super::{Family, forwarder};
+use super::{Family, claimed, forwarder};
 use crate::catalog::Class;
 use crate::config::Sorted;
 use crate::config::{Filter, Order, SortKey};
@@ -274,7 +274,7 @@ pub fn rows(
     let is_homebrew = |family: &Family| family.class == Class::Homebrew;
     let app_releases: Vec<Option<usize>> = families
         .iter()
-        .map(|family| is_homebrew(family).then(|| standing::release_of_app(releases, family.id)).flatten())
+        .map(|family| is_homebrew(family).then(|| claimed::release_of(releases, family.id, &family.name)).flatten())
         .collect();
     let file_releases: Vec<Option<usize>> =
         files.iter().map(|file| homebrew::release_of_file(releases, file)).collect();

@@ -1,5 +1,6 @@
 //! Installed titles grouped by game: game, update and DLC.
 
+mod claimed;
 pub mod contents;
 pub mod description;
 pub mod dsiware;

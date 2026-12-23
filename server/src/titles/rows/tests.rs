@@ -150,6 +150,18 @@ fn homebrew_rows_carry_their_release_and_other_form() {
 }
 
 #[test]
+fn apps_that_share_an_id_are_told_apart_by_the_installed_name() {
+    let releases = [release("Lumen", "v1.0.0", &[0xFF3], &[]), release("Lumen Two", "v3.0.0", &[0xFF3], &[])];
+    let of = |name| {
+        let installed = families(vec![title(LUMEN, 1, name, 2 << 10)]);
+        let news = news(&rows(installed, Vec::new(), &[], &[], &releases, Order::default()), 1);
+        (news.release, news.standing)
+    };
+    assert_eq!(of("Lumen: Two"), (Some(1), Standing::Outdated));
+    assert_eq!([of("Lumen"), of("Another"), of("")], [(Some(0), Standing::Current); 3], "else the first row");
+}
+
+#[test]
 fn an_installed_dsiware_title_finds_its_release_by_full_id() {
     const TWILIGHT: u64 = 0x0004_8004_5352_4C41;
     let nand = Title { media: Some(Media::Nand), ..title(TWILIGHT, 12, "TWiLight Menu++", 7) };

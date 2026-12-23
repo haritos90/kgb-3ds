@@ -177,7 +177,7 @@ fn seen(
 }
 
 #[test]
-fn a_shared_id_finds_every_app_and_a_shared_file_name_proves_none() {
+fn a_shared_id_finds_the_app_of_its_row_and_a_shared_file_name_proves_none() {
     let releases = [
         release("Paddle", "v1.0.0", &[0xF_A001], &["%3DSX%/game.3dsx"]),
         release("Paddle Two", "v2.0.0", &[0xF_A001], &["%3DSX%/Two/GAME.3dsx"]),
@@ -186,9 +186,35 @@ fn a_shared_id_finds_every_app_and_a_shared_file_name_proves_none() {
     let file = || vec![homebrew("/3ds/game.3dsx", LATE)];
     let scanned = || vec![Proof::Scanned("/3ds/game.3dsx".into())];
     assert_eq!(seen(&fs, Vec::new(), file(), &releases), [(0, scanned(), true), (1, scanned(), true)]);
-    let titles = families(vec![title(PADDLE, "Paddle", 1 << 10)]);
     let by_title = || vec![Proof::Title(PADDLE)];
-    assert_eq!(seen(&fs, titles, file(), &releases), [(0, by_title(), false), (1, by_title(), false)]);
+    let named = |name| seen(&fs, families(vec![title(PADDLE, name, 1 << 10)]), file(), &releases);
+    assert_eq!(named("Paddle"), [(0, by_title(), false), (1, scanned(), true)]);
+    assert_eq!(named("Paddle: Two"), [(0, scanned(), true), (1, by_title(), false)]);
+    for undecided in ["Lumen", ""] {
+        assert_eq!(named(undecided), [(0, by_title(), false), (1, scanned(), true)], "{undecided}");
+    }
+}
+
+#[test]
+fn an_app_with_anothers_id_and_number_is_not_told_by_its_title() {
+    // Relay-HR packs Paddle under Paddle's ID and number.
+    let number = 2 << 10 | 13 << 4 | 7;
+    let releases = [
+        release("Paddle", "v2.13.7", &[0xF_A001, 0xF_A002], &[]),
+        Release { packed: Some(number), ..release("Relay-HR", "v0.3.9.0", &[0xF_A001], &[]) },
+    ];
+    let fs = card("packed-alike", &[]);
+    let stands = |name, version| {
+        let listed =
+            rows(families(vec![title(PADDLE, name, version)]), Vec::new(), &[], &[], &releases, Order::default());
+        let found = found(&placed(&fs, &releases), &listed, &releases, &Shared::of(&releases));
+        found.into_iter().map(|app| (app.release, app.standing, app.version.unwrap_or_default())).collect::<Vec<_>>()
+    };
+    for name in ["Paddle", "Pad Dle", "Paddle Selector", ""] {
+        assert_eq!(stands(name, number), [(0, Standing::Current, "2.13.7".into())], "{name}");
+        assert_eq!(stands(name, number - 1), [(0, Standing::Outdated, "2.13.6".into())], "{name}");
+    }
+    assert_eq!(stands("Relay-HR", number), [(1, Standing::Unknown, String::new())], "by its own name");
 }
 
 #[test]

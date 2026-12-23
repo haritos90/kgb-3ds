@@ -229,10 +229,12 @@ fn each(
 fn from_row(row: &Row, own: Option<usize>, release: &Release) -> Option<Shown> {
     let is_its = |news: &News| own.is_some() && news.release == own;
     match row {
-        // Two apps may share an ID, or a file's name.
-        Row::Title { family, .. } => {
-            let is_listed = row.section() == Section::Homebrew && standing::lists_title(release, family.id);
-            is_listed.then(|| Shown {
+        // Two apps may share a file's name, or an ID.
+        Row::Title { family, news } => {
+            let is_listed = || row.section() == Section::Homebrew && standing::lists_title(release, family.id);
+            // In its own table its row names the one app.
+            let is_shown = if own.is_some() { is_its(news) } else { is_listed() };
+            is_shown.then(|| Shown {
                 proof: Proof::Title(family.id),
                 rank: Rank::Title,
                 standing: rows::family_standing(Some(release), family),

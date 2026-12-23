@@ -386,6 +386,8 @@ Under Play later a row has two more fields: `added`, when it came on the list, a
 | `standing` | `update` when a newer version is out, `installed`, `new` for an app that joined the store in the last 30 days, or `absent`. |
 | `title`, `file` | The installed title's ID and the file on the card that show the app is here, or `null`. |
 
+When several apps of the table have the same title ID, the installed title counts for one of them: the app that its own name tells, else the first in the table.
+
 ### Backups
 
 A backup is a copy of a game's save, kept on the card.
