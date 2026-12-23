@@ -27,7 +27,8 @@ polyval = { version = "0.6", default-features = false, features = ["zeroize"] }
 rand_core = { version = "0.6", default-features = false }
 rar-codec = "=0.1.11"
 sevenz-rust2 = { version = "0.27", default-features = false }
-sha2 = { version = "0.10", default-features = false }
+# Compact: a tenth of the code, and SHA-256 no slower.
+sha2 = { version = "0.10", default-features = false, features = ["force-soft-compact"] }
 subtle = { version = "2", default-features = false }
 zeroize = { version = "1", default-features = false }
 
