@@ -113,7 +113,8 @@ class Sign(unittest.TestCase):
 def plain_env(**extra):
     """The environment without what changes a build, git or make."""
     cargo = ("RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "CARGO_TARGET_DIR", "CARGO_BUILD_TARGET_DIR", "CARGO_PROFILE_RELEASE_")
-    ambient = ("GIT_", "MAKE", "CI", "GNUMAKEFLAGS", "MFLAGS", *cargo)
+    compiler = ("RUSTUP_TOOLCHAIN", "RUSTC", "CARGO_BUILD_RUSTC")
+    ambient = ("GIT_", "MAKE", "CI", "GNUMAKEFLAGS", "MFLAGS", *cargo, *compiler)
     return {**{name: value for name, value in os.environ.items() if not name.startswith(ambient)}, **extra}
 
 
@@ -206,6 +207,11 @@ class ReleaseTree(unittest.TestCase):
         for name in names:
             self.assert_refused(name, **{name: "1"})
         self.assertEqual(self.run_tool(TREE, CARGO_PROFILE_DEV_LTO="1", CARGO_BUILD_JOBS="4").returncode, 0)
+
+    def test_another_compiler_from_the_shell_is_refused(self):
+        self.git("tag", "v1.2.3")
+        for name in ("RUSTUP_TOOLCHAIN", "RUSTC", "RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER", "CARGO_BUILD_RUSTC"):
+            self.assert_refused(name, **{name: "other"})
 
     def test_the_record_names_the_tag_the_tree_and_the_builder(self):
         self.assertEqual(self.record()["tag"], "none")
