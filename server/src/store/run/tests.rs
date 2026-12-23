@@ -263,9 +263,21 @@ fn a_script_that_finds_nothing_to_place_fails() {
     rig.serve("/a.zip", &zip(&[("one", b"1")]));
     let steps = [ARCHIVE, extract(&["file", "/a.zip", "input", "^two", "output", "/two"]), DELETE_ARCHIVE];
     assert_eq!(rig.failure(&steps), Failure::NothingExtracted);
-    // One of two extractions that finds nothing is no failure.
+    // Another pattern may fit the same archive.
     let steps = [steps[0], steps[1], extract(&["file", "/a.zip", "input", "^one", "output", "/one"]), DELETE_ARCHIVE];
     assert_eq!((rig.run(&steps), rig.card()), (Ok(()), vec!["one=1".into()]));
+}
+
+#[test]
+fn an_archive_without_its_part_leaves_the_run_unfinished() {
+    let rig = rig("extract-part-missing");
+    rig.serve("/a.3dsx", b"program");
+    rig.serve("/a.zip", &zip(&[("Data-v2/one", b"1")]));
+    let program = ("downloadFile", &["file", "https://example.com/a.3dsx", "output", "/a.3dsx"][..]);
+    let data = extract(&["file", "/a.zip", "input", "^data/", "output", "/data/"]);
+    assert_eq!(rig.failure(&[program, ARCHIVE, data, DELETE_ARCHIVE]), Failure::NothingExtracted);
+    let noted = rig.store.noted().unwrap();
+    assert_eq!((noted.installed.len(), noted.all().count(), rig.card()), (0, 1, vec!["a.3dsx=program".into()]));
 }
 
 #[test]

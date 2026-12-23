@@ -113,9 +113,6 @@ struct Work<'a, 't> {
     consent: Consent<'a>,
     looks: Looks,
     load: Load,
-    /// Archives read, and members they gave.
-    archives: usize,
-    members: usize,
     /// Where later steps put members of the archive just read.
     later: HashSet<String>,
     journal: Journal<'a>,
@@ -172,8 +169,6 @@ impl Errand for Run {
             consent: Consent::new(&order.plan),
             looks: Looks::of(bounds::LOOKS),
             load: Load::of(bounds::FILES, bounds::BYTES),
-            archives: 0,
-            members: 0,
             later: HashSet::new(),
             journal,
         };
@@ -208,11 +203,7 @@ impl Work<'_, '_> {
         }
         // A file whose delete was passed over is kept.
         let left = self.scratch.left();
-        self.land(self.order.plan.steps.len(), None, &left, &[])?;
-        if self.archives > 0 && self.members == 0 && self.placed.is_empty() {
-            return Err(Failure::NothingExtracted.into());
-        }
-        Ok(())
+        self.land(self.order.plan.steps.len(), None, &left, &[])
     }
 
     fn step(&mut self, at: usize, step: &Step) -> Result<Next> {
@@ -387,12 +378,14 @@ impl Work<'_, '_> {
             members.place(name)
         };
         let made = members::extract(&unpacking, &place)?;
+        self.scratch.add_folder(aside);
         let mut later = later.into_inner();
+        // A script may try several patterns on one archive.
+        if made.is_empty() && later.is_empty() {
+            return Err(Failure::NothingExtracted.into());
+        }
         later.retain(|path| !deleted.contains(&folded(path)));
         self.later = later;
-        self.scratch.add_folder(aside);
-        self.archives += 1;
-        self.members += made.len();
         let (files, folders): (Vec<_>, Vec<_>) = made.into_iter().partition(|member| member.aside.is_some());
         let files: Vec<(String, String)> =
             files.into_iter().filter_map(|member| Some((member.aside?, member.to))).collect();
