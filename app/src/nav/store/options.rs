@@ -130,7 +130,7 @@ impl State {
     fn later(&self) -> Option<Later> {
         let line = self.acted_game()?;
         Some(match &line.row {
-            row if row.is_listed() => Later::Remove,
+            _ if line.is_listed() => Later::Remove,
             row if row.is_installed() => Later::Installed,
             _ if self.games.is_later_full() => Later::Full,
             _ => Later::Add,
@@ -296,8 +296,8 @@ impl State {
                 return self.open_sheet(Kind::Every(Every::new(updates)));
             }
             Act::Later => {
-                if let Some(line) = self.acted_game() {
-                    self.games.mark(app, line.row.id(), !line.row.is_listed());
+                if let Some((id, is_listed)) = self.acted_game().map(|line| (line.row.id(), line.is_listed())) {
+                    self.games.mark(app, id, !is_listed);
                 }
             }
             Act::Search => return self.ask_search(),

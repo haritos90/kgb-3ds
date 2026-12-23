@@ -3,6 +3,7 @@
 mod games;
 mod homebrew;
 mod later;
+mod marks;
 mod options;
 mod placing;
 mod sections;
@@ -10,7 +11,7 @@ mod shared;
 mod unread;
 mod unscanned;
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use server::config::{AppUpdates, Settings};
 use server::homebrew::news::{Entry, Mark, News};

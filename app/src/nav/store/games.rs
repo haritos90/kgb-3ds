@@ -5,19 +5,17 @@ use std::time::Instant;
 
 use server::catalog::{Genre, Listed};
 use server::config::{Check, RegionFirst};
-use server::failure::{self, Failure};
 use server::games::play_later::ENTRIES_MAX;
 use server::games::{TitleIds, play_later};
 use server::state::Note;
 use server::store::games::{IS_ONE_PER_GAME, Rows, View};
 use server::store::{self, CheckState, Counts, Filter, Section, Sort};
-use server::toast::Toast;
 use ui::screens::STORE_LIST_ROWS;
 
+use super::marks::Marks;
 use super::reading::{Answer, Line, Source, Unread};
 use super::{Chosen, state_of};
 use crate::app::App;
-use crate::language;
 use crate::nav::RowCursor;
 use crate::nav::lane::Lane;
 use crate::period::RETRY_PAUSE;
@@ -59,7 +57,7 @@ pub struct Games {
     installed: Option<(u32, Arc<TitleIds>)>,
     table: u32,
     lane: Lane<(Key, Result<Answer, Unread>)>,
-    marking: Lane<failure::Result<()>>,
+    marks: Marks,
     shown: Option<Shown>,
     /// The game under the cursor, once read.
     selected: Option<u64>,
@@ -84,7 +82,7 @@ impl Default for Games {
             installed: None,
             table: 0,
             lane: Lane::default(),
-            marking: Lane::default(),
+            marks: Marks::default(),
             shown: None,
             selected: None,
             failed: None,
@@ -150,7 +148,7 @@ impl Games {
     pub fn follow(&mut self, app: &App, region_first: RegionFirst) {
         self.lead_with(region_first);
         self.follow_installed(app);
-        self.take_marked(app);
+        self.follow_marks(app);
         let view = self.view();
         if self.failed.take_if(|(failed, _)| *failed != view).is_some() {
             self.pause = None;
@@ -219,6 +217,7 @@ impl Games {
         }
         let is_same_view = self.shown.as_ref().is_some_and(|shown| shown.key.view == key.view);
         self.shown = Some(Shown { key, answer });
+        self.show_marks();
         if !is_same_view {
             self.chosen.cursor = RowCursor::default();
         } else if let Some(at) = self.selected.and_then(|id| self.place(id)) {
@@ -305,18 +304,30 @@ impl Games {
     }
 
     /// Puts game `id` on Play later, or takes it off.
-    pub fn mark(&self, app: &App, id: u64, is_wanted: bool) {
-        let Some((_, installed)) = self.installed.as_ref().filter(|_| self.marking.is_free()) else { return };
-        let source = Source::of(app, installed.clone());
-        if !self.marking.start(app, move || source.mark(id, is_wanted)) {
-            app.refusals.because(Toast::NotChanged, Failure::NoThread);
+    pub fn mark(&mut self, app: &App, id: u64, is_wanted: bool) {
+        self.marks.push(id, is_wanted);
+        self.follow_marks(app);
+    }
+
+    /// Writes the next change, and shows those still under way.
+    pub fn follow_marks(&mut self, app: &App) {
+        let Some((_, installed)) = &self.installed else { return };
+        self.marks.follow(app, installed);
+        self.show_marks();
+    }
+
+    fn show_marks(&mut self) {
+        let Some(Shown { key, answer }) = &mut self.shown else { return };
+        self.marks.forget_read(key.later);
+        for line in &mut answer.window {
+            line.wanted = self.marks.wanted(line.row.id());
         }
     }
 
-    /// Says why a finished change failed; a done one shows.
-    fn take_marked(&self, app: &App) {
-        if let Some(Err(fault)) = self.marking.take() {
-            app.refusals.toast(Toast::NotChanged, &[&language::cause(&fault)]);
+    /// Writes the changes that closing cut off.
+    pub fn keep_marks(&mut self, app: &App) {
+        if let Some((_, installed)) = &self.installed {
+            self.marks.keep(app, installed);
         }
     }
 

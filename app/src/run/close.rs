@@ -62,6 +62,7 @@ impl Loop {
         self.app.flush_settings();
         self.app.keep_done();
         self.nav.keep_music_cache(&self.app);
+        self.nav.keep_marks(&self.app);
         self.apt.set_home_allowed(true);
         self.apt.set_sleep_allowed(true);
         if let Some(fade) = fade {

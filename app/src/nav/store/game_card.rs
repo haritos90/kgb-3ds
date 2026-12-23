@@ -31,7 +31,7 @@ fn standing(line: &Line, has_table: bool) -> Standing {
     match (row.is_installed(), row.game()) {
         (true, _) => Standing::Installed,
         (false, None) if has_table => Standing::Missing,
-        (false, _) if row.is_listed() => Standing::Listed,
+        (false, _) if line.is_listed() => Standing::Listed,
         (false, _) => Standing::Absent,
     }
 }

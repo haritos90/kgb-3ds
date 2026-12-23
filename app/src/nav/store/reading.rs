@@ -29,6 +29,15 @@ pub struct Source {
 pub struct Line {
     pub row: Row,
     pub added: Option<u64>,
+    /// What Play later is still to hold of it.
+    pub wanted: Option<bool>,
+}
+
+impl Line {
+    /// It is on Play later, or about to be.
+    pub fn is_listed(&self) -> bool {
+        self.wanted.unwrap_or_else(|| self.row.is_listed())
+    }
 }
 
 /// A reading that failed, and the file it failed on.
@@ -100,7 +109,7 @@ impl Source {
         let is_untold = window.iter().any(|row| row.is_listed() && row.added().is_none());
         let entries = if is_untold { play_later::entries(self.fs.as_ref()).unwrap_or_default() } else { Vec::new() };
         let added = |id: u64| entries.iter().find(|entry| entry.id == id).map(|entry| entry.added);
-        let line = |row: Row| Line { added: row.added().or_else(|| added(row.id())), row };
+        let line = |row: Row| Line { added: row.added().or_else(|| added(row.id())), row, wanted: None };
         window.into_iter().map(line).collect()
     }
 

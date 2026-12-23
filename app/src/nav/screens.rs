@@ -30,6 +30,11 @@ impl Nav {
         self.music.keep_cache(app);
     }
 
+    /// Writes the Play later changes that closing cut off.
+    pub fn keep_marks(&mut self, app: &App) {
+        self.store.keep_marks(app);
+    }
+
     /// Applies finished jobs once to DirStatsCache, Music and Files.
     pub(super) fn follow_browse_changes(&mut self, app: &App) {
         let changes = self.browse_done.take(app);

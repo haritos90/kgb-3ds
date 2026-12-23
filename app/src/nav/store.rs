@@ -7,6 +7,7 @@ mod details;
 mod game_card;
 mod games;
 mod homebrew;
+mod marks;
 mod options;
 mod orders;
 mod pages;
@@ -156,9 +157,15 @@ impl State {
         self.games.reload();
     }
 
+    /// Writes the Play later changes that closing cut off.
+    pub fn keep_marks(&mut self, app: &App) {
+        self.games.keep_marks(app);
+    }
+
     /// Once a second: tells the pages, reads what went stale.
     pub fn tick(&mut self, app: &App, titles: &titles::State) {
         self.work.follow(app);
+        self.games.follow_marks(app);
         let region = app.plat.region().and_then(|at| CODES.get(usize::from(at)).copied());
         app.state.shelf().publish(Share {
             apps: titles.apps().map(|apps| self.work.correct(apps)),
