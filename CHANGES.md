@@ -2,6 +2,12 @@
 
 Newest first. Each release adds a section with one short line per change a player can see.
 
+## 0.39.3
+
+- Titles, Store: an app is told by the name it shows on the console too, so it is no longer taken for another with the same title ID
+- Store: an install asks before it replaces a title that has another name
+- Store: Details shows an app's consoles, AI content, wiki address and what the store says before an install
+
 ## 0.39.2
 
 - Store: apps show their icons, and the list shows the newest version and its day

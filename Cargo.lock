@@ -78,7 +78,7 @@ checksum = "940b3a0ca603d1eade50a4846a2afffd5ef57a9feac2c0e2ec2e14f9ead76000"
 
 [[package]]
 name = "app"
-version = "0.39.2"
+version = "0.39.3"
 dependencies = [
  "ctru-rs",
  "ctru-sys",
@@ -647,7 +647,7 @@ dependencies = [
 
 [[package]]
 name = "lang"
-version = "0.39.2"
+version = "0.39.3"
 
 [[package]]
 name = "lewton"
@@ -1033,7 +1033,7 @@ dependencies = [
 
 [[package]]
 name = "server"
-version = "0.39.2"
+version = "0.39.3"
 dependencies = [
  "aes",
  "aes-gcm",
@@ -1242,7 +1242,7 @@ checksum = "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20"
 
 [[package]]
 name = "ui"
-version = "0.39.2"
+version = "0.39.3"
 dependencies = [
  "fontdue",
  "gif",
