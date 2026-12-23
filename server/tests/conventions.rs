@@ -210,6 +210,22 @@ fn services_shared_with_threads_stay_in_their_homes() {
 }
 
 #[test]
+fn a_thread_that_waits_for_a_lock_lets_lower_ones_run() {
+    const SLEEP: &str = "svcSleepThread(";
+    let is_rust = |path: &String| Path::new(path).extension().is_some_and(|extension| extension == "rs");
+    // This test names what it bans.
+    let rust = |path: &String| is_rust(path) && !path.ends_with("tests/conventions.rs");
+    let read = |path: String| (fs::read_to_string(root().join(&path)).unwrap(), path);
+    let sleepers: Vec<(String, String)> =
+        tracked().into_iter().filter(rust).map(read).filter(|(text, _)| text.contains(SLEEP)).collect();
+    assert!(sleepers.iter().any(|(_, path)| path.starts_with(THIRD_PARTY)), "std's yield is not read");
+    // A zero sleep passes the core only to equal threads.
+    let is_spinning = |(text, _): &&(String, String)| calls(text, SLEEP).any(|time| time.trim() == "0");
+    let spinning: Vec<&String> = sleepers.iter().filter(is_spinning).map(|(_, path)| path).collect();
+    assert!(spinning.is_empty(), "a lower thread that holds the lock never runs: {spinning:?}");
+}
+
+#[test]
 fn the_main_loop_lets_go_of_the_console_before_its_services() {
     let text = fs::read_to_string(root().join("app/src/run.rs")).unwrap();
     let (_, rest) = text.split_once("pub struct Loop {").unwrap();
