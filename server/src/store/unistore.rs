@@ -84,9 +84,13 @@ impl Catalogue {
         if self.marks.iter().all(Mark::is_for_3ds) {
             return self;
         }
-        let Releases { releases, skipped } = Arc::unwrap_or_clone(self.releases);
-        let kept = releases.into_iter().zip(self.marks).filter(|(_, mark)| mark.is_for_3ds());
-        let (releases, marks) = kept.unzip();
+        let Releases { mut releases, skipped } = Arc::unwrap_or_clone(self.releases);
+        let mut marks = self.marks;
+        let mut kept = marks.iter().map(Mark::is_for_3ds);
+        releases.retain(|_| kept.next().unwrap_or_default());
+        marks.retain(Mark::is_for_3ds);
+        releases.shrink_to_fit();
+        marks.shrink_to_fit();
         Catalogue { releases: Arc::new(Releases { releases, skipped }), marks, ..self }
     }
 }

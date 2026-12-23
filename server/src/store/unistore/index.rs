@@ -4,7 +4,7 @@ use std::io;
 use std::sync::Arc;
 
 use super::pass::Apps;
-use super::{Catalogue, LeftOut, Mark};
+use super::{Catalogue, LeftOut, MOST_APPS, Mark};
 use crate::card::{self, metadata};
 use crate::homebrew::{Release, Releases};
 use crate::platform::Fs;
@@ -85,8 +85,14 @@ fn row(line: &str) -> Option<(Release, Mark)> {
 
 /// The rows' catalogue; none when a line is damaged.
 fn catalogue(rows: &str, stamp: Stamp, left_out: LeftOut) -> Option<Catalogue> {
-    let (releases, marks): (Vec<Release>, Vec<Mark>) =
-        rows.lines().map(row).collect::<Option<Vec<_>>>()?.into_iter().unzip();
+    // A store can be large: its vectors are made once.
+    let count = rows.lines().count().min(MOST_APPS);
+    let (mut releases, mut marks) = (Vec::with_capacity(count), Vec::with_capacity(count));
+    for line in rows.lines() {
+        let (release, mark) = row(line)?;
+        releases.push(release);
+        marks.push(mark);
+    }
     let skipped = left_out.unnamed.checked_add(left_out.doubled)?;
     Some(Catalogue { stamp, releases: Arc::new(Releases { releases, skipped }), marks, left_out })
 }
