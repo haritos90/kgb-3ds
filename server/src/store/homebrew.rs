@@ -66,12 +66,17 @@ pub struct Apps {
     found: Vec<Installed>,
     /// One per release, in the table's order.
     entries: Vec<Entry>,
+    /// Whether no title was listed to tell them by.
+    is_unmarked: bool,
 }
 
 impl PartialEq for Apps {
     /// Alike only over one reading of the table.
     fn eq(&self, other: &Apps) -> bool {
-        Arc::ptr_eq(&self.releases, &other.releases) && self.entries == other.entries && self.found == other.found
+        Arc::ptr_eq(&self.releases, &other.releases)
+            && self.is_unmarked == other.is_unmarked
+            && self.entries == other.entries
+            && self.found == other.found
     }
 }
 
@@ -134,7 +139,7 @@ impl Apps {
                 *entry = Entry { standing: standing(Some(installed), None), found: Some(at) };
             }
         }
-        Apps { releases: releases.clone(), found, entries }
+        Apps { releases: releases.clone(), found, entries, is_unmarked: false }
     }
 
     /// The kept `table`, as `rows` and `noted` show its apps.
@@ -153,12 +158,13 @@ impl Apps {
     /// The apps of `releases` while no title is listed.
     pub fn unmarked(releases: &Arc<Releases>) -> Apps {
         let entry = Entry { standing: Standing::Unknown, found: None };
-        Apps { releases: releases.clone(), found: Vec::new(), entries: vec![entry; releases.releases.len()] }
+        let entries = vec![entry; releases.releases.len()];
+        Apps { releases: releases.clone(), found: Vec::new(), entries, is_unmarked: true }
     }
 
-    /// Whether no app tells if it is here.
+    /// Whether no app can tell if it is here.
     pub fn is_unmarked(&self) -> bool {
-        self.entries.first().is_some_and(|entry| entry.standing == Standing::Unknown)
+        self.is_unmarked
     }
 
     /// The table they were made from.

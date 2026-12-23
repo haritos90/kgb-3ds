@@ -190,9 +190,9 @@ impl Homebrew {
         self.built.as_ref().map(|_| self.narrowed.counts)
     }
 
-    /// Whether no title was listed when the apps were read.
+    /// Whether there are apps, read while no title was listed.
     pub fn is_unmarked(&self) -> bool {
-        self.built.as_ref().is_some_and(|(apps, _)| apps.is_unmarked())
+        self.built.as_ref().is_some_and(|(apps, _)| apps.is_unmarked() && !apps.is_empty())
     }
 
     /// Whether a table is kept; none before the first reading.

@@ -172,14 +172,19 @@ fn stores_of_one_title_are_told_apart_by_address() {
 
 #[test]
 fn a_console_that_listed_no_title_says_so_only_where_it_matters() {
-    let mut bench = Bench::new("added-unlisted", Some(&unchecked()));
-    bench.app.sd.write_all(RELEASES_FILE, format!("{HEADER}\n{}", lines_of(&ROWS)).as_bytes()).unwrap();
-    bench = opened(bench);
-    serve(&bench, LINK, shelf(SHELF, 1, &[sold("Moth Radio")]));
-    add(&mut bench, LINK);
-    assert_eq!((stands(&mut bench)[0].1, added(&mut bench).list.check), (Standing::Unknown, StoreCheck::Current));
-    bench.tap(Touch::Filter(1));
-    assert_eq!(added(&mut bench).list.check, StoreCheck::Unlisted);
+    // Homebrew's own table may never have come.
+    for (test, has_table) in [("added-unlisted", true), ("added-unlisted-bare", false)] {
+        let mut bench = Bench::new(test, Some(&unchecked()));
+        if has_table {
+            bench.app.sd.write_all(RELEASES_FILE, format!("{HEADER}\n{}", lines_of(&ROWS)).as_bytes()).unwrap();
+        }
+        bench = opened(bench);
+        serve(&bench, LINK, shelf(SHELF, 1, &[sold("Moth Radio")]));
+        add(&mut bench, LINK);
+        assert_eq!((stands(&mut bench)[0].1, added(&mut bench).list.check), (Standing::Unknown, StoreCheck::Current));
+        bench.tap(Touch::Filter(1));
+        assert_eq!(added(&mut bench).list.check, StoreCheck::Unlisted);
+    }
 }
 
 fn lines_of(rows: &[&str]) -> String {
