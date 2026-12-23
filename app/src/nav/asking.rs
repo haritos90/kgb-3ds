@@ -156,6 +156,7 @@ impl Nav {
             match self.ask.take() {
                 Some(Ask::BlockedThen { then, .. }) => self.open(*then),
                 Some(Ask::Release(release)) => release.put_off(app),
+                Some(Ask::SaveChanges(unsaved)) if unsaved.is_raised() => self.keep_editing(),
                 _ => {}
             }
             return Flow::Stay;

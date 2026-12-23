@@ -40,6 +40,11 @@ impl Nav {
         }
     }
 
+    /// The text is kept unsaved: no install waits for it.
+    pub(super) fn keep_editing(&mut self) {
+        self.waiting.is_install_due = false;
+    }
+
     /// Whether a planned exit is due; asks for due power.
     pub fn is_leaving(&mut self, app: &App) -> bool {
         app.state.show_unsaved_text(self.holds_text());

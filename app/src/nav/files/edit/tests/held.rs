@@ -215,6 +215,21 @@ fn install_update_confirmed_over_unsaved_text_asks_to_save_first() {
 }
 
 #[test]
+fn keeping_the_text_calls_off_the_confirmed_install() {
+    let mut bench = typing_beside_a_release("held-called-off", AppUpdates::Download);
+    let release = Release::of(&bench.app, true).unwrap();
+    bench.nav.open(Ask::Release(release));
+    answer(&mut bench, Key::Y);
+    assert!(!leaves(&mut bench) && asks_to_save(&bench));
+    answer(&mut bench, Key::B);
+    bench.press(Key::Y);
+    assert!(!leaves(&mut bench));
+    assert_eq!(on_card(&bench, PATH), format!("q{TEXT}"));
+    assert!(!has_begun_installing(&bench), "a later save installed the update");
+    assert!(bench.app.homebrew.has_ready() && bench.nav.ask.is_none(), "System still offers it");
+}
+
+#[test]
 fn an_installed_update_gives_the_editor_back_until_the_text_is_settled() {
     let mut bench = editing("held-update");
     tap_letter(&mut bench, 'q');
