@@ -10,10 +10,9 @@ use std::time::{Duration, Instant};
 
 use server::failure::{Failure, Fault};
 use server::state::LogSince;
-use ui::model::{Bottom, BottomScreen, Corner, Key, QrCode, Tab, Tone, Top, Touch};
+use ui::model::{Bottom, Corner, Key, Tab, Tone, Top, Touch};
 use ui::qr::{Point, Polarity};
-use ui::screens::{BOTTOM, draw_bottom};
-use ui::{Canvas, Label, Language};
+use ui::{Label, Language};
 
 use super::reading::{Exchange, Found, Seen, corner};
 use super::{Caller, Ending, Scan, ScannedText, Stage};
@@ -22,8 +21,8 @@ use crate::nav::Flow;
 use crate::nav::confirm::Ask;
 use crate::nav::files::prompts::Blocked;
 use crate::period::{CONFIRM_GUARD, SCAN_FOUND_SHOWN, SCAN_PICTURE_WAIT};
-use crate::platform::{Ended, PIXELS, UpdateStage, WIDTH};
-use crate::tests::{Bench, Lens, answered};
+use crate::platform::{Ended, PIXELS, UpdateStage};
+use crate::tests::{Bench, Lens, answered, code_picture};
 
 const MOMENT: Duration = Duration::from_millis(1);
 const THIS_FILE: &str = "nav/scan/tests.rs";
@@ -185,19 +184,6 @@ fn only_the_newest_unread_picture_is_offered() {
     assert_eq!(scan.exchange.next().map(|picture| picture.seq), Some(3));
     scan.exchange.leave();
     assert!(scan.exchange.next().is_none());
-}
-
-/// A text's code as the app draws it, camera-sized.
-fn code_picture(text: &str) -> Arc<[u16]> {
-    let mut canvas = Canvas::new(BOTTOM.0, BOTTOM.1);
-    let body = Bottom::Qr(QrCode { link: text.into() });
-    draw_bottom(&mut canvas, &BottomScreen { tab: Tab::Home, body, prompt: None, flow: None, held: None });
-    let margin = (WIDTH as i32 - BOTTOM.0) / 2;
-    let pixel = |at: usize| {
-        let (x, y) = ((at % WIDTH) as i32 - margin, (at / WIDTH) as i32);
-        canvas.pixel(x.clamp(0, BOTTOM.0 - 1), y)
-    };
-    (0..PIXELS).map(pixel).collect()
 }
 
 /// Remote install's chooser on Home, past its guard.

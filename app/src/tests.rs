@@ -45,7 +45,7 @@ pub use self::bench::{Bench, answered, card, root, write_note};
 use self::downloads::Site;
 pub use self::downloads::{Served, Watch};
 pub use self::guard::{GuardedFs, MainThreadGuard};
-pub use self::lens::Lens;
+pub use self::lens::{Lens, code_picture};
 pub use self::loader::Loader;
 pub use self::read_only::ReadOnly;
 pub use self::slow_fs::{Gate, SlowFs};

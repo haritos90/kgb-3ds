@@ -7,8 +7,11 @@ use std::thread::ThreadId;
 
 use server::failure::Failure;
 use server::lock::LockExt;
+use ui::Canvas;
+use ui::model::{Bottom, BottomScreen, QrCode, Tab};
+use ui::screens::{BOTTOM, draw_bottom};
 
-use crate::platform::{Camera, Ended, Picture};
+use crate::platform::{Camera, Ended, PIXELS, Picture, WIDTH};
 
 /// What the camera shows, and who holds it open.
 #[derive(Default)]
@@ -29,6 +32,19 @@ struct Shot {
     open_threads: Vec<ThreadId>,
     /// Opening fails so, while set.
     refusal: Option<Failure>,
+}
+
+/// A text's code as the app draws it, camera-sized.
+pub fn code_picture(text: &str) -> Arc<[u16]> {
+    let mut canvas = Canvas::new(BOTTOM.0, BOTTOM.1);
+    let body = Bottom::Qr(QrCode { link: text.into() });
+    draw_bottom(&mut canvas, &BottomScreen { tab: Tab::Home, body, prompt: None, flow: None, held: None });
+    let margin = (WIDTH as i32 - BOTTOM.0) / 2;
+    let pixel = |at: usize| {
+        let (x, y) = ((at % WIDTH) as i32 - margin, (at / WIDTH) as i32);
+        canvas.pixel(x.clamp(0, BOTTOM.0 - 1), y)
+    };
+    (0..PIXELS).map(pixel).collect()
 }
 
 impl Lens {
