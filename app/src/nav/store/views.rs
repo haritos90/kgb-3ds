@@ -1,0 +1,113 @@
+//! How each section was left, kept across starts.
+
+use server::catalog::{Genre, Listed};
+use server::store::games::KINDS;
+use server::store::sources::identity::StoreId;
+use server::store::{Filter, Section, Sort, SortKey};
+use server::views::{self, Line, direction, line_of};
+use ui::model::StoreSection;
+
+use super::State;
+use super::games::Games;
+use super::homebrew::Homebrew;
+
+/// The tab's own line; the others are a section's.
+const TAB: &str = "store";
+const HOMEBREW: &str = "homebrew";
+const GAMES: &str = "games";
+/// The order that Play later keeps of its own.
+const LATER: &str = "later";
+
+const SECTION: &str = "section";
+const FILTER: &str = "filter";
+const SORT: &str = "sort";
+const ORDER: &str = "order";
+const CATEGORY: &str = "category";
+const KIND: &str = "kind";
+const GENRE: &str = "genre";
+const COPIES: &str = "copies";
+const ALL_COPIES: &str = "all";
+const ONE_COPY: &str = "one";
+
+fn filter(line: Line, section: Section) -> Filter {
+    line.word(FILTER).and_then(|key| Filter::of_key(section, key)).unwrap_or_default()
+}
+
+fn sort(line: Line, section: Section, filter: Filter) -> Sort {
+    let key = line.word(SORT).and_then(|key| SortKey::of_key(section, filter, key));
+    key.map_or(Sort::first(section, filter), |key| Sort { key, is_descending: line.is_descending(ORDER) })
+}
+
+fn sort_words(sort: Sort) -> [(&'static str, &'static str); 2] {
+    [(SORT, sort.key.key()), (ORDER, direction(sort.is_descending))]
+}
+
+impl Homebrew {
+    fn viewed(line: Line) -> Homebrew {
+        let mut apps = Homebrew::sorted(sort(line, Section::Homebrew, Filter::All));
+        apps.chosen.filter = filter(line, Section::Homebrew);
+        apps.category = line.word(CATEGORY).map(String::from);
+        apps
+    }
+
+    fn tell_view(&self, views: &mut String, list: &str) {
+        let [key, order] = sort_words(self.sort);
+        let category = self.category.as_deref().unwrap_or_default();
+        views::push(views, list, &[(FILTER, self.chosen.filter.key()), key, order, (CATEGORY, category)]);
+    }
+}
+
+impl Games {
+    fn view_as(&mut self, line: Line, later: Line) {
+        self.chosen.filter = filter(line, Section::Games);
+        self.sort = sort(line, Section::Games, Filter::All);
+        self.later_sort = sort(later, Section::Games, Filter::PlayLater);
+        self.kind = line.word(KIND).and_then(Listed::of_key).filter(|kind| KINDS.contains(kind));
+        self.genre = line.word(GENRE).and_then(Genre::of_key);
+        self.is_one_per_game = line.word(COPIES).map_or(self.is_one_per_game, |copies| copies != ALL_COPIES);
+    }
+
+    fn tell_view(&self, views: &mut String) {
+        let [key, order] = sort_words(self.sort);
+        let words = [
+            (FILTER, self.chosen.filter.key()),
+            key,
+            order,
+            (KIND, self.kind.map_or("", Listed::key)),
+            (GENRE, self.genre.map_or("", Genre::key)),
+            (COPIES, if self.is_one_per_game { ONE_COPY } else { ALL_COPIES }),
+        ];
+        views::push(views, GAMES, &words);
+        views::push(views, LATER, &sort_words(self.later_sort));
+    }
+}
+
+impl State {
+    /// The tab as `views` left it.
+    pub fn viewed(views: &str) -> Box<State> {
+        let mut state = State::new();
+        state.homebrew = Homebrew::viewed(line_of(views, HOMEBREW));
+        state.games.view_as(line_of(views, GAMES), line_of(views, LATER));
+        let added = |line: Line| Some((StoreId::parse(line.list())?, Homebrew::viewed(line)));
+        state.added.left = views::lines(views).filter_map(added).collect();
+        let open = line_of(views, TAB).word(SECTION).unwrap_or_default();
+        state.added.awaited = StoreId::parse(open);
+        if open == GAMES {
+            state.section = StoreSection::Games;
+        }
+        state
+    }
+
+    /// Adds a line for the tab and each section.
+    pub fn tell_views(&self, views: &mut String) {
+        let store = self.added.id().or(self.added.awaited).map(|id| id.to_string());
+        let own = if self.section == StoreSection::Games { GAMES } else { HOMEBREW };
+        views::push(views, TAB, &[(SECTION, store.as_deref().unwrap_or(own))]);
+        self.homebrew.tell_view(views, HOMEBREW);
+        self.games.tell_view(views);
+        let open = self.added.id().zip(self.added.list());
+        for (id, apps) in open.into_iter().chain(self.added.left.iter().map(|(id, apps)| (*id, apps))) {
+            apps.tell_view(views, &id.to_string());
+        }
+    }
+}

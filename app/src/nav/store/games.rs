@@ -52,9 +52,9 @@ pub struct Games {
     pub genre: Option<Genre>,
     pub is_one_per_game: bool,
     region_first: RegionFirst,
-    sort: Sort,
+    pub(super) sort: Sort,
     /// Play later keeps an order of its own.
-    later_sort: Sort,
+    pub(super) later_sort: Sort,
     /// The installed titles, and the turn they were listed at.
     installed: Option<(u32, Arc<TitleIds>)>,
     table: u32,

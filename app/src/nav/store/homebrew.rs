@@ -101,6 +101,9 @@ impl Homebrew {
     /// Narrows `apps` again once they or the view changed.
     pub fn follow(&mut self, apps: Option<Arc<Apps>>) {
         let Some(apps) = apps else { return };
+        if self.built.as_ref().is_none_or(|(known, _)| !Arc::ptr_eq(known, &apps)) {
+            self.category.take_if(|category| !apps.has_category(category));
+        }
         let view = self.view();
         let was = self.built.take_if(|(known, shown)| !Arc::ptr_eq(known, &apps) || *shown != view);
         if self.built.is_some() {
@@ -155,10 +158,12 @@ impl Homebrew {
         self.selected = self.name(self.chosen.cursor.cursor()).cloned();
     }
 
-    /// Lists every app again, the cursor on `name`.
+    /// Puts the cursor on `name`, among all when it hides.
     pub fn show(&mut self, name: String) {
+        if self.place(&name).is_none() {
+            (self.chosen.filter, self.category) = (Filter::All, None);
+        }
         self.chosen.search.clear();
-        (self.chosen.filter, self.category) = (Filter::All, None);
         (self.built, self.selected) = (None, Some(name));
     }
 

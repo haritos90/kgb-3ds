@@ -53,7 +53,7 @@ const LAYERS: [(&str, &[&str]); 7] = [
             "x509",
         ],
     ),
-    ("state", &["config", "message", "state", "storage"]),
+    ("state", &["config", "message", "state", "storage", "views"]),
     (
         "domain",
         &[

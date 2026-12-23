@@ -58,11 +58,13 @@ pub const MUSIC_RESUME_FILE: &str = app_path!("/music-resume-v1");
 pub const STORE_FILE: &str = app_path!("/store-v1");
 /// The stores added by link.
 pub const STORES_FILE: &str = app_path!("/stores-v1");
+/// How the lists outside the settings were last viewed.
+pub const VIEWS_FILE: &str = app_path!("/views-v1");
 /// The links of the last accepted request, one per line.
 pub const LAST_LINKS_FILE: &str = app_path!("/last-links");
 
 /// What the app trusts as it starts.
-pub const KEPT_FILES: [&str; 30] = [
+pub const KEPT_FILES: [&str; 31] = [
     SETTINGS_FILE,
     RESUME_FILE,
     NET_FILE,
@@ -89,6 +91,7 @@ pub const KEPT_FILES: [&str; 30] = [
     MUSIC_RESUME_FILE,
     STORE_FILE,
     STORES_FILE,
+    VIEWS_FILE,
     LAST_LINKS_FILE,
     app_path!("/homebrew.checked"),
     app_path!("/games.checked"),

@@ -67,6 +67,7 @@ pub mod undo;
 mod upload;
 pub mod version;
 mod vfs;
+pub mod views;
 pub mod web;
 pub mod wifi;
 pub mod x509;

@@ -136,6 +136,11 @@ impl Sources {
         self.list.locked().sources.clone()
     }
 
+    /// Whether the card's list was read, from memory alone.
+    pub fn is_read(&self) -> bool {
+        self.list.locked().is_read
+    }
+
     /// Whether one more store may join, from memory alone.
     pub fn has_room(&self) -> bool {
         self.list().len() < MOST_STORES

@@ -4,6 +4,7 @@ mod cache;
 mod collect;
 mod cover;
 mod enrich;
+mod kept;
 mod list;
 mod notices;
 mod options;

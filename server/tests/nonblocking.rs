@@ -33,6 +33,7 @@ const SKIPPED_FUNCTIONS: &[(&str, &str)] = &[
     ("app/src/app/settings.rs", "keep_stored"),
     ("app/src/app/settings.rs", "flush_settings"),
     ("app/src/app/settings.rs", "save"),
+    ("app/src/app/settings.rs", "read_views"),
     ("app/src/done.rs", "restore"),
     ("app/src/done.rs", "keep_done"),
     ("app/src/homebrew.rs", "new"),
@@ -106,6 +107,8 @@ const FS_PATTERNS: &[&str] = &[
     "card::ensure_dir(",
     "settings.save(",
     "Settings::save(",
+    "views::read(",
+    "views::write(",
     "self.save(",
     "undo::entries(",
     "undo::leaving(",
@@ -215,8 +218,8 @@ const PLATFORM_PATTERNS: &[&str] = &[
 ];
 
 /// What `Sources` answers from memory, on any thread.
-const STORES_IN_MEMORY: [&str; 8] =
-    ["list", "has_room", "is_fetching", "is_waiting", "check", "add", "refresh", "check_at_start"];
+const STORES_IN_MEMORY: [&str; 9] =
+    ["list", "is_read", "has_room", "is_fetching", "is_waiting", "check", "add", "refresh", "check_at_start"];
 
 /// Blocking platform or installer calls on UI stay zero.
 const PLATFORM_CEILINGS: &[(&str, usize)] = &[];

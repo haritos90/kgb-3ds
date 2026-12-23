@@ -93,11 +93,7 @@ impl State {
         self.library = None;
         self.library_freshness = super::views::LibraryFreshness::Stale;
         if matches!(self.music_view, MusicView::Artists | MusicView::Albums) {
-            self.location = match self.music_view {
-                MusicView::Artists => super::views::Location::Artists,
-                MusicView::Albums => super::views::Location::Albums,
-                _ => super::views::Location::Folders,
-            };
+            self.location = super::views::Location::of(self.music_view);
             self.view_rows.clear();
         }
         self.covers.clear();

@@ -24,6 +24,7 @@ mod shots;
 mod shown;
 #[cfg(test)]
 mod tests;
+mod views;
 mod work;
 
 use std::time::Instant;

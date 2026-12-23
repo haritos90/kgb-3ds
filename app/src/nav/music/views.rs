@@ -115,6 +115,18 @@ pub(super) fn playlist_label(name: &str, is_system: bool) -> String {
     if is_system { language::string(Label::MusicFavorites) } else { name.to_string() }
 }
 
+impl Location {
+    /// Where `view` starts.
+    pub(super) fn of(view: MusicView) -> Location {
+        match view {
+            MusicView::Folders => Location::Folders,
+            MusicView::Artists => Location::Artists,
+            MusicView::Albums => Location::Albums,
+            MusicView::Playlists => Location::Playlists,
+        }
+    }
+}
+
 impl State {
     /// Switches between Folders, Artists, Albums, and Playlists views.
     pub(super) fn switch_view(&mut self, view: MusicView, frame: &Frame) {
@@ -128,12 +140,7 @@ impl State {
         self.playlist_io.cancel_check();
         self.cancel_resume_start();
         self.music_view = view;
-        self.location = match view {
-            MusicView::Folders => Location::Folders,
-            MusicView::Artists => Location::Artists,
-            MusicView::Albums => Location::Albums,
-            MusicView::Playlists => Location::Playlists,
-        };
+        self.location = Location::of(view);
         self.search.clear();
         self.cursor = RowCursor::default();
         self.list_page = ListPage::Browse;

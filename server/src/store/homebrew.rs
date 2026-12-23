@@ -253,6 +253,12 @@ impl Apps {
         Narrowed { shown: kept.iter().map(|app| app.place).collect(), counts, every, categories }
     }
 
+    /// Whether an app is in `category`, or none is listed.
+    pub fn has_category(&self, category: &str) -> bool {
+        let releases = &self.releases.releases;
+        releases.is_empty() || releases.iter().any(|app| app.categories.iter().any(|own| own == category))
+    }
+
     fn listed(&self) -> impl Iterator<Item = Listed<'_>> {
         let apps = (0..).zip(self.releases.releases.iter().zip(&self.entries));
         apps.map(|(place, (release, entry))| Listed { place, release, standing: entry.standing })

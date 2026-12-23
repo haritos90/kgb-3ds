@@ -59,7 +59,9 @@ pub struct Added {
     fetching: Vec<StoreId>,
     open: Option<Box<Open>>,
     /// How each other store was left, without its apps.
-    left: Vec<(StoreId, Homebrew)>,
+    pub(super) left: Vec<(StoreId, Homebrew)>,
+    /// The section to open once the stores are read.
+    pub(super) awaited: Option<StoreId>,
     shelves: Shelves,
     abouts: Lane<About>,
 }
@@ -181,6 +183,7 @@ impl Added {
 
     /// Opens `id`'s section as it was left; none closes it.
     pub fn open(&mut self, id: Option<StoreId>) {
+        self.awaited = None;
         if self.id() == id {
             return;
         }
@@ -197,11 +200,16 @@ impl Added {
 
     /// Follows the stores; false once the open one is gone.
     pub fn follow_list(&mut self, app: &App) -> bool {
+        // Asked first: the list may arrive between the two.
+        let is_read = app.stores.is_read();
         self.sources = app.stores.list();
         let ids = self.sources.iter().map(|source| source.id);
         self.fetching = ids.filter(|id| app.stores.is_fetching(*id)).collect();
         let is_listed = |id: StoreId| self.sources.iter().any(|source| source.id == id);
-        self.left.retain(|(id, _)| is_listed(*id));
+        if is_read {
+            self.left.retain(|(id, _)| is_listed(*id));
+            self.awaited.take_if(|id| !is_listed(*id));
+        }
         let is_gone = self.id().is_some_and(|id| !is_listed(id));
         if is_gone {
             self.open = None;
@@ -278,6 +286,11 @@ impl State {
         if !self.added.follow_list(app) {
             (self.page, self.opened) = (Page::Panel, None);
             self.rest_filters();
+        }
+        if self.page == Page::Panel
+            && let Some(id) = self.added.awaited.take_if(|id| self.added.sources.iter().any(|source| source.id == *id))
+        {
+            self.open_added(id);
         }
     }
 

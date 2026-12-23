@@ -5,6 +5,7 @@ mod arriving;
 mod games;
 mod homebrew;
 mod icons;
+mod kept;
 mod later;
 mod marks;
 mod options;

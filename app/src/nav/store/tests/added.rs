@@ -11,6 +11,7 @@ mod resting;
 mod showing;
 mod starting;
 mod telling;
+mod viewing;
 
 use std::sync::Arc;
 

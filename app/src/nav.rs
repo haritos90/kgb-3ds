@@ -14,6 +14,7 @@ mod fact_page;
 mod files;
 mod flow;
 mod home;
+mod kept;
 mod keys;
 mod lane;
 mod leaving;
@@ -137,12 +138,15 @@ impl Nav {
             app.update_settings(Settings::settle_questions);
         }
         app.state.serve_card_reads();
-        Nav::new(app, &app.state.settings(), !app.is_settings_unread, app.plat.default_formats())
+        let nav = Nav::new(app, &app.state.settings(), !app.is_settings_unread, app.plat.default_formats());
+        app.note_views(nav.views());
+        nav
     }
 
     /// Lists as `settings` left them; asks unless `may_ask` fails.
     #[optimize(size)]
     fn new(app: &App, settings: &Settings, may_ask: bool, defaults: Formats) -> Nav {
+        let views = app.read_views();
         Nav {
             tab: Tab::Home,
             turn: None,
@@ -157,8 +161,8 @@ impl Nav {
             activity: activity::State::new(),
             titles: titles::State::new(settings.titles),
             files: files::State::new(settings.files),
-            music: Box::default(),
-            store: store::State::new(),
+            music: music::State::viewed(&views),
+            store: store::State::viewed(&views),
             system: system::State::new(defaults),
             meter: Meter::default(),
             update: update::Progress::default(),
@@ -260,12 +264,6 @@ impl Nav {
     /// The settings to draw with; edits show at once.
     pub fn drawn<'a>(&'a self, settings: &'a Settings) -> &'a Settings {
         self.system.edited_settings().unwrap_or(settings)
-    }
-
-    /// Stores the Files layout and the Titles view once changed.
-    fn keep_views(&self, app: &App) {
-        let (files, titles) = (self.files.layout(), self.titles.view());
-        app.update_settings(|settings| (settings.files, settings.titles) = (files, titles));
     }
 
     /// Applies edited settings at once, as the app closes.

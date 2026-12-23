@@ -6,9 +6,11 @@ use std::sync::{Arc, Mutex};
 use server::config::restart::{self, Split};
 use server::config::{Found, Pin, Question, Settings};
 use server::lock::LockExt;
-use server::platform::Worker;
+use server::platform::{Fs, Worker};
 use server::state::{Note as LogNote, State};
+use server::storage::VIEWS_FILE;
 use server::storage::joined::Storages;
+use server::views;
 
 use super::{App, storages};
 use crate::nav::Lane;
@@ -49,7 +51,26 @@ pub(super) struct Saver {
     lane: Lane<()>,
     /// A runtime edit waits behind a running save.
     has_unsaved: AtomicBool,
-    lock: Arc<Mutex<()>>,
+    views: Arc<Views>,
+}
+
+/// How the lists outside the settings are viewed.
+#[derive(Default)]
+struct Views {
+    /// Held while the settings or the views are written.
+    card: Mutex<()>,
+    text: Mutex<String>,
+    has_unsaved: AtomicBool,
+}
+
+impl Views {
+    /// Writes the views once they changed.
+    fn save(&self, sd: &dyn Fs, state: &State) {
+        if self.has_unsaved.swap(false, Ordering::AcqRel) {
+            let text = self.text.locked().clone();
+            state.log_err(views::write(sd, &text), |cause| LogNote::save_failed(VIEWS_FILE, cause));
+        }
+    }
 }
 
 impl Saver {
@@ -62,7 +83,8 @@ impl Saver {
     }
 
     pub(super) fn needs_tick(&self) -> bool {
-        self.has_unsaved.load(Ordering::Acquire) && self.lane.has_result()
+        let has_unsaved = [&self.has_unsaved, &self.views.has_unsaved].iter().any(|flag| flag.load(Ordering::Acquire));
+        has_unsaved && self.lane.has_result()
     }
 
     /// Clears queued flags and reports if a change waited.
@@ -112,6 +134,25 @@ impl App {
     pub fn update_settings(&self, edit: impl FnOnce(&mut Settings)) {
         if self.state.edit_settings(edit).is_some() {
             self.queue_save();
+        }
+    }
+
+    /// How the lists outside the settings were last viewed.
+    pub fn read_views(&self) -> String {
+        views::read(self.sd.as_ref())
+    }
+
+    /// Keeps `views` as what the card already holds.
+    pub fn note_views(&self, views: String) {
+        *self.saver.views.text.locked() = views;
+    }
+
+    /// Schedules a save of `views` when they changed.
+    pub fn keep_views(&self, views: String) {
+        if *self.saver.views.text.locked() != views {
+            self.note_views(views);
+            self.saver.views.has_unsaved.store(true, Ordering::Release);
+            self.save_unsaved();
         }
     }
 
@@ -241,16 +282,18 @@ impl App {
 
     /// Saves synchronously during start or shutdown; false when refused.
     pub(super) fn save(&self, settings: &Settings) -> bool {
-        let _guard = self.saver.lock.locked();
+        let _guard = self.saver.views.card.locked();
         let saved = settings.save(self.sd.as_ref(), self.plat.default_formats());
         self.state.log_err(saved, LogNote::settings_not_saved).is_some()
     }
 
-    /// Writes any settings edit not yet saved before exit.
+    /// Writes unsaved settings and views before exit.
     pub fn flush_settings(&mut self) {
         if self.saver.take_unsaved(&self.state) {
             self.save(&self.state.settings());
         }
+        let _guard = self.saver.views.card.locked();
+        self.saver.views.save(self.sd.as_ref(), &self.state);
     }
 
     /// Marks runtime settings dirty and starts a coalesced background save.
@@ -265,20 +308,25 @@ impl App {
         if self.state.take_unsaved() {
             self.saver.has_unsaved.store(true, Ordering::Release);
         }
-        if !self.saver.has_unsaved.load(Ordering::Acquire) || !self.saver.lane.is_free() {
+        let has_settings = self.saver.has_unsaved.load(Ordering::Acquire);
+        let has_views = self.saver.views.has_unsaved.load(Ordering::Acquire);
+        if !(has_settings || has_views) || !self.saver.lane.is_free() {
             return;
         }
-        let (sd, state, lock) = (self.sd.clone(), self.state.clone(), self.saver.lock.clone());
+        let (sd, state, views) = (self.sd.clone(), self.state.clone(), self.saver.views.clone());
         let formats = self.plat.default_formats();
         self.saver.has_unsaved.store(false, Ordering::Release);
         let started = self.saver.lane.start_as(self, Worker::Keep, move || {
-            let _guard = lock.locked();
-            let saved = state.settings().save(sd.as_ref(), formats);
-            state.log_err(saved, LogNote::settings_not_saved);
+            let _guard = views.card.locked();
+            if has_settings {
+                let saved = state.settings().save(sd.as_ref(), formats);
+                state.log_err(saved, LogNote::settings_not_saved);
+            }
+            views.save(sd.as_ref(), &state);
         });
         if started {
             self.saver.lane.take();
-        } else {
+        } else if has_settings {
             self.saver.has_unsaved.store(true, Ordering::Release);
         }
     }

@@ -7,6 +7,7 @@ mod empty;
 mod format;
 mod io_reconcile;
 mod io_throttle;
+mod kept;
 mod library;
 mod live_library;
 mod live_library_edge;
