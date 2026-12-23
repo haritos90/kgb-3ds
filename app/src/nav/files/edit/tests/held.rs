@@ -206,7 +206,7 @@ fn install_update_confirmed_over_unsaved_text_asks_to_save_first() {
 
 #[test]
 fn an_installed_update_gives_the_editor_back_until_the_text_is_settled() {
-    let mut bench = editing("held-restart");
+    let mut bench = editing("held-update");
     tap_letter(&mut bench, 'q');
     bench.fake.update_stage.store(UpdateStage::Updated as u8, Ordering::Relaxed);
     assert!(!leaves(&mut bench) && asks_to_save(&bench));
