@@ -39,6 +39,9 @@ const FACT_LINE_ROWS: i32 =
         / LINE_PITCH;
 /// Between runs of text sharing a row.
 const RUN_GAP: i32 = 8;
+/// Most rows of a link's address, and of its host.
+const ADDRESS_ROWS: usize = 4;
+const HOST_ROWS: usize = 2;
 /// More rows than any prompt's lines come to.
 pub(super) const ALL_ROWS: i32 = 100;
 
@@ -70,6 +73,40 @@ pub(super) fn wrap_rows(style: Text, text: &str, room: i32, most: usize) -> Vec<
     }
     rows.push(clip(style, rest, room, Cut::End).into_owned());
     rows
+}
+
+/// Where an address's first row ends: after a `/`.
+fn address_break(text: &str) -> usize {
+    let ends = text.char_indices().map(|(at, letter)| at + letter.len_utf8());
+    let fitting = ends.take_while(|end| Text::Body.width(&text[..*end]) <= ROOM).last().unwrap_or(text.len());
+    let slash = text[..fitting].rfind('/').filter(|_| fitting < text.len());
+    slash.map_or(fitting, |at| at + 1)
+}
+
+fn address_rows(mut text: &str) -> Vec<String> {
+    let mut rows = Vec::new();
+    while !text.is_empty() {
+        let (row, rest) = text.split_at(address_break(text));
+        rows.push(row.to_string());
+        text = rest;
+    }
+    rows
+}
+
+/// A link's `address` whole; a long one loses its middle.
+pub fn address_lines(address: &str) -> Vec<Line> {
+    let (host, path) = address.split_at(address.find('/').unwrap_or(address.len()));
+    let mut rows = if address_rows(host).len() > HOST_ROWS {
+        // The end of a host tells whose it is.
+        address_rows(&(path_ending(Text::Body, host, ROOM) + path))
+    } else {
+        address_rows(address)
+    };
+    if rows.len() > ADDRESS_ROWS {
+        let rest = rows.split_off(ADDRESS_ROWS - 1).concat();
+        rows.push(path_ending(Text::Body, &rest, ROOM));
+    }
+    rows.into_iter().map(|row| Line::link(row, "")).collect()
 }
 
 /// `text` as one row, or two of about equal width.

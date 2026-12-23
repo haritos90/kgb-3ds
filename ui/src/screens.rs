@@ -97,7 +97,7 @@ pub use pick::pick_lines;
 pub use picker::PICKER_WINDOW;
 pub use playing::COVER_SIZE;
 pub use press::{Point, Press};
-pub use prompt::sheet_lines;
+pub use prompt::{address_lines, sheet_lines};
 pub use reader::{
     Anchor, NoteText, Outcome, Paragraph, ReaderInput, ReaderLayout, ReaderText, Source, TextSource, paragraphs,
     reader_bottom, reader_input, reader_layout, reader_rows, reader_top, reader_window, resize,

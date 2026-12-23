@@ -1,18 +1,20 @@
 //! Adding a store: its link, the question, or why not.
 
 use server::failure::{Failure, Fault};
-use server::install::link::Address;
 use server::state::Reach;
-use server::store::sources::called;
 use server::store::sources::identity::{StoreId, address, shown};
 use ui::Label;
 use ui::model::{Command, Key, Line, Prompt, Tone};
+use ui::screens;
 
 use super::State;
 use crate::app::App;
 use crate::language;
 use crate::nav::files::prompts;
 use crate::nav::{Ask, link};
+
+/// Stands for a query, which may be a secret.
+const HIDDEN_QUERY: &str = "?…";
 
 /// The questions before a store joins the others.
 pub enum Adding {
@@ -21,16 +23,22 @@ pub enum Adding {
     /// Whether the store at this address joins.
     This(String),
     /// `name` is the store or the link that cannot.
-    Refused { name: String, fault: Fault },
+    Refused {
+        name: String,
+        /// The listed store's own address.
+        link: Option<String>,
+        fault: Fault,
+    },
 }
 
 /// A refused link, named by its store if listed.
 fn refused(app: &App, text: &str, fault: Fault) -> Adding {
     let listed = app.stores.list();
     let own = address(text).ok().map(|link| StoreId::of(&link)).filter(|_| fault.failure == Failure::StoreListed);
-    let source = own.and_then(|id| listed.iter().find(|source| source.id == id));
-    let name = source.map_or_else(|| shown(text.trim()), |source| called(&listed, source));
-    Adding::Refused { name, fault }
+    match own.and_then(|id| listed.iter().find(|source| source.id == id)) {
+        Some(source) => Adding::Refused { name: source.title.clone(), link: Some(source.link.clone()), fault },
+        None => Adding::Refused { name: shown(text.trim()), link: None, fault },
+    }
 }
 
 /// A typed or scanned link: the question, or why not.
@@ -41,12 +49,10 @@ pub fn entry(app: &App, text: &str) -> Ask {
     })
 }
 
-/// The link's host, then its file, without its query.
-fn parts(link: &str) -> Line {
-    let host = Address::parse(link).map_or_default(|address| address.host);
-    let place = shown(link);
-    let file = place.trim_end_matches('/').rsplit_once('/').map_or("", |(_, file)| file);
-    Line::link(host, file)
+/// The link's address, its query only marked as there.
+fn address_lines(link: &str) -> Vec<Line> {
+    let mark = if link.contains('?') { HIDDEN_QUERY } else { "" };
+    screens::address_lines(&(shown(link) + mark))
 }
 
 impl Adding {
@@ -68,14 +74,15 @@ impl Adding {
             }
             Adding::This(link) => {
                 let confirm = Some(Command::new(Key::A, language::string(Label::ButtonAdd)));
-                Prompt { confirm, ..asked(Label::PromptAddThis, "", vec![parts(link)], Label::ButtonCancel) }
+                Prompt { confirm, ..asked(Label::PromptAddThis, "", address_lines(link), Label::ButtonCancel) }
             }
-            Adding::Refused { name, fault } => {
+            Adding::Refused { name, link, fault } => {
                 let cause = Line::alone(language::cause(fault), Tone::Plain);
                 // The other causes say by themselves what to do.
                 let helps = matches!(fault.failure, Failure::LinkNotEncrypted | Failure::StoresFull);
                 let advice = helps.then(|| muted(language::advice(fault.failure)));
-                let lines = [cause].into_iter().chain(advice).collect();
+                let address = link.as_deref().map_or_default(address_lines);
+                let lines = address.into_iter().chain([cause]).chain(advice).collect();
                 asked(Label::PromptCannotAdd, name, lines, Label::ButtonBack)
             }
         }

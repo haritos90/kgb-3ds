@@ -2,6 +2,7 @@
 
 use ui::lang::Label;
 use ui::model::{BottomScreen, Choice, FactGroup, Focus, Hint, Key, Line, Pair, Prompt, Tone, TopScreen};
+use ui::screens::address_lines;
 
 use super::super::title_pages::group;
 use super::super::{fill, own, text};
@@ -10,6 +11,10 @@ use super::apps::{self, Sort};
 use super::sheets::{INSTALL, counted, fact, muted, page, picks, plain, script, sheet, warned};
 
 const FILE: &str = "lantern-sync.3dsx";
+/// A file in somebody's repository, whose name the path tells.
+const RAW: &str = "raw.example.com/mira-alder/harbor-shelf/main/stores/harbor-shelf.unistore";
+const LONG: &str = "raw.example.com/mira-alder/harbor-shelf-of-small-programs/refs/heads/main/stores/\
+                    2026/for-the-whole-family/of-consoles/harbor-shelf-of-small-programs.unistore?…";
 const FILES_HOST: &str = "files.example.com";
 const START_UP: &str = "start-up.firm";
 /// The app and its version, as a question names them.
@@ -40,10 +45,10 @@ fn chooser() -> Prompt {
     Prompt { choices, ..sheet(text(Label::PromptAddStore), "", lines, (Label::ButtonCancel, None)) }
 }
 
-/// The link as given: its host, then its file.
-fn question() -> Prompt {
-    let link = vec![Line::link("apps.example.com", "shelf.unistore")];
-    sheet(text(Label::PromptAddThis), "", link, (Label::ButtonCancel, Some(Label::ButtonAdd)))
+/// The link's address, in as many rows as it needs.
+fn question(address: &str) -> Prompt {
+    let lines = address_lines(address);
+    sheet(text(Label::PromptAddThis), "", lines, (Label::ButtonCancel, Some(Label::ButtonAdd)))
 }
 
 /// A link refused before anything was fetched.
@@ -141,13 +146,16 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
 pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
     let said = |label| vec![plain(sentence(label))];
     let http = vec![plain(sentence(Label::ErrorNotEncrypted)), muted(sentence(Label::FixUseHttps))];
+    let listed = address_lines(RAW).into_iter().chain(said(Label::ErrorStoreListed)).collect();
     let twin = warned(fill(Label::PlanTwin, &[TWIN]));
     let shares = warned(fill(Label::ValueSharesWith, &["Ember Player"]));
     vec![
         ("store-add", over_sections(chooser(), 0)),
-        ("store-add-question", over_sections(question(), 0)),
+        ("store-add-question", over_sections(question(ADDRESS), 0)),
+        ("store-add-question-raw", over_sections(question(RAW), 0)),
+        ("store-add-question-long", over_sections(question(LONG), 0)),
         ("store-add-refused-http", over_sections(refused("http://apps.example.com/shelf.unistore", http), 0)),
-        ("store-add-refused-listed", over_sections(refused(STORE, said(Label::ErrorStoreListed)), 2)),
+        ("store-add-refused-listed", over_sections(refused(STORE, listed), 2)),
         (
             "store-add-refused-covered",
             over_sections(refused("db.example.com/homebrew.unistore", said(Label::ErrorStoreCovered)), 0),

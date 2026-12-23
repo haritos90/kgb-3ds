@@ -7,17 +7,23 @@ use super::*;
 use crate::nav::confirm::Ask;
 use crate::nav::store::adding::{self, Adding};
 
+/// The rows of a link's address in `prompt`.
+fn address(prompt: &ui::model::Prompt) -> Vec<&str> {
+    prompt.lines.iter().filter_map(|line| line.host.as_deref()).collect()
+}
+
 fn words(prompt: &ui::model::Prompt) -> (&str, &str, Vec<&str>) {
     (prompt.title.as_str(), prompt.name.as_str(), lines(prompt))
 }
 
-/// Why `text` is refused: the name, then the lines.
+/// Why `text` is refused: the name, any address, then why.
 fn refused(bench: &mut Bench, text: &str) -> (String, Vec<String>) {
     type_link(bench, text);
     let prompt = prompt(bench);
     assert_eq!((prompt.title.as_str(), prompt.confirm.is_none()), ("Cannot add this store", true), "{text}");
     assert_eq!((prompt.cancel.key, prompt.cancel.label.as_str()), (Key::B, "Back"));
-    let said = lines(&prompt).into_iter().map(Into::into).collect();
+    let said = address(&prompt).into_iter().chain(lines(&prompt)).filter(|line| !line.is_empty());
+    let said = said.map(Into::into).collect();
     answer(bench, Key::B);
     assert_eq!(asked(bench), None);
     bench.press(Key::B);
@@ -47,7 +53,7 @@ fn a_typed_link_is_asked_about_then_its_section_opens() {
     type_link(&mut bench, LINK);
     let question = prompt(&mut bench);
     assert_eq!((question.title.as_str(), question.name.as_str()), ("Add this store?", ""));
-    assert_eq!(question.lines, [Line::link("apps.example.com", "shelf.unistore")]);
+    assert_eq!(question.lines, [Line::link("apps.example.com/shelf.unistore", "")]);
     let confirm = question.confirm.map(|own| (own.key, own.label));
     assert_eq!((confirm, question.cancel.label.as_str()), (Some((Key::Y, "Add".into())), "Cancel"));
     assert!(bench.app.stores.list().is_empty(), "nothing joins before Y");
@@ -60,6 +66,22 @@ fn a_typed_link_is_asked_about_then_its_section_opens() {
 
 fn names_of(shown: &AddedList) -> Vec<&str> {
     shown.list.rows.rows.iter().map(|row| row.name.as_str()).collect()
+}
+
+#[test]
+fn the_question_shows_whose_file_it_is_and_the_port() {
+    let mut bench = stocked("added-whose");
+    for (link, wanted) in [
+        ("raw.example.com/someone/db/main/shelf.unistore", "raw.example.com/someone/db/main/shelf.unistore"),
+        ("https://apps.example.com:443/shelf.unistore", "apps.example.com/shelf.unistore"),
+        ("https://apps.example.com:8443/shelf.unistore", "apps.example.com:8443/shelf.unistore"),
+    ] {
+        type_link(&mut bench, link);
+        assert_eq!(address(&prompt(&mut bench)).concat(), wanted);
+        answer(&mut bench, Key::B);
+        bench.press(Key::B);
+        bench.press(Key::B);
+    }
 }
 
 #[test]
@@ -91,7 +113,7 @@ fn a_refused_link_says_why_and_adds_nothing() {
 fn a_store_listed_already_is_named_not_its_link() {
     let mut bench = shop("added-twice", &[sold("Moth Radio")]);
     let (name, said) = refused(&mut bench, "https://APPS.example.com:443/shelf.unistore");
-    assert_eq!(said, ["Store already added"]);
+    assert_eq!(said, ["apps.example.com/shelf.unistore", "Store already added"]);
     assert_eq!(name, SHELF);
     assert_eq!(bench.app.stores.list().len(), 1);
 }
@@ -100,7 +122,9 @@ fn a_store_listed_already_is_named_not_its_link() {
 fn a_link_with_a_query_is_shown_without_it() {
     let mut bench = stocked("added-secret");
     type_link(&mut bench, "https://apps.example.com/shelf.unistore?token=sesame");
-    let shown = format!("{:?}", prompt(&mut bench));
+    let asked_for = prompt(&mut bench);
+    assert_eq!(address(&asked_for), ["apps.example.com/shelf.unistore?…"]);
+    let shown = format!("{asked_for:?}");
     assert!(!shown.contains("sesame"), "{shown}");
     answer(&mut bench, Key::Y);
     settle(&mut bench);

@@ -110,7 +110,11 @@ fn every_ask(app: &App) -> Vec<Ask> {
         Ask::LinkFrom { last: None },
         Ask::AddStore(Adding::From),
         Ask::AddStore(Adding::This("https://apps.example.com/shelf.unistore".into())),
-        Ask::AddStore(Adding::Refused { name: "apps.example.com".into(), fault: Failure::StoresFull.into() }),
+        Ask::AddStore(Adding::Refused {
+            name: "apps.example.com".into(),
+            link: None,
+            fault: Failure::StoresFull.into(),
+        }),
         Ask::InstallLinks { links: vec!["http://192.168.1.20/game.cia".into()] },
         Ask::SaveChanges(Unsaved::new(app, "/file", Then::Close)),
         Ask::ReplaceChanged(Changed::for_hint_test()),

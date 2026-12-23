@@ -13,7 +13,7 @@ use ui::canvas::record::{self, Clip, Drawn};
 use ui::font::{BODY, BOLD};
 use ui::lang::FaceName;
 use ui::model::*;
-use ui::screens::{PROMPT_LINE_ROWS, SHEET_LINE_ROWS};
+use ui::screens::{PROMPT_LINE_ROWS, SHEET_LINE_ROWS, address_lines};
 use ui::{Label, Language};
 
 /// The least a badge and gaps take.
@@ -421,4 +421,36 @@ fn the_card_keeps_its_place_whichever_script_the_pad_is_on() {
     let prompt = std::sync::Arc::make_mut(second.prompt.as_mut().unwrap());
     (prompt.cursor, prompt.lines) = (1, vec![Line::alone("one line", Tone::Plain)]);
     assert_eq!(span(&first, Key::Y), span(&second, Key::Y));
+}
+
+/// The rows `address_lines` gives, each within the card.
+fn address_rows(address: &str) -> Vec<String> {
+    let rows: Vec<String> = address_lines(address).into_iter().filter_map(|line| line.host).collect();
+    assert!((1..=4).contains(&rows.len()) && rows.iter().all(|row| BODY.width(row) <= LINE_ROOM), "{rows:?}");
+    rows
+}
+
+#[test]
+fn an_address_that_fits_four_rows_is_whole() {
+    assert_eq!(address_rows("apps.example.com/shelf.unistore"), ["apps.example.com/shelf.unistore"]);
+    let raw = "raw.example.com/mira-alder/harbor-shelf/main/stores/harbor-shelf.unistore";
+    let rows = ["raw.example.com/mira-alder/", "harbor-shelf/main/stores/", "harbor-shelf.unistore"];
+    assert_eq!((address_rows(raw), rows.concat()), (rows.map(Into::into).into(), raw.to_string()));
+}
+
+#[test]
+fn a_longer_address_loses_its_middle_and_keeps_both_ends() {
+    let path = "some-part/".repeat(40);
+    let rows = address_rows(&format!("raw.example.com/mira-alder/{path}harbor-shelf.unistore?…"));
+    assert!(rows.len() == 4 && rows[0].starts_with("raw.example.com/mira-alder/"), "{rows:?}");
+    assert!(rows[3].starts_with('…') && rows[3].ends_with("/harbor-shelf.unistore?…"), "{rows:?}");
+    // One part alone is cut as well.
+    let rows = address_rows(&format!("raw.example.com/{}.unistore", "a".repeat(400)));
+    assert!(rows[0].starts_with("raw.example.com/") && rows[3].ends_with("a.unistore"), "{rows:?}");
+}
+
+#[test]
+fn a_host_too_long_shows_its_end() {
+    let rows = address_rows(&format!("apps.example.com.{}evil.example.org/mira/shelf.unistore", "a.".repeat(100)));
+    assert!(rows[0].starts_with('…') && rows.concat().ends_with("evil.example.org/mira/shelf.unistore"), "{rows:?}");
 }
