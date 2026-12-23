@@ -95,14 +95,6 @@ pub const KEPT_FILES: [&str; 30] = [
     app_path!("/", lang::app_id!(), ".checked"),
 ];
 
-/// Files holding a secret, and why nobody is sent them.
-const SECRET_FILES: [(&str, Failure); 3] = [
-    (SETTINGS_FILE, Failure::SettingsUnreadable),
-    // A link's query may carry a token.
-    (LAST_LINKS_FILE, Failure::LinksUnreadable),
-    (STORES_FILE, Failure::LinksUnreadable),
-];
-
 /// Whether `path` is `file` or a folder above it.
 fn leads_to(path: &str, file: &str) -> bool {
     let mut rest = folded(file);
@@ -211,23 +203,15 @@ pub fn is_settings(path: &str) -> bool {
     here_or_former(path, |path| is_own(path, SETTINGS_FILE) || is_short_name(path))
 }
 
-/// The refusal of the first secret file that `test` finds.
-fn secret_by(path: &str, test: fn(&str, &str) -> bool) -> Option<Failure> {
-    let own = former::in_app_folder(path);
-    let is_found = |file: &str| test(path, file) || own.as_deref().is_some_and(|own| test(own, file));
-    let found = SECRET_FILES.iter().find(|(file, _)| is_found(file)).map(|(_, why)| *why);
-    // A short name may stand for any of them.
-    found.or_else(|| here_or_former(path, is_short_name).then_some(Failure::SettingsUnreadable))
-}
-
-/// Why nobody is sent `path`: it is a secret file.
+/// Why nobody is sent `path`: it may hold the PINs.
 pub fn secret_at(path: &str) -> Option<Failure> {
-    secret_by(path, is_own)
+    is_settings(path).then_some(Failure::SettingsUnreadable)
 }
 
-/// Why `path` is copied nowhere: it is or holds one.
+/// Why `path` is copied nowhere: it holds the settings.
 pub fn secret_within(path: &str) -> Option<Failure> {
-    secret_by(path, |path, file| leads_to(path, file) || is_left(path, file))
+    let holds = |path: &str| leads_to(path, SETTINGS_FILE) || is_left(path, SETTINGS_FILE) || is_short_name(path);
+    here_or_former(path, holds).then_some(Failure::SettingsUnreadable)
 }
 
 #[cfg(test)]
@@ -242,30 +226,15 @@ mod tests {
     }
 
     #[test]
-    fn a_file_with_a_secret_is_kept_and_named_by_one_list() {
-        assert!(SECRET_FILES.iter().all(|(file, _)| KEPT_FILES.contains(file)));
-        let links = [
-            LAST_LINKS_FILE,
-            "/3DS/Kgb/LAST-LINKS",
-            "/3ds/kgb/last-links.part",
-            "/3ds/kgb/.last-links.kgb-old",
-            STORES_FILE,
-            "/3ds/kgb/stores-v1.part",
-            "/3ds/kgb/Stores-v1.BAD",
-        ];
-        for path in links {
-            assert_eq!(secret_at(path), Some(Failure::LinksUnreadable), "{path}");
-            assert_eq!(secret_within(path), Some(Failure::LinksUnreadable), "{path}");
-            assert!(is_kept(path) && !is_settings(path), "{path}");
-        }
-        for id in former::IDS {
-            let old = paths::join(&former::folder(id), "last-links");
-            assert_eq!(secret_at(&old), Some(Failure::LinksUnreadable), "{id}");
-        }
+    fn only_the_settings_are_kept_from_every_reader() {
+        assert!(is_kept(SETTINGS_FILE) && secret_at(SETTINGS_FILE).is_some());
         for path in ["/", "/3ds", "/3DS/Kgb"] {
             assert!(secret_at(path).is_none() && secret_within(path).is_some(), "{path}");
         }
-        for path in [STORE_FILE, DONE_FILE, dirs::STORES, dirs::LOGS, "/last-links", "/3ds/kgb/last-links.txt"] {
+        for path in [LAST_LINKS_FILE, STORES_FILE, STORE_FILE, DONE_FILE] {
+            assert!(is_kept(path) && secret_at(path).is_none() && secret_within(path).is_none(), "{path}");
+        }
+        for path in [dirs::STORES, dirs::LOGS, "/last-links", "/3ds/kgb/last-links.txt"] {
             assert!(secret_at(path).is_none() && secret_within(path).is_none(), "{path}");
         }
     }

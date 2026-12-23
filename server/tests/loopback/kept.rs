@@ -117,16 +117,13 @@ fn the_nand_pin_does_not_open_the_settings_either() {
 }
 
 #[test]
-fn lists_of_links_are_neither_read_nor_changed() {
+fn lists_of_links_are_read_but_never_changed() {
     let fixture = console();
     let token = b"https://example.com/a.cia?token=kmtprvx\n";
     for path in [LAST_LINKS_FILE, STORES_FILE] {
         fs::write(fixture.root.join(&path[1..]), token).unwrap();
-        for (method, asked) in [("GET", path.to_string()), ("GET", format!("/:api/hash?path={path}"))] {
-            let answer = fixture.call(method, &asked, &[], b"");
-            let is_refused = answer.status == 403 && answer.text().contains("The links in it can hold a secret token");
-            assert!(is_refused, "{asked}: {}", answer.text());
-        }
+        let answer = fixture.call("GET", path, &[], b"");
+        assert_eq!((answer.status, &answer.body[..]), (200, &token[..]), "{path}");
         let (away, onto) = ([("Destination", "/moved.txt")], [("Destination", path)]);
         let changes = [
             ask("COPY", path, &away, b""),

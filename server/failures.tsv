@@ -51,7 +51,6 @@ undo_private	403	error_undo_private	fix_use_undo
 undo_holds_tickets	403	error_undo_holds_tickets	fix_on_console
 undo_gone	404	error_undo_gone	fix_refresh
 settings_unreadable	403	error_settings_unreadable	fix_skip_settings
-links_unreadable	403	error_links_unreadable	fix_skip_links
 unique_to_console	403	error_unique_to_console	fix_on_console
 destination_refused	403	error_destination_refused	fix_check_path
 infinite_depth	403	error_infinite_depth	fix_reload

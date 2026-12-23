@@ -640,7 +640,7 @@ Where the server differs from the standard:
 
 `COPY`, `POST /:api/extract`, and `POST /:api/install` with a `path` and no `delete=1`, refuse their source: anything in NAND with 403 `nand_read_only`, or 403 `unique_to_console` for the files that identify the console; the state files and what holds them with 403 `kept_read_only`; and `settings.ini`, which holds the app password and NAND PIN, and every folder that holds it, the root included, with 403 `settings_unreadable`. A copy out of `/!card` or `/!saves` is allowed. A `COPY` out of the undo space answers 404 `not_found`; `POST /:api/install` with a `path` in it answers 403 `undo_private`, with `delete=1` or without, and so does `POST /:api/extract`.
 
-Reading is refused less: a `GET` of `settings.ini` answers 403 `settings_unreadable`, a `GET` of `last-links` or `stores-v1`, whose links can hold a token, answers 403 `links_unreadable`, and a `GET` of a file in NAND that identifies the console answers 403 `unique_to_console`; `ls` and `tree` mark those files `unreadable`. The other state files can be read.
+Reading is refused less: a `GET` of `settings.ini` answers 403 `settings_unreadable`, and a `GET` of a file in NAND that identifies the console answers 403 `unique_to_console`; `ls` and `tree` mark those files `unreadable`. The other state files can be read.
 
 Deleting the root answers `kept_read_only`, because the root holds the state files; the code `root_protected` is defined and no route answers it in this release.
 
@@ -717,7 +717,6 @@ Every failure has a `code` and a status. `error` is the English text of the defa
 | `undo_holds_tickets` | 403 | Holds copies of deleted tickets |
 | `undo_gone` | 404 | No longer in the undo space |
 | `settings_unreadable` | 403 | settings.ini holds the app password and NAND PIN |
-| `links_unreadable` | 403 | The links in it can hold a secret token |
 | `unique_to_console` | 403 | Unique to this console |
 | `destination_refused` | 403 | Invalid destination |
 | `infinite_depth` | 403 | Infinite depth unsupported |

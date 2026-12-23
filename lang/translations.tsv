@@ -1743,7 +1743,6 @@ error_game_card_read_only	SMALL	316	53	the game card is read-only
 error_saves_read_only	SMALL	316	53	save data changes only by a restore
 error_kept_read_only	SMALL	316	53	settings change on the console
 error_settings_unreadable	SMALL	316	53	settings.ini holds the app password and NAND PIN
-error_links_unreadable	SMALL	316	53	the links in it can hold a secret token
 error_unique_to_console	SMALL	316	53	unique to this console
 error_destination_refused	SMALL	316	53	invalid destination
 error_infinite_depth	SMALL	316	53	infinite depth unsupported
@@ -2058,7 +2057,6 @@ fix_smaller	SMALL	316	53	send a smaller file
 fix_split_file	SMALL	316	53	split it under 4 GiB
 fix_install_directly	BODY	316	45	use Install directly
 fix_skip_settings	SMALL	316	53	leave settings.ini out
-fix_skip_links	SMALL	316	53	leave that file out
 fix_save_first	SMALL	316	53	save it there first
 fix_resume	SMALL	316	53	resume the upload
 fix_extract_on_computer	BODY	316	45	extract it on a computer
