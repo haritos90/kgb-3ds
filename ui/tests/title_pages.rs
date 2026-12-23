@@ -139,7 +139,7 @@ fn fact_columns_fit_the_widest_label() {
     }]);
     let values = rows.iter().filter_map(|row| match row {
         FactRow::Fact { value, .. } => Some(value.as_str()),
-        FactRow::Heading(_) | FactRow::Note(_) => None,
+        FactRow::Heading(_) | FactRow::Line(_) | FactRow::Note(_) => None,
     });
     assert_eq!(values.collect::<Vec<_>>(), ["ESRB 13, USK 12, PEGI 12, PEGI PRT 12,", "BBFC 12, COB 12"]);
 }

@@ -109,7 +109,8 @@ fn details_asks_at_once_and_keeps_its_rows_in_place() {
     let before = lanes(&bench);
     bench.press(Key::A);
     let waiting = page(&mut bench);
-    assert_eq!((lanes(&bench) - before, value(&waiting, "About")), (1, Some("…")));
+    // Its words, and its notes with its screenshots.
+    assert_eq!((lanes(&bench) - before, value(&waiting, "About")), (2, Some("…")));
     drop(held);
     wait_until(|| value(&page(&mut bench), "About") == Some("Words 000."), "the words");
     let labels = |facts: &[(String, String)]| facts.iter().map(|(name, _)| name.clone()).collect::<Vec<_>>();

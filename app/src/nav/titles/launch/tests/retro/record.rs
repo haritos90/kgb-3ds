@@ -80,7 +80,7 @@ fn details(bench: &mut Bench, name: &str) -> Vec<(String, String)> {
         rows.extend(shown.map(|(_, row)| match row {
             FactRow::Heading(heading) => (heading.clone(), String::new()),
             FactRow::Fact { label, value, .. } => (label.clone(), value.clone()),
-            FactRow::Note(note) => (String::new(), note.clone()),
+            FactRow::Line(text) | FactRow::Note(text) => (String::new(), text.clone()),
         }));
         if rows.len() >= page.rows.total {
             // Back through the menu to the card.

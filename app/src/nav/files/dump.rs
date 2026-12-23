@@ -151,6 +151,7 @@ impl State {
             total,
             shift: PROPERTY_WINDOW.shift(offset),
             header: None,
+            more: None,
         })
     }
 }

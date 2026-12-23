@@ -278,6 +278,8 @@ pub struct PictureControls {
     pub folder: String,
     pub has_previous: bool,
     pub has_next: bool,
+    /// Whether X opens options here.
+    pub has_options: bool,
     /// What Y switches; none when it changes nothing.
     pub switch: Option<PictureSwitch>,
     /// The zoom, when the picture can be zoomed.

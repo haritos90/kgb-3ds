@@ -2,7 +2,7 @@
 
 use super::BOTTOM;
 use super::bar;
-use super::button::Button;
+use super::button::{Button, Look, STACKED_HEIGHT, Tint};
 use super::card::{label_column, panel, title_thumb};
 use super::controls::{self, ROW_TOP};
 use super::files::kind_frame;
@@ -62,6 +62,9 @@ const RANGE_ROOM: i32 = 110;
 /// The position bar, and where a press takes it.
 const TRACK: Rect = rect(18, 102, 284, 12);
 const TRACK_REACH: Rect = rect(0, 90, BOTTOM.0, 42);
+/// The wide button between the card and the controls.
+const MORE: Rect = rect((BOTTOM.0 - MORE_WIDTH) / 2, 133, MORE_WIDTH, STACKED_HEIGHT);
+const MORE_WIDTH: i32 = 160;
 /// The rows' area on the page.
 const TEXT_AREA: Rect = rect(TOP_CARD.x, TEXT_TOP, TOP_CARD.w, TEXT_ROWS as i32 * TEXT_PITCH);
 const FACT_AREA: Rect = rect(TOP_CARD.x, FACT_TOP, TOP_CARD.w, PROPERTY_ROWS as i32 * FACT_PITCH);
@@ -166,10 +169,15 @@ pub fn property_rows(groups: &[FactGroup]) -> Vec<FactRow> {
     let group_rows = |group: &FactGroup| {
         let heading = FactRow::Heading(group.heading.clone());
         let note = (!group.ahead.is_empty()).then(|| FactRow::Note(group.note.clone()));
+        let part = |line: &str, (start, end)| FactRow::Line(line[start..end].to_string());
+        let lines = group.lines.iter().flat_map(|line| {
+            wrap(line, Text::Detail, VALUE_RIGHT - LABEL_LEFT).into_iter().map(move |at| part(line, at))
+        });
         let facts = group.facts.iter().enumerate().flat_map(|fact| fact_rows(group, fact));
-        std::iter::once(heading).chain(facts).chain(note).collect::<Vec<_>>()
+        std::iter::once(heading).chain(facts).chain(lines).chain(note).collect::<Vec<_>>()
     };
-    groups.iter().filter(|group| !group.facts.is_empty()).flat_map(group_rows).collect()
+    let is_filled = |group: &&FactGroup| !group.facts.is_empty() || !group.lines.is_empty();
+    groups.iter().filter(is_filled).flat_map(group_rows).collect()
 }
 
 /// The scroll thumb beside the page, in pixels.
@@ -206,16 +214,9 @@ fn fact_row(canvas: &mut Canvas, (top, value_left): (i32, i32), label: &str, val
     canvas.text(Text::Value.inked(ink), value_left, middle_baseline(Text::Value, top, FACT_PITCH), &value);
 }
 
-/// A muted line under a group's facts.
-fn note_row(canvas: &mut Canvas, top: i32, text: &str) {
-    put(
-        canvas,
-        Text::Caption,
-        LABEL_LEFT,
-        middle_baseline(Text::Detail, top, FACT_PITCH),
-        VALUE_RIGHT - LABEL_LEFT,
-        text,
-    );
+/// A line across the page in `face`.
+fn line_row(canvas: &mut Canvas, top: i32, face: Text, text: &str) {
+    put(canvas, face, LABEL_LEFT, middle_baseline(Text::Detail, top, FACT_PITCH), VALUE_RIGHT - LABEL_LEFT, text);
 }
 
 /// A group's name, then a rule across the row.
@@ -239,7 +240,8 @@ pub(super) fn properties(canvas: &mut Canvas, page: &FactPage) {
                     let ink = if *is_ahead { canvas.palette.warning } else { canvas.palette.text };
                     fact_row(canvas, (top, page.value_left), label, value, ink);
                 }
-                FactRow::Note(text) => note_row(canvas, top, text),
+                FactRow::Line(text) => line_row(canvas, top, Text::Detail, text),
+                FactRow::Note(text) => line_row(canvas, top, Text::Caption, text),
             }
         }
     });
@@ -307,7 +309,8 @@ impl Page for Pager {
             Some(own) => Head::with(Header::new(&self.head, "").back(true), header::button(own.key, &own.label)),
             None => Header::new(&self.head, range(self, locale)).back(true).into(),
         };
-        Shape::new(head, pads(locale.language))
+        let more = self.more.iter().map(|own| Button::new(own.key, own.label.as_str(), Look::Wide(Tint::Plain), MORE));
+        Shape::new(head, pads(locale.language).into_iter().chain(more).collect())
     }
 
     fn body(&self, canvas: &mut Canvas, _: &Shape) {
@@ -398,7 +401,7 @@ mod tests {
         let room = VALUE_RIGHT - fact_column(["Flags", "Size"]);
         let values = placed.iter().filter_map(|row| match row {
             FactRow::Fact { value, .. } => Some(value),
-            FactRow::Heading(_) | FactRow::Note(_) => None,
+            FactRow::Heading(_) | FactRow::Line(_) | FactRow::Note(_) => None,
         });
         assert!(values.into_iter().all(|value| Text::Value.width(value) <= room));
     }
@@ -418,9 +421,21 @@ mod tests {
     }
 
     #[test]
+    fn running_text_takes_the_whole_width_and_needs_no_facts() {
+        let lines = vec!["• Short".to_string(), "word ".repeat(40).trim_end().to_string()];
+        let rows = property_rows(&[FactGroup { heading: "New".into(), lines, ..FactGroup::default() }]);
+        assert_eq!(rows[..2], [FactRow::Heading("New".into()), FactRow::Line("• Short".into())]);
+        let wrapped = rows[2..].iter().map(|row| if let FactRow::Line(text) = row { text.as_str() } else { "" });
+        let wrapped: Vec<&str> = wrapped.collect();
+        assert!(wrapped.len() > 1 && wrapped.iter().all(|row| Text::Detail.width(row) <= VALUE_RIGHT - LABEL_LEFT));
+        assert_eq!(wrapped.join(" "), "word ".repeat(40).trim_end());
+    }
+
+    #[test]
     fn dates_past_the_clock_warn_and_a_note_follows() {
         let facts = vec![Pair::new("Size", "1 MB"), Pair::new("Last", "2052-05-27")];
-        let group = FactGroup { heading: "Play".into(), facts, ahead: vec![1], note: "Ahead".into() };
+        let group =
+            FactGroup { heading: "Play".into(), facts, ahead: vec![1], note: "Ahead".into(), ..FactGroup::default() };
         let rows = property_rows(&[group]);
         let warned = FactRow::Fact { label: "Last".into(), value: "2052-05-27".into(), is_ahead: true };
         assert_eq!(rows[1..], [fact("Size", "1 MB"), warned, FactRow::Note("Ahead".into())]);

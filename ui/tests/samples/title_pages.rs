@@ -233,6 +233,7 @@ pub(super) fn properties_bottom(name: &str, detail: &str, icon: Option<u32>, gro
         window: PROPERTY_WINDOW,
         shift: 0,
         header: None,
+        more: None,
         head: text(Label::HeadProperties),
         name: own(name),
         detail: own(detail),

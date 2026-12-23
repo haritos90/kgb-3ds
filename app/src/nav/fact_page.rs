@@ -65,5 +65,6 @@ pub fn bottom(head: Head, offset: i32, total: usize) -> Bottom {
         total,
         shift: PROPERTY_WINDOW.shift(offset),
         header: None,
+        more: None,
     })
 }

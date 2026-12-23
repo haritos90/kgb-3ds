@@ -47,8 +47,8 @@ fn view_sorts_each_way_and_the_rows_fact_follows_the_sort() {
         rows.iter().map(|(name, fact)| (name.to_string(), fact.to_string())).collect()
     };
     let (summary, rows) = order(&mut bench);
-    let authors = owned(&[("Anvil Backup", "Dara Quill"), ("Dune Racer 3D", "Mira Alder")]);
-    assert_eq!((summary.as_str(), &rows[..2]), ("Name ↑", &authors[..]));
+    let days = owned(&[("Anvil Backup", "08/03/2026"), ("Dune Racer 3D", "10/02/2026")]);
+    assert_eq!((summary.as_str(), &rows[..2]), ("Name ↑", &days[..]));
     view(&mut bench, "Stars");
     let by_stars = [
         ("Ember Player", "14,762 stars"),
@@ -289,7 +289,7 @@ fn details_and_the_card_tell_each_standing() {
     }
     let groups: Vec<&str> =
         anvil.iter().filter(|(label, _)| label.is_empty()).map(|(_, heading)| heading.as_str()).collect();
-    assert_eq!(groups, ["App", "Homebrew", "On this console"]);
+    assert_eq!(groups, ["Homebrew", "App", "On this console"], "an update's versions come first");
     assert!(matches!(bench.screens().1.body, Bottom::StorePanel(_)), "B goes back to the card");
 }
 

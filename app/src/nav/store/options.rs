@@ -16,6 +16,7 @@ use super::sheet::{Every, Forget, Kind, Remove, Run};
 use super::{Page, State};
 use crate::app::App;
 use crate::language;
+use crate::nav::fact_page::NONE;
 use crate::nav::{Ask, Control, Effect, Keys};
 
 /// The rows of Options, top to bottom.
@@ -25,6 +26,8 @@ pub enum Act {
     Run,
     /// Removes what the Store placed.
     Remove,
+    /// Opens its screenshots.
+    Shots,
     /// Updates every app that has a newer version.
     UpdateAll,
     /// Puts the game on Play later, or takes it off.
@@ -101,7 +104,7 @@ impl State {
 
     /// Keeps the cursor on the page's row; closes without it.
     pub(super) fn follow_opened(&mut self) {
-        if !matches!(self.page, Page::Options | Page::Details) {
+        if !matches!(self.page, Page::Options | Page::Details | Page::Shots { .. }) {
             return;
         }
         let place = match &self.opened {
@@ -118,7 +121,7 @@ impl State {
     }
 
     /// The app that Options or Details opened on.
-    fn acted(&self) -> Option<Listed<'_>> {
+    pub(super) fn acted(&self) -> Option<Listed<'_>> {
         let Some(Target::App(name)) = &self.opened else { return None };
         self.apps().find(name)
     }
@@ -130,7 +133,7 @@ impl State {
     }
 
     /// The name of what Options opened on, else the tab's.
-    fn options_head(&self) -> String {
+    pub(super) fn options_head(&self) -> String {
         match (self.acted(), self.acted_game()) {
             (Some(app), _) => app.release.name.clone(),
             (None, Some(line)) => line.row.name().to_string(),
@@ -171,7 +174,12 @@ impl State {
                 let wanted = self.selected(app).filter(|wanted| !wanted.is_running);
                 let is_placed = wanted.as_ref().is_some_and(|wanted| self.work.is_placed(&wanted.origin, &wanted.app));
                 let has_updates = self.apps().updates().nth(1).is_some();
-                vec![(Act::Run, wanted.is_some()), (Act::Remove, is_placed), (Act::UpdateAll, has_updates)]
+                vec![
+                    (Act::Run, wanted.is_some()),
+                    (Act::Remove, is_placed),
+                    (Act::Shots, self.opened.is_some()),
+                    (Act::UpdateAll, has_updates),
+                ]
             }
         };
         let forget = self.added.id().map(|_| Act::Forget);
@@ -277,6 +285,7 @@ impl State {
     fn can(&self, app: &App, act: Act) -> bool {
         match act {
             Act::Run => self.runnable(app).is_some(),
+            Act::Shots => !self.extras.shots().is_empty(),
             Act::Remove => self.free_app(app).is_some(),
             Act::UpdateAll => self.has_free_update(app),
             Act::Later => matches!(self.later(), Some(Later::Add | Later::Remove)),
@@ -309,7 +318,7 @@ impl State {
         let Some(act) = self.ready_act().filter(|_| is_chosen) else { return Effect::None };
         let effect = self.act_on(app, act);
         // A closed keyboard comes back to Options.
-        if act != Act::Search {
+        if !matches!(act, Act::Search | Act::Shots) {
             self.page = Page::Panel;
         }
         effect
@@ -326,6 +335,7 @@ impl State {
     fn act_on(&mut self, app: &App, act: Act) -> Effect {
         match act {
             Act::Run => return self.run_sheet(app),
+            Act::Shots => self.open_shots(),
             Act::Remove => {
                 let wanted = self.free_app(app);
                 return wanted.map_or(Effect::None, |wanted| self.open_sheet(Kind::Remove(Remove::new(wanted))));
@@ -354,6 +364,16 @@ impl State {
             }
         }
         Effect::None
+    }
+
+    /// How many screenshots the app has, once told.
+    fn shots_count(&self) -> String {
+        match self.extras.found() {
+            None => language::PENDING.into(),
+            Some(Ok(extra)) if extra.shots.is_empty() => language::string(Label::ValueNone),
+            Some(Ok(extra)) => language::count(extra.shots.len() as u64),
+            Some(Err(_)) => NONE.into(),
+        }
     }
 
     fn later_row(&self) -> MenuRow {
@@ -390,6 +410,7 @@ impl State {
             };
             match act {
                 Act::Run => run(self.run_label()),
+                Act::Shots => plain(Label::StoreShots, &self.shots_count(), Tone::Muted),
                 Act::Remove => run(Label::StoreRemove),
                 Act::UpdateAll => run(Label::StoreUpdateAll),
                 Act::Later => self.later_row(),

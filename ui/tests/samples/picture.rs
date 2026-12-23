@@ -168,6 +168,7 @@ fn shot_controls() -> PictureControls {
         folder: own("/3ds/kgb/screenshots"),
         has_previous: true,
         has_next: true,
+        has_options: true,
         switch: Some(PictureSwitch::Screens),
         zoom: Some(Zooming {
             percent: None,
@@ -187,6 +188,7 @@ fn zoomed_controls(name: &str, facts: [&str; 3], folder: &str, zoom: Zooming) ->
         folder: own(folder),
         has_previous: false,
         has_next: false,
+        has_options: true,
         switch: None,
         zoom: Some(zoom),
     }))
@@ -331,6 +333,7 @@ pub(super) fn viewer(name: &str, has_previous: bool, has_next: bool, folder: &st
         folder: own(folder),
         has_previous,
         has_next,
+        has_options: true,
         switch: None,
         zoom: Some(fitted_zoom()),
     };
@@ -347,6 +350,7 @@ pub(super) fn small_viewer(scale: Scale) -> BottomScreen {
         folder: own("/gba/screenshots"),
         has_previous: true,
         has_next: true,
+        has_options: true,
         switch: Some(PictureSwitch::Scale(scale)),
         zoom: Some(Zooming {
             percent: None,

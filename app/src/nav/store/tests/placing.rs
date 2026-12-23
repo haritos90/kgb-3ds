@@ -9,6 +9,7 @@ mod questions;
 mod removals;
 mod running;
 mod shared;
+mod shots;
 mod tasks;
 mod waiting;
 
@@ -117,7 +118,8 @@ fn placed_on(test: &str, apps: &[Made], bodies: &[(&str, &[u8])], settings: &Set
 
 /// The same on `sd`.
 pub(super) fn placed_over(sd: Arc<dyn Fs>, apps: &[Made], bodies: &[(&str, &[u8])], settings: &Settings) -> Bench {
-    let (table, site) = site_of(apps);
+    let (table, mut site) = site_of(apps);
+    site.extend(bodies.iter().map(|(name, body)| (format!("{WEB}/{name}"), body.to_vec())));
     let bench = Bench::on_card(sd, settings, Fake::installed(OWN, site));
     for (name, body) in bodies {
         let answer = Site::Body { bytes: body.to_vec(), length: Some(body.len() as u64) };
@@ -173,12 +175,7 @@ fn every_fact(bench: &mut Bench) -> Vec<(String, String)> {
 /// Every fact in view above the sheet.
 pub(super) fn page(bench: &mut Bench) -> Vec<(String, String)> {
     let Top::Properties(page) = bench.screens().0.body else { panic!("no facts above the sheet") };
-    let fact = |row: FactRow| match row {
-        FactRow::Fact { label, value, .. } => (label, value),
-        FactRow::Heading(name) => (String::new(), name),
-        FactRow::Note(note) => panic!("{note}"),
-    };
-    page.rows.rows.into_iter().map(fact).collect()
+    paired(page.rows.rows)
 }
 
 pub(super) fn wait_until(mut is_done: impl FnMut() -> bool, what: &str) {

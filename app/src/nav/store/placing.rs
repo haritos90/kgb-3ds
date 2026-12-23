@@ -317,16 +317,20 @@ pub struct Source {
 }
 
 impl Source {
-    /// Fetches the details file `file`.
+    /// What `link` holds, at most `most` bytes.
     #[optimize(size)]
-    fn details(&self, web: &mut dyn Download, file: &str) -> Result<Details, Fault> {
+    pub(super) fn fetched(&self, web: &mut dyn Download, link: &str, most: usize) -> Result<Vec<u8>, Fault> {
         if self.is_closed.load(Ordering::Acquire) {
             return Err(Failure::ConnectionClosed.into());
         }
-        let link = format!("{DATA_BASE}/apps/{file}.tsv");
-        let body = web
-            .get(&link, &mut |body| check::read_at_most(Watched { body, is_closed: &self.is_closed }, MOST_FILE_BYTES));
-        let bytes = body.map_err(|error| error.fault())?.map_err(|failure| failure.fault())?;
+        let is_closed = &self.is_closed;
+        let body = web.get(link, &mut |body| check::read_at_most(Watched { body, is_closed }, most));
+        body.map_err(|error| error.fault())?.map_err(|failure| failure.fault())
+    }
+
+    /// Fetches the details file `file`.
+    pub(super) fn details(&self, web: &mut dyn Download, file: &str) -> Result<Details, Fault> {
+        let bytes = self.fetched(web, &format!("{DATA_BASE}/apps/{file}.tsv"), MOST_FILE_BYTES)?;
         Details::read(&bytes, file)
     }
 

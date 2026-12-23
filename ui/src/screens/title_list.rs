@@ -21,7 +21,7 @@ use crate::text::Text;
 
 /// A section's name and count sit lower than a row.
 pub(super) const SECTION_HEIGHT: i32 = 15;
-const ICON_SIDE: i32 = 18;
+pub(super) const ICON_SIDE: i32 = 18;
 /// The gamepad a row without an icon shows.
 const PLACEHOLDER_SIDE: i32 = 14;
 const SOURCE_SIDE: usize = 24;
@@ -63,9 +63,9 @@ pub fn list_icon(icon: &[u16]) -> Option<Icon> {
 }
 
 /// The icon `list_icon` made, or the card's gamepad.
-fn icon(canvas: &mut Canvas, x: i32, y: i32, row: &TitleRow, is_selected: bool) {
+pub(super) fn icon(canvas: &mut Canvas, (x, y): (i32, i32), icon: Option<&Icon>, is_selected: bool) {
     let colors = canvas.palette;
-    if let Some(pixels) = row.icon.as_deref().filter(|pixels| pixels.len() == (ICON_SIDE * ICON_SIDE) as usize) {
+    if let Some(pixels) = icon.filter(|pixels| pixels.len() == (ICON_SIDE * ICON_SIDE) as usize) {
         canvas.blit(x, y, ICON_SIDE, pixels);
     } else {
         let fill = if is_selected { colors.selected_tag } else { colors.tag };
@@ -121,7 +121,8 @@ fn title(canvas: &mut Canvas, y: i32, row: &TitleRow, selected_with: Option<Focu
 
 fn title_row(canvas: &mut Canvas, y: i32, row: &TitleRow, selected_with: Option<Focus>, at: Columns) {
     let colors = canvas.palette;
-    icon(canvas, ICON_LEFT, y + (LIST_ROW_HEIGHT - ICON_SIDE) / 2, row, selected_with.is_some());
+    let icon_top = y + (LIST_ROW_HEIGHT - ICON_SIDE) / 2;
+    icon(canvas, (ICON_LEFT, icon_top), row.icon.as_ref(), selected_with.is_some());
     if let Some(shown) = &row.badge {
         badge(canvas, y, shown);
     }

@@ -1,6 +1,6 @@
 //! The Store tab: its sections, lists and cards.
 
-use super::{Action, Focus, List};
+use super::{Action, Focus, Icon, List};
 use crate::lang::Label;
 
 /// One of the tab's lists.
@@ -70,9 +70,10 @@ impl StoreFilter {
 }
 
 /// Where an app or a game stands on this console.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Standing {
     /// Not installed, not new, not listed.
+    #[default]
     Absent,
     /// Not installed; in the store since the last look.
     New,
@@ -153,7 +154,7 @@ pub struct StoreList {
 }
 
 /// One app or game in the list.
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug, Default)]
 pub struct StoreRow {
     pub name: String,
     pub standing: Standing,
@@ -161,6 +162,10 @@ pub struct StoreRow {
     pub detail: String,
     /// A game's region, such as "EUR"; an app's tag.
     pub region: String,
+    /// An app's latest version; empty for a game.
+    pub version: String,
+    /// An app's icon as `list_icon` makes it, once read.
+    pub icon: Option<Icon>,
 }
 
 /// An added store's rows, under the store's name.

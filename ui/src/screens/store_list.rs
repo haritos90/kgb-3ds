@@ -13,6 +13,7 @@ use super::pill::{self, TAG_HEIGHT};
 use super::search;
 use super::select::{self, Band};
 use super::store_panel::chip_label;
+use super::title_list::{self, ICON_SIDE};
 use super::top_list::{Note, Pill, Pills, backdrop, changed_rows, empty, pill_run, row_area, strip};
 use super::writing::{clip, middle_baseline, put_right};
 use crate::canvas::Canvas;
@@ -22,8 +23,12 @@ use crate::model::{AddedList, Focus, Standing, StoreCheck, StoreFilter, StoreLis
 use crate::text::Text;
 
 const NAME_LEFT: i32 = MARGIN + MARK_SIDE + COLUMN_GAP;
-/// The most room a row's detail takes.
+/// The most room a game's publisher takes.
 const DETAIL_ROOM: i32 = 150;
+/// An app's day or stars, one column on every row.
+const FACT_ROOM: i32 = 72;
+/// Its version, left of them.
+const VERSION_ROOM: i32 = 56;
 /// A game's region, right of its detail.
 const REGION_ROOM: i32 = 26;
 /// The strip's note, wide enough for the sort.
@@ -146,23 +151,47 @@ fn standing(canvas: &mut Canvas, x: i32, y: i32, standing: Standing) {
     ink::drawn(shape, MARK_SIDE, STROKE).paint(canvas, x, y, ink);
 }
 
-fn row(canvas: &mut Canvas, y: i32, (section, row): (StoreSection, &StoreRow), selected_with: Option<Focus>) {
+/// Which columns a list's rows have.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Columns {
+    /// Icon, name, version and a fact.
+    Apps,
+    /// The same without icons: an added store has none.
+    AddedApps,
+    /// Name, a fact and the region.
+    Games,
+}
+
+/// A row's right columns; where the last of them starts.
+fn facts(canvas: &mut Canvas, y: i32, columns: Columns, row: &StoreRow) -> i32 {
+    let base = middle_baseline(Text::Caption, y, LIST_ROW_HEIGHT);
+    let put = |canvas: &mut Canvas, right, room, text: &str| match text {
+        "" => right,
+        text => put_right(canvas, Text::Caption, right, base, room, text) - COLUMN_GAP,
+    };
+    if columns == Columns::Games {
+        put(canvas, LIST_RIGHT, REGION_ROOM, &row.region);
+        return put(canvas, LIST_RIGHT - REGION_ROOM - COLUMN_GAP, DETAIL_ROOM, &row.detail);
+    }
+    put(canvas, LIST_RIGHT, FACT_ROOM, &row.detail);
+    put(canvas, LIST_RIGHT - FACT_ROOM - COLUMN_GAP, VERSION_ROOM, &row.version)
+}
+
+fn row(canvas: &mut Canvas, y: i32, (columns, row): (Columns, &StoreRow), selected_with: Option<Focus>) {
     let band = selected_with.map(|focus| if focus == Focus::None { Band::Raised } else { Band::Tint });
     select::band(canvas, (y, LIST_ROW_HEIGHT), band, |canvas| {
         standing(canvas, MARGIN, y + (LIST_ROW_HEIGHT - MARK_SIDE) / 2, row.standing);
-        let base = middle_baseline(Text::Caption, y, LIST_ROW_HEIGHT);
-        let mut right = LIST_RIGHT;
-        if section == StoreSection::Games {
-            put_right(canvas, Text::Caption, right, base, REGION_ROOM, &row.region);
-            right -= REGION_ROOM + COLUMN_GAP;
+        let mut left = NAME_LEFT;
+        if columns == Columns::Apps {
+            let top = y + (LIST_ROW_HEIGHT - ICON_SIDE) / 2;
+            title_list::icon(canvas, (left, top), row.icon.as_ref(), selected_with.is_some());
+            left += ICON_SIDE + COLUMN_GAP;
         }
-        if !row.detail.is_empty() {
-            right = put_right(canvas, Text::Caption, right, base, DETAIL_ROOM, &row.detail) - COLUMN_GAP;
-        }
-        let tag = if section == StoreSection::Homebrew { row.region.as_str() } else { "" };
+        let right = facts(canvas, y, columns, row);
+        let tag = if columns == Columns::Games { "" } else { row.region.as_str() };
         let tagged = if tag.is_empty() { 0 } else { pill::tag_w(tag) + COLUMN_GAP };
-        let name = clip(Text::Body, &row.name, right - tagged - NAME_LEFT, Cut::Middle);
-        let end = canvas.text(Text::Body, NAME_LEFT, middle_baseline(Text::Body, y, LIST_ROW_HEIGHT), &name);
+        let name = clip(Text::Body, &row.name, right - tagged - left, Cut::Middle);
+        let end = canvas.text(Text::Body, left, middle_baseline(Text::Body, y, LIST_ROW_HEIGHT), &name);
         if tagged > 0 {
             let colors = canvas.palette;
             let fill = if selected_with.is_some() { colors.selected_tag } else { colors.tag };
@@ -193,14 +222,15 @@ pub(super) fn changed_store(before: &StoreList, after: &StoreList) -> Option<Vec
 }
 
 pub(super) fn draw(canvas: &mut Canvas, list: &StoreList) {
-    drawn(canvas, list, canvas.label(list.section.label()), StoreFilter::of(list.section));
+    let columns = if list.section == StoreSection::Games { Columns::Games } else { Columns::Apps };
+    drawn(canvas, (list, columns), canvas.label(list.section.label()), StoreFilter::of(list.section));
 }
 
 pub(super) fn added(canvas: &mut Canvas, AddedList { store, list }: &AddedList) {
-    drawn(canvas, list, &store_title(store), StoreFilter::ADDED);
+    drawn(canvas, (list, Columns::AddedApps), &store_title(store), StoreFilter::ADDED);
 }
 
-fn drawn(canvas: &mut Canvas, list: &StoreList, title: &str, filters: &[StoreFilter]) {
+fn drawn(canvas: &mut Canvas, (list, columns): (&StoreList, Columns), title: &str, filters: &[StoreFilter]) {
     let labels = pill_labels(canvas.locale(), filters, &list.counts);
     let pills: Vec<Pill> =
         labels.iter().zip(filters).map(|(label, filter)| Pill { label, is_on: *filter == list.filter }).collect();
@@ -213,7 +243,7 @@ fn drawn(canvas: &mut Canvas, list: &StoreList, title: &str, filters: &[StoreFil
     }
     for (i, each) in shown.iter().enumerate() {
         let selected_with = (list.rows.cursor == Some(i)).then_some(list.focus);
-        row(canvas, LIST_TOP + i as i32 * LIST_ROW_HEIGHT, (list.section, each), selected_with);
+        row(canvas, LIST_TOP + i as i32 * LIST_ROW_HEIGHT, (columns, each), selected_with);
     }
     bar::list_thumb(canvas, LIST_TRACK, shown.len(), &list.rows);
 }

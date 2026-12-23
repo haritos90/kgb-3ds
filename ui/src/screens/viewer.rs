@@ -61,7 +61,7 @@ fn buttons(picture_controls: &PictureControls, language: Language) -> Vec<Button
         button(0, picture::PREVIOUS, picture_controls.has_previous),
         button(1, picture::NEXT, picture_controls.has_next),
         Button { look: Look::Control(tint), ..button(2, switch, picture_controls.switch.is_some()) },
-        button(3, picture::OPTIONS, true),
+        button(3, picture::OPTIONS, picture_controls.has_options),
         button(4, picture::BACK, true),
     ]
     .into_iter()

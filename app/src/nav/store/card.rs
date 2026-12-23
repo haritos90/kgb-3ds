@@ -35,14 +35,19 @@ fn standing(standing: store::Standing) -> Standing {
     }
 }
 
-/// The row's name, mark and the fact its sort follows.
+/// The row's name, mark, version, and its day or stars.
 pub fn row(app: App, sort: SortKey, date: DateFormat) -> StoreRow {
     let detail = match sort {
         SortKey::Stars => stars(app.release),
-        SortKey::Newest => day(app.release, date),
-        _ => app.release.author.clone(),
+        _ => day(app.release, date),
     };
-    StoreRow { name: app.release.name.clone(), standing: standing(app.standing), detail, region: String::new() }
+    StoreRow {
+        name: app.release.name.clone(),
+        standing: standing(app.standing),
+        detail,
+        version: latest(app.release).unwrap_or_default(),
+        ..StoreRow::default()
+    }
 }
 
 /// Where an app is installed: its title, else its file.
@@ -106,24 +111,32 @@ fn here(app: &StoreDetail) -> FactGroup {
     group(Label::GroupHere, [status].into_iter().chain(found).collect())
 }
 
-/// The card's facts: the app, its releases, this console.
-pub fn groups(app: &StoreDetail) -> Vec<FactGroup> {
+/// The app, its releases with their `notes`, this console.
+pub fn groups(app: &StoreDetail, notes: FactGroup) -> Vec<FactGroup> {
     let about = [
         known(Label::FactAuthor, &app.author),
         known(Label::FactLicence, &app.licence),
         known(Label::FactStars, &app.stars),
         categories(app),
     ];
-    vec![
-        group(Label::GroupApp, about.into_iter().chain(described(app)).collect()),
-        group(Label::GroupHomebrew, releases(app).collect()),
-        here(app),
-    ]
+    let about = group(Label::GroupApp, about.into_iter().chain(described(app)).collect());
+    let releases = group(Label::GroupHomebrew, releases(app).collect());
+    // An update is read for what it changes.
+    if app.standing == Standing::Update {
+        vec![releases, notes, about, here(app)]
+    } else {
+        vec![about, releases, here(app), notes]
+    }
 }
 
 /// The same for an app of the added store `from`.
-pub fn groups_from(app: &StoreDetail, from: FactGroup, twin: Option<&str>) -> Vec<FactGroup> {
+pub fn groups_from(app: &StoreDetail, notes: FactGroup, from: FactGroup, twin: Option<&str>) -> Vec<FactGroup> {
     let twin = twin.map(|twin| fact(Label::FactTwin, twin));
     let about = [known(Label::FactAuthor, &app.author), categories(app)].into_iter().chain(releases(app));
-    vec![from, group(Label::GroupApp, about.chain(twin).chain(described(app)).collect()), here(app)]
+    let about = group(Label::GroupApp, about.chain(twin).chain(described(app)).collect());
+    if app.standing == Standing::Update {
+        vec![notes, from, about, here(app)]
+    } else {
+        vec![from, about, here(app), notes]
+    }
 }

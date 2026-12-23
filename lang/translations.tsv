@@ -2285,6 +2285,7 @@ action_remove_missing	BODY	220	31	Remove missing
 action_screens_off	BODY	140	20	Screens off
 action_playing	BODY	140	20	Playing
 control_player	BOLD	90	12	Player
+count_shots	BOLD	122	16	{} screenshot|{} screenshots
 count_stars	BOLD	100	13	{} star|{} stars
 store_standing_absent	LABEL	120	19	Not installed
 store_standing_new	LABEL	120	19	New in the store
@@ -2312,10 +2313,13 @@ value_not_offered	BOLD	133	18	Not offered
 value_full	SMALL	133	22	Full
 group_app	FINE	200	36	App
 group_game	FINE	200	36	Game
+group_notes	FINE	200	36	What's new
 group_here	FINE	200	36	On this console
 store_install	BODY	200	28	Install
 store_update	BODY	200	28	Update
 store_install_again	BODY	200	28	Install again
+store_shots	BODY	200	28	Screenshots
+shot_not_shown	TITLE	360	40	Screenshot not shown
 store_remove	BODY	200	28	Remove
 store_update_all	BODY	200	28	Update all
 button_update	BOLD	98	13	Update

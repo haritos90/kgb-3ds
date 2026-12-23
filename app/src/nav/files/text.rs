@@ -166,6 +166,7 @@ impl State {
             total,
             shift: TEXT_WINDOW.shift(offset),
             header: Some(Command::new(Key::Y, language::string(Label::ControlReader))),
+            more: None,
         })
     }
 }

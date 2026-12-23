@@ -13,6 +13,7 @@ pub mod note;
 pub mod noted;
 pub mod pattern;
 pub mod place;
+pub mod prose;
 mod release;
 pub mod removal;
 mod run;

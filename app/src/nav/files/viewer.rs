@@ -176,6 +176,7 @@ impl State {
             folder: self.dir.clone(),
             has_previous: !self.is_zoomed() && self.neighbour(-1).is_some(),
             has_next: !self.is_zoomed() && self.neighbour(1).is_some(),
+            has_options: true,
             switch: self.cursor_switch(),
             zoom: self.cursor_shown().and_then(Shown::zooming),
         })

@@ -6,6 +6,7 @@ mod ask;
 mod card;
 mod deeds;
 mod details;
+mod extras;
 mod game_card;
 mod games;
 mod homebrew;
@@ -18,6 +19,8 @@ mod placing;
 mod reading;
 mod sheet;
 mod shelf;
+mod shots;
+mod shown;
 #[cfg(test)]
 mod tests;
 mod work;
@@ -31,23 +34,22 @@ use server::store::shelf::Share;
 use server::store::{Filter, Section, Sort};
 use ui::Label;
 use ui::model::controls::store::{DETAILS, OPTIONS, SECTION, VIEW};
-use ui::model::{
-    Action, AddedList, AddedPanel, Binding, Bottom, Focus, Key, Place, Search, Standing, StoreFilter, StoreItem,
-    StoreList, StorePanel, StoreRow, StoreSection, Top,
-};
+use ui::model::{Key, Place, Search, StoreFilter, StoreItem, StoreSection};
 use ui::pace::{Glide, Stamp};
 use ui::screens::{self, STORE_LIST_ROWS};
 
 use self::added::Added;
-use self::details::Details;
+use self::details::{Details, SHOTS_KEY};
+use self::extras::Extras;
 use self::games::Games;
 use self::homebrew::Homebrew;
 use self::known::state_of;
 use self::options::{Options, Target};
 use self::pages::Choice;
 pub use self::sheet::Sheet;
+use self::shots::Shots;
 use self::work::Work;
-use super::{Ask, Control, Effect, Frame, Keys, RowCursor, TextInput, cycle, link, titles};
+use super::{Ask, Effect, Frame, Keys, RowCursor, TextInput, cycle, link, titles};
 use crate::app::App;
 use crate::language;
 use crate::period::{SLIDE, SLIDE_STEP};
@@ -69,6 +71,9 @@ enum Page {
         at: RowCursor,
     },
     Details,
+    Shots {
+        is_from_options: bool,
+    },
 }
 
 /// How a section is filtered, searched and scrolled.
@@ -98,6 +103,8 @@ pub struct State {
     place: Place,
     options: Options,
     details: Details,
+    extras: Extras,
+    shots: Shots,
     /// The row that Options or Details belongs to.
     opened: Option<Target>,
     work: Work,
@@ -125,11 +132,6 @@ fn filter(filter: Filter) -> StoreFilter {
     }
 }
 
-/// A row past those read so far.
-fn unread() -> StoreRow {
-    StoreRow { name: String::new(), standing: Standing::Absent, detail: String::new(), region: String::new() }
-}
-
 impl State {
     pub fn new() -> Box<State> {
         Box::new(State {
@@ -142,6 +144,8 @@ impl State {
             place: Place::default(),
             options: Options::default(),
             details: Details::default(),
+            extras: Extras::default(),
+            shots: Shots::default(),
             opened: None,
             work: Work::default(),
             pills: Glide::new(SLIDE, SLIDE_STEP),
@@ -201,6 +205,8 @@ impl State {
         self.added.follow(frame, titles, self.work.turn(), self.page == Page::Details);
         self.slide_filters(frame.now);
         self.follow_opened();
+        self.follow_extras(frame.app);
+        self.follow_shots(frame.app);
         self.follow_options(frame.app);
         self.fit_details(frame);
     }
@@ -310,7 +316,9 @@ impl State {
             Page::Values { of, at } => return self.values_input(frame.app, keys, of, at),
             Page::Details if keys.is_pressed(Key::B) => self.page = Page::Panel,
             Page::Details if keys.is_pressed(Key::A) => return self.run_sheet(frame.app),
+            Page::Details if keys.is_pressed(SHOTS_KEY) => self.open_shots(),
             Page::Details => self.details.input(keys),
+            Page::Shots { is_from_options } => self.shots_input(keys, is_from_options),
         }
         Effect::None
     }
@@ -384,110 +392,6 @@ impl State {
             self.apps_mut().go_to_top();
         }
         self.page = Page::Panel;
-    }
-
-    /// The bottom line: keys where they act.
-    pub fn controls(&self, frame: &Frame) -> Vec<Control> {
-        let back = Control::hint(&[Key::B], language::text(Label::HintBack));
-        let choose = Control::hint(&[Key::A], language::text(Label::HintChoose));
-        match self.page {
-            Page::Panel => {
-                let open = self.has_item().then(|| Control::bound(&DETAILS));
-                let section = Control::listed(&[SECTION.key], SECTION.label);
-                let is_searched = self.chosen().search.is_active();
-                let clear = is_searched.then(|| Control::named(&[Key::B], Label::ControlClearSearch));
-                open.into_iter().chain([section]).chain(clear).collect()
-            }
-            Page::Options => self.ready_act().map(|_| choose).into_iter().chain([back]).collect(),
-            Page::View { .. } | Page::Values { .. } => vec![choose, back],
-            Page::Details => self.run_control(frame.app).into_iter().chain([back]).collect(),
-        }
-    }
-
-    /// What the open page acts on.
-    fn focus(&self) -> Focus {
-        match self.page {
-            Page::Options => Focus::Item,
-            Page::View { .. } | Page::Values { .. } => Focus::List,
-            Page::Panel | Page::Details => Focus::None,
-        }
-    }
-
-    fn row(&self, at: usize, frame: &Frame) -> StoreRow {
-        let date = frame.settings.date;
-        let row = match self.section {
-            StoreSection::Homebrew => self.apps().app(at).map(|app| {
-                let region = self.twin(at).map_or_default(|_| language::string(Label::StripHomebrew));
-                StoreRow { region, ..card::row(app, self.apps().sort.key, date) }
-            }),
-            StoreSection::Games => self
-                .games
-                .line(at)
-                .map(|line| game_card::row(line, self.games.has_table(), self.games.shown_sort().key, date)),
-        };
-        row.unwrap_or_else(unread)
-    }
-
-    pub fn top(&self, frame: &Frame) -> Top {
-        if self.page == Page::Details {
-            return self.details.top();
-        }
-        let chosen = self.chosen();
-        let is_narrowed = match self.section {
-            StoreSection::Homebrew => self.apps().category.is_some(),
-            StoreSection::Games => self.games.is_narrowed(),
-        };
-        let list = StoreList {
-            section: self.section,
-            summary: pages::order_label(self.sort()),
-            search: chosen.search.text().to_string(),
-            check: self.check(frame.app),
-            is_narrowed,
-            has_table: self.has_table(),
-            filter: filter(chosen.filter),
-            shift: self.pills.place(),
-            focus: self.focus(),
-            counts: self.counts(),
-            rows: chosen.cursor.list(self.total(), STORE_LIST_ROWS, |at| self.row(at, frame)),
-        };
-        match self.added.source() {
-            Some(_) => Top::AddedStore(AddedList { store: self.added.name(), list }),
-            None => Top::Store(list),
-        }
-    }
-
-    pub fn bottom(&self, frame: &Frame) -> Bottom {
-        match self.page {
-            Page::Panel => self.panel_bottom(frame),
-            Page::Options => self.options_bottom(frame.app),
-            Page::View { at } => self.view_bottom(at),
-            Page::Values { of, .. } => self.values_bottom(of),
-            Page::Details => self.details_bottom(frame),
-        }
-    }
-
-    fn panel_bottom(&self, frame: &Frame) -> Bottom {
-        let (chosen, total, item) = (self.chosen(), self.total(), self.item(frame));
-        let counted = [chosen.cursor.cursor() + 1, total].map(|count| language::count(count as u64));
-        let position =
-            if total == 0 { String::new() } else { language::fill(Label::PositionOf, &[&counted[0], &counted[1]]) };
-        let action = |binding: Binding, is_enabled| Action { binding, is_primary: binding == DETAILS, is_enabled };
-        let panel = StorePanel {
-            section: self.section,
-            position,
-            filter: filter(chosen.filter),
-            shift: self.chips.place(),
-            is_searched: chosen.search.is_active(),
-            actions: vec![action(DETAILS, item.is_some()), action(OPTIONS, true), action(VIEW, true)],
-            item,
-        };
-        match self.added_store(frame) {
-            Some(store) => {
-                let twin = self.twin(chosen.cursor.cursor()).map_or_default(str::to_string);
-                Bottom::AddedStore(Box::new(AddedPanel { panel, twin, store }))
-            }
-            None => Bottom::StorePanel(panel),
-        }
     }
 
     /// The bytes each section holds beside the tables.

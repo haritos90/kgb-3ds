@@ -1,13 +1,16 @@
 //! All that is known of the selected row, scrolled.
 
-use ui::Language;
-use ui::model::{Bottom, FactGroup, FactRow, StoreItem, Top};
+use ui::model::{Bottom, Command, FactGroup, FactRow, Key, Pager, StoreItem, Top};
 use ui::screens::{PROPERTY_ROWS, PROPERTY_WINDOW, property_rows};
+use ui::{Label, Language};
 
 use super::{Page, State, card, game_card};
 use crate::language;
 use crate::nav::fact_page::{self, Head, moved, scrolled};
 use crate::nav::{Frame, Keys};
+
+/// Opens the app's screenshots.
+pub(super) const SHOTS_KEY: Key = Key::X;
 
 /// The open row's facts, long values wrapped.
 #[derive(Default)]
@@ -69,9 +72,9 @@ impl State {
                         // Its row stands before the words come.
                         app.description = language::PENDING.into();
                     }
-                    card::groups_from(&app, from, self.twin(self.chosen().cursor.cursor()))
+                    card::groups_from(&app, self.notes(), from, self.twin(self.chosen().cursor.cursor()))
                 }
-                None => card::groups(&app),
+                None => card::groups(&app, self.notes()),
             },
             StoreItem::Game(game) => game_card::groups(self.games.line(self.chosen().cursor.cursor())?, &game),
         })
@@ -93,6 +96,13 @@ impl State {
             None => Default::default(),
         };
         let (offset, total) = self.details.place();
-        self.with_run(frame.app, fact_page::bottom(Head { name, detail, icon: None }, offset, total))
+        let page = self.with_run(frame.app, fact_page::bottom(Head { name, detail, icon: None }, offset, total));
+        match (page, self.extras.shots().len()) {
+            (Bottom::Pager(pager), shots @ 1..) => {
+                let more = Command::new(SHOTS_KEY, language::counted(Label::CountShots, shots));
+                Bottom::Pager(Pager { more: Some(more), ..pager })
+            }
+            (page, _) => page,
+        }
     }
 }

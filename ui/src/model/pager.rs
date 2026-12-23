@@ -29,6 +29,8 @@ pub enum FactRow {
     Heading(String),
     /// A wrapped value's later lines have an empty label.
     Fact { label: String, value: String, is_ahead: bool },
+    /// A line of running text across the page.
+    Line(String),
     /// A muted line under a group's facts.
     Note(String),
 }
@@ -38,7 +40,7 @@ impl FactRow {
     pub fn label(&self) -> Option<&str> {
         match self {
             FactRow::Fact { label, .. } => Some(label),
-            FactRow::Heading(_) | FactRow::Note(_) => None,
+            FactRow::Heading(_) | FactRow::Line(_) | FactRow::Note(_) => None,
         }
     }
 }
@@ -48,6 +50,8 @@ impl FactRow {
 pub struct FactGroup {
     pub heading: String,
     pub facts: Vec<Pair>,
+    /// Running text under them, a paragraph each.
+    pub lines: Vec<String>,
     /// Places of the facts dated after the console's clock.
     pub ahead: Vec<usize>,
     /// Said under the facts when some are ahead.
@@ -114,4 +118,6 @@ pub struct Pager {
     pub shift: i32,
     /// A header button at the right; the range moves down.
     pub header: Option<Command>,
+    /// A wide button under the card.
+    pub more: Option<Command>,
 }

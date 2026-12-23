@@ -190,8 +190,16 @@ fn at_cursor(bench: &mut Bench) -> String {
 /// Chooses Options' row `label`.
 fn option(bench: &mut Bench, label: &str) -> Flow {
     bench.press(Key::X);
-    let row = pairs(&menu(bench)).iter().position(|(name, _)| *name == label).expect(label);
-    bench.tap(Touch::Row(row))
+    let mut shown = menu(bench);
+    for _ in 0..shown.rows.total {
+        if let Some(row) = pairs(&shown).iter().position(|(name, _)| *name == label) {
+            return bench.tap(Touch::Row(row));
+        }
+        // A long menu scrolls to the row.
+        bench.press(Key::Down);
+        shown = menu(bench);
+    }
+    panic!("no row {label}");
 }
 
 /// Types `text` into the search, from Options.
@@ -215,25 +223,35 @@ fn show(bench: &mut Bench, filter: StoreFilter) {
 /// Every fact of the Details page, scrolled through.
 fn details(bench: &mut Bench) -> Vec<(String, String)> {
     bench.press(Key::A);
-    let mut found = Vec::new();
+    let found = rows(bench);
+    bench.press(Key::B);
+    paired(found)
+}
+
+/// Every row of the open facts, scrolled through.
+fn rows(bench: &mut Bench) -> Vec<FactRow> {
+    let mut found: Vec<FactRow> = Vec::new();
     loop {
         let Top::Properties(page) = bench.screens().0.body else { panic!("not Details") };
-        for (at, row) in page.rows.rows.iter().enumerate().map(|(i, row)| (page.rows.first + i, row)) {
-            if at < found.len() {
-                continue;
-            }
-            found.push(match row {
-                FactRow::Fact { label, value, .. } => (label.clone(), value.clone()),
-                FactRow::Heading(name) => (String::new(), name.clone()),
-                FactRow::Note(note) => panic!("{note}"),
-            });
-        }
+        found.extend(page.rows.rows.iter().skip(found.len() - page.rows.first).cloned());
         if found.len() >= page.rows.total {
-            break;
+            return found;
         }
         bench.press(Key::Right);
     }
-    bench.press(Key::B);
+}
+
+/// Facts and headings as pairs, change notes left out.
+fn paired(rows: Vec<FactRow>) -> Vec<(String, String)> {
+    let mut found = Vec::new();
+    for row in rows {
+        match row {
+            FactRow::Fact { label, value, .. } => found.push((label, value)),
+            FactRow::Heading(name) => found.push((String::new(), name)),
+            FactRow::Line(_) => found.retain(|(_, name)| name != "What's new"),
+            FactRow::Note(note) => panic!("{note}"),
+        }
+    }
     found
 }
 

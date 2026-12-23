@@ -5,8 +5,9 @@ use ui::model::{
     BottomScreen, Focus, Found, Standing, StoreCheck, StoreDetail, StoreFilter, StoreItem, StoreRow, StoreSection,
     TopScreen,
 };
+use ui::screens::list_icon;
 
-use super::super::{dates, language, own};
+use super::super::{art, dates, language, own};
 use super::{Listing, at, summary};
 
 const SECTION: StoreSection = StoreSection::Homebrew;
@@ -28,48 +29,55 @@ struct Sample {
     name: &'static str,
     author: &'static str,
     stars: u64,
+    version: &'static str,
     day: &'static str,
     standing: Standing,
 }
 
-const fn sample(name: &'static str, author: &'static str, stars: u64, day: &'static str, standing: Standing) -> Sample {
-    Sample { name, author, stars, day, standing }
+const fn sample(
+    name: &'static str,
+    author: &'static str,
+    stars: u64,
+    (version, day): (&'static str, &'static str),
+    standing: Standing,
+) -> Sample {
+    Sample { name, author, stars, version, day, standing }
 }
 
 /// Eight apps in the middle of the list, by name.
 const APPS: [Sample; 8] = [
-    sample("Dune Racer 3D", "Mira Alder", 1240, "2026-10-02", Standing::Absent),
-    sample("Ember Player", "Tomas Velde", 14762, "2026-11-12", Standing::Installed),
-    sample("Fjord Notes", "Nova Studio", 38, "2025-08-19", Standing::Absent),
-    sample("Gearbox Saves", "Kestrel Labs", 3120, "2026-11-20", Standing::Update),
-    sample("Harbor Sync", "Ivo Penn", 612, "2026-09-14", Standing::Absent),
-    sample("Ion Sketch", "Lena Brook", 7, "2026-11-24", Standing::New),
-    sample("Juniper Radio", "Oskar Finch", 905, "2026-06-30", Standing::Installed),
-    sample("Kestrel Chess", "Pia Marsh", 86, "2024-12-05", Standing::Absent),
+    sample("Dune Racer 3D", "Mira Alder", 1240, ("v1.2.0", "2026-10-02"), Standing::Absent),
+    sample("Ember Player", "Tomas Velde", 14762, ("v5.0.2", "2026-11-12"), Standing::Installed),
+    sample("Fjord Notes", "Nova Studio", 38, ("v0.9", "2025-08-19"), Standing::Absent),
+    sample("Gearbox Saves", "Kestrel Labs", 3120, ("2.4.1", "2026-11-20"), Standing::Update),
+    sample("Harbor Sync", "Ivo Penn", 612, ("v1.1.0", "2026-09-14"), Standing::Absent),
+    sample("Ion Sketch", "Lena Brook", 7, ("v0.3.0-beta", "2026-11-24"), Standing::New),
+    sample("Juniper Radio", "Oskar Finch", 905, ("3.6", "2026-06-30"), Standing::Installed),
+    sample("Kestrel Chess", "Pia Marsh", 86, ("v2.10.3", "2024-12-05"), Standing::Absent),
 ];
 
 /// Eight installed apps, the Installed filter's rows.
 const MINE: [Sample; 8] = [
-    sample("Anvil Backup", "Dara Quill", 211, "2026-08-03", Standing::Installed),
-    sample("Ember Player", "Tomas Velde", 14762, "2026-11-12", Standing::Installed),
-    sample("Frost Calendar", "Nova Studio", 54, "2026-05-21", Standing::Installed),
-    sample("Gearbox Saves", "Kestrel Labs", 3120, "2026-11-20", Standing::Update),
-    sample("Hollow Notes", "Ivo Penn", 19, "2025-12-11", Standing::Installed),
-    sample("Juniper Radio", "Oskar Finch", 905, "2026-06-30", Standing::Installed),
-    sample("Kite Browser", "Lena Brook", 402, "2026-10-29", Standing::Update),
-    sample("Lumen Camera", "Pia Marsh", 77, "2026-04-17", Standing::Installed),
+    sample("Anvil Backup", "Dara Quill", 211, ("v2.3.0", "2026-08-03"), Standing::Installed),
+    sample("Ember Player", "Tomas Velde", 14762, ("v5.0.2", "2026-11-12"), Standing::Installed),
+    sample("Frost Calendar", "Nova Studio", 54, ("1.0.1", "2026-05-21"), Standing::Installed),
+    sample("Gearbox Saves", "Kestrel Labs", 3120, ("2.4.1", "2026-11-20"), Standing::Update),
+    sample("Hollow Notes", "Ivo Penn", 19, ("v0.7", "2025-12-11"), Standing::Installed),
+    sample("Juniper Radio", "Oskar Finch", 905, ("3.6", "2026-06-30"), Standing::Installed),
+    sample("Kite Browser", "Lena Brook", 402, ("v12.0.1", "2026-10-29"), Standing::Update),
+    sample("Lumen Camera", "Pia Marsh", 77, ("v1.8.2", "2026-04-17"), Standing::Installed),
 ];
 
 /// Eight apps a search for "em" finds.
 const MATCHES: [Sample; 8] = [
-    sample("Anemone Draw", "Mira Alder", 33, "2026-03-09", Standing::Absent),
-    sample("Chemist Quiz", "Oskar Finch", 8, "2025-02-14", Standing::Absent),
-    sample("Ember Player", "Tomas Velde", 14762, "2026-11-12", Standing::Installed),
-    sample("Gem Quest", "Kestrel Labs", 640, "2026-09-02", Standing::Absent),
-    sample("Lemon Tracker", "Dara Quill", 121, "2026-11-22", Standing::New),
-    sample("Memory Cards", "Nova Studio", 96, "2026-07-30", Standing::Absent),
-    sample("Remote Pad", "Ivo Penn", 2210, "2026-10-08", Standing::Update),
-    sample("Tempo Clock", "Lena Brook", 15, "2026-01-19", Standing::Absent),
+    sample("Anemone Draw", "Mira Alder", 33, ("v0.4", "2026-03-09"), Standing::Absent),
+    sample("Chemist Quiz", "Oskar Finch", 8, ("v3.1.0", "2025-02-14"), Standing::Absent),
+    sample("Ember Player", "Tomas Velde", 14762, ("v5.0.2", "2026-11-12"), Standing::Installed),
+    sample("Gem Quest", "Kestrel Labs", 640, ("v1.0", "2026-09-02"), Standing::Absent),
+    sample("Lemon Tracker", "Dara Quill", 121, ("v2.2.0", "2026-11-22"), Standing::New),
+    sample("Memory Cards", "Nova Studio", 96, ("1.5", "2026-07-30"), Standing::Absent),
+    sample("Remote Pad", "Ivo Penn", 2210, ("v4.0.0-rc2", "2026-10-08"), Standing::Update),
+    sample("Tempo Clock", "Lena Brook", 15, ("v0.2", "2026-01-19"), Standing::Absent),
 ];
 
 /// A star count in words, grouped as the settings say.
@@ -79,11 +87,14 @@ fn stars(count: u64) -> String {
 
 fn row(app: &Sample, sort: Sort) -> StoreRow {
     let detail = match sort {
-        Sort::Name => own(app.author),
         Sort::Stars => stars(app.stars),
-        Sort::Newest => dates::full(app.day),
+        Sort::Name | Sort::Newest => dates::full(app.day),
     };
-    StoreRow { name: own(app.name), standing: app.standing, detail, region: String::new() }
+    // One row keeps the placeholder of an app without an icon.
+    let hue = app.name.bytes().map(u32::from).sum::<u32>() % 12;
+    let icon = (app.name != "Harbor Sync").then(|| list_icon(&art(24, hue))).flatten();
+    let (name, version) = (own(app.name), own(app.version));
+    StoreRow { name, standing: app.standing, detail, version, icon, ..StoreRow::default() }
 }
 
 /// The apps by `sort`: names rise, stars and days fall.

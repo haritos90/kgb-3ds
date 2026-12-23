@@ -37,29 +37,38 @@ pub const STORES: [&str; 8] = [
 struct Sample {
     name: &'static str,
     author: &'static str,
+    version: &'static str,
+    day: &'static str,
     standing: Standing,
     is_twin: bool,
 }
 
-const fn sample(name: &'static str, author: &'static str, standing: Standing, is_twin: bool) -> Sample {
-    Sample { name, author, standing, is_twin }
+const fn sample(
+    name: &'static str,
+    author: &'static str,
+    (version, day): (&'static str, &'static str),
+    standing: Standing,
+    is_twin: bool,
+) -> Sample {
+    Sample { name, author, version, day, standing, is_twin }
 }
 
 /// Eight apps in the middle of the list.
 const APPS: [Sample; 8] = [
-    sample("Ember Player", "Tomas Velde", Standing::Installed, false),
-    sample("Glass Tides", "Pia Marsh", Standing::Absent, false),
-    sample("Harbor Chat", "Mira Alder", Standing::Installed, false),
-    sample("Ink Garden", "Lena Brook", Standing::Absent, false),
-    sample(TWIN, "Ivo Penn", Standing::Absent, true),
-    sample("Moth Radio", "Oskar Finch", Standing::Update, false),
-    sample("Night Ferry", "Dara Quill", Standing::Absent, false),
-    sample("Paper Comet", "Kestrel Labs", Standing::Absent, false),
+    sample("Ember Player", "Tomas Velde", ("v5.0.2", "2026-11-12"), Standing::Installed, false),
+    sample("Glass Tides", "Pia Marsh", ("v1.4", "2026-02-27"), Standing::Absent, false),
+    sample("Harbor Chat", "Mira Alder", ("v0.8.1", "2026-09-30"), Standing::Installed, false),
+    sample("Ink Garden", "Lena Brook", ("2.0", "2025-10-05"), Standing::Absent, false),
+    sample(TWIN, "Ivo Penn", ("v3.2.0", "2026-12-01"), Standing::Absent, true),
+    sample("Moth Radio", "Oskar Finch", ("v1.9.9", "2026-11-28"), Standing::Update, false),
+    sample("Night Ferry", "Dara Quill", ("v0.6", "2024-08-16"), Standing::Absent, false),
+    sample("Paper Comet", "Kestrel Labs", ("v1.1.3", "2026-07-07"), Standing::Absent, false),
 ];
 
 fn row(app: &Sample) -> StoreRow {
     let region = if app.is_twin { text(Label::StripHomebrew) } else { String::new() };
-    StoreRow { name: own(app.name), standing: app.standing, detail: own(app.author), region }
+    let (name, detail, version) = (own(app.name), dates::full(app.day), own(app.version));
+    StoreRow { name, standing: app.standing, detail, region, version, icon: None }
 }
 
 /// The store's apps by name, `cursor` on one.

@@ -73,7 +73,7 @@ pub(super) const RELEASED: [Sample; 8] = [
 
 /// `game` with `detail`, the fact the sort follows.
 pub(super) fn row(game: &Sample, detail: String) -> StoreRow {
-    StoreRow { name: own(game.name), standing: game.standing, detail, region: own(game.region) }
+    StoreRow { name: own(game.name), standing: game.standing, detail, region: own(game.region), ..StoreRow::default() }
 }
 
 /// The games by name with their publishers, `cursor` on one.
@@ -121,8 +121,7 @@ fn absent() -> Listing {
 fn unread() -> Listing {
     let mut listing = list(7);
     for row in listing.rows.iter_mut().skip(5) {
-        *row =
-            StoreRow { name: String::new(), standing: Standing::Absent, detail: String::new(), region: String::new() };
+        *row = StoreRow::default();
     }
     listing
 }

@@ -75,7 +75,7 @@ fn properties(bench: &mut Bench) -> Vec<(String, String)> {
         found.extend(page.rows.rows.into_iter().filter_map(|row| match row {
             FactRow::Heading(name) => Some((name, String::new())),
             FactRow::Fact { label, value, .. } => Some((label, value)),
-            FactRow::Note(_) => None,
+            FactRow::Line(_) | FactRow::Note(_) => None,
         }));
         if is_last {
             break;

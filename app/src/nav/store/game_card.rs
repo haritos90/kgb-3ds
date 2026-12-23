@@ -53,7 +53,8 @@ pub fn row(line: &Line, has_table: bool, sort: SortKey, date: DateFormat) -> Sto
         SortKey::Released => day(game.and_then(|game| game.released), date),
         _ => game.map_or_default(|game| game.publisher.clone()),
     };
-    StoreRow { name: line.row.name().to_string(), standing: standing(line, has_table), detail, region: region(game) }
+    let (name, standing) = (line.row.name().to_string(), standing(line, has_table));
+    StoreRow { name, standing, detail, region: region(game), ..StoreRow::default() }
 }
 
 /// A Virtual Console game's system, then the genres.
