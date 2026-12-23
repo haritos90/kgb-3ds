@@ -80,7 +80,7 @@ pub fn address(text: &str) -> Result<String> {
     let link = if text.contains("://") { text.into() } else { format!("{SCHEME}{text}") };
     let address = Address::parse(&link)?;
     if !address.is_secure {
-        return Err(Fault { failure: Failure::NotEncrypted, detail: Some(named(&logged(&link))) });
+        return Err(Fault { failure: Failure::LinkNotEncrypted, detail: Some(named(&logged(&link))) });
     }
     let link = format!("{SCHEME}{}{}", address.authority(), plain(&address.path));
     // Escapes make it longer than what was typed.

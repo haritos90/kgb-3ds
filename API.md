@@ -696,6 +696,7 @@ Every failure has a `code` and a status. `error` is the English text of the defa
 | `link_unsupported` | 400 | Link is not http or https |
 | `link_too_long` | 400 | Link too long |
 | `link_to_console` | 400 | Link points to this console |
+| `link_not_encrypted` | 400 | Address not encrypted |
 | `too_many_links` | 400 | Too many links |
 | `links_waiting` | 409 | Too many links waiting |
 | `installs_waiting` | 409 | Too many installs waiting |

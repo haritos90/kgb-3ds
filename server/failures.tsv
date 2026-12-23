@@ -30,6 +30,7 @@ link_credentials	400	error_link_credentials	fix_check_link
 link_unsupported	400	error_link_unsupported	fix_check_link
 link_too_long	400	error_link_too_long	fix_check_link
 link_to_console	400	error_link_to_console	fix_check_link
+link_not_encrypted	400	error_not_encrypted	fix_use_https
 too_many_links	400	error_too_many_links	fix_fewer_links
 links_waiting	409	error_links_waiting	fix_wait_links
 installs_waiting	409	error_installs_waiting	fix_retry_later
@@ -228,6 +229,6 @@ nothing_extracted	502	error_nothing_extracted	fix_report_if_lasts
 not_a_store	415	error_not_a_store	fix_check_link
 store_version	415	error_store_version	fix_report_if_lasts
 store_too_many_apps	413	error_store_too_many_apps	fix_report_if_lasts
-store_listed	409	error_store_listed	fix_refresh
+store_listed	409	error_store_listed	fix_check_link
 store_covered	409	error_store_covered	fix_signed_store
 stores_full	409	error_stores_full	fix_remove_store

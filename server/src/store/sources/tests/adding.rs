@@ -2,6 +2,8 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use lang::Label;
+
 use super::*;
 use crate::storage::STORES_FILE;
 
@@ -80,12 +82,30 @@ fn the_length_of_an_address_counts_as_it_is_kept() {
 #[test]
 fn addresses_that_may_not_be_asked_are_refused_unasked() {
     let shop = shop("refused");
-    assert_eq!(refusal(&shop, "http://store.example.org/a.unistore"), Failure::NotEncrypted);
+    assert_eq!(refusal(&shop, "http://store.example.org/a.unistore"), Failure::LinkNotEncrypted);
     assert_eq!(refusal(&shop, "https://me:word@store.example.org/a"), Failure::LinkCredentials);
     assert_eq!(refusal(&shop, "ftp://store.example.org/a"), Failure::LinkUnsupported);
     assert_eq!(refusal(&shop, ""), Failure::LinkInvalid);
     assert_eq!(refusal(&shop, &format!("https://store.example.org/{}", "a".repeat(1000))), Failure::LinkTooLong);
     assert!(shop.asked().is_empty() && !shop.sources.is_waiting() && shop.rig.state.finished().is_empty());
+}
+
+#[test]
+fn every_refusal_of_an_address_says_what_to_change() {
+    let (shop, _) = stocked("advice", &[]);
+    let advice = |link: &str| refusal(&shop, link).fix_label();
+    let own = "https://db.universal-team.net/unistore/universal-db.unistore";
+    let wanted = [
+        ("http://store.example.org/a.unistore", Label::FixUseHttps),
+        (LINK, Label::FixCheckLink),
+        ("ftp://store.example.org/a", Label::FixCheckLink),
+        (own, Label::FixSignedStore),
+    ];
+    for (link, fix) in wanted {
+        assert_eq!(advice(link), fix, "{link}");
+    }
+    // A download that loses its encryption is no typing mistake.
+    assert_eq!(Failure::NotEncrypted.fix_label(), Label::FixReportIfLasts);
 }
 
 #[test]
