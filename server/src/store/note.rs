@@ -19,7 +19,6 @@ use crate::storage::STORE_FILE;
 use gone::take_back;
 pub use offered::Offered;
 pub use owned::{Holder, Owned, every_file};
-pub(super) use placed::seen;
 pub use placed::{File, Moved, Placed};
 
 /// The most the file holds.

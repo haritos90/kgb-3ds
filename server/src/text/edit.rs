@@ -127,11 +127,6 @@ fn is_in_job(state: &State, path: &str) -> bool {
     state.with_transfers(|list| list.iter().any(|transfer| touches(transfer.job())))
 }
 
-/// A file's size and time, to tell a change by.
-fn seen(entry: &Entry) -> Seen {
-    Seen { size: entry.size, mtime: entry.mtime }
-}
-
 /// `path` read whole, if it is plain UTF-8 text.
 pub fn open(fs: &dyn Fs, state: &State, path: &str) -> Result<Opened, NotOpened> {
     if let Some(refused) = refusal(state, path) {
@@ -157,7 +152,7 @@ pub fn open(fs: &dyn Fs, state: &State, path: &str) -> Result<Opened, NotOpened>
         return Err(NotOpened::Refused(Refusal::NotText));
     }
     let text = String::from_utf8(bytes).map_err(|_| NotOpened::Refused(Refusal::NotText))?;
-    Ok(Opened { text, has_bom, seen: seen(&found) })
+    Ok(Opened { text, has_bom, seen: Seen::of(&found) })
 }
 
 /// What Save writes, and the file as last seen.
@@ -211,7 +206,7 @@ pub enum Saved {
 fn is_unchanged(fs: &dyn Fs, path: &str, found: &Entry, seen_before: Seen, over: Over<'_>) -> Result<bool, Fault> {
     match over {
         Over::Changed => Ok(true),
-        Over::Unchanged => Ok(seen(found) == seen_before),
+        Over::Unchanged => Ok(Seen::of(found) == seen_before),
         Over::Expected(expected) => {
             if found.size != expected.len() as u64 {
                 return Ok(false);
@@ -255,7 +250,7 @@ pub fn save(fs: &dyn Fs, state: &Arc<State>, draft: &Draft, over: Over<'_>) -> R
     let active = state.begin(job, draft.bytes(), draft.reach);
     let saved = write(fs, state, &active.transfer, draft).and_then(|()| {
         let written = card::metadata(fs, path)?.ok_or(Failure::NotFound)?;
-        Ok(Saved::Done { undo: active.transfer.undo(), seen: seen(&written) })
+        Ok(Saved::Done { undo: active.transfer.undo(), seen: Seen::of(&written) })
     });
     match &saved {
         Ok(_) => {

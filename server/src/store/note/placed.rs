@@ -11,11 +11,6 @@ use crate::undo::Seen;
 /// Parts a file's size from its time.
 const SEEN_MARK: char = '/';
 
-/// `found` as a later look compares it.
-pub(in crate::store) fn seen(found: &Entry) -> Seen {
-    Seen { size: found.size, mtime: found.mtime }
-}
-
 /// A file a script placed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct File {
@@ -33,13 +28,13 @@ pub struct File {
 impl File {
     /// Whether `found` is this file, unchanged.
     pub fn is(&self, found: &Entry) -> bool {
-        let found = (!found.is_folder).then(|| seen(found));
+        let found = (!found.is_folder).then(|| Seen::of(found));
         found.is_some() && (found == Some(self.seen) || found == self.coming)
     }
 
     /// Whether `found` is this file, or it one step back.
     pub fn is_own(&self, found: &Entry) -> bool {
-        self.is(found) || (!found.is_folder && self.earlier == Some(seen(found)))
+        self.is(found) || (!found.is_folder && self.earlier == Some(Seen::of(found)))
     }
 
     /// Its line in the note.
@@ -352,7 +347,7 @@ impl Placed {
                 None => drop(self.files.insert(key, file)),
                 // The older one stands until its place is taken.
                 Some(own) if own.coming.is_none() && file.is(&found) && !own.is(&found) => {
-                    (file.coming, file.seen) = (Some(own.seen), seen(&found));
+                    (file.coming, file.seen) = (Some(own.seen), Seen::of(&found));
                     *own = file;
                 }
                 Some(_) => {}
@@ -398,10 +393,10 @@ impl Placed {
                 _ => None,
             };
             if own.is(&found) || (has_landed && is_followed) {
-                own.seen = seen(&found);
+                own.seen = Seen::of(&found);
             }
             if is_followed && coming.is_some() {
-                own.earlier = Some(seen(&found));
+                own.earlier = Some(Seen::of(&found));
             }
             own.coming = coming;
             !has_landed || is_followed

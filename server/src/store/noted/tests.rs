@@ -55,7 +55,7 @@ impl Card {
     /// The file at `path`, as a run placed it.
     fn placed(&self, path: &str) -> Placed {
         let mut placed = Placed::default();
-        placed.add_file(path, false, note::seen(&self.fs.stat(path).unwrap()));
+        placed.add_file(path, false, crate::undo::Seen::of(&self.fs.stat(path).unwrap()));
         placed
     }
 

@@ -98,7 +98,7 @@ fn bring_back(fs: &dyn Fs, entry: &Entry, item: &Item, aside: &mut Aside) -> io:
     };
     let Some(found) = card::metadata(fs, &from)? else { return Ok(None) };
     // A moved file changed since is another file now.
-    let is_changed = |seen: Seen| found.size != seen.size || seen.mtime.is_some_and(|time| found.mtime != Some(time));
+    let is_changed = |seen: Seen| found.size != seen.size || (seen.mtime.is_some() && seen != Seen::of(&found));
     if item.seen.is_some_and(is_changed) {
         return Ok(None);
     }

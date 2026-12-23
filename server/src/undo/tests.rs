@@ -216,6 +216,26 @@ fn a_move_is_recorded_alone_and_moved_back() {
 }
 
 #[test]
+fn a_moved_file_is_known_by_the_time_the_card_keeps() {
+    // FAT drops the odd second.
+    for (kept, is_same) in [(2_000_000_000, true), (2_000_000_002, false)] {
+        let (card, state) = Card::new("moved-time");
+        card.inner.rename("/games/a.txt", "/games/b.txt").unwrap();
+        let put = |seconds| {
+            let file = std::fs::File::options().write(true).open(card.root.join("games/b.txt")).unwrap();
+            file.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(seconds)).unwrap();
+        };
+        put(2_000_000_001);
+        let items = vec![Item::moved("/games/a.txt", "/games/b.txt", false)];
+        let mut keeping = Keeping::plan(&card, &state, LIMIT, items).unwrap().unwrap();
+        keeping.moved(0);
+        let id = keeping.close(None).unwrap().unwrap();
+        put(kept);
+        assert_eq!(restore(&card, &state, id).is_ok_and(|_| card.has("/games/a.txt")), is_same, "{kept}");
+    }
+}
+
+#[test]
 fn nothing_is_kept_while_off_too_large_or_outside_the_card() {
     let (card, state) = Card::new("refused");
     let file = |path: &str, bytes| vec![Item::stored(Kind::Deleted, path, false, bytes)];

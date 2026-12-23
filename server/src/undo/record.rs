@@ -5,6 +5,7 @@ use std::str::Split;
 use super::covers;
 use crate::card::{dirs, former};
 use crate::paths;
+use crate::platform;
 use crate::state::Subject;
 use crate::title_id;
 
@@ -58,12 +59,29 @@ impl Kind {
     }
 }
 
-/// A moved file as it moved, to know it again.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// The seconds between two times that FAT keeps.
+const TIME_STEP: u64 = 2;
+
+/// A file's size and time, to know it again.
+#[derive(Clone, Copy, Debug, Eq)]
 pub struct Seen {
     pub size: u64,
     /// Seconds since 1970, when the card tells.
     pub mtime: Option<u64>,
+}
+
+impl Seen {
+    pub fn of(found: &platform::Entry) -> Seen {
+        Seen { size: found.size, mtime: found.mtime }
+    }
+}
+
+/// Equal once the card has kept both times.
+impl PartialEq for Seen {
+    fn eq(&self, other: &Seen) -> bool {
+        let step = |seen: &Seen| seen.mtime.map(|seconds| seconds / TIME_STEP);
+        self.size == other.size && step(self) == step(other)
+    }
 }
 
 /// One file or folder an entry brings back.

@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use std::io;
 use std::sync::Arc;
 
-use super::note::{Owned, Placed, every_file, folded, seen};
+use super::note::{Owned, Placed, every_file, folded};
 use crate::card::{self, metadata};
 use crate::failure::{Failure, Fault, Result};
 use crate::files::{self, Arrival, Replacing};
@@ -197,7 +197,7 @@ impl<'a> Ground<'a> {
         self.check(&taken, files().map(|(_, to)| paths::parent(to)).chain(folders.iter().map(String::as_str)))?;
         let (mut items, mut places) = (Vec::new(), Vec::new());
         for (aside, to) in files() {
-            let coming = seen(&self.fs.stat(aside)?);
+            let coming = Seen::of(&self.fs.stat(aside)?);
             let found = metadata(self.fs, to)?;
             if found.as_ref().is_some_and(|found| found.is_folder) {
                 return Err(refused(Failure::DestinationIsFolder, to));
@@ -218,7 +218,7 @@ impl<'a> Ground<'a> {
                 let _claim = self.claim(to)?;
                 self.cover(aside, to, &mut old, at)?;
                 // The card may give it another time as it lands.
-                let landed = self.fs.stat(to).map_or(coming, |found| seen(&found));
+                let landed = self.fs.stat(to).map_or(coming, |found| Seen::of(&found));
                 placed.add_file(to, at.is_some(), landed);
             }
             Ok(())

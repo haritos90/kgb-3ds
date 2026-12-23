@@ -225,6 +225,22 @@ fn a_changed_file_is_named_and_stays() {
 }
 
 #[test]
+fn a_time_told_to_the_second_is_the_one_the_card_keeps() {
+    let rig = rig("fat-times");
+    install(&rig, "a.zip", &[("s/app.3dsx", b"new")]);
+    let at = "/s/app.3dsx";
+    rig.put(&at[1..], "new");
+    let kept = look(rig.fs.as_ref(), at).mtime.unwrap();
+    // FAT drops the odd second once the file is closed.
+    for (written, is_own) in [(kept, true), (kept + 1, true), (kept + 2, false), (kept - 1, false)] {
+        let note = std::fs::read_to_string(rig.root.join(&STORE_FILE[1..])).unwrap();
+        let line = note.lines().find(|line| line.contains(at)).unwrap();
+        rig.put(&STORE_FILE[1..], &note.replace(line, &format!("+\t{at}\t3/{written}")));
+        assert_eq!(names(&removal(&rig).files) == [at], is_own, "noted at {written}, kept as {kept}");
+    }
+}
+
+#[test]
 fn a_removal_past_undo_loses_nothing_unless_told() {
     let rig = rig("remove-large");
     size_undo(&rig, 64);

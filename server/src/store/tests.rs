@@ -146,7 +146,7 @@ pub(super) fn answer(follow: &Follow, is_yes: bool) -> Ask {
 
 /// How the file at `path` looks; missing means empty.
 pub(super) fn look(fs: &dyn Fs, path: &str) -> Seen {
-    fs.stat(path).map_or(Seen { size: 0, mtime: None }, |found| note::seen(&found))
+    fs.stat(path).map_or(Seen { size: 0, mtime: None }, |found| Seen::of(&found))
 }
 
 /// Gives the file at `at` a time of its own.

@@ -278,7 +278,7 @@ impl<'a> Keeping<'a> {
     pub fn moved(&mut self, at: usize) {
         let item = &mut self.entry.items[at];
         let found = item.to.as_deref().and_then(|to| self.fs.stat(to).ok()).filter(|found| !found.is_folder);
-        item.seen = found.map(|found| Seen { size: found.size, mtime: found.mtime });
+        item.seen = found.as_ref().map(Seen::of);
         self.done[at] = true;
     }
 
