@@ -63,7 +63,8 @@ const READ_DIRECTLY: &[(&str, &str)] = &[
     ("server/src/text/edit.rs", "a person's file, put back at start"),
     ("server/src/titles/forwarder.rs", "inside a title"),
     ("server/src/titles/started.rs", "falls back to both files beside it"),
-    ("server/src/undo/", "the index is made again from records that fall back"),
+    ("server/src/undo/keep.rs", "a ticket copy, read back to compare"),
+    ("server/src/undo/restore.rs", "a ticket copy, written once"),
 ];
 /// Ways an address would carry a PIN.
 const PIN_IN_ADDRESS: [&str; 4] = ["?pin=", "&pin=", "?nand_pin=", "&nand_pin="];

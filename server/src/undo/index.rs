@@ -28,7 +28,7 @@ pub(super) enum Stored {
 /// The index as it stands on the card.
 #[optimize(size)]
 pub(super) fn stored(fs: &dyn Fs) -> io::Result<Stored> {
-    match card::read_capped(fs, INDEX, INDEX_BYTES_MAX) {
+    match card::read_kept(fs, INDEX, INDEX_BYTES_MAX) {
         Ok(bytes) => {
             let book = std::str::from_utf8(&bytes).ok().and_then(record::parse);
             Ok(book.map_or(Stored::Damaged, Stored::Book))
@@ -150,7 +150,7 @@ fn is_present(fs: &dyn Fs, id: u32, item: &Item) -> bool {
 /// The record at `path` if it reads as entry `id`'s.
 #[optimize(size)]
 fn record_at(fs: &dyn Fs, path: &str, id: u32) -> Option<Entry> {
-    let bytes = card::read_capped(fs, path, INFO_BYTES_MAX).ok()?;
+    let bytes = card::read_kept(fs, path, INFO_BYTES_MAX).ok()?;
     let mut entries = record::parse(std::str::from_utf8(&bytes).ok()?)?.entries;
     entries.pop().filter(|entry| entries.is_empty() && entry.id == id)
 }

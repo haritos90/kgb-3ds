@@ -328,6 +328,18 @@ fn a_damaged_index_is_rebuilt_from_the_entries_records() {
 }
 
 #[test]
+fn an_index_a_cut_save_set_aside_still_lists_the_moves() {
+    let (card, state) = Card::new("index-aside");
+    note_moves(&card, &state, vec![Item::moved("/games/a.txt", "/b.txt", false)], None).unwrap();
+    let index = |path: &str| card.root.join(path.trim_start_matches('/'));
+    std::fs::rename(index(INDEX), index(&crate::card::aside_path(INDEX))).unwrap();
+    let deleted_since = deleted(&card, &State::new(Settings::default()), LIMIT, &["/games/deep"]).unwrap();
+    let listed = entries(&card, &State::new(Settings::default())).unwrap();
+    assert_eq!(listed.iter().map(|entry| entry.id).collect::<Vec<_>>(), [1, deleted_since]);
+    assert_eq!(listed[0].items[0].to.as_deref(), Some("/b.txt"));
+}
+
+#[test]
 fn lines_read_back_as_written_and_bad_ones_fail_the_whole() {
     use super::record::{Book, parse, text};
     let entry = Entry {
