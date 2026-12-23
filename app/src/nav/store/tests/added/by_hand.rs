@@ -94,6 +94,20 @@ fn a_persons_file_is_no_apps_because_its_store_says_so() {
 }
 
 #[test]
+fn an_app_whose_file_no_script_places_needs_a_choice() {
+    let mut bench = shop("added-hand-other", &[sold("Puzzle Lamp"), sold("Moth Radio")]);
+    go_to(&mut bench, "Puzzle Lamp");
+    run(&mut bench, "Install");
+    finish(&mut bench);
+    serve(&bench, &format!("{FILES}/lamp.bin"), "new");
+    let lamp = naming(r#""console":"3DS""#, "/3ds/lamp.3dsx");
+    assert_eq!(left_out(&mut bench, lamp).as_deref(), Some("Needs a choice"));
+    answer(&mut bench, Key::Y);
+    finish(&mut bench);
+    assert_eq!(on_card(&bench, "/3ds/lamp.3dsx"), None);
+}
+
+#[test]
 fn a_noted_app_takes_no_file_it_names_for_the_first_time() {
     let own = r#""installed_files":["/3ds/puzzle-lamp.3dsx","/3ds/other.3dsx"],"console":"3DS""#;
     let mut bench = shop("added-hand-new", &[sold("Puzzle Lamp"), sold("Moth Radio")]);

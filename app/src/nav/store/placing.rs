@@ -258,7 +258,8 @@ impl Offer {
             // A script that cannot run may be the installed one.
             None => match scripts.iter().find_map(|offered| offered.script.plan.clone().err()) {
                 Some(fault) => return Err(Left::Fault(fault)),
-                None if scripts.len() > 1 => return Err(Left::Choice),
+                // A file that an added store names proves little.
+                None if scripts.len() > 1 || !wanted.origin.is_signed() => return Err(Left::Choice),
                 None => 0,
             },
         };
