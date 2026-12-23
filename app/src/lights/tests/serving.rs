@@ -63,6 +63,17 @@ fn an_outage_past_the_grace_sleeps_and_says_so_once() {
 }
 
 #[test]
+fn an_outage_with_the_lid_open_tells_of_no_sleep_until_it_shuts() {
+    let mut bench = Bench::new(&Settings::default());
+    assert!(!bench.sleeps(SECOND, Presence::Away));
+    assert!(bench.sleeps(SERVING_GRACE, Presence::Away), "it may sleep");
+    assert_eq!(bench.console.slept_unserved, 0, "but the lid is open");
+    bench.console.lid_open = false;
+    assert!(bench.sleeps(SECOND, Presence::Away) && bench.sleeps(SECOND, Presence::Away));
+    assert_eq!(bench.console.slept_unserved, 1);
+}
+
+#[test]
 fn a_server_switched_off_lets_a_closed_lid_sleep_at_once() {
     let mut bench = serving();
     assert!(bench.sleeps(MOMENT, Presence::Unwanted));

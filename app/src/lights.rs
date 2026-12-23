@@ -398,9 +398,6 @@ impl Lights {
         let is_served = self.is_kept_for(work.server, now);
         let is_at_work = work.is_writing && !work.is_asking;
         let keep_awake = is_served || is_at_work || work.is_playing || pocket_awake;
-        if !keep_awake && self.outage.as_mut().is_some_and(|outage| !std::mem::replace(&mut outage.is_told, true)) {
-            shell.sleeps_unserved();
-        }
         // Keys under dark screens want a quick answer.
         self.lid_step = if work.is_listening { LID_LISTEN_STEP } else { LID_EVERY };
         self.dark_step = if work.is_listening { LID_LISTEN_STEP } else { DARK_STEP };
@@ -417,6 +414,10 @@ impl Lights {
         }
         let is_open =
             fresh_open.unwrap_or_else(|| shell.is_lid_open(now)) || self.open_until.is_some_and(|until| now < until);
+        let may_tell = !keep_awake && !is_open;
+        if may_tell && self.outage.as_mut().is_some_and(|outage| !std::mem::replace(&mut outage.is_told, true)) {
+            shell.sleeps_unserved();
+        }
         let closed = keep_awake && !is_open;
         // Retried every frame until the backlight call succeeds.
         if closed != self.is_lid_dark && shell.backlight(!closed && !self.is_dark).is_ok() {
