@@ -2,7 +2,8 @@
 
 use server::ncch;
 use server::platform::Media;
-use ui::model::{Key, Prompt, Tab, Touch};
+use server::title_id;
+use ui::model::{Key, Prompt, Tab, Tone, Touch};
 
 use super::MOST_READ;
 use crate::nav::Ask;
@@ -70,6 +71,12 @@ fn counted(prompt: &Prompt) -> (Option<&str>, bool) {
 /// The question's line about seeds, if it has one.
 fn seed_line(prompt: &Prompt) -> Option<&str> {
     prompt.lines.iter().map(|line| line.text.as_str()).find(|text| text.ends_with("a seed to start"))
+}
+
+/// The question's lines that name the app itself.
+fn own_lines(prompt: &Prompt) -> Vec<(&str, Tone)> {
+    let named = prompt.lines.iter().filter(|line| line.text.ends_with("is KGB itself"));
+    named.map(|line| (line.text.as_str(), line.tone)).collect()
 }
 
 /// The question over `new` titles, `held` of them installed already.
@@ -382,7 +389,7 @@ fn package_version(title: u64, version: u16) -> Vec<u8> {
 }
 
 fn plain_lines(prompt: &Prompt) -> Vec<&str> {
-    prompt.lines.iter().filter(|line| line.tone == ui::model::Tone::Plain).map(|line| line.text.as_str()).collect()
+    prompt.lines.iter().filter(|line| line.tone == Tone::Plain).map(|line| line.text.as_str()).collect()
 }
 
 #[test]
@@ -413,4 +420,46 @@ fn game_card_title_is_not_treated_as_sd_reinstall() {
     bench.list_versions([(GAME, 0x0410)], Media::GameCard);
     let question = asked(&mut bench, &files);
     assert!(plain_lines(&question).is_empty(), "{:?}", plain_lines(&question));
+}
+
+#[test]
+fn a_package_of_the_app_itself_is_told_by_its_title_whatever_its_name() {
+    let game = |title| [("Puzzle Blocks.cia".to_string(), package(title)), ("kgb.cia".to_string(), package(GAME))];
+    let asked_of = |test: &str, files: &[(String, Vec<u8>)]| {
+        let question = asked(&mut holding(test, files), files);
+        assert!(question.confirm.is_some(), "Y still installs it");
+        own_lines(&question).into_iter().map(|(text, tone)| (text.to_string(), tone)).collect::<Vec<_>>()
+    };
+    // An update of it would run in its place.
+    for title in [title_id::OWN, title_id::OWN | 0x000E << 32] {
+        let files = game(title);
+        assert_eq!(asked_of("own-one", &files[..1]), [("This package is KGB itself".into(), Tone::Warn)]);
+        assert_eq!(asked_of("own-many", &files), [("One of them is KGB itself".into(), Tone::Warn)]);
+        assert_eq!(asked_of("own-name", &files[1..]), []);
+    }
+}
+
+#[test]
+fn the_app_itself_is_told_before_y_counts() {
+    use server::lock::LockExt;
+    let files = [("Puzzle Blocks.cia".to_string(), package(title_id::OWN))];
+    let mut bench = holding("own-fast", &files);
+    bench.fake.lanes_apart.store(true, std::sync::atomic::Ordering::Relaxed);
+    let pause = bench.fake.lane_pause.clone();
+    let hold = pause.locked();
+    select(&mut bench, "Puzzle Blocks.cia");
+    bench.press(Key::A);
+    confirm(&mut bench);
+    assert!(matches!(bench.nav.ask, Some(Ask::Install { .. })), "Y waits while package reading runs");
+    assert_eq!(own_lines(&prompt(&mut bench)), []);
+    drop(hold);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while own_lines(&prompt(&mut bench)).is_empty() {
+        assert!(std::time::Instant::now() < deadline, "the line never came");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    bench.press(Key::Y);
+    assert!(matches!(bench.nav.ask, Some(Ask::Install { .. })), "the new line guards Y");
+    confirm(&mut bench);
+    assert!(!matches!(bench.nav.ask, Some(Ask::Install { .. })));
 }

@@ -190,5 +190,11 @@ fn install_ask(
     skipped: &[String],
     counts: &Counting,
 ) -> Prompt {
-    prompts::install(paths, deletes_source, (charge, older, counts.seeded()), skipped, counts.count(), counts.save())
+    let told = (charge, older, counts.seeded());
+    let mut prompt = prompts::install(paths, deletes_source, told, skipped, counts.count(), counts.save());
+    if counts.has_own() {
+        // The file's name may tell of a game.
+        prompt.lines.insert(0, Line::new(language::counted(Label::PromptOwnPackage, paths.len()), Tone::Warn));
+    }
+    prompt
 }

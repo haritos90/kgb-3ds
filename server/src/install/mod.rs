@@ -305,10 +305,14 @@ impl Installer {
         })
         .map(drop)
     }
+    /// Whether `package` is this app itself.
+    pub fn is_ours(&self, package: Identity) -> bool {
+        package.is_ours(self.system.as_ref())
+    }
     /// Refuses this app's own `package` unless the console chose it.
     pub(crate) fn admit(&self, package: Identity, chosen: Option<Identity>) -> Result<()> {
         match chosen {
-            _ if !package.is_ours(self.system.as_ref()) => Ok(()),
+            _ if !self.is_ours(package) => Ok(()),
             Some(chosen) if chosen == package => Ok(()),
             Some(_) => Err(Failure::ReleaseMismatch.into()),
             None => Err(Failure::UnsignedRelease.into()),

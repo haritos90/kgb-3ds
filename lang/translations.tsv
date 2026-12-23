@@ -1290,6 +1290,7 @@ prompt_install_many	TITLE	260	29	Install {} package?|Install {} packages?
 prompt_install_many_older	TITLE	260	29	Install {} (with downgrade)?
 prompt_battery	BODY	260	37	Battery {}%
 prompt_dsiware_limit	BODY	520	74	The HOME Menu shows at most 40 DSiWare titles
+prompt_own_package	BODY	260	37	This package is KGB itself|One of them is KGB itself
 prompt_older	BODY	260	37	Current: {current}, downgrade to {older}
 prompt_save_kept	BODY	520	74	Save data is kept
 prompt_reinstall_save_kept	BODY	520	74	Reinstalling: save data is kept

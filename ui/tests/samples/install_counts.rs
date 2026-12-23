@@ -60,7 +60,15 @@ pub(super) fn asks(base: &Prompt) -> Vec<(&'static str, BottomScreen)> {
     let mut reinstall_dsiware = one.clone();
     reinstall_dsiware.lines = vec![Line::new(text(Label::PromptReinstallSaveBackedUp), Tone::Plain)];
     reinstall_dsiware.confirm = Some(Command::new(Key::Y, text(Label::ButtonInstall)));
+    // KGB itself, under a game's name, alone and among others.
+    let itself = |count| Line::new(language().locale().counted(Label::PromptOwnPackage, count), Tone::Warn);
+    let mut own_one = seed.clone();
+    own_one.lines = vec![itself(1)];
+    let mut own_many = seeds.clone();
+    own_many.lines = vec![itself(3)];
     vec![
+        ("browse-ask-install-own", asking(package_panel(), own_one)),
+        ("browse-ask-install-own-many", asking(package_panel(), own_many)),
         ("browse-ask-install-dsiware", asking(package_panel(), one)),
         ("browse-ask-install-dsiware-limit", asking(package_panel(), limit)),
         ("browse-ask-install-dsiware-unknown", asking(package_panel(), unknown)),
