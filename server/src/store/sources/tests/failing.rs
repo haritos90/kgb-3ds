@@ -79,6 +79,32 @@ fn a_refresh_never_becomes_the_store_the_signed_table_covers() {
 }
 
 #[test]
+fn a_failed_look_never_moves_the_time_of_the_last_good_one() {
+    let (shop, id) = stocked("checked", &[&entry("Paper")]);
+    // As if that good look were long ago.
+    let list = String::from_utf8(shop.read(STORES_FILE)).unwrap();
+    let checked = format!("\t{}\t", shop.sources.list()[0].checked);
+    assert_eq!(list.matches(&checked).count(), 1, "{list}");
+    shop.rig.put(&STORES_FILE[1..], &list.replace(&checked, "\t100\t"));
+    let shop = Shop { sources: Arc::new(shop.restarted()), ..shop };
+    shop.sources.load().unwrap();
+    shop.rig.system.sites.serve(LINK, Site::Steps(Vec::new()));
+    let fault = shop.refreshed(id).unwrap_err();
+    let look = |sources: &Sources| (sources.list()[0].checked, sources.list()[0].fault.clone());
+    assert_eq!(look(&shop.sources), (100, Some(fault)));
+    assert_eq!(shop.restarted().load().unwrap(), shop.sources.list());
+    // One that finds nothing new is a good one.
+    shop.serve(INFO, &own_lines(5));
+    shop.refreshed(id).unwrap();
+    let (checked, fault) = look(&shop.sources);
+    assert!(checked > 100 && fault.is_none());
+    // A store never fetched was never looked at.
+    let other = "https://store.example.org/other.unistore";
+    shop.added(other).unwrap_err();
+    assert_eq!(shop.sources.list()[1].checked, 0);
+}
+
+#[test]
 fn a_moved_revision_brings_the_new_store() {
     let (shop, id) = stocked("moved", &[&entry("Paper")]);
     shop.serve(INFO, &own_lines(6));

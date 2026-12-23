@@ -226,7 +226,7 @@ impl Sources {
         let listed = self.list();
         let Some(old) = listed.iter().find(|source| source.id == id && source.is_new == is_new) else { return };
         if !fault.is_cancelled() {
-            let now = Source { checked: time::now(), fault: Some(fault.clone()), ..old.clone() };
+            let now = Source { fault: Some(fault.clone()), ..old.clone() };
             if is_new { self.show(id, Some(now)) } else { self.log_list(self.keep(id, Some(now))) }
         } else if is_new && old.fault.is_none() {
             let asks = self.asks.locked();

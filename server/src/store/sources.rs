@@ -41,9 +41,9 @@ pub struct Source {
     pub revision: i64,
     /// Where its revision can be asked for alone.
     pub info_link: Option<String>,
-    /// Seconds since 1970, when it was last asked.
+    /// Seconds since 1970 at the last good look; else zero.
     pub checked: u64,
-    /// Why the last asking failed; none when it went well.
+    /// Why the last look failed; none after a good one.
     pub fault: Option<Fault>,
 }
 
