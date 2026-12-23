@@ -60,6 +60,9 @@ impl StoreFilter {
         }
     }
 
+    /// What an added store offers: nothing notes its new apps.
+    pub const ADDED: &'static [StoreFilter] = &[StoreFilter::All, StoreFilter::Installed, StoreFilter::Updates];
+
     /// Its place among the filters of `section`.
     pub fn index(self, section: StoreSection) -> usize {
         StoreFilter::of(section).iter().position(|filter| *filter == self).unwrap_or_default()
@@ -156,8 +159,16 @@ pub struct StoreRow {
     pub standing: Standing,
     /// The fact the sort follows, such as the author.
     pub detail: String,
-    /// A game's region, such as "EUR"; empty when unknown.
+    /// A game's region, such as "EUR"; an app's tag.
     pub region: String,
+}
+
+/// An added store's rows, under the store's name.
+#[derive(Clone, PartialEq, Debug)]
+pub struct AddedList {
+    pub store: String,
+    /// As a list of apps, filtered by `StoreFilter::ADDED`.
+    pub list: StoreList,
 }
 
 /// The selected row, as its card shows it.
@@ -239,6 +250,33 @@ pub struct StorePanel {
     pub actions: Vec<Action>,
 }
 
+/// An added store's selected row, or the store itself.
+#[derive(Clone, PartialEq, Debug)]
+pub struct AddedPanel {
+    pub panel: StorePanel,
+    /// The Homebrew app it stands beside; empty without.
+    pub twin: String,
+    /// Shown while no row is selected.
+    pub store: AddedStore,
+}
+
+/// What is known of a store someone added.
+#[derive(Clone, PartialEq, Debug)]
+pub struct AddedStore {
+    /// The link's file name until that file was read.
+    pub name: String,
+    /// Empty until its file was read.
+    pub author: String,
+    /// The link, without `https://`.
+    pub address: String,
+    pub check: StoreCheck,
+    /// Such as "checked 14:05"; empty before the first answer.
+    pub checked: String,
+    /// Why the last look failed, and what helps.
+    pub cause: String,
+    pub advice: String,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -249,6 +287,13 @@ mod tests {
             for (at, filter) in StoreFilter::of(section).iter().enumerate() {
                 assert_eq!(filter.index(section), at, "{section:?}");
             }
+        }
+    }
+
+    #[test]
+    fn an_added_stores_filters_keep_their_places_among_homebrews() {
+        for (at, filter) in StoreFilter::ADDED.iter().enumerate() {
+            assert_eq!(filter.index(StoreSection::Homebrew), at);
         }
     }
 

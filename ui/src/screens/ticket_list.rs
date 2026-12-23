@@ -58,7 +58,8 @@ pub(super) fn changed_tickets(before: &TicketList, after: &TicketList) -> Option
 
 pub(super) fn draw(canvas: &mut Canvas, ticket_list: &TicketList) {
     let note = Note { text: &ticket_list.summary, tone: Tone::Muted, slot: SUMMARY_WIDTH, search: "" };
-    strip(canvas, ink::TITLES, Label::StripTitles, &Pills { list: &[], shift: 0 }, &note, Focus::None);
+    let title = canvas.label(Label::StripTitles);
+    strip(canvas, ink::TITLES, title, &Pills { list: &[], shift: 0 }, &note, Focus::None);
     crumb(canvas, &ticket_list.title, &ticket_list.summary);
     let shown = &ticket_list.rows.rows[..ticket_list.rows.rows.len().min(TICKET_LIST_ROWS)];
     if shown.is_empty() {

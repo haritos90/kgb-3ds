@@ -105,7 +105,7 @@ pub use reader::{
 pub use redraw::{redraw_bottom, redraw_top};
 pub use rows::MENU_WINDOW;
 pub use status_bar::status_marks_fit;
-pub use store_list::store_pills_rest;
+pub use store_list::{added_pills_rest, store_pills_rest};
 pub use store_panel::store_chips_rest;
 pub use ticket_panel::ticket_facts_fit;
 pub use title_list::{list_icon, title_pills_rest};

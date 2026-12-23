@@ -57,7 +57,7 @@ pub(super) fn draw(canvas: &mut Canvas, game: &GameDetail) {
     maker(canvas, &game.publisher);
     let base = middle_baseline(Text::Value, ROW_TOPS[1], TAG_HEIGHT);
     put(canvas, Text::Value, INSET_LEFT, base, LEFT_ROOM, &game.kind);
-    tags(canvas, &game.tags);
+    tags(canvas, 2, &game.tags);
     release(canvas, game);
     standing(canvas, game);
     about(canvas, game);

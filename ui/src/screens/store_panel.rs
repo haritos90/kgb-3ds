@@ -11,7 +11,7 @@ use super::store_card::{self, CARD};
 use super::{card, search, store_game};
 use crate::canvas::Canvas;
 use crate::lang::{Label, Language, Locale};
-use crate::model::{StoreFilter, StoreItem, StorePanel, StoreSection, Touch};
+use crate::model::{AddedPanel, StoreFilter, StoreItem, StorePanel, StoreSection, Touch};
 
 /// Actions after Up and Down.
 const ACTION_LIMIT: usize = 3;
@@ -39,20 +39,20 @@ pub(super) fn chip_label(filter: StoreFilter) -> Label {
     }
 }
 
-/// Each of the section's chips, by its place.
-fn chip_labels(language: Language, section: StoreSection) -> Vec<(usize, &'static str)> {
-    StoreFilter::of(section).iter().enumerate().map(|(i, filter)| (i, language.text(chip_label(*filter)))).collect()
+/// Each filter's chip, by its place.
+fn chip_labels(language: Language, filters: &[StoreFilter]) -> Vec<(usize, &'static str)> {
+    filters.iter().enumerate().map(|(i, filter)| (i, language.text(chip_label(*filter)))).collect()
 }
 
 /// The filters' chips, slid between the arrows.
-fn chips(language: Language, panel: &StorePanel) -> Strip<'static> {
-    let labels = chip_labels(language, panel.section);
+fn chips(language: Language, panel: &StorePanel, filters: &[StoreFilter]) -> Strip<'static> {
+    let labels = chip_labels(language, filters);
     Strip::slid((CARD.x, CARD.w), CHIPS_TOP, TIGHT_GAP, CHIP_PADDING, &labels, panel.shift)
 }
 
 /// Where the chips rest for `filter`, moved from `shift`.
 pub fn store_chips_rest(language: Language, (section, filter): (StoreSection, StoreFilter), shift: i32) -> i32 {
-    let run = chip_run((CARD.x, CARD.w), TIGHT_GAP, CHIP_PADDING, &chip_labels(language, section));
+    let run = chip_run((CARD.x, CARD.w), TIGHT_GAP, CHIP_PADDING, &chip_labels(language, StoreFilter::of(section)));
     run.rest(filter.index(section), shift)
 }
 
@@ -64,26 +64,59 @@ pub(super) fn is_slid(before: &StorePanel, after: &StorePanel) -> bool {
             == (&after.section, &after.item, &after.position, &after.filter, &after.is_searched, &after.actions)
 }
 
+/// The row's name, else `rest`, over the controls.
+fn shape_of<'a>(panel: &'a StorePanel, rest: &'a str, language: Language) -> Shape<'a> {
+    let name = panel.item.as_ref().map_or(rest, StoreItem::name);
+    let header = Header::new(name, &panel.position).until(search::header_end(true)).fit(Fit::Wrap);
+    Shape::new(header, pads(panel, language))
+}
+
+/// The chips of `filters`, and the header's search.
+fn finders(canvas: &mut Canvas, panel: &StorePanel, filters: &[StoreFilter]) {
+    chips(canvas.language, panel, filters).draw(canvas, Some(panel.filter.index(panel.section)));
+    search::control(canvas, panel.is_searched);
+}
+
+/// The search, or a chip between card and controls.
+fn finder_at(panel: &StorePanel, filters: &[StoreFilter], language: Language, x: i32, y: i32) -> Option<Touch> {
+    search::touch(x, y).or_else(|| chips(language, panel, filters).hit((CARD.bottom(), ROW_TOP), x, y))
+}
+
 impl Page for StorePanel {
     fn shape(&self, Locale { language, .. }: Locale) -> Shape<'_> {
-        let name = self.item.as_ref().map_or_else(|| language.text(head(self.section)), StoreItem::name);
-        let header = Header::new(name, &self.position).until(search::header_end(true)).fit(Fit::Wrap);
-        Shape::new(header, pads(self, language))
+        shape_of(self, language.text(head(self.section)), language)
     }
 
     /// The row's card, then the filters' chips.
     fn body(&self, canvas: &mut Canvas, _: &Shape) {
         match &self.item {
-            Some(StoreItem::App(app)) => store_card::draw(canvas, app),
+            Some(StoreItem::App(app)) => store_card::draw(canvas, app, ""),
             Some(StoreItem::Game(game)) => store_game::draw(canvas, game),
             None => card::panel(canvas, CARD),
         }
-        chips(canvas.language, self).draw(canvas, Some(self.filter.index(self.section)));
-        search::control(canvas, self.is_searched);
+        finders(canvas, self, StoreFilter::of(self.section));
     }
 
-    /// A chip between the card and the controls.
     fn touch(&self, language: Language, x: i32, y: i32) -> Option<Touch> {
-        search::touch(x, y).or_else(|| chips(language, self).hit((CARD.bottom(), ROW_TOP), x, y))
+        finder_at(self, StoreFilter::of(self.section), language, x, y)
+    }
+}
+
+impl Page for AddedPanel {
+    fn shape(&self, Locale { language, .. }: Locale) -> Shape<'_> {
+        shape_of(&self.panel, &self.store.name, language)
+    }
+
+    /// The app's card, else the store's own.
+    fn body(&self, canvas: &mut Canvas, _: &Shape) {
+        match &self.panel.item {
+            Some(StoreItem::App(app)) => store_card::draw(canvas, app, &self.twin),
+            _ => store_card::store(canvas, &self.store),
+        }
+        finders(canvas, &self.panel, StoreFilter::ADDED);
+    }
+
+    fn touch(&self, language: Language, x: i32, y: i32) -> Option<Touch> {
+        finder_at(&self.panel, StoreFilter::ADDED, language, x, y)
     }
 }

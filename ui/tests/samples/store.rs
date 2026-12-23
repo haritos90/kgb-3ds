@@ -11,6 +11,8 @@ use ui::screens::{store_chips_rest, store_pills_rest};
 use super::lists::lone;
 use super::{fill, hints, language, own, text};
 
+mod added;
+mod adding;
 mod apps;
 mod games;
 mod later;
@@ -115,8 +117,10 @@ fn panel((section, filter): (StoreSection, StoreFilter), item: Option<StoreItem>
 
 /// `screen` during a search, which the header's cross clears.
 fn searched(mut screen: BottomScreen) -> BottomScreen {
-    if let Bottom::StorePanel(panel) = &mut screen.body {
-        panel.is_searched = true;
+    match &mut screen.body {
+        Bottom::StorePanel(panel) => panel.is_searched = true,
+        Bottom::AddedStore(added) => added.panel.is_searched = true,
+        _ => {}
     }
     screen
 }
@@ -134,15 +138,33 @@ fn summary(key: Label, is_rising: bool) -> String {
 }
 
 pub fn tops() -> Vec<(&'static str, TopScreen)> {
-    [apps::tops(), games::tops(), later::tops(), pages::tops(), questions::tops(), sheets::tops()]
-        .into_iter()
-        .flatten()
-        .collect()
+    [
+        added::tops(),
+        adding::tops(),
+        apps::tops(),
+        games::tops(),
+        later::tops(),
+        pages::tops(),
+        questions::tops(),
+        sheets::tops(),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
 }
 
 pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
-    [apps::bottoms(), games::bottoms(), later::bottoms(), pages::bottoms(), questions::bottoms(), sheets::bottoms()]
-        .into_iter()
-        .flatten()
-        .collect()
+    [
+        added::bottoms(),
+        adding::bottoms(),
+        apps::bottoms(),
+        games::bottoms(),
+        later::bottoms(),
+        pages::bottoms(),
+        questions::bottoms(),
+        sheets::bottoms(),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
 }

@@ -2387,3 +2387,20 @@ value_read_note	BOLD	260	36	Read its note first
 value_takes_others	BOLD	260	36	Changes files it did not place
 value_shares_with	BOLD	260	36	Uses a file of {}
 value_and_more	BOLD	133	18	And {} more
+store_add	BODY	200	28	Add a store
+empty_added_store	BODY	384	55	No apps for this console
+store_forget	BODY	200	28	Remove this store
+prompt_add_store	TITLE	260	29	{store_add}
+prompt_add_this	TITLE	260	29	Add this store?
+prompt_cannot_add	TITLE	260	29	Cannot add this store
+prompt_forget_store	TITLE	260	29	Remove this store?
+add_store_author	BODY	520	74	An added store's apps come from its author. KGB does not vouch for them.
+button_add	BOLD	98	13	Add
+error_store_covered	SMALL	316	53	its apps are under {strip_homebrew} already
+fix_use_https	SMALL	316	53	use a link that starts with https://
+plan_twin	BODY	260	37	Also in {strip_homebrew}: {}
+plan_updates_from	BODY	260	37	Updates come from {}
+forget_list	BODY	260	37	Its list and update checks go
+forget_installs	BODY	260	37	{} waiting install is cancelled|{} waiting installs are cancelled
+forget_apps	BODY	260	37	{} installed app stays|{} installed apps stay
+fact_twin	SMALL	133	22	Also in {strip_homebrew}

@@ -62,8 +62,8 @@ pub use search::{SEARCH_CHARS, Search};
 pub use settings::{Draft, Edit, Picker, SettingHelp};
 pub use setup::{SetupAnswer, SetupAnswers, SetupQuestion};
 pub use store::{
-    Found, GameDetail, Standing, StoreCheck, StoreDetail, StoreFilter, StoreItem, StoreList, StorePanel, StoreRow,
-    StoreSection,
+    AddedList, AddedPanel, AddedStore, Found, GameDetail, Standing, StoreCheck, StoreDetail, StoreFilter, StoreItem,
+    StoreList, StorePanel, StoreRow, StoreSection,
 };
 pub use touch::Touch;
 pub use unlock::{KeySequence, PAD_COLUMNS, PadKey, PinPad, SEQUENCE_KEYS, Unlock};
@@ -254,6 +254,7 @@ pub enum Top {
     /// The song that plays, and the queue.
     Playing(Playing),
     Store(StoreList),
+    AddedStore(AddedList),
 }
 
 impl Top {
@@ -262,7 +263,7 @@ impl Top {
         match self {
             Top::Files(list) => list.focus = focus,
             Top::Titles(list) => list.focus = focus,
-            Top::Store(list) => list.focus = focus,
+            Top::Store(list) | Top::AddedStore(AddedList { list, .. }) => list.focus = focus,
             _ => {}
         }
     }
@@ -358,6 +359,8 @@ pub enum Bottom {
     Keyboard(Keyboard),
     Player(PlayerPanel),
     StorePanel(StorePanel),
+    /// Boxed: every page would take its size.
+    AddedStore(Box<AddedPanel>),
 }
 
 /// A link drawn as a code over the touch screen.

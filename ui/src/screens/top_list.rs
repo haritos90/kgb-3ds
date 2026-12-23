@@ -9,7 +9,6 @@ use super::pills::Run;
 use super::search;
 use super::writing::{middle_baseline, put_mid, put_right};
 use crate::canvas::Canvas;
-use crate::lang::{Label, Language};
 use crate::model::{Focus, List, Tone};
 use crate::text::Text;
 
@@ -43,9 +42,9 @@ pub(super) struct Note<'a> {
 }
 
 /// `labels` between `title` and a note `slot` wide.
-pub(super) fn pill_run(language: Language, title: Label, labels: &[&str], slot: i32) -> Run {
+pub(super) fn pill_run(title: &str, labels: &[&str], slot: i32) -> Run {
     let text = STRIP_TEXT;
-    let left = text.x + STRIP_TITLE_LEFT + Text::Value.width(language.text(title)) + PILL_GAP;
+    let left = text.x + STRIP_TITLE_LEFT + Text::Value.width(title) + PILL_GAP;
     let right = text.right() - slot - TIGHT_GAP;
     let widths: Vec<i32> = labels.iter().map(|label| Text::Fine.width(label) + TAG_PADDING).collect();
     let run = Run::new((left, right - left), PILL_GAP, widths.clone());
@@ -64,7 +63,7 @@ fn pill(canvas: &mut Canvas, rect: Rect, pill: &Pill, on: (u32, u32)) {
 pub(super) fn strip(
     canvas: &mut Canvas,
     shape: &'static [Shape],
-    title: Label,
+    title: &str,
     pills: &Pills,
     note: &Note,
     focus: Focus,
@@ -79,7 +78,7 @@ pub(super) fn strip(
     canvas.rect(STRIP.x, STRIP.y, STRIP.w, STRIP.h, colors.bar);
     let text = STRIP_TEXT;
     let labels: Vec<&str> = pills.list.iter().map(|pill| pill.label).collect();
-    let run = pill_run(canvas.language, title, &labels, note.slot);
+    let run = pill_run(title, &labels, note.slot);
     let y = text.y + (text.h - PILL_HEIGHT) / 2;
     let room = run.room(y, PILL_HEIGHT);
     canvas.clipped(room.x, room.y, room.w, room.h, |canvas| {
@@ -96,12 +95,7 @@ pub(super) fn strip(
         ink::icon(canvas, ink::NEXT, room.right() + PILL_GAP, mark_y, MORE_SIDE, colors.muted_text);
     }
     ink::icon(canvas, shape, text.x, text.y + (text.h - ROW_ICON) / 2, ROW_ICON, colors.accent);
-    canvas.text(
-        Text::Value,
-        text.x + STRIP_TITLE_LEFT,
-        middle_baseline(Text::Value, text.y, text.h),
-        canvas.label(title),
-    );
+    canvas.text(Text::Value, text.x + STRIP_TITLE_LEFT, middle_baseline(Text::Value, text.y, text.h), title);
     if note.search.is_empty() {
         let base = middle_baseline(Text::Detail, text.y, text.h);
         put_right(canvas, Text::Detail.inked(note_ink), text.right(), base, note.slot, note.text);

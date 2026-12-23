@@ -38,7 +38,7 @@ struct Allowed {
 }
 
 /// Names and paths the screens shorten on purpose.
-const ALLOWED: [Allowed; 37] = [
+const ALLOWED: [Allowed; 38] = [
     allow(
         &["home*", "log*", "qr*", "shot-*", "pin-home-*"],
         Screen::Top,
@@ -149,7 +149,13 @@ const ALLOWED: [Allowed; 37] = [
     allow(&["store-panel-*"], Screen::Bottom, (18, 42, 5, 13), "a long author on the card"),
     allow(&["store-panel-*"], Screen::Bottom, (236, 42, 10, 13), "a version wider than its box"),
     allow(&["store-details-*"], Screen::Bottom, (76, 77, 5, 13), "the author under the name"),
-    allow(&["store-panel-*"], Screen::Bottom, (18, 121, 5, 13), "the description ends in an ellipsis"),
+    allow(
+        &["store-panel-*", "store-added-panel", "store-forget", "store-run-added*"],
+        Screen::Bottom,
+        (18, 121, 5, 13),
+        "the description ends in an ellipsis",
+    ),
+    allow(&["store-added-sections-*"], Screen::Bottom, (14, 40, 5, 160), "a long store's name among the sections"),
     allow(&["reader-*"], Screen::Top, (0, 224, TOP.0, 16), "the line at the hinge goes on below"),
     allow(&["reader-*"], Screen::Bottom, (0, -16, BOTTOM.0, 16), "the line at the hinge starts above"),
     allow(&["reader-*"], Screen::Bottom, (0, 224, BOTTOM.0, 16), "the column runs on past the foot"),

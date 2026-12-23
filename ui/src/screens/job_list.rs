@@ -184,7 +184,8 @@ fn strip_part(canvas: &mut Canvas, job_list: &JobList) {
         (job_list.when_done.as_str(), Tone::Warn)
     };
     let note = Note { text, tone, slot: SUMMARY_WIDTH, search: "" };
-    strip(canvas, ink::ACTIVITY, Label::StripActivity, &Pills { list: &[], shift: 0 }, &note, Focus::None);
+    let title = canvas.label(Label::StripActivity);
+    strip(canvas, ink::ACTIVITY, title, &Pills { list: &[], shift: 0 }, &note, Focus::None);
 }
 
 fn rows(canvas: &mut Canvas, job_list: &JobList) {

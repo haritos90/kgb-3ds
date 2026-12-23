@@ -1,5 +1,7 @@
 //! A Store section's rows on the top screen.
 
+use std::borrow::Cow;
+
 use super::STORE_LIST_ROWS;
 use super::bar;
 use super::ink;
@@ -7,6 +9,7 @@ use super::measure::{
     COLUMN_GAP, DOT_RADIUS, LIST_RIGHT, LIST_ROW_HEIGHT, LIST_TOP, LIST_TRACK, MARGIN, MARK_SIDE, STRIP, STROKE,
 };
 use super::parts::Rect;
+use super::pill::{self, TAG_HEIGHT};
 use super::search;
 use super::select::{self, Band};
 use super::store_panel::chip_label;
@@ -15,7 +18,7 @@ use super::writing::{clip, middle_baseline, put_right};
 use crate::canvas::Canvas;
 use crate::font::Cut;
 use crate::lang::{Label, Locale};
-use crate::model::{Focus, Standing, StoreCheck, StoreFilter, StoreList, StoreRow, StoreSection, Tone};
+use crate::model::{AddedList, Focus, Standing, StoreCheck, StoreFilter, StoreList, StoreRow, StoreSection, Tone};
 use crate::text::Text;
 
 const NAME_LEFT: i32 = MARGIN + MARK_SIDE + COLUMN_GAP;
@@ -25,6 +28,8 @@ const DETAIL_ROOM: i32 = 150;
 const REGION_ROOM: i32 = 26;
 /// The strip's note, wide enough for the sort.
 const NOTE_ROOM: i32 = 76;
+/// The most room an added store's name takes.
+const STORE_ROOM: i32 = 110;
 
 fn pill_label(filter: StoreFilter) -> Label {
     match filter {
@@ -38,12 +43,12 @@ fn pill_label(filter: StoreFilter) -> Label {
 }
 
 /// Each filter's pill: its name, and its rows once counted.
-fn pill_labels(locale: Locale, section: StoreSection, counts: &[usize]) -> Vec<String> {
+fn pill_labels(locale: Locale, filters: &[StoreFilter], counts: &[usize]) -> Vec<String> {
     let label = |(i, filter): (usize, &StoreFilter)| match counts.get(i) {
         Some(count) => locale.language.fill(pill_label(*filter), &[&locale.marks.count(*count as u64)]),
         None => locale.language.text(chip_label(*filter)).to_string(),
     };
-    StoreFilter::of(section).iter().enumerate().map(label).collect()
+    filters.iter().enumerate().map(label).collect()
 }
 
 /// The note's slot: a search's chip, or the sort.
@@ -59,9 +64,37 @@ pub fn store_pills_rest(
     search: &str,
     shift: i32,
 ) -> i32 {
-    let labels = pill_labels(locale, section, counts);
+    let title = locale.language.text(section.label());
+    rest(locale, (title, StoreFilter::of(section), filter), counts, search, shift)
+}
+
+/// Where the pills under the name `store` rest.
+pub fn added_pills_rest(
+    locale: Locale,
+    (store, filter): (&str, StoreFilter),
+    counts: &[usize],
+    search: &str,
+    shift: i32,
+) -> i32 {
+    rest(locale, (&store_title(store), StoreFilter::ADDED, filter), counts, search, shift)
+}
+
+fn rest(
+    locale: Locale,
+    (title, filters, filter): (&str, &[StoreFilter], StoreFilter),
+    counts: &[usize],
+    search: &str,
+    shift: i32,
+) -> i32 {
+    let labels = pill_labels(locale, filters, counts);
     let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
-    pill_run(locale.language, section.label(), &labels, note_slot(search)).rest(filter.index(section), shift)
+    let at = filters.iter().position(|each| *each == filter).unwrap_or_default();
+    pill_run(title, &labels, note_slot(search)).rest(at, shift)
+}
+
+/// An added store's name as the strip shows it.
+fn store_title(name: &str) -> Cow<'_, str> {
+    clip(Text::Value, name, STORE_ROOM, Cut::End)
 }
 
 /// The check's state over kept rows, else search or sort.
@@ -79,11 +112,13 @@ fn note<'a>(canvas: &Canvas, list: &'a StoreList) -> Note<'a> {
 
 /// What an empty list says: no match, else why.
 fn empty_label(list: &StoreList) -> Label {
+    let is_whole = list.filter == StoreFilter::All && list.search.is_empty() && !list.is_narrowed;
+    let is_later = list.filter == StoreFilter::PlayLater;
     let no_match = match list.section {
+        StoreSection::Homebrew if is_whole => Label::EmptyAddedStore,
         StoreSection::Homebrew => Label::EmptyNoApps,
         StoreSection::Games => Label::EmptyNoMatch,
     };
-    let is_later = list.filter == StoreFilter::PlayLater;
     match list.check {
         StoreCheck::Reading => Label::EmptyLoading,
         StoreCheck::Unread => Label::EmptyStoreUnread,
@@ -123,8 +158,16 @@ fn row(canvas: &mut Canvas, y: i32, (section, row): (StoreSection, &StoreRow), s
         if !row.detail.is_empty() {
             right = put_right(canvas, Text::Caption, right, base, DETAIL_ROOM, &row.detail) - COLUMN_GAP;
         }
-        let name = clip(Text::Body, &row.name, right - NAME_LEFT, Cut::Middle);
-        canvas.text(Text::Body, NAME_LEFT, middle_baseline(Text::Body, y, LIST_ROW_HEIGHT), &name);
+        let tag = if section == StoreSection::Homebrew { row.region.as_str() } else { "" };
+        let tagged = if tag.is_empty() { 0 } else { pill::tag_w(tag) + COLUMN_GAP };
+        let name = clip(Text::Body, &row.name, right - tagged - NAME_LEFT, Cut::Middle);
+        let end = canvas.text(Text::Body, NAME_LEFT, middle_baseline(Text::Body, y, LIST_ROW_HEIGHT), &name);
+        if tagged > 0 {
+            let colors = canvas.palette;
+            let fill = if selected_with.is_some() { colors.selected_tag } else { colors.tag };
+            let top = y + (LIST_ROW_HEIGHT - TAG_HEIGHT) / 2;
+            pill::tag(canvas, end + COLUMN_GAP, top, tag, colors.muted_text, fill);
+        }
     });
 }
 
@@ -149,14 +192,19 @@ pub(super) fn changed_store(before: &StoreList, after: &StoreList) -> Option<Vec
 }
 
 pub(super) fn draw(canvas: &mut Canvas, list: &StoreList) {
-    let labels = pill_labels(canvas.locale(), list.section, &list.counts);
-    let pills: Vec<Pill> = labels
-        .iter()
-        .zip(StoreFilter::of(list.section))
-        .map(|(label, filter)| Pill { label, is_on: *filter == list.filter })
-        .collect();
+    drawn(canvas, list, canvas.label(list.section.label()), StoreFilter::of(list.section));
+}
+
+pub(super) fn added(canvas: &mut Canvas, AddedList { store, list }: &AddedList) {
+    drawn(canvas, list, &store_title(store), StoreFilter::ADDED);
+}
+
+fn drawn(canvas: &mut Canvas, list: &StoreList, title: &str, filters: &[StoreFilter]) {
+    let labels = pill_labels(canvas.locale(), filters, &list.counts);
+    let pills: Vec<Pill> =
+        labels.iter().zip(filters).map(|(label, filter)| Pill { label, is_on: *filter == list.filter }).collect();
     let note = note(canvas, list);
-    strip(canvas, ink::STORE, list.section.label(), &Pills { list: &pills, shift: list.shift }, &note, list.focus);
+    strip(canvas, ink::STORE, title, &Pills { list: &pills, shift: list.shift }, &note, list.focus);
     let shown = &list.rows.rows[..list.rows.rows.len().min(STORE_LIST_ROWS)];
     backdrop(canvas, LIST_ROW_HEIGHT, STORE_LIST_ROWS, list.focus);
     if shown.is_empty() {

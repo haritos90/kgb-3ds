@@ -20,7 +20,7 @@ const CATEGORIES: [(&str, usize); 6] =
 const QUERY: &str = "em";
 
 /// A menu headed `title`, its note naming where it opened.
-fn menu(title: String, note: Label, rows: Vec<MenuRow>, cursor: usize) -> BottomScreen {
+pub(super) fn menu(title: String, note: Label, rows: Vec<MenuRow>, cursor: usize) -> BottomScreen {
     let menu = Menu {
         title,
         note: text(note),
@@ -76,7 +76,7 @@ fn options(query: &str) -> BottomScreen {
 }
 
 /// `own`, then Search, Clear search and Check now.
-fn list_options(name: String, own: Vec<MenuRow>, query: &str) -> BottomScreen {
+pub(super) fn list_options(name: String, own: Vec<MenuRow>, query: &str) -> BottomScreen {
     let searched = if query.is_empty() { String::new() } else { format!("“{query}”") };
     let rows = [
         menu_row(Label::StoreSearch, &searched, Tone::Muted, true, true),
@@ -123,12 +123,12 @@ fn sections(used: StoreSection) -> BottomScreen {
     values(Label::ViewSection, StoreSection::ALL.map(|section| text(section.label())), at, at)
 }
 
-fn cell(label: Label, value: &str) -> Cell {
+pub(super) fn cell(label: Label, value: &str) -> Cell {
     Cell { label: text(label), value: own(value), is_enabled: true, is_current: false, opens_more: false, switch: None }
 }
 
 /// A row that opens its values, `value` in use.
-fn opener(label: Label, value: Label) -> Cell {
+pub(super) fn opener(label: Label, value: Label) -> Cell {
     Cell { opens_more: true, ..cell(label, &text(value)) }
 }
 
@@ -141,13 +141,20 @@ fn view(
     rest: Vec<Cell>,
     cursor: usize,
 ) -> BottomScreen {
+    view_page(opener(Label::ViewSection, section.label()), sorts, on, order, rest, cursor)
+}
+
+/// The same page under the row `first`.
+pub(super) fn view_page(
+    first: Cell,
+    sorts: &[Label],
+    on: usize,
+    order: Label,
+    rest: Vec<Cell>,
+    cursor: usize,
+) -> BottomScreen {
     let sorts = sorts.iter().enumerate().map(|(at, sort)| Cell { is_current: at == on, ..cell(*sort, "") });
-    let cells = [opener(Label::ViewSection, section.label())]
-        .into_iter()
-        .chain(sorts)
-        .chain([cell(Label::ViewOrder, &text(order))])
-        .chain(rest)
-        .collect();
+    let cells = [first].into_iter().chain(sorts).chain([cell(Label::ViewOrder, &text(order))]).chain(rest).collect();
     on_store(Bottom::Grid(Grid { title: text(Label::HeadView), note: String::new(), columns: 1, cells, cursor }))
 }
 
@@ -193,7 +200,7 @@ const TYPES: [Label; 4] =
 const GENRES: [Label; 5] =
     [Label::GenreAction, Label::GenreAdventure, Label::GenreArcade, Label::GenreBoard, Label::GenreCommunication];
 
-fn fact(label: Label, value: &str) -> Pair {
+pub(super) fn fact(label: Label, value: &str) -> Pair {
     Pair::new(text(label), value)
 }
 

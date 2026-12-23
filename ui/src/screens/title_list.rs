@@ -172,7 +172,7 @@ pub fn title_pills_rest(
     let labels = pill_labels(locale, counts);
     let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
     let slot = search::room(search, widest_size(locale));
-    pill_run(locale.language, Label::StripTitles, &labels, slot).rest(filter.index(), shift)
+    pill_run(locale.language.text(Label::StripTitles), &labels, slot).rest(filter.index(), shift)
 }
 
 /// Where each shown line lies: sections are shorter.
@@ -212,7 +212,7 @@ pub(super) fn draw(canvas: &mut Canvas, title_list: &TitleList) {
     strip(
         canvas,
         ink::TITLES,
-        Label::StripTitles,
+        canvas.label(Label::StripTitles),
         &Pills { list: &pills, shift: title_list.shift },
         &note,
         title_list.focus,

@@ -41,7 +41,7 @@ fn warned_of(label: Label, names: &[&str]) -> Line {
 }
 
 /// A script's row with its size; none when refused.
-fn script(name: &str, size: Option<&str>) -> Choice {
+pub fn script(name: &str, size: Option<&str>) -> Choice {
     Choice {
         label: own(name),
         value: size.map_or_else(|| text(Label::ValueNotOffered), own),
@@ -59,16 +59,21 @@ pub fn sheet(title: String, name: &str, lines: Vec<Line>, (no, yes): (Label, Opt
 }
 
 /// The sheet over `scripts`, the pad on `at`.
-fn run((title, yes): (Label, Label), name: &str, scripts: Vec<Choice>, at: usize, lines: Vec<Line>) -> BottomScreen {
+pub fn picks((title, yes): (Label, Label), name: &str, scripts: Vec<Choice>, at: usize, lines: Vec<Line>) -> Prompt {
     let mut choices = scripts;
     choices[at].is_on = true;
     let yes = choices[at].is_enabled.then_some(yes);
     let lines = pick_lines(choices.len(), lines, language());
     let asked = sheet(text(title), name, lines, (Label::ButtonCancel, yes));
-    over(Prompt { choices, cursor: at, ..asked })
+    Prompt { choices, cursor: at, ..asked }
 }
 
-const INSTALL: (Label, Label) = (Label::PromptInstallOne, Label::ButtonInstall);
+/// The same sheet over the app's card.
+fn run(asked: (Label, Label), name: &str, scripts: Vec<Choice>, at: usize, lines: Vec<Line>) -> BottomScreen {
+    over(picks(asked, name, scripts, at, lines))
+}
+
+pub const INSTALL: (Label, Label) = (Label::PromptInstallOne, Label::ButtonInstall);
 const UPDATE: (Label, Label) = (Label::PromptUpdateOne, Label::ButtonUpdate);
 const AGAIN: (Label, Label) = (Label::PromptInstallAgain, Label::ButtonInstall);
 
@@ -414,7 +419,6 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
     let newer = "Lantern Sync 1.1.0 → 1.2.0";
     let mut refused = many();
     refused.swap(1, 5);
-    let added = [warned(own("Also in the signed list: Lantern Sync"))].into_iter().chain(file_lines(Label::PlanWrites));
     vec![
         ("store-run", run(INSTALL, fresh, both(), 0, title_lines())),
         ("store-run-one", run(INSTALL, fresh, vec![script(FILE, Some("2.9 MB"))], 0, file_lines(Label::PlanWrites))),
@@ -424,7 +428,6 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         ("store-run-deletes", run(INSTALL, fresh, vec![script(FILE, Some("2.9 MB"))], 0, deleting_lines())),
         ("store-run-refused", run(INSTALL, fresh, refused[..3].to_vec(), 1, refusal())),
         ("store-run-many", run(INSTALL, fresh, many(), 3, full_lines())),
-        ("store-run-added", run(INSTALL, fresh, both(), 1, added.collect())),
         ("store-run-long", long()),
         ("store-run-loading", unread(false)),
         ("store-run-unread", unread(true)),

@@ -5,11 +5,11 @@ use super::header::wrapped;
 use super::measure::{BODY_TOP, BUTTON_RADIUS, CARD_WIDTH, INSET_LEFT, INSET_RIGHT, MARGIN, TEXT_GAP, TIGHT_GAP};
 use super::parts::{Rect, rect};
 use super::pill::{self, TAG_HEIGHT};
-use super::writing::{clip, middle_baseline, path_tail, put, put_right};
+use super::writing::{clip, middle_baseline, path_ending, path_tail, put, put_right};
 use crate::canvas::Canvas;
 use crate::font::Cut;
 use crate::lang::Label;
-use crate::model::{Found, Standing, StoreDetail, Tone};
+use crate::model::{AddedStore, Found, Standing, StoreCheck, StoreDetail, Tone};
 use crate::text::Text;
 
 pub(super) const CARD: Rect = rect(MARGIN, BODY_TOP, CARD_WIDTH, 106);
@@ -66,8 +66,8 @@ pub(super) fn maker(canvas: &mut Canvas, name: &str) {
     put(canvas, Text::Caption, INSET_LEFT, base, LEFT_ROOM, name);
 }
 
-/// The tags that fit the left column.
-pub(super) fn tags(canvas: &mut Canvas, names: &[String]) {
+/// The left column's row `at`: the tags that fit.
+pub(super) fn tags(canvas: &mut Canvas, at: usize, names: &[String]) {
     let colors = canvas.palette;
     let mut x = INSET_LEFT;
     for name in names {
@@ -75,7 +75,7 @@ pub(super) fn tags(canvas: &mut Canvas, names: &[String]) {
         if x + pill::tag_w(&name) > INSET_LEFT + LEFT_ROOM {
             break;
         }
-        x = pill::tag(canvas, x, ROW_TOPS[2], &name, colors.muted_text, colors.tag) + TIGHT_GAP;
+        x = pill::tag(canvas, x, ROW_TOPS[at], &name, colors.muted_text, colors.tag) + TIGHT_GAP;
     }
 }
 
@@ -112,9 +112,9 @@ fn stars(canvas: &mut Canvas, app: &StoreDetail) {
     let y = ROW_TOPS[1];
     let base = middle_baseline(Text::Value, y, TAG_HEIGHT);
     let end = put(canvas, Text::Value, INSET_LEFT, base, LEFT_ROOM, &app.stars);
-    let room = INSET_LEFT + LEFT_ROOM - end - TEXT_GAP;
-    if !app.licence.is_empty() && pill::tag_w(&app.licence) <= room {
-        pill::tag(canvas, end + TEXT_GAP, y, &app.licence, colors.muted_text, colors.tag);
+    let left = if app.stars.is_empty() { INSET_LEFT } else { end + TEXT_GAP };
+    if !app.licence.is_empty() && pill::tag_w(&app.licence) <= INSET_LEFT + LEFT_ROOM - left {
+        pill::tag(canvas, left, y, &app.licence, colors.muted_text, colors.tag);
     }
 }
 
@@ -136,20 +136,55 @@ fn found(canvas: &mut Canvas, app: &StoreDetail) {
     canvas.text(Text::Compact, x, base, &shown.name);
 }
 
-/// The description in two lines, cut at a word.
-fn about(canvas: &mut Canvas, app: &StoreDetail) {
-    let lines = wrapped(Text::Detail, &app.description, INSET_RIGHT - INSET_LEFT, ABOUT_TOPS.len());
-    for (line, top) in lines.iter().zip(ABOUT_TOPS) {
-        canvas.text(Text::Detail, INSET_LEFT, middle_baseline(Text::Detail, top, ABOUT_LINE), line);
+/// A line of the card's foot, at `top`.
+fn foot(canvas: &mut Canvas, top: i32, text: &str, tone: Tone) {
+    let pen = Text::Detail.inked(canvas.palette.tone(tone));
+    put(canvas, pen, INSET_LEFT, middle_baseline(Text::Detail, top, ABOUT_LINE), INSET_RIGHT - INSET_LEFT, text);
+}
+
+/// The `twin`, then the description, cut at a word.
+fn about(canvas: &mut Canvas, app: &StoreDetail, twin: &str) {
+    let tops = if twin.is_empty() { &ABOUT_TOPS[..] } else { &ABOUT_TOPS[1..] };
+    if !twin.is_empty() {
+        let line = canvas.language.fill(Label::PlanTwin, &[twin]);
+        foot(canvas, ABOUT_TOPS[0], &line, Tone::Warn);
+    }
+    let lines = wrapped(Text::Detail, &app.description, INSET_RIGHT - INSET_LEFT, tops.len());
+    for (line, top) in lines.iter().zip(tops) {
+        canvas.text(Text::Detail, INSET_LEFT, middle_baseline(Text::Detail, *top, ABOUT_LINE), line);
     }
 }
 
-pub(super) fn draw(canvas: &mut Canvas, app: &StoreDetail) {
+/// An added store: its address, author and last look.
+pub(super) fn store(canvas: &mut Canvas, store: &AddedStore) {
+    panel(canvas, CARD);
+    let room = INSET_RIGHT - INSET_LEFT;
+    let base = |i: usize, style| middle_baseline(style, ROW_TOPS[i], TAG_HEIGHT);
+    let address = path_ending(Text::Value, &store.address, room);
+    canvas.text(Text::Value, INSET_LEFT, base(0, Text::Value), &address);
+    put(canvas, Text::Caption, INSET_LEFT, base(1, Text::Caption), room, &store.author);
+    put(canvas, Text::Caption, INSET_LEFT, base(2, Text::Caption), room, &store.checked);
+    let state = match store.check {
+        StoreCheck::Checking => Some((Label::StoreChecking, Tone::Muted)),
+        StoreCheck::Failed => Some((Label::StoreCheckFailed, Tone::Warn)),
+        _ => None,
+    };
+    if let Some((label, tone)) = state {
+        let base = middle_baseline(Text::Compact, STATUS_TOP, STATUS_HEIGHT);
+        put(canvas, Text::Compact.inked(canvas.palette.tone(tone)), INSET_LEFT, base, room, canvas.label(label));
+    }
+    foot(canvas, ABOUT_TOPS[0], &store.cause, Tone::Plain);
+    foot(canvas, ABOUT_TOPS[1], &store.advice, Tone::Muted);
+}
+
+pub(super) fn draw(canvas: &mut Canvas, app: &StoreDetail, twin: &str) {
     panel(canvas, CARD);
     maker(canvas, &app.author);
     stars(canvas, app);
-    tags(canvas, &app.categories);
+    // A store that counts no stars leaves no gap.
+    let at = if app.stars.is_empty() && app.licence.is_empty() { 1 } else { 2 };
+    tags(canvas, at, &app.categories);
     versions(canvas, app);
     found(canvas, app);
-    about(canvas, app);
+    about(canvas, app, twin);
 }

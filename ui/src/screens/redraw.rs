@@ -47,6 +47,9 @@ fn changed_areas(shown: &Top, next: &Top) -> Option<Vec<Rect>> {
         (Top::Titles(before), Top::Titles(after)) => title_list::changed_titles(before, after),
         (Top::Tickets(before), Top::Tickets(after)) => ticket_list::changed_tickets(before, after),
         (Top::Store(before), Top::Store(after)) => store_list::changed_store(before, after),
+        (Top::AddedStore(before), Top::AddedStore(after)) if before.store == after.store => {
+            store_list::changed_store(&before.list, &after.list)
+        }
         (Top::System(before), Top::System(after)) => top::changed_cards(before, after),
         _ => None,
     }
@@ -171,6 +174,10 @@ fn redraw_chips(canvas: &mut Canvas, shown: &BottomScreen, next: &BottomScreen) 
     let is_slid = match (&shown.body, &next.body) {
         (Bottom::TitlePanel(before), Bottom::TitlePanel(after)) => title_panel::is_slid(before, after),
         (Bottom::StorePanel(before), Bottom::StorePanel(after)) => store_panel::is_slid(before, after),
+        (Bottom::AddedStore(before), Bottom::AddedStore(after)) => {
+            (&before.twin, &before.store) == (&after.twin, &after.store)
+                && store_panel::is_slid(&before.panel, &after.panel)
+        }
         _ => false,
     };
     if is_slid {

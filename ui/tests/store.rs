@@ -8,10 +8,13 @@ use ui::canvas::record;
 use ui::font::SMALL;
 use ui::lang::Label;
 use ui::model::{
-    Bottom, BottomScreen, Focus, Held, Key, Standing, StoreFilter, StoreItem, StoreSection, Tab, Top, TopScreen, Touch,
+    AddedList, Bottom, BottomScreen, Focus, Held, Key, Standing, StoreFilter, StoreItem, StoreSection, Tab, Top,
+    TopScreen, Touch,
 };
 use ui::palette::{DARK, Theme, ThemePalette};
-use ui::screens::{BOTTOM, draw_bottom, draw_top, redraw_bottom, store_chips_rest, store_pills_rest};
+use ui::screens::{
+    BOTTOM, added_pills_rest, draw_bottom, draw_top, redraw_bottom, redraw_top, store_chips_rest, store_pills_rest,
+};
 use ui::{Canvas, Language};
 
 /// A row of the bar clear of icons and names.
@@ -100,11 +103,15 @@ fn the_chips_answer_in_each_sections_order_between_the_arrows() {
     }
 }
 
-/// Every text `screen` draws.
-fn words(screen: &TopScreen) -> Vec<String> {
+/// Every text `draw` puts on its canvas.
+fn drawn_words(draw: impl FnOnce() -> Canvas) -> Vec<String> {
     record::start();
-    top(screen);
+    draw();
     record::finish_with_texts().1.into_iter().map(|drawn| drawn.text).collect()
+}
+
+fn words(screen: &TopScreen) -> Vec<String> {
+    drawn_words(|| top(screen))
 }
 
 #[test]
@@ -156,8 +163,88 @@ fn four_chips_fit_and_the_pills_slide_to_the_chosen_one() {
     }
 }
 
+#[expect(clippy::panic, reason = "test helper fails the test")]
+fn added_list(screen: &TopScreen) -> &AddedList {
+    let Top::AddedStore(added) = &screen.body else { panic!("not an added store") };
+    added
+}
+
+#[test]
+fn an_added_store_offers_the_filters_its_file_answers() {
+    let filters = StoreFilter::ADDED;
+    let chips = (0..filters.len()).map(Touch::Filter);
+    let order: Vec<Touch> = [Touch::Key(Key::Left)].into_iter().chain(chips).chain([Touch::Key(Key::Right)]).collect();
+    for name in ["store-added-panel", "store-added-panel-refused"] {
+        assert_eq!(sweep(&sample(name), 150), order, "{name}");
+    }
+    let locale = samples::texts::language().locale();
+    let rest = |store, filter| added_pills_rest(locale, (store, filter), &[142, 5, 1], "", 0);
+    assert!(filters.iter().all(|filter| rest("Harbor Shelf", *filter) == 0));
+    // A long name takes no more than its room.
+    let long = "Copper Kettle: Games and Tools of the Northern Coast";
+    assert_eq!(rest(long, StoreFilter::Updates), rest(&long.repeat(2), StoreFilter::Updates));
+}
+
+#[test]
+fn an_added_store_names_itself_and_tags_what_homebrew_has() {
+    let screen = sample_top("store-added-list");
+    let (added, words) = (added_list(&screen), words(&screen));
+    assert!(words.contains(&added.store));
+    let tagged = added.list.rows.rows.iter().filter(|row| !row.region.is_empty()).count();
+    let tag = samples::texts::language().text(Label::StripHomebrew);
+    assert_eq!((tagged, words.iter().filter(|word| *word == tag).count()), (1, 1));
+}
+
+#[test]
+fn an_added_store_says_why_it_shows_no_app() {
+    let language = samples::texts::language();
+    for (name, said) in [
+        ("store-added-list-checking", Label::EmptyStoreChecking),
+        ("store-added-list-refused", Label::EmptyStoreFailed),
+        ("store-added-list-empty", Label::EmptyAddedStore),
+        ("store-added-list-none", Label::EmptyNoApps),
+    ] {
+        assert!(words(&sample_top(name)).iter().any(|word| word == language.text(said)), "{name}");
+    }
+    let Bottom::AddedStore(panel) = sample("store-added-panel-refused").body else { panic!("not an added store") };
+    let words = drawn_words(|| bottom(&sample("store-added-panel-refused")));
+    assert!([panel.store.name, panel.store.cause, panel.store.advice].iter().all(|said| words.contains(said)));
+}
+
+#[test]
+fn a_full_section_page_adds_no_store() {
+    let last = |name: &str| touch(&sample(name), 100, MENU_TOP + 5 * MENU_PITCH + MENU_PITCH / 2);
+    assert_eq!(last("store-added-sections-full"), Some(Touch::Row(5)));
+    assert_eq!(last("store-added-sections-full-end"), None);
+}
+
+#[test]
+fn an_added_stores_rows_and_chips_draw_alone() {
+    let shown = sample_top("store-added-list");
+    let mut next = shown.clone();
+    next.body.set_focus(Focus::None);
+    let Top::AddedStore(added) = &mut next.body else { panic!("not an added store") };
+    added.list.rows.cursor = Some(5);
+    let mut canvas = top(&shown);
+    assert!(redraw_top(&mut canvas, &shown, &next));
+    assert_same(&canvas, &top(&next), (0, 0, 400, 240));
+    let Top::AddedStore(added) = &mut next.body else { panic!("not an added store") };
+    added.store = "Quiet Corner".into();
+    assert!(!redraw_top(&mut canvas, &shown, &next));
+    let shown = sample("store-added-panel");
+    let mut slid = shown.clone();
+    let Bottom::AddedStore(added) = &mut slid.body else { panic!("not an added store") };
+    added.panel.shift += 3;
+    let mut canvas = bottom(&shown);
+    assert!(redraw_bottom(&mut canvas, &shown, &slid));
+    assert_same(&canvas, &bottom(&slid), (0, 0, 320, 240));
+}
+
 #[test]
 fn a_menu_marks_the_row_or_the_whole_list() {
+    let mut screen = sample_top("store-added-list");
+    screen.body.set_focus(Focus::List);
+    assert_eq!(added_list(&screen).list.focus, Focus::List);
     for (_, mut screen) in store_tops() {
         for focus in [Focus::Item, Focus::List] {
             screen.body.set_focus(focus);
@@ -240,6 +327,7 @@ fn checked(name: &str) -> Vec<usize> {
 fn a_page_of_values_checks_the_one_in_use() {
     for (name, used) in [
         ("store-section-page", 1),
+        ("store-added-sections-two", 2),
         ("store-games-types", 0),
         ("store-games-genres", 2),
         ("store-games-region-page", 0),
@@ -271,9 +359,7 @@ fn a_games_card_says_where_it_stands_and_since_when() {
     let shown = |name: &str| {
         let Bottom::StorePanel(panel) = sample(name).body else { panic!("{name} is no Store panel") };
         let Some(StoreItem::Game(game)) = panel.item else { panic!("{name} has no game") };
-        record::start();
-        bottom(&sample(name));
-        let words: Vec<String> = record::finish_with_texts().1.into_iter().map(|drawn| drawn.text).collect();
+        let words = drawn_words(|| bottom(&sample(name)));
         (words.contains(&game.title_id), !game.added.is_empty() && words.contains(&game.added))
     };
     assert_eq!(shown("store-games-card"), (false, false));
