@@ -48,6 +48,8 @@ pub struct Order {
     pub named: Vec<String>,
     /// Titles that the signed table gives the app.
     pub ids: Vec<u64>,
+    /// The names of its packages, by the same table.
+    pub called: Vec<String>,
     /// Its sheet told of an older version.
     pub is_step_back: bool,
 }

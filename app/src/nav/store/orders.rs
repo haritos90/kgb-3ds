@@ -52,6 +52,8 @@ pub struct Wanted {
     pub proofs: Vec<Proof>,
     /// Titles the signed table gives it.
     pub ids: Vec<u64>,
+    /// The names of its packages, by the same table.
+    pub called: Vec<String>,
     /// It is this app, which its own updater replaces.
     pub is_running: bool,
 }
@@ -161,6 +163,7 @@ impl Offered {
             plan: self.plan()?.clone(),
             named: self.there.iter().chain(self.by_hand.iter().map(|file| &file.path)).cloned().collect(),
             ids: wanted.ids.clone(),
+            called: wanted.called.clone(),
             is_step_back: wanted.standing == Standing::Ahead && !wanted.installed.is_empty(),
         };
         Some(Placing { order, is_plain: self.is_plain() })

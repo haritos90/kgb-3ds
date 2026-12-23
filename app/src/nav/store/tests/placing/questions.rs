@@ -72,16 +72,17 @@ fn a_finger_down_before_a_question_answers_nothing() {
 fn a_package_asks_over_a_title_that_its_sheet_did_not_tell_of() {
     const STRANGE: u64 = ANVIL + 0x100;
     let cases = [
-        ("strange", STRANGE, 0, "", true),
-        ("listed", ANVIL, 0, "", false),
-        ("newer", ANVIL, u16::MAX, "", true),
-        ("newer-told", ANVIL, u16::MAX, "9.0.0", false),
+        ("strange", STRANGE, "Anvil", 0, "", true),
+        ("listed", ANVIL, "Anvil", 0, "", false),
+        ("listed-other", ANVIL, "Lantern Bay", 0, "", true),
+        ("newer", ANVIL, "Anvil", u16::MAX, "", true),
+        ("newer-told", ANVIL, "Anvil", u16::MAX, "9.0.0", false),
     ];
-    for (test, title, version, installed, is_asked) in cases {
+    for (test, title, name, version, installed, is_asked) in cases {
         let mut anvil_package = package();
         anvil_package[TITLE_ID_AT..][..8].copy_from_slice(&title.to_be_bytes());
         let mut bench = placed(&format!("store-title-{test}"), &[anvil()], &[("anvil.cia", &anvil_package)]);
-        let there = Title { id: title, media: Some(Media::Sd), version, name: "Old Anvil".into(), ..Title::default() };
+        let there = Title { id: title, media: Some(Media::Sd), version, name: name.into(), ..Title::default() };
         bench.fake.host.add_title(there);
         let shown = wanted(bench.nav.store.homebrew.app(0).unwrap(), Running::of(&bench.app));
         let shown = Wanted { standing: server::store::Standing::Ahead, installed: installed.into(), ..shown };
@@ -93,7 +94,7 @@ fn a_package_asks_over_a_title_that_its_sheet_did_not_tell_of() {
             let sheet = question(&mut bench);
             assert_eq!((sheet.title.as_str(), sheet.is_dangerous), ("The store asks", true), "{test}");
             let told = lines(&sheet);
-            assert!(told[0].contains("Old Anvil") && told.contains(&"Undo cannot keep it: no way back"), "{told:?}");
+            assert!(told[0].contains(name) && told.contains(&"Undo cannot keep it: no way back"), "{told:?}");
             answer(&mut bench, Key::B);
         }
         finish(&mut bench);

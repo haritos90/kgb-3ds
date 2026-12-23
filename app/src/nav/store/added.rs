@@ -242,6 +242,7 @@ impl Added {
             told: if shelf.has_scripts(row) { Told::Row(shelf.clone(), row) } else { Told::Nowhere },
             // The signed table alone speaks for titles.
             ids: Vec::new(),
+            called: Vec::new(),
             ..wanted
         }
     }

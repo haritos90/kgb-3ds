@@ -68,6 +68,7 @@ fn a_page_neither_agrees_to_nor_declines_a_change_to_a_game() {
         plan: Plan { steps, ..Plan::default() },
         named: Vec::new(),
         ids: Vec::new(),
+        called: Vec::new(),
         is_step_back: false,
     };
     bench.nav.store.work.install(&bench.app, vec![Placing { order, is_plain: true }]);

@@ -104,8 +104,10 @@ fn a_title_is_asked_about_only_while_another_installed_it() {
     for _ in 0..2 {
         rig.end(&rig.start(nice(&twice))).unwrap();
     }
-    // The table gives it to another app, too.
-    rig.end(&rig.start(Order { ids: vec![TITLE], ..order("Good", "a", &PACKAGE) })).unwrap();
+    // The table gives it to another app; no name does.
+    let follow = rig.start(Order { ids: vec![TITLE], ..order("Good", "a", &PACKAGE) });
+    assert!(matches!(answer(&follow, true), Ask::Title(_)));
+    rig.end(&follow).unwrap();
     assert_eq!(told(&rig, &Origin::Table, "Good").titles, [TITLE]);
     let follow = rig.start(nice(&twice));
     assert!(matches!(answer(&follow, true), Ask::Title(_)));
@@ -120,7 +122,10 @@ fn a_signed_package_asks_over_a_strange_or_newer_title() {
         ("strange", noted(), false, OLD, NEW, false, true),
         ("listed", table.clone(), false, OLD, NEW, false, false),
         ("listed-older", table.clone(), false, NEW, OLD, false, true),
-        ("listed-told", table, false, NEW, OLD, true, false),
+        ("listed-told", table.clone(), false, NEW, OLD, true, false),
+        ("listed-other", table.clone(), false, OLD, NEW, false, true),
+        ("listed-other-told", table.clone(), false, NEW, OLD, true, true),
+        ("listed-unnamed", table, false, OLD, NEW, false, true),
         ("noted", noted(), true, OLD, NEW, false, false),
         ("noted-again", noted(), true, OLD, OLD, false, false),
         ("noted-older", noted(), true, NEW, OLD, false, true),
@@ -132,7 +137,13 @@ fn a_signed_package_asks_over_a_strange_or_newer_title() {
         if is_noted {
             good(&rig, &Origin::Table, &PACKAGE);
         } else {
-            rig.system.add_title(Title { id: TITLE, media: Some(Media::Sd), version: from, ..Title::default() });
+            let name = match test {
+                "listed-unnamed" => "",
+                "listed-other" | "listed-other-told" => "Lantern Bay",
+                _ => "Good 3DS",
+            };
+            let title = Title { id: TITLE, media: Some(Media::Sd), version: from, ..Title::default() };
+            rig.system.add_title(Title { name: name.into(), ..title });
         }
         rig.serve("/a.cia", &package(to));
         let start = || rig.start(Order { ids: ids.clone(), is_step_back, ..order("Good", "a", &PACKAGE) });

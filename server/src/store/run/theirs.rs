@@ -15,6 +15,7 @@ use crate::store::follow::{Ask, Changed, Held, Replaced, Theirs};
 use crate::store::note::folded;
 use crate::store::script::Step;
 use crate::title_id;
+use crate::titles::claimed;
 use crate::undo::{Allowance, Item, Kind};
 
 /// Files found, by the path their app gave them, folded.
@@ -148,15 +149,19 @@ impl Work<'_, '_> {
         let Work { follow, turn, transfer, order, placed, owned, journal, .. } = self;
         let mut agree = |turn: &Turn<'_>, title: u64, versions: Versions| {
             let is_placed = |title| placed.titles().contains(&title);
-            let is_own = owned.has_title(title) || lists(&order.ids, title);
+            let is_noted = owned.has_title(title);
+            let is_listed = is_noted || lists(&order.ids, title);
+            // Apps may share an ID; a name tells them apart.
+            let may_be = |name: String| claimed::may_be(&name, &order.app, &order.called);
+            let is_own = || is_noted || (is_listed && name(turn, title).is_some_and(may_be));
             let is_older = versions.from.is_some_and(|from| versions.to.is_some_and(|to| to < from));
             let holder = owned.title_holder(title).filter(|_| !is_placed(title));
-            let replaced = versions.from.filter(|_| !is_own || (is_older && !order.is_step_back));
+            let replaced = versions.from.filter(|_| (is_older && !order.is_step_back) || !is_own());
             // Its code or data joins the game, installed or not.
             let is_strange = |game: &u64| {
                 // The app's own copy is not the game card's.
                 let is_brought = is_placed(*game) || owned.has_title(*game);
-                !is_own && (!is_brought || is_on_game_card(turn, *game))
+                !is_listed && (!is_brought || is_on_game_card(turn, *game))
             };
             let ask = if is_placed(title) {
                 None

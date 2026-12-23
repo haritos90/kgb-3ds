@@ -65,6 +65,7 @@ pub fn wanted(app: App<'_>, running: Running) -> Wanted {
         installed: found.and_then(|found| found.version.clone()).unwrap_or_default(),
         proofs: found.map_or_default(|found| found.proofs.clone()),
         ids: release.ids.clone(),
+        called: release.called.to_vec(),
         is_running: running.is(release),
     }
 }
