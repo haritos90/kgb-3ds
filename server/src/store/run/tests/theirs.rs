@@ -3,9 +3,10 @@
 use super::*;
 use crate::platform::{Media, Title, Titles};
 use crate::state::Reach;
-use crate::store::follow::{Held, MOST_LISTED, Replaced, Theirs};
+use crate::store::follow::{Changed, Held, MOST_LISTED, Replaced, Theirs};
 use crate::store::note::Holder;
 use crate::store::tests::{Line, question, size_undo};
+use crate::title_id;
 use crate::version::Version;
 
 const GOOD: &str = "/apps/good.3dsx";
@@ -144,6 +145,72 @@ fn a_signed_package_asks_over_a_strange_or_newer_title() {
             answer(&follow, true);
         }
         assert_eq!((rig.end(&follow), version(&rig)), (Ok(()), Some(to)), "{test}");
+    }
+}
+
+#[test]
+fn an_update_or_dlc_of_a_game_asks_before_it_installs() {
+    let game = |media| Title { id: TITLE, media: Some(media), name: "Lantern Bay".into(), ..Title::default() };
+    for part in [title_id::UPDATE, title_id::DLC].map(|high| title_id::with_high(TITLE, high)) {
+        for (origin, media) in
+            [(Origin::Table, Some(Media::Sd)), (store("1"), Some(Media::GameCard)), (store("1"), None)]
+        {
+            let rig = rig(&format!("game-part-{part:x}"));
+            media.map(game).into_iter().for_each(|game| rig.system.add_title(game));
+            rig.serve("/a.cia", &test_cia(part));
+            let ask = Ask::Game(Changed { game: TITLE, name: media.map(|_| "Lantern Bay".into()) });
+            let (before, noted) = (rig.titles(), rig.store.noted().unwrap());
+            let start = || rig.start(Order { origin: origin.clone(), ..order("Nice", "a", &PACKAGE) });
+            let follow = start();
+            assert_eq!(answer(&follow, false), ask, "{origin:?}");
+            assert_eq!((rig.end(&follow), rig.titles()), (Err(Fault::cancelled()), before));
+            assert_eq!((rig.store.noted().unwrap(), rig.card(), rig.aside().len()), (noted, vec![], 0));
+            let follow = start();
+            assert_eq!(answer(&follow, true), ask, "{origin:?}");
+            assert_eq!((rig.end(&follow), told(&rig, &origin, "Nice").titles), (Ok(()), vec![part]));
+            // From now on it is the app's own.
+            assert_eq!(rig.end(&start()), Ok(()));
+        }
+    }
+}
+
+#[test]
+fn a_question_about_a_game_ends_with_its_run_or_the_app() {
+    for (test, is_closing) in [("cancelled", false), ("closing", true)] {
+        let rig = rig(&format!("game-{test}"));
+        rig.serve("/a.cia", &test_cia(title_id::with_high(TITLE, title_id::UPDATE)));
+        let before = rig.titles();
+        let follow = rig.start(nice(&PACKAGE));
+        assert!(matches!(question(&follow).ask.as_ref(), Ask::Game(_)), "{test}");
+        if is_closing {
+            assert!(rig.state.begin_closing());
+        } else {
+            follow.cancel();
+        }
+        assert_eq!((rig.end(&follow), rig.titles()), (Err(Fault::cancelled()), before), "{test}");
+        assert_eq!((rig.card(), rig.aside().len()), (vec![], 0), "{test}");
+    }
+}
+
+#[test]
+fn an_update_of_the_apps_own_title_asks_nothing() {
+    let update = title_id::with_high(TITLE, title_id::UPDATE);
+    let more = PACKAGE.map(|(kind, fields)| match (kind, fields) {
+        ("downloadFile", _) => (kind, &["file", "https://example.com/b.cia", "output", "/a.cia"][..]),
+        line => line,
+    });
+    let both = [PACKAGE, more].concat();
+    for (test, first, then, ids) in [
+        ("listed", None, &more[..], vec![TITLE >> 8 & 0xF_FFFF]),
+        ("installed", Some(&PACKAGE[..]), &more[..], vec![]),
+        ("in-one-run", None, &both[..], vec![]),
+    ] {
+        let rig = rig(&format!("own-part-{test}"));
+        rig.serve("/a.cia", &test_cia(TITLE));
+        rig.serve("/b.cia", &test_cia(update));
+        first.into_iter().for_each(|steps| good(&rig, &Origin::Table, steps));
+        assert_eq!(rig.end(&rig.start(Order { ids, ..order("Good", "a", then) })), Ok(()), "{test}");
+        assert!(rig.titles().contains(&update), "{test}");
     }
 }
 

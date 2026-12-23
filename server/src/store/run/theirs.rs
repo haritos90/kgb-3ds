@@ -10,7 +10,7 @@ use crate::install::errand::Turn;
 use crate::paths;
 use crate::state::Versions;
 use crate::store::consent::picked_in;
-use crate::store::follow::{Ask, Held, Replaced, Theirs};
+use crate::store::follow::{Ask, Changed, Held, Replaced, Theirs};
 use crate::store::note::folded;
 use crate::store::script::Step;
 use crate::title_id;
@@ -22,12 +22,19 @@ type Found = Vec<(String, Held)>;
 /// The title's name as the console lists it now.
 #[optimize(size)]
 fn name(turn: &Turn<'_>, title: u64) -> Option<String> {
-    let (mut name, media) = (None, Some(title_id::media_for(title)));
+    let mut name = None;
     turn.system().listed(&mut |titles| {
-        let listed = titles.iter().find(|listed| listed.id == title && listed.media == media);
-        name = listed.map(|listed| listed.name.clone()).filter(|name| !name.is_empty());
+        // A game card names its title too.
+        let mut listed = titles.iter().filter(|listed| listed.id == title).map(|listed| &listed.name);
+        name = listed.find(|name| !name.is_empty()).cloned();
     });
     name
+}
+
+/// The game that `title` updates or adds to.
+fn game_of(title: u64) -> Option<u64> {
+    matches!(title_id::Kind::of(title), title_id::Kind::Update | title_id::Kind::Dlc)
+        .then(|| title_id::with_high(title, title_id::GAME))
 }
 
 impl Work<'_, '_> {
@@ -130,20 +137,32 @@ impl Work<'_, '_> {
     pub(super) fn install_from(&mut self, source: &str, package: &str) -> Result<u64> {
         let Work { follow, turn, transfer, order, placed, owned, journal, .. } = self;
         let mut agree = |turn: &Turn<'_>, title: u64, versions: Versions| {
-            let is_placed = placed.titles().contains(&title);
+            let is_placed = |title| placed.titles().contains(&title);
             let is_own = owned.has_title(title) || lists(&order.ids, title);
             let is_older = versions.from.is_some_and(|from| versions.to.is_some_and(|to| to < from));
-            let holder = owned.title_holder(title).filter(|_| !is_placed);
-            if let Some(installed) = versions.from
-                && !is_placed
-                && (!is_own || (is_older && !order.is_step_back))
-            {
+            let holder = owned.title_holder(title).filter(|_| !is_placed(title));
+            let replaced = versions.from.filter(|_| !is_own || (is_older && !order.is_step_back));
+            // Its code or data joins the game, installed or not.
+            let is_strange = |game: &u64| !is_own && !is_placed(*game) && !owned.has_title(*game);
+            let ask = if is_placed(title) {
+                None
+            } else if let Some(installed) = replaced {
                 let package = versions.to.ok_or(Failure::InvalidCiaHeader)?;
-                let (name, holder) = (name(turn, title), holder.clone());
-                let ask = Ask::Title(Replaced { title, name, installed, package, holder });
-                if !answered(follow, turn, transfer, ask)? {
-                    return Err(Fault::cancelled());
-                }
+                Some(Ask::Title(Replaced {
+                    title,
+                    name: name(turn, title),
+                    installed,
+                    package,
+                    holder: holder.clone(),
+                }))
+            } else {
+                let game = game_of(title).filter(is_strange);
+                game.map(|game| Ask::Game(Changed { game, name: name(turn, game) }))
+            };
+            if let Some(ask) = ask
+                && !answered(follow, turn, transfer, ask)?
+            {
+                return Err(Fault::cancelled());
             }
             if holder.is_some() {
                 let mut coming = placed.clone();

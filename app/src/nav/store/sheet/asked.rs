@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use server::paths::name;
-use server::store::follow::{Ask, Follow, Listed, Phase, Question, Replaced, Theirs};
+use server::store::follow::{Ask, Changed, Follow, Listed, Phase, Question, Replaced, Theirs};
 use server::store::note::Origin;
 use server::store::place;
 use server::store::sources::called;
@@ -87,6 +87,22 @@ fn replacing(of: &Replaced) -> Wording {
     }
 }
 
+/// A package that adds to a game of others.
+fn joining(of: &Changed) -> Wording {
+    let id = title_id::hex(of.game).to_string();
+    let name = of.name.as_ref().unwrap_or(&id);
+    let changes = Line::alone(language::fill(Label::PlanChangesGame, &[name]), Tone::Warn);
+    let named = of.name.iter().map(|name| fact(Label::GroupGame, name.as_str()));
+    Wording {
+        title: Label::PromptStoreAsks,
+        lines: vec![changes, ends()],
+        no: Label::ButtonCancel,
+        yes: Label::ButtonContinue,
+        is_dangerous: true,
+        facts: group(Label::GroupPlan, named.chain([fact(Label::FactTitleId, id.as_str())]).collect()),
+    }
+}
+
 /// How many of `count` files undo cannot bring back.
 fn lost(files: usize, count: usize) -> Option<Line> {
     let label = if files == count { Label::PromptModsForever } else { Label::PromptSomeForever };
@@ -156,6 +172,7 @@ fn wording(ask: &Ask) -> Wording {
             facts: group(Label::GroupGoes, paths(Label::FactLost, of)),
         },
         Ask::Title(of) => replacing(of),
+        Ask::Game(of) => joining(of),
         Ask::Theirs(of) => changing(of),
         Ask::Store { text, name } => {
             let paragraphs = || text.lines().filter(|line| !line.trim().is_empty());

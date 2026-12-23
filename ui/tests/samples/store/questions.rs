@@ -50,6 +50,12 @@ fn asks_title() -> BottomScreen {
     asks(Label::PromptStoreAsks, lines, (Label::ButtonCancel, Label::ButtonContinue), true)
 }
 
+/// A package that adds to a game of others.
+fn asks_game() -> BottomScreen {
+    let lines = vec![warned(fill(Label::PlanChangesGame, &["Lantern Bay"])), ends()];
+    asks(Label::PromptStoreAsks, lines, (Label::ButtonCancel, Label::ButtonContinue), true)
+}
+
 /// A script over others' `names`, `lost` for good.
 fn asks_theirs(names: &'static str, lost: Option<Line>) -> BottomScreen {
     let lines = [warned(text(Label::ValueTakesOthers)), plain(own(names))].into_iter().chain(lost).chain([ends()]);
@@ -105,6 +111,7 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
         Pair::new(String::new(), "2.1.0 → 2.0.0"),
         fact(Label::GroupApp, "Cedar Chat"),
     ];
+    let game = vec![fact(Label::GroupGame, "Lantern Bay"), fact(Label::FactTitleId, "0004000000055D00")];
     let theirs = vec![
         fact(Label::GroupApp, "Cedar Chat · /cedar/textures.bin"),
         Pair::new(String::new(), "Cedar Chat · /cedar/levels.bin"),
@@ -122,6 +129,7 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
         ("store-ask-guarded-system", asked_page(Label::GroupPlan, systems, Label::ButtonCancel)),
         ("store-ask-lost", lost_page()),
         ("store-ask-title", asked_page(Label::GroupPlan, title, Label::ButtonCancel)),
+        ("store-ask-game", asked_page(Label::GroupPlan, game, Label::ButtonCancel)),
         ("store-ask-theirs", asked_page(Label::GroupPlan, theirs, Label::ButtonCancel)),
         ("store-ask-persons", asked_page(Label::GroupPlan, persons, Label::ButtonCancel)),
         ("store-ask-words", asked_page(Label::GroupQuestion, words, Label::ButtonNo)),
@@ -136,6 +144,7 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         ("store-ask-guarded-system", asks_guarded_system()),
         ("store-ask-lost", asks_lost()),
         ("store-ask-title", asks_title()),
+        ("store-ask-game", asks_game()),
         (
             "store-ask-theirs",
             asks_theirs("textures.bin, levels.bin", Some(Line::alone(counted(Label::PromptSomeForever, 1), Tone::Bad))),

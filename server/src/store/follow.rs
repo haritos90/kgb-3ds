@@ -82,6 +82,14 @@ impl Replaced {
     }
 }
 
+/// A game that an update or DLC package would change.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Changed {
+    pub game: u64,
+    /// As the console lists it, when it does.
+    pub name: Option<String>,
+}
+
 /// What a run asks before it goes on.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Ask {
@@ -93,6 +101,8 @@ pub enum Ask {
     Lost(Listed),
     /// Whether a package may replace this title.
     Title(Replaced),
+    /// Whether a package may add to this game.
+    Game(Changed),
     /// Whether these files of others may change.
     Theirs(Theirs),
     /// The store's own words.

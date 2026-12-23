@@ -2335,6 +2335,7 @@ plan_deletes_system	BODY	260	37	Deletes a system file: {}|Deletes system files: 
 plan_start_files	BODY	260	37	Changes a start-up file: {}|Changes start-up files: {}
 plan_system_files	BODY	260	37	Changes a system file: {}|Changes system files: {}
 plan_replaces	BODY	260	37	Replaces {}
+plan_changes_game	BODY	260	37	Changes the game {}
 plan_deletes	BODY	260	37	Deletes {}
 plan_removes	BODY	260	37	Deletes a folder: {}|Deletes folders: {}
 plan_installs	BODY	260	37	Installs {}
