@@ -126,6 +126,21 @@ fn orders_turn_and_apps_without_the_value_stay_last() {
 }
 
 #[test]
+fn a_value_is_read_once_for_each_app() {
+    let apps = apps();
+    let read = std::cell::Cell::new(0);
+    for is_descending in [false, true] {
+        let mut listed: Vec<Listed> = apps.listed().collect();
+        read.set(0);
+        rank(&mut listed, is_descending, |release| {
+            read.set(read.get() + 1);
+            release.stars.map(u64::from)
+        });
+        assert_eq!((read.get(), listed.last().unwrap().release.name.as_str()), (ROWS.len(), "Gem Quest"));
+    }
+}
+
+#[test]
 fn names_go_by_their_first_letter_or_digit() {
     let row = |name| (name, "2026-05-01", "", "", Some(5));
     let mut marked = MARKED;

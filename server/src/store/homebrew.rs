@@ -256,22 +256,19 @@ struct Listed<'a> {
     standing: Standing,
 }
 
-/// Sorts `apps`; those without the value come last, either way.
-fn order(apps: &mut [Listed], sort: Sort) {
-    // The later sort keeps this order among equals.
+/// Sorts by `value`, read once; those without come last.
+fn rank(apps: &mut [Listed], is_descending: bool, value: impl Fn(&Release) -> Option<u64>) {
+    let key = |value: u64| if is_descending { !value } else { value };
+    apps.sort_by_cached_key(|app| value(app.release).map_or((true, 0), |value| (false, key(value))));
+}
+
+/// Sorts `apps`; equals stay A to Z whichever way.
+fn order(apps: &mut [Listed], Sort { key, is_descending }: Sort) {
     apps.sort_by_cached_key(|app| (name_key(&app.release.name), app.place));
-    let value = |app: &Listed| match sort.key {
-        SortKey::Stars => app.release.stars.map(u64::from),
-        SortKey::Newest => time::parse_day(&app.release.released),
-        _ => None,
-    };
-    match sort.key {
-        SortKey::Stars | SortKey::Newest => apps.sort_by(|left, right| {
-            let (first, second) = (value(left), value(right));
-            let order = if sort.is_descending { second.cmp(&first) } else { first.cmp(&second) };
-            first.is_none().cmp(&second.is_none()).then(order)
-        }),
-        _ if sort.is_descending => apps.reverse(),
+    match key {
+        SortKey::Stars => rank(apps, is_descending, |release| release.stars.map(u64::from)),
+        SortKey::Newest => rank(apps, is_descending, |release| time::parse_day(&release.released)),
+        _ if is_descending => apps.reverse(),
         _ => {}
     }
 }
