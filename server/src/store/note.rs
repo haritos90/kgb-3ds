@@ -403,7 +403,7 @@ impl Notes {
         let mut runs = before.clone();
         settle(&mut runs, Some(&run));
         // Installed anew, its removal is past.
-        runs.retain(|old| !old.is_gone || !old.is_of(&run.origin, &run.app));
+        runs.retain(|old| !old.is_gone || run.placed.is_empty() || !old.is_of(&run.origin, &run.app));
         let own = runs.iter().filter(|old| old.is_of(&run.origin, &run.app));
         own.for_each(|old| run.placed.follow(&old.placed));
         // A moved file is no app's, whatever store noted it.
@@ -441,7 +441,7 @@ fn changed(
     change: impl Fn(&mut Installed, &[Placed]),
 ) -> Vec<Installed> {
     let others: Vec<Placed> = runs.iter().filter(|run| !run.is_of(origin, app)).map(|run| run.placed.clone()).collect();
-    for run in runs.iter_mut().filter(|run| run.is_of(origin, app)) {
+    for run in runs.iter_mut().filter(|run| run.is_of(origin, app) && !run.is_gone) {
         run.placed.prune(fs);
         change(run, &others);
     }

@@ -163,6 +163,29 @@ fn an_undone_removal_gives_the_app_back() {
 }
 
 #[test]
+fn any_file_that_undo_brought_back_tells_of_its_app() {
+    let rig = rig("undone-partly");
+    let is_told = |first: &str, before: &dyn Fn(), since: &dyn Fn()| {
+        install(&rig, "a.zip", &[(first, b"new"), ("s/data", b"new")]);
+        before();
+        rig.store.remove(&removal(&rig), Reach::Anywhere, false).unwrap();
+        since();
+        assert_eq!((rig.card().len(), noted(&rig).len()), (0, 0));
+        let entry = undo::entries(rig.fs.as_ref(), &rig.state).unwrap().last().unwrap().id;
+        undo::restore(rig.fs.as_ref(), &rig.state, entry).unwrap();
+        let told = removal(&rig);
+        rig.store.remove(&told, Reach::Anywhere, false).unwrap();
+        names(&told.files).contains(&"/s/data")
+    };
+    let (app, nothing) = ("s/app.3dsx", || ());
+    assert!(is_told(app, &|| std::fs::remove_file(rig.root.join(app)).unwrap(), &nothing), "one was gone before");
+    assert!(is_told("s/.DS_Store", &nothing, &nothing), "undo keeps no metadata of a Mac");
+    let missing: [Line<'_>; 1] = [("downloadFile", &["file", "https://example.com/none", "output", "/s/none"])];
+    let fails = || drop(rig.end(&rig.start(order("Sample", "a.zip", &missing))).unwrap_err());
+    assert!(is_told(app, &nothing, &fails), "an install failed since");
+}
+
+#[test]
 fn an_undone_removal_keeps_its_claim_to_a_shared_file() {
     let rig = rig("undone-shared");
     // The shared file sorts first.

@@ -102,7 +102,7 @@ impl Store {
         // Another app may have placed some of them since.
         let noted = self.noted().inspect_err(unread)?;
         removal.without_others(self.fs.as_ref(), &noted).run(self.fs.as_ref(), &self.state, reach, may_lose);
-        let pruned = self.notes.removed(self.fs.as_ref(), &self.state, &removal.origin, &removal.app);
+        let pruned = self.notes.removed(self.fs.as_ref(), &self.state, removal);
         self.state.log_err(pruned, |cause| Note::create_failed(STORE_FILE, cause));
         Ok(())
     }
