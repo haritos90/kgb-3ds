@@ -155,6 +155,11 @@ impl Nav {
         if self.ask.is_none() && self.hides_editor() && self.files.is_vim_waiting() && !keys.only(&[]) {
             return true;
         }
+        // There B answers No, and the run goes on.
+        let is_answer = matches!(&self.ask, Some(Ask::Store(sheet)) if sheet.asks_console());
+        if is_answer && keys.is_pressed(Key::B) {
+            return true;
+        }
         if keys.only(&MOVES) {
             return false;
         }

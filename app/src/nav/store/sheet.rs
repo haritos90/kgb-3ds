@@ -159,6 +159,11 @@ impl Sheet {
         }
     }
 
+    /// Whether a run asks what only the console may answer.
+    pub fn asks_console(&self) -> bool {
+        matches!(&self.kind, Kind::Asked(asked) if asked.is_for_console())
+    }
+
     /// The row the pad is on.
     pub fn row(&self) -> usize {
         if let Kind::Run(run) = &self.kind { run.row } else { 0 }

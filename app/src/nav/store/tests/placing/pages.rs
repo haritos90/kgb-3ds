@@ -1,5 +1,7 @@
 //! What a watching page may confirm and answer.
 
+use server::store::follow::Phase;
+
 use super::*;
 
 /// A page's press of `key`.
@@ -91,6 +93,14 @@ fn a_page_answers_no_question_of_a_run_that_reaches_further() {
     {
         let (mut bench, is_open) = answered_by_page(test, &more, file);
         assert!(is_open, "{test}");
+        // B is No there, not only a way back.
+        let number = |bench: &Bench| match bench.app.store_runs()[0].look().phase {
+            Phase::Asking(question) => question.number,
+            phase => panic!("{test}: {phase:?}"),
+        };
+        let open = number(&bench);
+        answer_from_page(&mut bench, Key::B);
+        assert!(asked(&mut bench).is_some() && number(&bench) == open, "{test}");
         answer(&mut bench, Key::B);
         finish(&mut bench);
         assert_eq!(on_card(&bench, file).as_deref(), Some(&b"mine"[..]), "{test}");
