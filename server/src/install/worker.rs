@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Instant;
 
+use super::crowd::Crowd;
 use super::park::{Parked, Report};
 use super::run::Ended;
 use super::slot::{Holder, Reservation};
@@ -18,19 +19,38 @@ use crate::period::PARKED_INSTALL_POLL;
 use crate::platform::Worker;
 use crate::state::{Active, Note, Transfer, Versions};
 
+/// What ends a job whose work panicked.
+struct Working {
+    name: String,
+    path: String,
+    origin: Origin,
+    transfer: Arc<Transfer>,
+    crowd: Arc<Crowd>,
+}
+
+impl Working {
+    fn of(job: &Job) -> Working {
+        let (name, path) = (job.name.clone(), job.path.clone());
+        Working { name, path, origin: job.origin, transfer: job.active.transfer.clone(), crowd: job.crowd.clone() }
+    }
+}
+
 /// The queue's thread; one that panics is replaced.
 struct Standing<'a> {
     installer: &'a Installer,
-    /// The name and row of the job being worked.
-    working: Option<(String, Arc<Transfer>)>,
+    working: Option<Working>,
 }
 
 impl Drop for Standing<'_> {
     fn drop(&mut self) {
         let installer = self.installer;
-        if let Some((name, transfer)) = self.working.take() {
+        if let Some(Working { name, path, origin, transfer, crowd }) = self.working.take() {
             let (size, took) = (transfer.total(), transfer.started().elapsed());
             installer.record(&name, size, transfer.versions(), took, Some(&Failure::Failed.into()), None);
+            if origin.removes(false) {
+                card::discard(installer.fs.as_ref(), &path);
+            }
+            installer.tell_later(&crowd);
         }
         installer.has_worker.store(false, Ordering::Release);
         if !installer.stopped.load(Ordering::Acquire) {
@@ -116,7 +136,7 @@ impl Installer {
         let mut standing = Standing { installer: self, working: None };
         self.prepare();
         while let Some((job, slot)) = self.next_job() {
-            standing.working = Some((job.name.clone(), job.active.transfer.clone()));
+            standing.working = Some(Working::of(&job));
             self.work(job, slot);
             standing.working = None;
         }
@@ -161,7 +181,7 @@ impl Installer {
 
     /// Gives up a job still waiting when the queue stops.
     fn abandon(&self, job: &Job) {
-        if job.origin == Origin::Spool {
+        if job.origin.removes(false) {
             card::discard(self.fs.as_ref(), &job.path);
         }
         let transfer = &job.active.transfer;
