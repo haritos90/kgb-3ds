@@ -191,13 +191,16 @@ fn on_a_full_card_a_delete_has_no_way_back_and_still_goes() {
 fn on_a_full_card_undo_keeps_what_an_old_entry_makes_room_for() {
     let mut bench = files("ask-delete-full-drops", &["a.txt"]);
     fill_card(&mut bench);
-    let entry = |tickets| UndoSummary { id: 1, paths: Vec::new(), folders: 0, bytes: 0, tickets };
-    bench.app.state.set_undo_snapshot(vec![entry(0)]);
+    let entry = |bytes, tickets| UndoSummary { id: 1, paths: Vec::new(), folders: 0, bytes, tickets };
+    bench.app.state.set_undo_snapshot(vec![entry(4, 0)]);
     assert_eq!(asked(&mut bench, &["a.txt"]), [line("Undo puts it back", Tone::Muted)]);
     bench.press(Key::B);
-    // Ticket copies never leave unasked.
-    bench.app.state.set_undo_snapshot(vec![entry(1)]);
-    assert_eq!(asked(&mut bench, &["a.txt"])[1], line("Undo cannot keep it: no way back", Tone::Warn));
+    // Ticket copies never leave unasked, and moves free nothing.
+    for entry in [entry(4, 1), entry(0, 0)] {
+        bench.app.state.set_undo_snapshot(vec![entry]);
+        assert_eq!(asked(&mut bench, &["a.txt"])[1], line("Undo cannot keep it: no way back", Tone::Warn));
+        bench.press(Key::B);
+    }
 }
 
 #[test]

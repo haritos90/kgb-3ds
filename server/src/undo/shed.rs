@@ -125,10 +125,10 @@ pub(super) fn settle(
     Ok(())
 }
 
-/// Whether an entry could leave for room.
+/// Whether an entry could leave for room; moves free none.
 #[optimize(size)]
 pub(super) fn can_free(book: &Book) -> bool {
-    droppable(book).next().is_some()
+    droppable(book).any(Entry::has_stored)
 }
 
 /// Deletes the oldest droppable entry for room; the index follows.

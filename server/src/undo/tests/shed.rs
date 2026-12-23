@@ -268,6 +268,23 @@ fn a_full_card_lets_the_oldest_entries_go_to_keep_a_delete() {
 }
 
 #[test]
+fn a_full_card_drops_no_moves_for_a_delete_they_make_no_room_for() {
+    let (mut card, state) = Card::new("full-moves");
+    let kept = ["x", "y"].map(|name| {
+        card.write(&format!("/games/{name}"), name);
+        moved(&card, &state, &format!("/games/{name}"), &format!("/{name}"))
+    });
+    card.capacity = Some(Card::used(&card.root));
+    let paths = ["/games/a.txt".to_string()];
+    let active = crate::files::begin(&state, crate::files::Job::Delete, &paths, Reach::Anywhere);
+    crate::files::delete_kept(active, &card, &state, &paths);
+    assert!(card.has("/games/a.txt"));
+    let shown: Vec<u32> = state.undo_snapshot().unwrap().iter().map(|entry| entry.id).collect();
+    assert_eq!(shown, kept, "{:?}", logged(&state));
+    assert_eq!(entries(&card, &state).unwrap().len(), kept.len());
+}
+
+#[test]
 fn a_full_card_with_nothing_to_drop_deletes_forever_and_says_so() {
     let (mut card, state) = Card::new("full-empty");
     card.capacity = Some(Card::used(&card.root));

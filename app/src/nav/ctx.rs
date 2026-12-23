@@ -39,9 +39,9 @@ impl<'a> Frame<'a> {
 
     pub fn undo_room(&self) -> UndoRoom {
         let has_no_room = self.status.sd.is_some_and(|sd| sd.free < UNDO_ENTRY_BYTES);
-        // Ticket copies never leave unasked.
+        // Moves free nothing; ticket copies never leave unasked.
         let kept = self.app.state.undo_snapshot().filter(|_| has_no_room);
-        let is_full = kept.is_some_and(|entries| entries.iter().all(|entry| entry.tickets > 0));
+        let is_full = kept.is_some_and(|entries| entries.iter().all(|entry| entry.tickets > 0 || entry.bytes == 0));
         UndoRoom { limit: undo::limit(&self.settings), is_full }
     }
 }
