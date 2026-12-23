@@ -75,3 +75,14 @@ fn unfinished_markup_never_stops_the_reading() {
         plain(text);
     }
 }
+
+#[test]
+fn links_within_links_read_as_their_innermost_words() {
+    assert_eq!(plain("[a [b *c*](u) d](v) *e [f](w)*!"), ["a b c d e f!"]);
+    let deep = 1000;
+    let nested = format!("{}core{} end", "[".repeat(deep), "](u)".repeat(deep));
+    assert_eq!(plain(&nested), ["core end"]);
+    // Nothing closes: read once, and cut.
+    let open = plain(&"[".repeat(1 << 20));
+    assert_eq!((open.len(), open[1].as_str()), (2, MORE));
+}

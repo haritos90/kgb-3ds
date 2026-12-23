@@ -4,6 +4,8 @@ use super::words::Shape;
 
 /// The most bytes of notes shown.
 const MOST_BYTES: usize = 4096;
+/// The most bytes of one line read, markup and all.
+const MOST_LINE_BYTES: usize = 2 * MOST_BYTES;
 /// Ends notes that go on.
 const MORE: &str = "…";
 const BULLET: &str = "• ";
@@ -45,7 +47,7 @@ fn uncommented(text: &str) -> String {
 
 /// A line in words; none when it only frames text.
 fn line(raw: &str) -> Option<String> {
-    let mut text = raw.trim();
+    let mut text = raw[..raw.floor_char_boundary(MOST_LINE_BYTES)].trim();
     while let Some(quoted) = text.strip_prefix('>') {
         text = quoted.trim_start();
     }
@@ -79,16 +81,23 @@ fn uncredited(text: &str) -> &str {
 /// `text` without links, pictures, tags and emphasis.
 fn inline(text: &str) -> String {
     let mut words = String::with_capacity(text.len());
+    // What follows each link or stress being read.
+    let mut ends = Vec::new();
     let mut rest = text;
-    while let Some(letter) = rest.chars().next() {
+    loop {
+        let Some(letter) = rest.chars().next() else {
+            let Some(end) = ends.pop() else { return words };
+            rest = end;
+            continue;
+        };
         let after = &rest[letter.len_utf8()..];
         let last = words.chars().next_back();
         rest = match letter {
             '`' => code(rest, &mut words),
             '!' if after.starts_with('[') && link(after).is_some() => link(after).map_or("", |(_, end)| end),
             '[' if link(rest).is_some() => link(rest).map_or("", |(name, end)| {
-                words.push_str(&inline(name));
-                end
+                ends.push(end);
+                name
             }),
             '<' if tag(after).is_some() => {
                 let (name, end) = tag(after).unwrap_or_default();
@@ -108,8 +117,8 @@ fn inline(text: &str) -> String {
             '*' | '~' if after.starts_with(letter) => after.trim_start_matches(letter),
             '*' | '_' if stressed(letter, last, after).is_some() => {
                 let (inner, end) = stressed(letter, last, after).unwrap_or_default();
-                words.push_str(&inline(inner));
-                end
+                ends.push(end);
+                inner
             }
             _ => {
                 words.push(letter);
@@ -117,7 +126,6 @@ fn inline(text: &str) -> String {
             }
         };
     }
-    words
 }
 
 /// Copies the code `text` starts with as it stands.

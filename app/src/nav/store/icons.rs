@@ -6,7 +6,7 @@ use server::homebrew::icons::{ICON_SIDE, Icons};
 use server::platform::Fs;
 use ui::model::{Icon, StoreSection};
 use ui::palette::ThemePalette;
-use ui::picture;
+use ui::picture::{self, Picture};
 use ui::screens::{STORE_LIST_ROWS, list_icon};
 
 use super::State;
@@ -35,7 +35,7 @@ impl Origin {
     fn look(&self, fs: &dyn Fs, name: String) -> Look {
         let side = ICON_SIDE as i32;
         let picture = self.icons.png(fs, &name).and_then(|png| picture::decode(&png, self.behind).ok());
-        let pixels = picture.as_ref().filter(|picture| picture.is_size((side, side))).map(|picture| picture.pixels());
+        let pixels = picture.as_ref().filter(|picture| picture.is_size((side, side))).map(Picture::pixels);
         Look { row: pixels.and_then(list_icon), card: pixels.map(Icon::from), name }
     }
 }
