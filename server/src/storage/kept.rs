@@ -130,15 +130,15 @@ fn here_or_former(path: &str, test: fn(&str) -> bool) -> bool {
     test(path) || former::in_app_folder(path).is_some_and(|own| test(&own))
 }
 
-/// Whether `path` is the added stores' folder or inside it.
-fn in_stores(path: &str) -> bool {
-    paths::is_same(path, dirs::STORES) || paths::is_inside(dirs::STORES, path)
+/// Whether `path` is a folder kept whole, or inside one.
+fn in_kept_folder(path: &str) -> bool {
+    [dirs::STORES, dirs::UPDATE].iter().any(|folder| paths::is_same(path, folder) || paths::is_inside(folder, path))
 }
 
 /// Whether `path` names a kept file.
 pub fn is_kept(path: &str) -> bool {
     here_or_former(path, |path| {
-        KEPT_FILES.iter().any(|file| is_own(path, file)) || is_short_name(path) || in_stores(path)
+        KEPT_FILES.iter().any(|file| is_own(path, file)) || is_short_name(path) || in_kept_folder(path)
     })
 }
 
@@ -146,7 +146,7 @@ pub fn is_kept(path: &str) -> bool {
 pub fn holds_kept(path: &str) -> bool {
     here_or_former(path, |path| {
         let is_held = KEPT_FILES.iter().any(|file| leads_to(path, file) || is_left(path, file));
-        is_held || is_short_name(path) || in_stores(path)
+        is_held || is_short_name(path) || in_kept_folder(path)
     })
 }
 

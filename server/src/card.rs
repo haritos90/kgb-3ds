@@ -66,6 +66,8 @@ pub mod dirs {
     pub const EXPORTS: &str = app_path!("/exports");
     /// Files and indexes of the stores added by link.
     pub const STORES: &str = app_path!("/stores");
+    /// A release waiting for its answer, or the answer.
+    pub const UPDATE: &str = app_path!("/update");
 }
 
 /// A helper's mark on a name it makes from another.

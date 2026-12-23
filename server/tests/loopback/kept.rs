@@ -2,7 +2,9 @@
 
 use std::fs;
 
+use server::card::dirs;
 use server::config::{Pin, Settings};
+use server::homebrew::update::declined::DECLINED_FILE;
 use server::host::HostSystem;
 use server::platform::Fs;
 use server::storage::{LAST_LINKS_FILE, STORES_FILE};
@@ -216,6 +218,22 @@ fn a_missing_app_file_is_not_made_and_its_neighbours_stay_open() {
     assert_eq!(fixture.call("MOVE", "/3ds/kgb/kept", &[("Destination", "/3ds/kgb/logs")], b"").status, 201);
     assert_eq!(fixture.call("DELETE", "/3ds/kgb/logs", &[], b"").status, 204);
     assert_eq!(fixture.call("DELETE", "/3ds/kgb/notes.txt", &[], b"").status, 204);
+}
+
+#[test]
+fn a_releases_answer_is_given_on_the_console_alone() {
+    let fixture = console();
+    let folder = fixture.root.join("3ds/kgb/update");
+    for is_there in [false, true] {
+        if is_there {
+            fs::create_dir_all(&folder).unwrap();
+            fs::write(folder.join("declined"), b"1.0.0\n").unwrap();
+        }
+        let put = fixture.call("PUT", DECLINED_FILE, &[], b"99.0.0\n");
+        assert_eq!(put.status, 403, "{}", put.text());
+        assert_eq!(fixture.call("DELETE", dirs::UPDATE, &[], b"").status, 403);
+    }
+    assert_eq!(fs::read(folder.join("declined")).unwrap(), b"1.0.0\n");
 }
 
 #[test]
