@@ -85,7 +85,7 @@ impl Fs for WaitingFs {
     }
     fn create(&self, path: &str, size: Option<u64>) -> io::Result<Box<dyn FileWrite>> {
         let file = self.0.create(path, size)?;
-        if path == "/slow/big.bin" {
+        if path.ends_with("/big.bin") {
             AT_OUTPUT.store(true, Ordering::Release);
             let start = Instant::now();
             while !RELEASE_OUTPUT.load(Ordering::Acquire) && start.elapsed() < Duration::from_secs(5) {
@@ -137,7 +137,10 @@ fn an_extract_is_listed_and_the_cancel_route_stops_it() {
     RELEASE_OUTPUT.store(true, Ordering::Release);
     wait_until(|| has_ended(&fixture, Kind::Extract));
     assert!(fixture.state.transfers().is_empty());
-    assert!(!fixture.root.join("slow/big.bin").exists() && fixture.root.join("slow.zip").exists());
+    assert!(fixture.root.join("slow.zip").exists() && !fixture.root.join("slow").exists());
+    let is_left = |name: &str| name.contains("slow") && name != "slow.zip";
+    let names = fs::read_dir(&fixture.root).unwrap().map(|entry| entry.unwrap().file_name());
+    assert_eq!(names.filter(|name| is_left(&name.to_string_lossy())).count(), 0, "a half stays beside the archive");
     let finished = fixture.state.finished();
     assert!(
         matches!(finished.as_slice(), [Finished::Job(job)] if job.job.kind == Kind::Extract && job.end == JobEnd::Cancelled)
