@@ -284,6 +284,7 @@ impl Nav {
         }
     }
 
+    #[optimize(speed)]
     pub(super) fn top(
         &self,
         frame: &Frame,
@@ -312,6 +313,7 @@ impl Nav {
     }
 
     /// The open tab's top screen.
+    #[optimize(speed)]
     fn tab_top(&self, frame: &Frame) -> Top {
         match self.tab {
             Tab::Home => home::top(frame),
@@ -330,6 +332,7 @@ impl Nav {
         (!self.system.is_testing()).then(|| shot_keys(keys))
     }
 
+    #[optimize(speed)]
     pub(super) fn bottom(&self, frame: &Frame, prompt: Option<Arc<Prompt>>) -> BottomScreen {
         if let Some(code) = &self.qr {
             return BottomScreen {

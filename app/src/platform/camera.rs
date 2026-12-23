@@ -59,6 +59,7 @@ const GREEN: u32 = 608;
 const BLUE: u32 = 240;
 
 /// Each RGB565 pixel's luminance byte.
+#[optimize(speed)]
 pub fn luminance(pixels: &[u16], grey: &mut [u8]) {
     for (shade, pixel) in grey.iter_mut().zip(pixels) {
         let pixel = u32::from(*pixel);

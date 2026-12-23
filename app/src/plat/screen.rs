@@ -24,6 +24,7 @@ pub fn prime(color: u16) {
 }
 
 impl Glass for Gfx {
+    #[optimize(speed)]
     fn show<'a>(&self, side: Side, runs: impl Iterator<Item = Run<'a>>) {
         match side {
             Side::Top => present_runs(&mut *self.top_screen.borrow_mut(), runs),

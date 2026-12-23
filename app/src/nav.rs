@@ -481,6 +481,7 @@ impl Nav {
     }
 
     /// Both screens of this frame.
+    #[optimize(speed)]
     pub fn screens(&mut self, frame: &Frame) -> (TopScreen, BottomScreen) {
         self.meter.drop_stale(Instant::now());
         let bar = self.status_bar(frame);

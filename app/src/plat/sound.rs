@@ -134,6 +134,7 @@ impl Output for Sound {
         &mut self.staged
     }
 
+    #[optimize(speed)]
     fn queue(&mut self, block: usize, frames: usize) -> bool {
         let Some(wave) = self.waves.get_mut(block) else { return false };
         let frames = frames.min(BLOCK_FRAMES);

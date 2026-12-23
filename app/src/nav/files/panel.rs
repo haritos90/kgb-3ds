@@ -245,6 +245,7 @@ impl State {
         }
     }
 
+    #[optimize(speed)]
     pub(super) fn list(&self, frame: &Frame) -> FileList {
         let found = storage::locate(&self.dir);
         let (place, within) = found.map_or((Place::Sd, "/"), |found| (found.storage, found.within));
@@ -372,6 +373,7 @@ impl State {
         self.manager.clipboard.as_ref().map_or_default(clip)
     }
 
+    #[optimize(speed)]
     pub(super) fn panel(&self, frame: &Frame, titles: &[Title]) -> FilePanel {
         let entry = self.entries.get(self.file.cursor());
         let on_nand = storage::is_on_nand(&self.dir);

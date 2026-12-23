@@ -39,6 +39,7 @@ pub fn retry_refused(frames: &mut Frames) {
 
 impl Nav {
     /// How this pass's screens may change on their own.
+    #[optimize(speed)]
     pub fn pace(&self, app: &App, view: &View) -> Pace {
         if let Some(pace) = self.scan.pace() {
             return pace;

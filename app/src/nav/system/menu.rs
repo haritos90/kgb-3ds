@@ -109,6 +109,7 @@ impl State {
         label.map(|label| Control::named(&[Key::A], label)).into_iter().collect()
     }
 
+    #[optimize(speed)]
     pub(super) fn menu_top(frame: &Frame, meter: &Meter) -> Top {
         let live = meter.live.as_ref();
         let console = vec![
@@ -169,6 +170,7 @@ impl State {
         Top::System(panels)
     }
 
+    #[optimize(speed)]
     pub(super) fn menu_bottom(&self, frame: &Frame) -> Bottom {
         let items = items(frame);
         let ready = frame.app.homebrew.ready().map(|ready| language::fill(Label::ValueReady, &[&ready.version]));

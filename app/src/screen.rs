@@ -149,6 +149,7 @@ impl Default for Screens {
 
 impl Screens {
     /// Draws the top screen; only what changed when it can.
+    #[optimize(speed)]
     fn draw_top(&mut self, glass: &impl Glass, screen: &TopScreen) {
         // Under a note the screen is drawn whole.
         let shown = self.shown_top.as_ref().filter(|_| self.note.is_none());
@@ -168,6 +169,7 @@ impl Screens {
     }
 
     /// Draws the bottom screen; only what changed when it can.
+    #[optimize(speed)]
     fn draw_bottom(&mut self, glass: &impl Glass, screen: &BottomScreen) {
         let shown = self.shown_bottom.as_ref().filter(|_| self.note.is_none());
         if !shown.is_some_and(|shown| screens::redraw_bottom(&mut self.bottom, shown, screen)) {
@@ -191,6 +193,7 @@ impl Screens {
     }
 
     /// Draws each screen that differs from what it shows.
+    #[optimize(speed)]
     pub fn show(&mut self, glass: &impl Glass, top: TopScreen, bottom: BottomScreen) {
         let started = Instant::now();
         self.follow_language();
@@ -287,6 +290,7 @@ impl Screens {
     }
 
     /// Hands watching pages the canvases when a picture is due.
+    #[optimize(speed)]
     pub fn publish(&mut self, state: &State, seen: Seen, now: Instant, is_forced: bool) {
         // Canvases drawn before the page PIN changed are drawn again.
         if self.mirror.follow_pin(state) {

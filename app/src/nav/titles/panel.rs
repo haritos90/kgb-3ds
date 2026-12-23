@@ -333,6 +333,7 @@ impl State {
         }
     }
 
+    #[optimize(speed)]
     fn panel_bottom(&self, frame: &Frame) -> Bottom {
         let item = self.current_row().and_then(|row| self.card(frame, row));
         let has_row = self.current_row().is_some();
