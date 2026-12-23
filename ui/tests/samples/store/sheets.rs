@@ -170,6 +170,12 @@ fn update_all() -> BottomScreen {
     update_many(vec![warned_of(Label::PlanSystemFiles, &["config.ini"]), left], Label::ButtonUpdate)
 }
 
+/// Some of them were placed by hand.
+fn update_all_by_hand() -> BottomScreen {
+    let replaced = plain(named(Label::PlanReplaces, &["amber-notes.3dsx", "amber-notes.smdh", "kite-browser.3dsx"]));
+    update_many(vec![replaced, muted(named(Label::PlanLeftOut, &["Cedar Chat"]))], Label::ButtonUpdate)
+}
+
 fn update_all_unread() -> BottomScreen {
     let cause = Line::alone(capital(Label::ErrorSecureFailed), Tone::Bad);
     update_many(vec![cause, muted(capital(Label::FixRetryLater))], Label::ButtonTryAgain)
@@ -322,6 +328,21 @@ fn update_all_page() -> TopScreen {
     page(&[group(Label::StoreUpdateAll, going), group(Label::GroupLeftOut, left)], Label::ButtonCancel)
 }
 
+fn update_all_by_hand_page() -> TopScreen {
+    let script = |app: &str| Pair::new(own(app), format!("{}.3dsx", app.to_lowercase().replace(' ', "-")));
+    let going = vec![
+        script(GOING[0]),
+        fact(Label::FactReplaces, "/3ds/amber-notes/amber-notes.3dsx"),
+        Pair::new(String::new(), "/3ds/amber-notes/amber-notes.smdh"),
+        script(GOING[1]),
+        script(GOING[2]),
+        script(GOING[3]),
+        fact(Label::FactReplaces, "/3ds/kite-browser.3dsx"),
+    ];
+    let left = vec![Pair::new(own("Cedar Chat"), text(Label::ValueTakesOthers))];
+    page(&[group(Label::StoreUpdateAll, going), group(Label::GroupLeftOut, left)], Label::ButtonCancel)
+}
+
 fn deleting_page() -> TopScreen {
     let done = vec![
         fact(Label::FactDeletesStart, "/boot.firm"),
@@ -403,6 +424,7 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
         ("store-run-refused", refused_page()),
         ("store-run-loading", page(&[about(Vec::new())], Label::ButtonCancel)),
         ("store-update-all", update_all_page()),
+        ("store-update-all-by-hand", update_all_by_hand_page()),
         ("store-update-all-none", update_none_page()),
         ("store-update-all-unread", update_all_unread_page()),
         ("store-remove", removes_page()),
@@ -432,6 +454,7 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         ("store-run-loading", unread(false)),
         ("store-run-unread", unread(true)),
         ("store-update-all", update_all()),
+        ("store-update-all-by-hand", update_all_by_hand()),
         ("store-update-all-none", update_none()),
         ("store-update-all-unread", update_all_unread()),
         ("store-remove", removes()),

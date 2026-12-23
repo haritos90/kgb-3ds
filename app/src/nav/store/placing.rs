@@ -15,6 +15,7 @@ use server::store::Store;
 use server::store::details::{Details, MOST_FILE_BYTES, Script};
 use server::store::note::{Installed, Noted, Origin, Owned, Placed, every_file};
 use server::store::noted::shows_program;
+use server::store::place;
 use server::store::removal::Removal;
 use server::store::script::{Effect, Plan, Step};
 use server::store::sources::Sources;
@@ -33,12 +34,12 @@ use crate::nav::Refusals;
 use crate::platform::{Download, Platform};
 
 /// Whether an archive unpacked into `folder` may fill `path`.
-fn fills(folder: &str, path: &str) -> bool {
+pub fn fills(folder: &str, path: &str) -> bool {
     folder == "/" || paths::is_same(folder, path) || paths::is_inside(folder, path)
 }
 
 /// Paths a script leaves a file at, or fills.
-fn footprint(plan: &Plan, path: &str) -> bool {
+pub fn footprint(plan: &Plan, path: &str) -> bool {
     plan.effects().iter().any(|effect| match effect {
         Effect::Covers(own) | Effect::Moves { to: own, .. } => paths::is_same(own, path),
         Effect::Fills(own) => fills(own, path),
@@ -66,13 +67,17 @@ struct Claims<'a> {
     fs: &'a dyn Fs,
     /// What `wanted`'s own runs placed.
     own: Owned<'a>,
+    /// Whether any run of `wanted` is noted.
+    is_noted: bool,
     others: Vec<&'a Installed>,
 }
 
 impl<'a> Claims<'a> {
     fn new(fs: &'a dyn Fs, noted: &'a Noted, wanted: &'a Wanted) -> Claims<'a> {
-        let others = noted.all().filter(|run| !run.is_of(&wanted.origin, &wanted.app)).collect();
-        Claims { fs, own: Owned::new(noted, &wanted.origin, &wanted.app), others }
+        let is_own = |run: &&Installed| run.is_of(&wanted.origin, &wanted.app);
+        let others = noted.all().filter(|run| !is_own(run)).collect();
+        let is_noted = noted.all().any(|run| is_own(&run));
+        Claims { fs, own: Owned::new(noted, &wanted.origin, &wanted.app), is_noted, others }
     }
 
     /// Whether the app's runs placed `path`, or `by_hand` names it.
@@ -80,12 +85,22 @@ impl<'a> Claims<'a> {
         self.own.holds(self.fs, path, &Placed::default()) || by_hand.iter().any(|file| paths::is_same(&file.path, path))
     }
 
+    /// Whether to believe that the file `path` is `wanted`'s.
+    fn is_believed(&self, wanted: &Wanted, plan: &Plan, path: &str) -> bool {
+        // An added store can name any file of the card.
+        let is_new = || self.is_noted && !self.own.files().any(|file| paths::is_same(&file.path, path));
+        wanted.origin.is_signed() || (place::is_program(path) && footprint(plan, path) && !is_new())
+    }
+
     /// The program that shows `wanted` here, and its side files.
     #[optimize(size)]
-    fn by_hand(&self, wanted: &Wanted) -> Vec<Item> {
+    fn by_hand(&self, wanted: &Wanted, plan: &Plan) -> Vec<Item> {
         let mut files = Vec::new();
         for proof in &wanted.proofs {
             let (Proof::Scanned(path) | Proof::Path(path)) = proof else { continue };
+            if !self.is_believed(wanted, plan, path) {
+                continue;
+            }
             let Some(program) = self.fs.stat(path).ok().filter(|found| !found.is_folder) else { continue };
             files.push(Item::stored(Kind::Replaced, path, false, program.size));
             let beside = homebrew::side_files(self.fs, path);
@@ -147,7 +162,7 @@ impl<'a> Claims<'a> {
     #[optimize(size)]
     fn allows(&self, own: &mut Offered, wanted: &Wanted, room: &mut Allowance) -> bool {
         let Ok(plan) = &own.script.plan else { return true };
-        let by_hand = self.by_hand(wanted);
+        let by_hand = self.by_hand(wanted, plan);
         if (own.takes_others && self.loses(plan, &by_hand)) || self.meets_others(plan, &by_hand) {
             return false;
         }

@@ -42,7 +42,11 @@ fn it_updates_an_app_placed_by_hand_and_undo_keeps_the_old_one() {
     put(&mut bench, &[ICON]);
     option(&mut bench, "Update all");
     let sheet = prompt(&mut bench);
-    assert_eq!((sheet.title.as_str(), lines(&sheet)), ("Update 3 apps?", vec![]));
+    let wanted = ("Update 3 apps?", vec!["Replaces three.3dsx, three.smdh"]);
+    assert_eq!((sheet.title.as_str(), lines(&sheet)), wanted);
+    let facts = page(&mut bench);
+    let at = facts.iter().position(|(label, _)| label == "Replaces").expect("what goes");
+    assert_eq!([facts[at].1.as_str(), facts[at + 1].1.as_str()], [THREE, ICON]);
     answer_from_page(&mut bench, Key::Y);
     assert!(asked(&mut bench).is_some() && bench.app.store_runs().iter().all(|run| run.is_ended()), "no page may");
     answer(&mut bench, Key::Y);
@@ -152,7 +156,10 @@ fn it_counts_what_the_apps_before_take_of_undo() {
     }
     option(&mut bench, "Update all");
     let sheet = prompt(&mut bench);
-    assert_eq!((sheet.name.as_str(), lines(&sheet)), ("Cedar Three", vec!["Left out: Dogwood Four"]));
+    assert_eq!(
+        (sheet.name.as_str(), lines(&sheet)),
+        ("Cedar Three", vec!["Replaces three.3dsx", "Left out: Dogwood Four"])
+    );
     answer(&mut bench, Key::Y);
     finish(&mut bench);
     assert_eq!(asked(&mut bench), None);

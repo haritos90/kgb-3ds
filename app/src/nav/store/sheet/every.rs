@@ -121,8 +121,7 @@ impl Every {
         if let Some(fault) = self.unread() {
             return Prompt { lines: failed(fault), confirm: Some(confirm(Label::ButtonTryAgain)), ..asked };
         }
-        let plans = self.going().filter_map(|(_, offered)| offered.plan());
-        let warned: Vec<_> = plans.flat_map(deeds::guarded).collect();
+        let changes: Vec<_> = self.going().flat_map(|(_, offered)| deeds::named(offered)).collect();
         let left: Vec<&str> = self.left().map(|(wanted, _)| wanted.app.as_str()).collect();
         let left = named(Label::PlanLeftOut, &left, Tone::Muted);
         if going.is_empty() {
@@ -131,7 +130,7 @@ impl Every {
             let asked = asking(language::text(Label::PromptUpdateNone), &left, Label::ButtonBack);
             return Prompt { lines: vec![above], ..asked };
         }
-        let lines = deeds::lines(&warned).into_iter().chain(left).collect();
+        let lines = deeds::lines(&changes).into_iter().chain(left).collect();
         let lines = screens::sheet_lines(lines, language::current());
         Prompt { lines, confirm: Some(confirm(Label::ButtonUpdate)), ..asked }
     }
@@ -140,8 +139,7 @@ impl Every {
     pub(super) fn groups(&self) -> Vec<FactGroup> {
         let goes = |(wanted, offered): (&Wanted, &Offered)| {
             let script = Pair::new(wanted.app.clone(), offered.script.name.clone());
-            let warned: Vec<_> = offered.plan().into_iter().flat_map(deeds::guarded).collect();
-            [script].into_iter().chain(deeds::facts(&warned)).collect::<Vec<_>>()
+            [script].into_iter().chain(deeds::facts(&deeds::named(offered))).collect::<Vec<_>>()
         };
         let stays = |(wanted, left): (&Wanted, &Left)| Pair::new(wanted.app.clone(), reason(left));
         let waiting = self.apps.iter().filter(|_| matches!(self.ready, Reading::Waiting));

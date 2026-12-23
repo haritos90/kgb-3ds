@@ -8,6 +8,7 @@ use ui::model::{Line, Pair, Tone};
 use ui::screens;
 
 use super::orders::Offered;
+use super::placing::{fills, footprint};
 use crate::language;
 use crate::nav::fact_page::fact;
 
@@ -127,6 +128,29 @@ pub fn guarded(plan: &Plan) -> Vec<Change<'_>> {
         plan.guarded().into_iter().map(|path| Change { deed: deed(path), path, to: None }).collect();
     all.sort_by_key(|change| (change.deed, !is_in_root(change.path)));
     all
+}
+
+/// What `plan` does to the file `path`, placed by hand.
+fn taken<'a>(plan: &'a Plan, path: &'a str) -> Option<Change<'a>> {
+    let change = |deed, to| Some(Change { deed, path, to });
+    if footprint(plan, path) {
+        return change(Deed::Replaces, None);
+    }
+    plan.effects().into_iter().find_map(|effect| match effect {
+        Effect::Moves { from, to } if paths::is_same(from, path) => change(Deed::Moves, Some(to)),
+        Effect::Deletes(own) | Effect::Removes(own) if fills(own, path) => change(Deed::Deletes, None),
+        _ => None,
+    })
+}
+
+/// What a yes to `offered` among others has to name.
+pub fn named(offered: &Offered) -> Vec<Change<'_>> {
+    let Some(plan) = offered.plan() else { return Vec::new() };
+    let warned = guarded(plan);
+    let is_told = |path: &str| warned.iter().any(|change| paths::is_same(change.path, path));
+    let by_hand = offered.by_hand.iter().map(|file| file.path.as_str()).filter(|path| !is_told(path));
+    let taken: Vec<Change> = by_hand.filter_map(|path| taken(plan, path)).collect();
+    [warned, taken].concat()
 }
 
 /// What `effect` changes; a file among `there` is replaced.

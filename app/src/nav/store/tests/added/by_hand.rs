@@ -60,11 +60,62 @@ fn an_archive_into_a_folder_that_holds_more_is_left_out() {
     }
 }
 
+/// Puzzle Lamp, whose store names `own` as its files.
+fn naming(own: &'static str, to: &str) -> Sold {
+    Sold { more: own, scripts: fetching("lamp", "lamp.bin", to), ..sold("Puzzle Lamp") }
+}
+
+/// Why Update all leaves `lamp` out beside Moth Radio.
+fn left_out(bench: &mut Bench, lamp: Sold) -> Option<String> {
+    go_to(bench, "Moth Radio");
+    run(bench, "Install");
+    finish(bench);
+    let newer = shelf(SHELF, 9, &[lamp, Sold { version: "1.1.0", ..sold("Moth Radio") }]);
+    serve(bench, LINK, newer.replace("2026-11-22", "2099-01-01"));
+    option(bench, "Check now");
+    settle(bench);
+    let both = ["Moth Radio", "Puzzle Lamp"].map(|name| (name.to_string(), Standing::Update));
+    assert_eq!(stands(bench), both);
+    option(bench, "Update all");
+    assert_eq!(prompt(bench).name, "Moth Radio");
+    value(&page(bench), "Puzzle Lamp").map(str::to_string)
+}
+
+#[test]
+fn a_persons_file_is_no_apps_because_its_store_says_so() {
+    let save = "/roms/gba/game.sav";
+    let own = r#""installed_files":["/roms/gba/game.sav"],"console":"3DS""#;
+    let mut bench = shop("added-hand-save", &[sold("Moth Radio")]);
+    serve(&bench, &format!("{FILES}/lamp.bin"), "new");
+    bench.app.sd.mkdirs("/roms/gba").unwrap();
+    put(&mut bench, save);
+    assert_eq!(left_out(&mut bench, naming(own, save)).as_deref(), Some("Changes files it did not place"));
+    assert_eq!(on_card(&bench, save).as_deref(), Some(&b"old"[..]));
+}
+
+#[test]
+fn a_noted_app_takes_no_file_it_names_for_the_first_time() {
+    let own = r#""installed_files":["/3ds/puzzle-lamp.3dsx","/3ds/other.3dsx"],"console":"3DS""#;
+    let mut bench = shop("added-hand-new", &[sold("Puzzle Lamp"), sold("Moth Radio")]);
+    go_to(&mut bench, "Puzzle Lamp");
+    run(&mut bench, "Install");
+    finish(&mut bench);
+    put(&mut bench, "/3ds/other.3dsx");
+    let to = |file: &str| {
+        format!(r#"{{"type":"downloadFile","file":"{FILES}/puzzle-lamp.3dsx","output":"/3ds/{file}.3dsx"}}"#)
+    };
+    let scripts = format!(r#""puzzle-lamp.3dsx":[{},{}]"#, to("puzzle-lamp"), to("other"));
+    let lamp = Sold { more: own, scripts, version: "2.0.0", ..sold("Puzzle Lamp") };
+    assert_eq!(left_out(&mut bench, lamp).as_deref(), Some("Changes files it did not place"));
+}
+
 #[test]
 fn an_app_placed_by_hand_is_updated_last() {
     let mut bench = unpacking("added-hand-last", "/3ds/");
     option(&mut bench, "Update all");
-    assert_eq!(prompt(&mut bench).name, "Able Hand, Moth Radio");
+    let sheet = prompt(&mut bench);
+    assert_eq!((sheet.name.as_str(), lines(&sheet)), ("Able Hand, Moth Radio", vec!["Replaces able.3dsx"]));
+    assert_eq!(value(&page(&mut bench), "Replaces"), Some(PROGRAM));
     answer(&mut bench, Key::Y);
     finish(&mut bench);
     let noted = bench.app.store_opener().noted().unwrap();
