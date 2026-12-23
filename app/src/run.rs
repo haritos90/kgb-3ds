@@ -392,6 +392,7 @@ impl Loop {
     fn resume(&mut self, now: Instant) {
         if let Some((away, behind)) = plat::take_resumed() {
             self.app.returned(away, behind);
+            self.beacon.returned(&self.app);
             self.redraw_all();
             self.press.forget();
             self.lights.resumed(now);

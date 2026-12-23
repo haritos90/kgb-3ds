@@ -20,8 +20,8 @@ enum Phase {
     Asking { base: Ended, question: (usize, u32), is_lit: bool },
     /// The work ended; a batch's next job may follow.
     Settling { base: Ended, until: Instant },
-    /// A pattern shows.
-    Lit,
+    /// This pattern shows.
+    Lit(Glow),
 }
 
 /// Lights the LED as work ends or asks.
@@ -39,7 +39,15 @@ impl Beacon {
     }
 
     fn is_lit(&self) -> bool {
-        matches!(self.phase, Phase::Lit | Phase::Asking { is_lit: true, .. })
+        self.shown().is_some()
+    }
+
+    fn shown(&self) -> Option<Glow> {
+        match self.phase {
+            Phase::Lit(glow) => Some(glow),
+            Phase::Asking { is_lit: true, .. } => Some(Glow::Asks),
+            _ => None,
+        }
     }
 
     /// Running work, a press or touch, the setting.
@@ -48,7 +56,7 @@ impl Beacon {
         if !app.state.settings().has_job_led {
             return self.stop(app);
         }
-        if self.phase == Phase::Lit && (is_pressed || work > 0) {
+        if matches!(self.phase, Phase::Lit(_)) && (is_pressed || work > 0) {
             self.stop(app);
         }
         if self.follow_question(app, is_pressed) {
@@ -70,7 +78,7 @@ impl Beacon {
         let (base, known, was_lit) = match self.phase {
             Phase::Busy(base) => (base, None, false),
             Phase::Asking { base, question, is_lit } => (base, Some(question), is_lit),
-            Phase::Idle | Phase::Settling { .. } | Phase::Lit => return false,
+            Phase::Idle | Phase::Settling { .. } | Phase::Lit(_) => return false,
         };
         let asking = app.asking();
         // A press puts out only the question it saw.
@@ -80,6 +88,13 @@ impl Beacon {
         }
         self.phase = asking.map_or(Phase::Busy(base), |question| Phase::Asking { base, question, is_lit });
         asking.is_some()
+    }
+
+    /// Back on screen: HOME and sleep had put it out.
+    pub fn returned(&self, app: &App) {
+        if let Some(glow) = self.shown() {
+            app.plat.want_led(&Pattern::of(glow));
+        }
     }
 
     /// Puts it out, as the app exits or hands over.
@@ -98,7 +113,7 @@ impl Beacon {
             Ended { .. } => return Phase::Idle,
         };
         app.plat.want_led(&Pattern::of(glow));
-        Phase::Lit
+        Phase::Lit(glow)
     }
 }
 

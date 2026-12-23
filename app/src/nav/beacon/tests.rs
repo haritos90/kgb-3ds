@@ -319,6 +319,23 @@ fn a_press_or_touch_puts_a_lit_led_out() {
 }
 
 #[test]
+fn a_return_to_the_screen_shows_the_lit_pattern_again() {
+    let mut stage = Stage::new("led-return");
+    stage.beacon.returned(&stage.bench.app);
+    assert!(stage.told().is_empty(), "nothing was lit");
+    for (end, glow) in [(JobEnd::Done, Glow::Done), (Stage::fail(), Glow::Failed)] {
+        stage.clear();
+        stage.spell(end);
+        // HOME and sleep put it out without the beacon.
+        stage.bench.fake.led.lock().unwrap().clear();
+        stage.beacon.returned(&stage.bench.app);
+        assert_eq!(stage.told(), [Pattern::of(glow)]);
+        stage.pass(FRAME, true);
+        assert!(stage.is_dark(), "a press still puts it out");
+    }
+}
+
+#[test]
 fn a_press_during_the_settle_means_the_end_was_seen() {
     let mut stage = Stage::new("led-seen");
     stage.start(Kind::Install);
@@ -398,7 +415,7 @@ fn every_sequence_of_events_ends_dark_once_stopped() {
                 let is_lit = !stage.is_dark();
                 let state = &stage.bench.app.state;
                 // It shows only while the beacon holds it.
-                assert_eq!(is_lit, stage.beacon.phase == Phase::Lit, "{events:?}");
+                assert_eq!(is_lit, stage.beacon.is_lit(), "{events:?}");
                 // A press, work or the setting off put it out.
                 let is_pressed = matches!(event, Event::Press);
                 assert!(
