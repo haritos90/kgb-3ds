@@ -13,6 +13,7 @@ fetch(api + "types")
     if (S.v === "files") renderList();
   });
 readLocation();
+takeViews();
 place();
 list();
 poll();

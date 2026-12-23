@@ -12,7 +12,7 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(HERE, "..", "server", "web")
-PARTS = [os.path.join(WEB, *part.split("/")) for part in ["numbers.js", "index/base.js", "index/moments.js", "index/files.js", "index/render.js", "index/input.js"]]
+PARTS = [os.path.join(WEB, *part.split("/")) for part in ["numbers.js", "index/base.js", "index/views.js", "index/moments.js", "index/files.js", "index/render.js", "index/input.js"]]
 DAY = 1_790_000_000
 CARD = {
     "/": {"entries": [{"name": "Packages", "dir": True, "mtime": DAY}, {"name": "Photos", "dir": True, "mtime": DAY}]},

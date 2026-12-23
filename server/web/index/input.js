@@ -191,6 +191,7 @@ $("list").addEventListener("click", (e) => {
   if (head) {
     const [k, d] = S.sort[S.v];
     S.sort[S.v] = [head.dataset.sort, k === head.dataset.sort ? -d : 1];
+    keepViews();
     return renderList();
   }
   const tr = e.target.closest("tbody tr");
@@ -308,12 +309,14 @@ const clicks = {
   },
   kind(v) {
     S.kind = v;
+    keepViews();
     S.sel.clear();
     renderMain();
   },
   type(v) {
     S.hide.has(v) ? S.hide.delete(v) : S.hide.add(v);
     $("logLines").classList.toggle("hide-" + v, S.hide.has(v));
+    keepViews();
     renderLogBar();
   },
   cancel(_, el) {

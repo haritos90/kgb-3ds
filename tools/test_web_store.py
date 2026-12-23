@@ -12,7 +12,7 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(HERE, "..", "server", "web")
-PARTS = [os.path.join(WEB, *part.split("/")) for part in ["numbers.js", "index/store.js", "index/storecard.js"]]
+PARTS = [os.path.join(WEB, *part.split("/")) for part in ["numbers.js", "index/views.js", "index/store.js", "index/storecard.js"]]
 DRIVER = r"""
 const vm = require("node:vm");
 const fs = require("node:fs");
@@ -90,6 +90,8 @@ const calls = {
   asked: () => asked.splice(0),
   notices: () => notices.splice(0),
   kept: () => storage,
+  left: () => context.S.store,
+  section: (section) => context.clicks.section(section),
   acts: () => page.storeActs(page.storePlaces.games.shown.row).map((act) => [act[0], act[1], !!act[4]]),
   shown, rest,
 };
@@ -218,12 +220,37 @@ class Choices(unittest.TestCase):
 
     def test_copies_and_region_stay_in_the_browser(self):
         *_, kept = run(("open", "games"), ("rest",), ("storeChoose", {"copies": "all"}), ("storeChoose", {"region": "EUR"}), ("kept",))
-        self.assertEqual(json.loads(kept["store"]), {"copies": "all", "region": "EUR"})
+        self.assertEqual({key: json.loads(kept["store"])[key] for key in ("copies", "region")}, {"copies": "all", "region": "EUR"})
         *_, asked = run(("open", "games"), ("rest",), ("asked",), kept={"store": '{"copies":"one","region":"EUR"}'})
         self.assertIn("copies=one&region=EUR", asked[0])
         # What this page did not write reads as the first choice.
         *_, asked = run(("open", "games"), ("rest",), ("asked",), kept={"store": '{"copies":5,"region":"&x=1"}'})
         self.assertIn("copies=one&region=console", asked[0])
+
+    def test_every_list_opens_with_the_choices_it_was_left_with(self):
+        *_, kept = run(
+            ("open", "homebrew"), ("rest",), ("storeSort", "stars"), ("storeChoose", {"filter": "installed"}), ("storeChoose", {"category": "utility"}),
+            ("section", "games"), ("storeChoose", {"genre": "rpg", "kind": "demo"}), ("storeSort", "released", 1), ("storeChoose", {"filter": "play_later"}), ("storeSort", "name"),
+            ("kept",),
+        )
+        *_, asked = run(("open", "homebrew"), ("rest",), ("open", "games"), ("rest",), ("storeChoose", {"filter": "all"}), ("rest",), ("asked",), kept=kept)
+        self.assertEqual(
+            [url.removeprefix("/:api/store/").removesuffix("&first=0&count=50") for url in asked],
+            [
+                "homebrew?filter=installed&category=utility&sort=stars&desc=1",
+                "games?filter=play_later&kind=demo&genre=rpg&copies=one&region=console&sort=name&desc=0",
+                "games?filter=all&kind=demo&genre=rpg&copies=one&region=console&sort=released&desc=0",
+            ],
+        )
+        self.assertEqual(run(("left",), kept=kept), ["games"])
+
+    def test_kept_words_this_page_does_not_know_start_anew(self):
+        odd = {"section": "arcade", "homebrew": {"filter": "play_later"}, "games": {"filter": 5, "kind": "theme", "genre": "chess"}, "sort": {"homebrew": ["size", 1], "games": ["name", 7], "later": "x"}}
+        for kept in (json.dumps(odd), "5", "null", "{", '{"sort":5,"games":null}'):
+            *_, asked = run(("open", "homebrew"), ("rest",), ("open", "games"), ("rest",), ("asked",), kept={"store": kept})
+            self.assertIn("homebrew?filter=all&sort=name&desc=0", asked[0], kept)
+            self.assertIn("games?filter=all&copies=one&region=console&sort=name&desc=0", asked[1], kept)
+            self.assertEqual(run(("left",), kept={"store": kept}), ["homebrew"], kept)
 
 
 class Failures(unittest.TestCase):

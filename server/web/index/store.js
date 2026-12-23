@@ -38,15 +38,32 @@ function storeDrawn([first, last], matched) {
   return { from, to, above: from, below: matched - to };
 }
 
-// The user's choice of copies stays in this browser.
-const storeKept = stored(() => JSON.parse(localStorage.getItem(storeKey))) || {};
 const storePlaces = {
   homebrew: { filter: "all", category: "" },
-  games: { filter: "all", kind: "", genre: "", copies: storeKept.copies === "all" ? "all" : "one", region: storeRegions.includes(storeKept.region) ? storeKept.region : "console" },
+  games: { filter: "all", kind: "", genre: "", copies: "one", region: "console" },
 };
 S.store = "homebrew";
 S.q.homebrew = S.q.games = "";
 Object.assign(S.sort, { homebrew: ["name", 1], games: ["name", 1], later: ["added", -1] });
+// The choices as this browser kept them; unknown ones start anew.
+function storeRecall() {
+  const kept = keptViews(storeKey),
+    { homebrew, games } = storePlaces;
+  for (const list of ["homebrew", "games"]) storePlaces[list].filter = keptOne(kept[list]?.filter, storeFilters[list].map(([key]) => key), "all");
+  homebrew.category = String(kept.homebrew?.category || "");
+  games.kind = keptOne(kept.games?.kind, Object.keys(storeKinds), "");
+  games.genre = keptOne(kept.games?.genre, Object.keys(genreNames), "");
+  games.copies = keptOne(kept.copies, ["all"], "one");
+  games.region = keptOne(kept.region, storeRegions, "console");
+  S.store = keptOne(kept.section, ["games"], "homebrew");
+  for (const list of Object.keys(storeOrders)) S.sort[list] = keptSort(kept.sort?.[list], storeOrders[list].map(([key]) => key), S.sort[list]);
+}
+function storeKeep() {
+  const { copies, region, ...games } = storePlaces.games,
+    sort = { homebrew: S.sort.homebrew, games: S.sort.games, later: S.sort.later },
+    choices = ({ filter, category, kind, genre }) => ({ filter, category, kind, genre });
+  keepIn(storeKey, { section: S.store, copies, region, homebrew: choices(storePlaces.homebrew), games: choices(games), sort });
+}
 let storeTurn = null,
   // Measured once rows are drawn.
   storeRowPx = 28,
@@ -221,8 +238,7 @@ function storeMenu(e) {
 // Choices: each one asks the console again.
 function storeChoose(change) {
   Object.assign(storePlace(), change);
-  const { copies, region } = storePlaces.games;
-  if (change.copies || change.region) stored(() => localStorage.setItem(storeKey, JSON.stringify({ copies, region })));
+  storeKeep();
   storeTools();
   storeRenew();
 }
@@ -232,6 +248,7 @@ function storeSort(key, d) {
   const order = storeOrder(),
     [was, wasD] = S.sort[order];
   S.sort[order] = [key, d || (was === key ? -wasD : storeStarts(key))];
+  storeKeep();
   storePaint();
   storeRenew();
 }
@@ -267,6 +284,7 @@ Object.assign(clicks, {
   section(v) {
     clearTimeout(storeTyping);
     S.store = v;
+    storeKeep();
     renderMain();
     storeOpen();
   },

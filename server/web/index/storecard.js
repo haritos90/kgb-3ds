@@ -267,3 +267,4 @@ async function storeLater(row, verb) {
   // The next info counts the change, and the rows follow.
   poll();
 }
+storeRecall();

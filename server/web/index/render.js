@@ -66,7 +66,7 @@ const bars = {
     const all = S.titles || [];
     const chip = ([k, label]) => {
       const n = k ? all.filter((t) => kindOf(t)[0] === k).length : all.length;
-      return n || !k ? `<button class="chip" data-a="kind" data-v="${k}" aria-pressed="${S.kind === k}">${esc(label)} <span>${n}</span></button>` : "";
+      return n || !k || k === S.kind ? `<button class="chip" data-a="kind" data-v="${k}" aria-pressed="${S.kind === k}">${esc(label)} <span>${n}</span></button>` : "";
     };
     return `<div class="chips">${[["", T.chip_all], ...titleKinds].map(chip).join("")}</div><span class="gap"></span>${filterBox("titles")}${iconButton("trefresh", "refresh", T.action_refresh)}`;
   },
