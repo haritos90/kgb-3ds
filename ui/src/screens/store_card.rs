@@ -1,8 +1,10 @@
 //! The selected app's card, and the grid a game's shares.
 
-use super::card::panel;
+use super::card::{panel, title_thumb};
 use super::header::wrapped;
-use super::measure::{BODY_TOP, BUTTON_RADIUS, CARD_WIDTH, INSET_LEFT, INSET_RIGHT, MARGIN, TEXT_GAP, TIGHT_GAP};
+use super::measure::{
+    BODY_TOP, BUTTON_RADIUS, CARD_WIDTH, INSET_LEFT, INSET_RIGHT, MARGIN, TEXT_GAP, TIGHT_GAP, TITLE_ICON,
+};
 use super::parts::{Rect, rect};
 use super::pill::{self, TAG_HEIGHT};
 use super::writing::{clip, middle_baseline, path_ending, path_tail, put, put_right};
@@ -19,7 +21,9 @@ const BOX_ROW: i32 = 16;
 const BOX_PAD: i32 = 6;
 /// The left column's rows: maker, kind and tags.
 pub(super) const ROW_TOPS: [i32; 3] = [39, 56, 73];
-pub(super) const LEFT_ROOM: i32 = BOX.x - 2 * TIGHT_GAP - INSET_LEFT;
+pub(super) const LEFT_END: i32 = BOX.x - 2 * TIGHT_GAP;
+/// An app's icon, before those rows.
+const ICON: Rect = rect(INSET_LEFT, BOX.y, TITLE_ICON, TITLE_ICON);
 const TAG_WIDTH: i32 = 90;
 const STATUS_TOP: i32 = 91;
 const STATUS_HEIGHT: i32 = 14;
@@ -61,18 +65,18 @@ pub(super) fn boxed(canvas: &mut Canvas, rows: &[BoxRow]) {
 }
 
 /// The left column's first row, muted.
-pub(super) fn maker(canvas: &mut Canvas, name: &str) {
+pub(super) fn maker(canvas: &mut Canvas, left: i32, name: &str) {
     let base = middle_baseline(Text::Caption, ROW_TOPS[0], TAG_HEIGHT);
-    put(canvas, Text::Caption, INSET_LEFT, base, LEFT_ROOM, name);
+    put(canvas, Text::Caption, left, base, LEFT_END - left, name);
 }
 
 /// The left column's row `at`: the tags that fit.
-pub(super) fn tags(canvas: &mut Canvas, at: usize, names: &[String]) {
+pub(super) fn tags(canvas: &mut Canvas, (left, at): (i32, usize), names: &[String]) {
     let colors = canvas.palette;
-    let mut x = INSET_LEFT;
+    let mut x = left;
     for name in names {
         let name = clip(Text::Detail, name, TAG_WIDTH, Cut::End);
-        if x + pill::tag_w(&name) > INSET_LEFT + LEFT_ROOM {
+        if x + pill::tag_w(&name) > LEFT_END {
             break;
         }
         x = pill::tag(canvas, x, ROW_TOPS[at], &name, colors.muted_text, colors.tag) + TIGHT_GAP;
@@ -107,13 +111,13 @@ fn versions(canvas: &mut Canvas, app: &StoreDetail) {
 }
 
 /// Stars and the licence, on one row.
-fn stars(canvas: &mut Canvas, app: &StoreDetail) {
+fn stars(canvas: &mut Canvas, left: i32, app: &StoreDetail) {
     let colors = canvas.palette;
     let y = ROW_TOPS[1];
     let base = middle_baseline(Text::Value, y, TAG_HEIGHT);
-    let end = put(canvas, Text::Value, INSET_LEFT, base, LEFT_ROOM, &app.stars);
-    let left = if app.stars.is_empty() { INSET_LEFT } else { end + TEXT_GAP };
-    if !app.licence.is_empty() && pill::tag_w(&app.licence) <= INSET_LEFT + LEFT_ROOM - left {
+    let end = put(canvas, Text::Value, left, base, LEFT_END - left, &app.stars);
+    let left = if app.stars.is_empty() { left } else { end + TEXT_GAP };
+    if !app.licence.is_empty() && left + pill::tag_w(&app.licence) <= LEFT_END {
         pill::tag(canvas, left, y, &app.licence, colors.muted_text, colors.tag);
     }
 }
@@ -180,11 +184,16 @@ pub(super) fn store(canvas: &mut Canvas, store: &AddedStore) {
 
 pub(super) fn draw(canvas: &mut Canvas, app: &StoreDetail, twin: &str) {
     panel(canvas, CARD);
-    maker(canvas, &app.author);
-    stars(canvas, app);
+    let mut left = INSET_LEFT;
+    if app.icon.is_some() {
+        title_thumb(canvas, ICON, app.icon.as_ref());
+        left = ICON.right() + 2 * TIGHT_GAP;
+    }
+    maker(canvas, left, &app.author);
+    stars(canvas, left, app);
     // A store that counts no stars leaves no gap.
     let at = if app.stars.is_empty() && app.licence.is_empty() { 1 } else { 2 };
-    tags(canvas, at, &app.categories);
+    tags(canvas, (left, at), &app.categories);
     versions(canvas, app);
     found(canvas, app);
     about(canvas, app, twin);

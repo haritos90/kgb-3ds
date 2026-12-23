@@ -10,7 +10,8 @@ use crate::tests::glass::file_of;
 
 /// An app with notes and `shots` of the made-up site.
 fn shown(shots: &[&str]) -> Made {
-    let shots: String = shots.iter().map(|name| format!("shot\t{WEB}/{name}\tThe {name}\n")).collect();
+    let line = |name: &&str| ["shot\t", WEB, "/", name, "\tThe ", name, "\n"].concat();
+    let shots: String = shots.iter().map(line).collect();
     lantern(&format!("notes\t## New\\n- **Faster** lists\\n- Fix by @sample in {WEB}/pull/7\n{shots}"))
 }
 

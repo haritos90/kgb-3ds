@@ -263,6 +263,7 @@ fn details_action() -> BottomScreen {
     let mut screen = details().1;
     if let Bottom::Pager(pager) = &mut screen.body {
         pager.header = Some(Command::new(Key::A, text(Label::StoreUpdate)));
+        pager.icon = long_card().icon;
         pager.more = Some(Command::new(Key::X, language().locale().counted(Label::CountShots, 4)));
     }
     screen

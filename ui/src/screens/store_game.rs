@@ -3,7 +3,7 @@
 use super::card::panel;
 use super::measure::{INSET_LEFT, INSET_RIGHT, TEXT_GAP};
 use super::pill::TAG_HEIGHT;
-use super::store_card::{ABOUT_LINE, ABOUT_TOPS, BoxRow, CARD, LEFT_ROOM, ROW_TOPS, boxed, maker, status, tags};
+use super::store_card::{ABOUT_LINE, ABOUT_TOPS, BoxRow, CARD, LEFT_END, ROW_TOPS, boxed, maker, status, tags};
 use super::writing::{middle_baseline, put};
 use crate::canvas::Canvas;
 use crate::lang::Label;
@@ -54,10 +54,10 @@ fn about(canvas: &mut Canvas, game: &GameDetail) {
 
 pub(super) fn draw(canvas: &mut Canvas, game: &GameDetail) {
     panel(canvas, CARD);
-    maker(canvas, &game.publisher);
+    maker(canvas, INSET_LEFT, &game.publisher);
     let base = middle_baseline(Text::Value, ROW_TOPS[1], TAG_HEIGHT);
-    put(canvas, Text::Value, INSET_LEFT, base, LEFT_ROOM, &game.kind);
-    tags(canvas, 2, &game.tags);
+    put(canvas, Text::Value, INSET_LEFT, base, LEFT_END - INSET_LEFT, &game.kind);
+    tags(canvas, (INSET_LEFT, 2), &game.tags);
     release(canvas, game);
     standing(canvas, game);
     about(canvas, game);

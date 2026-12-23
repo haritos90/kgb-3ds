@@ -164,7 +164,7 @@ pub struct StoreRow {
     pub region: String,
     /// An app's latest version; empty for a game.
     pub version: String,
-    /// An app's icon as `list_icon` makes it, once read.
+    /// As `list_icon` makes it; without pixels while read.
     pub icon: Option<Icon>,
 }
 
@@ -211,6 +211,8 @@ pub struct StoreDetail {
     pub description: String,
     pub standing: Standing,
     pub found: Option<Found>,
+    /// 48 by 48, or without pixels; none where apps have none.
+    pub icon: Option<Icon>,
 }
 
 /// A game's card; what the table lacks is empty.

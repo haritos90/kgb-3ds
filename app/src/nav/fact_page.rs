@@ -11,6 +11,7 @@ use crate::language;
 pub const NONE: &str = "—";
 
 /// Whose facts they are, as the pager's card says.
+#[derive(Default)]
 pub struct Head {
     pub name: String,
     pub detail: String,

@@ -10,6 +10,7 @@ mod extras;
 mod game_card;
 mod games;
 mod homebrew;
+mod icons;
 mod known;
 mod marks;
 mod options;
@@ -34,7 +35,7 @@ use server::store::shelf::Share;
 use server::store::{Filter, Section, Sort};
 use ui::Label;
 use ui::model::controls::store::{DETAILS, OPTIONS, SECTION, VIEW};
-use ui::model::{Key, Place, Search, StoreFilter, StoreItem, StoreSection};
+use ui::model::{Key, Place, Search, StoreDetail, StoreFilter, StoreItem, StoreSection};
 use ui::pace::{Glide, Stamp};
 use ui::screens::{self, STORE_LIST_ROWS};
 
@@ -43,6 +44,7 @@ use self::details::{Details, SHOTS_KEY};
 use self::extras::Extras;
 use self::games::Games;
 use self::homebrew::Homebrew;
+use self::icons::RowIcons;
 use self::known::state_of;
 use self::options::{Options, Target};
 use self::pages::Choice;
@@ -105,6 +107,7 @@ pub struct State {
     details: Details,
     extras: Extras,
     shots: Shots,
+    icons: RowIcons,
     /// The row that Options or Details belongs to.
     opened: Option<Target>,
     work: Work,
@@ -146,6 +149,7 @@ impl State {
             details: Details::default(),
             extras: Extras::default(),
             shots: Shots::default(),
+            icons: RowIcons::default(),
             opened: None,
             work: Work::default(),
             pills: Glide::new(SLIDE, SLIDE_STEP),
@@ -205,6 +209,7 @@ impl State {
         self.added.follow(frame, titles, self.work.turn(), self.page == Page::Details);
         self.slide_filters(frame.now);
         self.follow_opened();
+        self.follow_icons(frame.app);
         self.follow_extras(frame.app);
         self.follow_shots(frame.app);
         self.follow_options(frame.app);
@@ -267,7 +272,8 @@ impl State {
         match self.section {
             StoreSection::Homebrew => {
                 let app = self.apps().app(at)?;
-                Some(StoreItem::App(self.described(card::detail(app, date))))
+                let icon = self.has_icons().then(|| self.icons.card(&app.release.name));
+                Some(StoreItem::App(StoreDetail { icon, ..self.described(card::detail(app, date)) }))
             }
             StoreSection::Games => {
                 let line = self.games.line(at)?;

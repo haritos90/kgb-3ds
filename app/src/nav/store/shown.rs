@@ -45,7 +45,8 @@ impl State {
         let row = match self.section {
             StoreSection::Homebrew => self.apps().app(at).map(|app| {
                 let region = self.twin(at).map_or_default(|_| language::string(Label::StripHomebrew));
-                StoreRow { region, ..card::row(app, self.apps().sort.key, date) }
+                let icon = self.has_icons().then(|| self.icons.row(&app.release.name)).flatten();
+                StoreRow { region, icon, ..card::row(app, self.apps().sort.key, date) }
             }),
             StoreSection::Games => self
                 .games

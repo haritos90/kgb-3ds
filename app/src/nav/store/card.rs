@@ -79,6 +79,7 @@ pub fn detail(app: App, date: DateFormat) -> StoreDetail {
         description: release.description.clone(),
         standing: standing(app.standing),
         found: found.and_then(place),
+        icon: None,
     }
 }
 

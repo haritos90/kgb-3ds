@@ -90,13 +90,13 @@ impl State {
     }
 
     pub(super) fn details_bottom(&self, frame: &Frame) -> Bottom {
-        let (name, detail) = match self.item(frame) {
-            Some(StoreItem::App(app)) => (app.name, app.author),
-            Some(StoreItem::Game(game)) => (game.name, game.publisher),
-            None => Default::default(),
+        let head = match self.item(frame) {
+            Some(StoreItem::App(app)) => Head { name: app.name, detail: app.author, icon: app.icon },
+            Some(StoreItem::Game(game)) => Head { name: game.name, detail: game.publisher, icon: None },
+            None => Head::default(),
         };
         let (offset, total) = self.details.place();
-        let page = self.with_run(frame.app, fact_page::bottom(Head { name, detail, icon: None }, offset, total));
+        let page = self.with_run(frame.app, fact_page::bottom(head, offset, total));
         match (page, self.extras.shots().len()) {
             (Bottom::Pager(pager), shots @ 1..) => {
                 let more = Command::new(SHOTS_KEY, language::counted(Label::CountShots, shots));

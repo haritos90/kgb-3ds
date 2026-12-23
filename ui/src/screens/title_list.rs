@@ -24,7 +24,6 @@ pub(super) const SECTION_HEIGHT: i32 = 15;
 pub(super) const ICON_SIDE: i32 = 18;
 /// The gamepad a row without an icon shows.
 const PLACEHOLDER_SIDE: i32 = 14;
-const SOURCE_SIDE: usize = 24;
 const ICON_LEFT: i32 = MARGIN;
 /// Where the letters for game, update and DLC sit.
 const PARTS_LEFT: i32 = 31;
@@ -57,12 +56,13 @@ impl Columns {
     }
 }
 
-/// A 24 pixel icon as a row draws it.
+/// A square icon as a row draws it.
 pub fn list_icon(icon: &[u16]) -> Option<Icon> {
-    shrink(icon, SOURCE_SIDE, ICON_SIDE as usize).map(Icon::from)
+    shrink(icon, icon.len().isqrt(), ICON_SIDE as usize).map(Icon::from)
 }
 
-/// The icon `list_icon` made, or the card's gamepad.
+/// The icon `list_icon` made, else the card's gamepad.
+/// An icon without pixels is on its way: an empty frame.
 pub(super) fn icon(canvas: &mut Canvas, (x, y): (i32, i32), icon: Option<&Icon>, is_selected: bool) {
     let colors = canvas.palette;
     if let Some(pixels) = icon.filter(|pixels| pixels.len() == (ICON_SIDE * ICON_SIDE) as usize) {
@@ -72,8 +72,10 @@ pub(super) fn icon(canvas: &mut Canvas, (x, y): (i32, i32), icon: Option<&Icon>,
         // Its own face keeps its inks on a lit row.
         canvas.own_inks(|canvas| {
             icon_frame(canvas, rect(x, y, ICON_SIDE, ICON_SIDE), SMALL_RADIUS, fill);
-            let inset = (ICON_SIDE - PLACEHOLDER_SIDE) / 2;
-            ink::icon(canvas, ink::PAD, x + inset, y + inset, PLACEHOLDER_SIDE, colors.muted_text);
+            if icon.is_none() {
+                let inset = (ICON_SIDE - PLACEHOLDER_SIDE) / 2;
+                ink::icon(canvas, ink::PAD, x + inset, y + inset, PLACEHOLDER_SIDE, colors.muted_text);
+            }
         });
     }
 }

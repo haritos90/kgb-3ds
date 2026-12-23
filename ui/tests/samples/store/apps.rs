@@ -2,8 +2,8 @@
 
 use ui::lang::Label;
 use ui::model::{
-    BottomScreen, Focus, Found, Standing, StoreCheck, StoreDetail, StoreFilter, StoreItem, StoreRow, StoreSection,
-    TopScreen,
+    BottomScreen, Focus, Found, Icon, Standing, StoreCheck, StoreDetail, StoreFilter, StoreItem, StoreRow,
+    StoreSection, TopScreen,
 };
 use ui::screens::list_icon;
 
@@ -85,14 +85,18 @@ fn stars(count: u64) -> String {
     language().locale().counted(Label::CountStars, count as usize)
 }
 
+/// The made-up icon of every app but one.
+fn icon_of(app: &Sample) -> Option<Icon> {
+    let hue = app.name.bytes().map(u32::from).sum::<u32>() % 12;
+    (app.name != "Harbor Sync").then(|| art(48, hue))
+}
+
 fn row(app: &Sample, sort: Sort) -> StoreRow {
     let detail = match sort {
         Sort::Stars => stars(app.stars),
         Sort::Name | Sort::Newest => dates::full(app.day),
     };
-    // One row keeps the placeholder of an app without an icon.
-    let hue = app.name.bytes().map(u32::from).sum::<u32>() % 12;
-    let icon = (app.name != "Harbor Sync").then(|| list_icon(&art(24, hue))).flatten();
+    let icon = icon_of(app).and_then(|icon| list_icon(&icon));
     let (name, version) = (own(app.name), own(app.version));
     StoreRow { name, standing: app.standing, detail, version, icon, ..StoreRow::default() }
 }
@@ -150,6 +154,7 @@ fn detail_of(app: &Sample, description: &str) -> StoreDetail {
         description: own(description),
         standing: app.standing,
         found: None,
+        icon: Some(icon_of(app).unwrap_or_default()),
     }
 }
 

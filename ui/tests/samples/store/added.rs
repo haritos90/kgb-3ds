@@ -149,6 +149,7 @@ fn detail(app: &Sample, version: &str, day: &str, description: &str) -> StoreDet
         description: own(description),
         standing: app.standing,
         found: None,
+        icon: None,
     }
 }
 
