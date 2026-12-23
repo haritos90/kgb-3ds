@@ -28,7 +28,7 @@ use super::motion;
 use super::result::check;
 use super::sound;
 use super::wifi::stay_connected;
-use crate::platform::Behind;
+use crate::platform::{Away, Behind};
 
 const POWER_OFF_NOTIFICATION: u32 = 0x203;
 /// The CPU clock at normal and full speed.
@@ -88,11 +88,7 @@ static DARK: AtomicBool = AtomicBool::new(false);
 
 static RESUMED: AtomicBool = AtomicBool::new(false);
 
-/// When something else took the screens, in system time.
-static LEFT_AT: Mutex<i64> = Mutex::new(0);
-
-/// The keyboard was what took them.
-static TYPED: AtomicBool = AtomicBool::new(false);
+static AWAY: Mutex<Away> = Mutex::new(Away::NEVER);
 
 static WOKE: AtomicBool = AtomicBool::new(false);
 
@@ -136,7 +132,7 @@ pub fn backlight(is_on: bool) -> io::Result<()> {
 
 /// The keyboard had the screens, not HOME or sleep.
 pub(super) fn note_typing() {
-    TYPED.store(true, Ordering::Relaxed);
+    AWAY.locked().typed();
 }
 
 /// The HOME menu and sleep need the screens lit.
@@ -157,7 +153,7 @@ extern "C" fn on_apt(hook: APT_HookType, _: *mut c_void) {
     // HOME and sleep pause sound immediately.
     if matches!(hook, APTHOOK_ONSUSPEND | APTHOOK_ONSLEEP) {
         sound::hold();
-        *LEFT_AT.locked() = system_time();
+        AWAY.locked().left(system_time());
     }
     if !DARK.load(Ordering::Relaxed) {
         return;
@@ -192,10 +188,8 @@ pub fn clock_mhz(is_new_3ds: bool) -> u32 {
 
 /// How long something else had the screens, told once.
 pub fn take_resumed() -> Option<(Duration, Behind)> {
-    let behind = if TYPED.swap(false, Ordering::Relaxed) { Behind::Keyboard } else { Behind::Home };
     // Not the system tick, which may stop in sleep.
-    let away = || system_time().saturating_sub(*LEFT_AT.locked()).max(0).unsigned_abs();
-    RESUMED.swap(false, Ordering::Relaxed).then(|| (Duration::from_millis(away()), behind))
+    RESUMED.swap(false, Ordering::Relaxed).then(|| AWAY.locked().told(system_time()))
 }
 
 /// True once after the console woke from sleep.

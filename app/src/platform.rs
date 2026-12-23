@@ -1,5 +1,6 @@
 //! What the screens ask of the console beyond `System`.
 
+mod away;
 mod camera;
 mod card;
 mod diag;
@@ -9,7 +10,7 @@ mod status;
 
 use std::io::{self, Read};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use server::clock::{Change, Reading};
 use server::firm::Luma;
@@ -26,33 +27,13 @@ use server::titles::contents::Content;
 use server::titles::listing::Listing;
 use ui::model::{Facts, Icon};
 
-use crate::period::{HOME_PEEK, TYPING};
-
+pub use self::away::{Away, Behind};
 pub use self::camera::{Camera, Ended, HEIGHT, PIXELS, Picture, Recoveries, WIDTH, luminance};
 pub use self::card::{CardRead, CardWatcher, Inserted, Meta, Slot};
 pub use self::diag::{Fact, Fixed, Gyro, Known, MotionReading, PadReading, Panels, Raw, Section, Slow};
 pub use self::led::{Glow, Led, PATTERN_BYTES, Pattern};
 pub use self::memory::{Areas, Memory, application_area, installed_ram};
 pub use self::status::{StatusSampler, StatusSnapshot};
-
-/// What had the screens while the app was away.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Behind {
-    /// The HOME Menu, or sleep.
-    Home,
-    /// The system keyboard, which tells of no sleep.
-    Keyboard,
-}
-
-impl Behind {
-    /// Whether `away` was long enough to hide a sleep.
-    pub fn may_have_slept(self, away: Duration) -> bool {
-        match self {
-            Behind::Home => away > HOME_PEEK,
-            Behind::Keyboard => away > TYPING,
-        }
-    }
-}
 
 /// How far an update of the running app has come.
 #[derive(Clone, Copy, PartialEq, Eq)]
