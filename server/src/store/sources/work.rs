@@ -1,5 +1,6 @@
 //! Adding and refreshing stores: queued, then run in turn.
 
+use std::collections::VecDeque;
 use std::io;
 
 use super::fetch::ask_info;
@@ -15,14 +16,14 @@ use crate::paths;
 use crate::state::{Active, Job, Kind, Reach, Subject};
 use crate::store::bounds;
 use crate::store::fetch::Web;
-use crate::store::unistore::{Apps, index};
+use crate::store::unistore::{Apps, Info, index};
 use crate::store::words::named;
 use crate::time;
 
 /// A store to add or refresh, listed as it waits.
 pub(super) struct Ask {
     id: StoreId,
-    link: String,
+    /// For a store never fetched yet.
     is_new: bool,
     reach: Reach,
     row: Active,
@@ -47,44 +48,54 @@ fn shown(link: &str) -> String {
     name.filter(|name| !name.is_empty()).unwrap_or(address.host)
 }
 
-/// Refuses one store more than are kept.
-fn refuse_full(count: usize) -> Result<()> {
-    if count < MOST_STORES { Ok(()) } else { Err(Failure::StoresFull.into()) }
-}
-
-fn listed_already() -> Fault {
-    Failure::StoreListed.into()
-}
-
 impl Sources {
-    /// Queues the store at `text`; `work` fetches it.
+    /// Lists the store at `text`; `work` fetches it.
     pub fn add(&self, text: &str, reach: Reach) -> Result<StoreId> {
         let link = address(text)?;
         refuse_covered(&link)?;
         let id = StoreId::of(&link);
-        let listed = self.list();
         let mut asks = self.asks.locked();
-        let waiting = asks.iter().filter(|ask| ask.is_new && ask.is_wanted()).count();
-        if listed.iter().any(|source| source.id == id) || asks.iter().any(|ask| ask.waits_for(id)) {
-            return Err(listed_already());
-        }
-        refuse_full(listed.len() + waiting)?;
-        let row = self.state.queue(Job::new(Kind::Download, Subject::Title(shown(&link))), reach);
-        asks.push_back(Ask { id, link, is_new: true, reach, row });
+        let listed = self.list();
+        let source = match listed.iter().find(|source| source.id == id) {
+            // One that failed is tried again.
+            Some(source) if source.is_new && !self.is_asked(&asks, id) => source.clone(),
+            Some(_) => return Err(Failure::StoreListed.into()),
+            None if listed.len() < MOST_STORES => {
+                let source = source(link, id, Info::default());
+                self.show(id, Some(source.clone()));
+                source
+            }
+            None => return Err(Failure::StoresFull.into()),
+        };
+        asks.push_back(self.ask(&source, reach));
         Ok(id)
     }
 
-    /// Queues a listed store's check; false when one waits already.
+    /// Queues a listed store's fetch, unless one is under way.
     pub fn refresh(&self, id: StoreId, reach: Reach) -> Result<bool> {
+        let mut asks = self.asks.locked();
         let listed = self.list();
         let source = listed.iter().find(|source| source.id == id).ok_or_else(changed)?;
-        let mut asks = self.asks.locked();
-        if asks.iter().any(|ask| ask.waits_for(id)) {
+        if self.is_asked(&asks, id) {
             return Ok(false);
         }
-        let row = self.state.queue(Job::new(Kind::Check, Subject::Title(source.title.clone())), reach);
-        asks.push_back(Ask { id, link: source.link.clone(), is_new: false, reach, row });
+        asks.push_back(self.ask(source, reach));
         Ok(true)
+    }
+
+    /// Lists a store's fetch among the jobs.
+    fn ask(&self, source: &Source, reach: Reach) -> Ask {
+        let (kind, name) =
+            if source.is_new { (Kind::Download, shown(&source.link)) } else { (Kind::Check, source.title.clone()) };
+        let row = self.state.queue(Job::new(kind, Subject::Title(name)), reach);
+        Ask { id: source.id, is_new: source.is_new, reach, row }
+    }
+
+    /// Whether a fetch of `id` waits in `asks`, or runs.
+    fn is_asked(&self, asks: &VecDeque<Ask>, id: StoreId) -> bool {
+        let running = self.running.locked();
+        let runs = || running.as_ref().is_some_and(|(running, transfer)| *running == id && !transfer.is_cancelled());
+        asks.iter().any(|ask| ask.waits_for(id)) || runs()
     }
 
     /// Whether `work` has something to do.
@@ -94,10 +105,7 @@ impl Sources {
 
     /// Whether a store waits for its fetch, or runs.
     pub fn is_fetching(&self, id: StoreId) -> bool {
-        let asks = self.asks.locked();
-        let running = self.running.locked();
-        let runs = || running.as_ref().is_some_and(|(running, transfer)| *running == id && !transfer.is_cancelled());
-        asks.iter().any(|ask| ask.waits_for(id)) || runs()
+        self.is_asked(&self.asks.locked(), id)
     }
 
     /// Runs what waits, in turn, on the caller's thread.
@@ -149,7 +157,7 @@ impl Sources {
     }
 
     fn run(&self, ask: Ask) {
-        let Ask { id, link, is_new, reach, row } = ask;
+        let Ask { id, is_new, reach, row } = ask;
         let job = row.transfer.job().clone();
         let is_check = !job.kind.can_count_bytes();
         let active = self.state.begin(job, u64::from(is_check), reach);
@@ -163,79 +171,76 @@ impl Sources {
         row.hand_over();
         let (system, fs, load) = (self.system.as_ref(), self.fs.as_ref(), Load::of(bounds::FILES, bounds::BYTES));
         let web = Web { system, fs, state: &self.state, transfer: &active.transfer, load: &load };
-        let result = match is_new {
-            _ if active.transfer.is_cancelled() => Err(Fault::cancelled()),
-            true => self.fetch_new(&web, &link, id),
-            false => self.fetch_newer(&web, id),
-        };
-        *self.running.locked() = None;
+        let result =
+            if active.transfer.is_cancelled() { Err(Fault::cancelled()) } else { self.renew(&web, id, is_new) };
         let result = match result {
             // A cancel outranks the failure it causes.
             Err(_) if active.transfer.is_cancelled() => Err(Fault::cancelled()),
             result => result,
         };
+        if let Err(fault) = &result {
+            self.note(id, is_new, fault);
+        }
+        *self.running.locked() = None;
         if is_check {
             active.transfer.add_done(1);
         }
         active.close(&result);
     }
 
-    /// Fetches a store and lists it.
-    fn fetch_new(&self, web: &Web<'_>, link: &str, id: StoreId) -> Result<()> {
-        let apps = self.fetch(web, link, id, None)?.ok_or(Failure::InvalidReply)?;
-        let landed = self.land_new(web, link, id, &apps);
-        if landed.is_err() {
-            card::discard(web.fs, &part_path(&id.file()));
-        }
-        landed
-    }
-
-    fn land_new(&self, web: &Web<'_>, link: &str, id: StoreId, apps: &Apps) -> Result<()> {
+    /// Fetches a listed store, and lists what came.
+    fn renew(&self, web: &Web<'_>, id: StoreId, is_new: bool) -> Result<()> {
+        let listed = self.load()?.iter().find(|source| source.id == id).cloned();
+        let old = match listed {
+            // The card held it before anyone read it.
+            Some(old) if is_new && !old.is_new => return Err(Failure::StoreListed.into()),
+            Some(old) => old,
+            None if is_new => return Err(Failure::StoresFull.into()),
+            None => return Err(Fault::cancelled()),
+        };
+        let apps = self.newer(web, &old)?;
         let _held = self.card.locked();
         // A removal cancels, then waits for the lock.
         if web.transfer.is_cancelled() {
+            card::discard(web.fs, &part_path(&id.file()));
             return Err(Fault::cancelled());
         }
-        let mut sources = self.loaded()?.to_vec();
-        if sources.iter().any(|source| source.id == id) {
-            return Err(listed_already());
+        let now = match apps {
+            Some(apps) => {
+                self.land(id, &apps)?;
+                source(old.link, id, apps.info)
+            }
+            None => Source { checked: time::now(), fault: None, ..old },
+        };
+        let kept = self.keep(id, Some(now));
+        if is_new {
+            return Ok(kept.inspect_err(|_| self.discard(id))?);
         }
-        refuse_full(sources.len())?;
-        self.land(id, apps)?;
-        sources.push(source(link, id, apps));
-        self.keep(sources).inspect_err(|_| self.discard(id))?;
+        self.log_list(kept);
         Ok(())
     }
 
-    /// Refreshes a store, and notes how that went.
-    fn fetch_newer(&self, web: &Web<'_>, id: StoreId) -> Result<()> {
-        let found = self.load()?.iter().find(|source| source.id == id).cloned();
-        let old = found.ok_or_else(Fault::cancelled)?;
-        let fetched = self.newer(web, &old);
+    /// Notes why a fetch failed; cancelled first ones leave nothing.
+    fn note(&self, id: StoreId, is_new: bool, fault: &Fault) {
         let _held = self.card.locked();
-        let mut sources = self.loaded()?.to_vec();
-        // A removal cancels, then waits for the lock.
-        let listed = sources.iter_mut().find(|source| source.id == id).filter(|_| !web.transfer.is_cancelled());
-        let Some(listed) = listed else {
-            card::discard(web.fs, &part_path(&id.file()));
-            return Err(Fault::cancelled());
-        };
-        let landed = fetched.and_then(|apps| {
-            let Some(apps) = apps else { return Ok(()) };
-            self.land(id, &apps)?;
-            *listed = source(&old.link, id, &apps);
-            Ok(())
-        });
-        listed.checked = time::now();
-        listed.fault = landed.clone().err();
-        self.log_list(self.keep(sources));
-        landed
+        let listed = self.list();
+        let Some(old) = listed.iter().find(|source| source.id == id && source.is_new == is_new) else { return };
+        if !fault.is_cancelled() {
+            let now = Source { checked: time::now(), fault: Some(fault.clone()), ..old.clone() };
+            if is_new { self.show(id, Some(now)) } else { self.log_list(self.keep(id, Some(now))) }
+        } else if is_new && old.fault.is_none() {
+            let asks = self.asks.locked();
+            // Added again meanwhile, it stays.
+            if !asks.iter().any(|ask| ask.waits_for(id)) {
+                self.show(id, None);
+            }
+        }
     }
 
     /// The store at its address, if its revision differs.
     fn newer(&self, web: &Web<'_>, old: &Source) -> Result<Option<Apps>> {
         // A kept file that cannot be read is fetched again.
-        let known = self.catalogue(old.id).is_ok().then_some(old.revision);
+        let known = (!old.is_new && self.catalogue(old.id).is_ok()).then_some(old.revision);
         if let (Some(known), Some(link)) = (known, &old.info_link) {
             // Without an answer the store's own file tells.
             match ask_info(web, link) {
@@ -259,17 +264,18 @@ impl Sources {
     }
 }
 
-/// The list's entry of a store just read.
-fn source(link: &str, id: StoreId, apps: &Apps) -> Source {
-    let info = apps.info.clone();
+/// The entry of a store; without a title, never fetched.
+fn source(link: String, id: StoreId, info: Info) -> Source {
+    let is_new = info.title.is_empty();
     Source {
         id,
-        link: link.into(),
-        title: info.title,
+        is_new,
+        title: if is_new { shown(&link) } else { info.title },
         author: info.author,
         revision: info.revision,
-        info_link: info.info_link.and_then(|info| own_info(link, info)),
-        checked: time::now(),
+        info_link: info.info_link.and_then(|info| own_info(&link, info)),
+        checked: if is_new { 0 } else { time::now() },
         fault: None,
+        link,
     }
 }

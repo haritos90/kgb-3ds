@@ -127,7 +127,7 @@ fn universal_db_is_covered_by_the_signed_table() {
     let copy = store(5, &[&entry("Paper")]).replace("https://store.example.org/skins.unistore", own);
     shop.serve(LINK, &copy);
     assert_eq!(shop.added(LINK).unwrap_err(), fault);
-    assert!(shop.files().is_empty() && shop.sources.list().is_empty());
+    assert!(shop.files().is_empty() && shop.sources.list()[0].is_new);
 }
 
 #[test]
@@ -362,7 +362,12 @@ fn a_list_that_cannot_be_read_is_not_written_over() {
     shop.rig.put("3ds/kgb/stores-v1", "kept");
     shop.rig.put("3ds/kgb/stores/0123456789abcdef.unistore", "kept");
     shop.serve(LINK, &store(5, &[]));
-    assert!(shop.added(LINK).is_err() && shop.sources.load().is_err() && shop.remove(StoreId::of(LINK)).is_err());
+    let fault = shop.added(LINK).unwrap_err();
+    assert_eq!(shop.sources.list()[0].fault, Some(fault), "what failed still shows");
+    let listed = StoreId::of("https://store.example.org/other.unistore");
+    assert!(shop.sources.load().is_err() && shop.remove(listed).is_err());
+    shop.remove(StoreId::of(LINK)).unwrap();
+    assert!(shop.sources.list().is_empty());
     assert_eq!((shop.read(STORES_FILE), shop.files().len()), (b"kept".to_vec(), 1));
 }
 

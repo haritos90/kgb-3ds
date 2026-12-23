@@ -33,6 +33,8 @@ pub const MOST_STORES: usize = 8;
 pub struct Source {
     pub id: StoreId,
     pub link: String,
+    /// Never fetched yet: known until KGB closes.
+    pub is_new: bool,
     /// As the store's file words them.
     pub title: String,
     pub author: String,
@@ -52,13 +54,20 @@ pub struct Opened {
     pub app: App,
 }
 
+/// The stores in memory.
+#[derive(Default)]
+struct Listing {
+    sources: Arc<Vec<Source>>,
+    /// Whether they hold the card's.
+    is_read: bool,
+}
+
 /// The added stores, their files and their waiting fetches.
 pub struct Sources {
     system: Arc<dyn System>,
     fs: Arc<dyn Fs>,
     state: Arc<State>,
-    /// As the card holds it; none before the first reading.
-    list: Mutex<Option<Arc<Vec<Source>>>>,
+    list: Mutex<Listing>,
     asks: Mutex<VecDeque<Ask>>,
     /// The store being fetched, to stop it by.
     running: Mutex<Option<(StoreId, Arc<Transfer>)>>,
@@ -73,6 +82,23 @@ fn changed() -> Fault {
     Failure::FileChanged.into()
 }
 
+/// Lists `source` unless it is there or finds no room.
+fn join(sources: &mut Vec<Source>, source: Source) {
+    if sources.len() < MOST_STORES && !sources.iter().any(|listed| listed.id == source.id) {
+        sources.push(source);
+    }
+}
+
+/// Puts `source` in `id`'s place, or last; none empties it.
+fn put(sources: &mut Vec<Source>, id: StoreId, source: Option<Source>) {
+    match (sources.iter().position(|listed| listed.id == id), source) {
+        (Some(at), Some(source)) => sources[at] = source,
+        (None, Some(source)) => sources.push(source),
+        (Some(at), None) => drop(sources.remove(at)),
+        (None, None) => {}
+    }
+}
+
 impl Sources {
     pub fn new(system: Arc<dyn System>, fs: Arc<dyn Fs>, state: Arc<State>) -> Sources {
         let (list, asks, running) = (Mutex::default(), Mutex::default(), Mutex::default());
@@ -81,7 +107,7 @@ impl Sources {
 
     /// The stores as last read, from memory alone.
     pub fn list(&self) -> Arc<Vec<Source>> {
-        self.list.locked().clone().unwrap_or_default()
+        self.list.locked().sources.clone()
     }
 
     /// The stores, read from the card the first time.
@@ -92,28 +118,44 @@ impl Sources {
 
     /// As `load`, for a caller that holds `card`.
     fn loaded(&self) -> io::Result<Arc<Vec<Source>>> {
-        if let Some(list) = self.list.locked().clone() {
-            return Ok(list);
+        let is_read = self.list.locked().is_read;
+        if !is_read {
+            let mut read = list::read(self.fs.as_ref(), &self.state)?.sources;
+            let mut list = self.list.locked();
+            // Added before the card was read.
+            list.sources.iter().for_each(|source| join(&mut read, source.clone()));
+            *list = Listing { sources: Arc::new(read), is_read: true };
         }
-        let read = Arc::new(list::read(self.fs.as_ref(), &self.state)?.sources);
-        *self.list.locked() = Some(read.clone());
-        Ok(read)
+        Ok(self.list())
     }
 
-    /// Writes the list, then shows it.
-    fn keep(&self, sources: Vec<Source>) -> io::Result<()> {
+    /// Writes the list with `source` for `id`, then shows it.
+    fn keep(&self, id: StoreId, source: Option<Source>) -> io::Result<()> {
+        let mut sources = self.loaded()?.to_vec();
+        put(&mut sources, id, source.clone());
         list::write(self.fs.as_ref(), &sources)?;
-        *self.list.locked() = Some(Arc::new(sources));
+        self.show(id, source);
         Ok(())
+    }
+
+    /// As `keep`, in memory alone.
+    fn show(&self, id: StoreId, source: Option<Source>) {
+        // Others may have joined since it was read.
+        put(Arc::make_mut(&mut self.list.locked().sources), id, source);
     }
 
     /// Takes a store off, with its files and waiting installs.
     pub fn remove(&self, id: StoreId, store: &Store) -> Result<()> {
         self.forget(id);
         let _held = self.card.locked();
-        let mut sources = self.loaded()?.to_vec();
-        sources.retain(|source| source.id != id);
-        self.keep(sources)?;
+        // An unreadable list holds no new store back.
+        let loaded = self.loaded();
+        if self.list().iter().any(|source| source.id == id && source.is_new) {
+            self.show(id, None);
+            return Ok(());
+        }
+        loaded?;
+        self.keep(id, None)?;
         store.cancel_waiting(&id.origin());
         self.discard(id);
         Ok(())

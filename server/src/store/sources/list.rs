@@ -3,7 +3,7 @@
 use std::io;
 
 use super::identity::{StoreId, address, own_info};
-use super::{MOST_STORES, Source};
+use super::{Source, join};
 use crate::card::{self, app_path, dirs, metadata};
 use crate::failure::{Failure, Fault};
 use crate::platform::Fs;
@@ -41,6 +41,7 @@ fn source(line: &str) -> Option<Source> {
         id: StoreId::of(&link),
         info_link: own_info(&link, info_link),
         link,
+        is_new: false,
         title: named(&title),
         author: named(&author),
         revision: revision.parse().ok()?,
@@ -78,15 +79,14 @@ pub(super) fn read(fs: &dyn Fs, state: &State) -> io::Result<Listed> {
             listed.is_whole = false;
             continue;
         };
-        if listed.sources.len() < MOST_STORES && !listed.sources.iter().any(|kept| kept.id == source.id) {
-            listed.sources.push(source);
-        }
+        join(&mut listed.sources, source);
     }
     Ok(listed)
 }
 
+/// Writes the stores that were fetched once.
 pub(super) fn write(fs: &dyn Fs, sources: &[Source]) -> io::Result<()> {
-    let text: String = sources.iter().map(line).collect();
+    let text: String = sources.iter().filter(|source| !source.is_new).map(line).collect();
     card::ensure_dirs(fs, dirs::APP)?;
     card::write_whole(fs, STORES_FILE, text.as_bytes())
 }

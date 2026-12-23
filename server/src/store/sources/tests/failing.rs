@@ -213,7 +213,7 @@ fn a_store_of_just_the_cap_is_taken() {
 }
 
 #[test]
-fn a_store_that_cannot_be_added_leaves_nothing() {
+fn a_store_that_cannot_be_added_leaves_no_file() {
     let shop = shop("add-fails");
     let new = store(5, &[&entry("Paper")]);
     let long = new.clone() + &" ".repeat(4 << 20);
@@ -222,7 +222,7 @@ fn a_store_that_cannot_be_added_leaves_nothing() {
     assert_eq!(shop.counted(), (0, 0), "a stated length is refused unread");
     shop.rig.system.sites.serve(LINK, Site::Body { bytes: new.clone().into(), length: Some(new.len() as u64 + 1) });
     assert_eq!(shop.added(LINK).unwrap_err().failure, Failure::ConnectionClosed);
-    assert!(shop.files().is_empty() && shop.sources.list().is_empty());
+    assert!(shop.files().is_empty() && shop.sources.list()[0].is_new);
     shop.serve(LINK, &new);
     assert!(shop.added(LINK).is_ok(), "it can be added again");
 }
