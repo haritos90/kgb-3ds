@@ -2,6 +2,11 @@
 
 Newest first. Each release adds a section with one short line per change a player can see.
 
+## 0.39.1
+
+- Store: the homebrew list that 0.38 kept is replaced at the next check without an error in the log
+- Files: a replace that finds the card full says to free some space
+
 ## 0.39.0
 
 - Store: a new tab lists homebrew, and installs, updates and removes it after a sheet says what changes and where it comes from
