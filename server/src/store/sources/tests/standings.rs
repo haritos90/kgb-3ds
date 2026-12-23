@@ -7,10 +7,13 @@ use crate::homebrew::Release;
 use crate::homebrew::standing::Standing;
 use crate::platform::{Media, Title};
 use crate::store::note::{Noted, Placed};
+use crate::store::noted::NotedApps;
+use crate::store::tests::card::place;
 use crate::store::tests::look;
 use crate::titles::homebrew::HomebrewFile;
 use crate::titles::known_families as families;
 use crate::titles::rows::{Row, rows};
+use crate::undo;
 
 /// 2026-12-20, after every release here.
 const LATE: u64 = 1_797_724_800;
@@ -260,4 +263,25 @@ fn what_the_signed_table_says_does_not_move() {
     seen(&shop, vec![newer], &before, &[], &signed);
     let Some(Row::Title { news, .. }) = before.iter().find(|row| !row.is_section()) else { panic!("{before:?}") };
     assert_eq!((news.release, news.standing), (Some(0), Standing::Current));
+}
+
+#[test]
+fn an_app_one_step_back_is_outdated_whatever_the_scan_tells() {
+    for origin in [Origin::Table, StoreId::of(LINK).origin()] {
+        let shop = shop("one-step-back");
+        let (rig, app) = (&shop.rig, vec![release("Leaf", &[], &[])]);
+        let standing = || {
+            let notes = rig.store.noted().unwrap().installed;
+            let own = seen(&shop, app.clone(), &[], &notes, &[]).pop().map(|own| (own.standing, own.version));
+            let (mut table, _) = NotedApps::read(rig.fs.as_ref(), &app).corrected(Vec::new(), &[], &app);
+            own.or_else(|| table.pop().map(|own| (own.standing, own.version)))
+        };
+        for text in ["one", "newer"] {
+            place(rig, &origin, "Leaf", "/skins/leaf.png", text);
+            assert_eq!(standing(), Some((Standing::Current, Some("v1.0".into()))));
+        }
+        let entry = undo::entries(rig.fs.as_ref(), &rig.state).unwrap().pop().unwrap().id;
+        undo::restore(rig.fs.as_ref(), &rig.state, entry).unwrap();
+        assert_eq!(standing(), Some((Standing::Outdated, None)), "{origin:?}");
+    }
 }

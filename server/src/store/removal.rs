@@ -73,7 +73,7 @@ impl<'a> Held<'a> {
 
     /// The one that placed the file now at `path`.
     fn placer(&self, path: &str) -> Option<&Installed> {
-        self.others.iter().find(|run| run.placed.stands(self.fs, path)).copied()
+        self.others.iter().find(|run| run.placed.owns(self.fs, path)).copied()
     }
 
     fn has_title(&self, title: u64) -> bool {
@@ -146,7 +146,7 @@ impl Removal {
             let Some(found) = standing(fs, &file.path)? else { continue };
             if let Some(other) = held.placer(&file.path) {
                 removal.shared.extend((other.origin == *origin).then(|| (other.app.clone(), file.path.clone())));
-            } else if file.is(&found) {
+            } else if file.is_own(&found) {
                 removal.add(&found, &file.path, file.is_replaced, program.as_ref());
             } else {
                 removal.changed.push(file.path.clone());
@@ -155,7 +155,7 @@ impl Removal {
         // Two runs may tell of one file.
         let is_sound = |path: &str| place::file(path).is_ok_and(|sound| sound == path);
         removal.moved.retain(|moved| {
-            is_sound(&moved.from) && is_sound(&moved.to) && !placed.stands(fs, &moved.to) && moved.stands(fs)
+            is_sound(&moved.from) && is_sound(&moved.to) && !placed.owns(fs, &moved.to) && moved.stands(fs)
         });
         let folders = placed.folders().filter(|folder| place::folder(folder).is_ok_and(|path| path == *folder));
         removal.folders = emptied(fs, folders.map(Into::into).collect(), &removal.files)?;
@@ -194,7 +194,7 @@ impl Removal {
     pub(super) fn without_others(&self, fs: &dyn Fs, runs: &Noted) -> Removal {
         let held = Held::new(fs, runs, &self.origin, &self.app);
         let own = || runs.all().filter(|run| run.is_of(&self.origin, &self.app)).map(|run| &run.placed);
-        let is_own = |path: &str| own().any(|placed| placed.stands(fs, path));
+        let is_own = |path: &str| own().any(|placed| placed.owns(fs, path));
         let is_foreign = |path: &str| own().any(|placed| placed.lists(path)) || held.has_file(path);
         let may_go =
             |file: &&Leaving| held.placer(&file.path).is_none() && (is_own(&file.path) || !is_foreign(&file.path));

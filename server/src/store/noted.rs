@@ -50,12 +50,18 @@ impl NotedApps {
     #[optimize(size)]
     pub fn read(fs: &dyn Fs, releases: &[Release]) -> NotedApps {
         let noted = Noted::seen(fs);
-        let of = |run: &note::Installed, release: &Release| Run {
-            version: run.version.clone(),
-            offered: run.offered(&release.version, &release.released),
-            titles: run.placed.titles().to_vec(),
-            path: run.placed.proof(fs).map(|file| file.path.clone()),
-            has_program: run.placed.has_program(),
+        let of = |run: &note::Installed, release: &Release| {
+            let proof = run.placed.proof(fs);
+            let own = Run {
+                version: run.version.clone(),
+                offered: run.offered(&release.version, &release.released),
+                titles: run.placed.titles().to_vec(),
+                path: proof.map(|(file, _)| file.path.clone()),
+                has_program: run.placed.has_program(),
+            };
+            // The version before its last update has no name here.
+            let is_back = proof.is_some_and(|(_, is_back)| is_back);
+            if is_back { Run { version: String::new(), offered: Offered::Newer, ..own } } else { own }
         };
         let apps = releases.iter().enumerate().filter_map(|(at, release)| {
             let runs = noted.speakers(&Origin::Table, &words::named(&release.name));

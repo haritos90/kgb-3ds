@@ -43,7 +43,7 @@ pub(super) fn removal_of(rig: &Rig, origin: &Origin, app: &str) -> Removal {
 }
 
 /// Places `text` at `path` as the app `app` of `origin`.
-pub(super) fn place(rig: &Rig, origin: &Origin, app: &str, path: &str, text: &str) {
+pub(in crate::store) fn place(rig: &Rig, origin: &Origin, app: &str, path: &str, text: &str) {
     rig.serve("/x", text.as_bytes());
     let line: [Line<'_>; 1] = [("downloadFile", &["file", "https://example.com/x", "output", path])];
     let follow = rig.start(Order { origin: origin.clone(), ..order(app, "a", &line) });
@@ -102,6 +102,37 @@ fn a_file_that_undo_brought_back_is_the_persons() {
     rig.store.remove(&removal, Reach::Anywhere, false).unwrap();
     assert_eq!(rig.card(), ["s/plugin=mine"]);
     assert!(noted(&rig).is_empty());
+}
+
+#[test]
+fn an_update_taken_back_leaves_the_app_its_file() {
+    let rig = rig("undone-update");
+    let update = |text: &str| install(&rig, "a.zip", &[("s/app.3dsx", text.as_bytes())]);
+    let undo_last = || {
+        let entry = undo::entries(rig.fs.as_ref(), &rig.state).unwrap().last().unwrap().id;
+        undo::restore(rig.fs.as_ref(), &rig.state, entry).unwrap();
+    };
+    update("one");
+    let (own, before) = (vec!["/s/app.3dsx"], noted(&rig));
+    for newer in ["newer", "newest"] {
+        update(newer);
+        undo_last();
+        let told = removal(&rig);
+        assert_eq!(
+            (rig.card(), names(&told.files), told.changed),
+            (vec!["s/app.3dsx=one".into()], own.clone(), vec![])
+        );
+        let runs = rig.store.noted().unwrap().installed;
+        let is_back = runs[0].placed.proof(rig.fs.as_ref()).map(|(_, is_back)| is_back);
+        assert_eq!((noted(&rig), is_back), (before.clone(), Some(true)));
+    }
+    // Its removal may be taken back as well.
+    rig.store.remove(&removal(&rig), Reach::Anywhere, false).unwrap();
+    assert_eq!((rig.card().len(), noted(&rig).len()), (0, 0));
+    undo_last();
+    assert_eq!((noted(&rig), names(&removal(&rig).files)), (before, own));
+    rig.put("s/app.3dsx", "mine");
+    assert_eq!(removal(&rig).changed, ["/s/app.3dsx"]);
 }
 
 #[test]

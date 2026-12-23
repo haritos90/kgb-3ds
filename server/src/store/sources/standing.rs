@@ -97,7 +97,7 @@ pub fn claimed(signed: &[Release], apps: &[Release]) -> Vec<Option<Claimed>> {
 /// Whether something a run placed is still there.
 fn is_there(console: &Console<'_>, titles: &HashSet<u64>, run: &Installed) -> bool {
     run.placed.titles().iter().any(|title| titles.contains(title))
-        || run.placed.files().any(|file| run.placed.stands(console.fs, &file.path))
+        || run.placed.files().any(|file| run.placed.owns(console.fs, &file.path))
 }
 
 /// The store's installed apps, by note, then by scan.
@@ -120,7 +120,7 @@ pub fn owned(store: StoreId, catalogue: &Catalogue, console: &Console<'_>, job: 
     let is_free = |proof: &Proof| {
         !others.iter().any(|run| match proof {
             Proof::Title(id) => run.placed.titles().contains(id),
-            Proof::Scanned(path) | Proof::Path(path) => run.placed.stands(console.fs, path) || run.placed.counts(path),
+            Proof::Scanned(path) | Proof::Path(path) => run.placed.owns(console.fs, path) || run.placed.counts(path),
             Proof::Running => false,
         })
     };
@@ -130,8 +130,9 @@ pub fn owned(store: StoreId, catalogue: &Catalogue, console: &Console<'_>, job: 
     let each = apps.iter().zip(claimed).enumerate().filter_map(|(row, (app, claimed))| {
         let scanned = found.next_if(|found| found.release == row);
         if let Some(run) = runs.get(app.name.as_str()) {
-            let version = Some(run.version.clone()).filter(|version| !version.is_empty());
-            let offered = run.offered(&app.version, &app.released);
+            let is_back = run.placed.proof(console.fs).is_some_and(|(_, is_back)| is_back);
+            let version = Some(run.version.clone()).filter(|version| !is_back && !version.is_empty());
+            let offered = if is_back { Offered::Newer } else { run.offered(&app.version, &app.released) };
             let standing = if offered == Offered::Newer { Standing::Outdated } else { Standing::Current };
             return Some(Owned { row, standing, version, is_noted: true, is_ahead: offered == Offered::Older });
         }

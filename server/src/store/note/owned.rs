@@ -75,7 +75,7 @@ impl<'a> Owned<'a> {
         let before = placed.came_from(path);
         let earlier = self.own().filter_map(|run| run.placed.file(&before));
         let mut lines = placed.file(path).into_iter().chain(earlier).peekable();
-        lines.peek().is_some() && fs.stat(path).is_ok_and(|found| lines.any(|file| file.is(&found)))
+        lines.peek().is_some() && fs.stat(path).is_ok_and(|found| lines.any(|file| file.is_own(&found)))
     }
 
     /// Whether an earlier run of the app installed `title`.
@@ -90,7 +90,7 @@ impl<'a> Owned<'a> {
 
     /// Whether its store's apps account for `found` at `path`.
     pub fn knows(&self, path: &str, found: &Entry) -> bool {
-        let placed = |run: &Installed| run.placed.file(path).is_some_and(|file| file.is(found));
+        let placed = |run: &Installed| run.placed.file(path).is_some_and(|file| file.is_own(found));
         // What changed since of its own goes to undo unasked.
         self.own().any(|run| run.placed.holds(path))
             || self.noted.all().any(|run| run.origin == *self.origin && placed(run))
@@ -103,7 +103,7 @@ impl<'a> Owned<'a> {
             return None;
         }
         let before = placed.came_from(path);
-        let is_theirs = |file: &File| fs.stat(path).is_ok_and(|found| file.is(&found));
+        let is_theirs = |file: &File| fs.stat(path).is_ok_and(|found| file.is_own(&found));
         let mut listed = self.others().filter(|run| run.placed.file(&before).is_some_and(is_theirs));
         // A folder with files only counted may hold others too.
         let is_listed = || self.own().any(|run| run.placed.lists(&before));

@@ -18,6 +18,7 @@ fn runs_read_back_as_written() {
     let mut one = run("One\\ \n", "a.zip", &["/a", "/B/c"]);
     one.placed.add_file("/old", true, Seen { mtime: None, ..SEEN });
     one.placed.announce_file("/a", false, Seen { size: 9, ..SEEN });
+    one.placed.files.get_mut("/b/c").unwrap().earlier = Some(Seen { size: 9, ..SEEN });
     one.placed.add_folder("/B");
     one.placed.add_title(0x0004_0000_0009_9900);
     one.placed.unlisted = 3;
@@ -27,8 +28,12 @@ fn runs_read_back_as_written() {
     let runs = vec![one, two, three];
     let text: String = runs.iter().map(Installed::text).collect();
     assert_eq!(parse(&text), runs);
-    let lines =
-        ["=\t0004000000099900\n", "*\t/old\t7/\n", "+\t/a\t7/1700000000\t9/1700000000\n", "+\t/B/c\t7/1700000000\n"];
+    let lines = [
+        "=\t0004000000099900\n",
+        "*\t/old\t7/\n",
+        "+\t/a\t7/1700000000\t9/1700000000\n",
+        "+\t/B/c\t7/1700000000\t\t9/1700000000\n",
+    ];
     assert!(lines.iter().all(|line| text.contains(line)), "{text}");
 }
 

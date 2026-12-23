@@ -1,5 +1,6 @@
 //! What each script placed, for updates and removals.
 
+mod gone;
 mod offered;
 mod owned;
 mod placed;
@@ -15,6 +16,7 @@ use crate::paths;
 use crate::platform::Fs;
 use crate::state::{Note, State};
 use crate::storage::STORE_FILE;
+use gone::take_back;
 pub use offered::Offered;
 pub use owned::{Holder, Owned, every_file};
 pub(super) use placed::seen;
@@ -205,19 +207,6 @@ fn parse(text: &str) -> Vec<Installed> {
     runs
 }
 
-/// Marks runs that undo brought back; whether any did.
-#[optimize(size)]
-fn take_back(fs: &dyn Fs, runs: &mut [Installed]) -> bool {
-    // What stayed for another app tells nothing.
-    let has_left = |path: &str| !runs.iter().any(|run| !run.is_gone && run.placed.lists(path));
-    // Undo brings all of a removal, so one file tells.
-    let told = |placed: &Placed| placed.files().find(|file| has_left(&file.path)).map(|file| file.path.clone());
-    let is_back = |run: &Installed| run.is_gone && told(&run.placed).is_some_and(|path| run.placed.stands(fs, &path));
-    let back: Vec<bool> = runs.iter().map(is_back).collect();
-    runs.iter_mut().zip(&back).for_each(|(run, is_back)| run.is_gone &= !is_back);
-    back.contains(&true)
-}
-
 /// `runs` with `run` first, its files only there.
 #[optimize(size)]
 fn merged(runs: Vec<Installed>, mut run: Installed, fs: &dyn Fs) -> Vec<Installed> {
@@ -226,6 +215,9 @@ fn merged(runs: Vec<Installed>, mut run: Installed, fs: &dyn Fs) -> Vec<Installe
     // The app's own earlier file was no foreign one.
     for file in run.placed.files.values_mut() {
         file.is_replaced &= !own.iter().any(|old| old.placed.is_new(&file.path));
+        // A run that did not end leaves this to them.
+        let mut earlier = own.iter().filter(|_| !run.is_unfinished).filter_map(|old| old.placed.file(&file.path));
+        file.earlier = file.earlier.or_else(|| earlier.find_map(|old| old.earlier));
     }
     let mut kept = Vec::new();
     for mut old in own {
@@ -434,40 +426,6 @@ impl Notes {
             if text(&runs).is_none() {
                 runs[0].placed.unlist();
             }
-        }
-        save(fs, &before, &runs)
-    }
-
-    /// Drops what a removal took; what others hold is theirs.
-    #[optimize(size)]
-    pub fn removed(&self, fs: &dyn Fs, state: &State, origin: &Origin, app: &str) -> io::Result<()> {
-        let _held = self.is_checked.locked();
-        let before = Self::load(fs, state)?;
-        let mut runs = before.clone();
-        settle(&mut runs, None);
-        // One removal is remembered at a time.
-        runs.retain(|run| !run.is_gone);
-        let mut gone: Vec<Installed> = runs.iter().filter(|run| run.is_of(origin, app)).cloned().collect();
-        let mut runs = changed(runs, origin, app, fs, |run, others| {
-            others.iter().for_each(|other| run.placed.give_up(other, fs));
-            if run.placed.is_empty() && run.placed.folders.is_empty() {
-                run.placed.moves.clear();
-            }
-        });
-        // Its folders go on with files that stay in them.
-        for run in runs.iter_mut().filter(|run| run.origin == *origin && run.app != app) {
-            gone.iter().for_each(|gone| run.placed.take_folders(&gone.placed));
-        }
-        for run in &mut gone {
-            let others = runs.iter().filter(|other| other.origin == *origin && other.app != app);
-            run.is_gone = true;
-            run.placed.keep_gone(fs, |path| others.clone().any(|other| other.placed.lists(path)));
-        }
-        gone.retain(|run| !run.is_unfinished && !run.placed.is_empty());
-        runs.append(&mut gone);
-        // Too large, the note does without them.
-        if text(&runs).is_none() {
-            runs.retain(|run| !run.is_gone);
         }
         save(fs, &before, &runs)
     }

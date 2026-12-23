@@ -21,7 +21,7 @@ use crate::platform::{Space, Titles};
 use crate::state::{Job, Kind, Subject};
 use crate::undo::{self, Seen};
 
-mod card;
+pub(super) mod card;
 mod notes;
 mod removals;
 mod rows;

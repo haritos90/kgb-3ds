@@ -26,6 +26,8 @@ pub struct File {
     pub(super) seen: Seen,
     /// As the change under way will leave it.
     pub(super) coming: Option<Seen>,
+    /// As it stood before the last change, for undo.
+    pub(super) earlier: Option<Seen>,
 }
 
 impl File {
@@ -35,16 +37,22 @@ impl File {
         found.is_some() && (found == Some(self.seen) || found == self.coming)
     }
 
+    /// Whether `found` is this file, or it one step back.
+    pub fn is_own(&self, found: &Entry) -> bool {
+        self.is(found) || (!found.is_folder && self.earlier == Some(seen(found)))
+    }
+
     /// Its line in the note.
     #[optimize(size)]
     pub(super) fn line(&self) -> String {
         let kind = if self.is_replaced { REPLACED } else { NEW };
-        let mut line = format!("{kind}\t{}", escaped(&self.path));
-        for Seen { size, mtime } in [Some(self.seen), self.coming].into_iter().flatten() {
-            let mtime = mtime.map_or_default(|seconds| seconds.to_string());
-            line.extend(["\t", &size.to_string(), SEEN_MARK.encode_utf8(&mut [0; 4]), &mtime]);
-        }
-        line + "\n"
+        let look = |look: Option<Seen>| {
+            look.map_or_default(|Seen { size, mtime }| {
+                format!("{size}{SEEN_MARK}{}", mtime.map_or_default(|seconds| seconds.to_string()))
+            })
+        };
+        let looks = [Some(self.seen), self.coming, self.earlier].map(look).join("\t");
+        format!("{kind}\t{}\t{}\n", escaped(&self.path), looks.trim_end_matches('\t'))
     }
 
     /// Reads a line's cells after its kind.
@@ -56,7 +64,8 @@ impl File {
             Some(Seen { size: size.parse().ok()?, mtime })
         };
         let (path, seen) = (cells.first()?.clone(), look(cells.get(1)?)?);
-        Some(File { path, is_replaced, seen, coming: cells.get(2).and_then(look) })
+        let [coming, earlier] = [2, 3].map(|at| cells.get(at).and_then(look));
+        Some(File { path, is_replaced, seen, coming, earlier })
     }
 }
 
@@ -188,16 +197,24 @@ impl Placed {
         self.file(path).is_some_and(|file| fs.stat(path).is_ok_and(|found| file.is(&found)))
     }
 
+    /// The same, or as it stood one step back.
+    pub fn owns(&self, fs: &dyn Fs, path: &str) -> bool {
+        self.file(path).is_some_and(|file| fs.stat(path).is_ok_and(|found| file.is_own(&found)))
+    }
+
     /// Whether it placed a program or a title.
     pub fn has_program(&self) -> bool {
         !self.titles.is_empty() || self.files().any(|file| place::is_program(&file.path))
     }
 
-    /// A file that proves it: a program, if any.
-    pub fn proof(&self, fs: &dyn Fs) -> Option<&File> {
+    /// A file that proves it, and whether one step back.
+    #[optimize(size)]
+    pub fn proof(&self, fs: &dyn Fs) -> Option<(&File, bool)> {
+        // Beside a program, no other file tells.
         let has_program = self.has_program();
-        let mut telling = self.files().filter(|file| !has_program || place::is_program(&file.path));
-        telling.find(|file| self.stands(fs, &file.path))
+        let telling = || self.files().filter(|file| !has_program || place::is_program(&file.path));
+        let new = telling().find(|file| self.stands(fs, &file.path)).map(|file| (file, false));
+        new.or_else(|| telling().find(|file| self.owns(fs, &file.path)).map(|file| (file, true)))
     }
 
     /// The nearest thing it moved that is or holds `path`.
@@ -221,7 +238,7 @@ impl Placed {
     pub fn add_file(&mut self, path: &str, is_replacing: bool, seen: Seen) {
         let key = folded(path);
         let is_replaced = self.files.get(&key).map_or(is_replacing, |file| file.is_replaced);
-        self.files.insert(key, File { path: path.into(), is_replaced, seen, coming: None });
+        self.files.insert(key, File { path: path.into(), is_replaced, seen, coming: None, earlier: None });
         // What stood there before is covered.
         self.moves.retain(|moved| !paths::is_same(&moved.to, path));
     }
@@ -233,7 +250,7 @@ impl Placed {
 
     /// Tells of a file before it lands.
     pub fn announce_file(&mut self, path: &str, is_replacing: bool, coming: Seen) {
-        let new = || File { path: path.into(), is_replaced: is_replacing, seen: coming, coming: None };
+        let new = || File { path: path.into(), is_replaced: is_replacing, seen: coming, coming: None, earlier: None };
         self.files.entry(folded(path)).and_modify(|file| file.coming = Some(coming)).or_insert_with(new);
     }
 
@@ -373,42 +390,46 @@ impl Placed {
             }
             let Ok(found) = fs.stat(&own.path) else { return true };
             // Announced over a file that was its own.
-            let is_followed = own.coming.is_some() || own.is(&found);
+            let is_followed = own.coming.is_some() || own.is_own(&found);
             let has_landed = new.is_some_and(|new| new.is(&found));
+            let coming = match new {
+                Some(new) if has_landed => new.coming,
+                Some(new) if own.is_own(&found) => Some(new.coming.unwrap_or(new.seen)),
+                _ => None,
+            };
             if own.is(&found) || (has_landed && is_followed) {
                 own.seen = seen(&found);
             }
-            own.coming = match new {
-                Some(new) if has_landed => new.coming,
-                Some(new) if own.seen == seen(&found) => Some(new.coming.unwrap_or(new.seen)),
-                _ => None,
-            };
+            if is_followed && coming.is_some() {
+                own.earlier = Some(seen(&found));
+            }
+            own.coming = coming;
             !has_landed || is_followed
         });
     }
 
     /// Drops what `other` put there, not what it counted.
     pub(super) fn give_up(&mut self, other: &Placed, fs: &dyn Fs) {
-        self.files.retain(|_, file| !other.stands(fs, &file.path));
+        self.files.retain(|_, file| !other.owns(fs, &file.path));
         self.give_up_titles(other, fs);
     }
 
     /// Drops the titles and moves that `other` replaced.
     pub(super) fn give_up_titles(&mut self, other: &Placed, fs: &dyn Fs) {
         self.titles.retain(|title| !other.titles.contains(title));
-        self.moves.retain(|moved| !other.stands(fs, &moved.to));
+        self.moves.retain(|moved| !other.owns(fs, &moved.to));
     }
 
     /// Drops its programs that changed.
     pub fn drop_changed_programs(&mut self, fs: &dyn Fs) {
-        let is_same = |file: &File| fs.stat(&file.path).is_ok_and(|found| file.is(&found));
+        let is_same = |file: &File| fs.stat(&file.path).is_ok_and(|found| file.is_own(&found));
         self.files.retain(|_, file| !place::is_program(&file.path) || is_same(file));
     }
 
     /// Keeps files that left the card, or are `is_shared`.
     pub(super) fn keep_gone(&mut self, fs: &dyn Fs, is_shared: impl Fn(&str) -> bool) {
         self.files.retain(|_, file| match fs.stat(&file.path) {
-            Ok(found) => file.is(&found) && is_shared(&file.path),
+            Ok(found) => file.is_own(&found) && is_shared(&file.path),
             Err(_) => true,
         });
         (self.titles, self.moves, self.unlisted) = (Vec::new(), Vec::new(), 0);
@@ -416,7 +437,7 @@ impl Placed {
 
     /// Drops what no longer stands as it was.
     pub(super) fn prune(&mut self, fs: &dyn Fs) {
-        self.files.retain(|_, file| fs.stat(&file.path).is_ok_and(|found| file.is(&found)));
+        self.files.retain(|_, file| fs.stat(&file.path).is_ok_and(|found| file.is_own(&found)));
         self.folders.retain(|_, folder| fs.stat(folder).is_ok());
         self.moves.retain(|moved| moved.stands(fs));
     }

@@ -1,5 +1,7 @@
 //! Update all: plain cases go, the rest say why.
 
+use server::undo;
+
 use super::*;
 
 const ONE: &str = "/3ds/one.3dsx";
@@ -67,6 +69,32 @@ fn it_queues_the_plain_apps_and_leaves_a_choice_to_the_person() {
     let ended = bench.app.state.finished_installs();
     assert_eq!(ended.iter().filter(|row| row.failure.is_none()).count(), 4, "two installs, two updates");
     assert_eq!(on_card(&bench, THREE).as_deref(), Some(&b"old"[..]));
+}
+
+#[test]
+fn an_update_taken_back_is_offered_again_and_asks_nothing() {
+    let names = [BOTH[0], BOTH[1], "Cedar Three"];
+    let mut bench = stood("store-every-back", &trio(made(names[2], "three", THREE, &[])), &names);
+    let standings =
+        |bench: &mut Bench| names.map(|name| self::names(bench).iter().find(|app| app.0 == name).unwrap().1);
+    for from in ["one", "two", "three"] {
+        bench.fake.host.sites.serve(&format!("{WEB}/{from}"), Site::Body { bytes: b"new".into(), length: Some(3) });
+    }
+    for _ in 0..2 {
+        option(&mut bench, "Update all");
+        assert_eq!(prompt(&mut bench).title, "Update 3 apps?");
+        answer(&mut bench, Key::Y);
+        finish(&mut bench);
+        assert_eq!((asked(&mut bench), standings(&mut bench)), (None, [Standing::Installed; 3]));
+        let entries = undo::entries(bench.app.sd.as_ref(), &bench.app.state).unwrap();
+        for entry in entries.iter().rev().take(3) {
+            undo::restore(bench.app.sd.as_ref(), &bench.app.state, entry.id).unwrap();
+        }
+        bench.nav.titles.reload_homebrew();
+        settle(&mut bench);
+        assert_eq!(on_card(&bench, THREE).as_deref(), Some(&b"3"[..]));
+        assert_eq!(standings(&mut bench), [Standing::Update; 3]);
+    }
 }
 
 #[test]
