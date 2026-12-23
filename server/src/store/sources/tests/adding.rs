@@ -89,18 +89,47 @@ fn addresses_that_may_not_be_asked_are_refused_unasked() {
 }
 
 #[test]
-fn a_waiting_store_is_named_by_its_file_without_hidden_letters() {
-    let shop = shop("shown");
+fn a_store_never_read_is_named_by_its_file_without_hidden_letters() {
     let names = [
         ("skins.unistore", "skins.unistore"),
+        ("skins.unistore?token=secret", "skins.unistore"),
         ("%E2%80%AEsk%E2%80%8Bins.unistore", "skins.unistore"),
         ("%E2%80%8B", "store.example.org"),
-        ("", "store.example.org"),
+        ("?token=secret", "store.example.org"),
     ];
-    for (file, name) in names {
-        shop.added(&format!("https://store.example.org/{file}")).unwrap_err();
-        assert_eq!(shop.last_job().job.subject, Subject::Title(name.into()), "{file}");
+    for (at, (file, name)) in names.into_iter().enumerate() {
+        let shop = shop(&format!("named-{at}"));
+        shop.sources.add(&format!("https://store.example.org/{file}"), Reach::Anywhere).unwrap();
+        assert_eq!(shop.sources.list()[0].title, name, "{file}");
     }
+}
+
+#[test]
+fn two_adds_of_one_file_name_are_told_apart_without_their_query() {
+    let shop = shop("told-apart");
+    let long = "a".repeat(300);
+    let rows = [
+        ("https://one.example.org/skins.unistore", "one.example.org/skins.unistore"),
+        ("https://two.example.org:8443/a/skins.unistore?token=secret", "two.example.org:8443/a/skins.unistore"),
+        (
+            "https://two.example.org/b/%E2%80%AEsk\u{202e}ins?token=secret#top",
+            "two.example.org/b/%E2%80%AEsk%E2%80%AEins",
+        ),
+        ("https://three.example.org?token=secret", "three.example.org/"),
+        (&format!("https://four.example.org/{long}"), &format!("four.example.org/{long}")[..240]),
+    ];
+    for (link, name) in rows {
+        let fault = shop.added(link).unwrap_err();
+        assert_eq!(shop.last_job().job.subject, Subject::Title(name.into()), "{link}");
+        assert_eq!(identity::shown(&shop.sources.list().last().unwrap().link), name);
+        assert!(!format!("{fault:?}").contains("secret"), "{fault:?}");
+    }
+    // Nor does where a site sends on to.
+    let link = "https://five.example.org/skins.unistore?token=secret";
+    shop.rig.system.sites.serve(link, Site::Moved("http://six.example.org/a?token=secret".into()));
+    assert_eq!(shop.added(link).unwrap_err().detail.as_deref(), Some("http://six.example.org/a"));
+    let log = shop.rig.state.with_log_since(0, |fresh| format!("{:?}", fresh.lines.collect::<Vec<_>>()));
+    assert!(!log.contains("secret"), "{log}");
 }
 
 #[test]

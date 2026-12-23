@@ -4,7 +4,7 @@ use std::collections::VecDeque;
 use std::io;
 
 use super::fetch::ask_info;
-use super::identity::{StoreId, address, own_info, refuse_covered};
+use super::identity::{StoreId, address, own_info, refuse_covered, shown};
 use super::list::{self, Listed};
 use super::{MOST_STORES, Source, Sources, changed};
 use crate::archive::members::Load;
@@ -41,8 +41,8 @@ impl Ask {
     }
 }
 
-/// What an address is called before its store is read.
-fn shown(link: &str) -> String {
+/// What a store is called before its file is read.
+fn called(link: &str) -> String {
     let Ok(address) = Address::parse(link) else { return String::new() };
     let name = address.file_name().map(|name| named(&name));
     name.filter(|name| !name.is_empty()).unwrap_or(address.host)
@@ -270,7 +270,7 @@ fn source(link: String, id: StoreId, info: Info) -> Source {
     Source {
         id,
         is_new,
-        title: if is_new { shown(&link) } else { info.title },
+        title: if is_new { called(&link) } else { info.title },
         author: info.author,
         revision: info.revision,
         info_link: info.info_link.and_then(|info| own_info(&link, info)),

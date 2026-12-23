@@ -87,6 +87,12 @@ pub fn address(text: &str) -> Result<String> {
     if link.len() > MOST_LINK_BYTES { Err(Failure::LinkTooLong.into()) } else { Ok(link) }
 }
 
+/// `link` to show: its query may be a secret.
+pub fn shown(link: &str) -> String {
+    let link = logged(link);
+    named(link.strip_prefix(SCHEME).unwrap_or(&link))
+}
+
 /// `info`, if it lies on the host of `link`.
 pub(super) fn own_info(link: &str, info: String) -> Option<String> {
     let host = |link: &str| Address::parse(link).ok().map(|address| address.host);
