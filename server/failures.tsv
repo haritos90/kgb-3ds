@@ -109,7 +109,7 @@ already_in_place	409	error_already_in_place	fix_refresh
 already_running	409	error_already_running	fix_wait
 already_closing	409	error_already_closing	fix_wait
 transfers_running	409	error_transfers_running	fix_wait
-unsaved_text	409	error_unsaved_text	fix_on_console
+unsaved_text	409	error_unsaved_text	fix_save_first
 sweep_running	409	error_sweep_running	fix_wait
 no_activity	409	error_no_activity	fix_refresh
 list_older	409	error_list_older	fix_retry_later

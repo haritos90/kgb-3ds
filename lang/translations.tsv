@@ -2056,6 +2056,7 @@ fix_split_file	SMALL	316	53	split it under 4 GiB
 fix_install_directly	BODY	316	45	use Install directly
 fix_skip_settings	SMALL	316	53	leave settings.ini out
 fix_skip_links	SMALL	316	53	leave that file out
+fix_save_first	SMALL	316	53	save it there first
 fix_resume	SMALL	316	53	resume the upload
 fix_extract_on_computer	BODY	316	45	extract it on a computer
 fix_repack_zip	SMALL	316	53	repack it as ZIP
