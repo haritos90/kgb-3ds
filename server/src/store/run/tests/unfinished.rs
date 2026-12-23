@@ -157,8 +157,9 @@ fn copy(from: &Path, to: &Path) {
         let to = to.join(entry.file_name());
         if entry.file_type().unwrap().is_dir() {
             copy(&entry.path(), &to);
-        } else {
-            drop(std::fs::copy(entry.path(), to));
+        } else if std::fs::copy(entry.path(), &to).is_ok() {
+            let time = entry.metadata().unwrap().modified().unwrap();
+            std::fs::File::options().write(true).open(to).unwrap().set_modified(time).unwrap();
         }
     }
 }
@@ -216,7 +217,7 @@ fn a_power_cut_right_after_a_move_leaves_the_file_to_the_person() {
         let (head, rest) = note.split_once('\n').unwrap();
         let note = format!("{}\t1\n{rest}", head.rsplit_once('\t').unwrap().0);
         std::fs::write(cut.join(&STORE_FILE[1..]), &note).unwrap();
-        assert!(earlier.is_none() || note.contains(&format!("+\t{path}\n")), "{note}");
+        assert!(earlier.is_none() || note.contains(&format!("+\t{path}\t")), "{note}");
         let restore = || {
             std::fs::remove_dir_all(&rig.root).unwrap();
             copy(&cut, &rig.root);
@@ -255,27 +256,57 @@ fn a_power_cut_right_after_a_move_leaves_the_file_to_the_person() {
     }
 }
 
+/// The card at each moment of a run of `steps`.
+struct Cuts {
+    rig: Rig,
+    folder: PathBuf,
+    moments: std::ops::Range<usize>,
+}
+
+impl Cuts {
+    fn new(test: &str, prepare: impl Fn(&Rig), steps: &[Line<'_>]) -> Cuts {
+        let folder =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/store-unit").join(format!("{test}-cuts"));
+        std::fs::remove_dir_all(&folder).ok();
+        let (root, count) = (folder.with_file_name(test), Arc::new(AtomicUsize::new(0)));
+        let at = {
+            let (folder, count) = (folder.clone(), count.clone());
+            // The card as it is before each operation.
+            move |_: Op<'_>| {
+                copy(&root, &folder.join(count.fetch_add(1, Ordering::Relaxed).to_string()));
+                None
+            }
+        };
+        let rig = rig_at(test, Box::new(at));
+        prepare(&rig);
+        let first = count.load(Ordering::Relaxed);
+        assert_eq!(rig.failure(steps), Failure::NotFound);
+        let last = count.load(Ordering::Relaxed);
+        assert!(last - first > 50, "{first} to {last}");
+        Cuts { rig, folder, moments: first..last }
+    }
+
+    /// Each moment's number, card, and note as read.
+    fn each(&self) -> impl Iterator<Item = (usize, HostFs, Noted)> {
+        self.moments.clone().map(|cut| {
+            let fs = HostFs::new(self.folder.join(cut.to_string())).unwrap();
+            let noted = Notes::default().read(&fs, &self.rig.state).unwrap();
+            (cut, fs, noted)
+        })
+    }
+
+    fn told(&self, fs: &HostFs, noted: &Noted, origin: &Origin, app: &str) -> Removal {
+        Removal::noted(fs, self.rig.system.as_ref(), noted, origin, app).unwrap()
+    }
+}
+
 #[test]
 fn a_power_cut_at_any_moment_leaves_a_true_note() {
-    let cuts = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/store-unit/power-cuts");
-    std::fs::remove_dir_all(&cuts).ok();
-    let (root, count) = (cuts.join("../power"), Arc::new(AtomicUsize::new(0)));
-    let at = {
-        let (cuts, count) = (cuts.clone(), count.clone());
-        // The card as it is before each operation.
-        move |_: Op<'_>| {
-            copy(&root, &cuts.join(count.fetch_add(1, Ordering::Relaxed).to_string()));
-            None
-        }
+    let files = [("roms/a.sfc", "my game"), ("s/old", "old"), ("s/keep", "keep"), ("b", "covered")];
+    let prepare = |rig: &Rig| {
+        files.iter().for_each(|(path, text)| rig.put(path, text));
+        rig.serve("/a.zip", &zip(&[("s/old", b"new"), ("s/one", b"1"), ("s/deep/er/two", b"2"), ("a", b"a")]));
     };
-    let rig = rig_at("power", Box::new(at));
-    for (path, text) in [("roms/a.sfc", "my game"), ("s/old", "old"), ("s/keep", "keep"), ("b", "covered")] {
-        rig.put(path, text);
-    }
-    let mut before = BTreeMap::new();
-    standing(&rig.root, "", &mut before);
-    let first = count.load(Ordering::Relaxed);
-    rig.serve("/a.zip", &zip(&[("s/old", b"new"), ("s/one", b"1"), ("s/deep/er/two", b"2"), ("a", b"a")]));
     let steps = [
         ARCHIVE,
         UNPACK,
@@ -286,27 +317,65 @@ fn a_power_cut_at_any_moment_leaves_a_true_note() {
         ("move", &["old", "/a", "new", "/b"]),
         FAILS,
     ];
-    assert_eq!(rig.failure(&steps), Failure::NotFound);
-    let last = count.load(Ordering::Relaxed);
-    assert!(last - first > 50, "{first} to {last}");
-    for cut in first..last {
-        let (fs, notes) = (HostFs::new(cuts.join(cut.to_string())).unwrap(), Notes::default());
-        let noted = notes.read(&fs, &rig.state).unwrap();
+    let cuts = Cuts::new("power", prepare, &steps);
+    let before: BTreeMap<String, String> =
+        files.iter().map(|(path, text)| (format!("/{path}"), (*text).to_string())).collect();
+    for (cut, fs, noted) in cuts.each() {
         assert!(noted.installed.is_empty());
-        let told = Removal::noted(&fs, rig.system.as_ref(), &noted, &Origin::Table, "Sample").unwrap();
+        let told = cuts.told(&fs, &noted, &Origin::Table, "Sample");
         let mut now = BTreeMap::new();
-        standing(&cuts.join(cut.to_string()), "", &mut now);
+        standing(fs.root(), "", &mut now);
         let goes = |path: &str| told.files.iter().any(|file| file.path == path);
         let is_told = |path: &str| goes(path) || told.moved.iter().any(|moved| moved.to == path);
-        for (path, text) in &now {
+        for (path, text) in now.iter().filter(|(path, _)| *path != "/s" && *path != "/roms") {
             let was = before.get(path);
             // The person's own file is never the app's.
-            assert!(was != Some(text) || !goes(path), "{cut}: {path} in {told:?}");
+            assert!(was.is_none() || was != text.as_ref() || !goes(path), "{cut}: {path} in {told:?}");
             assert!(text.as_deref() != Some("my game") || !goes(path), "{cut}: {path} in {told:?}");
             // What was not there before is told.
             let is_noted = || noted.unfinished.iter().any(|run| run.placed.folders().any(|folder| folder == path));
             let is_known = if text.is_some() { is_told(path) } else { is_noted() };
             assert!(was.is_some() || is_known, "{cut}: {path} not in {told:?}");
+        }
+        // Files that come later to announced paths.
+        let missing = ["/s/one", "/s/deep/er/two", "/a", "/s/moved"].map(|path| (path, now.contains_key(path)));
+        for (path, _) in missing.iter().filter(|(_, is_there)| !is_there) {
+            crate::card::ensure_dirs(&fs, paths::parent(path)).unwrap();
+            crate::card::write_whole(&fs, path, b"later").unwrap();
+        }
+        let noted = Notes::default().read(&fs, &cuts.rig.state).unwrap();
+        let told = cuts.told(&fs, &noted, &Origin::Table, "Sample");
+        let is_missing = |path: &str| missing.contains(&(path, false));
+        assert!(told.files.iter().all(|file| !is_missing(&file.path)), "{cut}: {missing:?} in {told:?}");
+    }
+}
+
+#[test]
+fn a_power_cut_in_an_update_leaves_each_file_its_app() {
+    let store = Origin::Added("1".into());
+    let place = |rig: &Rig, origin: &Origin, app: &str, members: &[(&str, &[u8])]| {
+        rig.serve("/a.zip", &zip(members));
+        let steps = [ARCHIVE, UNPACK, DELETE_ARCHIVE];
+        rig.end(&rig.start(Order { origin: origin.clone(), ..order(app, "Sample.zip", &steps) })).unwrap();
+    };
+    let prepare = |rig: &Rig| {
+        place(rig, &store, "Other", &[("s/theirs", b"theirs"), ("s/both", b"theirs")]);
+        place(rig, &Origin::Table, "Sample", &[("s/one", b"first"), ("s/two", b"first")]);
+        rig.serve("/a.zip", &zip(&[("s/one", b"new"), ("s/two", b"new"), ("s/both", b"new"), ("s/more", b"new")]));
+    };
+    let cuts = Cuts::new("power-update", prepare, &[ARCHIVE, UNPACK, DELETE_ARCHIVE, FAILS]);
+    for (cut, fs, noted) in cuts.each() {
+        assert_eq!(noted.installed.len(), 2, "{cut}");
+        let mut now = BTreeMap::new();
+        standing(fs.root(), "", &mut now);
+        let of = |origin: &Origin, app: &str| {
+            let told = cuts.told(&fs, &noted, origin, app);
+            told.files.into_iter().map(|file| file.path).collect::<Vec<_>>()
+        };
+        let (own, other) = (of(&Origin::Table, "Sample"), of(&store, "Other"));
+        for (path, text) in now.iter().filter(|(path, _)| path.starts_with("/s/")) {
+            let is_theirs = text.as_deref() == Some("theirs");
+            assert_eq!((own.contains(path), other.contains(path)), (!is_theirs, is_theirs), "{cut}: {path}: {text:?}");
         }
     }
 }

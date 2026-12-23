@@ -281,7 +281,7 @@ fn a_cancel_or_a_cut_while_it_asks_changes_nothing() {
 }
 
 #[test]
-fn a_cut_while_files_land_leaves_no_claim_to_them() {
+fn a_cut_while_files_land_leaves_each_file_to_its_app() {
     // The note once the first of two files landed.
     let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/store-unit/theirs-cut");
     let seen = Arc::new(std::sync::Mutex::new(None));
@@ -304,6 +304,13 @@ fn a_cut_while_files_land_leaves_no_claim_to_them() {
     rig.end(&follow).unwrap();
     let note = seen.lock().unwrap().take().unwrap();
     crate::card::write_whole(rig.fs.as_ref(), STORE_FILE, &note).unwrap();
-    assert_eq!(leaving(&told(&rig, &Origin::Table, "Good")), [("/apps/c", false)]);
-    assert_eq!(told(&rig, &store("1"), "Nice").files, []);
+    let left = || {
+        let [good, nice] = [told(&rig, &Origin::Table, "Good"), told(&rig, &store("1"), "Nice")];
+        [good, nice].map(|told| leaving(&told).into_iter().map(|(path, _)| path.to_string()).collect::<Vec<_>>())
+    };
+    assert_eq!(left(), [vec!["/apps/c"], vec!["/apps/a", "/apps/b"]]);
+    // As if the cut had come before the first landed.
+    let entry = undo::entries(rig.fs.as_ref(), &rig.state).unwrap().last().unwrap().id;
+    undo::restore(rig.fs.as_ref(), &rig.state, entry).unwrap();
+    assert_eq!(left(), [vec!["/apps/a", "/apps/b", "/apps/c"], vec![]]);
 }

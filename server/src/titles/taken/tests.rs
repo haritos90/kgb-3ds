@@ -25,6 +25,15 @@ fn card(name: &str, paths: &[&str]) -> HostFs {
     HostFs::new(&root).unwrap()
 }
 
+/// Writes the Store's note `text`, each file as it stands.
+fn write_note(fs: &HostFs, text: &str) {
+    let line = |line: &str| match line.strip_prefix("+\t").map(|path| fs.stat(path).unwrap()) {
+        Some(found) => format!("{line}\t{}/{}\n", found.size, found.mtime.unwrap()),
+        None => format!("{line}\n"),
+    };
+    write_whole(fs, STORE_FILE, text.lines().map(line).collect::<String>().as_bytes()).unwrap();
+}
+
 fn release(name: &str, files: &[&str]) -> Release {
     Release { name: name.into(), files: files.iter().map(ToString::to_string).collect(), ..Release::default() }
 }
@@ -97,7 +106,7 @@ fn start_files_folders_and_the_apps_own_program_stay() {
 fn a_file_another_apps_script_placed_stays() {
     let fs = card("held", &[TOOL, "/tool.nds", "/shared.nds"]);
     let note = "run\t\tOther\ta\tv1\t2026-01-01\t5\n+\t/shared.nds\nrun\t\tTool\ta\tv1\t2026-01-01\t5\n+\t/tool.nds\n";
-    write_whole(&fs, STORE_FILE, note.as_bytes()).unwrap();
+    write_note(&fs, note);
     let [_, listed, left] = taken(&fs, &["%3DSX%/Tool.3dsx", "/tool.nds", "/shared.nds"]);
     assert_eq!((listed, left), (vec!["/tool.nds".to_string()], vec!["/shared.nds".to_string()]));
 }
@@ -107,7 +116,7 @@ fn a_file_an_unfinished_run_of_another_app_placed_stays_and_an_own_one_goes() {
     let fs = card("unfinished", &[TOOL, "/tool.nds", "/shared.nds"]);
     let run = |app: &str, path: &str| format!("part\t\t{app}\ta\tv1\t2026-01-01\t5\n+\t{path}\n");
     let note = [run("Other", "/shared.nds"), run("Tool", "/tool.nds")].concat();
-    write_whole(&fs, STORE_FILE, note.as_bytes()).unwrap();
+    write_note(&fs, &note);
     let [_, listed, left] = taken(&fs, &["%3DSX%/Tool.3dsx", "/tool.nds", "/shared.nds"]);
     assert_eq!((listed, left), (vec!["/tool.nds".to_string()], vec!["/shared.nds".to_string()]));
 }
@@ -118,7 +127,7 @@ fn a_persons_file_that_an_unfinished_run_moved_stays() {
     let run = "part\t\tTool\ta\tv1\t2026-01-01\t5\n+\t/tool-dsi.nds\n";
     let moves = [("/mine.nds", "/tool.nds"), ("/gone.nds", "/tool-dsi.nds"), ("/old", "/3ds/data")];
     let moves = moves.map(|(from, to)| format!(">\t{from}\t{to}\n")).concat();
-    write_whole(&fs, STORE_FILE, (run.to_string() + &moves).as_bytes()).unwrap();
+    write_note(&fs, &(run.to_string() + &moves));
     let [_, listed, left] = taken(&fs, &["%3DSX%/Tool.3dsx", "/tool.nds", "/tool-dsi.nds", "%3DSX%/data/own.nds"]);
     // The run itself placed the second one later.
     assert_eq!(listed, ["/tool-dsi.nds"]);
@@ -155,7 +164,7 @@ fn another_program_that_a_run_of_the_app_placed_goes_with_its_own_two_files_and_
     let sides = ["/3ds/Wide/Wide.smdh", "/3ds/Wide/wide.XML"];
     let fs = card("noted-program", &[&[TOOL, "/3ds/Wide/Wide.3dsx", "/3ds/Data/tool.nds"], &sides[..]].concat());
     let note = "run\t\tTool\ta\tv1\t2026-01-01\t5\n+\t/3ds/Wide/Wide.3dsx\n";
-    write_whole(&fs, STORE_FILE, note.as_bytes()).unwrap();
+    write_note(&fs, note);
     let files = ["%3DSX%/Tool.3dsx", "%3DSX%/Wide/Wide.3dsx", "%3DSX%/Data/tool.nds"];
     let [mut beside, listed, left] = taken(&fs, &files);
     beside.sort();
@@ -175,7 +184,7 @@ fn a_file_that_another_app_here_lists_stays() {
     let [_, listed, left] = taken_beside(&fs, &files, &["/3ds/Other.3dsx", "/Shared/core.BIN"]);
     assert_eq!((listed, left), (vec!["/shared/own.bin".to_string()], core.clone()));
     let note = "run\t\tTool\ta\tv1\t2026-01-01\t5\n+\t/shared/core.bin\n";
-    write_whole(&fs, STORE_FILE, note.as_bytes()).unwrap();
+    write_note(&fs, note);
     assert_eq!(taken_beside(&fs, &files, &["/shared/core.bin"])[2], core, "its own run placed it for both");
 }
 
@@ -184,7 +193,7 @@ fn another_programs_icon_file_held_by_another_app_stays() {
     let fs = card("others-held", &[TOOL, "/3ds/Wide.3dsx", "/3ds/Wide.smdh", "/3ds/Wide.xml"]);
     let run = |app: &str, path: &str| format!("run\t\t{app}\ta\tv1\t2026-01-01\t5\n+\t{path}\n");
     let note = [run("Other", "/3ds/Wide.smdh"), run("Tool", "/3ds/Wide.3dsx")].concat();
-    write_whole(&fs, STORE_FILE, note.as_bytes()).unwrap();
+    write_note(&fs, &note);
     let [beside, listed, _] = taken(&fs, &["%3DSX%/Tool.3dsx", "%3DSX%/Wide.3dsx"]);
     assert_eq!((beside, listed), (vec!["/3ds/Wide.xml".to_string()], vec!["/3ds/Wide.3dsx".to_string()]));
 }

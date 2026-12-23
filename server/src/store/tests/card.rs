@@ -89,13 +89,32 @@ fn a_removal_takes_what_was_placed_and_nothing_else() {
 }
 
 #[test]
+fn a_file_that_undo_brought_back_is_the_persons() {
+    let rig = rig("undone-install");
+    rig.put("s/plugin", "mine");
+    install(&rig, "a.zip", &[("s/plugin", b"new"), ("s/other", b"new")]);
+    assert_eq!(names(&removal(&rig).files), ["/s/other", "/s/plugin"]);
+    let entry = undo::entries(rig.fs.as_ref(), &rig.state).unwrap()[0].id;
+    undo::restore(rig.fs.as_ref(), &rig.state, entry).unwrap();
+    assert_eq!(rig.card(), ["s/other=new", "s/plugin=mine"]);
+    let removal = removal(&rig);
+    assert_eq!(names(&removal.files), ["/s/other"]);
+    rig.store.remove(&removal, Reach::Anywhere, false);
+    assert_eq!(rig.card(), ["s/plugin=mine"]);
+    assert!(noted(&rig).is_empty());
+}
+
+#[test]
 fn a_removal_past_undo_loses_nothing_unless_told() {
     let rig = rig("remove-large");
     size_undo(&rig, 64);
     install(&rig, "a.zip", &[("saves/x.bin", b"tiny"), ("saves/y.bin", b"y")]);
     assert!(removal(&rig).is_kept(&rig.state));
-    // The app's file grew since.
+    // As if the app had brought it this large.
+    let line = rig.line("/saves/x.bin");
     rig.put_sized("saves/x.bin", 65 << 20);
+    let note = std::fs::read_to_string(rig.root.join(&STORE_FILE[1..])).unwrap();
+    rig.put(&STORE_FILE[1..], &note.replace(&line, &rig.line("/saves/x.bin")));
     let removal = removal(&rig);
     assert_eq!((removal.files[0].size, removal.is_kept(&rig.state)), (65 << 20, false));
     rig.store.remove(&removal, Reach::Anywhere, false);
@@ -192,11 +211,12 @@ fn a_changed_note_never_leads_a_removal_astray() {
     rig.put("keep.txt", "x");
     std::fs::create_dir_all(rig.root.join("Nintendo 3DS")).unwrap();
     rig.put("Nintendo 3DS/a", "x");
-    let text = "run\t\tSample\ta\tv1\t2026-01-01\t5\n+\t/3ds/kgb/settings.ini\n+\t/Nintendo 3DS/a\n+\t/x/../keep.txt\n\
-        +\tkeep.txt\n+\t/3ds\n/\t/3ds\n/\t/3ds/kgb\n/\t/\n=\tFFFF\n";
     let fs = rig.fs.as_ref();
     crate::card::ensure_dirs(fs, dirs::APP).unwrap();
     crate::card::write_whole(fs, "/3ds/kgb/settings.ini", b"x").unwrap();
+    let files =
+        ["/3ds/kgb/settings.ini", "/Nintendo 3DS/a", "/x/../keep.txt", "keep.txt", "/3ds"].map(|path| rig.line(path));
+    let text = format!("run\t\tSample\ta\tv1\t2026-01-01\t5\n{}/\t/3ds\n/\t/3ds/kgb\n/\t/\n=\tFFFF\n", files.concat());
     crate::card::write_whole(fs, STORE_FILE, text.as_bytes()).unwrap();
     let removal = removal(&rig);
     assert!(removal.is_empty() && removal.folders.is_empty(), "{removal:?}");

@@ -79,6 +79,25 @@ fn a_file_no_note_lists_is_asked_about_at_an_update() {
 }
 
 #[test]
+fn an_own_file_that_a_person_changed_is_asked_about() {
+    let rig = installed("update-changed", &[("s/one", b"1"), ("s/two", b"1")]);
+    rig.put("s/one", "mine");
+    rig.serve("/a.zip", &zip(&[("s/one", b"2"), ("s/two", b"2")]));
+    let steps = [ARCHIVE, UNPACK, DELETE_ARCHIVE];
+    let follow = rig.start(sample(&steps));
+    assert_eq!(answer(&follow, false), Ask::Lost(listed(&["/s/one"])));
+    rig.end(&follow).unwrap_err();
+    assert_eq!(rig.card(), ["s/one=mine", "s/two=1"]);
+    assert_eq!(asked(&rig, sample(&steps)), lost(&["/s/one"]));
+    assert_eq!(asked(&rig, sample(&steps)), [], "the run's file is the app's");
+    // Undo keeps it without a question.
+    rig.put("s/one", "mine");
+    size_undo(&rig, 64);
+    assert_eq!(asked(&rig, sample(&steps)), []);
+    assert!(rig.undone().concat().contains(&"/s/one".into()));
+}
+
+#[test]
 fn a_file_another_app_placed_since_is_asked_about() {
     let steps = [ARCHIVE, UNPACK, DELETE_ARCHIVE];
     let others = [
@@ -103,7 +122,7 @@ fn a_file_another_app_placed_since_is_asked_about() {
 }
 
 #[test]
-fn a_run_too_large_to_list_owns_what_its_folders_hold() {
+fn a_file_too_many_to_list_is_asked_about() {
     let rig = rig("update-unlisted");
     size_undo(&rig, 0);
     let own = "run\t\tSample\tSample.zip\tv1.0\t2026-05-01\t7\n/\t/big\n#\t9\n";
@@ -118,14 +137,13 @@ fn a_run_too_large_to_list_owns_what_its_folders_hold() {
         UNPACK,
         DELETE_ARCHIVE,
         ("deleteFile", &["file", "/big/b"][..]),
-        // Moved there by anyone, a file is still the person's.
         ("deleteFile", &["file", "/big/roms/a"]),
         ("move", &["old", "/mine", "new", "/big/mine"]),
         ("deleteFile", &["file", "/big/mine"]),
     ];
     assert_eq!(
         asked(&rig, sample(&steps)),
-        [lost(&["/beside"]), lost(&["/big/roms/a"]), lost(&["/big/mine"])].concat()
+        [lost(&["/big/a", "/beside"]), lost(&["/big/b"]), lost(&["/big/roms/a"]), lost(&["/big/mine"])].concat()
     );
 }
 

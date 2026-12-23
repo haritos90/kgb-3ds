@@ -1,10 +1,13 @@
 #![expect(clippy::unwrap_used, reason = "a failure here fails the test")]
 
 use super::*;
+use crate::undo::Seen;
+
+const SEEN: Seen = Seen { size: 7, mtime: Some(1_700_000_000) };
 
 fn run(app: &str, script: &str, files: &[&str]) -> Installed {
     let mut placed = Placed::default();
-    files.iter().for_each(|file| placed.add_file(file, false));
+    files.iter().for_each(|file| placed.add_file(file, false, SEEN));
     let (version, released) = ("v1\t2".into(), "2026-05-01".into());
     let (app, script) = (app.into(), script.into());
     Installed { app, script, version, released, when: 7, placed, ..Installed::default() }
@@ -13,7 +16,8 @@ fn run(app: &str, script: &str, files: &[&str]) -> Installed {
 #[test]
 fn runs_read_back_as_written() {
     let mut one = run("One\\ \n", "a.zip", &["/a", "/B/c"]);
-    one.placed.add_file("/old", true);
+    one.placed.add_file("/old", true, Seen { mtime: None, ..SEEN });
+    one.placed.announce_file("/a", false, Seen { size: 9, ..SEEN });
     one.placed.add_folder("/B");
     one.placed.add_title(0x0004_0000_0009_9900);
     one.placed.unlisted = 3;
@@ -23,13 +27,16 @@ fn runs_read_back_as_written() {
     let runs = vec![one, two, three];
     let text: String = runs.iter().map(Installed::text).collect();
     assert_eq!(parse(&text), runs);
-    assert!(text.contains("=\t0004000000099900\n") && text.contains("*\t/old\n"), "{text}");
+    let lines =
+        ["=\t0004000000099900\n", "*\t/old\t7/\n", "+\t/a\t7/1700000000\t9/1700000000\n", "+\t/B/c\t7/1700000000\n"];
+    assert!(lines.iter().all(|line| text.contains(line)), "{text}");
 }
 
 #[test]
 fn damaged_lines_are_passed_over() {
-    let text = "+\t/stray\nrun\t\tOne\ta\tv\td\t5\n+\t/a\n+\t/b\\x\nlater\tx\n=\tnone\nrun\t\tTwo\n+\t/c\n\
-        run\t\tThree\\x\ta\tv\td\t5\n+\t/d\nrun\tstore\tFour\ta\tv\td\t5\n+\t/e\n";
+    let text = "+\t/stray\t1/2\nrun\t\tOne\ta\tv\td\t5\n+\t/a\t1/2\n+\t/b\\x\t1/2\nlater\tx\n=\tnone\n\
+        +\t/bare\n+\t/sizeless\t/2\n+\t/timed\t1/x\nrun\t\tTwo\n+\t/c\t1/2\n\
+        run\t\tThree\\x\ta\tv\td\t5\n+\t/d\t1/2\nrun\tstore\tFour\ta\tv\td\t5\n+\t/e\t1/2\n";
     let runs = parse(text);
     assert_eq!(runs.len(), 1);
     let files: Vec<&str> = runs[0].placed.files().map(|file| file.path.as_str()).collect();
@@ -39,11 +46,11 @@ fn damaged_lines_are_passed_over() {
 #[test]
 fn a_file_is_new_until_it_covers_a_foreign_one() {
     let mut placed = Placed::default();
-    placed.add_file("/a", false);
-    placed.add_file("/A", true);
+    placed.add_file("/a", false, SEEN);
+    placed.add_file("/A", true, SEEN);
     assert!(placed.is_new("/a") && placed.files().count() == 1, "its own file is none of the card's");
-    placed.add_file("/b", true);
-    placed.add_file("/b", true);
+    placed.add_file("/b", true, SEEN);
+    placed.add_file("/b", true, SEEN);
     assert!(!placed.is_new("/b"));
 }
 
@@ -51,7 +58,7 @@ fn a_file_is_new_until_it_covers_a_foreign_one() {
 fn renames_and_deletes_are_followed() {
     let mut placed = Placed::default();
     for path in ["/s/a", "/s/d/b", "/sample"] {
-        placed.add_file(path, false);
+        placed.add_file(path, false, SEEN);
     }
     placed.add_folder("/s");
     placed.moved("/s/a", "/t/a", true, false);
@@ -66,7 +73,7 @@ fn renames_and_deletes_are_followed() {
 #[test]
 fn what_was_moved_is_followed_to_where_it_stands() {
     let mut placed = Placed::default();
-    placed.add_file("/own", false);
+    placed.add_file("/own", false, SEEN);
     let told =
         |placed: &Placed| placed.moves().iter().map(|one| format!("{} {}", one.from, one.to)).collect::<Vec<_>>();
     placed.moved("/roms/a", "/x/a", false, false);
@@ -75,7 +82,7 @@ fn what_was_moved_is_followed_to_where_it_stands() {
     assert_eq!(told(&placed), ["/roms/a /y/a", "/save /y/save", "/x /y"]);
     // Put back, covered and deleted: nothing to tell.
     placed.moved("/Y/a", "/roms/A", false, false);
-    placed.add_file("/y/save", true);
+    placed.add_file("/y/save", true, SEEN);
     assert_eq!(told(&placed), ["/x /y"]);
     placed.forget("/y");
     assert_eq!((told(&placed).len(), placed.files().count()), (0, 1));
@@ -83,9 +90,11 @@ fn what_was_moved_is_followed_to_where_it_stands() {
 
 #[test]
 fn an_update_remembers_files_that_were_not_listed() {
+    let (fs, ..) = bench("note-counted");
+    fs.mkdir("/D").unwrap();
     let mut older = run("One", "a", &[]);
     (older.placed.unlisted, older.placed.folders) = (5, [("/d".into(), "/D".into())].into());
-    let after = |paths: &[&str]| merged(vec![older.clone()], run("One", "a", paths), &|_| true).remove(0).placed;
+    let after = |paths: &[&str]| merged(vec![older.clone()], run("One", "a", paths), &fs).remove(0).placed;
     let small = after(&["/d/1", "/d/2"]);
     assert_eq!((small.unlisted, small.files().count(), small.folders().count()), (3, 2, 1));
     assert!(small.holds("/d/4") && !small.holds("/e"));
@@ -143,9 +152,9 @@ fn an_added_app_lists_only_its_share_and_costs_no_other_app_its_list() {
     assert!(size() <= MOST_ADDED_BYTES, "{}", size());
     // Beside many added apps, signed ones are listed whole.
     (1..20).for_each(|at| notes.add(&fs, &state, many(&store(at), &format!("{folder}{at}"), 400)).unwrap());
-    notes.add(&fs, &state, many(&table, "/signed", 40_000)).unwrap();
+    notes.add(&fs, &state, many(&table, "/signed", 30_000)).unwrap();
     let runs = notes.read(&fs, &state).unwrap().installed;
-    assert_eq!((counts(&runs[0]), size() <= MOST_NOTE_BYTES), ((40_000, 0), true));
+    assert_eq!((counts(&runs[0]), size() <= MOST_NOTE_BYTES), ((30_000, 0), true));
     // Each added app is still known by its folder.
     assert_eq!(runs.len(), 22);
     assert!(runs.iter().all(|run| run.placed.folders().count() == 1), "{runs:?}");
@@ -155,35 +164,15 @@ fn an_added_app_lists_only_its_share_and_costs_no_other_app_its_list() {
 fn a_run_under_way_shortens_its_own_list_before_what_is_installed() {
     let (fs, state, notes) = bench("note-under-way");
     let store = Origin::Added("1".into());
-    notes.add(&fs, &state, many(&store, "/first", 3000)).unwrap();
+    notes.add(&fs, &state, many(&store, "/first", 2000)).unwrap();
+    // What a first reading finds undone would go.
+    notes.read(&fs, &state).unwrap();
     let coming = Installed { is_unfinished: true, when: 2, ..many(&store, "/second", 4000) };
     notes.add(&fs, &state, coming).unwrap();
     let noted = notes.read(&fs, &state).unwrap();
-    assert_eq!(counts(&noted.installed[0]), (3000, 0));
+    assert_eq!(counts(&noted.installed[0]), (2000, 0));
     let (listed, counted) = counts(&noted.unfinished[0]);
     assert!(listed > 0 && counted > 0 && listed + counted == 4000, "{listed} and {counted}");
-}
-
-#[test]
-fn many_claims_end_before_the_files_are_covered() {
-    let (fs, state, notes) = bench("note-many-coming");
-    for (at, count) in [MOST_ARRIVING, MOST_ARRIVING + 1].into_iter().enumerate() {
-        let folder = format!("/{at}");
-        notes.add(&fs, &state, Installed { app: folder.clone(), ..many(&Origin::Table, &folder, 200) }).unwrap();
-        let mut coming = Installed { is_unfinished: true, ..run("Nice", "a", &["/own"]) };
-        coming.origin = Origin::Added("1".into());
-        (0..count).for_each(|file| coming.placed.announce_file(&format!("{folder}/{file:05}")));
-        notes.add(&fs, &state, coming.clone()).unwrap();
-        // The file names them, or no longer claims them.
-        let text = String::from_utf8(card::read_capped(&fs, STORE_FILE, 1 << 20).unwrap()).unwrap();
-        assert_eq!(text.matches("?\t").count(), if at == 0 { count } else { 0 });
-        let left = || counts(&notes.read(&fs, &state).unwrap().installed[0]).0;
-        assert_eq!(left(), 200 - count, "a cut now leaves them to no one");
-        // A run that failed first changed nothing.
-        coming.placed.arriving.clear();
-        notes.add(&fs, &state, coming).unwrap();
-        assert_eq!(left(), if at == 0 { 200 } else { 200 - count });
-    }
 }
 
 #[test]
@@ -191,6 +180,7 @@ fn a_title_about_to_be_replaced_is_no_ones_after_a_cut() {
     let (fs, state, notes) = bench("note-title-coming");
     let mut older = run("Good", "a", &["/a"]);
     (older.placed.titles, older.when) = (vec![1, 2], 1);
+    notes.read(&fs, &state).unwrap();
     notes.add(&fs, &state, older).unwrap();
     let mut coming = Installed { is_unfinished: true, ..run("Nice", "a", &[]) };
     coming.placed.announce_title(2);

@@ -35,15 +35,16 @@ impl Work<'_, '_> {
     }
 
     fn is_theirs(&self, path: &str) -> bool {
-        self.owned.holder(path, &self.placed).is_some()
+        self.owned.holder(self.turn.fs(), path, &self.placed).is_some()
     }
 
     /// Adds `path` to `found` if another store's app placed it.
     fn find(&self, path: &str, found: &mut Found) {
-        let Some(holder) = self.owned.holder(path, &self.placed).filter(|_| !paths::is_junk(path)) else { return };
+        let holder = self.owned.holder(self.turn.fs(), path, &self.placed);
+        let Some(holder) = holder.filter(|_| !paths::is_junk(path)) else { return };
         let key = folded(&self.placed.came_from(path));
         if !self.consent.may_change(&key) {
-            found.entry(key).or_insert_with(|| Held { path: path.into(), holder: holder.clone() });
+            found.entry(key).or_insert_with(|| Held { path: path.into(), holder });
         }
     }
 
@@ -121,7 +122,7 @@ impl Work<'_, '_> {
                 && !is_own
             {
                 let package = versions.to.ok_or(Failure::InvalidCiaHeader)?;
-                let (name, holder) = (name(turn, title), holder.cloned());
+                let (name, holder) = (name(turn, title), holder.clone());
                 let ask = Ask::Title(Replaced { title, name, installed, package, holder });
                 if !answered(follow, turn, transfer, ask)? {
                     return Err(Fault::cancelled());

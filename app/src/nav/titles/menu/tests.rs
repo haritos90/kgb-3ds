@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use server::firm::{Firm, FirmFile};
 use server::roms::Rom;
 use server::state::{Finished, JobEnd, Kind, State, Subject};
+use server::storage::STORE_FILE;
 use server::titles::Family;
 use server::titles::homebrew::HomebrewFile;
 use server::titles::rows::{News, Row as Listed};
@@ -17,7 +18,7 @@ use super::Row;
 use crate::language;
 use crate::nav::tests::{confirm, fill_card, on, prompt, words};
 use crate::nav::titles::launch::tests::{HOMEBREW_CHIP, installed, menu, pick, program, shown};
-use crate::tests::Bench;
+use crate::tests::{Bench, write_note};
 use crate::whole::FsExt;
 
 mod beside;
@@ -66,7 +67,11 @@ fn on_card(test: &str, files: &[(&str, Vec<u8>)], name: &str) -> Bench {
     let mut bench = on(test, Tab::Home);
     for (path, bytes) in files {
         bench.app.sd.mkdirs(server::paths::parent(path)).unwrap();
-        bench.app.sd.write_all(path, bytes).unwrap();
+        if *path == STORE_FILE {
+            write_note(bench.app.sd.as_ref(), str::from_utf8(bytes).unwrap());
+        } else {
+            bench.app.sd.write_all(path, bytes).unwrap();
+        }
     }
     installed(&bench, &[]);
     bench.tap(Touch::Tab(Tab::Titles));

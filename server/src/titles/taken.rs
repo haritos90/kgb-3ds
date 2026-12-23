@@ -15,9 +15,6 @@ use crate::store::note::{Installed, Moved, Noted, Origin};
 use crate::store::removal::{Leaving, Removal};
 use crate::store::{place, words};
 
-/// Kinds of files that are a program each.
-const PROGRAMS: &[&str] = &["3dsx", "nds", "dsi", "cia", "firm"];
-
 /// The files that go with a program, and what stays.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Taken {
@@ -45,10 +42,9 @@ pub fn app_of<'a>(
 
 /// Whether a script moved a file to `path`.
 fn is_moved(fs: &dyn Fs, runs: &Noted, path: &str) -> bool {
-    let is_there = |path: &str| fs.stat(path).is_ok();
     let holds = |moved: &Moved| paths::is_same(&moved.to, path) || paths::is_inside(&moved.to, path);
     let left = |run: &Installed| {
-        !run.placed.holds(path) && run.placed.moves().iter().any(|moved| holds(moved) && moved.stands(&is_there))
+        !run.placed.holds(path) && run.placed.moves().iter().any(|moved| holds(moved) && moved.stands(fs))
     };
     runs.all().any(left)
 }
@@ -88,10 +84,10 @@ impl Taken {
     ) -> Result<Taken> {
         let name = words::named(&app.name);
         let is_own = |run: &&Installed| run.is_of(&Origin::Table, &name);
-        let is_noted = |file: &str| runs.all().filter(is_own).any(|run| run.placed.lists(file));
+        let is_noted = |file: &str| runs.all().filter(is_own).any(|run| run.placed.stands(fs, file));
         // Another program may be in use without this one.
         let is_other =
-            |file: &str| !paths::is_same(file, path) && paths::has_extension(file, PROGRAMS) && !is_noted(file);
+            |file: &str| !paths::is_same(file, path) && paths::has_extension(file, place::PROGRAMS) && !is_noted(file);
         let staying: Vec<String> = (app.files.iter().filter_map(|file| place::file(file).ok()))
             .filter(|file| is_other(file) && fs.stat(file).is_ok())
             .collect();

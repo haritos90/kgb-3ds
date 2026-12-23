@@ -4,7 +4,6 @@ mod offered;
 mod owned;
 mod placed;
 
-use std::collections::HashSet;
 use std::io;
 use std::sync::Mutex;
 
@@ -17,19 +16,18 @@ use crate::platform::Fs;
 use crate::state::{Note, State};
 use crate::storage::STORE_FILE;
 pub use offered::Offered;
-pub use owned::{Holder, Owned};
+pub use owned::{Holder, Owned, every_file};
+pub(super) use placed::seen;
 pub use placed::{File, Moved, Placed};
 
 /// The most the file holds.
 const MOST_NOTE_BYTES: usize = 1024 * 1024;
 /// The most one app of an added store lists.
 const MOST_ADDED_BYTES: usize = MOST_NOTE_BYTES / 16;
-/// The bytes of a line beside its path.
+/// The bytes of a folder's line beside its path.
 const ENTRY_BYTES: usize = 3;
 /// The most bytes that a count of files takes.
 const COUNT_BYTES: usize = 23;
-/// The most files of others that a change names ahead.
-const MOST_ARRIVING: usize = 128;
 /// Where a file too large to read goes.
 const BAD_FILE: &str = app_path!("/store-v1.bad");
 /// Line kinds, by their first cell.
@@ -41,7 +39,6 @@ const FOLDER: &str = "/";
 const TITLE: &str = "=";
 const UNLISTED: &str = "#";
 const MOVED: &str = ">";
-const ARRIVING: &str = "?";
 const ARRIVING_TITLE: &str = "~";
 /// Starts an added store's identity; the signed table has none.
 const ADDED: char = '@';
@@ -107,8 +104,8 @@ pub(super) fn escaped(text: &str) -> String {
 impl Installed {
     /// Whether nothing is left that a removal could tell.
     fn is_void(&self) -> bool {
-        let Placed { folders, moves, arriving, arriving_titles, .. } = &self.placed;
-        let is_bare = folders.is_empty() && moves.is_empty() && arriving.is_empty() && arriving_titles.is_empty();
+        let Placed { folders, moves, arriving_titles, .. } = &self.placed;
+        let is_bare = folders.is_empty() && moves.is_empty() && arriving_titles.is_empty();
         self.placed.is_empty() && (is_bare || !self.is_unfinished)
     }
 
@@ -128,15 +125,12 @@ impl Installed {
             [&self.origin.cell(), &self.app, &self.script, &self.version, &self.released].map(|cell| escaped(cell));
         let kind = if self.is_unfinished { UNFINISHED } else { RUN };
         let mut lines = vec![format!("{kind}\t{}\t{}\n", cells.join("\t"), self.when)];
-        let file =
-            |file: &File| format!("{}\t{}\n", if file.is_replaced { REPLACED } else { NEW }, escaped(&file.path));
-        lines.extend(self.placed.files().map(file));
+        lines.extend(self.placed.files().map(File::line));
         lines.extend(self.placed.folders().map(|folder| format!("{FOLDER}\t{}\n", escaped(folder))));
         let title = |kind: &'static str| move |title: &u64| format!("{kind}\t{title:016X}\n");
         lines.extend(self.placed.titles.iter().map(title(TITLE)));
         let moved = |moved: &Moved| format!("{MOVED}\t{}\t{}\n", escaped(&moved.from), escaped(&moved.to));
         lines.extend(self.placed.moves.iter().map(moved));
-        lines.extend(self.placed.arriving.iter().map(|path| format!("{ARRIVING}\t{}\n", escaped(path))));
         lines.extend(self.placed.arriving_titles.iter().map(title(ARRIVING_TITLE)));
         lines.extend((self.placed.unlisted > 0).then(|| format!("{UNLISTED}\t{}\n", self.placed.unlisted)));
         lines.concat()
@@ -173,12 +167,13 @@ fn parse(text: &str) -> Vec<Installed> {
             continue;
         };
         match kind {
-            NEW => placed.add_file(cell, false),
-            REPLACED => placed.add_file(cell, true),
+            NEW | REPLACED => {
+                let file = File::parse(kind == REPLACED, &cells);
+                placed.files.extend(file.map(|file| (folded(&file.path), file)));
+            }
             FOLDER => placed.add_folder(cell),
             TITLE => u64::from_str_radix(cell, 16).iter().for_each(|title| placed.add_title(*title)),
             UNLISTED => placed.unlisted = cell.parse().unwrap_or(0),
-            ARRIVING => placed.arriving.push(cell.clone()),
             ARRIVING_TITLE => placed.arriving_titles.extend(u64::from_str_radix(cell, 16)),
             MOVED => {
                 placed.moves.extend(cells.get(1).map(|to| Moved { from: cell.clone(), to: to.clone() }));
@@ -190,7 +185,7 @@ fn parse(text: &str) -> Vec<Installed> {
 }
 
 /// `runs` with `run` first, its files only there.
-fn merged(runs: Vec<Installed>, mut run: Installed, is_there: &dyn Fn(&str) -> bool) -> Vec<Installed> {
+fn merged(runs: Vec<Installed>, mut run: Installed, fs: &dyn Fs) -> Vec<Installed> {
     let (own, mut others): (Vec<Installed>, Vec<Installed>) =
         runs.into_iter().partition(|old| old.is_of(&run.origin, &run.app));
     // The app's own earlier file was no foreign one.
@@ -201,20 +196,21 @@ fn merged(runs: Vec<Installed>, mut run: Installed, is_there: &dyn Fn(&str) -> b
     for mut old in own {
         // An unfinished run changes nothing of what is installed.
         if run.is_unfinished && !old.is_unfinished {
+            old.placed.share(&run.placed, fs);
             kept.push(old);
             continue;
         }
         if old.script != run.script {
-            old.placed.give_up(&run.placed);
+            old.placed.give_up(&run.placed, fs);
         }
         if old.script == run.script || old.is_void() {
-            run.placed.take_over(old.placed, is_there);
+            run.placed.take_over(old.placed, fs);
         } else {
             kept.push(old);
         }
     }
     // What stands there now is this run's, whoever noted it.
-    others.iter_mut().for_each(|other| other.placed.give_up(&run.placed));
+    others.iter_mut().for_each(|other| other.placed.give_up(&run.placed, fs));
     others.retain(|other| {
         if other.is_void() {
             run.placed.take_folders(&other.placed);
@@ -228,29 +224,17 @@ fn merged(runs: Vec<Installed>, mut run: Installed, is_there: &dyn Fn(&str) -> b
     kept
 }
 
-/// Ends claims to what a cut-off run may have changed.
+/// Ends claims to titles a cut-off run may have replaced.
 fn settle(runs: &mut Vec<Installed>, under_way: Option<&Installed>) {
     let is_under_way = |run: &Installed| under_way.is_some_and(|now| run.is_same_run(now));
-    let mut has_ended = false;
-    for at in 0..runs.len() {
-        if is_under_way(&runs[at]) {
-            continue;
-        }
-        let placed = &mut runs[at].placed;
-        let paths: HashSet<String> = placed.arriving.drain(..).map(|path| folded(&path)).collect();
-        let titles = std::mem::take(&mut placed.arriving_titles);
-        if paths.is_empty() && titles.is_empty() {
-            continue;
-        }
-        has_ended = true;
-        // Its own list still tells of the move.
-        placed.files.retain(|path, _| !paths.contains(path));
-        for (_, other) in runs.iter_mut().enumerate().filter(|(other, _)| *other != at) {
-            other.placed.forget_all(&paths);
-            other.placed.titles.retain(|title| !titles.contains(title));
-        }
+    let mut ended = Vec::new();
+    for run in runs.iter_mut().filter(|run| !is_under_way(run)) {
+        ended.append(&mut run.placed.arriving_titles);
     }
-    runs.retain(|run| !has_ended || is_under_way(run) || !run.is_void());
+    if !ended.is_empty() {
+        runs.iter_mut().for_each(|run| run.placed.titles.retain(|title| !ended.contains(title)));
+        runs.retain(|run| is_under_way(run) || !run.is_void());
+    }
 }
 
 /// Shortens added stores' runs until those meant take `most` bytes.
@@ -324,15 +308,14 @@ impl Noted {
         // A folder with files only counted may hold others too.
         others.clone().any(|run| run.placed.lists(path)) || (others.any(|run| run.placed.holds(path)) && !is_own())
     }
-
-    fn into_all(self) -> impl Iterator<Item = Installed> {
-        self.unfinished.into_iter().chain(self.installed)
-    }
 }
 
 /// The runs' file, changed by one thread at once.
 #[derive(Default)]
-pub struct Notes(Mutex<()>);
+pub struct Notes {
+    /// Whether this start looked at what a cut left.
+    is_checked: Mutex<bool>,
+}
 
 impl Notes {
     fn load(fs: &dyn Fs, state: &State) -> io::Result<Vec<Installed>> {
@@ -353,31 +336,32 @@ impl Notes {
 
     /// Every run noted; reads the card.
     pub fn read(&self, fs: &dyn Fs, state: &State) -> io::Result<Noted> {
-        let _held = self.0.locked();
-        let mut runs = Self::load(fs, state)?;
+        let mut is_checked = self.is_checked.locked();
+        let before = Self::load(fs, state)?;
+        let mut runs = before.clone();
         settle(&mut runs, None);
+        // No run is under way before the first reading.
+        if !std::mem::replace(&mut *is_checked, true) {
+            runs.iter_mut().filter(|run| run.is_unfinished).for_each(|run| run.placed.prune(fs));
+            runs.retain(|run| !run.is_unfinished || !run.is_void());
+            state.log_err(save(fs, &before, &runs), |cause| Note::create_failed(STORE_FILE, cause));
+        }
         Ok(Noted::new(runs))
     }
 
     /// Notes what a run placed, beside every other run.
     #[optimize(size)]
     pub fn add(&self, fs: &dyn Fs, state: &State, mut run: Installed) -> io::Result<()> {
-        let _held = self.0.locked();
+        let _held = self.is_checked.locked();
         let before = Self::load(fs, state)?;
-        let is_there = |path: &str| fs.stat(path).is_ok();
         let mut runs = before.clone();
         settle(&mut runs, Some(&run));
         let own = runs.iter().filter(|old| old.is_of(&run.origin, &run.app));
         own.for_each(|old| run.placed.follow(&old.placed));
-        if run.placed.arriving.len() > MOST_ARRIVING {
-            // Too many to name: the claims to them end now.
-            let coming = run.placed.arriving.drain(..).map(|path| folded(&path)).collect();
-            runs.iter_mut().for_each(|old| old.placed.forget_all(&coming));
-        }
         // A moved file is no app's, whatever store noted it.
-        runs.iter_mut().for_each(|old| old.placed.leave(&run.placed, &is_there));
+        runs.iter_mut().for_each(|old| old.placed.leave(&run.placed, fs));
         if !run.is_unfinished && run.placed.is_empty() {
-            let runs = changed(runs, &run.origin, &run.app, &is_there, |old, _| {
+            let runs = changed(runs, &run.origin, &run.app, fs, |old, _| {
                 if old.script == run.script && old.is_unfinished && old.placed.is_empty() {
                     old.placed = Placed::default();
                 }
@@ -385,7 +369,7 @@ impl Notes {
             return save(fs, &before, &runs);
         }
         let (origin, app) = (run.origin.clone(), run.app.clone());
-        let mut runs = merged(runs, run, &is_there);
+        let mut runs = merged(runs, run, fs);
         shorten(&mut runs, MOST_ADDED_BYTES, |run| !origin.is_signed() && run.is_of(&origin, &app));
         if text(&runs).is_none() {
             // The signed apps' files come last.
@@ -399,12 +383,12 @@ impl Notes {
 
     /// Drops what a removal took; what others hold is theirs.
     pub fn removed(&self, fs: &dyn Fs, state: &State, origin: &Origin, app: &str) -> io::Result<()> {
-        let _held = self.0.locked();
+        let _held = self.is_checked.locked();
         let before = Self::load(fs, state)?;
         let mut runs = before.clone();
         settle(&mut runs, None);
-        let runs = changed(runs, origin, app, &|path| fs.stat(path).is_ok(), |run, others| {
-            others.iter().for_each(|other| run.placed.give_up(other));
+        let runs = changed(runs, origin, app, fs, |run, others| {
+            others.iter().for_each(|other| run.placed.give_up(other, fs));
             if run.placed.is_empty() && run.placed.folders.is_empty() {
                 run.placed.moves.clear();
             }
@@ -418,12 +402,12 @@ fn changed(
     mut runs: Vec<Installed>,
     origin: &Origin,
     app: &str,
-    is_there: &dyn Fn(&str) -> bool,
+    fs: &dyn Fs,
     change: impl Fn(&mut Installed, &[Placed]),
 ) -> Vec<Installed> {
     let others: Vec<Placed> = runs.iter().filter(|run| !run.is_of(origin, app)).map(|run| run.placed.clone()).collect();
     for run in runs.iter_mut().filter(|run| run.is_of(origin, app)) {
-        run.placed.prune(is_there);
+        run.placed.prune(fs);
         change(run, &others);
     }
     runs.retain(|run| !run.is_of(origin, app) || !run.is_void());

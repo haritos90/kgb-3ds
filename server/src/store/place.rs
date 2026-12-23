@@ -29,6 +29,8 @@ const DEFAULT_PLUGIN: &str = "/luma/plugins/default.3gx";
 const PATCHES: &str = "/luma/titles";
 /// Folders whose every change is named first.
 const NAMED: [&str; 3] = [LUMA, "/gm9", "/private"];
+/// Kinds of files that are a program each.
+pub const PROGRAMS: &[&str] = &["3dsx", "nds", "dsi", "cia", "firm"];
 /// Start-up programs, by extension; the second is its short form.
 const PROGRAM: [&str; 2] = ["firm", "fir"];
 /// What the console starts first: no removal takes them.

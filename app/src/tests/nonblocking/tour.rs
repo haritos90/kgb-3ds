@@ -7,13 +7,13 @@ use server::bytes::hex;
 use server::homebrew::fetch::DATA_BASE;
 use server::platform::{Fs, Media};
 use server::state::{Unfinished, Which};
-use server::storage::{RELEASES_FILE, STORE_FILE};
+use server::storage::RELEASES_FILE;
 use sha2::{Digest, Sha256};
 use ui::model::{Bottom, Key, Tab, Top, Touch};
 
 use super::{SAMPLE_LINK, has_prompt, open_tab, wait_until};
 use crate::remote::Source;
-use crate::tests::{Bench, Fake, Served, row, table_signer, table_site};
+use crate::tests::{Bench, Fake, Served, row, table_signer, table_site, write_note};
 use crate::whole::FsExt;
 
 /// Whether the Store lists as many rows as `wanted`.
@@ -34,7 +34,7 @@ pub fn stock_store(sd: &dyn Fs, fake: &mut Fake) {
         site.push((format!("{DATA_BASE}/apps/{at}.tsv"), details.into_bytes()));
         sd.write_all(&file, b"3DSX").unwrap();
     }
-    sd.write_all(STORE_FILE, b"run\t\tAble\tAble.3dsx\tv1\t2026-01-01\t5\n+\t/3ds/Able.3dsx\n").unwrap();
+    write_note(sd, "run\t\tAble\tAble.3dsx\tv1\t2026-01-01\t5\n+\t/3ds/Able.3dsx\n");
     sd.write_all(RELEASES_FILE, &table_site(&rows, &table_signer()).last().unwrap().1).unwrap();
     fake.site = Some(site);
 }

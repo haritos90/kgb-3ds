@@ -7,6 +7,8 @@ use crate::storage::STORE_FILE;
 use crate::store::note::Moved;
 
 const NOTE_LIMIT: usize = 1 << 20;
+/// How a file that is not there looked.
+const NONE: Seen = Seen { size: 0, mtime: None };
 
 fn added(store: &str) -> Origin {
     Origin::Added(store.into())
@@ -119,7 +121,7 @@ fn a_file_an_app_lists_goes_with_it_whoever_counts_its_folder() {
     let folder = format!("/3ds/{}", "d".repeat(200));
     let mut placed = Placed::default();
     placed.add_folder(&folder);
-    (0..5200).for_each(|at| placed.add_file(&format!("{folder}/{at:04}"), false));
+    (0..5200).for_each(|at| placed.add_file(&format!("{folder}/{at:04}"), false, NONE));
     let run = Installed {
         origin: added("1"),
         app: "Nice".into(),
@@ -153,9 +155,9 @@ fn a_listed_removal_leaves_what_a_script_only_moved_there() {
             rig.put(&paths[0][1..], "mine");
             let mut placed = Placed::default();
             // A whole run that placed nothing is not noted.
-            placed.add_file("/3ds/good.cfg", false);
+            placed.add_file("/3ds/good.cfg", false, NONE);
             if is_cut {
-                placed.announce_move(from, to, is_folder);
+                placed.announce_move(from, to, false, is_folder);
             } else {
                 placed.moved(from, to, false, is_folder);
             }
@@ -186,7 +188,7 @@ fn a_run_too_large_to_list_is_noted_by_its_folders() {
     rig.put(&format!("{folder}/7"), "x");
     let mut placed = Placed::default();
     placed.add_folder(&format!("/{folder}"));
-    (0..5200).for_each(|at| placed.add_file(&format!("/{folder}/{at}"), false));
+    (0..5200).for_each(|at| placed.add_file(&format!("/{folder}/{at}"), false, NONE));
     let run = Installed { app: "Sample".into(), script: "a".into(), when: 1, placed, ..Installed::default() };
     rig.store.notes.add(rig.fs.as_ref(), &rig.state, run).unwrap();
     assert_eq!(apps(&rig), [(Origin::Table, "Sample".into()), (Origin::Table, "Other".into())]);

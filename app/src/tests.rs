@@ -41,7 +41,7 @@ use server::titles::contents::Content;
 use server::titles::listing::Listing;
 use ui::model::{Facts, Icon, Pair};
 
-pub use self::bench::{Bench, answered, card, root};
+pub use self::bench::{Bench, answered, card, root, write_note};
 use self::downloads::Site;
 pub use self::downloads::{Served, Watch};
 pub use self::guard::{GuardedFs, MainThreadGuard};

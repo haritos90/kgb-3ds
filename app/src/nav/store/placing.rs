@@ -12,7 +12,7 @@ use server::platform::Fs;
 use server::state::{Note, Reach, State};
 use server::storage::STORE_FILE;
 use server::store::details::{Details, MOST_FILE_BYTES, Script};
-use server::store::note::{Installed, Noted, Origin, Owned, Placed};
+use server::store::note::{Installed, Noted, Origin, Owned, Placed, every_file};
 use server::store::removal::Removal;
 use server::store::script::{Effect, Plan, Step};
 use server::store::sources::order::hosts;
@@ -55,19 +55,19 @@ fn is_formed(plan: &Plan, proof: &Proof) -> bool {
 struct Claims<'a> {
     fs: &'a dyn Fs,
     /// What `wanted`'s own runs placed.
-    own: Owned,
+    own: Owned<'a>,
     others: Vec<&'a Installed>,
 }
 
 impl<'a> Claims<'a> {
-    fn new(fs: &'a dyn Fs, noted: &'a Noted, wanted: &Wanted) -> Claims<'a> {
+    fn new(fs: &'a dyn Fs, noted: &'a Noted, wanted: &'a Wanted) -> Claims<'a> {
         let others = noted.all().filter(|run| !run.is_of(&wanted.origin, &wanted.app)).collect();
-        Claims { fs, own: Owned::new(noted.clone(), &wanted.origin, &wanted.app), others }
+        Claims { fs, own: Owned::new(noted, &wanted.origin, &wanted.app), others }
     }
 
     /// Whether the app's runs placed `path`, or `by_hand` names it.
     fn is_own(&self, path: &str, by_hand: &[Item]) -> bool {
-        self.own.holds(path, &Placed::default()) || by_hand.iter().any(|file| paths::is_same(&file.path, path))
+        self.own.holds(self.fs, path, &Placed::default()) || by_hand.iter().any(|file| paths::is_same(&file.path, path))
     }
 
     /// The program that shows `wanted` here, and its side files.
@@ -87,32 +87,10 @@ impl<'a> Claims<'a> {
     /// Whether something else of the card's goes with `path`.
     fn is_others(&self, path: &str, by_hand: &[Item]) -> bool {
         match self.fs.stat(path) {
-            Ok(found) if found.is_folder => self.holds_others(path, by_hand),
+            Ok(found) if found.is_folder => !every_file(self.fs, path, |path| self.is_own(path, by_hand)),
             Ok(_) => !self.is_own(path, by_hand),
             Err(error) => error.kind() != io::ErrorKind::NotFound,
         }
-    }
-
-    /// Whether `folder` holds a file that is not the app's.
-    fn holds_others(&self, folder: &str, by_hand: &[Item]) -> bool {
-        let mut below = vec![folder.to_string()];
-        while let Some(folder) = below.pop() {
-            let mut is_own = true;
-            let listed = self.fs.list(&folder, &mut |entry| {
-                let path = paths::join(&folder, &entry.name);
-                if entry.is_folder {
-                    below.push(path);
-                } else {
-                    is_own = paths::is_junk(&path) || self.is_own(&path, by_hand);
-                }
-                is_own
-            });
-            // What cannot be read may be anyone's.
-            if !is_own || listed.is_err() {
-                return true;
-            }
-        }
-        false
     }
 
     /// Whether `plan` takes a file that is not the app's.
@@ -333,9 +311,10 @@ impl Source {
                 continue;
             }
             let own = || noted.all().filter(|other| other.is_of(&run.origin, &run.app));
-            let files = own().flat_map(|own| own.placed.files()).filter(|file| !file.is_replaced);
+            let is_there = |placed: &Placed, path: &str| placed.is_new(path) && placed.stands(self.fs.as_ref(), path);
+            let files = own().flat_map(|own| own.placed.files().map(move |file| (&own.placed, &file.path)));
             let partial = if own().all(|own| own.is_unfinished) {
-                files.map(|file| file.path.clone()).collect()
+                files.filter(|(placed, path)| is_there(placed, path)).map(|(_, path)| path.clone()).collect()
             } else {
                 Vec::new()
             };

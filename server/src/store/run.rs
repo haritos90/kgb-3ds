@@ -100,7 +100,7 @@ struct Work<'a, 't> {
     scratch: Scratch,
     placed: Placed,
     /// What stood on the card before.
-    owned: Owned,
+    owned: Owned<'a>,
     consent: Consent<'a>,
     looks: Looks,
     load: Load,
@@ -149,7 +149,7 @@ impl Errand for Run {
         let noted = noted.unwrap_or_default();
         // An earlier run in the queue may have installed it.
         transfer.set_versions(order.versions(&noted));
-        let owned = Owned::new(noted, &order.origin, &order.app);
+        let owned = Owned::new(&noted, &order.origin, &order.app);
         let mut work = Work {
             order: &order,
             follow: &follow,

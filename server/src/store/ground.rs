@@ -4,14 +4,14 @@ use std::collections::HashSet;
 use std::io;
 use std::sync::Arc;
 
-use super::note::{Owned, Placed, folded};
+use super::note::{Owned, Placed, every_file, folded, seen};
 use crate::card::{self, metadata};
 use crate::failure::{Failure, Fault, Result};
 use crate::files::{self, Arrival, Replacing};
 use crate::paths;
 use crate::platform::Fs;
 use crate::state::{Job, Kind, Note, State, Subject, Transfer, UploadClaim};
-use crate::undo::{self, Allowance, Item, Keeping, Kind as UndoKind};
+use crate::undo::{self, Allowance, Item, Keeping, Kind as UndoKind, Seen};
 
 /// The card as a run changes it.
 pub struct Ground<'a> {
@@ -20,7 +20,7 @@ pub struct Ground<'a> {
     /// Shown nowhere, so that no cancel stops a change midway.
     quiet: Arc<Transfer>,
     app: &'a str,
-    owned: &'a Owned,
+    owned: &'a Owned<'a>,
     /// Asks whether files undo cannot keep may go.
     may_lose: &'a dyn Fn(Vec<String>) -> Result<bool>,
     /// Hears what will stand, before each change.
@@ -32,6 +32,13 @@ struct Old<'a> {
     keeping: Option<Keeping<'a>>,
     /// Each item's place in the space; none goes for good.
     slots: Vec<Option<usize>>,
+}
+
+/// What a landing file meets, and how it looks.
+struct Place {
+    /// The old file's item.
+    old: Option<usize>,
+    coming: Seen,
 }
 
 fn refused(failure: Failure, path: &str) -> Fault {
@@ -49,7 +56,7 @@ impl<'a> Ground<'a> {
         fs: &'a dyn Fs,
         state: &'a Arc<State>,
         app: &'a str,
-        owned: &'a Owned,
+        owned: &'a Owned<'a>,
         may_lose: &'a dyn Fn(Vec<String>) -> Result<bool>,
         coming: &'a dyn Fn(Placed),
     ) -> Ground<'a> {
@@ -80,27 +87,8 @@ impl<'a> Ground<'a> {
 
     /// Whether `item` takes nothing but the app's own files.
     fn is_own(&self, item: &Item, placed: &Placed) -> bool {
-        if !item.is_folder {
-            return self.owned.holds(&item.path, placed);
-        }
-        let mut below = vec![item.path.clone()];
-        while let Some(folder) = below.pop() {
-            let mut is_own = true;
-            let listed = self.fs.list(&folder, &mut |entry| {
-                let path = paths::join(&folder, &entry.name);
-                if entry.is_folder {
-                    below.push(path);
-                } else {
-                    is_own = paths::is_junk(&path) || self.owned.holds(&path, placed);
-                }
-                is_own
-            });
-            // What cannot be read may be anyone's.
-            if !is_own || listed.is_err() {
-                return false;
-            }
-        }
-        true
+        let is_own = |path: &str| self.owned.holds(self.fs, path, placed);
+        if item.is_folder { every_file(self.fs, &item.path, is_own) } else { is_own(&item.path) }
     }
 
     /// Readies undo for `items`; asks before it loses others' files.
@@ -171,25 +159,21 @@ impl<'a> Ground<'a> {
         Ok(())
     }
 
-    /// Whether another store's app placed the file at `path`.
-    fn is_held(&self, path: &str, placed: &Placed) -> bool {
-        self.owned.holder(path, placed).is_some()
-    }
-
-    /// Tells of files, new or not, before they stand.
-    fn announce<'p>(&self, files: impl Iterator<Item = (&'p String, bool)>, folders: &'p [String], placed: &Placed) {
-        let (mut coming, mut seen) = (placed.clone(), HashSet::new());
+    /// Tells of files before they land.
+    fn announce<'p>(
+        &self,
+        files: impl Iterator<Item = (&'p String, &'p Place)>,
+        folders: &'p [String],
+        placed: &Placed,
+    ) {
+        let (mut coming, mut known) = (placed.clone(), HashSet::new());
         let mut needed: Vec<&str> = folders.iter().map(String::as_str).collect();
-        for (path, is_new) in files {
-            if is_new {
-                needed.push(paths::parent(path));
-                coming.add_file(path, false);
-            } else if self.is_held(path, placed) {
-                coming.announce_file(path);
-            }
+        for (path, place) in files {
+            needed.extend(place.old.is_none().then(|| paths::parent(path)));
+            coming.announce_file(path, place.old.is_some(), place.coming);
         }
         for folder in needed.into_iter().flat_map(folders_to) {
-            if seen.insert(folded(folder)) && metadata(self.fs, folder).is_ok_and(|found| found.is_none()) {
+            if known.insert(folded(folder)) && metadata(self.fs, folder).is_ok_and(|found| found.is_none()) {
                 coming.add_folder(folder);
             }
         }
@@ -205,27 +189,30 @@ impl<'a> Ground<'a> {
         // Every refusal comes before the first change.
         self.check(&taken, files().map(|(_, to)| paths::parent(to)).chain(folders.iter().map(String::as_str)))?;
         let (mut items, mut places) = (Vec::new(), Vec::new());
-        for (_, to) in files() {
+        for (aside, to) in files() {
+            let coming = seen(&self.fs.stat(aside)?);
             let found = metadata(self.fs, to)?;
             if found.as_ref().is_some_and(|found| found.is_folder) {
                 return Err(refused(Failure::DestinationIsFolder, to));
             }
-            places.push(found.as_ref().map(|_| items.len()));
+            places.push(Place { old: found.as_ref().map(|_| items.len()), coming });
             items.extend(found.map(|found| Item::stored(UndoKind::Replaced, to, false, found.size)));
         }
         let mut old = self.ready(items, placed)?;
-        self.announce(files().zip(&places).map(|((_, to), old)| (to, old.is_none())), folders, placed);
+        self.announce(files().map(|(_, to)| to).zip(&places), folders, placed);
         let land = || {
             folders.iter().try_for_each(|folder| self.make_folders(folder, placed))?;
             let mut parents = HashSet::new();
-            for ((aside, to), at) in files().zip(places) {
+            for ((aside, to), Place { old: at, coming }) in files().zip(places) {
                 let parent = paths::parent(to);
                 if parents.insert(parent) {
                     self.make_folders(parent, placed)?;
                 }
                 let _claim = self.claim(to)?;
                 self.cover(aside, to, &mut old, at)?;
-                placed.add_file(to, at.is_some());
+                // The card may give it another time as it lands.
+                let landed = self.fs.stat(to).map_or(coming, |found| seen(&found));
+                placed.add_file(to, at.is_some(), landed);
             }
             Ok(())
         };
@@ -282,17 +269,9 @@ impl<'a> Ground<'a> {
         // A file this run made needs no way back.
         items.extend((!placed.is_new(from)).then(|| Item::moved(from, to, found.is_folder)));
         let mut old = self.ready(items, placed)?;
-        // A file not yet covered is not the script's.
-        let is_told = covered.is_none() || !placed.holds(from);
-        if is_told || self.is_held(to, placed) {
-            let mut coming = placed.clone();
-            if is_told {
-                coming.announce_move(from, to, found.is_folder);
-            } else {
-                coming.announce_file(to);
-            }
-            (self.coming)(coming);
-        }
+        let mut coming = placed.clone();
+        coming.announce_move(from, to, covered.is_some(), found.is_folder);
+        (self.coming)(coming);
         let mut land = || {
             self.make_folders(paths::parent(to), placed)?;
             let (_from, _to) = (self.claim(from)?, self.claim(to)?);

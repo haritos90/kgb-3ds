@@ -7,6 +7,7 @@ use crate::homebrew::Release;
 use crate::homebrew::standing::Standing;
 use crate::platform::{Media, Title};
 use crate::store::note::{Noted, Placed};
+use crate::store::tests::look;
 use crate::titles::homebrew::HomebrewFile;
 use crate::titles::known_families as families;
 use crate::titles::rows::{Row, rows};
@@ -102,7 +103,7 @@ fn the_note_speaks_before_any_scan() {
     let app = vec![release("Leaf", &[], &["/skins/leaf.png"])];
     let placed = |path: &str| {
         let mut placed = Placed::default();
-        placed.add_file(path, false);
+        placed.add_file(path, false, look(shop.rig.fs.as_ref(), path));
         placed
     };
     let noted = |version: &str, released: &str| {
@@ -143,8 +144,10 @@ fn what_another_store_installed_is_not_this_ones() {
     shop.rig.put("skins/reed.png", "x");
     let mut placed = Placed::default();
     placed.add_title(PADDLE);
-    placed.add_file("/skins/leaf.png", false);
-    placed.add_file("/3ds/Relay.3dsx", false);
+    shop.rig.put("3ds/Relay.3dsx", "x");
+    for path in ["/skins/leaf.png", "/3ds/Relay.3dsx"] {
+        placed.add_file(path, false, look(shop.rig.fs.as_ref(), path));
+    }
     let apps = || {
         vec![
             release("Paddle", &[0xF_A001], &[]),

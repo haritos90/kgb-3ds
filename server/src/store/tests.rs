@@ -3,7 +3,8 @@
 #![expect(clippy::unwrap_used, reason = "a failure here fails the test")]
 
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use super::fetch::Web;
 use super::follow::{Ask, Listed, Look, Phase, Question};
@@ -18,7 +19,7 @@ use crate::host::{HostFs, HostSystem, Site};
 use crate::install::test_cia;
 use crate::platform::{Space, Titles};
 use crate::state::{Job, Kind, Subject};
-use crate::undo;
+use crate::undo::{self, Seen};
 
 mod card;
 mod notes;
@@ -141,6 +142,18 @@ pub(super) fn answer(follow: &Follow, is_yes: bool) -> Ask {
     Arc::unwrap_or_clone(ask)
 }
 
+/// How the file at `path` looks; missing means empty.
+pub(super) fn look(fs: &dyn Fs, path: &str) -> Seen {
+    fs.stat(path).map_or(Seen { size: 0, mtime: None }, |found| note::seen(&found))
+}
+
+/// Gives the file at `at` a time of its own.
+pub(super) fn stamp(at: &Path) {
+    static PUT: AtomicU64 = AtomicU64::new(1_900_000_000);
+    let time = UNIX_EPOCH + Duration::from_secs(PUT.fetch_add(10, Ordering::Relaxed));
+    std::fs::File::options().write(true).open(at).unwrap().set_modified(time).unwrap();
+}
+
 impl Rig {
     /// Answers `SITE`'s `path` with `bytes`.
     pub fn serve(&self, path: &str, bytes: &[u8]) {
@@ -148,16 +161,26 @@ impl Rig {
         self.system.sites.serve(&format!("{SITE}{path}"), Site::Body { bytes: bytes.to_vec(), length });
     }
 
+    /// Puts a person's file.
     pub fn put(&self, path: &str, text: &str) {
         let at = self.root.join(path);
         std::fs::create_dir_all(at.parent().unwrap()).unwrap();
-        std::fs::write(at, text).unwrap();
+        std::fs::write(&at, text).unwrap();
+        stamp(&at);
     }
 
     /// Puts a file of `size` zeros.
     pub fn put_sized(&self, path: &str, size: u64) {
         self.put(path, "");
-        std::fs::File::options().write(true).open(self.root.join(path)).unwrap().set_len(size).unwrap();
+        let at = self.root.join(path);
+        std::fs::File::options().write(true).open(&at).unwrap().set_len(size).unwrap();
+        stamp(&at);
+    }
+
+    /// The note's line of the file at `path`.
+    pub fn line(&self, path: &str) -> String {
+        let Seen { size, mtime } = look(self.fs.as_ref(), path);
+        format!("+\t{path}\t{size}/{}\n", mtime.map_or_default(|time| time.to_string()))
     }
 
     /// Every file of the card, and every empty folder.
@@ -210,7 +233,7 @@ impl Rig {
 /// Acts once, at the first operation `pick` matches.
 pub(super) fn once(act: Act, pick: impl Fn(Op) -> bool + Send + Sync + 'static) -> Moment {
     let has_acted = std::sync::atomic::AtomicBool::new(false);
-    Box::new(move |op| (pick(op) && !has_acted.swap(true, std::sync::atomic::Ordering::Relaxed)).then_some(act))
+    Box::new(move |op| (pick(op) && !has_acted.swap(true, Ordering::Relaxed)).then_some(act))
 }
 
 #[test]

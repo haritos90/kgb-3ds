@@ -22,7 +22,6 @@ use server::config::UndoSpace;
 use server::homebrew::fetch::DATA_BASE;
 use server::host::Site;
 use server::platform::Fs;
-use server::storage::STORE_FILE;
 use sha2::{Digest, Sha256};
 use ui::model::{BottomScreen, Line, Prompt, Tone};
 
@@ -33,7 +32,7 @@ use crate::buttons::Buttons;
 use crate::nav::tests::answer;
 use crate::nav::{Ask, Keys};
 use crate::remote::Source;
-use crate::tests::{Fake, OWN, Served, package};
+use crate::tests::{Fake, OWN, Served, package, write_note};
 
 const WEB: &str = "https://example.com";
 /// Where the stand-in package keeps its title ID.
@@ -393,8 +392,7 @@ fn an_app_ahead_of_the_table_names_both_versions_when_installed_again() {
     sd.mkdirs("/3ds/lantern").unwrap();
     sd.write_all(LANTERN, b"new").unwrap();
     let note = format!("run\t\tLantern Sync\tlantern.3dsx\t1.3.0\t2099-02-01\t5\n+\t{LANTERN}\n");
-    sd.mkdirs(server::paths::parent(STORE_FILE)).unwrap();
-    sd.write_all(STORE_FILE, note.as_bytes()).unwrap();
+    write_note(sd.as_ref(), &note);
     let mut bench = placed_over(sd, &[lantern("")], &[("lantern.3dsx", b"old")], &unchecked());
     option(&mut bench, "Install again");
     assert_eq!(prompt(&mut bench).name, "Lantern Sync 1.3.0 → 1.2.0");

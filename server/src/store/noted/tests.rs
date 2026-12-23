@@ -52,6 +52,13 @@ impl Card {
         Card { fs: HostFs::new(&root).unwrap(), files: files.iter().map(of).collect(), root }
     }
 
+    /// The file at `path`, as a run placed it.
+    fn placed(&self, path: &str) -> Placed {
+        let mut placed = Placed::default();
+        placed.add_file(path, false, note::seen(&self.fs.stat(path).unwrap()));
+        placed
+    }
+
     /// Notes that `origin`'s `app` came in `version`, with `placed`.
     fn note(&self, origin: Origin, app: &str, version: &str, released: &str, placed: Placed) {
         let state = State::new(Settings::default());
@@ -75,12 +82,6 @@ impl Card {
     }
 }
 
-fn file(path: &str) -> Placed {
-    let mut placed = Placed::default();
-    placed.add_file(path, false);
-    placed
-}
-
 fn paddle(version: u16) -> Title {
     Title { id: PADDLE, media: Some(Media::Sd), size: 1, name: "Paddle".into(), version, ..Title::default() }
 }
@@ -91,7 +92,7 @@ fn the_copy_a_script_placed_decides_for_the_store_alone() {
     let card = Card::new("copies", &[(old, EARLY), (new, LATE)]);
     let releases = [app("Relay", "v3", "2026-05-01")];
     assert_eq!(card.standings(&releases, &[]), (vec![(Shown::Update, 2)], 1));
-    card.note(Origin::Table, "Relay", "v3", "2026-05-01", file(new));
+    card.note(Origin::Table, "Relay", "v3", "2026-05-01", card.placed(new));
     assert_eq!(card.standings(&releases, &[]), (vec![(Shown::Installed, 2)], 1), "Titles counts each copy");
     // A power cut in the note's own save changes nothing.
     card.fs.rename(STORE_FILE, &aside_path(STORE_FILE)).unwrap();
@@ -113,10 +114,38 @@ fn a_noted_app_stands_by_the_version_its_note_gives() {
         let card = Card::new("versions", &[("/data/relay.bin", LATE)]);
         let releases = [app("Paddle", "v1", "2026-05-01"), app("Relay", "v3", "2026-05-01")];
         assert_eq!(card.standings(&releases, &[]).0, [(Shown::Absent, 0); 2]);
-        card.note(Origin::Table, "Relay", version, released, file("/data/relay.bin"));
+        card.note(Origin::Table, "Relay", version, released, card.placed("/data/relay.bin"));
         assert_eq!(card.standings(&releases, &[]).0, [(Shown::Absent, 0), (standing, 1)], "{version}");
         std::fs::remove_file(card.root.join("data/relay.bin")).unwrap();
         assert_eq!(card.standings(&releases, &[]).0, [(Shown::Absent, 0); 2]);
+    }
+}
+
+#[test]
+fn a_program_that_changed_since_the_run_tells_for_itself() {
+    let path = "/3ds/Relay.3dsx";
+    let releases = [app("Relay", "v3", "2026-05-01")];
+    // Copied newer by hand, or put back older.
+    for (version, released, now, standing) in
+        [("v2", "2026-04-01", LATE, Shown::Installed), ("v3", "2026-05-01", EARLY, Shown::Update)]
+    {
+        let mut card = Card::new("changed", &[(path, 1_800_000_000)]);
+        card.note(Origin::Table, "Relay", version, released, card.placed(path));
+        std::fs::File::create(card.root.join(&path[1..]))
+            .unwrap()
+            .set_modified(UNIX_EPOCH + Duration::from_secs(now))
+            .unwrap();
+        card.files[0].written = Some(now);
+        assert_eq!(card.standings(&releases, &[]).0, [(standing, 1)], "{version}");
+        // Nor is it another store's any more.
+        std::fs::remove_file(card.root.join(&STORE_FILE[1..])).unwrap();
+        let placed = {
+            let mut placed = Placed::default();
+            placed.add_file(path, false, crate::undo::Seen { size: 9, mtime: Some(now) });
+            placed
+        };
+        card.note(Origin::Added("1".into()), "Relay", version, released, placed);
+        assert_eq!(card.standings(&releases, &[]).0, [(standing, 1)], "{version}");
     }
 }
 
@@ -126,14 +155,14 @@ fn a_file_that_two_rows_name_is_the_app_the_note_tells() {
     let named = |name| Release { files: vec!["%3DSX%/Relay.3dsx".into()], ..app(name, "v3", "2026-05-01") };
     let releases = [named("Relay"), named("Relay Fork")];
     assert_eq!(card.standings(&releases, &[]).0, [(Shown::Absent, 0); 2]);
-    card.note(Origin::Table, "Relay Fork", "v2", "2026-04-01", file("/3ds/Relay.3dsx"));
+    card.note(Origin::Table, "Relay Fork", "v2", "2026-04-01", card.placed("/3ds/Relay.3dsx"));
     assert_eq!(card.standings(&releases, &[]).0, [(Shown::Absent, 0), (Shown::Update, 1)]);
 }
 
 #[test]
 fn an_app_ahead_of_its_table_is_installed_and_no_update() {
     let card = Card::new("ahead", &[("/3ds/Relay.3dsx", EARLY)]);
-    card.note(Origin::Table, "Relay", "v4", "2026-06-01", file("/3ds/Relay.3dsx"));
+    card.note(Origin::Table, "Relay", "v4", "2026-06-01", card.placed("/3ds/Relay.3dsx"));
     let releases = [app("Relay", "v3", "2026-05-01")];
     assert_eq!(card.standings(&releases, &[]).0, [(Shown::Ahead, 1)]);
     let releases = Releases { releases: releases.to_vec(), ..Releases::default() };
@@ -164,7 +193,7 @@ fn what_an_added_store_replaced_is_not_the_tables_app() {
     let releases = [Release { ids: vec![0xF_A001], ..app("Relay", "v3", "2026-05-01") }];
     let titles = [paddle(0xFFFF)];
     assert_eq!(card.standings(&releases, &titles).0, [(Shown::Installed, 2)]);
-    let mut placed = file(path);
+    let mut placed = card.placed(path);
     card.note(Origin::Added("1".into()), "Relay", "v9", "2026-06-01", placed.clone());
     assert_eq!(card.standings(&releases, &titles).0, [(Shown::Installed, 1)]);
     placed.add_title(PADDLE);

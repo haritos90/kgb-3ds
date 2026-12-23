@@ -103,7 +103,7 @@ impl Store {
             Ok(noted) => noted,
             Err(cause) => return self.state.log(Note::list_failed(STORE_FILE, Fault::of_io(&cause))),
         };
-        removal.without_others(&noted).run(self.fs.as_ref(), &self.state, reach, may_lose);
+        removal.without_others(self.fs.as_ref(), &noted).run(self.fs.as_ref(), &self.state, reach, may_lose);
         let pruned = self.notes.removed(self.fs.as_ref(), &self.state, &removal.origin, &removal.app);
         self.state.log_err(pruned, |cause| Note::create_failed(STORE_FILE, cause));
     }

@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use super::note::{File, Moved, Noted, Origin, Placed, folded};
+use super::note::{Moved, Noted, Origin, Placed, folded};
 use super::place;
 use crate::card::{self, metadata};
 use crate::failure::Result;
@@ -43,7 +43,10 @@ pub struct Removal {
 }
 
 /// What no removal of `origin`'s app `app` may take.
-struct Held<'a>(Vec<&'a Placed>);
+struct Held<'a> {
+    fs: &'a dyn Fs,
+    others: Vec<&'a Placed>,
+}
 
 /// Whether the console, or `program`, starts from `path`.
 fn is_start_file(path: &str, program: Option<&String>) -> bool {
@@ -51,21 +54,21 @@ fn is_start_file(path: &str, program: Option<&String>) -> bool {
 }
 
 impl<'a> Held<'a> {
-    fn new(runs: &'a Noted, origin: &Origin, app: &str) -> Held<'a> {
-        Held(runs.all().filter(|run| !run.is_of(origin, app)).map(|run| &run.placed).collect())
+    fn new(fs: &'a dyn Fs, runs: &'a Noted, origin: &Origin, app: &str) -> Held<'a> {
+        Held { fs, others: runs.all().filter(|run| !run.is_of(origin, app)).map(|run| &run.placed).collect() }
     }
 
     fn has_file(&self, path: &str) -> bool {
-        self.0.iter().any(|placed| placed.holds(path))
+        self.others.iter().any(|placed| placed.holds(path))
     }
 
-    /// Whether one names `path`, not only its folder.
-    fn lists_file(&self, path: &str) -> bool {
-        self.0.iter().any(|placed| placed.lists(path))
+    /// Whether one of them placed the file now at `path`.
+    fn placed_file(&self, path: &str) -> bool {
+        self.others.iter().any(|placed| placed.stands(self.fs, path))
     }
 
     fn has_title(&self, title: u64) -> bool {
-        self.0.iter().any(|placed| placed.titles().contains(&title))
+        self.others.iter().any(|placed| placed.titles().contains(&title))
     }
 }
 
@@ -93,8 +96,7 @@ fn emptied(fs: &dyn Fs, folders: Vec<String>, files: &[Leaving]) -> Result<Vec<S
 
 impl Removal {
     /// Adds a file that no other run holds.
-    fn add(&mut self, fs: &dyn Fs, file: File, program: Option<&String>) -> Result<()> {
-        let File { path, is_replaced } = file;
+    fn add(&mut self, fs: &dyn Fs, path: String, is_replaced: bool, program: Option<&String>) -> Result<()> {
         let Some(found) = metadata(fs, &path)?.filter(|found| !found.is_folder) else { return Ok(()) };
         if is_start_file(&path, program) {
             self.left.push(path);
@@ -123,24 +125,23 @@ impl Removal {
         for run in runs.all().filter(|run| run.is_of(origin, app)) {
             removal.moved.extend(run.placed.moves().iter().cloned());
             removal.unlisted += run.placed.unlisted();
-            run.placed.files().for_each(|file| placed.add_file(&file.path, file.is_replaced));
+            run.placed.files().for_each(|file| placed.join_file(file));
             run.placed.folders().for_each(|folder| placed.add_folder(folder));
             run.placed.titles().iter().for_each(|title| placed.add_title(*title));
         }
-        let (held, program) = (Held::new(runs, origin, app), system.own_program());
+        let (held, program) = (Held::new(fs, runs, origin, app), system.own_program());
         removal.add_titles(system, placed.titles(), &held);
         // Anyone can edit the note: its paths are checked.
         for file in placed.files().filter(|file| place::file(&file.path).is_ok_and(|path| path == file.path)) {
-            if !held.lists_file(&file.path) {
-                removal.add(fs, file.clone(), program.as_ref())?;
+            if placed.stands(fs, &file.path) && !held.placed_file(&file.path) {
+                removal.add(fs, file.path.clone(), file.is_replaced, program.as_ref())?;
             }
         }
         // Two runs may tell of one file.
         let is_sound = |path: &str| place::file(path).is_ok_and(|sound| sound == path);
-        let stands = |moved: &Moved| moved.stands(&|path| fs.stat(path).is_ok());
-        removal
-            .moved
-            .retain(|moved| is_sound(&moved.from) && is_sound(&moved.to) && !placed.holds(&moved.to) && stands(moved));
+        removal.moved.retain(|moved| {
+            is_sound(&moved.from) && is_sound(&moved.to) && !placed.stands(fs, &moved.to) && moved.stands(fs)
+        });
         let folders = placed.folders().filter(|folder| place::folder(folder).is_ok_and(|path| path == *folder));
         removal.folders = emptied(fs, folders.map(Into::into).collect(), &removal.files)?;
         Ok(removal)
@@ -156,7 +157,7 @@ impl Removal {
         titles: &[u64],
     ) -> Result<Removal> {
         let mut removal = Removal { app: app.into(), ..Removal::default() };
-        let (held, program) = (Held::new(runs, &Origin::Table, app), system.own_program());
+        let (held, program) = (Held::new(fs, runs, &Origin::Table, app), system.own_program());
         removal.add_titles(system, titles, &held);
         let is_own = |path: &str| runs.all().any(|run| run.is_of(&Origin::Table, app) && run.placed.lists(path));
         for path in files.iter().filter_map(|path| place::file(path).ok()).filter(|path| !held.has_file(path)) {
@@ -165,18 +166,19 @@ impl Removal {
             match moved.filter(|_| !is_own(&path)) {
                 Some(moved) if removal.moved.contains(moved) || metadata(fs, &path)?.is_none() => {}
                 Some(moved) => removal.moved.push(moved.clone()),
-                None => removal.add(fs, File { path, is_replaced: false }, program.as_ref())?,
+                None => removal.add(fs, path, false, program.as_ref())?,
             }
         }
         Ok(removal)
     }
 
     /// What is still its own by `runs`, read since.
-    pub(super) fn without_others(&self, runs: &Noted) -> Removal {
-        let held = Held::new(runs, &self.origin, &self.app);
-        let is_own = |path: &str| runs.all().any(|run| run.is_of(&self.origin, &self.app) && run.placed.lists(path));
-        let may_go =
-            |file: &&Leaving| !held.lists_file(&file.path) && (is_own(&file.path) || !held.has_file(&file.path));
+    pub(super) fn without_others(&self, fs: &dyn Fs, runs: &Noted) -> Removal {
+        let held = Held::new(fs, runs, &self.origin, &self.app);
+        let own = || runs.all().filter(|run| run.is_of(&self.origin, &self.app)).map(|run| &run.placed);
+        let is_own = |path: &str| own().any(|placed| placed.stands(fs, path));
+        let is_foreign = |path: &str| own().any(|placed| placed.lists(path)) || held.has_file(path);
+        let may_go = |file: &&Leaving| !held.placed_file(&file.path) && (is_own(&file.path) || !is_foreign(&file.path));
         Removal { files: self.files.iter().filter(may_go).cloned().collect(), ..self.clone() }
     }
 

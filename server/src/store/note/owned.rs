@@ -1,10 +1,9 @@
 //! Whose file stands at a path.
 
-use std::collections::HashMap;
-
-use super::placed::Placed;
-use super::{Noted, Origin, folded};
+use super::placed::{File, Placed};
+use super::{Installed, Noted, Origin};
 use crate::paths;
+use crate::platform::Fs;
 
 /// An app that another store's note tells of.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -14,89 +13,88 @@ pub struct Holder {
     pub app: String,
 }
 
-/// What earlier runs placed, by whose they were.
-#[derive(Default)]
-pub struct Owned {
-    /// The runs of the app itself.
-    own: Vec<Placed>,
-    /// The runs of every other app.
-    others: Vec<Placed>,
-    /// The other stores' apps.
-    holders: Vec<Holder>,
-    /// Their files, folded, and whose each is.
-    files: HashMap<String, usize>,
-    titles: Vec<(u64, usize)>,
-    /// Their folders with files too many to list.
-    counted: Vec<(String, usize)>,
+impl Holder {
+    fn of(run: &Installed) -> Holder {
+        Holder { origin: run.origin.clone(), app: run.app.clone() }
+    }
 }
 
-impl Owned {
-    /// As the runs `noted` tell it of `origin`'s app `app`.
-    pub fn new(noted: Noted, origin: &Origin, app: &str) -> Owned {
-        let (own, others): (Vec<_>, Vec<_>) = noted.into_all().partition(|run| run.is_of(origin, app));
-        let mut owned = Owned { own: own.into_iter().map(|run| run.placed).collect(), ..Owned::default() };
-        for mut run in others {
-            let mut holds = None;
-            if run.origin != *origin {
-                let holder = owned.holders.len();
-                owned.titles.extend(run.placed.titles.iter().map(|title| (*title, holder)));
-                let folders = run.placed.folders().filter(|_| run.placed.unlisted > 0);
-                owned.counted.extend(folders.map(|folder| (folder.to_string(), holder)));
-                owned.holders.push(Holder { origin: run.origin, app: run.app });
-                holds = Some(holder);
-            }
-            for (key, file) in std::mem::take(&mut run.placed.files) {
-                if owned.own.iter().any(|own| own.holds(&file.path)) {
-                    run.placed.files.insert(key.clone(), file);
-                }
-                owned.files.extend(holds.map(|holder| (key, holder)));
-            }
-            owned.others.push(run.placed);
+/// Whether `is_so` holds for all files in `folder` but junk.
+pub fn every_file(fs: &dyn Fs, folder: &str, is_so: impl Fn(&str) -> bool) -> bool {
+    let mut below = vec![folder.to_string()];
+    while let Some(folder) = below.pop() {
+        let mut files = Vec::new();
+        let listed = fs.list(&folder, &mut |entry| {
+            let into = if entry.is_folder { &mut below } else { &mut files };
+            into.push(paths::join(&folder, &entry.name));
+            true
+        });
+        // What cannot be read may be anyone's.
+        if listed.is_err() || !files.iter().all(|path| paths::is_junk(path) || is_so(path)) {
+            return false;
         }
-        owned
+    }
+    true
+}
+
+/// What earlier runs placed, as one app sees it.
+pub struct Owned<'a> {
+    noted: &'a Noted,
+    origin: &'a Origin,
+    app: &'a str,
+}
+
+impl<'a> Owned<'a> {
+    /// As the runs `noted` tell it of `origin`'s app `app`.
+    pub fn new(noted: &'a Noted, origin: &'a Origin, app: &'a str) -> Owned<'a> {
+        Owned { noted, origin, app }
     }
 
-    /// Whether the app put `path` there, `placed` being this run.
-    pub fn holds(&self, path: &str, placed: &Placed) -> bool {
-        if placed.lists(path) {
-            return true;
-        }
+    /// The runs of the app itself.
+    fn own(&self) -> impl Iterator<Item = &'a Installed> {
+        self.noted.all().filter(|run| run.is_of(self.origin, self.app))
+    }
+
+    /// The runs of the other stores' apps.
+    fn others(&self) -> impl Iterator<Item = &'a Installed> {
+        self.noted.all().filter(|run| run.origin != *self.origin)
+    }
+
+    /// Whether the app or this run's `placed` owns the file.
+    pub fn holds(&self, fs: &dyn Fs, path: &str, placed: &Placed) -> bool {
         // This run may have moved it there.
         let before = placed.came_from(path);
-        let is_moved = || self.own.iter().chain(&self.others).any(|run| run.has_moved(&before));
-        let is_own = self.own.iter().any(|run| run.lists(&before))
-            || (self.own.iter().any(|run| run.holds(&before)) && !is_moved());
-        is_own && !self.others.iter().any(|run| run.holds(&before))
+        let earlier = self.own().filter_map(|run| run.placed.file(&before));
+        let mut lines = placed.file(path).into_iter().chain(earlier).peekable();
+        lines.peek().is_some() && fs.stat(path).is_ok_and(|found| lines.any(|file| file.is(&found)))
     }
 
     /// Whether an earlier run of the app installed `title`.
     pub fn has_title(&self, title: u64) -> bool {
-        self.own.iter().any(|run| run.titles.contains(&title))
+        self.own().any(|run| run.placed.titles.contains(&title))
     }
 
     /// Whether another store's app is noted at all.
     pub fn has_holders(&self) -> bool {
-        !self.holders.is_empty()
+        self.others().next().is_some()
     }
 
     /// The other store's app whose file stands at `path`.
-    pub fn holder(&self, path: &str, placed: &Placed) -> Option<&Holder> {
-        if self.holders.is_empty() || placed.lists(path) {
+    pub fn holder(&self, fs: &dyn Fs, path: &str, placed: &Placed) -> Option<Holder> {
+        if placed.lists(path) {
             return None;
         }
         let before = placed.came_from(path);
-        let is_listed = || self.own.iter().any(|run| run.lists(&before));
-        let counted = || self.counted.iter().find(|(folder, _)| paths::is_inside(folder, &before));
-        let at = match self.files.get(&folded(&before)) {
-            Some(at) => at,
-            None => counted().filter(|_| !is_listed()).map(|(_, at)| at)?,
-        };
-        self.holders.get(*at)
+        let is_theirs = |file: &File| fs.stat(path).is_ok_and(|found| file.is(&found));
+        let mut listed = self.others().filter(|run| run.placed.file(&before).is_some_and(is_theirs));
+        // A folder with files only counted may hold others too.
+        let is_listed = || self.own().any(|run| run.placed.lists(&before));
+        let counted = || self.others().find(|run| run.placed.counts(&before)).filter(|_| !is_listed());
+        listed.next().or_else(counted).map(Holder::of)
     }
 
     /// The other store's app that installed `title`.
-    pub fn title_holder(&self, title: u64) -> Option<&Holder> {
-        let (_, at) = self.titles.iter().find(|(held, _)| *held == title)?;
-        self.holders.get(*at)
+    pub fn title_holder(&self, title: u64) -> Option<Holder> {
+        self.others().find(|run| run.placed.titles.contains(&title)).map(Holder::of)
     }
 }

@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use super::note::{self, Noted, Offered, Origin};
-use super::words;
+use super::{place, words};
 use crate::homebrew::Release;
 use crate::homebrew::standing::Standing;
 use crate::paths;
@@ -58,17 +58,19 @@ impl NotedApps {
             version: run.version.clone(),
             offered: run.offered(&release.version, &release.released),
             titles: run.placed.titles().to_vec(),
-            path: run.placed.files().map(|file| &file.path).find(|path| fs.stat(path).is_ok()).cloned(),
+            path: run.placed.files().find(|file| run.placed.stands(fs, &file.path)).map(|file| file.path.clone()),
         };
         let apps = releases.iter().enumerate().filter_map(|(at, release)| {
             let runs = runs.get(words::named(&release.name).as_str())?;
             Some(NotedApp { release: at, runs: runs.iter().map(|run| of(run, release)).collect() })
         });
         let apps = apps.collect();
-        let is_other = |run: &note::Installed| run.origin != Origin::Table;
         let Noted { mut installed, mut unfinished } = noted;
-        installed.retain(is_other);
-        unfinished.retain(is_other);
+        for runs in [&mut installed, &mut unfinished] {
+            runs.retain(|run| run.origin != Origin::Table);
+            // A program changed since is not that store's.
+            runs.iter_mut().for_each(|run| run.placed.drop_changed(fs, place::PROGRAMS));
+        }
         NotedApps { apps, others: Noted { installed, unfinished } }
     }
 

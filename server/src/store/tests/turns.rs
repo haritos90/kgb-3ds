@@ -198,6 +198,6 @@ fn a_look_tells_the_step_and_its_bytes() {
     let look = follow.look();
     assert_eq!((look.step, look.steps, look.total), (2, 3, 150_000), "each step counts its own bytes");
     assert!(look.done < 150_000 && rig.state.transfers()[0].total() == 155_000);
-    go.store(true, std::sync::atomic::Ordering::Release);
+    go.store(true, Ordering::Release);
     rig.end(&follow).unwrap();
 }

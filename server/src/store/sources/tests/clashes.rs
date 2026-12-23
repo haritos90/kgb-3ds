@@ -98,7 +98,7 @@ fn a_script_that_touches_what_another_store_placed_is_marked() {
     let (shop, other) = (shop("clash-noted"), StoreId::of("https://store.example.org/b").origin());
     let mut placed = Placed::default();
     placed.add_title(0x0004_0000_0FA0_0100);
-    placed.add_file("/skins/leaf.png", false);
+    placed.add_file("/skins/leaf.png", false, crate::store::tests::look(shop.rig.fs.as_ref(), "/skins/leaf.png"));
     let by = |by: Clash, origin: &Origin| Some(Clashing { by, origin: origin.clone(), app: "Lamp".into() });
     let own = StoreId::of(LINK).origin();
     let file = opened(&shop, &scripted(&[&download("/Skins/leaf.png")]));

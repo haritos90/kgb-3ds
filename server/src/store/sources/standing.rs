@@ -97,7 +97,7 @@ pub fn claimed(signed: &[Release], apps: &[Release]) -> Vec<Option<Claimed>> {
 /// Whether something a run placed is still there.
 fn is_there(console: &Console<'_>, titles: &HashSet<u64>, run: &Installed) -> bool {
     run.placed.titles().iter().any(|title| titles.contains(title))
-        || run.placed.files().any(|file| console.fs.stat(&file.path).is_ok())
+        || run.placed.files().any(|file| run.placed.stands(console.fs, &file.path))
 }
 
 /// The store's installed apps, by note, then by scan.
@@ -120,7 +120,7 @@ pub fn owned(store: StoreId, catalogue: &Catalogue, console: &Console<'_>, job: 
     let is_free = |proof: &Proof| {
         !others.iter().any(|run| match proof {
             Proof::Title(id) => run.placed.titles().contains(id),
-            Proof::Scanned(path) | Proof::Path(path) => run.placed.holds(path),
+            Proof::Scanned(path) | Proof::Path(path) => run.placed.stands(console.fs, path) || run.placed.counts(path),
             Proof::Running => false,
         })
     };

@@ -10,7 +10,7 @@ use server::config::{Answer, Question, Settings};
 use server::host::HostFs;
 use server::period::PAGE_PIN_WINDOW;
 use server::platform::{Fs, Media};
-use server::storage::SETTINGS_FILE;
+use server::storage::{SETTINGS_FILE, STORE_FILE};
 use server::time::Formats;
 use server::titles::kept::Build;
 use server::titles::listing::{Details, TitleSource};
@@ -36,6 +36,16 @@ pub fn card(name: &str) -> Arc<dyn Fs> {
     std::fs::remove_dir_all(&root).ok();
     std::fs::create_dir_all(&root).unwrap();
     Arc::new(HostFs::new(&root).unwrap())
+}
+
+/// Writes the Store's note `text`, each file as it stands.
+pub fn write_note(sd: &dyn Fs, text: &str) {
+    let line = |line: &str| match line.strip_prefix("+\t").map(|path| sd.stat(path).unwrap()) {
+        Some(found) => format!("{line}\t{}/{}\n", found.size, found.mtime.unwrap()),
+        None => format!("{line}\n"),
+    };
+    sd.mkdirs(server::paths::parent(STORE_FILE)).unwrap();
+    sd.write_all(STORE_FILE, text.lines().map(line).collect::<String>().as_bytes()).unwrap();
 }
 
 /// Settings with every first-start question answered.
