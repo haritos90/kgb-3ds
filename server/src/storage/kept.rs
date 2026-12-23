@@ -115,9 +115,14 @@ fn is_short_name(path: &str) -> bool {
     paths::is_same(paths::parent(path), dirs::APP) && paths::is_short_name(paths::name(path))
 }
 
-/// Whether `path` is `file` or a save's leftover of it.
+/// Whether `path` is what a failed save or reading leaves.
+fn is_left(path: &str, file: &str) -> bool {
+    card::is_left_by(path, file) || paths::is_same(path, &format!("{file}.bad"))
+}
+
+/// Whether `path` is `file` or left of it.
 fn is_own(path: &str, file: &str) -> bool {
-    paths::is_same(path, file) || card::is_left_by(path, file)
+    paths::is_same(path, file) || is_left(path, file)
 }
 
 /// Whether `test` holds for `path`, even inside a former folder.
@@ -140,7 +145,7 @@ pub fn is_kept(path: &str) -> bool {
 /// Whether removing or replacing `path` changes a kept file.
 pub fn holds_kept(path: &str) -> bool {
     here_or_former(path, |path| {
-        let is_held = KEPT_FILES.iter().any(|file| leads_to(path, file) || card::is_left_by(path, file));
+        let is_held = KEPT_FILES.iter().any(|file| leads_to(path, file) || is_left(path, file));
         is_held || is_short_name(path) || in_stores(path)
     })
 }
@@ -222,7 +227,7 @@ pub fn secret_at(path: &str) -> Option<Failure> {
 
 /// Why `path` is copied nowhere: it is or holds one.
 pub fn secret_within(path: &str) -> Option<Failure> {
-    secret_by(path, |path, file| leads_to(path, file) || card::is_left_by(path, file))
+    secret_by(path, |path, file| leads_to(path, file) || is_left(path, file))
 }
 
 #[cfg(test)]
@@ -246,6 +251,7 @@ mod tests {
             "/3ds/kgb/.last-links.kgb-old",
             STORES_FILE,
             "/3ds/kgb/stores-v1.part",
+            "/3ds/kgb/Stores-v1.BAD",
         ];
         for path in links {
             assert_eq!(secret_at(path), Some(Failure::LinksUnreadable), "{path}");
@@ -344,6 +350,16 @@ mod tests {
         for path in unkept {
             assert!(!is_kept(path) && !holds_kept(path) && !is_settings(path), "{path}");
         }
+    }
+
+    #[test]
+    fn a_kept_file_that_did_not_read_is_kept_too() {
+        for file in KEPT_FILES {
+            let bad = format!("{file}.bad");
+            assert!(is_kept(&bad) && holds_kept(&bad), "{bad}");
+        }
+        assert!(is_settings("/3ds/kgb/settings.ini.bad") && holds_settings("/3ds/kgb/settings.ini.bad"));
+        assert!(!is_kept("/3ds/kgb/notes.bad") && !holds_kept("/3ds/stores-v1.bad"));
     }
 
     #[test]
