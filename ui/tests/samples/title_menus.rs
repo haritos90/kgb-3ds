@@ -66,6 +66,17 @@ fn actions(title: &str, can: bool, tickets: &str) -> BottomScreen {
     menu_screen(title, rows)
 }
 
+/// A homebrew's menu, which leads to its app in the Store.
+fn homebrew_actions(newer: Option<&str>) -> BottomScreen {
+    let store = match newer {
+        Some(version) => row(Label::StoreUpdate, version, Tone::Good, true, true),
+        None => row(Label::TitleShowInStore, "", Tone::Plain, true, true),
+    };
+    let on = |name| row(name, "", Tone::Plain, true, true);
+    let rest = [Label::TitleProperties, Label::TitleExport, Label::TitleUninstall].map(on);
+    menu_at("Gearbox Saves", [on(Label::TitleLaunch), store].into_iter().chain(rest).collect(), 1)
+}
+
 /// A title that is no app: Launch and Export dimmed.
 fn no_app_actions() -> BottomScreen {
     let rows = vec![
@@ -109,5 +120,7 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         ("titles-actions-file", file_actions()),
         ("titles-actions-file-own", own_file_actions()),
         ("titles-actions-card", card_actions()),
+        ("titles-actions-homebrew", homebrew_actions(None)),
+        ("titles-actions-homebrew-update", homebrew_actions(Some("2.4.1"))),
     ]
 }
