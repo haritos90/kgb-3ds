@@ -89,6 +89,16 @@ fn keeps(ask: &Ask, keys: &Keys) -> bool {
     }
 }
 
+/// Whether B on `ask` decides something for the console.
+fn cancel_decides(ask: &Ask) -> bool {
+    match ask {
+        Ask::Store(sheet) => sheet.asks_console(),
+        Ask::Release(release) => release.is_declinable(),
+        Ask::SaveChanges(unsaved) => unsaved.is_raised(),
+        _ => false,
+    }
+}
+
 /// Whether flipping tick `row` makes `ask` lose something.
 fn arms(ask: &Ask, row: usize) -> bool {
     match (ask, row) {
@@ -155,9 +165,7 @@ impl Nav {
         if self.ask.is_none() && self.hides_editor() && self.files.is_vim_waiting() && !keys.only(&[]) {
             return true;
         }
-        // There B answers No, and the run goes on.
-        let is_answer = matches!(&self.ask, Some(Ask::Store(sheet)) if sheet.asks_console());
-        if is_answer && keys.is_pressed(Key::B) {
+        if keys.is_pressed(Key::B) && self.ask.as_ref().is_some_and(cancel_decides) {
             return true;
         }
         if keys.only(&MOVES) {

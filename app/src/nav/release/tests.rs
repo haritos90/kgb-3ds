@@ -293,7 +293,13 @@ fn a_watching_page_cannot_install_or_delete_from_the_release_question() {
     bench.keys(&page_press(Key::Y));
     assert!(question(&mut bench).is_some(), "page cannot confirm");
     assert!(!bench.app.state.is_installing() && bench.app.state.finished_installs().is_empty());
+    bench.keys(&page_press(Key::B));
+    assert!(question(&mut bench).is_some() && !bench.app.homebrew.is_declined(NEWER), "page cannot decline");
     answer(&mut bench, Key::B);
+    assert!(bench.app.homebrew.is_declined(NEWER), "the console may");
+    from_row(&mut bench);
+    bench.keys(&page_press(Key::B));
+    assert!(question(&mut bench).is_none(), "here B only closes it");
     from_row(&mut bench);
     bench.keys(&page_press(Key::X));
     assert!(question(&mut bench).is_some(), "page cannot delete");

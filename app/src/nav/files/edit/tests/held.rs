@@ -10,13 +10,15 @@ use ui::Label;
 use ui::model::{Key, Tab, Top, Touch};
 
 use super::*;
+use crate::buttons::Buttons;
 use crate::language;
-use crate::nav::Ask;
 use crate::nav::files::edit::DISCARD;
 use crate::nav::release::Release;
 use crate::nav::tests::{answer, on};
 use crate::nav::when_done::Words;
+use crate::nav::{Ask, Keys};
 use crate::platform::UpdateStage;
+use crate::remote::Source;
 use crate::tests::{Fake, NEWER, OWN, launched, package, site, stand_in};
 
 /// Frames pass; whether one of them ends the app.
@@ -82,6 +84,24 @@ fn a_plan_a_page_makes_waits_for_the_text_too() {
     assert!(!leaves(&mut bench));
     bench.app.state.plan_when_done(Some(Leave::Exit));
     assert!(!leaves(&mut bench) && asks_to_save(&bench));
+}
+
+#[test]
+fn a_page_keeps_no_text_from_what_the_console_planned() {
+    let from_page = |bench: &mut Bench| {
+        let bit = Buttons::from(Key::B);
+        bench.keys(&Keys::new(bit, bit, bit, (Buttons::empty(), 0), None).by(Source::Page));
+    };
+    let mut bench = due("held-page-b", Leave::Exit);
+    assert!(!leaves(&mut bench) && asks_to_save(&bench));
+    from_page(&mut bench);
+    assert!(asks_to_save(&bench), "it came up for the console");
+    bench.press(Key::B);
+    assert!(!asks_to_save(&bench), "the console may");
+    bench.press(Key::B);
+    assert!(asks_to_save(&bench));
+    from_page(&mut bench);
+    assert!(!asks_to_save(&bench), "one asked for is closed only");
 }
 
 #[test]
