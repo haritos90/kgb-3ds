@@ -132,6 +132,7 @@ CLOSURE_RULES = (
     ("<app::nav::store::orders::install::", "", "Lane", "Worker::Lane"),
     ("<app::nav::store::orders::remove::", "", "Delete", "Worker::Delete"),
     ("<app::nav::files::work::install::", "", "Lane", "Worker::Lane"),
+    ("<<app::nav::files::work::Chosen>::before::", "", "Lane", "Worker::Lane"),
     ("<app::nav::files::work::place::", "", "Place", "Worker::Place"),
     ("<app::nav::files::work::paste::", "", "Paste", "Worker::Copy"),
     ("<app::nav::files::work::delete::", "", "Delete", "Worker::Delete"),
