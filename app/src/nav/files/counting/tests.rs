@@ -431,3 +431,61 @@ fn packages_the_queue_has_no_room_for_stay_marked_and_are_told_once() {
     bench.app.state.cancel_installs(true);
     drop(held);
 }
+
+#[test]
+fn one_press_starts_one_lane_for_all_its_packages() {
+    use server::state::{Job, Kind, Reach, Subject};
+    let files = named(&(0..40).map(|n| GAME + n * 0x100).collect::<Vec<_>>());
+    let lanes = |bench: &Bench| bench.fake.lane_spawns.load(std::sync::atomic::Ordering::Relaxed);
+    let names = |bench: &Bench| {
+        let listed = bench.app.state.transfers();
+        listed.iter().map(|row| row.job().subject.text(ui::Language::DEFAULT.locale())).collect::<Vec<_>>()
+    };
+    let wanted: Vec<String> = files.iter().map(|(name, _)| name.clone()).collect();
+    for (test, is_waiting) in [("one-lane", false), ("one-lane-waiting", true)] {
+        let mut bench = holding(test, &files);
+        let installer = bench.app.installer().unwrap();
+        let held = installer.hold().unwrap();
+        asked(&mut bench, &files);
+        let long = is_waiting.then(|| {
+            let job = Job::new(Kind::Delete, Subject::Path("/big".into()));
+            let long = bench.app.state.begin(job, 0, Reach::Anywhere);
+            long.transfer.set_long(true);
+            long
+        });
+        let before = lanes(&bench);
+        confirm(&mut bench);
+        assert_eq!(lanes(&bench) - before, 1, "{test}");
+        assert!(bench.nav.files.manager.marked.is_empty(), "{test}");
+        if long.is_some() {
+            drop(long);
+            // No thread is free: they wait on.
+            bench.fake.is_full.store(true, std::sync::atomic::Ordering::Relaxed);
+            bench.nav.files.pump(&bench.app);
+            assert_eq!(names(&bench), wanted);
+            assert!(bench.app.refusals.take_toast().is_none());
+            bench.fake.is_full.store(false, std::sync::atomic::Ordering::Relaxed);
+            let before = lanes(&bench);
+            bench.nav.files.pump(&bench.app);
+            assert_eq!(lanes(&bench) - before, 1, "{test}: once they start");
+        }
+        assert_eq!(names(&bench), wanted, "{test}");
+        assert!(bench.app.state.transfers().iter().all(|row| row.job().kind == Kind::Queued), "{test}");
+        bench.app.state.cancel_installs(true);
+        drop(held);
+    }
+}
+
+#[test]
+fn packages_that_find_no_thread_stay_marked_and_are_told_once() {
+    let files = named(&[GAME, GAME + 0x100, GAME + 0x200]);
+    let mut bench = holding("no-lane", &files);
+    asked(&mut bench, &files);
+    let logged = |bench: &Bench| bench.app.state.with_log_since(0, |since| since.lines.count());
+    let before = logged(&bench);
+    bench.fake.is_full.store(true, std::sync::atomic::Ordering::Relaxed);
+    confirm(&mut bench);
+    assert_eq!(bench.nav.files.manager.marked.len(), 3);
+    assert!(bench.app.refusals.take_toast().is_some() && bench.app.state.transfers().is_empty());
+    assert_eq!(logged(&bench) - before, 1);
+}

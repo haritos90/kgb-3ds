@@ -48,7 +48,16 @@ fn begin(app: &App, worker: Worker, job: &state::Job, run: Box<dyn FnOnce() + Se
     started
 }
 
+/// A package to install.
+#[derive(Clone)]
+pub struct Package {
+    pub path: String,
+    pub deletes_source: bool,
+    pub chosen: Chosen,
+}
+
 /// Who chose a package to install.
+#[derive(Clone)]
 pub enum Chosen {
     /// A page, which never vouches for this app's own.
     ByPage,
@@ -59,19 +68,25 @@ pub enum Chosen {
 }
 
 impl Chosen {
-    /// Reads `path` off the screen thread, before its install waits.
-    pub fn before(app: &App, path: &str) -> Chosen {
-        let read = Arc::new(OnceLock::new());
-        let (open, seen, source) = (app.installer_opener(), read.clone(), path.to_string());
-        let job = state::Job::new(state::Kind::Queued, Subject::Name(paths::name(path).into()));
+    /// Reads `paths` off the screen thread, before their installs wait.
+    pub fn before(app: &App, paths: &[String]) -> Option<Vec<Chosen>> {
+        let read: Vec<Arc<OnceLock<Identity>>> = paths.iter().map(|_| Arc::default()).collect();
+        let (open, seen, sources) = (app.installer_opener(), read.clone(), paths.to_vec());
         let run = Box::new(move || {
-            if let Some(package) = open().ok().and_then(|installer| installer.inspect(&source).ok()) {
-                seen.set(package).ok();
+            let Ok(installer) = open() else { return };
+            for (seen, source) in seen.iter().zip(&sources) {
+                if let Ok(package) = installer.inspect(source) {
+                    seen.set(package).ok();
+                }
             }
         });
-        background(app, Worker::Lane, &job, run);
-        Chosen::Before(read)
+        begin(app, Worker::Lane, &queuing(paths), run).then(|| read.into_iter().map(Chosen::Before).collect())
     }
+}
+
+/// The job that puts `paths` into the install queue.
+fn queuing(paths: &[String]) -> state::Job {
+    state::Job::new(state::Kind::Queued, Subject::Name(kinds::name_or_count(paths)))
 }
 
 /// Takes off `paths` what the queue has no room for.
@@ -86,29 +101,34 @@ pub fn refuse_beyond_queue(app: &App, paths: &mut Vec<String>) {
     }
 }
 
-pub fn install(app: &App, path: &str, deletes_source: bool, chosen: Chosen) {
-    let (path, name) = (path.to_string(), paths::name(path).to_string());
+/// Queues `packages` in order; false when no thread is free.
+pub fn install(app: &App, packages: Vec<Package>, has_waited: bool) -> bool {
     let (open, state, refusals) = (app.installer_opener(), app.state.clone(), app.refusals.clone());
-    let job = state::Job::new(state::Kind::Queued, Subject::Name(name.clone()));
+    let paths: Vec<String> = packages.iter().map(|package| package.path.clone()).collect();
     let run = Box::new(move || {
-        let queued = open().map_err(Fault::from).and_then(|installer| {
-            if installer.has_card(&path) {
-                state.log(Note::install_already_queued(&name));
-                refusals.toast(Toast::QueuedAlready, &[&name]);
-                return Ok(());
+        let installer = open();
+        for Package { path, deletes_source, chosen } in &packages {
+            let name = paths::name(path);
+            let queued = installer.as_ref().map_err(Fault::of_io).and_then(|installer| {
+                if installer.has_card(path) {
+                    state.log(Note::install_already_queued(name));
+                    refusals.toast(Toast::QueuedAlready, &[name]);
+                    return Ok(());
+                }
+                let chosen = match chosen {
+                    Chosen::Now => return installer.install_file(path, name, *deletes_source),
+                    Chosen::Before(read) => read.get().copied(),
+                    Chosen::ByPage => None,
+                };
+                installer.install_chosen(path, name, *deletes_source, chosen)
+            });
+            if let Err(fault) = queued {
+                refuse_install(&state, &refusals, name, fault, Blocked::Install);
             }
-            let chosen = match chosen {
-                Chosen::Now => return installer.install_file(&path, &name, deletes_source),
-                Chosen::Before(read) => read.get().copied(),
-                Chosen::ByPage => None,
-            };
-            installer.install_chosen(&path, &name, deletes_source, chosen)
-        });
-        if let Err(fault) = queued {
-            refuse_install(&state, &refusals, &name, fault, Blocked::Install);
         }
     });
-    begin(app, Worker::Lane, &job, run);
+    // What waited is asked for again, so nothing is said.
+    if has_waited { app.plat.spawn(Worker::Lane, run).is_ok() } else { begin(app, Worker::Lane, &queuing(&paths), run) }
 }
 
 /// Refuses reading out of or writing into the undo space.

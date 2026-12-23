@@ -19,7 +19,6 @@ use server::toast::Toast;
 use server::undo;
 
 use super::queue::Work;
-use super::work::Chosen;
 use super::{Ask, State, kinds, work};
 use crate::app::App;
 use crate::nav::Refusals;
@@ -256,10 +255,8 @@ impl State {
             Change::Install { mut paths, deletes_source: remove } => {
                 // What stays out stays marked.
                 work::refuse_beyond_queue(app, &mut paths);
-                self.unmark(&paths);
-                for path in paths {
-                    let chosen = if is_from_page { Chosen::ByPage } else { Chosen::Now };
-                    self.submit(app, Work::Install { path, deletes_source: remove, chosen });
+                if !paths.is_empty() && self.submit_installs(app, &paths, remove, is_from_page) {
+                    self.unmark(&paths);
                 }
             }
         }

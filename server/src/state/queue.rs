@@ -37,10 +37,10 @@ impl<T> Queue<T> {
         transfer
     }
 
-    /// The next work free to start; cancelled rows end.
-    pub fn next(&mut self, state: &State) -> Option<T> {
+    /// Ends cancelled rows; whether the rest may start.
+    fn is_free(&mut self, state: &State) -> bool {
         if self.waiting.is_empty() {
-            return None;
+            return false;
         }
         let (cancelled, kept) = self.waiting.drain(..).partition(|waiting| waiting.row.transfer.is_cancelled());
         self.waiting = kept;
@@ -48,7 +48,12 @@ impl<T> Queue<T> {
             state.log(Note::queued_cancelled(waiting.row.transfer.job()));
             waiting.row.end(JobEnd::Cancelled);
         }
-        if state.long_job().is_some() {
+        state.long_job().is_none()
+    }
+
+    /// The next work free to start; cancelled rows end.
+    pub fn next(&mut self, state: &State) -> Option<T> {
+        if !self.is_free(state) {
             return None;
         }
         // The work's own row follows its waiting one.
@@ -56,6 +61,19 @@ impl<T> Queue<T> {
             waiting.row.hand_over();
             waiting.work
         })
+    }
+
+    /// What `pick` takes of the first; listed until `begun`.
+    pub fn next_run<U>(&mut self, state: &State, pick: impl Fn(&T) -> Option<U>) -> Vec<U> {
+        if !self.is_free(state) {
+            return Vec::new();
+        }
+        self.waiting.iter().map_while(|waiting| pick(&waiting.work)).collect()
+    }
+
+    /// The first `count` in line have started.
+    pub fn begun(&mut self, count: usize) {
+        self.waiting.drain(..count).for_each(|waiting| waiting.row.hand_over());
     }
 }
 
