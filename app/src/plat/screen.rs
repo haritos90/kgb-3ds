@@ -9,7 +9,7 @@ use ctru::services::gfx::{Gfx, Screen, Swap};
 use ctru_sys::GSPGPU_FlushDataCache;
 use ui::slide::Run;
 
-use super::power::note_leaving;
+use super::power::note_typing;
 use crate::screen::{Glass, Side};
 
 /// Pixels primed: more than both frame buffers.
@@ -55,8 +55,7 @@ pub fn ask_text(apt: &Apt, graphics: &Gfx, hint: &str, initial: &str) -> Option<
     keyboard.set_hint_text(Some(hint));
     keyboard.set_initial_text(Some(initial.to_string().into()));
     let typed = keyboard.launch(apt, graphics);
-    // Typing is no absence.
-    note_leaving();
+    note_typing();
     match typed {
         Ok((text, Button::Right)) => Some(text),
         _ => None,

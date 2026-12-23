@@ -26,8 +26,8 @@ use crate::lights::Presence;
 use crate::music::Music;
 use crate::nav::{Lane, NotedJumps, Refusals};
 use crate::note::Note;
-use crate::period::{HOME_PEEK, SERVER_RESTART_PAUSE, SERVER_START_AGAIN};
-use crate::platform::Platform;
+use crate::period::{SERVER_RESTART_PAUSE, SERVER_START_AGAIN};
+use crate::platform::{Behind, Platform};
 use crate::remote::Source;
 use crate::whole::FsExt;
 
@@ -334,9 +334,9 @@ impl App {
         self.next_start = Some(from + SERVER_RESTART_PAUSE);
     }
 
-    /// Back from HOME: a sleep there may deafen the sockets.
-    pub fn returned(&mut self, away: Duration) {
-        if away > HOME_PEEK {
+    /// Back on screen: a sleep may have deafened the sockets.
+    pub fn returned(&mut self, away: Duration, behind: Behind) {
+        if behind.may_have_slept(away) {
             self.renewal = Some(Note::Restarting);
         }
     }

@@ -9,7 +9,8 @@ use server::storage::SETTINGS_FILE;
 use ui::lang::Language;
 
 use crate::note::Note;
-use crate::period::HOME_PEEK;
+use crate::period::{HOME_PEEK, TYPING};
+use crate::platform::Behind;
 use crate::tests::{Bench, ReadOnly, answered, card};
 use crate::whole::FsExt;
 
@@ -33,13 +34,25 @@ fn serve(bench: &mut Bench) {
 fn a_long_stay_behind_the_home_menu_starts_the_server_anew() {
     let mut bench = Bench::new("home-stay", Some(&answered()));
     serve(&mut bench);
-    bench.app.returned(HOME_PEEK);
+    bench.app.returned(HOME_PEEK, Behind::Home);
     bench.app.tick(true);
     assert!(bench.app.server.is_some() && bench.app.note == Note::Serving, "a look at HOME changes nothing");
-    bench.app.returned(HOME_PEEK * 2);
+    bench.app.returned(HOME_PEEK * 2, Behind::Home);
     bench.app.tick(true);
     assert!(bench.app.server.is_none() && bench.app.next_start.is_some(), "the old sockets may be deaf");
     assert_eq!(bench.app.note, Note::Restarting);
+}
+
+#[test]
+fn a_stay_behind_the_keyboard_long_enough_for_a_sleep_starts_the_server_anew() {
+    let mut bench = Bench::new("typing-stay", Some(&answered()));
+    serve(&mut bench);
+    bench.app.returned(HOME_PEEK * 2, Behind::Keyboard);
+    bench.app.tick(true);
+    assert!(bench.app.server.is_some(), "typing takes longer than a look at HOME");
+    bench.app.returned(TYPING * 2, Behind::Keyboard);
+    bench.app.tick(true);
+    assert!(bench.app.server.is_none() && bench.app.next_start.is_some(), "it slept behind the keyboard");
 }
 
 #[test]
@@ -49,8 +62,8 @@ fn a_restart_after_the_home_menu_waits_for_transfers_and_comes_once() {
     let mut bench = Bench::new("home-stay-busy", Some(&answered()));
     serve(&mut bench);
     let upload = bench.app.state.begin(Job::new(Kind::Upload, Subject::Name("a.cia".into())), 1, Reach::Anywhere);
-    bench.app.returned(HOME_PEEK * 2);
-    bench.app.returned(HOME_PEEK);
+    bench.app.returned(HOME_PEEK * 2, Behind::Home);
+    bench.app.returned(HOME_PEEK, Behind::Home);
     bench.app.tick(true);
     assert!(bench.app.server.is_some(), "the upload goes on");
     drop(upload);

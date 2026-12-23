@@ -145,6 +145,8 @@ pub const LIGHT_AGAIN: Duration = Duration::from_millis(1500);
 pub const LIGHT_BY_PRESS_EVERY: Duration = Duration::from_secs(10);
 /// Behind HOME for longer, the console may have slept.
 pub const HOME_PEEK: Duration = Duration::from_secs(3);
+/// The same for the system keyboard, where typing takes time.
+pub const TYPING: Duration = Duration::from_secs(30);
 /// A press proves the lid open for this long.
 pub const LID_PROVED_OPEN: Duration = Duration::from_secs(30);
 /// The socket service may still let the last app go.
