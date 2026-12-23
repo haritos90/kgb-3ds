@@ -243,6 +243,8 @@ fn a_power_cut_right_after_a_move_leaves_the_file_to_the_person() {
         }
         // An app that puts its own there may remove it.
         restore();
+        // Told from the first one by its size.
+        rig.serve("/a.3dsx", b"another program");
         rig.end(&rig.start(order("Third", "third", &[DOWNLOAD]))).unwrap();
         let noted = rig.store.noted().unwrap();
         let told = Removal::noted(rig.fs.as_ref(), rig.system.as_ref(), &noted, &Origin::Table, "Third").unwrap();
@@ -360,22 +362,29 @@ fn a_power_cut_in_an_update_leaves_each_file_its_app() {
     };
     let prepare = |rig: &Rig| {
         place(rig, &store, "Other", &[("s/theirs", b"theirs"), ("s/both", b"theirs")]);
+        place(rig, &Origin::Table, "Fellow", &[("s/shared", b"fellow")]);
         place(rig, &Origin::Table, "Sample", &[("s/one", b"first"), ("s/two", b"first")]);
-        rig.serve("/a.zip", &zip(&[("s/one", b"new"), ("s/two", b"new"), ("s/both", b"new"), ("s/more", b"new")]));
+        let paths = ["s/one", "s/two", "s/both", "s/shared", "s/more"];
+        rig.serve("/a.zip", &zip(&paths.map(|path| (path, &b"new"[..]))));
     };
     let cuts = Cuts::new("power-update", prepare, &[ARCHIVE, UNPACK, DELETE_ARCHIVE, FAILS]);
     for (cut, fs, noted) in cuts.each() {
-        assert_eq!(noted.installed.len(), 2, "{cut}");
+        assert_eq!(noted.installed.len(), 3, "{cut}");
         let mut now = BTreeMap::new();
         standing(fs.root(), "", &mut now);
         let of = |origin: &Origin, app: &str| {
             let told = cuts.told(&fs, &noted, origin, app);
-            told.files.into_iter().map(|file| file.path).collect::<Vec<_>>()
+            let shared = told.shared.into_iter().map(|(_, path)| path);
+            told.files.into_iter().map(|file| file.path).chain(shared).collect::<Vec<_>>()
         };
         let (own, other) = (of(&Origin::Table, "Sample"), of(&store, "Other"));
+        // Whoever placed it last, while it is there.
+        let shared: Vec<&str> = now.keys().map(String::as_str).filter(|path| *path == "/s/shared").collect();
+        assert_eq!(of(&Origin::Table, "Fellow"), shared, "{cut}");
         for (path, text) in now.iter().filter(|(path, _)| path.starts_with("/s/")) {
             let is_theirs = text.as_deref() == Some("theirs");
-            assert_eq!((own.contains(path), other.contains(path)), (!is_theirs, is_theirs), "{cut}: {path}: {text:?}");
+            let is_own = !is_theirs && text.as_deref() != Some("fellow");
+            assert_eq!((own.contains(path), other.contains(path)), (is_own, is_theirs), "{cut}: {path}: {text:?}");
         }
     }
 }

@@ -355,24 +355,37 @@ impl Placed {
         self.files.retain(|_, file| !is_covered(&file.path));
     }
 
-    /// Follows the files that `other` put over its own.
+    /// Follows the files that `other` puts over its own.
     pub(super) fn share(&mut self, other: &Placed, fs: &dyn Fs) {
-        for (key, own) in &mut self.files {
-            let Some(new) = other.files.get(key).filter(|new| (new.seen, new.coming) != (own.seen, own.coming)) else {
-                continue;
-            };
-            let Ok(found) = fs.stat(&own.path) else { continue };
-            if new.is(&found) {
-                (own.seen, own.coming) = (seen(&found), new.coming);
-            } else if own.is(&found) {
-                (own.seen, own.coming) = (seen(&found), Some(new.coming.unwrap_or(new.seen)));
+        self.files.retain(|key, own| {
+            let new = other.files.get(key).filter(|new| (new.seen, new.coming) != (own.seen, own.coming));
+            if new.is_none() && own.coming.is_none() {
+                return true;
             }
-        }
+            let Ok(found) = fs.stat(&own.path) else { return true };
+            // Announced over a file that was its own.
+            let is_followed = own.coming.is_some() || own.is(&found);
+            let has_landed = new.is_some_and(|new| new.is(&found));
+            if own.is(&found) || (has_landed && is_followed) {
+                own.seen = seen(&found);
+            }
+            own.coming = match new {
+                Some(new) if has_landed => new.coming,
+                Some(new) if own.seen == seen(&found) => Some(new.coming.unwrap_or(new.seen)),
+                _ => None,
+            };
+            !has_landed || is_followed
+        });
     }
 
     /// Drops what `other` put there, not what it counted.
     pub(super) fn give_up(&mut self, other: &Placed, fs: &dyn Fs) {
         self.files.retain(|_, file| !other.stands(fs, &file.path));
+        self.give_up_titles(other, fs);
+    }
+
+    /// Drops the titles and moves that `other` replaced.
+    pub(super) fn give_up_titles(&mut self, other: &Placed, fs: &dyn Fs) {
         self.titles.retain(|title| !other.titles.contains(title));
         self.moves.retain(|moved| !other.stands(fs, &moved.to));
     }

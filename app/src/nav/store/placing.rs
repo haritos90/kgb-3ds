@@ -126,11 +126,14 @@ impl<'a> Claims<'a> {
 
     /// Another app that has a file where `effect` changes one.
     fn sharing(&self, effect: Effect<'_>) -> Option<&str> {
-        let paths = match effect {
-            Effect::Covers(path) | Effect::Deletes(path) | Effect::Removes(path) | Effect::Fills(path) => [path, path],
-            Effect::Moves { from, to } => [from, to],
+        let (taken, put) = match effect {
+            Effect::Deletes(path) | Effect::Removes(path) => (Some(path), None),
+            Effect::Covers(path) | Effect::Fills(path) => (None, Some(path)),
+            Effect::Moves { from, to } => (Some(from), Some(to)),
         };
-        let holder = self.others.iter().find(|run| paths.iter().any(|path| run.placed.holds(path)));
+        // A new copy of a file of both serves both.
+        let put = put.filter(|path| !self.is_own(path, &[]));
+        let holder = self.others.iter().find(|run| taken.iter().chain(&put).any(|path| run.placed.holds(path)));
         holder.map(|run| run.app.as_str())
     }
 }

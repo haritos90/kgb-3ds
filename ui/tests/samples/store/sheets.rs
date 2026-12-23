@@ -235,6 +235,15 @@ fn removes_but_changed() -> BottomScreen {
     removal(lines, Some(Label::ButtonRemove))
 }
 
+fn removes_but_shared() -> BottomScreen {
+    let lines = vec![
+        plain(named(Label::PlanDeletes, &[FILE])),
+        muted(counted(Label::PromptModsUndo, 1)),
+        plain(named(Label::RemovalShared, &["glow.3gx"])),
+    ];
+    removal(lines, Some(Label::ButtonRemove))
+}
+
 fn removes_nothing() -> BottomScreen {
     removal(vec![warned(named(Label::RemovalLeft, &["boot.3dsx"]))], None)
 }
@@ -370,6 +379,12 @@ fn removes_but_changed_page() -> TopScreen {
     page(&[app, group(Label::GroupGoes, vec![fact(Label::FactDeletes, PLACE)]), stays], Label::ButtonKeep)
 }
 
+fn removes_but_shared_page() -> TopScreen {
+    let app = group(Label::GroupHomebrew, vec![fact(Label::GroupApp, APP)]);
+    let stays = group(Label::GroupStays, vec![fact(Label::GroupApp, "Lantern Glow · /luma/plugins/glow.3gx")]);
+    page(&[app, group(Label::GroupGoes, vec![fact(Label::FactDeletes, PLACE)]), stays], Label::ButtonKeep)
+}
+
 fn removes_nothing_page() -> TopScreen {
     removal_page(Label::GroupStays, vec![fact(Label::FactStartFile, "/boot.3dsx")], Label::ButtonBack)
 }
@@ -393,6 +408,7 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
         ("store-remove", removes_page()),
         ("store-remove-no-undo", removes_for_good_page()),
         ("store-remove-changed", removes_but_changed_page()),
+        ("store-remove-shared", removes_but_shared_page()),
         ("store-remove-title", removes_a_title_page()),
         ("store-remove-stays", removes_nothing_page()),
     ]
@@ -423,6 +439,7 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         ("store-remove", removes()),
         ("store-remove-no-undo", removes_for_good()),
         ("store-remove-changed", removes_but_changed()),
+        ("store-remove-shared", removes_but_shared()),
         ("store-remove-title", removes_a_title()),
         ("store-remove-stays", removes_nothing()),
     ]

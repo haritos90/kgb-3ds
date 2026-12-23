@@ -209,8 +209,16 @@ fn merged(runs: Vec<Installed>, mut run: Installed, fs: &dyn Fs) -> Vec<Installe
             kept.push(old);
         }
     }
-    // What stands there now is this run's, whoever noted it.
-    others.iter_mut().for_each(|other| other.placed.give_up(&run.placed, fs));
+    for other in &mut others {
+        if other.origin == run.origin {
+            // Apps of one store both keep a file they place.
+            other.placed.share(&run.placed, fs);
+            other.placed.give_up_titles(&run.placed, fs);
+        } else {
+            // What stands there now is this run's.
+            other.placed.give_up(&run.placed, fs);
+        }
+    }
     others.retain(|other| {
         if other.is_void() {
             run.placed.take_folders(&other.placed);
@@ -387,12 +395,18 @@ impl Notes {
         let before = Self::load(fs, state)?;
         let mut runs = before.clone();
         settle(&mut runs, None);
-        let runs = changed(runs, origin, app, fs, |run, others| {
+        let gone: Vec<Placed> =
+            runs.iter().filter(|run| run.is_of(origin, app)).map(|run| run.placed.clone()).collect();
+        let mut runs = changed(runs, origin, app, fs, |run, others| {
             others.iter().for_each(|other| run.placed.give_up(other, fs));
             if run.placed.is_empty() && run.placed.folders.is_empty() {
                 run.placed.moves.clear();
             }
         });
+        // Its folders go on with files that stay in them.
+        for run in runs.iter_mut().filter(|run| run.origin == *origin && run.app != app) {
+            gone.iter().for_each(|gone| run.placed.take_folders(gone));
+        }
         save(fs, &before, &runs)
     }
 }

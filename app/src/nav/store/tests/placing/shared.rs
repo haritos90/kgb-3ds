@@ -1,5 +1,6 @@
 //! Two apps of the table that name one file.
 
+use super::every::{BOTH, THREE, made, stood, trio};
 use super::*;
 
 fn standings(bench: &mut Bench) -> Vec<(String, Standing)> {
@@ -21,4 +22,26 @@ fn a_file_that_two_apps_name_marks_only_the_one_the_store_installed() {
     run(&mut bench, "Install");
     finish(&mut bench);
     assert_eq!(standings(&mut bench), both(Standing::Absent, Standing::Installed));
+}
+
+#[test]
+fn a_file_of_two_apps_is_updated_by_either_and_stays_for_the_other() {
+    let two = "/3ds/two.3dsx";
+    let fork = made("Birch Fork", "three", THREE, &[download("two", two)]);
+    let mut bench = stood("store-shared-remove", &trio(fork), &[BOTH[0], BOTH[1], "Birch Fork"]);
+    option(&mut bench, "Update all");
+    assert_eq!(prompt(&mut bench).title, "Update 3 apps?");
+    answer(&mut bench, Key::B);
+    for (app, other) in [("Birch Two", "Birch Fork"), ("Birch Fork", "")] {
+        move_to(&mut bench, app);
+        option(&mut bench, "Remove");
+        let sheet = prompt(&mut bench);
+        let stays = lines(&sheet).contains(&"Stays for other apps: two.3dsx");
+        assert_eq!(stays, !other.is_empty(), "{sheet:?}");
+        let is_named = page(&mut bench).iter().any(|(_, value)| *value == format!("{other} · {two}"));
+        assert_eq!(is_named, stays);
+        answer(&mut bench, Key::Y);
+        finish(&mut bench);
+        assert_eq!(on_card(&bench, two).is_some(), stays, "{app}");
+    }
 }

@@ -117,7 +117,9 @@ fn a_file_another_app_placed_since_is_asked_about() {
             assert_eq!(others_run, lost(&["/s/two"]), "{test}");
         }
         rig.serve("/a.zip", &zip(&[("s/one", b"2"), ("s/two", b"2")]));
-        assert_eq!(asked(&rig, sample(&steps)), lost(&["/s/two"]), "{test}");
+        // Two apps of one store share the file.
+        let again = if is_added { lost(&["/s/two"]) } else { Vec::new() };
+        assert_eq!(asked(&rig, sample(&steps)), again, "{test}");
     }
 }
 

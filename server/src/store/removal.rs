@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use super::note::{Moved, Noted, Origin, Placed, folded};
+use super::note::{Installed, Moved, Noted, Origin, Placed, folded};
 use super::place;
 use crate::card::{self, metadata};
 use crate::failure::Result;
@@ -38,6 +38,8 @@ pub struct Removal {
     pub left: Vec<String>,
     /// Files its scripts placed that somebody changed; they stay.
     pub changed: Vec<String>,
+    /// Files that stay for its store's other apps: app, path.
+    pub shared: Vec<(String, String)>,
     /// Files its scripts placed that no note lists.
     pub unlisted: usize,
     /// What its scripts moved but never placed; it stays.
@@ -47,7 +49,7 @@ pub struct Removal {
 /// What no removal of `origin`'s app `app` may take.
 struct Held<'a> {
     fs: &'a dyn Fs,
-    others: Vec<&'a Placed>,
+    others: Vec<&'a Installed>,
 }
 
 /// Whether the console, or `program`, starts from `path`.
@@ -62,20 +64,20 @@ fn standing(fs: &dyn Fs, path: &str) -> Result<Option<Entry>> {
 
 impl<'a> Held<'a> {
     fn new(fs: &'a dyn Fs, runs: &'a Noted, origin: &Origin, app: &str) -> Held<'a> {
-        Held { fs, others: runs.all().filter(|run| !run.is_of(origin, app)).map(|run| &run.placed).collect() }
+        Held { fs, others: runs.all().filter(|run| !run.is_of(origin, app)).collect() }
     }
 
     fn has_file(&self, path: &str) -> bool {
-        self.others.iter().any(|placed| placed.holds(path))
+        self.others.iter().any(|run| run.placed.holds(path))
     }
 
-    /// Whether one of them placed the file now at `path`.
-    fn placed_file(&self, path: &str) -> bool {
-        self.others.iter().any(|placed| placed.stands(self.fs, path))
+    /// The one that placed the file now at `path`.
+    fn placer(&self, path: &str) -> Option<&Installed> {
+        self.others.iter().find(|run| run.placed.stands(self.fs, path)).copied()
     }
 
     fn has_title(&self, title: u64) -> bool {
-        self.others.iter().any(|placed| placed.titles().contains(&title))
+        self.others.iter().any(|run| run.placed.titles().contains(&title))
     }
 }
 
@@ -138,8 +140,10 @@ impl Removal {
         removal.add_titles(system, placed.titles(), &held);
         // Anyone can edit the note: its paths are checked.
         for file in placed.files().filter(|file| place::file(&file.path).is_ok_and(|path| path == file.path)) {
-            let Some(found) = standing(fs, &file.path)?.filter(|_| !held.placed_file(&file.path)) else { continue };
-            if file.is(&found) {
+            let Some(found) = standing(fs, &file.path)? else { continue };
+            if let Some(other) = held.placer(&file.path) {
+                removal.shared.extend((other.origin == *origin).then(|| (other.app.clone(), file.path.clone())));
+            } else if file.is(&found) {
                 removal.add(&found, &file.path, file.is_replaced, program.as_ref());
             } else {
                 removal.changed.push(file.path.clone());
@@ -187,7 +191,8 @@ impl Removal {
         let own = || runs.all().filter(|run| run.is_of(&self.origin, &self.app)).map(|run| &run.placed);
         let is_own = |path: &str| own().any(|placed| placed.stands(fs, path));
         let is_foreign = |path: &str| own().any(|placed| placed.lists(path)) || held.has_file(path);
-        let may_go = |file: &&Leaving| !held.placed_file(&file.path) && (is_own(&file.path) || !is_foreign(&file.path));
+        let may_go =
+            |file: &&Leaving| held.placer(&file.path).is_none() && (is_own(&file.path) || !is_foreign(&file.path));
         Removal { files: self.files.iter().filter(may_go).cloned().collect(), ..self.clone() }
     }
 
@@ -199,6 +204,7 @@ impl Removal {
     /// Whether nothing goes and nothing it could name stays.
     pub fn is_gone(&self) -> bool {
         self.is_empty()
+            && self.shared.is_empty()
             && [&self.left, &self.changed].iter().all(|stay| stay.is_empty())
             && self.moved.is_empty()
             && self.unlisted == 0

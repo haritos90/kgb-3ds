@@ -19,16 +19,39 @@ fn names(removal: &Removal) -> Vec<&str> {
 }
 
 #[test]
-fn a_removal_leaves_what_another_app_placed_since() {
+fn a_file_of_two_apps_goes_with_the_last_one() {
     let rig = rig("covered-by-another");
     place(&rig, &Origin::Table, "One", "/luma/plugins/p.3gx", "one");
     place(&rig, &Origin::Table, "One", "/luma/plugins/q.3gx", "one");
     place(&rig, &Origin::Table, "Two", "/luma/plugins/P.3gx", "two");
-    assert_eq!(names(&removal_of(&rig, &Origin::Table, "One")), ["/luma/plugins/q.3gx"]);
-    assert_eq!(names(&removal_of(&rig, &Origin::Table, "Two")), ["/luma/plugins/P.3gx"]);
-    // Nothing of the first is left.
-    place(&rig, &Origin::Table, "Two", "/luma/plugins/q.3gx", "two");
-    assert_eq!(apps(&rig), [(Origin::Table, "Two".into())]);
+    let of = |app: &str| removal_of(&rig, &Origin::Table, app);
+    let shared = |app: &str, path: &str| [(app.to_string(), path.to_string())];
+    let one = of("One");
+    assert_eq!(
+        (names(&one), &one.shared[..]),
+        (vec!["/luma/plugins/q.3gx"], &shared("Two", "/luma/plugins/p.3gx")[..])
+    );
+    let two = of("Two");
+    assert_eq!((names(&two), &two.shared[..]), (vec![], &shared("One", "/luma/plugins/P.3gx")[..]));
+    // An update by either keeps it a file of both.
+    place(&rig, &Origin::Table, "One", "/luma/plugins/p.3gx", "newer");
+    assert_eq!((names(&of("Two")).len(), of("Two").shared.len()), (0, 1));
+    rig.store.remove(&of("Two"), Reach::Anywhere, false);
+    assert_eq!((rig.card().len(), apps(&rig)), (2, vec![(Origin::Table, "One".into())]));
+    rig.store.remove(&of("One"), Reach::Anywhere, false);
+    assert_eq!((rig.card().len(), apps(&rig)), (0, vec![]));
+}
+
+#[test]
+fn a_folder_goes_with_the_last_app_that_has_a_file_in_it() {
+    let rig = rig("folder-shared");
+    for app in ["One", "Two"] {
+        place(&rig, &Origin::Table, app, "/pack/deep/a.bin", app);
+    }
+    for app in ["One", "Two"] {
+        rig.store.remove(&removal_of(&rig, &Origin::Table, app), Reach::Anywhere, false);
+    }
+    assert_eq!(rig.card(), [""; 0]);
 }
 
 #[test]

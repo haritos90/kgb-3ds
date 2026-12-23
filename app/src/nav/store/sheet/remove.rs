@@ -38,9 +38,10 @@ impl Leaves {
         !self.removal.files.is_empty() || !self.removal.folders.is_empty()
     }
 
-    /// Something stays and nothing goes: nothing to confirm.
+    /// Something stays and nothing ends: nothing to confirm.
     fn only_stays(&self) -> bool {
-        !self.has_files() && !self.removal.is_gone()
+        // Its claim to a file of two apps can end.
+        !self.has_files() && self.removal.shared.is_empty() && !self.removal.is_gone()
     }
 
     fn lines(&self) -> Vec<Line> {
@@ -57,13 +58,14 @@ impl Leaves {
         };
         let left = named(Label::RemovalLeft, removal.left.iter().map(String::as_str), Tone::Warn);
         let changed = named(Label::RemovalChanged, removal.changed.iter().map(String::as_str), Tone::Plain);
+        let shared = named(Label::RemovalShared, removal.shared.iter().map(|(_, path)| path.as_str()), Tone::Plain);
         let count = removal.titles.len();
         let title = |count| Line::alone(language::counted_with(Label::RemovalTitles, count, &[]), Tone::Warn);
         let titles = (count > 0).then(|| title(count));
         let moved = named(Label::RemovalMoved, removal.moved.iter().map(|moved| moved.to.as_str()), Tone::Plain);
         let unlisted = (removal.unlisted > 0)
             .then(|| Line::alone(language::counted(Label::RemovalUnlisted, removal.unlisted), Tone::Muted));
-        let lines = [nothing, goes, undo, left, titles, changed, moved, unlisted];
+        let lines = [nothing, goes, undo, left, titles, changed, shared, moved, unlisted];
         screens::sheet_lines(lines.into_iter().flatten().collect(), language::current())
     }
 }
@@ -113,6 +115,8 @@ impl Remove {
         let goes = [paths(Label::FactDeletes, own), paths(Label::FactDeletesReplacement, over), folders].concat();
         let left = bounded(Label::FactStartFile, removal.left.len(), removal.left.iter().cloned());
         let changed = bounded(Label::FactFile, removal.changed.len(), removal.changed.iter().cloned());
+        let shared = removal.shared.iter().map(|(app, path)| format!("{app} · {path}"));
+        let shared = bounded(Label::GroupApp, removal.shared.len(), shared);
         let titles = removal.titles.iter().map(|id| title_id::hex(*id).to_string());
         let titles = bounded(Label::FactTitleId, removal.titles.len(), titles);
         let moved =
@@ -120,7 +124,7 @@ impl Remove {
         let moved = bounded(Label::FactMoved, removal.moved.len(), moved);
         let unlisted = (removal.unlisted > 0)
             .then(|| fact(Label::FactNotNoted, language::counted(Label::CountFiles, removal.unlisted)));
-        let stays = [left, titles, changed, moved].concat().into_iter().chain(unlisted).collect();
+        let stays = [left, titles, changed, shared, moved].concat().into_iter().chain(unlisted).collect();
         vec![app, group(Label::GroupGoes, goes), group(Label::GroupStays, stays)]
     }
 }
