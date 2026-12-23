@@ -95,7 +95,12 @@ const ALLOWED: [Allowed; 37] = [
         "a folder path too long for its card shows its tail",
     ),
     allow(&["picture-zoomed*"], Screen::Top, (212, 224, 2, 2), "screenshot keys give way to the pan keys"),
-    allow(&["browse-*", "titles-*"], Screen::Bottom, (60, 5, 5, 5), "file and title names in the header"),
+    allow(
+        &["browse-*", "titles-*", "store-options*", "store-games-options*"],
+        Screen::Bottom,
+        (60, 5, 5, 5),
+        "file, title, app and game names in the header",
+    ),
     allow(
         &["jobs-panel-*", "activity-*", "titles-panel-*", "when-done-planned", "store-panel-*"],
         Screen::Bottom,

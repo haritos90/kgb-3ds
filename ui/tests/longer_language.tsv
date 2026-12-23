@@ -84,6 +84,7 @@ setup_undo_large	setup-undo	question lines, dropped
 size_megabytes	activity-planned-server	size slot
 store_check_failed	store-list-failed	note beside the pills
 store_checking	store-list-checking-kept	note beside the pills
+store_standing_unknown	store-options-unlisted	reason beside the row
 switch_default	updates-homebrew	default mark after a long switch name
 tab_activity	system	tab label, seven tabs
 tab_system	system	tab label, seven tabs
