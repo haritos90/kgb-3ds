@@ -19,6 +19,7 @@ use server::toast::Toast;
 use server::undo;
 
 use super::queue::Work;
+use super::work::Chosen;
 use super::{Ask, State, kinds};
 use crate::app::App;
 use crate::nav::Refusals;
@@ -254,7 +255,10 @@ impl State {
             }
             Change::Install { paths, deletes_source: remove } => {
                 self.unmark(&paths);
-                paths.into_iter().for_each(|path| self.submit(app, Work::Install { path, deletes_source: remove }));
+                for path in paths {
+                    let chosen = if is_from_page { Chosen::ByPage } else { Chosen::Now };
+                    self.submit(app, Work::Install { path, deletes_source: remove, chosen });
+                }
             }
         }
     }

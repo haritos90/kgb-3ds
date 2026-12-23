@@ -304,3 +304,27 @@ fn an_older_build_installs_from_the_card_at_the_console() {
     assert_eq!(self_ended(&fixture), None);
     assert_eq!(*fixture.system.installed.lock().unwrap(), older);
 }
+
+#[test]
+fn a_package_the_console_queued_becomes_the_app_only_as_it_was_read() {
+    let own = |version| versioned(version, 64);
+    let (older, newer) = (running() - 1, running() + 1);
+    let cases = [
+        (cia(OTHER, 64), own(newer), Some(Failure::ReleaseMismatch)),
+        (own(older), own(newer), Some(Failure::ReleaseMismatch)),
+        (own(older), own(older), None),
+        (own(older), cia(OTHER, 64), None),
+    ];
+    for (at, (queued, swapped, ending)) in cases.into_iter().enumerate() {
+        let fixture = replacing(&quiet(), Key(*stand_in().pk));
+        assert_eq!(ranged(&fixture, "/:api/install/hold.cia", &cia(OTHER, 200_000), 0, 50_000).status, 202);
+        assert_eq!(fixture.call("PUT", "/self.cia", &[], &queued).status, 201);
+        fixture.installer.install_file("/self.cia", "self.cia", false).unwrap();
+        assert!(matches!(fixture.call("PUT", "/self.cia", &[], &swapped).status, 201 | 204));
+        assert_eq!(fixture.call("DELETE", "/:api/install/hold.cia", &[], b"").status, 204);
+        wait_until(|| !fixture.state.is_installing());
+        assert_eq!(self_ended(&fixture), ending, "case {at}");
+        let expected = if ending.is_none() { swapped } else { Vec::new() };
+        assert!(*fixture.system.installed.lock().unwrap() == expected, "case {at}");
+    }
+}

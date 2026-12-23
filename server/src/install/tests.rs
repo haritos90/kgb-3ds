@@ -49,7 +49,7 @@ fn service_cleans_spools_and_keeps_copy_sources() {
             path: "/source.cia".into(),
             name: "copy.cia".into(),
             size: bytes.len() as u64,
-            origin: Origin::Card { deletes_source: false, is_network: false },
+            origin: Origin::Card { deletes_source: false, chosen: None },
             release: None,
             crowd: Crowd::silent(),
             warnings: Warnings::default(),
@@ -84,7 +84,7 @@ fn service_cleans_spools_and_keeps_copy_sources() {
             path: "/source.cia".into(),
             name: "cancelled.cia".into(),
             size: bytes.len() as u64,
-            origin: Origin::Card { deletes_source: true, is_network: false },
+            origin: Origin::Card { deletes_source: true, chosen: None },
             release: None,
             crowd: Crowd::silent(),
             warnings: Warnings::default(),
@@ -131,7 +131,7 @@ fn a_streamed_install_is_named_against_the_installed_version() {
             path: "/queued.cia".into(),
             name: "queued.cia".into(),
             size: bytes.len() as u64,
-            origin: Origin::Card { deletes_source: false, is_network: false },
+            origin: Origin::Card { deletes_source: false, chosen: None },
             release: None,
             crowd: Crowd::silent(),
             warnings: Warnings::default(),
@@ -157,7 +157,7 @@ fn a_closing_called_off_wakes_the_queue() {
             path: "/queued.cia".into(),
             name: "queued.cia".into(),
             size: bytes.len() as u64,
-            origin: Origin::Card { deletes_source: false, is_network: false },
+            origin: Origin::Card { deletes_source: false, chosen: None },
             release: None,
             crowd: Crowd::silent(),
             warnings: Warnings::default(),
@@ -337,7 +337,7 @@ fn an_install_the_list_is_slow_to_show_ends_as_a_warning_and_a_good_one_does_not
     let limit = Duration::from_millis(20);
     let installer = Installer::start_waiting(Arc::new(slow), fs.clone(), state.clone(), RELEASE_KEY, limit);
     installer.install_from(&mut bytes.as_slice(), "Streamed.cia", bytes.len() as u64);
-    let source = Origin::Card { deletes_source: false, is_network: false };
+    let source = Origin::Card { deletes_source: false, chosen: None };
     installer
         .enqueue(Queued {
             path: "/queued.cia".into(),

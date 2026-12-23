@@ -35,6 +35,13 @@ pub struct Identity {
     pub version: Option<u16>,
 }
 
+impl Identity {
+    /// Whether it is this app, its update or its add-on.
+    pub fn is_ours(self, system: &dyn Titles) -> bool {
+        system.own_title().is_some_and(|(id, _)| title_id::low(id) == title_id::low(self.title))
+    }
+}
+
 pub(super) struct Prefix {
     pub buffer: Buffer,
     pub length: usize,
@@ -118,7 +125,7 @@ impl Prefix {
     /// Lets a package of this app from the network in.
     pub fn vouch(&mut self, system: &dyn Titles, presented: Option<Release>) -> Result<()> {
         // Its update title would run in its place.
-        if !system.own_title().is_some_and(|(id, _)| self.is_part_of(id)) {
+        if !self.identity().is_ours(system) {
             return Ok(());
         }
         let release = presented.ok_or_else(|| Fault::from(Failure::UnsignedRelease))?;

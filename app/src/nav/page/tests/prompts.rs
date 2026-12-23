@@ -1,10 +1,13 @@
 //! What a page may answer, tick and cancel.
 
+use std::time::Duration;
+
 use server::storage::Unpack;
 
 use super::*;
 use crate::nav::files::clash::Clash;
 use crate::nav::files::counting::Counting;
+use crate::tests::{Fake, OWN, package};
 
 fn installing(deletes_source: bool) -> Ask {
     let (paths, counts) = (vec!["/game.cia".into()], Counting::default());
@@ -118,4 +121,67 @@ fn a_page_moves_onto_no_tick_and_sets_it_in_one_press() {
     let both = Keys::new(Buttons::A | Buttons::DOWN, Buttons::DOWN, Buttons::DOWN, (Buttons::empty(), 0), None);
     bench.keys(&both.by(Source::Page));
     assert!(refused(&bench) && !is_armed(&bench), "Down and A together");
+}
+
+/// `package` under another title.
+fn of_another_title() -> Vec<u8> {
+    let mut other = package();
+    other[0x21D3] ^= 1;
+    other
+}
+
+/// A console that may replace itself, a package at hand.
+fn replaceable(name: &str) -> Bench {
+    let bench = Bench::on_console(name, &answered(), Fake::installed(OWN, Vec::new()));
+    bench.app.sd.write_all("/game.cia", &package()).unwrap();
+    bench
+}
+
+/// The title installed last, once the queue is empty.
+fn installed(bench: &Bench) -> Vec<u8> {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while bench.app.state.is_installing() {
+        assert!(Instant::now() < deadline, "the install never ended");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    bench.fake.host.installed.locked().clone()
+}
+
+fn has_logged(bench: &Bench, line: &str) -> bool {
+    let locale = ui::Language::DEFAULT.locale();
+    bench.app.state.with_log_since(0, |mut fresh| fresh.lines.any(|logged| logged.text(locale) == line))
+}
+
+#[test]
+fn a_page_installs_no_package_of_the_app_itself() {
+    let mut bench = replaceable("page-own-package");
+    bench.app.sd.write_all("/other.cia", &of_another_title()).unwrap();
+    let mut several = installing(false);
+    if let Ask::Install { paths, .. } = &mut several {
+        paths.insert(0, "/other.cia".into());
+    }
+    asked(&mut bench, several);
+    from_page(&mut bench, Key::Y);
+    assert!(installed(&bench) == of_another_title(), "other titles are a page's too");
+    assert!(has_logged(&bench, "INSTALL game.cia: KGB package not signed"));
+    asked(&mut bench, installing(false));
+    bench.press(Key::Y);
+    assert!(installed(&bench) == package(), "the console may");
+}
+
+#[test]
+fn a_package_swapped_behind_a_long_job_does_not_become_the_app() {
+    for (name, before, is_taken) in [("swapped", of_another_title(), false), ("same", package(), true)] {
+        let mut bench = replaceable(&format!("own-waits-{name}"));
+        bench.app.sd.write_all("/game.cia", &before).unwrap();
+        let long = bench.app.state.begin(Job::new(Kind::Delete, Subject::Name("films".into())), 0, Reach::Anywhere);
+        long.transfer.set_long(true);
+        asked(&mut bench, installing(false));
+        bench.press(Key::Y);
+        bench.app.sd.write_all("/game.cia", &package()).unwrap();
+        drop(long);
+        bench.nav.files.pump(&bench.app);
+        assert_eq!(installed(&bench) == package(), is_taken, "{name}");
+        assert_eq!(has_logged(&bench, "INSTALL game.cia: package is not the signed release"), !is_taken, "{name}");
+    }
 }

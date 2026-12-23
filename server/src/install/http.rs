@@ -175,9 +175,9 @@ fn from_card(runtime: &Runtime, request: &Request) -> Result<Reply<'static>> {
     }
     let release = presented(runtime, request)?;
     let name = paths::name(&source);
-    let origin = Origin::Card { deletes_source, is_network: true };
-    let warnings = runtime.installer.install_file_admitted(&source, name, origin, Crowd::alone(), |prefix| {
-        prefix.vouch(runtime.system.as_ref(), release)
+    let warnings = runtime.installer.install_file_admitted(&source, name, Crowd::alone(), |prefix| {
+        prefix.vouch(runtime.system.as_ref(), release)?;
+        Ok(Origin::Card { deletes_source, chosen: None })
     })?;
     Ok(Reply::json(Status::ACCEPTED, add_warnings(Object::new().bool("queued", true), warnings)))
 }

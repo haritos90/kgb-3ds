@@ -10,7 +10,7 @@ use server::platform::Fs;
 use server::state::{self, Kind, Reach, Subject};
 use server::storage::{OnClash, Pace, Unpack};
 
-use super::work::{self, Converted};
+use super::work::{self, Chosen, Converted};
 use super::{State, kinds};
 use crate::app::App;
 
@@ -19,7 +19,7 @@ pub enum Work {
     Delete { fs: Arc<dyn Fs>, paths: Vec<String>, pace: Pace, reach: Reach, is_kept_only: bool },
     Paste { fs: Arc<dyn Fs>, job: Job, sources: Vec<String>, target: String, on_clash: OnClash, reach: Reach },
     Extract { fs: Arc<dyn Fs>, archive: String, how: Unpack, reach: Reach },
-    Install { path: String, deletes_source: bool },
+    Install { path: String, deletes_source: bool, chosen: Chosen },
     Convert { path: String, to: Converted },
 }
 
@@ -45,9 +45,13 @@ impl Work {
 
 impl State {
     /// Starts `work`, or lists it behind the long job.
-    pub(super) fn submit(&mut self, app: &App, work: Work) {
+    pub(super) fn submit(&mut self, app: &App, mut work: Work) {
         if !self.queue.is_holding(&app.state) {
             return self.begin_work(app, work, false);
+        }
+        if let Work::Install { path, chosen: chosen @ Chosen::Now, .. } = &mut work {
+            // Another package may lie there after the wait.
+            *chosen = Chosen::before(app, path);
         }
         let job = work.job();
         let title = match &work {
@@ -81,7 +85,7 @@ impl State {
                 work::paste(app, fs, job, sources, target, on_clash, reach);
             }
             Work::Extract { fs, archive, how, reach } => work::extract(app, fs, archive, how, reach),
-            Work::Install { path, deletes_source: remove } => work::install(app, &path, remove),
+            Work::Install { path, deletes_source: remove, chosen } => work::install(app, &path, remove, chosen),
             Work::Convert { path, to } => work::convert(app, path, to),
         }
     }

@@ -179,11 +179,10 @@ impl Installer {
             match (origin, release) {
                 // Signed when queued: checked as it installs.
                 (_, Some(release)) => opened.prefix.release = Some(release),
-                // Spools and HTTP card installs came from the network.
-                (Origin::Spool | Origin::Card { is_network: true, .. }, None) => {
-                    opened.prefix.vouch(self.system.as_ref(), None)?;
-                }
-                (Origin::Card { is_network: false, .. } | Origin::Link | Origin::Errand, None) => {}
+                // The file may have changed since it was queued.
+                (Origin::Card { chosen, .. }, None) => self.admit(opened.prefix.identity(), chosen)?,
+                (Origin::Spool, None) => self.admit(opened.prefix.identity(), None)?,
+                (Origin::Link | Origin::Errand, None) => {}
             }
             Ok(opened)
         });

@@ -51,8 +51,8 @@ const MOST_CARDS: usize = 128;
 /// Where a queued package came from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Origin {
-    /// On the card; tracks deletion and network origin.
-    Card { deletes_source: bool, is_network: bool },
+    /// On the card; `chosen` is what the console read.
+    Card { deletes_source: bool, chosen: Option<Identity> },
     /// A spool file an upload made; it goes whatever happens.
     Spool,
     /// A link, fetched when its turn comes.
@@ -284,22 +284,46 @@ impl Installer {
         self.wake.notify_one();
         Ok(position)
     }
-    /// Queues a package that is on the card.
+    /// Queues a package on the card the console chose now.
     pub fn install_file(&self, source: &str, name: &str, deletes_source: bool) -> Result<()> {
-        let origin = Origin::Card { deletes_source, is_network: false };
-        self.install_file_admitted(source, name, origin, Crowd::silent(), |_| Ok(())).map(drop)
+        self.install_file_admitted(source, name, Crowd::silent(), |prefix| {
+            Ok(Origin::Card { deletes_source, chosen: Some(prefix.identity()) })
+        })
+        .map(drop)
+    }
+    /// Queues one `chosen` earlier; none from a page.
+    pub fn install_chosen(
+        &self,
+        source: &str,
+        name: &str,
+        deletes_source: bool,
+        chosen: Option<Identity>,
+    ) -> Result<()> {
+        self.install_file_admitted(source, name, Crowd::silent(), |prefix| {
+            self.admit(prefix.identity(), chosen)?;
+            Ok(Origin::Card { deletes_source, chosen })
+        })
+        .map(drop)
+    }
+    /// Refuses this app's own `package` unless the console chose it.
+    pub(crate) fn admit(&self, package: Identity, chosen: Option<Identity>) -> Result<()> {
+        match chosen {
+            _ if !package.is_ours(self.system.as_ref()) => Ok(()),
+            Some(chosen) if chosen == package => Ok(()),
+            Some(_) => Err(Failure::ReleaseMismatch.into()),
+            None => Err(Failure::UnsignedRelease.into()),
+        }
     }
     /// Queues this app's release from the card, removed once installed.
     pub fn install_release(&self, source: &str, name: &str, line: &str, signature: &[u8]) -> Result<()> {
         let release = Release::vouched(&self.release_key, line, signature)
             .ok_or_else(|| Fault::from(Failure::ReleaseSignatureWrong))?;
-        let origin = Origin::Card { deletes_source: true, is_network: true };
-        self.install_file_admitted(source, name, origin, Crowd::silent(), |prefix| {
+        self.install_file_admitted(source, name, Crowd::silent(), |prefix| {
             if !prefix.is_own(self.system.as_ref()) {
                 return Err(Fault::from(Failure::ReleaseMismatch));
             }
             prefix.release = Some(release);
-            Ok(())
+            Ok(Origin::Card { deletes_source: true, chosen: None })
         })
         .map(drop)
     }
@@ -308,16 +332,15 @@ impl Installer {
         &self,
         source: &str,
         name: &str,
-        origin: Origin,
         crowd: Arc<Crowd>,
-        admit: impl FnOnce(&mut Prefix) -> Result<()>,
+        admit: impl FnOnce(&mut Prefix) -> Result<Origin>,
     ) -> Result<Warnings> {
         if self.fs.stat(source)?.is_folder {
             return Err(Fault::from(Failure::InstallNeedsFile));
         }
         let Opened { mut prefix, size, .. } = self.open_package(source, name)?;
         prefix.validate(self.system.as_ref(), self.fs.as_ref(), &self.state, Some(size))?;
-        admit(&mut prefix)?;
+        let origin = admit(&mut prefix)?;
         self.state.aim_update(prefix.update_target(self.system.as_ref()));
         let versions = prefix.versions(self.system.as_ref());
         let warnings = Warnings {

@@ -14,7 +14,7 @@ use self::package::Plan;
 use self::source::{ImageFile, Source};
 use self::stream::CiaStream;
 use crate::failure::{Failure, Fault};
-use crate::install::Installer;
+use crate::install::{Identity, Installer};
 use crate::paths;
 use crate::platform::Fs;
 use crate::smdh;
@@ -30,8 +30,8 @@ pub const CIA_EXTENSION: &str = ".cia";
 pub enum Output<'a> {
     /// A new file at this path.
     File(&'a str),
-    /// Straight into the installer, under this file name.
-    Install { installer: &'a Installer, name: &'a str },
+    /// Straight into the installer, as the console `chosen` it.
+    Install { installer: &'a Installer, name: &'a str, chosen: Option<Identity> },
 }
 
 /// What is known of an image before converting it.
@@ -41,6 +41,8 @@ pub struct Facts {
     pub name: Option<String>,
     /// The CIA's size.
     pub bytes: u64,
+    /// What the CIA installs.
+    pub package: Identity,
 }
 
 /// The facts of the image at `path`, names in `language`.
@@ -49,7 +51,12 @@ pub fn inspect(fs: &dyn Fs, path: &str, language: usize) -> io::Result<Facts> {
     let plan = Plan::new(&mut image)?;
     let names = image.cartridge().icon.as_deref().and_then(|icon| smdh::names(icon, language));
     let name = names.map(|names| names.name).filter(|name| !name.trim().is_empty());
-    Ok(Facts { name, bytes: plan.total() })
+    Ok(Facts { name, bytes: plan.total(), package: identity(&plan) })
+}
+
+/// What the CIA of `plan` installs.
+fn identity(plan: &Plan) -> Identity {
+    Identity { title: plan.title, version: Some(plan.version) }
 }
 
 /// The CIA's name: the game's, else the image's stem.
@@ -103,6 +110,9 @@ fn hashed(
     transfer: &Transfer,
 ) -> io::Result<Hashed> {
     let plan = Plan::new(source)?;
+    if let Output::Install { installer, chosen, .. } = output {
+        installer.admit(identity(&plan), chosen).map_err(|fault| fault.failure.io(io::ErrorKind::PermissionDenied))?;
+    }
     check_room(fs, state, &plan, output)?;
     let written = if matches!(output, Output::File(_)) { plan.total() } else { 0 };
     transfer.set_total(plan.header.content + written);
@@ -129,7 +139,7 @@ fn write(fs: &dyn Fs, source: &mut dyn Source, hashed: Hashed, path: &str, trans
 pub fn run(fs: &dyn Fs, state: &Arc<State>, source: &mut dyn Source, name: &str, chain: &[u8], output: Output) {
     let active = state.begin(job(name), 0, Reach::Anywhere);
     let written = match (hashed(fs, state, source, chain, output, &active.transfer), output) {
-        (Ok(Hashed { plan, stub }), Output::Install { installer, name: cia }) => {
+        (Ok(Hashed { plan, stub }), Output::Install { installer, name: cia, .. }) => {
             // The installer lists and logs its own part.
             active.hand_over();
             installer.install_from(&mut CiaStream::new(source, &plan, stub), cia, plan.total());

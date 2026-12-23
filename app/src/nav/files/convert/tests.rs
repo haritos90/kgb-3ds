@@ -3,19 +3,26 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use server::cci;
+use server::install::Identity;
+use server::state::{Job, Kind, Reach, Subject};
 use ui::model::{Key, Tab, Touch};
 
-use super::Converting;
+use super::{Converting, Work};
 use crate::app::App;
+use crate::buttons::Buttons;
 use crate::nav::files::Page;
 use crate::nav::files::looks::{Found, Item, Look};
+use crate::nav::files::work::Converted;
 use crate::nav::tests::on;
-use crate::nav::{Flow, Nav};
+use crate::nav::{Flow, Keys, Nav};
+use crate::remote::Source;
 use crate::tests::{Bench, Fake, SpyFs, answered, card};
 use crate::view::View;
 use crate::whole::FsExt;
 
 const IMAGE: &str = "game.3ds";
+/// What the image's CIA installs.
+const PACKAGE: Identity = Identity { title: 0x0004_0000_0003_0600, version: Some(0x0410) };
 
 /// The Convert page open for an image on the card.
 fn convert_page(name: &str) -> Bench {
@@ -26,7 +33,8 @@ fn convert_page(name: &str) -> Bench {
     let files = &mut bench.nav.files;
     let entry = files.entries.iter().find(|entry| entry.name == IMAGE).unwrap().clone();
     let image = Item::new(&files.dir, &entry);
-    files.converting = Some(Converting { image, folder: "/".into(), name: "game.cia".into(), bytes: 4 });
+    files.converting =
+        Some(Converting { image, folder: "/".into(), name: "game.cia".into(), bytes: 4, package: PACKAGE });
     files.page = Page::Convert { cursor: 0 };
     bench
 }
@@ -70,7 +78,7 @@ fn a_conversion_without_certificates_opens_its_prompt() {
 #[test]
 fn a_conversion_already_running_says_so() {
     let mut bench = convert_page("convert-running");
-    let running = bench.app.state.begin(cci::job(IMAGE), 0, server::state::Reach::Anywhere);
+    let running = bench.app.state.begin(cci::job(IMAGE), 0, Reach::Anywhere);
     bench.tap(Touch::Row(2));
     assert_eq!(bench.toast().as_deref(), Some("Not converted: already running"));
     assert_eq!(bench.logged(), "CONVERT game.3ds: already running");
@@ -94,7 +102,8 @@ fn existing_target_is_checked_off_thread_inside_convert_worker() {
     let files = &mut bench.nav.files;
     let entry = files.entries.iter().find(|entry| entry.name == IMAGE).unwrap().clone();
     let image = Item::new(&files.dir, &entry);
-    files.converting = Some(Converting { image, folder: "/".into(), name: "game.cia".into(), bytes: 4 });
+    files.converting =
+        Some(Converting { image, folder: "/".into(), name: "game.cia".into(), bytes: 4, package: PACKAGE });
     files.page = Page::Convert { cursor: 0 };
     spy.clear();
     bench.fake.workers_apart.store(true, Ordering::Relaxed);
@@ -154,7 +163,7 @@ fn convert_folder_checks_path_off_thread_and_ignores_stale_result() {
     // Reopening Convert discards an earlier in-flight folder check.
     let entry = bench.nav.files.entries.iter().find(|entry| entry.name == IMAGE).unwrap().clone();
     let image = Item::new(&bench.nav.files.dir, &entry);
-    let facts = cci::Facts { name: None, bytes: 4 };
+    let facts = cci::Facts { name: None, bytes: 4, package: PACKAGE };
     bench.nav.files.looks.keep(image.clone(), Look { mtime: None, found: Found::Image(Ok(facts)) });
     assert!(bench.nav.files.convert_open(&image).is_none());
     assert!(matches!(bench.tap(Touch::Row(0)), Flow::Type(_)));
@@ -166,4 +175,23 @@ fn convert_folder_checks_path_off_thread_and_ignores_stale_result() {
     std::thread::sleep(Duration::from_millis(25));
     bench.screens();
     assert_eq!(bench.nav.files.converting.as_ref().map(|converting| converting.folder.as_str()), Some("/"));
+}
+
+#[test]
+fn only_the_console_vouches_for_an_image_it_installs() {
+    for (source, vouched) in [(Source::Page, None), (Source::Console, Some(PACKAGE))] {
+        let mut bench = convert_page("convert-chosen");
+        // Behind a long job the order waits to be read.
+        let long = bench.app.state.begin(Job::new(Kind::Delete, Subject::Name("films".into())), 0, Reach::Anywhere);
+        long.transfer.set_long(true);
+        let none = Buttons::empty();
+        bench.keys(&Keys::new(none, none, none, (none, 0), Some(Touch::Row(3))).by(source));
+        drop(long);
+        let Some(Work::Convert { to: Converted::Install { chosen, .. }, .. }) =
+            bench.nav.files.queue.next(&bench.app.state)
+        else {
+            panic!("no install waits")
+        };
+        assert_eq!(chosen, vouched, "{source:?}");
+    }
 }

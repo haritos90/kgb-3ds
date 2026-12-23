@@ -13,7 +13,7 @@ use crate::config::Settings;
 use crate::files::tripwire::{Act, Moment, Op, Snag};
 use crate::host::{HostFs, HostSystem};
 use crate::lock::LockExt;
-use crate::platform::Titles;
+use crate::platform::{Media, Titles};
 
 const TITLE: u64 = 0x0004000000030600;
 const SAVE_BYTES: u32 = 0x80000;
@@ -269,7 +269,8 @@ fn installing_directly_streams_the_same_cia() {
     let written = std::fs::read(root.join("a.cia")).unwrap();
     let system = Arc::new(HostSystem::default());
     let installer = Installer::start(system.clone(), fs.clone(), state.clone()).unwrap();
-    convert_image(fs.as_ref(), &state, "/a.3ds", &chain(), Output::Install { installer: &installer, name: "a.cia" });
+    let output = Output::Install { installer: &installer, name: "a.cia", chosen: None };
+    convert_image(fs.as_ref(), &state, "/a.3ds", &chain(), output);
     let deadline = Instant::now() + Duration::from_secs(5);
     while state.installs_ok() == 0 {
         assert!(Instant::now() < deadline, "{:?}", log(&state));
@@ -357,4 +358,27 @@ fn cia_stream_writes_strictly_aligned_blocks_from_offset_zero() {
     let (last_offset, last_len) = *recorded.writes.last().unwrap();
     assert_eq!(last_offset % BUFFER_SIZE as u64, 0);
     assert!(last_len > 0 && last_len <= BUFFER_SIZE);
+}
+
+#[test]
+fn an_image_of_the_app_installs_only_as_the_console_chose_it() {
+    let (_root, fs) = folder("own", &[("a.3ds", &decrypted())]);
+    let (fs, state) = (Arc::new(fs), State::new(Settings::default()));
+    let mut system = HostSystem::default();
+    (system.own, system.replaces) = (Some((TITLE, Media::Sd)), true);
+    let system = Arc::new(system);
+    let installer = Installer::start(system.clone(), fs.clone(), state.clone()).unwrap();
+    let seen = inspect(fs.as_ref(), "/a.3ds", 1).unwrap().package;
+    let other = Identity { title: TITLE + 0x100, ..seen };
+    for (chosen, ending) in [
+        (None, Some("CONVERT a.3ds: KGB package not signed")),
+        (Some(other), Some("CONVERT a.3ds: package is not the signed release")),
+        (Some(seen), None),
+    ] {
+        let output = Output::Install { installer: &installer, name: "a.cia", chosen };
+        convert_image(fs.as_ref(), &state, "/a.3ds", &chain(), output);
+        assert_eq!(system.installed.locked().is_empty(), ending.is_some(), "{chosen:?}");
+        assert!(ending.is_none_or(|line| log(&state).last().is_some_and(|last| last == line)), "{:?}", log(&state));
+    }
+    installer.stop();
 }

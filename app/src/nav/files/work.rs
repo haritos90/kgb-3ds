@@ -1,12 +1,13 @@
 //! Work the Files tab starts: installs, file jobs, extracting, converting.
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use server::archive;
 use server::cci::{self, Output};
 use server::ds;
 use server::failure::{Failure, Fault};
 use server::files::{self as jobs, Job};
+use server::install::Identity;
 use server::lock::LockExt;
 use server::paths;
 use server::platform::{Fs, Worker};
@@ -45,7 +46,33 @@ fn begin(app: &App, worker: Worker, job: &state::Job, run: Box<dyn FnOnce() + Se
     started
 }
 
-pub fn install(app: &App, path: &str, deletes_source: bool) {
+/// Who chose a package to install.
+pub enum Chosen {
+    /// A page, which never vouches for this app's own.
+    ByPage,
+    /// The console, just now.
+    Now,
+    /// The console, before a wait; what it was then.
+    Before(Arc<OnceLock<Identity>>),
+}
+
+impl Chosen {
+    /// Reads `path` off the screen thread, before its install waits.
+    pub fn before(app: &App, path: &str) -> Chosen {
+        let read = Arc::new(OnceLock::new());
+        let (open, seen, source) = (app.installer_opener(), read.clone(), path.to_string());
+        let job = state::Job::new(state::Kind::Queued, Subject::Name(paths::name(path).into()));
+        let run = Box::new(move || {
+            if let Some(package) = open().ok().and_then(|installer| installer.inspect(&source).ok()) {
+                seen.set(package).ok();
+            }
+        });
+        background(app, Worker::Lane, &job, run);
+        Chosen::Before(read)
+    }
+}
+
+pub fn install(app: &App, path: &str, deletes_source: bool, chosen: Chosen) {
     let name = paths::name(path);
     let busy = |transfer: &Arc<Transfer>| transfer.job().package().is_some_and(|package| paths::name(package) == name);
     if app.state.with_transfers(|list| list.iter().any(busy)) {
@@ -64,8 +91,14 @@ pub fn install(app: &App, path: &str, deletes_source: bool) {
             refusals.toast(Toast::QueuedAlready, &[&name]);
             return;
         }
-        let queued =
-            open().map_err(Fault::from).and_then(|installer| installer.install_file(&path, &name, deletes_source));
+        let queued = open().map_err(Fault::from).and_then(|installer| {
+            let chosen = match chosen {
+                Chosen::Now => return installer.install_file(&path, &name, deletes_source),
+                Chosen::Before(read) => read.get().copied(),
+                Chosen::ByPage => None,
+            };
+            installer.install_chosen(&path, &name, deletes_source, chosen)
+        });
         if let Err(fault) = queued {
             refuse_install(&state, &refusals, &name, fault, Blocked::Install);
         }
@@ -200,8 +233,8 @@ pub fn measure(app: &App, paths: Vec<String>, answer: Arc<Mutex<Option<Measured>
 pub enum Converted {
     /// A new CIA file at this path.
     File(String),
-    /// Straight into the installer, under this name.
-    Install(String),
+    /// Straight into the installer, as the console `chosen` it.
+    Install { name: String, chosen: Option<Identity> },
 }
 
 /// Converts the image at `path` to `to`, as a job.
@@ -230,7 +263,7 @@ pub fn convert(app: &App, path: String, to: Converted) {
                 }
                 None
             }
-            Converted::Install(_) => match open() {
+            Converted::Install { .. } => match open() {
                 Ok(installer) => Some(installer),
                 Err(error) => return refuse_install(&state, &refusals, &name, Fault::from(error), Blocked::Image),
             },
@@ -244,8 +277,10 @@ pub fn convert(app: &App, path: String, to: Converted) {
         };
         let output = match (&to, &installer) {
             (Converted::File(target), _) => Output::File(target),
-            (Converted::Install(cia), Some(installer)) => Output::Install { installer, name: cia },
-            (Converted::Install(_), None) => return,
+            (Converted::Install { name, chosen }, Some(installer)) => {
+                Output::Install { installer, name, chosen: *chosen }
+            }
+            (Converted::Install { .. }, None) => return,
         };
         cci::convert_image(fs.as_ref(), &state, &path, &chain, output);
     });

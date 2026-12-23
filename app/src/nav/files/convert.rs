@@ -5,6 +5,7 @@ use std::io;
 use server::cci::{self, CIA_EXTENSION};
 use server::failure::Failure;
 use server::file_type::{self, FileType};
+use server::install::Identity;
 use server::paths;
 use server::platform::Package;
 use server::state::Note;
@@ -21,6 +22,7 @@ use super::work::Converted;
 use super::{Ask, Effect, Frame, Keys, Page, State, actions, storages};
 use crate::app::App;
 use crate::language;
+use crate::remote::Source;
 
 /// One cell of the Convert page.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -41,6 +43,8 @@ pub struct Converting {
     name: String,
     /// The CIA's size.
     bytes: u64,
+    /// What the CIA installs.
+    package: Identity,
 }
 
 impl Converting {
@@ -81,7 +85,8 @@ impl State {
             Found::Image(Ok(facts)) => {
                 let name = cci::file_name(facts.name.as_deref(), &item.path);
                 let folder = paths::parent(&item.path).to_string();
-                self.converting = Some(Converting { image: item.clone(), folder, name, bytes: facts.bytes });
+                let (image, bytes, package) = (item.clone(), facts.bytes, facts.package);
+                self.converting = Some(Converting { image, folder, name, bytes, package });
                 self.folder_turn = self.folder_turn.wrapping_add(1);
                 self.page = Page::Convert { cursor: 0 };
                 None
@@ -134,10 +139,14 @@ impl State {
         if let Some(failure) = (!is_direct).then(|| self.file_refused(frame, converting)).flatten() {
             return Effect::Ask(Ask::Blocked { name: converting.name.clone(), why: Blocked::Image(failure) });
         }
-        let Some(Converting { image, folder, name, .. }) = self.converting.take() else { return Effect::None };
+        let Some(Converting { image, folder, name, package, .. }) = self.converting.take() else {
+            return Effect::None;
+        };
         self.folder_turn = self.folder_turn.wrapping_add(1);
         self.page = Page::List;
-        let to = if is_direct { Converted::Install(name) } else { Converted::File(paths::join(&folder, &name)) };
+        let chosen = (self.source == Source::Console).then_some(package);
+        let to =
+            if is_direct { Converted::Install { name, chosen } } else { Converted::File(paths::join(&folder, &name)) };
         self.submit(frame.app, Work::Convert { path: image.path, to });
         Effect::None
     }
