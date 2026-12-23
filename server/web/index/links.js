@@ -11,7 +11,7 @@ async function sendLinks(text) {
   }
   const refused = links.filter((l) => !l.queued),
     first = refused[0];
-  return { left: refused.map((l) => l.link).join("\n"), why: first ? first.link + ": " + fault(first, first.error).message : "" };
+  return { left: refused.map((l) => l.link).join("\n"), why: first ? first.link + ": " + onward(fault(first, first.error).message) : "" };
 }
 // The field grows with its lines, up to four.
 const fitLinks = (box) => (box.rows = Math.min(4, Math.max(1, box.value.split("\n").length)));

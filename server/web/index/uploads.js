@@ -69,7 +69,7 @@ async function cancelUpload(j) {
   try {
     await request(partURL(j), { method: "DELETE", headers: uploadHeaders(j) });
   } catch (e) {
-    notice(nameOf(j.target) + ": " + e.message);
+    notice(nameOf(j.target) + ": " + onward(e.message));
   }
   finish(j, "cancelled");
 }

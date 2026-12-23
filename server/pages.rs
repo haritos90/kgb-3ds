@@ -208,8 +208,8 @@ impl Known {
         let failures = names(text, FAILURES).into_iter().map(|key| {
             let found = self.failures.iter().find(|failure| failure.key == key);
             let failure = found.unwrap_or_else(|| panic!("{page}: no failure `{key}`"));
-            let (message, fix) = (self.text(page, &failure.message), capitalized(self.text(page, &failure.fix)));
-            pair(key, format!("[{},{}]", quoted(message), quoted(&fix)))
+            let [message, fix] = [&failure.message, &failure.fix].map(|key| quoted(&capitalized(self.text(page, key))));
+            pair(key, format!("[{message},{fix}]"))
         });
         let constants = names(text, CONSTANTS).into_iter().map(|name| pair(name, self.constant(page, name).script()));
         let table = |name: &str, items: Vec<String>| format!("const {name} = {{{}}};", items.join(","));

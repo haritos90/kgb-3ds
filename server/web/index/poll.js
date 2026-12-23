@@ -64,7 +64,7 @@ function checkEnded(stamp) {
       if (alert && warnedInstalls.get(name) !== alert) unshown.push(name + " · " + alert);
       warnedInstalls.delete(name);
     }
-    if (failedAdded.length) notice(failedAdded.map((r) => r.name + ": " + fault(r, r.message).brief).join(" · "));
+    if (failedAdded.length) notice(failedAdded.map((r) => r.name + ": " + onward(fault(r, r.message).brief)).join(" · "));
     else if (unshown.length) notice(unshown.join(" · "), "warn");
     // Work elsewhere, or an install and delete, changes the folder.
     if (endedSeen != null && S.v === "files" && performance.now() - listedAt > 4 * relistMs) list(true);

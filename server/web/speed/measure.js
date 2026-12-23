@@ -112,7 +112,7 @@ const parsed = (text) => {
 // A failure of `F`, as the server writes its line.
 function failed(known, detail) {
   const [cause, fix] = known;
-  const line = cause + (fix ? ", " + fix.toLowerCase() : "") + (detail ? " (" + detail + ")" : "");
+  const line = cause + (fix ? ", " + onward(fix) : "") + (detail ? " (" + detail + ")" : "");
   return Object.assign(Error(line), { failure: known, brief: cause });
 }
 // A reply's failure by code, else in its own words.

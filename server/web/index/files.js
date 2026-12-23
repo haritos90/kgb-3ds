@@ -189,7 +189,7 @@ function mkdir() {
 // Undo: what a restore brought back, or why not.
 function undone(r) {
   const back = r.restored[0];
-  if (r.failed && r.failed.length) notice(r.failed.map((f) => nameOf(f.path) + ": " + fault(f, "").brief).join(" · "));
+  if (r.failed && r.failed.length) notice(r.failed.map((f) => nameOf(f.path) + ": " + onward(fault(f, "").brief)).join(" · "));
   else if (r.kept && back) offerUndo([r.kept], nameOf(back.path));
   list(true);
   poll();

@@ -14,3 +14,5 @@ const number = (value, places) => {
 };
 // A whole count, its thousands set apart.
 const count = (n) => number(Math.round(n), 0);
+// A text that goes on a line: its capital stays only in a name, such as NAND.
+const onward = (text) => (/^\p{Lu}[^\s\p{Lu}]*(\s|$)/u.test(text) ? text.charAt(0).toLowerCase() + text.slice(1) : text);
