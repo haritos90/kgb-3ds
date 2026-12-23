@@ -13,6 +13,7 @@ use ctru_sys::{
     FSUSER_OpenDirectory, FSUSER_OpenFile, FSUSER_RenameDirectory, FSUSER_RenameFile, Handle, PATH_ASCII, PATH_BINARY,
     PATH_EMPTY, PATH_UTF16, SYSTEM_MEDIATYPE_CTR_NAND, SYSTEM_MEDIATYPE_SD, SYSTEM_MEDIATYPE_TWL_NAND,
 };
+use server::card;
 use server::clock;
 use server::failure::Failure;
 use server::platform::{Entry, FileRead, FileWrite, Fs, SaveArchive, Space};
@@ -313,15 +314,25 @@ impl Fs for Archive {
         if path == "/" {
             return Ok(Entry { name, is_folder: true, size: 0, mtime: None, is_hidden: false });
         }
-        if let Ok(h) = self.open_file(path, u32::from(FS_OPEN_READ)) {
-            let size = file_size(h);
-            close_file(h);
-            return Ok(Entry { name, is_folder: false, size: size?, mtime: self.timestamp(path), is_hidden: false });
-        }
+        let as_file = match self.open_file(path, u32::from(FS_OPEN_READ)) {
+            Ok(h) => {
+                let size = file_size(h);
+                close_file(h);
+                return Ok(Entry {
+                    name,
+                    is_folder: false,
+                    size: size?,
+                    mtime: self.timestamp(path),
+                    is_hidden: false,
+                });
+            }
+            Err(error) => error,
+        };
         let w = Wide::new(path);
         let mut handle: Handle = 0;
         // SAFETY: a live handle slot; `w` outlives the call.
-        check(unsafe { FSUSER_OpenDirectory(&raw mut handle, self.arch, w.path()) })?;
+        check(unsafe { FSUSER_OpenDirectory(&raw mut handle, self.arch, w.path()) })
+            .map_err(|as_folder| card::opens_as_neither(as_file, as_folder))?;
         close_dir(handle);
         Ok(Entry { name, is_folder: true, size: 0, mtime: self.timestamp(path), is_hidden: false })
     }

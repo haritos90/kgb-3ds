@@ -250,3 +250,12 @@ fn ensure_dir_accepts_a_concurrent_folder_and_refuses_a_concurrent_file() {
     assert_eq!((error.kind(), Failure::of_io(&error)), (io::ErrorKind::AlreadyExists, Failure::Exists));
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn a_name_is_missing_only_when_neither_open_failed_otherwise() {
+    use io::ErrorKind::{NotFound, Other, PermissionDenied};
+    let told = |file: io::ErrorKind, folder: io::ErrorKind| opens_as_neither(file.into(), folder.into()).kind();
+    assert_eq!(told(NotFound, NotFound), NotFound);
+    assert_eq!([told(Other, NotFound), told(NotFound, Other)], [Other; 2]);
+    assert_eq!(told(PermissionDenied, Other), PermissionDenied);
+}

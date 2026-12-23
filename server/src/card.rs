@@ -206,6 +206,12 @@ pub fn is_left_by(path: &str, file: &str) -> bool {
     left.any(|beside| paths::is_same(path, &beside)) || is_former_aside()
 }
 
+/// Why `path` opens as neither a file nor folder.
+pub fn opens_as_neither(as_file: io::Error, as_folder: io::Error) -> io::Error {
+    // Only both together say that nothing is there.
+    if as_file.kind() == io::ErrorKind::NotFound { as_folder } else { as_file }
+}
+
 #[inline(never)]
 pub fn metadata(fs: &dyn Fs, path: &str) -> io::Result<Option<Entry>> {
     match fs.stat(path) {
