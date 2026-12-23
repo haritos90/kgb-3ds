@@ -134,12 +134,17 @@ impl Lights {
         let is_lid_open = self.is_lid_open(shell, now);
         let Some(leaving) = &mut self.leaving else { return true };
         // Closed since the ask: held as if asked under it.
-        if action.is_jump() && !is_lid_open && !leaving.is_held {
+        if leaving.is_closing && action.is_jump() && !is_lid_open {
             (leaving.is_held, leaving.is_closing) = (true, false);
             wait_for_lid(state, action);
         }
         if !leaving.is_held {
             return true;
+        }
+        // Text typed since comes first; meanwhile it serves.
+        if leaving.is_closing && shell.holds_text() {
+            leaving.is_closing = false;
+            state.reopen();
         }
         let is_free = is_lid_open && !leaving.waits_for_work(state) && !shell.holds_text();
         // Screens dark by choice come on by the usual path.

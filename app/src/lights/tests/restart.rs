@@ -98,3 +98,25 @@ fn an_install_queued_behind_a_closing_holds_no_restart() {
     bench.later(UPDATE_RESTART_PAUSE);
     assert!(bench.frame(NO_INPUT, None), "each waits for the other");
 }
+
+#[test]
+fn a_closing_restart_serves_again_once_the_lid_shuts_or_text_is_typed() {
+    let mut bench = Bench::new(&Settings::default());
+    bench.work = SERVING_UNDER_LID;
+    assert!(!bench.frame(NO_INPUT, Some(Power::Restart)) && bench.state.is_closing());
+    bench.console.lid_open = false;
+    assert!(!bench.frame(NO_INPUT, None));
+    assert!(!bench.state.is_closing() && bench.has_logged(&Note::restart_waits_for_lid()));
+    bench.later(UPDATE_RESTART_PAUSE * 4);
+    assert!(!bench.frame(NO_INPUT, None) && !bench.state.is_closing(), "a page is refused for hours");
+    bench.console.lid_open = true;
+    assert!(!bench.frame(NO_INPUT, None) && !bench.frame(NO_INPUT, None));
+    assert!(bench.state.is_closing(), "lit again, it closes");
+    // Typed in the moment before it goes.
+    bench.console.unsaved = "scale = 2";
+    assert!(!bench.frame(NO_INPUT, None) && !bench.state.is_closing());
+    bench.console.unsaved = "";
+    assert!(!bench.frame(NO_INPUT, None) && bench.state.is_closing());
+    bench.later(RESTART_SETTLE);
+    assert!(bench.frame(NO_INPUT, None));
+}
