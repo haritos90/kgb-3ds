@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, HashSet};
 use super::{Work, answered, is_folder};
 use crate::card::metadata;
 use crate::failure::{Failure, Fault, Result};
+use crate::homebrew::standing::lists;
 use crate::install::errand::Turn;
 use crate::paths;
 use crate::state::Versions;
@@ -120,11 +121,13 @@ impl Work<'_, '_> {
     pub(super) fn install_from(&mut self, source: &str, package: &str) -> Result<u64> {
         let Work { follow, turn, transfer, order, placed, owned, journal, .. } = self;
         let mut agree = |turn: &Turn<'_>, title: u64, versions: Versions| {
-            let is_own = placed.titles().contains(&title) || owned.has_title(title);
-            let holder = owned.title_holder(title).filter(|_| !placed.titles().contains(&title));
+            let is_placed = placed.titles().contains(&title);
+            let is_own = owned.has_title(title) || lists(&order.ids, title);
+            let is_older = versions.from.is_some_and(|from| versions.to.is_some_and(|to| to < from));
+            let holder = owned.title_holder(title).filter(|_| !is_placed);
             if let Some(installed) = versions.from
-                && !order.origin.is_signed()
-                && !is_own
+                && !is_placed
+                && (!is_own || (is_older && !order.is_step_back))
             {
                 let package = versions.to.ok_or(Failure::InvalidCiaHeader)?;
                 let (name, holder) = (name(turn, title), holder.clone());

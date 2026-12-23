@@ -81,7 +81,8 @@ pub(super) fn plan(lines: &[Line<'_>]) -> Plan {
 pub(super) fn order(app: &str, script: &str, lines: &[Line<'_>]) -> Order {
     let (version, released) = ("v1.0".into(), "2026-05-01".into());
     let (app, script, plan) = (app.into(), script.into(), plan(lines));
-    Order { origin: Origin::Table, app, script, version, released, plan, named: Vec::new() }
+    let (named, ids, is_step_back) = (Vec::new(), Vec::new(), false);
+    Order { origin: Origin::Table, app, script, version, released, plan, named, ids, is_step_back }
 }
 
 /// Gives the undo space `megabytes`; none turns it off.

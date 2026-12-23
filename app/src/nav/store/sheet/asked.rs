@@ -60,18 +60,19 @@ fn ends() -> Line {
     Line::alone(language::text(Label::PromptCancelEnds), Tone::Muted)
 }
 
-/// An added store's package over an installed title.
+/// A package over an installed title, which undo cannot keep.
 fn replacing(of: &Replaced) -> Wording {
     let name = of.name.clone().unwrap_or_else(|| title_id::hex(of.title).to_string());
     let [installed, package] = [of.installed, of.package].map(|version| version.to_string());
     let change = language::fill(Label::JobVersionChange, &[&installed, &package]);
     let replaces = Line::alone(language::fill(Label::PlanReplaces, &[&name]), Tone::Plain);
     let versions = Line::alone(change.clone(), if of.is_older() { Tone::Warn } else { Tone::Plain });
+    let forever = Line::alone(language::counted(Label::PromptModsForever, 1), Tone::Bad);
     let holder = of.holder.iter().map(|holder| fact(Label::GroupApp, holder.app.as_str()));
     let facts = [fact(Label::FactReplaces, name), Pair::new(String::new(), change)].into_iter().chain(holder);
     Wording {
         title: Label::PromptStoreAsks,
-        lines: vec![replaces, versions, ends()],
+        lines: vec![replaces, versions, forever, ends()],
         no: Label::ButtonCancel,
         yes: Label::ButtonContinue,
         is_dangerous: true,

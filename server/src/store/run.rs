@@ -46,6 +46,10 @@ pub struct Order {
     pub plan: Plan,
     /// Files and folders of others that its sheet named.
     pub named: Vec<String>,
+    /// Titles that the signed table gives the app.
+    pub ids: Vec<u64>,
+    /// Its sheet told of an older version.
+    pub is_step_back: bool,
 }
 
 impl Order {
@@ -296,13 +300,8 @@ impl Work<'_, '_> {
     fn land(&mut self, at: usize, into: Option<&str>, files: &[(String, String)], folders: &[String]) -> Result<()> {
         let later = std::mem::take(&mut self.later);
         // A folder already there is not changed.
-        let mut made = Vec::new();
-        for folder in folders {
-            if !is_folder(self.turn.fs(), folder).unwrap_or(false) {
-                made.push(folder.clone());
-            }
-        }
-        let folders = &made[..];
+        let is_new = |folder: &&String| !is_folder(self.turn.fs(), folder).unwrap_or(false);
+        let folders = &folders.iter().filter(is_new).cloned().collect::<Vec<String>>()[..];
         if files.is_empty() && folders.is_empty() {
             return Ok(());
         }
@@ -455,10 +454,10 @@ impl Work<'_, '_> {
         }
         let touched = self.touched(path, &[path])?;
         self.keep_program(touched.iter())?;
-        if !self.order.origin.is_signed() {
+        let is_signed = self.order.origin.is_signed();
+        if !is_signed {
             self.agree(None, touched.iter())?;
         }
-        let is_signed = self.order.origin.is_signed();
         let is_own = |path: &str| self.owned.holds(self.turn.fs(), path, &self.placed);
         // Nothing but its own files needs no question.
         if !is_signed || !every_file(self.turn.fs(), path, is_own) {

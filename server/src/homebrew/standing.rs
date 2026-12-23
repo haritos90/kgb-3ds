@@ -19,11 +19,16 @@ pub fn is_same_text(before: &str, after: &str) -> bool {
     before.chars().flat_map(char::to_lowercase).eq(after.chars().flat_map(char::to_lowercase))
 }
 
-/// Whether `release` lists the title; DSiWare by full ID.
+/// Whether `release` lists the title.
 pub fn lists_title(release: &Release, title: u64) -> bool {
+    lists(&release.ids, title)
+}
+
+/// Whether `ids` hold the title; DSiWare by full ID.
+pub fn lists(ids: &[u64], title: u64) -> bool {
     // Universal-DB may list every bit above the variation.
     let listed = [u64::from(unique_id(title)), u64::from(title_id::low(title) >> UNIQUE_SHIFT)];
-    release.ids.iter().any(|id| *id == title || (!title_id::is_dsiware(title) && listed.contains(id)))
+    ids.iter().any(|id| *id == title || (!title_id::is_dsiware(title) && listed.contains(id)))
 }
 
 /// The first release listing the title.

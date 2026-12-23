@@ -91,7 +91,7 @@ pub enum Ask {
     Guarded(Listed),
     /// Whether these may go for good: undo cannot keep them.
     Lost(Listed),
-    /// Whether an added store's package may replace this title.
+    /// Whether a package may replace this title.
     Title(Replaced),
     /// Whether these files of others may change.
     Theirs(Theirs),

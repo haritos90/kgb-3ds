@@ -1,4 +1,4 @@
-//! What an added store's run asks about other stores' apps.
+//! What a run asks about files and titles of others.
 
 use super::*;
 use crate::platform::{Media, Title, Titles};
@@ -101,12 +101,50 @@ fn a_title_is_asked_about_only_while_another_installed_it() {
     for _ in 0..2 {
         rig.end(&rig.start(nice(&twice))).unwrap();
     }
-    // A signed script asks nothing, and takes the title over.
-    good(&rig, &Origin::Table, &PACKAGE);
+    // The table gives it to another app, too.
+    rig.end(&rig.start(Order { ids: vec![TITLE], ..order("Good", "a", &PACKAGE) })).unwrap();
     assert_eq!(told(&rig, &Origin::Table, "Good").titles, [TITLE]);
     let follow = rig.start(nice(&twice));
     assert!(matches!(answer(&follow, true), Ask::Title(_)));
     assert_eq!((rig.end(&follow), told(&rig, &Origin::Table, "Good").titles.len()), (Ok(()), 0));
+}
+
+#[test]
+fn a_signed_package_asks_over_a_strange_or_newer_title() {
+    let (table, noted) = (vec![TITLE], || vec![]);
+    // IDs, whether noted, versions, whether told, whether asked.
+    let cases = [
+        ("strange", noted(), false, OLD, NEW, false, true),
+        ("listed", table.clone(), false, OLD, NEW, false, false),
+        ("listed-older", table.clone(), false, NEW, OLD, false, true),
+        ("listed-told", table, false, NEW, OLD, true, false),
+        ("noted", noted(), true, OLD, NEW, false, false),
+        ("noted-again", noted(), true, OLD, OLD, false, false),
+        ("noted-older", noted(), true, NEW, OLD, false, true),
+        ("noted-told", noted(), true, NEW, OLD, true, false),
+    ];
+    for (test, ids, is_noted, from, to, is_step_back, is_asked) in cases {
+        let rig = rig(&format!("signed-title-{test}"));
+        rig.serve("/a.cia", &package(from));
+        if is_noted {
+            good(&rig, &Origin::Table, &PACKAGE);
+        } else {
+            rig.system.add_title(Title { id: TITLE, media: Some(Media::Sd), version: from, ..Title::default() });
+        }
+        rig.serve("/a.cia", &package(to));
+        let start = || rig.start(Order { ids: ids.clone(), is_step_back, ..order("Good", "a", &PACKAGE) });
+        if is_asked {
+            let follow = start();
+            let Ask::Title(asked) = answer(&follow, false) else { panic!("{test}: another question") };
+            assert_eq!((asked.title, asked.is_older(), asked.holder), (TITLE, to < from, None), "{test}");
+            assert_eq!((rig.end(&follow), version(&rig)), (Err(Fault::cancelled()), Some(from)), "{test}");
+        }
+        let follow = start();
+        if is_asked {
+            answer(&follow, true);
+        }
+        assert_eq!((rig.end(&follow), version(&rig)), (Ok(()), Some(to)), "{test}");
+    }
 }
 
 #[test]

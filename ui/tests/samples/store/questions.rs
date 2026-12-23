@@ -43,9 +43,10 @@ fn asks_lost() -> BottomScreen {
     asks(Label::PromptWithoutUndo, lines, (Label::ButtonCancel, Label::ButtonContinue), true)
 }
 
-/// An added store's package that would replace a title.
+/// A package that would replace another title.
 fn asks_title() -> BottomScreen {
-    let lines = vec![plain(fill(Label::PlanReplaces, &[APP])), warned(own("2.1.0 → 2.0.0")), ends()];
+    let forever = Line::alone(counted(Label::PromptModsForever, 1), Tone::Bad);
+    let lines = vec![plain(fill(Label::PlanReplaces, &[APP])), warned(own("2.1.0 → 2.0.0")), forever, ends()];
     asks(Label::PromptStoreAsks, lines, (Label::ButtonCancel, Label::ButtonContinue), true)
 }
 
