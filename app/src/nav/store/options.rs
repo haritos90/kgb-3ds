@@ -91,6 +91,14 @@ impl State {
         self.page = page;
     }
 
+    /// Opens Details on the table's app called `name`.
+    pub fn show(&mut self, name: String) {
+        self.show_at(0);
+        self.homebrew.show(name.clone());
+        self.details.open();
+        (self.page, self.opened) = (Page::Details, Some(Target::App(name)));
+    }
+
     /// Keeps the cursor on the page's row; closes without it.
     pub(super) fn follow_opened(&mut self) {
         if !matches!(self.page, Page::Options | Page::Details) {

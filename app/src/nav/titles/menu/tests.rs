@@ -27,8 +27,6 @@ mod gone;
 mod kinds;
 mod listed;
 
-/// Delete's place in a `.3dsx` file's menu.
-const DELETE_ROW: usize = 3;
 /// Frames enough to read the files and take them.
 const FRAMES: usize = 4;
 /// How long the stand-in waits for the job's ask.
@@ -87,10 +85,16 @@ fn settled(bench: &mut Bench) -> Vec<String> {
     (0..FRAMES).map(|_| shown(bench)).last().unwrap_or_default()
 }
 
+/// Taps Delete, the last row of a program's menu.
+fn tap_delete(bench: &mut Bench) {
+    let last = menu(bench).len() - 1;
+    bench.tap(Touch::Row(last));
+}
+
 /// Delete chosen from the menu of the selected program.
 fn choose_delete(bench: &mut Bench) {
     bench.press(Key::A);
-    bench.tap(Touch::Row(DELETE_ROW));
+    tap_delete(bench);
 }
 
 /// The job that ended last, as Activity lists it.
@@ -116,7 +120,7 @@ fn on_a_full_card_a_programs_delete_has_no_way_back() {
     let mut bench = on_programs("delete-full-card", &["/3ds/Tool.3dsx"], "Tool.3dsx");
     fill_card(&mut bench);
     bench.press(Key::A);
-    bench.tap(Touch::Row(DELETE_ROW));
+    tap_delete(&mut bench);
     assert_eq!(words(&prompt(&mut bench)).2, ["Undo cannot keep it: no way back"]);
 }
 
@@ -126,7 +130,7 @@ fn delete_asks_by_the_programs_name_and_then_removes_it_with_its_empty_folder() 
     bench.press(Key::A);
     let rows = menu(&mut bench);
     assert_eq!(rows.last(), Some(&(language::string(Label::TitleDelete), true)));
-    bench.tap(Touch::Row(DELETE_ROW));
+    tap_delete(&mut bench);
     let asked = prompt(&mut bench);
     assert_eq!(words(&asked), ("Delete?".to_string(), "Tool.3dsx".to_string(), vec!["Undo puts it back".to_string()]));
     assert_eq!(asked.confirm.as_ref().map(|confirm| confirm.label.as_str()), Some("Delete"));
@@ -190,7 +194,7 @@ fn the_app_running_as_a_3dsx_keeps_its_own_file_and_all_others_stay_deletable() 
     bench.fake.runs_as_homebrew.store(true, Ordering::Relaxed);
     bench.press(Key::A);
     assert_eq!(enabled(&mut bench), Some(false));
-    bench.tap(Touch::Row(DELETE_ROW));
+    tap_delete(&mut bench);
     assert!(bench.screens().1.prompt.is_none(), "a greyed row asks nothing");
     assert!(bench.app.sd.stat(&own).is_ok());
     bench.press(Key::B);

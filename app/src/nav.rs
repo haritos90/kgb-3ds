@@ -1,5 +1,6 @@
 //! Tabs, lists and prompts: input to actions, state to screens.
 
+mod across;
 mod activity;
 mod asking;
 mod beacon;
@@ -378,14 +379,9 @@ impl Nav {
             }
             Effect::DropRestart => app.cancel_restart(),
             Effect::FilesChanged => self.files.reload(),
-            Effect::ShowFile(path) => {
-                self.enter(Tab::Files, app);
-                self.files.show(&path);
-            }
-            Effect::PlayAudio { folder, files, first } => {
-                self.enter(Tab::Music, app);
-                self.music.play_from_files(app, &folder, &files, first, Instant::now());
-            }
+            Effect::ShowFile(path) => self.show_file(app, &path),
+            Effect::ShowInStore(name) => self.show_in_store(app, name),
+            Effect::PlayAudio { folder, files, first } => self.play_audio(app, &folder, &files, first),
             Effect::Screenshot => return Flow::Screenshot,
             Effect::ScreensOff => return Flow::Dark,
             Effect::Notes => self.notes = Some(notes::Notes::carried(reader::size(&app.state.settings()))),

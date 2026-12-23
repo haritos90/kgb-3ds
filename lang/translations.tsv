@@ -478,6 +478,7 @@ log_nand_pin	SMALL	316	53	Info: NAND PIN: {pin}
 log_nand_open_failed	SMALL	316	53	OPEN {storage}: {cause}
 log_nand_change_refused	SMALL	316	53	CHANGE {change}: NAND access off
 title_show_in_files	BODY	240	34	Show in {tab_files}
+title_show_in_store	BODY	240	34	Show in {tab_store}
 title_game_file	BODY	240	34	Game file
 title_properties	BODY	240	34	Details
 title_launch	BODY	240	34	Launch

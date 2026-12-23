@@ -154,6 +154,13 @@ impl Homebrew {
         self.selected = self.name(self.chosen.cursor.cursor()).cloned();
     }
 
+    /// Lists every app again, the cursor on `name`.
+    pub fn show(&mut self, name: String) {
+        self.chosen.search.clear();
+        (self.chosen.filter, self.category) = (Filter::All, None);
+        (self.built, self.selected) = (None, Some(name));
+    }
+
     /// Forgets the selected app, as for a new search.
     pub fn go_to_top(&mut self) {
         (self.chosen.cursor, self.selected) = (RowCursor::default(), None);

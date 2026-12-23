@@ -1,6 +1,7 @@
 //! The selected row's actions, opened with A.
 
 use server::ds::twilight;
+use server::homebrew::standing::Standing;
 use server::platform::Media;
 use server::retroarch;
 use server::storage::saves::keeps_save;
@@ -10,6 +11,7 @@ use ui::model::{Bottom, Key, List, Menu, MenuRow, Opens, Place, Tone};
 use ui::screens::MENU_WINDOW;
 
 use super::panel::PENDING;
+use super::release::latest;
 use super::uninstall::Sheet;
 use super::{Origin, Page, State, export, homebrew, own_id, patching};
 use crate::app::App;
@@ -20,6 +22,8 @@ use crate::nav::{Ask, Effect, Frame, Keys, RowCursor};
 /// The menu's rows, top to bottom.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Row {
+    /// Opens the Store on the app, there to be updated.
+    ShowInStore,
     /// Opens Files at the file, or at an icon's game.
     ShowInFiles,
     Properties,
@@ -108,12 +112,15 @@ impl State {
 
     /// The rows that apply to the row under the cursor.
     fn menu_rows(&self) -> Vec<Row> {
-        let rows = self.kind_rows();
-        let Some(starts) = self.current().and_then(Family::starts) else { return rows.to_vec() };
+        let (launch, rest) = self.kind_rows().split_at(1);
+        let listed: &[Row] = if self.published().is_some() { &[Row::ShowInStore] } else { &[] };
         // An icon shows its game file, and its loss.
-        let gone: &[Row] = if starts.is_there == Some(false) { &[Row::GameFile] } else { &[] };
-        let (launch, rest) = rows.split_at(1);
-        launch.iter().chain(&[Row::ShowInFiles]).chain(gone).chain(rest).copied().collect()
+        let game: &[Row] = match self.current().and_then(Family::starts) {
+            Some(starts) if starts.is_there == Some(false) => &[Row::ShowInFiles, Row::GameFile],
+            Some(_) => &[Row::ShowInFiles],
+            None => &[],
+        };
+        launch.iter().chain(listed).chain(game).chain(rest).copied().collect()
     }
 
     /// The rows of the kind of row under the cursor.
@@ -157,7 +164,7 @@ impl State {
         let offers = self.offers(app);
         match row {
             Row::ShowInFiles => !self.is_game_gone(),
-            Row::Properties | Row::GameFile => true,
+            Row::ShowInStore | Row::Properties | Row::GameFile => true,
             Row::GamePatching => patching::is_idle(self),
             Row::Launch | Row::LaunchRetroArch => offers.launch,
             Row::Export => self.can_export(app),
@@ -233,6 +240,11 @@ impl State {
             return Effect::None;
         }
         match row {
+            Row::ShowInStore => {
+                let app = self.published().map(|(release, _)| release.name.clone());
+                self.page = Page::Panel;
+                return app.map_or(Effect::None, Effect::ShowInStore);
+            }
             Row::ShowInFiles => {
                 self.page = Page::Panel;
                 return self.shown_file().map_or(Effect::None, Effect::ShowFile);
@@ -271,10 +283,22 @@ impl State {
         Effect::None
     }
 
+    /// Update with the newer version, else the way to the app.
+    fn store_row(&self) -> MenuRow {
+        let newer = self.published().filter(|(_, standing)| *standing == Standing::Outdated);
+        let (name, value) = match newer {
+            Some((release, _)) => (Label::StoreUpdate, latest(release).unwrap_or_default()),
+            None => (Label::TitleShowInStore, String::new()),
+        };
+        let name = language::string(name);
+        MenuRow { name, value, note: String::new(), tone: Tone::Good, opens: Opens::Page, is_enabled: true }
+    }
+
     pub(super) fn menu_bottom(&self, frame: &Frame) -> Bottom {
         let tickets = self.ticket_count().map_or_else(|| PENDING.to_string(), |count| language::count(count as u64));
         let row = |row: Row| {
             let (name, value, tone) = match row {
+                Row::ShowInStore => return self.store_row(),
                 Row::ShowInFiles => (Label::TitleShowInFiles, String::new(), Tone::Plain),
                 Row::Properties => (Label::TitleProperties, String::new(), Tone::Plain),
                 Row::GamePatching => return patching::menu_row(self, self.can(frame.app, row)),

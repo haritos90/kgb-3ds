@@ -92,6 +92,16 @@ impl State {
         news.release.and_then(|at| self.cached.table.releases.releases.get(at))
     }
 
+    /// The release of the row under the cursor, and its standing.
+    pub(super) fn published(&self) -> Option<(&Release, Standing)> {
+        match self.current_row()? {
+            Row::Title { news, .. } | Row::File { news, .. } | Row::Firm { news, .. } => {
+                self.release(news).map(|release| (release, news.standing))
+            }
+            Row::Section { .. } | Row::Rom { .. } => None,
+        }
+    }
+
     /// A file or FIRM takes its release's title.
     pub(super) fn shown_name(&self, row: &Row) -> String {
         match row {
