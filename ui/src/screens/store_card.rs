@@ -39,7 +39,7 @@ pub(super) struct BoxRow<'a> {
 /// A standing's colour.
 fn standing_tone(standing: Standing) -> Tone {
     match standing {
-        Standing::Absent => Tone::Muted,
+        Standing::Absent | Standing::Unknown => Tone::Muted,
         Standing::New | Standing::Listed => Tone::Accent,
         Standing::Installed => Tone::Good,
         Standing::Update | Standing::Missing => Tone::Warn,

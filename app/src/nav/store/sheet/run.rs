@@ -121,7 +121,7 @@ impl Run {
 
     pub(super) fn prompt(&self) -> Prompt {
         let (title, button) = match self.wanted.standing {
-            Standing::Absent | Standing::New => (Label::PromptInstallOne, Label::ButtonInstall),
+            Standing::Absent | Standing::New | Standing::Unknown => (Label::PromptInstallOne, Label::ButtonInstall),
             Standing::Installed | Standing::Ahead => (Label::PromptInstallAgain, Label::ButtonInstall),
             Standing::Update => (Label::PromptUpdateOne, Label::ButtonUpdate),
         };

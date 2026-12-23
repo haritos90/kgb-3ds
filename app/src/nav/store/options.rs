@@ -56,6 +56,8 @@ enum Later {
     Remove,
     /// Installed games are not put on it.
     Installed,
+    /// The game may be installed: no title is listed yet.
+    Unknown,
     Full,
 }
 
@@ -132,6 +134,7 @@ impl State {
         Some(match &line.row {
             _ if line.is_listed() => Later::Remove,
             row if row.is_installed() => Later::Installed,
+            _ if self.games.is_unmarked() => Later::Unknown,
             _ if self.games.is_later_full() => Later::Full,
             _ => Later::Add,
         })
@@ -169,10 +172,11 @@ impl State {
         self.acted().map(|listed| wanted(listed, Running::of(app)))
     }
 
-    /// The selected app, unless it runs or is worked on.
+    /// The selected app, unless unknown, running or worked on.
     fn free_app(&self, app: &App) -> Option<Wanted> {
         let is_under_way = self.work.under_way(app);
-        self.selected(app).filter(|wanted| !wanted.is_running && !is_under_way(&wanted.origin, &wanted.app))
+        let known = self.selected(app).filter(|wanted| wanted.standing != Standing::Unknown);
+        known.filter(|wanted| !wanted.is_running && !is_under_way(&wanted.origin, &wanted.app))
     }
 
     /// The same, when the store has scripts for it.
@@ -209,7 +213,7 @@ impl State {
         match self.acted().map(|app| app.standing) {
             Some(Standing::Installed | Standing::Ahead) => Label::StoreInstallAgain,
             Some(Standing::Update) => Label::StoreUpdate,
-            Some(Standing::Absent | Standing::New) | None => Label::StoreInstall,
+            Some(Standing::Absent | Standing::New | Standing::Unknown) | None => Label::StoreInstall,
         }
     }
 
@@ -319,6 +323,7 @@ impl State {
         let (name, why) = match self.later() {
             Some(Later::Remove) => (Label::StoreRemoveLater, None),
             Some(Later::Installed) => (Label::StoreAddLater, Some(Label::StoreStandingInstalled)),
+            Some(Later::Unknown) => (Label::StoreAddLater, Some(Label::StoreStandingUnknown)),
             Some(Later::Full) => (Label::StoreAddLater, Some(Label::ValueFull)),
             Some(Later::Add) | None => (Label::StoreAddLater, None),
         };
@@ -339,6 +344,7 @@ impl State {
                 let is_offered = act != Act::Run || self.free_app(app).is_none_or(|wanted| !wanted.file.is_empty());
                 let why = match (can_act, is_offered) {
                     (true, _) => String::new(),
+                    _ if self.homebrew.is_unmarked() => language::string(Label::StoreStandingUnknown),
                     (false, true) => language::string(Label::JobQueued),
                     (false, false) => language::string(Label::ValueNotOffered),
                 };

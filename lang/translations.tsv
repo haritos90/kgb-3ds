@@ -2288,6 +2288,7 @@ store_standing_installed	LABEL	120	19	Installed
 store_standing_update	LABEL	120	19	Update available
 store_standing_listed	LABEL	120	19	On Play later
 store_standing_missing	LABEL	120	19	Not in the table
+store_standing_unknown	LABEL	120	19	Titles not read yet
 store_checking	SMALL	76	12	Checking…
 store_check_failed	SMALL	76	12	Check failed
 store_search	BODY	200	28	Search

@@ -21,7 +21,8 @@ use crate::app::App;
 pub struct Source {
     pub fs: Arc<dyn Fs>,
     pub shelf: Arc<Shelf>,
-    pub installed: Arc<TitleIds>,
+    /// None while no title is listed.
+    pub installed: Option<Arc<TitleIds>>,
 }
 
 /// A row, and when it joined Play later.
@@ -31,6 +32,8 @@ pub struct Line {
     pub added: Option<u64>,
     /// What Play later is still to hold of it.
     pub wanted: Option<bool>,
+    /// No title was listed: the game may be installed.
+    pub is_unmarked: bool,
 }
 
 impl Line {
@@ -64,8 +67,13 @@ fn start(at: usize, count: usize, total: usize) -> usize {
 }
 
 impl Source {
-    pub fn of(app: &App, installed: Arc<TitleIds>) -> Source {
+    pub fn of(app: &App, installed: Option<Arc<TitleIds>>) -> Source {
         Source { fs: app.sd.clone(), shelf: app.state.shelf(), installed }
+    }
+
+    /// The installed titles, as far as they are listed.
+    fn installed(&self) -> Arc<TitleIds> {
+        self.installed.clone().unwrap_or_default()
     }
 
     /// Why Play later cannot be read; `known` rows need none.
@@ -97,7 +105,7 @@ impl Source {
 
     fn browse(&self, view: &View, known: Option<Rows>, at: usize, count: usize) -> io::Result<Answer> {
         let fs = self.fs.as_ref();
-        let rows = known.map_or_else(|| games::browse(&self.shelf, fs, view, &self.installed), Ok)?;
+        let rows = known.map_or_else(|| games::browse(&self.shelf, fs, view, &self.installed()), Ok)?;
         let first = start(at, count, rows.len());
         let window = self.dated(rows.window(fs, first, count)?);
         let is_unindexed = !rows.has_table() && matches!(self.shelf.games(fs), Ok(Found::Unindexed));
@@ -109,7 +117,8 @@ impl Source {
         let is_untold = window.iter().any(|row| row.is_listed() && row.added().is_none());
         let entries = if is_untold { play_later::entries(self.fs.as_ref()).unwrap_or_default() } else { Vec::new() };
         let added = |id: u64| entries.iter().find(|entry| entry.id == id).map(|entry| entry.added);
-        let line = |row: Row| Line { added: row.added().or_else(|| added(row.id())), row, wanted: None };
+        let is_unmarked = self.installed.is_none();
+        let line = |row: Row| Line { added: row.added().or_else(|| added(row.id())), row, wanted: None, is_unmarked };
         window.into_iter().map(line).collect()
     }
 
@@ -117,7 +126,7 @@ impl Source {
     pub fn mark(&self, id: u64, is_wanted: bool) -> Result<()> {
         let fs = self.fs.as_ref();
         if is_wanted {
-            later::add(&self.shelf, fs, id, time::now(), &self.installed)?;
+            later::add(&self.shelf, fs, id, time::now(), &self.installed())?;
         } else {
             play_later::remove(fs, id)?;
         }

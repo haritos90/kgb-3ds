@@ -186,6 +186,15 @@ pub(super) fn long_card() -> StoreDetail {
     }
 }
 
+/// The apps before the console listed its titles.
+fn unlisted() -> Listing {
+    let mut listing = list(Sort::Name, 4);
+    for row in &mut listing.rows {
+        row.standing = Standing::Unknown;
+    }
+    Listing { counts: vec![ALL], ..listing }
+}
+
 /// A list whose first name and author overrun their rooms.
 fn long_list() -> Listing {
     let mut listing = list(Sort::Name, 0);
@@ -205,6 +214,8 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
         counts: vec![ALL, 12, 0, 7],
         ..by_name(0).unmatched(StoreFilter::Updates, ALL)
     };
+    let unlisted_installed =
+        Listing { check: StoreCheck::Unlisted, counts: vec![ALL], ..by_name(0).unmatched(StoreFilter::Installed, 0) };
     vec![
         ("store-list", by_name(4).top()),
         ("store-list-update", by_name(3).top()),
@@ -223,6 +234,8 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
         ("store-list-empty", by_name(0).unmatched(StoreFilter::Updates, 0).top()),
         ("store-list-failed-unmatched", failed_unmatched.top()),
         ("store-list-long", long_list().top()),
+        ("store-list-unlisted", unlisted().top()),
+        ("store-list-unlisted-installed", unlisted_installed.top()),
     ]
 }
 
@@ -239,6 +252,7 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         ("store-panel-file", all(file_card(), 122)),
         ("store-panel-new", all(new_card(), 126)),
         ("store-panel-long", all(long_card(), 121)),
+        ("store-panel-unlisted", all(StoreDetail { standing: Standing::Unknown, ..plain_card() }, 125)),
         ("store-panel-installed", panel(StoreFilter::Installed, Some(file_card()), &at(6, COUNTS[1]))),
         ("store-panel-empty", panel(StoreFilter::Updates, None, "")),
         ("store-panel-never", panel(StoreFilter::All, None, "")),

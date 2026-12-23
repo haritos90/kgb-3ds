@@ -189,7 +189,13 @@ fn nearest(canvas: &Canvas, area: Area, ground: u32, inks: [u32; 3]) -> u32 {
 fn marks_name_the_standing_by_section_in_every_theme() {
     for theme in Theme::ALL {
         let colors = theme.palette();
-        for name in ["store-list", "store-games-list", "store-games-later", "store-games-later-installed"] {
+        for name in [
+            "store-list",
+            "store-list-unlisted",
+            "store-games-list",
+            "store-games-later",
+            "store-games-later-installed",
+        ] {
             let screen = sample_top(name);
             let mut canvas = Canvas::new(400, 240);
             canvas.set_palette(colors);
@@ -202,7 +208,7 @@ fn marks_name_the_standing_by_section_in_every_theme() {
                     Standing::Installed => Some(colors.success),
                     Standing::Update => Some(colors.warning),
                     Standing::New | Standing::Listed | Standing::Missing => Some(colors.accent),
-                    Standing::Absent => None,
+                    Standing::Absent | Standing::Unknown => None,
                 };
                 match ink {
                     Some(ink) => {

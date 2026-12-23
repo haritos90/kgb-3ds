@@ -80,6 +80,8 @@ pub enum Standing {
     Listed,
     /// On the Play later list; the table lacks its row.
     Missing,
+    /// The console has not listed its titles yet.
+    Unknown,
 }
 
 impl Standing {
@@ -92,6 +94,7 @@ impl Standing {
             Standing::Update => Label::StoreStandingUpdate,
             Standing::Listed => Label::StoreStandingListed,
             Standing::Missing => Label::StoreStandingMissing,
+            Standing::Unknown => Label::StoreStandingUnknown,
         }
     }
 }
@@ -115,6 +118,8 @@ pub enum StoreCheck {
     Reading,
     /// The card does not give the list it holds.
     Unread,
+    /// The filter needs the titles, which are not listed yet.
+    Unlisted,
     /// No list yet, and no look begun.
     Never,
     Checking,

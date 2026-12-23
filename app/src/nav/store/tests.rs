@@ -8,6 +8,7 @@ mod options;
 mod placing;
 mod sections;
 mod shared;
+mod unlisted;
 mod unread;
 mod unscanned;
 

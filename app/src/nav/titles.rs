@@ -233,6 +233,7 @@ impl State {
         let facts = app.plat.title_facts();
         // The old list stays shown while a new one loads.
         let Some(mut found) = app.plat.with_titles_now(|all| families::families(all.to_vec(), &facts)) else {
+            self.follow_unlisted(app);
             return self.keep_listed(app);
         };
         // Files from a new reading, else from the old rows.

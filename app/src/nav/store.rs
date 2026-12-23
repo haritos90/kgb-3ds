@@ -7,6 +7,7 @@ mod details;
 mod game_card;
 mod games;
 mod homebrew;
+mod known;
 mod marks;
 mod options;
 mod orders;
@@ -25,12 +26,12 @@ use server::config::Check;
 use server::games::play_later;
 use server::region::CODES;
 use server::store::shelf::Share;
-use server::store::{CheckState, Counts, Filter, Section, Sort};
+use server::store::{Filter, Section, Sort};
 use ui::Label;
 use ui::model::controls::store::{DETAILS, OPTIONS, SECTION, VIEW};
 use ui::model::{
-    Action, Binding, Bottom, Focus, Key, Place, Search, Standing, StoreCheck, StoreFilter, StoreItem, StoreList,
-    StorePanel, StoreRow, StoreSection, Top,
+    Action, Binding, Bottom, Focus, Key, Place, Search, Standing, StoreFilter, StoreItem, StoreList, StorePanel,
+    StoreRow, StoreSection, Top,
 };
 use ui::pace::{Glide, Stamp};
 use ui::screens::{self, STORE_LIST_ROWS};
@@ -38,14 +39,15 @@ use ui::screens::{self, STORE_LIST_ROWS};
 use self::details::Details;
 use self::games::Games;
 use self::homebrew::Homebrew;
+use self::known::state_of;
 use self::options::{Options, Target};
 use self::pages::Choice;
 pub use self::sheet::Sheet;
 use self::work::Work;
 use super::{Control, Effect, Frame, Keys, RowCursor, TextInput, cycle, titles};
 use crate::app::App;
+use crate::language;
 use crate::period::{SLIDE, SLIDE_STEP};
-use crate::{homebrew as checks, language};
 
 /// What the touch screen shows.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -93,18 +95,6 @@ pub struct State {
     chips: Glide,
     /// The console's region was told; games are read by it.
     has_published: bool,
-}
-
-/// How the last `check` of a section's table went.
-fn state_of(app: &App, check: Check) -> CheckState {
-    match app.homebrew.check_state(check) {
-        checks::CheckState::Running => CheckState::Checking,
-        checks::CheckState::Failed(_) => CheckState::Failed,
-        _ if check == Check::Games && app.homebrew.library().has_given_up() => CheckState::Failed,
-        checks::CheckState::Idle | checks::CheckState::Ok => {
-            app.homebrew.last_checked(check).map_or(CheckState::Never, |_| CheckState::Current)
-        }
-    }
 }
 
 /// Moves with the checks, and with Play later wherever changed.
@@ -168,14 +158,15 @@ impl State {
         self.games.follow_marks(app);
         let region = app.plat.region().and_then(|at| CODES.get(usize::from(at)).copied());
         app.state.shelf().publish(Share {
-            apps: titles.apps().map(|apps| self.work.correct(apps)),
+            apps: titles.apps().filter(|apps| !apps.is_unmarked()).map(|apps| self.work.correct(apps)),
             homebrew: state_of(app, Check::List),
             games: state_of(app, Check::Games),
             region,
         });
         self.has_published = true;
         // A failed reading waits until the tab shows.
-        if titles.has_read() && !app.state.is_installing() && !self.games.has_failed() {
+        let is_due = titles.has_read() && self.games.has_installed(app);
+        if is_due && !app.state.is_installing() && !self.games.has_failed() {
             self.follow(app, titles);
         }
     }
@@ -246,19 +237,6 @@ impl State {
             StoreSection::Homebrew => &mut self.homebrew.sort,
             StoreSection::Games => self.games.sort_mut(),
         }
-    }
-
-    /// Rows each of the section's filters shows; empty while unread.
-    fn counts(&self) -> Vec<usize> {
-        let counts = match self.section {
-            StoreSection::Homebrew => self.homebrew.counts(),
-            StoreSection::Games => self.games.counts(),
-        };
-        // Play later comes last, and stays uncounted while unread.
-        let is_unlisted = self.section == StoreSection::Games && self.games.is_unlisted();
-        let filters = Filter::of(self.listed()).iter().filter(|filter| !is_unlisted || **filter != Filter::PlayLater);
-        let shown = |counts: Counts| filters.map(|filter| counts.of(*filter)).collect();
-        counts.map_or_default(shown)
     }
 
     /// The row under the cursor, once read.
@@ -394,29 +372,6 @@ impl State {
             Page::Options => Focus::Item,
             Page::View { .. } | Page::Values { .. } => Focus::List,
             Page::Panel | Page::Details => Focus::None,
-        }
-    }
-
-    fn has_table(&self) -> bool {
-        match self.section {
-            StoreSection::Homebrew => self.homebrew.has_table().unwrap_or_default(),
-            StoreSection::Games => self.games.has_table(),
-        }
-    }
-
-    /// How the list came, or that it is being read.
-    fn check(&self, app: &App) -> StoreCheck {
-        let (is_misread, is_unread, check) = match self.section {
-            StoreSection::Homebrew => (self.homebrew.is_misread, self.homebrew.has_table().is_none(), Check::List),
-            StoreSection::Games => (self.games.has_failed(), self.games.is_unread(app), Check::Games),
-        };
-        match state_of(app, check).with_table(self.has_table()) {
-            _ if is_misread => StoreCheck::Unread,
-            _ if is_unread => StoreCheck::Reading,
-            CheckState::Never => StoreCheck::Never,
-            CheckState::Current => StoreCheck::Current,
-            CheckState::Checking => StoreCheck::Checking,
-            CheckState::Failed => StoreCheck::Failed,
         }
     }
 

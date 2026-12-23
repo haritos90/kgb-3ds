@@ -12,9 +12,10 @@ use server::store::games::{IS_ONE_PER_GAME, Rows, View};
 use server::store::{self, CheckState, Counts, Filter, Section, Sort};
 use ui::screens::STORE_LIST_ROWS;
 
+use super::Chosen;
+use super::known::state_of;
 use super::marks::Marks;
 use super::reading::{Answer, Line, Source, Unread};
-use super::{Chosen, state_of};
 use crate::app::App;
 use crate::nav::RowCursor;
 use crate::nav::lane::Lane;
@@ -29,7 +30,8 @@ const EDGE_ROWS: usize = 4;
 #[derive(Clone, PartialEq)]
 struct Key {
     view: View,
-    installed: Arc<TitleIds>,
+    /// None while no title is listed.
+    installed: Option<Arc<TitleIds>>,
     /// Moves with every change of Play later.
     later: u32,
     /// Moves when another table or index came.
@@ -144,6 +146,22 @@ impl Games {
         self.installed = Some((turn, same.unwrap_or_else(|| Arc::new(ids))));
     }
 
+    /// The installed titles; none while none is listed.
+    fn listed(&self) -> Option<Arc<TitleIds>> {
+        self.installed.as_ref().map(|(_, ids)| ids.clone())
+    }
+
+    /// Whether the installed titles were listed once.
+    pub fn has_installed(&mut self, app: &App) -> bool {
+        self.follow_installed(app);
+        self.installed.is_some()
+    }
+
+    /// Whether the rows cannot tell what is installed.
+    pub fn is_unmarked(&self) -> bool {
+        self.shown.as_ref().is_some_and(|shown| shown.key.installed.is_none())
+    }
+
     /// Takes what was read; starts the reading wanted next.
     pub fn follow(&mut self, app: &App, region_first: RegionFirst) {
         self.lead_with(region_first);
@@ -158,7 +176,11 @@ impl Games {
             return;
         }
         self.pause = None;
-        let Some((_, installed)) = &self.installed else { return };
+        let installed = self.listed();
+        // A busy list is asked for again.
+        if installed.is_none() && app.plat.has_titles() {
+            return;
+        }
         let key = Key { view, installed: installed.clone(), later: play_later::turn(), table: self.table };
         let shown = self.shown.as_ref().filter(|shown| shown.key == key);
         if (shown.is_some() && !self.is_near_edge()) || !self.lane.is_free() {
@@ -168,7 +190,7 @@ impl Games {
         let known = shown.filter(|shown| shown.answer.unlisted.is_none()).map(|shown| shown.answer.rows.clone());
         let is_same_view = self.shown.as_ref().is_some_and(|shown| shown.key.view == key.view);
         let at = if is_same_view { self.chosen.cursor.cursor() } else { 0 };
-        let source = Source::of(app, installed.clone());
+        let source = Source::of(app, installed);
         let job = move || {
             let answer = source.read(&key.view, known, at, WINDOW_ROWS);
             (key, answer)
@@ -244,9 +266,10 @@ impl Games {
         answer.window.get(at.checked_sub(answer.first)?)
     }
 
-    /// The answer on screen; none once its view failed.
+    /// The answer on screen; none that failed or cannot tell.
     fn answer(&self) -> Option<&Answer> {
-        self.shown.as_ref().filter(|_| !self.has_failed()).map(|shown| &shown.answer)
+        let cannot_tell = self.is_unmarked() && self.chosen.filter.tells_installed();
+        self.shown.as_ref().filter(|_| !self.has_failed() && !cannot_tell).map(|shown| &shown.answer)
     }
 
     fn rows(&self) -> Option<&Rows> {
@@ -311,7 +334,7 @@ impl Games {
 
     /// Writes the next change, and shows those still under way.
     pub fn follow_marks(&mut self, app: &App) {
-        let Some((_, installed)) = &self.installed else { return };
+        let installed = self.listed();
         self.marks.follow(app, installed);
         self.show_marks();
     }
@@ -326,9 +349,8 @@ impl Games {
 
     /// Writes the changes that closing cut off.
     pub fn keep_marks(&mut self, app: &App) {
-        if let Some((_, installed)) = &self.installed {
-            self.marks.keep(app, installed);
-        }
+        let installed = self.listed();
+        self.marks.keep(app, installed);
     }
 
     /// The bytes it holds beside its own size.

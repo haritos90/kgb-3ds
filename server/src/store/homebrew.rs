@@ -140,6 +140,22 @@ impl Apps {
         Apps::new(&table.releases, &table.news, found).with_ahead(&noted.ahead(rows))
     }
 
+    /// The apps of `releases` while no title is listed.
+    pub fn unmarked(releases: &Arc<Releases>) -> Apps {
+        let entry = Entry { standing: Standing::Unknown, found: None };
+        Apps { releases: releases.clone(), found: Vec::new(), entries: vec![entry; releases.releases.len()] }
+    }
+
+    /// Whether no app tells if it is here.
+    pub fn is_unmarked(&self) -> bool {
+        self.entries.first().is_some_and(|entry| entry.standing == Standing::Unknown)
+    }
+
+    /// Whether they were made from `releases`.
+    pub fn is_of(&self, releases: &Arc<Releases>) -> bool {
+        Arc::ptr_eq(&self.releases, releases)
+    }
+
     /// Marks `places` that are here as ahead of the table.
     pub(super) fn with_ahead(mut self, places: &[usize]) -> Apps {
         for place in places {

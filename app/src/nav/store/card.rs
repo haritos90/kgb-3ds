@@ -29,6 +29,7 @@ fn standing(standing: store::Standing) -> Standing {
         store::Standing::New => Standing::New,
         store::Standing::Installed | store::Standing::Ahead => Standing::Installed,
         store::Standing::Update => Standing::Update,
+        store::Standing::Unknown => Standing::Unknown,
     }
 }
 

@@ -125,6 +125,11 @@ impl Homebrew {
         Some(std::mem::take(&mut cached.files))
     }
 
+    /// A reading that waits for the titles.
+    fn latest(&self) -> Option<&Cached> {
+        self.fresh.as_ref().map(|reading| &reading.cached)
+    }
+
     pub fn readings(&self) -> u32 {
         self.readings
     }
@@ -193,14 +198,23 @@ impl Homebrew {
 }
 
 impl State {
-    /// The kept table's apps; none before the first reading.
+    /// The kept table's apps; unmarked until titles are listed.
     pub fn apps(&self) -> Option<&Arc<Apps>> {
         self.apps.as_ref()
     }
 
     /// Whether the table on the card gave no app.
     pub fn has_misread(&self) -> bool {
-        self.cached.misread.is_some()
+        self.homebrew.latest().unwrap_or(&self.cached).misread.is_some()
+    }
+
+    /// Shows the table's apps unmarked while no title is listed.
+    pub(super) fn follow_unlisted(&mut self, app: &App) {
+        let Some(Cached { table, .. }) = self.homebrew.latest().filter(|_| !app.plat.has_titles()) else { return };
+        let releases = &table.releases;
+        if self.apps.as_ref().is_none_or(|apps| apps.is_unmarked() && !apps.is_of(releases)) {
+            self.apps = Some(Arc::new(Apps::unmarked(releases)));
+        }
     }
 
     /// Follows the apps among `listed`, every row before a search.

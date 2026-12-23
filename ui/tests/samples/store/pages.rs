@@ -41,6 +41,8 @@ enum Mark {
     Remove,
     /// An installed game joins no list.
     Installed,
+    /// No title is listed yet.
+    Unknown,
     Full,
 }
 
@@ -51,6 +53,7 @@ fn mark_row(mark: Mark) -> MenuRow {
         Mark::Add => menu_row(Label::StoreAddLater, "", Tone::Plain, true, true),
         Mark::Remove => menu_row(Label::StoreRemoveLater, "", Tone::Plain, true, true),
         Mark::Installed => off(Label::StoreStandingInstalled),
+        Mark::Unknown => off(Label::StoreStandingUnknown),
         Mark::Full => off(Label::ValueFull),
     }
 }
@@ -261,12 +264,14 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
 
 pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
     let all = text(Label::ChipAll);
+    let unknown = menu_row(Label::StoreInstall, &text(Label::StoreStandingUnknown), Tone::Muted, true, false);
     vec![
         ("store-options", options("")),
         ("store-options-absent", app_options("Harbor Sync", &[Label::StoreInstall], "")),
         ("store-options-update", app_options("Gearbox Saves", &[Label::StoreUpdate, Label::StoreRemove], "")),
         ("store-options-installed", app_options("Ember Player", &[Label::StoreInstallAgain, Label::StoreRemove], "")),
         ("store-options-queued", app_options("Harbor Sync", &[Label::StoreInstall], &text(Label::JobQueued))),
+        ("store-options-unlisted", list_options(own("Harbor Sync"), vec![unknown], "")),
         ("store-options-searched", options(QUERY)),
         ("store-view", homebrew_view(0, Label::ViewAscending, &all, 1)),
         ("store-view-stars", homebrew_view(1, Label::ViewDescending, "utility", 2)),
@@ -279,6 +284,7 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         ("store-games-region-page-moved", region_page(2, 1)),
         ("store-games-options", game_options(&GAMES[2], Mark::Add, "")),
         ("store-games-options-installed", game_options(&GAMES[0], Mark::Installed, "")),
+        ("store-games-options-unlisted", game_options(&GAMES[2], Mark::Unknown, "")),
         ("store-games-options-full", game_options(&GAMES[6], Mark::Full, "")),
         ("store-games-options-listed", game_options(&GAMES[7], Mark::Remove, QUERY)),
         ("store-games-types", named(Label::ViewType, &TYPES, 0, 0)),

@@ -63,23 +63,23 @@ impl Marks {
     }
 
     /// Takes the ended write and starts the next.
-    pub fn follow(&mut self, app: &App, installed: &Arc<TitleIds>) {
+    pub fn follow(&mut self, app: &App, installed: Option<Arc<TitleIds>>) {
         self.take_written(app);
         if self.pause.is_some_and(|until| Instant::now() < until) || !self.lane.is_free() {
             return;
         }
         let Some(&Mark { id, is_wanted, .. }) = self.queue.iter().find(|mark| mark.written.is_none()) else { return };
-        let source = Source::of(app, installed.clone());
+        let source = Source::of(app, installed);
         let has_started = self.lane.start(app, move || source.mark(id, is_wanted));
         self.pause = (!has_started).then(|| Instant::now() + RETRY_PAUSE);
     }
 
     /// Writes what still waits, on this thread, for closing.
-    pub fn keep(&mut self, app: &App, installed: &Arc<TitleIds>) {
+    pub fn keep(&mut self, app: &App, installed: Option<Arc<TitleIds>>) {
         self.take_written(app);
         // The running write ends on its own thread.
         let running = usize::from(!self.lane.is_free());
-        let source = Source::of(app, installed.clone());
+        let source = Source::of(app, installed);
         for mark in self.queue.drain(..).filter(|mark| mark.written.is_none()).skip(running) {
             if let Err(fault) = source.mark(mark.id, mark.is_wanted) {
                 app.state.log(Note::save_failed(PLAY_LATER_FILE, fault));

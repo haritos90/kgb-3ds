@@ -284,6 +284,7 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         ("store-games-card-console", one(4, console_card())),
         ("store-games-card-unknown", one(6, unknown_card())),
         ("store-games-card-long", one(7, long_card())),
+        ("store-games-card-unlisted", one(2, GameDetail { standing: Standing::Unknown, ..card(&GAMES[2]) })),
         ("store-games-card-unread", panel(None, &at(FIRST + 8, ALL))),
         ("store-games-empty", panel(None, "")),
         ("store-games-search-card", super::searched(panel(Some(card(&GAMES[0])), &at(1, 2)))),

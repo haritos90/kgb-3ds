@@ -87,6 +87,7 @@ fn empty_label(list: &StoreList) -> Label {
     match list.check {
         StoreCheck::Reading => Label::EmptyLoading,
         StoreCheck::Unread => Label::EmptyStoreUnread,
+        StoreCheck::Unlisted => Label::StoreStandingUnknown,
         _ if is_later && list.search.is_empty() && !list.is_narrowed => Label::EmptyPlayLater,
         _ if is_later || list.has_table => no_match,
         StoreCheck::Current => no_match,
@@ -100,7 +101,7 @@ fn empty_label(list: &StoreList) -> Label {
 fn standing(canvas: &mut Canvas, x: i32, y: i32, standing: Standing) {
     let colors = canvas.palette;
     let (shape, ink) = match standing {
-        Standing::Absent => return,
+        Standing::Absent | Standing::Unknown => return,
         Standing::New => return canvas.circle(x + MARK_SIDE / 2, y + MARK_SIDE / 2, DOT_RADIUS, colors.accent),
         Standing::Installed => (ink::CHECK, colors.tone(Tone::Good)),
         Standing::Update => (ink::UPDATE, colors.tone(Tone::Warn)),

@@ -56,6 +56,11 @@ impl Filter {
         Filter::of(section).iter().copied().find(|filter| filter.key() == key)
     }
 
+    /// Whether it keeps rows by what is installed.
+    pub const fn tells_installed(self) -> bool {
+        !matches!(self, Filter::All | Filter::PlayLater)
+    }
+
     /// The table rows it keeps; others keep all.
     pub(super) fn presence(self) -> Presence {
         match self {
@@ -153,6 +158,8 @@ pub enum Standing {
     Update,
     /// Installed, and the table has an older one.
     Ahead,
+    /// The installed titles are not listed yet.
+    Unknown,
 }
 
 impl Standing {
@@ -163,6 +170,7 @@ impl Standing {
             Standing::New => "new",
             Standing::Installed | Standing::Ahead => "installed",
             Standing::Update => "update",
+            Standing::Unknown => "unknown",
         }
     }
 }

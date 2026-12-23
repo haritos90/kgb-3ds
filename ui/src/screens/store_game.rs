@@ -26,7 +26,9 @@ fn release(canvas: &mut Canvas, game: &GameDetail) {
 fn standing(canvas: &mut Canvas, game: &GameDetail) {
     let fact = match game.standing {
         Standing::Installed | Standing::Update => (Label::FactTitleId, &game.title_id),
-        Standing::Absent | Standing::New | Standing::Listed | Standing::Missing => (Label::FactAdded, &game.added),
+        Standing::Absent | Standing::New | Standing::Listed | Standing::Missing | Standing::Unknown => {
+            (Label::FactAdded, &game.added)
+        }
     };
     let fact = Some(fact).filter(|(_, value)| !value.is_empty());
     let (left, base) = status(canvas, game.standing, fact.map(|(label, _)| label));
