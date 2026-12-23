@@ -130,6 +130,54 @@ fn it_puts_no_app_over_another() {
     assert_eq!(reason(&mut bench, "Birch Fork"), "Uses a file of Birch Two");
 }
 
+/// An app whose program and extra are both installed.
+fn with_extra(test: &str) -> Bench {
+    let extra = script("extra.zip", &[download("extra", EXTRA)]);
+    let app = made("Cedar Three", "three", THREE, &[]);
+    let app = Made { details: app.details + &extra, ..app };
+    let mut bench = placed(test, &trio(app), &[&BODIES[..], &[("extra", b"extra")]].concat());
+    install(&mut bench, &BOTH);
+    move_to(&mut bench, "Cedar Three");
+    run(&mut bench, "Install");
+    finish(&mut bench);
+    option(&mut bench, "Install again");
+    assert_eq!(prompt(&mut bench).cursor, 0, "the program's script is the known one");
+    bench.press(Key::Down);
+    prompt(&mut bench);
+    answer(&mut bench, Key::Y);
+    finish(&mut bench);
+    assert!(on_card(&bench, EXTRA).is_some());
+    bench
+}
+
+const EXTRA: &str = "/3ds/three/extra.bin";
+
+#[test]
+fn it_updates_the_program_and_no_extra() {
+    let mut bench = with_extra("store-every-extra");
+    publish(&mut bench);
+    option(&mut bench, "Update all");
+    assert_eq!(prompt(&mut bench).title, "Update 3 apps?");
+    answer(&mut bench, Key::Y);
+    finish(&mut bench);
+    let scripts: Vec<String> = bench.app.store_runs().iter().map(|run| run.script.clone()).collect();
+    assert_eq!(scripts, ["app.3dsx"; 3]);
+    assert_eq!(list(&mut bench).counts[2], 0);
+}
+
+#[test]
+fn a_program_deleted_by_hand_comes_back_by_no_update() {
+    let mut bench = with_extra("store-every-deleted");
+    bench.app.sd.remove_file(THREE).unwrap();
+    publish(&mut bench);
+    assert_eq!(list(&mut bench).counts[2], 2, "its extra proves nothing");
+    move_to(&mut bench, "Cedar Three");
+    bench.press(Key::X);
+    let options: Vec<String> = pairs(&menu(&mut bench)).iter().map(|(name, _)| (*name).into()).collect();
+    assert_eq!(options[0], "Install");
+    assert!(options.iter().any(|name| name == "Remove"), "what is left can go: {options:?}");
+}
+
 #[test]
 fn it_leaves_out_an_app_that_the_store_cannot_install() {
     let mut bench =

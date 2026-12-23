@@ -86,8 +86,7 @@ impl Taken {
         let is_own = |run: &&Installed| run.is_of(&Origin::Table, &name);
         let is_noted = |file: &str| runs.all().filter(is_own).any(|run| run.placed.stands(fs, file));
         // Another program may be in use without this one.
-        let is_other =
-            |file: &str| !paths::is_same(file, path) && paths::has_extension(file, place::PROGRAMS) && !is_noted(file);
+        let is_other = |file: &str| !paths::is_same(file, path) && place::is_program(file) && !is_noted(file);
         let staying: Vec<String> = (app.files.iter().filter_map(|file| place::file(file).ok()))
             .filter(|file| is_other(file) && fs.stat(file).is_ok())
             .collect();

@@ -13,6 +13,7 @@ use server::state::{Note, Reach, State};
 use server::storage::STORE_FILE;
 use server::store::details::{Details, MOST_FILE_BYTES, Script};
 use server::store::note::{Installed, Noted, Origin, Owned, Placed, every_file};
+use server::store::noted::shows_program;
 use server::store::removal::Removal;
 use server::store::script::{Effect, Plan, Step};
 use server::store::sources::order::hosts;
@@ -163,7 +164,12 @@ impl Offer {
     fn new(claims: &Claims<'_>, details: &Details, wanted: &Wanted, noted: &Noted) -> Offer {
         let scripts: Vec<Offered> =
             details.scripts.iter().map(|script| Offered::new(claims, script, &wanted.origin)).collect();
-        let run = noted.installed.iter().find(|run| run.is_of(&wanted.origin, &wanted.app));
+        let runs = noted.speakers(&wanted.origin, &wanted.app);
+        let is_shown = wanted.proofs.iter().any(shows_program);
+        let has_title = |title: &u64| wanted.proofs.contains(&Proof::Title(*title));
+        let is_there =
+            |run: &&&Installed| run.placed.titles().iter().any(has_title) || run.placed.proof(claims.fs).is_some();
+        let run = runs.iter().find(is_there).or(runs.first()).filter(|run| run.placed.has_program() || !is_shown);
         let noted = run.and_then(|run| scripts.iter().position(|offered| offered.script.name == run.script));
         let fits = |offered: &Offered| {
             offered.plan().is_some_and(|plan| wanted.proofs.iter().any(|proof| places(plan, proof)))

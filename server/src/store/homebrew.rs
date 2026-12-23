@@ -136,8 +136,8 @@ impl Apps {
 
     /// The kept `table`, as `rows` and `noted` show its apps.
     pub fn noted(table: &KeptTable, noted: &NotedApps, rows: &[Row]) -> Apps {
-        let found = noted.corrected(table.installed(rows), rows, &table.releases.releases);
-        Apps::new(&table.releases, &table.news, found).with_ahead(&noted.ahead(rows))
+        let (found, ahead) = noted.corrected(table.installed(rows), rows, &table.releases.releases);
+        Apps::new(&table.releases, &table.news, found).with_ahead(&ahead)
     }
 
     /// The apps of `releases` while no title is listed.

@@ -2,7 +2,7 @@
 
 use std::cmp::Ordering;
 
-use super::Installed;
+use super::{Installed, Noted, Origin};
 use crate::version::Version;
 
 /// What a store's version is beside the noted one.
@@ -29,6 +29,24 @@ impl Installed {
             Ordering::Equal if numbers().is_some_and(|(offered, here)| offered < here) => Offered::Older,
             Ordering::Equal => Offered::Newer,
         }
+    }
+}
+
+impl Noted {
+    /// The runs that tell of an app, oldest version first.
+    pub fn speakers(&self, origin: &Origin, app: &str) -> Vec<&Installed> {
+        let mut left: Vec<&Installed> = self.installed.iter().filter(|run| run.is_of(origin, app)).collect();
+        // An extra says nothing of the program it goes with.
+        if left.iter().any(|run| run.placed.has_program()) {
+            left.retain(|run| run.placed.has_program());
+        }
+        let is_older = |run: &Installed, than: &Installed| run.offered(&than.version, &than.released) == Offered::Newer;
+        let mut speakers = Vec::with_capacity(left.len());
+        while !left.is_empty() {
+            let oldest = (1..left.len()).fold(0, |at, next| if is_older(left[next], left[at]) { next } else { at });
+            speakers.push(left.remove(oldest));
+        }
+        speakers
     }
 }
 

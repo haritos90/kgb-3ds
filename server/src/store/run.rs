@@ -48,7 +48,9 @@ pub struct Order {
 impl Order {
     /// What its row reads: its versions, and whether it updates.
     pub(super) fn versions(&self, noted: &Noted) -> Versions {
-        let before = noted.installed.iter().find(|run| run.is_of(&self.origin, &self.app));
+        let runs = noted.speakers(&self.origin, &self.app);
+        let own = |run: &&Installed| run.is_of(&self.origin, &self.app) && run.script == self.script;
+        let before = noted.installed.iter().find(own).or(runs.first().copied());
         let is_update = |run: &Installed| run.offered(&self.version, &self.released) != Offered::Older;
         let of = if before.is_some_and(is_update) { VersionsOf::AppUpdate } else { VersionsOf::App };
         Versions { from: before.and_then(|run| Version::parse(&run.version)), to: Version::parse(&self.version), of }

@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, HashSet};
 use super::{ENTRY_BYTES, NEW, REPLACED, escaped, folded};
 use crate::paths;
 use crate::platform::{Entry, Fs};
+use crate::store::place;
 use crate::undo::Seen;
 
 /// Parts a file's size from its time.
@@ -181,6 +182,18 @@ impl Placed {
     /// Whether the file at `path` is the one it placed.
     pub fn stands(&self, fs: &dyn Fs, path: &str) -> bool {
         self.file(path).is_some_and(|file| fs.stat(path).is_ok_and(|found| file.is(&found)))
+    }
+
+    /// Whether it placed a program or a title.
+    pub fn has_program(&self) -> bool {
+        !self.titles.is_empty() || self.files().any(|file| place::is_program(&file.path))
+    }
+
+    /// A file that proves it: a program, if any.
+    pub fn proof(&self, fs: &dyn Fs) -> Option<&File> {
+        let has_program = self.has_program();
+        let mut telling = self.files().filter(|file| !has_program || place::is_program(&file.path));
+        telling.find(|file| self.stands(fs, &file.path))
     }
 
     /// The nearest thing it moved that is or holds `path`.
@@ -364,10 +377,10 @@ impl Placed {
         self.moves.retain(|moved| !other.stands(fs, &moved.to));
     }
 
-    /// Drops its files of `kinds` that changed.
-    pub fn drop_changed(&mut self, fs: &dyn Fs, kinds: &[&str]) {
+    /// Drops its programs that changed.
+    pub fn drop_changed_programs(&mut self, fs: &dyn Fs) {
         let is_same = |file: &File| fs.stat(&file.path).is_ok_and(|found| file.is(&found));
-        self.files.retain(|_, file| !paths::has_extension(&file.path, kinds) || is_same(file));
+        self.files.retain(|_, file| !place::is_program(&file.path) || is_same(file));
     }
 
     /// Drops what no longer stands as it was.

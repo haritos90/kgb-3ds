@@ -61,8 +61,13 @@ impl Card {
 
     /// Notes that `origin`'s `app` came in `version`, with `placed`.
     fn note(&self, origin: Origin, app: &str, version: &str, released: &str, placed: Placed) {
+        self.note_script("a", origin, app, version, released, placed);
+    }
+
+    /// The same by the app's script `script`.
+    fn note_script(&self, script: &str, origin: Origin, app: &str, version: &str, released: &str, placed: Placed) {
         let state = State::new(Settings::default());
-        let (app, script) = (app.into(), "a".into());
+        let (app, script) = (app.into(), script.into());
         let (version, released) = (version.into(), released.into());
         let run = note::Installed { origin, app, script, version, released, placed, ..note::Installed::default() };
         Notes::default().add(&self.fs, &state, run).unwrap();
@@ -119,6 +124,55 @@ fn a_noted_app_stands_by_the_version_its_note_gives() {
         std::fs::remove_file(card.root.join("data/relay.bin")).unwrap();
         assert_eq!(card.standings(&releases, &[]).0, [(Shown::Absent, 0); 2]);
     }
+}
+
+#[test]
+fn an_extra_never_speaks_for_the_program() {
+    let (program, data, more) = ("/3ds/Relay.3dsx", "/data/relay.bin", "/data/more.bin");
+    let card = Card::new("extra", &[(program, EARLY), (data, LATE), (more, LATE)]);
+    let releases = [app("Relay", "v3", "2026-05-01")];
+    let note = |script: &str, (version, released), path: &str| {
+        card.note_script(script, Origin::Table, "Relay", version, released, card.placed(path));
+    };
+    let (old, new) = (("v2", "2026-04-01"), ("v3", "2026-05-01"));
+    let shown = || card.standings(&releases, &[]).0;
+    // The program came by hand: its own day tells.
+    note("extra", new, data);
+    assert_eq!(shown(), [(Shown::Update, 1)]);
+    note("main", old, program);
+    note("extra", new, data);
+    assert_eq!(shown(), [(Shown::Update, 1)]);
+    note("main", new, program);
+    note("extra", old, data);
+    assert_eq!(shown(), [(Shown::Installed, 1)]);
+    // Without its program the app is not installed.
+    std::fs::remove_file(card.root.join(&program[1..])).unwrap();
+    let card = Card { files: Vec::new(), ..card };
+    assert_eq!(card.standings(&releases, &[]).0, [(Shown::Absent, 0)]);
+}
+
+#[test]
+fn an_app_of_extras_alone_stands_by_its_oldest_one() {
+    let (one, two) = ("/data/one.bin", "/data/two.bin");
+    let card = Card::new("extras", &[(one, LATE), (two, LATE)]);
+    let releases = [app("Relay", "v3", "2026-05-01")];
+    card.note_script("one", Origin::Table, "Relay", "v2", "2026-04-01", card.placed(one));
+    card.note_script("two", Origin::Table, "Relay", "v3", "2026-05-01", card.placed(two));
+    assert_eq!(card.standings(&releases, &[]).0, [(Shown::Update, 1)]);
+    std::fs::remove_file(card.root.join(&one[1..])).unwrap();
+    assert_eq!(card.standings(&releases, &[]).0, [(Shown::Installed, 1)]);
+}
+
+#[test]
+fn a_program_whose_title_is_gone_leaves_data_that_proves_nothing() {
+    let data = "/data/paddle.bin";
+    let card = Card::new("title-data", &[(data, LATE)]);
+    let releases = [Release { ids: vec![0xF_A001], ..app("Paddle", "v5.3.0", "2026-05-01") }];
+    let mut placed = card.placed(data);
+    placed.add_title(PADDLE);
+    card.note(Origin::Table, "Paddle", "v5.3.0", "2026-05-01", placed);
+    assert_eq!(card.standings(&releases, &[paddle(5 << 10 | 3 << 4)]).0, [(Shown::Installed, 1)]);
+    assert_eq!(card.standings(&releases, &[]).0, [(Shown::Absent, 0)]);
 }
 
 #[test]
