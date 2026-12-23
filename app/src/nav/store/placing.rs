@@ -115,6 +115,12 @@ impl<'a> Claims<'a> {
         files.any(|path| !self.is_own(path, by_hand) && self.fs.stat(path).is_ok())
     }
 
+    /// Whether `plan` stops at a question that no sheet answers.
+    fn asks(&self, plan: &Plan) -> bool {
+        plan.steps.iter().any(|step| matches!(step, Step::Ask { .. }))
+            || plan.effects().iter().any(|effect| matches!(effect, Effect::Removes(path) if self.is_others(path, &[])))
+    }
+
     /// Whether `own` runs without a question, undo having `room`.
     fn allows(&self, own: &mut Offered, wanted: &Wanted, room: &mut Allowance) -> bool {
         let Ok(plan) = &own.script.plan else { return true };
@@ -168,10 +174,11 @@ impl Offered {
             Effect::Fills(_) | Effect::Removes(_) => [None, None],
         });
         let there = changed.flatten().filter(|path| claims.fs.stat(path).is_ok()).map(Into::into).collect();
+        let asks = plan.as_ref().is_ok_and(|plan| claims.asks(plan));
         let takes_others = plan.as_ref().is_ok_and(|plan| claims.loses(plan, &[]));
         let shares_with = effects.iter().find_map(|effect| claims.sharing(*effect)).map(Into::into);
         let script = Script { plan, ..script.clone() };
-        Offered { script, hosts: found, there, takes_others, by_hand: Vec::new(), shares_with }
+        Offered { script, hosts: found, there, asks, takes_others, by_hand: Vec::new(), shares_with }
     }
 }
 
@@ -224,6 +231,7 @@ impl Offer {
         }
         match &own.shares_with {
             Some(other) => Err(Left::Shares(other.clone())),
+            None if own.asks => Err(Left::Choice),
             None => Ok(own),
         }
     }

@@ -47,6 +47,8 @@ pub struct Offered {
     pub hosts: Vec<String>,
     /// What the card has where it changes a file.
     pub there: Vec<String>,
+    /// Whether it stops at a question of its own.
+    pub asks: bool,
     /// Whether it takes a file that is not the app's.
     pub takes_others: bool,
     /// Found files it takes, which undo has to keep.
@@ -68,7 +70,7 @@ pub struct Offer {
 /// Why Update all leaves an app out.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Left {
-    /// Several scripts fit, and none is known here.
+    /// Several scripts fit, or the known one asks something.
     Choice,
     /// Its only script brings another form than the installed one.
     Form,

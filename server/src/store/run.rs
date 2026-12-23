@@ -11,7 +11,7 @@ use super::consent::{Consent, picked_in};
 use super::fetch::Web;
 use super::follow::{Ask, Ending, Follow, Listed};
 use super::ground::Ground;
-use super::note::{Installed, Noted, Notes, Offered, Origin, Owned, Placed, folded};
+use super::note::{Installed, Noted, Notes, Offered, Origin, Owned, Placed, every_file, folded};
 use super::pattern::{Looks, Pattern};
 use super::place;
 use super::place::Output;
@@ -459,13 +459,17 @@ impl Work<'_, '_> {
             self.agree(None, touched.iter())?;
         }
         let is_signed = self.order.origin.is_signed();
-        if !self.consent.is_answered(path) {
-            let folders = self.folders_from(at)?;
-            let may_go = self.ask(Ask::Remove(Listed::new(folders.iter())))?;
-            self.consent.answered(folders, may_go);
-        }
-        if !self.consent.take(path) {
-            return Ok(());
+        let is_own = |path: &str| self.owned.holds(self.turn.fs(), path, &self.placed);
+        // Nothing but its own files needs no question.
+        if !is_signed || !every_file(self.turn.fs(), path, is_own) {
+            if !self.consent.is_answered(path) {
+                let folders = self.folders_from(at)?;
+                let may_go = self.ask(Ask::Remove(Listed::new(folders.iter())))?;
+                self.consent.answered(folders, may_go);
+            }
+            if !self.consent.take(path) {
+                return Ok(());
+            }
         }
         // More may be inside once the question is answered.
         let touched = self.touched(path, &[path])?;

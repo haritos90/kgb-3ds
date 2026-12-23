@@ -11,6 +11,7 @@ const FILL: (&str, &[&str]) = ("move", &["old", "/roms", "new", "/junk"]);
 #[test]
 fn an_answer_about_a_folder_holds_for_what_was_in_it() {
     let rig = rig("filled-again");
+    rig.put("junk/a", "old");
     rig.put("roms/a.sfc", "my game");
     let follow = rig.start(order("Sample", "a", &[MAKE, REMOVE, FILL, REMOVE]));
     assert_eq!(answer(&follow, true), Ask::Remove(listed(&["/junk"])));

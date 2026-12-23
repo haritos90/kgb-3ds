@@ -171,8 +171,9 @@ fn a_removed_folder_is_lost_only_with_others_files_inside() {
     {
         let rig = installed(test, &[("s/deep/one", b"1"), ("s/two", b"1")]);
         rig.put(extra, "mine");
-        let mut wanted = vec![Ask::Remove(listed(&["/s"]))];
-        wanted.extend(is_lost.then(|| Ask::Lost(listed(&["/s"]))));
+        // Nothing but its own files goes unasked.
+        let of = || vec![Ask::Remove(listed(&["/s"])), Ask::Lost(listed(&["/s"]))];
+        let wanted = if is_lost { of() } else { Vec::new() };
         assert_eq!(asked(&rig, sample(&[("rmdir", &["directory", "/s"])])), wanted, "{test}");
     }
 }

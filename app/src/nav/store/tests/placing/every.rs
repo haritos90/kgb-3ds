@@ -91,7 +91,33 @@ fn it_leaves_out_a_folder_that_holds_a_persons_file() {
     );
     bench.app.sd.mkdirs("/3ds/themes/deep").unwrap();
     put(&mut bench, &["/3ds/themes/deep/mine.bin"]);
-    assert_eq!(reason(&mut bench, "Cedar Three"), LEFT);
+    assert_eq!(reason(&mut bench, "Cedar Three"), "Needs a choice");
+}
+
+#[test]
+fn it_takes_a_script_that_removes_its_own_folder() {
+    let own = "/3ds/themes/own.bin";
+    let more = [step("rmdir", &["directory", "/3ds/themes"]), download("two", own)];
+    let names = ["Cedar Three", BOTH[0], BOTH[1]];
+    let mut bench = stood("store-every-own-folder", &trio(made("Cedar Three", "three", THREE, &more)), &names);
+    option(&mut bench, "Update all");
+    assert_eq!(prompt(&mut bench).title, "Update 3 apps?");
+    answer(&mut bench, Key::Y);
+    finish(&mut bench);
+    assert_eq!((asked(&mut bench), on_card(&bench, own).is_some()), (None, true));
+}
+
+#[test]
+fn it_leaves_out_a_script_that_asks_something() {
+    let more = [step("promptMessage", &["message", "Add the theme too?", "count", "0"])];
+    let mut bench = stood("store-every-asks", &trio(made("Cedar Three", "three", THREE, &more)), &BOTH);
+    move_to(&mut bench, "Cedar Three");
+    run(&mut bench, "Install");
+    question(&mut bench);
+    answer(&mut bench, Key::Y);
+    finish(&mut bench);
+    publish(&mut bench);
+    assert_eq!(reason(&mut bench, "Cedar Three"), "Needs a choice");
 }
 
 /// Cedar Three, noted, which also unpacks `member` into `/data`.
