@@ -226,6 +226,15 @@ fn removes_a_title() -> BottomScreen {
     removal(vec![warned(language().counted_with(Label::RemovalTitles, 1, &[]))], None)
 }
 
+fn removes_but_changed() -> BottomScreen {
+    let lines = vec![
+        plain(named(Label::PlanDeletes, &[FILE])),
+        muted(counted(Label::PromptModsUndo, 1)),
+        plain(named(Label::RemovalChanged, &["lantern.cfg"])),
+    ];
+    removal(lines, Some(Label::ButtonRemove))
+}
+
 fn removes_nothing() -> BottomScreen {
     removal(vec![warned(named(Label::RemovalLeft, &["boot.3dsx"]))], None)
 }
@@ -355,6 +364,12 @@ fn removes_for_good_page() -> TopScreen {
     removal_page(Label::GroupGoes, files, Label::ButtonKeep)
 }
 
+fn removes_but_changed_page() -> TopScreen {
+    let app = group(Label::GroupHomebrew, vec![fact(Label::GroupApp, APP)]);
+    let stays = group(Label::GroupStays, vec![fact(Label::FactFile, "/3ds/lantern/lantern.cfg")]);
+    page(&[app, group(Label::GroupGoes, vec![fact(Label::FactDeletes, PLACE)]), stays], Label::ButtonKeep)
+}
+
 fn removes_nothing_page() -> TopScreen {
     removal_page(Label::GroupStays, vec![fact(Label::FactStartFile, "/boot.3dsx")], Label::ButtonBack)
 }
@@ -377,6 +392,7 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
         ("store-update-all-unread", update_all_unread_page()),
         ("store-remove", removes_page()),
         ("store-remove-no-undo", removes_for_good_page()),
+        ("store-remove-changed", removes_but_changed_page()),
         ("store-remove-title", removes_a_title_page()),
         ("store-remove-stays", removes_nothing_page()),
     ]
@@ -406,6 +422,7 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         ("store-update-all-unread", update_all_unread()),
         ("store-remove", removes()),
         ("store-remove-no-undo", removes_for_good()),
+        ("store-remove-changed", removes_but_changed()),
         ("store-remove-title", removes_a_title()),
         ("store-remove-stays", removes_nothing()),
     ]

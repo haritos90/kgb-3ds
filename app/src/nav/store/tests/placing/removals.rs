@@ -59,6 +59,23 @@ fn removal_names_the_start_up_file_that_stays() {
 }
 
 #[test]
+fn removal_names_the_changed_file_that_stays() {
+    const SETTINGS: &str = "/3ds/lantern/lantern.ini";
+    let app = with_steps(&[download("lantern.ini", SETTINGS)]);
+    let mut bench = placed("store-changed", &[app], &[("lantern.3dsx", b"new"), ("lantern.ini", b"settings")]);
+    run(&mut bench, "Install");
+    finish(&mut bench);
+    bench.app.sd.write_all(SETTINGS, b"my settings").unwrap();
+    option(&mut bench, "Remove");
+    let sheet = prompt(&mut bench);
+    assert_eq!(lines(&sheet)[..3], ["Deletes lantern.3dsx", "Undo puts it back", "A changed file stays: lantern.ini"]);
+    assert_eq!(value(&page(&mut bench), "File"), Some(SETTINGS));
+    answer(&mut bench, Key::Y);
+    finish(&mut bench);
+    assert_eq!((on_card(&bench, LANTERN), on_card(&bench, SETTINGS).is_some()), (None, true));
+}
+
+#[test]
 fn removal_past_undo_says_so_and_b_keeps_the_app() {
     let mut bench = placed("store-no-undo", &[lantern("")], &[("lantern.3dsx", b"new")]);
     run(&mut bench, "Install");

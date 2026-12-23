@@ -9,7 +9,7 @@ use crate::card::{self, metadata};
 use crate::failure::Result;
 use crate::files;
 use crate::paths::{is_junk, join};
-use crate::platform::{Fs, Title, Titles};
+use crate::platform::{Entry, Fs, Title, Titles};
 use crate::state::{Note, Reach, State};
 use crate::title_id::media_for;
 use crate::titles::is_removable;
@@ -36,6 +36,8 @@ pub struct Removal {
     pub titles: Vec<u64>,
     /// Files left: the console, or this app, starts from them.
     pub left: Vec<String>,
+    /// Files its scripts placed that somebody changed; they stay.
+    pub changed: Vec<String>,
     /// Files its scripts placed that no note lists.
     pub unlisted: usize,
     /// What its scripts moved but never placed; it stays.
@@ -51,6 +53,11 @@ struct Held<'a> {
 /// Whether the console, or `program`, starts from `path`.
 fn is_start_file(path: &str, program: Option<&String>) -> bool {
     place::is_start_file(path) || program.is_some_and(|own| place::may_name(path, own))
+}
+
+/// The file at `path`, if one is there.
+fn standing(fs: &dyn Fs, path: &str) -> Result<Option<Entry>> {
+    Ok(metadata(fs, path)?.filter(|found| !found.is_folder))
 }
 
 impl<'a> Held<'a> {
@@ -95,15 +102,13 @@ fn emptied(fs: &dyn Fs, folders: Vec<String>, files: &[Leaving]) -> Result<Vec<S
 }
 
 impl Removal {
-    /// Adds a file that no other run holds.
-    fn add(&mut self, fs: &dyn Fs, path: String, is_replaced: bool, program: Option<&String>) -> Result<()> {
-        let Some(found) = metadata(fs, &path)?.filter(|found| !found.is_folder) else { return Ok(()) };
-        if is_start_file(&path, program) {
-            self.left.push(path);
+    /// Adds the file `found`, which no other run holds.
+    fn add(&mut self, found: &Entry, path: &str, is_replaced: bool, program: Option<&String>) {
+        if is_start_file(path, program) {
+            self.left.push(path.into());
         } else {
-            self.files.push(Leaving { path, is_replaced, size: found.size });
+            self.files.push(Leaving { path: path.into(), is_replaced, size: found.size });
         }
-        Ok(())
     }
 
     /// Names the ones of `titles` that Titles would uninstall.
@@ -133,8 +138,11 @@ impl Removal {
         removal.add_titles(system, placed.titles(), &held);
         // Anyone can edit the note: its paths are checked.
         for file in placed.files().filter(|file| place::file(&file.path).is_ok_and(|path| path == file.path)) {
-            if placed.stands(fs, &file.path) && !held.placed_file(&file.path) {
-                removal.add(fs, file.path.clone(), file.is_replaced, program.as_ref())?;
+            let Some(found) = standing(fs, &file.path)?.filter(|_| !held.placed_file(&file.path)) else { continue };
+            if file.is(&found) {
+                removal.add(&found, &file.path, file.is_replaced, program.as_ref());
+            } else {
+                removal.changed.push(file.path.clone());
             }
         }
         // Two runs may tell of one file.
@@ -162,11 +170,12 @@ impl Removal {
         let is_own = |path: &str| runs.all().any(|run| run.is_of(&Origin::Table, app) && run.placed.lists(path));
         for path in files.iter().filter_map(|path| place::file(path).ok()).filter(|path| !held.has_file(path)) {
             // What a script only moved there is the person's.
+            let Some(found) = standing(fs, &path)? else { continue };
             let moved = runs.all().find_map(|run| run.placed.nearest(&path));
             match moved.filter(|_| !is_own(&path)) {
-                Some(moved) if removal.moved.contains(moved) || metadata(fs, &path)?.is_none() => {}
+                Some(moved) if removal.moved.contains(moved) => {}
                 Some(moved) => removal.moved.push(moved.clone()),
-                None => removal.add(fs, path, false, program.as_ref())?,
+                None => removal.add(&found, &path, false, program.as_ref()),
             }
         }
         Ok(removal)
@@ -189,7 +198,10 @@ impl Removal {
 
     /// Whether nothing goes and nothing it could name stays.
     pub fn is_gone(&self) -> bool {
-        self.is_empty() && self.left.is_empty() && self.moved.is_empty() && self.unlisted == 0
+        self.is_empty()
+            && [&self.left, &self.changed].iter().all(|stay| stay.is_empty())
+            && self.moved.is_empty()
+            && self.unlisted == 0
     }
 
     /// Whether undo keeps every file that goes.

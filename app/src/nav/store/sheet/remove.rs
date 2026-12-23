@@ -56,13 +56,14 @@ impl Leaves {
             named(Label::PlanDeletes, removal.files.iter().map(|file| file.path.as_str()), Tone::Plain)
         };
         let left = named(Label::RemovalLeft, removal.left.iter().map(String::as_str), Tone::Warn);
+        let changed = named(Label::RemovalChanged, removal.changed.iter().map(String::as_str), Tone::Plain);
         let count = removal.titles.len();
         let title = |count| Line::alone(language::counted_with(Label::RemovalTitles, count, &[]), Tone::Warn);
         let titles = (count > 0).then(|| title(count));
         let moved = named(Label::RemovalMoved, removal.moved.iter().map(|moved| moved.to.as_str()), Tone::Plain);
         let unlisted = (removal.unlisted > 0)
             .then(|| Line::alone(language::counted(Label::RemovalUnlisted, removal.unlisted), Tone::Muted));
-        let lines = [nothing, goes, undo, left, titles, moved, unlisted];
+        let lines = [nothing, goes, undo, left, titles, changed, moved, unlisted];
         screens::sheet_lines(lines.into_iter().flatten().collect(), language::current())
     }
 }
@@ -111,6 +112,7 @@ impl Remove {
         let folders = bounded(Label::FactEmptyFolder, removal.folders.len(), removal.folders.iter().cloned());
         let goes = [paths(Label::FactDeletes, own), paths(Label::FactDeletesReplacement, over), folders].concat();
         let left = bounded(Label::FactStartFile, removal.left.len(), removal.left.iter().cloned());
+        let changed = bounded(Label::FactFile, removal.changed.len(), removal.changed.iter().cloned());
         let titles = removal.titles.iter().map(|id| title_id::hex(*id).to_string());
         let titles = bounded(Label::FactTitleId, removal.titles.len(), titles);
         let moved =
@@ -118,7 +120,7 @@ impl Remove {
         let moved = bounded(Label::FactMoved, removal.moved.len(), moved);
         let unlisted = (removal.unlisted > 0)
             .then(|| fact(Label::FactNotNoted, language::counted(Label::CountFiles, removal.unlisted)));
-        let stays = [left, titles, moved].concat().into_iter().chain(unlisted).collect();
+        let stays = [left, titles, changed, moved].concat().into_iter().chain(unlisted).collect();
         vec![app, group(Label::GroupGoes, goes), group(Label::GroupStays, stays)]
     }
 }

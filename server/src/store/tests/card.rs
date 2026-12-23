@@ -105,6 +105,17 @@ fn a_file_that_undo_brought_back_is_the_persons() {
 }
 
 #[test]
+fn a_changed_file_is_named_and_stays() {
+    let rig = rig("changed-stays");
+    install(&rig, "a.zip", &[("s/app.3dsx", b"new"), ("s/app.ini", b"new")]);
+    rig.put("s/app.ini", "mine");
+    let told = removal(&rig);
+    assert_eq!((names(&told.files), &told.changed[..]), (vec!["/s/app.3dsx"], &["/s/app.ini".to_string()][..]));
+    rig.store.remove(&told, Reach::Anywhere, false);
+    assert_eq!((rig.card(), noted(&rig).len()), (vec!["s/app.ini=mine".to_string()], 0));
+}
+
+#[test]
 fn a_removal_past_undo_loses_nothing_unless_told() {
     let rig = rig("remove-large");
     size_undo(&rig, 64);

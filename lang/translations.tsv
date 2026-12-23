@@ -2344,6 +2344,7 @@ plan_hosts	BODY	260	37	Downloads from {}
 plan_goes_on	BODY	260	37	More on the top screen
 plan_left_out	BODY	260	37	Left out: {}
 removal_left	BODY	260	37	A start-up file stays: {}|Start-up files stay: {}
+removal_changed	BODY	260	37	A changed file stays: {}|Changed files stay: {}
 removal_moved	BODY	260	37	A moved file stays: {}|Moved files stay: {}
 removal_titles	BODY	260	37	Uninstall its title in {tab_titles}|Uninstall its titles in {tab_titles}
 removal_unlisted	BODY	260	37	{} more file stays|{} more files stay
