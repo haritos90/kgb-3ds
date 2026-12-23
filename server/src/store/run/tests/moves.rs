@@ -22,7 +22,7 @@ fn a_file_the_script_only_moved_is_told_and_never_removed() {
     let told = removal(&rig);
     assert_eq!(leaving(&told), [("/3ds/Sample/a.3dsx", false)]);
     assert_eq!(told.moved, [moved("/other/a.sfc", "/3ds/Sample/a.sfc"), moved("/roms", "/other")]);
-    rig.store.remove(&told, Reach::Anywhere, false);
+    rig.store.remove(&told, Reach::Anywhere, false).unwrap();
     assert_eq!(rig.card(), ["3ds/Sample/a.sfc=my game", "other/"]);
 }
 
@@ -91,7 +91,7 @@ fn nothing_stays_noted_of_a_removed_app() {
         rig.put("roms/a", "mine");
         rig.serve("/a.3dsx", b"program");
         assert_eq!(rig.run(steps).is_ok(), steps.len() == 2);
-        rig.store.remove(&removal(&rig), Reach::Anywhere, false);
+        rig.store.remove(&removal(&rig), Reach::Anywhere, false).unwrap();
         assert_eq!((rig.card(), rig.store.noted().unwrap()), (vec!["b=mine".into(), "roms/".into()], Noted::default()));
     }
 }
@@ -125,7 +125,7 @@ fn a_file_moved_onto_a_noted_path_is_no_apps() {
             let noted = rig.store.noted().unwrap();
             let told = Removal::noted(rig.fs.as_ref(), rig.system.as_ref(), &noted, &origin, app).unwrap();
             assert_eq!(leaving(&told), [], "{noted:?}");
-            rig.store.remove(&told, Reach::Anywhere, false);
+            rig.store.remove(&told, Reach::Anywhere, false).unwrap();
         }
         assert!(rig.card().contains(&"3ds/Sample/a.3dsx=mine".into()), "{noted:?}: {:?}", rig.card());
     }

@@ -36,9 +36,9 @@ fn a_file_of_two_apps_goes_with_the_last_one() {
     // An update by either keeps it a file of both.
     place(&rig, &Origin::Table, "One", "/luma/plugins/p.3gx", "newer");
     assert_eq!((names(&of("Two")).len(), of("Two").shared.len()), (0, 1));
-    rig.store.remove(&of("Two"), Reach::Anywhere, false);
+    rig.store.remove(&of("Two"), Reach::Anywhere, false).unwrap();
     assert_eq!((rig.card().len(), apps(&rig)), (2, vec![(Origin::Table, "One".into())]));
-    rig.store.remove(&of("One"), Reach::Anywhere, false);
+    rig.store.remove(&of("One"), Reach::Anywhere, false).unwrap();
     assert_eq!((rig.card().len(), apps(&rig)), (0, vec![]));
 }
 
@@ -49,7 +49,7 @@ fn a_folder_goes_with_the_last_app_that_has_a_file_in_it() {
         place(&rig, &Origin::Table, app, "/pack/deep/a.bin", app);
     }
     for app in ["One", "Two"] {
-        rig.store.remove(&removal_of(&rig, &Origin::Table, app), Reach::Anywhere, false);
+        rig.store.remove(&removal_of(&rig, &Origin::Table, app), Reach::Anywhere, false).unwrap();
     }
     assert_eq!(rig.card(), [""; 0]);
 }
@@ -74,7 +74,7 @@ fn a_store_never_speaks_for_another_stores_app() {
     assert_eq!(names(&row.unwrap()), ["/3ds/good.3dsx"]);
     let removal = removal_of(&rig, &first, "Sample");
     assert_eq!((names(&removal), &removal.origin), (vec!["/3ds/first.3dsx"], &first));
-    rig.store.remove(&removal, Reach::Anywhere, false);
+    rig.store.remove(&removal, Reach::Anywhere, false).unwrap();
     assert_eq!(apps(&rig), [all[0].clone(), all[2].clone()]);
 }
 
@@ -134,7 +134,7 @@ fn folders_go_with_the_app_that_took_the_last_file_in_them() {
         // A folder without its files does not pass.
         assert_eq!(removal_of(&rig, &origin, app).folders, [inner], "{app}");
     }
-    rig.store.remove(&removal_of(&rig, &Origin::Table, "Other"), Reach::Anywhere, true);
+    rig.store.remove(&removal_of(&rig, &Origin::Table, "Other"), Reach::Anywhere, true).unwrap();
     assert_eq!(rig.card(), ["3ds/good/empty/"]);
 }
 

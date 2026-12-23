@@ -27,7 +27,7 @@ fn remove(shop: &Shop, origin: &Origin, app: &str) -> Vec<String> {
     let rig = &shop.rig;
     let removal =
         Removal::noted(rig.fs.as_ref(), rig.system.as_ref(), &rig.store.noted().unwrap(), origin, app).unwrap();
-    rig.store.remove(&removal, Reach::Anywhere, false);
+    rig.store.remove(&removal, Reach::Anywhere, false).unwrap();
     removal.files.into_iter().map(|file| file.path).collect()
 }
 

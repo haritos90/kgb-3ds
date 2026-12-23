@@ -11,6 +11,7 @@ use server::paths;
 use server::platform::Fs;
 use server::state::{Note, Reach, State};
 use server::storage::STORE_FILE;
+use server::store::Store;
 use server::store::details::{Details, MOST_FILE_BYTES, Script};
 use server::store::note::{Installed, Noted, Origin, Owned, Placed, every_file};
 use server::store::noted::shows_program;
@@ -355,9 +356,9 @@ impl Source {
 
     /// Deletes what `leaves` names; past undo when it says so.
     pub(super) fn remove(&self, leaves: &Leaves) {
-        match self.opener.open() {
-            Ok(store) => store.remove(&leaves.removal, Reach::Anywhere, !leaves.is_kept),
-            Err(error) => self.refusals.because(Toast::NotStarted, Failure::of_io(&error)),
+        let remove = |store: Arc<Store>| store.remove(&leaves.removal, Reach::Anywhere, !leaves.is_kept);
+        if let Err(error) = self.opener.open().and_then(remove) {
+            self.refusals.because(Toast::NotStarted, Failure::of_io(&error));
         }
     }
 }

@@ -7,6 +7,7 @@ use server::state::Which;
 use server::storage::STORE_FILE;
 
 use super::*;
+use crate::tests::SlowFs;
 
 /// A body that stops halfway, and its release.
 pub fn paused(bytes: &[u8]) -> (Site, Arc<AtomicBool>) {
@@ -92,6 +93,26 @@ fn removal_past_undo_says_so_and_b_keeps_the_app() {
     answer(&mut bench, Key::Y);
     finish(&mut bench);
     assert_eq!(on_card(&bench, LANTERN), None);
+}
+
+#[test]
+fn a_removal_that_cannot_read_the_note_says_so_and_deletes_nothing() {
+    let card = SlowFs::new(crate::tests::card("store-remove-unread"));
+    let mut bench = placed_over(card.clone(), &[lantern("")], &[("lantern.3dsx", b"new")], &unchecked());
+    run(&mut bench, "Install");
+    finish(&mut bench);
+    option(&mut bench, "Remove");
+    assert!(prompt(&mut bench).confirm.is_some());
+    *card.broken.lock().unwrap() = Some(STORE_FILE);
+    answer(&mut bench, Key::Y);
+    let mut toast = None;
+    let is_told = || {
+        toast = bench.toast();
+        toast.is_some()
+    };
+    wait_until(is_told, "a word on it");
+    assert!(toast.as_deref().unwrap_or_default().starts_with("Not started: "), "{toast:?}");
+    assert!(on_card(&bench, LANTERN).is_some());
 }
 
 #[test]

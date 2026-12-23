@@ -79,7 +79,7 @@ fn a_removal_takes_what_was_placed_and_nothing_else() {
     // Another file keeps its folder.
     assert_eq!(removal.folders, ["/3ds/Sample/data", "/3ds/Sample/data/x"]);
     assert_eq!((removal.app.as_str(), removal.titles.len(), removal.left.len()), ("Sample", 0, 0));
-    rig.store.remove(&removal, Reach::Anywhere, false);
+    rig.store.remove(&removal, Reach::Anywhere, false).unwrap();
     assert_eq!(rig.card(), ["3ds/Sample/own.sav=save", "3ds/other.3dsx=other", "full/own=mine"]);
     let undone = rig.undone().concat();
     assert!(files.iter().all(|file| undone.contains(&(*file).into())), "{undone:?}");
@@ -99,7 +99,7 @@ fn a_file_that_undo_brought_back_is_the_persons() {
     assert_eq!(rig.card(), ["s/other=new", "s/plugin=mine"]);
     let removal = removal(&rig);
     assert_eq!(names(&removal.files), ["/s/other"]);
-    rig.store.remove(&removal, Reach::Anywhere, false);
+    rig.store.remove(&removal, Reach::Anywhere, false).unwrap();
     assert_eq!(rig.card(), ["s/plugin=mine"]);
     assert!(noted(&rig).is_empty());
 }
@@ -108,7 +108,7 @@ fn a_file_that_undo_brought_back_is_the_persons() {
 fn an_undone_removal_gives_the_app_back() {
     let rig = rig("undone-removal");
     let remove = || {
-        rig.store.remove(&removal(&rig), Reach::Anywhere, false);
+        rig.store.remove(&removal(&rig), Reach::Anywhere, false).unwrap();
         assert_eq!((rig.card().len(), noted(&rig).len()), (0, 0));
         undo::entries(rig.fs.as_ref(), &rig.state).unwrap().last().unwrap().id
     };
@@ -134,7 +134,7 @@ fn a_changed_file_is_named_and_stays() {
     rig.put("s/app.ini", "mine");
     let told = removal(&rig);
     assert_eq!((names(&told.files), &told.changed[..]), (vec!["/s/app.3dsx"], &["/s/app.ini".to_string()][..]));
-    rig.store.remove(&told, Reach::Anywhere, false);
+    rig.store.remove(&told, Reach::Anywhere, false).unwrap();
     assert_eq!((rig.card(), noted(&rig).len()), (vec!["s/app.ini=mine".to_string()], 0));
 }
 
@@ -151,9 +151,9 @@ fn a_removal_past_undo_loses_nothing_unless_told() {
     rig.put(&STORE_FILE[1..], &note.replace(&line, &rig.line("/saves/x.bin")));
     let removal = removal(&rig);
     assert_eq!((removal.files[0].size, removal.is_kept(&rig.state)), (65 << 20, false));
-    rig.store.remove(&removal, Reach::Anywhere, false);
+    rig.store.remove(&removal, Reach::Anywhere, false).unwrap();
     assert_eq!((rig.card().len(), rig.undone().len()), (2, 0));
-    rig.store.remove(&removal, Reach::Anywhere, true);
+    rig.store.remove(&removal, Reach::Anywhere, true).unwrap();
     assert_eq!((rig.card().len(), rig.undone().len()), (0, 0));
 }
 
@@ -167,7 +167,7 @@ fn start_up_files_stay_and_are_named() {
     rig.end(&follow).unwrap();
     let removal = removal(&rig);
     assert_eq!((names(&removal.files), removal.left.clone()), (vec!["/a.txt", "/b.txt"], vec!["/boot.3dsx".into()]));
-    rig.store.remove(&removal, Reach::Anywhere, false);
+    rig.store.remove(&removal, Reach::Anywhere, false).unwrap();
     assert_eq!(rig.card(), ["boot.3dsx=1"]);
     let listed =
         ["%FIRM%/a.firm", "/boot.firm", "%3DSX%/none.3dsx", "%3DSX%/a.3dsx", "/3ds/kgb/settings.ini", "a", "/d"];
@@ -188,7 +188,7 @@ fn a_title_is_named_and_left_to_its_own_uninstall() {
     rig.end(&rig.start(order("Sample", "a.cia", &PACKAGE))).unwrap();
     let removal = removal(&rig);
     assert_eq!((removal.titles.clone(), removal.is_empty()), (vec![TITLE], false));
-    rig.store.remove(&removal, Reach::Anywhere, false);
+    rig.store.remove(&removal, Reach::Anywhere, false).unwrap();
     assert_eq!((rig.titles(), noted(&rig)), (vec![TITLE], vec!["a.cia".into()]));
     let listed = Removal::listed(
         rig.fs.as_ref(),
@@ -254,7 +254,7 @@ fn a_changed_note_never_leads_a_removal_astray() {
     crate::card::write_whole(fs, STORE_FILE, text.as_bytes()).unwrap();
     let removal = removal(&rig);
     assert!(removal.is_empty() && removal.folders.is_empty(), "{removal:?}");
-    rig.store.remove(&removal, Reach::Anywhere, false);
+    rig.store.remove(&removal, Reach::Anywhere, false).unwrap();
     assert!(rig.root.join("Nintendo 3DS/a").exists() && rig.root.join("3ds/kgb/settings.ini").exists());
 }
 

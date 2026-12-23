@@ -31,7 +31,7 @@ fn a_failed_run_tells_what_its_finished_steps_placed() {
     assert_eq!((noted.installed.len(), run.script.as_str(), run.is_unfinished), (0, "Sample.zip", true));
     let removal = removal(&rig);
     assert_eq!((leaving(&removal), &removal.titles[..]), (vec![("/s/old", true), ("/s/one", false)], &[TITLE][..]));
-    rig.store.remove(&removal, Reach::Anywhere, false);
+    rig.store.remove(&removal, Reach::Anywhere, false).unwrap();
     // The title is still there, so the note is too.
     let left = rig.store.noted().unwrap().unfinished;
     assert_eq!((rig.card(), left[0].placed.titles()), (vec!["s/".into()], &[TITLE][..]));
@@ -84,7 +84,7 @@ fn folders_made_before_a_landing_failed_are_noted() {
     let removal = removal(&rig);
     assert_eq!((removal.files.len(), &removal.folders[..]), (0, &["/s".to_string(), "/s/b".into()][..]));
     assert!(!removal.is_empty());
-    rig.store.remove(&removal, Reach::Anywhere, false);
+    rig.store.remove(&removal, Reach::Anywhere, false).unwrap();
     assert_eq!((rig.card(), rig.store.noted().unwrap()), (Vec::<String>::new(), Noted::default()));
 }
 
@@ -227,7 +227,7 @@ fn a_power_cut_right_after_a_move_leaves_the_file_to_the_person() {
                 let noted = rig.store.noted().unwrap();
                 let told = Removal::noted(rig.fs.as_ref(), rig.system.as_ref(), &noted, origin, app).unwrap();
                 assert!(leaving(&told).iter().all(|(gone, _)| *gone != path), "{earlier:?}: {told:?}: {note}");
-                rig.store.remove(&told, Reach::Anywhere, false);
+                rig.store.remove(&told, Reach::Anywhere, false).unwrap();
             }
             assert!(rig.card().contains(&format!("{}=mine", &path[1..])), "{earlier:?}: {:?}", rig.card());
         };

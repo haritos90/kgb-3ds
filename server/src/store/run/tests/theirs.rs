@@ -276,7 +276,7 @@ fn a_removal_after_a_yes_takes_the_bytes_of_its_own_app_alone() {
     let signed = told(&rig, &Origin::Table, "Good");
     assert_eq!(leaving(&signed), [("/apps/b", false)]);
     assert_eq!(leaving(&told(&rig, &store("1"), "Nice")), [(GOOD, true)]);
-    rig.store.remove(&signed, Reach::Anywhere, false);
+    rig.store.remove(&signed, Reach::Anywhere, false).unwrap();
     assert_eq!(rig.card(), ["apps/good.3dsx=new"]);
 }
 
