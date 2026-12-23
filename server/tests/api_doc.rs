@@ -4,10 +4,15 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use server::card::dirs;
+use server::paths;
+use server::storage::KEPT_FILES;
+
 const GUIDE: &str = include_str!("../../API.md");
 /// The route table's source; its module is private.
 const TABLE_SOURCE: &str = include_str!("../src/routes.rs");
 const FAILURES: &str = include_str!("../failures.tsv");
+const KEPT_ROW: &str = "| The app's own state files in `/3ds/kgb/` (";
 
 const TABLE_START: &str = "pub(crate) const ROUTES: &[Route] = &[";
 const TABLE_END: &str = "\n];";
@@ -186,6 +191,18 @@ fn code_cell(cell: &str) -> Option<&str> {
 fn tabled_routes(text: &str) -> BTreeSet<String> {
     let rows = prose_lines(text).into_iter().filter(|(_, line)| line.starts_with("| `"));
     rows.filter_map(|(_, row)| code_cell(cells(row)[0]).and_then(route_of)).collect()
+}
+
+#[test]
+fn the_guide_names_every_kept_file_and_folder() {
+    let row = GUIDE.lines().find_map(|line| line.strip_prefix(KEPT_ROW)).expect("the row of kept files");
+    let (files, rest) = row.split_once(')').expect("its list in brackets");
+    let named: BTreeSet<String> =
+        files.split(", ").map(|name| format!("{}/{}", dirs::APP, name.trim_matches('`'))).collect();
+    assert_eq!(named, KEPT_FILES.map(String::from).into());
+    for folder in [dirs::STORES, dirs::UPDATE] {
+        assert!(rest.contains(&format!("`{}`", paths::name(folder))), "{folder}");
+    }
 }
 
 #[test]

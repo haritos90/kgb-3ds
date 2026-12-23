@@ -62,7 +62,7 @@ pub const STORES_FILE: &str = app_path!("/stores-v1");
 pub const LAST_LINKS_FILE: &str = app_path!("/last-links");
 
 /// What the app trusts as it starts.
-const KEPT_FILES: [&str; 30] = [
+pub const KEPT_FILES: [&str; 30] = [
     SETTINGS_FILE,
     RESUME_FILE,
     NET_FILE,
