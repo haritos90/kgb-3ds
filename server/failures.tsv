@@ -229,4 +229,5 @@ not_a_store	415	error_not_a_store	fix_check_link
 store_version	415	error_store_version	fix_report_if_lasts
 store_too_many_apps	413	error_store_too_many_apps	fix_report_if_lasts
 store_listed	409	error_store_listed	fix_refresh
+store_covered	409	error_store_covered	fix_signed_store
 stores_full	409	error_stores_full	fix_remove_store

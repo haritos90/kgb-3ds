@@ -152,7 +152,7 @@ fn universal_db_is_covered_by_the_signed_table() {
     let shop = shop("covered");
     let own = "https://db.universal-team.net/unistore/universal-db.unistore";
     let fault = shop.sources.add(own, Reach::Anywhere).unwrap_err();
-    assert_eq!((fault.failure, fault.detail.as_deref()), (Failure::StoreListed, Some("Universal-DB")));
+    assert_eq!((fault.failure, fault.detail.as_deref()), (Failure::StoreCovered, Some("Universal-DB")));
     let copy = store(5, &[&entry("Paper")]).replace("https://store.example.org/skins.unistore", own);
     shop.serve(LINK, &copy);
     assert_eq!(shop.added(LINK).unwrap_err(), fault);

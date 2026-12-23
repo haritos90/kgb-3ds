@@ -75,7 +75,7 @@ fn a_refresh_never_becomes_the_store_the_signed_table_covers() {
     let (shop, id) = stocked("becomes-covered", &[&entry("Paper")]);
     let covered = "https://db.universal-team.net/unistore/universal-db.unistore";
     shop.serve(LINK, &store(6, &[&entry("Stone")]).replace(LINK, covered));
-    assert_eq!(failed(&shop, id), Failure::StoreListed);
+    assert_eq!(failed(&shop, id), Failure::StoreCovered);
 }
 
 #[test]

@@ -895,6 +895,7 @@ Every failure has a `code` and a status. `error` is the English text of the defa
 | `store_version` | 415 | Store format not supported |
 | `store_too_many_apps` | 413 | Too many apps in the store |
 | `store_listed` | 409 | Store already added |
+| `store_covered` | 409 | Its apps are under Homebrew already |
 | `stores_full` | 409 | No room for another store |
 
 ## What is not promised

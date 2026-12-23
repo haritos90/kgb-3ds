@@ -102,7 +102,7 @@ pub(super) fn own_info(link: &str, info: String) -> Option<String> {
 /// Refuses `link` when the signed table holds its apps already.
 pub(super) fn refuse_covered(link: &str) -> Result<()> {
     if address(link).is_ok_and(|link| link == COVERED) {
-        return Err(Fault { failure: Failure::StoreListed, detail: Some(COVERED_NAME.into()) });
+        return Err(Fault { failure: Failure::StoreCovered, detail: Some(COVERED_NAME.into()) });
     }
     Ok(())
 }
