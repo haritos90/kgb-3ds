@@ -93,7 +93,8 @@ impl Open {
         if self.basis.as_ref() == Some(&basis) {
             return;
         }
-        let known = self.basis.as_ref().filter(|old| old.is_file_of(&basis));
+        // After a failed reading, the rows may be another file's.
+        let known = self.basis.as_ref().filter(|old| self.fault.is_none() && old.is_file_of(&basis));
         let known = known.and(self.shelf.as_ref()).map(|shelf| shelf.catalogue.clone());
         let (stores, sd, state) = (app.stores.clone(), app.sd.clone(), app.state.clone());
         lane.start(app, move || {

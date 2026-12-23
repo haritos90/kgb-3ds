@@ -63,14 +63,34 @@ fn an_app_no_longer_listed_closes_the_sheet_with_a_word() {
     assert_eq!(bench.toast().as_deref(), Some("Not started: not found"));
 }
 
-#[test]
-fn a_list_that_was_not_read_is_read_again_with_the_sheet() {
-    let card = SlowFs::new(crate::tests::card("added-again-card"));
+/// Moth Radio's old row, as `card` cannot read the newer.
+fn outdated(test: &str) -> (Bench, Arc<SlowFs>) {
+    let card = SlowFs::new(crate::tests::card(test));
     let mut bench = shop_on(card.clone(), &[sold("Moth Radio")]);
     let file = format!("{}/{}.index", server::card::dirs::STORES, bench.app.stores.list()[0].id);
     land(&bench, 10, &[Sold { version: "1.1.0", ..sold("Moth Radio") }]);
     *card.broken.locked() = Some(Box::leak(file.into_boxed_str()));
     settle(&mut bench);
+    (bench, card)
+}
+
+#[test]
+fn rows_kept_over_a_failed_reading_say_so_until_the_next() {
+    let (mut bench, card) = outdated("added-kept");
+    let shown = added(&mut bench).list;
+    assert_eq!((shown.check, shown.has_table, shown.rows.total), (StoreCheck::Unread, true, 1));
+    assert_eq!(bench.nav.store.apps().find("Moth Radio").unwrap().release.version, "1.0.0");
+    // The next move of the list reads the file.
+    *card.broken.locked() = None;
+    relist(&bench, &[app(ANVIL, "2.3.0")]);
+    settle(&mut bench);
+    assert_eq!(added(&mut bench).list.check, StoreCheck::Current);
+    assert_eq!(bench.nav.store.apps().find("Moth Radio").unwrap().release.version, "1.1.0");
+}
+
+#[test]
+fn a_list_that_was_not_read_is_read_again_with_the_sheet() {
+    let (mut bench, card) = outdated("added-again-card");
     option(&mut bench, "Install");
     let sheet = offered(&mut bench);
     assert_eq!((lines(&sheet), sheet.name.as_str()), (CHANGED.into(), "Moth Radio 1.0.0"));

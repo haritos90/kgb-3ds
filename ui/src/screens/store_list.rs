@@ -106,6 +106,7 @@ fn note<'a>(canvas: &Canvas, list: &'a StoreList) -> Note<'a> {
     match list.check {
         StoreCheck::Checking if is_kept => state(Label::StoreChecking, Tone::Muted),
         StoreCheck::Failed if is_kept => state(Label::StoreCheckFailed, Tone::Warn),
+        StoreCheck::Unread if is_kept => state(Label::StoreReadFailed, Tone::Warn),
         _ => Note { text: &list.summary, tone: Tone::Muted, slot, search: &list.search },
     }
 }

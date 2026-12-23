@@ -2294,6 +2294,7 @@ store_standing_missing	LABEL	120	19	Not in the table
 store_standing_unknown	LABEL	120	19	Titles not read yet
 store_checking	SMALL	76	12	Checking…
 store_check_failed	SMALL	76	12	Check failed
+store_read_failed	SMALL	76	12	Read failed
 store_search	BODY	200	28	Search
 store_clear_search	BODY	200	28	Clear search
 store_check_now	BODY	200	28	Check now

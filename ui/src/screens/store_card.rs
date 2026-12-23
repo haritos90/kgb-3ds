@@ -167,6 +167,7 @@ pub(super) fn store(canvas: &mut Canvas, store: &AddedStore) {
     let state = match store.check {
         StoreCheck::Checking => Some((Label::StoreChecking, Tone::Muted)),
         StoreCheck::Failed => Some((Label::StoreCheckFailed, Tone::Warn)),
+        StoreCheck::Unread => Some((Label::StoreReadFailed, Tone::Warn)),
         _ => None,
     };
     if let Some((label, tone)) = state {

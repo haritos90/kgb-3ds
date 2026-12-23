@@ -84,6 +84,7 @@ setup_undo_large	setup-undo	question lines, dropped
 size_megabytes	activity-planned-server	size slot
 store_check_failed	store-list-failed	note beside the pills
 store_checking	store-list-checking-kept	note beside the pills
+store_read_failed	store-added-list-unread	note beside the pills
 store_standing_unknown	store-options-unlisted	reason beside the row
 switch_default_off	settings-status-marks-on	default mark after a long switch name
 switch_default_on	updates-homebrew	default mark after a long switch name

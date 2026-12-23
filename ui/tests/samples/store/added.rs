@@ -263,6 +263,7 @@ fn details(app: &StoreDetail, twin: &str, first: usize) -> (TopScreen, BottomScr
 pub fn tops() -> Vec<(&'static str, TopScreen)> {
     let unmatched = Listing { search: own("zither"), counts: vec![0, 0, 0], ..list(0).unmatched(StoreFilter::All, 0) };
     let failed = Listing { check: StoreCheck::Failed, ..list(4) };
+    let unread = Listing { check: StoreCheck::Unread, ..list(4) };
     let empty = Listing { counts: vec![0, 0, 0], ..list(0).unmatched(StoreFilter::All, 0) };
     vec![
         ("store-added-list", named(STORE, list(4).top())),
@@ -271,6 +272,7 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
         ("store-added-list-checking", named(LINKED, list(0).unchecked(StoreCheck::Checking).top())),
         ("store-added-list-refused", named(LINKED, list(0).unchecked(StoreCheck::Failed).top())),
         ("store-added-list-failed", named(STORE, failed.top())),
+        ("store-added-list-unread", named(STORE, unread.top())),
         ("store-added-list-empty", named(STORE, empty.top())),
         ("store-added-list-none", named(STORE, unmatched.top())),
         ("store-added-options", under(Focus::Item)),
@@ -292,6 +294,7 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         ("store-added-panel-refused-format", refused(Label::ErrorStoreVersion, Label::FixReportIfLasts)),
         ("store-added-panel-refused-many", refused(Label::ErrorStoreTooManyApps, Label::FixReportIfLasts)),
         ("store-added-panel-refused-server", refused(Label::ErrorSecureFailed, Label::FixRetryLater)),
+        ("store-added-panel-unread", bare(StoreCheck::Unread, Some((Label::ErrorFailed, Label::FixTryAgain)))),
         ("store-added-panel-empty", bare(StoreCheck::Current, None)),
         ("store-added-panel-none", searched(bare(StoreCheck::Current, None))),
         ("store-added-sections-none", sections(&[], &[], 0, (0, 0))),
