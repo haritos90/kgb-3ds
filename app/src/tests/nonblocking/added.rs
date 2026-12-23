@@ -27,7 +27,7 @@ fn serve(fake: &Fake, version: u32) {
     fake.host.sites.serve(SHELF, Site::Body { length: Some(bytes.len() as u64), bytes });
 }
 
-/// Taps the open menu's row `label`, scrolled to if need be.
+/// Taps the open menu's row `label`, scrolling to it.
 fn choose(bench: &mut Bench, label: &str) {
     let mut menu = open_menu(bench);
     for _ in 0..menu.rows.total {
