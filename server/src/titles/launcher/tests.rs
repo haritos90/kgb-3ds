@@ -38,7 +38,7 @@ fn told(title: &str, version: &str, is_listed: bool, written: u64) -> (Standing,
     let card = Card::new(if is_listed { "listed" } else { "other" });
     let launcher = card.read(&program_by("hbmenu team", title, 1), written, None).unwrap();
     let listed = if is_listed { launcher.hash[..32].to_string() } else { "0".repeat(32) };
-    let told = launcher.told(&Release { launcher: listed, ..app("3ds-hbmenu", version, "2026-05-01") });
+    let told = launcher.told(&Release { launcher: listed.into(), ..app("3ds-hbmenu", version, "2026-05-01") });
     assert_eq!(told.is_listed, is_listed);
     (told.standing, told.version)
 }

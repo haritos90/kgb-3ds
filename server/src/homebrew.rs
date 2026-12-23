@@ -39,7 +39,7 @@ const COLUMNS: [&str; 12] = [
     "saves",
 ];
 /// Columns that a table kept before them lacks.
-const LATER_COLUMNS: [&str; 3] = ["added", "packed", "launcher"];
+const LATER_COLUMNS: [&str; 6] = ["added", "packed", "launcher", "called", "consoles", "ai"];
 /// Joins a cell's items; FAT forbids it in names.
 const SEPARATOR: char = '|';
 const SHA256_HEX_DIGITS: usize = 64;
@@ -101,6 +101,49 @@ impl Saves {
     }
 }
 
+/// The consoles an app is made for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Consoles {
+    #[default]
+    Unknown,
+    ThreeDs,
+    Ds,
+    Both,
+}
+
+impl Consoles {
+    fn parse(cell: &str) -> Consoles {
+        let has = |console: &str| split(cell).any(|name| name == console);
+        match (has("3DS"), has("DS")) {
+            (true, true) => Consoles::Both,
+            (true, false) => Consoles::ThreeDs,
+            (false, true) => Consoles::Ds,
+            (false, false) => Consoles::Unknown,
+        }
+    }
+}
+
+/// How much of an app its store says an AI made.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AiMade {
+    #[default]
+    Unknown,
+    No,
+    Minor,
+    Yes,
+}
+
+impl AiMade {
+    fn parse(cell: &str) -> AiMade {
+        match cell {
+            "yes" => AiMade::Yes,
+            "minor" => AiMade::Minor,
+            "no" => AiMade::No,
+            _ => AiMade::Unknown,
+        }
+    }
+}
+
 /// One app's row: its newest release and the store's facts.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Release {
@@ -128,7 +171,11 @@ pub struct Release {
     /// The version number its package carries.
     pub packed: Option<u16>,
     /// The start of its launcher file's SHA-256, in hex.
-    pub launcher: String,
+    pub launcher: Box<str>,
+    /// The names its packages show on the console.
+    pub called: Box<[String]>,
+    pub consoles: Consoles,
+    pub ai_made: AiMade,
 }
 
 /// The table's rows, and how many broke a rule.
@@ -180,6 +227,7 @@ fn is_table(text: &str) -> bool {
 
 impl Releases {
     /// The table in `text`; none without its header.
+    #[optimize(size)]
     pub fn parse(text: &str) -> Option<Releases> {
         let mut lines = text.lines();
         let layout = Layout::of(lines.next()?)?;
@@ -203,7 +251,8 @@ impl Releases {
 
 impl Release {
     /// A row; none when a cell breaks its rule.
-    fn parse((cells, [added, packed, launcher]): Cells) -> Option<Release> {
+    #[optimize(size)]
+    fn parse((cells, [added, packed, launcher, called, consoles, ai]): Cells) -> Option<Release> {
         let [name, version, released, ids, files, author, categories, licence, stars, description, app, saves] = cells;
         let name = named(name);
         let is_sound = !name.is_empty()
@@ -227,7 +276,7 @@ impl Release {
                 .collect::<Option<_>>()
                 .map(fitted)?,
             author: named(author),
-            categories: fitted(split(categories).map(named).filter(|category| !category.is_empty()).collect()),
+            categories: texts(categories),
             licence: named(licence),
             stars: if stars.is_empty() { None } else { Some(stars.parse().ok()?) },
             description: Shape::Line.cut(description, MOST_DESCRIPTION_BYTES),
@@ -235,7 +284,12 @@ impl Release {
             saves: Saves::parse(saves),
             added: Some(added).filter(|day| is_day(day)).and_then(time::parse_day),
             packed: packed.parse().ok().filter(|number| *number != 0),
-            launcher: Some(launcher).filter(|hash| hash.len() == LAUNCHER_DIGITS && is_hex(hash)).map_or_default(text),
+            launcher: Some(launcher)
+                .filter(|hash| hash.len() == LAUNCHER_DIGITS && is_hex(hash))
+                .map_or_default(Box::from),
+            called: texts(called).into(),
+            consoles: Consoles::parse(consoles),
+            ai_made: AiMade::parse(ai),
         })
     }
 
@@ -270,6 +324,11 @@ fn fitted<T>(mut items: Vec<T>) -> Vec<T> {
 
 fn split(cell: &str) -> impl Iterator<Item = &str> {
     cell.split(SEPARATOR).filter(|part| !part.is_empty())
+}
+
+/// The items of a cell that show anything.
+fn texts(cell: &str) -> Vec<String> {
+    fitted(split(cell).map(named).filter(|text| !text.is_empty()).collect())
 }
 
 #[cfg(test)]

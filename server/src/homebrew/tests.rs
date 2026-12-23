@@ -202,17 +202,25 @@ fn a_table_needs_all_its_columns() {
 }
 
 /// The app of a table whose row ends with `cells`.
-fn later(cells: [&str; 3]) -> Release {
+fn later(cells: [&str; 6]) -> Release {
     let header = format!("{HEADER}\t{}", LATER_COLUMNS.join("\t"));
     Releases::parse(&format!("{header}\n{}\t{}\n", row(&[]), cells.join("\t"))).unwrap().releases.remove(0)
 }
 
 #[test]
 fn later_columns_are_read_where_the_table_has_them() {
+    let made = || Release { consoles: Consoles::Both, ai_made: AiMade::Minor, ..sample() };
     let launcher = "00112233445566778899aabbccddeeff";
-    let whole = Release { added: Some(20 * DAY_SECONDS), packed: Some(5168), launcher: launcher.into(), ..sample() };
-    assert_eq!(later(["1970-01-21", "5168", launcher]), whole);
-    for unsound in [["", "", ""], ["soon", "-1", "0011"], ["1970-13-01", "65536", "hash"], ["1970-1-2", "0", APP_ODD]] {
+    let called = vec!["Sample".into(), "Sample 2".into()];
+    let (added, packed) = (Some(20 * DAY_SECONDS), Some(5168));
+    let whole = Release { added, packed, launcher: launcher.into(), called: called.into(), ..made() };
+    assert_eq!(later(["1970-01-21", "5168", launcher, "Sample||\u{200b}| Sample 2", "3DS|DS", "minor"]), whole);
+    for unsound in [
+        ["", "", "", "", "", ""],
+        ["soon", "-1", "0011", "|", "|", "maybe"],
+        ["1970-13-01", "65536", "hash", "\u{200b}", "Wii", "Yes"],
+        ["1970-1-2", "0", APP_ODD, "", "3ds", " no"],
+    ] {
         assert_eq!(later(unsound), sample(), "{unsound:?}");
     }
 }
