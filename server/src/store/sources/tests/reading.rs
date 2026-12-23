@@ -1,6 +1,7 @@
 //! A kept store's index and entries, without the network.
 
 use super::*;
+use crate::homebrew::schedule;
 use crate::store::unistore::MOST_FILE_BYTES;
 
 #[test]
@@ -89,7 +90,9 @@ fn a_store_is_fetched_and_opened_on_a_workers_stack() {
         let id = shop.stock(&[&entry("Paper")]);
         shop.serve(INFO, &own_lines(6));
         shop.serve(LINK, &store(6, &[&entry("Paper"), &entry("Stone")]));
-        shop.refreshed(id).unwrap();
+        let moment = schedule::Moment { uptime: u64::MAX, has_run: false, has_wifi: true, is_held: false };
+        assert!(shop.sources.check_at_start(&moment));
+        shop.sources.work();
         let catalogue = shop.sources.catalogue(id).unwrap();
         shop.sources.open(id, &catalogue, 1).unwrap().app.release.name
     };

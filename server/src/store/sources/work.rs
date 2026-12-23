@@ -9,7 +9,9 @@ use super::list::{self, Listed};
 use super::{MOST_STORES, Source, Sources, changed};
 use crate::archive::members::Load;
 use crate::card::{self, dirs, part_path};
+use crate::config::Check;
 use crate::failure::{Failure, Fault, Result};
+use crate::homebrew::schedule::{Moment, is_due};
 use crate::install::link::Address;
 use crate::lock::LockExt;
 use crate::paths;
@@ -25,6 +27,8 @@ pub(super) struct Ask {
     id: StoreId,
     /// For a store never fetched yet.
     is_new: bool,
+    /// Of the check at start, which nobody waits for.
+    is_at_start: bool,
     reach: Reach,
     row: Active,
 }
@@ -39,6 +43,12 @@ impl Ask {
     fn is_wanted(&self) -> bool {
         !self.row.transfer.is_cancelled()
     }
+}
+
+/// Queues a person's ask before those of the start.
+fn put_first(asks: &mut VecDeque<Ask>, ask: Ask) {
+    let at = asks.iter().position(|waiting| waiting.is_at_start);
+    asks.insert(at.unwrap_or(asks.len()), ask);
 }
 
 /// What a store is called before its file is read.
@@ -67,7 +77,7 @@ impl Sources {
             }
             None => return Err(Failure::StoresFull.into()),
         };
-        asks.push_back(self.ask(&source, reach));
+        put_first(&mut asks, self.ask(&source, reach));
         Ok(id)
     }
 
@@ -79,8 +89,29 @@ impl Sources {
         if self.is_asked(&asks, id) {
             return Ok(false);
         }
-        asks.push_back(self.ask(source, reach));
+        put_first(&mut asks, self.ask(source, reach));
         Ok(true)
+    }
+
+    /// Queues every store's check, once the Homebrew list's is due.
+    pub fn check_at_start(&self, moment: &Moment) -> bool {
+        let is_on = self.state.settings().is_checked_at_start(Check::List);
+        let mut asks = self.asks.locked();
+        let mut list = self.list.locked();
+        // Before the card is read, there is nothing to ask.
+        if !is_on || !list.is_read || !is_due(&Moment { has_run: list.has_checked, ..*moment }) {
+            return false;
+        }
+        list.has_checked = true;
+        let listed = list.sources.clone();
+        drop(list);
+        let count = asks.len();
+        for source in listed.iter() {
+            if !self.is_asked(&asks, source.id) {
+                asks.push_back(Ask { is_at_start: true, ..self.ask(source, Reach::Anywhere) });
+            }
+        }
+        asks.len() > count
     }
 
     /// Lists a store's fetch among the jobs.
@@ -88,7 +119,7 @@ impl Sources {
         let (kind, name) =
             if source.is_new { (Kind::Download, shown(&source.link)) } else { (Kind::Check, source.title.clone()) };
         let row = self.state.queue(Job::new(kind, Subject::Title(name)), reach);
-        Ask { id: source.id, is_new: source.is_new, reach, row }
+        Ask { id: source.id, is_new: source.is_new, is_at_start: false, reach, row }
     }
 
     /// Whether a fetch of `id` waits in `asks`, or runs.
@@ -115,6 +146,7 @@ impl Sources {
         while let Some(ask) = self.next() {
             self.run(ask);
         }
+        self.save();
     }
 
     /// Takes the next one that waits, from then on running.
@@ -157,7 +189,7 @@ impl Sources {
     }
 
     fn run(&self, ask: Ask) {
-        let Ask { id, is_new, reach, row } = ask;
+        let Ask { id, is_new, reach, row, .. } = ask;
         let job = row.transfer.job().clone();
         let is_check = !job.kind.can_count_bytes();
         let active = self.state.begin(job, u64::from(is_check), reach);
@@ -171,8 +203,9 @@ impl Sources {
         row.hand_over();
         let (system, fs, load) = (self.system.as_ref(), self.fs.as_ref(), Load::of(bounds::FILES, bounds::BYTES));
         let web = Web { system, fs, state: &self.state, transfer: &active.transfer, load: &load };
-        let result =
-            if active.transfer.is_cancelled() { Err(Fault::cancelled()) } else { self.renew(&web, id, is_new) };
+        // Those queued while closing come after its cancel.
+        let is_over = active.transfer.is_cancelled() || self.state.is_closing();
+        let result = if is_over { Err(Fault::cancelled()) } else { self.renew(&web, id, is_new) };
         let result = match result {
             // A cancel outranks the failure it causes.
             Err(_) if active.transfer.is_cancelled() => Err(Fault::cancelled()),
@@ -212,11 +245,10 @@ impl Sources {
             }
             None => Source { checked: time::now(), fault: None, ..old },
         };
-        let kept = self.keep(id, Some(now));
         if is_new {
-            return Ok(kept.inspect_err(|_| self.discard(id))?);
+            return Ok(self.keep(id, Some(now)).inspect_err(|_| self.discard(id))?);
         }
-        self.log_list(kept);
+        self.show(id, Some(now));
         Ok(())
     }
 
@@ -226,8 +258,7 @@ impl Sources {
         let listed = self.list();
         let Some(old) = listed.iter().find(|source| source.id == id && source.is_new == is_new) else { return };
         if !fault.is_cancelled() {
-            let now = Source { fault: Some(fault.clone()), ..old.clone() };
-            if is_new { self.show(id, Some(now)) } else { self.log_list(self.keep(id, Some(now))) }
+            self.show(id, Some(Source { fault: Some(fault.clone()), ..old.clone() }));
         } else if is_new && old.fault.is_none() {
             let asks = self.asks.locked();
             // Added again meanwhile, it stays.

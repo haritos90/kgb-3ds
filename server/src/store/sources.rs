@@ -60,6 +60,10 @@ struct Listing {
     sources: Arc<Vec<Source>>,
     /// Whether they hold the card's.
     is_read: bool,
+    /// Whether the card's changed since they were written.
+    is_changed: bool,
+    /// Whether the check at start was queued.
+    has_checked: bool,
 }
 
 /// The added stores, their files and their waiting fetches.
@@ -124,7 +128,7 @@ impl Sources {
             let mut list = self.list.locked();
             // Added before the card was read.
             list.sources.iter().for_each(|source| join(&mut read, source.clone()));
-            *list = Listing { sources: Arc::new(read), is_read: true };
+            *list = Listing { sources: Arc::new(read), is_read: true, ..Listing::default() };
         }
         Ok(self.list())
     }
@@ -135,13 +139,25 @@ impl Sources {
         put(&mut sources, id, source.clone());
         list::write(self.fs.as_ref(), &sources)?;
         self.show(id, source);
+        self.list.locked().is_changed = false;
         Ok(())
     }
 
-    /// As `keep`, in memory alone.
+    /// As `keep`, in memory until `save`.
     fn show(&self, id: StoreId, source: Option<Source>) {
+        let mut list = self.list.locked();
+        list.is_changed |= source.as_ref().is_some_and(|source| !source.is_new);
         // Others may have joined since it was read.
-        put(Arc::make_mut(&mut self.list.locked().sources), id, source);
+        put(Arc::make_mut(&mut list.sources), id, source);
+    }
+
+    /// Writes what checks changed; unwritten, they are only asked again.
+    fn save(&self) {
+        let _held = self.card.locked();
+        if std::mem::take(&mut self.list.locked().is_changed) {
+            let written = list::write(self.fs.as_ref(), &self.list());
+            self.state.log_err(written, |cause| Note::create_failed(STORES_FILE, cause));
+        }
     }
 
     /// Takes a store off, with its files and waiting installs.
@@ -229,11 +245,6 @@ impl Sources {
         // Removed in between, too early to be found waiting.
         follow.cancel();
         Err(changed())
-    }
-
-    /// Logs a failure to write the list.
-    fn log_list(&self, written: io::Result<()>) {
-        self.state.log_err(written, |cause| Note::create_failed(STORES_FILE, cause));
     }
 }
 

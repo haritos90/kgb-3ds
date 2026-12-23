@@ -19,6 +19,7 @@ mod first;
 mod installing;
 mod reading;
 mod standings;
+mod starting;
 
 const LINK: &str = "https://store.example.org/skins.unistore";
 const INFO: &str = "https://store.example.org/info.json";
