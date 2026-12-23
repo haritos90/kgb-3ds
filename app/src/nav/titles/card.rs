@@ -368,7 +368,7 @@ fn title_offer(family: &Family, look: &Look, news: &News, release: Option<&Relea
         None if family.kind() == Kind::DsiWare => id_code(family.id),
         None => String::new(),
     };
-    let version = title_type::installed_version(family).map_or_default(|version| version.to_string());
+    let version = title_type::told_version(family, release).map_or_default(|version| version.to_string());
     Offer::new(card)
         .said(Attribute::Type, Some(type_label(family, card, title_type, platform)))
         .said(Attribute::Form, title_form(family))

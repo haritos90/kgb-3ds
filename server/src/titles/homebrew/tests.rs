@@ -1,7 +1,8 @@
 use super::*;
 use crate::config::Settings;
 use crate::homebrew::standing::{
-    Named, Standing, app_standing, comparable, file_standing, is_same_app, lists_title, release_of_app, unique_id,
+    Named, Standing, app_standing, comparable, file_standing, is_numbered, is_same_app, lists_title, release_of_app,
+    unique_id,
 };
 use crate::host::HostFs;
 use crate::state::{Kind, Reach, State};
@@ -127,6 +128,33 @@ fn versions_numbered_apart_are_not_compared() {
         [Some("5.3.0".into()), None]
     );
     assert_eq!(comparable("b34.1"), None);
+}
+
+#[test]
+fn a_packages_number_tells_before_the_versions_name() {
+    let day = time::parse_day("2026-03-25").unwrap();
+    let release = |version: &str, packed: u16| Release {
+        released: "2026-03-25".into(),
+        packed: Some(packed),
+        ..release("Listed", version, &[], &[])
+    };
+    let stands =
+        |version, packed, installed, on| app_standing(Some(&release(version, packed)), CHECKPOINT, installed, on);
+    // Named 2.0, its package says 1.4.
+    let named_apart = 1 << 10 | 4 << 4;
+    assert_eq!(stands("v2.0", named_apart, 1 << 10 | 3 << 4, Some(day + 1)), Standing::Outdated);
+    assert_eq!(stands("v2.0", named_apart, named_apart + 1, Some(day - 1)), Standing::Current);
+    assert_eq!(stands("v2.0", named_apart, 0, None), Standing::Outdated, "no number is below any");
+    // Every version carries this number: the day tells.
+    assert_eq!(stands("v2.0", named_apart, named_apart, Some(day - 1)), Standing::Outdated);
+    assert_eq!(stands("v2.0", named_apart, named_apart, Some(day)), Standing::Current);
+    assert_eq!(stands("v2.0", named_apart, named_apart, None), Standing::Unknown);
+    // The number is the version.
+    assert_eq!(stands("v1.4", named_apart, named_apart, Some(day - 1)), Standing::Current);
+    assert_eq!(
+        [release("v1.4", named_apart), release("v2.0", named_apart)].map(|own| is_numbered(&own)),
+        [true, false]
+    );
 }
 
 #[test]

@@ -236,7 +236,7 @@ fn from_row(row: &Row, own: Option<usize>, release: &Release) -> Option<Shown> {
                 proof: Proof::Title(family.id),
                 rank: Rank::Title,
                 standing: rows::family_standing(Some(release), family),
-                version: title_type::installed_version(family).map(|version| version.to_string()),
+                version: title_type::told_version(family, Some(release)).map(|version| version.to_string()),
                 is_shared: false,
             })
         }

@@ -4,6 +4,7 @@ use super::{Family, rows};
 use crate::catalog::{Class, Listed};
 use crate::games::Facts;
 use crate::homebrew::known::TWILIGHT_TITLE;
+use crate::homebrew::{Release, standing};
 use crate::platform::Media;
 use crate::roms::{Rom, RomKind};
 use crate::title_id::{self, DEMO, DLC, DSIWARE, Kind, SYSTEM, UPDATE};
@@ -93,6 +94,11 @@ pub fn class(facts: &Facts, id: u64, product: &str) -> Class {
 /// The installed version; none where 0 stands for no version.
 pub fn installed_version(family: &Family) -> Option<Version> {
     family.file_version.or_else(|| title_version(family))
+}
+
+/// As `installed_version`; none where `release`'s number is not its version.
+pub fn told_version(family: &Family, release: Option<&Release>) -> Option<Version> {
+    installed_version(family).filter(|_| family.file_version.is_some() || release.is_none_or(standing::is_numbered))
 }
 
 /// The installed version the title itself tells.

@@ -1,5 +1,7 @@
 //! What the homebrew table says of an app or file.
 
+use std::cmp::Ordering;
+
 use super::Release;
 use crate::time;
 use crate::title_id;
@@ -102,9 +104,31 @@ fn beside(release: &str, installed: Version) -> Beside {
     if newest > installed { Beside::Newer } else { Beside::Older }
 }
 
-/// An installed app: by version where comparable, else by date.
+/// By days alone, for a number that every version shares.
+fn by_day(release: &Release, installed_on: Option<u64>) -> Standing {
+    match installed_on.zip(time::parse_day(&release.released)) {
+        None => Standing::Unknown,
+        Some((on, day)) if on < day => Standing::Outdated,
+        Some(_) => Standing::Current,
+    }
+}
+
+/// Whether the number in `release`'s package is its version.
+pub fn is_numbered(release: &Release) -> bool {
+    let own = release.packed.and_then(Version::of_app);
+    own.is_none_or(|own| beside(&release.version, own) == Beside::Same)
+}
+
+/// An installed app: by number where comparable, else by date.
 pub fn app_standing(release: Option<&Release>, title: u64, installed: u16, installed_on: Option<u64>) -> Standing {
     let Some(release) = release.filter(|_| !title_id::is_dsiware(title)) else { return Standing::Unknown };
+    if let Some(packed) = release.packed {
+        return match installed.cmp(&packed) {
+            Ordering::Less => Standing::Outdated,
+            Ordering::Equal if !is_numbered(release) => by_day(release, installed_on),
+            Ordering::Equal | Ordering::Greater => Standing::Current,
+        };
+    }
     let version = Version::of_app(installed);
     let beside = version.map_or(Beside::Apart, |installed| beside(&release.version, installed));
     let is_older = || installed_on.zip(time::parse_day(&release.released)).is_some_and(|(on, day)| on < day);

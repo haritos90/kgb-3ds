@@ -27,17 +27,17 @@ pub(super) fn tone(standing: Standing) -> Tone {
 }
 
 /// The installed version, or a dash for none.
-fn installed(family: &Family) -> String {
-    title_type::installed_version(family).map_or_else(|| NONE.to_string(), |version| version.to_string())
+fn installed(family: &Family, release: Option<&Release>) -> String {
+    title_type::told_version(family, release).map_or_else(|| NONE.to_string(), |version| version.to_string())
 }
 
 /// An installed homebrew app: APP and its version.
-pub(super) fn app_row(family: &Family, news: &News, look: &Look) -> TitleRow {
+pub(super) fn app_row(family: &Family, news: &News, release: Option<&Release>, look: &Look) -> TitleRow {
     TitleRow {
         icon: look.icon.clone(),
         name: family.name.clone(),
         badge: Some(Badge::Form(language::string(Label::FormApp))),
-        detail: installed(family),
+        detail: installed(family, release),
         tone: tone(news.standing),
         size: language::size(family.size()),
     }
@@ -94,7 +94,12 @@ impl State {
 
     /// The selected row's release, and its standing.
     pub(super) fn published(&self) -> Option<(&Release, Standing)> {
-        match self.current_row()? {
+        self.published_for(self.current_row()?)
+    }
+
+    /// The release of `row`, and its standing.
+    pub(super) fn published_for(&self, row: &Row) -> Option<(&Release, Standing)> {
+        match row {
             Row::Title { news, .. } | Row::File { news, .. } | Row::Firm { news, .. } => {
                 self.release(news).map(|release| (release, news.standing))
             }

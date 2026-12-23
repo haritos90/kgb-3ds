@@ -5,6 +5,7 @@ use std::sync::Arc;
 use server::catalog::Class;
 use server::config::Columns;
 use server::config::Filter;
+use server::homebrew::Release;
 use server::platform::{Media, Named, Starts, Title};
 use server::time::{self, DateFormat};
 use server::titles::description;
@@ -222,13 +223,19 @@ fn game_row(family: &Family, look: &Look) -> TitleRow {
 }
 
 /// A list line in `columns`; days follow `date`.
-fn line(row: &Row, look: &Look, columns: Columns, (date, now): (DateFormat, u64), cut: Cut) -> TitleLine {
+fn line(
+    (row, release): (&Row, Option<&Release>),
+    look: &Look,
+    columns: Columns,
+    (date, now): (DateFormat, u64),
+    cut: Cut,
+) -> TitleLine {
     let (row, has_detail) = match row {
         Row::Section { section, count } => {
             return TitleLine::Section { name: heading(*section, cut), count: *count };
         }
         Row::Title { family, news } if family.class == Class::Homebrew => {
-            (release::app_row(family, news, look), columns.has_versions)
+            (release::app_row(family, news, release, look), columns.has_versions)
         }
         Row::Title { family, .. } => (game_row(family, look), columns.has_regions),
         Row::File { file, news } => (release::file_row(file, news, look, (date, now)), columns.has_versions),
@@ -298,7 +305,9 @@ impl State {
             focus: self.focus(),
             counts: self.counts,
             rows: self.title.list(self.shown.len(), TITLE_LIST_ROWS, |i| {
-                line(&self.shown[i], self.looks.get(i).unwrap_or(&NO_LOOK), columns, clock, cut)
+                let row = &self.shown[i];
+                let release = self.published_for(row).map(|(release, _)| release);
+                line((row, release), self.looks.get(i).unwrap_or(&NO_LOOK), columns, clock, cut)
             }),
         })
     }
