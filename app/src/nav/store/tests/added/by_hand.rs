@@ -124,6 +124,21 @@ fn a_noted_app_takes_no_file_it_names_for_the_first_time() {
 }
 
 #[test]
+fn a_title_that_no_run_noted_chooses_no_script() {
+    // 1028101 is its unique ID.
+    const STRANGE: u64 = 0x0004_0000_0FB0_0500;
+    let steps = format!(
+        r#"{{"type":"downloadFile","file":"{FILES}/lamp.cia","output":"/lamp.cia"}},{{"type":"installCia","file":"/lamp.cia"}}"#
+    );
+    let own = r#""title_ids":[1028101],"console":"3DS""#;
+    let lamp = Sold { more: own, version: "60.0.0", scripts: format!(r#""lamp":[{steps}]"#), ..sold("Puzzle Lamp") };
+    let mut bench = shop("added-hand-title", &[sold("Moth Radio")]);
+    relist(&bench, &[app(STRANGE, "2.0.0")]);
+    settle(&mut bench);
+    assert_eq!(left_out(&mut bench, lamp).as_deref(), Some("Needs a choice"));
+}
+
+#[test]
 fn an_app_placed_by_hand_is_updated_last() {
     let mut bench = unpacking("added-hand-last", "/3ds/");
     option(&mut bench, "Update all");

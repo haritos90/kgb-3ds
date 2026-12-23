@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::Sources;
 use super::identity::StoreId;
-use crate::homebrew::standing::unique_id;
+use crate::homebrew::standing::{lists_title, unique_id};
 use crate::homebrew::{Release, words};
 use crate::platform::Fs;
 use crate::state::Transfer;
@@ -253,7 +253,9 @@ pub fn owned(
     let may_prove = |row: usize, proof: &Proof| {
         let is_placed = match proof {
             Proof::Scanned(path) | Proof::Path(path) => is_open(path) && placers.is_of(row, path),
-            Proof::Title(_) | Proof::Running => true,
+            // A title that several list shows none of them.
+            Proof::Title(id) => !apps.iter().enumerate().any(|(other, app)| other != row && lists_title(app, *id)),
+            Proof::Running => true,
         };
         evidence.is_free(row, proof) && (is_placed || evidence.is_noted(row, proof))
     };

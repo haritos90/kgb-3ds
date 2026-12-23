@@ -112,6 +112,20 @@ fn an_app_is_found_by_its_title_and_its_files() {
 }
 
 #[test]
+fn a_title_that_several_apps_list_shows_only_the_noted_one() {
+    let shop = shop("title-of-two");
+    let apps = ["Lamp", "Kite"].map(|name| release(name, &[0xF_A001], &[]));
+    let rows = installed(&[(PADDLE, 0x3FF)], &[], &[]);
+    assert_eq!(seen(&shop, apps[..1].to_vec(), &rows, &[], &[]).len(), 1);
+    assert_eq!(seen(&shop, apps.to_vec(), &rows, &[], &[]), []);
+    let mut placed = Placed::default();
+    placed.add_title(PADDLE);
+    let note = run(StoreId::of(LINK).origin(), "Kite", "v1.0", "2026-05-01", placed);
+    let found = seen(&shop, apps.to_vec(), &rows, &[note], &[]);
+    assert_eq!(found.iter().map(|own| (own.row, own.is_noted)).collect::<Vec<_>>(), [(1, true)]);
+}
+
+#[test]
 fn a_row_of_the_signed_table_proves_nothing_by_its_place() {
     let shop = shop("places");
     let signed = [release("Relay", &[], &["%3DSX%/Relay.3dsx"])];

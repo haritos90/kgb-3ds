@@ -238,9 +238,13 @@ impl Offer {
             |run: &&&Installed| run.placed.titles().iter().any(has_title) || run.placed.proof(claims.fs).is_some();
         let run = runs.iter().find(is_there).or(runs.first()).filter(|run| run.placed.has_program() || !is_shown);
         let noted = run.and_then(|run| scripts.iter().position(|offered| offered.script.name == run.script));
-        let fits = |offered: &Offered| {
-            offered.plan().is_some_and(|plan| wanted.proofs.iter().any(|proof| places(plan, proof)))
+        // No plan tells which title its package holds.
+        let is_telling = |proof: &&Proof| {
+            wanted.origin.is_signed() || !matches!(proof, Proof::Title(id) if !claims.own.has_title(*id))
         };
+        let telling: Vec<&Proof> = wanted.proofs.iter().filter(is_telling).collect();
+        let fits =
+            |offered: &Offered| offered.plan().is_some_and(|plan| telling.iter().any(|proof| places(plan, proof)));
         let only = || {
             let mut fitting = scripts.iter().enumerate().filter(|(_, offered)| fits(offered));
             fitting.next().filter(|_| fitting.next().is_none()).map(|(at, _)| at)
