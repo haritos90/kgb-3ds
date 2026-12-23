@@ -115,7 +115,14 @@ fn has_namesake(sources: &[Source], source: &Source, language: Language) -> bool
 
 /// What `source` is called: its address, beside a namesake.
 pub fn called(sources: &[Source], source: &Source, language: Language) -> String {
-    if has_namesake(sources, source, language) { shown(&source.link) } else { source.title.clone() }
+    let address = shown(&source.link);
+    if !has_namesake(sources, source, language) {
+        return source.title.clone();
+    }
+    // Only what is hidden of their links parts these.
+    let is_alike = |other: &&Source| shown(&other.link) == address && has_namesake(sources, other, language);
+    let before = sources.iter().take_while(|other| other.id != source.id).filter(is_alike).count();
+    if before == 0 { address } else { format!("({}) {address}", before + 1) }
 }
 
 impl Sources {

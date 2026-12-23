@@ -196,6 +196,22 @@ fn a_store_that_draws_like_another_or_as_kgb_is_called_by_its_address() {
 }
 
 #[test]
+fn stores_that_only_a_hidden_query_parts_are_numbered() {
+    let address = "https://two.example.org/b.unistore";
+    let queries = ["", "?key=1", "?key=2"].map(|query| titled(&format!("{address}{query}"), "Lantern Skins"));
+    let names = |listed: &[Source]| -> Vec<String> {
+        listed.iter().map(|source| called(listed, source, Language::DEFAULT)).collect()
+    };
+    let shown = "two.example.org/b.unistore";
+    assert_eq!(names(&queries), [shown.into(), format!("(2) {shown}"), format!("(3) {shown}")]);
+    // One with a title of its own needs no number.
+    let own = [titled(address, "Paper Skins"), queries[1].clone(), queries[2].clone()];
+    assert_eq!(names(&own), ["Paper Skins".into(), shown.into(), format!("(2) {shown}")]);
+    let ports = [titled(address, "Lantern Skins"), titled("https://two.example.org:8443/b.unistore", "Lantern Skins")];
+    assert_eq!(names(&ports), [shown, "two.example.org:8443/b.unistore"]);
+}
+
+#[test]
 fn a_store_is_added_once() {
     let (shop, _) = stocked("once", &[]);
     assert_eq!(refusal(&shop, "store.EXAMPLE.org/skins.unistore"), Failure::StoreListed);
