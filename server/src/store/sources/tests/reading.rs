@@ -83,7 +83,12 @@ fn an_entry_past_its_bound_is_listed_and_not_opened() {
 fn no_lock_that_a_screen_takes_is_held_over_the_card() {
     let (slot, held) = (Arc::<Mutex<Option<Arc<Sources>>>>::default(), Arc::<Mutex<Vec<String>>>::default());
     let (inner, told) = (slot.clone(), held.clone());
+    let own = std::thread::current().id();
     let at: Moment = Box::new(move |op| {
+        // The install queue tidies the card meanwhile.
+        if std::thread::current().id() != own {
+            return None;
+        }
         let sources = inner.locked();
         let is_free = |sources: &Arc<Sources>| {
             sources.asks.try_lock().is_ok() && sources.running.try_lock().is_ok() && sources.list.try_lock().is_ok()
