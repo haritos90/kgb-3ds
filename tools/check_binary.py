@@ -1,6 +1,7 @@
 """Checks 3DS ELF & package invariants: services, SVCs, RAM, ISA, symbols and privacy.
 
 Usage: python3 -I -B tools/check_binary.py --elf ELF [--rsf RSF] [--cia CIA] [--3dsx DSX] [--zip ZIP]
+    [--version VERSION]
 """
 
 import argparse
@@ -328,19 +329,30 @@ def check_elf_and_rsf(elf, funcs, addr_to_name, all_by_name, rsf, cia=None):
     return errors
 
 
+def read_programs(elf_bytes, dsx_bytes=None, cia=None):
+    """The program as built and as each package holds it, by label."""
+    programs = {"app.elf": elf_bytes}
+    if dsx_bytes is not None:
+        programs["kgb.3dsx"] = dsx_bytes
+    code = cia.exefs.get(".code") if cia is not None else None
+    if code is not None:
+        programs["kgb.cia:.code"] = cia_read.decompress_blz(code) if cia.is_code_compressed else code
+    return programs
+
+
+def check_version(programs, version):
+    """Finds programs of another build: each names its own version once, for its User-Agent."""
+    named = version.encode("ascii")
+    return [f"{label}: does not name version {version}" for label, blob in programs.items() if named not in blob]
+
+
 def check_privacy(elf_bytes, allowed_emails, dsx_bytes=None, cia=None, zip_path=None):
     """Scans ELF, 3DSX, decompressed CIA ExeFS `.code` and release ZIP text members."""
     errors = []
-    errors.extend(scan_blob("app.elf", elf_bytes, allowed_emails))
-    if dsx_bytes is not None:
-        errors.extend(scan_blob("kgb.3dsx", dsx_bytes, allowed_emails))
-    if cia is not None:
-        code = cia.exefs.get(".code")
-        if code is None:
-            errors.append("CIA ExeFS missing .code entry")
-        else:
-            raw_code = cia_read.decompress_blz(code) if cia.is_code_compressed else code
-            errors.extend(scan_blob("kgb.cia:.code", raw_code, allowed_emails))
+    for label, blob in read_programs(elf_bytes, dsx_bytes, cia).items():
+        errors.extend(scan_blob(label, blob, allowed_emails))
+    if cia is not None and ".code" not in cia.exefs:
+        errors.append("CIA ExeFS missing .code entry")
     if zip_path is not None:
         with zipfile.ZipFile(zip_path) as zf:
             names = set(zf.namelist())
@@ -360,6 +372,7 @@ def main(argv=None):
     parser.add_argument("--cia", help="Optional path to kgb.cia")
     parser.add_argument("--3dsx", dest="dsx", help="Optional path to kgb.3dsx")
     parser.add_argument("--zip", dest="zip_path", help="Optional path to release zip")
+    parser.add_argument("--version", help="Optional version each program must name")
     parser.add_argument("--root", default=ROOT, help="Repository root")
     args = parser.parse_args(argv)
 
@@ -383,6 +396,8 @@ def main(argv=None):
     allowed_emails = load_root_ca_emails(args.root)
     errors = check_elf_and_rsf(elf, funcs, addr_to_name, all_by_name, rsf, cia=cia)
     errors.extend(check_privacy(elf_bytes, allowed_emails, dsx_bytes=dsx_bytes, cia=cia, zip_path=args.zip_path))
+    if args.version:
+        errors.extend(check_version(read_programs(elf_bytes, dsx_bytes, cia), args.version))
 
     if errors:
         for err in errors:

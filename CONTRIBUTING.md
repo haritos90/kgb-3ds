@@ -31,7 +31,7 @@ The gate lints the console program but does not build it. What it leaves out:
 
 - `make elf` builds the program and checks its stack depths and its binary; run it after a change to threads, recursion or large buffers.
 - `make package` also builds the `.3dsx`, the `.cia` and the zip and checks them; CI runs it on every push.
-- `make dist` is `make package` for a release. It refuses to start unless `HEAD` is the tag `v<version>`, no file differs from that tag or is untracked (`out/`, `target/`, `__pycache__/` and `.DS_Store` aside) and `RUSTFLAGS` is unset. It does not run `make check`: run that on the same commit before tagging it.
+- `make dist` is `make package` for a release. It refuses to start unless `HEAD` is the tag `v<version>`, no file differs from that tag or is untracked (`out/`, `target/`, `__pycache__/` and `.DS_Store` aside) and `RUSTFLAGS`, `CARGO_TARGET_DIR`, `CARGO_BUILD_TARGET_DIR` and every `CARGO_PROFILE_RELEASE_*` are unset. It does not run `make check`: run that on the same commit before tagging it.
 
 The published files are the ones CI builds and signs from the pushed tag; `build-info.txt` in the zip names the tag, the commit, its tree and whether CI or a local build made it.
 

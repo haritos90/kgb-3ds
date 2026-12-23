@@ -112,7 +112,8 @@ class Sign(unittest.TestCase):
 
 def plain_env(**extra):
     """The environment without what changes a build, git or make."""
-    ambient = ("GIT_", "MAKE", "RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "CI", "GNUMAKEFLAGS", "MFLAGS")
+    cargo = ("RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "CARGO_TARGET_DIR", "CARGO_BUILD_TARGET_DIR", "CARGO_PROFILE_RELEASE_")
+    ambient = ("GIT_", "MAKE", "CI", "GNUMAKEFLAGS", "MFLAGS", *cargo)
     return {**{name: value for name, value in os.environ.items() if not name.startswith(ambient)}, **extra}
 
 
@@ -199,6 +200,13 @@ class ReleaseTree(unittest.TestCase):
         for name in ("RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS"):
             self.assert_refused("RUSTFLAGS", **{name: "-Copt-level=0"})
 
+    def test_another_build_folder_or_profile_from_the_shell_is_refused(self):
+        self.git("tag", "v1.2.3")
+        names = ("CARGO_TARGET_DIR", "CARGO_BUILD_TARGET_DIR", "CARGO_PROFILE_RELEASE_LTO", "CARGO_PROFILE_RELEASE_OPT_LEVEL")
+        for name in names:
+            self.assert_refused(name, **{name: "1"})
+        self.assertEqual(self.run_tool(TREE, CARGO_PROFILE_DEV_LTO="1", CARGO_BUILD_JOBS="4").returncode, 0)
+
     def test_the_record_names_the_tag_the_tree_and_the_builder(self):
         self.assertEqual(self.record()["tag"], "none")
         self.git("tag", "v1.2.3")
@@ -216,6 +224,17 @@ class ReleaseTree(unittest.TestCase):
         signed = next(at for at, step in enumerate(steps) if "tools/sign.sh" in step)
         checked = [at for at, step in enumerate(steps) if "check_package.py" in step and "--require-sig" in step]
         self.assertTrue(checked and checked[0] > signed, steps)
+
+    def test_the_old_program_goes_before_a_build(self):
+        steps = recipe("elf")
+        self.assertRegex(steps[0], r"^rm -f target/\S+/app\.elf$")
+        self.assertIn("cargo 3ds build", steps[1])
+
+    def test_both_checks_of_the_program_ask_for_the_version(self):
+        for target in ("verify-elf", "verify-package"):
+            checks = "\n".join(recipe(target)).replace("\\\n", " ").splitlines()
+            asked = [step for step in checks if "check_binary.py" in step]
+            self.assertTrue(asked and all(re.search(r"--version \d+\.\d+\.\d+", step) for step in asked), checks)
 
     def test_dist_checks_the_tree_before_it_builds(self):
         self.assertIn("tools/release-tree.sh", recipe("dist")[0])

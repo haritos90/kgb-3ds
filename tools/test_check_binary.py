@@ -451,6 +451,18 @@ class PrivacyScanChecks(unittest.TestCase):
         self.assertIn("kgb.3dsx: leaked private IP", joined)
         self.assertIn("kgb.cia:.code: leaked host path", joined)
 
+    def test_catches_a_program_of_another_version_in_any_package(self):
+        def errors(elf, dsx, code):
+            cia = make_cia_info(code=make_blz_code(code), compressed=True)
+            return check_binary.check_version(check_binary.read_programs(elf, dsx, cia), "1.2.3")
+
+        # What lies beside the text in a program may end in a digit.
+        new, old = b"0001.2.3-url", b"0001.2.2-url"
+        self.assertEqual(errors(new, new, new), [])
+        for at, label in enumerate(("app.elf", "kgb.3dsx", "kgb.cia:.code")):
+            programs = [old if place == at else new for place in range(3)]
+            self.assertEqual(errors(*programs), [f"{label}: does not name version 1.2.3"])
+
     def test_allows_upstream_devkitarm_path_in_binaries_only(self):
         toolchain = "/ho" + "me/davem/projects/devkitpro/buildscripts/newlib/file.c"
         private = "/ho" + "me/davem/private/secret.rs"

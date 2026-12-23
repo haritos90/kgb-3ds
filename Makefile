@@ -37,13 +37,15 @@ CHECK_EPOCH = 0
 
 all: package
 
+# Without the old program, a build that lands elsewhere stops here.
 elf:
+	rm -f $(ELF)
 	SOURCE_DATE_EPOCH=$(EPOCH) RUSTFLAGS="$(strip $(RUSTFLAGS) -D warnings $(REMAP))" cargo 3ds build --release --locked -p app
 	$(MAKE) --no-print-directory verify-elf
 
 verify-elf:
 	python3 -I -B tools/check_stacks.py --elf $(ELF) --rsf $(META)/app.rsf
-	python3 -I -B tools/check_binary.py --elf $(ELF) --rsf $(META)/app.rsf
+	python3 -I -B tools/check_binary.py --elf $(ELF) --rsf $(META)/app.rsf --version $(VERSION)
 
 # The names come from here, so a change here rebuilds it.
 $(OUT)/$(APP_ID).smdh: $(META)/icon.png Makefile
@@ -89,7 +91,7 @@ CHECK_PACKAGE = python3 -I -B tools/check_package.py --out $(OUT) --rsf $(META)/
 
 verify-package:
 	python3 -I -B tools/check_stacks.py --elf $(ELF) --rsf $(META)/app.rsf --cia $(OUT)/$(APP_ID).cia
-	python3 -I -B tools/check_binary.py --elf $(ELF) --rsf $(META)/app.rsf \
+	python3 -I -B tools/check_binary.py --elf $(ELF) --rsf $(META)/app.rsf --version $(VERSION) \
 		--cia $(OUT)/$(APP_ID).cia --3dsx $(OUT)/$(APP_ID).3dsx --zip $(OUT)/$(ZIP)
 	$(CHECK_PACKAGE)
 
