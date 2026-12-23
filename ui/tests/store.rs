@@ -53,7 +53,9 @@ fn seven_tabs_take_slots_of_46_and_45_px() {
 
 #[test]
 fn every_store_page_answers_the_tabs_in_the_bars_order_and_no_sheet_does() {
-    for (name, screen) in store_bottoms() {
+    // A picture's keys take the bar's place, as in Files.
+    let has_bar = |screen: &BottomScreen| !matches!(screen.body, Bottom::Picture(_) | Bottom::Shot(_));
+    for (name, screen) in store_bottoms().into_iter().filter(|(_, screen)| has_bar(screen)) {
         let found: Vec<Option<Touch>> = TAB_MIDDLES.iter().map(|x| touch(&screen, *x, BAR_ROW)).collect();
         let is_asked = screen.prompt.is_some();
         assert_eq!(found, Tab::ALL.map(|tab| (!is_asked).then_some(Touch::Tab(tab))), "{name}");
@@ -148,7 +150,7 @@ fn a_filter_shows_its_name_alone_until_it_is_counted() {
 }
 
 #[test]
-fn four_chips_fit_and_the_pills_slide_to_the_chosen_one() {
+fn every_chip_fits_and_the_pills_slide_to_the_chosen_one() {
     let locale = samples::texts::language().locale();
     let sections: [(StoreSection, &[usize]); 2] =
         [(StoreSection::Homebrew, &[410, 12, 3, 7]), (StoreSection::Games, &[9999, 99, 9999, 300])];

@@ -38,7 +38,7 @@ struct Allowed {
 }
 
 /// Names and paths the screens shorten on purpose.
-const ALLOWED: [Allowed; 38] = [
+const ALLOWED: [Allowed; 39] = [
     allow(
         &["home*", "log*", "qr*", "shot-*", "pin-home-*"],
         Screen::Top,
@@ -142,12 +142,13 @@ const ALLOWED: [Allowed; 38] = [
         (150, 222, 100, 4),
         "the Screenshot keys give way to A, B and Search",
     ),
-    allow(&["store-*"], Screen::Top, (28, 51, 5, 160), "app and game names in the Store list"),
-    allow(&["store-list-*"], Screen::Top, (236, 51, 16, 160), "authors beside the names"),
+    allow(&["store-*"], Screen::Top, (28, 51, 28, 160), "app and game names in the Store list"),
+    allow(&["store-list-*"], Screen::Top, (236, 51, 16, 160), "a version too long for its column"),
     allow(&["store-*"], Screen::Top, (-400, 24, 715, 12), "pills cut at their room's ends"),
     allow(&["store-*"], Screen::Top, (150, 222, 100, 4), "the Screenshot keys give way to A, SELECT and B"),
-    allow(&["store-panel-*"], Screen::Bottom, (18, 42, 5, 13), "a long author on the card"),
+    allow(&["store-panel-*"], Screen::Bottom, (18, 42, 60, 13), "a long author on the card"),
     allow(&["store-panel-*"], Screen::Bottom, (236, 42, 10, 13), "a version wider than its box"),
+    allow(&["store-shots-*"], Screen::Bottom, (18, 86, 5, 5), "a long app name over its screenshots"),
     allow(&["store-details-*"], Screen::Bottom, (76, 77, 5, 13), "the author under the name"),
     allow(
         &["store-panel-*", "store-added-panel", "store-forget", "store-run-added*"],

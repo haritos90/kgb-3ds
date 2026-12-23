@@ -58,9 +58,12 @@ fn a_confirm_button_grows_to_its_label() {
 #[test]
 fn no_bold_label_of_the_table_is_cut_as_a_confirm_button() {
     for label in Label::ALL.iter().copied().filter(|known| known.face_name() == FaceName::Bold && known.px() <= 150) {
-        let text = Language::DEFAULT.text(label).replace("{}", "");
-        let (from, to) = span(&asking("Go back", &text), Key::X);
-        assert!(to - from >= BOLD.width(&text) + BADGE_AND_GAPS, "{text} is cut");
+        // A counted text has two forms, one and more.
+        for form in Language::DEFAULT.text(label).split('|') {
+            let text = form.replace("{}", "");
+            let (from, to) = span(&asking("Go back", &text), Key::X);
+            assert!(to - from >= BOLD.width(&text) + BADGE_AND_GAPS, "{text} is cut");
+        }
     }
 }
 

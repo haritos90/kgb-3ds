@@ -28,7 +28,7 @@ const DETAIL_ROOM: i32 = 150;
 /// An app's day or stars, one column on every row.
 const FACT_ROOM: i32 = 72;
 /// Its version, left of them.
-const VERSION_ROOM: i32 = 56;
+const VERSION_ROOM: i32 = 64;
 /// A game's region, right of its detail.
 const REGION_ROOM: i32 = 26;
 /// The strip's note, wide enough for the sort.

@@ -1004,7 +1004,7 @@ release_system	SMALL	50	8	System
 release_date	SMALL	50	8	Date
 release_latest	SMALL	50	8	Latest
 release_released	SMALL	50	8	Released
-release_unlisted	BOLD	240	30	Not in the {tab_store}
+release_unlisted	BOLD	240	33	Not in the {tab_store}
 card_form	SMALL	64	10	Form
 card_via	SMALL	64	10	Via
 card_runs	SMALL	64	10	Runs
@@ -2322,7 +2322,7 @@ store_install	BODY	200	28	Install
 store_update	BODY	200	28	Update
 store_install_again	BODY	200	28	Install again
 store_shots	BODY	200	28	Screenshots
-shot_not_shown	TITLE	360	40	Screenshot not shown
+shot_not_shown	BIG	356	26	Screenshot not shown
 store_remove	BODY	200	28	Remove
 store_update_all	BODY	200	28	Update all
 button_update	BOLD	98	13	Update

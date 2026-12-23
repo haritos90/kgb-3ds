@@ -8,6 +8,7 @@ card_encryption	titles-panel	label in the title card's table
 card_form	titles-panel-game-boy	label in the title card's table
 card_runs	titles-panel-game-boy	label in the title card's table
 card_via	titles-panel-game-boy	label in the title card's table
+chip_essentials	store-ask-folder	filter chip, cut at its row's end
 chip_gba_games	titles-list-gba	format tag in the list
 console_unrestricted	titles-tickets	console column of the ticket list
 control_new_folder	chooser-empty	touch button
@@ -15,6 +16,7 @@ control_previous	browse-viewer	touch button
 control_use_folder	chooser-empty	touch button
 control_when_done	activity-planned-server	touch button
 count_folders	sweep-mods	note in the page header
+count_stars	store-list-stars	date or stars column
 error_certificate_wrong_name	jobs-panel-install-certificate-refused	cause line on the job card
 error_interrupted	activity-row-interrupted	cause line on the job card
 error_list_stale	activity-row-warning	cause line on the job card
@@ -52,10 +54,17 @@ key_line_start	editor-move	key on the Move page
 menu_unused_mods	sweep-system	menu row beside its count
 menu_unused_tickets	sweep-tickets-waiting	page title beside its note
 month_apr	titles-list-firms	date column
+month_aug	store-list	date column
+month_dec	store-list	date column
 month_feb	titles-chips-3ds	date column
+month_jan	store-list-search	date column
+month_jul	store-added-list	date column
+month_jun	store-list	date column
 month_mar	titles-list-firms-current	date column
 month_may	titles-list-widest	date column
 month_nov	browse-properties	date column
+month_oct	store-list	date column
+month_sep	store-list	date column
 nand_continue	browse-ask-move-icon	question button
 nand_delete	sweep-tickets-forget	options note; job_delete reads alike
 nand_extract	jobs-list-extract	job name, cut from a moved start

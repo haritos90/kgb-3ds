@@ -5,7 +5,6 @@ use super::controls::{self, ROW_TOP};
 use super::header::{Fit, Header};
 use super::measure::{CHIPS_TOP, TIGHT_GAP};
 use super::page::{Page, Shape};
-use super::pill::CHIP_PADDING;
 use super::pills::{Strip, chip_run};
 use super::store_card::{self, CARD};
 use super::{card, search, store_game};
@@ -13,6 +12,8 @@ use crate::canvas::Canvas;
 use crate::lang::{Label, Language, Locale};
 use crate::model::{AddedPanel, StoreFilter, StoreItem, StorePanel, StoreSection, Touch};
 
+/// Beside a chip's text; Homebrew's five fit the row.
+const PADDING: i32 = 6;
 /// Actions after Up and Down.
 const ACTION_LIMIT: usize = 3;
 
@@ -48,7 +49,7 @@ fn chip_labels(language: Language, filters: &[StoreFilter]) -> Vec<(usize, &'sta
 /// The filters' chips, slid between the arrows.
 fn chips(language: Language, panel: &StorePanel, filters: &[StoreFilter]) -> Strip<'static> {
     let labels = chip_labels(language, filters);
-    Strip::slid((CARD.x, CARD.w), CHIPS_TOP, TIGHT_GAP, CHIP_PADDING, &labels, panel.shift)
+    Strip::slid((CARD.x, CARD.w), CHIPS_TOP, TIGHT_GAP, PADDING, &labels, panel.shift)
 }
 
 /// Where the chips rest for `filter`, moved from `shift`.
@@ -62,7 +63,7 @@ pub fn added_chips_rest(language: Language, filter: StoreFilter, shift: i32) -> 
 }
 
 fn rest(language: Language, filters: &[StoreFilter], filter: StoreFilter, shift: i32) -> i32 {
-    let run = chip_run((CARD.x, CARD.w), TIGHT_GAP, CHIP_PADDING, &chip_labels(language, filters));
+    let run = chip_run((CARD.x, CARD.w), TIGHT_GAP, PADDING, &chip_labels(language, filters));
     run.rest(filters.iter().position(|own| *own == filter).unwrap_or_default(), shift)
 }
 
