@@ -865,6 +865,7 @@ Every failure has a `code` and a status. `error` is the English text of the defa
 | `spool_full` | 507 | insufficient spool space |
 | `nand_full` | 507 | insufficient NAND space |
 | `storage_full` | 507 | not enough space |
+| `undo_full` | 507 | not enough space |
 | `paused` | 499 | upload paused |
 | `connection_closed` | 499 | connection closed early |
 | `song_damaged` | 400 | damaged song |

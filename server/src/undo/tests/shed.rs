@@ -311,6 +311,9 @@ fn a_replacement_waits_for_room_on_a_card_too_full_to_keep_the_old() {
     let arrival = crate::files::Arrival::Renamed("/games/.a.txt.part");
     let refused = crate::files::replace(&at, "/games/a.txt", arrival).unwrap_err();
     assert_eq!(refused.kind(), io::ErrorKind::StorageFull);
+    let told = Failure::of_io(&refused);
+    assert_eq!(told.message(lang::Language::DEFAULT), "not enough space");
+    assert_eq!(told.fix(lang::Language::DEFAULT), "free some space or turn the undo space off");
     assert_eq!((card.read("/games/a.txt"), card.read("/games/.a.txt.part")), ("alpha".into(), "newer".into()));
     assert!(logged(&state).iter().any(|line| line.contains("KEEP a.txt for undo: ")), "{:?}", logged(&state));
 }

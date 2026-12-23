@@ -59,7 +59,7 @@ pub fn covers(path: &str) -> bool {
 
 /// Whether `error` says the card has no room.
 #[optimize(size)]
-fn is_full(error: &io::Error) -> bool {
+pub(crate) fn is_full(error: &io::Error) -> bool {
     let carried = Failure::carried(error);
     error.kind() == io::ErrorKind::StorageFull || matches!(carried, Some(Failure::StorageFull | Failure::SdFull))
 }
