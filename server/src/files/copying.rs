@@ -144,14 +144,18 @@ pub(super) fn copy_source(
 /// Moves what the folder `from` holds into the folder `to`.
 pub(crate) fn merge(fs: &dyn Fs, from: &str, to: &str) -> io::Result<()> {
     let is_folder = |path: &str| fs.stat(path).is_ok_and(|found| found.is_folder);
-    names(fs, from)?.iter().try_for_each(|name| {
-        let (from, to) = (paths::join(from, name), paths::join(to, name));
-        match fs.rename(&from, &to) {
-            // One that is there already takes the rest.
-            Err(_) if is_folder(&from) && is_folder(&to) => merge(fs, &from, &to),
-            moved => moved,
+    let mut folders = vec![(from.to_string(), to.to_string())];
+    while let Some((from, to)) = folders.pop() {
+        for name in names(fs, &from)? {
+            let (from, to) = (paths::join(&from, &name), paths::join(&to, &name));
+            match fs.rename(&from, &to) {
+                // One that is there already takes the rest.
+                Err(_) if is_folder(&from) && is_folder(&to) => folders.push((from, to)),
+                moved => moved?,
+            }
         }
-    })
+    }
+    Ok(())
 }
 
 /// Copies `from` beside the taken `to`, then lands it there.
