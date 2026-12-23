@@ -91,8 +91,10 @@ impl<'a> Owned<'a> {
     /// Whether its store's apps account for `found` at `path`.
     pub fn knows(&self, path: &str, found: &Entry) -> bool {
         let placed = |run: &Installed| run.placed.file(path).is_some_and(|file| file.is_own(found));
+        // A signed app is believed about files not listed.
+        let may_be = |run: &Installed| self.origin.is_signed() && run.placed.counts(path);
         // What changed since of its own goes to undo unasked.
-        self.own().any(|run| run.placed.holds(path))
+        self.own().any(|run| run.placed.lists(path) || may_be(run))
             || self.noted.all().any(|run| run.origin == *self.origin && placed(run))
     }
 

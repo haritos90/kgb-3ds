@@ -450,3 +450,36 @@ fn a_cut_while_files_land_leaves_each_file_to_its_app() {
     undo::restore(rig.fs.as_ref(), &rig.state, entry).unwrap();
     assert_eq!(left(), [vec!["/apps/a", "/apps/b", "/apps/c"], vec![]]);
 }
+
+#[test]
+fn an_added_app_asks_about_a_file_in_its_folder_that_its_note_does_not_list() {
+    let fetch = |to: &'static str| ("downloadFile", ["file", "https://example.com/new", "output", to]);
+    let steps = [fetch("/roms/listed.gba"), fetch("/roms/mine.gba")];
+    let steps: Vec<Line<'_>> = steps.iter().map(|(kind, fields)| (*kind, &fields[..])).collect();
+    for (test, origin, mark) in [("added", store("1"), "@1"), ("signed", Origin::Table, "")] {
+        let rig = rig(&format!("counted-{test}"));
+        rig.serve("/new", b"new");
+        ["roms/listed.gba", "roms/mine.gba"].iter().for_each(|path| rig.put(path, "mine"));
+        // A shortened note, with one of its files listed.
+        let listed = rig.line("/roms/listed.gba");
+        rig.put(&STORE_FILE[1..], &format!("run\t{mark}\tNice\ta\tv1\t2026-05-01\t1\n/\t/roms\n{listed}#\t3\n"));
+        let noted = rig.store.noted().unwrap();
+        assert!(
+            noted.installed[0].placed.lists("/roms/listed.gba") && noted.installed[0].placed.holds("/roms/mine.gba")
+        );
+        let start = || rig.start_unnamed(Order { origin: origin.clone(), ..order("Nice", "a", &steps) });
+        if origin.is_signed() {
+            rig.end(&start()).unwrap();
+        } else {
+            let mine = Held { path: "/roms/mine.gba".into(), holder: None };
+            let follow = start();
+            assert_eq!(answer(&follow, false), theirs(std::slice::from_ref(&mine)));
+            assert_eq!(rig.end(&follow), Err(Fault::cancelled()));
+            assert_eq!(std::fs::read(rig.root.join("roms/mine.gba")).unwrap(), b"mine");
+            let follow = start();
+            assert_eq!(answer(&follow, true), theirs(&[mine]));
+            rig.end(&follow).unwrap();
+        }
+        assert_eq!(rig.card(), ["roms/listed.gba=new", "roms/mine.gba=new"], "{test}");
+    }
+}
