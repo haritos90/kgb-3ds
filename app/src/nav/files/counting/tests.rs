@@ -75,7 +75,7 @@ fn seed_line(prompt: &Prompt) -> Option<&str> {
 
 /// The question's lines that name the app itself.
 fn own_lines(prompt: &Prompt) -> Vec<(&str, Tone)> {
-    let named = prompt.lines.iter().filter(|line| line.text.ends_with("is KGB itself"));
+    let named = prompt.lines.iter().filter(|line| line.text.ends_with("is actually KGB"));
     named.map(|line| (line.text.as_str(), line.tone)).collect()
 }
 
@@ -433,8 +433,8 @@ fn a_package_of_the_app_itself_is_told_by_its_title_whatever_its_name() {
     // An update of it would run in its place.
     for title in [title_id::OWN, title_id::OWN | 0x000E << 32] {
         let files = game(title);
-        assert_eq!(asked_of("own-one", &files[..1]), [("This package is KGB itself".into(), Tone::Warn)]);
-        assert_eq!(asked_of("own-many", &files), [("One of them is KGB itself".into(), Tone::Warn)]);
+        assert_eq!(asked_of("own-one", &files[..1]), [("This is actually KGB".into(), Tone::Warn)]);
+        assert_eq!(asked_of("own-many", &files), [("One of these is actually KGB".into(), Tone::Warn)]);
         assert_eq!(asked_of("own-name", &files[1..]), []);
     }
 }
