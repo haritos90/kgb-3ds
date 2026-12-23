@@ -19,8 +19,7 @@ use server::lock::LockExt;
 use server::net::anchors::floor::FLOOR;
 use server::platform::{Fs, Worker};
 use server::signature::{Key, Keys};
-use server::state::Note;
-use server::state::{Checks, Counter};
+use server::state::{Checks, Counter, Note, Reach};
 use server::toast::Toast;
 
 use self::games::Library;
@@ -316,6 +315,11 @@ impl App {
     /// Runs every update check at once, by hand.
     pub fn check_updates(&self) {
         self.check_by_hand(Checks::ALL);
+        for source in self.stores.list().iter() {
+            // One gone since has nothing to check.
+            drop(self.stores.refresh(source.id, Reach::Anywhere));
+        }
+        self.work_stores();
     }
 
     /// Runs `checks` by hand, unless some run already.

@@ -76,6 +76,20 @@ fn an_update_found_at_the_start_shows_when_the_section_opens() {
 }
 
 #[test]
+fn check_for_updates_asks_for_every_added_store() {
+    let mut bench = shop("added-check-all", &[sold("Moth Radio")]);
+    let other = "https://mirror.example.com/pier.unistore";
+    serve(&bench, other, shelf("Pier", 1, &[sold("Glass Tides")]));
+    add(&mut bench, other);
+    serve(&bench, LINK, shelf(SHELF, 2, &[sold("Moth Radio")]));
+    serve(&bench, other, shelf("Pier", 3, &[sold("Glass Tides")]));
+    bench.app.check_updates();
+    settle(&mut bench);
+    let revisions: Vec<i64> = bench.app.stores.list().iter().map(|source| source.revision).collect();
+    assert_eq!(revisions, [2, 3]);
+}
+
+#[test]
 fn a_fetch_that_waits_or_runs_keeps_the_network() {
     let mut bench = shop("added-network", &[sold("Moth Radio")]);
     let id = bench.app.stores.list()[0].id;
