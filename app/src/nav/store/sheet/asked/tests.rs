@@ -5,7 +5,7 @@ use super::*;
 
 /// Two files of another store's app; undo cannot keep `lost`.
 fn theirs(lost: usize) -> Theirs {
-    let holder = Holder { origin: Origin::Added("1".into()), app: "Cedar Chat".into() };
+    let holder = Some(Holder { origin: Origin::Added("1".into()), app: "Cedar Chat".into() });
     let held = |path: &str| Held { path: path.into(), holder: holder.clone() };
     Theirs { first: vec![held("/cedar/textures.bin"), held("/cedar/levels.bin")], count: 2, lost }
 }

@@ -17,7 +17,7 @@ pub struct Consent<'a> {
     named: Vec<&'a str>,
     /// Folders asked about, and whether they may go.
     folders: Vec<(String, bool)>,
-    /// Other stores' files it may change, folded.
+    /// Files of others it may change, folded.
     files: HashSet<String>,
     /// Those that it was told will go for good.
     lost: HashSet<String>,
@@ -53,12 +53,12 @@ impl<'a> Consent<'a> {
         self.folders.iter().any(|(known, may_go)| !may_go && paths::is_same(known, folder))
     }
 
-    /// Whether the other store's `file`, folded, may change.
+    /// Whether `file` of others, folded, may change.
     pub fn may_change(&self, file: &str) -> bool {
         self.files.contains(file)
     }
 
-    /// Lets the other stores' `files`, folded, change.
+    /// Lets `files` of others, folded, change.
     pub fn allow(&mut self, files: impl IntoIterator<Item = String>) {
         self.files.extend(files);
     }

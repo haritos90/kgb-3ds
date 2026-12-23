@@ -1,4 +1,4 @@
-//! What a run asks before it changes other stores' apps.
+//! What a run asks before it changes files of others.
 
 use std::collections::{BTreeMap, HashSet};
 
@@ -29,47 +29,49 @@ fn name(turn: &Turn<'_>, title: u64) -> Option<String> {
 }
 
 impl Work<'_, '_> {
-    /// Whether it asks about other stores' files at all.
-    fn asks_for_others(&self) -> bool {
-        !self.order.origin.is_signed() && self.owned.has_holders()
+    /// Whether the sheet named `path` or a folder around it.
+    fn is_named(&self, path: &str) -> bool {
+        self.order.named.iter().any(|named| paths::is_same(named, path) || paths::is_inside(named, path))
     }
 
-    fn is_theirs(&self, path: &str) -> bool {
-        self.owned.holder(self.turn.fs(), path, &self.placed).is_some()
-    }
-
-    /// Adds `path` to `found` if another store's app placed it.
-    fn find(&self, path: &str, found: &mut Found) {
+    /// The file at `path`, if the run must ask.
+    fn stranger(&self, path: &str) -> Option<Held> {
+        if paths::is_junk(path) || self.placed.lists(path) {
+            return None;
+        }
+        let before = self.placed.came_from(path);
+        if self.consent.may_change(&folded(&before)) {
+            return None;
+        }
+        // What is gone or unreadable is not lost.
+        let found = self.turn.fs().stat(path).ok().filter(|found| !found.is_folder)?;
         let holder = self.owned.holder(self.turn.fs(), path, &self.placed);
-        let Some(holder) = holder.filter(|_| !paths::is_junk(path)) else { return };
-        let key = folded(&self.placed.came_from(path));
-        if !self.consent.may_change(&key) {
-            found.entry(key).or_insert_with(|| Held { path: path.into(), holder });
-        }
+        let is_told = match &holder {
+            // An added store always asks before it changes another's.
+            Some(_) => self.order.origin.is_signed() && self.is_named(&before),
+            None => self.owned.knows(&before, &found) || self.is_named(&before),
+        };
+        (!is_told).then(|| Held { path: path.into(), holder })
     }
 
-    /// Other stores' files among `paths`, each a file.
-    pub(super) fn theirs<'p>(&self, paths: impl Iterator<Item = &'p str>) -> Result<Found> {
-        let mut found = Found::new();
-        for path in paths.filter(|path| self.asks_for_others() && self.is_theirs(path)) {
-            // One that is gone needs no question.
-            if metadata(self.turn.fs(), path)?.is_some() {
-                self.find(path, &mut found);
-            }
-        }
-        Ok(found)
+    /// Files among `paths` that are not the app's.
+    pub(super) fn theirs<'p>(&self, paths: impl Iterator<Item = &'p str>) -> Found {
+        let held = paths.filter_map(|path| Some((folded(&self.placed.came_from(path)), self.stranger(path)?)));
+        held.collect()
     }
 
-    /// Other stores' files at `path` or inside it.
+    /// The same at `path` or inside it.
     pub(super) fn theirs_in(&self, path: &str) -> Result<Found> {
         let fs = self.turn.fs();
-        if !self.asks_for_others() || !is_folder(fs, path)? {
-            return self.theirs(std::iter::once(path));
+        if !is_folder(fs, path)? {
+            return Ok(self.theirs(std::iter::once(path)));
         }
-        let mut found = Found::new();
-        let inside = picked_in(fs, &self.transfer, path, &[path], |path| self.is_theirs(path))?;
-        inside.iter().for_each(|path| self.find(path, &mut found));
-        Ok(found)
+        if self.order.origin.is_signed() && self.is_named(path) {
+            return Ok(Found::new());
+        }
+        let is_theirs = |path: &str| self.stranger(path).is_some();
+        let inside = picked_in(fs, &self.transfer, path, &[path], is_theirs)?;
+        Ok(self.theirs(inside.iter().map(String::as_str)))
     }
 
     /// Those of `found` that undo has no room for, folded.
@@ -97,7 +99,10 @@ impl Work<'_, '_> {
             return Ok(());
         }
         for path in self.order.plan.named_from(at + 1) {
-            if !self.consent.is_refused(path) {
+            // A signed script's folders have questions of their own.
+            if self.order.origin.is_signed() {
+                found.extend(self.theirs(std::iter::once(path)));
+            } else if !self.consent.is_refused(path) {
                 found.extend(self.theirs_in(path)?);
             }
         }

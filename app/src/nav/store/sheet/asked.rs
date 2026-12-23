@@ -85,10 +85,12 @@ fn lost(files: usize, count: usize) -> Option<Line> {
     (files > 0).then(|| Line::alone(language::counted(label, files), Tone::Bad))
 }
 
-/// An added store's script over other stores' files.
+/// A script over files that are not its app's.
 fn changing(theirs: &Theirs) -> Wording {
     let of = Listed { first: theirs.first.iter().map(|held| held.path.clone()).collect(), count: theirs.count };
-    let whose = theirs.first.iter().map(|held| format!("{} · {}", held.holder.app, held.path));
+    let (stores, own): (Vec<_>, Vec<_>) = theirs.first.iter().partition(|held| held.holder.is_some());
+    let whose = stores.iter().filter_map(|held| Some(format!("{} · {}", held.holder.as_ref()?.app, held.path)));
+    let own = own.iter().map(|held| held.path.clone()).chain(more(of.count, of.first.len()));
     let says = Line::alone(language::text(Label::ValueTakesOthers), Tone::Warn);
     Wording {
         title: Label::PromptStoreAsks,
@@ -101,7 +103,7 @@ fn changing(theirs: &Theirs) -> Wording {
         no: Label::ButtonCancel,
         yes: Label::ButtonContinue,
         is_dangerous: true,
-        facts: group(Label::GroupPlan, listed(Label::GroupApp, whose.chain(more(of.count, of.first.len())))),
+        facts: group(Label::GroupPlan, [listed(Label::GroupApp, whose), listed(Label::FactFile, own)].concat()),
     }
 }
 

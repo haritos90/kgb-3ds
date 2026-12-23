@@ -34,7 +34,7 @@ fn good(rig: &Rig, origin: &Origin, steps: &[Line<'_>]) {
 }
 
 fn held(origin: &Origin, path: &str) -> Held {
-    Held { path: path.into(), holder: Holder { origin: origin.clone(), app: "Good".into() } }
+    Held { path: path.into(), holder: Some(Holder { origin: origin.clone(), app: "Good".into() }) }
 }
 
 fn theirs(files: &[Held]) -> Ask {
@@ -75,7 +75,7 @@ fn a_package_asks_before_it_replaces_a_title_its_app_did_not_install() {
                 name: holder.is_none().then(|| "Lantern Bay".into()),
                 installed: Version::of_title(from),
                 package: Version::of_title(to),
-                holder: holder.as_ref().map(|origin| held(origin, "").holder),
+                holder: holder.as_ref().and_then(|origin| held(origin, "").holder),
             };
             assert_eq!(ask.is_older(), to < from);
             let follow = rig.start(nice(&PACKAGE));
@@ -191,8 +191,39 @@ fn a_signed_script_asks_nothing_and_takes_over_what_it_places() {
     assert_eq!(leaving(&told(&rig, &Origin::Table, "Good")), [(GOOD, true)]);
     // Its own files, and those of its store's other apps.
     for app in ["Good", "Better"] {
-        rig.end(&rig.start(order(app, "a", &[FETCH]))).unwrap();
+        rig.end(&rig.start_unnamed(order(app, "a", &[FETCH]))).unwrap();
     }
+}
+
+#[test]
+fn an_archive_over_unnamed_files_asks_once_before_it_lands() {
+    let rig = rig("theirs-unnamed");
+    rig.serve("/new", b"good");
+    good(&rig, &Origin::Table, &[FETCH]);
+    rig.end(&rig.start(nice(&[("downloadFile", &["file", "https://example.com/new", "output", "/s/nice"])]))).unwrap();
+    for path in ["s/mine", "s/named", "t/mine"] {
+        rig.put(path, "mine");
+    }
+    let paths = ["s/mine", "s/named", "s/nice", "s/new", "t/mine", "apps/good.3dsx"];
+    rig.serve("/a.zip", &zip(&paths.map(|path| (path, &b"new"[..]))));
+    let [first, second, third] = [["^s/", "/s/"], ["^t/", "/t/"], ["^apps/", "/apps/"]]
+        .map(|[input, output]| ["file", "/a.zip", "input", input, "output", output]);
+    let steps = [ARCHIVE, extract(&first), extract(&second), extract(&third), DELETE_ARCHIVE];
+    let start = || rig.start_unnamed(Order { named: vec!["/s/named".into()], ..order("Sample", "a", &steps) });
+    let held = |path: &str, holder| Held { path: path.into(), holder };
+    let nice = Holder { origin: store("1"), app: "Nice".into() };
+    // One file of each kind of holder leads the list.
+    let asked = theirs(&[held("/s/mine", None), held("/s/nice", Some(nice)), held("/t/mine", None)]);
+    let (before, follow) = (rig.card(), start());
+    assert_eq!(answer(&follow, false), asked);
+    assert_eq!((rig.end(&follow), rig.card()), (Err(Fault::cancelled()), before));
+    let follow = start();
+    assert_eq!(answer(&follow, true), asked);
+    assert_eq!(rig.end(&follow), Ok(()));
+    let undone = rig.undone().concat();
+    assert!(["/s/mine", "/s/named", "/t/mine"].iter().all(|path| undone.iter().any(|own| own == path)), "{undone:?}");
+    // Now they are its own.
+    rig.end(&rig.start_unnamed(order("Sample", "a", &steps))).unwrap();
 }
 
 #[test]
@@ -254,7 +285,7 @@ fn a_long_list_names_every_app_first_and_counts_the_rest() {
     let Ask::Theirs(asked) = answer(&follow, false) else { panic!() };
     assert_eq!((asked.first.len(), asked.count), (MOST_LISTED, 61));
     assert_eq!((asked.first[0].path.as_str(), asked.first[1].path.as_str()), ("/apps/00", GOOD));
-    assert_eq!(asked.first[1].holder, Holder { origin: store("2"), app: "Last".into() });
+    assert_eq!(asked.first[1].holder, Some(Holder { origin: store("2"), app: "Last".into() }));
     assert_eq!((rig.end(&follow), rig.card().len()), (Err(Fault::cancelled()), 61));
 }
 

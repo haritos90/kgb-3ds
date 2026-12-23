@@ -34,6 +34,7 @@ impl Opened {
             version: release.version.clone(),
             released: release.released.clone(),
             plan: script.plan.clone()?,
+            named: Vec::new(),
         })
     }
 

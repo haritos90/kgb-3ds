@@ -38,6 +38,20 @@ fn several_apps_queue_and_run_in_order() {
 }
 
 #[test]
+fn a_file_that_came_while_the_run_waited_is_asked_about() {
+    let rig = rig("queue-late-file");
+    rig.serve("/a", b"list");
+    let hold = rig.installer.hold().unwrap();
+    let to: Line<'_> = ("downloadFile", &["file", "https://example.com/a", "output", "/roms/list.txt"]);
+    let follow = rig.start(order("One", "a", &[to]));
+    rig.put("roms/list.txt", "mine");
+    drop(hold);
+    let Ask::Theirs(asked) = answer(&follow, false) else { panic!("another question") };
+    assert_eq!((asked.count, asked.first[0].path.as_str(), &asked.first[0].holder), (1, "/roms/list.txt", &None));
+    assert_eq!((rig.end(&follow), rig.card()), (Err(Fault::cancelled()), vec!["roms/list.txt=mine".into()]));
+}
+
+#[test]
 fn an_added_stores_order_comes_only_through_the_list_of_stores() {
     let rig = rig("order-origin");
     let added = Order { origin: Origin::Added("1".into()), ..order("One", "a", &[FIRST]) };

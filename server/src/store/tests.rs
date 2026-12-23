@@ -80,7 +80,8 @@ pub(super) fn plan(lines: &[Line<'_>]) -> Plan {
 
 pub(super) fn order(app: &str, script: &str, lines: &[Line<'_>]) -> Order {
     let (version, released) = ("v1.0".into(), "2026-05-01".into());
-    Order { origin: Origin::Table, app: app.into(), script: script.into(), version, released, plan: plan(lines) }
+    let (app, script, plan) = (app.into(), script.into(), plan(lines));
+    Order { origin: Origin::Table, app, script, version, released, plan, named: Vec::new() }
 }
 
 /// Gives the undo space `megabytes`; none turns it off.
@@ -207,7 +208,19 @@ impl Rig {
         entries.iter().map(paths).collect()
     }
 
-    pub fn start(&self, order: Order) -> Arc<Follow> {
+    /// Queues `order`, whose sheet named all that is there.
+    pub fn start(&self, mut order: Order) -> Arc<Follow> {
+        let named = std::cell::RefCell::new(Vec::new());
+        note::every_file(self.fs.as_ref(), "/", |path| {
+            named.borrow_mut().push(path.to_string());
+            true
+        });
+        order.named = named.into_inner();
+        self.start_unnamed(order)
+    }
+
+    /// Queues `order`, whose sheet named nothing.
+    pub fn start_unnamed(&self, order: Order) -> Arc<Follow> {
         self.store.queue(order).unwrap()
     }
 

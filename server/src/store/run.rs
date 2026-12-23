@@ -1,6 +1,7 @@
 //! A script's steps, run in the install queue's turn.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::collections::HashSet;
 use std::io;
 use std::iter::once;
 use std::sync::Arc;
@@ -43,6 +44,8 @@ pub struct Order {
     pub version: String,
     pub released: String,
     pub plan: Plan,
+    /// Files and folders of others that its sheet named.
+    pub named: Vec<String>,
 }
 
 impl Order {
@@ -109,6 +112,8 @@ struct Work<'a, 't> {
     /// Archives read, and members they gave.
     archives: usize,
     members: usize,
+    /// Where later steps put members of the archive just read.
+    later: HashSet<String>,
     journal: Journal<'a>,
 }
 
@@ -165,6 +170,7 @@ impl Errand for Run {
             load: Load::of(bounds::FILES, bounds::BYTES),
             archives: 0,
             members: 0,
+            later: HashSet::new(),
             journal,
         };
         let ended = work.all();
@@ -269,20 +275,26 @@ impl Work<'_, '_> {
     }
 
     /// Asks about changes no one named; a No ends it.
-    fn agree<'p>(&self, into: Option<&str>, paths: impl Iterator<Item = &'p String> + Clone) -> Result<()> {
+    fn agree<'p>(&mut self, into: Option<&str>, paths: impl Iterator<Item = &'p String> + Clone) -> Result<()> {
         self.keep_program(paths.clone())?;
         let is_told = |path: &&String| self.consent.is_unnamed(into, path) || self.is_kept_from(path);
-        let found = Listed::new(paths.filter(is_told));
+        let told: Vec<&String> = paths.filter(is_told).collect();
+        let found = Listed::new(told.iter().copied());
         if let Some(first) = found.first.first().filter(|_| !self.order.origin.is_signed()) {
             // An unsigned store never changes these.
             return Err(Fault { failure: Failure::ScriptUnsigned, detail: Some(first.clone()) });
         }
-        if found.count == 0 || self.ask(Ask::Guarded(found))? { Ok(()) } else { Err(Fault::cancelled()) }
+        if found.count > 0 && !self.ask(Ask::Guarded(found))? {
+            return Err(Fault::cancelled());
+        }
+        self.consent.allow(told.into_iter().map(|path| folded(path)));
+        Ok(())
     }
 
     /// Makes folders, then puts files at their paths.
     #[optimize(size)]
     fn land(&mut self, at: usize, into: Option<&str>, files: &[(String, String)], folders: &[String]) -> Result<()> {
+        let later = std::mem::take(&mut self.later);
         // A folder already there is not changed.
         let mut made = Vec::new();
         for folder in folders {
@@ -296,7 +308,7 @@ impl Work<'_, '_> {
         }
         let paths = || files.iter().map(|(_, to)| to).chain(folders);
         self.agree(into, paths())?;
-        self.spare(at, self.theirs(files.iter().map(|(_, to)| to.as_str()))?)?;
+        self.spare(at, self.theirs(files.iter().map(|(_, to)| to).chain(&later).map(String::as_str)))?;
         self.change(|ground, placed| ground.land(files, folders, placed))?;
         for path in paths() {
             self.consent.filled(path);
@@ -359,8 +371,26 @@ impl Work<'_, '_> {
             aside: &aside,
             load: &self.load,
         };
-        let members = Members { wanted, to, looks: &self.looks };
-        let made = members::extract(&unpacking, &|name| members.place(name))?;
+        let looks = &self.looks;
+        let (members, deleted) = (Members { wanted, to, looks }, self.order.plan.deleted_from(at + 1));
+        let steps = self.order.plan.steps[at + 1..].iter().filter_map(|step| match step {
+            Step::Extract { archive: other, members: wanted, to } if paths::is_same(other, archive) => {
+                Some(Members { wanted, to, looks })
+            }
+            _ => None,
+        });
+        // One question tells of all that the archive replaces.
+        let (steps, later) = (steps.collect::<Vec<Members<'_>>>(), RefCell::new(HashSet::new()));
+        let place = |name: &str| {
+            for to in steps.iter().filter_map(|step| step.place(name).transpose()) {
+                later.borrow_mut().insert(to?);
+            }
+            members.place(name)
+        };
+        let made = members::extract(&unpacking, &place)?;
+        let mut later = later.into_inner();
+        later.retain(|path| !deleted.contains(&folded(path)));
+        self.later = later;
         self.scratch.add_folder(aside);
         self.archives += 1;
         self.members += made.len();
@@ -386,7 +416,7 @@ impl Work<'_, '_> {
         }
         let source = self.source(path)?;
         self.agree(None, once(&source))?;
-        self.spare(at, self.theirs(once(source.as_str()))?)?;
+        self.spare(at, self.theirs(once(source.as_str())))?;
         self.change(|ground, placed| ground.delete_file(&source, placed))
     }
 
@@ -407,9 +437,10 @@ impl Work<'_, '_> {
         if let Some(aside) = self.scratch.take(from) {
             return self.settle_one(at, &aside, to);
         }
-        self.agree(None, self.touched(from, &[from, to])?.iter())?;
+        let touched = self.touched(from, &[from, to])?;
+        self.agree(None, touched.iter())?;
         let mut found = self.theirs_in(from)?;
-        found.extend(self.theirs(once(to))?);
+        found.extend(self.theirs(once(to)));
         self.spare(at, found)?;
         self.change(|ground, placed| ground.rename(from, to, placed))?;
         self.consent.filled(to);
@@ -427,6 +458,7 @@ impl Work<'_, '_> {
         if !self.order.origin.is_signed() {
             self.agree(None, touched.iter())?;
         }
+        let is_signed = self.order.origin.is_signed();
         if !self.consent.is_answered(path) {
             let folders = self.folders_from(at)?;
             let may_go = self.ask(Ask::Remove(Listed::new(folders.iter())))?;
@@ -435,8 +467,12 @@ impl Work<'_, '_> {
         if !self.consent.take(path) {
             return Ok(());
         }
-        self.agree(None, self.touched(path, &[path])?.iter())?;
-        self.spare(at, self.theirs_in(path)?)?;
+        // More may be inside once the question is answered.
+        let touched = self.touched(path, &[path])?;
+        self.agree(None, touched.iter())?;
+        if !is_signed {
+            self.spare(at, self.theirs_in(path)?)?;
+        }
         self.change(|ground, placed| ground.delete(path, placed))
     }
 

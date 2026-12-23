@@ -49,15 +49,10 @@ fn asks_title() -> BottomScreen {
     asks(Label::PromptStoreAsks, lines, (Label::ButtonCancel, Label::ButtonContinue), true)
 }
 
-/// An added store's script over another store's files.
-fn asks_theirs() -> BottomScreen {
-    let lines = vec![
-        warned(text(Label::ValueTakesOthers)),
-        plain(own("textures.bin, levels.bin")),
-        Line::alone(counted(Label::PromptSomeForever, 1), Tone::Bad),
-        ends(),
-    ];
-    asks(Label::PromptStoreAsks, lines, (Label::ButtonCancel, Label::ButtonContinue), true)
+/// A script over others' `names`, `lost` for good.
+fn asks_theirs(names: &'static str, lost: Option<Line>) -> BottomScreen {
+    let lines = [warned(text(Label::ValueTakesOthers)), plain(own(names))].into_iter().chain(lost).chain([ends()]);
+    asks(Label::PromptStoreAsks, lines.collect(), (Label::ButtonCancel, Label::ButtonContinue), true)
 }
 
 /// A store's question past the longest a sheet shows.
@@ -113,6 +108,10 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
         fact(Label::GroupApp, "Cedar Chat · /cedar/textures.bin"),
         Pair::new(String::new(), "Cedar Chat · /cedar/levels.bin"),
     ];
+    let persons = vec![
+        fact(Label::FactFile, "/3ds/lantern/lantern.cfg"),
+        Pair::new(String::new(), "/3ds/lantern/themes/own.bin"),
+    ];
     vec![
         (
             "store-ask-folder",
@@ -123,6 +122,7 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
         ("store-ask-lost", lost_page()),
         ("store-ask-title", asked_page(Label::GroupPlan, title, Label::ButtonCancel)),
         ("store-ask-theirs", asked_page(Label::GroupPlan, theirs, Label::ButtonCancel)),
+        ("store-ask-persons", asked_page(Label::GroupPlan, persons, Label::ButtonCancel)),
         ("store-ask-words", asked_page(Label::GroupQuestion, words, Label::ButtonNo)),
         ("store-ask-long", asked_page(Label::GroupQuestion, long, Label::ButtonNo)),
     ]
@@ -135,7 +135,11 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         ("store-ask-guarded-system", asks_guarded_system()),
         ("store-ask-lost", asks_lost()),
         ("store-ask-title", asks_title()),
-        ("store-ask-theirs", asks_theirs()),
+        (
+            "store-ask-theirs",
+            asks_theirs("textures.bin, levels.bin", Some(Line::alone(counted(Label::PromptSomeForever, 1), Tone::Bad))),
+        ),
+        ("store-ask-persons", asks_theirs("lantern.cfg, own.bin", None)),
         ("store-ask-words", asks_words()),
         ("store-ask-long", asks_store(LONG_WORDS.map(|line| plain(own(line))).to_vec())),
     ]

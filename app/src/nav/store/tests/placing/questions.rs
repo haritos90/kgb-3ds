@@ -35,7 +35,7 @@ fn a_button_down_before_a_question_loses_nothing_for_good() {
     go_on(&bench, &go);
     let mut hands = Hands::default();
     hands.hold(&mut bench, Key::Y);
-    assert_eq!(asked(&mut bench).expect("the question").title, "Continue without undo?");
+    assert_eq!(asked(&mut bench).expect("the question").title, "The store asks");
     wait_out_the_guard();
     hands.lift(&mut bench, Key::Y);
     assert!(asked(&mut bench).is_some(), "the lift answered");

@@ -100,9 +100,19 @@ impl<'a> Claims<'a> {
         plan.effects().iter().any(|effect| match *effect {
             Effect::Covers(path) | Effect::Deletes(path) | Effect::Removes(path) => is_others(path),
             Effect::Moves { from, to } => is_others(from) || is_others(to),
-            // Only the run knows what an archive brings.
-            Effect::Fills(path) => self.fs.stat(path).is_ok_and(|found| !found.is_folder) && is_others(path),
+            // Only the run knows what else an archive brings.
+            Effect::Fills(path) => match self.fs.stat(path) {
+                Ok(found) if !found.is_folder => is_others(path),
+                _ => self.has_changed(path, by_hand),
+            },
         })
+    }
+
+    /// Whether a noted file in `folder` is another now.
+    fn has_changed(&self, folder: &str, by_hand: &[Item]) -> bool {
+        let is_inside = |path: &str| folder == "/" || paths::is_inside(folder, path);
+        let mut files = self.own.files().map(|file| file.path.as_str()).filter(|path| is_inside(path));
+        files.any(|path| !self.is_own(path, by_hand) && self.fs.stat(path).is_ok())
     }
 
     /// Whether `own` runs without a question, undo having `room`.
@@ -150,11 +160,14 @@ impl Offered {
             }
         }
         let effects = plan.as_ref().map_or_default(Plan::effects);
-        let covered = effects.iter().filter_map(|effect| match effect {
-            Effect::Covers(path) | Effect::Moves { to: path, .. } => Some(*path),
-            _ => None,
+        let changed = effects.iter().flat_map(|effect| match *effect {
+            Effect::Covers(path) | Effect::Deletes(path) => [Some(path), None],
+            Effect::Moves { from, to } => [Some(from), Some(to)],
+            // A folder names none of the files in it.
+            Effect::Fills(path) if claims.fs.stat(path).is_ok_and(|found| !found.is_folder) => [Some(path), None],
+            Effect::Fills(_) | Effect::Removes(_) => [None, None],
         });
-        let there = covered.filter(|path| claims.fs.stat(path).is_ok()).map(Into::into).collect();
+        let there = changed.flatten().filter(|path| claims.fs.stat(path).is_ok()).map(Into::into).collect();
         let takes_others = plan.as_ref().is_ok_and(|plan| claims.loses(plan, &[]));
         let shares_with = effects.iter().find_map(|effect| claims.sharing(*effect)).map(Into::into);
         let script = Script { plan, ..script.clone() };

@@ -30,14 +30,15 @@ impl Listed {
     }
 }
 
-/// A file that another store's app placed.
+/// A file that is not the app's.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Held {
     pub path: String,
-    pub holder: Holder,
+    /// Another store's app; none for a person's file.
+    pub holder: Option<Holder>,
 }
 
-/// Other stores' files that a question is about.
+/// Files of others that a question is about.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Theirs {
     /// At most `MOST_LISTED`; one of each app comes first.
@@ -92,7 +93,7 @@ pub enum Ask {
     Lost(Listed),
     /// Whether an added store's package may replace this title.
     Title(Replaced),
-    /// Whether an added store's script may change these files.
+    /// Whether these files of others may change.
     Theirs(Theirs),
     /// The store's own words.
     Store {

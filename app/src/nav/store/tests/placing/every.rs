@@ -91,8 +91,53 @@ fn it_leaves_out_a_folder_that_holds_a_persons_file() {
     );
     bench.app.sd.mkdirs("/3ds/themes/deep").unwrap();
     put(&mut bench, &["/3ds/themes/deep/mine.bin"]);
+    assert_eq!(reason(&mut bench, "Cedar Three"), LEFT);
+}
+
+/// Cedar Three, noted, which also unpacks `member` into `/data`.
+fn unpacking(test: &str, member: &str) -> Bench {
+    let more = [
+        download("data.zip", "/data.zip"),
+        step("extractFile", &["file", "/data.zip", "input", "", "output", "/data/"]),
+        step("deleteFile", &["file", "/data.zip"]),
+    ];
+    let archive = zip(member, b"new");
+    let apps = trio(made("Cedar Three", "three", THREE, &more));
+    let mut bench = placed(test, &apps, &[&BODIES[..], &[("data.zip", &archive)]].concat());
+    install(&mut bench, &["Cedar Three", BOTH[0], BOTH[1]]);
+    bench
+}
+
+#[test]
+fn it_leaves_out_an_archive_whose_file_a_person_changed() {
+    let mut bench = unpacking("store-every-edited", "cedar.cfg");
+    bench.app.sd.write_all("/data/cedar.cfg", b"my settings").unwrap();
     assert_eq!(reason(&mut bench, "Cedar Three"), "Changes files it did not place");
 }
+
+#[test]
+fn an_archives_new_member_over_a_persons_file_asks_on_the_console() {
+    let mine = "/data/mine.cfg";
+    let mut bench = unpacking("store-every-new-member", "cedar.cfg");
+    bench.app.sd.write_all(mine, b"mine").unwrap();
+    let archive = zip("mine.cfg", b"new");
+    let length = Some(archive.len() as u64);
+    bench.fake.host.sites.serve(&format!("{WEB}/data.zip"), Site::Body { bytes: archive, length });
+    option(&mut bench, "Update all");
+    assert_eq!(prompt(&mut bench).title, "Update 3 apps?");
+    answer(&mut bench, Key::Y);
+    let sheet = question(&mut bench);
+    assert_eq!((sheet.title.as_str(), &lines(&sheet)[..2]), ("The store asks", &[LEFT, "mine.cfg"][..]));
+    assert_eq!(value(&page(&mut bench), "File"), Some(mine));
+    answer_from_page(&mut bench, Key::Y);
+    assert!(asked(&mut bench).is_some(), "no page may");
+    answer(&mut bench, Key::B);
+    finish(&mut bench);
+    assert_eq!(on_card(&bench, mine).as_deref(), Some(&b"mine"[..]));
+}
+
+/// Why an app that takes other files is left out.
+const LEFT: &str = "Changes files it did not place";
 
 #[test]
 fn it_leaves_out_an_app_with_a_note_to_read_first() {

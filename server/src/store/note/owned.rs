@@ -3,7 +3,7 @@
 use super::placed::{File, Placed};
 use super::{Installed, Noted, Origin};
 use crate::paths;
-use crate::platform::Fs;
+use crate::platform::{Entry, Fs};
 
 /// An app that another store's note tells of.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -74,9 +74,17 @@ impl<'a> Owned<'a> {
         self.own().any(|run| run.placed.titles.contains(&title))
     }
 
-    /// Whether another store's app is noted at all.
-    pub fn has_holders(&self) -> bool {
-        self.others().next().is_some()
+    /// Files the app's runs placed.
+    pub fn files(&self) -> impl Iterator<Item = &'a File> {
+        self.own().flat_map(|run| run.placed.files())
+    }
+
+    /// Whether its store's apps account for `found` at `path`.
+    pub fn knows(&self, path: &str, found: &Entry) -> bool {
+        let placed = |run: &Installed| run.placed.file(path).is_some_and(|file| file.is(found));
+        // What changed since of its own goes to undo unasked.
+        self.own().any(|run| run.placed.holds(path))
+            || self.noted.all().any(|run| run.origin == *self.origin && placed(run))
     }
 
     /// The other store's app whose file stands at `path`.

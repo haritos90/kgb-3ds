@@ -45,7 +45,7 @@ pub struct Offered {
     pub script: Script,
     /// Hosts it downloads from, each once.
     pub hosts: Vec<String>,
-    /// Files the card has where it puts one.
+    /// What the card has where it changes a file.
     pub there: Vec<String>,
     /// Whether it takes a file that is not the app's.
     pub takes_others: bool,
@@ -130,6 +130,7 @@ impl Offered {
             version: wanted.version.clone(),
             released: wanted.released.clone(),
             plan: self.plan()?.clone(),
+            named: self.there.iter().chain(self.by_hand.iter().map(|file| &file.path)).cloned().collect(),
         };
         Some(Placing { order, is_plain: self.is_plain() })
     }
