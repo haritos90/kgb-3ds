@@ -1,6 +1,6 @@
 //! An app as its row, card and Details show it.
 
-use server::homebrew::Release;
+use server::homebrew::{AiMade, Consoles, Release};
 use server::store::homebrew::App;
 use server::store::words::licence;
 use server::store::{self, SortKey};
@@ -112,32 +112,58 @@ fn here(app: &StoreDetail) -> FactGroup {
     group(Label::GroupHere, [status].into_iter().chain(found).collect())
 }
 
-/// The app, its releases with their `notes`, this console.
-pub fn groups(app: &StoreDetail, notes: FactGroup) -> Vec<FactGroup> {
+/// What an app tells beside its row.
+pub struct More {
+    pub notes: FactGroup,
+    pub before: Option<FactGroup>,
+    pub wiki: Option<Pair>,
+}
+
+/// What `release` is made for, and whether by an AI.
+pub fn made(release: &Release) -> Vec<Pair> {
+    let consoles = match release.consoles {
+        Consoles::Unknown => String::new(),
+        Consoles::ThreeDs => "3DS".into(),
+        Consoles::Ds => "DS".into(),
+        Consoles::Both => language::current().join(Label::ListPair, &["3DS", "DS"]),
+    };
+    let ai = match release.ai_made {
+        AiMade::Unknown => String::new(),
+        AiMade::No => language::string(Label::ValueAiNo),
+        AiMade::Minor => language::string(Label::ValueAiMinor),
+        AiMade::Yes => language::string(Label::ValueAiYes),
+    };
+    vec![known(Label::FactMadeFor, &consoles), known(Label::FactAiMade, &ai)]
+}
+
+/// The app, its releases with their notes, this console.
+pub fn groups(app: &StoreDetail, made: Vec<Pair>, more: More) -> Vec<FactGroup> {
     let about = [
         known(Label::FactAuthor, &app.author),
         known(Label::FactLicence, &app.licence),
         known(Label::FactStars, &app.stars),
         categories(app),
     ];
-    let about = group(Label::GroupApp, about.into_iter().chain(described(app)).collect());
+    let facts = about.into_iter().chain(made).chain(described(app)).chain(more.wiki);
+    let about = [group(Label::GroupApp, facts.collect())].into_iter().chain(more.before);
     let releases = group(Label::GroupHomebrew, releases(app).collect());
     // An update is read for what it changes.
     if app.standing == Standing::Update {
-        vec![releases, notes, about, here(app)]
+        [releases, more.notes].into_iter().chain(about).chain([here(app)]).collect()
     } else {
-        vec![about, releases, here(app), notes]
+        about.chain([releases, here(app), more.notes]).collect()
     }
 }
 
 /// The same for an app of the added store `from`.
-pub fn groups_from(app: &StoreDetail, notes: FactGroup, from: FactGroup, twin: Option<&str>) -> Vec<FactGroup> {
+pub fn groups_from(app: &StoreDetail, more: More, from: FactGroup, twin: Option<&str>) -> Vec<FactGroup> {
     let twin = twin.map(|twin| fact(Label::FactTwin, twin));
     let about = [known(Label::FactAuthor, &app.author), categories(app)].into_iter().chain(releases(app));
-    let about = group(Label::GroupApp, about.chain(twin).chain(described(app)).collect());
+    let facts = about.chain(twin).chain(described(app)).chain(more.wiki);
+    let about = [group(Label::GroupApp, facts.collect())].into_iter().chain(more.before);
     if app.standing == Standing::Update {
-        vec![notes, from, about, here(app)]
+        [more.notes, from].into_iter().chain(about).chain([here(app)]).collect()
     } else {
-        vec![from, about, here(app), notes]
+        [from].into_iter().chain(about).chain([here(app), more.notes]).collect()
     }
 }

@@ -215,7 +215,10 @@ fn groups(app: &StoreDetail) -> Vec<FactGroup> {
         fact(Label::FactLicence, &app.licence),
         fact(Label::FactStars, &app.stars),
         fact(Label::FactCategories, &app.categories.join(", ")),
+        fact(Label::FactMadeFor, "3DS, DS"),
+        fact(Label::FactAiMade, &text(Label::ValueAiMinor)),
         fact(Label::FactAbout, &app.description),
+        fact(Label::FactWiki, "https://example.com/lantern-remote-for-every-console/wiki"),
     ];
     let mut releases = vec![fact(Label::ReleaseLatest, &app.version), fact(Label::ReleaseReleased, &app.day)];
     if !app.installed.is_empty() {
@@ -231,12 +234,16 @@ fn groups(app: &StoreDetail) -> Vec<FactGroup> {
         [(Label::GroupApp, about), (Label::GroupHomebrew, releases), (Label::GroupHere, here)]
             .map(|(heading, facts)| group(heading, facts));
     let notes = FactGroup { lines: NOTES.map(own).into(), ..group(Label::GroupNotes, Vec::new()) };
+    let before = FactGroup { lines: vec![own(BEFORE)], ..group(Label::GroupBefore, Vec::new()) };
     if app.standing == Standing::Update {
-        vec![releases, notes, about, here]
+        vec![releases, notes, about, before, here]
     } else {
-        vec![about, releases, here, notes]
+        vec![about, before, releases, here, notes]
     }
 }
+
+/// What a store says before an install.
+const BEFORE: &str = "Pair the console with the computer first; both must be in one network.";
 
 /// A release's changes as the app reads them.
 const NOTES: [&str; 6] = [
@@ -250,12 +257,16 @@ const NOTES: [&str; 6] = [
 
 /// The facts of the long card, as Details opens them.
 fn details() -> (TopScreen, BottomScreen) {
+    details_as(Standing::Update, 0)
+}
+
+/// The same for an app that stands so, from row `first`.
+fn details_as(standing: Standing, first: usize) -> (TopScreen, BottomScreen) {
     let found = Some(Found::File(own("/3ds/lantern-remote/lantern-remote-3ds-v1.3.0.3dsx")));
-    let app =
-        StoreDetail { installed: own("Lantern-Remote-3DS-v1.3.0"), standing: Standing::Update, found, ..long_card() };
+    let app = StoreDetail { installed: own("Lantern-Remote-3DS-v1.3.0"), standing, found, ..long_card() };
     let groups = groups(&app);
     let screen = properties_bottom(&app.name, &app.author, None, &groups);
-    (properties_top(&groups, 0), BottomScreen { tab: Tab::Store, ..screen })
+    (properties_top(&groups, first), BottomScreen { tab: Tab::Store, ..screen })
 }
 
 /// Details with the app's action in the pager's header.
@@ -310,6 +321,8 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
         ("store-games-later-options", later::list(0).under(Focus::Item)),
         ("store-games-later-view", later::list(0).under(Focus::List)),
         ("store-details", details().0),
+        ("store-details-app", details_as(Standing::Installed, 0).0),
+        ("store-details-app-more", details_as(Standing::Installed, 11).0),
         ("store-details-action", details_action_top()),
         ("store-shots", whole(shot().top.clone())),
         ("store-shots-whole", whole(shot().fitted.clone())),

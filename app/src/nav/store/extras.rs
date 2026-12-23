@@ -9,17 +9,21 @@ use server::store::prose;
 use ui::Label;
 use ui::model::{FactGroup, StoreSection};
 
+use super::card::More;
 use super::orders::{self, Told};
 use super::{Page, State};
 use crate::app::App;
 use crate::language;
 use crate::nav::{Lane, fact_page};
 
-/// An app's change notes and screenshots.
+/// What an app's own file tells of it.
 #[derive(Default)]
 pub struct Extra {
     notes: Vec<String>,
     pub shots: Vec<Shot>,
+    wiki: Option<String>,
+    /// What its store says before an install.
+    before: Vec<String>,
 }
 
 struct Read {
@@ -40,8 +44,9 @@ pub struct Extras {
 }
 
 impl Extra {
-    fn of(Details { notes, shots, .. }: Details) -> Extra {
-        Extra { notes: prose::plain(&notes), shots }
+    fn of(Details { notes, shots, wiki, before, .. }: Details) -> Extra {
+        let lines = before.iter().flat_map(|text| text.lines()).filter(|line| !line.trim().is_empty());
+        Extra { notes: prose::plain(&notes), shots, wiki, before: lines.map(String::from).collect() }
     }
 }
 
@@ -75,9 +80,13 @@ impl Extras {
         self.kept.as_ref().filter(|read| self.wanted.as_ref() == Some(&read.told)).map(|read| &read.found)
     }
 
+    fn read(&self) -> Option<&Extra> {
+        self.found().and_then(|found| found.as_ref().ok())
+    }
+
     /// Its screenshots, once read.
     pub fn shots(&self) -> &[Shot] {
-        self.found().and_then(|found| found.as_ref().ok()).map_or(&[], |extra| extra.shots.as_slice())
+        self.read().map_or(&[], |extra| extra.shots.as_slice())
     }
 }
 
@@ -96,8 +105,19 @@ impl State {
         self.extras.follow(app, told);
     }
 
+    /// What the open page's app tells beside its row.
+    pub(super) fn told_more(&self) -> More {
+        let read = self.extras.read();
+        let before = read.map(|extra| extra.before.clone()).filter(|lines| !lines.is_empty());
+        More {
+            notes: self.notes(),
+            before: before.map(|lines| FactGroup { lines, ..fact_page::group(Label::GroupBefore, Vec::new()) }),
+            wiki: read.and_then(|extra| extra.wiki.as_deref()).map(|link| fact_page::fact(Label::FactWiki, link)),
+        }
+    }
+
     /// Its change notes, or why there are none yet.
-    pub(super) fn notes(&self) -> FactGroup {
+    fn notes(&self) -> FactGroup {
         let lines = match self.extras.found() {
             None => vec![language::PENDING.into()],
             Some(Ok(extra)) => extra.notes.clone(),

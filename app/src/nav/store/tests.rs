@@ -244,14 +244,14 @@ fn rows(bench: &mut Bench) -> Vec<FactRow> {
     }
 }
 
-/// Facts and headings as pairs, change notes left out.
+/// Facts and headings as pairs, running text left out.
 fn paired(rows: Vec<FactRow>) -> Vec<(String, String)> {
     let mut found = Vec::new();
     for row in rows {
         match row {
             FactRow::Fact { label, value, .. } => found.push((label, value)),
             FactRow::Heading(name) => found.push((String::new(), name)),
-            FactRow::Line(_) => found.retain(|(_, name)| name != "What's new"),
+            FactRow::Line(_) => drop(found.pop_if(|(label, _)| label.is_empty())),
             FactRow::Note(note) => panic!("{note}"),
         }
     }

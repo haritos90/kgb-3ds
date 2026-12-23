@@ -2309,9 +2309,15 @@ fact_author	SMALL	133	22	Author
 fact_licence	SMALL	133	22	Licence
 fact_stars	SMALL	133	22	Stars
 fact_categories	SMALL	133	22	Categories
+fact_made_for	SMALL	133	22	Console
+fact_ai_made	SMALL	133	22	AI content
+fact_wiki	SMALL	133	22	Wiki
 fact_status	SMALL	133	22	Status
 fact_added	SMALL	110	18	Added
 fact_download	SMALL	133	22	Download
+value_ai_yes	BOLD	133	18	Yes
+value_ai_no	BOLD	133	18	No
+value_ai_minor	BOLD	133	18	Minor
 value_not_offered	BOLD	133	18	Not offered
 value_full	SMALL	133	22	Full
 group_app	FINE	200	36	App

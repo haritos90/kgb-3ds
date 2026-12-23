@@ -12,7 +12,8 @@ use crate::tests::glass::file_of;
 fn shown(shots: &[&str]) -> Made {
     let line = |name: &&str| ["shot\t", WEB, "/", name, "\tThe ", name, "\n"].concat();
     let shots: String = shots.iter().map(line).collect();
-    lantern(&format!("notes\t## New\\n- **Faster** lists\\n- Fix by @sample in {WEB}/pull/7\n{shots}"))
+    let notes = format!("notes\t## New\\n- **Faster** lists\\n- Fix by @sample in {WEB}/pull/7\n");
+    lantern(&format!("wiki\t{WEB}/wiki\n{notes}{shots}"))
 }
 
 /// A picture of both screens.
@@ -24,10 +25,10 @@ fn alone() -> Vec<u8> {
     file_of(&Canvas::new(TOP.0, TOP.1), &Canvas::new(TOP.0, 0))
 }
 
-/// The lines of running text on Details.
-fn told(bench: &mut Bench) -> Vec<String> {
+/// The lines of running text among Details' `rows`.
+fn told(rows: Vec<FactRow>) -> Vec<String> {
     let line = |row| if let FactRow::Line(text) = row { Some(text) } else { None };
-    rows(bench).into_iter().filter_map(line).collect()
+    rows.into_iter().filter_map(line).collect()
 }
 
 /// The links asked for since the bench started.
@@ -54,17 +55,21 @@ fn row(bench: &mut Bench) -> (String, bool) {
 }
 
 #[test]
-fn details_shows_what_a_release_changes() {
+fn details_shows_what_an_app_tells_of_itself() {
     let mut bench = placed("store-notes", &[shown(&[]), anvil()], &[]);
+    let told_by = |bench: &mut Bench| {
+        bench.press(Key::A);
+        read(bench);
+        let found = rows(bench);
+        bench.press(Key::B);
+        let wiki = value(&paired(found.clone()), "Wiki").map(String::from);
+        (told(found), wiki)
+    };
     // Anvil comes first and tells nothing.
-    bench.press(Key::A);
-    read(&mut bench);
-    assert_eq!(told(&mut bench), Vec::<String>::new());
-    bench.press(Key::B);
+    assert_eq!(told_by(&mut bench), (Vec::new(), None));
     bench.press(Key::Down);
-    bench.press(Key::A);
-    read(&mut bench);
-    assert_eq!(told(&mut bench), ["New", "• Faster lists", "• Fix"]);
+    let lines = ["Keep a copy of your saves.", "New", "• Faster lists", "• Fix"].map(String::from);
+    assert_eq!(told_by(&mut bench), (lines.into(), Some(format!("{WEB}/wiki"))));
 }
 
 #[test]
@@ -87,7 +92,7 @@ fn a_lost_file_says_why_and_is_asked_for_again() {
     let mut bench = placed("store-notes-lost", &[Made { name: "Lost Lantern", ..shown(&["a.png"]) }], &[]);
     bench.press(Key::A);
     read(&mut bench);
-    let [why] = &told(&mut bench)[..] else { panic!("one cause") };
+    let [why] = &told(rows(&mut bench))[..] else { panic!("one cause") };
     assert!(why != "…" && !why.is_empty(), "{why}");
     let before = asked(&bench).len();
     bench.press(Key::B);

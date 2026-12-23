@@ -1,11 +1,13 @@
 //! The Homebrew section, as its approved screens show it.
 
 use server::config::Check;
+use server::homebrew::{AiMade, Consoles, Release};
 use server::state::{Finished, JobEnd, Subject};
 use ui::model::StoreCheck;
 
 use super::*;
 use crate::language;
+use crate::nav::store::card;
 use crate::tests::{Fake, OWN, table_signer, table_site};
 
 #[test]
@@ -298,6 +300,8 @@ fn details_and_the_card_tell_each_standing() {
         ("Licence", "GPL-3.0"),
         ("Stars", "211 stars"),
         ("Categories", "Utility, Save-tool"),
+        ("Console", "—"),
+        ("AI content", "—"),
         ("About", "Backs up save data."),
         ("Latest", "2.4.1"),
     ];
@@ -308,6 +312,18 @@ fn details_and_the_card_tell_each_standing() {
         anvil.iter().filter(|(label, _)| label.is_empty()).map(|(_, heading)| heading.as_str()).collect();
     assert_eq!(groups, ["Homebrew", "App", "On this console"], "an update's versions come first");
     assert!(matches!(bench.screens().1.body, Bottom::StorePanel(_)), "B goes back to the card");
+}
+
+#[test]
+fn details_name_the_consoles_and_what_an_ai_made() {
+    let shown = |consoles, ai_made| {
+        let release = Release { consoles, ai_made, ..Release::default() };
+        card::made(&release).into_iter().map(|fact| fact.value).collect::<Vec<_>>()
+    };
+    assert_eq!(shown(Consoles::Unknown, AiMade::Unknown), ["—", "—"]);
+    assert_eq!(shown(Consoles::ThreeDs, AiMade::No), ["3DS", "No"]);
+    assert_eq!(shown(Consoles::Ds, AiMade::Minor), ["DS", "Minor"]);
+    assert_eq!(shown(Consoles::Both, AiMade::Yes), ["3DS, DS", "Yes"]);
 }
 
 #[test]
