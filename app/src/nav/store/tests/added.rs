@@ -4,6 +4,7 @@ mod adding;
 mod forgetting;
 mod holding;
 mod installing;
+mod resting;
 mod showing;
 mod starting;
 mod telling;

@@ -1,6 +1,7 @@
 //! An added store's section: its list, states, views and Details.
 
 use super::*;
+use crate::period::CURSOR_REST;
 
 #[test]
 fn a_row_an_app_of_homebrew_also_has_is_marked() {
@@ -9,6 +10,8 @@ fn a_row_an_app_of_homebrew_also_has_is_marked() {
     assert_eq!(marks, [("Lantern Sync".into(), "Homebrew".into()), ("Moth Radio".into(), String::new())]);
     assert_eq!(added_panel(&mut bench).twin, "Lantern Sync");
     bench.press(Key::Down);
+    added(&mut bench);
+    bench.screens_at(Instant::now() + CURSOR_REST);
     let panel = added_panel(&mut bench);
     assert_eq!((panel.twin.as_str(), panel.panel.position.as_str()), ("", "2 of 2"));
     let Some(StoreItem::App(card)) = panel.panel.item else { panic!("no card") };

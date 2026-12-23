@@ -1,6 +1,7 @@
 //! The stores someone added, each a section of the tab.
 
 use std::sync::Arc;
+use std::time::Instant;
 
 use server::failure::Fault;
 use server::state::Reach;
@@ -22,6 +23,7 @@ use crate::app::App;
 use crate::language;
 use crate::nav::fact_page::fact;
 use crate::nav::{Frame, Lane, titles};
+use crate::period::CURSOR_REST;
 
 /// Reads a shelf for the basis it comes back with.
 type Shelves = Lane<(Basis, Result<Shelf, Fault>)>;
@@ -43,6 +45,8 @@ struct Open {
     /// What either was read from.
     basis: Option<Basis>,
     about: Option<About>,
+    /// Since when the cursor has stayed on a row.
+    rest: Option<(u16, Instant)>,
 }
 
 /// The added stores as the tab shows them.
@@ -99,24 +103,40 @@ impl Open {
         });
     }
 
-    /// Reads the words of the selected app.
-    fn follow_about(&mut self, app: &App, lane: &Lane<About>) {
-        let Some(shelf) = &self.shelf else { return };
-        let is_of = |about: &About| Arc::ptr_eq(&about.catalogue, &shelf.catalogue);
-        if let Some(about) = lane.take().filter(is_of) {
+    /// The words of the app in `row`, once read.
+    fn words(&self, row: u16) -> Option<&str> {
+        let (about, shelf) = self.about.as_ref().zip(self.shelf.as_ref())?;
+        let is_its = about.row == row && Arc::ptr_eq(&about.catalogue, &shelf.catalogue);
+        is_its.then_some(about.words.as_str())
+    }
+
+    /// The row with unread words, and since when it rests.
+    fn unread(&self) -> Option<(u16, Instant)> {
+        self.rest.filter(|(row, _)| self.shelf.is_some() && self.words(*row).is_none())
+    }
+
+    /// Reads the selected app's words once the cursor rested.
+    fn follow_about(&mut self, app: &App, lane: &Lane<About>, (now, is_awaited): (Instant, bool)) {
+        if let Some(about) = lane.take() {
             self.about = Some(about);
         }
-        let Some(row) = self.list.selected_row() else { return };
-        let is_known = self.about.as_ref().is_some_and(|about| is_of(about) && about.row == row);
-        if is_known || !lane.is_free() {
-            return;
+        let row = self.list.selected_row();
+        if row != self.rest.map(|(row, _)| row) {
+            self.rest = row.map(|row| (row, now));
         }
+        let Some((row, since)) = self.unread().filter(|_| lane.is_free()) else { return };
+        let is_due = is_awaited || now.saturating_duration_since(since) >= CURSOR_REST;
+        let Some(shelf) = self.shelf.as_ref().filter(|_| is_due) else { return };
         let (stores, id, catalogue) = (app.stores.clone(), self.id, shelf.catalogue.clone());
-        lane.start(app, move || {
+        let is_started = lane.start(app, move || {
             let opened = stores.open(id, &catalogue, usize::from(row));
             let words = opened.map_or_default(|opened| opened.app.release.description);
             About { catalogue, row, words }
         });
+        if !is_started {
+            // No thread free: tried again after another rest.
+            self.rest = None;
+        }
     }
 }
 
@@ -168,7 +188,7 @@ impl Added {
             let at = self.left.iter().position(|(left, _)| *left == id);
             let first = || Homebrew::sorted(Sort::by(SortKey::Name));
             let list = at.map_or_else(first, |at| self.left.swap_remove(at).1);
-            Box::new(Open { id, list, shelf: None, fault: None, basis: None, about: None })
+            Box::new(Open { id, list, shelf: None, fault: None, basis: None, about: None, rest: None })
         });
     }
 
@@ -191,11 +211,22 @@ impl Added {
     }
 
     /// Follows the open store's apps; `noted` moves with the note.
-    pub fn follow(&mut self, app: &App, titles: &titles::State, noted: u32) {
+    pub fn follow(&mut self, frame: &Frame, titles: &titles::State, noted: u32, is_awaited: bool) {
         let Some(open) = &mut self.open else { return };
         let Some(source) = self.sources.iter().find(|source| source.id == open.id) else { return };
-        open.follow(app, source, titles, noted, &self.shelves);
-        open.follow_about(app, &self.abouts);
+        open.follow(frame.app, source, titles, noted, &self.shelves);
+        open.follow_about(frame.app, &self.abouts, (frame.now, is_awaited));
+    }
+
+    /// When the resting cursor's app is read.
+    pub fn until(&self) -> Option<Instant> {
+        let (_, since) = self.open.as_ref()?.unread()?;
+        self.abouts.is_free().then_some(since + CURSOR_REST)
+    }
+
+    /// Whether the selected app's words are still to come.
+    pub fn waits_for_words(&self) -> bool {
+        self.open.as_ref().is_some_and(|open| open.unread().is_some())
     }
 
     /// `wanted` as the open store offers it; Homebrew's stays.
@@ -355,10 +386,9 @@ impl State {
 
     /// `app` with the words its added store has for it.
     pub(super) fn described(&self, app: StoreDetail) -> StoreDetail {
-        let about = self.added.open.as_ref().and_then(|open| open.about.as_ref());
-        let row = self.apps().selected_row();
-        match about.filter(|about| Some(about.row) == row) {
-            Some(about) => StoreDetail { description: about.words.clone(), ..app },
+        let words = || self.added.open.as_ref()?.words(self.apps().selected_row()?);
+        match words() {
+            Some(words) => StoreDetail { description: words.into(), ..app },
             None => app,
         }
     }

@@ -150,9 +150,9 @@ impl State {
         })
     }
 
-    /// When a slide steps, or a failed reading is retried.
+    /// When a slide steps, or something is read.
     pub fn until(&self) -> Option<Instant> {
-        [self.pills.until(), self.chips.until(), self.games.until()].into_iter().flatten().min()
+        [self.pills.until(), self.chips.until(), self.games.until(), self.added.until()].into_iter().flatten().min()
     }
 
     /// Reads the games again, after another table or index.
@@ -198,7 +198,7 @@ impl State {
         self.work.follow(frame.app);
         self.follow_stores(frame.app);
         self.follow(frame.app, titles);
-        self.added.follow(frame.app, titles, self.work.turn());
+        self.added.follow(frame, titles, self.work.turn(), self.page == Page::Details);
         self.slide_filters(frame.now);
         self.follow_opened();
         self.follow_options(frame.app);
