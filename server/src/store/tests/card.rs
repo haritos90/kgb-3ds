@@ -1,5 +1,7 @@
 //! What installs note and removals take.
 
+use std::sync::atomic::AtomicBool;
+
 use super::*;
 use crate::archive::members::tests::zip;
 use crate::card::dirs;
@@ -222,6 +224,21 @@ fn a_changed_file_is_named_and_stays() {
     assert_eq!((names(&told.files), &told.changed[..]), (vec!["/s/app.3dsx"], &["/s/app.ini".to_string()][..]));
     rig.store.remove(&told, Reach::Anywhere, false).unwrap();
     assert_eq!((rig.card(), noted(&rig).len()), (vec!["s/app.ini=mine".to_string()], 0));
+}
+
+#[test]
+fn an_update_that_failed_while_landing_leaves_the_app_its_files() {
+    let is_armed = Arc::new(AtomicBool::new(false));
+    let armed = is_armed.clone();
+    let fails = move |op: Op<'_>| matches!(op, Op::Rename(_, "/s/b")) && armed.swap(false, Ordering::Relaxed);
+    let rig = rig_at("landing-failed", Box::new(move |op| fails(op).then_some(Act::Fail)));
+    install(&rig, "a.zip", &[("s/a", b"old"), ("s/b", b"old")]);
+    rig.serve("/a.zip", &zip(&[("s/a", b"newer"), ("s/b", b"newer")]));
+    is_armed.store(true, Ordering::Relaxed);
+    rig.end(&rig.start(order("Sample", "a.zip", &[ARCHIVE, UNPACK, DELETE_ARCHIVE]))).unwrap_err();
+    assert_eq!(rig.card(), ["s/a=newer", "s/b=old"]);
+    let told = removal(&rig);
+    assert_eq!((names(&told.files), told.changed), (vec!["/s/a", "/s/b"], vec![]));
 }
 
 #[test]

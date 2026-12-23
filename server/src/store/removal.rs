@@ -132,7 +132,8 @@ impl Removal {
     pub fn noted(fs: &dyn Fs, system: &dyn Titles, runs: &Noted, origin: &Origin, app: &str) -> Result<Removal> {
         let mut placed = Placed::default();
         let mut removal = Removal { origin: origin.clone(), app: app.into(), ..Removal::default() };
-        for run in runs.all().filter(|run| run.is_of(origin, app)) {
+        let own = || runs.all().filter(|run| run.is_of(origin, app));
+        for run in own() {
             removal.moved.extend(run.placed.moves().iter().cloned());
             removal.unlisted += run.placed.unlisted();
             run.placed.files().for_each(|file| placed.join_file(file));
@@ -144,9 +145,11 @@ impl Removal {
         // Anyone can edit the note: its paths are checked.
         for file in placed.files().filter(|file| place::file(&file.path).is_ok_and(|path| path == file.path)) {
             let Some(found) = standing(fs, &file.path)? else { continue };
+            // A failed run may name what never landed.
+            let mut lines = own().filter_map(|run| run.placed.file(&file.path));
             if let Some(other) = held.placer(&file.path) {
                 removal.shared.extend((other.origin == *origin).then(|| (other.app.clone(), file.path.clone())));
-            } else if file.is_own(&found) {
+            } else if lines.any(|line| line.is_own(&found)) {
                 removal.add(&found, &file.path, file.is_replaced, program.as_ref());
             } else {
                 removal.changed.push(file.path.clone());
