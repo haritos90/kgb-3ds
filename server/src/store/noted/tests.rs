@@ -8,12 +8,13 @@ use crate::config::{Order, Settings};
 use crate::homebrew::Releases;
 use crate::homebrew::news::News;
 use crate::homebrew::tests::{app, published};
-use crate::host::HostFs;
+use crate::host::{HostFs, HostSystem};
 use crate::platform::{Media, Title};
 use crate::state::{Kind, Reach, State};
 use crate::storage::{RELEASES_FILE, STORE_FILE};
 use crate::store::homebrew::{Apps, View};
 use crate::store::note::{Notes, Placed};
+use crate::store::sources::Sources;
 use crate::store::sources::identity::StoreId;
 use crate::store::sources::standing::{Console, Here, owned};
 use crate::store::unistore::tests::{honest, kept};
@@ -102,7 +103,9 @@ impl Card {
         let console = Console { fs: &self.fs, here: &here, notes: &notes, signed: &[] };
         let state = State::new(Settings::default());
         let job = state.begin(Kind::TitleScan.into(), 0, Reach::Anywhere);
-        let apps = Apps::added(&apps.releases, owned(id, &apps, &console, &job.transfer));
+        let fs = Arc::new(HostFs::new(&self.root).unwrap());
+        let sources = Sources::new(Arc::new(HostSystem::default()), fs, state.clone());
+        let apps = Apps::added(&apps.releases, owned(&sources, id, &apps, &console, &job.transfer));
         let of = |place| apps.app(place).map(|app| (app.standing, app.found.map_or(0, |found| found.proofs.len())));
         (0..).map_while(of).collect()
     }

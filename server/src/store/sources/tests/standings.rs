@@ -78,7 +78,7 @@ fn seen_in(shop: &Shop, apps: &Catalogue, rows: &[Row], notes: &[Installed], sig
     let (here, notes) = (Here::of(rows), Noted { installed, unfinished });
     let console = Console { fs: shop.rig.fs.as_ref(), here: &here, notes: &notes, signed };
     let job = shop.rig.state.begin(Kind::TitleScan.into(), 0, Reach::Anywhere);
-    let found = owned(StoreId::of(LINK), apps, &console, &job.transfer).into_iter();
+    let found = owned(&shop.sources, StoreId::of(LINK), apps, &console, &job.transfer).into_iter();
     let told = |Owned { found, is_noted, is_ahead }| {
         assert!(!found.proofs.is_empty(), "{found:?}");
         Seen { row: found.release, standing: found.standing, version: found.version, is_noted, is_ahead }
@@ -472,7 +472,7 @@ fn a_note_and_the_scan_prove_an_app_together() {
     let console = Console { fs: shop.rig.fs.as_ref(), here: &here, notes: &notes, signed: &[] };
     let job = shop.rig.state.begin(Kind::TitleScan.into(), 0, Reach::Anywhere);
     let apps = kept(&shop, vec![release("Leaf", &[], &["/skins/leaf.png", "%3DSX%/leaf.3dsx"])], |_| Vec::new());
-    let found = owned(StoreId::of(LINK), &apps, &console, &job.transfer).remove(0).found;
+    let found = owned(&shop.sources, StoreId::of(LINK), &apps, &console, &job.transfer).remove(0).found;
     // The program leads, as the note names it.
     assert_eq!(found.proofs, [Proof::Scanned("/3ds/leaf.3dsx".into()), Proof::Path("/skins/leaf.png".into())]);
 }

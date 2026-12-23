@@ -100,7 +100,8 @@ impl Open {
         let (stores, sd, state) = (app.stores.clone(), app.sd.clone(), app.state.clone());
         lane.start(app, move || {
             let file = || stores.catalogue(basis.id).map(|file| Arc::new(file.for_3ds()));
-            let read = known.map_or_else(file, Ok).map(|catalogue| basis.shelf(catalogue, (sd.as_ref(), &state)));
+            let read =
+                known.map_or_else(file, Ok).map(|catalogue| basis.shelf(&stores, catalogue, (sd.as_ref(), &state)));
             (basis, read)
         });
     }

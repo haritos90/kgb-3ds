@@ -2,18 +2,17 @@
 
 use std::collections::{HashMap, HashSet};
 
+use super::Sources;
 use super::identity::StoreId;
 use crate::homebrew::standing::unique_id;
 use crate::homebrew::{Release, words};
 use crate::platform::Fs;
-use crate::pump::Reader;
 use crate::state::Transfer;
 use crate::store::note::{self, Noted, Origin, folded};
 use crate::store::noted::{Corrected, corrected};
 use crate::store::place;
 use crate::store::script::Plan;
-use crate::store::unistore::index::Stamp;
-use crate::store::unistore::{App, Catalogue, MOST_ENTRY_BYTES};
+use crate::store::unistore::Catalogue;
 use crate::store::words::drawn;
 use crate::title_id;
 use crate::titles::found::{Installed, Placed, Proof, found_added};
@@ -150,31 +149,12 @@ fn is_open(path: &str) -> bool {
     place::file(path).is_ok() && place::refusal(path, false).is_none()
 }
 
-/// The entries of a store's file, read one by one.
-struct Entries<'a> {
-    origin: Origin,
-    catalogue: &'a Catalogue,
-    file: Reader,
-}
-
-impl<'a> Entries<'a> {
-    /// None once the file is not the one listed.
-    fn open(fs: &dyn Fs, store: StoreId, catalogue: &'a Catalogue) -> Option<Entries<'a>> {
-        let path = store.file();
-        let is_listed = Stamp::of(fs, &path).ok()? == Some(catalogue.stamp);
-        let file = Reader { file: is_listed.then(|| fs.open(&path).ok())??, offset: 0, remaining: 0 };
-        Some(Entries { origin: store.origin(), catalogue, file })
-    }
-
-    /// The scripts this console runs of `row`'s app.
-    fn plans(&mut self, row: usize) -> Vec<Plan> {
-        let Catalogue { releases, marks, .. } = self.catalogue;
-        let mark = marks.get(row).filter(|mark| mark.scripts > 0 && mark.length <= MOST_ENTRY_BYTES);
-        let Some((release, mark)) = releases.releases.get(row).zip(mark) else { return Vec::new() };
-        (self.file.offset, self.file.remaining) = (mark.at, mark.length.into());
-        let app = App::read(&mut self.file, &self.origin).ok().filter(|app| app.release.name == release.name);
-        app.map_or_default(|app| app.details.scripts.into_iter().filter_map(|script| script.plan.ok()).collect())
-    }
+/// The scripts this console runs of the app in `row`.
+fn plans(sources: &Sources, store: StoreId, catalogue: &Catalogue, row: usize) -> Vec<Plan> {
+    let has_scripts = catalogue.marks.get(row).is_some_and(|mark| mark.scripts > 0);
+    let opened = has_scripts.then(|| sources.open(store, catalogue, row).ok()).flatten();
+    opened
+        .map_or_default(|opened| opened.app.details.scripts.into_iter().filter_map(|script| script.plan.ok()).collect())
 }
 
 /// Files that scripts place, each with its app's row.
@@ -183,12 +163,11 @@ struct Placers(HashMap<String, Option<usize>>);
 
 impl Placers {
     /// Reads the scripts of each app naming `files`.
-    fn read(fs: &dyn Fs, store: StoreId, catalogue: &Catalogue, files: &[(usize, String)], job: &Transfer) -> Placers {
-        let entries = if files.is_empty() { None } else { Entries::open(fs, store, catalogue) };
-        let (mut placers, Some(mut entries)) = (HashMap::new(), entries) else { return Placers::default() };
+    fn read(files: &[(usize, String)], job: &Transfer, plans: impl Fn(usize) -> Vec<Plan>) -> Placers {
+        let mut placers = HashMap::new();
         for named in files.chunk_by(|(one, _), (other, _)| one == other) {
             let row = named[0].0;
-            let plans = if job.is_cancelled() { Vec::new() } else { entries.plans(row) };
+            let plans = if job.is_cancelled() { Vec::new() } else { plans(row) };
             for (_, path) in named.iter().filter(|(_, path)| plans.iter().any(|plan| plan.places(path))) {
                 // A file that several place shows none of them.
                 let placer = placers.entry(path.clone()).or_insert(Some(row));
@@ -253,7 +232,13 @@ impl Evidence<'_> {
 }
 
 /// The store's installed apps, by note, then by scan.
-pub fn owned(store: StoreId, catalogue: &Catalogue, console: &Console<'_>, job: &Transfer) -> Vec<Owned> {
+pub fn owned(
+    sources: &Sources,
+    store: StoreId,
+    catalogue: &Catalogue,
+    console: &Console<'_>,
+    job: &Transfer,
+) -> Vec<Owned> {
     let (apps, rows, origin) = (&catalogue.releases.releases, &console.here.rows, store.origin());
     let names = apps.iter().map(|app| app.name.as_str()).collect();
     let evidence = Evidence { console, origin: origin.clone(), apps, names, claimed: claimed(console.signed, apps) };
@@ -264,7 +249,7 @@ pub fn owned(store: StoreId, catalogue: &Catalogue, console: &Console<'_>, job: 
         is_open(path) && evidence.is_free(*row, &proof) && !evidence.is_noted(*row, &proof)
     });
     // A name alone proves nothing: a script must agree.
-    let placers = Placers::read(console.fs, store, catalogue, &files, job);
+    let placers = Placers::read(&files, job, |row| plans(sources, store, catalogue, row));
     let may_prove = |row: usize, proof: &Proof| {
         let is_placed = match proof {
             Proof::Scanned(path) | Proof::Path(path) => is_open(path) && placers.is_of(row, path),

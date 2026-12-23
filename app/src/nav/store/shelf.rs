@@ -8,6 +8,7 @@ use server::state::{Kind, State};
 use server::store::homebrew::Apps;
 use server::store::note::Noted;
 use server::store::sources::Source;
+use server::store::sources::Sources;
 use server::store::sources::identity::StoreId;
 use server::store::sources::standing::{Clash, Console, Here, claimed, owned};
 use server::store::unistore::Catalogue;
@@ -60,7 +61,7 @@ impl Basis {
 
     /// The apps of `catalogue` beside the card; for a worker.
     #[optimize(size)]
-    pub fn shelf(&self, catalogue: Arc<Catalogue>, (fs, state): (&dyn Fs, &State)) -> Shelf {
+    pub fn shelf(&self, stores: &Sources, catalogue: Arc<Catalogue>, (fs, state): (&dyn Fs, &State)) -> Shelf {
         let releases = &catalogue.releases;
         let claims = claimed(&self.signed.releases, &releases.releases).into_iter();
         // Sharing a file makes no two apps the same.
@@ -75,7 +76,7 @@ impl Basis {
             Some(here) => {
                 let console = Console { fs, here, notes: &Noted::seen(fs), signed: &self.signed.releases };
                 let job = state.unlisted(Kind::TitleScan.into());
-                Apps::added(releases, owned(self.id, &catalogue, &console, &job))
+                Apps::added(releases, owned(stores, self.id, &catalogue, &console, &job))
             }
         };
         Shelf { id: self.id, apps: Arc::new(apps), signed: self.signed.clone(), catalogue, twins }
