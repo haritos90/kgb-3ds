@@ -2,6 +2,7 @@
 
 mod adding;
 mod by_hand;
+mod changing;
 mod forgetting;
 mod holding;
 mod installing;
@@ -10,12 +11,14 @@ mod showing;
 mod starting;
 mod telling;
 
+use std::sync::Arc;
+
+use server::platform::Fs;
 use ui::Canvas;
 use ui::model::{AddedList, AddedPanel, AddedStore, Opens, StoreCheck, StoreRow};
-
 use ui::screens::{BOTTOM, TOP, draw_bottom, draw_top};
 
-use super::placing::{asked, finish, lines, on_card, page, placed, prompt, run, wait_until};
+use super::placing::{asked, finish, lines, on_card, page, placed_over, prompt, run, wait_until};
 use super::*;
 use crate::nav::tests::answer;
 
@@ -134,7 +137,13 @@ fn go_to(bench: &mut Bench, name: &str) {
 
 /// The Store with Homebrew's Lantern, and `apps` in `SHELF`.
 fn shop(test: &str, apps: &[Sold]) -> Bench {
-    let mut bench = placed(test, &[placing::lantern("")], &[("lantern.3dsx", b"homebrew's")]);
+    shop_on(crate::tests::card(test), apps)
+}
+
+/// The same on a `card` that can fail or wait.
+fn shop_on(card: Arc<dyn Fs>, apps: &[Sold]) -> Bench {
+    let bodies: [(&str, &[u8]); 1] = [("lantern.3dsx", b"homebrew's")];
+    let mut bench = placed_over(card, &[placing::lantern("")], &bodies, &unchecked());
     for app in apps {
         let file = place_of(&app.name);
         serve(&bench, &format!("{FILES}/{}", server::paths::name(&file)), app.name.as_bytes());

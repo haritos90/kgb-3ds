@@ -180,6 +180,14 @@ impl State {
         self.acted().map(|listed| self.wanted(listed, Running::of(app)))
     }
 
+    /// `old` as its store lists it now; none once gone.
+    pub(super) fn relisted(&self, app: &App, old: &Wanted) -> Option<Wanted> {
+        if self.origin() != old.origin {
+            return Some(old.clone());
+        }
+        self.apps().find(&old.app).map(|listed| self.wanted(listed, Running::of(app)))
+    }
+
     /// The selected app, unless unknown, running or worked on.
     fn free_app(&self, app: &App) -> Option<Wanted> {
         let is_under_way = self.work.under_way(app);

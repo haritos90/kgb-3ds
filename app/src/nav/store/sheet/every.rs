@@ -1,6 +1,7 @@
 //! The sheet before every update runs.
 
 use server::failure::Fault;
+use server::store::Standing;
 use server::store::note::Origin;
 use ui::Label;
 use ui::lang::capitalized;
@@ -57,6 +58,13 @@ impl Every {
         self.ready = Reading::Read(ready);
     }
 
+    /// Keeps the updates `listed` still finds; false without any.
+    pub(super) fn relist(&mut self, listed: impl Fn(&Wanted) -> Option<Wanted>) -> bool {
+        let found = self.apps.iter().filter_map(listed);
+        self.apps = found.filter(|wanted| wanted.standing == Standing::Update).collect();
+        !self.apps.is_empty()
+    }
+
     fn read(&self) -> &[Ready] {
         if let Reading::Read(ready) = &self.ready { ready } else { &[] }
     }
@@ -92,10 +100,11 @@ impl Every {
         if !placings.is_empty() {
             return Outcome::Install(placings);
         }
-        if self.unread().is_some() {
-            self.ready = Reading::Waiting;
+        if self.unread().is_none() {
+            return Outcome::Stay;
         }
-        Outcome::Stay
+        self.ready = Reading::Waiting;
+        Outcome::Again
     }
 
     #[optimize(size)]

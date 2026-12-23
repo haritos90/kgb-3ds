@@ -351,6 +351,18 @@ impl State {
         Some(of_store(&self.added.name(), facts.collect()))
     }
 
+    /// Whether the open store's list is still to be read.
+    pub(super) fn is_reading_list(&self) -> bool {
+        self.added.open.as_ref().is_some_and(|open| open.basis.is_none() || !self.added.shelves.is_free())
+    }
+
+    /// Reads the open store's kept file again if that failed.
+    pub(super) fn read_again(&mut self) {
+        if let Some(open) = self.added.open.as_mut().filter(|open| open.fault.is_some()) {
+            open.basis = None;
+        }
+    }
+
     /// Asks for the open added store's file again.
     pub(super) fn check_added(&self, app: &App) {
         let asked = self.added.id().map(|id| app.stores.refresh(id, Reach::Anywhere));

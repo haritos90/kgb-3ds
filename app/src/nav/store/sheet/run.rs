@@ -65,6 +65,13 @@ impl Run {
         self.offer = Reading::of(offer);
     }
 
+    /// Takes the app as `listed` finds it; false once gone.
+    pub(super) fn relist(&mut self, listed: impl Fn(&Wanted) -> Option<Wanted>) -> bool {
+        let Some(wanted) = listed(&self.wanted) else { return false };
+        self.wanted = wanted;
+        true
+    }
+
     fn scripts(&self) -> &[Offered] {
         if let Reading::Read(offer) = &self.offer { &offer.scripts } else { &[] }
     }
@@ -98,7 +105,7 @@ impl Run {
     pub(super) fn confirmed(&mut self) -> Outcome {
         if matches!(self.offer, Reading::Failed(_)) {
             self.offer = Reading::Waiting;
-            return Outcome::Stay;
+            return Outcome::Again;
         }
         let order = self.chosen().and_then(|offered| offered.order(&self.wanted));
         order.map_or(Outcome::Stay, |order| Outcome::Install(vec![order]))

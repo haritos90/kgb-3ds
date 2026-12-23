@@ -1,5 +1,7 @@
 //! The Store's sheet as the open question, on any tab.
 
+use server::failure::Failure;
+use server::toast::Toast;
 use ui::model::{Hint, Prompt, Top};
 
 use super::orders;
@@ -17,6 +19,7 @@ impl Nav {
         {
             self.ask = None;
         }
+        self.relist_sheet(app);
         let is_covered = self.ask.is_some() || self.qr.is_some() || self.is_editing() || self.is_in_reader();
         if !is_covered && let Some(asked) = Asked::next(app, |run| self.store.work.is_plain(run)) {
             let sheet = self.store.work.sheet(Kind::Asked(asked));
@@ -30,6 +33,18 @@ impl Nav {
             self.ask_row = sheet.row();
             self.ask_stamp = self.ask_stamp.wrapping_add(1);
             self.guard();
+        }
+    }
+
+    /// Renews the apps of a sheet that is tried again.
+    fn relist_sheet(&mut self, app: &App) {
+        if let Some(Ask::Store(sheet)) = &mut self.ask
+            && sheet.is_behind()
+            && !self.store.is_reading_list()
+            && !sheet.relist(|wanted| self.store.relisted(app, wanted))
+        {
+            app.refusals.because(Toast::NotStarted, Failure::NotFound);
+            self.ask = None;
         }
     }
 
@@ -49,6 +64,7 @@ impl Nav {
                 orders::forget(app, id);
                 return Flow::Stay;
             }
+            Outcome::Again => self.store.read_again(),
             Outcome::Moved => self.guard(),
             Outcome::Stay => {}
         }

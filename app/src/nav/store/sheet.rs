@@ -62,6 +62,8 @@ pub enum Outcome {
     Stay,
     /// It stays, and now asks about another script.
     Moved,
+    /// It stays, and tries its apps again as listed now.
+    Again,
     Closed,
     Install(Vec<Placing>),
     Remove(Box<Leaves>),
@@ -86,6 +88,8 @@ pub struct Sheet {
     page: Details,
     /// The page's facts are to be written again.
     is_moved: bool,
+    /// Its apps wait to be looked up again.
+    is_behind: bool,
 }
 
 /// Facts headed by the store `name`; empty means Homebrew.
@@ -137,7 +141,7 @@ fn confirm(label: Label) -> Command {
 
 impl Sheet {
     pub fn new(number: u32, kind: Kind) -> Box<Sheet> {
-        Box::new(Sheet { number, kind, page: Details::default(), is_moved: true })
+        Box::new(Sheet { number, kind, page: Details::default(), is_moved: true, is_behind: false })
     }
 
     #[optimize(size)]
@@ -193,6 +197,7 @@ impl Sheet {
     #[optimize(size)]
     pub fn need(&self) -> Option<Need> {
         match &self.kind {
+            _ if self.is_behind => None,
             Kind::Run(run) => run.need(),
             Kind::Every(every) => every.need(),
             Kind::Remove(remove) => remove.need(),
@@ -210,6 +215,21 @@ impl Sheet {
             _ => {}
         }
         self.is_moved = true;
+    }
+
+    /// Whether it waits for the list before it reads again.
+    pub fn is_behind(&self) -> bool {
+        self.is_behind
+    }
+
+    /// Takes its apps as `listed` finds them; false without any.
+    pub fn relist(&mut self, listed: impl Fn(&Wanted) -> Option<Wanted>) -> bool {
+        (self.is_behind, self.is_moved) = (false, true);
+        match &mut self.kind {
+            Kind::Run(run) => run.relist(listed),
+            Kind::Every(every) => every.relist(listed),
+            Kind::Remove(_) | Kind::Forget(_) | Kind::Asked(_) => true,
+        }
     }
 
     /// Follows the runs; false once its own store is gone.
@@ -262,13 +282,15 @@ impl Sheet {
     #[optimize(size)]
     fn confirmed(&mut self) -> Outcome {
         self.is_moved = true;
-        match &mut self.kind {
+        let outcome = match &mut self.kind {
             Kind::Run(run) => run.confirmed(),
             Kind::Every(every) => every.confirmed(),
             Kind::Remove(remove) => remove.confirmed(),
             Kind::Forget(forget) => forget.confirmed(),
             Kind::Asked(asked) => asked.answer(true),
-        }
+        };
+        self.is_behind = matches!(outcome, Outcome::Again);
+        outcome
     }
 
     /// B answers a run's question No, unless it was held.

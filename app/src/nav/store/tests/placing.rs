@@ -116,7 +116,7 @@ fn placed_on(test: &str, apps: &[Made], bodies: &[(&str, &[u8])], settings: &Set
 }
 
 /// The same on `sd`.
-fn placed_over(sd: Arc<dyn Fs>, apps: &[Made], bodies: &[(&str, &[u8])], settings: &Settings) -> Bench {
+pub(super) fn placed_over(sd: Arc<dyn Fs>, apps: &[Made], bodies: &[(&str, &[u8])], settings: &Settings) -> Bench {
     let (table, site) = site_of(apps);
     let bench = Bench::on_card(sd, settings, Fake::installed(OWN, site));
     for (name, body) in bodies {

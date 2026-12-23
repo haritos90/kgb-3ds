@@ -2,7 +2,7 @@
 
 use ui::model::{JobLine, Tab};
 
-use super::placing::question;
+use super::placing::{placed, question};
 use super::*;
 
 /// The latest row of Activity, and the lines under it.
