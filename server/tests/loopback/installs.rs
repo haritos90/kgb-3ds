@@ -205,7 +205,7 @@ fn install_refusals_and_homebrew_placement() {
     let fixture = Fixture::configured(&Settings { is_pin_enabled: false, ..Settings::default() }, host_system, None);
     let own_result = fixture.call("PUT", "/:api/install/self.cia", &[], &cia(own, 0));
     assert_eq!(own_result.status, 409);
-    assert!(own_result.text().contains("cannot replace the running app"));
+    assert!(own_result.text().contains("Cannot replace the running app"));
     assert_eq!(fixture.call("DELETE", "/:api/titles/0004000000ABC000?media=sd", &[], b"").status, 409);
     assert_eq!(fixture.call("PUT", "/:api/install/new.cia", &[], &cia(0x0004000020000000, 0)).status, 409);
     let homebrew = fixture.call("PUT", "/:api/install/tool.3dsx", &[], b"3DSX");
@@ -256,7 +256,7 @@ fn install_refusals_and_homebrew_placement() {
     let firm = fixture.call("PUT", "/:api/install/firm.cia", &[], &cia(0x0004013800000002, 0));
     assert_eq!(firm.status, 403);
     let system = fixture.call("PUT", "/:api/install/sys.cia", &[], &cia(0x0004001000021000, 5000));
-    assert!(system.status == 403 && system.text().contains("system titles"), "{}", system.text());
+    assert!(system.status == 403 && system.text().contains("System titles"), "{}", system.text());
     let home_menu = fixture.call("PUT", "/:api/install/home.cia", &[], &cia(0x0004003000008F02, 0));
     assert_eq!(home_menu.status, 403);
     let dsiware = fixture.call("PUT", "/:api/install/dsi.cia", &[], &cia(0x00048004484E4741, 5000));
@@ -329,7 +329,7 @@ fn nothing_installs_on_a_critical_battery() {
     let fixture = Fixture::configured(&quiet, system, None);
     let refused = fixture.call("PUT", "/:api/install/game.cia", &[], &cia(0x0004000000055D00, 1000));
     assert_eq!(refused.status, 409);
-    assert!(refused.text().contains("battery critical"));
+    assert!(refused.text().contains("Battery critical"));
     assert_eq!(fixture.call("PUT", "/notes.txt", &[], b"still writable").status, 201);
 
     let mut system = HostSystem::default();

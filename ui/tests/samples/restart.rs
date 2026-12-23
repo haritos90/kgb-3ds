@@ -54,7 +54,7 @@ fn asked(is_busy: bool) -> (TopScreen, BottomScreen) {
 /// Settings while Port and Bonjour wait; the pad on `cursor`.
 fn waiting(cursor: usize) -> BottomScreen {
     let mut values = ROWS;
-    (values[PORT].1, values[BONJOUR].1) = ("8080", "off");
+    (values[PORT].1, values[BONJOUR].1) = ("8080", "Off");
     let mut menu = settings::rows(cursor, settings::GROUP_AT, &values);
     for row in &mut menu.rows.rows {
         match row.name.as_str() {
@@ -116,7 +116,7 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
     vec![
         ("settings-restart-ask", asked(false).0),
         ("settings-restart-busy", asked(true).0),
-        ("settings-waiting", settings::switch_card(settings::restart_help("Bonjour", "off"))),
+        ("settings-waiting", settings::switch_card(settings::restart_help("Bonjour", "Off"))),
         ("settings-waiting-port", settings::card(settings::restart_help("Port", "8080"))),
         ("activity-when-done-server", planned_top()),
         ("activity-when-done-server-list", list_card()),

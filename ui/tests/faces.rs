@@ -54,7 +54,9 @@ fn every_label_is_drawn_in_the_face_its_row_names() {
     let is_alone = |label: Label| {
         let own = text(label);
         let is_mark = own.chars().count() == 1 && !own.chars().all(char::is_alphanumeric);
-        !is_mark && Label::ALL.iter().filter(|other| text(**other) == own).count() == 1
+        // Causes and advice are raised where shown.
+        let is_cause = ["error_", "fix_"].iter().any(|kind| label.key().starts_with(kind));
+        !is_mark && !is_cause && Label::ALL.iter().filter(|other| text(**other) == own).count() == 1
     };
     let fault = |label: Label| {
         let faces = if is_alone(label) { faces_of(text(label)) } else { Vec::new() };

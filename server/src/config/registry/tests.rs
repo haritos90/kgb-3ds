@@ -20,35 +20,35 @@ const BOARD_ROWS: [(&str, &str); 33] = [
     ("Theme", "Dark"),
     ("Web theme", "Follow browser"),
     ("Language", "English"),
-    ("Tab animation", "on"),
-    ("CPU and RAM in status row", "off"),
-    ("PIN", "on"),
+    ("Tab animation", "On"),
+    ("CPU and RAM in status row", "Off"),
+    ("PIN", "On"),
     ("QR code access", "3 min"),
     ("Sign out all browsers", ""),
-    ("App password", "off"),
+    ("App password", "Off"),
     ("New app password", ""),
-    ("Auto-start server", "on"),
-    ("Web page", "on"),
+    ("Auto-start server", "On"),
+    ("Web page", "On"),
     ("Port", "80"),
-    ("Bonjour", "on"),
-    ("NAND access", "off"),
-    ("Lid closed", "keep serving"),
+    ("Bonjour", "On"),
+    ("NAND access", "Off"),
+    ("Lid closed", "Keep serving"),
     ("Screens off after", "5 min"),
     ("Debounce delay", "0.15 s"),
-    ("LED when work ends", "off"),
+    ("LED when work ends", "Off"),
     ("Editor keys", "Standard"),
     ("Date format", "DD MMM YYYY"),
     ("Time format", "HH:MM"),
     ("Number format", "By language"),
     ("Undo space", "128 MB"),
-    ("Server log level", "normal"),
-    ("System log level", "normal"),
+    ("Server log level", "Normal"),
+    ("System log level", "Normal"),
     ("Screenshot keys", "X + Y"),
-    ("Screenshots", "in one file"),
+    ("Screenshots", "In one file"),
     ("Screenshots folder", "/3ds/kgb/screenshots"),
     ("Music folder", "/music"),
-    ("Closed-lid keys", "on"),
-    ("Debug options", "off"),
+    ("Closed-lid keys", "On"),
+    ("Debug options", "Off"),
     ("New NAND PIN", ""),
 ];
 const LETTERS: &str = "kmtprvxehwqabzcn";
@@ -271,7 +271,7 @@ fn every_listed_value_reads_back_from_its_word() {
 
 #[test]
 fn switch_lists_start_at_the_default() {
-    let on_off = || vec!["on".to_string(), "off".to_string()];
+    let on_off = || vec!["On".to_string(), "Off".to_string()];
     assert_eq!(list("pin", &Settings::default()), (on_off(), Some(0), Some(0)));
     assert_eq!(list("web", &Settings { has_web_page: false, ..Settings::default() }), (on_off(), Some(1), Some(0)));
     assert_eq!(list("homebrew_at_start", &Settings::default()), (on_off(), Some(0), Some(0)));
@@ -279,7 +279,7 @@ fn switch_lists_start_at_the_default() {
     assert_eq!(list("homebrew_at_start", &unchecked), (on_off(), Some(1), Some(0)));
     assert_eq!(list("games_at_start", &unchecked), (on_off(), Some(0), Some(0)));
     let debugging = list("debug", &Settings { is_debug: true, ..Settings::default() });
-    assert_eq!(debugging, (vec!["off".to_string(), "on".to_string()], Some(1), Some(0)));
+    assert_eq!(debugging, (vec!["Off".to_string(), "On".to_string()], Some(1), Some(0)));
 }
 
 #[test]
@@ -307,7 +307,7 @@ fn value_lists_match_the_boards() {
     let editor = ["Standard", "Vim"].map(String::from).to_vec();
     let vim = Settings { editor_keys: EditorKeys::Vim, ..board() };
     assert_eq!(list("editor_keys", &vim), (editor, Some(1), Some(0)));
-    let lid = vec!["keep serving".to_string(), "sleep".to_string()];
+    let lid = vec!["Keep serving".to_string(), "Sleep".to_string()];
     assert_eq!(list("lid", &Settings { serves_with_lid_closed: false, ..board() }), (lid, Some(1), Some(0)));
     let themes = ["Dark", "Light", "Gruvbox", "Catppuccin", "Winamp", "Contrast", "Balatro"].map(String::from);
     assert_eq!(list("theme", &board()).0, themes);
@@ -375,17 +375,17 @@ fn cards_preview_the_value_and_name_some_defaults() {
         text("app_check", &Settings { app_check: AppUpdates::Install, ..board() }, card),
         "Download and install"
     );
-    assert_eq!(text("homebrew_at_start", &Settings { has_list_check: false, ..board() }, card), "off");
-    assert_eq!(text("games_at_start", &board(), card), "on");
+    assert_eq!(text("homebrew_at_start", &Settings { has_list_check: false, ..board() }, card), "Off");
+    assert_eq!(text("games_at_start", &board(), card), "On");
     assert_eq!(text("link_life", &board(), card), "3 minutes");
     assert_eq!(text("link_life", &board(), Spot::Row), "3 min");
     assert_eq!(text("link_life", &Settings { link_life: LinkLife::ALL[0], ..board() }, card), "1 minute");
     assert_eq!(text("link_life", &Settings { link_life: LinkLife::ALL[5], ..board() }, Spot::Row), "15 min");
     assert_eq!(text("screens_off", &board(), card), "5 minutes");
-    assert_eq!(text("screens_off", &Settings { screens_off: ScreensOff::Never, ..board() }, Spot::Row), "never");
+    assert_eq!(text("screens_off", &Settings { screens_off: ScreensOff::Never, ..board() }, Spot::Row), "Never");
     assert_eq!(text("touch_delay", &board(), card), "0.15 s");
-    assert_eq!(text("touch_delay", &Settings { touch_delay: TouchDelay::OFF, ..board() }, Spot::Row), "off");
-    assert_eq!(text("web", &board(), card), "on");
+    assert_eq!(text("touch_delay", &Settings { touch_delay: TouchDelay::OFF, ..board() }, Spot::Row), "Off");
+    assert_eq!(text("web", &board(), card), "On");
     assert_eq!(text("port", &board(), card), "80");
     let named: Vec<&str> = PAGE.iter().filter(|page_row| page_row.row.names_default).map(|row| row.entry.key).collect();
     let formats = [
@@ -407,7 +407,7 @@ fn cards_preview_the_value_and_name_some_defaults() {
     assert_eq!(text("home_log", &Settings { home_log: Level::Key, ..board() }, card), "Key");
     let console = Settings::defaults(Formats { date: DateFormat::DayMonthYear, time: TimeFormat::TwentyFourHour });
     assert_eq!(text("date", &console, Spot::List), "DD/MM/YYYY");
-    assert_eq!(text("debug", &Settings::default(), Spot::List), "off");
+    assert_eq!(text("debug", &Settings::default(), Spot::List), "Off");
 }
 
 #[test]
@@ -494,6 +494,6 @@ fn a_question_shows_a_long_value_where_one_is_given() {
     assert_eq!(text("date", &board(), asked), format_date(NOW, DateFormat::DayMonthNameYear, Language::DEFAULT));
     assert_eq!(
         (text("app_check", &board(), Spot::List), text("app_check", &board(), Spot::Row)),
-        ("Automatic downloads".into(), "download".into())
+        ("Automatic downloads".into(), "Download".into())
     );
 }

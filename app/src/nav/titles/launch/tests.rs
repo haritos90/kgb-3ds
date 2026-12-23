@@ -305,32 +305,32 @@ fn a_file_that_is_no_3dsx_program_is_refused_with_its_code_and_the_loader_hears_
     let wrong_magic = [b"3DSY".as_slice(), &whole[4..]].concat();
     let mut wrapping = whole.clone();
     wrapping[20..24].copy_from_slice(&0xFFFF_F001u32.to_le_bytes());
-    let short = "shorter than its header";
+    let short = "Shorter than its header";
     let cases = [
         ("launch-empty", Vec::new(), broken("3DSX-1", short), "3DSX-1, has 0B of 32B"),
         ("launch-three-bytes", b"3DS".to_vec(), broken("3DSX-1", short), "3DSX-1, has 3B of 32B"),
         ("launch-cut-header", whole[..31].to_vec(), broken("3DSX-1", short), "3DSX-1, has 31B of 32B"),
-        ("launch-wrong-magic", wrong_magic, broken("3DSX-2", "not a 3DSX file"), "3DSX-2"),
-        ("launch-sidecar", SIDECAR.to_vec(), broken("3DSX-2", "not a 3DSX file"), "3DSX-2"),
-        ("launch-wrapping-size", wrapping, broken("3DSX-3", "impossible sizes"), "3DSX-3"),
+        ("launch-wrong-magic", wrong_magic, broken("3DSX-2", "Not a 3DSX file"), "3DSX-2"),
+        ("launch-sidecar", SIDECAR.to_vec(), broken("3DSX-2", "Not a 3DSX file"), "3DSX-2"),
+        ("launch-wrapping-size", wrapping, broken("3DSX-3", "Impossible sizes"), "3DSX-3"),
         (
             "launch-cut-counts",
             whole[..50].to_vec(),
-            broken("3DSX-4", "ends inside its relocation counts"),
+            broken("3DSX-4", "Ends inside its relocation counts"),
             "3DSX-4, has 50B of 56B",
         ),
-        ("launch-cut-code", whole[..60].to_vec(), broken("3DSX-5", "ends inside its code"), "3DSX-5, has 60B of 72B"),
+        ("launch-cut-code", whole[..60].to_vec(), broken("3DSX-5", "Ends inside its code"), "3DSX-5, has 60B of 72B"),
         (
             "launch-cut-rodata",
             whole[..75].to_vec(),
-            broken("3DSX-6", "ends inside its read-only data"),
+            broken("3DSX-6", "Ends inside its read-only data"),
             "3DSX-6, has 75B of 80B",
         ),
-        ("launch-cut-data", whole[..85].to_vec(), broken("3DSX-7", "ends inside its data"), "3DSX-7, has 85B of 88B"),
+        ("launch-cut-data", whole[..85].to_vec(), broken("3DSX-7", "Ends inside its data"), "3DSX-7, has 85B of 88B"),
         (
             "launch-cut-end",
             whole[..whole.len() - 1].to_vec(),
-            broken("3DSX-8", "ends inside its relocation tables"),
+            broken("3DSX-8", "Ends inside its relocation tables"),
             "3DSX-8, has 95B of 96B",
         ),
     ];
@@ -406,7 +406,7 @@ fn open_on_a_sidecar_in_files_is_refused_and_a_dot_name_is_listed_only_on_reques
     bench.tap(Touch::Tab(Tab::Files));
     bench.screens();
     assert_eq!(listed(&mut bench).len(), names.len() + 1, "the folder and the three files");
-    let cases = [("._Tool.3dsx", "3DSX-2", "not a 3DSX file"), (".hidden.3dsx", "3DSX-1", "shorter than its header")];
+    let cases = [("._Tool.3dsx", "3DSX-2", "Not a 3DSX file"), (".hidden.3dsx", "3DSX-1", "Shorter than its header")];
     for (name, code, words) in cases {
         choose(&mut bench, name, Action::Open);
         assert_eq!(refused(&mut bench), broken(code, words), "{name}");

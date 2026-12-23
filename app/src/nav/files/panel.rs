@@ -361,7 +361,7 @@ impl State {
         }
     }
 
-    /// Such as "FBI.cia · copy"; empty without a clipboard.
+    /// Such as "FBI.cia · Copy"; empty without a clipboard.
     pub(super) fn clipboard_text(&self) -> String {
         let clip = |clip: &super::manager::Clipboard| {
             language::fill(

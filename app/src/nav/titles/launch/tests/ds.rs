@@ -151,8 +151,7 @@ fn the_next_start_puts_the_autorun_key_back() {
 
 /// The failure's message and fix as the refusal shows them.
 fn told(failure: Failure) -> (String, String) {
-    let capital = |text: &str| text[..1].to_uppercase() + &text[1..];
-    (capital(language::cause_of(failure)), capital(&language::string(failure.fix_label())))
+    (language::cause(&failure.into()), language::advice(failure))
 }
 
 #[test]

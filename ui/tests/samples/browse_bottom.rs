@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use ui::lang::{Label, capitalized};
+use ui::lang::Label;
 use ui::model::FileKind::{Archive, Folder, Other, Package, Picture, Text};
 use ui::model::{
     Acts, Bottom, BottomScreen, Cell, Choice, Command, Fact, FileInfo, FileKind, FilePanel, Grid, Key, Line, Mark,
@@ -12,7 +12,7 @@ use ui::picture::Scale;
 
 use super::dates;
 use super::picture;
-use super::texts::text;
+use super::texts::{capital, text};
 use super::{LONG_FILE, own};
 
 pub(super) fn fact(label: &str, value: &str, tone: Tone) -> Fact {
@@ -35,7 +35,7 @@ pub(super) fn panel(item: Option<FileInfo>, primary: Option<&str>) -> FilePanel 
         status_tone: Tone::Muted,
         mini_player: None,
         acts: Acts::All,
-        clipboard: own("FBI.cia · copy"),
+        clipboard: own("FBI.cia · Copy"),
         empty: PanelEmpty::Folder,
     }
 }
@@ -174,7 +174,7 @@ fn parts() -> Vec<(&'static str, BottomScreen)> {
         asking(cartridge_panel.clone(), prompt("Cannot convert", IMAGE, &lines, Vec::new(), None))
     };
     // An encrypted image names GodMode9's steps too.
-    let [cause, fix] = [Label::ErrorImageEncrypted, Label::FixDecryptImage].map(|label| capitalized(&text(label)));
+    let [cause, fix] = [Label::ErrorImageEncrypted, Label::FixDecryptImage].map(capital);
     let way = text(Label::PromptDecryptSteps);
     let steps = [(cause.as_str(), Tone::Plain), (fix.as_str(), Tone::Muted), (way.as_str(), Tone::Muted)];
     let decrypt = asking(cartridge_panel.clone(), prompt("Cannot convert", IMAGE, &steps, Vec::new(), None));
@@ -274,10 +274,10 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         fact("Version", "1.0.1 build 2026.11.26", Tone::Plain),
         fact("Installed", "Not installed anywhere yet", Tone::Muted),
     ];
-    let long_item = info(Other, LONG_FILE, "12 of 214", "560.3 MB · {2026-11-25}, 14:02 · read only", wide);
+    let long_item = info(Other, LONG_FILE, "12 of 214", "560.3 MB · {2026-11-25}, 14:02 · Read only", wide);
     let long_panel = FilePanel {
         status: own("1024 selected · 38.6 GB in all"),
-        clipboard: own("Moonlit Keep - Symphony of the Dusk (USA).bin · move"),
+        clipboard: own("Moonlit Keep - Symphony of the Dusk (USA).bin · Move"),
         ..panel(Some(long_item), None)
     };
     let folders = vec![

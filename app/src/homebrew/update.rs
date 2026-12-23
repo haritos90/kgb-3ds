@@ -15,7 +15,6 @@ use server::toast::Toast;
 
 use super::{Kept, Running, WriteGuard};
 use crate::app::App;
-use crate::language;
 
 impl App {
     /// Whether the app runs as a title that replaces itself.
@@ -66,7 +65,7 @@ impl App {
         if !homebrew.has_wifi.load(Ordering::Relaxed) {
             let fault = Failure::NoWifi.fault();
             self.state.log(Note::update_download_failed(&newest.latest.version, fault.clone()));
-            self.refusals.toast(Toast::NotStarted, &[&language::cause(&fault)]);
+            self.refusals.because(Toast::NotStarted, fault);
             return;
         }
         if homebrew.is_running.swap(true, Ordering::AcqRel) {
@@ -84,7 +83,7 @@ impl App {
         );
         if let Err(error) = started {
             self.state.log(Note::worker_not_started(Worker::UpdateCheck.as_str(), &error));
-            self.refusals.toast(Toast::NotStarted, &[&language::cause(&Fault::of_io(&error))]);
+            self.refusals.because(Toast::NotStarted, &error);
         }
     }
 
@@ -167,7 +166,7 @@ impl App {
         if let Err(error) = started {
             let fault = Fault::of_io(&error);
             self.state.log(Note::install_refused(PACKAGE_NAME, fault.clone()));
-            self.refusals.toast(Toast::NotStarted, &[&language::cause(&fault)]);
+            self.refusals.because(Toast::NotStarted, fault);
         }
     }
 

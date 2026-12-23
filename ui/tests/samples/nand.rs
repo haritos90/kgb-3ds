@@ -58,7 +58,7 @@ fn debug_card(name: &str, preview: &str, default: Option<&str>) -> TopScreen {
 
 /// NAND access's card, which names the restart group.
 fn nand_card() -> TopScreen {
-    super::settings::switch_card(restart_help("NAND access", "off"))
+    super::settings::switch_card(restart_help("NAND access", "Off"))
 }
 
 /// The NAND PIN's card while NAND access is off.
@@ -155,7 +155,7 @@ fn nand_panel(item: FileInfo, can_go_up: bool, primary: &str, can_act: bool) -> 
         status_tone: Tone::Bad,
         mini_player: None,
         acts: if can_act { Acts::All } else { Acts::None },
-        clipboard: own("FBI.cia · copy"),
+        clipboard: own("FBI.cia · Copy"),
         empty: PanelEmpty::Folder,
     }
 }
@@ -274,8 +274,8 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
         ..debug_card("New NAND PIN", "246 810", None)
     };
     vec![
-        ("settings-debug", debug_card("Debug options", "off", None)),
-        ("settings-debug-on", debug_card("Debug options", "on", None)),
+        ("settings-debug", debug_card("Debug options", "Off", None)),
+        ("settings-debug-on", debug_card("Debug options", "On", None)),
         ("settings-nand", nand_card()),
         ("settings-nand-pin", pin),
         ("settings-nand-pin-off", nand_pin_off_top()),
@@ -296,12 +296,12 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
     let named = "SecureInfo_A · Unique to this console";
     let twl = ("DSi system file", Tone::Warn);
     vec![
-        ("settings-debug", settings_at(DEBUG_OPTIONS, ["off", "off", ""], None)),
-        ("settings-debug-on", settings_at(DEBUG_OPTIONS, ["on", "off", ""], None)),
-        ("settings-nand", settings_at(NAND, ["on", "off", ""], None)),
-        ("settings-nand-pin", settings_at(NAND_PIN, ["on", "on", "246810"], None)),
-        ("settings-nand-pin-off", settings_at(NAND_PIN, ["on", "off", ""], None)),
-        ("nand-enable", settings_at(NAND, ["on", "off", ""], Some(enable))),
+        ("settings-debug", settings_at(DEBUG_OPTIONS, ["Off", "Off", ""], None)),
+        ("settings-debug-on", settings_at(DEBUG_OPTIONS, ["On", "Off", ""], None)),
+        ("settings-nand", settings_at(NAND, ["On", "Off", ""], None)),
+        ("settings-nand-pin", settings_at(NAND_PIN, ["On", "On", "246810"], None)),
+        ("settings-nand-pin-off", settings_at(NAND_PIN, ["On", "Off", ""], None)),
+        ("nand-enable", settings_at(NAND, ["On", "Off", ""], Some(enable))),
         ("storage", files(storage_panel(), None)),
         ("storage-closed", files(closed_panel(), None)),
         ("nand-folder", files(folder_panel(), None)),

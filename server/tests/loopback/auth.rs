@@ -78,12 +78,12 @@ fn wrong_pins_lock_the_address_at_once_for_doubling_times() {
     let start = Instant::now();
     let locked = fixture.call("GET", "/:api/info", &[("Authorization", &wrong_basic())], b"");
     assert_eq!((locked.status, locked.headers["retry-after"].as_str()), (429, "2"), "{}", locked.text());
-    assert!(locked.text().contains("too many wrong PINs"), "{}", locked.text());
+    assert!(locked.text().contains("Too many wrong PINs"), "{}", locked.text());
     // While locked no PIN is read, the right one neither.
     assert_eq!(fixture.call("GET", "/:api/info", &[RIGHT], b"").status, 429);
     let page = fixture.call("POST", "/", &[HTML, FORM], b"pin=123456");
     assert_eq!(page.status, 429);
-    assert!(page.text().contains("too many wrong PINs") && page.text().contains("name=\"pin\""), "{}", page.text());
+    assert!(page.text().contains("Too many wrong PINs") && page.text().contains("name=\"pin\""), "{}", page.text());
     assert_eq!(fixture.call("GET", "/:api/info", &[], b"").status, 401);
     assert!(start.elapsed() < AT_ONCE, "{:?}", start.elapsed());
     std::thread::sleep(FIRST_LOCK);

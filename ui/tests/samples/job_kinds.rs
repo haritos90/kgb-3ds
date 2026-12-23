@@ -76,7 +76,7 @@ fn labels_card(at: usize, peer: &str, position: &str) -> BottomScreen {
 pub(super) fn bottoms() -> Vec<(&'static str, BottomScreen)> {
     vec![
         ("jobs-labels-first", labels_card(1, "", "2 of 9")),
-        ("jobs-labels-second", labels_card(6, "operation failed", "7 of 9")),
+        ("jobs-labels-second", labels_card(6, "Operation failed", "7 of 9")),
     ]
 }
 

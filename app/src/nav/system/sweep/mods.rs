@@ -59,7 +59,7 @@ impl Mods {
             if let Err(error) = &read {
                 app.state.log(Note::mods_listed_failed(error));
             }
-            self.failed = read.as_ref().err().map(|error| language::cause_of(Failure::of_io(error)).to_string());
+            self.failed = read.as_ref().err().map(|error| language::cause(&Failure::of_io(error).into()));
             self.unused = read.ok();
         }
         if let Some(kept) = self.removal.take() {

@@ -150,7 +150,7 @@ fn one_fault_reads_the_same_wherever_it_is_logged() {
     let line = format!("LIST /a: {}", fault.record(Language::DEFAULT));
     assert_eq!(texts_since(&state, 0), [line.as_str(); 3]);
     assert_eq!(line, "LIST /a: not found (rc 1)");
-    assert_eq!(fault.line(Language::DEFAULT), "not found, check the path (rc 1)");
+    assert_eq!(fault.line(Language::DEFAULT), "Not found, check the path (rc 1)");
 }
 
 #[test]

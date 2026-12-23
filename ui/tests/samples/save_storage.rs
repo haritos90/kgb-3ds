@@ -141,7 +141,7 @@ fn game_panel() -> BottomScreen {
         facts: Vec::new(),
         preview: None,
     };
-    panel(item, None, "notes.txt · copy")
+    panel(item, None, "notes.txt · Copy")
 }
 
 /// Options on a read-only storage: writes greyed, saying why.

@@ -11,7 +11,7 @@ use super::activity::{card, choosing, finished, jobs, options, panel, running, w
 use super::lists::{job_row, marked};
 use super::picture::Noted;
 use super::settings::{card as setting_card, help, switch_card};
-use super::{MB, dates, fill, home, home_top, language, own, picking, system_top, text, top};
+use super::{MB, capital, dates, fill, home, home_top, language, own, picking, system_top, text, top};
 
 const VERSION: &str = "0.40.0";
 /// The version the status bar shows as running.
@@ -89,7 +89,7 @@ fn ready_card() -> JobDetail {
 }
 
 fn cause(label: Label) -> String {
-    if label == Label::ErrorSiteAnswered { fill(label, &["GitHub", "404"]) } else { text(label) }
+    if label == Label::ErrorSiteAnswered { fill(label, &["GitHub", "404"]) } else { capital(label) }
 }
 
 fn check_value(state: State) -> (String, Tone) {
@@ -290,12 +290,12 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
         ("updates-choice", choice_top(Label::SettingPreviewDownload)),
         ("updates-choice-list", picking(choice_top(Label::SettingPreviewDownload))),
         ("updates-choice-install", choice_top(Label::SettingPreviewInstall)),
-        ("updates-homebrew", homebrew_top("on", last.clone())),
-        ("updates-homebrew-off", homebrew_top("off", last.clone())),
-        ("updates-homebrew-never", homebrew_top("on", text(Label::SettingNever))),
-        ("updates-games", games_top("on", last.clone())),
-        ("updates-games-off", games_top("off", last)),
-        ("updates-games-never", games_top("on", text(Label::SettingNever))),
+        ("updates-homebrew", homebrew_top("On", last.clone())),
+        ("updates-homebrew-off", homebrew_top("Off", last.clone())),
+        ("updates-homebrew-never", homebrew_top("On", text(Label::SettingNever))),
+        ("updates-games", games_top("On", last.clone())),
+        ("updates-games-off", games_top("Off", last)),
+        ("updates-games-never", games_top("On", text(Label::SettingNever))),
     ];
     all.extend(STATES.iter().map(|(name, state, _)| (*name, page_top(*state))));
     all
@@ -309,7 +309,7 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         ("update-download", panel(card(&downloading(), "", "", true), "1 of 1")),
         ("update-ready", panel(ready_card(), "1 of 2")),
         ("update-ready-options", options(&name(), [false, false, false, false, true, false], false)),
-        ("update-check-offline", panel(card(&failed_offline_row(), &text(Label::ErrorNoWifi), "", false), "1 of 1")),
+        ("update-check-offline", panel(card(&failed_offline_row(), &capital(Label::ErrorNoWifi), "", false), "1 of 1")),
         ("updates-system", system_menu(false)),
         ("update-system", system_menu(true)),
         ("updates-choice", page_bottom(State::Current, Label::ValueDownload, BOTH, 1, None)),

@@ -111,7 +111,7 @@ fn bad_links_are_refused_one_by_one() {
     for code in ["\"code\":\"link_unsupported\"", "\"code\":\"link_to_console\"", "\"code\":\"link_credentials\""] {
         assert!(text.contains(code), "{code} in {text}");
     }
-    assert!(text.contains("\"error\":\"link is not http or https\",\"fix\":\"Check the link\""), "{text}");
+    assert!(text.contains("\"error\":\"Link is not http or https\",\"fix\":\"Check the link\""), "{text}");
     assert!(text.contains("\"link\":\"http://files.example.com/c\""), "{text}");
     assert!(!text.contains("user:pin"), "{text}");
     installed(&fixture, 1);
@@ -120,7 +120,7 @@ fn bad_links_are_refused_one_by_one() {
     assert!(
         all_bad.text().contains("\"queued\":0,")
             && all_bad.text().ends_with(
-                "\"code\":\"link_unsupported\",\"error\":\"link is not http or https\",\"fix\":\"Check the link\"}"
+                "\"code\":\"link_unsupported\",\"error\":\"Link is not http or https\",\"fix\":\"Check the link\"}"
             ),
         "{}",
         all_bad.text()
@@ -176,7 +176,7 @@ fn links_past_the_waiting_bound_are_refused_whole() {
     let refused = fixture.call("POST", "/:api/install", &[RIGHT, TEXT], full.as_bytes());
     assert_eq!(refused.status, 409, "{}", refused.text());
     let wanted =
-        "\"code\":\"links_waiting\",\"error\":\"too many links waiting\",\"fix\":\"Wait until some links end\"}";
+        "\"code\":\"links_waiting\",\"error\":\"Too many links waiting\",\"fix\":\"Wait until some links end\"}";
     assert!(refused.text().ends_with(wanted), "{}", refused.text());
     let room = vec![LINK; MOST_LINKS - 1].join("\n");
     assert_eq!(fixture.call("POST", "/:api/install", &[RIGHT, TEXT], room.as_bytes()).status, 202);

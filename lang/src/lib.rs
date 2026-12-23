@@ -102,9 +102,42 @@ mod tests {
     #[test]
     fn a_first_letter_turns_capital_in_any_script() {
         assert_eq!(
-            ["wi-fi lost", "état", "ёлка", "", "1 file"].map(capitalized),
-            ["Wi-fi lost", "État", "Ёлка", "", "1 file"]
+            ["wi-fi lost", "état", "ёлка", "日本語", "", "1 file", "ended."].map(capitalized),
+            ["Wi-fi lost", "État", "Ёлка", "日本語", "", "1 file", "Ended."]
         );
+    }
+
+    #[test]
+    fn a_name_that_opens_a_text_keeps_its_letters() {
+        let named = ["settings.ini holds a PIN", "files.example.com answered", "/luma is full", "open_agb_firm"];
+        assert_eq!(named.map(capitalized), named);
+    }
+
+    #[test]
+    fn only_rows_that_go_on_a_line_begin_small() {
+        const GO_ON: [&str; 14] = [
+            "diag_no",
+            "diag_yes",
+            "error_",
+            "fix_",
+            "job_un",
+            "luma_cause_",
+            "note_",
+            "rename_part_",
+            "said_",
+            "service_",
+            "sign_in_realm",
+            "site_unnamed",
+            "update_earlier_version",
+            "web_slow",
+        ];
+        const NAMES: [&str; 4] = ["clocks_unit_", "feature_amiibo", "group_purchases", "via_"];
+        let begins_small = |label: &Label| Language::DEFAULT.text(*label).starts_with(char::is_lowercase);
+        let is_known = |label: &Label| GO_ON.iter().chain(&NAMES).any(|key| label.key().starts_with(key));
+        let found: Vec<_> = (Label::ALL.iter().filter(|label| begins_small(label) && !is_known(label)))
+            .map(|label| label.key())
+            .collect();
+        assert!(found.is_empty(), "raise the first letter of {found:?}");
     }
 
     #[test]

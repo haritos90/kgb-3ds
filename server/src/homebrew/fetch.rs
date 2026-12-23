@@ -227,13 +227,13 @@ mod tests {
             assert_eq!((fault.failure, fault.detail.as_deref()), (row, detail), "{refusal:?}");
         }
         let line = FetchError::Certificate(Refusal::NoCertificate).fault().line(lang::Language::DEFAULT);
-        assert_eq!(line, "no certificate from the site, report it if it lasts");
+        assert_eq!(line, "No certificate from the site, report it if it lasts");
     }
 
     #[test]
     fn a_refused_handshake_says_so() {
         let line = |error: FetchError| error.fault().line(lang::Language::DEFAULT);
-        assert_eq!(line(FetchError::Refused), "secure connection failed, try again later");
+        assert_eq!(line(FetchError::Refused), "Secure connection failed, try again later");
     }
 
     #[test]
@@ -259,8 +259,8 @@ mod tests {
         // A name only ending like a domain is not it.
         let lookalike = line(404, Some("notgithub.com"));
         assert_eq!(lookalike, "notgithub.com answered an error (404), report it if it lasts");
-        assert_eq!(line(404, None), "site answered an error (404), report it if it lasts");
-        assert_eq!(line(503, None), "site answered an error (503), try again later");
+        assert_eq!(line(404, None), "Site answered an error (404), report it if it lasts");
+        assert_eq!(line(503, None), "Site answered an error (503), try again later");
     }
 
     #[test]

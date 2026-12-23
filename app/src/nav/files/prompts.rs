@@ -11,7 +11,6 @@ use server::text::edit::{EDIT_CAP_BYTES, NotOpened, Refusal as EditRefusal};
 use server::titles::dsiware;
 use server::undo::{self, Item};
 use ui::Label;
-use ui::lang::capitalized;
 use ui::model::{Choice, Command, Key, Line, Prompt, Tone};
 use ui::picture::PictureError;
 use ui::screens;
@@ -295,8 +294,8 @@ pub fn new_item(folder: &str) -> Prompt {
 
 /// The cause of `failure` and the way out.
 fn failed(failure: Failure) -> Vec<Line> {
-    let cause = Line::new(capitalized(language::text(failure.message_label())), Tone::Plain);
-    vec![cause, Line::new(capitalized(language::text(failure.fix_label())), Tone::Muted)]
+    let cause = Line::new(language::cause(&failure.into()), Tone::Plain);
+    vec![cause, Line::new(language::advice(failure), Tone::Muted)]
 }
 
 /// Why an image does not convert; how to decrypt one.

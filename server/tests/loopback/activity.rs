@@ -140,7 +140,7 @@ fn the_page_reads_a_warning_row_and_the_same_rows_after_a_restart() {
     let page = before.call("GET", "/:api/recent", &[], b"").text().to_string();
     assert_eq!(page.matches(r#""state":"warning""#).count(), 2, "{page}");
     assert!(page.contains(r#""state":"warning","ended_at":1795702591}"#), "{page}");
-    assert!(page.contains(r#""ok":true,"message":"list may be out of date","code":"list_stale""#), "{page}");
+    assert!(page.contains(r#""ok":true,"message":"List may be out of date","code":"list_stale""#), "{page}");
     assert!(page.contains(r#""name":"Stale.cia""#) && page.contains(r#""state":"done""#), "{page}");
     // The next run reads what this one kept.
     assert!(before.state.save_finished(&HostFs::new(&before.root).unwrap(), true).unwrap());

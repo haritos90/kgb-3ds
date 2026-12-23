@@ -7,6 +7,7 @@ use server::time::{self, DateFormat};
 use server::title_id;
 use server::titles::found::{Installed, Proof};
 use ui::Label;
+use ui::lang::capitalized;
 use ui::model::{FactGroup, Found, Pair, Standing, StoreDetail, StoreRow};
 
 use crate::language;
@@ -65,7 +66,7 @@ pub fn detail(app: App, date: DateFormat) -> StoreDetail {
         author: release.author.clone(),
         licence: release.licence.clone(),
         stars: stars(release),
-        categories: release.categories.clone(),
+        categories: release.categories.iter().map(|name| capitalized(name)).collect(),
         version: latest(release).unwrap_or_default(),
         installed: found.and_then(|found| found.version.clone()).unwrap_or_default(),
         day: day(release, date),

@@ -101,7 +101,7 @@ Answers are JSON with the header `Content-Type: application/json; charset=utf-8`
 An API route that fails answers the status of its error and this object. The same fields stand in `recent` rows and `tree` lines for the thing that failed, and inside the `values` of some `log` lines.
 
 ```
-{"code":"not_found","error":"not found","fix":"Check the path","detail":"No such file or directory (os error 2)"}
+{"code":"not_found","error":"Not found","fix":"Check the path","detail":"No such file or directory (os error 2)"}
 ```
 
 | Field | Holds |
@@ -113,7 +113,7 @@ An API route that fails answers the status of its error and this object. The sam
 
 `error` and `fix` follow the console's language setting, English by default, so match on `code`, not on the text. Some answers carry the fields beside others: a `path` in `tree` lines and in the `failed` list of a restore, a `link` in an install's list of links.
 
-An error on a file path, one outside `/:api/`, is plain text, `error, fix` with the detail in parentheses, for example `not found, check the path`. It is JSON when the request has `Accept: application/json`. A browser that navigates to a file path and must sign in gets the PIN page as HTML. Errors also carry `Allow` (405), `WWW-Authenticate` (401) and `Retry-After` (429) as described above.
+An error on a file path, one outside `/:api/`, is plain text, `error, fix` with the detail in parentheses, for example `Not found, check the path`. It is JSON when the request has `Accept: application/json`. A browser that navigates to a file path and must sign in gets the PIN page as HTML. Errors also carry `Allow` (405), `WWW-Authenticate` (401) and `Retry-After` (429) as described above.
 
 ### Jobs
 
@@ -209,7 +209,7 @@ The estimate is kept with the job and settles as the job runs: it smooths the sp
 
 ```
 [{"own":true,"kind":"new_folder","name":"/roms","undo":null,"size":null,"ok":true,"message":"OK","state":"done","ended_at":1797550029},
- {"device":"192.168.1.20","kind":"upload","name":"/movies/trip.mkv","undo":null,"size":8000000,"ok":false,"message":"cancelled","code":"cancelled","error":"cancelled","fix":"Try again","state":"cancelled","ended_at":1797550034}]
+ {"device":"192.168.1.20","kind":"upload","name":"/movies/trip.mkv","undo":null,"size":8000000,"ok":false,"message":"Cancelled","code":"cancelled","error":"Cancelled","fix":"Try again","state":"cancelled","ended_at":1797550034}]
 ```
 
 An install that took the installed DSiWare titles past the HOME Menu's 40 is still `ok: true`; its row has `state` `warning`, a `message` such as `DSiWare 41 of 40`, and `dsiware` with the count and the limit. Only the first install of a request to pass 40 carries it, whether the request sent a package, named one on the card or sent links; the later ones of the same request are summed up in one `log` line when the last ends. An install whose package needs a seed to start is likewise `ok: true` with `state` `warning`, `message` `Needs a seed to start`, and `needs_seed: true`. Reinstalling an existing title also adds `save` (`kept` when an SD CIA overwrote in place, `restored` when a downgrade or DSiWare save was backed up and put back, or `backup_kept` when a backup stays on the SD card) and `save_backup` with the backup folder path when a backup was kept without restoring:
@@ -233,7 +233,7 @@ An install that took the installed DSiWare titles past the HOME Menu's 40 is sti
 `cancel` answers `{"cancelled":1,"skipped":0}` for a job it stopped, and `{"cancelled":0,"skipped":1}` for a job only the console may cancel; `screens` and `when_done` answer 204. A plan of `power_off` with no job running answers:
 
 ```
-{"code":"no_activity","error":"no activity running","fix":"Refresh the list"}
+{"code":"no_activity","error":"No activity running","fix":"Refresh the list"}
 ```
 
 ### Files and folders
@@ -258,7 +258,7 @@ These routes take a path on the console's storages in the query `path`, which de
 `unreadable: true` marks a file the network never sends, one in NAND that identifies the console. `icons` counts the icons of the games a forwarder title starts, for a game file. `ls` of a file answers:
 
 ```
-{"code":"not_a_folder","error":"not a directory","fix":"Check the path"}
+{"code":"not_a_folder","error":"Not a directory","fix":"Check the path"}
 ```
 
 `tree` answers, a line each:
@@ -281,7 +281,7 @@ These routes take a path on the console's storages in the query `path`, which de
 `extract` answers `{"queued":true}` and the job shows in `transfers` as `"job":"extract"`; `POST /:api/cancel` with its `id` stops it, and a stopped or failed job leaves no half-written file, and no new folder when it finished no file. The job starts at once beside whatever else runs: the console's own Extract, a copy or an install neither holds it back nor refuses it, and it does not wait behind work the console queued after a long delete. A failure found only while unpacking, such as `archive_name_refused` or `archive_checksum`, ends the job in `recent`; the 202 stands. A second request for the same archive answers `exists`, and an archive too large to unpack here answers:
 
 ```
-{"code":"archive_too_large","error":"archive directory too large","fix":"Extract it on a computer","detail":"EXTRACT too-large.7z: dictionary 64.0M too big, repack at 16.0M or ZIP"}
+{"code":"archive_too_large","error":"Archive directory too large","fix":"Extract it on a computer","detail":"EXTRACT too-large.7z: dictionary 64.0M too big, repack at 16.0M or ZIP"}
 ```
 
 The sizes in `detail` follow the memory the console has free, and `detail` is English whatever the console's language.
@@ -319,7 +319,7 @@ Titles are the installed games and apps. `id` is the 16 hex digits of the title 
 Refusing a system title answers:
 
 ```
-{"code":"system_not_removed","error":"system titles are not removed","fix":"Choose an installed title"}
+{"code":"system_not_removed","error":"System titles are not removed","fix":"Choose an installed title"}
 ```
 
 ### Store
@@ -423,7 +423,7 @@ A delete or a replace moves what it removes to the undo space, and answers with 
 
 ```
 {"id":1,"restored":[{"path":"/notes.txt","at":"/notes.txt"}],"missing":[],"failed":[],"kept":null}
-{"code":"undo_gone","error":"no longer in the undo space","fix":"Refresh the list"}
+{"code":"undo_gone","error":"No longer in the undo space","fix":"Refresh the list"}
 ```
 
 `restored` lists each item as `path`, where it was, and `at`, where it is now: there, or beside it with a number when the name was taken (long names are cut on a whole character to at most 255 UTF-16 units with their extension kept, or cut whole with the number last when the extension leaves no room, as Keep both does); `missing` lists the paths no longer in the space; `failed` lists items that stay in the space, each with its `path` and the error object's fields; `kept` is the number of the entry that keeps the files the restored items replaced, or `null`. With `folder` the answer has `"id":null`, and when the folder has nothing to bring back it is `{"restored":[]}`. `forget` answers `{"id":3,"bytes":11}`.
@@ -432,13 +432,13 @@ An entry of ticket copies lists each ticket as an item named after its title ID;
 
 ```
 {"id":2,"when":1797567746,"bytes":4,"tickets":1,"items":[{"kind":"ticket","path":"0004000000194F00.tik","to":null,"dir":false,"bytes":4}]}
-{"kind":"delete","name":"unused tickets","tickets":true,"undo":2,"size":1,"ok":true,"message":"OK","state":"done","ended_at":1797567746}
+{"kind":"delete","name":"Unused tickets","tickets":true,"undo":2,"size":1,"ok":true,"message":"OK","state":"done","ended_at":1797567746}
 ```
 
 Restoring it installs each ticket the console lacks; a ticket already there counts as restored when it is the same record. A ticket stays in the entry, and in `failed`, with `ticket_differs` when a different ticket with its ID is on the console, or with `ticket_not_installed` when the console does not list it after installing. `forget` refuses such an entry:
 
 ```
-{"code":"undo_holds_tickets","error":"holds copies of deleted tickets","fix":"Do it on the console"}
+{"code":"undo_holds_tickets","error":"Holds copies of deleted tickets","fix":"Do it on the console"}
 ```
 
 ### Install
@@ -477,7 +477,7 @@ While the console removes unused tickets, no install starts, and none is refused
 A package that is not one answers:
 
 ```
-{"code":"invalid_cia_header","error":"invalid CIA header","fix":"Check the package file"}
+{"code":"invalid_cia_header","error":"Invalid CIA header","fix":"Check the package file"}
 ```
 
 A ranged install sends `Content-Range: bytes 0-99999/208768` (and optionally `X-KGB-Upload`, as `PUT /{path}` uses), then the next range from the `received` the console answered, and so on; the last range answers 201. After a break, `GET /:api/install/{name}` says where to go on. A package of KGB itself, whether KGB runs as its installed title or as a `.3dsx`, is refused with `unsigned_release` unless the request carries the release's `version.txt` line in `X-KGB-Release` and its signature, in base64, in `X-KGB-Signature`. The line must name the package's own version (`release_mismatch`) and a newer one than the running KGB (`release_not_newer`); an older or unsigned build installs only by a press at the console, from the SD card, and the same press from the web page's screens is refused.
@@ -491,13 +491,13 @@ A ranged install sends `Content-Range: bytes 0-99999/208768` (and optionally `X-
 When no link was queued, the answer has the status of the first refusal and that refusal's fields beside `links`:
 
 ```
-{"queued":0,"links":[{"link":"ftp://files.example.com/a.cia","queued":false,"code":"link_unsupported","error":"link is not http or https","fix":"Check the link"}],"code":"link_unsupported","error":"link is not http or https","fix":"Check the link"}
+{"queued":0,"links":[{"link":"ftp://files.example.com/a.cia","queued":false,"code":"link_unsupported","error":"Link is not http or https","fix":"Check the link"}],"code":"link_unsupported","error":"Link is not http or https","fix":"Check the link"}
 ```
 
 A line without a scheme is taken as `http://`. A form body with `Content-Type: application/x-www-form-urlencoded` takes its `url` fields; any other body is lines of text. A link to the console itself, one with `ftp` or another scheme, and one with a user name or password are refused; a link that redirects to one with a user name or password fails with `link_credentials` in `recent`. The console fetches each queued link itself, and the fetch shows in `transfers`. A link install over an existing program whose replace set-aside cannot exist fails with `path_too_long` (400) before anything is received or freed, as an upload or an editor save on the console does. The link `http://user:pin@files.example.com/a.cia?token=x` alone answers 400:
 
 ```
-{"queued":0,"links":[{"link":"http://files.example.com/a.cia","queued":false,"code":"link_credentials","error":"links with a user name or password are not supported","fix":"Check the link"}],"code":"link_credentials","error":"links with a user name or password are not supported","fix":"Check the link"}
+{"queued":0,"links":[{"link":"http://files.example.com/a.cia","queued":false,"code":"link_credentials","error":"Links with a user name or password are not supported","fix":"Check the link"}],"code":"link_credentials","error":"Links with a user name or password are not supported","fix":"Check the link"}
 ```
 
 ### Web page theme
@@ -523,7 +523,7 @@ A picture starts with nine bytes: the version (1), flags, the tab slide, the num
 A press line is `seq kind arguments ms`, separated by spaces: `seq` counts up from 1 and `ms` never goes down within a body. The kinds are `d KEY` and `u KEY` to press and release a key, `t X Y` to touch at a pixel of the 320 by 240 screen, `l` to lift the finger, `c X Y` for the Circle Pad, each between -156 and 156, and `k` to keep alive. The keys are `A`, `B`, `X`, `Y`, `L`, `R`, `ZL`, `ZR`, `START`, `SELECT`, `UP`, `DOWN`, `LEFT` and `RIGHT`. For example `3 d A 0` and then `4 u A 120`. Without a watching page `input` answers:
 
 ```
-{"code":"remote_not_watching","error":"this page does not watch the screens","fix":"Reload the page"}
+{"code":"remote_not_watching","error":"This page does not watch the screens","fix":"Reload the page"}
 ```
 
 ### Sign-in
@@ -536,9 +536,9 @@ A press line is `seq kind arguments ms`, separated by spaces: `seq` counts up fr
 Both answers are described under [Signing in](#signing-in). A wrong PIN, an expired PIN, and a held address answer:
 
 ```
-{"code":"unauthorized","error":"authentication required","fix":"Sign in with the app password as password, any user name"}
+{"code":"unauthorized","error":"Authentication required","fix":"Sign in with the app password as password, any user name"}
 {"code":"pin_expired","error":"PIN expired","fix":"Enter the PIN shown now, or use the app password"}
-{"code":"too_many_tries","error":"too many wrong PINs","fix":"Try again later"}
+{"code":"too_many_tries","error":"Too many wrong PINs","fix":"Try again later"}
 ```
 
 ### Debug
@@ -580,9 +580,9 @@ The pacing keys of `tune`:
 `PUT /:api/debug/null`, `POST /:api/debug/card` and `GET /:api/debug/zeros` answer `{"bytes":5,"ms":0}`, `{"bytes":1000,"write_ms":5,"read_ms":0}` and the bytes. On a failed fetch `internet` answers the fetch's own cause: a refused handshake answers 502 `secure_failed`; with `check=on`, a chain that sends an authority limited by name answers 502 `certificate_unsupported` with detail `NameConstraints`, and a distrusted root's leaf answers 502 `unknown_authority` with detail `Distrusted`:
 
 ```
-{"code":"secure_failed","error":"secure connection failed","fix":"Try again later"}
-{"code":"certificate_unsupported","error":"certificate not supported","fix":"Report it if it lasts","detail":"NameConstraints"}
-{"code":"unknown_authority","error":"unknown certificate authority","fix":"Check the Wi-Fi settings","detail":"Distrusted"}
+{"code":"secure_failed","error":"Secure connection failed","fix":"Try again later"}
+{"code":"certificate_unsupported","error":"Certificate not supported","fix":"Report it if it lasts","detail":"NameConstraints"}
+{"code":"unknown_authority","error":"Unknown certificate authority","fix":"Check the Wi-Fi settings","detail":"Distrusted"}
 ```
 
 ## Files and WebDAV
@@ -653,7 +653,7 @@ DELETE /notes.txt           -> 204, X-Undo: 1
 PUT /!saves/x               -> 403, text: save data changes only by a restore, restore a backup in Titles on the console
 PUT /3ds/kgb/settings.ini   -> 403, text: settings change on the console, do it on the console
 MKCOL /roms (twice)         -> 405, text: already exists, choose another name
-GET /missing.txt            -> 404, text: not found, check the path (No such file or directory (os error 2))
+GET /missing.txt            -> 404, text: Not found, check the path (No such file or directory (os error 2))
 GET /big.bin, Range: bytes=2-4 -> 206, Content-Range: bytes 2-4/10
 GET /notes.txt, If-None-Match: "b-6b2471b8" -> 304
 PUT /big.bin, Content-Range: bytes 0-4/10 -> 202, {"received":5}
@@ -665,237 +665,237 @@ Every failure has a `code` and a status. `error` is the English text of the defa
 
 | Code | Status | English `error` text |
 |---|---|---|
-| `not_found` | 404 | not found |
-| `invalid_path` | 400 | invalid path |
-| `not_on_card` | 400 | not on the SD card |
-| `path_too_long` | 400 | path too long |
-| `missing_path` | 400 | missing path |
-| `invalid_content_range` | 400 | invalid content range |
-| `invalid_request_line` | 400 | invalid request line |
-| `invalid_header` | 400 | invalid header |
-| `duplicate_framing` | 400 | duplicate header |
-| `invalid_length` | 400 | invalid length |
-| `invalid_framing` | 400 | invalid framing |
-| `invalid_request` | 400 | invalid request |
-| `invalid_data` | 400 | unexpected data |
-| `invalid_transfer_id` | 400 | invalid transfer id |
-| `invalid_undo_id` | 400 | invalid undo id |
-| `invalid_sequence` | 400 | invalid sequence |
-| `invalid_media` | 400 | invalid media |
-| `invalid_title_id` | 400 | invalid title id |
-| `not_launchable` | 400 | not a launchable title |
-| `invalid_depth` | 400 | invalid depth |
-| `unknown_algorithm` | 400 | unknown algorithm |
-| `missing_destination` | 400 | missing destination |
-| `invalid_destination` | 400 | invalid destination |
-| `invalid_size` | 400 | invalid size |
-| `missing_install_name` | 400 | missing install name |
-| `missing_link` | 400 | missing link |
-| `link_invalid` | 400 | unreadable link |
-| `link_credentials` | 400 | links with a user name or password are not supported |
-| `link_unsupported` | 400 | link is not http or https |
-| `link_too_long` | 400 | link too long |
-| `link_to_console` | 400 | link points to this console |
-| `too_many_links` | 400 | too many links |
-| `links_waiting` | 409 | too many links waiting |
-| `installs_waiting` | 409 | too many installs waiting |
-| `missing_file_stem` | 400 | missing file stem |
-| `into_itself` | 400 | into itself |
-| `unauthorized` | 401 | authentication required |
+| `not_found` | 404 | Not found |
+| `invalid_path` | 400 | Invalid path |
+| `not_on_card` | 400 | Not on the SD card |
+| `path_too_long` | 400 | Path too long |
+| `missing_path` | 400 | Missing path |
+| `invalid_content_range` | 400 | Invalid content range |
+| `invalid_request_line` | 400 | Invalid request line |
+| `invalid_header` | 400 | Invalid header |
+| `duplicate_framing` | 400 | Duplicate header |
+| `invalid_length` | 400 | Invalid length |
+| `invalid_framing` | 400 | Invalid framing |
+| `invalid_request` | 400 | Invalid request |
+| `invalid_data` | 400 | Unexpected data |
+| `invalid_transfer_id` | 400 | Invalid transfer id |
+| `invalid_undo_id` | 400 | Invalid undo id |
+| `invalid_sequence` | 400 | Invalid sequence |
+| `invalid_media` | 400 | Invalid media |
+| `invalid_title_id` | 400 | Invalid title id |
+| `not_launchable` | 400 | Not a launchable title |
+| `invalid_depth` | 400 | Invalid depth |
+| `unknown_algorithm` | 400 | Unknown algorithm |
+| `missing_destination` | 400 | Missing destination |
+| `invalid_destination` | 400 | Invalid destination |
+| `invalid_size` | 400 | Invalid size |
+| `missing_install_name` | 400 | Missing install name |
+| `missing_link` | 400 | Missing link |
+| `link_invalid` | 400 | Unreadable link |
+| `link_credentials` | 400 | Links with a user name or password are not supported |
+| `link_unsupported` | 400 | Link is not http or https |
+| `link_too_long` | 400 | Link too long |
+| `link_to_console` | 400 | Link points to this console |
+| `too_many_links` | 400 | Too many links |
+| `links_waiting` | 409 | Too many links waiting |
+| `installs_waiting` | 409 | Too many installs waiting |
+| `missing_file_stem` | 400 | Missing file stem |
+| `into_itself` | 400 | Into itself |
+| `unauthorized` | 401 | Authentication required |
 | `pin_expired` | 401 | PIN expired |
 | `nand_pin_needed` | 401 | NAND PIN needed |
-| `collection_read_only` | 403 | collection is not writable |
-| `system_not_installed` | 403 | system titles are not installed |
-| `system_not_removed` | 403 | system titles are not removed |
-| `root_protected` | 403 | cannot delete root |
+| `collection_read_only` | 403 | Collection is not writable |
+| `system_not_installed` | 403 | System titles are not installed |
+| `system_not_removed` | 403 | System titles are not removed |
+| `root_protected` | 403 | Cannot delete root |
 | `nand_read_only` | 403 | NAND is read-only |
-| `game_card_read_only` | 403 | the game card is read-only |
-| `saves_read_only` | 403 | save data changes only by a restore |
-| `kept_read_only` | 403 | settings change on the console |
-| `undo_private` | 403 | kept for undo only |
-| `undo_holds_tickets` | 403 | holds copies of deleted tickets |
-| `undo_gone` | 404 | no longer in the undo space |
+| `game_card_read_only` | 403 | The game card is read-only |
+| `saves_read_only` | 403 | Save data changes only by a restore |
+| `kept_read_only` | 403 | Settings change on the console |
+| `undo_private` | 403 | Kept for undo only |
+| `undo_holds_tickets` | 403 | Holds copies of deleted tickets |
+| `undo_gone` | 404 | No longer in the undo space |
 | `settings_unreadable` | 403 | settings.ini holds the app password and NAND PIN |
-| `links_unreadable` | 403 | the links in it can hold a secret token |
-| `unique_to_console` | 403 | unique to this console |
-| `destination_refused` | 403 | invalid destination |
-| `infinite_depth` | 403 | infinite depth unsupported |
-| `access_denied` | 403 | access denied |
+| `links_unreadable` | 403 | The links in it can hold a secret token |
+| `unique_to_console` | 403 | Unique to this console |
+| `destination_refused` | 403 | Invalid destination |
+| `infinite_depth` | 403 | Infinite depth unsupported |
+| `access_denied` | 403 | Access denied |
 | `nand_off` | 403 | NAND access off |
 | `nand_unconfirmed` | 403 | NAND change not confirmed |
-| `cross_site` | 403 | request from another site |
+| `cross_site` | 403 | Request from another site |
 | `unsigned_release` | 403 | KGB package not signed |
-| `release_signature_wrong` | 403 | release signature wrong |
-| `unknown_title` | 404 | unknown title |
-| `not_in_games_table` | 404 | the title is not in the games table |
-| `game_card_missing` | 404 | no game card inserted |
-| `card_unreadable` | 500 | apps cannot read this card's game data |
-| `launcher_missing` | 404 | no Homebrew Launcher title installed |
-| `twilight_missing` | 404 | no TWiLight Menu++ title installed |
-| `twilight_files_missing` | 404 | missing TWiLight Menu++ files |
-| `bootstrap_missing` | 404 | missing or incomplete nds-bootstrap |
-| `game_path_unwritable` | 400 | folder names TWiLight Menu++ cannot read |
-| `ticket_db_unreadable` | 500 | ticket database unreadable |
-| `ticket_unreadable` | 500 | ticket unreadable |
-| `undo_needed` | 409 | the undo space is off or too small |
-| `ticket_copies_full` | 409 | the undo space holds 2,000 ticket copies |
-| `play_later_installed` | 409 | installed titles are not added to Play later |
+| `release_signature_wrong` | 403 | Release signature wrong |
+| `unknown_title` | 404 | Unknown title |
+| `not_in_games_table` | 404 | The title is not in the games table |
+| `game_card_missing` | 404 | No game card inserted |
+| `card_unreadable` | 500 | Apps cannot read this card's game data |
+| `launcher_missing` | 404 | No Homebrew Launcher title installed |
+| `twilight_missing` | 404 | No TWiLight Menu++ title installed |
+| `twilight_files_missing` | 404 | Missing TWiLight Menu++ files |
+| `bootstrap_missing` | 404 | Missing or incomplete nds-bootstrap |
+| `game_path_unwritable` | 400 | Folder names TWiLight Menu++ cannot read |
+| `ticket_db_unreadable` | 500 | Ticket database unreadable |
+| `ticket_unreadable` | 500 | Ticket unreadable |
+| `undo_needed` | 409 | The undo space is off or too small |
+| `ticket_copies_full` | 409 | The undo space holds 2,000 ticket copies |
+| `play_later_installed` | 409 | Installed titles are not added to Play later |
 | `play_later_full` | 409 | Play later is full |
-| `no_sd_titles` | 409 | the SD card lists no titles |
-| `tickets_taken_along` | 500 | the console deleted more tickets than asked |
-| `ticket_not_deleted` | 500 | the ticket is still on the console |
-| `ticket_not_installed` | 500 | the ticket is not on the console after installing |
-| `copy_differs` | 500 | the kept copy reads back different |
-| `ticket_differs` | 409 | a different ticket with this ID is on the console |
-| `unknown_endpoint` | 404 | unknown endpoint |
-| `web_disabled` | 404 | web page disabled |
-| `method_not_allowed` | 405 | method not allowed |
-| `collection_exists` | 405 | already exists |
-| `request_timeout` | 408 | request timed out |
-| `destination_is_folder` | 409 | destination is a directory |
-| `upload_in_progress` | 409 | upload already in progress |
-| `upload_running` | 409 | upload still running |
-| `parent_missing` | 409 | parent missing |
-| `not_a_folder` | 409 | not a directory |
-| `not_a_file` | 409 | not a file |
-| `upload_interrupted` | 409 | upload interrupted |
-| `interrupted` | 409 | app closed before it ended |
-| `running_app_replace` | 409 | cannot replace the running app |
-| `same_version` | 409 | this version is already installed |
-| `release_not_newer` | 409 | not newer than this KGB |
-| `running_app_delete` | 409 | cannot delete the running app |
-| `release_mismatch` | 409 | package is not the signed release |
-| `battery_critical` | 409 | battery critical, connect the charger |
-| `needs_new_console` | 409 | requires a New 3DS |
-| `exists` | 409 | exists already |
-| `already_in_place` | 409 | already in place |
-| `already_running` | 409 | already running |
-| `already_closing` | 409 | already closing |
-| `transfers_running` | 409 | transfers are running |
-| `unsaved_text` | 409 | the console holds unsaved text |
-| `sweep_running` | 409 | unused tickets are being removed |
-| `no_activity` | 409 | no activity running |
-| `list_older` | 409 | table older than the last one |
-| `not_adjustable` | 409 | not adjustable here |
-| `cancelled` | 409 | cancelled |
-| `console_only` | 409 | only the console can press now |
-| `remote_not_watching` | 409 | this page does not watch the screens |
-| `touch_held` | 409 | another page holds the touch screen |
-| `destination_exists` | 412 | destination exists |
-| `file_changed` | 412 | file changed since it was read |
-| `too_large` | 413 | file too large |
+| `no_sd_titles` | 409 | The SD card lists no titles |
+| `tickets_taken_along` | 500 | The console deleted more tickets than asked |
+| `ticket_not_deleted` | 500 | The ticket is still on the console |
+| `ticket_not_installed` | 500 | The ticket is not on the console after installing |
+| `copy_differs` | 500 | The kept copy reads back different |
+| `ticket_differs` | 409 | A different ticket with this ID is on the console |
+| `unknown_endpoint` | 404 | Unknown endpoint |
+| `web_disabled` | 404 | Web page disabled |
+| `method_not_allowed` | 405 | Method not allowed |
+| `collection_exists` | 405 | Already exists |
+| `request_timeout` | 408 | Request timed out |
+| `destination_is_folder` | 409 | Destination is a directory |
+| `upload_in_progress` | 409 | Upload already in progress |
+| `upload_running` | 409 | Upload still running |
+| `parent_missing` | 409 | Parent missing |
+| `not_a_folder` | 409 | Not a directory |
+| `not_a_file` | 409 | Not a file |
+| `upload_interrupted` | 409 | Upload interrupted |
+| `interrupted` | 409 | App closed before it ended |
+| `running_app_replace` | 409 | Cannot replace the running app |
+| `same_version` | 409 | This version is already installed |
+| `release_not_newer` | 409 | Not newer than this KGB |
+| `running_app_delete` | 409 | Cannot delete the running app |
+| `release_mismatch` | 409 | Package is not the signed release |
+| `battery_critical` | 409 | Battery critical, connect the charger |
+| `needs_new_console` | 409 | Requires a New 3DS |
+| `exists` | 409 | Exists already |
+| `already_in_place` | 409 | Already in place |
+| `already_running` | 409 | Already running |
+| `already_closing` | 409 | Already closing |
+| `transfers_running` | 409 | Transfers are running |
+| `unsaved_text` | 409 | The console holds unsaved text |
+| `sweep_running` | 409 | Unused tickets are being removed |
+| `no_activity` | 409 | No activity running |
+| `list_older` | 409 | Table older than the last one |
+| `not_adjustable` | 409 | Not adjustable here |
+| `cancelled` | 409 | Cancelled |
+| `console_only` | 409 | Only the console can press now |
+| `remote_not_watching` | 409 | This page does not watch the screens |
+| `touch_held` | 409 | Another page holds the touch screen |
+| `destination_exists` | 412 | Destination exists |
+| `file_changed` | 412 | File changed since it was read |
+| `too_large` | 413 | File too large |
 | `exefs_too_large` | 413 | ExeFS file over the 16 MiB limit |
-| `fat_limit` | 413 | file exceeds FAT limit |
+| `fat_limit` | 413 | File exceeds FAT limit |
 | `cia_too_large` | 413 | CIA over the 4 GiB file limit |
-| `spool_fat_limit` | 413 | spool exceeds FAT limit |
-| `property_too_large` | 413 | property document too large |
-| `archive_too_large` | 413 | archive directory too large |
-| `invalid_cia_header` | 415 | invalid CIA header |
-| `invalid_package_size` | 415 | invalid package size |
-| `package_header_large` | 415 | package header exceeds 64 KiB |
-| `missing_package_title` | 415 | missing package title |
-| `unsupported_package` | 415 | unsupported package |
-| `image_encrypted` | 415 | encrypted cartridge image |
-| `image_damaged` | 415 | cartridge image damaged or incomplete |
-| `not_an_archive` | 415 | not an archive |
-| `not_a_program` | 415 | not a 3DSX program |
-| `archive_encrypted` | 415 | encrypted archive |
-| `archive_multi_part` | 415 | multi-part archive |
-| `archive_unsupported` | 415 | unsupported compression |
-| `archive_damaged` | 415 | damaged archive |
-| `backup_damaged` | 415 | damaged archive |
-| `archive_checksum` | 415 | archive checksum mismatch |
-| `archive_name_refused` | 415 | name in the archive not allowed |
-| `install_needs_file` | 415 | install source must be a file |
-| `collection_body` | 415 | collection body unsupported |
-| `resume_mismatch` | 416 | resume offset mismatch |
-| `range_not_satisfiable` | 416 | range past the end |
-| `bad_expectation` | 417 | unsupported expectation |
-| `wrong_host` | 421 | not this console's address |
-| `other_server` | 502 | destination on another server |
-| `invalid_reply` | 502 | unreadable reply |
-| `secure_failed` | 502 | secure connection failed |
+| `spool_fat_limit` | 413 | Spool exceeds FAT limit |
+| `property_too_large` | 413 | Property document too large |
+| `archive_too_large` | 413 | Archive directory too large |
+| `invalid_cia_header` | 415 | Invalid CIA header |
+| `invalid_package_size` | 415 | Invalid package size |
+| `package_header_large` | 415 | Package header exceeds 64 KiB |
+| `missing_package_title` | 415 | Missing package title |
+| `unsupported_package` | 415 | Unsupported package |
+| `image_encrypted` | 415 | Encrypted cartridge image |
+| `image_damaged` | 415 | Cartridge image damaged or incomplete |
+| `not_an_archive` | 415 | Not an archive |
+| `not_a_program` | 415 | Not a 3DSX program |
+| `archive_encrypted` | 415 | Encrypted archive |
+| `archive_multi_part` | 415 | Multi-part archive |
+| `archive_unsupported` | 415 | Unsupported compression |
+| `archive_damaged` | 415 | Damaged archive |
+| `backup_damaged` | 415 | Damaged archive |
+| `archive_checksum` | 415 | Archive checksum mismatch |
+| `archive_name_refused` | 415 | Name in the archive not allowed |
+| `install_needs_file` | 415 | Install source must be a file |
+| `collection_body` | 415 | Collection body unsupported |
+| `resume_mismatch` | 416 | Resume offset mismatch |
+| `range_not_satisfiable` | 416 | Range past the end |
+| `bad_expectation` | 417 | Unsupported expectation |
+| `wrong_host` | 421 | Not this console's address |
+| `other_server` | 502 | Destination on another server |
+| `invalid_reply` | 502 | Unreadable reply |
+| `secure_failed` | 502 | Secure connection failed |
 | `site_answered` | 502 | {} answered an error ({}) |
 | `site_missing` | 502 | {} answered an error ({}) |
-| `too_many_redirects` | 502 | too many redirects |
-| `insecure_redirect` | 502 | redirect away from HTTPS |
-| `old_security` | 502 | site only offers older security |
-| `not_encrypted` | 502 | address not encrypted |
-| `unknown_authority` | 502 | unknown certificate authority |
-| `certificate_wrong_name` | 502 | certificate names another site |
-| `certificate_expired` | 502 | certificate expired |
-| `certificate_unsupported` | 502 | certificate not supported |
-| `certificate_signature_wrong` | 502 | certificate signature wrong |
-| `no_certificate` | 502 | no certificate from the site |
-| `certificate_changed` | 502 | certificate changed |
-| `connect_failed` | 502 | connection failed |
-| `host_not_found` | 502 | host not found |
+| `too_many_redirects` | 502 | Too many redirects |
+| `insecure_redirect` | 502 | Redirect away from HTTPS |
+| `old_security` | 502 | Site only offers older security |
+| `not_encrypted` | 502 | Address not encrypted |
+| `unknown_authority` | 502 | Unknown certificate authority |
+| `certificate_wrong_name` | 502 | Certificate names another site |
+| `certificate_expired` | 502 | Certificate expired |
+| `certificate_unsupported` | 502 | Certificate not supported |
+| `certificate_signature_wrong` | 502 | Certificate signature wrong |
+| `no_certificate` | 502 | No certificate from the site |
+| `certificate_changed` | 502 | Certificate changed |
+| `connect_failed` | 502 | Connection failed |
+| `host_not_found` | 502 | Host not found |
 | `dns_refused` | 502 | DNS server refused |
-| `time_unsynchronized` | 502 | time server not synchronized |
-| `time_refused` | 502 | time server refused |
-| `reply_too_large` | 502 | reply too large |
-| `published_unreadable` | 502 | published file unreadable |
-| `published_unsigned` | 502 | published file unsigned |
-| `published_signature_wrong` | 502 | published signature wrong |
-| `hash_mismatch` | 502 | table hash mismatch |
-| `head_too_large` | 431 | request head too large |
-| `line_too_long` | 431 | line too long |
-| `too_many_tries` | 429 | too many wrong PINs |
-| `failed` | 500 | operation failed |
-| `helper_stopped` | 500 | transfer helper stopped |
-| `camera_failed` | 500 | camera stopped working |
-| `camera_frames` | 500 | camera keeps dropping pictures |
-| `certificates_missing` | 500 | console certificates not found |
-| `closing` | 503 | console is closing |
-| `no_wifi` | 503 | no Wi-Fi |
-| `no_dns_server` | 503 | no DNS server |
-| `no_thread` | 503 | no thread free |
-| `loader_missing` | 503 | homebrew loader not answering |
-| `titles_unread` | 503 | title list still being read |
-| `remote_busy` | 503 | two pages watch the screens already |
-| `presses_waiting` | 503 | the console has not taken the last presses |
-| `port_unavailable` | 503 | server port unavailable |
-| `random_unavailable` | 503 | no random numbers from the console |
-| `camera_unavailable` | 503 | camera unavailable |
-| `camera_busy` | 503 | camera in use |
-| `no_dns_reply` | 504 | no DNS reply |
-| `no_time_reply` | 504 | no reply from the time server |
-| `list_stale` | 504 | list may be out of date |
-| `sd_full` | 507 | insufficient SD space |
-| `spool_full` | 507 | insufficient spool space |
-| `nand_full` | 507 | insufficient NAND space |
-| `storage_full` | 507 | not enough space |
-| `undo_full` | 507 | not enough space |
-| `paused` | 499 | upload paused |
-| `connection_closed` | 499 | connection closed early |
-| `song_damaged` | 400 | damaged song |
-| `song_unsupported` | 415 | song format not supported |
-| `sound_firmware_missing` | 404 | no sound firmware in the HOME Menu |
-| `core_missing` | 404 | no RetroArch core title installed |
-| `core_path_too_long` | 400 | path too long for RetroArch |
-| `core_path_unreadable` | 400 | path RetroArch cannot open |
-| `save_backup_failed` | 500 | save data could not be backed up |
-| `save_not_restored` | 500 | save data not restored, backup kept |
-| `save_size_changed` | 409 | save size changed, backup kept |
-| `save_missing` | 409 | new title has no save, backup kept |
-| `save_unreadable` | 500 | save unreadable |
-| `details_mismatch` | 502 | app details do not match the table |
-| `script_step` | 415 | install step not supported |
-| `script_path` | 403 | install path not allowed |
-| `script_unsigned` | 403 | start-up or system file, for the signed store only |
-| `script_pattern` | 415 | file name pattern not supported |
-| `script_looks` | 415 | file name search takes too long |
-| `script_files` | 413 | more files than one install may bring |
-| `script_bytes` | 413 | larger than one install may be |
-| `script_rar` | 415 | a RAR archive, which install scripts may not use |
-| `release_file_missing` | 502 | no matching file in the release |
+| `time_unsynchronized` | 502 | Time server not synchronized |
+| `time_refused` | 502 | Time server refused |
+| `reply_too_large` | 502 | Reply too large |
+| `published_unreadable` | 502 | Published file unreadable |
+| `published_unsigned` | 502 | Published file unsigned |
+| `published_signature_wrong` | 502 | Published signature wrong |
+| `hash_mismatch` | 502 | Table hash mismatch |
+| `head_too_large` | 431 | Request head too large |
+| `line_too_long` | 431 | Line too long |
+| `too_many_tries` | 429 | Too many wrong PINs |
+| `failed` | 500 | Operation failed |
+| `helper_stopped` | 500 | Transfer helper stopped |
+| `camera_failed` | 500 | Camera stopped working |
+| `camera_frames` | 500 | Camera keeps dropping pictures |
+| `certificates_missing` | 500 | Console certificates not found |
+| `closing` | 503 | Console is closing |
+| `no_wifi` | 503 | No Wi-Fi |
+| `no_dns_server` | 503 | No DNS server |
+| `no_thread` | 503 | No thread free |
+| `loader_missing` | 503 | Homebrew loader not answering |
+| `titles_unread` | 503 | Title list still being read |
+| `remote_busy` | 503 | Two pages watch the screens already |
+| `presses_waiting` | 503 | The console has not taken the last presses |
+| `port_unavailable` | 503 | Server port unavailable |
+| `random_unavailable` | 503 | No random numbers from the console |
+| `camera_unavailable` | 503 | Camera unavailable |
+| `camera_busy` | 503 | Camera in use |
+| `no_dns_reply` | 504 | No DNS reply |
+| `no_time_reply` | 504 | No reply from the time server |
+| `list_stale` | 504 | List may be out of date |
+| `sd_full` | 507 | Insufficient SD space |
+| `spool_full` | 507 | Insufficient spool space |
+| `nand_full` | 507 | Insufficient NAND space |
+| `storage_full` | 507 | Not enough space |
+| `undo_full` | 507 | Not enough space |
+| `paused` | 499 | Upload paused |
+| `connection_closed` | 499 | Connection closed early |
+| `song_damaged` | 400 | Damaged song |
+| `song_unsupported` | 415 | Song format not supported |
+| `sound_firmware_missing` | 404 | No sound firmware in the HOME Menu |
+| `core_missing` | 404 | No RetroArch core title installed |
+| `core_path_too_long` | 400 | Path too long for RetroArch |
+| `core_path_unreadable` | 400 | Path RetroArch cannot open |
+| `save_backup_failed` | 500 | Save data could not be backed up |
+| `save_not_restored` | 500 | Save data not restored, backup kept |
+| `save_size_changed` | 409 | Save size changed, backup kept |
+| `save_missing` | 409 | New title has no save, backup kept |
+| `save_unreadable` | 500 | Save unreadable |
+| `details_mismatch` | 502 | App details do not match the table |
+| `script_step` | 415 | Install step not supported |
+| `script_path` | 403 | Install path not allowed |
+| `script_unsigned` | 403 | Start-up or system file, for the signed store only |
+| `script_pattern` | 415 | File name pattern not supported |
+| `script_looks` | 415 | File name search takes too long |
+| `script_files` | 413 | More files than one install may bring |
+| `script_bytes` | 413 | Larger than one install may be |
+| `script_rar` | 415 | A RAR archive, which install scripts may not use |
+| `release_file_missing` | 502 | No matching file in the release |
 | `release_limit` | 502 | GitHub takes no more requests this hour |
-| `nothing_extracted` | 502 | nothing to install in the archive |
-| `not_a_store` | 415 | not a store file |
-| `store_version` | 415 | store format not supported |
-| `store_too_many_apps` | 413 | too many apps in the store |
-| `store_listed` | 409 | store already added |
-| `stores_full` | 409 | no room for another store |
+| `nothing_extracted` | 502 | Nothing to install in the archive |
+| `not_a_store` | 415 | Not a store file |
+| `store_version` | 415 | Store format not supported |
+| `store_too_many_apps` | 413 | Too many apps in the store |
+| `store_listed` | 409 | Store already added |
+| `stores_full` | 409 | No room for another store |
 
 ## What is not promised
 

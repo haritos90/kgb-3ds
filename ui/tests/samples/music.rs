@@ -1,6 +1,6 @@
 //! Music samples: a folder, the playing song, its states.
 
-use ui::lang::{Label, capitalized};
+use ui::lang::Label;
 use ui::model::FileKind::{Album, Artist, Audio, Favorite, Folder, NewPlaylist, Other, Playing as Now, Playlist};
 use ui::model::{
     Acts, Bottom, BottomScreen, Cell, Command, Fact, FileEntry, FileInfo, FileKind, FileList, FilePanel, Flowing,
@@ -9,7 +9,7 @@ use ui::model::{
 };
 
 use super::browse::SD;
-use super::{fill, own, settings, status, text};
+use super::{capital, fill, own, settings, status, text};
 
 /// A row's kind, name, and length or count.
 type Row = (FileKind, &'static str, &'static str);
@@ -367,7 +367,7 @@ fn nothing_found() -> (TopScreen, BottomScreen) {
 
 fn no_sound() -> (TopScreen, BottomScreen) {
     let lines = vec![
-        Line::new(capitalized(&text(Label::ErrorSoundFirmwareMissing)), Tone::Warn),
+        Line::new(capital(Label::ErrorSoundFirmwareMissing), Tone::Warn),
         Line::new(text(Label::NoticeNoSoundFix), Tone::Muted),
         Line::new(text(Label::NoticeNoSoundPath), Tone::Muted),
     ];

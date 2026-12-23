@@ -9,7 +9,7 @@ use ui::model::{
 use ui::screens::{PROPERTY_ROWS, listed, naming, naming_all, pick_lines, property_rows, sheet_lines};
 
 use super::super::title_pages::{group, properties_top};
-use super::super::{fill, language, own, text};
+use super::super::{capital, fill, language, own, text};
 use super::{apps, panel};
 
 pub const APP: &str = "Lantern Sync";
@@ -95,12 +95,7 @@ fn file_lines(label: Label) -> Vec<Line> {
 
 /// The cause alone; three rows leave the advice no room.
 fn refusal() -> Vec<Line> {
-    vec![Line::alone(sentence(Label::ErrorScriptRar), Tone::Bad)]
-}
-
-/// `label`'s text as a line of its own starts.
-fn sentence(label: Label) -> String {
-    ui::lang::capitalized(&text(label))
+    vec![Line::alone(capital(Label::ErrorScriptRar), Tone::Bad)]
 }
 
 /// Every kind of change on one card.
@@ -149,7 +144,7 @@ fn long() -> BottomScreen {
 fn unread(is_failed: bool) -> BottomScreen {
     let (lines, yes) = if is_failed {
         let lines =
-            vec![Line::alone(sentence(Label::ErrorSecureFailed), Tone::Bad), muted(sentence(Label::FixRetryLater))];
+            vec![Line::alone(capital(Label::ErrorSecureFailed), Tone::Bad), muted(capital(Label::FixRetryLater))];
         (lines, Some(Label::ButtonTryAgain))
     } else {
         (vec![Line::new(text(Label::EmptyLoading), Tone::Muted)], None)
@@ -171,8 +166,8 @@ fn update_all() -> BottomScreen {
 }
 
 fn update_all_unread() -> BottomScreen {
-    let cause = Line::alone(sentence(Label::ErrorSecureFailed), Tone::Bad);
-    update_many(vec![cause, muted(sentence(Label::FixRetryLater))], Label::ButtonTryAgain)
+    let cause = Line::alone(capital(Label::ErrorSecureFailed), Tone::Bad);
+    update_many(vec![cause, muted(capital(Label::FixRetryLater))], Label::ButtonTryAgain)
 }
 
 /// Apps left out, and each one's reason.
@@ -304,8 +299,8 @@ fn full_page() -> TopScreen {
 
 fn refused_page() -> TopScreen {
     let why = vec![
-        fact(Label::FactCause, &sentence(Label::ErrorScriptRar)),
-        fact(Label::FactAdvice, &sentence(Label::FixReportIfLasts)),
+        fact(Label::FactCause, &capital(Label::ErrorScriptRar)),
+        fact(Label::FactAdvice, &capital(Label::FixReportIfLasts)),
     ];
     let script = vec![fact(Label::FactDownload, "source.rar")];
     page(&[about(script), group(Label::GroupNotOffered, why)], Label::ButtonCancel)
@@ -317,7 +312,7 @@ fn update_all_page() -> TopScreen {
     let going = going.into_iter().chain([changed]).collect();
     let left = vec![
         Pair::new(own("Cedar Chat"), text(Label::ValueNeedsChoice)),
-        Pair::new(own(NAME), sentence(Label::ErrorRunningAppReplace)),
+        Pair::new(own(NAME), capital(Label::ErrorRunningAppReplace)),
     ];
     page(&[group(Label::StoreUpdateAll, going), group(Label::GroupLeftOut, left)], Label::ButtonCancel)
 }
@@ -341,7 +336,7 @@ fn update_none_page() -> TopScreen {
 }
 
 fn update_all_unread_page() -> TopScreen {
-    let left = GOING.map(|app| Pair::new(own(app), sentence(Label::ErrorSecureFailed))).to_vec();
+    let left = GOING.map(|app| Pair::new(own(app), capital(Label::ErrorSecureFailed))).to_vec();
     page(&[group(Label::GroupLeftOut, left)], Label::ButtonCancel)
 }
 

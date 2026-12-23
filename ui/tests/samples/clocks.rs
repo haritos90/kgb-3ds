@@ -125,7 +125,7 @@ fn readings(clocks: [&str; 3], network: Option<[&str; 3]>) -> Readings {
     let offset_tone = if clocks[2] == "+0:00:00" { Tone::Plain } else { Tone::Warn };
     let has_network = network.is_some();
     let tone = |good: Tone| if has_network { good } else { Tone::Muted };
-    let [time, drift, checked] = network.unwrap_or_else(|| ["--", "--", "never"].map(own));
+    let [time, drift, checked] = network.unwrap_or_else(|| ["--", "--", "Never"].map(own));
     Readings {
         title: own("Clocks"),
         rows: vec![
@@ -266,7 +266,7 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
         ("clocks-before", clocks_top(readings(BOARD, None))),
         (
             "clocks-synced",
-            clocks_top(readings(SYNCED, Some(["{2026-11-26}, 14:05:14", "on time", "14:05:14 · pool.ntp.org"]))),
+            clocks_top(readings(SYNCED, Some(["{2026-11-26}, 14:05:14", "On time", "14:05:14 · pool.ntp.org"]))),
         ),
         ("clocks-wide", clocks_top(wide)),
         ("clocks-system", prompted(&[(&[Key::B], "Go back")])),
@@ -283,7 +283,7 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
     vec![
         ("clocks", board(None, 0)),
         ("clocks-before", page("pool.ntp.org", "--", 0, None)),
-        ("clocks-checking", page("checking", "UTC+01:00", 0, None)),
+        ("clocks-checking", page("Checking", "UTC+01:00", 0, None)),
         ("clocks-zone", page("pool.ntp.org", &format!("UTC{MINUS}12:00"), 1, None)),
         ("clocks-zone-summer", zoned(ZONES[BERLIN])),
         ("clocks-zone-plain", zoned(ZONES[TOKYO])),

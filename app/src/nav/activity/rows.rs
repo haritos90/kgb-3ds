@@ -12,7 +12,6 @@ use server::state::{
 use server::time::Formats;
 use server::titles::dsiware;
 use ui::Label;
-use ui::lang::capitalized;
 use ui::model::{Counts, JobDetail, JobRow, Kind, Line, RowSize, Tone};
 use ui::screens;
 
@@ -262,7 +261,7 @@ fn save_note(finished_install: &FinishedInstall) -> String {
 
 /// The way out of `fault`.
 fn advice(fault: &Fault) -> Line {
-    Line::alone(capitalized(fault.failure.fix(language::current())), Tone::Plain)
+    Line::alone(language::advice(fault.failure), Tone::Plain)
 }
 
 /// A failure's way out, then what a package warned of.
@@ -272,7 +271,7 @@ fn recent_advice(finished_install: &FinishedInstall) -> Vec<Line> {
         return warning.iter().map(advice).collect();
     };
     let warned = match (warning, dsiware) {
-        (Some(warning), _) => Some(capitalized(&language::cause(warning))),
+        (Some(warning), _) => Some(language::cause(warning)),
         (None, Some(held)) => Some(dsiware::words(*held, language::locale())),
         (None, None) => needs_seed.then(|| language::string(Label::PromptNeedsSeed)),
     };

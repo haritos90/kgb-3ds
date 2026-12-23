@@ -69,7 +69,7 @@ fn first(listed: Listed) -> (String, bool, String) {
 
 /// The failure's own words.
 fn reason(failure: Failure) -> String {
-    language::cause_of(failure).to_string()
+    language::cause(&failure.into())
 }
 
 #[test]

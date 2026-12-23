@@ -101,7 +101,7 @@ fn two_spellings_of_one_name_never_upload_at_once() {
         wait_until(|| fixture.state.is_uploading_within(held));
         let answer = fixture.call("PUT", second, &[], b"other");
         assert!(
-            answer.status == 409 && answer.text().contains("upload already in progress"),
+            answer.status == 409 && answer.text().contains("Upload already in progress"),
             "{second}: {}",
             answer.text()
         );
@@ -118,13 +118,13 @@ fn a_ranged_upload_is_never_cut_by_another_folding_the_same() {
     let mut stalled = interrupted(&fixture, &href(&first), &one, 0, 1000, false);
     wait_until(|| fixture.state.received_bytes() >= 1000);
     let plain = fixture.call("PUT", &href(&second), &[], &two);
-    assert!(plain.status == 409 && plain.text().contains("upload already in progress"), "{}", plain.text());
+    assert!(plain.status == 409 && plain.text().contains("Upload already in progress"), "{}", plain.text());
     let range = ranged(&fixture, &href(&second), &two, 0, two.len());
-    assert!(range.status == 409 && range.text().contains("upload already in progress"), "{}", range.text());
+    assert!(range.status == 409 && range.text().contains("Upload already in progress"), "{}", range.text());
     let part = format!("/:api/part?path={}", href(&second));
     for method in ["GET", "DELETE"] {
         let answer = fixture.call(method, &part, &[], b"");
-        assert!(answer.status == 409 && answer.text().contains("upload still running"), "{method}: {}", answer.text());
+        assert!(answer.status == 409 && answer.text().contains("Upload still running"), "{method}: {}", answer.text());
     }
     stalled.send(&one[1000..]);
     assert_eq!(stalled.response(false).status, 201);
@@ -145,10 +145,10 @@ fn a_plain_upload_is_never_cut_by_another_folding_the_same() {
     let part = format!("/:api/part?path={}", href(&second));
     for method in ["GET", "DELETE"] {
         let answer = fixture.call(method, &part, &[], b"");
-        assert!(answer.status == 409 && answer.text().contains("upload still running"), "{method}: {}", answer.text());
+        assert!(answer.status == 409 && answer.text().contains("Upload still running"), "{method}: {}", answer.text());
     }
     let range = ranged(&fixture, &href(&second), &two, 0, two.len());
-    assert!(range.status == 409 && range.text().contains("upload already in progress"), "{}", range.text());
+    assert!(range.status == 409 && range.text().contains("Upload already in progress"), "{}", range.text());
     client.send(&one[1000..]);
     assert_eq!(client.response(false).status, 201);
     assert_eq!(read(&fixture, &first), one);
@@ -171,13 +171,13 @@ fn two_spellings_taken_in_turn_never_meet_in_one_part() {
         assert_eq!(ranged(&fixture, &href(&first_path), first, 0, 4).status, 202);
         let clash = ranged(&fixture, &href(&other_path), second, 0, 4);
         assert!(
-            clash.status == 409 && clash.text().contains("upload already in progress"),
+            clash.status == 409 && clash.text().contains("Upload already in progress"),
             "{other_path}: {}",
             clash.text()
         );
         let resume = ranged(&fixture, &href(&other_path), second, 4, 12);
         assert!(
-            resume.status == 409 && resume.text().contains("upload already in progress"),
+            resume.status == 409 && resume.text().contains("Upload already in progress"),
             "{other_path}: {}",
             resume.text()
         );
@@ -194,9 +194,9 @@ fn two_senders_on_one_spelling_in_turn_never_meet_in_one_part() {
     let (first, second) = (b"AAAAaaaaaaaa", b"BBBBbbbbbbbb");
     assert_eq!(ranged(&fixture, &href(path), first, 0, 4).status, 202);
     let clash = ranged(&fixture, &href(path), second, 0, 4);
-    assert!(clash.status == 409 && clash.text().contains("upload already in progress"), "{}", clash.text());
+    assert!(clash.status == 409 && clash.text().contains("Upload already in progress"), "{}", clash.text());
     let plain = fixture.call("PUT", &href(path), &[], second);
-    assert!(plain.status == 409 && plain.text().contains("upload already in progress"), "{}", plain.text());
+    assert!(plain.status == 409 && plain.text().contains("Upload already in progress"), "{}", plain.text());
     assert_eq!(ranged(&fixture, &href(path), first, 4, 12).status, 201);
     assert_eq!(read(&fixture, path), first);
 }

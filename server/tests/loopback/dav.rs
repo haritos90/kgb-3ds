@@ -43,7 +43,7 @@ fn a_refused_method_answers_like_other_errors_and_logs_nothing() {
     let fixture = Fixture::new();
     let json = fixture.call("BREW", "/", &[("Accept", "application/json")], b"");
     assert!(json.text().starts_with("{\"code\":\"method_not_allowed\","), "{}", json.text());
-    assert_eq!(fixture.call("BREW", "/", &[], b"").text(), "method not allowed, reload the page");
+    assert_eq!(fixture.call("BREW", "/", &[], b"").text(), "Method not allowed, reload the page");
     assert_eq!(fixture.call("POST", "/a.txt", &[], b"").status, 405);
     let answered: Vec<String> =
         fixture.logged_at_rest().into_iter().filter(|line| line.starts_with("ANSWER")).collect();

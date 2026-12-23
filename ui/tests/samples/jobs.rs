@@ -316,7 +316,7 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
             "jobs-panel-check-failed",
             at(
                 "1 of 5",
-                JobDetail { tone: Tone::Warn, peer: own("operation failed"), ..checked() },
+                JobDetail { tone: Tone::Warn, peer: own("Operation failed"), ..checked() },
                 true,
                 job_options(),
             ),
@@ -350,7 +350,7 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         ("jobs-panel-uninstall-done", at("1 of 3", uninstall(GAME, 1.0, Some(("OK", false))), true, job_options())),
         (
             "jobs-panel-uninstall-failed",
-            at("2 of 3", uninstall(PARTLY, PARTLY_FREED, Some(("operation failed", true))), true, job_options()),
+            at("2 of 3", uninstall(PARTLY, PARTLY_FREED, Some(("Operation failed", true))), true, job_options()),
         ),
         ("activity-options", options_bottom()),
         ("activity-when-done-list", waiting(when_done("Nothing", false, true), Some(when_done_list()))),

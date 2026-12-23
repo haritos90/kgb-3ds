@@ -5,7 +5,7 @@ use ui::model::{Bottom, BottomScreen, Counts, JobDetail, JobList, JobPanel, JobR
 
 use super::jobs::{title_scan, update_check};
 use super::lists::{activity, items, job_options, job_row, marked, named, when_done};
-use super::{GB, LONG_TITLE, MB, history, own, text};
+use super::{GB, LONG_TITLE, MB, capital, history, own, text};
 
 const NEW: &str = "1.0.0";
 const NEWER: &str = "1.0.0 → 1.2.0";
@@ -117,15 +117,15 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
 pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
     let long = |kind: Kind, version| card(kind, (LONG_TITLE, version), None);
     let done = |kind: Kind, version| at(card(kind, (LONG_TITLE, version), Some(("OK", Tone::Good))), true);
-    let failed = card(Kind::Install, ("Cloud Archer Rising", "0.0.0"), Some(("insufficient SD space", Tone::Bad)));
-    let same = card(Kind::Install, (APP, "0.25.25"), Some((&text(Label::ErrorSameVersion), Tone::Bad)));
-    let refused = text(Label::ErrorCertificateWrongName);
+    let failed = card(Kind::Install, ("Cloud Archer Rising", "0.0.0"), Some(("Insufficient SD space", Tone::Bad)));
+    let same = card(Kind::Install, (APP, "0.25.25"), Some((&capital(Label::ErrorSameVersion), Tone::Bad)));
+    let refused = capital(Label::ErrorCertificateWrongName);
     let unproven = card(Kind::Install, ("Cloud Archer Rising", "1.2.0"), Some((&refused, Tone::Bad)));
     let mut save_kept = card(Kind::Update, ("Lantern Bay", NEWER), Some((&text(Label::JobOk), Tone::Good)));
     save_kept.note = text(Label::JobSaveKept);
     let mut save_restored = card(Kind::Downgrade, ("Lantern Bay", OLDER), Some((&text(Label::JobOk), Tone::Good)));
     save_restored.note = text(Label::JobSaveRestored);
-    let size_changed = text(Label::ErrorSaveSizeChanged);
+    let size_changed = capital(Label::ErrorSaveSizeChanged);
     let save_warning = card(Kind::Install, ("Puzzle Blocks", NEW), Some((&size_changed, Tone::Warn)));
     let mut save_cancelled =
         card(Kind::Downgrade, ("Lantern Bay", OLDER), Some((&text(Label::JobCancelled), Tone::Muted)));

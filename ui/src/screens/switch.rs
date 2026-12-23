@@ -37,12 +37,9 @@ pub(super) fn label(
     (ink, quiet): (u32, u32),
 ) {
     let end = put(canvas, Text::Body.inked(ink), x, base, right - x, name);
-    let words = |canvas: &Canvas, is_on: bool| {
-        let word = canvas.label(if is_on { Label::ValueOn } else { Label::ValueOff });
-        canvas.language.fill(Label::SwitchDefault, &[word])
-    };
-    if let Some(note) = note.map(str::to_string).or_else(|| default.map(|is_on| words(canvas, is_on))) {
+    let words = |is_on: bool| canvas.label(if is_on { Label::SwitchDefaultOn } else { Label::SwitchDefaultOff });
+    if let Some(note) = note.or_else(|| default.map(words)) {
         let at = end + Text::Body.width(" ");
-        put(canvas, Text::Body.inked(quiet), at, base, right - at, &note);
+        put(canvas, Text::Body.inked(quiet), at, base, right - at, note);
     }
 }

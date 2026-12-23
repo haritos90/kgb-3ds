@@ -81,7 +81,7 @@ use ui::model::{
 };
 
 use system::{system_old_top, system_top};
-use texts::{fill, language, text};
+use texts::{capital, fill, language, text};
 
 const GB: f64 = 1024.0 * 1024.0 * 1024.0;
 const MB: f64 = 1024.0 * 1024.0;

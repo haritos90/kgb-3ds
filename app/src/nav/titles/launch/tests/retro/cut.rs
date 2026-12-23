@@ -53,7 +53,7 @@ fn listed(bench: &mut Bench, (folder, ending): (&str, &str), count: usize, secti
 #[test]
 fn a_list_cut_at_its_limit_says_so_on_all_and_on_retro() {
     let mut bench = on("retro-cut", Tab::Home);
-    let heading = "Retro games · first 300".to_string();
+    let heading = "Retro games · First 300".to_string();
     assert!(listed(&mut bench, ("/roms/nes", "nes"), 310, "Retro").contains(&heading), "on All");
     bench.tap(Touch::Filter(RETRO_CHIP));
     assert_eq!(headings(&mut bench).0, [heading], "once on Retro");
@@ -82,7 +82,7 @@ fn ds_games_filling_the_list_say_so_on_gba_and_on_retro() {
     let mut bench = on("retro-cut-ds", Tab::Home);
     put(bench.app.sd.as_ref(), "/gba/Green Gem.gba", &[0; 0x200]);
     let shown = listed(&mut bench, ("/roms/nds", "nds"), 301, "DS");
-    assert!(shown.iter().any(|heading| heading.starts_with("DS games · first ")), "on All: {shown:?}");
+    assert!(shown.iter().any(|heading| heading.starts_with("DS games · First ")), "on All: {shown:?}");
     for chip in [GBA_CHIP, RETRO_CHIP] {
         bench.tap(Touch::Filter(chip));
         assert_eq!(headings(&mut bench), (Vec::new(), ONLY.into()), "chip {chip}");

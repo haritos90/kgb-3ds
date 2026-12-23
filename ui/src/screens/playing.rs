@@ -83,7 +83,7 @@ fn time_line(
     bar::progress(canvas, track, permille as f32 / PERMILLE as f32, colors.accent);
 }
 
-/// Such as "100%", or "muted" at zero.
+/// Such as "100%", or "Muted" at zero.
 fn volume_text(canvas: &Canvas, volume: u8) -> String {
     if volume == 0 {
         canvas.label(Label::MusicMuted).to_string()

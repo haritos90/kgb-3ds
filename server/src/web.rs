@@ -2,7 +2,7 @@
 
 use std::sync::OnceLock;
 
-use lang::{Label, Language};
+use lang::{Label, Language, capitalized};
 use miniz_oxide::inflate::decompress_to_vec;
 use sha2::{Digest, Sha256};
 
@@ -166,10 +166,11 @@ pub(crate) fn login(realm: Realm, notice: Notice, language: Language, theme: Web
         Notice::WrongPin => format!("<p class=\"error\">{}</p>", language.text(Label::PinPadWrong)),
         Notice::Expired => format!("<p class=\"error\">{}</p>", language.text(Label::WebPinExpired)),
         // Tickets are never held: name that way in.
-        Notice::Held(text) if realm == Realm::Normal => {
-            format!("<p class=\"error\">{text}</p><p>{}</p>", language.text(Label::WebPinHeld))
+        Notice::Held(cause) if realm == Realm::Normal => {
+            let (cause, way_in) = (capitalized(cause), language.text(Label::WebPinHeld));
+            format!("<p class=\"error\">{cause}</p><p>{way_in}</p>")
         }
-        Notice::Held(text) => format!("<p class=\"error\">{text}</p>"),
+        Notice::Held(cause) => format!("<p class=\"error\">{}</p>", capitalized(cause)),
     };
     LOGIN
         .replace("<!--error-->", &error)

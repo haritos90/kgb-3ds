@@ -12,7 +12,6 @@ use server::toast::Toast;
 
 use super::reading::Source;
 use crate::app::App;
-use crate::language;
 use crate::nav::lane::Lane;
 use crate::period::RETRY_PAUSE;
 
@@ -57,7 +56,7 @@ impl Marks {
             Ok(()) => self.queue[at].written = Some(play_later::turn()),
             Err(fault) => {
                 self.queue.remove(at);
-                app.refusals.toast(Toast::NotChanged, &[&language::cause(&fault)]);
+                app.refusals.because(Toast::NotChanged, fault);
             }
         }
     }

@@ -274,8 +274,8 @@ fn every_error_line_of_a_broken_file_fits_one_row() {
 #[test]
 fn the_refusal_of_a_broken_file_shows_both_lines_whole_on_a_row_each() {
     let cases = [
-        ("titles-panel-file-broken-2", "3DSX-2 · not a 3DSX file"),
-        ("titles-panel-file-broken-4", "3DSX-4 · ends inside its relocation counts"),
+        ("titles-panel-file-broken-2", "3DSX-2 · Not a 3DSX file"),
+        ("titles-panel-file-broken-4", "3DSX-4 · Ends inside its relocation counts"),
     ];
     for (name, error) in cases {
         let screen = sample(name);

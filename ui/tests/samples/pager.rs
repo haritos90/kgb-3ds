@@ -98,9 +98,9 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
     vec![
         ("browse-text", reader("inspect.log", "LOG file · 1.2 KB", (0, TEXT_ROWS, total))),
         ("browse-text-end", reader("inspect.log", "LOG file · 1.2 KB", (total - TEXT_ROWS, TEXT_ROWS, total))),
-        ("browse-text-cut", reader("inspect.log", "LOG file · 1.4 MB · first 256.0 KB", (0, TEXT_ROWS, 4096))),
+        ("browse-text-cut", reader("inspect.log", "LOG file · 1.4 MB · First 256.0 KB", (0, TEXT_ROWS, 4096))),
         ("browse-text-part", reader_shifted("inspect.log", "LOG file · 1.2 KB", (2, TEXT_ROWS, total), 7)),
         ("browse-text-loading", reader("inspect.log", "LOG file · 1.2 KB", (0, 0, 0))),
-        ("browse-text-long", reader(LONG_TEXT, "TXT file · 1023.9 MB · first 256.0 KB", (0, TEXT_ROWS, 9999))),
+        ("browse-text-long", reader(LONG_TEXT, "TXT file · 1023.9 MB · First 256.0 KB", (0, TEXT_ROWS, 9999))),
     ]
 }

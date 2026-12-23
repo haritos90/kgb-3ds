@@ -31,6 +31,11 @@ fn an_action_is_named_by_its_path_else_its_count_and_folder() {
         ("/3ds/Old Saves".into(), "/music/3 items".into())
     );
     assert_eq!(name(Kind::Move, &spread), "2 items");
+    let sweep = Job::new(Kind::Delete, Subject::UnusedTickets);
+    assert_eq!(
+        (sweep.title(english()), sweep.name(english())),
+        ("Delete unused tickets".into(), "Unused tickets".into())
+    );
     let measure = Job::new(Kind::Measure, Subject::of(&three));
     assert_eq!(measure.name(english()), measure.title(english()), "other work keeps its title");
     assert_eq!(Job::new(Kind::Delete, Subject::of(&one)).title(english()), "Delete Old Saves");

@@ -90,14 +90,14 @@ fn opening_updates_shows_facts_and_never_starts_work_or_reads_sd() {
     let expected_date = language::date(server::BUILT, settings.date);
     assert_eq!(fact(&rows, "Installed").value, format!("{} · {expected_date}", server::VERSION));
     assert!(rows.iter().all(|row| row.label != "Latest" && row.label != "Downloaded"));
-    assert_eq!((fact(&rows, "Checked").value.as_str(), fact(&rows, "Checked").tone), ("never", Tone::Muted));
-    assert_eq!((fact(&rows, "Homebrew").value.as_str(), fact(&rows, "Homebrew").tone), ("never checked", Tone::Muted));
+    assert_eq!((fact(&rows, "Checked").value.as_str(), fact(&rows, "Checked").tone), ("Never", Tone::Muted));
+    assert_eq!((fact(&rows, "Homebrew").value.as_str(), fact(&rows, "Homebrew").tone), ("Never checked", Tone::Muted));
     let library = fact(&rows, "Game library");
-    assert_eq!((library.value.as_str(), library.tone), ("never checked", Tone::Muted));
+    assert_eq!((library.value.as_str(), library.tone), ("Never checked", Tone::Muted));
     assert_eq!(shown.rows.rows.len(), 4);
     assert_eq!(
         (shown.rows.rows[0].name.as_str(), shown.rows.rows[0].value.as_str(), shown.rows.rows[0].tone),
-        ("Check for updates", "never checked", Tone::Muted)
+        ("Check for updates", "Never checked", Tone::Muted)
     );
     assert_eq!(a_hint(&mut bench).as_deref(), Some("Check"));
     // Installed date follows the date format setting.
@@ -133,7 +133,7 @@ fn manual_check_runs_every_check_even_when_start_checks_are_off() {
     let games_at = bench.app.homebrew.last_checked(Check::Games).expect("games check time kept");
     let shown = menu(&mut bench);
     let clock = language::clock(app_at, settings.time);
-    assert_eq!(shown.rows.rows[0].value, format!("up to date · {clock}"));
+    assert_eq!(shown.rows.rows[0].value, format!("Up to date · {clock}"));
     assert_eq!(shown.rows.rows[0].tone, Tone::Muted);
     assert_eq!(a_hint(&mut bench).as_deref(), Some("Check"));
     let rows = readings(&mut bench);
@@ -171,7 +171,7 @@ fn manual_check_with_off_shows_available_then_a_downloads_and_asks() {
     assert_eq!((shown.rows.rows[0].name.as_str(), shown.rows.rows[0].value.as_str()), ("Install update", NEWER));
     assert_eq!(shown.rows.rows[0].tone, Tone::Good);
     assert_eq!(shown.rows.rows[1].name, "Check for updates");
-    assert!(shown.rows.rows[1].value.starts_with("checked "));
+    assert!(shown.rows.rows[1].value.starts_with("Checked "));
     let rows = readings(&mut bench);
     assert_eq!(fact(&rows, "Latest").value, NEWER);
     assert!(fact(&rows, "Downloaded").value.contains(&language::size(package().len() as u64)));
@@ -205,12 +205,12 @@ fn failed_manual_check_toasts_once_and_start_failure_never_toasts() {
     assert_eq!(offline.toast().as_deref(), Some("Not checked: no Wi-Fi"));
     assert!(offline.toast().is_none(), "toast raised once");
     let shown = menu(&mut offline);
-    assert_eq!((shown.rows.rows[0].value.as_str(), shown.rows.rows[0].tone), ("could not check", Tone::Warn));
+    assert_eq!((shown.rows.rows[0].value.as_str(), shown.rows.rows[0].tone), ("Could not check", Tone::Warn));
     assert_eq!(a_hint(&mut offline).as_deref(), Some("Check"));
     let rows = readings(&mut offline);
-    assert_eq!((fact(&rows, "Checked").value.as_str(), fact(&rows, "Checked").tone), ("no Wi-Fi", Tone::Warn));
+    assert_eq!((fact(&rows, "Checked").value.as_str(), fact(&rows, "Checked").tone), ("No Wi-Fi", Tone::Warn));
     for table in ["Homebrew", "Game library"] {
-        assert_eq!((fact(&rows, table).value.as_str(), fact(&rows, table).tone), ("no Wi-Fi", Tone::Warn));
+        assert_eq!((fact(&rows, table).value.as_str(), fact(&rows, table).tone), ("No Wi-Fi", Tone::Warn));
     }
     assert!(rows.iter().all(|row| row.label != "Latest"));
     offline.press(Button::B);
@@ -243,13 +243,13 @@ fn checking_and_downloading_disable_a_and_show_live_values() {
     bench.app.homebrew.mark_checking();
     assert_eq!(
         (menu(&mut bench).rows.rows[0].value.as_str(), menu(&mut bench).rows.rows[0].tone),
-        ("checking", Tone::Muted)
+        ("Checking", Tone::Muted)
     );
     assert_eq!(a_hint(&mut bench), None);
     let rows = readings(&mut bench);
-    assert_eq!(fact(&rows, "Checked").value, "checking");
-    assert_eq!(fact(&rows, "Homebrew").value, "checking");
-    assert_eq!(fact(&rows, "Game library").value, "checking");
+    assert_eq!(fact(&rows, "Checked").value, "Checking");
+    assert_eq!(fact(&rows, "Homebrew").value, "Checking");
+    assert_eq!(fact(&rows, "Game library").value, "Checking");
     bench.press(Button::A);
     assert!(bench.asked().is_empty(), "A does nothing while checking");
     // Downloading shows version and percent, A does nothing.
@@ -352,7 +352,7 @@ fn deleting_or_installing_updates_the_page_and_system_row() {
     next.press(Button::A);
     answer(&mut next, Button::X);
     let shown = menu(&mut next);
-    assert!(shown.rows.rows[0].value.starts_with("checked "), "{}", shown.rows.rows[0].value);
+    assert!(shown.rows.rows[0].value.starts_with("Checked "), "{}", shown.rows.rows[0].value);
     assert_eq!(a_hint(&mut next).as_deref(), Some("Check"));
     // Installing clears the waiting release once tick runs.
     let mut installing = launched(
@@ -424,7 +424,7 @@ fn homebrew_outdated_count_shows_on_updates_without_visiting_titles() {
     let rows = readings(&mut current);
     assert_eq!(
         (fact(&rows, "Homebrew").value.as_str(), fact(&rows, "Homebrew").tone),
-        (format!("up to date · {clock}").as_str(), Tone::Plain)
+        (format!("Up to date · {clock}").as_str(), Tone::Plain)
     );
 }
 
@@ -437,7 +437,7 @@ fn a_failed_games_check_warns_alone_and_a_kept_count_stays() {
     let rows = readings(&mut first);
     let (checked, library) = (fact(&rows, "Checked"), fact(&rows, "Game library"));
     assert!(library.value.starts_with("2 games · "), "{}", library.value);
-    assert_eq!((checked.value.as_str(), fact(&rows, "Homebrew").value.as_str()), ("never", "never checked"));
+    assert_eq!((checked.value.as_str(), fact(&rows, "Homebrew").value.as_str()), ("Never", "Never checked"));
     // Another launch shows what the card holds, then the failure.
     let mut next = restarted(&first, Vec::new());
     open_updates(&mut next);
@@ -446,7 +446,7 @@ fn a_failed_games_check_warns_alone_and_a_kept_count_stays() {
     let rows = readings(&mut next);
     let library = fact(&rows, "Game library");
     assert_eq!((library.value.as_str(), library.tone), ("GitHub answered an error (404)", Tone::Warn));
-    assert_eq!(fact(&rows, "Homebrew").value, "never checked");
+    assert_eq!(fact(&rows, "Homebrew").value, "Never checked");
     let row = &menu(&mut next).rows.rows[0];
-    assert_eq!((row.value.as_str(), row.tone), ("could not check", Tone::Warn));
+    assert_eq!((row.value.as_str(), row.tone), ("Could not check", Tone::Warn));
 }

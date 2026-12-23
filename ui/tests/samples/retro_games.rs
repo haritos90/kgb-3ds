@@ -9,11 +9,11 @@ use ui::model::{
 use super::browse_bottom::{grid, one_item};
 use super::lists::{focused, pills_at, titles_bottom};
 use super::roms::{COUNTS, WRITTEN, list, rom_row};
-use super::title_more::{asking, cancelled, capital, question};
+use super::title_more::{asking, cancelled, question};
 use super::title_pages::{properties_bottom, properties_top};
 use super::title_table::{Card, file_form, panel, plain};
 use super::titles::{bytes, fact, section};
-use super::{MB, dates, fill, text};
+use super::{MB, capital, dates, fill, text};
 
 /// A game a card shows.
 struct Game {

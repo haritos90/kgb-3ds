@@ -4,6 +4,7 @@ use std::time::Instant;
 
 use server::music::player::Status;
 use ui::Label;
+use ui::lang::capitalized;
 use ui::model::controls::music;
 use ui::model::{Acts, Bottom, FilePanel, Key, Line, MiniPlayer, MusicView, Notice, Tone, Top};
 
@@ -118,7 +119,7 @@ impl State {
         }
         if let Some(refusal) = frame.app.music.refusal() {
             let lines = vec![
-                Line::new(refusal.record(language::current()), Tone::Warn),
+                Line::new(capitalized(&refusal.record(language::current())), Tone::Warn),
                 Line::new(language::string(Label::NoticeNoSoundFix), Tone::Muted),
                 Line::new(language::string(Label::NoticeNoSoundPath), Tone::Muted),
             ];

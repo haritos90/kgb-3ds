@@ -247,7 +247,7 @@ fn a_failed_check_row_says_who_answered_with_which_status() {
         [(404, "site_missing", "Report it if it lasts"), (503, "site_answered", "Try again later")]
     {
         let text = recent(status);
-        for who in ["GitHub", "site"] {
+        for who in ["GitHub", "Site"] {
             let message = format!("{who} answered an error ({status})");
             let row = format!(
                 "\"ok\":false,\"message\":\"{message}\",\"code\":\"{code}\",\"error\":\"{message}\",\"fix\":\"{fix}\""

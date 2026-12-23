@@ -2,6 +2,7 @@
 
 use server::changes::{self, Section};
 use ui::Label;
+use ui::lang::capitalized;
 use ui::model::{Bottom, BottomScreen, Key, ReaderSize, Release, Scroll, Status, Tab, Top, TopScreen};
 use ui::screens::{NoteText, Paragraph, paragraphs};
 
@@ -36,7 +37,7 @@ impl Notes {
     pub fn after_update(from: &str, size: ReaderSize) -> Notes {
         let news = changes::unpack();
         let title = language::fill(Label::UpdateDoneTitle, &[server::VERSION]);
-        let change = language::fill(Label::JobVersionChange, &[from, server::VERSION]);
+        let change = capitalized(&language::fill(Label::JobVersionChange, &[from, server::VERSION]));
         let head = [Paragraph::Title(title), Paragraph::Change(change), Paragraph::Gap];
         let all = head.into_iter().chain(paragraphs(&releases(&changes::news(&news, from)))).collect();
         let text = NoteText::new(all, size);

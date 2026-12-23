@@ -132,7 +132,7 @@ fn detail_of(app: &Sample, description: &str) -> StoreDetail {
         author: own(app.author),
         licence: own("GPL-3.0"),
         stars: stars(app.stars),
-        categories: vec![own("utility"), own("save-tool")],
+        categories: vec![own("Utility"), own("Save-tool")],
         version: own("2.4.1"),
         installed: String::new(),
         day: dates::full(app.day),
@@ -181,7 +181,7 @@ pub(super) fn long_card() -> StoreDetail {
         name: own("Yet Another Racing Clone: Local Wireless Multiplayer Edition 3DS"),
         author: own("Kestrel Labs, Nova Studio, Mira Alder (icon, banner, in app art)"),
         version: own("Lantern-Remote-3DS-v1.4.0"),
-        categories: vec![own("utility"), own("save-tool"), own("emulator")],
+        categories: vec![own("Utility"), own("Save-tool"), own("Emulator")],
         ..rest
     }
 }

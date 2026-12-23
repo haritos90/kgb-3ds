@@ -157,23 +157,23 @@ fn finished_install_card_shows_how_save_data_was_handled() {
     use server::failure::{Failure, Fault};
     let mut kept = FinishedInstall::new("game.cia", 4096, Duration::from_secs(2), None);
     kept.save = SaveNote::Kept;
-    assert_eq!(recent_detail(&kept).note, "save data kept");
+    assert_eq!(recent_detail(&kept).note, "Save data kept");
     let mut restored = FinishedInstall::new("blocks.cia", 4096, Duration::from_secs(2), None);
     restored.save = SaveNote::Restored;
-    assert_eq!(recent_detail(&restored).note, "save restored");
+    assert_eq!(recent_detail(&restored).note, "Save restored");
     let path = "/3ds/kgb/saves/dsiware/000480044B4A4F4A/2026-12-20_010203";
     let mut warned = FinishedInstall::new("blocks.cia", 4096, Duration::from_secs(2), None);
     warned.save = SaveNote::BackupKept;
     warned.save_backup = Some(path.into());
     warned.warning = Some(Fault { failure: Failure::SaveSizeChanged, detail: Some(path.into()) });
     let warned_card = recent_detail(&warned);
-    assert!(warned_card.peer.contains("save size changed, backup kept"), "{}", warned_card.peer);
+    assert!(warned_card.peer.contains("Save size changed, backup kept"), "{}", warned_card.peer);
     assert!(warned_card.note.is_empty(), "warning peer already names backup kept");
     let mut cancelled = FinishedInstall::new("blocks.cia", 4096, Duration::from_secs(2), Some(Fault::cancelled()));
     cancelled.save = SaveNote::BackupKept;
     cancelled.save_backup = Some(path.into());
     let cancelled_card = recent_detail(&cancelled);
-    assert_eq!((cancelled_card.peer.as_str(), cancelled_card.note.as_str()), ("Cancelled", "backup kept"));
+    assert_eq!((cancelled_card.peer.as_str(), cancelled_card.note.as_str()), ("Cancelled", "Backup kept"));
 }
 
 #[test]
@@ -181,11 +181,11 @@ fn a_failed_install_shows_its_advice_and_what_its_packages_warned_of() {
     let mut install = FinishedInstall::new("Lantern Sync", 4096, Duration::from_secs(2), Some(Failure::SdFull.into()));
     let alone = recent_detail(&install);
     let advice: Vec<_> = alone.advice.iter().map(|line| (line.text.as_str(), line.tone)).collect();
-    assert_eq!(advice, [(capitalized(Failure::SdFull.fix(language::current())).as_str(), Tone::Plain)]);
+    assert_eq!(advice, [(language::advice(Failure::SdFull).as_str(), Tone::Plain)]);
     install.warning = Some(Failure::ListStale.into());
     let warned = recent_detail(&install);
     assert_eq!(warned.advice.len(), 2);
-    assert_eq!(warned.advice[1], Line::alone(capitalized(&language::cause(&Failure::ListStale.into())), Tone::Warn));
+    assert_eq!(warned.advice[1], Line::alone(language::cause(&Failure::ListStale.into()), Tone::Warn));
     install.warning = None;
     install.dsiware = Some(41);
     assert_eq!(recent_detail(&install).advice[1].text, "DSiWare 41 of 40");

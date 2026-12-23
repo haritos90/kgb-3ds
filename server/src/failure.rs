@@ -190,7 +190,7 @@ impl Fault {
         matches!(self.failure, Failure::SiteAnswered | Failure::SiteMissing)
     }
 
-    /// The cause; an answered error names who and its status.
+    /// The cause mid-sentence; an answered error names who and status.
     pub fn cause(&self, language: Language) -> String {
         if !self.is_answered() {
             return self.failure.message(language).to_string();
@@ -209,10 +209,10 @@ impl Fault {
     /// Cause, way out and detail, as a person reads it.
     pub fn line(&self, language: Language) -> String {
         let (cause, fix) = (self.cause(language), self.failure.fix(language));
-        match self.besides() {
+        capitalized(&match self.besides() {
             Some(detail) => language.fill(Label::FaultLineDetailed, &[&cause, fix, detail]),
             None => language.fill(Label::FaultLine, &[&cause, fix]),
-        }
+        })
     }
 
     /// Cause and detail, as a log line keeps them.
@@ -225,7 +225,8 @@ impl Fault {
     /// `obj` with the key, cause, way out and any detail.
     pub fn json(&self, obj: Object, language: Language) -> Object {
         let (failure, obj) = (self.failure, obj.string("code", self.failure.key()));
-        let obj = obj.string("error", &self.cause(language)).string("fix", &capitalized(failure.fix(language)));
+        let obj = obj.string("error", &capitalized(&self.cause(language)));
+        let obj = obj.string("fix", &capitalized(failure.fix(language)));
         match self.besides() {
             Some(detail) => obj.string("detail", detail),
             None => obj,
@@ -316,12 +317,12 @@ mod tests {
         let raw = Fault::from(io::Error::new(io::ErrorKind::NotFound, "error C8804478 (fs)"));
         assert_eq!(
             (raw.status(), raw.line(Language::DEFAULT)),
-            (404, "not found, check the path (error C8804478 (fs))".into())
+            (404, "Not found, check the path (error C8804478 (fs))".into())
         );
         let known = Fault::from(Failure::Exists.io(io::ErrorKind::AlreadyExists));
         assert_eq!(
             (known.status(), known.line(Language::DEFAULT)),
-            (409, "exists already, choose another name".into())
+            (409, "Exists already, choose another name".into())
         );
         let detailed = Fault::from(Failure::TooLarge.io_with(io::ErrorKind::InvalidData, "at 0x8".into()));
         assert_eq!(detailed, Fault { failure: Failure::TooLarge, detail: Some("at 0x8".into()) });
@@ -333,7 +334,7 @@ mod tests {
         let body = raw.json(Object::new(), Language::DEFAULT).end();
         assert_eq!(
             body,
-            "{\"code\":\"not_found\",\"error\":\"not found\",\"fix\":\"Check the path\",\"detail\":\"rc 1\"}"
+            "{\"code\":\"not_found\",\"error\":\"Not found\",\"fix\":\"Check the path\",\"detail\":\"rc 1\"}"
         );
         let known = Fault::from(Failure::StorageFull).json(Object::new(), Language::DEFAULT).end();
         assert!(known.starts_with("{\"code\":\"storage_full\",") && !known.contains("detail"), "{known}");

@@ -3,7 +3,7 @@
 use std::net::IpAddr;
 use std::sync::Arc;
 
-use lang::{Label, Language, Locale, Marks};
+use lang::{Label, Language, Locale, Marks, capitalized};
 
 use crate::battery::{UNDER_PER_HOUR, Use};
 use crate::card::Wrap;
@@ -331,7 +331,7 @@ fn ended(
     };
     let obj = obj.bool("ok", failure.is_none());
     let obj = match (failure.or(warning), dsiware, needs_seed) {
-        (Some(fault), _, _) => fault.json(obj.string("message", &fault.cause(language)), language),
+        (Some(fault), _, _) => fault.json(obj.string("message", &capitalized(&fault.cause(language))), language),
         (None, Some(held), _) => obj.string("message", &dsiware::words(held, locale)),
         (None, None, true) => obj.string("message", language.text(Label::PromptNeedsSeed)),
         (None, None, false) => obj.string("message", language.text(Label::JobOk)),

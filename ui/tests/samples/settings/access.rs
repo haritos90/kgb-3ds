@@ -48,7 +48,7 @@ fn asked() -> (TopScreen, BottomScreen) {
 /// App password off: New app password waits under it.
 fn app_password_off() -> BottomScreen {
     let mut values = ROWS;
-    values[APP_PASSWORD].1 = "off";
+    values[APP_PASSWORD].1 = "Off";
     screen(rows(NEW_APP_PASSWORD, ACCESS_AT, &values))
 }
 
@@ -61,7 +61,7 @@ pub(super) fn tops() -> Vec<(&'static str, TopScreen)> {
             "settings-pin-off",
             TopScreen { status: open(status()), ..greyed_card(needing(sign_out_help("0 signed in"), PIN)) },
         ),
-        ("settings-app-password", switch_card(help("Access", "App password", "on"))),
+        ("settings-app-password", switch_card(help("Access", "App password", "On"))),
         ("settings-new-app-password", switch_card(new_password)),
         ("settings-new-app-password-off", greyed_card(help("Access", "New app password", ""))),
     ]

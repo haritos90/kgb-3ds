@@ -158,7 +158,7 @@ mod tests {
         let labels = at.tags.map(|tag| tag.map(|tag| tag.label));
         assert_eq!(labels, [None, Some(Label::NandPill), Some(Label::StatusDebug)]);
         let marks_x = at.marks.expect("marks fit");
-        assert_eq!(marks_x - at.left, 53);
+        assert_eq!(marks_x - at.left, 52);
     }
 
     #[test]
@@ -191,7 +191,7 @@ mod tests {
         // Wide NAND narrows before marks; safety pills stay whole.
         assert_eq!(labels, [Some(Label::StatusNoPin), Some(Label::NandPillShort), Some(Label::StatusDebug)]);
         let marks_x = at.marks.expect("marks still fit beside narrowed NAND");
-        assert_eq!(marks_x - at.left, 40);
+        assert_eq!(marks_x - at.left, 39);
         assert!(status_marks_fit(&open, Language::DEFAULT));
         // Short clock keeps all three wide pills and marks.
         let short_clock = Status { clock: "14:05".into(), ..open.clone() };
@@ -208,7 +208,7 @@ mod tests {
             at_max.tags.map(|tag| tag.map(|tag| tag.label)),
             [Some(Label::StatusNoPin), Some(Label::NandPillShort), Some(Label::StatusDebug)]
         );
-        assert_eq!(at_max.marks.unwrap() - at_max.left, 33);
+        assert_eq!(at_max.marks.unwrap() - at_max.left, 32);
         // Negative room after safety pills drops the pair.
         let (picked, fitted) = fit_marks_and_tags([260, 250, 245], 248);
         assert_eq!((picked, fitted), (2, None));

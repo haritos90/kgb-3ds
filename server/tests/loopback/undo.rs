@@ -74,7 +74,7 @@ fn a_package_in_the_undo_space_is_not_installed_by_its_path() {
     let kept = format!("3ds/kgb/undo/{}/0/game.cia", last_undo(&fixture).unwrap());
     for deletes in ["", "&delete=1"] {
         let refused = answer(&fixture, "POST", &format!("/:api/install?path=/{kept}{deletes}"), 403);
-        assert!(refused.contains("kept for undo only"), "{refused}");
+        assert!(refused.contains("Kept for undo only"), "{refused}");
     }
     assert!(fixture.root.join(&kept).exists() && fixture.state.transfers().is_empty());
 }

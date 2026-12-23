@@ -185,8 +185,8 @@ pub fn diag_top() -> TopScreen {
             ("System version", "11.17.0-50J"),
             ("Initial version", "9.0.0-20J"),
             ("SD CID", "0123456789ABCDEF0123456789ABCDEF"),
-            ("NAND CID", "hidden"),
-            ("Device ID", "hidden"),
+            ("NAND CID", "Hidden"),
+            ("Device ID", "Hidden"),
         ]),
         table: None,
     };
@@ -240,7 +240,7 @@ fn diag_bottom_at(cursor: usize) -> BottomScreen {
 /// The Battery page with a given Use rate.
 fn battery_top(use_rate: String, is_charging: bool) -> TopScreen {
     let row = |label: Label, value: String| Pair::new(text(label), value);
-    let (charging, adapter) = if is_charging { ("yes", "connected") } else { ("no", "disconnected") };
+    let (charging, adapter) = if is_charging { ("Yes", "Connected") } else { ("No", "Disconnected") };
     let rows = vec![
         row(Label::DiagLevel, fill(Label::PercentSmall, &["53"])),
         row(Label::DiagCharging, own(charging)),

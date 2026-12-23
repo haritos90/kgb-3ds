@@ -263,7 +263,7 @@ fn the_log_api_carries_each_line_with_its_type() {
     let after = fixture.call("GET", &format!("/:api/log?since={}", before + 3), &[], b"");
     let since = after.text();
     assert!(since.contains("\"lines\":[{") && since.matches("\"type\"").count() == 1, "{since}");
-    let values = r#""values":{"path":"/d","cause":{"code":"not_found","error":"not found","fix":"Check the path"}}}]}"#;
+    let values = r#""values":{"path":"/d","cause":{"code":"not_found","error":"Not found","fix":"Check the path"}}}]}"#;
     assert!(
         since.ends_with(&format!(r#""type":"error","level":"key","text":"LIST /d: not found",{values}"#)),
         "{since}"

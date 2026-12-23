@@ -138,7 +138,7 @@ fn needs(row: usize) -> Option<usize> {
 
 /// Whether `row` acts: its needs are on and act.
 fn acts(row: usize, values: &[(&str, &str)]) -> bool {
-    needs(row).is_none_or(|on| values[on].1 == "on" && acts(on, values))
+    needs(row).is_none_or(|on| values[on].1 == "On" && acts(on, values))
 }
 
 /// A greyed row's brackets: the setting it requires.
@@ -153,7 +153,7 @@ fn listed(i: usize, values: &[(&str, &str)]) -> MenuRow {
         return MenuRow::heading(own(name), String::new());
     }
     let switch = SWITCHES.iter().find(|(at, _)| *at == i);
-    let switch = switch.map(|(_, default)| Switch { is_on: value == "on", default: Some(*default) });
+    let switch = switch.map(|(_, default)| Switch { is_on: value == "On", default: Some(*default) });
     let opens = match switch {
         Some(switch) => Opens::Switch(switch),
         None if i == FOLDER || i == MUSIC_FOLDER => Opens::Folder,
@@ -208,9 +208,9 @@ const LOG_ROWS_AT: i32 = top_at(HOME_LOG, 3);
 /// Debugging, Home at Key: the log screen shows verbose lines.
 fn debugging(cursor: usize) -> BottomScreen {
     let mut values = ROWS;
-    values[HOME_LOG].1 = "key";
-    values[SYSTEM_LOG].1 = "verbose";
-    values[DEBUG_OPTIONS].1 = "on";
+    values[HOME_LOG].1 = "Key";
+    values[SYSTEM_LOG].1 = "Verbose";
+    values[DEBUG_OPTIONS].1 = "On";
     screen(rows(cursor, LOG_ROWS_AT, &values))
 }
 
@@ -235,7 +235,7 @@ fn old_3ds() -> BottomScreen {
 /// The top of the list, the PIN off.
 fn pin_off(cursor: usize) -> BottomScreen {
     let mut values = ROWS;
-    values[PIN].1 = "off";
+    values[PIN].1 = "Off";
     screen(rows(cursor, ACCESS_AT, &values))
 }
 
@@ -303,22 +303,22 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
         ("settings-folder", folder_top("/3ds/kgb/screenshots")),
         ("settings-folder-chosen", folder_top(CHOSEN)),
         ("settings-folder-long", folder_top(LONG_PATH)),
-        ("settings-switch", switch_top("on")),
-        ("settings-edited", switch_top("off")),
+        ("settings-switch", switch_top("On")),
+        ("settings-edited", switch_top("Off")),
         ("settings-port-list", super::picking(card(restart_help("Port", "80")))),
         ("settings-restart", card(restart_help("Port", "80"))),
-        ("settings-restart-nand", greyed_card(needing(restart_help("NAND access", "off"), DEBUG_OPTIONS))),
+        ("settings-restart-nand", greyed_card(needing(restart_help("NAND access", "Off"), DEBUG_OPTIONS))),
         ("settings-top", card(SettingHelp { default: Some(own("Dark")), ..help("Display", "Theme", "Dark") })),
         (
             "settings-language",
             card(SettingHelp { default: Some(own("English")), ..help("Display", "Language", "English") }),
         ),
-        ("settings-tab-animation", switch_card(help("Display", "Tab animation", "on"))),
-        ("settings-tab-animation-off", switch_card(help("Display", "Tab animation", "off"))),
-        ("settings-status-marks-off", status_marks_top("off", None)),
-        ("settings-status-marks-on", status_marks_top("on", Some(StatusMarks::from_percents(Some(42), Some(63))))),
-        ("settings-access", switch_card(help("Access", "PIN", "on"))),
-        ("settings-auto-start", switch_card(help("Server", "Auto-start server", "on"))),
+        ("settings-tab-animation", switch_card(help("Display", "Tab animation", "On"))),
+        ("settings-tab-animation-off", switch_card(help("Display", "Tab animation", "Off"))),
+        ("settings-status-marks-off", status_marks_top("Off", None)),
+        ("settings-status-marks-on", status_marks_top("On", Some(StatusMarks::from_percents(Some(42), Some(63))))),
+        ("settings-access", switch_card(help("Access", "PIN", "On"))),
+        ("settings-auto-start", switch_card(help("Server", "Auto-start server", "On"))),
         ("settings-qr-life", qr_life_top(QR_LIVES[2])),
         ("settings-qr-life-list", super::picking(qr_life_top(QR_LIVES[2]))),
         ("settings-qr-life-one", qr_life_top(QR_LIVES[0])),
@@ -337,8 +337,8 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
         ("settings", editor_keys_top(EDITOR_KEY_VALUES[0])),
         ("settings-editor-keys-list", super::picking(editor_keys_top(EDITOR_KEY_VALUES[0]))),
         ("settings-editor-keys-vim", editor_keys_top(EDITOR_KEY_VALUES[1])),
-        ("settings-job-led", job_led_top("off")),
-        ("settings-job-led-on", job_led_top("on")),
+        ("settings-job-led", job_led_top("Off")),
+        ("settings-job-led-on", job_led_top("On")),
         ("settings-web-theme", web_theme_top(WEB_THEMES[0])),
         ("settings-web-theme-list", super::picking(web_theme_top(WEB_THEMES[0]))),
         ("settings-web-theme-light", web_theme_top(WEB_THEMES[2])),
@@ -376,14 +376,14 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         (
             "settings-screenshots-apart",
             // Folder selected: the row shows its value, not a pill.
-            screen(valued(FOLDER, top_at(SCREENSHOTS, 4), (SCREENSHOTS, "separate files"))),
+            screen(valued(FOLDER, top_at(SCREENSHOTS, 4), (SCREENSHOTS, "Separate files"))),
         ),
         ("settings-folder", page(FOLDER, top_at(FOLDER, 4))),
         // Back from the chooser: the new folder waits.
         ("settings-folder-chosen", edited(FOLDER, top_at(FOLDER, 4), (FOLDER, CHOSEN))),
         ("settings-folder-long", edited(FOLDER, top_at(FOLDER, 4), (FOLDER, LONG_PATH))),
         ("settings-switch", page(WEB_PAGE, top_at(WEB_PAGE, 3))),
-        ("settings-edited", edited(WEB_PAGE, top_at(WEB_PAGE, 3), (WEB_PAGE, "off"))),
+        ("settings-edited", edited(WEB_PAGE, top_at(WEB_PAGE, 3), (WEB_PAGE, "Off"))),
         // Half a row up: part rows at both edges.
         ("settings-scrolled", page(LID, top_at(LID, 3) + MENU_WINDOW.pitch / 2)),
         ("settings-port-list", picked(page(PORT, top_at(PORT, 3)), "Port", &PORTS, 0, 0)),
@@ -394,10 +394,10 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         ("settings-language", page(LANGUAGE, 0)),
         ("settings-tab-animation", page(TAB_ANIMATION, 0)),
         // Turned off: Undo changes shows until applied.
-        ("settings-tab-animation-off", edited(TAB_ANIMATION, 0, (TAB_ANIMATION, "off"))),
+        ("settings-tab-animation-off", edited(TAB_ANIMATION, 0, (TAB_ANIMATION, "Off"))),
         ("settings-status-marks-off", page(STATUS_MARKS, 0)),
         // Turned on: Undo changes shows while previewing marks.
-        ("settings-status-marks-on", edited(STATUS_MARKS, 0, (STATUS_MARKS, "on"))),
+        ("settings-status-marks-on", edited(STATUS_MARKS, 0, (STATUS_MARKS, "On"))),
         ("settings-access", page(PIN, ACCESS_AT)),
         ("settings-auto-start", page(AUTO_START, ACCESS_AT)),
         ("settings-qr-life-pin-off", pin_off(QR_LIFE)),
@@ -418,7 +418,7 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
             picked(page(TOUCH_DELAY, top_at(TOUCH_DELAY, 4)), "Debounce delay", &TOUCH_DELAYS, 2, 2),
         ),
         // Off chosen, then the next row.
-        ("settings-touch-delay-off", edited(DATE, top_at(TOUCH_DELAY, 4), (TOUCH_DELAY, "off"))),
+        ("settings-touch-delay-off", edited(DATE, top_at(TOUCH_DELAY, 4), (TOUCH_DELAY, "Off"))),
         ("settings-touch-delay-comma", valued_page(TOUCH_DELAY, TOUCH_DELAYS_COMMA[2])),
         (
             "settings-touch-delay-comma-list",
@@ -434,7 +434,7 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         ("settings-editor-keys-vim", edited(DATE, top_at(EDITOR_KEYS, 4), (EDITOR_KEYS, EDITOR_KEY_VALUES[1]))),
         ("settings-job-led", page(JOB_LED, top_at(JOB_LED, 3))),
         // Switched on: Undo changes shows until applied.
-        ("settings-job-led-on", edited(JOB_LED, top_at(JOB_LED, 3), (JOB_LED, "on"))),
+        ("settings-job-led-on", edited(JOB_LED, top_at(JOB_LED, 3), (JOB_LED, "On"))),
         ("settings-web-theme", page(WEB_THEME, 0)),
         ("settings-web-theme-list", picked(page(WEB_THEME, 0), "Web theme", &WEB_THEMES, 0, 0)),
         ("settings-theme-gruvbox", themed(WEB_THEMES[3], WEB_THEMES[4])),

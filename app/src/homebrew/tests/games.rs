@@ -180,7 +180,7 @@ fn an_index_that_cannot_be_made_is_tried_once_and_says_why() {
     let ended = ends(&next.app);
     let [(GAMES, JobEnd::Failed(fault))] = ended.as_slice() else { panic!("{ended:?}") };
     assert_eq!(next.app.homebrew.check_state(GAMES), CheckState::Failed(fault.clone()));
-    let why = format!("Check game library: {}", crate::language::cause(fault));
+    let why = format!("Check game library: {}", fault.cause(crate::language::current()));
     assert!(log(&next.app).iter().any(|line| line.starts_with(&why)), "{why}");
 }
 

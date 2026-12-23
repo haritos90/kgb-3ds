@@ -2,7 +2,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use server::failure::Failure;
+use server::failure::Fault;
 use server::lock::LockExt;
 use server::toast::Toast;
 
@@ -28,9 +28,9 @@ impl Refusals {
         self.0.locked().toast = Some(Raised::new(toast, values));
     }
 
-    /// Raises `toast`, its gap holding `failure`'s cause.
-    pub fn because(&self, toast: Toast, failure: Failure) {
-        self.toast(toast, &[language::cause_of(failure)]);
+    /// Raises `toast`, its gap holding `fault`'s cause.
+    pub fn because(&self, toast: Toast, fault: impl Into<Fault>) {
+        self.toast(toast, &[&fault.into().cause(language::current())]);
     }
 
     /// Opens the blocked prompt: `why` `name` cannot be acted on.

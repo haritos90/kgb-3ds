@@ -200,7 +200,7 @@ impl Tickets {
 fn why_unread(failure: Failure) -> String {
     match failure {
         Failure::NoSdTitles => language::string(Label::EmptyNoSdTitles),
-        other => language::cause_of(other).to_string(),
+        other => language::cause(&other.into()),
     }
 }
 

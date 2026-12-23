@@ -4,6 +4,7 @@ use server::catalog::{Genre, Listed};
 use server::config::RegionFirst;
 use server::store::{Filter, Sort, SortKey};
 use ui::Label;
+use ui::lang::capitalized;
 use ui::model::{Bottom, Cell, Grid, Key, Opens, Place, StoreSection, Tone};
 use ui::screens::MENU_WINDOW;
 
@@ -140,7 +141,9 @@ impl State {
             Choice::Section => opener(Label::ViewSection, language::string(self.section.label())),
             Choice::Sort(key) => Cell { is_current: *key == sort.key, ..cell(sort_label(*key), String::new()) },
             Choice::Direction => cell(Label::ViewOrder, direction_label(sort.is_descending).to_string()),
-            Choice::Category => opener(Label::ViewCategory, self.homebrew.category.clone().unwrap_or_else(all)),
+            Choice::Category => {
+                opener(Label::ViewCategory, self.homebrew.category.as_deref().map_or_else(all, capitalized))
+            }
             Choice::Kind => opener(
                 Label::ViewType,
                 games.kind.map_or_else(all, |kind| language::string(game_card::kind_label(kind))),
@@ -241,7 +244,7 @@ impl State {
         let narrowed = self.homebrew.narrowed();
         let category = |at: usize| {
             let (name, count) = match at.checked_sub(1).and_then(|at| narrowed.categories.get(at)) {
-                Some((name, count)) => (name.clone(), *count),
+                Some((name, count)) => (capitalized(name), *count),
                 None => (all(), narrowed.every),
             };
             let tone = if Some(at) == used { Tone::Accent } else { Tone::Muted };

@@ -26,7 +26,6 @@ use server::toast::Toast;
 use self::games::Library;
 use self::run::{Bring, JobCheck, Run, Running};
 use crate::app::App;
-use crate::language;
 
 /// Outcome of the latest run of one check.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -397,7 +396,7 @@ impl App {
                     *homebrew.track(check).state.locked() = CheckState::Failed(fault.clone());
                 }
                 homebrew.bump();
-                self.refusals.toast(Toast::NotChecked, &[&language::cause(&fault)]);
+                self.refusals.because(Toast::NotChecked, fault);
             }
         }
         started.is_ok()

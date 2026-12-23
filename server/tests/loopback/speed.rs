@@ -101,14 +101,14 @@ fn the_internet_probe_answers_the_fetchs_own_cause() {
     let refused = probe(FetchError::Refused, "");
     assert_eq!(
         (refused.status, refused.text()),
-        (502, r#"{"code":"secure_failed","error":"secure connection failed","fix":"Try again later"}"#)
+        (502, r#"{"code":"secure_failed","error":"Secure connection failed","fix":"Try again later"}"#)
     );
     let limited = probe(FetchError::Certificate(Refusal::Unsupported(Unsupported::NameConstraints)), "?check=on");
     assert_eq!(
         (limited.status, limited.text()),
         (
             502,
-            r#"{"code":"certificate_unsupported","error":"certificate not supported","fix":"Report it if it lasts","detail":"NameConstraints"}"#,
+            r#"{"code":"certificate_unsupported","error":"Certificate not supported","fix":"Report it if it lasts","detail":"NameConstraints"}"#,
         )
     );
     let distrusted = probe(FetchError::Certificate(Refusal::UnknownAuthority(Untrusted::Distrusted)), "?check=on");
@@ -116,7 +116,7 @@ fn the_internet_probe_answers_the_fetchs_own_cause() {
         (distrusted.status, distrusted.text()),
         (
             502,
-            r#"{"code":"unknown_authority","error":"unknown certificate authority","fix":"Check the Wi-Fi settings","detail":"Distrusted"}"#,
+            r#"{"code":"unknown_authority","error":"Unknown certificate authority","fix":"Check the Wi-Fi settings","detail":"Distrusted"}"#,
         )
     );
 }

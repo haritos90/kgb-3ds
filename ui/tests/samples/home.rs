@@ -6,7 +6,7 @@ use ui::model::{
     TopScreen,
 };
 
-use super::texts::{self, fill, text};
+use super::texts::{self, capital, fill, text};
 use super::{hints, home_facts, home_off_top, home_top, log, own};
 
 /// One device: name, address, received, sent and whether active.
@@ -232,7 +232,7 @@ fn link_question(links: usize, lines: Vec<Line>) -> Prompt {
 
 /// A refused line, named as the prompt names it.
 fn link_refused(name: &str, cause: Label) -> Prompt {
-    let said = |label: Label, tone: Tone| Line::new(ui::lang::capitalized(&text(label)), tone);
+    let said = |label: Label, tone: Tone| Line::new(capital(label), tone);
     let lines = vec![said(cause, Tone::Plain), said(Label::FixCheckLink, Tone::Muted)];
     let keys = (None, None, text(Label::ButtonBack));
     link_prompt(&text(Label::PromptCannotInstall), name, lines, keys)
@@ -376,7 +376,7 @@ fn offline_bottom() -> BottomScreen {
     let mut screen = home_off_bottom();
     if let Bottom::Home(home) = &mut screen.body {
         (home.stops_server, home.is_online, home.detail_tone) = (true, false, Tone::Warn);
-        home.detail = ui::lang::capitalized(&text(Label::NoteWaitingForWifi));
+        home.detail = capital(Label::NoteWaitingForWifi);
     }
     screen
 }
@@ -387,7 +387,7 @@ fn offline_top() -> TopScreen {
     screen.status.wifi = 0;
     screen.hints = hints(&[(&[Key::A], "Stop"), (&[Key::Select], "Screens off"), (&[Key::Start], "Exit")]);
     if let Top::Home(home) = &mut screen.body {
-        (home.serve, home.note) = (Serve::Waiting, ui::lang::capitalized(&text(Label::NoteWaitingForWifi)));
+        (home.serve, home.note) = (Serve::Waiting, capital(Label::NoteWaitingForWifi));
     }
     screen
 }

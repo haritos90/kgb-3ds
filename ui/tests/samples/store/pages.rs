@@ -15,7 +15,7 @@ use super::{later, on_store};
 
 /// Apps in a category, as the picker counts them.
 const CATEGORIES: [(&str, usize); 6] =
-    [("", 410), ("emulator", 38), ("game", 164), ("media", 52), ("save-tool", 21), ("utility", 97)];
+    [("", 410), ("Emulator", 38), ("Game", 164), ("Media", 52), ("Save-tool", 21), ("Utility", 97)];
 /// What the search holds in the samples.
 const QUERY: &str = "em";
 
@@ -274,7 +274,7 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         ("store-options-unlisted", list_options(own("Harbor Sync"), vec![unknown], "")),
         ("store-options-searched", options(QUERY)),
         ("store-view", homebrew_view(0, Label::ViewAscending, &all, 1)),
-        ("store-view-stars", homebrew_view(1, Label::ViewDescending, "utility", 2)),
+        ("store-view-stars", homebrew_view(1, Label::ViewDescending, "Utility", 2)),
         ("store-categories", categories(5)),
         ("store-section-page", sections(StoreSection::Games)),
         ("store-games-view", games_view(true, 0, 0)),

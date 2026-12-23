@@ -41,9 +41,9 @@ const TWL_NEIGHBOURS: [&str; 2] = ["sys/TWLFontTable.dat", "shared1/other.dat"];
 const SHORT: [&str; 2] = ["rw/sys/SECURE~1", "private/MOVABL~1.SED"];
 /// Starts what every made-up file holds.
 const MARK: &str = "made-up bytes of ";
-const TEXT: &str = "unique to this console, do it on the console";
+const TEXT: &str = "Unique to this console, do it on the console";
 const JSON: &str =
-    "{\"code\":\"unique_to_console\",\"error\":\"unique to this console\",\"fix\":\"Do it on the console\"}";
+    "{\"code\":\"unique_to_console\",\"error\":\"Unique to this console\",\"fix\":\"Do it on the console\"}";
 const READ_ONLY: &str = "NAND is read-only, do it on the console";
 
 /// A method, a path, headers and the answer expected.

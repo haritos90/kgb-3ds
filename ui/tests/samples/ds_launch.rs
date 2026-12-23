@@ -5,8 +5,8 @@ use ui::model::{BottomScreen, Command, Hint, Key, Line, Prompt, Tone, TopScreen}
 
 use super::browse_bottom::{grid, one_item};
 use super::roms::{KART, ds_asked, kart_panel};
-use super::title_more::{asking, cancelled, capital, question};
-use super::{art, fill, text};
+use super::title_more::{asking, cancelled, question};
+use super::{art, capital, fill, text};
 
 /// The game's file once renamed, then once moved.
 const RENAMED: &str = "Dash Karts DS.nds";

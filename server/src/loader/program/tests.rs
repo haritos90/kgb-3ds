@@ -328,10 +328,10 @@ fn a_broken_file_answers_as_not_a_program_with_its_code() {
     let fault = Fault::from(unfit);
     assert_eq!((fault.failure, fault.detail.as_deref()), (Failure::NotAProgram, Some("3DSX-4")));
     let answer = fault.json(Object::new(), Language::DEFAULT).end();
-    let said = r#"{"code":"not_a_program","error":"not a 3DSX program","fix":"Check the file","detail":"3DSX-4"}"#;
+    let said = r#"{"code":"not_a_program","error":"Not a 3DSX program","fix":"Check the file","detail":"3DSX-4"}"#;
     assert_eq!(answer, said);
     assert_eq!(fault.status(), 415);
-    assert_eq!(fault.line(Language::DEFAULT), "not a 3DSX program, check the file (3DSX-4)");
+    assert_eq!(fault.line(Language::DEFAULT), "Not a 3DSX program, check the file (3DSX-4)");
     let plain = Fault::from(Unfit::from(Failure::NotFound));
     assert_eq!((plain.failure, plain.detail), (Failure::NotFound, None));
 }

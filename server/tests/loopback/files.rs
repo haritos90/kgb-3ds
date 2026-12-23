@@ -214,7 +214,7 @@ fn a_folder_an_upload_writes_into_is_not_deleted() {
     wait_until(|| fixture.root.join("busy/.f0.bin.part").exists());
     let refused = fixture.call("DELETE", "/busy", &[], b"");
     assert_eq!(refused.status, 409);
-    assert!(refused.text().contains("upload still running"), "{}", refused.text());
+    assert!(refused.text().contains("Upload still running"), "{}", refused.text());
     assert_eq!(fixture.call("DELETE", "/busy/f0.bin", &[], b"").status, 404);
     client.send(&vec![7; 100_000 - 7]);
     assert_eq!(client.response(false).status, 201);

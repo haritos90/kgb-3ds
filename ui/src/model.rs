@@ -371,7 +371,7 @@ pub struct HomeControls {
     pub is_serving: bool,
     /// The A button stops the server; otherwise it starts it.
     pub stops_server: bool,
-    /// Such as "Port 80 · web page · Bonjour".
+    /// Such as "Port 80 · Web page · Bonjour".
     pub detail: String,
     /// Muted, or Warn while the server waits for Wi-Fi.
     pub detail_tone: Tone,

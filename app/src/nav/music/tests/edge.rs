@@ -432,7 +432,7 @@ fn playing_volume_bar_and_options_adjust_clamp_mute_and_persist() {
     settled(&bench.app);
     assert_eq!(bench.app.music.view().volume, 0);
     let Bottom::Grid(grid) = bench.screens().1.body else { panic!("not Options grid") };
-    assert_eq!(grid.cells[5].value, "muted");
+    assert_eq!(grid.cells[5].value, "Muted");
     bench.press(Key::Left);
     settled(&bench.app);
     assert_eq!(bench.app.music.view().volume, 0, "clamps at 0");

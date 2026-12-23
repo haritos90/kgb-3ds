@@ -2,6 +2,7 @@
 
 use std::collections::BTreeSet;
 
+use ui::lang::capitalized;
 use ui::{Label, Language};
 
 /// A row's form split into the words around its gaps.
@@ -77,13 +78,17 @@ pub fn of(drawn: &str, language: Language) -> Option<&'static str> {
     if !drawn.chars().any(|character| marks.contains(&character)) {
         return None;
     }
-    let forms = Label::ALL.iter().copied().flat_map(|label| {
-        let forms = language.text(label).split('|').map(|form| Pieces { label, words: words(form) });
-        forms.collect::<Vec<_>>()
-    });
-    let rated = forms
+    let forms = |written: fn(&str) -> String| {
+        let labels = Label::ALL.iter().copied();
+        let of_label = move |label: Label| {
+            language.text(label).split('|').map(move |form| Pieces { label, words: words(&written(form)) })
+        };
+        labels.flat_map(of_label)
+    };
+    // Where a line begins, a row is raised.
+    let rated = (forms(str::to_string).chain(forms(capitalized)))
         .filter(|candidate| candidate.letters() > 0)
         .filter_map(|candidate| candidate.likeness(drawn).map(|like| (like, candidate)));
-    let best = rated.min_by_key(|(like, pieces)| (*like, std::cmp::Reverse(pieces.letters()), pieces.label as usize));
+    let best = rated.min_by_key(|(like, pieces)| (*like, std::cmp::Reverse(pieces.letters())));
     best.map(|(_, pieces)| pieces.label.key())
 }

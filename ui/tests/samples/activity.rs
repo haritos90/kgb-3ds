@@ -1,6 +1,6 @@
 //! Activity's one list in sections, its cards and Options.
 
-use ui::lang::{Label, capitalized};
+use ui::lang::Label;
 use ui::model::{
     Bottom, BottomScreen, Cell, Counts, Grid, Hint, JobDetail, JobLine, JobList, JobPanel, JobRow, Key, Kind, Line,
     List, Tab, Tone, TopScreen,
@@ -8,7 +8,7 @@ use ui::model::{
 use ui::screens::JOB_LIST_ROWS;
 
 use super::lists::{activity, items, job_options, job_row, marked, named, when_done};
-use super::{GB, MB, fill, history, own, text};
+use super::{GB, MB, capital, fill, history, own, text};
 
 /// Lines under headings; sections without rows stay out.
 pub(super) fn sections(active: Vec<JobRow>, queued: Vec<JobRow>, done: Vec<JobRow>) -> Vec<JobLine> {
@@ -221,7 +221,7 @@ fn installed_card() -> JobDetail {
 
 /// A line of what to do after a job ended.
 fn advice(label: Label, tone: Tone) -> Line {
-    Line::alone(capitalized(&text(label)), tone)
+    Line::alone(capital(label), tone)
 }
 
 /// A failed run of the Store, its whole size counted.
@@ -231,7 +231,7 @@ fn failed_run() -> JobRow {
 
 fn failed_run_card() -> JobDetail {
     let advice = vec![advice(Label::FixFreeSpace, Tone::Plain), advice(Label::ErrorListStale, Tone::Warn)];
-    JobDetail { advice, ..card(&failed_run(), &text(Label::ErrorSdFull), "", false) }
+    JobDetail { advice, ..card(&failed_run(), &capital(Label::ErrorSdFull), "", false) }
 }
 
 /// The same run, newest of the ended.
@@ -241,13 +241,13 @@ fn after_a_failed_run() -> Vec<JobLine> {
 
 fn failed_card() -> JobDetail {
     let advice = vec![advice(Label::FixTryAgain, Tone::Plain)];
-    JobDetail { advice, ..card(&ended()[1], "operation failed", "", false) }
+    JobDetail { advice, ..card(&ended()[1], "Operation failed", "", false) }
 }
 
 /// The warned install's card: done, the list may lag.
 fn warned_card() -> JobDetail {
     let advice = vec![advice(Label::FixRefresh, Tone::Plain)];
-    JobDetail { name: own("Checkpoint"), advice, ..card(&kept()[0], &text(Label::ErrorListStale), "", false) }
+    JobDetail { name: own("Checkpoint"), advice, ..card(&kept()[0], &capital(Label::ErrorListStale), "", false) }
 }
 
 /// The finished install that passed the HOME Menu's room.
@@ -258,7 +258,7 @@ fn crowded_card() -> JobDetail {
 
 /// The card of an upload the app closed on.
 fn interrupted_card() -> JobDetail {
-    card(&kept()[1], &text(Label::ErrorInterrupted), "", false)
+    card(&kept()[1], &capital(Label::ErrorInterrupted), "", false)
 }
 
 fn waiting_card() -> JobDetail {

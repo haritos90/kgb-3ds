@@ -32,7 +32,7 @@ impl Note {
             Note::Stopped => plain(Label::NoteStopped),
             Note::Serving => plain(Label::NoteServing),
             Note::PortBusy(port) => language::fill(Label::NotePortBusy, &[&port.to_string()]),
-            Note::StartFailed(fault) => language::fill(Label::NoteStartFailed, &[&language::cause(fault)]),
+            Note::StartFailed(fault) => language::fill(Label::NoteStartFailed, &[&fault.cause(language::current())]),
             Note::Exit => plain(Label::NoteExit),
             Note::WaitingForWifi => plain(Label::NoteWaitingForWifi),
             Note::Restarting => plain(Label::NoteRestarting),

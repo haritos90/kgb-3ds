@@ -74,9 +74,9 @@ fn every_change_on_the_game_card_is_refused_and_copies_come_out() {
         let answer = fixture.call(method, path, headers, body);
         assert_eq!(answer.status, 403, "{method} {path}: {}", answer.text());
         let expected = if path.starts_with("/:api/") {
-            "{\"code\":\"game_card_read_only\",\"error\":\"the game card is read-only\",\"fix\":\"Choose another place\"}"
+            "{\"code\":\"game_card_read_only\",\"error\":\"The game card is read-only\",\"fix\":\"Choose another place\"}"
         } else {
-            "the game card is read-only, choose another place"
+            "The game card is read-only, choose another place"
         };
         assert_eq!(answer.text(), expected, "{method} {path}");
     }

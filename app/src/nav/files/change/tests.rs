@@ -69,7 +69,7 @@ fn is_said(bench: &Bench) -> bool {
 
 /// Whether the refusal on screen gives `why`.
 fn is_refused(bench: &Bench, why: Failure) -> bool {
-    let cause = crate::language::cause_of(why);
+    let cause = why.message(crate::language::current());
     bench.app.refusals.take_toast().is_some_and(|toast| format!("{toast:?}").contains(cause))
 }
 
@@ -155,7 +155,7 @@ fn files_neither_shows_a_list_of_links_nor_takes_it_elsewhere() {
         for action in [Action::Copy, Action::Move, Action::Rename] {
             go_to(&mut bench, dirs::APP);
             choose(&mut bench, paths::name(file), action);
-            let cause = crate::language::cause_of(Failure::LinksUnreadable);
+            let cause = Failure::LinksUnreadable.message(crate::language::current());
             assert!(bench.toast().is_some_and(|said| said.contains(cause)), "{action:?} of {file}");
             assert!(bench.nav.files.manager.clipboard.is_none() && bench.nav.files.manager.typing.is_none());
         }

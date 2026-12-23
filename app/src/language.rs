@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use server::config::Settings;
 use server::failure::{Failure, Fault};
 use server::time::{self, DateFormat, Formats, TimeFormat};
-use ui::lang::NumberFormat;
+use ui::lang::{NumberFormat, capitalized};
 use ui::{Label, Language, Locale};
 
 /// Stands in for a value that is not known.
@@ -102,12 +102,12 @@ pub fn size(bytes: u64) -> String {
     ui::screens::size(bytes, locale())
 }
 
-/// A fault's cause alone, for a short slot.
+/// A fault's cause alone, such as "Exists already".
 pub fn cause(fault: &Fault) -> String {
-    fault.cause(current())
+    capitalized(&fault.cause(current()))
 }
 
-/// A failure's cause, such as "exists already".
-pub fn cause_of(failure: Failure) -> &'static str {
-    text(failure.message_label())
+/// A failure's way out alone, such as "Try again".
+pub fn advice(failure: Failure) -> String {
+    capitalized(failure.fix(current()))
 }

@@ -124,7 +124,7 @@ impl State {
             }
             Err(SetError::Failed(fault)) => {
                 self.homebrew.reload();
-                app.refusals.toast(Toast::NotChanged, &[&language::cause(&fault)]);
+                app.refusals.because(Toast::NotChanged, fault);
                 return None;
             }
         };

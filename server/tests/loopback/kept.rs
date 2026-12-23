@@ -92,7 +92,7 @@ fn the_settings_cannot_be_read_in_any_form_yet_stay_listed() {
         assert!(answer.text().contains(expected) && !answer.text().contains("kmtp"), "{method} {path}");
     }
     let copied = fixture.call("COPY", SETTINGS, &away, b"");
-    assert_eq!((copied.status, copied.text()), (403, "settings change on the console, do it on the console"));
+    assert_eq!((copied.status, copied.text()), (403, "Settings change on the console, do it on the console"));
     assert!(!fixture.root.join("backup").exists() && !fixture.root.join("stolen.ini").exists());
     assert!(fixture.state.finished_installs().is_empty() && fixture.state.transfers().is_empty());
     let listed = fixture.call("GET", "/:api/ls?path=/3ds/kgb", &[], b"").text().to_string();
@@ -124,7 +124,7 @@ fn lists_of_links_are_neither_read_nor_changed() {
         fs::write(fixture.root.join(&path[1..]), token).unwrap();
         for (method, asked) in [("GET", path.to_string()), ("GET", format!("/:api/hash?path={path}"))] {
             let answer = fixture.call(method, &asked, &[], b"");
-            let is_refused = answer.status == 403 && answer.text().contains("the links in it can hold a secret token");
+            let is_refused = answer.status == 403 && answer.text().contains("The links in it can hold a secret token");
             assert!(is_refused, "{asked}: {}", answer.text());
         }
         let (away, onto) = ([("Destination", "/moved.txt")], [("Destination", path)]);
@@ -139,7 +139,7 @@ fn lists_of_links_are_neither_read_nor_changed() {
         for Ask { method, path, headers, body } in changes {
             let answer = fixture.call(method, path, headers, body);
             assert_eq!(answer.status, 403, "{method} {path}: {}", answer.text());
-            assert!(answer.text().contains("settings change on the console"), "{method} {path}: {}", answer.text());
+            assert!(answer.text().contains("Settings change on the console"), "{method} {path}: {}", answer.text());
         }
         assert_eq!(fs::read(fixture.root.join(&path[1..])).unwrap(), token);
     }
@@ -194,7 +194,7 @@ fn every_change_of_an_app_file_or_its_folders_is_refused() {
     for Ask { method, path, headers, body } in asks {
         let answer = fixture.call(method, path, headers, body);
         assert_eq!(answer.status, 403, "{method} {path}: {}", answer.text());
-        assert!(answer.text().contains("settings change on the console"), "{method} {path}: {}", answer.text());
+        assert!(answer.text().contains("Settings change on the console"), "{method} {path}: {}", answer.text());
     }
     for (file, bytes) in KEPT {
         assert_eq!(fs::read(fixture.root.join(file)).unwrap(), bytes, "{file}");

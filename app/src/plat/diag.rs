@@ -27,6 +27,7 @@ use super::wifi::CONFIG_LEVEL;
 use super::{Plat, battery, buttons, card, wifi_bars};
 
 use ui::Label;
+use ui::lang::capitalized;
 use ui::model::{Facts, Pair, Table, TableRow};
 
 use crate::language;
@@ -82,7 +83,7 @@ fn dash(value: Option<String>) -> String {
 }
 
 fn word(is_on: bool, yes: Label, no: Label) -> String {
-    language::string(if is_on { yes } else { no })
+    capitalized(language::text(if is_on { yes } else { no }))
 }
 
 /// A configuration block of `N` bytes.

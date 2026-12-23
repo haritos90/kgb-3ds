@@ -243,7 +243,7 @@ fn a_restore_over_a_save_that_does_not_open_says_so_and_writes_nothing() {
     let ended = bench.ended();
     let Some((Kind::Restore, JobEnd::Failed(fault))) = ended.last() else { panic!("{ended:?}") };
     let (line, logged) = (fault.line(lang::Language::DEFAULT), bench.logged());
-    let advice = "save unreadable, start the game once, then restore again";
+    let advice = "Save unreadable, start the game once, then restore again";
     assert!(line.starts_with(advice), "{line}");
     let said = "RESTORE Skyglider: Resort: save unreadable";
     assert!(logged.iter().any(|line| line.starts_with(said)), "{logged:?}");

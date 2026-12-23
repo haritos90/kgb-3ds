@@ -2,7 +2,7 @@
 
 use ui::Language;
 use ui::edit::Document;
-use ui::lang::{Label, capitalized};
+use ui::lang::Label;
 use ui::model::FileKind::{Folder, Package, Text};
 use ui::model::{
     Bottom, BottomScreen, CaretMove, Command, EditorPage, FileEntry, FileKind, FileList, Focus, Hint, Key, KeyPage,
@@ -15,7 +15,7 @@ mod vim;
 
 use super::browse_bottom::{asking, fact, grid, info, panel, prompt, text_item};
 use super::picture::Noted;
-use super::{GB, fill, own, status, text};
+use super::{GB, capital, fill, own, status, text};
 
 const FOLDERS: &str = "/3ds/Pixel Quest/";
 const NAME: &str = "config.ini";
@@ -260,10 +260,7 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         ("editor-refused-settings", refused(&text(Label::EditOwnSettings), &text(Label::EditInSettings), SIZE)),
         ("editor-refused-nand", refused(&text(Label::EditNandOff), &text(Label::EditEnableNand), SIZE)),
         ("editor-refused-undo", refused(&text(Label::EditUndoSpace), &text(Label::EditRestoreFirst), SIZE)),
-        (
-            "editor-refused-busy",
-            refused(&capitalized(&text(Label::ErrorTransfersRunning)), &capitalized(&text(Label::FixWait)), SIZE),
-        ),
+        ("editor-refused-busy", refused(&capital(Label::ErrorTransfersRunning), &capital(Label::FixWait), SIZE)),
     ]
     .into_iter()
     .chain(vim::bottoms())

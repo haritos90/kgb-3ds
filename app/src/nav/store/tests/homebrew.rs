@@ -93,19 +93,19 @@ fn a_category_from_view_narrows_the_list_and_its_counts() {
     let mut bench = stocked("store-category");
     choose_view(&mut bench, "Category");
     let shown = menu(&mut bench);
-    let wanted = [("All", "7"), ("game", "3"), ("media", "2"), ("save-tool", "1"), ("utility", "2")];
+    let wanted = [("All", "7"), ("Game", "3"), ("Media", "2"), ("Save-tool", "1"), ("Utility", "2")];
     assert_eq!(pairs(&shown), wanted);
     assert_eq!((shown.title.as_str(), shown.note.as_str(), shown.rows.cursor), ("Category", "View", Some(0)));
     bench.tap(Touch::Row(2));
     let cells = grid(&mut bench).cells;
-    assert_eq!(cells.last().map(|cell| cell.value.as_str()), Some("media"));
+    assert_eq!(cells.last().map(|cell| cell.value.as_str()), Some("Media"));
     bench.press(Key::B);
     let shown = list(&mut bench);
     assert_eq!((shown.counts, shown.is_narrowed), (vec![2, 1, 0, 1], true));
     assert_eq!(names(&mut bench), named(&[("Ember Player", Standing::Installed), ("Ion Sketch", Standing::New)]));
     // Its page opens on the category in use.
     choose_view(&mut bench, "Category");
-    assert_eq!(at_cursor(&mut bench), "media");
+    assert_eq!(at_cursor(&mut bench), "Media");
     bench.press(Key::B);
     assert_eq!(grid(&mut bench).title, "View", "B goes back to View");
     bench.press(Key::B);
@@ -113,7 +113,7 @@ fn a_category_from_view_narrows_the_list_and_its_counts() {
     assert!(names(&mut bench).is_empty(), "no media app has an update");
     choose_view(&mut bench, "Category");
     let page = menu(&mut bench);
-    assert_eq!(pairs(&page), [("All", "1"), ("save-tool", "1"), ("utility", "1")]);
+    assert_eq!(pairs(&page), [("All", "1"), ("Save-tool", "1"), ("Utility", "1")]);
     assert!(page.rows.rows.iter().all(|row| row.tone == ui::model::Tone::Muted), "none is the one in use");
 }
 
@@ -280,7 +280,7 @@ fn details_and_the_card_tell_each_standing() {
     let wanted = [
         ("Licence", "gpl-3.0"),
         ("Stars", "211 stars"),
-        ("Categories", "utility, save-tool"),
+        ("Categories", "Utility, Save-tool"),
         ("About", "Backs up save data."),
         ("Latest", "2.4.1"),
     ];

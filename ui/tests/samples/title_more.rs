@@ -10,7 +10,7 @@ use super::activity::{card, finished, jobs, panel, sections, window};
 use super::browse_bottom::{grid, one_item};
 use super::lists::{MONSTER, detail, focused, job_row, marked, named, title_panel, titles_bottom};
 use super::titles::bytes;
-use super::{MB, art, fill, own, text};
+use super::{MB, art, capital, fill, own, text};
 
 /// Quarry Hunters' title ID, naming its export folder.
 const GAME: u64 = 0x0004_0000_0012_6300;
@@ -95,13 +95,6 @@ fn delete_file() -> BottomScreen {
 fn asked_list(keys: Vec<Hint>) -> TopScreen {
     let list = super::titles::tops().into_iter().find(|(name, _)| *name == "titles-list-homebrew-file").unwrap().1;
     focused(TopScreen { hints: keys, ..list }, Focus::Item)
-}
-
-/// A text as a refusal's line starts it.
-pub(super) fn capital(label: Label) -> String {
-    let words = text(label);
-    let mut letters = words.chars();
-    letters.next().map_or_default(|first| first.to_uppercase().chain(letters).collect())
 }
 
 /// Why the file cannot launch: its cause, then the fix.

@@ -306,7 +306,7 @@ fn a_path_too_long_for_its_spare_is_refused_before_anything_changes() {
     let refused = |method: &str, from: &str, headers: &[(&str, String)]| {
         let headers: Vec<(&str, &str)> = headers.iter().map(|(name, value)| (*name, value.as_str())).collect();
         let answer = fixture.call(method, &target(from), &headers, b"new");
-        assert!(answer.status == 400 && answer.text().starts_with("path too long"), "{method}: {}", answer.text());
+        assert!(answer.status == 400 && answer.text().starts_with("Path too long"), "{method}: {}", answer.text());
     };
     refused("PUT", &path, &[]);
     assert!(names(&fixture, "/d").is_empty());
@@ -334,7 +334,7 @@ fn tight() -> String {
 }
 
 fn is_too_long(answer: &Response) -> bool {
-    answer.status == 400 && answer.text().starts_with("path too long")
+    answer.status == 400 && answer.text().starts_with("Path too long")
 }
 
 #[test]

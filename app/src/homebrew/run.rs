@@ -20,7 +20,6 @@ use server::time;
 use server::toast::Toast;
 
 use super::{CheckState, Homebrew, Kept, Library};
-use crate::language;
 use crate::nav::Refusals;
 use crate::platform::{Download, Platform};
 
@@ -324,7 +323,7 @@ impl Run {
         if self.is_manual
             && let Some(fault) = fault
         {
-            self.refusals.toast(Toast::NotChecked, &[&language::cause(&fault)]);
+            self.refusals.because(Toast::NotChecked, fault);
         }
     }
 

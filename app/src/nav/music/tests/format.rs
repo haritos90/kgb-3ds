@@ -22,13 +22,13 @@ fn format_of(codec: Codec, rate: u32, channels: u8, kbps: u32) -> Format {
 
 #[test]
 fn format_line_omits_zero_bitrate_trims_khz_and_shows_channels() {
-    assert_eq!(format_line(&format_of(Codec::Mp3, 44_100, 2, 320)), "MP3 · 320 kb/s · 44.1 kHz · stereo");
-    assert_eq!(format_line(&format_of(Codec::Ogg, 44_100, 2, 0)), "OGG · 44.1 kHz · stereo");
-    assert_eq!(format_line(&format_of(Codec::Flac, 48_000, 2, 0)), "FLAC · 48 kHz · stereo");
-    assert_eq!(format_line(&format_of(Codec::Flac, 96_000, 2, 1411)), "FLAC · 1411 kb/s · 96 kHz · stereo");
-    assert_eq!(format_line(&format_of(Codec::Wav, 22_050, 1, 352)), "WAV · 352 kb/s · 22.05 kHz · mono");
-    assert_eq!(format_line(&format_of(Codec::Wav, 11_025, 1, 0)), "WAV · 11.025 kHz · mono");
-    assert_eq!(format_line(&format_of(Codec::Wav, 8_000, 1, 128)), "WAV · 128 kb/s · 8 kHz · mono");
+    assert_eq!(format_line(&format_of(Codec::Mp3, 44_100, 2, 320)), "MP3 · 320 kb/s · 44.1 kHz · Stereo");
+    assert_eq!(format_line(&format_of(Codec::Ogg, 44_100, 2, 0)), "OGG · 44.1 kHz · Stereo");
+    assert_eq!(format_line(&format_of(Codec::Flac, 48_000, 2, 0)), "FLAC · 48 kHz · Stereo");
+    assert_eq!(format_line(&format_of(Codec::Flac, 96_000, 2, 1411)), "FLAC · 1411 kb/s · 96 kHz · Stereo");
+    assert_eq!(format_line(&format_of(Codec::Wav, 22_050, 1, 352)), "WAV · 352 kb/s · 22.05 kHz · Mono");
+    assert_eq!(format_line(&format_of(Codec::Wav, 11_025, 1, 0)), "WAV · 11.025 kHz · Mono");
+    assert_eq!(format_line(&format_of(Codec::Wav, 8_000, 1, 128)), "WAV · 128 kb/s · 8 kHz · Mono");
 }
 
 #[test]

@@ -35,7 +35,7 @@ pub(super) fn toast(saved: &io::Result<Vec<String>>) -> Shown {
             let toast = if paths.len() > 1 { Toast::ScreenshotsSaved } else { Toast::ScreenshotSaved };
             Shown::raise(toast, &[paths.first().map_or("", |path| paths::parent(path))], now)
         }
-        Err(error) => Shown::raise(Toast::ScreenshotNotSaved, &[&language::cause(&Fault::of_io(error))], now),
+        Err(error) => Shown::raise(Toast::ScreenshotNotSaved, &[&Fault::of_io(error).cause(language::current())], now),
     }
 }
 

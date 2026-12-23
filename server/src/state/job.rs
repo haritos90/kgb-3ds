@@ -1,6 +1,6 @@
 //! A job: its kind and what it works on.
 
-use lang::{Label, Locale};
+use lang::{Label, Locale, capitalized};
 
 use crate::config::Check;
 use crate::paths;
@@ -386,6 +386,9 @@ impl Job {
             Subject::Path(path) => path.clone(),
             Subject::InFolder { folder, .. } if self.kind.names_action() => {
                 paths::join(folder, &self.subject.text(locale))
+            }
+            Subject::UnusedTickets | Subject::UnusedMods if self.kind.names_action() => {
+                capitalized(&self.subject.text(locale))
             }
             subject if self.kind.names_action() => subject.text(locale),
             _ => self.title(locale),

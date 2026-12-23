@@ -128,10 +128,10 @@ size_log_kilobytes	SMALL	60	10	{}K
 size_log_megabytes	SMALL	60	10	{}M
 size_log_gigabytes	SMALL	60	10	{}G
 size_log_terabytes	SMALL	60	10	{}T
-status_debug	TINY	60	12	debug
+status_debug	TINY	60	12	Debug
 status_no_pin	TINY	60	12	No PIN
 status_pin	SMALL	40	6	PIN
-status_pin_off	TITLE	96	10	off
+status_pin_off	TITLE	96	10	Off
 status_nand_pin	SMALL	80	13	NAND PIN
 setting_default	SMALL	60	10	Default
 setting_last	SMALL	60	10	Last
@@ -177,9 +177,10 @@ picture_damaged	BODY	260	37	Picture damaged
 setting_debug_options	BODY	240	34	Debug options
 setting_debug_options_note	SMALL	1068	180	Adds pages and readings used to test the app. Not needed for everyday use.
 setting_group_debug	SMALL	356	60	Debug
-value_on	BIG	60	4	on
-value_off	BOLD	60	8	off
-switch_default	BODY	120	17	(default {})
+value_on	BIG	60	4	On
+value_off	BOLD	60	8	Off
+switch_default_on	BODY	120	17	(default on)
+switch_default_off	BODY	120	17	(default off)
 setting_requires_note	BODY	170	24	(requires {})
 setting_requires	SMALL	60	10	Requires
 setting_nand_access	BODY	240	34	NAND access
@@ -480,9 +481,9 @@ title_game_file	BODY	240	34	Game file
 title_properties	BODY	240	34	Details
 title_launch	BODY	240	34	Launch
 title_launch_retroarch	BODY	240	34	Launch RetroArch
-title_launch_no_app	SMALL	170	28	not a launchable title
-title_launch_running	SMALL	170	28	already running
-title_launch_no_file	SMALL	170	28	game file missing
+title_launch_no_app	SMALL	170	28	Not a launchable title
+title_launch_running	SMALL	170	28	Already running
+title_launch_no_file	SMALL	170	28	Game file missing
 title_export	BODY	240	34	Export
 title_uninstall	BODY	240	34	Uninstall
 title_delete	BODY	240	34	Delete
@@ -613,8 +614,8 @@ time_moment_tight	BOLD	40	5	{date} {time}
 setting_preview_keep_serving	BIG	356	26	Keep serving
 setting_long_keep_serving	BODY	560	80	Keep serving the web page when the lid is closed
 setting_preview_sleep	BIG	356	26	Sleep
-value_keep_serving	BOLD	170	23	keep serving
-value_sleep	BOLD	170	23	sleep
+value_keep_serving	BOLD	170	23	Keep serving
+value_sleep	BOLD	170	23	Sleep
 setting_screens_off	BODY	110	15	Screens off after
 setting_screens_off_note	SMALL	1068	180	The app will automatically turn off both screens after the specified time. Helps to save battery charge.
 setting_preview_never	BIG	356	26	Never
@@ -622,7 +623,7 @@ setting_preview_one_minute	BIG	356	26	1 minute
 setting_preview_five_minutes	BIG	356	26	5 minutes
 setting_preview_fifteen_minutes	BIG	356	26	15 minutes
 setting_preview_minutes	BIG	356	26	{} minute|{} minutes
-value_screens_never	BOLD	170	23	never
+value_screens_never	BOLD	170	23	Never
 value_one_minute	BOLD	170	23	1 min
 value_five_minutes	BOLD	170	23	5 min
 value_fifteen_minutes	BOLD	170	23	15 min
@@ -655,10 +656,10 @@ setting_list_at_start	BODY	170	24	Check homebrew at start
 setting_list_at_start_note	SMALL	712	120	Looks for newer versions of the homebrew apps on the SD card each time the app is launched. Shown on the {tab_titles} tab.
 setting_games_at_start	BODY	240	34	Check game library at start
 setting_games_at_start_note	SMALL	712	120	Looks for a newer games table each time the app is launched. Its facts show on the {tab_titles} tab.
-setting_never	SMALL	300	50	never
+setting_never	SMALL	300	50	Never
 setting_preview_off	BIG	356	26	Off
-value_download	BOLD	170	23	download
-value_install	BOLD	170	23	install
+value_download	BOLD	170	23	Download
+value_install	BOLD	170	23	Install
 setting_preview_download	BIG	356	26	Download
 setting_preview_install	BIG	356	26	Download and install
 setting_list_no_updates	BODY	240	34	No automatic updates
@@ -699,7 +700,7 @@ job_unused_mods	TITLE	260	29	unused mods
 action_undo	BOLD	140	19	Undo
 action_forget	BODY	140	20	Delete forever
 fact_undo	SMALL	60	10	Undo
-job_undoable	SMALL	110	18	can be undone
+job_undoable	SMALL	110	18	Can be undone
 setup_undo_card	BODY	840	120	Your total SD card size is {total}, there is {free} free space on it. Recommended cache size - {size}.
 setup_head	TITLE	140	15	Setup
 setup_greeting	TITLE	356	40	Hello! Let's configure the app first
@@ -727,9 +728,9 @@ setting_system_log	BODY	170	24	{tab_system} log level
 setting_preview_key	BIG	356	26	Key
 setting_preview_normal	BIG	356	26	Normal
 setting_preview_verbose	BIG	356	26	Verbose
-value_key	BOLD	170	23	key
-value_normal	BOLD	170	23	normal
-value_verbose	BOLD	170	23	verbose
+value_key	BOLD	170	23	Key
+value_normal	BOLD	170	23	Normal
+value_verbose	BOLD	170	23	Verbose
 setting_group_screenshots	SMALL	356	60	Screenshot options
 setting_screenshots	BODY	170	24	Screenshots
 setting_screenshots_note	SMALL	1068	180	Saves both screens in one picture, or the top and the bottom screen as separate files.
@@ -741,8 +742,8 @@ setting_new_3ds	SMALL	300	50	New 3DS
 setting_folder	BODY	170	24	Screenshots folder
 setting_preview_both_in_one	BIG	356	26	Both screens in one file
 setting_preview_top_and_bottom_apart	BIG	356	26	Top and bottom separate files
-value_both_in_one	BOLD	170	23	in one file
-value_apart	BOLD	170	23	separate files
+value_both_in_one	BOLD	170	23	In one file
+value_apart	BOLD	170	23	Separate files
 control_scroll	SMALL	56	9	Scroll
 control_page	FINE	56	10	Page
 control_screens_off	FINE	56	10	Screens off
@@ -768,7 +769,7 @@ home_not_serving	BIG	250	18	Standing by
 home_bonjour_starting	BODY	200	28	Bonjour starting
 home_bonjour_off	BODY	200	28	Bonjour off
 home_port	SMALL	80	13	Port {}
-home_web_page	SMALL	80	13	web page
+home_web_page	SMALL	80	13	Web page
 home_bonjour	SMALL	70	11	Bonjour
 note_stopped	SMALL	237	40	stopped
 note_serving	SMALL	237	40	serving
@@ -857,7 +858,7 @@ unit_mib	BOLD	120	16	{} MiB
 unit_mhz	BOLD	120	16	{} MHz
 unit_us	BOLD	120	16	{} µs
 unit_px	SMALL	36	6	{} px
-debug_default	BOLD	120	16	default
+debug_default	BOLD	120	16	Default
 option_default	SMALL	64	10	(default)
 debug_system	BOLD	120	16	System
 debug_unit_mbps	SMALL	50	8	MB/s
@@ -912,12 +913,12 @@ job_installed_update	TITLE	260	29	Installed update {}
 job_installed_downgrade	TITLE	260	29	Installed downgrade {}
 job_version_change	TITLE	260	29	{from} → {to}
 job_on_nand	SMALL	110	18	{} on NAND
-job_save_kept	SMALL	110	18	save data kept
-job_save_restored	SMALL	110	18	save restored
-job_save_backup_kept	SMALL	110	18	backup kept
+job_save_kept	SMALL	110	18	Save data kept
+job_save_restored	SMALL	110	18	Save restored
+job_save_backup_kept	SMALL	110	18	Backup kept
 job_cancelled	SMALL	110	18	Cancelled
 job_available	SMALL	110	18	{} available
-job_ready	SMALL	110	18	ready to install
+job_ready	SMALL	110	18	Ready to install
 job_check	TITLE	260	29	Homebrew updates
 job_check_app	TITLE	260	29	KGB updates
 job_games	TITLE	260	29	Games table
@@ -1020,7 +1021,7 @@ encryption_encrypted	LABEL	72	11	Encrypted
 encryption_seed	LABEL	72	11	Needs a seed
 state_game_file_missing	SMALL	170	28	Game file missing
 value_nand	LABEL	60	9	NAND
-value_never	LABEL	60	9	never
+value_never	LABEL	60	9	Never
 uninstall_base_with_saves	BODY	220	31	Base game (with saves)
 uninstall_dlc_of	BODY	220	31	DLC · {installed} of {total}
 uninstall_dlc_items	BODY	220	31	DLC · {}
@@ -1206,9 +1207,9 @@ files_lead_region	SMALL	133	22	{lead} · {region}
 files_selected	SMALL	150	25	{} selected
 files_selected_size	SMALL	200	33	{count} selected · {size}
 files_summary	SMALL	200	33	{} · {}
-text_first	SMALL	150	25	first {}
-files_clipboard_move	SMALL	120	20	{} · move
-files_clipboard_copy	SMALL	120	20	{} · copy
+text_first	SMALL	150	25	First {}
+files_clipboard_move	SMALL	120	20	{} · Move
+files_clipboard_copy	SMALL	120	20	{} · Copy
 list_pair	SMALL	150	25	{}, {}
 detail_pair	SMALL	150	25	{} · {}
 fault_line	SMALL	316	53	{cause}, {fix}
@@ -1364,14 +1365,14 @@ rename_part_box_art	BODY	140	20	box art
 rename_part_icon	BODY	140	20	icon
 prompt_broken_homebrew	BODY	260	37	This .3dsx homebrew is broken:
 prompt_broken_line	BODY	260	37	{code} · {words}
-broken_short	BODY	200	28	shorter than its header
-broken_magic	BODY	200	28	not a 3DSX file
-broken_sizes	BODY	200	28	impossible sizes
-broken_counts	BODY	200	28	ends inside its relocation counts
-broken_code	BODY	200	28	ends inside its code
-broken_rodata	BODY	200	28	ends inside its read-only data
-broken_data	BODY	200	28	ends inside its data
-broken_tables	BODY	200	28	ends inside its relocation tables
+broken_short	BODY	200	28	Shorter than its header
+broken_magic	BODY	200	28	Not a 3DSX file
+broken_sizes	BODY	200	28	Impossible sizes
+broken_counts	BODY	200	28	Ends inside its relocation counts
+broken_code	BODY	200	28	Ends inside its code
+broken_rodata	BODY	200	28	Ends inside its read-only data
+broken_data	BODY	200	28	Ends inside its data
+broken_tables	BODY	200	28	Ends inside its relocation tables
 prompt_install_running	BODY	260	37	Work still running
 prompt_delete_title	TITLE	260	29	Delete?
 prompt_delete_many	TITLE	260	29	Delete {} item?|Delete {} items?
@@ -1539,14 +1540,14 @@ diag_battery	SMALL	130	22	Battery
 diag_hardware	BODY	130	18	Hardware
 diag_storage	SMALL	130	22	Storage
 diag_misc	BODY	130	18	Misc
-diag_connected	SMALL	130	22	connected
-diag_disconnected	SMALL	130	22	disconnected
+diag_connected	BOLD	130	18	Connected
+diag_disconnected	BOLD	130	18	Disconnected
 diag_yes	BOLD	130	18	yes
 diag_no	BOLD	130	18	no
-diag_inserted	SMALL	130	22	inserted
-diag_empty	SMALL	130	22	empty
-diag_none	SMALL	130	22	none
-diag_ds_card	SMALL	130	22	ds card
+diag_inserted	SMALL	130	22	Inserted
+diag_empty	SMALL	130	22	Empty
+diag_none	SMALL	130	22	None
+diag_ds_card	SMALL	130	22	DS card
 diag_3ds_card	SMALL	130	22	3ds card
 diag_language_japanese	SMALL	130	22	Japanese
 diag_language_english	SMALL	130	22	English
@@ -1574,9 +1575,9 @@ diag_use_rate_measuring	BOLD	130	18	Measuring
 diag_use_rate_charging	BOLD	130	18	Charging
 diag_use_rate_under	BOLD	130	18	Under {} %/h
 diag_use_rate_figure	BOLD	170	23	{rate} %/h, about {power} W (last {minutes} min)
-diag_brightness_auto	SMALL	130	22	{} · auto
-diag_brightness_manual	SMALL	130	22	{} · manual
-diag_hidden	BOLD	130	18	hidden
+diag_brightness_auto	SMALL	130	22	{} · Auto
+diag_brightness_manual	SMALL	130	22	{} · Manual
+diag_hidden	BOLD	130	18	Hidden
 debug_row_clocks	BODY	240	34	Clocks
 debug_row_screenshot	BODY	240	34	Screenshot
 screenshot_saved	BODY	300	43	Screenshot taken and saved to {}
@@ -1611,7 +1612,7 @@ clocks_offset	BODY	240	34	User offset
 clocks_set_system	BODY	240	34	Set system time
 clocks_set_hardware	BODY	240	34	Set hardware clock
 clocks_sync	BODY	240	34	Sync clocks
-clocks_checking	SMALL	120	20	checking
+clocks_checking	SMALL	120	20	Checking
 fact_system_time	SMALL	150	25	System time
 fact_hardware_clock	SMALL	150	25	Hardware clock
 fact_user_offset	SMALL	150	25	User offset
@@ -1622,7 +1623,7 @@ clocks_behind_seconds	BOLD	200	27	{} s behind
 clocks_ahead_seconds	BOLD	200	27	{} s ahead
 clocks_behind	BOLD	200	27	{} behind
 clocks_ahead	BOLD	200	27	{} ahead
-clocks_on_time	BOLD	200	27	on time
+clocks_on_time	BOLD	200	27	On time
 clocks_set_system_title	TITLE	260	29	Set system time?
 clocks_set_hardware_title	TITLE	260	29	Set hardware clock?
 clocks_sync_title	TITLE	260	29	Sync clocks to?
@@ -2130,11 +2131,11 @@ music_playing	SMALL	120	20	Playing
 music_paused	SMALL	120	20	Paused
 music_up_next	FINE	120	21	Up next
 music_lid_closed	FINE	120	21	Closed-lid keys
-music_on	LABEL	64	10	on
-music_off	LABEL	64	10	off
-value_repeat_folder	LABEL	64	10	folder
-value_repeat_song	LABEL	64	10	song
-value_not_supported	BOLD	140	19	{format} · not supported
+music_on	LABEL	64	10	On
+music_off	LABEL	64	10	Off
+value_repeat_folder	LABEL	64	10	Folder
+value_repeat_song	LABEL	64	10	Song
+value_not_supported	BOLD	140	19	{format} · Not supported
 fact_format	SMALL	60	10	Format
 fact_length	SMALL	60	10	Length
 fact_bit_rate	SMALL	60	10	Bit rate
@@ -2187,8 +2188,8 @@ setting_music_lid_keys	BODY	110	15	Closed-lid keys
 setting_music_lid_keys_note	SMALL	1068	180	When screens are off or the lid is closed, L plays the previous song, R the next, and L and R together pause.
 value_kbps	SMALL	100	16	{} kb/s
 value_khz	SMALL	100	16	{} kHz
-value_mono	SMALL	100	16	{} · mono
-value_stereo	SMALL	100	16	{} · stereo
+value_mono	SMALL	100	16	{} · Mono
+value_stereo	SMALL	100	16	{} · Stereo
 action_stop	BOLD	140	19	Stop
 action_show_in_files	BODY	140	20	Show in {tab_files}
 fact_game_patching	SMALL	124	20	Game patching
@@ -2220,13 +2221,13 @@ luma_cause_file_broken	SMALL	316	53	config.ini has a broken line
 menu_check_updates	BODY	240	34	Check for updates
 menu_updates	BODY	240	34	Updates
 head_updates	TITLE	140	15	Updates
-value_never_checked	SMALL	120	20	never checked
-value_up_to_date	SMALL	150	25	up to date · {}
-value_checked_at	SMALL	150	25	checked {}
+value_never_checked	SMALL	120	20	Never checked
+value_up_to_date	SMALL	150	25	Up to date · {}
+value_checked_at	SMALL	150	25	Checked {}
 value_available	SMALL	120	20	{} available
 value_download_at	SMALL	120	20	{version} · {percent}%
 value_ready	SMALL	120	20	{} ready
-value_check_failed	SMALL	120	20	could not check
+value_check_failed	SMALL	120	20	Could not check
 toast_not_checked	BODY	300	43	Not checked: {}
 fact_homebrew	SMALL	150	25	Homebrew
 fact_games	SMALL	150	25	Game library
@@ -2247,7 +2248,7 @@ view_key_artist	BODY	170	24	Artist
 view_key_length	BODY	170	24	Length
 music_collecting	BODY	260	37	Gathering songs…
 fact_volume	SMALL	60	10	Volume
-music_muted	LABEL	53	8	muted
+music_muted	LABEL	53	8	Muted
 chip_folders	SMALL	70	11	Folders
 chip_artists	SMALL	70	11	Artists
 chip_albums	SMALL	70	11	Albums
@@ -2379,10 +2380,10 @@ fact_deletes_replacement	SMALL	133	22	Deletes replacement
 fact_moved	SMALL	133	22	Moved
 fact_lost	SMALL	133	22	Lost forever
 fact_answer	SMALL	133	22	Answer
-value_unstable	BOLD	133	18	{} · may break
+value_unstable	BOLD	133	18	{} · May break
 value_needs_choice	BOLD	133	18	Needs a choice
 value_other_form	BOLD	260	36	Installed in another form
 value_read_note	BOLD	260	36	Read its note first
 value_takes_others	BOLD	260	36	Changes files it did not place
 value_shares_with	BOLD	260	36	Uses a file of {}
-value_and_more	BOLD	133	18	and {} more
+value_and_more	BOLD	133	18	And {} more
