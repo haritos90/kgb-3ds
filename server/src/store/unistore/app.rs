@@ -1,11 +1,12 @@
 //! One app's entry, as the Store shows and runs it.
 
-use std::io::{self, Read};
+use std::io;
 
 use super::App;
 use super::facts::Facts;
 use super::values::{Value, Values, not_a_store};
 use crate::failure::Failure;
+use crate::json::read::Bytes;
 use crate::store::details::{MOST_FILE_BYTES, MOST_SCRIPTS, Script};
 use crate::store::note::Origin;
 use crate::store::script::{Plan, Step};
@@ -20,7 +21,7 @@ const NESTED: &str = "[]";
 
 impl App {
     /// Reads the one entry `source` holds, of the store `from`.
-    pub(in crate::store) fn read(source: &mut dyn Read, from: &Origin) -> io::Result<App> {
+    pub(in crate::store) fn read(source: &mut dyn Bytes, from: &Origin) -> io::Result<App> {
         let mut values = Values::new(source, MOST_FILE_BYTES);
         if !values.enters_object()? {
             return Err(not_a_store("byte 0"));

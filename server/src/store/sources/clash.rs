@@ -1,6 +1,6 @@
 //! Another origin's app that a store's app would touch.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::HashSet;
 use std::iter;
 
 use super::Opened;
@@ -32,8 +32,8 @@ fn upward(path: &str) -> impl Iterator<Item = &str> {
 #[derive(Default)]
 struct Named {
     titles: HashSet<u64>,
-    /// Files and folders it changes.
-    paths: BTreeSet<String>,
+    /// Files and folders it changes, sorted.
+    paths: Vec<String>,
     /// Folders it unpacks into.
     filled: HashSet<String>,
     /// Folders it moves or removes whole.
@@ -63,20 +63,22 @@ impl Named {
                 }
             }
         }
+        named.paths.sort_unstable();
         named
     }
 
     fn add(&mut self, path: &str) {
         self.titles.extend(place::patched(path).map(plain_id));
-        self.paths.insert(folded(path));
+        self.paths.push(folded(path));
     }
 
     /// Whether it changes `held`, a file or an app's folder.
     fn touches(&self, held: &str) -> bool {
         let held = folded(held);
         let inside = format!("{held}/");
-        let is_entered = || self.paths.range(inside.clone()..).next().is_some_and(|path| path.starts_with(&inside));
-        self.paths.contains(&held)
+        let first = self.paths.partition_point(|path| *path < inside);
+        let is_entered = || self.paths.get(first).is_some_and(|path| path.starts_with(&inside));
+        self.paths.binary_search(&held).is_ok()
             || is_entered()
             || folder_of(&held).is_some_and(|own| self.filled.contains(own))
             || upward(&held).any(|above| self.taken.contains(above))

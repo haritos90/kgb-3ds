@@ -8,7 +8,6 @@ pub mod order;
 pub mod standing;
 mod work;
 
-use std::collections::VecDeque;
 use std::io;
 use std::sync::{Arc, Mutex};
 
@@ -72,7 +71,7 @@ pub struct Sources {
     fs: Arc<dyn Fs>,
     state: Arc<State>,
     list: Mutex<Listing>,
-    asks: Mutex<VecDeque<Ask>>,
+    asks: Mutex<Vec<Ask>>,
     /// The store being fetched, to stop it by.
     running: Mutex<Option<(StoreId, Arc<Transfer>)>>,
     /// Held while the stores' files change or are read.

@@ -1,6 +1,5 @@
 //! Adding and refreshing stores: queued, then run in turn.
 
-use std::collections::VecDeque;
 use std::io;
 
 use super::fetch::ask_info;
@@ -46,7 +45,7 @@ impl Ask {
 }
 
 /// Queues a person's ask before those of the start.
-fn put_first(asks: &mut VecDeque<Ask>, ask: Ask) {
+fn put_first(asks: &mut Vec<Ask>, ask: Ask) {
     let at = asks.iter().position(|waiting| waiting.is_at_start);
     asks.insert(at.unwrap_or(asks.len()), ask);
 }
@@ -108,7 +107,7 @@ impl Sources {
         let count = asks.len();
         for source in listed.iter() {
             if !self.is_asked(&asks, source.id) {
-                asks.push_back(Ask { is_at_start: true, ..self.ask(source, Reach::Anywhere) });
+                asks.push(Ask { is_at_start: true, ..self.ask(source, Reach::Anywhere) });
             }
         }
         asks.len() > count
@@ -123,7 +122,7 @@ impl Sources {
     }
 
     /// Whether a fetch of `id` waits in `asks`, or runs.
-    fn is_asked(&self, asks: &VecDeque<Ask>, id: StoreId) -> bool {
+    fn is_asked(&self, asks: &[Ask], id: StoreId) -> bool {
         let running = self.running.locked();
         let runs = || running.as_ref().is_some_and(|(running, transfer)| *running == id && !transfer.is_cancelled());
         asks.iter().any(|ask| ask.waits_for(id)) || runs()
@@ -152,9 +151,9 @@ impl Sources {
     /// Takes the next one that waits, from then on running.
     fn next(&self) -> Option<Ask> {
         let mut asks = self.asks.locked();
-        let ask = asks.pop_front()?;
-        *self.running.locked() = Some((ask.id, ask.row.transfer.clone()));
-        Some(ask)
+        let waiting = asks.first()?;
+        *self.running.locked() = Some((waiting.id, waiting.row.transfer.clone()));
+        Some(asks.remove(0))
     }
 
     /// Stops what waits or runs for a store.

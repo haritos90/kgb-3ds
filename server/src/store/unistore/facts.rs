@@ -78,26 +78,31 @@ fn address(values: &mut Values<'_>) -> io::Result<Option<String>> {
 
 /// The items of the next list as cells, each once.
 fn cells(values: &mut Values<'_>) -> io::Result<Vec<String>> {
-    let mut found: Vec<String> = Vec::new();
-    for item in values.list(MOST_ITEMS, |value| value.whole_text(MOST_NAME_BYTES))? {
+    let (mut found, mut left) = (Vec::<String>::new(), MOST_ITEMS);
+    values.list(&mut |value| {
+        let Some(item) = value.whole_text(MOST_NAME_BYTES).filter(|_| left > 0) else { return };
+        left -= 1;
         // An index row joins its items by `|`.
         let item = named(&item.replace('|', " "));
         if !item.is_empty() && !found.contains(&item) {
             found.push(item);
         }
-    }
+    })?;
     found.shrink_to_fit();
     Ok(found)
 }
 
 /// The title IDs of the next list, each once.
 fn ids(values: &mut Values<'_>) -> io::Result<Vec<u64>> {
-    let mut found = Vec::new();
-    for id in values.list(MOST_ITEMS, |value| u32::try_from(value.number()?).ok())? {
-        if !found.contains(&u64::from(id)) {
-            found.push(id.into());
+    let (mut found, mut left) = (Vec::new(), MOST_ITEMS);
+    values.list(&mut |value| {
+        let id = value.number().and_then(|id| u32::try_from(id).ok());
+        let Some(id) = id.map(u64::from).filter(|_| left > 0) else { return };
+        left -= 1;
+        if !found.contains(&id) {
+            found.push(id);
         }
-    }
+    })?;
     Ok(found)
 }
 

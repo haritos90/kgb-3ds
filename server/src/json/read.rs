@@ -73,6 +73,17 @@ pub enum Error {
 
 type Result<T> = std::result::Result<T, Error>;
 
+/// `Read::read` alone: the program holds no more of a source.
+pub trait Bytes {
+    fn more(&mut self, buffer: &mut [u8]) -> io::Result<usize>;
+}
+
+impl<R: Read> Bytes for R {
+    fn more(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        self.read(buffer)
+    }
+}
+
 /// The source's bytes, one chunk in memory.
 struct Input<R: ?Sized> {
     chunk: Box<[u8]>,
@@ -83,13 +94,13 @@ struct Input<R: ?Sized> {
     source: R,
 }
 
-impl Input<dyn Read + '_> {
+impl Input<dyn Bytes + '_> {
     /// What is left of the chunk; empty at the end.
     fn rest(&mut self) -> Result<&[u8]> {
         while self.at == self.end {
             self.before += self.end as u64;
             (self.at, self.end) = (0, 0);
-            match self.source.read(&mut self.chunk) {
+            match self.source.more(&mut self.chunk) {
                 Ok(0) => break,
                 Ok(count) => self.end = count.min(self.chunk.len()),
                 // A cancel is interrupted too, and carries its cause.
@@ -235,7 +246,7 @@ pub struct Reader<R: ?Sized> {
 }
 
 /// `Reader`, its source unnamed: compiled once for all.
-type Shared<'a> = Reader<dyn Read + 'a>;
+type Shared<'a> = Reader<dyn Bytes + 'a>;
 
 impl<R: Read> Reader<R> {
     pub fn new(source: R, limits: Limits) -> Reader<R> {

@@ -34,33 +34,16 @@ impl Stamp {
     }
 }
 
-/// Adds an app's line to `rows`.
-pub(super) fn add_row(rows: &mut String, release: &Release, mark: &Mark) {
-    let ids: Vec<String> = release.ids.iter().map(|id| format!("{id:X}")).collect();
+/// An app's line, as `row` reads it.
+pub(super) fn line(release: &Release, mark: &Mark) -> String {
+    let Release { name, version, released, author, ids, files, categories, .. } = release;
+    let Mark { at, length, consoles, has_3ds_file, scripts } = mark;
     let stars = release.stars.map_or_default(|stars| stars.to_string());
-    let numbers = [mark.at.to_string(), mark.length.to_string(), mark.scripts.to_string()];
-    let has_3ds_file = u8::from(mark.has_3ds_file).to_string();
-    let cells = [
-        &release.name,
-        &release.version,
-        &release.released,
-        &release.author,
-        &stars,
-        &ids.join(SEPARATOR),
-        &release.files.join(SEPARATOR),
-        &release.categories.join(SEPARATOR),
-        &mark.consoles.join(SEPARATOR),
-        &has_3ds_file,
-        &numbers[0],
-        &numbers[1],
-        &numbers[2],
-    ];
-    for cell in cells {
-        rows.push_str(cell);
-        rows.push('\t');
-    }
-    rows.pop();
-    rows.push('\n');
+    let ids = ids.iter().map(|id| format!("{id:X}")).collect::<Vec<String>>();
+    let [ids, files, categories, consoles] = [&ids, files, categories, consoles].map(|items| items.join(SEPARATOR));
+    let has_3ds_file = u8::from(*has_3ds_file);
+    let facts = format!("{name}\t{version}\t{released}\t{author}\t{stars}\t{ids}\t{files}\t{categories}");
+    format!("{facts}\t{consoles}\t{has_3ds_file}\t{at}\t{length}\t{scripts}\n")
 }
 
 /// A cell's items, none for an empty one.

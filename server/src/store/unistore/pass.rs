@@ -1,14 +1,14 @@
 //! One pass that checks a store file, listing its apps.
 
 use std::collections::HashSet;
-use std::io::{self, Read};
+use std::io;
 
 use super::facts::{Facts, name};
-use super::index::{MOST_ROWS_BYTES, add_row};
+use super::index::{MOST_ROWS_BYTES, line};
 use super::values::{Value, Values, not_a_store};
 use super::{Info, LeftOut, MOST_APPS, VERSIONS};
 use crate::failure::Failure;
-use crate::json::read::Event;
+use crate::json::read::{Bytes, Event};
 use crate::paths;
 use crate::store::script::MOST_LINK_BYTES;
 
@@ -28,7 +28,7 @@ pub(in crate::store) struct Apps {
 }
 
 /// Reads a whole store file; none at the revision `known`.
-pub(in crate::store) fn read(source: &mut dyn Read, known: Option<i64>) -> io::Result<Option<Apps>> {
+pub(in crate::store) fn read(source: &mut dyn Bytes, known: Option<i64>) -> io::Result<Option<Apps>> {
     let mut values = Values::new(source, MOST_LINK_BYTES);
     if !values.enters_object()? {
         return Err(not_a_store("byte 0"));
@@ -56,7 +56,7 @@ pub(in crate::store) fn read(source: &mut dyn Read, known: Option<i64>) -> io::R
 }
 
 /// Reads a file of `storeInfo`'s lines alone.
-pub(in crate::store) fn info(source: &mut dyn Read) -> io::Result<Info> {
+pub(in crate::store) fn info(source: &mut dyn Bytes) -> io::Result<Info> {
     let mut values = Values::new(source, MOST_LINK_BYTES);
     let info = store_info(&mut values)?;
     values.next()?;
@@ -127,7 +127,7 @@ impl Apps {
             self.left_out.doubled += 1;
             return Ok(());
         }
-        add_row(&mut self.rows, &facts.release, &facts.mark);
+        self.rows.push_str(&line(&facts.release, &facts.mark));
         self.names.insert(facts.release.name);
         self.count += 1;
         if self.count > MOST_APPS || self.rows.len() > MOST_ROWS_BYTES {

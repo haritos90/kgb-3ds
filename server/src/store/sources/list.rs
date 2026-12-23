@@ -54,10 +54,9 @@ fn line(source: &Source) -> String {
     let Source { link, title, author, revision, info_link, checked, fault, .. } = source;
     let failure = fault.as_ref().map_or("", |fault| fault.failure.key());
     let detail = fault.as_ref().and_then(|fault| fault.detail.as_deref()).unwrap_or_default();
-    let (revision, checked) = (revision.to_string(), checked.to_string());
     let info_link = info_link.as_deref().unwrap_or_default();
-    let cells = [link, title, author, &revision, info_link, &checked, failure, detail].map(escaped);
-    cells.join("\t") + "\n"
+    let [link, title, author, info_link, detail] = [link, title, author, info_link, detail].map(escaped);
+    format!("{link}\t{title}\t{author}\t{revision}\t{info_link}\t{checked}\t{failure}\t{detail}\n")
 }
 
 /// The stores listed; none without a file.

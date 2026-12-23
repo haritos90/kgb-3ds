@@ -3,7 +3,7 @@
 use std::io::{self, Read};
 
 use crate::failure::Failure;
-use crate::json::read::{Error, Event, Limits, LongText, Reader};
+use crate::json::read::{Bytes, Error, Event, Limits, LongText, Reader};
 
 /// A step lies six deep; two more may come.
 const MOST_DEPTH: usize = 8;
@@ -54,13 +54,13 @@ impl Letters {
 
 /// A source whose bytes must be UTF-8 throughout.
 pub(super) struct Checked<'a> {
-    source: &'a mut dyn Read,
+    source: &'a mut dyn Bytes,
     letters: Letters,
 }
 
 impl Read for Checked<'_> {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
-        let count = self.source.read(buffer)?;
+        let count = self.source.more(buffer)?;
         if self.letters.follow(&buffer[..count]) { Ok(count) } else { Err(not_a_store("UTF-8")) }
     }
 }
@@ -87,7 +87,7 @@ pub(super) struct Values<'a>(Reader<Checked<'a>>);
 
 impl<'a> Values<'a> {
     /// Strings past `text` bytes are cut there.
-    pub(super) fn new(source: &'a mut dyn Read, text: usize) -> Values<'a> {
+    pub(super) fn new(source: &'a mut dyn Bytes, text: usize) -> Values<'a> {
         let limits = Limits { depth: MOST_DEPTH, text, long: LongText::Cut };
         Values(Reader::new(Checked { source, letters: Letters::default() }, limits))
     }
@@ -170,22 +170,20 @@ impl<'a> Values<'a> {
         self.picked(Value::number)
     }
 
-    /// The first `most` items `pick` takes of the next list.
-    pub(super) fn list<T>(&mut self, most: usize, pick: impl Fn(Value) -> Option<T>) -> io::Result<Vec<T>> {
+    /// Gives `take` the items of the next list, in turn.
+    pub(super) fn list(&mut self, take: &mut dyn FnMut(Value)) -> io::Result<()> {
         let depth = self.depth();
-        let mut items = Vec::new();
         if matches!(self.value()?, Value::List) {
             loop {
                 let value = self.value()?;
                 if matches!(value, Value::End) {
                     break;
                 }
-                items.extend(pick(value).filter(|_| items.len() < most));
+                take(value);
                 self.leave(depth + 1)?;
             }
         }
-        self.leave(depth)?;
-        Ok(items)
+        self.leave(depth)
     }
 }
 
