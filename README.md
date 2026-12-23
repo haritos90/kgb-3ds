@@ -59,7 +59,7 @@ Seven tabs on the touch screen; the top screen shows the list or the details of 
 | Server | Address, PIN and QR code; connected devices; start or stop the server |
 | Activity | Running and finished work with size, speed and time left; rows survive a restart; cancel one or all |
 | Titles | Installed titles with updates and DLC, plus DS and GBA games; properties, launch, uninstall |
-| Store | Homebrew to install, update and remove, with what is installed, new or outdated; a games catalogue with a list to play later |
+| Store | Homebrew to install, update and remove, with what is installed, new or outdated; up to eight stores of other people, added by link or QR code; a games catalogue with a list to play later |
 | Files | The SD card: copy, move, rename, delete, install, extract, view pictures |
 | Music | SD music player (MP3, FLAC, Ogg, WAV): folders, artists, albums, playlists, album art, lid-closed playback |
 | System | Console and storage details, settings, log, reboot, power off |
@@ -72,6 +72,7 @@ Seven tabs on the touch screen; the top screen shows the list or the details of 
 - **Background work:** long operations run in **Activity**; `HOME` is disabled and `POWER` waits while an install writes.
 - **Lid and battery:** a title launched from the web page while the lid is closed starts as soon as you open it; low battery prompts before installing, and at 10% or less installs are refused.
 - **Store installs:** before anything is installed, a sheet says what an app changes on the card and which sites it downloads from. KGB asks again before an install deletes a folder, changes start-up files it had not named, or loses a file that Undo cannot keep.
+- **Stores you add:** `Store → View → Section → Add a store` takes the `https` link of a UniStore file (`.unistore`), typed or scanned. Its apps come from the store's author, and KGB does not vouch for them; it refuses their changes to start-up and system files. An app that Homebrew has too is marked, and updates come from the store an app was installed from. Removing a store keeps its installed apps, which you can delete in Titles.
 - **DS games:** launching a DS game hands off through TWiLight Menu++ (must be installed).
 - **Internal memory (NAND):** hidden unless enabled in Debug options, stays read-only over Wi-Fi behind its own PIN, and holds back console-identifying files and system saves over the network. Settings live in `/3ds/kgb/settings.ini` and are never exposed over Wi-Fi.
 - **No games included:** KGB contains no games and downloads none. Numbers follow your language or a chosen format in Settings (the web page matches it).
@@ -81,7 +82,7 @@ Seven tabs on the touch screen; the top screen shows the list or the details of 
 
 #### HTTPS links and TLS 1.2
 
-An `https` link is fetched over TLS 1.3 first. When a site answers that it does not speak TLS 1.3, the bundle retries the same address once over TLS 1.2 (ECDHE P-256 with AES-GCM); timeouts, drops or cancels never trigger a second try, and one deadline and one Cancel cover both. As with TLS 1.3, certificates are not verified (matching FBI's remote install), so only paste links you trust. Updates, homebrew tables and the store never use TLS 1.2. Verbose logs record the protocol and suite used.
+An `https` link that you give KGB to install is fetched over TLS 1.3 first. When a site answers that it does not speak TLS 1.3, the bundle retries the same address once over TLS 1.2 (ECDHE P-256 with AES-GCM); timeouts, drops or cancels never trigger a second try, and one deadline and one Cancel cover both. As with TLS 1.3, certificates are not verified (matching FBI's remote install), so only paste links you trust. Updates, the two tables and everything the Store downloads never use TLS 1.2, and the Store refuses a site whose certificate does not check. Verbose logs record the protocol and suite used.
 
 #### Homebrew and games tables
 
