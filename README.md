@@ -10,6 +10,7 @@
 - **Remote control over Wi-Fi:** a web page for desktop and phone browsers, WebDAV for file managers, a one-scan QR code and `kgb.local`
 - Install `.cia`, `.tik`, `.3dsx`, `.nds`, `.srl`, `.dsi`, `.gba` or `.sav` files from the web page or on the console — the bundle puts each where it belongs
 - **On-console file control:** browse the SD card with picture previews and ZIP, 7z and RAR extraction, concurrent transfers, queued installs and resumable uploads
+- **Supply line:** a Store tab that installs, updates and removes homebrew, and a games catalogue to keep a list of what to play next
 - **Listen in:** built-in SD music player (MP3, FLAC, Ogg, WAV) with album art, playlists and lid-closed playback
 - **Plant an agent:** point an AI agent or script at [one HTTP API](API.md) to organize and send batches of ROMs, files, music, saves and archives — while KGB watches closely over every change in Activity
 
@@ -19,7 +20,7 @@ Works on every Nintendo 3DS model (the New 3DS family is fastest). Requires cust
 
 - **CIA:** install `kgb.cia` with FBI or another title manager so KGB appears on the HOME Menu.
 - **3DSX:** copy `kgb.3dsx` to `/3ds/` and start it from the Homebrew Launcher.
-- **Updates:** installed as a CIA, the bundle can fetch its newest release at startup and install it when you approve (`Settings → KGB updates`).
+- **Updates:** installed as a CIA, the bundle can fetch its newest release at startup and install it when you approve (`Settings → KGB updates`). An older release goes back on from the SD card, on the console; over Wi-Fi it is refused.
 
 ## Connect
 
@@ -58,18 +59,19 @@ Seven tabs on the touch screen; the top screen shows the list or the details of 
 | Server | Address, PIN and QR code; connected devices; start or stop the server |
 | Activity | Running and finished work with size, speed and time left; rows survive a restart; cancel one or all |
 | Titles | Installed titles with updates and DLC, plus DS and GBA games; properties, launch, uninstall |
-| Store | Homebrew apps and games to look through, with what is installed, new or outdated; a list of games to play later |
+| Store | Homebrew to install, update and remove, with what is installed, new or outdated; a games catalogue with a list to play later |
 | Files | The SD card: copy, move, rename, delete, install, extract, view pictures |
 | Music | SD music player (MP3, FLAC, Ogg, WAV): folders, artists, albums, playlists, album art, lid-closed playback |
 | System | Console and storage details, settings, log, reboot, power off |
 
-`L` and `R` switch tabs; every action works by both touch and hardware button. `SELECT` turns the screens off while the bundle keeps serving, and closing the lid keeps serving too unless lid sleep is switched on.
+`L` and `R` switch tabs; every action works by both touch and hardware button. On the Server tab `SELECT` turns the screens off while the bundle keeps serving, and closing the lid keeps serving too unless lid sleep is switched on.
 
 ## Good to know
 
 - **Wi-Fi ceiling:** transfers top out around 1.8 to 2.1 MB/s close to the router.
 - **Background work:** long operations run in **Activity**; `HOME` is disabled and `POWER` waits while an install writes.
 - **Lid and battery:** a title launched from the web page while the lid is closed starts as soon as you open it; low battery prompts before installing, and at 10% or less installs are refused.
+- **Store installs:** before anything is installed, a sheet says what an app changes on the card and which sites it downloads from. KGB asks again before an install deletes a folder, changes start-up files it had not named, or loses a file that Undo cannot keep.
 - **DS games:** launching a DS game hands off through TWiLight Menu++ (must be installed).
 - **Internal memory (NAND):** hidden unless enabled in Debug options, stays read-only over Wi-Fi behind its own PIN, and holds back console-identifying files and system saves over the network. Settings live in `/3ds/kgb/settings.ini` and are never exposed over Wi-Fi.
 - **No games included:** KGB contains no games and downloads none. Numbers follow your language or a chosen format in Settings (the web page matches it).
