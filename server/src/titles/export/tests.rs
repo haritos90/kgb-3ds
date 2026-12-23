@@ -240,6 +240,16 @@ fn a_cancel_as_the_files_land_still_lands_them_all() {
 }
 
 #[test]
+fn an_export_does_not_begin_while_the_room_is_unknown() {
+    let bench = bench("room-unknown");
+    let is_asked: Moment = Box::new(|op| (op == Op::Space).then_some(Act::Fail));
+    let sd = Snag { inner: HostFs::new(&bench.root).unwrap(), state: bench.state.clone(), at: is_asked };
+    let refused = export(&Shelf::holding(&ExefsPart::ALL), &sd, &bench.state, &game(Media::Sd), BOTH).unwrap_err();
+    assert_eq!(refused.kind(), io::ErrorKind::PermissionDenied);
+    assert!(sd.stat(&folder(GAME)).is_err());
+}
+
+#[test]
 fn a_title_named_255_units_exports_over_its_last_and_leaves_no_part() {
     let bench = bench("long");
     let shelf = Shelf::holding(&[ExefsPart::Icon, ExefsPart::Code]);

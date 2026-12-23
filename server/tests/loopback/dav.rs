@@ -223,6 +223,9 @@ fn a_refused_copy_onto_a_live_upload_leaves_target_and_undo_alone() {
     assert_eq!(fs::read(fixture.root.join("held/Stra\u{df}e.txt")).unwrap(), body);
 }
 
+/// What `PausingCard` watches to give no free space.
+const NO_SPACE: &str = "space";
+
 /// Pauses one create, mkdir or rename to `watch`.
 struct PausingCard {
     fs: HostFs,
@@ -296,7 +299,7 @@ impl Fs for PausingCard {
         self.fs.rename(from, to)
     }
     fn space(&self) -> io::Result<Space> {
-        self.fs.space()
+        if self.watch == NO_SPACE { Err(io::ErrorKind::PermissionDenied.into()) } else { self.fs.space() }
     }
 }
 
@@ -363,6 +366,14 @@ fn a_ranged_put_with_if_match_never_takes_over_a_dav_copy() {
     assert_eq!(fs::read(fixture.root.join("target.txt")).unwrap(), b"v2-newer");
     let stale = fixture.call("PUT", "/target.txt", &[("If-Match", tag.as_str())], b"late");
     assert_eq!(stale.status, 412);
+}
+
+#[test]
+fn a_copy_does_not_begin_while_the_room_is_unknown() {
+    let (fixture, ..) = PausingCard::fixture(NO_SPACE);
+    fs::write(fixture.root.join("a.txt"), b"alpha").unwrap();
+    let copy = fixture.call("COPY", "/a.txt", &[("Destination", "/b.txt")], b"");
+    assert!(copy.status >= 400 && !fixture.root.join("b.txt").exists(), "{} {}", copy.status, copy.text());
 }
 
 #[test]

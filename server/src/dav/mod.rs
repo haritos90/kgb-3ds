@@ -212,9 +212,7 @@ fn place(
             let weight = files::weigh_all(fs, &runtime.state, [&from.to_string()].into_iter(), transfer);
             transfer.set_total(weight.bytes);
             files::clear_spare(fs, to)?;
-            if undo::make_room(runtime.card.as_ref(), &runtime.state, weight.bytes)
-                .is_ok_and(|free| free < weight.bytes)
-            {
+            if undo::make_room(runtime.card.as_ref(), &runtime.state, weight.bytes)? < weight.bytes {
                 return Err(Failure::StorageFull.io(io::ErrorKind::StorageFull));
             }
             let copies = runtime.state.copies_in(runtime.card.as_ref(), paths::parent(to));

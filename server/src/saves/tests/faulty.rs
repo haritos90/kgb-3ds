@@ -15,6 +15,7 @@ pub(super) enum Op {
     RemoveFile,
     RemoveDir,
     Rename,
+    Space,
 }
 
 type Hook = Box<dyn Fn() + Send + Sync>;
@@ -102,6 +103,7 @@ impl Fs for Faulty {
     }
 
     fn space(&self) -> io::Result<Space> {
+        self.meet(Op::Space, "")?;
         self.inner.space()
     }
 }

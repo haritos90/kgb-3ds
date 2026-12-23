@@ -150,7 +150,7 @@ fn write_out(
     let total: u64 = opened.iter().map(|one| one.file.size()).sum();
     transfer.add_total(total);
     let needed = total.saturating_add(FREE_RESERVE_BYTES);
-    if undo::make_room(sd, state, needed).is_ok_and(|free| free < needed) {
+    if undo::make_room(sd, state, needed)? < needed {
         return Err(Failure::SdFull.io(io::ErrorKind::StorageFull));
     }
     let folder = folder(source.id);

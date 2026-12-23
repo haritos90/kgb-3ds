@@ -140,7 +140,7 @@ pub fn back_up_dsiware(
     let _alone = SAVE_JOB.locked();
     let total: u64 = files.iter().map(|(_, size)| *size).fold(0, u64::saturating_add);
     let needed = total.saturating_add(FREE_RESERVE_BYTES);
-    if undo::make_room(sd, state, needed).is_ok_and(|free| free < needed) {
+    if undo::make_room(sd, state, needed)? < needed {
         return Err(Failure::SdFull.io(io::ErrorKind::StorageFull));
     }
     let folder = locate_dsiware(sd, game);
@@ -222,7 +222,7 @@ pub(super) fn copy_out(
     let weight = files::weigh_all(archive.as_ref(), state, [ARCHIVE_ROOT.to_string()].iter(), transfer);
     transfer.add_total(weight.bytes);
     let needed = weight.bytes.saturating_add(FREE_RESERVE_BYTES);
-    if undo::make_room(sd, state, needed).is_ok_and(|free| free < needed) {
+    if undo::make_room(sd, state, needed)? < needed {
         return Err(Failure::SdFull.io(io::ErrorKind::StorageFull));
     }
     let folder = locate(sd, game);

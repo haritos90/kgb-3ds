@@ -15,6 +15,21 @@ fn a_copy_that_fails_leaves_no_half_and_no_version() {
 }
 
 #[test]
+fn no_backup_begins_while_the_room_is_unknown() {
+    let bench = bench("parts-room");
+    let faulty = bench.faulty();
+    faulty.fail(Op::Space, "");
+    let kept = bench.back_up_on(&faulty, &crate::saves::Options::manual()).map(|_| ());
+    let files = [("public.sav", 4)];
+    let dsiware =
+        crate::saves::back_up_dsiware(&bench.sd, &faulty, &bench.state, &bench.game, "/data", &files, None).map(|_| ());
+    for refused in [kept, dsiware] {
+        assert_eq!(refused.unwrap_err().kind(), std::io::ErrorKind::PermissionDenied);
+    }
+    assert!(!bench.on_disk(&folder(&bench.game)).exists());
+}
+
+#[test]
 fn a_card_that_refuses_renames_keeps_no_backup_and_no_half() {
     let bench = bench("parts-rename");
     let faulty = bench.faulty();
