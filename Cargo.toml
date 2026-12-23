@@ -78,7 +78,7 @@ debug = false
 
 # Cold code at size; hot paths keep opt-level 3.
 [profile.release.package.app]
-opt-level = "s"
+opt-level = "z"
 
 [profile.release.package.ui]
 opt-level = "s"
