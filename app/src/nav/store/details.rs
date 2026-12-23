@@ -66,19 +66,18 @@ impl State {
     /// The facts of the row under the cursor.
     fn groups(&self, frame: &Frame) -> Option<Vec<FactGroup>> {
         Some(match self.item(frame)? {
-            StoreItem::App(mut app) => match self.store_group(Some(frame)) {
-                Some(from) => {
+            StoreItem::App(mut app) => {
+                if let Some(from) = self.store_group(Some(frame)) {
                     if self.added.waits_for_words() {
                         // Its row stands before the words come.
                         app.description = language::PENDING.into();
                     }
                     card::groups_from(&app, self.told_more(), from, self.twin(self.chosen().cursor.cursor()))
-                }
-                None => {
+                } else {
                     let made = self.acted().map_or_default(|listed| card::made(listed.release));
                     card::groups(&app, made, self.told_more())
                 }
-            },
+            }
             StoreItem::Game(game) => game_card::groups(self.games.line(self.chosen().cursor.cursor())?, &game),
         })
     }

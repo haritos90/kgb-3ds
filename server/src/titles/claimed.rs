@@ -19,19 +19,32 @@ fn initials(name: &str) -> String {
     plain(&words.flat_map(|word| word.chars().take(kept(word))).collect::<String>())
 }
 
+/// `name` without a version at its end.
+fn unversioned(name: &str) -> &str {
+    let is_version =
+        |word: &str| word.trim_start_matches(['v', 'V']).starts_with(|letter: char| letter.is_ascii_digit());
+    match name.trim_end().rsplit_once(' ') {
+        Some((rest, last)) if is_version(last) => rest,
+        _ => name,
+    }
+}
+
 fn is_same(one: &str, other: &str) -> bool {
     plain(one) == plain(other)
 }
 
-/// Whether one holds the other, or starts with its initials.
+/// Whether one holds the other, versions aside, or its initials.
 fn is_akin(one: &str, other: &str) -> bool {
-    let holds = |whole: &str, part: &str| part.len() >= PART_MIN && whole.contains(part);
+    let holds = |whole: &str, name: &str| {
+        let part = plain(unversioned(name));
+        part.len() >= PART_MIN && whole.contains(&part)
+    };
     let starts = |whole: &str, name: &str| {
         let short = initials(name);
         short.len() >= PART_MIN && whole.starts_with(&short)
     };
     let (first, second) = (plain(one), plain(other));
-    first == second || holds(&first, &second) || holds(&second, &first) || starts(&first, other) || starts(&second, one)
+    first == second || holds(&first, other) || holds(&second, one) || starts(&first, other) || starts(&second, one)
 }
 
 /// Whether a title's `name` may be of the app.
@@ -114,14 +127,19 @@ mod tests {
             ("JQTM", "JQ's Theme Maker", "JQ\u{2019}s theme maker"),
             ("ABC-NH", "ABC", "ABC"),
             ("MKXT-7 Loader", "MKXT-7 Loader", "More Karts X Tracks - 7"),
+            ("Atlas", "3DS Charts 2.3", "3DS Charts 2.1"),
+            ("Atlas", "Charts v2.2", "Charts"),
             ("Relay-3DS", "Relay", ""),
             ("Relay-3DS", "Relay", "\u{2606}"),
         ] {
             assert!(of(app, called, name), "{name} is {app}");
         }
-        for (app, called, name) in
-            [("Relay-3DS", "Relay", "Lumen 3DS"), ("ABC-NH", "ABC", "ABD"), ("MKXT-7 Loader", "MKXT-7", "More Karts")]
-        {
+        for (app, called, name) in [
+            ("Atlas", "3DS Charts 2.3", "3DS 2.3"),
+            ("Relay-3DS", "Relay", "Lumen 3DS"),
+            ("ABC-NH", "ABC", "ABD"),
+            ("MKXT-7 Loader", "MKXT-7", "More Karts"),
+        ] {
             assert!(!of(app, called, name), "{name} is not {app}");
         }
         assert!(release_of(&listing(&["Relay"]), TITLE, "Lumen", 0).is_some(), "no package told its name");

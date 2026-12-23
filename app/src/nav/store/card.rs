@@ -136,34 +136,49 @@ pub fn made(release: &Release) -> Vec<Pair> {
     vec![known(Label::FactMadeFor, &consoles), known(Label::FactAiMade, &ai)]
 }
 
+/// The app's own `facts`, then what its store advises.
+fn about(app: &StoreDetail, mut facts: Vec<Pair>, wiki: Option<Pair>, before: Option<FactGroup>) -> Vec<FactGroup> {
+    facts.extend(described(app));
+    facts.extend(wiki);
+    let mut found = vec![group(Label::GroupApp, facts)];
+    found.extend(before);
+    found
+}
+
 /// The app, its releases with their notes, this console.
-pub fn groups(app: &StoreDetail, made: Vec<Pair>, more: More) -> Vec<FactGroup> {
-    let about = [
+pub fn groups(app: &StoreDetail, made: Vec<Pair>, More { notes, before, wiki }: More) -> Vec<FactGroup> {
+    let mut facts = vec![
         known(Label::FactAuthor, &app.author),
         known(Label::FactLicence, &app.licence),
         known(Label::FactStars, &app.stars),
         categories(app),
     ];
-    let facts = about.into_iter().chain(made).chain(described(app)).chain(more.wiki);
-    let about = [group(Label::GroupApp, facts.collect())].into_iter().chain(more.before);
+    facts.extend(made);
+    let mut found = about(app, facts, wiki, before);
     let releases = group(Label::GroupHomebrew, releases(app).collect());
     // An update is read for what it changes.
     if app.standing == Standing::Update {
-        [releases, more.notes].into_iter().chain(about).chain([here(app)]).collect()
+        found.splice(..0, [releases, notes]);
+        found.push(here(app));
     } else {
-        about.chain([releases, here(app), more.notes]).collect()
+        found.extend([releases, here(app), notes]);
     }
+    found
 }
 
 /// The same for an app of the added store `from`.
 pub fn groups_from(app: &StoreDetail, more: More, from: FactGroup, twin: Option<&str>) -> Vec<FactGroup> {
-    let twin = twin.map(|twin| fact(Label::FactTwin, twin));
-    let about = [known(Label::FactAuthor, &app.author), categories(app)].into_iter().chain(releases(app));
-    let facts = about.chain(twin).chain(described(app)).chain(more.wiki);
-    let about = [group(Label::GroupApp, facts.collect())].into_iter().chain(more.before);
+    let More { notes, before, wiki } = more;
+    let mut facts = vec![known(Label::FactAuthor, &app.author), categories(app)];
+    facts.extend(releases(app));
+    facts.extend(twin.map(|twin| fact(Label::FactTwin, twin)));
+    let mut found = about(app, facts, wiki, before);
     if app.standing == Standing::Update {
-        [more.notes, from].into_iter().chain(about).chain([here(app)]).collect()
+        found.splice(..0, [notes, from]);
+        found.push(here(app));
     } else {
-        [from].into_iter().chain(about).chain([here(app), more.notes]).collect()
+        found.insert(0, from);
+        found.extend([here(app), notes]);
     }
+    found
 }

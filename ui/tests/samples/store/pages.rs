@@ -260,7 +260,7 @@ fn details() -> (TopScreen, BottomScreen) {
     details_as(Standing::Update, 0)
 }
 
-/// The same for an app that stands so, from row `first`.
+/// The same for an app of `standing`, from row `first`.
 fn details_as(standing: Standing, first: usize) -> (TopScreen, BottomScreen) {
     let found = Some(Found::File(own("/3ds/lantern-remote/lantern-remote-3ds-v1.3.0.3dsx")));
     let app = StoreDetail { installed: own("Lantern-Remote-3DS-v1.3.0"), standing, found, ..long_card() };

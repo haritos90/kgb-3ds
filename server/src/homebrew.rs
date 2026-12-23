@@ -123,7 +123,7 @@ impl Consoles {
     }
 }
 
-/// How much of an app its store says an AI made.
+/// How much of an app AI made, by its store.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum AiMade {
     #[default]
