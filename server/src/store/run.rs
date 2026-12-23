@@ -191,6 +191,7 @@ fn is_folder(fs: &dyn Fs, path: &str) -> Result<bool> {
 }
 
 impl Work<'_, '_> {
+    #[optimize(size)]
     fn all(&mut self) -> Result<()> {
         let mut next = 0;
         while let Some(step) = self.order.plan.steps.get(next) {
@@ -206,6 +207,7 @@ impl Work<'_, '_> {
         self.land(self.order.plan.steps.len(), None, &left, &[])
     }
 
+    #[optimize(size)]
     fn step(&mut self, at: usize, step: &Step) -> Result<Next> {
         match step {
             Step::Download { link, to } => self.download(at, link, to)?,
@@ -238,6 +240,7 @@ impl Work<'_, '_> {
     }
 
     /// Changes the card through `change`, which notes what it placed.
+    #[optimize(size)]
     fn change(&mut self, change: impl FnOnce(&Ground<'_>, &mut Placed) -> Result<()>) -> Result<()> {
         let Work { follow, turn, transfer, order, placed, owned, journal, consent, .. } = self;
         let may_lose = |paths: Vec<String>| {
@@ -270,6 +273,7 @@ impl Work<'_, '_> {
     }
 
     /// Asks about changes no one named; a No ends it.
+    #[optimize(size)]
     fn agree<'p>(&mut self, into: Option<&str>, paths: impl Iterator<Item = &'p String> + Clone) -> Result<()> {
         self.keep_program(paths.clone())?;
         let is_told = |path: &&String| self.consent.is_unnamed(into, path) || self.is_kept_from(path);
@@ -316,6 +320,7 @@ impl Work<'_, '_> {
     }
 
     /// Keeps aside what a step after `at` deletes.
+    #[optimize(size)]
     fn settle(
         &mut self,
         at: usize,
@@ -347,6 +352,7 @@ impl Work<'_, '_> {
         }
     }
 
+    #[optimize(size)]
     fn extract(&mut self, at: usize, archive: &str, wanted: &Pattern, to: &Output) -> Result<()> {
         let source = self.source(archive)?;
         // Only the script's own name tells the format.
@@ -423,6 +429,7 @@ impl Work<'_, '_> {
         Ok(roots.iter().map(|root| (*root).into()).chain(inside).collect())
     }
 
+    #[optimize(size)]
     fn rename(&mut self, at: usize, from: &str, to: &str) -> Result<()> {
         // The script's own file, or one of the card's.
         self.source(from)?;
@@ -441,6 +448,7 @@ impl Work<'_, '_> {
     }
 
     /// Asks once for every folder the script removes.
+    #[optimize(size)]
     fn remove_folder(&mut self, at: usize, path: &str) -> Result<()> {
         if !is_folder(self.turn.fs(), path)? {
             return Ok(());
@@ -473,6 +481,7 @@ impl Work<'_, '_> {
     }
 
     /// The folders step `at` and later ones remove, if there.
+    #[optimize(size)]
     fn folders_from(&self, at: usize) -> Result<Vec<String>> {
         let mut found: Vec<String> = Vec::new();
         for step in self.order.plan.steps.iter().skip(at) {

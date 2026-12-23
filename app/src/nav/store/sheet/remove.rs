@@ -44,6 +44,7 @@ impl Leaves {
         !self.has_files() && self.removal.shared.is_empty() && !self.removal.is_gone()
     }
 
+    #[optimize(size)]
     fn lines(&self) -> Vec<Line> {
         let removal = &self.removal;
         let undo = if self.is_kept { Label::PromptModsUndo } else { Label::PromptModsForever };
@@ -83,6 +84,7 @@ impl Remove {
         self.leaves = Reading::of(leaves);
     }
 
+    #[optimize(size)]
     pub(super) fn confirmed(&mut self) -> Outcome {
         match &self.leaves {
             Reading::Read(leaves) if leaves.only_stays() => Outcome::Stay,
@@ -94,6 +96,7 @@ impl Remove {
         }
     }
 
+    #[optimize(size)]
     pub(super) fn prompt(&self) -> Prompt {
         let only_stays = matches!(&self.leaves, Reading::Read(leaves) if leaves.only_stays());
         let no = if only_stays { Label::ButtonBack } else { Label::ButtonKeep };
@@ -104,6 +107,7 @@ impl Remove {
         Prompt { lines: leaves.lines(), confirm, is_dangerous: true, ..asked }
     }
 
+    #[optimize(size)]
     pub(super) fn groups(&self) -> Vec<FactGroup> {
         let app = group(Label::GroupHomebrew, vec![fact(Label::GroupApp, self.wanted.app.as_str())]);
         let Reading::Read(leaves) = &self.leaves else { return vec![app] };

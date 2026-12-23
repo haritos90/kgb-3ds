@@ -20,6 +20,7 @@ impl Holder {
 }
 
 /// Whether `is_so` holds for all files in `folder` but junk.
+#[optimize(size)]
 pub fn every_file(fs: &dyn Fs, folder: &str, is_so: impl Fn(&str) -> bool) -> bool {
     let mut below = vec![folder.to_string()];
     while let Some(folder) = below.pop() {
@@ -88,6 +89,7 @@ impl<'a> Owned<'a> {
     }
 
     /// The other store's app whose file stands at `path`.
+    #[optimize(size)]
     pub fn holder(&self, fs: &dyn Fs, path: &str, placed: &Placed) -> Option<Holder> {
         if placed.lists(path) {
             return None;

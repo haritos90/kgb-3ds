@@ -61,6 +61,7 @@ pub struct Work {
 }
 
 /// Whether an unfinished run alone placed what was `found`.
+#[optimize(size)]
 fn is_partial(traces: &[Trace], app: &str, found: &Installed) -> bool {
     let trace = traces.iter().find(|trace| trace.app == app && !trace.partial.is_empty());
     let is_own = |proof: &Proof| match proof {
@@ -74,6 +75,7 @@ fn is_partial(traces: &[Trace], app: &str, found: &Installed) -> bool {
 
 impl Work {
     /// Reads the note again after work that may write it.
+    #[optimize(size)]
     pub fn follow(&mut self, app: &App) {
         if let Some((over, traces)) = self.noting.take() {
             self.tasks.retain(|task| !over.iter().any(|one| Arc::ptr_eq(one, task)));
@@ -93,6 +95,7 @@ impl Work {
     }
 
     /// `apps`, less those only a stopped run left files of.
+    #[optimize(size)]
     pub fn correct(&mut self, apps: &Arc<Apps>) -> Arc<Apps> {
         if self.traces.iter().all(|trace| trace.partial.is_empty()) {
             return apps.clone();
@@ -127,6 +130,7 @@ impl Work {
     }
 
     /// Reads what `sheet` waits for; true when it came.
+    #[optimize(size)]
     pub fn serve(&mut self, app: &App, sheet: &mut Sheet) -> bool {
         // An earlier sheet's reading is wanted no more.
         self.reading.take_if(|reading| reading.number != sheet.number);
@@ -151,6 +155,7 @@ impl Work {
     }
 
     /// Starts reading `need`; none without a thread.
+    #[optimize(size)]
     fn read(&self, app: &App, number: u32, need: Need) -> Option<Reading> {
         let reader = self.readers.clone();
         let is_closed = Arc::<AtomicBool>::default();
@@ -170,6 +175,7 @@ impl Work {
     }
 
     /// Queues `placings`, and notes whose questions a page may answer.
+    #[optimize(size)]
     pub fn install(&mut self, app: &App, placings: Vec<Placing>) {
         let mut wanted: Vec<Order> = Vec::new();
         for Placing { order, is_plain } in placings {

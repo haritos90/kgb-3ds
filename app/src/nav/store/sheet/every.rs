@@ -25,6 +25,7 @@ fn named(label: Label, apps: &[&str], tone: Tone) -> Option<Line> {
 }
 
 /// Why an app does not go with the rest.
+#[optimize(size)]
 fn reason(left: &Left) -> String {
     match left {
         Left::Choice => language::string(Label::ValueNeedsChoice),
@@ -76,6 +77,7 @@ impl Every {
         self.going().any(|(_, offered)| !offered.is_plain())
     }
 
+    #[optimize(size)]
     pub(super) fn confirmed(&mut self) -> Outcome {
         let mut going: Vec<_> = self.going().collect();
         // Undo was measured for these with nothing else kept before.
@@ -90,6 +92,7 @@ impl Every {
         Outcome::Stay
     }
 
+    #[optimize(size)]
     pub(super) fn prompt(&self) -> Prompt {
         let going: Vec<&str> = self.going().map(|(wanted, _)| wanted.app.as_str()).collect();
         let all = || self.apps.iter().map(|wanted| wanted.app.as_str()).collect();
@@ -118,6 +121,7 @@ impl Every {
         Prompt { lines, confirm: Some(confirm(Label::ButtonUpdate)), ..asked }
     }
 
+    #[optimize(size)]
     pub(super) fn groups(&self) -> Vec<FactGroup> {
         let goes = |(wanted, offered): (&Wanted, &Offered)| {
             let script = Pair::new(wanted.app.clone(), offered.script.name.clone());

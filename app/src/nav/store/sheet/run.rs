@@ -31,6 +31,7 @@ fn hosts(offered: &Offered) -> Option<Line> {
 }
 
 /// One script's facts: what it does, or why not.
+#[optimize(size)]
 fn script_groups(offered: &Offered) -> Vec<FactGroup> {
     if let Err(fault) = &offered.script.plan {
         return vec![super::refusal(fault)];
@@ -72,6 +73,7 @@ impl Run {
     }
 
     /// Up, Down and taps choose; true when the script changed.
+    #[optimize(size)]
     pub(super) fn steer(&mut self, keys: &Keys) -> bool {
         let total = self.scripts().len();
         if total == 0 {
@@ -82,6 +84,7 @@ impl Run {
         std::mem::replace(&mut self.row, row) != row
     }
 
+    #[optimize(size)]
     pub(super) fn confirmed(&mut self) -> Outcome {
         if matches!(self.offer, Reading::Failed(_)) {
             self.offer = Reading::Waiting;
@@ -92,6 +95,7 @@ impl Run {
     }
 
     /// Such as "Lantern Sync 1.0 → 1.2".
+    #[optimize(size)]
     fn name(&self) -> String {
         let Wanted { app, latest: version, installed, standing, .. } = &self.wanted;
         let is_other = matches!(standing, Standing::Update | Standing::Ahead);
@@ -104,6 +108,7 @@ impl Run {
     }
 
     /// Under the rows: warnings, the extra question, what is done.
+    #[optimize(size)]
     fn lines(&self, offered: &Offered) -> Vec<Line> {
         let done = match &offered.script.plan {
             Err(fault) => failed(fault),
@@ -119,6 +124,7 @@ impl Run {
         fitted(&all)
     }
 
+    #[optimize(size)]
     pub(super) fn prompt(&self) -> Prompt {
         let (title, button) = match self.wanted.standing {
             Standing::Absent | Standing::New | Standing::Unknown => (Label::PromptInstallOne, Label::ButtonInstall),
@@ -154,6 +160,7 @@ impl Run {
         }
     }
 
+    #[optimize(size)]
     pub(super) fn groups(&self) -> Vec<FactGroup> {
         let Wanted { app, latest: version, installed, .. } = &self.wanted;
         let here = (!installed.is_empty()).then(|| fact(Label::ReleaseInstalled, installed.as_str()));

@@ -16,6 +16,7 @@ pub enum Offered {
 
 impl Installed {
     /// What `version`, out on the day `released`, is beside it.
+    #[optimize(size)]
     pub fn offered(&self, version: &str, released: &str) -> Offered {
         let has_days = !released.is_empty() && !self.released.is_empty();
         let days = if has_days { released.cmp(self.released.as_str()) } else { Ordering::Equal };
@@ -34,6 +35,7 @@ impl Installed {
 
 impl Noted {
     /// The runs that tell of an app, oldest version first.
+    #[optimize(size)]
     pub fn speakers(&self, origin: &Origin, app: &str) -> Vec<&Installed> {
         let mut left: Vec<&Installed> = self.installed.iter().filter(|run| run.is_of(origin, app)).collect();
         // An extra says nothing of the program it goes with.
@@ -55,6 +57,7 @@ mod tests {
     use super::*;
 
     #[test]
+    #[optimize(size)]
     fn the_day_tells_what_a_version_is_and_then_its_numbers() {
         let cases = [
             ("1.2.0", "2026-05-02", Offered::Newer),

@@ -100,6 +100,7 @@ fn more(count: usize, shown: usize) -> Option<String> {
 }
 
 /// A sheet while its reading lasts, or after it failed.
+#[optimize(size)]
 fn unread<T>(asked: Prompt, reading: &Reading<T>) -> Prompt {
     match reading {
         Reading::Failed(fault) => {
@@ -125,6 +126,7 @@ impl Sheet {
         Box::new(Sheet { number, kind, page: Details::default(), is_moved: true })
     }
 
+    #[optimize(size)]
     pub fn prompt(&self) -> Prompt {
         match &self.kind {
             Kind::Run(run) => run.prompt(),
@@ -134,6 +136,7 @@ impl Sheet {
         }
     }
 
+    #[optimize(size)]
     fn groups(&self) -> Vec<FactGroup> {
         match &self.kind {
             Kind::Run(run) => run.groups(),
@@ -150,6 +153,7 @@ impl Sheet {
     }
 
     /// Whether only the console may answer: others' files may change.
+    #[optimize(size)]
     pub fn is_for_console(&self) -> bool {
         match &self.kind {
             Kind::Run(run) => run.is_for_console(),
@@ -170,6 +174,7 @@ impl Sheet {
     }
 
     /// What it still waits for.
+    #[optimize(size)]
     pub fn need(&self) -> Option<Need> {
         match &self.kind {
             Kind::Run(run) => run.need(),
@@ -180,6 +185,7 @@ impl Sheet {
     }
 
     /// Takes what a worker `found` for it.
+    #[optimize(size)]
     pub fn show(&mut self, found: Found) {
         match (&mut self.kind, found) {
             (Kind::Run(run), Found::Offer(offer)) => run.show(offer),
@@ -196,6 +202,7 @@ impl Sheet {
     }
 
     /// The pad picks or scrolls; Y and B answer.
+    #[optimize(size)]
     pub fn input(&mut self, keys: &Keys, is_guarded: bool) -> Outcome {
         let has_rows = matches!(&self.kind, Kind::Run(run) if run.has_rows());
         if has_rows {
@@ -219,6 +226,7 @@ impl Sheet {
         Outcome::Stay
     }
 
+    #[optimize(size)]
     fn confirmed(&mut self) -> Outcome {
         self.is_moved = true;
         match &mut self.kind {

@@ -124,6 +124,7 @@ impl Installed {
     }
 
     /// Its lines, the run's own first.
+    #[optimize(size)]
     fn text(&self) -> String {
         let cells =
             [&self.origin.cell(), &self.app, &self.script, &self.version, &self.released].map(|cell| escaped(cell));
@@ -144,6 +145,7 @@ impl Installed {
         lines.concat()
     }
 
+    #[optimize(size)]
     fn parse(kind: &str, cells: &[String]) -> Option<Installed> {
         let [origin, app, script, version, released, when] = cells else { return None };
         let [app, script, version, released] = [app, script, version, released].map(Clone::clone);
@@ -164,6 +166,7 @@ impl Installed {
 }
 
 /// The runs `text` holds, unreadable lines skipped.
+#[optimize(size)]
 fn parse(text: &str) -> Vec<Installed> {
     let mut runs: Vec<Installed> = Vec::new();
     // Lines after a damaged run belong to none.
@@ -203,6 +206,7 @@ fn parse(text: &str) -> Vec<Installed> {
 }
 
 /// Marks runs that undo brought back; whether any did.
+#[optimize(size)]
 fn take_back(fs: &dyn Fs, runs: &mut [Installed]) -> bool {
     // What stayed for another app tells nothing.
     let has_left = |path: &str| !runs.iter().any(|run| !run.is_gone && run.placed.lists(path));
@@ -215,6 +219,7 @@ fn take_back(fs: &dyn Fs, runs: &mut [Installed]) -> bool {
 }
 
 /// `runs` with `run` first, its files only there.
+#[optimize(size)]
 fn merged(runs: Vec<Installed>, mut run: Installed, fs: &dyn Fs) -> Vec<Installed> {
     let (own, mut others): (Vec<Installed>, Vec<Installed>) =
         runs.into_iter().partition(|old| old.is_of(&run.origin, &run.app));
@@ -263,6 +268,7 @@ fn merged(runs: Vec<Installed>, mut run: Installed, fs: &dyn Fs) -> Vec<Installe
 }
 
 /// Ends claims to titles a cut-off run may have replaced.
+#[optimize(size)]
 fn settle(runs: &mut Vec<Installed>, under_way: Option<&Installed>) {
     let is_under_way = |run: &Installed| under_way.is_some_and(|now| run.is_same_run(now));
     let mut ended = Vec::new();
@@ -276,6 +282,7 @@ fn settle(runs: &mut Vec<Installed>, under_way: Option<&Installed>) {
 }
 
 /// Shortens added stores' runs until those meant take `most` bytes.
+#[optimize(size)]
 fn shorten(runs: &mut [Installed], most: usize, is_meant: impl Fn(&Installed) -> bool) {
     let meant = |(at, run): (usize, &Installed)| is_meant(run).then(|| (run.is_unfinished, run.text().len(), at));
     let mut sizes: Vec<(bool, usize, usize)> = runs.iter().enumerate().filter_map(meant).collect();
@@ -358,6 +365,7 @@ pub struct Notes {
 }
 
 impl Notes {
+    #[optimize(size)]
     fn load(fs: &dyn Fs, state: &State) -> io::Result<Vec<Installed>> {
         let Some(size) = card::put_back(fs, STORE_FILE)?.map(|found| found.size) else { return Ok(Vec::new()) };
         // Nothing this app wrote is that large.
@@ -380,6 +388,7 @@ impl Notes {
     }
 
     /// Every run noted; reads the card.
+    #[optimize(size)]
     pub fn read(&self, fs: &dyn Fs, state: &State) -> io::Result<Noted> {
         let mut is_checked = self.is_checked.locked();
         let before = Self::load(fs, state)?;
@@ -430,6 +439,7 @@ impl Notes {
     }
 
     /// Drops what a removal took; what others hold is theirs.
+    #[optimize(size)]
     pub fn removed(&self, fs: &dyn Fs, state: &State, origin: &Origin, app: &str) -> io::Result<()> {
         let _held = self.is_checked.locked();
         let before = Self::load(fs, state)?;
@@ -464,6 +474,7 @@ impl Notes {
 }
 
 /// Prunes the runs of an app, then `change`s them.
+#[optimize(size)]
 fn changed(
     mut runs: Vec<Installed>,
     origin: &Origin,

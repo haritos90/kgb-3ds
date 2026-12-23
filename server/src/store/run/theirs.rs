@@ -1,6 +1,6 @@
 //! What a run asks before it changes files of others.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::HashSet;
 
 use super::{Work, answered, is_folder};
 use crate::card::metadata;
@@ -17,9 +17,10 @@ use crate::title_id;
 use crate::undo::{Allowance, Item, Kind};
 
 /// Files found, by the path their app gave them, folded.
-type Found = BTreeMap<String, Held>;
+type Found = Vec<(String, Held)>;
 
 /// The title's name as the console lists it now.
+#[optimize(size)]
 fn name(turn: &Turn<'_>, title: u64) -> Option<String> {
     let (mut name, media) = (None, Some(title_id::media_for(title)));
     turn.system().listed(&mut |titles| {
@@ -36,6 +37,7 @@ impl Work<'_, '_> {
     }
 
     /// The file at `path`, if the run must ask.
+    #[optimize(size)]
     fn stranger(&self, path: &str) -> Option<Held> {
         if paths::is_junk(path) || self.placed.lists(path) {
             return None;
@@ -62,6 +64,7 @@ impl Work<'_, '_> {
     }
 
     /// The same at `path` or inside it.
+    #[optimize(size)]
     pub(super) fn theirs_in(&self, path: &str) -> Result<Found> {
         let fs = self.turn.fs();
         if !is_folder(fs, path)? {
@@ -76,6 +79,7 @@ impl Work<'_, '_> {
     }
 
     /// Those of `found` that undo has no room for, folded.
+    #[optimize(size)]
     fn lost(&self, at: usize, found: &Found) -> Result<HashSet<String>> {
         let (fs, state) = (self.turn.fs(), self.turn.state());
         let mut room = Allowance::now(fs, state).unwrap_or_default();
@@ -85,7 +89,7 @@ impl Work<'_, '_> {
             self.order.plan.steps[at..].iter().any(|step| matches!(step, Step::Move { from, .. } if holds(from)))
         };
         let mut lost = HashSet::new();
-        for Held { path, .. } in found.values().filter(|held| !is_moved(&held.path)) {
+        for Held { path, .. } in found.iter().map(|(_, held)| held).filter(|held| !is_moved(&held.path)) {
             let size = metadata(fs, path)?.map_or(0, |found| found.size);
             if !room.takes(&Item::stored(Kind::Replaced, path, false, size)) {
                 lost.insert(folded(path));
@@ -95,6 +99,7 @@ impl Work<'_, '_> {
     }
 
     /// Asks about `found` and what later steps name.
+    #[optimize(size)]
     pub(super) fn spare(&mut self, at: usize, mut found: Found) -> Result<()> {
         if found.is_empty() {
             return Ok(());
@@ -107,6 +112,9 @@ impl Work<'_, '_> {
                 found.extend(self.theirs_in(path)?);
             }
         }
+        // Two steps may name one file.
+        found.sort_unstable_by(|(one, _), (other, _)| one.cmp(other));
+        found.dedup_by(|(one, _), (other, _)| one == other);
         let lost = self.lost(at, &found)?;
         let (keys, files): (Vec<String>, Vec<Held>) = found.into_iter().unzip();
         if !self.ask(Ask::Theirs(Theirs::new(files, lost.len())))? {
@@ -118,6 +126,7 @@ impl Work<'_, '_> {
     }
 
     /// Installs the package at `source` once it may land.
+    #[optimize(size)]
     pub(super) fn install_from(&mut self, source: &str, package: &str) -> Result<u64> {
         let Work { follow, turn, transfer, order, placed, owned, journal, .. } = self;
         let mut agree = |turn: &Turn<'_>, title: u64, versions: Versions| {

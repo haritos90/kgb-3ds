@@ -47,6 +47,7 @@ fn family(rows: &[Row], id: u64) -> Option<&Family> {
 
 impl NotedApps {
     /// Reads the note, and looks for what it names.
+    #[optimize(size)]
     pub fn read(fs: &dyn Fs, releases: &[Release]) -> NotedApps {
         let noted = Noted::seen(fs);
         let of = |run: &note::Installed, release: &Release| Run {
@@ -72,6 +73,7 @@ impl NotedApps {
     }
 
     /// Each app there: its place, telling run and proof.
+    #[optimize(size)]
     fn here<'a>(&'a self, rows: &'a [Row]) -> impl Iterator<Item = (usize, &'a Run, Proof)> {
         self.apps.iter().filter_map(move |app| {
             app.runs.iter().find_map(|run| {
@@ -92,6 +94,7 @@ impl NotedApps {
     }
 
     /// `found` corrected, and the places ahead of the table.
+    #[optimize(size)]
     pub fn corrected(
         &self,
         mut found: Vec<Installed>,
@@ -138,6 +141,7 @@ pub fn shows_program(proof: &Proof) -> bool {
 }
 
 /// `noted` with the other `proofs` of its app.
+#[optimize(size)]
 fn joined(mut noted: Installed, mut proofs: Vec<Proof>) -> Installed {
     let is_same = |one: &Proof, other: &Proof| match (one, other) {
         (Proof::Scanned(one) | Proof::Path(one), Proof::Scanned(other) | Proof::Path(other)) => {

@@ -126,6 +126,7 @@ impl Offered {
     }
 
     /// What installs it as `wanted`.
+    #[optimize(size)]
     pub fn order(&self, wanted: &Wanted) -> Option<Placing> {
         let order = Order {
             origin: wanted.origin.clone(),
@@ -150,6 +151,7 @@ impl Offer {
 }
 
 /// What workers read for sheets; `is_closed` stops them.
+#[optimize(size)]
 pub fn source(app: &App, is_closed: Arc<AtomicBool>) -> Source {
     Source {
         plat: app.plat.clone(),
@@ -190,6 +192,7 @@ impl Drop for Doing {
 }
 
 /// Queues `orders` as installs; a refused one says why.
+#[optimize(size)]
 pub fn install(app: &App, orders: Vec<Order>) -> Vec<Arc<Task>> {
     let tasks: Vec<Arc<Task>> = orders.iter().map(|order| Task::new(&order.origin, &order.app)).collect();
     let (opener, refusals, doing) = (app.store_opener(), app.refusals.clone(), Doing(tasks.clone()));
@@ -212,6 +215,7 @@ pub fn install(app: &App, orders: Vec<Order>) -> Vec<Arc<Task>> {
 }
 
 /// Starts removing what `leaves` names.
+#[optimize(size)]
 pub fn remove(app: &App, source: Source, leaves: Box<Leaves>) -> Arc<Task> {
     let task = Task::new(&leaves.removal.origin, &leaves.removal.app);
     let doing = Doing(vec![task.clone()]);

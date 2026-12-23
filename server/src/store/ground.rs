@@ -52,6 +52,7 @@ fn folders_to(path: &str) -> impl Iterator<Item = &str> {
 }
 
 impl<'a> Ground<'a> {
+    #[optimize(size)]
     pub fn new(
         fs: &'a dyn Fs,
         state: &'a Arc<State>,
@@ -71,6 +72,7 @@ impl<'a> Ground<'a> {
     }
 
     /// Makes `path` and what leads to it, noting new folders.
+    #[optimize(size)]
     fn make_folders(&self, path: &str, placed: &mut Placed) -> Result<()> {
         for folder in folders_to(path) {
             match metadata(self.fs, folder)? {
@@ -92,6 +94,7 @@ impl<'a> Ground<'a> {
     }
 
     /// Readies undo for `items`; asks before it loses others' files.
+    #[optimize(size)]
     fn ready(&self, items: Vec<Item>, placed: &Placed) -> Result<Old<'a>> {
         let mut room = Allowance::now(self.fs, self.state).unwrap_or_else(|error| {
             undo::not_kept(self.state, Subject::Name(self.app.into()), &error);
@@ -125,6 +128,7 @@ impl<'a> Ground<'a> {
     }
 
     /// Renames `from` onto `to`, whose old file is item `at`.
+    #[optimize(size)]
     fn cover(&self, from: &str, to: &str, old: &mut Old<'_>, at: Option<usize>) -> Result<()> {
         let Some(at) = at else { return Ok(self.fs.rename(from, to)?) };
         let Some((slot, keeping)) = old.slots[at].zip(old.keeping.as_mut()) else {
@@ -145,6 +149,7 @@ impl<'a> Ground<'a> {
     }
 
     /// Refuses a folder that is or becomes a file.
+    #[optimize(size)]
     fn check<'p>(&self, files: &HashSet<String>, needed: impl Iterator<Item = &'p str>) -> Result<()> {
         let mut seen = HashSet::new();
         for folder in needed.flat_map(folders_to) {
@@ -160,6 +165,7 @@ impl<'a> Ground<'a> {
     }
 
     /// Tells of files before they land.
+    #[optimize(size)]
     fn announce<'p>(
         &self,
         files: impl Iterator<Item = (&'p String, &'p Place)>,
@@ -181,6 +187,7 @@ impl<'a> Ground<'a> {
     }
 
     /// Makes `folders`, then puts files at their paths.
+    #[optimize(size)]
     pub fn land(&self, files: &[(String, String)], folders: &[String], placed: &mut Placed) -> Result<()> {
         // Two files for one path: the later one stays.
         let mut taken = HashSet::new();
@@ -222,6 +229,7 @@ impl<'a> Ground<'a> {
     }
 
     /// Deletes a file or a whole folder into undo.
+    #[optimize(size)]
     pub fn delete(&self, path: &str, placed: &mut Placed) -> Result<()> {
         let found = metadata(self.fs, path)?.ok_or_else(|| refused(Failure::NotFound, path))?;
         let bytes = if found.is_folder { self.weigh(path) } else { found.size };
@@ -251,6 +259,7 @@ impl<'a> Ground<'a> {
     }
 
     /// Renames `from` to `to`, a file there kept for undo.
+    #[optimize(size)]
     pub fn rename(&self, from: &str, to: &str, placed: &mut Placed) -> Result<()> {
         let found = metadata(self.fs, from)?.ok_or_else(|| refused(Failure::NotFound, from))?;
         if paths::is_same(from, to) {

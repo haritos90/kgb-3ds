@@ -82,6 +82,7 @@ impl<'a> Held<'a> {
 }
 
 /// Those of `folders`, outer first, that are empty without `files`.
+#[optimize(size)]
 fn emptied(fs: &dyn Fs, folders: Vec<String>, files: &[Leaving]) -> Result<Vec<String>> {
     let mut going: HashSet<String> = files.iter().map(|file| folded(&file.path)).collect();
     let mut emptied = Vec::new();
@@ -114,6 +115,7 @@ impl Removal {
     }
 
     /// Names the ones of `titles` that Titles would uninstall.
+    #[optimize(size)]
     fn add_titles(&mut self, system: &dyn Titles, titles: &[u64], held: &Held<'_>) {
         let own = system.own_title().map(|(id, _)| id);
         let may_go = |id: &&u64| {
@@ -126,6 +128,7 @@ impl Removal {
     }
 
     /// What an app left here, unfinished runs included.
+    #[optimize(size)]
     pub fn noted(fs: &dyn Fs, system: &dyn Titles, runs: &Noted, origin: &Origin, app: &str) -> Result<Removal> {
         let mut placed = Placed::default();
         let mut removal = Removal { origin: origin.clone(), app: app.into(), ..Removal::default() };
@@ -160,6 +163,7 @@ impl Removal {
     }
 
     /// What the signed table's row of `app` names.
+    #[optimize(size)]
     pub fn listed(
         fs: &dyn Fs,
         system: &dyn Titles,
@@ -186,6 +190,7 @@ impl Removal {
     }
 
     /// What is still its own by `runs`, read since.
+    #[optimize(size)]
     pub(super) fn without_others(&self, fs: &dyn Fs, runs: &Noted) -> Removal {
         let held = Held::new(fs, runs, &self.origin, &self.app);
         let own = || runs.all().filter(|run| run.is_of(&self.origin, &self.app)).map(|run| &run.placed);
@@ -219,6 +224,7 @@ impl Removal {
     }
 
     /// Deletes the files as one job, then emptied folders.
+    #[optimize(size)]
     pub(super) fn run(&self, fs: &dyn Fs, state: &Arc<State>, reach: Reach, may_lose: bool) {
         let sources: Vec<String> = self.files.iter().map(|file| file.path.clone()).collect();
         if !sources.is_empty() && may_lose {

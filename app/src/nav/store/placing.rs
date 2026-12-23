@@ -73,6 +73,7 @@ impl<'a> Claims<'a> {
     }
 
     /// The program that shows `wanted` here, and its side files.
+    #[optimize(size)]
     fn by_hand(&self, wanted: &Wanted) -> Vec<Item> {
         let mut files = Vec::new();
         for proof in &wanted.proofs {
@@ -96,6 +97,7 @@ impl<'a> Claims<'a> {
     }
 
     /// Whether `plan` takes a file that is not the app's.
+    #[optimize(size)]
     fn loses(&self, plan: &Plan, by_hand: &[Item]) -> bool {
         let is_others = |path| self.is_others(path, by_hand);
         plan.effects().iter().any(|effect| match *effect {
@@ -123,6 +125,7 @@ impl<'a> Claims<'a> {
     }
 
     /// Whether `own` runs without a question, undo having `room`.
+    #[optimize(size)]
     fn allows(&self, own: &mut Offered, wanted: &Wanted, room: &mut Allowance) -> bool {
         let Ok(plan) = &own.script.plan else { return true };
         let by_hand = self.by_hand(wanted);
@@ -142,6 +145,7 @@ impl<'a> Claims<'a> {
     }
 
     /// Another app that has a file where `effect` changes one.
+    #[optimize(size)]
     fn sharing(&self, effect: Effect<'_>) -> Option<&str> {
         let (taken, put) = match effect {
             Effect::Deletes(path) | Effect::Removes(path) => (Some(path), None),
@@ -157,6 +161,7 @@ impl<'a> Claims<'a> {
 
 impl Offered {
     /// `script` checked for `origin`, its files looked for.
+    #[optimize(size)]
     fn new(claims: &Claims<'_>, script: &Script, origin: &Origin) -> Offered {
         let plan = script.plan.clone().and_then(|plan| plan.check(origin).map(|()| plan));
         let steps = plan.as_ref().map_or(&[][..], |plan| &plan.steps);
@@ -185,6 +190,7 @@ impl Offered {
 
 impl Offer {
     /// `details`' scripts for `wanted`, which `noted` may know.
+    #[optimize(size)]
     fn new(claims: &Claims<'_>, details: &Details, wanted: &Wanted, noted: &Noted) -> Offer {
         let scripts: Vec<Offered> =
             details.scripts.iter().map(|script| Offered::new(claims, script, &wanted.origin)).collect();
@@ -208,6 +214,7 @@ impl Offer {
     }
 
     /// The script for `wanted`'s own form, without a choice.
+    #[optimize(size)]
     fn sure(self, wanted: &Wanted) -> Result<Offered, Left> {
         let Offer { mut scripts, before, known } = self;
         let at = match known {
@@ -301,6 +308,7 @@ impl Source {
     }
 
     /// What an update of each of `apps` runs.
+    #[optimize(size)]
     fn every(&self, apps: Vec<Wanted>) -> Vec<Ready> {
         let (noted, mut web) = (self.noted_or_none(), self.plat.downloads(Trust::Public));
         let mut room = Allowance::now(self.fs.as_ref(), &self.state).unwrap_or_default();
@@ -333,6 +341,7 @@ impl Source {
     }
 
     /// Which apps of the table the Store left something of.
+    #[optimize(size)]
     pub fn traces(&self) -> Vec<Trace> {
         let noted = self.noted_or_none();
         let mut traces: Vec<Trace> = Vec::new();

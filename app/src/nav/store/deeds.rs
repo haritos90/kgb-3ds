@@ -49,6 +49,7 @@ const DEEDS: [Deed; 12] = [
 ];
 
 impl Deed {
+    #[optimize(size)]
     fn line(self) -> Label {
         match self {
             Deed::DeletesStart => Label::PlanDeletesStart,
@@ -65,6 +66,7 @@ impl Deed {
         }
     }
 
+    #[optimize(size)]
     fn fact(self) -> Label {
         match self {
             Deed::DeletesStart => Label::FactDeletesStart,
@@ -101,6 +103,7 @@ pub fn is_in_root(path: &str) -> bool {
 }
 
 /// The start-up and system files `plan` changes, worst first.
+#[optimize(size)]
 pub fn guarded(plan: &Plan) -> Vec<Change<'_>> {
     let effects = plan.effects();
     let deed = |path: &str| {
@@ -127,6 +130,7 @@ pub fn guarded(plan: &Plan) -> Vec<Change<'_>> {
 }
 
 /// What `effect` changes; a file among `there` is replaced.
+#[optimize(size)]
 fn changed<'a>(effect: Effect<'a>, there: &[String]) -> Vec<Change<'a>> {
     let is_there = |path: &str| there.iter().any(|own| paths::is_same(own, path));
     let one = |deed, path| vec![Change { deed, path, to: None }];
@@ -147,6 +151,7 @@ fn changed<'a>(effect: Effect<'a>, there: &[String]) -> Vec<Change<'a>> {
 }
 
 /// Everything `offered` changes, in the order of `DEEDS`.
+#[optimize(size)]
 pub fn changes(offered: &Offered) -> Vec<Change<'_>> {
     let Some(plan) = offered.plan() else { return Vec::new() };
     let packages = plan.steps.iter().filter_map(|step| match step {
@@ -167,6 +172,7 @@ pub fn changes(offered: &Offered) -> Vec<Change<'_>> {
 }
 
 /// A line per kind among `changes`; warnings name every file.
+#[optimize(size)]
 pub fn lines(changes: &[Change<'_>]) -> Vec<Line> {
     let is_warned = |path: &str| {
         let mut warned = changes.iter().filter(|change| change.deed.is_warning());
@@ -192,6 +198,7 @@ pub fn lines(changes: &[Change<'_>]) -> Vec<Line> {
 }
 
 /// A fact per change, its kind named once.
+#[optimize(size)]
 pub fn facts(changes: &[Change<'_>]) -> Vec<Pair> {
     let value = |change: &Change| match change.to {
         Some(to) => language::fill(Label::JobVersionChange, &[change.path, to]),

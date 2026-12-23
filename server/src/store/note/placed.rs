@@ -36,6 +36,7 @@ impl File {
     }
 
     /// Its line in the note.
+    #[optimize(size)]
     pub(super) fn line(&self) -> String {
         let kind = if self.is_replaced { REPLACED } else { NEW };
         let mut line = format!("{kind}\t{}", escaped(&self.path));
@@ -47,6 +48,7 @@ impl File {
     }
 
     /// Reads a line's cells after its kind.
+    #[optimize(size)]
     pub(super) fn parse(is_replaced: bool, cells: &[String]) -> Option<File> {
         let look = |cell: &String| {
             let (size, mtime) = cell.split_once(SEEN_MARK)?;
@@ -133,6 +135,7 @@ impl Placed {
     }
 
     /// Only counts its last files, to save `over` bytes.
+    #[optimize(size)]
     pub(super) fn shorten(&mut self, over: usize, may_drop_folders: bool) {
         let mut saved = 0;
         while saved < over
@@ -156,6 +159,7 @@ impl Placed {
     }
 
     /// Takes the folders of `older` around its own files.
+    #[optimize(size)]
     pub(super) fn take_folders(&mut self, older: &Placed) {
         let mut around: HashSet<&str> = HashSet::new();
         for path in self.files.keys() {
@@ -258,6 +262,7 @@ impl Placed {
     }
 
     /// Follows a rename; only its own file counts as placed.
+    #[optimize(size)]
     pub fn moved(&mut self, from: &str, to: &str, is_replacing: bool, is_folder: bool) {
         let key = folded(from);
         if let Some(seen) = self.files.get(&key).map(|file| file.seen).filter(|_| !is_folder) {
@@ -281,6 +286,7 @@ impl Placed {
     }
 
     /// Tells of a move before it is made.
+    #[optimize(size)]
     pub fn announce_move(&mut self, from: &str, to: &str, is_replacing: bool, is_folder: bool) {
         if let Some(seen) = self.file(from).map(|file| file.seen).filter(|_| !is_folder) {
             return self.announce_file(to, is_replacing, seen);
@@ -298,6 +304,7 @@ impl Placed {
     }
 
     /// Keeps as its own what `older` placed and this moved.
+    #[optimize(size)]
     pub(super) fn follow(&mut self, older: &Placed) {
         for Moved { from, to } in self.moves.clone() {
             if older.lists(&from) || older.folders.contains_key(&folded(&from)) {
@@ -315,6 +322,7 @@ impl Placed {
     }
 
     /// Takes over from `older` what is still on the card.
+    #[optimize(size)]
     pub(super) fn take_over(&mut self, older: Placed, fs: &dyn Fs) {
         for (key, mut file) in older.files {
             let own = self.files.get_mut(&key);
@@ -356,6 +364,7 @@ impl Placed {
     }
 
     /// Follows the files that `other` puts over its own.
+    #[optimize(size)]
     pub(super) fn share(&mut self, other: &Placed, fs: &dyn Fs) {
         self.files.retain(|key, own| {
             let new = other.files.get(key).filter(|new| (new.seen, new.coming) != (own.seen, own.coming));

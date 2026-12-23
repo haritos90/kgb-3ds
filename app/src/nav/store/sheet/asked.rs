@@ -42,6 +42,7 @@ fn sorted(of: &Listed) -> (Vec<&String>, Vec<&String>) {
 }
 
 /// What a question is about; every start-up file shows.
+#[optimize(size)]
 fn names(of: &Listed, tone: Tone) -> Vec<Line> {
     let (start, others) = sorted(of);
     let rest = of.count - start.len();
@@ -61,6 +62,7 @@ fn ends() -> Line {
 }
 
 /// A package over an installed title, which undo cannot keep.
+#[optimize(size)]
 fn replacing(of: &Replaced) -> Wording {
     let name = of.name.clone().unwrap_or_else(|| title_id::hex(of.title).to_string());
     let [installed, package] = [of.installed, of.package].map(|version| version.to_string());
@@ -87,6 +89,7 @@ fn lost(files: usize, count: usize) -> Option<Line> {
 }
 
 /// A script over files that are not its app's.
+#[optimize(size)]
 fn changing(theirs: &Theirs) -> Wording {
     let of = Listed { first: theirs.first.iter().map(|held| held.path.clone()).collect(), count: theirs.count };
     let (stores, own): (Vec<_>, Vec<_>) = theirs.first.iter().partition(|held| held.holder.is_some());
@@ -189,6 +192,7 @@ impl Asked {
         Outcome::Closed
     }
 
+    #[optimize(size)]
     pub(super) fn prompt(&self) -> Prompt {
         let Wording { title, lines, no, yes, is_dangerous, .. } = wording(&self.question.ask);
         let asked = asking(language::text(title), &self.run.app, no);
