@@ -88,7 +88,7 @@ fn a_leftover_aside_beside_a_landed_target_is_cleaned_at_start() {
 }
 
 #[test]
-fn an_aside_whose_target_is_missing_is_never_deleted_at_start() {
+fn an_aside_whose_target_is_missing_is_put_back_at_start() {
     let (root, fs, state) = card("missing-target");
     write_file(&fs, "/dest/.save.sav.kgb-old", b"old save");
     write_file(&fs, "/dest/.game.kgb-old/data.bin", b"old folder");
@@ -96,17 +96,29 @@ fn an_aside_whose_target_is_missing_is_never_deleted_at_start() {
 
     sweep(&fs, &state);
 
-    assert_eq!(std::fs::read(root.join("dest/.save.sav.kgb-old")).unwrap(), b"old save");
-    assert_eq!(std::fs::read(root.join("dest/.game.kgb-old/data.bin")).unwrap(), b"old folder");
-    assert!(logged(&state, "REPLACE /dest/save.sav, old kept as /dest/.save.sav.kgb-old: "));
-    assert!(logged(&state, "REPLACE /dest/game, old kept as /dest/.game.kgb-old: "));
+    assert_eq!(std::fs::read(root.join("dest/save.sav")).unwrap(), b"old save");
+    assert_eq!(std::fs::read(root.join("dest/game/data.bin")).unwrap(), b"old folder");
+    assert!(!root.join("dest/.save.sav.kgb-old").exists() && !root.join("dest/.game.kgb-old").exists());
+    assert!(logged(&state, "UNDO save.sav") && logged(&state, "UNDO game"));
     assert!(card::metadata(&fs, ASIDES_FILE).unwrap().is_none());
     assert!(state.finished().is_empty());
+}
 
-    // Recreating the target never drops the kept aside.
-    write_file(&fs, "/dest/save.sav", b"blank");
-    sweep(&fs, &state);
-    assert_eq!(std::fs::read(root.join("dest/.save.sav.kgb-old")).unwrap(), b"old save");
+#[test]
+fn an_aside_that_will_not_go_back_is_tried_again_at_the_next_start() {
+    let (root, inner, state) = card("stuck-back");
+    write_file(&inner, "/dest/.save.sav.kgb-old", b"old");
+    write_file(&inner, ASIDES_FILE, b"/dest/save.sav\n");
+    let stuck: Moment = Box::new(|op| matches!(op, Op::Rename(_, "/dest/save.sav")).then_some(Act::Fail));
+    let snag = Snag { inner, state: state.clone(), at: stuck };
+
+    sweep(&snag, &state);
+    assert!(logged(&state, "REPLACE /dest/save.sav, old kept as /dest/.save.sav.kgb-old: "));
+    assert_eq!(std::fs::read(root.join("3ds/kgb/asides-v1")).unwrap(), b"/dest/save.sav\n");
+
+    sweep(&snag.inner, &state);
+    assert_eq!(std::fs::read(root.join("dest/save.sav")).unwrap(), b"old");
+    assert!(card::metadata(&snag.inner, ASIDES_FILE).unwrap().is_none());
 }
 
 #[test]
@@ -136,7 +148,8 @@ fn bounded_digest_asides_follow_the_same_landed_and_missing_rules() {
 
         assert_eq!(read_capped(&fs, &landed, 32).unwrap(), b"new");
         assert!(card::metadata(&fs, &landed_aside).unwrap().is_none(), "landed bounded aside removed");
-        assert_eq!(read_capped(&fs, &missing_aside, 32).unwrap(), b"old missing", "missing target aside kept");
+        assert_eq!(read_capped(&fs, &missing, 32).unwrap(), b"old missing", "missing target put back");
+        assert!(card::metadata(&fs, &missing_aside).unwrap().is_none());
     }
 }
 
@@ -163,13 +176,11 @@ fn sweep_refuses_nand_kept_undo_title_data_and_active_paths() {
     std::fs::write(root.join("twl/sys/HWINFO_S.dat"), b"new").unwrap();
     std::fs::write(root.join("twl/sys/.HWINFO_S.dat.kgb-old"), b"old").unwrap();
     // Tracking a NAND path writes nothing to the SD journal.
-    let guard = begin(sd.as_ref(), &state, nand_ctr);
-    guard.record_landed();
-    guard.finish(false);
-    let guard = begin(sd.as_ref(), &state, nand_twl);
-    guard.record_landed();
-    guard.finish(false);
-    assert!(card::metadata(sd.as_ref(), ASIDES_FILE).unwrap().is_none());
+    for path in [nand_ctr, nand_twl] {
+        let guard = begin(sd.as_ref(), &state, path);
+        assert!(card::metadata(sd.as_ref(), ASIDES_FILE).unwrap().is_none());
+        guard.finish(false);
+    }
     let sd_guarded = [SETTINGS_FILE, PLAYS_FILE, undo_file, title_data, active_file];
     for path in sd_guarded {
         write_file(sd.as_ref(), path, b"new");

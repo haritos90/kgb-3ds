@@ -26,6 +26,8 @@ const SPARE_SUFFIX: &str = concat!(".", lang::app_id!(), "-copy");
 const PART_SUFFIX: &str = ".part";
 /// What a name carries while its case changes.
 const RESPELL_SUFFIX: &str = concat!(".", lang::app_id!(), "-rename");
+/// The first number for a name beside, as `name (2)`.
+pub const BESIDE_FROM: u32 = 2;
 /// The largest file the card's FAT32 holds.
 pub(crate) const FAT_FILE_MAX_BYTES: u64 = u32::MAX as u64;
 /// Where the console keeps titles, saves and extra data.

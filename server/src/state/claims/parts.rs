@@ -4,12 +4,12 @@ use std::io;
 use std::sync::{Arc, Mutex};
 
 use super::{State, UploadClaim};
-use crate::card::{self, Wrap, app_path};
+use crate::card::{self, BESIDE_FROM, Wrap, app_path};
 use crate::failure::{Failure, Fault};
 use crate::lock::LockExt;
 use crate::paths;
 use crate::platform::Fs;
-use crate::state::Note;
+use crate::state::{Note, Subject};
 use crate::storage::{self, PARTS_FILE, Storage};
 
 /// Most bytes the list holds.
@@ -83,6 +83,32 @@ impl State {
             None => held.insert(read(sd, self)?),
         };
         if edit(targets) { save(sd, targets) } else { Ok(()) }
+    }
+
+    /// Puts the old `aside` back on the emptied `path`.
+    pub(crate) fn put_back(&self, sd: &dyn Fs, aside: &str, path: &str) -> io::Result<()> {
+        let part = Wrap::Upload.around(path);
+        let mut is_listed = false;
+        let read = self.edit_parts(sd, |targets| {
+            is_listed = targets.iter().any(|target| paths::is_same(target, path));
+            false
+        });
+        self.log_err(read, |cause| Note::list_failed(PARTS_FILE, cause));
+        // Only a whole upload sets an old aside.
+        if is_listed && card::metadata(sd, &part)?.is_some_and(|found| !found.is_folder) {
+            self.log_err(self.put_beside(sd, &part, path), |cause| Note::rename_failed(&part, cause));
+        }
+        sd.rename(aside, path)?;
+        self.log(Note::undo_restored(Subject::Path(path.into())));
+        Ok(())
+    }
+
+    /// Gives `from` the first free numbered name beside `path`.
+    pub(crate) fn put_beside(&self, sd: &dyn Fs, from: &str, path: &str) -> io::Result<()> {
+        let beside = card::free_beside(sd, path, sd.stat(from)?.is_folder, BESIDE_FROM)?;
+        sd.rename(from, &beside)?;
+        self.log(Note::renamed(&beside));
+        Ok(())
     }
 
     /// Removes the part files that an earlier run left.

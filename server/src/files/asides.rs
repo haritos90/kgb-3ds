@@ -1,6 +1,5 @@
 //! Start-up cleanup of leftover SD replace set-asides.
 
-use std::cell::Cell;
 use std::io;
 use std::sync::Arc;
 
@@ -12,11 +11,16 @@ use crate::pump;
 use crate::state::asides::overlaps;
 use crate::state::{self, JobEnd, Kind, Note, Reach, State, Subject, Transfer, UploadClaim};
 use crate::storage::{self, ASIDES_FILE, Storage};
+use crate::undo;
 
 /// Most bytes the replace-aside journal holds.
 const FILE_BYTES_MAX: u64 = 64 << 10;
 
-/// Target paths loaded from the journal or a fallback.
+/// Begins a line whose old is never deleted.
+const STRANDED: &str = "back ";
+
+/// Journal lines, and where they were read.
+#[derive(Default)]
 struct Loaded {
     entries: Vec<String>,
     /// True when read from a cut write's fallback.
@@ -28,70 +32,30 @@ pub(super) struct Guard<'a> {
     fs: &'a dyn Fs,
     state: &'a State,
     path: Option<String>,
-    recorded: Cell<bool>,
+    /// Whether the journal names the target.
+    is_listed: bool,
 }
 
 impl Guard<'_> {
-    /// Persists the target after its replacement lands.
+    /// Forgets the target, unless its old still stands aside.
     #[optimize(size)]
-    pub(super) fn record_landed(&self) {
-        let Some(path) = self.path.as_deref() else { return };
-        let failed = {
-            let _journal = self.state.asides().journal();
-            match load(self.fs) {
-                Ok(loaded) => {
-                    let (mut entries, from_fallback) = match loaded {
-                        Some(loaded) => (loaded.entries, loaded.from_fallback),
-                        None => (Vec::new(), false),
-                    };
-                    if entries.iter().any(|entry| paths::is_same(entry, path)) {
-                        self.recorded.set(true);
-                        if from_fallback { save(self.fs, &entries).err() } else { None }
-                    } else {
-                        entries.push(path.to_string());
-                        match save(self.fs, &entries) {
-                            Ok(()) => {
-                                self.recorded.set(true);
-                                None
-                            }
-                            Err(error) => Some(error),
-                        }
-                    }
-                }
-                Err(error) => Some(error),
+    pub(super) fn finish(self, is_stranded: bool) {
+        let Some(path) = self.path.as_deref().filter(|_| self.is_listed || is_stranded) else { return };
+        let is_gone = matches!(card::metadata(self.fs, &card::aside_path(path)), Ok(None));
+        change(self.fs, self.state, |lines| {
+            if is_stranded {
+                lines.retain(|line| !is_about(line, path));
+                lines.push(format!("{STRANDED}{path}"));
             }
-        };
-        if let Some(error) = failed {
-            self.state.log(Note::remove_failed(ASIDES_FILE, &error));
-        }
-    }
-
-    /// Ends tracking; `dropped` retires this replace's journal entry.
-    #[optimize(size)]
-    pub(super) fn finish(mut self, dropped: bool) {
-        let Some(path) = self.path.as_deref() else { return };
-        let failed = if dropped && self.recorded.get() {
-            let _journal = self.state.asides().journal();
-            let failed = if self.state.asides().has_other_active(path) { None } else { retire_locked(self.fs, path) };
-            self.state.asides().leave_active(path);
-            self.path = None;
-            failed
-        } else {
-            if let Some(path) = self.path.take() {
-                self.state.asides().leave_active(&path);
-            }
-            None
-        };
-        if let Some(error) = failed {
-            self.state.log(Note::remove_failed(ASIDES_FILE, &error));
-        }
+            is_stranded || (is_gone && !self.state.asides().has_other_active(path) && forget(lines, path))
+        });
     }
 }
 
 impl Drop for Guard<'_> {
     fn drop(&mut self) {
-        if let Some(path) = self.path.take() {
-            self.state.asides().leave_active(&path);
+        if let Some(path) = &self.path {
+            self.state.asides().leave_active(path);
         }
     }
 }
@@ -248,25 +212,49 @@ fn save(fs: &dyn Fs, entries: &[String]) -> io::Result<()> {
     Ok(())
 }
 
-/// Removes `path` from the journal; caller holds the journal lock.
-fn retire_locked(fs: &dyn Fs, path: &str) -> Option<io::Error> {
-    let Ok(Some(mut loaded)) = load(fs) else { return None };
-    let before = loaded.entries.len();
-    loaded.entries.retain(|entry| !paths::is_same(entry, path));
-    if loaded.entries.len() == before && !loaded.from_fallback {
-        return None;
-    }
-    save(fs, &loaded.entries).err()
+/// A line's target, and whether it is stranded.
+fn target(line: &str) -> (&str, bool) {
+    line.strip_prefix(STRANDED).map_or((line, false), |path| (path, true))
 }
 
-/// Removes `path` from the journal under the journal lock.
-fn retire_one(fs: &dyn Fs, state: &State, path: &str) {
-    let failed = {
+/// Whether `line` names `path`.
+fn is_about(line: &str, path: &str) -> bool {
+    paths::is_same(target(line).0, path)
+}
+
+/// Drops `path` from `lines`; true when it was there.
+fn forget(lines: &mut Vec<String>, path: &str) -> bool {
+    let before = lines.len();
+    lines.retain(|line| !is_about(line, path));
+    lines.len() < before
+}
+
+/// Edits the journal under its lock, if `edit` says so.
+#[optimize(size)]
+fn change(fs: &dyn Fs, state: &State, edit: impl FnOnce(&mut Vec<String>) -> bool) -> bool {
+    let changed = {
         let _journal = state.asides().journal();
-        retire_locked(fs, path)
+        load(fs).and_then(|loaded| {
+            let Loaded { mut entries, from_fallback } = loaded.unwrap_or_default();
+            if edit(&mut entries) || from_fallback { save(fs, &entries) } else { Ok(()) }
+        })
     };
-    if let Some(error) = failed {
-        state.log(Note::remove_failed(ASIDES_FILE, &error));
+    state.log_err(changed, |cause| Note::save_failed(ASIDES_FILE, cause)).is_some()
+}
+
+/// Removes `path` from the journal.
+fn retire_one(fs: &dyn Fs, state: &State, path: &str) {
+    change(fs, state, |lines| forget(lines, path));
+}
+
+/// Gives a set-aside old its name, or one beside.
+#[optimize(size)]
+fn bring_back(fs: &dyn Fs, state: &Arc<State>, path: &str, aside: &str, is_free: bool) {
+    let back = if is_free { state.put_back(fs, aside, path) } else { state.put_beside(fs, aside, path) };
+    match back {
+        Ok(()) => retire_one(fs, state, path),
+        // Still listed: the next start tries again.
+        Err(error) => state.log(Note::replace_old_kept(path, aside, &error)),
     }
 }
 
@@ -293,14 +281,21 @@ fn drop_aside(fs: &dyn Fs, path: &str, transfer: &Transfer) -> io::Result<()> {
     fs.remove_dir(path)
 }
 
-/// Marks an SD target in flight before replacing it.
+/// Writes a target down before its old moves.
 #[optimize(size)]
 pub(super) fn begin<'a>(fs: &'a dyn Fs, state: &'a State, path: &str) -> Guard<'a> {
     if !is_cleanable(path) {
-        return Guard { fs, state, path: None, recorded: Cell::new(false) };
+        return Guard { fs, state, path: None, is_listed: false };
     }
     state.asides().enter_active(path);
-    Guard { fs, state, path: Some(path.to_string()), recorded: Cell::new(false) }
+    let is_listed = change(fs, state, |lines| {
+        let is_new = !lines.iter().any(|line| paths::is_same(line, path));
+        if is_new {
+            lines.push(path.to_string());
+        }
+        is_new
+    });
+    Guard { fs, state, path: Some(path.to_string()), is_listed }
 }
 
 /// Removes `to_drop` as a writing job, retiring each target.
@@ -319,12 +314,8 @@ fn drop_landed(fs: &dyn Fs, state: &Arc<State>, to_drop: &[(String, String)]) {
         // Remove only while the live target sits beside it.
         match card::metadata(fs, path) {
             Ok(Some(_)) => {}
-            Ok(None) => {
-                state.log(Note::replace_old_kept(path, aside, Failure::NotFound));
-                retire_one(fs, state, path);
-                continue;
-            }
-            Err(_) => continue,
+            // Still listed: the next start puts the old back.
+            Ok(None) | Err(_) => continue,
         }
         match card::metadata(fs, aside) {
             Ok(Some(_)) => {}
@@ -374,65 +365,45 @@ fn drop_landed(fs: &dyn Fs, state: &Arc<State>, to_drop: &[(String, String)]) {
     }
 }
 
-/// Removes leftover SD set-asides whose replacement already landed.
+/// Undoes what a cut stopped, then clears what it left.
+pub fn recover(sd: &dyn Fs, fs: &dyn Fs, state: &Arc<State>) {
+    sweep(sd, state);
+    state.log_err(undo::sweep(fs, state, undo::limit_now(state)), Note::undo_save_failed);
+    // Last: a part may be all that is left.
+    state.sweep_parts(fs);
+}
+
+/// Puts back what a cut set aside, or drops it.
 #[inline(never)]
 #[optimize(size)]
-pub fn sweep(fs: &dyn Fs, state: &Arc<State>) {
+fn sweep(fs: &dyn Fs, state: &Arc<State>) {
     let loaded = {
         let _journal = state.asides().journal();
         load(fs)
     };
     let Ok(Some(loaded)) = loaded else { return };
-    if loaded.entries.is_empty() {
-        let failed = {
-            let _journal = state.asides().journal();
-            match load(fs) {
-                Ok(Some(current)) if current.entries.is_empty() => clear_files(fs).err(),
-                _ => None,
-            }
-        };
-        if let Some(error) = failed {
-            state.log(Note::remove_failed(ASIDES_FILE, &error));
-        }
-        return;
-    }
     let mut to_drop = Vec::new();
-    for path in loaded.entries {
-        if !is_cleanable(&path) {
-            retire_one(fs, state, &path);
+    for line in &loaded.entries {
+        let (path, is_stranded) = target(line);
+        if !is_cleanable(path) {
+            retire_one(fs, state, path);
             continue;
         }
-        let aside = card::aside_path(&path);
-        let Some(_locked) = lock_candidate(state, &path, &aside, None) else { continue };
-        match card::metadata(fs, &aside) {
-            Ok(None) => retire_one(fs, state, &path),
-            Err(error) => state.log(Note::remove_failed(&aside, &error)),
-            Ok(Some(_)) => match card::metadata(fs, &path) {
-                Ok(Some(_)) => to_drop.push((path, aside)),
-                Ok(None) => {
-                    // Interrupted mid-swap: keep the old aside safe.
-                    state.log(Note::replace_old_kept(&path, &aside, Failure::NotFound));
-                    retire_one(fs, state, &path);
-                }
-                Err(_) => {}
-            },
+        let aside = card::aside_path(path);
+        let Some(_locked) = lock_candidate(state, path, &aside, None) else { continue };
+        match (card::metadata(fs, &aside), card::metadata(fs, path)) {
+            (Ok(None), _) => retire_one(fs, state, path),
+            (Err(error), _) => state.log(Note::remove_failed(&aside, &error)),
+            (Ok(Some(_)), Ok(Some(_))) if !is_stranded => to_drop.push((path.to_string(), aside)),
+            (Ok(Some(_)), Ok(found)) => bring_back(fs, state, path, &aside, found.is_none()),
+            (Ok(Some(_)), Err(_)) => {}
         }
     }
     if !to_drop.is_empty() {
         drop_landed(fs, state, &to_drop);
     }
-    if loaded.from_fallback {
-        let failed = {
-            let _journal = state.asides().journal();
-            match load(fs) {
-                Ok(Some(current)) if current.from_fallback => save(fs, &current.entries).err(),
-                _ => None,
-            }
-        };
-        if let Some(error) = failed {
-            state.log(Note::remove_failed(ASIDES_FILE, &error));
-        }
-    }
+    // An empty journal goes; a fallback becomes the journal.
+    change(fs, state, |lines| lines.is_empty());
 }
 
 #[cfg(test)]

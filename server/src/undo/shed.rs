@@ -4,8 +4,9 @@ use std::io;
 use std::sync::Arc;
 
 use super::index::{self, Adopted, Stored};
-use super::record::{Book, Entry};
+use super::record::{Book, Entry, Kind as ItemKind, stored_at};
 use super::{ENTRIES_MAX, ITEMS_MAX, open, publish};
+use crate::card;
 use crate::failure::{Failure, Fault};
 use crate::paths;
 use crate::platform::Fs;
@@ -308,16 +309,18 @@ struct Strays {
     is_stale: bool,
     /// No usable index: every folder was read instead.
     is_damaged: bool,
+    /// Which entries that index listed is not known.
+    is_unread: bool,
 }
 
 /// The index, and the strays beside it.
 #[optimize(size)]
 fn survey(fs: &dyn Fs) -> io::Result<(Book, Strays)> {
     let folder = index::folder(fs)?;
-    let (mut book, is_damaged) = match index::stored(fs)? {
-        Stored::Book(book) => (book, false),
-        Stored::Missing => (Book::default(), !folder.ids.is_empty()),
-        Stored::Damaged => (Book::default(), true),
+    let (mut book, is_damaged, is_unread) = match index::stored(fs)? {
+        Stored::Book(book) => (book, false, false),
+        Stored::Missing => (Book::default(), !folder.ids.is_empty(), false),
+        Stored::Damaged => (Book::default(), true, true),
     };
     let listed = book.entries.len();
     book.entries.retain(|entry| !entry.has_stored() || folder.ids.contains(&entry.id));
@@ -326,7 +329,18 @@ fn survey(fs: &dyn Fs) -> io::Result<(Book, Strays)> {
     let unknown: Vec<u32> = folder.ids.into_iter().filter(is_unknown).collect();
     let mut adopted = index::adopt_all(fs, unknown);
     adopted.junk.extend(folder.junk);
-    Ok((book, Strays { adopted, is_stale, is_damaged }))
+    Ok((book, Strays { adopted, is_stale, is_damaged, is_unread }))
+}
+
+/// Puts back files a cut took off their names, unreplaced.
+#[optimize(size)]
+fn put_back_cut(fs: &dyn Fs, state: &State, entry: &mut Entry) {
+    let id = entry.id;
+    entry.items.retain(|item| {
+        let is_cut = item.kind == ItemKind::Replaced && matches!(card::metadata(fs, &item.path), Ok(None));
+        // One that will not go back stays listed to restore.
+        !is_cut || state.put_back(fs, &stored_at(id, item), &item.path).is_err()
+    });
 }
 
 /// Tidies the space to `limit`, as a job when needed.
@@ -336,9 +350,14 @@ pub fn sweep(fs: &dyn Fs, state: &Arc<State>, limit: u64) -> io::Result<()> {
     let held = state.undo_lock();
     let (mut book, strays) = survey(fs)?;
     book.held_from = *held;
-    let Adopted { entries, junk, unreadable, unreadable_bytes, kept } = strays.adopted;
+    let Adopted { mut entries, mut junk, unreadable, unreadable_bytes, kept } = strays.adopted;
     if kept > 0 {
         state.log(Note::undo_unreadable_kept(kept));
+    }
+    // Never listed: a cut stopped each before its end.
+    if !strays.is_unread {
+        entries.iter_mut().for_each(|entry| put_back_cut(fs, state, entry));
+        junk.extend(entries.extract_if(.., |entry| entry.items.is_empty()).map(|entry| entry.folder()));
     }
     let adopted = entries.len();
     for entry in entries {

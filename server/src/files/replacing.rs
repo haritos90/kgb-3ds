@@ -1,6 +1,5 @@
 //! New contents landing on a path, the old kept.
 
-use std::cell::Cell;
 use std::io;
 
 use super::asides;
@@ -56,26 +55,17 @@ fn old_item(at: &Replacing, path: &str) -> io::Result<Option<Item>> {
 fn set_aside(at: &Replacing, path: &str, land: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
     let (fs, state) = (at.fs, at.state);
     let guard = asides::begin(at.card.unwrap_or(fs), state, path);
-    let (landed, post_dropped) = (Cell::new(false), Cell::new(false));
-    let land_tracked = || -> io::Result<()> {
-        land()?;
-        landed.set(true);
-        Ok(())
-    };
     let drop_logged = |old: &str| -> io::Result<()> {
-        if landed.get() {
-            guard.record_landed();
-        }
-        match drop_old(fs, state, old) {
-            Ok(()) if landed.get() => post_dropped.set(true),
-            Ok(()) => {}
-            Err(error) => state.log(Note::remove_failed(old, &error)),
-        }
+        state.log_err(drop_old(fs, state, old), |cause| Note::remove_failed(old, cause));
         Ok(())
     };
-    let stranded = |aside: &str, cause: io::Error| state.log(Note::replace_old_kept(path, aside, cause));
-    let replaced = card::replace(fs, path, land_tracked, drop_logged, stranded);
-    guard.finish(landed.get() && post_dropped.get());
+    let mut is_stranded = false;
+    let stranded = |aside: &str, cause: io::Error| {
+        state.log(Note::replace_old_kept(path, aside, cause));
+        is_stranded = true;
+    };
+    let replaced = card::replace(fs, path, land, drop_logged, stranded);
+    guard.finish(is_stranded);
     replaced
 }
 

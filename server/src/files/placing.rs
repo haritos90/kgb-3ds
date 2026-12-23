@@ -6,16 +6,13 @@ use std::sync::Arc;
 use super::copying::{copy_over, copy_source, crosses, move_across};
 use super::replacing::{Arrival, Replacing, replace};
 use super::{Job, hold};
-use crate::card;
+use crate::card::{self, BESIDE_FROM};
 use crate::failure::Failure;
 use crate::paths;
 use crate::platform::Fs;
 use crate::state::{State, Transfer, UploadClaim};
 use crate::storage::{Clashes, OnClash};
 use crate::undo::Item;
-
-/// The first number Keep both gives, as in `name (2)`.
-pub const BESIDE_FROM: u32 = 2;
 
 /// What a copy or move has finished so far.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

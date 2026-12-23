@@ -167,7 +167,7 @@ fn concurrent_replace_waits_for_sweep_and_keeps_its_own_journal_entry() {
 }
 
 #[test]
-fn target_vanishing_between_scan_and_drop_keeps_aside_without_empty_job() {
+fn target_vanishing_between_scan_and_drop_goes_back_at_the_next_start() {
     let (root, inner, state) = card("vanished-before-drop");
     write_file(&inner, "/dest/save.sav", b"new");
     write_file(&inner, "/dest/.save.sav.kgb-old", b"old");
@@ -186,9 +186,12 @@ fn target_vanishing_between_scan_and_drop_keeps_aside_without_empty_job() {
     sweep(&fs, &state);
 
     assert_eq!(std::fs::read(root.join("dest/.save.sav.kgb-old")).unwrap(), b"old");
-    assert!(logged(&state, "REPLACE /dest/save.sav, old kept as /dest/.save.sav.kgb-old: "));
-    assert!(card::metadata(&fs.inner, ASIDES_FILE).unwrap().is_none());
+    assert_eq!(std::fs::read(root.join("3ds/kgb/asides-v1")).unwrap(), b"/dest/save.sav\n");
     assert!(state.finished().is_empty());
+
+    sweep(&fs, &state);
+    assert_eq!(std::fs::read(root.join("dest/save.sav")).unwrap(), b"old");
+    assert!(card::metadata(&fs.inner, ASIDES_FILE).unwrap().is_none());
 }
 
 #[test]
@@ -228,8 +231,8 @@ fn root_folder_job_blocks_root_aside_without_rewriting_journal() {
 }
 
 #[test]
-fn unlanded_replace_never_writes_the_journal() {
-    let (root, inner, state) = card("unlanded-crash");
+fn an_old_that_could_not_go_back_is_never_deleted_at_start() {
+    let (root, inner, state) = card("stranded");
     write_file(&inner, "/src/save.sav", b"new");
     write_file(&inner, "/dest/save.sav", b"old");
     let fail_land_and_putback: Moment = Box::new(|op| {
@@ -244,12 +247,22 @@ fn unlanded_replace_never_writes_the_journal() {
 
     assert_eq!(std::fs::read(root.join("dest/.save.sav.kgb-old")).unwrap(), b"old");
     assert!(!root.join("dest/save.sav").exists());
-    assert!(card::metadata(&fs.inner, ASIDES_FILE).unwrap().is_none());
+    let journal = std::fs::read(root.join("3ds/kgb/asides-v1")).unwrap();
+    assert_eq!(journal, b"back /dest/save.sav\n");
 
-    // Recreating the target later still leaves the stranded aside alone.
+    // Its name taken since, it lands beside.
     write_file(&fs.inner, "/dest/save.sav", b"blank");
     sweep(&fs.inner, &state);
-    assert_eq!(std::fs::read(root.join("dest/.save.sav.kgb-old")).unwrap(), b"old");
+    assert_eq!(std::fs::read(root.join("dest/save.sav")).unwrap(), b"blank");
+    assert_eq!(std::fs::read(root.join("dest/save (2).sav")).unwrap(), b"old");
+    assert!(!root.join("dest/.save.sav.kgb-old").exists() && !root.join("3ds/kgb/asides-v1").exists());
+
+    // Its name still free, it goes back there.
+    std::fs::rename(root.join("dest/save (2).sav"), root.join("dest/.save.sav.kgb-old")).unwrap();
+    std::fs::remove_file(root.join("dest/save.sav")).unwrap();
+    write_file(&fs.inner, ASIDES_FILE, &journal);
+    sweep(&fs.inner, &state);
+    assert_eq!(std::fs::read(root.join("dest/save.sav")).unwrap(), b"old");
 }
 
 #[test]

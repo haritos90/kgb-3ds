@@ -45,17 +45,15 @@ pub fn sweep(app: &App) {
     );
 }
 
-/// Clears what an earlier run left: part files, undo, set-asides.
+/// Puts back or clears what an earlier run left.
 pub fn sweep_at_start(app: &App) {
-    let (sd, limit) = (app.sd.clone(), undo::limit_now(&app.state));
+    let sd = app.sd.clone();
     spawn(
         app,
         Worker::Delete,
         Box::new(move |fs, state| {
-            state.sweep_parts(fs);
-            state.log_err(undo::sweep(fs, state, limit), Note::undo_save_failed);
+            files::recover(sd.as_ref(), fs, state);
             drop_gone_offers(fs, state);
-            files::sweep_asides(sd.as_ref(), state);
         }),
     );
 }
@@ -129,7 +127,7 @@ mod tests {
     }
 
     #[test]
-    fn start_sweep_drops_landed_asides_while_space_sweep_leaves_them() {
+    fn a_start_settles_what_a_replace_left_and_a_space_sweep_does_not() {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/app-undo-unit/asides");
         let _ = std::fs::remove_dir_all(&root);
         let sd = Arc::new(HostFs::new(&root).unwrap());
@@ -149,7 +147,7 @@ mod tests {
 
         assert!(card::metadata(sd.as_ref(), "/dest/.landed.sav.kgb-old").unwrap().is_none());
         assert_eq!(sd.read_all("/dest/landed.sav").unwrap(), b"new");
-        assert_eq!(sd.read_all("/dest/.missing.sav.kgb-old").unwrap(), b"old missing");
+        assert_eq!(sd.read_all("/dest/missing.sav").unwrap(), b"old missing");
         assert!(card::metadata(sd.as_ref(), ASIDES_FILE).unwrap().is_none());
     }
 }

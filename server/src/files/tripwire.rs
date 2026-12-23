@@ -2,7 +2,7 @@
 
 use std::io;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use crate::card;
 use crate::host::HostFs;
@@ -65,6 +65,7 @@ pub(crate) enum Op<'a> {
     Rename(&'a str, &'a str),
     /// A file or a folder.
     Remove(&'a str),
+    Mkdir(&'a str),
     Space,
 }
 
@@ -103,6 +104,17 @@ pub(crate) fn power_lost_at(name: &'static str) -> Moment {
         let is_cut = matches!(op, Op::Create(path) if paths::name(path).contains(name));
         is_off.store(is_cut, Ordering::Relaxed);
         is_cut.then_some(Act::Cut)
+    })
+}
+
+/// The power goes at the write numbered `at`, from nothing.
+pub(crate) fn power_lost_at_write(at: usize) -> Moment {
+    let writes = AtomicUsize::new(0);
+    Box::new(move |op| {
+        let is_write = matches!(op, Op::Create(_) | Op::Rename(..) | Op::Remove(_) | Op::Mkdir(_));
+        let before = writes.fetch_add(usize::from(is_write), Ordering::Relaxed);
+        let is_cut = is_write && before == at && matches!(op, Op::Create(_));
+        (before + usize::from(is_write) > at).then_some(if is_cut { Act::Cut } else { Act::Fail })
     })
 }
 
@@ -152,6 +164,7 @@ impl Fs for Snag {
         self.inner.append(path, size)
     }
     fn mkdir(&self, path: &str) -> io::Result<()> {
+        self.catch(Op::Mkdir(path), path)?;
         self.inner.mkdir(path)
     }
     fn remove_file(&self, path: &str) -> io::Result<()> {

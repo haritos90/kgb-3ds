@@ -18,6 +18,7 @@ use std::ops::Add;
 use std::sync::Arc;
 
 use crate::card;
+pub use crate::card::BESIDE_FROM;
 use crate::paths;
 use crate::platform::{Entry, Fs};
 use crate::state::{self, Active, JobEnd, Kind, Note, Reach, State, Subject, Transfer, UploadClaim};
@@ -30,7 +31,7 @@ use self::removal::Remover;
 /// Room a copy leaves free on its target.
 pub(crate) const FREE_RESERVE_BYTES: u64 = 4 << 20;
 
-pub use self::asides::sweep as sweep_asides;
+pub use self::asides::recover;
 pub use self::copying::crosses;
 pub(crate) use self::copying::{Ends, clear_spare, copy, copy_contents, copy_over, move_across};
 pub use self::details::{
@@ -39,7 +40,6 @@ pub use self::details::{
 };
 pub use self::erase::{estimate, is_long};
 pub use self::listing::{Listed, Progress, Request, list};
-pub use self::placing::BESIDE_FROM;
 pub(crate) use self::replacing::{Arrival, Replacing, note, replace};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

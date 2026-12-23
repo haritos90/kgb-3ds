@@ -11,6 +11,7 @@ use crate::state::{Finished, Reach, State};
 use crate::storage::OnClash;
 use crate::undo;
 
+mod cuts;
 mod long;
 
 /// `/save.sav` and `/game` new; `/dest` holds older ones of both.
