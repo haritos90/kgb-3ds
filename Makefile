@@ -117,6 +117,7 @@ check-host: check-tools check-scripts
 	cargo clippy --locked -p server -p ui --all-targets -- -D warnings
 	cargo clippy --locked -p app --lib --tests -- -D warnings
 	RUSTFLAGS="$(strip $(RUSTFLAGS) -D warnings)" RUSTDOCFLAGS="$(strip $(RUSTDOCFLAGS) -D warnings)" cargo test --locked -q --workspace
+	cargo test --locked -q -p rar-codec --lib
 	python3 -I -B tools/credits.py --check
 
 check-tools:
