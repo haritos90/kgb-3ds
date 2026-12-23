@@ -396,9 +396,12 @@ impl Placed {
         self.files.retain(|_, file| !place::is_program(&file.path) || is_same(file));
     }
 
-    /// Keeps only the files that left the card.
-    pub(super) fn keep_gone(&mut self, fs: &dyn Fs) {
-        self.files.retain(|_, file| fs.stat(&file.path).is_err());
+    /// Keeps files that left the card, or are `is_shared`.
+    pub(super) fn keep_gone(&mut self, fs: &dyn Fs, is_shared: impl Fn(&str) -> bool) {
+        self.files.retain(|_, file| match fs.stat(&file.path) {
+            Ok(found) => file.is(&found) && is_shared(&file.path),
+            Err(_) => true,
+        });
         (self.titles, self.moves, self.unlisted) = (Vec::new(), Vec::new(), 0);
     }
 

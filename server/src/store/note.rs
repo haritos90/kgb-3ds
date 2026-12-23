@@ -202,14 +202,16 @@ fn parse(text: &str) -> Vec<Installed> {
     runs
 }
 
-/// The runs `bytes` hold; an undone removal's are back.
-fn read(fs: &dyn Fs, bytes: &[u8]) -> Vec<Installed> {
-    let mut runs = parse(&String::from_utf8_lossy(bytes));
-    for run in &mut runs {
-        // Undo brings all of a removal, so one file tells.
-        run.is_gone &= !run.placed.files().next().is_some_and(|file| run.placed.stands(fs, &file.path));
-    }
-    runs
+/// Marks runs that undo brought back; whether any did.
+fn take_back(fs: &dyn Fs, runs: &mut [Installed]) -> bool {
+    // What stayed for another app tells nothing.
+    let has_left = |path: &str| !runs.iter().any(|run| !run.is_gone && run.placed.lists(path));
+    // Undo brings all of a removal, so one file tells.
+    let told = |placed: &Placed| placed.files().find(|file| has_left(&file.path)).map(|file| file.path.clone());
+    let is_back = |run: &Installed| run.is_gone && told(&run.placed).is_some_and(|path| run.placed.stands(fs, &path));
+    let back: Vec<bool> = runs.iter().map(is_back).collect();
+    runs.iter_mut().zip(&back).for_each(|(run, is_back)| run.is_gone &= !is_back);
+    back.contains(&true)
 }
 
 /// `runs` with `run` first, its files only there.
@@ -324,7 +326,8 @@ impl Noted {
     /// The notes as they stand; none when unreadable.
     pub fn seen(fs: &dyn Fs) -> Noted {
         let bytes = card::read_kept(fs, STORE_FILE, MOST_NOTE_BYTES as u64).unwrap_or_default();
-        let mut runs = read(fs, &bytes);
+        let mut runs = parse(&String::from_utf8_lossy(&bytes));
+        take_back(fs, &mut runs);
         settle(&mut runs, None);
         Noted::new(runs)
     }
@@ -368,7 +371,12 @@ impl Notes {
             return Ok(Vec::new());
         }
         let bytes = card::read_capped(fs, STORE_FILE, MOST_NOTE_BYTES as u64)?;
-        Ok(read(fs, &bytes))
+        let mut runs = parse(&String::from_utf8_lossy(&bytes));
+        // Later changes to that one file must not hide them.
+        if take_back(fs, &mut runs) {
+            state.log_err(write(fs, &runs), |cause| Note::create_failed(STORE_FILE, cause));
+        }
+        Ok(runs)
     }
 
     /// Every run noted; reads the card.
@@ -441,8 +449,9 @@ impl Notes {
             gone.iter().for_each(|gone| run.placed.take_folders(&gone.placed));
         }
         for run in &mut gone {
+            let others = runs.iter().filter(|other| other.origin == *origin && other.app != app);
             run.is_gone = true;
-            run.placed.keep_gone(fs);
+            run.placed.keep_gone(fs, |path| others.clone().any(|other| other.placed.lists(path)));
         }
         gone.retain(|run| !run.is_unfinished && !run.placed.is_empty());
         runs.append(&mut gone);

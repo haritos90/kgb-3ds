@@ -121,10 +121,42 @@ fn an_undone_removal_gives_the_app_back() {
     undo::restore(rig.fs.as_ref(), &rig.state, entry).unwrap();
     assert_eq!((rig.card().len(), noted(&rig)), (2, before));
     assert_eq!(names(&removal(&rig).files), ["/s/app.3dsx", "/s/deep/data"]);
+    // Once back, it stays while any file of it does.
+    std::fs::remove_file(rig.root.join("s/app.3dsx")).unwrap();
+    assert_eq!((noted(&rig).len(), names(&removal(&rig).files)), (5, vec!["/s/deep/data"]));
+    install(&rig, "a.zip", &[("s/app.3dsx", b"new"), ("s/deep/data", b"new")]);
     // It goes again, folders included, and may be installed anew.
     remove();
     install(&rig, "a.zip", &[("s/app.3dsx", b"newer")]);
     assert_eq!(noted(&rig), ["a.zip", "+/s/app.3dsx", "/s/"]);
+}
+
+#[test]
+fn an_undone_removal_keeps_its_claim_to_a_shared_file() {
+    let rig = rig("undone-shared");
+    // The shared file sorts first.
+    let shared = "/3ds/common.bin";
+    let place = |app: &str, own: &'static str, text: &'static [u8]| {
+        rig.serve("/shared", text);
+        rig.serve("/own", app.as_bytes());
+        let get = |link: &'static str, to: &'static str| ("downloadFile", [["file", link], ["output", to]].concat());
+        let steps = [get("https://example.com/shared", shared), get("https://example.com/own", own)];
+        let steps: Vec<Line<'_>> = steps.iter().map(|(kind, fields)| (*kind, &fields[..])).collect();
+        rig.end(&rig.start(order(app, "a", &steps))).unwrap();
+    };
+    let told = |app: &str| removal_of(&rig, &Origin::Table, app);
+    place("One", "/3ds/one.3dsx", b"common");
+    place("Two", "/3ds/two.3dsx", b"common");
+    rig.store.remove(&told("One"), Reach::Anywhere, false).unwrap();
+    assert!(!rig.store.noted().unwrap().all().any(|run| run.app == "One"), "the shared file alone tells nothing");
+    let entry = undo::entries(rig.fs.as_ref(), &rig.state).unwrap().last().unwrap().id;
+    // The other's update is followed meanwhile.
+    place("Two", "/3ds/two.3dsx", b"newer common");
+    undo::restore(rig.fs.as_ref(), &rig.state, entry).unwrap();
+    for (app, other, own) in [("One", "Two", "/3ds/one.3dsx"), ("Two", "One", "/3ds/two.3dsx")] {
+        let told = told(app);
+        assert_eq!((names(&told.files), told.shared), (vec![own], vec![(other.into(), shared.into())]));
+    }
 }
 
 #[test]
