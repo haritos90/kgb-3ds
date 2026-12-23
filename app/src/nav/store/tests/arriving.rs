@@ -62,3 +62,37 @@ fn a_current_title_is_shown_past_a_filter_and_a_search() {
     assert_eq!((shown.filter, shown.search.as_str(), shown.rows.total), (StoreFilter::All, "", ROWS.len()));
     assert_eq!(card(&mut bench).name(), "Ember Player");
 }
+
+/// The value beside `label` in the title's Details.
+fn told(bench: &mut Bench, label: &str) -> Option<String> {
+    bench.press(Key::X);
+    let mut found = None;
+    for _ in 0..4 {
+        let Top::Properties(page) = bench.screens().0.body else { panic!("not Details") };
+        found = found.or(page.rows.rows.into_iter().find_map(|row| match row {
+            FactRow::Fact { label: known, value, .. } if known == label => Some(value),
+            _ => None,
+        }));
+        bench.press(Key::Right);
+    }
+    bench.press(Key::B);
+    found
+}
+
+#[test]
+fn a_title_the_store_lacks_says_so_once_a_table_is_kept() {
+    let lone = 0x0004_0000_0F7A_0900;
+    let mut bench = Bench::new("arriving-unlisted", Some(&unchecked()));
+    bench.read_titles(&[app(lone, "1.0.0")]);
+    bench = opened(bench);
+    on_title(&mut bench, lone);
+    assert_eq!(told(&mut bench, "Latest").as_deref(), Some("—"), "no table to look in");
+    stock(&bench, &ROWS);
+    relist(&bench, &[app(ANVIL, "2.3.0"), app(lone, "1.0.0")]);
+    bench.nav.titles.reload_homebrew();
+    settle(&mut bench);
+    on_title(&mut bench, lone);
+    assert_eq!(told(&mut bench, "Latest").as_deref(), Some("Not in the Store"));
+    on_title(&mut bench, ANVIL);
+    assert_eq!(told(&mut bench, "Latest").as_deref(), Some("2.4.1"));
+}

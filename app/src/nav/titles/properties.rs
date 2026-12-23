@@ -287,7 +287,9 @@ impl State {
     /// Universal-DB's newest release, then the app's other form.
     fn homebrew_facts(&self, frame: &Frame, news: &News) -> Vec<Pair> {
         let found = self.release(news);
-        let latest = found.and_then(release::latest).unwrap_or_else(|| NONE.to_string());
+        let is_unlisted = found.is_none() && !self.cached.table.releases.releases.is_empty();
+        let missing = || if is_unlisted { language::string(Label::ReleaseUnlisted) } else { NONE.to_string() };
+        let latest = found.and_then(release::latest).unwrap_or_else(missing);
         let day = found.and_then(|found| time::parse_day(&found.released));
         let released = day.map_or_else(|| NONE.to_string(), |seconds| language::date(seconds, frame.settings.date));
         let also = news.other.map(|form| fact(Label::FactAlso, release::other(form)));
