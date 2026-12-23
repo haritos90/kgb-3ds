@@ -6,6 +6,7 @@ mod changing;
 mod forgetting;
 mod holding;
 mod installing;
+mod midway;
 mod resting;
 mod showing;
 mod starting;
@@ -13,6 +14,7 @@ mod telling;
 
 use std::sync::Arc;
 
+use server::card::dirs::STORES;
 use server::platform::Fs;
 use ui::Canvas;
 use ui::model::{AddedList, AddedPanel, AddedStore, Opens, StoreCheck, StoreRow};
@@ -151,6 +153,12 @@ fn shop_on(card: Arc<dyn Fs>, apps: &[Sold]) -> Bench {
     serve(&bench, LINK, shelf(SHELF, 1, apps));
     add(&mut bench, LINK);
     bench
+}
+
+/// The first store's file and index.
+fn kept(bench: &Bench) -> [&'static str; 2] {
+    let id = bench.app.stores.list()[0].id;
+    ["unistore", "index"].map(|end| &*Box::leak(format!("{STORES}/{id}.{end}").into_boxed_str()))
 }
 
 /// Draws both screens as they stand.

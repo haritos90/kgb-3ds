@@ -7,10 +7,11 @@ use std::time::Duration;
 use server::host::Site;
 use server::period::UPDATE_CHECK_SETTLE;
 use server::platform::Fs;
+use server::storage::STORES_FILE;
 
 use super::placing::question;
 use super::*;
-use crate::tests::{Fake, OWN, Served};
+use crate::tests::{Fake, OWN, Served, SlowFs};
 
 /// KGB started again on `sd`, whose site serves `apps`.
 fn again(sd: Arc<dyn Fs>, settings: &Settings, revision: i64, apps: &[Sold]) -> Bench {
@@ -108,6 +109,39 @@ fn a_fetch_that_waits_or_runs_keeps_the_network() {
     wait_until(|| !bench.app.stores.is_fetching(id), "the fetch's end");
     settle(&mut bench);
     assert!(!wants(&bench));
+}
+
+#[test]
+fn closing_during_a_removal_leaves_the_store_whole_or_gone() {
+    for is_written in [false, true] {
+        let test = format!("added-close-removal-{is_written}");
+        let card = SlowFs::new(crate::tests::card(&test));
+        let mut bench = shop_on(card.clone(), &[sold("Moth Radio")]);
+        bench.fake.all_workers_apart.store(true, Ordering::Relaxed);
+        let files = kept(&bench);
+        option(&mut bench, "Remove this store");
+        // Held at the list's writing, or at the files' deletion.
+        let gate = if is_written { &card.remove_gate } else { &card.write_gate };
+        gate.close();
+        let before = gate.calls();
+        answer(&mut bench, Key::Y);
+        wait_until(|| gate.calls() > before, "the removal's start");
+        let sd = closed(&mut bench);
+        // The card as it is when KGB is gone.
+        let left = crate::tests::card(&format!("{test}-left"));
+        left.mkdirs(STORES).unwrap();
+        for path in [STORES_FILE, files[0], files[1]] {
+            sd.read_all(path).into_iter().for_each(|bytes| left.write_all(path, &bytes).unwrap());
+        }
+        gate.release();
+        wait_until(|| bench.app.stores.list().is_empty(), "the removal's end");
+        let mut next = again(left, &unchecked(), 1, &[]);
+        assert_eq!(next.app.stores.list().len(), usize::from(!is_written));
+        if !is_written {
+            open_first(&mut next);
+            assert_eq!(stands(&mut next), [("Moth Radio".into(), Standing::Absent)]);
+        }
+    }
 }
 
 #[test]
