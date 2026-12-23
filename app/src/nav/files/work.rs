@@ -7,7 +7,7 @@ use server::cci::{self, Output};
 use server::ds;
 use server::failure::{Failure, Fault};
 use server::files::{self as jobs, Job};
-use server::install::Identity;
+use server::install::{Identity, MOST_CARDS};
 use server::lock::LockExt;
 use server::paths;
 use server::platform::{Fs, Worker};
@@ -17,10 +17,10 @@ use server::storage::{self, OnClash, Pace, Storage, Unpack};
 use server::toast::Toast;
 use server::undo;
 
-use super::Ask;
 use super::clash::Clash;
 use super::manager::Measured;
 use super::prompts::Blocked;
+use super::{Ask, kinds};
 use crate::app::App;
 use crate::nav::Refusals;
 
@@ -71,6 +71,18 @@ impl Chosen {
         });
         background(app, Worker::Lane, &job, run);
         Chosen::Before(read)
+    }
+}
+
+/// Takes off `paths` what the queue has no room for.
+pub fn refuse_beyond_queue(app: &App, paths: &mut Vec<String>) {
+    let is_held = |row: &Transfer| row.is_queued() && !row.is_cancelled() && row.job().kind == state::Kind::Install;
+    let held = app.state.with_transfers(|rows| rows.iter().filter(|row| is_held(row)).count());
+    let room = app.running_installer().map_or(MOST_CARDS, |installer| installer.card_room()).saturating_sub(held);
+    let left = paths.split_off(room.min(paths.len()));
+    if !left.is_empty() {
+        let fault = Failure::InstallsWaiting.into();
+        refuse_install(&app.state, &app.refusals, &kinds::name_or_count(&left), fault, Blocked::Install);
     }
 }
 

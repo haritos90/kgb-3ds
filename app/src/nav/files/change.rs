@@ -20,7 +20,7 @@ use server::undo;
 
 use super::queue::Work;
 use super::work::Chosen;
-use super::{Ask, State, kinds};
+use super::{Ask, State, kinds, work};
 use crate::app::App;
 use crate::nav::Refusals;
 use crate::nav::lane::Lane;
@@ -253,7 +253,9 @@ impl State {
                 let over = if is_replacing { Over::Changed } else { Over::Unchanged };
                 self.run_save(app, storages, path, over, reach);
             }
-            Change::Install { paths, deletes_source: remove } => {
+            Change::Install { mut paths, deletes_source: remove } => {
+                // What stays out stays marked.
+                work::refuse_beyond_queue(app, &mut paths);
                 self.unmark(&paths);
                 for path in paths {
                     let chosen = if is_from_page { Chosen::ByPage } else { Chosen::Now };

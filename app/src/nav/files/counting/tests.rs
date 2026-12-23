@@ -414,3 +414,20 @@ fn game_card_title_is_not_treated_as_sd_reinstall() {
     let question = asked(&mut bench, &files);
     assert!(plain_lines(&question).is_empty(), "{:?}", plain_lines(&question));
 }
+
+#[test]
+fn packages_the_queue_has_no_room_for_stay_marked_and_are_told_once() {
+    let files = named(&(0..130).map(|n| GAME + n * 0x100).collect::<Vec<_>>());
+    let mut bench = holding("beyond-queue", &files);
+    let installer = bench.app.installer().unwrap();
+    let held = installer.hold().unwrap();
+    asked(&mut bench, &files);
+    confirm(&mut bench);
+    let refused = prompt(&mut bench);
+    assert_eq!((refused.title.as_str(), refused.name.as_str()), ("Cannot install", "2 items"));
+    let marked: Vec<&String> = bench.nav.files.manager.marked.iter().collect();
+    assert_eq!(marked, ["p128.cia", "p129.cia"]);
+    assert_eq!(bench.app.state.transfers().len(), 128);
+    bench.app.state.cancel_installs(true);
+    drop(held);
+}

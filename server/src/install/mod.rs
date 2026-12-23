@@ -47,7 +47,7 @@ fn millis(duration: Duration) -> u32 {
     u32::try_from(duration.as_millis()).unwrap_or(u32::MAX)
 }
 /// Card packages waiting or running at once.
-const MOST_CARDS: usize = 128;
+pub const MOST_CARDS: usize = 128;
 /// Where a queued package came from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Origin {

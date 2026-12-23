@@ -138,5 +138,10 @@ fn waiting_packages_stay_within_their_bound() {
     assert_eq!(ask(&names[LIMIT]), Some("installs_waiting"));
     assert_eq!(ask(&names[0]), None, "one that waits is not one more");
     assert_eq!(state.transfers().len(), LIMIT);
+    // Cancelled ones wait for the worker, but take no room.
+    for row in &state.transfers()[..10] {
+        row.cancel();
+    }
+    assert_eq!((installer.card_room(), ask(&names[LIMIT]), installer.card_room()), (10, None, 9));
     installer.stop();
 }

@@ -4,7 +4,7 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 
 use super::park::Parked;
-use super::{Installer, Job, Origin};
+use super::{Installer, Job, MOST_CARDS, Origin};
 use crate::failure::{Fault, Result};
 use crate::lock::LockExt;
 use crate::paths;
@@ -65,9 +65,11 @@ impl Queue {
         self.each().filter(|(origin, _)| *origin == Origin::Link).map(|(_, path)| path)
     }
 
-    /// Card packages waiting or running.
+    /// Card packages waiting or running, the cancelled ones aside.
     pub(super) fn cards(&self) -> usize {
-        self.each().filter(|(origin, _)| origin.is_card()).count()
+        let waiting = self.jobs.iter().map(|job| (job.origin, &job.active.transfer));
+        let all = waiting.chain(self.running.iter().map(|taken| (taken.origin, &taken.waited)));
+        all.filter(|(origin, transfer)| origin.is_card() && !transfer.is_cancelled()).count()
     }
 
     /// The origin of card package `path`, queued and not cancelled.
@@ -180,6 +182,11 @@ impl Installer {
     /// Whether card package `path` waits or runs, not cancelled.
     pub fn has_card(&self, path: &str) -> bool {
         self.queue.locked().card(&self.state, path).is_some()
+    }
+
+    /// Card packages the queue still takes.
+    pub fn card_room(&self) -> usize {
+        MOST_CARDS.saturating_sub(self.queue.locked().cards())
     }
 
     /// Whether every install has ended.
