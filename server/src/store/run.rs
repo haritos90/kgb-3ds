@@ -133,7 +133,7 @@ impl Journal<'_> {
         let Order { origin, app, script, version, released, .. } = self.order;
         let [app, script, version, released] = [app, script, version, released].map(Clone::clone);
         let (origin, when) = (origin.clone(), self.when);
-        let run = Installed { is_unfinished, origin, app, script, version, released, when, placed };
+        let run = Installed { is_unfinished, is_gone: false, origin, app, script, version, released, when, placed };
         if let Err(error) = self.notes.add(fs, state, run)
             && !self.has_failed.replace(true)
         {

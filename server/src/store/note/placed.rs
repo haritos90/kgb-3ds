@@ -396,6 +396,12 @@ impl Placed {
         self.files.retain(|_, file| !place::is_program(&file.path) || is_same(file));
     }
 
+    /// Keeps only the files that left the card.
+    pub(super) fn keep_gone(&mut self, fs: &dyn Fs) {
+        self.files.retain(|_, file| fs.stat(&file.path).is_err());
+        (self.titles, self.moves, self.unlisted) = (Vec::new(), Vec::new(), 0);
+    }
+
     /// Drops what no longer stands as it was.
     pub(super) fn prune(&mut self, fs: &dyn Fs) {
         self.files.retain(|_, file| fs.stat(&file.path).is_ok_and(|found| file.is(&found)));

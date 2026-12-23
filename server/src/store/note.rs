@@ -33,6 +33,8 @@ const BAD_FILE: &str = app_path!("/store-v1.bad");
 /// Line kinds, by their first cell.
 const RUN: &str = "run";
 const UNFINISHED: &str = "part";
+/// A run whose files a removal took.
+const GONE: &str = "gone";
 const NEW: &str = "+";
 const REPLACED: &str = "*";
 const FOLDER: &str = "/";
@@ -85,6 +87,8 @@ pub(super) fn folded(path: &str) -> String {
 pub struct Installed {
     /// It failed, was cancelled, or still runs.
     pub is_unfinished: bool,
+    /// A removal took its files; undo may return them.
+    pub(super) is_gone: bool,
     pub origin: Origin,
     /// The app's name in its store.
     pub app: String,
@@ -123,7 +127,11 @@ impl Installed {
     fn text(&self) -> String {
         let cells =
             [&self.origin.cell(), &self.app, &self.script, &self.version, &self.released].map(|cell| escaped(cell));
-        let kind = if self.is_unfinished { UNFINISHED } else { RUN };
+        let kind = match self {
+            Installed { is_gone: true, .. } => GONE,
+            Installed { is_unfinished: true, .. } => UNFINISHED,
+            _ => RUN,
+        };
         let mut lines = vec![format!("{kind}\t{}\t{}\n", cells.join("\t"), self.when)];
         lines.extend(self.placed.files().map(File::line));
         lines.extend(self.placed.folders().map(|folder| format!("{FOLDER}\t{}\n", escaped(folder))));
@@ -140,8 +148,18 @@ impl Installed {
         let [origin, app, script, version, released, when] = cells else { return None };
         let [app, script, version, released] = [app, script, version, released].map(Clone::clone);
         let (origin, when) = (Origin::parse(origin)?, when.parse().ok()?);
-        let is_unfinished = kind == UNFINISHED;
-        Some(Installed { is_unfinished, origin, app, script, version, released, when, placed: Placed::default() })
+        let (is_unfinished, is_gone) = (kind == UNFINISHED, kind == GONE);
+        Some(Installed {
+            is_unfinished,
+            is_gone,
+            origin,
+            app,
+            script,
+            version,
+            released,
+            when,
+            placed: Placed::default(),
+        })
     }
 }
 
@@ -153,10 +171,10 @@ fn parse(text: &str) -> Vec<Installed> {
     for line in text.lines() {
         let (kind, rest) = line.split_once('\t').unwrap_or((line, ""));
         let Some(cells) = rest.split('\t').map(unescape).collect::<Option<Vec<String>>>() else {
-            is_whole &= !matches!(kind, RUN | UNFINISHED);
+            is_whole &= !matches!(kind, RUN | UNFINISHED | GONE);
             continue;
         };
-        if matches!(kind, RUN | UNFINISHED) {
+        if matches!(kind, RUN | UNFINISHED | GONE) {
             let run = Installed::parse(kind, &cells);
             is_whole = run.is_some();
             runs.extend(run);
@@ -180,6 +198,16 @@ fn parse(text: &str) -> Vec<Installed> {
             }
             _ => {}
         }
+    }
+    runs
+}
+
+/// The runs `bytes` hold; an undone removal's are back.
+fn read(fs: &dyn Fs, bytes: &[u8]) -> Vec<Installed> {
+    let mut runs = parse(&String::from_utf8_lossy(bytes));
+    for run in &mut runs {
+        // Undo brings all of a removal, so one file tells.
+        run.is_gone &= !run.placed.files().next().is_some_and(|file| run.placed.stands(fs, &file.path));
     }
     runs
 }
@@ -288,14 +316,15 @@ pub struct Noted {
 
 impl Noted {
     fn new(runs: Vec<Installed>) -> Noted {
-        let (unfinished, installed) = runs.into_iter().partition(|run| run.is_unfinished);
+        let there = runs.into_iter().filter(|run| !run.is_gone);
+        let (unfinished, installed) = there.partition(|run| run.is_unfinished);
         Noted { installed, unfinished }
     }
 
     /// The notes as they stand; none when unreadable.
     pub fn seen(fs: &dyn Fs) -> Noted {
         let bytes = card::read_kept(fs, STORE_FILE, MOST_NOTE_BYTES as u64).unwrap_or_default();
-        let mut runs = parse(&String::from_utf8_lossy(&bytes));
+        let mut runs = read(fs, &bytes);
         settle(&mut runs, None);
         Noted::new(runs)
     }
@@ -339,7 +368,7 @@ impl Notes {
             return Ok(Vec::new());
         }
         let bytes = card::read_capped(fs, STORE_FILE, MOST_NOTE_BYTES as u64)?;
-        Ok(parse(&String::from_utf8_lossy(&bytes)))
+        Ok(read(fs, &bytes))
     }
 
     /// Every run noted; reads the card.
@@ -364,6 +393,8 @@ impl Notes {
         let before = Self::load(fs, state)?;
         let mut runs = before.clone();
         settle(&mut runs, Some(&run));
+        // Installed anew, its removal is past.
+        runs.retain(|old| !old.is_gone || !old.is_of(&run.origin, &run.app));
         let own = runs.iter().filter(|old| old.is_of(&run.origin, &run.app));
         own.for_each(|old| run.placed.follow(&old.placed));
         // A moved file is no app's, whatever store noted it.
@@ -380,6 +411,7 @@ impl Notes {
         let mut runs = merged(runs, run, fs);
         shorten(&mut runs, MOST_ADDED_BYTES, |run| !origin.is_signed() && run.is_of(&origin, &app));
         if text(&runs).is_none() {
+            runs.retain(|run| !run.is_gone);
             // The signed apps' files come last.
             shorten(&mut runs, MOST_NOTE_BYTES, |_| true);
             if text(&runs).is_none() {
@@ -395,8 +427,9 @@ impl Notes {
         let before = Self::load(fs, state)?;
         let mut runs = before.clone();
         settle(&mut runs, None);
-        let gone: Vec<Placed> =
-            runs.iter().filter(|run| run.is_of(origin, app)).map(|run| run.placed.clone()).collect();
+        // One removal is remembered at a time.
+        runs.retain(|run| !run.is_gone);
+        let mut gone: Vec<Installed> = runs.iter().filter(|run| run.is_of(origin, app)).cloned().collect();
         let mut runs = changed(runs, origin, app, fs, |run, others| {
             others.iter().for_each(|other| run.placed.give_up(other, fs));
             if run.placed.is_empty() && run.placed.folders.is_empty() {
@@ -405,7 +438,17 @@ impl Notes {
         });
         // Its folders go on with files that stay in them.
         for run in runs.iter_mut().filter(|run| run.origin == *origin && run.app != app) {
-            gone.iter().for_each(|gone| run.placed.take_folders(gone));
+            gone.iter().for_each(|gone| run.placed.take_folders(&gone.placed));
+        }
+        for run in &mut gone {
+            run.is_gone = true;
+            run.placed.keep_gone(fs);
+        }
+        gone.retain(|run| !run.is_unfinished && !run.placed.is_empty());
+        runs.append(&mut gone);
+        // Too large, the note does without them.
+        if text(&runs).is_none() {
+            runs.retain(|run| !run.is_gone);
         }
         save(fs, &before, &runs)
     }

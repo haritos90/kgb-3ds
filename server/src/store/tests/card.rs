@@ -105,6 +105,29 @@ fn a_file_that_undo_brought_back_is_the_persons() {
 }
 
 #[test]
+fn an_undone_removal_gives_the_app_back() {
+    let rig = rig("undone-removal");
+    let remove = || {
+        rig.store.remove(&removal(&rig), Reach::Anywhere, false);
+        assert_eq!((rig.card().len(), noted(&rig).len()), (0, 0));
+        undo::entries(rig.fs.as_ref(), &rig.state).unwrap().last().unwrap().id
+    };
+    install(&rig, "a.zip", &[("s/app.3dsx", b"new"), ("s/deep/data", b"new")]);
+    let (before, entry) = (noted(&rig), remove());
+    // Nothing tells of it while its files are gone.
+    rig.put("s/app.3dsx", "mine");
+    assert_eq!(noted(&rig).len(), 0, "another file at its place");
+    std::fs::remove_file(rig.root.join("s/app.3dsx")).unwrap();
+    undo::restore(rig.fs.as_ref(), &rig.state, entry).unwrap();
+    assert_eq!((rig.card().len(), noted(&rig)), (2, before));
+    assert_eq!(names(&removal(&rig).files), ["/s/app.3dsx", "/s/deep/data"]);
+    // It goes again, folders included, and may be installed anew.
+    remove();
+    install(&rig, "a.zip", &[("s/app.3dsx", b"newer")]);
+    assert_eq!(noted(&rig), ["a.zip", "+/s/app.3dsx", "/s/"]);
+}
+
+#[test]
 fn a_changed_file_is_named_and_stays() {
     let rig = rig("changed-stays");
     install(&rig, "a.zip", &[("s/app.3dsx", b"new"), ("s/app.ini", b"new")]);
