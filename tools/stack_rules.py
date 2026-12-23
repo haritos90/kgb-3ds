@@ -92,7 +92,7 @@ NON_THREAD_CLOSURES = (
 
 # Maps thread closure symbol patterns to (label, budget_key).
 CLOSURE_RULES = (
-    ("<<app::nav::lane::Lane<", "Screens>::shoot", "Screenshot", "Worker::Screenshot"),
+    ("<<app::nav::lane::Lane<", "Screens>::save_shot", "Screenshot", "Worker::Screenshot"),
     ("<<app::nav::lane::Lane<", "App>::start", "Server", "Worker::Server"),
     ("<<app::nav::lane::Lane<", "App>::let_go", "Server", "Worker::Server"),
     ("<<app::nav::lane::Lane<", "Exporting>::start", "Copy", "Worker::Copy"),
@@ -300,14 +300,23 @@ def check_sevenz_single_thread(sevenz_rs_path):
     return errors
 
 
+def closure_rule(name):
+    """The first rule that thread closure `name` matches, or None."""
+    return next((rule for rule in CLOSURE_RULES if name.startswith(rule[0]) and rule[1] in name), None)
+
+
+def unmatched_rules(names):
+    """An error for each closure rule no symbol of `names` matches: its function moved or went."""
+    used = {closure_rule(name) for name in names if "FnOnce<()>>::call_once::{shim:vtable#0}" in name}
+    return [f"closure rule matches nothing: {rule[0]} {rule[1]}" for rule in CLOSURE_RULES if rule not in used]
+
+
 def classify_closure(name):
     """Maps a `FnOnce<()>>::call_once::{shim:vtable#0}` symbol to (label, budget_key) or None if unknown."""
     if any(name.startswith(prefix) for prefix in NON_THREAD_CLOSURES):
         return ("non-thread", None)
-    for prefix, contains, label, budget_key in CLOSURE_RULES:
-        if name.startswith(prefix) and (not contains or contains in name):
-            return (label, budget_key)
-    return None
+    rule = closure_rule(name)
+    return rule and rule[2:]
 
 
 def is_cold(name):

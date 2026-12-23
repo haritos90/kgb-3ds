@@ -75,5 +75,21 @@ class TraitCallers(unittest.TestCase):
             self.assertEqual([name for name in callers if not rules[marker](name)], [], marker)
 
 
+class ClosureRules(unittest.TestCase):
+    CLOSURE = "{closure#0} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0}"
+
+    def test_the_screenshot_is_measured_against_its_own_stack(self):
+        lane = "<<app::nav::lane::Lane<core::result::Result<alloc::vec::Vec<alloc::string::String>, core::io::error::Error>>>"
+        name = f"{lane}::start_as<<app::screen::Screens>::save_shot::{{closure#0}}>::{self.CLOSURE}"
+        self.assertEqual(stack_rules.classify_closure(name), ("Screenshot", "Worker::Screenshot"))
+
+    def test_a_rule_that_matches_nothing_is_reported(self):
+        names = [f"{prefix}{contains}{self.CLOSURE}" for prefix, contains, _, _ in stack_rules.CLOSURE_RULES]
+        self.assertEqual(stack_rules.unmatched_rules(names), [])
+        gone = stack_rules.CLOSURE_RULES[0]
+        errors = stack_rules.unmatched_rules(names[1:])
+        self.assertEqual(errors, [f"closure rule matches nothing: {gone[0]} {gone[1]}"])
+
+
 if __name__ == "__main__":
     unittest.main()

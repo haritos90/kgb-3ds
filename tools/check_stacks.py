@@ -362,6 +362,7 @@ def main(argv=None):
         errors.append("__stacksize__ symbol missing from ELF")
     if not report:
         errors.append("zero thread roots checked in ELF")
+    errors.extend(stack_rules.unmatched_rules(addr_to_name.values()))
 
     if args.verbose:
         for line in report:
