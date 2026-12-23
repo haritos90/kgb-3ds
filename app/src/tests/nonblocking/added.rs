@@ -4,7 +4,7 @@ use std::time::Instant;
 
 use server::host::Site;
 use server::platform::Media;
-use ui::model::{Bottom, Key, Tab, Top, Touch};
+use ui::model::{Bottom, Key, Menu, Tab, Top, Touch};
 
 use super::{guarded_bench, has_prompt, open_tab, tour, wait_until};
 use crate::period::CONFIRM_GUARD;
@@ -27,11 +27,23 @@ fn serve(fake: &Fake, version: u32) {
     fake.host.sites.serve(SHELF, Site::Body { length: Some(bytes.len() as u64), bytes });
 }
 
-/// Taps the open menu's row `label`.
+/// Taps the open menu's row `label`, scrolled to if need be.
 fn choose(bench: &mut Bench, label: &str) {
+    let mut menu = open_menu(bench);
+    for _ in 0..menu.rows.total {
+        if let Some(at) = menu.rows.rows.iter().position(|row| row.name == label) {
+            bench.tap(Touch::Row(at));
+            return;
+        }
+        bench.press(Key::Down);
+        menu = open_menu(bench);
+    }
+    panic!("no row {label}");
+}
+
+fn open_menu(bench: &mut Bench) -> Menu {
     let Bottom::Menu(menu) = bench.screens().1.body else { panic!("not a menu") };
-    let at = menu.rows.rows.iter().position(|row| row.name == label).expect(label);
-    bench.tap(Touch::Row(menu.rows.first + at));
+    menu
 }
 
 /// Waits for a question with a confirm, then says yes.
