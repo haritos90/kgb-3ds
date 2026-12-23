@@ -4,6 +4,7 @@ use std::fs::File;
 
 use server::config::Check;
 use server::state::{Checks, JobEnd};
+use ui::lang::Language;
 use ui::model::StoreCheck;
 
 use super::*;
@@ -61,6 +62,25 @@ fn check_now_reads_again_what_a_cancelled_scan_left() {
     option(&mut bench, "Check now");
     settle(&mut bench);
     assert!(is_listed(&mut bench), "the site's table is the kept one");
+}
+
+#[test]
+fn a_table_of_an_older_version_is_no_error_and_a_damaged_one_is() {
+    let cases: [(&str, &[u8], StoreCheck, usize); 2] = [
+        ("older", b"checked\t5\nname\tversion\treleased\n", StoreCheck::Never, 0),
+        ("damaged", b"name\tversion\treleased\n", StoreCheck::Unread, 1),
+    ];
+    for (test, kept, told, errors) in cases {
+        let bench = Bench::new(&format!("store-kept-{test}"), Some(&unchecked()));
+        bench.app.sd.write_all(RELEASES_FILE, kept).unwrap();
+        let mut bench = opened(bench);
+        assert!(!is_listed(&mut bench), "{test}");
+        assert_eq!(list(&mut bench).check, told, "{test}");
+        let logged = bench.app.state.with_log_since(0, |fresh| {
+            fresh.lines.filter(|line| line.text(Language::DEFAULT.locale()).contains(RELEASES_FILE)).count()
+        });
+        assert_eq!(logged, errors, "{test}");
+    }
 }
 
 #[test]

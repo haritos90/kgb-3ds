@@ -151,6 +151,11 @@ impl Layout {
     }
 }
 
+/// Whether KGB 0.38 or older kept `bytes` as its table.
+pub fn is_former(bytes: &[u8]) -> bool {
+    bytes.starts_with(b"checked\t")
+}
+
 /// Whether `text` starts with a table's header.
 fn is_table(text: &str) -> bool {
     text.lines().next().and_then(Layout::of).is_some()

@@ -16,7 +16,7 @@ use crate::card::read_kept;
 use crate::failure::Failure;
 use crate::homebrew::news::{Mark, News};
 use crate::homebrew::standing::Standing as Age;
-use crate::homebrew::{MAX_TABLE_BYTES, Release, Releases, words};
+use crate::homebrew::{MAX_TABLE_BYTES, Release, Releases, is_former, words};
 use crate::platform::Fs;
 use crate::storage::RELEASES_FILE;
 use crate::time;
@@ -54,6 +54,8 @@ pub fn misread(table: &KeptTable, fs: &dyn Fs) -> Option<io::Error> {
         return None;
     }
     match read_kept(fs, RELEASES_FILE, MAX_TABLE_BYTES as u64) {
+        // The next check replaces it, as if there were none.
+        Ok(bytes) if is_former(&bytes) => None,
         Ok(_) => Some(Failure::InvalidData.invalid()),
         Err(error) => Some(error).filter(|error| error.kind() != io::ErrorKind::NotFound),
     }
