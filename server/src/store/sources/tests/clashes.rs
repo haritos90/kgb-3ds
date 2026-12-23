@@ -130,7 +130,37 @@ fn each_script_is_marked_by_itself_and_a_name_marks_all() {
     assert_eq!(app.clash(&console).unwrap().app, "Paddle", "the first of the signed table");
     let named = opened(&shop, &text.replace("Copy", "RE\u{200d}LAY"));
     let relay = by("Relay", Clash::Name);
-    assert_eq!(names(&named), [relay.clone(), relay.clone(), relay, None]);
+    assert_eq!(names(&named), [relay.clone(), relay, by("Paddle", Clash::File), None]);
+    assert_eq!(named.clash(&console).unwrap().by, Clash::Name, "the whole app by its name first");
+}
+
+#[test]
+fn what_an_app_shares_with_its_twin_hides_no_other_app() {
+    let (shop, signed) = (shop("clash-twin"), signed());
+    let other = StoreId::of("https://store.example.org/b").origin();
+    let steps = |paths: &[&str]| paths.iter().map(|path| download(path)).collect::<Vec<_>>().join(",");
+    let placed = |path: &str| {
+        let mut placed = Placed::default();
+        placed.add_file(path, false, crate::store::tests::look(shop.rig.fs.as_ref(), path));
+        placed
+    };
+    let installed = vec![
+        run(Origin::Table, "Paddle", "v1", "2026-05-01", placed("/skins/leaf.png")),
+        run(other, "Lamp", "v1", "2026-05-01", placed("/skins/lamp.png")),
+    ];
+    let noted = Noted { installed, unfinished: Vec::new() };
+    let console = console(&shop, &noted, &signed);
+    let paddles = "/3ds/Paddle/Paddle.3dsx";
+    let scripts = [steps(&[paddles, "/relay.nds"]), steps(&["/skins/leaf.png", "/skins/lamp.png"]), steps(&[paddles])];
+    let text = scripted(&scripts.each_ref().map(String::as_str));
+    // One copies Paddle's name, the other its title ID.
+    for (info, by) in [(r#""title":"Paddle""#, Clash::Name), (r#""title":"Oar","title_ids":[1024001]"#, Clash::Title)] {
+        let app = opened(&shop, &text.replace(r#""title":"Copy""#, info));
+        let found: Vec<_> =
+            (0..3).map(|at| app.script_clash(at, &console).map(|clash| (clash.app, clash.by))).collect();
+        let wanted = [("Relay", Clash::File), ("Lamp", Clash::File), ("Paddle", by)];
+        assert_eq!(found, wanted.map(|(app, by)| Some((app.to_string(), by))), "{info}");
+    }
 }
 
 #[test]
