@@ -15,7 +15,7 @@ impl Nav {
     /// Raises a run's question; brings an open sheet its facts.
     pub(in crate::nav) fn follow_store_sheet(&mut self, app: &App) {
         if let Some(Ask::Store(sheet)) = &mut self.ask
-            && (sheet.is_over() || !sheet.follow(app))
+            && (sheet.is_over() || !sheet.follow(app, &self.store.work))
         {
             self.ask = None;
         }

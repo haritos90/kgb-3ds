@@ -102,7 +102,9 @@ fn a_waiting_install_is_cancelled_and_a_running_one_ends_by_itself() {
     option(&mut bench, "Remove this store");
     let sheet = prompt(&mut bench);
     assert_eq!(lines(&sheet)[1], "1 waiting install is cancelled");
-    assert_eq!(value(&page(&mut bench), "Queued"), Some("Glass Tides"));
+    let facts = page(&mut bench);
+    assert_eq!(value(&facts, "Queued"), Some("Glass Tides"));
+    assert_eq!(value(&facts, "Moth Radio"), Some("Installing"), "it goes on");
     answer(&mut bench, Key::Y);
     settle(&mut bench);
     wait_until(|| bench.app.stores.list().is_empty(), "the removal");
@@ -114,6 +116,33 @@ fn a_waiting_install_is_cancelled_and_a_running_one_ends_by_itself() {
     assert_eq!(ends, [("Moth Radio".into(), true), ("Glass Tides".into(), false)]);
     assert!(on_card(&bench, &place_of("Moth Radio")).is_some());
     assert_eq!(on_card(&bench, &place_of("Glass Tides")), None);
+}
+
+#[test]
+fn an_install_that_stopped_midway_is_no_installed_app() {
+    let step = |file: &str| {
+        format!(r#"{{"type":"downloadFile","file":"{FILES}/{file}.3dsx","output":"/3ds/moth/{file}.3dsx"}}"#)
+    };
+    let scripts = format!(r#""Both":[{},{}]"#, step("glass-tides"), step("moth-radio"));
+    let mut bench = shop("added-forget-partial", &[Sold { scripts, ..sold("Moth Radio") }, sold("Glass Tides")]);
+    go_to(&mut bench, "Glass Tides");
+    run(&mut bench, "Install");
+    finish(&mut bench);
+    let go = paused(&bench, &format!("{FILES}/moth-radio.3dsx"), b"Moth Radio");
+    go_to(&mut bench, "Moth Radio");
+    run(&mut bench, "Install");
+    let running = |bench: &Bench| bench.app.store_runs().into_iter().find(|run| run.app == "Moth Radio");
+    wait_until(|| running(&bench).is_some_and(|run| run.look().step > 1), "the second step");
+    option(&mut bench, "Remove this store");
+    assert_eq!(lines(&prompt(&mut bench))[1..], ["1 installed app stays"]);
+    // It ends under the open sheet, which follows.
+    running(&bench).unwrap().cancel();
+    go.store(true, Ordering::Relaxed);
+    finish(&mut bench);
+    assert!(on_card(&bench, "/3ds/moth/glass-tides.3dsx").is_some());
+    let facts = page(&mut bench);
+    assert_eq!((value(&facts, "Moth Radio"), value(&facts, "Glass Tides")), (None, Some("1.0.0")));
+    assert_eq!(lines(&prompt(&mut bench))[1..], ["1 installed app stays"]);
 }
 
 /// Takes the open store off from elsewhere.

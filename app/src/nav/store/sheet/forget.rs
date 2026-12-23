@@ -10,32 +10,63 @@ use crate::app::App;
 use crate::language;
 use crate::nav::fact_page::group;
 use crate::nav::store::deeds::listed;
+use crate::nav::store::work::Work;
 
 pub struct Forget {
     id: StoreId,
     /// Its name, then its author and address.
     from: FactGroup,
-    /// Apps from it on the card, with their versions.
-    stays: Vec<(String, String)>,
-    /// Apps whose installs wait.
+    apps: Apps,
+}
+
+/// What the store's apps are at.
+#[derive(PartialEq, Eq)]
+struct Apps {
+    /// Those installed whole, with their versions.
+    whole: Vec<(String, String)>,
+    /// Those whose installs go on, and end by themselves.
+    running: Vec<String>,
+    /// Those whose installs wait.
     waiting: Vec<String>,
 }
 
-/// The apps of `id` whose installs wait.
-fn waiting(app: &App, id: StoreId) -> Vec<String> {
-    let runs = app.store_runs().into_iter().filter(|run| run.origin == id.origin());
-    runs.filter(|run| matches!(run.look().phase, Phase::Waiting)).map(|run| run.app.clone()).collect()
+impl Apps {
+    fn of(id: StoreId, app: &App, work: &Work) -> Apps {
+        let origin = id.origin();
+        let whole = work.placed(&origin).filter(|trace| trace.partial.is_empty());
+        let whole = whole.map(|trace| (trace.app.clone(), trace.version.clone())).collect();
+        let mut apps = Apps { whole, running: Vec::new(), waiting: Vec::new() };
+        for run in app.store_runs().into_iter().filter(|run| run.origin == origin) {
+            match run.look().phase {
+                Phase::Ended(_) => {}
+                Phase::Waiting => apps.waiting.push(run.app.clone()),
+                _ => apps.running.push(run.app.clone()),
+            }
+        }
+        apps
+    }
+
+    /// Each app that stays, with its version unless it installs.
+    fn stays(&self) -> Vec<Pair> {
+        let is_running = |app: &String| self.running.contains(app);
+        let whole = self.whole.iter().filter(|(app, _)| !is_running(app));
+        let whole = whole.map(|(app, version)| Pair::new(app.clone(), version.clone()));
+        let installing = |app: &String| Pair::new(app.clone(), language::string(Label::UpdateInstalling));
+        self.running.iter().map(installing).chain(whole).collect()
+    }
 }
 
 impl Forget {
-    pub fn new(app: &App, id: StoreId, from: FactGroup, stays: Vec<(String, String)>) -> Forget {
-        Forget { id, from, stays, waiting: waiting(app, id) }
+    pub fn new(app: &App, work: &Work, id: StoreId, from: FactGroup) -> Forget {
+        Forget { id, from, apps: Apps::of(id, app, work) }
     }
 
-    /// Reads again which installs wait; true when they changed.
-    pub(super) fn follow(&mut self, app: &App) -> bool {
-        let waiting = waiting(app, self.id);
-        std::mem::replace(&mut self.waiting, waiting.clone()) != waiting
+    /// Reads again what its apps do; true when it changed.
+    pub(super) fn follow(&mut self, app: &App, work: &Work) -> bool {
+        let apps = Apps::of(self.id, app, work);
+        let is_changed = apps != self.apps;
+        self.apps = apps;
+        is_changed
     }
 
     /// Whether `id` is the store it asks about.
@@ -54,8 +85,8 @@ impl Forget {
         };
         let lines = [
             Some(Line::alone(language::text(Label::ForgetList), Tone::Plain)),
-            counted(Label::ForgetInstalls, self.waiting.len(), Tone::Warn),
-            counted(Label::ForgetApps, self.stays.len(), Tone::Plain),
+            counted(Label::ForgetInstalls, self.apps.waiting.len(), Tone::Warn),
+            counted(Label::ForgetApps, self.apps.whole.len(), Tone::Plain),
         ];
         Prompt {
             lines: lines.into_iter().flatten().collect(),
@@ -67,8 +98,7 @@ impl Forget {
 
     #[optimize(size)]
     pub(super) fn groups(&self) -> Vec<FactGroup> {
-        let goes = listed(Label::JobQueued, self.waiting.iter().cloned());
-        let stays = self.stays.iter().map(|(app, version)| Pair::new(app.clone(), version.clone())).collect();
-        vec![self.from.clone(), group(Label::GroupGoes, goes), group(Label::GroupStays, stays)]
+        let goes = listed(Label::JobQueued, self.apps.waiting.iter().cloned());
+        vec![self.from.clone(), group(Label::GroupGoes, goes), group(Label::GroupStays, self.apps.stays())]
     }
 }

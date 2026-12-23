@@ -20,6 +20,7 @@ pub use self::remove::Remove;
 pub use self::run::Run;
 use super::details::Details;
 use super::orders::{Leaves, Offer, Placing, Ready, Wanted};
+use super::work::Work;
 use crate::app::App;
 use crate::language;
 use crate::nav::Keys;
@@ -233,7 +234,7 @@ impl Sheet {
     }
 
     /// Follows the runs; false once its own store is gone.
-    pub fn follow(&mut self, app: &App) -> bool {
+    pub fn follow(&mut self, app: &App, work: &Work) -> bool {
         let sources = app.stores.list();
         let is_listed =
             |origin: &Origin| origin.is_signed() || sources.iter().any(|source| source.id.origin() == *origin);
@@ -241,7 +242,7 @@ impl Sheet {
             Kind::Run(run) => is_listed(run.origin()),
             Kind::Every(every) => every.origin().is_none_or(is_listed),
             Kind::Forget(forget) => {
-                self.is_moved |= forget.follow(app);
+                self.is_moved |= forget.follow(app, work);
                 sources.iter().any(|source| forget.is_of(source.id))
             }
             // What was placed can go without its store.

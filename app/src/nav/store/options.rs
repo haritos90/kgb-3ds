@@ -228,9 +228,7 @@ impl State {
     /// What taking the open store off ends, and what stays.
     fn forget_sheet(&mut self, app: &App) -> Effect {
         let Some((id, from)) = self.added.id().zip(self.store_group(None)) else { return Effect::None };
-        let origin = id.origin();
-        let stays = self.work.placed(&origin).map(|trace| (trace.app.clone(), trace.version.clone()));
-        let forget = Forget::new(app, id, from, stays.collect());
+        let forget = Forget::new(app, &self.work, id, from);
         self.open_sheet(Kind::Forget(forget))
     }
 
