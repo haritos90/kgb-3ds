@@ -128,8 +128,19 @@ fn a_later_check_that_fails_keeps_the_list_and_warns() {
     settle(&mut bench);
     let shown = added(&mut bench).list;
     assert_eq!((shown.check, shown.has_table, shown.rows.rows.len()), (StoreCheck::Failed, true, 1));
+    // An app's card hides why: Details tells it.
+    let facts = details(&mut bench);
+    let told = |facts: &[(String, String)]| ["Cause", "Advice"].map(|name| value(facts, name).map(str::to_string));
+    assert_eq!(told(&facts), [Some("Not a store file (byte 0)".into()), Some("Check the link".into())]);
+    bench.press(Key::B);
     let page = sections(&mut bench);
     assert_eq!(page.rows.rows[2].value, "Check failed");
+    bench.press(Key::B);
+    bench.press(Key::B);
+    serve(&bench, LINK, shelf(SHELF, 2, &[sold("Moth Radio")]));
+    option(&mut bench, "Check now");
+    settle(&mut bench);
+    assert_eq!(told(&details(&mut bench)), [None, None]);
 }
 
 #[test]

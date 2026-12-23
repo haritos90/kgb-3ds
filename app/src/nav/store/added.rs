@@ -12,6 +12,7 @@ use server::store::unistore::Catalogue;
 use server::store::{Sort, SortKey};
 use server::time::{self, Formats};
 use ui::Label;
+use ui::lang::capitalized;
 use ui::model::{AddedStore, FactGroup, StoreCheck, StoreDetail, StoreSection};
 
 use super::homebrew::Homebrew;
@@ -348,7 +349,12 @@ impl State {
         let source = self.added.source()?;
         let author = (!source.author.is_empty()).then(|| fact(Label::FactAuthor, source.author.as_str()));
         let checked = frame.and_then(|frame| self.checked(frame)).map(|at| fact(Label::FactChecked, at));
+        let why = frame.and_then(|_| self.added_fault()).map(|fault| {
+            let cause = capitalized(&fault.record(language::current()));
+            [fact(Label::FactCause, cause), fact(Label::FactAdvice, language::advice(fault.failure))]
+        });
         let facts = author.into_iter().chain([fact(Label::DiagAddress, shown(&source.link))]).chain(checked);
+        let facts = facts.chain(why.into_iter().flatten());
         Some(of_store(&self.added.name(), facts.collect()))
     }
 
@@ -373,14 +379,19 @@ impl State {
         }
     }
 
+    /// What the open store's last check or reading met.
+    fn added_fault(&self) -> Option<&Fault> {
+        let (open, source) = self.added.open.as_ref().zip(self.added.source())?;
+        // A new check outdates what the last one said.
+        let is_told = !self.added.is_fetching(open.id);
+        source.fault.as_ref().or(open.fault.as_ref()).filter(|_| is_told)
+    }
+
     /// What the card tells of the open added store.
     pub(super) fn added_store(&self, frame: &Frame) -> Option<AddedStore> {
         let source = self.added.source()?;
-        let open = self.added.open.as_ref()?;
         let (check, checked) = (self.added_check()?, self.checked(frame));
-        // A new check outdates what the last one said.
-        let is_told = check != StoreCheck::Checking;
-        let fault = source.fault.as_ref().or(open.fault.as_ref()).filter(|_| is_told);
+        let fault = self.added_fault();
         Some(AddedStore {
             name: self.added.name(),
             author: source.author.clone(),
