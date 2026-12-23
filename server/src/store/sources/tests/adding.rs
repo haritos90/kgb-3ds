@@ -7,8 +7,12 @@ use lang::Label;
 use super::*;
 use crate::storage::STORES_FILE;
 
+/// Why `link` cannot join; asking first says the same.
 fn refusal(shop: &Shop, link: &str) -> Failure {
-    shop.sources.add(link, Reach::Anywhere).unwrap_err().failure
+    let asked = shop.sources.check(link).unwrap_err();
+    let refused = shop.sources.add(link, Reach::Anywhere).unwrap_err();
+    assert_eq!(asked, refused, "{link}");
+    refused.failure
 }
 
 #[test]
@@ -141,7 +145,7 @@ fn two_adds_of_one_file_name_are_told_apart_without_their_query() {
     for (link, name) in rows {
         let fault = shop.added(link).unwrap_err();
         assert_eq!(shop.last_job().job.subject, Subject::Title(name.into()), "{link}");
-        assert_eq!(identity::shown(&shop.sources.list().last().unwrap().link), name);
+        assert_eq!(shown(&shop.sources.list().last().unwrap().link), name);
         assert!(!format!("{fault:?}").contains("secret"), "{fault:?}");
     }
     // Nor does where a site sends on to.
@@ -150,6 +154,23 @@ fn two_adds_of_one_file_name_are_told_apart_without_their_query() {
     assert_eq!(shop.added(link).unwrap_err().detail.as_deref(), Some("http://six.example.org/a"));
     let log = shop.rig.state.with_log_since(0, |fresh| format!("{:?}", fresh.lines.collect::<Vec<_>>()));
     assert!(!log.contains("secret"), "{log}");
+}
+
+#[test]
+fn stores_of_one_title_are_called_by_their_address() {
+    let (shop, _) = stocked("namesakes", &[]);
+    let called = |shop: &Shop| {
+        let listed = shop.sources.list();
+        listed.iter().map(|source| called(&listed, source)).collect::<Vec<_>>()
+    };
+    assert_eq!(called(&shop), ["Lantern Skins"]);
+    let other = "https://two.example.org/skins.unistore?token=secret";
+    assert_eq!(shop.sources.check(other).unwrap(), other);
+    shop.serve(other, &store(5, &[]));
+    let second = shop.added(other).unwrap();
+    assert_eq!(called(&shop), ["store.example.org/skins.unistore", "two.example.org/skins.unistore"]);
+    shop.refreshed(second).unwrap();
+    assert_eq!(shop.last_job().job.subject, Subject::Title("two.example.org/skins.unistore".into()));
 }
 
 #[test]

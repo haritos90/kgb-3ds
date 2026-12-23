@@ -150,6 +150,17 @@ fn a_row_tells_what_console_it_is_for() {
 }
 
 #[test]
+fn apps_for_other_consoles_go_with_their_marks() {
+    let ds = r#"{"info":{"title":"Dusk","console":["NDS"]},"a.nds":[]}"#;
+    let whole = catalogue(&store(1, &[&entry("Paper"), ds, &entry("Stone")]));
+    let kept = whole.clone().for_3ds();
+    let names: Vec<&str> = kept.releases.releases.iter().map(|release| release.name.as_str()).collect();
+    assert_eq!(names, ["Paper", "Stone"]);
+    assert_eq!(kept.marks, [whole.marks[0].clone(), whole.marks[2].clone()]);
+    assert_eq!(kept.clone().for_3ds(), kept);
+}
+
+#[test]
 fn downloads_are_counted_by_their_steps() {
     let text = r#"{"info":{"title":"A"},"a":[],"b":{"script":[[]],"size":"1"},"c":{"size":"1"},"d":"x","e":{"x":{"script":[]}},"f":null}"#;
     assert_eq!(catalogue(&store(1, &[text])).marks[0].scripts, 2);

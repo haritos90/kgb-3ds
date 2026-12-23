@@ -1,6 +1,6 @@
 //! What is installed, and what the signed table claims.
 
-use super::standing::{Claimed, Clash, Console, Owned, claimed, owned};
+use super::standing::{Claimed, Clash, Console, Here, Owned, claimed, owned};
 use super::*;
 use crate::config::Order as Sorting;
 use crate::homebrew::Release;
@@ -10,6 +10,7 @@ use crate::store::note::{Noted, Placed};
 use crate::store::noted::NotedApps;
 use crate::store::tests::card::place;
 use crate::store::tests::look;
+use crate::titles::found::Proof;
 use crate::titles::homebrew::HomebrewFile;
 use crate::titles::known_families as families;
 use crate::titles::rows::{Row, rows};
@@ -32,7 +33,7 @@ pub(super) fn release(name: &str, ids: &[u64], files: &[&str]) -> Release {
 
 fn catalogue(releases: Vec<Release>) -> Catalogue {
     let marks = vec![unistore::Mark::default(); releases.len()];
-    let releases = crate::homebrew::Releases { releases, skipped: 0 };
+    let releases = Arc::new(crate::homebrew::Releases { releases, skipped: 0 });
     Catalogue { releases, marks, ..Catalogue::default() }
 }
 
@@ -56,16 +57,32 @@ pub(super) fn run(origin: Origin, app: &str, version: &str, released: &str, plac
     Installed { origin, app, script, version, released, when: 1, placed, ..Installed::default() }
 }
 
-/// `owned` over a shop's card.
-fn seen(shop: &Shop, apps: Vec<Release>, rows: &[Row], notes: &[Installed], signed: &[Release]) -> Vec<Owned> {
-    let (unfinished, installed) = notes.iter().cloned().partition(|run| run.is_unfinished);
-    let console = Console { fs: shop.rig.fs.as_ref(), rows, notes: &Noted { installed, unfinished }, signed };
-    let job = shop.rig.state.begin(Kind::TitleScan.into(), 0, Reach::Anywhere);
-    owned(StoreId::of(LINK), &catalogue(apps), &console, &job.transfer)
+/// An app of the store as `owned` tells it.
+#[derive(Debug, PartialEq, Eq)]
+struct Seen {
+    row: usize,
+    standing: Standing,
+    version: Option<String>,
+    is_noted: bool,
+    is_ahead: bool,
 }
 
-fn scanned(row: usize, standing: Standing, version: Option<&str>) -> Owned {
-    Owned { row, standing, version: version.map(Into::into), is_noted: false, is_ahead: false }
+/// `owned` over a shop's card.
+fn seen(shop: &Shop, apps: Vec<Release>, rows: &[Row], notes: &[Installed], signed: &[Release]) -> Vec<Seen> {
+    let (unfinished, installed) = notes.iter().cloned().partition(|run| run.is_unfinished);
+    let (here, notes) = (Here::of(rows), Noted { installed, unfinished });
+    let console = Console { fs: shop.rig.fs.as_ref(), here: &here, notes: &notes, signed };
+    let job = shop.rig.state.begin(Kind::TitleScan.into(), 0, Reach::Anywhere);
+    let found = owned(StoreId::of(LINK), &catalogue(apps), &console, &job.transfer).into_iter();
+    let told = |Owned { found, is_noted, is_ahead }| {
+        assert!(!found.proofs.is_empty(), "{found:?}");
+        Seen { row: found.release, standing: found.standing, version: found.version, is_noted, is_ahead }
+    };
+    found.map(told).collect()
+}
+
+fn scanned(row: usize, standing: Standing, version: Option<&str>) -> Seen {
+    Seen { row, standing, version: version.map(Into::into), is_noted: false, is_ahead: false }
 }
 
 #[test]
@@ -249,7 +266,7 @@ fn a_claimed_app_is_installed_by_its_own_note_alone() {
     let found = seen(&shop, apps(), &rows, &note, &signed);
     assert_eq!(
         found,
-        [Owned { row: 0, standing: Standing::Current, version: Some("v1.0".into()), is_noted: true, is_ahead: false }]
+        [Seen { row: 0, standing: Standing::Current, version: Some("v1.0".into()), is_noted: true, is_ahead: false }]
     );
 }
 
@@ -284,4 +301,45 @@ fn an_app_one_step_back_is_outdated_whatever_the_scan_tells() {
         undo::restore(rig.fs.as_ref(), &rig.state, entry).unwrap();
         assert_eq!(standing(), Some((Standing::Outdated, None)), "{origin:?}");
     }
+}
+
+#[test]
+fn files_of_a_stopped_run_are_no_app() {
+    let shop = shop("stopped");
+    shop.rig.put("skins/leaf.png", "x");
+    let app = || vec![release("Leaf", &[], &["/skins/leaf.png"])];
+    let placed = |is_replacing: bool| {
+        let mut placed = Placed::default();
+        placed.add_file("/skins/leaf.png", is_replacing, look(shop.rig.fs.as_ref(), "/skins/leaf.png"));
+        placed
+    };
+    let origin = || StoreId::of(LINK).origin();
+    let stopped = |is_replacing| Installed {
+        is_unfinished: true,
+        ..run(origin(), "Leaf", "v1.0", "2026-05-01", placed(is_replacing))
+    };
+    assert_eq!(seen(&shop, app(), &[], &[stopped(false)], &[]), []);
+    // It was there before, or an earlier run ended.
+    assert_eq!(seen(&shop, app(), &[], &[stopped(true)], &[]).len(), 1);
+    let ended = run(origin(), "Leaf", "v1.0", "2026-05-01", placed(false));
+    assert!(seen(&shop, app(), &[], &[ended, stopped(false)], &[])[0].is_noted);
+}
+
+#[test]
+fn a_note_and_the_scan_prove_an_app_together() {
+    let shop = shop("proofs");
+    ["skins/leaf.png", "3ds/leaf.3dsx"].iter().for_each(|path| shop.rig.put(path, "x"));
+    let mut placed = Placed::default();
+    for path in ["/skins/leaf.png", "/3ds/leaf.3dsx"] {
+        placed.add_file(path, false, look(shop.rig.fs.as_ref(), path));
+    }
+    let note = run(StoreId::of(LINK).origin(), "Leaf", "v1.0", "2026-05-01", placed);
+    let notes = Noted { installed: vec![note], unfinished: Vec::new() };
+    let here = Here::of(&installed(&[(PADDLE, 0)], &["/3ds/leaf.3dsx"], &[]));
+    let console = Console { fs: shop.rig.fs.as_ref(), here: &here, notes: &notes, signed: &[] };
+    let job = shop.rig.state.begin(Kind::TitleScan.into(), 0, Reach::Anywhere);
+    let apps = catalogue(vec![release("Leaf", &[], &["/skins/leaf.png", "%3DSX%/leaf.3dsx"])]);
+    let found = owned(StoreId::of(LINK), &apps, &console, &job.transfer).remove(0).found;
+    // The program leads, as the note names it.
+    assert_eq!(found.proofs, [Proof::Scanned("/3ds/leaf.3dsx".into()), Proof::Path("/skins/leaf.png".into())]);
 }

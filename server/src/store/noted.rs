@@ -148,7 +148,7 @@ pub fn shows_program(proof: &Proof) -> bool {
 
 /// `noted` with the other `proofs` of its app.
 #[optimize(size)]
-fn joined(mut noted: Installed, mut proofs: Vec<Proof>) -> Installed {
+pub(super) fn joined(mut noted: Installed, mut proofs: Vec<Proof>) -> Installed {
     let is_same = |one: &Proof, other: &Proof| match (one, other) {
         (Proof::Scanned(one) | Proof::Path(one), Proof::Scanned(other) | Proof::Path(other)) => {
             paths::is_same(one, other)

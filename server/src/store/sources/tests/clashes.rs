@@ -45,7 +45,7 @@ fn opened(shop: &Shop, entry: &str) -> Opened {
 }
 
 fn console<'a>(shop: &'a Shop, notes: &'a Noted, signed: &'a [Release]) -> Console<'a> {
-    Console { fs: shop.rig.fs.as_ref(), rows: &[], notes, signed }
+    Console { fs: shop.rig.fs.as_ref(), here: &shop.here, notes, signed }
 }
 
 fn signed() -> [Release; 4] {

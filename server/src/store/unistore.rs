@@ -6,6 +6,8 @@ pub(super) mod index;
 mod pass;
 mod values;
 
+use std::sync::Arc;
+
 use super::details::Details;
 use crate::homebrew::{Release, Releases};
 
@@ -70,10 +72,23 @@ pub struct LeftOut {
 pub struct Catalogue {
     pub(super) stamp: index::Stamp,
     /// The rows; description and licence wait for `App`.
-    pub releases: Releases,
+    pub releases: Arc<Releases>,
     /// A mark for each row, in the rows' order.
     pub marks: Vec<Mark>,
     pub left_out: LeftOut,
+}
+
+impl Catalogue {
+    /// The same store without the apps for other consoles.
+    pub fn for_3ds(self) -> Catalogue {
+        if self.marks.iter().all(Mark::is_for_3ds) {
+            return self;
+        }
+        let Releases { releases, skipped } = Arc::unwrap_or_clone(self.releases);
+        let kept = releases.into_iter().zip(self.marks).filter(|(_, mark)| mark.is_for_3ds());
+        let (releases, marks) = kept.unzip();
+        Catalogue { releases: Arc::new(Releases { releases, skipped }), marks, ..self }
+    }
 }
 
 /// One app of a store, read whole.

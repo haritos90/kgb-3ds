@@ -215,8 +215,8 @@ const PLATFORM_PATTERNS: &[&str] = &[
 ];
 
 /// What `Sources` answers from memory, on any thread.
-const STORES_IN_MEMORY: [&str; 7] =
-    ["list", "has_room", "is_fetching", "is_waiting", "add", "refresh", "check_at_start"];
+const STORES_IN_MEMORY: [&str; 8] =
+    ["list", "has_room", "is_fetching", "is_waiting", "check", "add", "refresh", "check_at_start"];
 
 /// Blocking platform or installer calls on UI stay zero.
 const PLATFORM_CEILINGS: &[(&str, usize)] = &[];

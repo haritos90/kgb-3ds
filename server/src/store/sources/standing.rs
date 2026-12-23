@@ -7,12 +7,13 @@ use crate::homebrew::standing::{Standing, unique_id};
 use crate::homebrew::{Release, words};
 use crate::platform::Fs;
 use crate::state::Transfer;
-use crate::store::note::{Installed, Noted, Offered, folded};
+use crate::store::note::{self, Noted, Offered, folded};
+use crate::store::noted::joined;
 use crate::store::unistore::Catalogue;
 use crate::store::words::drawn;
 use crate::title_id;
-use crate::titles::found::{Placed, Proof, found_added};
-use crate::titles::rows::Row;
+use crate::titles::found::{Installed, Placed, Proof, found_added};
+use crate::titles::rows::{Row, Section};
 
 /// What makes an app pass for another, or touch it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,22 +36,37 @@ pub struct Claimed {
 /// How a store's app stands on this console.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Owned {
-    /// The app's place in the store's catalogue.
-    pub row: usize,
-    pub standing: Standing,
-    pub version: Option<String>,
+    /// Its place in the store's catalogue, and what shows it.
+    pub found: Installed,
     /// Whether KGB installed it from this very store.
     pub is_noted: bool,
     /// Whether the store's version is older than what is here.
     pub is_ahead: bool,
 }
 
+/// What the Titles rows tell of added stores' apps.
+#[derive(Clone, Debug, Default)]
+pub struct Here {
+    /// Every installed title.
+    titles: HashSet<u64>,
+    /// The homebrew among them, and the `.3dsx` files.
+    rows: Vec<Row>,
+}
+
+impl Here {
+    pub fn of(rows: &[Row]) -> Here {
+        let id = |row: &Row| if let Row::Title { family, .. } = row { Some(family.id) } else { None };
+        let is_program =
+            |row: &&Row| matches!(row, Row::Title { .. } | Row::File { .. }) && row.section() == Section::Homebrew;
+        Here { titles: rows.iter().filter_map(id).collect(), rows: rows.iter().filter(is_program).cloned().collect() }
+    }
+}
+
 /// What the scans of the console told.
 #[derive(Clone, Copy)]
 pub struct Console<'a> {
     pub fs: &'a dyn Fs,
-    /// The Titles rows, as the signed table made them.
-    pub rows: &'a [Row],
+    pub here: &'a Here,
     pub notes: &'a Noted,
     /// The signed table's apps.
     pub signed: &'a [Release],
@@ -94,51 +110,63 @@ pub fn claimed(signed: &[Release], apps: &[Release]) -> Vec<Option<Claimed>> {
     apps.iter().map(of).collect()
 }
 
-/// Whether something a run placed is still there.
-fn is_there(console: &Console<'_>, titles: &HashSet<u64>, run: &Installed) -> bool {
-    run.placed.titles().iter().any(|title| titles.contains(title))
-        || run.placed.files().any(|file| run.placed.owns(console.fs, &file.path))
+/// What still shows a run, and whether one step back.
+fn proof(console: &Console<'_>, run: &note::Installed) -> Option<(Proof, bool)> {
+    let telling = run.placed.proof(console.fs);
+    let title = run.placed.titles().iter().find(|title| console.here.titles.contains(title));
+    let other = || run.placed.files().find(|file| run.placed.owns(console.fs, &file.path));
+    let file = || telling.map(|(file, _)| file).or_else(other);
+    let proof =
+        title.map(|title| Proof::Title(*title)).or_else(|| file().map(|file| Proof::Path(file.path.clone())))?;
+    Some((proof, telling.is_some_and(|(_, is_back)| is_back)))
 }
 
 /// The store's installed apps, by note, then by scan.
 pub fn owned(store: StoreId, catalogue: &Catalogue, console: &Console<'_>, job: &Transfer) -> Vec<Owned> {
     let apps = &catalogue.releases.releases;
-    let titles: HashSet<u64> = console
-        .rows
-        .iter()
-        .filter_map(|row| if let Row::Title { family, .. } = row { Some(family.id) } else { None })
-        .collect();
     let origin = store.origin();
-    let own = console.notes.installed.iter().filter(|run| run.origin == origin && is_there(console, &titles, run));
+    let Noted { installed, unfinished } = console.notes;
     // The newest run that is still there speaks.
-    let mut runs: HashMap<&str, &Installed> = HashMap::new();
-    for run in own {
-        runs.entry(&run.app).or_insert(run);
+    let mut runs: HashMap<&str, (&note::Installed, (Proof, bool))> = HashMap::new();
+    for run in installed.iter().filter(|run| run.origin == origin) {
+        if !runs.contains_key(run.app.as_str())
+            && let Some(proof) = proof(console, run)
+        {
+            runs.insert(&run.app, (run, proof));
+        }
     }
     // What another store's note holds is its app's alone.
-    let others: Vec<&Installed> = console.notes.all().filter(|run| run.origin != origin).collect();
-    let is_free = |proof: &Proof| {
-        !others.iter().any(|run| match proof {
-            Proof::Title(id) => run.placed.titles().contains(id),
-            Proof::Scanned(path) | Proof::Path(path) => run.placed.owns(console.fs, path) || run.placed.counts(path),
-            Proof::Running => false,
-        })
+    let others: Vec<&note::Installed> = console.notes.all().filter(|run| run.origin != origin).collect();
+    // A stopped run's files are no app yet.
+    let has_ended = |app: &str| installed.iter().any(|run| run.is_of(&origin, app));
+    let stopped: Vec<&note::Installed> =
+        unfinished.iter().filter(|run| run.origin == origin && !has_ended(&run.app)).collect();
+    let is_free = |proof: &Proof| match proof {
+        Proof::Title(id) => !others.iter().any(|run| run.placed.titles().contains(id)),
+        Proof::Scanned(path) | Proof::Path(path) => {
+            let is_others = |run: &&note::Installed| run.placed.owns(console.fs, path) || run.placed.counts(path);
+            let is_partial = |run: &&note::Installed| run.placed.is_new(path) && run.placed.owns(console.fs, path);
+            !others.iter().any(is_others) && !stopped.iter().any(is_partial)
+        }
+        Proof::Running => true,
     };
     let placed = Placed::read_added(console.fs, apps, job);
-    let mut found = found_added(&placed, console.rows, apps, &is_free).into_iter().peekable();
+    let mut found = found_added(&placed, &console.here.rows, apps, &is_free).into_iter().peekable();
     let claimed = claimed(console.signed, apps);
-    let each = apps.iter().zip(claimed).enumerate().filter_map(|(row, (app, claimed))| {
-        let scanned = found.next_if(|found| found.release == row);
-        if let Some(run) = runs.get(app.name.as_str()) {
-            let is_back = run.placed.proof(console.fs).is_some_and(|(_, is_back)| is_back);
+    let each = apps.iter().zip(claimed).enumerate().filter_map(|(release, (app, claimed))| {
+        let scanned = found.next_if(|found| found.release == release);
+        if let Some((run, (proof, is_back))) = runs.remove(app.name.as_str()) {
+            // The version before its last update has no name here.
             let version = Some(run.version.clone()).filter(|version| !is_back && !version.is_empty());
             let offered = if is_back { Offered::Newer } else { run.offered(&app.version, &app.released) };
             let standing = if offered == Offered::Newer { Standing::Outdated } else { Standing::Current };
-            return Some(Owned { row, standing, version, is_noted: true, is_ahead: offered == Offered::Older });
+            let noted = Installed { release, proofs: vec![proof], standing, version, is_shared: false };
+            let found = joined(noted, scanned.map_or_default(|scanned| scanned.proofs));
+            return Some(Owned { found, is_noted: true, is_ahead: offered == Offered::Older });
         }
         // What the signed table names is its app's alone.
-        let scanned = scanned.filter(|_| claimed.is_none())?;
-        Some(Owned { row, standing: scanned.standing, version: scanned.version, is_noted: false, is_ahead: false })
+        let found = scanned.filter(|_| claimed.is_none())?;
+        Some(Owned { found, is_noted: false, is_ahead: false })
     });
     each.collect()
 }

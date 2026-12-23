@@ -1,8 +1,10 @@
 //! Apps of added stores, installed and removed by the engine.
 
+use super::order::hosts;
 use super::*;
 use crate::archive::members::tests::zip;
 use crate::store::removal::Removal;
+use crate::store::script::Step;
 use crate::store::tests::{answer, order, question};
 
 const ARCHIVE: &str = "https://files.example.org/a.zip";
@@ -14,11 +16,27 @@ fn publish(shop: &Shop, members: &[(&str, &[u8])]) {
     shop.rig.system.sites.serve(ARCHIVE, Site::Body { bytes, length });
 }
 
+/// What installs the script of `opened` at `at`.
+fn ordered(opened: &Opened, at: usize) -> Result<Order> {
+    let (release, script) = (&opened.app.release, &opened.app.details.scripts[at]);
+    Ok(Order {
+        origin: opened.store.origin(),
+        app: release.name.clone(),
+        script: script.name.clone(),
+        version: release.version.clone(),
+        released: release.released.clone(),
+        plan: script.plan.clone()?,
+        named: Vec::new(),
+        ids: Vec::new(),
+        is_step_back: false,
+    })
+}
+
 /// Installs the first script of the app in `row`.
 fn install(shop: &Shop, id: StoreId, row: usize) -> Result<()> {
     let catalogue = shop.sources.catalogue(id).unwrap();
     let opened = shop.sources.open(id, &catalogue, row).unwrap();
-    let follow = shop.sources.install(&shop.rig.store, &opened, 0)?;
+    let follow = shop.sources.install(&shop.rig.store, ordered(&opened, 0)?)?;
     shop.rig.end(&follow)
 }
 
@@ -55,7 +73,7 @@ fn a_removed_stores_waiting_scripts_never_run() {
     publish(&shop, &[("paper.png", b"1")]);
     let open = |id: StoreId| shop.sources.open(id, &shop.sources.catalogue(id).unwrap(), 0).unwrap();
     let (gone, stays) = (open(id), open(second));
-    let install = |opened: &Opened| shop.sources.install(&shop.rig.store, opened, 0);
+    let install = |opened: &Opened| shop.sources.install(&shop.rig.store, ordered(opened, 0).unwrap());
     let ask: [(&str, &[&str]); 1] = [("promptMessage", &["message", "Go on?", "count", "0"])];
     let first = shop.rig.start(order("First", "a", &ask));
     question(&first);
@@ -77,7 +95,7 @@ fn a_script_under_way_outlives_its_store() {
         {"type":"mkdir","directory":"/made"}]}"#;
     let (shop, id) = stocked("removed-running", &[ask]);
     let opened = shop.sources.open(id, &shop.sources.catalogue(id).unwrap(), 0).unwrap();
-    let follow = shop.sources.install(&shop.rig.store, &opened, 0).unwrap();
+    let follow = shop.sources.install(&shop.rig.store, ordered(&opened, 0).unwrap()).unwrap();
     question(&follow);
     shop.remove(id).unwrap();
     answer(&follow, true);
@@ -106,31 +124,16 @@ fn apps_of_one_name_keep_notes_of_their_own() {
 }
 
 #[test]
-fn a_refused_script_gives_no_order() {
-    let bad = r#"{"info":{"title":"Bad"},"a":[{"type":"deleteFile","file":"/3ds/kgb/settings.ini"}]}"#;
-    let (shop, id) = stocked("no-order", &[bad]);
-    let catalogue = shop.sources.catalogue(id).unwrap();
-    let opened = shop.sources.open(id, &catalogue, 0).unwrap();
-    assert_eq!(opened.order(0).unwrap_err().failure, Failure::ScriptPath);
-    assert_eq!(opened.order(1).unwrap_err().failure, Failure::FileChanged);
-}
-
-#[test]
-fn the_hosts_a_script_loads_from_are_named_once() {
-    let from = |link: &str| format!(r#"{{"type":"downloadFile","file":"{link}","output":"/a"}}"#);
-    let release = r#"{"type":"downloadRelease","repo":"oakes/relay","file":"a","output":"/b"}"#;
-    let steps = [
-        from("https://Files.example.org:8443/a"),
-        release.into(),
-        r#"{"type":"deleteFile","file":"/a"}"#.into(),
-        from("https://files.example.org/b"),
-    ];
-    let bad = from("http://files.example.org/a");
-    let text = format!(r#"{{"info":{{"title":"Relay"}},"a":[{}],"b":[{bad}]}}"#, steps.join(","));
-    let (shop, id) = stocked("hosts", &[&text]);
+fn a_step_names_the_hosts_it_loads_from() {
+    let from = |link: &str| Step::Download { link: link.into(), to: "/a".into() };
+    assert_eq!(hosts(&from("https://Files.example.org:8443/a")), ["files.example.org"]);
+    let entry = r#"{"info":{"title":"Relay"},"a":[
+        {"type":"downloadRelease","repo":"oakes/relay","file":"a","output":"/b"},{"type":"deleteFile","file":"/a"}]}"#;
+    let (shop, id) = stocked("hosts", &[entry]);
     let opened = shop.sources.open(id, &shop.sources.catalogue(id).unwrap(), 0).unwrap();
-    assert_eq!(opened.hosts(0).unwrap(), ["files.example.org", "api.github.com", "github.com"]);
-    assert_eq!(opened.hosts(1).unwrap_err().failure, Failure::NotEncrypted);
+    let plan = opened.app.details.scripts[0].plan.clone().unwrap();
+    let named: Vec<_> = plan.steps.iter().map(hosts).collect();
+    assert_eq!(named, [vec!["api.github.com".to_string(), "github.com".into()], Vec::new()]);
 }
 
 #[test]
@@ -139,8 +142,7 @@ fn a_start_up_path_is_refused_as_the_app_opens() {
     let (shop, id) = stocked("guarded", &[&format!(r#"{{"info":{{"title":"Boot"}},"a":[{step}]}}"#)]);
     let opened = shop.sources.open(id, &shop.sources.catalogue(id).unwrap(), 0).unwrap();
     let refused = Fault { failure: Failure::ScriptUnsigned, detail: Some("/boot.firm".into()) };
-    assert_eq!(opened.app.details.scripts[0].plan, Err(refused.clone()));
-    assert_eq!((opened.order(0), opened.hosts(0)), (Err(refused.clone()), Err(refused)));
+    assert_eq!(opened.app.details.scripts[0].plan, Err(refused));
 }
 
 #[test]
@@ -156,7 +158,7 @@ fn a_run_shows_the_name_its_store_gives() {
     let (shop, id) = stocked("shown-name", &[&entry("Paper")]);
     publish(&shop, &[("paper.png", b"1")]);
     let opened = shop.sources.open(id, &shop.sources.catalogue(id).unwrap(), 0).unwrap();
-    let follow = shop.sources.install(&shop.rig.store, &opened, 0).unwrap();
+    let follow = shop.sources.install(&shop.rig.store, ordered(&opened, 0).unwrap()).unwrap();
     shop.rig.end(&follow).unwrap();
     assert_eq!((&follow.origin, follow.app.as_str()), (&id.origin(), "Paper"));
     let name = |row: Finished| if let Finished::Install(row) = row { Some(row.name) } else { None };

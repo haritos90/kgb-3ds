@@ -11,9 +11,9 @@ mod work;
 use std::io;
 use std::sync::{Arc, Mutex};
 
-use super::Store;
 use super::follow::Follow;
 use super::unistore::{self, App, Catalogue, MOST_ENTRY_BYTES, index};
+use super::{Order, Store};
 use crate::card;
 use crate::failure::{Failure, Fault, Result};
 use crate::lock::LockExt;
@@ -21,7 +21,7 @@ use crate::platform::{Fs, System};
 use crate::pump::Reader;
 use crate::state::{Note, State, Transfer};
 use crate::storage::STORES_FILE;
-use identity::StoreId;
+use identity::{StoreId, shown};
 use work::Ask;
 
 /// The most stores kept.
@@ -100,6 +100,12 @@ fn put(sources: &mut Vec<Source>, id: StoreId, source: Option<Source>) {
         (Some(at), None) => drop(sources.remove(at)),
         (None, None) => {}
     }
+}
+
+/// What `source` is called: its address too, beside a namesake.
+pub fn called(sources: &[Source], source: &Source) -> String {
+    let is_namesake = |other: &Source| other.id != source.id && other.title == source.title;
+    if sources.iter().any(is_namesake) { shown(&source.link) } else { source.title.clone() }
 }
 
 impl Sources {
@@ -235,10 +241,10 @@ impl Sources {
         if app.release.name == release.name { Ok(Opened { store: id, app }) } else { Err(changed()) }
     }
 
-    /// Queues an opened app's script while its store is listed.
-    pub fn install(&self, store: &Store, opened: &Opened, at: usize) -> Result<Arc<Follow>> {
-        let is_listed = || self.list().iter().any(|source| source.id == opened.store);
-        let order = opened.order(at)?;
+    /// Queues an added store's `order` while the store is listed.
+    pub fn install(&self, store: &Store, order: Order) -> Result<Arc<Follow>> {
+        let origin = order.origin.clone();
+        let is_listed = || self.list().iter().any(|source| source.id.origin() == origin);
         if !is_listed() {
             return Err(changed());
         }

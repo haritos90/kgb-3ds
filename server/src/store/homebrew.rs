@@ -10,6 +10,7 @@ use std::sync::Arc;
 use lang::search::{Terms, name_key};
 
 use super::noted::NotedApps;
+use super::sources::standing::Owned;
 use super::{Counts, Filter, Section, Sort, SortKey, Standing};
 use crate::card::read_kept;
 use crate::failure::Failure;
@@ -138,6 +139,13 @@ impl Apps {
     pub fn noted(table: &KeptTable, noted: &NotedApps, rows: &[Row]) -> Apps {
         let (found, ahead) = noted.corrected(table.installed(rows), rows, &table.releases.releases);
         Apps::new(&table.releases, &table.news, found).with_ahead(&ahead)
+    }
+
+    /// An added store's apps, of which `owned` are here.
+    pub fn added(releases: &Arc<Releases>, owned: Vec<Owned>) -> Apps {
+        let ahead: Vec<usize> = owned.iter().filter(|app| app.is_ahead).map(|app| app.found.release).collect();
+        let found = owned.into_iter().map(|app| app.found).collect();
+        Apps::new(releases, &News::default(), found).with_ahead(&ahead)
     }
 
     /// The apps of `releases` while no title is listed.

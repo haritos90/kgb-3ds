@@ -28,6 +28,8 @@ const INFO: &str = "https://store.example.org/info.json";
 struct Shop {
     rig: Rig,
     sources: Arc<Sources>,
+    /// No title, and no `.3dsx` file.
+    here: standing::Here,
 }
 
 fn shop(test: &str) -> Shop {
@@ -41,7 +43,7 @@ fn shop_with(test: &str, space: Option<Space>, at: Moment) -> Shop {
 fn shop_on(test: &str, system: HostSystem, space: Option<Space>, at: Moment) -> Shop {
     let rig = rig_with(&format!("sources-{test}"), system, space, at);
     let sources = Sources::new(rig.system.clone(), rig.fs.clone(), rig.state.clone());
-    Shop { rig, sources: Arc::new(sources) }
+    Shop { rig, sources: Arc::new(sources), here: standing::Here::default() }
 }
 
 /// A shop with `entries` at `LINK`, revision 5.
@@ -119,7 +121,7 @@ impl Shop {
 
     fn names(&self, id: StoreId) -> Vec<String> {
         let catalogue = self.sources.catalogue(id).unwrap();
-        catalogue.releases.releases.into_iter().map(|release| release.name).collect()
+        catalogue.releases.releases.iter().map(|release| release.name.clone()).collect()
     }
 
     /// The names in the stores' folder.

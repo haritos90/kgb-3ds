@@ -57,27 +57,43 @@ fn called(link: &str) -> String {
     name.filter(|name| !name.is_empty()).unwrap_or(address.host)
 }
 
+/// `text` as the address of a store that may join.
+fn joinable(text: &str) -> Result<String> {
+    let link = address(text)?;
+    refuse_covered(&link)?;
+    Ok(link)
+}
+
 impl Sources {
     /// Lists the store at `text`; `work` fetches it.
     pub fn add(&self, text: &str, reach: Reach) -> Result<StoreId> {
-        let link = address(text)?;
-        refuse_covered(&link)?;
-        let id = StoreId::of(&link);
+        let link = joinable(text)?;
         let mut asks = self.asks.locked();
-        let listed = self.list();
-        let source = match listed.iter().find(|source| source.id == id) {
-            // One that failed is tried again.
-            Some(source) if source.is_new && !self.is_asked(&asks, id) => source.clone(),
-            Some(_) => return Err(Failure::StoreListed.into()),
-            None if self.has_room() => {
-                let source = source(link, id, Info::default());
-                self.show(id, Some(source.clone()));
-                source
-            }
-            None => return Err(Failure::StoresFull.into()),
-        };
+        let source = self.joining(&asks, link)?;
+        let id = source.id;
+        if !self.list().iter().any(|listed| listed.id == id) {
+            self.show(id, Some(source.clone()));
+        }
         put_first(&mut asks, self.ask(&source, reach));
         Ok(id)
+    }
+
+    /// The address `text` gives, or why `add` would refuse it.
+    pub fn check(&self, text: &str) -> Result<String> {
+        let link = joinable(text)?;
+        self.joining(&self.asks.locked(), link).map(|source| source.link)
+    }
+
+    /// The entry for the store at `link`, unless listed.
+    fn joining(&self, asks: &[Ask], link: String) -> Result<Source> {
+        let id = StoreId::of(&link);
+        match self.list().iter().find(|source| source.id == id) {
+            // One that failed is tried again.
+            Some(listed) if listed.is_new && !self.is_asked(asks, id) => Ok(listed.clone()),
+            Some(_) => Err(Failure::StoreListed.into()),
+            None if self.has_room() => Ok(source(link, id, Info::default())),
+            None => Err(Failure::StoresFull.into()),
+        }
     }
 
     /// Queues a listed store's fetch, unless one is under way.
@@ -115,8 +131,11 @@ impl Sources {
 
     /// Lists a store's fetch among the jobs.
     fn ask(&self, source: &Source, reach: Reach) -> Ask {
-        let (kind, name) =
-            if source.is_new { (Kind::Download, shown(&source.link)) } else { (Kind::Check, source.title.clone()) };
+        let (kind, name) = if source.is_new {
+            (Kind::Download, shown(&source.link))
+        } else {
+            (Kind::Check, super::called(&self.list(), source))
+        };
         let row = self.state.queue(Job::new(kind, Subject::Title(name)), reach);
         Ask { id: source.id, is_new: source.is_new, is_at_start: false, reach, row }
     }
