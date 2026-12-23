@@ -1004,7 +1004,7 @@ release_system	SMALL	50	8	System
 release_date	SMALL	50	8	Date
 release_latest	SMALL	50	8	Latest
 release_released	SMALL	50	8	Released
-release_unlisted	BOLD	240	30	Not in the Store
+release_unlisted	BOLD	240	30	Not in the {tab_store}
 card_form	SMALL	64	10	Form
 card_via	SMALL	64	10	Via
 card_runs	SMALL	64	10	Runs
