@@ -186,8 +186,20 @@ pub(crate) fn delete(
     removed.map(|_| ())
 }
 
+/// Renames `from` to `to`, holding both against uploads.
+pub fn rename(fs: &dyn Fs, state: &Arc<State>, from: &str, to: &str) -> io::Result<()> {
+    let _held = hold_move(state, from, to)?;
+    fs.rename(from, to)
+}
+
+/// Holds both ends of a move; a respelled name once.
+pub(crate) fn hold_move(state: &Arc<State>, from: &str, to: &str) -> io::Result<(UploadClaim, Option<UploadClaim>)> {
+    let source = (!paths::is_same(from, to)).then(|| hold(state, from)).transpose()?;
+    Ok((hold(state, to)?, source))
+}
+
 /// Holds `path` against uploads while a job changes it.
-fn hold(state: &Arc<State>, path: &str) -> io::Result<UploadClaim> {
+pub(crate) fn hold(state: &Arc<State>, path: &str) -> io::Result<UploadClaim> {
     // A start-up sweep claims paths too; this waits for it.
     state.asides().enter_active(path);
     let claim = state.claim(path, None, false);

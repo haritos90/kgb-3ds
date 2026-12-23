@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use super::copying::{copy_over, copy_source, crosses, move_across};
 use super::replacing::{Arrival, Replacing, replace};
-use super::{Job, hold};
+use super::{Job, hold, hold_move};
 use crate::card::{self, BESIDE_FROM};
 use crate::failure::Failure;
 use crate::paths;
@@ -109,8 +109,7 @@ impl Placing<'_> {
 
     /// Keeps uploads off what placing `from` on `to` changes.
     fn hold(&self, from: &str, to: &str) -> io::Result<(UploadClaim, Option<UploadClaim>)> {
-        let source = (self.job == Job::Move).then(|| hold(self.state, from)).transpose()?;
-        Ok((hold(self.state, to)?, source))
+        if self.job == Job::Move { hold_move(self.state, from, to) } else { Ok((hold(self.state, to)?, None)) }
     }
 
     /// Copies or moves `from` onto the free `to`.

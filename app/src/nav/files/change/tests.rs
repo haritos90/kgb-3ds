@@ -8,6 +8,7 @@ use server::time::Formats;
 use ui::model::{Key, Tab, Top};
 
 use super::*;
+use crate::nav::Flow;
 use crate::nav::files::actions::Action;
 use crate::nav::files::edit::tests::pump;
 use crate::nav::tests::{choose, confirm};
@@ -63,8 +64,33 @@ fn told(sd: &dyn Fs) -> Vec<String> {
 
 /// Whether the refusal on screen names the settings file.
 fn is_said(bench: &Bench) -> bool {
-    let cause = crate::language::cause_of(Failure::SettingsUnreadable);
+    is_refused(bench, Failure::SettingsUnreadable)
+}
+
+/// Whether the refusal on screen gives `why`.
+fn is_refused(bench: &Bench, why: Failure) -> bool {
+    let cause = crate::language::cause_of(why);
     bench.app.refusals.take_toast().is_some_and(|toast| format!("{toast:?}").contains(cause))
+}
+
+#[test]
+fn a_folder_with_a_paused_upload_keeps_its_name() {
+    use server::state::UploadTag;
+
+    let mut bench = Bench::new("rename-paused", Some(&answered()));
+    bench.app.sd.mkdirs("/movies/new").unwrap();
+    bench.app.sd.write_all("/movies/new/.a.bin.part", b"half").unwrap();
+    let peer = std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST);
+    let claim = bench.app.state.claim("/movies/new/a.bin", None, false).unwrap();
+    claim.hold_part(100, peer, UploadTag::Chosen("tok".into()), Some("/movies/new/.a.bin.part".into()));
+    drop(claim);
+    bench.nav.tab = Tab::Files;
+    go_to(&mut bench, "/movies");
+    assert!(matches!(choose(&mut bench, "new", Action::Rename), Flow::Type(_)));
+    bench.nav.typed(&bench.app, Some("old".into()));
+    pump(&mut bench);
+    assert!(is_refused(&bench, Failure::UploadRunning));
+    assert!(bench.app.sd.stat("/movies/new/.a.bin.part").is_ok() && bench.app.sd.stat("/movies/old").is_err());
 }
 
 #[test]

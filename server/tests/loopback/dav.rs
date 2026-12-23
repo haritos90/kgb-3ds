@@ -366,6 +366,19 @@ fn a_ranged_put_with_if_match_never_takes_over_a_dav_copy() {
 }
 
 #[test]
+fn nothing_uploads_into_a_folder_while_it_is_deleted() {
+    let (fixture, entered, release) = PausingCard::fixture("/3ds/kgb/undo/1/0");
+    fs::create_dir(fixture.root.join("held")).unwrap();
+    let mut client = fixture.connect();
+    client.send(b"DELETE /held HTTP/1.1\r\nHost: x\r\n\r\n");
+    entered.recv_timeout(Duration::from_secs(5)).unwrap();
+    let put = fixture.call("PUT", "/held/new.bin", &[], b"new");
+    release.send(()).unwrap();
+    assert_eq!(put.status, 409, "{}", put.text());
+    assert_eq!(client.response(false).status, 204);
+}
+
+#[test]
 fn webdav_move_and_delete_record_paths_on_finished_jobs() {
     use server::state::{Finished, Kind};
 

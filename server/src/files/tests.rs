@@ -210,6 +210,12 @@ fn a_delete_the_space_fails_to_take_leaves_the_item() {
 }
 
 #[test]
+fn a_rename_in_letter_case_alone_does_not_wait_for_itself() {
+    let (_, _, state) = card("respelled-hold");
+    assert!(hold_move(&state, "/Straße", "/STRASSE").is_ok() && hold_move(&state, "/a", "/b").is_ok());
+}
+
+#[test]
 fn nothing_an_upload_is_writing_is_deleted_moved_or_replaced() {
     let (root, fs, state) = card("uploading");
     let running = |job: Job, source: &str, target: &str| {

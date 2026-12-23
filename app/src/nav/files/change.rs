@@ -205,7 +205,7 @@ impl State {
                 let (folder, name) = (paths::parent(&to).to_string(), paths::name(&to).to_string());
                 let logged = name.clone();
                 self.start_entry(app, Made::Rename, folder, &name, move || {
-                    let done = storages.rename(&from, &to);
+                    let done = jobs::rename(&storages, &state, &from, &to);
                     if done.is_ok() {
                         if undo::covers(&from) && undo::limit_now(&state) > 0 {
                             jobs::note_renames(undo_fs.as_ref(), &state, &[(from, to)]);

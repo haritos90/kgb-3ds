@@ -93,9 +93,7 @@ pub(crate) fn delete(
         return Err(Failure::RootProtected.into());
     }
     runtime.fs.stat(path)?;
-    if runtime.state.is_uploading_within(path) {
-        return Err(Failure::UploadRunning.into());
-    }
+    let _held = files::hold(&runtime.state, path)?;
     let active = begin(runtime, request, connection, Kind::Delete, path);
     let card = Some(runtime.card.as_ref());
     let deleted = files::delete(runtime.fs.as_ref(), card, &runtime.state, path, &active.transfer)
@@ -149,13 +147,8 @@ pub(crate) fn transfer(
     if !is_move && runtime.state.has_part_within(path) {
         return Err(Failure::UploadRunning.into());
     }
-    // Hold the destination, and the source on a move.
-    let _to_claim = runtime.state.claim(&to, None, false).ok_or(Failure::UploadRunning)?;
-    let _from_claim = if is_move && !is_respelled {
-        Some(runtime.state.claim(path, None, false).ok_or(Failure::UploadRunning)?)
-    } else {
-        None
-    };
+    let _held =
+        if is_move { files::hold_move(&runtime.state, path, &to)? } else { (files::hold(&runtime.state, &to)?, None) };
     parent_exists(runtime.fs.as_ref(), &to)?;
     let exists = !is_respelled && metadata(runtime.fs.as_ref(), &to)?.is_some();
     if exists && request.forbids_overwrite() {
