@@ -5,8 +5,8 @@ use std::io::{self, Read};
 use sha2::{Digest, Sha256};
 
 use super::check::{Failure, Outcome, Published, Signed, read_at_most, signed};
-use super::is_sha256_hex;
 use super::update::{Get, digest_of, not_saved};
+use super::{is_hex, is_sha256_hex};
 use crate::bytes::hex;
 use crate::card::{self, app_path, dirs, read_capped};
 use crate::failure::{self, Fault};
@@ -21,6 +21,10 @@ pub const IMPORT_DIR: &str = app_path!("/import");
 pub(super) const MAX_HASH_BYTES: usize = 128;
 /// Starts a hash file's second line, before its time.
 const SIGNED_PREFIX: &str = "signed\t";
+/// Starts its third line, before the icons' hash.
+const ICONS_PREFIX: &str = "icons\t";
+/// Hex digits of that hash, the first of its SHA-256.
+const ICONS_DIGITS: usize = 32;
 /// Ends the names of a refused table's files.
 const REFUSED_SUFFIX: &str = ".refused";
 /// Most bytes of the file with a check's time.
@@ -67,11 +71,11 @@ pub trait Keeper {
     fn refuse(&mut self, why: Fault);
 }
 
-fn mismatch() -> Failure {
+pub(super) fn mismatch() -> Failure {
     Failure::Unreadable(failure::Failure::HashMismatch.into())
 }
 
-fn unreadable(error: io::Error) -> Failure {
+pub(super) fn unreadable(error: io::Error) -> Failure {
     Failure::Unreadable(error.into())
 }
 
@@ -89,17 +93,35 @@ fn signed_time(file: &[u8]) -> Option<u64> {
     digits.parse::<u32>().ok().map(u64::from)
 }
 
+/// The first digits of the icons' SHA-256.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct IconsHash(String);
+
+impl IconsHash {
+    /// The one on a hash file's third line, if any.
+    fn read(file: &[u8]) -> Option<IconsHash> {
+        let digits = std::str::from_utf8(file).ok()?.lines().nth(2)?.strip_prefix(ICONS_PREFIX)?;
+        (digits.len() == ICONS_DIGITS && is_hex(digits)).then(|| IconsHash(digits.to_ascii_lowercase()))
+    }
+
+    /// Whether `digest` starts with it.
+    pub(super) fn is_of(&self, digest: &[u8]) -> bool {
+        digest.get(..ICONS_DIGITS / 2).is_some_and(|start| spells(&self.0, start))
+    }
+}
+
 /// What a hash file says of its table.
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct Stated {
+pub(super) struct Stated {
     hash: String,
     /// Seconds since 1970; none in a file without them.
     signed: Option<u64>,
+    pub(super) icons: Option<IconsHash>,
 }
 
 impl Stated {
     fn read(file: &[u8]) -> Result<Stated, Failure> {
-        Ok(Stated { hash: hash_in(file)?, signed: signed_time(file) })
+        Ok(Stated { hash: hash_in(file)?, signed: signed_time(file), icons: IconsHash::read(file) })
     }
 
     /// Refuses a table signed before `kept`; else lifts `floor`.
@@ -152,8 +174,28 @@ fn write(fs: &dyn Fs, path: &str, bytes: &[u8]) -> Result<(), Failure> {
     card::write_whole(fs, path, bytes).map_err(not_saved)
 }
 
+/// Writes `body` to the file `part`; returns its SHA-256.
+pub(super) fn receive(fs: &dyn Fs, part: &str, most: u64, body: &mut dyn Read) -> Result<Vec<u8>, Failure> {
+    card::ensure_dirs(fs, dirs::APP).map_err(not_saved)?;
+    let mut file = fs.create(part, None).map_err(not_saved)?;
+    let (mut sha, mut buffer, mut left) = (Sha256::new(), Buffer::default(), most);
+    loop {
+        let n = match body.read(&mut buffer) {
+            Ok(0) => break,
+            Ok(n) => n,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(Failure::of_source(&error)),
+        };
+        left = left.checked_sub(n as u64).ok_or_else(|| Failure::Unreadable(failure::Failure::ReplyTooLarge.into()))?;
+        sha.update(&buffer[..n]);
+        file.write(&buffer[..n]).map_err(not_saved)?;
+    }
+    file.finish().map_err(not_saved)?;
+    Ok(sha.finalize().to_vec())
+}
+
 impl Table {
-    fn url(&self, name: &str) -> String {
+    pub(super) fn url(&self, name: &str) -> String {
         format!("{}/{name}", self.base)
     }
 
@@ -253,7 +295,7 @@ impl Table {
             self.write_hash(fs, &hash)?;
             return Ok(None);
         }
-        let received = get(&self.url(self.name), &mut |body| self.receive(fs, body));
+        let received = get(&self.url(self.name), &mut |body| receive(fs, &self.part(), self.max_bytes, body));
         match received.and_then(|digest| if spells(&published.hash, &digest) { Ok(()) } else { Err(mismatch()) }) {
             Ok(()) => Ok(Some(Verified { path: self.part(), hash })),
             Err(failure) => {
@@ -264,7 +306,7 @@ impl Table {
     }
 
     /// What the kept hash file says, once `key` signed it.
-    fn stated(&self, fs: &dyn Fs, key: &Key) -> Option<Stated> {
+    pub(super) fn stated(&self, fs: &dyn Fs, key: &Key) -> Option<Stated> {
         let file = read_capped(fs, self.kept_hash, MAX_HASH_BYTES as u64).ok()?;
         let signature = read_capped(fs, self.kept_signature, SIGNATURE_BYTES as u64).ok()?;
         Stated::read(&file).ok().filter(|_| key.has_signed(&file, &signature))
@@ -276,28 +318,6 @@ impl Table {
         // Without a time there is no signature to check.
         let kept = signed_time(&file).and_then(|_| self.stated(fs, key));
         floor.lift(kept.and_then(|kept| kept.signed).unwrap_or(0), now);
-    }
-
-    /// Writes `body` to the part file; returns its SHA-256.
-    fn receive(&self, fs: &dyn Fs, body: &mut dyn Read) -> Result<Vec<u8>, Failure> {
-        card::ensure_dirs(fs, dirs::APP).map_err(not_saved)?;
-        let mut file = fs.create(&self.part(), None).map_err(not_saved)?;
-        let (mut sha, mut buffer, mut left) = (Sha256::new(), Buffer::default(), self.max_bytes);
-        loop {
-            let n = match body.read(&mut buffer) {
-                Ok(0) => break,
-                Ok(n) => n,
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-                Err(error) => return Err(Failure::of_source(&error)),
-            };
-            left = left
-                .checked_sub(n as u64)
-                .ok_or_else(|| Failure::Unreadable(failure::Failure::ReplyTooLarge.into()))?;
-            sha.update(&buffer[..n]);
-            file.write(&buffer[..n]).map_err(not_saved)?;
-        }
-        file.finish().map_err(not_saved)?;
-        Ok(sha.finalize().to_vec())
     }
 
     /// Whether a table waits on the card.
@@ -403,7 +423,7 @@ mod tests {
         let hash = "0123456789abcdef".repeat(4);
         let stated = |rest: &str| Stated::read(format!("{hash}{rest}").as_bytes()).unwrap();
         let file = b"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\nsigned\t1795700000\n";
-        assert_eq!(Stated::read(file), Ok(Stated { hash: hash.clone(), signed: Some(1_795_700_000) }));
+        assert_eq!(Stated::read(file), Ok(Stated { hash: hash.clone(), signed: Some(1_795_700_000), icons: None }));
         assert_eq!(file.len(), 83);
         for kept in ["\nsigned\t1795700000", "\r\nsigned\t1795700000\r\n", "\nsigned\t1795700000\nmore\n"] {
             assert_eq!(stated(kept).signed, Some(1_795_700_000), "{kept:?}");
@@ -422,7 +442,25 @@ mod tests {
             " signed\t1795700000\n",
         ];
         for other in shapes {
-            assert_eq!(stated(other), Stated { hash: hash.clone(), signed: None }, "{other:?}");
+            assert_eq!(stated(other), Stated { hash: hash.clone(), signed: None, icons: None }, "{other:?}");
+        }
+    }
+
+    #[test]
+    fn the_third_line_holds_half_the_icons_hash_and_any_other_shape_none() {
+        let (table, digest) = ("0123456789abcdef".repeat(4), [0xAB; 32]);
+        let icons = |line: &str| Stated::read(format!("{table}\nsigned\t1795700000{line}").as_bytes()).unwrap().icons;
+        let half = "ab".repeat(16);
+        for line in [format!("\nicons\t{half}\n"), format!("\r\nicons\t{}\r\nmore\n", half.to_ascii_uppercase())] {
+            let named = icons(&line).unwrap();
+            assert!(named.is_of(&digest) && !named.is_of(&[0xAC; 32]) && !named.is_of(&digest[..15]), "{line:?}");
+        }
+        let whole = format!("{table}\nsigned\t1795700000\nicons\t{half}\n");
+        assert!(whole.len() <= MAX_HASH_BYTES, "{}", whole.len());
+        let shapes =
+            [String::new(), format!("icons\t{half}"), format!("\nicons {half}\n"), format!("\nicons\t{half}0\n")];
+        for other in shapes.into_iter().chain([format!("\nicons\t{}g\n", &half[1..]), format!("\n\nicons\t{half}\n")]) {
+            assert_eq!(icons(&other), None, "{other:?}");
         }
     }
 }

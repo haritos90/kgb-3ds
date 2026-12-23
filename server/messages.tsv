@@ -110,6 +110,7 @@ homebrew_updated	success	log_homebrew_updated	apps:plural	key
 homebrew_unchanged	success	log_homebrew_unchanged	apps:plural	verbose
 homebrew_imported	success	log_homebrew_imported	apps:plural	key
 homebrew_check_failed	warning	log_homebrew_check_failed	cause	key
+homebrew_icons_failed	warning	log_homebrew_icons_failed	cause	key
 games_updated	success	log_games_updated	games:plural	key
 games_unchanged	success	log_games_unchanged	games:plural	verbose
 games_imported	success	log_games_imported	games:plural	key

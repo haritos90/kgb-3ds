@@ -3,6 +3,7 @@
 pub mod check;
 pub mod fetch;
 pub mod games;
+pub mod icons;
 pub mod known;
 pub mod latest;
 pub mod news;

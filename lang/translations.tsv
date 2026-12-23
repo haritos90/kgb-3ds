@@ -336,6 +336,7 @@ log_homebrew_updated	SMALL	316	53	Check homebrew {apps} app, table updated|Check
 log_homebrew_unchanged	SMALL	316	53	Check homebrew {apps} app, no change|Check homebrew {apps} apps, no change
 log_homebrew_imported	SMALL	316	53	Check homebrew {apps} app, table from card|Check homebrew {apps} apps, table from card
 log_homebrew_check_failed	SMALL	316	53	Check homebrew: {cause}
+log_homebrew_icons_failed	SMALL	316	53	Check homebrew icons: {cause}
 log_games_updated	SMALL	316	53	Check game library {games} game, table updated|Check game library {games} games, table updated
 log_games_unchanged	SMALL	316	53	Check game library {games} game, no change|Check game library {games} games, no change
 log_games_imported	SMALL	316	53	Check game library {games} game, table from card|Check game library {games} games, table from card

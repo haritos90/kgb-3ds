@@ -59,6 +59,7 @@ pub enum Published {
     Table,
     Hash,
     Version,
+    Icons,
 }
 
 impl Published {
