@@ -134,7 +134,7 @@ impl Sources {
         let (kind, name) = if source.is_new {
             (Kind::Download, shown(&source.link))
         } else {
-            (Kind::Check, super::called(&self.list(), source))
+            (Kind::Check, super::called(&self.list(), source, self.state.settings().language))
         };
         let row = self.state.queue(Job::new(kind, Subject::Title(name)), reach);
         Ask { id: source.id, is_new: source.is_new, is_at_start: false, reach, row }

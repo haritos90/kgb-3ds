@@ -161,7 +161,7 @@ fn stores_of_one_title_are_called_by_their_address() {
     let (shop, _) = stocked("namesakes", &[]);
     let called = |shop: &Shop| {
         let listed = shop.sources.list();
-        listed.iter().map(|source| called(&listed, source)).collect::<Vec<_>>()
+        listed.iter().map(|source| called(&listed, source, Language::DEFAULT)).collect::<Vec<_>>()
     };
     assert_eq!(called(&shop), ["Lantern Skins"]);
     let other = "https://two.example.org/skins.unistore?token=secret";
@@ -171,6 +171,28 @@ fn stores_of_one_title_are_called_by_their_address() {
     assert_eq!(called(&shop), ["store.example.org/skins.unistore", "two.example.org/skins.unistore"]);
     shop.refreshed(second).unwrap();
     assert_eq!(shop.last_job().job.subject, Subject::Title("two.example.org/skins.unistore".into()));
+}
+
+/// The store at `link`, called `title`.
+fn titled(link: &str, title: &str) -> Source {
+    let (id, link) = (StoreId::of(link), link.into());
+    let (title, author, info_link) = (title.into(), String::new(), None);
+    Source { id, link, is_new: false, title, author, revision: 1, info_link, checked: 1, fault: None }
+}
+
+#[test]
+fn a_store_that_draws_like_another_or_as_kgb_is_called_by_its_address() {
+    let honest = titled("https://one.example.org/a.unistore", "Lantern Skins");
+    for title in ["Homebrew", "home brew", "GAMES", "Kgb", "K G B", "Lantern\u{3164}Skins", "LANTERN skins"] {
+        let other = titled("https://two.example.org/b.unistore", title);
+        let listed = [honest.clone(), other];
+        assert_eq!(called(&listed, &listed[1], Language::DEFAULT), "two.example.org/b.unistore", "{title}");
+    }
+    for title in ["Homebrews", "Lantern Skins 2"] {
+        let listed = [honest.clone(), titled("https://two.example.org/b.unistore", title)];
+        assert_eq!(called(&listed, &listed[1], Language::DEFAULT), title);
+        assert_eq!(called(&listed, &listed[0], Language::DEFAULT), "Lantern Skins");
+    }
 }
 
 #[test]

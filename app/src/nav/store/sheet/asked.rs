@@ -178,7 +178,7 @@ fn store_of(app: &App, origin: &Origin) -> String {
     let sources = app.stores.list();
     let source = sources.iter().find(|source| source.id.origin() == *origin);
     match source {
-        Some(source) => called(&sources, source),
+        Some(source) => called(&sources, source, language::current()),
         None if origin.is_signed() => String::new(),
         None => language::string(Label::GroupApp),
     }

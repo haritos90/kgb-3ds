@@ -173,7 +173,7 @@ impl Added {
 
     /// The name of the open store; empty for none.
     pub fn name(&self) -> String {
-        self.source().map_or_default(|source| called(&self.sources, source))
+        self.source().map_or_default(|source| called(&self.sources, source, language::current()))
     }
 
     /// Opens `id`'s section as it was left; none closes it.

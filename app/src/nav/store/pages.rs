@@ -193,7 +193,7 @@ impl State {
             Some(_) => (Some(Label::StoreCheckFailed), Tone::Warn),
             None => (None, Tone::Muted),
         };
-        row(called(sources, source), state, tone)
+        row(called(sources, source, language::current()), state, tone)
     }
 
     /// How many values the row `of` offers.

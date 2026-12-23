@@ -13,6 +13,7 @@ use std::sync::{Arc, Mutex};
 
 use super::follow::Follow;
 use super::unistore::{self, App, Catalogue, MOST_ENTRY_BYTES, index};
+use super::words::drawn;
 use super::{Order, Store};
 use crate::card;
 use crate::failure::{Failure, Fault, Result};
@@ -22,6 +23,7 @@ use crate::pump::Reader;
 use crate::state::{Note, State, Transfer};
 use crate::storage::STORES_FILE;
 use identity::{StoreId, shown};
+use lang::{Label, Language};
 use work::Ask;
 
 /// The most stores kept.
@@ -102,10 +104,18 @@ fn put(sources: &mut Vec<Source>, id: StoreId, source: Option<Source>) {
     }
 }
 
-/// What `source` is called: its address too, beside a namesake.
-pub fn called(sources: &[Source], source: &Source) -> String {
-    let is_namesake = |other: &Source| other.id != source.id && other.title == source.title;
-    if sources.iter().any(is_namesake) { shown(&source.link) } else { source.title.clone() }
+/// Whether `source` draws like another store, or as KGB's own.
+fn has_namesake(sources: &[Source], source: &Source, language: Language) -> bool {
+    let name = drawn(&source.title);
+    let sections = [Label::StripHomebrew, Label::StripGames];
+    let own = sections.into_iter().flat_map(|label| [Language::DEFAULT, language].map(|spoken| spoken.text(label)));
+    let is_other = |other: &Source| other.id != source.id && drawn(&other.title) == name;
+    own.chain([lang::app::NAME]).any(|own| drawn(own) == name) || sources.iter().any(is_other)
+}
+
+/// What `source` is called: its address, beside a namesake.
+pub fn called(sources: &[Source], source: &Source, language: Language) -> String {
+    if has_namesake(sources, source, language) { shown(&source.link) } else { source.title.clone() }
 }
 
 impl Sources {
