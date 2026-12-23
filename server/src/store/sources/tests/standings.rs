@@ -1,8 +1,6 @@
 //! What is installed, and what the signed table claims.
 
-use std::iter;
-
-use super::clashes::{delete, download, fill, shift};
+use super::clashes::{delete, fill, shift};
 use super::standing::{Claimed, Clash, Console, Here, Owned, claimed, owned};
 use super::*;
 use crate::config::Order as Sorting;
@@ -12,7 +10,8 @@ use crate::platform::{Media, Title};
 use crate::store::note::{Noted, Placed};
 use crate::store::noted::NotedApps;
 use crate::store::tests::card::place;
-use crate::store::tests::look;
+use crate::store::tests::{answer, look, order, question};
+use crate::store::unistore::tests::{download, honest};
 use crate::titles::found::Proof;
 use crate::titles::homebrew::HomebrewFile;
 use crate::titles::known_families as families;
@@ -34,31 +33,9 @@ pub(super) fn release(name: &str, ids: &[u64], files: &[&str]) -> Release {
     }
 }
 
-fn catalogue(releases: Vec<Release>) -> Catalogue {
-    let marks = vec![unistore::Mark::default(); releases.len()];
-    let releases = Arc::new(crate::homebrew::Releases { releases, skipped: 0 });
-    Catalogue { releases, marks, ..Catalogue::default() }
-}
-
 /// `releases` in the store's file, with scripts of `steps`.
 fn kept(shop: &Shop, releases: Vec<Release>, steps: impl Fn(&Release) -> Vec<String>) -> Catalogue {
-    let (mut text, mut found) = (String::new(), catalogue(releases));
-    for (release, mark) in found.releases.releases.iter().zip(&mut found.marks) {
-        let info = format!(r#""info":{{"title":"{}"}}"#, release.name);
-        let scripts = steps(release).into_iter().enumerate().map(|(at, steps)| format!(r#""{at}":[{steps}]"#));
-        let entry = format!("{{{}}}", iter::once(info).chain(scripts).collect::<Vec<_>>().join(","));
-        (mark.at, mark.length, mark.scripts) = (text.len() as u64, entry.len() as u32, 1);
-        text += &entry;
-    }
-    let path = StoreId::of(LINK).file();
-    shop.rig.put(&path[1..], &text);
-    found.stamp = index::Stamp::of(shop.rig.fs.as_ref(), &path).unwrap().unwrap();
-    found
-}
-
-/// A download to each file that `release` names.
-fn honest(release: &Release) -> Vec<String> {
-    release.files.iter().map(|file| download(file)).collect()
+    unistore::tests::kept(shop.rig.fs.as_ref(), &StoreId::of(LINK).file(), releases, steps)
 }
 
 fn installed(titles: &[(u64, u16)], files: &[&str], signed: &[Release]) -> Vec<Row> {
@@ -173,13 +150,13 @@ fn the_note_speaks_before_any_scan() {
         seen(&shop, app.clone(), &[], &[note], &[])[0].is_ahead
     };
     assert!(is_ahead("v1.1", "2026-05-02") && !is_ahead("v1.0", "2026-05-01") && !is_ahead("v0.9", "2026-04-30"));
-    // Two downloads of one app, the newer first.
+    // The older of two downloads speaks, while it is there.
     let two = |newer: &str| {
         let older = run(origin(), "Leaf", "v0.9", "2026-04-30", placed("/skins/leaf.png"));
         let notes = [run(origin(), "Leaf", "v1.0", "2026-05-01", placed(newer)), older];
         seen(&shop, app.clone(), &[], &notes, &[])[0].standing
     };
-    assert_eq!([two("/skins/leaf.png"), two("/skins/gone.png")], [Standing::Current, Standing::Outdated]);
+    assert_eq!([two("/skins/leaf.png"), two("/skins/gone.png")], [Standing::Outdated; 2]);
     // Once its files are gone, a note leaves the word.
     let gone = run(origin(), "Leaf", "v1.0", "2026-05-01", placed("/skins/gone.png"));
     assert_eq!(seen(&shop, app, &[], &[gone], &[]), [scanned(0, Standing::Current, None)]);
@@ -447,6 +424,41 @@ fn files_of_a_stopped_run_are_no_app() {
 }
 
 #[test]
+fn files_of_a_stopped_reinstall_are_no_app_once_the_first_ones_are_gone() {
+    let shop = shop("stopped-again");
+    let rig = &shop.rig;
+    let origin = StoreId::of(LINK).origin();
+    let steps = [
+        ("downloadFile", &["file", "https://example.com/a", "output", "/skins/leaf.png"][..]),
+        ("promptMessage", &["message", "Go on?", "count", "0"]),
+        ("mkdir", &["directory", "/skins/more"]),
+    ];
+    let start = |text: &str| {
+        rig.serve("/a", text.as_bytes());
+        let follow = rig.start(Order { origin: origin.clone(), ..order("Leaf", "a", &steps) });
+        question(&follow);
+        follow
+    };
+    let found = || {
+        let Noted { installed, unfinished } = rig.store.noted().unwrap();
+        let runs = (installed.len(), unfinished.len());
+        let notes = [installed, unfinished].concat();
+        (runs, seen(&shop, vec![release("Leaf", &[], &["/skins/leaf.png"])], &[], &notes, &[]).len())
+    };
+    let follow = start("one");
+    answer(&follow, true);
+    rig.end(&follow).unwrap();
+    assert_eq!(found(), ((1, 0), 1));
+    rig.fs.remove_file("/skins/leaf.png").unwrap();
+    assert_eq!(found(), ((1, 0), 0));
+    let follow = start("another");
+    follow.cancel();
+    assert_eq!(rig.end(&follow), Err(Fault::cancelled()));
+    assert_eq!(rig.card(), ["skins/leaf.png=another", "skins/more/"]);
+    assert_eq!(found(), ((1, 1), 0));
+}
+
+#[test]
 fn a_note_and_the_scan_prove_an_app_together() {
     let shop = shop("proofs");
     ["skins/leaf.png", "3ds/leaf.3dsx"].iter().for_each(|path| shop.rig.put(path, "x"));
@@ -459,7 +471,7 @@ fn a_note_and_the_scan_prove_an_app_together() {
     let here = Here::of(&installed(&[(PADDLE, 0)], &["/3ds/leaf.3dsx"], &[]));
     let console = Console { fs: shop.rig.fs.as_ref(), here: &here, notes: &notes, signed: &[] };
     let job = shop.rig.state.begin(Kind::TitleScan.into(), 0, Reach::Anywhere);
-    let apps = catalogue(vec![release("Leaf", &[], &["/skins/leaf.png", "%3DSX%/leaf.3dsx"])]);
+    let apps = kept(&shop, vec![release("Leaf", &[], &["/skins/leaf.png", "%3DSX%/leaf.3dsx"])], |_| Vec::new());
     let found = owned(StoreId::of(LINK), &apps, &console, &job.transfer).remove(0).found;
     // The program leads, as the note names it.
     assert_eq!(found.proofs, [Proof::Scanned("/3ds/leaf.3dsx".into()), Proof::Path("/skins/leaf.png".into())]);

@@ -7,15 +7,12 @@ use super::*;
 use crate::homebrew::Release;
 use crate::storage::STORE_FILE;
 use crate::store::note::{Noted, Placed};
+use crate::store::unistore::tests::download;
 
 /// An app called `Copy` with a script of `steps` each.
 fn scripted(scripts: &[&str]) -> String {
     let scripts: Vec<String> = scripts.iter().enumerate().map(|(at, steps)| format!(r#""{at}":[{steps}]"#)).collect();
     format!(r#"{{"info":{{"title":"Copy"}},{}}}"#, scripts.join(","))
-}
-
-pub(super) fn download(to: &str) -> String {
-    format!(r#"{{"type":"downloadFile","file":"https://files.example.org/x","output":"{to}"}}"#)
 }
 
 pub(super) fn fill(to: &str) -> String {

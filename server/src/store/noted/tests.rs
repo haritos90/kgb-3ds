@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::time::{Duration, UNIX_EPOCH};
 
 use super::*;
-use crate::card::aside_path;
+use crate::card::{aside_path, dirs};
 use crate::config::{Order, Settings};
 use crate::homebrew::Releases;
 use crate::homebrew::news::News;
@@ -14,6 +14,9 @@ use crate::state::{Kind, Reach, State};
 use crate::storage::{RELEASES_FILE, STORE_FILE};
 use crate::store::homebrew::{Apps, View};
 use crate::store::note::{Notes, Placed};
+use crate::store::sources::identity::StoreId;
+use crate::store::sources::standing::{Console, Here, owned};
+use crate::store::unistore::tests::{honest, kept};
 use crate::store::{Filter, Standing as Shown};
 use crate::titles::homebrew::HomebrewFile;
 use crate::titles::known_families;
@@ -24,6 +27,7 @@ use crate::titles::table::KeptTable;
 const LATE: u64 = 1_795_132_800;
 const EARLY: u64 = 1_451_606_400;
 const PADDLE: u64 = 0x0004_0000_0FA0_0100;
+const LINK: &str = "https://store.example.org/skins.unistore";
 
 /// A card of `files` and their times.
 struct Card {
@@ -85,6 +89,28 @@ impl Card {
         let of = |place| apps.app(place).map(|app| (app.standing, app.found.map_or(0, |found| found.proofs.len())));
         ((0..).map_while(of).collect(), outdated(&rows))
     }
+
+    /// How `releases` stand in the store of `origin`.
+    fn shown(&self, origin: &Origin, releases: &[Release], titles: &[Title]) -> Vec<(Shown, usize)> {
+        if origin.is_signed() {
+            return self.standings(releases, titles).0;
+        }
+        let id = StoreId::of(LINK);
+        let apps = kept(&self.fs, &paths::join(dirs::STORES, &format!("{id}.unistore")), releases.to_vec(), honest);
+        let rows = rows(known_families(titles.to_vec()), self.files.clone(), &[], &[], &[], Order::default());
+        let (here, notes) = (Here::of(&rows), Noted::seen(&self.fs));
+        let console = Console { fs: &self.fs, here: &here, notes: &notes, signed: &[] };
+        let state = State::new(Settings::default());
+        let job = state.begin(Kind::TitleScan.into(), 0, Reach::Anywhere);
+        let apps = Apps::added(&apps.releases, owned(id, &apps, &console, &job.transfer));
+        let of = |place| apps.app(place).map(|app| (app.standing, app.found.map_or(0, |found| found.proofs.len())));
+        (0..).map_while(of).collect()
+    }
+}
+
+/// The signed table and an added store.
+fn origins() -> [Origin; 2] {
+    [Origin::Table, StoreId::of(LINK).origin()]
 }
 
 fn paddle(version: u16) -> Title {
@@ -128,51 +154,57 @@ fn a_noted_app_stands_by_the_version_its_note_gives() {
 
 #[test]
 fn an_extra_never_speaks_for_the_program() {
-    let (program, data, more) = ("/3ds/Relay.3dsx", "/data/relay.bin", "/data/more.bin");
-    let card = Card::new("extra", &[(program, EARLY), (data, LATE), (more, LATE)]);
-    let releases = [app("Relay", "v3", "2026-05-01")];
-    let note = |script: &str, (version, released), path: &str| {
-        card.note_script(script, Origin::Table, "Relay", version, released, card.placed(path));
-    };
-    let (old, new) = (("v2", "2026-04-01"), ("v3", "2026-05-01"));
-    let shown = || card.standings(&releases, &[]).0;
-    // The program came by hand: its own day tells.
-    note("extra", new, data);
-    assert_eq!(shown(), [(Shown::Update, 1)]);
-    note("main", old, program);
-    note("extra", new, data);
-    assert_eq!(shown(), [(Shown::Update, 1)]);
-    note("main", new, program);
-    note("extra", old, data);
-    assert_eq!(shown(), [(Shown::Installed, 1)]);
-    // Without its program the app is not installed.
-    std::fs::remove_file(card.root.join(&program[1..])).unwrap();
-    let card = Card { files: Vec::new(), ..card };
-    assert_eq!(card.standings(&releases, &[]).0, [(Shown::Absent, 0)]);
+    for origin in origins() {
+        let (program, data, more) = ("/3ds/Relay.3dsx", "/data/relay.bin", "/data/more.bin");
+        let card = Card::new("extra", &[(program, EARLY), (data, LATE), (more, LATE)]);
+        let releases = [app("Relay", "v3", "2026-05-01")];
+        let note = |script: &str, (version, released), path: &str| {
+            card.note_script(script, origin.clone(), "Relay", version, released, card.placed(path));
+        };
+        let (old, new) = (("v2", "2026-04-01"), ("v3", "2026-05-01"));
+        let shown = || card.shown(&origin, &releases, &[]);
+        // The program came by hand: its own day tells.
+        note("extra", new, data);
+        assert_eq!(shown(), [(Shown::Update, 1)]);
+        note("main", old, program);
+        note("extra", new, data);
+        assert_eq!(shown(), [(Shown::Update, 1)]);
+        note("main", new, program);
+        note("extra", old, data);
+        assert_eq!(shown(), [(Shown::Installed, 1)]);
+        // Without its program the app is not installed.
+        std::fs::remove_file(card.root.join(&program[1..])).unwrap();
+        let card = Card { files: Vec::new(), ..card };
+        assert_eq!(card.shown(&origin, &releases, &[]), [(Shown::Absent, 0)]);
+    }
 }
 
 #[test]
 fn an_app_of_extras_alone_stands_by_its_oldest_one() {
-    let (one, two) = ("/data/one.bin", "/data/two.bin");
-    let card = Card::new("extras", &[(one, LATE), (two, LATE)]);
-    let releases = [app("Relay", "v3", "2026-05-01")];
-    card.note_script("one", Origin::Table, "Relay", "v2", "2026-04-01", card.placed(one));
-    card.note_script("two", Origin::Table, "Relay", "v3", "2026-05-01", card.placed(two));
-    assert_eq!(card.standings(&releases, &[]).0, [(Shown::Update, 1)]);
-    std::fs::remove_file(card.root.join(&one[1..])).unwrap();
-    assert_eq!(card.standings(&releases, &[]).0, [(Shown::Installed, 1)]);
+    for origin in origins() {
+        let (one, two) = ("/data/one.bin", "/data/two.bin");
+        let card = Card::new("extras", &[(one, LATE), (two, LATE)]);
+        let releases = [app("Relay", "v3", "2026-05-01")];
+        card.note_script("one", origin.clone(), "Relay", "v2", "2026-04-01", card.placed(one));
+        card.note_script("two", origin.clone(), "Relay", "v3", "2026-05-01", card.placed(two));
+        assert_eq!(card.shown(&origin, &releases, &[]), [(Shown::Update, 1)]);
+        std::fs::remove_file(card.root.join(&one[1..])).unwrap();
+        assert_eq!(card.shown(&origin, &releases, &[]), [(Shown::Installed, 1)]);
+    }
 }
 
 #[test]
 fn a_program_whose_title_is_gone_leaves_data_that_proves_nothing() {
-    let data = "/data/paddle.bin";
-    let card = Card::new("title-data", &[(data, LATE)]);
-    let releases = [Release { ids: vec![0xF_A001], ..app("Paddle", "v5.3.0", "2026-05-01") }];
-    let mut placed = card.placed(data);
-    placed.add_title(PADDLE);
-    card.note(Origin::Table, "Paddle", "v5.3.0", "2026-05-01", placed);
-    assert_eq!(card.standings(&releases, &[paddle(5 << 10 | 3 << 4)]).0, [(Shown::Installed, 1)]);
-    assert_eq!(card.standings(&releases, &[]).0, [(Shown::Absent, 0)]);
+    for origin in origins() {
+        let data = "/data/paddle.bin";
+        let card = Card::new("title-data", &[(data, LATE)]);
+        let releases = [Release { ids: vec![0xF_A001], ..app("Paddle", "v5.3.0", "2026-05-01") }];
+        let mut placed = card.placed(data);
+        placed.add_title(PADDLE);
+        card.note(origin.clone(), "Paddle", "v5.3.0", "2026-05-01", placed);
+        assert_eq!(card.shown(&origin, &releases, &[paddle(5 << 10 | 3 << 4)]), [(Shown::Installed, 1)]);
+        assert_eq!(card.shown(&origin, &releases, &[]), [(Shown::Absent, 0)]);
+    }
 }
 
 #[test]
@@ -229,15 +261,17 @@ fn an_app_ahead_of_its_table_is_installed_and_no_update() {
 
 #[test]
 fn a_title_updated_by_other_means_is_current() {
-    let card = Card::new("title", &[]);
-    let releases = [Release { ids: vec![0xF_A001], ..app("Paddle", "v5.3.0", "2026-05-01") }];
-    let mut placed = Placed::default();
-    placed.add_title(PADDLE);
-    card.note(Origin::Table, "Paddle", "v5.2.0", "2026-04-01", placed);
-    let [older, newer] = [(5 << 10) | (2 << 4), (5 << 10) | (3 << 4)];
-    assert_eq!(card.standings(&releases, &[paddle(older)]).0, [(Shown::Update, 1)]);
-    assert_eq!(card.standings(&releases, &[paddle(newer)]).0, [(Shown::Installed, 1)]);
-    assert_eq!(card.standings(&releases, &[]).0, [(Shown::Absent, 0)]);
+    for origin in origins() {
+        let card = Card::new("title", &[]);
+        let releases = [Release { ids: vec![0xF_A001], ..app("Paddle", "v5.3.0", "2026-05-01") }];
+        let mut placed = Placed::default();
+        placed.add_title(PADDLE);
+        card.note(origin.clone(), "Paddle", "v5.2.0", "2026-04-01", placed);
+        let [older, newer] = [(5 << 10) | (2 << 4), (5 << 10) | (3 << 4)];
+        assert_eq!(card.shown(&origin, &releases, &[paddle(older)]), [(Shown::Update, 1)]);
+        assert_eq!(card.shown(&origin, &releases, &[paddle(newer)]), [(Shown::Installed, 1)]);
+        assert_eq!(card.shown(&origin, &releases, &[]), [(Shown::Absent, 0)]);
+    }
 }
 
 #[test]

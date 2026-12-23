@@ -4,7 +4,10 @@
 
 use super::index::Stamp;
 use super::*;
+use crate::card;
 use crate::failure::{Failure, Fault};
+use crate::paths;
+use crate::platform::Fs;
 use crate::store::note::Origin;
 use crate::store::script::Step;
 
@@ -33,6 +36,38 @@ pub(in crate::store) fn entry(title: &str) -> String {
         {{"type":"extractFile","file":"/a.zip","input":"","output":"/skins/"}},
         {{"type":"deleteFile","file":"/a.zip"}}]}}"#
     )
+}
+
+/// A step that downloads to `to`.
+pub(in crate::store) fn download(to: &str) -> String {
+    format!(r#"{{"type":"downloadFile","file":"https://files.example.org/x","output":"{to}"}}"#)
+}
+
+/// A download to each file that `release` names.
+pub(in crate::store) fn honest(release: &Release) -> Vec<String> {
+    release.files.iter().map(|file| download(file)).collect()
+}
+
+/// `releases` in a store's file, with scripts of `steps`.
+pub(in crate::store) fn kept(
+    fs: &dyn Fs,
+    path: &str,
+    releases: Vec<Release>,
+    steps: impl Fn(&Release) -> Vec<String>,
+) -> Catalogue {
+    let (mut text, mut marks) = (String::new(), Vec::new());
+    for release in &releases {
+        let info = format!(r#""info":{{"title":"{}"}}"#, release.name);
+        let scripts = steps(release).into_iter().enumerate().map(|(at, steps)| format!(r#""{at}":[{steps}]"#));
+        let entry = format!("{{{}}}", std::iter::once(info).chain(scripts).collect::<Vec<_>>().join(","));
+        marks.push(Mark { at: text.len() as u64, length: entry.len() as u32, scripts: 1, ..Mark::default() });
+        text += &entry;
+    }
+    card::ensure_dirs(fs, paths::parent(path)).unwrap();
+    card::write_whole(fs, path, text.as_bytes()).unwrap();
+    let stamp = Stamp::of(fs, path).unwrap().unwrap();
+    let releases = Arc::new(Releases { releases, skipped: 0 });
+    Catalogue { stamp, releases, marks, ..Catalogue::default() }
 }
 
 fn apps(text: &str) -> std::io::Result<Apps> {
