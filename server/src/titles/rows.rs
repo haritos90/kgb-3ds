@@ -276,7 +276,9 @@ pub fn rows(
         .iter()
         .map(|family| {
             is_homebrew(family)
-                .then(|| claimed::release_of(releases, family.id, &family.name, installed(family)))
+                .then(|| {
+                    claimed::release_of(releases, family.id, family.own_name().unwrap_or_default(), installed(family))
+                })
                 .flatten()
         })
         .collect();

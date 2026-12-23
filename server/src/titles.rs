@@ -1,6 +1,6 @@
 //! Installed titles grouped by game: game, update and DLC.
 
-mod claimed;
+pub(crate) mod claimed;
 pub mod contents;
 pub mod description;
 pub mod dsiware;
@@ -146,9 +146,14 @@ impl Family {
         self.members().all(|title| title.name.is_empty()) && self.members().any(Title::is_reading)
     }
 
+    /// The name its parts carry; none unread or without one.
+    pub fn own_name(&self) -> Option<&str> {
+        self.members().map(|title| title.name.as_str()).find(|name| !name.is_empty())
+    }
+
     /// Named by its parts, else its product code or ID.
     fn named(&self) -> String {
-        let name = self.members().map(|title| title.name.as_str()).find(|name| !name.is_empty());
+        let name = self.own_name();
         let product = || self.lead().map(|title| title.product.as_str()).filter(|code| !code.is_empty());
         name.or_else(product)
             .map_or_else(|| format!("{:016X}", self.lead().map_or(self.id, |title| title.id)), String::from)

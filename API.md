@@ -386,7 +386,7 @@ Under Play later a row has two more fields: `added`, when it came on the list, a
 | `standing` | `update` when a newer version is out, `installed`, `new` for an app that joined the store in the last 30 days, or `absent`. |
 | `title`, `file` | The installed title's ID and the file on the card that show the app is here, or `null`. |
 
-When several apps of the table have the same title ID, the installed title counts for one of them: the app that has its name; else, of the apps whose newest version is not below the installed one, the app that its name resembles, or the first in the table.
+An installed title counts for an app of the table that has its title ID, unless the table states the name of the app's package and the title's name is unlike it and the app's. When several apps are left, it counts for one of them: the app that has its name; else, of the apps whose newest version is not below the installed one, the app that its name resembles, or the first in the table.
 
 The homebrew launcher at `/boot.3dsx` counts for the app that its name and author tell. It is `installed` when it is the very file the table lists, whatever version that file states; any other file is compared by the version in its name.
 

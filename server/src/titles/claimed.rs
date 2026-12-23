@@ -12,14 +12,43 @@ fn plain(name: &str) -> String {
     name.chars().filter(|letter| letter.is_alphanumeric()).flat_map(char::to_lowercase).collect()
 }
 
-/// Whether one name holds the other.
-fn is_part(one: &str, other: &str) -> bool {
-    one.len().min(other.len()) >= PART_MIN && (one.contains(other) || other.contains(one))
+/// The words' first letters in `name`; numbers stay whole.
+fn initials(name: &str) -> String {
+    let words = name.split(|letter: char| !letter.is_alphanumeric()).filter(|word| !word.is_empty());
+    let kept = |word: &str| if word.bytes().all(|byte| byte.is_ascii_digit()) { word.len() } else { 1 };
+    plain(&words.flat_map(|word| word.chars().take(kept(word))).collect::<String>())
+}
+
+fn is_same(one: &str, other: &str) -> bool {
+    plain(one) == plain(other)
+}
+
+/// Whether one holds the other, or starts with its initials.
+fn is_akin(one: &str, other: &str) -> bool {
+    let holds = |whole: &str, part: &str| part.len() >= PART_MIN && whole.contains(part);
+    let starts = |whole: &str, name: &str| {
+        let short = initials(name);
+        short.len() >= PART_MIN && whole.starts_with(&short)
+    };
+    let (first, second) = (plain(one), plain(other));
+    first == second || holds(&first, &second) || holds(&second, &first) || starts(&first, other) || starts(&second, one)
+}
+
+/// Whether a title's `name` may be of the app.
+pub fn may_be(name: &str, app: &str, called: &[String]) -> bool {
+    is_akin(app, name) || called.iter().any(|own| is_akin(own, name))
+}
+
+/// Whether `name` is of another app than `release`.
+fn is_strange(release: &Release, name: &str) -> bool {
+    let is_told = !release.called.is_empty() && !plain(name).is_empty();
+    is_told && !may_be(name, &release.name, &release.called)
 }
 
 /// The only one of `apps` that `is_it` finds in `name`.
 fn told(releases: &[Release], apps: &[usize], name: &str, is_it: fn(&str, &str) -> bool) -> Option<usize> {
-    let mut found = apps.iter().copied().filter(|at| is_it(&plain(&releases[*at].name), name));
+    let names = |at: usize| releases[at].called.iter().chain([&releases[at].name]);
+    let mut found = apps.iter().copied().filter(|at| names(*at).any(|own| is_it(own, name)));
     found.next().filter(|_| found.next().is_none())
 }
 
@@ -29,20 +58,21 @@ fn is_older(release: &Release, installed: Version) -> bool {
     newest.is_some_and(|newest| newest < installed)
 }
 
-/// The app that a title's name and `number` tell.
+/// The app that a title's own `name` and `number` tell.
 pub fn release_of(releases: &[Release], id: u64, name: &str, number: u16) -> Option<usize> {
-    let listing: Vec<usize> = (0..releases.len()).filter(|at| lists_title(&releases[*at], id)).collect();
+    let may_list = |release: &Release| lists_title(release, id) && !is_strange(release, name);
+    let listing: Vec<usize> = (0..releases.len()).filter(|at| may_list(&releases[*at])).collect();
     if listing.len() < 2 {
         return listing.first().copied();
     }
-    let name = plain(name);
-    told(releases, &listing, &name, |own, name| own == name).or_else(|| {
+    let by_name = |is_it| told(releases, &listing, name, is_it);
+    by_name(|own, name| own == name).or_else(|| by_name(is_same)).or_else(|| {
         // No console has a version that its app never had.
         let installed = Version::of_title(number);
         let (older, left): (Vec<usize>, Vec<usize>) =
             listing.iter().partition(|at| is_older(&releases[**at], installed));
         let left = if left.is_empty() { older } else { left };
-        told(releases, &left, &name, is_part).or_else(|| left.first().copied())
+        told(releases, &left, name, is_akin).or_else(|| left.first().copied())
     })
 }
 
@@ -69,6 +99,41 @@ mod tests {
             assert_eq!(of(undecided), Some(0), "{undecided}: the first");
         }
         assert_eq!(release_of(&releases[2..], TITLE, "Paddle", 0), Some(1));
+    }
+
+    /// `app` whose package is called `called`.
+    fn packed(app: &str, called: &str) -> Release {
+        Release { called: Box::new([called.into()]), ..listing(&[app]).remove(0) }
+    }
+
+    #[test]
+    fn a_title_of_another_name_is_not_the_app_that_lists_its_id() {
+        let of = |app: &str, called: &str, name: &str| release_of(&[packed(app, called)], TITLE, name, 0).is_some();
+        for (app, called, name) in [
+            ("Relay-3DS", "Relay", "Relay"),
+            ("JQTM", "JQ's Theme Maker", "JQ\u{2019}s theme maker"),
+            ("ABC-NH", "ABC", "ABC"),
+            ("MKXT-7 Loader", "MKXT-7 Loader", "More Karts X Tracks - 7"),
+            ("Relay-3DS", "Relay", ""),
+            ("Relay-3DS", "Relay", "\u{2606}"),
+        ] {
+            assert!(of(app, called, name), "{name} is {app}");
+        }
+        for (app, called, name) in
+            [("Relay-3DS", "Relay", "Lumen 3DS"), ("ABC-NH", "ABC", "ABD"), ("MKXT-7 Loader", "MKXT-7", "More Karts")]
+        {
+            assert!(!of(app, called, name), "{name} is not {app}");
+        }
+        assert!(release_of(&listing(&["Relay"]), TITLE, "Lumen", 0).is_some(), "no package told its name");
+    }
+
+    #[test]
+    fn the_names_of_packages_tell_apart_what_the_listed_names_do_not() {
+        let releases =
+            [packed("Paddle", "Paddle"), packed("Paddle 1.3 beta", "Pad dle"), packed("Cam Viewer", "Web Eye")];
+        let of = |name| release_of(&releases, TITLE, name, 0);
+        assert_eq!([of("Paddle"), of("Pad dle"), of("Web Eye")], [Some(0), Some(1), Some(2)]);
+        assert_eq!([of("PADDLE"), of("Lumen")], [Some(0), None], "both are called so; none is");
     }
 
     #[test]
