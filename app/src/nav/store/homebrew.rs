@@ -50,7 +50,7 @@ impl Running {
 
 /// What a sheet needs of `app`.
 pub fn wanted(app: App<'_>, running: Running) -> Wanted {
-    let App { release, standing, found } = app;
+    let App { release, standing, found, .. } = app;
     Wanted {
         origin: Origin::Table,
         app: named(&release.name),

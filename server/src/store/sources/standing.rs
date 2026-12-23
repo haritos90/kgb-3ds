@@ -13,7 +13,9 @@ use crate::store::unistore::Catalogue;
 use crate::store::words::drawn;
 use crate::title_id;
 use crate::titles::found::{Installed, Placed, Proof, found_added};
-use crate::titles::rows::{Row, Section};
+use crate::titles::rows::{Row, RowId, Section};
+use crate::titles::title_type::installed_version;
+use crate::version::Version;
 
 /// What makes an app pass for another, or touch it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -51,6 +53,23 @@ pub struct Here {
     titles: HashSet<u64>,
     /// The homebrew among them, and the `.3dsx` files.
     rows: Vec<Row>,
+}
+
+/// What of `row` tells an app's standing.
+fn told(row: &Row) -> (Option<RowId>, Option<Version>, Option<u64>) {
+    let (version, written) = match row {
+        Row::Title { family, .. } => (installed_version(family), None),
+        Row::File { file, .. } => (None, file.written),
+        _ => (None, None),
+    };
+    (row.id(), version, written)
+}
+
+impl PartialEq for Here {
+    /// Alike when every app stands the same by both.
+    fn eq(&self, other: &Here) -> bool {
+        self.titles == other.titles && self.rows.iter().map(told).eq(other.rows.iter().map(told))
+    }
 }
 
 impl Here {

@@ -80,6 +80,8 @@ impl Eq for Apps {}
 /// One app of the table.
 #[derive(Clone, Copy, Debug)]
 pub struct App<'a> {
+    /// Its row in the table.
+    pub place: u16,
     pub release: &'a Release,
     pub standing: Standing,
     /// What shows it is here; none when nothing does.
@@ -159,6 +161,11 @@ impl Apps {
         self.entries.first().is_some_and(|entry| entry.standing == Standing::Unknown)
     }
 
+    /// The table they were made from.
+    pub fn releases(&self) -> &Arc<Releases> {
+        &self.releases
+    }
+
     /// Whether they were made from `releases`.
     pub fn is_of(&self, releases: &Arc<Releases>) -> bool {
         Arc::ptr_eq(&self.releases, releases)
@@ -205,7 +212,7 @@ impl Apps {
         let at = usize::from(place);
         let (release, entry) = (self.releases.releases.get(at)?, self.entries.get(at)?);
         let found = entry.found.and_then(|found| self.found.get(usize::from(found)));
-        Some(App { release, standing: entry.standing, found })
+        Some(App { place, release, standing: entry.standing, found })
     }
 
     /// Card paths that the apps here list, but for `name`.

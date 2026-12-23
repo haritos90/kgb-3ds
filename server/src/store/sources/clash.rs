@@ -21,6 +21,8 @@ pub struct Clashing {
     /// The signed table, or the store that installed it.
     pub origin: Origin,
     pub app: String,
+    /// The path of both; empty for a name or title.
+    pub path: String,
 }
 
 /// `path`, then each folder above it.
@@ -89,23 +91,23 @@ impl Named {
     }
 
     /// How it clashes with a signed app, its name aside.
-    fn meets(&self, release: &Release) -> Option<Clash> {
+    fn meets(&self, release: &Release) -> Option<(Clash, String)> {
         if release.ids.iter().any(|id| self.touches_title(*id)) {
-            return Some(Clash::Title);
+            return Some((Clash::Title, String::new()));
         }
         let mut files = release.files.iter().filter_map(|file| words::card_path(file));
-        files.any(|path| self.touches(&path)).then_some(Clash::File)
+        files.find(|path| self.touches(path)).map(|path| (Clash::File, path))
     }
 
     /// How it clashes with what a run placed.
-    fn undoes(&self, run: &Installed) -> Option<Clash> {
+    fn undoes(&self, run: &Installed) -> Option<(Clash, String)> {
         if run.placed.titles().iter().any(|title| self.touches_title(*title)) {
-            return Some(Clash::Title);
+            return Some((Clash::Title, String::new()));
         }
         // Files too many to list lie in the run's folders.
         let folders = run.placed.folders().filter(|_| run.placed.unlisted() > 0);
         let mut files = run.placed.files().map(|file| file.path.as_str()).chain(folders);
-        files.any(|path| self.touches(path)).then_some(Clash::File)
+        files.find(|path| self.touches(path)).map(|path| (Clash::File, path.to_string()))
     }
 }
 
@@ -124,18 +126,19 @@ impl Opened {
     fn among(&self, scripts: &[Script], console: &Console<'_>) -> Option<Clashing> {
         let (own, name) = (self.store.origin(), drawn(&self.app.release.name));
         let named = Named::of(&self.app.release, scripts);
-        let signed = |(by, release): (Clash, &Release)| {
+        let signed = |((by, path), release): ((Clash, String), &Release)| {
             let app = release.name.clone();
-            Clashing { by, origin: Origin::Table, app }
+            Clashing { by, origin: Origin::Table, app, path }
         };
         let copied = console.signed.iter().find(|release| drawn(&release.name) == name);
         let met = || console.signed.iter().find_map(|release| Some((named.meets(release)?, release)));
         let undone = || {
             let mut others = console.notes.all().filter(|run| run.origin != own);
             others.find_map(|run| {
-                Some(Clashing { by: named.undoes(run)?, origin: run.origin.clone(), app: run.app.clone() })
+                let (by, path) = named.undoes(run)?;
+                Some(Clashing { by, origin: run.origin.clone(), app: run.app.clone(), path })
             })
         };
-        copied.map(|release| (Clash::Name, release)).or_else(met).map(signed).or_else(undone)
+        copied.map(|release| ((Clash::Name, String::new()), release)).or_else(met).map(signed).or_else(undone)
     }
 }

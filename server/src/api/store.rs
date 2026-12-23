@@ -168,7 +168,7 @@ pub(crate) fn games(runtime: &Runtime, request: &Request, _: &mut Connection, _:
 /// An app of the homebrew table, and what is here.
 #[optimize(size)]
 fn app(app: &App, obj: Object) -> Object {
-    let App { release, standing, found } = *app;
+    let App { release, standing, found, .. } = *app;
     let proofs = || found.iter().flat_map(|found| &found.proofs);
     let title = proofs().find_map(|proof| match proof {
         Proof::Title(id) => Some(title_id::hex(*id).to_string()),
