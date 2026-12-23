@@ -274,7 +274,11 @@ pub fn rows(
     let is_homebrew = |family: &Family| family.class == Class::Homebrew;
     let app_releases: Vec<Option<usize>> = families
         .iter()
-        .map(|family| is_homebrew(family).then(|| claimed::release_of(releases, family.id, &family.name)).flatten())
+        .map(|family| {
+            is_homebrew(family)
+                .then(|| claimed::release_of(releases, family.id, &family.name, installed(family)))
+                .flatten()
+        })
         .collect();
     let file_releases: Vec<Option<usize>> =
         files.iter().map(|file| homebrew::release_of_file(releases, file)).collect();

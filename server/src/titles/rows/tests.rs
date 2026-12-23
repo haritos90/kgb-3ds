@@ -150,10 +150,23 @@ fn homebrew_rows_carry_their_release_and_other_form() {
 }
 
 #[test]
+fn a_fork_at_an_older_version_is_told_as_the_fork_and_outdated() {
+    let releases = [release("Lumen", "v1.30", &[0xFF3], &[]), release("Lumen (new fork)", "v2.1", &[0xFF3], &[])];
+    let of = |number| {
+        let installed = families(vec![title(LUMEN, 1, "Lumen for 3DS", number)]);
+        let news = news(&rows(installed, Vec::new(), &[], &[], &releases, Order::default()), 1);
+        (news.release, news.standing)
+    };
+    assert_eq!(of(2 << 10), (Some(1), Standing::Outdated));
+    assert_eq!(of(2 << 10 | 1 << 4), (Some(1), Standing::Current));
+    assert_eq!(of(1 << 10 | 30 << 4), (Some(0), Standing::Current), "the original's own version");
+}
+
+#[test]
 fn apps_that_share_an_id_are_told_apart_by_the_installed_name() {
     let releases = [release("Lumen", "v1.0.0", &[0xFF3], &[]), release("Lumen Two", "v3.0.0", &[0xFF3], &[])];
     let of = |name| {
-        let installed = families(vec![title(LUMEN, 1, name, 2 << 10)]);
+        let installed = families(vec![title(LUMEN, 1, name, 1 << 10)]);
         let news = news(&rows(installed, Vec::new(), &[], &[], &releases, Order::default()), 1);
         (news.release, news.standing)
     };
