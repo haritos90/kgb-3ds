@@ -7,6 +7,8 @@ use server::failure::Result;
 use server::games::play_later;
 use server::games::{Found, TitleIds};
 use server::platform::Fs;
+use server::storage::{GAMES_FILE, PLAY_LATER_FILE};
+use server::store::Filter;
 use server::store::games::{self, Row, Rows, View};
 use server::store::later;
 use server::store::shelf::Shelf;
@@ -29,6 +31,12 @@ pub struct Line {
     pub added: Option<u64>,
 }
 
+/// A reading that failed, and the file it failed on.
+pub struct Unread {
+    pub file: &'static str,
+    pub error: io::Error,
+}
+
 /// A view's rows, and a window of them as read.
 pub struct Answer {
     pub rows: Rows,
@@ -37,6 +45,8 @@ pub struct Answer {
     pub window: Vec<Line>,
     /// The table waits for its index.
     pub is_unindexed: bool,
+    /// Why no row tells whether it is on Play later.
+    pub unlisted: Option<Unread>,
 }
 
 /// Where a window of `count` rows around `at` starts.
@@ -49,23 +59,49 @@ impl Source {
         Source { fs: app.sd.clone(), shelf: app.state.shelf(), installed }
     }
 
+    /// Why Play later cannot be read; `known` rows need none.
+    fn unlisted(&self, view: &View, known: bool) -> Option<Unread> {
+        let fs = self.fs.as_ref();
+        let listed = match view.filter {
+            Filter::PlayLater if known => return None,
+            Filter::PlayLater => play_later::ids(fs).map(drop),
+            _ => self.shelf.listed(fs).map(drop),
+        };
+        listed.err().map(|error| Unread { file: PLAY_LATER_FILE, error })
+    }
+
     /// Browses `view` unless `known`, then reads around `at`.
-    pub fn read(&self, view: &View, known: Option<Rows>, at: usize, count: usize) -> io::Result<Answer> {
+    pub fn read(
+        &self,
+        view: &View,
+        known: Option<Rows>,
+        at: usize,
+        count: usize,
+    ) -> std::result::Result<Answer, Unread> {
+        let mut unlisted = self.unlisted(view, known.is_some());
+        if let Some(unread) = unlisted.take_if(|_| view.filter == Filter::PlayLater) {
+            return Err(unread);
+        }
+        let answer = self.browse(view, known, at, count).map_err(|error| Unread { file: GAMES_FILE, error })?;
+        Ok(Answer { unlisted, ..answer })
+    }
+
+    fn browse(&self, view: &View, known: Option<Rows>, at: usize, count: usize) -> io::Result<Answer> {
         let fs = self.fs.as_ref();
         let rows = known.map_or_else(|| games::browse(&self.shelf, fs, view, &self.installed), Ok)?;
         let first = start(at, count, rows.len());
-        let window = self.dated(rows.window(fs, first, count)?)?;
+        let window = self.dated(rows.window(fs, first, count)?);
         let is_unindexed = !rows.has_table() && matches!(self.shelf.games(fs), Ok(Found::Unindexed));
-        Ok(Answer { rows, first, window, is_unindexed })
+        Ok(Answer { rows, first, window, is_unindexed, unlisted: None })
     }
 
     /// Gives each listed row the time it was listed.
-    fn dated(&self, window: Vec<Row>) -> io::Result<Vec<Line>> {
+    fn dated(&self, window: Vec<Row>) -> Vec<Line> {
         let is_untold = window.iter().any(|row| row.is_listed() && row.added().is_none());
-        let entries = if is_untold { play_later::entries(self.fs.as_ref())? } else { Vec::new() };
+        let entries = if is_untold { play_later::entries(self.fs.as_ref()).unwrap_or_default() } else { Vec::new() };
         let added = |id: u64| entries.iter().find(|entry| entry.id == id).map(|entry| entry.added);
         let line = |row: Row| Line { added: row.added().or_else(|| added(row.id())), row };
-        Ok(window.into_iter().map(line).collect())
+        window.into_iter().map(line).collect()
     }
 
     /// Puts game `id` on Play later, or takes it off.

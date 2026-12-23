@@ -875,6 +875,7 @@ empty_no_apps	BODY	384	55	No apps match
 empty_store_never	BODY	384	55	Not checked yet
 empty_store_checking	BODY	384	55	Checking the store
 empty_store_failed	BODY	384	55	Could not check the store
+empty_store_unread	BODY	384	55	Could not read the list
 empty_play_later	BODY	384	55	No games on Play later
 job_cancelling	SMALL	110	18	Cancelling
 job_waiting	SMALL	110	18	Waiting

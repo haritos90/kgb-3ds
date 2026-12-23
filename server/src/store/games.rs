@@ -287,7 +287,8 @@ fn rows(
         later::narrow(view, &mut marked);
         return Ok(Rows { source: Source::List(Arc::new(marked)), counts, table });
     }
-    let counts = counts(shelf.listed(fs)?.len());
+    // The games show without a list that cannot be read.
+    let counts = counts(shelf.listed(fs).map_or(0, |listed| listed.len()));
     let source = answer
         .map_or_else(|| Source::List(Arc::default()), |Answer { marks, matches, .. }| Source::Table { matches, marks });
     Ok(Rows { source, counts, table })

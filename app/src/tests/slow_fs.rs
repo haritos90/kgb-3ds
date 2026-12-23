@@ -66,6 +66,8 @@ pub struct SlowFs {
     pub open_gate: Gate,
     pub write_gate: Gate,
     pub remove_gate: Gate,
+    /// The file that cannot be opened, if one.
+    pub broken: Mutex<Option<&'static str>>,
 }
 
 impl SlowFs {
@@ -77,6 +79,7 @@ impl SlowFs {
             open_gate: Gate::open(),
             write_gate: Gate::open(),
             remove_gate: Gate::open(),
+            broken: Mutex::default(),
         })
     }
 
@@ -96,6 +99,9 @@ impl Fs for SlowFs {
 
     fn open(&self, path: &str) -> io::Result<Box<dyn FileRead>> {
         self.open_gate.pass();
+        if *self.broken.locked() == Some(path) {
+            return Err(io::Error::other("card error"));
+        }
         self.inner.open(path)
     }
 

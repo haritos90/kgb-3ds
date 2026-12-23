@@ -1,7 +1,5 @@
 //! The Games section over a made-up table.
 
-use std::sync::atomic::Ordering;
-
 use server::games::play_later::{self, ENTRIES_MAX};
 use server::games::{REGIONS_FIRST, TitleIds};
 use server::state::{Finished, JobEnd, Subject};
@@ -367,27 +365,4 @@ fn without_a_table_each_filter_but_play_later_says_so() {
     bench.press(Key::X);
     let rows: Vec<String> = menu(&mut bench).rows.rows.into_iter().map(|row| row.name).collect();
     assert_eq!(rows, ["Search", "Clear search", "Check now"], "no game, nothing to mark");
-}
-
-#[test]
-fn a_reading_that_fails_twice_is_logged_once_and_waits() {
-    let bench = Bench::new("games-unread", Some(&unchecked()));
-    place(&bench);
-    // Longer than any list the app writes.
-    bench.app.sd.write_all(server::storage::PLAY_LATER_FILE, &vec![b' '; 70 << 10]).unwrap();
-    bench.list_versioned([(DUSK, 0)], Media::Sd);
-    let mut bench = games_of(opened(bench));
-    assert_eq!((list(&mut bench).rows.total, card_is_shown(&mut bench)), (0, false));
-    let started = bench.fake.lane_spawns.load(Ordering::Relaxed);
-    settle(&mut bench);
-    assert_eq!(bench.fake.lane_spawns.load(Ordering::Relaxed), started, "it waits before the next try");
-    assert!(bench.nav.store.until().is_some(), "which the frames come back for");
-    let locale = crate::language::locale();
-    let logged: Vec<String> =
-        bench.app.state.with_log_since(0, |fresh| fresh.lines.map(|line| line.text(locale)).collect());
-    assert_eq!(logged.iter().filter(|line| line.contains(GAMES_FILE)).count(), 1, "{logged:?}");
-}
-
-fn card_is_shown(bench: &mut Bench) -> bool {
-    panel(bench).item.is_some()
 }

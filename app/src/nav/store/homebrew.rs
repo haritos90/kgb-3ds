@@ -23,6 +23,8 @@ pub struct Homebrew {
     pub category: Option<String>,
     pub sort: Sort,
     built: Option<(Arc<Apps>, View)>,
+    /// The table on the card gave no app.
+    pub is_misread: bool,
     narrowed: Narrowed,
     /// The app under the cursor, which the cursor follows.
     selected: Option<String>,
@@ -70,6 +72,7 @@ impl Default for Homebrew {
             category: None,
             sort: Sort::first(Section::Homebrew, Filter::All),
             built: None,
+            is_misread: false,
             narrowed: Narrowed::default(),
             selected: None,
         }

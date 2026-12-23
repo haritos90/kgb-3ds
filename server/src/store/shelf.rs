@@ -135,9 +135,9 @@ impl Shelf {
         Ok(listed)
     }
 
-    /// Marks the rows of `installed` and of Play later.
+    /// Marks rows by `installed`, and by Play later if readable.
     pub fn marks(&self, fs: &dyn Fs, catalogue: &Catalogue, installed: &TitleIds) -> io::Result<Arc<RowMarks>> {
-        let listed = self.listed(fs)?;
+        let listed = self.listed(fs).unwrap_or_default();
         if let Some(kept) = &self.kept.locked().marks
             && Arc::ptr_eq(&kept.listed, &listed)
             && kept.catalogue == *catalogue

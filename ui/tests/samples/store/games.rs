@@ -127,6 +127,16 @@ fn unread() -> Listing {
     listing
 }
 
+/// The games while Play later cannot be read: no marks.
+fn unlisted() -> Listing {
+    let mut listing = list(1);
+    for row in listing.rows.iter_mut().filter(|row| row.standing == Standing::Listed) {
+        row.standing = Standing::Absent;
+    }
+    listing.counts.pop();
+    listing
+}
+
 /// A made-up product code, which ends in the region's letter.
 fn product(game: &Sample) -> String {
     let region = match game.region {
@@ -247,6 +257,8 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
         ("store-games-search", searched().top()),
         ("store-games-list-unread", unread().top()),
         ("store-games-reading", list(0).unread().top()),
+        ("store-games-misread", Listing { check: StoreCheck::Unread, ..list(0).unread() }.top()),
+        ("store-games-unlisted", unlisted().top()),
         ("store-games-never", list(0).unchecked(StoreCheck::Never).top()),
         ("store-games-checking", list(0).unchecked(StoreCheck::Checking).top()),
         ("store-games-failed", list(0).unchecked(StoreCheck::Failed).top()),

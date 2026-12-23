@@ -113,6 +113,8 @@ pub enum StoreCheck {
     Current,
     /// The card is being read: what it holds is unknown.
     Reading,
+    /// The card does not give the list it holds.
+    Unread,
     /// No list yet, and no look begun.
     Never,
     Checking,

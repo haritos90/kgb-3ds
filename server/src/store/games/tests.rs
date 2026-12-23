@@ -1,9 +1,11 @@
 //! Views of a made-up games table.
 
 use super::*;
+use crate::card::write_whole;
 use crate::games::play_later;
 use crate::games::tests::{card, fixture, indexed, place};
 use crate::host::HostFs;
+use crate::storage::PLAY_LATER_FILE;
 use crate::store::shelf::Share;
 
 /// Rows of the fixture's kind that views leave out.
@@ -133,6 +135,22 @@ fn without_an_indexed_table_there_is_nothing_to_browse() {
     assert!(!ready(), "not indexed yet");
     games::build(&fs).unwrap();
     assert!(ready());
+}
+
+#[test]
+fn an_unreadable_play_later_fails_only_its_own_view() {
+    let (fs, _, _) = indexed("store-later-unread", fixture::table().as_bytes());
+    let shelf = Shelf::default();
+    let whole = browse(&shelf, &fs, &View::default(), &TitleIds::default()).unwrap();
+    assert!(play_later::add(&fs, fixture::id(1), "Listed", 1, &TitleIds::default()).unwrap());
+    // Longer than any list the app writes.
+    write_whole(&fs, PLAY_LATER_FILE, &vec![b' '; 70 << 10]).unwrap();
+    let rows = browse(&shelf, &fs, &View::default(), &TitleIds::default()).unwrap();
+    assert_eq!((rows.len(), rows.counts().of(Filter::PlayLater)), (whole.len(), 0));
+    let shown = rows.window(&fs, 0, rows.len()).unwrap();
+    assert!(shown.iter().all(|row| !row.is_listed()));
+    let later = View::default().under(Filter::PlayLater);
+    assert!(browse(&shelf, &fs, &later, &TitleIds::default()).is_err());
 }
 
 #[test]

@@ -18,13 +18,11 @@ mod tests;
 mod work;
 
 use std::mem;
-use std::sync::Arc;
 use std::time::Instant;
 
 use server::config::Check;
 use server::games::play_later;
 use server::region::CODES;
-use server::store::homebrew::Apps;
 use server::store::shelf::Share;
 use server::store::{CheckState, Counts, Filter, Section, Sort};
 use ui::Label;
@@ -171,12 +169,13 @@ impl State {
         self.has_published = true;
         // A failed reading waits until the tab shows.
         if titles.has_read() && !app.state.is_installing() && !self.games.has_failed() {
-            self.follow(app, titles.apps());
+            self.follow(app, titles);
         }
     }
 
-    fn follow(&mut self, app: &App, apps: Option<&Arc<Apps>>) {
-        self.homebrew.follow(apps.map(|apps| self.work.correct(apps)));
+    fn follow(&mut self, app: &App, titles: &titles::State) {
+        self.homebrew.is_misread = titles.has_misread();
+        self.homebrew.follow(titles.apps().map(|apps| self.work.correct(apps)));
         if self.has_published {
             self.games.follow(app, app.state.settings().store_region);
         }
@@ -185,7 +184,7 @@ impl State {
     /// Follows the lists, slides the filters, fits Details.
     pub fn prepare(&mut self, frame: &Frame, titles: &titles::State) {
         self.work.follow(frame.app);
-        self.follow(frame.app, titles.apps());
+        self.follow(frame.app, titles);
         self.slide_filters(frame.now);
         self.follow_opened();
         self.follow_options(frame.app);
@@ -248,7 +247,10 @@ impl State {
             StoreSection::Homebrew => self.homebrew.counts(),
             StoreSection::Games => self.games.counts(),
         };
-        let shown = |counts: Counts| Filter::of(self.listed()).iter().map(|filter| counts.of(*filter)).collect();
+        // Play later comes last, and stays uncounted while unread.
+        let is_unlisted = self.section == StoreSection::Games && self.games.is_unlisted();
+        let filters = Filter::of(self.listed()).iter().filter(|filter| !is_unlisted || **filter != Filter::PlayLater);
+        let shown = |counts: Counts| filters.map(|filter| counts.of(*filter)).collect();
         counts.map_or_default(shown)
     }
 
@@ -397,11 +399,12 @@ impl State {
 
     /// How the list came, or that it is being read.
     fn check(&self, app: &App) -> StoreCheck {
-        let (is_unread, check) = match self.section {
-            StoreSection::Homebrew => (self.homebrew.has_table().is_none(), Check::List),
-            StoreSection::Games => (self.games.is_unread(app), Check::Games),
+        let (is_misread, is_unread, check) = match self.section {
+            StoreSection::Homebrew => (self.homebrew.is_misread, self.homebrew.has_table().is_none(), Check::List),
+            StoreSection::Games => (self.games.has_failed(), self.games.is_unread(app), Check::Games),
         };
         match state_of(app, check).with_table(self.has_table()) {
+            _ if is_misread => StoreCheck::Unread,
             _ if is_unread => StoreCheck::Reading,
             CheckState::Never => StoreCheck::Never,
             CheckState::Current => StoreCheck::Current,

@@ -7,6 +7,7 @@ mod options;
 mod placing;
 mod sections;
 mod shared;
+mod unread;
 mod unscanned;
 
 use std::time::Instant;

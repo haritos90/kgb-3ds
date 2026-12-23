@@ -86,6 +86,7 @@ fn empty_label(list: &StoreList) -> Label {
     let is_later = list.filter == StoreFilter::PlayLater;
     match list.check {
         StoreCheck::Reading => Label::EmptyLoading,
+        StoreCheck::Unread => Label::EmptyStoreUnread,
         _ if is_later && list.search.is_empty() && !list.is_narrowed => Label::EmptyPlayLater,
         _ if is_later || list.has_table => no_match,
         StoreCheck::Current => no_match,
@@ -165,4 +166,34 @@ pub(super) fn draw(canvas: &mut Canvas, list: &StoreList) {
         row(canvas, LIST_TOP + i as i32 * LIST_ROW_HEIGHT, (list.section, each), selected_with);
     }
     bar::list_thumb(canvas, LIST_TRACK, shown.len(), &list.rows);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::List;
+
+    #[test]
+    fn an_unread_list_says_so_before_any_empty_one() {
+        for section in StoreSection::ALL {
+            for filter in StoreFilter::of(section) {
+                for (search, has_table) in [("", false), ("", true), ("em", false), ("em", true)] {
+                    let list = StoreList {
+                        section,
+                        summary: String::new(),
+                        search: search.into(),
+                        check: StoreCheck::Unread,
+                        is_narrowed: false,
+                        has_table,
+                        filter: *filter,
+                        shift: 0,
+                        focus: Focus::None,
+                        counts: Vec::new(),
+                        rows: List { rows: Vec::new(), cursor: None, first: 0, total: 0 },
+                    };
+                    assert_eq!(empty_label(&list), Label::EmptyStoreUnread, "{section:?} {filter:?} {search:?}");
+                }
+            }
+        }
+    }
 }

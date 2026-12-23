@@ -3,14 +3,16 @@
 use std::sync::Arc;
 use std::time::Instant;
 
+use server::failure::Fault;
 use server::firm::agb::{self, GbaMode};
 use server::firm::{self, Firm};
 use server::platform::Fs;
 use server::roms::places::Places;
 use server::roms::{self, Scanned};
 use server::sources::{self, Sourced};
-use server::state::{JobEnd, Kind, Transfer};
-use server::store::homebrew::Apps;
+use server::state::{JobEnd, Kind, Note, Transfer};
+use server::storage::RELEASES_FILE;
+use server::store::homebrew::{Apps, misread};
 use server::store::noted::NotedApps;
 use server::time;
 use server::titles::homebrew::{self, HomebrewFile};
@@ -35,6 +37,8 @@ pub struct Cached {
     /// All games found, and the shelves the limit cut.
     pub games: Scanned,
     pub table: KeptTable,
+    /// Why the table on the card gave no app.
+    pub misread: Option<Fault>,
     /// The table's apps that the Store's note proves.
     pub noted: Arc<NotedApps>,
     /// What starts GBA-mode titles, when Luma3DS's settings say.
@@ -53,6 +57,7 @@ fn read(plat: &dyn Platform, sd: &dyn Fs, language: usize, known: &Cached, job: 
     let unread = KeptTable::default();
     let known_table = if known.table.releases.releases.is_empty() { &unread } else { &known.table };
     let table = KeptTable::read(sd, known_table, time::now(), job);
+    let misread = misread(&table, sd).as_ref().map(Fault::of_io);
     let noted = Arc::new(NotedApps::read(sd, &table.releases.releases));
     let firms = firm::scan(sd, plat.luma(), &known.firms, job);
     let sourced = sources::scan(sd, &known.sourced, job);
@@ -61,7 +66,7 @@ fn read(plat: &dyn Platform, sd: &dyn Fs, language: usize, known: &Cached, job: 
     if job.is_cancelled() {
         return None;
     }
-    Some(Cached { files, firms, sourced, games, table, noted, gba_mode })
+    Some(Cached { files, firms, sourced, games, table, misread, noted, gba_mode })
 }
 
 /// A card reading tagged with the patching stamp when started.
@@ -170,6 +175,11 @@ impl Homebrew {
                 scan.end(if found.is_some() { JobEnd::Done } else { JobEnd::Cancelled });
             }
             asked.inspect(|asked| state.card_read_done(*asked));
+            if let Some(why) = found.as_ref().and_then(|found| found.misread.as_ref())
+                && known.misread.is_none()
+            {
+                state.log(Note::view_failed(RELEASES_FILE, why.clone()));
+            }
             found.map(|cached| Reading { patching_stamp, cached })
         };
         // A job that never starts drops its scan from Activity.
@@ -186,6 +196,11 @@ impl State {
     /// The kept table's apps; none before the first reading.
     pub fn apps(&self) -> Option<&Arc<Apps>> {
         self.apps.as_ref()
+    }
+
+    /// Whether the table on the card gave no app.
+    pub fn has_misread(&self) -> bool {
+        self.cached.misread.is_some()
     }
 
     /// Follows the apps among `listed`, every row before a search.

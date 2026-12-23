@@ -83,6 +83,7 @@ fn bare_card(game: &Sample, standing: Standing) -> GameDetail {
 pub fn tops() -> Vec<(&'static str, TopScreen)> {
     let searched = Listing { search: own("zebra"), ..list(0).unmatched(FILTER, 0) };
     let narrowed = Listing { is_narrowed: true, ..list(0).unmatched(FILTER, 0) };
+    let misread = Listing { check: StoreCheck::Unread, filter: FILTER, ..list(0).unread() };
     vec![
         ("store-games-later", list(0).top()),
         ("store-games-later-missing", list(MISSING).top()),
@@ -94,6 +95,7 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
         ("store-games-later-empty-checking", empty_bare(StoreCheck::Checking).top()),
         ("store-games-later-none", searched.top()),
         ("store-games-later-narrowed", narrowed.top()),
+        ("store-games-later-misread", misread.top()),
     ]
 }
 

@@ -4,15 +4,20 @@
 mod tests;
 
 use std::collections::BTreeMap;
+use std::io;
 use std::sync::Arc;
 
 use lang::search::{Terms, name_key};
 
 use super::noted::NotedApps;
 use super::{Counts, Filter, Section, Sort, SortKey, Standing};
+use crate::card::read_kept;
+use crate::failure::Failure;
 use crate::homebrew::news::{Mark, News};
 use crate::homebrew::standing::Standing as Age;
-use crate::homebrew::{Release, Releases, words};
+use crate::homebrew::{MAX_TABLE_BYTES, Release, Releases, words};
+use crate::platform::Fs;
+use crate::storage::RELEASES_FILE;
 use crate::time;
 use crate::titles::found::Installed;
 use crate::titles::rows::Row;
@@ -40,6 +45,17 @@ impl Default for View {
 struct Entry {
     standing: Standing,
     found: Option<u16>,
+}
+
+/// Why the table on the card gave no app.
+pub fn misread(table: &KeptTable, fs: &dyn Fs) -> Option<io::Error> {
+    if !table.releases.releases.is_empty() {
+        return None;
+    }
+    match read_kept(fs, RELEASES_FILE, MAX_TABLE_BYTES as u64) {
+        Ok(_) => Some(Failure::InvalidData.invalid()),
+        Err(error) => Some(error).filter(|error| error.kind() != io::ErrorKind::NotFound),
+    }
 }
 
 /// The kept table's apps as they stand on this console.

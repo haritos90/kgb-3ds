@@ -1,22 +1,20 @@
 //! The Games section: a window of rows around the cursor.
 
-use std::io;
 use std::sync::Arc;
 use std::time::Instant;
 
 use server::catalog::{Genre, Listed};
 use server::config::{Check, RegionFirst};
-use server::failure::{Failure, Result};
+use server::failure::{self, Failure};
 use server::games::play_later::ENTRIES_MAX;
 use server::games::{TitleIds, play_later};
 use server::state::Note;
-use server::storage::GAMES_FILE;
 use server::store::games::{IS_ONE_PER_GAME, Rows, View};
 use server::store::{self, CheckState, Counts, Filter, Section, Sort};
 use server::toast::Toast;
 use ui::screens::STORE_LIST_ROWS;
 
-use super::reading::{Answer, Line, Source};
+use super::reading::{Answer, Line, Source, Unread};
 use super::{Chosen, state_of};
 use crate::app::App;
 use crate::language;
@@ -60,13 +58,15 @@ pub struct Games {
     /// The installed titles, and the turn they were listed at.
     installed: Option<(u32, Arc<TitleIds>)>,
     table: u32,
-    lane: Lane<(Key, io::Result<Answer>)>,
-    marking: Lane<Result<()>>,
+    lane: Lane<(Key, Result<Answer, Unread>)>,
+    marking: Lane<failure::Result<()>>,
     shown: Option<Shown>,
     /// The game under the cursor, once read.
     selected: Option<u64>,
-    /// Readings that failed since one worked.
-    failures: u8,
+    /// The view that cannot be read, and its tries.
+    failed: Option<(View, u8)>,
+    /// The file last logged as unreadable, until one reads.
+    told: Option<&'static str>,
     /// The earliest the next reading starts.
     pause: Option<Instant>,
 }
@@ -87,7 +87,8 @@ impl Default for Games {
             marking: Lane::default(),
             shown: None,
             selected: None,
-            failures: 0,
+            failed: None,
+            told: None,
             pause: None,
         }
     }
@@ -150,17 +151,23 @@ impl Games {
         self.lead_with(region_first);
         self.follow_installed(app);
         self.take_marked(app);
-        self.take_answer(app);
+        let view = self.view();
+        if self.failed.take_if(|(failed, _)| *failed != view).is_some() {
+            self.pause = None;
+        }
+        self.take_answer(app, &view);
         if self.pause.is_some_and(|until| Instant::now() < until) {
             return;
         }
         self.pause = None;
         let Some((_, installed)) = &self.installed else { return };
-        let key = Key { view: self.view(), installed: installed.clone(), later: play_later::turn(), table: self.table };
-        let known = self.shown.as_ref().filter(|shown| shown.key == key).map(|shown| shown.answer.rows.clone());
-        if (known.is_some() && !self.is_near_edge()) || !self.lane.is_free() {
+        let key = Key { view, installed: installed.clone(), later: play_later::turn(), table: self.table };
+        let shown = self.shown.as_ref().filter(|shown| shown.key == key);
+        if (shown.is_some() && !self.is_near_edge()) || !self.lane.is_free() {
             return;
         }
+        // Rows without Play later's marks are asked for anew.
+        let known = shown.filter(|shown| shown.answer.unlisted.is_none()).map(|shown| shown.answer.rows.clone());
         let is_same_view = self.shown.as_ref().is_some_and(|shown| shown.key.view == key.view);
         let at = if is_same_view { self.chosen.cursor.cursor() } else { 0 };
         let source = Source::of(app, installed.clone());
@@ -179,28 +186,34 @@ impl Games {
         is_above || (end < answer.rows.len() && at + EDGE_ROWS >= end)
     }
 
-    /// Shows a finished reading, unless the view changed since.
-    fn take_answer(&mut self, app: &App) {
-        let Some((key, result)) = self.lane.take() else { return };
+    /// Logs a file that cannot be read, once.
+    fn tell(&mut self, app: &App, unread: Option<&Unread>) {
+        let file = unread.map(|unread| unread.file);
+        if let Some(Unread { file, error }) = unread.filter(|_| self.told != file) {
+            app.state.log(Note::view_failed(file, error));
+        }
+        self.told = file;
+    }
+
+    /// Shows a finished reading, unless it was of another view.
+    fn take_answer(&mut self, app: &App, view: &View) {
+        let Some((key, result)) = self.lane.take().filter(|(key, _)| key.view == *view) else { return };
         let answer = match result {
             Ok(answer) => answer,
-            Err(error) => {
+            Err(unread) => {
                 // The files may have changed: browse anew, once at once.
                 self.reload();
-                if self.failures > 0 {
+                let tries = self.failed.take().map_or(1, |(_, tries)| tries.saturating_add(1));
+                self.failed = Some((key.view, tries));
+                if self.has_failed() {
                     self.pause = Some(Instant::now() + RETRY_PAUSE);
+                    self.tell(app, Some(&unread));
                 }
-                if self.failures == 1 {
-                    app.state.log(Note::view_failed(GAMES_FILE, &error));
-                }
-                self.failures = self.failures.saturating_add(1);
                 return;
             }
         };
-        self.failures = 0;
-        if key.view != self.view() {
-            return;
-        }
+        self.failed = None;
+        self.tell(app, answer.unlisted.as_ref());
         if answer.is_unindexed && key.table == self.table && !app.homebrew.is_running() {
             app.homebrew.library().want_index();
         }
@@ -216,7 +229,7 @@ impl Games {
 
     /// Where the window holds game `id`.
     pub fn place(&self, id: u64) -> Option<usize> {
-        let Shown { answer, .. } = self.shown.as_ref()?;
+        let answer = self.answer()?;
         answer.window.iter().position(|line| line.row.id() == id).map(|at| answer.first + at)
     }
 
@@ -228,12 +241,17 @@ impl Games {
 
     /// The row in place `at`; none until it is read.
     pub fn line(&self, at: usize) -> Option<&Line> {
-        let Shown { answer, .. } = self.shown.as_ref()?;
+        let answer = self.answer()?;
         answer.window.get(at.checked_sub(answer.first)?)
     }
 
+    /// The answer on screen; none once its view failed.
+    fn answer(&self) -> Option<&Answer> {
+        self.shown.as_ref().filter(|_| !self.has_failed()).map(|shown| &shown.answer)
+    }
+
     fn rows(&self) -> Option<&Rows> {
-        self.shown.as_ref().map(|shown| &shown.answer.rows)
+        self.answer().map(|answer| &answer.rows)
     }
 
     /// Rows in the list, read or not.
@@ -243,8 +261,12 @@ impl Games {
 
     /// Rows each filter shows; none while unread or unindexed.
     pub fn counts(&self) -> Option<Counts> {
-        let answered = self.shown.as_ref().filter(|shown| !shown.answer.is_unindexed);
-        answered.map(|shown| shown.answer.rows.counts())
+        self.answer().filter(|answer| !answer.is_unindexed).map(|answer| answer.rows.counts())
+    }
+
+    /// Whether the rows cannot tell what is on Play later.
+    pub fn is_unlisted(&self) -> bool {
+        self.answer().is_some_and(|answer| answer.unlisted.is_some())
     }
 
     pub fn has_table(&self) -> bool {
@@ -265,7 +287,7 @@ impl Games {
     pub fn is_unread(&self, app: &App) -> bool {
         let is_settled = matches!(state_of(app, Check::Games), CheckState::Failed | CheckState::Checking);
         match &self.shown {
-            None => !self.has_failed(),
+            None => true,
             Some(Shown { key, answer }) if answer.rows.is_empty() => {
                 key.view != self.view() || (answer.is_unindexed && !is_settled)
             }
@@ -273,9 +295,9 @@ impl Games {
         }
     }
 
-    /// Whether a reading failed, and failed again at once.
+    /// Whether the view's reading failed, then failed again.
     pub fn has_failed(&self) -> bool {
-        self.failures > 1
+        self.failed.as_ref().is_some_and(|(_, tries)| *tries > 1)
     }
 
     pub fn is_later_full(&self) -> bool {
