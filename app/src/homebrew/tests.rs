@@ -25,6 +25,7 @@ use crate::tests::{
 use crate::whole::FsExt;
 
 mod games;
+mod icons;
 
 #[test]
 fn no_automatic_updates_asks_nothing_at_launch() {

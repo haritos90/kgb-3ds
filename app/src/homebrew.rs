@@ -12,6 +12,7 @@ use server::config::{Check, Question};
 use server::failure::Fault;
 use server::games::check::{KeptGames, TABLE as GAMES};
 use server::homebrew::check;
+use server::homebrew::icons::SharedIcons;
 use server::homebrew::latest::{self, Newest};
 use server::homebrew::schedule::{self, Moment};
 use server::homebrew::update::{self as release, Ready, declined};
@@ -71,6 +72,14 @@ impl Track {
     }
 }
 
+/// What the homebrew check brought for the screens.
+#[derive(Default)]
+pub struct Brought {
+    /// A new table since the screens last asked.
+    has_table: AtomicBool,
+    pub icons: SharedIcons,
+}
+
 /// What the checks share with their thread.
 pub struct Homebrew {
     is_running: Arc<AtomicBool>,
@@ -79,8 +88,7 @@ pub struct Homebrew {
     games: Track,
     /// The games table on the card, as last read.
     library: Library,
-    /// A new homebrew table since the screens last asked.
-    is_new: Arc<AtomicBool>,
+    pub brought: Arc<Brought>,
     /// Wi-Fi as the last tick saw it.
     has_wifi: AtomicBool,
     started: Instant,
@@ -124,7 +132,7 @@ impl Homebrew {
             list: Track::new(list_checked),
             games: Track::new(games.checked),
             library: Library::of(&games),
-            is_new: Arc::default(),
+            brought: Arc::new(Brought { icons: SharedIcons::read(sd), ..Brought::default() }),
             has_wifi: AtomicBool::new(false),
             started: start,
             keys,
@@ -262,7 +270,7 @@ impl Homebrew {
 
     /// Whether a new homebrew table came since the last call.
     pub fn take_new(&self) -> bool {
-        self.is_new.swap(false, Ordering::AcqRel)
+        self.brought.has_table.swap(false, Ordering::AcqRel)
     }
 
     /// The games table on the card.
@@ -377,7 +385,7 @@ impl App {
             is_manual,
             refusals: self.refusals.clone(),
             due: order.into_iter().filter(|check| due.has(*check)).map(job).collect(),
-            is_new: homebrew.is_new.clone(),
+            brought: homebrew.brought.clone(),
             library: homebrew.library.clone(),
             latest: homebrew.latest.clone(),
             bring: downloads.then(|| self.bring_handles(is_manual)),

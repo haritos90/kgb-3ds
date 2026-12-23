@@ -9,8 +9,9 @@ use server::failure::Fault;
 use server::games::check as games;
 use server::homebrew::check::{self, Failure, Outcome};
 use server::homebrew::fetch::Trust;
+use server::homebrew::icons;
 use server::homebrew::latest::{self, Newest};
-use server::homebrew::update::{self as release, Take, declined};
+use server::homebrew::update::{self as release, Get, Take, declined};
 use server::lock::LockExt;
 use server::net::anchors::floor::FLOOR;
 use server::platform::{Fs, System};
@@ -19,7 +20,7 @@ use server::state::{Active, Counter, Job, JobEnd, Kind, Note, Reach, State, Subj
 use server::time;
 use server::toast::Toast;
 
-use super::{CheckState, Homebrew, Kept, Library};
+use super::{Brought, CheckState, Homebrew, Kept, Library};
 use crate::nav::Refusals;
 use crate::platform::{Download, Platform};
 
@@ -221,7 +222,7 @@ pub(super) struct Run {
     pub(super) refusals: Refusals,
     /// The checks to run, in turn.
     pub(super) due: Vec<JobCheck>,
-    pub(super) is_new: Arc<AtomicBool>,
+    pub(super) brought: Arc<Brought>,
     pub(super) library: Library,
     pub(super) latest: Arc<Mutex<Option<Newest>>>,
     /// Downloads a newer release when set; none only checks.
@@ -347,13 +348,26 @@ impl Run {
             if due.check == Check::Games {
                 self.library.follow(outcome.count(), outcome.is_new());
             } else {
-                self.is_new.fetch_or(outcome.is_new(), Ordering::AcqRel);
+                self.brought.has_table.fetch_or(outcome.is_new(), Ordering::AcqRel);
             }
             self.state.log(note(outcome));
         });
+        if due.check == Check::List && kept.is_ok() {
+            self.bring_icons(&mut get, &job);
+        }
         let failed = settle(&self.state, active, &due.state, kept, failure_note(due.check));
         self.stamp.fetch_add(1, Ordering::AcqRel);
         failed
+    }
+
+    /// Fetches the icons the kept table names, if others.
+    fn bring_icons(&self, get: &mut Get<'_>, job: &Transfer) {
+        match icons::follow(self.sd.as_ref(), &self.keys.table, get) {
+            Ok(Some(icons)) => self.brought.icons.set(icons),
+            // The table stands without them.
+            Err(failure) if !job.is_cancelled() => self.state.log(icons::failure_note(&failure)),
+            Ok(None) | Err(_) => {}
+        }
     }
 
     /// Reads the app's newest version and keeps when.

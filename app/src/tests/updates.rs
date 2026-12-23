@@ -7,6 +7,7 @@ use server::bytes::hex;
 use server::config::{AppUpdates, Settings};
 use server::games::check::TABLE as GAMES;
 use server::homebrew::fetch::{DATA_BASE, HASH_NAME, TABLE_NAME};
+use server::homebrew::icons::ICONS_NAME;
 use server::homebrew::latest::{LATEST_URL, PACKAGE_URL};
 use server::homebrew::update::PACKAGE_NAME;
 use server::period::UPDATE_CHECK_SETTLE;
@@ -55,6 +56,33 @@ pub fn table_site(rows: &str, signer: &KeyPair) -> Served {
 pub fn table_of(rows: &str) -> String {
     let header = "name\tversion\treleased\tids\tfiles\tauthor\tcategories\tlicence\tstars\tdescription\tapp\tsaves";
     format!("{header}\n{rows}")
+}
+
+/// An icon as published: half red, half clear.
+pub const ICON: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0\0\x000\0\0\x000\x01\x03\0\0\0m\xcck\xc4\
+\0\0\0\x06PLTE\0\0\0\xff\0\0\x1b\xff\x8d\"\0\0\0\x01tRNS\0@\xe6\xd8f\
+\0\0\0\x12IDATx\xdac\xf8\xff\xff?\x03\x10\x8cR\xd4\xa1\0\xffz\x8fq\x9a\xbf3k\0\0\0\0IEND\xaeB`\x82";
+
+/// The file with an `ICON` for each app in `names`.
+pub fn icons_of(names: &[&str]) -> Vec<u8> {
+    let mut keys: Vec<Vec<u8>> = names.iter().map(|name| Sha256::digest(name)[..8].to_vec()).collect();
+    keys.sort_unstable();
+    let (count, size) = (names.len() as u32, ICON.len() as u32);
+    let entries = (0..).zip(keys).flat_map(|(n, key): (u32, _)| {
+        let at = 8 + 16 * count + size * n;
+        [key, at.to_le_bytes().to_vec(), size.to_le_bytes().to_vec()].concat()
+    });
+    [b"UHI1", &count.to_le_bytes()[..], &entries.collect::<Vec<u8>>(), &ICON.repeat(names.len())].concat()
+}
+
+/// `table_site` with an icon for each app in `names`.
+pub fn icon_site(rows: &str, names: &[&str], signer: &KeyPair) -> Served {
+    let (mut site, icons) = (table_site(rows, signer), icons_of(names));
+    let named = hex(&Sha256::digest(&icons)[..16]);
+    site[0].1.extend(format!("signed\t1795700000\nicons\t{}\n", named.to_ascii_lowercase()).bytes());
+    site[1].1 = signer.sk.sign(&site[0].1, None).to_vec();
+    site.push((format!("{DATA_BASE}/{ICONS_NAME}"), icons));
+    site
 }
 
 /// The games table's first line.
