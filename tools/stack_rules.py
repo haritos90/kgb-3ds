@@ -131,6 +131,7 @@ CLOSURE_RULES = (
     ("<app::nav::activity::options::resume::", "", "Lane", "Worker::Lane"),
     ("<app::nav::store::orders::install::", "", "Lane", "Worker::Lane"),
     ("<app::nav::store::orders::remove::", "", "Delete", "Worker::Delete"),
+    ("<app::nav::store::orders::forget::", "", "Delete", "Worker::Delete"),
     ("<app::nav::files::work::install::", "", "Lane", "Worker::Lane"),
     ("<<app::nav::files::work::Chosen>::before::", "", "Lane", "Worker::Lane"),
     ("<app::nav::files::work::place::", "", "Place", "Worker::Place"),
