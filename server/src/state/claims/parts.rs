@@ -1,4 +1,4 @@
-//! The kept list of upload part files on the card.
+//! The kept list of what a cut may leave unfinished.
 
 use std::io;
 use std::sync::{Arc, Mutex};
@@ -9,6 +9,7 @@ use crate::failure::{Failure, Fault};
 use crate::lock::LockExt;
 use crate::paths;
 use crate::platform::Fs;
+use crate::state::asides::Asides;
 use crate::state::{Note, Subject};
 use crate::storage::{self, PARTS_FILE, Storage};
 
@@ -16,23 +17,28 @@ use crate::storage::{self, PARTS_FILE, Storage};
 const FILE_BYTES_MAX: u64 = 64 << 10;
 /// Where a list that does not read goes.
 const BAD_FILE: &str = app_path!("/parts-v1.bad");
+/// Begins a folder's line; others name an upload's target.
+const COPIES: &str = "copies ";
 
-/// Upload targets whose part file may be on the card.
+/// The list, and the folders that copies land in now.
 #[derive(Default)]
 pub(in crate::state) struct PartList {
     /// None until the card's list is read.
-    targets: Mutex<Option<Vec<String>>>,
+    lines: Mutex<Option<Vec<String>>>,
+    folders: Asides,
 }
 
-/// Whether a start may remove the part beside `path`.
-fn is_listable(path: &str) -> bool {
+/// Whether a start may act on `line`.
+fn is_listable(line: &str) -> bool {
+    let folder = line.strip_prefix(COPIES);
+    let path = folder.unwrap_or(line);
     Storage::of(path) == Some(Storage::Sd)
-        && path != "/"
+        && (folder.is_some() || path != "/")
         && paths::normalize(path).as_deref() == Some(path)
         && !storage::is_undo(path)
 }
 
-/// The list's targets, a line each; none if damaged.
+/// The list's lines; none if damaged.
 fn parse(bytes: &[u8]) -> Option<Vec<String>> {
     let lines = std::str::from_utf8(bytes).ok()?.strip_suffix('\n')?.split('\n');
     lines.map(|line| is_listable(line).then(|| line.to_string())).collect()
@@ -45,7 +51,7 @@ fn read(fs: &dyn Fs, state: &State) -> io::Result<Vec<String>> {
         return Ok(Vec::new());
     }
     let cause = match card::read_capped(fs, PARTS_FILE, FILE_BYTES_MAX).map(|bytes| parse(&bytes)) {
-        Ok(Some(targets)) => return Ok(targets),
+        Ok(Some(lines)) => return Ok(lines),
         Ok(None) => Failure::InvalidData.into(),
         Err(error) => Fault::of_io(&error),
     };
@@ -60,37 +66,122 @@ fn read(fs: &dyn Fs, state: &State) -> io::Result<Vec<String>> {
 
 /// Writes the list; an empty one leaves no file.
 #[inline(never)]
-fn save(fs: &dyn Fs, targets: &[String]) -> io::Result<()> {
-    if targets.is_empty() {
+fn save(fs: &dyn Fs, lines: &[String]) -> io::Result<()> {
+    if lines.is_empty() {
         return match fs.remove_file(PARTS_FILE) {
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
             removed => removed,
         };
     }
-    let text: String = targets.iter().flat_map(|target| [target.as_str(), "\n"]).collect();
+    let text: String = lines.iter().flat_map(|line| [line.as_str(), "\n"]).collect();
     if text.len() as u64 > FILE_BYTES_MAX {
         return Err(Failure::TooLarge.io(io::ErrorKind::FileTooLarge));
     }
     card::write_whole(fs, PARTS_FILE, text.as_bytes())
 }
 
+/// Copies that one job makes in one folder.
+pub(crate) struct Copies<'a> {
+    state: &'a State,
+    sd: &'a dyn Fs,
+    folder: String,
+    /// Whether this job listed the folder.
+    is_new: bool,
+}
+
+impl Copies<'_> {
+    /// Forgets the folder once no copy there is unfinished.
+    pub(crate) fn end(self, is_whole: bool) {
+        if is_whole && self.is_new && !self.state.part_list.folders.has_other_active(&self.folder) {
+            self.state.drop_line(self.sd, &format!("{COPIES}{}", self.folder));
+        }
+    }
+}
+
+impl Drop for Copies<'_> {
+    fn drop(&mut self) {
+        self.state.part_list.folders.leave_active(&self.folder);
+    }
+}
+
 impl State {
-    /// Edits the targets, read first; `edit` says whether to write.
+    /// Edits the lines, read first; `edit` says whether to write.
     fn edit_parts(&self, sd: &dyn Fs, edit: impl FnOnce(&mut Vec<String>) -> bool) -> io::Result<()> {
-        let mut held = self.part_list.targets.locked();
-        let targets = match held.as_mut() {
-            Some(targets) => targets,
+        let mut held = self.part_list.lines.locked();
+        let lines = match held.as_mut() {
+            Some(lines) => lines,
             None => held.insert(read(sd, self)?),
         };
-        if edit(targets) { save(sd, targets) } else { Ok(()) }
+        if edit(lines) { save(sd, lines) } else { Ok(()) }
+    }
+
+    /// Adds `line` before the first byte; true when new.
+    fn add_line(&self, sd: &dyn Fs, line: &str) -> bool {
+        if !is_listable(line) {
+            return false;
+        }
+        let mut is_new = false;
+        let listed = self.edit_parts(sd, |lines| {
+            is_new = !lines.iter().any(|listed| paths::is_same(listed, line));
+            if is_new {
+                lines.push(line.to_string());
+            }
+            is_new
+        });
+        self.log_err(listed, |cause| Note::create_failed(PARTS_FILE, cause));
+        is_new
+    }
+
+    fn drop_line(&self, sd: &dyn Fs, line: &str) {
+        if !is_listable(line) {
+            return;
+        }
+        let dropped = self.edit_parts(sd, |lines| {
+            let before = lines.len();
+            lines.retain(|listed| !paths::is_same(listed, line));
+            // While others wait, the next write drops this line.
+            lines.is_empty() && before > 0
+        });
+        self.log_err(dropped, |cause| Note::remove_failed(PARTS_FILE, cause));
+    }
+
+    /// Lists `folder` before a job copies into it.
+    pub(crate) fn copies_in<'a>(&'a self, sd: &'a dyn Fs, folder: &str) -> Copies<'a> {
+        self.part_list.folders.enter_active(folder);
+        let is_new = self.add_line(sd, &format!("{COPIES}{folder}"));
+        Copies { state: self, sd, folder: folder.to_string(), is_new }
+    }
+
+    /// Removes the unfinished copies in `folder`; false when some stay.
+    #[inline(never)]
+    fn clear_copies(&self, sd: &dyn Fs, folder: &str) -> bool {
+        let mut spares = Vec::new();
+        let listed = sd.list(folder, &mut |entry| {
+            if card::is_spare(&entry.name) {
+                spares.push(paths::join(folder, &entry.name));
+            }
+            true
+        });
+        match listed {
+            Ok(()) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => {
+                self.log(Note::list_failed(folder, &error));
+                return false;
+            }
+        }
+        spares.retain(|spare| {
+            self.log_err(card::remove_tree(sd, spare), |cause| Note::remove_failed(spare, cause)).is_none()
+        });
+        spares.is_empty()
     }
 
     /// Puts the old `aside` back on the emptied `path`.
     pub(crate) fn put_back(&self, sd: &dyn Fs, aside: &str, path: &str) -> io::Result<()> {
         let part = Wrap::Upload.around(path);
         let mut is_listed = false;
-        let read = self.edit_parts(sd, |targets| {
-            is_listed = targets.iter().any(|target| paths::is_same(target, path));
+        let read = self.edit_parts(sd, |lines| {
+            is_listed = lines.iter().any(|line| paths::is_same(line, path));
             false
         });
         self.log_err(read, |cause| Note::list_failed(PARTS_FILE, cause));
@@ -111,15 +202,26 @@ impl State {
         Ok(())
     }
 
-    /// Removes the part files that an earlier run left.
+    /// Removes the parts and copies that an earlier run left.
     pub fn sweep_parts(self: &Arc<Self>, sd: &dyn Fs) {
         let mut listed = Vec::new();
-        let read = self.edit_parts(sd, |targets| {
-            listed.clone_from(targets);
+        let read = self.edit_parts(sd, |lines| {
+            listed.clone_from(lines);
             false
         });
         self.log_err(read, |cause| Note::list_failed(PARTS_FILE, cause));
+        let folders = &self.part_list.folders;
         for target in listed {
+            if let Some(folder) = target.strip_prefix(COPIES) {
+                // A copy of this run lists its folder again.
+                if folders.try_enter_sweep(folder) {
+                    if self.clear_copies(sd, folder) {
+                        self.drop_line(sd, &target);
+                    }
+                    folders.leave_sweep(folder);
+                }
+                continue;
+            }
             // An upload of this run removes or places its own.
             let Some(claim) = self.claim(&target, None, false) else { continue };
             let part = Wrap::Upload.around(&target);
@@ -131,31 +233,12 @@ impl State {
 impl UploadClaim {
     /// Lists the upload's part file, before its first byte.
     pub(crate) fn list_part(&self, sd: &dyn Fs) {
-        if !is_listable(&self.path) {
-            return;
-        }
-        let listed = self.state.edit_parts(sd, |targets| {
-            let is_new = !targets.iter().any(|target| paths::is_same(target, &self.path));
-            if is_new {
-                targets.push(self.path.clone());
-            }
-            is_new
-        });
-        self.state.log_err(listed, |cause| Note::create_failed(PARTS_FILE, cause));
+        self.state.add_line(sd, &self.path);
     }
 
     /// Forgets the part file, now placed or gone.
     pub(crate) fn unlist_part(&self, sd: &dyn Fs) {
-        if !is_listable(&self.path) {
-            return;
-        }
-        let unlisted = self.state.edit_parts(sd, |targets| {
-            let before = targets.len();
-            targets.retain(|target| !paths::is_same(target, &self.path));
-            // While others wait, the next write drops this line.
-            targets.is_empty() && before > 0
-        });
-        self.state.log_err(unlisted, |cause| Note::remove_failed(PARTS_FILE, cause));
+        self.state.drop_line(sd, &self.path);
     }
 
     /// Removes `part` through `fs`, then its line on `sd`.

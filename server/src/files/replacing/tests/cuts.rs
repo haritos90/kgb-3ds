@@ -104,6 +104,17 @@ fn no_cut_of_a_move_into_undo_loses_both_files_or_hides_one() {
 }
 
 #[test]
+fn no_cut_of_a_copy_loses_both_files_or_hides_one() {
+    cut_everywhere("cut-copy", |fs, state| drop(paste(fs, state, Job::Copy, "/save.sav")), UndoSpace::OFF);
+}
+
+#[test]
+fn no_cut_of_a_folder_copy_into_undo_hides_a_file() {
+    let run: Run = |fs, state| drop(paste(fs, state, Job::Copy, "/game"));
+    cut_everywhere("cut-copy-undo", run, Settings::default().undo_space);
+}
+
+#[test]
 fn an_upload_cut_between_its_two_renames_leaves_both_files() {
     for undo_space in [UndoSpace::OFF, Settings::default().undo_space] {
         let lands = |op: Op| op == Op::Rename("/dest/.save.sav.part", TARGET);

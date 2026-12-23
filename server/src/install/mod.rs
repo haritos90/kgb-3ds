@@ -382,9 +382,11 @@ impl Installer {
         let job = state::Job::new(state::Kind::Copy, Subject::Path(source.into()));
         let active = self.state.begin(job, entry.size, state::Reach::Anywhere);
         let at = Replacing { fs, card: None, state: &self.state, transfer: &active.transfer, moved_from: None };
+        let copies = self.state.copies_in(fs, dirs::HOMEBREW);
         // An older copy stays until the new one is whole.
         let copied = files::copy_over(&at, source, &target, &mut 0)
             .map_err(|error| if active.transfer.is_cancelled() { Fault::cancelled() } else { Fault::from(error) });
+        copies.end(copied.is_ok());
         match &copied {
             Ok(()) => self.state.log(Note::homebrew_placed(&target)),
             Err(fault) if fault.is_cancelled() => {

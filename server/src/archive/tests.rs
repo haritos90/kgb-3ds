@@ -11,6 +11,7 @@ use super::*;
 use crate::config::Settings;
 use crate::host::HostFs;
 
+mod cuts;
 mod growing;
 
 /// A fresh card holding one file.
@@ -20,6 +21,11 @@ pub(super) fn card(test: &str, name: &str, contents: &[u8]) -> (PathBuf, HostFs,
     std::fs::create_dir_all(&root).unwrap();
     std::fs::write(root.join(name), contents).unwrap();
     (root.clone(), HostFs::new(&root).unwrap(), State::new(Settings::default()))
+}
+
+/// Extracts on a card that refuses nothing.
+pub(super) fn extract(fs: &dyn Fs, state: &Arc<State>, archive: &str, how: Unpack, reach: Reach) {
+    super::extract(fs, fs, state, archive, how, reach);
 }
 
 pub(super) fn last(state: &State) -> String {
@@ -69,15 +75,15 @@ fn extracts_7z_on_a_small_stack() {
 #[test]
 fn refuses_7z_that_needs_more_memory_than_is_free() {
     let (root, fs, state) = card("7z-memory", "pack.7z", &seven_zip(&pattern(50_000), 16 << 20));
-    extract_with_budget(&fs, &state, "/pack.7z", 12 << 20, Unpack::default(), Reach::Anywhere);
+    extract_with_budget(&fs, &fs, &state, "/pack.7z", 12 << 20, Unpack::default(), Reach::Anywhere);
     let refusal = "dictionary 16.0M too big, repack at 8.0M or ZIP";
     assert!(last(&state).ends_with(&format!("EXTRACT pack.7z: {refusal}")), "{}", last(&state));
     // Here even the list of files is too large.
-    extract_with_budget(&fs, &state, "/pack.7z", 4 << 20, Unpack::default(), Reach::Anywhere);
+    extract_with_budget(&fs, &fs, &state, "/pack.7z", 4 << 20, Unpack::default(), Reach::Anywhere);
     let line = last(&state);
     assert!(line.contains("too big, repack at 2.0M or ZIP"), "{line}");
     assert!(!root.join("pack").exists());
-    extract_with_budget(&fs, &state, "/pack.7z", 32 << 20, Unpack::default(), Reach::Anywhere);
+    extract_with_budget(&fs, &fs, &state, "/pack.7z", 32 << 20, Unpack::default(), Reach::Anywhere);
     assert!(last(&state).ends_with("EXTRACT pack.7z 48.8K"), "{}", last(&state));
 }
 
@@ -88,7 +94,7 @@ fn extracts_rar_that_fits_and_refuses_one_that_does_not() {
     builder.add_stored("docs/read me.txt", b"roshal").unwrap();
     builder.add_stored("deep/er/big.bin", &large).unwrap();
     let (root, fs, state) = card("rar", "pack.rar", &builder.finish());
-    extract_with_budget(&fs, &state, "/pack.rar", 400_000, Unpack::default(), Reach::Anywhere);
+    extract_with_budget(&fs, &fs, &state, "/pack.rar", 400_000, Unpack::default(), Reach::Anywhere);
     let line = last(&state);
     assert!(line.ends_with("EXTRACT pack.rar: too large to unpack here, repack as ZIP or 7z"), "{line}");
     assert!(!root.join("pack").exists());
@@ -116,7 +122,7 @@ fn inspects_7z_and_judges_its_largest_dictionary() {
     let (_, fs, state) = card("lzma-inspect", "old.7z", &seven_zip_packed(b"first LZMA", options.into()));
     let refused = inspect_with_budget(&fs, "/old.7z", 12 << 20).unwrap().refusal;
     assert_eq!(refused, Some(Refusal::SmallerDictionary { dictionary: 24 << 20, advised: 8 << 20 }));
-    extract_with_budget(&fs, &state, "/old.7z", 12 << 20, Unpack::default(), Reach::Anywhere);
+    extract_with_budget(&fs, &fs, &state, "/old.7z", 12 << 20, Unpack::default(), Reach::Anywhere);
     let line = last(&state);
     assert!(line.ends_with("EXTRACT old.7z: dictionary 24.0M too big, repack at 8.0M or ZIP"), "{line}");
     assert!(inspect_with_budget(&fs, "/old.7z", 32 << 20).unwrap().refusal.is_none());
@@ -348,11 +354,11 @@ fn archive_extraction_writes_strictly_aligned_blocks() {
     let recorded = RecordingFs { inner, writes: Arc::default() };
     extract(&recorded, &state, "/pack.zip", Unpack::default(), Reach::Anywhere);
     assert_eq!(std::fs::read(root.join("pack/big.bin")).unwrap(), large);
-    assert_file_aligned(&recorded.writes.lock().unwrap()["/pack/big.bin"], large.len());
+    assert_file_aligned(&recorded.writes.lock().unwrap()["/.zip (1).kgb-copy/big.bin"], large.len());
 
     let (root, inner, state) = card("7z-align", "pack.7z", &seven_zip(&large, 1 << 20));
     let recorded = RecordingFs { inner, writes: Arc::default() };
     extract(&recorded, &state, "/pack.7z", Unpack::default(), Reach::Anywhere);
     assert_eq!(std::fs::read(root.join("pack/deep/er/big.bin")).unwrap(), large);
-    assert_file_aligned(&recorded.writes.lock().unwrap()["/pack/deep/er/big.bin"], large.len());
+    assert_file_aligned(&recorded.writes.lock().unwrap()["/.zip (1).kgb-copy/deep/er/big.bin"], large.len());
 }

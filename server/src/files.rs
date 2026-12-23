@@ -33,7 +33,7 @@ pub(crate) const FREE_RESERVE_BYTES: u64 = 4 << 20;
 
 pub use self::asides::recover;
 pub use self::copying::crosses;
-pub(crate) use self::copying::{Ends, clear_spare, copy, copy_contents, copy_over, move_across};
+pub(crate) use self::copying::{Ends, clear_spare, copy, copy_contents, copy_over, merge, move_across};
 pub use self::details::{
     Ask, Detail, DetailRead, Details, Recent, Wanted, read as read_details,
     read_cancellable as read_details_cancellable,
@@ -283,6 +283,11 @@ fn log_refused<'a>(state: &State, job: Job, sources: impl IntoIterator<Item = &'
     sources.into_iter().for_each(|source| state.log(failed(paths::name(source), fault.clone())));
 }
 
+/// Only a move across storages copies.
+fn is_copied(job: Job, source: &str, target: &str) -> bool {
+    job == Job::Copy || crosses(source, target)
+}
+
 /// Weighs what `job` places; logs what keeps it from starting.
 fn plan(
     fs: &dyn Fs,
@@ -293,8 +298,7 @@ fn plan(
     transfer: &Transfer,
     what: &Subject,
 ) -> Result<Measure, Fault> {
-    // Only a move across storages copies.
-    let copied = || sources.iter().copied().filter(|source| job == Job::Copy || crosses(source, target));
+    let copied = || sources.iter().copied().filter(|source| is_copied(job, source, target));
     // Copies cut short must not take the room.
     for source in copied() {
         let to = placing::destination(source, target);
@@ -360,6 +364,7 @@ pub fn run_as(
         Ok(measure) => measure,
         Err(fault) => return active.end(JobEnd::Failed(fault)),
     };
+    let copies = placed.iter().any(|source| is_copied(job, source, target)).then(|| state.copies_in(fs, target));
     let mut placing =
         Placing { fs, state, job, target, on_clash, transfer, placed: Placed::default(), moves: Vec::new() };
     placing.placed.clashes.skipped = skipped.len() as u64;
@@ -389,6 +394,9 @@ pub fn run_as(
         log_ended(state, job, what, measure.total, failed, placed.clashes);
     }
     note(&Replacing { fs, card: Some(fs), state, transfer, moved_from: None }, moves);
+    if let Some(copies) = copies {
+        copies.end(first.is_none() && !transfer.is_cancelled());
+    }
     let end = match first {
         _ if transfer.is_cancelled() => JobEnd::Cancelled,
         Some(fault) => JobEnd::Failed(fault),

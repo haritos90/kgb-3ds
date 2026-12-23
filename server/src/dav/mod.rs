@@ -224,10 +224,14 @@ fn place(
             {
                 return Err(Failure::StorageFull.io(io::ErrorKind::StorageFull));
             }
-            if !replaces {
-                return files::copy(fs, from, to, Some(transfer));
-            }
-            files::copy_over(&at, from, to, &mut 0)
+            let copies = runtime.state.copies_in(runtime.card.as_ref(), paths::parent(to));
+            let copied = if replaces {
+                files::copy_over(&at, from, to, &mut 0)
+            } else {
+                files::copy(fs, from, to, Some(transfer))
+            };
+            copies.end(copied.is_ok());
+            copied
         }
     }
 }

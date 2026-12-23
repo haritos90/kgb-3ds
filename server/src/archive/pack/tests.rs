@@ -41,7 +41,7 @@ fn what_it_writes_is_as_long_as_it_said_and_reads_back() {
     let (root, fs, state) = card("pack-read-back", "made.zip", &bytes);
     let found = inspect(&fs, "/made.zip").unwrap().contents.unwrap();
     assert_eq!((found.files, found.bytes), (4, 10 + 300_000 + 7));
-    extract(&fs, &state, "/made.zip", Unpack::default(), Reach::Anywhere);
+    extract(&fs, &fs, &state, "/made.zip", Unpack::default(), Reach::Anywhere);
     assert!(last(&state).contains("EXTRACT made"), "{}", last(&state));
     assert_eq!(std::fs::read(root.join("made/save/slot 1.bin")).unwrap(), b"first slot");
     assert_eq!(std::fs::read(root.join("made/save/deep/er/big.bin")).unwrap(), large);

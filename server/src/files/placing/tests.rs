@@ -145,7 +145,9 @@ fn a_stopped_folder_copy_keeps_its_whole_files_under_its_name() {
     std::fs::write(root.join("game/more.bin"), b"more new").unwrap();
     std::fs::create_dir(root.join("into")).unwrap();
     let made = AtomicUsize::new(0);
-    let is_second = move |op: Op| matches!(op, Op::Create(_)) && made.fetch_add(1, Ordering::Relaxed) == 1;
+    let is_second = move |op: Op| {
+        matches!(op, Op::Create(path) if path.starts_with("/into")) && made.fetch_add(1, Ordering::Relaxed) == 1
+    };
     let fs = Snag { inner, state: state.clone(), at: Box::new(move |op| is_second(op).then_some(Act::Cancel)) };
     let line = paste(&fs, &state, Job::Copy, &["/game"], "/into", OnClash::Fail);
     assert!(line.ends_with(": cancelled, 1 files kept"), "{line}");

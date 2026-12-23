@@ -449,6 +449,7 @@ fn music_decoders_and_player_fit_on_bounded_stack() {
 fn archive_inspect_and_extract_fit_on_bounded_stack() {
     let payload = pattern(180_000);
     let (root, fs) = card("archive");
+    std::fs::create_dir_all(root.join("3ds/kgb")).unwrap();
     std::fs::write(root.join("seven.7z"), make_7z(&payload)).unwrap();
     std::fs::write(root.join("packed.zip"), make_zip("dir/data.bin", &payload)).unwrap();
     let state = State::new(Settings::default());
@@ -459,8 +460,8 @@ fn archive_inspect_and_extract_fit_on_bounded_stack() {
         let wanted = Some(Contents { files: 1, bytes: expected.len() as u64 });
         assert_eq!(archive::inspect(&fs, "/seven.7z").unwrap(), Inspection { contents: wanted, refusal: None });
         assert_eq!(archive::inspect(&fs, "/packed.zip").unwrap(), Inspection { contents: wanted, refusal: None });
-        archive::extract(&fs, &thread_state, "/seven.7z", Unpack::default(), Reach::Anywhere);
-        archive::extract(&fs, &thread_state, "/packed.zip", Unpack::default(), Reach::Anywhere);
+        archive::extract(&fs, &fs, &thread_state, "/seven.7z", Unpack::default(), Reach::Anywhere);
+        archive::extract(&fs, &fs, &thread_state, "/packed.zip", Unpack::default(), Reach::Anywhere);
     });
 
     assert_eq!(std::fs::read(root.join("seven/dir/data.bin")).unwrap(), payload);

@@ -209,8 +209,8 @@ pub fn note_renames(app: &App, fs: Arc<dyn Fs>, mut renames: Vec<(String, String
 
 /// Unpacks `path` on `fs` as `how` says, as a job.
 pub fn extract(app: &App, fs: Arc<dyn Fs>, path: String, how: Unpack, reach: Reach) {
-    let (state, job) = (app.state.clone(), archive::job(&path));
-    let run = Box::new(move || archive::extract(fs.as_ref(), &state, &path, how, reach));
+    let (sd, state, job) = (app.sd.clone(), app.state.clone(), archive::job(&path));
+    let run = Box::new(move || archive::extract(fs.as_ref(), sd.as_ref(), &state, &path, how, reach));
     begin(app, Worker::Extract, &job, run);
 }
 

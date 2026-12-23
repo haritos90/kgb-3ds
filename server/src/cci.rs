@@ -14,6 +14,7 @@ use self::package::Plan;
 use self::source::{ImageFile, Source};
 use self::stream::CiaStream;
 use crate::failure::{Failure, Fault};
+use crate::files;
 use crate::install::{Identity, Installer};
 use crate::paths;
 use crate::platform::Fs;
@@ -121,17 +122,29 @@ fn hashed(
     Ok(Hashed { plan, stub })
 }
 
-/// Pass two into a new file; a failure leaves none.
-fn write(fs: &dyn Fs, source: &mut dyn Source, hashed: Hashed, path: &str, transfer: &Transfer) -> io::Result<u64> {
+/// Pass two into a new file, named once whole.
+fn write(
+    fs: &dyn Fs,
+    state: &State,
+    source: &mut dyn Source,
+    hashed: Hashed,
+    path: &str,
+    transfer: &Transfer,
+) -> io::Result<u64> {
     let Hashed { plan, stub } = hashed;
     let mut stream = CiaStream::new(source, &plan, stub);
-    let written = fs.create(path, Some(plan.total())).and_then(|mut file| {
+    let copies = state.copies_in(fs, paths::parent(path));
+    let spare = card::spare_path(path);
+    let written = files::clear_spare(fs, path).and_then(|()| {
+        let mut file = fs.create(&spare, Some(plan.total()))?;
         stream.write_to(file.as_mut(), transfer)?;
-        file.finish()
+        file.finish()?;
+        fs.rename(&spare, path)
     });
     if written.is_err() {
-        discard(fs, path);
+        discard(fs, &spare);
     }
+    copies.end(written.is_ok());
     written.map(|()| plan.total())
 }
 
@@ -145,7 +158,7 @@ pub fn run(fs: &dyn Fs, state: &Arc<State>, source: &mut dyn Source, name: &str,
             installer.install_from(&mut CiaStream::new(source, &plan, stub), cia, plan.total());
             return;
         }
-        (Ok(hashed), Output::File(path)) => write(fs, source, hashed, path, &active.transfer),
+        (Ok(hashed), Output::File(path)) => write(fs, state, source, hashed, path, &active.transfer),
         (Err(error), _) => Err(error),
     };
     // A file written whole stays, however late the cancel.

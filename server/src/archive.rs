@@ -13,6 +13,7 @@ use std::sync::Arc;
 
 use crate::card::{self, discard, ensure_dir, read_exact_at};
 use crate::file_type::Format;
+use crate::files;
 use crate::paths::{self, is_valid_name};
 use crate::platform::{FileRead, FileWrite, Fs};
 use crate::pump::{self, BUFFER_SIZE, Buffer};
@@ -236,6 +237,8 @@ struct Destination<'a> {
     fs: &'a dyn Fs,
     state: &'a State,
     root: &'a str,
+    /// Holds the entries until the archive is through.
+    spare: String,
     transfer: &'a Transfer,
     /// Made for the archive; else existing files stay.
     is_new: bool,
@@ -244,23 +247,29 @@ struct Destination<'a> {
 }
 
 impl Destination<'_> {
-    /// Where `name` lands, its folders made; refuses an escape.
-    fn place(&self, name: &str) -> io::Result<String> {
+    /// Where `name` waits and lands; refuses an escape.
+    fn place(&self, name: &str) -> io::Result<[String; 2]> {
         pump::stop_if_cancelled(self.transfer)?;
         let parts: Vec<&str> = name.split(['/', '\\']).filter(|part| !part.is_empty()).collect();
         let Some((last, folders)) = parts.split_last().filter(|_| parts.iter().all(|part| is_valid_name(part))) else {
             return Err(Failure::ArchiveNameRefused.invalid());
         };
+        let to = parts.iter().fold(self.root.to_string(), |path, part| paths::join(&path, part));
         // Only the undo space's own code writes inside it.
-        if storage::is_undo(&parts.iter().fold(self.root.to_string(), |path, part| paths::join(&path, part))) {
+        if storage::is_undo(&to) {
             return Err(Failure::UndoPrivate.io(io::ErrorKind::PermissionDenied));
         }
-        let mut path = self.root.to_string();
+        let mut path = self.spare.clone();
         for folder in folders {
             path = paths::join(&path, folder);
             ensure_dir(self.fs, &path)?;
         }
-        Ok(paths::join(&path, last))
+        Ok([paths::join(&path, last), to])
+    }
+
+    /// Lands the whole files; a new folder is renamed once.
+    fn settle(&self) -> io::Result<()> {
+        if self.is_new { self.fs.rename(&self.spare, self.root) } else { files::merge(self.fs, &self.spare, self.root) }
     }
 }
 
@@ -269,25 +278,25 @@ impl Target for Destination<'_> {
         self.transfer
     }
 
-    /// Checks room for `total` bytes; makes the new folder.
+    /// Checks room for `total` bytes; makes the spare folder.
     fn begin(&self, total: u64) -> io::Result<()> {
         if undo::make_room(self.fs, self.state, total)? < total {
             return Err(Failure::StorageFull.io(io::ErrorKind::StorageFull));
         }
         self.transfer.set_total(total);
-        if self.is_new { self.fs.mkdir(self.root) } else { Ok(()) }
+        self.fs.mkdir(&self.spare)
     }
 
     fn folder(&self, name: &str) -> io::Result<()> {
-        ensure_dir(self.fs, &self.place(name)?)
+        ensure_dir(self.fs, &self.place(name)?[0])
     }
 
     fn file(&self, name: &str, size: u64, fill: &mut dyn FnMut(&mut Output) -> io::Result<()>) -> io::Result<()> {
-        let to = self.place(name)?;
+        let [spare, to] = self.place(name)?;
         if !self.is_new && self.fs.stat(&to).is_ok() {
             return Err(card::exists_already());
         }
-        write_file(self.fs, &to, self.fs.create(&to, Some(size)), self.transfer, fill)?;
+        write_file(self.fs, &spare, self.fs.create(&spare, Some(size)), self.transfer, fill)?;
         self.kept.set(self.kept.get() + 1);
         Ok(())
     }
@@ -310,11 +319,11 @@ fn run(archive: &str, out: &Destination, budget: u64) -> Result<u64, ExtractErro
         return Err(card::exists_already().into());
     }
     let extracted = unpack(out.fs.open(archive)?, format, out, budget);
-    if extracted.is_err() && out.is_new && out.kept.get() == 0 {
-        // No file kept: remove the new folder.
-        discard(out.fs, out.root);
-    }
-    extracted
+    // A stopped archive keeps its whole files, if any.
+    let settled = if extracted.is_ok() || out.kept.get() > 0 { out.settle() } else { Ok(()) };
+    discard(out.fs, &out.spare);
+    let bytes = extracted?;
+    Ok(settled.map(|()| bytes)?)
 }
 
 /// Extracting `archive`, as Activity lists it.
@@ -322,13 +331,27 @@ pub fn job(archive: &str) -> Job {
     Job::new(Kind::Extract, Subject::Name(paths::name(archive).into()))
 }
 
-fn extract_with_budget(fs: &dyn Fs, state: &Arc<State>, archive: &str, budget: u64, how: Unpack, reach: Reach) {
-    let name = paths::name(archive);
+fn extract_with_budget(
+    fs: &dyn Fs,
+    sd: &dyn Fs,
+    state: &Arc<State>,
+    archive: &str,
+    budget: u64,
+    how: Unpack,
+    reach: Reach,
+) {
+    let (name, folder) = (paths::name(archive), paths::parent(archive));
     let root = how.destination(archive);
     let active = state.begin(job(archive), 0, reach);
     let transfer = &active.transfer;
-    let out = Destination { fs, state, root: &root, transfer, is_new: how.is_into_folder, kept: Cell::new(0) };
+    let copies = state.copies_in(sd, folder);
+    // Short: the names inside grow by its length.
+    let spare = card::spare_path(&paths::join(folder, "zip"));
+    let spare = card::free_beside(fs, &spare, false, 1).unwrap_or(spare);
+    let is_new = how.is_into_folder;
+    let out = Destination { fs, state, root: &root, spare, transfer, is_new, kept: Cell::new(0) };
     let extracted = run(archive, &out, budget);
+    copies.end(extracted.is_ok());
     let is_whole = extracted.is_ok() && !active.transfer.is_cancelled();
     let end = match &extracted {
         _ if active.transfer.is_cancelled() => JobEnd::Cancelled,
@@ -363,9 +386,9 @@ fn remove_archive(fs: &dyn Fs, state: &State, archive: &str, transfer: &Transfer
     deleted
 }
 
-/// Extracts `archive` as `how` says; `reach` says who may cancel.
-pub fn extract(fs: &dyn Fs, state: &Arc<State>, archive: &str, how: Unpack, reach: Reach) {
-    extract_with_budget(fs, state, archive, budget(), how, reach);
+/// Extracts `archive` on `fs`; `sd` takes the app's list.
+pub fn extract(fs: &dyn Fs, sd: &dyn Fs, state: &Arc<State>, archive: &str, how: Unpack, reach: Reach) {
+    extract_with_budget(fs, sd, state, archive, budget(), how, reach);
 }
 
 fn inspect_with_budget(fs: &dyn Fs, archive: &str, budget: u64) -> io::Result<Inspection> {

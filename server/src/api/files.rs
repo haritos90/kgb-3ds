@@ -158,8 +158,8 @@ pub(crate) fn extract(runtime: &Runtime, request: &Request, _: &mut Connection, 
     if undo::make_room(runtime.card.as_ref(), &runtime.state, total)? < total {
         return Err(Failure::StorageFull.into());
     }
-    let (fs, state) = (runtime.fs.clone(), runtime.state.clone());
-    let job = Box::new(move || archive::extract(fs.as_ref(), &state, &path, how, Reach::Anywhere));
+    let (fs, sd, state) = (runtime.fs.clone(), runtime.card.clone(), runtime.state.clone());
+    let job = Box::new(move || archive::extract(fs.as_ref(), sd.as_ref(), &state, &path, how, Reach::Anywhere));
     runtime.system.spawn(Worker::Extract, job)?;
     Ok(Reply::json(Status::ACCEPTED, Object::new().bool("queued", true)))
 }

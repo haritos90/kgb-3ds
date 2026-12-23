@@ -63,6 +63,53 @@ fn a_start_removes_the_listed_parts_and_nothing_else() {
 }
 
 #[test]
+fn a_start_removes_the_unfinished_copies_of_a_listed_folder_alone() {
+    let (_, fs, state) = console("copies");
+    let long = card::spare_path(&format!("/roms/{}.3ds", "x".repeat(250)));
+    for path in ["/roms/.game.3ds.kgb-copy", &long, "/roms/game.kgb-copy", "/.game.3ds.kgb-copy"] {
+        plant(&fs, path, b"bytes");
+    }
+    card::ensure_dirs(&fs, "/roms/.pack.kgb-copy/docs").unwrap();
+    plant(&fs, PARTS_FILE, b"/roms/game.3ds\ncopies /roms\ncopies /gone\n");
+
+    state.sweep_parts(&fs);
+
+    let mut left = Vec::new();
+    fs.list("/roms", &mut |entry| {
+        left.push(entry.name);
+        true
+    })
+    .unwrap();
+    assert_eq!(left, ["game.kgb-copy"]);
+    assert!(text(&fs, "/.game.3ds.kgb-copy").is_some());
+    assert_eq!(text(&fs, PARTS_FILE), None);
+    assert!(lines(&state).is_empty(), "{:?}", lines(&state));
+}
+
+#[test]
+fn a_folder_is_listed_once_for_all_its_copies() {
+    let (_, fs, state) = console("copying");
+    plant(&fs, PARTS_FILE, b"copies /roms\n");
+    let first = state.copies_in(&fs, "/");
+    let second = state.copies_in(&fs, "/");
+    assert_eq!(text(&fs, PARTS_FILE).as_deref(), Some("copies /roms\ncopies /\n"));
+    plant(&fs, "/.game.3ds.kgb-copy", b"bytes");
+    // A start leaves the folders that jobs copy into.
+    state.sweep_parts(&fs);
+    assert!(text(&fs, "/.game.3ds.kgb-copy").is_some());
+    first.end(true);
+    second.end(false);
+    assert_eq!(text(&fs, PARTS_FILE).as_deref(), Some("copies /roms\ncopies /\n"));
+
+    State::new(Settings::default()).sweep_parts(&fs);
+    assert_eq!((text(&fs, "/.game.3ds.kgb-copy"), text(&fs, PARTS_FILE)), (None, None));
+    let state = State::new(Settings::default());
+    state.copies_in(&fs, "/roms").end(true);
+    state.copies_in(&fs, "/:ctrnand/title").end(false);
+    assert_eq!(text(&fs, PARTS_FILE), None);
+}
+
+#[test]
 fn a_part_that_would_not_go_is_tried_again_at_the_next_start() {
     let (_, inner, state) = console("stuck");
     plant(&inner, "/roms/.game.3ds.part", b"bytes");

@@ -10,7 +10,7 @@ use super::*;
 use crate::bytes::{u16_be, u32_be, u32_le, u64_be};
 use crate::cia::{self, Header};
 use crate::config::Settings;
-use crate::files::tripwire::{Act, Moment, Op, Snag};
+use crate::files::tripwire::{Act, Moment, Op, Snag, power_lost_at_write};
 use crate::host::{HostFs, HostSystem};
 use crate::lock::LockExt;
 use crate::platform::{Media, Titles};
@@ -251,10 +251,38 @@ fn a_cancelled_hash_pass_stops_at_once() {
 }
 
 #[test]
+fn a_cut_conversion_names_no_part_file_and_the_next_start_clears_it() {
+    let (root, fs) = folder("whole", &[("a.3ds", &decrypted())]);
+    convert_image(&fs, &State::new(Settings::default()), "/a.3ds", &chain(), Output::File("/a.cia"));
+    let whole = std::fs::read(root.join("a.cia")).unwrap();
+    for at in 0.. {
+        let (root, inner) = folder("cuts", &[("a.3ds", &decrypted())]);
+        card::ensure_dirs(&inner, card::dirs::APP).unwrap();
+        let state = State::new(Settings::default());
+        let fs = Snag { inner, state: state.clone(), at: power_lost_at_write(at) };
+        convert_image(&fs, &state, "/a.3ds", &chain(), Output::File("/a.cia"));
+        let named = std::fs::read(root.join("a.cia")).ok();
+        assert!(named.is_none_or(|bytes| bytes == whole), "cut at {at}");
+
+        files::recover(&fs.inner, &fs.inner, &State::new(Settings::default()));
+
+        let mut left: Vec<_> = std::fs::read_dir(&root).unwrap().map(|entry| entry.unwrap().file_name()).collect();
+        left.retain(|name| name != "a.cia");
+        left.sort();
+        assert_eq!(left, ["3ds", "a.3ds"], "cut at {at}");
+        assert!(!root.join("3ds/kgb/parts-v1").exists(), "cut at {at}");
+        if fs.stat("/a.3ds").is_ok() {
+            assert!(at > 3 && root.join("a.cia").exists(), "cut at {at}");
+            break;
+        }
+    }
+}
+
+#[test]
 fn a_stopped_conversion_leaves_no_file() {
     let (root, fs) = folder("stopped", &[("a.3ds", &decrypted())]);
     let state = State::new(Settings::default());
-    let fs = crate::files::tripwire::Tripwire { inner: fs, state: state.clone(), at: "a.cia" };
+    let fs = files::tripwire::Tripwire { inner: fs, state: state.clone(), at: ".a.cia.kgb-copy" };
     convert_image(&fs, &state, "/a.3ds", &chain(), Output::File("/a.cia"));
     assert!(!root.join("a.cia").exists() && root.join("a.3ds").exists() && state.transfers().is_empty());
     assert_eq!(log(&state).last().map(String::as_str), Some("CONVERT a.3ds: cancelled, nothing kept"));

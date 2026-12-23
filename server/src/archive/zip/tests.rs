@@ -1,6 +1,6 @@
 use super::*;
-use crate::archive::tests::{card, last};
-use crate::archive::{extract, inspect};
+use crate::archive::inspect;
+use crate::archive::tests::{card, extract, last};
 use crate::files::tripwire::Tripwire;
 use crate::platform::Fs;
 use crate::state::Reach;

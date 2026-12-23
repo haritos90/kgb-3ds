@@ -69,6 +69,7 @@ fn moves_deletes_and_reports_what_it_could_not_do() {
 #[test]
 fn a_stopped_copy_keeps_whole_files_and_no_half_one() {
     let (root, fs, state) = card("cancel");
+    card::ensure_dirs(&fs, card::dirs::APP).unwrap();
     std::fs::create_dir_all(root.join("b/empty")).unwrap();
     std::fs::write(root.join("b/big.bin"), vec![7u8; 1 << 20]).unwrap();
     let fs = Tripwire { inner: fs, state: state.clone(), at: "big.bin" };

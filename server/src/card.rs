@@ -175,6 +175,11 @@ pub fn spare_path(path: &str) -> String {
     Wrap::Spare.around(path)
 }
 
+/// Whether `name` is one a copy has until whole.
+pub fn is_spare(name: &str) -> bool {
+    name.strip_prefix('.').is_some_and(|name| name.ends_with(SPARE_SUFFIX))
+}
+
 /// Where new contents wait until they replace `path`.
 pub fn part_path(path: &str) -> String {
     Wrap::Part.around(path)

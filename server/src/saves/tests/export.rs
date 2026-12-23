@@ -41,7 +41,8 @@ fn sent(bench: &Bench, export: &Export) -> Vec<u8> {
 /// The folder `bytes` unpack into, read by the archive reader.
 fn unpacked(bench: &Bench, bytes: &[u8]) -> PathBuf {
     std::fs::write(bench.on_disk("/pack.zip"), bytes).unwrap();
-    archive::extract(&bench.sd, &State::new(Settings::default()), "/pack.zip", Unpack::default(), Reach::Anywhere);
+    let state = State::new(Settings::default());
+    archive::extract(&bench.sd, &bench.sd, &state, "/pack.zip", Unpack::default(), Reach::Anywhere);
     bench.on_disk("/pack")
 }
 
