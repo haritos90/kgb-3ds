@@ -388,6 +388,8 @@ Under Play later a row has two more fields: `added`, when it came on the list, a
 
 When several apps of the table have the same title ID, the installed title counts for one of them: the app that its own name tells, else the first in the table.
 
+The homebrew launcher at `/boot.3dsx` counts for the app that its name and author tell. It is `installed` when it is the very file the table lists, whatever version that file states; any other file is compared by the version in its name.
+
 ### Backups
 
 A backup is a copy of a game's save, kept on the card.

@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use super::found::{self, Installed, Placed, Shared};
+use super::launcher::Launcher;
 use super::rows::Row;
 use crate::homebrew::Releases;
 use crate::platform::Fs;
@@ -28,6 +29,8 @@ pub struct KeptTable {
     pub read_at: u64,
     /// The apps' files that no Titles row shows.
     pub placed: Placed,
+    /// The homebrew launcher, when it is one the table lists.
+    launcher: Option<Launcher>,
     stamp: Option<Stamp>,
 }
 
@@ -43,8 +46,9 @@ impl KeptTable {
             let shared = Shared::of(&releases.releases);
             (Arc::new(releases), Arc::new(shared))
         };
-        let placed = Placed::read(fs, &releases.releases, &shared, job);
-        KeptTable { read_at: now, placed, releases, shared, stamp }
+        let launcher = Launcher::read(fs, known.launcher.as_ref());
+        let placed = Placed::read(fs, &releases.releases, &shared, launcher.as_ref(), job);
+        KeptTable { read_at: now, placed, releases, shared, launcher, stamp }
     }
 
     /// The table's apps on the console, from `rows` and files.
@@ -55,7 +59,9 @@ impl KeptTable {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Write;
     use std::path::PathBuf;
+    use std::time::{Duration, UNIX_EPOCH};
 
     use super::*;
     use crate::config::Settings;
@@ -63,6 +69,7 @@ mod tests {
     use crate::homebrew::tests::{app, published};
     use crate::host::HostFs;
     use crate::state::{Kind, Reach, State};
+    use crate::titles::homebrew::tests::program_by;
 
     fn card(name: &str) -> (PathBuf, HostFs) {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/kept-table-unit").join(name);
@@ -99,5 +106,24 @@ mod tests {
         assert_eq!((second.installed(&[]).len(), second.read_at), (1, 100));
         write(RELEASES_FILE, &published(&[app("Relay", "v1", ""), app("Paddle", "v1", "")]));
         assert_eq!(read(&fs, &second).releases.releases.len(), 2);
+    }
+
+    #[test]
+    fn the_launcher_is_told_and_kept_while_its_file_is_the_same() {
+        let (root, fs) = card("launcher");
+        let menu = Release { files: vec!["/boot.3dsx".into()], ..app("3ds-hbmenu", "v2", "") };
+        std::fs::write(root.join(&RELEASES_FILE[1..]), published(&[menu])).unwrap();
+        let put = |title: &str| {
+            let file = std::fs::File::create(root.join("boot.3dsx")).unwrap();
+            (&file).write_all(&program_by("", title, 0)).unwrap();
+            file.set_modified(UNIX_EPOCH + Duration::from_hours(1)).unwrap();
+        };
+        let version = |table: &KeptTable| table.installed(&[])[0].version.clone();
+        put("Homebrew Menu v1");
+        let first = read(&fs, &KeptTable::default());
+        assert_eq!(version(&first).as_deref(), Some("v1"));
+        put("Homebrew Menu v2");
+        assert_eq!(version(&read(&fs, &first)).as_deref(), Some("v1"), "not read again");
+        assert_eq!(version(&read(&fs, &KeptTable::default())).as_deref(), Some("v2"));
     }
 }

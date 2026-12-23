@@ -3,6 +3,7 @@
 use std::collections::{HashMap, HashSet};
 
 use super::homebrew::{self, HomebrewFile};
+use super::launcher::{self, Launcher};
 use super::rows::{self, News, Row, Section};
 use super::title_type;
 use crate::card::dirs;
@@ -89,9 +90,22 @@ struct Shown {
     version: Option<String>,
     /// Another row names the same file.
     is_shared: bool,
+    is_listed: bool,
 }
 
 impl Shown {
+    /// What a file proves, by itself or its day.
+    fn placed(placement: &Placement, release: &Release) -> Shown {
+        let dated = Shown::dated(Proof::Path(placement.path.clone()), release, placement.written);
+        let shown = match placement.told.clone() {
+            Some(launcher::Told { standing, version, is_listed }) => {
+                Shown { rank: Rank::Read, standing, version, is_listed, ..dated }
+            }
+            None => dated,
+        };
+        Shown { is_shared: placement.is_shared, ..shown }
+    }
+
     fn dated(proof: Proof, release: &Release, written: Option<u64>) -> Shown {
         Shown {
             proof,
@@ -99,6 +113,7 @@ impl Shown {
             standing: standing::file_standing(Some(release), written),
             version: None,
             is_shared: false,
+            is_listed: false,
         }
     }
 }
@@ -115,6 +130,8 @@ pub struct Installed {
     pub version: Option<String>,
     /// Other rows name all its proofs: they prove no app.
     pub is_shared: bool,
+    /// Its launcher's hash is the listed one's.
+    pub is_listed: bool,
 }
 
 /// A path a row names, found on the card.
@@ -125,6 +142,8 @@ struct Placement {
     /// Seconds since 1970, when the card tells.
     written: Option<u64>,
     is_shared: bool,
+    /// What the file itself says of its app.
+    told: Option<launcher::Told>,
 }
 
 /// The table's paths found that no Titles scan reads.
@@ -133,9 +152,31 @@ pub struct Placed(Vec<Placement>);
 
 impl Placed {
     /// Looks for each path the signed table's `releases` name.
-    pub fn read(fs: &dyn Fs, releases: &[Release], shared: &Shared, job: &Transfer) -> Placed {
+    pub fn read(
+        fs: &dyn Fs,
+        releases: &[Release],
+        shared: &Shared,
+        launcher: Option<&Launcher>,
+        job: &Transfer,
+    ) -> Placed {
         // Some of its rows name a folder of their own.
-        Placed::look(releases, shared, usize::MAX, job, |path| fs.stat(path).ok().map(|entry| entry.mtime))
+        let look = |path: &str| fs.stat(path).ok().map(|entry| entry.mtime);
+        let mut placed = Placed::look(releases, shared, usize::MAX, job, look);
+        if let Some(launcher) = launcher {
+            placed.give_launcher(launcher, releases);
+        }
+        placed
+    }
+
+    /// Leaves the launcher's file to the app it is.
+    fn give_launcher(&mut self, launcher: &Launcher, releases: &[Release]) {
+        let Some(own) = launcher.release(releases) else { return };
+        let is_launcher = |placement: &Placement| launcher::is_launcher(&placement.path);
+        self.0.retain(|placement| placement.release == own || !is_launcher(placement));
+        for placement in self.0.iter_mut().filter(|placement| is_launcher(placement)) {
+            placement.told = Some(launcher.told(&releases[own]));
+            placement.is_shared = false;
+        }
     }
 
     /// As `read` for an added store, whose word proves less.
@@ -167,7 +208,7 @@ impl Placed {
             let folded: String = paths::folded(&path).collect();
             let is_shared = shared.paths.contains(&folded);
             let written = *seen.entry(folded).or_insert_with(|| written(&path));
-            written.map(|written| Placement { release, path, written, is_shared })
+            written.map(|written| Placement { release, path, written, is_shared, told: None })
         });
         Placed(found.collect())
     }
@@ -215,8 +256,7 @@ fn each(
         let mut proofs: Vec<Shown> = rows.iter().filter_map(shown).collect();
         while let Some(placement) = placements.next_if(|placement| placement.release == at) {
             if !is_shown(&placement.path, &proofs) {
-                let shown = Shown::dated(Proof::Path(placement.path.clone()), release, placement.written);
-                proofs.push(Shown { is_shared: placement.is_shared, ..shown });
+                proofs.push(Shown::placed(placement, release));
             }
         }
         proofs.retain(|shown| is_free(at, &shown.proof));
@@ -240,6 +280,7 @@ fn from_row(row: &Row, own: Option<usize>, release: &Release) -> Option<Shown> {
                 standing: rows::family_standing(Some(release), family),
                 version: title_type::told_version(family, Some(release)).map(|version| version.to_string()),
                 is_shared: false,
+                is_listed: false,
             })
         }
         Row::File { file, news } => {
@@ -254,6 +295,7 @@ fn from_row(row: &Row, own: Option<usize>, release: &Release) -> Option<Shown> {
                 standing: news.standing,
                 version,
                 is_shared: false,
+                is_listed: false,
             })
         }
         Row::Firm { .. } | Row::Section { .. } | Row::Rom { .. } => None,
@@ -277,8 +319,9 @@ fn installed(release: usize, mut proofs: Vec<Shown>) -> Option<Installed> {
     let deciding = || proofs.iter().filter(|shown| shown.rank == best);
     let standing = deciding().map(|shown| shown.standing).fold(Standing::Unknown, worse);
     let version = deciding().find_map(|shown| shown.version.clone());
+    let is_listed = proofs.iter().any(|shown| shown.is_listed);
     let proofs = proofs.into_iter().map(|shown| shown.proof).collect();
-    Some(Installed { release, proofs, standing, version, is_shared })
+    Some(Installed { release, proofs, standing, version, is_shared, is_listed })
 }
 
 /// Whether the Titles scan reads the file at `path` itself.

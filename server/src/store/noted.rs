@@ -8,6 +8,7 @@ use crate::paths;
 use crate::platform::Fs;
 use crate::titles::Family;
 use crate::titles::found::{Installed, Proof};
+use crate::titles::launcher;
 use crate::titles::rows::{self, Row};
 
 /// A run, and what of it may still be there.
@@ -122,6 +123,11 @@ fn correct(
         if !run.has_program && at.is_ok_and(|at| found[at].proofs.iter().any(shows_program)) {
             continue;
         }
+        // The listed file is the newest, whatever the note's version.
+        let is_launcher = matches!(&proof, Proof::Path(path) if launcher::is_launcher(path));
+        if is_launcher && at.is_ok_and(|at| found[at].is_listed) {
+            continue;
+        }
         // Updated by other means, a title tells for itself.
         let is_current = |id: u64| {
             let standing = |family| rows::family_standing(releases.get(release), family);
@@ -134,7 +140,7 @@ fn correct(
         told.push(Told { release, is_ahead: run.offered == Offered::Older });
         let standing = if is_outdated { Standing::Outdated } else { Standing::Current };
         let version = Some(run.version.clone()).filter(|version| !version.is_empty());
-        let noted = Installed { release, proofs: vec![proof], standing, version, is_shared: false };
+        let noted = Installed { release, proofs: vec![proof], standing, version, is_shared: false, is_listed: false };
         match at {
             Ok(at) => found[at] = joined(noted, std::mem::take(&mut found[at].proofs)),
             Err(at) => found.insert(at, noted),

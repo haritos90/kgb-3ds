@@ -3,10 +3,12 @@ use std::sync::Arc;
 use std::time::{Duration, UNIX_EPOCH};
 
 use super::*;
+use crate::bytes::hex;
 use crate::card::{aside_path, dirs};
 use crate::config::{Order, Settings};
 use crate::homebrew::Releases;
 use crate::homebrew::tests::{app, published};
+use crate::homebrew::update::digest_of;
 use crate::host::{HostFs, HostSystem};
 use crate::platform::{Media, Title};
 use crate::state::{Kind, Reach, State};
@@ -19,6 +21,7 @@ use crate::store::sources::standing::{Console, Here, owned};
 use crate::store::unistore::tests::{honest, kept};
 use crate::store::{Filter, Standing as Shown};
 use crate::titles::homebrew::HomebrewFile;
+use crate::titles::homebrew::tests::program_by;
 use crate::titles::known_families;
 use crate::titles::rows::{outdated, rows};
 use crate::titles::table::KeptTable;
@@ -254,11 +257,32 @@ fn an_app_ahead_of_its_table_is_installed_and_no_update() {
     let releases = [app("Relay", "v3", "2026-05-01")];
     assert_eq!(card.standings(&releases, &[]).0, [(Shown::Ahead, 1)]);
     let releases = Releases { releases: releases.to_vec(), ..Releases::default() };
-    let found =
-        Installed { release: 0, proofs: Vec::new(), standing: Standing::Current, version: None, is_shared: false };
+    let found = Installed {
+        release: 0,
+        proofs: Vec::new(),
+        standing: Standing::Current,
+        version: None,
+        is_shared: false,
+        is_listed: false,
+    };
     let apps = Apps::new(&Arc::new(releases), 0, vec![found]).with_ahead(&[0]);
     let shown = |filter| apps.narrow(&View { filter, ..View::default() }).shown.len();
     assert_eq!((shown(Filter::Installed), shown(Filter::Updates)), (1, 0));
+}
+
+#[test]
+fn the_listed_launcher_file_is_current_whatever_its_note_says() {
+    let card = Card::new("launcher", &[("/boot.3dsx", LATE)]);
+    std::fs::write(card.root.join("boot.3dsx"), program_by("", "Homebrew Menu v2.4.2", 0)).unwrap();
+    card.note(Origin::Table, "3ds-hbmenu", "v2.4.3-b", "2026-04-01", card.placed("/boot.3dsx"));
+    let hash = hex(&digest_of(&card.fs, "/boot.3dsx").unwrap());
+    let stands = |launcher: &str| {
+        let files = vec!["/boot.3dsx".into()];
+        let row = Release { files, launcher: launcher.into(), ..app("3ds-hbmenu", "v2.4.3-c", "2026-05-01") };
+        card.standings(&[row], &[]).0
+    };
+    assert_eq!(stands(&hash[..32]), [(Shown::Installed, 1)]);
+    assert_eq!(stands(&"0".repeat(32)), [(Shown::Update, 1)]);
 }
 
 #[test]

@@ -11,6 +11,7 @@ use crate::homebrew::known;
 use crate::host::HostFs;
 use crate::platform::{Media, Title};
 use crate::state::{Kind, Reach, State};
+use crate::titles::homebrew::tests::program_by;
 use crate::titles::rows::rows;
 use crate::titles::{Family, known_families as families};
 use crate::version::Version;
@@ -49,9 +50,13 @@ fn releases() -> Vec<Release> {
     ]
 }
 
+fn root(name: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/found-unit").join(name)
+}
+
 /// A card of `files` and their times; `/` ends folders.
 fn card(name: &str, files: &[(&str, u64)]) -> HostFs {
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/found-unit").join(name);
+    let root = root(name);
     std::fs::remove_dir_all(&root).ok();
     std::fs::create_dir_all(&root).unwrap();
     for (path, written) in files {
@@ -78,7 +83,7 @@ fn homebrew(path: &str, written: u64) -> HomebrewFile {
 fn placed(fs: &HostFs, releases: &[Release]) -> Placed {
     let state = State::new(Settings::default());
     let job = state.begin(Kind::TitleScan.into(), 0, Reach::Anywhere);
-    Placed::read(fs, releases, &Shared::of(releases), &job.transfer)
+    Placed::read(fs, releases, &Shared::of(releases), Launcher::read(fs, None).as_ref(), &job.transfer)
 }
 
 /// An app's name, its proofs, standing and version.
@@ -238,6 +243,42 @@ fn a_path_two_rows_name_proves_neither_and_an_own_one_proves_its_app() {
 }
 
 #[test]
+fn a_launcher_proves_the_one_app_it_names_of_those_naming_its_file() {
+    let releases = [
+        release("3ds-hbmenu", "v2.4.4", &[], &["/boot.3dsx"]),
+        release("GridLauncher", "v140", &[], &["/BOOT.3dsx", "/grid.bin"]),
+        release("The Pirate Launcher", "v2.4.3-c", &[], &["/boot.3dsx"]),
+    ];
+    let of = |name: &str, bytes: Vec<u8>| {
+        let fs = card(name, &[("/boot.3dsx", LATE), ("/grid.bin", LATE)]);
+        std::fs::write(root(name).join("boot.3dsx"), bytes).unwrap();
+        let shared = Shared::of(&releases);
+        let found = found(&placed(&fs, &releases), &[], &releases, &shared);
+        found.into_iter().map(|app| (app.release, app.is_shared, app.standing, app.version)).collect::<Vec<_>>()
+    };
+    let grid = (1, false, Standing::Current, None);
+    let told = |at, standing, version: &str| (at, false, standing, Some(version.to_string()));
+    let menu = |publisher, title| program_by(publisher, title, 0);
+    assert_eq!(of("menu", menu("team", "Homebrew Menu v2.4.3")), [told(0, Standing::Outdated, "v2.4.3"), grid.clone()]);
+    assert_eq!(
+        of("pirate", menu("Alexyo21", "Homebrew Menu v2.4.3")),
+        [grid.clone(), told(2, Standing::Current, "v2.4.3")]
+    );
+    assert_eq!(of("grid", menu("", "GridLauncher v139")), [told(1, Standing::Outdated, "v139")]);
+    let shared = |at| (at, true, Standing::Current, None);
+    assert_eq!(of("unknown", menu("", "Lumen v1")), [shared(0), grid, shared(2)], "it proves none");
+}
+
+#[test]
+fn a_launcher_of_no_listed_app_leaves_the_file_to_its_rows() {
+    let releases = [release("Start", "v1", &[], &["/boot.3dsx"])];
+    let fs = card("launcher-unlisted", &[("/boot.3dsx", LATE)]);
+    std::fs::write(root("launcher-unlisted").join("boot.3dsx"), program_by("", "Homebrew Menu v2", 0)).unwrap();
+    let found = found(&placed(&fs, &releases), &[], &releases, &Shared::of(&releases));
+    assert_eq!(found.iter().map(|app| (app.release, app.is_shared)).collect::<Vec<_>>(), [(0, false)]);
+}
+
+#[test]
 fn the_four_known_apps_are_found_their_own_way() {
     let files = [
         ("/boot.firm", EARLY),
@@ -296,6 +337,6 @@ fn a_cancelled_reading_stops_asking_the_card() {
     let state = State::new(Settings::default());
     let job = state.begin(Kind::TitleScan.into(), 0, Reach::Anywhere);
     job.transfer.cancel();
-    assert_eq!(Placed::read(&fs, &releases(), &Shared::default(), &job.transfer), Placed::default());
+    assert_eq!(Placed::read(&fs, &releases(), &Shared::default(), None, &job.transfer), Placed::default());
     assert_ne!(placed(&fs, &releases()), Placed::default());
 }

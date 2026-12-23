@@ -10,6 +10,7 @@ pub mod found;
 pub mod homebrew;
 mod installed;
 pub mod kept;
+pub mod launcher;
 pub mod listing;
 pub mod mods;
 pub mod play_time;

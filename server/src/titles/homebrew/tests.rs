@@ -192,6 +192,16 @@ fn program(title: &str, has_icon: bool) -> Vec<u8> {
     program_in(has_icon, &[(1, title, "")])
 }
 
+/// A `.3dsx` of `publisher`, ending in `fill`.
+pub(crate) fn program_by(publisher: &str, title: &str, fill: u8) -> Vec<u8> {
+    let mut bytes = program(title, true);
+    let at = 0x100 + 8 + 0x200 + 0x180;
+    let units: Vec<u8> = publisher.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    bytes[at..at + units.len()].copy_from_slice(&units);
+    bytes.push(fill);
+    bytes
+}
+
 /// Language, short name, long name.
 type LanguageSlot<'a> = (usize, &'a str, &'a str);
 

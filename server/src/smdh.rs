@@ -16,7 +16,7 @@ const SHORT_NAME_BYTES: usize = 0x80;
 const LONG_NAME_AT: usize = 0x80;
 const PUBLISHER_AT: usize = 0x180;
 const LANGUAGES: usize = 16;
-const ENGLISH: usize = 1;
+pub(crate) const ENGLISH: usize = 1;
 /// The slots in use, by their language's code.
 const CODES: [&str; 12] = ["JA", "EN", "FR", "DE", "IT", "ES", "ZH", "KO", "NL", "PT", "RU", "TW"];
 /// One age byte per rating board, after the titles.

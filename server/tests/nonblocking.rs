@@ -119,6 +119,7 @@ const FS_PATTERNS: &[&str] = &[
     "Taken::read(",
     "Releases::kept(",
     "Placed::read(",
+    "Launcher::read(",
     "KeptTable::read(",
     "twilight::prepare(",
     "retroarch::prepare(",

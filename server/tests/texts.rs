@@ -43,6 +43,8 @@ const WIRE_WORDS: &[(&str, &str, &str)] = &[
     ("server/src/net.rs", "HTTP/1.1 503", "the busy reply, written before any handler runs"),
     ("server/src/smdh.rs", "PEGI PRT", "a rating board's own name"),
     ("server/src/homebrew/known.rs", "TWiLight Menu++", "an app's own name, as the table writes it"),
+    ("server/src/titles/launcher.rs", "Homebrew Menu", "a launcher's own name, as its file states it"),
+    ("server/src/titles/launcher.rs", "The Pirate Launcher", "an app's own name, as the table writes it"),
     ("server/src/storage/game_card.rs", "Save data", "a folder name in the card's file system"),
     ("server/src/install/slot.rs", "only a direct install", "a debug assertion"),
     ("server/src/host/system.rs", "Host", "the computer stand-in's model"),

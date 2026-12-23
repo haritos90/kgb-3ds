@@ -45,6 +45,7 @@ fn apps() -> Apps {
         standing,
         version: version.map(String::from),
         is_shared: false,
+        is_listed: false,
     };
     let here = vec![
         found(0, Proof::Title(FERRY), Standing::Outdated, Some("2.3.0")),

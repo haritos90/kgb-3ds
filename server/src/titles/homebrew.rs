@@ -183,4 +183,4 @@ pub fn release_of_file(releases: &[Release], file: &HomebrewFile) -> Option<usiz
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

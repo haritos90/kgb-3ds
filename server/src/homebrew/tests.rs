@@ -36,10 +36,11 @@ pub(crate) fn published(releases: &[Release]) -> String {
             &release.description,
             &release.app,
             saves,
+            &release.launcher,
         ];
         cells.join("\t") + "\n"
     });
-    format!("{HEADER}\n{}", rows.collect::<String>())
+    format!("{HEADER}\tlauncher\n{}", rows.collect::<String>())
 }
 
 /// A made-up app, `name` its file's name too.
