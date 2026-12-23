@@ -25,10 +25,10 @@ const HELD: [(&str, &str); 9] = [
     ("queue/spool.cia", "queued"),
 ];
 
-/// A card that lists settings first and renames once.
+/// A card that lists settings first and refuses some renames.
 struct Cut {
     sd: HostFs,
-    is_cut: AtomicBool,
+    refuses: Box<dyn Fn(&str) -> bool + Send + Sync>,
 }
 
 impl Fs for Cut {
@@ -64,7 +64,7 @@ impl Fs for Cut {
         self.sd.remove_dir(path)
     }
     fn rename(&self, from: &str, to: &str) -> io::Result<()> {
-        if self.is_cut.swap(true, Ordering::Relaxed) {
+        if (self.refuses)(from) {
             return Err(io::ErrorKind::Other.into());
         }
         self.sd.rename(from, to)
@@ -160,10 +160,24 @@ fn a_take_over_cut_short_goes_on_at_the_next_start() {
     let old = former::folder(former::IDS[0]);
     fill(&root, &old);
     std::fs::create_dir_all(on(&root, dirs::APP)).unwrap();
-    let cut = Cut { sd, is_cut: AtomicBool::new(false) };
+    let is_cut = AtomicBool::new(false);
+    let cut = Cut { sd, refuses: Box::new(move |_| is_cut.swap(true, Ordering::Relaxed)) };
     let entries = std::fs::read_dir(on(&root, &old)).unwrap().count();
     assert_eq!(take_over(&cut).len(), entries - 1);
     assert!(take_over(&cut.sd).is_empty());
+    assert!(holds_all(&root, dirs::APP) && !on(&root, &old).exists());
+}
+
+#[test]
+fn what_did_not_move_arrives_at_a_later_start_and_the_settings_at_once() {
+    let (root, sd) = card("refused-once");
+    let old = former::folder(former::IDS[0]);
+    fill(&root, &old);
+    std::fs::create_dir_all(on(&root, dirs::APP)).unwrap();
+    let refusing = Cut { sd, refuses: Box::new(|from| from.ends_with("/done-v1")) };
+    assert_eq!(paths(&take_over(&refusing)), [paths::join(&old, "done-v1")]);
+    assert_eq!(std::fs::read(on(&root, SETTINGS_FILE)).unwrap(), HELD[0].1.as_bytes());
+    assert!(take_over(&refusing.sd).is_empty());
     assert!(holds_all(&root, dirs::APP) && !on(&root, &old).exists());
 }
 
@@ -185,6 +199,8 @@ fn what_the_app_folder_has_already_stays_and_is_told() {
     assert_eq!(std::fs::read(on(&root, DONE_FILE)).unwrap(), b"newer\n");
     assert!(on(&root, &old).join("logs/log-20261201.txt").exists());
     assert_eq!(std::fs::read(on(&root, SETTINGS_FILE)).unwrap(), HELD[0].1.as_bytes());
+    // Told once, not at every start.
+    assert!(take_over(&sd).is_empty() && on(&root, &old).join("done-v1").exists());
 }
 
 #[test]
