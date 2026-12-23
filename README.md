@@ -24,16 +24,16 @@ Works on every Nintendo 3DS model (the New 3DS family is fastest). Requires cust
 
 ## Connect
 
-Start KGB. The top screen displays the address (`http://kgb.local` where mDNS/Bonjour works on Windows 10+, Linux, macOS and iOS, with the IP below) and your PIN. Press `X` for a QR code that opens the web page and grants one browser temporary clearance without typing the PIN (duration set in `Settings → QR code access`).
+Start KGB. The top screen displays the address (`http://kgb.local` where mDNS/Bonjour works on Windows 10+, Linux, macOS and iOS, with the IP below) and the PIN, which changes every 30 seconds. Press `X` for a QR code that opens the web page and grants one browser clearance without typing the PIN (`Settings → QR code access` sets how long the code stays valid).
 
 | With | How |
 |---|---|
-| Any browser (PC, Mac, phone) | Open the address and enter the PIN. |
-| File-transfer & WebDAV clients | Connect over **WebDAV (HTTP)** to the address with any user name and the PIN as password (such as WinSCP, Cyberduck, RaiDrive or rclone — recommended on Windows, since Explorer blocks plain HTTP WebDAV sign-in by default). |
-| Built-in desktop file managers | **Linux (Files, Dolphin):** connect to `dav://kgb.local` (or `dav://<IP>`). **macOS (Finder):** Go → Connect to Server with the address. Any user name, PIN as password. |
-| Phones (Android, iOS) | Open the address in a browser, or use any file manager with WebDAV support. |
+| Any browser (PC, Mac, phone) | Open the address and enter the PIN shown now. The browser stays signed in when the PIN changes. |
+| File-transfer & WebDAV clients | Connect over **WebDAV (HTTP)** to the address with any user name and the app password as password (such as WinSCP, Cyberduck, RaiDrive or rclone — recommended on Windows, since Explorer blocks plain HTTP WebDAV sign-in by default). |
+| Built-in desktop file managers | **Linux (Files, Dolphin):** connect to `dav://kgb.local` (or `dav://<IP>`). **macOS (Finder):** Go → Connect to Server with the address. Any user name, app password as password. |
+| Phones (Android, iOS) | Open the address in a browser, or use any file manager with WebDAV support and the app password. |
 
-Leave the user name blank or type anything; the password is the PIN. Turning the PIN off in Settings opens the console to everyone on the network, so do that only on a network you trust.
+The app password is for programs, which send the same password again and again; the PIN would stop working for them within a minute. Turn on `Settings → App password` on the console: `New app password` below it shows its 16 letters, which stay the same until you make a new one. Leave the user name blank or type anything. Turning the PIN off in Settings opens the console to everyone on the network, so do that only on a network you trust.
 
 Scripts and other programs can use the same server through its HTTP API, described in [API.md](API.md).
 
