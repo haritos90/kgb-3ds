@@ -18,6 +18,7 @@ use server::state::{SignInLink, State, Which};
 use server::storage::Storage;
 use server::storage::joined::Storages;
 use server::storage::saves::Saves;
+use server::time;
 use server::toast::Toast;
 
 use crate::homebrew::Homebrew;
@@ -165,7 +166,7 @@ impl App {
         // Before the first scan, so its statistics are noted.
         plat.set_verbose(state.wants_verbose());
         let storages = storages(&plat, &sd, &state, settings.has_nand_access());
-        let homebrew = Homebrew::new(sd.as_ref(), Instant::now(), keys);
+        let homebrew = Homebrew::new(sd.as_ref(), Instant::now(), time::now(), keys);
         let app = App {
             plat,
             sd,

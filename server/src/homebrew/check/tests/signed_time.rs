@@ -119,7 +119,7 @@ fn what_an_older_release_kept_reads_well() {
 fn only_an_accepted_time_lifts_the_certificate_floor() {
     let (root, fs) = card("floor");
     let ahead = |days: u64| built() + days * DAY;
-    let checked = |mut site: Site| (site.check(&fs, 10), site.floor.now());
+    let checked = |mut site: Site| (site.check(&fs, ahead(9)), site.floor.now());
     let site = |app: Release, days: u64| timed(Site::publishing(&[app]), ahead(days));
     assert_eq!(checked(site(newer(), 2)), (Ok(Outcome::Updated(1)), ahead(2)));
     assert_eq!(checked(site(paddle(), 1)), (Err(Failure::Older), built()));
@@ -130,7 +130,36 @@ fn only_an_accepted_time_lifts_the_certificate_floor() {
     // At the next start, from the card alone.
     for (key, now) in [(stand_in_key(), ahead(3)), (TABLE_KEY, built())] {
         let floor = Floor::new();
-        TABLE.lift(&fs, &key, &floor);
+        TABLE.lift(&fs, ahead(9), &key, &floor);
         assert_eq!(floor.now(), now);
     }
+}
+
+#[test]
+fn a_table_signed_far_ahead_ends_no_certificate_before_the_console_does() {
+    let (root, fs) = card("floor-ahead");
+    let ahead = |days: u64| built() + days * DAY;
+    let mut site = timed(Site::publishing(&[newer()]), ahead(400));
+    assert_eq!((site.check(&fs, ahead(1)), site.floor.now()), (Ok(Outcome::Updated(1)), ahead(1)));
+    let lifted = |now: u64| {
+        let floor = Floor::new();
+        TABLE.lift(&fs, now, &stand_in_key(), &floor);
+        floor.now()
+    };
+    assert_eq!([0, ahead(1), ahead(500)].map(lifted), [built(), ahead(1), ahead(400)]);
+    // From the card, on a console whose clock is unset.
+    place(&root, &timed(Site::publishing(&[newer()]), ahead(401)));
+    let mut site = Site::publishing(&[newer()]);
+    assert_eq!((site.check(&fs, 0), site.floor.now()), (Ok(Outcome::Imported(1)), built()));
+}
+
+#[test]
+fn a_table_whose_hash_file_was_deleted_starts_afresh() {
+    let (root, fs) = card("afresh");
+    timed(Site::publishing(&[newer()]), SIGNED + DAY).check(&fs, 10).unwrap();
+    let mut correct = timed(Site::publishing(&[paddle()]), SIGNED);
+    assert_eq!(correct.check(&fs, 20), Err(Failure::Older));
+    std::fs::remove_file(root.join("3ds/kgb/homebrew.sha256")).unwrap();
+    assert_eq!(correct.check(&fs, 30), Ok(Outcome::Updated(1)));
+    assert_eq!(correct.check(&fs, 40), Ok(Outcome::Unchanged(1)));
 }

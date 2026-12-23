@@ -114,12 +114,12 @@ pub struct Homebrew {
 
 impl Homebrew {
     /// Reads the check times and any release kept on `sd`.
-    pub fn new(sd: &dyn Fs, start: Instant, keys: Keys) -> Homebrew {
+    pub fn new(sd: &dyn Fs, start: Instant, now: u64, keys: Keys) -> Homebrew {
         let ready = release::tidy(sd, &keys.release, server::VERSION).map(|ready| Kept::read(sd, ready));
         let declined = ready.as_ref().and_then(|_| declined::read(sd));
         let (games, list_checked) = (KeptGames::read(sd), check::last_checked(sd));
-        check::TABLE.lift(sd, &keys.table, &FLOOR);
-        GAMES.lift(sd, &keys.games, &FLOOR);
+        check::TABLE.lift(sd, now, &keys.table, &FLOOR);
+        GAMES.lift(sd, now, &keys.games, &FLOOR);
         Homebrew {
             is_running: Arc::default(),
             app: Track::new(latest::last_checked(sd)),

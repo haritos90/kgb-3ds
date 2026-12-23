@@ -21,10 +21,11 @@ impl Floor {
         self.0.locked().max(built())
     }
 
-    /// Moves forward to `seconds`, a time a table's key signed.
-    pub fn lift(&self, seconds: u64) {
+    /// Moves forward to `signed`, never past the console's `now`.
+    pub fn lift(&self, signed: u64, now: u64) {
         let mut floor = self.0.locked();
-        *floor = floor.max(seconds);
+        // The signer's clock may be wrong, far ahead.
+        *floor = floor.max(signed.min(now.max(built())));
     }
 }
 

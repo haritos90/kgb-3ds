@@ -85,7 +85,7 @@ An `https` link is fetched over TLS 1.3 first. When a site answers that it does 
 
 #### Homebrew and games tables
 
-The Store reads two tables from GitHub, each published as three files: `homebrew.tsv`, `homebrew.sha256` and `homebrew.sha256.sig`, and the same three named `games`. For a console without internet access, copy the three files into `/3ds/kgb/import` on the SD card; the next check takes them from there. A table that is damaged, unsigned or older than the one on the console is not used: `.refused` is added to the names of its files, and `System → Log` names the reason.
+The Store reads two tables from GitHub, each published as three files: `homebrew.tsv`, `homebrew.sha256` and `homebrew.sha256.sig`, and the same three named `games`. For a console without internet access, copy the three files into `/3ds/kgb/import` on the SD card; the next check takes them from there. A table that is damaged, unsigned or older than the one on the console is not used: `.refused` is added to the names of its files, and `System → Log` names the reason. To start a table afresh, for example when every new one is refused as older, delete `/3ds/kgb/homebrew.sha256` or `/3ds/kgb/games.sha256` in `Files` on the console: the next check then takes the published table.
 
 The `.sha256` file has two lines, each closed by a line feed (`\n`): the SHA-256 of the table in hex, then `signed`, one tab, and the time the table was made, in whole seconds since 1970-01-01 UTC. The `.sig` file is the 64-byte Ed25519 signature of the whole `.sha256` file. For example, 83 bytes:
 

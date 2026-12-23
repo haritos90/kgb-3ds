@@ -15,7 +15,7 @@ use server::state::{Finished, JobEnd, Kind, Reach, Subject};
 use server::storage::{GAMES_HASH_FILE, GAMES_HASH_SIGNATURE_FILE, HASH_FILE, HASH_SIGNATURE_FILE, RELEASES_FILE};
 use ui::model::{Bottom, JobLine, Key as Button, Tab, Top, Touch};
 
-use super::CheckState;
+use super::{CheckState, Homebrew};
 use crate::app::App;
 use crate::nav::tests::answer;
 use crate::tests::{
@@ -324,17 +324,18 @@ fn each_bad_answer_ends_the_homebrew_check_with_its_cause() {
 fn a_start_lifts_the_certificate_floor_to_the_kept_tables_times() {
     let sd = card("floor-start");
     sd.mkdirs(server::card::dirs::APP).unwrap();
+    let now = built() + 2;
     let tables = [
-        (HASH_FILE, HASH_SIGNATURE_FILE, table_signer()),
-        (GAMES_HASH_FILE, GAMES_HASH_SIGNATURE_FILE, games_signer()),
+        (HASH_FILE, HASH_SIGNATURE_FILE, table_signer(), built() + 1, built() + 1),
+        // Signed far ahead: the console's time is the most.
+        (GAMES_HASH_FILE, GAMES_HASH_SIGNATURE_FILE, games_signer(), u64::from(u32::MAX), now),
     ];
-    for ((hash, signature, signer), ahead) in tables.into_iter().zip(1..) {
-        let signed = built() + ahead;
+    for (hash, signature, signer, signed, lifted) in tables {
         let file = format!("{}\nsigned\t{signed}\n", "0a".repeat(32)).into_bytes();
         sd.write_all(hash, &file).unwrap();
-        for (signer, floor) in [(stand_in(), signed - 1), (signer, signed)] {
+        for (signer, floor) in [(stand_in(), lifted - 1), (signer, lifted)] {
             sd.write_all(signature, signer.sk.sign(&file, None).as_slice()).unwrap();
-            App::trusting(Arc::new(Fake::new()), sd.clone(), trusted());
+            Homebrew::new(sd.as_ref(), Instant::now(), now, trusted());
             assert_eq!(FLOOR.now(), floor, "{hash}");
         }
     }

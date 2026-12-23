@@ -103,7 +103,7 @@ impl Stated {
     }
 
     /// Refuses a table signed before `kept`; else lifts `floor`.
-    fn follow(&self, kept: Option<&Stated>, floor: &Floor) -> Result<(), Failure> {
+    fn follow(&self, kept: Option<&Stated>, floor: &Floor, now: u64) -> Result<(), Failure> {
         // No time sorts first; one time names one table.
         let is_older = |kept: &Stated| {
             kept.signed.is_some() && (self.signed < kept.signed || self.signed == kept.signed && self.hash != kept.hash)
@@ -111,7 +111,7 @@ impl Stated {
         if kept.is_some_and(is_older) {
             return Err(Failure::Older);
         }
-        floor.lift(self.signed.unwrap_or(0));
+        floor.lift(self.signed.unwrap_or(0), now);
         Ok(())
     }
 }
@@ -175,7 +175,7 @@ impl Table {
         keeper: &mut dyn Keeper,
     ) -> Result<Outcome, Failure> {
         self.mend(fs);
-        let outcome = self.settle(fs, key, floor, get, keeper)?;
+        let outcome = self.settle(fs, now, key, floor, get, keeper)?;
         write(fs, self.checked, format!("{now}\n").as_bytes())?;
         Ok(outcome)
     }
@@ -183,6 +183,7 @@ impl Table {
     fn settle(
         &self,
         fs: &dyn Fs,
+        now: u64,
         key: &Key,
         floor: &Floor,
         get: &mut Get<'_>,
@@ -191,7 +192,7 @@ impl Table {
         let kept = self.stated(fs, key);
         let kept = kept.as_ref();
         if self.has_import(fs) {
-            match self.placed(fs, key, kept, floor).and_then(|table| keeper.keep(&table)) {
+            match self.placed(fs, now, key, kept, floor).and_then(|table| keeper.keep(&table)) {
                 Ok(count) => {
                     self.remove_import(fs);
                     return Ok(Outcome::Imported(count));
@@ -207,7 +208,9 @@ impl Table {
                 }
             }
         }
-        let Some(table) = self.ask(fs, key, kept, floor, get)? else { return keeper.count().map(Outcome::Unchanged) };
+        let Some(table) = self.ask(fs, now, key, kept, floor, get)? else {
+            return keeper.count().map(Outcome::Unchanged);
+        };
         let kept = keeper.keep(&table);
         if kept.is_err() {
             card::discard(fs, &table.path);
@@ -219,6 +222,7 @@ impl Table {
     fn ask(
         &self,
         fs: &dyn Fs,
+        now: u64,
         key: &Key,
         kept: Option<&Stated>,
         floor: &Floor,
@@ -234,7 +238,7 @@ impl Table {
             return Ok(None);
         }
         let hash = signed(key, &url, file, &mut small)?;
-        published.follow(kept, floor)?;
+        published.follow(kept, floor, now)?;
         if is_held {
             // The same table, signed at a later time.
             self.write_hash(fs, &hash)?;
@@ -258,11 +262,11 @@ impl Table {
     }
 
     /// Lifts `floor` to the time the kept table was signed.
-    pub fn lift(&self, fs: &dyn Fs, key: &Key, floor: &Floor) {
+    pub fn lift(&self, fs: &dyn Fs, now: u64, key: &Key, floor: &Floor) {
         let file = read_capped(fs, self.kept_hash, MAX_HASH_BYTES as u64).unwrap_or_default();
         // Without a time there is no signature to check.
         let kept = signed_time(&file).and_then(|_| self.stated(fs, key));
-        floor.lift(kept.and_then(|kept| kept.signed).unwrap_or(0));
+        floor.lift(kept.and_then(|kept| kept.signed).unwrap_or(0), now);
     }
 
     /// Writes `body` to the part file; returns its SHA-256.
@@ -294,7 +298,14 @@ impl Table {
     }
 
     /// The table placed on the card, once `key` signed it.
-    fn placed(&self, fs: &dyn Fs, key: &Key, kept: Option<&Stated>, floor: &Floor) -> Result<Verified, Failure> {
+    fn placed(
+        &self,
+        fs: &dyn Fs,
+        now: u64,
+        key: &Key,
+        kept: Option<&Stated>,
+        floor: &Floor,
+    ) -> Result<Verified, Failure> {
         let path = self.part();
         card::discard(fs, &path);
         // Moved before it is read: the network never writes here.
@@ -309,7 +320,7 @@ impl Table {
         if !key.has_signed(&file, &signature) {
             return Err(Failure::BadSignature);
         }
-        Stated::read(&file)?.follow(kept, floor)?;
+        Stated::read(&file)?.follow(kept, floor, now)?;
         if fs.stat(&path).map_err(unreadable)?.size > self.max_bytes {
             return Err(Failure::Unreadable(failure::Failure::TooLarge.into()));
         }
