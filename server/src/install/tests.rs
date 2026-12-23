@@ -142,7 +142,7 @@ fn a_streamed_install_is_named_against_the_installed_version() {
 }
 
 #[test]
-fn a_closing_called_off_wakes_the_queue() {
+fn a_closing_called_off_lets_the_queue_go_on() {
     let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/install-unit/called-off");
     std::fs::remove_dir_all(&root).ok();
     std::fs::create_dir_all(&root).unwrap();
@@ -151,28 +151,34 @@ fn a_closing_called_off_wakes_the_queue() {
     let installer = Installer::start(Arc::new(HostSystem::default()), fs, state.clone()).unwrap();
     let bytes = cia(0x0004_0000_0009_9A00);
     std::fs::write(root.join("queued.cia"), &bytes).unwrap();
-    let slot = installer.reserve().unwrap();
-    installer
-        .enqueue(Queued {
-            path: "/queued.cia".into(),
-            name: "queued.cia".into(),
-            size: bytes.len() as u64,
-            origin: Origin::Card { deletes_source: false, chosen: None },
-            release: None,
-            crowd: Crowd::silent(),
-            warnings: Warnings::default(),
-        })
-        .unwrap();
-    state.begin_closing();
-    drop(slot);
-    // The queue thread meets the closing and sleeps.
-    std::thread::sleep(Duration::from_millis(100));
-    state.reopen();
-    installer.resume();
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while state.installs_ok() == 0 {
-        assert!(Instant::now() < deadline, "the queued install never started");
-        std::thread::sleep(Duration::from_millis(5));
+    // A page's refusal wakes the queue; the lights only reopen.
+    for (is_woken, installs) in [(true, 1), (false, 2)] {
+        let slot = installer.reserve().unwrap();
+        installer
+            .enqueue(Queued {
+                path: "/queued.cia".into(),
+                name: "queued.cia".into(),
+                size: bytes.len() as u64,
+                origin: Origin::Card { deletes_source: false, chosen: None },
+                release: None,
+                crowd: Crowd::silent(),
+                warnings: Warnings::default(),
+            })
+            .unwrap();
+        state.begin_closing();
+        drop(slot);
+        // The queue thread meets the closing and sleeps.
+        std::thread::sleep(Duration::from_millis(100));
+        state.reopen();
+        if is_woken {
+            installer.resume();
+        }
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while state.installs_ok() < installs {
+            assert!(Instant::now() < deadline, "the queued install never started, woken: {is_woken}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        settled(&state);
     }
     installer.stop();
 }

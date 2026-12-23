@@ -23,6 +23,30 @@ pub(super) struct Leaving {
     is_closing: bool,
 }
 
+impl Leaving {
+    /// Whether work holds it; once closing, waiting installs do not.
+    fn waits_for_work(&self, state: &State) -> bool {
+        if self.is_closing { state.is_writing_past_queue() } else { state.is_writing() }
+    }
+
+    /// Refuses new work; false when some began just before.
+    fn close(&mut self, state: &State) -> bool {
+        if self.is_closing {
+            return true;
+        }
+        if !state.begin_closing() {
+            return false;
+        }
+        if state.is_writing() {
+            state.reopen();
+            return false;
+        }
+        state.log(Note::closing_for_action());
+        self.is_closing = true;
+        true
+    }
+}
+
 /// Nothing new starts while the app closes.
 fn close_for_action(state: &State) {
     state.begin_closing();
@@ -81,17 +105,17 @@ impl Lights {
         }
         // A jump under a closed lid keeps serving meanwhile.
         let is_seen = !action.is_jump() || self.is_lid_open(shell, now);
-        // Saving the text is work, so none is refused yet.
-        let is_closing = is_seen && !waits_for_text(shell, &action);
-        if is_closing {
+        // Nobody confirmed it here: text and work come first.
+        let is_held = !is_seen || action == Power::Restart;
+        if !is_held {
             close_for_action(state);
         } else if !is_seen {
             wait_for_lid(state, &action);
         }
         // An update shows that it is restarting for a moment.
         let pause = if action == Power::Restart { UPDATE_RESTART_PAUSE } else { LEAVE_PAUSE };
-        let (is_held, lit_since) = (action == Power::Restart || !is_closing, self.is_lit().then_some(now));
-        let next = Leaving { action, at: now + pause, is_held, is_wait_logged: false, lit_since, is_closing };
+        let lit_since = self.is_lit().then_some(now);
+        let next = Leaving { action, at: now + pause, is_held, is_wait_logged: false, lit_since, is_closing: !is_held };
         if let Some(old) = self.leaving.replace(next) {
             shell.drop_power(&old.action);
         }
@@ -99,8 +123,11 @@ impl Lights {
 
     /// Whether the app closes now; a held leave may wait.
     pub(super) fn is_due_to_leave(&mut self, shell: &mut impl Shell, state: &State, now: Instant) -> bool {
-        let due = self.leaving.as_ref().filter(|leaving| now >= leaving.at).map(|leaving| leaving.action.clone());
-        if due.as_ref().is_some_and(|action| self.may_leave(shell, state, action, now)) {
+        let Some(leaving) = &self.leaving else { return false };
+        let (is_due, action) = (now >= leaving.at, leaving.action.clone());
+        // A held one closes early, once it can.
+        let may_leave = (is_due || leaving.is_held) && self.may_leave(shell, state, &action, now);
+        if may_leave && is_due {
             return true;
         }
         self.log_work_wait(state);
@@ -119,32 +146,28 @@ impl Lights {
         if !leaving.is_held {
             return true;
         }
-        let is_free = is_lid_open && !state.is_writing() && !waits_for_text(shell, action);
+        let is_free = is_lid_open && !leaving.waits_for_work(state) && !waits_for_text(shell, action);
         // Screens dark by choice come on by the usual path.
         if is_free && self.is_dark && !self.is_lid_dark {
             self.light(shell, state, true);
         }
         let is_ready = is_free && self.is_lit();
         let Some(leaving) = &mut self.leaving else { return true };
-        if !is_ready {
+        // Only now is new work refused: the wait is over.
+        if !is_ready || !leaving.close(state) {
             leaving.lit_since = None;
             return false;
         }
         let since = *leaving.lit_since.get_or_insert(now);
-        // Only now is new work refused: the wait is over.
-        if !std::mem::replace(&mut leaving.is_closing, true) {
-            close_for_action(state);
-        }
         now.saturating_duration_since(since) >= RESTART_SETTLE
     }
 
     /// Says once that a held leave waits for writing jobs.
     fn log_work_wait(&mut self, state: &State) {
-        let is_writing = state.is_writing();
         if let Some(leaving) = &mut self.leaving
             && leaving.is_held
-            && is_writing
             && !leaving.is_wait_logged
+            && leaving.waits_for_work(state)
         {
             leaving.is_wait_logged = true;
             let is_restart = leaving.action == Power::Restart;

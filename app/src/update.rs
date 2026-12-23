@@ -77,9 +77,16 @@ pub enum Phase {
 pub struct Progress {
     /// When the update finished installing.
     restarting: Option<Instant>,
+    /// The row that installed it, listed a moment longer.
+    own: Option<u32>,
 }
 
 impl Progress {
+    /// Whether work besides the update's own holds the restart.
+    pub fn is_held(&self, app: &App) -> bool {
+        app.state.with_transfers(|list| list.iter().any(|job| job.writes() && Some(job.id()) != self.own))
+    }
+
     /// Where an update at `stage` stands, while on screen.
     pub fn phase(&mut self, app: &App, stage: UpdateStage) -> Option<Phase> {
         let to = app.state.update_target().map(|value| Version::of_title(value).to_string());
@@ -89,9 +96,11 @@ impl Progress {
                 let install = |list: &[Arc<Transfer>]| {
                     let job = list.iter().find(|transfer| transfer.job().kind == Kind::Install);
                     let counts = |transfer: &Arc<Transfer>| (transfer.done(), transfer.total());
-                    (job.map_or((0, 0), counts), job.is_some_and(|transfer| transfer.peer().is_some()))
+                    let is_sent = job.is_some_and(|transfer| transfer.peer().is_some());
+                    (job.map(|transfer| transfer.id()), job.map_or((0, 0), counts), is_sent)
                 };
-                let ((done, total), is_sent) = app.state.with_transfers(install);
+                let (own, (done, total), is_sent) = app.state.with_transfers(install);
+                self.own = own;
                 Some(Phase::Installing { done, total, change, is_sent })
             }
             UpdateStage::Updated => {

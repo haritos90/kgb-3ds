@@ -144,10 +144,14 @@ impl Installer {
             if let Some(next) = self.start_next(&mut queue) {
                 return Some(next);
             }
-            if let Some(parked) = queue.parked() {
-                if parked.live.active.transfer.is_cancelled() || Instant::now() >= parked.until {
-                    continue;
-                }
+            if queue
+                .parked()
+                .is_some_and(|parked| parked.live.active.transfer.is_cancelled() || Instant::now() >= parked.until)
+            {
+                continue;
+            }
+            // Nobody wakes it when a closing is called off.
+            if queue.parked().is_some() || !queue.jobs.is_empty() {
                 drop(self.wake.wait_timeout_locked(queue, PARKED_INSTALL_POLL));
             } else {
                 drop(self.wake.wait_locked(queue));

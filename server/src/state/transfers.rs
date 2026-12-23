@@ -487,4 +487,9 @@ impl State {
     pub fn is_writing(&self) -> bool {
         self.transfers.locked().iter().any(|transfer| transfer.writes())
     }
+
+    /// The same once closing, which starts no waiting install.
+    pub fn is_writing_past_queue(&self) -> bool {
+        self.transfers.locked().iter().any(|transfer| transfer.writes() && transfer.job.kind != Kind::Queued)
+    }
 }

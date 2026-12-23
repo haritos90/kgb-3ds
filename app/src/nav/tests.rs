@@ -6,6 +6,7 @@ mod rollover;
 pub(in crate::nav) mod shoulders;
 mod sizes;
 mod strips;
+mod update;
 
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpStream;

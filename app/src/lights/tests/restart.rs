@@ -46,6 +46,7 @@ fn a_restart_waits_for_writing_and_says_so_once() {
     assert!(!bench.frame(NO_INPUT, Some(Power::Restart)));
     bench.later(UPDATE_RESTART_PAUSE);
     assert!(!bench.frame(NO_INPUT, None) && !bench.frame(NO_INPUT, None));
+    assert!(!bench.state.is_closing(), "new work is still taken");
     let told = bench
         .state
         .with_log_since(0, |since| since.lines.filter(|line| line.note == Note::restart_waits_for_work()).count());
@@ -70,4 +71,30 @@ fn a_restart_waits_for_unsaved_text_and_refuses_no_work_meanwhile() {
     assert!(!bench.frame(NO_INPUT, None) && bench.state.is_closing());
     bench.later(RESTART_SETTLE);
     assert!(bench.frame(NO_INPUT, None), "settled, the restart goes");
+}
+
+#[test]
+fn a_restart_lets_the_install_queue_empty_before_it_closes() {
+    let mut bench = Bench::new(&Settings::default());
+    let queued = ["b.cia", "c.cia"].map(|name| bench.state.begin_queued(name, 1));
+    assert!(!bench.frame(NO_INPUT, Some(Power::Restart)));
+    for waiting in queued {
+        bench.later(UPDATE_RESTART_PAUSE * 4);
+        assert!(!bench.frame(NO_INPUT, None), "installs still wait");
+        assert!(!bench.state.is_closing(), "closing starts none of them");
+        drop(waiting);
+    }
+    assert!(!bench.frame(NO_INPUT, None) && bench.state.is_closing());
+    bench.later(RESTART_SETTLE);
+    assert!(bench.frame(NO_INPUT, None), "nothing waits any more");
+}
+
+#[test]
+fn an_install_queued_behind_a_closing_holds_no_restart() {
+    let mut bench = Bench::new(&Settings::default());
+    assert!(!bench.frame(NO_INPUT, Some(Power::Restart)));
+    assert!(bench.state.is_closing());
+    let _waiting = bench.state.begin_queued("b.cia", 1);
+    bench.later(UPDATE_RESTART_PAUSE);
+    assert!(bench.frame(NO_INPUT, None), "each waits for the other");
 }

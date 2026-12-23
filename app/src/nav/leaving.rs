@@ -22,10 +22,11 @@ impl Nav {
         self.files.holds_text()
     }
 
-    /// How far an update is; finished, it waits for text.
+    /// How far an update is; text or work holds it.
     pub(super) fn update_stage(&self, app: &App) -> UpdateStage {
         match app.plat.update_stage() {
-            UpdateStage::Updated if self.holds_text() => UpdateStage::Idle,
+            // What it waits for needs the screens and the keys.
+            UpdateStage::Updated if self.holds_text() || self.update.is_held(app) => UpdateStage::Idle,
             stage => stage,
         }
     }
