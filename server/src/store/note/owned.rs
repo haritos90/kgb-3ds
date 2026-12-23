@@ -4,6 +4,7 @@ use super::placed::{File, Placed};
 use super::{Installed, Noted, Origin};
 use crate::paths;
 use crate::platform::{Entry, Fs};
+use crate::store::bounds;
 
 /// An app that another store's note tells of.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -22,16 +23,23 @@ impl Holder {
 /// Whether `is_so` holds for all files in `folder` but junk.
 #[optimize(size)]
 pub fn every_file(fs: &dyn Fs, folder: &str, is_so: impl Fn(&str) -> bool) -> bool {
-    let mut below = vec![folder.to_string()];
+    // One run places no more.
+    let (mut below, mut left) = (vec![folder.to_string()], bounds::FILES);
     while let Some(folder) = below.pop() {
-        let mut files = Vec::new();
+        let mut are_all = true;
         let listed = fs.list(&folder, &mut |entry| {
-            let into = if entry.is_folder { &mut below } else { &mut files };
-            into.push(paths::join(&folder, &entry.name));
-            true
+            let path = paths::join(&folder, &entry.name);
+            left = left.saturating_sub(1);
+            if entry.is_folder {
+                below.push(path);
+            } else {
+                are_all = paths::is_junk(&path) || is_so(&path);
+            }
+            are_all &= left > 0;
+            are_all
         });
         // What cannot be read may be anyone's.
-        if listed.is_err() || !files.iter().all(|path| paths::is_junk(path) || is_so(path)) {
+        if listed.is_err() || !are_all {
             return false;
         }
     }

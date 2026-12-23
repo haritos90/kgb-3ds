@@ -29,11 +29,16 @@ use crate::app::StoreOpener;
 use crate::nav::Refusals;
 use crate::platform::{Download, Platform};
 
+/// Whether an archive unpacked into `folder` may fill `path`.
+fn fills(folder: &str, path: &str) -> bool {
+    folder == "/" || paths::is_same(folder, path) || paths::is_inside(folder, path)
+}
+
 /// Paths a script leaves a file at, or fills.
 fn footprint(plan: &Plan, path: &str) -> bool {
     plan.effects().iter().any(|effect| match effect {
         Effect::Covers(own) | Effect::Moves { to: own, .. } => paths::is_same(own, path),
-        Effect::Fills(own) => *own == "/" || paths::is_same(own, path) || paths::is_inside(own, path),
+        Effect::Fills(own) => fills(own, path),
         Effect::Deletes(_) | Effect::Removes(_) => false,
     })
 }
@@ -111,6 +116,17 @@ impl<'a> Claims<'a> {
         })
     }
 
+    /// Whether an archive goes where a found program keeps more.
+    fn meets_others(&self, plan: &Plan, by_hand: &[Item]) -> bool {
+        plan.effects().iter().any(|effect| {
+            let Effect::Fills(into) = *effect else { return false };
+            by_hand.iter().filter_map(|file| homebrew::folder_of(&file.path)).any(|own| {
+                let inner = if paths::is_inside(own, into) { into } else { own };
+                fills(into, inner) && self.is_others(inner, by_hand)
+            })
+        })
+    }
+
     /// Whether a noted file in `folder` is another now.
     fn has_changed(&self, folder: &str, by_hand: &[Item]) -> bool {
         let is_inside = |path: &str| folder == "/" || paths::is_inside(folder, path);
@@ -129,7 +145,7 @@ impl<'a> Claims<'a> {
     fn allows(&self, own: &mut Offered, wanted: &Wanted, room: &mut Allowance) -> bool {
         let Ok(plan) = &own.script.plan else { return true };
         let by_hand = self.by_hand(wanted);
-        if own.takes_others && self.loses(plan, &by_hand) {
+        if (own.takes_others && self.loses(plan, &by_hand)) || self.meets_others(plan, &by_hand) {
             return false;
         }
         let is_taken = own.takes_others || by_hand.iter().any(|file| footprint(plan, &file.path));

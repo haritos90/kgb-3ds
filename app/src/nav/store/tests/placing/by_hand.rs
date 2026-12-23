@@ -55,6 +55,78 @@ fn it_updates_an_app_placed_by_hand_and_undo_keeps_the_old_one() {
     }
 }
 
+/// Cedar Three by hand; its script unpacks `member` into `into`.
+fn unpacking(test: &str, file: &'static str, into: &str, member: &str) -> Bench {
+    let steps = [
+        download("three", file),
+        download("data.zip", "/data.zip"),
+        step("extractFile", &["file", "/data.zip", "input", "", "output", into]),
+        step("deleteFile", &["file", "/data.zip"]),
+    ];
+    let mut bench = stood(test, &trio(outdated("Cedar Three", file, script("three", &steps))), &BOTH);
+    let archive = zip(member, b"new");
+    let length = Some(archive.len() as u64);
+    bench.fake.host.sites.serve(&format!("{WEB}/data.zip"), Site::Body { bytes: archive, length });
+    bench.app.sd.mkdirs("/3ds/three/data").unwrap();
+    put(&mut bench, &[file]);
+    bench
+}
+
+#[test]
+fn it_leaves_out_an_archive_into_a_folder_that_holds_more() {
+    let (program, data) = ("/3ds/three/three.3dsx", "/3ds/three/data/one.bin");
+    for (at, into) in ["/", "/3ds/", "/3ds/three/", "/3ds/three/data/"].into_iter().enumerate() {
+        let mut bench = unpacking(&format!("store-hand-folder-{at}"), program, into, "one.bin");
+        put(&mut bench, &["/3ds/three/.DS_Store"]);
+        option(&mut bench, "Update all");
+        assert_eq!(prompt(&mut bench).title, "Update 3 apps?", "{into}: nothing else is there");
+        answer(&mut bench, Key::B);
+        put(&mut bench, &[data]);
+        assert_eq!(reason(&mut bench, "Cedar Three"), LEFT, "{into}");
+        answer(&mut bench, Key::Y);
+        finish(&mut bench);
+        assert_eq!((asked(&mut bench), on_card(&bench, data).as_deref()), (None, Some(&b"old"[..])), "{into}");
+    }
+}
+
+#[test]
+fn it_runs_the_apps_placed_by_hand_after_all_others() {
+    let data = "/3ds/data.bin";
+    let mut bench = unpacking("store-hand-last", THREE, "/3ds/", "data.bin");
+    put(&mut bench, &[data]);
+    option(&mut bench, "Update all");
+    assert_eq!(prompt(&mut bench).title, "Update 3 apps?");
+    answer(&mut bench, Key::Y);
+    assert_eq!(question(&mut bench).title, "The store asks");
+    let updated = bench.app.state.finished_installs();
+    assert_eq!(updated.iter().filter(|row| row.failure.is_none()).count(), 4, "two installs, two updates");
+    answer(&mut bench, Key::B);
+    finish(&mut bench);
+    assert_eq!(on_card(&bench, data).as_deref(), Some(&b"old"[..]));
+}
+
+#[test]
+fn undo_still_holds_the_old_one_after_every_update() {
+    let test = "store-hand-newest";
+    let mut bench = by_hand(test, &[]);
+    bench.app.update_settings(|settings| settings.undo_space = small());
+    for path in ["/3ds/one.3dsx", THREE] {
+        stretch(test, path, (3, 5));
+    }
+    // As if the Store had placed one that large.
+    let noted = String::from_utf8(bench.app.sd.read_all(server::storage::STORE_FILE).unwrap()).unwrap();
+    let unseen = |line: &str| {
+        line.rsplit_once('\t').filter(|_| line.starts_with('+')).map_or(line.into(), |own| own.0.to_string())
+    };
+    write_note(bench.app.sd.as_ref(), &noted.lines().map(unseen).collect::<Vec<String>>().join("\n"));
+    option(&mut bench, "Update all");
+    assert_eq!(prompt(&mut bench).title, "Update 3 apps?");
+    answer(&mut bench, Key::Y);
+    finish(&mut bench);
+    let entries = undo::entries(bench.app.sd.as_ref(), &bench.app.state).unwrap();
+    assert!(entries.iter().flat_map(|entry| &entry.items).any(|item| item.path == THREE));
+}
+
 #[test]
 fn it_leaves_out_what_undo_cannot_keep() {
     let test = "store-hand-unkept";
