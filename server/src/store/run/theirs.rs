@@ -8,6 +8,7 @@ use crate::failure::{Failure, Fault, Result};
 use crate::homebrew::standing::lists;
 use crate::install::errand::Turn;
 use crate::paths;
+use crate::platform::Media;
 use crate::state::Versions;
 use crate::store::consent::picked_in;
 use crate::store::follow::{Ask, Changed, Held, Replaced, Theirs};
@@ -29,6 +30,15 @@ fn name(turn: &Turn<'_>, title: u64) -> Option<String> {
         name = listed.find(|name| !name.is_empty()).cloned();
     });
     name
+}
+
+/// Whether the game card that is in holds `title`.
+fn is_on_game_card(turn: &Turn<'_>, title: u64) -> bool {
+    let mut is_there = false;
+    turn.system().listed(&mut |titles| {
+        is_there = titles.iter().any(|listed| listed.id == title && listed.media == Some(Media::GameCard));
+    });
+    is_there
 }
 
 /// The game that `title` updates or adds to.
@@ -143,7 +153,11 @@ impl Work<'_, '_> {
             let holder = owned.title_holder(title).filter(|_| !is_placed(title));
             let replaced = versions.from.filter(|_| !is_own || (is_older && !order.is_step_back));
             // Its code or data joins the game, installed or not.
-            let is_strange = |game: &u64| !is_own && !is_placed(*game) && !owned.has_title(*game);
+            let is_strange = |game: &u64| {
+                // The app's own copy is not the game card's.
+                let is_brought = is_placed(*game) || owned.has_title(*game);
+                !is_own && (!is_brought || is_on_game_card(turn, *game))
+            };
             let ask = if is_placed(title) {
                 None
             } else if let Some(installed) = replaced {

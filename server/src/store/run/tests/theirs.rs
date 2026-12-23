@@ -215,6 +215,23 @@ fn an_update_of_the_apps_own_title_asks_nothing() {
 }
 
 #[test]
+fn an_update_of_the_game_card_asks_though_the_app_brought_its_title() {
+    let rig = rig("game-card-part");
+    rig.system.add_title(Title { id: TITLE, media: Some(Media::GameCard), ..Title::default() });
+    rig.serve("/a.cia", &test_cia(TITLE));
+    let update = title_id::with_high(TITLE, title_id::UPDATE);
+    rig.serve("/b.cia", &test_cia(update));
+    let more = PACKAGE.map(|(kind, fields)| match (kind, fields) {
+        ("downloadFile", _) => (kind, &["file", "https://example.com/b.cia", "output", "/a.cia"][..]),
+        line => line,
+    });
+    let follow = rig.start(Order { origin: store("1"), ..order("Nice", "a", &[PACKAGE, more].concat()) });
+    assert!(matches!(answer(&follow, false), Ask::Game(Changed { game: TITLE, .. })));
+    assert_eq!(rig.end(&follow), Err(Fault::cancelled()));
+    assert!(!rig.titles().contains(&update));
+}
+
+#[test]
 fn undo_makes_no_room_for_a_package_not_let_in() {
     let space = Space { free: 0, total: 1 << 30 };
     let rig = rig_with("title-room", HostSystem::default(), Some(space), Box::new(|_| None));
