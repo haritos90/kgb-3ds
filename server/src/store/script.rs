@@ -281,14 +281,10 @@ impl Plan {
         self.steps.iter().skip(next).any(|step| deletes(step, path))
     }
 
-    /// Refuses what no unsigned store's script may name.
+    /// Refuses what no script of `from` may name.
     pub fn check(&self, from: &Origin) -> Result<(), Fault> {
-        let is_refused = |path: &&str| place::is_guarded(path) || place::is_loaded_here(path);
-        let refused = self.steps.iter().flat_map(Step::names).find(is_refused);
-        match refused.filter(|_| !from.is_signed()) {
-            Some(path) => Err(Fault { failure: Failure::ScriptUnsigned, detail: Some(path.into()) }),
-            None => Ok(()),
-        }
+        let mut names = self.steps.iter().flat_map(Step::names);
+        names.find_map(|path| place::refusal(path, from.is_signed())).map_or(Ok(()), Err)
     }
 
     /// Whether every step runs, whatever is answered.

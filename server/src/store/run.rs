@@ -258,31 +258,27 @@ impl Work<'_, '_> {
         answered(self.follow, self.turn, &self.transfer, ask)
     }
 
-    /// Whether an unsigned store's script would change this app.
-    fn is_kept_from(&self, path: &str) -> bool {
-        !self.order.origin.is_signed() && place::is_loaded_here(path)
+    /// Why this script may not change `path`.
+    fn refusal(&self, path: &str) -> Option<Fault> {
+        place::refusal(path, self.order.origin.is_signed())
     }
 
-    /// Refuses to change the file the app runs from.
-    fn keep_program<'p>(&self, mut paths: impl Iterator<Item = &'p String>) -> Result<()> {
-        let Some(own) = self.turn.system().own_program() else { return Ok(()) };
-        match paths.find(|path| place::may_name(path, &own)) {
-            Some(path) => Err(Fault { failure: Failure::RunningAppReplace, detail: Some(path.clone()) }),
-            None => Ok(()),
-        }
+    /// Refuses what it may not change, and the running app.
+    fn refuse<'p>(&self, mut paths: impl Iterator<Item = &'p String>) -> Result<()> {
+        let own = self.turn.system().own_program();
+        let running = |path: &str| {
+            let is_running = own.as_ref().is_some_and(|own| place::may_name(path, own));
+            is_running.then(|| Fault { failure: Failure::RunningAppReplace, detail: Some(path.into()) })
+        };
+        paths.find_map(|path| running(path).or_else(|| self.refusal(path))).map_or(Ok(()), Err)
     }
 
     /// Asks about changes no one named; a No ends it.
     #[optimize(size)]
     fn agree<'p>(&mut self, into: Option<&str>, paths: impl Iterator<Item = &'p String> + Clone) -> Result<()> {
-        self.keep_program(paths.clone())?;
-        let is_told = |path: &&String| self.consent.is_unnamed(into, path) || self.is_kept_from(path);
-        let told: Vec<&String> = paths.filter(is_told).collect();
+        self.refuse(paths.clone())?;
+        let told: Vec<&String> = paths.filter(|path| self.consent.is_unnamed(into, path)).collect();
         let found = Listed::new(told.iter().copied());
-        if let Some(first) = found.first.first().filter(|_| !self.order.origin.is_signed()) {
-            // An unsigned store never changes these.
-            return Err(Fault { failure: Failure::ScriptUnsigned, detail: Some(first.clone()) });
-        }
         if found.count > 0 && !self.ask(Ask::Guarded(found))? {
             return Err(Fault::cancelled());
         }
@@ -423,7 +419,7 @@ impl Work<'_, '_> {
         let fs = self.turn.fs();
         let own = self.turn.system().own_program();
         let is_own = |path: &str| own.as_ref().is_some_and(|own| place::may_name(path, own));
-        let is_told = |path: &str| place::is_named_alone(path) || self.is_kept_from(path) || is_own(path);
+        let is_told = |path: &str| place::is_named_alone(path) || self.refusal(path).is_some() || is_own(path);
         let is_folder = is_folder(fs, folder)?;
         let inside = if is_folder { picked_in(fs, &self.transfer, folder, roots, is_told)? } else { Vec::new() };
         Ok(roots.iter().map(|root| (*root).into()).chain(inside).collect())
@@ -454,11 +450,8 @@ impl Work<'_, '_> {
             return Ok(());
         }
         let touched = self.touched(path, &[path])?;
-        self.keep_program(touched.iter())?;
+        self.refuse(touched.iter())?;
         let is_signed = self.order.origin.is_signed();
-        if !is_signed {
-            self.agree(None, touched.iter())?;
-        }
         let is_own = |path: &str| self.owned.holds(self.turn.fs(), path, &self.placed);
         // Nothing but its own files needs no question.
         if !is_signed || !every_file(self.turn.fs(), path, is_own) {

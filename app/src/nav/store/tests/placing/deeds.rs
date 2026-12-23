@@ -29,6 +29,19 @@ fn a_start_up_file_put_back_reads_as_changed() {
 }
 
 #[test]
+fn a_plugin_for_every_title_reads_as_a_system_file() {
+    let everywhere = "/luma/plugins/default.3gx";
+    let app = with_steps(&[download("lantern.3gx", everywhere)]);
+    let mut bench = placed("store-every-title", &[app], &PLAIN);
+    let (told, facts) = told(&mut bench);
+    assert_eq!(told[0], "Changes a system file: default.3gx");
+    assert_eq!(value(&facts, "System file"), Some(everywhere));
+    let sheet = prompt(&mut bench);
+    assert_eq!(sheet.confirm.map(|yes| yes.label), Some("Install".into()), "{told:?}");
+    assert_eq!(sheet.lines[0].tone, Tone::Warn);
+}
+
+#[test]
 fn a_deleted_system_folder_reads_as_deleted() {
     let app = with_steps(&[step("rmdir", &["directory", "/luma"])]);
     let mut bench = placed("store-deletes-system", &[app], &PLAIN);

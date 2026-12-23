@@ -320,16 +320,21 @@ fn what_could_not_be_read_offers_another_try() {
 }
 
 #[test]
-fn a_start_up_file_of_an_app_goes_only_from_the_console() {
-    let boot = Made { files: "/boot.3dsx", ..made("Cedar Three", "three", "/boot.3dsx", &[]) };
-    let mut bench = stood("store-every-start", &trio(boot), &["Cedar Three", BOTH[0], BOTH[1]]);
-    option(&mut bench, "Update all");
-    let sheet = prompt(&mut bench);
-    assert_eq!((sheet.title.as_str(), lines(&sheet)), ("Update 3 apps?", vec!["Changes a start-up file: boot.3dsx"]));
-    answer_from_page(&mut bench, Key::Y);
-    assert!(asked(&mut bench).is_some());
-    answer(&mut bench, Key::Y);
-    assert_eq!(asked(&mut bench), None);
-    finish(&mut bench);
-    assert_eq!(bench.app.state.finished_installs().len(), 6);
+fn a_start_up_or_system_file_of_an_app_goes_only_from_the_console() {
+    for (test, files, told) in [
+        ("start", "/boot.3dsx", "Changes a start-up file: boot.3dsx"),
+        ("plugin", "/luma/plugins/default.3gx", "Changes a system file: default.3gx"),
+    ] {
+        let third = Made { files, ..made("Cedar Three", "three", files, &[]) };
+        let mut bench = stood(&format!("store-every-{test}"), &trio(third), &["Cedar Three", BOTH[0], BOTH[1]]);
+        option(&mut bench, "Update all");
+        let sheet = prompt(&mut bench);
+        assert_eq!((sheet.title.as_str(), lines(&sheet)), ("Update 3 apps?", vec![told]));
+        answer_from_page(&mut bench, Key::Y);
+        assert!(asked(&mut bench).is_some());
+        answer(&mut bench, Key::Y);
+        assert_eq!(asked(&mut bench), None);
+        finish(&mut bench);
+        assert_eq!(bench.app.state.finished_installs().len(), 6);
+    }
 }

@@ -228,6 +228,55 @@ fn what_luma_loads_into_this_app_is_known() {
 }
 
 #[test]
+fn what_luma_loads_into_every_title_is_named_alone_and_kept_from_unsigned_stores() {
+    for path in [
+        "/luma/plugins/default.3gx",
+        "/luma/plugins/user_param.bin",
+        "/Luma/Plugins/USER_PARAM.BIN",
+        "/luma/plugins/USER_P~1.BIN",
+    ] {
+        assert!(is_named_alone(path) && is_guarded(path) && !is_start_file(path), "{path}");
+        let unsigned = Fault { failure: Failure::ScriptUnsigned, detail: Some(path.into()) };
+        assert_eq!([true, false].map(|is_signed| refusal(path, is_signed)), [None, Some(unsigned)], "{path}");
+    }
+    for path in ["/luma/plugins/user_param.txt", "/luma/plugins/0004000000000100/user_param.bin", "/user_param.bin"] {
+        assert!(!is_guarded(path), "{path}");
+    }
+}
+
+#[test]
+fn an_unsigned_store_reaches_only_games_folders_below_the_plugins() {
+    let unsigned = |path: &str| Some(Fault { failure: Failure::ScriptUnsigned, detail: Some(path.into()) });
+    for path in [
+        "/luma/plugins/a.3gx",
+        "/luma/plugins/.swap",
+        "/LUMA/plugins/a.3nx",
+        "/luma/plugins/pack/a.3gx",
+        "/luma/plugins/000400~2/a.3gx",
+        "/luma/plugins/0004001000021000/a.3gx",
+        "/luma/plugins/000400000F3D5E00/a.3gx",
+        "/cheats/000400000F3D5E00.txt",
+        "/Cheats/000400~1.TXT",
+        "/luma/customversion_sys.txt",
+        "/a.firm",
+    ] {
+        assert_eq!(refusal(path, false), unsigned(path), "{path}");
+        assert_eq!(refusal(path, true), None, "{path}");
+    }
+    for path in [
+        "/luma/plugins",
+        "/luma/plugins/0004000000000100",
+        "/luma/plugins/0004000000000100/a.3gx",
+        "/luma/plugins/0004000000000100/lang/en.txt",
+        "/luma/titles/0004000000000100/code.ips",
+        "/cheats/0004000000000100.txt",
+        "/3ds/cheats/000400000F3D5E00.txt",
+    ] {
+        assert_eq!(refusal(path, false), None, "{path}");
+    }
+}
+
+#[test]
 fn start_up_programs_and_settings_are_named_by_themselves() {
     for path in ["/boot.firm", "/Boot.3dsx", "/a/b.firm", "/luma/payloads/a.FIRM", "/LUMA/Config.ini"] {
         assert!(is_named_alone(path), "{path}");

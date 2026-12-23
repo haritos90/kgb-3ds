@@ -140,3 +140,32 @@ fn a_folder_already_there_is_not_asked_about() {
     rig.serve("/a.zip", &zip(&[("luma/", b""), ("luma/new/", b"")]));
     assert_eq!(asked(&rig, &[ARCHIVE, UNPACK, DELETE_ARCHIVE], false).0, guarded(&["/luma/new"]));
 }
+
+#[test]
+fn a_file_loaded_into_every_title_is_named_or_asked_about() {
+    for file in ["default.3gx", "user_param.bin", "USER_PARAM.BIN"] {
+        let (rig, at) = (rig(&format!("every-title-{file}")), format!("/luma/plugins/{file}"));
+        let fetch = ("downloadFile", &["file", "https://example.com/a", "output", &at][..]);
+        rig.serve("/a", b"named");
+        assert_eq!(named(&[fetch]), [at.as_str()]);
+        rig.run(&[fetch]).unwrap();
+        rig.serve("/a.zip", &zip(&[("luma/plugins/b.3gx", b"b"), (&at[1..], b"asked")]));
+        // Not even the folder's name speaks for it.
+        for (to, is_yes) in [("/luma/plugins", false), ("/luma/plugins/", true)] {
+            let into = ["file", "/a.zip", "input", "^luma/plugins", "output", to];
+            let steps = [ARCHIVE, extract(&into), DELETE_ARCHIVE];
+            assert!(named(&steps).is_empty());
+            let end = if is_yes { Ok(()) } else { Err(Fault::cancelled()) };
+            assert_eq!(asked(&rig, &steps, is_yes), (guarded(&[&at]), end));
+            assert_eq!(rig.card().len(), if is_yes { 2 } else { 1 });
+        }
+        let gone = ("rmdir", &["directory", "/luma/plugins"][..]);
+        rig.put("luma/plugins/mine.3gx", "mine");
+        let follow = rig.start(order("Sample", "a", &[gone]));
+        assert_eq!(answer(&follow, true), Ask::Remove(listed(&["/luma/plugins"])));
+        assert_eq!(answer(&follow, false), guarded(&[&at]));
+        assert_eq!((rig.end(&follow), rig.card().len()), (Err(Fault::cancelled()), 3));
+        let moved = ("move", &["old", "/luma/plugins", "new", "/kept"][..]);
+        assert_eq!(asked(&rig, &[moved], true), (guarded(&[&at]), Ok(())));
+    }
+}

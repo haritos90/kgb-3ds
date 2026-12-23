@@ -21,12 +21,14 @@ const PAYLOADS: &str = "/luma/payloads";
 /// Folders no script may reach.
 const CLOSED: [&str; 2] = [TITLE_DATA, dirs::APP];
 const LUMA: &str = "/luma";
-/// Luma3DS's plugins, free to change.
+/// Luma3DS's plugins, most of them free to change.
 const PLUGINS: &str = "/luma/plugins";
-/// The plugin that Luma3DS loads into every title.
-const DEFAULT_PLUGIN: &str = "/luma/plugins/default.3gx";
+/// A plugin for every title, and what names one.
+const LOADED_EVERYWHERE: [&str; 2] = ["/luma/plugins/default.3gx", "/luma/plugins/user_param.bin"];
 /// Game patches, one folder for each title.
 const PATCHES: &str = "/luma/titles";
+/// Rosalina's cheats, one file for each title.
+const CHEATS: &str = "/cheats";
 /// Folders whose every change is named first.
 const NAMED: [&str; 3] = [LUMA, "/gm9", "/private"];
 /// Kinds of files that are a program each.
@@ -95,22 +97,40 @@ fn holds_closed(path: &str) -> bool {
     path == "/" || CLOSED.iter().any(|folder| paths::is_inside(path, folder))
 }
 
+/// The name inside `folder` that is or holds `path`.
+fn entry<'p>(folder: &str, path: &'p str) -> Option<&'p str> {
+    path.split('/').nth(folder.split('/').count()).filter(|_| paths::is_inside(folder, path))
+}
+
+/// Whether `path` lies in an ordinary title's folder in `folder`.
+fn is_of_title(folder: &str, path: &str) -> bool {
+    entry(folder, path).and_then(title_id::parse).is_some_and(|title| !title_id::is_system(title))
+}
+
 /// Whether `path` is a plugin or patches an ordinary title.
 fn is_open_in_luma(path: &str) -> bool {
-    let is_patch = || {
-        let title = path.split('/').nth(PATCHES.split('/').count()).and_then(title_id::parse);
-        paths::is_inside(PATCHES, path) && title.is_some_and(|title| !title_id::is_system(title))
-    };
-    is_within(PLUGINS, path) || is_patch()
+    is_within(PLUGINS, path) || is_of_title(PATCHES, path)
+}
+
+/// Whether Luma3DS loads `path` into every title.
+fn is_loaded_everywhere(path: &str) -> bool {
+    LOADED_EVERYWHERE.iter().any(|file| may_name(path, file))
 }
 
 /// Whether Luma3DS loads `path` into this app.
-pub fn is_loaded_here(path: &str) -> bool {
-    let is_ours = |folder: &str| {
-        let title = path.split('/').nth(folder.split('/').count()).filter(|_| paths::is_inside(folder, path));
-        title.is_some_and(|title| title_id::parse(title) == Some(title_id::OWN) || paths::is_short_name(title))
-    };
-    paths::is_same(DEFAULT_PLUGIN, path) || is_ours(PLUGINS) || is_ours(PATCHES)
+fn is_loaded_here(path: &str) -> bool {
+    let is_ours = |title: &str| title_id::parse(title) == Some(title_id::OWN) || paths::is_short_name(title);
+    is_loaded_everywhere(path)
+        || [PLUGINS, PATCHES].iter().any(|folder| entry(folder, path).is_some_and(is_ours))
+        || entry(CHEATS, path).is_some_and(|file| is_ours(paths::stem(file)))
+}
+
+/// Why a store's script may not change `path`.
+pub fn refusal(path: &str, is_signed: bool) -> Option<Fault> {
+    // Luma3DS reads what lies there beside the titles' folders.
+    let is_loose = || paths::is_inside(PLUGINS, path) && !is_of_title(PLUGINS, path);
+    let is_kept = !is_signed && (is_guarded(path) || is_loaded_here(path) || is_loose());
+    is_kept.then(|| Fault { failure: Failure::ScriptUnsigned, detail: Some(path.into()) })
 }
 
 /// Whether `path` may name `file`, by short names too.
@@ -123,6 +143,7 @@ pub fn may_name(path: &str, file: &str) -> bool {
 /// Whether `path` is named by itself, never by its folder.
 pub fn is_named_alone(path: &str) -> bool {
     paths::has_extension(paths::name(path), &PROGRAM)
+        || is_loaded_everywhere(path)
         || START_FILES.iter().chain([&LUMA_CONFIG]).any(|file| paths::is_same(file, path))
 }
 
@@ -138,8 +159,7 @@ pub fn is_start_file(path: &str) -> bool {
 
 /// The title that the patch at `path` changes.
 pub fn patched(path: &str) -> Option<u64> {
-    let title = path.split('/').nth(PATCHES.split('/').count())?;
-    title_id::parse(title).filter(|_| paths::is_inside(PATCHES, path))
+    entry(PATCHES, path).and_then(title_id::parse)
 }
 
 /// The file `text` names, if a script may reach it.
