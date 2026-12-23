@@ -405,7 +405,7 @@ impl Source {
             {
                 continue;
             }
-            let is_there = |placed: &Placed, path: &str| placed.is_new(path) && placed.stands(self.fs.as_ref(), path);
+            let is_there = |placed: &Placed, path: &str| placed.is_new(path) && placed.owns(self.fs.as_ref(), path);
             let files = own().flat_map(|own| own.placed.files().map(move |file| (&own.placed, &file.path)));
             let partial = if own().all(|own| own.is_unfinished) {
                 files.filter(|(placed, path)| is_there(placed, path)).map(|(_, path)| path.clone()).collect()

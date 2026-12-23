@@ -84,7 +84,7 @@ fn crc(bytes: &[u8]) -> u32 {
 }
 
 /// A ZIP that holds one file.
-fn zip(name: &str, bytes: &[u8]) -> Vec<u8> {
+pub(super) fn zip(name: &str, bytes: &[u8]) -> Vec<u8> {
     let mut zip = Zip::new(0);
     let head = zip.begin(name);
     let end = zip.end(crc(bytes), bytes.len() as u64);

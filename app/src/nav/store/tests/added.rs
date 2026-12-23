@@ -1,6 +1,7 @@
 //! Added stores through the app, on made-up sites.
 
 mod adding;
+mod by_hand;
 mod forgetting;
 mod holding;
 mod installing;

@@ -304,6 +304,24 @@ fn an_app_one_step_back_is_outdated_whatever_the_scan_tells() {
 }
 
 #[test]
+fn a_program_one_step_back_is_outdated_though_its_scan_looks_newest() {
+    let shop = shop("back-scanned");
+    let (rig, app) = (&shop.rig, vec![release("Leaf", &[], &["%3DSX%/leaf.3dsx"])]);
+    let rows = installed(&[], &["/3ds/leaf.3dsx"], &[]);
+    let standing = || {
+        let own = seen(&shop, app.clone(), &rows, &rig.store.noted().unwrap().installed, &[]).remove(0);
+        (own.standing, own.version, own.is_noted)
+    };
+    for text in ["one", "newer"] {
+        place(rig, &StoreId::of(LINK).origin(), "Leaf", "/3ds/leaf.3dsx", text);
+    }
+    assert_eq!(standing(), (Standing::Current, Some("v1.0".into()), true));
+    let entry = undo::entries(rig.fs.as_ref(), &rig.state).unwrap().pop().unwrap().id;
+    undo::restore(rig.fs.as_ref(), &rig.state, entry).unwrap();
+    assert_eq!(standing(), (Standing::Outdated, None, true));
+}
+
+#[test]
 fn files_of_a_stopped_run_are_no_app() {
     let shop = shop("stopped");
     shop.rig.put("skins/leaf.png", "x");
