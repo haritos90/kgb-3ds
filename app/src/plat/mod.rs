@@ -69,7 +69,7 @@ pub use keys::{buttons, keys_repeating, repeat_keys};
 use power::clock_mhz;
 pub use power::{
     Held, backlight, full_speed, hook_apt, hook_panics, is_close_ordered, is_home_asked, perform, release,
-    sleep_when_asked, take_resumed, take_woke,
+    sleep_when_asked, take_home_rejected, take_resumed, take_woke,
 };
 use result::{check, from_ctru};
 pub use sockets::Service as SocketService;

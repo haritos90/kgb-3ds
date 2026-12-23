@@ -30,6 +30,21 @@ fn power_waits_for_writing_and_acts_in_the_first_pass_after() {
 }
 
 #[test]
+fn a_home_press_the_system_rejected_acts_once_the_work_ends() {
+    let mut bench = Bench::new(&Settings::default());
+    let install = writing(&bench.state);
+    bench.console.rejected += 1;
+    assert_eq!((bench.heed_jump(), bench.heed_jump()), (0, 0));
+    assert_eq!(bench.console.told_waits, 1, "said once");
+    drop(install);
+    assert_eq!((bench.heed_jump(), bench.heed_jump()), (1, 1), "a press goes HOME once");
+    // The work ended before the press was told of.
+    bench.console.rejected += 1;
+    assert_eq!((bench.heed_jump(), bench.heed_jump()), (2, 2));
+    assert_eq!(bench.console.told_waits, 1);
+}
+
+#[test]
 fn a_press_with_nothing_written_acts_at_once() {
     let mut bench = Bench::new(&Settings::default());
     bench.console.presses += 1;

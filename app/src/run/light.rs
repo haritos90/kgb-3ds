@@ -79,6 +79,11 @@ impl Shell for Console<'_> {
         plat::is_home_asked()
     }
 
+    fn take_home_rejected(&mut self) -> bool {
+        // The button test only shows the press.
+        plat::take_home_rejected() && !self.nav.is_testing()
+    }
+
     fn jump(&mut self) {
         self.apt.jump_to_home_menu();
     }

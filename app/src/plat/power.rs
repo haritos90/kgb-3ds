@@ -11,9 +11,9 @@ use ctru::services::ptm::sysm::PTMSysM;
 use ctru_sys::{
     APT_DoApplicationJump, APT_HardwareResetAsync, APT_HookType, APT_PrepareToDoApplicationJump, APTHOOK_ONEXIT,
     APTHOOK_ONRESTORE, APTHOOK_ONSLEEP, APTHOOK_ONSUSPEND, APTHOOK_ONWAKEUP, GSPLCD_PowerOffBacklight,
-    GSPLCD_PowerOnBacklight, GSPLCD_SCREEN_BOTH, aptHandleSleep, aptHook, aptHookCookie, aptSetChainloader,
-    aptSetChainloaderArgs, aptShouldClose, aptShouldJumpToHome, aptUnhook, gspLcdExit, gspLcdInit, osSetSpeedupEnable,
-    srvPublishToSubscriber,
+    GSPLCD_PowerOnBacklight, GSPLCD_SCREEN_BOTH, aptCheckHomePressRejected, aptHandleSleep, aptHook, aptHookCookie,
+    aptSetChainloader, aptSetChainloaderArgs, aptShouldClose, aptShouldJumpToHome, aptUnhook, gspLcdExit, gspLcdInit,
+    osSetSpeedupEnable, srvPublishToSubscriber,
 };
 use server::lock::LockExt;
 use server::platform::{HMAC_BYTES, Handoff, Media, PARAMETER_BYTES, Power};
@@ -213,6 +213,12 @@ pub fn sleep_when_asked() {
 pub fn is_home_asked() -> bool {
     // SAFETY: reads libctru's flags; takes nothing.
     unsafe { aptShouldJumpToHome() }
+}
+
+/// Whether HOME was pressed while not allowed; told once.
+pub fn take_home_rejected() -> bool {
+    // SAFETY: reads and clears one flag of libctru's.
+    unsafe { aptCheckHomePressRejected() }
 }
 
 /// Whether the system ordered the app to close.

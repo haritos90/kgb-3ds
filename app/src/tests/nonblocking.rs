@@ -71,6 +71,10 @@ impl Shell for TestShell<'_> {
         false
     }
 
+    fn take_home_rejected(&mut self) -> bool {
+        false
+    }
+
     fn jump(&mut self) {}
 
     fn say_jump_waits(&mut self) {}

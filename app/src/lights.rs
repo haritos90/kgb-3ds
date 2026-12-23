@@ -36,6 +36,8 @@ pub trait Shell {
     fn set_sleep_allowed(&mut self, is_on: bool);
     /// Whether HOME or POWER asks for the HOME Menu.
     fn is_jump_asked(&self) -> bool;
+    /// Whether HOME was pressed while held off, told once.
+    fn take_home_rejected(&mut self) -> bool;
     /// Goes to the HOME Menu; returns when back.
     fn jump(&mut self);
     /// The screens say that the button waits.
@@ -81,6 +83,8 @@ enum HomePress {
     Heeded,
     /// Until nothing is written; the screens said so.
     Waits,
+    /// The same for HOME, which the system forgets.
+    WaitsForHome,
 }
 
 /// A frame's keys and taps, as the lights read them.
@@ -343,11 +347,16 @@ impl Lights {
 
     /// Goes to HOME when asked, once nothing is written.
     pub fn heed_jump(&mut self, shell: &mut impl Shell, state: &State) {
-        let is_asked = shell.is_jump_asked();
-        let press = if is_asked && state.is_writing() { HomePress::Waits } else { HomePress::Heeded };
+        let is_home = shell.take_home_rejected() || self.home_press == HomePress::WaitsForHome;
+        let is_asked = is_home || shell.is_jump_asked();
+        let press = match is_home {
+            _ if !is_asked || !state.is_writing() => HomePress::Heeded,
+            true => HomePress::WaitsForHome,
+            false => HomePress::Waits,
+        };
         let before = std::mem::replace(&mut self.home_press, press);
         match press {
-            HomePress::Waits if before != press => {
+            HomePress::Waits | HomePress::WaitsForHome if before == HomePress::Heeded => {
                 // Dark screens would hide the note.
                 if self.is_dark && !self.is_lid_dark {
                     self.light(shell, state, true);
@@ -355,7 +364,7 @@ impl Lights {
                 shell.say_jump_waits();
             }
             HomePress::Heeded if is_asked => shell.jump(),
-            HomePress::Waits | HomePress::Heeded => {}
+            HomePress::Waits | HomePress::WaitsForHome | HomePress::Heeded => {}
         }
     }
 

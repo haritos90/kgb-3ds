@@ -57,6 +57,8 @@ struct Console {
     slept_unserved: usize,
     /// Presses of HOME or POWER; a jump answers one.
     presses: usize,
+    /// Presses of HOME while held off; told once.
+    rejected: usize,
     jumps: usize,
     /// How often the screens said that the button waits.
     told_waits: usize,
@@ -80,6 +82,7 @@ impl Console {
             dropped: Vec::new(),
             slept_unserved: 0,
             presses: 0,
+            rejected: 0,
             jumps: 0,
             told_waits: 0,
             unsaved: "",
@@ -133,6 +136,10 @@ impl Shell for Console {
 
     fn is_jump_asked(&self) -> bool {
         self.presses > self.jumps
+    }
+
+    fn take_home_rejected(&mut self) -> bool {
+        std::mem::take(&mut self.rejected) > 0
     }
 
     fn jump(&mut self) {
