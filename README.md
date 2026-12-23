@@ -97,6 +97,8 @@ signed	1795700000
 
 A console that has a table with a time takes no table with an earlier time, with no time, or with the same time and another SHA-256. A second line that is missing or looks different counts as no time.
 
+`homebrew.sha256` may have a third line: `icons`, one tab, and the first 32 hex digits of the SHA-256 of `homebrew.icons`, one file with the icons of the apps. After each successful homebrew check KGB fetches it when that line names another file than the one on the console. It comes from GitHub alone, not from `/3ds/kgb/import`.
+
 #### Protected NAND files
 
 Over Wi-Fi, KGB holds back files that identify the console anywhere in internal memory: security info, friend code seed, SD key, hardware calibration, ticket list, temporary title list, DSi factory logs, hardware info, settings, key file and everything inside the system saves folder (Wi-Fi passwords and parental PIN). Renamed copies on the console, system saves moved out of their folder and copies on the SD card are not covered; on-console **Files** can still copy them all.
