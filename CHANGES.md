@@ -2,6 +2,12 @@
 
 Newest first. Each release adds a section with one short line per change a player can see.
 
+## 0.39.4
+
+- Store, Music: the section, view, sorting and filters you choose stay after a restart and after an update; each store you added keeps its own
+- Store: an app opened from Titles leaves your filters as they are when they already show it
+- Web page: sorting and filters in Files, Titles, Log and Store stay in the browser
+
 ## 0.39.3
 
 - Titles, Store: an app is told by the name it shows on the console too, so it is no longer taken for another with the same title ID
