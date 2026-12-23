@@ -18,6 +18,7 @@ use server::state::{SignInLink, State, Which};
 use server::storage::Storage;
 use server::storage::joined::Storages;
 use server::storage::saves::Saves;
+use server::store::sources::Sources;
 use server::time;
 use server::toast::Toast;
 
@@ -37,7 +38,7 @@ mod store;
 
 use installer::{InstallerSlot, LastLinks};
 pub use store::StoreOpener;
-use store::StoreSlot;
+use store::{StoreSlot, StoresWork};
 
 /// What a server job off the screen thread ended with.
 enum Outcome {
@@ -124,6 +125,9 @@ pub struct App {
     installer: InstallerSlot,
     /// The Store's engine, opened at its first use.
     store: StoreSlot,
+    /// The stores added by link.
+    pub stores: Arc<Sources>,
+    stores_work: StoresWork,
     /// Refreshes cached last links off the screen thread.
     last_links: LastLinks,
     /// Starts or stops a server, one at a time.
@@ -167,6 +171,7 @@ impl App {
         plat.set_verbose(state.wants_verbose());
         let storages = storages(&plat, &sd, &state, settings.has_nand_access());
         let homebrew = Homebrew::new(sd.as_ref(), Instant::now(), time::now(), keys);
+        let stores = store::sources(&plat, &sd, &state);
         let app = App {
             plat,
             sd,
@@ -182,6 +187,8 @@ impl App {
             homebrew,
             installer: InstallerSlot::default(),
             store: StoreSlot::default(),
+            stores,
+            stores_work: StoresWork::default(),
             last_links: LastLinks::default(),
             serving: Lane::default(),
             saver: settings::Saver::default(),
@@ -369,6 +376,7 @@ impl App {
             || !self.serving.is_free()
             || !self.saver.is_free()
             || self.homebrew.is_writing()
+            || self.stores_work.is_running()
             || !self.nand_open.is_free()
             || self.noted_jumps.is_settling();
         // Requests that just ended may have paused; none resumes now.

@@ -409,11 +409,12 @@ impl App {
         if let Some(due) = self.due_checks(has_wifi, now).filter(|_| !self.homebrew.is_running()) {
             self.start_checks(due, false);
         }
+        self.tick_stores(&self.moment(Check::List, has_wifi, now));
     }
 
     /// Whether a check runs, or would start with Wi-Fi.
     pub fn wants_network(&self, now: Instant) -> bool {
-        self.homebrew.is_running() || self.due_checks(true, now).is_some()
+        self.homebrew.is_running() || self.stores.is_waiting() || self.due_checks(true, now).is_some()
     }
 
     /// The checks that are due: each launch, once settled.
