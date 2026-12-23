@@ -36,7 +36,6 @@
 //! range completes, so a later match can reference the filtered bytes.
 
 use alloc::collections::VecDeque;
-use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::bitreader::BitReader;
@@ -89,7 +88,7 @@ pub fn unpack(
     dict_size: u64,
     is_stopped: crate::Stop<'_>,
 ) -> Result<Vec<u8>> {
-    let mut u = Unpacker::new(dict_size);
+    let mut u = Unpacker::new(dict_size)?;
     u.begin_member(unpacked_size)?;
     u.run(data, is_stopped)?;
     u.finish()
@@ -123,15 +122,15 @@ pub struct Unpacker {
 
 impl Unpacker {
     /// A decompressor with a `dict_size`-byte window.
-    pub fn new(dict_size: u64) -> Unpacker {
+    pub fn new(dict_size: u64) -> Result<Unpacker> {
         let dict_limit = (dict_size.max(64 * 1024)) as usize;
         // Round the window up to a power of two so the mask is a single AND.
         let mut cap = 1usize;
         while cap < dict_limit {
             cap <<= 1;
         }
-        Unpacker {
-            window: vec![0u8; cap],
+        Ok(Unpacker {
+            window: crate::window(cap)?,
             window_mask: cap - 1,
             dict_limit,
             len: 0,
@@ -144,7 +143,7 @@ impl Unpacker {
             filters: VecDeque::new(),
             last_filter_start: 0,
             last_filter_len: 0,
-        }
+        })
     }
 
     /// Declare a new member. `unpacked_size` is checked at [`finish`].

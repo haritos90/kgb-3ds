@@ -89,8 +89,19 @@ const MAX_PENDING_FILTERS: usize = 8192;
 /// Not in the published 0.1.11.
 type Stop<'a> = &'a dyn Fn() -> bool;
 
-// The published 0.1.11 lets a member grow as it is written, which ends the
-// process when memory is short. The next two answer with an error instead.
+// The published 0.1.11 lets a member grow as it is written and makes its
+// window with `vec!`, which ends the process when memory is short. The next
+// three answer with an error instead.
+/// A window of `size` zeros.
+fn window(size: usize) -> Result<alloc::vec::Vec<u8>> {
+    let mut window = alloc::vec::Vec::new();
+    window
+        .try_reserve_exact(size)
+        .map_err(|_| Error::Unsupported("no memory for the window"))?;
+    window.resize(size, 0);
+    Ok(window)
+}
+
 /// Makes room for `more` bytes behind `out`.
 fn reserve(out: &mut alloc::vec::Vec<u8>, more: u64) -> Result<()> {
     usize::try_from(more)

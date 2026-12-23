@@ -142,7 +142,7 @@ pub fn unpack(data: &[u8], unp_size: u64, is_stopped: crate::Stop<'_>) -> Result
     } else {
         1usize << (64 - (unp_size | 1).leading_zeros())
     };
-    let mut d = Unpacker3::new(window_size);
+    let mut d = Unpacker3::new(window_size)?;
     d.decode_member(data, unp_size, is_stopped)?;
     Ok(d.out)
 }
@@ -417,10 +417,10 @@ impl Unpacker3 {
     /// Create an unpacker with a `window_size`-byte circular window.
     ///
     /// `window_size` must be a power of two.
-    pub fn new(window_size: usize) -> Unpacker3 {
+    pub fn new(window_size: usize) -> Result<Unpacker3> {
         debug_assert!(window_size.is_power_of_two());
-        Unpacker3 {
-            window: vec![0u8; window_size],
+        Ok(Unpacker3 {
+            window: crate::window(window_size)?,
             mask: window_size - 1,
             out: Vec::new(),
             member_base: 0,
@@ -441,7 +441,7 @@ impl Unpacker3 {
             is_ppmd_block: false,
             ppmd_escape: 2,
             ppmd_eod: false,
-        }
+        })
     }
 
     /// Decode one member's packed data, returning the member's bytes.
@@ -1520,12 +1520,21 @@ mod tests {
 
     // ------------------------------------------- distance-cache semantics
 
+    /// A window no memory holds is an error, for both formats.
+    #[test]
+    fn a_window_past_the_memory_is_refused() {
+        const PAST: u64 = 1 << 63;
+        let refused = Some(Error::Unsupported("no memory for the window"));
+        assert_eq!(crate::unpack::Unpacker::new(PAST).err(), refused);
+        assert_eq!(Unpacker3::new(PAST as usize).err(), refused);
+    }
+
     /// Old-distance match (259..=262): move-to-front of slot k — rotate
     /// the first k+1 slots and nothing else. A new match inserts at the
     /// front, shifting all four.
     #[test]
     fn old_distance_match_moves_only_its_slot_to_the_front() {
-        let mut d = Unpacker3::new(4);
+        let mut d = Unpacker3::new(4).unwrap();
         assert_eq!(d.oldoffset, [u32::MAX; 4]);
         // Four new distances fill the cache: insert-at-front each time.
         d.remember_new_distance(10);
@@ -1788,7 +1797,7 @@ mod tests {
     #[test]
     fn window_wraps_at_the_dictionary_ceiling() {
         const WIN: usize = 1 << 22; // 4 MiB
-        let mut d = Unpacker3::new(WIN);
+        let mut d = Unpacker3::new(WIN).unwrap();
         // Fill the window with 0xAA, then 100 distinctive tail bytes. The
         // tail overwrites the first 100 slots of the window.
         let mut fill = vec![0xAAu8; WIN];
@@ -1919,7 +1928,7 @@ mod tests {
         never_panics(&corpus_refs, 500, "unpack3", |data| {
             let _ = unpack(data, 64, &|| false);
             let _ = unpack(data, 1 << 20, &|| false);
-            let mut d = Unpacker3::new(256);
+            let mut d = Unpacker3::new(256).unwrap();
             let _ = d.run_member(data, 64, &|| false);
             let _ = d.write_stored(data);
         });
@@ -1928,7 +1937,7 @@ mod tests {
     /// Stored members put raw bytes in the window for later solid members.
     #[test]
     fn write_stored_feeds_the_window_for_later_members() {
-        let mut d = Unpacker3::new(64);
+        let mut d = Unpacker3::new(64).unwrap();
         d.write_stored(b"hello world!").unwrap();
         // A compressed member matching "world" back at distance 7.
         let mut w = stream_prefix();

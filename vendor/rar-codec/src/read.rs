@@ -437,7 +437,7 @@ impl<'a> Archive<'a> {
                         .map(|e| e.dictionary_size)
                         .max()
                         .unwrap_or(0);
-                    SolidDecoder::Rar5(crate::unpack::Unpacker::new(dict))
+                    SolidDecoder::Rar5(crate::unpack::Unpacker::new(dict)?)
                 }
                 Format::Rar4 => {
                     // The rar3 window must cover the whole group output
@@ -456,7 +456,7 @@ impl<'a> Archive<'a> {
                     } else {
                         1usize << (64 - (total | 1).leading_zeros())
                     };
-                    SolidDecoder::Rar4(crate::unpack3::Unpacker3::new(window))
+                    SolidDecoder::Rar4(crate::unpack3::Unpacker3::new(window)?)
                 }
             };
             *cache = SolidCache::Decoded {
