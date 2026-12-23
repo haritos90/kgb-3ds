@@ -7,6 +7,7 @@ use server::state::Which;
 use server::storage::STORE_FILE;
 
 use super::*;
+use crate::nav::store::work::Work;
 use crate::tests::SlowFs;
 
 /// A body that stops halfway, and its release.
@@ -93,6 +94,28 @@ fn removal_past_undo_says_so_and_b_keeps_the_app() {
     answer(&mut bench, Key::Y);
     finish(&mut bench);
     assert_eq!(on_card(&bench, LANTERN), None);
+}
+
+#[test]
+fn remove_is_offered_while_anything_of_the_app_is_left() {
+    let app = with_steps(&[download("late.bin", "/3ds/lantern/late.bin")]);
+    let mut bench = placed("store-leftovers", &[app], &[("lantern.3dsx", b"new"), ("late.bin", b"late")]);
+    // The folder was there before, so no run made it.
+    bench.app.sd.mkdirs("/3ds/lantern").unwrap();
+    run(&mut bench, "Install");
+    finish(&mut bench);
+    for (path, is_offered) in [(LANTERN, true), ("/3ds/lantern/late.bin", false)] {
+        bench.app.sd.remove_file(path).unwrap();
+        // The next job's end brings another look at the note.
+        bench.nav.store.work = Work::default();
+        bench.nav.titles.reload_homebrew();
+        settle(&mut bench);
+        assert_eq!(standing(&mut bench), Standing::Absent);
+        bench.press(Key::X);
+        let is_there = pairs(&menu(&mut bench)).iter().any(|(name, _)| *name == "Remove");
+        bench.press(Key::B);
+        assert_eq!(is_there, is_offered, "{path}");
+    }
 }
 
 #[test]

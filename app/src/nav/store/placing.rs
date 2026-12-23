@@ -332,7 +332,7 @@ impl Source {
         Ok(Leaves { is_kept: removal.is_kept(&self.state), removal })
     }
 
-    /// Which apps of the table the Store placed.
+    /// Which apps of the table the Store left something of.
     pub fn traces(&self) -> Vec<Trace> {
         let noted = self.noted_or_none();
         let mut traces: Vec<Trace> = Vec::new();
@@ -342,6 +342,14 @@ impl Source {
                 continue;
             }
             let own = || noted.all().filter(|other| other.is_of(&run.origin, &run.app));
+            let mut paths = own().flat_map(|own| own.placed.files()).map(|file| &file.path);
+            // One file tells; without any, folders or titles may.
+            if !paths.any(|path| self.fs.stat(path).is_ok())
+                && Removal::noted(self.fs.as_ref(), self.plat.as_ref(), &noted, &run.origin, &run.app)
+                    .is_ok_and(|removal| removal.is_gone())
+            {
+                continue;
+            }
             let is_there = |placed: &Placed, path: &str| placed.is_new(path) && placed.stands(self.fs.as_ref(), path);
             let files = own().flat_map(|own| own.placed.files().map(move |file| (&own.placed, &file.path)));
             let partial = if own().all(|own| own.is_unfinished) {
