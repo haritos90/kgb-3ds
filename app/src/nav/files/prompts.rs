@@ -20,6 +20,7 @@ use super::card::CardAction;
 use super::counting::SaveHint;
 use super::kinds;
 use super::panel::fact;
+use super::weighing::Weighing;
 
 use crate::language;
 use crate::nav::ctx::UndoRoom;
@@ -56,13 +57,26 @@ pub enum Blocked {
     Edit(NotOpened),
 }
 
+/// A delete's items and the room, until weighed.
+pub struct Unweighed {
+    pub weighing: Weighing,
+    pub items: Vec<Item>,
+    pub room: UndoRoom,
+}
+
+impl Unweighed {
+    /// Their weight, and what Undo then does with them.
+    pub fn found(&self) -> Option<(Weight, Undone)> {
+        let weight = self.weighing.weight()?;
+        Some((weight, Undone::of(self.room, self.items.clone(), Some(weight))))
+    }
+}
+
 /// What Undo does with the items of a delete.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Undone {
     /// The undo space is off.
     Off,
-    /// A folder is not weighed yet.
-    Unknown,
     All,
     /// This many go forever; the others come back.
     AllBut(usize),
@@ -79,7 +93,7 @@ impl Undone {
         }
     }
 
-    /// For `items`, those not covered erased; `weight` measured all.
+    /// For `items`, some not covered; until weighed, the worst.
     pub fn of(room: UndoRoom, items: Vec<Item>, weight: Option<Weight>) -> Undone {
         let limit = room.limit;
         let (kept, lost): (Vec<Item>, Vec<Item>) = items.into_iter().partition(|item| undo::covers(&item.path));
@@ -92,8 +106,7 @@ impl Undone {
         }
         let is_weighed = weight.is_some_and(|weight| weight.bytes <= limit);
         if !is_weighed && kept.iter().any(|item| item.is_folder) {
-            // The weight may be that of the items not covered.
-            return if weight.is_some() && lost.is_empty() { Undone::Nothing } else { Undone::Unknown };
+            return Undone::Nothing;
         }
         if lost.is_empty() { Undone::All } else { Undone::AllBut(lost.len()) }
     }
@@ -111,7 +124,7 @@ impl Undone {
     /// What the question says of its `count` items.
     pub fn line(self, count: usize) -> Option<Line> {
         let (label, count, tone) = match self {
-            Undone::Off | Undone::Unknown => return None,
+            Undone::Off => return None,
             Undone::All => (Label::PromptModsUndo, count, Tone::Muted),
             Undone::AllBut(lost) => (Label::PromptSomeForever, lost, Tone::Warn),
             Undone::Nothing => (Label::PromptModsForever, count, Tone::Warn),

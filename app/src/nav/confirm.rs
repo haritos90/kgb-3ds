@@ -24,7 +24,7 @@ use super::Flow;
 use super::files::clash::Clash;
 use super::files::counting::Counting;
 use super::files::edit::{Changed, Entering, Unsaved};
-use super::files::prompts::{self, Undone};
+use super::files::prompts::{self, Undone, Unweighed};
 use super::nand;
 use super::release::Release;
 use super::restart::Restart;
@@ -57,6 +57,8 @@ pub enum Ask {
         folders: usize,
         weight: Weight,
         undone: Undone,
+        /// What waits for the folders' weight.
+        unweighed: Option<Unweighed>,
         /// HOME Menu icons whose games go; none until read.
         icons: Option<usize>,
     },

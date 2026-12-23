@@ -1,13 +1,14 @@
 //! What a Delete's question says, and its job keeps to.
 
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 use server::config::{Settings, UndoSpace};
 use server::failure::Failure;
-use server::files::Weight;
+use server::files::{self as jobs, Weight};
 use server::lock::LockExt;
 use server::platform::{Media, Starts, Title};
-use server::state::{Finished, JobEnd, UndoSummary};
+use server::state::{Finished, JobEnd, Reach, UndoSummary};
 use ui::Label;
 use ui::model::{Key, Tone};
 
@@ -16,7 +17,7 @@ use crate::language;
 use crate::nav::files::manager::Measured;
 use crate::nav::tests::{choose, confirm, files, fill_card, prompt, select};
 use crate::platform::Platform;
-use crate::tests::Bench;
+use crate::tests::{Bench, root};
 use crate::whole::FsExt;
 
 /// More than any undo space holds.
@@ -102,19 +103,64 @@ fn with_the_undo_space_off_the_question_says_what_is_freed() {
     assert_eq!(ended(&bench), (JobEnd::Done, false));
 }
 
-#[test]
-fn a_folder_is_promised_nothing_until_it_is_weighed() {
-    let mut bench = files("ask-delete-folder", &["a.txt"]);
+/// `/roms` with a file of `bytes`, undo at its smallest.
+fn with_roms(name: &str, bytes: u64) -> Bench {
+    let mut bench = files(name, &["a.txt"]);
+    set_undo(&bench, UndoSpace::ALL[1]);
     bench.app.sd.mkdirs("/roms").unwrap();
-    bench.app.sd.write_all("/roms/game.nds", b"game").unwrap();
+    std::fs::File::create(root(name).join("roms/game.nds")).unwrap().set_len(bytes).unwrap();
     list_again(&mut bench);
-    assert_eq!(asked(&mut bench, &["roms"])[0], folder());
-    assert!(!said(&mut bench).iter().any(|(text, _)| text.starts_with("Undo")));
+    bench
+}
+
+#[test]
+fn a_folder_has_no_way_back_until_its_weight_fits_undo() {
+    let mut bench = with_roms("ask-delete-folder", 4);
+    // No thread is free, so nothing weighs it.
+    bench.fake.is_full.store(true, Ordering::Relaxed);
+    let forever = line("Undo cannot keep it: no way back", Tone::Warn);
+    assert_eq!(asked(&mut bench, &["roms"])[..2], [folder(), forever.clone()]);
+    // A better line leaves the held-back confirm as it is.
+    let since = bench.nav.ask_since;
+    let weight = Some(Weight { bytes: 4, items: 1 });
+    *bench.nav.files.manager.measured.locked() = Some(Measured { paths: vec!["/roms".into()], weight });
+    let kept = line("Undo puts it back", Tone::Muted);
+    assert_eq!(said(&mut bench)[..2], [folder(), kept.clone()]);
+    assert_eq!(bench.nav.ask_since, since);
     bench.press(Key::B);
-    choose(&mut bench, "roms", Action::Properties);
+
+    *bench.nav.files.manager.measured.locked() = None;
+    bench.fake.is_full.store(false, Ordering::Relaxed);
+    assert_eq!(asked(&mut bench, &["roms"])[..2], [folder(), kept]);
+    confirm(&mut bench);
     bench.screens();
+    assert_eq!(ended(&bench), (JobEnd::Done, true));
+
+    let mut bench = with_roms("ask-delete-folder-large", UndoSpace::ALL[1].bytes() + 1);
+    assert_eq!(asked(&mut bench, &["roms"])[..2], [folder(), forever]);
+    let some = asked_beside_own(&mut bench);
+    assert_eq!(some[1], line("Undo cannot keep them: no way back", Tone::Warn));
+}
+
+/// Delete on `roms` with a folder that undo never covers.
+fn asked_beside_own(bench: &mut Bench) -> Vec<(String, Tone)> {
     bench.press(Key::B);
-    assert!(asked(&mut bench, &["roms"]).contains(&line("Undo puts it back", Tone::Muted)));
+    asked(bench, &["roms", "3ds"])
+}
+
+#[test]
+fn a_closed_question_stops_its_weighing() {
+    let mut bench = with_roms("ask-delete-closed", 4);
+    bench.fake.is_full.store(true, Ordering::Relaxed);
+    asked(&mut bench, &["roms"]);
+    let paths = vec!["/roms".to_string()];
+    *bench.nav.files.manager.measured.locked() = Some(Measured { paths: paths.clone(), weight: None });
+    let running = bench.app.state.begin(jobs::measure_job(&paths), 0, Reach::Anywhere);
+    bench.screens();
+    assert!(!running.transfer.is_cancelled());
+    bench.press(Key::B);
+    assert!(running.transfer.is_cancelled());
+    assert!(bench.nav.files.manager.measured.locked().is_none());
 }
 
 #[test]

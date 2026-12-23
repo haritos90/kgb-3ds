@@ -13,6 +13,7 @@ use ui::screens;
 
 use super::manager::Clipboard;
 use super::prompts::{base, tick};
+use super::weighing::Weighing;
 use super::{Ask, State};
 use crate::app::App;
 use crate::language;
@@ -32,7 +33,7 @@ pub struct Clash {
     /// Replaced items go forever, not to the undo space.
     pub is_lost: bool,
     /// Folders to replace, called lost until they are weighed.
-    unweighed: Vec<String>,
+    unweighed: Option<Weighing>,
     /// Bytes the undo space has left for them.
     room: u64,
 }
@@ -85,7 +86,7 @@ impl Clash {
             keeps_both: false,
             beside: None,
             is_lost: false,
-            unweighed: Vec::new(),
+            unweighed: None,
             room: 0,
         }
     }
@@ -122,12 +123,9 @@ impl Clash {
     }
 
     /// Takes the folders' weight once known; true when they fit.
-    pub fn weigh(&mut self, files: &State) -> bool {
-        if self.unweighed.is_empty() {
-            return false;
-        }
-        let Some(weight) = files.weight_of(&self.unweighed) else { return false };
-        self.unweighed.clear();
+    pub fn weigh(&mut self) -> bool {
+        let Some(weight) = self.unweighed.as_ref().and_then(Weighing::weight) else { return false };
+        self.unweighed = None;
         self.is_lost = weight.bytes > self.room;
         !self.is_lost
     }
@@ -218,7 +216,7 @@ impl State {
             keeps_both: false,
             beside,
             is_lost: false,
-            unweighed: Vec::new(),
+            unweighed: None,
             room: 0,
         };
         if clash.can_replace() {
@@ -240,11 +238,10 @@ impl State {
             return;
         }
         let into = |folder: &Entry| paths::join(&clash.target, &folder.name);
-        let unweighed: Vec<String> = folders.iter().map(into).collect();
+        let unweighed = folders.iter().map(into).collect();
         // A folder measured before may have grown.
         *self.manager.measured.locked() = None;
-        self.measure(app, &folders, unweighed.clone());
-        (clash.is_lost, clash.unweighed, clash.room) = (true, unweighed, room);
+        (clash.is_lost, clash.unweighed, clash.room) = (true, Some(self.weigh(app, &folders, unweighed)), room);
     }
 
     /// The name Keep both gives `path`, as listed here.

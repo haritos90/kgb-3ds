@@ -29,6 +29,7 @@ mod typing;
 pub(super) mod view;
 mod viewer;
 mod watching;
+mod weighing;
 mod work;
 
 use std::sync::Arc;

@@ -15,7 +15,7 @@ use super::change::refuses_secret;
 use super::clash::pasting;
 use super::looks::{Found, Item};
 use super::manager::{Clipboard, Typing};
-use super::prompts::Undone;
+use super::prompts::{Undone, Unweighed};
 use super::{Ask, Effect, Frame, Keys, Origin, Page, State, kinds};
 use crate::nav::nand;
 use crate::nav::titles::Launch;
@@ -316,7 +316,7 @@ impl State {
     }
 
     /// The question before `targets`, at `paths`, go.
-    fn ask_delete(&self, frame: &Frame, targets: &[Entry], paths: Vec<String>) -> Ask {
+    fn ask_delete(&mut self, frame: &Frame, targets: &[Entry], paths: Vec<String>) -> Ask {
         let folders = targets.iter().filter(|entry| entry.is_folder).count();
         let bytes = targets.iter().filter(|entry| !entry.is_folder).map(|entry| entry.size).sum();
         let count = targets.len() as u64;
@@ -324,11 +324,15 @@ impl State {
         let weight = measured.unwrap_or(Weight { bytes, items: count });
         let item =
             |(entry, path): (&Entry, &String)| undo::Item::stored(Kind::Deleted, path, entry.is_folder, entry.size);
-        let items = targets.iter().zip(&paths).map(item).collect();
-        let undone = Undone::of(frame.undo_room(), items, measured);
+        let (room, items) = (frame.undo_room(), targets.iter().zip(&paths).map(item).collect::<Vec<_>>());
+        let undone = Undone::of(room, items.clone(), measured);
+        // Only a light weight betters what the question says.
+        let is_waiting = measured.is_none() && undone != Undone::of(room, items.clone(), Some(Weight::default()));
+        let unweighed =
+            is_waiting.then(|| Unweighed { weighing: self.weigh(frame.app, targets, paths.clone()), items, room });
         let may_start = targets.iter().any(|entry| entry.is_folder || kinds::is_ds_game(&entry.name));
         let icons = nand::icons_now(frame.app, &paths).or((!may_start).then_some(0));
-        Ask::Delete { paths, folders, weight, undone, icons }
+        Ask::Delete { paths, folders, weight, undone, unweighed, icons }
     }
 
     fn act(&mut self, frame: &Frame, action: Action, from: Origin) -> Effect {

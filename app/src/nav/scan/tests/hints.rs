@@ -60,6 +60,7 @@ fn every_ask(app: &App) -> Vec<Ask> {
             folders: 0,
             weight: Weight::default(),
             undone: Undone::Off,
+            unweighed: None,
             icons: Some(0),
         },
         Ask::DeleteLong { paths: vec!["/file".into()], weight: Weight::default(), undone: Undone::Off },

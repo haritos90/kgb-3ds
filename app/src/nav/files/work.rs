@@ -219,10 +219,15 @@ pub fn measure(app: &App, paths: Vec<String>, answer: Arc<Mutex<Option<Measured>
     let fs: Arc<dyn Fs> = app.storages.clone();
     let (state, job) = (app.state.clone(), jobs::measure_job(&paths));
     let run = Box::new(move || {
+        let is_asked = |slot: &Option<Measured>| slot.as_ref().is_some_and(|measured| measured.paths == paths);
+        // Closed before this began, a question needs no weight.
+        if !is_asked(&answer.locked()) {
+            return;
+        }
         let weight = jobs::measure(fs.as_ref(), &state, &paths);
         let mut slot = answer.locked();
         // A newer question owns the slot meanwhile.
-        if slot.as_ref().is_some_and(|measured| measured.paths == paths) {
+        if is_asked(&slot) {
             *slot = weight.map(|weight| Measured { paths, weight: Some(weight) });
         }
     });

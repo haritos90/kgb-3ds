@@ -9,6 +9,7 @@ use ui::model::{Choice, Key, Prompt};
 use ui::screens::Press;
 
 use super::confirm::Ask;
+use super::files::prompts::Unweighed;
 use super::{Flow, Keys, LoneKeys, Nav};
 use crate::app::App;
 use crate::language;
@@ -213,7 +214,14 @@ impl Nav {
                 }
                 is_changed
             }
-            Some(Ask::Clash(clash)) => clash.weigh(&self.files),
+            Some(Ask::Clash(clash)) => clash.weigh(),
+            Some(Ask::Delete { weight, undone, unweighed, .. }) => {
+                let found = unweighed.as_ref().and_then(Unweighed::found);
+                if let Some(found) = found {
+                    ((*weight, *undone), *unweighed) = (found, None);
+                }
+                found.is_some()
+            }
             _ => false,
         };
         if is_changed {
