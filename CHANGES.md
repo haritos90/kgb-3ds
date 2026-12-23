@@ -2,6 +2,43 @@
 
 Newest first. Each release adds a section with one short line per change a player can see.
 
+## 0.39.0
+
+- Store: a new tab lists homebrew, and installs, updates and removes it after a sheet says what changes and where it comes from
+- Store: Update all, a games catalogue with filters and search, and a list of games to play later
+- Store: add other people's stores by link, typed or scanned as a QR code: up to eight, each with its own list and updates
+- Store: an install asks before it replaces your own files or a newer version, deletes a folder, or changes start-up files or a game
+- Store: Remove keeps files that you changed or that another app uses, and names them; undoing it brings the app back
+- Web page: browse the same homebrew and games lists, and mark games to play later
+- Tables: the homebrew and games lists come from their own signed repositories, and an older list is refused
+- Titles: game cards show the publisher and other facts from the games list
+- Titles: Delete can also remove the other files of an app, and names them first
+- Titles, Files: Delete says whether Undo brings the items back, and which HOME Menu icons stop working
+- Files: an item that undo fails to take stays instead of being deleted forever
+- Files: after lost power, a file that was being replaced is back, and unfinished copies and extractions are cleared
+- Files: copying a homebrew program over an older one keeps the old one in Undo, or asks first
+- Files: more packages can be marked than the queue takes; the rest stays marked
+- Files: a folder that is receiving an upload cannot be deleted, moved or replaced
+- Files: open pages close when their item is gone, and never act on its neighbour
+- Editor: KGB no longer closes over unsaved text; Discard is now START, so typing cannot trigger it
+- Activity: a failed job says what to do
+- Music: deleting a song keeps its place in Favorites and playlists, and Undo brings it back there
+- Settings: a power cut during a save no longer loses playlists, settings, links or the Done list
+- Server: with the lid closed it survives a short loss of Wi-Fi, and answers again after a sleep
+- Server: page and NAND guesses are counted apart, so knowing one PIN no longer helps with the other
+- Remote: screenshots hide PINs and passwords, and pages can no longer press through questions that lose data or dismiss KGB's own update
+- Remote: `settings.ini` can no longer be downloaded or copied
+- Updates: an unsigned or older KGB installs only from the SD card, by a press on the console itself, and the question says that the package is KGB
+- Installs: HOME and POWER wait until an install or copy has ended, and the screen says so
+- Installs: the same package asked for twice is queued once, and a crashed install no longer stops the next
+- Every message and menu option starts with a capital
+- Search finds accented and full-width letters by their plain forms
+- Fixed: installing dozens of marked packages at once could drop some of them with "Not started"
+- Fixed: updating KGB with another install waiting left the console stuck, with HOME and POWER off
+- Fixed: KGB could crash while closing, on a damaged small file, or on a very short background job
+- Fixed: damaged pictures and huge Vim counts could use up memory or freeze KGB
+- After updating: if you ever copied `settings.ini` or shared a screenshot of the Server tab, choose New app password and New NAND PIN
+
 ## 0.38.0
 
 - Server: web UI and WebDAV file access over Wi-Fi with rotating PIN and app password
