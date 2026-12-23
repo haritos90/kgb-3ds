@@ -59,7 +59,7 @@ Seven tabs on the touch screen; the top screen shows the list or the details of 
 | Server | Address, PIN and QR code; connected devices; start or stop the server |
 | Activity | Running and finished work with size, speed and time left; rows survive a restart; cancel one or all |
 | Titles | Installed titles with updates and DLC, plus DS and GBA games; properties, launch, uninstall |
-| Store | Homebrew to install, update and remove, with what is installed, new or outdated; up to eight stores of other people, added by link or QR code; a games catalogue with a list to play later |
+| Store | Homebrew to install, update and remove, with icons, change notes and screenshots, and with what is installed, new, outdated or essential; up to eight stores of other people, added by link or QR code; a games catalogue with a list to play later |
 | Files | The SD card: copy, move, rename, delete, install, extract, view pictures |
 | Music | SD music player (MP3, FLAC, Ogg, WAV): folders, artists, albums, playlists, album art, lid-closed playback |
 | System | Console and storage details, settings, log, reboot, power off |
