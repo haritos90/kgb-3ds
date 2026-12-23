@@ -217,6 +217,31 @@ fn a_store_removed_while_it_waits_is_never_asked() {
 }
 
 #[test]
+fn a_store_is_known_as_fetched_from_its_ask_to_its_end() {
+    let (slot, seen) = (Arc::<Mutex<Option<Arc<Sources>>>>::default(), Arc::<Mutex<Vec<bool>>>::default());
+    let (inner, told) = (slot.clone(), seen.clone());
+    let at: Moment = Box::new(move |op| {
+        if matches!(op, Op::Create(path) if path.ends_with(".unistore.part")) {
+            told.locked().extend(inner.locked().as_ref().map(|sources| sources.is_fetching(StoreId::of(LINK))));
+        }
+        None
+    });
+    let shop = shop_with("fetching", None, at);
+    *slot.locked() = Some(shop.sources.clone());
+    shop.serve(LINK, &store(5, &[&entry("Paper")]));
+    let id = shop.sources.add(LINK, Reach::Anywhere).unwrap();
+    let other = StoreId::of("https://store.example.org/other.unistore");
+    assert!(shop.sources.is_fetching(id) && !shop.sources.is_fetching(other), "it waits");
+    shop.sources.work();
+    assert_eq!((std::mem::take(&mut *seen.locked()), shop.sources.is_fetching(id)), (vec![true], false));
+    // Its check counts too, until it is cancelled.
+    shop.sources.refresh(id, Reach::Anywhere).unwrap();
+    assert!(shop.sources.is_fetching(id));
+    shop.rig.state.with_transfers(|list| list.iter().for_each(|transfer| transfer.cancel()));
+    assert!(!shop.sources.is_fetching(id));
+}
+
+#[test]
 fn a_store_cancelled_while_it_waits_can_be_added_again() {
     let shop = shop("again");
     let link = |at: usize| format!("https://store.example.org/{at}.unistore");

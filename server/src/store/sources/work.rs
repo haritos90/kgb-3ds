@@ -92,16 +92,29 @@ impl Sources {
         !self.asks.locked().is_empty()
     }
 
+    /// Whether a store waits for its fetch, or runs.
+    pub fn is_fetching(&self, id: StoreId) -> bool {
+        let asks = self.asks.locked();
+        let running = self.running.locked();
+        let runs = || running.as_ref().is_some_and(|(running, transfer)| *running == id && !transfer.is_cancelled());
+        asks.iter().any(|ask| ask.waits_for(id)) || runs()
+    }
+
     /// Runs what waits, in turn, on the caller's thread.
     pub fn work(&self) {
         let _one = self.working.locked();
         self.sweep();
-        loop {
-            // The lock goes before the work begins.
-            let next = self.asks.locked().pop_front();
-            let Some(ask) = next else { break };
+        while let Some(ask) = self.next() {
             self.run(ask);
         }
+    }
+
+    /// Takes the next one that waits, from then on running.
+    fn next(&self) -> Option<Ask> {
+        let mut asks = self.asks.locked();
+        let ask = asks.pop_front()?;
+        *self.running.locked() = Some((ask.id, ask.row.transfer.clone()));
+        Some(ask)
     }
 
     /// Stops what waits or runs for a store.
@@ -141,9 +154,13 @@ impl Sources {
         let is_check = !job.kind.can_count_bytes();
         let active = self.state.begin(job, u64::from(is_check), reach);
         active.transfer.set_counts_items(is_check);
-        active.transfer.carry_cancel(&row.transfer);
+        {
+            // A removal cancels the one it finds here.
+            let mut running = self.running.locked();
+            active.transfer.carry_cancel(&row.transfer);
+            *running = Some((id, active.transfer.clone()));
+        }
         row.hand_over();
-        *self.running.locked() = Some((id, active.transfer.clone()));
         let (system, fs, load) = (self.system.as_ref(), self.fs.as_ref(), Load::of(bounds::FILES, bounds::BYTES));
         let web = Web { system, fs, state: &self.state, transfer: &active.transfer, load: &load };
         let result = match is_new {
