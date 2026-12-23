@@ -202,7 +202,6 @@ sd_full	507	error_sd_full	fix_free_space
 spool_full	507	error_spool_full	fix_free_space
 nand_full	507	error_nand_full	fix_free_space
 storage_full	507	error_storage_full	fix_free_space
-undo_full	507	error_storage_full	fix_space_or_undo
 paused	499	error_paused	fix_resume
 connection_closed	499	error_connection_closed	fix_try_again
 song_damaged	400	error_song_damaged	fix_check_file

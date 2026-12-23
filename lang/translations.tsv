@@ -2014,7 +2014,6 @@ fix_nand_pin	SMALL	316	53	enter the NAND PIN
 fix_on_console	SMALL	316	53	do it on the console
 fix_restore_on_console	SMALL	316	53	restore a backup in {tab_titles} on the console
 fix_undo_space	SMALL	316	53	turn the undo space on or make it larger
-fix_space_or_undo	SMALL	316	53	free some space or turn the undo space off
 fix_own_sd_card	SMALL	316	53	insert this console's own SD card
 fix_undo_job	SMALL	316	53	undo the job in {tab_activity}
 fix_undo_sweep	SMALL	316	53	undo an earlier sweep or delete it forever

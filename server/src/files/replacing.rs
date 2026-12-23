@@ -94,10 +94,8 @@ pub(crate) fn replace(at: &Replacing, path: &str, arrival: Arrival) -> io::Resul
     let mut items = vec![old];
     items.extend(moved.iter().cloned());
     let what = || Subject::Name(paths::name(path).into());
-    // Without undo, a full card would take it.
-    let advised = |error| if undo::is_full(&error) { Failure::UndoFull.io(io::ErrorKind::StorageFull) } else { error };
     // The space takes no such item: the old goes forever.
-    let Some(mut keeping) = Keeping::plan_logged(at.card, at.state, items, what()).map_err(advised)? else {
+    let Some(mut keeping) = Keeping::plan_logged(at.card, at.state, items, what())? else {
         set_aside(at, path, land)?;
         note(at, moved);
         return Ok(());
