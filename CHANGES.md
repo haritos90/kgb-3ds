@@ -2,6 +2,19 @@
 
 Newest first. Each release adds a section with one short line per change a player can see.
 
+## 0.39.2
+
+- Store: apps show their icons, and the list shows the newest version and its day
+- Store: Details tells what changed in the newest version, and shows an app's screenshots
+- Store: Essentials lists what every console with homebrew needs: what is installed, outdated or missing
+- Store: New shows the apps that joined in the last 30 days, also on a console that never checked before
+- Store: the launcher that starts from `/boot.3dsx` is told by name, with its version and updates
+- Titles, Store: updates are told by the number inside an app's package, so no app asks for the same update forever
+- Titles, Store: apps that share a title ID are told apart, so an update is offered for the app you have
+- Titles: Options leads from a homebrew app to its page in the Store, where it can be updated
+- Titles: a homebrew app that the Store does not have says so
+- Web page: the Store has the Essentials filter too
+
 ## 0.39.1
 
 - Store: the homebrew list that 0.38 kept is replaced at the next check without an error in the log
