@@ -6,7 +6,6 @@ pub mod games;
 pub mod icons;
 pub mod known;
 pub mod latest;
-pub mod news;
 pub mod response;
 pub mod schedule;
 pub mod signed;
@@ -16,10 +15,11 @@ pub mod words;
 
 use crate::card::read_kept;
 use crate::paths;
+use crate::period::NEWS_KEPT;
 use crate::platform::Fs;
 use crate::storage::RELEASES_FILE;
 use crate::store::words::{Shape, named};
-use crate::time;
+use crate::time::{self, DAY_SECONDS};
 
 /// Most bytes of the table, with room to grow.
 pub const MAX_TABLE_BYTES: usize = 1 << 18;
@@ -38,11 +38,15 @@ const COLUMNS: [&str; 12] = [
     "app",
     "saves",
 ];
+/// Columns that a table kept before them lacks.
+const LATER_COLUMNS: [&str; 3] = ["added", "packed", "launcher"];
 /// Joins a cell's items; FAT forbids it in names.
 const SEPARATOR: char = '|';
 const SHA256_HEX_DIGITS: usize = 64;
 /// Hex digits that name an app's details file.
 const APP_DIGITS: usize = 32;
+/// Hex digits of a launcher file's hash, half of it.
+const LAUNCHER_DIGITS: usize = 32;
 /// Hex digits of a whole title ID.
 const ID_DIGITS_MAX: usize = 16;
 /// `YYYY-MM-DD`, its dashes at these places.
@@ -119,6 +123,12 @@ pub struct Release {
     /// The name of the app's details file, without `.tsv`.
     pub app: String,
     pub saves: Saves,
+    /// The day it joined the store, in seconds since 1970.
+    pub added: Option<u64>,
+    /// The version number its package carries.
+    pub packed: Option<u16>,
+    /// The start of its launcher file's SHA-256, in hex.
+    pub launcher: String,
 }
 
 /// The table's rows, and how many broke a rule.
@@ -128,27 +138,33 @@ pub struct Releases {
     pub skipped: usize,
 }
 
-/// Where a table's header puts each of `COLUMNS`.
+/// Where a table's header puts each column.
 struct Layout {
     at: [usize; COLUMNS.len()],
+    later: [Option<usize>; LATER_COLUMNS.len()],
     width: usize,
 }
 
+/// A row's cells: what every table has, then the later.
+type Cells<'a> = ([&'a str; COLUMNS.len()], [&'a str; LATER_COLUMNS.len()]);
+
 impl Layout {
-    /// None when a column is missing: not this table.
+    /// None when one of `COLUMNS` is missing: not this table.
     fn of(header: &str) -> Option<Layout> {
         let names: Vec<&str> = header.split('\t').collect();
+        let place = |column: &str| names.iter().position(|name| *name == column);
         let mut at = [0; COLUMNS.len()];
-        for (place, column) in at.iter_mut().zip(COLUMNS) {
-            *place = names.iter().position(|name| *name == column)?;
+        for (own, column) in at.iter_mut().zip(COLUMNS) {
+            *own = place(column)?;
         }
-        Some(Layout { at, width: names.len() })
+        Some(Layout { at, later: LATER_COLUMNS.map(place), width: names.len() })
     }
 
-    /// The cells of `COLUMNS`; none at another width.
-    fn cells<'a>(&self, line: &'a str) -> Option<[&'a str; COLUMNS.len()]> {
+    /// The cells of a row; none at another width.
+    fn cells<'a>(&self, line: &'a str) -> Option<Cells<'a>> {
         let cells: Vec<&str> = line.split('\t').collect();
-        (cells.len() == self.width).then(|| self.at.map(|at| cells.get(at).copied().unwrap_or_default()))
+        let cell = |at: usize| cells.get(at).copied().unwrap_or_default();
+        (cells.len() == self.width).then(|| (self.at.map(cell), self.later.map(|at| at.map_or("", cell))))
     }
 }
 
@@ -187,7 +203,7 @@ impl Releases {
 
 impl Release {
     /// A row; none when a cell breaks its rule.
-    fn parse(cells: [&str; COLUMNS.len()]) -> Option<Release> {
+    fn parse((cells, [added, packed, launcher]): Cells) -> Option<Release> {
         let [name, version, released, ids, files, author, categories, licence, stars, description, app, saves] = cells;
         let name = named(name);
         let is_sound = !name.is_empty()
@@ -217,7 +233,17 @@ impl Release {
             description: Shape::Line.cut(description, MOST_DESCRIPTION_BYTES),
             app: text(app),
             saves: Saves::parse(saves),
+            added: Some(added).filter(|day| is_day(day)).and_then(time::parse_day),
+            packed: packed.parse().ok().filter(|number| *number != 0),
+            launcher: Some(launcher).filter(|hash| hash.len() == LAUNCHER_DIGITS && is_hex(hash)).map_or_default(text),
         })
+    }
+
+    /// Whether it joined the store lately, seen at `now`.
+    pub fn is_new(&self, now: u64) -> bool {
+        // Its day may begin before the console's.
+        let is_past = |added: &u64| *added <= now.saturating_add(DAY_SECONDS);
+        self.added.filter(is_past).is_some_and(|added| now.saturating_sub(added) < NEWS_KEPT.as_secs())
     }
 
     /// Names of its files in the homebrew folder.

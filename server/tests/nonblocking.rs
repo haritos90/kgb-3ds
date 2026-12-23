@@ -118,7 +118,6 @@ const FS_PATTERNS: &[&str] = &[
     "side_files(",
     "Taken::read(",
     "Releases::kept(",
-    "News::read(",
     "Placed::read(",
     "KeptTable::read(",
     "twilight::prepare(",

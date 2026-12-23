@@ -2,12 +2,16 @@
 
 use super::*;
 use crate::games::tests::fixture::MARKED;
-use crate::homebrew::news::Entry as Marked;
 use crate::homebrew::tests::app;
+use crate::period::NEWS_KEPT;
+use crate::time::DAY_SECONDS;
 use crate::titles::found::Proof;
 
 /// Name, day, author, categories and stars of each app.
 type Row = (&'static str, &'static str, &'static str, &'static str, Option<u32>);
+
+/// 2026-11-20, when the console reads the table.
+const NOW: u64 = 1_795_132_800;
 
 const ROWS: [Row; 7] = [
     ("Anvil Backup", "2026-08-03", "Dara Quill", "utility|save-tool", Some(211)),
@@ -39,15 +43,17 @@ fn installed(release: usize, standing: Age) -> Installed {
     }
 }
 
-fn news(marks: &[(&str, Mark)]) -> News {
-    News(marks.iter().map(|(name, mark)| Marked { name: (*name).into(), seen: 9, mark: *mark }).collect())
+/// The table; Ion and Ember joined a day ago.
+fn joined() -> Arc<Releases> {
+    let mut releases = (*table(&ROWS)).clone();
+    [2, 5].iter().for_each(|at| releases.releases[*at].added = Some(NOW - DAY_SECONDS));
+    Arc::new(releases)
 }
 
 /// Anvil is outdated, Ember and Harbor are here, Ion new.
 fn apps() -> Apps {
-    let marks = news(&[("Ion Sketch", Mark::New), ("Kestrel Chess", Mark::Updated), ("Ember Player", Mark::New)]);
     let found = vec![installed(0, Age::Outdated), installed(2, Age::Current), installed(4, Age::Unknown)];
-    Apps::new(&table(&ROWS), &marks, found)
+    Apps::new(&joined(), NOW, found)
 }
 
 fn names(apps: &Apps, view: &View) -> Vec<String> {
@@ -80,7 +86,7 @@ fn every_app_has_its_standing_and_each_filter_counts_its_own() {
 fn essentials_are_kept_whether_here_or_not() {
     let rows = [("Anvil Backup", "", "", "utility|essential", None), ("Dune Racer 3D", "", "", "game", None)];
     let rows = [rows[0], rows[1], ("Loader", "", "", "essential", None)];
-    let apps = Apps::new(&table(&rows), &News::default(), vec![installed(0, Age::Outdated)]);
+    let apps = Apps::new(&table(&rows), NOW, vec![installed(0, Age::Outdated)]);
     let view = View { filter: Filter::Essentials, ..View::default() };
     assert_eq!(names(&apps, &view), ["Anvil Backup", "Loader"]);
     let counted = apps.narrow(&View::default()).counts;
@@ -158,7 +164,7 @@ fn names_go_by_their_first_letter_or_digit() {
     let row = |name| (name, "2026-05-01", "", "", Some(5));
     let mut marked = MARKED;
     marked.reverse();
-    let apps = Apps::new(&table(&marked.map(row)), &News::default(), Vec::new());
+    let apps = Apps::new(&table(&marked.map(row)), NOW, Vec::new());
     let sorted = |key, is_descending| names(&apps, &View { sort: Sort { key, is_descending }, ..View::default() });
     assert_eq!(sorted(SortKey::Name, false), MARKED);
     assert_eq!(sorted(SortKey::Name, true), marked);
@@ -168,7 +174,7 @@ fn names_go_by_their_first_letter_or_digit() {
 #[test]
 fn apps_alike_in_the_value_go_by_name_whichever_way() {
     let row = |name| (name, "2026-05-01", "", "", Some(5));
-    let apps = Apps::new(&table(&["Cobble", "alder", "Birch"].map(row)), &News::default(), Vec::new());
+    let apps = Apps::new(&table(&["Cobble", "alder", "Birch"].map(row)), NOW, Vec::new());
     for key in [SortKey::Stars, SortKey::Newest] {
         for is_descending in [false, true] {
             let view = View { sort: Sort { key, is_descending }, ..View::default() };
@@ -179,14 +185,14 @@ fn apps_alike_in_the_value_go_by_name_whichever_way() {
 
 #[test]
 fn a_reading_equals_another_of_the_same_table_and_standings() {
-    let (releases, marks) = (table(&ROWS), news(&[("Ion Sketch", Mark::New)]));
-    let of = |releases: &Arc<Releases>, news: &News, found| Apps::new(releases, news, found);
-    let one = of(&releases, &marks, vec![installed(2, Age::Current)]);
-    assert_eq!(one, of(&releases, &marks, vec![installed(2, Age::Current)]));
-    assert_ne!(one, of(&releases, &marks, vec![installed(2, Age::Outdated)]));
-    assert_ne!(one, of(&releases, &News::default(), vec![installed(2, Age::Current)]));
-    assert_ne!(one, of(&table(&ROWS), &marks, vec![installed(2, Age::Current)]), "another reading of the table");
-    let gone = of(&releases, &marks, vec![installed(70, Age::Current)]);
+    let releases = joined();
+    let one = Apps::new(&releases, NOW, vec![installed(2, Age::Current)]);
+    assert_eq!(one, Apps::new(&releases, NOW + 1, vec![installed(2, Age::Current)]));
+    assert_ne!(one, Apps::new(&releases, NOW, vec![installed(2, Age::Outdated)]));
+    let later = NOW + NEWS_KEPT.as_secs();
+    assert_ne!(one, Apps::new(&releases, later, vec![installed(2, Age::Current)]), "Ion is new no more");
+    assert_ne!(one, Apps::new(&joined(), NOW, vec![installed(2, Age::Current)]), "another reading of the table");
+    let gone = Apps::new(&releases, NOW, vec![installed(70, Age::Current)]);
     assert!(gone.narrow(&View::default()).counts.of(Filter::Installed) == 0, "a place past the table");
     assert!(Apps::default().is_empty() && !one.is_empty() && one.len() == ROWS.len());
 }
@@ -200,7 +206,7 @@ fn what_is_kept_beside_the_table_stays_small() {
     let releases = Arc::new(Releases { releases: (0..411).map(row).collect(), skipped: 0 });
     let path = |at: usize| Proof::Path(format!("/3ds/app-{at}/app.3dsx"));
     let found = (0..70).map(|at| Installed { proofs: vec![path(at)], ..installed(at * 5, Age::Current) }).collect();
-    let apps = Apps::new(&releases, &News::default(), found);
+    let apps = Apps::new(&releases, NOW, found);
     assert!(Arc::ptr_eq(&apps.releases, &releases), "one table, shared");
     let proofs = apps.found.iter().map(|found| {
         let paths = found.proofs.iter().map(|proof| if let Proof::Path(path) = proof { path.capacity() } else { 0 });
@@ -232,8 +238,7 @@ fn an_app_with_partial_files_alone_reads_as_not_installed() {
 #[test]
 fn an_app_whose_files_others_name_reads_as_not_installed() {
     let shared = |release| Installed { is_shared: true, version: None, ..installed(release, Age::Outdated) };
-    let marks = news(&[("Ion Sketch", Mark::New)]);
-    let apps = Apps::new(&table(&ROWS), &marks, vec![shared(0), installed(2, Age::Current), shared(5)]);
+    let apps = Apps::new(&joined(), NOW, vec![shared(0), installed(2, Age::Current), shared(5)]);
     let of = |at| apps.app(at).map(|app| (app.standing, app.found.is_some()));
     assert_eq!([0, 2].map(of), [Some((Standing::Absent, false)), Some((Standing::Installed, true))]);
     assert_eq!(of(5), Some((Standing::New, false)));

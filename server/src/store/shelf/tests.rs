@@ -5,10 +5,10 @@ use std::time::Duration;
 use super::*;
 use crate::config::Settings;
 use crate::games::tests::{fixture, indexed, on_card, place};
-use crate::homebrew::Releases;
-use crate::homebrew::news::{Entry, Mark, News};
 use crate::homebrew::tests::app;
+use crate::homebrew::{Release, Releases};
 use crate::host::HostFs;
+use crate::period::NEWS_KEPT;
 use crate::storage::GAMES_FILE;
 
 /// The catalogue a shelf finds on `fs`.
@@ -94,19 +94,20 @@ fn a_changed_share_moves_the_turn_and_the_same_does_not() {
 
 #[test]
 fn a_reading_of_the_same_apps_moves_nothing() {
-    let releases = Arc::new(Releases { releases: vec![app("Relay", "v1", "2026-05-01")], skipped: 0 });
-    let of = |releases: &Arc<Releases>, news: &News| Share {
-        apps: Some(Arc::new(Apps::new(releases, news, Vec::new()))),
+    let relay = Release { added: Some(0), ..app("Relay", "v1", "2026-05-01") };
+    let releases = Arc::new(Releases { releases: vec![relay], skipped: 0 });
+    let of = |releases: &Arc<Releases>, now: u64| Share {
+        apps: Some(Arc::new(Apps::new(releases, now, Vec::new()))),
         ..Share::default()
     };
     let shelf = Shelf::default();
-    shelf.publish(of(&releases, &News::default()));
-    shelf.publish(of(&releases, &News::default()));
+    shelf.publish(of(&releases, 1));
+    shelf.publish(of(&releases, 2));
     assert_eq!(moves(&shelf), 1);
-    let news = News(vec![Entry { name: "Relay".into(), seen: 1, mark: Mark::New }]);
-    shelf.publish(of(&releases, &news));
+    let later = NEWS_KEPT.as_secs();
+    shelf.publish(of(&releases, later));
     assert_eq!(moves(&shelf), 2, "another standing");
-    shelf.publish(of(&Arc::new((*releases).clone()), &news));
+    shelf.publish(of(&Arc::new((*releases).clone()), later));
     assert_eq!(moves(&shelf), 3, "another table");
 }
 

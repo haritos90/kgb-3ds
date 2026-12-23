@@ -14,7 +14,6 @@ use super::sources::standing::Owned;
 use super::{Counts, Filter, Section, Sort, SortKey, Standing};
 use crate::card::read_kept;
 use crate::failure::Failure;
-use crate::homebrew::news::{Mark, News};
 use crate::homebrew::standing::Standing as Age;
 use crate::homebrew::{MAX_TABLE_BYTES, Release, Releases, is_former, words};
 use crate::platform::Fs;
@@ -107,13 +106,11 @@ pub struct Narrowed {
     pub categories: Vec<(String, usize)>,
 }
 
-/// Found and outdated: an update; absent and marked new: new.
-fn standing(found: Option<&Installed>, mark: Option<Mark>) -> Standing {
-    match (found.map(|installed| installed.standing), mark) {
-        (Some(Age::Outdated), _) => Standing::Update,
-        (Some(Age::Current | Age::Unknown), _) => Standing::Installed,
-        (None, Some(Mark::New)) => Standing::New,
-        (None, Some(Mark::Updated) | None) => Standing::Absent,
+/// How an app found here stands.
+fn standing(found: &Installed) -> Standing {
+    match found.standing {
+        Age::Outdated => Standing::Update,
+        Age::Current | Age::Unknown => Standing::Installed,
     }
 }
 
@@ -136,14 +133,14 @@ fn keeps(filter: Filter, app: &Listed) -> bool {
 }
 
 impl Apps {
-    /// The apps of `releases`, of which `found` are here.
-    pub fn new(releases: &Arc<Releases>, news: &News, found: Vec<Installed>) -> Apps {
-        let mut entries: Vec<Entry> = (releases.releases.iter())
-            .map(|release| Entry { standing: standing(None, news.mark(&release.name)), found: None })
-            .collect();
+    /// The apps of `releases` at `now`; `found` are here.
+    pub fn new(releases: &Arc<Releases>, now: u64, found: Vec<Installed>) -> Apps {
+        let absent = |release: &Release| if release.is_new(now) { Standing::New } else { Standing::Absent };
+        let mut entries: Vec<Entry> =
+            (releases.releases.iter()).map(|release| Entry { standing: absent(release), found: None }).collect();
         for (at, installed) in (0..).zip(&found).filter(|(_, installed)| !installed.is_shared) {
             if let Some(entry) = entries.get_mut(installed.release) {
-                *entry = Entry { standing: standing(Some(installed), None), found: Some(at) };
+                *entry = Entry { standing: standing(installed), found: Some(at) };
             }
         }
         Apps { releases: releases.clone(), found, entries, is_unmarked: false }
@@ -152,14 +149,14 @@ impl Apps {
     /// The kept `table`, as `rows` and `noted` show its apps.
     pub fn noted(table: &KeptTable, noted: &NotedApps, rows: &[Row]) -> Apps {
         let (found, ahead) = noted.corrected(table.installed(rows), rows, &table.releases.releases);
-        Apps::new(&table.releases, &table.news, found).with_ahead(&ahead)
+        Apps::new(&table.releases, table.read_at, found).with_ahead(&ahead)
     }
 
     /// An added store's apps, of which `owned` are here.
     pub fn added(releases: &Arc<Releases>, owned: Vec<Owned>) -> Apps {
         let ahead: Vec<usize> = owned.iter().filter(|app| app.is_ahead).map(|app| app.found.release).collect();
         let found = owned.into_iter().map(|app| app.found).collect();
-        Apps::new(releases, &News::default(), found).with_ahead(&ahead)
+        Apps::new(releases, 0, found).with_ahead(&ahead)
     }
 
     /// The apps of `releases` while no title is listed.

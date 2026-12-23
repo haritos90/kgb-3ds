@@ -55,6 +55,7 @@ const READ_DIRECTLY: &[(&str, &str)] = &[
     ("server/src/firm/agb.rs", "Luma3DS's settings, saved as a person's file"),
     ("server/src/firm/patching.rs", "Luma3DS's settings, saved as a person's file"),
     ("server/src/games/", "put back as the app starts, the index made again"),
+    ("server/src/homebrew/check.rs", "put back by its table's own check first"),
     ("server/src/install/link/part.rs", "falls back to the file set aside"),
     ("server/src/music/cover.rs", "a person's pictures"),
     ("server/src/music/firmware.rs", "made again from the console's own"),

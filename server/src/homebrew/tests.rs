@@ -8,6 +8,9 @@ pub(crate) const HEADER: &str =
 /// Names a details file, as every row must.
 pub(crate) const APP: &str = "0123456789abcdef0123456789ABCDEF";
 
+/// Too long by one digit for a launcher's hash.
+const APP_ODD: &str = "0123456789abcdef0123456789abcdef0";
+
 /// A table as published, from its rows.
 pub(crate) fn published(releases: &[Release]) -> String {
     let rows = releases.iter().map(|release| {
@@ -94,6 +97,7 @@ fn sample() -> Release {
         description: "A test.".into(),
         app: APP.into(),
         saves: Saves::Card,
+        ..Release::default()
     }
 }
 
@@ -196,8 +200,35 @@ fn a_table_needs_all_its_columns() {
     assert_eq!(Releases::parse(former), None);
 }
 
+/// The app of a table whose row ends with `cells`.
+fn later(cells: [&str; 3]) -> Release {
+    let header = format!("{HEADER}\t{}", LATER_COLUMNS.join("\t"));
+    Releases::parse(&format!("{header}\n{}\t{}\n", row(&[]), cells.join("\t"))).unwrap().releases.remove(0)
+}
+
 #[test]
-fn a_thirteenth_column_is_ignored() {
+fn later_columns_are_read_where_the_table_has_them() {
+    let launcher = "00112233445566778899aabbccddeeff";
+    let whole = Release { added: Some(20 * DAY_SECONDS), packed: Some(5168), launcher: launcher.into(), ..sample() };
+    assert_eq!(later(["1970-01-21", "5168", launcher]), whole);
+    for unsound in [["", "", ""], ["soon", "-1", "0011"], ["1970-13-01", "65536", "hash"], ["1970-1-2", "0", APP_ODD]] {
+        assert_eq!(later(unsound), sample(), "{unsound:?}");
+    }
+}
+
+#[test]
+fn an_app_is_new_for_a_month_after_the_day_it_joined() {
+    let joined = 1000 * DAY_SECONDS;
+    let month = NEWS_KEPT.as_secs();
+    let is_new = |added, now| Release { added, ..sample() }.is_new(now);
+    assert!(is_new(Some(joined), joined) && is_new(Some(joined), joined + month - 1));
+    assert!(!is_new(Some(joined), joined + month) && !is_new(None, joined));
+    // Its day has begun elsewhere, but not here.
+    assert!(is_new(Some(joined), joined - DAY_SECONDS) && !is_new(Some(joined), joined - DAY_SECONDS - 1));
+}
+
+#[test]
+fn a_column_unknown_here_is_ignored() {
     let text = format!("{HEADER}\tmirror\n{}\thttps://example.com/a\n{}\n", row(&["Wide"]), row(&["Narrow"]));
     let list = Releases::parse(&text).unwrap();
     assert_eq!((names(&list), list.skipped), (vec!["Wide"], 1));

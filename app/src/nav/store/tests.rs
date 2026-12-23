@@ -18,11 +18,11 @@ mod unscanned;
 use std::time::{Duration, Instant};
 
 use server::config::{AppUpdates, Settings};
-use server::homebrew::news::{Entry, Mark, News};
 use server::platform::Media;
-use server::storage::{NEWS_FILE, RELEASES_FILE};
-use server::time;
+use server::storage::RELEASES_FILE;
+use server::time::{self, DateFormat};
 use server::version::Version;
+use ui::Language;
 use ui::model::{
     Bottom, FactRow, Grid, Key, Menu, Standing, StoreFilter, StoreItem, StoreList, StorePanel, Tab, Top, Touch,
 };
@@ -58,12 +58,14 @@ fn numbered(version: &str) -> u16 {
     Version::parse(version).and_then(Version::to_title).unwrap()
 }
 
-/// The table, Ion's mark, Harbor's file; Anvil and Ember installed.
+/// The table, Ion new; Harbor's file, Anvil and Ember here.
 fn stock(bench: &Bench, rows: &[&str]) {
     let sd = &bench.app.sd;
-    sd.write_all(RELEASES_FILE, format!("{HEADER}\n{}", lines(rows)).as_bytes()).unwrap();
-    let news = News(vec![Entry { name: "Ion Sketch".into(), seen: time::now(), mark: Mark::New }]);
-    sd.write_all(NEWS_FILE, news.text().as_bytes()).unwrap();
+    let today = time::format_date(time::now(), DateFormat::YearMonthDay, Language::DEFAULT);
+    let added = |line: &str| if line.starts_with("Ion Sketch\t") { today.as_str() } else { "" };
+    let undated = lines(rows);
+    let dated: String = undated.lines().flat_map(|line| [line, "\t", added(line), "\n"]).collect();
+    sd.write_all(RELEASES_FILE, format!("{HEADER}\tadded\n{dated}").as_bytes()).unwrap();
     sd.write_all("/HarborSync.nds", b"rom").unwrap();
     bench.read_titles(&[app(ANVIL, "2.3.0"), app(EMBER, "5.0.2")]);
 }

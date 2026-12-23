@@ -6,7 +6,6 @@ use super::*;
 use crate::card::{aside_path, dirs};
 use crate::config::{Order, Settings};
 use crate::homebrew::Releases;
-use crate::homebrew::news::News;
 use crate::homebrew::tests::{app, published};
 use crate::host::{HostFs, HostSystem};
 use crate::platform::{Media, Title};
@@ -257,7 +256,7 @@ fn an_app_ahead_of_its_table_is_installed_and_no_update() {
     let releases = Releases { releases: releases.to_vec(), ..Releases::default() };
     let found =
         Installed { release: 0, proofs: Vec::new(), standing: Standing::Current, version: None, is_shared: false };
-    let apps = Apps::new(&Arc::new(releases), &News::default(), vec![found]).with_ahead(&[0]);
+    let apps = Apps::new(&Arc::new(releases), 0, vec![found]).with_ahead(&[0]);
     let shown = |filter| apps.narrow(&View { filter, ..View::default() }).shown.len();
     assert_eq!((shown(Filter::Installed), shown(Filter::Updates)), (1, 0));
 }

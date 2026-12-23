@@ -259,9 +259,8 @@ fn check_now_brings_a_new_table_and_the_list_follows_it() {
     let shown = list(&mut bench);
     assert_eq!((shown.check, shown.has_table, shown.counts[0]), (StoreCheck::Current, true, 7));
     let rows = names(&mut bench);
-    assert_eq!(rows[1], ("Dune Racer 3D".to_string(), Standing::Absent), "in the last table too");
-    assert_eq!(rows[3], ("Gem Quest".to_string(), Standing::New), "added since the last table");
-    assert_eq!(rows[2], ("Ember Player".to_string(), Standing::Installed), "new, yet installed");
+    assert_eq!(rows[2], ("Ember Player".to_string(), Standing::Installed));
+    assert_eq!(rows[3], ("Gem Quest".to_string(), Standing::Absent), "no day it joined");
 }
 
 #[test]

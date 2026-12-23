@@ -4,8 +4,8 @@ use sha2::{Digest, Sha256};
 
 use super::*;
 use crate::bytes::hex;
+use crate::card::aside_path;
 use crate::failure::Failure as Row;
-use crate::homebrew::news::Mark;
 use crate::homebrew::signed::MAX_HASH_BYTES;
 use crate::homebrew::tests::{app, published};
 use crate::homebrew::update::Take;
@@ -147,21 +147,17 @@ fn the_same_hash_asks_once_and_only_moves_the_time() {
 }
 
 #[test]
-fn a_changed_table_replaces_the_kept_one_and_leaves_marks() {
-    let (_, fs) = card("changed");
-    let marks = |now| {
-        let news = News::read(&fs, now);
-        (news.mark("Paddle"), news.mark("Relay"))
-    };
+fn a_changed_table_replaces_the_kept_one_and_drops_the_former_marks() {
+    let (root, fs) = card("changed");
     Site::publishing(&[paddle()]).check(&fs, 10).unwrap();
-    assert_eq!(marks(10), (None, None));
+    let former = root.join("3ds/kgb/homebrew-news.tsv");
+    std::fs::write(&former, "name\tseen\tmark\n").unwrap();
     let mut site = Site::publishing(&[newer(), app("Relay", "v1", "")]);
     assert_eq!(site.check(&fs, 40), Ok(Outcome::Updated(2)));
     assert_eq!(site.asked, WHOLE);
     assert_eq!(Releases::kept(&fs).releases[0], newer());
-    assert_eq!(marks(40), (Some(Mark::Updated), Some(Mark::New)));
+    assert!(!former.exists());
     assert_eq!(site.check(&fs, 50), Ok(Outcome::Unchanged(2)));
-    assert_eq!(marks(50), (Some(Mark::Updated), Some(Mark::New)));
 }
 
 #[test]
@@ -189,25 +185,24 @@ fn a_kept_table_that_changed_is_fetched_again() {
 }
 
 #[test]
-fn a_save_cut_between_its_renames_keeps_the_table_and_its_marks() {
+fn a_save_cut_between_its_renames_keeps_the_table() {
     let (root, fs) = card("cut");
     Site::publishing(&[paddle()]).check(&fs, 10).unwrap();
     let mut site = Site::publishing(&[newer()]);
     site.check(&fs, 20).unwrap();
     let cut = || {
-        for file in [RELEASES_FILE, HASH_FILE, HASH_SIGNATURE_FILE, NEWS_FILE, TABLE.checked] {
+        for file in [RELEASES_FILE, HASH_FILE, HASH_SIGNATURE_FILE, TABLE.checked] {
             let at = |path: &str| root.join(path.trim_start_matches('/'));
-            std::fs::rename(at(file), at(&card::aside_path(file))).unwrap();
+            std::fs::rename(at(file), at(&aside_path(file))).unwrap();
         }
     };
-    let held = || (Releases::kept(&fs).releases, News::read(&fs, 20).mark("Paddle"));
-    let whole = (vec![newer()], Some(Mark::Updated));
+    let held = || Releases::kept(&fs).releases;
     // A check without an answer, then the next start.
     cut();
     assert_eq!(offline(&fs, 30, &stand_in_key()).0, Err(Failure::NoWifi));
-    assert_eq!(held(), whole);
+    assert_eq!(held(), [newer()]);
     cut();
-    assert_eq!((last_checked(&fs), held()), (20, whole));
+    assert_eq!((last_checked(&fs), held()), (20, vec![newer()]));
     site.asked.clear();
     assert_eq!((site.check(&fs, 40), site.asked.len()), (Ok(Outcome::Unchanged(1)), 1));
 }
@@ -222,7 +217,7 @@ fn a_table_of_the_former_layout_counts_as_none() {
     files.iter().for_each(|(name, bytes)| std::fs::write(root.join("3ds/kgb").join(name), bytes).unwrap());
     assert_eq!((last_checked(&fs), Releases::kept(&fs)), (0, Releases::default()));
     assert_eq!(Site::publishing(&[paddle()]).check(&fs, 20), Ok(Outcome::Updated(1)));
-    assert_eq!((last_checked(&fs), News::read(&fs, 20)), (20, News::default()));
+    assert_eq!(last_checked(&fs), 20);
     // Its check file holds a count after the time.
     std::fs::write(root.join("3ds/kgb/homebrew.checked"), "30\t1\n").unwrap();
     assert_eq!(last_checked(&fs), 30);
@@ -255,11 +250,7 @@ fn a_bad_download_keeps_the_last_good_table() {
     for (mut site, failure, asked) in endings {
         assert_eq!((site.check(&fs, 20), site.asked.len()), (Err(failure), asked));
         assert_eq!((Releases::kept(&fs).releases, last_checked(&fs)), (vec![paddle()], 10));
-        assert!(
-            !["homebrew-news.tsv.part", "homebrew.tsv.part"]
-                .iter()
-                .any(|part| root.join("3ds/kgb").join(part).exists())
-        );
+        assert!(!root.join("3ds/kgb/homebrew.tsv.part").exists());
     }
     assert_eq!(fresh().check(&fs, 30), Ok(Outcome::Updated(1)));
 }

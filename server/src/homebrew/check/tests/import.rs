@@ -1,7 +1,10 @@
 //! Tables placed on the card.
 
 use super::*;
+use crate::config::Settings;
+use crate::files::tripwire::{Act, Moment, Op, Snag};
 use crate::homebrew::tests::swapped::Swapped;
+use crate::state::State;
 
 /// Places a table, its hash and the stand-in's signature.
 fn place(root: &Path, hash: &[u8], table: &[u8]) {
@@ -73,13 +76,13 @@ fn a_table_swapped_while_it_is_checked_is_never_kept() {
 fn a_table_the_card_fails_to_keep_waits_for_the_next_check() {
     let (root, fs) = card("import-again");
     let site = Site::publishing(&[paddle()]);
-    let news_part = root.join("3ds/kgb/homebrew-news.tsv.part");
-    std::fs::create_dir_all(&news_part).unwrap();
     place(&root, &site.hash, &site.table);
-    let (failed, warned) = offline(&fs, 10, &stand_in_key());
+    let at: Moment = Box::new(|op| matches!(op, Op::Rename(_, RELEASES_FILE)).then_some(Act::Fail));
+    let failing = Snag { inner: fs, state: State::new(Settings::default()), at };
+    let (failed, warned) = offline(&failing, 10, &stand_in_key());
+    let fs = failing.inner;
     assert!(matches!(failed, Err(Failure::NotSaved(_))) && warned.is_empty());
     assert_eq!(placed(&root), ["homebrew.sha256", "homebrew.sha256.sig", "homebrew.tsv"]);
-    std::fs::remove_dir(news_part).unwrap();
     // A signature the card fails to read is not wrong.
     let signature = root.join("3ds/kgb/import/homebrew.sha256.sig");
     std::fs::remove_file(&signature).unwrap();

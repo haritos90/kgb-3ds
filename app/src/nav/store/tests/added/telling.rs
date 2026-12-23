@@ -39,7 +39,7 @@ fn activity_names_adds_checks_and_installs() {
     option(&mut bench, "Check now");
     settle(&mut bench);
     assert_eq!(latest(&mut bench), (format!("{SHELF} "), why.to_vec()));
-    let locale = ui::Language::DEFAULT.locale();
+    let locale = Language::DEFAULT.locale();
     let text = |fresh: server::state::LogSince<'_>| fresh.lines.map(|line| line.text(locale)).collect::<Vec<_>>();
     let log = bench.app.state.with_log_since(0, text);
     assert!(!log.iter().any(|line| line.contains("hidden")), "{log:?}");

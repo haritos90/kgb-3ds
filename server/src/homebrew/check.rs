@@ -3,17 +3,16 @@
 use std::io::{self, Read};
 
 use super::fetch::{DATA_BASE, FetchError, HASH_NAME, TABLE_NAME};
-use super::news::{Delta, News};
 use super::signed::{Keeper, Table, Verified};
-use super::update::{Get, not_saved};
+use super::update::Get;
 use super::{MAX_TABLE_BYTES, Releases, is_table};
+use crate::card::{app_path, read_capped};
 use crate::failure::{self, Fault};
 use crate::net::anchors::floor::Floor;
 use crate::platform::Fs;
 use crate::signature::{Key, SIGNATURE_BYTES, signature_path};
 use crate::state::Note;
-use crate::storage::{HASH_FILE, HASH_SIGNATURE_FILE, NEWS_FILE, RELEASES_FILE};
-use crate::{card, card::app_path, card::dirs, card::read_capped};
+use crate::storage::{HASH_FILE, HASH_SIGNATURE_FILE, RELEASES_FILE};
 
 /// The homebrew table, as published and as kept.
 pub const TABLE: Table = Table {
@@ -189,8 +188,7 @@ pub fn check(
     // Hears why a card table was refused.
     warn: &mut dyn FnMut(Note),
 ) -> Result<Outcome, Failure> {
-    card::put_back(fs, NEWS_FILE).ok();
-    TABLE.check(fs, now, key, floor, get, &mut Apps { fs, now, warn })
+    TABLE.check(fs, now, key, floor, get, &mut Apps { fs, warn })
 }
 
 /// Whether a table waits on the card.
@@ -198,10 +196,9 @@ pub fn has_import(fs: &dyn Fs) -> bool {
     TABLE.has_import(fs)
 }
 
-/// Keeps the homebrew table and the marks it brings.
+/// Keeps the homebrew table.
 struct Apps<'a> {
     fs: &'a dyn Fs,
-    now: u64,
     warn: &'a mut dyn FnMut(Note),
 }
 
@@ -215,13 +212,9 @@ fn listed(fs: &dyn Fs, path: &str) -> Result<Releases, Failure> {
 impl Keeper for Apps<'_> {
     fn keep(&mut self, table: &Verified) -> Result<usize, Failure> {
         let list = listed(self.fs, &table.path)?;
-        let before = Releases::kept(self.fs).releases;
-        let delta = Delta::between(&before, &list.releases);
-        let news = News::read(self.fs, self.now).after(&delta, self.now, before.is_empty());
-        card::ensure_dirs(self.fs, dirs::APP).map_err(not_saved)?;
-        // News first: a lost table brings the same news again.
-        card::write_whole(self.fs, NEWS_FILE, news.text().as_bytes()).map_err(not_saved)?;
         TABLE.place(self.fs, table)?;
+        // KGB 0.39 kept its marks of new apps there.
+        self.fs.remove_file(app_path!("/homebrew-news.tsv")).ok();
         Ok(list.releases.len())
     }
 
@@ -238,7 +231,6 @@ impl Keeper for Apps<'_> {
 pub fn last_checked(fs: &dyn Fs) -> u64 {
     // The app starts here, perhaps after a cut save.
     TABLE.mend(fs);
-    card::put_back(fs, NEWS_FILE).ok();
     let Ok(mut file) = fs.open(RELEASES_FILE) else { return 0 };
     let mut head = [0; HEADER_BYTES];
     let n = file.read_at(0, &mut head).unwrap_or(0);

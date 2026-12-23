@@ -19,8 +19,6 @@ pub const HASH_FILE: &str = app_path!("/homebrew.sha256");
 pub const HASH_SIGNATURE_FILE: &str = app_path!("/homebrew.sha256.sig");
 /// The icons of the table's apps.
 pub const ICONS_FILE: &str = app_path!("/homebrew.icons");
-/// The apps the newest tables brought or changed.
-pub const NEWS_FILE: &str = app_path!("/homebrew-news.tsv");
 /// The games table: a row per title the eShop sold.
 pub const GAMES_FILE: &str = app_path!("/games.tsv");
 /// The published hash of the games table kept.
@@ -64,7 +62,7 @@ pub const STORES_FILE: &str = app_path!("/stores-v1");
 pub const LAST_LINKS_FILE: &str = app_path!("/last-links");
 
 /// What the app trusts as it starts.
-pub const KEPT_FILES: [&str; 31] = [
+pub const KEPT_FILES: [&str; 30] = [
     SETTINGS_FILE,
     RESUME_FILE,
     NET_FILE,
@@ -72,7 +70,6 @@ pub const KEPT_FILES: [&str; 31] = [
     HASH_FILE,
     HASH_SIGNATURE_FILE,
     ICONS_FILE,
-    NEWS_FILE,
     GAMES_FILE,
     GAMES_HASH_FILE,
     GAMES_HASH_SIGNATURE_FILE,

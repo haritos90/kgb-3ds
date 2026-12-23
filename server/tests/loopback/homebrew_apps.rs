@@ -2,7 +2,6 @@
 
 use std::sync::Arc;
 
-use server::homebrew::news::{Entry, Mark, News};
 use server::homebrew::standing::Standing;
 use server::homebrew::{Release, Releases};
 use server::store::CheckState;
@@ -51,8 +50,8 @@ fn apps() -> Apps {
         found(0, Proof::Title(FERRY), Standing::Outdated, Some("2.3.0")),
         found(1, Proof::Path("/HarborSync.nds".into()), Standing::Unknown, None),
     ];
-    let news = News(vec![Entry { name: "Kite 007".into(), seen: 1, mark: Mark::New }]);
-    Apps::new(&Arc::new(Releases { releases, skipped: 0 }), &news, here)
+    releases.iter_mut().filter(|release| release.name == "Kite 007").for_each(|release| release.added = Some(0));
+    Apps::new(&Arc::new(Releases { releases, skipped: 0 }), 1, here)
 }
 
 fn publish(fixture: &Fixture, homebrew: CheckState) {
