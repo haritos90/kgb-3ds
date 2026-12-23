@@ -14,6 +14,7 @@ use crate::http::{Connection, Reply, Request};
 use crate::json::Object;
 use crate::store::games::{IS_ONE_PER_GAME, KINDS, Row, View, browse_kept};
 use crate::store::homebrew::{self, App, Apps};
+use crate::store::words::licence;
 use crate::store::{self, Counts, Filter, Section, Sort, SortKey};
 use crate::time::{self, DateFormat};
 use crate::title_id;
@@ -185,7 +186,7 @@ fn app(app: &App, obj: Object) -> Object {
         .optional_string("installed", found.and_then(|found| found.version.as_deref()))
         .optional_string("released", Some(release.released.as_str()).filter(|day| !day.is_empty()))
         .optional_number("stars", release.stars.map(u64::from))
-        .string("licence", &release.licence)
+        .string("licence", &licence(&release.licence))
         .strings("categories", &release.categories)
         .string("standing", standing.key())
         .optional_string("title", title.as_deref())

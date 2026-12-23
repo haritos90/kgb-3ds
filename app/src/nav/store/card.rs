@@ -2,6 +2,7 @@
 
 use server::homebrew::Release;
 use server::store::homebrew::App;
+use server::store::words::licence;
 use server::store::{self, SortKey};
 use server::time::{self, DateFormat};
 use server::title_id;
@@ -64,7 +65,7 @@ pub fn detail(app: App, date: DateFormat) -> StoreDetail {
     StoreDetail {
         name: release.name.clone(),
         author: release.author.clone(),
-        licence: release.licence.clone(),
+        licence: licence(&release.licence),
         stars: stars(release),
         categories: release.categories.iter().map(|name| capitalized(name)).collect(),
         version: latest(release).unwrap_or_default(),

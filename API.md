@@ -369,7 +369,7 @@ Under Play later a row has two more fields: `added`, when it came on the list, a
 `store/homebrew` answers:
 
 ```
-{"state":"current","table":true,"total":421,"matched":1,"counts":{"all":1,"installed":1,"updates":1,"new":0},"categories":[{"name":"save-tool","apps":1},{"name":"utility","apps":1}],"first":0,"apps":[{"key":"0123456789abcdef0123456789abcdef","name":"Ferry Backup","author":"Dara Quill","version":"v2.4.1","installed":"2.3.0","released":"2026-08-03","stars":211,"licence":"gpl-3.0","categories":["utility","save-tool"],"standing":"update","title":"000400000F7A0100","file":null,"description":"Backs up save data."}]}
+{"state":"current","table":true,"total":421,"matched":1,"counts":{"all":1,"installed":1,"updates":1,"new":0},"categories":[{"name":"save-tool","apps":1},{"name":"utility","apps":1}],"first":0,"apps":[{"key":"0123456789abcdef0123456789abcdef","name":"Ferry Backup","author":"Dara Quill","version":"v2.4.1","installed":"2.3.0","released":"2026-08-03","stars":211,"licence":"GPL-3.0","categories":["utility","save-tool"],"standing":"update","title":"000400000F7A0100","file":null,"description":"Backs up save data."}]}
 ```
 
 | Field | Holds |

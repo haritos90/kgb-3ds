@@ -1,5 +1,7 @@
 //! The one filter for every text of a store.
 
+use lang::capitalized;
+
 /// The longest name, version or caption, in bytes.
 pub const MOST_NAME_BYTES: usize = 240;
 
@@ -103,9 +105,70 @@ pub fn named(raw: &str) -> String {
     Shape::Line.cut(raw, MOST_NAME_BYTES)
 }
 
+/// Licences as their authors write them.
+const LICENCES: [&str; 21] = [
+    "0BSD",
+    "AGPL-3.0",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "CC-BY-4.0",
+    "CC-BY-NC-4.0",
+    "CC-BY-NC-SA-4.0",
+    "CC-BY-SA-4.0",
+    "CC0-1.0",
+    "EPL-2.0",
+    "EUPL-1.2",
+    "GPL-2.0",
+    "GPL-3.0",
+    "ISC",
+    "LGPL-2.1",
+    "LGPL-3.0",
+    "MIT",
+    "MPL-2.0",
+    "WTFPL",
+];
+/// What may follow, for the versions it covers.
+const LICENCE_ENDS: [&str; 4] = ["", "+", "-only", "-or-later"];
+
+/// A licence as its authors write it, however `raw` does.
+pub fn licence(raw: &str) -> String {
+    let written = |name: &&str| {
+        let (own, end) = raw.split_at_checked(name.len())?;
+        let is_known = own.eq_ignore_ascii_case(name) && LICENCE_ENDS.contains(&end);
+        is_known.then(|| format!("{name}{end}"))
+    };
+    LICENCES.iter().find_map(written).unwrap_or_else(|| capitalized(raw))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn licences_read_as_their_authors_write_them() {
+        let written = [
+            ("mit", "MIT"),
+            ("gpl-3.0", "GPL-3.0"),
+            ("GPL-3.0", "GPL-3.0"),
+            ("gpl-3.0+", "GPL-3.0+"),
+            ("agpl-3.0-only", "AGPL-3.0-only"),
+            ("apache-2.0", "Apache-2.0"),
+            ("bsd-3-clause", "BSD-3-Clause"),
+            ("cc0-1.0", "CC0-1.0"),
+            ("zlib", "Zlib"),
+            ("unlicense", "Unlicense"),
+            ("other", "Other"),
+            ("mitre terms", "Mitre terms"),
+            ("GPL v3", "GPL v3"),
+            ("é", "É"),
+            ("", ""),
+        ];
+        for (raw, shown) in written {
+            assert_eq!(licence(raw), shown, "{raw}");
+        }
+    }
 
     #[test]
     fn hidden_letters_are_left_out() {

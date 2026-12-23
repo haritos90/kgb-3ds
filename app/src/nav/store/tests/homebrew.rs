@@ -278,7 +278,7 @@ fn details_and_the_card_tell_each_standing() {
     (0..at).for_each(|_| drop(bench.press(Key::Up)));
     let anvil = details(&mut bench);
     let wanted = [
-        ("Licence", "gpl-3.0"),
+        ("Licence", "GPL-3.0"),
         ("Stars", "211 stars"),
         ("Categories", "Utility, Save-tool"),
         ("About", "Backs up save data."),
