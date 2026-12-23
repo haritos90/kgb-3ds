@@ -210,7 +210,7 @@ fn unlisted() -> Listing {
 fn long_list() -> Listing {
     let mut listing = list(Sort::Name, 0);
     listing.rows[0].name = own("Yet Another Racing Clone: Local Wireless Multiplayer Edition 3DS");
-    listing.rows[1].detail = own("Kestrel Labs, Nova Studio, Mira Alder (icon, banner, in app art)");
+    listing.rows[1].version = own("Ember-Player-3DS-v5.0.2-rc1");
     listing
 }
 

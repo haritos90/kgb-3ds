@@ -34,7 +34,7 @@ fn bmp(width: u32, height: u32, pixel: impl Fn(u32, u32) -> [u8; 3]) -> Vec<u8> 
 }
 
 /// `rows` over the whole top screen.
-fn whole(rows: Arc<[u16]>) -> TopScreen {
+pub(super) fn whole(rows: Arc<[u16]>) -> TopScreen {
     TopScreen {
         status: status(),
         body: Top::Picture(rows),
@@ -114,11 +114,11 @@ fn small_top(scale: Scale) -> TopScreen {
 }
 
 /// A game on both screens, saved and read back.
-struct Shot {
-    top: Arc<[u16]>,
-    bottom: Arc<[u16]>,
+pub(super) struct Shot {
+    pub top: Arc<[u16]>,
+    pub bottom: Arc<[u16]>,
     /// The whole picture on the top screen.
-    fitted: Arc<[u16]>,
+    pub fitted: Arc<[u16]>,
 }
 
 /// A sky with a sun over two hills.
@@ -143,7 +143,7 @@ fn rooms() -> Canvas {
     canvas
 }
 
-fn shot() -> &'static Shot {
+pub(super) fn shot() -> &'static Shot {
     static SHOT: OnceLock<Shot> = OnceLock::new();
     SHOT.get_or_init(|| {
         let mut file = Vec::new();

@@ -2,13 +2,16 @@
 
 use ui::lang::Label;
 use ui::model::{
-    Bottom, BottomScreen, Cell, Command, FactGroup, Focus, Found, Grid, Key, List, Menu, MenuRow, Opens, Pair,
-    Standing, StoreDetail, StoreSection, Switch, Tab, Tone, TopScreen,
+    Bottom, BottomScreen, Cell, Command, FactGroup, Focus, Found, Grid, Key, Line, List, Menu, MenuRow, Notice, Opens,
+    Pair, PictureControls, PictureSwitch, ShotScreen, Standing, StoreDetail, StoreSection, Switch, Tab, Tone, Top,
+    TopScreen,
 };
 
+use super::super::lists::lone;
+use super::super::picture::{shot, whole};
 use super::super::title_menus::row as menu_row;
 use super::super::title_pages::{group, properties_bottom, properties_top};
-use super::super::{hints, own, text};
+use super::super::{hints, language, own, text};
 use super::apps::{self, Sort, long_card};
 use super::games::{self, GAMES};
 use super::{later, on_store};
@@ -61,8 +64,9 @@ fn mark_row(mark: Mark) -> MenuRow {
 /// The app's own rows, dimmed by `why`, over the list's.
 fn app_options(name: &str, acts: &[Label], why: &str) -> BottomScreen {
     let row = |label: &Label| menu_row(*label, why, Tone::Muted, true, why.is_empty());
+    let shots = menu_row(Label::StoreShots, "4", Tone::Muted, true, true);
     let every = menu_row(Label::StoreUpdateAll, "", Tone::Plain, true, true);
-    list_options(own(name), acts.iter().map(row).chain([every]).collect(), "")
+    list_options(own(name), acts.iter().map(row).chain([shots, every]).collect(), "")
 }
 
 /// Options on `game`, its mark's row over the list's.
@@ -223,10 +227,26 @@ fn groups(app: &StoreDetail) -> Vec<FactGroup> {
         Some(Found::File(path)) => here.push(fact(Label::FactFile, path)),
         None => {}
     }
-    [(Label::GroupApp, about), (Label::GroupHomebrew, releases), (Label::GroupHere, here)]
-        .map(|(heading, facts)| group(heading, facts))
-        .into()
+    let [about, releases, here] =
+        [(Label::GroupApp, about), (Label::GroupHomebrew, releases), (Label::GroupHere, here)]
+            .map(|(heading, facts)| group(heading, facts));
+    let notes = FactGroup { lines: NOTES.map(own).into(), ..group(Label::GroupNotes, Vec::new()) };
+    if app.standing == Standing::Update {
+        vec![releases, notes, about, here]
+    } else {
+        vec![about, releases, here, notes]
+    }
 }
+
+/// A release's changes as the app reads them.
+const NOTES: [&str; 6] = [
+    "Pairing and touch",
+    "• Pairs with a computer by a six-digit code, and remembers it.",
+    "• The touch screen moves the pointer; a double tap clicks. A long press drags what lies under the pointer.",
+    "• The connection comes back by itself after sleep.",
+    "Fixes",
+    "• Pairing no longer stops at the last digit.",
+];
 
 /// The facts of the long card, as Details opens them.
 fn details() -> (TopScreen, BottomScreen) {
@@ -243,14 +263,38 @@ fn details_action() -> BottomScreen {
     let mut screen = details().1;
     if let Bottom::Pager(pager) = &mut screen.body {
         pager.header = Some(Command::new(Key::A, text(Label::StoreUpdate)));
+        pager.more = Some(Command::new(Key::X, language().locale().counted(Label::CountShots, 4)));
     }
     screen
 }
 
 /// The key line of Details names the action and Back.
 fn details_action_top() -> TopScreen {
-    let (update, back) = (text(Label::StoreUpdate), text(Label::HintBack));
+    let [update, back] = [Label::StoreUpdate, Label::HintBack].map(text);
     TopScreen { hints: hints(&[(&[Key::A], &update), (&[Key::B], &back)]), ..details().0 }
+}
+
+/// The second of an app's screenshots, whole or on its way.
+fn shot_controls(view: Option<PictureSwitch>) -> BottomScreen {
+    on_store(Bottom::Picture(PictureControls {
+        name: own("Pairing by a six-digit code"),
+        position: own("2 of 4"),
+        facts: view.map(|_| own("400 × 480")).into_iter().collect(),
+        folder: long_card().name,
+        has_previous: true,
+        has_next: true,
+        has_options: false,
+        switch: view,
+        zoom: None,
+    }))
+}
+
+/// A line in the place of a screenshot.
+fn shot_notice(title: Label, line: Label) -> TopScreen {
+    let lines = vec![Line::new(text(line), Tone::Muted)];
+    let notice = Notice { title: text(title), lines, progress: None, actions: Vec::new(), pressed: None };
+    let back = text(Label::HintBack);
+    TopScreen { hints: hints(&[(&[Key::B], &back)]), ..lone(Top::Notice(notice)) }
 }
 
 pub fn tops() -> Vec<(&'static str, TopScreen)> {
@@ -266,6 +310,10 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
         ("store-games-later-view", later::list(0).under(Focus::List)),
         ("store-details", details().0),
         ("store-details-action", details_action_top()),
+        ("store-shots", whole(shot().top.clone())),
+        ("store-shots-whole", whole(shot().fitted.clone())),
+        ("store-shots-loading", shot_notice(Label::StoreShots, Label::EmptyLoading)),
+        ("store-shots-lost", shot_notice(Label::ShotNotShown, Label::PictureUnsupported)),
     ]
 }
 
@@ -301,5 +349,8 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         ("store-games-later-options", game_options(&GAMES[1], Mark::Remove, "")),
         ("store-details-panel", details().1),
         ("store-details-action", details_action()),
+        ("store-shots", on_store(Bottom::Shot(ShotScreen { rows: shot().bottom.clone() }))),
+        ("store-shots-whole", shot_controls(Some(PictureSwitch::Screens))),
+        ("store-shots-loading", shot_controls(None)),
     ]
 }

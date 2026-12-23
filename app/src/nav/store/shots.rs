@@ -8,7 +8,7 @@ use server::homebrew::fetch::Trust;
 use server::store::details::Shot;
 use ui::Label;
 use ui::model::controls::picture::{BACK, SCREENS};
-use ui::model::{Bottom, Key, Line, Notice, PictureControls, PictureSwitch, ShotScreen, Tone, Top};
+use ui::model::{Bottom, Line, Notice, PictureControls, PictureSwitch, ShotScreen, Tone, Top};
 use ui::palette::MATTE;
 use ui::picture::{self, Picture, PictureError};
 use ui::screens::TOP;
@@ -17,7 +17,7 @@ use super::placing::Source;
 use super::{Page, State, orders};
 use crate::app::App;
 use crate::language;
-use crate::nav::{Control, Keys, Lane};
+use crate::nav::{Keys, Lane};
 
 /// The largest screenshot fetched, in bytes.
 const MOST_PICTURE_BYTES: usize = 1 << 20;
@@ -197,12 +197,5 @@ impl State {
             switch: view.and_then(|view| view.screens.as_ref()).map(|_| PictureSwitch::Screens),
             zoom: None,
         })
-    }
-
-    /// Stepping, while another waits, and Back.
-    pub(super) fn shots_controls(&self) -> Vec<Control> {
-        let has_more = self.extras.shots().len() > 1;
-        let step = has_more.then(|| Control::listed(&[Key::Left, Key::Right], Label::StoreShots));
-        step.into_iter().chain([Control::bound(&BACK)]).collect()
     }
 }

@@ -7,7 +7,6 @@ use ui::model::{
 };
 use ui::screens::STORE_LIST_ROWS;
 
-use super::details::SHOTS_KEY;
 use super::{Page, State, card, filter, game_card, pages};
 use crate::language;
 use crate::nav::{Control, Frame};
@@ -27,11 +26,8 @@ impl State {
             }
             Page::Options => self.ready_act().map(|_| choose).into_iter().chain([back]).collect(),
             Page::View { .. } | Page::Values { .. } => vec![choose, back],
-            Page::Details => {
-                let shots = (!self.extras.shots().is_empty()).then(|| Control::named(&[SHOTS_KEY], Label::StoreShots));
-                self.run_control(frame.app).into_iter().chain(shots).chain([back]).collect()
-            }
-            Page::Shots { .. } => self.shots_controls(),
+            Page::Details => self.run_control(frame.app).into_iter().chain([back]).collect(),
+            Page::Shots { .. } => vec![back],
         }
     }
 
