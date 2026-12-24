@@ -36,7 +36,7 @@ fn the_list_of_jobs_names_adds_checks_and_installs() {
     assert!(name == "apps.example.com/shelf.unistore " && told.len() == 1 && told[0].ends_with(" B"), "{told:?}");
     run(&mut bench, "Install");
     finish(&mut bench);
-    assert_eq!(latest(&mut bench).0, "Installed Moth Radio 1.0.0");
+    assert_eq!(latest(&mut bench).0, "Moth Radio 1.0.0");
     serve(&bench, LINK, "<html>");
     option(&mut bench, "Check now");
     settle(&mut bench);

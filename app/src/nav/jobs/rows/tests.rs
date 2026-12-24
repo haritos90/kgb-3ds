@@ -6,6 +6,7 @@ use server::failure::Failure;
 use server::json::Object;
 use server::state::{Reach, State, Subject};
 use server::time::{self, DateFormat, TimeFormat};
+use server::version::Version;
 
 use super::*;
 
@@ -54,6 +55,32 @@ fn a_finished_job_counts_what_it_counted_while_it_ran() {
     ];
     for (kind, counts_items, wanted) in cases {
         assert_eq!(ended_detail(&ended(kind, counts_items), 0, CLOCK).counts, wanted, "{kind:?} items {counts_items}");
+    }
+}
+
+#[test]
+fn a_finished_row_never_says_again_what_its_label_says() {
+    let cases = [
+        (Some("8.0.1"), Some("12.0.0"), Kind::Update, "Harbor San Luca", "8.0.1 → 12.0.0"),
+        (Some("2.1.0"), Some("1.0.0"), Kind::Downgrade, "Harbor San Luca", "2.1.0 → 1.0.0"),
+        (None, Some("1.0.0"), Kind::Install, "Harbor San Luca", "1.0.0"),
+        (None, None, Kind::Install, "Harbor San Luca.cia", ""),
+    ];
+    for (from, to, kind, name, version) in cases {
+        let versions =
+            Versions { from: from.and_then(Version::parse), to: to.and_then(Version::parse), ..Versions::default() };
+        let new = FinishedInstall::new("Harbor San Luca.cia", 4096, Duration::from_secs(2), None);
+        let done = FinishedInstall { versions, ..new };
+        let row = install(&done).row;
+        assert_eq!((row.kind, row.name.as_str(), row.version.as_str()), (kind, name, version));
+        assert_eq!(super::name(Row::Finished(&Finished::Install(done))), name, "as its Options head it");
+    }
+    for kind in JobKind::ALL {
+        let row = ended_row(&ended(kind, false), 0);
+        // One label holds several works; a scan names its list.
+        if row.kind != Kind::Files && kind != JobKind::TitleScan {
+            assert_eq!(row.name, "Lantern Bay.3dsx", "{kind:?}");
+        }
     }
 }
 

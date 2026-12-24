@@ -76,7 +76,8 @@ fn every_label_is_filled_with_its_kinds_colour_in_every_theme() {
 
 /// The texts drawn on the line that starts at `top`.
 fn line_texts(texts: &[Drawn], top: i32, height: i32) -> Vec<&Drawn> {
-    texts.iter().filter(|text| (top..top + height).contains(&(text.y - 1)) && text.y >= LIST_TOP).collect()
+    let list = LIST_TOP..LIST_TOP + LIST_HEIGHT;
+    texts.iter().filter(|text| (top..top + height).contains(&(text.y - 1)) && list.contains(&text.y)).collect()
 }
 
 #[test]
@@ -110,7 +111,7 @@ fn a_name_keeps_clear_of_its_note_and_every_row_of_the_lists_ends() {
 }
 
 #[test]
-fn a_path_shows_its_end_and_a_version_stays_whole() {
+fn a_path_shows_its_end_and_a_long_name_leaves_its_version_room() {
     let screen = sample("home-long");
     let (_, texts) = drawn(&screen, Theme::Dark);
     let mut paths = 0;
@@ -118,7 +119,8 @@ fn a_path_shows_its_end_and_a_version_stays_whole() {
         let Some(job) = line.job() else { continue };
         let row: Vec<&str> = line_texts(&texts, top, 18).iter().map(|text| text.text.as_str()).collect();
         if !job.version.is_empty() {
-            assert!(row.iter().any(|text| text.contains(CUT_MARK) && text.ends_with(&job.version)), "{row:?}");
+            let old = job.version.split(' ').next().unwrap();
+            assert!(row.iter().any(|text| text.contains(&format!("{CUT_MARK} {old} →"))), "{row:?}");
         }
         if !job.folder.is_empty() {
             let whole = format!("{}{}", job.folder, job.name);
@@ -128,6 +130,28 @@ fn a_path_shows_its_end_and_a_version_stays_whole() {
         }
     }
     assert!(paths > 0, "no path in view");
+}
+
+#[test]
+fn a_finished_install_names_its_title_and_its_versions_and_keeps_half_the_row_for_the_name() {
+    let screen = sample("home-installs");
+    let (_, texts) = drawn(&screen, Theme::Dark);
+    let mut checked = 0;
+    for (top, line) in shown(&screen) {
+        let Some(job) = line.job() else { continue };
+        let mut row = line_texts(&texts, top, 18);
+        row.retain(|text| !text.text.is_empty());
+        row.sort_by_key(|text| text.x);
+        let [_, name, note] = row[..] else { continue };
+        let whole = format!("{} {}", job.name, job.version);
+        let room = note.x - name.x;
+        let title = name.text.strip_suffix(&job.version).unwrap_or(&name.text).trim_end();
+        let is_cut = name.text != whole.trim_end();
+        assert!(name.text.ends_with(&job.version), "{}", name.text);
+        assert!(!is_cut || name.face.width(title) >= room / 2 - 12, "{title} in {room}");
+        checked += 1;
+    }
+    assert!(checked > 3, "{checked} rows in view");
 }
 
 /// The open job of `screen`.

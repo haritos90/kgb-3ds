@@ -229,7 +229,7 @@ fn no_room() -> JobDetail {
 
 /// A failure among what ended before and after it.
 fn after_failure() -> Jobs {
-    let installed = versioned(ok(Kind::Install, &named(Label::JobInstalled, "Checkpoint"), 2.1 * MB), "3.8.0");
+    let installed = versioned(ok(Kind::Install, "Checkpoint", 2.1 * MB), "3.8.0");
     Jobs { done: [installed, no_room()].into_iter().chain(earlier()).collect(), ..Jobs::default() }
 }
 
@@ -281,12 +281,25 @@ fn every_kind() -> Jobs {
     Jobs { done: kinds.enumerate().map(job).collect(), ..Jobs::default() }
 }
 
+/// Titles installed, moved between versions and removed.
+fn installs() -> Jobs {
+    let over = |kind: Kind, name: &str, size: f64, version: &str| versioned(ok(kind, name, size * MB), version);
+    let done = vec![
+        over(Kind::Update, "Harbor San Luca", 41.2, "8.0.1 → 12.0.0"),
+        over(Kind::Update, "Crystal Harbor 3D: Deep Water", 312.0, "1.0.0 → 1.2.0"),
+        over(Kind::Install, super::LONG_TITLE, 1843.0, "1.0.0"),
+        over(Kind::Downgrade, "Pocket Garden: Four Seasons Edition", 640.0, "2.1.0 → 1.0.0"),
+        over(Kind::Uninstall, "Quarry Hunters 4 Ultimate: Deep Mines", 2765.0, ""),
+    ];
+    Jobs { done, ..Jobs::default() }
+}
+
 /// An install that ended with a warning.
 fn warned() -> JobDetail {
     let words =
         [Line::new(capital(Label::ErrorListStale), Tone::Warn), Line::new(capital(Label::FixRefresh), Tone::Plain)];
     let note = text(Label::JobWarning);
-    ended(Kind::Install, &named(Label::JobInstalled, "Checkpoint"), 2.1 * MB, (&note, Tone::Warn), &words)
+    ended(Kind::Install, "Checkpoint", 2.1 * MB, (&note, Tone::Warn), &words)
 }
 
 /// A delete that can be taken back.
@@ -316,6 +329,7 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         ("home-kinds", tab(&every_kind(), None)),
         ("home-kinds-end", scrolled(&every_kind(), Some(15), i32::MAX)),
         ("home-scan", lone(scan)),
+        ("home-installs", tab(&installs(), Some(0))),
         ("home-warned", lone(warned())),
         ("home-undoable", lone(undoable())),
         ("home-cancelled", lone(cancelled)),

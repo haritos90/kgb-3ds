@@ -296,8 +296,8 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
     ];
     let running = ["home-installing", "home-waiting", "home-odd", "home-items", "home-paused", "home-unfinished"];
     let running = running.into_iter().chain(["home-long", "home-figures", "home-scan", "home-planned"]);
-    let over = ["home-failed", "home-done", "home-long-failed", "home-kinds-end", "home-warned", "home-undoable"];
-    let over = over.into_iter().chain(["home-cancelled"]);
+    let over = ["home-failed", "home-done", "home-installs", "home-long-failed", "home-kinds-end", "home-warned"];
+    let over = over.into_iter().chain(["home-undoable", "home-cancelled"]);
     let still = ["home-kinds", "home-empty"].into_iter().map(|name| (name, idle_top()));
     states
         .into_iter()

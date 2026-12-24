@@ -137,7 +137,7 @@ pub(super) fn link_row(style: Text, host: &str, name: &str, max: i32) -> String 
     format!("{host}/{name}")
 }
 
-/// `text`, then `tail` whole; `cut` cuts a lone `text`.
+/// `text`, cut to half of `max` at most, then `tail`.
 pub(super) fn clip_with_tail<'a>(style: impl Style, text: &'a str, tail: &'a str, max: i32, cut: Cut) -> Cow<'a, str> {
     tailed(style.face(), text, tail, max, cut)
 }
@@ -151,10 +151,9 @@ fn tailed<'a>(face: &Face, text: &'a str, tail: &'a str, max: i32, cut: Cut) -> 
         return Cow::Owned(whole);
     }
     let tail = format!(" {tail}");
-    match clip_in(face, text, max - face.width(&tail), Cut::End) {
-        head if head.is_empty() => Cow::Owned(clip_in(face, tail.trim_start(), max, Cut::End).into_owned()),
-        head => Cow::Owned(format!("{head}{tail}")),
-    }
+    let head = clip_in(face, text, (max - face.width(&tail)).max(max / 2), Cut::End);
+    let tail = clip_in(face, &tail, max - face.width(&head), Cut::End);
+    Cow::Owned(format!("{head}{tail}"))
 }
 
 /// `text`, or `smaller` where `label` in `text` passes `max`.
@@ -254,11 +253,17 @@ mod tests {
     fn a_version_stays_whole_while_the_name_is_cut() {
         let (name, version) = ("The Harbor Lights: Lantern of Dusk 3D", "1.0.0 → 1.2.0");
         assert_eq!(clip_with_tail(Text::Title, name, version, 2000, Cut::Middle), format!("{name} {version}"));
-        let cut = clip_with_tail(Text::Title, name, version, 200, Cut::Middle);
+        let max = 2 * TITLE.width(version) + 20;
+        let cut = clip_with_tail(Text::Title, name, version, max, Cut::Middle);
         assert!(cut.starts_with("The Harb") && cut.ends_with(" 1.0.0 → 1.2.0") && cut.contains('…'), "{cut}");
-        assert!(TITLE.width(&cut) <= 200);
-        // Without room for any name, the version alone.
-        assert_eq!(clip_with_tail(Text::Title, name, version, TITLE.width(version), Cut::Middle), version);
+        assert!(TITLE.width(&cut) <= max);
+        // Without room for both, the name keeps half of it.
+        for max in TITLE.width("The H…")..260 {
+            let cut = clip_with_tail(Text::Title, name, version, max, Cut::Middle);
+            let half = clip(Text::Title, name, max / 2, Cut::End);
+            assert!(cut.starts_with(half.trim_end_matches('…')) && TITLE.width(&cut) <= max, "{cut} in {max}");
+            assert!(cut.ends_with(version) || TITLE.width(version) > max / 2 - TITLE.width(" "), "{cut} in {max}");
+        }
         // A name alone is cut in the middle.
         let alone = clip_with_tail(Text::Title, name, "", 120, Cut::Middle);
         assert!(alone.starts_with("The") && alone.ends_with("3D"), "{alone}");

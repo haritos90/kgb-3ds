@@ -83,9 +83,9 @@ pub(super) fn shown_name(job: &Job, versions: &Versions) -> String {
     shown_parts(job, versions).1
 }
 
-/// A finished install, named by what it did.
-fn installed_name(finished_install: &FinishedInstall) -> String {
-    finished_install.text(language::current())
+/// The title alone; its label and versions stand beside it.
+fn installed_name(install: &FinishedInstall) -> String {
+    install.versions.title(&install.name).to_string()
 }
 
 fn tone(outcome: Outcome) -> Tone {
@@ -334,7 +334,7 @@ pub(super) fn name(row: Row<'_>) -> String {
     match row {
         Row::Transfer(transfer) => shown_name(transfer.job(), &transfer.versions()),
         Row::Finished(Finished::Job(job)) => shown_name(&job.job, &Versions::default()),
-        Row::Finished(Finished::Install(install)) => install.versions.title(&install.name).to_string(),
+        Row::Finished(Finished::Install(install)) => installed_name(install),
         Row::Unfinished(kept) => kept.name.clone(),
     }
 }
