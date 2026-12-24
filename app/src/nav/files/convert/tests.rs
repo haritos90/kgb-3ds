@@ -17,7 +17,7 @@ use crate::nav::files::work::Converted;
 use crate::nav::tests::on;
 use crate::nav::{Flow, Keys, Nav};
 use crate::remote::Source;
-use crate::tests::{Bench, Fake, SpyFs, answered, card};
+use crate::tests::{Bench, Fake, SpyFs, answered, card, root};
 use crate::view::View;
 use crate::whole::FsExt;
 
@@ -74,6 +74,22 @@ fn a_conversion_without_certificates_opens_its_prompt() {
     assert_eq!((title.as_str(), name.as_str()), ("Cannot convert", IMAGE));
     assert_eq!(lines, ["Console certificates not found", "Build the CIA in GodMode9"]);
     assert_eq!(bench.logged(), "CONVERT game.3ds: console certificates not found");
+}
+
+#[test]
+fn a_target_that_does_not_read_is_no_free_name() {
+    use std::os::unix::fs::PermissionsExt;
+    let mut bench = convert_page("convert-unread");
+    bench.app.sd.mkdirs("/locked").unwrap();
+    bench.nav.files.converting.as_mut().unwrap().folder = "/locked".into();
+    let locked = root("convert-unread").join("locked");
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+    bench.tap(Touch::Row(2));
+    let (title, name, lines) = prompt(&mut bench);
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!((title.as_str(), name.as_str()), ("Cannot convert", "game.cia"));
+    assert_eq!(lines, ["Access denied", "Choose another place"]);
+    assert!(bench.logged().starts_with("CONVERT game.cia: access denied"), "{}", bench.logged());
 }
 
 #[test]

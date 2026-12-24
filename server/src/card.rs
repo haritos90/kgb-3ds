@@ -230,6 +230,11 @@ pub fn parent_exists(fs: &dyn Fs, path: &str) -> Result<()> {
 pub fn exists_already() -> io::Error {
     Failure::Exists.io(io::ErrorKind::AlreadyExists)
 }
+/// Fails where `path` is taken, or does not read.
+#[inline(never)]
+pub fn refuse_taken(fs: &dyn Fs, path: &str) -> io::Result<()> {
+    if metadata(fs, path)?.is_some() { Err(exists_already()) } else { Ok(()) }
+}
 /// The first free name beside `path`, numbered from `first`.
 pub fn free_beside(fs: &dyn Fs, path: &str, is_folder: bool, first: u32) -> io::Result<String> {
     let is_free = |beside: &str| metadata(fs, beside).is_ok_and(|found| found.is_none());

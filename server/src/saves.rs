@@ -18,8 +18,10 @@ mod tests;
 mod verify;
 mod versions;
 
+use std::io;
 use std::sync::Mutex;
 
+use crate::card;
 use crate::paths;
 use crate::platform::Fs;
 use crate::state::{Job, Kind, Subject};
@@ -97,12 +99,17 @@ fn order_of(name: &str) -> Option<(u64, usize)> {
 
 /// A free name in `folder` for a backup made `now`.
 #[optimize(size)]
-fn free_name(fs: &dyn Fs, folder: &str, now: u64) -> Option<String> {
+fn free_name(fs: &dyn Fs, folder: &str, now: u64) -> io::Result<String> {
     let stamp = time::file_stamp(now);
     let name = |count: usize| if count == 1 { stamp.clone() } else { format!("{stamp}-{count}") };
-    let is_free =
-        |name: &String| [name.clone(), part_name(name)].iter().all(|each| fs.stat(&paths::join(folder, each)).is_err());
-    (1..=SAME_SECOND_MAX).map(name).find(is_free)
+    for name in (1..=SAME_SECOND_MAX).map(name) {
+        let both = [name.clone(), part_name(&name)];
+        match both.iter().try_for_each(|each| card::refuse_taken(fs, &paths::join(folder, each))) {
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            free => return free.map(|()| name),
+        }
+    }
+    Err(card::exists_already())
 }
 
 /// The hidden name `name` has while it is written.

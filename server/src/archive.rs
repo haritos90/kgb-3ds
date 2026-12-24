@@ -293,8 +293,8 @@ impl Target for Destination<'_> {
 
     fn file(&self, name: &str, size: u64, fill: &mut dyn FnMut(&mut Output) -> io::Result<()>) -> io::Result<()> {
         let [spare, to] = self.place(name)?;
-        if !self.is_new && self.fs.stat(&to).is_ok() {
-            return Err(card::exists_already());
+        if !self.is_new {
+            card::refuse_taken(self.fs, &to)?;
         }
         write_file(self.fs, &spare, self.fs.create(&spare, Some(size)), self.transfer, fill)?;
         self.kept.set(self.kept.get() + 1);
@@ -315,8 +315,8 @@ fn unpack(file: Box<dyn FileRead>, format: Format, out: &dyn Target, budget: u64
 /// Bytes written into `out`.
 fn run(archive: &str, out: &Destination, budget: u64) -> Result<u64, ExtractError> {
     let format = Format::of(archive).ok_or_else(|| Failure::NotAnArchive.invalid())?;
-    if out.is_new && out.fs.stat(out.root).is_ok() {
-        return Err(card::exists_already().into());
+    if out.is_new {
+        card::refuse_taken(out.fs, out.root)?;
     }
     let extracted = unpack(out.fs.open(archive)?, format, out, budget);
     // A stopped archive keeps its whole files, if any.

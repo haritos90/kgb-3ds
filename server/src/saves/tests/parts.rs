@@ -2,6 +2,8 @@
 
 use super::bench::{bench, files, first_save};
 use super::faulty::Op;
+use crate::files::tripwire::{self, Act, Moment, Snag};
+use crate::host::HostFs;
 use crate::saves::{backups, folder};
 
 #[test]
@@ -80,4 +82,13 @@ fn a_half_that_cannot_be_cleaned_does_not_stop_the_next_backup() {
     let made = bench.back_up_on(&faulty, &crate::saves::Options::manual()).unwrap().into_backup();
     assert!(bench.folder_names().iter().any(|name| name == ".20200102-000000"));
     assert_eq!(backups(&bench.sd, &bench.game), [made]);
+}
+
+#[test]
+fn a_name_that_does_not_read_is_no_free_one_for_a_backup() {
+    let bench = bench("parts-unread");
+    let unread: Moment = Box::new(|op| matches!(op, tripwire::Op::Stat(_)).then_some(Act::Fail));
+    let sd = Snag { inner: HostFs::new(bench.on_disk("/")).unwrap(), state: bench.state.clone(), at: unread };
+    let named = crate::saves::free_name(&sd, &folder(&bench.game), 0);
+    assert_eq!(named.unwrap_err().kind(), std::io::ErrorKind::PermissionDenied);
 }

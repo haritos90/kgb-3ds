@@ -115,7 +115,7 @@ fn a_backup_lands_whole_in_a_folder_named_by_its_time() {
     assert_eq!(time::parse_file_stamp(made.name()), Some(made.made));
     assert_eq!(files(&bench.on_disk(&format!("{}/save", made.path))), first_save());
     assert_eq!(made.bytes, 11);
-    let names: Vec<String> = crate::card::listed(&bench.sd, &folder).into_iter().map(|entry| entry.name).collect();
+    let names: Vec<String> = card::listed(&bench.sd, &folder).into_iter().map(|entry| entry.name).collect();
     assert_eq!(names, [made.name()]);
     assert_eq!(bench.ended(), [(Kind::Backup, JobEnd::Done)]);
     assert!(bench.logged().iter().any(|line| line == "BACKUP Skyglider: Resort 11B"), "{:?}", bench.logged());

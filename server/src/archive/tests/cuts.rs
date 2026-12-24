@@ -5,7 +5,7 @@ use std::path::Path;
 use super::*;
 use crate::card::{self, dirs};
 use crate::files;
-use crate::files::tripwire::{Snag, power_lost_at_write};
+use crate::files::tripwire::{Act, Moment, Op, Snag, power_lost_at_write};
 use crate::storage::PARTS_FILE;
 
 const FILES: [(&str, &[u8]); 3] =
@@ -85,4 +85,17 @@ fn an_archive_joins_the_folders_that_are_there() {
     let names: Vec<&str> = names.iter().map(|(name, _)| name.as_str()).collect();
     assert_eq!(names, ["deep/er/big.bin", "docs/mine.txt", "docs/read me.txt", "pack.7z"]);
     assert!(root.join("empty").is_dir());
+}
+
+#[test]
+fn nothing_is_extracted_over_a_name_that_does_not_read() {
+    for (is_into_folder, unread) in [(true, "/pack"), (false, "/docs/read me.txt")] {
+        let (root, inner, state) = card("unread", "pack.7z", &seven_zip(b"large", 1 << 20));
+        std::fs::create_dir_all(root.join("docs")).unwrap();
+        let at: Moment = Box::new(move |op| (op == Op::Stat(unread)).then_some(Act::Fail));
+        let fs = Snag { inner, state: state.clone(), at };
+        extract(&fs, &state, "/pack.7z", Unpack { is_into_folder, deletes_after: false }, Reach::Anywhere);
+        assert!(last(&state).contains("EXTRACT pack.7z: access denied"), "{}", last(&state));
+        assert!(!root.join("pack").exists() && !root.join("docs/read me.txt").exists());
+    }
 }

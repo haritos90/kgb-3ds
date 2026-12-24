@@ -17,7 +17,7 @@ use crate::state::{Job, JobEnd, Kind, LARGE_TRANSFER_BYTES, Reach, Subject, deta
 use crate::storage::{Change, Unpack};
 use crate::upload;
 use crate::vfs::{self, MAX_WALK_DEPTH, Step};
-use crate::{archive, undo};
+use crate::{archive, card, undo};
 
 pub(crate) fn list(runtime: &Runtime, request: &Request, _: &mut Connection, _: &str) -> Result<Reply<'static>> {
     let path = query_path(request)?;
@@ -151,9 +151,7 @@ pub(crate) fn extract(runtime: &Runtime, request: &Request, _: &mut Connection, 
         };
         return Err(Fault { failure: Failure::ArchiveTooLarge, detail: Some(detail) });
     }
-    if runtime.fs.stat(&target).is_ok() {
-        return Err(Failure::Exists.into());
-    }
+    card::refuse_taken(runtime.fs.as_ref(), &target)?;
     let total = inspection.contents.map_or(0, |contents| contents.bytes);
     if undo::make_room(runtime.card.as_ref(), &runtime.state, total)? < total {
         return Err(Failure::StorageFull.into());

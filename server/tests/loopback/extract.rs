@@ -16,6 +16,7 @@ use sevenz_rust2::encoder_options::Lzma2Options;
 use sevenz_rust2::{ArchiveEntry, ArchiveWriter};
 
 use crate::fixture::{Fixture, wait_until};
+use crate::small_card::{SmallCard, UNKNOWN};
 
 /// A stored ZIP holding one file.
 pub fn archive(name: &str, contents: &[u8]) -> Vec<u8> {
@@ -65,6 +66,16 @@ fn an_archive_on_the_card_extracts_as_a_background_job() {
     assert!(
         matches!(finished.as_slice(), [Finished::Job(job)] if job.job.kind == Kind::Extract && job.end == JobEnd::Done)
     );
+}
+
+#[test]
+fn an_archive_whose_folder_does_not_read_is_refused_at_once() {
+    let quiet = Settings { is_pin_enabled: false, ..Settings::default() };
+    let fixture = Fixture::over(&quiet, HostSystem::default(), None, |fs| Arc::new(SmallCard::<{ 1 << 20 }>(fs)));
+    fs::write(fixture.root.join(format!("{UNKNOWN}.zip")), archive("a.txt", b"a")).unwrap();
+    let refused = fixture.call("POST", &format!("/:api/extract?path=/{UNKNOWN}.zip"), &[], b"");
+    assert_eq!(refused.status, 403, "{}", refused.text());
+    assert!(fixture.state.finished().is_empty());
 }
 
 static AT_OUTPUT: AtomicBool = AtomicBool::new(false);

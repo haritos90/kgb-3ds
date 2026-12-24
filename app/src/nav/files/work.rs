@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::{io, mem};
 
 use server::archive;
+use server::card;
 use server::cci::{self, Output};
 use server::ds;
 use server::failure::{Failure, Fault};
@@ -313,10 +314,10 @@ pub fn convert(app: &App, path: String, to: Converted) {
     let run = Box::new(move || {
         let installer = match &to {
             Converted::File(target) => {
-                if fs.stat(target).is_ok() {
+                if let Err(error) = card::refuse_taken(fs.as_ref(), target) {
                     let target_name = paths::name(target);
-                    refusals.block(target_name, Blocked::Image(Failure::Exists));
-                    return state.log(Note::convert_failed(target_name, Failure::Exists));
+                    refusals.block(target_name, Blocked::Image(Failure::of_io(&error)));
+                    return state.log(Note::convert_failed(target_name, &error));
                 }
                 None
             }

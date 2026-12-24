@@ -1,15 +1,15 @@
 //! The undo space over WebDAV and its routes.
 
+use std::fs;
 use std::sync::Arc;
-use std::{fs, io};
 
 use server::config::Settings;
 use server::host::{HostFs, HostSystem, Site};
-use server::platform::{Entry, FileRead, FileWrite, Fs, Space};
 use server::state::Finished;
 use server::undo::{self, Kind};
 
 use crate::fixture::{Fixture, cia, wait_until};
+use crate::small_card::{SmallCard, used};
 
 /// A server with a file and a folder to change.
 fn console() -> Fixture {
@@ -80,7 +80,7 @@ fn a_package_in_the_undo_space_is_not_installed_by_its_path() {
 }
 
 /// The fixture's card as the app sees it.
-fn card(fixture: &Fixture) -> HostFs {
+pub fn card(fixture: &Fixture) -> HostFs {
     HostFs::new(&fixture.root).unwrap()
 }
 
@@ -238,64 +238,10 @@ fn the_routes_need_the_pin_and_their_methods() {
 /// Room on the small card, in bytes.
 const SMALL_CARD: u64 = 64 * 1024;
 
-/// A card whose free room is `SMALL_CARD` less its files.
-struct SmallCard(HostFs);
-
-fn used(path: &std::path::Path) -> u64 {
-    let each = |entry: fs::DirEntry| match entry.metadata() {
-        Ok(meta) if meta.is_dir() => used(&entry.path()),
-        Ok(meta) => meta.len(),
-        Err(_) => 0,
-    };
-    fs::read_dir(path).map_or(0, |list| list.filter_map(Result::ok).map(each).sum())
-}
-
-impl SmallCard {
-    /// Refuses new files and folders once the card is full.
-    fn has_room(&self) -> io::Result<()> {
-        if used(self.0.root()) >= SMALL_CARD { Err(io::ErrorKind::StorageFull.into()) } else { Ok(()) }
-    }
-}
-
-impl Fs for SmallCard {
-    fn stat(&self, path: &str) -> io::Result<Entry> {
-        self.0.stat(path)
-    }
-    fn list(&self, path: &str, each: &mut dyn FnMut(Entry) -> bool) -> io::Result<()> {
-        self.0.list(path, each)
-    }
-    fn open(&self, path: &str) -> io::Result<Box<dyn FileRead>> {
-        self.0.open(path)
-    }
-    fn create(&self, path: &str, size: Option<u64>) -> io::Result<Box<dyn FileWrite>> {
-        self.has_room()?;
-        self.0.create(path, size)
-    }
-    fn append(&self, path: &str, size: Option<u64>) -> io::Result<Box<dyn FileWrite>> {
-        self.0.append(path, size)
-    }
-    fn mkdir(&self, path: &str) -> io::Result<()> {
-        self.has_room()?;
-        self.0.mkdir(path)
-    }
-    fn remove_file(&self, path: &str) -> io::Result<()> {
-        self.0.remove_file(path)
-    }
-    fn remove_dir(&self, path: &str) -> io::Result<()> {
-        self.0.remove_dir(path)
-    }
-    fn rename(&self, from: &str, to: &str) -> io::Result<()> {
-        self.0.rename(from, to)
-    }
-    fn space(&self) -> io::Result<Space> {
-        Ok(Space { free: SMALL_CARD.saturating_sub(used(self.0.root())), total: SMALL_CARD })
-    }
-}
-
 #[test]
 fn an_upload_without_room_clears_the_oldest_entries_first() {
     let quiet = Settings { is_pin_enabled: false, ..Settings::default() };
-    let fixture = Fixture::over(&quiet, HostSystem::default(), None, |fs| Arc::new(SmallCard(fs)));
+    let fixture = Fixture::over(&quiet, HostSystem::default(), None, |fs| Arc::new(SmallCard::<SMALL_CARD>(fs)));
     fs::write(fixture.root.join("old.bin"), vec![1; 40 * 1024]).unwrap();
     assert_eq!(fixture.call("DELETE", "/old.bin", &[], b"").status, 204);
     assert_eq!(undo::entries(&card(&fixture), &fixture.state).unwrap().len(), 1);
@@ -315,7 +261,7 @@ fn an_upload_without_room_clears_the_oldest_entries_first() {
 #[test]
 fn an_extract_without_room_clears_the_oldest_entries_first() {
     let quiet = Settings { is_pin_enabled: false, ..Settings::default() };
-    let fixture = Fixture::over(&quiet, HostSystem::default(), None, |fs| Arc::new(SmallCard(fs)));
+    let fixture = Fixture::over(&quiet, HostSystem::default(), None, |fs| Arc::new(SmallCard::<SMALL_CARD>(fs)));
     fs::write(fixture.root.join("old.bin"), vec![1; 40 * 1024]).unwrap();
     assert_eq!(fixture.call("DELETE", "/old.bin", &[], b"").status, 204);
     fs::write(fixture.root.join("pack.zip"), crate::extract::archive("big.bin", &vec![2; 20 * 1024])).unwrap();
@@ -328,7 +274,7 @@ fn an_extract_without_room_clears_the_oldest_entries_first() {
 #[test]
 fn an_upload_over_a_file_a_full_card_cannot_keep_is_refused() {
     let quiet = Settings { is_pin_enabled: false, ..Settings::default() };
-    let fixture = Fixture::over(&quiet, HostSystem::default(), None, |fs| Arc::new(SmallCard(fs)));
+    let fixture = Fixture::over(&quiet, HostSystem::default(), None, |fs| Arc::new(SmallCard::<SMALL_CARD>(fs)));
     fs::write(fixture.root.join("save.sav"), vec![1; 1024]).unwrap();
     // The new save fills the card to the last byte.
     let filler = SMALL_CARD - used(&fixture.root) - 2048;
@@ -343,7 +289,7 @@ fn a_link_finds_room_in_free_space_alone_where_an_installed_upload_clears_the_ol
     let quiet = Settings { is_pin_enabled: false, ..Settings::default() };
     let system = HostSystem::default();
     let sites = system.sites.clone();
-    let fixture = Fixture::over(&quiet, system, None, |fs| Arc::new(SmallCard(fs)));
+    let fixture = Fixture::over(&quiet, system, None, |fs| Arc::new(SmallCard::<SMALL_CARD>(fs)));
     fs::write(fixture.root.join("old.bin"), vec![1; 40 * 1024]).unwrap();
     assert_eq!(fixture.call("DELETE", "/old.bin", &[], b"").status, 204);
     let package = cia(0x0004_0000_00AB_C000, 30 * 1024);

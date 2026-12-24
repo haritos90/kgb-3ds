@@ -42,6 +42,7 @@ mod remote;
 mod save_zip;
 mod saves;
 mod slow;
+mod small_card;
 mod speed;
 mod spellings;
 mod status;

@@ -148,7 +148,7 @@ pub fn back_up_dsiware(
     drop_parts(sd, &folder);
     let before = found_in(sd, &folder);
     let now = time::now();
-    let name = free_name(sd, &folder, now).ok_or_else(card::exists_already)?;
+    let name = free_name(sd, &folder, now)?;
     let (part, path) = (paths::join(&folder, &part_name(&name)), paths::join(&folder, &name));
     let landed = fill_dsiware(twl, sd, data_dir, files, &part).and_then(|content| {
         let newest = before.iter().find_map(|found| found.info.as_ref());
@@ -230,7 +230,7 @@ pub(super) fn copy_out(
     drop_parts(sd, &folder);
     let before = found_in(sd, &folder);
     let now = time::now();
-    let name = free_name(sd, &folder, now).ok_or_else(card::exists_already)?;
+    let name = free_name(sd, &folder, now)?;
     let (part, path) = (paths::join(&folder, &part_name(&name)), paths::join(&folder, &name));
     let landed = fill(archive.as_ref(), sd, &part, transfer).and_then(|content| {
         if let Some(newest) = equal_newest(&before, options, &content) {
