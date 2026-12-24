@@ -73,21 +73,23 @@ impl State {
         programs.signed_in.iter().any(|program| program.is_live(current) && program.pin.matches(typed))
     }
 
-    /// Lets `pin` go on opening NAND, for `ip` alone.
-    pub(crate) fn keep_program(&self, ip: IpAddr, pin: Pin, judged: Era) {
+    /// Lets `pin` go on opening for `ip`; whether that is new.
+    pub(crate) fn keep_program(&self, ip: IpAddr, pin: Pin, judged: Era) -> bool {
         let mut programs = self.programs.locked();
         let current = self.era();
         programs.signed_in.retain(|program| program.is_live(current));
         if programs.signed_in.iter().any(|program| program.ip == ip && program.pin == pin) {
-            return;
+            return false;
         }
-        if judged.stands(Realm::Nand, current) {
+        let is_live = judged.stands(Realm::Nand, current);
+        if is_live {
             programs.make_room(ip);
             programs.signed_in.push(Program { ip, pin, era: judged, used: Instant::now() });
         }
         // Signed in or not, the program goes on sending it.
         programs.retire(pin, current);
         self.unsaved.store(true, Ordering::Release);
+        is_live
     }
 
     /// A dead `pin` came again: those stay known longest.

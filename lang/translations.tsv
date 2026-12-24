@@ -272,6 +272,7 @@ log_auth_locked	SMALL	316	53	AUTH {address}: locked, too many wrong PINs
 log_auth_slowed	SMALL	316	53	AUTH new sign-ins: slowed, too many wrong PINs
 log_auth_link_refused	SMALL	316	53	AUTH {address}: link not accepted
 log_auth_expired	SMALL	316	53	AUTH {address}: PIN expired
+log_auth_nand_app	SMALL	316	53	AUTH {address}: app signed in to NAND
 log_auth_wrong_password	SMALL	316	53	AUTH {address}: wrong app password
 log_auth_unwritten	SMALL	316	53	AUTH more refusals: not written this half minute
 log_list_failed	SMALL	316	53	LIST {path}: {cause}

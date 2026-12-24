@@ -297,24 +297,27 @@ pub(crate) fn authorize(
     let password = password(request);
     // Only passwords shaped as a PIN wait and count.
     let pin = password.as_deref().and_then(Pin::parse);
-    let (opened, struck) = match password.as_deref() {
-        Some(typed) if pin.is_some() => {
+    let mut is_new_program = false;
+    let (opened, struck) = match (password.as_deref(), pin) {
+        (Some(typed), Some(pin)) => {
             let (opened, struck) = read(runtime, peer, needed, typed, |reach| {
                 let opened = proof::by_pin(runtime, &settings, typed, reach, Sender { ip: peer, is_basic: true });
+                // Kept while judged: the PIN may turn right after.
+                if opened == Opened::Into(Realm::Nand) {
+                    is_new_program = runtime.state.keep_program(peer, pin, era);
+                }
                 (opened, opened.is_guess(asked(by_cookie.max(opened.realm()), needed)))
             })?;
             (Some(opened), struck)
         }
-        typed => (typed.map(|typed| proof::by_app_password(&settings, typed)), None),
+        (typed, _) => (typed.map(|typed| proof::by_app_password(&settings, typed)), None),
     };
+    if is_new_program {
+        runtime.state.log(Note::auth_nand_app(&peer.to_string()));
+    }
     // Only a right PIN proves; the app password never does.
     match opened.zip(pin) {
-        Some((Opened::Into(realm), pin)) => {
-            admit(runtime, peer, realm, &settings, era, By::Program);
-            if realm == Realm::Nand {
-                runtime.state.keep_program(peer, pin, era);
-            }
-        }
+        Some((Opened::Into(realm), _)) => admit(runtime, peer, realm, &settings, era, By::Program),
         // Proving again would double a guesser's tries beside it.
         Some((Opened::Kept, _)) => runtime.state.throttle().keep_proof(peer, Instant::now()),
         Some((Opened::Expired(Realm::Nand), pin)) => runtime.state.hear_expired(pin),

@@ -218,6 +218,31 @@ fn a_sign_in_judged_across_sign_out_all_pushes_out_no_session_since() {
     assert!(tokens.iter().all(|token| runtime.state.is_session(Realm::Nand, token)));
 }
 
+#[test]
+#[expect(clippy::disallowed_methods, reason = "host test spawns helper threads")]
+fn requests_of_one_program_at_the_turn_all_get_one_answer() {
+    let request = Request::parse(mount("135791").replace("\r\n", "\n")).unwrap();
+    for round in 0..200u64 {
+        let runtime = runtime(&with_nand(), "one-answer");
+        let mut ends = [0; 8].map(|_| connected(&runtime, [192, 168, 1, 33]));
+        let (shared, asked) = (&runtime, &request);
+        let start = &std::sync::Barrier::new(9);
+        let is_in = std::thread::scope(|scope| {
+            let asking = ends.each_mut().map(|(_, connection)| {
+                scope.spawn(move || {
+                    start.wait();
+                    authorize(shared, asked, connection, Realm::Nand).is_ok()
+                })
+            });
+            start.wait();
+            std::thread::sleep(Duration::from_micros(round % 23));
+            show_nand(shared, 2, 246_802);
+            asking.map(|asking| asking.join().unwrap())
+        });
+        assert!(is_in.iter().all(|one| *one == is_in[0]), "round {round}: {is_in:?}");
+    }
+}
+
 /// The session token `head` from `peer` gets.
 fn signed_in(runtime: &Runtime, peer: [u8; 4], head: &str) -> String {
     let reply = reply(runtime, peer, head);

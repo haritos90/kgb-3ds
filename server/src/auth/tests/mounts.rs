@@ -161,6 +161,10 @@ fn a_mount_signs_in_once_and_stays_while_the_pin_turns() {
         turn(&runtime, 1..LONG, |window| is_mounted(&runtime, PC, asked, MOUNTED, &format!("{name}, {window}")));
         assert_eq!((logged(&runtime, "wrong PIN"), logged(&runtime, "PIN expired")), (0, 0), "{name}");
         assert_eq!(runtime.state.signed_in(), 1, "{name}");
+        // Told once, by its address; its PIN is told nowhere.
+        let told =
+            ["AUTH 192.168.1.33: app signed in to NAND", "signed in", MOUNTED].map(|text| logged(&runtime, text));
+        assert_eq!(told, [1, 1, 0], "{name}");
     }
 }
 

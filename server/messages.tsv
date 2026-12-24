@@ -34,6 +34,7 @@ auth_failed	warning	log_auth_failed	address:name count	key
 auth_locked	warning	log_auth_locked	address:name	key
 auth_slowed	warning	log_auth_slowed		key
 auth_expired	warning	log_auth_expired	address:name	key
+auth_nand_app	info	log_auth_nand_app	address:name	key
 auth_wrong_password	warning	log_auth_wrong_password	address:name	key
 auth_unwritten	warning	log_auth_unwritten		key
 auth_link_refused	info	log_auth_link_refused	address:name	verbose
