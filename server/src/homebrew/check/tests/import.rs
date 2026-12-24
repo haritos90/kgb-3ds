@@ -84,13 +84,11 @@ fn a_table_the_card_fails_to_keep_waits_for_the_next_check() {
     assert!(matches!(failed, Err(Failure::NotSaved(_))) && warned.is_empty());
     assert_eq!(placed(&root), ["homebrew.sha256", "homebrew.sha256.sig", "homebrew.tsv"]);
     // A signature the card fails to read is not wrong.
-    let signature = root.join("3ds/kgb/import/homebrew.sha256.sig");
-    std::fs::remove_file(&signature).unwrap();
-    std::fs::create_dir(&signature).unwrap();
-    let (failed, warned) = offline(&fs, 10, &stand_in_key());
+    let at: Moment = Box::new(|op| (op == Op::Open("/3ds/kgb/import/homebrew.sha256.sig")).then_some(Act::Fail));
+    let failing = Snag { inner: fs, state: State::new(Settings::default()), at };
+    let (failed, warned) = offline(&failing, 10, &stand_in_key());
+    let fs = failing.inner;
     assert_eq!((failed, warned.len(), has_import(&fs)), (Err(Failure::NoWifi), 1, true));
-    std::fs::remove_dir(&signature).unwrap();
-    std::fs::write(&signature, stand_in_signature(&site.hash)).unwrap();
     assert_eq!(offline(&fs, 10, &stand_in_key()), (Ok(Outcome::Imported(1)), Vec::new()));
 }
 
