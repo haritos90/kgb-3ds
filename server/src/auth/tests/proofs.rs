@@ -139,24 +139,29 @@ fn an_expired_nand_pin_is_answered_as_expired_and_counted_nowhere() {
 
 #[test]
 fn two_nand_pins_open_nand_and_four_beside_two_programs() {
-    let runtime = runtime(&with_nand(), "nand-odds");
     let pc = [192, 168, 1, 33];
-    show(&runtime, 0, 100_000);
-    assert_eq!(status(&runtime, pc, &mount("135791")), 404, "no NAND folder here");
-    show_nand(&runtime, 1, 200_001);
-    assert_eq!(status(&runtime, pc, &mount("200001")), 404);
-    (2..12).for_each(|window| show_nand(&runtime, window, 200_000 + window));
-    let settings = runtime.state.settings();
     // Every PIN drawn, and values from all over the range.
     let typed: BTreeSet<u32> = (0..1_000_000).step_by(97).chain(200_000..200_020).chain([100_000, NAND_PIN]).collect();
-    for (program, open, expired) in [(None, 2, 10), (Some([192, 168, 1, 34]), 2, 10), (Some(pc), 4, 8)] {
-        let program = program.map(IpAddr::from);
+    for (n, (ip, is_basic, open, expired)) in
+        [(pc, false, 2, 10), ([192, 168, 1, 34], true, 2, 10), (pc, true, 4, 8)].into_iter().enumerate()
+    {
+        let runtime = runtime(&with_nand(), &format!("nand-odds-{n}"));
+        show(&runtime, 0, 100_000);
+        assert_eq!(status(&runtime, pc, &mount("135791")), 404, "no NAND folder here");
+        show_nand(&runtime, 1, 200_001);
+        assert_eq!(status(&runtime, pc, &mount("200001")), 404);
+        (2..12).for_each(|window| show_nand(&runtime, window, 200_000 + window));
+        let (settings, program) = (runtime.state.settings(), Sender { ip: ip.into(), is_basic });
         let opened = |typed: &u32| proof::by_pin(&runtime, &settings, &format!("{typed:06}"), Realm::Nand, program);
         let told: Vec<Opened> = typed.iter().map(opened).filter(|opened| *opened != Opened::Wrong).collect();
         let of = |wanted: Opened| told.iter().filter(|opened| **opened == wanted).count();
         let counts = (of(Opened::Into(Realm::Nand)) + of(Opened::Kept), of(Opened::Expired(Realm::Nand)));
         assert_eq!(counts, (open, expired), "{program:?}");
         assert_eq!((of(Opened::Into(Realm::Normal)), of(Opened::Expired(Realm::Normal))), (0, 1));
+        // Used, they open for nobody else.
+        let next = Sender { ip: [192, 168, 1, 35].into(), is_basic };
+        let opened = |typed: &u32| proof::by_pin(&runtime, &settings, &format!("{typed:06}"), Realm::Nand, next);
+        assert!(typed.iter().all(|typed| opened(typed).realm().is_none()), "{program:?}");
     }
 }
 
@@ -188,7 +193,7 @@ fn a_sign_in_judged_across_sign_out_all_pushes_out_no_session_since() {
         runtime.state.sign_out_all();
         show_nand(&runtime, 0, 975_310);
         // As many sessions as are kept, all opened since.
-        let tokens: Vec<String> = (150..166).map(|n| signed_in(&runtime, [192, 168, 1, n], &nand("975310"))).collect();
+        let tokens: Vec<String> = (0..16).map(|_| signed_in(&runtime, [192, 168, 1, 50], &nand("975310"))).collect();
         client.write_all(body.as_bytes()).unwrap();
         client.shutdown(std::net::Shutdown::Write).unwrap();
         client.read_to_string(&mut String::new()).unwrap();
@@ -239,7 +244,8 @@ fn a_nand_typo_beside_a_lone_guesser_is_retried_with_the_page_pin_between() {
             assert_eq!(status(&runtime, phone, &typed("100000")), 303);
         }
         assert_eq!(status(&runtime, phone, &nand("135791")), 303, "{name}: not held");
-        assert_eq!(status(&runtime, [192, 168, 1, 42], &nand("135791")), 303, "{name}: nor is a new phone");
+        show_nand(&runtime, 0, 246_802);
+        assert_eq!(status(&runtime, [192, 168, 1, 42], &nand("246802")), 303, "{name}: nor is a new phone");
     }
 }
 

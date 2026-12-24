@@ -7,22 +7,32 @@ use server::platform::Fs;
 
 use super::*;
 
-/// What a program here gets, 246 810 its NAND PIN.
-fn program_gets(bench: &Bench) -> String {
+/// The server's answer to `asked`, the head's end and body.
+fn answer(bench: &Bench, line: &str, asked: &str) -> String {
     let port = bench.app.server.as_ref().unwrap().port();
     let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
-    let basic = "Authorization: Basic eDoyNDY4MTA=\r\nConnection: close";
-    write!(stream, "GET /:api/types HTTP/1.1\r\nHost: localhost\r\n{basic}\r\n\r\n").unwrap();
+    write!(stream, "{line} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n{asked}").unwrap();
     let mut answer = String::new();
     stream.read_to_string(&mut answer).unwrap();
     answer
 }
 
-/// The app on `sd`, a program signed in to NAND.
-fn with_a_program(sd: &Arc<dyn Fs>) -> Bench {
+/// What a program here gets, 246 810 its NAND PIN.
+fn program_gets(bench: &Bench) -> String {
+    answer(bench, "GET /:api/types", "Authorization: Basic eDoyNDY4MTA=\r\n\r\n")
+}
+
+/// The app on `sd`, serving with NAND access on.
+fn with_nand(sd: &Arc<dyn Fs>) -> Bench {
     let start = Settings { is_debug: true, is_nand_on: true, ..answered() };
     let mut bench = Bench::on_card(sd.clone(), &start, Fake::new());
     serve(&mut bench);
+    bench
+}
+
+/// The app on `sd`, a program signed in to NAND.
+fn with_a_program(sd: &Arc<dyn Fs>) -> Bench {
+    let bench = with_nand(sd);
     bench.show_nand_pin("246810");
     assert!(program_gets(&bench).starts_with("HTTP/1.1 200"));
     bench
@@ -58,4 +68,36 @@ fn a_nand_pin_sent_just_before_the_app_quits_is_saved() {
     assert!(!saved(&sd).contains("246810"));
     bench.app.shut_down();
     assert!(saved(&sd).ends_with("\nretired_nand_pins=246810\n"), "{}", saved(&sd));
+}
+
+/// The NAND PIN Home shows now.
+fn shown(bench: &mut Bench) -> Option<String> {
+    let ui::model::Top::Home(home) = bench.screens().0.body else { panic!("not Home") };
+    home.nand_pin
+}
+
+#[test]
+fn a_nand_pin_used_by_a_page_is_replaced_by_the_very_next_frame() {
+    let mut bench = with_nand(&card("nand-pin-used"));
+    // So much traffic that one request more shows nowhere.
+    let here = std::net::IpAddr::from([127, 0, 0, 1]);
+    bench.app.state.seen(here);
+    bench.app.state.received(Some(here), 1 << 40);
+    bench.app.state.sent(Some(here), 1 << 40);
+    for pin in ["246810", "975310", "135791", "864209"] {
+        bench.show_nand_pin(pin);
+        assert_eq!(shown(&mut bench).as_deref(), Some(pin));
+        let (second, before) = (bench.app.state.uptime().as_secs(), bench.nav.pace(&bench.app, &bench.view));
+        let form = "Content-Type: application/x-www-form-urlencoded\r\nContent-Length: 15";
+        let signed_in = answer(&bench, "POST /", &format!("{form}\r\n\r\nnand_pin={pin}"));
+        assert!(signed_in.starts_with("HTTP/1.1 303"), "{signed_in}");
+        let after = bench.nav.pace(&bench.app, &bench.view);
+        // Each second draws Home anew: only within one it tells.
+        if bench.app.state.uptime().as_secs() == second {
+            assert_ne!(before, after, "nothing asks for a frame");
+            assert_ne!(shown(&mut bench).as_deref(), Some(pin));
+            return;
+        }
+    }
+    panic!("no sign-in within one second");
 }

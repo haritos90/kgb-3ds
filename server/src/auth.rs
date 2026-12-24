@@ -13,7 +13,7 @@ use crate::http::media::{FORM_TYPE, HTML_MEDIA};
 use crate::http::{Connection, Method, Reply, Request, Status};
 use crate::paths;
 use crate::state::{Era, LINK_TICKET_QUERY, Note, Proven, Realm, Refused, Struck};
-use proof::Opened;
+use proof::{Opened, Sender};
 
 pub(crate) mod base64;
 mod proof;
@@ -209,7 +209,7 @@ pub(crate) fn sign_in<'a>(
     // Nothing guarded: any PIN signs in, and none counts.
     let is_open = asked == Realm::Normal && !Realm::ALL.into_iter().any(|realm| realm.is_guarded(&settings));
     let (opened, struck) = read(runtime, peer, asked, &typed.pin, |reach| {
-        let opened = proof::by_pin(runtime, &settings, &typed.pin, reach, None);
+        let opened = proof::by_pin(runtime, &settings, &typed.pin, reach, Sender { ip: peer, is_basic: false });
         (opened, !is_open && opened.is_guess(asked))
     })?;
     // The typed PIN alone decides: a cookie excuses no guess.
@@ -300,7 +300,7 @@ pub(crate) fn authorize(
     let (opened, struck) = match password.as_deref() {
         Some(typed) if pin.is_some() => {
             let (opened, struck) = read(runtime, peer, needed, typed, |reach| {
-                let opened = proof::by_pin(runtime, &settings, typed, reach, Some(peer));
+                let opened = proof::by_pin(runtime, &settings, typed, reach, Sender { ip: peer, is_basic: true });
                 (opened, opened.is_guess(asked(by_cookie.max(opened.realm()), needed)))
             })?;
             (Some(opened), struck)

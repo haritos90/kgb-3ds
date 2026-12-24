@@ -39,7 +39,9 @@ pub fn stamp(app: &App, shown: Stamp) -> Stamp {
         })
     });
     let traffic = devices.with_size(state.received_bytes()).with_size(state.sent_bytes());
-    traffic.with(state.uptime().as_secs()).with(state.device_count() as u64)
+    // A NAND PIN used changes before its window ends.
+    let pins = traffic.with(state.used_nand_pins() as u64);
+    pins.with(state.uptime().as_secs()).with(state.device_count() as u64)
 }
 
 pub fn input(frame: &Frame, keys: &Keys) -> Effect {

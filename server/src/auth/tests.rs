@@ -178,7 +178,10 @@ fn judged_before(settings: &Settings, pin: &str, realm: Realm, reset: fn(&Runtim
     let phone = IpAddr::from([192, 168, 1, 41]);
     // A sign-in reads its era, then judges the PIN.
     let (era, settings) = (runtime.state.era(), runtime.state.settings());
-    assert_eq!(proof::by_pin(&runtime, &settings, pin, Realm::Nand, None), Opened::Into(realm));
+    assert_eq!(
+        proof::by_pin(&runtime, &settings, pin, Realm::Nand, Sender { ip: phone, is_basic: false }),
+        Opened::Into(realm)
+    );
     reset(&runtime);
     admit(&runtime, phone, realm, &settings, era, By::Person);
     let (_, cookie) = start_session(&runtime, realm, &settings, era).unwrap().unwrap();

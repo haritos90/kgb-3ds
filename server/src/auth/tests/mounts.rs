@@ -179,13 +179,52 @@ fn a_mounts_pin_opens_nothing_from_a_second_address() {
     }
 }
 
+/// The page's NAND form with `pin`, and its script's post.
+fn nand_forms(pin: &str) -> [String; 2] {
+    let form = typed(pin).replace("pin=", "nand_pin=").replace("Content-Length: 10", "Content-Length: 15");
+    [form.clone(), form.replacen("POST / ", "POST /:api/session ", 1)]
+}
+
+#[test]
+fn a_nand_pin_read_on_the_network_opens_from_no_second_address() {
+    let [form, script] = nand_forms(MOUNTED);
+    // A program's PIN stays known, a browser's for five minutes.
+    let ways = [("basic", mount(MOUNTED), 207, LONG), ("form", form, 303, 10), ("script", script, 204, 10)];
+    for (name, first, let_in, known) in &ways {
+        let runtime = mountable(&with_nand(), &format!("mount-read-{name}"));
+        assert_eq!(status(&runtime, PC, first), *let_in, "{name}");
+        turn(&runtime, 0..*known, |window| {
+            for (way, head, ..) in &ways {
+                let reply = reply(&runtime, OTHER_PC, head);
+                let is_told = reply.starts_with("HTTP/1.1 401") && reply.contains("PIN expired");
+                assert!(is_told && !reply.contains("Set-Cookie"), "{name}, {way}, {window}: {reply}");
+            }
+            is_shut_out(&runtime, OTHER_PC, &FROM_PLAIN, MOUNTED, name);
+        });
+        let told = [logged(&runtime, "wrong PIN"), logged(&runtime, "192.168.1.34: PIN expired")];
+        assert_eq!(told, [0, 1], "{name}");
+        assert_eq!(runtime.state.signed_in(), 1, "{name}");
+        // The PIN shown since is anybody's.
+        is_mounted(&runtime, OTHER_PC, &FROM_PLAIN, &format!("{}", 200_000 + known - 1), name);
+    }
+}
+
+#[test]
+fn a_pin_that_opened_nothing_yet_belongs_to_nobody() {
+    let runtime = mountable(&with_nand(), "mount-unused");
+    pause(&runtime);
+    assert_eq!(status(&runtime, PC, &mount(MOUNTED)), 429, "held, and not judged");
+    runtime.state.throttle().clear_all();
+    is_mounted(&runtime, OTHER_PC, &FROM_PLAIN, MOUNTED, "first to open");
+    is_shut_out(&runtime, PC, &FROM_PLAIN, MOUNTED, "second");
+}
+
 #[test]
 fn a_mounts_pin_opens_by_no_form_or_script_once_it_turned() {
     let runtime = mountable(&with_nand(), "mount-form");
     is_mounted(&runtime, PC, &FROM_PLAIN, MOUNTED, "plain");
     turn(&runtime, 1..3, |_| ());
-    let form = typed(MOUNTED).replace("pin=", "nand_pin=").replace("Content-Length: 10", "Content-Length: 15");
-    for head in [typed(MOUNTED), form.clone(), form.replacen("POST / ", "POST /:api/session ", 1)] {
+    for head in nand_forms(MOUNTED).into_iter().chain([typed(MOUNTED)]) {
         let reply = reply(&runtime, PC, &head);
         assert!(reply.starts_with("HTTP/1.1 401") && !reply.contains("Set-Cookie"), "{reply}");
         assert!(reply.contains("PIN expired"), "{reply}");
@@ -330,11 +369,11 @@ fn a_mount_passes_a_pause_until_a_wrong_pin_from_its_pc() {
 fn past_a_pause_a_pin_in_use_answers_as_any_wrong_one() {
     let runtime = mountable(&with_nand(), "mount-oracle");
     is_mounted(&runtime, PC, &FROM_PLAIN, MOUNTED, "plain");
-    is_mounted(&runtime, OTHER_PC, &FROM_PLAIN, MOUNTED, "plain");
     turn(&runtime, 1..4, |_| ());
+    is_mounted(&runtime, OTHER_PC, &FROM_PLAIN, "200003", "plain");
     assert_eq!(status(&runtime, PC, &mount("987653")), 401);
     // Past a pause the page PIN's holder reads no other.
-    (60..66).chain([PC[3]]).for_each(|n| assert_eq!(status(&runtime, [192, 168, 1, n], &typed("100003")), 303));
+    (60..68).chain([PC[3]]).for_each(|n| assert_eq!(status(&runtime, [192, 168, 1, n], &typed("100003")), 303));
     pause(&runtime);
     let answer = |n: u8, head: &str| {
         let before = logged(&runtime, "wrong PIN");
@@ -344,6 +383,7 @@ fn past_a_pause_a_pin_in_use_answers_as_any_wrong_one() {
     };
     assert!(answer(60, &basic("987650")).starts_with("HTTP/1.1 401"));
     assert_eq!(answer(61, &basic(MOUNTED)), answer(62, &basic("987651")));
+    assert_eq!(answer(66, &basic("200003")), answer(67, &basic("987655")), "one still young");
     // Its own PC, which erred before, is told no more.
     assert_eq!(answer(PC[3], &basic(MOUNTED)), answer(64, &basic("987654")));
     // One in use nowhere is expired, and free.
