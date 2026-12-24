@@ -53,7 +53,7 @@ pub(super) fn by_pin(runtime: &Runtime, settings: &Settings, typed: &str, reach:
     let typed_as = |realm| runtime.state.typed_pin(realm, typed, Instant::now());
     let page = if settings.is_pin_enabled { typed_as(Realm::Normal) } else { Typed::Wrong };
     let has_nand = reach == Realm::Nand && settings.has_nand_access();
-    // A program sends its own PIN on, whatever it asks for.
+    // A program sends its own PIN with whatever it asks.
     let is_kept = || settings.has_nand_access() && sender.is_basic && runtime.state.is_program(sender.ip, typed);
     match (page, typed_as(Realm::Nand)) {
         (Typed::Taken, _) => Opened::Into(Realm::Normal),
@@ -74,10 +74,11 @@ pub(super) fn by_app_password(settings: &Settings, password: &str) -> Opened {
     if is_app { Opened::Into(Realm::Normal) } else { Opened::Wrong }
 }
 
-/// The widest realm `request`'s cookie opens, or PIN off does.
-pub(super) fn proven(runtime: &Runtime, settings: &Settings, request: &Request) -> Option<Realm> {
+/// The widest realm `ip`'s cookie opens, or PIN off does.
+pub(super) fn proven(runtime: &Runtime, settings: &Settings, request: &Request, ip: IpAddr) -> Option<Realm> {
+    let is_session = |realm, token: &str| runtime.state.is_session(realm, ip, token);
     let has_session = |realm: Realm| {
-        realm.is_guarded(settings) && cookie(request, realm).is_some_and(|token| runtime.state.is_session(realm, token))
+        realm.is_guarded(settings) && cookie(request, realm).is_some_and(|token| is_session(realm, token))
     };
     if has_session(Realm::Nand) {
         Some(Realm::Nand)

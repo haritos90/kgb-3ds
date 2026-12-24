@@ -73,7 +73,7 @@ impl State {
         programs.signed_in.iter().any(|program| program.is_live(current) && program.pin.matches(typed))
     }
 
-    /// Lets `pin` go on opening for `ip`; whether that is new.
+    /// Lets `pin` go on opening for `ip`; whether newly so.
     pub(crate) fn keep_program(&self, ip: IpAddr, pin: Pin, judged: Era) -> bool {
         let mut programs = self.programs.locked();
         let current = self.era();

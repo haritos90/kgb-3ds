@@ -82,7 +82,7 @@ fn live(live: &Live) -> Object {
 }
 
 /// Clock, NAND, titles, card and log, all held already.
-fn held(runtime: &Runtime, request: &Request, settings: &Settings, obj: Object) -> Object {
+fn held(runtime: &Runtime, request: &Request, peer: IpAddr, settings: &Settings, obj: Object) -> Object {
     let now = time::now();
     let (mut titles, mut card) = (None, None);
     runtime.system.listed(&mut |all| {
@@ -97,7 +97,7 @@ fn held(runtime: &Runtime, request: &Request, settings: &Settings, obj: Object) 
     obj.string("clock", &time::format_time(now, settings.time, settings.language))
         .string("date", &time::format_date(now, settings.date, settings.language))
         .bool("nand_access", settings.has_nand_access())
-        .bool("nand_locked", settings.has_nand_access() && !auth::opens_nand(runtime, request))
+        .bool("nand_locked", settings.has_nand_access() && !auth::opens_nand(runtime, request, peer))
         .optional_number("titles", titles)
         .optional_object("gamecard", card)
         .optional_object("log", newest)
@@ -196,7 +196,7 @@ pub(crate) fn info(
         .bool("debug", settings.is_debug)
         .optional_object("load", request.flag("load").then(|| runtime.system.live()).flatten().map(|load| live(&load)));
     let body = if request.flag("load") { peers(runtime, connection.peer, body) } else { body };
-    Ok(Reply::json(Status::OK, screens_lit(runtime, held(runtime, request, &settings, body))))
+    Ok(Reply::json(Status::OK, screens_lit(runtime, held(runtime, request, connection.peer, &settings, body))))
 }
 
 /// The types an install takes, and those the page opens.

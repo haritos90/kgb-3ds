@@ -215,7 +215,7 @@ fn a_sign_in_judged_across_sign_out_all_pushes_out_no_session_since() {
         client.read_to_string(&mut String::new()).unwrap();
         tokens
     });
-    assert!(tokens.iter().all(|token| runtime.state.is_session(Realm::Nand, token)));
+    assert!(tokens.iter().all(|token| runtime.state.is_session(Realm::Nand, [192, 168, 1, 50].into(), token)));
 }
 
 #[test]
@@ -307,7 +307,7 @@ fn without_random_numbers_no_secret_is_made_and_no_sign_in_opens() {
     }
     assert_eq!(runtime.state.signed_in(), 0);
     let zeros = "0".repeat(32);
-    assert!(Realm::ALL.into_iter().all(|realm| !runtime.state.is_session(realm, &zeros)));
+    assert!(Realm::ALL.into_iter().all(|realm| !runtime.state.is_session(realm, phone.into(), &zeros)));
     let later = Instant::now() + PIN_TURN * 5;
     assert!(runtime.state.page_pin(later, draw).is_err(), "no page PIN");
     assert!(runtime.state.sign_in_link("http://192.168.1.20", draw, later).is_err(), "no ticket");

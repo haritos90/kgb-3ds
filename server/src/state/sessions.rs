@@ -54,11 +54,18 @@ impl Era {
 /// One browser's sign-in: its era and its cookie.
 struct Session {
     era: Era,
+    /// Where it signed in: NAND's opens from there alone.
+    ip: IpAddr,
     token: String,
     used: Instant,
 }
 
 impl Session {
+    /// Whether it is `ip`'s; the page's goes anywhere.
+    fn is_from(&self, realm: Realm, ip: IpAddr) -> bool {
+        realm == Realm::Normal || self.ip == ip
+    }
+
     fn is_live(&self, realm: Realm, current: Era, now: Instant) -> bool {
         self.era.stands(realm, current) && self.is_fresh(realm, now)
     }
@@ -92,6 +99,7 @@ impl Sessions {
     fn open(
         &self,
         realm: Realm,
+        ip: IpAddr,
         judged: Era,
         current: Era,
         random: impl FnOnce(&mut [u8]) -> io::Result<()>,
@@ -111,16 +119,18 @@ impl Sessions {
         {
             sessions.swap_remove(least);
         }
-        sessions.push(Session { era: judged, token: token.clone(), used: now });
+        sessions.push(Session { era: judged, ip, token: token.clone(), used: now });
         Ok(token)
     }
 
-    /// Whether `token` is live in `current`; marks it used.
-    fn is_open(&self, realm: Realm, current: Era, token: &str, now: Instant) -> bool {
+    /// Whether `token` from `ip` is live; marks it used.
+    fn is_open(&self, realm: Realm, ip: IpAddr, current: Era, token: &str, now: Instant) -> bool {
         let mut sessions = self.of(realm);
         sessions.retain(|session| session.is_kept(realm, current, now));
         let is_it = |session: &&mut Session| {
-            session.is_live(realm, current, now) && is_same_secret(session.token.as_bytes(), token.as_bytes())
+            session.is_live(realm, current, now)
+                && session.is_from(realm, ip)
+                && is_same_secret(session.token.as_bytes(), token.as_bytes())
         };
         sessions.iter_mut().find(is_it).map(|session| session.used = now).is_some()
     }
@@ -175,19 +185,20 @@ impl State {
         self.follow_access();
     }
 
-    /// A new cookie for a browser signed in under `judged`.
+    /// A new cookie for `ip`'s browser signed in under `judged`.
     pub(crate) fn open_session(
         &self,
         realm: Realm,
+        ip: IpAddr,
         judged: Era,
         random: impl FnOnce(&mut [u8]) -> io::Result<()>,
     ) -> io::Result<String> {
-        self.sessions.open(realm, judged, self.era(), random, Instant::now())
+        self.sessions.open(realm, ip, judged, self.era(), random, Instant::now())
     }
 
-    /// Whether `token` is a live cookie of `realm`.
-    pub(crate) fn is_session(&self, realm: Realm, token: &str) -> bool {
-        self.sessions.is_open(realm, self.era(), token, Instant::now())
+    /// Whether `token` from `ip` is a live cookie of `realm`.
+    pub(crate) fn is_session(&self, realm: Realm, ip: IpAddr, token: &str) -> bool {
+        self.sessions.is_open(realm, ip, self.era(), token, Instant::now())
     }
 
     /// Signs out the browser whose cookie is `token`.
@@ -230,21 +241,39 @@ mod tests {
     const ERA: Era = Era { access: 3, nand_access: 0 };
     /// After Sign out all, or PIN off and on.
     const MOVED: Era = Era { access: 4, ..ERA };
+    /// Where the browser is.
+    const PC: IpAddr = IpAddr::V4(std::net::Ipv4Addr::new(192, 168, 1, 33));
 
     fn open(sessions: &Sessions, realm: Realm, fill: u8, now: Instant) -> String {
-        sessions.open(realm, ERA, ERA, filled(fill), now).unwrap()
+        sessions.open(realm, PC, ERA, ERA, filled(fill), now).unwrap()
     }
 
     #[test]
     fn each_sign_in_has_its_own_token_and_ends_alone() {
         let (sessions, now) = (Sessions::default(), Instant::now());
         let (first, second) = (open(&sessions, Realm::Normal, 1, now), open(&sessions, Realm::Normal, 2, now));
-        assert!(first != second && sessions.is_open(Realm::Normal, ERA, &first, now));
+        assert!(first != second && sessions.is_open(Realm::Normal, PC, ERA, &first, now));
         sessions.end(Realm::Normal, &first);
         assert!(
-            !sessions.is_open(Realm::Normal, ERA, &first, now) && sessions.is_open(Realm::Normal, ERA, &second, now)
+            !sessions.is_open(Realm::Normal, PC, ERA, &first, now)
+                && sessions.is_open(Realm::Normal, PC, ERA, &second, now)
         );
-        assert!(!sessions.is_open(Realm::Nand, ERA, &second, now));
+        assert!(!sessions.is_open(Realm::Nand, PC, ERA, &second, now));
+    }
+
+    #[test]
+    fn a_nand_session_opens_from_its_own_address_alone_and_a_normal_one_from_any() {
+        let (sessions, now) = (Sessions::default(), Instant::now());
+        let (nand, normal) = (open(&sessions, Realm::Nand, 3, now), open(&sessions, Realm::Normal, 4, now));
+        let other = IpAddr::from([192, 168, 1, 34]);
+        assert!(sessions.is_open(Realm::Normal, other, ERA, &normal, now));
+        // Sent from elsewhere it stays no longer either.
+        let late = now + NAND_SESSION_IDLE / 2;
+        assert!(!sessions.is_open(Realm::Nand, other, ERA, &nand, late));
+        assert!(!sessions.is_open(Realm::Nand, PC, ERA, &nand, now + NAND_SESSION_IDLE));
+        let nand = open(&sessions, Realm::Nand, 5, now);
+        assert!(!sessions.is_open(Realm::Nand, other, ERA, &nand, now));
+        assert!(sessions.is_open(Realm::Nand, PC, ERA, &nand, now));
     }
 
     #[test]
@@ -253,11 +282,12 @@ mod tests {
         let nand = open(&sessions, Realm::Nand, 3, now);
         let normal = open(&sessions, Realm::Normal, 4, now);
         let soon = now + NAND_SESSION_IDLE / 2;
-        assert!(sessions.is_open(Realm::Nand, ERA, &nand, soon));
-        assert!(sessions.is_open(Realm::Nand, ERA, &nand, soon + NAND_SESSION_IDLE / 2));
+        assert!(sessions.is_open(Realm::Nand, PC, ERA, &nand, soon));
+        assert!(sessions.is_open(Realm::Nand, PC, ERA, &nand, soon + NAND_SESSION_IDLE / 2));
         let idle = soon + NAND_SESSION_IDLE * 2;
         assert!(
-            !sessions.is_open(Realm::Nand, ERA, &nand, idle) && sessions.is_open(Realm::Normal, ERA, &normal, idle)
+            !sessions.is_open(Realm::Nand, PC, ERA, &nand, idle)
+                && sessions.is_open(Realm::Normal, PC, ERA, &normal, idle)
         );
     }
 
@@ -266,8 +296,8 @@ mod tests {
         let (sessions, now) = (Sessions::default(), Instant::now());
         let tokens: Vec<String> =
             (0..=MAX_SESSIONS as u8).map(|n| open(&sessions, Realm::Normal, n + 1, now)).collect();
-        assert!(!sessions.is_open(Realm::Normal, ERA, &tokens[0], now));
-        assert!(tokens[1..].iter().all(|token| sessions.is_open(Realm::Normal, ERA, token, now)));
+        assert!(!sessions.is_open(Realm::Normal, PC, ERA, &tokens[0], now));
+        assert!(tokens[1..].iter().all(|token| sessions.is_open(Realm::Normal, PC, ERA, token, now)));
     }
 
     #[test]
@@ -278,15 +308,15 @@ mod tests {
         assert_eq!(sessions.count(ERA, now), 2);
         // Days later it still opens: normal ones never idle out.
         let later = now + NAND_SESSION_IDLE * 400;
-        assert!(sessions.is_open(Realm::Normal, ERA, &token, later));
-        assert!(!sessions.is_open(Realm::Normal, MOVED, &token, later));
-        assert!(!sessions.is_open(Realm::Nand, MOVED, &nand, now));
+        assert!(sessions.is_open(Realm::Normal, PC, ERA, &token, later));
+        assert!(!sessions.is_open(Realm::Normal, PC, MOVED, &token, later));
+        assert!(!sessions.is_open(Realm::Nand, PC, MOVED, &nand, now));
         assert_eq!((sessions.count(MOVED, now), sessions.count(ERA, now)), (0, 0));
         // NAND access moving ends NAND sessions only.
         let (token, nand) = (open(&sessions, Realm::Normal, 7, now), open(&sessions, Realm::Nand, 8, now));
         let nand_moved = Era { nand_access: 1, ..ERA };
-        assert!(sessions.is_open(Realm::Normal, nand_moved, &token, now));
-        assert!(!sessions.is_open(Realm::Nand, nand_moved, &nand, now));
+        assert!(sessions.is_open(Realm::Normal, PC, nand_moved, &token, now));
+        assert!(!sessions.is_open(Realm::Nand, PC, nand_moved, &nand, now));
     }
 
     #[test]
@@ -294,13 +324,13 @@ mod tests {
         let state = State::new(crate::config::Settings::default());
         let before = state.era();
         state.sign_out_all();
-        let after = state.open_session(Realm::Normal, state.era(), filled(1)).unwrap();
-        let dead = state.open_session(Realm::Normal, before, filled(2)).unwrap();
-        assert!(state.is_session(Realm::Normal, &after) && !state.is_session(Realm::Normal, &dead));
+        let after = state.open_session(Realm::Normal, PC, state.era(), filled(1)).unwrap();
+        let dead = state.open_session(Realm::Normal, PC, before, filled(2)).unwrap();
+        assert!(state.is_session(Realm::Normal, PC, &after) && !state.is_session(Realm::Normal, PC, &dead));
         // A stale reader ends no session opened since.
         let (sessions, now) = (Sessions::default(), Instant::now());
-        let newer = sessions.open(Realm::Normal, MOVED, MOVED, filled(3), now).unwrap();
-        assert!(!sessions.is_open(Realm::Normal, ERA, &newer, now));
-        assert!(sessions.is_open(Realm::Normal, MOVED, &newer, now));
+        let newer = sessions.open(Realm::Normal, PC, MOVED, MOVED, filled(3), now).unwrap();
+        assert!(!sessions.is_open(Realm::Normal, PC, ERA, &newer, now));
+        assert!(sessions.is_open(Realm::Normal, PC, MOVED, &newer, now));
     }
 }

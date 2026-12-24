@@ -368,23 +368,24 @@ fn show_nand(state: &State, windows: u32, pin: u32) {
 
 #[test]
 fn nand_access_moving_ends_nand_sessions_and_reads_and_a_turned_pin_nothing() {
+    const PC: std::net::IpAddr = std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST);
     let state = with_nand();
-    assert!(!state.is_session(Realm::Nand, ""));
-    let token = state.open_session(Realm::Nand, state.era(), filled(1)).unwrap();
-    let card = state.open_session(Realm::Normal, state.era(), filled(2)).unwrap();
-    assert!(state.is_session(Realm::Nand, &token) && !state.is_session(Realm::Nand, &card));
+    assert!(!state.is_session(Realm::Nand, PC, ""));
+    let token = state.open_session(Realm::Nand, PC, state.era(), filled(1)).unwrap();
+    let card = state.open_session(Realm::Normal, PC, state.era(), filled(2)).unwrap();
+    assert!(state.is_session(Realm::Nand, PC, &token) && !state.is_session(Realm::Nand, PC, &card));
     let read = state.begin(at(Kind::Download, "/!ctrnand/rw/sys/SecureInfo_A"), 9, Reach::Anywhere);
     let card_read = state.begin(at(Kind::Download, "/3ds/a.cia"), 9, Reach::Anywhere);
     state.edit_settings(|settings| settings.port = 8080);
     (0..20).for_each(|window| show_nand(&state, window, 200_000 + window));
-    assert!(!read.transfer.is_cancelled() && state.is_session(Realm::Nand, &token));
+    assert!(!read.transfer.is_cancelled() && state.is_session(Realm::Nand, PC, &token));
     state.edit_settings(|settings| settings.is_nand_on = false);
     assert!(read.transfer.is_cancelled() && !card_read.transfer.is_cancelled());
     state.edit_settings(|settings| settings.is_nand_on = true);
-    assert!(!state.is_session(Realm::Nand, &token) && state.is_session(Realm::Normal, &card));
+    assert!(!state.is_session(Realm::Nand, PC, &token) && state.is_session(Realm::Normal, PC, &card));
     let hash = state.begin(at(Kind::Hash, "/!twlnand/a"), 9, Reach::Anywhere);
     assert_eq!(state.sign_out_all(), 1);
-    assert!(!state.is_session(Realm::Normal, &card) && hash.transfer.is_cancelled());
+    assert!(!state.is_session(Realm::Normal, PC, &card) && hash.transfer.is_cancelled());
     assert!(!card_read.transfer.is_cancelled());
 }
 

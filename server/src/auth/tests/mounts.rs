@@ -224,6 +224,30 @@ fn a_pin_that_opened_nothing_yet_belongs_to_nobody() {
 }
 
 #[test]
+fn a_nand_cookie_read_on_the_network_opens_from_no_second_address() {
+    let runtime = mountable(&with_nand(), "mount-cookie");
+    show(&runtime, 0, 100_000);
+    let [form, _] = nand_forms(MOUNTED);
+    let answers = [reply(&runtime, PC, &form), reply(&runtime, PC, &typed("100000"))];
+    let cookies = answers.each_ref().map(|answer| {
+        let set =
+            answer.lines().find_map(|line| line.strip_prefix("Set-Cookie: ")).unwrap_or_else(|| panic!("{answer}"));
+        set.split(';').next().unwrap_or_default()
+    });
+    let asks = |path: &str| {
+        let cookies = cookies.join("; ");
+        format!("GET {path} HTTP/1.1\r\nHost: 192.168.1.20\r\nCookie: {cookies}\r\n\r\n")
+    };
+    for (pc, is_locked, let_in) in [(PC, false, 200), (OTHER_PC, true, 401), (PC, false, 200)] {
+        assert_eq!(status(&runtime, pc, &asks("/!ctrnand/notes.dat")), let_in, "{pc:?}");
+        // The page's own cookie goes on from any address.
+        let told = reply(&runtime, pc, &asks("/:api/info"));
+        assert!(told.contains(&format!("\"nand_locked\":{is_locked}")), "{pc:?}: {told}");
+    }
+    assert_eq!(logged(&runtime, "wrong PIN"), 0);
+}
+
+#[test]
 fn a_mounts_pin_opens_by_no_form_or_script_once_it_turned() {
     let runtime = mountable(&with_nand(), "mount-form");
     is_mounted(&runtime, PC, &FROM_PLAIN, MOUNTED, "plain");
@@ -374,7 +398,7 @@ fn a_mounts_own_pin_is_no_guess_past_a_pause_whatever_it_asks_for() {
     let runtime = mountable(&with_nand(), "mount-own");
     is_mounted(&runtime, PC, &FROM_PLAIN, MOUNTED, "plain");
     turn(&runtime, 1..4, |_| ());
-    // Its PC mistypes in a browser, then types the page PIN.
+    // Its PC mistypes in a browser, then types it right.
     assert_eq!(status(&runtime, PC, &typed("987653")), 401);
     assert_eq!(status(&runtime, PC, &typed("100003")), 303);
     pause(&runtime);

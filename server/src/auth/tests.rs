@@ -184,10 +184,10 @@ fn judged_before(settings: &Settings, pin: &str, realm: Realm, reset: fn(&Runtim
     );
     reset(&runtime);
     admit(&runtime, phone, realm, &settings, era, By::Person);
-    let (_, cookie) = start_session(&runtime, realm, &settings, era).unwrap().unwrap();
+    let (_, cookie) = start_session(&runtime, phone, realm, &settings, era).unwrap().unwrap();
     (100..104).for_each(|guesser| guessed(&runtime, [192, 168, 1, guesser], 5));
     let passes = runtime.state.throttle().wait(phone, realm, Instant::now()).is_none();
-    (passes, runtime.state.is_session(realm, cookie.split(['=', ';']).nth(1).unwrap()))
+    (passes, runtime.state.is_session(realm, phone, cookie.split(['=', ';']).nth(1).unwrap()))
 }
 
 #[test]
@@ -306,7 +306,8 @@ fn wrong_app_passwords_from_many_addresses_are_logged_a_few_a_window() {
 #[expect(clippy::disallowed_methods, reason = "host test spawns helper thread")]
 fn a_sign_in_reads_the_access_number_before_the_pin_it_judges() {
     let runtime = runtime(&with_nand(), "access-first");
-    let (mut client, mut connection) = connected(&runtime, [192, 168, 1, 41]);
+    let peer = [192, 168, 1, 41];
+    let (mut client, mut connection) = connected(&runtime, peer);
     client.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
     let body = "nand_pin=975310";
     let form = "Content-Type: application/x-www-form-urlencoded\r\nExpect: 100-continue";
@@ -328,13 +329,14 @@ fn a_sign_in_reads_the_access_number_before_the_pin_it_judges() {
     });
     let set = reply.lines().find_map(|line| line.strip_prefix("Set-Cookie: ")).unwrap_or_else(|| panic!("{reply}"));
     let token = set.split(['=', ';']).nth(1).unwrap_or_default();
-    assert!(!runtime.state.is_session(Realm::Nand, token), "{reply}");
+    assert!(!runtime.state.is_session(Realm::Nand, peer.into(), token), "{reply}");
 }
 
 /// A locked phone's request: its cookie and a wrong PIN.
 fn locked_with_cookie(runtime: &Runtime, phone: [u8; 4]) -> String {
     let era = runtime.state.era();
-    let (_, cookie) = start_session(runtime, Realm::Normal, &runtime.state.settings(), era).unwrap().unwrap();
+    let (_, cookie) =
+        start_session(runtime, phone.into(), Realm::Normal, &runtime.state.settings(), era).unwrap().unwrap();
     guessed(runtime, phone, 6);
     let cookie = cookie.split(';').next().unwrap_or_default();
     basic("987654").replacen("\r\n\r\n", &format!("\r\nCookie: {cookie}\r\n\r\n"), 1)

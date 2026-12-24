@@ -183,9 +183,9 @@ fn password(request: &Request) -> Option<String> {
     text.split_once(':').map(|(_, password)| password.to_string())
 }
 
-/// Whether `request` holds a NAND session; no password is read.
-pub(crate) fn opens_nand(runtime: &Runtime, request: &Request) -> bool {
-    proof::proven(runtime, &runtime.state.settings(), request) == Some(Realm::Nand)
+/// Whether `ip`'s cookie opens NAND; no password is read.
+pub(crate) fn opens_nand(runtime: &Runtime, request: &Request, ip: IpAddr) -> bool {
+    proof::proven(runtime, &runtime.state.settings(), request, ip) == Some(Realm::Nand)
 }
 
 /// Signs in by PIN or ticket; `asked` gets the realm.
@@ -225,7 +225,7 @@ pub(crate) fn sign_in<'a>(
         Opened::Expired(realm) if realm >= asked => return Err(expired(runtime, peer, asked, &typed.pin)),
         Opened::Expired(_) | Opened::Wrong => return Err(reject(runtime, peer, asked, struck)),
     };
-    let cookie = start_session(runtime, realm, &settings, era)?;
+    let cookie = start_session(runtime, peer, realm, &settings, era)?;
     if *way == SignIn::Script {
         return Ok(Reply::new(Status::NO_CONTENT).header("Cache-Control", "no-store").with(cookie));
     }
@@ -239,9 +239,10 @@ fn see_other<'a>(location: &'a str, cookie: Option<(&'static str, String)>) -> R
     Reply::new(Status::SEE_OTHER).header("Cache-Control", "no-store").header("Location", location).with(cookie)
 }
 
-/// Starts a session under `era`: its cookie, if guarded.
+/// Starts `ip`'s session under `era`: its cookie, if guarded.
 fn start_session(
     runtime: &Runtime,
+    ip: IpAddr,
     realm: Realm,
     settings: &Settings,
     era: Era,
@@ -249,7 +250,7 @@ fn start_session(
     if !realm.is_guarded(settings) {
         return Ok(None);
     }
-    let token = runtime.state.open_session(realm, era, |bytes| runtime.system.secret(bytes))?;
+    let token = runtime.state.open_session(realm, ip, era, |bytes| runtime.system.secret(bytes))?;
     Ok(Some(("Set-Cookie", format!("{}={token}; {COOKIE_ATTRIBUTES}", realm.cookie()))))
 }
 
@@ -290,7 +291,7 @@ pub(crate) fn authorize(
         return Err(Failure::NotFound.into());
     }
     // Enough by its cookie, a request's password is never read.
-    let by_cookie = proof::proven(runtime, &settings, request);
+    let by_cookie = proof::proven(runtime, &settings, request, peer);
     if by_cookie.is_some_and(|realm| realm >= needed) {
         return Ok(());
     }
