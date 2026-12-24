@@ -2,6 +2,11 @@
 
 Newest first. Each release adds a section with one short line per change a player can see.
 
+## 0.39.5
+
+- Search in every tab, New folder, New file and New playlist open the keyboard again instead of closing KGB
+- Rename and links open the keyboard with the whole text; its last letter was missing
+
 ## 0.39.4
 
 - Store, Music: the section, view, sorting and filters you choose stay after a restart and after an update; each store you added keeps its own
