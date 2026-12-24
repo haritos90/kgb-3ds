@@ -197,6 +197,10 @@ mod tests {
             assert!(!opens(&state, PC, 1) && state.signed_in() == 0, "end {n}");
             // Told it was in, the program goes on sending it.
             assert_eq!(retired(&state), [digits(1)], "end {n}");
+            // It takes no place from those signed in since.
+            [2, 3].iter().for_each(|number| sign_in(&state, PC, *number));
+            state.keep_program(PC, Pin::parse("000001").unwrap(), judged);
+            assert!(opens(&state, PC, 2) && opens(&state, PC, 3), "end {n}");
         }
     }
 

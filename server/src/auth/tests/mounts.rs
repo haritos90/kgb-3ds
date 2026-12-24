@@ -188,6 +188,7 @@ fn a_mounts_pin_opens_by_no_form_or_script_once_it_turned() {
     for head in [typed(MOUNTED), form.clone(), form.replacen("POST / ", "POST /:api/session ", 1)] {
         let reply = reply(&runtime, PC, &head);
         assert!(reply.starts_with("HTTP/1.1 401") && !reply.contains("Set-Cookie"), "{reply}");
+        assert!(reply.contains("PIN expired"), "{reply}");
     }
     is_mounted(&runtime, PC, &FROM_PLAIN, MOUNTED, "plain, still");
 }
@@ -215,6 +216,8 @@ fn a_mount_ends_with_every_nand_sign_in_and_signs_in_again() {
             reset(&runtime);
             turn(&runtime, 3..LONG, |_| is_shut_out(&runtime, PC, asked, MOUNTED, &what));
             assert_eq!(logged(&runtime, "wrong PIN"), 0, "{what}");
+            let told = reply(&runtime, PC, &mount(MOUNTED));
+            assert!(told.contains("PIN expired, enter the NAND PIN shown now"), "{what}: {told}");
             let shown = format!("{}", 200_000 + LONG - 1);
             is_mounted(&runtime, PC, asked, &shown, &what);
         }
@@ -272,6 +275,31 @@ fn mounts_of_an_older_version_hold_neither_their_pcs_nor_a_new_phone() {
     }
 }
 
+#[test]
+fn a_dead_pin_still_sent_stays_known_whoever_signs_in_meanwhile() {
+    let runtime = mountable(&with_nand(), "mount-many");
+    is_mounted(&runtime, PC, &FROM_PLAIN, MOUNTED, "plain");
+    _ = runtime.state.sign_out_all();
+    turn(&runtime, 1..LONG * 2, |window| {
+        is_shut_out(&runtime, PC, &FROM_PLAIN, MOUNTED, "dead");
+        is_mounted(&runtime, OTHER_PC, &FROM_PLAIN, &format!("{}", 200_000 + window), "another");
+    });
+    assert_eq!(logged(&runtime, "wrong PIN"), 0);
+}
+
+#[test]
+fn a_mount_in_use_keeps_its_standing_beside_many_newer_ones() {
+    let runtime = mountable(&with_nand(), "mount-standing");
+    is_mounted(&runtime, PC, &FROM_PLAIN, MOUNTED, "plain");
+    turn(&runtime, 1..3, |_| ());
+    for phone in 110..190 {
+        assert_eq!(status(&runtime, [192, 168, 1, phone], &typed("100002")), 303);
+        is_mounted(&runtime, PC, &FROM_PLAIN, MOUNTED, "plain");
+    }
+    pause(&runtime);
+    is_mounted(&runtime, PC, &FROM_PLAIN, MOUNTED, "plain, in the pause");
+}
+
 /// Two guessers behind the pause for all.
 fn pause(runtime: &Runtime) {
     (100..104).for_each(|guesser| guessed(runtime, [192, 168, 1, guesser], 5));
@@ -301,9 +329,10 @@ fn past_a_pause_a_pin_in_use_answers_as_any_wrong_one() {
     let runtime = mountable(&with_nand(), "mount-oracle");
     is_mounted(&runtime, PC, &FROM_PLAIN, MOUNTED, "plain");
     is_mounted(&runtime, OTHER_PC, &FROM_PLAIN, MOUNTED, "plain");
-    turn(&runtime, 1..3, |_| ());
+    turn(&runtime, 1..4, |_| ());
+    assert_eq!(status(&runtime, PC, &mount("987653")), 401);
     // Past a pause the page PIN's holder reads no other.
-    (60..64).for_each(|n| assert_eq!(status(&runtime, [192, 168, 1, n], &typed("100002")), 303));
+    (60..66).chain([PC[3]]).for_each(|n| assert_eq!(status(&runtime, [192, 168, 1, n], &typed("100003")), 303));
     pause(&runtime);
     let answer = |n: u8, head: &str| {
         let before = logged(&runtime, "wrong PIN");
@@ -313,6 +342,12 @@ fn past_a_pause_a_pin_in_use_answers_as_any_wrong_one() {
     };
     assert!(answer(60, &basic("987650")).starts_with("HTTP/1.1 401"));
     assert_eq!(answer(61, &basic(MOUNTED)), answer(62, &basic("987651")));
+    // Its own PC, which erred before, is told no more.
+    assert_eq!(answer(PC[3], &basic(MOUNTED)), answer(64, &basic("987654")));
+    // One in use nowhere is expired, and free.
+    let before = logged(&runtime, "wrong PIN");
+    (0..9).for_each(|_| assert!(reply(&runtime, [192, 168, 1, 65], &basic("200001")).contains("PIN expired")));
+    assert_eq!(logged(&runtime, "wrong PIN"), before);
     assert_eq!(answer(63, &typed(MOUNTED)), {
         let after = mountable(&with_nand(), "mount-oracle-form");
         reply(&after, PHONE, &typed("987652"))
