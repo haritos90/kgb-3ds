@@ -98,6 +98,21 @@ fn a_finger_twice_on_one_place_of_the_open_row_cancels_nothing() {
     }
 }
 
+#[test]
+fn options_close_as_their_transfer_ends_beside_another_of_its_name() {
+    let mut bench = on("options-namesake", Tab::Home);
+    let (first, second) = (running(&bench, JobKind::Upload, "game.cia"), running(&bench, JobKind::Upload, "game.cia"));
+    on_first(&mut bench);
+    first.end(JobEnd::Done);
+    bench.screens();
+    assert!(!bench.nav.home.has_options());
+    on_first(&mut bench);
+    second.end(JobEnd::Done);
+    pass_guard(&mut bench);
+    bench.press(Key::A);
+    assert!(bench.app.state.transfer_count() == 0 && bench.nav.ask.is_none());
+}
+
 /// Options as the touch screen shows them.
 fn grid(bench: &mut Bench) -> Grid {
     let Bottom::Grid(grid) = bench.screens().1.body else { panic!("not Options") };

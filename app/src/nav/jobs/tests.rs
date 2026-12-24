@@ -158,6 +158,28 @@ fn a_drag_scrolls_the_open_job_away_and_a_key_brings_the_next_one_into_view() {
 }
 
 #[test]
+fn a_on_a_job_dragged_out_of_sight_only_brings_it_back() {
+    let mut bench = on("jobs-unseen", Tab::Home);
+    let running = upload(&bench, "running.cia", 1);
+    (0..30).for_each(|i| ended(&bench, &format!("{i}.zip")));
+    bench.screens();
+    bench.tap(Touch::Scroll(400));
+    assert_eq!(selected(&mut bench), None);
+    bench.press(Key::A);
+    assert_eq!(selected(&mut bench).as_deref(), Some("running.cia"));
+    assert!(!bench.nav.home.has_options());
+    bench.press(Key::A);
+    assert!(bench.nav.home.has_options());
+    // A short drag leaves its name in view.
+    bench.press(Key::B);
+    bench.tap(Touch::Scroll(JOB_HEADING_HEIGHT));
+    bench.screens();
+    bench.press(Key::A);
+    assert!(bench.nav.home.has_options());
+    drop(running);
+}
+
+#[test]
 fn down_and_a_tap_reach_each_of_two_rows_alike_in_every_way() {
     let mut bench = on("jobs-alike", Tab::Home);
     let made = |path: &str| FinishedJob::done(Job::new(JobKind::NewFolder, Subject::Path(path.into())));
@@ -213,6 +235,12 @@ fn the_time_left_is_one_jobs_own_or_every_byte_at_the_speed_of_all() {
     let folder = Job::new(JobKind::Delete, Subject::Path("/old".into()));
     let delete = bench.app.state.begin(folder, 3, Reach::Anywhere);
     delete.transfer.set_counts_items(true);
+    assert_eq!(controls(&mut bench).summary, "-- left in all");
+    // What is stopping moves no more bytes.
+    delete.transfer.cancel();
+    assert_eq!(controls(&mut bench).summary, format!("{wanted} left in all"));
+    waiting.transfer.cancel();
+    first.transfer.cancel();
     assert_eq!(controls(&mut bench).summary, "-- left in all");
     drop((waiting, delete));
 }

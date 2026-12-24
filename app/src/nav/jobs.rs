@@ -76,9 +76,15 @@ impl State {
         (self.offset, self.is_dragged) = (0, false);
     }
 
+    /// The marked transfer's number; other rows have none.
+    fn transfer_id(&self) -> Option<u32> {
+        if let Some(Mark::Transfer { id, .. }) = &self.mark { Some(*id) } else { None }
+    }
+
     /// Reads the lists; the selection follows its job.
     fn read(&mut self, app: &App) {
         self.sections.read(&app.state);
+        let selected = self.transfer_id();
         let is_free = !self.is_chosen || self.at.is_none();
         // Options never pass on to another row.
         if is_free && self.options.is_none() && self.sections.transfers().next().is_some() {
@@ -87,7 +93,8 @@ impl State {
         }
         let is_listed = self.mark.as_ref().is_some_and(|mark| self.sections.holds(mark));
         self.at = is_listed.then(|| self.sections.follow(&mut self.mark, 0));
-        if self.at.is_none() {
+        let is_another = selected.zip(self.transfer_id()).is_some_and(|(was, now)| was != now);
+        if self.at.is_none() || is_another {
             self.options = None;
         }
     }
@@ -154,7 +161,12 @@ impl State {
             self.select(at);
         }
         if opens && self.can_open(frame.app) {
-            self.open_options(frame.app);
+            // A job dragged out of sight comes back first.
+            if self.is_dragged && !self.is_in_sight() {
+                self.is_dragged = false;
+            } else {
+                self.open_options(frame.app);
+            }
         }
         Effect::None
     }
@@ -192,6 +204,13 @@ impl State {
             None => JOB_HEADING_HEIGHT,
         };
         (0..self.sections.length()).map(height).collect()
+    }
+
+    /// Whether the selected job's name is in view.
+    fn is_in_sight(&self) -> bool {
+        let heights = self.heights();
+        let top = heights.iter().take(self.at.unwrap_or(0)).sum::<i32>() - self.offset;
+        (0..=JOBS_WINDOW.rows as i32 - JOB_ROW_HEIGHT).contains(&top)
     }
 
     /// Scrolls no further than the selected job's place asks.
@@ -237,7 +256,7 @@ impl State {
 
     /// Seconds until every job is done, once they are known.
     fn seconds_left(&self, rates: &Rates) -> Option<u64> {
-        let jobs: Vec<&Arc<Transfer>> = self.sections.transfers().collect();
+        let jobs: Vec<&Arc<Transfer>> = self.sections.transfers().filter(|job| !job.is_cancelled()).collect();
         if let [only] = jobs.as_slice() {
             return only.time_left().seconds;
         }
