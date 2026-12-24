@@ -326,9 +326,13 @@ impl Lights {
         }
     }
 
-    /// What is left of `after` without a key or touch.
-    pub fn dark_in(&self, after: Duration, now: Instant) -> Duration {
-        after.saturating_sub(now.saturating_duration_since(self.last_input))
+    /// Time left before idle screens go dark; zero once dark.
+    pub fn dark_in(&self, now: Instant, (after, holds): (Option<Duration>, bool)) -> Option<Duration> {
+        if !self.is_lit() {
+            return Some(Duration::ZERO);
+        }
+        let idle = if holds { Duration::ZERO } else { now.saturating_duration_since(self.last_input) };
+        after.map(|after| after.saturating_sub(idle))
     }
 
     /// Turns lit screens off as SELECT does, once idle enough.

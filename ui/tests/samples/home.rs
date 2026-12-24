@@ -199,6 +199,11 @@ fn page_off_top() -> TopScreen {
     })
 }
 
+/// The LCDs dark already, as a watching page sees it.
+fn dark_top() -> TopScreen {
+    with(|home| home.values[0] = plaque(home::SCREENS_OFF.label, &text(Label::HomeDarkNow)))
+}
+
 fn with_devices(rows: &[Row]) -> TopScreen {
     with(|home| home.devices = devices(rows))
 }
@@ -275,6 +280,7 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
         ("home-one", with_devices(&MANY[..1])),
         ("home-three", with_devices(&MANY[..3])),
         ("home-five", with_devices(&MANY)),
+        ("home-dark", dark_top()),
         ("home-widest", widest_top()),
         ("home-stop-ask", links::asking_top(&[(Key::B, Label::ButtonCancel)])),
     ];
@@ -314,6 +320,7 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         "home-one",
         "home-three",
         "home-five",
+        "home-dark",
         "home-widest",
     ];
     states.into_iter().chain(same.map(|name| (name, bottom()))).chain(jobs::bottoms()).chain(links::bottoms()).collect()
