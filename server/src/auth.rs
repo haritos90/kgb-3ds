@@ -8,7 +8,7 @@ use lang::{Label, Language};
 
 use crate::config::{Pin, Settings};
 use crate::ctx::Runtime;
-use crate::failure::{Failure, Fault, Result};
+use crate::failure::{Failure, Fault, NAND_PIN_FIELD, Result};
 use crate::http::media::{FORM_TYPE, HTML_MEDIA};
 use crate::http::{Connection, Method, Reply, Request, Status};
 use crate::paths;
@@ -30,7 +30,6 @@ const COOKIE_ATTRIBUTES: &str = "Path=/; HttpOnly; SameSite=Strict";
 const MAX_FORM_BYTES: usize = 256;
 /// The fields a browser signs in with, by realm.
 const PIN_FIELD: &str = "pin";
-const NAND_PIN_FIELD: &str = "nand_pin";
 /// The page a link opens and returns to.
 const LINK_PATH: &str = "/";
 /// The session cookies, by realm.
@@ -71,11 +70,7 @@ impl Realm {
 
     /// The realm whose PIN a refusal asks for.
     pub(crate) fn asked_by(fault: &Fault) -> Realm {
-        match fault.failure {
-            Failure::NandPinNeeded => Realm::Nand,
-            Failure::PinExpired if fault.detail.as_deref() == Some(NAND_PIN_FIELD) => Realm::Nand,
-            _ => Realm::Normal,
-        }
+        if fault.asks_nand_pin() { Realm::Nand } else { Realm::Normal }
     }
 
     fn refusal(self) -> Fault {

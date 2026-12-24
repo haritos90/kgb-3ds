@@ -2020,7 +2020,7 @@ web_console_silent	SMALL	316	53	Console not answering. Restart KGB, then run aga
 fix_open_own_page	SMALL	316	53	open the console's own page
 fix_send_release_signature	SMALL	316	53	send it with version.txt and its signature
 fix_use_console_address	SMALL	316	53	use the address on the console
-fix_nand_pin	SMALL	316	53	enter the NAND PIN
+fix_nand_pin	SMALL	316	53	enter the NAND PIN shown now
 fix_on_console	SMALL	316	53	do it on the console
 fix_restore_on_console	SMALL	316	53	restore a backup in {tab_titles} on the console
 fix_undo_space	SMALL	316	53	turn the undo space on or make it larger

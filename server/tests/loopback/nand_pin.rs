@@ -170,7 +170,7 @@ fn the_web_page_signs_in_to_nand_with_a_cookie_of_its_own() {
     let refused = fixture.call("GET", "/:api/ls?path=/!ctrnand", &page, b"");
     assert_eq!(
         (refused.status, refused.text()),
-        (401, "{\"code\":\"nand_pin_needed\",\"error\":\"NAND PIN needed\",\"fix\":\"Enter the NAND PIN\"}")
+        (401, "{\"code\":\"nand_pin_needed\",\"error\":\"NAND PIN needed\",\"fix\":\"Enter the NAND PIN shown now\"}")
     );
     assert_eq!(refused.headers["x-www-authenticate"], nand_realm());
     assert!(!refused.headers.contains_key("www-authenticate"));

@@ -53,7 +53,7 @@ const CONSTANTS: &str = "C";
 pub const SOURCES: [(&str, &str, &str); 12] = [
     ("api", "src/api/mod.rs", "PREFIX"),
     ("page_header", "src/auth.rs", "PAGE_HEADER"),
-    ("nand_field", "src/auth.rs", "NAND_PIN_FIELD"),
+    ("nand_field", "src/failure.rs", "NAND_PIN_FIELD"),
     ("form_type", "src/http/media.rs", "FORM_TYPE"),
     ("json_media", "src/http/media.rs", "JSON_MEDIA"),
     ("internet_file", "src/api/debug/probe.rs", "INTERNET_FILE"),

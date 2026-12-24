@@ -8,6 +8,9 @@ use crate::json::Object;
 
 include!(concat!(env!("OUT_DIR"), "/failures.rs"));
 
+/// The detail of an expired PIN where NAND's is asked.
+pub(crate) const NAND_PIN_FIELD: &str = "nand_pin";
+
 impl Failure {
     /// The row's key, by which clients tell failures apart.
     pub fn key(self) -> &'static str {
@@ -206,9 +209,24 @@ impl Fault {
         self.detail.as_deref().filter(|_| !self.is_answered())
     }
 
+    /// Whether it asks for the NAND PIN.
+    pub(crate) fn asks_nand_pin(&self) -> bool {
+        match self.failure {
+            Failure::NandPinNeeded => true,
+            Failure::PinExpired => self.detail.as_deref() == Some(NAND_PIN_FIELD),
+            _ => false,
+        }
+    }
+
+    /// The way out mid-sentence: no app password opens NAND.
+    fn fix(&self, language: Language) -> &'static str {
+        let failure = if self.asks_nand_pin() { Failure::NandPinNeeded } else { self.failure };
+        failure.fix(language)
+    }
+
     /// Cause, way out and detail, as a person reads it.
     pub fn line(&self, language: Language) -> String {
-        let (cause, fix) = (self.cause(language), self.failure.fix(language));
+        let (cause, fix) = (self.cause(language), self.fix(language));
         capitalized(&match self.besides() {
             Some(detail) => language.fill(Label::FaultLineDetailed, &[&cause, fix, detail]),
             None => language.fill(Label::FaultLine, &[&cause, fix]),
@@ -224,9 +242,9 @@ impl Fault {
 
     /// `obj` with the key, cause, way out and any detail.
     pub fn json(&self, obj: Object, language: Language) -> Object {
-        let (failure, obj) = (self.failure, obj.string("code", self.failure.key()));
+        let obj = obj.string("code", self.failure.key());
         let obj = obj.string("error", &capitalized(&self.cause(language)));
-        let obj = obj.string("fix", &capitalized(failure.fix(language)));
+        let obj = obj.string("fix", &capitalized(self.fix(language)));
         match self.besides() {
             Some(detail) => obj.string("detail", detail),
             None => obj,
@@ -272,7 +290,21 @@ mod tests {
             .find(|fix| fix.starts_with(char::is_uppercase));
         assert_eq!(capital, None, "a way out starts with a capital; write it as mid-sentence");
         let named = Fault::from(Failure::NandPinNeeded).line(Language::DEFAULT);
-        assert_eq!(named, "NAND PIN needed, enter the NAND PIN");
+        assert_eq!(named, "NAND PIN needed, enter the NAND PIN shown now");
+    }
+
+    #[test]
+    fn an_expired_pin_names_the_way_into_its_own_realm() {
+        let told = |detail: Option<&str>| {
+            let fault = Fault { failure: Failure::PinExpired, detail: detail.map(str::to_string) };
+            (fault.line(Language::DEFAULT), fault.json(Object::new(), Language::DEFAULT).end())
+        };
+        let (line, json) = told(None);
+        assert_eq!(line, "PIN expired, enter the PIN shown now, or use the app password");
+        assert!(json.contains("\"fix\":\"Enter the PIN shown now, or use the app password\""), "{json}");
+        let (line, json) = told(Some(NAND_PIN_FIELD));
+        assert!(line.starts_with("PIN expired, enter the NAND PIN shown now") && !line.contains("app"), "{line}");
+        assert!(json.contains("\"fix\":\"Enter the NAND PIN shown now\"") && json.contains("pin_expired"), "{json}");
     }
 
     #[test]
