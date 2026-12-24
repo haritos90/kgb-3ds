@@ -50,11 +50,11 @@ fn present_runs<'a, S: Screen + Swap>(screen: &mut S, runs: impl Iterator<Item =
     screen.swap_buffers();
 }
 
-/// Asks for text with the system keyboard; none when cancelled.
-pub fn ask_text(apt: &Apt, graphics: &Gfx, hint: &str, initial: &str) -> Option<String> {
+/// Asks for text from a primed one; none when cancelled.
+pub fn ask_text(apt: &Apt, graphics: &Gfx, hint: &str, primed: String) -> Option<String> {
     let mut keyboard = SoftwareKeyboard::new(Kind::Normal, ButtonConfig::LeftRight);
     keyboard.set_hint_text(Some(hint));
-    keyboard.set_initial_text(Some(initial.to_string().into()));
+    keyboard.set_initial_text(Some(primed.into()));
     let typed = keyboard.launch(apt, graphics);
     note_typing();
     match typed {

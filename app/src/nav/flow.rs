@@ -27,6 +27,13 @@ pub struct TextInput {
     pub initial: String,
 }
 
+impl TextInput {
+    /// `initial`, with room for the end the keyboard writes.
+    pub fn primed(&self) -> String {
+        format!("{}\0", self.initial)
+    }
+}
+
 /// What a tab's input asks of the navigator.
 pub(super) enum Effect {
     None,
@@ -63,4 +70,24 @@ pub(super) enum Effect {
     Still,
     /// Leave the app, as START does.
     Exit,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::TextInput;
+
+    /// What the keyboard opens with: one unit per byte, ended.
+    fn opened(text: &str) -> String {
+        let (mut units, end) = (Vec::new(), text.len().checked_sub(1).expect("room for the end"));
+        units.extend(text.encode_utf16().take(end).take_while(|unit| *unit != 0));
+        String::from_utf16(&units).unwrap()
+    }
+
+    #[test]
+    fn the_keyboard_opens_empty_or_with_the_whole_text() {
+        for initial in ["", "a", "https://", "save.bin", "\u{e9}", "\u{65b0}\u{ff7}", "\u{1f600}"] {
+            let input = TextInput { hint: "", initial: initial.into() };
+            assert_eq!(opened(&input.primed()), initial);
+        }
+    }
 }
