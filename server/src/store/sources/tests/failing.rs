@@ -301,7 +301,7 @@ fn a_card_that_fails_midway_keeps_the_old_store() {
     let is_on = Arc::new(AtomicBool::new(false));
     let armed = is_on.clone();
     let at: Moment = Box::new(move |op| {
-        let is_landing = matches!(op, Op::Rename(from, _) if from.ends_with(".unistore.part"));
+        let is_landing = matches!(op, Op::Rename(from, _) if from.ends_with(".unistore.kgb-part"));
         (is_landing && armed.load(Ordering::Relaxed)).then_some(Act::Fail)
     });
     let shop = shop_with("landing", None, at);
@@ -313,7 +313,7 @@ fn a_card_that_fails_midway_keeps_the_old_store() {
 
 #[test]
 fn an_index_that_cannot_be_written_is_made_later() {
-    let at = once(Act::Fail, |op| matches!(op, Op::Create(path) if path.ends_with(".index.part")));
+    let at = once(Act::Fail, |op| matches!(op, Op::Create(path) if path.ends_with(".index.kgb-part")));
     let shop = shop_with("index-later", None, at);
     let id = shop.stock(&[&entry("Paper")]);
     assert_eq!(shop.files(), [format!("{id}.unistore")]);

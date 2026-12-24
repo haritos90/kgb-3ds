@@ -70,7 +70,7 @@ fn held_part_blocks_other_senders_and_spellings_until_released() {
     let state = State::new(Settings::default());
     let ask = UploadAsk::Start { peer: PEER, token: Some("tok-1"), is_ranged: true };
     let first = state.claim_upload("/d/Notes.txt", None, ask, || "gen".into()).unwrap();
-    first.claim.hold_part(12, PEER, first.tag.clone().unwrap(), Some("/d/.Notes.txt.part".into()));
+    first.claim.hold_part(12, PEER, first.tag.clone().unwrap(), Some("/d/.Notes.txt.kgb-part".into()));
     drop(first);
     // Other token, no token and other spellings are refused.
     for (path, token) in [("/d/Notes.txt", Some("tok-2")), ("/d/Notes.txt", None), ("/d/NOTES.TXT", Some("tok-1"))] {
@@ -94,7 +94,7 @@ fn headerless_held_part_allows_same_peer_resume_and_refuses_others() {
     let state = State::new(Settings::default());
     let ask = UploadAsk::Start { peer: PEER, token: None, is_ranged: true };
     let first = state.claim_upload("/d/big.bin", None, ask, || "issued-1".into()).unwrap();
-    first.claim.hold_part(12, PEER, first.tag.clone().unwrap(), Some("/d/.big.bin.part".into()));
+    first.claim.hold_part(12, PEER, first.tag.clone().unwrap(), Some("/d/.big.bin.kgb-part".into()));
     drop(first);
     // Headerless start at 0 is refused; issued token restarts.
     let again = UploadAsk::Start { peer: PEER, token: None, is_ranged: true };
@@ -123,14 +123,14 @@ fn expiry_queues_abandoned_part_and_clears_it_on_next_claim() {
             total: 10,
             peer: PEER,
             tag: UploadTag::Issued("t".into()),
-            file: Some("/d/.old.bin.part".into()),
+            file: Some("/d/.old.bin.kgb-part".into()),
             since: now,
         });
         claims.purge_expired(now + HELD_UPLOAD_GRACE);
     }
     let ask = UploadAsk::Start { peer: OTHER_PEER, token: None, is_ranged: true };
     let claimed = state.claim_upload("/d/OLD.BIN", None, ask, || "new".into()).unwrap();
-    assert_eq!(claimed.expired_files, ["/d/.old.bin.part"]);
+    assert_eq!(claimed.expired_files, ["/d/.old.bin.kgb-part"]);
 }
 
 #[test]
@@ -138,7 +138,7 @@ fn slow_resume_past_grace_keeps_live_part() {
     let state = State::new(Settings::default());
     let ask = UploadAsk::Start { peer: PEER, token: Some("tok-1"), is_ranged: true };
     let first = state.claim_upload("/d/slow.bin", None, ask, String::new).unwrap();
-    first.claim.hold_part(12, PEER, first.tag.clone().unwrap(), Some("/d/.slow.bin.part".into()));
+    first.claim.hold_part(12, PEER, first.tag.clone().unwrap(), Some("/d/.slow.bin.kgb-part".into()));
     drop(first);
 
     // Chunk 2 streams past grace while holding its writer.
@@ -152,7 +152,7 @@ fn slow_resume_past_grace_keeps_live_part() {
         assert!(claims.abandoned.is_empty());
         assert_eq!(claims.parts.len(), 1);
     }
-    second.claim.hold_part(12, PEER, second.tag.clone().unwrap(), Some("/d/.slow.bin.part".into()));
+    second.claim.hold_part(12, PEER, second.tag.clone().unwrap(), Some("/d/.slow.bin.kgb-part".into()));
     drop(second);
 
     let third = state.claim_upload("/d/slow.bin", None, resume, String::new).unwrap();
@@ -167,7 +167,7 @@ fn cancel_race_during_resume_keeps_live_part() {
     let first = state.claim_upload("/d/race.bin", None, ask, String::new).unwrap();
     let mut active = state.begin_from(PEER, job.clone(), 12, 0);
     let first_id = active.transfer.id();
-    let lease = first.claim.hold_part(12, PEER, first.tag.clone().unwrap(), Some("/d/.race.bin.part".into()));
+    let lease = first.claim.hold_part(12, PEER, first.tag.clone().unwrap(), Some("/d/.race.bin.kgb-part".into()));
     active.bind_lease(lease);
     active.hold();
     drop(first);
@@ -178,7 +178,7 @@ fn cancel_race_during_resume_keeps_live_part() {
     assert!(state.cancel(first_id));
     assert!(state.take_abandoned_parts().is_empty());
     let mut next = state.begin_from(PEER, job, 12, 4);
-    let lease2 = second.claim.hold_part(12, PEER, second.tag.clone().unwrap(), Some("/d/.race.bin.part".into()));
+    let lease2 = second.claim.hold_part(12, PEER, second.tag.clone().unwrap(), Some("/d/.race.bin.kgb-part".into()));
     next.bind_lease(lease2);
     next.hold();
     drop(second);
@@ -192,7 +192,7 @@ fn headerless_delete_cannot_drop_tokenized_held_part() {
     let state = State::new(Settings::default());
     let ask = UploadAsk::Start { peer: PEER, token: Some("secret-tok"), is_ranged: true };
     let first = state.claim_upload("/d/held.bin", None, ask, String::new).unwrap();
-    first.claim.hold_part(12, PEER, first.tag.clone().unwrap(), Some("/d/.held.bin.part".into()));
+    first.claim.hold_part(12, PEER, first.tag.clone().unwrap(), Some("/d/.held.bin.kgb-part".into()));
     drop(first);
 
     for peer in [PEER, OTHER_PEER] {
@@ -210,7 +210,7 @@ fn held_parts_stay_bounded_and_no_removal_is_forgotten() {
         let path = format!("/d/f{i}.bin");
         let ask = UploadAsk::Start { peer: PEER, token: None, is_ranged: true };
         let claimed = state.claim_upload(&path, None, ask, || format!("t{i}")).unwrap();
-        claimed.claim.hold_part(2, PEER, claimed.tag.clone().unwrap(), Some(format!("/d/.f{i}.bin.part")));
+        claimed.claim.hold_part(2, PEER, claimed.tag.clone().unwrap(), Some(format!("/d/.f{i}.bin.kgb-part")));
     }
     let held = Instant::now();
     let mut claims = state.claims.locked();
@@ -227,7 +227,7 @@ fn roaming_token_reuses_held_transfer_without_orphaning() {
     let ask = UploadAsk::Start { peer: PEER, token: Some("tok-roam"), is_ranged: true };
     let first = state.claim_upload("/d/roam.bin", None, ask, String::new).unwrap();
     let mut active = state.begin_from(PEER, job.clone(), 12, 0);
-    let lease1 = first.claim.hold_part(12, PEER, first.tag.clone().unwrap(), Some("/d/.roam.bin.part".into()));
+    let lease1 = first.claim.hold_part(12, PEER, first.tag.clone().unwrap(), Some("/d/.roam.bin.kgb-part".into()));
     active.bind_lease(lease1);
     active.hold();
     drop(first);
@@ -237,7 +237,8 @@ fn roaming_token_reuses_held_transfer_without_orphaning() {
     assert!(second.has_held);
     let mut resumed =
         state.resume_held(&job, second.lease, OTHER_PEER, 12, 4).expect("reuses held transfer for roaming token");
-    let lease2 = second.claim.hold_part(12, OTHER_PEER, second.tag.clone().unwrap(), Some("/d/.roam.bin.part".into()));
+    let lease2 =
+        second.claim.hold_part(12, OTHER_PEER, second.tag.clone().unwrap(), Some("/d/.roam.bin.kgb-part".into()));
     resumed.bind_lease(lease2);
     resumed.hold();
     drop(second);
@@ -264,7 +265,7 @@ fn has_idle_abandoned_skips_busy_paths_and_purges_expired_parts() {
 
     // Abandoned part on a busy writer path stays hidden.
     let writer = state.claim("/d/busy.bin", None, false).unwrap();
-    state.claims.locked().push_abandoned("/d/busy.bin".into(), "/d/.busy.bin.part".into());
+    state.claims.locked().push_abandoned("/d/busy.bin".into(), "/d/.busy.bin.kgb-part".into());
     assert!(!state.has_idle_abandoned());
     drop(writer);
     assert!(state.has_idle_abandoned());
@@ -274,9 +275,9 @@ fn has_idle_abandoned_skips_busy_paths_and_purges_expired_parts() {
     // Held part blocks abandoned sibling until released.
     let ask = UploadAsk::Start { peer: PEER, token: Some("exp-tok"), is_ranged: true };
     let held = state.claim_upload("/d/exp.bin", None, ask, String::new).unwrap();
-    let lease = held.claim.hold_part(12, PEER, held.tag.clone().unwrap(), Some("/d/.exp.bin.part".into()));
+    let lease = held.claim.hold_part(12, PEER, held.tag.clone().unwrap(), Some("/d/.exp.bin.kgb-part".into()));
     drop(held);
-    state.claims.locked().push_abandoned("/d/exp.bin".into(), "/d/.exp.old.part".into());
+    state.claims.locked().push_abandoned("/d/exp.bin".into(), "/d/.exp.old.kgb-part".into());
     assert!(!state.has_idle_abandoned());
     state.release_part_lease("/d/exp.bin", lease);
     assert!(state.has_idle_abandoned());
@@ -285,7 +286,7 @@ fn has_idle_abandoned_skips_busy_paths_and_purges_expired_parts() {
     // Expired held part past grace is purged and reported.
     let ask = UploadAsk::Start { peer: PEER, token: Some("exp-tok-2"), is_ranged: true };
     let held = state.claim_upload("/d/stale.bin", None, ask, String::new).unwrap();
-    held.claim.hold_part(12, PEER, held.tag.clone().unwrap(), Some("/d/.stale.bin.part".into()));
+    held.claim.hold_part(12, PEER, held.tag.clone().unwrap(), Some("/d/.stale.bin.kgb-part".into()));
     drop(held);
     assert!(!state.has_idle_abandoned());
     state.claims.locked().parts[0].since = Instant::now().checked_sub(HELD_UPLOAD_GRACE).unwrap();

@@ -290,8 +290,8 @@ fn names<'a>(text: &'a str, table: &str) -> BTreeSet<&'a str> {
     text.match_indices(&mark).map(|(at, _)| at).filter(starts_name).map(name).collect()
 }
 
-/// The app's name, folder and upload header.
-fn named() -> [(String, Constant); 3] {
+/// The app's name, folder, upload header and part ending.
+fn named() -> [(String, Constant); 4] {
     let Constant::Text(homebrew) = value(HOMEBREW.0, HOMEBREW.1) else { panic!("{}: not a path", HOMEBREW.0) };
     let folder = format!("{homebrew}/{}", app::ID);
     let upload = format!("x-{}-upload", app::ID);
@@ -299,6 +299,7 @@ fn named() -> [(String, Constant); 3] {
         ("name".into(), Constant::Text(app::NAME.into())),
         ("app_dir".into(), Constant::Text(folder)),
         ("upload_header".into(), Constant::Text(upload)),
+        ("part_ending".into(), Constant::Text(format!(".{}-part", app::ID))),
     ]
 }
 

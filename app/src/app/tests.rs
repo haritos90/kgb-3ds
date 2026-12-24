@@ -276,7 +276,7 @@ fn tick_reaps_abandoned_upload_parts_off_thread_without_blocking() {
     let raw = card("tick-async-reap");
     raw.mkdirs(dirs::APP).unwrap();
     answered().save(raw.as_ref(), Formats::default()).unwrap();
-    let part = "/upload.bin.part";
+    let part = "/upload.bin.kgb-part";
     raw.write_all(part, b"partial").unwrap();
     let slow = SlowFs::new(raw);
     let mut bench = Bench::on_fake(slow.clone(), Fake::new());
@@ -326,7 +326,7 @@ fn closing_removes_a_paused_part() {
 
     let (mut bench, slow) = slow_bench("close-paused-part");
     let peer = std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST);
-    let part = "/.paused.bin.part";
+    let part = "/.paused.bin.kgb-part";
     slow.write_all(part, b"partial").unwrap();
     let claim = bench.app.state.claim("/paused.bin", None, false).unwrap();
     claim.hold_part(100, peer, UploadTag::Chosen("tok".into()), Some(part.into()));
@@ -343,7 +343,7 @@ fn closing_removes_the_part_of_an_upload_that_ends_while_it_settles() {
 
     let (mut bench, slow) = slow_bench("close-late-part");
     let peer = std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST);
-    let part = "/.late.bin.part";
+    let part = "/.late.bin.kgb-part";
     slow.write_all(part, b"partial").unwrap();
     // The request still ends as closing starts.
     let claim = bench.app.state.claim("/late.bin", None, false).unwrap();

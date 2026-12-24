@@ -271,6 +271,8 @@ fn every_mark_and_number_a_helper_adds_is_seen_through() {
             Wrap::Part => 2,
             Wrap::Respell => 3,
             Wrap::Upload => 4,
+            Wrap::OldPart => 5,
+            Wrap::OldUpload => 6,
         };
         assert_eq!(Wrap::ALL[at], wrap);
     }
@@ -411,7 +413,7 @@ fn every_name_the_helpers_make_from_a_file_is_taken_for_it() {
     }
     let mut made = nand.made.locked().clone();
     made.push(crate::upload::part_path(file));
-    for mark in ["kgb-old", "kgb-copy", ".part", "kgb-rename", " (", "/.", "/.~", "/~"] {
+    for mark in ["kgb-old", "kgb-copy", "kgb-part", "kgb-rename", " (", "/.", "/.~", "/~"] {
         assert!(made.iter().any(|path| path.contains(mark)), "no {mark:?} in {made:?}");
     }
     for path in &made {

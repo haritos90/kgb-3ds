@@ -120,7 +120,7 @@ fn a_long_name_uploads_whole_and_in_ranges_and_leaves_no_part() {
 }
 
 #[test]
-fn a_stale_part_of_a_long_name_goes_when_asked_with_its_size() {
+fn a_part_of_a_long_name_that_no_upload_holds_stays() {
     let fixture = console(UndoSpace::OFF);
     let file = paths::join("/", &long(LETTERS[1], ".bin"));
     let part = Wrap::Upload.around(&file);
@@ -128,7 +128,7 @@ fn a_stale_part_of_a_long_name_goes_when_asked_with_its_size() {
     let is_left = || names(&fixture, "/").iter().any(|name| name == paths::name(&part));
     assert!(is_left());
     assert_eq!(received(&fixture, &format!("{}&size=1000", target(&file))), 0);
-    assert!(!is_left());
+    assert!(is_left());
 }
 
 #[test]
@@ -157,7 +157,7 @@ fn transfers_name_a_part_for_uploads_only() {
     let replace =
         fixture.state.begin(StateJob::new(Kind::Replace, Subject::Path("/c.bin".into())), 100, Reach::Anywhere);
     let listed = fixture.call("GET", "/:api/transfers", &[], b"");
-    assert!(listed.text().contains("\"part\":\".c.bin.part\""), "{}", listed.text());
+    assert!(listed.text().contains("\"part\":\".c.bin.kgb-part\""), "{}", listed.text());
     drop(replace);
 }
 
@@ -328,9 +328,9 @@ fn short_paths(undo_space: UndoSpace, space: Option<Space>) -> Fixture {
     fixture
 }
 
-/// A file whose upload part fits; its set-aside does not.
+/// A file that fits, but with no mark around it.
 fn tight() -> String {
-    paths::join("/d", &"n".repeat(SHORT_PATH_UNITS - ".part".len() - "/d/.".len()))
+    paths::join("/d", &"n".repeat(SHORT_PATH_UNITS - ".kgb-old".len() - "/d/".len()))
 }
 
 fn is_too_long(answer: &Response) -> bool {
@@ -338,7 +338,7 @@ fn is_too_long(answer: &Response) -> bool {
 }
 
 #[test]
-fn an_upload_over_a_file_whose_aside_cannot_exist_receives_nothing() {
+fn an_upload_over_a_file_whose_helpers_cannot_exist_receives_nothing() {
     let fixture = short_paths(UndoSpace::OFF, None);
     let path = tight();
     write(fixture.storages.as_ref(), &path, b"old");

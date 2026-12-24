@@ -150,10 +150,10 @@ fn storing_leaves_no_part_and_a_failed_write_keeps_the_old_index() {
     index.set_chosen(&bench.game, true);
     index.store(&bench.sd).unwrap();
     let before = std::fs::read(file(&bench)).unwrap();
-    assert!(!bench.on_disk(&format!("{}/index.tsv.part", dirs::SAVES)).exists());
+    assert!(!bench.on_disk(&format!("{}/index.tsv.kgb-part", dirs::SAVES)).exists());
     index.set_chosen(&bench.game, false);
     let faulty = bench.faulty();
-    faulty.fail(Op::Create, "index.tsv.part");
+    faulty.fail(Op::Create, "index.tsv.kgb-part");
     assert!(index.store(&faulty).is_err());
     assert_eq!(std::fs::read(file(&bench)).unwrap(), before);
     assert!(Index::load(&bench.sd).is_chosen(&bench.game));

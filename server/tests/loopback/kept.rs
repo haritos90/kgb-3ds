@@ -14,7 +14,7 @@ use crate::nand::NAND_BASIC;
 
 const SETTINGS: &str = "/3ds/kgb/settings.ini";
 /// What a too long name leaves of the settings.
-const BOUNDED_PART: &str = "/3ds/kgb/~F247846B0AB6C196467CD7E8E41027C7.part";
+const BOUNDED_PART: &str = "/3ds/kgb/~F247846B0AB6C196467CD7E8E41027C7.kgb-part";
 const BOUNDED_ASIDE: &str = "/3ds/kgb/.~F247846B0AB6C196467CD7E8E41027C7.kgb-old";
 /// What only the settings file holds.
 const PINS: &str = "app_password=kmtprvxehwqabzcn\nnand_pin=246810\n";
@@ -194,7 +194,7 @@ fn every_change_of_an_app_file_or_its_folders_is_refused() {
     }
     assert!(!fixture.root.join("moved").exists() && fixture.root.join("folder/settings.ini").exists());
     assert!(!fixture.root.join("3ds/kgb/HOMEBR~1.SHA").exists());
-    assert!(!fixture.root.join("3ds/kgb/.settings.ini.part").exists());
+    assert!(!fixture.root.join("3ds/kgb/.settings.ini.kgb-part").exists());
     assert!(fixture.state.finished_installs().is_empty() && fixture.state.transfers().is_empty());
 }
 

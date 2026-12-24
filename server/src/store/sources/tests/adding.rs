@@ -329,7 +329,7 @@ fn a_store_is_known_as_fetched_from_its_ask_to_its_end() {
     let (slot, seen) = (Arc::<Mutex<Option<Arc<Sources>>>>::default(), Arc::<Mutex<Vec<bool>>>::default());
     let (inner, told) = (slot.clone(), seen.clone());
     let at: Moment = Box::new(move |op| {
-        if matches!(op, Op::Create(path) if path.ends_with(".unistore.part")) {
+        if matches!(op, Op::Create(path) if path.ends_with(".unistore.kgb-part")) {
             told.locked().extend(inner.locked().as_ref().map(|sources| sources.is_fetching(StoreId::of(LINK))));
         }
         None
@@ -397,7 +397,7 @@ fn a_cancel_outranks_a_failure_beside_it() {
     let state = Arc::<Mutex<Option<Arc<State>>>>::default();
     let inner = state.clone();
     let at: Moment = Box::new(move |op| {
-        let is_part = matches!(op, Op::Create(path) if path.ends_with(".unistore.part"));
+        let is_part = matches!(op, Op::Create(path) if path.ends_with(".unistore.kgb-part"));
         let state = inner.locked().take_if(|_| is_part)?;
         state.with_transfers(|list| list.iter().for_each(|transfer| transfer.cancel()));
         Some(Act::Fail)
@@ -482,7 +482,7 @@ fn a_list_that_cannot_be_read_is_not_written_over() {
 #[test]
 fn files_of_no_listed_store_go_with_the_next_fetch() {
     let (shop, id) = stocked("sweep", &[&entry("Paper")]);
-    for name in ["0123456789abcdef.unistore.part", "0123456789abcdef.index", "notes"] {
+    for name in ["0123456789abcdef.unistore.kgb-part", "0123456789abcdef.index", "notes"] {
         shop.rig.put(&format!("3ds/kgb/stores/{name}"), "x");
     }
     shop.sources.work();

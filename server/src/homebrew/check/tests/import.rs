@@ -130,7 +130,7 @@ fn a_broken_table_on_the_card_is_set_aside_and_told_once() {
         assert_eq!(placed(&root), REFUSED);
         assert_eq!(std::fs::read(root.join("3ds/kgb/import/homebrew.tsv.refused")).unwrap(), table);
         assert_eq!(offline(&fs, 10, &stand_in_key()), (Err(Failure::NoWifi), Vec::new()));
-        assert!(!root.join("3ds/kgb/homebrew.tsv.part").exists());
+        assert!(!root.join("3ds/kgb/homebrew.tsv.kgb-part").exists());
     }
     place(&root, &good.hash, &good.table);
     std::fs::remove_file(root.join("3ds/kgb/import/homebrew.sha256")).unwrap();
@@ -177,7 +177,7 @@ fn a_table_on_the_card_needs_the_keys_signature() {
 fn a_table_whose_check_was_cut_off_is_checked_again_after_a_start() {
     let (root, fs) = card("import-cut");
     let site = Site::publishing(&[paddle()]);
-    let part = root.join("3ds/kgb/homebrew.tsv.part");
+    let part = root.join("3ds/kgb/homebrew.tsv.kgb-part");
     // The power went once the table was moved.
     let cut = |bytes: &[u8]| {
         place(&root, &site.hash, bytes);
@@ -198,7 +198,7 @@ fn a_table_whose_check_was_cut_off_is_checked_again_after_a_start() {
 #[test]
 fn a_download_cut_off_is_no_import() {
     let (root, fs) = card("import-none");
-    let part = root.join("3ds/kgb/homebrew.tsv.part");
+    let part = root.join("3ds/kgb/homebrew.tsv.kgb-part");
     std::fs::create_dir_all(root.join("3ds/kgb")).unwrap();
     std::fs::write(&part, "half").unwrap();
     assert_eq!(last_checked(&fs), 0);

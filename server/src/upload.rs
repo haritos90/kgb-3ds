@@ -336,19 +336,15 @@ pub(crate) fn part(runtime: &Runtime, request: &Request, peer: IpAddr, path: &st
     if request.method == Method::Delete {
         if token.is_none() || claimed.has_held {
             runtime.state.end_held(|job| job.path() == Some(path), &JobEnd::Cancelled);
-            claimed.claim.drop_part(runtime.fs.as_ref(), runtime.card.as_ref(), &part)?;
+            // A file that no upload holds may be anyone's.
+            if claimed.has_held {
+                claimed.claim.drop_part(runtime.fs.as_ref(), runtime.card.as_ref(), &part)?;
+            }
             claimed.claim.release_part();
         }
         return Ok(Reply::new(Status::NO_CONTENT));
     }
     if !claimed.has_held {
-        // Drop an unleased preallocated crash leftover on a headerless probe.
-        if token.is_none()
-            && let Some(size) = size
-            && metadata(runtime.fs.as_ref(), &part)?.is_some_and(|entry| !entry.is_folder && entry.size >= size)
-        {
-            claimed.claim.drop_part(runtime.fs.as_ref(), runtime.card.as_ref(), &part)?;
-        }
         return Ok(Reply::json(Status::OK, received(0)));
     }
     let held = metadata(runtime.fs.as_ref(), &part)?.filter(|entry| !entry.is_folder).map_or(0, |entry| entry.size);

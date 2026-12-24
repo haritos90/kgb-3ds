@@ -199,7 +199,7 @@ fn a_write_failing_midway_leaves_the_older_export_as_it_was() {
     std::fs::create_dir_all(blocker.join("inside")).unwrap();
     assert!(bench.export(&Shelf::holding(&ExefsPart::ALL), BOTH).is_err());
     let left: Vec<String> = bench.exported().into_iter().map(|(name, _)| name).collect();
-    assert_eq!(left, ["banner.part", "icon.smdh"], "only the blocker and the older icon");
+    assert_eq!(left, ["banner.kgb-part", "icon.smdh"], "only the blocker and the older icon");
     assert_eq!(bench.exported()[1], file("icon.smdh", ICON));
     assert!(matches!(bench.ended().as_slice(), [JobEnd::Done, JobEnd::Failed(_)]));
 }

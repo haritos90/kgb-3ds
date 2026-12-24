@@ -109,7 +109,7 @@ fn a_failed_note_leaves_the_newest_version_and_no_half_copy() {
     let text = notes(&bench, &first);
     let before = bench.folder_names();
     let faulty = bench.faulty();
-    faulty.fail(Op::Create, "backup.ini.part");
+    faulty.fail(Op::Create, "backup.ini.kgb-part");
     let error = bench.back_up_on(&faulty, &auto(Some("a"))).unwrap_err();
     assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
     assert_eq!(notes(&bench, &first), text);

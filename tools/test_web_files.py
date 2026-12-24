@@ -35,8 +35,8 @@ CARD = {
     "/Locked": {"read_only": True, "entries": [{"name": "SecureInfo_A", "size": 273, "mtime": DAY, "unreadable": True}]},
     "/Long": {
         "entries": [
-            {"name": ".~" + "A" * 32 + ".part", "size": 500, "mtime": DAY},
-            {"name": ".~" + "B" * 32 + ".part", "size": 90, "mtime": DAY},
+            {"name": ".~" + "A" * 32 + ".kgb-part", "size": 500, "mtime": DAY},
+            {"name": ".~" + "B" * 32 + ".kgb-part", "size": 90, "mtime": DAY},
             {"name": "notes.txt", "size": 120, "mtime": DAY},
         ]
     },
@@ -235,9 +235,9 @@ class WebFilesOnAPhone(unittest.TestCase):
     def test_a_long_upload_hides_its_own_part_and_no_other(self):
         name = "x" * 250
         job = {"id": 9, "target": "/Long/" + name, "size": 900, "done": 90, "eta": 4, "note": "", "status": "running"}
-        running = {"id": 9, "kind": "upload", "name": "/Long/" + name, "part": ".~" + "B" * 32 + ".part", "done": 90}
+        running = {"id": 9, "kind": "upload", "name": "/Long/" + name, "part": ".~" + "B" * 32 + ".kgb-part", "done": 90}
         got = phone("/Long/", ("job", job), ("transfers", [running]), ("snap", None))[0]
-        self.assertEqual(sorted(got["rows"]), sorted([".~" + "A" * 32 + ".part", "notes.txt", name]), "another file's part stays")
+        self.assertEqual(sorted(got["rows"]), sorted([".~" + "A" * 32 + ".kgb-part", "notes.txt", name]), "another file's part stays")
 
     def test_a_long_press_ticks_a_row_and_taps_tick_more_for_the_bar(self):
         steps = [("press", "harbor-sunrise.jpg"), ("snap", None), ("tap", "market-day.jpg"), ("tap", "Harbor trip"), ("snap", None)]

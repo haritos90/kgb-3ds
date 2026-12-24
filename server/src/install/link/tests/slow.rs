@@ -73,7 +73,7 @@ fn a_cancel_ends_a_body_its_site_holds() {
     rig.installer.install_links(&link).unwrap();
     assert!(cancelled_while_held(&rig, &link, "held.3dsx") < CANCEL_HEARD);
     assert_eq!(rig.failure("held.3dsx"), Some(Failure::Cancelled));
-    assert!(!rig.exists("/3ds/held.3dsx") && !rig.exists("/3ds/held.3dsx.part"));
+    assert!(!rig.exists("/3ds/held.3dsx") && !rig.exists("/3ds/held.3dsx.kgb-part"));
 }
 
 #[test]

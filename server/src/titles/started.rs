@@ -202,7 +202,7 @@ fn load(fs: &dyn Fs) -> Result<Plays, Unread> {
     }
     let mut unread = None;
     // The new rows, whole before renamed; then the old.
-    for path in [card::part_path(PLAYS_FILE), Wrap::Aside.around(PLAYS_FILE)] {
+    for path in card::part_paths(PLAYS_FILE).into_iter().chain([Wrap::Aside.around(PLAYS_FILE)]) {
         match read(fs, &path) {
             Ok(Some(plays)) => return Ok(plays),
             Ok(None) => {}

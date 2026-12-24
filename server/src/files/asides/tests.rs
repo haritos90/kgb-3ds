@@ -208,7 +208,7 @@ fn sweep_refuses_nand_kept_undo_title_data_and_active_paths() {
 
 #[test]
 fn journal_recovery_reads_part_or_aside_and_discards_unterminated_lines() {
-    for fallback in [card::part_path(ASIDES_FILE), Wrap::Aside.around(ASIDES_FILE)] {
+    for fallback in [Wrap::Part, Wrap::OldPart, Wrap::Aside].map(|wrap| wrap.around(ASIDES_FILE)) {
         let (root, fs, state) = card("journal-recover");
         write_file(&fs, "/dest/save.sav", b"new");
         write_file(&fs, "/dest/.save.sav.kgb-old", b"old");

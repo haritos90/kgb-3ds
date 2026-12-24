@@ -295,6 +295,7 @@ mod tests {
         // A name too long to mark leaves its digest's.
         let settings = [
             "/3ds/kgb/settings.ini.part",
+            "/3ds/kgb/Settings.ini.kgb-part",
             "/3DS/kgb/.Settings.ini.kgb-old",
             "/3ds/kgb/SETTIN~1.PAR",
             "/3DS/KGB/~F247846B0AB6C196467CD7E8E41027C7.PART",
@@ -305,8 +306,9 @@ mod tests {
         }
         let others = [
             "/3ds/kgb/resume.part",
+            "/3ds/kgb/resume.kgb-part",
             "/3ds/kgb/.net-v1.kgb-old",
-            "/3ds/kgb/~A83A31320D921B888A48FA5EDD0B4B5A.part",
+            "/3ds/kgb/~A83A31320D921B888A48FA5EDD0B4B5A.kgb-part",
             "/3ds/kgb/.~82D7DC748D8D2F6C56C9F739298DBE4B.kgb-old",
         ];
         for path in others {
@@ -314,8 +316,8 @@ mod tests {
         }
         let unkept = [
             "/3ds/kgb/.settings.ini.kgb-copy",
-            "/3ds/kgb/notes.part",
-            "/3ds/settings.ini.part",
+            "/3ds/kgb/notes.kgb-part",
+            "/3ds/settings.ini.kgb-part",
             "/3ds/kgb/.~F247846B0AB6C196467CD7E8E41027C7.kgb-copy",
             "/3ds/kgb/~AB5AA97074C454A0632057E704220D9A.part",
             "/3ds/~F247846B0AB6C196467CD7E8E41027C7.part",

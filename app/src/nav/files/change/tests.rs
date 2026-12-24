@@ -79,10 +79,10 @@ fn a_folder_with_a_paused_upload_keeps_its_name() {
 
     let mut bench = Bench::new("rename-paused", Some(&answered()));
     bench.app.sd.mkdirs("/movies/new").unwrap();
-    bench.app.sd.write_all("/movies/new/.a.bin.part", b"half").unwrap();
+    bench.app.sd.write_all("/movies/new/.a.bin.kgb-part", b"half").unwrap();
     let peer = std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST);
     let claim = bench.app.state.claim("/movies/new/a.bin", None, false).unwrap();
-    claim.hold_part(100, peer, UploadTag::Chosen("tok".into()), Some("/movies/new/.a.bin.part".into()));
+    claim.hold_part(100, peer, UploadTag::Chosen("tok".into()), Some("/movies/new/.a.bin.kgb-part".into()));
     drop(claim);
     bench.nav.tab = Tab::Files;
     go_to(&mut bench, "/movies");
@@ -90,7 +90,7 @@ fn a_folder_with_a_paused_upload_keeps_its_name() {
     bench.nav.typed(&bench.app, Some("old".into()));
     pump(&mut bench);
     assert!(is_refused(&bench, Failure::UploadRunning));
-    assert!(bench.app.sd.stat("/movies/new/.a.bin.part").is_ok() && bench.app.sd.stat("/movies/old").is_err());
+    assert!(bench.app.sd.stat("/movies/new/.a.bin.kgb-part").is_ok() && bench.app.sd.stat("/movies/old").is_err());
 }
 
 #[test]

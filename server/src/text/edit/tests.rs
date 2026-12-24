@@ -91,10 +91,27 @@ fn without_undo_space_the_old_version_goes_and_the_save_says_so() {
 }
 
 #[test]
+fn a_persons_own_part_file_stays_beside_an_edit() {
+    let (root, fs, state) = card("own-part", OLD);
+    let own = root.join("games/pixel/config.ini.part");
+    std::fs::write(&own, b"a download").unwrap();
+    let opened = open(&fs, &state, PATH).unwrap();
+    assert!(save(&fs, &state, &draft(&opened, "mine"), Over::Unchanged).is_ok());
+    assert_eq!(std::fs::read(&own).unwrap(), b"a download");
+    // A save that fails removes only what it wrote.
+    let opened = open(&fs, &state, PATH).unwrap();
+    let full: Moment = Box::new(|op| matches!(op, Op::Rename(..)).then_some(Act::Fail));
+    let snag = Snag { inner: fs, state: state.clone(), at: full };
+    assert!(save(&snag, &state, &draft(&opened, "again"), Over::Unchanged).is_err());
+    assert_eq!(std::fs::read(&own).unwrap(), b"a download");
+    assert!(!root.join("games/pixel/config.ini.kgb-part").exists());
+}
+
+#[test]
 fn a_folder_in_the_part_files_place_stops_the_save_and_is_left() {
     let (root, fs, state) = card("part-folder", OLD);
     let opened = open(&fs, &state, PATH).unwrap();
-    let part = root.join("games/pixel/config.ini.part");
+    let part = root.join("games/pixel/config.ini.kgb-part");
     std::fs::create_dir(&part).unwrap();
     assert!(save(&fs, &state, &draft(&opened, "mine"), Over::Unchanged).is_err());
     assert!(part.is_dir(), "a folder is not the save's to remove");
@@ -109,7 +126,7 @@ fn a_file_changed_meanwhile_is_written_only_when_told_to_replace() {
     let saved = save(&fs, &state, &draft(&opened, "mine"), Over::Unchanged).unwrap();
     assert!(matches!(saved, Saved::Changed { mtime: Some(_) }), "{saved:?}");
     assert_eq!(read(&root, PATH), b"scale = 4\n");
-    assert!(!root.join("games/pixel/config.ini.part").exists());
+    assert!(!root.join("games/pixel/config.ini.kgb-part").exists());
     let Saved::Done { undo: Some(id), .. } = save(&fs, &state, &draft(&opened, "mine"), Over::Changed).unwrap() else {
         panic!("replaced")
     };

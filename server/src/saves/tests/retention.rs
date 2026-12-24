@@ -193,7 +193,7 @@ fn a_mark_that_cannot_be_written_leaves_the_notes_as_they_were() {
     let made = make(&bench, 1);
     let before = notes(&bench, &made[0]);
     let faulty = bench.faulty();
-    faulty.fail(Op::Create, "backup.ini.part");
+    faulty.fail(Op::Create, "backup.ini.kgb-part");
     assert!(keep_forever(&faulty, &made[0]).is_err());
     assert_eq!(notes(&bench, &made[0]), before);
     assert_eq!(bench.folder_names().len(), 1);

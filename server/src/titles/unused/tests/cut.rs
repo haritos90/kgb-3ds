@@ -162,6 +162,13 @@ fn a_power_cut_at_any_rename_leaves_each_ticket_on_the_console_or_kept() {
 
 #[test]
 fn a_power_cut_inside_the_records_rewrite_keeps_the_ticket_copies() {
+    for part in ["info.kgb-part", "info.part"] {
+        cut_rewrite(part);
+    }
+}
+
+/// The new record is whole in `part`, the old aside.
+fn cut_rewrite(part: &str) {
     let name = "cut-rewrite";
     let console = console();
     let (fs, state) = card(name, &Settings::default());
@@ -173,7 +180,8 @@ fn a_power_cut_inside_the_records_rewrite_keeps_the_ticket_copies() {
     let folder = space(name).join(id.to_string());
     let aside = folder.join(format!(".info.{}-old", lang::app_id!()));
     std::fs::rename(folder.join("info"), &aside).unwrap();
-    std::fs::copy(&aside, folder.join("info.part")).unwrap();
+    // Only the new record says what to give back.
+    std::fs::copy(&aside, folder.join(part)).unwrap();
     restart_and_undo(&fs, &console);
     assert_eq!(console.ids(), [6, 7]);
 }

@@ -114,16 +114,16 @@ mod tests {
         let sd = fresh("undo-parts");
         sd.mkdirs("/3ds/kgb").unwrap();
         sd.mkdirs("/roms").unwrap();
-        sd.write_all("/roms/.game.3ds.part", b"half").unwrap();
-        sd.write_all("/3ds/kgb/parts-v1", b"/roms/game.3ds\n").unwrap();
+        sd.write_all("/roms/.game.3ds.kgb-part", b"half").unwrap();
+        sd.write_all("/3ds/kgb/parts-v1", b"part /roms/game.3ds\n").unwrap();
         let bench = Bench::on(sd.clone());
 
         // Mid-session sweeps of the undo space leave it.
         sweep(&bench.app);
-        assert!(sd.stat("/roms/.game.3ds.part").is_ok());
+        assert!(sd.stat("/roms/.game.3ds.kgb-part").is_ok());
 
         sweep_at_start(&bench.app);
-        assert!(sd.stat("/roms/.game.3ds.part").is_err(), "the part file is still there");
+        assert!(sd.stat("/roms/.game.3ds.kgb-part").is_err(), "the part file is still there");
     }
 
     #[test]

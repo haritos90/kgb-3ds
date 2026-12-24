@@ -19,10 +19,10 @@ fn plant(fs: &dyn Fs, path: &str, bytes: &[u8]) -> std::io::Result<()> {
 fn upload(fs: &Snag, state: &Arc<State>) -> std::io::Result<()> {
     let claim = state.claim(TARGET, None, false).unwrap();
     claim.list_part(fs);
-    plant(fs, "/dest/.save.sav.part", b"new")?;
+    plant(fs, "/dest/.save.sav.kgb-part", b"new")?;
     let active = state.begin(StateJob::new(Kind::Replace, Subject::Path(TARGET.into())), 3, Reach::Anywhere);
     let at = Replacing { fs, card: Some(fs), state, transfer: &active.transfer, moved_from: None };
-    replace(&at, TARGET, Arrival::Renamed("/dest/.save.sav.part"))?;
+    replace(&at, TARGET, Arrival::Renamed("/dest/.save.sav.kgb-part"))?;
     claim.unlist_part(fs);
     Ok(())
 }
@@ -117,7 +117,7 @@ fn no_cut_of_a_folder_copy_into_undo_hides_a_file() {
 #[test]
 fn an_upload_cut_between_its_two_renames_leaves_both_files() {
     for undo_space in [UndoSpace::OFF, Settings::default().undo_space] {
-        let lands = |op: Op| op == Op::Rename("/dest/.save.sav.part", TARGET);
+        let lands = |op: Op| op == Op::Rename("/dest/.save.sav.kgb-part", TARGET);
         let is_off = AtomicBool::new(false);
         let cut: Moment = Box::new(move |op| {
             is_off.fetch_or(lands(op), Ordering::Relaxed);

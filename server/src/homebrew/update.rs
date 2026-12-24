@@ -90,9 +90,8 @@ pub fn tidy(fs: &dyn Fs, key: &Key, running: &str) -> Option<Ready> {
 /// Removes the kept release, whatever is left of it.
 #[optimize(size)]
 pub fn discard(fs: &dyn Fs) {
-    let files =
-        [PACKAGE_FILE.to_string(), card::part_path(PACKAGE_FILE), RELEASE_FILE.into(), declined::DECLINED_FILE.into()];
-    for file in files.into_iter().chain([signature_path(RELEASE_FILE)]) {
+    let files = [PACKAGE_FILE.to_string(), RELEASE_FILE.into(), declined::DECLINED_FILE.into()];
+    for file in files.into_iter().chain(card::part_paths(PACKAGE_FILE)).chain([signature_path(RELEASE_FILE)]) {
         card::discard(fs, &file);
     }
     card::remove_empty(fs, UPDATE_DIR).ok();

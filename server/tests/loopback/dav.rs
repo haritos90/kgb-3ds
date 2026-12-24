@@ -135,7 +135,7 @@ fn a_replacement_that_cannot_land_keeps_the_old_file() {
     assert_eq!(fixture.call("MOVE", "/src.txt", &[("Destination", "/kept.txt")], b"").status, 403);
     assert_eq!(fs::read(fixture.root.join("kept.txt")).unwrap(), b"old");
     assert_eq!(fs::read(fixture.root.join("src.txt")).unwrap(), b"new");
-    assert!(!fixture.root.join(".kept.txt.kgb-old").exists() && !fixture.root.join(".kept.txt.part").exists());
+    assert!(!fixture.root.join(".kept.txt.kgb-old").exists() && !fixture.root.join(".kept.txt.kgb-part").exists());
 }
 
 #[test]

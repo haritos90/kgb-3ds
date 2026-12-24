@@ -110,7 +110,7 @@ fn a_trickling_upload_ends_when_it_moves_too_little() {
     });
     assert!(is_answered, "the upload kept its worker");
     assert_eq!(client.response(false).status, 408);
-    wait_until(|| !fixture.root.join(".trickle.part").exists());
+    wait_until(|| !fixture.root.join(".trickle.kgb-part").exists());
 }
 
 #[test]

@@ -403,28 +403,34 @@ fn card(name: &str, files: &[(&str, &[u8])]) -> crate::host::HostFs {
     crate::host::HostFs::new(&root).unwrap()
 }
 
-const SPARE: &str = "/3ds/kgb/settings.ini.part";
+/// What a cut save leaves, then an earlier build's.
+const SPARES: [&str; 2] = ["/3ds/kgb/settings.ini.kgb-part", "/3ds/kgb/settings.ini.part"];
 
 #[test]
 fn a_save_replaces_the_file_and_leaves_no_spare() {
-    let fs = card("save", &[(SETTINGS_FILE, b"port=8000\n")]);
+    let fs = card("save", &[(SETTINGS_FILE, b"port=8000\n"), (SPARES[1], b"port=8001\n")]);
     let settings = Settings { port: 8080, ..Settings::default() };
     settings.save(&fs, Formats::default()).unwrap();
     let stored = Settings::load(&fs, Formats::default());
     assert!(matches!(stored.found, Found::File), "{:?}", stored.found);
     assert_eq!(stored.settings, settings);
-    assert!(fs.stat(SPARE).is_err());
+    assert!(SPARES.iter().all(|spare| fs.stat(spare).is_err()));
 }
 
 #[test]
 fn a_spare_stands_in_for_a_lost_file_and_a_whole_file_wins() {
-    let lost = Settings::load(&card("lost", &[(SPARE, b"port=8000\n")]), Formats::default());
-    assert!(matches!(lost.found, Found::Spare), "{:?}", lost.found);
-    assert_eq!(lost.settings.port, 8000);
-    let both = card("both", &[(SETTINGS_FILE, b"port=8080\n"), (SPARE, b"port=80")]);
-    let kept = Settings::load(&both, Formats::default());
-    assert!(matches!(kept.found, Found::Spare), "{:?}", kept.found);
-    assert_eq!(kept.settings.port, 8080);
+    for spare in SPARES {
+        let lost = Settings::load(&card("lost", &[(spare, b"port=8000\n")]), Formats::default());
+        assert!(matches!(lost.found, Found::Spare), "{:?}", lost.found);
+        assert_eq!(lost.settings.port, 8000);
+        let both = card("both", &[(SETTINGS_FILE, b"port=8080\n"), (spare, b"port=80")]);
+        let kept = Settings::load(&both, Formats::default());
+        assert!(matches!(kept.found, Found::Spare), "{:?}", kept.found);
+        assert_eq!(kept.settings.port, 8080);
+    }
+    // An earlier build's spare is the older of the two.
+    let two = card("two", &[(SPARES[0], b"port=8000\n"), (SPARES[1], b"port=8001\n")]);
+    assert_eq!(Settings::load(&two, Formats::default()).settings.port, 8000);
 }
 
 #[test]

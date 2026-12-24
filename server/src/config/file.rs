@@ -5,7 +5,7 @@ use std::io;
 use crate::platform::Fs;
 use crate::storage::SETTINGS_FILE;
 use crate::time::Formats;
-use crate::{card, card::read_capped};
+use crate::{card, card::Wrap, card::read_capped};
 
 use super::{Pin, RetiredPins, Settings, registry};
 
@@ -48,15 +48,15 @@ impl Settings {
             let settings = Settings::defaults(console);
             Stored { settings, found, set_pin: None, retired_nand_pins: RetiredPins::default() }
         };
-        let part = card::part_path(SETTINGS_FILE);
-        let has_spare = card::metadata(fs, &part).is_ok_and(|entry| entry.is_some());
+        let parts = card::part_paths(SETTINGS_FILE);
+        let spare = parts.iter().find(|part| card::metadata(fs, part).is_ok_and(|entry| entry.is_some()));
         match read(SETTINGS_FILE) {
-            Ok(bytes) => parsed(&bytes, if has_spare { Found::Spare } else { Found::File }),
+            Ok(bytes) => parsed(&bytes, if spare.is_some() { Found::Spare } else { Found::File }),
             Err(error) if error.kind() != io::ErrorKind::NotFound => defaults(Found::Unreadable(error)),
-            Err(_) if !has_spare => defaults(Found::Nothing),
-            Err(_) => match read(&part) {
-                Ok(bytes) => parsed(&bytes, Found::Spare),
-                Err(error) => defaults(Found::Unreadable(error)),
+            Err(_) => match spare.map(|spare| read(spare)) {
+                None => defaults(Found::Nothing),
+                Some(Ok(bytes)) => parsed(&bytes, Found::Spare),
+                Some(Err(error)) => defaults(Found::Unreadable(error)),
             },
         }
     }
@@ -69,6 +69,9 @@ impl Settings {
     /// The same, with the `retired` NAND PINs.
     pub fn save_beside(&self, retired: RetiredPins, fs: &dyn Fs, console: Formats) -> io::Result<()> {
         let text = self.serialize(console) + &registry::retired_line(retired);
-        card::write_whole(fs, SETTINGS_FILE, text.as_bytes())
+        card::write_whole(fs, SETTINGS_FILE, text.as_bytes())?;
+        // An earlier build's spare is read only once.
+        card::discard(fs, &Wrap::OldPart.around(SETTINGS_FILE));
+        Ok(())
     }
 }

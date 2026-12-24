@@ -23,7 +23,9 @@ const ASIDE_SUFFIX: &str = concat!(".", lang::app_id!(), "-old");
 /// What a copy is called until it replaces its target.
 const SPARE_SUFFIX: &str = concat!(".", lang::app_id!(), "-copy");
 /// Beside a file while its new contents are written.
-const PART_SUFFIX: &str = ".part";
+const PART_SUFFIX: &str = concat!(".", lang::app_id!(), "-part");
+/// What earlier builds called that.
+const OLD_PART_SUFFIX: &str = ".part";
 /// What a name carries while its case changes.
 const RESPELL_SUFFIX: &str = concat!(".", lang::app_id!(), "-rename");
 /// The first number for a name beside, as `name (2)`.
@@ -83,11 +85,16 @@ pub enum Wrap {
     Respell,
     /// An upload until it is whole.
     Upload,
+    /// `Part` as earlier builds named it; only read.
+    OldPart,
+    /// `Upload` as earlier builds named it; only cleared.
+    OldUpload,
 }
 
 impl Wrap {
     /// Every mark, for the guards to see through.
-    pub const ALL: [Wrap; 5] = [Wrap::Aside, Wrap::Spare, Wrap::Part, Wrap::Respell, Wrap::Upload];
+    pub const ALL: [Wrap; 7] =
+        [Wrap::Aside, Wrap::Spare, Wrap::Part, Wrap::Respell, Wrap::Upload, Wrap::OldPart, Wrap::OldUpload];
 
     /// What goes before the name and after it.
     const fn marks(self) -> (&'static str, &'static str) {
@@ -97,6 +104,8 @@ impl Wrap {
             Wrap::Part => ("", PART_SUFFIX),
             Wrap::Respell => ("", RESPELL_SUFFIX),
             Wrap::Upload => (".", PART_SUFFIX),
+            Wrap::OldPart => ("", OLD_PART_SUFFIX),
+            Wrap::OldUpload => (".", OLD_PART_SUFFIX),
         }
     }
 
@@ -154,7 +163,7 @@ fn peel(name: &str) -> Option<String> {
 }
 
 /// Marks that carry the app's id.
-const NAMED: [Wrap; 3] = [Wrap::Aside, Wrap::Spare, Wrap::Respell];
+const NAMED: [Wrap; 4] = [Wrap::Aside, Wrap::Spare, Wrap::Part, Wrap::Respell];
 
 /// `name` without a former id's mark among `wraps`.
 fn former_unmarked<'a>(name: &'a str, wraps: &[Wrap]) -> Option<&'a str> {
@@ -186,6 +195,10 @@ pub fn is_spare(name: &str) -> bool {
 pub fn part_path(path: &str) -> String {
     Wrap::Part.around(path)
 }
+/// What cut writes leave beside `path`, earlier builds' last.
+pub fn part_paths(path: &str) -> [String; 2] {
+    [Wrap::Part, Wrap::OldPart].map(|wrap| wrap.around(path))
+}
 /// Where the old `path` waits while its replacement lands.
 pub fn aside_path(path: &str) -> String {
     Wrap::Aside.around(path)
@@ -202,7 +215,7 @@ pub fn is_left_by(path: &str, file: &str) -> bool {
         name.is_some_and(|name| paths::is_same(name, paths::name(file)))
             && paths::is_same(paths::parent(path), paths::parent(file))
     };
-    let mut left = [Wrap::Part, Wrap::Aside].into_iter().flat_map(|wrap| wrap.forms(file));
+    let mut left = [Wrap::Part, Wrap::Aside, Wrap::OldPart].into_iter().flat_map(|wrap| wrap.forms(file));
     left.any(|beside| paths::is_same(path, &beside)) || is_former_aside()
 }
 

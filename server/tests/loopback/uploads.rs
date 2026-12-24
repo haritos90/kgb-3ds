@@ -106,7 +106,7 @@ fn sender_restarts_an_abandoned_upload_by_token_delete_or_cancel() {
     assert_eq!(ranged_with(&fixture, path, old_data, 0, 4, "held-job").status, 202);
     let id = fixture.state.transfers().into_iter().find(|transfer| transfer.job().path() == Some(path)).unwrap().id();
     assert_eq!(fixture.call("POST", &format!("/:api/cancel?id={id}"), &[], b"").status, 200);
-    assert!(!exists(&fixture, "/d/.cancel.bin.part"));
+    assert!(!exists(&fixture, "/d/.cancel.bin.kgb-part"));
     assert_eq!(ranged_with(&fixture, path, fresh, 0, 12, "after-cancel").status, 201);
     assert_eq!(read(&fixture, path), fresh);
 }
@@ -146,7 +146,7 @@ fn live_upload_is_taken_over_only_by_its_own_token() {
 fn leftover_part_is_ignored_by_tokenized_clients_and_bad_tokens_fail() {
     let fixture = console();
     fixture.storages.mkdir("/d").unwrap();
-    let part = "/d/.crash.bin.part";
+    let part = "/d/.crash.bin.kgb-part";
     plant(&fixture, part, &vec![0u8; 1000]);
     let part_url = "/:api/part?path=/d/crash.bin&size=2000";
 
@@ -218,11 +218,11 @@ fn dav_methods_refuse_held_and_active_part_files() {
     // Direct PUT, COPY and MOVE onto a paused part fail.
     assert_eq!(fixture.call("PUT", "/d/evil.bin", &[], &second[..4]).status, 201);
     assert_eq!(ranged_with(&fixture, "/d/mix.bin", first, 0, 4, "tok-a").status, 202);
-    assert_eq!(fixture.call("PUT", "/d/.mix.bin.part", &[], &second[..4]).status, 409);
-    assert_eq!(fixture.call("COPY", "/d/evil.bin", &[("Destination", "/d/.mix.bin.part")], b"").status, 409);
-    assert_eq!(fixture.call("MOVE", "/d/evil.bin", &[("Destination", "/d/.mix.bin.part")], b"").status, 409);
-    assert_eq!(fixture.call("COPY", "/d/.mix.bin.part", &[("Destination", "/d/leak.bin")], b"").status, 409);
-    assert_eq!(fixture.call("DELETE", "/d/.mix.bin.part", &[], b"").status, 409);
+    assert_eq!(fixture.call("PUT", "/d/.mix.bin.kgb-part", &[], &second[..4]).status, 409);
+    assert_eq!(fixture.call("COPY", "/d/evil.bin", &[("Destination", "/d/.mix.bin.kgb-part")], b"").status, 409);
+    assert_eq!(fixture.call("MOVE", "/d/evil.bin", &[("Destination", "/d/.mix.bin.kgb-part")], b"").status, 409);
+    assert_eq!(fixture.call("COPY", "/d/.mix.bin.kgb-part", &[("Destination", "/d/leak.bin")], b"").status, 409);
+    assert_eq!(fixture.call("DELETE", "/d/.mix.bin.kgb-part", &[], b"").status, 409);
     assert_eq!(fixture.call("DELETE", "/d", &[], b"").status, 409);
     assert_eq!(fixture.call("MOVE", "/d", &[("Destination", "/d2")], b"").status, 409);
     assert_eq!(fixture.call("COPY", "/d", &[("Destination", "/d2")], b"").status, 409);
@@ -250,8 +250,8 @@ fn dav_methods_refuse_held_and_active_part_files() {
     let before = fixture.state.received_bytes();
     stalled.send(&body[..1000]);
     wait_until(|| fixture.state.received_bytes() >= before + 1000);
-    assert_eq!(fixture.call("DELETE", "/live/.act.bin.part", &[], b"").status, 409);
-    assert_eq!(fixture.call("PUT", "/live/.act.bin.part", &[], b"evil").status, 409);
+    assert_eq!(fixture.call("DELETE", "/live/.act.bin.kgb-part", &[], b"").status, 409);
+    assert_eq!(fixture.call("PUT", "/live/.act.bin.kgb-part", &[], b"evil").status, 409);
     assert_eq!(fixture.call("MOVE", "/live", &[("Destination", "/live2")], b"").status, 409);
     drop(stalled);
 }
@@ -265,13 +265,13 @@ fn small_size_probe_and_unleased_parts_keep_uploads_safe() {
     // A smaller size probe never deletes a held part.
     assert_eq!(ranged(&fixture, "/d/shrink.bin", first, 0, 4).status, 202);
     assert_eq!(fixture.call("GET", "/:api/part?path=/d/shrink.bin&size=2", &[], b"").status, 416);
-    assert!(exists(&fixture, "/d/.shrink.bin.part"));
+    assert!(exists(&fixture, "/d/.shrink.bin.kgb-part"));
     assert!(fixture.state.holds("/d/shrink.bin"));
     assert_eq!(ranged(&fixture, "/d/shrink.bin", first, 4, 12).status, 201);
     assert_eq!(read(&fixture, "/d/shrink.bin"), first);
 
     // Unleased pre-restart parts require a fresh start.
-    plant(&fixture, "/d/.reboot.bin.part", b"AAAA");
+    plant(&fixture, "/d/.reboot.bin.kgb-part", b"AAAA");
     let probe_bare = fixture.call("GET", "/:api/part?path=/d/REBOOT.BIN&size=12", &[], b"");
     assert_eq!((probe_bare.status, probe_bare.text()), (200, "{\"received\":0}"));
     assert_eq!(ranged(&fixture, "/d/REBOOT.BIN", second, 4, 12).status, 416);
@@ -306,12 +306,12 @@ fn tokenized_delete_console_cancel_restart_total_and_duplicate_headers() {
         .unwrap()
         .id();
     assert!(fixture.state.cancel(id));
-    wait_until(|| !exists(&fixture, "/d/.console.bin.part"));
+    wait_until(|| !exists(&fixture, "/d/.console.bin.kgb-part"));
 
     // Cancel all also clears unlisted held homebrew parts.
     assert_eq!(ranged_with(&fixture, "/:api/install/unlisted.3dsx", small, 0, 4, "u1").status, 202);
     assert_eq!(fixture.call("POST", "/:api/cancel?every=1", &[], b"").status, 200);
-    assert!(!exists(&fixture, "/3ds/.unlisted.3dsx.part"));
+    assert!(!exists(&fixture, "/3ds/.unlisted.3dsx.kgb-part"));
     assert_eq!(ranged_with(&fixture, "/:api/install/unlisted.3dsx", small, 0, 12, "u2").status, 201);
 
     // Same-token restart updates the listed transfer's total size.
@@ -377,14 +377,14 @@ fn a_part_is_listed_on_the_card_from_its_first_byte_until_it_goes() {
 
     // Between two ranges a power cut would leave the part.
     assert_eq!(ranged_with(&fixture, "/d/placed.bin", all, 0, 4, "tok").status, 202);
-    assert_eq!(read(&fixture, LIST), b"/d/placed.bin\n");
+    assert_eq!(read(&fixture, LIST), b"part /d/placed.bin\n");
     assert_eq!(ranged_with(&fixture, "/d/placed.bin", all, 4, 12, "tok").status, 201);
     assert!(!exists(&fixture, LIST));
 
     assert_eq!(ranged_with(&fixture, "/d/dropped.bin", all, 0, 4, "tok").status, 202);
-    assert_eq!(read(&fixture, LIST), b"/d/dropped.bin\n");
+    assert_eq!(read(&fixture, LIST), b"part /d/dropped.bin\n");
     delete("/d/dropped.bin");
-    assert!(!exists(&fixture, LIST) && !exists(&fixture, "/d/.dropped.bin.part"));
+    assert!(!exists(&fixture, LIST) && !exists(&fixture, "/d/.dropped.bin.kgb-part"));
 
     // An upload that fails in one request leaves nothing either.
     let mut cut = fixture.connect();
@@ -392,10 +392,10 @@ fn a_part_is_listed_on_the_card_from_its_first_byte_until_it_goes() {
     let before = fixture.state.received_bytes();
     cut.send(&[b'a'; 1000]);
     wait_until(|| fixture.state.received_bytes() >= before + 1000);
-    assert_eq!(read(&fixture, LIST), b"/d/cut.bin\n");
+    assert_eq!(read(&fixture, LIST), b"part /d/cut.bin\n");
     drop(cut);
     wait_until(|| !exists(&fixture, LIST));
-    assert!(!exists(&fixture, "/d/.cut.bin.part") && !exists(&fixture, "/d/cut.bin"));
+    assert!(!exists(&fixture, "/d/.cut.bin.kgb-part") && !exists(&fixture, "/d/cut.bin"));
 
     assert_eq!(fixture.call("PUT", LIST, &[], b"/d/mine.bin\n").status, 403);
 }
@@ -405,10 +405,58 @@ fn a_later_run_removes_the_part_that_a_cut_left() {
     let fixture = console();
     fixture.storages.mkdir("/d").unwrap();
     assert_eq!(ranged_with(&fixture, "/d/big.bin", b"AAAAaaaaaaaa", 0, 4, "tok").status, 202);
-    assert!(exists(&fixture, "/d/.big.bin.part"));
+    assert!(exists(&fixture, "/d/.big.bin.kgb-part"));
 
     // The power went: only the card is left.
     State::new(Settings::default()).sweep_parts(fixture.storages.as_ref());
 
-    assert!(!exists(&fixture, "/d/.big.bin.part") && !exists(&fixture, "/3ds/kgb/parts-v1"));
+    assert!(!exists(&fixture, "/d/.big.bin.kgb-part") && !exists(&fixture, "/3ds/kgb/parts-v1"));
+}
+
+#[test]
+fn a_persons_own_part_files_outlive_uploads_probes_and_deletes() {
+    let fixture = console();
+    fixture.storages.mkdir("/d").unwrap();
+    let all = b"AAAAaaaaaaaa";
+    let own = ["/d/.film.mkv.part", "/d/film.mkv.part", "/d/.film.mkv.kgb-part"];
+    own.iter().for_each(|path| plant(&fixture, path, b"a download"));
+    let url = "/:api/part?path=/d/film.mkv";
+    let are_whole = |paths: &[&str]| paths.iter().all(|path| read(&fixture, path) == b"a download");
+
+    // No upload is held: nothing of these names is one.
+    assert_eq!(fixture.call("GET", &format!("{url}&size=0"), &[], b"").status, 200);
+    assert_eq!(fixture.call("GET", &format!("{url}&size=10"), &[], b"").status, 200);
+    assert_eq!(fixture.call("DELETE", url, &[], b"").status, 204);
+    assert!(are_whole(&own));
+
+    // The marked name is the upload's own from its start.
+    assert_eq!(ranged_with(&fixture, "/d/film.mkv", all, 0, 4, "tok").status, 202);
+    assert_eq!(fixture.call("DELETE", url, &[("X-KGB-Upload", "tok")], b"").status, 204);
+    assert!(!exists(&fixture, own[2]) && are_whole(&own[..2]));
+    assert_eq!(fixture.call("PUT", "/d/film.mkv", &[], all).status, 201);
+    assert_eq!(fixture.call("PUT", "/d/film.mkv", &[], b"newer").status, 204);
+    assert!(are_whole(&own[..2]) && read(&fixture, "/d/film.mkv") == b"newer");
+}
+
+#[test]
+fn a_held_part_answers_to_its_own_upload_alone() {
+    let fixture = console();
+    fixture.storages.mkdir("/d").unwrap();
+    let all = b"heldrest";
+    let part = "/d/.x.bin.kgb-part";
+    assert_eq!(ranged_with(&fixture, "/d/x.bin", all, 0, 4, "tok").status, 202);
+    plant(&fixture, "/d/other.bin", b"other");
+    let away = [("Destination", "/d/gone.bin")];
+    for name in [part, "/d/.X.BIN.KGB-PART", "/d/.x.bin.kgb-part."] {
+        let onto = [("Destination", name)];
+        let asks =
+            [("DELETE", name, &[][..]), ("PUT", name, &[]), ("MOVE", name, &away), ("MOVE", "/d/other.bin", &onto)];
+        for (method, path, headers) in asks {
+            let sent = fixture.call(method, path, headers, b"");
+            assert!(sent.status >= 400 && read(&fixture, part) == b"held", "{method} {path} {name}: {}", sent.status);
+        }
+    }
+    fixture.call("DELETE", "/:api/part?path=/d/other.bin", &[], b"");
+    assert_eq!(ranged_with(&fixture, "/d/x.bin", all, 4, 8, "tok").status, 201);
+    assert_eq!(read(&fixture, "/d/x.bin"), all);
 }

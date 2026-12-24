@@ -185,11 +185,11 @@ fn path_rejections_discard_and_space_checks() {
     let mut client = fixture.connect();
     client.send(b"PUT /full HTTP/1.1\r\nHost: x\r\nContent-Length: 4\r\nExpect: 100-continue\r\n\r\n");
     assert_eq!(client.response(false).status, 507);
-    assert!(!fixture.root.join(".full.part").exists());
+    assert!(!fixture.root.join(".full.kgb-part").exists());
     let mut client = fixture.connect();
     client.send(b"PUT /full HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n4\r\nabcd\r\n0\r\n\r\n");
     assert_eq!(client.response(false).status, 507);
-    assert!(!fixture.root.join(".full.part").exists());
+    assert!(!fixture.root.join(".full.kgb-part").exists());
 }
 
 #[test]
@@ -198,10 +198,10 @@ fn aborted_upload_cleans_part_and_preserves_target() {
     fixture.call("PUT", "/file", &[], b"original");
     let mut client = fixture.connect();
     client.send(b"PUT /file HTTP/1.1\r\nHost: x\r\nContent-Length: 1000000\r\n\r\npartial");
-    wait_until(|| fixture.root.join(".file.part").exists());
+    wait_until(|| fixture.root.join(".file.kgb-part").exists());
     client.input.get_mut().0.shutdown(Shutdown::Both).unwrap();
     drop(client);
-    wait_until(|| !fixture.root.join(".file.part").exists());
+    wait_until(|| !fixture.root.join(".file.kgb-part").exists());
     assert_eq!(fs::read(fixture.root.join("file")).unwrap(), b"original");
 }
 
@@ -211,7 +211,7 @@ fn a_folder_an_upload_writes_into_is_not_deleted() {
     fixture.call("MKCOL", "/busy", &[], b"");
     let mut client = fixture.connect();
     client.send(b"PUT /busy/f0.bin HTTP/1.1\r\nHost: x\r\nContent-Length: 100000\r\n\r\npartial");
-    wait_until(|| fixture.root.join("busy/.f0.bin.part").exists());
+    wait_until(|| fixture.root.join("busy/.f0.bin.kgb-part").exists());
     let refused = fixture.call("DELETE", "/busy", &[], b"");
     assert_eq!(refused.status, 409);
     assert!(refused.text().contains("Upload still running"), "{}", refused.text());
@@ -256,7 +256,7 @@ fn cancel_one_transfer_by_id() {
     );
     client.send(b"b");
     assert_eq!(client.response(false).status, 409);
-    assert!(!fixture.root.join(".cancel.part").exists());
+    assert!(!fixture.root.join(".cancel.kgb-part").exists());
     // A cancel ends a resumable upload too: nothing is kept.
     let all = vec![5u8; 300_000];
     assert_eq!(ranged(&fixture, "/kept.bin", &all, 0, 100_000).status, 202);
@@ -267,7 +267,7 @@ fn cancel_one_transfer_by_id() {
     assert_eq!(fixture.call("POST", &format!("/:api/cancel?id={id}"), &[], b"").status, 200);
     stalled.send(b"c");
     assert_eq!(stalled.response(false).status, 409);
-    assert!(!fixture.root.join(".kept.bin.part").exists() && !fixture.root.join("kept.bin").exists());
+    assert!(!fixture.root.join(".kept.bin.kgb-part").exists() && !fixture.root.join("kept.bin").exists());
     let logged = fixture.logged();
     let stops = ["PUT /cancel: cancelled, nothing kept", "PUT /kept.bin: cancelled, nothing kept"];
     assert!(stops.iter().all(|stop| logged.iter().any(|line| line == stop)), "{logged:?}");
@@ -292,18 +292,19 @@ fn resumable_upload_survives_drops() {
     drop(stalled);
     assert_eq!(ranged(&fixture, "/big.bin", &all, 175_000, 300_000).status, 201);
     assert_eq!(fs::read(fixture.root.join("big.bin")).unwrap(), all);
-    assert!(!fixture.root.join(".big.bin.part").exists());
+    assert!(!fixture.root.join(".big.bin.kgb-part").exists());
     assert_eq!(received(&fixture, "/big.bin"), 0);
     ranged(&fixture, "/gone.bin", &all, 0, 1000);
     assert_eq!(fixture.call("DELETE", "/:api/part?path=/gone.bin", &[], b"").status, 204);
-    assert!(!fixture.root.join(".gone.bin.part").exists());
+    assert!(!fixture.root.join(".gone.bin.kgb-part").exists());
     let bad = fixture.call("PUT", "/x.bin", &[("Content-Range", "bytes 5-2/10")], b"abcd");
     assert_eq!(bad.status, 400);
-    fs::write(fixture.root.join(".crash.bin.part"), vec![0u8; 1000]).unwrap();
+    fs::write(fixture.root.join(".crash.bin.kgb-part"), vec![0u8; 1000]).unwrap();
     let response = fixture.call("GET", "/:api/part?path=/crash.bin&size=2000", &[], b"");
     assert!(response.text().contains("\"received\":0"));
     assert_eq!(ranged(&fixture, "/crash.bin", &vec![0u8; 2000], 1000, 2000).status, 416);
     let response = fixture.call("GET", "/:api/part?path=/crash.bin&size=1000", &[], b"");
     assert!(response.text().contains("\"received\":0"));
-    assert!(!fixture.root.join(".crash.bin.part").exists());
+    assert_eq!(fixture.call("DELETE", "/:api/part?path=/crash.bin", &[], b"").status, 204);
+    assert!(fixture.root.join(".crash.bin.kgb-part").exists(), "no upload holds it");
 }

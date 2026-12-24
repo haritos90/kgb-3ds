@@ -129,7 +129,7 @@ fn a_new_table_is_kept_with_the_check_time() {
     assert_eq!(kept(&root, "homebrew.checked"), b"1795700000\n");
     assert_eq!((kept(&root, "homebrew.tsv"), kept(&root, "homebrew.sha256")), (site.table, site.hash));
     assert_eq!(site.asked, WHOLE);
-    assert!(!root.join("3ds/kgb/homebrew.tsv.part").exists());
+    assert!(!root.join("3ds/kgb/homebrew.tsv.kgb-part").exists());
 }
 
 #[test]
@@ -250,7 +250,7 @@ fn a_bad_download_keeps_the_last_good_table() {
     for (mut site, failure, asked) in endings {
         assert_eq!((site.check(&fs, 20), site.asked.len()), (Err(failure), asked));
         assert_eq!((Releases::kept(&fs).releases, last_checked(&fs)), (vec![paddle()], 10));
-        assert!(!root.join("3ds/kgb/homebrew.tsv.part").exists());
+        assert!(!root.join("3ds/kgb/homebrew.tsv.kgb-part").exists());
     }
     assert_eq!(fresh().check(&fs, 30), Ok(Outcome::Updated(1)));
 }
@@ -284,7 +284,7 @@ fn an_unwritable_card_keeps_the_last_good_table() {
     let (root, fs) = card("unwritable");
     let mut site = Site::publishing(&[paddle()]);
     site.check(&fs, 10).unwrap();
-    std::fs::create_dir(root.join("3ds/kgb/homebrew.checked.part")).unwrap();
+    std::fs::create_dir(root.join("3ds/kgb/homebrew.checked.kgb-part")).unwrap();
     assert!(matches!(site.check(&fs, 20), Err(Failure::NotSaved(_))));
     assert_eq!((Releases::kept(&fs).releases, last_checked(&fs)), (vec![paddle()], 10));
 }

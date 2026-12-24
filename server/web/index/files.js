@@ -130,7 +130,7 @@ function fileRows() {
     here = new Map([...jobs.filter((j) => parentOf(j.target) === S.folder), ...others()].map((j) => [nameOf(j.target), j])),
     // The part the server names for each upload listed here.
     parts = new Set(S.transfers.filter((t) => t.part && parentOf(t.name) === S.folder && here.has(nameOf(t.name))).map((t) => t.part)),
-    isPart = (n) => (n.startsWith(".") && n.endsWith(".part") && here.has(n.slice(1, -5))) || parts.has(n),
+    isPart = (n) => (n.startsWith(".") && n.endsWith(C.part_ending) && here.has(n.slice(1, -C.part_ending.length))) || parts.has(n),
     // The server's part of an upload this page shows as its row.
     listed = S.entries.filter((e) => !isPart(e.name)).map((e) => (here.has(e.name) ? { ...e, job: here.get(e.name) } : e)),
     names = new Set(S.entries.map((e) => e.name)),

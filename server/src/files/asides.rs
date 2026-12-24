@@ -165,7 +165,7 @@ fn load(fs: &dyn Fs) -> io::Result<Option<Loaded>> {
         Err(error) if error.kind() == io::ErrorKind::NotFound => {}
         Err(error) => return Err(error),
     }
-    for source in [card::part_path(ASIDES_FILE), card::aside_path(ASIDES_FILE)] {
+    for source in card::part_paths(ASIDES_FILE).into_iter().chain([card::aside_path(ASIDES_FILE)]) {
         match card::read_capped(fs, &source, FILE_BYTES_MAX) {
             Ok(bytes) => {
                 let entries = parse(&bytes);
@@ -182,7 +182,8 @@ fn load(fs: &dyn Fs) -> io::Result<Option<Loaded>> {
 
 /// Removes save leftovers, then the journal itself.
 fn clear_files(fs: &dyn Fs) -> io::Result<()> {
-    for path in [card::part_path(ASIDES_FILE), card::aside_path(ASIDES_FILE), ASIDES_FILE.to_string()] {
+    let kept = [card::aside_path(ASIDES_FILE), ASIDES_FILE.to_string()];
+    for path in card::part_paths(ASIDES_FILE).into_iter().chain(kept) {
         if card::metadata(fs, &path)?.is_some() {
             card::remove(fs, &path)?;
         }

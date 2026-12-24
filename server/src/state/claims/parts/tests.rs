@@ -42,11 +42,11 @@ fn lines(state: &State) -> Vec<String> {
 #[test]
 fn a_start_removes_the_listed_parts_and_nothing_else() {
     let (_, fs, state) = console("start");
-    for name in [".game.3ds.part", "game.3ds", ".other.part", ".notes.txt.part"] {
+    for name in [".game.3ds.kgb-part", "game.3ds", ".other.kgb-part", ".notes.txt.kgb-part"] {
         plant(&fs, &format!("/roms/{name}"), b"bytes");
     }
-    card::ensure_dirs(&fs, "/roms/.folder.part").unwrap();
-    plant(&fs, PARTS_FILE, b"/roms/game.3ds\n/roms/gone.3ds\n/roms/folder\n/lost/game.3ds\n");
+    card::ensure_dirs(&fs, "/roms/.folder.kgb-part").unwrap();
+    plant(&fs, PARTS_FILE, b"part /roms/game.3ds\npart /roms/gone.3ds\npart /roms/folder\npart /lost/game.3ds\n");
 
     state.sweep_parts(&fs);
 
@@ -57,9 +57,23 @@ fn a_start_removes_the_listed_parts_and_nothing_else() {
     })
     .unwrap();
     left.sort();
-    assert_eq!(left, [".folder.part", ".notes.txt.part", ".other.part", "game.3ds"]);
+    assert_eq!(left, [".folder.kgb-part", ".notes.txt.kgb-part", ".other.kgb-part", "game.3ds"]);
     assert_eq!(text(&fs, PARTS_FILE), None);
     assert!(lines(&state).is_empty(), "{:?}", lines(&state));
+}
+
+#[test]
+fn a_part_that_an_older_version_listed_goes_by_its_old_name() {
+    let (_, fs, state) = console("older");
+    for name in [".old.3ds.part", ".old.3ds.kgb-part", ".new.3ds.part", ".new.3ds.kgb-part"] {
+        plant(&fs, &format!("/roms/{name}"), b"bytes");
+    }
+    plant(&fs, PARTS_FILE, b"/roms/old.3ds\npart /roms/new.3ds\n");
+    state.sweep_parts(&fs);
+    let is_there = |name| text(&fs, name).is_some();
+    assert!(!is_there("/roms/.old.3ds.part") && is_there("/roms/.old.3ds.kgb-part"));
+    assert!(is_there("/roms/.new.3ds.part") && !is_there("/roms/.new.3ds.kgb-part"));
+    assert_eq!(text(&fs, PARTS_FILE), None);
 }
 
 #[test]
@@ -70,7 +84,7 @@ fn a_start_removes_the_unfinished_copies_of_a_listed_folder_alone() {
         plant(&fs, path, b"bytes");
     }
     card::ensure_dirs(&fs, "/roms/.pack.kgb-copy/docs").unwrap();
-    plant(&fs, PARTS_FILE, b"/roms/game.3ds\ncopies /roms\ncopies /gone\n");
+    plant(&fs, PARTS_FILE, b"part /roms/game.3ds\ncopies /roms\ncopies /gone\n");
 
     state.sweep_parts(&fs);
 
@@ -112,39 +126,43 @@ fn a_folder_is_listed_once_for_all_its_copies() {
 #[test]
 fn a_part_that_would_not_go_is_tried_again_at_the_next_start() {
     let (_, inner, state) = console("stuck");
-    plant(&inner, "/roms/.game.3ds.part", b"bytes");
-    plant(&inner, PARTS_FILE, b"/roms/game.3ds\n");
-    let stuck: Moment = Box::new(|op| (op == Op::Remove("/roms/.game.3ds.part")).then_some(Act::Fail));
+    plant(&inner, "/roms/.game.3ds.kgb-part", b"bytes");
+    plant(&inner, PARTS_FILE, b"part /roms/game.3ds\n");
+    let stuck: Moment = Box::new(|op| (op == Op::Remove("/roms/.game.3ds.kgb-part")).then_some(Act::Fail));
     let snag = Snag { inner, state: state.clone(), at: stuck };
     state.sweep_parts(&snag);
-    assert!(lines(&state).iter().any(|line| line.starts_with("REMOVE /roms/.game.3ds.part: ")), "{:?}", lines(&state));
-    assert_eq!(text(&snag.inner, PARTS_FILE).as_deref(), Some("/roms/game.3ds\n"));
+    assert!(
+        lines(&state).iter().any(|line| line.starts_with("REMOVE /roms/.game.3ds.kgb-part: ")),
+        "{:?}",
+        lines(&state)
+    );
+    assert_eq!(text(&snag.inner, PARTS_FILE).as_deref(), Some("part /roms/game.3ds\n"));
 
     State::new(Settings::default()).sweep_parts(&snag.inner);
-    assert_eq!((text(&snag.inner, "/roms/.game.3ds.part"), text(&snag.inner, PARTS_FILE)), (None, None));
+    assert_eq!((text(&snag.inner, "/roms/.game.3ds.kgb-part"), text(&snag.inner, PARTS_FILE)), (None, None));
 }
 
 #[test]
 fn a_start_leaves_the_parts_of_this_run_to_their_uploads() {
     let (_, fs, state) = console("live");
     for name in ["old", "paused", "running"] {
-        plant(&fs, &format!("/roms/.{name}.part"), b"bytes");
+        plant(&fs, &format!("/roms/.{name}.kgb-part"), b"bytes");
     }
-    plant(&fs, PARTS_FILE, b"/roms/old\n");
+    plant(&fs, PARTS_FILE, b"part /roms/old\n");
     // Both came before the start's own work.
     let ask = UploadAsk::Start { peer: PEER, token: Some("tok"), is_ranged: true };
     let paused = state.claim_upload("/roms/paused", None, ask, String::new).unwrap();
     paused.claim.list_part(&fs);
-    paused.claim.hold_part(12, PEER, UploadTag::Chosen("tok".into()), Some("/roms/.paused.part".into()));
+    paused.claim.hold_part(12, PEER, UploadTag::Chosen("tok".into()), Some("/roms/.paused.kgb-part".into()));
     drop(paused);
     let running = state.claim("/roms/running", None, false).unwrap();
     running.list_part(&fs);
-    assert_eq!(text(&fs, PARTS_FILE).as_deref(), Some("/roms/old\n/roms/paused\n/roms/running\n"));
+    assert_eq!(text(&fs, PARTS_FILE).as_deref(), Some("part /roms/old\npart /roms/paused\npart /roms/running\n"));
 
     state.sweep_parts(&fs);
 
-    assert_eq!(text(&fs, "/roms/.old.part"), None);
-    for part in ["/roms/.paused.part", "/roms/.running.part"] {
+    assert_eq!(text(&fs, "/roms/.old.kgb-part"), None);
+    for part in ["/roms/.paused.kgb-part", "/roms/.running.kgb-part"] {
         assert!(text(&fs, part).is_some(), "{part}");
     }
 }
@@ -167,11 +185,11 @@ fn the_list_is_written_as_a_part_appears_and_goes_with_the_last() {
     first.list_part(&fs);
     assert_eq!(writes.load(Ordering::Relaxed), 1, "a part listed already is written again");
     second.list_part(&fs);
-    assert_eq!(text(&fs, PARTS_FILE).as_deref(), Some("/roms/first\n/roms/second\n"));
+    assert_eq!(text(&fs, PARTS_FILE).as_deref(), Some("part /roms/first\npart /roms/second\n"));
     first.unlist_part(&fs);
     assert_eq!(writes.load(Ordering::Relaxed), 2);
     first.list_part(&fs);
-    assert_eq!(text(&fs, PARTS_FILE).as_deref(), Some("/roms/second\n/roms/first\n"));
+    assert_eq!(text(&fs, PARTS_FILE).as_deref(), Some("part /roms/second\npart /roms/first\n"));
     first.unlist_part(&fs);
     second.unlist_part(&fs);
     assert_eq!((text(&fs, PARTS_FILE), writes.load(Ordering::Relaxed)), (None, 3));
@@ -179,44 +197,44 @@ fn the_list_is_written_as_a_part_appears_and_goes_with_the_last() {
 
 #[test]
 fn a_list_that_does_not_read_is_set_aside_and_removes_nothing() {
-    let long = "/roms/game.3ds\n".repeat(5000);
-    let undo = format!("/roms/game.3ds\n{}/4/0\n", dirs::UNDO);
+    let long = "part /roms/game.3ds\n".repeat(5000);
+    let undo = format!("part /roms/game.3ds\n{}/4/0\n", dirs::UNDO);
     let damaged: [&[u8]; 8] = [
         b"",
-        b"/roms/game.3ds",
-        b"/roms/game.3ds\n\0\0\0\0",
-        b"/roms/game.3ds\n/roms/\xff\n",
-        b"/roms/game.3ds\n/roms/../roms/game.3ds\n",
-        b"/roms/game.3ds\n/:ctrnand/title\n",
+        b"part /roms/game.3ds",
+        b"part /roms/game.3ds\n\0\0\0\0",
+        b"part /roms/game.3ds\npart /roms/\xff\n",
+        b"part /roms/game.3ds\n/roms/..part /roms/game.3ds\n",
+        b"part /roms/game.3ds\n/:ctrnand/title\n",
         undo.as_bytes(),
         long.as_bytes(),
     ];
     for (at, bytes) in damaged.into_iter().enumerate() {
         let (root, fs, state) = console(&format!("damaged-{at}"));
-        plant(&fs, "/roms/.game.3ds.part", b"bytes");
+        plant(&fs, "/roms/.game.3ds.kgb-part", b"bytes");
         plant(&fs, PARTS_FILE, bytes);
         plant(&fs, BAD_FILE, b"an older one");
 
         state.sweep_parts(&fs);
 
-        assert!(text(&fs, "/roms/.game.3ds.part").is_some(), "{at}");
+        assert!(text(&fs, "/roms/.game.3ds.kgb-part").is_some(), "{at}");
         assert_eq!(std::fs::read(root.join("3ds/kgb/parts-v1.bad")).unwrap(), bytes, "{at}");
         let told = lines(&state);
         assert!(told.len() == 2 && told[0].starts_with("LIST /3ds/kgb/parts-v1: "), "{at}: {told:?}");
         // The next upload starts a list of its own.
         state.claim("/roms/new", None, false).unwrap().list_part(&fs);
-        assert_eq!(text(&fs, PARTS_FILE).as_deref(), Some("/roms/new\n"), "{at}");
+        assert_eq!(text(&fs, PARTS_FILE).as_deref(), Some("part /roms/new\n"), "{at}");
     }
 }
 
 #[test]
 fn a_list_cut_between_its_two_renames_is_read_from_the_old_one() {
     let (_, fs, state) = console("cut");
-    plant(&fs, "/roms/.game.3ds.part", b"bytes");
-    plant(&fs, &card::aside_path(PARTS_FILE), b"/roms/game.3ds\n");
-    plant(&fs, &card::part_path(PARTS_FILE), b"/roms/ga");
+    plant(&fs, "/roms/.game.3ds.kgb-part", b"bytes");
+    plant(&fs, &card::aside_path(PARTS_FILE), b"part /roms/game.3ds\n");
+    plant(&fs, &card::part_path(PARTS_FILE), b"part /roms/ga");
     state.sweep_parts(&fs);
-    assert_eq!((text(&fs, "/roms/.game.3ds.part"), text(&fs, PARTS_FILE)), (None, None));
+    assert_eq!((text(&fs, "/roms/.game.3ds.kgb-part"), text(&fs, PARTS_FILE)), (None, None));
 }
 
 #[test]
@@ -227,7 +245,7 @@ fn a_list_that_cannot_be_written_stops_no_upload() {
     let claim = state.claim("/roms/game.3ds", None, false).unwrap();
     claim.list_part(&fs);
     assert!(lines(&state).iter().any(|line| line.starts_with("CREATE /3ds/kgb/parts-v1: ")), "{:?}", lines(&state));
-    assert!(claim.drop_part(&fs, &fs, "/roms/.game.3ds.part").is_ok());
+    assert!(claim.drop_part(&fs, &fs, "/roms/.game.3ds.kgb-part").is_ok());
 }
 
 #[test]
@@ -235,9 +253,9 @@ fn a_long_name_leaves_a_part_that_the_start_finds() {
     let (_, fs, state) = console("long");
     let target = format!("/roms/{}.3ds", "x".repeat(250));
     let part = Wrap::Upload.around(&target);
-    assert!(card::is_digest(part.trim_start_matches("/roms/.").trim_end_matches(".part")), "{part}");
+    assert!(card::is_digest(part.trim_start_matches("/roms/.").trim_end_matches(".kgb-part")), "{part}");
     plant(&fs, &part, b"bytes");
-    plant(&fs, PARTS_FILE, format!("{target}\n").as_bytes());
+    plant(&fs, PARTS_FILE, format!("part {target}\n").as_bytes());
     state.sweep_parts(&fs);
     assert_eq!(text(&fs, &part), None);
 }

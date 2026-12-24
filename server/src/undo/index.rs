@@ -159,7 +159,8 @@ fn record_at(fs: &dyn Fs, path: &str, id: u32) -> Option<Entry> {
 #[optimize(size)]
 fn record_of(fs: &dyn Fs, id: u32) -> Option<Entry> {
     let info = paths::join(&folder_of(id), INFO);
-    [card::aside_path(&info), card::part_path(&info)]
+    let [part, old_part] = card::part_paths(&info);
+    [card::aside_path(&info), part, old_part]
         .iter()
         .fold(record_at(fs, &info, id), |found, left| found.or_else(|| record_at(fs, left, id)))
 }

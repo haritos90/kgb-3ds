@@ -86,7 +86,7 @@ fn spares_keep_apart_names_a_card_may_hold_apart() {
 #[test]
 fn each_form_turns_bounded_exactly_past_255_units() {
     // Units each mark adds, in `Wrap::ALL`'s order.
-    let added = [9, 10, 5, 11, 6];
+    let added = [9, 10, 9, 11, 10, 5, 6];
     for letter in ["x", "\u{436}", "\u{1f600}"] {
         let width = paths::units(letter);
         for (wrap, add) in Wrap::ALL.into_iter().zip(added) {

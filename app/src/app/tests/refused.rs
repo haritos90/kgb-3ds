@@ -13,7 +13,7 @@ fn refusing(name: &str, file: &str) -> (Bench, Arc<dyn Fs>, String) {
     let mut bench = Bench::on_card(sd.clone(), &answered(), Fake::new());
     bench.app.should_serve = false;
     // A folder stands where the new file is written.
-    let part = format!("{file}.part");
+    let part = format!("{file}.kgb-part");
     sd.mkdirs(&part).unwrap();
     (bench, sd, part)
 }

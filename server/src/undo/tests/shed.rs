@@ -298,7 +298,7 @@ fn a_full_card_with_nothing_to_drop_deletes_forever_and_says_so() {
 #[test]
 fn a_replacement_waits_for_room_on_a_card_too_full_to_keep_the_old() {
     let (mut card, state) = Card::new("full-replace");
-    card.write("/games/.a.txt.part", "newer");
+    card.write("/games/.a.txt.kgb-part", "newer");
     card.capacity = Some(Card::used(&card.root));
     let active = state.begin(crate::state::Job::from(JobKind::Upload), 0, Reach::Anywhere);
     let at = crate::files::Replacing {
@@ -308,13 +308,13 @@ fn a_replacement_waits_for_room_on_a_card_too_full_to_keep_the_old() {
         transfer: &active.transfer,
         moved_from: None,
     };
-    let arrival = crate::files::Arrival::Renamed("/games/.a.txt.part");
+    let arrival = crate::files::Arrival::Renamed("/games/.a.txt.kgb-part");
     let refused = crate::files::replace(&at, "/games/a.txt", arrival).unwrap_err();
     assert_eq!(refused.kind(), io::ErrorKind::StorageFull);
     let told = Failure::of_io(&refused);
     assert_eq!(told.message(lang::Language::DEFAULT), "not enough space");
     assert_eq!(told.fix(lang::Language::DEFAULT), "free some space");
-    assert_eq!((card.read("/games/a.txt"), card.read("/games/.a.txt.part")), ("alpha".into(), "newer".into()));
+    assert_eq!((card.read("/games/a.txt"), card.read("/games/.a.txt.kgb-part")), ("alpha".into(), "newer".into()));
     assert!(logged(&state).iter().any(|line| line.contains("KEEP a.txt for undo: ")), "{:?}", logged(&state));
 }
 

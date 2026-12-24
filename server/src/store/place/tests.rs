@@ -125,7 +125,8 @@ fn title_data_and_the_apps_folder_are_never_reached() {
 fn no_step_reaches_a_file_with_a_secret() {
     for path in [SETTINGS_FILE, LAST_LINKS_FILE, STORES_FILE] {
         let (folder, name) = path.rsplit_once('/').unwrap();
-        let left = [path.to_string(), format!("{path}.part"), format!("{folder}/.{name}.kgb-old"), path.to_uppercase()];
+        let left =
+            [path.to_string(), format!("{path}.kgb-part"), format!("{folder}/.{name}.kgb-old"), path.to_uppercase()];
         for text in left {
             assert_eq!(file(&text), Err(refused(&text)), "{text}");
             assert_eq!(new_folder(&text), Err(refused(&text)), "{text}");

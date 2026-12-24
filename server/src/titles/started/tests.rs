@@ -363,9 +363,11 @@ fn a_write_stopped_between_its_renames_hides_no_record() {
     let newer = Plays { jumps: vec![jump(LATER)], ..older.clone() };
     // The file moved aside; its successor whole, not in place.
     card::write_whole(&fs, &Wrap::Aside.around(PLAYS_FILE), encode(&older).as_bytes()).unwrap();
-    card::write_whole(&fs, &card::part_path(PLAYS_FILE), encode(&newer).as_bytes()).unwrap();
-    assert_eq!(kept(&fs), Some(newer));
-    fs.remove_file(&card::part_path(PLAYS_FILE)).unwrap();
+    for part in card::part_paths(PLAYS_FILE) {
+        card::write_whole(&fs, &part, encode(&newer).as_bytes()).unwrap();
+        assert_eq!(kept(&fs).as_ref(), Some(&newer), "{part}");
+        fs.remove_file(&part).unwrap();
+    }
     assert_eq!(close(&fs, LATER, |_| Ok(())).1.records, older.records);
     assert!(note(&fs, jump(AT)).is_empty());
     assert_eq!(kept(&fs).map(|plays| plays.records), Some(older.records));

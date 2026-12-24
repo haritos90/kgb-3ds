@@ -62,7 +62,8 @@ pub fn write_record(fs: &dyn Fs, id: &str, record: &Record) -> io::Result<()> {
 /// Removes a part, its record and half-written leftovers.
 pub fn remove(fs: &dyn Fs, id: &str) {
     let record = record_path(id);
-    [data_path(id), card::part_path(&record), card::aside_path(&record), record]
+    let [part, old_part] = card::part_paths(&record);
+    [data_path(id), part, old_part, card::aside_path(&record), record]
         .iter()
         .filter(|path| card::metadata(fs, path).ok().flatten().is_some())
         .for_each(|path| card::discard(fs, path));

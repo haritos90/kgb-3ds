@@ -192,9 +192,12 @@ fn a_stop_at_each_point_of_a_checkpoint_leaves_a_record_to_trust() {
     assert_eq!(safe(), Some(new));
     write_record(fs, &id, &record(new)).unwrap();
     assert_eq!(size(&card, &aside), None, "the next record write clears it");
+    // An earlier build's name for the record beside.
+    let [_, older] = card::part_paths(&path);
     cut_record(&card, &beside, new, 40);
+    cut_record(&card, &older, new, 40);
     remove(fs, &id);
-    for leftover in [path, beside, aside, data_path(&id)] {
+    for leftover in [path, beside, older, aside, data_path(&id)] {
         assert_eq!(size(&card, &leftover), None, "{leftover}");
     }
 }

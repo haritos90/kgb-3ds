@@ -200,7 +200,7 @@ fn a_cut_program_or_an_icon_of_another_size_leaves_the_old_file() {
     for (name, failure) in names.into_iter().zip(failures) {
         assert_eq!(rig.failure(name), Some(failure), "{name}");
         assert_eq!(std::fs::read(rig.root.join("3ds").join(name)).unwrap(), b"old", "{name}");
-        assert!(!rig.exists(&format!("/3ds/{name}.part")), "{name}");
+        assert!(!rig.exists(&format!("/3ds/{name}.kgb-part")), "{name}");
     }
 }
 
@@ -281,7 +281,7 @@ fn sizes_come_from_the_site_or_the_header_and_meet_the_room() {
     let failures = names.map(|name| rig.failure(name));
     let wanted = [Failure::SdFull, Failure::SdFull, Failure::SdFull, Failure::SdFull, Failure::TooLarge];
     assert_eq!(failures, wanted.map(Some));
-    assert!(!rig.exists("/3ds/endless.3dsx") && !rig.exists("/3ds/endless.3dsx.part"));
+    assert!(!rig.exists("/3ds/endless.3dsx") && !rig.exists("/3ds/endless.3dsx.kgb-part"));
 }
 
 #[test]
@@ -296,7 +296,7 @@ fn a_site_that_ends_early_installs_nothing() {
         assert_eq!(rig.failure(name), Some(Failure::ConnectionClosed), "{name}");
     }
     assert!(rig.installed().is_empty());
-    assert!(!rig.exists("/3ds/cut.3dsx") && !rig.exists("/3ds/cut.3dsx.part"));
+    assert!(!rig.exists("/3ds/cut.3dsx") && !rig.exists("/3ds/cut.3dsx.kgb-part"));
 }
 
 #[test]
@@ -331,7 +331,7 @@ fn a_cancel_mid_way_stops_that_link_alone() {
     rig.settle();
     assert_eq!(rig.failure("big.cia"), Some(Failure::Cancelled));
     assert_eq!(rig.failure("big.3dsx"), Some(Failure::Cancelled));
-    assert!(!rig.exists("/3ds/big.3dsx") && !rig.exists("/3ds/big.3dsx.part"));
+    assert!(!rig.exists("/3ds/big.3dsx") && !rig.exists("/3ds/big.3dsx.kgb-part"));
     assert_eq!(rig.failure("next.cia"), None);
     assert_eq!(rig.installed(), [TITLE]);
 }

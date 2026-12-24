@@ -99,7 +99,7 @@ fn a_program_stated_past_the_free_room_ends_sd_full_with_undo_kept() {
     rig.body(&format!("{SITE}/tool.3dsx"), &program(64), Some(90 * MB));
     rig.send(&format!("{SITE}/tool.3dsx"));
     assert_eq!(rig.failure("tool.3dsx"), Some(Failure::SdFull));
-    assert!(!rig.exists("/3ds/tool.3dsx") && !rig.exists("/3ds/tool.3dsx.part"));
+    assert!(!rig.exists("/3ds/tool.3dsx") && !rig.exists("/3ds/tool.3dsx.kgb-part"));
     assert_eq!(kept(&rig, &fs), before);
 }
 

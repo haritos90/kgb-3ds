@@ -17,8 +17,10 @@ use crate::storage::{self, PARTS_FILE, Storage};
 const FILE_BYTES_MAX: u64 = 64 << 10;
 /// Where a list that does not read goes.
 const BAD_FILE: &str = app_path!("/parts-v1.bad");
-/// Begins a folder's line; others name an upload's target.
+/// Begins a folder's line.
 const COPIES: &str = "copies ";
+/// Begins an upload's; earlier builds listed its target alone.
+const PART: &str = "part ";
 
 /// The list, and the folders that copies land in now.
 #[derive(Default)]
@@ -28,10 +30,15 @@ pub(in crate::state) struct PartList {
     folders: Asides,
 }
 
+/// An upload's target, and how its part file is named.
+fn upload_of(line: &str) -> (&str, Wrap) {
+    line.strip_prefix(PART).map_or((line, Wrap::OldUpload), |target| (target, Wrap::Upload))
+}
+
 /// Whether a start may act on `line`.
 fn is_listable(line: &str) -> bool {
     let folder = line.strip_prefix(COPIES);
-    let path = folder.unwrap_or(line);
+    let path = folder.unwrap_or_else(|| upload_of(line).0);
     Storage::of(path) == Some(Storage::Sd)
         && (folder.is_some() || path != "/")
         && paths::normalize(path).as_deref() == Some(path)
@@ -78,6 +85,11 @@ fn save(fs: &dyn Fs, lines: &[String]) -> io::Result<()> {
         return Err(Failure::TooLarge.io(io::ErrorKind::FileTooLarge));
     }
     card::write_whole(fs, PARTS_FILE, text.as_bytes())
+}
+
+/// Removes the part file, never a folder of its name.
+fn remove_part(fs: &dyn Fs, part: &str) -> io::Result<()> {
+    if card::metadata(fs, part)?.is_some_and(|found| !found.is_folder) { fs.remove_file(part) } else { Ok(()) }
 }
 
 /// Copies that one job makes in one folder.
@@ -178,15 +190,17 @@ impl State {
 
     /// Puts the old `aside` back on the emptied `path`.
     pub(crate) fn put_back(&self, sd: &dyn Fs, aside: &str, path: &str) -> io::Result<()> {
-        let part = Wrap::Upload.around(path);
-        let mut is_listed = false;
+        let mut listed = None;
         let read = self.edit_parts(sd, |lines| {
-            is_listed = lines.iter().any(|line| paths::is_same(line, path));
+            let mut uploads = lines.iter().map(|line| upload_of(line));
+            listed = uploads.find(|(target, _)| paths::is_same(target, path)).map(|(_, wrap)| wrap.around(path));
             false
         });
         self.log_err(read, |cause| Note::list_failed(PARTS_FILE, cause));
         // Only a whole upload sets an old aside.
-        if is_listed && card::metadata(sd, &part)?.is_some_and(|found| !found.is_folder) {
+        if let Some(part) = listed
+            && card::metadata(sd, &part)?.is_some_and(|found| !found.is_folder)
+        {
             self.log_err(self.put_beside(sd, &part, path), |cause| Note::rename_failed(&part, cause));
         }
         sd.rename(aside, path)?;
@@ -223,9 +237,12 @@ impl State {
                 continue;
             }
             // An upload of this run removes or places its own.
-            let Some(claim) = self.claim(&target, None, false) else { continue };
-            let part = Wrap::Upload.around(&target);
-            self.log_err(claim.drop_part(sd, sd, &part), |cause| Note::remove_failed(&part, cause));
+            let (path, wrap) = upload_of(&target);
+            let Some(_claim) = self.claim(path, None, false) else { continue };
+            let part = wrap.around(path);
+            if self.log_err(remove_part(sd, &part), |cause| Note::remove_failed(&part, cause)).is_some() {
+                self.drop_line(sd, &target);
+            }
         }
     }
 }
@@ -233,19 +250,17 @@ impl State {
 impl UploadClaim {
     /// Lists the upload's part file, before its first byte.
     pub(crate) fn list_part(&self, sd: &dyn Fs) {
-        self.state.add_line(sd, &self.path);
+        self.state.add_line(sd, &format!("{PART}{}", self.path));
     }
 
     /// Forgets the part file, now placed or gone.
     pub(crate) fn unlist_part(&self, sd: &dyn Fs) {
-        self.state.drop_line(sd, &self.path);
+        self.state.drop_line(sd, &format!("{PART}{}", self.path));
     }
 
     /// Removes `part` through `fs`, then its line on `sd`.
     pub(crate) fn drop_part(&self, fs: &dyn Fs, sd: &dyn Fs, part: &str) -> io::Result<()> {
-        if card::metadata(fs, part)?.is_some_and(|found| !found.is_folder) {
-            fs.remove_file(part)?;
-        }
+        remove_part(fs, part)?;
         self.unlist_part(sd);
         Ok(())
     }
