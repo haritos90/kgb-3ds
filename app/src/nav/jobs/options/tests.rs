@@ -1,5 +1,5 @@
 use server::config::AppUpdates;
-use server::state::{Active, Job, Reach, Subject, Unfinished};
+use server::state::{Active, Job, Leave, Reach, Subject, Unfinished};
 use ui::model::{CONFIRM_KEY, Grid, Line, Tab, Tone, Touch};
 use ui::screens::Point;
 
@@ -111,6 +111,21 @@ fn options_close_as_their_transfer_ends_beside_another_of_its_name() {
     pass_guard(&mut bench);
     bench.press(Key::A);
     assert!(bench.app.state.transfer_count() == 0 && bench.nav.ask.is_none());
+}
+
+#[test]
+fn when_done_says_what_is_planned_while_a_job_can_be_followed() {
+    let mut bench = on("options-plan", Tab::Home);
+    let job = running(&bench, JobKind::Copy, "a");
+    on_first(&mut bench);
+    let shown = |bench: &mut Bench| {
+        let at = CHOICES.iter().position(|choice| *choice == Choice::WhenDone).unwrap();
+        grid(bench).cells[at].value.clone()
+    };
+    assert_eq!(shown(&mut bench), language::string(Label::WhenDoneNothing));
+    bench.nav.plan.set(Some(Leave::PowerOff));
+    assert_eq!(shown(&mut bench), language::string(Label::WhenDonePowerOff));
+    drop(job);
 }
 
 /// Options as the touch screen shows them.

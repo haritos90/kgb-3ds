@@ -11,9 +11,11 @@ chip_essentials	store-ask-folder	filter chip, cut at its row's end
 chip_gba_games	titles-list-gba	format tag in the list
 console_unrestricted	titles-tickets	console column of the ticket list
 control_new_folder	chooser-empty	touch button
+control_power_off	home-options	value in an option button
 control_previous	browse-viewer	touch button
 control_remote_install	home	touch button of the first tab
 control_use_folder	chooser-empty	touch button
+control_when_done	home-options	option button
 count_folders	sweep-mods	note in the page header
 fact_launches	titles-panel	label in the title card's table
 fact_nand_free	home	label over a fact on the server's card
@@ -23,7 +25,6 @@ fact_screen_time	titles-panel-homebrew	label in the title card's table
 fact_title_id	store-panel-update	label beside a longer standing on the card
 fact_version	titles-panel-system	label in the title card's table
 files_free	browse	free space at the right of the strip
-files_read_only	saves-options	option button reason
 files_type	titles-panel-game-boy	label in the title card's table
 form_app	titles-list-dsiware	format tag in the list
 form_file	titles-list-columns-mixed	format tag in the list

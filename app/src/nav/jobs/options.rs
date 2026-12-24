@@ -14,6 +14,7 @@ use crate::language;
 use crate::nav::files::actions;
 use crate::nav::link;
 use crate::nav::release::Release;
+use crate::nav::when_done::Plan;
 use crate::nav::{Ask, Control, Effect, Frame, Keys};
 use crate::remote::Source;
 
@@ -247,17 +248,20 @@ impl State {
     }
 
     /// The Options, while they are open.
-    pub fn options_bottom(&self, app: &App) -> Option<Bottom> {
+    pub fn options_bottom(&self, app: &App, plan: &Plan) -> Option<Bottom> {
         let cursor = self.options?;
         let offers = self.offers(app);
         let asks =
             self.selected().is_some_and(|transfer| matches!(transfer.job().kind, JobKind::Install | JobKind::Queued));
         let cell = |choice: &Choice| {
             let is_enabled = offers.allows(*choice);
-            let held_back = offers.held_back(*choice).filter(|_| !is_enabled);
+            let value = match choice {
+                Choice::WhenDone if is_enabled => plan.control(true, app.restart_waits()).value,
+                _ => offers.held_back(*choice).filter(|_| !is_enabled).map_or_default(language::string),
+            };
             Cell {
                 label: language::string(choice.label()),
-                value: held_back.map_or_default(language::string),
+                value,
                 is_enabled,
                 is_current: false,
                 opens_more: matches!(choice, Choice::CancelAll | Choice::Forget | Choice::Install | Choice::WhenDone)

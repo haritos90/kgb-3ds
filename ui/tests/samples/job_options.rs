@@ -23,10 +23,10 @@ const LABELS: [Label; CELLS] = [
 ];
 
 /// The Options over the first tab, `enabled` cells lit.
-fn options_over(name: &str, enabled: [bool; CELLS]) -> BottomScreen {
+fn options_over(name: &str, enabled: [bool; CELLS], planned: Label) -> BottomScreen {
     let cell = |(label, is_enabled): (&Label, bool)| Cell {
         label: text(*label),
-        value: String::new(),
+        value: if is_enabled && *label == Label::ControlWhenDone { text(planned) } else { String::new() },
         is_enabled,
         is_current: false,
         opens_more: matches!(label, Label::ActionCancelAll | Label::ActionForget | Label::ControlWhenDone),
@@ -43,7 +43,7 @@ pub(super) fn options(name: &str, enabled: [bool; 6]) -> BottomScreen {
     let mut cells = [false; CELLS];
     cells[..enabled.len()].copy_from_slice(&enabled);
     cells[CELLS - 1] = enabled[1];
-    options_over(name, cells)
+    options_over(name, cells, Label::WhenDoneNothing)
 }
 
 /// A and B while the Options are open.
@@ -117,7 +117,7 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
 pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
     let running = [true, true, false, false, false, false, true];
     vec![
-        ("home-options", options_over(jobs::VILLA, running)),
+        ("home-options", options_over(jobs::VILLA, running, Label::WhenDonePowerOff)),
         ("home-options-over", options("Pocket Garden", [false, true, false, false, false, false])),
         ("when-done-list", picking(follow(false, 3))),
         ("when-done-list-server", picking(follow(true, 1))),

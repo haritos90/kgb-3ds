@@ -6,7 +6,7 @@ use super::page::{Page, Shape};
 use super::parts::Rect;
 use super::rows::Rows;
 use super::select::{self, Ring};
-use super::writing::{middle_baseline, put, put_right, squeeze};
+use super::writing::{middle_baseline, put, put_right, squeeze, text_within};
 use super::{ink, switch};
 use crate::canvas::{Canvas, mix};
 use crate::lang::{Language, Locale};
@@ -116,17 +116,13 @@ fn cell_inside(canvas: &mut Canvas, (rect, is_one_column): (Rect, bool), cell: &
         return;
     }
     let right = if cell.opens_more { more(canvas, rect, right, quiet) } else { right };
-    let mut widths = [Text::Body.width(&cell.label), Text::Detail.width(&cell.value)];
-    squeeze(&mut widths, right - left - TEXT_GAP);
+    let (label, room) = (Text::Body.width(&cell.label), right - left - TEXT_GAP);
+    // The value shrinks before either is cut.
+    let value = text_within(&cell.value, room - label, Text::Detail, Text::Tiny);
+    let mut widths = [label, value.width(&cell.value)];
+    squeeze(&mut widths, room);
     put(canvas, Text::Body.inked(ink), left, middle_baseline(Text::Body, rect.y, rect.h), widths[0], &cell.label);
-    put_right(
-        canvas,
-        Text::Detail.inked(quiet),
-        right,
-        middle_baseline(Text::Detail, rect.y, rect.h),
-        widths[1],
-        &cell.value,
-    );
+    put_right(canvas, value.inked(quiet), right, middle_baseline(value, rect.y, rect.h), widths[1], &cell.value);
 }
 
 impl Page for Grid {

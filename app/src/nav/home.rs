@@ -83,7 +83,7 @@ impl State {
     }
 
     pub fn bottom(&self, frame: &Frame, plan: &Plan) -> Bottom {
-        if let Some(options) = self.jobs.options_bottom(frame.app) {
+        if let Some(options) = self.jobs.options_bottom(frame.app, plan) {
             return options;
         }
         Bottom::Home(HomeControls {
