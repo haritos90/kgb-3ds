@@ -2,6 +2,17 @@
 
 Newest first. Each release adds a section with one short line per change a player can see.
 
+## 0.39.7
+
+- NAND: the NAND PIN changes by itself every 30 seconds, with its timer on the Server tab, and opens NAND for one device only
+- NAND: a NAND folder opened on a PC asks for the NAND PIN once after each start of KGB
+- NAND: changing files on the console asks for the keys it shows instead of a PIN, and stays unlocked for 30 minutes
+- NAND: turning NAND access off ends sign-ins, downloads and waiting changes at once
+- NAND: after a sleep the web page may ask for a new NAND PIN
+- Settings: New NAND PIN is gone; Sign out all browsers also signs out PCs with an open NAND folder
+- Log: a line names the address of every app that signs in to NAND; the NAND PIN is no longer written there
+- Settings the SD card refused are saved again later
+
 ## 0.39.6
 
 - Store: A opens Options, with Details as its first row; X opens an app's screenshots, which are a row of Options too
