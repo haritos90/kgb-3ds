@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::time::Instant;
 
 use server::card::dirs;
 use server::config::{AppPassword, Pin, Settings};
@@ -39,10 +40,10 @@ fn serve(bench: &mut Bench) {
 fn a_long_stay_behind_the_home_menu_starts_the_server_anew() {
     let mut bench = Bench::new("home-stay", Some(&answered()));
     serve(&mut bench);
-    bench.app.returned(HOME_PEEK, Behind::Home);
+    bench.app.returned(HOME_PEEK, Behind::Home, Instant::now());
     bench.app.tick(true);
     assert!(bench.app.server.is_some() && bench.app.note == Note::Serving, "a look at HOME changes nothing");
-    bench.app.returned(HOME_PEEK * 2, Behind::Home);
+    bench.app.returned(HOME_PEEK * 2, Behind::Home, Instant::now());
     bench.app.tick(true);
     assert!(bench.app.server.is_none() && bench.app.next_start.is_some(), "the old sockets may be deaf");
     assert_eq!(bench.app.note, Note::Restarting);
@@ -52,10 +53,10 @@ fn a_long_stay_behind_the_home_menu_starts_the_server_anew() {
 fn a_stay_behind_the_keyboard_long_enough_for_a_sleep_starts_the_server_anew() {
     let mut bench = Bench::new("typing-stay", Some(&answered()));
     serve(&mut bench);
-    bench.app.returned(HOME_PEEK * 2, Behind::Keyboard);
+    bench.app.returned(HOME_PEEK * 2, Behind::Keyboard, Instant::now());
     bench.app.tick(true);
     assert!(bench.app.server.is_some(), "typing takes longer than a look at HOME");
-    bench.app.returned(TYPING * 2, Behind::Keyboard);
+    bench.app.returned(TYPING * 2, Behind::Keyboard, Instant::now());
     bench.app.tick(true);
     assert!(bench.app.server.is_none() && bench.app.next_start.is_some(), "it slept behind the keyboard");
 }
@@ -67,8 +68,8 @@ fn a_restart_after_the_home_menu_waits_for_transfers_and_comes_once() {
     let mut bench = Bench::new("home-stay-busy", Some(&answered()));
     serve(&mut bench);
     let upload = bench.app.state.begin(Job::new(Kind::Upload, Subject::Name("a.cia".into())), 1, Reach::Anywhere);
-    bench.app.returned(HOME_PEEK * 2, Behind::Home);
-    bench.app.returned(HOME_PEEK, Behind::Home);
+    bench.app.returned(HOME_PEEK * 2, Behind::Home, Instant::now());
+    bench.app.returned(HOME_PEEK, Behind::Home, Instant::now());
     bench.app.tick(true);
     assert!(bench.app.server.is_some(), "the upload goes on");
     drop(upload);
@@ -133,9 +134,9 @@ fn a_pin_set_by_hand_is_told_only_once_the_file_no_longer_holds_it() {
 }
 
 fn wait_until(mut done: impl FnMut() -> bool, what: &str) {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let deadline = Instant::now() + std::time::Duration::from_secs(5);
     while !done() {
-        assert!(std::time::Instant::now() < deadline, "{what}");
+        assert!(Instant::now() < deadline, "{what}");
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
 }

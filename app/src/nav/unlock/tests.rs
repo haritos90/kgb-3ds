@@ -136,7 +136,7 @@ fn waking_closes_an_open_keys_prompt_and_its_change_never_runs() {
         make(&mut bench, folder, "a");
         let keys = asked(&mut bench).keys;
         bench.press(keys[0]);
-        bench.nav.lock_nand(&bench.app);
+        bench.nav.woke(&bench.app, Instant::now());
         assert!(shown_keys(&mut bench).is_none() && bench.nav.ask.is_none());
         keys[1..].iter().for_each(|key| _ = bench.press(*key));
         pump(&mut bench);

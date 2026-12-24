@@ -315,7 +315,7 @@ impl Loop {
     /// Picks up after the HOME menu and after sleep.
     fn resume(&mut self, now: Instant) {
         if let Some((away, behind)) = plat::take_resumed() {
-            self.app.returned(away, behind);
+            self.app.returned(away, behind, now);
             self.beacon.returned(&self.app);
             self.redraw_all();
             self.press.forget();
@@ -323,7 +323,7 @@ impl Loop {
         }
         if plat::take_woke() {
             // The clock may have stood still.
-            self.nav.lock_nand(&self.app);
+            self.nav.woke(&self.app, now);
             // The lid read before sleep is stale.
             self.lid.refresh();
             self.plat.poll_lid();

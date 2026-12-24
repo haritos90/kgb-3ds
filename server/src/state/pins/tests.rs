@@ -4,6 +4,7 @@ use super::*;
 use std::sync::Arc;
 
 use crate::config::Settings;
+use crate::state::sessions::filled;
 
 /// A draw that spells `number` in its first bytes.
 fn spelling(number: u32) -> impl FnMut(&mut [u8]) -> io::Result<()> {
@@ -199,6 +200,39 @@ fn a_nand_pin_opens_for_its_first_address_and_the_next_is_drawn_at_once() {
     // Dark screens draw nothing: the used PIN stays the newest.
     state.show_screens(false);
     assert_eq!(digits(state.nand_pin(at(&state, 4), spelling(246_802))), "975310");
+}
+
+#[test]
+fn a_sleep_one_clock_missed_spends_the_pins_and_ends_nand_cookies_alone() {
+    let state = lit(&both());
+    let pc = IpAddr::from([192, 168, 1, 33]);
+    let drawn = |seconds, page, nand| {
+        assert_eq!(digits(state.page_pin(at(&state, seconds), spelling(page))), page.to_string());
+        assert_eq!(digits(state.nand_pin(at(&state, seconds), spelling(nand))), nand.to_string());
+    };
+    drawn(1, 482_913, 135_791);
+    let mut fill = 0;
+    let [nand, page] = Realm::ALL.map(|realm| {
+        fill += 1;
+        state.open_session(realm, pc, state.era(), filled(fill)).unwrap()
+    });
+    state.keep_program(pc, Pin::parse("864209").unwrap(), state.era());
+    let is_as_before = || {
+        as_page(&state, "482913", at(&state, 2)) == Typed::Taken
+            && as_nand(&state, "135791", 2) == Typed::Taken
+            && state.is_session(Realm::Nand, pc, &nand)
+    };
+    // Awake, or in a sleep both counted, the clocks agree.
+    state.woke(at(&state, 20));
+    assert!(is_as_before());
+    state.woke(at(&state, 600));
+    assert!(!is_as_before() && !state.is_session(Realm::Nand, pc, &nand));
+    assert_eq!([as_page(&state, "482913", at(&state, 2)), as_nand(&state, "135791", 2)], [Typed::Expired; 2]);
+    assert!(state.is_session(Realm::Normal, pc, &page) && state.is_program(pc, "864209"));
+    // The same window draws anew; the next waking spends nothing.
+    drawn(2, 246_802, 975_310);
+    state.woke(at(&state, 610));
+    assert_eq!(as_nand(&state, "975310", 3), Typed::Taken);
 }
 
 #[test]

@@ -109,7 +109,7 @@ fn waking_closes_a_saves_keys_and_keeps_the_text_unsaved() {
     let mut bench = typed_in(in_nand("keys-woken"), "q");
     save(&mut bench);
     assert!(shown_keys(&mut bench).is_some());
-    bench.nav.lock_nand(&bench.app);
+    bench.nav.woke(&bench.app, Instant::now());
     pump(&mut bench);
     assert!(shown_keys(&mut bench).is_none() && bench.nav.files.is_editing() && page(&mut bench).is_unsaved);
     assert_eq!(in_memory(&bench), TEXT);

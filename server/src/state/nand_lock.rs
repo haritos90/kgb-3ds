@@ -1,28 +1,21 @@
 //! NAND changes on the console, unlocked for a while.
 
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use super::State;
+use super::clocks::Moment;
 use crate::lock::{LockExt, RwLockExt};
-use crate::period::{CLOCKS_APART, NAND_UNLOCK};
+use crate::period::NAND_UNLOCK;
 use crate::time;
-
-/// When the last key was pressed, by both clocks.
-#[derive(Clone, Copy)]
-struct Opened {
-    at: Instant,
-    /// Seconds since the epoch, as the console tells the time.
-    told: u64,
-}
 
 /// Shut until the keys, and again after their time.
 #[derive(Default)]
-pub(super) struct NandLock(Mutex<Option<Opened>>);
+pub(super) struct NandLock(Mutex<Option<Moment>>);
 
 impl NandLock {
     fn open(&self, now: Instant, told: u64) {
-        *self.0.locked() = Some(Opened { at: now, told });
+        *self.0.locked() = Some(Moment::new(now, told));
     }
 
     pub(super) fn shut(&self) {
@@ -32,10 +25,8 @@ impl NandLock {
     /// Whether the keys still hold; `told` can only end them.
     fn is_open(&self, now: Instant, told: u64) -> bool {
         self.0.locked().is_some_and(|opened| {
-            let counted = now.saturating_duration_since(opened.at);
-            let passed = Duration::from_secs(told.saturating_sub(opened.told));
-            // Apart, `now` may have stood still in a sleep.
-            counted < NAND_UNLOCK && passed.abs_diff(counted) < CLOCKS_APART
+            // In doubt, `now` may have stood still in a sleep.
+            opened.counted(now) < NAND_UNLOCK && !opened.is_doubtful(now, told)
         })
     }
 }
@@ -63,6 +54,8 @@ impl State {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
 
     const TOLD: u64 = 1_700_000_000;

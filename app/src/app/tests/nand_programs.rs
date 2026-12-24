@@ -3,6 +3,7 @@
 use std::io::{Read, Write};
 use std::net::TcpStream;
 
+use server::period::PIN_TURN;
 use server::platform::Fs;
 
 use super::*;
@@ -100,4 +101,20 @@ fn a_nand_pin_used_by_a_page_is_replaced_by_the_very_next_frame() {
         }
     }
     panic!("no sign-in within one second");
+}
+
+#[test]
+fn after_a_sleep_one_clock_missed_no_pin_shown_before_it_is_shown_again() {
+    let wakes: [fn(&mut Bench, Instant); 2] =
+        [|bench, now| bench.nav.woke(&bench.app, now), |bench, now| bench.app.returned(HOME_PEEK, Behind::Home, now)];
+    for (n, wake) in wakes.into_iter().enumerate() {
+        let mut bench = with_nand(&card(&format!("nand-pin-slept-{n}")));
+        bench.show_nand_pin("246810");
+        wake(&mut bench, Instant::now());
+        assert_eq!(shown(&mut bench).as_deref(), Some("246810"), "{n}: awake");
+        wake(&mut bench, Instant::now() + PIN_TURN * 20);
+        let next = shown(&mut bench);
+        assert!(next.is_some() && next.as_deref() != Some("246810"), "{n}: {next:?}");
+        assert!(program_gets(&bench).contains("pin_expired"), "{n}");
+    }
 }

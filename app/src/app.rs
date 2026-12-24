@@ -339,7 +339,8 @@ impl App {
     }
 
     /// Back on screen: a sleep may have deafened the sockets.
-    pub fn returned(&mut self, away: Duration, behind: Behind) {
+    pub fn returned(&mut self, away: Duration, behind: Behind, now: Instant) {
+        self.state.woke(now);
         if behind.may_have_slept(away) {
             self.renewal = Some(Note::Restarting);
         }
