@@ -237,12 +237,25 @@ fn the_ticket_list_naming_each_ticket_is_withheld() {
     assert_eq!(top_verdict(&Top::Tickets(list)), Verdict::Withheld);
 }
 
+/// Both screens with every clock held, so that pictures compare.
+fn still(bench: &mut Bench) -> (TopScreen, BottomScreen) {
+    let (mut top, bottom) = bench.screens();
+    (top.status.date, top.status.clock) = Default::default();
+    if let Top::Home(home) = &mut top.body {
+        for clock in [&mut home.clock, &mut home.nand_clock].into_iter().flatten() {
+            clock.left = clock.period;
+        }
+        home.facts.last_mut().unwrap().value = "0:00".into();
+    }
+    (top, bottom)
+}
+
 /// A page's decoded screens now, and the console's shown pictures.
 fn decoded(bench: &mut Bench) -> (Header, [Vec<u16>; 2], Vec<Shown>) {
     let (glass, mut screens, state) = (Recorder::default(), Screens::default(), bench.app.state.clone());
     let ask = || Question { watcher: 1, since: 0, until: Instant::now() };
     assert!(matches!(state.watch(ask(), &|| true), Watch::Nothing), "the page waits for a keyframe");
-    let (top, bottom) = bench.screens();
+    let (top, bottom) = still(bench);
     screens.withhold(Some(bench.nav.withheld(&top, &bottom)));
     screens.show(&glass, top, bottom);
     screens.publish(&state, Seen::default(), Instant::now(), false);
@@ -255,7 +268,7 @@ fn decoded(bench: &mut Bench) -> (Header, [Vec<u16>; 2], Vec<Shown>) {
 
 /// Home's top as the console draws it, and its cover.
 fn drawn_top(bench: &mut Bench) -> (Canvas, Option<Cover>) {
-    let (top, _) = bench.screens();
+    let (top, _) = still(bench);
     assert!(matches!(top.body, Top::Home(_)), "{:?}", top.body);
     let mut canvas = Canvas::new(TOP.w as i32, TOP.h as i32);
     canvas.set_locale(language::locale());
@@ -326,15 +339,9 @@ fn a_page_sees_home_alike_whatever_the_page_pin() {
         assert!(!covered.is_empty() && covered.iter().all(|x| cover.as_ref().is_some_and(|cover| cover.crosses(*x))));
         seen.push((pin, top, console));
     }
-    let (first_pin, first, console) = &seen[0];
-    // A clock turning over meanwhile changes its own rows alone.
-    let mut later = Bench::new("withheld-home-later", Some(&answered()));
-    later.show_pin(first_pin);
-    let (_, [later, _], _) = decoded(&mut later);
-    let ticked = differing_rows(first, &later);
+    let (_, first, console) = &seen[0];
     for (pin, top, _) in &seen {
-        let rows = differing_rows(top, first);
-        assert!(rows.iter().all(|y| ticked.contains(y)), "{pin}: no pixel tells one PIN from another");
+        assert!(top == first, "{pin}: a pixel tells one PIN from another, rows {:?}", differing_rows(top, first));
     }
     let mut bench = Bench::new("withheld-home-off", Some(&Settings { is_pin_enabled: false, ..answered() }));
     let (console_off, cover) = drawn_top(&mut bench);
