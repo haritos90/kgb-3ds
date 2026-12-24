@@ -235,6 +235,21 @@ fn sd_downgrade_backs_up_formats_and_restores_save() {
 }
 
 #[test]
+fn a_title_whose_version_cannot_be_read_counts_as_installed() {
+    let rig = Rig::new("version-unread", None);
+    seed_sd_title(&rig, GAME, V2, Some(("slot.bin", b"my-save-data")));
+    rig.system.fail_version.store(true, Ordering::Release);
+    assert!(rig.system.read_version(GAME, Media::Sd).is_err());
+    assert_eq!(rig.system.installed_version(GAME, Media::Sd), None);
+    let package = cia_version(GAME, V2);
+    rig.installer.install_from(&mut package.as_slice(), "same.cia", package.len() as u64);
+    let done = rig.last_install();
+    assert_eq!((done.failure, done.save), (None, SaveNote::Restored));
+    assert_eq!(fs::read(rig.sd_save(GAME).join("slot.bin")).unwrap(), b"my-save-data");
+    assert!(has_backups_under(&rig.root.join("3ds/kgb/saves/3ds")));
+}
+
+#[test]
 fn sd_downgrade_without_save_installs_without_backup() {
     let rig = Rig::new("sd-downgrade-empty", None);
     seed_sd_title(&rig, GAME, V2, None);

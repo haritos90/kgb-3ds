@@ -8,7 +8,7 @@ use super::record::Book;
 use super::shed::{Bound, could_free, drop_for};
 use super::{full, is_full, open};
 use crate::failure::{Failure, Result};
-use crate::platform::{FileWrite, Fs};
+use crate::platform::{FileWrite, Fs, InstallSink};
 use crate::state::{Rooms, Short, State, Transfer};
 use crate::storage::Storage;
 
@@ -262,11 +262,28 @@ impl Room<'static> {
         planned.map_err(|error| if is_full(&error) { failure.into() } else { error.into() })
     }
 
+    /// Plans a package's `size` card bytes, which `transfer` counts.
+    #[optimize(size)]
+    pub fn package(
+        fs: &Arc<dyn Fs>,
+        state: &Arc<State>,
+        size: u64,
+        takes: Takes,
+        transfer: &Arc<Transfer>,
+    ) -> io::Result<Room<'static>> {
+        Room::of((Of::Shared(fs.clone()), Of::Shared(state.clone())), (size, 0), takes, Some(transfer))
+    }
+
     /// Like `open`; the file keeps the room.
     #[optimize(size)]
     pub fn file(self: &Arc<Self>, fs: &dyn Fs, path: &str, start: u64, size: u64) -> io::Result<Box<dyn FileWrite>> {
         let (file, placed) = self.make(fs, path, start, size)?;
         Ok(Box::new(Counted { file, placed, room: Of::Shared(self.clone()) }))
+    }
+
+    /// `sink`, which keeps this room until it ends.
+    pub fn installing(self, sink: Box<dyn InstallSink>) -> Box<dyn InstallSink> {
+        Box::new(Installing { sink, room: self })
     }
 }
 
@@ -308,5 +325,29 @@ impl FileWrite for Counted<'_, '_> {
 
     fn finish(self: Box<Self>) -> io::Result<()> {
         self.file.finish()
+    }
+}
+
+/// An install and the room its files take.
+struct Installing {
+    sink: Box<dyn InstallSink>,
+    room: Room<'static>,
+}
+
+impl InstallSink for Installing {
+    #[optimize(size)]
+    fn write(&mut self, buffer: &[u8]) -> io::Result<()> {
+        self.room.tried(buffer.len() as u64, &mut || self.sink.write(buffer))
+    }
+
+    fn finish(self: Box<Self>) -> io::Result<()> {
+        // The room goes once the sink is through.
+        let Installing { sink, room: _room } = *self;
+        sink.finish()
+    }
+
+    fn cancel(self: Box<Self>) {
+        let Installing { sink, room: _room } = *self;
+        sink.cancel();
     }
 }

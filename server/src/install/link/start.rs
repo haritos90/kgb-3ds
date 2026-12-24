@@ -16,9 +16,10 @@ use crate::install::Installer;
 use crate::install::prefix::{Prefix, homebrew_target};
 use crate::lock::LockExt;
 use crate::paths;
-use crate::platform::{Media, Package};
+use crate::platform::{FileWrite, Media, Package};
 use crate::pump::Reader;
 use crate::state::{Active, UploadClaim, Versions};
+use crate::undo::{Room, Takes};
 use crate::{smdh, title_id, undo};
 
 /// Free room a CIA of `whole` bytes needs file-first.
@@ -99,7 +100,7 @@ impl Installer {
         let mut prefix = Prefix::read_as(&mut head.chain(&mut *incoming), package)?;
         let system = self.system.as_ref();
         // A site's word never frees room from the undo space.
-        prefix.validate_free(system, self.fs.as_ref(), length)?;
+        prefix.validate_free(system, self.fs.as_ref(), &self.state, length, 0)?;
         prefix.vouch(system, None)?;
         self.state.aim_update(prefix.update_target(system));
         let whole = length.unwrap_or(prefix.total);
@@ -114,7 +115,7 @@ impl Installer {
         self.mark_transfer(&running.transfer, &prefix, versions);
         let seed = prefix.seed.take();
         let title = if prefix.media() == Media::Sd { whole } else { 0 };
-        let (free, cluster) = (self.fs.space()?.free, self.fs.cluster());
+        let (free, cluster) = (undo::spare(self.fs.as_ref(), &self.state)?, self.fs.cluster());
         if package == Package::Cia && goes_to_card(whole, title, free, cluster) {
             let record = recorded(at, heard, Landing::Install, Some(whole));
             running.transfer.mark_part(true);
@@ -159,7 +160,7 @@ impl Installer {
             return Err(Failure::TooLarge.into());
         }
         // Free room alone; the reserve keeps the replaced file.
-        let free = self.fs.space()?.free.saturating_sub(FREE_RESERVE_BYTES);
+        let free = undo::spare(fs, &self.state)?.saturating_sub(FREE_RESERVE_BYTES);
         let most = if free < bound { (free, Failure::SdFull) } else { (bound, Failure::TooLarge) };
         if length.unwrap_or(head.len() as u64) > most.0 {
             return Err(most.1.into());
@@ -191,8 +192,15 @@ impl Installer {
             None => Ok(()),
         };
         let file =
-            opened.and_then(|()| self.fs.create(&part::data_path(id), length)).inspect_err(|_| part::remove(fs, id))?;
+            opened.and_then(|()| self.part_file(id, 0, length.unwrap_or(0))).inspect_err(|_| part::remove(fs, id))?;
         Ok(Going::part(self.fs.clone(), file, id, landing, claim, record))
+    }
+
+    /// Part `id`'s file from `start`, in free room alone.
+    #[optimize(size)]
+    fn part_file(&self, id: &str, start: u64, coming: u64) -> io::Result<Box<dyn FileWrite>> {
+        let room = Room::shared(&self.fs, &self.state, coming, 0, Takes::Nothing)?;
+        room.file(self.fs.as_ref(), &part::data_path(id), start, coming)
     }
 
     /// The kept part a job goes on from, if any.
@@ -229,7 +237,7 @@ impl Installer {
             }
         };
         let Kept { record, safe, .. } = part::cut(fs, at.id, kept).map_err(sd_fault)?;
-        let file = self.fs.append(&part::data_path(at.id), Some(record.length)).map_err(sd_fault)?;
+        let file = self.part_file(at.id, safe, record.length - safe).map_err(sd_fault)?;
         let resumed = self.state.begin_resumed(at.name, record.length, safe);
         resumed.transfer.carry_cancel(&running.transfer);
         resumed.transfer.set_versions(versions);
@@ -252,8 +260,8 @@ impl Installer {
         let Ok(mut prefix) = Prefix::read_as(&mut reader, Package::Cia) else { return Ok(None) };
         let system = self.system.as_ref();
         let coming = record.length - safe;
-        prefix.validate_coming(system, self.fs.as_ref(), Some(record.length), coming)?;
-        if prefix.media() == Media::Nand && coming > self.fs.space()?.free {
+        prefix.validate_free(system, self.fs.as_ref(), &self.state, Some(record.length), coming)?;
+        if prefix.media() == Media::Nand && coming > undo::spare(self.fs.as_ref(), &self.state)? {
             return Err(Failure::SdFull.into());
         }
         prefix.vouch(system, None)?;

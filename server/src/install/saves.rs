@@ -141,10 +141,14 @@ pub(super) fn prepare(
         return Ok((InstallMode::Replace, SaveGuard::none()));
     }
     let (title, media) = (prefix.title, prefix.media());
-    let Some(installed) = system.installed_version(title, media) else {
+    let installed = system.read_version(title, media);
+    if matches!(installed, Ok(None)) {
         return Ok((InstallMode::Replace, SaveGuard::none()));
-    };
+    }
+    let installed = installed.ok().flatten();
     if media == Media::Sd {
+        // Unread, it may be there and newer: its save matters.
+        let installed = installed.unwrap_or(u16::MAX);
         return prepare_sd(system, sd, state, title, prefix.version, installed, name);
     }
     if media == Media::Nand && Kind::of(title) == Kind::DsiWare {
@@ -192,7 +196,7 @@ fn prepare_dsiware(
     sd: &dyn Fs,
     state: &Arc<State>,
     title: u64,
-    installed: u16,
+    installed: Option<u16>,
     name: &str,
 ) -> Result<(InstallMode, SaveGuard)> {
     let twl = match system.open_twl_nand() {
@@ -219,7 +223,7 @@ fn prepare_dsiware(
         return Ok((InstallMode::Replace, SaveGuard::none()));
     }
     let game = game_for(system, title, name);
-    let backup = saves::back_up_dsiware(twl.as_ref(), sd, state, &game, &data_dir, &files, Some(installed))
+    let backup = saves::back_up_dsiware(twl.as_ref(), sd, state, &game, &data_dir, &files, installed)
         .map_err(|error| fail_backup(state, name, &error))?;
     drop(twl);
     Ok((InstallMode::Replace, SaveGuard::dsiware(name, state, DsiWareBackup { game, backup, data_dir, files })))

@@ -33,6 +33,7 @@ mod nand;
 mod nand_ends;
 mod nand_pin;
 mod net;
+mod package_room;
 mod page_pin;
 mod play_later;
 mod press;

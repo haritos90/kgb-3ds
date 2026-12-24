@@ -20,6 +20,7 @@ pub enum InstallMode {
 }
 
 pub trait InstallSink: Send {
+    /// Takes all of `buffer`, or may be called again.
     fn write(&mut self, buffer: &[u8]) -> io::Result<()>;
     fn finish(self: Box<Self>) -> io::Result<()>;
     fn cancel(self: Box<Self>);

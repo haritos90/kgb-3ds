@@ -440,7 +440,7 @@ impl Installer {
             let queue = self.queue.locked();
             drop(self.wake.wait_timeout_while_locked(queue, PARKED_INSTALL_POLL, |queue| !queue.is_idle()));
         };
-        let prefix = Prefix::read(reader, name)?;
+        let mut prefix = Prefix::read(reader, name)?;
         prefix.validate(self.system.as_ref(), self.fs.as_ref(), &self.state, Some(size))?;
         *versions = prefix.versions(self.system.as_ref());
         let running = self.state.begin_install(None, name, size, *versions);

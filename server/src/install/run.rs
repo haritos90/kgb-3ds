@@ -10,10 +10,11 @@ use super::{Counted, Installed, Installer};
 use crate::cia;
 use crate::failure::{Failure, Fault, Result};
 use crate::period::REFRESH_POLL;
-use crate::platform::{Blocks, InstallMode, Media};
+use crate::platform::{Blocks, InstallMode, InstallSink, Media};
 use crate::pump::{self, Sink};
 use crate::state::{Active, FinishedInstall, Note, SaveNote, Transfer, Versions};
 use crate::titles::dsiware;
+use crate::undo::{self, Room};
 
 /// What `close` needs once every byte has been written.
 pub(super) struct Closing {
@@ -152,14 +153,14 @@ impl Installer {
             Some(save) => (InstallMode::Replace, save),
             None => saves::prepare(self.system.as_ref(), self.fs.as_ref(), &self.state, prefix, name)?,
         };
-        let raw = match self.system.begin_install(prefix.package, prefix.title, prefix.media(), mode) {
+        let is_new = mode == InstallMode::Replace && !prefix.is_own(self.system.as_ref());
+        let raw = match self.begin_in_room(prefix, active, mode) {
             Ok(raw) => raw,
-            Err(error) => {
+            Err(fault) => {
                 *kept = save.kept_on_failure(name);
-                return Err(error.into());
+                return Err(fault);
             }
         };
-        let is_new = mode == InstallMode::Replace && !prefix.is_own(self.system.as_ref());
         save.ticket = if is_new { NewTicket::of(prefix) } else { None };
         let mut sink = Sink::Install(Box::new(Blocks::new(raw)));
         if let Err(error) = sink.write(&prefix.buffer[..prefix.length]) {
@@ -169,6 +170,17 @@ impl Installer {
         }
         active.transfer.add(prefix.length);
         Ok((sink, save))
+    }
+
+    /// Starts an install, all its room made before anything goes.
+    #[optimize(size)]
+    fn begin_in_room(&self, prefix: &Prefix, active: &Active, mode: InstallMode) -> Result<Box<dyn InstallSink>> {
+        let begin = || self.system.begin_install(prefix.package, prefix.title, prefix.media(), mode);
+        if prefix.needs == 0 {
+            return Ok(begin()?);
+        }
+        let room = Room::package(&self.fs, &self.state, prefix.needs, prefix.takes, &active.transfer);
+        Ok(room.map_err(undo::sd_full)?.installing(begin()?))
     }
 
     pub(super) fn close(

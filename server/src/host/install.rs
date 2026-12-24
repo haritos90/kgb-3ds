@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use super::Shelf;
 use crate::cia;
 use crate::failure::Failure;
 use crate::lock::LockExt;
@@ -25,6 +26,7 @@ pub(super) struct HostInstall {
     pub installed_version: Option<u16>,
     pub delay: Duration,
     pub image: Arc<Mutex<Vec<u8>>>,
+    pub shelf: Arc<Mutex<Option<Shelf>>>,
     pub tickets: Arc<Mutex<Vec<Vec<u8>>>>,
     pub twl_nand: Option<PathBuf>,
     /// A short write must be the last.
@@ -35,9 +37,14 @@ pub(super) struct HostInstall {
 impl InstallSink for HostInstall {
     fn write(&mut self, buffer: &[u8]) -> io::Result<()> {
         std::thread::sleep(self.delay.mul_f64(buffer.len() as f64 / 1_048_576.0));
+        let mut image = self.image.locked();
+        if let Some(shelf) = self.shelf.locked().as_ref() {
+            shelf.put(image.len() as u64, buffer.len() as u64)?;
+        }
         self.is_misaligned |= self.is_short;
         self.is_short = buffer.len() != INSTALL_BLOCK;
-        self.image.locked().extend_from_slice(buffer);
+        image.extend_from_slice(buffer);
+        drop(image);
         self.title.size += buffer.len() as u64;
         Ok(())
     }
@@ -78,7 +85,9 @@ impl InstallSink for HostInstall {
         Ok(())
     }
 
-    fn cancel(self: Box<Self>) {}
+    fn cancel(self: Box<Self>) {
+        self.shelf.locked().as_ref().inspect(|shelf| shelf.clear());
+    }
 }
 
 /// Holds the ticket in `image`, beside its title's others.

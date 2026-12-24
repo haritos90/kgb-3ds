@@ -275,11 +275,16 @@ pub trait Titles: Send + Sync {
         read(&self.titles(true)?);
         Ok(())
     }
+    /// None also when it could not be read.
     fn installed_version(&self, title: u64, media: Media) -> Option<u16> {
+        self.read_version(title, media).ok()?
+    }
+    /// The installed version; none only when it is not there.
+    fn read_version(&self, title: u64, media: Media) -> io::Result<Option<u16>> {
         let mut version = None;
         let is_it = |found: &&Title| found.id == title && found.media == Some(media);
-        self.with_titles(&mut |all| version = all.iter().find(is_it).map(|found| found.version)).ok()?;
-        version
+        self.with_titles(&mut |all| version = all.iter().find(is_it).map(|found| found.version))?;
+        Ok(version)
     }
     /// Lends the titles listed now, never listing; false if unlisted.
     fn listed(&self, _read: &mut dyn FnMut(&[Title])) -> bool {

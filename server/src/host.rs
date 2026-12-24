@@ -5,10 +5,12 @@ mod ffi;
 mod fs;
 mod install;
 mod names;
+mod shelf;
 mod sites;
 mod system;
 
 pub use fs::HostFs;
 pub use names::{DEFAULT_PATH_UNITS, Folding};
+pub use shelf::{Making, Shelf};
 pub use sites::{Served, Site, Sites};
 pub use system::HostSystem;

@@ -158,6 +158,30 @@ fn an_upload_beside_a_waiting_package_leaves_its_room() {
 }
 
 #[test]
+fn an_upload_beside_an_install_leaves_its_room() {
+    let fixture = console(0);
+    let package = cia(0x0004_0000_00AB_C300, 5 * MB / 2);
+    let mut client = installing(&fixture, &package, MB);
+    assert_eq!(fixture.call("PUT", "/second.bin", &[], &vec![2; 5 * MB / 2]).status, 507);
+    client.send(&package[MB..]);
+    assert_eq!(client.response(false).status, 201);
+    assert_eq!(fixture.call("PUT", "/second.bin", &[], &vec![2; 5 * MB / 2]).status, 201);
+}
+
+#[test]
+fn a_waiting_card_package_that_is_cancelled_costs_no_entry() {
+    let fixture = console(1);
+    fs::write(fixture.root.join("a.cia"), cia(0x0004_0000_00AB_C400, 7 * MB / 4)).unwrap();
+    let hold = fixture.installer.hold().unwrap();
+    assert_eq!(fixture.call("POST", "/:api/install?path=/a.cia", &[], b"").status, 202);
+    let id = fixture.state.transfers()[0].id();
+    assert_eq!(fixture.call("POST", &format!("/:api/cancel?id={id}"), &[], b"").status, 200);
+    drop(hold);
+    at_rest(&fixture);
+    assert_eq!((kept(&fixture).len(), has(&fixture, "a.cia")), (1, true));
+}
+
+#[test]
 fn an_undo_while_an_upload_runs_brings_the_file_back_whole() {
     let fixture = console(3);
     let before = kept(&fixture);

@@ -227,7 +227,7 @@ impl Installer {
         let size = file.size();
         let mut reader = Reader { file, offset: 0, remaining: size };
         let mut prefix = Prefix::read_as(&mut reader, Package::Cia)?;
-        prefix.validate_free(self.system.as_ref(), self.fs.as_ref(), Some(size))?;
+        prefix.validate_free(self.system.as_ref(), self.fs.as_ref(), &self.state, Some(size), 0)?;
         prefix.vouch(self.system.as_ref(), None)?;
         self.state.aim_update(prefix.update_target(self.system.as_ref()));
         let versions = prefix.versions(self.system.as_ref());

@@ -82,7 +82,8 @@ fn a_redirect_carries_the_range_to_where_it_leads() {
 #[test]
 fn a_stream_reconnects_while_its_installer_waits() {
     let file = large_cia(BIG, 0);
-    let free = file.len() as u64;
+    // Room for the title, never for a part beside it.
+    let free = file.len() as u64 + (1 << 20);
     let rig = quick("stream", Some(Space { free, total: free * 4 }));
     rig.serve(&link("app.cia"), served(&file, &[TAG], &[FIRST_CUT]));
     rig.send(&link("app.cia"));
@@ -96,7 +97,8 @@ fn a_stream_reconnects_while_its_installer_waits() {
 #[test]
 fn a_stream_that_cannot_go_on_fails_as_it_broke() {
     let file = large_cia(BIG, 0);
-    let free = file.len() as u64;
+    // Room for the title, never for a part beside it.
+    let free = file.len() as u64 + (1 << 20);
     let rig = quick("stream-again", Some(Space { free, total: free * 4 }));
     let mut site = Served { bytes: file.clone(), head: vec![TAG.into()], cuts: vec![FIRST_CUT], ..Served::default() };
     site.ranges = false;

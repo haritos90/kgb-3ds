@@ -249,7 +249,11 @@ impl Titles for Plat {
     }
 
     fn installed_version(&self, title: u64, media: Media) -> Option<u16> {
-        am::version(title, media)
+        am::version(title, media).ok()
+    }
+
+    fn read_version(&self, title: u64, media: Media) -> io::Result<Option<u16>> {
+        am::version_if_there(title, media)
     }
 
     fn listed(&self, read: &mut dyn FnMut(&[Title])) -> bool {

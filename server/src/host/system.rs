@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use super::ffi::{self, POLL_IN, POLL_OUT};
 use super::install::{HostInstall, remove_twl_title};
-use super::{HostFs, Sites};
+use super::{HostFs, Shelf, Sites};
 use crate::failure::Failure;
 use crate::homebrew::fetch::{FetchError, Trust};
 use crate::lock::LockExt;
@@ -45,6 +45,8 @@ pub struct HostSystem {
     pub replaces: bool,
     /// The last package's bytes, as installed.
     pub installed: Arc<Mutex<Vec<u8>>>,
+    /// Where packages take card room; none takes any.
+    pub shelf: Arc<Mutex<Option<Shelf>>>,
     /// The threads started, in order.
     pub started: Arc<Mutex<Vec<Worker>>>,
     /// Zeros every HTTPS download gets; none fails it.
@@ -65,6 +67,8 @@ pub struct HostSystem {
     pub install_modes: Arc<Mutex<Vec<InstallMode>>>,
     /// When set, `format_save` fails.
     pub fail_format_save: AtomicBool,
+    /// No installed version can be read.
+    pub fail_version: AtomicBool,
     /// When set, `open_twl_nand` fails.
     pub fail_twl_nand: AtomicBool,
     /// When set, no secret can be made.
@@ -112,6 +116,7 @@ impl Default for HostSystem {
             io: Mutex::new(UNPACED_IO),
             replaces: false,
             installed: Arc::default(),
+            shelf: Arc::default(),
             started: Arc::default(),
             web_bytes: None,
             web_error: None,
@@ -122,6 +127,7 @@ impl Default for HostSystem {
             twl_nand: None,
             install_modes: Arc::default(),
             fail_format_save: AtomicBool::new(false),
+            fail_version: AtomicBool::new(false),
             fail_twl_nand: AtomicBool::new(false),
             fail_random: AtomicBool::new(false),
             listens_on: Ipv4Addr::UNSPECIFIED,
@@ -282,6 +288,13 @@ impl Titles for HostSystem {
         }
         Ok(titles)
     }
+    fn with_titles(&self, read: &mut dyn FnMut(&[Title])) -> io::Result<()> {
+        if self.fail_version.load(Ordering::Acquire) {
+            return Err(io::ErrorKind::Other.into());
+        }
+        read(&self.titles(true)?);
+        Ok(())
+    }
     fn listed(&self, read: &mut dyn FnMut(&[Title])) -> bool {
         read(&self.titles.locked());
         true
@@ -434,6 +447,7 @@ impl Installs for HostSystem {
             installed_version: existing,
             delay: self.install_delay,
             image: self.installed.clone(),
+            shelf: self.shelf.clone(),
             tickets: self.tickets.clone(),
             twl_nand: self.twl_nand.clone(),
             is_short: false,

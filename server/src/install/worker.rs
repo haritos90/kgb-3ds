@@ -241,7 +241,7 @@ impl Installer {
         if queued.transfer.is_cancelled() {
             return Err(Fault::cancelled());
         }
-        let opened = self.open_package(path, name)?;
+        let mut opened = self.open_package(path, name)?;
         opened.prefix.validate(self.system.as_ref(), self.fs.as_ref(), &self.state, Some(size))?;
         self.state.aim_update(opened.prefix.update_target(self.system.as_ref()));
         Ok(opened)

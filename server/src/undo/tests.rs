@@ -11,8 +11,10 @@ use crate::host::HostFs;
 use crate::platform::{Entry as Found, FileRead, FileWrite, Space};
 
 mod capped;
+mod packages;
 mod room;
 mod shed;
+mod storm;
 mod tickets;
 
 const MB: u64 = 1 << 20;

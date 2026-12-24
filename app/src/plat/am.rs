@@ -180,8 +180,17 @@ fn info(id: u64, media: Media) -> io::Result<AM_TitleEntry> {
 }
 
 /// The installed version of `id`, without listing every title.
-pub fn version(id: u64, media: Media) -> Option<u16> {
-    info(id, media).ok().map(|entry| entry.version)
+pub fn version(id: u64, media: Media) -> io::Result<u16> {
+    info(id, media).map(|entry| entry.version)
+}
+
+/// Like `version`; none only when the list lacks `id`.
+#[optimize(size)]
+pub fn version_if_there(id: u64, media: Media) -> io::Result<Option<u16>> {
+    match version(id, media) {
+        Err(error) if ids_on(media)?.contains(&id) => Err(error),
+        read => Ok(read.ok()),
+    }
 }
 
 fn build_of(info: &AM_TitleEntry, media: Media) -> Build {
@@ -304,20 +313,28 @@ fn is_listed(id: u64, media: Media) -> bool {
     media == Media::Sd || Kind::of(id) == Kind::DsiWare || catalog::is_system_app(id)
 }
 
-/// One media's titles, as the list shows them.
-fn list_media(media: Media, out: &mut Vec<Build>) -> io::Result<()> {
+/// The ID of every title on one media.
+#[optimize(size)]
+fn ids_on(media: Media) -> io::Result<Vec<u64>> {
     let media_type = mediatype(media);
     let mut count: u32 = 0;
     // SAFETY: the pointer is to a live local.
     check(unsafe { AM_GetTitleCount(media_type, &raw mut count) })?;
     if count == 0 {
-        return Ok(());
+        return Ok(Vec::new());
     }
     let mut ids = vec![0u64; count as usize];
     let mut read: u32 = 0;
     // SAFETY: `ids` has room for `count` IDs; `read` is live.
     check(unsafe { AM_GetTitleList(&raw mut read, media_type, count, ids.as_mut_ptr()) })?;
     ids.truncate(read as usize);
+    Ok(ids)
+}
+
+/// One media's titles, as the list shows them.
+fn list_media(media: Media, out: &mut Vec<Build>) -> io::Result<()> {
+    let media_type = mediatype(media);
+    let mut ids = ids_on(media)?;
     ids.retain(|&id| is_listed(id, media));
     if ids.is_empty() {
         return Ok(());

@@ -8,7 +8,10 @@ use super::certs::CHAIN_BYTES;
 use super::source::{EXHEADER_AT, EXHEADER_BYTES, Partition, Source, damaged};
 use crate::bytes::u32_le;
 use crate::card;
-use crate::cia::{self, Header, TMD_VERSION_AT};
+use crate::cia::{
+    self, CHUNK_BYTES, CHUNK_INDEX_AT, CHUNK_SIZE_AT, CONTENT_INDEX_AT, Header, INFO_RECORD_BYTES, INFO_RECORDS,
+    TMD_COUNT_AT, TMD_HEADER_BYTES, TMD_VERSION_AT,
+};
 use crate::failure::Failure;
 use crate::smdh;
 
@@ -16,7 +19,6 @@ pub const HASH_BYTES: usize = 0x20;
 pub type Hash = [u8; HASH_BYTES];
 /// The fixed header, then one bit per content index.
 const HEADER_BYTES: usize = 0x2020;
-const CONTENT_INDEX_AT: usize = 0x20;
 /// RSA-2048 with SHA-256; the signature stays empty.
 const SIGNATURE_TYPE: u32 = 0x0001_0004;
 const SIGNATURE_BYTES: usize = 0x100;
@@ -29,17 +31,10 @@ const TMD_FORMAT_AT: usize = 0x40;
 const TMD_TITLE_AT: usize = 0x4C;
 const TMD_TYPE_AT: usize = 0x54;
 const TMD_SAVE_AT: usize = 0x5A;
-const TMD_COUNT_AT: usize = 0x9E;
 const TMD_INFO_HASH_AT: usize = 0xA4;
-const TMD_HEADER_BYTES: usize = 0xC4;
 const TITLE_TYPE_CTR: u32 = 0x40;
-const INFO_RECORDS: usize = 64;
-const INFO_RECORD_BYTES: usize = 0x24;
 const INFO_COUNT_AT: usize = 2;
 const INFO_HASH_AT: usize = 4;
-const CHUNK_BYTES: usize = 0x30;
-const CHUNK_INDEX_AT: usize = 4;
-const CHUNK_SIZE_AT: usize = 8;
 const CHUNK_HASH_AT: usize = 0x10;
 const CHUNKS_AT: usize = SIGNED_AT + TMD_HEADER_BYTES + INFO_RECORDS * INFO_RECORD_BYTES;
 /// After the signature, in the ticket.

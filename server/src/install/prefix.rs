@@ -16,7 +16,7 @@ use crate::signature::Release;
 use crate::state::{State, Transfer, Versions};
 use crate::title_id;
 use crate::titles::tickets;
-use crate::undo;
+use crate::undo::{self, Takes};
 use crate::version::Version;
 use crate::{VERSION, card, card::dirs};
 
@@ -55,6 +55,10 @@ pub(super) struct Prefix {
     pub release: Option<Release>,
     /// Watches the first NCCH header for the seed flag.
     pub seed: Option<cia::SeedWatch>,
+    /// Bytes its files take on the card, once validated.
+    pub needs: u64,
+    /// When undo entries leave for them.
+    pub takes: Takes,
 }
 impl Prefix {
     pub fn read(reader: &mut dyn Read, name: &str) -> Result<Self> {
@@ -90,12 +94,30 @@ impl Prefix {
         } else {
             None
         };
+        // The whole list of contents, which tells their room.
+        if let Some(at) = header.map(|header| header.content_offset())
+            && title_id::media_for(title) == Media::Sd
+            && at <= MAX_HEAD_BYTES as u64
+        {
+            read_until(reader, &mut buffer, &mut length, at as usize)?;
+        }
         let seed = header.filter(|_| !title_id::is_dsiware(title)).map(|header| {
             let mut watch = cia::SeedWatch::of(&header);
             watch.feed(&buffer[..length]);
             watch
         });
-        Ok(Self { buffer, length, package, title, version, total, release: None, seed })
+        Ok(Self {
+            buffer,
+            length,
+            package,
+            title,
+            version,
+            total,
+            release: None,
+            seed,
+            needs: 0,
+            takes: Takes::Nothing,
+        })
     }
     /// Whether the read prefix already showed the seed flag.
     pub fn needs_seed(&self) -> bool {
@@ -134,17 +156,38 @@ impl Prefix {
         self.release = Some(release);
         Ok(())
     }
-    /// Refuses what cannot install; card room comes from undo first.
-    pub fn validate(&self, system: &dyn System, fs: &dyn Fs, state: &State, size: Option<u64>) -> Result<()> {
-        self.validate_in(system, size, |need| undo::make_room(fs, state, need))
+    /// Refuses what cannot install, even with an empty undo space.
+    pub fn validate(&mut self, system: &dyn System, fs: &dyn Fs, state: &State, size: Option<u64>) -> Result<()> {
+        self.takes = Takes::Now;
+        self.validate_beside(system, fs, state, size, 0)
     }
-    /// Like `validate`, against the card's free room alone.
-    pub fn validate_free(&self, system: &dyn System, fs: &dyn Fs, size: Option<u64>) -> Result<()> {
-        self.validate_in(system, size, |_| fs.space().map(|space| space.free))
+    /// Like `validate`, in free room alone, less `coming` bytes.
+    pub fn validate_free(
+        &mut self,
+        system: &dyn System,
+        fs: &dyn Fs,
+        state: &State,
+        size: Option<u64>,
+        coming: u64,
+    ) -> Result<()> {
+        self.takes = Takes::Nothing;
+        self.validate_beside(system, fs, state, size, coming)
     }
-    /// Like `validate_free`, once `coming` more bytes reach the card.
-    pub fn validate_coming(&self, system: &dyn System, fs: &dyn Fs, size: Option<u64>, coming: u64) -> Result<()> {
-        self.validate_in(system, size, |_| fs.space().map(|space| space.free.saturating_sub(coming)))
+    /// The most card bytes its files take, in whole clusters.
+    #[inline(never)]
+    #[optimize(size)]
+    fn card_bytes(&self, fs: &dyn Fs, size: Option<u64>) -> u64 {
+        if self.package != Package::Cia || self.media() != Media::Sd {
+            return 0;
+        }
+        let head = &self.buffer[..self.length];
+        let start = cia::Header::parse(head).map_or(0, |header| header.content_offset());
+        let cluster = fs.cluster().filter(|bytes| *bytes > 0).or(Some(1));
+        // Without a readable list, all of it counts as one.
+        let whole = undo::file_most(self.total.max(size.unwrap_or(0)), cluster);
+        let mut sum = start;
+        let listed = cia::each_content(head, &mut |size| sum = sum.saturating_add(undo::file_most(size, cluster)));
+        if listed == Some(true) { sum.max(whole) } else { whole }
     }
     /// Refuses what this console never installs, or not now.
     pub fn refuse(&self, system: &dyn System) -> Result<()> {
@@ -169,17 +212,27 @@ impl Prefix {
         }
         Ok(())
     }
-    /// Refuses what cannot install; `room` gives the card's free bytes.
-    fn validate_in(
-        &self,
+    /// Refuses what cannot install once `coming` more bytes came.
+    #[optimize(size)]
+    fn validate_beside(
+        &mut self,
         system: &dyn System,
+        fs: &dyn Fs,
+        state: &State,
         size: Option<u64>,
-        room: impl FnOnce(u64) -> io::Result<u64>,
+        coming: u64,
     ) -> Result<()> {
         self.refuse(system)?;
+        self.needs = self.card_bytes(fs, size);
         let need = size.unwrap_or(self.total);
+        let all = self.needs.saturating_add(coming);
         match self.media() {
-            Media::Sd if need > room(need)? => Err(Fault::from(Failure::SdFull)),
+            Media::Sd if self.takes == Takes::Nothing && all > undo::spare(fs, state)? => {
+                Err(Fault::from(Failure::SdFull))
+            }
+            Media::Sd if self.takes != Takes::Nothing && !undo::has_room(fs, state, all)? => {
+                Err(Fault::from(Failure::SdFull))
+            }
             Media::Nand => {
                 let room = if title_id::is_dsiware(self.title) { system.twl_space() } else { system.info().nand };
                 if room.is_some_and(|space| need > space.free) {

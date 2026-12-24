@@ -10,11 +10,13 @@ use crate::undo::{self, Item, Keeping};
 const MB: u64 = 1 << 20;
 const GB: u64 = 1 << 30;
 
-/// A card: free room is its capacity less its files.
+/// A card: free room is its capacity less its contents.
 struct Capped {
     inner: HostFs,
     root: PathBuf,
     capacity: u64,
+    /// The package installed on it.
+    installed: Arc<Mutex<Vec<u8>>>,
 }
 
 fn used(path: &Path) -> u64 {
@@ -55,7 +57,8 @@ impl Fs for Capped {
         self.inner.rename(from, to)
     }
     fn space(&self) -> io::Result<Space> {
-        Ok(Space { free: self.capacity.saturating_sub(used(&self.root)), total: self.capacity })
+        let used = used(&self.root) + self.installed.lock().unwrap().len() as u64;
+        Ok(Space { free: self.capacity.saturating_sub(used), total: self.capacity })
     }
 }
 
@@ -70,10 +73,11 @@ fn sized(root: &Path, path: &str, bytes: u64) {
 fn capped(name: &str, capacity: u64, kept: usize, each: u64) -> (Rig, Arc<Capped>) {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/install-unit").join(format!("room-{name}"));
     std::fs::remove_dir_all(&root).ok();
-    let fs = Arc::new(Capped { inner: HostFs::new(&root).unwrap(), root: root.clone(), capacity });
     let mut system = HostSystem::default();
     system.info.ip = OWN.into();
     let system = Arc::new(system);
+    let (inner, installed) = (HostFs::new(&root).unwrap(), system.installed.clone());
+    let fs = Arc::new(Capped { inner, root: root.clone(), capacity, installed });
     let state = State::new(Settings::default());
     for n in 0..kept {
         let path = format!("/old{n}.bin");
@@ -176,5 +180,5 @@ fn a_card_install_still_takes_room_from_undo_where_a_link_does_not() {
     rig.settle();
     assert_eq!(rig.failure("big.cia"), None);
     assert_eq!(rig.installed(), [TITLE]);
-    assert!(kept(&rig, &fs).len() < 3, "the oldest entries made room");
+    assert_eq!(kept(&rig, &fs).len(), 0, "the entries made room");
 }
