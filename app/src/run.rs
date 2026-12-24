@@ -28,6 +28,7 @@ use ui::slide::Slide;
 
 use self::input::{Combo, Pressed};
 use crate::app::App;
+use crate::crash;
 use crate::done;
 use crate::language;
 use crate::lights::{Lights, Wait};
@@ -159,6 +160,7 @@ impl Loop {
         plat::hook_apt();
         plat::repeat_keys(KEY_REPEAT_DELAY, KEY_REPEAT_INTERVAL);
         let app = App::new(plat.clone(), sd);
+        crash::tell(&app);
         done::restore(&app);
         server::install::link::read_unfinished(app.storages.as_ref(), &app.state);
         app.state.scan_card_too();

@@ -34,6 +34,7 @@ const SKIPPED_FUNCTIONS: &[(&str, &str)] = &[
     ("app/src/app/settings.rs", "flush_settings"),
     ("app/src/app/settings.rs", "save"),
     ("app/src/app/settings.rs", "read_views"),
+    ("app/src/crash.rs", "tell"),
     ("app/src/done.rs", "restore"),
     ("app/src/done.rs", "keep_done"),
     ("app/src/homebrew.rs", "new"),

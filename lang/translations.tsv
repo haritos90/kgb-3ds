@@ -459,6 +459,7 @@ log_date_failed	SMALL	316	53	DATE {path}: {cause}
 log_worker_not_started	SMALL	316	53	START {worker}: {cause}
 log_job_not_started	SMALL	316	53	START {job}: {cause}
 log_log_saved	SMALL	316	53	SAVE log {path}
+log_crash_kept	SMALL	316	53	SAVE crash {path}
 log_log_not_saved	SMALL	316	53	SAVE log: {cause}
 log_screenshot_saved	SMALL	316	53	SAVE screenshot {paths} in {took} s
 log_screenshot_not_saved	SMALL	316	53	SAVE screenshot: {cause}

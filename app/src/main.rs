@@ -5,6 +5,7 @@
 // The modules `lib.rs` lists, built here as one crate.
 mod app;
 mod buttons;
+mod crash;
 mod done;
 mod homebrew;
 mod language;

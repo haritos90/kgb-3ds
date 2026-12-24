@@ -21,6 +21,7 @@ use server::platform::{HMAC_BYTES, Handoff, Media, PARAMETER_BYTES, Power};
 use super::am;
 use super::camera;
 use super::clock::system_time;
+use super::fs::Sd;
 use super::info::relaunches;
 use super::led;
 use super::linear;
@@ -28,6 +29,7 @@ use super::motion;
 use super::result::check;
 use super::sound;
 use super::wifi::stay_connected;
+use crate::crash;
 use crate::platform::{Away, Behind};
 
 const POWER_OFF_NOTIFICATION: u32 = 0x203;
@@ -259,13 +261,16 @@ impl Drop for Held {
     }
 }
 
-/// Shows the screen thread's panics, on lit screens.
+/// Keeps the screen thread's panics, and shows them lit.
 pub fn hook_panics() {
     ctru::set_panic_hook(true);
     let applet = std::panic::take_hook();
     let screen = std::thread::current().id();
     std::panic::set_hook(Box::new(move |info| {
         if std::thread::current().id() == screen {
+            if let Ok(sd) = Sd::open() {
+                crash::keep(&sd, &info.to_string());
+            }
             camera::suspend();
             relight();
             led::clear();

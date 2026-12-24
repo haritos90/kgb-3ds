@@ -5,6 +5,7 @@
 
 pub mod app;
 pub mod buttons;
+pub mod crash;
 pub mod done;
 mod homebrew;
 pub mod language;
