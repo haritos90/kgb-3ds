@@ -1,6 +1,7 @@
 //! Spooled package uploads queued behind a running install.
 
 use std::net::IpAddr;
+use std::sync::Arc;
 
 use super::super::crowd::Crowd;
 use super::super::prefix::{Checked, Prefix};
@@ -16,7 +17,7 @@ use crate::pump::{self, Buffer, Sink};
 use crate::signature::Release;
 use crate::state::{Active, Claimed, Job, Kind, Subject, UploadTag};
 use crate::title_id;
-use crate::undo;
+use crate::undo::Room;
 use crate::upload::{self, End, Limited, Span};
 use crate::{card, card::FAT_FILE_MAX_BYTES, card::dirs::QUEUE};
 
@@ -44,15 +45,16 @@ impl Spool<'_> {
     }
 }
 
+/// Plans room for `coming` bytes of a spool.
+fn room(runtime: &Runtime, coming: u64) -> Result<Arc<Room<'static>>> {
+    Room::admit(&runtime.card, &runtime.state, coming, Failure::SpoolFull)
+}
+
 pub(super) fn fits(runtime: &Runtime, total: Option<u64>) -> Result<()> {
     if total.is_some_and(|n| n > FAT_FILE_MAX_BYTES) {
         return Err(Failure::SpoolFatLimit.into());
     }
-    let free = undo::make_room(runtime.card.as_ref(), &runtime.state, total.unwrap_or(0))?;
-    if total.is_some_and(|n| n > free) {
-        return Err(Failure::SpoolFull.into());
-    }
-    Ok(())
+    room(runtime, total.unwrap_or(0)).map(drop)
 }
 
 /// Starts a spool file with the bytes read so far.
@@ -67,13 +69,15 @@ pub(super) fn start(
 ) -> Result<Spooled> {
     let peer = connection.peer;
     card::ensure_dirs(runtime.card.as_ref(), QUEUE)?;
-    let sink = Sink::File(runtime.fs.create(to.file, total)?);
+    let room = room(runtime, total.unwrap_or(0))?;
+    let sink = Sink::File(room.file(runtime.fs.as_ref(), to.file, 0, u64::MAX)?);
+    let most = total.is_none().then(|| room.most().saturating_sub(prefix.length as u64));
     let active = runtime.state.begin_from(peer, to.job(), size, 0);
     let versions = prefix.versions(runtime.system.as_ref());
     runtime.installer.mark_transfer(&active.transfer, &prefix, versions);
     let seed = prefix.seed.take();
     let head = Some((prefix.buffer, prefix.length));
-    let spooled = pump_into(runtime, connection, (sink, head), &active, to, seed);
+    let spooled = pump_into(runtime, connection, (sink, head), most, &active, to, seed);
     pass_on(active, &spooled, claimed, to, peer);
     spooled
 }
@@ -114,11 +118,10 @@ pub(super) fn append(
     if seed.as_ref().is_some_and(cia::SeedWatch::needs_seed) {
         active.transfer.set_needs_seed(true);
     }
-    let spooled = runtime
-        .fs
-        .append(to.file, Some(span.total))
-        .map_err(Into::into)
-        .and_then(|file| pump_into(runtime, connection, (Sink::File(file), None), &active, to, seed));
+    let spooled = room(runtime, span.total - span.start).and_then(|room| {
+        let file = room.file(runtime.fs.as_ref(), to.file, span.start, u64::MAX)?;
+        pump_into(runtime, connection, (Sink::File(file), None), None, &active, to, seed)
+    });
     pass_on(active, &spooled, claimed, to, peer);
     spooled
 }
@@ -142,13 +145,13 @@ fn pump_into(
     runtime: &Runtime,
     connection: &mut Connection,
     (sink, prefix): (Sink, Option<(Buffer, usize)>),
+    most: Option<u64>,
     active: &Active,
     to: &Spool,
     mut seed: Option<cia::SeedWatch>,
 ) -> Result<Spooled> {
     let held = prefix.as_ref().map_or(0, |(_, length)| *length as u64);
-    let free = runtime.fs.space()?.free.saturating_sub(held);
-    let mut limited = Limited::for_card(connection, free, active.transfer.done() + held);
+    let mut limited = Limited::for_card(connection, most, active.transfer.done() + held);
     let mut watched = Checked::new(&mut limited, None, seed.as_mut(), Some(&active.transfer));
     let (result, sink) = match prefix {
         Some(head) => pump::upload_prefixed(

@@ -5,12 +5,12 @@ use std::sync::Arc;
 
 use super::index::{self, Adopted, Stored};
 use super::record::{Book, Entry, Kind as ItemKind, stored_at};
-use super::{ENTRIES_MAX, ITEMS_MAX, open, publish};
+use super::{ENTRIES_MAX, ITEMS_MAX, full, is_full, open, publish};
 use crate::card;
 use crate::failure::{Failure, Fault};
 use crate::paths;
 use crate::platform::Fs;
-use crate::state::{Job, JobEnd, Kind, Note, Reach, State, Subject, Transfer, UndoSummary};
+use crate::state::{Job, JobEnd, Kind, Note, Reach, Short, State, Subject, Transfer, UndoSummary};
 
 /// No card's cluster is larger; rounding up by it overstates.
 const CLUSTER_MOST: u64 = 256 << 10;
@@ -23,16 +23,23 @@ const ROW_LETTERS: u64 = 13;
 
 /// Entries that may leave unasked; ticket copies never do.
 fn droppable(book: &Book) -> impl Iterator<Item = &Entry> {
-    book.entries.iter().filter(|entry| !entry.holds_tickets() && !book.is_held(entry))
+    book.entries.iter().filter(|entry| is_droppable(book, entry))
+}
+
+fn is_droppable(book: &Book, entry: &Entry) -> bool {
+    !entry.holds_tickets() && !book.is_held(entry)
 }
 
 /// Takes the oldest `count` droppable entries off `book`.
 #[inline(never)]
 #[optimize(size)]
 fn take_oldest(book: &mut Book, count: usize) -> Vec<Entry> {
-    let ids: Vec<u32> = droppable(book).take(count).map(|entry| entry.id).collect();
-    let (gone, kept) = std::mem::take(&mut book.entries).into_iter().partition(|entry| ids.contains(&entry.id));
-    book.entries = kept;
+    let mut gone = Vec::new();
+    while gone.len() < count
+        && let Some(at) = book.entries.iter().position(|entry| is_droppable(book, entry))
+    {
+        gone.push(book.entries.remove(at));
+    }
     gone
 }
 
@@ -116,12 +123,21 @@ pub(super) fn settle(
             Err(error) => state.log(Note::remove_failed(&entry.folder(), &error)),
         }
     }
-    index::write(fs, book)?;
+    let discard_all = |retired: &mut Vec<String>| {
+        for path in retired.drain(..) {
+            discard(fs, state, &path, transfer);
+        }
+    };
+    let mut written = index::write(fs, book);
+    // A full card has room for the index only then.
+    if written.as_ref().is_err_and(is_full) && !retired.is_empty() {
+        discard_all(&mut retired);
+        written = index::write(fs, book);
+    }
+    written?;
     publish(state, book);
     state.forget_undo(&ids);
-    for path in &retired {
-        discard(fs, state, path, transfer);
-    }
+    discard_all(&mut retired);
     Ok(())
 }
 
@@ -216,13 +232,6 @@ fn freeing(book: &Book, short: u64) -> usize {
     count.max(1)
 }
 
-/// Frees room for `needed` bytes, oldest entries first.
-#[optimize(size)]
-pub fn make_room(fs: &dyn Fs, state: &State, needed: u64) -> io::Result<u64> {
-    let free = fs.space()?.free;
-    if free >= needed { Ok(free) } else { clear_for(fs, state, needed) }
-}
-
 /// Bytes a file of `size` holds; unknown clusters overstate.
 #[optimize(size)]
 pub fn file_most(size: u64, cluster: Option<u64>) -> u64 {
@@ -242,62 +251,84 @@ fn table_most(found: &[crate::platform::Entry]) -> u64 {
     found.iter().map(rows).fold(2, u64::saturating_add).saturating_mul(ROW)
 }
 
-/// Most bytes freed by deleting `path`, cluster by cluster.
+/// Which side of the truth an estimate stays on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Bound {
+    Least,
+    Most,
+}
+
+/// Bytes freed by deleting `path`, cluster by cluster.
 #[optimize(size)]
-fn held_most(fs: &dyn Fs, path: &str, depth: usize, cluster: Option<u64>) -> u64 {
+fn held(fs: &dyn Fs, path: &str, depth: usize, cluster: Option<u64>, bound: Bound) -> u64 {
     let mut found = Vec::new();
     let mut each = |entry| {
         found.push(entry);
         true
     };
     if depth == 0 || fs.list(path, &mut each).is_err() {
-        return u64::MAX;
+        return if bound == Bound::Most { u64::MAX } else { 0 };
     }
+    let table = if bound == Bound::Most { file_most(table_most(&found), cluster) } else { 0 };
     let held = |entry: &crate::platform::Entry| {
         if entry.is_folder {
-            held_most(fs, &paths::join(path, &entry.name), depth - 1, cluster)
-        } else {
+            held(fs, &paths::join(path, &entry.name), depth - 1, cluster, bound)
+        } else if bound == Bound::Most || cluster.is_some() {
             file_most(entry.size, cluster)
+        } else {
+            entry.size
         }
     };
-    found.iter().map(held).fold(file_most(table_most(&found), cluster), u64::saturating_add)
-}
-
-/// Most bytes dropping `entry` frees, its record included.
-#[optimize(size)]
-fn entry_most(fs: &dyn Fs, entry: &Entry, cluster: Option<u64>) -> u64 {
-    if entry.has_stored() { held_most(fs, &entry.folder(), DEPTH_MOST, cluster) } else { 0 }
+    found.iter().map(held).fold(table, u64::saturating_add)
 }
 
 /// Whether dropping every droppable entry could free `short` bytes.
 #[optimize(size)]
-pub(super) fn could_free(fs: &dyn Fs, book: &Book, short: u64) -> bool {
+pub(super) fn could_free(fs: &dyn Fs, book: &Book, short: u64, bound: Bound) -> bool {
+    if droppable(book).map(Entry::bytes).sum::<u64>() >= short {
+        return true;
+    }
     let cluster = fs.cluster().filter(|bytes| *bytes > 0);
     // The index shrinks too, by at most what it holds.
-    let index = fs.stat(index::INDEX).map_or(0, |found| file_most(found.size, cluster));
-    let is_enough = |most: u64| most >= short;
-    is_enough(droppable(book).map(Entry::bytes).sum())
-        || is_enough(droppable(book).map(|entry| entry_most(fs, entry, cluster)).fold(index, u64::saturating_add))
+    let index = fs.stat(index::INDEX).ok().filter(|_| bound == Bound::Most);
+    let index = index.map_or(0, |found| file_most(found.size, cluster));
+    let of = |entry: &Entry| if entry.has_stored() { held(fs, &entry.folder(), DEPTH_MOST, cluster, bound) } else { 0 };
+    droppable(book).map(of).fold(index, u64::saturating_add) >= short
 }
 
-/// Drops the oldest entries until `needed` bytes are free.
+/// Drops the oldest for `short.now`, if all could free `short.whole`.
 #[inline(never)]
 #[optimize(size)]
-fn clear_for(fs: &dyn Fs, state: &State, needed: u64) -> io::Result<u64> {
-    let (_held, mut book) = open(fs, state)?;
-    let mut free = fs.space()?.free;
+pub(super) fn drop_for(fs: &dyn Fs, state: &State, book: &mut Book, short: Short, bound: Bound) -> io::Result<()> {
     // Too big even for an empty space: the history stays.
-    if !could_free(fs, &book, needed.saturating_sub(free)) {
-        return Ok(free);
+    if droppable(book).next().is_none() || !could_free(fs, book, short.whole, bound) {
+        return Err(full());
     }
-    while free < needed && droppable(&book).next().is_some() {
-        let count = freeing(&book, needed - free);
-        let gone = take_oldest(&mut book, count);
-        settle(fs, state, &book, &gone, None)?;
-        log_dropped(state, &gone);
-        free = fs.space()?.free;
+    let gone = take_oldest(book, freeing(book, short.now));
+    settle(fs, state, book, &gone, None)?;
+    log_dropped(state, &gone);
+    Ok(())
+}
+
+/// Free bytes once the oldest entries left for `needed`.
+#[inline(never)]
+#[optimize(size)]
+pub fn make_room(fs: &dyn Fs, state: &State, needed: u64) -> io::Result<u64> {
+    if fs.space()?.free >= needed {
+        return fs.space().map(|space| space.free);
     }
-    Ok(free)
+    let (_held, mut book) = open(fs, state)?;
+    loop {
+        let free = fs.space()?.free;
+        let short = needed.saturating_sub(free);
+        if short == 0 {
+            return Ok(free);
+        }
+        match drop_for(fs, state, &mut book, Short { now: short, whole: short }, Bound::Most) {
+            Err(error) if is_full(&error) => return Ok(free),
+            dropped => dropped?,
+        }
+    }
 }
 
 /// What the folder holds that the index does not say.

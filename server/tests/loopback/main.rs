@@ -39,6 +39,7 @@ mod press;
 mod reinstall;
 mod releases;
 mod remote;
+mod room;
 mod save_zip;
 mod saves;
 mod slow;

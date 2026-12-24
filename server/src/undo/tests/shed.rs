@@ -1,6 +1,6 @@
 use super::super::index::INDEX;
 use super::super::*;
-use super::{Card, LIMIT, MB, deleted};
+use super::{Card, LIMIT, MB, deleted, make_room};
 use crate::card::dirs;
 use crate::state::{Finished, Kind as JobKind, Reach};
 
@@ -421,34 +421,4 @@ fn an_allowance_counts_what_a_run_holds() {
     assert!(!room.takes(&Item::stored(Kind::Deleted, "/Nintendo 3DS/x", false, 1)), "not covered");
     let taken = (0..ITEMS_MAX).filter(|_| room.takes(&file(0))).count();
     assert_eq!(taken, ITEMS_MAX - 1, "one item is held");
-}
-
-#[test]
-fn entries_leave_for_bytes_only_as_they_arrive() {
-    let (mut card, state) = Card::new("arriving");
-    for name in ["/a", "/b", "/c"] {
-        card.sized(name, 20 * MB);
-        deleted(&card, &state, LIMIT, &[name]).unwrap();
-    }
-    card.capacity = Some(70 * MB);
-    let full = |planned: io::Result<Room<'_>>| Failure::of_io(&planned.err().unwrap());
-    assert_eq!(full(Room::plan(&card, &state, 90 * MB, MB)), Failure::StorageFull);
-    let mut room = Room::plan(&card, &state, 45 * MB, MB).unwrap();
-    assert!(!room.is_free());
-    assert_eq!(ids(&card, &state).len(), 3, "a stated size takes nothing");
-    let mut left = Vec::new();
-    for arrived in 1..=9 {
-        room.take(5 * MB).unwrap();
-        card.sized("/new", arrived * 5 * MB);
-        left.push(ids(&card, &state).len());
-    }
-    assert_eq!(left, [3, 2, 2, 2, 2, 1, 1, 1, 1]);
-    // Past the last entry no room is left.
-    let is_full = |arrived: &u64| {
-        let taken = room.take(5 * MB);
-        card.sized("/new", arrived * 5 * MB);
-        taken.is_err()
-    };
-    assert_eq!((10..=20).find(is_full), Some(14));
-    assert!(ids(&card, &state).is_empty());
 }

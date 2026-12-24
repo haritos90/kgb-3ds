@@ -26,7 +26,7 @@ pub use self::jobs::{forget_job, restore_in_job, restore_job};
 pub use self::keep::{Allowance, Deleting, Keeping, note_moves, would_keep};
 pub use self::record::{Entry, Item, Kind, Seen, subject_of};
 pub use self::restore::{Placed, Restored, restore};
-pub use self::room::Room;
+pub use self::room::{Room, Takes, create, has_room, sd_full, spare};
 pub use self::shed::{Leaving, Warned, file_most, forget, leaving, leaving_from, make_room, sweep};
 
 /// Most entries kept; the oldest leave first.
@@ -59,9 +59,14 @@ pub fn covers(path: &str) -> bool {
 
 /// Whether `error` says the card has no room.
 #[optimize(size)]
-fn is_full(error: &io::Error) -> bool {
+pub fn is_full(error: &io::Error) -> bool {
     let carried = Failure::carried(error);
     error.kind() == io::ErrorKind::StorageFull || matches!(carried, Some(Failure::StorageFull | Failure::SdFull))
+}
+
+/// The card has no room.
+fn full() -> io::Error {
+    Failure::StorageFull.io(io::ErrorKind::StorageFull)
 }
 
 /// Logs that the space did not take `what`.
@@ -77,7 +82,7 @@ pub fn delete_unkept(state: &State, what: Subject, error: io::Error) -> io::Resu
     if is_full(&error) { Ok(()) } else { Err(error) }
 }
 
-/// Publishes `book`'s entries as a lock-free UI snapshot.
+/// Publishes `book`'s next id, and its entries for the UI.
 #[optimize(size)]
 fn publish(state: &State, book: &Book) {
     let entries = book
@@ -92,6 +97,7 @@ fn publish(state: &State, book: &Book) {
         })
         .collect();
     state.set_undo_snapshot(entries);
+    state.rooms().next_entry = Some(book.next_id());
 }
 
 /// Locks the space; its book, rebuilt when the index fails.

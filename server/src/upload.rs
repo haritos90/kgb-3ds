@@ -2,6 +2,7 @@
 
 use std::io::{self, Read};
 use std::net::IpAddr;
+use std::sync::Arc;
 
 use crate::bytes;
 use crate::card::{self, FAT_FILE_MAX_BYTES, Wrap, metadata, parent_exists};
@@ -15,7 +16,7 @@ use crate::platform::{Entry, FileWrite, System};
 use crate::pump::{self, Sink, Source};
 use crate::state::Note;
 use crate::state::{Claimed, Job, JobEnd, Kind, State, Subject, Transfer, UploadAsk};
-use crate::undo;
+use crate::undo::Room;
 
 /// Identifies one resumable upload across its ranges.
 pub const UPLOAD_HEADER: &str = concat!("x-", lang::app_id!(), "-upload");
@@ -106,7 +107,6 @@ struct Incoming<'a> {
     span: Option<Span>,
     /// The whole size, when the client gave it.
     total: Option<u64>,
-    free: u64,
     replaces: bool,
     /// The client forbade replacing a file.
     is_new_only: bool,
@@ -120,13 +120,12 @@ struct Failed {
     keeps: bool,
 }
 
-/// What an incoming file replaces, and its room.
+/// What an incoming file replaces, and its size.
 struct Admitted {
     span: Option<Span>,
     old: Option<Entry>,
     is_new_only: bool,
     total: Option<u64>,
-    free: u64,
 }
 
 /// Checks a body may come before it is read.
@@ -152,12 +151,7 @@ fn admit(runtime: &Runtime, request: &Request, path: &str) -> Result<Admitted> {
     if total.is_some_and(|n| n > FAT_FILE_MAX_BYTES) {
         return Err(Failure::FatLimit.into());
     }
-    // Room for the body comes from the undo space first.
-    let free = undo::make_room(runtime.card.as_ref(), &runtime.state, request.length.unwrap_or(0))?;
-    if request.length.is_some_and(|n| n > free) {
-        return Err(Failure::SdFull.into());
-    }
-    Ok(Admitted { span, old, is_new_only, total, free })
+    Ok(Admitted { span, old, is_new_only, total })
 }
 
 /// Takes a file in; listed, even refused, when `is_listed`.
@@ -179,7 +173,7 @@ pub(crate) fn put(
         fault
     };
     let token = token(request).map_err(refused)?;
-    let Admitted { span, old, is_new_only, total, free } = admit(runtime, request, path).map_err(refused)?;
+    let Admitted { span, old, is_new_only, total } = admit(runtime, request, path).map_err(refused)?;
     let ask = match span {
         Some(span) if span.start > 0 => UploadAsk::Resume { peer, total: span.total, token },
         _ => UploadAsk::Start { peer, token, is_ranged: span.is_some() },
@@ -191,7 +185,7 @@ pub(crate) fn put(
     reap_parts(runtime, &claimed);
     let part = part_path(path);
     let replaces = old.is_some();
-    let target = Incoming { path, part: &part, span, total, free, replaces, is_new_only, is_listed };
+    let target = Incoming { path, part: &part, span, total, replaces, is_new_only, is_listed };
     receive(runtime, connection, &target, &claimed).map_err(|failed| {
         if !failed.keeps {
             drop_part(runtime, &claimed, &part);
@@ -209,22 +203,28 @@ fn receive(
     to: &Incoming,
     claimed: &Claimed,
 ) -> std::result::Result<Put, Failed> {
-    let start = to.span.map_or(0, |span| span.start);
+    let (peer, start) = (connection.peer, to.span.map_or(0, |span| span.start));
     // A resumed range keeps what it had before this request.
     let kept = |error: Fault| Failed { error, keeps: start > 0 };
     let kind = if to.replaces { Kind::Replace } else { Kind::Upload };
     let job = Job::new(kind, Subject::Path(to.path.into()));
     let total = to.total.unwrap_or(0);
-    let resumed =
-        if to.is_listed { runtime.state.resume_held(&job, claimed.lease, connection.peer, total, start) } else { None };
+    let resumed = if to.is_listed { runtime.state.resume_held(&job, claimed.lease, peer, total, start) } else { None };
     if claimed.is_restart && resumed.is_none() && to.is_listed {
         runtime.state.end_held(|held| held.path() == Some(to.path), &JobEnd::Cancelled);
     }
     let had_held = resumed.is_some();
     let begin = if to.is_listed { State::begin_from } else { State::begin_unlisted };
-    let mut active = resumed.unwrap_or_else(|| begin(&runtime.state, connection.peer, job, total, start));
-    let file = match open_part(runtime, to, claimed, start) {
-        Ok(file) => file,
+    let mut active = resumed.unwrap_or_else(|| begin(&runtime.state, peer, job, total, start));
+    // One that begins again leaves its old bytes.
+    if start == 0 && claimed.is_restart {
+        drop_part(runtime, claimed, to.part);
+    }
+    let coming = total.saturating_sub(start);
+    let opened = Room::admit(&runtime.card, &runtime.state, coming, Failure::SdFull)
+        .and_then(|room| Ok((open_part(runtime, to, &room, claimed, start)?, room.most())));
+    let (file, most) = match opened {
+        Ok(opened) => opened,
         // A failed resume waits for one that can go on.
         Err(error) if start > 0 => {
             if had_held {
@@ -240,7 +240,7 @@ fn receive(
             return Err(kept(error));
         }
     };
-    let mut limited = Limited::for_card(connection, to.free, start);
+    let mut limited = Limited::for_card(connection, to.total.is_none().then_some(most), start);
     let (result, sink) = pump::upload(
         runtime.system.as_ref(),
         Some(runtime.state.as_ref()),
@@ -258,7 +258,7 @@ fn receive(
         }
         End::Part(next) => {
             let token = if let Some(tag) = &claimed.tag {
-                let lease = claimed.claim.hold_part(total, connection.peer, tag.clone(), Some(to.part.into()));
+                let lease = claimed.claim.hold_part(total, peer, tag.clone(), Some(to.part.into()));
                 active.bind_lease(lease);
                 tag.as_str().into()
             } else {
@@ -270,7 +270,7 @@ fn receive(
         // Only a paused body with bytes stays to resume.
         End::Broken(error) if error.is_paused() && active.transfer.done() > 0 => {
             if let Some(tag) = &claimed.tag {
-                let lease = claimed.claim.hold_part(total, connection.peer, tag.clone(), Some(to.part.into()));
+                let lease = claimed.claim.hold_part(total, peer, tag.clone(), Some(to.part.into()));
                 active.bind_lease(lease);
             }
             Err(Failed { error, keeps: true })
@@ -290,15 +290,20 @@ fn receive(
     placed.map(|()| Put::Done { has_replaced: to.replaces, undo })
 }
 /// Starts the part file, or reopens it for a resume.
-fn open_part(runtime: &Runtime, to: &Incoming, claimed: &Claimed, start: u64) -> Result<Box<dyn FileWrite>> {
+fn open_part(
+    runtime: &Runtime,
+    to: &Incoming,
+    room: &Arc<Room<'static>>,
+    claimed: &Claimed,
+    start: u64,
+) -> Result<Box<dyn FileWrite>> {
+    let fs = runtime.fs.as_ref();
     if start == 0 {
         claimed.claim.list_part(runtime.card.as_ref());
-        return Ok(runtime.fs.create(to.part, to.total)?);
+    } else if !metadata(fs, to.part)?.is_some_and(|entry| !entry.is_folder && entry.size == start) {
+        return Err(Failure::ResumeMismatch.into());
     }
-    match metadata(runtime.fs.as_ref(), to.part)? {
-        Some(entry) if !entry.is_folder && entry.size == start => Ok(runtime.fs.append(to.part, to.total)?),
-        _ => Err(Failure::ResumeMismatch.into()),
-    }
+    Ok(room.file(fs, to.part, start, u64::MAX)?)
 }
 /// Moves the finished part file over its target.
 fn place(runtime: &Runtime, to: &Incoming, transfer: &Transfer) -> Result<()> {
@@ -392,7 +397,7 @@ pub(crate) fn finish(result: io::Result<u64>, sink: Sink, transfer: &Transfer, s
         _ => End::Whole,
     }
 }
-/// A body capped at the card's free room.
+/// A body that ends where the card does.
 pub(crate) struct Limited<'a> {
     reader: &'a mut dyn Source,
     remaining: u64,
@@ -416,11 +421,11 @@ impl Limit {
     }
 }
 impl<'a> Limited<'a> {
-    /// Stops at the free space or the FAT limit.
-    pub fn for_card(reader: &'a mut dyn Source, free: u64, held: u64) -> Self {
-        let room = FAT_FILE_MAX_BYTES.saturating_sub(held);
-        let full = if free < room { Limit::Space } else { Limit::FatFile };
-        Limited { reader, remaining: free.min(room), full }
+    /// Stops at the FAT limit, or after `most` bytes.
+    pub fn for_card(reader: &'a mut dyn Source, most: Option<u64>, held: u64) -> Self {
+        let (file, most) = (FAT_FILE_MAX_BYTES.saturating_sub(held), most.unwrap_or(u64::MAX));
+        let full = if most < file { Limit::Space } else { Limit::FatFile };
+        Limited { reader, remaining: file.min(most), full }
     }
     fn limit(&self, bytes: &[u8]) -> usize {
         bytes.len().min(usize::try_from(self.remaining.saturating_add(1)).unwrap_or(usize::MAX))

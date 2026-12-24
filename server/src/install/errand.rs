@@ -63,6 +63,10 @@ impl Turn<'_> {
         self.installer.fs.as_ref()
     }
 
+    pub fn shared_fs(&self) -> &Arc<dyn Fs> {
+        &self.installer.fs
+    }
+
     pub fn state(&self) -> &Arc<State> {
         &self.installer.state
     }

@@ -1,5 +1,5 @@
 use super::super::*;
-use super::{Card, LIMIT, MB, deleted};
+use super::{Card, LIMIT, MB, deleted, make_room};
 
 const TITLE: u64 = 0x0004_0000_0019_4F00;
 const TICKET_BYTES: usize = 0x350;

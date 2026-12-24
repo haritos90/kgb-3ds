@@ -32,6 +32,7 @@ pub trait FileRead: Send {
 }
 
 pub trait FileWrite: Send {
+    /// Appends all of `buffer`, or may be called again.
     fn write(&mut self, buffer: &[u8]) -> io::Result<()>;
     /// Puts what was written on the card; stays open.
     fn sync(&mut self) -> io::Result<()> {

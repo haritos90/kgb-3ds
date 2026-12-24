@@ -15,7 +15,7 @@ use crate::net::waits::{LINK_HEAD_TIMEOUT, Watch};
 use crate::platform::{Answer, Fs, STATUS_OK, Said, System, Trust};
 use crate::pump::{self, Sink};
 use crate::state::{State, Transfer};
-use crate::undo::Room;
+use crate::undo::{Room, Takes};
 
 /// GitHub's downloads take one or two.
 const MOST_REDIRECTS: usize = 5;
@@ -26,24 +26,10 @@ const MOST_HOP_BYTES: usize = 4096;
 #[derive(Clone, Copy)]
 pub struct Web<'a> {
     pub system: &'a dyn System,
-    pub fs: &'a dyn Fs,
-    pub state: &'a State,
+    pub fs: &'a Arc<dyn Fs>,
+    pub state: &'a Arc<State>,
     pub transfer: &'a Arc<Transfer>,
     pub load: &'a Load,
-}
-
-/// A body whose bytes get their room as they arrive.
-struct Arriving<'a> {
-    body: &'a mut dyn Read,
-    room: Room<'a>,
-}
-
-impl Read for Arriving<'_> {
-    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
-        let read = self.body.read(buffer)?;
-        self.room.take(read as u64)?;
-        Ok(read)
-    }
 }
 
 /// Takes a body and its stated length.
@@ -112,17 +98,15 @@ impl Web<'_> {
                 return Err(Failure::FatLimit.io(io::ErrorKind::FileTooLarge));
             }
             self.load.take_bytes(size)?;
-            let room = Room::plan(self.fs, self.state, size, FREE_RESERVE_BYTES)?;
-            let sized = length.filter(|_| room.is_free());
+            let room = Room::shared(self.fs, self.state, size, FREE_RESERVE_BYTES, Takes::Later)?;
             let most = match length {
-                None if self.load.bytes_left() < room.left() => (self.load.bytes_left(), Failure::ScriptBytes),
-                length => (length.unwrap_or(room.left()), Failure::StorageFull),
+                None if self.load.bytes_left() < room.most() => (self.load.bytes_left(), Failure::ScriptBytes),
+                length => (length.unwrap_or(room.most()), Failure::StorageFull),
             };
             self.transfer.add_total(size);
-            let mut body = Arriving { body, room };
-            let mut incoming = Incoming::new(&mut body, self.transfer.clone(), length);
+            let sink = Sink::File(room.file(self.fs.as_ref(), path, 0, size)?);
+            let mut incoming = Incoming::new(body, self.transfer.clone(), length);
             incoming.most = Some(most);
-            let sink = Sink::File(self.fs.create(path, sized)?);
             let (written, sink) = pump::upload(self.system, Some(self.state), self.transfer, &mut incoming, sink);
             // The file closes before a failure removes it.
             let ended = match written {
@@ -135,11 +119,11 @@ impl Web<'_> {
             // What no head stated is counted as it came.
             let counted = ended
                 .and_then(|written| self.load.take_bytes(if length.is_none() { written } else { 0 }).map(|()| written));
-            counted.inspect_err(|_| discard(self.fs, path))
+            counted.inspect_err(|_| discard(self.fs.as_ref(), path))
         });
         match got.map_err(fault)? {
             0 => {
-                discard(self.fs, path);
+                discard(self.fs.as_ref(), path);
                 Err(Failure::InvalidReply.into())
             }
             _ => Ok(()),

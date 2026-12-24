@@ -1,6 +1,7 @@
 use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::index::INDEX;
 use super::*;
@@ -9,6 +10,8 @@ use crate::config::Settings;
 use crate::host::HostFs;
 use crate::platform::{Entry as Found, FileRead, FileWrite, Space};
 
+mod capped;
+mod room;
 mod shed;
 mod tickets;
 
@@ -26,6 +29,10 @@ pub(super) struct Card {
     /// The index cannot be written.
     pub is_index_stuck: bool,
     pub cluster: Option<u64>,
+    /// Its free room cannot be read.
+    pub is_unread: bool,
+    /// Times the free room was read.
+    pub spaces: AtomicUsize,
 }
 
 impl Card {
@@ -37,7 +44,16 @@ impl Card {
         std::fs::write(root.join("games/deep/b.txt"), b"beta").unwrap();
         let inner = HostFs::new(&root).unwrap();
         (
-            Card { root, inner, refused: None, capacity: None, is_index_stuck: false, cluster: None },
+            Card {
+                root,
+                inner,
+                refused: None,
+                capacity: None,
+                is_index_stuck: false,
+                cluster: None,
+                is_unread: false,
+                spaces: AtomicUsize::new(0),
+            },
             State::new(Settings::default()),
         )
     }
@@ -98,10 +114,16 @@ impl Fs for Card {
         if self.is_index_stuck && path == crate::card::part_path(INDEX) {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
-        self.inner.create(path, size)
+        match self.capacity {
+            Some(total) => capped::File::open(&self.root, total, path, (0, size)),
+            None => self.inner.create(path, size),
+        }
     }
     fn append(&self, path: &str, size: Option<u64>) -> io::Result<Box<dyn FileWrite>> {
-        self.inner.append(path, size)
+        match self.capacity {
+            Some(total) => capped::File::open(&self.root, total, path, (self.stat(path)?.size, size)),
+            None => self.inner.append(path, size),
+        }
     }
     fn mkdir(&self, path: &str) -> io::Result<()> {
         self.has_room()?;
@@ -121,6 +143,10 @@ impl Fs for Card {
         self.inner.rename(from, to)
     }
     fn space(&self) -> io::Result<Space> {
+        self.spaces.fetch_add(1, Ordering::Relaxed);
+        if self.is_unread {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
         let Some(total) = self.capacity else { return self.inner.space() };
         Ok(Space { free: total.saturating_sub(Card::used(&self.root)), total })
     }
@@ -138,6 +164,15 @@ pub(super) fn deleted(card: &Card, state: &State, limit: u64, paths: &[&str]) ->
     let mut keeping = Keeping::plan(card, state, limit, paths.iter().map(item).collect()).unwrap()?;
     (0..paths.len()).for_each(|at| keeping.store(at).unwrap());
     keeping.close(None).unwrap()
+}
+
+/// Asks for `needed` bytes at once; what is free then.
+pub(super) fn make_room(card: &Card, state: &State, needed: u64) -> io::Result<u64> {
+    match Room::plan(card, state, needed, 0).and_then(|room| room.take(needed)) {
+        Err(error) if !is_full(&error) => return Err(error),
+        _ => {}
+    }
+    Ok(card.space()?.free)
 }
 
 fn last(state: &State) -> String {

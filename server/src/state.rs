@@ -35,6 +35,7 @@ mod press;
 mod programs;
 mod queue;
 mod remote;
+mod rooms;
 mod scans;
 pub mod sections;
 mod sessions;
@@ -71,6 +72,7 @@ pub use press::{MOST_PRESS_BYTES, MOST_PRESS_LINES, PageKey, Press, STICK_REACH,
 use programs::Programs;
 pub use queue::Queue;
 pub use remote::Leave;
+pub(crate) use rooms::{Rooms, Short};
 pub use scans::ScanPass;
 use sessions::Sessions;
 pub(crate) use sessions::{Era, Realm};
@@ -151,6 +153,10 @@ pub struct State {
     /// Held while undo changes; entries from its id on stay.
     undo: Mutex<Option<u32>>,
     undo_snapshot: Mutex<Option<Arc<[UndoSummary]>>>,
+    /// Card room that running jobs count on; locked after `undo`.
+    rooms: Mutex<Rooms>,
+    /// Locked after `undo` and before `rooms`.
+    making: Mutex<()>,
     /// Coordinates active replace set-asides, sweeps and journal saves.
     asides: asides::Asides,
     remote: remote::Remote,
@@ -223,6 +229,8 @@ impl State {
             devices: Roster::default(),
             undo: Mutex::default(),
             undo_snapshot: Mutex::new(None),
+            rooms: Mutex::default(),
+            making: Mutex::default(),
             asides: asides::Asides::default(),
             remote: remote::Remote::default(),
             mirror: mirror::Mirror::default(),

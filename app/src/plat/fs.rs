@@ -38,20 +38,20 @@ pub fn archive_space(media: FS_SystemMediaType) -> io::Result<Space> {
     Ok(Space { free: u64::from(resource.freeClusters) * cluster, total: u64::from(resource.totalClusters) * cluster })
 }
 
-/// Writes all of `buffer` from `*at`, moving `at` past it.
+/// Writes `buffer` from `*at`, moving `at` once all is written.
 pub fn write_all_at(h: Handle, at: &mut u64, buffer: &[u8]) -> io::Result<()> {
     let mut done = 0;
     while done < buffer.len() {
         let rest = &buffer[done..];
-        let mut n: u32 = 0;
+        let (from, mut n) = (*at + done as u64, 0u32);
         // SAFETY: an open file, `rest` to write, `n` live.
-        check(unsafe { FSFILE_Write(h, &raw mut n, *at, rest.as_ptr().cast::<c_void>(), rest.len() as u32, 0) })?;
+        check(unsafe { FSFILE_Write(h, &raw mut n, from, rest.as_ptr().cast::<c_void>(), rest.len() as u32, 0) })?;
         if n == 0 {
             return Err(io::ErrorKind::WriteZero.into());
         }
-        *at += u64::from(n);
         done += n as usize;
     }
+    *at += buffer.len() as u64;
     Ok(())
 }
 

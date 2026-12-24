@@ -13,7 +13,7 @@ use crate::pump::Buffer;
 use crate::state::Transfer;
 use crate::store::fetch::{Web, fault};
 use crate::store::unistore::{self, Apps, Info, MOST_FILE_BYTES};
-use crate::undo;
+use crate::undo::Room;
 
 /// Universal-DB's takes 665 bytes.
 const MOST_INFO_BYTES: u64 = 16 << 10;
@@ -21,7 +21,7 @@ const MOST_INFO_BYTES: u64 = 16 << 10;
 /// Writes a body to its part file while reading.
 struct Saving<'a> {
     body: Incoming<'a>,
-    file: Box<dyn FileWrite>,
+    file: Box<dyn FileWrite + 'a>,
     buffer: Buffer,
     /// Bytes of `buffer` not written yet.
     held: usize,
@@ -78,14 +78,14 @@ impl Sources {
         let part = part_path(&id.file());
         let mut found = None;
         let asked = web.get(link, &mut |length, body| {
-            let most = self.room(length)?;
-            card::ensure_dirs(web.fs, dirs::STORES)?;
+            let room = self.room(length)?;
+            card::ensure_dirs(web.fs.as_ref(), dirs::STORES)?;
             if web.transfer.job().kind.can_count_bytes() {
                 web.transfer.add_total(length.unwrap_or_default());
             }
             let mut incoming = Incoming::new(body, web.transfer.clone(), length);
-            incoming.most = Some(most);
-            let file = web.fs.create(&part, length)?;
+            incoming.most = Some((MOST_FILE_BYTES, Failure::ReplyTooLarge));
+            let file = room.open(web.fs.as_ref(), &part, 0, length.unwrap_or(0))?;
             let mut saving =
                 Saving { body: incoming, file, buffer: Buffer::default(), held: 0, transfer: web.transfer };
             found = unistore::read(&mut saving, known)?;
@@ -99,21 +99,17 @@ impl Sources {
         let link = found.as_ref().and_then(|apps: &Apps| apps.info.link.as_deref());
         let checked = asked.map_err(fault).and_then(|_| link.map_or(Ok(()), refuse_covered));
         if checked.is_err() || found.is_none() {
-            card::discard(web.fs, &part);
+            card::discard(web.fs.as_ref(), &part);
         }
         checked.map(|()| found)
     }
 
-    /// The most bytes to take, and what more would mean.
-    fn room(&self, length: Option<u64>) -> io::Result<(u64, Failure)> {
+    /// Room for a file of `length`, or for the longest.
+    fn room(&self, length: Option<u64>) -> io::Result<Room<'_>> {
         let size = length.unwrap_or(MOST_FILE_BYTES);
         if size > MOST_FILE_BYTES {
             return Err(Failure::ReplyTooLarge.io(io::ErrorKind::FileTooLarge));
         }
-        let needed = size + FREE_RESERVE_BYTES;
-        if undo::make_room(self.fs.as_ref(), &self.state, needed)? < needed {
-            return Err(Failure::StorageFull.io(io::ErrorKind::StorageFull));
-        }
-        Ok((MOST_FILE_BYTES, Failure::ReplyTooLarge))
+        Room::plan(self.fs.as_ref(), &self.state, size, FREE_RESERVE_BYTES)
     }
 }

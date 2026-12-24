@@ -219,8 +219,8 @@ impl Sources {
             *running = Some((id, active.transfer.clone()));
         }
         row.hand_over();
-        let (system, fs, load) = (self.system.as_ref(), self.fs.as_ref(), Load::of(bounds::FILES, bounds::BYTES));
-        let web = Web { system, fs, state: &self.state, transfer: &active.transfer, load: &load };
+        let (system, load) = (self.system.as_ref(), Load::of(bounds::FILES, bounds::BYTES));
+        let web = Web { system, fs: &self.fs, state: &self.state, transfer: &active.transfer, load: &load };
         // Those queued while closing come after its cancel.
         let is_over = active.transfer.is_cancelled() || self.state.is_closing();
         let result = if is_over { Err(Fault::cancelled()) } else { self.renew(&web, id, is_new) };
@@ -253,7 +253,7 @@ impl Sources {
         let _held = self.card.locked();
         // A removal cancels, then waits for the lock.
         if web.transfer.is_cancelled() {
-            card::discard(web.fs, &part_path(&id.file()));
+            card::discard(web.fs.as_ref(), &part_path(&id.file()));
             return Err(Fault::cancelled());
         }
         let now = match apps {

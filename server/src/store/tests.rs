@@ -258,7 +258,7 @@ fn the_downloads_of_a_run_share_its_bound() {
         rig.system.sites.serve(&link, Site::Body { bytes: b"123456".into(), length });
         let transfer = rig.state.unlisted(Job::new(Kind::Install, Subject::Name("Sample".into())));
         let load = Load::of(0, 11);
-        let (system, fs, state) = (rig.system.as_ref(), rig.fs.as_ref(), rig.state.as_ref());
+        let (system, fs, state) = (rig.system.as_ref(), &rig.fs, &rig.state);
         let web = Web { system, fs, state, transfer: &transfer, load: &load };
         assert_eq!((web.download(&link, "/one"), load.bytes_left()), (Ok(()), 5), "{length:?}");
         assert_eq!(web.download(&link, "/two").unwrap_err().failure, Failure::ScriptBytes, "{length:?}");
@@ -267,7 +267,7 @@ fn the_downloads_of_a_run_share_its_bound() {
     // A body without an end stops at the bound.
     rig.system.sites.serve(&link, Site::Body { bytes: vec![7; 8 << 20], length: None });
     let transfer = rig.state.unlisted(Job::new(Kind::Install, Subject::Name("Sample".into())));
-    let (system, fs, state) = (rig.system.as_ref(), rig.fs.as_ref(), rig.state.as_ref());
+    let (system, fs, state) = (rig.system.as_ref(), &rig.fs, &rig.state);
     let web = Web { system, fs, state, transfer: &transfer, load: &Load::of(0, 1 << 20) };
     assert_eq!(web.download(&link, "/two").unwrap_err().failure, Failure::ScriptBytes);
     assert!(transfer.done() <= 2 << 20, "{}", transfer.done());

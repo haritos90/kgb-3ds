@@ -237,8 +237,8 @@ impl Work<'_, '_> {
     }
 
     fn web(&self) -> Web<'_> {
-        let state: &State = self.turn.state();
-        Web { system: self.turn.system(), fs: self.turn.fs(), state, transfer: &self.transfer, load: &self.load }
+        let (fs, state) = (self.turn.shared_fs(), self.turn.state());
+        Web { system: self.turn.system(), fs, state, transfer: &self.transfer, load: &self.load }
     }
 
     /// Changes the card through `change`, which notes what it placed.

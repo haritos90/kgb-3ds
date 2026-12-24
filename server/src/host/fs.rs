@@ -151,7 +151,10 @@ impl HostWrite {
 }
 impl FileWrite for HostWrite {
     fn write(&mut self, buffer: &[u8]) -> io::Result<()> {
-        self.file.write_all(buffer)?;
+        if let Err(error) = self.file.write_all(buffer) {
+            self.file.seek(SeekFrom::Start(self.at))?;
+            return Err(error);
+        }
         self.at += buffer.len() as u64;
         Ok(())
     }
