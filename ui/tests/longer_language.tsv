@@ -16,7 +16,6 @@ control_previous	browse-viewer	touch button
 control_use_folder	chooser-empty	touch button
 control_when_done	activity-planned-server	touch button
 count_folders	sweep-mods	note in the page header
-count_stars	store-list-stars	date or stars column
 error_certificate_wrong_name	jobs-panel-install-certificate-refused	cause line on the job card
 error_interrupted	activity-row-interrupted	cause line on the job card
 error_list_stale	activity-row-warning	cause line on the job card
@@ -79,8 +78,10 @@ prompt_purchases_next	sweep-tickets-ask-waiting	question line
 prompt_replace_changed	editor-ask-changed	question title
 prompt_tickets_later	sweep-tickets-ask-waiting	question hint
 release_code	titles-panel-ds	label in the title card's table
+release_here_yes	store-panel-installed	value beside its label on the card
 release_latest	titles-panel-homebrew	label in the title card's table
 release_released	store-games-released	sort beside the pills
+release_up_to_date	store-panel-newest	line under the installed version
 setting_last	titles-panel	label in the title card's table
 setting_list_downloads	updates-choice-list	picker row beside default mark
 setting_list_installs	updates-choice-list	picker row
@@ -106,6 +107,7 @@ value_all_content	titles-ticket	ticket fact value
 value_launches	titles-ticket-widest	ticket fact value
 value_stereo	music-playing	format readout beside state
 view_sections_stay	titles-view	note on the View page
+view_short_stars	store-list-stars	sort beside the pills
 when_done_effect_server	activity-when-done-server-list	line of the When done list
 when_done_exit	when-done-planned	touch button
 when_done_note_server	activity-planned-server	note in the strip

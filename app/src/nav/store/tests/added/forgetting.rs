@@ -61,8 +61,8 @@ fn it_asks_says_what_stays_and_leaves_the_apps_on_the_card() {
     add(&mut bench, LINK);
     assert_eq!(stands(&mut bench)[1], ("Moth Radio".into(), Standing::Installed));
     go_to(&mut bench, "Moth Radio");
-    bench.press(Key::X);
-    assert_eq!(pairs(&menu(&mut bench))[1], ("Remove", ""));
+    bench.press(Key::A);
+    assert_eq!(pairs(&menu(&mut bench))[2], ("Remove", ""));
 }
 
 #[test]
@@ -76,7 +76,7 @@ fn while_it_is_fetched_the_fetch_ends_and_nothing_joins() {
     settle(&mut bench);
     let shown = added(&mut bench);
     assert_eq!((shown.store.as_str(), shown.list.check), ("shelf.unistore", StoreCheck::Checking));
-    bench.press(Key::X);
+    bench.press(Key::A);
     let offered = pairs(&menu(&mut bench)).iter().map(|(name, _)| name.to_string()).collect::<Vec<_>>();
     assert_eq!(offered, ["Search", "Clear search", "Check now", "Remove this store"]);
     assert!(!menu(&mut bench).rows.rows[2].is_enabled, "it is being checked");
@@ -171,8 +171,8 @@ fn a_store_gone_under_its_pages_and_sheets_leads_back_to_homebrew() {
         }
         match at {
             0 => {}
-            1 => drop(bench.press(Key::X)),
-            2 => drop(bench.press(Key::A)),
+            1 => drop(bench.press(Key::A)),
+            2 => drop(option(&mut bench, "Details")),
             3 => drop(bench.press(Key::Y)),
             4 => drop(sections(&mut bench)),
             5 => drop(option(&mut bench, "Install")),

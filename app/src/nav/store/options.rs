@@ -22,6 +22,8 @@ use crate::nav::{Ask, Control, Effect, Keys};
 /// The rows of Options, top to bottom.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Act {
+    /// Opens all that is known of the row.
+    Details,
     /// Installs the app, updates it, or installs it again.
     Run,
     /// Removes what the Store placed.
@@ -99,12 +101,12 @@ impl State {
         self.show_at(0);
         self.homebrew.show(name.clone());
         self.details.open();
-        (self.page, self.opened) = (Page::Details, Some(Target::App(name)));
+        (self.page, self.opened) = (Page::Details { is_from_options: false }, Some(Target::App(name)));
     }
 
     /// Keeps the cursor on the page's row; closes without it.
     pub(super) fn follow_opened(&mut self) {
-        if !matches!(self.page, Page::Options | Page::Details | Page::Shots { .. }) {
+        if !matches!(self.page, Page::Options | Page::Details { .. } | Page::Shots { .. }) {
             return;
         }
         let place = match &self.opened {
@@ -183,7 +185,15 @@ impl State {
             }
         };
         let forget = self.added.id().map(|_| Act::Forget);
-        own.into_iter().filter(|(_, is_shown)| *is_shown).map(|(act, _)| act).chain(LIST_ACTS).chain(forget).collect()
+        let details = (Act::Details, self.opened.is_some());
+        [details]
+            .into_iter()
+            .chain(own)
+            .filter(|(_, is_shown)| *is_shown)
+            .map(|(act, _)| act)
+            .chain(LIST_ACTS)
+            .chain(forget)
+            .collect()
     }
 
     /// `listed` as its store offers it.
@@ -289,7 +299,7 @@ impl State {
             Act::Remove => self.free_app(app).is_some(),
             Act::UpdateAll => self.has_free_update(app),
             Act::Later => matches!(self.later(), Some(Later::Add | Later::Remove)),
-            Act::Search | Act::Forget => true,
+            Act::Details | Act::Search | Act::Forget => true,
             Act::ClearSearch => self.chosen().search.is_active(),
             Act::CheckNow => match self.added.id() {
                 Some(id) => !self.added.is_fetching(id),
@@ -311,6 +321,7 @@ impl State {
         }
         let total = self.options.acts.len();
         self.place.step(keys.up_down, total, MENU_WINDOW);
+        self.place.scroll(keys.scroll, total, MENU_WINDOW);
         if let Some(row) = keys.row {
             self.place.tap(row, total, MENU_WINDOW);
         }
@@ -318,7 +329,7 @@ impl State {
         let Some(act) = self.ready_act().filter(|_| is_chosen) else { return Effect::None };
         let effect = self.act_on(app, act);
         // A closed keyboard comes back to Options.
-        if !matches!(act, Act::Search | Act::Shots) {
+        if !matches!(act, Act::Search | Act::Details | Act::Shots) {
             self.page = Page::Panel;
         }
         effect
@@ -334,6 +345,10 @@ impl State {
 
     fn act_on(&mut self, app: &App, act: Act) -> Effect {
         match act {
+            Act::Details => {
+                self.details.open();
+                self.page = Page::Details { is_from_options: true };
+            }
             Act::Run => return self.run_sheet(app),
             Act::Shots => self.open_shots(),
             Act::Remove => {
@@ -409,6 +424,7 @@ impl State {
                 plain(name, &why, Tone::Muted)
             };
             match act {
+                Act::Details => plain(Label::StoreDetails, "", Tone::Plain),
                 Act::Run => run(self.run_label()),
                 Act::Shots => plain(Label::StoreShots, &self.shots_count(), Tone::Muted),
                 Act::Remove => run(Label::StoreRemove),

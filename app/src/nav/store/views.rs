@@ -8,6 +8,7 @@ use server::views::{self, Line, direction, line_of};
 use ui::model::StoreSection;
 
 use super::State;
+use super::added::first_sort;
 use super::games::Games;
 use super::homebrew::Homebrew;
 
@@ -33,9 +34,10 @@ fn filter(line: Line, section: Section) -> Filter {
     line.word(FILTER).and_then(|key| Filter::of_key(section, key)).unwrap_or_default()
 }
 
-fn sort(line: Line, section: Section, filter: Filter) -> Sort {
-    let key = line.word(SORT).and_then(|key| SortKey::of_key(section, filter, key));
-    key.map_or(Sort::first(section, filter), |key| Sort { key, is_descending: line.is_descending(ORDER) })
+/// The order `line` keeps, if `filter` offers it.
+fn sort(line: Line, section: Section, filter: Filter) -> Option<Sort> {
+    let key = line.word(SORT).and_then(|key| SortKey::of_key(section, filter, key))?;
+    Some(Sort { key, is_descending: line.is_descending(ORDER) })
 }
 
 fn sort_words(sort: Sort) -> [(&'static str, &'static str); 2] {
@@ -43,8 +45,9 @@ fn sort_words(sort: Sort) -> [(&'static str, &'static str); 2] {
 }
 
 impl Homebrew {
-    fn viewed(line: Line) -> Homebrew {
-        let mut apps = Homebrew::sorted(sort(line, Section::Homebrew, Filter::All));
+    /// The apps as `line` left them, else ordered by `first`.
+    fn viewed(line: Line, first: Sort) -> Homebrew {
+        let mut apps = Homebrew::sorted(sort(line, Section::Homebrew, Filter::All).unwrap_or(first));
         apps.chosen.filter = filter(line, Section::Homebrew);
         apps.category = line.word(CATEGORY).map(String::from);
         apps
@@ -60,8 +63,8 @@ impl Homebrew {
 impl Games {
     fn view_as(&mut self, line: Line, later: Line) {
         self.chosen.filter = filter(line, Section::Games);
-        self.sort = sort(line, Section::Games, Filter::All);
-        self.later_sort = sort(later, Section::Games, Filter::PlayLater);
+        self.sort = sort(line, Section::Games, Filter::All).unwrap_or(self.sort);
+        self.later_sort = sort(later, Section::Games, Filter::PlayLater).unwrap_or(self.later_sort);
         self.kind = line.word(KIND).and_then(Listed::of_key).filter(|kind| KINDS.contains(kind));
         self.genre = line.word(GENRE).and_then(Genre::of_key);
         self.is_one_per_game = line.word(COPIES).map_or(self.is_one_per_game, |copies| copies != ALL_COPIES);
@@ -86,9 +89,9 @@ impl State {
     /// The tab as `views` left it.
     pub fn viewed(views: &str) -> Box<State> {
         let mut state = State::new();
-        state.homebrew = Homebrew::viewed(line_of(views, HOMEBREW));
+        state.homebrew = Homebrew::viewed(line_of(views, HOMEBREW), state.homebrew.sort);
         state.games.view_as(line_of(views, GAMES), line_of(views, LATER));
-        let added = |line: Line| Some((StoreId::parse(line.list())?, Homebrew::viewed(line)));
+        let added = |line: Line| Some((StoreId::parse(line.list())?, Homebrew::viewed(line, first_sort())));
         state.added.left = views::lines(views).filter_map(added).collect();
         let open = line_of(views, TAB).word(SECTION).unwrap_or_default();
         state.added.awaited = StoreId::parse(open);

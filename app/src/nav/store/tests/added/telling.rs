@@ -45,8 +45,11 @@ fn activity_names_adds_checks_and_installs() {
     assert!(!log.iter().any(|line| line.contains("hidden")), "{log:?}");
 }
 
-/// Taps the row of the open menu named `label`.
+/// Taps the open menu's row `label`, scrolled to.
 fn tap_row(bench: &mut Bench, label: &str) {
+    if !pairs(&menu(bench)).iter().any(|(name, _)| *name == label) {
+        bench.tap(Touch::Scroll(i32::MAX));
+    }
     let menu = menu(bench);
     let at = menu.rows.rows.iter().position(|row| row.name == label).expect(label);
     bench.tap(Touch::Row(at));
@@ -72,7 +75,7 @@ fn touch_alone_adds_a_store_uses_it_and_removes_it() {
     tap_answer(&mut bench, Key::Y);
     settle(&mut bench);
     assert_eq!(stands(&mut bench), [("Moth Radio".into(), Standing::Absent)]);
-    bench.tap(Touch::Key(Key::X));
+    bench.tap(Touch::Key(Key::A));
     tap_row(&mut bench, "Install");
     question(&mut bench);
     tap_answer(&mut bench, Key::Y);
@@ -84,7 +87,7 @@ fn touch_alone_adds_a_store_uses_it_and_removes_it() {
     bench.tap(Touch::Filter(0));
     assert_eq!(rows(&mut bench).len(), 1);
     for (label, title) in [("Remove", "Remove?"), ("Remove this store", "Remove this store?")] {
-        bench.tap(Touch::Key(Key::X));
+        bench.tap(Touch::Key(Key::A));
         tap_row(&mut bench, label);
         assert_eq!(prompt(&mut bench).title, title);
         tap_answer(&mut bench, Key::Y);

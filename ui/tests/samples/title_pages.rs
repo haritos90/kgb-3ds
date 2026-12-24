@@ -195,7 +195,10 @@ fn file_groups() -> Vec<FactGroup> {
 
 /// Package and play groups with dates past the clock.
 fn ahead_groups() -> Vec<FactGroup> {
-    let ahead = |group: FactGroup, at: Vec<usize>| FactGroup { ahead: at, note: text(Label::NoteClockAhead), ..group };
+    let ahead = |group: FactGroup, at: Vec<usize>| {
+        let toned = at.into_iter().map(|at| (at, Tone::Warn)).collect();
+        FactGroup { toned, note: text(Label::NoteClockAhead), ..group }
+    };
     let package = vec![
         fact(Label::FactFile, "/3ds/Checkpoint/Checkpoint.3dsx"),
         fact(Label::FactSize, "2.7 MB"),
@@ -233,7 +236,6 @@ pub(super) fn properties_bottom(name: &str, detail: &str, icon: Option<u32>, gro
         window: PROPERTY_WINDOW,
         shift: 0,
         header: None,
-        more: None,
         head: text(Label::HeadProperties),
         name: own(name),
         detail: own(detail),

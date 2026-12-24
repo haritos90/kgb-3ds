@@ -2,8 +2,9 @@
 
 use super::card::{panel, title_thumb};
 use super::header::wrapped;
+use super::ink;
 use super::measure::{
-    BODY_TOP, BUTTON_RADIUS, CARD_WIDTH, INSET_LEFT, INSET_RIGHT, MARGIN, TEXT_GAP, TIGHT_GAP, TITLE_ICON,
+    BODY_TOP, BUTTON_RADIUS, CARD_WIDTH, INSET_LEFT, INSET_RIGHT, MARGIN, MARK_SIDE, TEXT_GAP, TIGHT_GAP, TITLE_ICON,
 };
 use super::parts::{Rect, rect};
 use super::pill::{self, TAG_HEIGHT};
@@ -32,6 +33,8 @@ pub(super) const ABOUT_TOPS: [i32; 2] = [106, 119];
 pub(super) const ABOUT_LINE: i32 = 13;
 /// A fact's label keeps this room in the status line.
 const FACT_LABEL: i32 = 50;
+/// Stands for what no title list has told yet.
+const UNTOLD: &str = "—";
 
 /// One row of the box; its label may be empty.
 pub(super) struct BoxRow<'a> {
@@ -60,7 +63,9 @@ pub(super) fn boxed(canvas: &mut Canvas, rows: &[BoxRow]) {
         let end = put(canvas, Text::Caption, left, middle_baseline(Text::Caption, y, BOX_ROW), right - left, label);
         let room = if label.is_empty() { right - left } else { right - end - TIGHT_GAP };
         let pen = Text::Compact.inked(colors.tone(*tone));
-        put_right(canvas, pen, right, middle_baseline(pen, y, BOX_ROW), room, value);
+        // A long version keeps its number, at its end.
+        let value = path_ending(pen, value, room);
+        put_right(canvas, pen, right, middle_baseline(pen, y, BOX_ROW), room, &value);
     }
 }
 
@@ -71,13 +76,13 @@ pub(super) fn maker(canvas: &mut Canvas, left: i32, name: &str) {
 }
 
 /// The left column's row `at`: the tags that fit.
-pub(super) fn tags(canvas: &mut Canvas, (left, at): (i32, usize), names: &[String]) {
+pub(super) fn tags<'a>(canvas: &mut Canvas, (left, at): (i32, usize), names: impl IntoIterator<Item = &'a String>) {
     let colors = canvas.palette;
     let mut x = left;
     for name in names {
         let name = clip(Text::Detail, name, TAG_WIDTH, Cut::End);
         if x + pill::tag_w(&name) > LEFT_END {
-            break;
+            continue;
         }
         x = pill::tag(canvas, x, ROW_TOPS[at], &name, colors.muted_text, colors.tag) + TIGHT_GAP;
     }
@@ -94,32 +99,33 @@ pub(super) fn status(canvas: &mut Canvas, standing: Standing, label: Option<Labe
     (put(canvas, Text::Caption, left, caption, FACT_LABEL, canvas.label(label)) + TEXT_GAP, base)
 }
 
-/// Installed and latest versions, then the day alone.
+/// What is installed, the latest beside it, then the day.
 fn versions(canvas: &mut Canvas, app: &StoreDetail) {
-    let (is_update, has_installed) = (app.standing == Standing::Update, !app.installed.is_empty());
-    let mut rows = Vec::with_capacity(3);
-    if has_installed {
-        let tone = if is_update { Tone::Warn } else { Tone::Good };
-        rows.push(BoxRow { label: canvas.label(Label::ReleaseInstalled), value: &app.installed, tone });
-    }
-    if !(has_installed && app.standing == Standing::Installed) {
-        let tone = if is_update { Tone::Good } else { Tone::Plain };
-        rows.push(BoxRow { label: canvas.label(Label::ReleaseLatest), value: &app.version, tone });
-    }
-    rows.push(BoxRow { label: "", value: &app.day, tone: Tone::Muted });
-    boxed(canvas, &rows);
+    let (value, tone) = match app.standing {
+        Standing::Update => (app.installed.as_str(), Tone::Warn),
+        Standing::Installed if app.installed.is_empty() && app.is_newest => (app.version.as_str(), Tone::Good),
+        Standing::Installed => (app.installed.as_str(), Tone::Good),
+        Standing::Absent | Standing::New => (canvas.label(Label::ReleaseHereNo), Tone::Muted),
+        Standing::Listed | Standing::Missing | Standing::Unknown => (UNTOLD, Tone::Muted),
+    };
+    // Here, though nothing tells its version.
+    let value = if value.is_empty() { canvas.label(Label::ReleaseHereYes) } else { value };
+    let installed = BoxRow { label: canvas.label(Label::ReleaseInstalled), value, tone };
+    let latest = if app.is_newest {
+        BoxRow { label: "", value: canvas.label(Label::ReleaseUpToDate), tone: Tone::Good }
+    } else {
+        let tone = if app.standing == Standing::Update { Tone::Good } else { Tone::Plain };
+        BoxRow { label: canvas.label(Label::ReleaseLatest), value: &app.version, tone }
+    };
+    boxed(canvas, &[installed, latest, BoxRow { label: "", value: &app.day, tone: Tone::Muted }]);
 }
 
-/// Stars and the licence, on one row.
-fn stars(canvas: &mut Canvas, left: i32, app: &StoreDetail) {
-    let colors = canvas.palette;
+/// A star, then how many the app has.
+fn stars(canvas: &mut Canvas, left: i32, count: &str) {
     let y = ROW_TOPS[1];
-    let base = middle_baseline(Text::Value, y, TAG_HEIGHT);
-    let end = put(canvas, Text::Value, left, base, LEFT_END - left, &app.stars);
-    let left = if app.stars.is_empty() { left } else { end + TEXT_GAP };
-    if !app.licence.is_empty() && left + pill::tag_w(&app.licence) <= LEFT_END {
-        pill::tag(canvas, left, y, &app.licence, colors.muted_text, colors.tag);
-    }
+    ink::icon(canvas, ink::STAR, left, y + (TAG_HEIGHT - MARK_SIDE) / 2, MARK_SIDE, canvas.palette.text);
+    let left = left + MARK_SIDE + TIGHT_GAP;
+    put(canvas, Text::Value, left, middle_baseline(Text::Value, y, TAG_HEIGHT), LEFT_END - left, count);
 }
 
 /// The standing, then the title or file found.
@@ -190,10 +196,13 @@ pub(super) fn draw(canvas: &mut Canvas, app: &StoreDetail, twin: &str) {
         left = ICON.right() + 2 * TIGHT_GAP;
     }
     maker(canvas, left, &app.author);
-    stars(canvas, left, app);
-    // A store that counts no stars leaves no gap.
-    let at = if app.stars.is_empty() && app.licence.is_empty() { 1 } else { 2 };
-    tags(canvas, (left, at), &app.categories);
+    // Without stars the pills move up.
+    let at = if app.stars.is_empty() { 1 } else { 2 };
+    if !app.stars.is_empty() {
+        stars(canvas, left, &app.stars);
+    }
+    let licence = Some(&app.licence).filter(|licence| !licence.is_empty());
+    tags(canvas, (left, at), app.categories.iter().chain(licence));
     versions(canvas, app);
     found(canvas, app);
     about(canvas, app, twin);

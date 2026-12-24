@@ -24,8 +24,8 @@ fn a_cancelled_first_run_reads_as_not_installed_and_offers_remove() {
     bench.fake.host.sites.serve(&format!("{WEB}/late.bin"), site);
     run(&mut bench, "Install");
     wait_until(|| on_card(&bench, LANTERN).is_some(), "the first file");
-    bench.press(Key::X);
-    assert_eq!(pairs(&menu(&mut bench))[0], ("Install", "Queued"), "a second run waits");
+    bench.press(Key::A);
+    assert_eq!(pairs(&menu(&mut bench))[1], ("Install", "Queued"), "a second run waits");
     bench.press(Key::B);
     bench.app.cancel(Which::Every, Source::Console);
     go.store(true, Ordering::Release);
@@ -40,7 +40,7 @@ fn a_cancelled_first_run_reads_as_not_installed_and_offers_remove() {
     answer(&mut bench, Key::Y);
     finish(&mut bench);
     assert_eq!(on_card(&bench, LANTERN), None);
-    bench.press(Key::X);
+    bench.press(Key::A);
     assert!(pairs(&menu(&mut bench)).iter().all(|(name, _)| *name != "Remove"));
 }
 
@@ -111,7 +111,7 @@ fn remove_is_offered_while_anything_of_the_app_is_left() {
         bench.nav.titles.reload_homebrew();
         settle(&mut bench);
         assert_eq!(standing(&mut bench), Standing::Absent);
-        bench.press(Key::X);
+        bench.press(Key::A);
         let is_there = pairs(&menu(&mut bench)).iter().any(|(name, _)| *name == "Remove");
         bench.press(Key::B);
         assert_eq!(is_there, is_offered, "{path}");
@@ -146,7 +146,7 @@ fn an_app_the_store_did_not_place_has_no_remove() {
     bench.nav.titles.reload_homebrew();
     settle(&mut bench);
     assert_ne!(standing(&mut bench), Standing::Absent);
-    bench.press(Key::X);
+    bench.press(Key::A);
     assert!(pairs(&menu(&mut bench)).iter().all(|(name, _)| *name != "Remove"));
 }
 
@@ -179,7 +179,7 @@ fn a_note_left_aside_by_a_power_cut_still_offers_remove() {
     bench.nav.store = super::super::super::State::new();
     let mut bench = opened(bench);
     settle(&mut bench);
-    bench.press(Key::X);
+    bench.press(Key::A);
     assert!(pairs(&menu(&mut bench)).iter().any(|(name, _)| *name == "Remove"));
 }
 

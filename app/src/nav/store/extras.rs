@@ -93,7 +93,7 @@ impl Extras {
 impl State {
     /// Where the open page's app tells of itself.
     fn told(&self) -> Option<Told> {
-        let is_open = matches!(self.page, Page::Options | Page::Details | Page::Shots { .. });
+        let is_open = matches!(self.page, Page::Options | Page::Details { .. } | Page::Shots { .. });
         let listed = self.acted().filter(|_| is_open && self.section == StoreSection::Homebrew)?;
         let added = self.added.shelf().map(|shelf| Told::Row(shelf.clone(), listed.place));
         Some(added.unwrap_or_else(|| Told::File(listed.release.app.clone())))

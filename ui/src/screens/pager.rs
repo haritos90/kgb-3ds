@@ -2,7 +2,7 @@
 
 use super::BOTTOM;
 use super::bar;
-use super::button::{Button, Look, STACKED_HEIGHT, Tint};
+use super::button::Button;
 use super::card::{label_column, panel, title_thumb};
 use super::controls::{self, ROW_TOP};
 use super::files::kind_frame;
@@ -22,7 +22,7 @@ use crate::canvas::Canvas;
 use crate::font::{Cut, stays_with_previous};
 use crate::lang::{Label, Language, Locale};
 use crate::model::controls::arrows;
-use crate::model::{DumpPage, DumpRow, FactGroup, FactPage, FactRow, Pager, Pair, TextPage, Window};
+use crate::model::{DumpPage, DumpRow, FactGroup, FactPage, FactRow, Pager, Pair, TextPage, Tone, Window};
 use crate::text::Text;
 
 /// Rows of text and of facts on the top screen.
@@ -62,9 +62,6 @@ const RANGE_ROOM: i32 = 110;
 /// The position bar, and where a press takes it.
 const TRACK: Rect = rect(18, 102, 284, 12);
 const TRACK_REACH: Rect = rect(0, 90, BOTTOM.0, 42);
-/// The wide button between the card and the controls.
-const MORE: Rect = rect((BOTTOM.0 - MORE_WIDTH) / 2, 133, MORE_WIDTH, STACKED_HEIGHT);
-const MORE_WIDTH: i32 = 160;
 /// The rows' area on the page.
 const TEXT_AREA: Rect = rect(TOP_CARD.x, TEXT_TOP, TOP_CARD.w, TEXT_ROWS as i32 * TEXT_PITCH);
 const FACT_AREA: Rect = rect(TOP_CARD.x, FACT_TOP, TOP_CARD.w, PROPERTY_ROWS as i32 * FACT_PITCH);
@@ -163,12 +160,12 @@ pub fn property_rows(groups: &[FactGroup]) -> Vec<FactRow> {
         let parts = wrap(value, Text::Value, VALUE_RIGHT - value_left).into_iter();
         let labels = std::iter::once(label.clone()).chain(std::iter::repeat(String::new()));
         let values = parts.map(|(start, end)| value[start..end].to_string());
-        let is_ahead = group.ahead.contains(&at);
-        labels.zip(values).map(|(label, value)| FactRow::Fact { label, value, is_ahead }).collect::<Vec<_>>()
+        let tone = group.toned.iter().find(|(place, _)| *place == at).map_or(Tone::Plain, |(_, tone)| *tone);
+        labels.zip(values).map(|(label, value)| FactRow::Fact { label, value, tone }).collect::<Vec<_>>()
     };
     let group_rows = |group: &FactGroup| {
         let heading = FactRow::Heading(group.heading.clone());
-        let note = (!group.ahead.is_empty()).then(|| FactRow::Note(group.note.clone()));
+        let note = (!group.note.is_empty()).then(|| FactRow::Note(group.note.clone()));
         let part = |line: &str, (start, end)| FactRow::Line(line[start..end].to_string());
         let lines = group.lines.iter().flat_map(|line| {
             wrap(line, Text::Detail, VALUE_RIGHT - LABEL_LEFT).into_iter().map(move |at| part(line, at))
@@ -236,8 +233,8 @@ pub(super) fn properties(canvas: &mut Canvas, page: &FactPage) {
         for (top, row) in fact_tops(&page.rows.rows, page.shift) {
             match row {
                 FactRow::Heading(name) => heading_row(canvas, top, name),
-                FactRow::Fact { label, value, is_ahead } => {
-                    let ink = if *is_ahead { canvas.palette.warning } else { canvas.palette.text };
+                FactRow::Fact { label, value, tone } => {
+                    let ink = canvas.palette.tone(*tone);
                     fact_row(canvas, (top, page.value_left), label, value, ink);
                 }
                 FactRow::Line(text) => line_row(canvas, top, Text::Detail, text),
@@ -309,8 +306,7 @@ impl Page for Pager {
             Some(own) => Head::with(Header::new(&self.head, "").back(true), header::button(own.key, &own.label)),
             None => Header::new(&self.head, range(self, locale)).back(true).into(),
         };
-        let more = self.more.iter().map(|own| Button::new(own.key, own.label.as_str(), Look::Wide(Tint::Plain), MORE));
-        Shape::new(head, pads(locale.language).into_iter().chain(more).collect())
+        Shape::new(head, pads(locale.language))
     }
 
     fn body(&self, canvas: &mut Canvas, _: &Shape) {
@@ -387,7 +383,7 @@ mod tests {
     }
 
     fn fact(label: &str, value: &str) -> FactRow {
-        FactRow::Fact { label: label.into(), value: value.into(), is_ahead: false }
+        FactRow::Fact { label: label.into(), value: value.into(), tone: Tone::Plain }
     }
 
     #[test]
@@ -434,10 +430,10 @@ mod tests {
     #[test]
     fn dates_past_the_clock_warn_and_a_note_follows() {
         let facts = vec![Pair::new("Size", "1 MB"), Pair::new("Last", "2052-05-27")];
-        let group =
-            FactGroup { heading: "Play".into(), facts, ahead: vec![1], note: "Ahead".into(), ..FactGroup::default() };
+        let toned = vec![(1, Tone::Warn)];
+        let group = FactGroup { heading: "Play".into(), facts, toned, note: "Ahead".into(), ..FactGroup::default() };
         let rows = property_rows(&[group]);
-        let warned = FactRow::Fact { label: "Last".into(), value: "2052-05-27".into(), is_ahead: true };
+        let warned = FactRow::Fact { label: "Last".into(), value: "2052-05-27".into(), tone: Tone::Warn };
         assert_eq!(rows[1..], [fact("Size", "1 MB"), warned, FactRow::Note("Ahead".into())]);
     }
 }

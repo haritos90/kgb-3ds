@@ -209,7 +209,7 @@ class Choices(unittest.TestCase):
         self.assertEqual(
             [url.removeprefix("/:api/store/").removesuffix("&first=0&count=50") for url in asked],
             [
-                "homebrew?filter=all&sort=name&desc=0",
+                "homebrew?filter=all&sort=stars&desc=1",
                 "games?filter=all&copies=one&region=console&sort=name&desc=0",
                 "games?filter=all&genre=rpg&copies=one&region=JPN&sort=name&desc=0",
                 "games?filter=all&copies=all&sort=name&desc=0",
@@ -229,7 +229,7 @@ class Choices(unittest.TestCase):
 
     def test_every_list_opens_with_the_choices_it_was_left_with(self):
         *_, kept = run(
-            ("open", "homebrew"), ("rest",), ("storeSort", "stars"), ("storeChoose", {"filter": "installed"}), ("storeChoose", {"category": "utility"}),
+            ("open", "homebrew"), ("rest",), ("storeSort", "newest"), ("storeChoose", {"filter": "installed"}), ("storeChoose", {"category": "utility"}),
             ("section", "games"), ("storeChoose", {"genre": "rpg", "kind": "demo"}), ("storeSort", "released", 1), ("storeChoose", {"filter": "play_later"}), ("storeSort", "name"),
             ("kept",),
         )
@@ -237,7 +237,7 @@ class Choices(unittest.TestCase):
         self.assertEqual(
             [url.removeprefix("/:api/store/").removesuffix("&first=0&count=50") for url in asked],
             [
-                "homebrew?filter=installed&category=utility&sort=stars&desc=1",
+                "homebrew?filter=installed&category=utility&sort=newest&desc=1",
                 "games?filter=play_later&kind=demo&genre=rpg&copies=one&region=console&sort=name&desc=0",
                 "games?filter=all&kind=demo&genre=rpg&copies=one&region=console&sort=released&desc=0",
             ],
@@ -248,7 +248,7 @@ class Choices(unittest.TestCase):
         odd = {"section": "arcade", "homebrew": {"filter": "play_later"}, "games": {"filter": 5, "kind": "theme", "genre": "chess"}, "sort": {"homebrew": ["size", 1], "games": ["name", 7], "later": "x"}}
         for kept in (json.dumps(odd), "5", "null", "{", '{"sort":5,"games":null}'):
             *_, asked = run(("open", "homebrew"), ("rest",), ("open", "games"), ("rest",), ("asked",), kept={"store": kept})
-            self.assertIn("homebrew?filter=all&sort=name&desc=0", asked[0], kept)
+            self.assertIn("homebrew?filter=all&sort=stars&desc=1", asked[0], kept)
             self.assertIn("games?filter=all&copies=one&region=console&sort=name&desc=0", asked[1], kept)
             self.assertEqual(run(("left",), kept={"store": kept}), ["homebrew"], kept)
 

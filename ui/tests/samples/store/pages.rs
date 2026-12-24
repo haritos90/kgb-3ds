@@ -11,7 +11,7 @@ use super::super::lists::lone;
 use super::super::picture::{shot, whole};
 use super::super::title_menus::row as menu_row;
 use super::super::title_pages::{group, properties_bottom, properties_top};
-use super::super::{hints, language, own, text};
+use super::super::{hints, own, text};
 use super::apps::{self, Sort, long_card};
 use super::games::{self, GAMES};
 use super::{later, on_store};
@@ -61,17 +61,22 @@ fn mark_row(mark: Mark) -> MenuRow {
     }
 }
 
+/// The first row on any app or game.
+pub(super) fn details_row() -> MenuRow {
+    menu_row(Label::StoreDetails, "", Tone::Plain, true, true)
+}
+
 /// The app's own rows, dimmed by `why`, over the list's.
 fn app_options(name: &str, acts: &[Label], why: &str) -> BottomScreen {
     let row = |label: &Label| menu_row(*label, why, Tone::Muted, true, why.is_empty());
     let shots = menu_row(Label::StoreShots, "4", Tone::Muted, true, true);
     let every = menu_row(Label::StoreUpdateAll, "", Tone::Plain, true, true);
-    list_options(own(name), acts.iter().map(row).chain([shots, every]).collect(), "")
+    list_options(own(name), [details_row()].into_iter().chain(acts.iter().map(row)).chain([shots, every]).collect(), "")
 }
 
 /// Options on `game`, its mark's row over the list's.
 fn game_options(game: &games::Sample, mark: Mark, query: &str) -> BottomScreen {
-    list_options(own(game.name), vec![mark_row(mark)], query)
+    list_options(own(game.name), vec![details_row(), mark_row(mark)], query)
 }
 
 /// Options on no row: the list's own alone.
@@ -164,7 +169,7 @@ pub(super) fn view_page(
 
 /// Homebrew's View with the sort at `on` in use.
 fn homebrew_view(on: usize, order: Label, category: &str, cursor: usize) -> BottomScreen {
-    let sorts = [Label::ViewKeyName, Label::ViewKeyStars, Label::ViewKeyNewest];
+    let sorts = [Label::ViewKeyStars, Label::ViewKeyName, Label::ViewKeyNewest];
     let category = Cell { opens_more: true, ..cell(Label::ViewCategory, category) };
     view(StoreSection::Homebrew, &sorts, on, order, vec![category], cursor)
 }
@@ -236,6 +241,8 @@ fn groups(app: &StoreDetail) -> Vec<FactGroup> {
     let notes = FactGroup { lines: NOTES.map(own).into(), ..group(Label::GroupNotes, Vec::new()) };
     let before = FactGroup { lines: vec![own(BEFORE)], ..group(Label::GroupBefore, Vec::new()) };
     if app.standing == Standing::Update {
+        let toned = vec![(0, Tone::Good), (releases.facts.len() - 1, Tone::Good)];
+        let releases = FactGroup { toned, ..releases };
         vec![releases, notes, about, before, here]
     } else {
         vec![about, before, releases, here, notes]
@@ -275,7 +282,6 @@ fn details_action() -> BottomScreen {
     if let Bottom::Pager(pager) = &mut screen.body {
         pager.header = Some(Command::new(Key::A, text(Label::StoreUpdate)));
         pager.icon = long_card().icon;
-        pager.more = Some(Command::new(Key::X, language().locale().counted(Label::CountShots, 4)));
     }
     screen
 }
@@ -288,13 +294,19 @@ fn details_action_top() -> TopScreen {
 
 /// The second of four screenshots, whole or on its way.
 fn shot_controls(view: Option<PictureSwitch>) -> BottomScreen {
+    shot_place("Pairing by a six-digit code", "2 of 4", view)
+}
+
+/// A screenshot's caption and place; empty without one.
+fn shot_place(caption: &str, position: &str, view: Option<PictureSwitch>) -> BottomScreen {
+    let has_shots = !position.is_empty();
     on_store(Bottom::Picture(PictureControls {
-        name: own("Pairing by a six-digit code"),
-        position: own("2 of 4"),
+        name: own(caption),
+        position: own(position),
         facts: view.map(|_| own("400 × 480")).into_iter().collect(),
         folder: long_card().name,
-        has_previous: true,
-        has_next: true,
+        has_previous: has_shots,
+        has_next: has_shots,
         has_options: false,
         switch: view,
         zoom: None,
@@ -328,6 +340,7 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
         ("store-shots-whole", whole(shot().fitted.clone())),
         ("store-shots-loading", shot_notice(Label::StoreShots, Label::EmptyLoading)),
         ("store-shots-lost", shot_notice(Label::ShotNotShown, Label::PictureUnsupported)),
+        ("store-shots-none", shot_notice(Label::StoreShots, Label::EmptyNoShots)),
     ]
 }
 
@@ -340,10 +353,10 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         ("store-options-update", app_options("Gearbox Saves", &[Label::StoreUpdate, Label::StoreRemove], "")),
         ("store-options-installed", app_options("Ember Player", &[Label::StoreInstallAgain, Label::StoreRemove], "")),
         ("store-options-queued", app_options("Harbor Sync", &[Label::StoreInstall], &text(Label::JobQueued))),
-        ("store-options-unlisted", list_options(own("Harbor Sync"), vec![unknown], "")),
+        ("store-options-unlisted", list_options(own("Harbor Sync"), vec![details_row(), unknown], "")),
         ("store-options-searched", options(QUERY)),
-        ("store-view", homebrew_view(0, Label::ViewAscending, &all, 1)),
-        ("store-view-stars", homebrew_view(1, Label::ViewDescending, "Utility", 2)),
+        ("store-view", homebrew_view(0, Label::ViewDescending, &all, 1)),
+        ("store-view-name", homebrew_view(1, Label::ViewAscending, "Utility", 2)),
         ("store-categories", categories(5)),
         ("store-section-page", sections(StoreSection::Games)),
         ("store-games-view", games_view(true, 0, 0)),
@@ -366,5 +379,6 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         ("store-shots", on_store(Bottom::Shot(ShotScreen { rows: shot().bottom.clone() }))),
         ("store-shots-whole", shot_controls(Some(PictureSwitch::Screens))),
         ("store-shots-loading", shot_controls(None)),
+        ("store-shots-none", shot_place("", "", None)),
     ]
 }

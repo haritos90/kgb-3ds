@@ -53,13 +53,13 @@ fn strange_names_reach_every_screen() {
         go_to(&mut bench, name);
         assert!(names.contains(&name.as_str()), "{name}");
         drawn(&mut bench);
-        bench.press(Key::A);
+        option(&mut bench, "Details");
         drawn(&mut bench);
         bench.press(Key::A);
         assert_eq!(prompt(&mut bench).title, "Install?");
         drawn(&mut bench);
         bench.press(Key::B);
-        bench.press(Key::B);
+        leave(&mut bench);
     }
     sections(&mut bench);
     drawn(&mut bench);

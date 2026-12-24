@@ -137,7 +137,7 @@ fn update_all_in_homebrew_leaves_the_stores_apps_alone() {
     renew(&mut bench, 2, &radio.each_ref().map(newer));
     bench.press(Key::Select);
     assert_eq!(list(&mut bench).counts[2], 0);
-    bench.press(Key::X);
+    bench.press(Key::A);
     assert!(pairs(&menu(&mut bench)).iter().all(|(name, _)| *name != "Update all"));
 }
 
@@ -203,8 +203,8 @@ fn update_all_leaves_out_what_would_replace_a_file_of_homebrews() {
 fn an_app_without_a_download_is_shown_and_not_offered() {
     let bare = Sold { scripts: String::new(), ..sold("Paper Comet") };
     let mut bench = shop("added-bare", &[bare]);
-    bench.press(Key::X);
-    assert_eq!(pairs(&menu(&mut bench))[0], ("Install", "Not offered"));
+    bench.press(Key::A);
+    assert_eq!(pairs(&menu(&mut bench))[1], ("Install", "Not offered"));
 }
 
 #[test]

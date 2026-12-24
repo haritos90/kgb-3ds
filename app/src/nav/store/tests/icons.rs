@@ -39,7 +39,7 @@ fn rows_and_cards_show_the_icons_that_a_check_brought() {
     assert_eq!(with, ["Anvil Backup", "Ember Player"]);
     assert_eq!(shown[0].1, Some(18 * 18));
     assert_eq!(card_icon(&mut bench).unwrap().len(), 48 * 48);
-    bench.press(Key::A);
+    option(&mut bench, "Details");
     let Bottom::Pager(pager) = bench.screens().1.body else { panic!("not Details") };
     assert_eq!(pager.icon.unwrap().len(), 48 * 48);
 }

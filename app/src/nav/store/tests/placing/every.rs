@@ -271,9 +271,9 @@ fn a_program_deleted_by_hand_comes_back_by_no_update() {
     publish(&mut bench);
     assert_eq!(list(&mut bench).counts[2], 2, "its extra proves nothing");
     move_to(&mut bench, "Cedar Three");
-    bench.press(Key::X);
+    bench.press(Key::A);
     let options: Vec<String> = pairs(&menu(&mut bench)).iter().map(|(name, _)| (*name).into()).collect();
-    assert_eq!(options[0], "Install");
+    assert_eq!(options[1], "Install");
     assert!(options.iter().any(|name| name == "Remove"), "what is left can go: {options:?}");
 }
 

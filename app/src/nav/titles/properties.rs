@@ -18,7 +18,7 @@ use server::titles::rows::{News, Row, RowId};
 use server::titles::title_type::{self, TitleType};
 use server::titles::{self as families, Family};
 use server::version::Version;
-use ui::model::{Bottom, FactGroup, FactRow, Key, Pair, Top};
+use ui::model::{Bottom, FactGroup, FactRow, Key, Pair, Tone, Top};
 use ui::screens::{PROPERTY_WINDOW, property_rows};
 use ui::{Label, Language};
 
@@ -191,10 +191,10 @@ pub(super) fn flagged(group: FactGroup, dates: &[(Label, Option<u64>)]) -> FactG
     let is_ahead = |label: &str| {
         dates.iter().any(|(name, at)| language::text(*name) == label && at.is_some_and(|at| panel::is_ahead(at, now)))
     };
-    let ahead: Vec<usize> =
-        group.facts.iter().enumerate().filter(|(_, fact)| is_ahead(&fact.label)).map(|(at, _)| at).collect();
-    let note = if ahead.is_empty() { String::new() } else { language::string(Label::NoteClockAhead) };
-    FactGroup { ahead, note, ..group }
+    let ahead = group.facts.iter().enumerate().filter(|(_, fact)| is_ahead(&fact.label));
+    let toned: Vec<(usize, Tone)> = ahead.map(|(at, _)| (at, Tone::Warn)).collect();
+    let note = if toned.is_empty() { String::new() } else { language::string(Label::NoteClockAhead) };
+    FactGroup { toned, note, ..group }
 }
 
 impl State {

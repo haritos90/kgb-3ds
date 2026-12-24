@@ -50,6 +50,11 @@ struct Open {
     rest: Option<(u16, Instant)>,
 }
 
+/// An added store's first order: it tells no stars.
+pub(super) fn first_sort() -> Sort {
+    Sort::by(SortKey::Name)
+}
+
 /// The added stores as the tab shows them.
 #[derive(Default)]
 pub struct Added {
@@ -192,7 +197,7 @@ impl Added {
         }
         self.open = id.map(|id| {
             let at = self.left.iter().position(|(left, _)| *left == id);
-            let first = || Homebrew::sorted(Sort::by(SortKey::Name));
+            let first = || Homebrew::sorted(first_sort());
             let list = at.map_or_else(first, |at| self.left.swap_remove(at).1);
             Box::new(Open { id, list, shelf: None, fault: None, basis: None, about: None, rest: None })
         });

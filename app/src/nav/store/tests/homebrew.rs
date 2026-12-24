@@ -52,6 +52,7 @@ fn essentials_show_what_is_here_outdated_and_missing() {
     let bench = Bench::new("store-essentials", Some(&unchecked()));
     stock(&bench, &rows.each_ref().map(String::as_str));
     let mut bench = opened(bench);
+    view(&mut bench, "Name");
     bench.press(Key::Left);
     let shown = list(&mut bench);
     assert_eq!((shown.filter, shown.counts), (StoreFilter::Essentials, vec![7, 3, 1, 1, 3]));
@@ -61,30 +62,29 @@ fn essentials_show_what_is_here_outdated_and_missing() {
 
 #[test]
 fn view_sorts_each_way_and_the_rows_fact_follows_the_sort() {
-    let mut bench = stocked("store-sorts");
+    let mut bench = fresh("store-sorts");
     let order = |bench: &mut Bench| (list(bench).summary, facts(bench));
     let owned = |rows: &[(&str, &str)]| -> Vec<(String, String)> {
         rows.iter().map(|(name, fact)| (name.to_string(), fact.to_string())).collect()
     };
-    let (summary, rows) = order(&mut bench);
     let date = bench.app.state.settings().date;
     let day = |text: &str| time::parse_day(text).map_or_default(|seconds| language::date(seconds, date));
-    let days = owned(&[("Anvil Backup", &day("2026-08-03")), ("Dune Racer 3D", &day("2026-10-02"))]);
-    assert_eq!((summary.as_str(), &rows[..2]), ("Name ↑", &days[..]));
-    view(&mut bench, "Stars");
+    let by_name = owned(&[("Anvil Backup", &day("2026-08-03")), ("Dune Racer 3D", &day("2026-10-02"))]);
     let by_stars = [
-        ("Ember Player", "14,762 stars"),
-        ("Dune Racer 3D", "1,240 stars"),
-        ("Harbor Sync", "612 stars"),
-        ("Anvil Backup", "211 stars"),
-        ("Kestrel Chess", "86 stars"),
-        ("Ion Sketch", "7 stars"),
+        ("Ember Player", "14,762"),
+        ("Dune Racer 3D", "1,240"),
+        ("Harbor Sync", "612"),
+        ("Anvil Backup", "211"),
+        ("Kestrel Chess", "86"),
+        ("Ion Sketch", "7"),
         ("Gem Quest", ""),
     ];
-    assert_eq!(order(&mut bench), ("Stars ↓".to_string(), owned(&by_stars)));
+    assert_eq!(order(&mut bench), ("Popularity ↓".to_string(), owned(&by_stars)), "the first order");
+    let is_starred: Vec<bool> = list(&mut bench).rows.rows.iter().map(|row| row.is_starred).collect();
+    assert_eq!(is_starred, [true, true, true, true, true, true, false], "a count alone wears the star");
     view(&mut bench, "Order");
     let rising = facts(&mut bench);
-    assert_eq!((list(&mut bench).summary.as_str(), rising[0].0.as_str()), ("Stars ↑", "Ion Sketch"));
+    assert_eq!((list(&mut bench).summary.as_str(), rising[0].0.as_str()), ("Popularity ↑", "Ion Sketch"));
     assert_eq!(rising[6].0, "Gem Quest", "an unknown count stays last");
     view(&mut bench, "Newest");
     let newest = [
@@ -104,6 +104,8 @@ fn view_sorts_each_way_and_the_rows_fact_follows_the_sort() {
     let rising = facts(&mut bench);
     assert_eq!((rising[0].0.as_str(), rising[6].0.as_str()), ("Kestrel Chess", "Gem Quest"));
     view(&mut bench, "Name");
+    let (summary, rows) = order(&mut bench);
+    assert_eq!((summary.as_str(), &rows[..2]), ("Name ↑", &by_name[..]));
     view(&mut bench, "Order");
     assert_eq!((list(&mut bench).summary.as_str(), facts(&mut bench)[0].0.as_str()), ("Name ↓", "Kestrel Chess"));
 }
@@ -145,7 +147,7 @@ fn a_search_finds_names_and_authors_and_b_clears_it() {
     assert_eq!((shown.search.as_str(), shown.counts), ("em", vec![2, 1, 0, 0, 0]));
     assert_eq!(names(&mut bench), named(&[("Ember Player", Standing::Installed), absent("Gem Quest")]));
     let hints: Vec<String> = bench.screens().0.hints.into_iter().map(|hint| hint.label.into_owned()).collect();
-    assert_eq!(hints, ["Details", "Section", "Clear search"]);
+    assert_eq!(hints, ["Options", "Section", "Clear search"]);
     search(&mut bench, " QUILL ");
     assert_eq!(names(&mut bench), named(&[("Anvil Backup", Standing::Update)]));
     search(&mut bench, "émber");
@@ -191,7 +193,7 @@ fn the_cursor_keeps_its_app_through_filters_and_sorts() {
     assert_eq!(selected(&mut bench), ("Harbor Sync".into(), "5 of 7".into()));
     show(&mut bench, StoreFilter::Installed);
     assert_eq!(selected(&mut bench), ("Harbor Sync".into(), "3 of 3".into()));
-    view(&mut bench, "Stars");
+    view(&mut bench, "Popularity (stars)");
     assert_eq!(selected(&mut bench), ("Harbor Sync".into(), "2 of 3".into()));
     search(&mut bench, "e");
     assert_eq!(panel(&mut bench).position, "1 of 2", "a new search starts at the top");
@@ -229,7 +231,7 @@ fn each_check_state_shows_with_and_without_a_kept_table() {
         assert_eq!(panel(&mut bench).item.is_some(), has_table);
         bench.app.homebrew.mark_checking();
         assert_eq!(state(&mut bench), (StoreCheck::Checking, has_table, rows));
-        bench.press(Key::X);
+        bench.press(Key::A);
         let checks = menu(&mut bench).rows.rows.pop().unwrap();
         assert_eq!((checks.name.as_str(), checks.is_enabled), ("Check now", false), "one runs already");
     }
@@ -260,6 +262,7 @@ fn check_now_brings_a_new_table_and_the_list_follows_it() {
     settle(&mut bench);
     let shown = list(&mut bench);
     assert_eq!((shown.check, shown.has_table, shown.counts[0]), (StoreCheck::Current, true, 7));
+    view(&mut bench, "Name");
     let rows = names(&mut bench);
     assert_eq!(rows[2], ("Ember Player".to_string(), Standing::Installed));
     assert_eq!(rows[3], ("Gem Quest".to_string(), Standing::Absent), "no day it joined");
@@ -298,7 +301,7 @@ fn details_and_the_card_tell_each_standing() {
     let anvil = details(&mut bench);
     let wanted = [
         ("Licence", "GPL-3.0"),
-        ("Stars", "211 stars"),
+        ("Stars", "211"),
         ("Categories", "Utility, Save-tool"),
         ("Console", "—"),
         ("AI content", "—"),

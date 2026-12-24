@@ -250,8 +250,8 @@ fn an_app_installs_and_reads_as_installed_without_leaving_the_tab() {
     assert_eq!(on_card(&bench, LANTERN).as_deref(), Some(&b"new"[..]));
     assert_eq!(list(&mut bench).counts[1], 1, "the Installed filter counts it");
     assert_ne!(standing(&mut bench), Standing::Absent);
-    bench.press(Key::X);
-    assert_eq!(pairs(&menu(&mut bench))[1], ("Remove", ""));
+    bench.press(Key::A);
+    assert_eq!(pairs(&menu(&mut bench))[2], ("Remove", ""));
 }
 
 #[test]
@@ -367,7 +367,7 @@ fn outdated(name: &'static str, file: &'static str, details: String) -> Made {
 #[test]
 fn details_offers_the_same_action_on_a() {
     let mut bench = placed("store-details", &[lantern("")], &[("lantern.3dsx", b"new")]);
-    bench.press(Key::A);
+    option(&mut bench, "Details");
     let Bottom::Pager(pager) = bench.screens().1.body else { panic!("not Details") };
     assert_eq!(pager.header.map(|own| (own.key, own.label)), Some((Key::A, "Install".into())));
     bench.press(Key::A);

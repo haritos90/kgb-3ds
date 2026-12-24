@@ -16,7 +16,7 @@ fn newer(name: &'static str, ids: &'static str, files: &'static str) -> Made {
 
 /// The names of the Options rows.
 fn rows(bench: &mut Bench) -> Vec<String> {
-    bench.press(Key::X);
+    bench.press(Key::A);
     let menu = menu(bench);
     bench.press(Key::B);
     pairs(&menu).iter().map(|(name, _)| name.to_string()).collect()
@@ -26,7 +26,7 @@ fn rows(bench: &mut Bench) -> Vec<String> {
 fn is_offered(bench: &mut Bench) -> bool {
     let is_run = |name: &str| ["Install", "Update", "Install again", "Remove"].contains(&name);
     let in_options = rows(bench).iter().any(|name| is_run(name));
-    bench.press(Key::A);
+    option(bench, "Details");
     let Bottom::Pager(pager) = bench.screens().1.body else { panic!("not Details") };
     bench.press(Key::A);
     let is_open = asked(bench).is_some();

@@ -7,6 +7,7 @@ use super::bar;
 use super::ink;
 use super::measure::{
     COLUMN_GAP, DOT_RADIUS, LIST_RIGHT, LIST_ROW_HEIGHT, LIST_TOP, LIST_TRACK, MARGIN, MARK_SIDE, STRIP, STROKE,
+    TIGHT_GAP,
 };
 use super::parts::Rect;
 use super::pill::{self, TAG_HEIGHT};
@@ -15,7 +16,7 @@ use super::select::{self, Band};
 use super::store_panel::chip_label;
 use super::title_list::{self, ICON_SIDE};
 use super::top_list::{Note, Pill, Pills, backdrop, changed_rows, empty, pill_run, row_area, strip};
-use super::writing::{clip, middle_baseline, put_right};
+use super::writing::{clip, middle_baseline, path_ending, put_right};
 use crate::canvas::Canvas;
 use crate::font::Cut;
 use crate::lang::{Label, Locale};
@@ -166,16 +167,28 @@ enum Columns {
 /// A row's right columns; where the last of them starts.
 fn facts(canvas: &mut Canvas, y: i32, columns: Columns, row: &StoreRow) -> i32 {
     let base = middle_baseline(Text::Caption, y, LIST_ROW_HEIGHT);
+    // A version to update to stands out, with its day.
+    let is_newer = columns != Columns::Games && row.standing == Standing::Update;
+    let pen = Text::Caption.inked(canvas.palette.tone(if is_newer { Tone::Good } else { Tone::Muted }));
     let put = |canvas: &mut Canvas, right, room, text: &str| match text {
         "" => right,
-        text => put_right(canvas, Text::Caption, right, base, room, text) - COLUMN_GAP,
+        text => put_right(canvas, pen, right, base, room, text) - COLUMN_GAP,
     };
     if columns == Columns::Games {
         put(canvas, LIST_RIGHT, REGION_ROOM, &row.region);
         return put(canvas, LIST_RIGHT - REGION_ROOM - COLUMN_GAP, DETAIL_ROOM, &row.detail);
     }
-    put(canvas, LIST_RIGHT, FACT_ROOM, &row.detail);
-    put(canvas, LIST_RIGHT - FACT_ROOM - COLUMN_GAP, VERSION_ROOM, &row.version)
+    let left = LIST_RIGHT - Text::Caption.width(&row.detail).min(FACT_ROOM) - TIGHT_GAP - MARK_SIDE;
+    if row.is_starred {
+        let muted = canvas.palette.muted_text;
+        ink::icon(canvas, ink::STAR, left, y + (LIST_ROW_HEIGHT - MARK_SIDE) / 2, MARK_SIDE, muted);
+        put_right(canvas, Text::Caption, LIST_RIGHT, base, FACT_ROOM, &row.detail);
+    } else {
+        put(canvas, LIST_RIGHT, FACT_ROOM, &row.detail);
+    }
+    // Cut from its start: the number is at the end.
+    let version = path_ending(pen, &row.version, VERSION_ROOM);
+    put(canvas, LIST_RIGHT - FACT_ROOM - COLUMN_GAP, VERSION_ROOM, &version)
 }
 
 fn row(canvas: &mut Canvas, y: i32, (columns, row): (Columns, &StoreRow), selected_with: Option<Focus>) {

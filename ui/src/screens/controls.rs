@@ -31,6 +31,8 @@ pub(super) const PANEL_SLOTS: [Rect; 4] = [cell(3, 0), cell(4, 0), cell(3, 1), c
 /// Buttons under a list: at most three, and their top.
 const ACTIONS: usize = 3;
 const ACTIONS_TOP: i32 = 158;
+/// Room around a control's label.
+const LABEL_PADDING: i32 = 6;
 /// Room around a button's badge and label.
 const ACTION_PADDING: i32 = 20;
 
@@ -56,15 +58,38 @@ pub(super) fn plain(list: &[Binding], y: i32, language: Language) -> Vec<Button<
 
 /// Up and Down, then at most `room` actions.
 pub(super) fn with_arrows(actions: &[Action], room: usize, y: i32, language: Language) -> Vec<Button<'static>> {
-    let actions = &actions[..actions.len().min(room)];
-    let count = actions.len() + 2;
     let arrows = [arrows::UP, arrows::DOWN].map(|binding| Action { binding, is_primary: false, is_enabled: true });
-    let pad = |(i, action): (usize, &Action)| {
+    let all: Vec<&Action> = arrows.iter().chain(actions.iter().take(room)).collect();
+    let labels: Vec<&'static str> = all.iter().map(|action| language.text(action.binding.label)).collect();
+    let pad = |((action, label), area): ((&&Action, &&'static str), Rect)| {
         let tint = if action.is_primary { Tint::Primary } else { Tint::Plain };
-        let (key, label) = (action.binding.key, language.text(action.binding.label));
-        Button::new(key, label, Look::Control(tint), slot(i, count, y)).enabled(action.is_enabled)
+        Button::new(action.binding.key, *label, Look::Control(tint), area).enabled(action.is_enabled)
     };
-    arrows.iter().chain(actions).enumerate().map(pad).collect()
+    all.iter().zip(&labels).zip(row_slots(&labels, y)).map(pad).collect()
+}
+
+/// A row's slots at `y`; long labels take spare room.
+fn row_slots(labels: &[&str], y: i32) -> Vec<Rect> {
+    let spare = |label: &str| CONTROL_WIDTH - LABEL_PADDING - Text::Fine.width(label);
+    let sum = |sign: i32| labels.iter().map(|label| (sign * spare(label)).max(0)).sum::<i32>();
+    let (room, wanted) = (sum(1), sum(-1));
+    let (mut passed, mut moved) = (0, 0);
+    let place = |(i, label): (usize, &&str)| {
+        let spare = spare(label);
+        let wider = if spare < 0 {
+            -spare
+        } else {
+            // Each gives by its spare room; rounding carries over.
+            let before = wanted.min(room) * passed / room.max(1);
+            passed += spare;
+            before - wanted.min(room) * passed / room.max(1)
+        };
+        let area = slot(i, labels.len(), y);
+        let area = Rect { x: area.x + moved, w: area.w + wider, ..area };
+        moved += wider;
+        area
+    };
+    labels.iter().enumerate().map(place).collect()
 }
 
 /// The arrows of a browsing panel.

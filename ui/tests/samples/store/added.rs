@@ -68,7 +68,7 @@ const APPS: [Sample; 8] = [
 fn row(app: &Sample) -> StoreRow {
     let region = if app.is_twin { text(Label::StripHomebrew) } else { String::new() };
     let (name, detail, version) = (own(app.name), dates::full(app.day), own(app.version));
-    StoreRow { name, standing: app.standing, detail, region, version, icon: None }
+    StoreRow { name, standing: app.standing, detail, region, version, ..StoreRow::default() }
 }
 
 /// The store's apps by name, `cursor` on one.
@@ -145,6 +145,7 @@ fn detail(app: &Sample, version: &str, day: &str, description: &str) -> StoreDet
         categories: vec![own("Utility"), own("save-tool")],
         version: own(version),
         installed: String::new(),
+        is_newest: false,
         day: dates::full(day),
         description: own(description),
         standing: app.standing,
@@ -214,7 +215,7 @@ pub fn sections_adding(count: usize) -> BottomScreen {
 
 /// The app's rows, the list's, then the store's.
 fn options(name: &str, app: &[Label]) -> BottomScreen {
-    let rows = app.iter().chain([&Label::StoreUpdateAll]);
+    let rows = [Label::StoreDetails].iter().chain(app).chain([&Label::StoreShots, &Label::StoreUpdateAll]);
     let rows = rows.map(|label| menu_row(*label, "", Tone::Plain, true, true)).collect();
     let mut screen = list_options(own(name), rows, "");
     if let Bottom::Menu(menu) = &mut screen.body {

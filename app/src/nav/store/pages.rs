@@ -45,10 +45,11 @@ fn sort_label(key: SortKey) -> Label {
     }
 }
 
-/// Such as "Name ↑" or "Stars ↓".
+/// Such as "Name ↑"; popularity in its short form.
 pub(super) fn order_label(sort: Sort) -> String {
     let way = if sort.is_descending { Label::ViewOrderDescending } else { Label::ViewOrderAscending };
-    language::fill(way, &[language::text(sort_label(sort.key))])
+    let label = if sort.key == SortKey::Stars { Label::ViewShortStars } else { sort_label(sort.key) };
+    language::fill(way, &[language::text(label)])
 }
 
 fn cell(label: Label, value: String) -> Cell {

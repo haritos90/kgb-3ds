@@ -95,7 +95,7 @@ fn a_first_add_cancelled_in_activity_closes_what_its_section_shows() {
         add(&mut bench, LINK);
         assert_eq!(added(&mut bench).store, "shelf.unistore");
         match what {
-            "options" => drop(bench.press(Key::X)),
+            "options" => drop(bench.press(Key::A)),
             "remove" => drop(option(&mut bench, "Remove this store")),
             _ => {}
         }

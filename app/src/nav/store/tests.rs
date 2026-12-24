@@ -104,10 +104,20 @@ fn opened(mut bench: Bench) -> Bench {
 }
 
 /// The Store on a card with the made-up homebrew table.
-fn stocked(name: &str) -> Bench {
+fn fresh(name: &str) -> Bench {
     let bench = Bench::new(name, Some(&unchecked()));
     stock(&bench, &ROWS);
     opened(bench)
+}
+
+/// The same, its apps by name from the first.
+fn stocked(name: &str) -> Bench {
+    let mut bench = fresh(name);
+    view(&mut bench, "Name");
+    while !panel(&mut bench).position.starts_with("1 ") {
+        bench.press(Key::Up);
+    }
+    bench
 }
 
 /// The list once finished work was taken.
@@ -193,7 +203,7 @@ fn at_cursor(bench: &mut Bench) -> String {
 
 /// Chooses Options' row `label`.
 fn option(bench: &mut Bench, label: &str) -> Flow {
-    bench.press(Key::X);
+    bench.press(Key::A);
     let mut shown = menu(bench);
     for _ in 0..shown.rows.total {
         if let Some(row) = pairs(&shown).iter().position(|(name, _)| *name == label) {
@@ -224,11 +234,17 @@ fn show(bench: &mut Bench, filter: StoreFilter) {
     assert_eq!(list(bench).filter, filter);
 }
 
+/// Leaves a page that Options opened, back to the list.
+fn leave(bench: &mut Bench) {
+    bench.press(Key::B);
+    bench.press(Key::B);
+}
+
 /// Every fact of the Details page, scrolled through.
 fn details(bench: &mut Bench) -> Vec<(String, String)> {
-    bench.press(Key::A);
+    option(bench, "Details");
     let found = rows(bench);
-    bench.press(Key::B);
+    leave(bench);
     paired(found)
 }
 

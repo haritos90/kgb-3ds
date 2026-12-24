@@ -75,11 +75,11 @@ pub fn select(bench: &mut Bench, name: &str) {
     panic!("no {name}");
 }
 
-/// Options' first row: name, value and whether it acts.
+/// Options' row after Details: name, value and whether it acts.
 pub fn first_option(bench: &mut Bench) -> (String, String, bool) {
     list(bench);
-    bench.press(Key::X);
-    let row = menu(bench).rows.rows.remove(0);
+    bench.press(Key::A);
+    let row = menu(bench).rows.rows.remove(1);
     bench.press(Key::B);
     (row.name, row.value, row.is_enabled)
 }
@@ -233,12 +233,12 @@ fn a_refusal_behind_the_screens_says_why() {
     let mut bench = gamed("games-late-refusal");
     // It fills up between the row's drawing and the press.
     list(&mut bench);
-    bench.press(Key::X);
+    bench.press(Key::A);
     let none = TitleIds::default();
     for at in 0..ENTRIES_MAX as u64 {
         play_later::add(bench.app.sd.as_ref(), 0x0004_0000_0C00_0000 + (at << 8), "Marked", at, &none).unwrap();
     }
-    bench.tap(Touch::Row(0));
+    bench.tap(Touch::Row(1));
     list(&mut bench);
     assert_eq!(bench.toast().as_deref(), Some("Not changed: Play later is full"));
 }
@@ -363,6 +363,8 @@ fn without_a_table_each_filter_but_play_later_says_so() {
     assert_eq!((shown.check, shown.has_table, shown.counts), (StoreCheck::Never, false, vec![0; 4]));
     assert!(panel(&mut bench).item.is_none());
     bench.press(Key::X);
+    assert!(matches!(bench.screens().1.body, Bottom::StorePanel(_)), "a game has no screenshots");
+    bench.press(Key::A);
     let rows: Vec<String> = menu(&mut bench).rows.rows.into_iter().map(|row| row.name).collect();
     assert_eq!(rows, ["Search", "Clear search", "Check now"], "no game, nothing to mark");
 }

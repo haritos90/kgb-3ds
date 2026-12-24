@@ -42,7 +42,7 @@ pub fn stock_store(sd: &dyn Fs, fake: &mut Fake) {
 /// Opens and closes the sheet of each Options row.
 fn tour_sheets(bench: &mut Bench) {
     for label in ["Update", "Update all", "Remove"] {
-        bench.press(Key::X);
+        bench.press(Key::A);
         let Bottom::Menu(menu) = bench.screens().1.body else { panic!("not Options") };
         let at = menu.rows.rows.iter().position(|row| row.name == label).expect(label);
         bench.tap(Touch::Row(at));
@@ -56,11 +56,22 @@ fn tour_sheets(bench: &mut Bench) {
     }
 }
 
+/// Chooses Options' row `at`.
+fn choose_row(bench: &mut Bench, at: usize) {
+    bench.press(Key::A);
+    bench.screens();
+    bench.tap(Touch::Row(at));
+    bench.screens();
+}
+
 /// Browses both sections, marks a game, and reads its Details.
 fn tour_store(bench: &mut Bench) {
     open_tab(bench, Tab::Store);
     wait_until(|| lists_games(bench, 3), "homebrew table");
-    bench.press(Key::A);
+    choose_row(bench, 0);
+    bench.press(Key::B);
+    bench.press(Key::B);
+    bench.press(Key::X);
     bench.screens();
     bench.press(Key::B);
     tour_sheets(bench);
@@ -72,15 +83,13 @@ fn tour_store(bench: &mut Bench) {
         },
         "games table and its index",
     );
-    bench.press(Key::X);
-    bench.press(Key::A);
+    choose_row(bench, 1);
     bench.tap(Touch::Filter(3));
     wait_until(|| lists_games(bench, 1), "game on Play later");
-    bench.press(Key::A);
-    bench.screens();
+    choose_row(bench, 0);
     bench.press(Key::B);
-    bench.press(Key::X);
-    bench.press(Key::A);
+    bench.press(Key::B);
+    choose_row(bench, 1);
     wait_until(|| lists_games(bench, 0), "game off Play later");
 }
 

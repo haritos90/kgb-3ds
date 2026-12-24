@@ -1,7 +1,7 @@
 //! The tab's keys and both its screens.
 
 use ui::Label;
-use ui::model::controls::store::{DETAILS, OPTIONS, SECTION, VIEW};
+use ui::model::controls::store::{OPTIONS, SECTION, SHOTS, VIEW};
 use ui::model::{
     Action, AddedList, AddedPanel, Binding, Bottom, Focus, Key, StoreList, StorePanel, StoreRow, StoreSection, Top,
 };
@@ -18,15 +18,14 @@ impl State {
         let choose = Control::hint(&[Key::A], language::text(Label::HintChoose));
         match self.page {
             Page::Panel => {
-                let open = self.has_item().then(|| Control::bound(&DETAILS));
                 let section = Control::listed(&[SECTION.key], SECTION.label);
                 let is_searched = self.chosen().search.is_active();
                 let clear = is_searched.then(|| Control::named(&[Key::B], Label::ControlClearSearch));
-                open.into_iter().chain([section]).chain(clear).collect()
+                [Control::bound(&OPTIONS), section].into_iter().chain(clear).collect()
             }
             Page::Options => self.ready_act().map(|_| choose).into_iter().chain([back]).collect(),
             Page::View { .. } | Page::Values { .. } => vec![choose, back],
-            Page::Details => self.run_control(frame.app).into_iter().chain([back]).collect(),
+            Page::Details { .. } => self.run_control(frame.app).into_iter().chain([back]).collect(),
             Page::Shots { .. } => vec![back],
         }
     }
@@ -36,7 +35,7 @@ impl State {
         match self.page {
             Page::Options => Focus::Item,
             Page::View { .. } | Page::Values { .. } => Focus::List,
-            Page::Panel | Page::Details | Page::Shots { .. } => Focus::None,
+            Page::Panel | Page::Details { .. } | Page::Shots { .. } => Focus::None,
         }
     }
 
@@ -59,7 +58,7 @@ impl State {
 
     pub fn top(&self, frame: &Frame) -> Top {
         match self.page {
-            Page::Details => return self.details.top(),
+            Page::Details { .. } => return self.details.top(),
             Page::Shots { .. } => return self.shots_top(),
             _ => {}
         }
@@ -93,7 +92,7 @@ impl State {
             Page::Options => self.options_bottom(frame.app),
             Page::View { at } => self.view_bottom(at),
             Page::Values { of, .. } => self.values_bottom(of),
-            Page::Details => self.details_bottom(frame),
+            Page::Details { .. } => self.details_bottom(frame),
             Page::Shots { .. } => self.shots_bottom(),
         }
     }
@@ -103,14 +102,14 @@ impl State {
         let counted = [chosen.cursor.cursor() + 1, total].map(|count| language::count(count as u64));
         let position =
             if total == 0 { String::new() } else { language::fill(Label::PositionOf, &[&counted[0], &counted[1]]) };
-        let action = |binding: Binding, is_enabled| Action { binding, is_primary: binding == DETAILS, is_enabled };
+        let action = |binding: Binding, is_enabled| Action { binding, is_primary: binding == OPTIONS, is_enabled };
         let panel = StorePanel {
             section: self.section,
             position,
             filter: filter(chosen.filter),
             shift: self.chips.place(),
             is_searched: chosen.search.is_active(),
-            actions: vec![action(DETAILS, item.is_some()), action(OPTIONS, true), action(VIEW, true)],
+            actions: vec![action(OPTIONS, true), action(SHOTS, self.has_app()), action(VIEW, true)],
             item,
         };
         match self.added_store(frame) {

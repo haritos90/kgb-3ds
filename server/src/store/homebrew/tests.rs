@@ -116,7 +116,7 @@ fn a_category_narrows_the_counts_and_keeps_every_category_countable() {
 fn a_search_finds_names_and_authors_and_counts_follow_it() {
     let apps = apps();
     let search = |text: &str| View { text: text.into(), ..View::default() };
-    assert_eq!(names(&apps, &search("kestrel")), ["Gem Quest", "Kestrel Chess"]);
+    assert_eq!(names(&apps, &search("kestrel")), ["Kestrel Chess", "Gem Quest"], "without stars, last");
     assert_eq!(names(&apps, &search(" QUILL  anvil ")), ["Anvil Backup"], "words from either, in any order");
     assert_eq!(names(&apps, &search("émber")), ["Ember Player"], "accents fold away");
     assert_eq!(counts(&apps, &search("em")), [2, 1, 0, 0]);

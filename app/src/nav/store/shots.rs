@@ -8,7 +8,7 @@ use server::homebrew::fetch::Trust;
 use server::store::details::Shot;
 use ui::Label;
 use ui::model::controls::picture::{BACK, SCREENS};
-use ui::model::{Bottom, Line, Notice, PictureControls, PictureSwitch, ShotScreen, Tone, Top};
+use ui::model::{Bottom, Line, Notice, PictureControls, PictureSwitch, ShotScreen, StoreSection, Tone, Top};
 use ui::palette::MATTE;
 use ui::picture::{self, Picture, PictureError};
 use ui::screens::TOP;
@@ -119,12 +119,15 @@ impl Shots {
 }
 
 impl State {
-    /// Opens the opened app's screenshots, if it has any.
+    /// Whether the cursor is on an app, not a game.
+    pub(super) fn has_app(&self) -> bool {
+        self.section == StoreSection::Homebrew && self.has_item()
+    }
+
+    /// Opens the opened app's screenshots, read or not.
     pub(super) fn open_shots(&mut self) {
-        if !self.extras.shots().is_empty() {
-            self.shots.open();
-            self.page = Page::Shots { is_from_options: self.page == Page::Options };
-        }
+        self.shots.open();
+        self.page = Page::Shots { is_from_options: self.page == Page::Options };
     }
 
     /// Fetches the page's screenshot; a closed page keeps none.
@@ -151,11 +154,20 @@ impl State {
     pub(super) fn shots_input(&mut self, keys: &Keys, is_from_options: bool) {
         let last = self.extras.shots().len().saturating_sub(1);
         if keys.is_pressed(BACK.key) {
-            self.page = if is_from_options { Page::Options } else { Page::Details };
+            self.page = Page::behind(is_from_options);
         } else if keys.is_pressed(SCREENS.key) {
             self.shots.is_whole = !self.shots.is_whole;
         } else {
             self.shots.at = self.shots.at.saturating_add_signed(keys.side as isize).min(last);
+        }
+    }
+
+    /// What stands in for a screenshot not fetched.
+    fn why_no_shot(&self) -> String {
+        match self.extras.found() {
+            Some(Err(fault)) => language::cause(fault),
+            Some(Ok(extra)) if extra.shots.is_empty() => language::string(Label::EmptyNoShots),
+            Some(Ok(_)) | None => language::string(Label::EmptyLoading),
         }
     }
 
@@ -166,7 +178,7 @@ impl State {
         let (title, line) = match self.shown_shot() {
             Some(Ok(view)) => return Top::Picture(view.fitted.clone()),
             Some(Err(why)) => (Label::ShotNotShown, why.cause()),
-            None => (Label::StoreShots, language::string(Label::EmptyLoading)),
+            None => (Label::StoreShots, self.why_no_shot()),
         };
         let lines = vec![Line::new(line, Tone::Muted)];
         Top::Notice(Notice {
@@ -186,9 +198,10 @@ impl State {
         let view = self.shown_shot().and_then(|view| view.as_ref().ok());
         let caption = shots.get(at).map_or_default(|shot| shot.caption.clone());
         let place = [at + 1, shots.len()].map(|count| language::count(count as u64));
+        let position = language::fill(Label::PositionOf, &[&place[0], &place[1]]);
         Bottom::Picture(PictureControls {
             name: caption,
-            position: language::fill(Label::PositionOf, &[&place[0], &place[1]]),
+            position: if shots.is_empty() { String::new() } else { position },
             facts: view.map(|view| format!("{} × {}", view.width, view.height)).into_iter().collect(),
             folder: self.options_head(),
             has_previous: at > 0,

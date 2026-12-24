@@ -1,16 +1,13 @@
 //! All that is known of the selected row, scrolled.
 
-use ui::model::{Bottom, Command, FactGroup, FactRow, Key, Pager, StoreItem, Top};
+use ui::Language;
+use ui::model::{Bottom, FactGroup, FactRow, StoreItem, Top};
 use ui::screens::{PROPERTY_ROWS, PROPERTY_WINDOW, property_rows};
-use ui::{Label, Language};
 
 use super::{Page, State, card, game_card};
 use crate::language;
 use crate::nav::fact_page::{self, Head, moved, scrolled};
 use crate::nav::{Frame, Keys};
-
-/// Opens the app's screenshots.
-pub(super) const SHOTS_KEY: Key = Key::X;
 
 /// The open row's facts, long values wrapped.
 #[derive(Default)]
@@ -84,7 +81,7 @@ impl State {
 
     /// Follows the row's facts while Details is open.
     pub(super) fn fit_details(&mut self, frame: &Frame) {
-        if self.page == Page::Details
+        if matches!(self.page, Page::Details { .. })
             && let Some(groups) = self.groups(frame)
         {
             self.details.fit(groups);
@@ -98,13 +95,6 @@ impl State {
             None => Head::default(),
         };
         let (offset, total) = self.details.place();
-        let page = self.with_run(frame.app, fact_page::bottom(head, offset, total));
-        match (page, self.extras.shots().len()) {
-            (Bottom::Pager(pager), shots @ 1..) => {
-                let more = Command::new(SHOTS_KEY, language::counted(Label::CountShots, shots));
-                Bottom::Pager(Pager { more: Some(more), ..pager })
-            }
-            (page, _) => page,
-        }
+        self.with_run(frame.app, fact_page::bottom(head, offset, total))
     }
 }

@@ -35,13 +35,13 @@ use server::region::CODES;
 use server::store::shelf::Share;
 use server::store::{Filter, Section, Sort};
 use ui::Label;
-use ui::model::controls::store::{DETAILS, OPTIONS, SECTION, VIEW};
+use ui::model::controls::store::{OPTIONS, SECTION, SHOTS, VIEW};
 use ui::model::{Key, Place, Search, StoreDetail, StoreFilter, StoreItem, StoreSection};
 use ui::pace::{Glide, Stamp};
 use ui::screens::{self, STORE_LIST_ROWS};
 
 use self::added::Added;
-use self::details::{Details, SHOTS_KEY};
+use self::details::Details;
 use self::extras::Extras;
 use self::games::Games;
 use self::homebrew::Homebrew;
@@ -73,10 +73,19 @@ enum Page {
         of: Choice,
         at: RowCursor,
     },
-    Details,
+    Details {
+        is_from_options: bool,
+    },
     Shots {
         is_from_options: bool,
     },
+}
+
+impl Page {
+    /// Where Back leads from a page that Options may open.
+    fn behind(is_from_options: bool) -> Page {
+        if is_from_options { Page::Options } else { Page::Panel }
+    }
 }
 
 /// How a section is filtered, searched and scrolled.
@@ -208,7 +217,7 @@ impl State {
         self.work.follow(frame.app);
         self.follow_stores(frame.app);
         self.follow(frame.app, titles);
-        self.added.follow(frame, titles, self.work.turn(), self.page == Page::Details);
+        self.added.follow(frame, titles, self.work.turn(), matches!(self.page, Page::Details { .. }));
         self.slide_filters(frame.now);
         self.follow_opened();
         self.follow_icons(frame.app);
@@ -322,10 +331,9 @@ impl State {
             Page::Options => return self.options_input(frame.app, keys),
             Page::View { at } => self.view_input(keys, at),
             Page::Values { of, at } => return self.values_input(frame.app, keys, of, at),
-            Page::Details if keys.is_pressed(Key::B) => self.page = Page::Panel,
-            Page::Details if keys.is_pressed(Key::A) => return self.run_sheet(frame.app),
-            Page::Details if keys.is_pressed(SHOTS_KEY) => self.open_shots(),
-            Page::Details => self.details.input(keys),
+            Page::Details { is_from_options } if keys.is_pressed(Key::B) => self.page = Page::behind(is_from_options),
+            Page::Details { .. } if keys.is_pressed(Key::A) => return self.run_sheet(frame.app),
+            Page::Details { .. } => self.details.input(keys),
             Page::Shots { is_from_options } => self.shots_input(keys, is_from_options),
         }
         Effect::None
@@ -353,9 +361,9 @@ impl State {
             self.page = Page::View { at: RowCursor::default() };
         } else if keys.is_pressed(OPTIONS.key) {
             self.open_options(app);
-        } else if keys.is_pressed(DETAILS.key) && self.has_item() {
-            self.details.open();
-            self.open_on_row(Page::Details);
+        } else if keys.is_pressed(SHOTS.key) && self.has_app() {
+            self.open_on_row(Page::Panel);
+            self.open_shots();
         }
         Effect::None
     }

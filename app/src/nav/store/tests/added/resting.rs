@@ -107,7 +107,7 @@ fn details_asks_at_once_and_keeps_its_rows_in_place() {
     let pause = bench.fake.lane_pause.clone();
     let held = pause.locked();
     let before = lanes(&bench);
-    bench.press(Key::A);
+    option(&mut bench, "Details");
     let waiting = page(&mut bench);
     // Its words, and its notes with its screenshots.
     assert_eq!((lanes(&bench) - before, value(&waiting, "About")), (2, Some("…")));

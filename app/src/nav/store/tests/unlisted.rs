@@ -27,17 +27,17 @@ fn homebrew_shows_unmarked_until_the_titles_are_listed() {
     let mut bench = unlisted("unlisted-homebrew");
     let shown = list(&mut bench);
     assert_eq!((shown.check, shown.has_table, shown.counts), (StoreCheck::Current, true, vec![ROWS.len()]));
+    view(&mut bench, "Name");
     let rows = names(&mut bench);
     assert_eq!(rows[0], ("Anvil Backup".into(), Standing::Unknown));
     assert!(rows.iter().all(|(_, standing)| *standing == Standing::Unknown), "{rows:?}");
     assert_eq!(first_option(&mut bench), greyed("Install"));
     let known = details(&mut bench);
     assert_eq!(value(&known, "Status"), Some(WAITS));
-    for _ in 0..2 {
-        bench.press(Key::A);
-    }
+    option(&mut bench, "Details");
+    bench.press(Key::A);
     assert!(bench.nav.ask.is_none(), "Details' own key installs nothing");
-    bench.press(Key::B);
+    leave(&mut bench);
     for filter in [StoreFilter::Installed, StoreFilter::Updates, StoreFilter::New] {
         show(&mut bench, filter);
         let shown = list(&mut bench);

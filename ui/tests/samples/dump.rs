@@ -103,7 +103,6 @@ fn reader(all: &[DumpRow], offset: i32) -> BottomScreen {
         total,
         shift: PROPERTY_WINDOW.shift(offset),
         header: None,
-        more: None,
     };
     BottomScreen { tab: Tab::Files, body: Bottom::Pager(body), prompt: None, flow: None, held: None }
 }

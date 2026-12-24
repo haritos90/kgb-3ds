@@ -44,10 +44,11 @@ fn left(bench: &mut Bench) -> (StoreSection, StoreFilter, String, String, String
 fn each_section_keeps_its_choices_while_the_other_shows() {
     let mut bench = both("store-sections");
     show(&mut bench, StoreFilter::Installed);
-    view(&mut bench, "Stars");
-    bench.press(Key::Up);
+    view(&mut bench, "Popularity (stars)");
+    bench.press(Key::Down);
     let homebrew = left(&mut bench);
-    let wanted = (StoreSection::Homebrew, StoreFilter::Installed, String::new(), "Stars ↓".into(), "2 of 3".into());
+    let wanted =
+        (StoreSection::Homebrew, StoreFilter::Installed, String::new(), "Popularity ↓".into(), "2 of 3".into());
     assert_eq!(homebrew, wanted);
     bench.press(Key::Select);
     let first = left(&mut bench);
@@ -101,7 +102,7 @@ fn select_acts_on_the_list_alone() {
 #[test]
 fn the_tab_keeps_its_section_and_page_through_other_tabs() {
     let mut bench = gamed("store-visit");
-    bench.press(Key::X);
+    bench.press(Key::A);
     bench.press(Key::R);
     bench.press(Key::L);
     assert_eq!(menu(&mut bench).title, "Amber Hollow");

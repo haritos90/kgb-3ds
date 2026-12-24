@@ -166,6 +166,8 @@ pub struct StoreRow {
     pub standing: Standing,
     /// The fact the sort follows, such as the author.
     pub detail: String,
+    /// Whether that fact counts stars.
+    pub is_starred: bool,
     /// A game's region, such as "EUR"; an app's tag.
     pub region: String,
     /// An app's latest version; empty for a game.
@@ -205,13 +207,15 @@ pub struct StoreDetail {
     pub author: String,
     /// Empty when the store names none.
     pub licence: String,
-    /// The count in words, such as "3,120 stars".
+    /// The count, such as "3,120"; empty when none is told.
     pub stars: String,
     pub categories: Vec<String>,
     /// The store's newest version.
     pub version: String,
-    /// The version found here; empty when none is.
+    /// The version found here; empty when none is told.
     pub installed: String,
+    /// Whether it is known to be the newest.
+    pub is_newest: bool,
     /// The day of the newest version.
     pub day: String,
     pub description: String,

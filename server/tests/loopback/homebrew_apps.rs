@@ -123,13 +123,14 @@ fn a_row_carries_what_the_page_shows() {
 #[test]
 fn windows_join_into_the_whole_list() {
     let fixture = console();
-    let window = |first: usize, count: usize| names(&asked(&fixture, &format!("first={first}&count={count}")));
+    let window =
+        |first: usize, count: usize| names(&asked(&fixture, &format!("sort=name&first={first}&count={count}")));
     let mut all = window(0, 100);
     all.extend(window(100, 100));
     assert_eq!((all.len(), all[0].as_str()), (FILLERS + 2, "Ferry Backup"));
     assert!(all.is_sorted());
     assert_eq!(window(60, 7), all[60..67]);
-    assert_eq!(names(&asked(&fixture, "")), all[..50], "the count when none is named");
+    assert_eq!(names(&asked(&fixture, "sort=name")), all[..50], "the count when none is named");
     for past in [all.len(), 5000] {
         let empty = asked(&fixture, &format!("first={past}"));
         assert_eq!((names(&empty).len(), number(&empty, "matched") as usize), (0, all.len()));

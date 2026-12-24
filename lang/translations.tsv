@@ -877,6 +877,7 @@ debug_write_waits	BODY	110	15	Write waits
 empty_no_activity	BODY	384	55	All quiet
 empty_no_titles	BODY	384	55	No titles
 empty_games_cut	BODY	384	55	Only the first {} games are listed
+empty_no_shots	BODY	384	55	This app has no screenshots
 empty_no_apps	BODY	384	55	No apps match
 empty_store_never	BODY	384	55	Not checked yet
 empty_store_checking	BODY	384	55	Checking the store
@@ -999,6 +1000,9 @@ fact_about	SMALL	60	10	About
 fact_checked	SMALL	60	10	Checked
 note_clock_ahead	SMALL	300	50	Recorded while the console clock was ahead
 release_installed	SMALL	50	8	Installed
+release_here_yes	LABEL	44	7	Yes
+release_here_no	LABEL	44	7	No
+release_up_to_date	LABEL	114	18	You are up to date
 release_written	SMALL	50	8	Written
 release_code	SMALL	50	8	Code
 release_system	SMALL	50	8	System
@@ -1270,7 +1274,8 @@ view_parts_column	BODY	170	24	Parts column
 view_region_column	BODY	170	24	Region column
 view_version_column	BODY	170	24	Version column
 view_hidden_items	BODY	170	24	Hidden items
-view_key_stars	BOLD	170	23	Stars
+view_key_stars	BODY	170	24	Popularity (stars)
+view_short_stars	SMALL	60	10	Popularity
 view_key_newest	BOLD	170	23	Newest
 view_category	BODY	170	24	Category
 view_section	BODY	170	24	{hint_section}
@@ -2239,6 +2244,7 @@ value_homebrew_found	BOLD	200	27	{count} update · {time}|{count} updates · {ti
 value_games_checked	BOLD	200	27	{count} game · {time}|{count} games · {time}
 control_check	FINE	56	10	Check
 control_download	FINE	56	10	Download
+control_shots	FINE	72	12	Screenshots
 control_playing	FINE	56	10	Playing
 control_sort	FINE	56	10	Sort
 head_sort	TITLE	140	15	Sort
@@ -2289,8 +2295,6 @@ action_remove_missing	BODY	220	31	Remove missing
 action_screens_off	BODY	140	20	Screens off
 action_playing	BODY	140	20	Playing
 control_player	BOLD	90	12	Player
-count_shots	BOLD	122	16	{} screenshot|{} screenshots
-count_stars	BOLD	100	13	{} star|{} stars
 store_standing_absent	LABEL	120	19	Not installed
 store_standing_new	LABEL	120	19	New in the store
 store_standing_installed	LABEL	120	19	Installed
@@ -2328,6 +2332,7 @@ group_here	FINE	200	36	On this console
 store_install	BODY	200	28	Install
 store_update	BODY	200	28	Update
 store_install_again	BODY	200	28	Install again
+store_details	BODY	200	28	Details
 store_shots	BODY	200	28	Screenshots
 shot_not_shown	BIG	356	26	Screenshot not shown
 store_remove	BODY	200	28	Remove

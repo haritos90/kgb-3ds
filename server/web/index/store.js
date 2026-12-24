@@ -13,7 +13,7 @@ const storeWindow = 50,
   },
   // Each list's orders; Play later has its own.
   storeOrders = {
-    homebrew: [["name", T.view_key_name], ["stars", T.view_key_stars], ["newest", T.view_key_newest]],
+    homebrew: [["stars", T.view_key_stars], ["name", T.view_key_name], ["newest", T.view_key_newest]],
     games: [["name", T.view_key_name], ["publisher", T.view_key_publisher], ["released", T.view_key_released]],
     later: [["added", T.view_key_added], ["name", T.view_key_name], ["publisher", T.view_key_publisher], ["released", T.view_key_released]],
   };
@@ -44,7 +44,7 @@ const storePlaces = {
 };
 S.store = "homebrew";
 S.q.homebrew = S.q.games = "";
-Object.assign(S.sort, { homebrew: ["name", 1], games: ["name", 1], later: ["added", -1] });
+Object.assign(S.sort, { homebrew: ["stars", -1], games: ["name", 1], later: ["added", -1] });
 // The choices as this browser kept them; unknown ones start anew.
 function storeRecall() {
   const kept = keptViews(storeKey),

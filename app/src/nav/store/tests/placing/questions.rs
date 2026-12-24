@@ -53,7 +53,7 @@ fn a_finger_down_before_a_question_answers_nothing() {
     let mut hands = Hands::default();
     hands.touch(&mut bench, None);
     let before = spot(&bench.screens().1, Key::Y);
-    let (x, y) = (253, 166);
+    let (x, y) = (270, 166);
     hands.touch(&mut bench, Some(Point { x, y }));
     go_on(&bench, &go);
     hands.touch(&mut bench, Some(Point { x, y }));
@@ -109,8 +109,8 @@ fn foreign(test: &str) -> Bench {
     let mut bench = placed_on(test, &[lantern("")], &[("lantern.3dsx", b"new")], &settings);
     bench.app.sd.mkdirs("/3ds/lantern").unwrap();
     bench.app.sd.write_all(LANTERN, b"mine").unwrap();
-    bench.press(Key::X);
-    let label = pairs(&menu(&mut bench))[0].0.to_string();
+    bench.press(Key::A);
+    let label = pairs(&menu(&mut bench))[1].0.to_string();
     bench.press(Key::B);
     run(&mut bench, &label);
     bench

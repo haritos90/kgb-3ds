@@ -32,7 +32,7 @@ fn the_store_left_open_opens_again_in_its_own_order() {
     assert_eq!(stands(&mut bench), left);
     // Homebrew keeps its own order beside it.
     bench.press(Key::Select);
-    let homebrew = (StoreSection::Homebrew, "Name ↑".to_string());
+    let homebrew = (StoreSection::Homebrew, "Popularity ↓".to_string());
     let shown = |list: StoreList| (list.section, list.summary);
     assert_eq!(shown(list(&mut bench)), homebrew);
     let mut bench = again(bench);
@@ -52,7 +52,7 @@ fn a_store_no_longer_listed_opens_homebrew_and_its_view_goes() {
     assert_eq!(views().matches(&id).count(), 2, "its section and its view");
     sd.remove_file(STORES_FILE).unwrap();
     let mut bench = started(sd.clone());
-    assert_eq!(list(&mut bench).summary, "Name ↑");
+    assert_eq!(list(&mut bench).summary, "Popularity ↓");
     drop(close(bench));
     assert!(!views().contains(&id));
 }

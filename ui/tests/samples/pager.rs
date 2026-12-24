@@ -76,7 +76,6 @@ fn reader_shifted(name: &str, detail: &str, (first, shown, total): (usize, usize
         shown,
         total,
         header: Some(Command::new(Key::Y, text(Label::ControlReader))),
-        more: None,
     };
     BottomScreen { tab: Tab::Files, body: Bottom::Pager(body), prompt: None, flow: None, held: None }
 }

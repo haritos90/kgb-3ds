@@ -58,10 +58,10 @@ fn row(bench: &mut Bench) -> (String, bool) {
 fn details_shows_what_an_app_tells_of_itself() {
     let mut bench = placed("store-notes", &[shown(&[]), anvil()], &[]);
     let told_by = |bench: &mut Bench| {
-        bench.press(Key::A);
+        option(bench, "Details");
         read(bench);
         let found = rows(bench);
-        bench.press(Key::B);
+        leave(bench);
         let wiki = value(&paired(found.clone()), "Wiki").map(String::from);
         (told(found), wiki)
     };
@@ -81,7 +81,7 @@ fn the_list_and_the_card_fetch_nothing() {
     assert_eq!(asked(&bench), Vec::<String>::new());
     // Details reads the app's file, not its pictures.
     bench.press(Key::Down);
-    bench.press(Key::A);
+    option(&mut bench, "Details");
     read(&mut bench);
     let links = asked(&bench);
     assert!(links.len() == 1 && links[0].starts_with(DATA_BASE), "{links:?}");
@@ -90,15 +90,17 @@ fn the_list_and_the_card_fetch_nothing() {
 #[test]
 fn a_lost_file_says_why_and_is_asked_for_again() {
     let mut bench = placed("store-notes-lost", &[Made { name: "Lost Lantern", ..shown(&["a.png"]) }], &[]);
-    bench.press(Key::A);
+    option(&mut bench, "Details");
     read(&mut bench);
     let [why] = &told(rows(&mut bench))[..] else { panic!("one cause") };
     assert!(why != "…" && !why.is_empty(), "{why}");
     let before = asked(&bench).len();
-    bench.press(Key::B);
+    leave(&mut bench);
     read(&mut bench);
-    bench.press(Key::A);
+    bench.press(Key::X);
     read(&mut bench);
+    let Top::Notice(notice) = bench.screens().0.body else { panic!("no picture") };
+    assert_eq!((notice.title.as_str(), notice.lines[0].text.as_str()), ("Screenshots", why.as_str()));
     assert_eq!(asked(&bench).len(), before + 1);
 }
 
@@ -106,8 +108,6 @@ fn a_lost_file_says_why_and_is_asked_for_again() {
 fn screenshots_step_and_split_over_both_screens() {
     let app = shown(&["a.png", "b.png", "gone.png"]);
     let mut bench = placed("store-shots", &[app], &[("a.png", &both()), ("b.png", &alone())]);
-    bench.press(Key::A);
-    read(&mut bench);
     bench.press(Key::X);
     read(&mut bench);
     let (top, bottom) = bench.screens();
@@ -126,17 +126,28 @@ fn screenshots_step_and_split_over_both_screens() {
     let Top::Notice(why) = bench.screens().0.body else { panic!("a lost picture shows") };
     assert_eq!(why.title, "Screenshot not shown");
     bench.press(Key::B);
-    assert!(matches!(bench.screens().0.body, Top::Properties(_)));
+    let (top, bottom) = bench.screens();
+    assert!(matches!((top.body, bottom.body), (Top::Store(_), Bottom::StorePanel(_))), "X came from the list");
+}
+
+#[test]
+fn an_app_without_screenshots_says_so() {
+    let mut bench = placed("store-shots-none", &[shown(&[])], &[]);
+    bench.press(Key::X);
+    let none = controls(&mut bench);
+    assert_eq!((none.position.as_str(), none.has_previous, none.has_next), ("", false, false));
+    let Top::Notice(notice) = bench.screens().0.body else { panic!("a line in their place") };
+    assert_eq!(notice.lines[0].text, "This app has no screenshots");
 }
 
 #[test]
 fn options_counts_screenshots_and_opens_them() {
     let mut bench = placed("store-shots-options", &[shown(&["a.png"]), anvil()], &[("a.png", &both())]);
-    bench.press(Key::X);
+    bench.press(Key::A);
     assert_eq!(row(&mut bench), ("None".into(), false));
     bench.press(Key::B);
     bench.press(Key::Down);
-    bench.press(Key::X);
+    bench.press(Key::A);
     assert_eq!(row(&mut bench), ("1".into(), true));
     bench.press(Key::B);
     option(&mut bench, "Screenshots");

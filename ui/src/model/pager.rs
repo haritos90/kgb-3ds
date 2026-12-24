@@ -1,6 +1,6 @@
 //! Rows on the top screen, scrolled from the touch screen.
 
-use super::{Command, FileKind, Icon, List, Pair, Window};
+use super::{Command, FileKind, Icon, List, Pair, Tone, Window};
 
 /// A text file's rows on the top screen.
 #[derive(Clone, PartialEq, Debug)]
@@ -28,7 +28,7 @@ pub enum FactRow {
     /// Names the facts under it.
     Heading(String),
     /// A wrapped value's later lines have an empty label.
-    Fact { label: String, value: String, is_ahead: bool },
+    Fact { label: String, value: String, tone: Tone },
     /// A line of running text across the page.
     Line(String),
     /// A muted line under a group's facts.
@@ -52,9 +52,9 @@ pub struct FactGroup {
     pub facts: Vec<Pair>,
     /// Running text under them, a paragraph each.
     pub lines: Vec<String>,
-    /// Places of the facts dated after the console's clock.
-    pub ahead: Vec<usize>,
-    /// Said under the facts when some are ahead.
+    /// Places of the facts that stand out, and their tones.
+    pub toned: Vec<(usize, Tone)>,
+    /// Said under the facts, unless empty.
     pub note: String,
 }
 
@@ -118,6 +118,4 @@ pub struct Pager {
     pub shift: i32,
     /// A header button at the right; the range moves down.
     pub header: Option<Command>,
-    /// A wide button under the card.
-    pub more: Option<Command>,
 }

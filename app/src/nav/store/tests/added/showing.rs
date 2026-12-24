@@ -153,7 +153,7 @@ fn an_empty_store_and_an_unmatched_search_say_so() {
     );
     assert_eq!((told(&mut bench).name.as_str(), told(&mut bench).author.as_str()), (SHELF, "Mira Alder"));
     let offered = [("Search", ""), ("Clear search", ""), ("Check now", ""), ("Remove this store", "")];
-    bench.press(Key::X);
+    bench.press(Key::A);
     assert_eq!(pairs(&menu(&mut bench)), offered);
 }
 

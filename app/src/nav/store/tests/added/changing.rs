@@ -48,8 +48,8 @@ fn pages_of_an_app_that_a_check_takes_out_close() {
         let mut bench = shop(&format!("added-taken-{what}"), &[sold("Moth Radio"), sold("Glass Tides")]);
         go_to(&mut bench, "Moth Radio");
         match what {
-            "options" => drop(bench.press(Key::X)),
-            "details" => drop(bench.press(Key::A)),
+            "options" => drop(bench.press(Key::A)),
+            "details" => drop(option(&mut bench, "Details")),
             _ => choose_view(&mut bench, "Category"),
         }
         let plain = r#""author":"Ivo Penn","console":"3DS""#;

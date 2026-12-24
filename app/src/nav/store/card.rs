@@ -1,5 +1,6 @@
 //! An app as its row, card and Details show it.
 
+use server::homebrew::standing::Standing as Age;
 use server::homebrew::{AiMade, Consoles, Release};
 use server::store::homebrew::App;
 use server::store::words::licence;
@@ -9,7 +10,7 @@ use server::title_id;
 use server::titles::found::{Installed, Proof};
 use ui::Label;
 use ui::lang::capitalized;
-use ui::model::{FactGroup, Found, Pair, Standing, StoreDetail, StoreRow};
+use ui::model::{FactGroup, Found, Pair, Standing, StoreDetail, StoreRow, Tone};
 
 use crate::language;
 use crate::nav::fact_page::{NONE, fact, group};
@@ -20,9 +21,9 @@ fn day(release: &Release, date: DateFormat) -> String {
     time::parse_day(&release.released).map_or_default(|seconds| language::date(seconds, date))
 }
 
-/// Such as "3,120 stars"; empty when the store counts none.
+/// Such as "3,120"; empty when the store counts none.
 fn stars(release: &Release) -> String {
-    release.stars.map_or_default(|count| language::counted(Label::CountStars, count as usize))
+    release.stars.map_or_default(|count| language::count(count.into()))
 }
 
 fn standing(standing: store::Standing) -> Standing {
@@ -44,6 +45,7 @@ pub fn row(app: App, sort: SortKey, date: DateFormat) -> StoreRow {
     StoreRow {
         name: app.release.name.clone(),
         standing: standing(app.standing),
+        is_starred: sort == SortKey::Stars && app.release.stars.is_some(),
         detail,
         version: latest(app.release).unwrap_or_default(),
         ..StoreRow::default()
@@ -67,6 +69,8 @@ fn place(installed: &Installed) -> Option<Found> {
 
 pub fn detail(app: App, date: DateFormat) -> StoreDetail {
     let App { release, found, .. } = app;
+    let is_newest =
+        app.standing == store::Standing::Installed && found.is_some_and(|found| found.standing == Age::Current);
     StoreDetail {
         name: release.name.clone(),
         author: release.author.clone(),
@@ -75,6 +79,7 @@ pub fn detail(app: App, date: DateFormat) -> StoreDetail {
         categories: release.categories.iter().map(|name| capitalized(name)).collect(),
         version: latest(release).unwrap_or_default(),
         installed: found.and_then(|found| found.version.clone()).unwrap_or_default(),
+        is_newest,
         day: day(release, date),
         description: release.description.clone(),
         standing: standing(app.standing),
@@ -100,6 +105,17 @@ fn releases(app: &StoreDetail) -> impl Iterator<Item = Pair> {
     let installed = (!app.installed.is_empty()).then(|| fact(Label::ReleaseInstalled, app.installed.as_str()));
     let latest = known(Label::ReleaseLatest, &app.version);
     [latest].into_iter().chain(installed).chain([known(Label::ReleaseReleased, &app.day)])
+}
+
+/// `group` with the version to update to standing out.
+fn newer(app: &StoreDetail, group: FactGroup) -> FactGroup {
+    if app.standing != Standing::Update {
+        return group;
+    }
+    let names = [Label::ReleaseLatest, Label::ReleaseReleased].map(language::text);
+    let facts = group.facts.iter().enumerate().filter(|(_, fact)| names.contains(&fact.label.as_str()));
+    let toned = facts.map(|(at, _)| (at, Tone::Good)).collect();
+    FactGroup { toned, ..group }
 }
 
 /// How the app stands on this console.
@@ -140,7 +156,7 @@ pub fn made(release: &Release) -> Vec<Pair> {
 fn about(app: &StoreDetail, mut facts: Vec<Pair>, wiki: Option<Pair>, before: Option<FactGroup>) -> Vec<FactGroup> {
     facts.extend(described(app));
     facts.extend(wiki);
-    let mut found = vec![group(Label::GroupApp, facts)];
+    let mut found = vec![newer(app, group(Label::GroupApp, facts))];
     found.extend(before);
     found
 }
@@ -155,7 +171,7 @@ pub fn groups(app: &StoreDetail, made: Vec<Pair>, More { notes, before, wiki }: 
     ];
     facts.extend(made);
     let mut found = about(app, facts, wiki, before);
-    let releases = group(Label::GroupHomebrew, releases(app).collect());
+    let releases = newer(app, group(Label::GroupHomebrew, releases(app).collect()));
     // An update is read for what it changes.
     if app.standing == Standing::Update {
         found.splice(..0, [releases, notes]);

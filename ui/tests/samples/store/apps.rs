@@ -80,9 +80,9 @@ const MATCHES: [Sample; 8] = [
     sample("Tempo Clock", "Lena Brook", 15, ("v0.2", "2026-01-19"), Standing::Absent),
 ];
 
-/// A star count in words, grouped as the settings say.
+/// A star count, grouped as the settings say.
 fn stars(count: u64) -> String {
-    language().locale().counted(Label::CountStars, count as usize)
+    language().locale().marks.count(count)
 }
 
 /// The made-up icon of every app but one.
@@ -98,7 +98,8 @@ fn row(app: &Sample, sort: Sort) -> StoreRow {
     };
     let icon = icon_of(app).and_then(|icon| list_icon(&icon));
     let (name, version) = (own(app.name), own(app.version));
-    StoreRow { name, standing: app.standing, detail, version, icon, ..StoreRow::default() }
+    let is_starred = matches!(sort, Sort::Stars);
+    StoreRow { name, standing: app.standing, detail, is_starred, version, icon, ..StoreRow::default() }
 }
 
 /// The apps by `sort`: names rise, stars and days fall.
@@ -116,7 +117,7 @@ fn ordered(apps: &'static [Sample], sort: Sort) -> Vec<&'static Sample> {
 fn listing(apps: &'static [Sample], sort: Sort, cursor: usize) -> Listing {
     let (key, is_rising) = match sort {
         Sort::Name => (Label::ViewKeyName, true),
-        Sort::Stars => (Label::ViewKeyStars, false),
+        Sort::Stars => (Label::ViewShortStars, false),
         Sort::Newest => (Label::ViewKeyNewest, false),
     };
     Listing {
@@ -150,6 +151,7 @@ fn detail_of(app: &Sample, description: &str) -> StoreDetail {
         categories: vec![own("Utility"), own("Save-tool")],
         version: own("2.4.1"),
         installed: String::new(),
+        is_newest: false,
         day: dates::full(app.day),
         description: own(description),
         standing: app.standing,
@@ -170,6 +172,11 @@ fn update_card() -> StoreDetail {
     let description = "Back up and restore the save data of your games, one title or all of them at once.";
     let found = Some(Found::Title(own("000400000EF1E500")));
     StoreDetail { installed: own("2.3.0"), version: own("2.4.1"), found, ..detail_of(&APPS[3], description) }
+}
+
+/// Installed, and nothing newer in the store.
+fn newest_card() -> StoreDetail {
+    StoreDetail { installed: own("2.4.1"), standing: Standing::Installed, is_newest: true, ..update_card() }
 }
 
 /// Found only as a file, which tells no version.
@@ -272,6 +279,7 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
     vec![
         ("store-panel", all(plain_card(), 125)),
         ("store-panel-update", all(update_card(), 124)),
+        ("store-panel-newest", all(newest_card(), 124)),
         ("store-panel-file", all(file_card(), 122)),
         ("store-panel-new", all(new_card(), 126)),
         ("store-panel-long", all(long_card(), 121)),

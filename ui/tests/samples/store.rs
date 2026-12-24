@@ -1,7 +1,7 @@
 //! The Store tab: its two sections, their cards and pages.
 
 use ui::lang::Label;
-use ui::model::controls::store::{DETAILS, OPTIONS, SECTION, VIEW};
+use ui::model::controls::store::{OPTIONS, SECTION, SHOTS, VIEW};
 use ui::model::{
     Action, Bottom, BottomScreen, Focus, Hint, Key, List, StoreCheck, StoreFilter, StoreItem, StoreList, StorePanel,
     StoreRow, StoreSection, Tab, Top, TopScreen,
@@ -62,9 +62,7 @@ impl Listing {
     fn top(self) -> TopScreen {
         let chosen = (self.section, self.filter);
         let shift = store_pills_rest(language().locale(), chosen, &self.counts, &self.search, 0);
-        // A row not read yet opens no Details.
-        let has_row = self.cursor.is_some_and(|at| !self.rows[at].name.is_empty());
-        let hints = list_hints(has_row, !self.search.is_empty());
+        let hints = list_hints(!self.search.is_empty());
         let body = StoreList {
             section: self.section,
             summary: self.summary,
@@ -87,12 +85,11 @@ impl Listing {
     }
 }
 
-/// The key line: Details, Section, and Clear search while searched.
-fn list_hints(has_row: bool, is_searched: bool) -> Vec<Hint> {
+/// The key line: Options, Section, and Clear search while searched.
+fn list_hints(is_searched: bool) -> Vec<Hint> {
     let hint = |key: Key, label: Label| Hint::new(vec![key], text(label));
-    let details = has_row.then(|| hint(DETAILS.key, DETAILS.label));
     let clear = is_searched.then(|| hint(Key::B, Label::ControlClearSearch));
-    details.into_iter().chain([hint(SECTION.key, SECTION.label)]).chain(clear).collect()
+    [OPTIONS, SECTION].map(|own| hint(own.key, own.label)).into_iter().chain(clear).collect()
 }
 
 /// The bottom line while a menu or View is open.
@@ -109,7 +106,8 @@ fn on_store(body: Bottom) -> BottomScreen {
 fn panel((section, filter): (StoreSection, StoreFilter), item: Option<StoreItem>, position: &str) -> BottomScreen {
     let shift = store_chips_rest(language(), (section, filter), 0);
     let action = |binding, is_primary, is_enabled| Action { binding, is_primary, is_enabled };
-    let actions = vec![action(DETAILS, true, item.is_some()), action(OPTIONS, false, true), action(VIEW, false, true)];
+    let has_app = matches!(item, Some(StoreItem::App(_)));
+    let actions = vec![action(OPTIONS, true, true), action(SHOTS, false, has_app), action(VIEW, false, true)];
     let position = own(position);
     let is_searched = false;
     on_store(Bottom::StorePanel(StorePanel { section, item, position, filter, shift, is_searched, actions }))

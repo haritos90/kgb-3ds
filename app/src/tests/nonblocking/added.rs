@@ -59,7 +59,7 @@ fn agree(bench: &mut Bench, what: &str) {
 
 /// Chooses Options' row `label` and says yes to its sheet.
 fn order(bench: &mut Bench, label: &str) {
-    bench.press(Key::X);
+    bench.press(Key::A);
     choose(bench, label);
     agree(bench, label);
 }
@@ -115,7 +115,9 @@ fn an_added_store_never_blocks_the_main_thread() {
         }
     }
     bench.press(Key::A);
+    choose(&mut bench, "Details");
     bench.screens();
+    bench.press(Key::B);
     bench.press(Key::B);
     for at in 1..=APPS.len() {
         order(&mut bench, "Install");
@@ -123,7 +125,7 @@ fn an_added_store_never_blocks_the_main_thread() {
         bench.press(Key::Down);
     }
     serve(&bench.fake, 2);
-    bench.press(Key::X);
+    bench.press(Key::A);
     choose(&mut bench, "Check now");
     wait_until(|| counted(&mut bench, UPDATES) == Some(APPS.len()), "the updates");
     order(&mut bench, "Update all");

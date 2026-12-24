@@ -341,7 +341,7 @@ The Store has two sections. Homebrew lists the apps of the homebrew table the co
 | `genre` | `action`, `adventure`, `arcade`, `board`, `communication`, `education`, `fighting`, `lifestyle`, `multiplayer`, `music`, `party`, `platformer`, `puzzle`, `racing`, `rpg`, `shooter`, `simulation`, `sports`, `strategy`, `training` or `utility`; every genre without it. |
 | `copies` | `one`, the default, for one copy of a game sold in several regions: the installed one, else the one on Play later, else as `region` says. `all` for every copy. Under Play later each marked copy is a row. |
 | `region` | Whose copy a game's one row shows first: `console`, the default, for the console's own region, `USA`, `EUR` or `JPN`. Without such a copy it is the region-free one, else the first there is of `USA`, `EUR` and `JPN`, else the first in the table. |
-| `sort` | `name`, the default. For games also `publisher` or `released`, and under Play later `added`, its default. For homebrew also `stars` or `newest`. Rows without the value come last. |
+| `sort` | For homebrew `stars`, the default, `name` or `newest`. For games `name`, the default, `publisher` or `released`, and under Play later also `added`, its default. Rows without the value come last. |
 | `desc` | `1` for the last first, `0` for the first first. By default `name` and `publisher` run from A to Z, `released`, `added` and `newest` from the newest, `stars` from the most. |
 | `q` | Words that must each be in the name, or in a game's publisher or an app's author, whatever their case and accents; the first 64 characters count. |
 

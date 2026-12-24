@@ -112,7 +112,7 @@ impl SortKey {
     /// Those `filter` of `section` offers, its default first.
     pub const fn of(section: Section, filter: Filter) -> &'static [SortKey] {
         match (section, filter) {
-            (Section::Homebrew, _) => &[SortKey::Name, SortKey::Stars, SortKey::Newest],
+            (Section::Homebrew, _) => &[SortKey::Stars, SortKey::Name, SortKey::Newest],
             (Section::Games, Filter::PlayLater) => {
                 &[SortKey::Added, SortKey::Name, SortKey::Publisher, SortKey::Released]
             }

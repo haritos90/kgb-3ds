@@ -42,14 +42,14 @@ fn kept_file(bench: &Bench) -> String {
 fn homebrew_opens_with_the_filter_order_and_category_it_was_left_in() {
     let mut bench = stocked("store-kept-homebrew");
     show(&mut bench, StoreFilter::Installed);
-    view(&mut bench, "Stars");
+    view(&mut bench, "Popularity (stars)");
     view(&mut bench, "Order");
     pick(&mut bench, "Category", "Utility");
     let (left, rows) = (choices(&mut bench), names(&mut bench));
     let mut bench = again(bench);
     let shown = list(&mut bench);
     assert_eq!((shown.section, shown.filter), (StoreSection::Homebrew, StoreFilter::Installed));
-    assert_eq!(shown.summary, "Stars ↑");
+    assert_eq!(shown.summary, "Popularity ↑");
     assert_eq!((choices(&mut bench), names(&mut bench)), (left, rows));
 }
 
@@ -74,15 +74,15 @@ fn games_open_with_every_choice_and_play_later_with_its_own_order() {
 
 #[test]
 fn a_change_is_written_as_the_tab_closes_and_a_look_writes_nothing() {
-    let mut bench = stocked("store-kept-writing");
+    let mut bench = fresh("store-kept-writing");
     bench.tap(Touch::Tab(Tab::Home));
     settle(&mut bench);
     assert_eq!(kept_file(&bench), "", "nothing was chosen");
     bench.tap(Touch::Tab(Tab::Store));
-    view(&mut bench, "Stars");
+    view(&mut bench, "Newest");
     bench.tap(Touch::Tab(Tab::Home));
     settle(&mut bench);
-    assert!(kept_file(&bench).contains("\nhomebrew\tfilter=all\tsort=stars\torder=descending\n"));
+    assert!(kept_file(&bench).contains("\nhomebrew\tfilter=all\tsort=newest\torder=descending\n"));
 }
 
 #[test]
@@ -97,7 +97,7 @@ fn words_it_does_not_know_and_a_category_that_went_show_every_app() {
     let shown = list(&mut bench);
     assert_eq!(
         (shown.section, shown.filter, shown.summary.as_str()),
-        (StoreSection::Homebrew, StoreFilter::All, "Name ↑")
+        (StoreSection::Homebrew, StoreFilter::All, "Popularity ↓")
     );
     assert_eq!(names(&mut bench).len(), ROWS.len());
     bench.press(Key::Select);
@@ -110,12 +110,12 @@ fn words_it_does_not_know_and_a_category_that_went_show_every_app() {
 fn an_app_shown_from_titles_leaves_the_filters_that_show_it() {
     let mut bench = stocked("store-kept-shown");
     show(&mut bench, StoreFilter::Installed);
-    view(&mut bench, "Stars");
+    view(&mut bench, "Popularity (stars)");
     for (name, filter) in [("Ember Player", StoreFilter::Installed), ("Gem Quest", StoreFilter::All)] {
         bench.nav.show_in_store(&mut bench.app, name.into());
         bench.press(Key::B);
         assert_eq!(card(&mut bench).name(), name);
         let shown = list(&mut bench);
-        assert_eq!((shown.filter, shown.summary.as_str()), (filter, "Stars ↓"));
+        assert_eq!((shown.filter, shown.summary.as_str()), (filter, "Popularity ↓"));
     }
 }

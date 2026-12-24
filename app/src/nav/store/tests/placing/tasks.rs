@@ -77,12 +77,12 @@ fn removing(test: &str, path: &'static str) -> (Bench, Arc<HeldFs>) {
     (bench, held)
 }
 
-/// Options' first two rows.
+/// Options' two rows after Details.
 fn first_rows(bench: &mut Bench) -> Vec<(String, String)> {
-    bench.press(Key::X);
+    bench.press(Key::A);
     let menu = menu(bench);
     bench.press(Key::B);
-    pairs(&menu)[..2].iter().map(|(name, why)| ((*name).to_string(), (*why).to_string())).collect()
+    pairs(&menu)[1..3].iter().map(|(name, why)| ((*name).to_string(), (*why).to_string())).collect()
 }
 
 #[test]

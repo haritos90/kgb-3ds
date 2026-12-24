@@ -67,7 +67,7 @@ fn an_install_and_a_removal_touch_no_card_on_the_screen_thread() {
     read_sheet(&mut bench);
     answer(&mut bench, Key::Y);
     let is_here = |bench: &mut Bench| {
-        bench.press(Key::X);
+        bench.press(Key::A);
         let has_remove = pairs(&menu(bench)).iter().any(|(name, _)| *name == "Remove");
         bench.press(Key::B);
         has_remove
