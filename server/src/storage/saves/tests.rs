@@ -222,7 +222,10 @@ fn shelf(name: &str) -> (Arc<Shelf>, Saves) {
 fn lists_each_game_with_save_data_by_its_card_name() {
     let (_, saves) = shelf("list");
     assert_eq!(names(&saves, SAVES_ROOT), ["Skyglider Resort", "Dash Karts 7"]);
-    assert_eq!(names(&saves, "/:saves/Skyglider Resort"), ["save.bin", "photos"]);
+    let mut inside = names(&saves, "/:saves/Skyglider Resort");
+    // A folder lists its files in any order.
+    inside.sort();
+    assert_eq!(inside, ["photos", "save.bin"]);
     assert_eq!(names(&saves, "/:saves/skyglider resort/photos"), ["a.jpg"]);
     let top = saves.stat("/:saves/Dash Karts 7").unwrap();
     assert!(top.is_folder && top.name == "Dash Karts 7");
