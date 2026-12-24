@@ -1,9 +1,11 @@
 //! A title's tickets: the rights to use its parts.
 
+use std::io;
+
 use crate::bytes::{c_str, u16_be, u32_be, u64_be};
 use crate::cia::sig_size;
 use crate::failure::{Failure, Fault};
-use crate::platform::{Covers, Issuer, OwnedItems, RawTicket, Ticket, TicketCopy, Tie};
+use crate::platform::{Covers, Issuer, OwnedItems, RawTicket, Ticket, TicketCopy, Tie, Titles};
 use crate::title_id::{self, DLC, GAME, SYSTEM, Slot, UPDATE};
 
 /// Most tickets read for one title.
@@ -81,6 +83,11 @@ pub fn set_id(ticket: &mut [u8], id: u64) -> Option<()> {
 /// The title ID of a ticket, from its first bytes.
 pub fn title_of(ticket: &[u8]) -> Option<u64> {
     u64_be(ticket, sig_size(ticket)? + TITLE_ID_AT)
+}
+
+/// The ticket ID of a ticket, from its first bytes.
+pub fn id_of(ticket: &[u8]) -> Option<u64> {
+    u64_be(ticket, sig_size(ticket)? + TICKET_ID_AT)
 }
 
 /// The length a shop-signed ticket's content index demands.
@@ -192,8 +199,17 @@ pub fn game_family(title: u64) -> Vec<u64> {
 }
 
 /// Every ID but `keep`, when `keep` is there.
-pub fn stale(ids: &[u64], keep: u64) -> Vec<u64> {
+fn stale(ids: &[u64], keep: u64) -> Vec<u64> {
     if ids.contains(&keep) { ids.iter().copied().filter(|id| *id != keep).collect() } else { Vec::new() }
+}
+
+/// Deletes `title`'s tickets but `keep`; how many went.
+#[inline(never)]
+#[optimize(size)]
+pub fn clear_others(system: &dyn Titles, title: u64, keep: u64) -> io::Result<usize> {
+    let old = stale(&system.ticket_ids(title)?, keep);
+    old.iter().try_for_each(|id| system.delete_ticket(title, *id))?;
+    Ok(old.len())
 }
 
 /// Base, update and DLC in turn, by ticket ID, once.

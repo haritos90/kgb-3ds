@@ -17,11 +17,12 @@ use server::storage::{GameCardSlot, Storage};
 use server::time::Formats;
 use server::titles::contents::Content;
 use server::titles::listing::Listing;
+use server::titles::tickets::{APP_TICKET_ID, clear_others};
 use ui::model::{Facts, Icon};
 
 use super::fs::Archive;
 use super::sound::Sound;
-use super::{Plat, am, camera, certs, clock, diag, http, led, loader, luma, motion, nand_space, pxi, tickets, wifi};
+use super::{Plat, am, camera, certs, clock, diag, http, led, loader, luma, motion, nand_space, pxi, wifi};
 use crate::language;
 use crate::platform::{
     Battery, Camera, Download, Failed, Fixed, Inserted, Known, Pattern, Platform, Readings, Section, Slow, UpdateStage,
@@ -189,7 +190,7 @@ impl Platform for Plat {
     }
 
     fn remove_stale_tickets(&self, title: u64) -> io::Result<usize> {
-        tickets::remove_stale(title)
+        clear_others(self, title, APP_TICKET_ID)
     }
 
     fn cert_chain(&self) -> io::Result<Vec<u8>> {

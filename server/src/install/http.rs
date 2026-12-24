@@ -351,16 +351,20 @@ fn direct(
         let (title, media, check, seed) = (prefix.title, prefix.media(), Check::of(&prefix), prefix.seed.take());
         let mut live = Live { name: name.into(), total: size, title, media, active, check, seed, save };
         drop(prefix);
-        let source =
-            &mut Checked::new(connection, live.check.as_mut(), live.seed.as_mut(), Some(&live.active.transfer));
-        let pumped =
-            pump::upload(runtime.system.as_ref(), Some(runtime.state.as_ref()), &live.active.transfer, source, sink);
+        let pumped = pump_range(runtime, connection, &mut live, sink);
         return runtime.installer.settle(slot, pumped, span, live, (claimed, peer), kept);
     }
     let done = runtime.installer.consume_with(connection, prefix, &active, name, Counted::Network, carried, kept)?;
     let done = runtime.installer.alone(done, active.transfer.versions());
     runtime.installer.record_sent(&active.transfer, &done);
     Ok(installed(&done))
+}
+/// Pumps one range of a direct install.
+#[optimize(size)]
+fn pump_range(runtime: &Runtime, connection: &mut Connection, live: &mut Live, sink: Sink) -> (io::Result<u64>, Sink) {
+    let transfer = &live.active.transfer;
+    let source = &mut Checked::new(connection, live.check.as_mut(), live.seed.as_mut(), Some(transfer));
+    pump::upload(runtime.system.as_ref(), Some(runtime.state.as_ref()), transfer, source, sink)
 }
 /// Continues a ranged install upload, direct or spooled.
 fn resume(
@@ -372,13 +376,10 @@ fn resume(
     claimed: &Claimed,
     kept: &mut Option<String>,
 ) -> Result<Reply<'static>> {
-    let peer = connection.peer;
     if let Some(Unparked { slot, parked }) = runtime.installer.unpark(name, span.start, span.total)? {
         let Parked { mut live, sink, .. } = parked;
-        let source =
-            &mut Checked::new(connection, live.check.as_mut(), live.seed.as_mut(), Some(&live.active.transfer));
-        let pumped =
-            pump::upload(runtime.system.as_ref(), Some(runtime.state.as_ref()), &live.active.transfer, source, sink);
+        let peer = connection.peer;
+        let pumped = pump_range(runtime, connection, &mut live, sink);
         return runtime.installer.settle(slot, pumped, span, live, (claimed, peer), kept);
     }
     let file = runtime.installer.part_spool(name);

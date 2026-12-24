@@ -76,7 +76,7 @@ pub struct HostSystem {
     /// Titles stay unread, as on a slow console.
     is_reading: bool,
     /// Whole signed tickets, in the order held.
-    tickets: Mutex<Vec<Vec<u8>>>,
+    tickets: Arc<Mutex<Vec<Vec<u8>>>>,
     /// Runs right before a worker thread starts.
     #[cfg(test)]
     pub on_spawn: Mutex<Option<SpawnHook>>,
@@ -127,7 +127,7 @@ impl Default for HostSystem {
             listens_on: Ipv4Addr::UNSPECIFIED,
             plays: Mutex::default(),
             is_reading: false,
-            tickets: Mutex::default(),
+            tickets: Arc::default(),
             #[cfg(test)]
             on_spawn: Mutex::default(),
         }
@@ -434,6 +434,7 @@ impl Installs for HostSystem {
             installed_version: existing,
             delay: self.install_delay,
             image: self.installed.clone(),
+            tickets: self.tickets.clone(),
             twl_nand: self.twl_nand.clone(),
             is_short: false,
             is_misaligned: false,

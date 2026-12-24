@@ -3,6 +3,7 @@
 use std::time::{Duration, Instant};
 
 use super::crowd::Crowd;
+use super::old_tickets::NewTicket;
 use super::prefix::{Check, Checked, Prefix};
 use super::saves::{self, SaveGuard};
 use super::{Counted, Installed, Installer};
@@ -147,7 +148,7 @@ impl Installer {
             }
             return Err(error.into());
         }
-        let (mode, save) = match carried {
+        let (mode, mut save) = match carried {
             Some(save) => (InstallMode::Replace, save),
             None => saves::prepare(self.system.as_ref(), self.fs.as_ref(), &self.state, prefix, name)?,
         };
@@ -158,6 +159,8 @@ impl Installer {
                 return Err(error.into());
             }
         };
+        let is_new = mode == InstallMode::Replace && !prefix.is_own(self.system.as_ref());
+        save.ticket = if is_new { NewTicket::of(prefix) } else { None };
         let mut sink = Sink::Install(Box::new(Blocks::new(raw)));
         if let Err(error) = sink.write(&prefix.buffer[..prefix.length]) {
             sink.cancel();

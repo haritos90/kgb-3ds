@@ -14,15 +14,13 @@ use server::platform::{Covers, Fs, OwnedItems, Ticket, TicketCopy, Tie};
 use server::state::Note;
 use server::storage::Storage;
 use server::titles::ticket_db::{TICKET_BYTES_MAX, TicketDb};
-use server::titles::tickets::{APP_TICKET_ID, TICKETS_PER_TITLE_MAX, stale};
+use server::titles::tickets::TICKETS_PER_TITLE_MAX;
 
 use super::fs::Archive;
 use super::result::check;
 
 /// The console's ticket database, on CTR NAND.
 const TICKET_DB: &str = "dbs/ticket.db";
-/// Most ticket IDs read for the title being cleaned.
-const STALE_SCAN_MAX: usize = 256;
 /// Most entries read of the console's list of ticket titles.
 const TICKET_TITLES_MAX: usize = 4096;
 const CONTENT_INFOS_PER_CALL: usize = 64;
@@ -244,19 +242,4 @@ pub fn ids(title: u64) -> io::Result<Vec<u64>> {
 pub fn delete(title: u64, id: u64) -> io::Result<()> {
     // SAFETY: takes two plain IDs.
     check(unsafe { AMNET_DeleteTicket(title, id) })
-}
-
-/// Deletes the tickets besides the fixed one; how many went.
-pub fn remove_stale(title: u64) -> io::Result<usize> {
-    let mut count: u32 = 0;
-    // SAFETY: the count pointer is to a live local.
-    check(unsafe { AMNET_GetTitleNumTickets(&raw mut count, title) })?;
-    let mut ids = vec![0u64; (count as usize).min(STALE_SCAN_MAX)];
-    let (mut read, room) = (0u32, ids.len() as u32);
-    // SAFETY: `ids` holds `room` entries.
-    check(unsafe { AMNET_GetTitleTicketIds(&raw mut read, ids.as_mut_ptr(), room, title, false) })?;
-    ids.truncate(read as usize);
-    let old = stale(&ids, APP_TICKET_ID);
-    old.iter().try_for_each(|id| delete(title, *id))?;
-    Ok(old.len())
 }

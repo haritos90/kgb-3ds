@@ -9,7 +9,7 @@ use std::time::Duration;
 use crate::cia;
 use crate::failure::Failure;
 use crate::lock::LockExt;
-use crate::platform::{INSTALL_BLOCK, InstallMode, InstallSink, Media, Title};
+use crate::platform::{INSTALL_BLOCK, InstallMode, InstallSink, Media, RawTicket, Title};
 use crate::title_id;
 
 /// DSiWare's TWL NAND title folder: DSi platform plus unflagged category.
@@ -25,6 +25,7 @@ pub(super) struct HostInstall {
     pub installed_version: Option<u16>,
     pub delay: Duration,
     pub image: Arc<Mutex<Vec<u8>>>,
+    pub tickets: Arc<Mutex<Vec<Vec<u8>>>>,
     pub twl_nand: Option<PathBuf>,
     /// A short write must be the last.
     pub is_short: bool,
@@ -48,10 +49,12 @@ impl InstallSink for HostInstall {
         }
         let image = self.image.locked();
         let version = cia::cia_version(&image).unwrap_or_default();
-        if self.mode == InstallMode::Overwrite {
-            if self.installed_version.is_some_and(|old| version < old) {
-                return Err(Failure::InvalidData.io(io::ErrorKind::InvalidData));
-            }
+        let overwrites = self.mode == InstallMode::Overwrite;
+        if overwrites && self.installed_version.is_some_and(|old| version < old) {
+            return Err(Failure::InvalidData.io(io::ErrorKind::InvalidData));
+        }
+        hold_ticket(&self.tickets, &image);
+        if overwrites {
             let mut titles = self.titles.locked();
             if let Some(existing) =
                 titles.iter_mut().find(|installed| installed.id == self.title.id && installed.media == self.title.media)
@@ -76,6 +79,22 @@ impl InstallSink for HostInstall {
     }
 
     fn cancel(self: Box<Self>) {}
+}
+
+/// Holds the ticket in `image`, beside its title's others.
+fn hold_ticket(tickets: &Mutex<Vec<Vec<u8>>>, image: &[u8]) {
+    let within = || {
+        let header = cia::Header::parse(image)?;
+        let at = usize::try_from(header.ticket_offset()).ok()?;
+        image.get(at..at + header.ticket as usize)
+    };
+    let same = |bytes: &[u8]| RawTicket::parse(bytes).map(|raw| (raw.title, raw.id));
+    let Some(ticket) = [Some(image), within()].into_iter().flatten().find(|bytes| same(bytes).is_some()) else {
+        return;
+    };
+    let mut held = tickets.locked();
+    held.retain(|bytes| same(bytes) != same(ticket));
+    held.push(ticket.to_vec());
 }
 
 /// Removes a title's TWL NAND folder, as `AM_DeleteTitle` does.

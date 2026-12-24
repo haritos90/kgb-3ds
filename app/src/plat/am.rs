@@ -5,8 +5,8 @@ use std::ptr;
 use std::sync::Arc;
 
 use ctru_sys::{
-    AM_CancelCIAInstall, AM_ContentInfo, AM_DeleteAllPendingTitles, AM_DeletePendingTitle, AM_DeleteTicket,
-    AM_DeleteTitle, AM_FinishCiaInstall, AM_GetNumExistingContentInfos, AM_GetNumPendingTitles, AM_GetPendingTitleList,
+    AM_CancelCIAInstall, AM_ContentInfo, AM_DeleteAllPendingTitles, AM_DeletePendingTitle, AM_DeleteTitle,
+    AM_FinishCiaInstall, AM_GetNumExistingContentInfos, AM_GetNumPendingTitles, AM_GetPendingTitleList,
     AM_GetTitleCount, AM_GetTitleExtDataId, AM_GetTitleInfo, AM_GetTitleList, AM_GetTitleProductCode,
     AM_ListExistingContentInfos, AM_QueryAvailableExternalTitleDatabase, AM_StartCiaInstall,
     AM_StartCiaInstallOverwrite, AM_TitleEntry, AMAPP_GetDLCContentInfoCount, AMNET_InstallTicketAbort,
@@ -125,7 +125,7 @@ fn refresh_database(media: Media) {
 /// How a CIA install starts against an existing title.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Start {
-    /// Removes the installed title and ticket before starting.
+    /// Removes the installed title before starting.
     Replace,
     /// Overwrites an SD title in place, keeping its save.
     Overwrite,
@@ -136,10 +136,6 @@ pub enum Start {
 /// Opens a title manager install sink using `start`.
 pub fn begin(package: Package, title: u64, media: Media, start: Start) -> io::Result<Box<dyn InstallSink>> {
     let mut h: Handle = 0;
-    if start == Start::Replace {
-        // SAFETY: takes a plain title ID.
-        let _ = unsafe { AM_DeleteTicket(title) };
-    }
     match package {
         Package::Cia => {
             if start == Start::Replace {

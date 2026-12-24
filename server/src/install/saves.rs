@@ -3,6 +3,7 @@
 use std::io;
 use std::sync::Arc;
 
+use super::old_tickets::NewTicket;
 use super::prefix::Prefix;
 use crate::failure::{Failure, Fault, Result};
 use crate::paths;
@@ -45,11 +46,17 @@ pub(super) struct SaveGuard {
     action: Action,
     name: String,
     state: Option<Arc<State>>,
+    /// Older tickets go once this one is in.
+    pub ticket: Option<NewTicket>,
 }
 
 impl SaveGuard {
+    fn of(action: Action) -> SaveGuard {
+        SaveGuard { action, name: String::new(), state: None, ticket: None }
+    }
+
     pub(super) fn none() -> SaveGuard {
-        SaveGuard { action: Action::None, name: String::new(), state: None }
+        SaveGuard::of(Action::None)
     }
 
     pub(super) fn has_backup(&self) -> bool {
@@ -57,7 +64,7 @@ impl SaveGuard {
     }
 
     fn kept() -> SaveGuard {
-        SaveGuard { action: Action::Kept, name: String::new(), state: None }
+        SaveGuard::of(Action::Kept)
     }
 
     fn sd_downgrade(name: &str, state: &Arc<State>, game: Game, backup: Backup, format: SaveFormat) -> SaveGuard {
@@ -65,17 +72,21 @@ impl SaveGuard {
             action: Action::SdDowngrade { game, backup, format },
             name: name.to_string(),
             state: Some(state.clone()),
+            ticket: None,
         }
     }
 
     fn dsiware(name: &str, state: &Arc<State>, saved: DsiWareBackup) -> SaveGuard {
-        SaveGuard { action: Action::DsiWare(saved), name: name.to_string(), state: Some(state.clone()) }
+        SaveGuard { action: Action::DsiWare(saved), name: name.to_string(), state: Some(state.clone()), ticket: None }
     }
 
     /// Runs after the CIA finishes installing.
     pub(super) fn finish(mut self, system: &dyn System, sd: &dyn Fs, state: &State, name: &str) -> SaveOutcome {
         let action = std::mem::replace(&mut self.action, Action::None);
         self.state = None;
+        if let Some(ticket) = self.ticket {
+            ticket.clear_older(system, state);
+        }
         match action {
             Action::None => SaveOutcome::default(),
             Action::Kept => {
