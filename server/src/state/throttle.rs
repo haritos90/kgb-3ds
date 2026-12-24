@@ -286,6 +286,14 @@ impl Throttle {
         Some((judged, if is_wrong { book.strike(ip, guess, now) } else { None }))
     }
 
+    /// Wrong PINs not yet forgiven, and who typed the last.
+    pub(crate) fn refused(&self, now: Instant) -> Option<(u32, IpAddr)> {
+        let book = self.book.locked();
+        let counted = || book.addresses.iter().filter(|(_, strikes)| strikes.failures(now) > 0);
+        let (latest, _) = counted().max_by_key(|(_, strikes)| strikes.last)?;
+        Some((counted().map(|(_, strikes)| strikes.failures(now)).sum(), *latest))
+    }
+
     /// Forgets every proof.
     pub(crate) fn forget_proofs(&self) {
         self.book.locked().proven.clear();
@@ -393,6 +401,11 @@ impl Throttle {
 mod tests;
 
 impl super::State {
+    /// Wrong PINs not yet forgiven, and who typed the last.
+    pub fn refused_sign_ins(&self) -> Option<(u32, IpAddr)> {
+        self.throttle.refused(Instant::now())
+    }
+
     /// Logs a few a window; then one line: more unwritten.
     pub(crate) fn log_refusal(&self, kind: Refused, ip: IpAddr, note: impl FnOnce() -> Note) {
         match self.throttle.tell(kind, ip, self.pin_window(Instant::now())) {

@@ -453,3 +453,18 @@ fn several_addresses_repeating_wrong_pins_hold_every_new_one() {
         assert!(waits.contains(&Some(PIN_LONGEST_PAUSE)), "{senders}");
     }
 }
+
+#[test]
+fn refused_sign_ins_name_the_latest_address_and_fade() {
+    let (throttle, now) = (Throttle::default(), Instant::now());
+    assert_eq!(throttle.refused(now), None);
+    strikes(&throttle, HOME, 2, now);
+    let later = now + Duration::from_secs(1);
+    strikes(&throttle, address(9), 1, later);
+    assert_eq!(throttle.refused(later), Some((3, address(9))));
+    // A right PIN forgives its own address alone.
+    throttle.admit(address(9), Realm::Nand, true, later);
+    assert_eq!(throttle.refused(later), Some((2, HOME)));
+    assert_eq!(throttle.refused(now + PIN_FAILURE_FADE), Some((1, HOME)));
+    assert_eq!(throttle.refused(now + PIN_FAILURE_FADE * 2), None);
+}
