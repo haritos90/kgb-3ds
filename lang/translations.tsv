@@ -1913,7 +1913,7 @@ fix_sign_in	SMALL	316	53	sign in with the app password as password, any user nam
 fix_pin_expired	SMALL	316	53	enter the PIN shown now, or use the app password
 sign_in_realm	SMALL	316	53	app password as password, any user name
 sign_in_apps	SMALL	316	53	Other apps: any user name, the app password as password
-sign_in_apps_nand	SMALL	632	107	Other apps: any user name, the NAND PIN as password, once after each start of KGB
+sign_in_apps_nand	SMALL	632	106	Other apps: any user name, the NAND PIN as password, once after each start of KGB
 web_connecting	SMALL	316	53	Connecting…
 web_speed	SMALL	316	53	Speed
 web_install_files	SMALL	316	53	Install files
