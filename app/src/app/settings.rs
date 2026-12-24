@@ -1,5 +1,6 @@
 //! Loading, applying, restarting into and saving the app's settings.
 
+use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -62,15 +63,27 @@ struct Views {
     card: Mutex<()>,
     text: Mutex<String>,
     has_unsaved: AtomicBool,
+    /// The card refused them: the next save or exit retries.
+    is_refused: AtomicBool,
+    /// The same of the settings.
+    is_settings_refused: AtomicBool,
 }
 
 impl Views {
     /// Writes the views once they changed.
     fn save(&self, sd: &dyn Fs, state: &State) {
-        if self.has_unsaved.swap(false, Ordering::AcqRel) {
+        if self.has_unsaved.swap(false, Ordering::AcqRel) | self.is_refused.load(Ordering::Acquire) {
             let text = self.text.locked().clone();
-            state.log_err(views::write(sd, &text), |cause| LogNote::save_failed(VIEWS_FILE, cause));
+            let saved = state.log_err(views::write(sd, &text), |cause| LogNote::save_failed(VIEWS_FILE, cause));
+            self.is_refused.store(saved.is_none(), Ordering::Release);
         }
+    }
+
+    /// Notes how a save of the settings ended; whether well.
+    fn note_settings(&self, saved: io::Result<()>, state: &State) -> bool {
+        let is_saved = state.log_err(saved, LogNote::settings_not_saved).is_some();
+        self.is_settings_refused.store(!is_saved, Ordering::Release);
+        is_saved
     }
 }
 
@@ -88,9 +101,10 @@ impl Saver {
         has_unsaved && self.lane.has_result()
     }
 
-    /// Clears queued flags and reports if a change waited.
+    /// Clears queued flags; whether the card lacks a change.
     pub(super) fn take_unsaved(&self, state: &State) -> bool {
-        self.has_unsaved.swap(false, Ordering::AcqRel) | state.take_unsaved()
+        let is_refused = self.views.is_settings_refused.load(Ordering::Acquire);
+        self.has_unsaved.swap(false, Ordering::AcqRel) | state.take_unsaved() | is_refused
     }
 
     #[cfg(test)]
@@ -304,10 +318,11 @@ impl App {
 
     /// Saves synchronously during start or shutdown; false when refused.
     pub(super) fn save(&self, settings: &Settings) -> bool {
-        let _guard = self.saver.views.card.locked();
+        let views = &self.saver.views;
+        let _guard = views.card.locked();
         let retired = self.state.retired_nand_pins();
         let saved = settings.save_beside(retired, self.sd.as_ref(), self.plat.default_formats());
-        self.state.log_err(saved, LogNote::settings_not_saved).is_some()
+        views.note_settings(saved, &self.state)
     }
 
     /// Writes unsaved settings and views before exit.
@@ -341,9 +356,9 @@ impl App {
         self.saver.has_unsaved.store(false, Ordering::Release);
         let started = self.saver.lane.start_as(self, Worker::Keep, move || {
             let _guard = views.card.locked();
-            if has_settings {
+            if has_settings || views.is_settings_refused.load(Ordering::Acquire) {
                 let saved = state.settings().save_beside(state.retired_nand_pins(), sd.as_ref(), formats);
-                state.log_err(saved, LogNote::settings_not_saved);
+                views.note_settings(saved, &state);
             }
             views.save(sd.as_ref(), &state);
         });

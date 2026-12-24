@@ -17,6 +17,7 @@ use crate::tests::{Bench, Fake, ReadOnly, answered, card};
 use crate::whole::FsExt;
 
 mod nand_programs;
+mod refused;
 
 const LETTERS: &str = "kmtprvxehwqabzcn";
 
