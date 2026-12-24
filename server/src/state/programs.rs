@@ -247,7 +247,11 @@ mod tests {
             sign_in(&state, other(n), u32::from(n));
         }
         state.sign_out_all();
-        (100..140).for_each(|number| sign_in(&state, PC, number));
+        for number in 100..140 {
+            sign_in(&state, PC, number);
+            // Heard again, a dead PIN stays its address's.
+            state.hear_expired(Pin::parse(&digits(number - 2)).unwrap());
+        }
         assert_eq!(retired(&state), [139, 138, 137, 3, 2, 1].map(digits));
         // The settings file keeps each one's address.
         let line = registry::retired_line(state.retired_nand_pins());

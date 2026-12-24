@@ -142,6 +142,12 @@ fn move_nand_access(runtime: &Runtime) {
     runtime.state.edit_settings(|settings| settings.is_nand_on = true);
 }
 
+/// The PIN goes off and on again.
+fn move_pin(runtime: &Runtime) {
+    runtime.state.edit_settings(|settings| settings.is_pin_enabled = false);
+    runtime.state.edit_settings(|settings| settings.is_pin_enabled = true);
+}
+
 #[test]
 fn strangers_guessing_keep_no_program_with_the_app_password_out() {
     let runtime = runtime(&with_apps(), "strangers");
@@ -199,7 +205,7 @@ fn a_pin_judged_before_every_browser_is_signed_out_proves_and_opens_nothing() {
 #[test]
 fn a_nand_pin_judged_before_a_reset_proves_and_opens_nothing() {
     let sign_out = |runtime: &Runtime| _ = runtime.state.sign_out_all();
-    for reset in [move_nand_access, sign_out] {
+    for reset in [move_nand_access, move_pin, sign_out] {
         assert_eq!(judged_before(&with_nand(), "135791", Realm::Nand, reset), (false, false));
     }
 }

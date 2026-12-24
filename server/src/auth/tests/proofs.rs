@@ -243,6 +243,36 @@ fn requests_of_one_program_at_the_turn_all_get_one_answer() {
     }
 }
 
+#[test]
+#[expect(clippy::disallowed_methods, reason = "host test spawns helper threads")]
+fn requests_in_flight_open_nothing_after_an_end_and_none_is_a_guess() {
+    let sign_out = |runtime: &Runtime| _ = runtime.state.sign_out_all();
+    let nand_off = |runtime: &Runtime| _ = runtime.state.edit_settings(|settings| settings.is_nand_on = false);
+    let request = Request::parse(mount("135791").replace("\r\n", "\n")).unwrap();
+    for (n, end) in [sign_out, move_nand_access, move_pin, nand_off].into_iter().cycle().take(120).enumerate() {
+        let runtime = runtime(&with_nand(), "in-flight");
+        let mut ends = [0; 4].map(|_| connected(&runtime, [192, 168, 1, 33]));
+        ends.iter_mut().for_each(|(_, connection)| authorize(&runtime, &request, connection, Realm::Nand).unwrap());
+        let (shared, asked, is_over) = (&runtime, &request, &std::sync::atomic::AtomicBool::new(false));
+        std::thread::scope(|scope| {
+            for (_, connection) in &mut ends {
+                scope.spawn(move || {
+                    while !is_over.load(Ordering::Acquire) {
+                        _ = authorize(shared, asked, connection, Realm::Nand);
+                    }
+                });
+            }
+            std::thread::sleep(Duration::from_micros(200 + 97 * (n as u64 % 11)));
+            end(shared);
+            std::thread::sleep(Duration::from_micros(300));
+            is_over.store(true, Ordering::Release);
+        });
+        let mut after = ends.iter_mut().map(|(_, connection)| authorize(&runtime, &request, connection, Realm::Nand));
+        assert!(after.all(|answer| answer.is_err()) && runtime.state.signed_in() == 0, "end {n}");
+        assert!(logged(&runtime).iter().all(|line| !line.contains("wrong PIN")), "end {n}: {:?}", logged(&runtime));
+    }
+}
+
 /// The session token `head` from `peer` gets.
 fn signed_in(runtime: &Runtime, peer: [u8; 4], head: &str) -> String {
     let reply = reply(runtime, peer, head);

@@ -265,14 +265,10 @@ type End = (&'static str, fn(&Runtime));
 
 #[test]
 fn a_mount_ends_with_every_nand_sign_in_and_signs_in_again() {
-    let pin_off_and_on = |runtime: &Runtime| {
-        runtime.state.edit_settings(|settings| settings.is_pin_enabled = false);
-        runtime.state.edit_settings(|settings| settings.is_pin_enabled = true);
-    };
     let ends: [End; 3] = [
         ("signed-out", |runtime| _ = runtime.state.sign_out_all()),
         ("nand-moved", move_nand_access),
-        ("pin-moved", pin_off_and_on),
+        ("pin-moved", move_pin),
     ];
     for (name, asked) in CLIENTS {
         // The mount's PIN is still taken, or turned long ago.
