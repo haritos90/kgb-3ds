@@ -6,7 +6,7 @@ use ui::model::{HomeControls, Key, Tab};
 
 use super::*;
 use crate::nav::Flow;
-use crate::nav::tests::{answer, on};
+use crate::nav::tests::{answer, on, prompt, words};
 use crate::tests::{Bench, answered};
 
 fn server(bench: &mut Bench) -> Home {
@@ -47,22 +47,37 @@ fn b_asks_before_it_stops_the_server_and_starts_it_at_once() {
     let mut bench = on("server-stop", Tab::Home);
     bench.app.should_serve = true;
     assert!(controls(&mut bench).stops_server);
-    bench.press(Key::B);
+    answer(&mut bench, Key::B);
     assert!(matches!(bench.nav.ask, Some(Ask::StopServer { transfers: 0 })) && bench.app.should_serve);
     answer(&mut bench, Key::B);
     assert!(bench.nav.ask.is_none() && bench.app.should_serve, "B again keeps it");
-    // Only what a device sends or fetches ends with it.
-    let peer = IpAddr::V4(Ipv4Addr::new(192, 168, 1, 20));
-    let upload = bench.app.state.begin_from(peer, Job::new(JobKind::Upload, Subject::Name("a.cia".into())), 9, 0);
-    let copy = bench.app.state.begin(Job::new(JobKind::Copy, Subject::Name("b".into())), 9, Reach::Anywhere);
-    bench.press(Key::B);
-    assert!(matches!(bench.nav.ask, Some(Ask::StopServer { transfers: 1 })));
+    answer(&mut bench, Key::B);
     answer(&mut bench, Key::Y);
     assert!(!bench.app.should_serve);
     assert!(!controls(&mut bench).stops_server);
-    bench.press(Key::B);
+    answer(&mut bench, Key::B);
     assert!(bench.app.should_serve && bench.nav.ask.is_none(), "a start asks nothing");
-    drop((upload, copy));
+}
+
+#[test]
+fn the_stop_question_counts_the_open_connections_until_it_is_answered() {
+    let mut bench = on("server-stop-count", Tab::Home);
+    bench.app.should_serve = true;
+    let copy = bench.app.state.begin(Job::new(JobKind::Copy, Subject::Name("b".into())), 9, Reach::Anywhere);
+    answer(&mut bench, Key::B);
+    let lines = |bench: &mut Bench| {
+        bench.nav.tick(&bench.app, true);
+        words(&prompt(bench)).2
+    };
+    assert!(lines(&mut bench).is_empty(), "no connection carries the copy");
+    let peer = IpAddr::V4(Ipv4Addr::new(192, 168, 1, 20));
+    let upload = bench.app.state.begin_from(peer, Job::new(JobKind::Upload, Subject::Name("a.cia".into())), 9, 0);
+    assert_eq!(lines(&mut bench), [language::counted(Label::PromptTransfersRunning, 1)]);
+    bench.press(Key::Y);
+    assert!(bench.app.should_serve, "Y as the line appears stops nothing");
+    drop(upload);
+    assert!(lines(&mut bench).is_empty(), "the upload is over");
+    drop(copy);
 }
 
 #[test]

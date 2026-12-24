@@ -3,6 +3,7 @@
 mod answer;
 mod plain;
 
+use std::mem;
 use std::sync::Arc;
 
 use server::archive::Contents;
@@ -25,6 +26,7 @@ use super::files::clash::Clash;
 use super::files::counting::Counting;
 use super::files::edit::{Changed, Entering, Unsaved};
 use super::files::prompts::{self, Undone, Unweighed};
+use super::home;
 use super::nand;
 use super::release::Release;
 use super::restart::Restart;
@@ -226,6 +228,10 @@ impl Ask {
                 icons.is_some()
             }
             Ask::Uninstall(sheet) => sheet.refresh(app),
+            Ask::StopServer { transfers } => {
+                let connected = home::connected(app);
+                mem::replace(transfers, connected) != connected
+            }
             _ => false,
         }
     }

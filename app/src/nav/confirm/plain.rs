@@ -88,16 +88,19 @@ pub(super) fn prompt(ask: &Ask, is_busy: bool) -> Option<Prompt> {
             question(language::text(Label::PromptCancelUpdate), "", vec![], Label::ButtonCancelIt, true)
         }
         Ask::CancelAll => explained(Label::PromptCancelAll, Label::PromptCancelAllLine, Label::ButtonCancelAll, true),
-        Ask::StopServer { transfers } => Prompt {
-            cancel: Command::new(Key::B, language::string(Label::ButtonCancel)),
-            ..question(
-                language::text(Label::PromptStopServer),
-                "",
-                vec![Line::new(language::counted(Label::PromptTransfersRunning, *transfers), Tone::Warn)],
-                Label::ButtonStop,
-                true,
-            )
-        },
+        Ask::StopServer { transfers } => {
+            let running = || Line::new(language::counted(Label::PromptTransfersRunning, *transfers), Tone::Warn);
+            Prompt {
+                cancel: Command::new(Key::B, language::string(Label::ButtonCancel)),
+                ..question(
+                    language::text(Label::PromptStopServer),
+                    "",
+                    (*transfers > 0).then(running).into_iter().collect(),
+                    Label::ButtonStop,
+                    true,
+                )
+            }
+        }
         Ask::Hold { leave, active, .. } => when_done::hold(*leave, *active),
         Ask::WhenDone(leave) => when_done::confirm(*leave),
         Ask::Restart(restart) => restart.prompt(),

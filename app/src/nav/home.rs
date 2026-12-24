@@ -143,15 +143,17 @@ fn open_code(frame: &Frame) -> Effect {
     }
 }
 
+/// Transfers over a connection, which stopping the server closes.
+pub(super) fn connected(app: &App) -> usize {
+    app.state.with_transfers(|list| list.iter().filter(|transfer| transfer.peer().is_some()).count())
+}
+
 fn server_input(frame: &Frame, keys: &Keys) -> Effect {
     if keys.is_pressed(home::SERVER) {
         if !frame.app.should_serve {
             return Effect::ToggleServer;
         }
-        // Stopping closes every connection.
-        let transfers =
-            frame.app.state.with_transfers(|list| list.iter().filter(|transfer| transfer.peer().is_some()).count());
-        return Effect::Ask(Ask::StopServer { transfers });
+        return Effect::Ask(Ask::StopServer { transfers: connected(frame.app) });
     }
     if keys.is_pressed(home::QR.key) {
         return open_code(frame);
