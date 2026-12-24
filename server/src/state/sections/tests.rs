@@ -1,10 +1,12 @@
 //! Sections, their headings, and the work a cursor follows.
 
+use std::time::Duration;
+
 use lang::Language;
 
 use super::*;
 use crate::config::Settings;
-use crate::state::{FinishedInstall, JobEnd, Reach, Versions};
+use crate::state::{FinishedInstall, FinishedJob, JobEnd, Reach, Versions};
 
 fn named(kind: Kind, name: &str) -> Job {
     Job::new(kind, Subject::Name(name.into()))
@@ -146,15 +148,35 @@ fn a_mark_holds_while_its_own_row_or_its_transfers_next_one_is_listed() {
     copy.end(JobEnd::Done);
     assert!(read(&state).holds(&running), "the row it ended as");
     // The same work once more is another row.
-    let mut sections = Sections { done: vec![Finished::Install(installed("a.cia", 1))], ..Sections::default() };
+    let listed = |number| Listed { number, row: Finished::Install(installed("a.cia", 1)) };
+    let mut sections = Sections { done: vec![listed(1)], ..Sections::default() };
     let first = sections.mark(1).unwrap();
-    sections.done = vec![Finished::Install(installed("a.cia", 2))];
+    sections.done = vec![listed(2)];
     assert!(!sections.holds(&first));
     state.list_unfinished(kept("e"));
     let download = read(&state).mark(1).unwrap();
     assert!(read(&state).holds(&download));
     state.take_unfinished("e");
     assert!(!read(&state).holds(&download));
+}
+
+#[test]
+fn finished_rows_alike_in_every_way_are_marked_apart() {
+    let state = State::new(Settings::default());
+    let made = |path: &str| FinishedJob::done(Job::new(Kind::NewFolder, Subject::Path(path.into())));
+    ["/3ds", "/roms", "/3ds"].into_iter().for_each(|path| state.finish_job(made(path)));
+    let sections = read(&state);
+    let marks: Vec<Mark> = (1..4).map(|at| sections.mark(at).unwrap()).collect();
+    assert_ne!(marks[0], marks[2]);
+    for (at, mark) in (1..).zip(&marks) {
+        assert_eq!(sections.follow(&mut Some(mark.clone()), 0), at);
+    }
+    // The oldest leaves the full list, its equal stays.
+    (0..30).for_each(|_| state.finish_install(installed("a.cia", 1)));
+    let sections = read(&state);
+    assert_eq!(sections.length(), 33);
+    assert!(!sections.holds(&marks[2]) && sections.holds(&marks[0]));
+    assert_eq!(sections.follow(&mut Some(marks[0].clone()), 0), 31);
 }
 
 fn kept(id: &str) -> Unfinished {

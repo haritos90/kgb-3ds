@@ -1,6 +1,5 @@
 //! Installs and background jobs that finished, for the Done list.
 
-use std::collections::VecDeque;
 use std::net::IpAddr;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -14,26 +13,13 @@ use crate::time;
 use crate::version::Version;
 use crate::{NAME, VERSION};
 
+mod ring;
 mod store;
 
+pub use ring::Listed;
+pub(super) use ring::Ring;
+use ring::{FINISHED_KEPT, keep, merged};
 pub(super) use store::Still;
-
-/// Finished installs and jobs kept for the lists.
-pub(super) const FINISHED_KEPT: usize = 32;
-
-/// Finished list with a runtime sequence for at-most-once delivery.
-pub(super) struct Ring {
-    pub(super) items: VecDeque<Finished>,
-    pub(super) next_seq: u64,
-    /// Highest job sequence dropped when the ring filled.
-    pub(super) evicted_seq: u64,
-}
-
-impl Ring {
-    pub(super) fn new() -> Ring {
-        Ring { items: VecDeque::with_capacity(FINISHED_KEPT), next_seq: 0, evicted_seq: 0 }
-    }
-}
 
 /// How a background job ended.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -311,7 +297,7 @@ pub struct Snapshot {
     /// Highest job sequence dropped when the ring filled.
     pub evicted_seq: u64,
     /// Oldest first.
-    pub items: Vec<Finished>,
+    pub items: Vec<Listed>,
 }
 
 /// What an update leaves for the version it installs.
@@ -367,27 +353,6 @@ impl UpdateNote {
     }
 }
 
-/// A download joins the newest one when it reads on.
-fn merged(finished: &mut VecDeque<Finished>, ended: FinishedJob) -> FinishedJob {
-    let is_download = |item: &Finished| matches!(item, Finished::Job(job) if job.job.kind == Kind::Download);
-    let newest = finished.iter().rposition(is_download);
-    let is_read_on = |at: &usize| matches!(&finished[*at], Finished::Job(earlier) if earlier.is_read_on_by(&ended));
-    match newest.filter(is_read_on).and_then(|at| finished.remove(at)) {
-        Some(Finished::Job(earlier)) => earlier.joined(ended),
-        _ => ended,
-    }
-}
-
-/// Adds `item`, dropping the oldest when full.
-fn keep(ring: &mut Ring, item: Finished) {
-    if ring.items.len() == FINISHED_KEPT
-        && let Some(Finished::Job(dropped)) = ring.items.pop_front()
-    {
-        ring.evicted_seq = ring.evicted_seq.max(dropped.seq);
-    }
-    ring.items.push_back(item);
-}
-
 impl State {
     /// Lists an install; every install keeps its own row.
     pub fn finish_install(&self, install: FinishedInstall) {
@@ -405,7 +370,7 @@ impl State {
         let mut finished = self.finished.locked();
         finished.next_seq += 1;
         job.seq = finished.next_seq;
-        finished.items.retain(|item| !item.is_repeated_by(&job));
+        finished.items.retain(|item| !item.row.is_repeated_by(&job));
         let job = merged(&mut finished.items, job);
         keep(&mut finished, Finished::Job(job));
         self.finished_stamp.fetch_add(1, Ordering::Relaxed);
@@ -415,7 +380,7 @@ impl State {
     #[inline(never)]
     pub fn forget_undo(&self, ids: &[u32]) {
         let mut finished = self.finished.locked();
-        let is_changed = finished.items.iter_mut().fold(false, |is_changed, item| match item {
+        let is_changed = finished.items.iter_mut().fold(false, |is_changed, item| match &mut item.row {
             Finished::Job(job) if job.undo.is_some_and(|id| ids.contains(&id)) => {
                 job.undo = None;
                 true
@@ -434,7 +399,7 @@ impl State {
 
     /// Installs and jobs that finished, oldest first.
     pub fn finished(&self) -> Vec<Finished> {
-        self.finished.locked().items.iter().cloned().collect()
+        self.finished.locked().rows().cloned().collect()
     }
 
     /// The finished list and its stamp, when changed since `seen`.
@@ -450,22 +415,22 @@ impl State {
 
     /// Finished installs, oldest first.
     pub fn finished_installs(&self) -> Vec<FinishedInstall> {
-        self.finished.locked().items.iter().filter_map(Finished::as_install).cloned().collect()
+        self.finished.locked().rows().filter_map(Finished::as_install).cloned().collect()
     }
 
     /// Lists the update restarted from; counts its sender's bytes.
     pub fn resume_update(&self, note: &UpdateNote) {
         let mut update = note.install();
         // The run before kept its own row of this update.
-        let is_same = |item: &Finished| {
-            let install = item.as_install();
+        let is_same = |item: &Listed| {
+            let install = item.row.as_install();
             install.is_some_and(|earlier| {
                 earlier.is_ok() && earlier.versions.to.is_some() && earlier.versions.to == update.versions.to
             })
         };
         let mut finished = self.finished.locked();
         if let Some(at) = finished.items.iter().rposition(is_same)
-            && let Some(Finished::Install(earlier)) = finished.items.remove(at)
+            && let Some(Listed { row: Finished::Install(earlier), .. }) = finished.items.remove(at)
         {
             update.ended_at = earlier.ended_at.or(update.ended_at);
         }

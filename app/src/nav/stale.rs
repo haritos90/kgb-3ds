@@ -76,7 +76,7 @@ impl Seen {
         };
         let added = snapshot.stamp.wrapping_sub(self.finished_stamp) as usize;
         self.finished_stamp = snapshot.stamp;
-        snapshot.items.iter().rev().take(added).any(|item| match item {
+        snapshot.items.iter().rev().take(added).any(|item| match &item.row {
             Finished::Job(done) => is_changer(done.job.kind),
             Finished::Install(_) => false,
         })
@@ -105,7 +105,7 @@ impl BrowseDone {
                 let last_seq = snapshot
                     .items
                     .iter()
-                    .filter_map(|item| match item {
+                    .filter_map(|item| match &item.row {
                         Finished::Job(ended) => Some(ended.seq),
                         Finished::Install(_) => None,
                     })
@@ -129,7 +129,7 @@ impl BrowseDone {
         let jobs = snapshot
             .items
             .into_iter()
-            .filter_map(|item| match item {
+            .filter_map(|item| match item.row {
                 Finished::Job(ended) if ended.seq > self.last_seq => {
                     max_seq = max_seq.max(ended.seq);
                     Some(ended)

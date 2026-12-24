@@ -1,4 +1,4 @@
-use server::state::{Active, Job, JobEnd, Kind as JobKind, Reach, Subject, Unfinished};
+use server::state::{Active, FinishedJob, Job, JobEnd, Kind as JobKind, Reach, Subject, Unfinished};
 use ui::model::{Bottom, HomeControls, Key, Tab, Touch};
 
 use super::*;
@@ -155,6 +155,21 @@ fn a_drag_scrolls_the_open_job_away_and_a_key_brings_the_next_one_into_view() {
     bench.press(Key::Down);
     assert_eq!(selected(&mut bench).as_deref(), Some("28.zip"), "the one after it");
     assert!(controls(&mut bench).jobs.offset < dragged.offset);
+}
+
+#[test]
+fn down_and_a_tap_reach_each_of_two_rows_alike_in_every_way() {
+    let mut bench = on("jobs-alike", Tab::Home);
+    let made = |path: &str| FinishedJob::done(Job::new(JobKind::NewFolder, Subject::Path(path.into())));
+    ["/oldest", "/roms", "/between", "/roms"].into_iter().for_each(|path| bench.app.state.finish_job(made(path)));
+    let mut reached = || {
+        bench.press(Key::Down);
+        line(&mut bench)
+    };
+    assert_eq!([reached(), reached(), reached(), reached()], [1, 2, 3, 4]);
+    let rows: Vec<usize> = controls(&mut bench).jobs.lines.iter().filter_map(JobLine::job).map(|row| row.id).collect();
+    bench.tap(Touch::Row(rows[2]));
+    assert_eq!(line(&mut bench), 3);
 }
 
 #[test]

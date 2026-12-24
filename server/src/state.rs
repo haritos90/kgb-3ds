@@ -55,7 +55,7 @@ pub use counter::Counter;
 use devices::Roster;
 pub use devices::{Device, Heard};
 pub use eta::TimeLeft;
-pub use finished::{Finished, FinishedInstall, FinishedJob, JobEnd, Outcome, SaveNote, Snapshot, UpdateNote};
+pub use finished::{Finished, FinishedInstall, FinishedJob, JobEnd, Listed, Outcome, SaveNote, Snapshot, UpdateNote};
 pub use job::{Checks, Job, Kind, Subject, running};
 use journal::Journal;
 pub use journal::{Line, LogPage, LogSince, Note, SAVED_HEADER, Shown};

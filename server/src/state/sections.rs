@@ -1,9 +1,8 @@
 //! The one list of jobs: running, queued, then finished.
 
 use std::sync::Arc;
-use std::time::Duration;
 
-use super::{Finished, Job, Kind, Phase, Snapshot, State, Subject, Transfer, Unfinished};
+use super::{Finished, Job, Kind, Listed, Phase, Snapshot, State, Subject, Transfer, Unfinished};
 
 /// A part of the list, in the order shown.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,8 +49,8 @@ pub struct Place {
 pub enum Mark {
     /// A transfer, and the work it does.
     Transfer { id: u32, job: Job },
-    /// A finished row, by its work and running time.
-    Finished { job: Job, took: Duration },
+    /// A finished row, by its number, and its work.
+    Finished { number: u32, job: Job },
     /// An unfinished download, by its part's name.
     Unfinished { id: String },
 }
@@ -64,23 +63,15 @@ fn finished_job(finished: &Finished) -> Job {
     }
 }
 
-fn took(finished: &Finished) -> Duration {
-    match finished {
-        Finished::Install(install) => install.took,
-        Finished::Job(ended) => ended.took,
-    }
-}
-
 /// Whether `later` carries on `job`: the same, or its install.
 fn is_same_work(job: &Job, later: &Job) -> bool {
     job == later || job.package().is_some_and(|name| later.package() == Some(name))
 }
 
 /// Whether finished row `finished` did `job`, or carries it on.
-fn is_finished_work(finished: &Finished, job: &Job, is_exact: bool) -> bool {
+fn is_finished_work(finished: &Finished, job: &Job) -> bool {
     match finished {
         Finished::Install(install) => job.package() == Some(install.name.as_str()),
-        Finished::Job(ended) if is_exact => ended.job == *job,
         Finished::Job(ended) => is_same_work(job, &ended.job),
     }
 }
@@ -109,7 +100,7 @@ pub struct Sections {
     /// Kept downloads, listed before `done`.
     unfinished: Vec<Unfinished>,
     /// Newest first.
-    done: Vec<Finished>,
+    done: Vec<Listed>,
     /// The finished list's stamp when `done` was read.
     stamp: Option<u32>,
 }
@@ -162,7 +153,7 @@ impl Sections {
             Section::Active => self.active.get(index).map(Row::Transfer),
             Section::Queued => self.queued.get(index).map(Row::Transfer),
             Section::Done => match index.checked_sub(self.unfinished.len()) {
-                Some(at) => self.done.get(at).map(Row::Finished),
+                Some(at) => self.done.get(at).map(|listed| Row::Finished(&listed.row)),
                 None => self.unfinished.get(index).map(Row::Unfinished),
             },
         }
@@ -213,11 +204,17 @@ impl Sections {
         self.active.iter().chain(&self.queued)
     }
 
+    /// The number of the finished row on line `at`.
+    fn number_at(&self, at: usize) -> Option<u32> {
+        let index = self.place(at)?.index.checked_sub(self.unfinished.len())?;
+        self.done.get(index).map(|listed| listed.number)
+    }
+
     /// What line `at` holds, to find it once moved.
     pub fn mark(&self, at: usize) -> Option<Mark> {
         Some(match self.row_at(at)? {
             Row::Transfer(transfer) => Mark::Transfer { id: transfer.id(), job: transfer.job().clone() },
-            Row::Finished(finished) => Mark::Finished { job: finished_job(finished), took: took(finished) },
+            Row::Finished(finished) => Mark::Finished { number: self.number_at(at)?, job: finished_job(finished) },
             Row::Unfinished(kept) => Mark::Unfinished { id: kept.id.clone() },
         })
     }
@@ -231,14 +228,14 @@ impl Sections {
     }
 
     /// The line of the newest finished row `pick` chooses.
-    fn finished_line(&self, pick: impl Fn(&Finished) -> bool) -> Option<usize> {
+    fn finished_line(&self, pick: impl Fn(&Listed) -> bool) -> Option<usize> {
         let at = self.done.iter().position(pick)?;
         self.line_of(Section::Done, self.unfinished.len() + at)
     }
 
     /// The marked job's row, whichever section holds it.
     fn find(&self, mark: &Mark) -> Option<Found> {
-        let carried = |job| self.finished_line(|finished| is_finished_work(finished, job, false)).map(Found::moved);
+        let carried = |job| self.finished_line(|listed| is_finished_work(&listed.row, job)).map(Found::moved);
         match mark {
             Mark::Transfer { id, job } => self
                 .transfer_line(|transfer| transfer.id() == *id)
@@ -248,10 +245,9 @@ impl Sections {
                         .map(Found::moved)
                 })
                 .or_else(|| carried(job)),
-            Mark::Finished { job, took: ran } => self
-                .finished_line(|finished| took(finished) == *ran && is_finished_work(finished, job, true))
-                .map(Found::exact)
-                .or_else(|| carried(job)),
+            Mark::Finished { number, job } => {
+                self.finished_line(|listed| listed.number == *number).map(Found::exact).or_else(|| carried(job))
+            }
             Mark::Unfinished { id } => {
                 let at = self.unfinished.iter().position(|kept| kept.id == *id)?;
                 self.line_of(Section::Done, at).map(Found::exact)

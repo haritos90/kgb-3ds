@@ -271,3 +271,19 @@ fn the_undo_entries_the_rows_offer_are_those_of_jobs() {
     state.forget_undo(&[4]);
     assert!(state.finished_undos().is_empty());
 }
+
+#[test]
+fn rows_read_back_alike_get_numbers_of_their_own() {
+    let sd = card("done-numbers");
+    let before = State::new(Settings::default());
+    let made = || FinishedJob::done(Job::new(Kind::NewFolder, Subject::Path("/roms".into())));
+    (0..3).for_each(|_| before.finish_job(made()));
+    assert!(before.save_finished(&sd, false).unwrap());
+    let after = State::new(Settings::default());
+    after.finish_job(made());
+    after.restore_finished(&sd, false);
+    let mut numbers: Vec<u32> = after.finished_since(None).unwrap().items.iter().map(|item| item.number).collect();
+    numbers.sort_unstable();
+    numbers.dedup();
+    assert_eq!(numbers.len(), 4);
+}

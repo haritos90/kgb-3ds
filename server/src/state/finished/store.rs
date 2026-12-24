@@ -11,7 +11,7 @@ use std::time::Duration;
 
 #[cfg(test)]
 use super::SaveNote;
-use super::{FINISHED_KEPT, Finished, FinishedInstall, FinishedJob, JobEnd};
+use super::{FINISHED_KEPT, Finished, FinishedInstall, FinishedJob, JobEnd, Listed};
 use crate::VERSION;
 use crate::card;
 #[cfg(test)]
@@ -84,11 +84,12 @@ impl State {
         };
         let mut finished = self.finished.locked();
         let own = std::mem::take(&mut finished.items);
-        let kept = rows.into_iter().map(|row| settled(row, is_release_waiting)).chain(own);
-        let all: Vec<Finished> = kept.collect();
+        let mut all: Vec<Listed> =
+            rows.into_iter().map(|row| finished.number(settled(row, is_release_waiting))).collect();
+        all.extend(own);
         let excess = all.len().saturating_sub(FINISHED_KEPT);
         for dropped in all.iter().take(excess) {
-            if let Finished::Job(ended) = dropped {
+            if let Finished::Job(ended) = &dropped.row {
                 finished.evicted_seq = finished.evicted_seq.max(ended.seq);
             }
         }
@@ -129,7 +130,7 @@ impl State {
             if is_closing { self.transfers().iter().map(|transfer| cut_short(transfer)).collect() } else { Vec::new() };
         let (stamp, mut rows) = {
             let finished = self.finished.locked();
-            (self.finished_stamp.load(Ordering::Relaxed), finished.items.iter().cloned().collect::<Vec<_>>())
+            (self.finished_stamp.load(Ordering::Relaxed), finished.rows().cloned().collect::<Vec<_>>())
         };
         if cut.is_empty() && stamp == self.finished_kept.load(Ordering::Relaxed) {
             return Ok(false);
@@ -145,7 +146,7 @@ impl State {
     /// The undo entries finished jobs offer to bring back.
     pub fn finished_undos(&self) -> Vec<u32> {
         let undo = |item: &Finished| if let Finished::Job(ended) = item { ended.undo } else { None };
-        self.finished.locked().items.iter().filter_map(undo).collect()
+        self.finished.locked().rows().filter_map(undo).collect()
     }
 }
 

@@ -135,7 +135,7 @@ fn ring_tracks_evicted_seq_only_when_capacity_drops_jobs() {
     assert_eq!(full.evicted_seq, 0);
 
     // Next job evicts the oldest entry and advances evicted_seq.
-    let oldest_seq = match &full.items[0] {
+    let oldest_seq = match &full.items[0].row {
         Finished::Job(ended) => ended.seq,
         Finished::Install(_) => panic!("expected job"),
     };
@@ -144,7 +144,7 @@ fn ring_tracks_evicted_seq_only_when_capacity_drops_jobs() {
     assert_eq!(after.evicted_seq, oldest_seq);
 
     // An install evicting a job also advances evicted_seq.
-    let next_oldest = match &after.items[0] {
+    let next_oldest = match &after.items[0].row {
         Finished::Job(ended) => ended.seq,
         Finished::Install(_) => panic!("expected job"),
     };
