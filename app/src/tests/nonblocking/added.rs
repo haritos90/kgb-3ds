@@ -102,6 +102,8 @@ fn an_added_store_never_blocks_the_main_thread() {
         open_chooser(&mut bench);
         if is_scanned {
             bench.press(Key::A);
+            // A picture shown before the camera opens is lost.
+            wait_until(|| bench.fake.lens.is_open(), "the camera");
             bench.fake.lens.show(code_picture(SHELF));
         } else {
             bench.press(Key::Y);
