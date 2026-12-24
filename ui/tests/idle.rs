@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use support::*;
 use ui::Canvas;
-use ui::model::{Bottom, BottomScreen, Home, Top, TopScreen};
+use ui::model::{Bottom, BottomScreen, Home, JobLine, Top, TopScreen};
 use ui::pace::{Frames, Pace, Stamp};
 use ui::screens::{BOTTOM, TOP, draw_bottom, draw_top, redraw_bottom, redraw_top};
 
@@ -17,7 +17,7 @@ const PASSES: u32 = 60;
 /// Each tab's usual screens: top, then bottom.
 const TABS: [(&str, &str); 5] = [
     ("home", "home"),
-    ("jobs-list", "jobs-panel"),
+    ("home-installing", "home-installing"),
     ("titles-list", "titles-panel"),
     ("browse", "browse-panel"),
     ("system", "system"),
@@ -85,7 +85,7 @@ fn tab(names: (&str, &str)) -> (TopScreen, BottomScreen) {
 fn ticked(top: &TopScreen) -> TopScreen {
     let mut next = top.clone();
     let Top::Home(home) = &mut next.body else { panic!("not Home") };
-    let Home { facts, .. } = home;
+    let Home { facts, .. } = &mut **home;
     facts[0].value = "1:02:15".into();
     next
 }
@@ -165,23 +165,16 @@ fn a_cursor_step_or_a_card_writes_a_small_part() {
 }
 
 #[test]
-fn a_byte_count_leaves_the_job_graph_alone() {
-    let shown = sample("jobs-panel");
-    let moved = |is_sampled: bool| {
-        let mut next = shown.clone();
-        let Bottom::JobPanel(panel) = &mut next.body else { panic!("not a job panel") };
-        let job = panel.item.as_mut().unwrap();
-        job.done += 1;
-        if is_sampled {
-            job.history.push(job.peak / 2);
-        }
-        next
-    };
-    let written = |next: &BottomScreen| {
-        let mut canvas = bottom(&shown);
-        let before = canvas.written();
-        assert!(redraw_bottom(&mut canvas, &shown, next));
-        canvas.written() - before
-    };
-    assert!(written(&moved(false)) < written(&moved(true)));
+fn a_byte_count_draws_the_open_job_alone() {
+    let shown = sample("home-installing");
+    let mut next = shown.clone();
+    let Bottom::Home(tab) = &mut next.body else { panic!("not the first tab") };
+    let open = tab.jobs.lines.iter_mut().find_map(|line| if let JobLine::Open(job) = line { Some(job) } else { None });
+    open.unwrap().done += 1 << 20;
+    let mut canvas = bottom(&shown);
+    let before = canvas.written();
+    assert!(redraw_bottom(&mut canvas, &shown, &next));
+    let part = canvas.written() - before;
+    let whole = bottom(&next).written();
+    assert!(part * 4 < whole, "{part} of {whole}");
 }

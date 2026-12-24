@@ -81,23 +81,20 @@ fn rows_answer_where_they_are_drawn() {
 fn buttons_answer_with_their_keys() {
     let key = |button: Key| Some(Touch::Key(button));
     let home = sample("home");
-    assert_eq!(touch(&home, 270, 58), key(Key::A));
-    assert_eq!(touch(&home, 200, 58), key(Key::Y));
-    assert_eq!(touch(&home, 99, 186), key(Key::X));
-    assert_eq!(touch(&home, 160, 186), key(Key::Select));
-    assert_eq!(touch(&home, 221, 186), key(Key::Start));
-    // The devices card shows; it does not act.
-    assert_eq!(touch(&home, 160, 120), None);
-    assert_eq!(touch(&home, 160, 153), None);
-    let off = sample("home-off");
-    assert_eq!(touch(&off, 270, 58), key(Key::A));
-    assert_eq!(touch(&off, 160, 120), None);
+    assert_eq!(touch(&home, 30, 14), key(Key::B));
+    assert_eq!(touch(&home, 100, 14), key(Key::Y));
+    assert_eq!(touch(&home, 176, 14), key(Key::X));
+    assert_eq!(touch(&home, 235, 14), key(Key::Select));
+    assert_eq!(touch(&home, 290, 14), key(Key::Start));
+    // The time left shows; it does not act.
+    assert_eq!(touch(&home, 250, 182), None);
+    assert_eq!(touch(&sample("home-off"), 30, 14), key(Key::B));
 
     for page in ["browse-panel", "settings", "debug"] {
         assert_eq!(touch(&sample(page), 20, 14), key(Key::B), "{page}");
         assert_eq!(touch(&sample(page), 0, 0), key(Key::B), "{page}");
     }
-    for page in ["system", "titles-panel", "home"] {
+    for page in ["system", "titles-panel"] {
         assert_eq!(touch(&sample(page), 20, 14), None, "{page}");
     }
 }
@@ -355,9 +352,9 @@ fn a_check_setting_shows_its_last_run_under_its_value() {
         line.iter().any(|pixel| *pixel != line[0])
     };
     assert!(has_line("updates-homebrew") && has_line("updates-homebrew-never"));
-    assert!(!has_line("settings-home-log"));
+    assert!(!has_line("settings-system-log"));
     // Values are chips below; the card ends with the value.
-    for name in ["settings-date", "settings-folder", "settings-home-log"] {
+    for name in ["settings-date", "settings-folder", "settings-system-log"] {
         assert_plain(&top(&sample_top(name)), (16, 145, 368, 68), PANEL);
     }
 }

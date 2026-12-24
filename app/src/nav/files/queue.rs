@@ -33,7 +33,7 @@ impl Work {
         }
     }
 
-    /// Its Activity row while it waits.
+    /// Its row while it waits.
     fn job(&self) -> state::Job {
         match self {
             Work::Delete { paths, .. } => jobs::job(Job::Delete, paths),

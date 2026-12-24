@@ -170,6 +170,10 @@ impl Nav {
         if keys.is_pressed(Key::B) && self.ask.as_ref().is_some_and(cancel_decides) {
             return true;
         }
+        // B is Stop here, and a way back everywhere else.
+        if self.stops_server(app, view, keys) {
+            return true;
+        }
         if keys.only(&MOVES) {
             return false;
         }
@@ -185,8 +189,15 @@ impl Nav {
         // An open prompt takes the screen's keys.
         let is_bare = self.ask.is_none();
         let ids = is_bare && self.tab == Tab::System && matches!(top.body, Top::Facts(_)) && keys.is_pressed(Key::X);
-        let stops = is_bare && self.tab == Tab::Home && keys.is_pressed(home::SERVER) && app.should_serve;
-        withheld.top || withheld.bottom || setting || is_tapped || ids || stops
+        withheld.top || withheld.bottom || setting || is_tapped || ids
+    }
+
+    /// Whether `keys` stop the server and close no list.
+    fn stops_server(&mut self, app: &App, view: &View, keys: &Keys) -> bool {
+        let is_asked = self.tab == Tab::Home && keys.is_pressed(home::SERVER) && app.should_serve;
+        is_asked
+            && self.ask.is_none()
+            && matches!(self.screens(&Frame::new(app, view)).1.body, Bottom::Home(tab) if tab.picker.is_none())
     }
 }
 

@@ -2,14 +2,14 @@
 
 use ui::lang::Label;
 use ui::model::{
-    Bottom, BottomScreen, Choice, Command, Hint, Key, Kind, Line, List, Menu, MenuRow, Opens, Prompt, Tab, Tone,
-    TopScreen,
+    Bottom, BottomScreen, Choice, Command, Hint, Key, Line, List, Menu, MenuRow, Opens, Prompt, Tab, Tone, TopScreen,
 };
 
-use super::lists::{MONSTER, activity, detail, job_row, marked, named, title_panel, titles_bottom};
+use super::jobs::named;
+use super::lists::{MONSTER, detail, title_panel, titles_bottom};
 use super::picture::Noted;
 use super::title_pages::{group, properties_top};
-use super::{art, fill, language, own, system_top, text};
+use super::{art, fill, home_top, language, own, system_top, text};
 
 /// Leftovers of removed games: title, part.
 const OTHERS: [(&str, Label); 3] = [
@@ -170,7 +170,7 @@ fn forget_tickets() -> BottomScreen {
         ..question(Label::PromptDeleteTitle, own("0004000000194F00.tik"), lines)
     };
     let job = named(Label::JobDelete, &text(Label::JobUnusedTickets));
-    asked(super::activity::options(&job, [false, false, true, true, false, false], false), prompt)
+    asked(super::job_options::options(&job, [false, false, true, true, false, false]), prompt)
 }
 
 /// A sweep page whose list did not read, and why.
@@ -239,19 +239,6 @@ fn sweep_top(keys: &[(Key, Label)]) -> TopScreen {
     TopScreen { hints, ..system_top() }
 }
 
-/// Activity's Done list: the sweep, which Undo brings back.
-fn done(subject: Label) -> TopScreen {
-    let row = marked(job_row(Kind::Delete, &named(Label::JobDelete, &text(subject)), 1.0, 1.0, "OK"), "", Tone::Good);
-    let lines = super::activity::finished(vec![row]);
-    let rows = List { cursor: Some(1), total: lines.len(), rows: lines, first: 0 };
-    activity(ui::model::JobList {
-        summary: String::new(),
-        when_done: String::new(),
-        empty: text(Label::EmptyNoActivity),
-        rows,
-    })
-}
-
 /// A game's package facts, its mods folder last.
 fn properties() -> TopScreen {
     let fact = |label: Label, value: &str| ui::model::Pair::new(text(label), value);
@@ -278,12 +265,12 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
         ("sweep-tickets-ask-purchases", sweep_top(&purchases)),
         ("sweep-tickets-waiting", sweep_top(&page)),
         ("sweep-tickets-ask-waiting", sweep_top(&asked)),
-        ("sweep-tickets-done", done(Label::JobUnusedTickets)),
+        ("sweep-tickets-done", home_top()),
         ("sweep-tickets-unlisted", sweep_top(&[(Key::B, Label::ControlBack)])),
         ("sweep-tickets-forget", sweep_top(&asked)),
         ("sweep-mods", sweep_top(&page)),
         ("sweep-mods-ask", sweep_top(&asked)),
-        ("sweep-mods-done", done(Label::JobUnusedMods)),
+        ("sweep-mods-done", home_top()),
         ("sweep-properties-mods", properties()),
     ]
 }

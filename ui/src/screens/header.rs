@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use super::button::{self, Button, HEADER_BUTTON_HEIGHT, Look, Tint};
 use super::measure::{COLUMN_GAP, HEADER_BUTTON_TOP, HEADER_HEIGHT, HEADER_LEFT, HEADER_RIGHT, TEXT_GAP};
 use super::parts::{Rect, rect};
-use super::writing::{clip, clip_with_tail, middle_baseline, put, put_right};
+use super::writing::{clip, middle_baseline, put, put_right};
 use crate::canvas::{Canvas, note_shortened};
 use crate::font::Cut;
 use crate::model::{Key, Tone};
@@ -29,8 +29,6 @@ pub(super) enum Fit<'a> {
     Cut(Cut),
     /// In two smaller lines, without a back button.
     Wrap,
-    /// Cut before a tail kept whole.
-    Tail(&'a str),
     /// Cut before a tag in its own tone.
     Tag(&'a str, Tone),
 }
@@ -106,7 +104,6 @@ pub(super) fn draw(canvas: &mut Canvas, h: &Header) {
         }
         Fit::Wrap if Text::Title.width(title) <= room => clip(Text::Title, title, room, Cut::End),
         Fit::Wrap => return lines(canvas, x, room, title),
-        Fit::Tail(tail) => clip_with_tail(Text::Title, title, tail, room, Cut::Middle),
         Fit::Tag(tag, tone) => return tagged(canvas, (x, room), title, (tag, canvas.palette.tone(tone))),
     };
     canvas.text(Text::Title, x, middle_baseline(Text::Title, 0, HEADER_HEIGHT), &shown);

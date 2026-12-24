@@ -12,7 +12,8 @@ fn lines(runtime: &Runtime, text: &str) -> usize {
 #[test]
 fn refusals_of_every_kind_leave_a_guessing_run_in_the_log() {
     // Verbose: links not accepted are written too.
-    let settings = Settings { retired_pin: Pin::parse("112233"), home_log: Level::Verbose, ..Settings::default() };
+    let settings =
+        Settings { retired_pin: Pin::parse("112233"), system_log: Some(Level::Verbose), ..Settings::default() };
     let runtime = runtime(&settings, "told-flood");
     show(&runtime, 0, 111_111);
     show(&runtime, 2, 100_000);

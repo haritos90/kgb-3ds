@@ -57,7 +57,7 @@ pub struct Package {
 }
 
 impl Package {
-    /// Its Activity row until the installer lists it.
+    /// Its row until the installer lists it.
     pub fn job(&self) -> state::Job {
         state::Job::new(state::Kind::Install, Subject::Name(paths::name(&self.path).into()))
     }

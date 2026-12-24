@@ -10,14 +10,14 @@ fn note(key: &str) -> String {
 }
 
 #[test]
-fn every_setting_but_five_carries_a_note() {
+fn every_setting_but_four_carries_a_note() {
     let bare: Vec<&str> = PAGE
         .iter()
         .chain(&UPDATES)
         .filter(|page_row| page_row.row.notes.is_empty())
         .map(|page_row| page_row.entry.key)
         .collect();
-    assert_eq!(bare, ["date", "time", "home_log", "system_log", "screenshot_folder"]);
+    assert_eq!(bare, ["date", "time", "system_log", "screenshot_folder"]);
 }
 
 #[test]
@@ -50,11 +50,11 @@ fn the_notes_say_what_each_setting_asked_for() {
         ),
         (
             "pin",
-            "When PIN is on, the served web page asks for the PIN shown on the Server tab. It changes every 30 seconds; a browser that signed in stays signed in. Without a PIN anyone who is connected to the same Wi-Fi network can control your console.",
+            "When PIN is on, the served web page asks for the PIN shown on the Home tab. It changes every 30 seconds; a browser that signed in stays signed in. Without a PIN anyone who is connected to the same Wi-Fi network can control your console.",
         ),
         (
             "autostart",
-            "Start serving the web page when the app is started. The server can be turned on and off on the Server tab.",
+            "Start serving the web page when the app is started. The server can be turned on and off on the Home tab.",
         ),
         ("web", "Serves the web page for browsers. When off, the server still shares files as a network drive."),
         (

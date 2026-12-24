@@ -80,9 +80,9 @@ fn lines_keep_their_message_kind_and_order() {
     assert_eq!(middle, [MessageKind::Success, MessageKind::Warning]);
 }
 
-/// Home at `home`, the log screen at `screen`, debug `debug`.
-fn levels(home_log: Level, system_log: Option<Level>, debug: bool) -> Settings {
-    Settings { is_debug: debug, home_log, system_log, ..Settings::default() }
+/// The log at `system_log`, debug `is_debug`.
+fn levels(system_log: Option<Level>, is_debug: bool) -> Settings {
+    Settings { is_debug, system_log, ..Settings::default() }
 }
 
 /// One line of each level: key, normal, verbose.
@@ -93,7 +93,7 @@ fn log_each_level(state: &State) {
 }
 
 #[test]
-fn a_line_is_kept_only_while_a_view_shows_its_level() {
+fn a_line_is_kept_only_while_the_log_shows_its_level() {
     let (key, normal, verbose) = (Level::Key, Level::Normal, Level::Verbose);
     let kept = |settings: Settings| {
         let state = State::new(settings);
@@ -101,27 +101,23 @@ fn a_line_is_kept_only_while_a_view_shows_its_level() {
         (state.wants_verbose(), state.with_log_since(0, |fresh| fresh.lines.map(Line::level).collect::<Vec<_>>()))
     };
     assert_eq!(kept(Settings::default()), (false, vec![key, normal]));
-    assert_eq!(kept(levels(verbose, None, false)), (true, vec![key, normal, verbose]));
-    // The log screen, never set, shows verbose lines while debugging.
-    assert_eq!(kept(levels(normal, None, true)), (true, vec![key, normal, verbose]));
-    assert_eq!(kept(levels(normal, Some(normal), true)), (false, vec![key, normal]));
-    assert_eq!(kept(levels(key, Some(key), false)), (false, vec![key]));
+    assert_eq!(kept(levels(Some(verbose), false)), (true, vec![key, normal, verbose]));
+    // Never set, it shows verbose lines while debugging.
+    assert_eq!(kept(levels(None, true)), (true, vec![key, normal, verbose]));
+    assert_eq!(kept(levels(Some(normal), true)), (false, vec![key, normal]));
+    assert_eq!(kept(levels(Some(key), false)), (false, vec![key]));
 }
 
 #[test]
-fn each_view_shows_up_to_its_level_and_follows_a_change_at_once() {
-    let state = State::new(levels(Level::Verbose, None, true));
+fn the_log_shows_up_to_its_level_and_follows_a_change_at_once() {
+    let state = State::new(levels(None, true));
     log_each_level(&state);
-    let home = |level| state.with_log_since(0, |fresh| fresh.shown(level).map(english).collect::<Vec<_>>());
-    assert_eq!(home(Level::Key), ["LISTEN on port 80"]);
-    assert_eq!(home(Level::Normal), ["LISTEN on port 80", "Device a connected"]);
-    assert_eq!(home(Level::Verbose).len(), 3);
     let screen = || (state.log_len(), state.with_log_page(None, 9, |page| page.lines.map(english).last()));
     let newest = |text: &str| Some(text.to_string());
     assert_eq!(screen(), (3, newest("NAME a asked 1 DNS server")));
-    state.set_settings(levels(Level::Verbose, Some(Level::Key), true));
+    state.set_settings(levels(Some(Level::Key), true));
     assert_eq!(screen(), (1, newest("LISTEN on port 80")));
-    state.set_settings(levels(Level::Key, Some(Level::Normal), false));
+    state.set_settings(levels(Some(Level::Normal), false));
     assert_eq!(screen(), (2, newest("Device a connected")));
     state.log(Note::device_name_asked("b", 1));
     assert_eq!(state.with_log_since(0, |fresh| fresh.seq), 3);
@@ -129,7 +125,7 @@ fn each_view_shows_up_to_its_level_and_follows_a_change_at_once() {
 
 #[test]
 fn a_log_of_statistics_stays_in_its_budget_and_routine_lines_fill_it_whole() {
-    let stats = State::new(levels(Level::Verbose, None, false));
+    let stats = State::new(levels(Some(Level::Verbose), false));
     let words = "key=1234567 ".repeat(40);
     (0..LOG_LINES).for_each(|_| stats.log(Note::transfer_stats_in("PUT /3ds/kgb/a.cia", &words)));
     let kept = stats.with_log_since(0, |fresh| fresh.lines.len());

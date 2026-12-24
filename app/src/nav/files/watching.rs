@@ -89,7 +89,7 @@ impl State {
         self.watching.as_ref().map(|watching| Bottom::Notice(watching.keys()))
     }
 
-    /// B leaves it to Activity; X asks to stop it.
+    /// B leaves it running; X asks to stop.
     pub(super) fn watching_input(&mut self, keys: &Keys) -> Effect {
         if self.is_stopping() {
             return Effect::None;

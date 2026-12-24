@@ -1,4 +1,4 @@
-//! The Options of the row under the cursor.
+//! The Options of the selected job.
 
 use server::failure::{Failure, Fault};
 use server::files::Weight;
@@ -28,11 +28,20 @@ enum Choice {
     Install,
     /// Fetches a kept download on from its kept link.
     Resume,
+    /// Chooses what follows the last job.
+    WhenDone,
 }
 
 /// Every cell on every row, greyed where it cannot act.
-const CHOICES: [Choice; 6] =
-    [Choice::Cancel, Choice::CancelAll, Choice::Undo, Choice::Forget, Choice::Install, Choice::Resume];
+const CHOICES: [Choice; 7] = [
+    Choice::Cancel,
+    Choice::CancelAll,
+    Choice::Undo,
+    Choice::Forget,
+    Choice::Install,
+    Choice::Resume,
+    Choice::WhenDone,
+];
 /// Laid out as the Files Options are.
 const COLUMNS: usize = 2;
 
@@ -49,14 +58,18 @@ impl Choice {
             Choice::Forget => Label::ActionForget,
             Choice::Install => Label::ActionInstall,
             Choice::Resume => Label::ActionResume,
+            Choice::WhenDone => Label::ControlWhenDone,
         }
     }
 }
 
 /// What the Options may do now.
+#[expect(clippy::struct_excessive_bools, reason = "independent switches")]
 pub(super) struct Offers {
     can_cancel: bool,
     can_cancel_all: bool,
+    /// A job runs or waits, which something may follow.
+    can_plan: bool,
     /// The finished job's undo entry.
     undo: Option<u32>,
     /// The row's download left a release to install.
@@ -82,6 +95,7 @@ impl Offers {
             Choice::Forget => self.undo.is_some() || self.kept.is_some_and(|kept| !kept.is_busy),
             Choice::Install => self.can_install,
             Choice::Resume => self.kept.is_some_and(|kept| kept.has_link && !kept.is_busy),
+            Choice::WhenDone => self.can_plan,
         }
     }
 
@@ -96,7 +110,12 @@ impl Offers {
     }
 
     pub(super) fn has_any(&self) -> bool {
-        self.can_cancel || self.can_cancel_all || self.undo.is_some() || self.can_install || self.kept.is_some()
+        self.can_cancel
+            || self.can_cancel_all
+            || self.can_plan
+            || self.undo.is_some()
+            || self.can_install
+            || self.kept.is_some()
     }
 }
 
@@ -145,6 +164,7 @@ impl State {
         Offers {
             can_cancel: self.selected().is_some_and(|transfer| !transfer.is_cancelled()),
             can_cancel_all: self.sections.transfers().any(|transfer| !transfer.is_cancelled()),
+            can_plan: self.is_busy(),
             undo,
             can_install: is_ready && app.update_to_install().is_some(),
             kept: match self.row() {
@@ -179,6 +199,7 @@ impl State {
         match (CHOICES[i], offers.undo) {
             (Choice::Cancel, _) => self.cancel_selected(frame, keys.source),
             (Choice::CancelAll, _) => Effect::Ask(Ask::CancelAll),
+            (Choice::WhenDone, _) => Effect::WhenDone,
             (Choice::Undo, Some(id)) => {
                 crate::undo::restore(frame.app, id);
                 Effect::None
@@ -223,7 +244,9 @@ impl State {
         Effect::None
     }
 
-    pub(super) fn options_bottom(&self, app: &App, cursor: usize) -> Bottom {
+    /// The Options, while they are open.
+    pub fn options_bottom(&self, app: &App) -> Option<Bottom> {
+        let cursor = self.options?;
         let offers = self.offers(app);
         let asks =
             self.selected().is_some_and(|transfer| matches!(transfer.job().kind, JobKind::Install | JobKind::Queued));
@@ -235,24 +258,19 @@ impl State {
                 value: held_back.map_or_default(language::string),
                 is_enabled,
                 is_current: false,
-                opens_more: matches!(choice, Choice::CancelAll | Choice::Forget | Choice::Install)
+                opens_more: matches!(choice, Choice::CancelAll | Choice::Forget | Choice::Install | Choice::WhenDone)
                     || (*choice == Choice::Cancel && asks),
                 switch: None,
             }
         };
-        let note = match self.row() {
-            Some(Row::Transfer(transfer)) => rows::shown_name(transfer.job(), &transfer.versions()),
-            Some(Row::Finished(finished)) => rows::finished_name(finished),
-            Some(Row::Unfinished(kept)) => kept.name.clone(),
-            None => String::new(),
-        };
-        Bottom::Grid(Grid {
+        let note = self.row().map_or_default(rows::name);
+        Some(Bottom::Grid(Grid {
             title: language::string(Label::HeadOptions),
             note,
             columns: COLUMNS,
             cells: CHOICES.iter().map(cell).collect(),
             cursor,
-        })
+        }))
     }
 }
 

@@ -9,19 +9,20 @@ use ui::canvas::{Edges, mix};
 use ui::palette::{DARK, Palette, Theme, ThemePalette};
 use ui::screens::{BOTTOM, draw_bottom};
 
-/// Home's middle control, and the card above it.
+/// The log's middle control, its last, and the card above.
 const CONTROL: Area = (131, 166, 58, 32);
-const CARD: Area = (8, 32, 304, 130);
+const LAST: Area = (254, 166, 58, 32);
+const CARD: Area = (8, 32, 304, 66);
 /// The darker strip under every raised face.
 const LOWER_EDGE: i32 = 2;
 /// A control's key box, from the control's top.
 const KEY_TOP: i32 = 16;
 const KEY_HEIGHT: i32 = 11;
 
-fn home(palette: &'static Palette) -> Canvas {
+fn log(palette: &'static Palette) -> Canvas {
     let mut canvas = Canvas::new(BOTTOM.0, BOTTOM.1);
     canvas.set_palette(palette);
-    draw_bottom(&mut canvas, &sample("home"));
+    draw_bottom(&mut canvas, &sample("log"));
     canvas
 }
 
@@ -50,7 +51,7 @@ fn a_rim_lights_the_top_and_left_and_shades_the_rest() {
 fn buttons_take_each_themes_bevel_and_none_where_it_is_nothing() {
     for theme in Theme::ALL {
         let palette = theme.palette();
-        let canvas = home(palette);
+        let canvas = log(palette);
         let (x, y, w, h) = CONTROL;
         let edge = |toward: u32| packed(mix(palette.button, toward, palette.bevel_share));
         let face_bottom = y + h - 1 - LOWER_EDGE;
@@ -69,7 +70,7 @@ fn buttons_take_each_themes_bevel_and_none_where_it_is_nothing() {
 fn buttons_stand_on_a_lower_edge_in_their_faces_shade() {
     for theme in Theme::ALL {
         let palette = theme.palette();
-        let canvas = home(palette);
+        let canvas = log(palette);
         let (x, y, w, h) = CONTROL;
         let edge = packed(mix(palette.button, palette.bevel_shade, palette.lower_edge_share));
         let strip: Vec<u16> = (y + h - LOWER_EDGE..y + h).map(|row| canvas.pixel(x + w / 2, row)).collect();
@@ -82,7 +83,7 @@ fn buttons_stand_on_a_lower_edge_in_their_faces_shade() {
 fn cards_take_each_themes_rim() {
     for theme in Theme::ALL {
         let palette = theme.palette();
-        let canvas = home(palette);
+        let canvas = log(palette);
         let (x, y, w, h) = CARD;
         let rim = [canvas.pixel(x + w / 2, y), canvas.pixel(x, y + h / 2), canvas.pixel(x + w / 2, y + h - 1)];
         assert_eq!(rim, [packed(palette.card_rim); 3], "{theme:?}");
@@ -100,7 +101,7 @@ fn key_mark(palette: &Palette) -> u32 {
 fn control_keys_sit_in_a_box_filled_apart_from_the_face() {
     for theme in Theme::ALL {
         let palette = theme.palette();
-        let canvas = home(palette);
+        let canvas = log(palette);
         let (x, y, w, _) = CONTROL;
         let mark = packed(key_mark(palette));
         assert!(pixels(&canvas, (x, y + KEY_TOP, w, KEY_HEIGHT)).contains(&mark), "{theme:?}");
@@ -110,7 +111,7 @@ fn control_keys_sit_in_a_box_filled_apart_from_the_face() {
 
 #[test]
 fn control_key_boxes_have_round_ends() {
-    let canvas = home(&DARK);
+    let canvas = log(&DARK);
     let (x, y, w, h) = CONTROL;
     let ring = packed(mix(key_mark(&DARK), DARK.button, DARK.key_rim_share));
     let is_ring = |column: i32| (y..y + h).filter(|row| canvas.pixel(column, *row) == ring).count();
@@ -123,8 +124,8 @@ fn control_key_boxes_have_round_ends() {
 fn labels_drop_a_shadow_in_their_faces_shade() {
     for theme in Theme::ALL {
         let palette = theme.palette();
-        let canvas = home(palette);
-        let (x, y, w, _) = CONTROL;
+        let canvas = log(palette);
+        let (x, y, w, _) = LAST;
         let shadow = packed(mix(palette.button, palette.bevel_shade, palette.label_shadow_share));
         let label = pixels(&canvas, (x + 2, y + 2, w - 4, 13));
         assert!(label.contains(&shadow), "{theme:?}: no shadow under the label");
@@ -135,7 +136,7 @@ fn labels_drop_a_shadow_in_their_faces_shade() {
 fn faces_carry_a_pattern_only_where_the_theme_gives_one() {
     for theme in Theme::ALL {
         let palette = theme.palette();
-        let canvas = home(palette);
+        let canvas = log(palette);
         let (x, y, w, _) = CONTROL;
         let line = packed(mix(palette.button, palette.bevel_shade, palette.pattern_share));
         // Two lines cross at the middle of the face's top.

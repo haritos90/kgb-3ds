@@ -196,7 +196,7 @@ fn only_the_secrets_of_the_settings_file_are_starred() {
     ];
     let list = List { rows: rows.map(|(row, _)| row.to_string()).to_vec(), cursor: None, first: 0, total: rows.len() };
     let mut top = Top::Text(TextPage { rows: list, shift: 0, empty: String::new() });
-    let (_, mut bottom) = on("picture-rows", Tab::Activity).screens();
+    let (_, mut bottom) = on("picture-rows", Tab::Home).screens();
     star(&mut top, &mut bottom.body, Reads::Settings);
     let Top::Text(page) = top else { panic!("not a text") };
     assert_eq!(page.rows.rows, rows.map(|(_, starred)| starred.to_string()));

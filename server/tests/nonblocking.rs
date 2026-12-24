@@ -42,7 +42,7 @@ const SKIPPED_FUNCTIONS: &[(&str, &str)] = &[
     ("app/src/trial.rs", "finish_sized"),
     ("app/src/run.rs", "start"),
     ("app/src/update.rs", "leave_note"),
-    ("app/src/nav/activity/options.rs", "forget_off_thread"),
+    ("app/src/nav/jobs/options.rs", "forget_off_thread"),
     ("app/src/nav/system/clocks/work.rs", "apply_change"),
     ("app/src/nav/system/settings.rs", "check_leaving_off_thread"),
     ("app/src/nav/files/chooser.rs", "nearest"),

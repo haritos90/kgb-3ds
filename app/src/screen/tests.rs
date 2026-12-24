@@ -4,12 +4,11 @@ mod cover;
 mod strips;
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use server::config::Settings;
 use server::mirror::{self, ConsoleOnly, Header, Readout, Target, Withheld, decode};
 use server::period::{BUSY_PICTURE_PACE, PICTURE_PACE, WATCHER_SILENCE};
-use server::state::{Ask, Job, JobEnd, Kind, Note, Reach, Subject, Watch};
+use server::state::{Ask, Job, JobEnd, Kind, Reach, Subject, Watch};
 use ui::model::Key;
 use ui::slide::{Slide, Turn};
 
@@ -365,14 +364,13 @@ fn a_page_watching_home_gets_each_change_with_the_pin_still_covered() {
     let mut page = Page::new();
     let (header, is_same) = page.read(&state, 0, &screens);
     assert!(header.flags.is_keyframe && is_same && page.top != screens.top.pixels(), "the keyframe comes covered");
-    for (at, change) in (1..).zip(["/DCIM/a.bmp", "/DCIM/b.bmp"]) {
-        state.log(Note::screenshot_saved(Duration::from_millis(5), &[change.to_string()]));
-        bench.view.log.pull(&state);
+    for (at, change) in (1..).zip([[192, 168, 1, 20], [192, 168, 1, 31]]) {
+        state.seen(change.into());
         let (top, bottom) = bench.screens();
         screens.show(&glass, top, bottom);
         screens.publish(&state, Seen::default(), start + PICTURE_PACE * at, false);
         let (header, is_same) = page.read(&state, at, &screens);
-        assert!(!header.flags.is_keyframe && is_same, "{change}: its change comes covered too");
+        assert!(!header.flags.is_keyframe && is_same, "{change:?}: its change comes covered too");
     }
 }
 
@@ -436,8 +434,7 @@ fn a_first_watcher_gets_home_covered_from_the_first_draw_after_it_came() {
         let (header, is_same) = page.read(&state, 0, &screens);
         assert!(header.flags.is_keyframe && is_same && page.top != screens.top.pixels(), "{is_dark}: covered whole");
         assert!(screens.held_bytes() > screens.mirror.held_bytes(), "the cover is counted");
-        state.log(Note::screenshot_saved(Duration::from_millis(5), &["/DCIM/a.bmp".to_string()]));
-        bench.view.log.pull(&state);
+        state.seen([192, 168, 1, 20].into());
         draw(&mut screens, &mut bench, &glass);
         screens.publish(&state, seen, start + PICTURE_PACE * 2, false);
         let (header, is_same) = page.read(&state, header.number, &screens);

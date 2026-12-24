@@ -49,7 +49,7 @@ impl Pending {
         }
     }
 
-    /// Removes them as an Activity job.
+    /// Removes them as a job.
     pub fn clear(&mut self, app: &App) {
         // An install that began meanwhile owns a pending title.
         if app.state.is_installing() || !self.removal.is_free() {

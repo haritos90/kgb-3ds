@@ -104,7 +104,7 @@ fn a_debounced_tab_stays_lit_until_the_delay_opens_it() {
         let finger = debounce.filter(reading, start + FRAME * n, DELAY);
         (press.follow_finger(Some(&bottom_screen), Language::DEFAULT.locale(), finger), press.held())
     };
-    assert_eq!(frame(0, Some(at(132, 220))), (None, Some(Held::Tab(Tab::Titles))));
+    assert_eq!(frame(0, Some(at(81, 220))), (None, Some(Held::Tab(Tab::Titles))));
     // Lost first on frame 1; thirty frames later it lifts.
     for n in 1..31 {
         assert_eq!(frame(n, None), (None, Some(Held::Tab(Tab::Titles))), "frame {n}");
@@ -252,14 +252,14 @@ fn the_bar_jumps_to_the_press_and_follows_the_finger() {
     let bottom_screen = sample("settings");
     let (top, bottom) = TRACK;
     assert_eq!(touch(&bottom_screen, BAR_X, top), Some(Touch::Scroll(0)));
-    assert_eq!(touch(&bottom_screen, REACH_X, bottom - 1), Some(Touch::Scroll(980)));
+    assert_eq!(touch(&bottom_screen, REACH_X, bottom - 1), Some(Touch::Scroll(952)));
     // The thumb's middle is near where the list stands.
-    assert_eq!(touch(&bottom_screen, BAR_X, 120), Some(Touch::Scroll(528)));
+    assert_eq!(touch(&bottom_screen, BAR_X, 120), Some(Touch::Scroll(513)));
     let path = [(BAR_X, top), (BAR_X, top + 2), (100, 120), (40, 239), (160, 239)];
     let scroll = |offset| Some(Touch::Scroll(offset));
-    assert_eq!(run(&bottom_screen, &path), [scroll(0), None, scroll(528), scroll(980), None, None]);
+    assert_eq!(run(&bottom_screen, &path), [scroll(0), None, scroll(513), scroll(952), None, None]);
     // A pixel past the thumb's middle: a small move.
-    assert_eq!(acts(&bottom_screen, &[(BAR_X, 121)]), [Touch::Scroll(535)]);
+    assert_eq!(acts(&bottom_screen, &[(BAR_X, 121)]), [Touch::Scroll(520)]);
     assert_eq!(acts(&sample("debug"), &[(BAR_X, bottom - 1), (BAR_X, top)]), [Touch::Scroll(168), Touch::Scroll(0)]);
 }
 
@@ -271,11 +271,11 @@ fn the_bar_takes_only_its_reach() {
     assert!(matches!(touch(&bottom_screen, REACH_X, 129), Some(Touch::Scroll(_))));
     // Greyed NAND access and the heading leave the bar's reach.
     assert_eq!(touch(&bottom_screen, REACH_X, 45), Some(Touch::Scroll(7)));
-    assert_eq!(touch(&bottom_screen, REACH_X, 73), Some(Touch::Scroll(202)));
+    assert_eq!(touch(&bottom_screen, REACH_X, 73), Some(Touch::Scroll(196)));
     // A switch keeps its track.
     let switches = sample("settings-switch");
     assert_eq!(touch(&switches, REACH_X, 73), Some(Touch::Switch(1)));
-    assert_eq!(touch(&switches, REACH_X, 100), Some(Touch::Scroll(389)));
+    assert_eq!(touch(&switches, REACH_X, 100), Some(Touch::Scroll(378)));
     assert_eq!(touch(&bottom_screen, BAR_X, top - 1), None);
     assert_eq!(touch(&bottom_screen, BAR_X, bottom), Some(Touch::Row(5)));
 }
@@ -338,7 +338,7 @@ fn the_bar_stands_out_in_every_theme() {
         draw_bottom(&mut canvas, &sample("settings"));
         // Twelve pixels wide: a faint track, a strong thumb.
         assert_plain(&canvas, (306, 40, 12, 14), colors.track);
-        assert_plain(&canvas, (306, 114, 12, 12), colors.thumb);
+        assert_plain(&canvas, (306, 116, 12, 12), colors.thumb);
         // The selected row ends four pixels left of it.
         assert_plain(&canvas, (299, 178, 3, 10), colors.selected_row);
         assert_plain(&canvas, (302, 178, 4, 10), colors.surface);

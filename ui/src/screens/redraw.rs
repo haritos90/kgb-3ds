@@ -2,11 +2,11 @@
 
 use super::parts::{Rect, rect};
 use super::{
-    bottom, code, file_panel, files, home, home_top, job_list, job_panel, key_line, menu, playing, prompt, reader,
-    status_bar, store_list, store_panel, tab_bar, ticket_list, title_list, title_panel, top,
+    bottom, code, file_panel, files, home, home_top, key_line, menu, playing, prompt, reader, status_bar, store_list,
+    store_panel, tab_bar, ticket_list, title_list, title_panel, top,
 };
 use crate::canvas::Canvas;
-use crate::model::{Bottom, BottomScreen, Flowing, Held, Prompt, Top, TopScreen};
+use crate::model::{Bottom, BottomScreen, Held, Prompt, Top, TopScreen};
 
 /// An area that shows one part of a model.
 pub(super) struct Part<T> {
@@ -79,16 +79,12 @@ fn changed_top(canvas: &mut Canvas, shown: &TopScreen, next: &TopScreen) -> bool
         || match (&shown.body, &next.body) {
             (Top::Log(before), Top::Log(after)) => top::redraw_log(canvas, before, after),
             (Top::Reader(before), Top::Reader(after)) => reader::redraw_top(canvas, before, after),
-            (Top::Home(before), Top::Home(after)) if before.nand_pin.is_some() == after.nand_pin.is_some() => {
-                repaint(canvas, home_top::parts(after), before, after);
+            (Top::Home(before), Top::Home(after)) => {
+                repaint(canvas, &home_top::PARTS, before, after);
                 true
             }
             (Top::Code(before), Top::Code(after)) => {
                 repaint(canvas, &code::PARTS, before, after);
-                true
-            }
-            (Top::Jobs(before), Top::Jobs(after)) if job_list::is_same_frame(before, after) => {
-                repaint(canvas, &job_list::PARTS, before, after);
                 true
             }
             (Top::Playing(before), Top::Playing(after)) if playing::is_same_top_frame(before, after) => {
@@ -141,11 +137,7 @@ fn changed_bottom(canvas: &mut Canvas, shown: &BottomScreen, next: &BottomScreen
         return false;
     }
     if shown.flow != next.flow && bottom::has_open_tabs(next) {
-        let tab_flow = |flow: Option<Flowing>| {
-            flow.map(|flow| (flow.has_jobs.then_some(flow.steps), flow.has_song.then_some(flow.steps)))
-                .filter(|(jobs, song)| jobs.is_some() || song.is_some())
-        };
-        if tab_flow(shown.flow) != tab_flow(next.flow) {
+        if tab_bar::signs(shown.flow) != tab_bar::signs(next.flow) {
             tab_bar::redraw_flow(canvas, next);
         }
         if !mini_redrawn
@@ -207,15 +199,8 @@ fn redraw_sheet(
 /// A page whose parts alone changed, drawn part by part.
 fn redraw_body(canvas: &mut Canvas, shown: &Bottom, next: &Bottom) -> bool {
     match (shown, next) {
-        (Bottom::Home(before), Bottom::Home(after)) if home::is_same_home(before, after) => {
-            repaint(canvas, &[home::DEVICES_PART], before, after);
-            true
-        }
+        (Bottom::Home(before), Bottom::Home(after)) => home::redraw(canvas, before, after),
         (Bottom::Reader(before), Bottom::Reader(after)) => reader::redraw_bottom(canvas, before, after),
-        (Bottom::JobPanel(before), Bottom::JobPanel(after)) if job_panel::is_same_frame(before, after) => {
-            repaint(canvas, &job_panel::PARTS, before, after);
-            true
-        }
         (Bottom::Player(before), Bottom::Player(after)) if playing::is_same_panel_frame(before, after) => {
             repaint(canvas, &playing::PANEL_PARTS, before, after);
             true

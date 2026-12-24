@@ -46,8 +46,10 @@ pub(super) enum Effect {
     /// Ask for a line of text.
     Type(TextInput),
     ToggleServer,
+    /// Open the list of what follows the last job.
+    WhenDone,
     ApplySettings,
-    /// Drop the server restart waiting for the Activities.
+    /// Drop the server restart waiting for the jobs.
     DropRestart,
     /// The card's contents changed.
     FilesChanged,

@@ -1,20 +1,16 @@
-//! Pieces the transfer list and panel share.
+//! What a job's row is made of: kinds, colours, figures.
 
-use super::measure::{HAIRLINE, STROKE};
-use super::parts::Rect;
-use super::pill::tag_w;
+use super::measure::TEXT_GAP;
 use super::{clock, size};
 use crate::canvas::Canvas;
 use crate::lang::{Label, Language, Locale};
-use crate::model::{Counts, JobDetail, Kind, Tone};
+use crate::model::{Counts, JobDetail, Kind, Stage, Tone};
 use crate::palette::Palette;
+use crate::text::Text;
 
-/// The speed chart: a minute of points over dashes.
-const CHART_POINTS: usize = 60;
-const DASH_PITCH: usize = 5;
-const DASH_WIDTH: i32 = 2;
-/// The share of the chart's height the peak reaches.
-const CHART_RISE: f32 = 25.0 / 32.0;
+/// A kind's label: least width, and room at its ends.
+const TAG_LEAST: i32 = 52;
+const TAG_ENDS: i32 = 6;
 
 pub(super) fn kind_label(kind: Kind) -> Label {
     match kind {
@@ -80,9 +76,15 @@ pub(super) fn bar_ink(colors: &Palette, tone: Tone, kind: Kind) -> u32 {
     }
 }
 
+/// A kind's label in the type that keeps tags narrow.
+pub(super) fn tag_text(label: &str) -> Text {
+    if Text::Fine.width(label) + TAG_ENDS <= TAG_LEAST { Text::Fine } else { Text::Tiny }
+}
+
 /// Room for the widest kind's tag; every tag lines up.
 pub(super) fn tag_column(language: Language) -> i32 {
-    Kind::ALL.iter().map(|kind| tag_w(language.text(kind_label(*kind)))).max().unwrap_or_default()
+    let widths = Kind::ALL.iter().map(|kind| language.text(kind_label(*kind)));
+    widths.map(|label| tag_text(label).width(label) + TAG_ENDS).max().unwrap_or_default().max(TAG_LEAST)
 }
 
 /// Done and total, each with its unit.
@@ -91,60 +93,59 @@ pub(super) fn amount(locale: Locale, done: u64, total: u64) -> String {
     if total == 0 { whole } else { locale.language.fill(Label::AmountOf, &[&whole, &size(total, locale)]) }
 }
 
-/// Done, speed, elapsed and ETA, each with its label.
-pub(super) fn job_facts(locale: Locale, job_detail: &JobDetail) -> [(&'static str, String); 4] {
+/// How far a job came, in what it counts.
+fn progress(locale: Locale, detail: &JobDetail) -> String {
     let Locale { language, marks } = locale;
-    let of = |label| {
-        language.counted_with(
-            label,
-            job_detail.total as usize,
-            &[&marks.count(job_detail.done), &marks.count(job_detail.total)],
-        )
-    };
-    let (done, second, value) = match job_detail.counts {
-        Counts::Titles => (of(Label::AmountOfTitles), Label::FactFound, marks.count(job_detail.found)),
-        Counts::Items => (
-            language.fill(Label::AmountOf, &[&marks.count(job_detail.done), &marks.count(job_detail.total)]),
-            Label::FactSpeed,
-            "--".into(),
-        ),
-        Counts::Bytes => (
-            amount(locale, job_detail.done, job_detail.total),
-            Label::FactSpeed,
-            language.fill(Label::RatePerSecond, &[&size(job_detail.rate, locale)]),
-        ),
-    };
-    [
-        (language.text(Label::FactDone), done),
-        (language.text(second), value),
-        (language.text(Label::FactElapsed), clock(job_detail.elapsed)),
-        (language.text(Label::FactEta), job_detail.left.map_or("--".into(), clock)),
-    ]
+    let (done, total) = (marks.count(detail.done), marks.count(detail.total));
+    match detail.counts {
+        Counts::Titles => language.counted_with(Label::AmountOfTitles, detail.total as usize, &[&done, &total]),
+        Counts::Items => language.fill(Label::AmountOf, &[&done, &total]),
+        Counts::Bytes if detail.done == detail.total => size(detail.total, locale),
+        Counts::Bytes => amount(locale, detail.done, detail.total),
+    }
 }
 
-/// The fastest speed of the last minute.
-pub(super) fn peak_rate(locale: Locale, peak: u32) -> String {
-    locale.language.fill(Label::PeakRate, &[&size(u64::from(peak), locale)])
+/// How fast a running job goes, or what it found.
+fn pace(locale: Locale, detail: &JobDetail) -> Option<String> {
+    let Locale { language, marks } = locale;
+    match detail.counts {
+        Counts::Titles if detail.found > 0 => {
+            Some(format!("{} {}", language.text(Label::FactFound), marks.count(detail.found)))
+        }
+        Counts::Bytes if detail.stage == Stage::Running => {
+            Some(language.fill(Label::RatePerSecond, &[&size(detail.rate, locale)]))
+        }
+        Counts::Titles | Counts::Items | Counts::Bytes => None,
+    }
 }
 
-/// The last minute of speed, newest at the right edge.
-pub(super) fn chart(canvas: &mut Canvas, rect: Rect, (history, peak): (&[u32], u32), ink: u32) {
-    let colors = canvas.palette;
-    for x in (0..rect.w).step_by(DASH_PITCH) {
-        canvas.rect(rect.x + x, rect.y + rect.h / 2, DASH_WIDTH, HAIRLINE, colors.divider);
+/// A job's figures, in the face that fits `room`.
+pub(super) fn figures(locale: Locale, detail: &JobDetail, room: i32) -> (Vec<String>, Text) {
+    let language = locale.language;
+    let time = |label: Label, seconds: u64| language.fill(label, &[&clock(seconds)]);
+    let mut texts: Vec<String> = Vec::new();
+    texts.extend((detail.total > 0 || detail.done > 0).then(|| progress(locale, detail)));
+    texts.extend(pace(locale, detail));
+    match detail.stage {
+        Stage::Waiting => {}
+        Stage::Running => {
+            texts.push(time(Label::JobSoFar, detail.elapsed));
+            let left = || language.fill(Label::JobLeft, &[&detail.left.map_or("--".into(), clock)]);
+            texts.extend((detail.counts == Counts::Bytes && detail.total > 0 || detail.left.is_some()).then(left));
+        }
+        Stage::Over => {
+            texts.push(time(Label::JobTook, detail.elapsed));
+            texts.extend((!detail.when.is_empty()).then(|| detail.when.clone()));
+        }
     }
-    let recent = &history[history.len().saturating_sub(CHART_POINTS)..];
-    let top = recent.iter().copied().max().unwrap_or(0).max(peak).max(1) as f32;
-    let step = (rect.w - 2) as f32 / (CHART_POINTS - 1) as f32;
-    let rise = (rect.h - 2) as f32 * CHART_RISE;
-    let point = |i: usize| {
-        let x = (rect.w - 1) as f32 - (recent.len() - 1 - i) as f32 * step;
-        (x, (rect.h - 2) as f32 - recent[i] as f32 / top * rise)
-    };
-    let mut mask = canvas.spare_mask(rect.w, rect.h);
-    for i in 0..recent.len() {
-        mask.line(point(i.saturating_sub(1)), point(i), STROKE);
+    let gaps = texts.len().saturating_sub(1) as i32 * TEXT_GAP;
+    let fits = |texts: &[String], face: Text| texts.iter().map(|text| face.width(text)).sum::<i32>() + gaps <= room;
+    if fits(&texts, Text::Caption) {
+        return (texts, Text::Caption);
     }
-    mask.paint(canvas, rect.x, rect.y, ink);
-    canvas.give_back(mask);
+    // The total gives way when even small type is wide.
+    if !fits(&texts, Text::Read10) && detail.counts == Counts::Bytes {
+        texts[0] = size(detail.done, locale);
+    }
+    (texts, Text::Read10)
 }

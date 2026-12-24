@@ -178,11 +178,12 @@ impl Press {
         screen.filter(|shown| matches!(shown.body, Bottom::Keyboard(_))).map(|_| row)
     }
 
-    /// The button or tab under a finger still on it.
+    /// The control or tab under a finger still on it.
     pub fn held(&self) -> Option<Held> {
         match self.state {
             State::Down { target: Some(Touch::Key(key)), .. } => Some(Held::Key(key)),
             State::Down { target: Some(Touch::Tab(tab)), .. } => Some(Held::Tab(tab)),
+            State::Down { target: Some(Touch::WhenDone), .. } => Some(Held::WhenDone),
             State::Down { target: Some(Touch::Playing), .. } => Some(Held::Key(music::NOW_PLAYING.key)),
             _ => None,
         }

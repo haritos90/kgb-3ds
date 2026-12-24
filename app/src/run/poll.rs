@@ -21,6 +21,7 @@ impl Loop {
         let (had_wifi, had_ip) = (self.view.status.has_wifi, self.view.status.ip.clone());
         self.status_stamp = stamp;
         self.view.status.sample_network(self.app.plat.as_ref(), snap.has_wifi);
+        self.view.status.name_network(snap.network.as_deref());
         if snap.has_power {
             self.view.status.apply_battery(&self.app.state, snap.battery);
         }

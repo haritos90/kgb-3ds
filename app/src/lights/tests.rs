@@ -315,6 +315,8 @@ fn idle_screens_go_dark_and_a_key_lights_them() {
     bench.later(after.saturating_sub(MOMENT));
     bench.frame(NO_INPUT, None);
     assert!(bench.lights.is_lit());
+    let left = |bench: &Bench| bench.lights.dark_in(after, bench.console.now);
+    assert_eq!(left(&bench), MOMENT, "what Home counts down");
     bench.later(MOMENT);
     bench.frame(NO_INPUT, None);
     bench.fade_out();
@@ -325,6 +327,7 @@ fn idle_screens_go_dark_and_a_key_lights_them() {
     assert!(bench.lights.wake_by_press(&mut bench.console, &state, true));
     assert!(bench.lights.is_lit() && bench.console.lit && bench.console.relit == 1);
     assert!(!bench.lights.wake_by_press(&mut bench.console, &state, true));
+    assert_eq!(left(&bench), after);
     bench.later(after.saturating_sub(MOMENT));
     bench.frame(NO_INPUT, None);
     assert!(bench.lights.is_lit(), "idle time counts from the lighting");

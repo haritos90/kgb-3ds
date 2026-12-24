@@ -154,7 +154,7 @@ fn a_page_that_holds_every_button_takes_none_from_the_console() {
 
 #[test]
 fn a_page_that_holds_every_button_leaves_a_key_sequence_to_the_console() {
-    let mut bench = on("page-holds-sequence", Tab::Activity);
+    let mut bench = on("page-holds-sequence", Tab::Home);
     let mut hands = Hands::new(&bench);
     hands.page_holds_all(&mut bench);
     let change = Change::SaveEdit { path: format!("/:ctrnand/title/{NOTE}"), is_replacing: false };

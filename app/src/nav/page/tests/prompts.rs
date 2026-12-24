@@ -39,9 +39,9 @@ fn is_armed(bench: &Bench) -> bool {
 #[test]
 fn a_page_cancels_no_job_only_the_console_may() {
     for kind in [Kind::Copy, Kind::Install] {
-        let mut bench = on("page-cancel", Tab::Activity);
+        let mut bench = on("page-cancel", Tab::Home);
         let job = bench.app.state.begin(Job::new(kind, Subject::Name("sys".into())), 0, Reach::Console);
-        for key in [Key::X, Key::A] {
+        for key in [Key::A, Key::A] {
             from_page(&mut bench, key);
         }
         if kind == Kind::Install {
@@ -50,7 +50,7 @@ fn a_page_cancels_no_job_only_the_console_may() {
             from_page(&mut bench, Key::Y);
         }
         assert!(refused(&bench) && !job.transfer.is_cancelled(), "{kind:?}");
-        for key in [Key::X, Key::A] {
+        for key in [Key::A, Key::A] {
             bench.press(key);
         }
         if kind == Kind::Install {

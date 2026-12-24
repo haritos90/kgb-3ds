@@ -52,6 +52,8 @@ pub const RATE_STEP: Duration = Duration::from_millis(250);
 pub const RATE_SMOOTHING: Duration = Duration::from_secs(2);
 /// One sample a second for a minute of graph.
 pub const HISTORY_SAMPLES: usize = 60;
+/// Seconds of that graph apart; presses add no samples.
+pub const SPEED_APART: Duration = Duration::from_millis(900);
 /// Monitor samples closer than half a second are skipped.
 pub const SAMPLE_APART: Duration = Duration::from_millis(500);
 /// Half a second of silent frames shows a sensor unknown.

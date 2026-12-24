@@ -1,5 +1,9 @@
-//! The Home tab: the server, its address and devices.
+//! The first tab: the server above, its jobs below.
 
+#[cfg(test)]
+mod tests;
+
+use std::io;
 use std::time::{Duration, Instant};
 
 use server::failure::Failure;
@@ -9,27 +13,110 @@ use server::toast::Toast;
 use ui::Label;
 use ui::lang::capitalized;
 use ui::model::controls::{EXIT, home};
-use ui::model::{Bottom, Device, Home, HomeControls, Pair, PinClock, Serve, Tone, Top};
+use ui::model::{Bottom, Device, Home, HomeControls, Pair, PinClock, Plaque, Serve, Top};
 use ui::pace::Stamp;
 use ui::screens;
 
-use super::{Ask, Code, Control, Effect, Frame, Keys, link};
+use super::jobs::options;
+use super::jobs::speed::Speed;
+use super::when_done::Plan;
+use super::{Ask, Code, Control, Effect, Frame, Keys, jobs, link};
 use crate::app::App;
 use crate::language;
 use crate::note::Note;
 use crate::period::DEVICE_ACTIVE;
 
-fn device(device: &state::Device) -> Device {
-    Device {
-        address: device.address().to_string(),
-        name: device.name().to_string(),
-        received: language::size(device.received()),
-        sent: language::size(device.sent()),
-        is_active: device.idle() < DEVICE_ACTIVE,
+pub struct State {
+    pub(super) jobs: jobs::State,
+    speed: Speed,
+}
+
+impl State {
+    pub fn new() -> State {
+        State { jobs: jobs::State::new(), speed: Speed::new() }
+    }
+
+    /// Once a second: the speed of every job together.
+    pub fn sample(&mut self, app: &App) {
+        self.speed.sample(&app.state, Instant::now());
+    }
+
+    pub fn enter(&mut self) {
+        self.jobs.enter();
+    }
+
+    /// Whether the Options take the keys.
+    pub fn has_options(&self) -> bool {
+        self.jobs.has_options()
+    }
+
+    /// The jobs' keys, then the server's; Options take all.
+    pub fn input(&mut self, frame: &Frame, keys: &Keys) -> Effect {
+        let had_options = self.has_options();
+        let effect = self.jobs.input(frame, keys);
+        if had_options || self.has_options() || !matches!(effect, Effect::None) {
+            return effect;
+        }
+        server_input(frame, keys)
+    }
+
+    /// Brings the list up to date.
+    pub fn prepare(&mut self, frame: &Frame) -> Option<Ask> {
+        self.jobs.prepare(frame)
+    }
+
+    pub fn controls(&self, frame: &Frame, plan: &Plan) -> Vec<Control> {
+        if let Some(choosing) = plan.controls() {
+            return choosing.to_vec();
+        }
+        if self.has_options() {
+            return options::CONTROLS.to_vec();
+        }
+        let toggle = Control::bound(if frame.app.should_serve { &home::STOP } else { &home::START });
+        let options = self.jobs.can_open(frame.app).then_some(Control::bound(&home::OPTIONS));
+        let fixed = [&home::REMOTE, &home::QR, &home::SCREENS_OFF, &EXIT].map(Control::bound);
+        [toggle].into_iter().chain(options).chain(fixed).collect()
+    }
+
+    pub fn bottom(&self, frame: &Frame, plan: &Plan) -> Bottom {
+        if let Some(options) = self.jobs.options_bottom(frame.app) {
+            return options;
+        }
+        Bottom::Home(HomeControls {
+            stops_server: frame.app.should_serve,
+            is_online: frame.status.has_wifi,
+            is_serving: frame.status.is_serving,
+            jobs: self.jobs.list(),
+            has_options: self.jobs.can_open(frame.app),
+            when_done: plan.control(self.jobs.is_busy(), frame.app.restart_waits()),
+            summary: self.jobs.summary(frame.rates),
+            picker: plan.picker(),
+        })
+    }
+
+    /// Outlined: inside its caller it would be built for speed.
+    #[inline(never)]
+    pub fn top(&self, frame: &Frame) -> Top {
+        let (shown, nand) = (page_pin(frame), nand_pin(frame));
+        let (address, second) = addresses(frame);
+        Top::Home(Box::new(Home {
+            serve: serve(frame),
+            note: capitalized(&frame.status.note.text()),
+            address,
+            second,
+            pin: digits(frame.settings.is_pin_enabled, shown),
+            nand_pin: digits(frame.settings.has_nand_access(), nand),
+            clock: shown.map(|shown| clock(shown.left)),
+            nand_clock: nand.map(|shown| clock(shown.left)),
+            facts: facts(frame),
+            devices: devices(&frame.app.state),
+            speed: self.speed.shown(&frame.app.state, frame.rates),
+            values: values(frame),
+        }))
     }
 }
 
-/// What Home shows beyond every tab: uptime, traffic, devices.
+/// What the tab shows beyond every tab: uptime, traffic, devices.
 pub fn stamp(app: &App, shown: Stamp) -> Stamp {
     let state = &app.state;
     let devices = state.with_devices(|devices| {
@@ -44,24 +131,30 @@ pub fn stamp(app: &App, shown: Stamp) -> Stamp {
     pins.with(state.uptime().as_secs()).with(state.device_count() as u64)
 }
 
-pub fn input(frame: &Frame, keys: &Keys) -> Effect {
+/// Opens the QR code, or says why there is none.
+fn open_code(frame: &Frame) -> Effect {
+    match Code::open(frame.app, &frame.status.url, Instant::now()) {
+        Ok(code) => Effect::Qr(code),
+        Err(note) => {
+            frame.app.state.log(note);
+            frame.app.refusals.toast(Toast::NotOpened, &[&frame.status.note.text()]);
+            Effect::None
+        }
+    }
+}
+
+fn server_input(frame: &Frame, keys: &Keys) -> Effect {
     if keys.is_pressed(home::SERVER) {
-        // Stopping closes every connection: ask while devices transfer.
+        if !frame.app.should_serve {
+            return Effect::ToggleServer;
+        }
+        // Stopping closes every connection.
         let transfers =
             frame.app.state.with_transfers(|list| list.iter().filter(|transfer| transfer.peer().is_some()).count());
-        if frame.app.should_serve && transfers > 0 {
-            return Effect::Ask(Ask::StopServer { transfers });
-        }
-        return Effect::ToggleServer;
+        return Effect::Ask(Ask::StopServer { transfers });
     }
     if keys.is_pressed(home::QR.key) {
-        return match Code::open(frame.app, &frame.status.url, Instant::now()) {
-            Ok(code) => Effect::Qr(code),
-            Err(note) => {
-                frame.app.state.log(note);
-                Effect::None
-            }
-        };
+        return open_code(frame);
     }
     if keys.is_pressed(home::REMOTE.key) {
         if !frame.status.has_wifi {
@@ -71,14 +164,6 @@ pub fn input(frame: &Frame, keys: &Keys) -> Effect {
         return link::open(frame.app);
     }
     Effect::None
-}
-
-pub fn controls(frame: &Frame) -> Vec<Control> {
-    // Short here: the bottom screen's button names the server.
-    let toggle = Control::bound(if frame.app.should_serve { &home::STOP } else { &home::START });
-    let qr = frame.status.is_serving.then_some(Control::bound(&home::QR));
-    let fixed = [Control::bound(&home::REMOTE), Control::bound(&home::SCREENS_OFF), Control::bound(&EXIT)];
-    [toggle].into_iter().chain(qr).chain(fixed).collect()
 }
 
 /// On, off, or waiting for Wi-Fi.
@@ -92,85 +177,124 @@ fn serve(frame: &Frame) -> Serve {
     }
 }
 
+/// The console's random bytes, for both PINs.
+fn random<'a>(frame: &'a Frame) -> impl FnMut(&mut [u8]) -> io::Result<()> + 'a {
+    |bytes| frame.app.plat.secret(bytes)
+}
+
 /// The page PIN now; none while off or none drawn.
 pub(super) fn page_pin(frame: &Frame) -> Option<state::ShownPin> {
     // A failing source logs itself and stops the server.
-    frame.app.state.page_pin(Instant::now(), |bytes| frame.app.plat.secret(bytes)).ok().flatten()
+    frame.app.state.page_pin(Instant::now(), random(frame)).ok().flatten()
 }
 
 /// The NAND PIN now; none while off or none drawn.
 fn nand_pin(frame: &Frame) -> Option<state::ShownPin> {
-    frame.app.state.nand_pin(Instant::now(), |bytes| frame.app.plat.secret(bytes)).ok().flatten()
+    frame.app.state.nand_pin(Instant::now(), random(frame)).ok().flatten()
 }
 
-/// The digits Home shows; unknown while none is drawn.
+/// The digits shown; unknown while none is drawn.
 fn digits(is_on: bool, shown: Option<state::ShownPin>) -> Option<String> {
     is_on.then(|| shown.map_or_else(|| language::UNKNOWN.to_string(), |shown| shown.pin.to_string()))
 }
 
-/// The PIN's time left in whole seconds, rounded up.
+/// Seconds of `time`, a part of one counted whole.
+fn whole_seconds(time: Duration) -> u64 {
+    time.as_secs() + u64::from(time.subsec_nanos() > 0)
+}
+
+/// The PIN's time left in whole seconds.
 pub(super) fn clock(left: Duration) -> PinClock {
-    let whole = |time: Duration| u8::try_from(time.as_millis().div_ceil(1000)).unwrap_or(u8::MAX);
-    PinClock { left: whole(left), period: whole(PIN_TURN) }
+    let short = |time: Duration| u8::try_from(whole_seconds(time)).unwrap_or(u8::MAX);
+    PinClock { left: short(left), period: short(PIN_TURN) }
 }
 
-pub fn top(frame: &Frame) -> Top {
-    let serve = serve(frame);
-    let (shown, nand) = (page_pin(frame), nand_pin(frame));
-    let (address, second) =
-        match (frame.status.is_serving && !frame.status.url.is_empty(), &frame.status.host, frame.settings.has_mdns) {
-            (false, _, _) => (language::string(Label::HomeNotServing), String::new()),
-            (true, Some(h), _) => (h.clone(), frame.status.url.clone()),
-            (true, None, true) => (frame.status.url.clone(), language::string(Label::HomeBonjourStarting)),
-            (true, None, false) => (frame.status.url.clone(), language::string(Label::HomeBonjourOff)),
-        };
-    let home = Home {
-        serve,
-        note: capitalized(&frame.status.note.text()),
-        address,
-        second,
-        pin: digits(frame.settings.is_pin_enabled, shown),
-        nand_pin: digits(frame.settings.has_nand_access(), nand),
-        clock: shown.map(|shown| clock(shown.left)),
-        nand_clock: nand.map(|shown| clock(shown.left)),
-        facts: vec![
-            Pair::new(language::string(Label::FactUptime), screens::clock(frame.app.state.uptime().as_secs())),
-            Pair::new(language::string(Label::HomeDevices), language::count(frame.app.state.device_count() as u64)),
-            Pair::new(language::string(Label::FactReceived), language::size(frame.app.state.received_bytes())),
-            Pair::new(language::string(Label::FactSent), language::size(frame.app.state.sent_bytes())),
-            Pair::new(
-                language::string(Label::FactSdFree),
-                frame.status.sd.map_or(language::UNKNOWN.into(), |space| language::size(space.free)),
-            ),
-        ],
-        log: frame.log.lines.clone(),
-    };
-    Top::Home(home)
-}
-
-pub fn bottom(frame: &Frame) -> Bottom {
-    let settings = &frame.settings;
-    let mut parts = vec![language::fill(
-        Label::HomePort,
-        &[&frame.app.server.as_ref().map_or(settings.port, server::net::Server::port).to_string()],
-    )];
-    if settings.has_web_page {
-        parts.push(language::string(Label::HomeWebPage));
+/// The address to type, then what stands beside the state.
+fn addresses(frame: &Frame) -> (String, String) {
+    let url = &frame.status.url;
+    if !frame.status.is_serving || url.is_empty() {
+        return (language::string(Label::HomeNotServing), String::new());
     }
-    if settings.has_mdns {
+    match &frame.status.host {
+        Some(host) => (host.clone(), url.clone()),
+        None if frame.settings.has_mdns => (url.clone(), language::string(Label::HomeBonjourStarting)),
+        None => (url.clone(), language::string(Label::HomeBonjourOff)),
+    }
+}
+
+fn facts(frame: &Frame) -> Vec<Pair> {
+    let state = &frame.app.state;
+    let free = |space: Option<server::platform::Space>| {
+        space.map_or_else(|| language::UNKNOWN.to_string(), |space| language::size(space.free))
+    };
+    vec![
+        Pair::new(language::string(Label::HomeReceived), language::size(state.received_bytes())),
+        Pair::new(language::string(Label::FactSent), language::size(state.sent_bytes())),
+        Pair::new(language::string(Label::FactSdFree), free(frame.status.sd)),
+        Pair::new(language::string(Label::FactNandFree), free(frame.status.nand)),
+        Pair::new(language::string(Label::FactUptime), screens::clock(state.uptime().as_secs())),
+    ]
+}
+
+fn device(device: &state::Device) -> Device {
+    let name = device.name();
+    Device {
+        name: if name.is_empty() { device.address().to_string() } else { name.to_string() },
+        received: language::size(device.received()),
+        sent: language::size(device.sent()),
+        is_active: device.idle() < DEVICE_ACTIVE,
+    }
+}
+
+/// Those in use in fixed order, then the last heard.
+fn devices(state: &state::State) -> Vec<Device> {
+    state.with_devices(|heard| {
+        let mut listed: Vec<&state::Device> = Vec::with_capacity(heard.len());
+        let mut active = 0;
+        for device in heard {
+            let mut at = listed.len();
+            if device.idle() < DEVICE_ACTIVE {
+                at = listed[..active].partition_point(|other| other.address() < device.address());
+                active += 1;
+            }
+            listed.insert(at, device);
+        }
+        listed.into_iter().map(device).collect()
+    })
+}
+
+/// Time until the LCDs go dark, network, port, then warnings.
+fn values(frame: &Frame) -> Vec<Plaque> {
+    let plaque =
+        |label: Label, value: String| Plaque { fact: Pair::new(language::string(label), value), is_warning: false };
+    let warning = |label: Label, value: String| Plaque { is_warning: true, ..plaque(label, value) };
+    let status = frame.status;
+    let dark = match frame.dark_in {
+        // Rounded up, so that it ends as they go dark.
+        Some(left) => plaque(Label::HomeScreensOffIn, screens::clock(whole_seconds(left))),
+        None => plaque(home::SCREENS_OFF.label, language::string(Label::SettingNever)),
+    };
+    let network = match &status.network {
+        _ if !status.has_wifi => warning(Label::GaugeWifi, language::string(Label::HomeNotConnected)),
+        Some(name) => plaque(Label::GaugeWifi, name.clone()),
+        None => plaque(Label::GaugeWifi, language::UNKNOWN.to_string()),
+    };
+    let port = frame.app.server.as_ref().map_or(frame.settings.port, server::net::Server::port).to_string();
+    let mut parts = vec![port];
+    if frame.settings.has_mdns {
         parts.push(language::string(Label::HomeBonjour));
     }
-    Bottom::Home(HomeControls {
-        is_serving: frame.status.is_serving,
-        stops_server: frame.app.should_serve,
-        is_online: frame.status.has_wifi,
-        detail: if frame.status.is_serving {
-            language::current().join(Label::DetailPair, &parts)
-        } else {
-            capitalized(&frame.status.note.text())
-        },
-        detail_tone: if serve(frame) == Serve::Waiting { Tone::Warn } else { Tone::Muted },
-        model: frame.status.model.clone(),
-        devices: frame.app.state.with_devices(|devices| devices.iter().map(device).collect()),
-    })
+    let port = plaque(Label::HomePortFact, language::current().join(Label::DetailPair, &parts));
+    let mut values = vec![dark, network, port];
+    if !frame.settings.has_web_page {
+        values.push(plaque(Label::HomeWebPage, language::string(Label::ValueOff)));
+    }
+    if let Some((count, address)) = frame.app.state.refused_sign_ins() {
+        let from = [language::count(u64::from(count)), address.to_string()];
+        values.push(warning(
+            Label::HomeRefused,
+            language::fill(Label::HomeRefusedFrom, &from.each_ref().map(String::as_str)),
+        ));
+    }
+    values
 }

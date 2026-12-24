@@ -1,6 +1,5 @@
 key	seen	room
-action_forget	activity-options	option button
-action_resume	activity-options-resend	option button beside its reason
+action_forget	home-options	option button
 amount_of	titles-ticket-no-match	ticket fact value
 button_cancel_change	settings-restart-ask	question button
 button_restart_at_once	settings-restart-ask	question button
@@ -13,16 +12,11 @@ chip_gba_games	titles-list-gba	format tag in the list
 console_unrestricted	titles-tickets	console column of the ticket list
 control_new_folder	chooser-empty	touch button
 control_previous	browse-viewer	touch button
+control_remote_install	home	touch button of the first tab
 control_use_folder	chooser-empty	touch button
-control_when_done	activity-planned-server	touch button
 count_folders	sweep-mods	note in the page header
-error_certificate_wrong_name	jobs-panel-install-certificate-refused	cause line on the job card
-error_interrupted	activity-row-interrupted	cause line on the job card
-error_list_stale	activity-row-warning	cause line on the job card
-error_same_version	jobs-panel-kgb-same-version	cause line on the job card
-error_save_size_changed	jobs-panel-reinstall-save-warning	cause line on the job card
-error_site_answered	jobs-panel-check-answered	cause line on the job card
 fact_launches	titles-panel	label in the title card's table
+fact_nand_free	home	label over a fact on the server's card
 fact_play_time	titles-panel	label in the title card's table
 fact_publisher	titles-panel	label in the title card's table
 fact_screen_time	titles-panel-homebrew	label in the title card's table
@@ -40,13 +34,9 @@ form_nes	titles-list-retro-games	format tag in the list
 form_snes	titles-list-retro-games	format tag in the list
 genre_communication	store-games-later-card-installed	tag on the game card
 hint_screenshot	settings-restart-ask	hint row, dropped
-job_export	activity-export	job name, cut from a moved start
-job_installed_downgrade	jobs-list-installs-done	job name, cut from a moved start
-job_installed_update	jobs-list-installs-done	job name, cut from a moved start
-job_ready	update-ready	job end in the Activity list
-job_save_backup_kept	jobs-panel-reinstall-cancelled-backup	note beside the status on the job card
-job_save_restored	jobs-panel-downgrade-save-restored	note beside the status on the job card
-job_send_again	activity-options-resend	option button reason
+home_screens_off_in	home-widest	label in the row of values beside two warnings
+job_export	home-export	job name, cut from a moved start
+job_ready	update-ready	job end in the list
 key_delete_to_end	editor-move	key on the Move page
 key_file_start	editor-move	key on the Move page
 key_line_start	editor-move	key on the Move page
@@ -66,12 +56,11 @@ month_oct	store-list	date column
 month_sep	store-list	date column
 nand_continue	browse-ask-move-icon	question button
 nand_delete	sweep-tickets-forget	options note; job_delete reads alike
-nand_extract	jobs-list-extract	job name, cut from a moved start
-page_settings	activity-planned-server	touch button
 part_dlc	titles-list-grouped	one-letter part tag
 part_game	titles-list	one-letter part tag
 part_update	titles-list-grouped	one-letter part tag
-pill_installed	jobs-list-installs-done	job name with the pill's words, cut from a moved start
+peak_rate	home-widest	note at the right of the Speed tile
+pill_installed	home-done	job name with the pill's words, cut from a moved start
 prompt_launch_cancels	titles-panel-file-launch-busy	question line past six rows
 prompt_planned	settings-restart-busy	question line
 prompt_purchases_next	sweep-tickets-ask-waiting	question line
@@ -82,6 +71,8 @@ release_here_yes	store-panel-installed	value beside its label on the card
 release_latest	titles-panel-homebrew	label in the title card's table
 release_released	store-games-released	sort beside the pills
 release_up_to_date	store-panel-newest	line under the installed version
+setting_app_check	update-ready	job name in the list
+setting_bonjour	home-sign-in	value beside the port, next to a warning
 setting_last	titles-panel	label in the title card's table
 setting_list_downloads	updates-choice-list	picker row beside default mark
 setting_list_installs	updates-choice-list	picker row
@@ -90,15 +81,14 @@ setting_status_marks_note	settings-status-marks-off	note's padding word is wider
 setup_greeting	setup-lid	greeting line
 setup_undo_full	setup-undo	question lines, dropped
 setup_undo_large	setup-undo	question lines, dropped
-size_megabytes	activity-planned-server	size slot
+size_megabytes	setup-undo	value of a question line, dropped
+status_nand_pin	home	label beside the NAND PIN
 store_check_failed	store-list-failed	note beside the pills
 store_checking	store-list-checking-kept	note beside the pills
 store_read_failed	store-added-list-unread	note beside the pills
 store_standing_unknown	store-options-unlisted	reason beside the row
 switch_default_off	settings-status-marks-on	default mark after a long switch name
 switch_default_on	updates-homebrew	default mark after a long switch name
-tab_activity	system	tab label, seven tabs
-tab_system	system	tab label, seven tabs
 time_pm	titles-panel-restore-widest	backup date and time
 title_type_virtual_console	titles-panel-game-boy	value in the title card's table
 uninstall_base_with_saves	titles-panel-uninstall-mods	tick row of the uninstall question
@@ -107,7 +97,6 @@ value_launches	titles-ticket-widest	ticket fact value
 value_stereo	music-playing	format readout beside state
 view_sections_stay	titles-view	note on the View page
 view_short_stars	store-list-stars	sort beside the pills
-when_done_effect_server	activity-when-done-server-list	line of the When done list
-when_done_exit	when-done-planned	touch button
-when_done_note_server	activity-planned-server	note in the strip
-when_done_title	activity-when-done-server-list	title of the When done page
+when_done_effect_power_off	when-done-list	line of the When done list
+when_done_effect_server	when-done-list-server	line of the When done list
+when_done_title	when-done-list	title of the When done page

@@ -51,7 +51,7 @@ fn text(label: Label) -> String {
 /// Menu rows: Updates, Settings, Log, Notes, Pending, then sweeps.
 const TICKETS_ROW: usize = 5;
 const MODS_ROW: usize = 6;
-/// Delete forever, in Activity's Options.
+/// Delete forever, in a job's Options.
 const FORGET_CELL: usize = 3;
 
 /// Steps down to `row` on System's menu and opens it.
@@ -245,8 +245,9 @@ fn a_sweeps_undo_entry_is_deleted_forever_only_after_the_tickets_warning() {
     confirm(&mut bench);
     bench.screens();
     assert!(bench.fake.host.ticket_ids(GONE).unwrap().is_empty());
-    bench.tap(Touch::Tab(Tab::Activity));
-    bench.press(Key::X);
+    bench.tap(Touch::Tab(Tab::Home));
+    bench.press(Key::Down);
+    bench.press(Key::A);
     bench.tap(Touch::Row(FORGET_CELL));
     let asked = prompt(&mut bench);
     assert!(asked.lines.iter().any(|line| line.text == language::counted(Label::PromptTicketsLost, 1)));

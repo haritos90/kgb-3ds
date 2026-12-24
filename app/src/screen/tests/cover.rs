@@ -21,7 +21,6 @@ fn step(
     (at, since): (Instant, u32),
 ) -> (server::mirror::Header, bool) {
     let state = bench.app.state.clone();
-    bench.view.log.pull(&state);
     draw(screens, bench, glass);
     screens.publish(&state, Seen::default(), at, false);
     page.read(&state, since, screens)
@@ -59,7 +58,6 @@ fn homes_cover_comes_and_goes_with_the_nand_pin_and_never_moves_as_it_turns() {
     // The NAND PIN turning alone changes no covered pixel.
     let before_raw = screens.top.pixels().to_vec();
     bench.show_nand_pin("975310");
-    bench.view.log.pull(&state);
     draw(&mut screens, &mut bench, &glass);
     assert!(screens.top.pixels() != before_raw.as_slice(), "raw canvas shows the new NAND PIN");
     assert!(page.top == covered(&screens), "covered screen stays identical once the PIN turned");

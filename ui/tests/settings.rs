@@ -366,7 +366,7 @@ fn a_card_with_a_five_line_note_starts_it_higher_and_keeps_the_foot_clear() {
 #[test]
 fn every_card_carries_its_note_but_five() {
     // Cards of settings the app describes with no note.
-    let bare = ["Date format", "Time format", "Home log level", "System log level", "Screenshots folder"];
+    let bare = ["Date format", "Time format", "System log level", "Screenshots folder"];
     let mut cards = 0;
     for (name, screen) in samples::tops() {
         let Top::Setting(help) = &screen.body else { continue };

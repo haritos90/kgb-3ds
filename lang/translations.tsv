@@ -1,12 +1,11 @@
 key	face	px	letters	en
-tab_home	SMALL	42	7	Server
+tab_home	SMALL	42	7	Home
 tab_activity	SMALL	42	7	Activity
 tab_titles	SMALL	42	7	Titles
 tab_files	SMALL	42	7	Files
 tab_store	SMALL	42	7	Store
 tab_system	SMALL	42	7	System
 page_settings	TITLE	140	15	Settings
-head_home	TITLE	140	15	{tab_home}
 head_activity	TITLE	120	13	{tab_activity}
 head_titles	TITLE	120	13	{tab_titles}
 head_files	TITLE	120	13	{tab_files}
@@ -19,7 +18,6 @@ head_picture	TITLE	140	15	Picture
 head_text	TITLE	140	15	Text
 head_crash_dump	TITLE	140	15	Crash dump
 head_button_test	TITLE	200	22	Button test
-strip_activity	BOLD	80	11	{tab_activity}
 strip_titles	BOLD	80	11	{tab_titles}
 strip_homebrew	BOLD	80	11	Homebrew
 strip_games	BOLD	80	11	Games
@@ -40,7 +38,7 @@ qr_valid_for	SMALL	356	60	This code is valid for:
 qr_duration_note	SMALL	712	120	Duration of a QR code can be changed in {page_settings}.
 control_screen_off	FINE	50	9	LCD off
 control_exit	FINE	56	10	Exit
-control_remote_install	FINE	100	18	Remote install
+control_remote_install	FINE	80	14	Remote install
 control_select	FINE	56	10	Select
 control_options	FINE	56	10	Options
 control_previous	FINE	56	10	Previous
@@ -51,8 +49,6 @@ control_back	FINE	56	10	Back
 control_clear_search	SMALL	100	16	Clear search
 control_search	SMALL	64	10	Search
 button_exit	BOLD	50	6	Exit
-server_on	BOLD	92	12	Server on
-server_off	BOLD	92	12	Server off
 server_serving	SMALL	237	40	Listening
 home_devices	SMALL	48	8	Devices
 home_no_devices	BODY	304	43	No devices
@@ -65,18 +61,18 @@ files_stopping	BODY	260	37	Stopping…
 empty_folder	BODY	304	43	Empty folder
 empty_no_match	BODY	304	43	No match
 empty_text	BODY	304	43	No text
-kind_upload	SMALL	70	11	Upload
-kind_replace	SMALL	70	11	Replace
-kind_download	SMALL	70	11	Download
-kind_install	SMALL	70	11	Install
-kind_update	SMALL	70	11	Update
-kind_downgrade	SMALL	70	11	Downgrade
-kind_queued	SMALL	70	11	Queued
-kind_checksum	SMALL	70	11	Checksum
-kind_files	SMALL	70	11	Files
-kind_scan	SMALL	70	11	Scan
-kind_check	SMALL	70	11	Check
-kind_uninstall	SMALL	70	11	Uninstall
+kind_upload	FINE	60	10	Upload
+kind_replace	FINE	60	10	Replace
+kind_download	FINE	60	10	Download
+kind_install	FINE	60	10	Install
+kind_update	FINE	60	10	Update
+kind_downgrade	TINY	60	12	Downgrade
+kind_queued	FINE	60	10	Queued
+kind_checksum	FINE	60	10	Checksum
+kind_files	FINE	60	10	Files
+kind_scan	FINE	60	10	Scan
+kind_check	FINE	60	10	Check
+kind_uninstall	FINE	60	10	Uninstall
 chip_all	SMALL	70	11	All
 chip_games	SMALL	70	11	3DS
 chip_ds_games	SMALL	70	11	DS
@@ -108,14 +104,11 @@ logpage_newest	SMALL	130	22	Newest
 logpage_saved	SMALL	60	10	Saved
 fact_done	SMALL	60	10	Done
 fact_speed	SMALL	60	10	Speed
-fact_elapsed	SMALL	60	10	Elapsed
 fact_eta	SMALL	60	10	ETA
 fact_found	SMALL	60	10	Found
 rate_per_second	BOLD	80	11	{}/s
 peak_rate	SMALL	140	23	Peak {}/s
 speed_window	SMALL	130	22	Speed · 60 s
-titles_window	SMALL	130	22	Titles · 60 s
-peak_count	SMALL	140	23	Peak {} per s
 graph_minute	SMALL	40	6	60 s
 monitor_core	TINY	20	4	C{}
 amount_of	BOLD	110	15	{done} of {total}
@@ -134,7 +127,7 @@ status_debug	TINY	60	12	Debug
 status_no_pin	TINY	60	12	No PIN
 status_pin	SMALL	40	6	PIN
 status_pin_off	TITLE	96	10	Off
-status_nand_pin	SMALL	80	13	NAND PIN
+status_nand_pin	SMALL	58	9	NAND PIN
 setting_default	SMALL	60	10	Default
 setting_last	SMALL	60	10	Last
 debug_speed_test	SMALL	120	20	Last speed test
@@ -163,7 +156,6 @@ pad_gyro	SMALL	120	20	Gyroscope (°/s)
 part_game	LABEL	10	1	B
 part_update	LABEL	10	1	U
 part_dlc	LABEL	10	1	D
-percent_big	TITLE	90	10	{}%
 percent_bold	BOLD	60	8	{}%
 percent_small	SMALL	40	6	{}%
 logpage_range	SMALL	110	18	{first}–{last} / {total}
@@ -725,7 +717,6 @@ setup_undo_full	BODY	356	51	When it is full, the oldest files are removed.
 setup_undo_large	BODY	356	51	Files larger than cache size are not cached.
 setup_lid_serve_title	BOLD	712	98	Keep serving the web page when the lid is closed?
 setup_lid_serve_what	BODY	712	102	When the lid is closed, the screens turn off to save battery, and the server continues to run.
-setting_home_log	BODY	170	24	{tab_home} log level
 setting_system_log	BODY	170	24	{tab_system} log level
 setting_preview_key	BIG	356	26	Key
 setting_preview_normal	BIG	356	26	Normal
@@ -767,10 +758,16 @@ fact_uptime	SMALL	60	10	Uptime
 fact_received	SMALL	36	6	Rcvd
 fact_sent	SMALL	36	6	Sent
 fact_sd_free	SMALL	42	7	SD free
+fact_nand_free	SMALL	64	10	NAND free
 home_not_serving	BIG	250	18	Standing by
-home_bonjour_starting	BODY	200	28	Bonjour starting
-home_bonjour_off	BODY	200	28	Bonjour off
-home_port	SMALL	80	13	Port {}
+home_bonjour_starting	SMALL	120	20	Bonjour starting
+home_bonjour_off	SMALL	120	20	Bonjour off
+home_received	SMALL	64	10	Received
+home_port_fact	SMALL	60	10	Port
+home_screens_off_in	SMALL	90	15	LCD off in
+home_not_connected	LABEL	90	14	Not connected
+home_refused	FINE	120	21	Sign-in refused
+home_refused_from	LABEL	170	27	{count} from {address}
 home_web_page	SMALL	80	13	Web page
 home_bonjour	SMALL	70	11	Bonjour
 note_stopped	SMALL	237	40	stopped
@@ -824,12 +821,12 @@ menu_log_lines	SMALL	120	20	{} line|{} lines
 debug_pacing	FINE	120	21	Pacing
 debug_resets	SMALL	170	28	Resets at restart
 gauge_model	SMALL	80	13	Model
-model_3ds	SMALL	100	16	3DS
-model_3ds_xl	SMALL	100	16	3DS XL
-model_new_3ds	SMALL	100	16	New 3DS
-model_2ds	SMALL	100	16	2DS
-model_new_3ds_xl	SMALL	100	16	New 3DS XL
-model_new_2ds_xl	SMALL	100	16	New 2DS XL
+model_3ds	LABEL	100	16	3DS
+model_3ds_xl	LABEL	100	16	3DS XL
+model_new_3ds	LABEL	100	16	New 3DS
+model_2ds	LABEL	100	16	2DS
+model_new_3ds_xl	LABEL	100	16	New 3DS XL
+model_new_2ds_xl	LABEL	100	16	New 2DS XL
 gauge_system	SMALL	80	13	System
 gauge_address	SMALL	80	13	Address
 gauge_core	SMALL	80	13	Core {}
@@ -888,6 +885,11 @@ job_stalled	SMALL	110	18	Stalled
 job_reconnecting	SMALL	110	18	Reconnecting
 job_unfinished	SMALL	110	18	Unfinished
 job_send_again	SMALL	110	18	Resend link
+job_took	SMALL	90	15	Took {}
+job_so_far	SMALL	90	15	{} so far
+job_left	SMALL	90	15	{} left
+jobs_left	SMALL	136	23	{} left in all
+jobs_none	SMALL	136	23	Nothing running
 job_busy	SMALL	110	18	Busy
 when_done_title	TITLE	200	22	When Activities are done
 when_done_nothing	BODY	120	17	Nothing
@@ -904,9 +906,9 @@ when_done_note_power_off	SMALL	120	20	Power off when done
 when_done_restarting	BIG	360	27	Restarting in {} s
 when_done_powering_off	BIG	360	27	Powering off in {} s
 when_done_ended	BODY	360	51	All Activities are done
-when_done_planned_exit	BODY	336	48	Exit planned. See or cancel it in the {tab_activity} tab.
-when_done_planned_restart	BODY	336	48	Restart planned. See or cancel it in the {tab_activity} tab.
-when_done_planned_power_off	BODY	336	48	Power off planned. See or cancel it in the {tab_activity} tab.
+when_done_planned_exit	BODY	336	48	Exit planned. See or cancel it in the {tab_home} tab.
+when_done_planned_restart	BODY	336	48	Restart planned. See or cancel it in the {tab_home} tab.
+when_done_planned_power_off	BODY	336	48	Power off planned. See or cancel it in the {tab_home} tab.
 job_ok	SMALL	110	18	OK
 job_failed	SMALL	110	18	Fail
 job_warning	SMALL	110	18	Warning
@@ -919,9 +921,9 @@ job_on_nand	SMALL	110	18	{} on NAND
 job_save_kept	SMALL	110	18	Save data kept
 job_save_restored	SMALL	110	18	Save restored
 job_save_backup_kept	SMALL	110	18	Backup kept
-job_cancelled	SMALL	110	18	Cancelled
+job_cancelled	LABEL	110	18	Cancelled
 job_available	SMALL	110	18	{} available
-job_ready	SMALL	110	18	Ready to install
+job_ready	LABEL	110	18	Ready to install
 job_check	TITLE	260	29	Homebrew updates
 job_check_app	TITLE	260	29	KGB updates
 job_games	TITLE	260	29	Games table
@@ -933,8 +935,6 @@ job_measure	TITLE	260	29	Measure {}
 job_extract	TITLE	260	29	Extract {}
 job_convert	TITLE	260	29	Convert {}
 job_speed_test	TITLE	260	29	Speed test
-job_percent_left	SMALL	110	18	{percent}% · {left}
-activity_total_rate	SMALL	130	22	{}/s in all
 position_of	SMALL	120	20	{place} of {count}
 action_cancel	BOLD	110	15	Cancel
 action_cancel_all	BOLD	110	15	Cancel all
@@ -1391,7 +1391,7 @@ prompt_undo_smaller	TITLE	260	29	Shrink the undo space?
 prompt_undo_off	TITLE	260	29	Turn the undo space off?
 prompt_undo_leaving	BODY	260	37	{} undo entry is deleted|{} undo entries are deleted
 prompt_long_title	TITLE	520	58	Long operation expected - execute in background?
-prompt_long_subtitle	SMALL	260	44	Progress can be checked in the {tab_activity} tab.
+prompt_long_subtitle	SMALL	260	44	Progress can be checked in the {tab_home} tab.
 prompt_folder_one	BODY	260	37	1 folder with its contents
 prompt_folders_many	BODY	260	37	{} folder with its contents|{} folders with their contents
 prompt_cancel_install	TITLE	260	29	Cancel install?
@@ -1412,12 +1412,12 @@ prompt_exit	TITLE	260	29	Exit?
 prompt_hold_exit	TITLE	260	29	Exit on hold
 prompt_hold_restart	TITLE	260	29	Restart on hold
 prompt_hold_power_off	TITLE	260	29	Power off on hold
-prompt_hold_running	BODY	520	74	Operations in the {tab_activity} tab are still running.
+prompt_hold_running	BODY	520	74	Operations in the {tab_home} tab are still running.
 prompt_cut_exit	BODY	260	37	Exiting now stops them part way.
 prompt_cut_restart	BODY	260	37	Restarting now stops them part way.
 prompt_cut_power_off	BODY	260	37	Powering off now stops them part way.
 prompt_hold_active	BODY	260	37	Active operations: {}
-prompt_planned	SMALL	260	44	Planned actions are shown in the {tab_activity} tab.
+prompt_planned	SMALL	260	44	Planned actions are shown in the {tab_home} tab.
 prompt_when_exit	TITLE	260	29	Exit when done?
 prompt_when_restart	TITLE	260	29	Restart when done?
 prompt_when_power_off	TITLE	260	29	Power off when done?
@@ -1495,8 +1495,7 @@ running_checks	BODY	260	37	{} update check|{} update checks
 when_done_server	BODY	120	17	Apply settings
 when_done_control_server	SMALL	60	10	Settings
 when_done_effect_server	BODY	360	51	Server will restart when Activities are completed.
-when_done_note_server	SMALL	120	20	Settings when done
-when_done_planned_server	BODY	520	74	Server restart planned. See or cancel it in the {tab_activity} tab.
+when_done_planned_server	BODY	520	74	Server restart planned. See or cancel it in the {tab_home} tab.
 setting_after_restart	BODY	120	17	(after restart)
 setting_value_after_restart	SMALL	170	28	{} (after restart)
 log_server_restart_planned	SMALL	316	53	RESTART server when Activities end
@@ -2026,7 +2025,7 @@ fix_on_console	SMALL	316	53	do it on the console
 fix_restore_on_console	SMALL	316	53	restore a backup in {tab_titles} on the console
 fix_undo_space	SMALL	316	53	turn the undo space on or make it larger
 fix_own_sd_card	SMALL	316	53	insert this console's own SD card
-fix_undo_job	SMALL	316	53	undo the job in {tab_activity}
+fix_undo_job	SMALL	316	53	undo that job
 fix_undo_sweep	SMALL	316	53	undo an earlier sweep or delete it forever
 fix_keep_or_forget	SMALL	316	53	keep the copy, or delete it forever
 fix_other_name	SMALL	316	53	choose another name

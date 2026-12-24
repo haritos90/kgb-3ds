@@ -13,7 +13,7 @@ use server::period::UPDATE_CHECK_SETTLE;
 use server::signature::signature_path;
 use server::state::{Finished, JobEnd, Kind, Reach, Subject};
 use server::storage::{GAMES_HASH_FILE, GAMES_HASH_SIGNATURE_FILE, HASH_FILE, HASH_SIGNATURE_FILE, RELEASES_FILE};
-use ui::model::{Bottom, JobLine, Key as Button, Tab, Top, Touch};
+use ui::model::{Bottom, JobLine, Key as Button, Tab, Touch};
 
 use super::{CheckState, Homebrew};
 use crate::app::App;
@@ -156,18 +156,16 @@ fn the_download_row_offers_install_in_its_options() {
     // Not now, so the tabs answer touch again.
     bench.screens();
     answer(&mut bench, Button::B);
-    bench.tap(Touch::Tab(Tab::Activity));
+    bench.tap(Touch::Tab(Tab::Home));
     let shown = job(NEWER).title(ui::Language::DEFAULT.locale());
     for _ in 0..4 {
-        let (top, _) = bench.screens();
-        let Top::Jobs(list) = top.body else { panic!("not the job list") };
-        let at = list.rows.cursor.unwrap();
-        if matches!(&list.rows.rows[at], JobLine::Job(row) if row.name == shown) {
+        bench.press(Button::Down);
+        let Bottom::Home(home) = bench.screens().1.body else { panic!("not the first tab") };
+        if home.jobs.lines.iter().any(|line| matches!(line, JobLine::Open(open) if open.row.name == shown)) {
             break;
         }
-        bench.press(Button::Down);
     }
-    bench.press(Button::X);
+    bench.press(Button::A);
     let (_, bottom) = bench.screens();
     let Bottom::Grid(grid) = bottom.body else { panic!("not the Options") };
     let install = grid.cells.iter().position(|cell| cell.label == "Install").unwrap();

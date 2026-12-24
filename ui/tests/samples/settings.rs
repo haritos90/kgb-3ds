@@ -90,7 +90,6 @@ const LANGUAGE: usize = row("Language");
 const WEB_THEME: usize = row("Web theme");
 const TAB_ANIMATION: usize = row("Tab animation");
 const STATUS_MARKS: usize = row("CPU and RAM in status row");
-const HOME_LOG: usize = row("Home log level");
 const SYSTEM_LOG: usize = row("System log level");
 pub(super) const UNDO: usize = row("Undo space");
 const FOLDER: usize = row("Screenshots folder");
@@ -199,16 +198,15 @@ pub(super) fn debug_rows(cursor: usize, values: [&str; 2]) -> BottomScreen {
     screen(rows(cursor, offset, &all))
 }
 
-/// The log rows' scroll: both rows and the three above.
-const LOG_ROWS_AT: i32 = top_at(HOME_LOG, 3);
+/// The log row's scroll: the row and the four above.
+const LOG_ROW_AT: i32 = top_at(SYSTEM_LOG, 4);
 
-/// Debugging, Home at Key: the log screen shows verbose lines.
+/// Debugging: the log screen shows verbose lines.
 fn debugging(cursor: usize) -> BottomScreen {
     let mut values = ROWS;
-    values[HOME_LOG].1 = "Key";
     values[SYSTEM_LOG].1 = "Verbose";
     values[DEBUG_OPTIONS].1 = "On";
-    screen(rows(cursor, LOG_ROWS_AT, &values))
+    screen(rows(cursor, LOG_ROW_AT, &values))
 }
 
 /// The page with console and pages in other themes.
@@ -339,9 +337,6 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
         ("settings-web-theme", web_theme_top(WEB_THEMES[0])),
         ("settings-web-theme-list", super::picking(web_theme_top(WEB_THEMES[0]))),
         ("settings-web-theme-light", web_theme_top(WEB_THEMES[2])),
-        ("settings-home-log", log_top("Home log level", LEVELS[1])),
-        ("settings-home-log-list", super::picking(log_top("Home log level", LEVELS[1]))),
-        ("settings-home-log-key", log_top("Home log level", LEVELS[0])),
         ("settings-system-log", log_top("System log level", LEVELS[2])),
         ("settings-system-log-list", super::picking(log_top("System log level", LEVELS[2]))),
     ]
@@ -441,9 +436,6 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         ("settings-web-theme-light", edited(WEB_THEME, 0, (WEB_THEME, WEB_THEMES[2]))),
         // The console stays dark while the pages turn light.
         ("settings-web-theme-apart", edited(THEME, 0, (WEB_THEME, WEB_THEMES[2]))),
-        ("settings-home-log", page(HOME_LOG, LOG_ROWS_AT)),
-        ("settings-home-log-list", picked(page(HOME_LOG, LOG_ROWS_AT), "Home log level", &LEVELS, 1, 1)),
-        ("settings-home-log-key", debugging(HOME_LOG)),
         ("settings-system-log", debugging(SYSTEM_LOG)),
         ("settings-system-log-list", picked(debugging(SYSTEM_LOG), "System log level", &LEVELS, 2, 1)),
     ]

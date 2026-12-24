@@ -17,7 +17,6 @@ fn page_of(body: &Bottom) -> &dyn Page {
         Bottom::FilePanel(file_panel) => file_panel,
         Bottom::TitlePanel(title_panel) => title_panel,
         Bottom::TicketPanel(ticket_panel) => ticket_panel,
-        Bottom::JobPanel(job_panel) => job_panel,
         Bottom::Grid(grid) => grid,
         Bottom::Properties(properties) => properties,
         Bottom::Picture(picture_controls) => picture_controls,

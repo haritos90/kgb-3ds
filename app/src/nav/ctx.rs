@@ -1,12 +1,12 @@
 //! What handlers and screen builders read in one frame.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use server::config::Settings;
 use server::undo;
 
 use crate::app::App;
-use crate::view::{Log, Rates, Status, View};
+use crate::view::{Rates, Status, View};
 
 /// With less free, a new undo entry may not fit.
 const UNDO_ENTRY_BYTES: u64 = 1 << 20;
@@ -24,7 +24,8 @@ pub struct Frame<'a> {
     pub app: &'a App,
     pub status: &'a Status,
     pub rates: &'a Rates,
-    pub log: &'a Log,
+    /// Until idle screens go dark; none when they never do.
+    pub dark_in: Option<Duration>,
     /// One reading, so a frame agrees with itself.
     pub settings: Settings,
     /// When the frame is built; slides stand as of then.
@@ -33,8 +34,8 @@ pub struct Frame<'a> {
 
 impl<'a> Frame<'a> {
     pub fn new(app: &'a App, view: &'a View) -> Frame<'a> {
-        let (status, rates, log) = (&view.status, &view.rates, &view.log);
-        Frame { app, status, rates, log, settings: app.state.settings(), now: Instant::now() }
+        let (status, rates, dark_in) = (&view.status, &view.rates, view.dark_in);
+        Frame { app, status, rates, dark_in, settings: app.state.settings(), now: Instant::now() }
     }
 
     pub fn undo_room(&self) -> UndoRoom {

@@ -4,7 +4,6 @@ mod readings;
 mod resume;
 mod rollover;
 pub(in crate::nav) mod shoulders;
-mod sizes;
 mod strips;
 mod update;
 
@@ -14,8 +13,7 @@ use std::time::{Duration, Instant};
 
 use server::config::registry::{HEADINGS, LIST};
 use server::config::{Filter, Settings};
-use server::state::{Job, JobEnd, Kind, Reach, Subject};
-use ui::model::{Bottom, JobLine, Key, Prompt, Serve, Tab, Tone, Top, Touch, WebAccess};
+use ui::model::{Bottom, Key, Prompt, Tab, Top, Touch, WebAccess};
 use ui::slide::{Toward, Turn};
 
 use crate::buttons::Buttons;
@@ -24,7 +22,6 @@ use crate::nav::code::tests::{pinned, serving};
 use crate::nav::files::actions::{Action, position};
 use crate::nav::home::clock;
 use crate::nav::{Flow, Keys};
-use crate::note::Note;
 use crate::period::CONFIRM_GUARD;
 use crate::remote::Source;
 use crate::tests::{Bench, answered};
@@ -110,17 +107,6 @@ pub(super) fn scrolled(bottom: &Bottom) -> (usize, i32, usize) {
     (menu.rows.first, menu.shift, menu.rows.cursor.expect("a cursor"))
 }
 
-/// The job the Activity cursor is on, by name.
-fn selected_job(bench: &mut Bench) -> (usize, String) {
-    let (top, _) = bench.screens();
-    let Top::Jobs(list) = top.body else { panic!("not the job list") };
-    let at = list.rows.cursor.expect("a cursor");
-    match &list.rows.rows[at] {
-        JobLine::Job(row) => (list.rows.first + at, row.name.clone()),
-        JobLine::Section { .. } => panic!("the cursor is on a heading"),
-    }
-}
-
 /// The Settings row under the cursor, in the whole list.
 fn setting_row(bench: &mut Bench) -> usize {
     let (_, bottom) = bench.screens();
@@ -154,9 +140,9 @@ fn a_change_of_tab_slides_the_keys_way_or_toward_the_touched_tab() {
     assert_eq!((bench.nav.tab, toward(&mut bench)), (Tab::Home, Some(Toward::Right)));
     bench.press(Key::L);
     assert_eq!((bench.nav.tab, toward(&mut bench)), (Tab::System, Some(Toward::Left)));
-    bench.tap(Touch::Tab(Tab::Activity));
+    bench.tap(Touch::Tab(Tab::Files));
     assert_eq!(toward(&mut bench), Some(Toward::Left));
-    bench.tap(Touch::Tab(Tab::Activity));
+    bench.tap(Touch::Tab(Tab::Files));
     assert_eq!(bench.nav.take_turn(), None, "the open tab stays");
 }
 
@@ -222,43 +208,6 @@ fn updated_notes_stay_while_the_server_answers_until_a_face_button_closes_them()
 }
 
 #[test]
-fn the_activity_cursor_follows_its_job_between_sections() {
-    let mut bench = on("activity-follow", Tab::Activity);
-    let state = bench.app.state.clone();
-    let first = state.begin(Job::new(Kind::Upload, Subject::Name("first.cia".into())), 1, Reach::Anywhere);
-    let second = state.begin(Job::new(Kind::Upload, Subject::Name("second.cia".into())), 1, Reach::Anywhere);
-    let (at_first, name_first) = selected_job(&mut bench);
-    bench.press(Key::Down);
-    let (at, name) = selected_job(&mut bench);
-    assert!(at == at_first + 1 && name != name_first);
-    first.end(JobEnd::Done);
-    let (now_at, now_name) = selected_job(&mut bench);
-    assert_eq!(now_name, name, "the cursor stays on its job");
-    assert_ne!(now_at, at, "which moved to another line");
-    drop(second);
-}
-
-#[test]
-fn left_and_right_page_the_activity_list_and_skip_headings() {
-    let mut bench = on("activity-page", Tab::Activity);
-    let state = bench.app.state.clone();
-    let job = |name: String| Job::new(Kind::Upload, Subject::Name(name));
-    // Lines: heading, six running, heading, eight queued.
-    let running: Vec<_> = (0..6).map(|i| state.begin(job(format!("run{i}.cia")), 1, Reach::Anywhere)).collect();
-    let queued: Vec<_> = (0..8).map(|i| state.queue(job(format!("wait{i}.cia")), Reach::Anywhere)).collect();
-    let mut lines = Vec::new();
-    for key in [Key::Right, Key::Right, Key::Right, Key::Left, Key::Left, Key::Left] {
-        bench.press(key);
-        lines.push(selected_job(&mut bench).0);
-    }
-    // Landing on the queued heading, line 7, takes line 8.
-    assert_eq!(lines, [8, 14, 15, 9, 3, 1], "pages stop at the ends");
-    bench.press(Key::Down);
-    assert_eq!(selected_job(&mut bench).0, 2, "the cursor steps on from where the page left it");
-    drop((running, queued));
-}
-
-#[test]
 fn the_titles_filter_row_turns_by_key_and_by_chip_and_is_kept() {
     let mut bench = on("titles-filter", Tab::Titles);
     assert_eq!(bench.nav.titles.view().filter, Filter::All);
@@ -306,21 +255,6 @@ fn select_marks_the_item_and_keeps_the_cursor_on_it() {
 }
 
 #[test]
-fn only_the_wait_for_wifi_is_a_warning_on_home() {
-    let mut bench = on("home-wifi-wait", Tab::Home);
-    let mut state = |note: Note| {
-        bench.view.status.note = note;
-        let (Top::Home(top), Bottom::Home(bottom)) = (bench.screens().0.body, bench.screens().1.body) else {
-            panic!("not Home")
-        };
-        (top.serve, bottom.detail_tone)
-    };
-    assert_eq!(state(Note::WaitingForWifi), (Serve::Waiting, Tone::Warn));
-    assert_eq!(state(Note::Stopped), (Serve::Off, Tone::Muted));
-    assert_eq!(state(Note::NoRandom), (Serve::Off, Tone::Muted));
-}
-
-#[test]
 fn home_shows_the_pin_beside_its_time_left_and_the_bar_warns_without_one() {
     let mut bench = on("home-pin-clock", Tab::Home);
     let (top, _) = bench.screens();
@@ -341,7 +275,7 @@ fn home_shows_the_pin_beside_its_time_left_and_the_bar_warns_without_one() {
 fn home(bench: &mut Bench) -> ui::model::Home {
     let (top, _) = bench.screens();
     let Top::Home(home) = top.body else { panic!("not Home") };
-    home
+    *home
 }
 
 #[test]

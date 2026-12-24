@@ -105,7 +105,7 @@ fn badge(canvas: &mut Canvas, y: i32, badge: &Badge) {
 }
 
 /// How many rows a section holds, such as "35 items".
-fn items(count: usize, locale: Locale) -> String {
+pub(super) fn items(count: usize, locale: Locale) -> String {
     locale.counted(Label::CountItems, count)
 }
 

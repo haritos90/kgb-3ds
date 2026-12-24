@@ -7,10 +7,10 @@ use super::games::{ALL, gamed, place};
 use super::*;
 
 #[test]
-fn seven_tabs_turn_in_the_bars_order_by_l_r_and_touch() {
+fn six_tabs_turn_in_the_bars_order_by_l_r_and_touch() {
     let mut bench = Bench::new("store-tabs", Some(&answered()));
     let toward = |bench: &mut Bench| bench.nav.take_turn().and_then(Turn::toward);
-    assert_eq!(Tab::ALL.len(), 7);
+    assert_eq!(Tab::ALL.len(), 6);
     for tab in Tab::ALL.iter().cycle().skip(1).take(Tab::ALL.len()) {
         bench.press(Key::R);
         assert_eq!((bench.nav.tab, toward(&mut bench)), (*tab, Some(Toward::Right)));

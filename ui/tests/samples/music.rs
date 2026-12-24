@@ -410,15 +410,18 @@ fn lid_setting() -> (TopScreen, BottomScreen) {
 
 /// Both screens during an install while a song plays.
 fn during_transfer() -> (TopScreen, BottomScreen) {
-    let found = |name: &str| super::activity::tops().into_iter().find(|(found, _)| *found == name);
-    let below = |name: &str| super::activity::bottoms().into_iter().find(|(found, _)| *found == name);
-    let (Some((_, above)), Some((_, under))) = (found("activity-running"), below("activity-row-running")) else {
-        return (playing_top(false, 100), bottom(Tab::Music, Bottom::Player(player(false, true, 100)), true));
-    };
+    let (above, under) = (super::home::busy_top(), super::jobs::tab(&super::jobs::busy(), Some(0)));
     (
         above,
         BottomScreen {
-            flow: Some(Flowing { steps: STEPS, has_jobs: true, has_song: true, has_marquee: false, marquee_steps: 0 }),
+            flow: Some(Flowing {
+                steps: STEPS,
+                is_serving: true,
+                has_jobs: true,
+                has_song: true,
+                has_marquee: false,
+                marquee_steps: 0,
+            }),
             ..under
         },
     )
@@ -437,8 +440,7 @@ pub fn samples() -> Vec<(&'static str, (TopScreen, BottomScreen))> {
     let mut idle = ALBUM;
     idle[3].0 = Audio;
     let long_plaque = song(Some(mini_playing(LONG_SONG)));
-    let marquee_flow =
-        |steps| Some(Flowing { steps, has_jobs: false, has_song: true, has_marquee: true, marquee_steps: steps });
+    let marquee_flow = |steps| Some(Flowing { has_song: true, ..Flowing::marquee(steps) });
     let plaque_playing = BottomScreen {
         tab: Tab::Music,
         body: long_plaque.clone(),

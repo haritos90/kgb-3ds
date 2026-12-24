@@ -189,7 +189,7 @@ impl Homebrew {
             }
             found.map(|cached| Reading { patching_stamp, cached })
         };
-        // A job that never starts drops its scan from Activity.
+        // A job that never starts takes its scan along.
         let is_started = self.lane.start(app, reading);
         if is_started {
             self.served = asked.unwrap_or(self.served);

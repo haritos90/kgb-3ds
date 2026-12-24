@@ -24,7 +24,7 @@ fn is_covered(bench: &mut Bench) -> bool {
 
 #[test]
 fn an_installed_update_gives_the_screens_back_while_other_work_holds_it() {
-    let mut bench = on("update-held", Tab::Activity);
+    let mut bench = on("update-held", Tab::Home);
     let own = installing(&bench, "kgb.cia");
     stage(&bench, UpdateStage::Updating);
     assert!(is_covered(&mut bench));
@@ -35,7 +35,7 @@ fn an_installed_update_gives_the_screens_back_while_other_work_holds_it() {
     drop(own);
     assert!(!is_covered(&mut bench), "a question would wait unseen");
     bench.press(Key::R);
-    assert_ne!(bench.nav.tab, Tab::Activity, "keys act");
+    assert_ne!(bench.nav.tab, Tab::Home, "keys act");
     drop(next);
     assert!(is_covered(&mut bench), "now it restarts");
 }

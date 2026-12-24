@@ -126,7 +126,7 @@ impl Mods {
         page(Label::HeadUnusedMods, self.unused.as_deref().map_or_default(summary), self.rows(), self.offset)
     }
 
-    /// Removes `folders` as an Activity job; `keeps` as promised.
+    /// Removes `folders` as a job; `keeps` as promised.
     pub fn remove(&mut self, app: &App, folders: Vec<String>, keeps: bool) {
         if let Some(failure) = refusal(app, !self.removal.is_free(), false) {
             app.refusals.because(Toast::NotStarted, failure);

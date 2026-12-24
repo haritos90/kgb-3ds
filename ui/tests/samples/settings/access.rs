@@ -1,9 +1,8 @@
 //! The Access rows' cards and the Sign out all question.
 
 use ui::lang::Label;
-use ui::model::{BottomScreen, Command, Hint, Key, Line, Prompt, SettingHelp, Tone, TopScreen};
+use ui::model::{BottomScreen, Command, Hint, Key, Line, Prompt, SettingHelp, Status, Tone, TopScreen, WebAccess};
 
-use super::super::page_pin::open;
 use super::super::{own, status, text};
 use super::{
     ACCESS_AT, APP_PASSWORD, NEW_APP_PASSWORD, PIN, ROWS, SIGN_OUT_ALL, greyed_card, help, needing, page, pin_off,
@@ -59,7 +58,10 @@ pub(super) fn tops() -> Vec<(&'static str, TopScreen)> {
         ("settings-sign-out-all-ask", asked().0),
         (
             "settings-pin-off",
-            TopScreen { status: open(status()), ..greyed_card(needing(sign_out_help("0 signed in"), PIN)) },
+            TopScreen {
+                status: Status { web: WebAccess::Open, ..status() },
+                ..greyed_card(needing(sign_out_help("0 signed in"), PIN))
+            },
         ),
         ("settings-app-password", switch_card(help("Access", "App password", "On"))),
         ("settings-new-app-password", switch_card(new_password)),

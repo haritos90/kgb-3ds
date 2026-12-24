@@ -44,10 +44,10 @@ pub use files::{
     Storage, Zooming,
 };
 pub use held::Held;
-pub use jobs::{Counts, JobDetail, JobLine, JobRow, Kind, RowSize};
+pub use jobs::{Counts, JobDetail, JobLine, JobList, JobRow, Kind, Stage, WhenDone};
 pub use lists::{
-    Action, Focus, JobList, JobPanel, Part, Slot, TicketFact, TicketList, TicketPanel, TicketPart, TicketRow,
-    TitleFilter, TitleList, TitlePanel, WhenDone,
+    Action, Focus, Part, Slot, TicketFact, TicketList, TicketPanel, TicketPart, TicketRow, TitleFilter, TitleList,
+    TitlePanel,
 };
 pub use log::{LogLine, LogLines, LogPage};
 pub use menu::{Menu, MenuRow, Opens, Switch};
@@ -77,7 +77,6 @@ pub type Icon = Arc<[u16]>;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Tab {
     Home,
-    Activity,
     Titles,
     Files,
     Music,
@@ -86,7 +85,7 @@ pub enum Tab {
 }
 
 impl Tab {
-    pub const ALL: [Tab; 7] = [Tab::Home, Tab::Activity, Tab::Titles, Tab::Files, Tab::Music, Tab::Store, Tab::System];
+    pub const ALL: [Tab; 6] = [Tab::Home, Tab::Titles, Tab::Files, Tab::Music, Tab::Store, Tab::System];
 }
 
 /// Buttons shown as badges and returned by taps.
@@ -213,7 +212,8 @@ impl TopScreen {
 
 #[derive(Clone, PartialEq, Debug)]
 pub enum Top {
-    Home(Home),
+    /// Boxed: every top screen would take its size.
+    Home(Box<Home>),
     /// The folder's list.
     Files(FileList),
     Titles(TitleList),
@@ -225,7 +225,6 @@ pub enum Top {
     Properties(FactPage),
     /// A crash dump's facts and registers.
     Dump(DumpPage),
-    Jobs(JobList),
     /// Four groups of live readings.
     System(Vec<Panel>),
     Setting(SettingHelp),
@@ -269,6 +268,7 @@ impl Top {
     }
 }
 
+/// The server on the top screen.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Home {
     pub serve: Serve,
@@ -276,7 +276,7 @@ pub struct Home {
     pub note: String,
     /// The large address.
     pub address: String,
-    /// The line below it.
+    /// Beside the state, such as the other address.
     pub second: String,
     pub pin: Option<String>,
     /// The NAND PIN while NAND access is on.
@@ -285,10 +285,31 @@ pub struct Home {
     pub clock: Option<PinClock>,
     /// The NAND PIN's time left, drawn the same.
     pub nand_clock: Option<PinClock>,
-    /// One beside the state, then four.
+    /// Five, in cells of one width.
     pub facts: Vec<Pair>,
-    /// Newest last; the last `HOME_LOG_ROWS` are shown.
-    pub log: Arc<[LogLine]>,
+    /// Devices heard from lately, the most recent first.
+    pub devices: Vec<Device>,
+    pub speed: AllSpeed,
+    /// The last row's values, in plaques.
+    pub values: Vec<Plaque>,
+}
+
+/// The speed of all jobs together, in bytes per second.
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub struct AllSpeed {
+    pub now: u64,
+    /// The fastest of the last minute.
+    pub peak: u64,
+    /// The last minute, oldest first.
+    pub history: Vec<u32>,
+}
+
+/// A value of the row under the tiles.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Plaque {
+    pub fact: Pair,
+    /// Yellow; the last one fills the rest of the row.
+    pub is_warning: bool,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -332,7 +353,6 @@ pub enum Bottom {
     FilePanel(FilePanel),
     TitlePanel(TitlePanel),
     TicketPanel(TicketPanel),
-    JobPanel(JobPanel),
     Grid(Grid),
     Properties(Properties),
     Picture(PictureControls),
@@ -371,27 +391,30 @@ pub struct QrCode {
     pub link: String,
 }
 
+/// The server's controls, the jobs, and the selected job's.
 #[derive(Clone, PartialEq, Debug)]
+#[expect(clippy::struct_excessive_bools, reason = "independent switches")]
 pub struct HomeControls {
-    pub is_serving: bool,
-    /// The A button stops the server; otherwise it starts it.
+    /// The server's button stops it; otherwise it starts it.
     pub stops_server: bool,
-    /// Such as "Port 80 · Web page · Bonjour".
-    pub detail: String,
-    /// Muted, or Warn while the server waits for Wi-Fi.
-    pub detail_tone: Tone,
     /// Wi-Fi is up, which Remote install needs.
     pub is_online: bool,
-    pub model: String,
-    /// Devices heard from lately, the most recent first.
-    pub devices: Vec<Device>,
+    /// The server answers, which the QR code needs.
+    pub is_serving: bool,
+    pub jobs: JobList,
+    /// Something can be done with the selected job.
+    pub has_options: bool,
+    pub when_done: WhenDone,
+    /// Such as "1:13 left in all".
+    pub summary: String,
+    /// The values of `when_done`, while choosing.
+    pub picker: Option<Picker>,
 }
 
 /// A device using the server.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Device {
-    pub address: String,
-    /// Empty when unknown.
+    /// Its address, when it gave no name.
     pub name: String,
     /// Uploaded to the console, such as "1.9 GB".
     pub received: String,

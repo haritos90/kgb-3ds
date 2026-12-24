@@ -16,15 +16,15 @@ const ENDING_SECONDS: u8 = 5;
 /// Samples per pixel side where the pie's edges blend.
 const SAMPLES: i32 = 4;
 
-/// Where digits end: left of their clock, if any.
-pub(super) fn digits_right(clock: Option<PinClock>, right: i32) -> i32 {
-    right - clock.map_or(0, |_| WIDTH)
+/// Where digits end: left of the clock's room, even unused.
+pub(super) const fn digits_right(right: i32) -> i32 {
+    right - WIDTH
 }
 
-/// Draws `clock` right of digits ending at `right`, on `baseline`.
-pub(super) fn draw(canvas: &mut Canvas, clock: PinClock, right: i32, baseline: i32) {
+/// `clock` in `ink`, right of digits ending at `right`.
+pub(super) fn draw(canvas: &mut Canvas, clock: PinClock, (right, baseline): (i32, i32), ink: u32) {
     let colors = canvas.palette;
-    let ink = if clock.left <= ENDING_SECONDS { colors.warning } else { colors.accent };
+    let ink = if clock.left <= ENDING_SECONDS { colors.warning } else { ink };
     let share = f32::from(clock.left) / f32::from(clock.period.max(1));
     let digit = Text::Title.face().extent("0").map_or((0, 0), |ink| (ink.top, ink.bottom));
     let middle = baseline + (digit.0 + digit.1 - 1).div_euclid(2);
@@ -77,7 +77,7 @@ mod tests {
         let mut canvas = Canvas::new(40, 40);
         canvas.set_palette(&DARK);
         canvas.clear(DARK.panel);
-        draw(&mut canvas, PinClock { left, period: 30 }, 0, BASELINE);
+        draw(&mut canvas, PinClock { left, period: 30 }, (0, BASELINE), DARK.accent);
         let digit = Text::Title.face().extent("0").map_or((0, 0), |ink| (ink.top, ink.bottom));
         let middle = BASELINE + (digit.0 + digit.1 - 1).div_euclid(2);
         canvas.pixel(TEXT_GAP + PIE_RADIUS + dx, middle + dy)

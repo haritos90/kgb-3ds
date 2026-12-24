@@ -54,7 +54,7 @@ fn top_verdict(top: &Top) -> Verdict {
         Top::Tickets(_)
         // The camera's picture never leaves the console.
         | Top::Scan(_) => Verdict::Withheld,
-        // Home's PINs are covered where drawn.
+        // The server card's PINs are covered where drawn.
         Top::Home(_)
         // The QR code's time left; the code itself is below.
         | Top::Code(_)
@@ -65,7 +65,6 @@ fn top_verdict(top: &Top) -> Verdict {
         | Top::Text(_)
         | Top::Properties(_)
         | Top::Dump(_)
-        | Top::Jobs(_)
         | Top::Log(_)
         | Top::System(_)
         | Top::Debug(_)
@@ -101,7 +100,6 @@ fn bottom_verdict(bottom: &Bottom) -> Verdict {
         | Bottom::TitlePanel(_)
         | Bottom::StorePanel(_)
         | Bottom::AddedStore(_)
-        | Bottom::JobPanel(_)
         | Bottom::Grid(_)
         | Bottom::Properties(_)
         | Bottom::Picture(_)

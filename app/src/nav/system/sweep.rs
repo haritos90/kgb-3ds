@@ -53,7 +53,7 @@ impl State {
         None
     }
 
-    /// Removes the unused `tickets` as an Activity job.
+    /// Removes the unused `tickets` as a job.
     pub fn remove_tickets(&mut self, app: &App, tickets: Vec<Unused>) {
         self.tickets.remove(app, tickets);
     }

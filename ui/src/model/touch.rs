@@ -6,7 +6,7 @@ use super::{Key, Step, Tab};
 pub enum Touch {
     Tab(Tab),
     Key(Key),
-    /// Index into the visible rows.
+    /// Index into the visible rows, or a job's id.
     Row(usize),
     /// A finger has stayed on this row of keys.
     Hold(usize),
@@ -19,6 +19,8 @@ pub enum Touch {
     Scroll(i32),
     /// The magnifier in a list's header.
     Search,
+    /// The control of what follows the last job.
+    WhenDone,
     /// The mini-player strip on the Music list: opens Now Playing.
     Playing,
     /// The seek bar where the finger lifted, 0 to 1000.

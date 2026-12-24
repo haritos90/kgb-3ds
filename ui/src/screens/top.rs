@@ -123,7 +123,6 @@ fn whole(canvas: &mut Canvas, top_screen: &TopScreen) {
         Top::Text(text_page) => super::pager::text(canvas, text_page),
         Top::Properties(rows) => super::pager::properties(canvas, rows),
         Top::Dump(page) => super::pager::dump(canvas, page),
-        Top::Jobs(job_list) => super::job_list::draw(canvas, job_list),
         Top::Facts(facts) => super::diag::facts(canvas, facts),
         Top::Monitor(monitor) => super::diag::monitor(canvas, monitor),
         Top::Pad(pad) => super::diag::pad_top(canvas, pad),

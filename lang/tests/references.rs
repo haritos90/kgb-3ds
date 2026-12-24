@@ -185,17 +185,12 @@ const SHARED: &[(&[&str], &str)] = &[
     (&["fact_system_file"], "a file of the console's system"),
     (&["storage_ctr_nand_detail"], "the console's system memory"),
     (&["fact_system_time", "fact_system_time_is", "clocks_to_system"], "the console's system clock"),
-    (&["diag_titles", "titles_window"], "the scan that reads the titles"),
+    (&["diag_titles"], "the scan that reads the titles"),
     (&["store_standing_unknown"], "the installed titles, which the console lists"),
     (&["title_data_warning"], "the titles themselves, not the tab"),
     (&["kind_files"], "the kind of work done on files"),
     (&["setup_undo_large"], "files in general"),
-    (&["when_done_control_server", "when_done_note_server"], "the settings the server applies"),
-    (
-        &["server_on", "server_off", "setup_sleep_detail", "when_done_effect_server", "when_done_planned_server"],
-        "the server, not the tab",
-    ),
-    (&["setting_group_server"], "the group of settings about the server"),
+    (&["when_done_control_server"], "the settings the server applies"),
     (&["group_store"], "the official shop's record of a title, not the tab"),
 ];
 

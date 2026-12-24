@@ -63,7 +63,7 @@ pub enum Ask {
         /// HOME Menu icons whose games go; none until read.
         icons: Option<usize>,
     },
-    /// A delete that takes long: in Activity, or on screen.
+    /// A long delete: listed as a job, or on screen.
     DeleteLong {
         paths: Vec<String>,
         weight: Weight,
@@ -145,10 +145,10 @@ pub enum Ask {
     Hold {
         leave: Leave,
         jobs: Vec<Arc<Transfer>>,
-        /// Activities running or queued, as Activity counts them.
+        /// Jobs running or queued, as the list counts them.
         active: usize,
     },
-    /// Plans `leave` for when every Activity ends.
+    /// Plans `leave` for when every job ends.
     WhenDone(Leave),
     /// Edited settings restart the running server.
     Restart(Box<Restart>),

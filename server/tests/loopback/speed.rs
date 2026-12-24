@@ -229,7 +229,7 @@ fn large_requests_log_their_socket_calls_while_debug_is_on() {
 }
 
 #[test]
-fn statistics_follow_the_views_levels_not_the_debug_options() {
+fn statistics_follow_the_logs_level_not_the_debug_options() {
     let body = vec![1u8; 400_000];
     let stats = |settings: Settings| {
         let fixture = Fixture::configured(&settings, HostSystem::default(), None);
@@ -237,7 +237,7 @@ fn statistics_follow_the_views_levels_not_the_debug_options() {
         fixture.logged_at_rest().iter().filter(|line| line.starts_with("STAT ")).count()
     };
     let plain = Settings { is_pin_enabled: false, ..Settings::default() };
-    assert_eq!(stats(Settings { home_log: Level::Verbose, ..plain }), 1);
+    assert_eq!(stats(plain), 0);
     assert_eq!(stats(Settings { system_log: Some(Level::Verbose), ..plain }), 1);
     assert_eq!(stats(Settings { system_log: Some(Level::Normal), ..debug() }), 0);
 }

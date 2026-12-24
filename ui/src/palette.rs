@@ -282,10 +282,11 @@ mod tests {
     }
 
     #[test]
-    fn the_flowing_arrows_show_on_an_open_or_closed_tab() {
+    fn the_tabs_signs_show_on_an_open_or_closed_tab() {
         for palette in Theme::ALL.map(ThemePalette::palette) {
             let tabs = [palette.bar, palette.open_tab];
-            assert!(tabs.iter().all(|tab| contrast(shown(palette.activity_flow), shown(*tab)) >= MARK));
+            let signs = [palette.music_flow, palette.success];
+            assert!(signs.iter().all(|sign| tabs.iter().all(|tab| contrast(shown(*sign), shown(*tab)) >= MARK)));
         }
     }
 

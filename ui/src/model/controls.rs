@@ -34,19 +34,22 @@ pub mod screenshot {
     pub const ZL_ZR: [Key; 2] = [Key::ZL, Key::ZR];
 }
 
-/// Home: the server's button and the row under the card.
+/// The first tab: the server's row, then the selected job's.
 pub mod home {
     use super::{Binding, EXIT, Key, Label};
 
     /// Stops the server, or starts it.
-    pub const SERVER: Key = Key::A;
+    pub const SERVER: Key = Key::B;
     pub const STOP: Binding = Binding::new(SERVER, Label::ControlStop);
     pub const START: Binding = Binding::new(SERVER, Label::ControlStart);
+    /// Installs what a link points to.
+    pub const REMOTE: Binding = Binding::new(Key::Y, Label::ControlRemoteInstall);
     pub const QR: Binding = Binding::new(Key::X, Label::ControlQrCode);
     pub const SCREENS_OFF: Binding = Binding::new(Key::Select, Label::ControlScreenOff);
-    pub const ROW: [Binding; 3] = [QR, SCREENS_OFF, EXIT];
-    /// Installs what a link points to; beside the server's button.
-    pub const REMOTE: Binding = Binding::new(Key::Y, Label::ControlRemoteInstall);
+    /// The row after the server's own button.
+    pub const ROW: [Binding; 4] = [REMOTE, QR, SCREENS_OFF, EXIT];
+    /// What may be done with the selected job.
+    pub const OPTIONS: Binding = Binding::new(Key::A, Label::ControlOptions);
 }
 
 /// The pad as buttons: rows, lines and pages.
@@ -142,12 +145,4 @@ pub mod store {
     pub const VIEW: Binding = Binding::new(Key::Y, Label::ControlView);
     /// Steps to the next section; the key line names it.
     pub const SECTION: Binding = Binding::new(Key::Select, Label::HintSection);
-}
-
-/// The selected job's actions, and what follows them all.
-pub mod activity {
-    use super::{Binding, Key, Label};
-
-    pub const OPTIONS: Binding = Binding::new(Key::X, Label::ControlOptions);
-    pub const WHEN_DONE: Binding = Binding::new(Key::Select, Label::ControlWhenDone);
 }

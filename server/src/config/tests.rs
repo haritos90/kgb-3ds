@@ -51,7 +51,6 @@ fn round_trip() {
         has_list_check: false,
         has_games_check: false,
         undo_space: UndoSpace::ALL[5],
-        home_log: Level::Verbose,
         system_log: Some(Level::Key),
         screenshot_keys: ScreenshotKeys::ZlAndZr,
         screenshots: Screenshots::Apart,

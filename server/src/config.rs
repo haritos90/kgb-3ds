@@ -138,7 +138,7 @@ impl ScreensOff {
 }
 
 /// A check that runs by itself, by its own setting.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Check {
     /// The app's own newest version.
     App,
@@ -270,8 +270,6 @@ pub struct Settings {
     pub has_games_check: bool,
     /// Room kept to undo deletes and replacements.
     pub undo_space: UndoSpace,
-    /// The most Home's log shows.
-    pub home_log: Level,
     /// The most the log screen shows; unset follows `is_debug`.
     pub system_log: Option<Level>,
     /// The keys that save a screenshot.
@@ -335,7 +333,6 @@ impl Default for Settings {
             has_list_check: true,
             has_games_check: true,
             undo_space: UndoSpace::default(),
-            home_log: Level::default(),
             system_log: None,
             screenshot_keys: ScreenshotKeys::default(),
             screenshots: Screenshots::default(),
@@ -385,7 +382,7 @@ impl Settings {
 
     /// Whether a view shows `level`, so its lines are kept.
     pub fn wants(&self, level: Level) -> bool {
-        self.home_log.shows(level) || self.system_log_level().shows(level)
+        self.system_log_level().shows(level)
     }
 
     /// Whether Files may open NAND.

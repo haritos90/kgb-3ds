@@ -1,6 +1,6 @@
-//! Titles and Activity: lists above, controls below.
+//! Titles and their tickets: lists above, controls below.
 
-use super::{Binding, JobDetail, JobLine, List, Picker, TitleDetail, TitleLine, Tone};
+use super::{Binding, List, TitleDetail, TitleLine, Tone};
 
 /// A control button on the touch screen.
 #[derive(Clone, PartialEq, Debug)]
@@ -88,44 +88,6 @@ pub struct TitlePanel {
     pub actions: Vec<Action>,
     /// Whether a search narrows the list: its control clears it.
     pub is_searched: bool,
-}
-
-/// Running, queued and finished jobs on the top screen.
-#[derive(Clone, PartialEq, Debug)]
-pub struct JobList {
-    /// Such as "3.5 MB/s in all".
-    pub summary: String,
-    /// Such as "Power off when done", replacing the summary.
-    pub when_done: String,
-    /// Shown in place of an empty list.
-    pub empty: String,
-    /// Section headings count as rows.
-    pub rows: List<JobLine>,
-}
-
-/// The selected job and its controls.
-#[derive(Clone, PartialEq, Debug)]
-pub struct JobPanel {
-    /// None when the list is empty.
-    pub item: Option<Box<JobDetail>>,
-    /// Such as "1 of 3", within its section.
-    pub position: String,
-    /// After Up and Down, up to two.
-    pub actions: Vec<Action>,
-    pub when_done: WhenDone,
-    /// The values of `when_done`, while choosing.
-    pub picker: Option<Picker>,
-}
-
-/// What follows once every job ends, as its control shows.
-#[derive(Clone, PartialEq, Debug)]
-pub struct WhenDone {
-    /// Shown where other controls show their key.
-    pub value: String,
-    /// Drawn in the accent colour.
-    pub is_set: bool,
-    /// False while no job runs or waits.
-    pub is_enabled: bool,
 }
 
 /// How much of one part of a title is installed.

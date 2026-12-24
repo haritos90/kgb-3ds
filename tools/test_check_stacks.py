@@ -195,7 +195,7 @@ class SourceOfTruthParsing(unittest.TestCase):
                 ("Lane", "Worker::Lane"),
             ),
             (
-                "<app::nav::activity::options::resume::{closure#0} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0}",
+                "<app::nav::jobs::options::resume::{closure#0} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0}",
                 ("Lane", "Worker::Lane"),
             ),
             (

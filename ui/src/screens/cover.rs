@@ -1,9 +1,8 @@
 //! What watching pages see where the console draws a secret.
 
-use super::home_top::{ADDRESS_BASELINE, HOME_RIGHT, NAND_PIN_BASELINE, spaced};
+use super::home_top::{DIGITS_RIGHT, pin_baseline, spaced};
 use super::measure::DOT_RADIUS;
 use super::parts::{Rect, rect};
-use super::pin_clock;
 use crate::canvas::Canvas;
 use crate::font::Extent;
 use crate::model::{Top, TopScreen};
@@ -80,19 +79,15 @@ fn pin_patch(canvas: &Canvas, pin: &str, right: i32, baseline: i32) -> Option<Pa
     Some(Patch { area, patch })
 }
 
-/// Home's page PIN and NAND PIN covered.
+/// The server card's PIN and NAND PIN covered.
 pub fn pin_cover(canvas: &Canvas, screen: &TopScreen) -> Option<Cover> {
     let Top::Home(home) = &screen.body else { return None };
-    let mut patches = Vec::new();
-    if let Some(pin) = &home.pin {
-        // Each clock stays in sight; only the digits are covered.
-        let right = pin_clock::digits_right(home.clock, HOME_RIGHT);
-        patches.extend(pin_patch(canvas, pin, right, ADDRESS_BASELINE));
-    }
-    if let Some(nand_pin) = &home.nand_pin {
-        let right = pin_clock::digits_right(home.nand_clock, HOME_RIGHT);
-        patches.extend(pin_patch(canvas, nand_pin, right, NAND_PIN_BASELINE));
-    }
+    // Each clock stays in sight; only the digits are covered.
+    let pins = [(&home.nand_pin, true), (&home.pin, false)];
+    let patches: Vec<Patch> = pins
+        .into_iter()
+        .filter_map(|(pin, is_nand)| pin_patch(canvas, pin.as_deref()?, DIGITS_RIGHT, pin_baseline(is_nand)))
+        .collect();
     (!patches.is_empty()).then_some(Cover { patches })
 }
 

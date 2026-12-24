@@ -1,14 +1,14 @@
-//! Titles and Activity: the lists above, the controls below.
+//! Titles: the list above, the controls below.
 #![expect(clippy::unwrap_used, reason = "a failure here stops the run")]
 
 mod support;
 
 use support::*;
+use ui::Language;
 use ui::canvas::record::{self, Clip};
 use ui::font::FINE;
 use ui::model::*;
 use ui::screens::*;
-use ui::{Canvas, Language};
 
 const KEY: fn(Key) -> Option<Touch> = |key| Some(Touch::Key(key));
 /// The widest label a control holds.
@@ -20,7 +20,6 @@ const LABEL_MARGIN: i32 = 4;
 const TIGHT_LABELS: [&str; 1] = ["When done"];
 /// Where the control row and the chips rows sit.
 const CONTROLS_Y: i32 = 186;
-const CHIPS_Y: i32 = 152;
 const TITLE_CHIPS_Y: i32 = 145;
 
 fn label_of(action: &Action) -> String {
@@ -31,7 +30,6 @@ fn label_of(action: &Action) -> String {
 fn labels_of(bottom_screen: &BottomScreen) -> Vec<String> {
     match &bottom_screen.body {
         Bottom::TitlePanel(title_panel) => title_panel.actions.iter().map(label_of).collect(),
-        Bottom::JobPanel(job_panel) => job_panel.actions.iter().map(label_of).collect(),
         _ => Vec::new(),
     }
 }
@@ -53,15 +51,13 @@ fn every_label_fits_its_control() {
 
 #[test]
 fn long_names_stay_inside_their_rects() {
-    for name in ["jobs-panel-long", "jobs-panel-extract", "titles-panel-long"] {
+    for name in ["home-long", "home-figures", "titles-panel-long"] {
         let canvas = bottom(&sample(name));
         // Beside the cards.
         assert_plain(&canvas, (0, 32, 8, 110), BG);
         assert_plain(&canvas, (312, 32, 8, 110), BG);
     }
-    let lists =
-        ["titles-list-long", "titles-list-tags", "titles-list-widest", "titles-list-grouped", "jobs-list-extract"];
-    for name in lists.into_iter().chain(["jobs-list-done"]) {
+    for name in ["titles-list-long", "titles-list-tags", "titles-list-widest", "titles-list-grouped"] {
         let canvas = top(&sample_top(name));
         for y in 55..215 {
             for x in 389..394 {
@@ -115,24 +111,6 @@ fn a_disabled_action_answers_nothing() {
     let bottom_screen = sample("titles-panel-empty");
     assert_eq!(sweep(&bottom_screen, CONTROLS_Y), [Key::Up, Key::Down, Key::Y].map(Touch::Key));
     assert_eq!(sweep(&bottom_screen, TITLE_CHIPS_Y), title_chips());
-    let bottom_screen = sample("jobs-panel-off");
-    assert_eq!(sweep(&bottom_screen, CONTROLS_Y), [Key::Up, Key::Down, Key::Select].map(Touch::Key));
-}
-
-#[test]
-fn the_job_panel_answers_where_it_draws() {
-    let bottom_screen = sample("jobs-panel");
-    assert_eq!(sweep(&bottom_screen, CONTROLS_Y), [Key::Up, Key::Down, Key::X, Key::Select].map(Touch::Key));
-    // One list: no chips or arrows above the controls.
-    assert_eq!(sweep(&bottom_screen, CHIPS_Y), []);
-    let bottom_screen = sample("jobs-panel-done");
-    assert_eq!(sweep(&bottom_screen, CONTROLS_Y), [Key::Up, Key::Down, Key::X, Key::Select].map(Touch::Key));
-}
-
-#[test]
-fn empty_panels_keep_their_arrows() {
-    let bottom_screen = sample("jobs-panel-empty");
-    assert_eq!(sweep(&bottom_screen, CONTROLS_Y), [Key::Up, Key::Down].map(Touch::Key));
 }
 
 #[test]
@@ -170,34 +148,8 @@ fn the_install_and_new_prompts_answer_their_buttons() {
     assert!((30..top).all(|row| sweep(&bottom_screen, row).is_empty()));
 }
 
-/// Where each screen writes Home's server state.
-const HOME_DETAIL: Area = (20, 69, 280, 13);
-const TOP_STATE: Area = (33, 29, 200, 13);
-
 #[test]
-fn waiting_for_wifi_reads_in_the_warning_colour_on_both_screens_in_every_theme() {
-    for palette in palettes() {
-        let warned = |name: &str| {
-            let (mut upper, mut lower) = (Canvas::new(TOP.0, TOP.1), Canvas::new(BOTTOM.0, BOTTOM.1));
-            upper.set_palette(palette);
-            lower.set_palette(palette);
-            draw_top(&mut upper, &sample_top(name));
-            draw_bottom(&mut lower, &sample(name));
-            let has = |canvas: &Canvas, area: Area| pixels(canvas, area).contains(&packed(palette.warning));
-            (has(&upper, TOP_STATE), has(&lower, HOME_DETAIL))
-        };
-        assert_eq!(warned("home-offline"), (true, true), "{:06X}", palette.surface);
-        assert_eq!(warned("home-off"), (false, false), "{:06X}", palette.surface);
-    }
-}
-
-#[test]
-fn home_and_log_buttons_sit_on_the_tabs() {
-    assert_eq!(sweep(&sample("home"), CONTROLS_Y), [Key::X, Key::Select, Key::Start].map(Touch::Key));
-    assert_eq!(touch(&sample("home"), 270, 58), KEY(Key::A));
-    assert_eq!(touch(&sample("home-off"), 270, 58), KEY(Key::A));
-    assert_eq!(touch(&sample("home-off"), 200, 58), KEY(Key::Y), "Remote install while the server is off");
-    assert_eq!(touch(&sample("home-offline"), 200, 58), None, "dimmed without Wi-Fi");
+fn the_logs_buttons_sit_on_the_tabs() {
     let keys = [Key::Up, Key::Down, Key::Left, Key::Right, Key::X].map(Touch::Key);
     assert_eq!(sweep(&sample("log"), CONTROLS_Y), keys);
     // The row ends where the tabs begin.
@@ -216,24 +168,12 @@ fn rows_past_the_window_are_not_drawn() {
         few.rows.rows.truncate(TITLE_LIST_ROWS);
     }
     assert_same(&top(&top_screen), &top(&more), (0, 55, 390, 180));
-    let mut top_screen = sample_top("jobs-list-many");
-    if let Top::Jobs(job_list) = &mut top_screen.body {
-        job_list.rows.rows.truncate(JOB_LIST_ROWS);
-    }
-    assert_same(&top(&top_screen), &top(&sample_top("jobs-list-many")), (0, 55, 390, 180));
 }
 
 #[test]
-fn empty_lists_say_so() {
-    for name in ["titles-list-empty", "jobs-list-empty"] {
-        let canvas = top(&sample_top(name));
-        assert!(pixels(&canvas, (150, 120, 100, 40)).iter().any(|pixel| *pixel != packed(BG)), "{name}");
-    }
-}
-
-/// Every pixel of `area` is `color`.
-fn all_of(canvas: &Canvas, area: Area, color: u32) -> bool {
-    pixels(canvas, area).iter().all(|pixel| *pixel == packed(color))
+fn an_empty_list_says_so() {
+    let canvas = top(&sample_top("titles-list-empty"));
+    assert!(pixels(&canvas, (150, 120, 100, 40)).iter().any(|pixel| *pixel != packed(BG)));
 }
 
 /// Cards with base, update and DLC in each state.
@@ -313,62 +253,6 @@ fn a_long_publisher_ends_in_an_ellipsis_and_moves_nothing() {
         assert_same(&canvas, &short, (right, top, x + w - right, end - top));
         assert_same(&canvas, &short, (0, end, 320, y + h - end));
     }
-}
-
-fn with_devices(name: &str, edit: impl Fn(&mut Vec<Device>)) -> BottomScreen {
-    let mut bottom_screen = sample(name);
-    if let Bottom::Home(h) = &mut bottom_screen.body {
-        edit(&mut h.devices);
-    }
-    bottom_screen
-}
-
-#[test]
-fn home_draws_three_devices_and_counts_the_rest() {
-    let five = bottom(&sample("home-five"));
-    let swapped = with_devices("home-five", |devices| {
-        devices[3].name = "Another".into();
-        devices[4].address = "192.168.1.1".into();
-    });
-    assert_same(&five, &bottom(&swapped), (8, 96, 304, 51));
-    assert!(!all_of(&five, (20, 147, 280, 12), PANEL), "the count line");
-    for name in ["home-three", "home-one", "home-names"] {
-        assert!(all_of(&bottom(&sample(name)), (20, 147, 280, 12), PANEL), "{name}: no count line");
-    }
-}
-
-/// Runs of ink in a band, joined across small gaps.
-fn runs(canvas: &Canvas, (top, height): (i32, i32), gap: i32) -> Vec<(i32, i32)> {
-    let inked = |x: i32| !all_of(canvas, (x, top, 1, height), PANEL);
-    let mut found: Vec<(i32, i32)> = Vec::new();
-    for x in (8..312).filter(|x| inked(*x)) {
-        match found.last_mut() {
-            Some(last) if x - last.1 <= gap => last.1 = x,
-            _ => found.push((x, x)),
-        }
-    }
-    found
-}
-
-#[test]
-fn the_widest_device_row_keeps_every_column_whole_and_apart() {
-    let canvas = bottom(&sample("home-widest"));
-    for y in [103, 133] {
-        // Dot, name, address and amounts.
-        let columns = runs(&canvas, (y + 2, 12), 5);
-        assert_eq!(columns.len(), 4, "row at {y}: {columns:?}");
-        assert!(columns.last().unwrap().1 <= 300, "row at {y} stays inside the card");
-    }
-    // Devices with its count, then the amounts' name.
-    assert_eq!(runs(&canvas, (86, 11), 7).len(), 2);
-}
-
-#[test]
-fn the_four_job_facts_stay_apart_at_their_widest() {
-    let canvas = bottom(&sample("jobs-panel-widest"));
-    let facts = runs(&canvas, (69, 28), 10);
-    assert_eq!(facts.len(), 4, "{facts:?}");
-    assert!(facts.last().unwrap().1 <= 302);
 }
 
 #[test]

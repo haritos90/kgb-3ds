@@ -6,11 +6,11 @@ use ui::model::{
 };
 use ui::screens::{size, title_pills_rest};
 
-use super::jobs::{at, counting, title_scan};
-use super::lists::{actions_hint, game_row, job_options, lone};
+use super::jobs::{self, counting};
+use super::lists::{actions_hint, game_row, lone};
 use super::motion::{on_pad, spinning};
 use super::texts::{language, text};
-use super::{GB, MB, history};
+use super::{GB, MB};
 
 /// The marks these samples are written and drawn with.
 pub fn locale() -> Locale {
@@ -57,14 +57,7 @@ fn titles() -> TopScreen {
 
 /// A scan well in: counts in thousands.
 fn scan() -> JobDetail {
-    JobDetail {
-        rate: 2500,
-        left: Some(1100),
-        peak: 2800,
-        history: history(2800),
-        found: 12_345,
-        ..counting(Kind::Scan, &title_scan(), (1240, 3600), 98)
-    }
+    JobDetail { left: Some(1100), found: 12_345, ..counting(Kind::Scan, &text(Label::JobTitles), (1240, 3600), 98) }
 }
 
 /// Every top screen of this sample set, by file name.
@@ -75,5 +68,5 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
 /// Every touch screen of this sample set, by file name.
 pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
     let pad = Pad { motion: spinning(), ..Pad::default() };
-    vec![("numbers-activity", at("1 of 1", scan(), false, job_options())), ("numbers-pad", on_pad(pad))]
+    vec![("numbers-job", jobs::lone(scan())), ("numbers-pad", on_pad(pad))]
 }

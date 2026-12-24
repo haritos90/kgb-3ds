@@ -3,9 +3,7 @@
 
 mod support;
 
-use ui::lang::Label;
 use ui::model::*;
-use ui::screens::*;
 
 use support::*;
 
@@ -31,7 +29,7 @@ fn long_hints() -> Vec<Hint> {
 fn long_tops() -> Vec<Top> {
     let pair = || Pair::new(long(), long());
     vec![
-        Top::Home(Home {
+        Top::Home(Box::new(Home {
             serve: Serve::Waiting,
             note: long(),
             address: long(),
@@ -41,25 +39,11 @@ fn long_tops() -> Vec<Top> {
             clock: Some(PinClock { left: 4, period: 30 }),
             nand_clock: None,
             facts: (0..9).map(|_| pair()).collect(),
-            log: vec![
-                LogLine {
-                    time: String::new(),
-                    label: Label::LogServerStopped,
-                    values: vec![long()],
-                    count: None,
-                    tone: Tone::Plain,
-                },
-                LogLine {
-                    time: "14:04:01".into(),
-                    label: Label::LogListFailed,
-                    values: vec![long(), long()],
-                    count: None,
-                    tone: Tone::Bad,
-                },
-            ]
-            .into(),
-        }),
-        Top::Home(Home {
+            devices: (0..5).map(long_device).collect(),
+            speed: AllSpeed { now: u64::MAX, peak: u64::MAX, history: vec![u32::MAX; 60] },
+            values: (0..5).map(|i| Plaque { fact: pair(), is_warning: i == 4 }).collect(),
+        })),
+        Top::Home(Box::new(Home {
             serve: Serve::On,
             note: long(),
             address: long(),
@@ -69,15 +53,10 @@ fn long_tops() -> Vec<Top> {
             clock: Some(PinClock { left: 4, period: 30 }),
             nand_clock: Some(PinClock { left: 4, period: 30 }),
             facts: (0..9).map(|_| pair()).collect(),
-            log: vec![LogLine {
-                time: "14:04:01".into(),
-                label: Label::LogDeviceConnected,
-                values: vec![long()],
-                count: None,
-                tone: Tone::Warn,
-            }]
-            .into(),
-        }),
+            devices: Vec::new(),
+            speed: AllSpeed::default(),
+            values: vec![Plaque { fact: pair(), is_warning: true }],
+        })),
         Top::System(
             (0..6)
                 .map(|_| Panel::new(&long(), (0..7).map(|_| Gauge::new(&long(), long()).with_level(255)).collect()))
@@ -123,9 +102,11 @@ fn long_strings_stay_inside_the_top_screen() {
             for area in [(0, 0, 8, 18), (394, 0, 6, 18), (0, 222, 8, 18), (392, 222, 8, 18)] {
                 assert_plain(&canvas, area, BAR);
             }
-            if let Top::Home(home) = &top_screen.body {
-                let gutter = if home.nand_pin.is_some() { (0, 115, 400, 6) } else { (0, 89, 400, 6) };
-                assert_plain(&canvas, gutter, BG);
+            if let Top::Home(_) = &top_screen.body {
+                // Between the card, the tiles and the values.
+                for gap in [(0, 104, 400, 6), (0, 178, 400, 6), (196, 110, 8, 68)] {
+                    assert_plain(&canvas, gap, BG);
+                }
             }
             if let Top::System(_) = top_screen.body {
                 assert_plain(&canvas, (196, 18, 8, 204), BG);
@@ -135,37 +116,14 @@ fn long_strings_stay_inside_the_top_screen() {
 }
 
 #[test]
-fn a_long_address_keeps_clear_of_the_numbers() {
+fn a_long_address_keeps_clear_of_the_pins_and_the_facts() {
     let top_screen = sample_top("home");
     let mut wide = top_screen.clone();
     let Top::Home(h) = &mut wide.body else { panic!() };
-    (h.address, h.second, h.note, h.pin) = (long(), long(), long(), Some(long()));
-    // The first fact, the other facts, then the log.
-    assert_same(&top(&top_screen), &top(&wide), (288, 29, 112, 15));
+    (h.address, h.second, h.note) = (long(), long(), long());
+    // The PINs beside it, then all that lies below.
+    assert_same(&top(&top_screen), &top(&wide), (226, 24, 174, 48));
     assert_same(&top(&top_screen), &top(&wide), (0, 72, 400, 168));
-}
-
-#[test]
-fn home_shows_the_newest_log_lines() {
-    let top_screen = sample_top("home");
-    let mut more = top_screen.clone();
-    let Top::Home(h) = &mut more.body else { panic!() };
-    let kept = h.log[h.log.len() - HOME_LOG_ROWS..].to_vec();
-    h.log = (0..20)
-        .map(|i| LogLine {
-            time: format!("12:00:{i:02}"),
-            label: Label::LogQueueCleared,
-            values: vec![i.to_string()],
-            count: Some(i),
-            tone: Tone::Plain,
-        })
-        .chain(kept)
-        .collect();
-    assert_same(&top(&top_screen), &top(&more), (0, 0, 400, 240));
-    let mut none = top_screen.clone();
-    let Top::Home(h) = &mut none.body else { panic!() };
-    h.log = std::sync::Arc::new([]);
-    assert_plain(&top(&none), (16, 99, 368, 114), PANEL);
 }
 
 #[test]
@@ -208,24 +166,51 @@ fn long_menu() -> Menu {
     }
 }
 
+fn long_device(i: usize) -> Device {
+    Device { name: long(), received: long(), sent: long(), is_active: i.is_multiple_of(2) }
+}
+
+/// A heading, an open and a closed job, too wide.
+fn long_jobs() -> JobList {
+    let row = |id| JobRow {
+        id,
+        kind: Kind::Install,
+        folder: String::new(),
+        name: long(),
+        version: long(),
+        note: long(),
+        tone: Tone::Plain,
+    };
+    let open = JobDetail {
+        row: row(1),
+        words: vec![Line::new(long(), Tone::Bad)],
+        stage: Stage::Running,
+        done: u64::MAX / 2,
+        total: u64::MAX,
+        counts: Counts::Bytes,
+        rate: u64::MAX,
+        elapsed: u64::from(u32::MAX),
+        left: Some(u64::from(u32::MAX)),
+        found: 0,
+        when: String::new(),
+    };
+    let lines =
+        vec![JobLine::Section { name: long(), count: 99_999 }, JobLine::Open(Box::new(open)), JobLine::Job(row(2))];
+    let height = lines.iter().map(JobLine::height).sum();
+    JobList { empty: String::new(), lines, shift: 0, offset: 0, height }
+}
+
 fn long_bottoms() -> Vec<Bottom> {
     vec![
         Bottom::Home(HomeControls {
             is_serving: true,
             stops_server: true,
             is_online: true,
-            detail: long(),
-            detail_tone: Tone::Warn,
-            model: long(),
-            devices: (0..5)
-                .map(|i| Device {
-                    address: long(),
-                    name: long(),
-                    received: long(),
-                    sent: long(),
-                    is_active: i % 2 == 0,
-                })
-                .collect(),
+            jobs: long_jobs(),
+            has_options: true,
+            when_done: WhenDone { value: long(), is_set: true, is_enabled: true },
+            summary: long(),
+            picker: None,
         }),
         Bottom::Menu(long_menu()),
         // Part rows and the selected row's pill.
@@ -240,7 +225,7 @@ fn long_strings_stay_inside_the_bottom_screen() {
         let bottom_screen = BottomScreen { tab: Tab::System, body, prompt: None, flow: None, held: None };
         let canvas = bottom(&bottom_screen);
         // Screen edges beside the header and the body.
-        for area in [(0, 0, 10, 28), (310, 0, 10, 28), (0, 28, 6, 174), (319, 28, 1, 174)] {
+        for area in [(0, 0, 8, 28), (312, 0, 8, 28), (0, 28, 6, 174), (319, 28, 1, 174)] {
             assert_plain(&canvas, area, BG);
         }
         // Home and Log rows reach the tabs.

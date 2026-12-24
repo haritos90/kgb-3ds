@@ -9,7 +9,7 @@ use ui::model::Top;
 use ui::screens::{BOTTOM, has_status_bar, slide_kept, slide_kept_top};
 use ui::slide::{Rows, Slide, Turn, runs};
 
-/// Home to Activity by R: new pictures enter from right.
+/// Home to Titles by R: new pictures enter from right.
 const TURN: Turn = Turn { from: 0, to: 1, by: 1 };
 /// Twelve vertical blanks, as the console slides.
 const FRAMES: u32 = 12;
@@ -29,13 +29,13 @@ fn shown(old: &Canvas, new: &Canvas, kept: Rows, offset: i32) -> Vec<u16> {
 
 #[test]
 fn both_screens_slide_and_the_status_bar_and_tabs_stay_put() {
-    let (home, activity) = (sample("home"), sample("activity-row-running"));
-    let kept = slide_kept(&activity);
+    let (home, titles) = (sample("home"), sample("titles-panel"));
+    let kept = slide_kept(&titles);
     assert_eq!(kept, Rows { top: 202, bottom: BOTTOM.1 });
-    let (old_top, new_top) = (sample_top("home"), sample_top("activity-row-running"));
+    let (old_top, new_top) = (sample_top("home"), sample_top("titles-list"));
     let kept_top = slide_kept_top(true, &new_top);
     assert_eq!(kept_top, BAR_ROWS);
-    let screens = [(top(&old_top), top(&new_top), kept_top), (bottom(&home), bottom(&activity), kept)];
+    let screens = [(top(&old_top), top(&new_top), kept_top), (bottom(&home), bottom(&titles), kept)];
     let step = Slide::after(TURN, FRAMES, true).unwrap().nth(4).unwrap();
     for (old, new, kept) in &screens {
         let (offset, h) = (step.offset(new.w), new.h);
@@ -56,7 +56,7 @@ fn both_screens_slide_and_the_status_bar_and_tabs_stay_put() {
 
 #[test]
 fn a_mid_slide_top_frame_holds_the_new_bar_whole_and_moves_the_rest() {
-    let (old_top, new_top) = (sample_top("home"), sample_top("activity-row-running"));
+    let (old_top, new_top) = (sample_top("home"), sample_top("titles-list"));
     let (old, new) = (top(&old_top), top(&new_top));
     let step = Slide::after(TURN, FRAMES, true).unwrap().nth(4).unwrap();
     let (offset, h) = (step.offset(new.w), new.h);

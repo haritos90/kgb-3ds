@@ -226,7 +226,7 @@ impl App {
         self.apply(&restart::restarted(&self.state.settings(), waiting));
     }
 
-    /// Restarts into `waiting` once no Activity runs.
+    /// Restarts into `waiting` once no job runs.
     pub fn plan_restart(&mut self, waiting: &Settings) {
         self.waiting = Some(*waiting);
         self.state.log(LogNote::server_restart_planned());
@@ -237,7 +237,7 @@ impl App {
         self.waiting = None;
     }
 
-    /// Whether a restart waits for the Activities.
+    /// Whether a restart waits for the jobs.
     pub fn restart_waits(&self) -> bool {
         self.waiting.is_some()
     }

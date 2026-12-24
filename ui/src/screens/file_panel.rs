@@ -218,7 +218,7 @@ fn mini_player(canvas: &mut Canvas, mini: &MiniPlayer, flow: Option<Flowing>) {
         ink::PLAYING
     };
     let icon_ink = if mini.is_playing {
-        colors.activity_flow
+        colors.music_flow
     } else if mini.is_resume {
         colors.muted_text
     } else {
@@ -483,7 +483,7 @@ mod tests {
                 let mut canvas = Canvas::new(MINI_ICON, MINI_ICON);
                 canvas.set_palette(colors);
                 canvas.clear(colors.panel);
-                ink::icon(&mut canvas, bars, 0, 0, MINI_ICON, colors.activity_flow);
+                ink::icon(&mut canvas, bars, 0, 0, MINI_ICON, colors.music_flow);
                 let pixels = canvas.pixels().to_vec();
                 assert!(pixels.iter().any(|pixel| *pixel != bg), "{theme:?} frame {step} drew nothing");
                 assert!(!frames.contains(&pixels), "{theme:?} frame {step} duplicated earlier frame");

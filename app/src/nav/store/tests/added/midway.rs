@@ -85,7 +85,7 @@ fn a_network_lost_midway_keeps_what_was_there() {
 }
 
 #[test]
-fn a_first_add_cancelled_in_activity_closes_what_its_section_shows() {
+fn a_first_add_cancelled_elsewhere_closes_what_its_section_shows() {
     for what in ["list", "options", "remove"] {
         let mut bench = stocked(&format!("added-first-{what}"));
         bench.fake.all_workers_apart.store(true, Ordering::Relaxed);

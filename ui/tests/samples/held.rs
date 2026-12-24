@@ -19,7 +19,7 @@ const fn touched(top: &'static str, bottom: &'static str, tab: Tab, name: &'stat
     Pair { top, bottom, held: Held::Tab(tab), name }
 }
 
-const HELD: [Pair; 28] = [
+const HELD: [Pair; 29] = [
     held("browse", "browse-panel", Key::A, "browse-held-a"),
     held("browse", "browse-panel", Key::B, "browse-held-b"),
     held("browse", "browse-panel", Key::X, "browse-held-x"),
@@ -28,7 +28,7 @@ const HELD: [Pair; 28] = [
     held("settings-date-list", "settings-date-list", Key::A, "settings-date-list-held-a"),
     held("browse-actions", "browse-grid", Key::A, "browse-actions-held-a"),
     held("browse-actions-one", "browse-ask-delete", Key::B, "browse-actions-one-held-b"),
-    held("home", "home", Key::A, "home-held-a"),
+    held("home", "home", Key::B, "home-held-b"),
     held("browse", "browse-panel", Key::R, "browse-held-r"),
     held("setup-lid", "setup-lid", Key::Y, "setup-lid-held-y"),
     // The D-pad lights its arrows, repeating or not.
@@ -38,7 +38,8 @@ const HELD: [Pair; 28] = [
     held("browse", "browse-panel", Key::Right, "browse-held-right"),
     held("titles-list-grouped", "titles-panel-never", Key::Left, "titles-panel-held-left"),
     held("titles-list-grouped", "titles-panel-never", Key::Right, "titles-panel-held-right"),
-    held("activity-row-running", "activity-row-running", Key::Down, "activity-row-running-held-down"),
+    held("home-installing", "home-installing", Key::A, "home-installing-held-a"),
+    Pair { top: "home-installing", bottom: "home-installing", held: Held::WhenDone, name: "home-touched-when-done" },
     held("clocks-offset", "clocks-offset", Key::Up, "clocks-offset-held-up"),
     held("picture-screens", "picture-screens", Key::Y, "picture-screens-held-y"),
     // L and R light what they open, wrapping round.
@@ -49,7 +50,7 @@ const HELD: [Pair; 28] = [
     touched("home", "home", Tab::Store, "home-touched-store"),
     held("store-list", "store-panel", Key::L, "store-held-l"),
     held("store-list", "store-panel", Key::R, "store-held-r"),
-    held("home", "home-flow-5", Key::R, "home-flow-held-r"),
+    held("titles-list", "titles-flow-beat", Key::L, "titles-flow-held-l"),
 ];
 
 /// `tops` and a held copy of each top `HELD` names.

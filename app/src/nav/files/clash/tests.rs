@@ -252,7 +252,7 @@ fn a_queued_paste_keeps_its_answer() {
     long.transfer.set_long(true);
     choose(&mut bench, "a.txt", Action::Paste);
     answer(&mut bench, Key::X);
-    assert_eq!(bench.app.state.transfer_count(), 2, "the paste waits in Activity");
+    assert_eq!(bench.app.state.transfer_count(), 2, "the paste waits in the queue");
     drop(long);
     bench.app.sd.write_all("/box/a.txt", b"newer").unwrap();
     bench.nav.tick(&bench.app, true);

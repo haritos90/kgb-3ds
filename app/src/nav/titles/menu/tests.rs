@@ -97,7 +97,7 @@ fn choose_delete(bench: &mut Bench) {
     tap_delete(bench);
 }
 
-/// The job that ended last, as Activity lists it.
+/// The job that ended last, as the jobs list it.
 fn ended(state: &State) -> server::state::FinishedJob {
     let Some(Finished::Job(done)) = state.finished().pop() else { panic!("a finished job") };
     done

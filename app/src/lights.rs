@@ -326,6 +326,11 @@ impl Lights {
         }
     }
 
+    /// What is left of `after` without a key or touch.
+    pub fn dark_in(&self, after: Duration, now: Instant) -> Duration {
+        after.saturating_sub(now.saturating_duration_since(self.last_input))
+    }
+
     /// Turns lit screens off as SELECT does, once idle enough.
     pub fn dim_when_idle(
         &mut self,

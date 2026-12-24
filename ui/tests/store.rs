@@ -41,11 +41,11 @@ fn store_tops() -> Vec<(&'static str, TopScreen)> {
 }
 
 #[test]
-fn seven_tabs_take_slots_of_46_and_45_px() {
+fn six_tabs_take_slots_of_54_and_53_px() {
     let screen = sample("store-panel");
     let found: Vec<Touch> = (0..BOTTOM.0).map(|x| touch(&screen, x, BAR_ROW).unwrap()).collect();
     let widths = Tab::ALL.map(|tab| found.iter().filter(|each| **each == Touch::Tab(tab)).count());
-    assert_eq!(widths, [46, 46, 46, 46, 46, 45, 45]);
+    assert_eq!(widths, [54, 54, 53, 53, 53, 53]);
     assert_eq!(widths.iter().sum::<usize>(), found.len());
     assert_ne!(touch(&screen, 10, 201), Some(Touch::Tab(Tab::Home)));
     assert_eq!(touch(&screen, 10, 202), Some(Touch::Tab(Tab::Home)));
@@ -80,17 +80,9 @@ fn no_tab_name_is_cut_or_shrunk_in_any_theme() {
     }
     samples::texts::set_language(Language::DEFAULT);
     // At full size: a longer name takes a smaller face.
-    let names = [
-        Label::TabHome,
-        Label::TabActivity,
-        Label::TabTitles,
-        Label::TabFiles,
-        Label::TabMusic,
-        Label::TabStore,
-        Label::TabSystem,
-    ];
+    let names = [Label::TabHome, Label::TabTitles, Label::TabFiles, Label::TabMusic, Label::TabStore, Label::TabSystem];
     for name in names {
-        assert!(SMALL.width(Language::DEFAULT.text(name)) <= 45 - 2, "{name:?}");
+        assert!(SMALL.width(Language::DEFAULT.text(name)) <= 53 - 2, "{name:?}");
     }
 }
 
@@ -388,6 +380,6 @@ fn a_slide_draws_the_chips_alone() {
 #[test]
 fn the_open_tab_lights_when_touched() {
     let held = BottomScreen { held: Some(Held::Tab(Tab::Store)), ..sample("store-panel") };
-    let lit = inked(&bottom(&held), (230, 202, 45, 38), DARK.warning);
-    assert!(lit > inked(&bottom(&sample("store-panel")), (230, 202, 45, 38), DARK.warning));
+    let lit = inked(&bottom(&held), (214, 202, 53, 38), DARK.warning);
+    assert!(lit > inked(&bottom(&sample("store-panel")), (214, 202, 53, 38), DARK.warning));
 }

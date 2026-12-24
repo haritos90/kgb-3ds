@@ -5,9 +5,9 @@ mod tests;
 
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
-use server::message::{Kind, Level};
+use server::message::Kind;
 use server::net::Server;
 use server::platform::Space;
 use server::state::{Line, State, Transfer};
@@ -20,8 +20,6 @@ use crate::nav::Lane;
 use crate::note::Note;
 use crate::period::{RATE_SMOOTHING, RATE_STEP};
 use crate::platform::{Battery, Platform, installed_ram};
-
-const LOG_LINES: usize = 16;
 
 struct Rate {
     done: u64,
@@ -60,12 +58,13 @@ impl Rates {
 pub struct View {
     pub status: Status,
     pub rates: Rates,
-    pub log: Log,
+    /// Until idle screens go dark; none when they never do.
+    pub dark_in: Option<Duration>,
 }
 
 impl View {
     pub fn new(plat: &dyn Platform) -> View {
-        View { status: Status::new(plat), rates: Rates::default(), log: Log::default() }
+        View { status: Status::new(plat), rates: Rates::default(), dark_in: None }
     }
 }
 
@@ -94,6 +93,8 @@ pub struct Status {
     /// Bytes of RAM the model is built with.
     pub ram: u64,
     pub ip: String,
+    /// The Wi-Fi network's name, when told.
+    pub network: Option<String>,
     pub nand: Option<Space>,
     pub url: String,
     pub host: Option<String>,
@@ -148,6 +149,15 @@ impl Status {
         let is_changed = update(&mut self.ip, plat.ip())
             | update(&mut self.wifi, plat.wifi_bars())
             | update(&mut self.has_wifi, has_wifi);
+        self.note_change(is_changed);
+    }
+
+    /// The network's name, as the last snapshot had it.
+    pub fn name_network(&mut self, name: Option<&str>) {
+        let is_changed = self.network.as_deref() != name;
+        if is_changed {
+            self.network = name.map(str::to_string);
+        }
         self.note_change(is_changed);
     }
 
@@ -220,20 +230,6 @@ impl Status {
     }
 }
 
-/// The newest lines Home shows; shared until new ones arrive.
-pub struct Log {
-    seq: u64,
-    /// The level the lines were picked at.
-    level: Level,
-    pub lines: Arc<[LogLine]>,
-}
-
-impl Default for Log {
-    fn default() -> Log {
-        Log { seq: 0, level: Level::default(), lines: Arc::new([]) }
-    }
-}
-
 /// The colour role of a message kind.
 pub fn tone(kind: Kind) -> Tone {
     match kind {
@@ -260,27 +256,4 @@ pub fn log_line(line: &Line) -> LogLine {
     let tone = tone(line.kind());
     let values = line.note.words(language::locale());
     LogLine { time: line.time(), label: line.note.message.label(), values, count: line.note.count(), tone }
-}
-
-impl Log {
-    pub fn pull(&mut self, state: &State) {
-        let level = state.settings().home_log;
-        if level != self.level {
-            // A new level picks from the whole log again.
-            *self = Log { level, ..Log::default() };
-        }
-        let mut arrived = Vec::new();
-        self.seq = state.with_log_since(self.seq, |fresh| {
-            let seq = fresh.seq;
-            // Only the newest can stay on screen.
-            arrived.extend(fresh.shown(level).rev().take(LOG_LINES).map(log_line));
-            seq
-        });
-        if arrived.is_empty() {
-            return;
-        }
-        arrived.reverse();
-        let kept = self.lines.len().min(LOG_LINES - arrived.len());
-        self.lines = self.lines[self.lines.len() - kept..].iter().cloned().chain(arrived).collect();
-    }
 }

@@ -93,7 +93,7 @@ fn tour_store(bench: &mut Bench) {
     wait_until(|| lists_games(bench, 0), "game off Play later");
 }
 
-/// Exercises Home, Activity, Titles, Store, Files, Music and System.
+/// Exercises Home, Titles, Store, Files, Music and System.
 pub fn tour_tabs(bench: &mut Bench, undo_id: u32) {
     open_tab(bench, Tab::Home);
     bench.screens();
@@ -112,8 +112,10 @@ pub fn tour_tabs(bench: &mut Bench, undo_id: u32) {
         size: 16,
         full: Some(SAMPLE_LINK.into()),
     });
-    open_tab(bench, Tab::Activity);
+    bench.press(Key::Down);
+    bench.press(Key::A);
     bench.screens();
+    bench.press(Key::B);
     bench.app.delete_download("part-1".into());
     bench.app.cancel(Which::Every, Source::Console);
     assert!(undo_id > 0);

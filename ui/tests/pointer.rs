@@ -100,11 +100,11 @@ fn a_mark_tops_the_open_tab_alone() {
         let ink = packed(theme.palette().open_tab_text);
         for (name, open) in [
             ("home", 0),
-            ("jobs-panel", 1),
-            ("titles-panel", 2),
-            ("music-list", 4),
-            ("store-panel", 5),
-            ("settings", 6),
+            ("titles-panel", 1),
+            ("browse-panel", 2),
+            ("music-list", 3),
+            ("store-panel", 4),
+            ("settings", 5),
         ] {
             let canvas = drawn(&Selected { name, row: (0, 0, 0, 0), is_top: false }, theme);
             let middle = TAB_MIDDLES[open];

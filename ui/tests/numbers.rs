@@ -46,11 +46,10 @@ fn the_titles_list_writes_counts_and_sizes_in_the_marks() {
 }
 
 #[test]
-fn the_activity_panel_writes_counts_and_rates_in_the_marks() {
-    let screen = bottom("numbers-activity");
+fn an_open_job_writes_its_counts_in_the_marks() {
+    let screen = bottom("numbers-job");
     let (clips, texts) = drawn(BOTTOM, |canvas| draw_bottom(canvas, &screen));
-    let has = |wanted: &str| texts.iter().any(|text| text == wanted);
-    assert!(has("1\u{a0}240") && has("12\u{a0}345"), "{texts:?}");
-    assert!(has("Peak 2\u{a0}800 per s"), "{texts:?}");
+    let has = |wanted: &str| texts.iter().any(|text| text.contains(wanted));
+    assert!(has("1\u{a0}240") && has("3\u{a0}600") && has("12\u{a0}345"), "{texts:?}");
     assert!(clips.is_empty(), "{clips:?}");
 }

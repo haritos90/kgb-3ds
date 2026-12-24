@@ -63,68 +63,62 @@ pub enum Counts {
     Titles,
 }
 
+/// How far a job has come.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Stage {
+    /// Queued, paused, or kept to go on later.
+    Waiting,
+    Running,
+    Over,
+}
+
+/// The selected job, opened in the list.
 #[derive(Clone, PartialEq, Debug)]
 pub struct JobDetail {
-    pub kind: Kind,
-    pub name: String,
-    /// Kept whole after the name, such as "1.0.0 → 1.2.0".
-    pub version: String,
-    /// The sender, or how it ended.
-    pub peer: String,
-    /// Muted after the peer, such as "2 on NAND".
-    pub note: String,
+    /// Its line, as it reads closed.
+    pub row: JobRow,
+    /// Why it ended, what to do, what else to know.
+    pub words: Vec<Line>,
+    pub stage: Stage,
     pub done: u64,
+    /// Zero when unknown.
     pub total: u64,
-    /// Bytes per second, or items when it counts them.
+    pub counts: Counts,
+    /// Bytes per second.
     pub rate: u64,
-    /// Seconds it has run, or took when finished.
+    /// Seconds it has run, or took when over.
     pub elapsed: u64,
     /// Seconds left.
     pub left: Option<u64>,
-    /// Bytes per second, oldest first, up to 60 samples.
-    pub history: Vec<u32>,
-    pub peak: u32,
-    pub counts: Counts,
-    /// The peer's colour; `Warn` and `Bad` colour the bar too.
-    pub tone: Tone,
     /// Matches a scan found.
     pub found: u64,
-    /// What to do after it ended; takes the graph's place.
-    pub advice: Vec<Line>,
+    /// When it ended; empty while running or unknown.
+    pub when: String,
 }
 
-/// The size a row shows under its note, in bytes.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum RowSize {
-    /// A job that counts items, or has no size yet.
-    None,
-    /// What the job moves or made.
-    Whole,
-    /// Done of the whole, or done alone if wide.
-    Progress,
+impl JobDetail {
+    /// A job that failed says why in the bar's place.
+    pub(crate) fn has_bar(&self) -> bool {
+        self.stage != Stage::Over || !matches!(self.row.tone, Tone::Warn | Tone::Bad)
+    }
 }
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct JobRow {
+    /// Tells this job from every other; a tap names it.
+    pub id: usize,
     pub kind: Kind,
     /// A path's folders, slash kept; empty for a name alone.
     pub folder: String,
     pub name: String,
     /// Kept whole after the name, such as "1.0.0 → 1.2.0".
     pub version: String,
-    pub done: u64,
-    /// Zero when unknown.
-    pub total: u64,
-    /// Right-hand text, such as "41% · 17:40" or "Next".
+    /// Right-hand text, such as "41%", "1.9 GB" or "Fail".
     pub note: String,
-    /// The note's colour; `Warn` and `Bad` colour the bar too.
     pub tone: Tone,
-    pub size: RowSize,
-    /// When it ended; empty while running or unknown.
-    pub when: String,
 }
 
-/// An Activity line: a section's heading, or a job.
+/// A line of the list: a section's heading or job.
 #[derive(Clone, PartialEq, Debug)]
 pub enum JobLine {
     /// Such as "Active" and how many rows it holds.
@@ -133,14 +127,41 @@ pub enum JobLine {
         count: usize,
     },
     Job(JobRow),
+    Open(Box<JobDetail>),
 }
 
 impl JobLine {
-    /// The job's row; none for a heading.
+    /// The job's row, open or closed; none for a heading.
     pub fn job(&self) -> Option<&JobRow> {
         match self {
             JobLine::Job(row) => Some(row),
+            JobLine::Open(detail) => Some(&detail.row),
             JobLine::Section { .. } => None,
         }
     }
+}
+
+/// The part of the list in view, scrolled in pixels.
+#[derive(Clone, PartialEq, Debug)]
+pub struct JobList {
+    /// Shown in place of an empty list.
+    pub empty: String,
+    /// The lines the view touches, top to bottom.
+    pub lines: Vec<JobLine>,
+    /// Pixels of the first line above the view.
+    pub shift: i32,
+    /// Pixels scrolled.
+    pub offset: i32,
+    /// Pixels every line takes together.
+    pub height: i32,
+}
+
+/// What follows once every job ends, as its control shows.
+#[derive(Clone, PartialEq, Debug)]
+pub struct WhenDone {
+    pub value: String,
+    /// Drawn in the warning colour.
+    pub is_set: bool,
+    /// False while no job runs or waits.
+    pub is_enabled: bool,
 }

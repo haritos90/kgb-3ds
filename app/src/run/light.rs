@@ -205,6 +205,7 @@ impl Loop {
     pub(super) fn dim_when_idle(&mut self, now: Instant) {
         let holds = self.nav.holds_screens(&self.app);
         let after = self.app.state.settings().screens_off.after();
+        self.view.dark_in = after.map(|after| if holds { after } else { self.lights.dark_in(after, now) });
         let (lights, mut console) = self.lights();
         let app = console.app();
         lights.dim_when_idle(&mut console, &app.state, now, (after, holds));

@@ -1,138 +1,223 @@
-//! The Home samples: devices with and without names.
+//! The server on the first tab, in each state.
 
 use ui::lang::Label;
+use ui::model::controls::home;
 use ui::model::{
-    Bottom, BottomScreen, Choice, Command, Device, Hint, HomeControls, Key, Line, PinClock, Prompt, Serve, Tab, Tone,
-    Top, TopScreen,
+    AllSpeed, BottomScreen, Command, Device, Home, Key, Line, Pair, PinClock, Plaque, Prompt, Serve, Status, Tone, Top,
+    TopScreen, WebAccess,
 };
 
-use super::texts::{self, capital, fill, text};
-use super::{hints, home_facts, home_off_top, home_top, log, own};
+use super::texts::{capital, fill, text};
+use super::{MB, history, jobs, links, own, status, top};
 
-/// One device: name, address, received, sent and whether active.
-type Row = (&'static str, &'static str, &'static str, &'static str, bool);
+/// One device: name, received, sent and whether active.
+type Row = (&'static str, &'static str, &'static str, bool);
 
-/// The server's detail, joined as the app joins it.
-fn detail(port: &str) -> String {
-    texts::language()
-        .join(Label::DetailPair, &[fill(Label::HomePort, &[port]), text(Label::HomeWebPage), text(Label::HomeBonjour)])
-}
+const NAMED: [Row; 2] = [("Desk-Laptop", "1.9 GB", "12 MB", true), ("Spare-Phone", "2 KB", "96 KB", true)];
+const MANY: [Row; 5] = [
+    ("Desk-Laptop", "1.9 GB", "12 MB", true),
+    ("Guest Phone 15 Pro Max", "48 MB", "3.1 GB", true),
+    ("192.168.1.31", "2 KB", "96 KB", false),
+    ("Office PC", "310 MB", "0 B", false),
+    ("192.168.1.52", "5.2 MB", "820 KB", false),
+];
+const WIDEST: [Row; 3] = [
+    ("Spare Laptop With Very Long Device Name", "1,023.9 MB", "1,023.9 MB", true),
+    ("255.255.255.255", "999.9 MB", "999.9 MB", true),
+    ("Living room TV", "2 KB", "96 KB", false),
+];
+/// The other address when the large one is a name.
+const SECOND: &str = "http://192.168.1.168";
+const PERIOD: u8 = 30;
 
-fn screen(list: &[Row]) -> BottomScreen {
-    let device = |(name, address, received, sent, is_active): Row| Device {
-        address: own(address),
+fn devices(rows: &[Row]) -> Vec<Device> {
+    let device = |(name, received, sent, is_active): &Row| Device {
         name: own(name),
         received: own(received),
         sent: own(sent),
-        is_active,
+        is_active: *is_active,
     };
-    let body = HomeControls {
-        is_serving: true,
-        stops_server: true,
-        detail: detail("80"),
-        detail_tone: Tone::Muted,
-        is_online: true,
-        model: own("New 3DS XL"),
-        devices: list.iter().copied().map(device).collect(),
-    };
-    BottomScreen { tab: Tab::Home, body: Bottom::Home(body), prompt: None, flow: None, held: None }
+    rows.iter().map(device).collect()
 }
 
-const NAMED: [Row; 2] =
-    [("Desk-Laptop", "192.168.1.20", "1.9 GB", "12 MB", true), ("", "192.168.1.31", "2 KB", "96 KB", false)];
-const LONG: [Row; 2] = [
-    ("Spare Laptop With Very Long Device Name", "192.168.1.20", "1.9 GB", "12 MB", true),
-    ("Living room TV", "192.168.1.131", "48 MB", "3.1 GB", false),
-];
-/// The widest amounts, long name and address.
-const WIDEST: [Row; 3] = [
-    ("Spare Laptop With Very Long Device Name", "255.255.255.254", "999.9 MB", "999.9 MB", true),
-    ("", "255.255.255.255", "999.9 MB", "999.9 MB", true),
-    ("Living room TV", "192.168.1.131", "2 KB", "96 KB", false),
-];
-
-/// The router names itself; its clients stay nameless.
-const ROUTER: [Row; 3] = [
-    ("router", "192.168.1.1", "0 B", "4 KB", false),
-    ("Desk-Laptop", "192.168.1.20", "1.9 GB", "12 MB", true),
-    ("", "192.168.1.31", "2 KB", "96 KB", false),
-];
-
-pub fn bottom() -> BottomScreen {
-    screen(&[("", "192.168.1.20", "1.9 GB", "12 MB", true), ("", "192.168.1.31", "2 KB", "96 KB", false)])
+/// The card's facts under the app's labels.
+fn facts(values: [&str; 5]) -> Vec<Pair> {
+    let labels = [Label::HomeReceived, Label::FactSent, Label::FactSdFree, Label::FactNandFree, Label::FactUptime];
+    labels.into_iter().zip(values).map(|(label, value)| Pair::new(text(label), value)).collect()
 }
 
-/// The widest facts and the longest addresses.
-fn widest_top() -> TopScreen {
-    let mut screen = home_top();
+fn plaque(label: Label, value: &str) -> Plaque {
+    Plaque { fact: Pair::new(text(label), value), is_warning: false }
+}
+
+fn warning(label: Label, value: &str) -> Plaque {
+    Plaque { is_warning: true, ..plaque(label, value) }
+}
+
+/// When the LCDs go dark, the network, and the port.
+fn values(dark: &str, network: &str) -> Vec<Plaque> {
+    let port = text(Label::HomeBonjour);
+    vec![
+        plaque(Label::HomeScreensOffIn, dark),
+        plaque(Label::GaugeWifi, network),
+        plaque(Label::HomePortFact, &format!("80 · {port}")),
+    ]
+}
+
+fn clock(left: u8) -> PinClock {
+    PinClock { left, period: PERIOD }
+}
+
+fn screen(home: Home) -> TopScreen {
+    TopScreen {
+        status: Status { has_nand_access: true, ..status() },
+        ..top(Top::Home(Box::new(home)), &[(&[Key::B], "Stop")])
+    }
+}
+
+/// Serving, both PINs on, nothing running.
+pub(super) fn idle_top() -> TopScreen {
+    screen(Home {
+        serve: Serve::On,
+        note: String::new(),
+        address: own("http://kgb.local"),
+        second: own(SECOND),
+        pin: Some(own("482913")),
+        nand_pin: Some(own("246810")),
+        clock: Some(clock(18)),
+        nand_clock: Some(clock(24)),
+        facts: facts(["3.2 GB", "114.4 MB", "76.4 GB", "512.3 MB", "1:02:13"]),
+        devices: devices(&NAMED),
+        speed: AllSpeed::default(),
+        values: values("4:12", "Harbor"),
+    })
+}
+
+/// The idle screen with `change` made to its server.
+fn with(change: impl FnOnce(&mut Home)) -> TopScreen {
+    let mut screen = idle_top();
     if let Top::Home(home) = &mut screen.body {
-        home.facts = home_facts(["99:59:59", "99", "1023.9 MB", "1023.9 MB", "999.9 GB"]);
-        (home.address, home.second) = (own("http://kgb-2.local:8080"), own("http://255.255.255.254:8080"));
+        change(home);
     }
     screen
 }
 
-/// Without the system's random numbers the server stays off.
-const REFUSED: &str = "Start refused: no random numbers";
-/// A failed start names its cause.
-const START_FAILED: &str = "Start failed: not enough space";
+/// An install and what it moves.
+pub(super) fn busy_top() -> TopScreen {
+    let top = with(|home| {
+        let history = history((4.1 * MB) as u32);
+        home.speed = AllSpeed { now: jobs::RATE as u64, peak: (4.1 * MB) as u64, history };
+    });
+    let hints = vec![
+        ui::model::Hint::new(vec![Key::B], text(Label::ControlStop)),
+        ui::model::Hint::new(vec![Key::A], text(Label::ControlOptions)),
+    ];
+    TopScreen { hints, ..top }
+}
 
-/// A start with the PIN on, then wrong PINs.
+/// Stopped: every fact and both PINs keep their places.
+fn off_top() -> TopScreen {
+    let mut screen = with(|home| {
+        (home.serve, home.note) = (Serve::Off, own("Stopped"));
+        (home.address, home.second) = (text(Label::HomeNotServing), String::new());
+        (home.devices, home.facts) = (Vec::new(), facts(["0 B", "0 B", "76.4 GB", "512.3 MB", "0:12"]));
+    });
+    screen.hints = vec![ui::model::Hint::new(vec![Key::B], text(Label::ControlStart))];
+    screen
+}
+
+/// Not serving yet, and why.
+fn held_back(serve: Serve, note: &str) -> TopScreen {
+    let mut screen = off_top();
+    screen.hints = vec![ui::model::Hint::new(vec![Key::B], text(Label::ControlStop))];
+    if let Top::Home(home) = &mut screen.body {
+        (home.serve, home.note) = (serve, own(note));
+    }
+    screen
+}
+
+fn offline_top() -> TopScreen {
+    let mut screen = held_back(Serve::Waiting, &capital(Label::NoteWaitingForWifi));
+    screen.status.wifi = 0;
+    if let Top::Home(home) = &mut screen.body {
+        home.values[1] = warning(Label::GaugeWifi, &text(Label::HomeNotConnected));
+    }
+    screen
+}
+
+/// NAND access off: its PIN's row stays empty.
+fn nand_off_top() -> TopScreen {
+    let screen = with(|home| (home.nand_pin, home.nand_clock) = (None, None));
+    TopScreen { status: status(), ..screen }
+}
+
+/// PIN off: the bar warns, the row says so.
+fn pin_off_top() -> TopScreen {
+    let screen = with(|home| (home.pin, home.clock) = (None, None));
+    TopScreen { status: Status { web: WebAccess::Open, ..screen.status.clone() }, ..screen }
+}
+
+fn both_off_top() -> TopScreen {
+    let screen = with(|home| (home.pin, home.clock, home.nand_pin, home.nand_clock) = (None, None, None, None));
+    TopScreen { status: Status { web: WebAccess::Open, ..status() }, ..screen }
+}
+
+/// Both PINs in their last seconds.
+fn ending_top() -> TopScreen {
+    with(|home| (home.clock, home.nand_clock) = (Some(clock(4)), Some(clock(2))))
+}
+
+/// PINs on, no digits drawn yet.
+fn no_pins_yet_top() -> TopScreen {
+    with(|home| {
+        (home.pin, home.nand_pin) = (Some(own("--")), Some(own("--")));
+        (home.clock, home.nand_clock) = (None, None);
+    })
+}
+
+/// The name is not announced: the address stands large.
+fn no_name_top() -> TopScreen {
+    with(|home| {
+        (home.address, home.second) = (own("http://192.168.1.168:8080"), text(Label::HomeBonjourStarting));
+        home.values[2] = plaque(Label::HomePortFact, "8080");
+    })
+}
+
 fn sign_in_top() -> TopScreen {
-    let mut screen = home_top();
-    if let Top::Home(home) = &mut screen.body {
-        let lines: [log::Row; 5] = [
-            ("14:30:01", Label::LogListening, &["80"], Tone::Plain),
-            ("14:30:01", Label::LogSignInHint, &[], Tone::Plain),
-            ("14:30:03", Label::LogAuthFailed, &["192.168.1.31", "1"], Tone::Warn),
-            ("14:30:09", Label::LogAuthLocked, &["192.168.1.31"], Tone::Warn),
-            ("14:30:12", Label::LogAuthSlowed, &[], Tone::Warn),
-        ];
-        home.log = log::lines(&lines).into();
-    }
-    screen
+    with(|home| {
+        let refused = fill(Label::HomeRefusedFrom, &["3", "192.168.1.44"]);
+        home.values.push(warning(Label::HomeRefused, &refused));
+    })
 }
 
-/// A start's lines with everything on.
-fn start_top() -> TopScreen {
-    let mut screen = home_top();
-    if let Top::Home(home) = &mut screen.body {
-        let lines: [log::Row; 8] = [
-            ("14:30:01", Label::LogAppUpdated, &["0.29.15", "0.30.0"], Tone::Good),
-            ("14:30:02", Label::LogWifiConnected, &["A network name of 32 letters ...."], Tone::Plain),
-            ("14:30:02", Label::LogListening, &["8080"], Tone::Plain),
-            ("14:30:02", Label::LogSignInHint, &[], Tone::Plain),
-            ("14:30:02", Label::LogDebugStated, &[], Tone::Warn),
-            ("14:30:02", Label::LogNandAccessStated, &[], Tone::Warn),
-            ("14:30:02", Label::LogScreensOffAfter, &["15 min"], Tone::Plain),
-            ("14:30:12", Label::LogAppAvailable, &["0.30.1"], Tone::Good),
-        ];
-        home.log = log::lines(&lines).into();
-    }
-    screen
+/// The web page off, the LCDs never dark.
+fn page_off_top() -> TopScreen {
+    with(|home| {
+        home.values = values(&text(Label::SettingNever), "Harbor");
+        home.values[0] = plaque(home::SCREENS_OFF.label, &text(Label::SettingNever));
+        home.values.push(plaque(Label::HomeWebPage, &text(Label::ValueOff)));
+    })
 }
 
-fn refused_top(note: &str) -> TopScreen {
-    let mut screen = home_off_top();
-    screen.hints = hints(&[(&[Key::A], "Stop"), (&[Key::Select], "Screens off"), (&[Key::Start], "Exit")]);
-    if let Top::Home(home) = &mut screen.body {
-        home.note = own(note);
-        let line = ("14:05:40", Label::LogPasswordNotMade, &["no random numbers from the console"][..], Tone::Bad);
-        home.log = log::lines(&[line]).into();
-    }
-    screen
+fn with_devices(rows: &[Row]) -> TopScreen {
+    with(|home| home.devices = devices(rows))
 }
 
-fn refused_bottom(note: &str) -> BottomScreen {
-    let mut screen = home_off_bottom();
-    if let Bottom::Home(home) = &mut screen.body {
-        home.stops_server = true;
-        home.detail = own(note);
-    }
-    screen
+/// The longest addresses, facts, names and values.
+fn widest_top() -> TopScreen {
+    with(|home| {
+        (home.address, home.second) = (own("http://255.255.255.254:8080"), own("http://255.255.255.254:8080"));
+        home.facts = facts(["1,023.9 MB", "1,023.9 MB", "1,023.9 GB", "1,023.9 MB", "99:59:59"]);
+        home.devices = devices(&WIDEST);
+        let fastest = (99.9 * MB) as u32;
+        home.speed = AllSpeed { now: fastest.into(), peak: fastest.into(), history: history(fastest) };
+        home.values = values("15:00", "A network name of 32 letters ....");
+        let refused = fill(Label::HomeRefusedFrom, &["99", "255.255.255.255"]);
+        home.values.push(warning(Label::HomeRefused, &refused));
+    })
 }
 
-/// A on Stop while devices transfer.
+/// B on Stop while devices transfer.
 fn stop_prompt() -> Prompt {
     Prompt {
         title_warning: None,
@@ -152,269 +237,84 @@ fn stop_prompt() -> Prompt {
     }
 }
 
-/// A Link prompt: title, name, lines and keys.
-fn link_prompt(title: &str, name: &str, lines: Vec<Line>, keys: (Option<String>, Option<String>, String)) -> Prompt {
-    let (confirm, alternative, cancel) = keys;
-    Prompt {
-        title_warning: None,
-        subtitle: String::new(),
-        title: own(title),
-        name: own(name),
-        lines,
-        cancel: Command::new(Key::B, cancel),
-        facts: Vec::new(),
-        choices: Vec::new(),
-        cursor: 0,
-        alternative: alternative.map(|label| Command::new(Key::X, label)),
-        icon: None,
-        confirm: confirm.map(|label| Command::new(Key::Y, label)),
-        is_dangerous: false,
-        hint: String::new(),
-    }
+fn asked(prompt: Prompt) -> BottomScreen {
+    BottomScreen { prompt: Some(prompt.into()), ..jobs::tab(&jobs::busy(), Some(0)) }
 }
 
-/// Hosts of links: short, long, and an address.
-const HOST: &str = "files.example.com";
-const LONG_HOST: &str = "downloads.eu-west-mirror-number-seven.cdn.files.example.com";
-const ADDRESS: &str = "192.168.1.20";
-
-/// A lone link: its host, then its name.
-fn one_link(host: &str) -> Vec<Line> {
-    vec![Line::link(host, ""), Line::new(own("lantern-quest.cia"), Tone::Plain)]
+pub(super) fn bottom() -> BottomScreen {
+    jobs::idle()
 }
 
-/// The muted row counting the links left out.
-fn and_more(count: usize) -> Line {
-    Line::new(fill(Label::HomeAndMore, &[&texts::language().marks().count(count as u64)]), Tone::Muted)
+/// The touch screen of a server that is off.
+pub(super) fn off_bottom() -> BottomScreen {
+    BottomScreen { flow: None, ..jobs::with(bottom(), |tab| (tab.stops_server, tab.is_serving) = (false, false)) }
 }
 
-/// `count` link rows; past five, four and a count.
-fn link_rows(count: usize) -> Vec<Line> {
-    let names = ["lantern-quest.cia", "tool.3dsx", "puzzle-pack.cia", "theme-maker.3dsx", "map-viewer.cia"];
-    let hosts = [HOST, ADDRESS, LONG_HOST];
-    let fits = if count <= names.len() { count } else { names.len() - 1 };
-    let rows = (0..fits).map(|i| Line::link(hosts[i % hosts.len()], names[i]));
-    let more = (fits < count).then(|| and_more(count - fits));
-    rows.chain(more).collect()
-}
-
-/// Remote install: scan, type, or kept links.
-fn link_chooser(last: Option<Vec<Line>>) -> Prompt {
-    let button = |key: Key, label: Label, is_enabled: bool| Choice {
-        label: text(label),
-        value: String::new(),
-        tone: Tone::Plain,
-        is_on: false,
-        is_enabled,
-        key: Some(key),
-    };
-    let choices = vec![
-        button(Key::A, Label::ButtonScanCode, true),
-        button(Key::Y, Label::ButtonTypeLink, true),
-        button(Key::X, Label::ButtonLastLink, last.is_some()),
-    ];
-    Prompt {
-        choices,
-        cancel: Command::new(Key::B, text(Label::ButtonCancel)),
-        ..link_prompt(&text(Label::PromptRemoteInstall), "", last.unwrap_or_default(), (None, None, String::new()))
-    }
-}
-
-/// The question after the keyboard: host and path end.
-fn link_question(links: usize, lines: Vec<Line>) -> Prompt {
-    let title = match links {
-        1 => text(Label::PromptInstallOne),
-        many => texts::language().locale().counted(Label::PromptInstallMany, many),
-    };
-    let keys = (Some(text(Label::ButtonInstall)), None, text(Label::ButtonCancel));
-    link_prompt(&title, "", lines, keys)
-}
-
-/// A refused line, named as the prompt names it.
-fn link_refused(name: &str, cause: Label) -> Prompt {
-    let said = |label: Label, tone: Tone| Line::new(capital(label), tone);
-    let lines = vec![said(cause, Tone::Plain), said(Label::FixCheckLink, Tone::Muted)];
-    let keys = (None, None, text(Label::ButtonBack));
-    link_prompt(&text(Label::PromptCannotInstall), name, lines, keys)
-}
-
-fn link_screens() -> Vec<(&'static str, BottomScreen)> {
-    let over = |prompt: Prompt| BottomScreen { prompt: Some(prompt.into()), ..screen(&NAMED) };
-    let kept = vec![Line::link(HOST, "lantern-quest.cia"), and_more(2)];
-    vec![
-        ("home-link-chooser", over(link_chooser(Some(kept.clone())))),
-        ("home-link-chooser-type-lit", over(Prompt { cursor: 1, ..link_chooser(Some(kept)) })),
-        ("home-link-chooser-one", over(link_chooser(Some(one_link(LONG_HOST))))),
-        ("home-link-chooser-none", over(link_chooser(None))),
-        ("home-link-question", over(link_question(1, one_link(HOST)))),
-        // The scan samples' code, read.
-        ("home-link-question-address", over(link_question(1, one_link(ADDRESS)))),
-        ("home-link-question-long", over(link_question(1, one_link(LONG_HOST)))),
-        ("home-link-question-3", over(link_question(3, link_rows(3)))),
-        ("home-link-question-5", over(link_question(5, link_rows(5)))),
-        ("home-link-question-many", over(link_question(8, link_rows(8)))),
-        (
-            "home-link-refused",
-            over(link_refused("ftp://files.example.com/lantern-quest.cia", Label::ErrorLinkUnsupported)),
-        ),
-        // Plain words in a code get a scheme in front.
-        (
-            "home-link-refused-words",
-            over(link_refused("http://Meet at the north gate at noon", Label::ErrorLinkInvalid)),
-        ),
-        (
-            "home-link-refused-credentials",
-            over(link_refused("https://files.example.com/lantern-quest.cia", Label::ErrorLinkCredentials)),
-        ),
-    ]
-}
-
-/// Home under a question: its keys on the key line.
-fn asking_top(keys: &[(Key, Label)]) -> TopScreen {
-    let hints = keys.iter().map(|(key, label)| Hint::new(vec![*key], text(*label))).collect();
-    TopScreen { hints, ..home_top() }
-}
-
-/// Home's tops under the chooser, a question and a refusal.
-fn link_tops() -> [(&'static str, TopScreen); 5] {
-    // The chooser's buttons show their keys: A and B only.
-    let chooser = [(Key::B, Label::ButtonCancel), (Key::A, Label::ButtonSelect)];
-    let question = [(Key::B, Label::ButtonCancel)];
-    [
-        ("home-link-chooser", asking_top(&chooser)),
-        ("home-link-chooser-type-lit", asking_top(&chooser)),
-        ("home-link-chooser-none", asking_top(&chooser)),
-        ("home-link-question-address", asking_top(&question)),
-        ("home-link-refused-words", asking_top(&[(Key::B, Label::ButtonBack)])),
-    ]
-}
-
-fn stop_top() -> TopScreen {
-    let hints = vec![Hint::new(vec![Key::B], own("Cancel"))];
-    TopScreen { hints, ..home_top() }
-}
-
-/// Home with both the page PIN and NAND PIN.
-fn both_pins_top() -> TopScreen {
-    let mut screen = home_top();
-    screen.status = ui::model::Status { is_debug: true, has_nand_access: true, ..screen.status };
-    if let Top::Home(home) = &mut screen.body {
-        home.pin = Some(own("482913"));
-        // Both turn in the same second.
-        (home.nand_pin, home.nand_clock) = (Some(own("246810")), home.clock);
-        let lines: [log::Row; 6] = [
-            ("14:30:01", Label::LogWifiConnected, &["Home"], Tone::Plain),
-            ("14:30:02", Label::LogListening, &["80"], Tone::Plain),
-            ("14:30:02", Label::LogSignInHint, &[], Tone::Plain),
-            ("14:30:02", Label::LogDebugStated, &[], Tone::Warn),
-            ("14:30:02", Label::LogNandAccessStated, &[], Tone::Warn),
-            ("14:30:02", Label::LogScreensOffAfter, &["5 min"], Tone::Plain),
-        ];
-        home.log = log::lines(&lines).into();
-    }
-    screen
-}
-
-/// Home with page PIN off and NAND access on.
-fn nand_pin_only_top() -> TopScreen {
-    let mut screen = home_top();
-    screen.status =
-        ui::model::Status { is_debug: true, has_nand_access: true, web: ui::model::WebAccess::Open, ..screen.status };
-    if let Top::Home(home) = &mut screen.body {
-        (home.pin, home.clock) = (None, None);
-        (home.nand_pin, home.nand_clock) = (Some(own("246810")), Some(PinClock { left: 4, period: 30 }));
-        let lines: [log::Row; 4] = [
-            ("14:30:01", Label::LogWifiConnected, &["Home"], Tone::Plain),
-            ("14:30:02", Label::LogListening, &["80"], Tone::Plain),
-            ("14:30:02", Label::LogDebugOn, &[], Tone::Warn),
-            ("14:30:05", Label::LogNandAccessOn, &[], Tone::Warn),
-        ];
-        home.log = log::lines(&lines).into();
-    }
-    screen
-}
-
-/// Home before either PIN is drawn.
-fn no_pins_yet_top() -> TopScreen {
-    let mut screen = both_pins_top();
-    if let Top::Home(home) = &mut screen.body {
-        (home.pin, home.clock) = (Some(own("--")), None);
-        (home.nand_pin, home.nand_clock) = (Some(own("--")), None);
-    }
-    screen
+/// Not serving, though Stop is what the button does.
+fn held_back_bottom(is_online: bool) -> BottomScreen {
+    BottomScreen { flow: None, ..jobs::with(bottom(), |tab| (tab.is_online, tab.is_serving) = (is_online, false)) }
 }
 
 pub fn tops() -> Vec<(&'static str, TopScreen)> {
-    let widest = ("home-widest", widest_top());
-    let (refused, failed) = (("home-refused", refused_top(REFUSED)), ("home-start-failed", refused_top(START_FAILED)));
-    let names = [("home-names", home_top()), ("home-names-long", home_top()), ("home-router", home_top())];
-    let asked = [("home-stop-ask", stop_top()), ("home-sign-in", sign_in_top()), ("home-start", start_top())];
-    let pins = [
-        ("home-both-pins", both_pins_top()),
-        ("home-nand-pin-only", nand_pin_only_top()),
+    let done = || TopScreen { hints: busy_top().hints, ..idle_top() };
+    let states = vec![
+        ("home", idle_top()),
+        ("home-off", off_top()),
+        ("home-restarting", held_back(Serve::Off, &capital(Label::NoteRestarting))),
+        ("home-start-failed", held_back(Serve::Off, "Start failed: not enough space on the SD card")),
+        ("home-offline", offline_top()),
+        ("home-nand-off", nand_off_top()),
+        ("home-pin-off", pin_off_top()),
+        ("home-both-off", both_off_top()),
+        ("home-pins-ending", ending_top()),
         ("home-no-pins-yet", no_pins_yet_top()),
+        ("home-no-name", no_name_top()),
+        ("home-sign-in", sign_in_top()),
+        ("home-page-off", page_off_top()),
+        ("home-no-device", with_devices(&[])),
+        ("home-one", with_devices(&MANY[..1])),
+        ("home-three", with_devices(&MANY[..3])),
+        ("home-five", with_devices(&MANY)),
+        ("home-widest", widest_top()),
+        ("home-stop-ask", links::asking_top(&[(Key::B, Label::ButtonCancel)])),
     ];
-    let offline = ("home-offline", offline_top());
-    names.into_iter().chain([widest, refused, failed, offline]).chain(asked).chain(pins).chain(link_tops()).collect()
+    let running = ["home-installing", "home-waiting", "home-odd", "home-items", "home-paused", "home-unfinished"];
+    let running = running.into_iter().chain(["home-long", "home-figures", "home-scan", "home-planned"]);
+    let over = ["home-failed", "home-done", "home-long-failed", "home-kinds-end", "home-warned", "home-undoable"];
+    let over = over.into_iter().chain(["home-cancelled"]);
+    let still = ["home-kinds", "home-empty"].into_iter().map(|name| (name, idle_top()));
+    states
+        .into_iter()
+        .chain(running.map(|name| (name, busy_top())))
+        .chain(over.map(|name| (name, done())))
+        .chain(still)
+        .chain(links::tops())
+        .collect()
 }
 
 pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
-    let more: [Row; 5] = [
-        ("Desk-Laptop", "192.168.1.20", "1.9 GB", "12 MB", true),
-        ("Guest Phone 15 Pro Max", "192.168.1.144", "48 MB", "3.1 GB", true),
-        ("", "192.168.1.31", "2 KB", "96 KB", false),
-        ("Office PC", "192.168.1.44", "310 MB", "0 B", false),
-        ("", "192.168.1.52", "5.2 MB", "820 KB", false),
-    ];
-    let mut all = vec![
+    let states = vec![
         ("home", bottom()),
-        ("home-names", screen(&NAMED)),
-        ("home-names-long", screen(&LONG)),
-        ("home-router", screen(&ROUTER)),
-        ("home-one", screen(&more[..1])),
-        ("home-three", screen(&more[..3])),
-        ("home-five", screen(&more)),
-        ("home-widest", screen(&WIDEST)),
-        ("home-refused", refused_bottom(REFUSED)),
-        ("home-start-failed", refused_bottom(START_FAILED)),
-        ("home-stop-ask", BottomScreen { prompt: Some(stop_prompt().into()), ..screen(&NAMED) }),
-        ("home-offline", offline_bottom()),
+        ("home-off", off_bottom()),
+        ("home-restarting", held_back_bottom(true)),
+        ("home-start-failed", held_back_bottom(true)),
+        ("home-offline", held_back_bottom(false)),
+        ("home-stop-ask", asked(stop_prompt())),
     ];
-    all.extend(link_screens());
-    all
-}
-
-/// Without Wi-Fi: the server waits, Remote install is dimmed.
-fn offline_bottom() -> BottomScreen {
-    let mut screen = home_off_bottom();
-    if let Bottom::Home(home) = &mut screen.body {
-        (home.stops_server, home.is_online, home.detail_tone) = (true, false, Tone::Warn);
-        home.detail = capital(Label::NoteWaitingForWifi);
-    }
-    screen
-}
-
-/// The top screen while the server waits for Wi-Fi.
-fn offline_top() -> TopScreen {
-    let mut screen = home_off_top();
-    screen.status.wifi = 0;
-    screen.hints = hints(&[(&[Key::A], "Stop"), (&[Key::Select], "Screens off"), (&[Key::Start], "Exit")]);
-    if let Top::Home(home) = &mut screen.body {
-        (home.serve, home.note) = (Serve::Waiting, capital(Label::NoteWaitingForWifi));
-    }
-    screen
-}
-
-/// The touch screen while the server is off.
-pub(super) fn home_off_bottom() -> BottomScreen {
-    let body = HomeControls {
-        is_serving: false,
-        stops_server: false,
-        detail: detail("8080"),
-        detail_tone: Tone::Muted,
-        is_online: true,
-        model: own("New 3DS XL"),
-        devices: Vec::new(),
-    };
-    BottomScreen { tab: Tab::Home, body: Bottom::Home(body), prompt: None, flow: None, held: None }
+    let same = [
+        "home-nand-off",
+        "home-pin-off",
+        "home-both-off",
+        "home-pins-ending",
+        "home-no-pins-yet",
+        "home-no-name",
+        "home-sign-in",
+        "home-page-off",
+        "home-no-device",
+        "home-one",
+        "home-three",
+        "home-five",
+        "home-widest",
+    ];
+    states.into_iter().chain(same.map(|name| (name, bottom()))).chain(jobs::bottoms()).chain(links::bottoms()).collect()
 }

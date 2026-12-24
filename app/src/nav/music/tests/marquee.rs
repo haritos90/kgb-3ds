@@ -230,6 +230,10 @@ fn overlays_suppress_mini_marquee_and_keep_pace_still() {
     bench.press(Key::B);
 
     let now = Instant::now();
+    let is_still = |bench: &mut Bench, after: u64| {
+        let flow = bench.screens_at(now + Duration::from_secs(after)).1.flow;
+        flow.is_none_or(|flow| !flow.has_marquee && flow.steps == 0)
+    };
     assert!(bench.nav.has_mini_marquee(&bench.app));
     assert_eq!(bench.nav.pace(&bench.app, &bench.view), Pace::Moving);
     assert_eq!(bench.screens_at(now).1.flow.unwrap().marquee_steps, 0);
@@ -239,7 +243,7 @@ fn overlays_suppress_mini_marquee_and_keep_pace_still() {
     bench.nav.ask = Some(Ask::SignOutAll);
     assert!(!bench.nav.has_mini_marquee(&bench.app));
     assert!(matches!(bench.nav.pace(&bench.app, &bench.view), Pace::Still { .. }));
-    assert_eq!(bench.screens_at(now + Duration::from_secs(4)).1.flow, None);
+    assert!(is_still(&mut bench, 4));
     bench.nav.ask = None;
     assert_eq!(bench.screens_at(now + Duration::from_secs(5)).1.flow.unwrap().marquee_steps, 0);
 
@@ -248,7 +252,7 @@ fn overlays_suppress_mini_marquee_and_keep_pace_still() {
     bench.nav.qr = Some(code);
     assert!(!bench.nav.has_mini_marquee(&bench.app));
     assert!(matches!(bench.nav.pace(&bench.app, &bench.view), Pace::Still { .. }));
-    assert_eq!(bench.screens_at(now + Duration::from_secs(6)).1.flow, None);
+    assert!(is_still(&mut bench, 6));
     bench.nav.qr = None;
     assert_eq!(bench.screens_at(now + Duration::from_secs(7)).1.flow.unwrap().marquee_steps, 0);
 
@@ -256,7 +260,7 @@ fn overlays_suppress_mini_marquee_and_keep_pace_still() {
     bench.nav.updated("0.35.0", &bench.app.state.settings());
     assert!(!bench.nav.has_mini_marquee(&bench.app));
     assert!(matches!(bench.nav.pace(&bench.app, &bench.view), Pace::Still { .. }));
-    assert_eq!(bench.screens_at(now + Duration::from_secs(8)).1.flow, None);
+    assert!(is_still(&mut bench, 8));
     bench.press(Key::B);
     assert_eq!(bench.screens_at(now + Duration::from_secs(9)).1.flow.unwrap().marquee_steps, 0);
 
@@ -265,7 +269,7 @@ fn overlays_suppress_mini_marquee_and_keep_pace_still() {
     assert!(bench.nav.setup.is_asking());
     assert!(!bench.nav.has_mini_marquee(&bench.app));
     assert!(matches!(bench.nav.pace(&bench.app, &bench.view), Pace::Still { .. }));
-    assert_eq!(bench.screens_at(now + Duration::from_secs(10)).1.flow, None);
+    assert!(is_still(&mut bench, 10));
     bench.nav.setup = Setup::new(&Settings::default(), false);
     assert_eq!(bench.screens_at(now + Duration::from_secs(11)).1.flow.unwrap().marquee_steps, 0);
 
@@ -273,7 +277,7 @@ fn overlays_suppress_mini_marquee_and_keep_pace_still() {
     bench.nav.open_scan(&bench.app, Caller::RemoteInstall);
     assert!(bench.nav.scan.is_open());
     assert!(!bench.nav.has_mini_marquee(&bench.app));
-    assert_eq!(bench.screens_at(now + Duration::from_secs(12)).1.flow, None);
+    assert!(is_still(&mut bench, 12));
     bench.press(Key::B);
     bench.nav.ask = None;
     assert!(bench.nav.has_mini_marquee(&bench.app));

@@ -174,7 +174,7 @@ impl Tickets {
         page(Label::HeadUnusedTickets, note, self.rows(), self.offset)
     }
 
-    /// Removes `tickets` as an Activity job, each kept for Undo.
+    /// Removes `tickets` as a job, each kept for Undo.
     pub fn remove(&mut self, app: &App, tickets: Vec<Unused>) {
         if let Some(failure) = refusal(app, !self.removal.is_free(), true) {
             app.refusals.because(Toast::NotStarted, failure);

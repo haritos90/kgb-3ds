@@ -1,4 +1,4 @@
-//! Activity's one list: running, queued, then finished work.
+//! The one list of jobs: running, queued, then finished.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -46,7 +46,7 @@ pub struct Place {
 }
 
 /// The work a cursor rests on, followed between sections.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Mark {
     /// A transfer, and the work it does.
     Transfer { id: u32, job: Job },

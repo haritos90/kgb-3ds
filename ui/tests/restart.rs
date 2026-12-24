@@ -47,8 +47,8 @@ fn a_waiting_switch_draws_its_note_where_its_default_was() {
 
 #[test]
 fn the_planned_restart_opens_when_done_and_is_listed_second() {
-    assert_eq!(touch(&sample("activity-when-done-server"), 250, 182), Some(Touch::Key(Key::Select)));
-    let list = sample("activity-when-done-server-list");
+    assert_eq!(touch(&sample("when-done-server"), 120, 180), Some(Touch::WhenDone));
+    let list = sample("when-done-list-server");
     assert_eq!(touch(&list, 100, 94), Some(Touch::Row(1)));
     assert_eq!(touch(&list, 275, 43), Some(Touch::Key(Key::B)));
 }

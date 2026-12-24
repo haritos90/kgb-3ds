@@ -203,7 +203,7 @@ fn yes_changes_exactly_one_byte_and_offers_the_restart_that_applies_it() {
 }
 
 #[test]
-fn the_log_and_activity_show_the_save_and_the_old_file_is_kept() {
+fn the_log_and_the_jobs_show_the_save_and_the_old_file_is_kept() {
     let mut bench = on_luma("patching-kept", Some(true), Some(ON));
     options(&mut bench);
     bench.tap(Touch::Switch(ROW));
@@ -321,14 +321,14 @@ fn details_shows_the_saved_value_at_once_before_the_next_scan_ends() {
 }
 
 #[test]
-fn undoing_from_activity_between_ticks_refreshes_titles_without_looping() {
+fn undoing_from_the_jobs_between_ticks_refreshes_titles_without_looping() {
     let mut bench = on_luma("patching-undo-tick", Some(true), Some(ON));
     options(&mut bench);
     bench.tap(Touch::Switch(ROW));
     answered_yes(&mut bench);
     bench.press(Key::B);
     assert_eq!(fact(&mut bench), "Off (after restart)");
-    bench.tap(Touch::Tab(Tab::Activity));
+    bench.tap(Touch::Tab(Tab::Home));
     bench.screens();
     let entries = server::undo::entries(bench.app.storages.as_ref(), &bench.app.state).unwrap();
     crate::undo::restore(&bench.app, entries[0].id);
@@ -358,7 +358,7 @@ fn leaving_titles_before_save_finishes_drains_it_and_drops_the_restart_prompt() 
     confirm(&mut bench);
     assert!(bench.nav.ask.is_none() && card(&bench) == OFF);
     // Switch away before Titles prepares the finished save.
-    bench.tap(Touch::Tab(Tab::Activity));
+    bench.tap(Touch::Tab(Tab::Home));
     bench.screens();
     assert!(bench.nav.ask.is_none() && bench.nav.titles.patching.saving.is_free(), "drained off Titles");
     let entries = server::undo::entries(bench.app.storages.as_ref(), &bench.app.state).unwrap();

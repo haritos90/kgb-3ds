@@ -115,7 +115,7 @@ pub struct App {
     pub next_start: Option<Instant>,
     /// The settings the running server started with.
     pub served_settings: Option<Settings>,
-    /// What the running server restarts into once Activities end.
+    /// What the running server restarts into once jobs end.
     waiting: Option<Settings>,
     /// Why the running server restarts once no transfer runs.
     renewal: Option<Note>,

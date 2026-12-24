@@ -2,11 +2,6 @@
 
 #![expect(clippy::large_unopt_stack_frames, clippy::panic, reason = "host-only preview and test sample builders")]
 
-mod activity;
-mod activity_downloads;
-mod activity_paths;
-mod activity_sizes;
-mod activity_times;
 mod browse;
 mod browse_bottom;
 mod catalog;
@@ -26,9 +21,9 @@ mod game_patching;
 mod held;
 mod home;
 mod install_counts;
-mod installs;
-mod job_kinds;
+mod job_options;
 mod jobs;
+mod links;
 mod lists;
 pub mod log;
 pub mod motion;
@@ -37,7 +32,6 @@ mod nand;
 pub mod notes;
 mod notice;
 pub mod numbers;
-mod page_pin;
 pub mod pager;
 mod paste;
 pub mod picture;
@@ -74,10 +68,9 @@ mod undo;
 mod updates;
 
 use server::time::DateFormat;
-use ui::lang::Label;
 use ui::model::{
-    Bottom, BottomScreen, Hint, Home, Icon, Key, List, Menu, MenuRow, Opens, Pair, PinClock, Serve, SettingHelp,
-    Status, Tab, Tone, Top, TopScreen, WebAccess,
+    Bottom, BottomScreen, Hint, Icon, Key, List, Menu, MenuRow, Opens, Pair, SettingHelp, Status, Tab, Tone, Top,
+    TopScreen, WebAccess,
 };
 
 use system::{system_old_top, system_top};
@@ -90,11 +83,6 @@ const LONG_TITLE: &str = "The Harbor Lights: Lantern of Dusk 3D Master Voyage Co
 
 fn own(text: &str) -> String {
     text.to_string()
-}
-
-/// A sample row's size: the whole when waiting, else none.
-fn sized(kind: ui::model::Kind) -> ui::model::RowSize {
-    if kind == ui::model::Kind::Queued { ui::model::RowSize::Whole } else { ui::model::RowSize::None }
 }
 
 fn pairs(list: &[(&str, &str)]) -> Vec<Pair> {
@@ -138,40 +126,13 @@ fn status() -> Status {
     }
 }
 
-/// Home's facts under the app's labels: uptime, devices, amounts.
-fn home_facts(values: [&str; 5]) -> Vec<Pair> {
-    let labels = [Label::FactUptime, Label::HomeDevices, Label::FactReceived, Label::FactSent, Label::FactSdFree];
-    labels.into_iter().zip(values).map(|(label, value)| Pair::new(text(label), value)).collect()
-}
-
 fn top(body: Top, list: &[(&[Key], &str)]) -> TopScreen {
     TopScreen { status: status(), body, hints: hints(list), has_tabs: true, screenshot: None, held: None }
 }
 
+/// The first tab's top screen, with nothing running.
 fn home_top() -> TopScreen {
-    let body = Home {
-        serve: Serve::On,
-        note: String::new(),
-        address: own("http://kgb.local"),
-        second: own("http://192.168.1.168"),
-        pin: Some(own("112233")),
-        nand_pin: None,
-        clock: Some(PinClock { left: 18, period: 30 }),
-        nand_clock: None,
-        facts: home_facts(["1:02:13", "2", "3.2 GB", "114.4 MB", "76.4 GB"]),
-        log: log::lines(&log::LOG[..9]).into(),
-    };
-    let list: &[(&[Key], &str)] =
-        &[(&[Key::A], "Stop"), (&[Key::X], "QR"), (&[Key::Select], "Screens off"), (&[Key::Start], "Exit")];
-    top(Top::Home(body), list)
-}
-
-/// Home whose log holds one line of each type.
-fn home_types() -> TopScreen {
-    let mut screen = home_top();
-    let Top::Home(home) = &mut screen.body else { panic!() };
-    home.log = log::lines(log::TYPES).into();
-    screen
+    home::idle_top()
 }
 
 /// A sample speed line, a sample a second.
@@ -269,28 +230,6 @@ fn with_status(
 /// The bottom line while a value list is open.
 fn picking(screen: TopScreen) -> TopScreen {
     TopScreen { hints: hints(&[(&[Key::A], "Select"), (&[Key::B], "Back")]), ..screen }
-}
-
-fn home_off_top() -> TopScreen {
-    let mut top_screen = home_top();
-    top_screen.status = Status { battery: Some(12), is_charging: false, wifi: 1, ..status() };
-    top_screen.hints =
-        hints(&[(&[Key::A], "Start"), (&[Key::X], "QR"), (&[Key::Select], "Screens off"), (&[Key::Start], "Exit")]);
-    if let Top::Home(h) = &mut top_screen.body {
-        *h = Home {
-            serve: Serve::Off,
-            note: own("Stopped"),
-            address: text(Label::HomeNotServing),
-            second: String::new(),
-            pin: None,
-            nand_pin: None,
-            clock: None,
-            nand_clock: None,
-            facts: home_facts(["0:12", "0", "0 B", "0 B", "--"]),
-            log: log::lines(&[("14:05:40", Label::LogServerStopped, &["stopped"], Tone::Plain)]).into(),
-        };
-    }
-    top_screen
 }
 
 pub use self::catalog::{bottoms, tops};

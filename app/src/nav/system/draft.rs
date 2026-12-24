@@ -55,7 +55,6 @@ pub(super) fn applied(edit: &Edit<Settings>, current: &Settings) -> Settings {
         has_list_check,
         has_games_check,
         undo_space,
-        home_log,
         system_log,
         screenshot_keys,
         screenshots,

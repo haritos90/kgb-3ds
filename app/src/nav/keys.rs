@@ -117,7 +117,7 @@ impl Keys {
             Some(Touch::Pan { x, y }) => pan = Some((x, y)),
             Some(Touch::Seek(at)) => seek = Some(at),
             Some(Touch::Volume(level)) => volume = Some(level),
-            Some(Touch::Playing) | None => {}
+            Some(Touch::Playing | Touch::WhenDone) | None => {}
         }
         let pad =
             |keys: Buttons| i32::from(keys.contains(Buttons::DPAD_DOWN)) - i32::from(keys.contains(Buttons::DPAD_UP));
@@ -179,12 +179,22 @@ impl Keys {
             || self.step.is_some()
             || self.seek.is_some()
             || self.volume.is_some();
-        (self.down - allowed).is_empty() && !is_tapped && !self.is_search && !self.is_playing() && self.pan.is_none()
+        (self.down - allowed).is_empty()
+            && !is_tapped
+            && !self.is_search
+            && !self.is_playing()
+            && !self.is_when_done()
+            && self.pan.is_none()
     }
 
     /// The mini-player strip was tapped.
     pub fn is_playing(&self) -> bool {
         self.touch == Some(Touch::Playing)
+    }
+
+    /// The control of what follows the last job was tapped.
+    pub fn is_when_done(&self) -> bool {
+        self.touch == Some(Touch::WhenDone)
     }
 
     /// A tap came in, on a button or not.

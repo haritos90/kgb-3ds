@@ -24,7 +24,7 @@ use server::storage::{GAMES_FILE, LAST_LINKS_FILE};
 use server::time::Formats;
 use server::titles::started::{self, Jump};
 use server::undo::{self, Deleting, Item};
-use ui::model::{Key, Tab, Touch};
+use ui::model::{Bottom, JobLine, Key, Tab, Touch};
 
 use super::bench::root;
 use super::{Bench, Fake, GuardedFs, MainThreadGuard, answered, card, game_row, games_signer, games_site};
@@ -309,7 +309,7 @@ fn undo_lock_contention_never_stalls_main_ui_ticks() {
     });
     entered.wait();
 
-    // Ticks, undo shrink and Activity forget stay under 50 ms.
+    // Ticks, undo shrink and forgetting stay under 50 ms.
     let started = Instant::now();
     bench.app.tick(false);
     bench.view.status.sample_shown(&bench.app, true);
@@ -324,16 +324,15 @@ fn undo_lock_contention_never_stalls_main_ui_ticks() {
     bench.press(Key::B);
     bench.press(Key::B);
 
-    open_tab(&mut bench, Tab::Activity);
-    bench.screens();
+    open_tab(&mut bench, Tab::Home);
     for _ in 0..8 {
-        if matches!(&bench.screens().1.body, ui::model::Bottom::JobPanel(panel) if panel.item.as_ref().is_some_and(|item| item.name == "sample.txt"))
-        {
+        bench.press(Key::Down);
+        let Bottom::Home(home) = bench.screens().1.body else { panic!("not the first tab") };
+        if home.jobs.lines.iter().any(|line| matches!(line, JobLine::Open(open) if open.row.name == "sample.txt")) {
             break;
         }
-        bench.press(Key::Down);
     }
-    bench.press(Key::X);
+    bench.press(Key::A);
     bench.screens();
     bench.press(Key::Right);
     bench.press(Key::A);

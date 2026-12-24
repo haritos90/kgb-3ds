@@ -7,7 +7,7 @@ use crate::model::List;
 
 /// Progress bars by weight: a rule, then thin to thick.
 pub(super) const RULE: i32 = 2;
-pub(super) const THIN: i32 = 4;
+pub(super) const THIN: i32 = 3;
 pub(super) const SLIM: i32 = 5;
 pub(super) const NORMAL: i32 = 6;
 pub(super) const THICK: i32 = 8;

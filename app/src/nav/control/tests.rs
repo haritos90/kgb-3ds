@@ -83,12 +83,12 @@ fn a_held_key_lights_where_the_page_names_it() {
     let mut listed = files("light-files", &["notes.txt"]);
     assert_eq!(lit(&mut listed, Key::A), Some(Key::A), "A opens the file");
     assert_eq!(lit(&mut listed, Key::L), Some(Key::L), "L R switch tabs");
-    // Activity names no A; its rows do not light.
-    let mut activity = on("light-activity", Tab::Activity);
-    assert!(!activity.screens().0.names(Key::A));
-    assert_eq!(lit(&mut activity, Key::A), None);
+    // With no job selected, the first tab names no A.
+    let mut server = on("light-server", Tab::Home);
+    assert!(!server.screens().0.names(Key::A));
+    assert_eq!(lit(&mut server, Key::A), None);
     // X and Y are named by their own buttons.
-    assert_eq!(lit(&mut activity, Key::X), Some(Key::X));
+    assert_eq!(lit(&mut server, Key::X), Some(Key::X));
     let mut settings = on("light-settings", Tab::System);
     assert_eq!(lit(&mut settings, Key::A), Some(Key::A), "A opens a System row");
     settings.press(Key::Down);
@@ -103,11 +103,11 @@ fn a_held_key_lights_where_the_page_names_it() {
 
 #[test]
 fn under_options_or_a_question_the_list_above_stays_dark() {
-    let mut activity = on("light-activity-options", Tab::Activity);
-    let job = activity.app.state.begin(Job::new(Kind::Upload, Subject::Name("game.cia".into())), 1, Reach::Anywhere);
-    activity.press(Key::X);
-    let (top, bottom) = light(Some(Held::Key(Key::A)), activity.screens());
-    assert!(matches!((&top.body, &bottom.body), (Top::Jobs(_), Bottom::Grid(_))), "Options over the jobs");
+    let mut server = on("light-server-options", Tab::Home);
+    let job = server.app.state.begin(Job::new(Kind::Upload, Subject::Name("game.cia".into())), 1, Reach::Anywhere);
+    server.press(Key::A);
+    let (top, bottom) = light(Some(Held::Key(Key::A)), server.screens());
+    assert!(matches!((&top.body, &bottom.body), (Top::Home(_), Bottom::Grid(_))), "Options over the jobs");
     assert_eq!((top.held, bottom.held), (None, Some(Held::Key(Key::A))), "the cell lights, not the job row");
     drop(job);
     let mut listed = files("light-files-question", &["notes.txt"]);
@@ -120,16 +120,13 @@ fn under_options_or_a_question_the_list_above_stays_dark() {
 #[test]
 fn a_held_dpad_direction_reaches_the_pages_arrows() {
     let mut listed = files("light-files-pad", &["a.txt", "b.txt"]);
-    let mut activity = on("light-activity-pad", Tab::Activity);
-    let job = activity.app.state.begin(Job::new(Kind::Upload, Subject::Name("game.cia".into())), 1, Reach::Anywhere);
     let mut titles = on("light-titles-pad", Tab::Titles);
-    for bench in [&mut listed, &mut activity, &mut titles] {
+    for bench in [&mut listed, &mut titles] {
         for key in [Key::Up, Key::Down, Key::Left, Key::Right] {
             let (top, bottom) = light(Some(Held::Key(key)), bench.screens());
-            let is_panel = matches!(bottom.body, Bottom::FilePanel(_) | Bottom::JobPanel(_) | Bottom::TitlePanel(_));
+            let is_panel = matches!(bottom.body, Bottom::FilePanel(_) | Bottom::TitlePanel(_));
             assert!(is_panel, "{key:?}: the arrows' panel is shown");
             assert_eq!((top.held, bottom.held), (Some(key), Some(Held::Key(key))), "{key:?}");
         }
     }
-    drop(job);
 }

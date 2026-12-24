@@ -94,7 +94,7 @@ impl<R: Read> Read for Cancellable<'_, R> {
     }
 }
 
-/// Opens an Activity row for `check`, of `steps`.
+/// Opens a job for `check`, of `steps`.
 pub(super) fn begin_row(state: &Arc<State>, check: Check, steps: u64) -> Active {
     let active = state.begin(Job::new(Kind::Check, Subject::Check(check)), steps, Reach::Anywhere);
     active.transfer.set_counts_items(true);

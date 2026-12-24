@@ -22,9 +22,8 @@ mod heading;
 mod home;
 mod home_top;
 mod ink;
-mod job_list;
-mod job_panel;
 mod job_parts;
+mod jobs;
 mod key_line;
 mod keyboard;
 mod keycap;
@@ -57,6 +56,7 @@ mod search;
 mod select;
 mod setup;
 mod sheet;
+mod speed;
 mod status_bar;
 mod store_card;
 mod store_game;
@@ -82,6 +82,7 @@ pub use diag::FACT_ROWS;
 pub use editor::{EDITOR_LAYOUT, EDITOR_ROWS, EDITOR_WINDOW, EditorLayout};
 pub use file_panel::mini_player_overflows;
 pub use files::FILE_LIST_ROWS;
+pub use jobs::{JOB_HEADING_HEIGHT, JOB_ROW_HEIGHT, JOBS_WINDOW, job_words, jobs_in_view};
 pub use keyboard::{KEY_PITCH, words_shown};
 pub use leaving::{leaving, staying};
 pub use log_rows::{LogBounds, LogEntry, LogRows};
@@ -123,15 +124,12 @@ pub const BOTTOM: (i32, i32) = (320, 240);
 /// Rows the lists on the top screen show at once.
 pub const TITLE_LIST_ROWS: usize = 8;
 pub const STORE_LIST_ROWS: usize = 8;
-pub const JOB_LIST_ROWS: usize = 6;
 pub const TICKET_LIST_ROWS: usize = 8;
 pub const MENU_ROWS: usize = 6;
 /// Log lines on the top screen.
 pub const LOG_ROWS: usize = 14;
 /// How the log scrolls: its lines and their pitch.
 pub const LOG_WINDOW: Window = Window { rows: LOG_ROWS, pitch: 13 };
-/// Log lines under the address on Home.
-pub const HOME_LOG_ROWS: usize = 9;
 /// Most rows a plain prompt card grows to hold.
 pub const PROMPT_LINE_ROWS: usize = prompt::LINE_ROWS as usize;
 /// Most rows a sheet holds when only buttons share it.

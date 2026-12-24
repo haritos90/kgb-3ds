@@ -27,7 +27,7 @@ pub use list::{HEADINGS, LIST, ListRow, is_under_its_need, setting_at};
 pub use updates::UPDATES;
 
 /// Every setting in file order; reading follows it too.
-pub static ENTRIES: [Entry; 71] = [
+pub static ENTRIES: [Entry; 70] = [
     access::PIN,
     access::LINK_LIFE,
     access::SIGN_OUT_ALL,
@@ -298,13 +298,6 @@ pub static ENTRIES: [Entry; 71] = [
             Label::SetupUndoLarge,
         ]),
     )
-    .saved(Saved::UnlessDefault),
-    Entry::new(
-        "home_log",
-        &Choice::new(|settings| settings.home_log, |settings, level| settings.home_log = level)
-            .texts(Texts::Labels(level_texts)),
-    )
-    .shown(Row::new(Group::System, Label::SettingHomeLog).naming_default())
     .saved(Saved::UnlessDefault),
     // Never chosen, it follows the debug options.
     Entry::new(

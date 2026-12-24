@@ -1,367 +1,328 @@
-//! Activity's background jobs: the `/3ds` scan and the update check.
+//! The jobs of the first tab: each kind, each state.
 
 use ui::lang::Label;
 use ui::model::{
-    Action, Bottom, BottomScreen, Command, Counts, Hint, JobDetail, JobList, JobPanel, JobRow, Key, Kind, Line, List,
-    Notice, Picker, Prompt, Tab, Tone, Top, TopScreen, WhenDone,
+    Bottom, BottomScreen, Counts, Flowing, HomeControls, JobDetail, JobLine, JobList, JobRow, Kind, Line, Stage, Tab,
+    Tone, WhenDone,
 };
+use ui::screens::{JOBS_WINDOW, clock, job_words, jobs_in_view};
 
-use super::lists::{activity, job_options, job_row, lone, marked, named, when_done};
-use super::{GB, MB, fill, history, own, text};
+use super::{GB, MB, capital, dates, fill, language, own, text};
 
-/// A failed job's ending, as its row says it.
-fn failed() -> String {
-    text(Label::JobFailed)
+/// Jobs by section, each as the list opens it.
+#[derive(Clone, Default)]
+pub(super) struct Jobs {
+    pub active: Vec<JobDetail>,
+    pub queued: Vec<JobDetail>,
+    pub done: Vec<JobDetail>,
 }
 
-pub(super) fn update_check() -> String {
-    text(Label::JobCheck)
+pub(super) const VILLA: &str = "Island Villa: New Day";
+/// The speed of every running sample.
+pub(super) const RATE: f64 = 1.9 * MB;
+/// When most samples ended.
+const ENDED: &str = "14:02";
+
+/// A job's name from its kind's label.
+pub(super) fn named(label: Label, subject: &str) -> String {
+    fill(label, &[subject])
 }
 
-pub(super) fn title_scan() -> String {
-    text(Label::JobTitles)
+/// A count of files and folders, as a job's subject.
+pub(super) fn items(count: u32) -> String {
+    language().locale().counted(Label::CountItems, count as usize)
 }
 
-/// An uninstall as the app names it: title, then parts.
-const UNINSTALL: &str = "Quarry Hunters 4 Ultimate · Base, Update, DLC";
-const UNINSTALL_BYTES: f64 = 2.8 * GB;
-const GAME: (&str, f64) = (UNINSTALL, UNINSTALL_BYTES);
-/// Its base went, its update stayed.
-const PARTLY: (&str, f64) = ("Island Villa: New Day · Base, Update", 1.5 * GB);
-const PARTLY_FREED: f64 = 1.4 / 1.5;
-
-/// Scan, check, queued install.
-fn running() -> Vec<JobRow> {
-    vec![
-        job_row(Kind::Scan, &title_scan(), 412.0 / 1240.0, 1240.0, "33% · 0:08"),
-        job_row(Kind::Check, &update_check(), 0.0, 1.0, "0 of 1"),
-        job_row(Kind::Queued, "FBI.cia", 0.0, 1.9 * MB, "Waiting"),
-    ]
+/// A row; a name with slashes is a path, split.
+fn row(kind: Kind, name: &str, note: &str, tone: Tone) -> JobRow {
+    let id = name.bytes().fold(kind as usize + 7, |sum, byte| sum.wrapping_mul(31) ^ usize::from(byte)) | 1 << 31;
+    let (folder, name) = name.rfind('/').map_or(("", name), |at| (&name[..=at], &name[at + 1..]));
+    JobRow { id, kind, folder: own(folder), name: own(name), version: String::new(), note: own(note), tone }
 }
 
-/// The newest first: the check, the scan, two installs.
-fn finished() -> Vec<JobRow> {
-    vec![
-        ok(job_row(Kind::Check, &fill(Label::JobCheckApp, &[]), 1.0, 1.0, "0.22.0 available")),
-        ok(job_row(Kind::Scan, &title_scan(), 1.0, 1309.0, "OK")),
-        marked(
-            job_row(Kind::Install, &named(Label::JobInstalled, "Checkpoint"), 1.0, 2.1 * MB, "OK"),
-            "3.8.0",
-            Tone::Good,
-        ),
-        marked(job_row(Kind::Install, "FBI", 1.0, 1.9 * MB, &failed()), "2.6.1", Tone::Bad),
-    ]
-}
-
-/// A check that failed only warns; then the scans.
-fn failures() -> Vec<JobRow> {
-    let mut rows = finished();
-    rows[0] = marked(job_row(Kind::Check, &update_check(), 1.0, 1.0, &failed()), "", Tone::Warn);
-    rows
-}
-
-/// The games table's check: running, done or failed.
-fn games_table(end: Option<bool>) -> Vec<JobRow> {
-    let games = text(Label::JobGames);
-    let homebrew = ok(job_row(Kind::Check, &update_check(), 1.0, 1.0, "OK"));
-    match end {
-        None => vec![
-            job_row(Kind::Check, &games, 1.0 / 3.0, 3.0, "1 of 3"),
-            job_row(Kind::Check, &fill(Label::JobCheckApp, &[]), 0.0, 1.0, "0 of 1"),
-        ],
-        Some(true) => vec![ok(job_row(Kind::Check, &games, 1.0, 3.0, "OK")), homebrew],
-        Some(false) => vec![marked(job_row(Kind::Check, &games, 1.0, 3.0, &failed()), "", Tone::Warn), homebrew],
-    }
-}
-
-/// An uninstall running, and two that ended.
-fn uninstalls(is_done: bool) -> Vec<JobRow> {
-    if !is_done {
-        let install = marked(job_row(Kind::Install, "Checkpoint", 0.6, 2.1 * MB, "60% · 0:02"), "3.8.0", Tone::Muted);
-        return vec![job_row(Kind::Uninstall, UNINSTALL, 0.35, UNINSTALL_BYTES, "35% · 0:04"), install];
-    }
-    vec![
-        ok(job_row(Kind::Uninstall, UNINSTALL, 1.0, UNINSTALL_BYTES, "OK")),
-        marked(job_row(Kind::Uninstall, PARTLY.0, PARTLY_FREED, PARTLY.1, &failed()), "", Tone::Bad),
-        ok(job_row(Kind::Scan, &title_scan(), 1.0, 69.0, "OK")),
-    ]
-}
-
-/// An uninstall's card: running, done or failed.
-fn uninstall((name, bytes): (&str, f64), part: f64, end: Option<(&str, bool)>) -> JobDetail {
-    let rate = (700.0 * MB) as u64;
-    let running = end.is_none();
-    let tone = match end {
-        None => Tone::Muted,
-        Some((_, true)) => Tone::Bad,
-        Some((_, false)) => Tone::Good,
-    };
+/// A job `part` of the way through `total` bytes.
+pub(super) fn running(kind: Kind, name: &str, part: f64, total: f64) -> JobDetail {
+    let left = (total * (1.0 - part) / RATE) as u64;
     JobDetail {
-        kind: Kind::Uninstall,
-        name: own(name),
-        version: String::new(),
-        peer: end.map_or_default(|(word, _)| own(word)),
-        note: String::new(),
-        done: (bytes * part) as u64,
-        total: bytes as u64,
-        rate: if running { rate } else { 0 },
-        elapsed: if running { 2 } else { 6 },
-        left: running.then_some(4),
-        history: if running { history(rate as u32) } else { Vec::new() },
-        peak: if running { rate as u32 } else { 0 },
+        row: row(kind, name, &fill(Label::PercentSmall, &[&format!("{:.0}", part * 100.0)]), Tone::Plain),
+        words: Vec::new(),
+        stage: Stage::Running,
+        done: (total * part) as u64,
+        total: total as u64,
         counts: Counts::Bytes,
-        tone,
+        rate: RATE as u64,
+        elapsed: (total * part / RATE) as u64,
+        left: Some(left),
         found: 0,
-        advice: Vec::new(),
+        when: String::new(),
     }
 }
 
-fn ok(row: JobRow) -> JobRow {
-    JobRow { tone: Tone::Good, ..row }
-}
-
-fn list(is_done: bool, rows: Vec<JobRow>) -> TopScreen {
-    let lines = if is_done { super::activity::finished(rows) } else { super::activity::running(rows) };
-    let rows = List { cursor: Some(1), total: lines.len(), rows: lines, first: 0 };
-    let (summary, when_done, empty) = (String::new(), String::new(), text(Label::EmptyNoActivity));
-    activity(JobList { summary, when_done, empty, rows })
-}
-
-/// Running jobs with Power off waiting for their end.
-fn powering_off() -> TopScreen {
-    let mut screen = list(false, uninstalls(false));
-    if let Top::Jobs(jobs) = &mut screen.body {
-        jobs.when_done = own("Power off when done");
-    }
-    screen
-}
-
-/// What follows once every job ends; Power off chosen.
-fn when_done_list() -> Picker {
-    let options = vec![own("Nothing"), text(Label::WhenDoneExit), own("Restart"), own("Power off")];
-    Picker {
-        title: own("When Activities are done"),
-        options,
-        selected: Some(0),
-        default: Some(0),
-        cursor: 3,
-        offset: 0,
-        samples: Vec::new(),
-    }
-}
-
-/// The value under the pad and its effect, while choosing.
-fn when_done_card() -> TopScreen {
-    let effect = vec![Line::new(own("Console will turn off when Activities are completed."), Tone::Muted)];
-    let card = Notice { title: own("Power off"), lines: effect, progress: None, actions: Vec::new(), pressed: None };
-    let hints = vec![Hint::new(vec![Key::A], own("Select")), Hint::new(vec![Key::B], own("Back"))];
-    TopScreen { hints, ..lone(Top::Notice(card)) }
-}
-
-/// Power off picked: what it does, before it is set.
-fn when_done_confirm() -> Prompt {
-    Prompt {
-        title: own("Power off when done?"),
-        title_warning: None,
-        subtitle: String::new(),
-        name: String::new(),
-        lines: vec![Line::new(own("Console will turn off when Activities are completed."), Tone::Plain)],
-        cancel: Command::new(Key::B, own("Cancel")),
-        facts: Vec::new(),
-        choices: Vec::new(),
-        cursor: 0,
-        alternative: None,
-        icon: None,
-        confirm: Some(Command::new(Key::Y, own("Confirm"))),
-        is_dangerous: false,
-        hint: own("Planned actions are shown in the Activity tab."),
-    }
-}
-
-/// A job that counts items: no byte speed, no graph.
+/// A running job that counts something else than bytes.
 pub(super) fn counting(kind: Kind, name: &str, (done, total): (u64, u64), elapsed: u64) -> JobDetail {
+    let counts = if kind == Kind::Scan { Counts::Titles } else { Counts::Items };
     JobDetail {
-        kind,
-        name: own(name),
-        version: String::new(),
-        peer: String::new(),
-        note: String::new(),
         done,
         total,
+        counts,
         rate: 0,
         elapsed,
         left: None,
-        history: Vec::new(),
-        peak: 0,
-        counts: if kind == Kind::Scan { Counts::Titles } else { Counts::Items },
-        tone: Tone::Muted,
-        found: 0,
-        advice: Vec::new(),
+        ..running(kind, name, done as f64 / total as f64, 1.0)
     }
 }
 
-/// The sample scan, four seconds in.
-fn scan() -> JobDetail {
-    let history = vec![96, 140, 88, 103];
+/// An install or upload whose turn has not come.
+pub(super) fn waiting(name: &str, total: f64) -> JobDetail {
+    let size = ui::screens::size(total as u64, language().locale());
+    let note = if total > 0.0 { size } else { text(Label::JobWaiting) };
     JobDetail {
-        rate: 103,
-        left: Some(8),
-        peak: 140,
-        history,
-        found: 18,
-        ..counting(Kind::Scan, &title_scan(), (412, 1240), 4)
+        row: row(Kind::Queued, name, &note, Tone::Muted),
+        stage: Stage::Waiting,
+        ..running(Kind::Queued, name, 0.0, total)
     }
 }
 
-/// The titles and dates read at start; two on NAND.
-fn titles() -> JobDetail {
-    let history = vec![12, 30, 27];
-    let done = counting(Kind::Scan, &title_scan(), (69, 69), 3);
-    let (peer, note, tone) = (own("OK"), own("2 on NAND"), Tone::Good);
-    JobDetail { counts: Counts::Titles, found: 67, peer, note, tone, peak: 30, history, ..done }
-}
-
-/// The installed titles being listed, before their dates.
-fn listing() -> JobDetail {
-    let history = vec![4, 6, 5];
-    let reading = counting(Kind::Scan, &title_scan(), (40, 69), 8);
-    JobDetail { counts: Counts::Titles, rate: 5, left: Some(6), peak: 6, history, ..reading }
-}
-
-/// The check, done, with a newer build of the app.
-fn checked() -> JobDetail {
+/// A job over: how it ended, what its row says.
+pub(super) fn ended(kind: Kind, name: &str, total: f64, (note, tone): (&str, Tone), words: &[Line]) -> JobDetail {
     JobDetail {
-        peer: fill(Label::JobAvailable, &[&format!("{} 0.22.0", ui::lang::app::NAME)]),
-        tone: Tone::Good,
-        ..counting(Kind::Check, &update_check(), (1, 1), 3)
+        row: row(kind, name, note, tone),
+        words: job_words(words),
+        stage: Stage::Over,
+        elapsed: (total / RATE) as u64,
+        left: None,
+        when: own(ENDED),
+        ..running(kind, name, 1.0, total)
     }
 }
 
-/// A check that ended on `who`'s error status.
-fn answered(name: &str, who: &str, status: u32) -> JobDetail {
-    let peer = fill(Label::ErrorSiteAnswered, &[who, &status.to_string()]);
-    JobDetail { tone: Tone::Warn, peer, ..counting(Kind::Check, name, (0, 1), 2) }
+/// A job over as it should be.
+pub(super) fn ok(kind: Kind, name: &str, total: f64) -> JobDetail {
+    let size = ui::screens::size(total as u64, language().locale());
+    let is_moved = matches!(kind, Kind::Upload | Kind::Replace | Kind::Download);
+    let note = if is_moved { size } else { text(Label::JobOk) };
+    ended(kind, name, total, (&note, Tone::Muted), &[])
 }
 
-pub(super) fn at(position: &str, item: JobDetail, is_done: bool, actions: Vec<Action>) -> BottomScreen {
-    let when_done = when_done("Nothing", false, !is_done);
-    let (item, position) = (Some(Box::new(item)), own(position));
-    let body = Bottom::JobPanel(JobPanel { item, position, actions, when_done, picker: None });
-    BottomScreen { tab: Tab::Activity, body, prompt: None, flow: None, held: None }
+/// A job that failed: its cause, then what to do.
+pub(super) fn failed(kind: Kind, name: &str, total: f64, cause: &str, advice: &[Label]) -> JobDetail {
+    let words = [Line::new(own(cause), Tone::Bad)].into_iter();
+    let words: Vec<Line> = words.chain(advice.iter().map(|label| Line::new(capital(*label), Tone::Plain))).collect();
+    ended(kind, name, total, (&text(Label::JobFailed), Tone::Bad), &words)
 }
 
-/// The uninstall running, with the When done control as given.
-fn waiting(when: WhenDone, picker: Option<Picker>) -> BottomScreen {
-    let mut screen = at("1 of 2", uninstall(GAME, 0.35, None), false, job_options());
-    if let Bottom::JobPanel(panel) = &mut screen.body {
-        (panel.when_done, panel.picker) = (when, picker);
+/// With a version kept whole after the name.
+pub(super) fn versioned(detail: JobDetail, version: &str) -> JobDetail {
+    JobDetail { row: JobRow { version: own(version), ..detail.row }, ..detail }
+}
+
+/// With `note` in `tone` where the percent stood.
+fn noted(detail: JobDetail, note: Label, tone: Tone) -> JobDetail {
+    JobDetail { row: JobRow { note: text(note), tone, ..detail.row }, ..detail }
+}
+
+/// Lines under headings, job `selected` open.
+fn lines(jobs: &Jobs, selected: Option<usize>) -> Vec<JobLine> {
+    let parts =
+        [(Label::SectionActive, &jobs.active), (Label::SectionQueued, &jobs.queued), (Label::SectionDone, &jobs.done)];
+    let mut at = 0;
+    let mut lines = Vec::new();
+    for (label, details) in parts.into_iter().filter(|(_, details)| !details.is_empty()) {
+        lines.push(JobLine::Section { name: text(label), count: details.len() });
+        for detail in details {
+            let is_open = selected == Some(at);
+            lines.push(if is_open {
+                JobLine::Open(Box::new(detail.clone()))
+            } else {
+                JobLine::Job(detail.row.clone())
+            });
+            at += 1;
+        }
+    }
+    lines
+}
+
+/// The list scrolled `offset` pixels, or to its end.
+fn list(jobs: &Jobs, selected: Option<usize>, offset: i32) -> JobList {
+    let lines = lines(jobs, selected);
+    let heights: Vec<i32> = lines.iter().map(JobLine::height).collect();
+    let height: i32 = heights.iter().sum();
+    let offset = JOBS_WINDOW.clamp(offset, height as usize);
+    let (range, shift) = jobs_in_view(&heights, offset);
+    JobList { empty: text(Label::EmptyNoActivity), lines: lines[range].to_vec(), shift, offset, height }
+}
+
+/// The tab over `jobs`, the list `offset` pixels down.
+pub(super) fn scrolled(jobs: &Jobs, selected: Option<usize>, offset: i32) -> BottomScreen {
+    let is_busy = !jobs.active.is_empty() || !jobs.queued.is_empty();
+    let unfinished = || jobs.active.iter().chain(&jobs.queued);
+    let is_known = unfinished().all(|job| job.counts == Counts::Bytes && job.total > 0);
+    let left: u64 = unfinished().map(|job| (job.total - job.done) / RATE as u64).sum();
+    let left = match (jobs.active.as_slice(), jobs.queued.as_slice()) {
+        // A job alone tells its own time.
+        ([only], []) => only.left,
+        _ => is_known.then_some(left),
+    };
+    let left = left.map_or_else(|| own("--"), clock);
+    let body = HomeControls {
+        stops_server: true,
+        is_online: true,
+        is_serving: true,
+        jobs: list(jobs, selected, offset),
+        has_options: selected.is_some(),
+        when_done: when_done(Label::WhenDoneNothing, false, is_busy),
+        summary: if is_busy { fill(Label::JobsLeft, &[&left]) } else { text(Label::JobsNone) },
+        picker: None,
+    };
+    let flow = if jobs.active.is_empty() { Flowing::serving() } else { Flowing::jobs(0) };
+    BottomScreen { tab: Tab::Home, body: Bottom::Home(body), prompt: None, flow: Some(flow), held: None }
+}
+
+pub(super) fn tab(jobs: &Jobs, selected: Option<usize>) -> BottomScreen {
+    scrolled(jobs, selected, 0)
+}
+
+/// The tab with `change` made to its controls.
+pub(super) fn with(mut screen: BottomScreen, change: impl FnOnce(&mut HomeControls)) -> BottomScreen {
+    if let Bottom::Home(controls) = &mut screen.body {
+        change(controls);
     }
     screen
 }
 
-/// X on a running uninstall: what it can cancel.
-fn options_bottom() -> BottomScreen {
-    super::activity::options(UNINSTALL, [true, true, false, false, false, false], true)
+/// One job over, opened.
+pub(super) fn lone(detail: JobDetail) -> BottomScreen {
+    let jobs = match detail.stage {
+        Stage::Over => Jobs { done: vec![detail], ..Jobs::default() },
+        Stage::Running => Jobs { active: vec![detail], ..Jobs::default() },
+        Stage::Waiting => Jobs { queued: vec![detail], ..Jobs::default() },
+    };
+    tab(&jobs, Some(0))
 }
 
-/// The list above the Options, which take A and B.
-fn options_top() -> TopScreen {
-    super::activity::choosing(list(false, uninstalls(false)))
+/// The When done control; dimmed while no job runs.
+pub(super) fn when_done(value: Label, is_set: bool, is_enabled: bool) -> WhenDone {
+    WhenDone { value: text(value), is_set, is_enabled }
 }
 
-/// Exit planned while a delete runs.
-pub fn planned_top() -> TopScreen {
-    let mut screen = powering_off();
-    if let Top::Jobs(jobs) = &mut screen.body {
-        jobs.when_done = own("Exit when done");
+/// Two jobs of an hour ago.
+fn earlier() -> Vec<JobDetail> {
+    vec![ok(Kind::Upload, "Quarry Hunters 4 Ultimate.cia", 2.7 * GB), ok(Kind::Scan, &text(Label::JobTitles), 42.0)]
+}
+
+pub(super) fn idle() -> BottomScreen {
+    tab(&Jobs { done: earlier(), ..Jobs::default() }, None)
+}
+
+pub(super) fn install() -> JobDetail {
+    versioned(running(Kind::Install, VILLA, 0.41, 1.8 * GB), "1.0.0")
+}
+
+pub(super) fn busy() -> Jobs {
+    Jobs { active: vec![install()], queued: vec![waiting("Checkpoint.cia", 2.1 * MB)], done: earlier() }
+}
+
+/// An install the card had no room for.
+fn no_room() -> JobDetail {
+    failed(Kind::Install, "Pocket Garden", 0.6 * GB, &capital(Label::ErrorSdFull), &[Label::FixFreeSpace])
+}
+
+/// A failure among what ended before and after it.
+fn after_failure() -> Jobs {
+    let installed = versioned(ok(Kind::Install, &named(Label::JobInstalled, "Checkpoint"), 2.1 * MB), "3.8.0");
+    Jobs { done: [installed, no_room()].into_iter().chain(earlier()).collect(), ..Jobs::default() }
+}
+
+/// Everything unlike a plain transfer, running or waiting.
+fn odd_ones() -> Jobs {
+    let stalled =
+        noted(running(Kind::Download, "/DCIM/Harbor Trip.mp4", 0.41, 310.0 * MB), Label::JobStalled, Tone::Warn);
+    let paused = JobDetail { stage: Stage::Waiting, ..running(Kind::Upload, "/3ds/Lantern Bay.3dsx", 0.4, 1.2 * MB) };
+    let unfinished = noted(paused.clone(), Label::JobUnfinished, Tone::Warn);
+    let unfinished = JobDetail {
+        row: JobRow {
+            kind: Kind::Download,
+            ..row(Kind::Download, "Moss Garden.cia", &text(Label::JobUnfinished), Tone::Warn)
+        },
+        ..unfinished
+    };
+    Jobs {
+        active: vec![stalled, counting(Kind::Delete, &items(3), (2, 3), 5)],
+        queued: vec![noted(paused, Label::JobWaiting, Tone::Muted), waiting("/3ds/Themes", 0.0), unfinished],
+        done: Vec::new(),
     }
-    screen
 }
 
-pub fn planned_bottom() -> BottomScreen {
-    waiting(when_done(&text(Label::WhenDoneExit), true, true), None)
+/// Names longer than any row, a path and a version.
+fn long_names() -> Jobs {
+    let run = versioned(running(Kind::Downgrade, super::LONG_TITLE, 0.62, 1.8 * GB), "12.10.31 → 1.0.0");
+    let path = ok(Kind::Download, "/DCIM/Trips/2026/Coast Weekend/Harbor Trip Second Morning.mp4", 310.0 * MB);
+    let cause = "Server answered 503 to the request for this file, and to each of the four that followed it";
+    let failure = failed(Kind::NewFolder, super::LONG_FILE, 560.0 * MB, cause, &[Label::FixTryAgain]);
+    Jobs { active: vec![run], queued: vec![waiting(super::LONG_FILE, 999.9 * MB)], done: vec![path, failure] }
 }
 
-/// Every top screen of the jobs samples, by file name.
-pub fn tops() -> Vec<(&'static str, TopScreen)> {
-    let sectioned = super::activity::tops();
-    let jobs = vec![
-        ("jobs-list-checks", list(false, running())),
-        ("jobs-list-checks-done", list(true, finished())),
-        ("jobs-list-check-failed", list(true, failures())),
-        ("jobs-list-games-table", list(false, games_table(None))),
-        ("jobs-list-games-table-done", list(true, games_table(Some(true)))),
-        ("jobs-list-games-table-failed", list(true, games_table(Some(false)))),
-        ("jobs-list-uninstall", list(false, uninstalls(false))),
-        ("jobs-list-uninstall-done", list(true, uninstalls(true))),
-        ("activity-when-done-set", powering_off()),
-        ("activity-when-done-list", when_done_card()),
-        ("activity-options", options_top()),
-    ];
-    jobs.into_iter().chain(sectioned).collect()
+/// The widest figures a job can have.
+fn widest() -> JobDetail {
+    JobDetail {
+        done: (999.8 * MB) as u64,
+        total: (999.9 * GB) as u64,
+        rate: (99.9 * MB) as u64,
+        elapsed: 35_999,
+        left: Some(35_999),
+        ..install()
+    }
 }
 
-/// Every touch screen of the jobs samples, by file name.
+/// One job of every kind, over.
+fn every_kind() -> Jobs {
+    let job = |(i, kind): (usize, &Kind)| ok(*kind, &format!("Sample {}", i + 1), (i + 1) as f64 * 3.1 * MB);
+    let kinds = Kind::ALL.iter().filter(|kind| **kind != Kind::Queued);
+    Jobs { done: kinds.enumerate().map(job).collect(), ..Jobs::default() }
+}
+
+/// An install that ended with a warning.
+fn warned() -> JobDetail {
+    let words =
+        [Line::new(capital(Label::ErrorListStale), Tone::Warn), Line::new(capital(Label::FixRefresh), Tone::Plain)];
+    let note = text(Label::JobWarning);
+    ended(Kind::Install, &named(Label::JobInstalled, "Checkpoint"), 2.1 * MB, (&note, Tone::Warn), &words)
+}
+
+/// A delete that can be taken back.
+fn undoable() -> JobDetail {
+    let words = [Line::new(text(Label::JobUndoable), Tone::Muted)];
+    let note = text(Label::JobOk);
+    let job = ended(Kind::Delete, "/3ds/Themes", 41.2 * MB, (&note, Tone::Muted), &words);
+    JobDetail { when: dates::with(&format!("{{2026-11-24}}, {ENDED}")), elapsed: 2, ..job }
+}
+
 pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
-    let sectioned = super::activity::bottoms();
-    let jobs = vec![
-        ("jobs-panel-scan", at("1 of 3", scan(), false, job_options())),
-        ("jobs-panel-check", at("2 of 3", counting(Kind::Check, &update_check(), (0, 1), 2), false, job_options())),
+    let scan = JobDetail { found: 13, ..counting(Kind::Scan, &text(Label::JobTitles), (412, 1240), 8) };
+    let cancelled = ended(Kind::Move, &items(5), 40.0 * MB, (&text(Label::JobCancelled), Tone::Muted), &[]);
+    let cancelled = JobDetail { done: (16.0 * MB) as u64, ..cancelled };
+    vec![
+        ("home-installing", tab(&busy(), Some(0))),
+        ("home-waiting", tab(&busy(), Some(1))),
+        ("home-failed", tab(&after_failure(), Some(1))),
+        ("home-done", tab(&after_failure(), Some(0))),
+        ("home-odd", tab(&odd_ones(), Some(0))),
+        ("home-items", tab(&odd_ones(), Some(1))),
+        ("home-paused", tab(&odd_ones(), Some(2))),
+        ("home-unfinished", scrolled(&odd_ones(), Some(4), i32::MAX)),
+        ("home-long", tab(&long_names(), Some(0))),
+        ("home-long-failed", scrolled(&long_names(), Some(3), i32::MAX)),
+        ("home-figures", lone(widest())),
+        ("home-kinds", tab(&every_kind(), None)),
+        ("home-kinds-end", scrolled(&every_kind(), Some(15), i32::MAX)),
+        ("home-scan", lone(scan)),
+        ("home-warned", lone(warned())),
+        ("home-undoable", lone(undoable())),
+        ("home-cancelled", lone(cancelled)),
+        ("home-empty", tab(&Jobs::default(), None)),
         (
-            "jobs-panel-games-table",
-            at("1 of 2", counting(Kind::Check, &text(Label::JobGames), (1, 3), 1), false, job_options()),
+            "home-planned",
+            with(tab(&busy(), Some(0)), |tab| tab.when_done = when_done(Label::WhenDonePowerOff, true, true)),
         ),
-        ("jobs-panel-check-done", at("1 of 5", checked(), true, job_options())),
-        (
-            "jobs-panel-check-failed",
-            at(
-                "1 of 5",
-                JobDetail { tone: Tone::Warn, peer: own("Operation failed"), ..checked() },
-                true,
-                job_options(),
-            ),
-        ),
-        ("jobs-panel-check-answered", at("1 of 5", answered(&update_check(), "GitHub", 404), true, job_options())),
-        (
-            "jobs-panel-check-answered-app",
-            at(
-                "2 of 5",
-                answered(&fill(Label::JobCheckApp, &[ui::lang::app::NAME]), "GitHub", 404),
-                true,
-                job_options(),
-            ),
-        ),
-        (
-            "jobs-panel-check-answered-host",
-            at("1 of 5", answered(&update_check(), "mirror.example.org", 503), true, job_options()),
-        ),
-        (
-            "jobs-panel-check-answered-long",
-            at(
-                "1 of 5",
-                answered(&update_check(), "releases.mirror-of-the-list.example.org", 503),
-                true,
-                job_options(),
-            ),
-        ),
-        ("jobs-panel-titles", at("2 of 5", titles(), true, job_options())),
-        ("jobs-panel-titles-listing", at("1 of 2", listing(), false, job_options())),
-        ("jobs-panel-uninstall", at("1 of 2", uninstall(GAME, 0.35, None), false, job_options())),
-        ("jobs-panel-uninstall-done", at("1 of 3", uninstall(GAME, 1.0, Some(("OK", false))), true, job_options())),
-        (
-            "jobs-panel-uninstall-failed",
-            at("2 of 3", uninstall(PARTLY, PARTLY_FREED, Some(("Operation failed", true))), true, job_options()),
-        ),
-        ("activity-options", options_bottom()),
-        ("activity-when-done-list", waiting(when_done("Nothing", false, true), Some(when_done_list()))),
-        ("activity-when-done-set", waiting(when_done("Power off", true, true), None)),
-        (
-            "activity-when-done-confirm",
-            BottomScreen {
-                prompt: Some(when_done_confirm().into()),
-                ..waiting(when_done("Nothing", false, true), None)
-            },
-        ),
-    ];
-    jobs.into_iter().chain(sectioned).collect()
+    ]
 }

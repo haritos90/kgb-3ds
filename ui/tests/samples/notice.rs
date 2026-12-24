@@ -112,7 +112,7 @@ pub fn deleting_bottom() -> BottomScreen {
 }
 
 fn under_note(shown: Notice) -> BottomScreen {
-    let note = vec![Line::new(own("Progress can be checked in the Activity tab."), Tone::Muted)];
+    let note = vec![Line::new(own("Progress can be checked in the Home tab."), Tone::Muted)];
     let keys = Notice { title: String::new(), lines: note, progress: None, ..shown };
     BottomScreen { tab: Tab::Files, body: Bottom::Notice(keys), prompt: None, flow: None, held: None }
 }
@@ -166,7 +166,7 @@ pub fn delete_cancel_bottom() -> BottomScreen {
     BottomScreen { prompt: Some(cancel_prompt("Cancel delete?", &deleting().title).into()), ..deleting_bottom() }
 }
 
-/// Every Activity ended; Power off follows unless cancelled.
+/// Every job ended; Power off follows unless cancelled.
 fn countdown() -> Notice {
     Notice {
         title: own("Powering off in 7 s"),
@@ -182,19 +182,19 @@ pub fn countdown_top() -> TopScreen {
 }
 
 pub fn countdown_bottom() -> BottomScreen {
-    BottomScreen { tab: Tab::Activity, body: Bottom::Notice(countdown()), prompt: None, flow: None, held: None }
+    BottomScreen { tab: Tab::Home, body: Bottom::Notice(countdown()), prompt: None, flow: None, held: None }
 }
 
 /// Leaving held while a delete runs, in the words given.
 fn holding([title, now, verb]: [&str; 3]) -> Prompt {
-    let lines = [own("Operations in the Activity tab are still running."), format!("{now} now stops them part way.")];
+    let lines = [own("Operations in the Home tab are still running."), format!("{now} now stops them part way.")];
     let mut lines: Vec<Line> = lines.into_iter().map(|line| Line::new(line, Tone::Plain)).collect();
     lines.push(Line::new(own("Active operations: 3"), Tone::Muted));
     Prompt {
         title: format!("{title} on hold"),
         lines,
         cancel: Command::new(Key::B, own("Back")),
-        hint: own("Planned actions are shown in the Activity tab."),
+        hint: own("Planned actions are shown in the Home tab."),
         alternative: Some(Command::new(Key::X, format!("Stop them and {verb} now"))),
         confirm: Some(Command::new(Key::Y, format!("{title} when they finish"))),
         ..prompt("", "", &[], Vec::new(), None)
@@ -204,7 +204,7 @@ fn holding([title, now, verb]: [&str; 3]) -> Prompt {
 /// Questions with lines of three and four rows.
 fn wrapped_prompts() -> Vec<(&'static str, BottomScreen)> {
     let whole = "Everything inside the folder and the folders under it is copied to the card";
-    let more = "Stop the copy in the Activity tab; the files already copied stay in place";
+    let more = "Stop the copy in the Home tab; the files already copied stay in place";
     let running = Fact { label: own("Running"), value: own("3"), tone: Tone::Warn, mark: None };
     let ask = |lines: &[(&str, Tone)], facts: Vec<Fact>, icon: Option<Icon>| {
         let question = prompt("Copy the folder?", "Harbor Lights", lines, facts, Some((Key::Y, "Copy")));
@@ -224,7 +224,7 @@ fn wrapped_prompts() -> Vec<(&'static str, BottomScreen)> {
 /// A long delete's prompt, and leaving held while it runs.
 pub fn long_prompts() -> Vec<(&'static str, BottomScreen)> {
     let delete_long = Prompt {
-        subtitle: own("Progress can be checked in the Activity tab."),
+        subtitle: own("Progress can be checked in the Home tab."),
         alternative: Some(Command::new(Key::X, own("I'll wait"))),
         ..prompt(
             "Long operation expected - execute in background?",

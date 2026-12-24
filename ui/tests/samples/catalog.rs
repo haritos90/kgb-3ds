@@ -6,11 +6,11 @@ use ui::model::{BottomScreen, Flowing, Top, TopScreen};
 
 use super::{
     browse, browse_bottom, clocks, convert, dates, debug, diag, ds_launch, dump, editor, firms, font_test, forwarders,
-    game_card, game_patching, held, home, home_off_top, home_top, home_types, installs, job_kinds, jobs, lists, log,
-    motion, music, nand, notes, notice, page_pin, pager, paste, picking, picture, qr, reader, refusals, restart,
-    retro_games, roms, save_storage, scan, search, settings, settings_top, setup, status_marks, store, sweep,
-    system_bottom, system_old_top, system_top, tickets, title_describe, title_game_file, title_menus, title_more,
-    title_pages, title_reading, title_remove, title_saves, title_table, titles, top, undo, with_status,
+    game_card, game_patching, held, home, job_options, lists, log, motion, music, nand, notes, notice, pager, paste,
+    picking, picture, qr, reader, refusals, restart, retro_games, roms, save_storage, scan, search, settings,
+    settings_top, setup, status_marks, store, sweep, system_bottom, system_old_top, system_top, tickets,
+    title_describe, title_game_file, title_menus, title_more, title_pages, title_reading, title_remove, title_saves,
+    title_table, titles, top, undo, updates, with_status,
 };
 
 type TopGroup = fn() -> Vec<(&'static str, TopScreen)>;
@@ -25,13 +25,12 @@ const SHOOTING: [(&str, &str); 5] = [
     ("qr", "qr-shot"),
 ];
 
-/// Samples while jobs run, the arrows a few steps on.
-const FLOWING: [(&str, &str, u32); 5] = [
-    ("jobs-panel", "jobs-flow-2", 2),
-    ("jobs-panel", "jobs-flow-5", 5),
-    ("jobs-panel", "jobs-flow-8", 8),
-    ("titles-panel", "titles-flow-5", 5),
-    ("home", "home-flow-5", 5),
+/// Samples while jobs run: arrows resting or on a beat.
+const FLOWING: [(&str, &str, u32); 4] = [
+    ("home-installing", "home-flow-rest", 5),
+    ("home-installing", "home-flow-beat", 15),
+    ("titles-panel", "titles-flow-beat", 15),
+    ("store-panel", "store-flow-beat", 15),
 ];
 
 /// Top screens built by sub-modules.
@@ -43,9 +42,7 @@ const TOP_GROUPS: &[TopGroup] = &[
     pager::tops,
     dump::tops,
     lists::tops,
-    jobs::tops,
-    job_kinds::tops,
-    installs::tops,
+    job_options::tops,
     titles::tops,
     roms::tops,
     title_menus::tops,
@@ -63,6 +60,7 @@ const TOP_GROUPS: &[TopGroup] = &[
     restart::tops,
     title_reading::tops,
     undo::tops,
+    updates::tops,
     nand::tops,
     game_card::tops,
     save_storage::tops,
@@ -77,7 +75,6 @@ const TOP_GROUPS: &[TopGroup] = &[
     editor::tops,
     sweep::tops,
     music::tops,
-    page_pin::tops,
     status_marks::tops,
     store::tops,
     settings::tops,
@@ -95,9 +92,8 @@ const BOTTOM_GROUPS: &[BottomGroup] = &[
     pager::bottoms,
     dump::bottoms,
     lists::bottoms,
-    jobs::bottoms,
+    job_options::bottoms,
     restart::bottoms,
-    installs::bottoms,
     titles::bottoms,
     roms::bottoms,
     forwarders::bottoms,
@@ -122,7 +118,6 @@ const BOTTOM_GROUPS: &[BottomGroup] = &[
     settings::bottoms,
     status_marks::bottoms,
     store::bottoms,
-    page_pin::bottoms,
     clocks::bottoms,
     debug::bottoms,
     motion::bottoms,
@@ -131,6 +126,7 @@ const BOTTOM_GROUPS: &[BottomGroup] = &[
     setup::bottoms,
     diag::battery_bottoms,
     undo::bottoms,
+    updates::bottoms,
     refusals::bottoms,
     paste::bottoms,
     picture::bottoms,
@@ -144,8 +140,7 @@ const BOTTOM_GROUPS: &[BottomGroup] = &[
 /// Every top screen the preview renders, by file name.
 pub fn tops() -> Vec<(&'static str, TopScreen)> {
     let all = vec![
-        ("home", home_top()),
-        ("home-types", home_types()),
+        ("log-types", log::top_screen(log::TYPES, 0, log::TYPES.len())),
         ("system", system_top()),
         ("system-old", system_old_top()),
         ("settings-date", settings_top()),
@@ -168,7 +163,6 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
         ("browse-ask-cancel-delete", notice::delete_cancel_top()),
         ("when-done-countdown", notice::countdown_top()),
         ("pad", TopScreen { has_tabs: false, ..top(Top::Pad(diag::pad()), &[]) }),
-        ("home-off", home_off_top()),
         (
             "status-longest",
             with_status(
@@ -230,7 +224,6 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         ("monitor", diag::monitor_bottom()),
         ("monitor-end", diag::monitor_bottom_end()),
         ("monitor-old-end", diag::monitor_old_bottom_end()),
-        ("home-off", home::home_off_bottom()),
     ];
     let reader = reader::pages().into_iter().map(|(name, (_, bottom))| (name, bottom));
     let bottoms: Vec<(&str, BottomScreen)> =

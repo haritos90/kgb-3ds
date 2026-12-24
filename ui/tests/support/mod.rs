@@ -20,7 +20,7 @@ pub const SHEET: u32 = DARK.sheet;
 pub type Area = (i32, i32, i32, i32);
 
 /// The middle of each tab's slot, left to right.
-pub const TAB_MIDDLES: [i32; Tab::ALL.len()] = [23, 69, 115, 161, 207, 252, 297];
+pub const TAB_MIDDLES: [i32; Tab::ALL.len()] = [27, 81, 134, 187, 240, 293];
 
 /// Every theme's palette, the default first.
 pub fn palettes() -> [&'static Palette; Theme::ALL.len()] {

@@ -116,17 +116,24 @@ fn every_sample_round_trips_and_its_keyframe_stays_small() {
     assert!(bottom <= BOTTOM_KEYFRAME_MOST, "{bottom_name}: a bottom keyframe of {bottom} bytes");
 }
 
+/// `screen` as drawn, then as pages get it.
+fn as_seen(canvas: &mut Canvas, screen: &TopScreen) -> (Vec<u16>, Vec<u16>) {
+    draw_top(canvas, screen);
+    let drawn = canvas.pixels().to_vec();
+    let mut seen = drawn.clone();
+    if let Some(cover) = pin_cover(canvas, screen) {
+        cover.paint(&mut seen, TOP.1 as usize);
+    }
+    (drawn, seen)
+}
+
 /// Home with PIN `pin`: drawn, then as pages get it.
 #[expect(clippy::panic, reason = "test helper fails the test")]
 fn home_with(canvas: &mut Canvas, screen: &TopScreen, pin: &str) -> (Vec<u16>, Vec<u16>) {
     let mut screen = screen.clone();
     let Top::Home(home) = &mut screen.body else { panic!("not Home") };
     home.pin = Some(pin.to_string());
-    draw_top(canvas, &screen);
-    let (drawn, cover) = (canvas.pixels().to_vec(), pin_cover(canvas, &screen).unwrap());
-    let mut seen = drawn.clone();
-    cover.paint(&mut seen, TOP.1 as usize);
-    (drawn, seen)
+    as_seen(canvas, &screen)
 }
 
 #[test]
@@ -169,6 +176,35 @@ fn a_page_sees_the_time_left_beside_each_covered_pin() {
     assert_ne!(seen((18, 18)), seen((18, 4)), "the NAND PIN's pie is covered");
 }
 
+/// `screen` with `pin` for every PIN: drawn, then as seen.
+#[expect(clippy::panic, reason = "test helper fails the test")]
+fn seen_with(canvas: &mut Canvas, screen: &TopScreen, pin: &str) -> (Vec<u16>, Vec<u16>) {
+    let mut screen = screen.clone();
+    let Top::Home(home) = &mut screen.body else { panic!("not Home") };
+    [&mut home.pin, &mut home.nand_pin].into_iter().flatten().for_each(|shown| *shown = pin.to_string());
+    as_seen(canvas, &screen)
+}
+
+#[test]
+fn every_state_of_the_server_card_covers_each_pin_it_shows() {
+    samples::texts::set_language(Language::DEFAULT);
+    let mut canvas = Canvas::new(TOP.0, TOP.1);
+    let (mut shown, mut without) = (0, 0);
+    for (name, screen) in samples::tops() {
+        let Top::Home(home) = &screen.body else { continue };
+        let has_pin = home.pin.is_some() || home.nand_pin.is_some();
+        for theme in Theme::ALL {
+            canvas.set_palette(theme.palette());
+            let (first, first_seen) = seen_with(&mut canvas, &screen, "482913");
+            let (other, other_seen) = seen_with(&mut canvas, &screen, "077605");
+            assert_eq!(first != other, has_pin, "{theme:?} {name}: the digits are not where they show");
+            assert!(first_seen == other_seen, "{theme:?} {name}: a page can tell one PIN from another");
+        }
+        *(if has_pin { &mut shown } else { &mut without }) += 1;
+    }
+    assert!(shown >= 20 && without >= 1, "{shown} samples with a PIN, {without} without");
+}
+
 /// Home with page PIN and NAND PIN.
 #[expect(clippy::panic, reason = "test helper fails the test")]
 fn home_with_nand(canvas: &mut Canvas, screen: &TopScreen, pin: Option<&str>, nand_pin: &str) -> (Vec<u16>, Vec<u16>) {
@@ -177,11 +213,7 @@ fn home_with_nand(canvas: &mut Canvas, screen: &TopScreen, pin: Option<&str>, na
     let clock = Some(PinClock { left: 18, period: 30 });
     (home.pin, home.clock) = (pin.map(str::to_string), clock.filter(|_| pin.is_some()));
     (home.nand_pin, home.nand_clock) = (Some(nand_pin.to_string()), clock);
-    draw_top(canvas, &screen);
-    let (drawn, cover) = (canvas.pixels().to_vec(), pin_cover(canvas, &screen).unwrap());
-    let mut seen = drawn.clone();
-    cover.paint(&mut seen, TOP.1 as usize);
-    (drawn, seen)
+    as_seen(canvas, &screen)
 }
 
 #[test]

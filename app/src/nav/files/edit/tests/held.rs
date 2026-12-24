@@ -34,14 +34,14 @@ fn asks_to_save(bench: &Bench) -> bool {
     matches!(bench.nav.ask, Some(Ask::SaveChanges(_)))
 }
 
-/// A letter typed; `leave` planned, its last Activity over.
+/// A letter typed; `leave` planned, its last job over.
 fn due(name: &str, leave: Leave) -> Bench {
     let mut bench = editing(name);
     let job = Job::new(Kind::Install, Subject::Name("a.cia".into()));
     let active = bench.app.state.begin(job, 1, Reach::Anywhere);
     bench.nav.plan.set(Some(leave));
     tap_letter(&mut bench, 'q');
-    assert!(!leaves(&mut bench) && bench.nav.ask.is_none(), "an Activity runs");
+    assert!(!leaves(&mut bench) && bench.nav.ask.is_none(), "a job runs");
     active.end(JobEnd::Done);
     bench
 }

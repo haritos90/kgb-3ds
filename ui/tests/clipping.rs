@@ -15,7 +15,7 @@ use ui::font::SMALL;
 use ui::model::controls::screenshot;
 use ui::model::{Status, Top, TopScreen};
 use ui::palette::{Theme, ThemePalette};
-use ui::screens::{BOTTOM, HOME_LOG_ROWS, TOP, draw_bottom, draw_note, draw_top};
+use ui::screens::{BOTTOM, TOP, draw_bottom, draw_note, draw_top};
 use ui::{Canvas, Language};
 
 /// The widest version the title version packs.
@@ -39,12 +39,7 @@ struct Allowed {
 
 /// Names and paths the screens shorten on purpose.
 const ALLOWED: [Allowed; 39] = [
-    allow(
-        &["home*", "log*", "qr*", "shot-*", "pin-home-*"],
-        Screen::Top,
-        (69, 45, 4, 165),
-        "log lines cut their path midway",
-    ),
+    allow(&["log*", "shot-*"], Screen::Top, (69, 45, 4, 165), "log lines cut their path midway"),
     allow(&["browse*", "shot-saved-list"], Screen::Top, (46, 50, 5, 150), "file names in the Files list"),
     allow(
         &["browse-deleting", "browse-stopping", "browse-ask-cancel-delete"],
@@ -53,10 +48,9 @@ const ALLOWED: [Allowed; 39] = [
         "names of files being deleted",
     ),
     allow(&["titles-list-*"], Screen::Top, (64, 66, 5, 92), "title names in the Titles list"),
-    allow(&["jobs-list-*", "activity-*", "when-done-planned"], Screen::Top, (86, 52, 5, 150), "names in Activity"),
     allow(&["titles-tickets-*"], Screen::Top, (83, 27, 4, 4), "the title name over its tickets"),
     allow(
-        &["titles-list*", "titles-strip-*", "titles-panel-held-*"],
+        &["titles-list*", "titles-strip-*", "titles-panel-held-*", "titles-flow-*"],
         Screen::Top,
         (-400, 24, 715, 12),
         "pills cut at their room's ends",
@@ -101,26 +95,17 @@ const ALLOWED: [Allowed; 39] = [
         (60, 5, 5, 5),
         "file, title, app and game names in the header",
     ),
+    allow(&["titles-panel-*", "store-panel-*"], Screen::Bottom, (8, 5, 5, 13), "names"),
     allow(
-        &["jobs-panel-*", "activity-*", "titles-panel-*", "when-done-planned", "store-panel-*"],
-        Screen::Bottom,
-        (8, 5, 5, 13),
-        "names",
-    ),
-    allow(
-        &["browse-grid-*", "convert-page*", "card-actions", "activity-options"],
+        &["browse-grid-*", "convert-page*", "card-actions", "home-options*"],
         Screen::Bottom,
         (190, 7, 8, 4),
         "names beside the header",
     ),
     allow(&["browse-panel-*"], Screen::Bottom, (68, 70, 4, 4), "title names among the file facts"),
-    allow(
-        &["jobs-panel-check-answered-host", "jobs-panel-check-answered-long"],
-        Screen::Bottom,
-        (66, 38, 8, 8),
-        "a host's name gives way to the status",
-    ),
-    allow(&["home-*"], Screen::Bottom, (31, 97, 4, 40), "device names"),
+    allow(&["home-*"], Screen::Top, (27, 130, 1, 45), "device names beside their amounts"),
+    allow(&["home-widest"], Screen::Top, (80, 199, 90, 3), "a network and the port give way to two warnings"),
+    allow(&["home-*"], Screen::Bottom, (76, 20, 6, 146), "names in the list of jobs"),
     allow(&["browse-ask-*"], Screen::Bottom, (24, 42, 10, 60), "file names in prompts"),
     allow(&["home-link-*"], Screen::Bottom, (24, 40, 10, 80), "links shown by their host's end"),
     allow(
@@ -306,20 +291,4 @@ fn a_longer_language_loses_only_the_listed_rows() {
     let listed: BTreeSet<&str> = rows.iter().map(|row| row.cells[0].as_str()).collect();
     let (new, kept) = (lost.difference(&listed).collect::<Vec<_>>(), listed.difference(&lost).collect::<Vec<_>>());
     assert!(new.is_empty() && kept.is_empty(), "lost but not in {LONGER}: {new:?}\nin {LONGER} but kept: {kept:?}");
-}
-
-#[test]
-fn a_start_with_everything_on_fits_the_home_log() {
-    for language in Language::ALL {
-        samples::texts::set_language(language);
-        let start = support::sample_top("home-start");
-        let Top::Home(home) = &start.body else { panic!() };
-        assert!(home.log.len() <= HOME_LOG_ROWS);
-        let lost = drawn(Screen::Top, Theme::Dark, |canvas| draw_top(canvas, &console(&start)));
-        assert!(
-            lost.is_empty(),
-            "{language:?}: a start line is shortened: {:?}",
-            lost.iter().map(|clip| &clip.whole).collect::<Vec<_>>()
-        );
-    }
 }

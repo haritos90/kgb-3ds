@@ -12,7 +12,7 @@ use ui::model::{Bottom, BottomScreen, CodeTimer, Flowing, Hint, Key, Prompt, QrC
 use super::confirm::Ask;
 use super::control::{self, Control};
 use super::unlock::Unlock;
-use super::{Code, Flow, Frame, Keys, Nav, home, music, shot_keys, stale, titles, when_done};
+use super::{Code, Flow, Frame, Keys, Nav, music, shot_keys, stale, titles, when_done};
 use crate::app::App;
 use crate::language;
 use crate::period::FRAME;
@@ -201,14 +201,13 @@ impl Nav {
         self.take_launch(frame.app);
         let patching_ask = self.titles.finish_game_patching(frame.app);
         match self.tab {
-            Tab::Home => {}
             Tab::Store => {
                 self.titles.prepare_homebrew(frame.app);
                 self.titles.follow(frame.app);
                 self.store.prepare(frame, &self.titles);
             }
-            Tab::Activity => {
-                if let Some(ask) = self.activity.prepare(frame)
+            Tab::Home => {
+                if let Some(ask) = self.home.prepare(frame)
                     && self.ask.is_none()
                 {
                     self.open(ask);
@@ -275,8 +274,7 @@ impl Nav {
     /// What the open page offers: one list for both screens.
     pub(super) fn controls(&self, frame: &Frame) -> Vec<Control> {
         match self.tab {
-            Tab::Home => home::controls(frame),
-            Tab::Activity => self.activity.controls(&self.plan, frame.app.state.transfer_count() > 0),
+            Tab::Home => self.home.controls(frame, &self.plan),
             Tab::Titles => self.titles.controls(frame),
             Tab::Files => self.files.controls(frame),
             Tab::Music => self.music.controls(frame),
@@ -317,8 +315,7 @@ impl Nav {
     #[optimize(speed)]
     fn tab_top(&self, frame: &Frame) -> Top {
         match self.tab {
-            Tab::Home => home::top(frame),
-            Tab::Activity => self.plan.card().unwrap_or_else(|| self.activity.top(frame, &self.plan)),
+            Tab::Home => self.plan.card().unwrap_or_else(|| self.home.top(frame)),
             Tab::Titles => self.titles.top(frame),
             Tab::Files => self.files.top(frame),
             Tab::Music => self.music.top(frame),
@@ -348,8 +345,7 @@ impl Nav {
             return BottomScreen { tab: self.tab, body: unlock.bottom(), prompt: None, flow: None, held: None };
         }
         let body = match self.tab {
-            Tab::Home => home::bottom(frame),
-            Tab::Activity => self.activity.bottom(frame, &self.plan),
+            Tab::Home => self.home.bottom(frame, &self.plan),
             Tab::Titles => self.titles.bottom(frame),
             Tab::Files => frame.app.plat.with_listed(|titles| self.files.bottom(frame, titles)),
             Tab::Music => self.music.bottom(frame),
@@ -421,20 +417,24 @@ impl Nav {
         self.active_marquee_key(app).is_some()
     }
 
-    /// What moves on tabs and plaque: arrows, note, marquee.
+    /// The first tab's arrows, then what moves: note, marquee.
     fn flow(&self, frame: &Frame) -> Option<Flowing> {
         if frame.app.state.screens() != Some(true) {
             return None;
         }
+        let is_serving = frame.status.is_serving;
         let has_jobs = frame.app.state.with_transfers(|jobs| jobs.iter().any(|job| job.job().kind != JobKind::Queued));
         let has_song = frame.app.music.view().keeps_awake();
         let marquee = self.music.marquee_steps(frame.now);
         let has_marquee = marquee.is_some();
         let steps = frame.now.saturating_duration_since(self.started).as_millis() / FRAME.as_millis();
-        let steps = u32::try_from(steps).unwrap_or_default();
+        let is_moving = has_jobs || has_song || has_marquee;
+        // At rest it stays equal, so nothing draws again.
+        let steps = u32::try_from(steps).unwrap_or_default() * u32::from(is_moving);
         let marquee_steps = marquee.unwrap_or(0);
-        (has_jobs || has_song || has_marquee).then_some(Flowing {
+        (is_serving || is_moving).then_some(Flowing {
             steps,
+            is_serving,
             has_jobs,
             has_song,
             has_marquee,

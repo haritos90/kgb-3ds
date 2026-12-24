@@ -1,25 +1,26 @@
-//! What Activity says of added stores, and touch alone.
+//! What the jobs say of added stores, and touch alone.
 
 use ui::model::{JobLine, Tab};
 
 use super::placing::{placed, question};
 use super::*;
 
-/// The latest row of Activity, and the lines under it.
+/// The latest job's line, note, and words once open.
 fn latest(bench: &mut Bench) -> (String, Vec<String>) {
-    bench.tap(Touch::Tab(Tab::Activity));
-    let (top, bottom) = bench.screens();
-    let (Top::Jobs(list), Bottom::JobPanel(panel)) = (top.body, bottom.body) else { panic!("not Activity") };
+    bench.tap(Touch::Tab(Tab::Home));
+    bench.press(Key::Down);
+    let Bottom::Home(home) = bench.screens().1.body else { panic!("not the first tab") };
     bench.tap(Touch::Tab(Tab::Store));
-    let row = list.rows.rows.iter().find_map(JobLine::job).expect("a row").clone();
-    let job = panel.item.expect("the row's details");
-    let told = [row.note, job.peer].into_iter().chain(job.advice.into_iter().map(|line| line.text));
-    (format!("{}{} {}", row.folder, row.name, row.version), told.collect())
+    let open =
+        home.jobs.lines.into_iter().find_map(|line| if let JobLine::Open(job) = line { Some(job) } else { None });
+    let job = open.expect("the job, open");
+    let told = [job.row.note].into_iter().chain(job.words.into_iter().map(|line| line.text));
+    (format!("{}{} {}", job.row.folder, job.row.name, job.row.version), told.collect())
 }
 
 #[test]
-fn activity_names_adds_checks_and_installs() {
-    let mut bench = stocked("added-activity");
+fn the_list_of_jobs_names_adds_checks_and_installs() {
+    let mut bench = stocked("added-listed");
     serve(&bench, LINK, "<html>");
     add(&mut bench, &format!("{LINK}?key=hidden"));
     add(&mut bench, LINK);
@@ -31,7 +32,8 @@ fn activity_names_adds_checks_and_installs() {
     settle(&mut bench);
     settle(&mut bench);
     let (name, told) = latest(&mut bench);
-    assert_eq!((name.as_str(), told[0].as_str()), ("apps.example.com/shelf.unistore ", "OK"));
+    // A file fetched ends with its size, and nothing more.
+    assert!(name == "apps.example.com/shelf.unistore " && told.len() == 1 && told[0].ends_with(" B"), "{told:?}");
     run(&mut bench, "Install");
     finish(&mut bench);
     assert_eq!(latest(&mut bench).0, "Installed Moth Radio 1.0.0");

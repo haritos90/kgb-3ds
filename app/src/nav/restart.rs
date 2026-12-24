@@ -19,11 +19,11 @@ pub struct Restart {
     before: Settings,
     /// The settings that change, such as "Port, Bonjour".
     names: String,
-    /// The Activities still running; empty with none.
+    /// The jobs still running; empty with none.
     running: String,
 }
 
-/// The Activities still running, as the question names them.
+/// The jobs still running, as the question names them.
 fn running(app: &App) -> String {
     let locale = language::locale();
     app.state.with_transfers(|list| state::running(list.iter().map(|transfer| transfer.job().kind), locale))
@@ -45,7 +45,7 @@ impl Restart {
         Restart::new(app, &Settings::default(), &app.state.settings())
     }
 
-    /// Reads the running Activities again; true when they changed.
+    /// Reads the running jobs again; true when they changed.
     pub fn refresh(&mut self, app: &App) -> bool {
         let running = running(app);
         let is_changed = running != self.running;
@@ -53,7 +53,7 @@ impl Restart {
         is_changed
     }
 
-    /// Whether Activities still run.
+    /// Whether jobs still run.
     fn is_busy(&self) -> bool {
         !self.running.is_empty()
     }
@@ -63,7 +63,7 @@ impl Restart {
         if self.is_busy() { Label::ControlLater } else { Label::ControlRestart }
     }
 
-    /// Y restarts now, or with Activities once they end.
+    /// Y restarts now, or with jobs once they end.
     pub fn prompt(&self) -> Prompt {
         let mut lines = vec![Line::new(language::string(Label::PromptRestartApplies), Tone::Plain)];
         let is_busy = self.is_busy();
@@ -94,7 +94,7 @@ impl Restart {
         }
     }
 
-    /// Y: at once while nothing runs, else once Activities end.
+    /// Y: at once while nothing runs, else once jobs end.
     pub fn confirm(&self, app: &mut App) -> Flow {
         if app.state.transfer_count() == 0 {
             app.restart_into(&self.settings);

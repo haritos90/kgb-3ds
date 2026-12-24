@@ -24,7 +24,8 @@ fn reopened(bench: &mut Bench, note: &UpdateNote) -> Tab {
 #[test]
 fn a_note_of_a_five_tab_version_reopens_the_tab_at_its_place() {
     let mut bench = on("resume-placed", Tab::Home);
-    let five = [Tab::Home, Tab::Activity, Tab::Titles, Tab::Files, Tab::System];
+    // The second was Activity, now part of the first.
+    let five = [Tab::Home, Tab::Home, Tab::Titles, Tab::Files, Tab::System];
     for (at, tab) in five.into_iter().enumerate() {
         let note = UpdateNote::parse(&format!("{at}\n0.34.10\n2048\n1500\n192.168.1.20\n"));
         assert_eq!(reopened(&mut bench, &note), tab, "place {at}");
@@ -44,14 +45,15 @@ fn a_note_this_version_leaves_reopens_each_tab() {
 
 #[test]
 fn every_tab_keeps_the_name_a_note_gives_it() {
-    let names = ["home", "activity", "titles", "files", "music", "store", "system"];
+    let names = ["home", "titles", "files", "music", "store", "system"];
     assert_eq!(Tab::ALL.map(update::tab_name), names);
 }
 
 #[test]
 fn an_unknown_name_or_a_place_past_five_opens_the_first_tab() {
     let mut bench = on("resume-unknown", Tab::Home);
-    for line in ["radio", "Music", "5", "17", "-1", ""] {
+    // "activity" is what a version with seven tabs left.
+    for line in ["activity", "radio", "Music", "5", "17", "-1", ""] {
         let note = UpdateNote::parse(&format!("{line}\n0.34.10\n"));
         assert_eq!(reopened(&mut bench, &note), Tab::Home, "{line:?}");
     }

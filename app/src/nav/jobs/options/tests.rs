@@ -7,7 +7,7 @@ use crate::nav::tests::on;
 use crate::tests::{Bench, Fake, NEWER, OWN, launched, package, site, stand_in};
 
 fn offers(kept: Option<Kept>) -> Offers {
-    Offers { can_cancel: false, can_cancel_all: false, undo: None, can_install: false, kept }
+    Offers { can_cancel: false, can_cancel_all: false, can_plan: false, undo: None, can_install: false, kept }
 }
 
 #[test]
@@ -51,10 +51,11 @@ fn install_on_a_downloaded_release_asks_what_the_start_asks() {
     let served = Fake::installed(OWN, site(NEWER, &package(), &stand_in()));
     let mut bench = launched("options-install", AppUpdates::Download, served);
     bench.tick();
-    bench.tap(Touch::Tab(Tab::Activity));
     // The start's own question, answered.
     bench.nav.ask = None;
-    bench.press(Key::X);
+    bench.tap(Touch::Tab(Tab::Home));
+    bench.press(Key::Down);
+    bench.press(Key::A);
     let at = CHOICES.iter().position(|choice| *choice == Choice::Install).unwrap();
     let cell = grid(&mut bench).cells[at].clone();
     assert!(cell.is_enabled && cell.opens_more, "{cell:?}");
@@ -69,11 +70,13 @@ fn kept(id: &str) -> Unfinished {
     Unfinished { id: id.into(), full: Some(link.clone()), link, name: format!("{id}.cia"), held: 1, total: 2, size: 2 }
 }
 
-/// Activity with Options open on its first row.
+/// The Options open on the list's first job.
 fn on_first(bench: &mut Bench) {
-    bench.tap(Touch::Tab(Tab::Activity));
-    bench.press(Key::X);
-    assert!(bench.nav.activity.has_options());
+    if bench.app.state.transfer_count() == 0 {
+        bench.press(Key::Down);
+    }
+    bench.press(Key::A);
+    assert!(bench.nav.home.has_options());
 }
 
 fn row(choice: Choice) -> Touch {
@@ -88,7 +91,7 @@ fn options_close_with_their_download_and_act_on_no_other() {
     bench.app.state.take_unfinished("A1").unwrap();
     bench.tap(row(Choice::Forget));
     assert!(bench.nav.ask.is_none(), "nothing is asked about its neighbour");
-    assert!(!bench.nav.activity.has_options());
+    assert!(!bench.nav.home.has_options());
 }
 
 #[test]
@@ -100,5 +103,5 @@ fn options_stay_on_a_job_that_ends_under_them() {
     copy.transfer.set_undo(7);
     copy.end(JobEnd::Done);
     bench.screens();
-    assert!(bench.nav.activity.has_options());
+    assert!(bench.nav.home.has_options());
 }

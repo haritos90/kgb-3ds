@@ -48,7 +48,7 @@ fn switching_back_gives_the_dark_result() {
 
 #[test]
 fn each_log_type_draws_in_its_own_colour_in_every_theme() {
-    let model = sample_top("home-types");
+    let model = sample_top("log-types");
     for palette in palettes() {
         let mut canvas = Canvas::new(TOP.0, TOP.1);
         canvas.set_palette(palette);
@@ -56,7 +56,7 @@ fn each_log_type_draws_in_its_own_colour_in_every_theme() {
         // One line of each kind, top to bottom.
         let inks = [palette.text, palette.success, palette.warning, palette.error];
         for row in 0..inks.len() {
-            let area = (70, 100 + row as i32 * 13, 300, 12);
+            let area = (70, 28 + row as i32 * 13, 300, 12);
             for (other, ink) in inks.iter().enumerate() {
                 let found = pixels(&canvas, area).contains(&packed(*ink));
                 assert_eq!(found, other == row, "row {row} against colour {other}");

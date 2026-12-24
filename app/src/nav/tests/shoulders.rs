@@ -135,7 +135,7 @@ fn l_and_r_together_open_the_keyboard_on_files_in_every_order() {
 
 #[test]
 fn a_lone_shoulder_turns_one_tab_on_the_frame_it_lets_go() {
-    for (key, bit, target) in [(Key::L, Buttons::L, Tab::Activity), (Key::R, Buttons::R, Tab::Files)] {
+    for (key, bit, target) in [(Key::L, Buttons::L, Tab::Home), (Key::R, Buttons::R, Tab::Files)] {
         let mut bench = on("shoulders-lone", Tab::Titles);
         let frames = [(bit, bit, NONE), (NONE, bit, NONE), (NONE, bit, NONE), (NONE, NONE, bit), (NONE, NONE, NONE)];
         let seen = Hands::new().run(&mut bench, &frames);
@@ -195,7 +195,7 @@ fn shelf(name: &str) -> Bench {
 
 #[test]
 fn l_and_r_do_nothing_where_a_list_has_no_search() {
-    for tab in [Tab::Home, Tab::Activity, Tab::System] {
+    for tab in [Tab::Home, Tab::System] {
         does_nothing(&format!("{tab:?}"), &mut on(&format!("shoulders-{tab:?}"), tab));
     }
     let mut bench = on("shoulders-settings", Tab::System);

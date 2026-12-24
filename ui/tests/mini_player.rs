@@ -68,8 +68,8 @@ fn equalizer_animates_in_flow_ink_when_playing_and_stays_distinct_when_paused_or
             let canvas = drawn(&screen, theme);
             let box_pixels = pixels(&canvas, ICON_BOX);
             assert!(
-                count_color(&canvas, ICON_BOX, colors.activity_flow) > 0,
-                "{theme:?} step {step}: playing icon uses activity_flow"
+                count_color(&canvas, ICON_BOX, colors.music_flow) > 0,
+                "{theme:?} step {step}: playing icon uses music_flow"
             );
             assert!(!seen.contains(&box_pixels), "{theme:?} step {step}: duplicate equalizer frame");
             seen.push(box_pixels);
@@ -79,16 +79,16 @@ fn equalizer_animates_in_flow_ink_when_playing_and_stays_distinct_when_paused_or
         let static_playing = drawn(&BottomScreen { flow: None, ..base.clone() }, theme);
         assert_eq!(pixels(&static_playing, ICON_BOX), seen[0], "{theme:?}: static icon matches frame 0");
 
-        // Paused live track stays static in accent ink, not activity_flow.
+        // Paused live track stays static in accent ink, not music_flow.
         let paused_0 = drawn(&with_mini(&base, Some(paused_mini.clone()), Some(Flowing::marquee(0))), theme);
         let paused_5 = drawn(&with_mini(&base, Some(paused_mini.clone()), Some(Flowing::marquee(5))), theme);
         assert_eq!(pixels(&paused_0, ICON_BOX), pixels(&paused_5, ICON_BOX), "{theme:?}: paused stays static");
-        assert_eq!(count_color(&paused_0, ICON_BOX, colors.activity_flow), 0, "{theme:?}: paused avoids flow ink");
+        assert_eq!(count_color(&paused_0, ICON_BOX, colors.music_flow), 0, "{theme:?}: paused avoids flow ink");
         assert!(count_color(&paused_0, ICON_BOX, colors.accent) > 0, "{theme:?}: paused uses accent ink");
 
         // Saved resume stays static in muted ink with Resume button.
         let resume = drawn(&with_mini(&base, Some(resume_mini.clone()), None), theme);
-        assert_eq!(count_color(&resume, ICON_BOX, colors.activity_flow), 0, "{theme:?}: resume avoids flow ink");
+        assert_eq!(count_color(&resume, ICON_BOX, colors.music_flow), 0, "{theme:?}: resume avoids flow ink");
         assert!(count_color(&resume, ICON_BOX, colors.muted_text) > 0, "{theme:?}: resume uses muted ink");
         assert_ne!(pixels(&paused_0, BUTTON_BAND), pixels(&resume, BUTTON_BAND), "{theme:?}: Player vs Resume label");
     }
@@ -223,13 +223,7 @@ fn mini_player_partial_redraw_matches_full_draw_across_all_themes() {
         let full_written = drawn(&shown, theme).written();
         for step in [0, 1, 24, 25, 30, 45, 75, 110, 160] {
             let next = BottomScreen {
-                flow: Some(Flowing {
-                    steps: step,
-                    has_jobs: false,
-                    has_song: true,
-                    has_marquee: true,
-                    marquee_steps: step,
-                }),
+                flow: Some(Flowing { has_song: true, steps: step, ..Flowing::marquee(step) }),
                 ..base.clone()
             };
             let before = canvas.written();
@@ -298,16 +292,12 @@ fn has_marquee_false_keeps_title_still_and_skips_marquee_redraw() {
     assert_same(&resting, &bottom(&song_flow), TEXT_BAND);
 
     // Disabled marquee_steps keeps title at zero.
-    let disabled = Flowing { steps: 45, has_jobs: false, has_song: false, has_marquee: false, marquee_steps: 45 };
+    let disabled = Flowing { has_marquee: false, ..Flowing::marquee(45) };
     let disabled_screen = with_mini(&base, Some(long_paused.clone()), Some(disabled));
     assert_same(&resting, &bottom(&disabled_screen), TEXT_BAND);
 
     // Partial redraw skips plaque repaint when has_marquee stays false.
-    let start = with_mini(
-        &base,
-        Some(long_paused),
-        Some(Flowing { steps: 0, has_jobs: false, has_song: false, has_marquee: false, marquee_steps: 0 }),
-    );
+    let start = with_mini(&base, Some(long_paused), Some(Flowing { has_marquee: false, ..Flowing::marquee(0) }));
     let mut canvas = drawn(&start, Theme::Dark);
     let before = canvas.written();
     assert!(redraw_bottom(&mut canvas, &start, &disabled_screen));
@@ -401,13 +391,7 @@ fn utf8_empty_and_pseudo_language_partial_redraw_match_full_draw() {
     for language in [Language::DEFAULT, Language::PSEUDO] {
         for theme in [Theme::Dark, Theme::Light] {
             for mini in &cases {
-                let make_flow = |step| Flowing {
-                    steps: step,
-                    has_jobs: false,
-                    has_song: mini.is_playing,
-                    has_marquee: true,
-                    marquee_steps: step,
-                };
+                let make_flow = |step| Flowing { has_song: mini.is_playing, ..Flowing::marquee(step) };
                 let mut shown = with_mini(&base, Some(mini.clone()), Some(make_flow(0)));
                 let mut canvas = drawn_in(&shown, theme, language);
                 let start_snapshot = drawn_in(&shown, theme, language);
@@ -449,7 +433,7 @@ fn marquee_uses_marquee_steps_independently_of_flow_steps() {
         with_mini(
             &base,
             Some(long_paused.clone()),
-            Some(Flowing { steps, has_jobs: false, has_song, has_marquee: true, marquee_steps }),
+            Some(Flowing { steps, has_song, ..Flowing::marquee(marquee_steps) }),
         )
     };
     let resting = bottom(&with_mini(&base, Some(long_paused.clone()), None));

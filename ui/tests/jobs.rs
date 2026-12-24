@@ -1,237 +1,215 @@
-//! Activity's scan and check: their rows, cards and controls.
-#![expect(clippy::unwrap_used, clippy::expect_used, reason = "a failure here stops the run")]
+//! The first tab's jobs and the buttons round them.
+#![expect(clippy::unwrap_used, reason = "a failure here stops the run")]
 
 mod support;
 
 use support::*;
-use ui::canvas::{Canvas, record};
-use ui::lang::{Label, Language, capitalized};
+use ui::Canvas;
+use ui::canvas::record;
 use ui::model::*;
-use ui::palette::DARK;
-use ui::screens::{JOB_LIST_ROWS, size};
+use ui::screens::{BOTTOM, JOB_HEADING_HEIGHT, JOB_ROW_HEIGHT, JOBS_WINDOW, Point, Press, draw_bottom};
 
-const CONTROLS_Y: i32 = 186;
-const CHIPS_Y: i32 = 152;
-/// The graph's plot on the card.
-const CHART: Area = (18, 126, 284, 13);
-/// The list's second row and its bar, while running.
-const SECOND_BAR: Area = (88, ROW_TOP + ROW_HEIGHT + BAR_Y, 206, 4);
-/// The first row, below its section's heading.
-const ROW_TOP: i32 = 66;
-const ROW_HEIGHT: i32 = 27;
-/// A row's bar, below its name.
-const BAR_Y: i32 = 23;
-/// Where names and bars may lie.
-const NAMES: (i32, i32) = (80, 340);
-/// The status column above the bars: left, row top, size.
-const STATUS: (i32, i32, i32, i32) = (310, 4, 80, 16);
+/// The list, between the two rows of buttons.
+const LIST: Area = (8, 34, 300, 131);
+/// A column of the open row, left of its label.
+const FACE_X: i32 = 13;
+/// Lines through the server's buttons, and the job's.
+const SERVER_Y: i32 = 15;
+const JOB_Y: i32 = 180;
+/// The job's row, right of When done.
+const SUMMARY: Area = (166, 168, 154, 22);
+/// Where the server's buttons end.
+const RIGHT: i32 = 312;
 
-fn has(canvas: &Canvas, area: Area, color: u32) -> bool {
-    pixels(canvas, area).contains(&packed(color))
+#[expect(clippy::panic, reason = "test helper fails the test")]
+fn jobs(screen: &BottomScreen) -> &JobList {
+    let Bottom::Home(tab) = &screen.body else { panic!("not the first tab") };
+    &tab.jobs
 }
 
-#[test]
-fn scan_and_check_answer_like_any_job() {
-    for name in ["jobs-panel-scan", "jobs-panel-check", "jobs-panel-titles-listing", "jobs-panel-update-long"] {
-        let bottom_screen = sample(name);
-        assert_eq!(
-            sweep(&bottom_screen, CONTROLS_Y),
-            [Key::Up, Key::Down, Key::X, Key::Select].map(Touch::Key),
-            "{name}"
-        );
-        // The list chips are gone; their row answers nothing.
-        assert_eq!(sweep(&bottom_screen, CHIPS_Y), [], "{name}");
-    }
-    for name in ["jobs-panel-check-done", "jobs-panel-kgb-updated", "jobs-panel-install-failed"] {
-        assert_eq!(sweep(&sample(name), CONTROLS_Y), [Key::Up, Key::Down, Key::X].map(Touch::Key), "{name}");
-    }
+/// Every sample of the first tab with nothing over it.
+fn tabs() -> Vec<(&'static str, BottomScreen)> {
+    let is_bare = |screen: &BottomScreen| {
+        screen.prompt.is_none() && matches!(&screen.body, Bottom::Home(tab) if tab.picker.is_none())
+    };
+    samples::bottoms().into_iter().filter(|(_, screen)| is_bare(screen)).collect()
 }
 
-#[test]
-fn a_scan_shows_done_found_elapsed_and_eta() {
-    let bottom_screen = sample("jobs-panel-scan");
-    let Bottom::JobPanel(JobPanel { item: Some(scan), .. }) = &bottom_screen.body else { panic!("a scan card") };
-    assert!(scan.kind == Kind::Scan && scan.counts == Counts::Titles && scan.found == 18);
-    let canvas = bottom(&bottom_screen);
-    // Four facts, the last inside the card.
-    let columns: Vec<i32> =
-        (18..303).filter(|x| pixels(&canvas, (*x, 69, 1, 28)).iter().any(|pixel| *pixel != packed(PANEL))).collect();
-    let starts = columns.windows(2).filter(|pair| pair[1] - pair[0] > 10).count() + 1;
-    assert_eq!(starts, 4, "{columns:?}");
-    assert!(columns.last().is_some_and(|x| *x <= 302));
+/// Each line, and the pixel rows it covers.
+fn placed(list: &JobList) -> Vec<(std::ops::Range<i32>, &JobLine)> {
+    let mut y = LIST.1 - list.shift;
+    let area = |line| {
+        let top = y;
+        y += JobLine::height(line);
+        (top.max(LIST.1)..y.min(LIST.1 + LIST.3), line)
+    };
+    list.lines.iter().map(area).collect()
 }
 
-#[test]
-fn the_files_graph_holds_only_the_seconds_sampled() {
-    let canvas = bottom(&sample("jobs-panel-scan"));
-    let (x, y, w, h) = CHART;
-    // Four samples sit at the right edge, in its colour.
-    assert!(has(&canvas, (x + w - 20, y, 20, h), DARK.check_job));
-    assert!(!has(&canvas, (x, y, w - 30, h), DARK.check_job));
-    // A check counts steps and draws no line.
-    assert!(!has(&bottom(&sample("jobs-panel-check")), CHART, DARK.check_job));
-}
-
-#[test]
-fn rows_take_the_colour_of_their_kind() {
-    let canvas = top(&sample_top("jobs-list-checks"));
-    // A running check has one step left: only the track.
-    let (x, y, w, h) = SECOND_BAR;
-    assert!(!has(&canvas, (x, y, w, h), DARK.check_job));
-    let done = top(&sample_top("jobs-list-checks-done"));
-    assert!(has(&done, (x, y, w, h), DARK.check_job));
-}
-
-#[test]
-fn a_failed_check_warns_and_a_failed_install_errs() {
-    let card_bar = (16, 50, 288, 12);
-    let check = bottom(&sample("jobs-panel-check-failed"));
-    assert!(has(&check, card_bar, DARK.warning) && !has(&check, card_bar, DARK.error));
-    assert!(!has(&bottom(&sample("jobs-panel-check-done")), card_bar, DARK.error));
-    assert!(has(&bottom(&sample("jobs-panel-install-failed")), card_bar, DARK.error));
-    let list = top(&sample_top("jobs-list-check-failed"));
-    let first_bar = (50, ROW_TOP + BAR_Y - 3, 300, 10);
-    assert!(has(&list, first_bar, DARK.warning) && !has(&list, first_bar, DARK.error));
-    assert!(has(&list, (50, ROW_TOP + 3 * ROW_HEIGHT + BAR_Y, 300, 2), DARK.error));
-}
-
-/// Where row `i`'s bar starts, by its pixels.
-fn bar_start(canvas: &Canvas, i: i32) -> i32 {
-    let y = ROW_TOP + i * ROW_HEIGHT + BAR_Y;
-    let background = canvas.pixel(NAMES.0, y);
-    (NAMES.0..NAMES.1).find(|x| canvas.pixel(*x, y) != background).expect("a bar")
-}
-
-#[test]
-fn bars_start_in_line_whatever_the_tag() {
-    for name in ["jobs-list-mixed-done", "jobs-list-installs-done", "jobs-list-checks-done"] {
-        let canvas = top(&sample_top(name));
-        let Top::Jobs(list) = &sample_top(name).body else { panic!("a list") };
-        let shown = list.rows.rows.iter().take(JOB_LIST_ROWS).filter_map(JobLine::job).count();
-        let starts: Vec<i32> = (1..shown as i32).map(|i| bar_start(&canvas, i)).collect();
-        assert!(starts.windows(2).all(|pair| pair[0] == pair[1]), "{name}: {starts:?}");
-    }
-}
-
-#[test]
-fn statuses_take_the_colour_of_their_outcome() {
-    let canvas = top(&sample_top("jobs-list-mixed-done"));
-    let status = |i: i32| (STATUS.0, ROW_TOP + i * ROW_HEIGHT + STATUS.1, STATUS.2, STATUS.3);
-    let outcomes = [DARK.success, DARK.warning, DARK.error];
-    // Five rows show below the heading.
-    let tones = [Some(DARK.warning), Some(DARK.success), None, None, Some(DARK.error)];
-    for (i, tone) in tones.into_iter().enumerate() {
-        let shown: Vec<u32> = outcomes.into_iter().filter(|color| has(&canvas, status(i as i32), *color)).collect();
-        // Cancelled is muted: no outcome colour at all.
-        assert_eq!(shown, tone.into_iter().collect::<Vec<_>>(), "row {i}");
-    }
-}
-
-#[test]
-fn install_kinds_take_their_own_tags() {
-    let tag = |i: i32| (8, ROW_TOP + i * ROW_HEIGHT + 5, 72, 16);
-    let canvas = top(&sample_top("jobs-list-installs-done"));
-    assert!(
-        has(&canvas, tag(1), DARK.install_job)
-            && has(&canvas, tag(2), DARK.update_job)
-            && has(&canvas, tag(3), DARK.warning)
-    );
-    let Top::Jobs(list) = &sample_top("jobs-list-installs-done").body else { panic!("a list") };
-    let kinds: Vec<Kind> = list.rows.rows.iter().filter_map(JobLine::job).take(4).map(|row| row.kind).collect();
-    assert_eq!(kinds, [Kind::Update, Kind::Install, Kind::Update, Kind::Downgrade]);
-}
-
-#[test]
-fn the_titles_card_says_which_titles_lack_a_date() {
-    let bottom_screen = sample("jobs-panel-titles");
-    let Bottom::JobPanel(JobPanel { item: Some(titles), .. }) = &bottom_screen.body else { panic!("a titles card") };
-    assert_eq!((titles.counts, titles.found, titles.note.as_str()), (Counts::Titles, 67, "2 on NAND"));
-    // The note sits beside the tag in muted ink.
-    assert!(has(&bottom(&bottom_screen), (90, 38, 120, 16), DARK.muted_text));
-}
-
-#[test]
-fn an_uninstall_warns_and_shows_an_error_once_failed() {
-    let bottom_screen = sample("jobs-panel-uninstall");
-    assert_eq!(sweep(&bottom_screen, CONTROLS_Y), [Key::Up, Key::Down, Key::X, Key::Select].map(Touch::Key));
-    for name in ["jobs-panel-uninstall-done", "jobs-panel-uninstall-failed"] {
-        assert_eq!(sweep(&sample(name), CONTROLS_Y), [Key::Up, Key::Down, Key::X].map(Touch::Key), "{name}");
-    }
-    let bar = (16, 50, 288, 12);
-    assert!(has(&bottom(&bottom_screen), bar, DARK.warning));
-    assert!(has(&bottom(&sample("jobs-panel-uninstall-done")), bar, DARK.warning));
-    assert!(has(&bottom(&sample("jobs-panel-uninstall-failed")), (16, 50, 288, 12), DARK.error));
-    let list = top(&sample_top("jobs-list-uninstall-done"));
-    let (x, y, w, h) = SECOND_BAR;
-    assert!(has(&list, (x, y, w, h), DARK.error));
-}
-
-/// The texts a card draws.
-fn drawn_on(bottom_screen: &BottomScreen) -> (Vec<String>, ui::lang::Locale) {
-    let mut canvas = Canvas::new(ui::screens::BOTTOM.0, ui::screens::BOTTOM.1);
-    canvas.set_language(samples::texts::language());
+/// The texts a screen draws, in order.
+fn texts(screen: &BottomScreen) -> Vec<String> {
+    let mut canvas = Canvas::new(BOTTOM.0, BOTTOM.1);
     record::start();
-    ui::screens::draw_bottom(&mut canvas, bottom_screen);
-    let texts = record::finish_with_texts().1;
-    (texts.into_iter().map(|text| text.text).collect(), canvas.locale())
+    draw_bottom(&mut canvas, screen);
+    record::finish_with_texts().1.into_iter().map(|drawn| drawn.text).collect()
 }
 
 #[test]
-fn a_byte_job_card_writes_both_its_amounts_with_their_unit() {
-    let mut whole = 0;
-    for (name, bottom_screen) in samples::bottoms() {
-        let Bottom::JobPanel(JobPanel { item: Some(job), position, .. }) = &bottom_screen.body else { continue };
-        if job.counts != Counts::Bytes || job.total == 0 {
+fn headings_name_their_section_and_count_its_jobs() {
+    let drawn = texts(&sample("home-installing"));
+    // A heading writes its count, then its name.
+    for pair in [["1 item", "Active"], ["1 item", "Queued"], ["2 items", "Done"]] {
+        assert!(drawn.windows(2).any(|two| two == pair), "{pair:?} in {drawn:?}");
+    }
+    let drawn = texts(&sample("home"));
+    assert!(!drawn.contains(&"Active".into()) && !drawn.contains(&"Queued".into()), "{drawn:?}");
+}
+
+#[test]
+fn the_open_job_alone_stands_on_the_selected_face() {
+    let mut seen = 0;
+    for (name, screen) in tabs().into_iter().filter(|(_, screen)| screen.held.is_none()) {
+        let canvas = bottom(&screen);
+        let lit: Vec<i32> =
+            (LIST.1..LIST.1 + LIST.3).filter(|y| canvas.pixel(FACE_X, *y) == packed(SELECTED)).collect();
+        let open = placed(jobs(&screen)).into_iter().find(|(_, line)| matches!(line, JobLine::Open(_)));
+        let Some((rows, _)) = open else {
+            assert!(lit.is_empty(), "{name}: a face with no job open");
             continue;
-        }
-        let (shown, locale) = drawn_on(&bottom_screen);
-        let (done, total) = (size(job.done, locale), size(job.total, locale));
-        let both = format!("{done} of {total}");
-        assert!(shown.contains(&both) || shown.contains(&done), "{name}: {both} or {done} not among {shown:?}");
-        whole += usize::from(shown.contains(&both));
-        for text in
-            shown.iter().filter(|text| text.starts_with(|first: char| first.is_ascii_digit()) && text != &position)
-        {
-            let Some((before, after)) = text.split_once(" of ") else { continue };
-            assert!(!before.ends_with(|last: char| last.is_ascii_digit()), "{name}: {text} lacks the first unit");
-            assert!(!after.ends_with(|last: char| last.is_ascii_digit()), "{name}: {text} lacks the last unit");
-        }
+        };
+        assert_eq!(lit, rows.collect::<Vec<_>>(), "{name}");
+        seen += 1;
     }
-    assert!(whole > 0, "no card has room for both amounts");
+    assert!(seen >= 15, "{seen} samples with an open job");
 }
 
 #[test]
-fn a_cause_that_answers_with_a_status_keeps_the_status_however_long_the_name() {
-    let cases = [
-        ("jobs-panel-check-answered", "GitHub answered an error (404)"),
-        ("jobs-panel-check-answered-app", "GitHub answered an error (404)"),
-        ("jobs-panel-check-answered-host", "(503)"),
-        ("jobs-panel-check-answered-long", "(503)"),
+fn every_row_answers_with_its_own_job_and_a_heading_with_nothing() {
+    for (name, screen) in tabs() {
+        for (rows, line) in placed(jobs(&screen)) {
+            let wanted = line.job().map(|job| Touch::Row(job.id));
+            for y in rows {
+                for x in [LIST.0, 160, LIST.0 + LIST.2 - 1] {
+                    assert_eq!(touch(&screen, x, y), wanted, "{name} at {x},{y}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn no_job_shares_its_number_with_another_or_with_a_place_in_a_list() {
+    for (name, screen) in tabs() {
+        let mut ids: Vec<usize> = jobs(&screen).lines.iter().filter_map(JobLine::job).map(|job| job.id).collect();
+        let count = ids.len();
+        ids.sort_unstable();
+        ids.dedup();
+        assert!(ids.len() == count && ids.iter().all(|id| *id > 1 << 30), "{name}: {ids:?}");
+    }
+}
+
+#[test]
+fn a_finger_lifted_after_the_list_moved_acts_on_no_other_job() {
+    let shown = sample("home-installing");
+    let (rows, line) = placed(jobs(&shown)).into_iter().rfind(|(_, line)| line.job().is_some()).unwrap();
+    let (at, id) = (Point { x: 160, y: rows.start + 5 }, line.job().unwrap().id);
+    let locale = samples::texts::language().locale();
+    let lifted = |after: &BottomScreen| {
+        let mut press = Press::default();
+        press.follow(Some(&shown), locale, Some(at));
+        press.follow(Some(after), locale, None)
+    };
+    assert_eq!(lifted(&shown), Some(Touch::Row(id)));
+    // The first job ended: every line below went up.
+    let mut moved = shown.clone();
+    let Bottom::Home(tab) = &mut moved.body else { panic!("not the first tab") };
+    tab.jobs.lines.drain(..2);
+    assert!(touch(&moved, at.x, at.y) != Some(Touch::Row(id)), "nothing moved");
+    assert_eq!(lifted(&moved), None);
+}
+
+#[test]
+fn the_servers_buttons_answer_while_they_can_act() {
+    let row = |name: &str| sweep(&sample(name), SERVER_Y);
+    let all = [Key::B, Key::Y, Key::X, Key::Select, Key::Start].map(Touch::Key);
+    assert_eq!(row("home"), all);
+    // No code without a server; no link without Wi-Fi.
+    assert_eq!(row("home-off"), [Key::B, Key::Y, Key::Select, Key::Start].map(Touch::Key));
+    assert_eq!(row("home-offline"), [Key::B, Key::Select, Key::Start].map(Touch::Key));
+}
+
+#[test]
+fn options_and_when_done_answer_only_with_something_to_act_on() {
+    let row = |name: &str| sweep(&sample(name), JOB_Y);
+    assert_eq!(row("home-installing"), [Touch::Key(Key::A), Touch::WhenDone]);
+    assert_eq!(row("home-done"), [Touch::Key(Key::A)], "nothing runs");
+    assert_eq!(row("home-empty"), []);
+}
+
+#[test]
+fn the_time_left_ends_where_the_servers_buttons_do() {
+    for (name, screen) in tabs() {
+        let canvas = bottom(&screen);
+        let (x, y, w, h) = SUMMARY;
+        let is_inked = |x: &i32| pixels(&canvas, (*x, y, 1, h)).iter().any(|pixel| *pixel != packed(BG));
+        let last = (x..x + w).rfind(is_inked).expect("a summary");
+        // A letter's own side may leave a pixel.
+        assert!((RIGHT - 2..RIGHT).contains(&last), "{name}: ink ends at {last}");
+    }
+}
+
+/// Every touch the Options answer, top to bottom, tabs aside.
+fn answers(screen: &BottomScreen) -> Vec<Touch> {
+    let found = (0..BOTTOM.1).flat_map(|y| sweep(screen, y)).filter(|touch| !matches!(touch, Touch::Tab(_)));
+    found.fold(Vec::new(), |mut seen, touch| {
+        if !seen.contains(&touch) {
+            seen.push(touch);
+        }
+        seen
+    })
+}
+
+#[test]
+fn the_options_keep_seven_cells_and_answer_where_they_apply() {
+    let expected: [(&str, &[usize]); 4] = [
+        ("home-options", &[0, 1, 6]),
+        ("home-options-over", &[1, 6]),
+        ("undo-options", &[2, 3]),
+        ("update-ready-options", &[4]),
     ];
-    for (name, ending) in cases {
-        let (shown, _) = drawn_on(&sample(name));
-        assert!(shown.iter().any(|text| text.ends_with(ending)), "{name}: {ending} not among {shown:?}");
+    for (name, cells) in expected {
+        let rows = cells.iter().map(|cell| Touch::Row(*cell));
+        assert_eq!(answers(&sample(name)), [Touch::Key(Key::B)].into_iter().chain(rows).collect::<Vec<_>>(), "{name}");
+        let drawn = texts(&sample(name));
+        for label in ["Cancel", "Cancel all", "Undo", "Delete forever", "Install", "Resume", "When done"] {
+            assert!(drawn.contains(&label.into()), "{name}: {label} in {drawn:?}");
+        }
     }
-    let (shown, _) = drawn_on(&sample("jobs-panel-check-answered-long"));
-    assert!(shown.iter().any(|text| text.starts_with("releases") && text.contains('…')), "{shown:?}");
-}
-
-/// No job ends on a sign-in; its advice is long.
-fn is_of_a_job(label: Label) -> bool {
-    label.key().starts_with("fix_") && label != Label::FixSignIn
 }
 
 #[test]
-fn every_way_out_fits_its_line_under_an_ended_job() {
-    let mut screen = sample("activity-run-failed");
-    let mut lost = Vec::new();
-    for label in Label::ALL.iter().filter(|label| is_of_a_job(**label)) {
-        let advice = capitalized(Language::DEFAULT.text(*label));
-        let Bottom::JobPanel(JobPanel { item: Some(job), .. }) = &mut screen.body else { panic!("a job card") };
-        job.advice = vec![Line::alone(advice.as_str(), Tone::Plain)];
-        record::start();
-        bottom(&screen);
-        lost.extend(record::finish().into_iter().map(|clip| clip.whole).filter(|whole| *whole == advice));
+fn an_empty_list_says_so_and_ends_scroll_no_further() {
+    let empty = sample("home-empty");
+    assert!(texts(&empty).contains(&jobs(&empty).empty));
+    let end = sample("home-kinds-end");
+    let list = jobs(&end);
+    assert_eq!(list.offset, list.height - LIST.3);
+    let last = placed(list).pop().unwrap();
+    assert!(last.0.end == LIST.1 + LIST.3 && last.1.job().is_some());
+    assert_eq!(JOBS_WINDOW.rows as i32, LIST.3);
+}
+
+#[test]
+fn closed_rows_and_headings_keep_one_height_each() {
+    for (name, screen) in tabs() {
+        for line in &jobs(&screen).lines {
+            match line {
+                JobLine::Section { .. } => assert_eq!(line.height(), JOB_HEADING_HEIGHT, "{name}"),
+                JobLine::Job(_) => assert_eq!(line.height(), JOB_ROW_HEIGHT, "{name}"),
+                JobLine::Open(_) => {
+                    assert!((JOB_ROW_HEIGHT..=LIST.3).contains(&line.height()), "{name}: taller than the list");
+                }
+            }
+        }
     }
-    assert!(lost.is_empty(), "{lost:?}");
 }

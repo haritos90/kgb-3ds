@@ -1,12 +1,11 @@
-//! The restart question, settings waiting for it, its plan.
+//! The restart question, and settings waiting for it.
 
 use ui::lang::Label;
-use ui::model::{Bottom, BottomScreen, Command, Hint, Key, Line, Notice, Picker, Prompt, Tab, Tone, Top, TopScreen};
+use ui::model::{Bottom, BottomScreen, Command, Hint, Key, Line, Prompt, Tab, Tone, TopScreen};
 
-use super::lists::{lone, when_done};
 use super::settings::{self, BONJOUR, PORT, ROWS};
 use super::texts::language;
-use super::{fill, jobs, own, system_bottom, system_top, text};
+use super::{fill, own, system_bottom, system_top, text};
 
 /// What a restart would change, as the prompt names it.
 const NAMES: &str = "Port, Bonjour";
@@ -67,50 +66,6 @@ fn waiting(cursor: usize) -> BottomScreen {
     BottomScreen { tab: Tab::System, body: Bottom::Menu(menu), prompt: None, flow: None, held: None }
 }
 
-/// A jobs sample by name, as `list` holds them.
-fn named<T>(list: Vec<(&'static str, T)>, name: &str) -> T {
-    list.into_iter().find(|(known, _)| *known == name).map(|(_, screen)| screen).unwrap()
-}
-
-/// Activity with the server restart planned, nothing else.
-pub fn planned_top() -> TopScreen {
-    let mut screen = named(jobs::tops(), "activity-when-done-set");
-    if let Top::Jobs(list) = &mut screen.body {
-        list.when_done = text(Label::WhenDoneNoteServer);
-    }
-    screen
-}
-
-/// The When done control naming the restart; `picker` while open.
-fn planned(picker: Option<Picker>) -> BottomScreen {
-    let mut screen = named(jobs::bottoms(), "activity-when-done-set");
-    if let Bottom::JobPanel(panel) = &mut screen.body {
-        panel.when_done = when_done(&text(Label::WhenDoneControlServer), true, true);
-        panel.picker = picker;
-    }
-    screen
-}
-
-pub fn planned_bottom() -> BottomScreen {
-    planned(None)
-}
-
-/// The list with the server restart after Nothing, and chosen.
-fn list() -> Picker {
-    let labels = [Label::WhenDoneNothing, Label::WhenDoneServer, Label::WhenDoneExit];
-    let options = labels.into_iter().chain([Label::WhenDoneRestart, Label::WhenDonePowerOff]).map(text).collect();
-    let (selected, default) = (Some(1), Some(0));
-    Picker { title: text(Label::WhenDoneTitle), options, selected, default, cursor: 1, offset: 0, samples: Vec::new() }
-}
-
-/// The restart under the pad and its effect, while choosing.
-fn list_card() -> TopScreen {
-    let lines = vec![Line::new(text(Label::WhenDoneEffectServer), Tone::Muted)];
-    let card = Notice { title: text(Label::WhenDoneServer), lines, progress: None, actions: Vec::new(), pressed: None };
-    let hints = vec![Hint::new(vec![Key::A], own("Select")), Hint::new(vec![Key::B], own("Back"))];
-    TopScreen { hints, ..lone(Top::Notice(card)) }
-}
-
 /// Every top screen of the restart samples, by file name.
 pub fn tops() -> Vec<(&'static str, TopScreen)> {
     vec![
@@ -118,8 +73,6 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
         ("settings-restart-busy", asked(true).0),
         ("settings-waiting", settings::switch_card(settings::restart_help("Bonjour", "Off"))),
         ("settings-waiting-port", settings::card(settings::restart_help("Port", "8080"))),
-        ("activity-when-done-server", planned_top()),
-        ("activity-when-done-server-list", list_card()),
     ]
 }
 
@@ -130,7 +83,5 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         ("settings-restart-busy", asked(true).1),
         ("settings-waiting", waiting(BONJOUR)),
         ("settings-waiting-port", waiting(PORT)),
-        ("activity-when-done-server", planned_bottom()),
-        ("activity-when-done-server-list", planned(Some(list()))),
     ]
 }

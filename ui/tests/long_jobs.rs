@@ -54,17 +54,17 @@ fn the_hold_prompt_stacks_whole_buttons_confirm_first() {
 }
 
 #[test]
-fn when_done_opens_by_tap_only_while_activities_run() {
-    assert_eq!(touch(&sample("activity-when-done-set"), 250, 182), Some(Touch::Key(Key::Select)));
-    assert_eq!(touch(&sample("jobs-panel-empty"), 250, 182), None, "dimmed with no Activity");
-    let list = sample("activity-when-done-list");
+fn when_done_opens_by_tap_only_while_jobs_run() {
+    assert_eq!(touch(&sample("home-planned"), 120, 180), Some(Touch::WhenDone));
+    assert_eq!(touch(&sample("home"), 120, 180), None, "dimmed with no job");
+    let list = sample("when-done-list");
     assert_eq!(touch(&list, 100, 150), Some(Touch::Row(3)));
     assert_eq!(touch(&list, 275, 53), Some(Touch::Key(Key::B)));
-    assert_eq!(touch(&list, 250, 182), None, "the list covers the controls");
+    assert_eq!(touch(&list, 120, 180), None, "the list covers the controls");
 }
 
 #[test]
 fn confirming_a_plan_and_the_countdown_offer_cancel_and_go() {
-    assert_eq!(sweep(&sample("activity-when-done-confirm"), 158), [Touch::Key(Key::B), Touch::Key(Key::Y)]);
+    assert_eq!(sweep(&sample("when-done-ask"), 158), [Touch::Key(Key::B), Touch::Key(Key::Y)]);
     assert_eq!(sweep(&sample("when-done-countdown"), 175), [Touch::Key(Key::B), Touch::Key(Key::Y)]);
 }

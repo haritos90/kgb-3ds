@@ -74,9 +74,12 @@ pub struct PlayerPanel {
 
 /// The tabs' moving signs and mini-player marquee.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[expect(clippy::struct_excessive_bools, reason = "independent switches")]
 pub struct Flowing {
     /// Frames since the signs began to move.
     pub steps: u32,
+    /// The server runs, which colours the first tab's arrows.
+    pub is_serving: bool,
     pub has_jobs: bool,
     /// A song plays.
     pub has_song: bool,
@@ -87,18 +90,28 @@ pub struct Flowing {
 }
 
 impl Flowing {
-    /// Jobs run `steps` in; nothing plays.
+    /// Nothing moves `steps` in; the server is off.
+    const fn still(steps: u32) -> Flowing {
+        Flowing { steps, is_serving: false, has_jobs: false, has_song: false, has_marquee: false, marquee_steps: 0 }
+    }
+
+    /// The server runs; nothing moves.
+    pub fn serving() -> Flowing {
+        Flowing { is_serving: true, ..Flowing::still(0) }
+    }
+
+    /// Jobs run `steps` in on a running server; nothing plays.
     pub fn jobs(steps: u32) -> Flowing {
-        Flowing { steps, has_jobs: true, has_song: false, has_marquee: false, marquee_steps: 0 }
+        Flowing { is_serving: true, has_jobs: true, ..Flowing::still(steps) }
     }
 
     /// A song plays `steps` in; no jobs run.
     pub fn song(steps: u32) -> Flowing {
-        Flowing { steps, has_jobs: false, has_song: true, has_marquee: false, marquee_steps: 0 }
+        Flowing { has_song: true, ..Flowing::still(steps) }
     }
 
     /// A mini-player title scrolls `steps` in; nothing else moves.
     pub fn marquee(steps: u32) -> Flowing {
-        Flowing { steps, has_jobs: false, has_song: false, has_marquee: true, marquee_steps: steps }
+        Flowing { has_marquee: true, marquee_steps: steps, ..Flowing::still(steps) }
     }
 }

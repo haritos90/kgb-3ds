@@ -13,7 +13,7 @@ mod samples;
 mod updates;
 
 /// The Settings rows as the UI samples draw them.
-const BOARD_ROWS: [(&str, &str); 32] = [
+const BOARD_ROWS: [(&str, &str); 31] = [
     ("Theme", "Dark"),
     ("Web theme", "Follow browser"),
     ("Language", "English"),
@@ -38,7 +38,6 @@ const BOARD_ROWS: [(&str, &str); 32] = [
     ("Time format", "HH:MM"),
     ("Number format", "By language"),
     ("Undo space", "128 MB"),
-    ("Server log level", "Normal"),
     ("System log level", "Normal"),
     ("Screenshot keys", "X + Y"),
     ("Screenshots", "In one file"),
@@ -106,7 +105,6 @@ fn the_page_shows_the_boards_rows_in_order() {
             "Console",
             "System",
             "System",
-            "System",
             "Screenshot options",
             "Screenshot options",
             "Screenshot options",
@@ -169,18 +167,18 @@ fn the_list_heads_each_group_with_its_name() {
         ["[Console]", "Lid closed", "Screens off after", "Debounce delay", "LED when work ends", "Editor keys"];
     assert_eq!(lines[19..25], console);
     assert_eq!(lines[25..28], ["Date format", "Time format", "Number format"]);
-    assert_eq!(lines[28..32], ["[System]", "Undo space", "Server log level", "System log level"]);
-    assert_eq!(lines[32..36], ["[Screenshot options]", "Screenshot keys", "Screenshots", "Screenshots folder"]);
-    assert_eq!(lines[36..39], ["[Music]", "Music folder", "Closed-lid keys"]);
-    assert_eq!(lines[39..], ["[Debug]", "Debug options"]);
-    assert_eq!(HEADINGS, [0, 6, 12, 14, 19, 28, 32, 36, 39]);
+    assert_eq!(lines[28..31], ["[System]", "Undo space", "System log level"]);
+    assert_eq!(lines[31..35], ["[Screenshot options]", "Screenshot keys", "Screenshots", "Screenshots folder"]);
+    assert_eq!(lines[35..38], ["[Music]", "Music folder", "Closed-lid keys"]);
+    assert_eq!(lines[38..], ["[Debug]", "Debug options"]);
+    assert_eq!(HEADINGS, [0, 6, 12, 14, 19, 28, 31, 35, 38]);
     // The settings keep the page's order.
     let keys = |rows: &mut dyn Iterator<Item = PageRow>| rows.map(|row| row.entry.key).collect::<Vec<_>>();
     assert_eq!(keys(&mut LIST.iter().filter_map(|line| line.setting())), keys(&mut PAGE.iter().copied()));
     // A heading stands for the setting under it.
     let at = |row: usize| setting_at(row).entry.key;
     assert_eq!(
-        [at(0), at(1), at(6), at(8), at(12), at(14), at(36), at(38), at(39), at(41), at(99)],
+        [at(0), at(1), at(6), at(8), at(12), at(14), at(35), at(37), at(38), at(40), at(99)],
         [
             "theme",
             "theme",
@@ -311,7 +309,6 @@ fn value_lists_match_the_boards() {
     let sizes = ["Off", "64 MB", "128 MB", "256 MB", "512 MB", "1 GB", "2 GB"].map(String::from).to_vec();
     assert_eq!(list("undo_space", &board()), (sizes, Some(2), Some(2)));
     let levels = ["Key", "Normal", "Verbose"].map(String::from).to_vec();
-    assert_eq!(list("home_log", &board()), (levels.clone(), Some(1), Some(1)));
     assert_eq!(list("system_log", &Settings { is_debug: true, ..board() }), (levels, Some(2), Some(1)));
     assert_eq!(list("language", &board()).0, Language::ALL.map(|language| language.name().to_string()));
     assert!(entry("app_password").offer(&board(), &board()).values.is_empty());
@@ -395,10 +392,10 @@ fn cards_preview_the_value_and_name_some_defaults() {
         "number_format",
     ];
     let checks = ["undo_space"];
-    let others = ["home_log", "system_log", "screenshot_keys", "screenshots", "screenshot_folder", "music_folder"];
+    let others = ["system_log", "screenshot_keys", "screenshots", "screenshot_folder", "music_folder"];
     assert_eq!(named, [formats.as_slice(), &checks, &others].concat());
     assert!(UPDATES[0].row.names_default && !UPDATES[1].row.names_default && !UPDATES[2].row.names_default);
-    assert_eq!(text("home_log", &Settings { home_log: Level::Key, ..board() }, card), "Key");
+    assert_eq!(text("system_log", &Settings { system_log: Some(Level::Key), ..board() }, card), "Key");
     let console = Settings::defaults(Formats { date: DateFormat::DayMonthYear, time: TimeFormat::TwentyFourHour });
     assert_eq!(text("date", &console, Spot::List), "DD/MM/YYYY");
     assert_eq!(text("debug", &Settings::default(), Spot::List), "Off");

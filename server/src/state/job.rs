@@ -6,7 +6,7 @@ use crate::config::Check;
 use crate::paths;
 
 /// What a job does.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Kind {
     Upload,
     /// An upload over a file already there.
@@ -255,7 +255,7 @@ pub fn running(kinds: impl IntoIterator<Item = Kind>, locale: Locale) -> String 
 }
 
 /// What a job works on, put in words when shown.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Subject {
     /// A file or folder by its whole path.
     Path(String),
@@ -340,7 +340,7 @@ impl Checks {
 }
 
 /// A job: what it does, and to what.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Job {
     pub kind: Kind,
     pub subject: Subject,

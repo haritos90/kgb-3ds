@@ -303,7 +303,7 @@ impl State {
         self.pending.refresh();
     }
 
-    /// Removes the pending titles as an Activity job.
+    /// Removes the pending titles as a job.
     pub fn clear_pending(&mut self, app: &App) {
         self.pending.clear(app);
     }

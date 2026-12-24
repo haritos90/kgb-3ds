@@ -56,6 +56,20 @@ fn a_page_neither_exits_nor_stops_the_server() {
 }
 
 #[test]
+fn a_pages_b_still_closes_what_lies_over_the_first_tab() {
+    let mut bench = on("page-home-back", Tab::Home);
+    let job = bench.app.state.begin(Job::new(Kind::Copy, Subject::Name("a".into())), 9, Reach::Anywhere);
+    let is_home = |bench: &mut Bench| matches!(bench.screens().1.body, Bottom::Home(tab) if tab.picker.is_none());
+    for open in [Touch::Key(Key::A), Touch::WhenDone] {
+        tapped_from_page(&mut bench, open);
+        assert!(!is_home(&mut bench), "{open:?} opened nothing");
+        from_page(&mut bench, Key::B);
+        assert!(is_home(&mut bench) && !refused(&bench), "{open:?}");
+    }
+    drop(job);
+}
+
+#[test]
 fn a_page_changes_no_lock_nand_or_debug_setting() {
     let mut bench = Bench::new("page-settings", Some(&answered()));
     bench.tap(Touch::Tab(Tab::System));

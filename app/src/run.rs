@@ -413,7 +413,6 @@ impl Loop {
 
     fn draw(&mut self) {
         self.app.state.with_transfers(|list| self.view.rates.update(list));
-        self.view.log.pull(&self.app.state);
         let frame = Frame::new(&self.app, &self.view);
         self.screens.set_theme(self.nav.theme(&frame.settings));
         language::set(self.nav.drawn(&frame.settings));

@@ -7,7 +7,7 @@ use server::config::Theme;
 use server::mirror::Withheld;
 use server::screenshot::Progress;
 use server::state::State;
-use ui::model::{Bottom, BottomScreen, Home, HomeControls, Serve, Tab, Tone, Top, TopScreen};
+use ui::model::{AllSpeed, Bottom, BottomScreen, Home, HomeControls, JobList, Serve, Tab, Top, TopScreen, WhenDone};
 use ui::palette::ThemePalette;
 use ui::screens::{self, Cover};
 use ui::slide::{self, Rows, Run, Slide};
@@ -48,7 +48,7 @@ pub fn background(theme: Theme) -> u16 {
     dot.pixel(0, 0)
 }
 
-/// The first frame: an empty Home, or the update notice.
+/// The first frame: an empty tab, or an update notice.
 fn boot(is_updated: bool) -> (TopScreen, BottomScreen) {
     let status = ui::model::Status { version: server::VERSION.into(), ..Default::default() };
     if is_updated {
@@ -64,19 +64,34 @@ fn boot(is_updated: bool) -> (TopScreen, BottomScreen) {
         clock: None,
         nand_clock: None,
         facts: Vec::new(),
-        log: std::sync::Arc::new([]),
+        devices: Vec::new(),
+        speed: AllSpeed::default(),
+        values: Vec::new(),
     };
     let controls = HomeControls {
         is_serving: false,
         stops_server: false,
         is_online: true,
-        detail: language::string(Label::BootStarting),
-        detail_tone: Tone::Muted,
-        model: String::new(),
-        devices: Vec::new(),
+        jobs: JobList {
+            empty: language::string(Label::BootStarting),
+            lines: Vec::new(),
+            shift: 0,
+            offset: 0,
+            height: 0,
+        },
+        has_options: false,
+        when_done: WhenDone { value: language::string(Label::WhenDoneNothing), is_set: false, is_enabled: false },
+        summary: String::new(),
+        picker: None,
     };
-    let top =
-        TopScreen { status, body: Top::Home(home), hints: Vec::new(), has_tabs: false, screenshot: None, held: None };
+    let top = TopScreen {
+        status,
+        body: Top::Home(Box::new(home)),
+        hints: Vec::new(),
+        has_tabs: false,
+        screenshot: None,
+        held: None,
+    };
     (top, BottomScreen { tab: Tab::Home, body: Bottom::Home(controls), prompt: None, flow: None, held: None })
 }
 

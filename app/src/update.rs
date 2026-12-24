@@ -20,8 +20,8 @@ use crate::whole;
 /// The whole bar: installing 80%, restarting 10%, starting the rest.
 const WHOLE: u64 = 1000;
 
-/// Tabs in the order five-tab versions counted them.
-const FIVE_TABS: [Tab; 5] = [Tab::Home, Tab::Activity, Tab::Titles, Tab::Files, Tab::System];
+/// Tabs as five-tab versions counted them; two are one now.
+const FIVE_TABS: [Tab; 5] = [Tab::Home, Tab::Home, Tab::Titles, Tab::Files, Tab::System];
 
 /// Reads and removes the note; none after a plain start.
 pub fn take_note(sd: &dyn Fs) -> Option<UpdateNote> {
@@ -41,7 +41,6 @@ pub fn leave_note(sd: &dyn Fs, note: &UpdateNote) {
 pub fn tab_name(tab: Tab) -> &'static str {
     match tab {
         Tab::Home => "home",
-        Tab::Activity => "activity",
         Tab::Titles => "titles",
         Tab::Files => "files",
         Tab::Music => "music",

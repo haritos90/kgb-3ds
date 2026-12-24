@@ -2,13 +2,13 @@
 
 use ui::lang::Label;
 use ui::model::{
-    Acts, Bottom, BottomScreen, Counts, Fact, FileInfo, FileKind, FilePanel, Hint, JobDetail, JobList, JobPanel,
-    JobRow, Key, Kind, List, PanelEmpty, Tab, Tone, TopScreen,
+    Acts, Bottom, BottomScreen, Fact, FileInfo, FileKind, FilePanel, Key, Kind, Line, PanelEmpty, Tab, Tone, TopScreen,
 };
 
 use super::browse_bottom::prompt;
-use super::lists::{activity, job_options, job_row, marked, named, when_done};
-use super::{MB, own, text};
+use super::job_options::{choosing, options};
+use super::jobs::{self, Jobs, ended, named, ok};
+use super::{MB, home_top, own, text};
 
 /// The delete the samples undo.
 const DELETED: &str = "17694r2.zip";
@@ -17,61 +17,18 @@ fn deleted() -> String {
     named(Label::JobDelete, DELETED)
 }
 
-/// Newest first: the delete, then a copy and a scan.
-fn rows() -> Vec<JobRow> {
-    let ok = |row: JobRow| marked(row, "", Tone::Good);
-    vec![
-        ok(job_row(Kind::Files, &deleted(), 1.0, 1.0, "OK")),
-        ok(job_row(Kind::Copy, "/3ds/Themes", 1.0, 41.2 * MB, "OK")),
-        ok(job_row(Kind::Scan, &text(Label::JobTitles), 1.0, 69.0, "OK")),
-    ]
-}
-
-/// The Done list with the delete selected; `hints` below.
-fn done_list(hints: Vec<Hint>) -> TopScreen {
-    let lines = super::activity::finished(rows());
-    let rows = List { cursor: Some(1), total: lines.len(), rows: lines, first: 0 };
-    let body = JobList { summary: String::new(), when_done: String::new(), empty: text(Label::EmptyNoActivity), rows };
-    TopScreen { hints, ..activity(body) }
-}
-
 /// The delete's card: how it ended; it can be undone.
-fn undoable() -> JobDetail {
-    JobDetail {
-        kind: Kind::Files,
-        name: deleted(),
-        version: String::new(),
-        peer: own("OK"),
-        note: text(Label::JobUndoable),
-        done: 1,
-        total: 1,
-        rate: 0,
-        elapsed: 0,
-        left: None,
-        history: Vec::new(),
-        peak: 0,
-        counts: Counts::Items,
-        tone: Tone::Good,
-        found: 0,
-        advice: Vec::new(),
-    }
+fn undoable() -> BottomScreen {
+    let words = [Line::new(text(Label::JobUndoable), Tone::Muted)];
+    let note = text(Label::JobOk);
+    let job = ended(Kind::Files, &deleted(), 4.0 * MB, (&note, Tone::Muted), &words);
+    let others = [ok(Kind::Copy, "/3ds/Themes", 41.2 * MB), ok(Kind::Scan, &text(Label::JobTitles), 69.0)];
+    jobs::tab(&Jobs { done: [job].into_iter().chain(others).collect(), ..Jobs::default() }, Some(0))
 }
 
-fn panel() -> BottomScreen {
-    let when_done = when_done("Nothing", false, false);
-    let body = Bottom::JobPanel(JobPanel {
-        item: Some(Box::new(undoable())),
-        position: own("1 of 3"),
-        actions: job_options(),
-        when_done,
-        picker: None,
-    });
-    BottomScreen { tab: Tab::Activity, body, prompt: None, flow: None, held: None }
-}
-
-/// X on the delete: Undo and Delete forever; nothing runs.
-fn options() -> BottomScreen {
-    super::activity::options(&deleted(), [false, false, true, true, false, false], false)
+/// Undo and Delete forever; nothing runs.
+fn undo_options() -> BottomScreen {
+    options(&deleted(), [false, false, true, true, false, false])
 }
 
 /// Delete forever asks the app's own delete question.
@@ -80,7 +37,7 @@ fn forget() -> BottomScreen {
     let mut asked = prompt(&text(Label::PromptDeleteTitle), DELETED, &lines, Vec::new(), Some((Key::Y, "Delete")));
     asked.is_dangerous = true;
     asked.cancel.label = text(Label::ButtonKeep);
-    BottomScreen { prompt: Some(asked.into()), ..panel() }
+    BottomScreen { prompt: Some(asked.into()), ..undoable() }
 }
 
 /// A smaller space, or none, asks before entries go.
@@ -128,16 +85,15 @@ fn storage() -> BottomScreen {
 
 /// Every top screen of the undo samples, by file name.
 pub fn tops() -> Vec<(&'static str, TopScreen)> {
-    let options = vec![Hint::new(vec![Key::A], own("Choose")), Hint::new(vec![Key::B], own("Back"))];
-    vec![("activity-undo", done_list(Vec::new())), ("activity-undo-options", done_list(options))]
+    vec![("undo-job", home_top()), ("undo-options", choosing(home_top()))]
 }
 
 /// Every touch screen of the undo samples, by file name.
 pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
     vec![
-        ("activity-undo", panel()),
-        ("activity-undo-options", options()),
-        ("activity-undo-forget", forget()),
+        ("undo-job", undoable()),
+        ("undo-options", undo_options()),
+        ("undo-forget", forget()),
         ("settings-undo-smaller", shrink(Label::PromptUndoSmaller, "64 MB", 3)),
         ("settings-undo-off", shrink(Label::PromptUndoOff, "", 12)),
         ("storage-sd-undo", storage()),

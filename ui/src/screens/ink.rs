@@ -66,26 +66,16 @@ pub(super) enum Shape {
 
 use Shape::{Closed, Frame, Open, Ring};
 
-pub(super) const HOME: &[Shape] = &[Closed(&[
-    (2.5, 7.5),
-    (8.0, 3.0),
-    (13.5, 7.5),
-    (13.5, 13.0),
-    (10.0, 13.0),
-    (10.0, 9.5),
-    (6.0, 9.5),
-    (6.0, 13.0),
-    (2.5, 13.0),
-])];
-pub(super) const ACTIVITY: &[Shape] = &[
+/// Two arrows: what comes in, and what goes out.
+pub(super) const ARROWS: &[Shape] = &[
     Open(&[(5.0, 13.0), (5.0, 3.0)]),
     Open(&[(2.5, 5.5), (5.0, 3.0), (7.5, 5.5)]),
     Open(&[(11.0, 3.0), (11.0, 13.0)]),
     Open(&[(8.5, 10.5), (11.0, 13.0), (13.5, 10.5)]),
 ];
-/// The Activity icon's arrows apart, to flow while jobs run.
-pub(super) const ACTIVITY_UP: &[Shape] = ACTIVITY.split_at(2).0;
-pub(super) const ACTIVITY_DOWN: &[Shape] = ACTIVITY.split_at(2).1;
+/// Each arrow alone, to move while jobs run.
+pub(super) const ARROW_UP: &[Shape] = ARROWS.split_at(2).0;
+pub(super) const ARROW_DOWN: &[Shape] = ARROWS.split_at(2).1;
 pub(super) const TITLES: &[Shape] = &[
     Frame((2.5, 2.5), (4.5, 4.5), 1.0),
     Frame((9.0, 2.5), (4.5, 4.5), 1.0),

@@ -257,7 +257,7 @@ pub struct Noted {
 const FOLDER: &str = "/3ds/kgb/screenshots";
 /// A folder too long for the note.
 const LONG_FOLDER: &str = "/pictures/consoles/nintendo/3ds/kgb/screenshots";
-const PLANNED: &str = "Exit planned. See or cancel it in the Activity tab.";
+const PLANNED: &str = "Exit planned. See or cancel it in the Home tab.";
 
 fn saying(label: Label, fill: &str) -> String {
     super::fill(label, &[fill])
@@ -306,17 +306,17 @@ fn shots() -> Vec<(&'static str, Noted)> {
         (
             "when-done-planned",
             Noted {
-                top: super::jobs::planned_top(),
-                bottom: super::jobs::planned_bottom(),
+                top: super::job_options::planned(Label::WhenDoneExit).0,
+                bottom: super::job_options::planned(Label::WhenDoneExit).1,
                 text: PLANNED.to_string(),
                 tone: Tone::Plain,
             },
         ),
         (
-            "activity-planned-server",
+            "when-done-planned-server",
             Noted {
-                top: super::restart::planned_top(),
-                bottom: super::restart::planned_bottom(),
+                top: super::job_options::planned(Label::WhenDoneControlServer).0,
+                bottom: super::job_options::planned(Label::WhenDoneControlServer).1,
                 text: super::text(Label::WhenDonePlannedServer),
                 tone: Tone::Plain,
             },

@@ -1,11 +1,10 @@
-//! What follows once every Activity ends; prompts and countdown.
+//! What follows once every job ends; prompts and countdown.
 
 use std::time::Instant;
 
 pub use server::state::Leave;
 use server::state::State;
 use ui::Label;
-use ui::model::controls::activity;
 use ui::model::{
     BottomScreen, Command, Key, Line, Notice, Picker, Place, Progress, Prompt, Status, Tab, Tone, Top, TopScreen,
     WhenDone,
@@ -34,7 +33,7 @@ const RESTART: Value = Value::Leave(Leave::Restart);
 const POWER_OFF: Value = Value::Leave(Leave::PowerOff);
 /// The list's values: Nothing, then each way to leave.
 const VALUES: [Value; 4] = [Value::Nothing, EXIT, RESTART, POWER_OFF];
-/// The list while a server restart waits for the Activities.
+/// The list while a server restart waits for the jobs.
 const SERVING: [Value; 5] = [Value::Nothing, Value::RestartServer, EXIT, RESTART, POWER_OFF];
 
 impl Value {
@@ -46,7 +45,7 @@ impl Value {
         }
     }
 
-    /// The word the narrow Activity control shows.
+    /// The word the narrow button shows.
     fn short(self) -> Label {
         if self == Value::RestartServer { Label::WhenDoneControlServer } else { self.label() }
     }
@@ -69,7 +68,6 @@ fn values(restarts: bool) -> &'static [Value] {
 pub trait Words {
     fn value(self) -> Label;
     fn effect(self) -> Label;
-    fn note(self) -> Label;
     fn asked(self) -> Label;
     fn planned(self) -> Label;
     fn held(self) -> Label;
@@ -93,15 +91,6 @@ impl Words for Leave {
             Leave::Exit => Label::WhenDoneEffectExit,
             Leave::Restart => Label::WhenDoneEffectRestart,
             Leave::PowerOff => Label::WhenDoneEffectPowerOff,
-        }
-    }
-
-    /// The Activity header's note while planned.
-    fn note(self) -> Label {
-        match self {
-            Leave::Exit => Label::WhenDoneNoteExit,
-            Leave::Restart => Label::WhenDoneNoteRestart,
-            Leave::PowerOff => Label::WhenDoneNotePowerOff,
         }
     }
 
@@ -130,7 +119,7 @@ impl Words for Leave {
         }
     }
 
-    /// What leaving now does to the Activities.
+    /// What leaving now does to the jobs.
     fn cut(self) -> Label {
         match self {
             Leave::Exit => Label::PromptCutExit,
@@ -172,7 +161,7 @@ struct Choosing {
     selected: Option<usize>,
 }
 
-/// The plan, the open list, when the last Activity ended.
+/// The plan, the open list, when the last job ended.
 #[derive(Default)]
 pub struct Plan {
     leave: Option<Leave>,
@@ -212,19 +201,10 @@ impl Plan {
         }
     }
 
-    /// The Activity control: dimmed without Activities, warning once set.
+    /// The button: dimmed without jobs, warning once set.
     pub fn control(&self, is_usable: bool, restarts: bool) -> WhenDone {
         let value = self.value(restarts);
         WhenDone { value: language::string(value.short()), is_set: value != Value::Nothing, is_enabled: is_usable }
-    }
-
-    /// Such as "Power off when done"; empty with nothing planned.
-    pub fn note(&self, restarts: bool) -> String {
-        match self.value(restarts) {
-            Value::Nothing => String::new(),
-            Value::RestartServer => language::string(Label::WhenDoneNoteServer),
-            Value::Leave(leave) => language::string(leave.note()),
-        }
     }
 
     pub fn picker(&self) -> Option<Picker> {
@@ -254,26 +234,21 @@ impl Plan {
         }))
     }
 
-    /// The top screen's keys on the Activity tab.
-    pub fn controls(&self, is_usable: bool) -> Vec<Control> {
-        match (&self.choosing, is_usable) {
-            (Some(_), _) => pick::CONTROLS.to_vec(),
-            (None, true) => vec![Control::bound(&activity::WHEN_DONE)],
-            (None, false) => Vec::new(),
-        }
+    /// The open list's keys.
+    pub fn controls(&self) -> Option<[Control; 2]> {
+        self.choosing.as_ref().map(|_| pick::CONTROLS)
     }
 
-    /// SELECT opens the list; while open it takes every key.
-    pub fn input(&mut self, keys: &Keys, is_usable: bool, restarts: bool) -> Option<Effect> {
-        let Some(mut choosing) = self.choosing.take() else {
-            if !is_usable || !keys.is_pressed(activity::WHEN_DONE.key) {
-                return None;
-            }
-            let values = values(restarts);
-            let selected = values.iter().position(|value| *value == self.value(restarts));
-            self.choosing = Some(Choosing { place: pick::open(selected.unwrap_or(0), values.len()), values, selected });
-            return Some(Effect::None);
-        };
+    /// Opens the list on the value set.
+    pub fn choose(&mut self, restarts: bool) {
+        let values = values(restarts);
+        let selected = values.iter().position(|value| *value == self.value(restarts));
+        self.choosing = Some(Choosing { place: pick::open(selected.unwrap_or(0), values.len()), values, selected });
+    }
+
+    /// The open list takes every key.
+    pub fn input(&mut self, keys: &Keys, restarts: bool) -> Option<Effect> {
+        let mut choosing = self.choosing.take()?;
         match pick::input(&mut choosing.place, keys, choosing.values.len()) {
             Picked::Stay => self.choosing = Some(choosing),
             Picked::Close => {}
@@ -291,10 +266,10 @@ impl Plan {
         Some(Effect::None)
     }
 
-    /// Each frame: the planned leave, once no Activity is left.
-    pub fn due(&mut self, activities: impl FnOnce() -> usize) -> Option<Leave> {
+    /// Each frame: the planned leave, once no job is left.
+    pub fn due(&mut self, jobs: impl FnOnce() -> usize) -> Option<Leave> {
         let leave = self.leave?;
-        if activities() > 0 {
+        if jobs() > 0 {
             self.since = None;
             return None;
         }
@@ -371,7 +346,7 @@ pub fn confirm(leave: Leave) -> Prompt {
     }
 }
 
-/// Why `leave` waits for `active` Activities, and the ways on.
+/// Why `leave` waits for `active` jobs, and the ways on.
 pub fn hold(leave: Leave, active: usize) -> Prompt {
     let mut lines =
         [Label::PromptHoldRunning, leave.cut()].map(|line| Line::new(language::string(line), Tone::Plain)).to_vec();

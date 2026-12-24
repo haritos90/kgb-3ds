@@ -6,11 +6,11 @@ use server::titles::export;
 use ui::lang::Label;
 use ui::model::{BottomScreen, Cell, Choice, Command, Fact, Focus, Hint, Key, Kind, Line, Prompt, Tone, TopScreen};
 
-use super::activity::{card, finished, jobs, panel, sections, window};
 use super::browse_bottom::{grid, one_item};
-use super::lists::{MONSTER, detail, focused, job_row, marked, named, title_panel, titles_bottom};
+use super::jobs::{lone, named, ok, running};
+use super::lists::{MONSTER, detail, focused, title_panel, titles_bottom};
 use super::titles::bytes;
-use super::{MB, art, capital, fill, own, text};
+use super::{MB, art, capital, fill, home, home_top, own, text};
 
 /// Quarry Hunters' title ID, naming its export folder.
 const GAME: u64 = 0x0004_0000_0012_6300;
@@ -150,13 +150,8 @@ fn exporting(exefs: bool, cursor: usize) -> BottomScreen {
     asking(titles_bottom(title_panel(Some(detail(MONSTER)))), prompt)
 }
 
-/// The export's row, `part` of the way.
-fn export_row(part: f64, note: &str) -> ui::model::JobRow {
-    job_row(Kind::Files, &named(Label::JobExport, MONSTER), part, EXPORTED, note)
-}
-
-fn ended_row() -> ui::model::JobRow {
-    marked(export_row(1.0, &text(Label::JobOk)), "", Tone::Good)
+fn export() -> String {
+    named(Label::JobExport, MONSTER)
 }
 
 pub fn tops() -> Vec<(&'static str, TopScreen)> {
@@ -165,8 +160,8 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
         ("titles-list-file-launch", asked_list(vec![key(Key::B, Label::ButtonKeep)])),
         ("titles-list-file-delete", asked_list(vec![key(Key::B, Label::ButtonKeep)])),
         ("titles-list-file-refused", asked_list(vec![key(Key::B, Label::ButtonBack)])),
-        ("activity-export", jobs(window(sections(vec![export_row(0.6, "60% · 0:02")], vec![], vec![]), 0, 1), "")),
-        ("activity-export-done", jobs(window(finished(vec![ended_row()]), 0, 1), "")),
+        ("home-export", home::busy_top()),
+        ("home-export-done", home_top()),
     ]
 }
 
@@ -183,8 +178,8 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         ("titles-panel-file-no-launcher", refused(Label::ErrorLauncherMissing, Label::FixInstallLauncher)),
         ("titles-panel-export", exporting(false, 0)),
         ("titles-panel-export-exefs", exporting(true, 1)),
-        ("activity-export", panel(card(&export_row(0.6, ""), "", "", true), "1 of 1")),
-        ("activity-export-done", panel(card(&ended_row(), &text(Label::JobOk), "", false), "1 of 1")),
+        ("home-export", lone(running(Kind::Files, &export(), 0.6, EXPORTED))),
+        ("home-export-done", lone(ok(Kind::Files, &export(), EXPORTED))),
     ];
     others.into_iter().chain(broken_by_code).collect()
 }

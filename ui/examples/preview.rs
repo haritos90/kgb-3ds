@@ -80,7 +80,7 @@ fn render(out: &str, theme: Theme, language: Language) {
 }
 
 /// Samples also drawn as a watching page sees them.
-const WATCHED: [&str; 5] = ["home", "pin-home-full", "pin-home-ending", "home-both-pins", "home-nand-pin-only"];
+const WATCHED: [&str; 4] = ["home", "home-pins-ending", "home-nand-off", "home-off"];
 /// Asks for the pseudo-language alone, in the default theme.
 const PSEUDO_ARGUMENT: &str = "pseudo";
 /// Names a font file to stand in for the console's.

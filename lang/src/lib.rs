@@ -77,7 +77,7 @@ mod tests {
     #[test]
     fn every_label_has_default_text() {
         assert!(Label::ALL.iter().all(|label| !Language::DEFAULT.text(*label).is_empty()));
-        assert_eq!(Language::DEFAULT.text(Label::TabHome), "Server");
+        assert_eq!(Language::DEFAULT.text(Label::TabHome), "Home");
     }
 
     #[test]
@@ -86,7 +86,7 @@ mod tests {
         assert_eq!(language.fill(Label::AmountOf, &["1.0", "2.0 GB"]), "1.0 of 2.0 GB");
         assert_eq!(language.fill(Label::FilesFree, &["3 GB"]), "3 GB free");
         assert_eq!(language.fill(Label::AmountOf, &["1"]), "1 of ");
-        assert_eq!(language.fill(Label::TabHome, &[]), "Server");
+        assert_eq!(language.fill(Label::TabHome, &[]), "Home");
     }
 
     #[test]

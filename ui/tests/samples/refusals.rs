@@ -24,8 +24,8 @@ pub fn noted() -> Vec<(&'static str, Noted)> {
         tone: Tone::Bad,
     };
     let waits = Noted {
-        top: super::tops().into_iter().find(|(name, _)| *name == "activity-running").unwrap().1,
-        bottom: super::bottoms().into_iter().find(|(name, _)| *name == "activity-row-running").unwrap().1,
+        top: super::tops().into_iter().find(|(name, _)| *name == "home-installing").unwrap().1,
+        bottom: super::bottoms().into_iter().find(|(name, _)| *name == "home-installing").unwrap().1,
         text: super::fill(Label::ToastButtonsWait, &[]),
         tone: Tone::Warn,
     };
@@ -46,7 +46,7 @@ pub fn noted() -> Vec<(&'static str, Noted)> {
         ("browse-refused-undo-nothing", said(Label::ToastNothingToUndo, "", Tone::Plain)),
         ("browse-refused-undo", said(Label::ToastNotUndone, "no longer in the undo space", Tone::Bad)),
         ("settings-refused-pins", settings),
-        ("activity-buttons-wait", waits),
+        ("home-buttons-wait", waits),
     ]
 }
 

@@ -23,7 +23,7 @@ pub(super) const DATES: [&str; 6] =
     ["MM/DD/YYYY", "MMM DD, YYYY", "DD/MM/YYYY", "DD MMM YYYY", "DD.MM.YYYY", "YYYY-MM-DD"];
 
 /// Every row as the app lists them, headings included.
-pub const ROWS: [(&str, &str); 41] = [
+pub const ROWS: [(&str, &str); 40] = [
     ("Display", ""),
     ("Theme", "Dark"),
     ("Web theme", "Follow browser"),
@@ -54,7 +54,6 @@ pub const ROWS: [(&str, &str); 41] = [
     ("Number format", "By language"),
     ("System", ""),
     ("Undo space", "128 MB"),
-    ("Home log level", "Normal"),
     ("System log level", "Normal"),
     ("Screenshot options", ""),
     ("Screenshot keys", "X + Y"),

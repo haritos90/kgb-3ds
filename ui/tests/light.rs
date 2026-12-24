@@ -28,19 +28,20 @@ const FILE_ARROWS: [Area; 4] = [(70, 131, 58, 32), (70, 166, 58, 32), (9, 166, 5
 /// The arrows round the Titles filter chips.
 const CHIP_LEFT: Area = (8, 145, 17, 14);
 const CHIP_RIGHT: Area = (295, 145, 17, 14);
-/// Activity's Down, beside Up.
-const JOB_DOWN: Area = (100, 166, 58, 32);
+/// The first tab's Stop, Options and When done.
+const STOP: Area = (8, 3, 47, 28);
+const JOB_OPTIONS: Area = (8, 168, 64, 28);
+const WHEN_DONE: Area = (78, 168, 86, 28);
 /// The editor's `j` key on the letters page.
 const J_KEY: Area = (210, 80, 28, 36);
-/// The tabs: Home, Activity, Titles, Files, Music, Store, System.
-const TABS: [Area; 7] = [
-    (0, 202, 46, 38),
-    (46, 202, 46, 38),
-    (92, 202, 46, 38),
-    (138, 202, 46, 38),
-    (184, 202, 46, 38),
-    (230, 202, 45, 38),
-    (275, 202, 45, 38),
+/// The tabs: Home, Titles, Files, Music, Store, System.
+const TABS: [Area; 6] = [
+    (0, 202, 54, 38),
+    (54, 202, 54, 38),
+    (108, 202, 53, 38),
+    (161, 202, 53, 38),
+    (214, 202, 53, 38),
+    (267, 202, 53, 38),
 ];
 
 /// A held sample, and where each screen may change.
@@ -50,7 +51,7 @@ struct Lit {
     bottom: &'static [Area],
 }
 
-const LIT: [Lit; 30] = [
+const LIT: [Lit; 31] = [
     Lit { name: "browse-held-a", top: &[FILE_ROW], bottom: &[INSTALL] },
     Lit { name: "browse-held-b", top: &[], bottom: &[BACK] },
     Lit { name: "browse-held-x", top: &[], bottom: &[OPTIONS] },
@@ -61,17 +62,17 @@ const LIT: [Lit; 30] = [
     Lit { name: "browse-actions-held-a", top: &[], bottom: &[(8, 32, 150, 19)] },
     // Under the question, the page's Back stays as it was.
     Lit { name: "browse-actions-one-held-b", top: &[], bottom: &[(30, 146, 126, 34)] },
-    Lit { name: "home-held-a", top: &[], bottom: &[(244, 35, 58, 32)] },
+    Lit { name: "home-held-b", top: &[], bottom: &[STOP] },
     // L and R light the tab they open.
-    Lit { name: "browse-held-r", top: &[], bottom: &[TABS[4]] },
-    Lit { name: "settings-held-l", top: &[], bottom: &[TABS[5]] },
-    Lit { name: "store-held-l", top: &[], bottom: &[TABS[4]] },
-    Lit { name: "store-held-r", top: &[], bottom: &[TABS[6]] },
-    Lit { name: "home-touched-store", top: &[], bottom: &[TABS[5]] },
-    Lit { name: "home-held-l", top: &[], bottom: &[TABS[6]] },
+    Lit { name: "browse-held-r", top: &[], bottom: &[TABS[3]] },
+    Lit { name: "settings-held-l", top: &[], bottom: &[TABS[4]] },
+    Lit { name: "store-held-l", top: &[], bottom: &[TABS[3]] },
+    Lit { name: "store-held-r", top: &[], bottom: &[TABS[5]] },
+    Lit { name: "home-touched-store", top: &[], bottom: &[TABS[4]] },
+    Lit { name: "home-held-l", top: &[], bottom: &[TABS[5]] },
     Lit { name: "home-held-r", top: &[], bottom: &[TABS[1]] },
-    Lit { name: "home-touched-titles", top: &[], bottom: &[TABS[2]] },
-    Lit { name: "home-flow-held-r", top: &[], bottom: &[TABS[1]] },
+    Lit { name: "home-touched-titles", top: &[], bottom: &[TABS[1]] },
+    Lit { name: "titles-flow-held-l", top: &[], bottom: &[TABS[0]] },
     Lit { name: "setup-lid-held-y", top: &[], bottom: &[(8, 153, 304, 28)] },
     // The D-pad lights its buttons; rows above stay dark.
     Lit { name: "browse-held-up", top: &[], bottom: &[FILE_ARROWS[0]] },
@@ -80,7 +81,9 @@ const LIT: [Lit; 30] = [
     Lit { name: "browse-held-right", top: &[], bottom: &[FILE_ARROWS[3]] },
     Lit { name: "titles-panel-held-left", top: &[], bottom: &[CHIP_LEFT] },
     Lit { name: "titles-panel-held-right", top: &[], bottom: &[CHIP_RIGHT] },
-    Lit { name: "activity-row-running-held-down", top: &[], bottom: &[JOB_DOWN] },
+    // The open job's row stays dark; its button lights.
+    Lit { name: "home-installing-held-a", top: &[], bottom: &[JOB_OPTIONS] },
+    Lit { name: "home-touched-when-done", top: &[], bottom: &[WHEN_DONE] },
     // In vim's Normal it lights the letter of its move.
     Lit { name: "editor-vim-held-down", top: &[], bottom: &[J_KEY] },
     // In Insert the letters type, so nothing lights.
@@ -155,14 +158,15 @@ fn a_lit_row_takes_the_ink_paired_with_the_warning() {
 
 #[test]
 fn a_lit_face_takes_its_edge_and_shadow_from_the_lit_colours() {
-    // Home's Server control, lit by A.
-    let (x, y, w, h) = (244, 35, 58, 32);
+    // The first tab's Stop, lit by B.
+    let (x, y, w, h) = STOP;
     for theme in Theme::ALL {
         let colors = theme.palette();
-        let canvas = drawn_bottom(&sample("home-held-a"), theme);
+        let canvas = drawn_bottom(&sample("home-held-b"), theme);
         let edge = packed(mix(colors.warning, colors.bevel_shade, colors.lower_edge_share));
         assert_eq!((canvas.pixel(x + w / 2, y + h - 1), canvas.pixel(x + w / 2, y + h - 2)), (edge, edge), "{theme:?}");
-        assert_eq!(canvas.pixel(x + w / 2, y + h - 4), packed(colors.warning), "{theme:?}");
+        // Beside its key's box, off the dots of Balatro's face.
+        assert_eq!(canvas.pixel(x + 7, y + h - 4), packed(colors.warning), "{theme:?}");
         let install = drawn_bottom(&sample("browse-held-a"), theme);
         let shadow = packed(mix(colors.warning, colors.bevel_shade, colors.label_shadow_share));
         assert!(pixels(&install, INSTALL).contains(&shadow), "{theme:?}: no lit shadow");
@@ -234,9 +238,8 @@ fn stepped(shown: &BottomScreen, next: &BottomScreen, theme: Theme) -> Canvas {
 fn a_dpad_step_while_held_keeps_its_arrow_lit() {
     // A repeat steps while the key stays down.
     let steps = [("titles-chips-all", "titles-chips-3ds", Key::Right, CHIP_RIGHT)];
-    let steps = steps.into_iter().chain([("activity-row-running", "activity-row-queued", Key::Down, JOB_DOWN)]);
     for theme in Theme::ALL {
-        for (from, to, key, area) in steps.clone() {
+        for (from, to, key, area) in steps {
             let (shown, next) = (sample(from), sample(to));
             let held = |screen: &BottomScreen| BottomScreen { held: Some(Held::Key(key)), ..screen.clone() };
             let canvas = stepped(&held(&shown), &held(&next), theme);

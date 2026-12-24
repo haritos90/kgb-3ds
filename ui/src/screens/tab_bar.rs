@@ -25,8 +25,8 @@ const MARK_ROWS: i32 = 4;
 const FLOW_TOP: i32 = TABS.y + MARK_ROWS + 1;
 const FLOW_BOTTOM: i32 = i32::midpoint(TAB_ICON_TOP + TAB_ICON, TAB_LABEL_TOP);
 const FLOW_HEIGHT: i32 = FLOW_BOTTOM - FLOW_TOP;
-/// Pixels the arrows move each step.
-const FLOW_STEP: i32 = 2;
+/// Steps the arrows rest in one place: a second.
+const BEAT_STEPS: u32 = 10;
 /// Room kept between a label and its slot's sides.
 const LABEL_INSET: i32 = 2;
 
@@ -45,8 +45,7 @@ fn slot(i: usize) -> Rect {
 /// A tab's icon and label.
 fn face(tab: Tab) -> (&'static [ink::Shape], Label) {
     match tab {
-        Tab::Home => (ink::HOME, Label::TabHome),
-        Tab::Activity => (ink::ACTIVITY, Label::TabActivity),
+        Tab::Home => (ink::ARROWS, Label::TabHome),
         Tab::Titles => (ink::TITLES, Label::TabTitles),
         Tab::Files => (ink::FOLDER, Label::TabFiles),
         Tab::Music => (ink::NOTES, Label::TabMusic),
@@ -74,35 +73,48 @@ fn is_lit(canvas: &mut Canvas, i: usize, on: Tab) -> bool {
     canvas.lights_by(answers, slot.x, slot.y, slot.w, slot.h)
 }
 
-/// Tab `i`'s fill, ink, and its moving sign's ink.
+/// What the signs show: server on, a beat, a pose.
+pub(super) fn signs(flow: Option<Flowing>) -> (bool, u32, Option<u32>) {
+    let Some(flow) = flow else { return (false, 0, None) };
+    let beat = if flow.has_jobs { flow.steps / BEAT_STEPS % 2 } else { 0 };
+    (flow.is_serving, beat, flow.has_song.then_some(flow.steps))
+}
+
+/// Tab `i`'s fill, ink, and the ink of its sign.
 fn colours(canvas: &mut Canvas, i: usize, on: Tab) -> (u32, u32, u32) {
     let colors = canvas.palette;
     if is_lit(canvas, i, on) {
         let (fill, ink) = Tint::Held.fill_ink(colors);
-        (fill, ink, ink)
-    } else if Tab::ALL[i] == on {
-        (colors.open_tab, colors.open_tab_text, colors.activity_flow)
+        return (fill, ink, ink);
+    }
+    let sign = if Tab::ALL[i] == Tab::Home { colors.success } else { colors.music_flow };
+    if Tab::ALL[i] == on {
+        (colors.open_tab, colors.open_tab_text, sign)
     } else {
-        (colors.bar, colors.muted_text, colors.activity_flow)
+        (colors.bar, colors.muted_text, sign)
+    }
+}
+
+/// Tab `i`'s icon in `ink`, its sign in `sign`.
+fn icon(canvas: &mut Canvas, i: usize, flow: Option<Flowing>, (ink, sign): (u32, u32)) {
+    let (tab, slot, (is_serving, beat, pose)) = (Tab::ALL[i], slot(i), signs(flow));
+    let x = slot.x + (slot.w - TAB_ICON) / 2;
+    match (tab, pose) {
+        (Tab::Home, _) => arrows(canvas, beat, if is_serving { sign } else { ink }),
+        (Tab::Music, Some(steps)) => dance(canvas, steps, sign),
+        _ => ink::icon(canvas, face(tab).0, x, TAB_ICON_TOP, TAB_ICON, ink),
     }
 }
 
 pub(super) fn draw(canvas: &mut Canvas, on: Tab, flow: Option<Flowing>) {
     let colors = canvas.palette;
     canvas.rect(TABS.x, TABS.y, TABS.w, TABS.h, colors.bar);
-    let jobs = flow.filter(|flow| flow.has_jobs).map(|flow| flow.steps);
-    let song = flow.filter(|flow| flow.has_song).map(|flow| flow.steps);
     for (i, tab) in Tab::ALL.iter().enumerate() {
-        let (shape, label) = face(*tab);
         let slot = slot(i);
-        let (fill, ink, moving) = colours(canvas, i, on);
+        let (fill, ink, sign) = colours(canvas, i, on);
         canvas.rect(slot.x, slot.y, slot.w, slot.h, fill);
-        match (*tab, jobs, song) {
-            (Tab::Activity, Some(steps), _) => arrows(canvas, steps, moving),
-            (Tab::Music, _, Some(steps)) => dance(canvas, steps, moving),
-            _ => ink::icon(canvas, shape, slot.x + (slot.w - TAB_ICON) / 2, TAB_ICON_TOP, TAB_ICON, ink),
-        }
-        let text = canvas.label(label);
+        icon(canvas, i, flow, (ink, sign));
+        let text = canvas.label(face(*tab).1);
         let face = if Text::Detail.width(text) <= slot.w - LABEL_INSET { Text::Detail } else { Text::Tiny };
         let text = clip(face, text, slot.w - LABEL_INSET, Cut::End);
         canvas.text_center(face.inked(ink), slot.x + slot.w / 2, TAB_LABEL_BASELINE, &text);
@@ -120,16 +132,11 @@ fn mark(canvas: &mut Canvas, slot: Rect, ink: u32) {
     }
 }
 
-/// Up flows up, down flows down; each wraps round.
-fn arrows(canvas: &mut Canvas, steps: u32, ink: u32) {
-    let at = flow_box(Tab::Activity);
-    let shift = (steps % FLOW_HEIGHT as u32) as i32 * FLOW_STEP % FLOW_HEIGHT;
-    canvas.clipped(at.x, at.y, at.w, at.h, |canvas| {
-        for lap in [0, FLOW_HEIGHT] {
-            ink::icon(canvas, ink::ACTIVITY_UP, at.x, TAB_ICON_TOP - shift + lap, TAB_ICON, ink);
-            ink::icon(canvas, ink::ACTIVITY_DOWN, at.x, TAB_ICON_TOP + shift - lap, TAB_ICON, ink);
-        }
-    });
+/// On a beat, each arrow moves a pixel its way.
+fn arrows(canvas: &mut Canvas, beat: u32, ink: u32) {
+    let (at, shift) = (flow_box(Tab::Home), beat as i32);
+    ink::icon(canvas, ink::ARROW_UP, at.x, TAB_ICON_TOP - shift, TAB_ICON, ink);
+    ink::icon(canvas, ink::ARROW_DOWN, at.x, TAB_ICON_TOP + shift, TAB_ICON, ink);
 }
 
 /// The Music note hops while a song plays.
@@ -139,23 +146,13 @@ fn dance(canvas: &mut Canvas, steps: u32, ink: u32) {
     ink::icon(canvas, pose, at.x, at.y, TAB_ICON, ink);
 }
 
-/// Repaints the moving signs alone; the tabs show uncovered.
+/// Repaints the signs alone; the tabs show uncovered.
 pub(super) fn redraw_flow(canvas: &mut Canvas, bottom_screen: &BottomScreen) {
-    let flow = bottom_screen.flow;
-    let activity = place(Tab::Activity);
-    let (fill, ink, moving) = colours(canvas, activity, bottom_screen.tab);
-    let at = flow_box(Tab::Activity);
-    canvas.rect(at.x, at.y, at.w, at.h, fill);
-    match flow.filter(|flow| flow.has_jobs) {
-        Some(flow) => arrows(canvas, flow.steps, moving),
-        None => ink::icon(canvas, ink::ACTIVITY, at.x, TAB_ICON_TOP, TAB_ICON, ink),
-    }
-    let (fill, ink, moving) = colours(canvas, place(Tab::Music), bottom_screen.tab);
-    let at = flow_box(Tab::Music);
-    canvas.rect(at.x, at.y, at.w, at.h, fill);
-    match flow.filter(|flow| flow.has_song) {
-        Some(flow) => dance(canvas, flow.steps, moving),
-        None => ink::icon(canvas, ink::NOTES, at.x, TAB_ICON_TOP, TAB_ICON, ink),
+    for tab in [Tab::Home, Tab::Music] {
+        let (i, at) = (place(tab), flow_box(tab));
+        let (fill, ink, sign) = colours(canvas, i, bottom_screen.tab);
+        canvas.rect(at.x, at.y, at.w, at.h, fill);
+        icon(canvas, i, bottom_screen.flow, (ink, sign));
     }
 }
 
@@ -171,39 +168,39 @@ mod tests {
     use crate::palette::{Theme, ThemePalette};
 
     #[test]
-    fn slots_fill_the_bar_the_first_a_pixel_wider() {
+    fn slots_fill_the_bar_the_first_two_a_pixel_wider() {
         let slots: Vec<Rect> = (0..Tab::ALL.len()).map(slot).collect();
-        assert_eq!(slots.iter().map(|slot| slot.w).collect::<Vec<_>>(), [46, 46, 46, 46, 46, 45, 45]);
+        assert_eq!(slots.iter().map(|slot| slot.w).collect::<Vec<_>>(), [54, 54, 53, 53, 53, 53]);
         assert_eq!((slots[0].x, slots[Tab::ALL.len() - 1].right()), (TABS.x, TABS.right()));
         assert!(slots.windows(2).all(|pair| pair[0].right() == pair[1].x));
     }
 
     #[test]
-    fn the_arrows_flow_between_the_border_and_the_label() {
+    fn the_arrows_move_between_the_border_and_the_label() {
         assert_eq!(TAB_LABEL_TOP, TAB_LABEL_BASELINE - i32::from(Text::Detail.face().glyph('A').top));
-        let at = flow_box(Tab::Activity);
-        assert_eq!((at.x, at.y, at.w, at.h), (61, 207, 16, 16));
+        let at = flow_box(Tab::Home);
+        assert_eq!((at.x, at.y, at.w, at.h), (19, 207, 16, 16));
         assert!(at.y > TABS.y + MARK_ROWS);
         assert!(TAB_ICON_TOP + TAB_ICON < at.y + at.h && at.y + at.h < TAB_LABEL_TOP);
-        let slot = slot(place(Tab::Activity));
+        let slot = slot(place(Tab::Home));
         assert!(slot.x < at.x && at.right() < slot.right());
     }
 
     #[test]
     fn the_arrows_stay_clear_of_the_open_tab_mark() {
-        let (slot, at) = (slot(place(Tab::Activity)), flow_box(Tab::Activity));
+        let (slot, at) = (slot(place(Tab::Home)), flow_box(Tab::Home));
         let gap_row = TABS.y + MARK_ROWS;
         for theme in Theme::ALL {
             let colors = theme.palette();
             let fill = pack(colors.open_tab);
             let mut resting = Canvas::new(BOTTOM.0, BOTTOM.1);
             resting.set_palette(colors);
-            draw(&mut resting, Tab::Activity, None);
-            for steps in 0..FLOW_HEIGHT as u32 {
+            draw(&mut resting, Tab::Home, None);
+            for steps in [0, BEAT_STEPS - 1, BEAT_STEPS] {
                 let mut only = Canvas::new(BOTTOM.0, BOTTOM.1);
                 only.set_palette(colors);
                 only.clear(colors.open_tab);
-                arrows(&mut only, steps, colors.activity_flow);
+                arrows(&mut only, steps / BEAT_STEPS, colors.success);
                 let drawn = (at.y..at.bottom()).any(|y| (at.x..at.right()).any(|x| only.pixel(x, y) != fill));
                 assert!(drawn, "{theme:?} step {steps}: arrows drew nothing");
                 for y in TABS.y..=gap_row {
@@ -213,7 +210,7 @@ mod tests {
                 }
                 let mut full = Canvas::new(BOTTOM.0, BOTTOM.1);
                 full.set_palette(colors);
-                draw(&mut full, Tab::Activity, Some(Flowing::jobs(steps)));
+                draw(&mut full, Tab::Home, Some(Flowing::jobs(steps)));
                 for x in slot.x..slot.right() {
                     for y in TABS.y..gap_row {
                         assert_eq!(full.pixel(x, y), resting.pixel(x, y), "{theme:?} step {steps} ({x}, {y})");
@@ -227,7 +224,7 @@ mod tests {
     #[test]
     fn the_music_note_dances_between_the_border_and_the_label() {
         let at = flow_box(Tab::Music);
-        assert_eq!((at.x, at.y, at.w, at.h), (199, 207, 16, 16));
+        assert_eq!((at.x, at.y, at.w, at.h), (179, 207, 16, 16));
         assert!(at.y > TABS.y + MARK_ROWS);
         assert!(TAB_ICON_TOP + TAB_ICON < at.y + at.h && at.y + at.h < TAB_LABEL_TOP);
         let slot = slot(place(Tab::Music));
@@ -249,7 +246,7 @@ mod tests {
                 let mut only = Canvas::new(BOTTOM.0, BOTTOM.1);
                 only.set_palette(colors);
                 only.clear(colors.open_tab);
-                dance(&mut only, steps, colors.activity_flow);
+                dance(&mut only, steps, colors.music_flow);
                 let view = &only;
                 let frame: Vec<u16> =
                     (at.y..at.bottom()).flat_map(|y| (at.x..at.right()).map(move |x| view.pixel(x, y))).collect();

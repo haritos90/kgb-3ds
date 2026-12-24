@@ -1,7 +1,6 @@
 //! Tabs, lists and prompts: input to actions, state to screens.
 
 mod across;
-mod activity;
 mod asking;
 mod beacon;
 mod code;
@@ -14,6 +13,7 @@ mod fact_page;
 mod files;
 mod flow;
 mod home;
+mod jobs;
 mod kept;
 mod keys;
 mod lane;
@@ -96,7 +96,7 @@ pub struct Nav {
     qr: Option<Code>,
     /// The keyboard's text is a link to install.
     is_typing_link: bool,
-    activity: activity::State,
+    home: Box<home::State>,
     titles: Box<titles::State>,
     files: Box<files::State>,
     music: Box<music::State>,
@@ -112,9 +112,9 @@ pub struct Nav {
     scan: scan::Scanning,
     seen: stale::Seen,
     browse_done: stale::BrowseDone,
-    /// The Activity arrows flow from here, a step a frame.
+    /// The first tab's arrows move from here, stepping each frame.
     started: Instant,
-    /// What follows once every Activity ends.
+    /// What follows once every job ends.
     plan: Plan,
     /// What waits for the editor's text.
     waiting: leaving::Waiting,
@@ -158,7 +158,7 @@ impl Nav {
             shown_prompt: None,
             qr: None,
             is_typing_link: false,
-            activity: activity::State::new(),
+            home: Box::new(home::State::new()),
             titles: titles::State::new(settings.titles),
             files: files::State::new(settings.files),
             music: music::State::viewed(&views),
@@ -187,7 +187,7 @@ impl Nav {
         }
         self.take_launch(app);
         self.sample_meter(app, is_lit);
-        self.activity.sample(app);
+        self.home.sample(app);
         self.files.pump(app);
         self.follow_browse_changes(app);
         let changes = self.seen.take(app);
@@ -243,7 +243,7 @@ impl Nav {
         self.keep_views(app);
         self.tab = tab;
         match tab {
-            Tab::Activity => self.activity.enter(),
+            Tab::Home => self.home.enter(),
             Tab::Files => self.files.enter(),
             Tab::Titles | Tab::Store => self.titles.visit(),
             Tab::System => {
@@ -252,7 +252,7 @@ impl Nav {
                     self.meter.sample(app);
                 }
             }
-            _ => {}
+            Tab::Music => {}
         }
     }
 
@@ -315,10 +315,8 @@ impl Nav {
         if self.ask.is_some() {
             return self.prompt_input(app, keys);
         }
-        let is_busy = app.state.transfer_count() > 0;
-        if self.tab == Tab::Activity
-            && !self.activity.has_options()
-            && let Some(effect) = self.plan.input(keys, is_busy, app.restart_waits())
+        if self.tab == Tab::Home
+            && let Some(effect) = self.plan.input(keys, app.restart_waits())
         {
             return self.act_on(app, effect);
         }
@@ -326,8 +324,13 @@ impl Nav {
         if keys.is_pressed(EXIT.key) && !self.is_editing() {
             return self.exit(app);
         }
-        if self.tab == Tab::Home && keys.is_pressed(controls::home::SCREENS_OFF.key) {
-            return Flow::Dark;
+        if self.tab == Tab::Home && !self.home.has_options() {
+            if keys.is_pressed(controls::home::SCREENS_OFF.key) {
+                return Flow::Dark;
+            }
+            if keys.is_when_done() && app.state.transfer_count() > 0 {
+                return self.act_on(app, Effect::WhenDone);
+            }
         }
         let is_filled = self.is_in_reader() || self.is_editing();
         let turned = (keys.turn != 0 && !is_filled).then(|| cycle(&Tab::ALL, self.tab, keys.turn));
@@ -348,8 +351,7 @@ impl Nav {
     /// Hands the input to the page on screen.
     fn tab_input(&mut self, frame: &Frame, keys: &Keys) -> Effect {
         match self.tab {
-            Tab::Home => home::input(frame, keys),
-            Tab::Activity => self.activity.input(frame, keys),
+            Tab::Home => self.home.input(frame, keys),
             Tab::Titles => self.titles.input(frame, keys),
             Tab::Files => self.files.input(frame, keys),
             Tab::Music => self.music.input(frame, keys),
@@ -370,6 +372,7 @@ impl Nav {
             Effect::Qr(code) => self.qr = Some(code),
             Effect::Type(input) => return Flow::Type(input),
             Effect::ToggleServer => app.toggle(),
+            Effect::WhenDone => self.plan.choose(app.restart_waits()),
             Effect::ApplySettings => {
                 let edited = self.system.take_edited(app);
                 self.apply_edited(app, edited.as_ref());

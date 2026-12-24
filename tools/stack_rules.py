@@ -128,7 +128,7 @@ CLOSURE_RULES = (
     ("<app::old_tickets::clear::", "", "OldTickets", "Worker::OldTickets"),
     ("<app::undo::spawn::", "", "Undo", "Worker::Move"),
     ("<app::nav::link::install::", "", "Lane", "Worker::Lane"),
-    ("<app::nav::activity::options::resume::", "", "Lane", "Worker::Lane"),
+    ("<app::nav::jobs::options::resume::", "", "Lane", "Worker::Lane"),
     ("<app::nav::store::orders::install::", "", "Lane", "Worker::Lane"),
     ("<app::nav::store::orders::remove::", "", "Delete", "Worker::Delete"),
     ("<app::nav::store::orders::forget::", "", "Delete", "Worker::Delete"),

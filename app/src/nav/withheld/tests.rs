@@ -78,7 +78,7 @@ fn of_the_settings_only_the_app_password_card_is_withheld() {
 fn the_keys_before_a_nand_change_are_withheld_and_keep_presses_on_the_console() {
     let path = "/:ctrnand/a".to_string();
     for change in [Change::NewFolder { path: path.clone() }, Change::SaveEdit { path, is_replacing: false }] {
-        let mut bench = on("withheld-keys", Tab::Activity);
+        let mut bench = on("withheld-keys", Tab::Home);
         let Gate::Shut(unlock) = Gate::of(&bench.app, change) else { panic!("locked NAND asks for keys") };
         bench.nav.ask = Some(Ask::Unlock(unlock));
         let (top, bottom) = bench.screens();

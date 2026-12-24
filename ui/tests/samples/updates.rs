@@ -3,12 +3,12 @@
 use ui::lang::Label;
 use ui::lang::app::NAME;
 use ui::model::{
-    Bottom, BottomScreen, Command, Fact, Hint, JobDetail, JobRow, Key, Kind, Line, List, Menu, MenuRow, Opens, Picker,
-    Prompt, Readings, SettingHelp, Switch, Tab, Tone, Top, TopScreen,
+    Bottom, BottomScreen, Command, Fact, Hint, JobDetail, Key, Kind, Line, List, Menu, MenuRow, Opens, Picker, Prompt,
+    Readings, SettingHelp, Switch, Tab, Tone, Top, TopScreen,
 };
 
-use super::activity::{card, choosing, finished, jobs, options, panel, running, window};
-use super::lists::{job_row, marked};
+use super::job_options::{choosing, options};
+use super::jobs::{self, Jobs, ended, lone, running};
 use super::picture::Noted;
 use super::settings::{card as setting_card, help, switch_card};
 use super::{MB, capital, dates, fill, home, home_top, language, own, picking, system_top, text, top};
@@ -39,15 +39,17 @@ fn name() -> String {
     format!("{NAME} {VERSION}")
 }
 
-fn downloading() -> JobRow {
-    job_row(Kind::Download, &name(), 0.4, 3.9 * MB, "40% · 0:05")
+fn downloading() -> JobDetail {
+    running(Kind::Download, &name(), 0.4, 3.9 * MB)
 }
 
 /// Newest first: the download, then the check that found it.
-fn ended() -> Vec<JobRow> {
-    let ready = job_row(Kind::Download, &name(), 1.0, 3.9 * MB, &text(Label::JobReady));
-    let found = job_row(Kind::Check, &fill(Label::JobCheckApp, &[]), 1.0, 1.0, &fill(Label::JobAvailable, &[VERSION]));
-    vec![marked(ready, "", Tone::Good), marked(found, "", Tone::Good)]
+fn found() -> BottomScreen {
+    let good = |label: Label, args: &[&str]| fill(label, args);
+    let ready = ended(Kind::Download, &name(), 3.9 * MB, (&good(Label::JobReady, &[]), Tone::Good), &[]);
+    let note = good(Label::JobAvailable, &[VERSION]);
+    let check = ended(Kind::Check, &fill(Label::JobCheckApp, &[]), 1.0, (&note, Tone::Good), &[]);
+    jobs::tab(&Jobs { done: vec![ready, check], ..Jobs::default() }, Some(0))
 }
 
 /// The question: at start, or from the Updates page.
@@ -82,10 +84,6 @@ fn ask(is_from_system: bool) -> Prompt {
 /// The key line of a question: B alone.
 fn asked_hints(prompt: &Prompt) -> Vec<Hint> {
     vec![Hint::new(vec![prompt.cancel.key], prompt.cancel.label.clone())]
-}
-
-fn ready_card() -> JobDetail {
-    card(&ended()[0], &text(Label::JobReady), "", false)
 }
 
 fn cause(label: Label) -> String {
@@ -266,14 +264,13 @@ const STATES: [(&str, State, Label); 10] = [
     ("updates-ready", State::Ready, Label::ValueDownload),
 ];
 
-fn failed_offline_row() -> JobRow {
-    let check = job_row(Kind::Check, &fill(Label::JobCheckApp, &[]), 1.0, 1.0, &text(Label::JobFailed));
-    marked(check, "", Tone::Warn)
+/// A check without Wi-Fi: a warning, with its cause.
+fn failed_offline() -> JobDetail {
+    let words = [Line::new(capital(Label::ErrorNoWifi), Tone::Warn)];
+    ended(Kind::Check, &fill(Label::JobCheckApp, &[]), 1.0, (&text(Label::JobFailed), Tone::Warn), &words)
 }
 
 pub fn tops() -> Vec<(&'static str, TopScreen)> {
-    let done = || jobs(window(finished(ended()), 0, 1), "");
-    let offline = jobs(window(finished(vec![failed_offline_row()]), 0, 1), "");
     let (at_start, from_row) = (ask(false), ask(true));
     let open = || TopScreen { hints: vec![Hint::new(vec![Key::A], text(Label::ControlOpen))], ..system_top() };
     let ask_top = TopScreen { hints: asked_hints(&from_row), ..page_top(State::Ready) };
@@ -281,10 +278,10 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
     let mut all = vec![
         ("home-update-ask", TopScreen { hints: asked_hints(&at_start), ..home_top() }),
         ("update-ask-row", ask_top),
-        ("update-download", jobs(window(running(vec![downloading()]), 0, 1), "1.9 MB/s in all")),
-        ("update-ready", done()),
-        ("update-ready-options", choosing(done())),
-        ("update-check-offline", offline),
+        ("update-download", home::busy_top()),
+        ("update-ready", home_top()),
+        ("update-ready-options", choosing(home_top())),
+        ("update-check-offline", home_top()),
         ("updates-system", open()),
         ("update-system", open()),
         ("updates-choice", choice_top(Label::SettingPreviewDownload)),
@@ -306,10 +303,10 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
     let mut all = vec![
         ("home-update-ask", BottomScreen { prompt: Some(ask(false).into()), ..home::bottom() }),
         ("update-ask-row", BottomScreen { prompt: Some(ask(true).into()), ..ready_page }),
-        ("update-download", panel(card(&downloading(), "", "", true), "1 of 1")),
-        ("update-ready", panel(ready_card(), "1 of 2")),
-        ("update-ready-options", options(&name(), [false, false, false, false, true, false], false)),
-        ("update-check-offline", panel(card(&failed_offline_row(), &capital(Label::ErrorNoWifi), "", false), "1 of 1")),
+        ("update-download", lone(downloading())),
+        ("update-ready", found()),
+        ("update-ready-options", options(&name(), [false, false, false, false, true, false])),
+        ("update-check-offline", lone(failed_offline())),
         ("updates-system", system_menu(false)),
         ("update-system", system_menu(true)),
         ("updates-choice", page_bottom(State::Current, Label::ValueDownload, BOTH, 1, None)),

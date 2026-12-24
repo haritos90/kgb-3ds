@@ -11,8 +11,8 @@ use support::*;
 use ui::Canvas;
 use ui::model::controls::screenshot;
 use ui::model::{
-    Bottom, BottomScreen, Flowing, Home, JobDetail, JobLine, List, PinClock, Prompt, Serve, ShotScreen, StatusMarks,
-    StoreCheck, TitleLine, Tone, Top, TopScreen,
+    Bottom, BottomScreen, Flowing, Home, HomeControls, JobDetail, JobLine, List, PinClock, Prompt, Serve, ShotScreen,
+    StatusMarks, StoreCheck, TitleLine, Top, TopScreen,
 };
 use ui::palette::{Theme, ThemePalette};
 use ui::screens::{BOTTOM, TOP, draw_bottom, draw_top, redraw_bottom, redraw_top};
@@ -68,46 +68,38 @@ fn with_home(screen: &TopScreen, change: impl FnOnce(&mut Home)) -> TopScreen {
 }
 
 #[test]
-fn home_facts_log_and_server_card_draw_alone() {
+fn every_part_of_the_server_draws_alone() {
     let shown = sample_top("home");
-    let tick = |home: &mut Home| home.facts[0].value = "1:02:14".into();
-    assert!(top_in_parts(&shown, &with_home(&shown, tick)));
-    let received = |home: &mut Home| home.facts[2].value = "1023.9 MB".into();
-    assert!(top_in_parts(&shown, &with_home(&shown, received)));
-    assert!(top_in_parts(&shown, &with_home(&shown, |home| home.facts.clear())));
-    let logged = |home: &mut Home| home.log = home.log.iter().chain(&home.log[..1]).cloned().collect();
-    assert!(top_in_parts(&shown, &with_home(&shown, logged)));
-    let stopped = |home: &mut Home| (home.serve, home.note, home.pin) = (Serve::Off, "Stopped".into(), None);
-    assert!(top_in_parts(&shown, &with_home(&shown, stopped)));
-    for (from, to) in [("home", "home-widest"), ("home-widest", "home"), ("home", "home-types"), ("home", "home-off")] {
+    let changes: [fn(&mut Home); 9] = [
+        |home| home.facts[4].value = "1:02:14".into(),
+        |home| home.facts.clear(),
+        |home| (home.serve, home.note, home.pin) = (Serve::Off, "Stopped".into(), None),
+        |home| home.nand_pin = Some("975310".into()),
+        |home| home.nand_clock = Some(PinClock { left: 4, period: 30 }),
+        |home| (home.nand_pin, home.nand_clock) = (Some("--".into()), None),
+        |home| home.devices[0].received = "2.0 GB".into(),
+        |home| home.speed.history.push(1 << 20),
+        |home| home.values[0].fact.value = "4:11".into(),
+    ];
+    for (at, change) in changes.into_iter().enumerate() {
+        assert!(top_in_parts(&shown, &with_home(&shown, change)), "change {at}");
+    }
+}
+
+#[test]
+fn every_state_of_the_server_draws_in_parts_over_any_other() {
+    let names = ["home", "home-widest", "home-off", "home-offline", "home-nand-off", "home-pin-off", "home-both-off"];
+    let names = names.into_iter().chain(["home-no-device", "home-five", "home-sign-in", "home-installing"]);
+    let names: Vec<&str> = names.collect();
+    for (from, to) in names.iter().zip(names.iter().cycle().skip(1)) {
         assert!(top_in_parts(&sample_top(from), &sample_top(to)), "{from} to {to}");
     }
 }
 
 #[test]
-fn home_nand_pin_draws_in_parts_and_layout_switch_draws_whole() {
-    let both = sample_top("home-both-pins");
-    let rotated = with_home(&both, |home| home.nand_pin = Some("975310".into()));
-    assert!(top_in_parts(&both, &rotated));
-    let ending = |home: &mut Home| home.nand_clock = Some(PinClock { left: 4, period: 30 });
-    assert!(top_in_parts(&both, &with_home(&both, ending)));
-    let none_yet = |home: &mut Home| (home.nand_pin, home.nand_clock) = (Some("--".into()), None);
-    assert!(top_in_parts(&both, &with_home(&both, none_yet)));
-    let page_off = with_home(&both, |home| (home.pin, home.clock) = (None, None));
-    assert!(top_in_parts(&both, &page_off));
-    let tick = with_home(&both, |home| home.facts[0].value = "1:02:14".into());
-    assert!(top_in_parts(&both, &tick));
-    let logged = with_home(&both, |home| home.log = home.log.iter().chain(&home.log[..1]).cloned().collect());
-    assert!(top_in_parts(&both, &logged));
-    let plain = sample_top("home");
-    assert!(!top_in_parts(&plain, &both));
-    assert!(!top_in_parts(&both, &plain));
-}
-
-#[test]
 fn the_status_bar_and_hints_draw_alone() {
     let shown = sample_top("home");
-    let mut next = with_home(&shown, |home| home.facts[0].value = "1:03:00".into());
+    let mut next = with_home(&shown, |home| home.facts[4].value = "1:03:00".into());
     next.status.clock = "14:06".into();
     assert!(top_in_parts(&shown, &next));
     for name in ["settings", "system", "log", "debug", "titles-list", "browse"] {
@@ -157,81 +149,53 @@ fn other_changes_draw_the_top_screen_whole() {
     }
 }
 
-#[test]
-fn the_devices_table_draws_alone() {
-    let names = ["home", "home-names", "home-names-long", "home-router", "home-one", "home-three", "home-five"];
-    for (from, to) in names.iter().zip(names.iter().cycle().skip(1)) {
-        assert!(bottom_in_parts(&sample(from), &sample(to)), "{from} to {to}");
-    }
-    let shown = sample("home-three");
-    let with = |change: fn(&mut ui::model::HomeControls)| {
-        let mut next = shown.clone();
-        let Bottom::Home(home) = &mut next.body else { panic!("not Home") };
-        change(home);
-        next
-    };
-    assert!(bottom_in_parts(&shown, &with(|home| home.devices[0].received = "2.0 GB".into())));
-    assert!(bottom_in_parts(&shown, &with(|home| home.devices[1].is_active = false)));
-    assert!(!bottom_in_parts(&shown, &with(|home| home.detail = "Port 8080".into())));
-}
-
-#[test]
-fn a_new_tone_of_the_detail_line_draws_the_card_whole() {
-    let shown = sample("home");
-    let mut next = shown.clone();
-    let Bottom::Home(home) = &mut next.body else { panic!("not Home") };
-    home.detail_tone = Tone::Warn;
-    assert!(!bottom_in_parts(&shown, &next));
-}
-
 #[expect(clippy::panic, reason = "test helper fails the test")]
-fn with_job(screen: &BottomScreen, change: impl FnOnce(&mut JobDetail)) -> BottomScreen {
+fn with_tab(screen: &BottomScreen, change: impl FnOnce(&mut HomeControls)) -> BottomScreen {
     let mut next = screen.clone();
-    let Bottom::JobPanel(panel) = &mut next.body else { panic!("not a job panel") };
-    change(panel.item.as_mut().expect("a job"));
+    let Bottom::Home(tab) = &mut next.body else { panic!("not the first tab") };
+    change(tab);
     next
 }
 
-#[test]
-fn a_running_job_draws_its_card_and_graph_alone() {
-    let progress = |job: &mut JobDetail| {
-        (job.done, job.rate, job.elapsed, job.left) =
-            (job.done + job.total / 7, job.rate / 2 + 1, job.elapsed + 1, None);
-        job.history.push(job.peak / 3);
-    };
-    for name in ["jobs-panel", "jobs-panel-scan", "jobs-panel-check", "jobs-panel-uninstall", "jobs-panel-install-long"]
-    {
-        let shown = sample(name);
-        let next = with_job(&shown, progress);
-        assert!(bottom_in_parts(&shown, &next), "{name}");
-        let flowing = BottomScreen { flow: Some(Flowing::jobs(3)), ..with_job(&next, progress) };
-        assert!(bottom_in_parts(&shown, &flowing), "{name}");
-        assert!(bottom_in_parts(&shown, &with_job(&shown, |job| job.done += 1)), "{name}");
-        let renamed = with_job(&shown, |job| job.name.push_str(" II"));
-        assert!(!bottom_in_parts(&shown, &renamed), "{name}");
-    }
-    let listing = sample("activity-when-done-list");
-    assert!(!bottom_in_parts(&listing, &with_job(&listing, progress)));
+/// The open job of `tab`.
+fn open(tab: &mut HomeControls) -> &mut JobDetail {
+    let mut lines = tab.jobs.lines.iter_mut();
+    lines.find_map(|line| if let JobLine::Open(job) = line { Some(&mut **job) } else { None }).expect("an open job")
 }
 
 #[test]
-fn the_activity_list_draws_its_strip_and_rows_alone() {
-    let names = ["jobs-list-checks", "jobs-list-uninstall", "activity-when-done-set"];
+fn a_running_job_and_the_buttons_draw_alone() {
+    for name in ["home-installing", "home-scan", "home-figures", "home-long"] {
+        let shown = sample(name);
+        let changes: [fn(&mut HomeControls); 6] = [
+            |tab| open(tab).done += 1,
+            |tab| (open(tab).elapsed, open(tab).left, open(tab).row.note) = (77, None, "42%".into()),
+            |tab| open(tab).row.name.push_str(" II"),
+            |tab| tab.summary = "0:01 left in all".into(),
+            |tab| tab.is_serving = false,
+            |tab| (tab.when_done.value, tab.when_done.is_set) = ("Exit".into(), true),
+        ];
+        for (at, change) in changes.into_iter().enumerate() {
+            let next = with_tab(&shown, change);
+            assert!(bottom_in_parts(&shown, &next), "{name}: change {at}");
+            let flowing = BottomScreen { flow: Some(Flowing::jobs(13)), ..next };
+            assert!(bottom_in_parts(&shown, &flowing), "{name}: change {at} on a beat");
+        }
+    }
+}
+
+#[test]
+fn a_list_that_moved_grew_or_emptied_draws_in_parts() {
+    let names = ["home-installing", "home-waiting", "home-failed", "home-kinds", "home-kinds-end", "home-empty"];
     for (from, to) in names.iter().zip(names.iter().cycle().skip(1)) {
-        assert!(top_in_parts(&sample_top(from), &sample_top(to)), "{from} to {to}");
+        assert!(bottom_in_parts(&sample(from), &sample(to)), "{from} to {to}");
     }
-    let shown = sample_top("jobs-list-checks");
-    let mut next = shown.clone();
-    let Top::Jobs(jobs) = &mut next.body else { panic!("not Activity") };
-    jobs.summary = "9.9 MB/s in all".into();
-    let [JobLine::Job(scan), JobLine::Job(check)] = &mut jobs.rows.rows[1..3] else { panic!("two running rows") };
-    scan.done += 1;
-    check.note = "100% · 0:01".into();
-    assert!(top_in_parts(&shown, &next));
-    // One list: finished rows and none redraw in parts too.
-    for name in ["jobs-list-checks-done", "jobs-list-empty", "activity-all"] {
-        assert!(top_in_parts(&shown, &sample_top(name)), "{name}");
-    }
+}
+
+#[test]
+fn values_over_the_first_tab_draw_whole() {
+    let listing = sample("when-done-list");
+    assert!(!bottom_in_parts(&listing, &with_tab(&listing, |tab| tab.summary = "0:01 left in all".into())));
 }
 
 /// The list moved its cursor `by` rows, the window kept.

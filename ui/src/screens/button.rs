@@ -7,7 +7,7 @@ use super::ink::{self, Shape};
 use super::keycap::{self, Cap};
 use super::measure::{BUTTON_RADIUS, HAIRLINE, MARK_SIDE, SMALL_RADIUS, TEXT_GAP};
 use super::parts::{Rect, raised, rect, shadowed};
-use super::writing::{below, clip, middle_baseline, put_mid, put_right};
+use super::writing::{below, clip, middle_baseline, put_mid, put_right, text_within};
 use crate::canvas::{Canvas, mix};
 use crate::font::Cut;
 use crate::model::{Key, Touch};
@@ -17,6 +17,8 @@ use crate::text::Text;
 /// A control: label over its key, on the pages.
 pub(super) const CONTROL_WIDTH: i32 = 58;
 pub(super) const CONTROL_HEIGHT: i32 = 32;
+/// Controls in the two rows of the first tab.
+pub(super) const LOW_CONTROL_HEIGHT: i32 = 28;
 /// Wide buttons: under lists, in prompts, on the pad.
 pub(super) const ACTION_HEIGHT: i32 = 34;
 /// Wide buttons in a sheet of choices, and of clocks.
@@ -33,11 +35,13 @@ pub(super) const SPARE: i32 = 14;
 const BACK_PADDING: i32 = 6;
 /// A listed button's key and note, from its ends.
 const LISTED_PADDING: i32 = 10;
-/// A control's label, and the box of its key below.
+/// A control's label and key box; lower controls raise both.
 const CONTROL_LABEL_TOP: i32 = 3;
 const CONTROL_KEY_TOP: i32 = 16;
 const CONTROL_KEY_HEIGHT: i32 = 11;
 const CONTROL_KEY_PADDING: i32 = 6;
+/// A value in the key's place stands a little higher.
+const CONTROL_VALUE_TOP: i32 = 15;
 
 /// A button's colours, by role.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -57,8 +61,6 @@ pub(super) enum Tint {
 pub(super) enum Look<'a> {
     /// Label over its key: the pages' controls.
     Control(Tint),
-    /// Label over a value where the key would be.
-    Valued(Tint, &'a str),
     /// Key badge beside the label.
     Wide(Tint),
     /// One chord pill beside the label.
@@ -173,7 +175,6 @@ pub(super) fn draw(canvas: &mut Canvas, button: &Button) {
     let lit = |tint: Tint| if is_lit { Tint::Held } else { tint };
     match button.look {
         Look::Control(tint) => control(canvas, button, lit(tint)),
-        Look::Valued(tint, value) => valued(canvas, button, lit(tint), value),
         Look::Wide(tint) => {
             wide(canvas, rect, (&[button.key], &button.label), &lit(tint).skin(canvas.palette, button.is_enabled));
         }
@@ -285,39 +286,54 @@ struct ControlInks {
     value: u32,
 }
 
+/// How much higher a control as low as `area` draws.
+fn rise(area: Rect) -> i32 {
+    (CONTROL_HEIGHT - area.h) / 2
+}
+
 /// A control's body and label, without its lower half.
-fn control_top(canvas: &mut Canvas, button: &Button, tint: Tint) -> ControlInks {
-    let (colors, rect) = (canvas.palette, button.area);
+fn control_top(canvas: &mut Canvas, (label, area, is_enabled): (&str, Rect, bool), tint: Tint) -> ControlInks {
+    let colors = canvas.palette;
     let (fill, ink) = tint.fill_ink(colors);
     let value = if tint.is_solid() { mix(fill, ink, colors.control_key_share) } else { colors.button_muted };
-    let fade = fader(colors, button.is_enabled);
-    raised(canvas, rect, BUTTON_RADIUS, fade(fill));
-    let label = clip(Text::Fine, &button.label, rect.w - 2 * HAIRLINE, Cut::End);
-    let (x, top) = (rect.x + (rect.w - Text::Fine.width(&label)) / 2, below(Text::Fine, rect.y + CONTROL_LABEL_TOP));
+    let fade = fader(colors, is_enabled);
+    raised(canvas, area, BUTTON_RADIUS, fade(fill));
+    let room = area.w - 2 * HAIRLINE;
+    let face = text_within(label, room, Text::Fine, Text::Tiny);
+    let label = clip(face, label, room, Cut::End);
+    let (x, top) = (area.x + (area.w - face.width(&label)) / 2, below(face, area.y + CONTROL_LABEL_TOP - rise(area)));
     shadowed(canvas, (fade(fill), fade(ink)), |canvas, ink, drop| {
-        canvas.text(Text::Fine.inked(ink), x, top + drop, &label);
+        canvas.text(face.inked(ink), x, top + drop, &label);
     });
     ControlInks { fill, ink, value }
 }
 
 /// Label over its key in a small filled box.
 fn control(canvas: &mut Canvas, button: &Button, tint: Tint) {
-    let (inks, area, colors) = (control_top(canvas, button, tint), button.area, canvas.palette);
+    let (area, colors) = (button.area, canvas.palette);
+    let inks = control_top(canvas, (&button.label, area, button.is_enabled), tint);
     let fade = fader(colors, button.is_enabled);
     let cap = Cap::on_face(colors, inks.fill, inks.ink).for_key(colors, button.key).map(&fade);
     let text = keycap::label(button.key);
     let w = Text::Tiny.width(text) + CONTROL_KEY_PADDING;
-    let box_ = rect(area.x + (area.w - w) / 2, area.y + CONTROL_KEY_TOP, w, CONTROL_KEY_HEIGHT);
+    let top = area.y + CONTROL_KEY_TOP - rise(area);
+    let box_ = rect(area.x + (area.w - w) / 2, top, w, CONTROL_KEY_HEIGHT);
     keycap::pill(canvas, box_, cap);
     put_mid(canvas, Text::Tiny.inked(cap.letter), box_, text);
 }
 
-/// Label over a value where its key would be.
-fn valued(canvas: &mut Canvas, button: &Button, tint: Tint, value: &str) {
-    let (inks, area) = (control_top(canvas, button, tint), button.area);
-    let fade = fader(canvas.palette, button.is_enabled);
+/// A control no key works: `label` over its value.
+pub(super) fn valued(
+    canvas: &mut Canvas,
+    (label, value): (&str, &str),
+    area: Rect,
+    (is_held, is_enabled): (bool, bool),
+) {
+    let tint = if is_held { Tint::Held } else { Tint::Plain };
+    let inks = control_top(canvas, (label, area, is_enabled), tint);
+    let fade = fader(canvas.palette, is_enabled);
     let value = clip(Text::Detail, value, area.w - 2 * HAIRLINE, Cut::End);
-    let line = rect(area.x, area.y + CONTROL_KEY_TOP, area.w, CONTROL_KEY_HEIGHT);
+    let line = rect(area.x, area.y + CONTROL_VALUE_TOP - rise(area), area.w, CONTROL_KEY_HEIGHT);
     shadowed(canvas, (fade(inks.fill), fade(inks.value)), |canvas, ink, drop| {
         put_mid(canvas, Text::Detail.inked(ink), line.lowered(drop), &value);
     });
