@@ -2,6 +2,16 @@
 
 Newest first. Each release adds a section with one short line per change a player can see.
 
+## 0.39.6
+
+- Store: A opens Options, with Details as its first row; X opens an app's screenshots, which are a row of Options too
+- Store: homebrew is sorted by popularity (stars) until you choose another order
+- Store: the card shows an app's stars apart from its tags, always starts with what is installed, and says when you are up to date
+- Store: a newer version and its day stand out in the list
+- Store: Options scrolls by touch
+- System: after a crash the Log names the file that says why
+- Web page: the Store sorts homebrew by stars first too
+
 ## 0.39.5
 
 - Search in every tab, New folder, New file and New playlist open the keyboard again instead of closing KGB
