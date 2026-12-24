@@ -47,7 +47,7 @@ pub use pacing::{SOCKET_SERVICE_BYTES, is_socket_service};
 pub use question::{Answer, Answered, Press, Question, Reply, Wording};
 pub use reader::ReaderSize;
 pub use region_first::RegionFirst;
-pub use retired_pins::RetiredPins;
+pub use retired_pins::{Retired, RetiredPins};
 pub use touch::TouchDelay;
 pub use undo::{UNDO_SPACE_OFFERED, UndoSpace};
 pub use updates::AppUpdates;

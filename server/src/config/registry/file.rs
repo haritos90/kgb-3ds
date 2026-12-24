@@ -3,7 +3,7 @@
 use std::fmt;
 
 use super::{ENTRIES, Settings};
-use crate::config::{Pin, RetiredPins};
+use crate::config::{Pin, Retired, RetiredPins};
 
 /// A hand-set PIN's former key; it opens nothing now.
 const SET_PIN: &str = "pin_code";
@@ -46,14 +46,14 @@ pub fn set_pin(text: &str) -> Option<Pin> {
 pub fn retired_nand_pins(text: &str) -> RetiredPins {
     let pins = |key: &'static str| {
         let lines = text.lines().filter_map(Line::parse).filter(move |line| line.key == key);
-        lines.flat_map(|line| line.word.split(' ')).filter_map(Pin::parse)
+        lines.flat_map(|line| line.word.split(' ')).filter_map(Retired::parse)
     };
     RetiredPins::first_of(pins(FIXED_NAND_PIN).chain(pins(RETIRED_NAND_PINS)))
 }
 
 /// Their line of the settings file; none without one.
 pub fn retired_line(pins: RetiredPins) -> String {
-    let words: Vec<String> = pins.iter().map(|pin| pin.to_string()).collect();
+    let words: Vec<String> = pins.iter().map(|retired| retired.to_string()).collect();
     if words.is_empty() { String::new() } else { format!("{RETIRED_NAND_PINS}={}\n", words.join(" ")) }
 }
 

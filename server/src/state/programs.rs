@@ -5,7 +5,7 @@ use std::sync::atomic::Ordering;
 use std::time::Instant;
 
 use super::{Era, Realm, State};
-use crate::config::{Pin, RetiredPins};
+use crate::config::{Pin, Retired, RetiredPins};
 use crate::lock::LockExt;
 
 /// Sign-ins kept; the least used goes first.
@@ -43,10 +43,11 @@ impl Programs {
         }
     }
 
-    /// Puts `pin` first of the retired, behind those in use.
-    fn retire(&mut self, pin: Pin, current: Era) {
-        let live = self.signed_in.iter().rev().filter(|program| program.is_live(current)).map(|program| program.pin);
-        self.retired = RetiredPins::first_of(live.chain([pin]).chain(self.retired.iter()));
+    /// Puts `dead` first of the retired, behind those in use.
+    fn retire(&mut self, dead: Retired, current: Era) {
+        let live = self.signed_in.iter().rev().filter(|program| program.is_live(current));
+        let live = live.map(|program| Retired { pin: program.pin, ip: Some(program.ip) });
+        self.retired = RetiredPins::first_of(live.chain([dead]).chain(self.retired.iter()));
     }
 }
 
@@ -87,7 +88,7 @@ impl State {
             programs.signed_in.push(Program { ip, pin, era: judged, used: Instant::now() });
         }
         // Signed in or not, the program goes on sending it.
-        programs.retire(pin, current);
+        programs.retire(Retired { pin, ip: Some(ip) }, current);
         self.unsaved.store(true, Ordering::Release);
         is_live
     }
@@ -95,8 +96,9 @@ impl State {
     /// A dead `pin` came again: those stay known longest.
     pub(crate) fn hear_expired(&self, pin: Pin) {
         let mut programs = self.programs.locked();
-        if programs.retired.has(pin) {
-            programs.retire(pin, self.era());
+        let known = programs.retired.iter().find(|retired| retired.pin == pin);
+        if let Some(retired) = known {
+            programs.retire(retired, self.era());
         }
     }
 
@@ -123,7 +125,7 @@ mod tests {
     use super::*;
     use std::sync::Arc;
 
-    use crate::config::Settings;
+    use crate::config::{Settings, registry};
 
     const PC: IpAddr = IpAddr::V4(std::net::Ipv4Addr::new(192, 168, 1, 33));
 
@@ -149,7 +151,7 @@ mod tests {
     }
 
     fn retired(state: &State) -> Vec<String> {
-        state.retired_nand_pins().iter().map(|pin| pin.to_string()).collect()
+        state.retired_nand_pins().pins().map(|pin| pin.to_string()).collect()
     }
 
     #[test]
@@ -228,13 +230,30 @@ mod tests {
         state.recall_nand_pins(old);
         sign_in(&state, PC, 1);
         for number in 100..140 {
-            sign_in(&state, other(50), number);
+            sign_in(&state, other(50 + number as u8 % 5), number);
+            assert!(opens(&state, PC, 1), "in use");
             // One dead PIN comes again; an unknown one too.
             [8, 9].iter().for_each(|dead| state.hear_expired(Pin::parse(&digits(*dead)).unwrap()));
         }
         let kept = retired(&state);
-        assert_eq!(kept.len(), 12);
-        assert_eq!(kept[..4], [139, 138, 1, 8].map(digits), "those in use, then the last heard");
-        assert!(!kept.contains(&digits(7)) && !kept.contains(&digits(9)), "{kept:?}");
+        assert_eq!((kept.len(), &kept[MAX_PROGRAMS]), (12, &digits(8)), "after those in use: {kept:?}");
+        assert_eq!([1, 7, 9].map(|number| kept.contains(&digits(number))), [true, false, false], "{kept:?}");
+    }
+
+    #[test]
+    fn one_address_signing_in_forever_pushes_out_no_other_ones_dead_pin() {
+        let state = State::new(with_nand());
+        for n in 1..=3 {
+            sign_in(&state, other(n), u32::from(n));
+        }
+        state.sign_out_all();
+        (100..140).for_each(|number| sign_in(&state, PC, number));
+        assert_eq!(retired(&state), [139, 138, 137, 3, 2, 1].map(digits));
+        // The settings file keeps each one's address.
+        let line = registry::retired_line(state.retired_nand_pins());
+        let next = State::new(with_nand());
+        next.recall_nand_pins(registry::retired_nand_pins(&line));
+        (200..240).for_each(|number| sign_in(&next, PC, number));
+        assert_eq!(retired(&next), [239, 238, 237, 3, 2, 1].map(digits));
     }
 }

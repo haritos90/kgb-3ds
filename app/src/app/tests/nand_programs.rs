@@ -48,7 +48,7 @@ fn a_programs_nand_pin_is_saved_and_known_as_expired_in_the_next_start() {
     let mut bench = with_a_program(&sd);
     bench.app.tick(true);
     wait_until(|| !bench.app.is_settling(), "never saved");
-    assert!(saved(&sd).ends_with("\nretired_nand_pins=246810\n"), "{}", saved(&sd));
+    assert!(saved(&sd).ends_with("\nretired_nand_pins=246810:127.0.0.1\n"), "{}", saved(&sd));
     drop(bench);
 
     let mut next = Bench::on(sd);
@@ -67,7 +67,7 @@ fn a_nand_pin_sent_just_before_the_app_quits_is_saved() {
     let mut bench = with_a_program(&sd);
     assert!(!saved(&sd).contains("246810"));
     bench.app.shut_down();
-    assert!(saved(&sd).ends_with("\nretired_nand_pins=246810\n"), "{}", saved(&sd));
+    assert!(saved(&sd).ends_with("\nretired_nand_pins=246810:127.0.0.1\n"), "{}", saved(&sd));
 }
 
 /// The NAND PIN Home shows now.

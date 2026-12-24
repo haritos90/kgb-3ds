@@ -357,6 +357,20 @@ fn a_dead_pin_still_sent_stays_known_whoever_signs_in_meanwhile() {
 }
 
 #[test]
+fn a_mount_that_slept_is_no_guesser_whatever_one_script_signed_in_meanwhile() {
+    let runtime = mountable(&with_nand(), "mount-slept");
+    is_mounted(&runtime, PC, &FROM_PLAIN, MOUNTED, "plain");
+    _ = runtime.state.sign_out_all();
+    turn(&runtime, 1..LONG * 2, |window| {
+        is_mounted(&runtime, OTHER_PC, &FROM_PLAIN, &format!("{}", 200_000 + window), "a script");
+    });
+    // Its PC wakes, and the mount asks on.
+    turn(&runtime, LONG * 2..LONG * 2 + 8, |_| is_shut_out(&runtime, PC, &FROM_PLAIN, MOUNTED, "woken"));
+    assert_eq!(logged(&runtime, "wrong PIN"), 0);
+    assert_eq!(status(&runtime, PC, &typed(&format!("{}", 100_000 + LONG * 2 + 7))), 303);
+}
+
+#[test]
 fn a_mount_in_use_keeps_its_standing_beside_many_newer_ones() {
     let runtime = mountable(&with_nand(), "mount-standing");
     is_mounted(&runtime, PC, &FROM_PLAIN, MOUNTED, "plain");

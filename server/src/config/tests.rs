@@ -230,7 +230,8 @@ fn a_fixed_nand_pin_of_an_older_version_opens_nothing_and_is_retired_once() {
 #[test]
 fn of_a_damaged_line_of_retired_pins_what_is_a_pin_stays() {
     let pins = |text: &str| registry::retired_line(registry::retired_nand_pins(text));
-    assert_eq!(pins("retired_nand_pins=12 135791,  000005 246802 x"), "retired_nand_pins=000005 246802\n");
+    let read = "retired_nand_pins=12 135791,  000005 246802:192.168.1.33 x";
+    assert_eq!(pins(read), "retired_nand_pins=000005 246802:192.168.1.33\n");
     assert_eq!([pins("retired_nand_pins="), pins("nand_pin=x"), pins("pin=on")], [""; 3]);
 }
 

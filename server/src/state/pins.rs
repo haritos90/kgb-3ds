@@ -135,11 +135,11 @@ impl Pins {
     }
 
     /// What `typed` is in `window`, timed alike whatever matches.
-    fn typed(&self, realm: Realm, window: u64, typed: &str, retired: RetiredPins) -> Typed {
+    fn typed(&self, realm: Realm, window: u64, typed: &str, retired: &RetiredPins) -> Typed {
         let drawer = self.drawn.locked();
         let window = drawer.current(window);
         // Bits, not booleans: no match ends a fold early.
-        let retired = retired.iter().fold(0_u8, |found, pin| found | u8::from(pin.matches(typed)));
+        let retired = retired.pins().fold(0_u8, |found, pin| found | u8::from(pin.matches(typed)));
         let (taken, expired) = drawer.of(realm).iter().fold((0_u8, retired), |(taken, expired), old| {
             let age = window - old.window;
             let is_match = u8::from(old.pin.matches(typed));
@@ -212,7 +212,7 @@ impl State {
         }
         // Neither realm draws one that programs still send.
         let nand = self.retired_nand_pins();
-        let retired = settings.retired_pin.into_iter().chain(nand.iter());
+        let retired = settings.retired_pin.into_iter().chain(nand.pins());
         let pin = self.pins.pin(realm, window(self.started, now), retired, random)?;
         Ok(Some(ShownPin { pin, left }))
     }
@@ -223,7 +223,7 @@ impl State {
             Realm::Normal => RetiredPins::first_of(self.settings().retired_pin),
             Realm::Nand => self.retired_nand_pins(),
         };
-        self.pins.typed(realm, window(self.started, now), typed, retired)
+        self.pins.typed(realm, window(self.started, now), typed, &retired)
     }
 
     /// NAND PINs used lately; each use draws another.
