@@ -12,7 +12,7 @@
 - **On-console file control:** browse the SD card with picture previews and ZIP, 7z and RAR extraction, concurrent transfers, queued installs and resumable uploads
 - **Supply line:** a Store tab that installs, updates and removes homebrew, and a games catalogue to keep a list of what to play next
 - **Listen in:** built-in SD music player (MP3, FLAC, Ogg, WAV) with album art, playlists and lid-closed playback
-- **Plant an agent:** point an AI agent or script at [one HTTP API](API.md) to organize and send batches of ROMs, files, music, saves and archives — while KGB watches closely over every change in Activity
+- **Plant an agent:** point an AI agent or script at [one HTTP API](API.md) to organize and send batches of ROMs, files, music, saves and archives — while KGB lists every change on its Home tab
 
 Works on every Nintendo 3DS model (the New 3DS family is fastest). Requires custom firmware (Luma3DS).
 
@@ -52,24 +52,23 @@ WebDAV only stores files and does not trigger an install. DS and GBA games stay 
 
 ### On the console
 
-Seven tabs on the touch screen; the top screen shows the list or the details of what is selected.
+Six tabs on the touch screen; the top screen shows the list or the details of what is selected.
 
 | Tab | What it does |
 |---|---|
-| Server | Address, PIN and QR code; connected devices; start or stop the server |
-| Activity | Running and finished work with size, speed and time left; rows survive a restart; cancel one or all |
+| Home | On the top screen the server: address, PINs, connected devices, speed and free space. On the touch screen start or stop it, install from links, show the QR code, and follow running and finished work with size, speed and time left; the list survives a restart; cancel one or all |
 | Titles | Installed titles with updates and DLC, plus DS and GBA games; properties, launch, uninstall |
 | Store | Homebrew to install, update and remove, with icons, change notes and screenshots, and with what is installed, new, outdated or essential; up to eight stores of other people, added by link or QR code; a games catalogue with a list to play later |
 | Files | The SD card: copy, move, rename, delete, install, extract, view pictures |
 | Music | SD music player (MP3, FLAC, Ogg, WAV): folders, artists, albums, playlists, album art, lid-closed playback |
 | System | Console and storage details, settings, log, reboot, power off |
 
-`L` and `R` switch tabs; every action works by both touch and hardware button. On the Server tab `SELECT` turns the screens off while the bundle keeps serving, and closing the lid keeps serving too unless lid sleep is switched on.
+`L` and `R` switch tabs; every action works by both touch and hardware button. On the Home tab `SELECT` turns the screens off while the bundle keeps serving, and closing the lid keeps serving too unless lid sleep is switched on.
 
 ## Good to know
 
 - **Wi-Fi ceiling:** transfers top out around 1.8 to 2.1 MB/s close to the router.
-- **Background work:** long operations run in **Activity**; `HOME` is disabled and `POWER` waits while an install writes.
+- **Background work:** long operations are listed on the **Home** tab; the `HOME` button is disabled and `POWER` waits while an install writes.
 - **Lid and battery:** a title launched from the web page while the lid is closed starts as soon as you open it; low battery prompts before installing, and at 10% or less installs are refused.
 - **Store installs:** before anything is installed, a sheet says what an app changes on the card and which sites it downloads from. KGB asks again before an install deletes a folder, changes start-up files it had not named, or loses a file that Undo cannot keep.
 - **Stores you add:** `Store → View → Section → Add a store` takes the `https` link of a UniStore file (`.unistore`), typed or scanned. Its apps come from the store's author, and KGB does not vouch for them; it refuses their changes to start-up and system files. An app that Homebrew has too is marked, and updates come from the store an app was installed from. Removing a store keeps its installed apps, which you can delete in Titles.
