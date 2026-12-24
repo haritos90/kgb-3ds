@@ -2,6 +2,17 @@
 
 Newest first. Each release adds a section with one short line per change a player can see.
 
+## 0.39.8
+
+- Home: the Server and Activity tabs are now one tab, with the server on the top screen and its jobs on the touch screen
+- Home: B stops the server after a question, Y opens Remote install, X shows the QR code, SELECT turns the LCDs off and A opens a job's Options
+- Home: a tap opens a job, a second tap its Options, and a drag scrolls the list
+- Home: shows free space on NAND, the speed of the last minute and how long until the LCDs turn off
+- Home: warns when Wi-Fi is not connected and when a wrong PIN was typed, with the address it came from
+- Home: finished installs and updates show the title and its versions, with room for the name
+- Settings: Server log level is gone; the log is in System
+- Launch and When done say jobs instead of Activities
+
 ## 0.39.7
 
 - NAND: the NAND PIN changes by itself every 30 seconds, with its timer on the Server tab, and opens NAND for one device only
