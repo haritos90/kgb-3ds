@@ -66,7 +66,7 @@ fn installs_sent_during_a_ticket_sweep_wait_and_run_after_it() {
     installer.install_file("/game.cia", "game.cia", false).unwrap();
     // An upload short of room waits for the sweep's entry.
     let (card, state) = (bench.app.storages.clone(), bench.app.state.clone());
-    let room = thread::spawn(move || undo::make_room(card.as_ref(), &state, u64::MAX));
+    let room = thread::spawn(move || undo::has_room(card.as_ref(), &state, u64::MAX));
     thread::sleep(Duration::from_millis(200));
     assert!(bench.app.state.finished_installs().is_empty() && bench.fake.host.installed.locked().is_empty());
     assert!(!room.is_finished(), "the room waits too");

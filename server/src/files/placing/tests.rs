@@ -77,7 +77,7 @@ fn a_name_that_cannot_be_looked_up_is_not_free() {
     let fs = Snag { inner, state: state.clone(), at };
     let line = paste(&fs, &state, Job::Copy, &["/save.sav"], "/dest", OnClash::Fail);
     assert_eq!((line.as_str(), read(&root, "dest/save.sav").as_str()), ("COPY save.sav 3B: 1 not copied", "old"));
-    assert!(move_across(&fs, "/save.sav", "/dest/save.sav", None).is_err());
+    assert!(move_across(&fs, None, "/save.sav", "/dest/save.sav", None).is_err());
     assert!(create_empty(&fs, "/dest/save.sav").is_err());
     assert_eq!((read(&root, "save.sav"), read(&root, "dest/save.sav")), ("new".into(), "old".into()));
 }
@@ -159,12 +159,12 @@ fn a_move_between_storages_cut_short_keeps_the_source_and_a_spare() {
     let (root, inner, state) = card("cut-move");
     std::fs::create_dir(root.join("into")).unwrap();
     let fs = Snag { inner, state, at: power_lost_at("data.bin") };
-    move_across(&fs, "/game", "/into/game", None).unwrap_err();
+    move_across(&fs, None, "/game", "/into/game", None).unwrap_err();
     assert_eq!(
         (names(&root, "into"), read(&root, "game/data.bin")),
         (vec![".game.kgb-copy".into()], "new data".into())
     );
-    move_across(&fs.inner, "/game", "/into/game", None).unwrap();
+    move_across(&fs.inner, None, "/game", "/into/game", None).unwrap();
     assert_eq!((names(&root, "into"), read(&root, "into/game/data.bin")), (vec!["game".into()], "new data".into()));
     assert!(!root.join("game").exists());
 }

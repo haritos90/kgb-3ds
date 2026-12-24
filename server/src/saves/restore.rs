@@ -188,7 +188,7 @@ fn stopped(state: &State, game: &Game, transfer: &Transfer, error: &io::Error) {
 fn write(system: &dyn Titles, sd: &dyn Fs, game: &Game, from: &str, transfer: Option<&Transfer>) -> io::Result<()> {
     let archive = system.open_save(game.id, Media::Sd)?;
     empty(archive.as_ref())?;
-    files::copy_contents(Ends { source: sd, target: archive.as_ref() }, from, ARCHIVE_ROOT, transfer)?;
+    files::copy_contents(Ends { source: sd, target: archive.as_ref(), room: None }, from, ARCHIVE_ROOT, transfer)?;
     archive.commit()
 }
 

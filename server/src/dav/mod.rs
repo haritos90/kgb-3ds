@@ -9,7 +9,7 @@ use crate::files::{self, Arrival, Replacing};
 use crate::http::{Connection, Method, Reply, Request, Status};
 use crate::paths;
 use crate::state::{Active, Kind, Note, Transfer};
-use crate::undo::{self, Item};
+use crate::undo::{Item, Room};
 use crate::upload::{self, Put, put};
 use crate::vfs;
 
@@ -212,14 +212,12 @@ fn place(
             let weight = files::weigh_all(fs, &runtime.state, [&from.to_string()].into_iter(), transfer);
             transfer.set_total(weight.bytes);
             files::clear_spare(fs, to)?;
-            if undo::make_room(runtime.card.as_ref(), &runtime.state, weight.bytes)? < weight.bytes {
-                return Err(Failure::StorageFull.io(io::ErrorKind::StorageFull));
-            }
+            let room = Room::plan(runtime.card.as_ref(), &runtime.state, weight.bytes, 0)?;
             let copies = runtime.state.copies_in(runtime.card.as_ref(), paths::parent(to));
             let copied = if replaces {
-                files::copy_over(&at, from, to, &mut 0)
+                files::copy_over(&at, Some(&room), from, to, &mut 0)
             } else {
-                files::copy(fs, from, to, Some(transfer))
+                files::copy(fs, Some(&room), from, to, Some(transfer))
             };
             copies.end(copied.is_ok());
             copied

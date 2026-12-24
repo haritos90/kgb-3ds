@@ -188,7 +188,7 @@ fn ticket_copies_outlast_a_mods_sweep_many_changes_and_a_too_large_upload() {
     }
     assert_eq!(ticket_entries(&fs, &state), 1);
     let fs = fs.with_space(crate::platform::Space { free: 1 << 30, total: 32 << 30 });
-    assert!(undo::make_room(&fs, &state, 3 << 30).unwrap() < 3 << 30);
+    assert!(undo::Room::plan(&fs, &state, 3 << 30, 0).is_err());
     assert_eq!(ticket_entries(&fs, &state), 1);
 }
 

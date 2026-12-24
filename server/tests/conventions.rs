@@ -67,6 +67,21 @@ const READ_DIRECTLY: &[(&str, &str)] = &[
     ("server/src/undo/keep.rs", "a ticket copy, read back to compare"),
     ("server/src/undo/restore.rs", "a ticket copy, written once"),
 ];
+/// Who writes or reads the card's room past `undo::Room`, and why.
+const UNCOUNTED: &[(&str, &str)] = &[
+    ("app/src/nav/music/playlists.rs", "a playlist, a short list too"),
+    ("app/src/view.rs", "shown to a person"),
+    ("app/src/whole.rs", "a short note"),
+    ("server/src/api/status.rs", "shown to a person"),
+    ("server/src/card.rs", "the app's own short lists"),
+    ("server/src/dav/props.rs", "shown to a person, and an empty file"),
+    ("server/src/files.rs", "a storage that is not the card"),
+    ("server/src/files/tripwire.rs", "passes on what its caller counts"),
+    ("server/src/homebrew/signed.rs", "a list of 2 MB at most, whose size nobody tells"),
+    ("server/src/saves/hash.rs", "passes on what its caller counts"),
+    ("server/src/saves/restore.rs", "inside a title's save, or the console's memory"),
+    ("server/src/storage/", "passes on what its caller counts"),
+];
 /// Ways an address would carry a PIN.
 const PIN_IN_ADDRESS: [&str; 4] = ["?pin=", "&pin=", "?nand_pin=", "&nand_pin="];
 
@@ -404,4 +419,30 @@ fn the_pages_name_no_site() {
     };
     let faults: Vec<String> = tracked().into_iter().filter(holds).filter_map(fault).collect();
     assert!(faults.is_empty(), "outside addresses: {faults:#?}");
+}
+
+/// How `text` writes to the card without a share of its room.
+fn uncounted(text: &str) -> Option<&'static str> {
+    let is_file = |call: &str| calls(text, call).any(|arguments| arguments.contains(','));
+    let by_call = [".create(", ".append("].into_iter().find(|call| is_file(call));
+    by_call.or_else(|| [".space()", "room: None", "(self, None,"].into_iter().find(|mark| text.contains(mark)))
+}
+
+#[test]
+fn who_writes_to_the_card_holds_a_share_of_its_room() {
+    assert_eq!(uncounted("room.open(fs, path, 0, size)?; names.append(&mut more)"), None);
+    assert_eq!(uncounted("fs.create(path, Some(size))?"), Some(".create("));
+    assert_eq!(uncounted("if fs.space()?.free < size {"), Some(".space()"));
+    let is_apart =
+        |path: &str| ["server/src/undo", "server/src/state/rooms.rs"].iter().any(|own| path.starts_with(own));
+    let direct: Vec<(String, &str)> = sources()
+        .iter()
+        .filter(|source| !source.is_test() && !source.path.starts_with("ui/") && !is_apart(&source.path))
+        .filter_map(|source| Some((source.path.clone(), uncounted(source.shipped())?)))
+        .collect();
+    let excused = || UNCOUNTED.iter().map(|(path, _)| *path);
+    let strays: Vec<_> = direct.iter().filter(|(path, _)| !excused().any(|known| path.starts_with(known))).collect();
+    assert!(strays.is_empty(), "write through undo::Room, or listed with a reason: {strays:#?}");
+    let idle: Vec<&str> = excused().filter(|known| !direct.iter().any(|(path, _)| path.starts_with(known))).collect();
+    assert!(idle.is_empty(), "listed, but writes nothing directly: {idle:?}");
 }

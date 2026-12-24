@@ -8,9 +8,10 @@ use server::failure::{Failure, Fault};
 use server::paths;
 use server::platform::{Fs, Worker};
 use server::screenshot::{self, Part, Press};
-use server::state::Note;
+use server::state::{Note, State};
 use server::time;
 use server::toast::Toast;
+use server::undo::Room;
 use ui::model::{BottomScreen, TopScreen};
 use ui::palette::MATTE;
 use ui::picture::Picture;
@@ -55,14 +56,21 @@ fn pictures(layout: Screenshots, top: &Canvas, bottom: &Canvas) -> io::Result<Ve
 }
 
 /// Writes the pictures into `folder`; gives the paths.
-fn save(sd: &dyn Fs, folder: &str, layout: Screenshots, pictures: &[Picture]) -> io::Result<Vec<String>> {
+fn save(
+    sd: &dyn Fs,
+    state: &State,
+    folder: &str,
+    layout: Screenshots,
+    pictures: &[Picture],
+) -> io::Result<Vec<String>> {
     sd.mkdirs(folder)?;
     let stamp = time::file_stamp(time::now());
     let path = |name: &str| paths::join(folder, name);
     let names = screenshot::free_names(&stamp, layout, |name| sd.stat(&path(name)).is_ok())?;
     let paths: Vec<String> = names.iter().map(|name| path(name)).collect();
+    let room = Room::plan(sd, state, pictures.iter().map(bmp::file_bytes).sum(), 0)?;
     for (path, picture) in paths.iter().zip(pictures) {
-        let mut file = sd.create(path, Some(bmp::file_bytes(picture)))?;
+        let mut file = room.open(sd, path, 0, bmp::file_bytes(picture))?;
         bmp::write(picture, |strip| file.write(strip))?;
         file.finish()?;
     }
@@ -91,7 +99,7 @@ impl Screens {
             let (sd, state) = (app.sd.clone(), app.state.clone());
             let job = move || {
                 let began = Instant::now();
-                let paths = save(sd.as_ref(), folder.as_str(), layout, &pictures);
+                let paths = save(sd.as_ref(), &state, folder.as_str(), layout, &pictures);
                 let took = began.elapsed();
                 match &paths {
                     Ok(paths) => state.log(Note::screenshot_saved(took, paths)),

@@ -203,7 +203,7 @@ fn shares_save_data_read_only_and_copies_it_out() {
         served.create(file, None).err().and_then(|error| Failure::carried(&error)),
         Some(Failure::SavesReadOnly)
     );
-    crate::files::copy(&served, "/!saves/Skyglider Resort", "/kept", None).unwrap();
+    crate::files::copy(&served, None, "/!saves/Skyglider Resort", "/kept", None).unwrap();
     assert_eq!(std::fs::read(root.join("sd/kept/extra/b.bin")).unwrap(), b"b");
     assert_eq!(std::fs::read(shelf.save(GAME).join("save.bin")).unwrap(), b"save");
     assert!(!shelf.save(GAME).join("new").exists() && !shelf.save(GAME).join("card.txt").exists());

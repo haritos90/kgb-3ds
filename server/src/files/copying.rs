@@ -9,6 +9,7 @@ use crate::platform::{FileRead, FileWrite, Fs};
 use crate::pump::{self, Buffer};
 use crate::state::{Note, Transfer};
 use crate::storage::Storage;
+use crate::undo::{self, Room};
 use crate::{card, card::discard};
 
 /// Whether moving `from` into `target` copies between storages.
@@ -21,12 +22,14 @@ pub fn crosses(from: &str, target: &str) -> bool {
 pub(crate) struct Ends<'a> {
     pub source: &'a dyn Fs,
     pub target: &'a dyn Fs,
+    /// Finds the room for the bytes, on the card.
+    pub room: Option<&'a Room<'a>>,
 }
 
 impl<'a> Ends<'a> {
     /// Both ends in one file system.
-    fn within(fs: &'a dyn Fs) -> Ends<'a> {
-        Ends { source: fs, target: fs }
+    fn within(fs: &'a dyn Fs, room: Option<&'a Room<'a>>) -> Ends<'a> {
+        Ends { source: fs, target: fs, room }
     }
 }
 
@@ -37,8 +40,14 @@ pub(crate) fn clear_spare(fs: &dyn Fs, to: &str) -> io::Result<()> {
 }
 
 /// Copies a file or folder; `transfer` counts and cancels.
-pub(crate) fn copy(fs: &dyn Fs, from: &str, to: &str, transfer: Option<&Transfer>) -> io::Result<()> {
-    copy_source(fs, from, to, transfer, &mut 0)
+pub(crate) fn copy(
+    fs: &dyn Fs,
+    room: Option<&Room<'_>>,
+    from: &str,
+    to: &str,
+    transfer: Option<&Transfer>,
+) -> io::Result<()> {
+    copy_source(fs, room, from, to, transfer, &mut 0)
 }
 
 /// What folder `from` holds, copied into the folder `to`.
@@ -75,7 +84,7 @@ fn copy_counted(ends: Ends<'_>, from: &str, to: &str, transfer: Option<&Transfer
 fn copy_file(ends: Ends<'_>, from: &str, to: &str, transfer: Option<&Transfer>) -> io::Result<()> {
     let mut file = ends.source.open(from)?;
     let size = file.size();
-    let mut out = ends.target.create(to, Some(size))?;
+    let mut out = undo::create(ends.target, ends.room, to, size)?;
     let written = pour(file.as_mut(), out.as_mut(), size, transfer).and_then(|()| out.finish());
     if written.is_err() {
         discard(ends.target, to);
@@ -105,13 +114,19 @@ fn pour(from: &mut dyn FileRead, to: &mut dyn FileWrite, size: u64, transfer: Op
 }
 
 /// Copies, then removes the source; a stopped copy leaves nothing.
-pub(crate) fn move_across(fs: &dyn Fs, from: &str, to: &str, transfer: Option<&Transfer>) -> io::Result<()> {
+pub(crate) fn move_across(
+    fs: &dyn Fs,
+    room: Option<&Room<'_>>,
+    from: &str,
+    to: &str,
+    transfer: Option<&Transfer>,
+) -> io::Result<()> {
     if card::metadata(fs, to)?.is_some() {
         return Err(card::exists_already());
     }
     clear_spare(fs, to)?;
     let spare = card::spare_path(to);
-    let copied = copy_counted(Ends::within(fs), from, &spare, transfer, &mut 0);
+    let copied = copy_counted(Ends::within(fs, room), from, &spare, transfer, &mut 0);
     if let Err(error) = copied.and_then(|()| fs.rename(&spare, to)) {
         discard(fs, &spare);
         return Err(error);
@@ -123,6 +138,7 @@ pub(crate) fn move_across(fs: &dyn Fs, from: &str, to: &str, transfer: Option<&T
 /// A copy that kept no whole file leaves nothing.
 pub(super) fn copy_source(
     fs: &dyn Fs,
+    room: Option<&Room<'_>>,
     from: &str,
     to: &str,
     transfer: Option<&Transfer>,
@@ -131,7 +147,7 @@ pub(super) fn copy_source(
     clear_spare(fs, to)?;
     let spare = card::spare_path(to);
     let mut whole = 0;
-    let copied = copy_counted(Ends::within(fs), from, &spare, transfer, &mut whole);
+    let copied = copy_counted(Ends::within(fs, room), from, &spare, transfer, &mut whole);
     if copied.is_err() && whole == 0 {
         discard(fs, &spare);
         return copied;
@@ -159,11 +175,17 @@ pub(crate) fn merge(fs: &dyn Fs, from: &str, to: &str) -> io::Result<()> {
 }
 
 /// Copies `from` beside the taken `to`, then lands it there.
-pub(crate) fn copy_over(at: &Replacing, from: &str, to: &str, files: &mut u64) -> io::Result<()> {
+pub(crate) fn copy_over(
+    at: &Replacing,
+    room: Option<&Room<'_>>,
+    from: &str,
+    to: &str,
+    files: &mut u64,
+) -> io::Result<()> {
     clear_spare(at.fs, to)?;
     let spare = card::spare_path(to);
     let mut copied = 0;
-    let landed = copy_counted(Ends::within(at.fs), from, &spare, Some(at.transfer), &mut copied)
+    let landed = copy_counted(Ends::within(at.fs, room), from, &spare, Some(at.transfer), &mut copied)
         .and_then(|()| replace(at, to, Arrival::Renamed(&spare)));
     match &landed {
         Ok(()) => *files += copied,

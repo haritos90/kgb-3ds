@@ -17,6 +17,7 @@ use crate::platform::{Fs, Internet, Worker};
 use crate::pump::{self, Reader};
 use crate::state::Note;
 use crate::state::{JobEnd, Kind, Transfer};
+use crate::undo::{self, Room};
 
 /// Where the card test writes; removed after.
 const CARD_FILE: &str = app_path!("/speed.tmp");
@@ -45,9 +46,9 @@ fn per_second(bytes: u64, time: Duration) -> u64 {
 }
 
 /// Writes `size` zeros in pooled blocks, as uploads do.
-fn write_card(fs: &dyn Fs, transfer: &Transfer, block: &[u8], size: u64) -> io::Result<()> {
+fn write_card(fs: &dyn Fs, room: &Room<'_>, transfer: &Transfer, block: &[u8], size: u64) -> io::Result<()> {
     card::ensure_dirs(fs, dirs::APP)?;
-    let mut file = fs.create(CARD_FILE, Some(size))?;
+    let mut file = room.whole(fs, CARD_FILE, size)?;
     let mut left = size;
     while left > 0 {
         pump::stop_if_cancelled(transfer)?;
@@ -80,14 +81,12 @@ pub(crate) fn card(
     _: &str,
 ) -> Result<Reply<'static>> {
     let size = size(request, MAX_CARD_BYTES)?;
-    if runtime.fs.space()?.free <= size {
-        return Err(Failure::SdFull.into());
-    }
+    let room = Room::free(runtime.card.as_ref(), &runtime.state, size, 1).map_err(undo::sd_full)?;
     let active = runtime.state.begin_from(connection.peer, test(Kind::CardTest), 2 * size, 0);
     let mut block = pump::Buffer::default();
     block.fill(0);
     let started = Instant::now();
-    let written = write_card(runtime.card.as_ref(), &active.transfer, &block, size).map(|()| started.elapsed());
+    let written = write_card(runtime.card.as_ref(), &room, &active.transfer, &block, size).map(|()| started.elapsed());
     let read = written.and_then(|write| {
         let started = Instant::now();
         read_card(runtime.card.as_ref(), &active.transfer, &mut block, size).map(|()| (write, started.elapsed()))

@@ -22,8 +22,8 @@ pub use crate::card::BESIDE_FROM;
 use crate::paths;
 use crate::platform::{Entry, Fs};
 use crate::state::{self, Active, JobEnd, Kind, Note, Reach, State, Subject, Transfer, UploadClaim};
-use crate::storage::{self as storages, Clashes, OnClash, Storage};
-use crate::undo::{self, Item};
+use crate::storage::{self as storages, Clashes, OnClash};
+use crate::undo::{self, Item, Room};
 
 use self::placing::{Placed, Placing};
 use self::removal::Remover;
@@ -284,9 +284,11 @@ fn log_ended(state: &State, job: Job, what: Subject, size: u64, failed: u64, cla
 }
 
 /// What a job counts: bytes, or items for renames alone.
-struct Measure {
+struct Measure<'a> {
     total: u64,
     counts_items: bool,
+    /// The copies' room, when they go to the card.
+    room: Option<Room<'a>>,
 }
 
 /// Logs that `job` leaves `sources` where they are.
@@ -300,16 +302,29 @@ fn is_copied(job: Job, source: &str, target: &str) -> bool {
     job == Job::Copy || crosses(source, target)
 }
 
+/// Room for `bytes` in `target`, and what is free.
+#[inline(never)]
+#[optimize(size)]
+fn room_in<'a>(fs: &'a dyn Fs, state: &'a State, target: &str, bytes: u64) -> io::Result<(Option<Room<'a>>, u64)> {
+    match Room::at(fs, state, target, bytes, FREE_RESERVE_BYTES) {
+        Ok(Some(room)) => Ok((Some(room), u64::MAX)),
+        Ok(None) => Ok((None, fs.space()?.free)),
+        // Other jobs may count on some of it.
+        Err(error) if undo::is_full(&error) => Ok((None, fs.space()?.free.min(bytes))),
+        Err(error) => Err(error),
+    }
+}
+
 /// Weighs what `job` places; logs what keeps it from starting.
-fn plan(
-    fs: &dyn Fs,
-    state: &Arc<State>,
+fn plan<'a>(
+    fs: &'a dyn Fs,
+    state: &'a Arc<State>,
     job: Job,
     sources: &[&String],
     target: &str,
     transfer: &Transfer,
     what: &Subject,
-) -> Result<Measure, Fault> {
+) -> Result<Measure<'a>, Fault> {
     let copied = || sources.iter().copied().filter(|source| is_copied(job, source, target));
     // Copies cut short must not take the room.
     for source in copied() {
@@ -323,19 +338,18 @@ fn plan(
     let total = if counts_items { sources.len() as u64 } else { weight.bytes };
     transfer.set_total(total);
     transfer.set_counts_items(counts_items);
+    let mut room = None;
     if weight.bytes > 0 {
         let needed = weight.bytes.saturating_add(FREE_RESERVE_BYTES);
-        // Room on the card comes from the undo space first.
-        let on_card = Storage::of(target) == Some(Storage::Sd);
-        let room = if on_card { undo::make_room(fs, state, needed) } else { fs.space().map(|space| space.free) };
-        let free =
-            room.map_err(Fault::from).inspect_err(|fault| log_refused(state, job, sources.iter().copied(), fault))?;
+        let planned = room_in(fs, state, target, weight.bytes).map_err(Fault::from);
+        let (planned, free) = planned.inspect_err(|fault| log_refused(state, job, sources.iter().copied(), fault))?;
+        room = planned;
         if let Some(no_room) = job.no_room().filter(|_| needed > free) {
             state.log(no_room(what.clone(), weight.bytes, free));
             return Err(Failure::StorageFull.into());
         }
     }
-    Ok(Measure { total, counts_items })
+    Ok(Measure { total, counts_items, room })
 }
 
 /// Why `job` takes none of `sources`, if it may not.
@@ -377,8 +391,9 @@ pub fn run_as(
         Err(fault) => return active.end(JobEnd::Failed(fault)),
     };
     let copies = placed.iter().any(|source| is_copied(job, source, target)).then(|| state.copies_in(fs, target));
+    let (room, placed_none) = (measure.room.as_ref(), Placed::default());
     let mut placing =
-        Placing { fs, state, job, target, on_clash, transfer, placed: Placed::default(), moves: Vec::new() };
+        Placing { fs, state, job, target, on_clash, transfer, room, placed: placed_none, moves: Vec::new() };
     placing.placed.clashes.skipped = skipped.len() as u64;
     let (mut failed, mut first) = (0, None);
     for source in placed {

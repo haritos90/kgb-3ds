@@ -10,7 +10,7 @@ use super::retention::prune;
 use super::versions::{Found, backup_of, found_in};
 use super::{Backup, Made, PART_MARK, SAVE_JOB, free_name, job, order_of, part_name};
 use crate::card;
-use crate::failure::{Failure, Fault};
+use crate::failure::Fault;
 use crate::files::{self, Ends, FREE_RESERVE_BYTES};
 use crate::lock::LockExt;
 use crate::paths;
@@ -18,7 +18,7 @@ use crate::platform::{Fs, Media, Titles};
 use crate::state::{JobEnd, Kind, Note, Reach, State, Transfer};
 use crate::storage::saves::Game;
 use crate::time;
-use crate::undo;
+use crate::undo::{self, Room};
 use crate::version::Version;
 
 /// The save archive's own root.
@@ -88,12 +88,13 @@ fn drop_parts(sd: &dyn Fs, folder: &str) {
 
 /// Copies the save into `part`'s save folder; its content hash.
 #[optimize(size)]
-fn fill(archive: &dyn Fs, sd: &dyn Fs, part: &str, transfer: &Transfer) -> io::Result<Hash> {
+fn fill(archive: &dyn Fs, sd: &dyn Fs, room: &Room<'_>, part: &str, transfer: &Transfer) -> io::Result<Hash> {
     let save = save_path(part);
     sd.mkdir(part)?;
     sd.mkdir(&save)?;
     let tallied = Tallied::new(sd, &save);
-    files::copy_contents(Ends { source: archive, target: &tallied }, ARCHIVE_ROOT, &save, Some(transfer))?;
+    let ends = Ends { source: archive, target: &tallied, room: Some(room) };
+    files::copy_contents(ends, ARCHIVE_ROOT, &save, Some(transfer))?;
     Ok(tallied.finish())
 }
 
@@ -139,10 +140,7 @@ pub fn back_up_dsiware(
 ) -> io::Result<Backup> {
     let _alone = SAVE_JOB.locked();
     let total: u64 = files.iter().map(|(_, size)| *size).fold(0, u64::saturating_add);
-    let needed = total.saturating_add(FREE_RESERVE_BYTES);
-    if undo::make_room(sd, state, needed)? < needed {
-        return Err(Failure::SdFull.io(io::ErrorKind::StorageFull));
-    }
+    let room = Room::plan(sd, state, total, FREE_RESERVE_BYTES).map_err(undo::sd_full)?;
     let folder = locate_dsiware(sd, game);
     card::ensure_dirs(sd, &folder)?;
     drop_parts(sd, &folder);
@@ -150,7 +148,7 @@ pub fn back_up_dsiware(
     let now = time::now();
     let name = free_name(sd, &folder, now)?;
     let (part, path) = (paths::join(&folder, &part_name(&name)), paths::join(&folder, &name));
-    let landed = fill_dsiware(twl, sd, data_dir, files, &part).and_then(|content| {
+    let landed = fill_dsiware([twl, sd], &room, data_dir, files, &part).and_then(|content| {
         let newest = before.iter().find_map(|found| found.info.as_ref());
         let info = Info {
             id: game.id,
@@ -175,7 +173,13 @@ pub fn back_up_dsiware(
 
 /// Copies `files` from `data_dir` into `part`'s save folder.
 #[optimize(size)]
-fn fill_dsiware(twl: &dyn Fs, sd: &dyn Fs, data_dir: &str, files: &[(&str, u64)], part: &str) -> io::Result<Hash> {
+fn fill_dsiware(
+    [twl, sd]: [&dyn Fs; 2],
+    room: &Room<'_>,
+    data_dir: &str,
+    files: &[(&str, u64)],
+    part: &str,
+) -> io::Result<Hash> {
     let save = save_path(part);
     sd.mkdir(part)?;
     sd.mkdir(&save)?;
@@ -184,7 +188,7 @@ fn fill_dsiware(twl: &dyn Fs, sd: &dyn Fs, data_dir: &str, files: &[(&str, u64)]
         let (from, to) = (paths::join(data_dir, file_name), paths::join(&save, file_name));
         let mut reader = twl.open(&from)?;
         let size = reader.size();
-        let mut writer = tallied.create(&to, Some(size))?;
+        let mut writer = room.open(&tallied, &to, 0, size)?;
         copy_stream(reader.as_mut(), writer.as_mut(), size)?;
         writer.finish()?;
     }
@@ -221,10 +225,7 @@ pub(super) fn copy_out(
     let archive = system.open_save(game.id, Media::Sd)?;
     let weight = files::weigh_all(archive.as_ref(), state, [ARCHIVE_ROOT.to_string()].iter(), transfer);
     transfer.add_total(weight.bytes);
-    let needed = weight.bytes.saturating_add(FREE_RESERVE_BYTES);
-    if undo::make_room(sd, state, needed)? < needed {
-        return Err(Failure::SdFull.io(io::ErrorKind::StorageFull));
-    }
+    let room = Room::plan(sd, state, weight.bytes, FREE_RESERVE_BYTES).map_err(undo::sd_full)?;
     let folder = locate(sd, game);
     card::ensure_dirs(sd, &folder)?;
     drop_parts(sd, &folder);
@@ -232,7 +233,7 @@ pub(super) fn copy_out(
     let now = time::now();
     let name = free_name(sd, &folder, now)?;
     let (part, path) = (paths::join(&folder, &part_name(&name)), paths::join(&folder, &name));
-    let landed = fill(archive.as_ref(), sd, &part, transfer).and_then(|content| {
+    let landed = fill(archive.as_ref(), sd, &room, &part, transfer).and_then(|content| {
         if let Some(newest) = equal_newest(&before, options, &content) {
             note_fingerprint(sd, &newest.path, options.fingerprint.as_ref())?;
             return Ok(Made::Same(backup_of(sd, newest)));

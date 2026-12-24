@@ -5,9 +5,11 @@ use std::sync::Arc;
 
 use server::config::Settings;
 use server::host::HostSystem;
+use server::platform::Fs as _;
 
-use crate::fixture::{Client, Fixture, cia, wait_until};
-use crate::small_card::SmallCard;
+use crate::extract::archive;
+use crate::fixture::{Client, Fixture, cia, ranged, wait_until};
+use crate::small_card::{SmallCard, UNREADABLE};
 use crate::undo::card;
 
 const MB: usize = 1 << 20;
@@ -196,6 +198,34 @@ fn an_undo_while_an_upload_runs_brings_the_file_back_whole() {
 }
 
 #[test]
+fn a_copy_that_fails_costs_no_entry() {
+    let fixture = console(1);
+    fs::write(fixture.root.join(UNREADABLE), vec![4; 2 * MB]).unwrap();
+    let asked = [("Destination", "/copy.bin")];
+    assert!(fixture.call("COPY", &format!("/{UNREADABLE}"), &asked, b"").status >= 400);
+    assert_eq!((kept(&fixture).len(), has(&fixture, "copy.bin")), (1, false));
+    fs::rename(fixture.root.join(UNREADABLE), fixture.root.join("whole.bin")).unwrap();
+    assert_eq!(fixture.call("COPY", "/whole.bin", &asked, b"").status, 507, "not even with an empty undo space");
+    fs::write(fixture.root.join("whole.bin"), vec![4; 5 * MB / 4]).unwrap();
+    assert_eq!(fixture.call("COPY", "/whole.bin", &asked, b"").status, 201);
+    assert!(kept(&fixture).is_empty());
+}
+
+#[test]
+fn an_upload_beside_an_extraction_ends_well() {
+    let fixture = console(3);
+    fs::write(fixture.root.join("pack.zip"), archive("a.bin", &vec![1; MB / 4])).unwrap();
+    // About 0.7 MB are free; both need an entry.
+    let mut client = begun(&fixture, "/upload.bin", 5 * MB / 2, MB);
+    assert_eq!(fixture.call("POST", "/:api/extract?path=/pack.zip", &[], b"").status, 202);
+    wait_until(|| has(&fixture, "pack/a.bin"));
+    client.send(&vec![7; 3 * MB / 2]);
+    assert_eq!(client.response(false).status, 201);
+    assert_eq!(fs::read(fixture.root.join("upload.bin")).unwrap(), vec![7; 5 * MB / 2]);
+    assert_eq!(kept(&fixture).len(), 0);
+}
+
+#[test]
 fn an_upload_begun_again_finds_the_room_its_stalled_self_held() {
     let fixture = console(1);
     let all = vec![5; 5 * MB / 2];
@@ -210,4 +240,47 @@ fn an_upload_begun_again_finds_the_room_its_stalled_self_held() {
     assert_eq!(again.status, 201, "{}", again.text());
     drop(stalled);
     assert_eq!((kept(&fixture).len(), parts(&fixture)), (1, 0));
+}
+
+#[test]
+#[expect(clippy::disallowed_methods, reason = "host test spawns helper threads")]
+fn many_jobs_at_once_leave_nothing_counted() {
+    const ROUNDS: usize = 8;
+    let fixture = &console(2);
+    let package = &cia(0x0004_0000_00AB_C500, 3 * MB / 2);
+    std::thread::scope(|scope| {
+        for lane in 0..3 {
+            scope.spawn(move || {
+                let path = format!("/lane-{lane}.bin");
+                for round in 0..ROUNDS {
+                    let size = (1 + (round * 7 + lane * 5) % 13) * MB / 8;
+                    if round % 3 == 0 {
+                        // Cut off in the middle.
+                        drop(begun(fixture, &path, size, size / 2));
+                    } else {
+                        fixture.call("PUT", &path, &[], &vec![3; size]);
+                    }
+                    fixture.call("DELETE", &path, &[], b"");
+                }
+            });
+        }
+        scope.spawn(move || {
+            for round in 0..ROUNDS {
+                let end = if round % 2 == 0 { package.len() } else { package.len() / 2 };
+                ranged(fixture, "/:api/install/a.cia", package, 0, end);
+                fixture.call("DELETE", "/:api/install/a.cia", &[], b"");
+            }
+        });
+        scope.spawn(move || {
+            for _ in 0..ROUNDS {
+                kept(fixture).iter().for_each(|id| {
+                    fixture.call("POST", &format!("/:api/undo/restore?id={id}"), &[], b"");
+                });
+                fixture.call("COPY", "/lane-0.bin", &[("Destination", "/copied.bin")], b"");
+            }
+        });
+    });
+    fixture.logged_at_rest();
+    at_rest(fixture);
+    assert_eq!(server::undo::spare(&card(fixture), &fixture.state).unwrap(), card(fixture).space().unwrap().free);
 }

@@ -7,6 +7,7 @@ use server::config::Settings;
 use server::host::{HostSystem, Making, Shelf};
 use server::platform::{Media, Title, Titles as _};
 
+use crate::extract::archive;
 use crate::fixture::{Fixture, cia, ranged, ticket, wait_until};
 use crate::room::{at_rest, begun, installing, kept};
 use crate::small_card::{SmallCard, used};
@@ -300,6 +301,25 @@ fn an_undo_beside_a_replacing_install_leaves_the_new_title_in() {
             assert!(fixture.call("POST", &format!("/:api/undo/restore?id={id}"), &[], b"").status < 300);
             wait_until(|| !kept(&fixture).contains(&id));
         }
+        client.send(&package[5 * MB..]);
+        assert_eq!(client.response(false).status, 201, "{making:?}");
+        assert!(has_title(&fixture) && is_installed(&fixture, &package, &SIZES), "{making:?}");
+    }
+}
+
+#[test]
+fn an_extraction_beside_a_replacing_install_leaves_the_new_title_in() {
+    for making in Making::ALL {
+        let (fixture, package) = replacing(1, making);
+        fs::write(fixture.root.join("pack.zip"), archive("a.bin", &vec![1; 3 * MB])).unwrap();
+        let mut client = installing(&fixture, &package, 5 * MB);
+        assert!(!has_title(&fixture), "the old one goes first");
+        // The package was promised all but a little.
+        let ended = fixture.state.finished().len();
+        let asked = fixture.call("POST", "/:api/extract?path=/pack.zip", &[], b"").status;
+        wait_until(|| asked == 507 || fixture.state.finished().len() > ended);
+        assert!(!fixture.root.join("pack").exists(), "{making:?}");
+        assert_eq!(kept(&fixture).len(), 1, "{making:?}: it costs no entry either");
         client.send(&package[5 * MB..]);
         assert_eq!(client.response(false).status, 201, "{making:?}");
         assert!(has_title(&fixture) && is_installed(&fixture, &package, &SIZES), "{making:?}");

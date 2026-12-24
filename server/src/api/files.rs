@@ -153,7 +153,7 @@ pub(crate) fn extract(runtime: &Runtime, request: &Request, _: &mut Connection, 
     }
     card::refuse_taken(runtime.fs.as_ref(), &target)?;
     let total = inspection.contents.map_or(0, |contents| contents.bytes);
-    if undo::make_room(runtime.card.as_ref(), &runtime.state, total)? < total {
+    if !undo::has_room(runtime.card.as_ref(), &runtime.state, total)? {
         return Err(Failure::StorageFull.into());
     }
     let (fs, sd, state) = (runtime.fs.clone(), runtime.card.clone(), runtime.state.clone());

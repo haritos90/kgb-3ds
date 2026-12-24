@@ -234,7 +234,7 @@ fn a_cia_past_the_fat_limit_can_only_install() {
     assert!(plan.patches.is_empty() && plan.meta.is_none());
     let (_root, fs) = folder("large", &[]);
     let state = State::new(Settings::default());
-    let refused = check_room(&fs, &state, &plan, Output::File("/big.cia")).unwrap_err();
+    let refused = planned_room(&fs, &state, &plan, Output::File("/big.cia")).err().unwrap();
     assert_eq!(Failure::carried(&refused), Some(Failure::CiaTooLarge));
 }
 

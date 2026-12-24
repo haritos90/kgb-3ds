@@ -12,7 +12,7 @@ use crate::paths;
 use crate::platform::Fs;
 use crate::state::{State, Transfer, UploadClaim};
 use crate::storage::{Clashes, OnClash};
-use crate::undo::Item;
+use crate::undo::{Item, Room};
 
 /// What a copy or move has finished so far.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -56,6 +56,8 @@ pub(super) struct Placing<'a> {
     pub target: &'a str,
     pub on_clash: OnClash,
     pub transfer: &'a Transfer,
+    /// The copies' room on the card.
+    pub room: Option<&'a Room<'a>>,
     pub placed: Placed,
     /// Renames made, to move back.
     pub moves: Vec<Item>,
@@ -116,10 +118,14 @@ impl Placing<'_> {
     fn land(&mut self, from: &str, to: &str, is_folder: bool) -> io::Result<()> {
         let _held = self.hold(from, to)?;
         if self.job == Job::Copy {
-            return copy_source(self.fs, from, to, Some(self.transfer), &mut self.placed.files);
+            return copy_source(self.fs, self.room, from, to, Some(self.transfer), &mut self.placed.files);
         }
         let renames = !crosses(from, self.target);
-        if renames { self.fs.rename(from, to) } else { move_across(self.fs, from, to, Some(self.transfer)) }?;
+        if renames {
+            self.fs.rename(from, to)
+        } else {
+            move_across(self.fs, self.room, from, to, Some(self.transfer))
+        }?;
         self.placed.moved += 1;
         self.transfer.record_move(from, to);
         if renames {
@@ -134,7 +140,7 @@ impl Placing<'_> {
         let (fs, state, transfer) = (self.fs, self.state, self.transfer);
         let at = Replacing { fs, card: Some(fs), state, transfer, moved_from: None };
         if self.job == Job::Copy {
-            return copy_over(&at, from, to, &mut self.placed.files);
+            return copy_over(&at, self.room, from, to, &mut self.placed.files);
         }
         // The move is listed with the old, to undo together.
         replace(&Replacing { moved_from: Some(from), ..at }, to, Arrival::Renamed(from))?;

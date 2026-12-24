@@ -202,7 +202,7 @@ impl Fs for Storages {
             return member.rename(from, to);
         }
         // Each storage is its own archive.
-        files::move_across(self, from, to, None)
+        files::move_across(self, None, from, to, None)
     }
 
     fn space(&self) -> io::Result<Space> {
@@ -365,7 +365,7 @@ mod tests {
         slot.set(Some(Arc::new(HostFs::new(root.join("cart")).unwrap().on(Storage::GameCard))));
         assert!(storages.has(Storage::GameCard) && storages.reaches("/:gamecard/a.sav"));
         assert_eq!(storages.stat("/:gamecard/a.sav").unwrap().size, 4);
-        files::copy(&storages, "/:gamecard/a.sav", "/a.sav", None).unwrap();
+        files::copy(&storages, None, "/:gamecard/a.sav", "/a.sav", None).unwrap();
         assert_eq!(std::fs::read(root.join("sd/a.sav")).unwrap(), b"save");
         let refused = |result: io::Result<()>| result.err().and_then(|error| Failure::carried(&error));
         assert_eq!(refused(storages.remove_file("/:gamecard/a.sav")), Some(Failure::GameCardReadOnly));

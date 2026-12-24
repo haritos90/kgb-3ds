@@ -15,6 +15,7 @@ use crate::platform::{Fs, System};
 use crate::pump::{self, Buffer, Sink, Source};
 use crate::signature::{Key, Release, SIGNATURE_BYTES, signature_path};
 use crate::state::{Job, JobEnd, Kind, Note, Reach, State, Subject, Transfer};
+use crate::undo::{self, Room};
 use crate::{NAME, card, card::app_path, card::read_kept};
 
 /// Where a downloaded release waits.
@@ -246,12 +247,9 @@ fn receive(
     body.read_exact(&mut head).map_err(|error| Failure::of_source(&error))?;
     let unreadable = || Failure::Unreadable(failure::Failure::InvalidCiaHeader.into());
     let total = Header::parse(&head).map(|header| header.total()).ok_or_else(unreadable)?;
-    let free = fs.space().map_err(not_saved)?.free;
-    if total.saturating_add(RELEASE_ROOM_BYTES) > free {
-        return Err(Failure::NotSaved(failure::Failure::SdFull.into()));
-    }
+    let room = Room::free(fs, state, total, RELEASE_ROOM_BYTES).map_err(undo::sd_full).map_err(not_saved)?;
     job.set_total(total);
-    let sink = Sink::File(fs.create(&card::part_path(PACKAGE_FILE), Some(total)).map_err(not_saved)?);
+    let sink = Sink::File(room.whole(fs, &card::part_path(PACKAGE_FILE), total).map_err(not_saved)?);
     let mut prefix = Buffer::default();
     prefix[..HEAD_BYTES].copy_from_slice(&head);
     let mut hashed = Hashed { body, sha: Sha256::new_with_prefix(head), left: total.saturating_sub(HEAD_BYTES as u64) };

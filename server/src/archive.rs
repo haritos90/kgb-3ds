@@ -7,7 +7,7 @@ mod sevenz;
 mod zip;
 
 use crate::failure::{Failure, Fault};
-use std::cell::Cell;
+use std::cell::{Cell, OnceCell};
 use std::io;
 use std::sync::Arc;
 
@@ -20,7 +20,7 @@ use crate::pump::{self, BUFFER_SIZE, Buffer};
 use crate::state::Note;
 use crate::state::{Job, JobEnd, Kind, Reach, State, Subject, Transfer};
 use crate::storage::{self, Unpack};
-use crate::undo::{self, Deleting, Item, Kind as UndoKind};
+use crate::undo::{self, Deleting, Item, Kind as UndoKind, Room};
 
 /// Kept free for transfers while a decoder runs.
 const RESERVE_BYTES: usize = 8 << 20;
@@ -235,6 +235,8 @@ fn write_file(
 /// The folder that entries land in.
 struct Destination<'a> {
     fs: &'a dyn Fs,
+    /// The card with its undo space, which `fs` may hide.
+    sd: &'a dyn Fs,
     state: &'a State,
     root: &'a str,
     /// Holds the entries until the archive is through.
@@ -244,6 +246,8 @@ struct Destination<'a> {
     is_new: bool,
     /// Files written whole so far.
     kept: Cell<u64>,
+    /// For all entries on the card; planned as unpacking begins.
+    room: OnceCell<Option<Room<'a>>>,
 }
 
 impl Destination<'_> {
@@ -278,11 +282,9 @@ impl Target for Destination<'_> {
         self.transfer
     }
 
-    /// Checks room for `total` bytes; makes the spare folder.
+    /// Plans room for `total` bytes; makes the spare folder.
     fn begin(&self, total: u64) -> io::Result<()> {
-        if undo::make_room(self.fs, self.state, total)? < total {
-            return Err(Failure::StorageFull.io(io::ErrorKind::StorageFull));
-        }
+        self.room.set(Room::at(self.sd, self.state, self.root, total, 0)?).ok();
         self.transfer.set_total(total);
         self.fs.mkdir(&self.spare)
     }
@@ -296,7 +298,8 @@ impl Target for Destination<'_> {
         if !self.is_new {
             card::refuse_taken(self.fs, &to)?;
         }
-        write_file(self.fs, &spare, self.fs.create(&spare, Some(size)), self.transfer, fill)?;
+        let room = self.room.get().and_then(Option::as_ref);
+        write_file(self.fs, &spare, undo::create(self.fs, room, &spare, size), self.transfer, fill)?;
         self.kept.set(self.kept.get() + 1);
         Ok(())
     }
@@ -349,8 +352,11 @@ fn extract_with_budget(
     let spare = card::spare_path(&paths::join(folder, "zip"));
     let spare = card::free_beside(fs, &spare, false, 1).unwrap_or(spare);
     let is_new = how.is_into_folder;
-    let out = Destination { fs, state, root: &root, spare, transfer, is_new, kept: Cell::new(0) };
+    let out =
+        Destination { fs, sd, state, root: &root, spare, transfer, is_new, kept: Cell::new(0), room: OnceCell::new() };
     let extracted = run(archive, &out, budget);
+    let kept = out.kept.get();
+    drop(out);
     copies.end(extracted.is_ok());
     let is_whole = extracted.is_ok() && !active.transfer.is_cancelled();
     let end = match &extracted {
@@ -360,7 +366,7 @@ fn extract_with_budget(
         Err(ExtractError::Io(error)) => JobEnd::Failed(Fault::of_io(error)),
     };
     match extracted {
-        _ if active.transfer.is_cancelled() => state.log(Note::extract_cancelled(name, out.kept.get())),
+        _ if active.transfer.is_cancelled() => state.log(Note::extract_cancelled(name, kept)),
         Ok(bytes) => state.log(Note::extract_done(name, bytes)),
         Err(ExtractError::Refused(Refusal::SmallerDictionary { dictionary, advised })) => {
             state.log(Note::extract_dictionary_too_large(name, dictionary, advised));

@@ -82,6 +82,21 @@ fn a_stopped_copy_keeps_whole_files_and_no_half_one() {
 }
 
 #[test]
+fn a_stopped_copy_costs_no_undo_entry_for_the_bytes_that_never_came() {
+    let (root, fs, state) = card("cancel-room");
+    std::fs::create_dir_all(root.join("b")).unwrap();
+    for (path, bytes) in [("old.bin", 10 << 20), ("b/big.bin", 8 << 20)] {
+        std::fs::File::create(root.join(path)).unwrap().set_len(bytes).unwrap();
+    }
+    run(&fs, &state, Job::Delete, &["/old.bin".into()], "", Reach::Anywhere);
+    let fs = fs.with_space(crate::platform::Space { free: 5 << 20, total: 1 << 30 });
+    let fs = Tripwire { inner: fs, state: state.clone(), at: "big.bin" };
+    run(&fs, &state, Job::Copy, &["/b".into()], "/dest", Reach::Anywhere);
+    assert_eq!(ended(&state), JobEnd::Cancelled);
+    assert_eq!(undo::entries(&fs, &state).unwrap().len(), 1);
+}
+
+#[test]
 fn a_stopped_move_across_storages_keeps_the_original() {
     let (root, _, state) = card("across");
     std::fs::create_dir_all(root.join("ctr")).unwrap();

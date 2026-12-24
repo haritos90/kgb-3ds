@@ -310,27 +310,6 @@ pub(super) fn drop_for(fs: &dyn Fs, state: &State, book: &mut Book, short: Short
     Ok(())
 }
 
-/// Free bytes once the oldest entries left for `needed`.
-#[inline(never)]
-#[optimize(size)]
-pub fn make_room(fs: &dyn Fs, state: &State, needed: u64) -> io::Result<u64> {
-    if fs.space()?.free >= needed {
-        return fs.space().map(|space| space.free);
-    }
-    let (_held, mut book) = open(fs, state)?;
-    loop {
-        let free = fs.space()?.free;
-        let short = needed.saturating_sub(free);
-        if short == 0 {
-            return Ok(free);
-        }
-        match drop_for(fs, state, &mut book, Short { now: short, whole: short }, Bound::Most) {
-            Err(error) if is_full(&error) => return Ok(free),
-            dropped => dropped?,
-        }
-    }
-}
-
 /// What the folder holds that the index does not say.
 #[derive(Default)]
 struct Strays {

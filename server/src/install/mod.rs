@@ -19,6 +19,7 @@ use crate::state::Note;
 use crate::state::{self, Active, Counter, SaveNote, State, Subject, Versions};
 use crate::storage::joined::Storages;
 use crate::title_id;
+use crate::undo::Room;
 use crate::{card, card::dirs, undo};
 
 mod crowd;
@@ -399,7 +400,8 @@ impl Installer {
         let at = Replacing { fs, card: Some(fs), state: &self.state, transfer: &active.transfer, moved_from: None };
         let copies = self.state.copies_in(fs, dirs::HOMEBREW);
         // An older copy stays until the new one is whole.
-        let copied = files::copy_over(&at, source, &target, &mut 0)
+        let copied = Room::plan(fs, &self.state, entry.size, 0)
+            .and_then(|room| files::copy_over(&at, Some(&room), source, &target, &mut 0))
             .map_err(|error| if active.transfer.is_cancelled() { Fault::cancelled() } else { Fault::from(error) });
         copies.end(copied.is_ok());
         match &copied {

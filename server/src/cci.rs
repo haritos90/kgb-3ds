@@ -21,7 +21,7 @@ use crate::platform::Fs;
 use crate::smdh;
 use crate::state::Note;
 use crate::state::{Job, JobEnd, Kind, Reach, State, Subject, Transfer};
-use crate::undo;
+use crate::undo::{self, Room};
 use crate::{card, card::FAT_FILE_MAX_BYTES, card::discard};
 
 pub const CIA_EXTENSION: &str = ".cia";
@@ -82,44 +82,46 @@ pub fn file_refusal(bytes: u64, free: u64) -> Option<Failure> {
     if bytes > FAT_FILE_MAX_BYTES { Some(Failure::CiaTooLarge) } else { (free < bytes).then_some(Failure::SdFull) }
 }
 
-/// Refuses, before any pass, what the card cannot take.
-fn check_room(fs: &dyn Fs, state: &State, plan: &Plan, output: Output) -> io::Result<()> {
-    // Room on the card comes from the undo space first.
-    let room = |bytes: u64| undo::make_room(fs, state, bytes);
-    let refused = match output {
-        Output::File(path) if card::metadata(fs, path)?.is_some() => return Err(card::exists_already()),
-        Output::File(_) if plan.total() > FAT_FILE_MAX_BYTES => Some(Failure::CiaTooLarge),
-        Output::File(_) => file_refusal(plan.total(), room(plan.total())?),
-        Output::Install { .. } => (room(plan.header.content)? < plan.header.content).then_some(Failure::SdFull),
-    };
-    refused.map_or(Ok(()), |failure| Err(failure.io(io::ErrorKind::StorageFull)))
+/// Room for a file, or a refusal before any pass.
+#[optimize(size)]
+fn planned_room<'a>(fs: &'a dyn Fs, state: &'a State, plan: &Plan, output: Output) -> io::Result<Option<Room<'a>>> {
+    let refused = |failure: Failure| Err(failure.io(io::ErrorKind::StorageFull));
+    match output {
+        Output::File(path) if card::metadata(fs, path)?.is_some() => Err(card::exists_already()),
+        Output::File(_) if plan.total() > FAT_FILE_MAX_BYTES => refused(Failure::CiaTooLarge),
+        Output::File(_) => Room::plan(fs, state, plan.total(), 0).map(Some).map_err(undo::sd_full),
+        // An installer makes its own.
+        Output::Install { .. } if undo::has_room(fs, state, plan.header.content)? => Ok(None),
+        Output::Install { .. } => refused(Failure::SdFull),
+    }
 }
 
 /// A hashed plan and the bytes before its contents.
-struct Hashed {
+struct Hashed<'a> {
     plan: Plan,
     stub: Vec<u8>,
+    room: Option<Room<'a>>,
 }
 
 /// Pass one; refused before it when the result cannot fit.
-fn hashed(
-    fs: &dyn Fs,
-    state: &State,
+fn hashed<'a>(
+    fs: &'a dyn Fs,
+    state: &'a State,
     source: &mut dyn Source,
     chain: &[u8],
     output: Output,
     transfer: &Transfer,
-) -> io::Result<Hashed> {
+) -> io::Result<Hashed<'a>> {
     let plan = Plan::new(source)?;
     if let Output::Install { installer, chosen, .. } = output {
         installer.admit(identity(&plan), chosen).map_err(|fault| fault.failure.io(io::ErrorKind::PermissionDenied))?;
     }
-    check_room(fs, state, &plan, output)?;
+    let room = planned_room(fs, state, &plan, output)?;
     let written = if matches!(output, Output::File(_)) { plan.total() } else { 0 };
     transfer.set_total(plan.header.content + written);
     let hashes = stream::hash(source, &plan, transfer)?;
     let stub = plan.stub(chain, &hashes)?;
-    Ok(Hashed { plan, stub })
+    Ok(Hashed { plan, stub, room })
 }
 
 /// Pass two into a new file, named once whole.
@@ -127,16 +129,17 @@ fn write(
     fs: &dyn Fs,
     state: &State,
     source: &mut dyn Source,
-    hashed: Hashed,
+    hashed: Hashed<'_>,
     path: &str,
     transfer: &Transfer,
 ) -> io::Result<u64> {
-    let Hashed { plan, stub } = hashed;
+    let Hashed { plan, stub, room } = hashed;
     let mut stream = CiaStream::new(source, &plan, stub);
     let copies = state.copies_in(fs, paths::parent(path));
     let spare = card::spare_path(path);
     let written = files::clear_spare(fs, path).and_then(|()| {
-        let mut file = fs.create(&spare, Some(plan.total()))?;
+        let room = room.ok_or_else(|| Failure::SdFull.io(io::ErrorKind::StorageFull))?;
+        let mut file = room.open(fs, &spare, 0, plan.total())?;
         stream.write_to(file.as_mut(), transfer)?;
         file.finish()?;
         fs.rename(&spare, path)
@@ -152,7 +155,7 @@ fn write(
 pub fn run(fs: &dyn Fs, state: &Arc<State>, source: &mut dyn Source, name: &str, chain: &[u8], output: Output) {
     let active = state.begin(job(name), 0, Reach::Anywhere);
     let written = match (hashed(fs, state, source, chain, output, &active.transfer), output) {
-        (Ok(Hashed { plan, stub }), Output::Install { installer, name: cia, .. }) => {
+        (Ok(Hashed { plan, stub, .. }), Output::Install { installer, name: cia, .. }) => {
             // The installer lists and logs its own part.
             active.hand_over();
             installer.install_from(&mut CiaStream::new(source, &plan, stub), cia, plan.total());
