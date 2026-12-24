@@ -3,7 +3,7 @@ use ui::model::{Bottom, HomeControls, Key, Tab, Touch};
 
 use super::*;
 use crate::nav::Flow;
-use crate::nav::tests::on;
+use crate::nav::tests::{on, pass_guard};
 use crate::tests::Bench;
 
 fn upload(bench: &Bench, name: &str, total: u64) -> Active {
@@ -234,6 +234,7 @@ fn when_done_answers_a_touch_or_the_options_only_while_a_job_runs_or_waits() {
     bench.press(Key::A);
     let Bottom::Grid(grid) = bench.screens().1.body else { panic!("not the Options") };
     let at = grid.cells.iter().position(|cell| cell.label == "When done").expect("the choice");
+    pass_guard(&mut bench);
     assert!(matches!(bench.tap(Touch::Row(at)), Flow::Stay));
     assert!(controls(&mut bench).picker.is_some(), "from the Options too");
     drop(job);

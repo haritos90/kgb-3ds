@@ -72,9 +72,14 @@ pub(super) fn choose(bench: &mut Bench, name: &str, action: Action) -> Flow {
     bench.tap(Touch::Row(position(action)))
 }
 
+/// Lets the wait after a change of screen pass.
+pub(crate) fn pass_guard(bench: &mut Bench) {
+    bench.nav.ask_since = Instant::now().checked_sub(CONFIRM_GUARD).unwrap();
+}
+
 /// Presses `key` once the open prompt's guard is over.
 pub(crate) fn answer(bench: &mut Bench, key: Key) -> Flow {
-    bench.nav.ask_since = Instant::now().checked_sub(CONFIRM_GUARD).unwrap();
+    pass_guard(bench);
     bench.press(key)
 }
 

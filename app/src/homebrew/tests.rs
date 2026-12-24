@@ -17,7 +17,7 @@ use ui::model::{Bottom, JobLine, Key as Button, Tab, Touch};
 
 use super::{CheckState, Homebrew};
 use crate::app::App;
-use crate::nav::tests::answer;
+use crate::nav::tests::{answer, pass_guard};
 use crate::tests::{
     Bench, Fake, NEWER, OWN, Served, SpyFs, answered, card, games_signer, launched, package, row, site, stand_in,
     table_signer, table_site, trusted,
@@ -170,6 +170,7 @@ fn the_download_row_offers_install_in_its_options() {
     let Bottom::Grid(grid) = bottom.body else { panic!("not the Options") };
     let install = grid.cells.iter().position(|cell| cell.label == "Install").unwrap();
     assert!(grid.cells[install].is_enabled);
+    pass_guard(&mut bench);
     bench.tap(Touch::Row(install));
     answer(&mut bench, Button::Y);
     assert!(bench.installed());

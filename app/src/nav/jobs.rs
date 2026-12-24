@@ -129,11 +129,11 @@ impl State {
         (0..self.sections.length()).find(|at| self.sections.mark(*at).is_some_and(|mark| id(&mark) == tapped))
     }
 
-    pub fn input(&mut self, frame: &Frame, keys: &Keys) -> Effect {
+    pub fn input(&mut self, frame: &Frame, keys: &Keys, is_guarded: bool) -> Effect {
         let had_options = self.has_options();
         self.read(frame.app);
         if let Some(cursor) = self.options {
-            return self.options_input(frame, keys, cursor);
+            return self.options_input(frame, keys, cursor, is_guarded);
         }
         if had_options {
             return Effect::None;

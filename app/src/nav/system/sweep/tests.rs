@@ -6,7 +6,7 @@ use ui::Label;
 use ui::model::{Bottom, Key, Tab, Touch};
 
 use crate::language;
-use crate::nav::tests::{answer, confirm, fill_card, on, prompt};
+use crate::nav::tests::{answer, confirm, fill_card, on, pass_guard, prompt};
 use crate::tests::{Bench, answered};
 use crate::whole::FsExt;
 
@@ -248,6 +248,7 @@ fn a_sweeps_undo_entry_is_deleted_forever_only_after_the_tickets_warning() {
     bench.tap(Touch::Tab(Tab::Home));
     bench.press(Key::Down);
     bench.press(Key::A);
+    pass_guard(&mut bench);
     bench.tap(Touch::Row(FORGET_CELL));
     let asked = prompt(&mut bench);
     assert!(asked.lines.iter().any(|line| line.text == language::counted(Label::PromptTicketsLost, 1)));

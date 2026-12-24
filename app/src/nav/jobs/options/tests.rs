@@ -1,9 +1,12 @@
 use server::config::AppUpdates;
-use server::state::{Job, Reach, Subject, Unfinished};
+use server::state::{Active, Job, Reach, Subject, Unfinished};
 use ui::model::{CONFIRM_KEY, Grid, Line, Tab, Tone, Touch};
+use ui::screens::Point;
 
 use super::*;
-use crate::nav::tests::on;
+use crate::buttons::Buttons;
+use crate::nav::tests::presses::Hands;
+use crate::nav::tests::{answer, on, pass_guard};
 use crate::tests::{Bench, Fake, NEWER, OWN, launched, package, site, stand_in};
 
 fn offers(kept: Option<Kept>) -> Offers {
@@ -40,6 +43,61 @@ fn cancelling_a_download_says_it_is_deleted_and_y_confirms() {
     assert_eq!(prompt(delete).confirm.map(|own| own.key), Some(CONFIRM_KEY));
 }
 
+fn running(bench: &Bench, kind: JobKind, name: &str) -> Active {
+    bench.app.state.begin(Job::new(kind, Subject::Name(name.into())), 9, Reach::Anywhere)
+}
+
+#[test]
+fn a_press_or_tap_made_twice_opens_the_options_and_cancels_nothing() {
+    for kind in [JobKind::Upload, JobKind::Move] {
+        let mut bench = on("options-twice", Tab::Home);
+        let job = running(&bench, kind, "game.cia");
+        bench.press(Key::A);
+        bench.press(Key::A);
+        assert!(bench.nav.home.has_options() && !job.transfer.is_cancelled(), "{kind:?}: A twice");
+        bench.screens();
+        bench.tap(row(Choice::Cancel));
+        assert!(bench.nav.home.has_options() && !job.transfer.is_cancelled(), "{kind:?}: a tap at once");
+        // The pad moves, and B closes, without a wait.
+        bench.press(Key::Down);
+        assert_eq!(grid(&mut bench).cursor, COLUMNS);
+        bench.press(Key::Up);
+        bench.press(Key::B);
+        assert!(!bench.nav.home.has_options());
+        bench.press(Key::A);
+        answer(&mut bench, Key::A);
+        assert!(job.transfer.is_cancelled(), "{kind:?}: A after a moment");
+    }
+}
+
+#[test]
+fn a_page_opens_the_options_and_the_consoles_press_beside_it_chooses_nothing() {
+    let mut bench = on("options-page", Tab::Home);
+    let job = running(&bench, JobKind::Upload, "game.cia");
+    bench.screens();
+    let (bit, none) = (Buttons::from(Key::A), Buttons::empty());
+    bench.keys(&Keys::new(bit, bit, bit, (none, 0), None).by(Source::Page));
+    assert!(bench.nav.home.has_options());
+    bench.press(Key::A);
+    assert!(!job.transfer.is_cancelled());
+}
+
+#[test]
+fn a_finger_twice_on_one_place_of_the_open_row_cancels_nothing() {
+    for (x, y) in [(12, 45), (100, 50), (150, 53), (200, 60)] {
+        let (mut bench, mut hands) = (on("options-fingers", Tab::Home), Hands::default());
+        let job = running(&bench, JobKind::Upload, "game.cia");
+        hands.touch(&mut bench, None);
+        for _ in 0..2 {
+            hands.touch(&mut bench, Some(Point { x, y }));
+            hands.touch(&mut bench, None);
+            // A frame passes before the finger is down again.
+            hands.touch(&mut bench, None);
+        }
+        assert!(bench.nav.home.has_options() && !job.transfer.is_cancelled(), "at {x}, {y}");
+    }
+}
+
 /// Options as the touch screen shows them.
 fn grid(bench: &mut Bench) -> Grid {
     let Bottom::Grid(grid) = bench.screens().1.body else { panic!("not Options") };
@@ -59,6 +117,7 @@ fn install_on_a_downloaded_release_asks_what_the_start_asks() {
     let at = CHOICES.iter().position(|choice| *choice == Choice::Install).unwrap();
     let cell = grid(&mut bench).cells[at].clone();
     assert!(cell.is_enabled && cell.opens_more, "{cell:?}");
+    pass_guard(&mut bench);
     bench.tap(Touch::Row(at));
     assert!(matches!(bench.nav.ask, Some(Ask::Release(_))), "no question");
     assert!(!bench.app.is_installing_update() && bench.app.state.finished_installs().is_empty());

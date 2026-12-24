@@ -7,6 +7,7 @@ use server::storage::Unpack;
 use super::*;
 use crate::nav::files::clash::Clash;
 use crate::nav::files::counting::Counting;
+use crate::nav::tests::{answer, pass_guard};
 use crate::tests::{Fake, OWN, package};
 
 fn installing(deletes_source: bool) -> Ask {
@@ -42,6 +43,7 @@ fn a_page_cancels_no_job_only_the_console_may() {
         let mut bench = on("page-cancel", Tab::Home);
         let job = bench.app.state.begin(Job::new(kind, Subject::Name("sys".into())), 0, Reach::Console);
         for key in [Key::A, Key::A] {
+            pass_guard(&mut bench);
             from_page(&mut bench, key);
         }
         if kind == Kind::Install {
@@ -51,7 +53,7 @@ fn a_page_cancels_no_job_only_the_console_may() {
         }
         assert!(refused(&bench) && !job.transfer.is_cancelled(), "{kind:?}");
         for key in [Key::A, Key::A] {
-            bench.press(key);
+            answer(&mut bench, key);
         }
         if kind == Kind::Install {
             crate::nav::tests::confirm(&mut bench);

@@ -30,6 +30,7 @@ use super::bench::root;
 use super::{Bench, Fake, GuardedFs, MainThreadGuard, answered, card, game_row, games_signer, games_site};
 use crate::lights::{Input, Lights, Shell};
 use crate::meter::Meter;
+use crate::nav::tests::answer;
 use crate::platform::{Battery, Platform};
 use crate::trial::Proof;
 use crate::whole::FsExt;
@@ -335,7 +336,7 @@ fn undo_lock_contention_never_stalls_main_ui_ticks() {
     bench.press(Key::A);
     bench.screens();
     bench.press(Key::Right);
-    bench.press(Key::A);
+    answer(&mut bench, Key::A);
     let asked_forget = has_prompt(&mut bench);
     bench.press(Key::B);
 

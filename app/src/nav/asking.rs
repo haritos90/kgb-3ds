@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use ui::Language;
-use ui::model::{Choice, Key, Prompt};
+use ui::model::{Choice, Key, Prompt, Tab};
 use ui::screens::Press;
 
 use super::confirm::Ask;
@@ -14,6 +14,7 @@ use super::{Flow, Keys, LoneKeys, Nav};
 use crate::app::App;
 use crate::language;
 use crate::period::CONFIRM_GUARD;
+use crate::platform::UpdateStage;
 
 /// What a shown prompt was built from.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -23,6 +24,16 @@ pub(super) struct Makings {
     cursor: usize,
     is_writing: bool,
     language: Language,
+}
+
+/// What takes the first tab's keys.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Holder {
+    /// The tab itself; any other tab counts as this.
+    Tab,
+    Options,
+    /// A prompt, list or page over it.
+    Cover,
 }
 
 /// The lit row after the pad steps; Cancel comes last.
@@ -91,6 +102,36 @@ impl Nav {
         (self.ask_since, self.is_ask_fresh) = (Instant::now(), true);
     }
 
+    /// Whether presses may still be meant for what was there.
+    pub(super) fn is_guarded(&self) -> bool {
+        self.ask_since.elapsed() < CONFIRM_GUARD
+    }
+
+    fn holder(&self, app: &App) -> Holder {
+        let is_covered = self.ask.is_some()
+            || self.qr.is_some()
+            || self.notes.is_some()
+            || self.scan.is_open()
+            || self.is_typing_link
+            || self.setup.is_asking()
+            || self.plan.controls().is_some()
+            || self.plan.counting().is_some()
+            || self.update_stage(app) != UpdateStage::Idle;
+        match self.tab {
+            Tab::Home if is_covered => Holder::Cover,
+            Tab::Home if self.home.has_options() => Holder::Options,
+            _ => Holder::Tab,
+        }
+    }
+
+    /// Guards the Options as they open, the tab once bare.
+    pub(super) fn follow_holder(&mut self, app: &App) {
+        let holder = self.holder(app);
+        if mem::replace(&mut self.holder, holder) != holder && holder != Holder::Cover {
+            self.guard();
+        }
+    }
+
     /// Drops the button and finger down since before the prompt.
     pub fn drop_presses(&mut self, lone: &mut LoneKeys, press: &mut Press) {
         if mem::take(&mut self.is_ask_fresh) {
@@ -144,7 +185,7 @@ impl Nav {
         };
         let is_reading = matches!(&self.ask, Some(Ask::Install { counts, .. }) if counts.is_pending(app));
         // The press that opened it, repeated, confirms nothing.
-        let is_guarded = is_reading || self.ask_since.elapsed() < CONFIRM_GUARD;
+        let is_guarded = is_reading || self.is_guarded();
         if !is_guarded
             && prompt.confirm.as_ref().is_some_and(|own| keys.is_pressed(own.key))
             && let Some(ask) = self.ask.take()

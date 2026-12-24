@@ -51,11 +51,15 @@ impl State {
     }
 
     /// The jobs' keys, then the server's; Options take all.
-    pub fn input(&mut self, frame: &Frame, keys: &Keys) -> Effect {
+    pub fn input(&mut self, frame: &Frame, keys: &Keys, is_guarded: bool) -> Effect {
         let had_options = self.has_options();
-        let effect = self.jobs.input(frame, keys);
+        let effect = self.jobs.input(frame, keys, is_guarded);
         if had_options || self.has_options() || !matches!(effect, Effect::None) {
             return effect;
+        }
+        // B may be meant for what has just closed.
+        if is_guarded && keys.is_pressed(home::SERVER) {
+            return Effect::None;
         }
         server_input(frame, keys)
     }

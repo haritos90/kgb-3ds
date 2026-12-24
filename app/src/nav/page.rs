@@ -115,6 +115,7 @@ impl Nav {
     /// Hands `keys` on; a page's are judged before and after.
     pub fn handle(&mut self, app: &mut App, view: &View, keys: &Keys) -> Flow {
         self.files.source = keys.source;
+        self.follow_holder(app);
         let flow = if keys.source == Source::Console {
             self.handle_keys(app, view, keys)
         } else if !self.keeps_keys(app, view, keys) {
@@ -136,6 +137,7 @@ impl Nav {
             app.refusals.toast(Toast::ConsoleOnly, &[]);
             Flow::Stay
         };
+        self.follow_holder(app);
         if self.active_marquee_key(app).is_none() {
             self.music.reset_marquee();
         }

@@ -184,7 +184,7 @@ impl State {
     }
 
     /// A or a tap chooses an enabled cell; B closes.
-    pub(super) fn options_input(&mut self, frame: &Frame, keys: &Keys, cursor: usize) -> Effect {
+    pub(super) fn options_input(&mut self, frame: &Frame, keys: &Keys, cursor: usize, is_guarded: bool) -> Effect {
         let offers = self.offers(frame.app);
         if keys.is_pressed(Key::B) || !offers.has_any() {
             self.options = None;
@@ -192,7 +192,9 @@ impl State {
         }
         let cursor = actions::step(cursor, CHOICES.len(), COLUMNS, keys.up_down, keys.side);
         let is_open = |i: &usize| CHOICES.get(*i).is_some_and(|choice| offers.allows(*choice));
-        let chosen = keys.row.filter(is_open).or(keys.is_pressed(Key::A).then_some(cursor).filter(is_open));
+        let pressed = keys.row.filter(is_open).or(keys.is_pressed(Key::A).then_some(cursor).filter(is_open));
+        // The press that opened them, repeated, chooses nothing.
+        let chosen = pressed.filter(|_| !is_guarded);
         self.options = Some(chosen.unwrap_or(cursor));
         let Some(i) = chosen else { return Effect::None };
         self.options = None;

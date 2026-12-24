@@ -87,10 +87,12 @@ pub struct Nav {
     ask_row: usize,
     /// Moves whenever `ask` may have changed.
     ask_stamp: u32,
-    /// When `ask` opened; its confirm waits a moment.
+    /// When the keys changed hands; choices wait a moment.
     ask_since: Instant,
     /// Presses begun before that are still to be dropped.
     is_ask_fresh: bool,
+    /// What took the first tab's keys last.
+    holder: asking::Holder,
     /// The prompt last shown, with what it was built from.
     shown_prompt: Option<(asking::Makings, Arc<Prompt>)>,
     qr: Option<Code>,
@@ -155,6 +157,7 @@ impl Nav {
             ask_stamp: 0,
             ask_since: Instant::now(),
             is_ask_fresh: false,
+            holder: asking::Holder::Tab,
             shown_prompt: None,
             qr: None,
             is_typing_link: false,
@@ -351,7 +354,7 @@ impl Nav {
     /// Hands the input to the page on screen.
     fn tab_input(&mut self, frame: &Frame, keys: &Keys) -> Effect {
         match self.tab {
-            Tab::Home => self.home.input(frame, keys),
+            Tab::Home => self.home.input(frame, keys, self.is_guarded()),
             Tab::Titles => self.titles.input(frame, keys),
             Tab::Files => self.files.input(frame, keys),
             Tab::Music => self.music.input(frame, keys),
@@ -486,6 +489,7 @@ impl Nav {
             return screens;
         }
         self.prepare(frame);
+        self.follow_holder(frame.app);
         self.music.sync_marquee(self.active_marquee_key(frame.app), frame.now);
         let controls = self.controls(frame);
         let prompt = self.prompt(frame.app.state.is_writing());

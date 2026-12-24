@@ -1,11 +1,12 @@
 use std::net::{IpAddr, Ipv4Addr};
 
 use server::config::Settings;
-use server::state::{Job, Kind as JobKind, Reach, Subject};
-use ui::model::{HomeControls, Key, Tab};
+use server::state::{Job, Kind as JobKind, Reach, Subject, Unfinished};
+use ui::model::{HomeControls, Key, Tab, Touch};
 
 use super::*;
 use crate::nav::Flow;
+use crate::nav::code::tests::serving;
 use crate::nav::tests::{answer, on, prompt, words};
 use crate::tests::{Bench, answered};
 
@@ -78,6 +79,58 @@ fn the_stop_question_counts_the_open_connections_until_it_is_answered() {
     drop(upload);
     assert!(lines(&mut bench).is_empty(), "the upload is over");
     drop(copy);
+}
+
+/// Presses B at once, then again after a moment.
+fn b_twice(bench: &mut Bench, closed: &str) {
+    assert!(matches!(bench.screens().1.body, Bottom::Home(_)) && bench.nav.ask.is_none(), "{closed} is still open");
+    bench.press(Key::B);
+    assert!(!bench.app.should_serve, "B meant for {closed} started the server");
+    answer(bench, Key::B);
+    assert!(bench.app.should_serve, "after {closed}");
+    bench.app.should_serve = false;
+}
+
+#[test]
+fn b_meant_for_what_has_just_closed_leaves_the_server_alone() {
+    let mut bench = on("server-b-late", Tab::Home);
+    bench.app.should_serve = false;
+    bench.view.status.has_wifi = true;
+    bench.press(Key::Y);
+    assert!(bench.nav.ask.is_some());
+    bench.press(Key::B);
+    b_twice(&mut bench, "the question");
+    let job = bench.app.state.begin(Job::new(JobKind::Copy, Subject::Name("b".into())), 9, Reach::Anywhere);
+    bench.tap(Touch::WhenDone);
+    assert!(controls(&mut bench).picker.is_some());
+    bench.press(Key::B);
+    b_twice(&mut bench, "the list");
+    bench.press(Key::A);
+    assert!(bench.nav.home.has_options());
+    bench.press(Key::B);
+    b_twice(&mut bench, "the Options");
+    drop(job);
+    // Here they close by themselves.
+    let link = "http://192.168.1.20/a.cia".to_string();
+    let kept = Unfinished { id: "A1".into(), full: None, link, name: "a.cia".into(), held: 1, total: 2, size: 2 };
+    bench.app.state.list_unfinished(kept);
+    bench.press(Key::Down);
+    bench.press(Key::A);
+    assert!(bench.nav.home.has_options());
+    bench.screens();
+    bench.app.state.take_unfinished("A1").unwrap();
+    b_twice(&mut bench, "the Options of a download that is gone");
+}
+
+#[test]
+fn b_after_the_qr_code_closes_leaves_the_server_alone() {
+    let (mut bench, url) = serving("server-b-code", &answered());
+    bench.app.should_serve = false;
+    bench.nav.qr = Some(Code::open(&bench.app, &url, Instant::now()).unwrap());
+    bench.screens();
+    bench.press(Key::B);
+    assert!(bench.nav.qr.is_none());
+    b_twice(&mut bench, "the QR code");
 }
 
 #[test]
