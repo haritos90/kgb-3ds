@@ -1,5 +1,7 @@
 //! The server on the first tab, in each state.
 
+use std::net::Ipv4Addr;
+
 use ui::lang::Label;
 use ui::model::controls::home;
 use ui::model::{
@@ -26,6 +28,12 @@ const WIDEST: [Row; 3] = [
     ("255.255.255.255", "999.9 MB", "999.9 MB", true),
     ("Living room TV", "2 KB", "96 KB", false),
 ];
+/// Three that gave no name, with common amounts.
+const NAMELESS: [Row; 3] = [
+    ("192.168.1.20", "2.7 GB", "114.4 MB", true),
+    ("192.168.1.21", "114.4 MB", "512.0 KB", true),
+    ("192.168.1.122", "310.5 MB", "12.1 MB", false),
+];
 /// The other address when the large one is a name.
 const SECOND: &str = "http://192.168.1.168";
 const PERIOD: u8 = 30;
@@ -33,6 +41,7 @@ const PERIOD: u8 = 30;
 fn devices(rows: &[Row]) -> Vec<Device> {
     let device = |(name, received, sent, is_active): &Row| Device {
         name: own(name),
+        is_named: name.parse::<Ipv4Addr>().is_err(),
         received: own(received),
         sent: own(sent),
         is_active: *is_active,
@@ -280,6 +289,7 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
         ("home-one", with_devices(&MANY[..1])),
         ("home-three", with_devices(&MANY[..3])),
         ("home-five", with_devices(&MANY)),
+        ("home-nameless", with_devices(&NAMELESS)),
         ("home-dark", dark_top()),
         ("home-widest", widest_top()),
         ("home-stop-ask", links::asking_top(&[(Key::B, Label::ButtonCancel)])),
@@ -320,6 +330,7 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         "home-one",
         "home-three",
         "home-five",
+        "home-nameless",
         "home-dark",
         "home-widest",
     ];

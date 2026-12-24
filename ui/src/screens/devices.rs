@@ -1,10 +1,13 @@
 //! The devices tile: names, and what each sent and received.
 
+use std::borrow::Cow;
+
 use super::card::panel;
 use super::measure::{COLUMN_GAP, TEXT_GAP};
 use super::parts::Rect;
-use super::writing::{middle_baseline, put, put_mid, put_right};
+use super::writing::{clip, middle_baseline, path_ending, put, put_mid, put_right};
 use crate::canvas::Canvas;
+use crate::font::Cut;
 use crate::lang::Label;
 use crate::model::Device;
 use crate::text::Text;
@@ -40,6 +43,13 @@ pub(super) fn draw(canvas: &mut Canvas, tile: Rect, devices: &[Device]) {
         let amounts = canvas.language.fill(Label::DeviceAmounts, &[&device.received, &device.sent]);
         let name_left = left + NAME_INSET;
         let from = put_right(canvas, Text::Detail, right, base(line), right - name_left, &amounts);
-        put(canvas, Text::Detail, name_left, base(line), (from - COLUMN_GAP - name_left).max(0), &device.name);
+        let room = (from - COLUMN_GAP - name_left).max(0);
+        // Addresses on one network differ at their ends.
+        let name = if device.is_named {
+            clip(Text::Detail, &device.name, room, Cut::End)
+        } else {
+            Cow::Owned(path_ending(Text::Detail, &device.name, room).replacen("….", "…", 1))
+        };
+        put(canvas, Text::Detail, name_left, base(line), room, &name);
     }
 }

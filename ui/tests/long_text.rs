@@ -167,7 +167,7 @@ fn long_menu() -> Menu {
 }
 
 fn long_device(i: usize) -> Device {
-    Device { name: long(), received: long(), sent: long(), is_active: i.is_multiple_of(2) }
+    Device { name: long(), is_named: i != 1, received: long(), sent: long(), is_active: i.is_multiple_of(2) }
 }
 
 /// A heading, an open and a closed job, too wide.

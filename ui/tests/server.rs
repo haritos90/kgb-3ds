@@ -87,9 +87,13 @@ fn the_tile_lists_three_devices_and_counts_them_all() {
         let (_, _, texts) = drawn(&screen, Theme::Dark);
         let has = |wanted: &str| texts.iter().any(|text| text.text == wanted);
         assert!(has(&count.to_string()), "{name}");
-        // A long name ends in a mark beside its amounts.
-        let is_start = |text: &str, name: &str| text.strip_suffix('…').is_some_and(|start| name.starts_with(start));
-        let is_listed = |name: &str| texts.iter().any(|text| text.text == name || is_start(&text.text, name));
+        // What is too long keeps a part, marked.
+        let is_part = |text: &str, name: &str| match (text.strip_suffix('…'), text.strip_prefix('…')) {
+            (Some(start), _) => name.starts_with(start),
+            (None, Some(end)) => name.ends_with(end),
+            (None, None) => text == name,
+        };
+        let is_listed = |name: &str| texts.iter().any(|text| is_part(&text.text, name));
         let listed = home(&screen).devices.iter().filter(|device| is_listed(&device.name)).count();
         assert_eq!(listed, count.min(3), "{name}");
     }
@@ -107,6 +111,27 @@ fn the_widest_device_keeps_its_amounts_whole_and_clear_of_its_name() {
         let amounts = &row[1].text;
         assert!(row[0].y == row[1].y && row[0].right < row[1].x && row[1].right <= DEVICE_ENDS.1, "{amounts}");
         assert!(!clips.iter().any(|clip| clip.shown == *amounts), "{amounts} is cut");
+    }
+}
+
+#[test]
+fn a_device_without_a_name_keeps_the_end_of_its_address_beside_the_widest_amounts() {
+    for name in ["home-nameless", "home-widest"] {
+        let screen = sample_top(name);
+        let (_, _, texts) = drawn(&screen, Theme::Dark);
+        let nameless = home(&screen).devices.iter().filter(|device| !device.is_named);
+        let last = |address: &str| address[address.rfind('.').unwrap() + 1..].to_string();
+        let is_row = |text: &&Drawn| (DEVICE_ROWS.0..DEVICE_ROWS.1 + 6).contains(&text.y) && text.x < DEVICE_ENDS.1;
+        let mut shown = Vec::new();
+        for device in nameless {
+            let end = last(&device.name);
+            let found = texts.iter().filter(is_row).find(|text| text.text.ends_with(&end));
+            shown.push(found.unwrap_or_else(|| panic!("{name}: {end} is cut")).text.clone());
+        }
+        let count = shown.len();
+        shown.sort();
+        shown.dedup();
+        assert!(count > 0 && shown.len() == count, "{name}: {shown:?}");
     }
 }
 

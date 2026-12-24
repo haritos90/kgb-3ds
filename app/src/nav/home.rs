@@ -246,6 +246,7 @@ fn device(device: &state::Device) -> Device {
     let name = device.name();
     Device {
         name: if name.is_empty() { device.address().to_string() } else { name.to_string() },
+        is_named: !name.is_empty(),
         received: language::size(device.received()),
         sent: language::size(device.sent()),
         is_active: device.idle() < DEVICE_ACTIVE,

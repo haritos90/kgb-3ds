@@ -416,6 +416,7 @@ pub struct HomeControls {
 pub struct Device {
     /// Its address, when it gave no name.
     pub name: String,
+    pub is_named: bool,
     /// Uploaded to the console, such as "1.9 GB".
     pub received: String,
     /// Sent by the console, such as "12 MB".
