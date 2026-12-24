@@ -3,7 +3,7 @@
 use super::State;
 use crate::lock::LockExt;
 
-/// A kept download, as Activity lists it.
+/// A kept download, as the job list shows it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Unfinished {
     /// Its part's name on the card.

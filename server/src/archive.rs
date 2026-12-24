@@ -326,7 +326,7 @@ fn run(archive: &str, out: &Destination, budget: u64) -> Result<u64, ExtractErro
     Ok(settled.map(|()| bytes)?)
 }
 
-/// Extracting `archive`, as Activity lists it.
+/// Extracting `archive`, as the job list shows it.
 pub fn job(archive: &str) -> Job {
     Job::new(Kind::Extract, Subject::Name(paths::name(archive).into()))
 }

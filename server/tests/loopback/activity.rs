@@ -1,4 +1,4 @@
-//! What the network does leaves a row in Activity.
+//! What the network does is listed as a job.
 
 use std::io::Read;
 use std::net::Shutdown;

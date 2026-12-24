@@ -110,7 +110,7 @@ fn part_name(name: &str) -> String {
     format!("{PART_MARK}{name}")
 }
 
-/// What Activity lists for `kind` on `game`.
+/// What the job list shows for `kind` on `game`.
 fn job(kind: Kind, game: &Game) -> Job {
     Job::new(kind, Subject::Title(game.name.clone()))
 }

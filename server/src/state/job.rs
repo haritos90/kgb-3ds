@@ -110,7 +110,7 @@ impl Kind {
         }
     }
 
-    /// Work on the card's files, listed together in Activity.
+    /// Work on the card's files, listed under one label.
     pub fn is_file_work(self) -> bool {
         matches!(
             self,
@@ -374,7 +374,7 @@ impl Job {
         }
     }
 
-    /// How Activity names it, such as "Copy 3 items".
+    /// Its name in the job list: "Copy 3 items".
     pub fn title(&self, locale: Locale) -> String {
         let subject = self.subject.text(locale);
         self.kind.label().map_or(subject.clone(), |label| locale.language.fill(label, &[&subject]))

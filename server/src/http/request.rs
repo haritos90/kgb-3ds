@@ -10,7 +10,7 @@ use crate::paths;
 
 /// Bytes a header name may hold besides letters and digits.
 const TOKEN_MARKS: &[u8] = b"!#$%&'*+-.^_`|~";
-/// Marks a page's own requests, kept out of Activity.
+/// Marks a page's own requests, listed as no job.
 pub const UNLISTED_HEADER: &str = "x-unlisted";
 
 /// What a request asks for.
@@ -253,7 +253,7 @@ impl Request {
         self.is_chunked || self.length.unwrap_or(0) > 0
     }
 
-    /// Whether Activity lists it; only Debug may opt out.
+    /// Whether it is listed; only Debug may opt out.
     pub fn is_listed(&self, is_debug: bool) -> bool {
         !is_debug || self.header(UNLISTED_HEADER).is_none()
     }

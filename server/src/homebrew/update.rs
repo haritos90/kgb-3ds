@@ -60,7 +60,7 @@ impl Ready {
     }
 }
 
-/// The Activity job that downloads `version`.
+/// The job that downloads `version`.
 #[optimize(size)]
 pub fn job(version: &str) -> Job {
     Job::new(Kind::Download, Subject::Title(format!("{NAME} {version}")))

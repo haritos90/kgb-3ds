@@ -127,7 +127,7 @@ pub(crate) fn weigh_all<'a>(
     sources.map(|text| weigh(fs, state, text, transfer)).fold(Weight::default(), Add::add)
 }
 
-/// Adding up `sources`, as Activity lists it.
+/// Adding up `sources`, as the job list shows it.
 pub fn measure_job(sources: &[String]) -> state::Job {
     state::Job::new(Kind::Measure, Subject::of(sources))
 }
@@ -153,7 +153,7 @@ pub fn copy_into(fs: &dyn Fs, state: &Arc<State>, source: &str, folder: &str, re
     run(fs, state, Job::Copy, &[source.to_string()], folder, reach);
 }
 
-/// `job` on `sources`, as Activity lists it.
+/// `job` on `sources`, as the job list shows it.
 pub fn job(job: Job, sources: &[String]) -> state::Job {
     state::Job::new(job.kind(), Subject::of(sources))
 }

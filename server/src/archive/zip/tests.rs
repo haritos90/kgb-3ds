@@ -127,7 +127,7 @@ fn deletes_the_archive_only_after_a_whole_extraction() {
     extract(&fs, &state, "/pack.zip", delete, Reach::Anywhere);
     assert!(last(&state).ends_with("DELETE pack.zip"), "{}", last(&state));
     assert!(std::fs::read(root.join("pack/a.txt")).unwrap() == b"contents" && !root.join("pack.zip").exists());
-    // The archive can come back from Activity.
+    // The archive can come back from the job list.
     let Some(crate::state::Finished::Job(done)) = state.finished().pop() else { panic!("a finished job") };
     crate::undo::restore(&fs, &state, done.undo.unwrap()).unwrap();
     assert_eq!(std::fs::read(root.join("pack.zip")).unwrap(), zip);

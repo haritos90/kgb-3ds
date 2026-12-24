@@ -13,7 +13,7 @@ use crate::nand::{NAND_BASIC, console, open};
 
 /// More than any socket buffer holds.
 const BIG: u64 = 32 * 1024 * 1024;
-/// Keeps a download out of Activity.
+/// Keeps a download out of the job list.
 const UNLISTED: &str = "X-Unlisted: 1\r\n";
 
 /// What of `path` arrives when `end` comes as it starts.

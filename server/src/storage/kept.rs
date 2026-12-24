@@ -32,7 +32,7 @@ pub const PLAY_LATER_FILE: &str = app_path!("/play-later.tsv");
 
 /// What the last scan read of each installed title.
 pub const TITLES_FILE: &str = app_path!("/titles-v1");
-/// The Done list of Activity, kept from run to run.
+/// The Done list, kept from run to run.
 pub const DONE_FILE: &str = app_path!("/done-v1");
 /// The TWiLight Menu++ autorun value a DS launch replaced.
 pub const AUTORUN_FILE: &str = app_path!("/autorun-v1");

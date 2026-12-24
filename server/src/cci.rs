@@ -72,7 +72,7 @@ pub fn file_name(game: Option<&str>, image: &str) -> String {
         .unwrap_or_else(|| format!("{}{CIA_EXTENSION}", paths::cut(stem, most)))
 }
 
-/// Converting the image named `image`, as Activity lists it.
+/// Converting the image named `image`, as its job is listed.
 pub fn job(image: &str) -> Job {
     Job::new(Kind::Convert, Subject::Name(image.into()))
 }

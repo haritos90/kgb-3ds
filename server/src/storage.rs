@@ -154,7 +154,7 @@ pub fn within(storage: Storage, path: &str) -> io::Result<&str> {
 pub enum Pace {
     /// Quick; nothing waits for it.
     Short,
-    /// Long, in Activity; other card work waits.
+    /// Long, a listed job; other card work waits.
     Background,
     /// Long, followed on the Files screen.
     Foreground,

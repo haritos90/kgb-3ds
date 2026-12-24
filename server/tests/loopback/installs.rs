@@ -62,7 +62,7 @@ fn queued_card_installs_are_named_when_they_start() {
 }
 
 #[test]
-fn a_web_uninstall_runs_as_a_job_in_activity() {
+fn a_web_uninstall_runs_as_a_job() {
     let fixture = Fixture::new();
     assert_eq!(fixture.call("PUT", "/:api/install/game.cia", &[], &cia(0x0004000000055D00, 4000)).status, 201);
     let size = fixture.system.titles(false).unwrap()[0].size;

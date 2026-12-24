@@ -1,4 +1,4 @@
-//! How a run reads in Activity.
+//! How a run reads in the job list.
 
 use lang::Language;
 

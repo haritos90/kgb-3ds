@@ -1,4 +1,4 @@
-//! The space's changes as Activity jobs, for page and console.
+//! The space's changes as jobs, for page and console.
 
 use std::io;
 use std::net::IpAddr;

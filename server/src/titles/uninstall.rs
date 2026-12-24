@@ -1,4 +1,4 @@
-//! Uninstalls as Activity jobs: one per title, however many parts.
+//! Uninstalls as jobs: one per title, however many parts.
 
 use std::io;
 use std::sync::Arc;

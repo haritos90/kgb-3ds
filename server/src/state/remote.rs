@@ -10,7 +10,7 @@ const UNKNOWN: u8 = 0;
 const OFF: u8 = 1;
 const ON: u8 = 2;
 
-/// How the app is left once every Activity ends.
+/// How the app is left once every job ends.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Leave {
     Exit,
@@ -109,13 +109,13 @@ impl State {
         self.remote.holds_text.load(Ordering::Relaxed)
     }
 
-    /// What follows once every Activity ends.
+    /// What follows once every job ends.
     pub fn when_done(&self) -> Option<Leave> {
         let at = usize::from(self.remote.plan.load(Ordering::Relaxed));
         at.checked_sub(1).and_then(|at| Leave::ALL.get(at).copied())
     }
 
-    /// Plans `leave`, or nothing, for once every Activity ends.
+    /// Plans `leave`, or nothing, for once every job ends.
     pub fn plan_when_done(&self, leave: Option<Leave>) {
         let at = leave.and_then(|leave| Leave::ALL.iter().position(|known| *known == leave));
         self.remote.plan.store(at.map_or(0, |at| at as u8 + 1), Ordering::Relaxed);

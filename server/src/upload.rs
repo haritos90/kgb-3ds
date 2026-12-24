@@ -110,7 +110,7 @@ struct Incoming<'a> {
     replaces: bool,
     /// The client forbade replacing a file.
     is_new_only: bool,
-    /// Activity lists how it ends.
+    /// The job list shows how it ends.
     is_listed: bool,
 }
 

@@ -1,4 +1,4 @@
-//! `X-Unlisted` hides a request from Activity only with Debug on.
+//! `X-Unlisted` lists a request as no job, with Debug on.
 
 use std::io;
 use std::sync::Arc;
@@ -135,14 +135,14 @@ fn serving(is_debug: bool, card: fn(HostFs) -> Arc<dyn Fs>) -> Fixture {
     fixture
 }
 
-/// What Activity showed while the card held a request.
+/// What the job list showed while the card was shut.
 struct Held {
     transfers: String,
     is_writing: bool,
     status: u16,
 }
 
-/// Sends `ask` to a shut card and looks at Activity.
+/// Sends `ask` to a shut card, then reads the jobs.
 fn hold(fixture: &Fixture, gate: &'static Gate, ask: &Ask<'static>) -> Held {
     let shut = gate.shut();
     let Ask { method, path, headers, body } = *ask;

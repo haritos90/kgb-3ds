@@ -106,7 +106,7 @@ fn the_page_asks_the_app_to_light_or_darken_the_screens() {
 }
 
 #[test]
-fn a_plan_for_when_done_needs_a_running_activity() {
+fn a_plan_for_when_done_needs_a_running_job() {
     let fixture = Fixture::new();
     assert!(info(&fixture, "", &[]).contains("\"when_done\":\"nothing\""));
     let idle = fixture.call("POST", "/:api/when_done?value=power_off", &[], b"");

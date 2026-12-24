@@ -40,7 +40,7 @@ impl Wanted {
     }
 }
 
-/// The title an export reads, named as Activity shows it.
+/// The title an export reads, named as in its job.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Source {
     pub id: u64,

@@ -140,7 +140,7 @@ pub(crate) fn screens(runtime: &Runtime, request: &Request, _: &mut Connection, 
 pub(crate) fn when_done(runtime: &Runtime, request: &Request, _: &mut Connection, _: &str) -> Result<Reply<'static>> {
     let word = request.query("value").ok_or(Failure::InvalidRequest)?;
     let leave = if word == NOTHING { None } else { Some(Leave::parse(&word).ok_or(Failure::InvalidRequest)?) };
-    // With no Activity left, a plan would act at once.
+    // With no job left, a plan would act at once.
     if leave.is_some() && runtime.state.transfer_count() == 0 {
         return Err(Failure::NoActivity.into());
     }
