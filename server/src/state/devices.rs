@@ -90,6 +90,11 @@ const GONE_KEPT: usize = 32;
 #[derive(Default)]
 pub(super) struct Roster(Mutex<Vec<Device>>);
 
+/// Those here before those gone, each lately heard first.
+fn latest_first(known: &mut [Device]) {
+    known.sort_unstable_by_key(|device| (device.is_gone, Reverse(device.last)));
+}
+
 impl Roster {
     /// Notes `address`; its label when it is new or back.
     pub(super) fn seen(&self, address: IpAddr) -> Option<String> {
@@ -191,7 +196,7 @@ impl Roster {
     /// Lends the devices heard within `quiet`, newest first.
     fn with_heard<R>(&self, quiet: Duration, visit: impl FnOnce(&[Device]) -> R) -> R {
         let mut known = self.0.locked();
-        known.sort_unstable_by_key(|device| (device.is_gone, Reverse(device.last)));
+        latest_first(&mut known);
         let heard = known.partition_point(|device| device.is_heard_within(quiet));
         visit(&known[..heard])
     }
@@ -214,7 +219,7 @@ impl Roster {
             .collect();
         let gone = known.iter().filter(|device| device.is_gone).count();
         if gone > GONE_KEPT {
-            known.sort_unstable_by_key(|device| (device.is_gone, Reverse(device.last)));
+            latest_first(&mut known);
             let keep = known.len() - (gone - GONE_KEPT);
             known.truncate(keep);
         }
