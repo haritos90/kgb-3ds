@@ -40,7 +40,7 @@ pub(crate) struct Era {
 
 impl Era {
     /// Whether what was judged in `self` stands in `current`.
-    fn stands(self, realm: Realm, current: Era) -> bool {
+    pub(super) fn stands(self, realm: Realm, current: Era) -> bool {
         // NAND access moves its own realm only.
         self.access == current.access && (realm == Realm::Normal || self.nand_access == current.nand_access)
     }
@@ -195,9 +195,9 @@ impl State {
         self.sessions.end(realm, token);
     }
 
-    /// How many browsers are signed in, of either realm.
+    /// How many browsers and NAND programs are signed in.
     pub fn signed_in(&self) -> usize {
-        self.sessions.count(self.era(), Instant::now())
+        self.sessions.count(self.era(), Instant::now()) + self.count_programs()
     }
 
     /// Ends sessions, links and the pause; how many were in.

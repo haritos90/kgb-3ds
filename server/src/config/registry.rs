@@ -22,7 +22,7 @@ mod music;
 mod updates;
 
 pub use entry::{Entry, Group, Row, Saved};
-pub use file::{Line, read, set_pin, write};
+pub use file::{Line, read, retired_line, retired_nand_pins, set_pin, write};
 pub use list::{HEADINGS, LIST, ListRow, is_under_its_need, setting_at};
 pub use updates::UPDATES;
 

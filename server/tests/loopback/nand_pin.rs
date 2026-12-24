@@ -221,7 +221,7 @@ fn a_nand_pin_that_turned_expires_and_its_cookie_stays_until_nand_access_moves()
     let is_expired = |answer: &Response| answer.text().contains("PIN expired");
     // Taken in its window and the next.
     fixture.show_nand_pin(1, NEXT_NAND_PIN);
-    assert_eq!(fixture.call("GET", KEY, &[NAND_BASIC], b"").body, SECRET);
+    assert_eq!(fixture.call("POST", "/:api/session", &[FORM, PAGE], b"nand_pin=246810").status, 204);
     fixture.show_nand_pin(2, "975310");
     let late = fixture.call("GET", KEY, &[NAND_BASIC], b"");
     asks_nand_pin(&late, "turned twice");
@@ -236,6 +236,34 @@ fn a_nand_pin_that_turned_expires_and_its_cookie_stays_until_nand_access_moves()
     asks_nand_pin(&with_cookie(), "cookie across NAND access");
     assert!(is_expired(&fixture.call("GET", KEY, &[NEXT_NAND_BASIC], b"")));
     // No expired PIN was a guess.
+    assert_eq!(auth_failures(&fixture), 0);
+}
+
+#[test]
+fn a_program_goes_on_with_its_nand_pin_until_nand_access_moves() {
+    let fixture = console(&guarded());
+    let listed = || call(&fixture, "PROPFIND", "/!ctrnand/rw/sys", &[("Depth", "1")], b"");
+    assert_eq!(listed().status, 207);
+    // Saved: a later start answers it as expired.
+    assert!(fixture.state.take_unsaved());
+    for window in 1..15 {
+        fixture.show_nand_pin(window, &format!("{}", 975_310 + window));
+        assert!(
+            listed().text().contains("notes.dat") && call(&fixture, "GET", KEY, &[], b"").body == SECRET,
+            "{window}"
+        );
+    }
+    assert!(!fixture.state.take_unsaved(), "saved once");
+    // Expired for every other way in.
+    let script = fixture.call("POST", "/:api/session", &[FORM, PAGE], b"nand_pin=246810");
+    asks_nand_pin(&script, "from a script");
+    fixture.state.edit_settings(|settings| settings.is_nand_on = false);
+    fixture.state.edit_settings(|settings| settings.is_nand_on = true);
+    for _ in 0..10 {
+        let ended = call(&fixture, "GET", KEY, &[], b"");
+        asks_nand_pin(&ended, "ended");
+        assert_eq!(ended.text(), "PIN expired, enter the NAND PIN shown now (nand_pin)");
+    }
     assert_eq!(auth_failures(&fixture), 0);
 }
 

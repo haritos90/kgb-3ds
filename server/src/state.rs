@@ -31,6 +31,7 @@ mod mirror;
 mod nand_lock;
 mod pins;
 mod press;
+mod programs;
 mod queue;
 mod remote;
 mod scans;
@@ -66,6 +67,7 @@ use pins::Pins;
 pub use pins::ShownPin;
 pub(crate) use pins::Typed;
 pub use press::{MOST_PRESS_BYTES, MOST_PRESS_LINES, PageKey, Press, STICK_REACH, TOUCH_HEIGHT, TOUCH_WIDTH};
+use programs::Programs;
 pub use queue::Queue;
 pub use remote::Leave;
 pub use scans::ScanPass;
@@ -137,6 +139,7 @@ pub struct State {
     /// Moves with NAND access: NAND proofs and sessions end.
     nand_access: AtomicU32,
     pins: Pins,
+    programs: Mutex<Programs>,
     tickets: LinkTickets,
     /// Wrong PINs by address, for the whole app run.
     throttle: Throttle,
@@ -209,6 +212,7 @@ impl State {
             access: AtomicU32::new(0),
             nand_access: AtomicU32::new(0),
             pins: Pins::default(),
+            programs: Mutex::default(),
             tickets: LinkTickets::default(),
             throttle: Throttle::default(),
             nand_lock: NandLock::default(),

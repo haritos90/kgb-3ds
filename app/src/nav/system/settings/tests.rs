@@ -108,7 +108,7 @@ fn sign_out_all_counts_the_browsers_asks_first_then_ends_them() {
     assert_eq!((bench.nav.ask.is_none(), bench.app.state.signed_in()), (true, 2), "B keeps them");
     bench.press(Key::A);
     confirm(&mut bench);
-    assert_eq!((bench.app.state.signed_in(), bench.toast()), (0, Some("Browsers signed out: 2".into())));
+    assert_eq!((bench.app.state.signed_in(), bench.toast()), (0, Some("Signed out: 2".into())));
     assert_eq!(row_value(&mut bench, Label::SettingSignOutAll), "0");
 }
 

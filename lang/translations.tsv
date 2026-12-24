@@ -566,7 +566,7 @@ setting_pin_note	SMALL	1424	241	When PIN is on, the served web page asks for the
 setting_qr_life	BODY	170	24	QR code access
 setting_qr_life_note	SMALL	480	81	QR code access lets access the served web page without a PIN. Set validity period.
 setting_sign_out_all	BODY	240	34	Sign out all browsers
-setting_sign_out_all_note	SMALL	1424	241	Signs out every browser that signed in with the PIN or a QR code; each must enter the PIN again. Apps that use the app password stay signed in.
+setting_sign_out_all_note	SMALL	1424	241	Signs out every browser that signed in with the PIN or a QR code, and every app that signed in with the NAND PIN; each must enter the PIN again. Apps that use the app password stay signed in.
 value_signed_in	BOLD	170	23	{} signed in
 setting_app_password	BODY	240	34	App password
 setting_new_app_password	BODY	240	34	New app password
@@ -1611,7 +1611,7 @@ toast_tickets_kept	BODY	300	43	Kept {}: not readable whole
 toast_tickets_later	BODY	300	43	Kept {}: no room for more copies
 toast_tickets_in_use	BODY	300	43	Kept {}: now in use
 toast_password_not_made	BODY	300	43	App password not made: {}
-toast_signed_out	BODY	300	43	Browsers signed out: {}
+toast_signed_out	BODY	300	43	Signed out: {}
 toast_buttons_wait	BODY	300	43	HOME and POWER wait for work to end
 head_clocks	TITLE	140	15	Clocks
 clocks_check	BODY	240	34	Check network time
@@ -1913,7 +1913,7 @@ fix_sign_in	SMALL	316	53	sign in with the app password as password, any user nam
 fix_pin_expired	SMALL	316	53	enter the PIN shown now, or use the app password
 sign_in_realm	SMALL	316	53	app password as password, any user name
 sign_in_apps	SMALL	316	53	Other apps: any user name, the app password as password
-sign_in_apps_nand	SMALL	316	53	Other apps: any user name, the NAND PIN as password
+sign_in_apps_nand	SMALL	632	107	Other apps: any user name, the NAND PIN as password, once after each start of KGB
 web_connecting	SMALL	316	53	Connecting…
 web_speed	SMALL	316	53	Speed
 web_install_files	SMALL	316	53	Install files

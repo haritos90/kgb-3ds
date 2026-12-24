@@ -209,7 +209,7 @@ pub(crate) fn sign_in<'a>(
     // Nothing guarded: any PIN signs in, and none counts.
     let is_open = asked == Realm::Normal && !Realm::ALL.into_iter().any(|realm| realm.is_guarded(&settings));
     let (opened, struck) = read(runtime, peer, asked, &typed.pin, |reach| {
-        let opened = proof::by_pin(runtime, &settings, &typed.pin, reach);
+        let opened = proof::by_pin(runtime, &settings, &typed.pin, reach, None);
         (opened, !is_open && opened.is_guess(asked))
     })?;
     // The typed PIN alone decides: a cookie excuses no guess.
@@ -221,7 +221,7 @@ pub(crate) fn sign_in<'a>(
             realm
         }
         _ if is_open => Realm::Normal,
-        Opened::Into(_) => return Err(asked.refusal()),
+        Opened::Into(_) | Opened::Kept => return Err(asked.refusal()),
         Opened::Expired(realm) if realm >= asked => return Err(expired(runtime, peer, asked, &typed.pin)),
         Opened::Expired(_) | Opened::Wrong => return Err(reject(runtime, peer, asked, struck)),
     };
@@ -296,11 +296,11 @@ pub(crate) fn authorize(
     }
     let password = password(request);
     // Only passwords shaped as a PIN wait and count.
-    let is_pin = password.as_deref().is_some_and(|typed| Pin::parse(typed).is_some());
+    let pin = password.as_deref().and_then(Pin::parse);
     let (opened, struck) = match password.as_deref() {
-        Some(pin) if is_pin => {
-            let (opened, struck) = read(runtime, peer, needed, pin, |reach| {
-                let opened = proof::by_pin(runtime, &settings, pin, reach);
+        Some(typed) if pin.is_some() => {
+            let (opened, struck) = read(runtime, peer, needed, typed, |reach| {
+                let opened = proof::by_pin(runtime, &settings, typed, reach, Some(peer));
                 (opened, opened.is_guess(asked(by_cookie.max(opened.realm()), needed)))
             })?;
             (Some(opened), struck)
@@ -308,8 +308,17 @@ pub(crate) fn authorize(
         typed => (typed.map(|typed| proof::by_app_password(&settings, typed)), None),
     };
     // Only a right PIN proves; the app password never does.
-    if let Some(realm) = opened.and_then(Opened::realm).filter(|_| is_pin) {
-        admit(runtime, peer, realm, &settings, era, By::Program);
+    match opened.zip(pin) {
+        Some((Opened::Into(realm), pin)) => {
+            admit(runtime, peer, realm, &settings, era, By::Program);
+            if realm == Realm::Nand {
+                runtime.state.keep_program(peer, pin, era);
+            }
+        }
+        // Proving again would double a guesser's tries beside it.
+        Some((Opened::Kept, _)) => runtime.state.throttle().keep_proof(peer, Instant::now()),
+        Some((Opened::Expired(Realm::Nand), pin)) => runtime.state.hear_expired(pin),
+        _ => {}
     }
     let proven = by_cookie.max(opened.and_then(Opened::realm));
     if proven.is_some_and(|realm| realm >= needed) {
@@ -317,8 +326,11 @@ pub(crate) fn authorize(
     }
     let asked = asked(proven, needed);
     Err(match (password.as_deref(), opened) {
-        (Some(typed), Some(Opened::Expired(realm))) if realm >= asked => expired(runtime, peer, asked, typed),
-        (Some(_), Some(Opened::Expired(_) | Opened::Wrong)) if is_pin => reject(runtime, peer, asked, struck),
+        // Its sender knew of NAND: name the PIN it needs.
+        (Some(typed), Some(Opened::Expired(realm))) if realm >= asked => {
+            expired(runtime, peer, realm.min(needed), typed)
+        }
+        (Some(_), Some(Opened::Expired(_) | Opened::Wrong)) if pin.is_some() => reject(runtime, peer, asked, struck),
         (Some(_), Some(Opened::Wrong)) => wrong_password(runtime, peer, asked),
         _ => asked.refusal(),
     })

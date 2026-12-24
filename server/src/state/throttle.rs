@@ -291,6 +291,13 @@ impl Throttle {
         self.book.locked().proven.clear();
     }
 
+    /// Keeps a proof `ip` still has among those used last.
+    pub(crate) fn keep_proof(&self, ip: IpAddr, now: Instant) {
+        if let Some(proof) = self.book.locked().proven.get_mut(&ip) {
+            proof.at = now;
+        }
+    }
+
     /// Clears the count of all and who is behind it.
     pub(crate) fn clear_all(&self) {
         let mut book = self.book.locked();

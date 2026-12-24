@@ -107,6 +107,7 @@ const FS_PATTERNS: &[&str] = &[
     "card::create_empty(",
     "card::ensure_dir(",
     "settings.save(",
+    ".save_beside(",
     "Settings::save(",
     "views::read(",
     "views::write(",

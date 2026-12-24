@@ -128,6 +128,7 @@ fn situations() -> Vec<Situation> {
             show_nand(&runtime, 2, NEXT_NAND_PIN);
             show(&runtime, 2, PAGE_PIN);
             guessed(&runtime, PRESENTER, 1);
+            assert_eq!(status(&runtime, PRESENTER, &head), 404, "still let in");
             pause(&runtime);
             (runtime, String::new())
         }),

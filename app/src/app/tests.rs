@@ -13,8 +13,10 @@ use crate::language;
 use crate::note::Note;
 use crate::period::{HOME_PEEK, TYPING};
 use crate::platform::Behind;
-use crate::tests::{Bench, ReadOnly, answered, card};
+use crate::tests::{Bench, Fake, ReadOnly, answered, card};
 use crate::whole::FsExt;
+
+mod nand_programs;
 
 const LETTERS: &str = "kmtprvxehwqabzcn";
 
@@ -144,7 +146,7 @@ fn tick_saves_network_settings_off_thread_and_coalesces_concurrent_edits() {
     use server::config::WebTheme;
     use server::time::Formats;
 
-    use crate::tests::{Fake, SlowFs};
+    use crate::tests::SlowFs;
 
     let raw = card("tick-async-save");
     raw.mkdirs(dirs::APP).unwrap();
@@ -187,7 +189,7 @@ fn shut_down_flushes_pending_network_settings_synchronously() {
     use server::config::WebTheme;
     use server::time::Formats;
 
-    use crate::tests::{Fake, SlowFs};
+    use crate::tests::SlowFs;
 
     let raw = card("shutdown-flush-save");
     raw.mkdirs(dirs::APP).unwrap();
@@ -214,7 +216,7 @@ fn shut_down_waits_for_active_save_and_flushes_newer_network_edit() {
     use server::config::WebTheme;
     use server::time::Formats;
 
-    use crate::tests::{Fake, SlowFs};
+    use crate::tests::SlowFs;
 
     let raw = card("shutdown-race-save");
     raw.mkdirs(dirs::APP).unwrap();
@@ -267,7 +269,7 @@ fn tick_reaps_abandoned_upload_parts_off_thread_without_blocking() {
     use server::state::UploadTag;
     use server::time::Formats;
 
-    use crate::tests::{Fake, SlowFs};
+    use crate::tests::SlowFs;
 
     let raw = card("tick-async-reap");
     raw.mkdirs(dirs::APP).unwrap();
@@ -304,7 +306,7 @@ fn tick_reaps_abandoned_upload_parts_off_thread_without_blocking() {
 fn slow_bench(name: &str) -> (Bench, Arc<crate::tests::SlowFs>) {
     use server::time::Formats;
 
-    use crate::tests::{Fake, SlowFs};
+    use crate::tests::SlowFs;
 
     let raw = card(name);
     raw.mkdirs(dirs::APP).unwrap();
@@ -357,7 +359,7 @@ fn update_settings_and_apply_save_off_thread_and_coalesce() {
     use server::config::WebTheme;
     use server::time::Formats;
 
-    use crate::tests::{Fake, SlowFs};
+    use crate::tests::SlowFs;
 
     let raw = card("update-async-save");
     raw.mkdirs(dirs::APP).unwrap();

@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use server::browse::DirStatsCache;
 use server::card::dirs;
 use server::config::restart;
-use server::config::{Found, PORTS, Settings, Stored};
+use server::config::{Found, PORTS, Settings};
 use server::ds::twilight;
 use server::failure::{Failure, Fault};
 use server::net::Server;
@@ -163,9 +163,9 @@ impl App {
     /// Like `new`, with `keys` signing releases and the table.
     pub fn trusting(plat: Arc<dyn Platform>, sd: Arc<dyn Fs>, keys: Keys) -> App {
         let made = sd.mkdirs(dirs::APP);
-        let Stored { settings, found, set_pin } = Settings::load(sd.as_ref(), plat.default_formats());
+        let (state, found, set_pin) = settings::stored(plat.as_ref(), sd.as_ref());
+        let settings = state.settings();
         let is_settings_unread = matches!(found, Found::Unreadable(_));
-        let state = State::new(settings);
         state.set_battery_capacity(plat.battery_mah());
         // Before the first scan, so its statistics are noted.
         plat.set_verbose(state.wants_verbose());

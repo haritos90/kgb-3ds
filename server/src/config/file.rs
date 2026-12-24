@@ -7,7 +7,7 @@ use crate::storage::SETTINGS_FILE;
 use crate::time::Formats;
 use crate::{card, card::read_capped};
 
-use super::{Pin, Settings, registry};
+use super::{Pin, RetiredPins, Settings, registry};
 
 /// Far more than a settings file holds.
 const MAX_SETTINGS_BYTES: u64 = 0x1_0000;
@@ -30,6 +30,8 @@ pub struct Stored {
     pub found: Found,
     /// A hand-set PIN under PIN on: retired, and apps told.
     pub set_pin: Option<Pin>,
+    /// NAND PINs that programs may still send.
+    pub retired_nand_pins: RetiredPins,
 }
 
 impl Settings {
@@ -39,9 +41,13 @@ impl Settings {
         let parsed = |bytes: &[u8], found| {
             let text = String::from_utf8_lossy(bytes);
             let settings = Settings::parse(&text, console);
-            Stored { settings, found, set_pin: registry::set_pin(&text).filter(|_| settings.is_pin_enabled) }
+            let set_pin = registry::set_pin(&text).filter(|_| settings.is_pin_enabled);
+            Stored { settings, found, set_pin, retired_nand_pins: registry::retired_nand_pins(&text) }
         };
-        let defaults = |found| Stored { settings: Settings::defaults(console), found, set_pin: None };
+        let defaults = |found| {
+            let settings = Settings::defaults(console);
+            Stored { settings, found, set_pin: None, retired_nand_pins: RetiredPins::default() }
+        };
         let part = card::part_path(SETTINGS_FILE);
         let has_spare = card::metadata(fs, &part).is_ok_and(|entry| entry.is_some());
         match read(SETTINGS_FILE) {
@@ -57,6 +63,12 @@ impl Settings {
 
     /// Saves the settings whole; `console`'s formats stay unset.
     pub fn save(&self, fs: &dyn Fs, console: Formats) -> io::Result<()> {
-        card::write_whole(fs, SETTINGS_FILE, self.serialize(console).as_bytes())
+        self.save_beside(RetiredPins::default(), fs, console)
+    }
+
+    /// The same, with the `retired` NAND PINs.
+    pub fn save_beside(&self, retired: RetiredPins, fs: &dyn Fs, console: Formats) -> io::Result<()> {
+        let text = self.serialize(console) + &registry::retired_line(retired);
+        card::write_whole(fs, SETTINGS_FILE, text.as_bytes())
     }
 }

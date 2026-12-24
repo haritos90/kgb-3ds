@@ -366,6 +366,52 @@ fn a_program_sharing_an_address_gains_its_guesser_nothing() {
     }
 }
 
+/// Judged in `days`, from `mounts` PCs and `others`, pausing `rest`.
+fn beside_mounts(mounts: usize, others: usize, every: Duration, rest: Duration, days: u32) -> u32 {
+    let (throttle, start) = (Throttle::default(), Instant::now());
+    let pcs: Vec<IpAddr> = (0..mounts).map(|n| address(9000 + n)).collect();
+    // Each signed in once; then its PIN turned.
+    pcs.iter().for_each(|pc| throttle.admit(*pc, Realm::Nand, false, start));
+    let from: Vec<IpAddr> = (0..others).map(|n| address(1 + n)).chain(pcs.iter().copied()).collect();
+    let wait = |ip: IpAddr, now| throttle.wait(ip, Realm::Nand, now).unwrap_or_default();
+    let (mut now, mut asked, mut tried, mut judged) = (start, start, 0, 0);
+    while now < start + DAY * days {
+        while asked <= now {
+            let is_read =
+                |pc: &&IpAddr| throttle.read(**pc, Realm::Nand, "135791", 0, asked, |_| ((), false)).is_some();
+            pcs.iter().filter(is_read).for_each(|pc| throttle.keep_proof(*pc, asked));
+            asked += every;
+        }
+        if let Some(ip) = from.iter().find(|ip| wait(**ip, now).is_zero()) {
+            tried += 1;
+            let window = now.duration_since(start).as_secs() / PIN_TURN.as_secs();
+            let read = throttle.read(*ip, Realm::Nand, &format!("{tried:06}"), window, now, |reach| (reach, true));
+            judged += u32::from(matches!(read, Some((Realm::Nand, Some(_)))));
+        } else {
+            // Every address held: past the first end, and a rest.
+            now += from.iter().map(|ip| wait(*ip, now)).min().unwrap_or_default() + rest;
+        }
+    }
+    judged
+}
+
+#[test]
+fn a_mounted_pc_is_worth_one_guess_at_most() {
+    for (mounts, others) in [(1, 0), (1, 1), (1, 60), (2, 0), (2, 3), (8, 3)] {
+        for every in [1, 60].map(Duration::from_secs) {
+            let most = |days| {
+                let rests = [0, 1, 5, 60, 61].map(Duration::from_secs);
+                rests.map(|rest| beside_mounts(mounts, others, every, rest, days)).into_iter().max().unwrap_or_default()
+            };
+            let (one, seven, held) = (most(1), most(7), u32::try_from(mounts).unwrap_or_default());
+            assert!(
+                one <= STEADY_DAY + FIRST_BURST + held && seven <= STEADY_DAY * 7 + FIRST_BURST + held,
+                "{mounts} mounts, {others} others, {every:?}: {one}, {seven}"
+            );
+        }
+    }
+}
+
 /// How long a new address waits while `senders` repeat themselves.
 fn stale(throttle: &Throttle, senders: usize, minutes: u32) -> Vec<Option<Duration>> {
     let start = Instant::now();

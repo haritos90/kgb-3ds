@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use server::config::restart::{self, Split};
-use server::config::{Found, Pin, Question, Settings};
+use server::config::{Found, Pin, Question, Settings, Stored};
 use server::lock::LockExt;
 use server::platform::{Fs, Worker};
 use server::state::{Note as LogNote, State};
@@ -15,6 +15,7 @@ use server::views;
 use super::{App, storages};
 use crate::nav::Lane;
 use crate::note::Note;
+use crate::platform::Platform;
 
 /// Opens NAND storages off-thread, discarding stale toggles.
 #[derive(Default)]
@@ -96,6 +97,14 @@ impl Saver {
     pub(super) fn has_unsaved(&self) -> bool {
         self.has_unsaved.load(Ordering::Acquire)
     }
+}
+
+/// The state from the settings file, and how it stood.
+pub(super) fn stored(plat: &dyn Platform, sd: &dyn Fs) -> (Arc<State>, Found, Option<Pin>) {
+    let Stored { settings, found, set_pin, retired_nand_pins } = Settings::load(sd, plat.default_formats());
+    let state = State::new(settings);
+    state.recall_nand_pins(retired_nand_pins);
+    (state, found, set_pin)
 }
 
 impl App {
@@ -296,7 +305,8 @@ impl App {
     /// Saves synchronously during start or shutdown; false when refused.
     pub(super) fn save(&self, settings: &Settings) -> bool {
         let _guard = self.saver.views.card.locked();
-        let saved = settings.save(self.sd.as_ref(), self.plat.default_formats());
+        let retired = self.state.retired_nand_pins();
+        let saved = settings.save_beside(retired, self.sd.as_ref(), self.plat.default_formats());
         self.state.log_err(saved, LogNote::settings_not_saved).is_some()
     }
 
@@ -332,7 +342,7 @@ impl App {
         let started = self.saver.lane.start_as(self, Worker::Keep, move || {
             let _guard = views.card.locked();
             if has_settings {
-                let saved = state.settings().save(sd.as_ref(), formats);
+                let saved = state.settings().save_beside(state.retired_nand_pins(), sd.as_ref(), formats);
                 state.log_err(saved, LogNote::settings_not_saved);
             }
             views.save(sd.as_ref(), &state);

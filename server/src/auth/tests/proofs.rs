@@ -138,35 +138,26 @@ fn an_expired_nand_pin_is_answered_as_expired_and_counted_nowhere() {
 }
 
 #[test]
-fn a_program_with_the_nand_pin_is_let_in_for_two_windows_then_told_it_expired() {
-    let runtime = runtime(&with_nand(), "program-turns");
-    let program = [192, 168, 1, 33];
-    let mut answers = Vec::new();
-    for window in 1..=12 {
-        answers.push(status(&runtime, program, &mount("135791")));
-        show_nand(&runtime, window, 200_000 + window);
-    }
-    assert_eq!(answers[..3], [404, 404, 401], "no NAND folder here");
-    assert!(answers[2..].iter().all(|answer| *answer == 401), "{answers:?}");
-    assert!(logged(&runtime).iter().all(|line| !line.contains("wrong PIN")));
-    // Past the last kept window it is any wrong PIN.
-    assert_eq!(status(&runtime, program, &mount("135791")), 401);
-    assert!(logged(&runtime).iter().any(|line| line == "AUTH 192.168.1.33 try 1: wrong PIN"));
-}
-
-#[test]
-fn only_two_nand_pins_open_nand_at_any_moment() {
+fn two_nand_pins_open_nand_and_four_beside_two_programs() {
     let runtime = runtime(&with_nand(), "nand-odds");
+    let pc = [192, 168, 1, 33];
     show(&runtime, 0, 100_000);
-    (1..12).for_each(|window| show_nand(&runtime, window, 200_000 + window));
+    assert_eq!(status(&runtime, pc, &mount("135791")), 404, "no NAND folder here");
+    show_nand(&runtime, 1, 200_001);
+    assert_eq!(status(&runtime, pc, &mount("200001")), 404);
+    (2..12).for_each(|window| show_nand(&runtime, window, 200_000 + window));
     let settings = runtime.state.settings();
-    let opened = |typed: u32| proof::by_pin(&runtime, &settings, &format!("{typed:06}"), Realm::Nand);
     // Every PIN drawn, and values from all over the range.
     let typed: BTreeSet<u32> = (0..1_000_000).step_by(97).chain(200_000..200_020).chain([100_000, NAND_PIN]).collect();
-    let counted: Vec<Opened> = typed.into_iter().map(opened).filter(|opened| *opened != Opened::Wrong).collect();
-    let of = |wanted: Opened| counted.iter().filter(|opened| **opened == wanted).count();
-    assert_eq!((of(Opened::Into(Realm::Nand)), of(Opened::Expired(Realm::Nand))), (2, 10));
-    assert_eq!((of(Opened::Into(Realm::Normal)), of(Opened::Expired(Realm::Normal))), (0, 1));
+    for (program, open, expired) in [(None, 2, 10), (Some([192, 168, 1, 34]), 2, 10), (Some(pc), 4, 8)] {
+        let program = program.map(IpAddr::from);
+        let opened = |typed: &u32| proof::by_pin(&runtime, &settings, &format!("{typed:06}"), Realm::Nand, program);
+        let told: Vec<Opened> = typed.iter().map(opened).filter(|opened| *opened != Opened::Wrong).collect();
+        let of = |wanted: Opened| told.iter().filter(|opened| **opened == wanted).count();
+        let counts = (of(Opened::Into(Realm::Nand)) + of(Opened::Kept), of(Opened::Expired(Realm::Nand)));
+        assert_eq!(counts, (open, expired), "{program:?}");
+        assert_eq!((of(Opened::Into(Realm::Normal)), of(Opened::Expired(Realm::Normal))), (0, 1));
+    }
 }
 
 #[test]

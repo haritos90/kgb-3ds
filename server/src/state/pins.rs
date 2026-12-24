@@ -5,7 +5,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use super::{Realm, State};
-use crate::config::Pin;
+use crate::config::{Pin, RetiredPins};
 use crate::lock::LockExt;
 use crate::period::PIN_TURN;
 
@@ -28,7 +28,7 @@ struct Drawn {
 pub(crate) enum Typed {
     /// The PIN shown now or the one before.
     Taken,
-    /// Of the five minutes before those, or set by hand.
+    /// Of the five minutes before those, or retired.
     Expired,
     Wrong,
 }
@@ -86,7 +86,7 @@ impl Pins {
         &self,
         realm: Realm,
         window: u64,
-        retired: Option<Pin>,
+        retired: impl Iterator<Item = Pin>,
         random: impl FnMut(&mut [u8]) -> io::Result<()>,
     ) -> io::Result<Pin> {
         let mut drawer = self.drawn.locked();
@@ -118,11 +118,11 @@ impl Pins {
     }
 
     /// What `typed` is in `window`, timed alike whatever matches.
-    fn typed(&self, realm: Realm, window: u64, typed: &str, retired: Option<Pin>) -> Typed {
+    fn typed(&self, realm: Realm, window: u64, typed: &str, retired: RetiredPins) -> Typed {
         let drawer = self.drawn.locked();
         let window = drawer.current(window);
-        let retired = retired.map_or(0, |pin| u8::from(pin.matches(typed)));
-        // Bits, not booleans: no match ends the fold early.
+        // Bits, not booleans: no match ends a fold early.
+        let retired = retired.iter().fold(0_u8, |found, pin| found | u8::from(pin.matches(typed)));
         let (taken, expired) = drawer.of(realm).iter().fold((0_u8, retired), |(taken, expired), old| {
             let age = window - old.window;
             let is_match = u8::from(old.pin.matches(typed));
@@ -193,16 +193,18 @@ impl State {
         if self.screens() != Some(true) {
             return Ok(self.pins.newest(realm).map(|pin| ShownPin { pin, left }));
         }
-        let pin = self.pins.pin(realm, window(self.started, now), settings.retired_pin, random)?;
+        // Neither realm draws one that programs still send.
+        let nand = self.retired_nand_pins();
+        let retired = settings.retired_pin.into_iter().chain(nand.iter());
+        let pin = self.pins.pin(realm, window(self.started, now), retired, random)?;
         Ok(Some(ShownPin { pin, left }))
     }
 
     /// What `typed` is as `realm`'s PIN at `now`.
     pub(crate) fn typed_pin(&self, realm: Realm, typed: &str, now: Instant) -> Typed {
         let retired = match realm {
-            Realm::Normal => self.settings().retired_pin,
-            // One set by hand was a page PIN.
-            Realm::Nand => None,
+            Realm::Normal => RetiredPins::first_of(self.settings().retired_pin),
+            Realm::Nand => self.retired_nand_pins(),
         };
         self.pins.typed(realm, window(self.started, now), typed, retired)
     }
@@ -263,6 +265,13 @@ mod tests {
     /// Both PINs on, beside one set by hand.
     fn both() -> Settings {
         Settings { is_debug: true, is_nand_on: true, retired_pin: Pin::parse("112233"), ..Settings::default() }
+    }
+
+    /// Lit, with `both` and a retired NAND PIN.
+    fn lit_with_retired() -> Arc<State> {
+        let state = lit(&both());
+        state.recall_nand_pins(RetiredPins::first_of(Pin::parse("864209")));
+        state
     }
 
     /// The digits of a draw that must succeed.
@@ -334,13 +343,13 @@ mod tests {
     }
 
     #[test]
-    fn a_draw_for_either_realm_lands_on_no_pin_kept_for_any_or_the_retired_one() {
-        let state = lit(&both());
+    fn a_draw_for_either_realm_lands_on_no_pin_kept_or_retired_for_any() {
+        let state = lit_with_retired();
         assert_eq!(digits(state.page_pin(at(&state, 1), spelling(482_913))), "482913");
-        assert_eq!(digits(state.nand_pin(at(&state, 1), offering([112_233, 482_913, 135_791]))), "135791");
+        assert_eq!(digits(state.nand_pin(at(&state, 1), offering([112_233, 864_209, 482_913, 135_791]))), "135791");
         // Eleven windows on, both are expired and still kept.
         let late = at(&state, 11 * 30);
-        assert_eq!(digits(state.page_pin(late, offering([112_233, 135_791, 482_913, 246_802]))), "246802");
+        assert_eq!(digits(state.page_pin(late, offering([112_233, 864_209, 135_791, 482_913, 246_802]))), "246802");
         assert_eq!(digits(state.nand_pin(late, offering([246_802, 112_233, 135_791, 482_913, 975_310]))), "975310");
     }
 
@@ -358,6 +367,13 @@ mod tests {
         assert_eq!([as_nand(&state, "482913", 29), as_nand(&state, "112233", 29)], [Typed::Wrong; 2]);
         assert_eq!(digits(state.nand_pin(at(&state, 30), spelling(975_310))), "975310");
         assert_eq!([as_nand(&state, "135791", 59), as_nand(&state, "975310", 59)], [Typed::Taken; 2]);
+    }
+
+    #[test]
+    fn a_retired_nand_pin_is_expired_as_the_nand_pin_alone() {
+        let state = lit_with_retired();
+        assert_eq!([0, 360, 3600].map(|seconds| as_nand(&state, "864209", seconds)), [Typed::Expired; 3]);
+        assert_eq!(as_page(&state, "864209", at(&state, 1)), Typed::Wrong);
     }
 
     #[test]

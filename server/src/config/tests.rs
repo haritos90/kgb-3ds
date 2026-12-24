@@ -212,10 +212,26 @@ fn spelling<const N: usize>(digits: [u32; N]) -> impl FnMut(&mut [u8]) -> io::Re
 }
 
 #[test]
-fn a_fixed_nand_pin_of_an_older_version_is_read_as_nothing_and_saved_no_more() {
+fn a_fixed_nand_pin_of_an_older_version_opens_nothing_and_is_retired_once() {
     let read = parse("debug=on\nnand=on\nnand_pin=222222");
     assert_eq!(read, Settings { is_debug: true, is_nand_on: true, ..Settings::default() });
     assert!(read.has_nand_access() && !serialize(&read).contains("222222"), "{}", serialize(&read));
+    let text = b"port=8080\nretired_nand_pins=135791 000005\nnand_pin=222222\n";
+    let fs = card("retired", &[(SETTINGS_FILE, text)]);
+    let stored = Settings::load(&fs, CONSOLE);
+    stored.settings.save_beside(stored.retired_nand_pins, &fs, CONSOLE).unwrap();
+    let saved = crate::card::read_capped(&fs, SETTINGS_FILE, 0x1000).unwrap();
+    let saved = String::from_utf8(saved).unwrap();
+    assert!(saved.ends_with("\nretired_nand_pins=222222 135791 000005\n") && !saved.contains("\nnand_pin="), "{saved}");
+    let again = Settings::load(&fs, CONSOLE);
+    assert_eq!((again.settings, again.retired_nand_pins), (stored.settings, stored.retired_nand_pins));
+}
+
+#[test]
+fn of_a_damaged_line_of_retired_pins_what_is_a_pin_stays() {
+    let pins = |text: &str| registry::retired_line(registry::retired_nand_pins(text));
+    assert_eq!(pins("retired_nand_pins=12 135791,  000005 246802 x"), "retired_nand_pins=000005 246802\n");
+    assert_eq!([pins("retired_nand_pins="), pins("nand_pin=x"), pins("pin=on")], [""; 3]);
 }
 
 #[test]
