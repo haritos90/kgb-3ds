@@ -166,6 +166,22 @@ fn two_nand_pins_open_nand_and_four_beside_two_programs() {
 }
 
 #[test]
+fn a_right_nand_pin_that_meets_nand_access_going_off_is_expired_and_no_guess() {
+    let runtime = runtime(&with_nand(), "nand-going-off");
+    let pc = [192, 168, 1, 33];
+    assert_eq!(status(&runtime, pc, &mount("135791")), 404, "no NAND folder here");
+    show_nand(&runtime, 0, 246_802);
+    // The settings are off, and the PINs not yet spent.
+    let off = Settings { is_nand_on: false, ..runtime.state.settings() };
+    for (typed, is_basic) in [("135791", true), ("135791", false), ("246802", true), ("246802", false)] {
+        let opened = proof::by_pin(&runtime, &off, typed, Realm::Nand, Sender { ip: pc.into(), is_basic });
+        assert_eq!(opened, Opened::Expired(Realm::Nand), "{typed}, {is_basic}");
+        assert!(!Realm::ALL.into_iter().any(|asked| opened.is_guess(asked)));
+    }
+    assert_eq!(runtime.state.used_nand_pins(), 1, "none was used by it");
+}
+
+#[test]
 fn a_normal_proof_typing_the_nand_pin_in_a_pause_is_held_and_kept() {
     let runtime = runtime(&with_nand(), "normal-asks-nand");
     let phone = [192, 168, 1, 41];

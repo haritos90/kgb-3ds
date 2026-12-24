@@ -366,14 +366,33 @@ fn a_mount_passes_a_pause_until_a_wrong_pin_from_its_pc() {
 }
 
 #[test]
+fn a_mounts_own_pin_is_no_guess_past_a_pause_whatever_it_asks_for() {
+    let runtime = mountable(&with_nand(), "mount-own");
+    is_mounted(&runtime, PC, &FROM_PLAIN, MOUNTED, "plain");
+    turn(&runtime, 1..4, |_| ());
+    // Its PC mistypes in a browser, then types the page PIN.
+    assert_eq!(status(&runtime, PC, &typed("987653")), 401);
+    assert_eq!(status(&runtime, PC, &typed("100003")), 303);
+    pause(&runtime);
+    let before = logged(&runtime, "wrong PIN");
+    let root = mount(MOUNTED).replace("/!ctrnand", "/");
+    for _ in 0..12 {
+        assert_eq!([basic(MOUNTED), root.clone()].map(|head| status(&runtime, PC, &head)), [200, 207]);
+        // Its page PIN passes no pause into NAND.
+        assert_eq!(status(&runtime, PC, &mount(MOUNTED)), 429);
+    }
+    assert_eq!(logged(&runtime, "wrong PIN"), before);
+    assert_eq!(status(&runtime, PC, &typed("100003")), 303, "the page PIN after it");
+}
+
+#[test]
 fn past_a_pause_a_pin_in_use_answers_as_any_wrong_one() {
     let runtime = mountable(&with_nand(), "mount-oracle");
     is_mounted(&runtime, PC, &FROM_PLAIN, MOUNTED, "plain");
     turn(&runtime, 1..4, |_| ());
     is_mounted(&runtime, OTHER_PC, &FROM_PLAIN, "200003", "plain");
-    assert_eq!(status(&runtime, PC, &mount("987653")), 401);
     // Past a pause the page PIN's holder reads no other.
-    (60..68).chain([PC[3]]).for_each(|n| assert_eq!(status(&runtime, [192, 168, 1, n], &typed("100003")), 303));
+    (60..68).for_each(|n| assert_eq!(status(&runtime, [192, 168, 1, n], &typed("100003")), 303));
     pause(&runtime);
     let answer = |n: u8, head: &str| {
         let before = logged(&runtime, "wrong PIN");
@@ -384,8 +403,6 @@ fn past_a_pause_a_pin_in_use_answers_as_any_wrong_one() {
     assert!(answer(60, &basic("987650")).starts_with("HTTP/1.1 401"));
     assert_eq!(answer(61, &basic(MOUNTED)), answer(62, &basic("987651")));
     assert_eq!(answer(66, &basic("200003")), answer(67, &basic("987655")), "one still young");
-    // Its own PC, which erred before, is told no more.
-    assert_eq!(answer(PC[3], &basic(MOUNTED)), answer(64, &basic("987654")));
     // One in use nowhere is expired, and free.
     let before = logged(&runtime, "wrong PIN");
     (0..9).for_each(|_| assert!(reply(&runtime, [192, 168, 1, 65], &basic("200001")).contains("PIN expired")));

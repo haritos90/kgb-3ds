@@ -53,8 +53,8 @@ pub(super) fn by_pin(runtime: &Runtime, settings: &Settings, typed: &str, reach:
     let typed_as = |realm| runtime.state.typed_pin(realm, typed, Instant::now());
     let page = if settings.is_pin_enabled { typed_as(Realm::Normal) } else { Typed::Wrong };
     let has_nand = reach == Realm::Nand && settings.has_nand_access();
-    // A program's own PIN outlives its turn, there alone.
-    let is_kept = || has_nand && sender.is_basic && runtime.state.is_program(sender.ip, typed);
+    // A program sends its own PIN on, whatever it asks for.
+    let is_kept = || settings.has_nand_access() && sender.is_basic && runtime.state.is_program(sender.ip, typed);
     match (page, typed_as(Realm::Nand)) {
         (Typed::Taken, _) => Opened::Into(Realm::Normal),
         // The first to open takes it: another finds it expired.
