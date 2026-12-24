@@ -279,6 +279,8 @@ impl State {
         }
         if before.is_pin_enabled != after.is_pin_enabled {
             self.forget_page_pins();
+            // A NAND PIN still taken would sign in anew.
+            self.spend_pins(Realm::Nand);
             self.move_access();
         }
         if before != after {

@@ -140,12 +140,12 @@ fn logged(runtime: &Runtime, text: &str) -> usize {
 }
 
 /// Both PINs turn through `windows`, `each` acting in every one.
-fn turn(runtime: &Runtime, windows: std::ops::Range<u32>, each: impl FnMut(u32)) {
+fn turn(runtime: &Runtime, windows: impl IntoIterator<Item = u32>, each: impl FnMut(u32)) {
     turn_from(runtime, 200_000, windows, each);
 }
 
 /// The same, the NAND PINs counted up from `first`.
-fn turn_from(runtime: &Runtime, first: u32, windows: std::ops::Range<u32>, mut each: impl FnMut(u32)) {
+fn turn_from(runtime: &Runtime, first: u32, windows: impl IntoIterator<Item = u32>, mut each: impl FnMut(u32)) {
     for window in windows {
         show(runtime, window, 100_000 + window);
         show_nand(runtime, window, first + window);
@@ -208,17 +208,19 @@ fn a_mount_ends_with_every_nand_sign_in_and_signs_in_again() {
         ("pin-moved", pin_off_and_on),
     ];
     for (name, asked) in CLIENTS {
-        for (end, reset) in ends {
-            let what = format!("mount-{name}-{end}");
+        // The mount's PIN is still taken, or turned long ago.
+        for ((end, reset), age) in ends.into_iter().flat_map(|end| [(end, 0), (end, 2)]) {
+            let what = format!("mount-{name}-{end}-{age}");
             let runtime = mountable(&with_nand(), &what);
             is_mounted(&runtime, PC, asked, MOUNTED, &what);
-            turn(&runtime, 1..3, |_| ());
+            turn(&runtime, 1..=age, |_| ());
             reset(&runtime);
-            turn(&runtime, 3..LONG, |_| is_shut_out(&runtime, PC, asked, MOUNTED, &what));
+            is_shut_out(&runtime, PC, asked, MOUNTED, &what);
+            turn(&runtime, age + 1..=LONG, |_| is_shut_out(&runtime, PC, asked, MOUNTED, &what));
             assert_eq!(logged(&runtime, "wrong PIN"), 0, "{what}");
             let told = reply(&runtime, PC, &mount(MOUNTED));
             assert!(told.contains("PIN expired, enter the NAND PIN shown now"), "{what}: {told}");
-            let shown = format!("{}", 200_000 + LONG - 1);
+            let shown = format!("{}", 200_000 + LONG);
             is_mounted(&runtime, PC, asked, &shown, &what);
         }
     }

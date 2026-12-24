@@ -101,6 +101,7 @@ fn situations() -> Vec<Situation> {
             assert_eq!(status(&runtime, PRESENTER, &basic("000000")), 200);
             runtime.state.edit_settings(|settings| settings.is_pin_enabled = true);
             show(&runtime, 0, PAGE_PIN);
+            show_nand(&runtime, 0, NEXT_NAND_PIN);
             pause(&runtime);
             (runtime, String::new())
         }),

@@ -393,7 +393,7 @@ mod tests {
     }
 
     #[test]
-    fn nand_pins_shown_before_nand_access_moved_are_expired() {
+    fn nand_pins_shown_before_nand_access_or_the_pin_moved_are_expired() {
         let state = lit(&both());
         assert_eq!(digits(state.nand_pin(at(&state, 1), spelling(135_791))), "135791");
         state.edit_settings(|settings| settings.is_debug = false);
@@ -402,8 +402,13 @@ mod tests {
         assert_eq!(as_nand(&state, "135791", 2), Typed::Expired);
         // The same window draws again; other settings spend nothing.
         assert_eq!(digits(state.nand_pin(at(&state, 2), offering([135_791, 975_310]))), "975310");
-        state.edit_settings(|settings| (settings.port, settings.is_pin_enabled) = (8080, false));
+        state.edit_settings(|settings| settings.port = 8080);
         assert_eq!(as_nand(&state, "975310", 3), Typed::Taken);
+        for (is_on, next) in [(false, 246_802), (true, 135_792)] {
+            state.edit_settings(|settings| settings.is_pin_enabled = is_on);
+            assert_eq!(as_nand(&state, "975310", 3), Typed::Expired);
+            assert_eq!(digits(state.nand_pin(at(&state, 3), offering([975_310, next]))), next.to_string());
+        }
     }
 
     #[test]
