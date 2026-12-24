@@ -159,6 +159,7 @@ fn parse(bytes: &[u8]) -> Vec<String> {
 }
 
 /// Reads target paths, or a cut write's fallback.
+#[optimize(size)]
 fn load(fs: &dyn Fs) -> io::Result<Option<Loaded>> {
     match card::read_capped(fs, ASIDES_FILE, FILE_BYTES_MAX) {
         Ok(bytes) => return Ok(Some(Loaded { entries: parse(&bytes), from_fallback: false })),
@@ -192,6 +193,7 @@ fn clear_files(fs: &dyn Fs) -> io::Result<()> {
 }
 
 /// Writes `entries` to the journal, or removes it when empty.
+#[optimize(size)]
 fn save(fs: &dyn Fs, entries: &[String]) -> io::Result<()> {
     if entries.is_empty() {
         return clear_files(fs);
@@ -260,6 +262,7 @@ fn bring_back(fs: &dyn Fs, state: &Arc<State>, path: &str, aside: &str, is_free:
 }
 
 /// Removes one leftover aside; stops between files if cancelled.
+#[optimize(size)]
 fn drop_aside(fs: &dyn Fs, path: &str, transfer: &Transfer) -> io::Result<()> {
     pump::stop_if_cancelled(transfer)?;
     let entry = fs.stat(path)?;

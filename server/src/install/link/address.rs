@@ -54,6 +54,7 @@ pub(super) fn scheme_of(link: &str) -> Option<&str> {
 }
 
 /// A link without credentials, query or fragment, for display.
+#[optimize(size)]
 pub fn logged(link: &str) -> Cow<'_, str> {
     let link = link.split(['?', '#']).next().unwrap_or(link);
     // A later `://` is part of the path.
@@ -82,6 +83,7 @@ impl Address {
     }
 
     /// Reads `http[s]://host[:port][/path]`; other schemes are refused.
+    #[optimize(size)]
     pub fn parse(link: &str) -> Result<Address, Failure> {
         let scheme = scheme_of(link).ok_or(Failure::LinkInvalid)?;
         let is_secure = match scheme.to_ascii_lowercase().as_str() {

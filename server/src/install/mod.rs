@@ -177,6 +177,7 @@ impl Installer {
     }
 
     /// Like `start_trusting`, waiting `refresh_limit` for a list to refresh.
+    #[optimize(size)]
     fn start_waiting(
         system: Arc<dyn System>,
         sd: Arc<dyn Fs>,
@@ -334,6 +335,7 @@ impl Installer {
         .map(drop)
     }
     /// Queues a card package once `admit` lets it in.
+    #[optimize(size)]
     fn install_file_admitted(
         &self,
         source: &str,
@@ -377,6 +379,7 @@ impl Installer {
         Ok(is_lost.then_some(target))
     }
     /// Copies a `.3dsx` to where the Homebrew Launcher looks.
+    #[optimize(size)]
     pub fn place_homebrew(&self, source: &str) -> Result<String> {
         let name = paths::name(source);
         if !is_homebrew(name) {
@@ -423,6 +426,7 @@ impl Installer {
         self.record_ended(ended, &Crowd::silent());
     }
     /// Waits as a queued item, then installs holding the slot.
+    #[optimize(size)]
     fn install_now(
         &self,
         reader: &mut dyn pump::Source,

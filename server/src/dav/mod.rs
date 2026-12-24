@@ -127,6 +127,7 @@ pub(crate) fn make_dir(
 }
 
 /// Copies or moves on the card.
+#[optimize(size)]
 pub(crate) fn transfer(
     runtime: &Runtime,
     request: &Request,
@@ -190,6 +191,7 @@ enum Landing {
 }
 
 /// Lands `from` on `to`; the old goes to undo.
+#[optimize(size)]
 fn place(
     runtime: &Runtime,
     transfer: &Transfer,

@@ -73,6 +73,7 @@ fn read(fs: &dyn Fs, state: &State) -> io::Result<Vec<String>> {
 
 /// Writes the list; an empty one leaves no file.
 #[inline(never)]
+#[optimize(size)]
 fn save(fs: &dyn Fs, lines: &[String]) -> io::Result<()> {
     if lines.is_empty() {
         return match fs.remove_file(PARTS_FILE) {
@@ -166,6 +167,7 @@ impl State {
 
     /// Removes the unfinished copies in `folder`; false when some stay.
     #[inline(never)]
+    #[optimize(size)]
     fn clear_copies(&self, sd: &dyn Fs, folder: &str) -> bool {
         let mut spares = Vec::new();
         let listed = sd.list(folder, &mut |entry| {
@@ -189,6 +191,7 @@ impl State {
     }
 
     /// Puts the old `aside` back on the emptied `path`.
+    #[optimize(size)]
     pub(crate) fn put_back(&self, sd: &dyn Fs, aside: &str, path: &str) -> io::Result<()> {
         let mut listed = None;
         let read = self.edit_parts(sd, |lines| {
@@ -217,6 +220,7 @@ impl State {
     }
 
     /// Removes the parts and copies that an earlier run left.
+    #[optimize(size)]
     pub fn sweep_parts(self: &Arc<Self>, sd: &dyn Fs) {
         let mut listed = Vec::new();
         let read = self.edit_parts(sd, |lines| {

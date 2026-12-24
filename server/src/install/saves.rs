@@ -130,6 +130,7 @@ impl Drop for SaveGuard {
 }
 
 /// Decides overwrite vs replace and backs up saves before delete.
+#[optimize(size)]
 pub(super) fn prepare(
     system: &dyn System,
     sd: &dyn Fs,
@@ -157,6 +158,7 @@ pub(super) fn prepare(
     Ok((InstallMode::Replace, SaveGuard::none()))
 }
 
+#[optimize(size)]
 fn prepare_sd(
     system: &dyn System,
     sd: &dyn Fs,
@@ -229,6 +231,7 @@ fn prepare_dsiware(
     Ok((InstallMode::Replace, SaveGuard::dsiware(name, state, DsiWareBackup { game, backup, data_dir, files })))
 }
 
+#[optimize(size)]
 fn restore_sd_downgrade(
     system: &dyn System,
     sd: &dyn Fs,
@@ -250,6 +253,7 @@ fn restore_sd_downgrade(
     }
 }
 
+#[optimize(size)]
 fn restore_dsiware(system: &dyn System, sd: &dyn Fs, state: &State, name: &str, saved: &DsiWareBackup) -> SaveOutcome {
     let backup = &saved.backup;
     let from_dir = match saves::checked_dsiware(sd, &saved.game, backup) {
@@ -358,6 +362,7 @@ fn cap_utf16(text: &str, limit: usize) -> String {
     out.trim_end_matches([' ', '.']).to_string()
 }
 
+#[optimize(size)]
 fn game_for(system: &dyn System, title: u64, package_name: &str) -> Game {
     let mut listed = None;
     system.listed(&mut |all| {

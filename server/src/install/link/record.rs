@@ -105,6 +105,7 @@ impl Record {
     }
 
     /// The record's bytes; none when a field is unbounded.
+    #[optimize(size)]
     pub fn encode(&self) -> Option<Vec<u8>> {
         if !self.is_sound() {
             return None;
@@ -134,6 +135,7 @@ impl Record {
     }
 
     /// A record from its bytes; none when damaged or unknown.
+    #[optimize(size)]
     pub fn decode(bytes: &[u8]) -> Option<Record> {
         let body = bytes.len().checked_sub(SUM_BYTES).filter(|_| bytes.len() <= MOST_RECORD_BYTES)?;
         if Sha256::digest(&bytes[..body]).as_slice() != &bytes[body..] {

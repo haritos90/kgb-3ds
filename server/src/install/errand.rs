@@ -86,6 +86,7 @@ impl Turn<'_> {
     }
 
     /// Installs the CIA at `path` if `agree` lets it.
+    #[optimize(size)]
     pub fn install(&mut self, path: &str, name: &str, agree: Agree<'_>) -> Result<u64> {
         let installer = self.installer;
         let system = installer.system.as_ref();
@@ -154,6 +155,7 @@ impl Installer {
     }
 
     /// Runs a queued errand and records how it ended.
+    #[optimize(size)]
     pub(super) fn work_errand(&self, job: Job, errand: Box<dyn Errand>) {
         let Job { name, active: queued, .. } = job;
         let running = self.state.begin_install(None, &name, 0, queued.transfer.versions());

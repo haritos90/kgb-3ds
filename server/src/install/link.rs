@@ -74,6 +74,7 @@ fn content(head: &[u8]) -> Option<Content> {
 }
 
 /// Checks each line of `text` as a link; blanks skipped.
+#[optimize(size)]
 pub fn check(text: &str, own: &Own) -> Result<Vec<Verdict>> {
     let lines: Vec<&str> = text.lines().map(str::trim).filter(|line| !line.is_empty()).collect();
     if lines.is_empty() {
@@ -203,6 +204,7 @@ impl Installer {
     }
 
     /// Queues and keeps `text`'s passing links, all or none.
+    #[optimize(size)]
     pub fn install_links(&self, text: &str) -> Result<Vec<Verdict>> {
         let verdicts = self.check_links(text)?;
         let passed: Vec<&str> =

@@ -83,6 +83,7 @@ impl Installer {
 
     /// A CIA to a part if room allows, else streamed.
     #[expect(clippy::too_many_arguments, reason = "takes the HTTP answer state, package kind and backup sink")]
+    #[optimize(size)]
     fn begin_package(
         &self,
         at: &Try<'_>,
@@ -142,6 +143,7 @@ impl Installer {
     }
 
     /// A `.3dsx` or `.smdh` to a part, placed once whole.
+    #[optimize(size)]
     fn begin_homebrew(
         &self,
         at: &Try<'_>,
@@ -204,6 +206,7 @@ impl Installer {
     }
 
     /// The kept part a job goes on from, if any.
+    #[optimize(size)]
     pub(super) fn take_up(&self, at: &Try<'_>, running: &mut Active) -> Result<Option<Box<Going>>> {
         let _owned = self.downloads.locked();
         self.state.take_unfinished(at.id);

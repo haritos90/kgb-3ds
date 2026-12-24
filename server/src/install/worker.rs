@@ -94,6 +94,7 @@ impl Installer {
     }
 
     /// Makes install folders and drops earlier spools once.
+    #[optimize(size)]
     pub(super) fn prepare(&self) {
         // Cleaning that panicked once is not tried again.
         let has_failed = self.is_prepared.is_poisoned();
@@ -142,6 +143,7 @@ impl Installer {
         }
     }
     /// Waits for a job; none once stopped.
+    #[optimize(size)]
     fn next_job(&self) -> Option<(Job, Reservation<'_>)> {
         loop {
             let stopped = self.stopped.load(Ordering::Acquire);
@@ -190,6 +192,7 @@ impl Installer {
     }
 
     /// Installs one queued job and records how it went.
+    #[optimize(size)]
     fn work(&self, mut job: Job, _slot: Reservation<'_>) {
         if let Some(errand) = job.errand.take() {
             return self.work_errand(job, errand);

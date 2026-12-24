@@ -46,6 +46,7 @@ fn per_second(bytes: u64, time: Duration) -> u64 {
 }
 
 /// Writes `size` zeros in pooled blocks, as uploads do.
+#[optimize(size)]
 fn write_card(fs: &dyn Fs, room: &Room<'_>, transfer: &Transfer, block: &[u8], size: u64) -> io::Result<()> {
     card::ensure_dirs(fs, dirs::APP)?;
     let mut file = room.whole(fs, CARD_FILE, size)?;

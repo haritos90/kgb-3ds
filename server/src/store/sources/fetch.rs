@@ -74,6 +74,7 @@ pub(super) fn ask_info(web: &Web<'_>, link: &str) -> Result<Info> {
 
 impl Sources {
     /// Fetches `id`'s part file; none at the revision `known`.
+    #[optimize(size)]
     pub(super) fn fetch(&self, web: &Web<'_>, link: &str, id: StoreId, known: Option<i64>) -> Result<Option<Apps>> {
         let part = part_path(&id.file());
         let mut found = None;
@@ -105,6 +106,7 @@ impl Sources {
     }
 
     /// Room for a file of `length`, or for the longest.
+    #[optimize(size)]
     fn room(&self, length: Option<u64>) -> io::Result<Room<'_>> {
         let size = length.unwrap_or(MOST_FILE_BYTES);
         if size > MOST_FILE_BYTES {

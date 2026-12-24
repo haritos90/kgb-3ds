@@ -66,6 +66,7 @@ impl Installer {
     }
 
     /// Logs and lists an install as `ended` says it finished.
+    #[optimize(size)]
     pub(super) fn record_ended(&self, ended: Ended<'_>, crowd: &Crowd) {
         let Ended { name, size, versions, took, result, save_backup } = ended;
         match result {
@@ -108,6 +109,7 @@ impl Installer {
         });
     }
 
+    #[optimize(size)]
     pub(super) fn record_install(&self, install: FinishedInstall) {
         let (name, size) = (install.name.as_str(), install.size);
         match (&install.failure, &install.warning) {
@@ -125,6 +127,7 @@ impl Installer {
         self.state.finish_install(install);
     }
 
+    #[optimize(size)]
     pub(super) fn open(
         &self,
         prefix: &Prefix,
@@ -135,6 +138,7 @@ impl Installer {
         self.open_with(prefix, active, name, None, kept)
     }
 
+    #[optimize(size)]
     pub(super) fn open_with(
         &self,
         prefix: &Prefix,
@@ -183,6 +187,7 @@ impl Installer {
         Ok(room.map_err(undo::sd_full)?.installing(begin()?))
     }
 
+    #[optimize(size)]
     pub(super) fn close(
         &self,
         sink: Sink,
@@ -245,6 +250,7 @@ impl Installer {
 
     /// Like `consume`, reusing a backup carried from a parked upload.
     #[expect(clippy::too_many_arguments, reason = "takes reader, prefix, active, naming, counting and backup")]
+    #[optimize(size)]
     pub(super) fn consume_with(
         &self,
         reader: &mut dyn pump::Source,
@@ -262,6 +268,7 @@ impl Installer {
     }
 
     #[expect(clippy::too_many_arguments, reason = "feeds one package stream with optional carried save guard")]
+    #[optimize(size)]
     fn feed(
         &self,
         reader: &mut dyn pump::Source,

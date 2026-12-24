@@ -94,6 +94,7 @@ impl Going {
     }
 
     /// Into part `id`'s `file`, after the bytes `record` names.
+    #[optimize(size)]
     pub fn part(
         fs: Arc<dyn Fs>,
         file: Box<dyn FileWrite>,
@@ -171,6 +172,7 @@ impl Installer {
     }
 
     /// Installs or places what `going` holds whole.
+    #[optimize(size)]
     pub(super) fn complete(
         &self,
         going: Box<Going>,

@@ -129,6 +129,7 @@ struct Admitted {
 }
 
 /// Checks a body may come before it is read.
+#[optimize(size)]
 fn admit(runtime: &Runtime, request: &Request, path: &str) -> Result<Admitted> {
     refuse_if_closing(runtime)?;
     let span = span(request)?;
@@ -197,6 +198,7 @@ pub(crate) fn put(
     })
 }
 /// Takes the body into the part file and places it.
+#[optimize(size)]
 fn receive(
     runtime: &Runtime,
     connection: &mut Connection,
@@ -290,6 +292,7 @@ fn receive(
     placed.map(|()| Put::Done { has_replaced: to.replaces, undo })
 }
 /// Starts the part file, or reopens it for a resume.
+#[optimize(size)]
 fn open_part(
     runtime: &Runtime,
     to: &Incoming,
@@ -376,6 +379,7 @@ pub(crate) enum End {
     Unsaved(Fault),
 }
 /// Closes the sink after the pump, or cancels it.
+#[optimize(size)]
 pub(crate) fn finish(result: io::Result<u64>, sink: Sink, transfer: &Transfer, span: Option<Span>) -> End {
     if transfer.is_cancelled() {
         sink.cancel();
@@ -422,6 +426,7 @@ impl Limit {
 }
 impl<'a> Limited<'a> {
     /// Stops at the FAT limit, or after `most` bytes.
+    #[optimize(size)]
     pub fn for_card(reader: &'a mut dyn Source, most: Option<u64>, held: u64) -> Self {
         let (file, most) = (FAT_FILE_MAX_BYTES.saturating_sub(held), most.unwrap_or(u64::MAX));
         let full = if most < file { Limit::Space } else { Limit::FatFile };

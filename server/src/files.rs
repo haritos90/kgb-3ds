@@ -316,6 +316,7 @@ fn room_in<'a>(fs: &'a dyn Fs, state: &'a State, target: &str, bytes: u64) -> io
 }
 
 /// Weighs what `job` places; logs what keeps it from starting.
+#[optimize(size)]
 fn plan<'a>(
     fs: &'a dyn Fs,
     state: &'a Arc<State>,

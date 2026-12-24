@@ -43,6 +43,7 @@ impl Installer {
     }
 
     /// Ends a paused install.
+    #[optimize(size)]
     pub(super) fn expire(&self, parked: Parked, report: Report) {
         let Parked { live, sink, lease, .. } = parked;
         if let Some(lease) = lease {
@@ -82,6 +83,7 @@ impl Installer {
     }
 
     /// Drops a paused install; quiet drops carry any backup out.
+    #[optimize(size)]
     pub(super) fn discard(&self, name: &str, report: Report) -> Option<(u64, SaveGuard)> {
         let (parked, _slot) = self.take_parked(Holder::Direct, |parked| parked.live.name == name)?;
         parked.live.active.transfer.cancel();

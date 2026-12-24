@@ -93,6 +93,7 @@ fn copy_file(ends: Ends<'_>, from: &str, to: &str, transfer: Option<&Transfer>) 
 }
 
 /// The first `size` bytes of `from` into `to`.
+#[optimize(size)]
 fn pour(from: &mut dyn FileRead, to: &mut dyn FileWrite, size: u64, transfer: Option<&Transfer>) -> io::Result<()> {
     let mut buffer = Buffer::default();
     let mut offset = 0;

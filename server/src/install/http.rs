@@ -77,6 +77,7 @@ fn installed(done: &Installed) -> Reply<'static> {
 
 impl Installer {
     /// Ends a ranged request: installed, parked or failed.
+    #[optimize(size)]
     fn settle(
         &self,
         slot: Reservation<'_>,
@@ -148,6 +149,7 @@ fn presented(runtime: &Runtime, request: &Request) -> Result<Option<Release>> {
     }
 }
 /// Queues the card package `path` names, else the links sent.
+#[optimize(size)]
 pub(crate) fn post(
     runtime: &Runtime,
     request: &Request,
@@ -160,6 +162,7 @@ pub(crate) fn post(
     from_card(runtime, request)
 }
 /// Queues the card package `path` names; `delete=1` removes it after.
+#[optimize(size)]
 fn from_card(runtime: &Runtime, request: &Request) -> Result<Reply<'static>> {
     let raw = request.query("path").ok_or(Failure::MissingPath)?;
     let source = paths::normalize(&raw).ok_or(Failure::InvalidPath)?;
@@ -187,6 +190,7 @@ fn is_final(fault: &Fault) -> bool {
 }
 
 /// Takes the package named by what follows `install/`.
+#[optimize(size)]
 pub(crate) fn put(
     runtime: &Runtime,
     request: &Request,
@@ -209,6 +213,7 @@ pub(crate) fn put(
     result
 }
 /// Stores a `.3dsx` or DS file for its launcher.
+#[optimize(size)]
 fn place(
     runtime: &Runtime,
     request: &Request,
@@ -245,6 +250,7 @@ fn place(
     }
 }
 /// Installs a package as it arrives; spools behind another.
+#[optimize(size)]
 fn upload(
     runtime: &Runtime,
     request: &Request,
@@ -294,6 +300,7 @@ struct Fresh<'a> {
     span: Option<Span>,
     claimed: &'a Claimed,
 }
+#[optimize(size)]
 fn upload_fresh(
     runtime: &Runtime,
     request: &Request,
@@ -333,6 +340,7 @@ struct Direct<'a> {
     carried: Option<SaveGuard>,
 }
 /// Installs straight from the socket, holding the install slot.
+#[optimize(size)]
 fn direct(
     runtime: &Runtime,
     connection: &mut Connection,
@@ -367,6 +375,7 @@ fn pump_range(runtime: &Runtime, connection: &mut Connection, live: &mut Live, s
     pump::upload(runtime.system.as_ref(), Some(runtime.state.as_ref()), transfer, source, sink)
 }
 /// Continues a ranged install upload, direct or spooled.
+#[optimize(size)]
 fn resume(
     runtime: &Runtime,
     connection: &mut Connection,
@@ -392,6 +401,7 @@ fn resume(
     spool::respond(runtime, queued, &file, claimed)
 }
 /// Bytes held for a resumable install; ends a stalled one.
+#[optimize(size)]
 pub(crate) fn part(
     runtime: &Runtime,
     request: &Request,

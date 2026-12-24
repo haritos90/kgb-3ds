@@ -42,6 +42,7 @@ pub fn record_path(id: &str) -> String {
 }
 
 /// The last record, or the copy a cut swap left.
+#[optimize(size)]
 pub fn read_record(fs: &dyn Fs, id: &str) -> Option<Record> {
     let path = record_path(id);
     let read = |path: &str| card::read_capped(fs, path, MOST_RECORD_BYTES as u64).ok();

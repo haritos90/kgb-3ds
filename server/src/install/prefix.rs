@@ -65,6 +65,7 @@ impl Prefix {
         Self::read_as(reader, package(name)?)
     }
     /// Reads a package whose kind is already known.
+    #[optimize(size)]
     pub fn read_as(reader: &mut dyn Read, package: Package) -> Result<Self> {
         let mut buffer = Buffer::default();
         let mut length = 0;
@@ -143,6 +144,7 @@ impl Prefix {
         Versions { from, to: self.version.map(Version::of_title), ..Versions::default() }
     }
     /// Lets a package of this app from the network in.
+    #[optimize(size)]
     pub fn vouch(&mut self, system: &dyn Titles, presented: Option<Release>) -> Result<()> {
         // Its update title would run in its place.
         if !self.identity().is_ours(system) {
@@ -190,6 +192,7 @@ impl Prefix {
         if listed == Some(true) { sum.max(whole) } else { whole }
     }
     /// Refuses what this console never installs, or not now.
+    #[optimize(size)]
     pub fn refuse(&self, system: &dyn System) -> Result<()> {
         let own = self.is_own(system);
         if own && !(system.replaces_itself() && self.package == Package::Cia) {

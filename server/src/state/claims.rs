@@ -86,6 +86,7 @@ pub struct UploadClaim {
 
 impl UploadClaim {
     /// Reserves the path while this ranged upload waits paused.
+    #[optimize(size)]
     pub fn hold_part(&self, total: u64, peer: IpAddr, tag: UploadTag, file: Option<String>) -> u64 {
         let (lease, evicted, wake) = {
             let mut claims = self.state.claims.locked();
@@ -156,6 +157,7 @@ pub struct Claimed {
 
 impl State {
     /// Reserves an upload path; `is_takeover` ends a stalled holder first.
+    #[optimize(size)]
     pub fn claim(
         self: &Arc<Self>,
         path: &str,
@@ -200,6 +202,7 @@ impl State {
     }
 
     /// Reserves `path` for an upload, resume, probe or delete.
+    #[optimize(size)]
     pub fn claim_upload(
         self: &Arc<Self>,
         path: &str,
@@ -353,6 +356,7 @@ impl State {
     }
 
     /// Drops idle file-backed held parts and queues their removal.
+    #[optimize(size)]
     pub fn abandon_idle_parts(&self) {
         let wake = {
             let mut claims = self.claims.locked();
@@ -388,6 +392,7 @@ impl State {
     }
 
     /// Claims each idle abandoned part file for safe removal.
+    #[optimize(size)]
     pub fn take_abandoned_parts(self: &Arc<Self>) -> Vec<(UploadClaim, String)> {
         let mut claims = self.claims.locked();
         claims.purge_expired(Instant::now());
@@ -415,6 +420,7 @@ impl State {
     }
 
     /// Removes idle abandoned part files under per-path claims.
+    #[optimize(size)]
     pub fn reap_abandoned(self: &Arc<Self>, sd: &dyn Fs) {
         for (claim, file) in self.take_abandoned_parts() {
             self.log_err(claim.drop_part(sd, sd, &file), |cause| Note::remove_failed(&file, cause));

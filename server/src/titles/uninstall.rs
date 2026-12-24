@@ -19,6 +19,7 @@ pub struct Removal {
 }
 
 /// One job `name` removes `parts`; the first failure comes back.
+#[optimize(size)]
 pub fn uninstall(system: &dyn Titles, state: &Arc<State>, name: &str, parts: &[Removal]) -> io::Result<()> {
     let total = parts.iter().map(|part| part.size).sum();
     let job = Job::new(Kind::Uninstall, Subject::Title(name.into()));

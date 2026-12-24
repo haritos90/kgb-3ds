@@ -104,6 +104,7 @@ struct Hashed<'a> {
 }
 
 /// Pass one; refused before it when the result cannot fit.
+#[optimize(size)]
 fn hashed<'a>(
     fs: &'a dyn Fs,
     state: &'a State,
@@ -125,6 +126,7 @@ fn hashed<'a>(
 }
 
 /// Pass two into a new file, named once whole.
+#[optimize(size)]
 fn write(
     fs: &dyn Fs,
     state: &State,
@@ -152,6 +154,7 @@ fn write(
 }
 
 /// Converts `source` as a job named `name`; logs the end.
+#[optimize(size)]
 pub fn run(fs: &dyn Fs, state: &Arc<State>, source: &mut dyn Source, name: &str, chain: &[u8], output: Output) {
     let active = state.begin(job(name), 0, Reach::Anywhere);
     let written = match (hashed(fs, state, source, chain, output, &active.transfer), output) {

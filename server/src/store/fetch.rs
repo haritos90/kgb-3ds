@@ -91,6 +91,7 @@ impl Web<'_> {
     }
 
     /// Downloads `link` to `path`; a failure leaves no file.
+    #[optimize(size)]
     pub fn download(&self, link: &str, path: &str) -> Result<()> {
         let got = self.get(link, &mut |length, body| {
             let size = length.unwrap_or(0);

@@ -283,6 +283,7 @@ impl Target for Destination<'_> {
     }
 
     /// Plans room for `total` bytes; makes the spare folder.
+    #[optimize(size)]
     fn begin(&self, total: u64) -> io::Result<()> {
         self.room.set(Room::at(self.sd, self.state, self.root, total, 0)?).ok();
         self.transfer.set_total(total);
@@ -334,6 +335,7 @@ pub fn job(archive: &str) -> Job {
     Job::new(Kind::Extract, Subject::Name(paths::name(archive).into()))
 }
 
+#[optimize(size)]
 fn extract_with_budget(
     fs: &dyn Fs,
     sd: &dyn Fs,

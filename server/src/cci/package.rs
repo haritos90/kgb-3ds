@@ -141,6 +141,7 @@ pub struct Plan {
 
 impl Plan {
     /// Refused when the game's extended header is not plain.
+    #[optimize(size)]
     pub fn new(source: &mut dyn Source) -> io::Result<Plan> {
         let cartridge = source.cartridge().clone();
         let exheader = cartridge.exheader.as_deref().filter(|exheader| exheader.len() == EXHEADER_BYTES);

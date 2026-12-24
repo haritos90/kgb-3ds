@@ -58,6 +58,7 @@ pub(super) fn fits(runtime: &Runtime, total: Option<u64>) -> Result<()> {
 }
 
 /// Starts a spool file with the bytes read so far.
+#[optimize(size)]
 pub(super) fn start(
     runtime: &Runtime,
     connection: &mut Connection,
@@ -101,6 +102,7 @@ fn resume_spool_head(
 }
 
 /// Appends a later range to its spool file.
+#[optimize(size)]
 pub(super) fn append(
     runtime: &Runtime,
     connection: &mut Connection,
@@ -141,6 +143,7 @@ fn pass_on(mut active: Active, spooled: &Result<Spooled>, claimed: &Claimed, to:
 }
 
 /// Streams the body into the spool; queues it once whole.
+#[optimize(size)]
 fn pump_into(
     runtime: &Runtime,
     connection: &mut Connection,
@@ -202,6 +205,7 @@ fn pump_into(
 }
 
 /// Answers a spooled range; a final failure drops it.
+#[optimize(size)]
 pub(super) fn respond(
     runtime: &Runtime,
     spooled: Result<Spooled>,

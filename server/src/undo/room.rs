@@ -110,6 +110,7 @@ impl<'a> Room<'a> {
     }
 
     /// Plans `size` bytes; entries leave as they are written.
+    #[optimize(size)]
     pub fn plan(fs: &'a dyn Fs, state: &'a State, size: u64, reserve: u64) -> io::Result<Room<'a>> {
         Room::of((Of::Lent(fs), Of::Lent(state)), (size, reserve), Takes::Later, None)
     }
@@ -174,6 +175,7 @@ impl<'a> Room<'a> {
     }
 
     /// Lets `bytes` come, the oldest entries leaving for them.
+    #[optimize(size)]
     pub(super) fn take(&self, bytes: u64) -> io::Result<()> {
         if self.state.rooms().take(self.id, bytes, self.reserve).is_ok() {
             return Ok(());

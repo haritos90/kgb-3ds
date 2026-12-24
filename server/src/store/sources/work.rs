@@ -206,6 +206,7 @@ impl Sources {
         }
     }
 
+    #[optimize(size)]
     fn run(&self, ask: Ask) {
         let Ask { id, is_new, reach, row, .. } = ask;
         let job = row.transfer.job().clone();
@@ -240,6 +241,7 @@ impl Sources {
     }
 
     /// Fetches a listed store, and lists what came.
+    #[optimize(size)]
     fn renew(&self, web: &Web<'_>, id: StoreId, is_new: bool) -> Result<()> {
         let listed = self.load()?.iter().find(|source| source.id == id).cloned();
         let old = match listed {

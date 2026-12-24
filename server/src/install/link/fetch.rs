@@ -169,6 +169,7 @@ impl Installer {
     }
 
     /// Asks once, following redirects, and writes what the answer allows.
+    #[optimize(size)]
     fn try_link(
         &self,
         at: &Try<'_>,
@@ -217,6 +218,7 @@ impl Installer {
     }
 
     /// Writes what one answer allows after what is held.
+    #[optimize(size)]
     fn answered(
         &self,
         at: &Try<'_>,

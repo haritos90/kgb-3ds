@@ -84,6 +84,7 @@ pub(super) fn overlaps(first: &str, second: &str) -> bool {
 }
 
 /// Whether `ask` may end a stalled active writer on `path`.
+#[optimize(size)]
 pub(super) fn can_takeover(writer: &Writer, path: &str, ask: &UploadAsk<'_>) -> bool {
     if writer.path != path || !writer.is_ranged || writer.stream.is_none() {
         return false;
@@ -137,6 +138,7 @@ impl Claims {
     }
 
     /// Drops expired idle held parts and queues their files.
+    #[optimize(size)]
     pub(super) fn purge_expired(&mut self, now: Instant) -> bool {
         let mut added = false;
         let mut kept = Vec::with_capacity(self.parts.len());
@@ -249,6 +251,7 @@ pub(super) struct Picked {
 }
 
 /// Checks `ask` against any held part on `path`.
+#[optimize(size)]
 pub(super) fn pick_held(
     claims: &mut Claims,
     path: &str,

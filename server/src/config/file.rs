@@ -67,6 +67,7 @@ impl Settings {
     }
 
     /// The same, with the `retired` NAND PINs.
+    #[optimize(size)]
     pub fn save_beside(&self, retired: RetiredPins, fs: &dyn Fs, console: Formats) -> io::Result<()> {
         let text = self.serialize(console) + &registry::retired_line(retired);
         card::write_whole(fs, SETTINGS_FILE, text.as_bytes())?;
