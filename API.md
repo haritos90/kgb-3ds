@@ -235,7 +235,7 @@ An install that took the installed DSiWare titles past the HOME Menu's 40 is sti
 `cancel` answers `{"cancelled":1,"skipped":0}` for a job it stopped, and `{"cancelled":0,"skipped":1}` for a job only the console may cancel; `screens` and `when_done` answer 204. A plan of `power_off` with no job running answers:
 
 ```
-{"code":"no_activity","error":"No activity running","fix":"Refresh the list"}
+{"code":"no_activity","error":"No job running","fix":"Refresh the list"}
 ```
 
 ### Files and folders
@@ -780,7 +780,7 @@ Every failure has a `code` and a status. `error` is the English text of the defa
 | `transfers_running` | 409 | Transfers are running |
 | `unsaved_text` | 409 | The console holds unsaved text |
 | `sweep_running` | 409 | Unused tickets are being removed |
-| `no_activity` | 409 | No activity running |
+| `no_activity` | 409 | No job running |
 | `list_older` | 409 | Table older than the last one |
 | `not_adjustable` | 409 | Not adjustable here |
 | `cancelled` | 409 | Cancelled |

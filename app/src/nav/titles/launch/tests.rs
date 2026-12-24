@@ -171,10 +171,7 @@ fn toned(prompt: Prompt) -> Vec<(String, Tone)> {
 
 /// The warning lines a launch adds for `jobs` running.
 fn cancelled(jobs: &str) -> [(String, Tone); 2] {
-    [
-        ("Warning".to_string(), Tone::Warn),
-        (format!("Still running activity items: {jobs}, will be cancelled."), Tone::Muted),
-    ]
+    [("Warning".to_string(), Tone::Warn), (format!("Still running jobs: {jobs}, will be cancelled."), Tone::Muted)]
 }
 
 #[test]

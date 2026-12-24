@@ -170,7 +170,7 @@ pub fn delete_cancel_bottom() -> BottomScreen {
 fn countdown() -> Notice {
     Notice {
         title: own("Powering off in 7 s"),
-        lines: vec![Line::new(own("All Activities are done"), Tone::Muted)],
+        lines: vec![Line::new(text(Label::WhenDoneEnded), Tone::Muted)],
         progress: Some(Progress { done: 3, total: 10 }),
         actions: vec![Command::new(Key::B, own("Cancel")), Command::new(Key::Y, own("Power off now"))],
         pressed: None,

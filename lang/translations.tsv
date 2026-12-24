@@ -624,7 +624,7 @@ value_fifteen_minutes	BOLD	170	23	15 min
 setting_touch_delay	BODY	110	15	Debounce delay
 setting_touch_delay_note	SMALL	1068	180	Debounce delay helps to use the touchscreen by merging multiple touches into one if the delay between them is shorter than the specified time.
 setting_job_led	BODY	170	24	LED when work ends
-setting_job_led_note	SMALL	1068	180	Blinks green when all background activity items ended successfully, amber if at least one failed, and blue while an install waits for an answer. A press or touch puts it out.
+setting_job_led_note	SMALL	1068	180	Blinks green when all background jobs ended successfully, amber if at least one failed, and blue while an install waits for an answer. A press or touch puts it out.
 setting_editor_keys	BODY	170	24	Editor keys
 setting_editor_keys_note	SMALL	1068	180	Standard types with the keys on the touch screen. Vim adds modes and commands and is experimental. A change applies the next time a file opens in the editor.
 value_standard	BOLD	170	23	Standard
@@ -892,21 +892,21 @@ job_left	SMALL	90	15	{} left
 jobs_left	SMALL	136	23	{} left in all
 jobs_none	SMALL	136	23	Nothing running
 job_busy	SMALL	110	18	Busy
-when_done_title	TITLE	200	22	When Activities are done
+when_done_title	TITLE	200	22	When jobs are done
 when_done_nothing	BODY	120	17	Nothing
 when_done_exit	BODY	120	17	Exit KGB
 when_done_restart	BODY	120	17	Restart
 when_done_power_off	BODY	120	17	Power off
-when_done_effect_nothing	BODY	360	51	Activities finish and KGB stays open.
-when_done_effect_exit	BODY	360	51	KGB will close when Activities are completed.
-when_done_effect_restart	BODY	360	51	Console will restart when Activities are completed.
-when_done_effect_power_off	BODY	360	51	Console will turn off when Activities are completed.
+when_done_effect_nothing	BODY	360	51	Jobs finish and KGB stays open.
+when_done_effect_exit	BODY	360	51	KGB will close when jobs are completed.
+when_done_effect_restart	BODY	360	51	Console will restart when jobs are completed.
+when_done_effect_power_off	BODY	360	51	Console will turn off when jobs are completed.
 when_done_note_exit	SMALL	120	20	Exit when done
 when_done_note_restart	SMALL	120	20	Restart when done
 when_done_note_power_off	SMALL	120	20	Power off when done
 when_done_restarting	BIG	360	27	Restarting in {} s
 when_done_powering_off	BIG	360	27	Powering off in {} s
-when_done_ended	BODY	360	51	All Activities are done
+when_done_ended	BODY	360	51	All jobs are done
 when_done_planned_exit	BODY	336	48	Exit planned. See or cancel it in the {tab_home} tab.
 when_done_planned_restart	BODY	336	48	Restart planned. See or cancel it in the {tab_home} tab.
 when_done_planned_power_off	BODY	336	48	Power off planned. See or cancel it in the {tab_home} tab.
@@ -1353,7 +1353,7 @@ prompt_launch_closes	BODY	260	37	Closes KGB
 prompt_launch_homebrew	BODY	520	74	This is .3dsx homebrew, requires Homebrew Launcher
 prompt_launch_closes_opens	BODY	260	37	Closes KGB and opens the launcher
 prompt_launch_warning	BODY	260	37	Warning
-prompt_launch_cancels	BODY	520	74	Still running activity items: {}, will be cancelled.
+prompt_launch_cancels	BODY	520	74	Still running jobs: {}, will be cancelled.
 prompt_launch_ds	BODY	260	37	Closes KGB; TWiLight Menu++ starts it
 prompt_launch_ds_autorun	BODY	520	74	Until KGB runs again, TWiLight Menu++ starts this game first
 prompt_launch_core	BODY	520	74	Closes KGB; RetroArch starts it with {}
@@ -1495,11 +1495,11 @@ running_scans	BODY	260	37	{} scan|{} scans
 running_checks	BODY	260	37	{} update check|{} update checks
 when_done_server	BODY	120	17	Apply settings
 when_done_control_server	SMALL	60	10	Settings
-when_done_effect_server	BODY	360	51	Server will restart when Activities are completed.
+when_done_effect_server	BODY	360	51	Server will restart when jobs are completed.
 when_done_planned_server	BODY	520	74	Server restart planned. See or cancel it in the {tab_home} tab.
 setting_after_restart	BODY	120	17	(after restart)
 setting_value_after_restart	SMALL	170	28	{} (after restart)
-log_server_restart_planned	SMALL	316	53	RESTART server when Activities end
+log_server_restart_planned	SMALL	316	53	RESTART server when jobs end
 button_background	BOLD	200	27	Move to background
 diag_sd_cluster	SMALL	130	22	SD cluster
 diag_sd_card	SMALL	130	22	SD card
@@ -1796,7 +1796,7 @@ error_already_closing	SMALL	316	53	already closing
 error_transfers_running	SMALL	316	53	transfers are running
 error_unsaved_text	SMALL	316	53	the console holds unsaved text
 error_sweep_running	SMALL	316	53	unused tickets are being removed
-error_no_activity	SMALL	316	53	no activity running
+error_no_activity	SMALL	316	53	no job running
 error_not_adjustable	SMALL	316	53	not adjustable here
 error_cancelled	SMALL	316	53	cancelled
 error_console_only	SMALL	316	53	only the console can press now

@@ -76,7 +76,7 @@ fn the_notes_say_what_each_setting_asked_for() {
         ),
         (
             "job_led",
-            "Blinks green when all background activity items ended successfully, amber if at least one failed, and blue while an install waits for an answer. A press or touch puts it out.",
+            "Blinks green when all background jobs ended successfully, amber if at least one failed, and blue while an install waits for an answer. A press or touch puts it out.",
         ),
         (
             "editor_keys",

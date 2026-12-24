@@ -18,7 +18,7 @@ fn running() -> String {
     language.join(Label::ListPair, &parts)
 }
 
-/// Y restarts now, or with Activities once they end.
+/// Y restarts now, or once the jobs end.
 fn prompt(is_busy: bool) -> Prompt {
     let mut lines = vec![Line::new(text(Label::PromptRestartApplies), Tone::Plain)];
     if is_busy {

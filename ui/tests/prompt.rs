@@ -228,11 +228,11 @@ fn a_card_with_an_icon_and_many_rows_stays_on_the_screen() {
 }
 
 #[test]
-fn a_3dsx_launch_question_takes_three_rows_and_the_jobs_warning_three_more() {
+fn a_3dsx_launch_question_takes_three_rows_and_the_jobs_warning_two_more() {
     let cases = [
         ("titles-panel-file-launch", vec![2, 1]),
-        ("titles-panel-file-launch-busy", vec![2, 1, 1, 2]),
-        ("titles-panel-file-launch-busy-no-icon", vec![2, 1, 1, 2]),
+        ("titles-panel-file-launch-busy", vec![2, 1, 1, 1]),
+        ("titles-panel-file-launch-busy-no-icon", vec![2, 1, 1, 1]),
     ];
     for (name, expected) in cases {
         let screen = sample(name);
