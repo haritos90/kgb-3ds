@@ -40,7 +40,7 @@ fn ordered(opened: &Opened, at: usize) -> Result<Order> {
 fn install(shop: &Shop, id: StoreId, row: usize) -> Result<()> {
     let catalogue = shop.sources.catalogue(id).unwrap();
     let opened = shop.sources.open(id, &catalogue, row).unwrap();
-    let follow = shop.sources.install(&shop.rig.store, ordered(&opened, 0)?)?;
+    let follow = shop.sources.install(&shop.rig.store, ordered(&opened, 0)?, None)?;
     shop.rig.end(&follow)
 }
 
@@ -77,7 +77,7 @@ fn a_removed_stores_waiting_scripts_never_run() {
     publish(&shop, &[("paper.png", b"1")]);
     let open = |id: StoreId| shop.sources.open(id, &shop.sources.catalogue(id).unwrap(), 0).unwrap();
     let (gone, stays) = (open(id), open(second));
-    let install = |opened: &Opened| shop.sources.install(&shop.rig.store, ordered(opened, 0).unwrap());
+    let install = |opened: &Opened| shop.sources.install(&shop.rig.store, ordered(opened, 0).unwrap(), None);
     let ask: [(&str, &[&str]); 1] = [("promptMessage", &["message", "Go on?", "count", "0"])];
     let first = shop.rig.start(order("First", "a", &ask));
     question(&first);
@@ -99,7 +99,7 @@ fn a_script_under_way_outlives_its_store() {
         {"type":"mkdir","directory":"/made"}]}"#;
     let (shop, id) = stocked("removed-running", &[ask]);
     let opened = shop.sources.open(id, &shop.sources.catalogue(id).unwrap(), 0).unwrap();
-    let follow = shop.sources.install(&shop.rig.store, ordered(&opened, 0).unwrap()).unwrap();
+    let follow = shop.sources.install(&shop.rig.store, ordered(&opened, 0).unwrap(), None).unwrap();
     question(&follow);
     shop.remove(id).unwrap();
     answer(&follow, true);
@@ -162,7 +162,7 @@ fn a_run_shows_the_name_its_store_gives() {
     let (shop, id) = stocked("shown-name", &[&entry("Paper")]);
     publish(&shop, &[("paper.png", b"1")]);
     let opened = shop.sources.open(id, &shop.sources.catalogue(id).unwrap(), 0).unwrap();
-    let follow = shop.sources.install(&shop.rig.store, ordered(&opened, 0).unwrap()).unwrap();
+    let follow = shop.sources.install(&shop.rig.store, ordered(&opened, 0).unwrap(), None).unwrap();
     shop.rig.end(&follow).unwrap();
     assert_eq!((&follow.origin, follow.app.as_str()), (&id.origin(), "Paper"));
     let name = |row: Finished| if let Finished::Install(row) = row { Some(row.name) } else { None };

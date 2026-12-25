@@ -20,7 +20,7 @@ use crate::failure::{Failure, Fault, Result};
 use crate::lock::LockExt;
 use crate::platform::{Fs, System};
 use crate::pump::Reader;
-use crate::state::{Note, State, Transfer};
+use crate::state::{Announced, Note, State, Transfer};
 use crate::storage::STORES_FILE;
 use identity::{StoreId, shown};
 use lang::{Label, Language};
@@ -263,14 +263,14 @@ impl Sources {
         if app.release.name == release.name { Ok(Opened { store: id, app }) } else { Err(changed()) }
     }
 
-    /// Queues an added store's `order` while the store is listed.
-    pub fn install(&self, store: &Store, order: Order) -> Result<Arc<Follow>> {
+    /// Queues a listed store's `order` in `row`.
+    pub fn install(&self, store: &Store, order: Order, row: Option<Announced>) -> Result<Arc<Follow>> {
         let origin = order.origin.clone();
         let is_listed = || self.list().iter().any(|source| source.id.origin() == origin);
         if !is_listed() {
             return Err(changed());
         }
-        let follow = store.queue(order)?;
+        let follow = store.queue(order, row)?;
         if is_listed() {
             return Ok(follow);
         }

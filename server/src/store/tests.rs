@@ -233,7 +233,7 @@ impl Rig {
 
     /// Queues `order`, whose sheet named nothing.
     pub fn start_unnamed(&self, order: Order) -> Arc<Follow> {
-        self.store.queue(order).unwrap()
+        self.store.queue(order, None).unwrap()
     }
 
     /// Waits until `follow` ends and its row is recorded.

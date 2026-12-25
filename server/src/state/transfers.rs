@@ -77,8 +77,6 @@ pub struct Transfer {
     needs_seed: AtomicBool,
     /// Its script waits for a person's answer.
     pub(super) is_asking: AtomicBool,
-    /// Listed before its work was queued.
-    pub(super) is_announced: AtomicBool,
     pub(super) steps: Mutex<Steps>,
     /// DSiWare titles held past 40; zero for none.
     dsiware: AtomicU32,
@@ -425,7 +423,6 @@ impl State {
             fills_part: AtomicBool::new(false),
             needs_seed: AtomicBool::new(false),
             is_asking: AtomicBool::new(false),
-            is_announced: AtomicBool::new(false),
             steps: Mutex::default(),
             dsiware: AtomicU32::new(0),
             undo: AtomicU32::new(0),

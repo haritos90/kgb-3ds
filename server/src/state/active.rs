@@ -2,7 +2,6 @@
 
 use std::net::IpAddr;
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
 use std::time::Instant;
 
 use super::claims::install_claim_key;
@@ -107,11 +106,21 @@ impl Drop for Active {
 pub struct Announced {
     state: Arc<State>,
     transfer: Arc<Transfer>,
+    /// Its queued work holds the row now.
+    is_queued: bool,
+}
+
+impl Announced {
+    /// As `begin_queued`, in this very row.
+    pub fn begin(mut self) -> Active {
+        self.is_queued = true;
+        Active { state: self.state.clone(), transfer: self.transfer.clone(), owes_row: false, lease: None }
+    }
 }
 
 impl Drop for Announced {
     fn drop(&mut self) {
-        if self.transfer.is_announced.swap(false, Ordering::AcqRel) {
+        if !self.is_queued {
             self.state.unlist(&self.transfer);
         }
     }
@@ -120,21 +129,9 @@ impl Drop for Announced {
 impl State {
     /// Lists `name` as waiting, before a worker queues it.
     pub fn announce(self: &Arc<Self>, name: &str) -> Announced {
-        let transfer = self.transfer(None, waiting(name), 0, 0, Reach::Anywhere);
-        transfer.is_announced.store(true, Ordering::Release);
-        let transfer = Arc::new(transfer);
+        let transfer = Arc::new(self.transfer(None, waiting(name), 0, 0, Reach::Anywhere));
         self.transfers.locked().push(transfer.clone());
-        Announced { state: self.clone(), transfer }
-    }
-
-    /// As `begin_queued`, in the row announced for `name`, if any.
-    pub fn begin_announced(self: &Arc<Self>, name: &str) -> Active {
-        let job = waiting(name);
-        let is_taken = |row: &Arc<Transfer>| *row.job() == job && row.is_announced.swap(false, Ordering::AcqRel);
-        match self.transfers().into_iter().find(is_taken) {
-            Some(transfer) => Active { state: self.clone(), transfer, owes_row: false, lease: None },
-            None => self.begin_queued(name, 0),
-        }
+        Announced { state: self.clone(), transfer, is_queued: false }
     }
 
     /// Lists `job`; `reach` says who may cancel it.

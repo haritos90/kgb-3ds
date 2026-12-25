@@ -33,7 +33,7 @@ use crate::failure::{Failure, Fault, Result};
 use crate::install::Installer;
 use crate::lock::LockExt;
 use crate::platform::Fs;
-use crate::state::{Note, Reach, State};
+use crate::state::{Announced, Note, Reach, State};
 use crate::storage::STORE_FILE;
 use follow::{Ending, Follow, Phase};
 use note::{Noted, Notes, Origin};
@@ -56,14 +56,14 @@ impl Store {
         Store { installer, fs, state, notes: Arc::default(), runs: Mutex::default() }
     }
 
-    /// Queues a signed `order`; what comes back follows it.
-    pub fn install(&self, order: Order) -> Result<Arc<Follow>> {
+    /// Queues a signed `order` in `row`; the result follows it.
+    pub fn install(&self, order: Order, row: Option<Announced>) -> Result<Arc<Follow>> {
         // `Sources::install` knows which stores are still listed.
-        if order.origin.is_signed() { self.queue(order) } else { Err(Failure::FileChanged.into()) }
+        if order.origin.is_signed() { self.queue(order, row) } else { Err(Failure::FileChanged.into()) }
     }
 
     /// Queues `order`, whose store the caller has checked.
-    fn queue(&self, mut order: Order) -> Result<Arc<Follow>> {
+    fn queue(&self, mut order: Order, row: Option<Announced>) -> Result<Arc<Follow>> {
         order.plan.check(&order.origin)?;
         for text in [&mut order.app, &mut order.script, &mut order.version, &mut order.released] {
             *text = words::named(text);
@@ -76,7 +76,7 @@ impl Store {
         let (notes, ending) = (self.notes.clone(), Ending(follow.clone()));
         let run = Run { order, follow: follow.clone(), notes, ending };
         // Unqueued, the dropped run ends its follow.
-        follow.wait_under(self.installer.queue_errand(&name, versions, Box::new(run))?);
+        follow.wait_under(self.installer.queue_errand(&name, versions, row, Box::new(run))?);
         Ok(follow)
     }
 

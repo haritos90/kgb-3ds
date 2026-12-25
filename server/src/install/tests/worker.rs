@@ -16,11 +16,11 @@ impl Errand for Calls {
 fn a_job_that_ends_the_thread_fails_and_the_next_ones_run() {
     let (installer, state, _fs) = installer_in("worker-ended").unwrap();
     let slot = installer.reserve().unwrap();
-    installer.queue_errand("dies", Versions::default(), Box::new(Calls(|| panic!("an errand dies")))).unwrap();
-    installer.queue_errand("waits", Versions::default(), Box::new(Calls(|| {}))).unwrap();
+    installer.queue_errand("dies", Versions::default(), None, Box::new(Calls(|| panic!("an errand dies")))).unwrap();
+    installer.queue_errand("waits", Versions::default(), None, Box::new(Calls(|| {}))).unwrap();
     drop(slot);
     settled(&state);
-    installer.queue_errand("comes later", Versions::default(), Box::new(Calls(|| {}))).unwrap();
+    installer.queue_errand("comes later", Versions::default(), None, Box::new(Calls(|| {}))).unwrap();
     settled(&state);
     let ends = state.finished_installs().into_iter().map(|install| (install.name, install.failure));
     let ends: Vec<_> = ends.map(|(name, fault)| (name, fault.map(|fault| fault.failure))).collect();
@@ -36,7 +36,9 @@ fn a_job_that_ends_the_thread_leaves_no_spool() {
     let spool = installer.queue_file("dies.cia");
     card::ensure_dirs(fs.as_ref(), QUEUE).unwrap();
     card::write_whole(fs.as_ref(), &spool, b"package").unwrap();
-    installer.queue_errand("dies.cia", Versions::default(), Box::new(Calls(|| panic!("an install dies")))).unwrap();
+    installer
+        .queue_errand("dies.cia", Versions::default(), None, Box::new(Calls(|| panic!("an install dies"))))
+        .unwrap();
     // An upload's spool, but for what runs it.
     let mut queue = installer.queue.locked();
     let job = queue.jobs.back_mut().unwrap();
@@ -46,7 +48,7 @@ fn a_job_that_ends_the_thread_leaves_no_spool() {
     drop(slot);
     settled(&state);
     // The next job runs once this one is let go.
-    installer.queue_errand("comes later", Versions::default(), Box::new(Calls(|| {}))).unwrap();
+    installer.queue_errand("comes later", Versions::default(), None, Box::new(Calls(|| {}))).unwrap();
     settled(&state);
     assert_eq!(state.finished_installs().len(), 2);
     assert!(fs.stat(&spool).is_err(), "the package stays on the card, unlisted");

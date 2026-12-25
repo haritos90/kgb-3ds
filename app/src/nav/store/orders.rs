@@ -6,11 +6,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use server::failure::{Failure, Fault};
 use server::paths;
 use server::platform::Worker;
+use server::state::Announced;
 use server::store::details::Script;
 use server::store::note::Origin;
 use server::store::removal::Removal;
 use server::store::script::{Effect, Plan, Step};
 use server::store::sources::identity::StoreId;
+use server::store::words::named;
 use server::store::{Agreed, Order, Standing};
 use server::titles::found::Proof;
 use server::titles::{claimed, homebrew};
@@ -365,16 +367,25 @@ impl Drop for Doing {
 #[optimize(size)]
 pub fn install(app: &App, orders: Vec<Order>) -> Vec<Arc<Task>> {
     let tasks: Vec<Arc<Task>> = orders.iter().map(|order| Task::new(&order.origin, &order.app)).collect();
+    // Listed now: a worker reads the card before it queues.
+    let listed = |order: Order| (app.state.announce(&named(&order.app)), order);
+    let orders: Vec<(Announced, Order)> = orders.into_iter().map(listed).collect();
     let (opener, stores) = (app.store_opener(), app.stores.clone());
     let (refusals, doing) = (app.refusals.clone(), Doing(tasks.clone(), app.signals));
     let queue = move || {
+        // Dropped last: no row outlives its task.
         let _doing = doing;
+        let orders = orders;
         let store = match opener.open() {
             Ok(store) => store,
             Err(error) => return refusals.because(Toast::NotStarted, Failure::of_io(&error)),
         };
-        for order in orders {
-            let queued = if order.origin.is_signed() { store.install(order) } else { stores.install(&store, order) };
+        for (row, order) in orders {
+            let queued = if order.origin.is_signed() {
+                store.install(order, Some(row))
+            } else {
+                stores.install(&store, order, Some(row))
+            };
             if let Err(fault) = queued {
                 refusals.because(Toast::NotStarted, fault.failure);
             }

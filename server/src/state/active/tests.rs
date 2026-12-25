@@ -164,15 +164,11 @@ fn an_announced_row_shows_at_once_and_its_queued_work_takes_it() {
     assert_eq!((row.job().kind, row.phase(), listed().len()), (Kind::Queued, Phase::Waiting, 2));
     // What its person cancelled meanwhile stays cancelled.
     row.cancel();
-    let queued = state.begin_announced("Sample");
+    let queued = first.begin();
     assert_eq!((queued.transfer.id(), listed().len()), (row.id(), 2), "no second row");
     assert!(queued.transfer.is_cancelled());
-    drop(first);
-    assert_eq!(listed().len(), 2, "its work holds it now");
     drop(twin);
     assert_eq!(listed(), [row.id()], "work never queued leaves nothing");
     drop(queued);
     assert!(listed().is_empty() && rows(&state).is_empty());
-    let unannounced = state.begin_announced("Other");
-    assert_eq!((listed(), unannounced.transfer.phase()), (vec![unannounced.transfer.id()], Phase::Waiting));
 }

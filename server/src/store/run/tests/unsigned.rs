@@ -17,7 +17,7 @@ fn refused(path: &str) -> Fault {
 fn a_script_that_names_a_start_up_file_is_never_queued() {
     let rig = rig("unsigned-named");
     let steps = [("downloadFile", &["file", "https://example.com/a", "output", "/boot.firm"][..])];
-    assert_eq!(rig.store.queue(unsigned(&steps)).err(), Some(refused("/boot.firm")));
+    assert_eq!(rig.store.queue(unsigned(&steps), None).err(), Some(refused("/boot.firm")));
     assert!(rig.store.runs().is_empty() && rig.system.sites.asked().is_empty());
 }
 

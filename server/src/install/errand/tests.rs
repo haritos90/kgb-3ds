@@ -45,7 +45,7 @@ impl Rig {
     /// Runs `work` in its turn and returns its row.
     fn run(&self, work: impl FnOnce(&mut Turn<'_>) -> Result<()> + Send + 'static) -> FinishedInstall {
         let before = self.state.finished_installs().len();
-        self.installer.queue_errand("Sample", Versions::default(), Box::new(Does(work))).unwrap();
+        self.installer.queue_errand("Sample", Versions::default(), None, Box::new(Does(work))).unwrap();
         self.ended(before + 1).pop().unwrap()
     }
 }
@@ -81,7 +81,7 @@ fn errands_wait_their_turn_and_run_in_order() {
     let told = Arc::new(Mutex::default());
     let slot = rig.installer.reserve().unwrap();
     for name in ["first", "second"] {
-        rig.installer.queue_errand(name, Versions::default(), Box::new(Told(told.clone(), name))).unwrap();
+        rig.installer.queue_errand(name, Versions::default(), None, Box::new(Told(told.clone(), name))).unwrap();
     }
     // Time in which one that jumps its turn would run.
     linger(Duration::from_millis(50));
@@ -98,19 +98,20 @@ fn an_errand_cancelled_while_it_waits_never_runs() {
     let rig = rig("cancelled", HostSystem::default());
     let told = Arc::new(Mutex::default());
     let slot = rig.installer.reserve().unwrap();
-    let row = rig.installer.queue_errand("Sample", Versions::default(), Box::new(Told(told.clone(), "ran"))).unwrap();
+    let row =
+        rig.installer.queue_errand("Sample", Versions::default(), None, Box::new(Told(told.clone(), "ran"))).unwrap();
     row.cancel();
     drop(slot);
     assert!(rig.ended(1)[0].failure.as_ref().is_some_and(Fault::is_cancelled));
     assert_eq!(*told.locked(), ["dropped"]);
     // A stopping queue gives up what waits.
     let slot = rig.installer.reserve().unwrap();
-    rig.installer.queue_errand("Sample", Versions::default(), Box::new(Told(told.clone(), "ran"))).unwrap();
+    rig.installer.queue_errand("Sample", Versions::default(), None, Box::new(Told(told.clone(), "ran"))).unwrap();
     rig.installer.stop();
     drop(slot);
     assert!(rig.ended(2).iter().all(|row| !row.is_ok()));
     assert!(!told.locked().contains(&"ran"));
-    let refused = rig.installer.queue_errand("Sample", Versions::default(), Box::new(Told(told, "ran")));
+    let refused = rig.installer.queue_errand("Sample", Versions::default(), None, Box::new(Told(told, "ran")));
     assert_eq!(refused.err(), Some(Fault::closing()));
 }
 

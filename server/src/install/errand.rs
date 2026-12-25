@@ -9,7 +9,7 @@ use crate::failure::{Failure, Fault, Result};
 use crate::lock::LockExt;
 use crate::platform::{Fs, Package, System};
 use crate::pump::Reader;
-use crate::state::{Active, FinishedInstall, Note, SaveNote, State, Transfer, Versions, VersionsOf};
+use crate::state::{Active, Announced, FinishedInstall, Note, SaveNote, State, Transfer, Versions, VersionsOf};
 
 /// Work the install queue runs, such as a script.
 pub trait Errand: Send {
@@ -130,14 +130,20 @@ impl Turn<'_> {
 }
 
 impl Installer {
-    /// Queues `errand`, listed as `name`; returns its waiting row.
-    pub fn queue_errand(&self, name: &str, versions: Versions, errand: Box<dyn Errand>) -> Result<Arc<Transfer>> {
+    /// Queues `errand`, in `row` or one named `name`; returns it.
+    pub fn queue_errand(
+        &self,
+        name: &str,
+        versions: Versions,
+        row: Option<Announced>,
+        errand: Box<dyn Errand>,
+    ) -> Result<Arc<Transfer>> {
         self.wake_worker()?;
         let mut queue = self.queue.locked();
         if self.is_closing() {
             return Err(Fault::closing());
         }
-        let active = self.state.begin_announced(name);
+        let active = row.map_or_else(|| self.state.begin_queued(name, 0), Announced::begin);
         active.transfer.set_versions(versions);
         let transfer = active.transfer.clone();
         queue.jobs.push_back(Job {

@@ -4,12 +4,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use server::paths;
-use server::state::Announced;
 use server::store::Order;
 use server::store::follow::Follow;
 use server::store::homebrew::Apps;
 use server::store::note::Origin;
-use server::store::words::named;
 use server::titles::found::{Installed, Proof};
 use ui::model::Line;
 
@@ -66,8 +64,8 @@ pub struct Work {
     noted_at: Option<u32>,
     /// Work begun here, until the note was read after it.
     tasks: Vec<Arc<Task>>,
-    /// The rows of installs no worker has queued yet.
-    announced: Vec<(Arc<Task>, Announced)>,
+    /// Installs no worker has queued yet.
+    announced: Vec<Arc<Task>>,
     /// The runs under way, while any job is listed.
     runs: Vec<Arc<Follow>>,
     /// Each app's last run whose questions a page may answer.
@@ -95,7 +93,7 @@ fn is_partial(traces: &[Trace], app: &str, found: &Installed) -> bool {
 impl Work {
     /// Reads the runs; an install queued by now has one.
     pub fn follow_runs(&mut self, app: &App) {
-        self.announced.retain(|(task, _)| !task.is_over());
+        self.announced.retain(|task| !task.is_over());
         self.runs = if app.state.transfer_count() == 0 { Vec::new() } else { app.store_runs() };
         self.runs.retain(|run| !run.is_ended());
     }
@@ -111,14 +109,13 @@ impl Work {
         if let Some(run) = self.runs.iter().find(is_its) {
             return Some(jobs::doing(run.row().as_deref()));
         }
-        let mut announced = self.announced.iter().map(|(task, _)| task);
-        announced.any(|task| task.origin == *origin && task.app == app).then(|| jobs::doing(None))
+        self.announced.iter().any(|task| task.origin == *origin && task.app == app).then(|| jobs::doing(None))
     }
 
     /// The signed table's apps under way, and what each does.
     pub fn of_table(&self) -> Vec<(String, Line)> {
         let runs = self.runs.iter().map(|run| (&run.origin, &run.app));
-        let all = runs.chain(self.announced.iter().map(|(task, _)| (&task.origin, &task.app)));
+        let all = runs.chain(self.announced.iter().map(|task| (&task.origin, &task.app)));
         let signed = all.filter(|(origin, _)| origin.is_signed());
         signed.filter_map(|(origin, app)| Some((app.clone(), self.doing(origin, app)?))).collect()
     }
@@ -252,10 +249,8 @@ impl Work {
             }
             wanted.push(order);
         }
-        // Listed now: a worker reads the card before it queues.
-        let rows: Vec<Announced> = wanted.iter().map(|order| app.state.announce(&named(&order.app))).collect();
         let tasks = orders::install(app, wanted);
-        self.announced.extend(tasks.iter().cloned().zip(rows));
+        self.announced.extend(tasks.iter().cloned());
         self.tasks.extend(tasks);
     }
 

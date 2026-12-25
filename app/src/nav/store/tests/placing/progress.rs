@@ -75,6 +75,24 @@ fn an_install_shows_on_every_screen_before_a_worker_queues_it() {
     assert_eq!((row.note.as_str(), row.tone, row.is_over), ("OK", Tone::Good, true));
 }
 
+#[test]
+fn a_refused_install_leaves_no_row_while_another_tab_shows() {
+    let mut bench = placed("store-refused-unseen", &[lantern("")], &[("lantern.3dsx", b"new")]);
+    option(&mut bench, "Install");
+    prompt(&mut bench);
+    let held = bench.fake.lane_pause.hold();
+    bench.fake.lanes_apart.store(true, Ordering::Relaxed);
+    answer(&mut bench, Key::Y);
+    bench.tap(Touch::Tab(Tab::Home));
+    assert!(bench.app.state.is_writing(), "the row waits, and HOME with it");
+    bench.fake.is_full.store(true, Ordering::Relaxed);
+    drop(held);
+    // Nothing is drawn, and no second goes by.
+    wait_until(|| !bench.app.state.is_writing(), "the row's end");
+    assert_eq!(bench.app.state.transfer_count(), 0);
+    assert!(bench.app.store_runs().iter().all(|run| run.is_ended()), "the install was refused");
+}
+
 /// The first title's row in Titles, one frame on.
 fn title_doing(bench: &mut Bench) -> Option<Line> {
     let Top::Titles(list) = bench.screens().0.body else { panic!("not Titles") };

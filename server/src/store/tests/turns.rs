@@ -56,9 +56,9 @@ fn a_file_that_came_while_the_run_waited_is_asked_about() {
 fn an_added_stores_order_comes_only_through_the_list_of_stores() {
     let rig = rig("order-origin");
     let added = Order { origin: Origin::Added("1".into()), ..order("One", "a", &[FIRST]) };
-    assert_eq!(rig.store.install(added).err(), Some(Failure::FileChanged.into()));
+    assert_eq!(rig.store.install(added, None).err(), Some(Failure::FileChanged.into()));
     assert!(rig.store.runs().is_empty());
-    rig.end(&rig.store.install(order("One", "a", &[FIRST])).unwrap()).unwrap();
+    rig.end(&rig.store.install(order("One", "a", &[FIRST]), None).unwrap()).unwrap();
 }
 
 #[test]
@@ -79,6 +79,21 @@ fn a_run_cancelled_while_it_waits_does_nothing() {
 }
 
 #[test]
+fn a_cancel_on_one_of_two_rows_of_a_name_stops_that_order_alone() {
+    let rig = rig("own-row");
+    let hold = rig.installer.hold().unwrap();
+    let (first, second) = (rig.state.announce("One"), rig.state.announce("One"));
+    let rows = rig.state.transfers();
+    // The row listed last is queued first.
+    let late = rig.store.install(order("One", "b", &[SECOND]), Some(second)).unwrap();
+    let early = rig.store.install(order("One", "a", &[FIRST]), Some(first)).unwrap();
+    rows[0].cancel();
+    drop(hold);
+    assert_eq!((rig.end(&early), rig.end(&late)), (Err(Fault::cancelled()), Ok(())));
+    assert_eq!(rig.card(), ["second/"]);
+}
+
+#[test]
 fn a_queue_that_stops_ends_its_runs_as_cancelled() {
     let rig = rig("stop");
     let hold = rig.installer.hold().unwrap();
@@ -87,7 +102,7 @@ fn a_queue_that_stops_ends_its_runs_as_cancelled() {
     drop(hold);
     wait("the end", || waiting.is_ended());
     assert_eq!(waiting.look().phase, Phase::Ended(Err(Fault::cancelled())));
-    assert_eq!(rig.store.install(order("Two", "b", &[SECOND])).err(), Some(Fault::closing()));
+    assert_eq!(rig.store.install(order("Two", "b", &[SECOND]), None).err(), Some(Fault::closing()));
 }
 
 #[test]
@@ -260,7 +275,7 @@ fn a_run_under_way_is_not_started_twice() {
     let rig = rig("twice");
     let hold = rig.installer.hold().unwrap();
     let first = rig.start(order("One", "a", &[FIRST]));
-    let again = rig.store.install(order("One", "a", &[FIRST]));
+    let again = rig.store.install(order("One", "a", &[FIRST]), None);
     assert_eq!(again.err(), Some(Failure::AlreadyRunning.into()));
     let other = rig.start(order("One", "b", &[SECOND]));
     assert_eq!((rig.state.transfers().len(), rig.store.runs().len()), (2, 2));
