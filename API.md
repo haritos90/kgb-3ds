@@ -513,7 +513,7 @@ A line without a scheme is taken as `http://`. A form body with `Content-Type: a
 {"queued":0,"links":[{"link":"http://files.example.com/a.cia","queued":false,"code":"link_credentials","error":"Links with a user name or password are not supported","fix":"Check the link"}],"code":"link_credentials","error":"Links with a user name or password are not supported","fix":"Check the link"}
 ```
 
-An answered `link` leaves out the query, the fragment and credentials, and `***` stands for a part that may hold a password: `https://user:pa/ss@files.example.com/a.cia` answers with `https://***@files.example.com/a.cia`. A query is also left out where its `?` is typed as `%3F`, or as `&` before `name=`. A `name` or message that would name a host which may be the start of a token holds `***` instead.
+An answered `link` leaves out the query, the fragment and credentials, and `***` stands for a part that may hold a password: `https://user:pa/ss@files.example.com/a.cia` answers with `https://***@files.example.com/a.cia`. A query is also left out where its `?` is typed as `%3F` or in its full-width form, and where `&`, `%26` or `%23` stands before a `name=`. Where the host may be the start of a token, as in `https://to/ken@files.example.com`, a `name` that would be the host is `***@files.example.com`, or `***` when the only `@` stands in the query, and a message says `***` for the host.
 
 ### Web page theme
 
