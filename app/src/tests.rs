@@ -55,7 +55,7 @@ pub use self::pause::{Held, Pause, Workers};
 pub use self::read_only::ReadOnly;
 pub use self::slow_fs::{Gate, SlowFs};
 pub use self::sound::{WAIT, firmware, settled, wav};
-pub use self::spy::SpyFs;
+pub use self::spy::{FsCall, SpyFs};
 pub use self::table::{Installed, known, name};
 pub use self::updates::{
     ICON, NEWER, OWN, cancel_checks, game_row, games_signer, games_site, icon_site, icons_of, launched, package,

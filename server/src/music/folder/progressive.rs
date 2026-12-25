@@ -4,7 +4,7 @@ use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::{FolderSongs, Listing, Song, Subfolder, Unplayable, build_song, cmp_natural, is_row, sort_songs};
-use crate::browse::{DirStats, DirStatsCache, run_batch, yield_for_audio};
+use crate::browse::{DirStats, DirStatsCache, Kept, run_batch, yield_for_audio};
 use crate::card::FOLDER_ENTRIES_MAX;
 use crate::music::cache::{Cache as SongCache, Cached};
 use crate::music::decode::probe;
@@ -43,11 +43,11 @@ pub enum SongProbed {
 
 /// Hydrates subfolder row from `dirs` without SD I/O.
 fn subfolder_from_cache(name: String, path: &str, dirs: &DirStatsCache) -> Subfolder {
-    match dirs.find(path) {
-        Some(stats) if stats.is_complete => Subfolder {
+    match dirs.kept(path) {
+        Some(Kept { stats, needs_walk }) if stats.is_complete => Subfolder {
             name,
             state: FolderSongs::Counted { songs: stats.recursive_songs, is_capped: stats.is_capped },
-            needs_walk: stats.is_dirty,
+            needs_walk,
         },
         _ => Subfolder { name, state: FolderSongs::Pending, needs_walk: true },
     }

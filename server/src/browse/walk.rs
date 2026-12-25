@@ -110,10 +110,12 @@ impl TreeWalk {
                     is_capped: self.is_capped,
                 };
             }
-            let is_root = self.stack.len() == 1;
             let needs_list = self.stack.last().is_some_and(|frame| frame.stage == Stage::Pending);
             if needs_list {
-                if !is_root && self.reuse_cached(dirs) {
+                if let Some(stats) = self.reuse_checked(dirs) {
+                    if self.stack.is_empty() {
+                        return WalkProgress::Done(stats);
+                    }
                     continue;
                 }
                 if give_way() || cancel.load(Ordering::Relaxed) {
@@ -133,13 +135,14 @@ impl TreeWalk {
         WalkProgress::Failed
     }
 
-    /// Folds a clean cached subtree without touching disk.
-    fn reuse_cached(&mut self, dirs: &DirStatsCache) -> bool {
-        let Some(top) = self.stack.last() else { return false };
-        let Some(cached) = dirs.find(&top.path).filter(|stats| stats.is_complete && !stats.is_dirty) else {
-            return false;
-        };
-        let Some(finished) = self.stack.pop() else { return false };
+    /// Folds a subtree counted on the card since the start.
+    fn reuse_checked(&mut self, dirs: &DirStatsCache) -> Option<DirStats> {
+        let kept = dirs.kept(&self.stack.last()?.path)?;
+        if kept.needs_walk || !kept.stats.is_complete {
+            return None;
+        }
+        let cached = kept.stats;
+        let finished = self.stack.pop()?;
         let added = self.total_songs.saturating_add(cached.recursive_songs);
         let hit_cap = added >= FOLDER_ENTRIES_MAX || cached.is_capped;
         self.total_songs = added.min(FOLDER_ENTRIES_MAX);
@@ -149,7 +152,7 @@ impl TreeWalk {
             parent.is_capped |= cached.is_capped || hit_cap;
             parent.hit_depth |= finished.hit_depth;
         }
-        true
+        Some(cached)
     }
 
     /// Lists top frame shallowly; returns true when cancelled.

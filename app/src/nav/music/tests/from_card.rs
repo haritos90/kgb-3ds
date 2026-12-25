@@ -1,0 +1,182 @@
+//! An earlier run's song counts, against the card now.
+
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+use std::thread;
+
+use server::browse::DirStatsCache;
+use server::platform::Fs;
+use server::state::Kind;
+use ui::model::{FileList, Key, Tab, Top, Touch};
+
+use super::{ended, music, read_ahead, top};
+use crate::tests::{Bench, FsCall, SpyFs, wait_until, wav};
+use crate::whole::FsExt;
+
+/// A later run, once an earlier one counted `songs`.
+fn next_run(name: &str, songs: &[&str]) -> (Bench, Arc<SpyFs>) {
+    let mut first = music(name, songs);
+    first.screens();
+    first.nav.keep_music_cache(&first.app);
+    let spy = SpyFs::new(first.app.sd.clone());
+    drop(first);
+    let bench = Bench::on(spy.clone());
+    // Unsaved caches are written once idle long enough.
+    bench.hold_clock();
+    (bench, spy)
+}
+
+fn list(bench: &mut Bench) -> FileList {
+    let Top::Files(list) = top(bench) else { panic!("not the list") };
+    list
+}
+
+/// What the rows say, after the summary.
+fn counts(bench: &mut Bench) -> Vec<String> {
+    let list = list(bench);
+    [list.summary].into_iter().chain(list.rows.rows.into_iter().map(|row| row.meta)).collect()
+}
+
+/// The music folders listed so far, in order of name.
+fn lists(spy: &SpyFs) -> Vec<String> {
+    let calls = spy.calls().into_iter().filter(|call| call.op == "list" && call.path.starts_with("/music"));
+    let mut paths: Vec<String> = calls.map(|call| call.path).collect();
+    paths.sort_unstable();
+    paths
+}
+
+/// Draws until no row waits for its count.
+#[track_caller]
+fn settle(bench: &mut Bench) {
+    wait_until(
+        || {
+            bench.screens();
+            bench.nav.music.reading.is_free() && !bench.nav.music.is_enriching()
+        },
+        "the counts did not settle",
+    );
+}
+
+#[test]
+fn a_kept_count_shows_at_once_and_the_card_corrects_it() {
+    let songs = ["Radios/StationA/a.wav", "Radios/StationB/b.wav", "Rock/c.wav", "Talk/d.wav"];
+    let (mut bench, spy) = next_run("music-card-corrects", &songs);
+    // Between the runs a computer changed the card.
+    spy.write_all("/music/Radios/StationB/b2.wav", &wav()).unwrap();
+    spy.write_all("/music/Radios/StationB/b3.wav", &wav()).unwrap();
+    spy.remove_file("/music/Rock/c.wav").unwrap();
+    spy.clear();
+
+    read_ahead(&mut bench);
+    bench.fake.lanes_apart.store(true, Ordering::Relaxed);
+    let held = bench.fake.lane_pause.hold();
+    bench.tap(Touch::Tab(Tab::Music));
+    assert_eq!(counts(&mut bench), ["4 songs", "2 songs", "1 song", "1 song"], "shown before they are counted");
+    assert!(list(&mut bench).is_busy);
+    assert_eq!(lists(&spy), ["/music"]);
+
+    drop(held);
+    settle(&mut bench);
+    assert_eq!(counts(&mut bench), ["5 songs", "4 songs", "0 songs", "1 song"]);
+    let once = ["/music", "/music/Radios", "/music/Radios/StationA", "/music/Radios/StationB", "/music/Rock"];
+    assert_eq!(lists(&spy), [&once[..], &["/music/Talk"]].concat(), "each folder is listed once");
+    let screen = thread::current().id();
+    let on_screen = |call: &FsCall| call.thread == screen && call.path.starts_with("/music/");
+    assert!(!spy.calls().iter().any(|call| call.op == "list" && on_screen(call)), "counted off the screen thread");
+
+    // The next run starts from what the card said.
+    bench.nav.keep_music_cache(&bench.app);
+    let kept = DirStatsCache::default();
+    kept.load(spy.as_ref());
+    let songs = |path| kept.find(path).map(|stats| stats.recursive_songs);
+    assert_eq!(["/music", "/music/Radios", "/music/Rock"].map(songs), [Some(5), Some(4), Some(0)]);
+}
+
+#[test]
+fn a_folder_just_counted_is_not_listed_again() {
+    let (mut bench, spy) = next_run("music-card-once", &["Radios/StationA/a.wav", "Rock/c.wav"]);
+    read_ahead(&mut bench);
+    bench.tap(Touch::Tab(Tab::Music));
+    settle(&mut bench);
+    assert_eq!(lists(&spy), ["/music", "/music/Radios", "/music/Radios/StationA", "/music/Rock"]);
+    spy.clear();
+    for _ in 0..3 {
+        bench.screens();
+    }
+    bench.tap(Touch::Tab(Tab::Home));
+    bench.tap(Touch::Tab(Tab::Music));
+    settle(&mut bench);
+    assert_eq!(lists(&spy), [""; 0], "frames and visits read nothing");
+
+    // Opened, a folder is listed; those inside are known.
+    bench.press(Key::A);
+    settle(&mut bench);
+    assert_eq!(counts(&mut bench), ["1 song", "1 song"]);
+    bench.press(Key::B);
+    settle(&mut bench);
+    assert_eq!(lists(&spy), ["/music/Radios"]);
+}
+
+#[test]
+fn leaving_the_folder_stops_the_count_of_its_folders() {
+    let (mut bench, spy) = next_run("music-card-leave", &["Radios/StationA/a.wav", "Rock/c.wav"]);
+    read_ahead(&mut bench);
+    bench.fake.lanes_apart.store(true, Ordering::Relaxed);
+    let held = bench.fake.lane_pause.hold();
+    bench.tap(Touch::Tab(Tab::Music));
+    bench.screens();
+    let stop = bench.nav.music.enrich_cancel.clone().expect("a count under way");
+    spy.clear();
+    bench.press(Key::Down);
+    bench.press(Key::A);
+    assert!(stop.load(Ordering::Relaxed), "stopped as Rock opens");
+    drop(held);
+    settle(&mut bench);
+    assert_eq!(bench.nav.music.folder, "/music/Rock");
+    assert_eq!(lists(&spy), ["/music/Rock"], "the count stopped before it listed Radios");
+
+    // Back, the folder left out is counted.
+    bench.press(Key::B);
+    settle(&mut bench);
+    assert_eq!(lists(&spy), ["/music/Radios", "/music/Radios/StationA", "/music/Rock"]);
+}
+
+#[test]
+fn a_count_over_several_steps_keeps_the_number_shown() {
+    let songs: Vec<String> = (0..20).map(|at| format!("Big/s{at:02}/a.wav")).collect();
+    let songs: Vec<&str> = songs.iter().map(String::as_str).collect();
+    let (mut bench, spy) = next_run("music-card-steps", &songs);
+    spy.write_all("/music/Big/s19/b.wav", &wav()).unwrap();
+    read_ahead(&mut bench);
+    bench.fake.lanes_apart.store(true, Ordering::Relaxed);
+    bench.tap(Touch::Tab(Tab::Music));
+    let mut seen = Vec::new();
+    wait_until(
+        || {
+            seen.push(counts(&mut bench).remove(1));
+            !bench.nav.music.is_enriching()
+        },
+        "the counts did not settle",
+    );
+    seen.push(counts(&mut bench).remove(1));
+    seen.dedup();
+    assert_eq!(seen, ["20 songs", "21 songs"]);
+}
+
+#[test]
+fn a_change_of_the_apps_own_is_counted_on_the_card() {
+    let (mut bench, spy) =
+        next_run("music-card-own", &["Radios/StationA/a.wav", "Radios/StationB/b.wav", "Rock/c.wav"]);
+    read_ahead(&mut bench);
+    bench.tap(Touch::Tab(Tab::Music));
+    settle(&mut bench);
+    spy.clear();
+    // Three songs arrive, and the app hears of one.
+    for name in ["d", "e", "f"] {
+        spy.write_all(&format!("/music/Radios/StationA/{name}.wav"), &wav()).unwrap();
+    }
+    ended(&bench.app.state, Kind::Upload, "/music/Radios/StationA/d.wav");
+    settle(&mut bench);
+    assert_eq!(counts(&mut bench), ["6 songs", "5 songs", "1 song"]);
+    assert_eq!(lists(&spy), ["/music/Radios", "/music/Radios/StationA"], "only what changed is listed");
+}

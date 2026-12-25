@@ -227,7 +227,7 @@ fn live_tree_walk_ticks_incrementally_and_cancels_instantly_on_navigation() {
 }
 
 #[test]
-fn surgical_upload_and_delete_update_ancestors_with_zero_sd_rewalks() {
+fn surgical_upload_and_delete_update_ancestors_and_list_only_the_changed_path() {
     let (mut bench, spy) =
         spied_music("music-surgical-deltas", &["Radios/StationA/a.wav", "Radios/StationB/b.wav", "Rock/c.wav"]);
     let Top::Files(before) = top(&mut bench) else { panic!("expected root") };
@@ -237,22 +237,22 @@ fn surgical_upload_and_delete_update_ancestors_with_zero_sd_rewalks() {
 
     let (lists_before, opens_before) = (spy.lists(), spy.opens());
 
-    // Single-file upload updates Radios and summary with zero reads.
+    // Single-file upload lists Radios and StationA, nothing else.
     spy.write_all("/music/Radios/StationA/new.wav", &wav()).unwrap();
     ended(&bench.app.state, Kind::Upload, "/music/Radios/StationA/new.wav");
     let Top::Files(after_up) = top(&mut bench) else { panic!("expected root") };
     assert_eq!(after_up.rows.rows[0].meta, "3 songs");
     assert_eq!(after_up.rows.rows[1].meta, "1 song");
     assert_eq!(after_up.summary, "4 songs");
-    assert_eq!((spy.lists(), spy.opens()), (lists_before, opens_before), "0 SD reads on surgical upload");
+    assert_eq!((spy.lists(), spy.opens()), (lists_before + 2, opens_before));
 
-    // Single-file Delete decrements Radios & summary with 0 SD reads.
+    // Single-file delete lists the same two.
     spy.remove_file("/music/Radios/StationA/new.wav").unwrap();
     ended(&bench.app.state, Kind::Delete, "/music/Radios/StationA/new.wav");
     let Top::Files(after_del) = top(&mut bench) else { panic!("expected root") };
     assert_eq!(after_del.rows.rows[0].meta, "2 songs");
     assert_eq!(after_del.summary, "3 songs");
-    assert_eq!((spy.lists(), spy.opens()), (lists_before, opens_before), "0 SD reads on surgical delete");
+    assert_eq!((spy.lists(), spy.opens()), (lists_before + 4, opens_before));
 
     // Clean exit persists DirStatsCache across restarts.
     bench.nav.keep_music_cache(&bench.app);
@@ -389,6 +389,11 @@ fn unreadable_subfolder_stops_retrying_and_keeps_parent_unsettled() {
 
     let base = crate::tests::card("music-failed-walk-stop");
     base.mkdirs("/3ds/kgb").unwrap();
+    // An earlier run counted the folder that is now unreadable.
+    let earlier = DirStatsCache::default();
+    earlier.load(base.as_ref());
+    earlier.reconcile_direct("/music/Broken", 1, 1, false, earlier.epoch());
+    assert!(earlier.flush(base.as_ref()).unwrap());
     answered().save(base.as_ref(), server::time::Formats::default()).unwrap();
     base.write_all("/3ds/dspfirm.cdc", &crate::tests::firmware()).unwrap();
     base.mkdirs("/music/Broken").unwrap();

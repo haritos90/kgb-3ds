@@ -16,7 +16,7 @@ use crate::period::{LIBRARY_AUDIO_YIELD, WRITE_WAIT};
 use crate::state::State;
 
 pub use self::enrich::{ENRICH_BATCH_MAX, Viewport, plan_batch, run_batch};
-pub use self::tree::{DIRS_MAX, DirStats, DirStatsCache};
+pub use self::tree::{DIRS_MAX, DirStats, DirStatsCache, Kept};
 pub use self::walk::{COUNT_DEPTH_MAX, TREE_STEP_DIRS, TreeWalk, WalkProgress, count_recursive};
 
 /// Yields while writes run, returning true when cancelled.

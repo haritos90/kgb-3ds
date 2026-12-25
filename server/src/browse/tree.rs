@@ -34,11 +34,20 @@ pub struct DirStats {
     pub is_dirty: bool,
 }
 
+/// Kept counts, and whether the card must be read again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Kept {
+    pub stats: DirStats,
+    pub needs_walk: bool,
+}
+
 #[derive(Clone)]
 pub(super) struct Stored {
     pub(super) path: String,
     pub(super) stats: DirStats,
     pub(super) stamp: u64,
+    /// Songs counted on the card since the start; never saved.
+    pub(super) is_checked: bool,
 }
 
 enum Loaded {
@@ -73,18 +82,19 @@ impl Inner {
         self.pending_writes = self.pending_writes.saturating_add(writes);
     }
 
-    pub(super) fn insert(&mut self, path: String, stats: DirStats, limit: usize) {
+    pub(super) fn insert(&mut self, path: String, stats: DirStats, is_checked: bool, limit: usize) {
         let key = fold_key(&path);
         let unchanged = self.dirs.get(&key).is_some_and(|stored| stored.stats == stats);
         let stamp = self.tick();
         if unchanged {
             if let Some(stored) = self.dirs.get_mut(&key) {
                 stored.stamp = stamp;
+                stored.is_checked = is_checked;
             }
             return;
         }
         let persists = is_persistable_path(&path);
-        self.dirs.insert(key, Stored { path, stats, stamp });
+        self.dirs.insert(key, Stored { path, stats, stamp, is_checked });
         trim_map(&mut self.dirs, limit);
         if persists {
             self.note_change(1);
@@ -131,7 +141,7 @@ fn merge_loaded(inner: &mut Inner, rows: Vec<DiskRow>, dirty: &[String], limit: 
         let key = fold_key(&row.path);
         if !existing.contains_key(&key) {
             let stamp = inner.tick();
-            inner.dirs.insert(key, Stored { path: row.path, stats: row.stats, stamp });
+            inner.dirs.insert(key, Stored { path: row.path, stats: row.stats, stamp, is_checked: false });
         }
     }
     let mut newer: Vec<(String, Stored)> = existing.into_iter().collect();
@@ -244,12 +254,17 @@ impl DirStatsCache {
 
     /// Cached stats for `path`, touching its recency stamp.
     pub fn find(&self, path: &str) -> Option<DirStats> {
+        self.kept(path).map(|kept| kept.stats)
+    }
+
+    /// Like `find`, telling whether the card must be read again.
+    pub fn kept(&self, path: &str) -> Option<Kept> {
         let key = fold_key(path);
         let mut inner = self.inner.locked();
         let stamp = inner.tick();
         let stored = inner.dirs.get_mut(&key)?;
         stored.stamp = stamp;
-        Some(stored.stats)
+        Some(Kept { stats: stored.stats, needs_walk: stored.stats.is_dirty || !stored.is_checked })
     }
 
     /// Cached direct item count for `path` when clean.
@@ -272,7 +287,7 @@ impl DirStatsCache {
         if inner.epoch != since {
             return;
         }
-        inner.insert(path, stats, self.limit);
+        inner.insert(path, stats, true, self.limit);
     }
 
     /// Writes clean SD entries atomically when loaded and changed.

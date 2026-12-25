@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use server::browse::{DirStatsCache, FolderCache as SharedCache};
+use server::browse::{DirStatsCache, FolderCache as SharedCache, Kept};
 use server::music::folder::{FolderSongs, Listing};
 use server::paths;
 
@@ -46,12 +46,9 @@ pub(super) fn sync_listing_counts(folder: &str, listing: &mut Arc<Listing>, dirs
 
 /// Desired `(FolderSongs, needs_walk)` from `dirs` when known.
 fn desired_subfolder_state(path: &str, dirs: &DirStatsCache) -> Option<(FolderSongs, bool)> {
-    let stats = dirs.find(path)?;
-    if stats.is_complete {
-        Some((FolderSongs::Counted { songs: stats.recursive_songs, is_capped: stats.is_capped }, stats.is_dirty))
-    } else {
-        None
-    }
+    let Kept { stats, needs_walk } = dirs.kept(path)?;
+    let state = FolderSongs::Counted { songs: stats.recursive_songs, is_capped: stats.is_capped };
+    stats.is_complete.then_some((state, needs_walk))
 }
 
 /// Recently visited folders, oldest first and newest last.

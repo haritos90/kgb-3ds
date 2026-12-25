@@ -5,6 +5,7 @@ mod cover_cache;
 mod edge;
 mod empty;
 mod format;
+mod from_card;
 mod io_reconcile;
 mod io_throttle;
 mod kept;

@@ -1,3 +1,5 @@
+mod checked;
+
 use std::io;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -385,15 +387,16 @@ fn folder_delete_new_folder_prefix_guard_epoch_and_reconcile_edge_cases() {
     cache2.reconcile_direct("/music/Sub", 3, 3, false, ep);
     assert!(cache2.find("/music").unwrap().is_dirty);
 
-    // Subfolder direct item change marks folder dirty until settle bubbles.
+    // Subfolder direct item change needs a walk until settle bubbles.
     let cache3 = DirStatsCache::default();
     let ep = cache3.epoch();
     cache3.put_walked("/music".into(), full(0, 2, 1), ep);
     cache3.put_walked("/music/Radios".into(), full(0, 2, 1), ep);
     cache3.reconcile_direct("/music/Radios", 0, 2, true, ep);
-    assert!(cache3.find("/music/Radios").unwrap().is_dirty);
+    assert!(cache3.kept("/music/Radios").unwrap().needs_walk);
+    assert_eq!(cache3.direct_items("/music/Radios"), Some(2));
     cache3.settle_folder("/music/Radios", full(0, 3, 2), cache3.epoch());
-    assert!(!cache3.find("/music/Radios").unwrap().is_dirty);
+    assert!(!cache3.kept("/music/Radios").unwrap().needs_walk);
     assert_eq!(cache3.find("/music").unwrap().recursive_songs, 3);
 }
 

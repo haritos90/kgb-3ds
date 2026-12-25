@@ -34,6 +34,8 @@ pub(super) struct ProgressState {
     pub(super) walk: Option<ActiveWalk>,
     pub(super) needs_resort: bool,
     pub(super) is_capped_read: bool,
+    /// A kept listing opened; `dirs` may hold newer counts.
+    pub(super) needs_sync: bool,
 }
 
 /// Resumable incremental tree walk held between background ticks.
@@ -329,6 +331,8 @@ impl State {
             let listing = Arc::make_mut(listing_arc);
             if let Some(sub) = listing.folders.iter_mut().find(|sub| sub.name == subfolder) {
                 match progress {
+                    // A kept count stays shown until the walk ends.
+                    WalkProgress::Tick { .. } if sub.state.is_counted() => {}
                     WalkProgress::Tick { songs, is_capped } => {
                         sub.state = FolderSongs::Counting { songs, is_capped };
                         sub.needs_walk = true;
@@ -369,23 +373,15 @@ impl State {
             return;
         }
         let existing = app.dirs.find(&self.folder);
-        let direct_songs = existing.map_or(listing.songs.len(), |stats| stats.direct_songs);
+        let unplayable = listing.others.iter().filter(|other| is_playable_name(&other.name)).count();
+        let direct_songs = listing.songs.len().saturating_add(unplayable);
         let direct_items = existing.map_or(listing.row_count(), |stats| stats.direct_items);
         let nested = listing.folders.iter().map(Subfolder::songs).fold(0usize, usize::saturating_add);
         let total = direct_songs.saturating_add(nested);
         let is_capped = total > FOLDER_ENTRIES_MAX || listing.has_capped_folders();
-        let recursive_songs = total.min(FOLDER_ENTRIES_MAX);
-        if existing.is_some_and(|stats| {
-            stats.is_complete
-                && !stats.is_dirty
-                && stats.recursive_songs == recursive_songs
-                && stats.is_capped == is_capped
-        }) {
-            return;
-        }
         let settled = DirStats {
             direct_songs: direct_songs.min(FOLDER_ENTRIES_MAX),
-            recursive_songs,
+            recursive_songs: total.min(FOLDER_ENTRIES_MAX),
             direct_items: direct_items.min(FOLDER_ENTRIES_MAX),
             is_capped,
             is_complete: true,

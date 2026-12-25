@@ -28,6 +28,17 @@ impl Inner {
         }
     }
 
+    /// Has the songs of `start` and above counted again.
+    fn uncheck_ancestors(&mut self, start: &str) {
+        let mut cursor = Some(start);
+        while let Some(path) = cursor {
+            if let Some(stored) = self.dirs.get_mut(&fold_key(path)) {
+                stored.is_checked = false;
+            }
+            cursor = parent_of(path);
+        }
+    }
+
     pub(super) fn mark_ancestors_dirty(&mut self, start: &str) {
         let mut cursor = start;
         loop {
@@ -81,7 +92,7 @@ impl DirStatsCache {
             return;
         }
         let previous = inner.dirs.get(&fold_key(path)).map(|stored| stored.stats);
-        inner.insert(path.to_string(), stats, self.limit);
+        inner.insert(path.to_string(), stats, true, self.limit);
         if let Some(old) = previous
             && old.is_complete
         {
@@ -117,6 +128,7 @@ impl DirStatsCache {
         let direct_songs = direct_songs.min(FOLDER_ENTRIES_MAX);
         let direct_items = direct_items.min(FOLDER_ENTRIES_MAX);
         let key = fold_key(path);
+        let was_checked = inner.dirs.get(&key).is_some_and(|stored| stored.is_checked);
         let previous = inner.dirs.get(&key).map(|stored| stored.stats);
         if !has_subfolders {
             let next = DirStats {
@@ -127,7 +139,7 @@ impl DirStatsCache {
                 is_complete: true,
                 is_dirty: false,
             };
-            inner.insert(path.to_string(), next, self.limit);
+            inner.insert(path.to_string(), next, true, self.limit);
             if let Some(old) = previous {
                 if !old.is_complete || old.is_dirty {
                     if let Some(parent) = parent_of(path) {
@@ -158,13 +170,11 @@ impl DirStatsCache {
             if direct_songs >= FOLDER_ENTRIES_MAX {
                 old.is_capped = true;
             }
-            if items_changed {
-                old.is_dirty = true;
-            }
             if delta != 0 {
                 apply_song_delta(&mut old, delta);
             }
-            inner.insert(path.to_string(), old, self.limit);
+            // What came or went may be a folder with songs.
+            inner.insert(path.to_string(), old, was_checked && !items_changed, self.limit);
             if delta != 0 {
                 if !was_complete || (was_capped && delta < 0) {
                     if let Some(parent) = parent_of(path) {
@@ -183,7 +193,7 @@ impl DirStatsCache {
                 is_complete: false,
                 is_dirty: false,
             };
-            inner.insert(path.to_string(), next, self.limit);
+            inner.insert(path.to_string(), next, false, self.limit);
         }
     }
 
@@ -208,6 +218,7 @@ impl DirStatsCache {
         }
         if is_song {
             inner.bubble_song_delta(parent, 1);
+            inner.uncheck_ancestors(parent);
         }
     }
 
@@ -244,6 +255,7 @@ impl DirStatsCache {
             } else {
                 inner.mark_ancestors_dirty(parent);
             }
+            inner.uncheck_ancestors(parent);
             return;
         }
         let stamp = inner.tick();
@@ -260,6 +272,7 @@ impl DirStatsCache {
         }
         if is_song {
             inner.bubble_song_delta(parent, -1);
+            inner.uncheck_ancestors(parent);
         } else if !paths::name(path).contains('.') {
             inner.mark_ancestors_dirty(parent);
         }
@@ -272,7 +285,7 @@ impl DirStatsCache {
         inner.epoch += 1;
         inner.record_pre_load(path);
         let empty = DirStats { is_complete: true, ..DirStats::default() };
-        inner.insert(path.to_string(), empty, self.limit);
+        inner.insert(path.to_string(), empty, false, self.limit);
         let stamp = inner.tick();
         if let Some(stored) = inner.dirs.get_mut(&fold_key(parent)) {
             stored.stats.direct_items = stored.stats.direct_items.saturating_add(1).min(FOLDER_ENTRIES_MAX);

@@ -1,5 +1,6 @@
 //! Phase 0 shallow folder reads, surgical invalidation and cache persistence.
 
+use std::mem;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
@@ -140,6 +141,7 @@ impl State {
         self.is_missing = is_missing;
         self.progress.is_capped_read = false;
         self.progress.needs_resort = listing.has_unprobed_songs();
+        self.progress.needs_sync = true;
         let left = left.and_then(|name| listing.folders.iter().position(|sub| sub.name == name));
         self.listing = Some(listing);
         self.rebuild_view();
@@ -198,8 +200,8 @@ impl State {
         self.take_read();
         if self.music_view == MusicView::Folders {
             if is_shown
+                && mem::take(&mut self.progress.needs_sync)
                 && let Some(listing) = &mut self.listing
-                && listing.folders.iter().any(|sub| sub.needs_walk)
                 && sync_listing_counts(&self.folder, listing, &app.dirs)
             {
                 self.settle_folder_stats(app);
