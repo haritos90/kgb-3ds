@@ -5,7 +5,7 @@ use std::sync::atomic::Ordering;
 use std::time::Instant;
 
 use server::music::player::Command;
-use server::period::HIDDEN_COUNT_REST;
+use server::period::COUNT_REST;
 use server::state::{Active, Job, JobEnd, Kind, Reach, Subject};
 use ui::model::{Key, Tab, Touch};
 use ui::screens::FILE_LIST_ROWS;
@@ -72,15 +72,31 @@ fn downloading(bench: &Bench) -> Active {
     bench.app.state.begin(job, 1, Reach::Anywhere)
 }
 
-#[test]
-fn folders_out_of_sight_rest_before_each_read_while_a_song_plays() {
-    let (mut bench, spy) = many("music-pace-song");
+/// Counts `folders` while a song plays, resting before each.
+#[track_caller]
+fn count_during_a_song(mut bench: Bench, spy: &SpyFs, folders: usize) {
     bench.app.music.audio_active_flag().store(true, Ordering::Release);
     let started = Instant::now();
     bench.tap(Touch::Tab(Tab::Music));
     settle(&mut bench);
-    assert!(started.elapsed() >= HIDDEN_COUNT_REST * (FOLDERS - FILE_LIST_ROWS) as u32, "it did not rest");
-    assert_eq!(counted(&spy), FOLDERS);
+    assert!(started.elapsed() >= COUNT_REST * folders as u32, "it did not rest");
+    assert_eq!(counted(spy), folders);
+}
+
+#[test]
+fn folders_rest_before_each_read_while_a_song_plays() {
+    let (bench, spy) = many("music-pace-song");
+    count_during_a_song(bench, &spy, FOLDERS);
+}
+
+#[test]
+fn a_row_that_holds_the_whole_library_rests_too() {
+    let songs: Vec<String> = (0..FOLDERS).map(|at| format!("All/s{at:02}/a.wav")).collect();
+    let songs: Vec<&str> = songs.iter().map(String::as_str).collect();
+    let (mut bench, spy) = next_run("music-pace-one-row", &songs);
+    read_ahead(&mut bench);
+    spy.clear();
+    count_during_a_song(bench, &spy, FOLDERS + 1);
 }
 
 #[test]

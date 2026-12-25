@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 
 use crate::paths;
-use crate::period::{HIDDEN_COUNT_REST, LIBRARY_AUDIO_YIELD, WRITE_WAIT};
+use crate::period::{COUNT_REST, LIBRARY_AUDIO_YIELD, WRITE_WAIT};
 use crate::state::State;
 
 pub use self::enrich::{ENRICH_BATCH_MAX, Viewport, plan_batch, run_batch};
@@ -40,7 +40,7 @@ pub fn yield_for_audio(audio_active: Option<&AtomicBool>) {
 /// Lets a playing song read before the next folder.
 pub fn rest_for_audio(audio_active: &AtomicBool) {
     if audio_active.load(Ordering::Relaxed) {
-        thread::sleep(HIDDEN_COUNT_REST);
+        thread::sleep(COUNT_REST);
     }
 }
 

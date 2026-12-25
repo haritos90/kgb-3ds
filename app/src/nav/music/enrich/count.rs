@@ -12,7 +12,7 @@ use server::period::ENRICH_BATCH_BUDGET;
 use server::platform::Fs;
 use server::state::State as ServerState;
 
-use crate::period::HIDDEN_COUNT_BUDGET;
+use crate::period::LONG_COUNT_BUDGET;
 
 /// Where the rows of the folders in one job stand.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -53,10 +53,8 @@ pub(super) struct CountJob {
 
 impl CountJob {
     pub(super) fn run(&mut self) -> Vec<Counted> {
-        let budget = match self.place {
-            Place::OnScreen => ENRICH_BATCH_BUDGET,
-            Place::OutOfSight => HIDDEN_COUNT_BUDGET,
-        };
+        let is_quick = self.place == Place::OnScreen && !self.audio_active.load(Ordering::Relaxed);
+        let budget = if is_quick { ENRICH_BATCH_BUDGET } else { LONG_COUNT_BUDGET };
         let started = Instant::now();
         let mut counted = Vec::with_capacity(self.names.len());
         for subfolder in mem::take(&mut self.names) {
@@ -93,9 +91,7 @@ impl CountJob {
 
     /// Waits before a folder is read; true to stop.
     fn rest(&self) -> bool {
-        if self.place == Place::OutOfSight {
-            rest_for_audio(&self.audio_active);
-        }
+        rest_for_audio(&self.audio_active);
         // Once a job elsewhere ended, `dirs` refuses the rest.
         self.pause() || self.dirs.epoch() != self.epoch
     }

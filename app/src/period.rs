@@ -138,8 +138,8 @@ pub const SERVER_RESTART_PAUSE: Duration = Duration::from_secs(1);
 pub const MUSIC_CACHE_IDLE_FLUSH: Duration = Duration::from_secs(5);
 /// Grace wait while sound starts before leaving Playing.
 pub const MUSIC_PLAY_WAIT: Duration = Duration::from_secs(2);
-/// Time cap of one job counting folders out of sight.
-pub const HIDDEN_COUNT_BUDGET: Duration = Duration::from_secs(1);
+/// Time cap of a job counting unseen or during playback.
+pub const LONG_COUNT_BUDGET: Duration = Duration::from_secs(1);
 
 // Leaving.
 
