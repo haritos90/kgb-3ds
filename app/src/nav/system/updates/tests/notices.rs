@@ -91,6 +91,22 @@ fn a_failed_download_gives_its_cause_until_the_next_check() {
 }
 
 #[test]
+fn a_failed_downloads_cause_outlasts_the_list_of_ended_jobs() {
+    let served = full_site(NEWER, &other());
+    let mut fake = Fake::installed(OWN, served);
+    fake.cut = Some(package_url(NEWER));
+    let mut bench = page_of("notices-many-jobs", fake);
+    bench.press(Button::A);
+    bench.press(Button::A);
+    for i in 0..64 {
+        let job = server::state::Job::new(Kind::Copy, Subject::Path(format!("/Zorbel {i}")));
+        bench.app.state.begin(job, 1, Reach::Anywhere).end(JobEnd::Done);
+    }
+    assert!(bench.download_end().is_none(), "its job left the list");
+    assert_eq!(shown_on(&mut bench, "KGB"), ("Connection closed early".into(), Tone::Warn));
+}
+
+#[test]
 fn a_withdrawn_release_is_checked_again_and_the_next_one_offered() {
     let mut bench = page("notices-withdrawn", without_package(NEWER));
     bench.press(Button::A);

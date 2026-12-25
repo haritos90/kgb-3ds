@@ -22,7 +22,7 @@ use server::toast::Toast;
 
 use super::claim::{JobCheck, Shared};
 use super::tables::{Order, Tables, Work};
-use super::update::failure_of;
+use super::update::Latest;
 use super::{Brought, CheckState, Kept, Library};
 use crate::language;
 use crate::platform::Download;
@@ -51,6 +51,7 @@ fn newest(key: &Key, client: &mut dyn Download, job: &Transfer) -> Result<Newest
 /// Shared handles for bringing a release onto the card.
 pub(super) struct Bring {
     pub(super) shared: Shared,
+    pub(super) latest: Latest,
     pub(super) ready: Arc<Mutex<Option<Kept>>>,
     pub(super) declined: Arc<Mutex<Option<String>>>,
     pub(super) ready_turn: Arc<AtomicU32>,
@@ -76,8 +77,10 @@ impl Bring {
             release::discard(sd);
         }
         let is_missing = self.is_missing(newest);
+        let version = &newest.latest.version;
         let guard = is_missing.then(|| {
-            *self.downloading.locked() = Some(newest.latest.version.clone());
+            self.latest.note(version, None);
+            *self.downloading.locked() = Some(version.clone());
             self.shared.bump();
             DownloadingGuard { downloading: self.downloading.clone(), stamp: self.shared.stamp.clone() }
         });
@@ -85,6 +88,8 @@ impl Bring {
         let system: &dyn System = self.shared.plat.as_ref();
         let key = &self.shared.keys.release;
         let brought = release::bring(system, state, sd, key, server::VERSION, newest, &mut get);
+        let (brought, fault) = brought.map_or_else(|fault| (None, Some(fault)), |ready| (ready, None));
+        self.latest.note(version, fault.clone());
         drop(guard);
         let kept = brought.as_ref().map(|ready| Kept::read(sd, ready.clone()));
         let disk_declined = kept.as_ref().and_then(|_| declined::read(sd));
@@ -110,9 +115,8 @@ impl Bring {
                     self.manual_ask.store(true, Ordering::Release);
                 }
             }
-            None if self.shared.is_manual && is_missing => {
-                let version = &newest.latest.version;
-                failure_of(state, version).inspect(|fault| self.tell_failure(version, fault));
+            None if self.shared.is_manual => {
+                fault.inspect(|fault| self.tell_failure(version, fault));
             }
             _ => {}
         }
@@ -141,7 +145,6 @@ impl Bring {
 /// The app's own check, and the download that may follow.
 pub(super) struct AppRun {
     pub(super) job: JobCheck,
-    pub(super) latest: Arc<Mutex<Option<Newest>>>,
     /// Whether a newer release is downloaded at once.
     pub(super) downloads: bool,
     pub(super) bring: Bring,
@@ -207,7 +210,7 @@ impl AppRun {
         let is_cancelled = is_over || active.transfer.is_cancelled();
         *self.job.state.locked() = match &found {
             Ok(newest) => {
-                *self.latest.locked() = Some(newest.clone());
+                self.bring.latest.set(newest.clone());
                 CheckState::Ok
             }
             Err(_) if is_cancelled => CheckState::Idle,

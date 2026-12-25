@@ -77,7 +77,8 @@ fn bring_served(fs: &HostFs, newest: &Newest, served: &[u8], cancels: bool) -> R
         }
         sink(&mut &served[..])
     };
-    let ready = bring(&HostSystem::default(), &state, fs, &stand_in_key(), RUNNING, newest, &mut get);
+    let ready =
+        bring(&HostSystem::default(), &state, fs, &stand_in_key(), RUNNING, newest, &mut get).unwrap_or_default();
     Run { ready, asked, state }
 }
 
@@ -112,7 +113,7 @@ fn a_release_published_since_the_check_changes_nothing() {
         sent += body.len();
         sink(&mut body.as_slice())
     };
-    let ready = bring(&HostSystem::default(), &state, &fs, &stand_in_key(), RUNNING, &newest, &mut get);
+    let ready = bring(&HostSystem::default(), &state, &fs, &stand_in_key(), RUNNING, &newest, &mut get).unwrap();
     assert_eq!(ready.map(|ready| ready.version).as_deref(), Some("0.40.0"));
     assert_eq!((std::fs::read(root.join(KEPT)).unwrap() == named, sent), (true, named.len()));
 }
@@ -130,10 +131,10 @@ fn a_release_withdrawn_since_the_check_says_what_the_site_answered() {
         }
         sink(&mut since.as_slice())
     };
-    let ready = bring(&HostSystem::default(), &state, &fs, &stand_in_key(), RUNNING, &newest, &mut get);
-    assert_eq!(asked, [package_url("0.40.0")]);
-    let run = Run { ready, asked: asked.len(), state };
-    assert_eq!(run.ready, None);
+    let fault = bring(&HostSystem::default(), &state, &fs, &stand_in_key(), RUNNING, &newest, &mut get).unwrap_err();
+    assert_eq!((fault.failure, asked), (failure::Failure::SiteMissing, vec![package_url("0.40.0")]));
+    let run = Run { ready: None, asked: 1, state };
+    assert_eq!(run.ended(), Some(JobEnd::Failed(fault)));
     let line = format!("GET {NAME} 0.40.0: GitHub answered an error (404)");
     assert!(run.logged().iter().any(|logged| logged.ends_with(&line)), "{:?}", run.logged());
     assert!(!root.join("3ds/kgb/update").exists());

@@ -55,7 +55,7 @@ fn the_app_has_its_answer_before_any_table_is_asked() {
     *bench.fake.during.lock().unwrap() = Some(Arc::new(move |url| {
         if url == at(HASH_NAME) {
             assert_eq!(*state.lock().unwrap(), CheckState::Ok);
-            assert_eq!(latest.lock().unwrap().as_ref().map(|newest| newest.latest.version.clone()), Some(NEWER.into()));
+            assert_eq!(latest.get().map(|newest| newest.latest.version), Some(NEWER.into()));
         }
     }));
     bench.app.check_updates();

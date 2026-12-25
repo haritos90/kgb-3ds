@@ -100,7 +100,7 @@ pub fn discard(fs: &dyn Fs) {
     card::remove_empty(fs, UPDATE_DIR).ok();
 }
 
-/// Brings `newest` to the card as a logged Download job.
+/// Brings `newest` to the card; none when cancelled or older.
 #[optimize(size)]
 pub fn bring(
     system: &dyn System,
@@ -110,36 +110,36 @@ pub fn bring(
     running: &str,
     newest: &Newest,
     get: &mut GetFor<'_>,
-) -> Option<Ready> {
+) -> Result<Option<Ready>, Fault> {
     let version = newest.latest.version.as_str();
     // Nothing newer published: a kept one was withdrawn or installed.
     if !newest.latest.is_newer_than(running) {
         if fs.stat(UPDATE_DIR).is_ok() {
             discard(fs);
         }
-        return None;
+        return Ok(None);
     }
     if let Some(ready) = verified(fs, key, running, newest) {
         state.log(Note::update_ready(version, package_size(fs)));
-        return Some(ready);
+        return Ok(Some(ready));
     }
     let active = state.begin(job(version), 0, Reach::Anywhere);
     match download(system, state, fs, key, newest, &active.transfer, get) {
         Ok(ready) => {
             state.log(Note::update_ready(version, active.transfer.done()));
             active.end(JobEnd::Ready);
-            Some(ready)
+            Ok(Some(ready))
         }
         Err(_) if active.transfer.is_cancelled() => {
             state.log(Note::update_download_cancelled(version));
             active.end(JobEnd::Cancelled);
-            None
+            Ok(None)
         }
         Err(failure) => {
             let fault = failure.fault();
             state.log(Note::update_download_failed(version, fault.clone()));
-            active.end(JobEnd::Failed(fault));
-            None
+            active.end(JobEnd::Failed(fault.clone()));
+            Err(fault)
         }
     }
 }

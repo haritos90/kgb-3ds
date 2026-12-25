@@ -1,32 +1,52 @@
 //! The app's downloaded release: installed by choice, or at once.
 
-use std::sync::Arc;
 use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex};
 
 use server::config::{Check, Question};
 use server::failure::Fault;
 use server::homebrew::check::Failure;
 use server::homebrew::fetch::Trust;
+use server::homebrew::latest::Newest;
 use server::homebrew::update::{self as release, PACKAGE_FILE, PACKAGE_NAME, Ready, declined};
 use server::lock::LockExt;
 use server::platform::Worker;
-use server::state::{Finished, Job, JobEnd, Kind, Note, State, Subject, Transfer};
+use server::state::{Note, Transfer};
 use server::toast::Toast;
 
 use super::claim::Claim;
 use super::{Kept, WriteGuard};
 use crate::app::App;
 
-/// Why `version` was not downloaded, unless a check came after.
-pub(super) fn failure_of(state: &State, version: &str) -> Option<Fault> {
-    let (download, check) = (release::job(version), Job::new(Kind::Check, Subject::Check(Check::App)));
-    let last = state.finished().into_iter().rev().find_map(|finished| match finished {
-        Finished::Job(ended) if ended.job == download || ended.job == check => Some(ended),
-        _ => None,
-    })?;
-    match last.end {
-        JobEnd::Failed(fault) if last.job == download => Some(fault),
-        _ => None,
+/// A release found, and why its download last failed.
+struct Found {
+    newest: Newest,
+    fault: Option<Fault>,
+}
+
+/// The newest release found, shared with the checks' thread.
+#[derive(Clone, Default)]
+pub(super) struct Latest(Arc<Mutex<Option<Found>>>);
+
+impl Latest {
+    pub(super) fn get(&self) -> Option<Newest> {
+        self.0.locked().as_ref().map(|found| found.newest.clone())
+    }
+
+    /// Takes a check's answer, which ends an older failure.
+    pub(super) fn set(&self, newest: Newest) {
+        *self.0.locked() = Some(Found { newest, fault: None });
+    }
+
+    /// Notes how the download of `version` stands.
+    pub(super) fn note(&self, version: &str, fault: Option<Fault>) {
+        if let Some(found) = self.0.locked().as_mut().filter(|found| found.newest.latest.version == version) {
+            found.fault = fault;
+        }
+    }
+
+    fn fault(&self, version: &str) -> Option<Fault> {
+        self.0.locked().as_ref().filter(|found| found.newest.latest.version == version)?.fault.clone()
     }
 }
 
@@ -64,9 +84,9 @@ impl App {
         Some((version, percent.unwrap_or(0)))
     }
 
-    /// Why the download of the release just found failed.
+    /// Why the last download of `version` failed.
     pub fn download_fault(&self, version: &str) -> Option<Fault> {
-        failure_of(&self.state, version)
+        self.homebrew.latest.fault(version)
     }
 
     /// Downloads the newer release found by a check.

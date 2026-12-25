@@ -29,6 +29,7 @@ use self::claim::{JobCheck, Shared, steps};
 use self::games::Library;
 use self::run::{AppRun, Bring, TablesRun};
 use self::tables::{Order, Tables, Work};
+use self::update::Latest;
 use crate::app::App;
 use crate::language;
 use crate::period::ANSWER_WAIT;
@@ -136,7 +137,7 @@ pub struct Homebrew {
     /// Active off-thread writes that closing waits for.
     writes: Arc<AtomicU32>,
     /// The newest release found in this session.
-    latest: Arc<Mutex<Option<Newest>>>,
+    latest: Latest,
     /// The version downloading right now.
     downloading: Arc<Mutex<Option<String>>>,
     /// A check or download by hand finished with a release.
@@ -172,7 +173,7 @@ impl Homebrew {
             ready_turn: Arc::default(),
             update_io: Arc::default(),
             writes: Arc::default(),
-            latest: Arc::default(),
+            latest: Latest::default(),
             downloading: Arc::default(),
             manual_ask: Arc::default(),
             is_install_asked: Arc::default(),
@@ -235,7 +236,7 @@ impl Homebrew {
 
     /// The newest release found in this session.
     pub fn latest(&self) -> Option<Newest> {
-        self.latest.locked().clone()
+        self.latest.get()
     }
 
     /// The newer release found, unless it is on the card.
@@ -391,6 +392,7 @@ impl App {
         let homebrew = &self.homebrew;
         Bring {
             shared,
+            latest: homebrew.latest.clone(),
             ready: homebrew.ready.clone(),
             declined: homebrew.declined.clone(),
             ready_turn: homebrew.ready_turn.clone(),
@@ -421,7 +423,6 @@ impl App {
         let Some(job) = app else { return homebrew.tables.start() };
         let run = AppRun {
             job,
-            latest: homebrew.latest.clone(),
             downloads: self.state.settings().app_check.downloads() && self.can_update(),
             bring: self.bring_handles(shared),
             tables: homebrew.tables.clone(),
