@@ -188,9 +188,26 @@ def misnamed_drops(funcs, names):
     return [name for name, fn in named if any(kinds != {call_sites.DROP} for _, kinds, _ in call_sites.sites(fn, funcs))]
 
 
+# Given nothing through which the platform could be reached.
+WITHOUT_PLATFORM = ("server::net::panic_text",)
+
+
 def is_above_platform(name):
     """Whether `name` is code of ours, no layer of the platform itself."""
-    return ("server::" in name or "app::" in name) and " as server::platform::" not in name
+    return ("server::" in name or "app::" in name) and " as server::platform::" not in name and name not in WITHOUT_PLATFORM
+
+
+# On a new thread's stack under its work, in order; no starter runs them.
+RUN_JOB = "<alloc::boxed::Box<dyn core::ops::function::FnOnce<(), Output = ()> + core::marker::Send> as core::ops::function::FnOnce<()>>::call_once"
+THREAD_BASE = (
+    "_thread_begin",
+    "pthread_3ds::thread::pthread_create::thread_start",
+    "<pthread_3ds::thread::pthread_create::{closure#0} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0}",
+    "app::plat::thread::entry",
+    RUN_JOB,
+    "<<app::plat::Plat as server::platform::threads::Threads>::spawn::{closure#0} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0}",
+    RUN_JOB,
+)
 
 
 # Non-chaining dynamic-dispatch rules: (trait_marker, caller_predicate).
@@ -272,7 +289,7 @@ STREAM_DISPATCH = (
 
 def dispatch_rules():
     """Every rule for a call through a trait: `(label, is_callee, is_caller)`."""
-    marked = [(marker.removeprefix(" as ").removesuffix(">"), lambda n, m=marker: m in n, is_caller) for marker, is_caller in TRAIT_DISPATCH]
+    marked = [(marker.removeprefix(" as ").removesuffix(">"), lambda n, m=marker: m in n and n not in THREAD_BASE, is_caller) for marker, is_caller in TRAIT_DISPATCH]
     return (*marked, *STREAM_DISPATCH)
 
 
@@ -377,6 +394,7 @@ def unmatched_rules(names):
     used = {closure_rule(name) for name in names if "FnOnce<()>>::call_once::{shim:vtable#0}" in name}
     gone = [f"closure rule matches nothing: {rule[0]} {rule[1]}" for rule in CLOSURE_RULES if rule not in used]
     gone += [f"frame ceiling matches nothing: {name}" for name in FRAME_CEILINGS if name not in names]
+    gone += [f"start of a thread matches nothing: {name}" for name in dict.fromkeys(THREAD_BASE) if name not in names]
     for label, is_callee, is_caller in dispatch_rules():
         gone += [f"trait rule with no {side}: {label}" for side, is_one in (("callee", is_callee), ("caller", is_caller)) if not any(map(is_one, names))]
     return gone

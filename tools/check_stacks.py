@@ -233,6 +233,15 @@ def analyze(
             elif classified[1] is not None:
                 thread_roots.append((addr, classified[0], classified[1], name))
 
+    # Each thread but the first runs these around its work.
+    base = {addr: stack_rules.THREAD_BASE.count(name) for addr, name in addr_to_name.items() if addr in frames and name in stack_rules.THREAD_BASE}
+    held = sum(frames[addr] * times for addr, times in base.items())
+    if held > overhead:
+        errors.append(f"a new thread's stack holds {held} B under its work, more than the {overhead} B counted for it")
+    for addr, label, _, _ in thread_roots:
+        if label != "Main":
+            calls[addr] = calls[addr] | base.keys()
+
     dropped = drops.Drops(funcs, addr_to_name, tables or {}, {root[0] for root in thread_roots}, frames, calls)
     for addr, label, budget_key, name in thread_roots:
         budget = budgets[budget_key]

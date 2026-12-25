@@ -17,6 +17,7 @@ sys.path.insert(0, HERE)
 import check_stacks
 import elf_read
 import stack_rules
+from test_call_sites import function
 
 
 def shipped_functions():
@@ -37,10 +38,14 @@ def shipped_functions():
     return found
 
 
+def functions_in(body):
+    """The name and the text of each function of `body`, signature included."""
+    return [(re.match(r"\w+", text).group(), text) for text in re.split(r"\bfn (?=\w)", body)[1:]]
+
+
 def callers_in(body, ask):
-    """The functions of `body` whose text matches `ask`, signature included."""
-    functions = re.split(r"\bfn (?=\w)", body)[1:]
-    return [re.match(r"\w+", text).group() for text in functions if re.search(ask, text)]
+    """The functions of `body` whose text matches `ask`."""
+    return [name for name, text in functions_in(body) if re.search(ask, text)]
 
 
 class TraitCallers(unittest.TestCase):
@@ -195,6 +200,50 @@ class TraitObjectDrops(unittest.TestCase):
             self.assertEqual(f"note: not the drop its name says: {self.WRITE}" in out.getvalue(), noted)
 
 
+class NewThreads(unittest.TestCase):
+    """Who pays for the code between a thread's start and its work."""
+
+    START, BODY = "<app::plat::Plat as server::platform::threads::Threads>::spawn", stack_rules.THREAD_BASE[5]
+    ENTRY = "app::plat::thread::entry"
+
+    def verdict(self, work=16, begun=16, entry=16, body=16, after=16, spawn=16, late="server::net::x"):
+        """The errors for two threads: Standing runs `work`, Lane starts it."""
+        bodies = (
+            ("<app::nav::link::install::{closure#0} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0}", begun, "ldr r3, [r1, #16]", "blx r3"),
+            (self.START, spawn), (self.BODY, body, "bl 100400 <late>"), (self.ENTRY, entry), (late, after, "ldr r3, [r1, #12]", "blx r3"),
+            (f"<<app::platform::standing::Standing>::pass<x>::{ClosureRules.CLOSURE}", work),
+            ("<app::plat::Plat as server::platform::titles::Titles>::tickets", 12000), ("app::main", 16),
+        )
+        places = {0x100000 + 0x100 * i: body for i, body in enumerate(bodies)}
+        code = "".join(function(f"sub sp, sp, #{size}", *lines, start=at) for at, (_, size, *lines) in places.items())
+        budgets = {"Main": 6000, "Worker::Standing": 0x3000, "Worker::Lane": 0x5000}
+        return check_stacks.analyze(elf_read.parse_disasm(code), {at: name for at, (name, *_) in places.items()}, {}, budgets, set())[0]
+
+    def test_a_start_is_not_charged_for_what_the_new_thread_runs(self):
+        # Lane may use 15,360 B: 2,048 for its start, 12,016 for its deepest call.
+        self.assertEqual(self.verdict(late="alloc::x"), [])
+        self.assertEqual(self.verdict(body=1900, late="alloc::x"), [])
+        exceeded = self.verdict(spawn=14000, late="alloc::x")
+        self.assertEqual([error.split(" (")[0] for error in exceeded], ["stack budget exceeded: Lane"])
+
+    def test_a_thread_is_charged_for_what_runs_after_its_work(self):
+        exceeded = self.verdict(after=7200, late="alloc::x")
+        self.assertEqual([error.split(" (")[0] for error in exceeded], ["stack budget exceeded: Standing"])
+        # Code of ours may call a title's method.
+        self.assertEqual([error.split(" (")[0] for error in self.verdict()], ["stack budget exceeded: Standing"])
+        self.assertEqual(self.verdict(late="server::net::panic_text"), [])
+
+    def test_the_start_of_a_thread_fits_in_what_is_counted_for_it(self):
+        self.assertEqual(self.verdict(entry=1016, body=1032, late="alloc::x"), [])
+        errors = self.verdict(entry=1024, body=1032, late="alloc::x")
+        self.assertEqual(errors, ["a new thread's stack holds 2056 B under its work, more than the 2048 B counted for it"])
+
+    def test_code_said_to_hold_no_platform_is_given_none(self):
+        bodies = {f"{module}::{name}": text for module, body in shipped_functions() for name, text in functions_in(body)}
+        for name in stack_rules.WITHOUT_PLATFORM:
+            self.assertEqual(re.findall(r"\b(?:dyn|impl|self|static)\b[^,)]*", bodies[name].split("\n}")[0]), ["dyn std::any::Any + Send"], name)
+
+
 class ClosureRules(unittest.TestCase):
     CLOSURE = "{closure#0} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0}"
 
@@ -205,13 +254,14 @@ class ClosureRules(unittest.TestCase):
 
     def test_a_rule_that_matches_nothing_is_reported(self):
         names = [f"{prefix}{contains}{self.CLOSURE}" for prefix, contains, _, _ in stack_rules.CLOSURE_RULES]
-        ceilings = [*stack_rules.FRAME_CEILINGS, *self.DISPATCH]
+        ceilings = [*stack_rules.FRAME_CEILINGS, *self.DISPATCH, *stack_rules.THREAD_BASE]
         self.assertEqual(stack_rules.unmatched_rules(iter(names + ceilings)), [])
         gone = stack_rules.CLOSURE_RULES[0]
         errors = stack_rules.unmatched_rules(names[1:] + ceilings)
         self.assertEqual(errors, [f"closure rule matches nothing: {gone[0]} {gone[1]}"])
         errors = stack_rules.unmatched_rules(names + [f"{name}::<x>" for name in ceilings])
-        self.assertEqual(errors, [f"frame ceiling matches nothing: {name}" for name in stack_rules.FRAME_CEILINGS])
+        rules = [("frame ceiling", stack_rules.FRAME_CEILINGS), ("start of a thread", dict.fromkeys(stack_rules.THREAD_BASE))]
+        self.assertEqual(errors, [f"{rule} matches nothing: {name}" for rule, gone in rules for name in gone])
 
     # A callee of every trait rule, then a caller of each that names its own.
     DISPATCH = (
@@ -233,7 +283,7 @@ class ClosureRules(unittest.TestCase):
     )
 
     def test_a_trait_rule_without_a_callee_or_a_caller_is_reported(self):
-        named = [f"{prefix}{contains}{self.CLOSURE}" for prefix, contains, _, _ in stack_rules.CLOSURE_RULES] + [*stack_rules.FRAME_CEILINGS]
+        named = [f"{prefix}{contains}{self.CLOSURE}" for prefix, contains, _, _ in stack_rules.CLOSURE_RULES] + [*stack_rules.FRAME_CEILINGS, *stack_rules.THREAD_BASE]
         for gone, error in (
             ("<app::plat::sound::Sound as server::music::player::types::Output>::play", "no callee: server::music::player::types::Output"),
             ("<app::plat::Plat as server::platform::threads::Threads>::x", "no callee: server::platform::threads::Threads"),
