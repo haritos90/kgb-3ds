@@ -25,8 +25,10 @@ const MARK_ROWS: i32 = 4;
 const FLOW_TOP: i32 = TABS.y + MARK_ROWS + 1;
 const FLOW_BOTTOM: i32 = i32::midpoint(TAB_ICON_TOP + TAB_ICON, TAB_LABEL_TOP);
 const FLOW_HEIGHT: i32 = FLOW_BOTTOM - FLOW_TOP;
-/// Steps the arrows rest in one place: a second.
-const BEAT_STEPS: u32 = 10;
+/// Pixels the arrows move each step.
+const FLOW_STEP: i32 = 2;
+/// Steps until the arrows are back where they began.
+const FLOW_STEPS: u32 = (FLOW_HEIGHT / FLOW_STEP) as u32;
 /// Room kept between a label and its slot's sides.
 const LABEL_INSET: i32 = 2;
 
@@ -73,11 +75,11 @@ fn is_lit(canvas: &mut Canvas, i: usize, on: Tab) -> bool {
     canvas.lights_by(answers, slot.x, slot.y, slot.w, slot.h)
 }
 
-/// What the signs show: server on, a beat, a pose.
+/// What the signs show: server on, arrows' step, a pose.
 pub(super) fn signs(flow: Option<Flowing>) -> (bool, u32, Option<u32>) {
     let Some(flow) = flow else { return (false, 0, None) };
-    let beat = if flow.has_jobs { flow.steps / BEAT_STEPS % 2 } else { 0 };
-    (flow.is_serving, beat, flow.has_song.then_some(flow.steps))
+    let step = if flow.has_jobs { flow.steps % FLOW_STEPS } else { 0 };
+    (flow.is_serving, step, flow.has_song.then_some(flow.steps))
 }
 
 /// Tab `i`'s fill, ink, and the ink of its sign.
@@ -97,10 +99,10 @@ fn colours(canvas: &mut Canvas, i: usize, on: Tab) -> (u32, u32, u32) {
 
 /// Tab `i`'s icon in `ink`, its sign in `sign`.
 fn icon(canvas: &mut Canvas, i: usize, flow: Option<Flowing>, (ink, sign): (u32, u32)) {
-    let (tab, slot, (is_serving, beat, pose)) = (Tab::ALL[i], slot(i), signs(flow));
+    let (tab, slot, (is_serving, step, pose)) = (Tab::ALL[i], slot(i), signs(flow));
     let x = slot.x + (slot.w - TAB_ICON) / 2;
     match (tab, pose) {
-        (Tab::Home, _) => arrows(canvas, beat, if is_serving { sign } else { ink }),
+        (Tab::Home, _) => arrows(canvas, step, if is_serving { sign } else { ink }),
         (Tab::Music, Some(steps)) => dance(canvas, steps, sign),
         _ => ink::icon(canvas, face(tab).0, x, TAB_ICON_TOP, TAB_ICON, ink),
     }
@@ -132,11 +134,15 @@ fn mark(canvas: &mut Canvas, slot: Rect, ink: u32) {
     }
 }
 
-/// On a beat, each arrow moves a pixel its way.
-fn arrows(canvas: &mut Canvas, beat: u32, ink: u32) {
-    let (at, shift) = (flow_box(Tab::Home), beat as i32);
-    ink::icon(canvas, ink::ARROW_UP, at.x, TAB_ICON_TOP - shift, TAB_ICON, ink);
-    ink::icon(canvas, ink::ARROW_DOWN, at.x, TAB_ICON_TOP + shift, TAB_ICON, ink);
+/// Up flows up, down flows down; each wraps round.
+fn arrows(canvas: &mut Canvas, step: u32, ink: u32) {
+    let (at, shift) = (flow_box(Tab::Home), step as i32 * FLOW_STEP);
+    canvas.clipped(at.x, at.y, at.w, at.h, |canvas| {
+        for lap in [0, FLOW_HEIGHT] {
+            ink::icon(canvas, ink::ARROW_UP, at.x, TAB_ICON_TOP - shift + lap, TAB_ICON, ink);
+            ink::icon(canvas, ink::ARROW_DOWN, at.x, TAB_ICON_TOP + shift - lap, TAB_ICON, ink);
+        }
+    });
 }
 
 /// The Music note hops while a song plays.
@@ -196,11 +202,11 @@ mod tests {
             let mut resting = Canvas::new(BOTTOM.0, BOTTOM.1);
             resting.set_palette(colors);
             draw(&mut resting, Tab::Home, None);
-            for steps in [0, BEAT_STEPS - 1, BEAT_STEPS] {
+            for steps in 0..FLOW_STEPS {
                 let mut only = Canvas::new(BOTTOM.0, BOTTOM.1);
                 only.set_palette(colors);
                 only.clear(colors.open_tab);
-                arrows(&mut only, steps / BEAT_STEPS, colors.success);
+                arrows(&mut only, steps, colors.success);
                 let drawn = (at.y..at.bottom()).any(|y| (at.x..at.right()).any(|x| only.pixel(x, y) != fill));
                 assert!(drawn, "{theme:?} step {steps}: arrows drew nothing");
                 for y in TABS.y..=gap_row {

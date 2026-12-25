@@ -25,12 +25,12 @@ const SHOOTING: [(&str, &str); 5] = [
     ("qr", "qr-shot"),
 ];
 
-/// Samples while jobs run: arrows resting or on a beat.
+/// Samples while jobs run: arrows starting, or half way.
 const FLOWING: [(&str, &str, u32); 4] = [
-    ("home-installing", "home-flow-rest", 5),
-    ("home-installing", "home-flow-beat", 15),
-    ("titles-panel", "titles-flow-beat", 15),
-    ("store-panel", "store-flow-beat", 15),
+    ("home-installing", "home-flow-rest", 8),
+    ("home-installing", "home-flow-half", 12),
+    ("titles-panel", "titles-flow-half", 12),
+    ("store-panel", "store-flow-half", 12),
 ];
 
 /// Top screens built by sub-modules.

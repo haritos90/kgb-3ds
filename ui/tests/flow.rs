@@ -13,11 +13,13 @@ use ui::screens::{BOTTOM, draw_bottom, redraw_bottom};
 const FLOW_BOX: Area = (19, 207, 16, 16);
 /// The Music note's box, clear of mark and label.
 const NOTE_BOX: Area = (179, 207, 16, 16);
+/// Steps the arrows take through their box.
+const ARROW_STEPS: u32 = 8;
 /// Poses in the Music note's dance.
 const NOTE_POSES: u32 = 8;
-/// Resting samples beside those on a beat, open and closed.
+/// Resting samples beside those half way, open and closed.
 const FLOWS: [(&str, &str); 3] =
-    [("home-installing", "home-flow-beat"), ("titles-panel", "titles-flow-beat"), ("store-panel", "store-flow-beat")];
+    [("home-installing", "home-flow-half"), ("titles-panel", "titles-flow-half"), ("store-panel", "store-flow-half")];
 
 /// Least distance across CIELAB's colour plane, lightness left out.
 const COLOUR_APART: f64 = 30.0;
@@ -54,7 +56,7 @@ fn the_arrows_flow_only_inside_their_box() {
 #[test]
 fn a_step_repaints_the_box_alone() {
     let mut canvas = bottom(&sample("home-flow-rest"));
-    let next = sample("home-flow-beat");
+    let next = sample("home-flow-half");
     assert!(redraw_bottom(&mut canvas, &sample("home-flow-rest"), &next));
     assert_same(&canvas, &bottom(&next), (0, 0, 320, 240));
     let stopped = sample("home-installing");
@@ -62,21 +64,20 @@ fn a_step_repaints_the_box_alone() {
     assert_same(&canvas, &bottom(&stopped), (0, 0, 320, 240));
     // From another tab they move too.
     let mut titles = bottom(&sample("titles-panel"));
-    assert!(redraw_bottom(&mut titles, &sample("titles-panel"), &sample("titles-flow-beat")));
-    assert_same(&titles, &bottom(&sample("titles-flow-beat")), (0, 0, 320, 240));
+    assert!(redraw_bottom(&mut titles, &sample("titles-panel"), &sample("titles-flow-half")));
+    assert_same(&titles, &bottom(&sample("titles-flow-half")), (0, 0, 320, 240));
 }
 
 #[test]
 fn every_flow_step_repaints_like_a_full_draw() {
-    // Two rests and two beats.
-    let steps = 40;
+    let steps = 2 * ARROW_STEPS;
     for theme in Theme::ALL {
         for base in [sample("home-installing"), sample("titles-panel")] {
             let mut canvas = Canvas::new(BOTTOM.0, BOTTOM.1);
             canvas.set_palette(theme.palette());
             draw_bottom(&mut canvas, &base);
             let mut shown = base.clone();
-            for step in (0..steps).step_by(5) {
+            for step in 0..steps {
                 let next = BottomScreen { flow: Some(Flowing::jobs(step)), ..base.clone() };
                 assert!(redraw_bottom(&mut canvas, &shown, &next), "{theme:?} step {step}");
                 let mut full = Canvas::new(BOTTOM.0, BOTTOM.1);
@@ -115,7 +116,7 @@ fn inked(name: &str, theme: Theme, color: u32) -> usize {
 fn the_arrows_take_the_servers_colour_unless_held() {
     for theme in Theme::ALL {
         let colors = theme.palette();
-        for name in ["home", "home-flow-beat", "titles-flow-beat", "store-flow-beat"] {
+        for name in ["home", "home-flow-half", "titles-flow-half", "store-flow-half"] {
             assert!(inked(name, theme, colors.success) > 0, "{theme:?} {name}");
         }
         assert_eq!(inked("home-off", theme, colors.success), 0, "{theme:?}: a stopped server keeps the tab's ink");
@@ -125,15 +126,13 @@ fn the_arrows_take_the_servers_colour_unless_held() {
 }
 
 #[test]
-fn arrows_rest_a_second_and_move_a_pixel_on_the_next() {
-    let drawn = |step| {
-        let screen = BottomScreen { flow: Some(Flowing::jobs(step)), ..sample("titles-panel") };
-        pixels(&bottom(&screen), FLOW_BOX)
-    };
-    let (rest, beat) = (drawn(0), drawn(10));
-    assert_ne!(rest, beat);
-    for step in 0..40 {
-        assert!(drawn(step) == if step / 10 % 2 == 0 { rest.clone() } else { beat.clone() }, "step {step}");
+fn arrows_travel_through_their_box_and_come_back() {
+    let shown = |flow| pixels(&bottom(&BottomScreen { flow: Some(flow), ..sample("titles-panel") }), FLOW_BOX);
+    let drawn = |step| shown(Flowing::jobs(step));
+    assert!(drawn(0) == shown(Flowing::serving()), "they start from where they rest");
+    for step in 0..ARROW_STEPS {
+        assert!(drawn(step) == drawn(step + ARROW_STEPS), "step {step}");
+        assert!((0..step).all(|earlier| drawn(earlier) != drawn(step)), "step {step} stands still");
     }
 }
 

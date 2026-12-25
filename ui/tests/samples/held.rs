@@ -50,7 +50,7 @@ const HELD: [Pair; 29] = [
     touched("home", "home", Tab::Store, "home-touched-store"),
     held("store-list", "store-panel", Key::L, "store-held-l"),
     held("store-list", "store-panel", Key::R, "store-held-r"),
-    held("titles-list", "titles-flow-beat", Key::L, "titles-flow-held-l"),
+    held("titles-list", "titles-flow-half", Key::L, "titles-flow-held-l"),
 ];
 
 /// `tops` and a held copy of each top `HELD` names.
