@@ -62,9 +62,11 @@ pub const STORES_FILE: &str = app_path!("/stores-v1");
 pub const VIEWS_FILE: &str = app_path!("/views-v1");
 /// The links of the last accepted request, one per line.
 pub const LAST_LINKS_FILE: &str = app_path!("/last-links");
+/// What the last panics said, for the log.
+pub const PANICS_FILE: &str = app_path!("/panics-v1");
 
 /// What the app trusts as it starts.
-pub const KEPT_FILES: [&str; 31] = [
+pub const KEPT_FILES: [&str; 32] = [
     SETTINGS_FILE,
     RESUME_FILE,
     NET_FILE,
@@ -93,6 +95,7 @@ pub const KEPT_FILES: [&str; 31] = [
     STORES_FILE,
     VIEWS_FILE,
     LAST_LINKS_FILE,
+    PANICS_FILE,
     app_path!("/homebrew.checked"),
     app_path!("/games.checked"),
     app_path!("/", lang::app_id!(), ".checked"),
@@ -234,7 +237,7 @@ mod tests {
         for path in ["/", "/3ds", "/3DS/Kgb"] {
             assert!(secret_at(path).is_none() && secret_within(path).is_some(), "{path}");
         }
-        for path in [LAST_LINKS_FILE, STORES_FILE, STORE_FILE, DONE_FILE] {
+        for path in [LAST_LINKS_FILE, STORES_FILE, STORE_FILE, DONE_FILE, PANICS_FILE] {
             assert!(is_kept(path) && secret_at(path).is_none() && secret_within(path).is_none(), "{path}");
         }
         for path in [dirs::STORES, dirs::LOGS, "/last-links", "/3ds/kgb/last-links.txt"] {
