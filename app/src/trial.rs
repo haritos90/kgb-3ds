@@ -6,10 +6,11 @@ use std::time::{Duration, Instant};
 use server::card;
 use server::config::Settings;
 use server::platform::{Io, MEASURED_IO, Worker};
-use server::state::Note;
+use server::state::Note as LogNote;
 use server::storage::NET_FILE;
 
 use crate::app::App;
+use crate::note::Note;
 use crate::period::{POLL, UNHEARD_MOST};
 
 /// The pacing for plain 8 KiB sockets.
@@ -22,11 +23,11 @@ fn plain_io() -> Io {
 fn drop_kept_verdict(app: &App) {
     let (sd, state) = (app.sd.clone(), app.state.clone());
     let job = move || match card::remove_kept(sd.as_ref(), NET_FILE) {
-        Err(error) if error.kind() != ErrorKind::NotFound => state.log(Note::remove_failed(NET_FILE, &error)),
+        Err(error) if error.kind() != ErrorKind::NotFound => state.log(LogNote::remove_failed(NET_FILE, &error)),
         Ok(()) | Err(_) => {}
     };
     if let Err(error) = app.plat.spawn(Worker::Keep, Box::new(job)) {
-        app.state.log(Note::worker_not_started(Worker::Keep.as_str(), &error));
+        app.state.log(LogNote::worker_not_started(Worker::Keep.as_str(), &error));
     }
 }
 
@@ -65,13 +66,23 @@ impl Proof {
         let settings = app.state.settings();
         let proof = Proof { sockets: Sockets::Untried, is_sized: false, is_trying: settings.is_debug, silence: None };
         app.plat.set_io(proof.pacing(&settings));
-        app.plat.clear_relisten();
+        // No listener is open yet: the first gets these sizes.
+        app.plat.take_relisten();
         drop_kept_verdict(app);
         proof
     }
 
+    /// Judges the listener; sizes that changed open a new one.
+    pub fn follow(&mut self, app: &mut App, now: Instant) {
+        self.follow_debug(app);
+        self.judge(app);
+        if app.plat.take_relisten() && app.server.is_some() {
+            app.restart(Note::SocketSizeChanged, now);
+        }
+    }
+
     /// Kept trial pacing holds only while debug is on.
-    pub fn follow_debug(&mut self, app: &App) {
+    fn follow_debug(&mut self, app: &App) {
         let settings = app.state.settings();
         if settings.is_debug != self.is_trying {
             self.is_trying = settings.is_debug;
@@ -89,7 +100,7 @@ impl Proof {
     }
 
     /// Asks for plain sockets once a client stays unheard.
-    pub fn judge(&mut self, app: &App) {
+    fn judge(&mut self, app: &App) {
         // Taken at every poll, so none counts for another listener.
         let (has_accepted, has_heard) = (app.state.take_accepted(), app.state.take_heard());
         if let Some(server) = &app.server {
@@ -105,7 +116,7 @@ impl Proof {
         } else if self.is_silent(has_accepted, app.state.now()) {
             self.sockets = Sockets::Plain;
             app.plat.set_io(plain_io());
-            app.state.log(Note::plain_sockets());
+            app.state.log(LogNote::plain_sockets());
         }
     }
 
@@ -182,9 +193,10 @@ mod tests {
         }
 
         fn poll_after(&mut self, pause: Duration) {
-            let state = &self.bench.app.state;
-            state.hold_clock(Some(state.now() + pause));
-            self.proof.judge(&self.bench.app);
+            let app = &mut self.bench.app;
+            let now = app.state.now() + pause;
+            app.state.hold_clock(Some(now));
+            self.proof.follow(app, now);
         }
 
         fn poll(&mut self, times: u32) {
@@ -237,7 +249,8 @@ mod tests {
         assert_eq!((run.io(), run.fallbacks()), (MEASURED_IO, 0), "before the limit");
         run.poll(1);
         assert_eq!((run.io(), run.fallbacks()), (plain_io(), 1), "at the limit");
-        run.close();
+        let app = &run.bench.app;
+        assert!(app.server.is_none() && app.note == Note::SocketSizeChanged, "the sized listener is closed at once");
         run.poll(1);
         run.listen();
         assert!(!run.bench.app.server.as_ref().unwrap().is_sized());

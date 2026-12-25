@@ -227,7 +227,7 @@ fn ui_tour_runs_without_blocking_main_thread() {
     assert_eq!(bench.view.status.battery, Some(80));
     bench.view.status.follow(&bench.app);
     meter.sample(&bench.app);
-    proof.judge(&bench.app);
+    proof.follow(&mut bench.app, Instant::now());
 
     let now = Instant::now();
     let mut shell = TestShell { bench: &bench, now };

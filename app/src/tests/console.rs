@@ -75,6 +75,9 @@ impl Pacing for Fake {
     }
 
     fn set_io(&self, io: Io) -> bool {
+        if io.relistens(&self.host.io()) {
+            self.is_relistening.store(true, Ordering::Relaxed);
+        }
         self.host.set_io(io)
     }
 }

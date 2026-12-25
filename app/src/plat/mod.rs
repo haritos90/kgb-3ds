@@ -289,11 +289,6 @@ impl Plat {
         plat
     }
 
-    /// True once after the socket buffer size was changed.
-    pub fn take_relisten(&self) -> bool {
-        self.relisten.swap(false, Ordering::Relaxed)
-    }
-
     /// Messages for the log since the last call.
     pub fn take_notes(&self) -> Vec<Note> {
         let mut notes = std::mem::take(&mut *self.notes.locked());

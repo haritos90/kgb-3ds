@@ -106,6 +106,8 @@ pub struct Fake {
     pub pause: Pause,
     /// The titles, the running one and installs.
     pub host: HostSystem,
+    /// The socket sizes changed, as the console notes it.
+    is_relistening: AtomicBool,
     /// What downloads find; none is no network.
     site: Option<Served>,
     /// The address whose body breaks off halfway.
@@ -168,6 +170,7 @@ impl Fake {
             listing,
             card,
             host,
+            is_relistening: AtomicBool::default(),
             site: None,
             cut: None,
             during: Mutex::default(),
@@ -267,7 +270,9 @@ impl Platform for Fake {
         true
     }
 
-    fn clear_relisten(&self) {}
+    fn take_relisten(&self) -> bool {
+        self.is_relistening.swap(false, Ordering::Relaxed)
+    }
 
     fn battery(&self) -> Battery {
         self.guard.check("Platform::battery");

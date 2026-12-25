@@ -116,8 +116,8 @@ pub trait Platform: System {
     fn set_verbose(&self, is_on: bool);
     /// Whether secrets can be made this run.
     fn has_random(&self) -> bool;
-    /// Forgets a changed socket buffer size.
-    fn clear_relisten(&self);
+    /// True once after the socket buffer size was changed.
+    fn take_relisten(&self) -> bool;
     fn battery(&self) -> Battery;
     /// The nominal capacity of this console's battery, in mAh.
     fn battery_mah(&self) -> u32;

@@ -6,7 +6,6 @@ use server::net::backoff::Backoff;
 use server::wifi::{Link, Network, Reading};
 
 use super::Loop;
-use crate::note::Note;
 use crate::period::{CONNECT_AGAIN, CONNECT_MOST, next_poll};
 
 /// Asks for Wi-Fi at once, then less and less often.
@@ -69,11 +68,7 @@ impl Loop {
         for note in self.plat.take_notes() {
             self.app.state.log(note);
         }
-        self.proof.follow_debug(&self.app);
-        self.proof.judge(&self.app);
-        if self.plat.take_relisten() && self.app.server.is_some() {
-            self.app.restart(Note::SocketSizeChanged, now);
-        }
+        self.proof.follow(&mut self.app, now);
         self.nav.tick(&self.app, self.is_lit());
         self.view.status.follow(&self.app);
         self.nav.keep_code(&self.app, &self.view.status.url);

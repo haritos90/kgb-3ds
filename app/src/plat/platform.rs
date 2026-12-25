@@ -77,8 +77,8 @@ impl Platform for Plat {
         self.ps.is_some() && !self.is_random_failing.load(Ordering::Relaxed)
     }
 
-    fn clear_relisten(&self) {
-        self.relisten.store(false, Ordering::Relaxed);
+    fn take_relisten(&self) -> bool {
+        self.relisten.swap(false, Ordering::Relaxed)
     }
 
     fn battery(&self) -> Battery {
