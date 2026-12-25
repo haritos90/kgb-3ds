@@ -11,19 +11,15 @@ use super::{AppPassword, Offer, Pin, Settings};
 use crate::time::Zone;
 
 mod secret;
+mod told;
 
 pub(super) use secret::{PasswordCode, PinCode};
+use told::{Told, sample_number};
 
 /// Words read as on; the first is written.
 const ON_WORDS: [&str; 4] = ["on", "true", "1", "yes"];
 /// Words read as off; the first is written.
 const OFF_WORDS: [&str; 4] = ["off", "false", "0", "no"];
-const MEGABYTES_PER_GIGABYTE: u32 = 1024;
-const HUNDREDTHS_PER_SECOND: f64 = 100.0;
-const HUNDREDTHS_PER_TENTH: u32 = 10;
-/// The number a card writes in the marks chosen.
-const SAMPLE_NUMBER: f64 = 1_234_567.8;
-const SAMPLE_PLACES: usize = 1;
 /// Off, as a listed value spells it.
 pub(super) const OFF: Spelled = Spelled { row: Label::ValueOff, ..Spelled::plain(Label::SettingPreviewOff) };
 
@@ -324,21 +320,21 @@ impl<T: Listed> Field for Choice<T> {
 
     fn text(&self, value: Value, spot: Spot, locale: Locale) -> String {
         let Some(value) = Self::at(value) else { return String::new() };
-        let language = locale.language;
-        match (&self.texts, spot.as_card()) {
-            (Texts::Sampled(_), Spot::Card { .. }) => sample_number(locale),
+        let told = match (&self.texts, spot.as_card()) {
+            (Texts::Sampled(_), Spot::Card { .. }) => Told::Sample,
             (Texts::Sampled(spelled), _) => match spelled(value) {
-                Some(spelled) => language.text(spelled.at(spot)).to_string(),
-                None => self.written(Settings { language, ..Settings::default() }, value),
+                Some(spelled) => Told::Label(spelled),
+                None => return self.written(defaults_in(locale.language), value),
             },
-            (Texts::Labels(spelled), _) => language.text(spelled(value).at(spot)).to_string(),
-            (Texts::Formats(sample), Spot::Card { now }) => sample(now, value, language),
-            (Texts::Names | Texts::Formats(_), _) => value.name().to_string(),
-            (Texts::Own(name), _) => name(value).to_string(),
-            (Texts::Megabytes(megabytes), card) => sized(megabytes(value), card, locale),
-            (Texts::Hundredths(hundredths), card) => timed(hundredths(value), card, locale),
-            (Texts::Minutes(minutes), card) => minuted(minutes(value), card, locale),
-        }
+            (Texts::Labels(spelled), _) => Told::Label(spelled(value)),
+            (Texts::Formats(sample), Spot::Card { now }) => return sample(now, value, locale.language),
+            (Texts::Names | Texts::Formats(_), _) => Told::Name(value.name()),
+            (Texts::Own(name), _) => Told::Name(name(value)),
+            (Texts::Megabytes(megabytes), _) => Told::Megabytes(megabytes(value)),
+            (Texts::Hundredths(hundredths), _) => Told::Hundredths(hundredths(value)),
+            (Texts::Minutes(minutes), _) => Told::Minutes(minutes(value)),
+        };
+        told.text(spot, locale)
     }
 
     /// Labelled options write their sample beside the label.
@@ -348,40 +344,8 @@ impl<T: Listed> Field for Choice<T> {
     }
 }
 
-/// The number a card writes in `locale`'s marks.
-fn sample_number(locale: Locale) -> String {
-    locale.marks.number(SAMPLE_NUMBER, SAMPLE_PLACES)
-}
-
-/// Megabytes, or even gigabytes, in whole units; zero is off.
-fn sized(megabytes: u32, spot: Spot, locale: Locale) -> String {
-    let (language, count) = (locale.language, |n: u32| locale.marks.count(u64::from(n)));
-    match megabytes {
-        0 => language.text(OFF.at(spot)).to_string(),
-        _ if megabytes.is_multiple_of(MEGABYTES_PER_GIGABYTE) => {
-            language.fill(Label::SizeGigabytes, &[&count(megabytes / MEGABYTES_PER_GIGABYTE)])
-        }
-        _ => language.fill(Label::SizeMegabytes, &[&count(megabytes)]),
-    }
-}
-
-/// Seconds: two decimals only for hundredths; zero is off.
-fn timed(hundredths: u32, spot: Spot, locale: Locale) -> String {
-    let places = if hundredths.is_multiple_of(HUNDREDTHS_PER_TENTH) { 1 } else { 2 };
-    match hundredths {
-        0 => locale.language.text(OFF.at(spot)).to_string(),
-        _ => locale
-            .language
-            .fill(Label::UnitSeconds, &[&locale.marks.number(f64::from(hundredths) / HUNDREDTHS_PER_SECOND, places)]),
-    }
-}
-
-/// Minutes: short on the row, counted elsewhere.
-fn minuted(minutes: u32, spot: Spot, locale: Locale) -> String {
-    match spot {
-        Spot::Row => locale.language.fill(Label::UnitMinutes, &[&locale.marks.count(u64::from(minutes))]),
-        _ => locale.counted(Label::SettingPreviewMinutes, minutes as usize),
-    }
+fn defaults_in(language: Language) -> Settings {
+    Settings { language, ..Settings::default() }
 }
 
 /// A number offered from a list.
