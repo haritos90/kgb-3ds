@@ -54,6 +54,10 @@ pub enum Blocked {
     Scan(Failure),
     /// Why a text file is not opened for editing.
     Edit(NotOpened),
+    /// The jobs that a test crash could cut short.
+    Crash {
+        running: String,
+    },
 }
 
 /// A delete's items and the room, until weighed.
@@ -318,6 +322,15 @@ fn no_core(missing: String, core: Option<Core>) -> Vec<Line> {
     vec![Line::new(missing, Tone::Plain), Line::new(language::fill(Label::PromptCoreMissingFix, &[core]), Tone::Muted)]
 }
 
+/// The work still running; `jobs` may name none.
+fn still_running(jobs: &str) -> Vec<Line> {
+    let work = match jobs {
+        "" => language::string(Label::PromptInstallRunning),
+        jobs => language::fill(Label::PromptRestartRunning, &[jobs]),
+    };
+    vec![Line::new(work, Tone::Plain), Line::new(language::advice(Failure::TransfersRunning), Tone::Muted)]
+}
+
 pub fn blocked(name: &str, why: &Blocked) -> Prompt {
     let plain = |line: Label| vec![Line::new(language::string(line), Tone::Plain)];
     let back = Command::new(Key::B, language::string(Label::ButtonBack));
@@ -378,6 +391,7 @@ pub fn blocked(name: &str, why: &Blocked) -> Prompt {
         Blocked::Edit(NotOpened::Failed(fault)) => {
             (language::text(Label::PromptCannotEdit), Vec::new(), failed(fault.failure))
         }
+        Blocked::Crash { running } => (language::text(Label::PromptCannotCrash), Vec::new(), still_running(running)),
     };
     Prompt { facts, cancel: back, ..base(title, name, lines) }
 }

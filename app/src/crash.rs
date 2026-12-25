@@ -13,9 +13,11 @@ use server::platform::{Fs, Worker};
 use server::state::{Note, State};
 use server::storage::PANICS_FILE;
 use server::time;
+use ui::Label;
 
 use self::record::{BYTES, Record};
 use crate::app::App;
+use crate::language;
 use crate::period::PANIC_REST;
 
 /// Records that stay after the log told them.
@@ -144,5 +146,11 @@ pub fn tell(app: &App) {
     }
 }
 
+/// Panics as any code might, to try what is kept.
+#[expect(clippy::panic, reason = "Debug tries a real panic")]
+pub fn on_purpose() -> ! {
+    panic!("{}", language::text(Label::DebugRowTestCrash))
+}
+
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

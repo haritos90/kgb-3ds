@@ -14,7 +14,7 @@ use crate::nav::files::edit::Then;
 use crate::nav::files::prompts::Undone;
 use crate::nav::scan::Caller;
 use crate::nav::store::adding::Adding;
-use crate::nav::system::Sweep;
+use crate::nav::system::{Sweep, test_crash};
 use crate::nav::when_done::{Leave, Words};
 use crate::nav::{Flow, Nav, link};
 
@@ -124,6 +124,7 @@ impl Nav {
             | Ask::Power(_)
             | Ask::Pending(_)
             | Ask::Sweep(_)
+            | Ask::TestCrash
             | Ask::EnableNand
             | Ask::SignOutAll
             | Ask::ChangeTitleData(_)
@@ -171,7 +172,11 @@ impl Nav {
             Ask::ChangeTitleData(change) => self.change_title_data(app, change),
             Ask::BreakIcons { change, .. } => self.break_icons(app, change),
             // Their own input confirms them.
-            ask @ (Ask::Unlock(_) | Ask::Store(_) | Ask::LinkFrom { .. } | Ask::AddStore(Adding::From)) => {
+            ask @ (Ask::Unlock(_)
+            | Ask::Store(_)
+            | Ask::LinkFrom { .. }
+            | Ask::AddStore(Adding::From)
+            | Ask::TestCrash) => {
                 self.ask = Some(ask);
             }
             Ask::AddStore(Adding::This(link)) => {
@@ -252,6 +257,12 @@ impl Nav {
             (Ask::AddStore(Adding::From), link::TYPE) => Flow::Type(self.store.ask_link()),
             (Ask::LinkFrom { last: Some(links) }, link::LAST) => {
                 self.open(link::entry(app, &links));
+                Flow::Stay
+            }
+            (Ask::TestCrash, test_crash::WORKER | test_crash::SCREEN) => {
+                if let Some(refused) = test_crash::answer(app, key) {
+                    self.open(refused);
+                }
                 Flow::Stay
             }
             (other, _) => {

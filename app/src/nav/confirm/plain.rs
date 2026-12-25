@@ -9,6 +9,7 @@ use super::Ask;
 use crate::language;
 use crate::nav::files::counting::Counting;
 use crate::nav::files::prompts::{self, Undone};
+use crate::nav::system::test_crash;
 use crate::nav::{link, nand, when_done};
 
 /// A question about `name`; B keeps things as they are.
@@ -116,6 +117,7 @@ pub(super) fn prompt(ask: &Ask, is_busy: bool) -> Option<Prompt> {
             Label::ButtonRemove,
             true,
         ),
+        Ask::TestCrash => test_crash::prompt(),
         Ask::EnableNand => nand::enable(),
         Ask::SignOutAll => explained(Label::PromptSignOutAll, Label::PromptSignOutAllLine, Label::ButtonSignOut, false),
         Ask::ChangeTitleData(change) => nand::title_data(change),

@@ -24,7 +24,7 @@ pub struct Restart {
 }
 
 /// The jobs still running, as the question names them.
-fn running(app: &App) -> String {
+pub(super) fn running(app: &App) -> String {
     let locale = language::locale();
     app.state.with_transfers(|list| state::running(list.iter().map(|transfer| transfer.job().kind), locale))
 }

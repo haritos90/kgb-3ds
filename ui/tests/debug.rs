@@ -72,10 +72,10 @@ fn the_widest_storage_figures_keep_to_their_columns() {
 
 #[test]
 fn the_debug_page_has_no_nand_rows() {
-    // Five pages, Screenshot, the Pacing label, then five values.
+    // Five pages, two actions, the Pacing label, then five values.
     let bottom_screen = sample("debug");
     let Bottom::Menu(menu) = &bottom_screen.body else { panic!("no menu") };
-    assert_eq!(menu.rows.total, 12);
+    assert_eq!(menu.rows.total, 13);
     assert!(menu.rows.rows.iter().all(|row| !row.name.contains("NAND")));
 }
 

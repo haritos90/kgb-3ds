@@ -10,7 +10,7 @@ use ui::model::{Bottom, DebugInfo, Key, Menu, MenuRow, Opens, Pair, Picker, Plac
 use ui::screens::MENU_WINDOW;
 
 use super::pick::{self, Picked};
-use super::{Page, State};
+use super::{Page, State, test_crash};
 use crate::language;
 use crate::nav::{Control, Effect, Frame, Keys, diag};
 
@@ -122,13 +122,14 @@ enum Line {
     Diag(usize),
     Clocks,
     Screenshot,
+    TestCrash,
     /// The Pacing label; no cursor rests on it.
     Heading,
     Pacing(DebugRow),
 }
 
-/// The Pacing label's row: after diag pages, Clocks and Screenshot.
-const HEADING: usize = diag::ROWS.len() + 2;
+/// The Pacing label's row, below the pages and actions.
+const HEADING: usize = diag::ROWS.len() + 3;
 /// Every row, the pacing values last.
 const TOTAL: usize = HEADING + 1 + DebugRow::ALL.len();
 /// The rows the cursor steps past.
@@ -144,6 +145,7 @@ fn line(row: usize) -> Line {
         None => Line::Diag(row),
         Some(0) => Line::Clocks,
         Some(1) => Line::Screenshot,
+        Some(2) => Line::TestCrash,
         Some(_) if row == HEADING => Line::Heading,
         Some(_) => Line::Pacing(pacing(row)),
     }
@@ -218,6 +220,7 @@ impl State {
                 self.page = Page::Clocks;
             }
             Line::Screenshot => return Effect::Screenshot,
+            Line::TestCrash => return Effect::Ask(test_crash::ask(frame.app)),
             Line::Pacing(row) => {
                 let offer = row.offer(&frame.app.plat.io());
                 self.debug_pick = Some(pick::open(offer.opening(), offer.values.len()));
@@ -252,7 +255,7 @@ impl State {
         let act = match line(self.debug.cursor()) {
             Line::Diag(_) | Line::Clocks => Label::ControlOpen,
             Line::Screenshot => Label::ControlSave,
-            Line::Pacing(_) | Line::Heading => Label::ControlChoose,
+            Line::TestCrash | Line::Pacing(_) | Line::Heading => Label::ControlChoose,
         };
         vec![Control::named(&[Key::A], act), Control::named(&[Key::B], Label::ControlBack)]
     }
@@ -268,12 +271,12 @@ impl State {
             is_enabled: true,
         };
         let page = |label: Label| row(language::string(label), String::new(), Tone::Muted, Opens::Page);
+        let action = |label: Label| row(language::string(label), String::new(), Tone::Muted, Opens::Nothing);
         let rows = self.debug.list(TOTAL, MENU_WINDOW, |i| match line(i) {
             Line::Diag(at) => page(diag::ROWS[at]),
             Line::Clocks => page(Label::DebugRowClocks),
-            Line::Screenshot => {
-                row(language::string(Label::DebugRowScreenshot), String::new(), Tone::Muted, Opens::Nothing)
-            }
+            Line::Screenshot => action(Label::DebugRowScreenshot),
+            Line::TestCrash => action(Label::DebugRowTestCrash),
             Line::Heading => {
                 MenuRow::heading(language::string(Label::DebugPacing), language::string(Label::DebugResets))
             }

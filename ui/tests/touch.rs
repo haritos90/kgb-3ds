@@ -137,9 +137,9 @@ fn dragging_rows_moves_them_with_the_finger() {
     );
     // A heading drags too; this page is at its end.
     let debug = sample("debug-pacing");
-    assert_eq!(offset_of(&debug), 168);
+    assert_eq!(offset_of(&debug), 196);
     assert_eq!(acts(&debug, &[(160, 45), (160, 20)]), []);
-    assert_eq!(acts(&debug, &[(160, 45), (160, 100)]), [Touch::Scroll(113)]);
+    assert_eq!(acts(&debug, &[(160, 45), (160, 100)]), [Touch::Scroll(141)]);
 }
 
 #[test]
@@ -260,7 +260,7 @@ fn the_bar_jumps_to_the_press_and_follows_the_finger() {
     assert_eq!(run(&bottom_screen, &path), [scroll(0), None, scroll(513), scroll(952), None, None]);
     // A pixel past the thumb's middle: a small move.
     assert_eq!(acts(&bottom_screen, &[(BAR_X, 121)]), [Touch::Scroll(520)]);
-    assert_eq!(acts(&sample("debug"), &[(BAR_X, bottom - 1), (BAR_X, top)]), [Touch::Scroll(168), Touch::Scroll(0)]);
+    assert_eq!(acts(&sample("debug"), &[(BAR_X, bottom - 1), (BAR_X, top)]), [Touch::Scroll(196), Touch::Scroll(0)]);
 }
 
 #[test]

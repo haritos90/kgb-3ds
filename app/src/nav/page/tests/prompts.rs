@@ -181,3 +181,15 @@ fn a_package_swapped_behind_a_long_job_does_not_become_the_app() {
         assert_eq!(has_logged(&bench, "INSTALL game.cia: package is not the signed release"), !is_taken, "{name}");
     }
 }
+
+#[test]
+fn a_page_opens_the_test_crash_but_crashes_nothing() {
+    let mut bench = on("page-test-crash", Tab::System);
+    asked(&mut bench, Ask::TestCrash);
+    for key in [Key::A, Key::Y] {
+        assert!(matches!(from_page(&mut bench, key), Flow::Stay) && refused(&bench), "{key:?}");
+        assert!(matches!(bench.nav.ask, Some(Ask::TestCrash)), "{key:?}");
+    }
+    from_page(&mut bench, Key::B);
+    assert!(bench.nav.ask.is_none() && !refused(&bench), "Cancel is the page's");
+}

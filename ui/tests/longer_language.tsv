@@ -61,6 +61,7 @@ part_dlc	titles-list-grouped	one-letter part tag
 part_game	titles-list	one-letter part tag
 part_update	titles-list-grouped	one-letter part tag
 peak_rate	home-widest	note at the right of the Speed tile
+prompt_crash_told	debug-test-crash-question	question line past four rows
 prompt_launch_cancels	titles-panel-file-launch-busy	question line past six rows
 prompt_planned	settings-restart-busy	question line
 prompt_purchases_next	sweep-tickets-ask-waiting	question line

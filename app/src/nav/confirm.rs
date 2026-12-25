@@ -159,6 +159,8 @@ pub enum Ask {
     Pending(u32),
     /// What a System sweep removes.
     Sweep(Sweep),
+    /// Crashes a worker or the screen thread, to try both.
+    TestCrash,
     /// Turns NAND access on; only Y does.
     EnableNand,
     /// Ends every browser's session.

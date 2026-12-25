@@ -11,6 +11,7 @@ mod pending;
 pub(super) mod pick;
 mod settings;
 mod sweep;
+pub(super) mod test_crash;
 mod updates;
 
 use server::config::registry::HEADINGS;

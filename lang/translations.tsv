@@ -1591,6 +1591,14 @@ diag_brightness_manual	SMALL	130	22	{} · Manual
 diag_hidden	BOLD	130	18	Hidden
 debug_row_clocks	BODY	240	34	Clocks
 debug_row_screenshot	BODY	240	34	Screenshot
+debug_row_test_crash	BODY	240	34	Test crash
+prompt_test_crash	TITLE	260	29	Crash KGB on purpose?
+prompt_crash_worker	BODY	260	37	Worker: KGB keeps running. See Log.
+prompt_crash_screen	BODY	520	74	Screen: the system's error screen shows, then KGB closes.
+prompt_crash_told	BODY	260	37	Log names it once at the next start.
+prompt_cannot_crash	TITLE	260	29	Cannot crash now
+button_crash_worker	BOLD	150	20	Crash a worker
+button_crash_screen	BOLD	150	20	Crash the screen
 screenshot_saved	BODY	300	43	Screenshot taken and saved to {}
 screenshots_saved	BODY	300	43	Screenshots taken and saved to {}
 screenshot_not_saved	BODY	300	43	Screenshot not saved: {}

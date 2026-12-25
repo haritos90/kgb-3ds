@@ -29,23 +29,44 @@ fn add(file: &Path, record: &[u8]) {
     file.write_all(record).unwrap();
 }
 
-/// Runs `work`, which panics, with the card `name` in place.
-fn panics(name: &str, work: impl FnOnce()) {
+/// Where the panics of lanes apart go.
+static LANES_FILE: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+/// Where the running thread's panic goes, if anywhere.
+fn own_file() -> Option<PathBuf> {
+    let is_lane = THREAD.get() == Some(Worker::Lane.as_str());
+    FILE.with_borrow(Clone::clone).or_else(|| LANES_FILE.locked().clone().filter(|_| is_lane))
+}
+
+/// The kept panics on the card `name`, once hooked.
+fn hooked(name: &str) -> PathBuf {
     static HOOKED: Once = Once::new();
     HOOKED.call_once(|| {
         let before = panic::take_hook();
-        panic::set_hook(Box::new(move |info| match FILE.with_borrow(Clone::clone) {
+        panic::set_hook(Box::new(move |info| match own_file() {
             Some(file) => keep(info, || REST.with_borrow_mut(|rest| rest()), |record| add(&file, record)),
             None => before(info),
         }));
     });
-    FILE.set(Some(root(name).join(PANICS_FILE.trim_start_matches('/'))));
+    root(name).join(PANICS_FILE.trim_start_matches('/'))
+}
+
+/// Runs `work`, which panics, with the card `name` in place.
+pub fn panics(name: &str, work: impl FnOnce()) {
+    FILE.set(Some(hooked(name)));
     assert!(catch_unwind(AssertUnwindSafe(work)).is_err());
     FILE.set(None);
 }
 
+/// The same for `work` whose lanes panic, not itself.
+pub fn panics_apart(name: &str, work: impl FnOnce()) {
+    *LANES_FILE.locked() = Some(hooked(name));
+    work();
+    *LANES_FILE.locked() = None;
+}
+
 /// A card one test holds alone: turns are shared.
-struct Console {
+pub struct Console {
     sd: Arc<dyn Fs>,
     _alone: MutexGuard<'static, ()>,
 }
@@ -59,7 +80,7 @@ impl Deref for Console {
 }
 
 /// An empty card `name` with the app's folder.
-fn console(name: &str) -> Console {
+pub fn console(name: &str) -> Console {
     static ALONE: Mutex<()> = Mutex::new(());
     let alone = ALONE.locked();
     let sd = card(name);
@@ -75,7 +96,7 @@ fn lines(bench: &Bench) -> Vec<String> {
 }
 
 /// What the next start on `sd` logs about panics.
-fn told(sd: &Arc<dyn Fs>) -> Vec<String> {
+pub fn told(sd: &Arc<dyn Fs>) -> Vec<String> {
     let bench = Bench::on(sd.clone());
     tell(&bench.app);
     lines(&bench)
@@ -116,7 +137,7 @@ fn a_thread_without_a_name_and_a_panic_without_words_are_told_too() {
     panics("panics-bare", || panic::panic_any(7));
     let found = told(&sd);
     assert!(found[0].starts_with("PANIC earlier, unnamed at app/src/") && found.len() == 1, "{found:?}");
-    assert!(found[0].ends_with(ui::Language::DEFAULT.text(ui::Label::SaidNothing)), "{found:?}");
+    assert!(found[0].ends_with(ui::Language::DEFAULT.text(Label::SaidNothing)), "{found:?}");
 }
 
 #[test]

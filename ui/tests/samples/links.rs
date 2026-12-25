@@ -7,7 +7,12 @@ use super::texts::{self, capital, fill, text};
 use super::{home, home_top, own};
 
 /// A Link prompt: title, name, lines and keys.
-fn link_prompt(title: &str, name: &str, lines: Vec<Line>, keys: (Option<String>, Option<String>, String)) -> Prompt {
+pub(super) fn link_prompt(
+    title: &str,
+    name: &str,
+    lines: Vec<Line>,
+    keys: (Option<String>, Option<String>, String),
+) -> Prompt {
     let (confirm, alternative, cancel) = keys;
     Prompt {
         title_warning: None,
@@ -52,16 +57,13 @@ fn link_rows(count: usize) -> Vec<Line> {
     rows.chain(more).collect()
 }
 
+/// A chooser's button, pressed by its `key`.
+pub(super) fn button(key: Key, label: Label, is_enabled: bool) -> Choice {
+    Choice { label: text(label), value: String::new(), tone: Tone::Plain, is_on: false, is_enabled, key: Some(key) }
+}
+
 /// Remote install: scan, type, or kept links.
 fn link_chooser(last: Option<Vec<Line>>) -> Prompt {
-    let button = |key: Key, label: Label, is_enabled: bool| Choice {
-        label: text(label),
-        value: String::new(),
-        tone: Tone::Plain,
-        is_on: false,
-        is_enabled,
-        key: Some(key),
-    };
     let choices = vec![
         button(Key::A, Label::ButtonScanCode, true),
         button(Key::Y, Label::ButtonTypeLink, true),

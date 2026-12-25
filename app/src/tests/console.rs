@@ -13,6 +13,7 @@ use server::platform::{
 };
 
 use super::Fake;
+use crate::crash;
 
 impl Threads for Fake {
     /// Runs apart when requested; queue, scan and music always wait.
@@ -46,6 +47,7 @@ impl Threads for Fake {
             _ if apart => {
                 let (pause, working) = (self.lane_pause.clone(), self.workers.begin());
                 drop(std::thread::spawn(move || {
+                    crash::name_thread(worker.as_str());
                     pause.pass();
                     work();
                     drop(working);

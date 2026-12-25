@@ -56,6 +56,7 @@ fn keeps(ask: &Ask, keys: &Keys) -> bool {
         | Ask::Restart(_)
         | Ask::Release(_)
         | Ask::Power(_)
+        | Ask::TestCrash
         // Signing every browser out cuts off the page too.
         | Ask::SignOutAll
         | Ask::GamePatchingDone { .. }
