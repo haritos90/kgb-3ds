@@ -77,6 +77,13 @@ fn homebrew_actions(newer: Option<&str>) -> BottomScreen {
     menu_at("Gearbox Saves", [on(Label::TitleLaunch), store].into_iter().chain(rest).collect(), 1)
 }
 
+/// A DS-type app whose files are missing: Launch dimmed.
+fn no_files_actions() -> BottomScreen {
+    let names = [Label::TitleShowInStore, Label::TitleProperties, Label::TitleExport, Label::TitleUninstall];
+    let rows = names.map(|name| row(name, "", Tone::Plain, true, true));
+    menu_screen("TWiLight Menu++", [launch_off(Label::StoreStandingNoFiles)].into_iter().chain(rows).collect())
+}
+
 /// A title that is no app: Launch and Export dimmed.
 fn no_app_actions() -> BottomScreen {
     let rows = vec![
@@ -115,6 +122,7 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         ("titles-actions", actions(MONSTER, true, "3")),
         ("titles-actions-off", actions("KGB", false, "0")),
         ("titles-actions-no-app", no_app_actions()),
+        ("titles-actions-no-files", no_files_actions()),
         ("titles-actions-loading", actions(MONSTER, true, PENDING)),
         ("titles-actions-long", actions(LONG_TITLE, true, "12")),
         ("titles-actions-file", file_actions()),

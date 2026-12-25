@@ -7,6 +7,7 @@ use server::retroarch;
 use server::storage::saves::keeps_save;
 use server::title_id;
 use server::titles::Family;
+use server::titles::ready::Readiness;
 use ui::Label;
 use ui::model::{Bottom, Key, List, Menu, MenuRow, Opens, Place, Tone};
 use ui::screens::MENU_WINDOW;
@@ -82,6 +83,11 @@ struct Offers {
 }
 
 impl State {
+    /// Whether its title is installed without its program.
+    fn lacks_files(&self) -> bool {
+        self.current().is_some_and(|family| family.readiness == Some(Readiness::NoFiles))
+    }
+
     /// Nothing starts during an uninstall or from a stale list.
     fn offers(&self, app: &App) -> Offers {
         let own = own_id(app);
@@ -93,8 +99,9 @@ impl State {
             Some(server::titles::rows::Row::Rom { rom, .. }) => twilight::starts(rom) || retroarch::starts(rom),
             _ => false,
         };
+        let lacks_file = self.is_game_gone() || self.lacks_files();
         let is_launchable =
-            starts_file || game.is_some_and(|game| can_start(game.id) && own != Some(game.id) && !self.is_game_gone());
+            starts_file || game.is_some_and(|game| can_start(game.id) && own != Some(game.id) && !lacks_file);
         let has_save = game.is_some_and(keeps_save);
         let is_removable = match self.current_row() {
             Some(server::titles::rows::Row::Title { family, .. }) => !family.picks(own).is_empty(),
@@ -185,6 +192,7 @@ impl State {
     fn flaw(&self, app: &App, row: Row) -> Option<Label> {
         match row {
             Row::Launch | Row::ShowInFiles if self.is_game_gone() => Some(Label::TitleLaunchNoFile),
+            Row::Launch if self.lacks_files() => Some(Label::StoreStandingNoFiles),
             Row::Launch => self.launch_flaw(app),
             _ => None,
         }

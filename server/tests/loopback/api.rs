@@ -197,6 +197,25 @@ fn a_ds_type_app_is_launched_and_the_systems_own_is_refused() {
 }
 
 #[test]
+fn twilight_menu_is_launched_only_with_its_program_on_the_card() {
+    let fixture =
+        Fixture::configured(&Settings { is_pin_enabled: false, ..Settings::default() }, HostSystem::default(), None);
+    assert_eq!(fixture.call("PUT", "/:api/install/menu.cia", &[], &cia(0x0004800453524C41, 1000)).status, 201);
+    let state = || fixture.call("GET", "/:api/titles", &[], b"").text().to_string();
+    let launch = || fixture.call("POST", "/:api/launch?id=0004800453524C41&media=nand", &[], b"");
+    assert!(state().contains(r#""state":"files_missing""#), "{}", state());
+    let refused = launch();
+    assert!(refused.status == 404 && refused.text().contains("twilight_files_missing"), "{}", refused.text());
+    assert!(fixture.system.power.lock().unwrap().is_empty());
+    for folder in ["/_nds", "/_nds/TWiLightMenu"] {
+        assert_eq!(fixture.call("MKCOL", folder, &[], b"").status, 201);
+    }
+    assert_eq!(fixture.call("PUT", "/_nds/TWiLightMenu/main.srldr", &[], &vec![0; 20 << 10]).status, 201);
+    assert!(state().contains(r#""state":"ready""#), "{}", state());
+    assert_eq!(launch().status, 202);
+}
+
+#[test]
 fn a_launch_under_a_closed_lid_answers_that_it_waits() {
     let fixture =
         Fixture::configured(&Settings { is_pin_enabled: false, ..Settings::default() }, HostSystem::default(), None);

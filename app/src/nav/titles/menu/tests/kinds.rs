@@ -6,11 +6,13 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use server::config::View;
 use server::failure::Failure;
 use server::firm::{Firm, FirmFile, Luma};
+use server::homebrew::known::TWILIGHT_TITLE;
 use server::platform::{Media, Title};
 use server::retroarch::System;
 use server::roms::{Rom, RomKind};
 use server::titles::Family;
 use server::titles::homebrew::HomebrewFile;
+use server::titles::ready::Readiness;
 use server::titles::rows::{News, Row as Listed};
 use ui::Label;
 use ui::model::{Bottom, Key, MenuRow};
@@ -112,6 +114,20 @@ fn launch_is_dimmed_with_the_failures_own_words_where_it_cannot_start() {
     ];
     for (kind, listed, failure) in cases {
         assert_eq!(first(listed), (launch.clone(), false, reason(failure)), "{kind}");
+    }
+}
+
+#[test]
+fn a_ds_type_app_whose_files_are_missing_is_not_offered() {
+    let app = |readiness| {
+        let Listed::Title { mut family, news } = game(TWILIGHT_TITLE, Media::Nand) else { panic!("not a title") };
+        family.readiness = Some(readiness);
+        first(Listed::Title { family, news })
+    };
+    let launch = language::string(Label::TitleLaunch);
+    assert_eq!(app(Readiness::NoFiles), (launch.clone(), false, "Files missing".into()));
+    for readiness in [Readiness::Ready, Readiness::Unknown] {
+        assert_eq!(app(readiness), (launch.clone(), true, String::new()), "{readiness:?}");
     }
 }
 

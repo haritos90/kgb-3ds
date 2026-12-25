@@ -118,6 +118,9 @@ pub(crate) fn launch(runtime: &Runtime, request: &Request, _: &mut Connection, _
     if !is_listed {
         return Err(Failure::UnknownTitle.into());
     }
+    if Programs::of([id], runtime.card.as_ref()).readiness(id) == Some(Readiness::NoFiles) {
+        return Err(Failure::TwilightFilesMissing.into());
+    }
     power(runtime, Power::Launch(id, media), Note::title_launched(&title_id::hex(id).to_string()))
 }
 

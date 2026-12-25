@@ -123,9 +123,11 @@ fn written(screen: &BottomScreen) -> Vec<ui::canvas::record::Drawn> {
 #[test]
 fn a_dimmed_launch_says_why_apart_from_its_name_and_never_cuts_the_name() {
     let texts = |label: Label| Language::DEFAULT.text(label).to_string();
-    for (name, why) in
-        [("titles-actions-firm", Label::TitleLaunchNoApp), ("titles-actions-off", Label::TitleLaunchRunning)]
-    {
+    for (name, why) in [
+        ("titles-actions-firm", Label::TitleLaunchNoApp),
+        ("titles-actions-off", Label::TitleLaunchRunning),
+        ("titles-actions-no-files", Label::StoreStandingNoFiles),
+    ] {
         let drawn = written(&sample(name));
         let launch = drawn.iter().find(|one| one.text == texts(Label::TitleLaunch)).unwrap();
         let reason = drawn.iter().find(|one| one.text == texts(why)).unwrap();
