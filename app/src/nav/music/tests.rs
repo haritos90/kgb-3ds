@@ -1,5 +1,6 @@
 mod browse;
 mod caching;
+mod count_pace;
 mod cover;
 mod cover_cache;
 mod edge;

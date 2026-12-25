@@ -440,25 +440,26 @@ fn stale_enrichment_generation_and_ancestor_delete_are_handled_safely() {
     use server::browse::{DirStats, TreeWalk, WalkProgress};
     use server::music::folder::{SongProbed, is_playable_name};
 
+    use super::super::enrich::{Counted, Enriched};
+
     let (mut bench, _) = spied_music("music-stale-gen-and-ancestor", &["Radios/StationA/a.wav"]);
     let stale_gen = bench.nav.music.generation.wrapping_add(99);
     let settled_bogus = DirStats { recursive_songs: 777, is_complete: true, ..DirStats::default() };
 
-    // Stale generation Enriched::Tree is discarded cleanly.
+    // Stale generation Enriched::Folders is discarded cleanly.
     let walk = TreeWalk::new("/music/Radios".into(), bench.app.dirs.epoch(), is_playable_name);
-    bench.nav.music.enriching.start(&bench.app, move || super::super::enrich::Enriched::Tree {
+    let counted = Counted { subfolder: "Radios".into(), progress: WalkProgress::Done(settled_bogus), walk };
+    bench.nav.music.enriching.start(&bench.app, move || Enriched::Folders {
         generation: stale_gen,
         folder: "/music".into(),
-        subfolder: "Radios".into(),
-        progress: WalkProgress::Done(settled_bogus),
-        walk,
+        counted: vec![counted],
     });
     bench.nav.music.take_enriched(&bench.app);
     assert_eq!(bench.nav.music.listing.as_ref().unwrap().folders[0].songs(), 1);
 
     // Wrong-folder Enriched::Songs is discarded cleanly.
     let current_gen = bench.nav.music.generation;
-    bench.nav.music.enriching.start(&bench.app, move || super::super::enrich::Enriched::Songs {
+    bench.nav.music.enriching.start(&bench.app, move || Enriched::Songs {
         generation: current_gen,
         folder: "/music/Other".into(),
         probed: vec![(

@@ -1,0 +1,110 @@
+//! How counting many folders shares threads and the card.
+
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+
+use ui::model::{Tab, Touch};
+use ui::screens::FILE_LIST_ROWS;
+
+use super::from_card::{counts, lists, next_run, settle};
+use super::read_ahead;
+use crate::tests::{Bench, SpyFs, wait_until};
+
+/// Folders in the library, `s00` first.
+const FOLDERS: usize = 24;
+
+/// A later run on `FOLDERS` one-song folders and a song.
+fn many(name: &str) -> (Bench, Arc<SpyFs>) {
+    let mut songs: Vec<String> = (0..FOLDERS).map(|at| format!("s{at:02}/a.wav")).collect();
+    songs.push("z.wav".into());
+    let songs: Vec<&str> = songs.iter().map(String::as_str).collect();
+    let (mut bench, spy) = next_run(name, &songs);
+    read_ahead(&mut bench);
+    spy.clear();
+    (bench, spy)
+}
+
+/// Opens Music and stops its count as it lists `/music/s10`.
+fn held_out_of_sight(bench: &mut Bench, spy: &SpyFs) -> crate::tests::Held {
+    bench.fake.lanes_apart.store(true, Ordering::Relaxed);
+    let (hit, pause) = spy.pause_on("list", "/music/s10");
+    let held = pause.hold();
+    bench.tap(Touch::Tab(Tab::Music));
+    wait_until(
+        || {
+            bench.screens();
+            hit.load(Ordering::Acquire)
+        },
+        "s10 was not counted",
+    );
+    held
+}
+
+/// Folders inside `/music` listed so far.
+fn counted(spy: &SpyFs) -> usize {
+    lists(spy).iter().filter(|path| path.starts_with("/music/")).count()
+}
+
+fn is_stopped(bench: &Bench) -> bool {
+    bench.nav.music.enrich_cancel.as_ref().expect("a count under way").load(Ordering::Relaxed)
+}
+
+#[test]
+fn many_folders_are_counted_by_few_jobs() {
+    let (mut bench, spy) = many("music-pace-jobs");
+    let before = bench.fake.lane_spawns.load(Ordering::Acquire);
+    bench.tap(Touch::Tab(Tab::Music));
+    settle(&mut bench);
+    assert_eq!(counted(&spy), FOLDERS);
+    let jobs = bench.fake.lane_spawns.load(Ordering::Acquire) - before;
+    assert!(jobs < FOLDERS / 2, "{jobs} jobs");
+}
+
+#[test]
+fn a_count_changes_the_listing_without_a_copy() {
+    let (mut bench, _) = next_run("music-pace-copy", &["Rock/a.wav"]);
+    read_ahead(&mut bench);
+    let listing = |bench: &Bench| Arc::as_ptr(bench.nav.music.listing.as_ref().expect("a listing"));
+    let before = listing(&bench);
+    bench.tap(Touch::Tab(Tab::Music));
+    settle(&mut bench);
+    assert_eq!(listing(&bench), before);
+    assert!(bench.nav.music.folders.has("/music"), "kept for the next visit");
+}
+
+#[test]
+fn rows_scrolled_to_are_counted_before_those_out_of_sight() {
+    let (mut bench, spy) = many("music-pace-scroll");
+    let held = held_out_of_sight(&mut bench, &spy);
+    bench.screens();
+    assert!(!is_stopped(&bench), "nothing comes first yet");
+    bench.nav.music.cursor.jump(FOLDERS - 1, FOLDERS + 1, FILE_LIST_ROWS);
+    bench.screens();
+    assert!(is_stopped(&bench));
+    spy.clear();
+    drop(held);
+    settle(&mut bench);
+    let calls = spy.calls().into_iter().filter(|call| call.op == "list" && call.path.starts_with("/music/"));
+    let mut first: Vec<String> = calls.map(|call| call.path).take(FILE_LIST_ROWS).collect();
+    first.sort_unstable();
+    let on_screen: Vec<String> = (FOLDERS - FILE_LIST_ROWS..FOLDERS).map(|at| format!("/music/s{at:02}")).collect();
+    assert_eq!(first, on_screen);
+    assert_eq!(counts(&mut bench)[0], format!("{} songs", FOLDERS + 1));
+}
+
+#[test]
+fn leaving_the_tab_ends_the_count_out_of_sight() {
+    let (mut bench, spy) = many("music-pace-leave");
+    let held = held_out_of_sight(&mut bench, &spy);
+    bench.tap(Touch::Tab(Tab::Home));
+    bench.nav.tick(&bench.app, true);
+    assert!(is_stopped(&bench));
+    spy.clear();
+    drop(held);
+    bench.fake.workers.settle();
+    bench.nav.tick(&bench.app, true);
+    assert_eq!(lists(&spy), [""; 0], "nothing is counted unseen");
+    bench.tap(Touch::Tab(Tab::Music));
+    settle(&mut bench);
+    assert_eq!(counts(&mut bench)[0], format!("{} songs", FOLDERS + 1));
+}

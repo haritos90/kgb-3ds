@@ -1,55 +1,52 @@
 //! Visible-first background song probing and recursive subfolder counting.
 
+mod count;
+
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use server::browse::{
-    DirStats, ENRICH_BATCH_MAX, TreeWalk, Viewport, WalkProgress, give_way_until_cancelled, plan_batch,
-};
+use server::browse::{DirStats, ENRICH_BATCH_MAX, Viewport, WalkProgress, give_way_until_cancelled, plan_batch};
 use server::card::FOLDER_ENTRIES_MAX;
 use server::music::folder::{
     self, FolderSongs, Listing, SongProbe, SongProbed, Subfolder, cmp_natural, is_playable_name, sort_songs,
 };
 use server::paths;
-use server::period::ENRICH_BATCH_BUDGET;
 use ui::model::MusicView;
 use ui::screens::FILE_LIST_ROWS;
 
+pub(super) use self::count::Counted;
+use self::count::{ActiveWalk, CountJob, Place};
 use super::State;
 use super::list::Row;
 use crate::app::App;
 
 /// Cap on synchronous inline enrichment drain iterations in tests.
 const INLINE_STEPS_MAX: usize = 64;
+/// Most folders out of sight counted by one job.
+const HIDDEN_FOLDERS_MAX: usize = 32;
 
 /// Finished result of one background enrichment step.
 pub(super) enum Enriched {
     Songs { generation: u64, folder: String, probed: Vec<(String, SongProbed)> },
-    Tree { generation: u64, folder: String, subfolder: String, progress: WalkProgress, walk: TreeWalk },
+    Folders { generation: u64, folder: String, counted: Vec<Counted> },
 }
 
 /// Resumable walk and sort flags for the open folder.
 #[derive(Default)]
 pub(super) struct ProgressState {
     pub(super) walk: Option<ActiveWalk>,
+    /// Set while a job counts folders.
+    counting: Option<Place>,
     pub(super) needs_resort: bool,
     pub(super) is_capped_read: bool,
     /// A kept listing opened; `dirs` may hold newer counts.
     pub(super) needs_sync: bool,
 }
 
-/// Resumable incremental tree walk held between background ticks.
-pub(super) struct ActiveWalk {
-    generation: u64,
-    folder: String,
-    subfolder: String,
-    walk: TreeWalk,
-}
-
 /// Next background enrichment step planned from the viewport.
 enum NextWork {
     Songs(Vec<SongProbe>),
-    Folder(String),
+    Folders(Vec<String>, Place),
 }
 
 impl State {
@@ -91,6 +88,7 @@ impl State {
 
     /// Drives enrichment: takes finished batches and starts next micro-batch.
     pub(super) fn pump_enrich(&mut self, app: &App, is_scanned: bool, is_shown: bool) {
+        self.stop_late_count(is_shown);
         for _ in 0..INLINE_STEPS_MAX {
             self.take_enriched(app);
             if !is_scanned
@@ -116,6 +114,23 @@ impl State {
         self.take_enriched(app);
     }
 
+    /// Ends a hidden count once another row comes first.
+    fn stop_late_count(&self, is_shown: bool) {
+        if self.progress.counting != Some(Place::OutOfSight) {
+            return;
+        }
+        let is_due_on_screen = || self.viewport().shown(self.rows()).any(|at| self.row_needs_enrich(at));
+        if (!is_shown || is_due_on_screen())
+            && let Some(cancel) = &self.enrich_cancel
+        {
+            cancel.store(true, Ordering::Relaxed);
+        }
+    }
+
+    fn viewport(&self) -> Viewport {
+        Viewport { cursor: self.cursor.cursor(), first: self.cursor.first(), visible: FILE_LIST_ROWS }
+    }
+
     /// Plans the highest-priority visible-first batch for the current view.
     fn plan_enrich(&self) -> Option<NextWork> {
         let listing = self.listing.as_deref()?;
@@ -123,13 +138,13 @@ impl State {
             return None;
         }
         let total = self.rows();
-        let viewport = Viewport { cursor: self.cursor.cursor(), first: self.cursor.first(), visible: FILE_LIST_ROWS };
+        let viewport = self.viewport();
         let picked = plan_batch(total, viewport, ENRICH_BATCH_MAX, |idx| self.row_needs_enrich(idx));
         let Some(&first) = picked.first() else {
             return self.is_searching().then(|| State::plan_hidden(listing)).flatten();
         };
         match self.row(first)? {
-            Row::Folder(folder) => Some(NextWork::Folder(folder.name.clone())),
+            Row::Folder(_) => Some(self.plan_folders(viewport, first)),
             Row::Song(_, _) => {
                 let song_rows = plan_batch(
                     total,
@@ -153,6 +168,24 @@ impl State {
             }
             Row::Other(_) => None,
         }
+    }
+
+    /// Picks folders that stand where `first` does.
+    fn plan_folders(&self, viewport: Viewport, first: usize) -> NextWork {
+        let total = self.rows();
+        let shown = viewport.shown(total);
+        let (place, most) = if shown.contains(&first) {
+            (Place::OnScreen, ENRICH_BATCH_MAX)
+        } else {
+            (Place::OutOfSight, HIDDEN_FOLDERS_MAX)
+        };
+        let due = |at: usize| match self.row(at) {
+            Some(Row::Folder(folder)) if folder.needs_walk => Some(folder),
+            _ => None,
+        };
+        let is_here = |at: usize| shown.contains(&at) == (place == Place::OnScreen);
+        let picked = plan_batch(total, viewport, most, |at| is_here(at) && due(at).is_some());
+        NextWork::Folders(picked.into_iter().filter_map(due).map(|folder| folder.name.clone()).collect(), place)
     }
 
     fn row_needs_enrich(&self, at: usize) -> bool {
@@ -180,8 +213,9 @@ impl State {
         if !asks.is_empty() {
             return Some(NextWork::Songs(asks));
         }
-        let folder = listing.folders.iter().find(|folder| folder.needs_walk)?;
-        Some(NextWork::Folder(folder.name.clone()))
+        let due = listing.folders.iter().filter(|folder| folder.needs_walk);
+        let names: Vec<String> = due.take(HIDDEN_FOLDERS_MAX).map(|folder| folder.name.clone()).collect();
+        (!names.is_empty()).then_some(NextWork::Folders(names, Place::OutOfSight))
     }
 
     /// Launches one visible-first probe or tree-walk micro-batch off-thread.
@@ -192,6 +226,7 @@ impl State {
         let cancel = Arc::new(AtomicBool::new(false));
         let stop = cancel.clone();
         let (fs, state, audio_active) = (app.sd.clone(), app.state.clone(), app.music.audio_active_flag());
+        let mut counting = None;
         let started = match work {
             NextWork::Songs(asks) => {
                 let songs = self.songs.clone();
@@ -209,38 +244,25 @@ impl State {
                     Enriched::Songs { generation, folder, probed }
                 })
             }
-            NextWork::Folder(subfolder) => {
+            NextWork::Folders(names, place) => {
+                counting = Some(place);
                 let dirs = app.dirs.clone();
-                let target = paths::join(&folder, &subfolder);
-                let mut walk = match self.progress.walk.take() {
-                    Some(active)
-                        if active.generation == generation
-                            && active.folder == folder
-                            && active.subfolder == subfolder
-                            && active.walk.is_current(&dirs) =>
-                    {
-                        active.walk
-                    }
-                    _ => TreeWalk::new(target, dirs.epoch(), is_playable_name),
-                };
+                let held = self.progress.walk.take().filter(|held| {
+                    held.generation == generation && held.folder == folder && held.walk.is_current(&dirs)
+                });
+                let epoch = dirs.epoch();
+                let mut job =
+                    CountJob { fs, state, dirs, audio_active, stop, folder: folder.clone(), names, place, held, epoch };
                 self.enriching.start(app, move || {
-                    let pause = || give_way_until_cancelled(&state, &stop);
-                    let progress =
-                        walk.step(fs.as_ref(), &dirs, &stop, Some(audio_active.as_ref()), &pause, ENRICH_BATCH_BUDGET);
-                    if !audio_active.load(Ordering::Relaxed)
-                        && dirs.should_save()
-                        && !stop.load(Ordering::Relaxed)
-                        && !pause()
-                        && !audio_active.load(Ordering::Relaxed)
-                    {
-                        dirs.save_quiet(fs.as_ref());
-                    }
-                    Enriched::Tree { generation, folder, subfolder, progress, walk }
+                    let counted = job.run();
+                    job.save();
+                    Enriched::Folders { generation, folder, counted }
                 })
             }
         };
         if started {
             self.enrich_cancel = Some(cancel);
+            self.progress.counting = counting;
         }
         started
     }
@@ -249,6 +271,7 @@ impl State {
     pub(super) fn take_enriched(&mut self, app: &App) {
         let Some(done) = self.enriching.take() else { return };
         self.enrich_cancel = None;
+        self.progress.counting = None;
         match done {
             Enriched::Songs { generation, folder, probed } => {
                 if generation != self.generation || folder != self.folder {
@@ -256,11 +279,11 @@ impl State {
                 }
                 self.apply_probed_songs(probed);
             }
-            Enriched::Tree { generation, folder, subfolder, progress, walk } => {
+            Enriched::Folders { generation, folder, counted } => {
                 if generation != self.generation || folder != self.folder {
                     return;
                 }
-                self.apply_tree_progress(app, subfolder, progress, walk);
+                self.apply_counted(app, counted);
             }
         }
     }
@@ -273,6 +296,7 @@ impl State {
         let kept = is_folders.then(|| self.row(self.cursor.cursor()).map(Row::id)).flatten();
         let (moved_other, all_probed) = {
             let Some(listing_arc) = self.listing.as_mut() else { return };
+            self.folders.release(&self.folder);
             let listing = Arc::make_mut(listing_arc);
             let mut moved_other = false;
             let mut updated_song = false;
@@ -329,42 +353,39 @@ impl State {
         }
     }
 
-    fn apply_tree_progress(&mut self, app: &App, subfolder: String, progress: WalkProgress, walk: TreeWalk) {
-        if !walk.is_current(&app.dirs) {
-            // `dirs` refused the count, so the row waits for another.
-            return;
-        }
-        let all_known = {
-            let Some(listing_arc) = self.listing.as_mut() else { return };
-            let listing = Arc::make_mut(listing_arc);
-            if let Some(sub) = listing.folders.iter_mut().find(|sub| sub.name == subfolder) {
-                match progress {
-                    // A kept count stays shown until the walk ends.
-                    WalkProgress::Tick { .. } if sub.state.is_counted() => {}
-                    WalkProgress::Tick { songs, is_capped } => {
-                        sub.state = FolderSongs::Counting { songs, is_capped };
-                        sub.needs_walk = true;
-                    }
-                    WalkProgress::Done(stats) => {
-                        sub.state = FolderSongs::Counted { songs: stats.recursive_songs, is_capped: stats.is_capped };
-                        sub.needs_walk = false;
-                    }
-                    WalkProgress::Failed => {
-                        sub.state = FolderSongs::Failed;
-                        sub.needs_walk = false;
-                    }
-                    WalkProgress::Cancelled => {}
-                }
+    fn apply_counted(&mut self, app: &App, counted: Vec<Counted>) {
+        let Some(listing_arc) = self.listing.as_mut() else { return };
+        self.folders.release(&self.folder);
+        let listing = Arc::make_mut(listing_arc);
+        let mut has_settled = false;
+        for Counted { subfolder, progress, walk } in counted {
+            if !walk.is_current(&app.dirs) {
+                // `dirs` refused the count, so the row waits for another.
+                continue;
             }
-            listing.folders.iter().all(Subfolder::is_known)
-        };
-        self.progress.walk = matches!(progress, WalkProgress::Tick { .. }).then(|| ActiveWalk {
-            generation: self.generation,
-            folder: self.folder.clone(),
-            subfolder,
-            walk,
-        });
-        if all_known && matches!(progress, WalkProgress::Done(_)) {
+            let Some(sub) = listing.folders.iter_mut().find(|sub| sub.name == subfolder) else { continue };
+            match progress {
+                WalkProgress::Tick { songs, is_capped } => {
+                    // A kept count stays shown until the walk ends.
+                    if !sub.state.is_counted() {
+                        sub.state = FolderSongs::Counting { songs, is_capped };
+                    }
+                    let (generation, folder) = (self.generation, self.folder.clone());
+                    self.progress.walk = Some(ActiveWalk { generation, folder, subfolder, walk });
+                }
+                WalkProgress::Done(stats) => {
+                    sub.state = FolderSongs::Counted { songs: stats.recursive_songs, is_capped: stats.is_capped };
+                    sub.needs_walk = false;
+                    has_settled = true;
+                }
+                WalkProgress::Failed => {
+                    sub.state = FolderSongs::Failed;
+                    sub.needs_walk = false;
+                }
+                WalkProgress::Cancelled => {}
+            }
+        }
+        if has_settled {
             self.settle_folder_stats(app);
         }
         if !self.is_stale

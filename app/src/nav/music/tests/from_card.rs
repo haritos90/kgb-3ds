@@ -14,7 +14,7 @@ use crate::tests::{Bench, FsCall, SpyFs, wait_until, wav};
 use crate::whole::FsExt;
 
 /// A later run, once an earlier one counted `songs`.
-fn next_run(name: &str, songs: &[&str]) -> (Bench, Arc<SpyFs>) {
+pub(super) fn next_run(name: &str, songs: &[&str]) -> (Bench, Arc<SpyFs>) {
     let mut first = music(name, songs);
     first.screens();
     first.nav.keep_music_cache(&first.app);
@@ -26,19 +26,19 @@ fn next_run(name: &str, songs: &[&str]) -> (Bench, Arc<SpyFs>) {
     (bench, spy)
 }
 
-fn list(bench: &mut Bench) -> FileList {
+pub(super) fn list(bench: &mut Bench) -> FileList {
     let Top::Files(list) = top(bench) else { panic!("not the list") };
     list
 }
 
 /// What the rows say, after the summary.
-fn counts(bench: &mut Bench) -> Vec<String> {
+pub(super) fn counts(bench: &mut Bench) -> Vec<String> {
     let list = list(bench);
     [list.summary].into_iter().chain(list.rows.rows.into_iter().map(|row| row.meta)).collect()
 }
 
 /// The music folders listed so far, in order of name.
-fn lists(spy: &SpyFs) -> Vec<String> {
+pub(super) fn lists(spy: &SpyFs) -> Vec<String> {
     let calls = spy.calls().into_iter().filter(|call| call.op == "list" && call.path.starts_with("/music"));
     let mut paths: Vec<String> = calls.map(|call| call.path).collect();
     paths.sort_unstable();
@@ -47,7 +47,7 @@ fn lists(spy: &SpyFs) -> Vec<String> {
 
 /// Draws until no row waits for its count.
 #[track_caller]
-fn settle(bench: &mut Bench) {
+pub(super) fn settle(bench: &mut Bench) {
     wait_until(
         || {
             bench.screens();

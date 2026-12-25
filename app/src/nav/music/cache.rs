@@ -76,6 +76,11 @@ impl FolderCache {
         self.kept.keep(folder, listing, weight);
     }
 
+    /// Lets go of `folder`; changing its listing then copies nothing.
+    pub(super) fn release(&mut self, folder: &str) {
+        drop(self.kept.take(folder));
+    }
+
     /// Keeps only folders for which `keep` returns true.
     pub(super) fn retain(&mut self, mut keep: impl FnMut(&str) -> bool) {
         self.kept.retain(|path, _| keep(path));
