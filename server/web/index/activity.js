@@ -209,7 +209,7 @@ function renderActivity() {
   if (!items.length && endedSeen != null && transfersSeen) items.push({ key: "-", none: true });
   sync($("acts"), items);
   activeNow = active.length + queued.length;
-  // A script counts each step anew: beside others it is left out.
+  // A script counts each step anew: sums leave it out.
   const lone = active.length === 1 ? active[0] : null,
     sized = active.filter((a) => a.total && a.bytes !== false && (lone || !a.step)),
     total = sized.reduce((n, a) => n + a.total, 0),
