@@ -97,6 +97,28 @@ fn a_slow_answer_holds_the_tables_back_a_few_seconds_alone() {
 }
 
 #[test]
+fn the_tables_are_checked_while_the_release_still_downloads() {
+    let hand = Settings { app_check: AppUpdates::Download, ..by_hand() };
+    // On one thread, the tables come before the package.
+    let in_turn = online("line-before-package", &hand, full_site(NEWER));
+    in_turn.app.check_updates();
+    let asked = in_turn.asked();
+    let place = |url: &str| asked.iter().position(|asked| asked == url).unwrap_or_else(|| panic!("{url}: {asked:?}"));
+    assert!([at(HASH_NAME), games_hash()].iter().all(|hash| place(hash) < place(&package_url(NEWER))), "{asked:?}");
+    // On two, a slow package holds neither back.
+    let bench = online("line-beside-package", &hand, full_site(NEWER));
+    let package = holding(&bench, &package_url(NEWER));
+    let held = package.hold();
+    bench.app.check_updates();
+    wait_until(|| package.is_reached(), "the package was never asked for");
+    wait_until(|| states(&bench.app) == [const { CheckState::Ok }; 3], "the tables waited for the package");
+    assert!(bench.app.homebrew.downloading().is_some() && bench.app.homebrew.ready().is_none());
+    drop(held);
+    bench.fake.workers.settle();
+    assert!(bench.app.homebrew.ready().is_some());
+}
+
+#[test]
 fn a_table_pressed_second_waits_for_the_running_tables_worker() {
     let bench = online("line-joined", &by_hand(), full_site(NEWER));
     let table = holding(&bench, &at(HASH_NAME));
