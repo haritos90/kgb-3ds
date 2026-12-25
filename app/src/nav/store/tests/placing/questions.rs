@@ -237,6 +237,31 @@ fn a_stores_questions_come_one_by_one_before_the_run_and_choose_its_steps() {
 }
 
 #[test]
+fn an_add_on_that_asks_the_same_words_keeps_an_answer_of_its_own() {
+    let words = "Extract the folder?";
+    let (main, extra) = ("/lantern-main.zip", "/lantern-extra.zip");
+    let add_on = script("[Add-on] Themes", &asking_for(words, extra));
+    for (answers, test) in [([false, true], "store-same-words-extra"), ([true, false], "store-same-words-main")] {
+        let app = with_steps(&asking_for(words, main));
+        let app = Made { details: format!("{}{add_on}", app.details), ..app };
+        let mut bench = placed(test, &[app], &[("lantern.3dsx", b"new"), ("theme.zip", b"theme")]);
+        option(&mut bench, "Install");
+        prompt(&mut bench);
+        bench.tap(Touch::Row(1));
+        prompt(&mut bench);
+        answer(&mut bench, Key::Y);
+        for (is_yes, about) in answers.into_iter().zip(["lantern.3dsx", "[Add-on] Themes"]) {
+            let sheet = prompt(&mut bench);
+            assert_eq!((lines(&sheet), sheet.name.as_str()), (vec![words], about), "{test}");
+            answer(&mut bench, if is_yes { Key::Y } else { Key::B });
+        }
+        finish(&mut bench);
+        let is_here = [main, extra, LANTERN].map(|file| on_card(&bench, file).is_some());
+        assert_eq!((asked(&mut bench), is_here), (None, [answers[0], answers[1], true]), "{test}");
+    }
+}
+
+#[test]
 fn a_stores_question_is_left_without_a_run() {
     let mut bench = placed("store-words-left", &[with_steps(&asking_for("Go on?", "/a"))], &[]);
     run(&mut bench, "Install");
