@@ -274,6 +274,38 @@ fn answers_that_leave_nothing_to_do_say_so() {
 }
 
 #[test]
+fn a_no_takes_back_what_the_sheet_told_of_its_steps() {
+    let mine = "/3ds/lantern/settings.ini";
+    let steps = [
+        step("promptMessage", &["message", "Delete the old settings?", "count", "1"]),
+        step("deleteFile", &["file", mine]),
+        download("theme.zip", "/theme.zip"),
+        step("extractFile", &["file", "/theme.zip", "input", "^", "output", "/3ds/lantern/"]),
+        step("deleteFile", &["file", "/theme.zip"]),
+    ];
+    let archive = zip_of(&[("settings.ini", b"new")]);
+    for is_yes in [true, false] {
+        let app = Made { details: script("lantern.3dsx", &steps), ..lantern("") };
+        let mut bench = placed(&format!("store-words-taken-back-{is_yes}"), &[app], &[("theme.zip", &archive)]);
+        bench.app.sd.mkdirs("/3ds/lantern").unwrap();
+        bench.app.sd.write_all(mine, b"mine").unwrap();
+        option(&mut bench, "Install");
+        assert_eq!(lines(&prompt(&mut bench))[0], "Deletes settings.ini");
+        answer(&mut bench, Key::Y);
+        prompt(&mut bench);
+        answer(&mut bench, if is_yes { Key::Y } else { Key::B });
+        if !is_yes {
+            assert_eq!(question(&mut bench).title, "Replace files?");
+            assert_eq!(value(&every_fact(&mut bench), "Replaces"), Some(mine));
+            answer(&mut bench, Key::B);
+        }
+        finish(&mut bench);
+        let left: &[u8] = if is_yes { b"new" } else { b"mine" };
+        assert_eq!((asked(&mut bench), on_card(&bench, mine).as_deref()), (None, Some(left)));
+    }
+}
+
+#[test]
 fn a_stores_question_is_left_without_a_run() {
     let mut bench = placed("store-words-left", &[with_steps(&asking_for("Go on?", "/a"))], &[]);
     run(&mut bench, "Install");

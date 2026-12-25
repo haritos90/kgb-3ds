@@ -228,21 +228,43 @@ impl Offered {
         is_own && self.plan().is_some_and(|plan| plan.guarded().is_empty())
     }
 
+    /// What the sheet told of `plan`, and what goes.
+    #[optimize(size)]
+    fn told(&self, plan: &Plan) -> (Vec<String>, Vec<String>) {
+        let is_folder = |path: &str| self.gone.iter().any(|gone| gone.is_folder && paths::is_same(&gone.path, path));
+        let (effects, deleted, written) = (plan.effects(), plan.gone(is_folder), plan.written());
+        let is_changed = |path: &&String| {
+            effects.iter().any(|effect| match effect {
+                Effect::Covers(own) | Effect::Fills(own) | Effect::Deletes(own) => paths::is_same(own, path),
+                Effect::Moves { from, to } => paths::is_same(from, path) || paths::is_same(to, path),
+                Effect::Removes(_) => false,
+            })
+        };
+        let is_deleted = |path: &&String| deleted.iter().any(|own| paths::is_same(own, path));
+        let is_written = |path: &&String| written.iter().any(|own| paths::is_same(own, path));
+        let is_taken = |path: &&String| footprint(plan, path) || deleted.iter().any(|own| fills(own, path));
+        let by_hand = self.by_hand.iter().map(|file| &file.path);
+        let named = self.there.iter().filter(is_changed).chain(by_hand.clone());
+        let gone = self.gone.iter().map(|gone| &gone.path).filter(is_deleted);
+        let gone = gone.chain(self.replaced.iter().filter(is_written)).chain(by_hand.filter(is_taken));
+        (named.cloned().collect(), gone.cloned().collect())
+    }
+
     /// What installs it as `wanted`, once its questions have `answers`.
     #[optimize(size)]
     pub fn order(&self, wanted: &Wanted, answers: &[bool]) -> Option<Placing> {
+        let plan = self.plan()?.answered(answers)?;
+        // A No takes back what the sheet told.
+        let (named, gone) = self.told(&plan);
         let order = Order {
             origin: wanted.origin.clone(),
             app: wanted.app.clone(),
             script: self.script.name.clone(),
             version: wanted.version.clone(),
             released: wanted.released.clone(),
-            plan: self.plan()?.answered(answers)?,
-            named: self.there.iter().chain(self.by_hand.iter().map(|file| &file.path)).cloned().collect(),
-            gone: (self.gone.iter().map(|gone| &gone.path).chain(&self.replaced))
-                .chain(self.by_hand.iter().map(|file| &file.path))
-                .cloned()
-                .collect(),
+            plan,
+            named,
+            gone,
             agreed: self.agreed.clone(),
             ids: wanted.ids.clone(),
             called: wanted.called.clone(),
