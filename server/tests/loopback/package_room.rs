@@ -5,9 +5,8 @@ use std::sync::Arc;
 
 use server::config::Settings;
 use server::host::{HostFs, HostSystem, Making, Shelf};
-use server::platform::{Fs, Media, Title, Titles as _};
+use server::platform::Fs;
 
-use crate::extract::archive;
 use crate::fixture::{Fixture, cia, ranged, ticket, wait_until};
 use crate::room::{at_rest, begun, installing, kept};
 use crate::small_card::{Clustered, LARGE_CLUSTER, SMALL_CLUSTER, SmallCard, used};
@@ -71,14 +70,14 @@ pub fn over(system: HostSystem, entries: usize, sizes: &[usize], making: Making,
 }
 
 /// Whether the last package and all its contents are there.
-fn is_installed(fixture: &Fixture, package: &[u8], sizes: &[usize]) -> bool {
+pub fn is_installed(fixture: &Fixture, package: &[u8], sizes: &[usize]) -> bool {
     let contents = fs::read_dir(fixture.root.join("Nintendo 3DS"))
         .map_or(0, |list| list.map(|entry| entry.unwrap().metadata().unwrap().len()).sum::<u64>() as usize);
     *fixture.system.installed.lock().unwrap() == package && contents == sizes.iter().sum::<usize>()
 }
 
 /// Cancels the one running job.
-fn cancel(fixture: &Fixture) {
+pub fn cancel(fixture: &Fixture) {
     let id = fixture.state.transfers()[0].id();
     assert_eq!(fixture.call("POST", &format!("/:api/cancel?id={id}"), &[], b"").status, 200);
 }
@@ -212,16 +211,16 @@ fn an_upload_beside_a_half_written_package_leaves_its_room() {
 
 #[test]
 fn an_upload_after_a_cancelled_one_costs_no_entry_beside_a_package() {
-    const ONE: [usize; 1] = [14 * MB];
+    const ONE: [usize; 1] = [12 * MB];
     for making in Making::ALL {
         let fixture = console(3, &ONE, making);
         let package = cia_of(TITLE, &ONE);
         // The package and one upload fit in 28 MB.
-        let first = begun(&fixture, "/first.bin", 12 * MB, MB);
+        let first = begun(&fixture, "/first.bin", 10 * MB, MB);
         let mut client = installing(&fixture, &package, MB);
         drop(first);
         wait_until(|| fixture.state.transfers().len() == 1);
-        let second = fixture.call("PUT", "/second.bin", &[], &vec![2; 12 * MB]).status;
+        let second = fixture.call("PUT", "/second.bin", &[], &vec![2; 10 * MB]).status;
         assert_eq!(second, if making == Making::Grows { 201 } else { 507 }, "{making:?}");
         client.send(&package[MB..]);
         assert_eq!((client.response(false).status, kept(&fixture).len()), (201, 3), "{making:?}");
@@ -282,86 +281,4 @@ fn strange_lists_sent_in_any_ranges_install_with_their_room() {
         let short = package.len().saturating_sub(8 * MB).div_ceil(4 * MB);
         assert_eq!(kept(&fixture).len(), 8 - short, "{list}");
     }
-}
-
-/// A console whose newer title an older package replaces.
-fn replacing(entries: usize, making: Making) -> (Fixture, Vec<u8>) {
-    let system = HostSystem::default();
-    // An older version replaces it instead of going over it.
-    system.add_title(Title { id: TITLE, media: Some(Media::Sd), version: u16::MAX, ..Title::default() });
-    (over(system, entries, &SIZES, making, SMALL_CLUSTER), cia_of(TITLE, &SIZES))
-}
-
-/// Whether the title is there, old or new.
-fn has_title(fixture: &Fixture) -> bool {
-    fixture.system.installed_version(TITLE, Media::Sd).is_some()
-}
-
-#[test]
-fn an_undo_beside_a_replacing_install_leaves_the_new_title_in() {
-    for making in Making::ALL {
-        let (fixture, package) = replacing(8, making);
-        let mut client = installing(&fixture, &package, 5 * MB);
-        assert!(!has_title(&fixture), "the old one goes first");
-        for id in kept(&fixture) {
-            assert!(fixture.call("POST", &format!("/:api/undo/restore?id={id}"), &[], b"").status < 300);
-            wait_until(|| !kept(&fixture).contains(&id));
-        }
-        client.send(&package[5 * MB..]);
-        assert_eq!(client.response(false).status, 201, "{making:?}");
-        assert!(has_title(&fixture) && is_installed(&fixture, &package, &SIZES), "{making:?}");
-    }
-}
-
-#[test]
-fn an_extraction_beside_a_replacing_install_leaves_the_new_title_in() {
-    for making in Making::ALL {
-        let (fixture, package) = replacing(1, making);
-        fs::write(fixture.root.join("pack.zip"), archive("a.bin", &vec![1; 3 * MB])).unwrap();
-        let mut client = installing(&fixture, &package, 5 * MB);
-        assert!(!has_title(&fixture), "the old one goes first");
-        // The package was promised all but a little.
-        let ended = fixture.state.finished().len();
-        let asked = fixture.call("POST", "/:api/extract?path=/pack.zip", &[], b"").status;
-        wait_until(|| asked == 507 || fixture.state.finished().len() > ended);
-        assert!(!fixture.root.join("pack").exists(), "{making:?}");
-        assert_eq!(kept(&fixture).len(), 1, "{making:?}: it costs no entry either");
-        client.send(&package[5 * MB..]);
-        assert_eq!(client.response(false).status, 201, "{making:?}");
-        assert!(has_title(&fixture) && is_installed(&fixture, &package, &SIZES), "{making:?}");
-    }
-}
-
-#[test]
-fn a_replacing_install_beside_a_writer_nobody_counted_ends_well() {
-    for making in Making::ALL {
-        let (fixture, package) = replacing(8, making);
-        let mut client = installing(&fixture, &package, 5 * MB);
-        // The console fills what the package was promised.
-        let free = CARD.saturating_sub(used(&fixture.root)).min(6 << 20);
-        fs::File::create(fixture.root.join("console.bin")).unwrap().set_len(free).unwrap();
-        client.send(&package[5 * MB..]);
-        assert_eq!(client.response(false).status, 201, "{making:?}");
-        assert!(has_title(&fixture) && is_installed(&fixture, &package, &SIZES), "{making:?}");
-    }
-}
-
-#[test]
-fn a_package_that_cannot_fit_leaves_the_installed_title() {
-    let quiet = Settings { is_pin_enabled: false, ..Settings::default() };
-    let system = HostSystem::default();
-    // An older version replaces it instead of going over it.
-    let newer = Title { id: TITLE, media: Some(Media::Sd), version: u16::MAX, ..Title::default() };
-    system.add_title(newer);
-    let fixture = Fixture::over(&quiet, system, None, |fs| Arc::new(SmallCard::<CARD>::new(fs)));
-    let tiny = fixture.root.join("tiny");
-    fs::create_dir(&tiny).unwrap();
-    (0..300).for_each(|at| fs::write(tiny.join(at.to_string()), b"1").unwrap());
-    assert_eq!(fixture.call("DELETE", "/tiny", &[], b"").status, 204);
-    // A large folder table might free enough; it does not.
-    let more = CARD as usize - used(&fixture.root) as usize + 300 * SMALL_CLUSTER as usize + 10 * 1024;
-    let package = cia_of(TITLE, &[more - head_of(1)]);
-    let sent = fixture.call("PUT", "/:api/install/a.cia", &[], &package);
-    assert_eq!(sent.status, 507, "{}", sent.text());
-    assert!(fixture.system.install_modes.lock().unwrap().is_empty(), "nothing was deleted");
 }

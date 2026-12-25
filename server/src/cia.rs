@@ -12,6 +12,7 @@ use crate::smdh;
 const HEADER_BYTES: usize = 0x20;
 /// After it, one bit per content index.
 pub const CONTENT_INDEX_AT: usize = 0x20;
+const CONTENT_INDEX_BYTES: usize = 0x2000;
 /// Where the meta section keeps the icon file.
 const META_ICON_AT: u64 = 0x400;
 /// Where an NCCH keeps its magic and its product code.
@@ -268,25 +269,31 @@ pub fn cia_version(bytes: &[u8]) -> Option<u16> {
     tmd_version(cia_tmd(bytes)?)
 }
 
-/// Hands on a CIA's content sizes; whether they add up.
+/// How many contents a CIA's header says it holds.
+pub fn contents(bytes: &[u8]) -> u64 {
+    let index = bytes.get(CONTENT_INDEX_AT..CONTENT_INDEX_AT + CONTENT_INDEX_BYTES).unwrap_or_default();
+    index.iter().map(|bits| u64::from(bits.count_ones())).sum()
+}
+
+/// Hands on a CIA's content sizes; returns their sum.
 #[optimize(size)]
-pub fn each_content(bytes: &[u8], found: &mut dyn FnMut(u64)) -> Option<bool> {
+pub fn each_content(bytes: &[u8], found: &mut dyn FnMut(u64)) -> Option<u64> {
     let header = Header::parse(bytes)?;
     let tmd = cia_tmd(bytes)?.get(..usize::try_from(header.tmd).ok()?)?;
     let base = sig_size(tmd)?;
     let count = usize::from(u16_be(tmd, base + TMD_COUNT_AT)?);
     let listed = tmd.get(base + TMD_HEADER_BYTES + INFO_RECORDS * INFO_RECORD_BYTES..)?;
-    let mut left = header.content;
+    let mut sum = 0_u64;
     for chunk in listed.get(..count * CHUNK_BYTES)?.as_chunks::<CHUNK_BYTES>().0 {
         let index = usize::from(u16_be(chunk, CHUNK_INDEX_AT)?);
         // A list may name contents that the package leaves out.
         if bytes.get(CONTENT_INDEX_AT + index / 8)? & (0x80 >> (index % 8)) != 0 {
             let size = u64_be(chunk, CHUNK_SIZE_AT)?;
-            left = left.checked_sub(size)?;
+            sum = sum.saturating_add(size);
             found(size);
         }
     }
-    Some(left < SECTION_ALIGN)
+    Some(sum)
 }
 
 /// The save sizes a CIA's TMD declares.
@@ -352,22 +359,23 @@ mod tests {
         bytes
     }
 
-    fn content_sizes(bytes: &[u8]) -> Option<Vec<u64>> {
+    fn content_sizes(bytes: &[u8]) -> Option<(Vec<u64>, u64)> {
         let mut sizes = Vec::new();
-        each_content(bytes, &mut |size| sizes.push(size)).filter(|add_up| *add_up).map(|_| sizes)
+        each_content(bytes, &mut |size| sizes.push(size)).map(|sum| (sizes, sum))
     }
 
     #[test]
     fn reads_the_sizes_of_the_contents_a_package_holds() {
         let listed = [(0, 0x1000), (1, 0x210), (9, 0x4000)];
-        assert_eq!(content_sizes(&with_contents(&listed, &[0, 1, 9], 0x5210)), Some(vec![0x1000, 0x210, 0x4000]));
-        assert_eq!(content_sizes(&with_contents(&listed, &[0, 9], 0x5000)), Some(vec![0x1000, 0x4000]));
-        assert_eq!(content_sizes(&with_contents(&listed, &[0, 1], 0x1240)), Some(vec![0x1000, 0x210]), "padded");
-        // Sizes that do not make up the contents tell nothing.
-        assert_eq!(content_sizes(&with_contents(&listed, &[0, 1, 9], 0x5000)), None);
-        assert_eq!(content_sizes(&with_contents(&listed, &[0, 1, 9], 0x9000)), None);
-        assert_eq!(content_sizes(&with_contents(&[(0, u64::MAX), (1, 2)], &[0, 1], 1)), None);
-        // Nor does a list that ends too soon.
+        let all = with_contents(&listed, &[0, 1, 9], 0x5210);
+        assert_eq!(content_sizes(&all), Some((vec![0x1000, 0x210, 0x4000], 0x5210)));
+        assert_eq!(contents(&all), 3);
+        let some = with_contents(&listed, &[0, 9], 0x9000);
+        assert_eq!(content_sizes(&some), Some((vec![0x1000, 0x4000], 0x5000)));
+        assert_eq!(contents(&some), 2);
+        let huge = with_contents(&[(0, u64::MAX), (1, 2)], &[0, 1], 1);
+        assert_eq!(content_sizes(&huge), Some((vec![u64::MAX, 2], u64::MAX)));
+        // A list that ends too soon tells nothing.
         let whole = with_contents(&listed, &[0], 0x1000);
         assert_eq!(content_sizes(&whole[..0x2DC0 + 0xB00]), None);
         let mut lying = whole;

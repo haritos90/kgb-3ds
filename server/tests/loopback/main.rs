@@ -51,6 +51,7 @@ mod status;
 mod store;
 mod ticket_abuse;
 mod tickets;
+mod title_room;
 mod undo;
 mod undo_page;
 mod unique;

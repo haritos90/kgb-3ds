@@ -116,9 +116,8 @@ impl Installer {
         running.transfer.set_versions(versions);
         self.mark_transfer(&running.transfer, &prefix, versions);
         let seed = prefix.seed.take();
-        let title = if prefix.media() == Media::Sd { whole } else { 0 };
         let (free, cluster) = (undo::spare(self.fs.as_ref(), &self.state)?, self.fs.cluster());
-        if package == Package::Cia && goes_to_card(whole, title, free, cluster) {
+        if package == Package::Cia && goes_to_card(whole, prefix.needs, free, cluster) {
             let record = recorded(at, heard, Landing::Install, Some(whole));
             running.transfer.mark_part(true);
             let mut going = self.open_part(at.id, Landing::Install, None, record, Some(whole))?;

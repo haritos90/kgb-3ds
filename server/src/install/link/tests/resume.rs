@@ -313,7 +313,7 @@ fn room_for_the_file_and_the_title_decides_file_first() {
     let file = large_cia(BIG, 0);
     let whole = file.len() as u64;
     let card = HostFs::new(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/install-unit")).unwrap();
-    let need = start::room_first(whole, whole, card.cluster());
+    let need = start::room_first(whole, crate::undo::file_most(whole, card.cluster()), card.cluster());
     for (name, free, parts) in [("at", need, 2), ("under", need - 1, 0), ("over", need + 1, 2)] {
         let rig = quick(&format!("room-{name}"), Some(Space { free, total: need * 2 }));
         kept(&rig, &link("app.cia"), &file, &[TAG]);

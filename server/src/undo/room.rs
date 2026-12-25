@@ -12,6 +12,9 @@ use crate::platform::{FileWrite, Fs, InstallSink};
 use crate::state::{Rooms, Short, State, Transfer};
 use crate::storage::Storage;
 
+/// Left beside a package: undo records, folders and uncounted lists.
+const MARGIN: u64 = 4 << 20;
+
 /// When undo entries leave for a job's bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Takes {
@@ -143,7 +146,12 @@ impl<'a> Room<'a> {
         takes: Takes,
         package: Option<&Arc<Transfer>>,
     ) -> io::Result<Room<'a>> {
-        let before = (takes != Takes::Nothing).then(|| next_entry(&*fs, &state));
+        let before = match package {
+            _ if takes == Takes::Nothing => None,
+            // A lost title weighs more than any entry.
+            Some(_) => Some(u32::MAX),
+            None => Some(next_entry(&*fs, &state)),
+        };
         let cluster = Cluster::of(&*fs);
         let id = state.rooms().join(cluster.file(size), reserve, package);
         // From here on dropping it takes its number back.
@@ -340,7 +348,7 @@ impl Room<'static> {
         takes: Takes,
         transfer: &Arc<Transfer>,
     ) -> io::Result<Room<'static>> {
-        Room::of((Of::Shared(fs.clone()), Of::Shared(state.clone())), (size, 0), takes, Some(transfer))
+        Room::of((Of::Shared(fs.clone()), Of::Shared(state.clone())), (size, MARGIN), takes, Some(transfer))
     }
 
     /// Like `open`; the file keeps the room.
@@ -350,8 +358,11 @@ impl Room<'static> {
         Ok(Box::new(Counted { file, placed, room: Of::Shared(self.clone()) }))
     }
 
-    /// `sink`, which keeps this room until it ends.
-    pub fn installing(self, sink: Box<dyn InstallSink>) -> Box<dyn InstallSink> {
+    /// `sink` in this room; `is_replacing` says a title went.
+    pub fn installing(mut self, sink: Box<dyn InstallSink>, is_replacing: bool) -> Box<dyn InstallSink> {
+        if is_replacing {
+            self.before = Some(u32::MAX);
+        }
         Box::new(Installing { sink, room: self })
     }
 }

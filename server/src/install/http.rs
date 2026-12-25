@@ -359,7 +359,7 @@ fn direct(
     let active = runtime.state.begin_install(Some(peer), name, size, versions);
     runtime.installer.mark_transfer(&active.transfer, &prefix, versions);
     if let Some(span) = span {
-        let (sink, save) = runtime.installer.open_with(&prefix, &active, name, carried, kept)?;
+        let (sink, save) = runtime.installer.open_with(&prefix, &active, name, carried, kept, connection)?;
         let (title, media, check, seed) = (prefix.title, prefix.media(), Check::of(&prefix), prefix.seed.take());
         let mut live = Live { name: name.into(), total: size, title, media, active, check, seed, save };
         drop(prefix);

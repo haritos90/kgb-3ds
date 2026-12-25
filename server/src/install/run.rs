@@ -11,7 +11,7 @@ use crate::cia;
 use crate::failure::{Failure, Fault, Result};
 use crate::period::REFRESH_POLL;
 use crate::platform::{Blocks, InstallMode, InstallSink, Media};
-use crate::pump::{self, Sink};
+use crate::pump::{self, Sink, Source};
 use crate::state::{Active, FinishedInstall, Note, SaveNote, Transfer, Versions};
 use crate::titles::dsiware;
 use crate::undo::{self, Room};
@@ -136,7 +136,7 @@ impl Installer {
         name: &str,
         kept: &mut Left,
     ) -> Result<(Sink, SaveGuard)> {
-        self.open_with(prefix, active, name, None, kept)
+        self.open_with(prefix, active, name, None, kept, &mut &[][..])
     }
 
     #[optimize(size)]
@@ -147,6 +147,7 @@ impl Installer {
         name: &str,
         carried: Option<SaveGuard>,
         kept: &mut Left,
+        source: &mut dyn Source,
     ) -> Result<(Sink, SaveGuard)> {
         if let Err(error) = pump::stop_if_cancelled(&active.transfer) {
             if let Some(save) = carried {
@@ -159,7 +160,7 @@ impl Installer {
             None => saves::prepare(self.system.as_ref(), self.fs.as_ref(), &self.state, prefix, name)?,
         };
         let is_new = mode == InstallMode::Replace && !prefix.is_own(self.system.as_ref());
-        let raw = match self.begin_in_room(prefix, active, mode, &mut save) {
+        let raw = match self.begin_in_room(prefix, active, mode, (&mut save, kept), source) {
             Ok(raw) => raw,
             Err(fault) => {
                 save.kept_on_failure(name, kept);
@@ -184,14 +185,21 @@ impl Installer {
         prefix: &Prefix,
         active: &Active,
         mode: InstallMode,
-        save: &mut SaveGuard,
+        (save, kept): (&mut SaveGuard, &Left),
+        source: &mut dyn Source,
     ) -> Result<Box<dyn InstallSink>> {
         let plan = || Room::package(&self.fs, &self.state, prefix.needs, prefix.takes, &active.transfer);
         let room = (prefix.needs > 0).then(plan).transpose().map_err(undo::sd_full)?;
-        save.begin();
+        // Backup and room took time: the old version goes next.
+        pump::stop_if_cancelled(&active.transfer)?;
+        if source.is_gone() {
+            return Err(Failure::ConnectionClosed.into());
+        }
+        // An earlier try may have lost it.
+        let has_lost = save.begin() || kept.is_old_gone;
         let sink = self.system.begin_install(prefix.package, prefix.title, prefix.media(), mode)?;
         Ok(match room {
-            Some(room) => room.installing(sink),
+            Some(room) => room.installing(sink, has_lost),
             None => sink,
         })
     }
@@ -241,7 +249,7 @@ impl Installer {
     /// Installs a whole package; a cancel outranks any failure.
     pub(super) fn consume(
         &self,
-        reader: &mut dyn pump::Source,
+        reader: &mut dyn Source,
         prefix: Prefix,
         active: &Active,
         name: &str,
@@ -256,7 +264,7 @@ impl Installer {
     #[optimize(size)]
     pub(super) fn consume_with(
         &self,
-        reader: &mut dyn pump::Source,
+        reader: &mut dyn Source,
         prefix: Prefix,
         active: &Active,
         name: &str,
@@ -274,7 +282,7 @@ impl Installer {
     #[optimize(size)]
     fn feed(
         &self,
-        reader: &mut dyn pump::Source,
+        reader: &mut dyn Source,
         mut prefix: Prefix,
         active: &Active,
         name: &str,
@@ -287,7 +295,7 @@ impl Installer {
         if seed.as_ref().is_some_and(cia::SeedWatch::needs_seed) {
             active.transfer.set_needs_seed(true);
         }
-        let (sink, save) = self.open_with(&prefix, active, name, carried, kept)?;
+        let (sink, save) = self.open_with(&prefix, active, name, carried, kept, reader)?;
         let (title, media) = (prefix.title, prefix.media());
         drop(prefix);
         let traffic = (counted == Counted::Network).then_some(self.state.as_ref());

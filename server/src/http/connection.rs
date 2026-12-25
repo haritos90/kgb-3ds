@@ -398,6 +398,10 @@ impl crate::pump::Source for Connection {
             Err(error) => Err(error),
         }
     }
+
+    fn is_gone(&mut self) -> bool {
+        !self.is_body_done() && self.arrival() == Arrival::Gone
+    }
 }
 
 #[cfg(test)]

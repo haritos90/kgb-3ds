@@ -16,7 +16,7 @@ use crate::signature::Release;
 use crate::state::{State, Transfer, Versions};
 use crate::title_id;
 use crate::titles::tickets;
-use crate::undo::{self, Takes};
+use crate::undo::{self, Cluster, Takes};
 use crate::version::Version;
 use crate::{VERSION, card, card::dirs};
 
@@ -59,6 +59,8 @@ pub(super) struct Prefix {
     pub needs: u64,
     /// When undo entries leave for them.
     pub takes: Takes,
+    /// Whether its list names more bytes than it brings.
+    pub is_short: bool,
 }
 impl Prefix {
     pub fn read(reader: &mut dyn Read, name: &str) -> Result<Self> {
@@ -97,7 +99,6 @@ impl Prefix {
         };
         // The whole list of contents, which tells their room.
         if let Some(at) = header.map(|header| header.content_offset())
-            && title_id::media_for(title) == Media::Sd
             && at <= MAX_HEAD_BYTES as u64
         {
             read_until(reader, &mut buffer, &mut length, at as usize)?;
@@ -118,6 +119,7 @@ impl Prefix {
             seed,
             needs: 0,
             takes: Takes::Nothing,
+            is_short: false,
         })
     }
     /// Whether the read prefix already showed the seed flag.
@@ -175,21 +177,27 @@ impl Prefix {
         self.takes = Takes::Nothing;
         self.validate_beside(system, fs, state, size, coming)
     }
-    /// The most card bytes its files take, in whole clusters.
+    /// Counts the card bytes its files take, cluster by cluster.
     #[inline(never)]
     #[optimize(size)]
-    fn card_bytes(&self, fs: &dyn Fs, size: Option<u64>) -> u64 {
-        if self.package != Package::Cia || self.media() != Media::Sd {
-            return 0;
-        }
+    fn weigh(&mut self, fs: &dyn Fs, size: Option<u64>) {
         let head = &self.buffer[..self.length];
-        let start = cia::Header::parse(head).map_or(0, |header| header.content_offset());
-        let cluster = fs.cluster().filter(|bytes| *bytes > 0).or(Some(1));
-        // Without a readable list, all of it counts as one.
-        let whole = undo::file_most(self.total.max(size.unwrap_or(0)), cluster);
+        let Some(header) = cia::Header::parse(head).filter(|_| self.package == Package::Cia) else { return };
+        let (cluster, start) = (Cluster::of(fs), header.content_offset());
         let mut sum = start;
-        let listed = cia::each_content(head, &mut |size| sum = sum.saturating_add(undo::file_most(size, cluster)));
-        if listed == Some(true) { sum.max(whole) } else { whole }
+        let listed = cia::each_content(head, &mut |size| sum = sum.saturating_add(cluster.file(size)));
+        let brought = size.unwrap_or(self.total);
+        self.is_short = listed.is_some_and(|listed| start.saturating_add(listed) > brought);
+        if self.media() != Media::Sd {
+            return;
+        }
+        let whole = cluster.file(self.total.max(size.unwrap_or(0)));
+        self.needs = if listed.is_some() && !self.is_short {
+            sum.max(whole)
+        } else {
+            // Each may leave most of a cluster empty.
+            whole.saturating_add(cia::contents(head).saturating_mul(cluster.folder()))
+        };
     }
     /// Refuses what this console never installs, or not now.
     #[optimize(size)]
@@ -226,7 +234,7 @@ impl Prefix {
         coming: u64,
     ) -> Result<()> {
         self.refuse(system)?;
-        self.needs = self.card_bytes(fs, size);
+        self.weigh(fs, size);
         let need = size.unwrap_or(self.total);
         let all = self.needs.saturating_add(coming);
         match self.media() {

@@ -84,11 +84,12 @@ impl SaveGuard {
         self.old == Old::Gone || matches!(self.action, Action::SdDowngrade { .. } | Action::DsiWare(_))
     }
 
-    /// Notes that the install begins, which deletes a doomed version.
-    pub(super) fn begin(&mut self) {
+    /// Notes that the install begins; whether its old version goes.
+    pub(super) fn begin(&mut self) -> bool {
         if self.old == Old::Doomed {
             self.old = Old::Gone;
         }
+        self.old == Old::Gone
     }
 
     /// Runs after the CIA finishes installing.
@@ -173,6 +174,10 @@ pub(super) fn prepare(
             let action = if Kind::of(title) == Kind::Game { Action::Kept } else { Action::None };
             return Ok((InstallMode::Overwrite, SaveGuard::of(action)));
         }
+    }
+    // It cannot install, and would leave no version at all.
+    if prefix.is_short {
+        return Err(Failure::InvalidPackageSize.into());
     }
     let action = match Kind::of(title) {
         Kind::Game if media == Media::Sd => prepare_sd(system, sd, state, title, name)?,

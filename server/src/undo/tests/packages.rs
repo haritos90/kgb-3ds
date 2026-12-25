@@ -54,6 +54,7 @@ pub(super) struct Package {
 }
 
 impl Package {
+    /// One that replaces a title.
     pub fn begin(
         card: &Arc<Card>,
         state: &Arc<State>,
@@ -61,13 +62,23 @@ impl Package {
         sizes: &[u64],
         making: Making,
     ) -> io::Result<Package> {
+        Package::begin_as((card, state), name, sizes, making, (Takes::Now, true))
+    }
+
+    fn begin_as(
+        (card, state): (&Arc<Card>, &Arc<State>),
+        name: &str,
+        sizes: &[u64],
+        making: Making,
+        (takes, is_replacing): (Takes, bool),
+    ) -> io::Result<Package> {
         let total = sizes.iter().sum();
         let transfer = state.begin_install(None, "a.cia", total, Versions::default()).transfer.clone();
         let shared = card.clone() as Arc<dyn Fs>;
         let needed = sizes.iter().map(|size| card.whole(*size)).sum();
-        let room = Room::package(&shared, state, needed, Takes::Now, &transfer)?;
+        let room = Room::package(&shared, state, needed, takes, &transfer)?;
         let contents = Contents { card: card.clone(), name: name.into(), sizes: sizes.into(), making, at: 0 };
-        Ok(Package { sink: room.installing(Box::new(contents)), transfer })
+        Ok(Package { sink: room.installing(Box::new(contents), is_replacing), transfer })
     }
 
     /// Writes `bytes` more, as the pump does.
@@ -141,15 +152,15 @@ fn a_package_keeps_its_room_beside_jobs_that_come_later() {
         let card = Arc::new(card);
         let mut package = Package::begin(&card, &state, "/new", &[40 * MB, 40 * MB], making).unwrap();
         package.bring(MB).unwrap();
-        // 60 MB are surely free; doubtful ones cost nothing.
-        for size in [150 * MB, 61 * MB] {
+        // 56 MB are surely free; doubtful ones cost nothing.
+        for size in [150 * MB, 57 * MB] {
             assert_eq!(failure(Room::plan(&*card, &state, size, 0)), Failure::StorageFull, "{making:?}");
         }
         assert_eq!(left(&card, &state), 3, "{making:?}");
         package.bring(79 * MB).unwrap();
         // Written, its bytes are no more in doubt.
-        let room = Room::plan(&*card, &state, 59 * MB, 0).unwrap();
-        bring(room.open(&*card, "/upload", 0, 0).unwrap().as_mut(), 59 * MB, MB).unwrap();
+        let room = Room::plan(&*card, &state, 55 * MB, 0).unwrap();
+        bring(room.open(&*card, "/upload", 0, 0).unwrap().as_mut(), 55 * MB, MB).unwrap();
         assert_eq!(left(&card, &state), 3, "{making:?}");
     }
 }
@@ -181,5 +192,35 @@ fn a_package_beside_a_writer_nobody_counted_gives_up_entries_and_ends_well() {
         card.sized("/console", free(&card));
         package.bring(35 * MB).unwrap();
         assert_eq!(left(&card, &state), 1, "{making:?}");
+    }
+}
+
+#[test]
+fn a_package_may_use_an_entry_made_while_it_runs() {
+    let (card, state) = small("package-newer", 100 * MB, 0, 0);
+    card.sized("/deleted", 30 * MB);
+    let card = Arc::new(card);
+    let mut package = Package::begin(&card, &state, "/new", &[20 * MB, 20 * MB], Making::Grows).unwrap();
+    package.bring(MB).unwrap();
+    // A file deleted meanwhile waits in undo.
+    deleted(&card, &state, u64::MAX, &["/deleted"]).unwrap();
+    card.sized("/outside", free(&card) - 10 * MB);
+    package.bring(39 * MB).unwrap();
+    assert_eq!(left(&card, &state), 0);
+}
+
+#[test]
+fn a_package_for_free_room_takes_entries_once_a_title_went() {
+    for (is_replacing, stay) in [(false, 3), (true, 1)] {
+        let (card, state) = small(&format!("package-link-{is_replacing}"), 100 * MB, 3, 20 * MB);
+        let card = Arc::new(card);
+        let begin =
+            |size| Package::begin_as((&card, &state), "/new", &[size], Making::Grows, (Takes::Nothing, is_replacing));
+        assert_eq!(failure(begin(45 * MB)), Failure::StorageFull, "entries are no free room");
+        let mut package = begin(35 * MB).unwrap();
+        // The console takes all that is free.
+        card.sized("/console", free(&card));
+        assert_eq!(package.bring(35 * MB).is_ok(), is_replacing);
+        assert_eq!(left(&card, &state), stay, "{is_replacing}");
     }
 }

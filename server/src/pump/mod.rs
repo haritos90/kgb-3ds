@@ -124,6 +124,11 @@ pub trait Source: Read {
     fn read_now(&mut self, buffer: &mut [u8]) -> io::Result<Option<usize>> {
         self.read(buffer).map(Some)
     }
+
+    /// Whether its sender is known to be gone; never waits.
+    fn is_gone(&mut self) -> bool {
+        false
+    }
 }
 
 pub fn stop_if_cancelled(transfer: &Transfer) -> io::Result<()> {
