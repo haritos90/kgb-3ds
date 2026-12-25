@@ -148,6 +148,8 @@ pub struct Lights {
     is_lid_dark: bool,
     /// Taken for done, until its answer says otherwise.
     ordered: Option<Ordered>,
+    /// The lid orders nothing before; a failed order sets it.
+    lid_after: Instant,
     is_sleep_allowed: bool,
     /// The backlight is asked for again then.
     due: Option<Instant>,
@@ -178,6 +180,7 @@ impl Lights {
             is_dark: false,
             is_lid_dark: false,
             ordered: None,
+            lid_after: now,
             is_sleep_allowed: true,
             due: Some(now + LIGHT_AGAIN),
             pressed: now,
@@ -241,13 +244,15 @@ impl Lights {
     }
 
     /// Takes a failed order back, and logs it.
-    fn heed_light_answer(&mut self, shell: &mut impl Shell, state: &State) {
+    fn heed_light_answer(&mut self, shell: &mut impl Shell, state: &State, now: Instant) {
         let Some(answer) = shell.take_light_answer() else { return };
         let (Some(ordered), Err(error)) = (self.ordered.take(), answer) else { return };
         (self.is_dark, self.is_lid_dark) = ordered.before;
         if ordered.is_logged {
             let note = if ordered.is_on { Note::screens_on_failed } else { Note::screens_off_failed };
             state.log(note(&error));
+        } else {
+            self.lid_after = now + LID_EVERY;
         }
     }
 
@@ -271,7 +276,7 @@ impl Lights {
         (input, now): (Input, Instant),
         take_power: impl FnOnce() -> Option<Power>,
     ) -> bool {
-        self.heed_light_answer(shell, state);
+        self.heed_light_answer(shell, state, now);
         self.keep_lit(shell, input, now);
         self.heed_power_request(shell, state, now, take_power);
         if self.is_due_to_leave(shell, state, now) {
@@ -438,8 +443,7 @@ impl Lights {
             shell.sleeps_unserved();
         }
         let closed = keep_awake && !is_open;
-        // An order that failed is made again each frame.
-        if closed != self.is_lid_dark {
+        if closed != self.is_lid_dark && now >= self.lid_after {
             self.order(shell, !closed && !self.is_dark, false);
             self.is_lid_dark = closed;
             if !closed {
