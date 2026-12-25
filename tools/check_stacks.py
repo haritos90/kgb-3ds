@@ -129,34 +129,11 @@ def build_callgraph(funcs, addr_to_name, stack_sizes, route_handlers):
                 if rn in indirect:
                     calls[rn].update(handler_addrs)
 
-    # Inject scoped dynamic-dispatch trait edges.
-    for marker, caller_pred in stack_rules.TRAIT_DISPATCH:
-        callees = find_addrs(lambda n, m=marker: m in n)
+    for _, is_callee, is_caller in stack_rules.dispatch_rules():
+        callees = find_addrs(is_callee)
         for addr in indirect:
-            if caller_pred(addr_to_name[addr]):
+            if is_caller(addr_to_name[addr]):
                 calls[addr].update(callees)
-
-    # Fs wrapper layers (Served/Joined/Saves/RomFs) delegate to leaf Archive Fs.
-    leaf_fs = find_addrs(lambda n: "<app::plat::fs::Archive as server::platform::fs::Fs>" in n)
-    for addr in indirect:
-        name = addr_to_name[addr]
-        if " as server::platform::fs::Fs>" in name and "app::plat::fs::Archive" not in name:
-            calls[addr].update(leaf_fs)
-
-    # Scoped io::Read and io::Write edges for 7z/lzma and HTTPS streams.
-    read_7z = find_addrs(
-        lambda n: ("sevenz" in n or "lzma" in n) and ("::io::read::Read>" in n or "::io::Read>" in n)
-    )
-    io_https = find_addrs(
-        lambda n: any(m in n for m in ("server::net::https::Stream", "server::net::tls12::connection::Tls12", "app::plat::http::plain::Plain"))
-        and ("::io::read::Read>" in n or "::io::Read>" in n or "::io::write::Write>" in n or "::io::Write>" in n)
-    )
-    for addr in indirect:
-        name = addr_to_name[addr]
-        if ("server::archive::sevenz" in name or "sevenz_rust2::reader" in name) and "::io::read::Read>" not in name:
-            calls[addr].update(read_7z)
-        if ("server::homebrew::response" in name or "app::plat::http::" in name) and " as core::io::" not in name and " as alloc::io::" not in name:
-            calls[addr].update(io_https)
 
     return frames, calls, direct_only, unresolved_routes
 

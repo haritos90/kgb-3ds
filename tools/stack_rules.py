@@ -169,6 +169,7 @@ SHARED_TRAITS = (
     "fs::FileRead",
     "fs::FileWrite",
     "fs::Fs",
+    "threads::Threads",
 )
 
 
@@ -199,7 +200,7 @@ TRAIT_DISPATCH = (
         and "Decoder>" not in n,
     ),
     (
-        " as server::music::player::Output>",
+        " as server::music::player::types::Output>",
         lambda n: ("server::music::player" in n or "server::music::link" in n or "app::music::start::{closure" in n)
         and "Output>" not in n,
     ),
@@ -236,6 +237,41 @@ TRAIT_DISPATCH = (
     ),
     *((f" as server::platform::{trait}>", is_above_platform) for trait in SHARED_TRAITS),
 )
+
+
+HTTPS_STREAMS = ("server::net::https::Stream", "server::net::tls12::connection::Tls12", "app::plat::http::plain::Plain")
+
+
+def is_stream(name, kinds=("read::Read", "Read", "write::Write", "Write")):
+    return any(f"::io::{kind}>" in name for kind in kinds)
+
+
+# What wraps files, archives and connections: (what it asks for, callee, caller).
+STREAM_DISPATCH = (
+    (
+        "files of a storage",
+        lambda n: "<app::plat::fs::Archive as server::platform::fs::Fs>" in n,
+        lambda n: " as server::platform::fs::Fs>" in n and "app::plat::fs::Archive" not in n,
+    ),
+    (
+        "reads of an archive",
+        lambda n: ("sevenz" in n or "lzma" in n) and is_stream(n, ("read::Read", "Read")),
+        lambda n: ("server::archive::sevenz" in n or "sevenz_rust2::reader" in n) and "::io::read::Read>" not in n,
+    ),
+    (
+        "bytes of a connection",
+        lambda n: any(stream in n for stream in HTTPS_STREAMS) and is_stream(n),
+        lambda n: ("server::homebrew::response" in n or "app::plat::http::" in n)
+        and " as core::io::" not in n
+        and " as alloc::io::" not in n,
+    ),
+)
+
+
+def dispatch_rules():
+    """Every rule for a call through a trait: `(label, is_callee, is_caller)`."""
+    marked = [(marker.removeprefix(" as ").removesuffix(">"), lambda n, m=marker: m in n, is_caller) for marker, is_caller in TRAIT_DISPATCH]
+    return (*marked, *STREAM_DISPATCH)
 
 
 def parse_const_usize(text, name):
@@ -338,7 +374,10 @@ def unmatched_rules(names):
     names = set(names)
     used = {closure_rule(name) for name in names if "FnOnce<()>>::call_once::{shim:vtable#0}" in name}
     gone = [f"closure rule matches nothing: {rule[0]} {rule[1]}" for rule in CLOSURE_RULES if rule not in used]
-    return gone + [f"frame ceiling matches nothing: {name}" for name in FRAME_CEILINGS if name not in names]
+    gone += [f"frame ceiling matches nothing: {name}" for name in FRAME_CEILINGS if name not in names]
+    for label, is_callee, is_caller in dispatch_rules():
+        gone += [f"trait rule with no {side}: {label}" for side, is_one in (("callee", is_callee), ("caller", is_caller)) if not any(map(is_one, names))]
+    return gone
 
 
 def classify_closure(name):

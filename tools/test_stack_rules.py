@@ -54,7 +54,7 @@ class TraitCallers(unittest.TestCase):
 """
         funcs = elf_read.parse_disasm(calls)
         traits = ("titles::Titles", "install::InstallSink", "sockets::Sockets", "console::Console")
-        traits += ("fs::FileRead", "fs::FileWrite", "fs::Fs")
+        traits += ("fs::FileRead", "fs::FileWrite", "fs::Fs", "threads::Threads")
         missed = []
         for module in sorted({"::".join(module.split("::")[:2]) for module, _ in shipped_functions()}):
             for trait in traits:
@@ -69,7 +69,7 @@ class TraitCallers(unittest.TestCase):
         asks = {
             " as server::platform::internet::Internet>": r"\.(?:link|fetch|handshake)\([^;{]*\b[Tt]rust\b",
             " as app::platform::Download>": r"\bdyn Download\b",
-            " as server::music::player::Output>": r"\bdyn Output\b",
+            " as server::music::player::types::Output>": r"\bdyn Output\b",
         }
         rules = dict(stack_rules.TRAIT_DISPATCH)
         for marker, ask in asks.items():
@@ -205,13 +205,44 @@ class ClosureRules(unittest.TestCase):
 
     def test_a_rule_that_matches_nothing_is_reported(self):
         names = [f"{prefix}{contains}{self.CLOSURE}" for prefix, contains, _, _ in stack_rules.CLOSURE_RULES]
-        ceilings = list(stack_rules.FRAME_CEILINGS)
+        ceilings = [*stack_rules.FRAME_CEILINGS, *self.DISPATCH]
         self.assertEqual(stack_rules.unmatched_rules(iter(names + ceilings)), [])
         gone = stack_rules.CLOSURE_RULES[0]
         errors = stack_rules.unmatched_rules(names[1:] + ceilings)
         self.assertEqual(errors, [f"closure rule matches nothing: {gone[0]} {gone[1]}"])
         errors = stack_rules.unmatched_rules(names + [f"{name}::<x>" for name in ceilings])
-        self.assertEqual(errors, [f"frame ceiling matches nothing: {name}" for name in ceilings])
+        self.assertEqual(errors, [f"frame ceiling matches nothing: {name}" for name in stack_rules.FRAME_CEILINGS])
+
+    # A callee of every trait rule, then a caller of each that names its own.
+    DISPATCH = (
+        *(f"<app::plat::Plat as server::platform::{trait}>::x" for trait in stack_rules.SHARED_TRAITS),
+        "<server::music::mp3::Mp3 as server::music::decode::Decoder>::open",
+        "<app::plat::sound::Sound as server::music::player::types::Output>::play",
+        "<server::x509::rsa::Key as server::x509::verify::Verify>::verify",
+        "<app::plat::http::Downloads as app::platform::Download>::get",
+        "<app::plat::Plat as server::platform::internet::Internet>::open",
+        "<app::plat::fs::Archive as server::platform::fs::Fs>::stat",
+        "<sevenz_rust2::reader::BoundedReader<x> as alloc::io::read::Read>::read",
+        "<server::net::https::Stream<x> as alloc::io::read::Read>::read",
+        "server::music::player::run",
+        "server::x509::path::walk",
+        "app::homebrew::run::go",
+        "<server::vfs::Served as server::platform::fs::Fs>::stat",
+        "server::archive::sevenz::list",
+        "server::homebrew::response::ask",
+    )
+
+    def test_a_trait_rule_without_a_callee_or_a_caller_is_reported(self):
+        named = [f"{prefix}{contains}{self.CLOSURE}" for prefix, contains, _, _ in stack_rules.CLOSURE_RULES] + [*stack_rules.FRAME_CEILINGS]
+        for gone, error in (
+            ("<app::plat::sound::Sound as server::music::player::types::Output>::play", "no callee: server::music::player::types::Output"),
+            ("<app::plat::Plat as server::platform::threads::Threads>::x", "no callee: server::platform::threads::Threads"),
+            ("<sevenz_rust2::reader::BoundedReader<x> as alloc::io::read::Read>::read", "no callee: reads of an archive"),
+            ("server::archive::sevenz::list", "no caller: reads of an archive"),
+            ("server::x509::path::walk", "no caller: server::x509::verify::Verify"),
+        ):
+            errors = stack_rules.unmatched_rules([*named, *(name for name in self.DISPATCH if name != gone)])
+            self.assertEqual(errors, [f"trait rule with {error}"], gone)
 
 
 if __name__ == "__main__":
