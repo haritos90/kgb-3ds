@@ -31,7 +31,7 @@ fn read(each: &mut dyn FnMut(PlayEvent)) -> io::Result<()> {
     check(unsafe { PTMPLAYS_GetPlayHistoryStart(&raw mut start) })?;
     // SAFETY: the pointer is to a live local.
     check(unsafe { PTMPLAYS_GetPlayHistorySize(&raw mut length) })?;
-    let mut events = [PtmPlayEvent::default(); CHUNK_EVENTS as usize];
+    let mut events = vec![PtmPlayEvent::default(); CHUNK_EVENTS as usize];
     for chunk in play_time::chunks(start, length) {
         let (at, count) = (chunk.at as i32, chunk.count as i32);
         let mut end = 0;
