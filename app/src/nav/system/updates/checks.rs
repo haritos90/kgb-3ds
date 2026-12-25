@@ -47,6 +47,8 @@ impl Known {
             return app.download_fault(&version).map_or(Known::Newer(version), Known::NotDownloaded);
         }
         let Some(at) = homebrew.last_checked(check) else { return Known::Never };
+        // Counted against the table before, it proves nothing.
+        let outdated = outdated.filter(|_| !homebrew.brought.has_table());
         let is_current = match check {
             // An earlier launch's answer is not kept.
             Check::App => homebrew.latest().is_some() && !homebrew.has_ready(),

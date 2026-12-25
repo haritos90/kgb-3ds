@@ -423,11 +423,6 @@ impl State {
         self.homebrew.read_unread();
     }
 
-    /// Outdated homebrew count once the start scan finishes.
-    pub fn outdated_homebrew(&self) -> Option<usize> {
-        self.outdated
-    }
-
     /// Cached play tallies for off-thread launch workers.
     pub fn plays(&self) -> Option<Arc<HashMap<u64, Played>>> {
         self.played.plays()

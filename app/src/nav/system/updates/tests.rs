@@ -426,9 +426,42 @@ fn homebrew_outdated_count_shows_on_updates_without_visiting_titles() {
     open_updates(&mut current);
     current.press(Button::Down);
     current.press(Button::A);
+    wait_until(
+        || {
+            current.nav.tick(&current.app, true);
+            current.nav.titles.outdated_homebrew().is_some()
+        },
+        "the new table was never read",
+    );
     let at = current.app.homebrew.last_checked(Check::List).unwrap();
     let clock = language::clock(at, settings.time);
     assert_eq!(shown_on(&mut current, "Homebrew"), (format!("Up to date · {clock}"), Tone::Muted));
+}
+
+#[test]
+fn homebrew_is_not_called_up_to_date_before_its_new_table_is_read() {
+    let relay = row("Relay", "v3.2.1", &format!("{HOMEBREW_ID:X}"), "");
+    let mut bench = rows::page("updates-homebrew-unread", full_site(server::VERSION, &relay));
+    bench.read_titles(&[Installed { id: HOMEBREW_ID, media: Media::Sd, version: 0x0400, product: "CTR-P-CTAP" }]);
+    let counted = |bench: &mut Bench, wanted: usize| {
+        let tick = || {
+            bench.nav.tick(&bench.app, true);
+            bench.nav.titles.outdated_homebrew() == Some(wanted)
+        };
+        wait_until(tick, "never counted");
+    };
+    counted(&mut bench, 0);
+    bench.fake.lanes_apart.store(true, Ordering::Relaxed);
+    let held = bench.fake.lane_pause.hold();
+    bench.press(Button::Down);
+    bench.press(Button::A);
+    let checked = |bench: &mut Bench| shown_on(bench, "Homebrew").0.starts_with("Checked ");
+    assert!(checked(&mut bench), "before the next tick");
+    bench.nav.tick(&bench.app, true);
+    assert!(checked(&mut bench), "while the table is read");
+    drop(held);
+    counted(&mut bench, 1);
+    assert!(shown_on(&mut bench, "Homebrew").0.starts_with("1 update · "));
 }
 
 #[test]

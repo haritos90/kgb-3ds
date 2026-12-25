@@ -99,6 +99,11 @@ pub struct Brought {
 }
 
 impl Brought {
+    /// Whether a new table waits for the screens.
+    pub fn has_table(&self) -> bool {
+        self.has_table.load(Ordering::Acquire)
+    }
+
     /// Notes that a new table is on the card.
     fn note_table(&self) {
         self.has_table.store(true, Ordering::Release);

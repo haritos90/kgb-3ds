@@ -74,6 +74,8 @@ fn read(plat: &dyn Platform, sd: &dyn Fs, language: usize, known: &Cached, job: 
 /// A card reading tagged with the patching stamp when started.
 struct Reading {
     patching_stamp: u32,
+    /// The newest table it could see.
+    table_turn: u32,
     cached: Cached,
 }
 
@@ -105,6 +107,10 @@ pub struct Homebrew {
     patching_stamp: u32,
     /// The card may have changed since the last reading.
     is_stale: bool,
+    /// Moves with each new table on the card.
+    table_turn: u32,
+    /// The newest table that the list was built from.
+    listed_table: u32,
     /// The earliest the next reading starts.
     pause: Option<Instant>,
     /// The newest reading asked for that a started one covers.
@@ -123,6 +129,7 @@ impl Homebrew {
         if found.patching_stamp != self.patching_stamp {
             keep_game_patching(&mut found.cached.firms, &cached.firms);
         }
+        self.listed_table = found.table_turn;
         *cached = found.cached;
         Some(std::mem::take(&mut cached.files))
     }
@@ -175,7 +182,7 @@ impl Homebrew {
         // The first reading is the scan's; later ones, their change's.
         let scan = (self.readings == 0).then(|| state.scan_pass());
         let job = scan.as_ref().map_or_else(|| state.unlisted(Kind::TitleScan.into()), |scan| scan.transfer.clone());
-        let patching_stamp = self.patching_stamp;
+        let (patching_stamp, table_turn) = (self.patching_stamp, self.table_turn);
         let reading = move || {
             let found = read(plat.as_ref(), sd.as_ref(), language, &known, &job);
             if let Some(scan) = scan {
@@ -187,7 +194,7 @@ impl Homebrew {
             {
                 state.log(Note::view_failed(RELEASES_FILE, why.clone()));
             }
-            found.map(|cached| Reading { patching_stamp, cached })
+            found.map(|cached| Reading { patching_stamp, table_turn, cached })
         };
         // A job that never starts takes its scan along.
         let is_started = self.lane.start(app, reading);
@@ -200,6 +207,17 @@ impl Homebrew {
 }
 
 impl State {
+    /// Reads the files again for a new table.
+    pub fn reload_table(&mut self) {
+        self.homebrew.table_turn = self.homebrew.table_turn.wrapping_add(1);
+        self.homebrew.reload();
+    }
+
+    /// Outdated homebrew, once counted against the newest table.
+    pub fn outdated_homebrew(&self) -> Option<usize> {
+        self.outdated.filter(|_| self.homebrew.listed_table == self.homebrew.table_turn)
+    }
+
     /// The kept table's apps; unmarked until titles are listed.
     pub fn apps(&self) -> Option<&Arc<Apps>> {
         self.apps.as_ref()

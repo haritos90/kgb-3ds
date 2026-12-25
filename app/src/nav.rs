@@ -215,7 +215,7 @@ impl Nav {
         }
         let has_releases = app.homebrew.take_new();
         if has_releases {
-            self.titles.reload_homebrew();
+            self.titles.reload_table();
         }
         let is_asked_anew = self.refresh_ask(app);
         self.titles.prepare_homebrew(app);
