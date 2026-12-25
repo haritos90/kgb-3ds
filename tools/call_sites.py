@@ -3,6 +3,8 @@
 import re
 from collections import defaultdict
 
+import elf_read
+
 DROP = "drop"  # the first entry of a trait object's table
 METHOD = "method"  # a later entry, or another pointer in memory
 ERROR = "error"  # the pointer an I/O error keeps for its own drop
@@ -14,10 +16,9 @@ SP, PC = 13, 15
 CLOBBERED = (0, 1, 2, 3, 12, 14)
 # Where a table keeps its object's size and alignment.
 SIZE, ALIGNMENT = 4, 8
-# Where an I/O error's payload keeps its own drop.
-ERROR_DROP = 12
-# The only code that puts a payload into an I/O error.
-PAYLOAD_MAKER = "alloc::io::error::custom_owner_from_box"
+# Where an I/O error's payload keeps its table and its own drop.
+ERROR_TABLE, ERROR_DROP = 4, 12
+PAYLOAD_MAKER = f"alloc::io::error::{elf_read.PAYLOAD_MAKER}"
 # A state's keys: registers, then stack slots by offset.
 SLOTS = 16
 
@@ -32,6 +33,7 @@ MOVED_RE = re.compile(r"^(\w+), (\w+)(?:, #(-?\w+))?$")
 CHANGED_BASE_RE = re.compile(r"\[(\w+)[^\]]*\]!|\[(\w+)\],|^(\w+)!")
 TAKEN_RE = re.compile(r"^(?!sp,)\w+, sp(?:, #(\w+))?")
 ONLY_READS = ("cmp", "cmn", "tst", "teq", "str", "stm", "push", "vst", "vpush", "vcmp", "vmsr", "svc", "pld", "mcr", "nop", "udf", "clrex")
+SETS_FLAGS_RE = re.compile(rf"^(?:cmp|cmn|tst|teq|vmrs|msr|svc|blx?|.*s{COND}$)")
 TWO_RESULTS = ("umull", "smull", "umlal", "smlal", "umaal", "mrrc", "vmov")
 
 
@@ -74,9 +76,12 @@ class Walk:
         self.ids = {}
         self.merged = {}  # a value of several origins -> the values met
         self.sums = {}  # a value plus a constant -> both
+        self.given = {}  # a merged value -> when it is sure, and what
         self.reads = defaultdict(set)
         self.tested = set()
         self.calls = []
+        self.stored = defaultdict(set)  # a base and an offset -> the values put there
+        self.passed = defaultdict(list)  # a function called -> its registers each time
         # A slot whose address is taken can change unseen.
         taken = [TAKEN_RE.match(args) for _, op, args in code if op.startswith(("add", "mov"))]
         self.taken_from = min((int(m.group(1) or "0", 0) for m in taken if m), default=1 << 20)
@@ -127,6 +132,8 @@ class Walk:
         self.reads.clear()
         self.tested.clear()
         self.calls.clear()
+        self.stored.clear()
+        self.passed.clear()
         for start, block in self.blocks.items():
             self._run(block, entries[start])
 
@@ -155,9 +162,16 @@ class Walk:
 
     def _run(self, block, entry):
         state = dict(entry)
+        # The flags are followed no further than a block.
+        self.flags = block[0][0]
         for addr, op, args in block:
+            if SETS_FLAGS_RE.match(op):
+                self.flags = addr
             if op.startswith("bx") and args == "lr":
                 continue
+            target = TARGET_RE.match(args) if op.startswith("b") else None
+            if target:
+                self.passed[int(target.group(1), 16)].append([state[reg] for reg in range(4)])
             if CALL_RE.match(op):
                 if op.startswith(("blx", "bx")) and args in REGS:
                     self.calls.append((addr, state[REGS[args]], state[0]))
@@ -230,13 +244,22 @@ class Walk:
         return self.value("load", of, before + offset)
 
     def _store(self, state, addr, condition, base, offset, reg):
+        value = state[reg]
+        when, sure = self.given.get(value, (None, None))
+        if condition and when == (condition, self.flags):
+            value = sure
         if base == SP and offset < self.taken_from:
-            self._put(state, addr, condition, SLOTS + offset, state[reg])
+            self._put(state, addr, condition, SLOTS + offset, value)
+        elif base != SP:
+            of, before = self.sums.get(state[base], (state[base], 0))
+            self.stored[of, before + offset].add(value)
 
     def _put(self, state, addr, condition, key, value):
         """A conditional write may leave the value of before."""
         if condition:
-            value = self._either({state.get(key, self.value("made", addr, key)), value}, condition, addr, key)
+            sure = value
+            value = self._either({state.get(key, self.value("made", addr, key)), sure}, condition, addr, key)
+            self.given[value] = (condition, self.flags), sure
         state[key] = value
 
     def origins(self, value):
@@ -248,6 +271,11 @@ class Walk:
                 seen.add(each)
                 todo += self.merged.get(each, ())
         return seen - self.merged.keys()
+
+    def sources(self, values):
+        """How the walk came by each of `values`: a word, a load, an entry."""
+        parts = {number: value for value, number in self.ids.items()}
+        return {parts[origin] for value in values for origin in self.origins(value)}
 
 
 def classify(code, words):

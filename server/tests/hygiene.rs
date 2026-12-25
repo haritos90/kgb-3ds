@@ -101,7 +101,7 @@ const ALLOWED: &[(&str, Rule, &str)] = &[
     ("vendor/rar-codec/NOTICE", Rule::Email, "third-party notices, quoted as published"),
     ("vendor/rar-codec/Cargo.toml", Rule::Email, "the crate's authors, as published"),
     ("tools/credits/", Rule::Role, "licences and notices that name rights holders"),
-    ("tools/call_sites.py", Rule::Role, "a function of the standard library"),
+    ("tools/elf_read.py", Rule::Role, "a function of the standard library"),
 ];
 
 fn is_word_char(character: char) -> bool {

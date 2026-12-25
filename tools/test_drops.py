@@ -25,6 +25,7 @@ TABLE, WORK_TABLE, PAYLOAD_TABLE, EMPTY_TABLE = 0x500000, 0x500010, 0x500020, 0x
 TABLES = {TABLE: (GLUE, METHOD), WORK_TABLE: (WORK, ROOT), PAYLOAD_TABLE: (PAYLOAD, METHOD), EMPTY_TABLE: (0, METHOD)}
 STANDING = "<<app::platform::standing::Standing>::pass<x>::{closure#0} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0}"
 BIG = "sub sp, sp, #16384"
+MADE = PAYLOAD_MAKER.rpartition("::")[2]
 
 
 class Image:
@@ -98,23 +99,72 @@ class Threads(unittest.TestCase):
         # The maker is reached only through drop code.
         self.assertEqual(self.total(work | {GLUE: ("bl 100200 <maker>",)}), 16 + 16384)
 
-    def test_an_error_drops_only_what_its_makers_users_hold(self):
-        errors = {
-            ROOT: ("ldr r1, [r4, #12]", "mov r0, r4", "blx r1"),
-            MAKER: ("bx lr", ".word 0x00100700", ".word 0x00100800"),
-            OUTER: ("ldmib r4, {r1, r2}", "blx r2"),
-            INNER: BOX_DROP,
-            OTHER: ("b 100200 <maker>", ".word 0x00500020"),
-            PAYLOAD: ("sub sp, sp, #64",),
-            GLUE: (BIG,),
-        }
-        names = {MAKER: PAYLOAD_MAKER}
-        self.assertEqual(self.total(errors, names), 16 + 64)
-        no_table = {OTHER: ("b 100200 <maker>",)}
-        self.assertEqual(self.total(errors | no_table, names), 16 + 16384)
-        nothing_to_drop = {OTHER: ("b 100200 <maker>", ".word 0x00500030")}
-        self.assertEqual(self.total(errors | nothing_to_drop, names), 16)
-        self.assertEqual(self.total(errors), 16384)
+    # Keeps its caller's `r1` and `r2` as the object and the table.
+    KEEPER = (
+        "mov r5, r1", "mov r4, r2", "bl 100a00 <malloc>", "cmp r0, #0", "ldrne r1, [pc, #24]", "ldrne r2, [pc, #24]",
+        "strne r5, [r0]", "strne r4, [r0, #4]", "strne r1, [r0, #8]", "strne r2, [r0, #12]", "bx lr",
+        f"bl 100800 <x_{MADE}_drop>", ".word 0x00100800", ".word 0x00100700",
+    )
+    # The same code inlined, with a table of its own.
+    INLINED = (
+        "bl 100a00 <malloc>", "ldrne r1, [pc, #12]", "ldrne r2, [pc, #12]", "ldrne r3, [pc, #12]",
+        "stmibne r0, {r1, r2, r3}", f"b 100a00 <x_{MADE}_x>",
+        ".word 0x00500020", ".word 0x00100800", ".word 0x00100700",
+    )
+    USER = ("ldr r2, [pc, #0]", f"b 100200 <x_{MADE}>", ".word 0x00500020")
+
+    def error(self, **changed):
+        """The bytes needed to drop an I/O error, whose payload costs 64."""
+        parts = {
+            "root": ("ldr r1, [r4, #12]", "cmp r2, #3", "mov r0, r4", "blx r1"), "maker": self.KEEPER,
+            "outer": ("ldmib r4, {r1, r2}", "blx r2"), "inner": BOX_DROP, "user": self.USER,
+            "payload": ("sub sp, sp, #64",), "glue": (BIG,), "site": ("bx lr",),
+        } | changed
+        places = {"root": ROOT, "maker": MAKER, "outer": OUTER, "inner": INNER, "user": OTHER, "payload": PAYLOAD, "glue": GLUE, "site": SITE}
+        return self.total({places[part]: lines for part, lines in parts.items()}, {MAKER: PAYLOAD_MAKER})
+
+    def test_an_error_drops_only_the_payloads_its_makers_store(self):
+        self.assertEqual(self.error(), 16 + 64)
+        self.assertEqual(self.error(user=("ldr r2, [pc, #0]", f"b 100200 <x_{MADE}>", ".word 0x00500030")), 16)
+
+    def test_a_payload_of_unknown_table_can_be_any_object(self):
+        for user in (
+            (f"b 100200 <x_{MADE}>",),
+            # It holds a table and passes another.
+            ("ldr r1, [pc, #4]", "ldr r2, [r1]", f"b 100200 <x_{MADE}>", ".word 0x00500020"),
+            ("ldr r2, [pc, #4]", "movne r2, r3", f"b 100200 <x_{MADE}>", ".word 0x00500020"),
+            ("ldr r2, [pc, #0]", "b 100200 <maker>", ".word 0x00500020"),
+            ("bx lr", ".word 0x00100200"),
+        ):
+            self.assertEqual(self.error(user=user), 16 + 16384, user)
+        self.assertEqual(self.error(maker=self.KEEPER[:7] + ("nop",) + self.KEEPER[8:]), 16 + 16384)
+
+    def test_a_maker_inlined_elsewhere_counts_with_its_own_table(self):
+        empty = ("ldr r2, [pc, #0]", f"b 100200 <x_{MADE}>", ".word 0x00500030")
+        self.assertEqual(self.error(user=empty, site=self.INLINED), 16 + 64)
+        self.assertEqual(self.error(user=empty, site=(self.INLINED[0], "mov r1, r7", *self.INLINED[2:])), 16 + 16384)
+        # The words are sure only under one and the same condition.
+        later = [line.replace("#12", "#16") for line in self.INLINED]
+        for between, needed in (
+            ("nop", 64), ("cmp r5, #0", 16384), ("subs r5, r5, #1", 16384), ("subsne r5, r5, #1", 16384), ("bl 100a00 <free>", 16384),
+        ):
+            self.assertEqual(self.error(user=empty, site=(*later[:4], between, *later[4:])), 16 + needed, between)
+        in_blocks = (later[0], "b 100108 <next>", *later[1:4], "b 100118 <next>", *later[4:])
+        self.assertEqual(self.error(user=empty, site=in_blocks), 16 + 16384)
+        in_one = (later[0], "nop", "nop", *(line.replace("#16", "#12") for line in later[1:4]), *later[4:])
+        self.assertEqual(self.error(user=empty, site=in_one), 16 + 64)
+        self.assertEqual(self.error(user=empty, site=[line.replace("stmibne", "stmibeq") for line in self.INLINED]), 16 + 16384)
+
+    def test_an_errors_drop_that_others_share_can_drop_any_object(self):
+        # Merged with the drop of a box, it has that box's callers.
+        self.assertEqual(self.error(glue=(BIG, "bl 100800 <inner>")), 16 + 16384 + 64)
+        self.assertEqual(self.error(glue=(BIG, "bx lr", ".word 0x00100800")), 16 + 16384)
+        merged = TABLES | {0x500040: (INNER, METHOD)}
+        with mock.patch.dict(TABLES, merged):
+            self.assertEqual(self.error(), 16 + 16384)
+
+    def test_an_error_nobody_is_seen_to_make_drops_any_object(self):
+        self.assertEqual(self.total({ROOT: ("ldr r1, [r4, #12]", "cmp r2, #3", "mov r0, r4", "blx r1"), GLUE: (BIG,)}), 16384)
 
     def test_a_binary_with_no_table_is_refused(self):
         for tables, refused in ((TABLES, False), ({}, True)):
