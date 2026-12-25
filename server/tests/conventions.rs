@@ -23,6 +23,28 @@ const LONG_FILES: &[(&str, usize)] = &[];
 /// Most `let _ =` outside tests, per crate.
 const DISCARDED_RESULTS: &[(&str, usize)] = &[("app", 23), ("lang", 0), ("server", 12), ("ui", 0)];
 
+/// Most uses of real time in a file's tests, and why.
+const TIMED: &[(&str, usize, &str)] = &[
+    ("app/src/nav/jobs/tests.rs", 1, "allows a countdown what has passed"),
+    ("app/src/platform/card/tests.rs", 2, "polls under a limit of its own"),
+    ("app/src/platform/lifecycle/tests.rs", 1, "polls under the shared limit"),
+    ("server/src/auth/tests/proofs.rs", 3, "lets threads race, at a moment that varies"),
+    ("server/src/homebrew/response/tests.rs", 1, "a site that sends slowly"),
+    ("server/src/install/errand/tests.rs", 1, "time in which a wrong order would show"),
+    ("server/src/install/tests.rs", 1, "lets the queue fall asleep first"),
+    ("server/src/net/https/tests.rs", 1, "a line that pauses"),
+    ("server/src/net/waits.rs", 3, "sockets that take time, and time that must not count"),
+    ("server/src/pump/mod.rs", 1, "a card that writes slowly"),
+    ("server/src/pump/upload/tests.rs", 3, "senders that pause, and time in which a wrong flush would show"),
+    ("server/src/tests/waiting.rs", 3, "the one sleep, and the one upper bound"),
+    ("server/tests/loopback/downloads.rs", 1, "a card that reads slowly"),
+    ("server/tests/loopback/net.rs", 3, "lets a connection fall idle first"),
+    ("server/tests/loopback/title_room.rs", 1, "an upload at an uneven pace"),
+    ("server/tests/nonblocking.rs", 2, "names what it bans"),
+    ("ui/tests/qr_console.rs", 1, "prints a time, asserts none"),
+    ("ui/tests/qr_hostile.rs", 2, "prints times, asserts none"),
+];
+
 /// The console layer and the host stand-in.
 const UNSAFE_HOMES: &[&str] = &["app/src/plat/", "server/src/host/ffi.rs"];
 
@@ -445,4 +467,26 @@ fn who_writes_to_the_card_holds_a_share_of_its_room() {
     assert!(strays.is_empty(), "write through undo::Room, or listed with a reason: {strays:#?}");
     let idle: Vec<&str> = excused().filter(|known| !direct.iter().any(|(path, _)| path.starts_with(known))).collect();
     assert!(idle.is_empty(), "listed, but writes nothing directly: {idle:?}");
+}
+
+/// Uses of real time that a slow machine can fail.
+fn timed(text: &str) -> usize {
+    let is_bound = |rest: &str| !rest.trim_start().starts_with('>');
+    let bounds = text.split(".elapsed()").skip(1).filter(|rest| is_bound(rest)).count();
+    let waits = ["thread::sleep", "linger(", "Instant::now() < "].map(|wait| text.matches(wait).count());
+    bounds + waits.iter().sum::<usize>()
+}
+
+#[test]
+fn no_test_depends_on_how_fast_the_machine_is() {
+    assert_eq!(timed("assert!(asked.elapsed() < LIMIT); std::thread::sleep(PAUSE); linger(PAUSE)"), 3);
+    assert_eq!(timed("wait_until(|| is_done(), \"it\"); assert!(asked.elapsed() >= PAUSE)"), 0);
+    let start = |source: &Source| if source.is_test() { 0 } else { source.shipped().len() };
+    let is_example = |source: &&Source| source.path.contains("/examples/");
+    let all = sources();
+    let of_tests = all.iter().filter(|source| !is_example(source));
+    let found: Vec<_> = of_tests.map(|source| (&source.path, timed(&source.text[start(source)..]))).collect();
+    let most = |path: &str| TIMED.iter().find(|(known, ..)| *known == path).map_or(0, |(_, most, _)| *most);
+    let faults: Vec<_> = found.iter().filter(|(path, uses)| *uses != most(path)).collect();
+    assert!(faults.is_empty(), "hold a gate, count, or pass the time in; TIMED only goes down: {faults:#?}");
 }
