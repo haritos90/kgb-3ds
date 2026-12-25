@@ -296,7 +296,12 @@ impl Screens {
     /// Judges the screens next drawn, for pages and for pictures.
     pub fn judge(&mut self, state: &State, judged: Judged) {
         self.judged = judged;
-        self.withhold(state.keeps_pictures().then_some(judged.withheld));
+        let withheld = state.keeps_pictures().then_some(judged.withheld);
+        if self.withheld.is_none() && withheld.is_some() {
+            // Pages wait for both screens, changed or not.
+            self.forget();
+        }
+        self.withhold(withheld);
     }
 
     /// Bytes held for pages: the mirror's and the cover's.

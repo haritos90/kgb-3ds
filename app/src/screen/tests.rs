@@ -1,5 +1,6 @@
 //! What reaches the glass: whole screens, slides, fades.
 
+mod arriving;
 mod cover;
 mod strips;
 
@@ -129,12 +130,17 @@ impl Page {
 
     /// Reads the answer since `since`; whether it shows `screens`, covered.
     fn read(&mut self, state: &Arc<State>, since: u32, screens: &Screens) -> (Header, bool) {
+        self.ask(state, since, screens).expect("no picture")
+    }
+
+    /// The same, or none while no picture can go.
+    fn ask(&mut self, state: &Arc<State>, since: u32, screens: &Screens) -> Option<(Header, bool)> {
         let ask = Ask { watcher: self.watcher, since, until: state.now() };
-        let Watch::Answer(answer) = state.watch(ask, &|| true) else { panic!("no picture") };
+        let Watch::Answer(answer) = state.watch(ask, &|| true) else { return None };
         let target = Target { shape: mirror::TOP, pixels: &mut self.top };
         let header =
             decode(&answer.to_vec(), target, Target { shape: mirror::BOTTOM, pixels: &mut self.bottom }).unwrap();
-        (header, self.top == covered(screens) && self.bottom == screens.bottom.pixels())
+        Some((header, self.top == covered(screens) && self.bottom == screens.bottom.pixels()))
     }
 }
 
