@@ -55,6 +55,7 @@ pub(super) fn rom_row(rom: &Rom, look: &Look) -> TitleRow {
         detail: look.region.clone(),
         tone: Tone::Muted,
         size: language::size(rom.size),
+        doing: None,
     }
 }
 

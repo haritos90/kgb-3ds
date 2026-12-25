@@ -1,10 +1,12 @@
 //! Options: the row's actions, the search and the check.
 
 use server::config::Check;
+use server::failure::Failure;
 use server::state::Checks;
 use server::store::Standing;
 use server::store::homebrew::App as Listed;
 use server::store::words::named;
+use server::toast::Toast;
 use ui::Label;
 use ui::model::{Bottom, Command, Key, List, Menu, MenuRow, Opens, Pager, Place, StoreSection, Tone};
 use ui::screens::{MENU_WINDOW, STORE_LIST_ROWS};
@@ -247,8 +249,22 @@ impl State {
 
     /// The sheet before the selected app's install or update.
     pub(super) fn run_sheet(&mut self, app: &App) -> Effect {
-        let wanted = self.runnable(app).filter(|_| self.section == StoreSection::Homebrew);
-        wanted.map_or(Effect::None, |wanted| self.open_sheet(Kind::Run(Run::new(wanted, None))))
+        if self.section != StoreSection::Homebrew {
+            return Effect::None;
+        }
+        match self.runnable(app) {
+            Some(wanted) => return self.open_sheet(Kind::Run(Run::new(wanted, None))),
+            None => self.refuse_second(app),
+        }
+        Effect::None
+    }
+
+    /// Says that work on the selected app goes on already.
+    fn refuse_second(&self, app: &App) {
+        let is_under_way = self.work.under_way(app);
+        if self.acted().is_some_and(|listed| is_under_way(&self.origin(), &named(&listed.release.name))) {
+            app.refusals.because(Toast::NotStarted, Failure::AlreadyRunning);
+        }
     }
 
     /// What taking the open store off ends, and what stays.
@@ -326,7 +342,14 @@ impl State {
             self.place.tap(row, total, MENU_WINDOW);
         }
         let is_chosen = keys.row.is_some() || keys.is_pressed(Key::A);
-        let Some(act) = self.ready_act().filter(|_| is_chosen) else { return Effect::None };
+        let at_cursor = self.options.acts.get(self.place.cursor());
+        let Some((act, can_act)) = at_cursor.copied().filter(|_| is_chosen) else { return Effect::None };
+        if !can_act {
+            if matches!(act, Act::Run | Act::Remove) {
+                self.refuse_second(app);
+            }
+            return Effect::None;
+        }
         let effect = self.act_on(app, act);
         // A closed keyboard comes back to Options.
         if !matches!(act, Act::Search | Act::Details | Act::Shots) {
@@ -407,6 +430,8 @@ impl State {
         let acts = &self.options.acts;
         let search = self.chosen().search.text();
         let searched = if search.is_empty() { String::new() } else { format!("“{search}”") };
+        let doing = self.acted().and_then(|listed| self.doing(&listed.release.name)).map(|line| line.text);
+        let doing = doing.unwrap_or_else(|| language::string(Label::JobQueued));
         let row = |at: usize| {
             let (act, can_act) = acts[at];
             let plain = |name: Label, value: &str, tone: Tone| {
@@ -418,7 +443,7 @@ impl State {
                 let why = match (can_act, is_offered) {
                     (true, _) => String::new(),
                     _ if self.apps().is_unmarked() => language::string(Label::StoreStandingUnknown),
-                    (false, true) => language::string(Label::JobQueued),
+                    (false, true) => doing.clone(),
                     (false, false) => language::string(Label::ValueNotOffered),
                 };
                 plain(name, &why, Tone::Muted)

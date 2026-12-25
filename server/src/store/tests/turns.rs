@@ -254,3 +254,17 @@ fn the_row_says_each_step_in_turn_and_waits_without_a_time() {
     assert_eq!(told, asked);
     rig.end(&follow).unwrap();
 }
+
+#[test]
+fn a_run_under_way_is_not_started_twice() {
+    let rig = rig("twice");
+    let hold = rig.installer.hold().unwrap();
+    let first = rig.start(order("One", "a", &[FIRST]));
+    let again = rig.store.install(order("One", "a", &[FIRST]));
+    assert_eq!(again.err(), Some(Failure::AlreadyRunning.into()));
+    let other = rig.start(order("One", "b", &[SECOND]));
+    assert_eq!((rig.state.transfers().len(), rig.store.runs().len()), (2, 2));
+    drop(hold);
+    assert_eq!((rig.end(&first), rig.end(&other)), (Ok(()), Ok(())));
+    rig.end(&rig.start(order("One", "a", &[THIRD]))).unwrap();
+}

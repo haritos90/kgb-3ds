@@ -203,6 +203,7 @@ pub struct Follow {
     pub origin: Origin,
     pub app: String,
     pub script: String,
+    version: String,
     /// What the row says at each step, small ones aside.
     legs: Box<[Option<Leg>]>,
     stand: Mutex<Stand>,
@@ -224,6 +225,7 @@ impl Follow {
             origin: order.origin.clone(),
             app: order.app.clone(),
             script: order.script.clone(),
+            version: order.version.clone(),
             legs: legs(&order.plan.steps),
             stand: Mutex::new(stand),
             wake: Condvar::new(),
@@ -239,6 +241,12 @@ impl Follow {
     /// Its row in the list of jobs, waiting or running.
     pub fn row(&self) -> Option<Arc<Transfer>> {
         self.stand.locked().row.clone()
+    }
+
+    /// Whether both run the same script of the same release.
+    pub(super) fn is_same(&self, other: &Follow) -> bool {
+        let is_same_app = self.origin == other.origin && self.app == other.app;
+        is_same_app && self.script == other.script && self.version == other.version
     }
 
     pub fn is_ended(&self) -> bool {

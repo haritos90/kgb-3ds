@@ -140,10 +140,11 @@ fn empty_label(list: &StoreList) -> Label {
     }
 }
 
-/// A standing's mark, by shape and colour.
-fn standing(canvas: &mut Canvas, x: i32, y: i32, standing: Standing) {
+/// A standing's mark by shape and colour; installs, an arrow.
+fn standing(canvas: &mut Canvas, x: i32, y: i32, row: &StoreRow) {
     let colors = canvas.palette;
-    let (shape, ink) = match standing {
+    let (shape, ink) = match row.standing {
+        _ if row.doing.is_some() => (ink::ARROW_DOWN, colors.accent),
         Standing::Absent | Standing::Unknown => return,
         Standing::New => return canvas.circle(x + MARK_SIDE / 2, y + MARK_SIDE / 2, DOT_RADIUS, colors.accent),
         Standing::Installed => (ink::CHECK, colors.tone(Tone::Good)),
@@ -166,6 +167,11 @@ enum Columns {
 
 /// A row's right columns; where the last of them starts.
 fn facts(canvas: &mut Canvas, y: i32, columns: Columns, row: &StoreRow) -> i32 {
+    if let Some(doing) = &row.doing {
+        let pen = Text::Detail.inked(canvas.palette.tone(doing.tone));
+        let (base, room) = (middle_baseline(pen, y, LIST_ROW_HEIGHT), VERSION_ROOM + COLUMN_GAP + FACT_ROOM);
+        return put_right(canvas, pen, LIST_RIGHT, base, room, &doing.text) - COLUMN_GAP;
+    }
     let base = middle_baseline(Text::Caption, y, LIST_ROW_HEIGHT);
     // A version to update to stands out, with its day.
     let is_newer = columns != Columns::Games && row.standing == Standing::Update;
@@ -194,7 +200,7 @@ fn facts(canvas: &mut Canvas, y: i32, columns: Columns, row: &StoreRow) -> i32 {
 fn row(canvas: &mut Canvas, y: i32, (columns, row): (Columns, &StoreRow), selected_with: Option<Focus>) {
     let band = selected_with.map(|focus| if focus == Focus::None { Band::Raised } else { Band::Tint });
     select::band(canvas, (y, LIST_ROW_HEIGHT), band, |canvas| {
-        standing(canvas, MARGIN, y + (LIST_ROW_HEIGHT - MARK_SIDE) / 2, row.standing);
+        standing(canvas, MARGIN, y + (LIST_ROW_HEIGHT - MARK_SIDE) / 2, row);
         let mut left = NAME_LEFT;
         if columns == Columns::Apps {
             let top = y + (LIST_ROW_HEIGHT - ICON_SIDE) / 2;

@@ -214,6 +214,7 @@ impl Nav {
                 }
             }
             Tab::Titles => {
+                self.titles.show_under_way(self.store.under_way(frame.app));
                 if let Some(ask) = self.titles.prepare(frame)
                     && self.ask.is_none()
                 {

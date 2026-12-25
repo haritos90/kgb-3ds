@@ -128,6 +128,13 @@ fn title_row(canvas: &mut Canvas, y: i32, row: &TitleRow, selected_with: Option<
         badge(canvas, y, shown);
     }
     let base = middle_baseline(Text::Caption, y, LIST_ROW_HEIGHT);
+    let left = if row.badge.is_some() { NAME_LEFT } else { BARE_NAME_LEFT };
+    if let Some(doing) = &row.doing {
+        // Its size and version change: the words take both places.
+        let pen = Text::Detail.inked(colors.tone(doing.tone));
+        let right = put_right(canvas, pen, LIST_RIGHT, base, DETAIL_WIDTH + COLUMN_GAP + at.size, &doing.text);
+        return name(canvas, y, &row.name, (left, right));
+    }
     let size_left = put_right(canvas, Text::Caption, LIST_RIGHT, base, at.size, &row.size);
     let detail_ink = Text::Detail.inked(colors.tone(row.tone));
     let detail_left = put_right(canvas, detail_ink, at.detail, base, DETAIL_WIDTH, &row.detail);
@@ -137,8 +144,12 @@ fn title_row(canvas: &mut Canvas, y: i32, row: &TitleRow, selected_with: Option<
         (true, false) => size_left,
         (true, true) => LIST_RIGHT,
     };
-    let left = if row.badge.is_some() { NAME_LEFT } else { BARE_NAME_LEFT };
-    let name = clip(Text::Body, &row.name, right - COLUMN_GAP - left, Cut::Middle);
+    name(canvas, y, &row.name, (left, right));
+}
+
+/// A title's name between `left` and the nearest value.
+fn name(canvas: &mut Canvas, y: i32, name: &str, (left, right): (i32, i32)) {
+    let name = clip(Text::Body, name, right - COLUMN_GAP - left, Cut::Middle);
     canvas.text(Text::Body, left, middle_baseline(Text::Body, y, LIST_ROW_HEIGHT), &name);
 }
 

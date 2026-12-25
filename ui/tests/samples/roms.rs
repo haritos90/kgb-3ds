@@ -34,6 +34,7 @@ pub(super) fn rom_row(icon: Option<u32>, name: &str, form: Label, region: &str, 
         detail: own(region),
         tone: Tone::Muted,
         size: bytes(amount),
+        doing: None,
     })
 }
 

@@ -70,15 +70,25 @@ impl Store {
         }
         let follow = Arc::new(Follow::new(&order));
         // The run tells it if the note cannot be read.
+        self.follow(&follow)?;
         let versions = order.versions(&self.noted().unwrap_or_default());
         let name = order.app.clone();
         let (notes, ending) = (self.notes.clone(), Ending(follow.clone()));
         let run = Run { order, follow: follow.clone(), notes, ending };
+        // Unqueued, the dropped run ends its follow.
         follow.wait_under(self.installer.queue_errand(&name, versions, Box::new(run))?);
+        Ok(follow)
+    }
+
+    /// Lists `follow`, unless the same run is under way.
+    fn follow(&self, follow: &Arc<Follow>) -> Result<()> {
         let mut runs = self.runs.locked();
         runs.retain(|run| !run.is_ended());
+        if runs.iter().any(|run| run.is_same(follow)) {
+            return Err(Failure::AlreadyRunning.into());
+        }
         runs.push(follow.clone());
-        Ok(follow)
+        Ok(())
     }
 
     /// Runs under way, and those ended since the last.

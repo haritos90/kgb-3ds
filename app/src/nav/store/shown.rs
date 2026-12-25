@@ -1,9 +1,11 @@
 //! The tab's keys and both its screens.
 
+use server::store::words::named;
 use ui::Label;
 use ui::model::controls::store::{OPTIONS, SECTION, SHOTS, VIEW};
 use ui::model::{
-    Action, AddedList, AddedPanel, Binding, Bottom, Focus, Key, StoreList, StorePanel, StoreRow, StoreSection, Top,
+    Action, AddedList, AddedPanel, Binding, Bottom, Focus, Key, Line, StoreList, StorePanel, StoreRow, StoreSection,
+    Top,
 };
 use ui::screens::STORE_LIST_ROWS;
 
@@ -39,13 +41,19 @@ impl State {
         }
     }
 
+    /// What an install of the section's `name` does now.
+    pub(super) fn doing(&self, name: &str) -> Option<Line> {
+        (!self.work.is_idle()).then(|| self.work.doing(&self.origin(), &named(name))).flatten()
+    }
+
     fn row(&self, at: usize, frame: &Frame) -> StoreRow {
         let date = frame.settings.date;
         let row = match self.section {
             StoreSection::Homebrew => self.apps().app(at).map(|app| {
                 let region = self.twin(at).map_or_default(|_| language::string(Label::StripHomebrew));
                 let icon = self.has_icons().then(|| self.icons.row(&app.release.name)).flatten();
-                StoreRow { region, icon, ..card::row(app, self.apps().sort.key, date) }
+                let doing = self.doing(&app.release.name);
+                StoreRow { region, icon, doing, ..card::row(app, self.apps().sort.key, date) }
             }),
             StoreSection::Games => self
                 .games

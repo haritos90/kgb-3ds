@@ -2,11 +2,12 @@
 
 use ui::lang::Label;
 use ui::model::{
-    Attribute, Badge, BottomScreen, CardType, CellValue, Focus, List, Pair, Part, TitleFilter, TitleLine, TitleList,
-    TitleRow, Tone, Top, TopScreen,
+    Attribute, Badge, BottomScreen, CardType, CellValue, Focus, Line, List, Pair, Part, TitleFilter, TitleLine,
+    TitleList, TitleRow, Tone, Top, TopScreen,
 };
 use ui::screens::{TITLE_LIST_ROWS, list_icon, size};
 
+use super::jobs::{asks, doing};
 use super::lists::{MONSTER, actions_hint, game_row, lone, pills_at, title_list, titles_bottom};
 use super::title_table::{
     Card, WIDEST_PLAY, WIDEST_PUBLISHER, card_of, dash, file_form, game, panel, plain, tags, toned,
@@ -38,7 +39,15 @@ pub(super) fn section(label: Label, count: usize) -> TitleLine {
 pub(super) fn brew(icon: Option<u32>, name: &str, form: Label, (detail, tone): (&str, Tone), amount: f64) -> TitleLine {
     let icon = icon.and_then(|hue| list_icon(&art(24, hue)));
     let badge = Some(Badge::Form(text(form)));
-    TitleLine::Title(TitleRow { icon, name: own(name), badge, detail: own(detail), tone, size: bytes(amount) })
+    TitleLine::Title(TitleRow {
+        icon,
+        name: own(name),
+        badge,
+        detail: own(detail),
+        tone,
+        size: bytes(amount),
+        doing: None,
+    })
 }
 
 /// Homebrew sizes, sorted by name as the app sorts them.
@@ -97,6 +106,19 @@ fn columns(lines: Vec<TitleLine>, [parts, regions, versions, sizes]: [bool; 4]) 
         section @ TitleLine::Section { .. } => section,
     };
     lines.into_iter().map(shown).collect()
+}
+
+/// Both forms of an app while the Store updates it.
+fn updating(doing: &Line) -> Vec<TitleLine> {
+    let mut lines = grouped(true);
+    for line in &mut lines {
+        if let TitleLine::Title(row) = line
+            && row.name == CHECKPOINT
+        {
+            row.doing = Some(doing.clone());
+        }
+    }
+    lines
 }
 
 /// The size of the titles listed, as the strip sums.
@@ -280,6 +302,8 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
         ("titles-list-grouped", window(grouped(true), 0, 4, grouped_summary())),
         ("titles-list-homebrew", window(grouped(true), 5, 7, grouped_summary())),
         ("titles-list-homebrew-file", window(grouped(true), 5, 8, grouped_summary())),
+        ("titles-list-doing", window(updating(&doing(Label::JobDownloading, 45)), 5, 7, grouped_summary())),
+        ("titles-list-asking", window(updating(&asks()), 5, 7, grouped_summary())),
         ("titles-list-never", window(grouped(false), 5, 7, grouped_summary())),
         ("titles-list-widest", widest_list()),
         ("titles-list-bare", window(columns(grouped(true), [false; 4]), 0, 4, grouped_summary())),

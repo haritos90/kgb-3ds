@@ -48,7 +48,15 @@ pub(super) fn lone(body: Top) -> TopScreen {
 pub(super) fn game_row(icon: Option<usize>, name: &str, region: &str, size: &str, parts: [Part; 3]) -> TitleLine {
     let icon = icon.and_then(|hue| list_icon(&art(24, hue as u32)));
     let badge = Some(Badge::Parts(parts));
-    TitleLine::Title(TitleRow { icon, name: own(name), badge, detail: own(region), tone: Tone::Muted, size: own(size) })
+    TitleLine::Title(TitleRow {
+        icon,
+        name: own(name),
+        badge,
+        detail: own(region),
+        tone: Tone::Muted,
+        size: own(size),
+        doing: None,
+    })
 }
 
 pub(super) fn title_rows(names: &[(&str, &str)], has_icons: bool) -> Vec<TitleLine> {

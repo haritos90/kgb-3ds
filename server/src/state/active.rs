@@ -2,6 +2,7 @@
 
 use std::net::IpAddr;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::Instant;
 
 use super::claims::install_claim_key;
@@ -18,6 +19,11 @@ fn held_key(job: &Job) -> Option<String> {
         (Kind::Upload, Subject::Name(name)) => Some(install_claim_key(name)),
         _ => None,
     }
+}
+
+/// The package or app `name`, waiting for its turn.
+fn waiting(name: &str) -> Job {
+    Job::new(Kind::Queued, Subject::Name(name.into()))
 }
 
 /// A listed job; dropped without an end, it is broken.
@@ -97,7 +103,40 @@ impl Drop for Active {
     }
 }
 
+/// A row for work not queued yet; dropped, it goes.
+pub struct Announced {
+    state: Arc<State>,
+    transfer: Arc<Transfer>,
+}
+
+impl Drop for Announced {
+    fn drop(&mut self) {
+        if self.transfer.is_announced.swap(false, Ordering::AcqRel) {
+            self.state.unlist(&self.transfer);
+        }
+    }
+}
+
 impl State {
+    /// Lists `name` as waiting, before a worker queues it.
+    pub fn announce(self: &Arc<Self>, name: &str) -> Announced {
+        let transfer = self.transfer(None, waiting(name), 0, 0, Reach::Anywhere);
+        transfer.is_announced.store(true, Ordering::Release);
+        let transfer = Arc::new(transfer);
+        self.transfers.locked().push(transfer.clone());
+        Announced { state: self.clone(), transfer }
+    }
+
+    /// As `begin_queued`, in the row announced for `name`, if any.
+    pub fn begin_announced(self: &Arc<Self>, name: &str) -> Active {
+        let job = waiting(name);
+        let is_taken = |row: &Arc<Transfer>| *row.job() == job && row.is_announced.swap(false, Ordering::AcqRel);
+        match self.transfers().into_iter().find(is_taken) {
+            Some(transfer) => Active { state: self.clone(), transfer, owes_row: false, lease: None },
+            None => self.begin_queued(name, 0),
+        }
+    }
+
     /// Lists `job`; `reach` says who may cancel it.
     pub fn begin(self: &Arc<Self>, job: Job, total: u64, reach: Reach) -> Active {
         self.list(self.transfer(None, job, total, 0, reach), true)
@@ -137,10 +176,7 @@ impl State {
 
     /// Lists the package `name` waiting for the install slot.
     pub fn begin_queued(self: &Arc<Self>, name: &str, total: u64) -> Active {
-        self.list(
-            self.transfer(None, Job::new(Kind::Queued, Subject::Name(name.into())), total, 0, Reach::Anywhere),
-            false,
-        )
+        self.list(self.transfer(None, waiting(name), total, 0, Reach::Anywhere), false)
     }
 
     /// A job that shows nowhere, for work inside another.

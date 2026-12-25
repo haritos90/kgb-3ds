@@ -35,6 +35,7 @@ pub(super) fn firm_row(firm: &Firm, news: &News, date: DateFormat, now: u64) -> 
         detail: firm.version().map_or_else(written, |version| version.to_string()),
         tone: dated(tone(news.standing), stand_in_day(firm), now),
         size: firm.file().map_or_else(|| NONE.to_string(), |file| language::size(file.size)),
+        doing: None,
     }
 }
 

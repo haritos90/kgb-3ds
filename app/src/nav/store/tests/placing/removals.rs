@@ -25,7 +25,9 @@ fn a_cancelled_first_run_reads_as_not_installed_and_offers_remove() {
     run(&mut bench, "Install");
     wait_until(|| on_card(&bench, LANTERN).is_some(), "the first file");
     bench.press(Key::A);
-    assert_eq!(pairs(&menu(&mut bench))[1], ("Install", "Queued"), "a second run waits");
+    let shown = menu(&mut bench);
+    let (name, value) = pairs(&shown)[1];
+    assert!(name == "Install" && value.starts_with("Downloading"), "it runs already: {value}");
     bench.press(Key::B);
     bench.app.cancel(Which::Every, Source::Console);
     go.store(true, Ordering::Release);

@@ -84,6 +84,7 @@ pub fn detail(app: App, date: DateFormat) -> StoreDetail {
         description: release.description.clone(),
         standing: standing(app.standing),
         found: found.and_then(place),
+        doing: None,
         icon: None,
     }
 }
@@ -124,7 +125,8 @@ fn here(app: &StoreDetail) -> FactGroup {
         Found::Title(id) => fact(Label::FactTitleId, id.as_str()),
         Found::File(path) => fact(Label::FactFile, path.as_str()),
     });
-    let status = fact(Label::FactStatus, language::text(app.standing.label()));
+    let standing = language::text(app.standing.label());
+    let status = fact(Label::FactStatus, app.doing.as_ref().map_or(standing, |doing| &doing.text));
     group(Label::GroupHere, [status].into_iter().chain(found).collect())
 }
 

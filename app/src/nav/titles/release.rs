@@ -40,6 +40,7 @@ pub(super) fn app_row(family: &Family, news: &News, release: Option<&Release>, l
         detail: installed(family, release),
         tone: tone(news.standing),
         size: language::size(family.size()),
+        doing: None,
     }
 }
 
@@ -57,6 +58,7 @@ pub(super) fn file_row(file: &HomebrewFile, news: &News, look: &Look, (date, now
         detail: file.written.map_or_default(|seconds| language::date(seconds, date)),
         tone: dated(tone(news.standing), file.written, now),
         size: language::size(file.size),
+        doing: None,
     }
 }
 

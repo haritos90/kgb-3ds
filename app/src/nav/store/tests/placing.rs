@@ -6,6 +6,7 @@ pub(super) mod deeds;
 mod every;
 mod guarded;
 mod pages;
+mod progress;
 mod questions;
 mod removals;
 mod running;

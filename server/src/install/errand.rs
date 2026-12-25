@@ -137,7 +137,7 @@ impl Installer {
         if self.is_closing() {
             return Err(Fault::closing());
         }
-        let active = self.state.begin_queued(name, 0);
+        let active = self.state.begin_announced(name);
         active.transfer.set_versions(versions);
         let transfer = active.transfer.clone();
         queue.jobs.push_back(Job {

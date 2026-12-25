@@ -81,6 +81,7 @@ fn mixed_rows() -> Vec<TitleLine> {
         detail: own("13.5.0"),
         tone: Tone::Plain,
         size: own(NONE),
+        doing: None,
     };
     vec![
         section(Label::SectionGames, 4),

@@ -49,7 +49,7 @@ mod versions;
 mod weight;
 mod work;
 
-pub use active::Active;
+pub use active::{Active, Announced};
 pub use cancel::{Cancels, Reach, Which};
 pub use claims::{Claimed, UploadAsk, UploadClaim, UploadTag, install_claim_key};
 use claims::{Claims, PartList};

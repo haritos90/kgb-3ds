@@ -128,8 +128,14 @@ fn stars(canvas: &mut Canvas, left: i32, count: &str) {
     put(canvas, Text::Value, left, middle_baseline(Text::Value, y, TAG_HEIGHT), LEFT_END - left, count);
 }
 
-/// The standing, then the title or file found.
+/// Its install, else its standing and what proves it.
 fn found(canvas: &mut Canvas, app: &StoreDetail) {
+    if let Some(doing) = &app.doing {
+        let pen = Text::Compact.inked(canvas.palette.tone(doing.tone));
+        let base = middle_baseline(pen, STATUS_TOP, STATUS_HEIGHT);
+        put(canvas, pen, INSET_LEFT, base, INSET_RIGHT - INSET_LEFT, &doing.text);
+        return;
+    }
     let (label, place) = match &app.found {
         None => {
             status(canvas, app.standing, None);

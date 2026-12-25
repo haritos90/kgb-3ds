@@ -36,7 +36,7 @@ use server::store::shelf::Share;
 use server::store::{Filter, Section, Sort};
 use ui::Label;
 use ui::model::controls::store::{OPTIONS, SECTION, SHOTS, VIEW};
-use ui::model::{Key, Place, Search, StoreDetail, StoreFilter, StoreItem, StoreSection};
+use ui::model::{Key, Line, Place, Search, StoreDetail, StoreFilter, StoreItem, StoreSection};
 use ui::pace::{Glide, Stamp};
 use ui::screens::{self, STORE_LIST_ROWS};
 
@@ -212,6 +212,12 @@ impl State {
         }
     }
 
+    /// The signed table's apps being installed, for Titles.
+    pub fn under_way(&mut self, app: &App) -> Vec<(String, Line)> {
+        self.work.follow_runs(app);
+        self.work.of_table()
+    }
+
     /// Follows the lists, slides the filters, fits Details.
     pub fn prepare(&mut self, frame: &Frame, titles: &titles::State) {
         self.work.follow(frame.app);
@@ -284,7 +290,8 @@ impl State {
             StoreSection::Homebrew => {
                 let app = self.apps().app(at)?;
                 let icon = self.has_icons().then(|| self.icons.card(&app.release.name));
-                Some(StoreItem::App(StoreDetail { icon, ..self.described(card::detail(app, date)) }))
+                let doing = self.doing(&app.release.name);
+                Some(StoreItem::App(StoreDetail { icon, doing, ..self.described(card::detail(app, date)) }))
             }
             StoreSection::Games => {
                 let line = self.games.line(at)?;

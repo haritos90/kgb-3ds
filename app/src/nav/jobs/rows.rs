@@ -153,6 +153,16 @@ fn standing(transfer: &Transfer) -> (String, Tone) {
     }
 }
 
+/// What a Store run does now, in its app's row.
+pub(in crate::nav) fn doing(run: Option<&Transfer>) -> Line {
+    let Some(run) = run.filter(|run| run.phase() != Phase::Waiting) else {
+        return Line::new(language::string(Label::JobQueued), Tone::Muted);
+    };
+    let (word, tone) = standing(run);
+    // A script that only moves files names no step.
+    Line::new(if word.is_empty() { language::string(Label::JobInstalling) } else { word }, tone)
+}
+
 fn transfer_row(transfer: &Transfer, id: usize) -> JobRow {
     let versions = transfer.versions();
     let ((folder, name), (note, tone)) = (shown_parts(transfer.job(), &versions), standing(transfer));

@@ -7,6 +7,7 @@ use server::config::Columns;
 use server::config::Filter;
 use server::homebrew::Release;
 use server::platform::{Media, Named, Starts, Title};
+use server::store::words::named;
 use server::time::{self, DateFormat};
 use server::titles::description;
 use server::titles::rows::{self, Row, Section};
@@ -14,7 +15,7 @@ use server::titles::{self, Family};
 use ui::Label;
 use ui::model::controls;
 use ui::model::{
-    Action, Badge, Binding, Bottom, Focus, Icon, Pair, Part, TitleDetail, TitleFilter, TitleLine, TitleList,
+    Action, Badge, Binding, Bottom, Focus, Icon, Line, Pair, Part, TitleDetail, TitleFilter, TitleLine, TitleList,
     TitlePanel, TitleRow, Tone, Top,
 };
 use ui::screens::{self, TITLE_LIST_ROWS};
@@ -219,12 +220,13 @@ fn game_row(family: &Family, look: &Look) -> TitleRow {
         detail: look.region.clone(),
         tone: Tone::Muted,
         size: family_size(family),
+        doing: None,
     }
 }
 
 /// A list line in `columns`; days follow `date`.
 fn line(
-    (row, release): (&Row, Option<&Release>),
+    (row, release, doing): (&Row, Option<&Release>, Option<Line>),
     look: &Look,
     columns: Columns,
     (date, now): (DateFormat, u64),
@@ -243,6 +245,7 @@ fn line(
         Row::Rom { rom, .. } => (rom::rom_row(rom, look), columns.has_regions),
     };
     TitleLine::Title(TitleRow {
+        doing,
         badge: row.badge.filter(|_| columns.has_parts),
         detail: if has_detail { row.detail } else { String::new() },
         size: if columns.has_sizes { row.size } else { String::new() },
@@ -270,6 +273,12 @@ impl State {
             return self.large_icon.of(source);
         }
         look.small.as_deref().and_then(doubled)
+    }
+
+    /// What the Store's install of `name` does now.
+    fn doing(&self, name: &str) -> Option<Line> {
+        let mut doing = self.under_way.iter();
+        doing.find(|(app, _)| *app == named(name)).map(|(_, line)| line.clone())
     }
 
     /// The card of a row; none for a section's.
@@ -307,7 +316,8 @@ impl State {
             rows: self.title.list(self.shown.len(), TITLE_LIST_ROWS, |i| {
                 let row = &self.shown[i];
                 let release = self.published_for(row).map(|(release, _)| release);
-                line((row, release), self.looks.get(i).unwrap_or(&NO_LOOK), columns, clock, cut)
+                let doing = release.and_then(|release| self.doing(&release.name));
+                line((row, release, doing), self.looks.get(i).unwrap_or(&NO_LOOK), columns, clock, cut)
             }),
         })
     }

@@ -243,6 +243,19 @@ impl State {
         }
     }
 
+    /// Lists and reads titles once nothing installs; retries paced.
+    pub(super) fn keep_listed(&mut self, app: &App) {
+        if !app.plat.wants_titles_read() {
+            self.list_pause = None;
+            return;
+        }
+        let is_due = self.list_pause.is_none_or(|until| Instant::now() >= until);
+        if is_due && !app.state.is_installing() {
+            app.plat.clone().load_titles(&app.state, &app.storages);
+            self.list_pause = Some(Instant::now() + RETRY_PAUSE);
+        }
+    }
+
     /// Follows the apps among `listed`, every row before a search.
     pub(super) fn follow_apps(&mut self, listed: &[Row], key: &Built) {
         let made_of = |built: &Built| (built.stamp, built.turn, built.homebrew, built.has_added);

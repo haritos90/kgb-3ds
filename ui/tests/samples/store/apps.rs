@@ -2,12 +2,13 @@
 
 use ui::lang::Label;
 use ui::model::{
-    BottomScreen, Focus, Found, Icon, Standing, StoreCheck, StoreDetail, StoreFilter, StoreItem, StoreRow,
-    StoreSection, TopScreen,
+    BottomScreen, Focus, Found, Icon, Line, Standing, StoreCheck, StoreDetail, StoreFilter, StoreItem, StoreRow,
+    StoreSection, Tone, TopScreen,
 };
 use ui::screens::list_icon;
 
-use super::super::{art, dates, language, own};
+use super::super::jobs::{asks, doing};
+use super::super::{art, dates, language, own, text};
 use super::{Listing, at, summary};
 
 const SECTION: StoreSection = StoreSection::Homebrew;
@@ -157,6 +158,7 @@ fn detail_of(app: &Sample, description: &str) -> StoreDetail {
         standing: app.standing,
         found: None,
         icon: Some(icon_of(app).unwrap_or_default()),
+        doing: None,
     }
 }
 
@@ -226,6 +228,14 @@ fn long_list() -> Listing {
     listing
 }
 
+/// Two apps on their way, one at `doing`.
+fn arriving(doing: Line) -> Listing {
+    let mut listing = list(Sort::Name, 3);
+    listing.rows[3].doing = Some(doing);
+    listing.rows[4].doing = Some(Line::new(text(Label::JobQueued), Tone::Muted));
+    listing
+}
+
 pub fn tops() -> Vec<(&'static str, TopScreen)> {
     let by_name = |cursor| list(Sort::Name, cursor);
     let installed =
@@ -264,6 +274,8 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
         ("store-list-empty", by_name(0).unmatched(StoreFilter::Updates, 0).top()),
         ("store-list-failed-unmatched", failed_unmatched.top()),
         ("store-list-long", long_list().top()),
+        ("store-list-doing", arriving(doing(Label::JobDownloading, 45)).top()),
+        ("store-list-asking", arriving(asks()).top()),
         ("store-list-unlisted", unlisted().top()),
         ("store-list-unlisted-installed", unlisted_installed.top()),
     ]
@@ -281,6 +293,8 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         ("store-panel-update", all(update_card(), 124)),
         ("store-panel-newest", all(newest_card(), 124)),
         ("store-panel-file", all(file_card(), 122)),
+        ("store-panel-doing", all(StoreDetail { doing: Some(doing(Label::JobDownloading, 45)), ..update_card() }, 124)),
+        ("store-panel-asking", all(StoreDetail { doing: Some(asks()), ..update_card() }, 124)),
         ("store-panel-new", all(new_card(), 126)),
         ("store-panel-long", all(long_card(), 121)),
         ("store-panel-unlisted", all(StoreDetail { standing: Standing::Unknown, ..plain_card() }, 125)),

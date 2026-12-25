@@ -24,6 +24,7 @@ use super::{Ask, Effect, Frame, Keys};
 use crate::app::App;
 use crate::language;
 use in_all::InAll;
+pub(super) use rows::doing;
 
 /// Rows that Left and Right move by.
 const PAGE: i32 = 6;

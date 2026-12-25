@@ -481,4 +481,6 @@ pub struct TitleRow {
     pub tone: Tone,
     /// Empty while hidden; the detail moves to the end.
     pub size: String,
+    /// What the app's install does now, in place of both.
+    pub doing: Option<Line>,
 }

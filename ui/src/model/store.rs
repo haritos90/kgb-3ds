@@ -1,6 +1,6 @@
 //! The Store tab: its sections, lists and cards.
 
-use super::{Action, Focus, Icon, List};
+use super::{Action, Focus, Icon, Line, List};
 use crate::lang::Label;
 
 /// One of the tab's lists.
@@ -172,6 +172,8 @@ pub struct StoreRow {
     pub region: String,
     /// An app's latest version; empty for a game.
     pub version: String,
+    /// What its install does now, in place of the facts.
+    pub doing: Option<Line>,
     /// As `list_icon` makes it; without pixels while read.
     pub icon: Option<Icon>,
 }
@@ -221,6 +223,8 @@ pub struct StoreDetail {
     pub description: String,
     pub standing: Standing,
     pub found: Option<Found>,
+    /// What its install does now, in place of the standing.
+    pub doing: Option<Line>,
     /// 48 by 48, or without pixels while read or missing.
     pub icon: Option<Icon>,
 }

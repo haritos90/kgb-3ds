@@ -41,7 +41,7 @@ use server::titles::rows::{self, Row, RowId};
 use server::titles::{self as families, Family};
 use ui::Label;
 use ui::model::controls;
-use ui::model::{Key, Place};
+use ui::model::{Key, Line, Place};
 use ui::pace::Glide;
 use ui::screens::{self, TITLE_LIST_ROWS};
 
@@ -62,7 +62,7 @@ use super::lane::Lane;
 use super::{Ask, Control, Effect, Frame, Keys, RowCursor};
 use crate::app::App;
 use crate::language;
-use crate::period::{RETRY_PAUSE, SLIDE, SLIDE_STEP};
+use crate::period::{SLIDE, SLIDE_STEP};
 
 /// The last reading, its files gathered from the rows.
 fn known(cached: &Cached, shown: &[Row], hidden: &[HomebrewFile]) -> Cached {
@@ -104,6 +104,8 @@ pub struct State {
     apps: Option<Arc<Apps>>,
     /// What finds added stores' apps; none without a store.
     here: Option<Arc<Here>>,
+    /// The table's apps being installed, and what each does.
+    under_way: Vec<(String, Line)>,
     /// Files of rows the filter hides, for the next build.
     hidden: Vec<HomebrewFile>,
     /// The FIRMs, app versions and release list, as last read.
@@ -150,6 +152,7 @@ impl State {
             outdated: None,
             apps: None,
             here: None,
+            under_way: Vec::new(),
             hidden: Vec::new(),
             cached: Cached::default(),
             list_pause: None,
@@ -175,6 +178,11 @@ impl State {
             pills: Glide::new(SLIDE, SLIDE_STEP),
             chips: Glide::new(SLIDE, SLIDE_STEP),
         })
+    }
+
+    /// Takes what the Store installs, for its apps' rows.
+    pub fn show_under_way(&mut self, under_way: Vec<(String, Line)>) {
+        self.under_way = under_way;
     }
 
     pub fn view(&self) -> View {
@@ -442,19 +450,6 @@ impl State {
     pub fn prepare_unseen(&mut self, app: &App) {
         self.keep_listed(app);
         self.played.prepare(app);
-    }
-
-    /// Lists and reads titles once nothing installs; retries paced.
-    fn keep_listed(&mut self, app: &App) {
-        if !app.plat.wants_titles_read() {
-            self.list_pause = None;
-            return;
-        }
-        let is_due = self.list_pause.is_none_or(|until| Instant::now() >= until);
-        if is_due && !app.state.is_installing() {
-            app.plat.clone().load_titles(&app.state, &app.storages);
-            self.list_pause = Some(Instant::now() + RETRY_PAUSE);
-        }
     }
 
     /// Follows the list, fits cursors, reads in the background.

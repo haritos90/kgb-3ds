@@ -71,11 +71,21 @@ pub(super) fn counting(kind: Kind, name: &str, (done, total): (u64, u64), elapse
     JobDetail { row, done, total, share: None, counts: Counts::Titles, elapsed, left: None, ..job }
 }
 
+/// What an app's install does, `percent` through `step`.
+pub(super) fn doing(step: Label, percent: u8) -> Line {
+    let share = fill(Label::PercentSmall, &[&percent.to_string()]);
+    Line::new(fill(Label::JobStepShare, &[&text(step), &share]), Tone::Plain)
+}
+
+/// Held by a question.
+pub(super) fn asks() -> Line {
+    Line::new(text(Label::JobNeedsAnswer), Tone::Warn)
+}
+
 /// A Store app's install `part` through `step`.
-fn stepping(step: Label, name: &str, part: f64, total: f64) -> JobDetail {
+pub(super) fn stepping(step: Label, name: &str, part: f64, total: f64) -> JobDetail {
     let job = running(Kind::Install, name, part, total);
-    let share = fill(Label::PercentSmall, &[&((part * 100.0) as u8).to_string()]);
-    let note = fill(Label::JobStepShare, &[&text(step), &share]);
+    let note = doing(step, (part * 100.0) as u8).text;
     JobDetail { row: JobRow { note, ..job.row }, ..job }
 }
 
