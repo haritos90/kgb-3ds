@@ -6,7 +6,7 @@ use super::{Command, Fact, Icon, Key, Line, Tone};
 const TICK_KEY: Key = Key::Select;
 /// The key that confirms a question.
 pub const CONFIRM_KEY: Key = Key::Y;
-/// Choices that all have it are rows to pick from.
+/// Choices that have it are rows to pick one of; keyless ones among them tick.
 pub const PICK_KEY: Key = Key::Down;
 
 /// A tick row inside a prompt.
@@ -95,7 +95,7 @@ impl Prompt {
 
     /// Tick rows; choices that each have a key are buttons.
     pub fn ticks(&self) -> &[Choice] {
-        if self.has_keyed_choices() { &[] } else { &self.choices }
+        if self.has_keyed_choices() || self.is_pick() { &[] } else { &self.choices }
     }
 
     /// Choices drawn as buttons in order, each by its key.
@@ -103,9 +103,14 @@ impl Prompt {
         if self.has_keyed_choices() && !self.is_pick() { &self.choices } else { &[] }
     }
 
-    /// Rows of which the pad's one is the answer.
+    /// Rows of which one is picked, with any ticks among them.
     pub fn picks(&self) -> &[Choice] {
         if self.is_pick() { &self.choices } else { &[] }
+    }
+
+    /// Whether the row the pad is on is the answer.
+    pub fn is_picked_by_pad(&self) -> bool {
+        self.is_pick() && self.has_keyed_choices()
     }
 
     fn has_keyed_choices(&self) -> bool {
@@ -113,6 +118,6 @@ impl Prompt {
     }
 
     fn is_pick(&self) -> bool {
-        !self.choices.is_empty() && self.choices.iter().all(|choice| choice.key == Some(PICK_KEY))
+        self.choices.iter().any(|choice| choice.key == Some(PICK_KEY))
     }
 }

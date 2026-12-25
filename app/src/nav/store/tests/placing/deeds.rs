@@ -163,7 +163,7 @@ fn a_cut_names_deletions_first_and_says_that_it_goes_on() {
     bench.app.sd.mkdirs("/3ds/saves").unwrap();
     bench.app.sd.write_all(NOTES, b"mine").unwrap();
     let (told, facts) = told(&mut bench);
-    assert_eq!(told, ["Deletes notes.txt", "More on the top screen"]);
+    assert_eq!(told, ["Deletes notes.txt", "Deletes a folder: saves", "More on the top screen"]);
     assert_eq!(value(&facts, "Deletes folder"), Some("/3ds/saves"));
 }
 

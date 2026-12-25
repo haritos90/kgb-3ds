@@ -14,6 +14,12 @@ pub(super) const PADDING: i32 = 14;
 pub(super) const PROMPT_BOTTOM: i32 = 198;
 /// The least room above a prompt's card.
 pub(super) const PROMPT_TOP_LEAST: i32 = 4;
+/// The tallest card that ends above the tabs.
+pub(super) const TALL_HEIGHT: i32 = PROMPT_BOTTOM - PROMPT_TOP_LEAST;
+/// The tallest card of a list, which may cover the tabs.
+pub(super) const LIST_HEIGHT: i32 = BOTTOM.1 - 2 * 3;
+/// A prompt's card is centred here.
+const PROMPT_MIDDLE: i32 = 116;
 /// Value and clock sheets centre in the room above this.
 const ROOM_BOTTOM: i32 = 206;
 
@@ -40,6 +46,13 @@ pub(super) fn card(canvas: &mut Canvas, rect: Rect) {
     let colors = canvas.palette;
     canvas.shade(0, 0, canvas.w, canvas.h, colors.scrim, colors.scrim_share);
     bevelled(canvas, rect, CARD_RADIUS, colors.sheet, Bevel::sheet(colors));
+}
+
+/// A prompt's card `height` tall; one too tall to end above the tabs covers them.
+pub(super) fn prompting(height: i32) -> Rect {
+    let least = PROMPT_TOP_LEAST.min((BOTTOM.1 - height) / 2);
+    let top = (PROMPT_MIDDLE - height / 2).min(PROMPT_BOTTOM - height).max(least);
+    rect(LEFT, top, WIDTH, height)
 }
 
 /// A card `height` tall above the tabs, from `least` down.

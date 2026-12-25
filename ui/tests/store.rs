@@ -57,8 +57,12 @@ fn every_store_page_answers_the_tabs_in_the_bars_order_and_no_sheet_does() {
     let has_bar = |screen: &BottomScreen| !matches!(screen.body, Bottom::Picture(_) | Bottom::Shot(_));
     for (name, screen) in store_bottoms().into_iter().filter(|(_, screen)| has_bar(screen)) {
         let found: Vec<Option<Touch>> = TAB_MIDDLES.iter().map(|x| touch(&screen, *x, BAR_ROW)).collect();
-        let is_asked = screen.prompt.is_some();
-        assert_eq!(found, Tab::ALL.map(|tab| (!is_asked).then_some(Touch::Tab(tab))), "{name}");
+        if screen.prompt.is_some() {
+            // A long list's own buttons may lie there.
+            assert!(!found.iter().any(|touch| matches!(touch, Some(Touch::Tab(_)))), "{name}");
+        } else {
+            assert_eq!(found, Tab::ALL.map(|tab| Some(Touch::Tab(tab))), "{name}");
+        }
     }
 }
 

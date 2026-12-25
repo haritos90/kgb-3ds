@@ -1,5 +1,6 @@
 //! A prompt with an icon, ticks or a third button.
 
+use super::bar;
 use super::button::{self, Button, CHOICE_HEIGHT, Look, STACK_GAP, STACKED_HEIGHT, Tint};
 use super::card::{facts_across, icon_frame};
 use super::files::tick_box;
@@ -16,9 +17,6 @@ use crate::font::Cut;
 use crate::model::{Choice, Key, Prompt, Tone, Touch};
 use crate::text::Text;
 
-/// The card is centred here and ends above the tabs.
-pub(super) const PROMPT_MIDDLE: i32 = 116;
-const CARD_BOTTOM: i32 = sheet::PROMPT_BOTTOM;
 const FACTS_HEIGHT: i32 = 30;
 const ICON_SIDE: i32 = 32;
 const ICON_SOURCE: usize = TITLE_ICON as usize;
@@ -31,7 +29,8 @@ const TITLE_PITCH: i32 = 20;
 const SUBTITLE_PITCH: i32 = 14;
 pub(super) const ROW_HEIGHT: i32 = 20;
 pub(super) const ROW_GAP: i32 = HAIR_GAP;
-const MAX_ROWS: usize = 5;
+/// The scroll thumb of a list, in the card's padding.
+const THUMB_WIDTH: i32 = 3;
 const ROW_PAD: i32 = 8;
 const VALUE_WIDTH: i32 = 90;
 
@@ -61,14 +60,16 @@ struct Layout<'a> {
     /// Tops of the lines, facts, tick rows and hint.
     lines: i32,
     facts: i32,
-    rows: Vec<Rect>,
+    /// The tick rows in view, of which `first` is the topmost.
+    rows: Rows,
+    first: usize,
     hint: i32,
     pads: Vec<Button<'a>>,
 }
 
 /// Where a tall sheet covers the title behind it.
 const HEAD_COVER: i32 = 30;
-const TALL_HEIGHT: i32 = CARD_BOTTOM - sheet::PROMPT_TOP_LEAST;
+const TALL_HEIGHT: i32 = sheet::TALL_HEIGHT;
 /// Rows of lines the tightest sheet holds, buttons only besides.
 pub(super) const ROOMY_ROWS: i32 = (TALL_HEIGHT
     - 2 * sheet::CHOICES_CRAMPED.pad
@@ -111,6 +112,10 @@ fn with_rows(prompt: &Prompt, most: i32) -> (Layout<'_>, bool) {
             (first, pad, gap) = tighter;
         }
     }
+    // A list too long for the screen shows more rows when tight.
+    if first.rows.shown < prompt.ticks().len() && gap > sheet::CHOICES_CRAMPED.gap {
+        (first, pad, gap) = place(sheet::CHOICES_CRAMPED);
+    }
     let fits = first.card.h <= TALL_HEIGHT;
     // A sheet cutting the title behind it grows.
     if first.card.y >= HEAD_COVER || first.card.h >= TALL_HEIGHT {
@@ -135,8 +140,31 @@ fn texts(prompt: &Prompt, pad: i32, most: i32) -> Texts {
     Texts { title: wrap(Text::Title, &prompt.title, room), subtitle, lines: flow(&prompt.lines, most) }
 }
 
+/// The height of `shown` choices.
+pub(super) fn rows_high(shown: usize) -> i32 {
+    (shown as i32 * (ROW_HEIGHT + ROW_GAP) - ROW_GAP).max(0)
+}
+
+/// The first of `total` choices in view, the one at `cursor` amid them.
+pub(super) fn first(cursor: usize, shown: usize, total: usize) -> usize {
+    cursor.saturating_sub(shown / 2).min(total - shown)
+}
+
+/// The row of `rows` under a finger.
+pub(super) fn tapped(rows: &Rows, (x, y): (i32, i32)) -> Option<usize> {
+    (0..rows.shown).find(|at| rows.row(*at, 0).has(x, y))
+}
+
+/// How far a list of `total` has come, in the `pad` right of `rows`.
+pub(super) fn thumb(canvas: &mut Canvas, (rows, pad): (&Rows, i32), first: usize, total: usize) {
+    let area = rows.area();
+    let track = rect(area.right() + (pad - THUMB_WIDTH) / 2, area.y, THUMB_WIDTH, area.h);
+    let end = total.saturating_sub(rows.shown) as i64;
+    bar::card_thumb(canvas, track, (rows.shown, total), (first as i64, end));
+}
+
 /// Rows of `pitch` after a first row `first` high.
-fn rows_high(rows: usize, first: i32, pitch: i32) -> i32 {
+fn wrapped_high(rows: usize, first: i32, pitch: i32) -> i32 {
     first + (rows.max(1) as i32 - 1) * pitch
 }
 
@@ -145,26 +173,28 @@ fn sized<'a>(prompt: &'a Prompt, texts: Texts, all: &[(Key, &'a str, Tint)], pad
     let subtitle_high = if subtitle.is_empty() {
         0
     } else {
-        gap + rows_high(subtitle.len(), Text::Caption.face().line, SUBTITLE_PITCH)
+        gap + wrapped_high(subtitle.len(), Text::Caption.face().line, SUBTITLE_PITCH)
     };
     let name_high = if prompt.name.is_empty() { 0 } else { gap + NAME_HEIGHT };
-    let head = rows_high(texts.title.len(), TITLE_HEIGHT, TITLE_PITCH) + subtitle_high + name_high;
-    let rows = prompt.ticks().len().min(MAX_ROWS) as i32;
+    let head = wrapped_high(texts.title.len(), TITLE_HEIGHT, TITLE_PITCH) + subtitle_high + name_high;
     let lines = texts.lines.rows() * LINE_PITCH;
     let facts = if prompt.facts.is_empty() { 0 } else { FACTS_HEIGHT };
-    let rows_high = if rows > 0 { rows * ROW_HEIGHT + (rows - 1) * ROW_GAP } else { 0 };
     let hint = if prompt.hint.is_empty() { 0 } else { Text::Caption.face().line };
-    let body = [lines, facts, rows_high, hint].iter().filter(|h| **h > 0).map(|h| gap + h).sum::<i32>();
+    let body = [lines, facts, hint].iter().filter(|h| **h > 0).map(|h| gap + h).sum::<i32>();
     // Choice buttons stack, so they read in their order.
     let stacked = is_stacked(all, sheet::WIDTH - 2 * pad) || !prompt.choice_buttons().is_empty();
     let buttons_high =
         if stacked { all.len() as i32 * (STACKED_HEIGHT + STACK_GAP) - STACK_GAP } else { CHOICE_HEIGHT };
     let head = if prompt.icon.is_some() { head.max(ICON_SIDE) } else { head };
     let high = pad + head + body + gap + buttons_high + pad;
-    let top = (PROMPT_MIDDLE - high / 2).min(CARD_BOTTOM - high).max(sheet::PROMPT_TOP_LEAST);
-    let card = rect(sheet::LEFT, top, sheet::WIDTH, high);
+    // The list takes what the rest leaves of the whole screen.
+    let total = prompt.ticks().len();
+    let room = (sheet::LIST_HEIGHT - high - gap + ROW_GAP) / (ROW_HEIGHT + ROW_GAP);
+    let shown = total.min(room.max(1) as usize);
+    let list_high = rows_high(shown);
+    let card = sheet::prompting(high + if shown > 0 { gap + list_high } else { 0 });
     // Each block starts a gap below the one before.
-    let mut y = top + pad + head;
+    let mut y = card.y + pad + head;
     let mut next = |h: i32| {
         let at = y + gap;
         if h > 0 {
@@ -172,9 +202,8 @@ fn sized<'a>(prompt: &'a Prompt, texts: Texts, all: &[(Key, &'a str, Tint)], pad
         }
         at
     };
-    let (lines_y, facts_y, rows_y, hint_y) = (next(lines), next(facts), next(rows_high), next(hint));
-    let list =
-        Rows { x: card.x + pad, top: rows_y, h: ROW_HEIGHT, gap: ROW_GAP, shown: rows as usize, w: card.w - 2 * pad };
+    let (lines_y, facts_y, rows_y, hint_y) = (next(lines), next(facts), next(list_high), next(hint));
+    let rows = Rows { x: card.x + pad, top: rows_y, h: ROW_HEIGHT, gap: ROW_GAP, shown, w: card.w - 2 * pad };
     let buttons_y = card.bottom() - pad - buttons_high;
     let pads = if stacked {
         stack(all.to_vec(), card.x + pad, card.w - 2 * pad, buttons_y)
@@ -189,8 +218,8 @@ fn sized<'a>(prompt: &'a Prompt, texts: Texts, all: &[(Key, &'a str, Tint)], pad
             pad.enabled(is_enabled)
         })
         .collect();
-    let rows = (0..list.shown).map(|i| list.row(i, 0)).collect();
-    Layout { texts, pad, gap, card, head, lines: lines_y, facts: facts_y, rows, hint: hint_y, pads }
+    let first = first(prompt.cursor, shown, total);
+    Layout { texts, pad, gap, card, head, lines: lines_y, facts: facts_y, rows, first, hint: hint_y, pads }
 }
 
 /// Cancel, a second action, confirm, then choice buttons last first.
@@ -331,12 +360,12 @@ fn header(canvas: &mut Canvas, prompt: &Prompt, layout: &Layout) {
     for (i, row) in title.iter().enumerate() {
         title_row(canvas, (x, below(Text::Title, top + i as i32 * TITLE_PITCH)), row, prompt.title_warning.as_deref());
     }
-    let mut y = top + rows_high(title.len(), TITLE_HEIGHT, TITLE_PITCH) + layout.gap;
+    let mut y = top + wrapped_high(title.len(), TITLE_HEIGHT, TITLE_PITCH) + layout.gap;
     for (i, row) in subtitle.iter().enumerate() {
         canvas.text(Text::Caption, x, below(Text::Caption, y + i as i32 * SUBTITLE_PITCH), row);
     }
     if !subtitle.is_empty() {
-        y += rows_high(subtitle.len(), Text::Caption.face().line, SUBTITLE_PITCH) + layout.gap;
+        y += wrapped_high(subtitle.len(), Text::Caption.face().line, SUBTITLE_PITCH) + layout.gap;
     }
     let name = clip(Text::Body, &prompt.name, room, Cut::End);
     canvas.text(Text::Body, x, below(Text::Body, y), &name);
@@ -371,9 +400,11 @@ pub(super) fn draw(canvas: &mut Canvas, prompt: &Prompt) {
     let shift = layout.card.x + layout.pad - LINE_LEFT;
     draw_flowed(canvas, &layout.texts.lines, (shift, layout.lines));
     facts(canvas, prompt, &layout);
-    for (i, (rect, ch)) in layout.rows.iter().zip(prompt.ticks()).enumerate() {
-        row(canvas, *rect, (ch, Mark::Tick), i == prompt.cursor);
+    let Layout { rows, first, .. } = &layout;
+    for (at, ch) in prompt.ticks().iter().enumerate().skip(*first).take(rows.shown) {
+        row(canvas, rows.row(at - first, 0), (ch, Mark::Tick), at == prompt.cursor);
     }
+    thumb(canvas, (rows, layout.pad), *first, prompt.ticks().len());
     button::draw_all(canvas, &layout.pads);
     if !prompt.hint.is_empty() {
         put(
@@ -390,8 +421,6 @@ pub(super) fn draw(canvas: &mut Canvas, prompt: &Prompt) {
 pub(super) fn hit(prompt: &Prompt, x: i32, y: i32) -> Option<Touch> {
     let layout = layout(prompt);
     let pressed = button::hit(&layout.pads, x, y);
-    let tick = || {
-        layout.rows.iter().zip(prompt.ticks()).position(|(rect, ch)| ch.is_enabled && rect.has(x, y)).map(Touch::Row)
-    };
-    pressed.or_else(tick)
+    let at = || tapped(&layout.rows, (x, y)).map(|at| layout.first + at);
+    pressed.or_else(|| at().filter(|at| prompt.ticks()[*at].is_enabled).map(Touch::Row))
 }

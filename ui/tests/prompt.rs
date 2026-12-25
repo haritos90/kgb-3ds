@@ -13,7 +13,7 @@ use ui::canvas::record::{self, Clip, Drawn};
 use ui::font::{BODY, BOLD};
 use ui::lang::FaceName;
 use ui::model::*;
-use ui::screens::{PROMPT_LINE_ROWS, SHEET_LINE_ROWS, address_lines};
+use ui::screens::{BOTTOM, PROMPT_LINE_ROWS, SHEET_LINE_ROWS, address_lines};
 use ui::{Label, Language};
 
 /// The least a badge and gaps take.
@@ -23,6 +23,8 @@ const LINE_ROOM: i32 = 260;
 const ROW_Y: i32 = 163;
 /// Where the tabs begin, below a prompt's card.
 const TABS_TOP: i32 = 199;
+/// A choice's height.
+const ROW_HEIGHT: usize = 20;
 /// A plain card's top with two rows; a row's pitch.
 const PLAIN_TOP: i32 = 46;
 const ROW_PITCH: i32 = 16;
@@ -358,7 +360,7 @@ fn a_link_shows_the_last_two_labels_of_its_host() {
                 "{language:?} {host}: {:?}",
                 drawn.iter().map(|text| &text.text).collect::<Vec<_>>()
             );
-            let is_inside = rows.iter().all(|row| row.x >= 0 && row.right <= ui::screens::BOTTOM.0);
+            let is_inside = rows.iter().all(|row| row.x >= 0 && row.right <= BOTTOM.0);
             assert!(is_inside, "{language:?} {host}: off the screen");
         }
     }
@@ -383,25 +385,55 @@ fn no_sample_question_is_answered_with_a() {
     }
 }
 
+/// The row under a finger at each height, top down.
+fn rows_under(bottom_screen: &BottomScreen) -> Vec<usize> {
+    let row = |y| if let Some(Touch::Row(row)) = touch(bottom_screen, 160, y) { Some(row) } else { None };
+    (0..BOTTOM.1).filter_map(row).collect()
+}
+
 /// The rows taps find in the sheet, top down.
 fn tapped_rows(name: &str) -> Vec<usize> {
-    let bottom_screen = sample(name);
-    let mut rows: Vec<usize> = (0..TABS_TOP)
-        .filter_map(|y| match touch(&bottom_screen, 160, y) {
-            Some(Touch::Row(row)) => Some(row),
-            _ => None,
-        })
-        .collect();
+    let mut rows = rows_under(&sample(name));
     rows.dedup();
     rows
+}
+
+/// Sample `name` with `count` copies of its first choice, the pad on `cursor`.
+fn listing(name: &str, count: usize, cursor: usize) -> BottomScreen {
+    let mut screen = sample(name);
+    let prompt = std::sync::Arc::make_mut(screen.prompt.as_mut().unwrap());
+    let row = Choice { is_enabled: true, ..prompt.choices[0].clone() };
+    (prompt.choices, prompt.cursor) = (vec![row; count], cursor);
+    screen
+}
+
+#[test]
+fn a_list_covers_the_tabs_before_it_scrolls_and_every_row_can_be_reached() {
+    // The store's scripts, then the parts that an uninstall ticks.
+    for name in ["store-run", "titles-panel-uninstall"] {
+        let shown = |count, cursor| {
+            let mut rows = rows_under(&listing(name, count, cursor));
+            assert!(rows.chunk_by(|one, other| one == other).all(|row| row.len() >= ROW_HEIGHT), "{name} {count}");
+            rows.dedup();
+            rows
+        };
+        assert_eq!((shown(4, 0).len(), shown(5, 0).len()), (4, 5), "{name}");
+        let (first, last) = (shown(12, 0), shown(12, 11));
+        assert!(first.len() >= 5 && first[0] == 0 && last.last() == Some(&11), "{name}: {first:?} {last:?}");
+        for cursor in 0..12 {
+            let screen = listing(name, 12, cursor);
+            assert!(rows_under(&screen).contains(&cursor), "{name} {cursor}");
+            assert!((0..BOTTOM.1).any(|y| sweep(&screen, y).contains(&Touch::Key(Key::Y))), "{name} {cursor}");
+        }
+    }
 }
 
 #[test]
 fn a_tap_picks_the_row_it_lands_on_counted_from_the_first_of_all() {
     assert_eq!(tapped_rows("store-run"), [0, 1]);
     assert_eq!(tapped_rows("store-run-one"), [0]);
-    // Six scripts, the pad on the fourth.
-    assert_eq!(tapped_rows("store-run-many"), [2, 3, 4]);
+    // Six scripts, the pad on the fourth; two warnings take a row's place.
+    assert_eq!(tapped_rows("store-run-many"), [1, 2, 3, 4]);
 }
 
 #[test]
