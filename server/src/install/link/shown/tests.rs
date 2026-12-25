@@ -208,6 +208,20 @@ fn a_query_is_cut_where_its_question_mark_is_mistyped() {
         "%26token%3Dsecret",
         "%23token=secret",
         "%3Ftoken=se@cret",
+        "\u{ff1f}secret",
+        "\u{ff1f}token=se@cret",
+        "\u{fe56}secret",
+        "\u{ff03}secret",
+        "\u{fe5f}secret",
+        "\u{ff06}token=secret",
+        "&token\u{ff1d}secret",
+        "\u{fe60}token\u{fe66}secret",
+        "%EF%BC%9Ftoken=secret",
+        "%EF%B9%96token%EF%B9%A6secret",
+        "%EF%BC%83token=secret",
+        "%EF%B9%9Ftoken=secret",
+        "%EF%BC%86token%EF%BC%9Dsecret",
+        "%EF%B9%A0token=secret",
     ];
     for query in queries {
         let link = format!("{file}{query}");
@@ -223,13 +237,32 @@ fn a_query_is_cut_where_its_question_mark_is_mistyped() {
 }
 
 #[test]
-fn a_name_with_an_ampersand_or_a_number_sign_stays_whole() {
-    let names =
-        [("Sun%20&%20Moon.cia", "Sun & Moon.cia"), ("Disc%20%232.cia", "Disc #2.cia"), ("a&b/v=2/c.cia", "c.cia")];
+fn a_name_that_holds_a_mark_of_a_query_stays_whole() {
+    let names = [
+        ("Sun%20&%20Moon.cia", "Sun & Moon.cia"),
+        ("Disc%20%232.cia", "Disc #2.cia"),
+        ("a&b/v=2/c.cia", "c.cia"),
+        ("Sun\u{ff06}Moon.cia", "Sun\u{ff06}Moon.cia"),
+        ("Who%EF%BC%9F.cia", "Who\u{ff1f}.cia"),
+        ("Disc%20%EF%BC%832.cia", "Disc \u{ff03}2.cia"),
+    ];
     for (path, name) in names {
         let link = format!("https://files.example.com/{path}");
         assert_eq!((logged(&link).as_ref(), shown_file(&link).as_deref()), (link.as_str(), Some(name)));
     }
+}
+
+#[test]
+fn a_full_width_slash_shows_no_password() {
+    shows(&[
+        ("https://user:pa\u{ff0f}ss@host/f", "https://host/f"),
+        ("https://us.er\u{ff0f}pass@host/f", "https://host/f"),
+        ("https://user:pass@host\u{ff0f}f", "https://***"),
+        ("https:\u{ff0f}\u{ff0f}user:pass/f", "https:\u{ff0f}***"),
+        ("https://user\u{ff0f}pass", "https://user\u{ff0f}***"),
+        ("https://files.example.com\u{ff0f}a.cia\u{ff1f}token=secret", "https://files.example.com\u{ff0f}***"),
+        ("http://https\u{ff1a}\u{ff0f}\u{ff0f}user\u{ff1a}pass\u{ff20}host\u{ff0f}f", "http://***"),
+    ]);
 }
 
 #[test]
@@ -257,7 +290,7 @@ fn no_typed_link_shows_a_part_of_its_password() {
     let users = ["user", "us.er", ""];
     let odd = [
         "", "/", "//", "://", "@", "%40", "%2F", "%", ":", "?", "#", "\\", " ", "\t", "[", "]", ".", "é", "&", "/@",
-        "@/", "?/", "/?", "%40/", ":80/",
+        "@/", "?/", "/?", "%40/", ":80/", "\u{ff0f}", "\u{ff1f}", "\u{ff03}",
     ];
     let marks = [(":", "@"), ("%3A", "%40"), ("\u{ff1a}", "\u{ff20}"), ("%EF%BC%9A", "%EF%BC%A0")];
     let hosts = ["files.example.com:8443", "[::1]", ""];

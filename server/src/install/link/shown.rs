@@ -11,10 +11,23 @@ const HIDDEN: &str = "***";
 const ATS: [&str; 6] = ["@", "%40", "\u{ff20}", "%ef%bc%a0", "\u{fe6b}", "%ef%b9%ab"];
 const COLONS: [&str; 6] = [":", "%3a", "\u{ff1a}", "%ef%bc%9a", "\u{fe55}", "%ef%b9%95"];
 
-/// What starts a query, and what may before a `name=`.
-const ENDS: [&str; 3] = ["?", "#", "%3f"];
-const MAYBE_ENDS: [&str; 3] = ["&", "%26", "%23"];
-const EQUALS: [&str; 2] = ["=", "%3d"];
+/// `?` and `#`, plain, full-width and small, and `%3F`.
+const ENDS: [&str; 7] = ["?", "#", "%3f", "\u{ff1f}", "\u{fe56}", "\u{ff03}", "\u{fe5f}"];
+/// These also stand in names: they count before a `name=`.
+const MAYBE_ENDS: [&str; 11] = [
+    "&",
+    "\u{ff06}",
+    "\u{fe60}",
+    "%26",
+    "%ef%bc%86",
+    "%ef%b9%a0",
+    "%23",
+    "%ef%bc%83",
+    "%ef%b9%9f",
+    "%ef%bc%9f",
+    "%ef%b9%96",
+];
+const EQUALS: [&str; 6] = ["=", "%3d", "\u{ff1d}", "\u{fe66}", "%ef%bc%9d", "%ef%b9%a6"];
 
 /// `link` without query and fragment, as its record keeps it.
 pub(super) fn bare(link: &str) -> &str {
@@ -24,15 +37,15 @@ pub(super) fn bare(link: &str) -> &str {
 /// `link` up to its query, a mistyped one too.
 fn readable(link: &str) -> &str {
     let text = link.to_ascii_lowercase();
-    let first = |text: &str, marks: [&str; 3]| marks.iter().filter_map(|mark| text.find(mark)).min();
+    let first = |text: &str, marks: &[&str]| marks.iter().filter_map(|mark| text.find(mark)).min();
     let mut start = 0;
     let named = text.split('/').find_map(|part| {
         let equals = EQUALS.iter().filter_map(|equals| part.rfind(equals)).max();
-        let at = equals.and_then(|equals| first(&part[..equals], MAYBE_ENDS)).map(|at| start + at);
+        let at = equals.and_then(|equals| first(&part[..equals], &MAYBE_ENDS)).map(|at| start + at);
         start += part.len() + 1;
         at
     });
-    &link[..first(&text, ENDS).into_iter().chain(named).min().unwrap_or(link.len())]
+    &link[..first(&text, &ENDS).into_iter().chain(named).min().unwrap_or(link.len())]
 }
 
 /// Whether `name` is a scheme, typed where a host belongs.
