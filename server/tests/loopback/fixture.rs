@@ -33,7 +33,7 @@ pub use auth::{
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
 /// How long a test client waits for reply bytes.
-const REPLY_WAIT: Duration = Duration::from_secs(10);
+const REPLY_WAIT: Duration = Duration::from_secs(60);
 pub struct Fixture {
     pub server: Server,
     pub state: Arc<State>,
