@@ -18,7 +18,7 @@ use server::lock::{CondvarExt, LockExt};
 
 use super::result::{check, detail};
 use super::{MAIN_CORE, thread};
-use crate::period::{CAMERA_BUSY_PAUSE, CAMERA_STOP_WAIT};
+use crate::period::{CAMERA_BUSY_PAUSE, CAMERA_STOP_WAIT, CHANGE_WAIT};
 use crate::platform::{Camera, Ended, HEIGHT, Lifecycle, PIXELS, Picture, Recoveries, WIDTH};
 
 /// Above the screen thread, so that no transfer is missed.
@@ -95,7 +95,7 @@ impl Shared {
 /// The running capture, for the applet hook and the exit.
 static RUNNING: Mutex<Option<Arc<Shared>>> = Mutex::new(None);
 /// Refuses opens while suspended or closing.
-static LIFECYCLE: Lifecycle = Lifecycle::here();
+static LIFECYCLE: Lifecycle = Lifecycle::here(CHANGE_WAIT);
 
 /// Stops any running capture and waits; run by `LIFECYCLE`.
 fn stop_running() -> bool {
@@ -105,7 +105,7 @@ fn stop_running() -> bool {
 
 /// Halts any capture and blocks new opens until resumed.
 pub fn suspend() -> bool {
-    LIFECYCLE.suspend(stop_running)
+    LIFECYCLE.suspend(|_| stop_running())
 }
 
 /// Allows new camera opens again after suspend or sleep.
@@ -128,7 +128,7 @@ fn halted_session() -> Box<dyn Camera> {
 
 /// Starts the outer camera on its own thread.
 pub fn open() -> io::Result<Box<dyn Camera>> {
-    LIFECYCLE.when_here(start).unwrap_or_else(|| Ok(halted_session()))
+    LIFECYCLE.open_if_here(start).unwrap_or_else(|| Ok(halted_session()))
 }
 
 fn start() -> io::Result<Box<dyn Camera>> {
@@ -143,18 +143,17 @@ fn start() -> io::Result<Box<dyn Camera>> {
     let shared = Arc::new(Shared { state: Mutex::new(state), over: Condvar::new() });
     let transfer = vec![Block([0; BLOCK]); BLOCKS].into_boxed_slice();
     *RUNNING.locked() = Some(shared.clone());
+    // Asked after `RUNNING` is set, which a late hook stops.
+    if !LIFECYCLE.is_here() {
+        shared.state.locked().ended = Some(Ended::Halted);
+        drop(Over(&shared));
+        return Ok(Box::new(Session { shared }));
+    }
     let running = shared.clone();
     let job: thread::Job = Box::new(move || capture(&running, transfer));
     if let Err(job) = thread::spawn(MAIN_CORE, PRIORITY, STACK_BYTES, job) {
         drop(job);
-        drop(RUNNING.locked().take_if(|current| Arc::ptr_eq(current, &shared)));
-        let mut state = shared.state.locked();
-        if let Some(stop) = state.stop.take() {
-            close(stop);
-        }
-        state.is_over = true;
-        drop(state);
-        shared.over.notify_all();
+        drop(Over(&shared));
         return Err(Failure::NoThread.io(ErrorKind::Other));
     }
     Ok(Box::new(Session { shared }))

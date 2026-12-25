@@ -33,7 +33,7 @@ const UNSAFE_RUST_CALLS: &[&str] = &["TcpListener::from_raw_fd", "TcpStream::fro
 const SHARED_WITH_THREADS: [(&str, &[&str]); 6] = [
     ("socInit(", &["app/src/plat/sockets.rs"]),
     ("LinearAllocator::free_space(", &["app/src/plat/linear.rs"]),
-    ("LinearAllocator", &["app/src/plat/linear.rs", "app/src/plat/screen.rs", "app/src/plat/sound.rs"]),
+    ("LinearAllocator", &["app/src/plat/linear.rs", "app/src/plat/screen.rs"]),
     // One session stays open, so no thread closes the last.
     ("ptmSysmInit", &["app/src/plat/mod.rs"]),
     ("ptmSysmExit", &[]),

@@ -77,6 +77,8 @@ pub const LOAD_WATCHED: Duration = Duration::from_millis(2500);
 
 /// A stop waits this long for the camera's end.
 pub const CAMERA_STOP_WAIT: Duration = Duration::from_secs(1);
+/// HOME and closing wait this long for a changing service.
+pub const CHANGE_WAIT: Duration = Duration::from_secs(1);
 /// The camera's last transfer is looked for every millisecond.
 pub const CAMERA_BUSY_PAUSE: Duration = Duration::from_millis(1);
 /// Reads give way to newer pictures after this long.

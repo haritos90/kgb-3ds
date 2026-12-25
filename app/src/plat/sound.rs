@@ -2,13 +2,12 @@
 
 use std::ffi::c_int;
 use std::io;
-use std::mem::ManuallyDrop;
+use std::mem::{ManuallyDrop, take};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::Instant;
 
-use ctru::linear::LinearAllocator;
 use ctru::services::ndsp::wave::{Status, Wave};
 use ctru::services::ndsp::{AudioFormat, AudioMix, InterpolationType, Ndsp, OutputMode};
 use ctru_sys::{DSP_FlushDataCache, ndspChnSetPaused, osIsHeadsetConnected};
@@ -21,7 +20,7 @@ use server::music::ring::{BLOCK_FRAMES, BLOCKS};
 use super::linear;
 use super::result::{check, from_ctru};
 use crate::music::mix::{UNPAUSE_RAMP_STEPS, scaled_mix, stereo_gain};
-use crate::period::{SOUND_CLEAR_POLL, SOUND_CLEAR_WAIT, SOUND_RAMP_PAUSE, SOUND_RAMP_STEP};
+use crate::period::{CHANGE_WAIT, SOUND_CLEAR_POLL, SOUND_CLEAR_WAIT, SOUND_RAMP_PAUSE, SOUND_RAMP_STEP};
 use crate::platform::Lifecycle;
 
 const CHANNEL: u8 = 0;
@@ -29,13 +28,11 @@ const CHANNEL: u8 = 0;
 const FRAME_BYTES: usize = 4;
 
 /// HOME and sleep wait while NDSP opens or closes.
-static LIFECYCLE: Lifecycle = Lifecycle::here();
+static LIFECYCLE: Lifecycle = Lifecycle::here(CHANGE_WAIT);
 /// Guards cross-thread channel calls; true while NDSP is open.
 static NDSP_STATE: Mutex<bool> = Mutex::new(false);
 /// Paused by HOME or sleep, not yet told.
 static IS_HELD: AtomicBool = AtomicBool::new(false);
-
-type Buffer = Vec<u8, LinearAllocator>;
 
 /// Stereo mix with a perceptual quadratic curve.
 fn stereo_mix(level: f32) -> AudioMix {
@@ -47,7 +44,7 @@ fn stereo_mix(level: f32) -> AudioMix {
 
 /// The channel's waves; frames are copied in before queueing.
 pub struct Sound {
-    waves: Vec<Wave<Buffer>>,
+    waves: Vec<Wave<linear::Block>>,
     staged: Vec<Frame>,
     mix: AudioMix,
     is_paused: bool,
@@ -58,44 +55,43 @@ pub struct Sound {
 impl Sound {
     /// Opens the service, once HOME or sleep is over.
     pub fn open() -> io::Result<Sound> {
-        LIFECYCLE.when_back(
-            |is_closing| {
-                if is_closing { Err(Failure::Closing.io(io::ErrorKind::Other)) } else { Sound::start() }
-            },
-        )
+        LIFECYCLE.open_when_back(Sound::start).unwrap_or_else(|| Err(Failure::Closing.io(io::ErrorKind::Other)))
     }
 
     fn start() -> io::Result<Sound> {
+        // Before NDSP opens, so that a late hook's word stays.
+        IS_HELD.store(false, Ordering::Release);
         let mut ndsp = Ndsp::new().map_err(from_ctru)?;
         ndsp.set_output_mode(OutputMode::Stereo);
-        let _linear = linear::hold().ok_or_else(|| Failure::Closing.io(io::ErrorKind::Other))?;
-        let mut waves = Vec::with_capacity(BLOCKS);
-        for _ in 0..BLOCKS {
-            let mut buffer = Vec::new_in(LinearAllocator);
-            buffer
-                .try_reserve_exact(BLOCK_FRAMES * FRAME_BYTES)
-                .map_err(|_| io::Error::from(io::ErrorKind::OutOfMemory))?;
-            buffer.resize(BLOCK_FRAMES * FRAME_BYTES, 0);
-            waves.push(Wave::new(buffer, AudioFormat::PCM16Stereo, false));
-        }
         let mix = AudioMix::default();
-        {
-            let mut open = NDSP_STATE.locked();
-            let mut channel = ndsp.channel(CHANNEL).map_err(|_| Failure::Failed.io(io::ErrorKind::Other))?;
-            channel.reset();
-            channel.set_format(AudioFormat::PCM16Stereo);
-            channel.set_interpolation(InterpolationType::Polyphase);
-            channel.set_mix(&mix);
-            drop(channel);
-            IS_HELD.store(false, Ordering::Release);
-            *open = true;
-        }
+        let mut channel = ndsp.channel(CHANNEL).map_err(|_| Failure::Failed.io(io::ErrorKind::Other))?;
+        channel.reset();
+        channel.set_format(AudioFormat::PCM16Stereo);
+        channel.set_interpolation(InterpolationType::Polyphase);
+        channel.set_mix(&mix);
+        drop(channel);
+        let blocks = linear::zeroed(BLOCKS, BLOCK_FRAMES * FRAME_BYTES)?;
+        let waves = blocks.into_iter().map(|block| Wave::new(block, AudioFormat::PCM16Stereo, false)).collect();
         let staged = vec![[0; 2]; BLOCK_FRAMES];
+        *NDSP_STATE.locked() = true;
         Ok(Sound { waves, staged, mix, is_paused: false, ndsp: Some(ndsp) })
     }
 
     fn channel(&self) -> Option<ctru::services::ndsp::Channel<'_>> {
         self.ndsp.as_ref()?.channel(CHANNEL).ok()
+    }
+
+    /// Lets the waves go, and then their memory.
+    fn free_waves(&mut self) {
+        let taken = self.waves.iter_mut().filter_map(|wave| wave.get_raw_buffer_mut().ok().map(linear::take));
+        let blocks: Vec<linear::Block> = taken.collect();
+        let is_done = blocks.len() == self.waves.len();
+        let waves = ManuallyDrop::new(take(&mut self.waves));
+        // The DSP may still read one that is not done.
+        if is_done {
+            drop(ManuallyDrop::into_inner(waves));
+        }
+        linear::free(blocks);
     }
 
     /// Waits briefly for cleared waves to leave DSP DMA.
@@ -276,24 +272,21 @@ impl Drop for Sound {
             }
         }
         self.wait_retired();
-        let waves = std::mem::take(&mut self.waves);
-        if let Some(_linear) = linear::hold() {
-            drop(waves);
-        } else {
-            // Left behind, so that the service still closes.
-            let _left = ManuallyDrop::new(waves);
-        }
-        LIFECYCLE.when_back(|_| drop(self.ndsp.take()));
+        self.free_waves();
+        LIFECYCLE.close_when_back(|| drop(self.ndsp.take()));
     }
 }
 
 /// HOME or sleep takes over: pause the channel now.
 pub fn suspend() {
-    LIFECYCLE.suspend(|| {
+    LIFECYCLE.suspend(|is_late| {
         let open = NDSP_STATE.locked();
         if *open {
             // SAFETY: NDSP_STATE is locked and NDSP is open.
             unsafe { ndspChnSetPaused(c_int::from(CHANNEL), true) };
+        }
+        // What opens late plays nothing until it is told.
+        if *open || is_late {
             IS_HELD.store(true, Ordering::Release);
         }
     });
