@@ -103,7 +103,7 @@ impl Proof {
         self.unheard += unheard;
         if has_heard {
             self.sockets = Sockets::Proven;
-        } else if self.unheard >= SILENT_CLIENTS {
+        } else if self.unheard >= SILENT_CLIENTS && app.state.transfer_count() == 0 {
             self.sockets = Sockets::Plain;
             app.plat.set_io(plain_io());
             app.state.log(LogNote::plain_sockets());
@@ -119,6 +119,7 @@ mod tests {
     use server::host::HostSystem;
     use server::net::Server;
     use server::platform::{Fs, Pacing};
+    use server::state::{Job, JobEnd, Kind, Reach, Subject};
 
     use super::*;
     use crate::tests::{Bench, Fake, answered, card as empty_card};
@@ -302,6 +303,19 @@ mod tests {
             run.stay_silent(SILENT_CLIENTS);
             assert_eq!(run.outcome(), outcome);
         }
+    }
+
+    #[test]
+    fn a_running_job_ends_before_the_listener_is_given_up() {
+        let mut run = Run::new("trial-job");
+        let job = Job::new(Kind::Install, Subject::Items(1));
+        let active = run.bench.app.state.begin(job, 1, Reach::Anywhere);
+        run.stay_silent(SILENT_CLIENTS);
+        assert_eq!(run.outcome(), (MEASURED_IO, 0));
+        assert!(run.bench.app.server.is_some());
+        active.end(JobEnd::Done);
+        run.poll();
+        assert_eq!(run.outcome(), (plain_io(), 1));
     }
 
     #[test]
