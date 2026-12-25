@@ -51,7 +51,7 @@ fn folders_are_counted_only_while_sizes_show() {
     let mut details = Details::default();
     let sizes = Wanted { has_times: false, has_items: true };
     let asks = details.missing(&entries, sizes, Instant::now()).unwrap();
-    assert_eq!(asks, [Ask { name: "roms".into(), is_folder: true }]);
+    assert_eq!(asks, [Ask { name: "roms".into(), is_folder: true, needs_time: false }]);
     details.merge(vec![found("roms", None, Some(3))], sizes, &entries);
     assert_eq!((details.items(&entries[0]), details.is_unknown(&entries[0])), (Some(3), false));
     // A batch read for other columns is left out.
@@ -141,7 +141,8 @@ fn reads_times_and_counts_from_the_card() {
     std::fs::write(root.join("a/one.bin"), b"one").unwrap();
     std::fs::write(root.join("a/deep/two.txt"), b"two").unwrap();
     let fs = HostFs::new(&root).unwrap();
-    let asks = ["one.bin", "deep", "missing"].map(|name| Ask { name: name.into(), is_folder: name == "deep" });
+    let ask = |name: &str| Ask { name: name.into(), is_folder: name == "deep", needs_time: true };
+    let asks = ["one.bin", "deep", "missing"].map(ask);
     let both = read(&fs, "/a", asks.to_vec(), BOTH);
     let times: Vec<bool> = both.iter().map(|detail| detail.mtime.is_some()).collect();
     assert_eq!(times, [true, true, false]);
@@ -165,14 +166,16 @@ fn visible_first_details_prioritize_viewport_reuse_dirs_and_respect_cancel() {
     std::fs::write(root.join("a/sub/x.wav"), b"x").unwrap();
     let fs = HostFs::new(&root).unwrap();
     let cancel = AtomicBool::new(false);
-    let asks = vec![Ask { name: "sub".into(), is_folder: true }];
+    let asks = vec![Ask { name: "sub".into(), is_folder: true, needs_time: true }];
     let is_wav = |name: &str| std::path::Path::new(name).extension().is_some_and(|ext| ext.eq_ignore_ascii_case("wav"));
     let pause = || false;
     let read_ctx =
         DetailRead { folder: "/a", wanted: BOTH, dirs: &dirs, is_song: is_wav, cancel: &cancel, give_way: &pause };
     let batch = read_cancellable(&fs, asks.clone(), &read_ctx);
     assert_eq!(batch.len(), 1);
-    assert_eq!(batch[0].items, Some(1));
+    assert_eq!((batch[0].items, batch[0].mtime.is_some()), (Some(1), true));
+    let counted_only = vec![Ask { needs_time: false, ..asks[0].clone() }];
+    assert_eq!(read_cancellable(&fs, counted_only, &read_ctx), [found("sub", None, Some(1))], "its time is known");
     assert_eq!(dirs.direct_items("/a/sub"), Some(1));
 
     // Cancelled batch stops immediately with no results.
@@ -202,6 +205,37 @@ fn visible_first_details_prioritize_viewport_reuse_dirs_and_respect_cancel() {
     assert!(!dir_details.is_items_unknown(&sub[0]));
     let refetched = dir_details.missing(&sub, sizes, Instant::now()).unwrap();
     assert_eq!(names(&refetched), ["sub"]);
+}
+
+#[test]
+fn a_folder_counted_again_keeps_the_time_known() {
+    let mut entries = vec![folder("sub")];
+    let (mut details, dirs) = (Details::default(), DirStatsCache::default());
+    let viewport = Viewport { cursor: 0, first: 0, visible: 8 };
+    let ask = |details: &mut Details, entries: &[Entry]| {
+        details.missing_visible("/a", entries, BOTH, viewport, &dirs, Instant::now()).expect("a row is due").remove(0)
+    };
+    assert!(ask(&mut details, &entries).needs_time);
+    details.merge(vec![found("sub", Some(5), Some(1))], BOTH, &entries);
+    details.look_again();
+    assert!(!ask(&mut details, &entries).needs_time, "known, though not filled in");
+    details.fill(&mut entries);
+    assert!(!ask(&mut details, &entries).needs_time);
+    details.merge(vec![found("sub", None, Some(2))], BOTH, &entries);
+
+    // Listed anew, the entry has no time of its own.
+    let mut anew = vec![folder("sub")];
+    details.apply(&mut anew);
+    assert_eq!((anew[0].mtime, details.items(&anew[0])), (Some(5), Some(2)));
+
+    // Other columns forget what is known, not the entry's time.
+    let sizes = Wanted { has_times: false, has_items: true };
+    details.missing_visible("/a", &anew, sizes, viewport, &dirs, Instant::now());
+    assert!(!ask(&mut details, &anew).needs_time);
+    details.merge(vec![found("sub", None, Some(2))], BOTH, &anew);
+    let mut last = vec![folder("sub")];
+    details.apply(&mut last);
+    assert_eq!(last[0].mtime, Some(5));
 }
 
 #[test]

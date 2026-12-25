@@ -31,6 +31,8 @@ pub struct Wanted {
 pub struct Ask {
     pub name: String,
     pub is_folder: bool,
+    /// Its time is shown and not known yet.
+    pub needs_time: bool,
 }
 
 /// What the card gave for one entry; none when unknown.
@@ -131,6 +133,14 @@ impl Details {
         lacks && self.known_of(entry).is_none()
     }
 
+    fn needs_time(&self, entry: &Entry) -> bool {
+        self.wanted.has_times && entry.mtime.is_none() && self.known_of(entry).is_none()
+    }
+
+    fn ask(&self, entry: &Entry) -> Ask {
+        Ask { name: entry.name.clone(), is_folder: entry.is_folder, needs_time: self.needs_time(entry) }
+    }
+
     /// Whether a row on screen waits for the card.
     fn is_due(&self, entry: &Entry, wanted: Wanted) -> bool {
         let known = (wanted == self.wanted).then(|| self.known_of(entry)).flatten();
@@ -197,10 +207,7 @@ impl Details {
                 !self.is_settled && self.needs_with_dirs(folder, &entries[at], wanted, dirs)
             }
         });
-        let asks: Vec<Ask> = picked
-            .into_iter()
-            .map(|idx| Ask { name: entries[idx].name.clone(), is_folder: entries[idx].is_folder })
-            .collect();
+        let asks: Vec<Ask> = picked.into_iter().map(|at| self.ask(&entries[at])).collect();
         self.is_settled |= asks.is_empty();
         (!asks.is_empty()).then_some(asks)
     }
@@ -215,8 +222,8 @@ impl Details {
         if self.is_settled || self.pause.is_some_and(|until| now < until) {
             return None;
         }
-        let ask = |entry: &Entry| Ask { name: entry.name.clone(), is_folder: entry.is_folder };
-        let asks: Vec<Ask> = entries.iter().filter(|entry| self.needs(entry)).take(DETAILS_BATCH).map(ask).collect();
+        let due = entries.iter().filter(|entry| self.needs(entry));
+        let asks: Vec<Ask> = due.take(DETAILS_BATCH).map(|entry| self.ask(entry)).collect();
         self.is_settled = asks.is_empty();
         (!asks.is_empty()).then_some(asks)
     }
@@ -228,7 +235,10 @@ impl Details {
         }
         for detail in found {
             if let Some(entry) = entries.iter().find(|entry| entry.name == detail.name) {
-                let known = Known { size: entry.size, mtime: detail.mtime, items: detail.items, is_old: false };
+                // A time that was not asked for stays as known.
+                let earlier = || self.known_of(entry).and_then(|known| known.mtime);
+                let mtime = detail.mtime.or_else(earlier).or(entry.mtime);
+                let known = Known { size: entry.size, mtime, items: detail.items, is_old: false };
                 self.known.insert(detail.name, known);
             }
         }
@@ -327,7 +337,7 @@ pub fn read_cancellable(fs: &dyn Fs, asks: Vec<Ask>, read: &DetailRead<'_>) -> V
             return None;
         }
         let path = paths::join(read.folder, &ask.name);
-        let mtime = read.wanted.has_times.then(|| fs.mtime(&path)).flatten();
+        let mtime = ask.needs_time.then(|| fs.mtime(&path)).flatten();
         if read.cancel.load(Ordering::Relaxed) {
             return None;
         }
