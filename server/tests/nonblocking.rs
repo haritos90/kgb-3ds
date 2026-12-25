@@ -2,6 +2,7 @@
 
 #![expect(clippy::unwrap_used, reason = "a failure here fails the test")]
 
+mod orders;
 mod scan;
 #[expect(dead_code, reason = "the rule tests use the rest")]
 mod source;
@@ -228,40 +229,6 @@ const PLATFORM_PATTERNS: &[&str] = &[
     "app.installer().",
 ];
 
-/// Functions of `app/src/plat/` that the screen thread calls each frame.
-const ORDERING_FUNCTIONS: &[(&str, &str)] = &[
-    ("diag.rs", "sample"),
-    ("mod.rs", "pass"),
-    ("mod.rs", "poll_status"),
-    ("mod.rs", "poll_lid"),
-    ("mod.rs", "lid_since"),
-    ("power.rs", "order_light"),
-    ("power.rs", "order_speed"),
-    ("power.rs", "take_light_answer"),
-];
-
-/// Service calls, and the functions around them.
-const SERVICE_PATTERNS: &[&str] = &[
-    "MCUHWC_",
-    "HIDUSER_",
-    "PTMU_",
-    "GSPLCD_",
-    "osSetSpeedupEnable",
-    "mcu_state(",
-    "volume()",
-    "read_pad(",
-    "with_lcd(",
-    " light(",
-    ".send(",
-    "send_light(",
-    "send_speed(",
-    "read_status(",
-];
-
-/// Writes of libctru's flags, which no lock guards.
-const FLAG_PATTERNS: &[&str] =
-    &["aptSetHomeAllowed", "aptSetSleepAllowed", "set_home_allowed(", "apt.set_sleep_allowed(", "jump_to_home_menu("];
-
 /// What `Sources` answers from memory, on any thread.
 const STORES_IN_MEMORY: [&str; 9] =
     ["list", "is_read", "has_room", "is_fetching", "is_waiting", "check", "add", "refresh", "check_at_start"];
@@ -385,28 +352,6 @@ fn main_ui_does_not_call_blocking_platform_or_installer_methods() {
     let park = strip_comments_and_strings(&fs::read_to_string(root().join("server/src/install/park.rs")).unwrap());
     let (open, end) = find_function_body(&park, "expire_cancelled").expect("Installer::expire_cancelled");
     assert!(!park[open..end].contains("self.expire("), "expire_cancelled must wake InstallQueue");
-}
-
-#[test]
-fn the_screen_thread_orders_service_calls_and_makes_none() {
-    for (file, name) in ORDERING_FUNCTIONS {
-        let code = fs::read_to_string(root().join("app/src/plat").join(file)).unwrap();
-        let code = strip_comments_and_strings(&code);
-        let (open, end) = find_function_body(&code, name).expect(name);
-        let found = hits(&code[open..end], SERVICE_PATTERNS);
-        assert!(found.is_empty(), "{file}: `{name}` waits for a service: {found:#?}");
-    }
-}
-
-#[test]
-fn only_the_main_loop_writes_the_applet_flags() {
-    let sources = sources();
-    let shipped = sources.iter().filter(|source| !source.is_test());
-    let writers: Vec<&str> = shipped
-        .filter(|source| !hits(&strip_comments_and_strings(source.shipped()), FLAG_PATTERNS).is_empty())
-        .map(|source| source.path.as_str())
-        .collect();
-    assert_eq!(writers, ["app/src/run/close.rs", "app/src/run/light.rs"]);
 }
 
 #[test]
