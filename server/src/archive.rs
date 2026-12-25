@@ -253,10 +253,11 @@ struct Destination<'a> {
 impl Destination<'_> {
     /// Makes folder `path` in the archive's room, unless there.
     fn make_folder(&self, path: &str) -> io::Result<()> {
-        let room = self.room.get().and_then(Option::as_ref);
-        match room {
-            Some(room) if card::metadata(self.fs, path)?.is_none() => room.folder(self.fs, path),
-            _ => ensure_dir(self.fs, path),
+        let Some(room) = self.room.get().and_then(Option::as_ref) else { return ensure_dir(self.fs, path) };
+        match card::metadata(self.fs, path)? {
+            None => room.folder(self.fs, path),
+            Some(found) if found.is_folder => Ok(()),
+            Some(_) => Err(card::exists_already()),
         }
     }
 

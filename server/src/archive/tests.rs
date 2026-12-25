@@ -234,10 +234,17 @@ fn knows_archives_by_name_and_refuses_the_rest() {
 
 type WriteLog = Arc<std::sync::Mutex<std::collections::HashMap<String, Vec<(u64, usize)>>>>;
 
-/// Records per-file `(offset, length)` writes through an inner card.
+/// Records per-file `(offset, length)` writes and each `stat`.
 struct RecordingFs {
     inner: HostFs,
     writes: WriteLog,
+    looks: std::sync::Mutex<Vec<String>>,
+}
+
+impl RecordingFs {
+    fn new(inner: HostFs) -> RecordingFs {
+        RecordingFs { inner, writes: Arc::default(), looks: std::sync::Mutex::default() }
+    }
 }
 
 struct RecordingWriter {
@@ -261,6 +268,7 @@ impl FileWrite for RecordingWriter {
 
 impl Fs for RecordingFs {
     fn stat(&self, path: &str) -> io::Result<crate::platform::Entry> {
+        self.looks.lock().unwrap().push(path.into());
         self.inner.stat(path)
     }
     fn list(&self, path: &str, each: &mut dyn FnMut(crate::platform::Entry) -> bool) -> io::Result<()> {
@@ -351,14 +359,34 @@ fn deflated_zip(name: &str, data: &[u8]) -> Vec<u8> {
 fn archive_extraction_writes_strictly_aligned_blocks() {
     let large = pattern((BUFFER_SIZE * 4 + 9_876) as u32);
     let (root, inner, state) = card("zip-align", "pack.zip", &deflated_zip("big.bin", &large));
-    let recorded = RecordingFs { inner, writes: Arc::default() };
+    let recorded = RecordingFs::new(inner);
     extract(&recorded, &state, "/pack.zip", Unpack::default(), Reach::Anywhere);
     assert_eq!(std::fs::read(root.join("pack/big.bin")).unwrap(), large);
     assert_file_aligned(&recorded.writes.lock().unwrap()["/.zip (1).kgb-copy/big.bin"], large.len());
 
     let (root, inner, state) = card("7z-align", "pack.7z", &seven_zip(&large, 1 << 20));
-    let recorded = RecordingFs { inner, writes: Arc::default() };
+    let recorded = RecordingFs::new(inner);
     extract(&recorded, &state, "/pack.7z", Unpack::default(), Reach::Anywhere);
     assert_eq!(std::fs::read(root.join("pack/deep/er/big.bin")).unwrap(), large);
     assert_file_aligned(&recorded.writes.lock().unwrap()["/.zip (1).kgb-copy/deep/er/big.bin"], large.len());
+}
+
+#[test]
+fn an_extraction_looks_once_for_each_folder_above_a_file() {
+    let mut zip = pack::Zip::new(0);
+    let mut bytes = Vec::new();
+    for at in 0..10 {
+        bytes.extend(zip.begin(&format!("deep/er/{at}.txt")));
+        bytes.extend(b"12345");
+        bytes.extend(zip.end(crc32fast::hash(b"12345"), 5));
+    }
+    bytes.extend(zip.finish());
+    let (root, inner, state) = card("zip-looks", "pack.zip", &bytes);
+    let recorded = RecordingFs::new(inner);
+    extract(&recorded, &state, "/pack.zip", Unpack::default(), Reach::Anywhere);
+    assert!(root.join("pack/deep/er/9.txt").exists(), "{}", last(&state));
+    let looks = recorded.looks.lock().unwrap();
+    for folder in ["/deep", "/deep/er"] {
+        assert_eq!(looks.iter().filter(|path| path.ends_with(folder)).count(), 10, "{folder}: {looks:?}");
+    }
 }
