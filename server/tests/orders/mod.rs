@@ -1,59 +1,20 @@
 //! What the screen thread calls in the platform code.
 
-use std::fs;
-
-use crate::hits;
-use crate::scan::{find_function_body, strip_comments_and_strings};
-use crate::source::{root, sources};
+use crate::scan::{find_function_body, mask_worker_closures, strip_comments_and_strings};
+use crate::source::sources;
+use crate::{INLINE_COMBINATORS, hits};
 
 const PLAT: &str = "app/src/plat/";
-
-/// Called by the loop, which must never wait in them.
-const ORDERING_FUNCTIONS: &[(&str, &[&str])] = &[
-    ("card.rs", &["watch_card"]),
-    ("contract.rs", &["io"]),
-    ("diag.rs", &["sample"]),
-    ("info.rs", &["relaunches"]),
-    ("keys.rs", &["buttons", "keys_repeating", "repeat_keys"]),
-    (
-        "mod.rs",
-        &[
-            "cached_status",
-            "connect_soon",
-            "dismiss",
-            "is_dismissing",
-            "is_lid_open",
-            "is_status_busy",
-            "lid_since",
-            "pass",
-            "poll_lid",
-            "poll_status",
-            "take_notes",
-            "take_power",
-            "take_relisten",
-            "take_status",
-        ],
-    ),
-    (
-        "power.rs",
-        &[
-            "hook_apt",
-            "is_close_ordered",
-            "is_home_asked",
-            "order_light",
-            "order_speed",
-            "take_home_rejected",
-            "take_light_answer",
-            "take_resumed",
-            "take_woke",
-        ],
-    ),
-    ("sound.rs", &["has_headphones", "resume", "take_held"]),
-    ("titles.rs", &["load_titles"]),
-];
+const LOOP: &str = "app/src/run";
 
 /// Called at the start, at the exit, or to sleep.
-const MAY_WAIT: &[&str] = &["light_at_start", "perform", "release", "sleep_when_asked", "speed_up_at_start"];
+const MAY_WAIT: &[&str] = &["light_at_start", "new", "perform", "release", "sleep_when_asked", "speed_up_at_start"];
+
+/// Handed to other threads by what the loop calls.
+const ON_OTHER_THREADS: &[(&str, &str)] = &[("card.rs", "read_ctr"), ("card.rs", "read_twl"), ("mod.rs", "errands")];
+
+/// What an `Arc` answers itself.
+const OF_ARC: &[&str] = &["as_ref", "clone"];
 
 /// Service calls, and the functions around them.
 const SERVICE_PATTERNS: &[&str] = &[
@@ -96,21 +57,6 @@ const FLAG_PATTERNS: &[&str] = &[
 /// How often the main loop writes them, and where.
 const FLAG_WRITES: &[(&str, usize)] = &[("app/src/run/close.rs", 2), ("app/src/run/light.rs", 3)];
 
-/// Service calls in the loop's functions in `path`.
-fn services_called(path: &str, code: &str) -> Vec<String> {
-    let listed = path.strip_prefix(PLAT).and_then(|file| ORDERING_FUNCTIONS.iter().find(|(name, _)| *name == file));
-    let mut faults = Vec::new();
-    for name in listed.map_or(&[][..], |(_, names)| names) {
-        let Some((open, end)) = find_function_body(code, name) else {
-            faults.push(format!("{path}: no `{name}`"));
-            continue;
-        };
-        let found = hits(&code[open..end], SERVICE_PATTERNS);
-        faults.extend(found.iter().map(|(_, call)| format!("{path}: `{name}` waits for a service: {call}")));
-    }
-    faults
-}
-
 /// More or fewer flag writes in `path` than its count.
 fn flags_written(path: &str, code: &str) -> Vec<String> {
     let found = hits(code, FLAG_PATTERNS);
@@ -118,53 +64,183 @@ fn flags_written(path: &str, code: &str) -> Vec<String> {
     if found.len() == count { Vec::new() } else { vec![format!("{path}: {count} flag writes expected: {found:#?}")] }
 }
 
-type Check = fn(&str, &str) -> Vec<String>;
+/// Shipped code by path, without comments and strings.
+type Code = Vec<(String, String)>;
 
-/// What `check` finds in all shipped code.
-fn faults(check: Check) -> Vec<String> {
+fn shipped() -> Code {
     let sources = sources();
     let shipped = sources.iter().filter(|source| !source.is_test());
-    shipped.flat_map(|source| check(&source.path, &strip_comments_and_strings(source.shipped()))).collect()
+    shipped.map(|source| (source.path.clone(), strip_comments_and_strings(source.shipped()))).collect()
+}
+
+/// A function of the platform code.
+struct Function<'a> {
+    file: &'a str,
+    name: &'a str,
+    is_method: bool,
+    body: &'a str,
+}
+
+/// A call: what stands before its name, and how joined.
+#[derive(Clone, Copy)]
+struct Call<'a> {
+    of: &'a str,
+    is_path: bool,
+    name: &'a str,
+}
+
+fn last_word(text: &str) -> &str {
+    &text[text.rfind(|letter: char| !letter.is_ascii_alphanumeric() && letter != '_').map_or(0, |at| at + 1)..]
+}
+
+/// Every function in `code` that has a body.
+fn functions<'a>(file: &'a str, code: &'a str) -> Vec<Function<'a>> {
+    let named = code.match_indices("fn ").filter_map(|(at, word)| {
+        let rest = &code[at..];
+        let end = rest[word.len()..].find(['(', '<'])? + word.len();
+        let name = &rest[word.len()..end];
+        let (open, close) = find_function_body(rest, name)?;
+        let first = rest[..open].split_once('(')?.1.split([',', ')']).next()?;
+        Some(Function {
+            file,
+            name,
+            is_method: last_word(first.split(':').next()?.trim()) == "self",
+            body: &rest[open..close],
+        })
+    });
+    named.collect()
+}
+
+/// Every call in `body`, macros and constructors left out.
+fn calls(body: &str) -> Vec<Call<'_>> {
+    let called = body.match_indices('(').filter_map(|(at, _)| {
+        let name = last_word(&body[..at]);
+        let before = body[..at].strip_suffix(name)?;
+        if !name.starts_with(|letter: char| letter.is_ascii_lowercase()) || before.ends_with("fn ") {
+            return None;
+        }
+        let (path, field) = (before.strip_suffix("::"), before.trim_end().strip_suffix('.'));
+        Some(Call { of: path.or(field).map_or("", last_word), is_path: field.is_none(), name })
+    });
+    called.collect()
+}
+
+/// Module and own name of what `code` imports as `alias`.
+fn imported<'a>(code: &'a str, alias: &str) -> Option<(&'a str, &'a str)> {
+    let known = format!(" as {alias}");
+    let (at, _) = code.match_indices(&known).find(|(at, _)| {
+        !code[at + known.len()..].starts_with(|letter: char| letter.is_ascii_alphanumeric() || letter == '_')
+    })?;
+    let import = code[..at].rsplit(';').next()?.rsplit("use ").next()?;
+    let module = import.split("::").find(|part| !["crate", "self", "super"].contains(&part.trim()))?;
+    Some((module, last_word(import)))
+}
+
+/// The platform code, function by function.
+struct Platform<'a> {
+    files: Vec<(&'a str, &'a str)>,
+    functions: Vec<Function<'a>>,
+}
+
+impl<'a> Platform<'a> {
+    fn of(code: &'a Code) -> Platform<'a> {
+        let files: Vec<(&str, &str)> =
+            code.iter().filter_map(|(path, code)| Some((path.strip_prefix(PLAT)?, code.as_str()))).collect();
+        let functions = files.iter().flat_map(|(file, code)| functions(file, code)).collect();
+        Platform { files, functions }
+    }
+
+    fn named(&self, name: &str, is_wanted: impl Fn(&Function<'a>) -> bool) -> Vec<&Function<'a>> {
+        self.functions.iter().filter(|function| function.name == name && is_wanted(function)).collect()
+    }
+
+    /// What `call` in `file` runs here; none for foreign code.
+    fn reached(&self, file: &str, call: Call<'_>) -> Vec<&Function<'a>> {
+        let Call { of, is_path, name } = call;
+        let is_own = ["self", "Self", "Plat"].contains(&of);
+        let is_bare = is_path && ["", "super", "plat"].contains(&of);
+        if !is_own && !is_bare && is_path {
+            let is_type = of.starts_with(|letter: char| letter.is_ascii_uppercase());
+            let is_in = |function: &Function<'_>| match function.file.strip_prefix(of) {
+                Some(rest) => rest == ".rs" || rest.starts_with('/'),
+                None => is_type && function.file == file,
+            };
+            return self.named(name, |function| is_in(function) && (is_type || !function.is_method));
+        }
+        let is_kind =
+            |function: &Function<'_>| if is_bare { !function.is_method } else { function.is_method || is_path };
+        let near = self.named(name, |function| function.file == file && is_kind(function));
+        let found = if near.is_empty() { self.named(name, is_kind) } else { near };
+        if !found.is_empty() {
+            return found;
+        }
+        // Known here under another name than its own.
+        let code = self.files.iter().find(|(known, _)| *known == file).and_then(|(_, code)| imported(code, name));
+        code.map_or_else(Vec::new, |(of, name)| self.reached(file, Call { of, is_path: true, name }))
+    }
+}
+
+/// Service calls the loop reaches, and exceptions it met.
+fn followed(code: &Code) -> (Vec<String>, Vec<String>) {
+    let platform = Platform::of(code);
+    let (mut faults, mut excepted) = (Vec::new(), Vec::new());
+    let mut next = Vec::new();
+    for (path, code) in code.iter().filter(|(path, _)| path.starts_with(LOOP)) {
+        for call in calls(code).into_iter().filter(|call| ["plat", "Plat"].contains(&call.of)) {
+            let found = platform.reached("mod.rs", call);
+            if MAY_WAIT.contains(&call.name) {
+                excepted.push(call.name.to_string());
+            } else if found.is_empty() && !OF_ARC.contains(&call.name) {
+                faults.push(format!("{path}: `{}` has no body in {PLAT}", call.name));
+            } else {
+                next.extend(found.into_iter().map(|function| (function, call.name.to_string())));
+            }
+        }
+    }
+    let mut seen: Vec<*const Function<'_>> = Vec::new();
+    while let Some((function, trail)) = next.pop() {
+        if ON_OTHER_THREADS.contains(&(function.file, function.name)) {
+            excepted.push(function.name.to_string());
+            continue;
+        }
+        if seen.contains(&std::ptr::from_ref(function)) {
+            continue;
+        }
+        seen.push(function);
+        let found = hits(function.body, SERVICE_PATTERNS);
+        faults.extend(found.iter().map(|(_, call)| format!("{trail} ({}) waits for a service: {call}", function.file)));
+        for call in calls(&mask_worker_closures(function.body, INLINE_COMBINATORS)) {
+            let reached = platform.reached(function.file, call);
+            next.extend(reached.into_iter().map(|function| (function, format!("{trail} > {}", call.name))));
+        }
+    }
+    (faults, excepted)
+}
+
+fn services_called(code: &Code) -> Vec<String> {
+    followed(code).0
+}
+
+fn flags_written_anywhere(code: &Code) -> Vec<String> {
+    code.iter().flat_map(|(path, code)| flags_written(path, code)).collect()
 }
 
 #[test]
 fn the_screen_thread_orders_service_calls_and_makes_none() {
-    let found = faults(services_called);
-    assert!(found.is_empty(), "{found:#?}");
+    let (faults, excepted) = followed(&shipped());
+    assert!(faults.is_empty(), "{faults:#?}");
+    let exceptions = MAY_WAIT.iter().chain(ON_OTHER_THREADS.iter().map(|(_, name)| name));
+    let idle: Vec<_> = exceptions.filter(|name| !excepted.iter().any(|met| met == *name)).collect();
+    assert!(idle.is_empty(), "exceptions the loop never meets: {idle:?}");
 }
 
 #[test]
 fn only_the_main_loop_writes_the_applet_flags() {
-    let found = faults(flags_written);
-    assert!(found.is_empty(), "{found:#?}");
+    let faults = flags_written_anywhere(&shipped());
+    assert!(faults.is_empty(), "{faults:#?}");
 }
 
-/// Names called right after `prefix` in `code`.
-fn called<'a>(code: &'a str, prefix: &str) -> Vec<&'a str> {
-    let after = code.match_indices(prefix).map(|(at, _)| &code[at + prefix.len()..]);
-    let name = |rest: &'a str| {
-        let end = rest.find(|letter: char| !letter.is_ascii_alphanumeric() && letter != '_')?;
-        rest[end..].starts_with('(').then(|| &rest[..end])
-    };
-    after.filter_map(name).collect()
-}
-
-#[test]
-fn every_platform_function_the_loop_calls_is_listed() {
-    let sources = sources();
-    let code_in = |folder: &str| -> String {
-        let inside = sources.iter().filter(|source| !source.is_test() && source.path.starts_with(folder));
-        inside.map(|source| strip_comments_and_strings(source.shipped())).collect()
-    };
-    let (main_loop, plat) = (code_in("app/src/run"), code_in(PLAT));
-    let is_listed =
-        |name: &&str| MAY_WAIT.contains(name) || ORDERING_FUNCTIONS.iter().any(|(_, names)| names.contains(name));
-    let names: Vec<&str> = ["plat::", "plat."].iter().flat_map(|prefix| called(&main_loop, prefix)).collect();
-    assert!(MAY_WAIT.iter().all(|name| names.contains(name)), "{names:?}");
-    let unlisted: Vec<&&str> =
-        names.iter().filter(|name| !is_listed(name) && find_function_body(&plat, name).is_some()).collect();
-    assert!(unlisted.is_empty(), "neither listed nor excepted: {unlisted:?}");
-}
+type Check = fn(&Code) -> Vec<String>;
 
 /// Each is put at the start of a function, alone.
 const FAULTS: &[(Check, &str, &str, &str)] = &[
@@ -175,18 +251,27 @@ const FAULTS: &[(Check, &str, &str, &str)] = &[
     (services_called, "app/src/plat/mod.rs", "poll_status", "FSUSER_CardSlotIsInserted(slot);"),
     (services_called, "app/src/plat/mod.rs", "connect_soon", "power::send_light();"),
     (services_called, "app/src/plat/mod.rs", "dismiss", "power::send_light();"),
-    (flags_written, "app/src/plat/power.rs", "hook_apt", "aptJumpToHomeMenu();"),
-    (flags_written, "app/src/plat/power.rs", "hook_apt", "aptSetHomeAllowed(true);"),
-    (flags_written, "app/src/run/light.rs", "guard_work", "self.apt.set_home_allowed(true);"),
+    // In a helper, in another file, and behind another name.
+    (services_called, "app/src/plat/mod.rs", "poll_status", "self.asks(); } fn asks(&self) { ACU_GetStatus(status);"),
+    (services_called, "app/src/plat/led.rs", "take_failure", "PTMU_GetBatteryLevel(level);"),
+    (services_called, "app/src/plat/clock.rs", "system_time", "PTMU_GetBatteryLevel(level);"),
+    (services_called, "app/src/plat/sound.rs", "take_held", "PTMU_GetBatteryLevel(level);"),
+    (services_called, "app/src/plat/sound.rs", "close", "PTMU_GetBatteryLevel(level);"),
+    // A name the check cannot follow.
+    (services_called, "app/src/run/light.rs", "guard_work", "plat::nobody_knows();"),
+    (flags_written_anywhere, "app/src/plat/power.rs", "hook_apt", "aptJumpToHomeMenu();"),
+    (flags_written_anywhere, "app/src/plat/power.rs", "hook_apt", "aptSetHomeAllowed(true);"),
+    (flags_written_anywhere, "app/src/run/light.rs", "guard_work", "self.apt.set_home_allowed(true);"),
 ];
 
 #[test]
 fn a_service_call_or_a_flag_write_out_of_place_is_found() {
+    let shipped = shipped();
     for (check, path, name, fault) in FAULTS {
-        let code = strip_comments_and_strings(&fs::read_to_string(root().join(path)).unwrap());
-        let (open, _) = find_function_body(&code, name).expect(name);
-        assert!(check(path, &code).is_empty());
-        let (before, after) = code.split_at(open + 1);
-        assert!(!check(path, &format!("{before} {fault} {after}")).is_empty(), "{fault} in `{name}`");
+        let mut code = shipped.clone();
+        let (_, text) = code.iter_mut().find(|(known, _)| known == path).unwrap();
+        let (open, _) = find_function_body(text, name).unwrap();
+        text.insert_str(open + 1, &format!(" {fault} "));
+        assert!(!check(&code).is_empty(), "{fault} in `{name}`");
     }
 }

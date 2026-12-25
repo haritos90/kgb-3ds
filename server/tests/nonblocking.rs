@@ -26,7 +26,7 @@ const SKIPPED_FILES: &[&str] = &[
     "app/src/whole.rs",
 ];
 
-/// Startup, shutdown and worker-only functions excluded per file.
+/// Startup, shutdown, hook and worker functions excluded per file.
 const SKIPPED_FUNCTIONS: &[(&str, &str)] = &[
     ("app/src/app.rs", "trusting"),
     ("app/src/app.rs", "shut_down"),
@@ -41,6 +41,8 @@ const SKIPPED_FUNCTIONS: &[(&str, &str)] = &[
     ("app/src/homebrew.rs", "new"),
     ("app/src/trial.rs", "begin"),
     ("app/src/trial.rs", "finish_sized"),
+    ("app/src/platform/home.rs", "hold"),
+    ("app/src/platform/lifecycle.rs", "outlasts"),
     ("app/src/platform/lifecycle.rs", "wait_until_back"),
     ("app/src/platform/standing.rs", "work"),
     ("app/src/run.rs", "start"),
@@ -73,8 +75,16 @@ const SKIPPED_FUNCTIONS: &[(&str, &str)] = &[
 const SKIPPED_IMPLS: &[(&str, &str)] = &[("app/src/app.rs", "Launch")];
 
 /// Blocking wait calls banned on the main UI thread.
-const WAIT_PATTERNS: &[&str] =
-    &["thread::sleep(", ".join()", "wait_timeout(", "wait_locked(", "wait_while(", "std::fs::"];
+const WAIT_PATTERNS: &[&str] = &[
+    "thread::sleep(",
+    ".join()",
+    "wait_timeout(",
+    "wait_timeout_locked(",
+    "wait_timeout_while_locked(",
+    "wait_locked(",
+    "wait_while(",
+    "std::fs::",
+];
 
 /// Only dark-idle sleep in the main loop is allowed.
 const WAIT_CEILINGS: &[(&str, usize)] = &[("app/src/run.rs", 1)];
@@ -326,6 +336,15 @@ fn every_skip_names_something() {
     let mut idle: Vec<String> = files.map(ToString::to_string).collect();
     idle.extend(impls.chain(functions).map(|(path, name)| format!("{path}: {name}")));
     assert!(idle.is_empty(), "skips that match nothing: {idle:#?}");
+}
+
+#[test]
+fn every_wait_on_a_condition_is_banned() {
+    let lock = strip_comments_and_strings(&fs::read_to_string(root().join("server/src/lock.rs")).unwrap());
+    let waits =
+        lock.split("fn wait").skip(1).filter_map(|rest| Some(format!("wait{}(", rest.split(['<', '(']).next()?)));
+    let (banned, missed): (Vec<_>, Vec<_>) = waits.partition(|call| !hits(call, WAIT_PATTERNS).is_empty());
+    assert!(!banned.is_empty() && missed.is_empty(), "not in WAIT_PATTERNS: {missed:?}");
 }
 
 #[test]
