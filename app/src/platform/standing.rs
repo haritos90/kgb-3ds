@@ -74,7 +74,7 @@ struct Plan {
     is_staffed: bool,
     /// Its running call, and since when.
     call: Option<(Task, Instant)>,
-    /// The screen thread's last pass.
+    /// The screen thread's last pass; none once the thread rests.
     passed: Option<Instant>,
     /// Only orders run, and the thread ends after them.
     is_closing: bool,
@@ -131,14 +131,18 @@ impl Plan {
         if turn != self.turn {
             return Step::End;
         }
-        let is_unwatched = self.is_closing || self.is_unwatched(now);
+        let is_unwatched = self.is_unwatched(now);
+        if is_unwatched {
+            // The next pass must wake it, whatever its time.
+            self.passed = None;
+        }
         let mut rest: Option<Duration> = None;
         for task in Task::ALL {
             let entry = &mut self.entries[task as usize];
             if entry.is_running {
                 continue;
             }
-            let every = task.every().filter(|_| !is_unwatched);
+            let every = task.every().filter(|_| !self.is_closing && !is_unwatched);
             let due = every.filter(|_| entry.next <= now);
             if due.is_some() || entry.is_ordered {
                 if let Some(every) = due {

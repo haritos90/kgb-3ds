@@ -278,6 +278,21 @@ fn an_order_waits_a_few_frames_at_most_behind_a_slow_call() {
 }
 
 #[test]
+fn a_pass_wakes_the_thread_however_late_its_time_is() {
+    let start = Instant::now();
+    let mut plan = Plan::new(start);
+    let turn = plan.pass(start).starts.unwrap();
+    while let Step::Run(task) = plan.next(turn, start) {
+        plan.returned(task, turn);
+    }
+    // The thread takes the lock first, past the limit.
+    assert_eq!(plan.next(turn, start + UNWATCHED), Step::Rest(None));
+    let read = (start + UNWATCHED).checked_sub(Duration::from_nanos(1)).unwrap();
+    assert_eq!(plan.pass(read), Passed { wakes: true, starts: None });
+    assert!(matches!(plan.next(turn, read), Step::Run(Task::Lid)));
+}
+
+#[test]
 fn closing_runs_what_is_ordered_and_waits_for_no_hung_call() {
     let mut sim = Sim::passing(FRAME);
     sim.run(Duration::from_secs(1));
