@@ -296,6 +296,24 @@ fn a_job_inside_corrects_a_folder_read_again_before_it() {
 }
 
 #[test]
+fn a_job_inside_has_a_row_counted_that_is_no_longer_kept() {
+    let (mut bench, spy) = next_run("music-card-dropped", &["Genre/Album/a.wav", "Rock/b.wav"]);
+    read_ahead(&mut bench);
+    bench.tap(Touch::Tab(Tab::Music));
+    settle(&mut bench);
+    // As when more folders are counted than kept.
+    for path in ["/music/Genre", "/music/Rock"] {
+        bench.app.dirs.forget_unread(path, bench.app.dirs.epoch());
+    }
+    spy.write_all("/music/Genre/Album/c.wav", &wav()).unwrap();
+    spy.clear();
+    ended(&bench.app.state, Kind::Upload, "/music/Genre/Album/c.wav");
+    settle(&mut bench);
+    assert_eq!(counts(&mut bench), ["3 songs", "2 songs", "1 song"]);
+    assert_eq!(lists(&spy), ["/music/Genre", "/music/Genre/Album"], "only what the job touched");
+}
+
+#[test]
 fn a_change_of_the_apps_own_is_counted_on_the_card() {
     let (mut bench, spy) =
         next_run("music-card-own", &["Radios/StationA/a.wav", "Radios/StationB/b.wav", "Rock/c.wav"]);

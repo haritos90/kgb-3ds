@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use server::browse::{DirStatsCache, FolderCache as SharedCache, Kept};
-use server::music::folder::{FolderSongs, Listing};
+use server::music::folder::{FolderSongs, Listing, Subfolder};
 use server::paths;
 
 use crate::app::App;
@@ -17,12 +17,17 @@ pub(super) const ROWS_MAX: usize = 8_000;
 /// Idle pause before dirty song metadata flushes off-thread.
 pub(super) use crate::period::MUSIC_CACHE_IDLE_FLUSH as IDLE_FLUSH;
 
-/// Syncs subfolder count rows in `listing` from `dirs` in RAM.
-pub(super) fn sync_listing_counts(folder: &str, listing: &mut Arc<Listing>, dirs: &DirStatsCache) -> bool {
+/// Syncs the rows of `listing` from `dirs` in RAM.
+pub(super) fn sync_listing_counts(
+    folder: &str,
+    listing: &mut Arc<Listing>,
+    dirs: &DirStatsCache,
+    is_changed: &dyn Fn(&str) -> bool,
+) -> bool {
     let mut changed = false;
     for sub in &listing.folders {
         let child = paths::join(folder, &sub.name);
-        let desired = desired_subfolder_state(&child, dirs);
+        let desired = desired_subfolder_state(sub, &child, dirs, is_changed);
         if let Some((state, needs_walk)) = desired
             && (sub.state != state || sub.needs_walk != needs_walk)
         {
@@ -36,7 +41,7 @@ pub(super) fn sync_listing_counts(folder: &str, listing: &mut Arc<Listing>, dirs
     let inner = Arc::make_mut(listing);
     for sub in &mut inner.folders {
         let child = paths::join(folder, &sub.name);
-        if let Some((state, needs_walk)) = desired_subfolder_state(&child, dirs) {
+        if let Some((state, needs_walk)) = desired_subfolder_state(sub, &child, dirs, is_changed) {
             sub.state = state;
             sub.needs_walk = needs_walk;
         }
@@ -44,9 +49,17 @@ pub(super) fn sync_listing_counts(folder: &str, listing: &mut Arc<Listing>, dirs
     true
 }
 
-/// Desired `(FolderSongs, needs_walk)` from `dirs` when known.
-fn desired_subfolder_state(path: &str, dirs: &DirStatsCache) -> Option<(FolderSongs, bool)> {
-    let Kept { stats, needs_walk } = dirs.kept(path)?;
+/// What `sub` must show; none when it stays.
+fn desired_subfolder_state(
+    sub: &Subfolder,
+    path: &str,
+    dirs: &DirStatsCache,
+    is_changed: &dyn Fn(&str) -> bool,
+) -> Option<(FolderSongs, bool)> {
+    let Some(Kept { stats, needs_walk }) = dirs.kept(path) else {
+        // `dirs` keeps only so many folders.
+        return is_changed(path).then_some((sub.state, true));
+    };
     let state = FolderSongs::Counted { songs: stats.recursive_songs, is_capped: stats.is_capped };
     stats.is_complete.then_some((state, needs_walk))
 }
@@ -92,9 +105,9 @@ impl FolderCache {
     }
 
     /// Updates cached subfolder counts in RAM from `dirs`.
-    pub(super) fn sync_counts(&mut self, dirs: &DirStatsCache) {
+    pub(super) fn sync_counts(&mut self, dirs: &DirStatsCache, is_changed: &dyn Fn(&str) -> bool) {
         self.kept.retain(|folder, listing| {
-            sync_listing_counts(folder, listing, dirs);
+            sync_listing_counts(folder, listing, dirs, is_changed);
             true
         });
     }

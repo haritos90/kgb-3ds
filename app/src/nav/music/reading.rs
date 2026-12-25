@@ -202,7 +202,7 @@ impl State {
             if is_shown
                 && mem::take(&mut self.progress.needs_sync)
                 && let Some(listing) = &mut self.listing
-                && sync_listing_counts(&self.folder, listing, &app.dirs)
+                && sync_listing_counts(&self.folder, listing, &app.dirs, &|_| false)
             {
                 self.settle_folder_stats(app);
             }
@@ -250,11 +250,11 @@ impl State {
             self.mark_library_stale();
         }
         if let Some(path) = surgical_path(ended) {
-            self.apply_surgical(path, job.kind, &app.dirs);
+            self.apply_surgical(path, job, &app.dirs);
             return;
         }
         self.folders.retain(|folder| !changes(job, folder));
-        self.sync_counts_from_dirs(&app.dirs);
+        self.sync_counts_from_dirs(&app.dirs, &|folder| changes(job, folder));
         self.is_stale |= changes(job, &self.folder);
         if let Some(flight) = &mut self.in_flight
             && changes(job, &flight.folder)
@@ -291,7 +291,7 @@ impl State {
         self.generation = self.generation.wrapping_add(1);
         self.cancel_enrich();
         self.folders.clear();
-        self.sync_counts_from_dirs(&app.dirs);
+        self.sync_counts_from_dirs(&app.dirs, &|_| true);
         self.covers.clear();
         self.mark_library_stale();
         self.playlist_io.invalidate_checked();
@@ -303,15 +303,15 @@ impl State {
     }
 
     /// Evicts immediate folder and syncs ancestor counts in RAM.
-    fn apply_surgical(&mut self, path: &str, kind: Kind, dirs: &DirStatsCache) {
+    fn apply_surgical(&mut self, path: &str, job: &Job, dirs: &DirStatsCache) {
         let parent = paths::parent(path);
         let affects_folder = |folder: &str| {
             paths::is_same(folder, parent)
-                || (kind == Kind::Delete && (paths::is_same(folder, path) || holds(path, folder)))
+                || (job.kind == Kind::Delete && (paths::is_same(folder, path) || holds(path, folder)))
         };
         self.cancel_walk_overlapping(path);
         self.folders.retain(|folder| !affects_folder(folder));
-        self.sync_counts_from_dirs(dirs);
+        self.sync_counts_from_dirs(dirs, &|folder| changes(job, folder));
         if affects_folder(&self.folder) {
             self.is_stale = true;
         }
@@ -323,10 +323,10 @@ impl State {
     }
 
     /// Syncs subfolder rows in RAM from `dirs` without card reads.
-    fn sync_counts_from_dirs(&mut self, dirs: &DirStatsCache) {
-        self.folders.sync_counts(dirs);
+    fn sync_counts_from_dirs(&mut self, dirs: &DirStatsCache, is_changed: &dyn Fn(&str) -> bool) {
+        self.folders.sync_counts(dirs, is_changed);
         if let Some(listing) = &mut self.listing {
-            sync_listing_counts(&self.folder, listing, dirs);
+            sync_listing_counts(&self.folder, listing, dirs, is_changed);
         }
     }
 
