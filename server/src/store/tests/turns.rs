@@ -1,5 +1,7 @@
 //! Runs in the queue: order, questions, cancels and progress.
 
+use std::sync::atomic::AtomicBool;
+
 use super::*;
 use crate::archive::members::tests::zip;
 use crate::state::{JobEnd, Kind, StepKind};
@@ -212,7 +214,7 @@ fn folders_to_remove_are_asked_about_once() {
 #[test]
 fn a_look_tells_the_step_and_its_bytes() {
     let rig = rig("progress");
-    let go = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let go = Arc::new(AtomicBool::new(false));
     rig.serve("/a", &vec![1; 5000]);
     rig.system.sites.serve(&format!("{SITE}/b"), Site::Paused { bytes: vec![2; 150_000], at: 90_000, go: go.clone() });
     let follow = rig.start(order(
@@ -268,6 +270,22 @@ fn the_row_says_each_step_in_turn_and_waits_without_a_time() {
     let asked = [(true, download, None, true), (true, download, Some(99), true), (true, unpacked, Some(99), false)];
     assert_eq!(told, asked);
     rig.end(&follow).unwrap();
+}
+
+#[test]
+fn an_order_that_panics_as_it_is_queued_can_be_given_again() {
+    let is_broken = Arc::new(AtomicBool::new(true));
+    let broken = is_broken.clone();
+    let at = move |op: Op| {
+        let is_note = matches!(op, Op::Stat(path) | Op::Open(path) if path == STORE_FILE);
+        assert!(!(is_note && broken.swap(false, Ordering::Relaxed)), "the note's reading breaks");
+        None
+    };
+    let rig = rig_at("panics", Box::new(at));
+    let install = || rig.store.install(order("One", "a", &[FIRST]), None);
+    assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(install)).is_err());
+    assert!(rig.store.runs().iter().all(|run| run.is_ended()) && !is_broken.load(Ordering::Relaxed));
+    rig.end(&install().unwrap()).unwrap();
 }
 
 #[test]

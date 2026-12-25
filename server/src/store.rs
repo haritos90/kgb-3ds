@@ -69,12 +69,13 @@ impl Store {
             *text = words::named(text);
         }
         let follow = Arc::new(Follow::new(&order));
+        // Made first: whatever stops this, the run ends.
+        let ending = Ending(follow.clone());
         // The run tells it if the note cannot be read.
         self.follow(&follow)?;
         let versions = order.versions(&self.noted().unwrap_or_default());
         let name = order.app.clone();
-        let (notes, ending) = (self.notes.clone(), Ending(follow.clone()));
-        let run = Run { order, follow: follow.clone(), notes, ending };
+        let run = Run { order, follow: follow.clone(), notes: self.notes.clone(), ending };
         // Unqueued, the dropped run ends its follow.
         follow.wait_under(self.installer.queue_errand(&name, versions, row, Box::new(run))?);
         Ok(follow)
