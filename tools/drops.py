@@ -9,7 +9,7 @@ import call_sites
 import stack_rules
 
 DATA_SECTIONS = (".rodata", ".data", ".data.rel.ro")
-MAX_ALIGNMENT = 64
+MAX_ALIGNMENT = 4096
 
 # Lines that name a thread's work, each read: only its starter drops it unrun.
 WORK_NAMES = {
@@ -118,7 +118,7 @@ class Drops:
         self.names, self.frames, self.calls = names, frames, calls
         works = {addr: {drop} - {0} for addr, (drop, method) in tables.items() if method in roots}
         self.made = {addr: set().union(*(works.get(word, ()) for word in fn.words.values())) for addr, fn in funcs.items()}
-        kinds = {addr: set().union(*(kinds for _, kinds, _ in call_sites.sites(fn))) for addr, fn in funcs.items()}
+        kinds = {addr: set().union(*(kinds for _, kinds, _ in call_sites.sites(fn, funcs))) for addr, fn in funcs.items()}
         error_drops = call_sites.error_drops(funcs, names)
         dropping = {call_sites.DROP, call_sites.UNKNOWN}
         if not error_drops:

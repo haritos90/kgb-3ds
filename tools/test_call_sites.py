@@ -21,7 +21,7 @@ def function(*lines, start=0x100000, name="f"):
 
 def kinds(*lines):
     """The kinds of each call through a pointer in the function `lines`."""
-    return [found for _, found, _ in sites(elf_read.parse_disasm(function(*lines))[0x100000])]
+    return [found for _, found, _ in sites(elf_read.parse_disasm(function(*lines))[0x100000], ())]
 
 
 BOX_DROP = (
@@ -44,6 +44,11 @@ class Kinds(unittest.TestCase):
         self.assertEqual(kinds("ldr r1, [r4]", "cmp r1, #0", "blxne r1"), [{UNKNOWN}])
         self.assertEqual(kinds("ldr r1, [r4]", "blx r1", "ldr r0, [r4, #4]"), [{UNKNOWN}])
 
+    def test_a_callback_beside_its_data_stays_undecided(self):
+        callback = ("ldr r1, [r4]", "cmp r1, #0", "beq 100014 <f+0x14>", "ldr r0, [r4, #4]", "blx r1", "bx lr")
+        self.assertEqual(kinds(*callback), [{UNKNOWN}])
+        self.assertEqual(kinds("ldrd r0, [r4]", "cmp r0, #0", "mov r2, r0", "mov r0, r1", "blxne r2"), [{UNKNOWN}])
+
     def test_a_later_word_is_no_drop(self):
         for offset in (4, 8, 12, 40):
             self.assertEqual(kinds("ldr r2, [r1, #4]", f"ldr r3, [r1, #{offset}]", "cmp r3, #0", "blx r3"), [{METHOD}], offset)
@@ -53,8 +58,12 @@ class Kinds(unittest.TestCase):
         self.assertEqual(kinds("ldrd r2, [r4, #8]", "blx r3"), [{METHOD}])
 
     def test_a_pointer_called_on_its_own_object_is_an_errors_drop(self):
-        self.assertEqual(kinds("ldr r1, [r4, #12]", "mov r0, r4", "blx r1"), [{ERROR}])
-        self.assertEqual(kinds("add r5, r4, #8", "ldr r1, [r5, #4]", "mov r0, r4", "blx r1"), [{ERROR}])
+        for tag in ("cmp r2, #3", "cmpne r2, #3", "cmp r2, #35"):
+            self.assertEqual(kinds(tag, "ldr r1, [r4, #12]", "mov r0, r4", "blx r1"), [{ERROR}], tag)
+        self.assertEqual(kinds("cmp r2, #3", "add r5, r4, #8", "ldr r1, [r5, #4]", "mov r0, r4", "blx r1"), [{ERROR}])
+        # No tag of an error is asked for.
+        for tag in ("nop", "cmp r2, #30", "cmp r2, #0", "add r2, r2, #3"):
+            self.assertEqual(kinds(tag, "ldr r1, [r4, #12]", "mov r0, r4", "blx r1"), [{UNKNOWN}], tag)
         self.assertEqual(kinds("ldr r1, [r4, #12]", "mov r0, r5", "blx r1"), [{METHOD}])
         self.assertEqual(kinds("ldr r1, [r4, #16]", "mov r0, r4", "blx r1"), [{METHOD}])
 
@@ -67,7 +76,11 @@ class Kinds(unittest.TestCase):
 
     def test_an_address_in_the_code_is_named(self):
         funcs = elf_read.parse_disasm(function("ldr r3, [pc, #4]", "blx r3", "bx lr", ".word 0x00100200"))
-        self.assertEqual(sites(funcs[0x100000]), [(0x100004, {CODE}, {0x100200})])
+        self.assertEqual(sites(funcs[0x100000], {0x100200}), [(0x100004, {CODE}, {0x100200})])
+
+    def test_an_address_of_no_function_stays_undecided(self):
+        funcs = elf_read.parse_disasm(function("ldr r3, [pc, #4]", "blx r3", "bx lr", ".word 0x00100204"))
+        self.assertEqual(sites(funcs[0x100000], {0x100200}), [(0x100004, {CODE, UNKNOWN}, set())])
 
 
 class Values(unittest.TestCase):
@@ -76,15 +89,35 @@ class Values(unittest.TestCase):
         self.assertEqual(kinds(*spilled), [{METHOD}])
         self.assertEqual(kinds("add r0, sp, #4", *spilled), [{UNKNOWN}])
         self.assertEqual(kinds("add r0, sp, #8", *spilled), [{METHOD}])
-        for change in ("strb r0, [sp, #5]", "sub sp, sp, #8", "vstr d0, [sp]"):
+        for change in ("strb r0, [sp, #5]", "sub sp, sp, #8", "vstr d0, [sp]", "vstmia sp, {d0-d1}", "stmdb sp!, {r0, r1}"):
             self.assertEqual(kinds(*spilled[:2], change, *spilled[2:]), [{UNKNOWN}], change)
+
+    def test_a_slot_that_a_pointer_can_reach_is_not_followed(self):
+        spilled = ("ldr r3, [r1, #12]", "str r3, [sp, #4]", "bl 100200 <g>", "ldr r2, [sp, #4]", "blx r2")
+        for before in (
+            ("add fp, sp, #24", "sub sp, sp, #64"), ("add fp, sp, #24", "push {r0, r1}"), ("add fp, sp, #24", "str r0, [sp, #-8]!"),
+            ("add r5, sp, #24", "sub r0, r5, #20"), ("add r5, sp, #24", "str r0, [r5, #-20]"),
+        ):
+            self.assertEqual(kinds(*before, *spilled), [{UNKNOWN}], before)
+        for before in (("sub sp, sp, #64", "add fp, sp, #24"), ("add r5, sp, #24", "str r0, [r5, #20]")):
+            self.assertEqual(kinds(*before, *spilled), [{METHOD}], before)
+
+    def test_a_word_read_through_a_pointer_to_the_stack_stays_undecided(self):
+        for pointer, offset in (("mov r5, sp", 12), ("add r5, sp, #8", 12), ("add r5, sp, #8", 4)):
+            self.assertEqual(kinds(pointer, f"ldr r3, [r5, #{offset}]", "blx r3"), [{UNKNOWN}], pointer)
+
+    def test_a_slot_written_on_one_way_only_stays_undecided(self):
+        ways = ("ldr r3, [r1, #12]", "cmp r0, #0", "beq 100010 <f+0x10>", "str r3, [sp, #4]", "ldr r2, [sp, #4]", "blx r2")
+        self.assertEqual(kinds(*ways), [{UNKNOWN}])
 
     def test_a_changed_register_is_not_the_loaded_word(self):
         for change in (
             "bl 100200 <g>", "mov r3, #1", "ldrb r3, [r3]", "pop {r3, r4}", "ldrd r2, [r5], #8", "umull r2, r3, r0, r1",
-            "ldr r0, [r3, #4]!", "ldr r3, [r5, r6, lsl #2]", "sub r3, r3, #4", "strex r3, r0, [r1]",
+            "ldr r0, [r3, #4]!", "ldr r3, [r5, r6, lsl #2]", "sub r3, r3, #4", "strex r3, r0, [r1]", "vmov r2, r3, d0",
         ):
             self.assertEqual(kinds("ldr r3, [r1, #12]", change, "blx r3"), [{UNKNOWN}], change)
+        for reg in ("r0", "r1", "r2", "ip", "lr"):
+            self.assertEqual(kinds(f"ldr {reg}, [r4, #12]", "bl 100200 <g>", f"blx {reg}"), [{UNKNOWN}], reg)
 
     def test_two_ways_to_one_call_bring_both_kinds(self):
         ways = ("ldr r2, [r4, #4]", "ldr r1, [r4]", "cmp r1, #0", "beq 100014 <f+0x14>", "ldr r1, [r4, #16]", "blx r1")
@@ -114,7 +147,7 @@ class Values(unittest.TestCase):
 
     def test_a_function_starts_with_nothing_known(self):
         funcs = elf_read.parse_disasm(function("ldr r3, [r1, #12]", "blx r3") + function("blx r3", start=0x100100) + function("bx lr", start=0x100200))
-        self.assertEqual([[found for _, found, _ in sites(funcs[at])] for at in sorted(funcs)], [[{METHOD}], [{UNKNOWN}], []])
+        self.assertEqual([[found for _, found, _ in sites(funcs[at], funcs)] for at in sorted(funcs)], [[{METHOD}], [{UNKNOWN}], []])
 
 
 class Edges(unittest.TestCase):
@@ -130,8 +163,12 @@ class Edges(unittest.TestCase):
         calls = self.calls("ldr r3, [pc, #4]", "blx r3", "bx lr", ".word 0x00100200", name="core::x")
         self.assertEqual(calls[0x100000], {0x100200})
 
+    def test_an_address_of_no_function_may_be_any_method(self):
+        calls = self.calls("ldr r3, [pc, #4]", "blx r3", "bx lr", ".word 0x00100204")
+        self.assertEqual(calls[0x100000], {0x100200})
+
     def test_an_errors_drop_is_what_its_maker_holds(self):
-        drop = ("ldr r1, [r4, #12]", "mov r0, r4", "blx r1")
+        drop = ("cmp r2, #3", "ldr r1, [r4, #12]", "mov r0, r4", "blx r1")
         maker = function("bx lr", ".word 0x00100400", ".word 0x00100500", start=0x100300)
         outer = function("ldmib r4, {r1, r2}", "blx r2", start=0x100400) + function(*BOX_DROP, start=0x100500)
         calls = self.calls(*drop, more=maker + outer, names={0x100300: PAYLOAD_MAKER})

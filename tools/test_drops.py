@@ -30,14 +30,14 @@ MADE = PAYLOAD_MAKER.rpartition("::")[2]
 
 
 class Image:
-    """An ELF with nothing but `.rodata`."""
+    """An ELF with nothing but one section of data."""
 
-    def __init__(self, *words):
+    def __init__(self, *words, name=".rodata"):
         self.words = words
-        self.sections = {".rodata": Section(".rodata", 1, TABLE, 0, 4 * len(words))}
+        self.sections = {name: Section(name, 1, TABLE, 0, 4 * len(words))}
 
     def section_bytes(self, name):
-        return struct.pack(f"<{len(self.words)}I", *self.words) if name == ".rodata" else None
+        return struct.pack(f"<{len(self.words)}I", *self.words) if name in self.sections else None
 
 
 class Tables(unittest.TestCase):
@@ -48,6 +48,11 @@ class Tables(unittest.TestCase):
         self.assertEqual(self.tables(GLUE, 12, 4, METHOD, METHOD), {TABLE: (GLUE, METHOD)})
         self.assertEqual(self.tables(0, 1, 1, METHOD), {TABLE: (0, METHOD)})
         self.assertEqual(self.tables(7, GLUE, 0, 8, METHOD), {TABLE + 4: (GLUE, METHOD)})
+        self.assertEqual(self.tables(GLUE, 4096, 4096, METHOD), {TABLE: (GLUE, METHOD)})
+
+    def test_every_section_of_data_is_read(self):
+        for name in (".rodata", ".data", ".data.rel.ro"):
+            self.assertEqual(drops.read_tables(Image(GLUE, 12, 4, METHOD, name=name), dict.fromkeys((GLUE, METHOD))), {TABLE: (GLUE, METHOD)}, name)
 
     def test_the_last_method_of_a_table_starts_no_other(self):
         self.assertEqual(self.tables(GLUE, 12, 4, METHOD, 0, 16, 8, WORK), {TABLE: (GLUE, METHOD), TABLE + 16: (0, WORK)})
@@ -55,7 +60,7 @@ class Tables(unittest.TestCase):
     def test_other_words_are_no_table(self):
         for words in (
             (GLUE, 12, 3, METHOD), (GLUE, 10, 4, METHOD), (GLUE, 12, 0, METHOD), (GLUE, GLUE, 4, METHOD),
-            (0, 12, 4, 7), (GLUE, 256, 128, METHOD),
+            (0, 12, 4, 7), (GLUE, 0x4000, 0x4000, METHOD),
         ):
             self.assertEqual(self.tables(*words), {}, words)
 

@@ -101,8 +101,8 @@ def build_callgraph(funcs, addr_to_name, stack_sizes, route_handlers):
             if tgt in addr_to_name and tgt != addr:
                 calls[addr].add(tgt)
                 direct_only[addr].add(tgt)
-        for _, kinds, constants in call_sites.sites(fn):
-            calls[addr].update(constants & funcs.keys())
+        for _, kinds, constants in call_sites.sites(fn, funcs):
+            calls[addr].update(constants)
             if kinds & {call_sites.ERROR, call_sites.UNKNOWN} or addr in error_drops and call_sites.METHOD in kinds:
                 calls[addr].update(error_drops - {addr})
             if kinds & {call_sites.METHOD, call_sites.UNKNOWN} or call_sites.ERROR in kinds and not error_drops:

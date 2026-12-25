@@ -18,6 +18,8 @@ CLOBBERED = (0, 1, 2, 3, 12, 14)
 SIZE, ALIGNMENT = 4, 8
 # Where an I/O error's payload keeps its table and its own drop.
 ERROR_TABLE, ERROR_DROP = 4, 12
+# An I/O error's tag for a payload, and the kind "interrupted".
+ERROR_TAGS = {"#3", "#35"}
 PAYLOAD_MAKER = f"alloc::io::error::{elf_read.PAYLOAD_MAKER}"
 # A state's keys: registers, then stack slots by offset.
 SLOTS = 16
@@ -31,7 +33,9 @@ TARGET_RE = re.compile(r"^(?:0x)?([0-9a-f]+)(?: <|$)")
 MEMORY_RE = re.compile(r"^(\w+), (?:\w+, )?\[(\w+)(?:, #(-?\w+))?\]$")
 MOVED_RE = re.compile(r"^(\w+), (\w+)(?:, #(-?\w+))?$")
 CHANGED_BASE_RE = re.compile(r"\[(\w+)[^\]]*\]!|\[(\w+)\],|^(\w+)!")
-TAKEN_RE = re.compile(r"^(?!sp,)\w+, sp(?:, #(\w+))?")
+TAKEN_RE = re.compile(r"^(?:add|mov)\w* (?!sp,)\w+, sp(?:, #(\w+))?")
+LOWERED_RE = re.compile(r"^(?:v?push|(?:sub|bic|and)\w* sp, sp|v?stm\w* sp!|.*\[sp, #-)")
+BELOW_RE = re.compile(r"^(?:sub\w* (?!sp,)\w+, (\w+),|.*\[(\w+), (?:#-|-))")
 ONLY_READS = ("cmp", "cmn", "tst", "teq", "str", "stm", "push", "vst", "vpush", "vcmp", "vmsr", "svc", "pld", "mcr", "nop", "udf", "clrex")
 SETS_FLAGS_RE = re.compile(rf"^(?:cmp|cmn|tst|teq|vmrs|msr|svc|blx?|.*s{COND}$)")
 TWO_RESULTS = ("umull", "smull", "umlal", "smlal", "umaal", "mrrc", "vmov")
@@ -67,6 +71,15 @@ def ends(op, args):
     return op in ("b", "bx", "udf") or (op in ("pop", "ldm") and "pc}" in args) or (op in ("ldr", "mov", "add") and args.startswith("pc,"))
 
 
+def lowest_taken(code):
+    """The lowest stack offset whose address is taken; 0 if the stack grows after that."""
+    lines = [f"{op} {args}" for _, op, args in code]
+    taken = [(i, m) for i, m in enumerate(map(TAKEN_RE.match, lines)) if m]
+    if taken and any(map(LOWERED_RE.match, lines[taken[0][0] :])):
+        return 0
+    return min((int(m.group(1) or "0", 0) for _, m in taken), default=1 << 20)
+
+
 class Walk:
     """Follows the values of registers and stack slots through one function."""
 
@@ -79,14 +92,19 @@ class Walk:
         self.given = {}  # a merged value -> when it is sure, and what
         self.reads = defaultdict(set)
         self.tested = set()
+        self.compared = set()
         self.calls = []
         self.stored = defaultdict(set)  # a base and an offset -> the values put there
         self.passed = defaultdict(list)  # a function called -> its registers each time
         # A slot whose address is taken can change unseen.
-        taken = [TAKEN_RE.match(args) for _, op, args in code if op.startswith(("add", "mov"))]
-        self.taken_from = min((int(m.group(1) or "0", 0) for m in taken if m), default=1 << 20)
+        self.taken_from = lowest_taken(code)
+        self.stack = self.value("stack", 0)
+        self.reaches_below = False
         self._split()
         self._settle()
+        if self.reaches_below:
+            self.taken_from = 0
+            self._settle()
 
     def value(self, *parts):
         return self.ids.setdefault(parts, len(self.ids))
@@ -176,11 +194,17 @@ class Walk:
                 if op.startswith(("blx", "bx")) and args in REGS:
                     self.calls.append((addr, state[REGS[args]], state[0]))
                 state.update({reg: self.value("made", addr, reg) for reg in CLOBBERED})
-            elif not JUMP_RE.match(op) and not self._word(addr, op, args, state) and not self._many(addr, op, args, state):
+                continue
+            below = BELOW_RE.match(f"{op} {args}")
+            base = below and REGS.get(below.group(1) or below.group(2))
+            self.reaches_below |= base not in (None, SP, PC) and self._is_stack(state[base])
+            if not JUMP_RE.match(op) and not self._word(addr, op, args, state) and not self._many(addr, op, args, state):
                 self._other(addr, op, args, state)
         return state
 
     def _other(self, addr, op, args, state):
+        if op.startswith("cmp"):
+            self.compared.add(args.split(", ")[-1])
         if op in ("cmp", "movs"):
             first, second = [part.strip() for part in args.split(",")][:2]
             if op == "movs" or second == "#0":
@@ -200,9 +224,10 @@ class Walk:
             return False
         first, base, offset = REGS[m.group(1)], REGS[m.group(2)], int(m.group(3) or "0", 0)
         if kind in ("mov", "add"):
-            if (kind == "add") != (m.group(3) is not None) or base in (SP, PC):
+            if (kind == "add") != (m.group(3) is not None) or base == PC:
                 return False
-            self._put(state, addr, shape.group(2), first, self._sum(state[base], offset) if kind == "add" else state[base])
+            value = self.stack if base == SP else state[base]
+            self._put(state, addr, shape.group(2), first, self._sum(value, offset) if kind == "add" else value)
             return True
         of, regs = state[base], (first, first + 1) if kind.endswith("d") else (first,)
         for i, reg in enumerate(regs):
@@ -241,7 +266,8 @@ class Walk:
             return state.setdefault(SLOTS + offset, self.value("made", addr, reg)) if offset < self.taken_from else self.value("made", addr, reg)
         of, before = self.sums.get(of, (of, 0))
         self.reads[of].add(before + offset)
-        return self.value("load", of, before + offset)
+        # A slot can hold any word, a table's first too.
+        return self.value("slot" if self._is_stack(of) else "load", of, before + offset)
 
     def _store(self, state, addr, condition, base, offset, reg):
         value = state[reg]
@@ -262,6 +288,10 @@ class Walk:
             self.given[value] = (condition, self.flags), sure
         state[key] = value
 
+    def _is_stack(self, value):
+        """Whether `value` can point into the stack."""
+        return any(self.sums.get(each, (each,))[0] == self.stack for each in self.origins(value))
+
     def origins(self, value):
         """The values that `value` can be."""
         seen, todo = set(), [value]
@@ -278,8 +308,8 @@ class Walk:
         return {parts[origin] for value in values for origin in self.origins(value)}
 
 
-def classify(code, words):
-    """`(address, kinds, constants)` for each call through a pointer in `code`."""
+def classify(code, words, funcs):
+    """`(address, kinds, functions named)` for each call through a pointer in `code`."""
     walk = Walk(code, words)
     parts = {number: value for value, number in walk.ids.items()}
     found = []
@@ -288,25 +318,28 @@ def classify(code, words):
         for origin in walk.origins(target):
             what, of, *rest = parts[origin]
             if what == "word":
-                kinds.add(CODE)
-                constants.add(of)
+                kinds.update({CODE} if of in funcs else {CODE, UNKNOWN})
+                constants.update({of} if of in funcs else ())
             elif what != "load":
                 kinds.add(UNKNOWN)
             elif rest[0] == 0:
                 is_table = walk.reads[of] & {SIZE, ALIGNMENT} and walk.tested & {origin, target}
-                kinds.add(DROP if is_table else UNKNOWN)
+                # A callback stands beside its data; a table does not.
+                is_callback = any(parts[each][:2] == ("load", of) for each in walk.origins(argument))
+                kinds.add(DROP if is_table and not is_callback else UNKNOWN)
             else:
                 # Two paths that share the call each bring their object.
                 is_own = rest[0] == ERROR_DROP and walk.origins(of) & walk.origins(argument)
-                kinds.update({ERROR} if is_own else {METHOD}, {METHOD} if of != argument else ())
+                own = ERROR if walk.compared & ERROR_TAGS else UNKNOWN
+                kinds.update({own} if is_own else {METHOD}, {METHOD} if of != argument else ())
         found.append((addr, kinds, constants))
     return found
 
 
-def sites(fn):
+def sites(fn, funcs):
     """The calls through a pointer of a parsed function, read once."""
     if fn.pointer_calls is None:
-        fn.pointer_calls = classify(fn.code, fn.words) if fn.code else []
+        fn.pointer_calls = classify(fn.code, fn.words, funcs) if fn.code else []
     return fn.pointer_calls
 
 

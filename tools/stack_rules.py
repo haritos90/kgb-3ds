@@ -183,7 +183,7 @@ TRAIT_OBJECT_DROP_RE = re.compile(
 def misnamed_drops(funcs, names):
     """The functions named as a trait object's drop whose code calls something else."""
     named = [(name, funcs[addr]) for addr, name in sorted(names.items()) if addr in funcs and TRAIT_OBJECT_DROP_RE.fullmatch(name)]
-    return [name for name, fn in named if any(kinds != {call_sites.DROP} for _, kinds, _ in call_sites.sites(fn))]
+    return [name for name, fn in named if any(kinds != {call_sites.DROP} for _, kinds, _ in call_sites.sites(fn, funcs))]
 
 
 def is_above_platform(name):
