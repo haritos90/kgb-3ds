@@ -48,6 +48,11 @@ impl Programs {
         Programs { twilight: Some(twilight::has_menu(fs)) }
     }
 
+    /// As `read`, asking only for what `titles` start.
+    pub fn of(titles: impl IntoIterator<Item = u64>, fs: &dyn Fs) -> Programs {
+        if titles.into_iter().any(|title| title == TWILIGHT_TITLE) { Programs::read(fs) } else { Programs::default() }
+    }
+
     /// Logs why the card did not tell, unless `before` did.
     pub fn log(self, state: &State, before: Programs) {
         let failure = |programs: Programs| programs.twilight.and_then(Result::err);
@@ -76,6 +81,8 @@ impl Programs {
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     use super::*;
     use crate::config::Settings;
@@ -103,6 +110,23 @@ mod tests {
         assert_eq!(told(TWILIGHT_TITLE), Some(Readiness::Ready));
         std::fs::remove_file(&program).unwrap();
         assert_eq!(told(TWILIGHT_TITLE), Some(Readiness::NoFiles), "deleted since");
+    }
+
+    #[test]
+    fn the_card_is_asked_only_for_what_a_listed_title_starts() {
+        let looks = Arc::new(AtomicUsize::new(0));
+        let counted = looks.clone();
+        let at = Box::new(move |op: Op| {
+            counted.fetch_add(usize::from(matches!(op, Op::Stat(_))), Ordering::Relaxed);
+            None
+        });
+        let fs = Snag { inner: card("asked").1, state: State::new(Settings::default()), at };
+        let asked = |titles: &[u64]| {
+            let programs = Programs::of(titles.iter().copied(), &fs);
+            (looks.swap(0, Ordering::Relaxed), programs.readiness(TWILIGHT_TITLE).map(Readiness::key))
+        };
+        assert_eq!(asked(&[0x0004_0000_0009_9900, 0x0004_8004_4C4E_5400]).0, 0);
+        assert_eq!(asked(&[0x0004_0000_0009_9900, TWILIGHT_TITLE]), (1, Some("files_missing")));
     }
 
     #[test]
