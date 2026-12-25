@@ -121,13 +121,18 @@ pub fn package() -> Vec<u8> {
     bytes
 }
 
+/// Where the release `version` keeps its version file's signature.
+pub fn signature_url(version: &str) -> String {
+    signature_path(&LATEST_URL.replace("latest/download", &format!("download/v{version}")))
+}
+
 /// The release `version` of `bytes`, as `signer` published it.
 pub fn site(version: &str, bytes: &[u8], signer: &KeyPair) -> Served {
     let file = format!("{version}\t{}\n", hex(&Sha256::digest(bytes)));
     let signature = signer.sk.sign(file.as_bytes(), None).to_vec();
     vec![
         (LATEST_URL.into(), file.into_bytes()),
-        (signature_path(LATEST_URL), signature),
+        (signature_url(version), signature),
         (PACKAGE_URL.into(), bytes.to_vec()),
     ]
 }

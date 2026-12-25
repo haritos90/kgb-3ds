@@ -19,8 +19,8 @@ use super::{CheckState, Homebrew};
 use crate::app::App;
 use crate::nav::tests::{answer, pass_guard};
 use crate::tests::{
-    Bench, Fake, NEWER, OWN, Served, SpyFs, answered, card, games_signer, launched, package, row, site, stand_in,
-    table_signer, table_site, trusted, wait_until,
+    Bench, Fake, NEWER, OWN, Served, SpyFs, answered, card, games_signer, launched, package, row, signature_url, site,
+    stand_in, table_signer, table_site, trusted, wait_until,
 };
 use crate::whole::FsExt;
 
@@ -119,7 +119,7 @@ fn downloads_bring_a_newer_release_and_leave_it_waiting() {
     let mut bench =
         launched("updates-download", AppUpdates::Download, Fake::installed(OWN, site(NEWER, &package(), &stand_in())));
     bench.tick();
-    let wanted = [LATEST_URL.to_string(), signature_path(LATEST_URL), PACKAGE_URL.into()];
+    let wanted = [LATEST_URL.to_string(), signature_url(NEWER), PACKAGE_URL.into()];
     assert_eq!(bench.asked(), wanted);
     assert_eq!(*bench.fake.trusted.lock().unwrap(), [Trust::Proven; 3], "signed files: checked, never blocked");
     assert_eq!(bench.app.homebrew.ready().map(|ready| ready.version), Some(NEWER.into()));
@@ -226,7 +226,7 @@ fn an_equal_or_older_release_downloads_nothing() {
         let fake = Fake::installed(OWN, site(version, &package(), &stand_in()));
         let bench = launched(&format!("updates-current-{version}"), AppUpdates::Install, fake);
         bench.tick();
-        assert_eq!(bench.asked(), [LATEST_URL.to_string(), signature_path(LATEST_URL)], "{version}");
+        assert_eq!(bench.asked(), [LATEST_URL.to_string(), signature_url(version)], "{version}");
         assert!(bench.app.homebrew.ready().is_none() && bench.download_end().is_none(), "{version}");
     }
 }
@@ -257,7 +257,7 @@ fn a_release_kept_on_the_card_waits_at_the_next_launch() {
     loose.host.own = None;
     let bench = launched("updates-loose", AppUpdates::Install, loose);
     bench.tick();
-    assert_eq!(bench.asked(), [LATEST_URL.to_string(), signature_path(LATEST_URL)]);
+    assert_eq!(bench.asked(), [LATEST_URL.to_string(), signature_url(NEWER)]);
 }
 
 #[test]

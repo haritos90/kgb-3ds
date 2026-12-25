@@ -41,6 +41,11 @@ impl Latest {
         Version::parse(version).is_some().then(|| Latest { version: version.into() })
     }
 
+    /// Its version, if spelled as a release's tag spells it.
+    fn tag(&self) -> Option<Version> {
+        Version::parse(&self.version).filter(|version| version.to_string() == self.version)
+    }
+
     pub fn is_newer_than(&self, running: &str) -> bool {
         Version::parse(&self.version) > Version::parse(running)
     }
@@ -68,9 +73,17 @@ impl Newest {
     }
 }
 
+/// The version file of the release tagged `version`.
+fn tagged_url(version: Version) -> String {
+    format!(concat!("https://github.com/", repository!(), "/releases/download/v{}/version.txt"), version)
+}
+
 /// The newest release, once `key` signed its version file.
 pub fn newest(key: &Key, fetch: &mut Fetch<'_>) -> Result<Newest, Failure> {
-    let proof = check::vouched(key, LATEST_URL, MAX_LATEST_BYTES, fetch)?;
+    let file = fetch(LATEST_URL, MAX_LATEST_BYTES)?;
+    // One redirect less, and never a later release's signature.
+    let tagged = Latest::parse(&String::from_utf8_lossy(&file)).and_then(|latest| latest.tag()).map(tagged_url);
+    let proof = check::signed(key, tagged.as_deref().unwrap_or(LATEST_URL), file, fetch)?;
     Newest::of(proof).ok_or_else(|| Published::Version.unreadable())
 }
 
@@ -180,7 +193,7 @@ mod tests {
     /// Answers the version file and, when given, its signature.
     fn release(file: &[u8], signature: Option<Vec<u8>>) -> impl FnMut(&str, usize) -> Result<Vec<u8>, Failure> {
         move |url, most| match url.strip_suffix(".sig") {
-            Some(LATEST_URL) => check::read_at_most(signature.as_deref().ok_or(Failure::Answered(404, None))?, most),
+            Some(_) => check::read_at_most(signature.as_deref().ok_or(Failure::Answered(404, None))?, most),
             None if url == LATEST_URL => check::read_at_most(file, most),
             _ => Err(Failure::Answered(500, None)),
         }
@@ -207,6 +220,39 @@ mod tests {
         assert_eq!(newest(junk, Some(stand_in_signature(junk))), Err(Published::Version.unreadable()));
         let mut gone = |_: &str, _: usize| Err(Failure::Answered(404, None));
         assert_eq!(super::newest(&stand_in_key(), &mut gone), Err(Failure::Answered(404, None)));
+    }
+
+    /// What a check asks for when it reads `file`.
+    fn asked(file: &[u8]) -> Vec<String> {
+        let mut asked = Vec::new();
+        let mut fetch = |url: &str, most: usize| {
+            asked.push(url.to_string());
+            release(file, Some(stand_in_signature(file)))(url, most)
+        };
+        newest(&stand_in_key(), &mut fetch).ok();
+        asked
+    }
+
+    #[test]
+    fn the_signature_comes_from_the_release_just_named() {
+        let signature = |version: &str| {
+            format!("https://github.com/haritos90/kgb-3ds/releases/download/v{version}/version.txt.sig")
+        };
+        for (file, version) in [("0.39.10\t", "0.39.10"), (" 1.0.0 \r\n", "1.0.0"), ("99.0.0\t../..\n2.0.0", "99.0.0")]
+        {
+            assert_eq!(asked(file.as_bytes()), [LATEST_URL.to_string(), signature(version)], "{file:?}");
+        }
+    }
+
+    #[test]
+    fn a_version_no_tag_spells_reaches_no_address() {
+        let spelled = ["v1.0.0", "1.0", "1", "01.0.0", "1.0.0.1", "1.0.0-rc1", "1.0.0/../../x", "1.0.0?x", "1.0.0%2e"];
+        let unread = ["nightly", "", "\n1.0.0", "..", "1.0.4294967296", "Version 1.0.0", "1.0.\u{661}"];
+        for version in spelled.into_iter().chain(unread) {
+            let latest = [LATEST_URL.to_string(), format!("{LATEST_URL}.sig")];
+            assert_eq!(asked(format!("{version}\t{HASH}\n").as_bytes()), latest, "{version:?}");
+        }
+        assert_eq!(asked(b"1.0.0\xFF\n")[1], format!("{LATEST_URL}.sig"));
     }
 
     #[test]

@@ -161,12 +161,6 @@ pub struct Signed {
     pub signature: Vec<u8>,
 }
 
-/// The file at `url` with `key`'s signature, once it holds.
-pub fn vouched(key: &Key, url: &str, most: usize, fetch: &mut Fetch<'_>) -> Result<Signed, Failure> {
-    let file = fetch(url, most)?;
-    signed(key, url, file, fetch)
-}
-
 /// `file` from `url`, once its published signature holds.
 pub(super) fn signed(key: &Key, url: &str, file: Vec<u8>, fetch: &mut Fetch<'_>) -> Result<Signed, Failure> {
     let signature = match fetch(&signature_path(url), SIGNATURE_BYTES) {
