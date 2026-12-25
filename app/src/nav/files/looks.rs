@@ -197,6 +197,8 @@ pub struct Look {
 struct Kept {
     item: Item,
     look: Look,
+    /// Shown until the item is looked at again.
+    is_old: bool,
 }
 
 /// The latest findings, oldest dropped first.
@@ -206,6 +208,11 @@ pub struct Looks(VecDeque<Kept>);
 impl Looks {
     pub fn get(&self, item: &Item) -> Option<&Look> {
         self.0.iter().find(|kept| kept.item == *item).map(|kept| &kept.look)
+    }
+
+    /// Whether `item` was not looked at since it changed.
+    pub fn is_due(&self, item: &Item) -> bool {
+        self.0.iter().find(|kept| kept.item == *item).is_none_or(|kept| kept.is_old)
     }
 
     /// Entries in the folder at `path`, once counted.
@@ -222,16 +229,18 @@ impl Looks {
         if self.0.len() >= LOOKS_KEPT {
             self.0.pop_front();
         }
-        self.0.push_back(Kept { item, look });
+        self.0.push_back(Kept { item, look, is_old: false });
     }
 
     pub fn forget(&mut self) {
         self.0.clear();
     }
 
-    /// Has the folders counted again.
-    pub fn forget_folders(&mut self) {
-        self.0.retain(|kept| !kept.item.is_folder);
+    /// Has folders counted again; their numbers stay meanwhile.
+    pub fn look_again(&mut self, is_changed: impl Fn(&Item) -> bool) {
+        for kept in self.0.iter_mut().filter(|kept| kept.item.is_folder && is_changed(&kept.item)) {
+            kept.is_old = true;
+        }
     }
 }
 

@@ -95,15 +95,37 @@ impl State {
 
     /// Has the folders on screen counted on the card again.
     fn look_again(&mut self) {
-        self.cancel_details();
-        self.details.look_again();
-        self.forget_folder_looks();
+        self.count_rows_again();
+        self.count_looks_again(|_| true);
     }
 
-    /// Has the folder at the cursor counted again.
-    fn forget_folder_looks(&mut self) {
-        self.looks.forget_folders();
-        self.asked.take_if(|item| item.is_folder);
+    fn count_rows_again(&mut self) {
+        self.cancel_details();
+        self.details.look_again();
+    }
+
+    /// Has the folders `is_changed` picks looked at again.
+    fn count_looks_again(&mut self, is_changed: impl Fn(&str) -> bool) {
+        self.looks.look_again(|item| is_changed(&item.path));
+        self.asked.take_if(|item| item.is_folder && is_changed(&item.path));
+    }
+
+    /// Looks again at folders around what `job` changed.
+    fn note_changed_looks(&mut self, job: &Job) {
+        let is_local = matches!(
+            job.kind,
+            JobKind::Upload | JobKind::Replace | JobKind::Delete | JobKind::NewFolder | JobKind::Rename
+        );
+        let place = match &job.subject {
+            Subject::Path(path) if is_local => Some(path),
+            Subject::InFolder { folder, .. } if is_local => Some(folder),
+            _ => None,
+        };
+        self.count_looks_again(|folder| {
+            place.is_none_or(|place| {
+                paths::is_same(folder, place) || paths::is_inside(folder, place) || paths::is_inside(place, folder)
+            })
+        });
     }
 
     /// Refreshes the open folder on tab entry without wiping `recent`.
@@ -139,7 +161,7 @@ impl State {
         if !stale::is_changer(job.kind) {
             return;
         }
-        self.forget_folder_looks();
+        self.note_changed_looks(job);
         match job.kind {
             JobKind::Upload | JobKind::Replace | JobKind::Delete | JobKind::NewFolder => match &job.subject {
                 Subject::Path(path) => {
@@ -163,7 +185,7 @@ impl State {
                         || paths::is_inside(&self.dir, folder)
                         || paths::is_inside(folder, &self.dir)
                     {
-                        self.look_again();
+                        self.count_rows_again();
                         self.is_stale = true;
                     }
                 }
@@ -177,7 +199,7 @@ impl State {
                         || paths::is_inside(&self.dir, parent)
                         || paths::is_inside(parent, &self.dir)
                     {
-                        self.look_again();
+                        self.count_rows_again();
                         self.is_stale = true;
                     }
                 }
@@ -187,7 +209,7 @@ impl State {
                         || paths::is_inside(&self.dir, folder)
                         || paths::is_inside(folder, &self.dir)
                     {
-                        self.look_again();
+                        self.count_rows_again();
                         self.is_stale = true;
                     }
                 }

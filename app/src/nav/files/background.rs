@@ -65,7 +65,7 @@ impl State {
     /// When the resting cursor's item is read.
     pub fn until(&self) -> Option<Instant> {
         let item = self.rest.item.as_ref().filter(|_| !self.is_on_shelf() && !self.page.keeps_picture())?;
-        let is_unread = self.looks.get(item).is_none() && self.asked.as_ref() != Some(item);
+        let is_unread = self.looks.is_due(item) && self.asked.as_ref() != Some(item);
         (is_unread && self.lane.is_free()).then_some(self.rest.since + CURSOR_REST)
     }
 
@@ -127,6 +127,10 @@ impl State {
         match done {
             Done::Look { item, look } => {
                 self.looks.keep(item.clone(), look);
+                if self.asked.as_ref() != Some(&item) {
+                    // A job changed the folder after it was counted.
+                    self.looks.look_again(|kept| *kept == item);
+                }
                 let is_awaited = self.pending.as_ref() == Some(&item);
                 if is_awaited {
                     self.pending = None;
@@ -174,7 +178,8 @@ impl State {
         }
         let is_awaited = self.pending.as_ref() == Some(&item);
         let is_due = is_awaited || now.saturating_duration_since(self.rest.since) >= CURSOR_REST;
-        let is_unread = self.looks.get(&item).is_none_or(|look| is_awaited && look.is_deferred());
+        let is_deferred = || self.looks.get(&item).is_some_and(Look::is_deferred);
+        let is_unread = self.looks.is_due(&item) || (is_awaited && is_deferred());
         if is_due && is_unread {
             if self.asked.as_ref() != Some(&item) {
                 return self.look_at(app, item);
