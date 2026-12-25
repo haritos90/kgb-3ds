@@ -129,6 +129,29 @@ fn an_archive_over_one_file_replaces_it() {
     assert_eq!((value(&facts, "Replaces"), value(&facts, "Unpacks into")), (Some(mine), None));
 }
 
+/// Unpacks into `folder`, or onto one file, of an archive.
+fn unpacks(from: &str, to: &str) -> [String; 3] {
+    [
+        download("a.zip", "/a.zip"),
+        step("extractFile", &["file", "/a.zip", "input", from, "output", to]),
+        step("deleteFile", &["file", "/a.zip"]),
+    ]
+}
+
+#[test]
+fn a_folder_is_never_named_as_replaced() {
+    let aside = step("move", &["old", "/lamp", "new", "/lamp-old"]);
+    let onto = step("move", &["old", LANTERN, "new", "/lamp"]);
+    let cases = [("aside", [&[aside], &unpacks("^lamp", "/lamp")[..]].concat()), ("onto", vec![onto])];
+    for (test, steps) in cases {
+        let mut bench = placed(&format!("store-folder-{test}"), &[with_steps(&steps)], &PLAIN);
+        bench.app.sd.mkdirs("/lamp").unwrap();
+        let (lines, facts) = told(&mut bench);
+        assert!(!lines.iter().any(|line| line.starts_with("Replaces")), "{test}: {lines:?}");
+        assert_eq!(value(&facts, "Unpacks into"), (test == "aside").then_some("/lamp"), "{facts:?}");
+    }
+}
+
 #[test]
 fn a_file_replaced_past_undo_is_red_and_one_undo_keeps_is_not() {
     let mine = "/3ds/mine.3dsx";

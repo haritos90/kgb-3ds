@@ -127,17 +127,14 @@ impl<'a> Claims<'a> {
         files.any(|path| !self.is_own(path, by_hand) && self.fs.stat(path).is_ok())
     }
 
-    /// Others' files that `effects` replace and undo cannot keep.
+    /// Others' files among `replaced` that undo cannot keep.
     #[optimize(size)]
-    pub fn lost(&self, effects: &[Effect<'_>]) -> Vec<String> {
+    pub fn lost(&self, replaced: &[String]) -> Vec<String> {
         let (mut room, mut lost) = (self.room, Vec::new());
-        for effect in effects {
-            let (Effect::Covers(path) | Effect::Fills(path) | Effect::Moves { to: path, .. }) = *effect else {
-                continue;
-            };
-            let Some(old) = self.fs.stat(path).ok().filter(|found| !found.is_folder) else { continue };
+        for path in replaced {
+            let Ok(old) = self.fs.stat(path) else { continue };
             if !room.takes(&Item::stored(Kind::Replaced, path, false, old.size)) && !self.is_own(path, &[]) {
-                lost.push(path.into());
+                lost.push(path.clone());
             }
         }
         lost
@@ -244,7 +241,13 @@ impl Offered {
         let gone = plan.as_ref().map_or_default(|plan| plan.gone(is_folder)).into_iter();
         let gone = gone.filter(|path| !claims.is_absent(path));
         let gone = gone.map(|path| Gone { is_folder: is_folder(&path), path }).collect();
-        let lost = claims.lost(&effects);
+        let is_file = |path: &&str| claims.fs.stat(path).is_ok_and(|found| !found.is_folder);
+        let written = effects.iter().filter_map(|effect| match *effect {
+            Effect::Covers(path) | Effect::Fills(path) | Effect::Moves { to: path, .. } => Some(path),
+            Effect::Deletes(_) | Effect::Removes(_) => None,
+        });
+        let replaced: Vec<String> = written.filter(is_file).map(Into::into).collect();
+        let lost = claims.lost(&replaced);
         // Without the list, no app's files can be spared.
         let folders = others.map_or_default(|_| claims.unplaced(wanted, &effects));
         let is_beside = |path: &&String| folders.iter().any(|folder| paths::is_inside(folder, path));
@@ -260,6 +263,7 @@ impl Offered {
             hosts: found,
             there,
             gone,
+            replaced,
             lost,
             agreed,
             has_undo,

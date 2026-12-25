@@ -77,6 +77,8 @@ pub struct Offered {
     pub there: Vec<String>,
     /// What it deletes, by the card's present names.
     pub gone: Vec<Gone>,
+    /// The card's files that it may write over.
+    pub replaced: Vec<String>,
     /// Files it replaces that undo has no room for.
     pub lost: Vec<String>,
     /// What a yes lets its archives write over.

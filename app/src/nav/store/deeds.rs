@@ -203,24 +203,22 @@ pub fn named(offered: &Offered) -> Vec<Change<'_>> {
     warned.into_iter().chain(unplaced(offered)).chain(taken).collect()
 }
 
-/// What `effect` changes on the card `offered` was read from.
+fn has(among: &[String], path: &str) -> bool {
+    among.iter().any(|own| paths::is_same(own, path))
+}
+
+/// What `effect` changes where the card has no file.
 #[optimize(size)]
-fn changed<'a>(effect: Effect<'a>, offered: &Offered) -> Vec<Change<'a>> {
-    let has = |among: &[String], path: &str| among.iter().any(|own| paths::is_same(own, path));
-    let is_there = |path: &str| has(&offered.there, path);
-    let replaces = |path: &str| if has(&offered.lost, path) { Deed::Loses } else { Deed::Replaces };
-    let one = |deed, path| vec![Change { deed, path, to: None }];
-    match effect {
-        // `gone` tells these by the card's names.
-        Effect::Deletes(_) | Effect::Removes(_) => Vec::new(),
-        Effect::Covers(path) => one(if is_there(path) { replaces(path) } else { Deed::Writes }, path),
-        // A folder is never told as there.
-        Effect::Fills(path) => one(if is_there(path) { replaces(path) } else { Deed::Unpacks }, path),
-        Effect::Moves { from, to } => {
-            let moved = Change { deed: Deed::Moves, path: from, to: Some(to) };
-            is_there(to).then(|| Change { deed: replaces(to), path: to, to: None }).into_iter().chain([moved]).collect()
-        }
-    }
+fn changed<'a>(effect: Effect<'a>, offered: &Offered) -> Option<Change<'a>> {
+    let (deed, path, to) = match effect {
+        // `gone` and `replaced` tell the rest.
+        Effect::Deletes(_) | Effect::Removes(_) => return None,
+        Effect::Covers(path) | Effect::Fills(path) if has(&offered.replaced, path) => return None,
+        Effect::Covers(path) => (Deed::Writes, path, None),
+        Effect::Fills(path) => (Deed::Unpacks, path, None),
+        Effect::Moves { from, to } => (Deed::Moves, from, Some(to)),
+    };
+    Some(Change { deed, path, to })
 }
 
 /// Everything `offered` changes, in the order of `DEEDS`.
@@ -237,8 +235,11 @@ pub fn changes(offered: &Offered) -> Vec<Change<'_>> {
         let is_same = |own: &Change| own.deed <= Deed::RemovesSystem && paths::is_same(own.path, change.path);
         is_deletion && warned.iter().any(is_same)
     };
-    let effects = plan.effects().into_iter().flat_map(|effect| changed(effect, offered));
+    let effects = plan.effects().into_iter().filter_map(|effect| changed(effect, offered));
     let gone = offered.gone.iter().map(|gone| Change { deed: gone.deed(), path: &gone.path, to: None });
+    let replaces = |path: &str| if has(&offered.lost, path) { Deed::Loses } else { Deed::Replaces };
+    let replaced = offered.replaced.iter().map(|path| Change { deed: replaces(path), path, to: None });
+    let effects = replaced.chain(effects);
     let plain: Vec<Change> = gone.chain(effects).filter(|change| !is_told(change)).chain(packages).collect();
     let mut all: Vec<Change> = warned.into_iter().chain(unplaced(offered)).chain(plain).collect();
     all.sort_by_key(|change| change.deed);
