@@ -46,7 +46,8 @@ fn room(total: usize, needed: i32) -> (usize, i32) {
 
 /// The leading `lines` that fit under `choices` rows.
 pub fn pick_lines(choices: usize, lines: Vec<Line>, language: Language) -> Vec<Line> {
-    let warned: Vec<Line> = lines.iter().filter(|line| matches!(line.tone, Tone::Bad | Tone::Warn)).cloned().collect();
+    let is_warned = |line: &&Line| line.is_bound || matches!(line.tone, Tone::Bad | Tone::Warn);
+    let warned: Vec<Line> = lines.iter().filter(is_warned).cloned().collect();
     // Only warnings take a row's place.
     let needed = flow(&warned, ALL_ROWS).rows() + i32::from(warned.len() < lines.len());
     leading(lines, room(choices, needed).1, language)

@@ -238,7 +238,7 @@ impl Run {
             let from = || screens::naming(Label::PlanHosts, &hosts, hosts.len(), language::locale());
             let from = (!hosts.is_empty()).then(|| Line::alone(from(), Tone::Muted));
             let done = deeds::lines(&deeds::all_changes(chosen)).into_iter().chain(from);
-            done.partition(|line| matches!(line.tone, Tone::Bad | Tone::Warn))
+            done.partition(|line| line.is_bound || matches!(line.tone, Tone::Bad | Tone::Warn))
         };
         let (others, from) = self.origins(chosen);
         let all = others.into_iter().chain(warnings).chain(self.extra.clone());

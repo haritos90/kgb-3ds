@@ -261,7 +261,7 @@ pub fn all_changes<'a>(chosen: &[&'a Offered]) -> Vec<Change<'a>> {
 /// What becomes of files that no store placed.
 fn fate(deed: Deed) -> Option<Line> {
     // More than one file: the archive alone can count them.
-    let many = |label, tone| Some(Line::alone(language::counted(label, 2), tone));
+    let many = |label, tone| Some(Line::bound(language::counted(label, 2), tone));
     match deed {
         Deed::Unplaced => many(Label::PromptModsUndo, Tone::Muted),
         Deed::LosesUnplaced => many(Label::PromptModsForever, Tone::Bad),

@@ -5,8 +5,9 @@ mod support;
 
 use support::*;
 use ui::canvas::record;
+use ui::lang::Language;
 use ui::model::*;
-use ui::screens::BOTTOM;
+use ui::screens::{BOTTOM, pick_lines, sheet_lines};
 
 /// A choice's height, and its mark.
 const ROW_HEIGHT: usize = 20;
@@ -95,4 +96,42 @@ fn a_sheet_of_picks_shows_every_line_it_was_given() {
             assert!(drawn.iter().any(|text| text.text.starts_with(&start)), "{name} leaves out {}", line.text);
         }
     }
+}
+
+/// How often `kept` starts like `warning`, and like `fate`.
+fn told(kept: &[Line], warning: &str, fate: &str) -> (usize, usize) {
+    let start: String = warning.chars().take(12).collect();
+    let count = |start: &str| kept.iter().filter(|line| line.text.starts_with(start)).count();
+    (count(&start), count(fate))
+}
+
+#[test]
+fn a_cut_list_keeps_a_warning_and_its_fate_together_or_neither() {
+    let fate = "Undo puts them back";
+    let short = "Overwrites files in lantern".to_string();
+    let long = format!("Overwrites files in {}", "a long folder name ".repeat(6));
+    for warning in [short, long] {
+        for (before, after) in (0..5).flat_map(|before| (0..5).map(move |after| (before, after))) {
+            let line = |at: usize| Line::alone(format!("Writes {at}.bin"), Tone::Warn);
+            let mut lines: Vec<Line> = (0..before).map(line).collect();
+            lines.extend([Line::alone(warning.clone(), Tone::Warn), Line::bound(fate, Tone::Muted)]);
+            lines.extend((0..after).map(|at| Line::alone(format!("Unpacks {at}.bin"), Tone::Plain)));
+            let cut = (1..=6).map(|rows| pick_lines(rows, lines.clone(), Language::DEFAULT));
+            for kept in cut.chain([sheet_lines(lines.clone(), Language::DEFAULT)]) {
+                let (warnings, fates) = told(&kept, &warning, fate);
+                assert_eq!(warnings > 0, fates == 1, "{before} before, {after} after: {kept:?}");
+                assert!(before > 0 || warnings > 0, "the first warning goes last: {kept:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_bound_line_takes_a_rows_place_as_its_warning_does() {
+    let lines = vec![
+        Line::alone("Overwrites files in lantern", Tone::Warn),
+        Line::bound("Undo puts them back", Tone::Muted),
+        Line::alone("Unpacks a.bin", Tone::Plain),
+    ];
+    assert_eq!(pick_lines(5, lines.clone(), Language::DEFAULT), lines);
 }

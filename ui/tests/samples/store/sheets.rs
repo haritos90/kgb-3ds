@@ -95,15 +95,36 @@ fn both() -> Vec<Choice> {
     vec![script(TITLE, Some("3.4 MB")), script(FILE, Some("2.9 MB"))]
 }
 
+/// The folder an archive fills, and its files' fate.
+fn unplaced_lines(has_undo: bool) -> [Line; 2] {
+    let folder = named(Label::PlanUnplaced, &["lantern"]);
+    if has_undo {
+        [warned(folder), Line::bound(counted(Label::PromptModsUndo, 2), Tone::Muted)]
+    } else {
+        [red(folder), Line::bound(counted(Label::PromptModsForever, 2), Tone::Bad)]
+    }
+}
+
 /// An archive over the app's folder, which no store placed.
 fn unplaced(has_undo: bool) -> BottomScreen {
-    let folder = named(Label::PlanUnplaced, &["lantern"]);
+    let lines = unplaced_lines(has_undo).into_iter().chain([muted(named(Label::PlanHosts, &[HOST]))]).collect();
+    run((Label::PromptUpdateOne, Label::ButtonReplace), "Lantern Sync 1.1.0 → 1.2.0", vec![archive()], 0, lines)
+}
+
+/// The same among many scripts, with more than fits.
+fn unplaced_of_many() -> BottomScreen {
+    let lines = unplaced_lines(true).into_iter().chain(file_lines(Label::PlanWrites)).collect();
+    run((Label::PromptUpdateOne, Label::ButtonReplace), "Lantern Sync 1.1.0 → 1.2.0", many(), 3, lines)
+}
+
+/// A file moved first, then deleted, by its old name.
+fn moved_and_deleted() -> BottomScreen {
     let lines = vec![
-        if has_undo { warned(folder) } else { red(folder) },
-        if has_undo { muted(counted(Label::PromptModsUndo, 2)) } else { red(counted(Label::PromptModsForever, 2)) },
+        red(named(Label::PlanDeletes, &["settings.bin"])),
+        plain(named(Label::PlanMoves, &["settings.bin"])),
         muted(named(Label::PlanHosts, &[HOST])),
     ];
-    run((Label::PromptUpdateOne, Label::ButtonReplace), "Lantern Sync 1.1.0 → 1.2.0", vec![archive()], 0, lines)
+    run(INSTALL, "Lantern Sync 1.2.0", vec![script(FILE, Some("2.9 MB"))], 0, lines)
 }
 
 fn archive() -> Choice {
@@ -435,6 +456,8 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         ("store-run-add-ons", add_ons()),
         ("store-run-unplaced", unplaced(true)),
         ("store-run-unplaced-lost", unplaced(false)),
+        ("store-run-unplaced-many", unplaced_of_many()),
+        ("store-run-moved-deleted", moved_and_deleted()),
         ("store-run-long", long()),
         ("store-run-loading", unread(false)),
         ("store-run-unread", unread(true)),

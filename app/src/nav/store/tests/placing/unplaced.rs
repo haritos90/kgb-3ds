@@ -152,6 +152,16 @@ fn no_folder_is_told_of_before_the_apps_here_are_known() {
 }
 
 #[test]
+fn what_becomes_of_the_files_stays_with_its_warning() {
+    let mut bench = by_hand("store-unplaced-extra", &MEMBERS, &unchecked());
+    let shown = wanted(bench.nav.store.homebrew.app(0).unwrap(), Running::of(&bench.app));
+    let extra = Line::alone("Not checked by this app", Tone::Plain);
+    let sheet = bench.nav.store.work.sheet(Kind::Run(Run::new(shown, Some(extra))));
+    bench.nav.open(Ask::Store(sheet));
+    assert_eq!(lines(&prompt(&mut bench))[..2], [TOLD, "Undo puts them back"]);
+}
+
+#[test]
 fn without_undo_the_first_question_is_red_and_the_run_asks_for_the_loss() {
     let settings = Settings { undo_space: no_undo(), ..unchecked() };
     let mut bench = by_hand("store-unplaced-lost", &MEMBERS, &settings);

@@ -26,16 +26,23 @@ pub struct Line {
     pub host: Option<String>,
     /// A path: a long one keeps its end.
     pub is_path: bool,
+    /// Shown only with the line above it.
+    pub is_bound: bool,
 }
 
 impl Line {
     pub fn new(text: impl Into<String>, tone: Tone) -> Line {
-        Line { text: text.into(), tone, is_alone: false, host: None, is_path: false }
+        Line { text: text.into(), tone, is_alone: false, host: None, is_path: false, is_bound: false }
     }
 
     /// A line that keeps its row to itself.
     pub fn alone(text: impl Into<String>, tone: Tone) -> Line {
         Line { is_alone: true, ..Line::new(text, tone) }
+    }
+
+    /// What the line above needs, on its own row.
+    pub fn bound(text: impl Into<String>, tone: Tone) -> Line {
+        Line { is_bound: true, ..Line::alone(text, tone) }
     }
 
     /// A path on its own row, in plain ink.

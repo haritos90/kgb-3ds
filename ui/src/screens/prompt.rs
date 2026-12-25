@@ -143,7 +143,7 @@ pub(super) struct Flowed {
 pub(super) fn flow(lines: &[Line], rows: i32) -> Flowed {
     let (mut x, mut row) = (LINE_LEFT, 0);
     let mut flowed = Flowed { runs: Vec::new(), left_out: Vec::new() };
-    for Line { text, tone, is_alone, host, is_path } in lines {
+    for Line { text, tone, is_alone, host, is_path, .. } in lines {
         let wrapped = |row: i32| match host {
             Some(host) => vec![link_row(Text::Body, host, text, ROOM)],
             None if *is_path => vec![path_ending(Text::Body, text, ROOM)],
@@ -182,16 +182,21 @@ pub(super) fn leading(mut lines: Vec<Line>, most: i32, language: Language) -> Ve
         return lines;
     }
     let room = most - 1;
-    while lines.len() > 1 && flow(&lines, ALL_ROWS).rows() > room {
-        lines.pop();
+    // The first line stays, with those bound to it.
+    let least = 1 + lines.iter().skip(1).take_while(|line| line.is_bound).count();
+    while lines.len() > least && flow(&lines, ALL_ROWS).rows() > room {
+        while lines.pop().is_some_and(|last| last.is_bound) {}
     }
-    // One line alone may still be too long.
-    if flow(&lines, ALL_ROWS).rows() > room
+    // The first line may still be too long.
+    let rest = lines.split_off(1);
+    let left = room - flow(&rest, ALL_ROWS).rows();
+    if flow(&lines, ALL_ROWS).rows() > left
         && let [Line { text, tone, .. }] = &lines[..]
     {
-        let rows = wrap_rows(Text::Body, text, ROOM, usize::try_from(room).unwrap_or(1));
+        let rows = wrap_rows(Text::Body, text, ROOM, usize::try_from(left).unwrap_or(0).max(1));
         lines = rows.into_iter().map(|row| Line::alone(row, *tone)).collect();
     }
+    lines.extend(rest);
     lines.push(Line::alone(language.text(Label::PlanGoesOn), Tone::Muted));
     lines
 }
