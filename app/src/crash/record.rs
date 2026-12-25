@@ -58,9 +58,48 @@ fn source(file: &str) -> &str {
     file.get(file.ceil_char_boundary(from)..).unwrap_or_default()
 }
 
-/// The first line of `said`.
+/// What std quotes that is code, not data.
+const QUOTED_CODE: [&str; 8] = [
+    "`Option::unwrap()`",
+    "`Result::unwrap()`",
+    "`Result::unwrap_err()`",
+    "`None`",
+    "`Ok`",
+    "`Err`",
+    "`left == right`",
+    "`left != right`",
+];
+
+/// `said` up to its first path, quote or list.
 fn plain(said: &str) -> &str {
-    said.split(char::is_control).next().unwrap_or_default()
+    let (mut code_ends, mut word_starts, mut before) = (0, 0, ' ');
+    for (at, letter) in said.char_indices() {
+        if at < code_ends {
+            continue;
+        }
+        let cut = match letter {
+            '`' => {
+                let rest = said.get(at..).unwrap_or_default();
+                let code = QUOTED_CODE.iter().find(|code| rest.starts_with(**code));
+                code_ends = code.map_or(0, |code| at + code.len());
+                code.is_none().then_some(at)
+            }
+            // A path may hold spaces: its end is unknown.
+            '/' | '\\' => Some(word_starts),
+            '"' | '[' => Some(at),
+            '\'' if !before.is_ascii_alphanumeric() => Some(at),
+            _ if letter.is_control() => Some(at),
+            _ => None,
+        };
+        if let Some(cut) = cut {
+            return said.get(..cut).unwrap_or_default();
+        }
+        if letter == ' ' {
+            word_starts = at + 1;
+        }
+        before = letter;
+    }
+    said
 }
 
 /// A panic's line, and whether the log told it.
@@ -133,6 +172,39 @@ impl Record {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_message_ends_before_its_first_path_quote_or_list() {
+        let whole = [
+            "index out of bounds: the len is 3 but the index is 7",
+            "called `Option::unwrap()` on a `None` value",
+            "assertion `left == right` failed: it doesn't fit",
+            "start byte index 9 is out of bounds for string of length 4",
+        ];
+        for said in whole {
+            assert_eq!(plain(said), said);
+        }
+        let rows = [
+            ("no /roms/My Game.gba there", "no "),
+            ("cannot open sdmc:/3ds/kgb/saves/My Game", "cannot open "),
+            ("GET https://example.com/a?token=b", "GET "),
+            ("My\\Game is gone", ""),
+            (
+                "called `Result::unwrap()` on an `Err` value: \"My Game\"",
+                "called `Result::unwrap()` on an `Err` value: ",
+            ),
+            ("cannot cut `My Game` at 3", "cannot cut "),
+            (
+                "byte index 1 is not a char boundary; it is inside 'é' (bytes 0..2)",
+                "byte index 1 is not a char boundary; it is inside ",
+            ),
+            ("FromUtf8Error { bytes: [77, 121] }", "FromUtf8Error { bytes: "),
+            ("assertion `left == right` failed\n  left: 1", "assertion `left == right` failed"),
+        ];
+        for (said, kept) in rows {
+            assert_eq!(plain(said), kept);
+        }
+    }
 
     #[test]
     fn a_place_names_no_folder_of_the_build() {

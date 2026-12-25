@@ -191,3 +191,13 @@ fn a_turn_waits_for_the_other_thread_but_not_for_good() {
     drop((second, third));
     assert!(!busy.load(Ordering::Relaxed));
 }
+
+#[test]
+fn neither_the_card_nor_the_log_gets_a_path_from_a_message() {
+    let sd = console("panics-private");
+    panics("panics-private", || panic!("cannot read {}", "/roms/gba/My Game.gba"));
+    let kept = String::from_utf8(sd.read_all(PANICS_FILE).unwrap()).unwrap();
+    assert!(kept.contains("cannot read …") && !kept.contains("roms") && !kept.contains("Game"), "{kept}");
+    let found = told(&sd);
+    assert!(found[0].ends_with(": cannot read …"), "{found:?}");
+}
