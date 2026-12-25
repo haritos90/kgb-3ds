@@ -12,6 +12,7 @@ use crate::config::Settings;
 use crate::host::{HostFs, HostSystem, Site};
 use crate::platform::{Fs, Space, Titles};
 use crate::state::{FinishedInstall, Kind, Phase, State, Subject, Transfer};
+use crate::title_id;
 
 const TITLE: u64 = 0x0004_0000_00AB_C000;
 const SITE: &str = "http://192.168.1.20";
@@ -182,6 +183,23 @@ fn tickets_and_homebrew_take_their_places() {
     rig.send(&format!("{SITE}/...x"));
     assert_eq!(std::fs::read(rig.root.join("...3dsx")).unwrap(), b"kept");
     assert_eq!(std::fs::read(rig.root.join("3ds/...3dsx")).unwrap(), program(64));
+}
+
+#[test]
+fn a_link_never_brings_this_app_though_it_runs_as_a_program() {
+    let rig = rig("ours");
+    assert_eq!(rig.system.own_title(), None);
+    // Its update title would run in its place.
+    let update = title_id::OWN | 0xE_0000_0000;
+    for (name, package) in
+        [("own.cia", cia(title_id::OWN)), ("update.cia", cia(update)), ("ticket.tik", ticket(title_id::OWN))]
+    {
+        let link = format!("{SITE}/{name}");
+        rig.body(&link, &package, Some(package.len() as u64));
+        rig.send(&link);
+        assert_eq!(rig.failure(name), Some(Failure::UnsignedRelease), "{name}");
+    }
+    assert!(rig.installed().is_empty());
 }
 
 #[test]

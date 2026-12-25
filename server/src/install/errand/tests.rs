@@ -12,6 +12,7 @@ use crate::host::{HostFs, HostSystem};
 use crate::install::prefix::cia;
 use crate::platform::{Media, Title, Titles};
 use crate::state::FinishedInstall;
+use crate::title_id;
 
 const TITLE: u64 = 0x0004_0000_0009_9900;
 
@@ -135,6 +136,7 @@ fn a_package_that_may_not_install_ends_the_errand() {
     (system.own, system.replaces) = (Some((TITLE, Media::Sd)), true);
     let rig = rig("refused", system);
     std::fs::write(rig.root.join("own.cia"), cia(TITLE)).unwrap();
+    std::fs::write(rig.root.join("app.cia"), cia(title_id::OWN)).unwrap();
     std::fs::write(rig.root.join("bad.cia"), vec![0; 0x2300]).unwrap();
     let of = |path: &'static str| {
         rig.run(move |turn| turn.install(path, "sample.cia", &mut |_, _, _| Ok(())).map(drop))
@@ -142,6 +144,7 @@ fn a_package_that_may_not_install_ends_the_errand() {
             .map(|fault| fault.failure)
     };
     assert_eq!(of("/own.cia"), Some(Failure::RunningAppReplace));
+    assert_eq!(of("/app.cia"), Some(Failure::RunningAppReplace), "whatever it runs as");
     assert_eq!(of("/bad.cia"), Some(Failure::InvalidCiaHeader));
     assert_eq!(of("/none.cia"), Some(Failure::NotFound));
     assert!(rig.system.titles(false).unwrap().is_empty());
