@@ -91,9 +91,12 @@ impl Work<'_, '_> {
         // What is gone or unreadable is not lost.
         let found = self.turn.fs().stat(path).ok().filter(|found| !found.is_folder)?;
         let holder = self.owned.holder(self.turn.fs(), path, &self.placed);
+        let is_moved = self.placed.nearest(path).is_some();
         // A yes to a move allows nothing else.
         let is_named = || match goes {
-            Goes::Away => self.is_told_gone(&before, self.placed.nearest(path).is_some()),
+            // Told to go with a folder that then stayed.
+            Goes::Away if is_moved && self.consent.is_kept(path) => false,
+            Goes::Away => self.is_told_gone(&before, is_moved),
             Goes::Elsewhere => self.is_named(&before),
         };
         let is_told = match &holder {

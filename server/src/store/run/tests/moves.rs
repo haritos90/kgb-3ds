@@ -128,6 +128,40 @@ fn a_yes_to_a_move_is_none_to_an_archive_before_it() {
 }
 
 #[test]
+fn a_file_moved_into_a_folder_that_was_kept_is_asked_about() {
+    let other = ("downloadFile", &["file", "https://example.com/b.zip", "output", "/b.zip"][..]);
+    let delete_other = ("deleteFile", &["file", "/b.zip"][..]);
+    let one = extract(&["file", "/a.zip", "input", "", "output", "/t/"]);
+    let two = extract(&["file", "/b.zip", "input", "", "output", "/t/"]);
+    let remove = ("rmdir", &["directory", "/t"][..]);
+    let folder = ("move", &["old", "/saves", "new", "/t"][..]);
+    let file = ("move", &["old", "/mine", "new", "/t/b"][..]);
+    for origin in [Origin::Table, Origin::Added("1".into())] {
+        for (test, moves) in [("folder", folder), ("file", file)] {
+            let rig = rig(&format!("moved-then-kept-{test}-{}", origin.is_signed()));
+            rig.serve("/a.zip", &zip(&[("b", b"new")]));
+            rig.serve("/b.zip", &zip(&[("c", b"new")]));
+            for path in ["mine", "saves/b", "saves/c"] {
+                rig.put(path, "mine");
+            }
+            let steps = [ARCHIVE, other, moves, remove, one, two, DELETE_ARCHIVE, delete_other];
+            let mut order = Order { origin: origin.clone(), ..order("Sample", "a", &steps) };
+            order.named = vec!["/saves".into(), "/mine".into()];
+            order.gone = order.plan.gone(|path| matches!(path, "/saves" | "/t"));
+            assert!(order.gone.iter().any(|gone| gone == moves.1[1]), "{test}: {:?}", order.gone);
+            let follow = rig.start_unnamed(order);
+            assert_eq!(answer(&follow, false), Ask::Remove(listed(&["/t"])), "{test}");
+            // The second archive too, though the first filled the folder.
+            for path in if test == "folder" { &["/t/b", "/t/c"][..] } else { &["/t/b"] } {
+                let Ask::Theirs(asked) = answer(&follow, true) else { panic!("{test}: another question") };
+                assert_eq!(asked.first.iter().map(|held| held.path.as_str()).collect::<Vec<_>>(), [*path], "{test}");
+            }
+            assert_eq!(rig.end(&follow), Ok(()), "{test}");
+        }
+    }
+}
+
+#[test]
 fn an_added_store_names_a_moved_file_in_a_folder_that_goes() {
     let rig = rig("moved-then-removed-around");
     rig.put("mine", "mine");

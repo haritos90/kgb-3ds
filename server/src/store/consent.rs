@@ -17,6 +17,8 @@ pub struct Consent<'a> {
     named: Vec<&'a str>,
     /// Folders asked about, and whether they may go.
     folders: Vec<(String, bool)>,
+    /// Folders that were to stay, whatever fills them later.
+    kept: Vec<String>,
     /// Files of others it may change, folded.
     files: HashSet<String>,
     /// Those that it was told will go for good.
@@ -25,7 +27,13 @@ pub struct Consent<'a> {
 
 impl<'a> Consent<'a> {
     pub fn new(plan: &'a Plan) -> Consent<'a> {
-        Consent { named: plan.guarded(), folders: Vec::new(), files: HashSet::new(), lost: HashSet::new() }
+        Consent {
+            named: plan.guarded(),
+            folders: Vec::new(),
+            kept: Vec::new(),
+            files: HashSet::new(),
+            lost: HashSet::new(),
+        }
     }
 
     /// Whether changing `path` needs a question; an extraction fills `into`.
@@ -41,6 +49,9 @@ impl<'a> Consent<'a> {
 
     /// Keeps the answer about `folders`.
     pub fn answered(&mut self, folders: Vec<String>, may_go: bool) {
+        if !may_go {
+            self.kept.extend(folders.iter().cloned());
+        }
         self.folders.extend(folders.into_iter().map(|folder| (folder, may_go)));
     }
 
@@ -51,6 +62,11 @@ impl<'a> Consent<'a> {
     /// Whether `folder` was to stay.
     pub fn is_refused(&self, folder: &str) -> bool {
         self.folders.iter().any(|(known, may_go)| !may_go && paths::is_same(known, folder))
+    }
+
+    /// Whether `path` lies in a folder that was to stay.
+    pub fn is_kept(&self, path: &str) -> bool {
+        self.kept.iter().any(|folder| paths::is_inside(folder, path))
     }
 
     /// Whether `file` of others, folded, may change.
