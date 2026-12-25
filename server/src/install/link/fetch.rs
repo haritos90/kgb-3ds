@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use super::address::Hop;
 use super::going::Going;
 use super::proof::{self, Decision, Proof};
-use super::{Address, Incoming, MOST_LINK_BYTES, MOST_REDIRECTS, carried, logged, part};
+use super::{Address, Incoming, MOST_LINK_BYTES, MOST_REDIRECTS, carried, logged, part, shown_host};
 use crate::failure::{Failure, Fault, Result};
 use crate::homebrew::fetch::FetchError;
 use crate::install::saves::Left;
@@ -79,7 +79,7 @@ pub(super) struct Heard<'a> {
     pub asked: Option<&'a Proof>,
     /// The link as sent, before any redirect.
     pub from: &'a Address,
-    pub host: &'a str,
+    pub link: &'a str,
     /// Where this answer came from, after any redirect.
     pub hop: Hop,
 }
@@ -196,8 +196,8 @@ impl Installer {
                 match answer {
                     Answer::Moved(location) => moved = Some(location),
                     Answer::Body { length, body, said } => {
-                        let (asked, host) = (asked.as_ref(), address.host.as_str());
-                        let heard = Heard { length, said: &said, asked, from: &from, host, hop: address.hop_digest() };
+                        let (asked, link) = (asked.as_ref(), url.as_str());
+                        let heard = Heard { length, said: &said, asked, from: &from, link, hop: address.hop_digest() };
                         ended = Some(self.answered(at, &heard, body, going, running, kept));
                     }
                 }
@@ -229,7 +229,7 @@ impl Installer {
         match proof::decide(heard.asked, heard.said, heard.length, &heard.hop) {
             Decision::Refuse => {
                 let status = u32::from(heard.said.status);
-                Err(Short::Over(FetchError::Status(status, Some(heard.host.into())).fault()))
+                Err(Short::Over(FetchError::Status(status, shown_host(heard.link)).fault()))
             }
             Decision::Again => Err(Short::Unjoined),
             Decision::Start if going.as_deref().is_some_and(Going::is_stream) => Err(Short::Unjoined),

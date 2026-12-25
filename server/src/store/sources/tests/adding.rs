@@ -122,10 +122,11 @@ fn a_store_never_read_is_named_by_its_file_without_hidden_letters() {
         ("?token=secret", "store.example.org"),
         ("user:secret@host", "store.example.org"),
     ];
-    for (at, (file, name)) in names.into_iter().enumerate() {
+    let names = names.map(|(file, name)| (format!("https://store.example.org/{file}"), name));
+    for (at, (link, name)) in names.into_iter().chain([("https://to/ken@host".into(), "***")]).enumerate() {
         let shop = shop(&format!("named-{at}"));
-        shop.sources.add(&format!("https://store.example.org/{file}"), Reach::Anywhere).unwrap();
-        assert_eq!(shop.sources.list()[0].title, name, "{file}");
+        shop.sources.add(&link, Reach::Anywhere).unwrap();
+        assert_eq!(shop.sources.list()[0].title, name, "{link}");
     }
 }
 

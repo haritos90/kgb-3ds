@@ -160,6 +160,25 @@ fn an_unreadable_host_ends_at_the_first_letter_no_host_holds() {
 }
 
 #[test]
+fn a_host_that_may_start_a_token_is_not_named() {
+    let cases = [
+        ("https://to/ken@files.example.com/a.cia", Some("***")),
+        ("https://to/ken%40files.example.com/a.cia", Some("***")),
+        ("https://to/ken\u{ff20}files.example.com/a.cia", Some("***")),
+        ("https://to/ken?x@files.example.com/a.cia", Some("***")),
+        ("http://https//token@files.example.com/a.cia", Some("https")),
+        ("https://user:80/pass@files.example.com/a.cia", Some("user")),
+        ("https://example.org/pkg@1.2.3/a.cia", Some("example.org")),
+        ("http://192.168.1.20:8080/a@b.cia", Some("192.168.1.20")),
+        ("http://nas/a.cia", Some("nas")),
+        ("https://to:ken@files.example.com/a.cia", None),
+    ];
+    for (link, wanted) in cases {
+        assert_eq!(shown_host(link).as_deref(), wanted, "{link}");
+    }
+}
+
+#[test]
 fn no_typed_link_shows_a_part_of_its_password() {
     let starts = [
         "https://",
@@ -196,10 +215,10 @@ fn no_typed_link_shows_a_part_of_its_password() {
                     let typed = format!("{start}{user}{colon}left{odd}right{at}{host}{end}");
                     let link = &check(&typed, &Own::default()).unwrap()[0].link;
                     for link in [&typed, link] {
-                        let file = shown_file(link).unwrap_or_default();
+                        let (file, host) = (shown_file(link).unwrap_or_default(), shown_host(link).unwrap_or_default());
                         for part in ["left", "right"] {
                             assert!(!logged(link).contains(part), "{link:?} shows {}", logged(link));
-                            assert!(!file.contains(part), "{link:?} names {file}");
+                            assert!(!file.contains(part) && !host.contains(part), "{link:?} names {host} {file}");
                         }
                     }
                 }

@@ -23,6 +23,8 @@ pub struct Linked<'a, 'n> {
     pub sockets: &'a dyn Sockets,
     pub names: &'n mut Names<'a>,
     pub target: &'n Target,
+    /// The host as the Log shows it.
+    pub named: &'n str,
     pub watch: &'a Watch<'a>,
     pub random: ConsoleRandom<'a>,
     pub notes: Option<&'a Notes>,
@@ -57,7 +59,7 @@ impl<'a> Dial for Linked<'a, '_> {
 
     fn agreed(&mut self, suite: Suite) {
         if let Some(notes) = self.notes {
-            notes.locked().push(Note::https_request(&self.target.host, &format!("TLS 1.2, {}", suite.name())));
+            notes.locked().push(Note::https_request(self.named, &format!("TLS 1.2, {}", suite.name())));
         }
     }
 }

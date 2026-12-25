@@ -1,7 +1,7 @@
 //! Remote install: its chooser, question and install.
 
 use server::failure::{Failure, Fault};
-use server::install::link::{Address, Verdict, hides_file, logged};
+use server::install::link::{Verdict, last_part, logged, shown_host};
 use server::platform::Worker;
 use server::state::{Note, State};
 use ui::Label;
@@ -86,28 +86,18 @@ pub(super) fn refused(app: &App, link: &str, fault: Fault) -> Ask {
     Ask::Blocked { name, why: Blocked::Install(failure) }
 }
 
-/// The last part of `link`'s path, unless that stays hidden.
-fn file_name(link: &str, path: &str) -> String {
-    let path = path.split('?').next().filter(|_| !hides_file(link)).unwrap_or_default();
-    path.trim_end_matches('/').rsplit('/').next().unwrap_or_default().to_string()
-}
-
 /// Up to `most` link rows, then how many more.
 fn rows<S: AsRef<str>>(links: &[S], most: usize) -> Vec<Line> {
-    let parsed = |link: &S| Address::parse(link.as_ref()).ok();
     // A lone link: its host, then its name below.
     if let [link] = links
-        && let Some(address) = parsed(link)
+        && let Some(host) = shown_host(link.as_ref())
     {
-        let name = Some(file_name(link.as_ref(), &address.path)).filter(|name| !name.is_empty());
-        return [Line::link(address.host, "")]
-            .into_iter()
-            .chain(name.map(|name| Line::new(name, Tone::Plain)))
-            .collect();
+        let name = Some(last_part(link.as_ref())).filter(|name| !name.is_empty());
+        return [Line::link(host, "")].into_iter().chain(name.map(|name| Line::new(name, Tone::Plain))).collect();
     }
     let fits = if links.len() <= most { links.len() } else { most - 1 };
-    let row = |link: &S| match parsed(link) {
-        Some(address) => Line::link(address.host, file_name(link.as_ref(), &address.path)),
+    let row = |link: &S| match shown_host(link.as_ref()) {
+        Some(host) => Line::link(host, last_part(link.as_ref())),
         None => Line::new(logged(link.as_ref()), Tone::Plain),
     };
     let more = links.len() - fits;

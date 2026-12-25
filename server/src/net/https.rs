@@ -71,7 +71,7 @@ pub fn get<T>(
         let target = Target::parse(&url).ok_or_else(|| unencrypted(trust, followed, &url))?;
         reach.note(Note::https_request(&target.host, CLIENT));
         let talk = |stream: Stream<'_, _>| ask(stream, &target, &agent, watch, sink);
-        match checked(reach, &target, trust, watch, talk)? {
+        match checked(reach, &target, &target.host, trust, watch, talk)? {
             Reply::Read(value) => return Ok(value),
             Reply::Moved(location, back) if followed < MOST_REDIRECTS => (url, sink) = (follow(&url, &location), back),
             Reply::Moved(..) => break,
@@ -100,10 +100,11 @@ fn unencrypted(trust: Trust, followed: usize, url: &str) -> FetchError {
     }
 }
 
-/// Talks once to `target`, checked by `trust`, heeding `watch`.
+/// Talks once to `target`, called `named` in the Log.
 pub fn checked<'w, R: Reach + 'w, T>(
     reach: &mut R,
     target: &Target,
+    named: &str,
     trust: Trust,
     watch: &'w Watch<'w>,
     talk: impl FnOnce(Stream<'_, R::Socket<'w>>) -> Result<T, FetchError>,
@@ -111,7 +112,7 @@ pub fn checked<'w, R: Reach + 'w, T>(
     let mut random = reach.random()?;
     let socket = reach.connect(target, watch)?;
     let (tried, verdict) = open(socket, &target.host, trust, reach.anchors(), &mut random, talk);
-    tell(reach, &target.host, verdict);
+    tell(reach, named, verdict);
     ended(tried, trust)
 }
 

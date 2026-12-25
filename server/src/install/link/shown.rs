@@ -58,10 +58,15 @@ fn password_at(plain: &str) -> Option<usize> {
     Some(plain.len() - typed.len() + at + letter.len_utf8())
 }
 
+/// `link`'s scheme with its slashes, and what follows.
+fn parts(link: &str) -> (&str, &str) {
+    link.split_at(scheme_of(link).map_or(0, |scheme| scheme.len() + "://".len()))
+}
+
 /// `link` without credentials, query, fragment or a possible password.
 #[optimize(size)]
 pub fn logged(link: &str) -> Cow<'_, str> {
-    let (scheme, rest) = link.split_at(scheme_of(link).map_or(0, |scheme| scheme.len() + "://".len()));
+    let (scheme, rest) = parts(link);
     let plain = bare(rest);
     let authority = authority_of(plain);
     let Some((at, after)) = last_at(rest) else {
@@ -84,13 +89,30 @@ pub fn logged(link: &str) -> Cow<'_, str> {
 }
 
 /// Whether `logged` hides the last part of `link`'s path.
-pub fn hides_file(link: &str) -> bool {
+fn hides_file(link: &str) -> bool {
     logged(link).trim_end_matches('/').rsplit('/').next().is_some_and(|last| last.contains(HIDDEN))
 }
 
 /// The file `link` names, unless its name stays hidden.
 pub fn shown_file(link: &str) -> Option<String> {
     Address::parse(link).ok()?.file_name().filter(|_| !hides_file(link))
+}
+
+/// `link`'s last part as typed, unless that stays hidden.
+pub fn last_part(link: &str) -> String {
+    let path = Address::parse(link).ok().filter(|_| !hides_file(link)).map_or_default(|address| address.path);
+    let path = path.split('?').next().unwrap_or_default();
+    path.trim_end_matches('/').rsplit('/').next().unwrap_or_default().to_string()
+}
+
+/// The host `link` asks, unless a token may start there.
+pub fn shown_host(link: &str) -> Option<String> {
+    let host = Address::parse(link).ok()?.host;
+    let (_, rest) = parts(link);
+    // After a user name there would be a colon.
+    let is_token = |at: usize| !host.contains('.') && !is_scheme(&host) && !has_colon(&rest[..at]);
+    let is_hidden = last_at(rest).is_some_and(|(at, _)| is_token(at));
+    Some(if is_hidden { HIDDEN.into() } else { host })
 }
 
 #[cfg(test)]

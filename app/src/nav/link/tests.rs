@@ -195,6 +195,8 @@ fn a_mistyped_link_that_reads_as_another_hides_its_password() {
         ("https//user:leftright@files.example.com/a.cia", "https", "a.cia"),
         ("https://user:80/right@files.example.com", "user", ""),
         ("https://user:80/right@files.example.com/", "user", ""),
+        ("https://left/right@files.example.com/a.cia", "***", "a.cia"),
+        ("https://left/right@files.example.com", "***", ""),
     ];
     for (at, (link, host, file)) in links.into_iter().enumerate() {
         let mut bench = on(&format!("link-misread-{at}"), Tab::Home);

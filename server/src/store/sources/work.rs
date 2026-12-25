@@ -11,7 +11,7 @@ use crate::card::{self, dirs, part_path};
 use crate::config::Check;
 use crate::failure::{Failure, Fault, Result};
 use crate::homebrew::schedule::{Moment, is_due};
-use crate::install::link::{Address, shown_file};
+use crate::install::link::{shown_file, shown_host};
 use crate::lock::LockExt;
 use crate::paths;
 use crate::state::{Active, Job, Kind, Reach, Subject};
@@ -53,7 +53,7 @@ fn put_first(asks: &mut Vec<Ask>, ask: Ask) {
 /// What a store is called before its file is read.
 fn called(link: &str) -> String {
     let name = shown_file(link).map(|name| named(&name)).filter(|name| !name.is_empty());
-    name.or_else(|| Address::parse(link).ok().map(|address| address.host)).unwrap_or_default()
+    name.or_else(|| shown_host(link)).unwrap_or_default()
 }
 
 /// `text` as the address of a store that may join.

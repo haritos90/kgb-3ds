@@ -183,6 +183,15 @@ fn every_host_of_a_fetch_is_checked_by_its_own_name() {
 }
 
 #[test]
+fn a_check_is_logged_under_the_name_given() {
+    let made = Made::new();
+    let mut sites = Sites::new(&made, |host| moving(&made, host));
+    let (target, watch) = (Target::parse(URL).unwrap(), Watch::new(&never, LINK_HEAD_TIMEOUT));
+    checked(&mut sites, &target, "***", Trust::Public, &watch, |_| Ok(())).unwrap();
+    assert_eq!((sites.names(), sites.verdicts()), (vec![FIRST.into()], vec![Note::certificate_checked("***")]));
+}
+
+#[test]
 fn a_repeated_fetch_logs_its_request_and_no_second_check() {
     let made = Made::new();
     let request = |host: &str| Note::https_request(host, CLIENT);
@@ -314,7 +323,7 @@ fn a_checked_link_talks_once_and_only_to_a_proven_host() {
     let made = Made::new();
     let ask = |sites: &mut Sites<'_>| {
         let (target, watch) = (Target::parse(URL).unwrap(), Watch::new(&never, LINK_HEAD_TIMEOUT));
-        checked(sites, &target, Trust::Public, &watch, |stream| {
+        checked(sites, &target, &target.host, Trust::Public, &watch, |stream| {
             response::ask(stream, "GET /file HTTP/1.1\r\n\r\n", &watch).map(|response| response.status)
         })
     };

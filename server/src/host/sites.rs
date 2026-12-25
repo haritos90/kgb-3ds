@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use crate::failure::Failure;
 use crate::homebrew::fetch::FetchError;
 use crate::homebrew::response::ask_link;
-use crate::install::link::Address;
+use crate::install::link::shown_host;
 use crate::lock::LockExt;
 use crate::net::waits::{Deadline, FETCH_TIMEOUT, Waited, Watch};
 use crate::platform::{Answer, Rest, STATUS_OK, STATUS_PARTIAL, STATUS_PAST_END, Said};
@@ -256,9 +256,10 @@ impl Sites {
             Some(Site::Steps(steps)) => steps.get(n).or_else(|| steps.last()).cloned(),
             other => other,
         };
-        let host = Address::parse(link).map_or_default(|address| address.host);
         let (bytes, length, pause) = match site {
-            None | Some(Site::Steps(_)) => return Err(io::Error::other(FetchError::Status(NOT_FOUND, Some(host)))),
+            None | Some(Site::Steps(_)) => {
+                return Err(io::Error::other(FetchError::Status(NOT_FOUND, shown_host(link))));
+            }
             Some(Site::Moved(location)) => return take(Answer::Moved(location)),
             Some(Site::Body { bytes, length }) => (bytes, length, None),
             Some(Site::Paused { bytes, at, go }) => {
@@ -267,12 +268,12 @@ impl Sites {
             }
             Some(Site::Dripped { wire, every }) => {
                 let drip = Drip { wire, at: 0, every, watch };
-                return ask_link(drip, &host, &format!("GET {link} HTTP/1.1\r\n\r\n"), watch, take)
+                return ask_link(drip, link, &format!("GET {link} HTTP/1.1\r\n\r\n"), watch, take)
                     .map_err(io::Error::other)?;
             }
             Some(Site::File(served)) => {
                 let wire = Wire { bytes: served.wire(rest, n), at: 0 };
-                return ask_link(wire, &host, &format!("GET {link} HTTP/1.1\r\n\r\n"), watch, take)
+                return ask_link(wire, link, &format!("GET {link} HTTP/1.1\r\n\r\n"), watch, take)
                     .map_err(io::Error::other)?;
             }
             Some(Site::Handshake { every }) => {

@@ -199,15 +199,16 @@ impl Write for Drip<'_> {
 
 /// The site that answers in these tests.
 const HOST: &str = "site.example";
+const LINK: &str = "https://site.example/a.cia";
 
 /// The body a link over `drip` gives, or why not.
-fn asked(drip: Drip<'_>, watch: &Watch<'_>) -> Result<Vec<u8>, FetchError> {
+fn asked(link: &str, drip: Drip<'_>, watch: &Watch<'_>) -> Result<Vec<u8>, FetchError> {
     let mut body = Vec::new();
     let mut take = |answer: Answer<'_>| match answer {
         Answer::Body { body: read, .. } => read.read_to_end(&mut body).map(|n| n as u64),
         Answer::Moved(_) => Ok(0),
     };
-    ask_link(drip, HOST, "GET / HTTP/1.1\r\n\r\n", watch, &mut take)?.map_err(|error| FetchError::of_io(&error))?;
+    ask_link(drip, link, "GET / HTTP/1.1\r\n\r\n", watch, &mut take)?.map_err(|error| FetchError::of_io(&error))?;
     Ok(body)
 }
 
@@ -217,7 +218,7 @@ fn a_head_sent_a_byte_at_a_time_ends_at_its_deadline() {
     let never = || false;
     let watch = Watch::new(&never, Duration::from_millis(200));
     let drip = Drip { bytes: head.as_bytes(), quick: 0, every: Duration::from_millis(5) };
-    assert_eq!(asked(drip, &watch), Err(FetchError::TimedOut));
+    assert_eq!(asked(LINK, drip, &watch), Err(FetchError::TimedOut));
 }
 
 #[test]
@@ -225,8 +226,10 @@ fn an_error_status_names_the_host_that_answered() {
     let never = || false;
     let watch = Watch::new(&never, PATIENCE);
     let wire = b"HTTP/1.1 404 Not Found\r\n\r\n";
-    let drip = Drip { bytes: wire, quick: wire.len(), every: Duration::ZERO };
-    assert_eq!(asked(drip, &watch), Err(FetchError::Status(404, Some(HOST.into()))));
+    for (link, host) in [(LINK, HOST), ("https://to/ken@site.example/a.cia", "***")] {
+        let drip = Drip { bytes: wire, quick: wire.len(), every: Duration::ZERO };
+        assert_eq!(asked(link, drip, &watch), Err(FetchError::Status(404, Some(host.into()))));
+    }
 }
 
 #[test]
@@ -242,12 +245,12 @@ fn once_its_head_is_read_a_body_takes_as_long_as_it_needs() {
         body.read_to_end(&mut read).map(|n| n as u64)
     };
     let drip = Drip { bytes: &wire[..], quick: head, every: Duration::from_millis(1) };
-    ask_link(drip, HOST, "GET / HTTP/1.1\r\n\r\n", &watch, &mut take).unwrap().unwrap();
+    ask_link(drip, LINK, "GET / HTTP/1.1\r\n\r\n", &watch, &mut take).unwrap().unwrap();
     assert_eq!(read, b"3DSX and sixteen mor");
     let stopped = || true;
     let watch = Watch::new(&stopped, PATIENCE);
     let drip = Drip { bytes: &wire[..], quick: wire.len(), every: Duration::ZERO };
-    assert_eq!(asked(drip, &watch).err().map(|error| error.fault().failure), Some(Failure::Cancelled));
+    assert_eq!(asked(LINK, drip, &watch).err().map(|error| error.fault().failure), Some(Failure::Cancelled));
 }
 
 #[test]

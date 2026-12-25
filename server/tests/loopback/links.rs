@@ -1,6 +1,7 @@
 //! Links sent to install: guard, sign-in and each verdict.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use server::config::Settings;
 use server::host::{HostSystem, Site, Sites};
@@ -174,21 +175,29 @@ fn a_mistyped_link_hides_its_password_from_every_answer() {
         "https://user:left#right@files.example.com/a.cia",
         "https//user:left/right@files.example.com",
         "https://user:80/right@files.example.com",
+        "https://left/right@files.example.com",
+        "https://left/right@files.example.com/b.cia",
     ];
+    // A part nobody asked for, so its answer is refused.
+    let wire = b"HTTP/1.1 206 \r\nContent-Length: 4\r\n\r\nnope".to_vec();
+    sites.serve(links[7], Site::Dripped { wire, every: Duration::ZERO });
     let sent = fixture.call("POST", "/:api/install", &[RIGHT, TEXT], links.join("\n").as_bytes());
     assert_eq!(sent.status, 202, "{}", sent.text());
-    wait_until(|| fixture.state.installs_failed() == 2 && !fixture.state.is_installing());
+    wait_until(|| fixture.state.installs_failed() == 4 && !fixture.state.is_installing());
     let moved = "https://user:left/right@files.example.com/moved.cia";
     sites.serve(LINK, Site::Moved(moved.into()));
     fixture.call("POST", "/:api/install", &[RIGHT, TEXT], LINK.as_bytes());
-    wait_until(|| fixture.state.installs_failed() == 3 && !fixture.state.is_installing());
+    wait_until(|| fixture.state.installs_failed() == 5 && !fixture.state.is_installing());
     let read = |what: &str| fixture.call("GET", &format!("/:api/{what}"), &[RIGHT], b"").text().to_string();
     let answers = [sent.text(), &read("transfers"), &read("recent"), &read("log")].join("\n");
     for part in ["left", "right"] {
         assert!(!answers.contains(part), "{part} in {answers}");
     }
     assert!(answers.contains("\"link\":\"https://***@files.example.com/a.cia\""), "{answers}");
-    assert!(answers.contains("QUEUE http://***@files.example.com and 1 more"), "{answers}");
+    assert!(answers.contains("QUEUE http://***@files.example.com and 3 more"), "{answers}");
+    for status in [404, 206] {
+        assert!(answers.contains(&format!("*** answered an error ({status})")), "{answers}");
+    }
     assert!(read("recent").contains("https://***@files.example.com/moved.cia"), "{}", read("recent"));
     let link = links[5].to_string();
     let kept = Unfinished { id: "A1".into(), full: None, link, name: "a".into(), held: 1, total: 2, size: 2 };
@@ -196,7 +205,7 @@ fn a_mistyped_link_hides_its_password_from_every_answer() {
     let kept = read("downloads");
     assert!(kept.contains("\"link\":\"https://***@files.example.com\"") && !kept.contains("right"), "{kept}");
     // What is asked for stays as it was sent.
-    assert_eq!(sites.asked(), [&format!("http://{}", links[4]), links[5], LINK]);
+    assert_eq!(sites.asked(), [&format!("http://{}", links[4]), links[5], links[6], links[7], LINK]);
 }
 
 #[test]

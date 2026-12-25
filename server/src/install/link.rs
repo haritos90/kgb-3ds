@@ -28,7 +28,7 @@ mod start;
 mod unfinished;
 
 pub use address::{Address, Own, is_console_ip};
-pub use shown::{hides_file, logged, shown_file};
+pub use shown::{last_part, logged, shown_file, shown_host};
 pub use unfinished::read_unfinished;
 
 /// FBI's `INSTALL_URLS_MAX`.
@@ -160,7 +160,7 @@ impl Source for Incoming<'_> {}
 
 /// A link's name as its rows show it.
 fn job_name(link: &str) -> String {
-    shown_file(link).or_else(|| Address::parse(link).ok().map(|address| address.host)).unwrap_or_default()
+    shown_file(link).or_else(|| shown_host(link)).unwrap_or_default()
 }
 
 /// The links the last accepted request kept, if any.

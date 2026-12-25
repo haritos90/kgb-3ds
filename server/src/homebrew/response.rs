@@ -5,6 +5,7 @@ use std::io::{self, Read, Write};
 use super::fetch::FetchError;
 use crate::failure::Failure;
 use crate::http::framing::{self, Ahead, Endings, Framing, MAX_HEAD_BYTES, cut_short, number};
+use crate::install::link::shown_host;
 use crate::net::waits::Watch;
 use crate::platform::{Answer, STATUS_PARTIAL, STATUS_PAST_END, Said};
 
@@ -289,10 +290,10 @@ pub fn ask<'w, S: Read + Write>(
     sent.and_then(|()| Response::read(Watched { stream, watch })).map_err(|error| FetchError::of_io(&error))
 }
 
-/// Sends `request` to `host` over `stream`; `take` gets the answer.
+/// Sends `request` for `link` over `stream`; `take` gets the answer.
 pub fn ask_link(
     stream: impl Read + Write,
-    host: &str,
+    link: &str,
     request: &str,
     watch: &Watch<'_>,
     take: &mut dyn FnMut(Answer<'_>) -> io::Result<u64>,
@@ -303,7 +304,7 @@ pub fn ask_link(
         // The link's job judges a part answer against its ask.
         STATUS_OK | STATUS_PARTIAL | STATUS_PAST_END => Ok(take(Answer::Body { length, body: &mut body, said })),
         moved if MOVED.contains(&moved) => Ok(take(Answer::Moved(location.ok_or(FetchError::NoLocation)?))),
-        other => Err(FetchError::Status(other.into(), Some(host.into()))),
+        other => Err(FetchError::Status(other.into(), shown_host(link))),
     }
 }
 

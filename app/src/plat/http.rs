@@ -13,7 +13,7 @@ use std::time::Duration;
 use ctru::services::ps::Ps;
 use server::homebrew::fetch::{FetchError, Trust};
 use server::homebrew::response::{Target, ask_link};
-use server::install::link::{Address, is_console_ip};
+use server::install::link::{Address, is_console_ip, shown_host};
 use server::lock::LockExt;
 use server::message::Level;
 use server::net::anchors::carried;
@@ -83,25 +83,27 @@ impl<'a> Client<'a> {
         }
         let target = Target { host: address.host.clone(), port: address.port, path: address.path.clone() };
         let request = address.request(&agent(), rest);
+        let named = shown_host(url).unwrap_or_default();
         if trust != Trust::Unchecked {
             if !address.is_secure {
                 return Err(FetchError::Insecure(url.into()));
             }
-            self.note(Note::https_request(&address.host, CLIENT));
-            return https::checked(self, &target, trust, watch, |stream| {
-                ask_link(stream, &target.host, &request, watch, take)
+            self.note(Note::https_request(&named, CLIENT));
+            return https::checked(self, &target, &named, trust, watch, |stream| {
+                ask_link(stream, url, &request, watch, take)
             });
         }
         // Other links check no certificate, as in FBI's remote install.
         if !address.is_secure {
             let socket = Socket::connect(self.sockets, &mut self.names, &target, watch)?;
-            return ask_link(Plain(socket), &target.host, &request, watch, take);
+            return ask_link(Plain(socket), url, &request, watch, take);
         }
-        self.note(Note::https_request(&address.host, CLIENT));
+        self.note(Note::https_request(&named, CLIENT));
         let random = ConsoleRandom::new(self.ps.ok_or(FetchError::Refused)?);
         let (sockets, notes) = (self.sockets, self.is_verbose.then_some(self.notes));
-        let mut linked = Linked { sockets, names: &mut self.names, target: &target, watch, random, notes };
-        let mut asked = |stream: &mut dyn Duplex| ask_link(stream, &target.host, &request, watch, take);
+        let mut linked =
+            Linked { sockets, names: &mut self.names, target: &target, named: &named, watch, random, notes };
+        let mut asked = |stream: &mut dyn Duplex| ask_link(stream, url, &request, watch, take);
         hop(&mut linked, watch, &target.host, &mut asked)
     }
 }
