@@ -266,7 +266,6 @@ impl Bring {
 pub(super) struct AppRun {
     pub(super) job: JobCheck,
     pub(super) latest: Arc<Mutex<Option<Newest>>>,
-    pub(super) was_deleted: Arc<AtomicBool>,
     /// Whether a newer release is downloaded at once.
     pub(super) downloads: bool,
     pub(super) bring: Bring,
@@ -308,7 +307,6 @@ impl AppRun {
         *job.state.locked() = match &found {
             Ok(newest) => {
                 *self.latest.locked() = Some(newest.clone());
-                self.was_deleted.store(false, Ordering::Release);
                 CheckState::Ok
             }
             Err(_) if is_cancelled => CheckState::Idle,

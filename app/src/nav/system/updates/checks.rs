@@ -1,0 +1,118 @@
+//! The rows of KGB's own check and of each table's.
+
+use server::config::{Check, Settings};
+use server::failure::Fault;
+use server::time;
+use ui::Label;
+use ui::model::Tone;
+
+use crate::app::App;
+use crate::homebrew::CheckState;
+use crate::language;
+
+/// The row's name, as everywhere else.
+pub(super) fn name(check: Check) -> String {
+    match check {
+        Check::App => server::NAME.into(),
+        Check::List => language::string(Label::MenuCheckHomebrew),
+        Check::Games => language::string(Label::MenuCheckGames),
+    }
+}
+
+/// What is known of one check right now.
+pub(super) enum Known {
+    Never,
+    Checking,
+    /// The version on its way, and its percentage.
+    Downloading(String, u8),
+    /// Nothing newer, as of then.
+    Current(u64),
+    /// Checked then; what it found is not known here.
+    Checked(u64),
+    /// A release that is not on the card yet.
+    Newer(String),
+    /// Installed homebrew with updates, as of then.
+    Outdated(usize, u64),
+    Failed(Fault),
+}
+
+impl Known {
+    /// Reads `check`; `outdated` counts the homebrew with updates.
+    pub(super) fn of(app: &App, check: Check, outdated: Option<usize>) -> Known {
+        let homebrew = &app.homebrew;
+        let is_own = check == Check::App;
+        if let Some((version, percent)) = app.downloading_update().filter(|_| is_own) {
+            return Known::Downloading(version, percent);
+        }
+        match homebrew.check_state(check) {
+            CheckState::Running => return Known::Checking,
+            CheckState::Failed(fault) => return Known::Failed(fault),
+            CheckState::Idle | CheckState::Ok => {}
+        }
+        if let Some(newest) = homebrew.missing().filter(|_| is_own) {
+            return Known::Newer(newest.latest.version);
+        }
+        let Some(at) = homebrew.last_checked(check) else { return Known::Never };
+        let is_current = match check {
+            // An earlier launch's answer is not kept.
+            Check::App => homebrew.latest().is_some() && !homebrew.has_ready(),
+            Check::List => outdated == Some(0),
+            Check::Games => true,
+        };
+        match outdated {
+            Some(count) if check == Check::List && count > 0 => Known::Outdated(count, at),
+            _ if is_current => Known::Current(at),
+            _ => Known::Checked(at),
+        }
+    }
+
+    /// The row's value: a time of today, else the day.
+    pub(super) fn value(&self, settings: &Settings) -> (String, Tone) {
+        let when = |at: u64| {
+            let is_today = time::is_same_day(at, time::now());
+            if is_today { language::clock(at, settings.time) } else { language::date(at, settings.date) }
+        };
+        match self {
+            Known::Never => (language::string(Label::ValueNeverChecked), Tone::Muted),
+            Known::Checking => (language::string(Label::ClocksChecking), Tone::Muted),
+            Known::Downloading(version, percent) => {
+                (language::fill(Label::ValueDownloadAt, &[version, &percent.to_string()]), Tone::Good)
+            }
+            Known::Current(at) => (language::fill(Label::ValueUpToDate, &[&when(*at)]), Tone::Muted),
+            Known::Checked(at) => (language::fill(Label::ValueCheckedAt, &[&when(*at)]), Tone::Muted),
+            Known::Newer(version) => (language::fill(Label::ValueAvailable, &[version]), Tone::Good),
+            Known::Outdated(count, at) => {
+                let fills = [language::count(*count as u64), when(*at)];
+                (
+                    language::counted_with(Label::ValueHomebrewFound, *count, &fills.each_ref().map(String::as_str)),
+                    Tone::Good,
+                )
+            }
+            Known::Failed(fault) => (language::cause(fault), Tone::Warn),
+        }
+    }
+}
+
+/// What A does on a check's row, if anything.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Act {
+    Check,
+    Download,
+}
+
+impl Act {
+    pub(super) fn on(app: &App, check: Check) -> Option<Act> {
+        if app.homebrew.is_busy(check) {
+            return None;
+        }
+        let is_newer = matches!(Known::of(app, check, None), Known::Newer(_));
+        Some(if is_newer && app.can_update() { Act::Download } else { Act::Check })
+    }
+
+    pub(super) fn label(self) -> Label {
+        match self {
+            Act::Check => Label::ControlCheck,
+            Act::Download => Label::ControlDownload,
+        }
+    }
+}

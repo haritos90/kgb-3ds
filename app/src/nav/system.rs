@@ -273,10 +273,10 @@ impl State {
         }
     }
 
-    pub fn top(&self, frame: &Frame, meter: &Meter, outdated_homebrew: Option<usize>) -> Top {
+    pub fn top(&self, frame: &Frame, meter: &Meter) -> Top {
         match self.page {
             Page::Menu | Page::Tickets | Page::Mods => Self::menu_top(frame, meter),
-            Page::Updates => self.updates.top(frame, self.defaults, outdated_homebrew),
+            Page::Updates => self.updates.top(frame, self.defaults),
             Page::Settings => self.setting_top(frame),
             Page::Log => self.log_top(frame),
             Page::Debug => debug::top(frame),
@@ -285,10 +285,10 @@ impl State {
         }
     }
 
-    pub fn bottom(&self, frame: &Frame, meter: &Meter) -> Bottom {
+    pub fn bottom(&self, frame: &Frame, meter: &Meter, outdated_homebrew: Option<usize>) -> Bottom {
         match self.page {
             Page::Menu => self.menu_bottom(frame),
-            Page::Updates => self.updates.bottom(frame, self.defaults),
+            Page::Updates => self.updates.bottom(frame, self.defaults, outdated_homebrew),
             Page::Settings => self.setting_bottom(frame),
             Page::Log => self.log_bottom(frame),
             Page::Debug => self.debug_bottom(frame),

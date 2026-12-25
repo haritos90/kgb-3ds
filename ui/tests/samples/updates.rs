@@ -20,18 +20,46 @@ const CHECKED: &str = "14:02";
 /// The switches of both tables' checks, on.
 const BOTH: [bool; 2] = [true; 2];
 
+/// What one check's row shows.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum State {
+enum Known {
     Never,
     Checking,
     Downloading,
     Current,
-    CurrentZero,
+    /// Checked, with an answer that is not known now.
+    Checked,
     Newer,
+    /// Installed homebrew with updates.
+    Outdated,
     Failed(Label),
-    /// Only the games table's check failed.
-    GamesFailed(Label),
-    Ready,
+}
+
+/// The page's three checks, and what else changes it.
+#[derive(Clone, Copy)]
+struct State {
+    own: Known,
+    list: Known,
+    games: Known,
+    /// Checked on the day before, not today.
+    is_old: bool,
+    /// A downloaded release waits.
+    is_ready: bool,
+}
+
+/// KGB's row, then the tables', checked today.
+const fn page(own: Known, list: Known, games: Known) -> State {
+    State { own, list, games, is_old: false, is_ready: false }
+}
+
+const NEVER: State = page(Known::Never, Known::Never, Known::Never);
+const CHECKING: State = page(Known::Checking, Known::Checking, Known::Checking);
+const CURRENT: State = page(Known::Current, Known::Current, Known::Current);
+const NEWER: State = page(Known::Newer, Known::Current, Known::Current);
+const READY: State = State { is_ready: true, ..page(Known::Checked, Known::Current, Known::Current) };
+
+const fn failed(cause: Label) -> State {
+    page(Known::Failed(cause), Known::Failed(cause), Known::Failed(cause))
 }
 
 /// The release's download, by the app's name and version.
@@ -90,24 +118,40 @@ fn cause(label: Label) -> String {
     if label == Label::ErrorSiteAnswered { fill(label, &["GitHub", "404"]) } else { capital(label) }
 }
 
-fn check_value(state: State) -> (String, Tone) {
-    match state {
-        State::Never => (text(Label::ValueNeverChecked), Tone::Muted),
-        State::Checking => (text(Label::ClocksChecking), Tone::Muted),
-        State::Downloading => (fill(Label::ValueDownloadAt, &[VERSION, "40"]), Tone::Accent),
-        State::Current | State::CurrentZero => (fill(Label::ValueUpToDate, &[CHECKED]), Tone::Muted),
-        State::Newer => (fill(Label::ValueAvailable, &[VERSION]), Tone::Good),
-        State::Failed(_) | State::GamesFailed(_) => (text(Label::ValueCheckFailed), Tone::Warn),
-        State::Ready => (fill(Label::ValueCheckedAt, &[CHECKED]), Tone::Muted),
+impl State {
+    /// A time of today, else the day.
+    fn when(self) -> String {
+        if self.is_old { dates::full("2026-11-24") } else { own(CHECKED) }
     }
-}
 
-fn press_label(state: State) -> Option<Label> {
-    match state {
-        State::Checking | State::Downloading => None,
-        State::Newer => Some(Label::ControlDownload),
-        State::Ready => Some(Label::ControlInstall),
-        _ => Some(Label::ControlCheck),
+    fn moment(self) -> String {
+        dates::with(&format!("{{{}}}, {CHECKED}", if self.is_old { "2026-11-24" } else { "2026-11-25" }))
+    }
+
+    fn row(self, name: String, known: Known) -> MenuRow {
+        let (value, tone) = match known {
+            Known::Never => (text(Label::ValueNeverChecked), Tone::Muted),
+            Known::Checking => (text(Label::ClocksChecking), Tone::Muted),
+            Known::Downloading => (fill(Label::ValueDownloadAt, &[VERSION, "40"]), Tone::Good),
+            Known::Current => (fill(Label::ValueUpToDate, &[&self.when()]), Tone::Muted),
+            Known::Checked => (fill(Label::ValueCheckedAt, &[&self.when()]), Tone::Muted),
+            Known::Newer => (fill(Label::ValueAvailable, &[VERSION]), Tone::Good),
+            Known::Outdated => {
+                (language().counted_with(Label::ValueHomebrewFound, 3, &["3", &self.when()]), Tone::Good)
+            }
+            Known::Failed(label) => (cause(label), Tone::Warn),
+        };
+        menu_row(name, value, tone, Opens::Nothing)
+    }
+
+    /// What A does on the first row.
+    fn press_label(self) -> Option<Label> {
+        match self.own {
+            _ if self.is_ready => Some(Label::ControlInstall),
+            Known::Checking | Known::Downloading => None,
+            Known::Newer => Some(Label::ControlDownload),
+            _ => Some(Label::ControlCheck),
+        }
     }
 }
 
@@ -117,42 +161,30 @@ fn fact(label: Label, value: String, tone: Tone) -> Fact {
 
 fn facts(state: State) -> Vec<Fact> {
     let installed = fact(Label::FactInstalled, format!("{RUNNING} · {}", dates::full("2026-11-17")), Tone::Plain);
-    let is_newer = matches!(state, State::Newer | State::Downloading | State::Ready);
+    let is_newer = state.is_ready || matches!(state.own, Known::Newer | Known::Downloading);
     let latest = is_newer.then(|| fact(Label::ReleaseLatest, own(VERSION), Tone::Good));
-    let downloaded = (state == State::Ready)
+    let downloaded = state
+        .is_ready
         .then(|| fact(Label::FactDownloaded, format!("3.9 MB · {}", dates::with("{2026-11-25}, 14:03")), Tone::Plain));
-    let today = dates::with(&format!("{{2026-11-25}}, {CHECKED}"));
-    let checked = match state {
-        State::Never => fact(Label::FactChecked, text(Label::SettingNever), Tone::Muted),
-        State::Checking => fact(Label::FactChecked, text(Label::ClocksChecking), Tone::Muted),
-        State::Failed(err) => fact(Label::FactChecked, cause(err), Tone::Warn),
-        _ => fact(Label::FactChecked, today, Tone::Plain),
+    let checked = |label: Label, known: Known, value: String| match known {
+        Known::Never => fact(label, text(Label::SettingNever), Tone::Muted),
+        Known::Failed(failure) => fact(label, cause(failure), Tone::Warn),
+        _ => fact(label, value, Tone::Plain),
     };
-    let homebrew = match state {
-        State::Never => fact(Label::FactHomebrew, text(Label::ValueNeverChecked), Tone::Muted),
-        State::Checking => fact(Label::FactHomebrew, text(Label::ClocksChecking), Tone::Muted),
-        State::Failed(err) => fact(Label::FactHomebrew, cause(err), Tone::Warn),
-        State::CurrentZero => fact(Label::FactHomebrew, fill(Label::ValueUpToDate, &[CHECKED]), Tone::Plain),
-        _ => {
-            let found = language().counted_with(Label::ValueHomebrewFound, 3, &["3", CHECKED]);
-            fact(Label::FactHomebrew, found, Tone::Good)
-        }
-    };
-    let library = match state {
-        State::Never => fact(Label::FactGames, text(Label::ValueNeverChecked), Tone::Muted),
-        State::Checking => fact(Label::FactGames, text(Label::ClocksChecking), Tone::Muted),
-        State::Failed(err) | State::GamesFailed(err) => fact(Label::FactGames, cause(err), Tone::Warn),
-        _ => {
-            let listed = language().counted_with(Label::ValueGamesChecked, 9340, &["9,340", CHECKED]);
-            fact(Label::FactGames, listed, Tone::Plain)
-        }
-    };
-    [installed].into_iter().chain(latest).chain(downloaded).chain([checked, homebrew, library]).collect()
+    let at = state.moment();
+    let listed = language().counted_with(Label::ValueGamesChecked, 9340, &["9,340", &at]);
+    let checks = [
+        checked(Label::FactChecked, state.own, at.clone()),
+        checked(Label::FactHomebrew, state.list, fill(Label::ValueCheckedAt, &[&at])),
+        checked(Label::FactGames, state.games, listed),
+    ];
+    [installed].into_iter().chain(latest).chain(downloaded).chain(checks).collect()
 }
 
 fn page_top(state: State) -> TopScreen {
     let body = Top::Readings(Readings { title: text(Label::HeadUpdates), rows: facts(state) });
-    let hints = press_label(state)
+    let hints = state
+        .press_label()
         .map(|label| Hint::new(vec![Key::A], text(label)))
         .into_iter()
         .chain([Hint::new(vec![Key::B], text(Label::ControlBack))])
@@ -165,26 +197,29 @@ fn menu_row(name: String, value: String, tone: Tone, opens: Opens) -> MenuRow {
 }
 
 fn page_bottom(state: State, choice: Label, on: [bool; 2], cursor: usize, picker: Option<Picker>) -> BottomScreen {
-    let (value, tone) = check_value(state);
-    let install = (state == State::Ready)
-        .then(|| menu_row(text(Label::MenuInstallUpdate), own(VERSION), Tone::Good, Opens::Nothing));
-    let check = menu_row(text(Label::MenuCheckUpdates), value, tone, Opens::Nothing);
+    let install =
+        state.is_ready.then(|| menu_row(text(Label::MenuInstallUpdate), own(VERSION), Tone::Good, Opens::Nothing));
+    let checks = [
+        state.row(own(NAME), state.own),
+        state.row(text(Label::MenuCheckHomebrew), state.list),
+        state.row(text(Label::MenuCheckGames), state.games),
+    ];
     let kgb = menu_row(text(Label::SettingAppCheck), text(choice), Tone::Accent, Opens::List);
     let at_start = |label: Label, is_on: bool| {
         let switch = Opens::Switch(Switch { is_on, default: Some(true) });
         menu_row(text(label), String::new(), Tone::Accent, switch)
     };
     let tables = [at_start(Label::SettingListAtStart, on[0]), at_start(Label::SettingGamesAtStart, on[1])];
-    let rows: Vec<MenuRow> = install.into_iter().chain([check, kgb]).chain(tables).collect();
+    let rows: Vec<MenuRow> = install.into_iter().chain(checks).chain([kgb]).chain(tables).collect();
     let total = rows.len();
     let menu = Menu {
         title: text(Label::HeadUpdates),
-        note: format!("{NAME} {RUNNING}"),
+        note: String::new(),
         has_back: true,
         rows: List { rows, cursor: Some(cursor), first: 0, total },
         shift: 0,
         actions: Vec::new(),
-        header: None,
+        header: Some(Command::new(Key::X, text(Label::ControlCheckAll))),
         picker,
     };
     BottomScreen { tab: Tab::System, body: Bottom::Menu(menu), prompt: None, flow: None, held: None }
@@ -251,17 +286,26 @@ fn choice_picker() -> Picker {
     }
 }
 
-const STATES: [(&str, State, Label); 10] = [
-    ("updates-never", State::Never, Label::ValueDownload),
-    ("updates-checking", State::Checking, Label::ValueDownload),
-    ("updates-downloading", State::Downloading, Label::ValueDownload),
-    ("updates-current", State::Current, Label::ValueDownload),
-    ("updates-current-homebrew", State::CurrentZero, Label::ValueDownload),
-    ("updates-newer", State::Newer, Label::ValueOff),
-    ("updates-failed", State::Failed(Label::ErrorNoWifi), Label::ValueDownload),
-    ("updates-failed-long", State::Failed(Label::ErrorSiteAnswered), Label::ValueDownload),
-    ("updates-games-failed", State::GamesFailed(Label::ErrorSiteAnswered), Label::ValueDownload),
-    ("updates-ready", State::Ready, Label::ValueDownload),
+const STATES: [(&str, State, Label); 15] = [
+    ("updates-never", NEVER, Label::ValueDownload),
+    ("updates-checking", CHECKING, Label::ValueDownload),
+    ("updates-found", page(Known::Newer, Known::Checking, Known::Checking), Label::ValueOff),
+    ("updates-newer", NEWER, Label::ValueOff),
+    ("updates-downloading", page(Known::Downloading, Known::Checking, Known::Checking), Label::ValueDownload),
+    ("updates-downloading-checked", State { own: Known::Downloading, ..CURRENT }, Label::ValueDownload),
+    ("updates-current", CURRENT, Label::ValueDownload),
+    ("updates-current-old", State { is_old: true, own: Known::Checked, ..CURRENT }, Label::ValueOff),
+    ("updates-outdated", State { list: Known::Outdated, ..CURRENT }, Label::ValueDownload),
+    ("updates-outdated-old", State { list: Known::Outdated, is_old: true, ..CURRENT }, Label::ValueDownload),
+    ("updates-failed", failed(Label::ErrorNoWifi), Label::ValueDownload),
+    ("updates-failed-long", failed(Label::ErrorSiteAnswered), Label::ValueDownload),
+    (
+        "updates-homebrew-failed",
+        State { list: Known::Failed(Label::ErrorSiteAnswered), ..CURRENT },
+        Label::ValueDownload,
+    ),
+    ("updates-games-failed", State { games: Known::Failed(Label::ErrorSiteAnswered), ..CURRENT }, Label::ValueDownload),
+    ("updates-ready", READY, Label::ValueDownload),
 ];
 
 /// A check without Wi-Fi: a warning, with its cause.
@@ -273,7 +317,7 @@ fn failed_offline() -> JobDetail {
 pub fn tops() -> Vec<(&'static str, TopScreen)> {
     let (at_start, from_row) = (ask(false), ask(true));
     let open = || TopScreen { hints: vec![Hint::new(vec![Key::A], text(Label::ControlOpen))], ..system_top() };
-    let ask_top = TopScreen { hints: asked_hints(&from_row), ..page_top(State::Ready) };
+    let ask_top = TopScreen { hints: asked_hints(&from_row), ..page_top(READY) };
     let last = dates::with(&format!("{{2026-11-25}}, {CHECKED}"));
     let mut all = vec![
         ("home-update-ask", TopScreen { hints: asked_hints(&at_start), ..home_top() }),
@@ -299,7 +343,7 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
 }
 
 pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
-    let ready_page = page_bottom(State::Ready, Label::ValueDownload, BOTH, 0, None);
+    let ready_page = page_bottom(READY, Label::ValueDownload, BOTH, 0, None);
     let mut all = vec![
         ("home-update-ask", BottomScreen { prompt: Some(ask(false).into()), ..home::bottom() }),
         ("update-ask-row", BottomScreen { prompt: Some(ask(true).into()), ..ready_page }),
@@ -309,15 +353,15 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         ("update-check-offline", lone(failed_offline())),
         ("updates-system", system_menu(false)),
         ("update-system", system_menu(true)),
-        ("updates-choice", page_bottom(State::Current, Label::ValueDownload, BOTH, 1, None)),
-        ("updates-choice-list", page_bottom(State::Current, Label::ValueDownload, BOTH, 1, Some(choice_picker()))),
-        ("updates-choice-install", page_bottom(State::Current, Label::ValueInstall, BOTH, 1, None)),
-        ("updates-homebrew", page_bottom(State::Current, Label::ValueInstall, BOTH, 2, None)),
-        ("updates-homebrew-off", page_bottom(State::Current, Label::ValueDownload, [false, true], 2, None)),
-        ("updates-homebrew-never", page_bottom(State::Never, Label::ValueDownload, BOTH, 2, None)),
-        ("updates-games", page_bottom(State::Current, Label::ValueDownload, BOTH, 3, None)),
-        ("updates-games-off", page_bottom(State::Current, Label::ValueDownload, [true, false], 3, None)),
-        ("updates-games-never", page_bottom(State::Never, Label::ValueDownload, BOTH, 3, None)),
+        ("updates-choice", page_bottom(CURRENT, Label::ValueDownload, BOTH, 3, None)),
+        ("updates-choice-list", page_bottom(CURRENT, Label::ValueDownload, BOTH, 3, Some(choice_picker()))),
+        ("updates-choice-install", page_bottom(CURRENT, Label::ValueInstall, BOTH, 3, None)),
+        ("updates-homebrew", page_bottom(CURRENT, Label::ValueInstall, BOTH, 4, None)),
+        ("updates-homebrew-off", page_bottom(CURRENT, Label::ValueDownload, [false, true], 4, None)),
+        ("updates-homebrew-never", page_bottom(NEVER, Label::ValueDownload, BOTH, 4, None)),
+        ("updates-games", page_bottom(CURRENT, Label::ValueDownload, BOTH, 5, None)),
+        ("updates-games-off", page_bottom(CURRENT, Label::ValueDownload, [true, false], 5, None)),
+        ("updates-games-never", page_bottom(NEVER, Label::ValueDownload, BOTH, 5, None)),
     ];
     all.extend(STATES.iter().map(|(name, state, choice)| (*name, page_bottom(*state, *choice, BOTH, 0, None))));
     all
@@ -325,7 +369,7 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
 
 /// Failed check by hand: toast naming the cause once.
 pub fn noted() -> Vec<(&'static str, Noted)> {
-    let state = State::Failed(Label::ErrorSiteAnswered);
+    let state = failed(Label::ErrorSiteAnswered);
     let shown = Noted {
         top: page_top(state),
         bottom: page_bottom(state, Label::ValueDownload, BOTH, 0, None),

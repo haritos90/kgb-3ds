@@ -28,8 +28,9 @@ const CHEVRON_ROOM: i32 = 28;
 const NAME_LEFT: i32 = 14;
 /// The selected row's value pill, inside the row's right end.
 const PILL_INSET: i32 = 3;
-/// The widest a row's value is drawn, plain or tagged.
+/// A value's widest; a short name leaves it more.
 const VALUE_ROOM: i32 = 170;
+/// The widest a tagged value is drawn.
 const TAG_ROOM: i32 = 120;
 
 impl Page for Menu {
@@ -252,7 +253,7 @@ fn row_inside(canvas: &mut Canvas, rect: Rect, row: &MenuRow, is_selected: bool)
             let text = value_text(row.tone);
             // A dimmed row's reason gives way to its name.
             let named = (right - NAME_LEFT - Text::Body.width(&row.name) - COLUMN_GAP).max(0);
-            let room = if row.is_enabled { VALUE_ROOM } else { named.min(VALUE_ROOM) };
+            let room = if row.is_enabled { named.max(VALUE_ROOM) } else { named.min(VALUE_ROOM) };
             put_right(canvas, text.inked(ink), right, middle_baseline(text, rect.y, rect.h), room, &row.value)
                 - COLUMN_GAP
         }

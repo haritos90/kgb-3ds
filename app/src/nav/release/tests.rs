@@ -207,7 +207,7 @@ fn delete_removes_the_release_and_what_was_said_about_it() {
     assert!(declined::read(bench.app.sd.as_ref()).is_none(), "Not now is forgotten");
     assert!(bench.app.sd.stat(UPDATE_DIR).is_err(), "and the folder");
     assert!(bench.app.homebrew.ready().is_none());
-    assert_eq!(first_row(&mut bench).0, "Check for updates", "the row is gone");
+    assert_eq!(first_row(&mut bench).0, "KGB", "the row is gone");
     answer(&mut bench, Key::B);
     assert_eq!(first_row(&mut bench), ("Updates".into(), String::new()));
     // The next start's check downloads it again and asks.
@@ -237,7 +237,7 @@ fn a_file_that_fails_its_check_is_never_offered() {
     system(&mut next);
     assert_eq!(first_row(&mut next), ("Updates".into(), String::new()));
     next.press(Key::A);
-    assert_eq!(first_row(&mut next).0, "Check for updates");
+    assert_eq!(first_row(&mut next).0, "KGB");
 }
 
 #[test]

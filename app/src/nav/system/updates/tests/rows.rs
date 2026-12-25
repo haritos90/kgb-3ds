@@ -1,0 +1,103 @@
+//! Each check's own row, and what A and X do.
+
+use server::homebrew::latest;
+use server::time;
+use ui::model::Command;
+
+use super::*;
+use crate::tests::card;
+
+const CHECKS: [(&str, Check); 3] = [("KGB", Check::App), ("Homebrew", Check::List), ("Game library", Check::Games)];
+
+/// The page open and online, nothing checked by itself.
+fn page(name: &str, served: Served) -> Bench {
+    let settings = Settings { app_check: AppUpdates::Off, has_list_check: false, has_games_check: false, ..answered() };
+    let mut bench = bench_with(name, &settings, served);
+    online(&bench);
+    open_updates(&mut bench);
+    bench
+}
+
+/// The checks that ended, in their order.
+fn ended(bench: &Bench) -> Vec<Subject> {
+    let subject = |finished| match finished {
+        Finished::Job(ended) if ended.job.kind == Kind::Check => Some(ended.job.subject),
+        _ => None,
+    };
+    bench.app.state.finished().into_iter().filter_map(subject).collect()
+}
+
+fn never() -> (String, Tone) {
+    ("Never checked".into(), Tone::Muted)
+}
+
+#[test]
+fn a_on_a_row_runs_its_check_alone() {
+    for (place, (name, check)) in CHECKS.into_iter().enumerate() {
+        let mut bench = page(&format!("rows-alone-{place}"), full_site(server::VERSION, &other()));
+        (0..place).for_each(|_| drop(bench.press(Button::Down)));
+        assert_eq!(a_hint(&mut bench).as_deref(), Some("Check"));
+        bench.press(Button::A);
+        assert_eq!(ended(&bench), [Subject::Check(check)]);
+        for (other, _) in CHECKS {
+            assert_eq!(shown_on(&mut bench, other) == never(), other != name, "{other} after {name}");
+        }
+    }
+}
+
+#[test]
+fn kgbs_answer_shows_while_the_tables_are_still_checked() {
+    let mut bench = page("rows-slow-tables", full_site(NEWER, &other()));
+    [Check::List, Check::Games].iter().for_each(|check| bench.app.homebrew.mark_running(*check));
+    bench.press(Button::X);
+    assert_eq!(shown_on(&mut bench, "KGB"), ("99.0.0 available".into(), Tone::Good));
+    assert_eq!(a_hint(&mut bench).as_deref(), Some("Download"));
+    for table in ["Homebrew", "Game library"] {
+        assert_eq!(shown_on(&mut bench, table), ("Checking".into(), Tone::Muted));
+        bench.press(Button::Down);
+        assert_eq!(a_hint(&mut bench), None, "{table} is checked already");
+    }
+    assert_eq!(ended(&bench), [Subject::Check(Check::App)]);
+}
+
+#[test]
+fn x_checks_all_that_is_free_also_while_kgb_downloads() {
+    let mut bench = page("rows-check-all", full_site(NEWER, &other()));
+    let shown = menu(&mut bench);
+    assert_eq!((shown.header, shown.note.as_str()), (Some(Command::new(Button::X, "Check all")), ""));
+    bench.app.homebrew.mark_downloading(NEWER);
+    bench.tap(Touch::Key(Button::X));
+    assert_eq!(ended(&bench), [Check::List, Check::Games].map(Subject::Check));
+    assert_eq!(shown_on(&mut bench, "KGB"), ("Downloading 99.0.0 · 0%".into(), Tone::Good));
+}
+
+#[test]
+fn a_failed_homebrew_check_warns_on_its_row_alone() {
+    let mut bench = page("rows-list-failed", site(server::VERSION, &package(), &stand_in()));
+    bench.press(Button::Down);
+    bench.press(Button::A);
+    let why = "GitHub answered an error (404)";
+    assert_eq!(shown_on(&mut bench, "Homebrew"), (why.into(), Tone::Warn));
+    assert_eq!([shown_on(&mut bench, "KGB"), shown_on(&mut bench, "Game library")], [never(), never()]);
+    let rows = readings(&mut bench);
+    assert_eq!((fact(&rows, "Homebrew").value.as_str(), fact(&rows, "Homebrew").tone), (why, Tone::Warn));
+}
+
+#[test]
+fn an_earlier_launchs_check_of_kgb_says_when_and_no_more() {
+    let days = 2 * 24 * 60 * 60;
+    for (name, before) in [("today", 0), ("earlier", days)] {
+        let (sd, at) = (card(&format!("rows-kept-{name}")), time::now() - before);
+        latest::keep_checked(sd.as_ref(), at).unwrap();
+        let fake = Arc::new(Fake::installed(OWN, Vec::new()));
+        let app = App::trusting(fake.clone(), sd, trusted());
+        app.update_settings(|current| *current = answered());
+        let mut bench = Bench::with(app, fake);
+        open_updates(&mut bench);
+        let settings = answered();
+        let when = if before == 0 { language::clock(at, settings.time) } else { language::date(at, settings.date) };
+        assert_eq!(shown_on(&mut bench, "KGB"), (format!("Checked {when}"), Tone::Muted));
+        let moment = language::moment(at, settings.date, settings.time);
+        assert_eq!(fact(&readings(&mut bench), "Checked").value, moment, "the top screen has it whole");
+    }
+}

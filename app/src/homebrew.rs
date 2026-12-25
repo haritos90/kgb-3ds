@@ -111,8 +111,6 @@ pub struct Homebrew {
     downloading: Arc<Mutex<Option<String>>>,
     /// A check or download by hand finished with a release.
     manual_ask: Arc<AtomicBool>,
-    /// A kept release from an earlier start was deleted.
-    was_deleted: Arc<AtomicBool>,
     /// The setting installed it at once this launch.
     is_install_asked: Arc<AtomicBool>,
     /// Moves whenever check or download state changes.
@@ -144,7 +142,6 @@ impl Homebrew {
             latest: Arc::default(),
             downloading: Arc::default(),
             manual_ask: Arc::default(),
-            was_deleted: Arc::default(),
             is_install_asked: Arc::default(),
             stamp: Arc::default(),
         }
@@ -184,9 +181,6 @@ impl Homebrew {
         self.manual_ask.store(false, Ordering::Release);
         let turn = self.ready_turn.fetch_add(1, Ordering::AcqRel).wrapping_add(1);
         drop((declined, ready));
-        if self.latest.locked().is_none() {
-            self.was_deleted.store(true, Ordering::Release);
-        }
         self.bump();
         turn
     }
@@ -201,11 +195,6 @@ impl Homebrew {
         self.clear_ready();
     }
 
-    /// Whether a kept release was deleted before a check.
-    pub fn was_deleted(&self) -> bool {
-        self.was_deleted.load(Ordering::Acquire)
-    }
-
     /// Whether a downloaded release waits to install.
     pub fn has_ready(&self) -> bool {
         self.ready.locked().is_some()
@@ -214,6 +203,13 @@ impl Homebrew {
     /// The newest release found in this session.
     pub fn latest(&self) -> Option<Newest> {
         self.latest.locked().clone()
+    }
+
+    /// The newer release found, unless it is on the card.
+    pub fn missing(&self) -> Option<Newest> {
+        let newest = self.latest().filter(|newest| newest.latest.is_newer_than(server::VERSION))?;
+        let has_it = self.ready.locked().as_ref().is_some_and(|kept| kept.ready.version == newest.latest.version);
+        (!has_it).then_some(newest)
     }
 
     /// Outcome of the latest try of `check`.
@@ -304,10 +300,14 @@ impl Drop for WriteGuard {
 impl Homebrew {
     /// Marks every check running for a UI test.
     pub(crate) fn mark_checking(&self) {
-        for track in Check::ALL.map(|check| self.track(check)) {
-            track.is_busy.store(true, Ordering::Release);
-            *track.state.locked() = CheckState::Running;
-        }
+        Check::ALL.into_iter().for_each(|check| self.mark_running(check));
+    }
+
+    /// Marks `check` running for a UI test.
+    pub(crate) fn mark_running(&self, check: Check) {
+        let track = self.track(check);
+        track.is_busy.store(true, Ordering::Release);
+        *track.state.locked() = CheckState::Running;
         self.bump();
     }
 
@@ -391,7 +391,6 @@ impl App {
         let run = AppRun {
             job,
             latest: homebrew.latest.clone(),
-            was_deleted: homebrew.was_deleted.clone(),
             downloads: self.state.settings().app_check.downloads() && self.can_update(),
             bring: self.bring_handles(is_manual),
             next,

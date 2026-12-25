@@ -57,12 +57,7 @@ impl App {
         if homebrew.is_busy(Check::App) || !self.can_update() {
             return;
         }
-        let Some(newest) = homebrew.latest().filter(|newest| newest.latest.is_newer_than(server::VERSION)) else {
-            return;
-        };
-        if homebrew.ready().is_some_and(|ready| ready.version == newest.latest.version) {
-            return;
-        }
+        let Some(newest) = homebrew.missing() else { return };
         if !homebrew.has_wifi.load(Ordering::Relaxed) {
             let fault = Failure::NoWifi.fault();
             self.state.log(Note::update_download_failed(&newest.latest.version, fault.clone()));

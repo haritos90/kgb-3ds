@@ -18,6 +18,7 @@ control_screen_off	home-widest	label in the row of values beside two warnings
 control_use_folder	chooser-empty	touch button
 control_when_done	home-options	option button
 count_folders	sweep-mods	note in the page header
+error_site_answered	updates-games-failed	cause beside the name of a check's row
 fact_launches	titles-panel	label in the title card's table
 fact_nand_free	home	label over a fact on the server's card
 fact_play_time	titles-panel	label in the title card's table

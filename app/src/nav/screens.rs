@@ -320,7 +320,7 @@ impl Nav {
             Tab::Files => self.files.top(frame),
             Tab::Music => self.music.top(frame),
             Tab::Store => self.store.top(frame),
-            Tab::System => self.system.top(frame, &self.meter, self.titles.outdated_homebrew()),
+            Tab::System => self.system.top(frame, &self.meter),
         }
     }
 
@@ -350,7 +350,7 @@ impl Nav {
             Tab::Files => frame.app.plat.with_listed(|titles| self.files.bottom(frame, titles)),
             Tab::Music => self.music.bottom(frame),
             Tab::Store => self.store.bottom(frame),
-            Tab::System => self.system.bottom(frame, &self.meter),
+            Tab::System => self.system.bottom(frame, &self.meter, self.titles.outdated_homebrew()),
         };
         BottomScreen { tab: self.tab, body, prompt, flow: self.flow(frame), held: None }
     }

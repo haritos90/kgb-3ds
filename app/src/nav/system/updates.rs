@@ -2,11 +2,13 @@
 
 use server::config::registry::{PageRow, Spot, UPDATES, Value};
 use server::config::{Check, Settings};
+use server::state::Checks;
 use server::time::Formats;
 use ui::Label;
-use ui::model::{Bottom, Fact, Key, Menu, MenuRow, Opens, Picker, Place, Readings, Tone, Top};
+use ui::model::{Bottom, Command, Fact, Key, Menu, MenuRow, Opens, Picker, Place, Readings, Tone, Top};
 use ui::screens::MENU_WINDOW;
 
+use self::checks::{Act, Known};
 use super::pick::{self, Picked};
 use super::settings::{menu_row, setting_card};
 use crate::app::App;
@@ -15,87 +17,36 @@ use crate::language;
 use crate::nav::release::Release;
 use crate::nav::{Ask, Control, Effect, Frame, Keys};
 
+mod checks;
+
 #[cfg(test)]
 mod tests;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Row {
     Install,
-    Check,
+    /// One check, asked for by itself.
+    Check(Check),
     /// The setting of `UPDATES` at this place.
     Setting(usize),
 }
 
-const ROWS: [Row; 5] = [Row::Install, Row::Check, Row::Setting(0), Row::Setting(1), Row::Setting(2)];
+const ROWS: [Row; 7] = [
+    Row::Install,
+    Row::Check(Check::App),
+    Row::Check(Check::List),
+    Row::Check(Check::Games),
+    Row::Setting(0),
+    Row::Setting(1),
+    Row::Setting(2),
+];
+const CHECK_ALL: Label = Label::ControlCheckAll;
 /// The setting chosen from a list; the others are switches.
 const APP_CHECK: PageRow = UPDATES[0];
 
 /// The visible rows: install first while a release waits.
 fn rows(app: &App) -> &'static [Row] {
     &ROWS[usize::from(!app.homebrew.has_ready())..]
-}
-
-/// The state shown on the Check for updates row.
-enum CheckRow {
-    Never,
-    Checking,
-    Downloading(String, u8),
-    Current(u64),
-    Newer(String),
-    Failed,
-    Ready(Option<u64>),
-}
-
-/// What the Check for updates row shows right now.
-fn check_row(app: &App) -> CheckRow {
-    if let Some((version, percent)) = app.downloading_update() {
-        return CheckRow::Downloading(version, percent);
-    }
-    if Check::ALL.into_iter().any(|check| matches!(app.homebrew.check_state(check), CheckState::Running)) {
-        return CheckRow::Checking;
-    }
-    let app_state = app.homebrew.check_state(Check::App);
-    if matches!(app_state, CheckState::Failed(_)) {
-        return CheckRow::Failed;
-    }
-    let kept = app.homebrew.kept();
-    let newer = app
-        .homebrew
-        .latest()
-        .filter(|newest| newest.latest.is_newer_than(server::VERSION))
-        .filter(|newest| kept.as_ref().is_none_or(|kept| kept.ready.version != newest.latest.version))
-        .map(|newest| newest.latest.version);
-    if let Some(version) = newer {
-        return CheckRow::Newer(version);
-    }
-    let has_failed = |check| matches!(app.homebrew.check_state(check), CheckState::Failed(_));
-    if [Check::List, Check::Games].into_iter().any(has_failed) {
-        return CheckRow::Failed;
-    }
-    let app_checked = app.homebrew.last_checked(Check::App);
-    if kept.is_some() || app.homebrew.was_deleted() {
-        return CheckRow::Ready(app_checked);
-    }
-    match app_checked {
-        Some(at) => CheckRow::Current(at),
-        None => CheckRow::Never,
-    }
-}
-
-/// The Check for updates row's value and tone.
-fn check_value(state: &CheckRow, settings: &Settings) -> (String, Tone) {
-    let clock = |at| language::clock(at, settings.time);
-    match state {
-        CheckRow::Never | CheckRow::Ready(None) => (language::string(Label::ValueNeverChecked), Tone::Muted),
-        CheckRow::Checking => (language::string(Label::ClocksChecking), Tone::Muted),
-        CheckRow::Downloading(version, percent) => {
-            (language::fill(Label::ValueDownloadAt, &[version, &percent.to_string()]), Tone::Accent)
-        }
-        CheckRow::Current(at) => (language::fill(Label::ValueUpToDate, &[&clock(*at)]), Tone::Muted),
-        CheckRow::Newer(version) => (language::fill(Label::ValueAvailable, &[version]), Tone::Good),
-        CheckRow::Failed => (language::string(Label::ValueCheckFailed), Tone::Warn),
-        CheckRow::Ready(Some(at)) => (language::fill(Label::ValueCheckedAt, &[&clock(*at)]), Tone::Muted),
-    }
 }
 
 fn fact(label: Label, value: String, tone: Tone) -> Fact {
@@ -114,64 +65,32 @@ fn downloaded_value(kept: &Kept, settings: &Settings) -> Option<String> {
     }
 }
 
-/// The Checked line on top: app check status or time.
-fn checked_fact(app: &App, settings: &Settings) -> Fact {
-    let (value, tone) = match app.homebrew.check_state(Check::App) {
-        CheckState::Running => (language::string(Label::ClocksChecking), Tone::Muted),
-        CheckState::Failed(fault) => (language::cause(&fault), Tone::Warn),
-        CheckState::Idle | CheckState::Ok => match app.homebrew.last_checked(Check::App) {
-            Some(at) => (language::moment(at, settings.date, settings.time), Tone::Plain),
-            None => (language::string(Label::SettingNever), Tone::Muted),
-        },
-    };
-    fact(Label::FactChecked, value, tone)
-}
-
-/// A table's line: checking, why it failed, or `kept`.
-fn table_fact(
+/// When `check` last succeeded in full, or why it failed.
+fn checked_fact(
     (app, settings): (&App, &Settings),
     (check, label): (Check, Label),
-    kept: impl FnOnce(&str) -> (String, Tone),
+    of: impl FnOnce(String) -> String,
 ) -> Fact {
-    let (value, tone) = match app.homebrew.check_state(check) {
-        CheckState::Running => (language::string(Label::ClocksChecking), Tone::Muted),
-        CheckState::Failed(fault) => (language::cause(&fault), Tone::Warn),
-        CheckState::Idle | CheckState::Ok => match app.homebrew.last_checked(check) {
-            None => (language::string(Label::ValueNeverChecked), Tone::Muted),
-            Some(at) => kept(&language::clock(at, settings.time)),
-        },
+    let (value, tone) = match (app.homebrew.check_state(check), app.homebrew.last_checked(check)) {
+        (CheckState::Failed(fault), _) => (language::cause(&fault), Tone::Warn),
+        (_, Some(at)) => (of(language::moment(at, settings.date, settings.time)), Tone::Plain),
+        (_, None) => (language::string(Label::SettingNever), Tone::Muted),
     };
     fact(label, value, tone)
 }
 
-/// The Homebrew line: how many updates, or up to date.
-fn homebrew_fact(shown: (&App, &Settings), outdated: Option<usize>) -> Fact {
-    table_fact(shown, (Check::List, Label::FactHomebrew), |clock| match outdated {
-        Some(count) if count > 0 => {
-            let count_text = language::count(count as u64);
-            (language::counted_with(Label::ValueHomebrewFound, count, &[&count_text, clock]), Tone::Good)
-        }
-        Some(_) => (language::fill(Label::ValueUpToDate, &[clock]), Tone::Plain),
-        None => (language::fill(Label::ValueCheckedAt, &[clock]), Tone::Plain),
-    })
-}
-
-/// The Game library line: how many games the table lists.
-fn library_fact(shown: (&App, &Settings)) -> Fact {
-    table_fact(shown, (Check::Games, Label::FactGames), |clock| {
-        let text = match shown.0.homebrew.library().games() {
-            0 => language::fill(Label::ValueCheckedAt, &[clock]),
-            games => {
-                language::counted_with(Label::ValueGamesChecked, games as usize, &[&language::count(games), clock])
-            }
-        };
-        (text, Tone::Plain)
-    })
+/// How many games are listed, and when that was checked.
+fn listed(games: u64, at: &str) -> String {
+    match games {
+        0 => language::fill(Label::ValueCheckedAt, &[at]),
+        games => language::counted_with(Label::ValueGamesChecked, games as usize, &[&language::count(games), at]),
+    }
 }
 
 /// The top screen's facts: installed, latest, downloaded, checks.
-fn facts(frame: &Frame, outdated: Option<usize>) -> Vec<Fact> {
-    let (app, settings) = (frame.app, &frame.settings);
+fn facts(frame: &Frame) -> Vec<Fact> {
+    let shown = (frame.app, &frame.settings);
+    let (app, settings) = shown;
     let installed = fact(
         Label::FactInstalled,
         format!("{} · {}", server::VERSION, language::date(server::BUILT, settings.date)),
@@ -194,7 +113,11 @@ fn facts(frame: &Frame, outdated: Option<usize>) -> Vec<Fact> {
         .into_iter()
         .chain(latest)
         .chain(downloaded)
-        .chain([checked_fact(app, settings), homebrew_fact((app, settings), outdated), library_fact((app, settings))])
+        .chain([
+            checked_fact(shown, (Check::App, Label::FactChecked), |at| at),
+            checked_fact(shown, (Check::List, Label::FactHomebrew), |at| language::fill(Label::ValueCheckedAt, &[&at])),
+            checked_fact(shown, (Check::Games, Label::FactGames), |at| listed(app.homebrew.library().games(), &at)),
+        ])
         .collect()
 }
 
@@ -233,7 +156,7 @@ impl Updates {
     fn setting_of(row: Row) -> Option<PageRow> {
         match row {
             Row::Setting(i) => UPDATES.get(i).copied(),
-            Row::Install | Row::Check => None,
+            Row::Install | Row::Check(_) => None,
         }
     }
 
@@ -258,13 +181,17 @@ impl Updates {
         if keys.is_pressed(Key::B) {
             return Outcome::Close;
         }
+        if keys.is_pressed(Key::X) {
+            frame.app.check_updates();
+            return Outcome::Stay;
+        }
         let mut act = keys.is_pressed(Key::A);
         if let Some(i) = keys.switch {
             self.place.tap(i, rows.len(), MENU_WINDOW);
             act = true;
         } else if let Some(i) = keys.row {
             let is_again = self.place.tap(i, rows.len(), MENU_WINDOW);
-            if is_again || matches!(self.current(frame.app), Row::Install | Row::Check) {
+            if is_again || matches!(self.current(frame.app), Row::Install | Row::Check(_)) {
                 act = true;
             }
         }
@@ -280,11 +207,13 @@ impl Updates {
                     Outcome::Stay
                 }
             }
-            Row::Check => {
-                match check_row(frame.app) {
-                    CheckRow::Checking | CheckRow::Downloading(..) => {}
-                    CheckRow::Newer(_) if frame.app.can_update() => frame.app.download_update(),
-                    _ => frame.app.check_updates(),
+            Row::Check(check) => {
+                match Act::on(frame.app, check) {
+                    Some(Act::Download) => frame.app.download_update(),
+                    Some(Act::Check) => {
+                        Checks::of(|due| due == check).into_iter().for_each(|due| frame.app.check_by_hand(due));
+                    }
+                    None => {}
                 }
                 Outcome::Stay
             }
@@ -325,53 +254,45 @@ impl Updates {
         if self.pick.is_some() {
             return pick::CONTROLS.to_vec();
         }
-        let back = Control::named(&[Key::B], Label::ControlBack);
+        let always = [Control::named(&[Key::X], CHECK_ALL), Control::named(&[Key::B], Label::ControlBack)];
         let action = match self.current(frame.app) {
             Row::Install => frame.app.update_to_install().map(|_| Label::ControlInstall),
-            Row::Check => match check_row(frame.app) {
-                CheckRow::Checking | CheckRow::Downloading(..) => None,
-                CheckRow::Newer(_) if frame.app.can_update() => Some(Label::ControlDownload),
-                _ => Some(Label::ControlCheck),
-            },
+            Row::Check(check) => Act::on(frame.app, check).map(Act::label),
             Row::Setting(0) => Some(Label::ControlChoose),
             Row::Setting(_) => Some(Label::ControlChange),
         };
-        action.map(|label| Control::named(&[Key::A], label)).into_iter().chain([back]).collect()
+        action.map(|label| Control::named(&[Key::A], label)).into_iter().chain(always).collect()
     }
 
-    pub(super) fn top(&self, frame: &Frame, defaults: Formats, outdated: Option<usize>) -> Top {
+    pub(super) fn top(&self, frame: &Frame, defaults: Formats) -> Top {
         if let Some(page_row) = Self::setting_of(self.current(frame.app)) {
             let defaults = Settings::defaults(defaults);
             return setting_card(frame, page_row, Label::HeadUpdates, &frame.settings, &defaults);
         }
-        Top::Readings(Readings { title: language::string(Label::HeadUpdates), rows: facts(frame, outdated) })
+        Top::Readings(Readings { title: language::string(Label::HeadUpdates), rows: facts(frame) })
     }
 
-    pub(super) fn bottom(&self, frame: &Frame, defaults: Formats) -> Bottom {
+    /// `outdated` counts the installed homebrew with updates.
+    pub(super) fn bottom(&self, frame: &Frame, defaults: Formats, outdated: Option<usize>) -> Bottom {
         let (rows, settings, defaults) = (rows(frame.app), &frame.settings, Settings::defaults(defaults));
         let is_new_3ds = frame.app.plat.is_new_3ds();
         let update = frame.app.homebrew.ready().map(|ready| (ready.version, frame.app.update_to_install().is_some()));
-        let check = check_value(&check_row(frame.app), settings);
+        let plain = |name: String, (value, tone): (String, Tone), is_enabled: bool| MenuRow {
+            name,
+            value,
+            note: String::new(),
+            tone,
+            opens: Opens::Nothing,
+            is_enabled,
+        };
         let list = self.place.list(rows.len(), MENU_WINDOW, |i| match rows[i] {
             Row::Install => {
                 let (version, is_enabled) = update.clone().unwrap_or_default();
-                MenuRow {
-                    name: language::string(Label::MenuInstallUpdate),
-                    value: version,
-                    note: String::new(),
-                    tone: Tone::Good,
-                    opens: Opens::Nothing,
-                    is_enabled,
-                }
+                plain(language::string(Label::MenuInstallUpdate), (version, Tone::Good), is_enabled)
             }
-            Row::Check => MenuRow {
-                name: language::string(Label::MenuCheckUpdates),
-                value: check.0.clone(),
-                note: String::new(),
-                tone: check.1,
-                opens: Opens::Nothing,
-                is_enabled: true,
-            },
+            Row::Check(check) => {
+                plain(checks::name(check), Known::of(frame.app, check, outdated).value(settings), true)
+            }
             Row::Setting(i) => menu_row(UPDATES[i], (settings, is_new_3ds, 0), (settings, settings), &defaults),
         });
         let picker = self.pick.map(|place| {
@@ -383,12 +304,12 @@ impl Updates {
         });
         Bottom::Menu(Menu {
             title: language::string(Label::HeadUpdates),
-            note: format!("{} {}", server::NAME, server::VERSION),
+            note: String::new(),
             has_back: true,
             rows: list,
             shift: self.place.shift(rows.len(), MENU_WINDOW),
             actions: Vec::new(),
-            header: None,
+            header: Some(Command::new(Key::X, language::string(CHECK_ALL))),
             picker,
         })
     }
