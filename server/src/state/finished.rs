@@ -214,6 +214,8 @@ pub struct FinishedInstall {
     pub save: SaveNote,
     /// Where a backup stayed on SD when not auto-restored.
     pub save_backup: Option<String>,
+    /// Stopped after the version it was to replace was deleted.
+    pub is_old_gone: bool,
 }
 
 impl FinishedInstall {
@@ -235,6 +237,7 @@ impl FinishedInstall {
             needs_seed,
             save,
             save_backup,
+            is_old_gone: false,
         }
     }
 

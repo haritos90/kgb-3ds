@@ -189,6 +189,20 @@ fn a_finished_install_says_how_save_data_was_handled() {
 }
 
 #[test]
+fn an_install_that_lost_the_old_version_says_so_between_its_cause_and_its_save() {
+    let ended = |failure| {
+        let new = FinishedInstall::new("blocks.cia", 4096, Duration::from_secs(2), Some(failure));
+        install(&FinishedInstall { save: SaveNote::BackupKept, is_old_gone: true, ..new })
+    };
+    let cancelled = ended(Fault::cancelled());
+    assert_eq!(told(&cancelled), "Old version no longer installed Backup kept");
+    assert_eq!((cancelled.words[0].tone, cancelled.words[1].tone), (Tone::Warn, Tone::Muted));
+    let full = format!("{} {}", language::cause(&Failure::SdFull.into()), language::advice(Failure::SdFull));
+    let failed = ended(Failure::SdFull.into());
+    assert_eq!(told(&failed), format!("{full} Old version no longer installed Backup kept"));
+}
+
+#[test]
 fn a_failed_install_shows_its_cause_its_advice_and_what_its_packages_warned_of() {
     let mut done = FinishedInstall::new("Lantern Sync", 4096, Duration::from_secs(2), Some(Failure::SdFull.into()));
     let full = format!("{} {}", language::cause(&Failure::SdFull.into()), language::advice(Failure::SdFull));

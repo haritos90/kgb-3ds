@@ -9,6 +9,7 @@ use super::proof::{self, Decision, Proof};
 use super::{Address, Incoming, MOST_LINK_BYTES, MOST_REDIRECTS, carried, logged, part};
 use crate::failure::{Failure, Fault, Result};
 use crate::homebrew::fetch::FetchError;
+use crate::install::saves::Left;
 use crate::install::{Installed, Installer};
 use crate::net::waits::{CANCEL_CHECK, LINK_HEAD_TIMEOUT, Watch};
 use crate::period::RECONNECT_LONGEST_PAUSE;
@@ -86,12 +87,7 @@ pub(super) struct Heard<'a> {
 impl Installer {
     /// Fetches a link whole while tries gain, then lands it.
     #[optimize(size)]
-    pub(super) fn fetch_link(
-        &self,
-        at: &Try<'_>,
-        running: &mut Active,
-        kept: &mut Option<String>,
-    ) -> Result<Installed> {
+    pub(super) fn fetch_link(&self, at: &Try<'_>, running: &mut Active, kept: &mut Left) -> Result<Installed> {
         let mut going = self.take_up(at, running)?;
         let (mut idle, mut wait, mut dropped) = (0, self.reconnect_pause(), None);
         // Bytes lost and fetched again are no gain.
@@ -175,7 +171,7 @@ impl Installer {
         at: &Try<'_>,
         going: &mut Option<Box<Going>>,
         running: &mut Active,
-        kept: &mut Option<String>,
+        kept: &mut Left,
     ) -> std::result::Result<(), Short> {
         let transfer = running.transfer.clone();
         let stop = || transfer.is_cancelled();
@@ -226,7 +222,7 @@ impl Installer {
         body: &mut dyn Read,
         going: &mut Option<Box<Going>>,
         running: &mut Active,
-        kept: &mut Option<String>,
+        kept: &mut Left,
     ) -> std::result::Result<(), Short> {
         let transfer = running.transfer.clone();
         transfer.set_reconnecting(false);

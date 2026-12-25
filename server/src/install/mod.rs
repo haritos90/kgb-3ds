@@ -41,7 +41,7 @@ pub use prefix::Identity;
 pub(crate) use prefix::cia as test_cia;
 use prefix::{Check, Prefix, homebrew_target, is_homebrew};
 use run::Ended;
-use saves::SaveGuard;
+use saves::{Left, SaveGuard};
 pub use slot::Hold;
 use slot::{Queue, Reservation};
 
@@ -420,9 +420,9 @@ impl Installer {
     /// Installs `name` from `reader` when the queue frees; records it.
     pub fn install_from(&self, reader: &mut dyn pump::Source, name: &str, size: u64) {
         let started = Instant::now();
-        let (mut versions, mut save_backup) = (Versions::default(), None);
-        let result = self.install_now(reader, name, size, &mut versions, &mut save_backup);
-        let ended = Ended { name, size, versions, took: started.elapsed(), result, save_backup };
+        let (mut versions, mut left) = (Versions::default(), Left::default());
+        let result = self.install_now(reader, name, size, &mut versions, &mut left);
+        let ended = Ended { name, size, versions, took: started.elapsed(), result, left };
         self.record_ended(ended, &Crowd::silent());
     }
     /// Waits as a queued item, then installs holding the slot.
@@ -433,7 +433,7 @@ impl Installer {
         name: &str,
         size: u64,
         versions: &mut Versions,
-        kept: &mut Option<String>,
+        kept: &mut Left,
     ) -> Result<Installed> {
         let waiting = self.state.begin_queued(name, size);
         let _slot = loop {

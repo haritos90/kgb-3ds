@@ -14,6 +14,7 @@ use crate::failure::{Failure, Fault, Result};
 use crate::files::FREE_RESERVE_BYTES;
 use crate::install::Installer;
 use crate::install::prefix::{Prefix, homebrew_target};
+use crate::install::saves::Left;
 use crate::lock::LockExt;
 use crate::paths;
 use crate::platform::{FileWrite, Media, Package};
@@ -62,7 +63,7 @@ impl Installer {
         heard: &Heard<'_>,
         incoming: &mut Incoming<'_>,
         running: &Active,
-        kept: &mut Option<String>,
+        kept: &mut Left,
     ) -> Result<Box<Going>> {
         let mut head = [0; MAGIC_BYTES];
         let read = read_head(incoming, &mut head)?;
@@ -92,7 +93,7 @@ impl Installer {
         package: Package,
         heard: &Heard<'_>,
         running: &Active,
-        kept: &mut Option<String>,
+        kept: &mut Left,
     ) -> Result<Box<Going>> {
         let (length, validator) = (incoming.ends_at, proof::validator_of(heard.said));
         if package == Package::Ticket && length.is_some_and(|length| length > MOST_TICKET_BYTES) {

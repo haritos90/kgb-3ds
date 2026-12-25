@@ -5,7 +5,7 @@ use crate::host::Served;
 use crate::install::link::fetch::MOST_IDLE_TRIES;
 use crate::install::link::part::{self, SAFE_BLOCK_BYTES};
 use crate::install::link::record;
-use crate::platform::Rest;
+use crate::platform::{Media, Rest, Title};
 use crate::state::Unfinished;
 
 pub(super) const TAG: &str = "ETag: \"v1\"";
@@ -111,6 +111,22 @@ fn a_stream_that_cannot_go_on_fails_as_it_broke() {
     rig.send(&link("plain.cia"));
     assert_eq!(rig.failure("plain.cia"), Some(Failure::ConnectionClosed), "no validator, no second ask");
     assert_eq!(asked_from(&rig), [None]);
+}
+
+#[test]
+fn a_broken_stream_tells_that_the_old_version_went() {
+    let file = large_cia(BIG, 0);
+    // Room for the title, never for a part beside it.
+    let free = file.len() as u64 + (1 << 20);
+    for is_newer in [false, true] {
+        let rig = quick(&format!("stream-lost-{is_newer}"), Some(Space { free, total: free * 4 }));
+        let version = if is_newer { u16::MAX } else { 0 };
+        rig.system.add_title(Title { id: TITLE, media: Some(Media::Sd), version, ..Title::default() });
+        rig.serve(&link("app.cia"), served(&file, &[], &[FIRST_CUT]));
+        rig.send(&link("app.cia"));
+        assert_eq!(rig.failure("app.cia"), Some(Failure::ConnectionClosed));
+        assert_eq!(rig.state.finished_installs().last().map(|install| install.is_old_gone), Some(is_newer));
+    }
 }
 
 #[test]

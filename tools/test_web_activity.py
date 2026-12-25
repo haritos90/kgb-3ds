@@ -150,6 +150,12 @@ class WebActivity(unittest.TestCase):
         self.assertIn("job_save_backup_kept", html[2])
         self.assertIn(backup, html[2])
 
+    def test_a_stopped_install_says_that_the_old_version_is_gone_before_its_save(self):
+        row = {"kind": "install", "job": "downgrade", "name": "game.cia", "size": 4096, "state": "cancelled", "save": "backup_kept"}
+        gone, stayed = run([], (), [{**row, "old_version_gone": True}, row])["endedHtml"]
+        self.assertLess(gone.index("job_old_gone"), gone.index("job_save_backup_kept"))
+        self.assertNotIn("job_old_gone", stayed)
+
 
 if __name__ == "__main__":
     unittest.main()

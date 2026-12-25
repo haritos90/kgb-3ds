@@ -41,43 +41,54 @@ enum Action {
     DsiWare(DsiWareBackup),
 }
 
+/// The installed version that a package replaces.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Old {
+    /// None there, or kept until the new one is in.
+    Safe,
+    /// Deleted as the install begins.
+    Doomed,
+    Gone,
+}
+
+/// What a stopped install leaves for its row to tell.
+#[derive(Debug, Default)]
+pub(super) struct Left {
+    /// The save's backup folder on the SD card.
+    pub save_backup: Option<String>,
+    /// The version it was to replace is no longer installed.
+    pub is_old_gone: bool,
+}
+
 /// Holds a reinstall's save state until finish or failure.
 pub(super) struct SaveGuard {
     action: Action,
     name: String,
     state: Option<Arc<State>>,
+    old: Old,
     /// Older tickets go once this one is in.
     pub ticket: Option<NewTicket>,
 }
 
 impl SaveGuard {
     fn of(action: Action) -> SaveGuard {
-        SaveGuard { action, name: String::new(), state: None, ticket: None }
+        SaveGuard { action, name: String::new(), state: None, old: Old::Safe, ticket: None }
     }
 
     pub(super) fn none() -> SaveGuard {
         SaveGuard::of(Action::None)
     }
 
-    pub(super) fn has_backup(&self) -> bool {
-        matches!(self.action, Action::SdDowngrade { .. } | Action::DsiWare(_))
+    /// Whether a stop would leave anything to tell.
+    pub(super) fn has_news(&self) -> bool {
+        self.old == Old::Gone || matches!(self.action, Action::SdDowngrade { .. } | Action::DsiWare(_))
     }
 
-    fn kept() -> SaveGuard {
-        SaveGuard::of(Action::Kept)
-    }
-
-    fn sd_downgrade(name: &str, state: &Arc<State>, game: Game, backup: Backup, format: SaveFormat) -> SaveGuard {
-        SaveGuard {
-            action: Action::SdDowngrade { game, backup, format },
-            name: name.to_string(),
-            state: Some(state.clone()),
-            ticket: None,
+    /// Notes that the install begins, which deletes a doomed version.
+    pub(super) fn begin(&mut self) {
+        if self.old == Old::Doomed {
+            self.old = Old::Gone;
         }
-    }
-
-    fn dsiware(name: &str, state: &Arc<State>, saved: DsiWareBackup) -> SaveGuard {
-        SaveGuard { action: Action::DsiWare(saved), name: name.to_string(), state: Some(state.clone()), ticket: None }
     }
 
     /// Runs after the CIA finishes installing.
@@ -100,32 +111,40 @@ impl SaveGuard {
         }
     }
 
-    /// Logs and returns the kept backup path when install stops.
-    pub(super) fn kept_on_failure(mut self, name: &str) -> Option<String> {
-        let action = std::mem::replace(&mut self.action, Action::None);
-        let state = self.state.take();
-        let path = match action {
-            Action::SdDowngrade { backup, .. } => backup.path,
-            Action::DsiWare(saved) => saved.backup.path,
-            Action::None | Action::Kept => return None,
+    /// Adds what a stopped install leaves to `kept`.
+    #[optimize(size)]
+    pub(super) fn kept_on_failure(mut self, name: &str, kept: &mut Left) {
+        let Left { save_backup, is_old_gone } = self.leave(name);
+        // An earlier try's backup holds the save itself.
+        kept.save_backup = kept.save_backup.take().or(save_backup);
+        kept.is_old_gone |= is_old_gone;
+    }
+
+    /// Logs what a stopped install leaves, once.
+    #[optimize(size)]
+    fn leave(&mut self, name: &str) -> Left {
+        let save_backup = match std::mem::replace(&mut self.action, Action::None) {
+            Action::SdDowngrade { backup, .. } => Some(backup.path),
+            Action::DsiWare(saved) => Some(saved.backup.path),
+            Action::None | Action::Kept => None,
         };
-        if let Some(state) = state {
-            state.log(Note::install_save_backup_kept(name, &path));
+        let is_old_gone = self.old == Old::Gone;
+        if let Some(state) = self.state.take() {
+            if is_old_gone {
+                state.log(Note::install_old_gone(name));
+            }
+            if let Some(path) = &save_backup {
+                state.log(Note::install_save_backup_kept(name, path));
+            }
         }
-        Some(path)
+        Left { save_backup, is_old_gone }
     }
 }
 
 impl Drop for SaveGuard {
     fn drop(&mut self) {
-        let path = match &self.action {
-            Action::SdDowngrade { backup, .. } => backup.path.as_str(),
-            Action::DsiWare(saved) => saved.backup.path.as_str(),
-            Action::None | Action::Kept => return,
-        };
-        if let Some(state) = self.state.take() {
-            state.log(Note::install_save_backup_kept(&self.name, path));
-        }
+        let name = std::mem::take(&mut self.name);
+        self.leave(&name);
     }
 }
 
@@ -148,40 +167,29 @@ pub(super) fn prepare(
     }
     let installed = installed.ok().flatten();
     if media == Media::Sd {
+        let incoming = prefix.version.ok_or_else(|| Fault::from(Failure::InvalidCiaHeader))?;
         // Unread, it may be there and newer: its save matters.
-        let installed = installed.unwrap_or(u16::MAX);
-        return prepare_sd(system, sd, state, title, prefix.version, installed, name);
+        if incoming >= installed.unwrap_or(u16::MAX) {
+            let action = if Kind::of(title) == Kind::Game { Action::Kept } else { Action::None };
+            return Ok((InstallMode::Overwrite, SaveGuard::of(action)));
+        }
     }
-    if media == Media::Nand && Kind::of(title) == Kind::DsiWare {
-        return prepare_dsiware(system, sd, state, title, installed, name);
-    }
-    Ok((InstallMode::Replace, SaveGuard::none()))
+    let action = match Kind::of(title) {
+        Kind::Game if media == Media::Sd => prepare_sd(system, sd, state, title, name)?,
+        Kind::DsiWare if media == Media::Nand => prepare_dsiware(system, sd, state, title, installed, name)?,
+        _ => Action::None,
+    };
+    let (name, state) = (name.to_string(), Some(state.clone()));
+    Ok((InstallMode::Replace, SaveGuard { action, name, state, old: Old::Doomed, ticket: None }))
 }
 
+/// Backs up a game's save before its downgrade.
 #[optimize(size)]
-fn prepare_sd(
-    system: &dyn System,
-    sd: &dyn Fs,
-    state: &Arc<State>,
-    title: u64,
-    incoming: Option<u16>,
-    installed: u16,
-    name: &str,
-) -> Result<(InstallMode, SaveGuard)> {
-    let Some(incoming) = incoming else {
-        return Err(Failure::InvalidCiaHeader.into());
-    };
-    if incoming >= installed {
-        let guard = if Kind::of(title) == Kind::Game { SaveGuard::kept() } else { SaveGuard::none() };
-        return Ok((InstallMode::Overwrite, guard));
-    }
-    if Kind::of(title) != Kind::Game {
-        return Ok((InstallMode::Replace, SaveGuard::none()));
-    }
+fn prepare_sd(system: &dyn System, sd: &dyn Fs, state: &Arc<State>, title: u64, name: &str) -> Result<Action> {
     match system.open_save(title, Media::Sd) {
         Ok(archive) => drop(archive),
         Err(error) if matches!(error.kind(), io::ErrorKind::NotFound | io::ErrorKind::Unsupported) => {
-            return Ok((InstallMode::Replace, SaveGuard::none()));
+            return Ok(Action::None);
         }
         Err(error) => return Err(fail_backup(state, name, &error)),
     }
@@ -189,9 +197,10 @@ fn prepare_sd(
     let game = game_for(system, title, name);
     let backup =
         saves::back_up_before_install(system, sd, state, &game).map_err(|error| fail_backup(state, name, &error))?;
-    Ok((InstallMode::Replace, SaveGuard::sd_downgrade(name, state, game, backup, format)))
+    Ok(Action::SdDowngrade { game, backup, format })
 }
 
+/// Backs up a DSiWare title's save files, if any.
 #[optimize(size)]
 fn prepare_dsiware(
     system: &dyn System,
@@ -200,17 +209,13 @@ fn prepare_dsiware(
     title: u64,
     installed: Option<u16>,
     name: &str,
-) -> Result<(InstallMode, SaveGuard)> {
+) -> Result<Action> {
     let twl = match system.open_twl_nand() {
         Ok(twl) => twl,
-        Err(error) if error.kind() == io::ErrorKind::Unsupported => {
-            return Ok((InstallMode::Replace, SaveGuard::none()));
-        }
+        Err(error) if error.kind() == io::ErrorKind::Unsupported => return Ok(Action::None),
         Err(error) => return Err(fail_backup(state, name, &error)),
     };
-    let Some(data_dir) = twl_data_dir(title) else {
-        return Ok((InstallMode::Replace, SaveGuard::none()));
-    };
+    let Some(data_dir) = twl_data_dir(title) else { return Ok(Action::None) };
     let mut files = Vec::new();
     for file_name in DSIWARE_SAVES {
         let path = paths::join(&data_dir, file_name);
@@ -222,13 +227,12 @@ fn prepare_dsiware(
         }
     }
     if files.is_empty() {
-        return Ok((InstallMode::Replace, SaveGuard::none()));
+        return Ok(Action::None);
     }
     let game = game_for(system, title, name);
     let backup = saves::back_up_dsiware(twl.as_ref(), sd, state, &game, &data_dir, &files, installed)
         .map_err(|error| fail_backup(state, name, &error))?;
-    drop(twl);
-    Ok((InstallMode::Replace, SaveGuard::dsiware(name, state, DsiWareBackup { game, backup, data_dir, files })))
+    Ok(Action::DsiWare(DsiWareBackup { game, backup, data_dir, files }))
 }
 
 #[optimize(size)]

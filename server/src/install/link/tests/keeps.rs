@@ -5,6 +5,7 @@ use super::*;
 use crate::host::Served;
 use crate::install::link::fetch::MOST_IDLE_TRIES;
 use crate::install::link::part::{self, SAFE_BLOCK_BYTES};
+use crate::install::saves::Left;
 use crate::platform::{Media, Title};
 
 /// First drop offset, cut back to a safe block.
@@ -182,7 +183,7 @@ fn a_lost_write_keeps_a_recorded_part() {
         seed: None,
         pending: None,
     };
-    rig.installer.end_short(Box::new(going), &active.transfer, "app.cia", &mut None);
+    rig.installer.end_short(Box::new(going), &active.transfer, "app.cia", &mut Left::default());
     assert_eq!(downloads(&rig), [format!("{id}.data"), format!("{id}.info")]);
 }
 
@@ -363,7 +364,7 @@ fn complete_whole(
     let handle = fs.append(&part::data_path(&id), None).unwrap();
     let going = going::Going::part(rig.installer.fs.clone(), handle, &id, record::Landing::Install, None, Some(rec));
     let at = fetch::Try { link: url, shown: url, name: "app.cia", id: &id };
-    rig.installer.complete(going, &at, active, &mut None)
+    rig.installer.complete(going, &at, active, &mut Left::default())
 }
 
 #[test]

@@ -8,6 +8,7 @@ use std::time::Instant;
 use super::crowd::Crowd;
 use super::park::{Parked, Report};
 use super::run::Ended;
+use super::saves::Left;
 use super::slot::{Holder, Reservation};
 use super::{Counted, Installer, Job, Opened, Origin, Warnings};
 use crate::card;
@@ -46,7 +47,7 @@ impl Drop for Standing<'_> {
         let installer = self.installer;
         if let Some(Working { name, path, origin, transfer, crowd }) = self.working.take() {
             let (size, took) = (transfer.total(), transfer.started().elapsed());
-            installer.record(&name, size, transfer.versions(), took, Some(&Failure::Failed.into()), None);
+            installer.record(&name, size, transfer.versions(), took, Some(&Failure::Failed.into()), Left::default());
             if origin.removes(false) {
                 card::discard(installer.fs.as_ref(), &path);
             }
@@ -188,7 +189,7 @@ impl Installer {
         }
         let transfer = &job.active.transfer;
         let (size, took) = (transfer.total(), transfer.started().elapsed());
-        self.record(&job.name, size, Versions::default(), took, Some(&Fault::cancelled()), None);
+        self.record(&job.name, size, Versions::default(), took, Some(&Fault::cancelled()), Left::default());
     }
 
     /// Installs one queued job and records how it went.
@@ -214,7 +215,7 @@ impl Installer {
             Ok(opened)
         });
         // The job stays listed until its end is recorded.
-        let mut save_backup = None;
+        let mut left = Left::default();
         let (result, listed) = match opened {
             Ok(Opened { mut reader, prefix, .. }) => {
                 let versions = prefix.versions(self.system.as_ref());
@@ -228,7 +229,7 @@ impl Installer {
                     running.transfer.cancel();
                 }
                 drop(queued);
-                (self.consume(&mut reader, prefix, &running, &name, Counted::Local, &mut save_backup), running)
+                (self.consume(&mut reader, prefix, &running, &name, Counted::Local, &mut left), running)
             }
             Err(fault) => (Err(fault), queued),
         };
@@ -236,7 +237,7 @@ impl Installer {
             self.state.log_err(self.fs.remove_file(&path), |cause| Note::remove_failed(&path, cause));
         }
         let (versions, took) = (listed.transfer.versions(), listed.transfer.started().elapsed());
-        self.record_ended(Ended { name: &name, size, versions, took, result, save_backup }, &crowd);
+        self.record_ended(Ended { name: &name, size, versions, took, result, left }, &crowd);
     }
 
     /// Opens a queued package and checks that it may install.

@@ -25,6 +25,8 @@ const DSIWARE: u64 = 0x0004_8004_4B4A_4F4A;
 const V1: u16 = 0x0400;
 const V2: u16 = 0x0800;
 const BANNER_SAV_BYTES: usize = 0x23C0;
+/// The log line of a deleted title that nothing replaced.
+const GONE: &str = "INSTALL old.cia: old version no longer installed";
 
 struct Rig {
     root: PathBuf,
@@ -194,7 +196,8 @@ fn sd_overwrite_failure_mid_transfer_and_lower_version_keep_old_title_and_save()
     package.resize(0x10_000, 0xAA);
     let mut cut = CutSource { bytes: package.clone(), at: 0, cut_at: 0x3000 };
     rig.installer.install_from(&mut cut, "cut.cia", package.len() as u64);
-    assert!(rig.last_install().failure.is_some());
+    let cut = rig.last_install();
+    assert!(cut.failure.is_some() && !cut.is_old_gone);
     assert_eq!(rig.system.installed_version(GAME, Media::Sd), Some(V2));
     assert_eq!(fs::read(rig.sd_save(GAME).join("slot.bin")).unwrap(), b"safe-bytes");
     // Host fake rejects lower-version Overwrite, keeping old title and save.
@@ -267,7 +270,7 @@ fn sd_downgrade_aborts_before_delete_when_backup_cannot_fit() {
     let package = cia_version(GAME, V1);
     rig.installer.install_from(&mut package.as_slice(), "old.cia", package.len() as u64);
     let done = rig.last_install();
-    assert_eq!(done.failure.map(|fault| fault.failure), Some(Failure::SdFull));
+    assert_eq!((done.failure.map(|fault| fault.failure), done.is_old_gone), (Some(Failure::SdFull), false));
     assert!(rig.modes().is_empty(), "old title must never be deleted if backup failed");
     assert_eq!(rig.system.installed_version(GAME, Media::Sd), Some(V2));
     assert_eq!(fs::read(rig.sd_save(GAME).join("slot.bin")).unwrap(), b"precious");
@@ -303,7 +306,32 @@ fn sd_downgrade_keeps_backup_when_install_fails_mid_transfer() {
     assert_eq!(done.save, SaveNote::BackupKept);
     let path = done.save_backup.expect("backup path recorded on mid-install failure");
     assert_eq!(backup_file(&rig, &path, "slot.bin"), b"keep-me");
-    assert!(rig.logged().iter().any(|line| *line == format!("INSTALL old.cia: save backup kept in {path}")));
+    assert!(done.is_old_gone);
+    let told = [GONE.to_string(), format!("INSTALL old.cia: save backup kept in {path}")];
+    assert!(rig.logged().windows(2).any(|lines| lines == told));
+}
+
+#[test]
+fn an_install_that_cannot_begin_tells_that_the_old_version_went() {
+    let rig = Rig::new("sd-downgrade-unbegun", None);
+    seed_sd_title(&rig, GAME, V2, None);
+    // A file in the save folder's place: deleting it fails.
+    fs::write(rig.sd_save(GAME), b"").unwrap();
+    let package = cia_version(GAME, V1);
+    rig.installer.install_from(&mut package.as_slice(), "old.cia", package.len() as u64);
+    let done = rig.last_install();
+    assert!(done.failure.is_some() && done.is_old_gone);
+    assert_eq!(rig.system.installed_version(GAME, Media::Sd), None);
+    assert!(rig.logged().iter().any(|line| line == GONE));
+}
+
+#[test]
+fn a_replacing_install_that_ends_well_tells_of_no_loss() {
+    let rig = Rig::new("sd-downgrade-quiet", None);
+    seed_sd_title(&rig, GAME, V2, None);
+    let package = cia_version(GAME, V1);
+    rig.installer.install_from(&mut package.as_slice(), "old.cia", package.len() as u64);
+    assert!(!rig.last_install().is_old_gone && !rig.logged().iter().any(|line| line == GONE));
 }
 
 #[test]
@@ -387,6 +415,7 @@ fn dsiware_mid_install_failure_keeps_sd_backup() {
     assert_eq!(done.save, SaveNote::BackupKept);
     let path = done.save_backup.expect("backup path kept on cancel");
     assert_eq!(backup_file(&rig, &path, "public.sav"), old_public);
+    assert!(done.is_old_gone);
     assert!(rig.logged().iter().any(|line| *line == format!("INSTALL blocks.cia: save backup kept in {path}")));
 }
 
@@ -399,7 +428,7 @@ fn dsiware_backup_failure_aborts_before_deleting_existing_title() {
     let package = dsiware_cia(DSIWARE, V1, 256, 0, false);
     rig.installer.install_from(&mut package.as_slice(), "blocks.cia", package.len() as u64);
     let done = rig.last_install();
-    assert_eq!(done.failure.map(|fault| fault.failure), Some(Failure::SaveBackupFailed));
+    assert_eq!((done.failure.map(|fault| fault.failure), done.is_old_gone), (Some(Failure::SaveBackupFailed), false));
     assert!(rig.modes().is_empty(), "old DSiWare must stay intact when backup fails");
     assert_eq!(rig.system.installed_version(DSIWARE, Media::Nand), Some(V1));
     assert_eq!(fs::read(rig.twl_data(DSIWARE).join("public.sav")).unwrap(), old_public);

@@ -15,7 +15,7 @@ use crate::failure::{Failure, Fault, Result};
 use crate::files::{self, Arrival, Replacing};
 use crate::install::prefix::{Checked, Prefix};
 use crate::install::run::Closing;
-use crate::install::saves::SaveGuard;
+use crate::install::saves::{Left, SaveGuard};
 use crate::install::{Counted, Installed, Installer};
 use crate::loader;
 use crate::paths;
@@ -178,7 +178,7 @@ impl Installer {
         going: Box<Going>,
         at: &Try<'_>,
         running: &mut Active,
-        kept: &mut Option<String>,
+        kept: &mut Left,
     ) -> Result<Installed> {
         let held = going.held();
         let Going { way, sink, validator, hop, seed, .. } = *going;
@@ -224,7 +224,7 @@ impl Installer {
     }
 
     /// Installs a whole part from the card, its own row.
-    fn install_part(&self, id: &str, name: &str, running: &mut Active, kept: &mut Option<String>) -> Result<Installed> {
+    fn install_part(&self, id: &str, name: &str, running: &mut Active, kept: &mut Left) -> Result<Installed> {
         let file = self.fs.open(&part::data_path(id))?;
         let size = file.size();
         let mut reader = Reader { file, offset: 0, remaining: size };
@@ -270,12 +270,12 @@ impl Installer {
     }
 
     /// Ends `going` short: a stream is undone, a part judged.
-    pub(super) fn end_short(&self, going: Box<Going>, transfer: &Transfer, name: &str, kept: &mut Option<String>) {
+    pub(super) fn end_short(&self, going: Box<Going>, transfer: &Transfer, name: &str, kept: &mut Left) {
         let Going { way, mut sink, .. } = *going;
         let Way::Part { id, .. } = way else {
             sink.cancel();
             if let Way::Stream { save, .. } = way {
-                *kept = save.kept_on_failure(name);
+                save.kept_on_failure(name, kept);
             }
             return;
         };

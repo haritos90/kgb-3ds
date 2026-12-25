@@ -302,6 +302,21 @@ fn warned() -> JobDetail {
     ended(Kind::Install, "Checkpoint", 2.1 * MB, (&note, Tone::Warn), &words)
 }
 
+/// A downgrade that broke off after deleting the newer version.
+fn lost() -> JobDetail {
+    let broken = failed(
+        Kind::Downgrade,
+        "Pocket Garden",
+        96.0 * MB,
+        &capital(Label::ErrorConnectionClosed),
+        &[Label::FixTryAgain],
+    );
+    let mut words = broken.words.clone();
+    words.push(Line::new(text(Label::JobOldGone), Tone::Warn));
+    words.push(Line::new(text(Label::JobSaveBackupKept), Tone::Muted));
+    JobDetail { words, ..broken }
+}
+
 /// A delete that can be taken back.
 fn undoable() -> JobDetail {
     let words = [Line::new(text(Label::JobUndoable), Tone::Muted)];
@@ -331,6 +346,7 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         ("home-scan", lone(scan)),
         ("home-installs", tab(&installs(), Some(0))),
         ("home-warned", lone(warned())),
+        ("home-lost", lone(lost())),
         ("home-undoable", lone(undoable())),
         ("home-cancelled", lone(cancelled)),
         ("home-empty", tab(&Jobs::default(), None)),

@@ -365,6 +365,7 @@ pub(crate) fn recent(runtime: &Runtime, _: &Request, connection: &mut Connection
                 Some(path) => obj.string("save_backup", path),
                 None => obj,
             };
+            let obj = if install.is_old_gone { obj.bool("old_version_gone", true) } else { obj };
             let (failure, warning) = (install.failure.as_ref(), install.warning.as_ref());
             ended(
                 obj.number("size", install.size),

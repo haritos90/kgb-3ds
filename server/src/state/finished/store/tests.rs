@@ -234,6 +234,20 @@ fn every_trailing_install_field_combination_and_legacy_row_decodes_cleanly() {
 }
 
 #[test]
+fn an_install_that_lost_the_old_version_round_trips() {
+    for save_backup in [None, Some("/3ds/kgb/saves/3ds/Harbor/2026-12-20_010203".to_string())] {
+        for of in [VersionsOf::Title, VersionsOf::App] {
+            let mut gone = FinishedInstall { save_backup: save_backup.clone(), ..install("Harbor.cia", None, None) };
+            gone.is_old_gone = true;
+            gone.versions.of = of;
+            assert_eq!(install_line(&gone).split(FIELD).count(), 18);
+            let rows = vec![Finished::Install(gone)];
+            assert_eq!(decode(encode(&rows).as_bytes()), Some(after_a_restart(&rows)));
+        }
+    }
+}
+
+#[test]
 fn a_legacy_timeless_done_file_reads_every_row_without_a_time() {
     let old_job = "j\tcopy\tpath\t/a.bin\t\t10\t10\t0\t0\t1500\t\t192.168.1.20\tdone\t\t\t0\n";
     let oldest_job = "j\tdelete\tpath\t/b.bin\t\t1\t1\t0\t0\t200\t\t\tdone\t\t\n";

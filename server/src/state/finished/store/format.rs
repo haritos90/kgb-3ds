@@ -123,12 +123,17 @@ pub(super) fn install_line(install: &FinishedInstall) -> String {
         .maybe(install.dsiware)
         .maybe(install.ended_at)
         .plain(u8::from(install.needs_seed));
-    if install.save == SaveNote::None && install.save_backup.is_none() && of == VersionsOf::Title {
+    let ends_with_save = of == VersionsOf::Title && !install.is_old_gone;
+    if install.save == SaveNote::None && install.save_backup.is_none() && ends_with_save {
         return line.0;
     }
     let backup = install.save_backup.as_deref().unwrap_or_default();
     let line = line.plain(install.save.as_str()).words(backup, TEXT_BYTES_MAX);
-    if of == VersionsOf::Title { line.0 } else { line.plain(of.as_str()).0 }
+    if ends_with_save {
+        return line.0;
+    }
+    let line = line.plain(of.as_str());
+    if install.is_old_gone { line.plain(1).0 } else { line.0 }
 }
 
 fn job_line(ended: &FinishedJob) -> String {
@@ -343,6 +348,7 @@ fn install_row(mut fields: Fields<'_>) -> Option<Finished> {
         needs_seed,
         save,
         save_backup,
+        is_old_gone: fields.flag(),
     };
     (!fields.is_bad).then_some(Finished::Install(install))
 }

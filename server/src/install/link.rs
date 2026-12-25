@@ -6,6 +6,7 @@ use std::time::Instant;
 
 use super::crowd::Crowd;
 use super::run::Ended;
+use super::saves::Left;
 use super::{Installer, Job, Origin};
 use crate::failure::{Failure, Fault, Result};
 use crate::homebrew::fetch::FetchError;
@@ -275,19 +276,18 @@ impl Installer {
         let shown = logged(&path).into_owned();
         let id = part::id_of(&path);
         // Cancelled while it waited: a kept download stays.
-        let mut save_backup = None;
+        let mut left = Left::default();
         let result = if waited.is_cancelled() {
             running.transfer.cancel();
             Err(Fault::cancelled())
         } else {
             let attempt = fetch::Try { link: &path, shown: &shown, name: &name, id: &id };
-            self.fetch_link(&attempt, &mut running, &mut save_backup)
+            self.fetch_link(&attempt, &mut running, &mut left)
         };
         self.relist(&id, Some(&path));
         let transfer = &running.transfer;
         let size = transfer.total().max(transfer.done());
-        let ended =
-            Ended { name: &name, size, versions: transfer.versions(), took: started.elapsed(), result, save_backup };
+        let ended = Ended { name: &name, size, versions: transfer.versions(), took: started.elapsed(), result, left };
         self.record_ended(ended, &crowd);
     }
 }

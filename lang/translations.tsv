@@ -316,6 +316,7 @@ log_install_dsiware_more	SMALL	316	53	INSTALL {more} more title: DSiWare {instal
 log_install_needs_seed	SMALL	316	53	INSTALL {name}: needs a seed to start
 log_install_save_kept	SMALL	316	53	INSTALL {name}: save data kept
 log_install_save_restored	SMALL	316	53	INSTALL {name}: save backed up and restored
+log_install_old_gone	SMALL	316	53	INSTALL {name}: old version no longer installed
 log_install_save_backup_kept	SMALL	316	53	INSTALL {name}: save backup kept in {path}
 log_install_save_restore_failed	SMALL	316	53	INSTALL {name} save not restored, backup in {path}: {cause}
 log_install_save_size_changed	SMALL	316	53	INSTALL {name}: save size changed, backup in {path}
@@ -919,6 +920,7 @@ job_installed_update	TITLE	260	29	Installed update {}
 job_installed_downgrade	TITLE	260	29	Installed downgrade {}
 job_version_change	TITLE	260	29	{from} → {to}
 job_on_nand	SMALL	110	18	{} on NAND
+job_old_gone	SMALL	316	53	Old version no longer installed
 job_save_kept	SMALL	110	18	Save data kept
 job_save_restored	SMALL	110	18	Save restored
 job_save_backup_kept	SMALL	110	18	Backup kept

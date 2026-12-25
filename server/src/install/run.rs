@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use super::crowd::Crowd;
 use super::old_tickets::NewTicket;
 use super::prefix::{Check, Checked, Prefix};
-use super::saves::{self, SaveGuard};
+use super::saves::{self, Left, SaveGuard};
 use super::{Counted, Installed, Installer};
 use crate::cia;
 use crate::failure::{Failure, Fault, Result};
@@ -33,7 +33,7 @@ pub(super) struct Ended<'a> {
     pub versions: Versions,
     pub took: Duration,
     pub result: Result<Installed>,
-    pub save_backup: Option<String>,
+    pub left: Left,
 }
 
 impl Installer {
@@ -45,11 +45,12 @@ impl Installer {
         versions: Versions,
         took: Duration,
         failure: Option<&Fault>,
-        save_backup: Option<String>,
+        left: Left,
     ) {
+        let Left { save_backup, is_old_gone } = left;
         let save = if save_backup.is_some() { SaveNote::BackupKept } else { SaveNote::None };
         let install = FinishedInstall::new(name, size, took, failure.cloned());
-        self.record_install(FinishedInstall { versions, save, save_backup, ..install });
+        self.record_install(FinishedInstall { versions, save, save_backup, is_old_gone, ..install });
     }
 
     /// Lists a finished install; `stale` says the list lags.
@@ -68,7 +69,7 @@ impl Installer {
     /// Logs and lists an install as `ended` says it finished.
     #[optimize(size)]
     pub(super) fn record_ended(&self, ended: Ended<'_>, crowd: &Crowd) {
-        let Ended { name, size, versions, took, result, save_backup } = ended;
+        let Ended { name, size, versions, took, result, left } = ended;
         match result {
             Ok(installed) => {
                 let dsiware = self.crowded(crowd, &installed, versions);
@@ -84,7 +85,7 @@ impl Installer {
                     ..install
                 });
             }
-            Err(fault) => self.record(name, size, versions, took, Some(&fault), save_backup),
+            Err(fault) => self.record(name, size, versions, took, Some(&fault), left),
         }
         self.tell_later(crowd);
     }
@@ -133,7 +134,7 @@ impl Installer {
         prefix: &Prefix,
         active: &Active,
         name: &str,
-        kept: &mut Option<String>,
+        kept: &mut Left,
     ) -> Result<(Sink, SaveGuard)> {
         self.open_with(prefix, active, name, None, kept)
     }
@@ -145,11 +146,11 @@ impl Installer {
         active: &Active,
         name: &str,
         carried: Option<SaveGuard>,
-        kept: &mut Option<String>,
+        kept: &mut Left,
     ) -> Result<(Sink, SaveGuard)> {
         if let Err(error) = pump::stop_if_cancelled(&active.transfer) {
             if let Some(save) = carried {
-                *kept = save.kept_on_failure(name);
+                save.kept_on_failure(name, kept);
             }
             return Err(error.into());
         }
@@ -158,10 +159,10 @@ impl Installer {
             None => saves::prepare(self.system.as_ref(), self.fs.as_ref(), &self.state, prefix, name)?,
         };
         let is_new = mode == InstallMode::Replace && !prefix.is_own(self.system.as_ref());
-        let raw = match self.begin_in_room(prefix, active, mode) {
+        let raw = match self.begin_in_room(prefix, active, mode, &mut save) {
             Ok(raw) => raw,
             Err(fault) => {
-                *kept = save.kept_on_failure(name);
+                save.kept_on_failure(name, kept);
                 return Err(fault);
             }
         };
@@ -169,7 +170,7 @@ impl Installer {
         let mut sink = Sink::Install(Box::new(Blocks::new(raw)));
         if let Err(error) = sink.write(&prefix.buffer[..prefix.length]) {
             sink.cancel();
-            *kept = save.kept_on_failure(name);
+            save.kept_on_failure(name, kept);
             return Err(error.into());
         }
         active.transfer.add(prefix.length);
@@ -178,32 +179,34 @@ impl Installer {
 
     /// Starts an install, all its room made before anything goes.
     #[optimize(size)]
-    fn begin_in_room(&self, prefix: &Prefix, active: &Active, mode: InstallMode) -> Result<Box<dyn InstallSink>> {
-        let begin = || self.system.begin_install(prefix.package, prefix.title, prefix.media(), mode);
-        if prefix.needs == 0 {
-            return Ok(begin()?);
-        }
-        let room = Room::package(&self.fs, &self.state, prefix.needs, prefix.takes, &active.transfer);
-        Ok(room.map_err(undo::sd_full)?.installing(begin()?))
+    fn begin_in_room(
+        &self,
+        prefix: &Prefix,
+        active: &Active,
+        mode: InstallMode,
+        save: &mut SaveGuard,
+    ) -> Result<Box<dyn InstallSink>> {
+        let plan = || Room::package(&self.fs, &self.state, prefix.needs, prefix.takes, &active.transfer);
+        let room = (prefix.needs > 0).then(plan).transpose().map_err(undo::sd_full)?;
+        save.begin();
+        let sink = self.system.begin_install(prefix.package, prefix.title, prefix.media(), mode)?;
+        Ok(match room {
+            Some(room) => room.installing(sink),
+            None => sink,
+        })
     }
 
     #[optimize(size)]
-    pub(super) fn close(
-        &self,
-        sink: Sink,
-        active: &Active,
-        closing: Closing,
-        kept: &mut Option<String>,
-    ) -> Result<Installed> {
+    pub(super) fn close(&self, sink: Sink, active: &Active, closing: Closing, kept: &mut Left) -> Result<Installed> {
         let Closing { title, media, name, check, needs_seed, save } = closing;
         let refused = pump::stop_if_cancelled(&active.transfer).map_err(Fault::from);
         if let Err(fault) = refused.and_then(|()| check.map_or(Ok(()), Check::verify)) {
             sink.cancel();
-            *kept = save.kept_on_failure(&name);
+            save.kept_on_failure(&name, kept);
             return Err(fault);
         }
         if let Err(error) = sink.finish() {
-            *kept = save.kept_on_failure(&name);
+            save.kept_on_failure(&name, kept);
             return Err(error.into());
         }
         let restarting = self.system.replaces_itself() && self.system.own_title().is_some_and(|(id, _)| id == title);
@@ -243,7 +246,7 @@ impl Installer {
         active: &Active,
         name: &str,
         counted: Counted,
-        kept: &mut Option<String>,
+        kept: &mut Left,
     ) -> Result<Installed> {
         self.consume_with(reader, prefix, active, name, counted, None, kept)
     }
@@ -259,7 +262,7 @@ impl Installer {
         name: &str,
         counted: Counted,
         carried: Option<SaveGuard>,
-        kept: &mut Option<String>,
+        kept: &mut Left,
     ) -> Result<Installed> {
         match self.feed(reader, prefix, active, name, counted, carried, kept) {
             Err(_) if active.transfer.is_cancelled() => Err(Fault::cancelled()),
@@ -277,7 +280,7 @@ impl Installer {
         name: &str,
         counted: Counted,
         carried: Option<SaveGuard>,
-        kept: &mut Option<String>,
+        kept: &mut Left,
     ) -> Result<Installed> {
         let mut check = Check::of(&prefix);
         let mut seed = prefix.seed.take();
@@ -292,7 +295,7 @@ impl Installer {
         let (result, sink) = pump::upload(self.system.as_ref(), traffic, &active.transfer, source, sink);
         if let Err(error) = result {
             sink.cancel();
-            *kept = save.kept_on_failure(name);
+            save.kept_on_failure(name, kept);
             return Err(error.into());
         }
         let needs_seed = seed.as_ref().is_some_and(cia::SeedWatch::needs_seed) || active.transfer.needs_seed();

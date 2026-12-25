@@ -99,6 +99,7 @@ install_dsiware_more	warning	log_install_dsiware_more	more:plural installed:coun
 install_needs_seed	warning	log_install_needs_seed	name	key
 install_save_kept	info	log_install_save_kept	name	key
 install_save_restored	success	log_install_save_restored	name	key
+install_old_gone	warning	log_install_old_gone	name	key
 install_save_backup_kept	warning	log_install_save_backup_kept	name path	key
 install_save_restore_failed	warning	log_install_save_restore_failed	name path cause	key
 install_save_size_changed	warning	log_install_save_size_changed	name path	key

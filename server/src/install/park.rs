@@ -2,7 +2,7 @@
 
 use std::time::Instant;
 
-use super::saves::SaveGuard;
+use super::saves::{Left, SaveGuard};
 use super::slot::{Holder, Reservation};
 use super::{Installer, Live};
 use crate::failure::{Failure, Fault, Result};
@@ -50,19 +50,13 @@ impl Installer {
             self.state.release_part_lease(&install_claim_key(&live.name), lease);
         }
         sink.cancel();
-        let save_backup = live.save.kept_on_failure(&live.name);
+        let mut left = Left::default();
+        live.save.kept_on_failure(&live.name, &mut left);
         if report == Report::Record {
             let transfer = &live.active.transfer;
             let why =
                 if transfer.is_cancelled() { Fault::cancelled() } else { Fault::from(Failure::UploadInterrupted) };
-            self.record(
-                &live.name,
-                live.total,
-                transfer.versions(),
-                transfer.started().elapsed(),
-                Some(&why),
-                save_backup,
-            );
+            self.record(&live.name, live.total, transfer.versions(), transfer.started().elapsed(), Some(&why), left);
         }
     }
 
@@ -82,7 +76,7 @@ impl Installer {
         }
     }
 
-    /// Drops a paused install; quiet drops carry any backup out.
+    /// Drops a paused install; quiet drops carry its news out.
     #[optimize(size)]
     pub(super) fn discard(&self, name: &str, report: Report) -> Option<(u64, SaveGuard)> {
         let (parked, _slot) = self.take_parked(Holder::Direct, |parked| parked.live.name == name)?;
@@ -93,7 +87,7 @@ impl Installer {
                 self.state.release_part_lease(&install_claim_key(&live.name), lease);
             }
             sink.cancel();
-            return live.save.has_backup().then_some((live.title, live.save));
+            return live.save.has_news().then_some((live.title, live.save));
         }
         self.expire(parked, report);
         None

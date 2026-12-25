@@ -8,7 +8,7 @@ use super::crowd::Crowd;
 use super::park::{Parked, Report, Unparked};
 use super::prefix::{Check, Checked, Prefix, is_homebrew, package, placed_target, settle};
 use super::run::Closing;
-use super::saves::SaveGuard;
+use super::saves::{Left, SaveGuard};
 use super::{Counted, Installed, Installer, Live, Origin, Reservation, Warnings};
 use crate::auth::base64;
 use crate::card::{self, dirs};
@@ -85,7 +85,7 @@ impl Installer {
         span: Span,
         live: Live,
         (claimed, peer): (&Claimed, IpAddr),
-        kept: &mut Option<String>,
+        kept: &mut Left,
     ) -> Result<Reply<'static>> {
         let (result, sink) = pumped;
         let transfer = live.active.transfer.clone();
@@ -109,7 +109,7 @@ impl Installer {
                     Ok(_) => self.close(sink, &active, Closing { title, media, name, check, needs_seed, save }, kept),
                     Err(error) => {
                         sink.cancel();
-                        *kept = save.kept_on_failure(&name);
+                        save.kept_on_failure(&name, kept);
                         Err(error.into())
                     }
                 };
@@ -203,12 +203,12 @@ pub(crate) fn put(
         return place(runtime, request, connection, name, size);
     }
     let started = Instant::now();
-    let mut save_backup = None;
-    let result = upload(runtime, request, connection, name, &mut save_backup);
+    let mut left = Left::default();
+    let result = upload(runtime, request, connection, name, &mut left);
     if let Err(fault) = &result
         && is_final(fault)
     {
-        runtime.installer.record(name, size, Versions::default(), started.elapsed(), Some(fault), save_backup);
+        runtime.installer.record(name, size, Versions::default(), started.elapsed(), Some(fault), left);
     }
     result
 }
@@ -243,7 +243,14 @@ fn place(
         }
         Err(fault) => {
             if is_final(&fault) {
-                runtime.installer.record(name, size, Versions::default(), started.elapsed(), Some(&fault), None);
+                runtime.installer.record(
+                    name,
+                    size,
+                    Versions::default(),
+                    started.elapsed(),
+                    Some(&fault),
+                    Left::default(),
+                );
             }
             Err(fault)
         }
@@ -256,7 +263,7 @@ fn upload(
     request: &Request,
     connection: &mut Connection,
     name: &str,
-    kept: &mut Option<String>,
+    kept: &mut Left,
 ) -> Result<Reply<'static>> {
     upload::refuse_if_closing(runtime)?;
     package(name)?;
@@ -286,10 +293,7 @@ fn upload(
     let fresh = Fresh { name, release, span, claimed: &claimed };
     let outcome = upload_fresh(runtime, request, connection, fresh, &mut carried, kept);
     if let Some((_, save)) = carried {
-        let path = save.kept_on_failure(name);
-        if kept.is_none() {
-            *kept = path;
-        }
+        save.kept_on_failure(name, kept);
     }
     outcome
 }
@@ -307,7 +311,7 @@ fn upload_fresh(
     connection: &mut Connection,
     fresh: Fresh<'_>,
     carried: &mut Option<(u64, SaveGuard)>,
-    kept: &mut Option<String>,
+    kept: &mut Left,
 ) -> Result<Reply<'static>> {
     let Fresh { name, release, span, claimed } = fresh;
     let total = span.map(|span| span.total).or(request.length);
@@ -347,7 +351,7 @@ fn direct(
     slot: Reservation<'_>,
     job: Direct<'_>,
     claimed: &Claimed,
-    kept: &mut Option<String>,
+    kept: &mut Left,
 ) -> Result<Reply<'static>> {
     let Direct { mut prefix, name, size, span, carried } = job;
     let peer = connection.peer;
@@ -383,7 +387,7 @@ fn resume(
     span: Span,
     release: Option<Release>,
     claimed: &Claimed,
-    kept: &mut Option<String>,
+    kept: &mut Left,
 ) -> Result<Reply<'static>> {
     if let Some(Unparked { slot, parked }) = runtime.installer.unpark(name, span.start, span.total)? {
         let Parked { mut live, sink, .. } = parked;

@@ -55,8 +55,9 @@ function recentItem(r, key) {
     cause = r.code ? [e.brief, warn].filter(Boolean).join(" · ") : warn || e.brief;
   const redundant = r.state === "warning" && r.save === "backup_kept" && saveWarnCodes.has(r.code);
   const save = !redundant && r.save ? saveWords[r.save] : "";
-  const kept = r.save_backup || "";
-  return { key, kind: r.job || r.kind, name: r.name, text: r.text, ended: r.state, size: r.size, cause, fix: e.fix, save, kept, undo: r.undo, tickets: r.tickets };
+  const kept = r.save_backup || "",
+    old = r.old_version_gone ? T.job_old_gone : "";
+  return { key, kind: r.job || r.kind, name: r.name, text: r.text, ended: r.state, size: r.size, cause, fix: e.fix, old, save, kept, undo: r.undo, tickets: r.tickets };
 }
 // Finished work keeps its key when older rows leave.
 function recentItems() {
@@ -93,7 +94,7 @@ const endWords = { done: T.job_ok, warning: T.job_warning, failed: T.job_failed,
 const endHtml = (a) =>
   (a.ended === "cancelled" ? "" : icon(a.ended === "done" ? "check" : "warn")) +
   `<b>${esc(endWords[a.ended])}</b>` +
-  [a.size && size(a.size), a.cause, a.fix, a.save, a.kept].filter(Boolean).map((s, n) => `<span${n ? ' class="c"' : ""}>· ${esc(s)}</span>`).join("") +
+  [a.size && size(a.size), a.cause, a.fix, a.old, a.save, a.kept].filter(Boolean).map((s, n) => `<span${n ? ' class="c"' : ""}>· ${esc(s)}</span>`).join("") +
   (a.undo
     ? `<span class="ua"><button class="b" data-a="undo" data-v="${a.undo}">${esc(T.action_undo)}</button>` +
       // Ticket copies are deleted only on the console, after its warning.

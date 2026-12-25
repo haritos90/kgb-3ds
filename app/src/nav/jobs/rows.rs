@@ -242,12 +242,15 @@ fn save_note(install: &FinishedInstall) -> Option<Label> {
     }
 }
 
-/// A failure, what the package warned of, then its save.
+/// A failure, a lost old version, the warnings, its save.
 fn install_words(install: &FinishedInstall) -> Vec<Line> {
     let failure = install.failure.as_ref().filter(|_| install.outcome() == Outcome::Failure);
     let mut words = Vec::new();
     for (fault, tone) in [(failure, Tone::Bad), (install.warning.as_ref(), Tone::Warn)] {
         words.extend(fault.map(|fault| fault_words(fault, tone)).into_iter().flatten());
+    }
+    if install.is_old_gone {
+        words.push(Line::new(language::string(Label::JobOldGone), Tone::Warn));
     }
     words.extend(package_words(install.dsiware, install.needs_seed, Tone::Warn));
     words.extend(save_note(install).map(|label| Line::new(language::string(label), Tone::Muted)));

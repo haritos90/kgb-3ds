@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use super::crowd::Crowd;
+use super::saves::Left;
 use super::{Counted, Installed, Installer, Job, Origin, Prefix};
 use crate::failure::{Failure, Fault, Result};
 use crate::lock::LockExt;
@@ -28,7 +29,7 @@ pub struct Turn<'a> {
     installed: Option<Installed>,
     /// Each package's own warning: its name, size and cause.
     warnings: Vec<(String, u64, Fault)>,
-    save_backup: Option<String>,
+    left: Left,
 }
 
 /// Two packages' warnings as one; a lost save comes first.
@@ -116,7 +117,7 @@ impl Turn<'_> {
         if transfer.dsiware().is_none() {
             transfer.set_dsiware(earlier);
         }
-        let kept = &mut self.save_backup;
+        let kept = &mut self.left;
         let placed = installer.consume(&mut reader, prefix, &self.running, name, Counted::Local, kept)?;
         let placed = installer.alone(placed, versions);
         self.warnings.extend(placed.stale.clone().map(|fault| (name.into(), size, fault)));
@@ -162,9 +163,9 @@ impl Installer {
         let waited = queued.transfer.clone();
         drop(queued);
         running.transfer.carry_cancel(&waited);
-        let mut turn = Turn { installer: self, running, installed: None, warnings: Vec::new(), save_backup: None };
+        let mut turn = Turn { installer: self, running, installed: None, warnings: Vec::new(), left: Left::default() };
         let result = if turn.running.transfer.is_cancelled() { Err(Fault::cancelled()) } else { errand.run(&mut turn) };
-        let Turn { running, installed, warnings, save_backup, .. } = turn;
+        let Turn { running, installed, warnings, left: Left { save_backup, is_old_gone }, .. } = turn;
         let transfer = &running.transfer;
         let (size, versions, took) = (transfer.done(), transfer.versions(), transfer.started().elapsed());
         // The row's own line tells the first, unless it failed.
@@ -173,7 +174,7 @@ impl Installer {
         }
         let save = if save_backup.is_some() { SaveNote::BackupKept } else { SaveNote::None };
         let row = FinishedInstall::new(&name, size, took, result.err());
-        let row = FinishedInstall { versions, save, save_backup, ..row };
+        let row = FinishedInstall { versions, save, save_backup, is_old_gone, ..row };
         self.record_install(match installed {
             Some(installed) => FinishedInstall {
                 warning: installed.stale,
