@@ -24,9 +24,12 @@ fn plain_io() -> Io {
 /// Removes the verdict earlier versions kept, off this thread.
 fn drop_kept_verdict(app: &App) {
     let (sd, state) = (app.sd.clone(), app.state.clone());
-    let job = move || match card::remove_kept(sd.as_ref(), NET_FILE) {
-        Err(error) if error.kind() != ErrorKind::NotFound => state.log(LogNote::remove_failed(NET_FILE, &error)),
-        Ok(()) | Err(_) => {}
+    let job = move || {
+        let parts = card::part_paths(NET_FILE).map(|path| sd.remove_file(&path));
+        let removed = parts.into_iter().chain([card::remove_kept(sd.as_ref(), NET_FILE)]);
+        for error in removed.filter_map(Result::err).filter(|error| error.kind() != ErrorKind::NotFound) {
+            state.log(LogNote::remove_failed(NET_FILE, &error));
+        }
     };
     if let Err(error) = app.plat.spawn(Worker::Keep, Box::new(job)) {
         app.state.log(LogNote::worker_not_started(Worker::Keep.as_str(), &error));
@@ -266,7 +269,8 @@ mod tests {
         let sd = empty_card("trial-kept-verdict");
         sd.mkdirs(dirs::APP).unwrap();
         for kept in [b"bad".as_slice(), b"ok", b"1", b"2", b"99", b"", &[0xFF; 1024]] {
-            for path in [NET_FILE, &card::aside_path(NET_FILE)] {
+            let [part, old_part] = card::part_paths(NET_FILE);
+            for path in [NET_FILE, &card::aside_path(NET_FILE), &part, &old_part] {
                 sd.write_all(path, kept).unwrap();
                 let mut run = Run::on(sd.clone(), &answered());
                 assert_eq!(run.outcome(), (MEASURED_IO, 0), "{path} {}", kept.len());
