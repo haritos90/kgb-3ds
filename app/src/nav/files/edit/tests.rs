@@ -75,8 +75,7 @@ pub(in crate::nav) fn keyboard(bench: &mut Bench) -> Keyboard {
 
 /// The row of the key typing `action`.
 pub(in crate::nav) fn row_of(board: &Keyboard, action: KeyAction) -> usize {
-    let spots = board.spots();
-    spots.iter().position(|spot| board.def(*spot).is_some_and(|def| def.action == action)).expect("that key")
+    board.spots().position(|spot| board.def(spot).is_some_and(|def| def.action == action)).expect("that key")
 }
 
 /// A tap on the key typing `letter`.
@@ -107,9 +106,8 @@ fn asked(bench: &mut Bench) -> (String, String, Vec<String>) {
 pub(in crate::nav) fn tap_char(bench: &mut Bench, character: char) {
     for _ in 0..4 {
         let board = keyboard(bench);
-        let spots = board.spots();
-        let found =
-            spots.iter().position(|spot| board.def(*spot).is_some_and(|def| def.action == KeyAction::Char(character)));
+        let types = |spot| board.def(spot).is_some_and(|def| def.action == KeyAction::Char(character));
+        let found = board.spots().position(types);
         if let Some(row) = found {
             bench.tap(Touch::Row(row));
             return;

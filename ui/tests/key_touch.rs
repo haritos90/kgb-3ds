@@ -33,7 +33,7 @@ fn key(screen: &BottomScreen, action: KeyAction) -> (Point, usize) {
         _ => None,
     });
     let board = board(screen);
-    let spots = board.spots();
+    let spots: Vec<_> = board.spots().collect();
     hit.into_iter()
         .find(|(_, row)| board.def(spots[*row]).is_some_and(|def| def.action == action))
         .expect("that key on this page")

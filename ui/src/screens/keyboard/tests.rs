@@ -27,7 +27,7 @@ fn typing(text: &str) -> Keyboard {
 
 fn reached(board: &Keyboard, x: i32, y: i32) -> Option<Spot> {
     match board.touch(Language::DEFAULT, x, y)? {
-        Touch::Row(at) => board.spots().get(at).copied(),
+        Touch::Row(at) => board.spots().nth(at),
         _ => None,
     }
 }

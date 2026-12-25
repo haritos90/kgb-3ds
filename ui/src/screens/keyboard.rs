@@ -72,7 +72,7 @@ impl Page for Keyboard {
         let spot = reach(&faces.keys).map(Spot::Strip).or_else(|| reach(&faces.words).map(Spot::Word));
         let clear = || field::cross_face(self, save.x).filter(|face| face.outset(KEY_INSET).has(x, y));
         let spot = spot.or_else(|| clear().map(|_| Spot::Clear)).or_else(|| key_at(self.rows(), x, y));
-        if let Some(at) = spot.and_then(|spot| self.spots().iter().position(|each| *each == spot)) {
+        if let Some(at) = spot.and_then(|spot| self.spots().position(|each| each == spot)) {
             return Some(Touch::Row(at));
         }
         // The gaps round Back and Save still reach them.

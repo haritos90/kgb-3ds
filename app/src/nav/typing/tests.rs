@@ -81,7 +81,7 @@ fn cancel_puts_the_former_search_its_row_and_the_marks_back() {
 fn an_emptied_search_is_no_search_once_done() {
     let mut bench = searching("typing-emptied");
     type_by_touch(&mut bench, "alp");
-    let cross = keyboard(&mut bench).spots().iter().position(|spot| *spot == Spot::Clear).expect("the cross");
+    let cross = keyboard(&mut bench).spots().position(|spot| spot == Spot::Clear).expect("the cross");
     bench.tap(Touch::Row(cross));
     assert_eq!((text(&bench).as_str(), listed(&mut bench).len()), ("", NAMES.len() + 1));
     confirm(&mut bench);

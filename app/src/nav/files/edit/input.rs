@@ -76,7 +76,7 @@ impl Session {
     /// A tap on row `row` of the keys.
     fn tap(&mut self, row: usize) -> Wants {
         let board = self.board();
-        let Some(spot) = board.spots().get(row).copied() else { return Wants::Nothing };
+        let Some(spot) = board.spots().nth(row) else { return Wants::Nothing };
         if let Spot::Word(at) = spot {
             if let Some(word) = board.words.get(at) {
                 let now = self.now_ms();
@@ -94,7 +94,7 @@ impl Session {
 
     /// A finger stayed on `row`: a letter offers others.
     fn hold(&mut self, row: usize) {
-        if let Some(spot) = self.board().spots().get(row).copied() {
+        if let Some(spot) = self.board().spots().nth(row) {
             self.keyboard.hold(spot);
         }
     }

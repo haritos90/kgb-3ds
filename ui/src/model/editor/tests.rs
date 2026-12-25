@@ -104,9 +104,9 @@ fn a_tap_presses_a_strip_key_and_the_strip_comes_first() {
     assert_eq!(board.press(Spot::Strip(3)), Some(KeyAction::Char('{')));
     assert_eq!(board.press(Spot::Strip(5)), Some(KeyAction::Char('?')));
     assert_eq!(board.press(Spot::Strip(6)), None);
-    assert_eq!(board.spots().len(), 6 + 10 + 9 + 9 + 8 + 6);
+    assert_eq!(board.spots().count(), 6 + 10 + 9 + 9 + 8 + 6);
     let words = vec!["false".to_string(), "fast".to_string()];
     let typing = Keyboard { words, ..Keyboard::default() };
-    assert_eq!(typing.spots()[..3], [Spot::Word(0), Spot::Word(1), Spot::Key { row: 0, index: 0 }]);
-    assert_eq!(typing.spots().len(), 2 + 10 + 9 + 9 + 8 + 6);
+    assert!(typing.spots().take(3).eq([Spot::Word(0), Spot::Word(1), Spot::Key { row: 0, index: 0 }]));
+    assert_eq!(typing.spots().count(), 2 + 10 + 9 + 9 + 8 + 6);
 }

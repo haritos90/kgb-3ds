@@ -153,7 +153,7 @@ impl Press {
             return None;
         };
         let Some(Bottom::Keyboard(board)) = screen.map(|screen| &screen.body) else { return None };
-        let spot = board.spots().get(row).copied()?;
+        let spot = board.spots().nth(row)?;
         let Some(rest) = self.rest.filter(|rest| rest.row == row) else {
             self.rest = Some(Rest { row, next: now + after, is_spent: false });
             return None;

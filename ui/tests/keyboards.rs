@@ -51,7 +51,7 @@ fn every_key_keeps_the_least_cell_and_answers_a_tap_in_its_sample() {
                     line + 1,
                     right - left
                 );
-                let at = board.spots().iter().position(|spot| *spot == Spot::Key { row: line, index: i });
+                let at = board.spots().position(|spot| spot == Spot::Key { row: line, index: i });
                 let tapped = (0..BOTTOM.1)
                     .any(|y| at.is_some() && touch(&screen, i32::midpoint(left, right), y) == at.map(Touch::Row));
                 assert!(tapped, "{name}: row {} key {i} answers no tap", line + 1);

@@ -124,7 +124,7 @@ fn a_touched_key_lights_through_the_keyboard_until_it_lifts() {
     let row = row_of(&keyboard(&mut bench), KeyAction::Char('a'));
     let (_, bottom) = light(Some(Held::Spot(row)), bench.screens());
     let Bottom::Keyboard(board) = bottom.body else { panic!("not the keyboard") };
-    assert_eq!(board.pressed, Some(board.spots()[row]));
+    assert_eq!(board.pressed, board.spots().nth(row));
     let (_, bottom) = light(None, bench.screens());
     let Bottom::Keyboard(board) = bottom.body else { panic!("not the keyboard") };
     assert_eq!(board.pressed, None);
@@ -140,7 +140,7 @@ fn holding_a_letter_offers_its_others_and_a_tap_on_one_types_it() {
     bench.tap(Touch::Hold(row));
     let board = keyboard(&mut bench);
     assert_eq!(board.held, Some('e'));
-    let offer = board.spots().iter().position(|spot| matches!(spot, Spot::Strip(_))).expect("an offer");
+    let offer = board.spots().position(|spot| matches!(spot, Spot::Strip(_))).expect("an offer");
     bench.tap(Touch::Row(offer));
     assert_eq!(keyboard(&mut bench).held, None, "the offers go once one is typed");
     assert_eq!(text(&bench), format!("é{TEXT}"));

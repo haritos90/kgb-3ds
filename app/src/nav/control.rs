@@ -104,7 +104,7 @@ fn pressed(held: Option<Held>, bottom: BottomScreen) -> (Option<Held>, BottomScr
     let Some(Held::Spot(at)) = held else { return (held, bottom) };
     match bottom.body {
         Bottom::Keyboard(board) if bottom.prompt.is_none() => {
-            let pressed = board.spots().get(at).copied();
+            let pressed = board.spots().nth(at);
             (held, BottomScreen { body: Bottom::Keyboard(Keyboard { pressed, ..board }), ..bottom })
         }
         body => (None, BottomScreen { body, ..bottom }),
