@@ -46,6 +46,18 @@ fn a_quiet_keep_alive_client_is_still_heard() {
 }
 
 #[test]
+fn a_request_is_heard_by_its_head_while_its_body_still_comes() {
+    let fixture = Fixture::new();
+    let mut client = fixture.connect();
+    wait_until(|| fixture.state.take_accepted());
+    assert!(!fixture.state.take_heard(), "connected and silent");
+    client.send(b"PUT /long.bin HTTP/1.1\r\nHost: x\r\nContent-Length: 999999\r\n\r\nx");
+    wait_until(|| fixture.state.take_heard());
+    assert!(!fixture.root.join("long.bin").exists());
+    assert!(!fixture.state.take_accepted() && !fixture.state.take_heard(), "each is told once");
+}
+
+#[test]
 fn a_client_that_hangs_up_gets_no_reply() {
     let fixture = Fixture::new();
     let mut client = fixture.connect();
