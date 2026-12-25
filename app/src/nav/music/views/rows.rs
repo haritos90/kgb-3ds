@@ -254,6 +254,17 @@ fn build_albums_rows(index: &LibraryIndex, search: &Search) -> Vec<ViewRow> {
     rows
 }
 
+/// A playlist's matching `songs`; only those are asked about.
+fn playlist_rows(
+    songs: impl Iterator<Item = LibrarySong>,
+    search: &Search,
+    is_missing: impl Fn(&str) -> bool,
+) -> Vec<ViewRow> {
+    let found = songs.filter(|song| search.matches(&[&song.track.title, &song.track.detail, &song.name]));
+    let row = |song: LibrarySong| ViewRow::Song { is_missing: is_missing(&song.track.path), song: Box::new(song) };
+    found.map(row).collect()
+}
+
 impl State {
     fn build_playlists_rows(&self) -> Vec<ViewRow> {
         let mut rows = Vec::new();
@@ -276,16 +287,9 @@ impl State {
     }
 
     fn build_playlist_songs(&self, id: &str) -> Vec<ViewRow> {
-        let mut rows = Vec::new();
-        let Some(list) = self.playlists.playlist(id) else { return rows };
-        for path in &list.tracks {
-            let song = library::song_from_cache(path, &self.songs);
-            let is_missing = self.is_playlist_track_missing(id, path);
-            if self.search.matches(&[&song.track.title, &song.track.detail, &song.name]) {
-                rows.push(ViewRow::Song { song: Box::new(song), is_missing });
-            }
-        }
-        rows
+        let Some(list) = self.playlists.playlist(id) else { return Vec::new() };
+        let songs = list.tracks.iter().map(|path| library::song_from_cache(path, &self.songs));
+        playlist_rows(songs, &self.search, |path| self.is_playlist_track_missing(id, path))
     }
 
     /// Rebuilds visible rows for Artists, Albums, or Playlists views.
@@ -381,5 +385,33 @@ impl State {
                 .find(|group| same_album(group, name, artist, *is_various))
                 .map_or_else(Vec::new, |group| index.tracks_for(&group.songs)),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+
+    use server::music::cache::Cache;
+
+    use super::*;
+
+    #[test]
+    fn only_the_songs_a_search_keeps_are_looked_for_on_the_card() {
+        let paths = ["/music/dune.mp3", "/music/ember.mp3", "/music/dusk.mp3"];
+        let (cache, asked, mut search) = (Cache::default(), RefCell::new(Vec::new()), Search::default());
+        let songs = || paths.iter().map(|path| library::song_from_cache(path, &cache));
+        let is_missing = |path: &str| {
+            asked.borrow_mut().push(path.to_string());
+            path.contains("dusk")
+        };
+        search.set("du");
+        let rows = playlist_rows(songs(), &search, is_missing);
+        let shown = rows.iter().map(|row| match row {
+            ViewRow::Song { song, is_missing } => (song.track.title.as_str(), *is_missing),
+            _ => panic!("not a song"),
+        });
+        assert_eq!(shown.collect::<Vec<_>>(), [("dune", false), ("dusk", true)]);
+        assert_eq!(asked.take(), [paths[0], paths[2]]);
     }
 }
