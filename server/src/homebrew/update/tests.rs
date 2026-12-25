@@ -23,6 +23,11 @@ fn package(content: usize) -> Vec<u8> {
     bytes
 }
 
+/// Where the release `version` has its package.
+fn package_url(version: &str) -> String {
+    format!("https://github.com/haritos90/kgb-3ds/releases/download/v{version}/kgb.cia")
+}
+
 /// `version` signed for the package `bytes`.
 fn newest(version: &str, bytes: &[u8]) -> Newest {
     let file = format!("{version}\t{}\n", hex(&Sha256::digest(bytes))).into_bytes();
@@ -64,7 +69,7 @@ fn bring_served(fs: &HostFs, newest: &Newest, served: &[u8], cancels: bool) -> R
     let state = State::new(Settings::default());
     let mut asked = 0;
     let mut get = |job: &Transfer, url: &str, sink: &mut Take<'_>| {
-        assert_eq!(url, PACKAGE_URL);
+        assert_eq!(url, package_url(&newest.latest.version));
         asked += 1;
         if cancels {
             state.transfers().iter().for_each(|transfer| transfer.cancel());
@@ -94,6 +99,36 @@ fn a_newer_release_is_downloaded_checked_and_kept() {
     // The next launch finds it whole and downloads nothing.
     let again = bring_served(&fs, &newest("0.40.0", &bytes), b"", false);
     assert_eq!((again.ready.clone(), again.asked, again.ended()), (Some(ready), 0, None));
+}
+
+#[test]
+fn a_release_published_since_the_check_changes_nothing() {
+    let (root, fs) = card("published-since", None);
+    let (named, since) = (package(4096), package(8192));
+    let newest = newest("0.40.0", &named);
+    let (state, mut sent) = (State::new(Settings::default()), 0);
+    let mut get = |_: &Transfer, url: &str, sink: &mut Take<'_>| {
+        let body = if url == package_url("0.40.0") { &named } else { &since };
+        sent += body.len();
+        sink(&mut body.as_slice())
+    };
+    let ready = bring(&HostSystem::default(), &state, &fs, &stand_in_key(), RUNNING, &newest, &mut get);
+    assert_eq!(ready.map(|ready| ready.version).as_deref(), Some("0.40.0"));
+    assert_eq!((std::fs::read(root.join(KEPT)).unwrap() == named, sent), (true, named.len()));
+}
+
+#[test]
+fn a_release_withdrawn_since_the_check_says_what_the_site_answered() {
+    let (root, fs) = card("withdrawn", None);
+    let state = State::new(Settings::default());
+    let mut get = |_: &Transfer, _: &str, _: &mut Take<'_>| Err(Failure::Answered(404, Some("github.com".into())));
+    let newest = newest("0.40.0", &package(64));
+    let ready = bring(&HostSystem::default(), &state, &fs, &stand_in_key(), RUNNING, &newest, &mut get);
+    let run = Run { ready, asked: 1, state };
+    assert_eq!(run.ready, None);
+    let line = format!("GET {NAME} 0.40.0: GitHub answered an error (404)");
+    assert!(run.logged().iter().any(|logged| logged.ends_with(&line)), "{:?}", run.logged());
+    assert!(!root.join("3ds/kgb/update").exists());
 }
 
 #[test]

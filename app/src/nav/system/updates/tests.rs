@@ -6,8 +6,7 @@ use std::time::Instant;
 
 use server::config::registry::{HEADINGS, LIST};
 use server::config::{AppUpdates, Check, Settings};
-use server::homebrew::latest::PACKAGE_URL;
-use server::homebrew::update::{self as release, PACKAGE_FILE};
+use server::homebrew::update::{self as release, PACKAGE_FILE, PACKAGE_NAME};
 use server::platform::Media;
 use server::state::{Finished, JobEnd, Kind, Reach, Subject};
 use server::storage::SETTINGS_FILE;
@@ -19,8 +18,8 @@ use crate::app::App;
 use crate::language;
 use crate::nav::tests::{answer, confirm};
 use crate::tests::{
-    Bench, Fake, Installed, NEWER, OWN, Served, answered, launched, package, restarted, row, site, stand_in, trusted,
-    wait_until,
+    Bench, Fake, Installed, NEWER, OWN, Served, answered, launched, package, package_url, restarted, row, site,
+    stand_in, trusted, wait_until,
 };
 use crate::whole::FsExt;
 
@@ -151,7 +150,7 @@ fn manual_check_with_off_shows_available_then_a_downloads_and_asks() {
     online(&bench);
     open_updates(&mut bench);
     bench.press(Button::A);
-    assert!(!bench.asked().iter().any(|url| url == PACKAGE_URL), "off does not download on check");
+    assert!(!bench.asked().iter().any(|url| url.ends_with(PACKAGE_NAME)), "off does not download on check");
     assert!(bench.screens().1.prompt.is_none());
     let shown = menu(&mut bench);
     assert_eq!((shown.rows.rows[0].value.as_str(), shown.rows.rows[0].tone), ("99.0.0 available", Tone::Good));
@@ -161,7 +160,7 @@ fn manual_check_with_off_shows_available_then_a_downloads_and_asks() {
     assert!(rows.iter().all(|row| row.label != "Downloaded"));
     // Pressing A now downloads and asks to install.
     bench.press(Button::A);
-    assert!(bench.asked().iter().any(|url| url == PACKAGE_URL));
+    assert!(bench.asked().contains(&package_url(NEWER)));
     let (_, bottom) = bench.screens();
     assert_eq!(bottom.prompt.as_deref().map(|prompt| prompt.title.as_str()), Some("Install update?"));
     bench.press(Button::B);

@@ -4,6 +4,7 @@ use std::io;
 
 use super::check::{self, Failure, Fetch, Published, Signed};
 use super::fetch::repository;
+use super::update::PACKAGE_NAME;
 use crate::failure::Fault;
 use crate::platform::Fs;
 use crate::signature::Key;
@@ -18,10 +19,12 @@ macro_rules! released {
     };
 }
 
+/// The version file as a release names it.
+const VERSION_NAME: &str = "version.txt";
 /// The newest release's version file.
 pub const LATEST_URL: &str = released!("version.txt");
 /// The newest release's package.
-pub const PACKAGE_URL: &str = released!(lang::app_id!(), ".cia");
+const PACKAGE_URL: &str = released!(lang::app_id!(), ".cia");
 /// Most bytes of the version file.
 pub(crate) const MAX_LATEST_BYTES: usize = 256;
 /// When the app's newest version was last read.
@@ -41,9 +44,15 @@ impl Latest {
         Version::parse(version).is_some().then(|| Latest { version: version.into() })
     }
 
-    /// Its version, if spelled as a release's tag spells it.
-    fn tag(&self) -> Option<Version> {
-        Version::parse(&self.version).filter(|version| version.to_string() == self.version)
+    /// Where its release has `file`, if a tag spells it.
+    fn tagged_url(&self, file: &str) -> Option<String> {
+        let version = Version::parse(&self.version).filter(|version| version.to_string() == self.version)?;
+        Some(format!(concat!("https://github.com/", repository!(), "/releases/download/v{}/{}"), version, file))
+    }
+
+    /// Its package, not that of a release published since.
+    pub fn package_url(&self) -> String {
+        self.tagged_url(PACKAGE_NAME).unwrap_or_else(|| PACKAGE_URL.into())
     }
 
     pub fn is_newer_than(&self, running: &str) -> bool {
@@ -73,16 +82,11 @@ impl Newest {
     }
 }
 
-/// The version file of the release tagged `version`.
-fn tagged_url(version: Version) -> String {
-    format!(concat!("https://github.com/", repository!(), "/releases/download/v{}/version.txt"), version)
-}
-
 /// The newest release, once `key` signed its version file.
 pub fn newest(key: &Key, fetch: &mut Fetch<'_>) -> Result<Newest, Failure> {
     let file = fetch(LATEST_URL, MAX_LATEST_BYTES)?;
     // One redirect less, and never a later release's signature.
-    let tagged = Latest::parse(&String::from_utf8_lossy(&file)).and_then(|latest| latest.tag()).map(tagged_url);
+    let tagged = Latest::parse(&String::from_utf8_lossy(&file)).and_then(|latest| latest.tagged_url(VERSION_NAME));
     let proof = check::signed(key, tagged.as_deref().unwrap_or(LATEST_URL), file, fetch)?;
     Newest::of(proof).ok_or_else(|| Published::Version.unreadable())
 }
@@ -245,12 +249,23 @@ mod tests {
     }
 
     #[test]
+    fn the_package_comes_from_the_release_named() {
+        for version in ["0.39.10", "1.0.0", "4294967295.0.15"] {
+            let wanted = format!("https://github.com/haritos90/kgb-3ds/releases/download/v{version}/kgb.cia");
+            assert_eq!(latest(version).package_url(), wanted);
+        }
+    }
+
+    #[test]
     fn a_version_no_tag_spells_reaches_no_address() {
         let spelled = ["v1.0.0", "1.0", "1", "01.0.0", "1.0.0.1", "1.0.0-rc1", "1.0.0/../../x", "1.0.0?x", "1.0.0%2e"];
         let unread = ["nightly", "", "\n1.0.0", "..", "1.0.4294967296", "Version 1.0.0", "1.0.\u{661}"];
         for version in spelled.into_iter().chain(unread) {
             let latest = [LATEST_URL.to_string(), format!("{LATEST_URL}.sig")];
-            assert_eq!(asked(format!("{version}\t{HASH}\n").as_bytes()), latest, "{version:?}");
+            let file = format!("{version}\t{HASH}\n");
+            assert_eq!(asked(file.as_bytes()), latest, "{version:?}");
+            let package = Latest::parse(&file).map(|latest| latest.package_url());
+            assert!(package.is_none_or(|url| url == PACKAGE_URL), "{version:?}");
         }
         assert_eq!(asked(b"1.0.0\xFF\n")[1], format!("{LATEST_URL}.sig"));
     }

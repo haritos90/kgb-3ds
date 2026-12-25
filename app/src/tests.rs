@@ -59,7 +59,7 @@ pub use self::spy::SpyFs;
 pub use self::table::{Installed, known, name};
 pub use self::updates::{
     ICON, NEWER, OWN, cancel_checks, game_row, games_signer, games_site, icon_site, icons_of, launched, package,
-    restarted, row, signature_url, site, stand_in, table_of, table_signer, table_site, trusted,
+    package_url, restarted, row, signature_url, site, stand_in, table_of, table_signer, table_site, trusted,
 };
 use crate::platform::{
     Battery, Camera, Download, Failed, Fixed, Inserted, Known, Memory, Pattern, Platform, Readings, Section, Slow,

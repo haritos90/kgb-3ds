@@ -8,7 +8,7 @@ use std::sync::Arc;
 use sha2::{Digest, Sha256};
 
 use super::check::{Failure, Signed};
-use super::latest::{MAX_LATEST_BYTES, Newest, PACKAGE_URL};
+use super::latest::{MAX_LATEST_BYTES, Newest};
 use crate::cia::Header;
 use crate::failure::{self, Fault};
 use crate::platform::{Fs, System};
@@ -195,7 +195,7 @@ fn download(
     // A newer release replaces any kept one.
     discard(fs);
     card::ensure_dirs(fs, UPDATE_DIR).map_err(not_saved)?;
-    let digest = get(job, PACKAGE_URL, &mut |body| receive(system, state, fs, job, body));
+    let digest = get(job, &newest.latest.package_url(), &mut |body| receive(system, state, fs, job, body));
     let kept = digest.and_then(|digest| {
         if !release.is_package(&digest) {
             return Err(Failure::Unreadable(failure::Failure::ReleaseMismatch.into()));

@@ -8,7 +8,7 @@ use server::config::{AppUpdates, Settings};
 use server::games::check::TABLE as GAMES;
 use server::homebrew::fetch::{DATA_BASE, HASH_NAME, TABLE_NAME};
 use server::homebrew::icons::ICONS_NAME;
-use server::homebrew::latest::{LATEST_URL, PACKAGE_URL};
+use server::homebrew::latest::LATEST_URL;
 use server::homebrew::update::PACKAGE_NAME;
 use server::period::UPDATE_CHECK_SETTLE;
 use server::signature::{Key, Keys, signature_path};
@@ -121,9 +121,19 @@ pub fn package() -> Vec<u8> {
     bytes
 }
 
-/// Where the release `version` keeps its version file's signature.
+/// Where the release `version` has `file`.
+fn release_url(version: &str, file: &str) -> String {
+    LATEST_URL.replace("latest/download/version.txt", &format!("download/v{version}/{file}"))
+}
+
+/// Where the release `version` has its version file's signature.
 pub fn signature_url(version: &str) -> String {
-    signature_path(&LATEST_URL.replace("latest/download", &format!("download/v{version}")))
+    release_url(version, "version.txt.sig")
+}
+
+/// Where the release `version` has its package.
+pub fn package_url(version: &str) -> String {
+    release_url(version, PACKAGE_NAME)
 }
 
 /// The release `version` of `bytes`, as `signer` published it.
@@ -133,7 +143,7 @@ pub fn site(version: &str, bytes: &[u8], signer: &KeyPair) -> Served {
     vec![
         (LATEST_URL.into(), file.into_bytes()),
         (signature_url(version), signature),
-        (PACKAGE_URL.into(), bytes.to_vec()),
+        (package_url(version), bytes.to_vec()),
     ]
 }
 

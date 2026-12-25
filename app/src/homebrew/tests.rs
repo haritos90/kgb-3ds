@@ -6,8 +6,8 @@ use ed25519_compact::{KeyPair, Seed};
 use server::config::{AppUpdates, Check, Settings};
 use server::failure::Failure;
 use server::homebrew::fetch::{DATA_BASE, HASH_NAME, TABLE_NAME, Trust};
-use server::homebrew::latest::{LATEST_URL, PACKAGE_URL};
-use server::homebrew::update::{PACKAGE_FILE, job};
+use server::homebrew::latest::LATEST_URL;
+use server::homebrew::update::{PACKAGE_FILE, PACKAGE_NAME, job};
 use server::net::anchors::floor::{FLOOR, built};
 use server::period::UPDATE_CHECK_SETTLE;
 use server::signature::signature_path;
@@ -19,8 +19,8 @@ use super::{CheckState, Homebrew};
 use crate::app::App;
 use crate::nav::tests::{answer, pass_guard};
 use crate::tests::{
-    Bench, Fake, NEWER, OWN, Served, SpyFs, answered, card, games_signer, launched, package, row, signature_url, site,
-    stand_in, table_signer, table_site, trusted, wait_until,
+    Bench, Fake, NEWER, OWN, Served, SpyFs, answered, card, games_signer, launched, package, package_url, row,
+    signature_url, site, stand_in, table_signer, table_site, trusted, wait_until,
 };
 use crate::whole::FsExt;
 
@@ -119,7 +119,7 @@ fn downloads_bring_a_newer_release_and_leave_it_waiting() {
     let mut bench =
         launched("updates-download", AppUpdates::Download, Fake::installed(OWN, site(NEWER, &package(), &stand_in())));
     bench.tick();
-    let wanted = [LATEST_URL.to_string(), signature_url(NEWER), PACKAGE_URL.into()];
+    let wanted = [LATEST_URL.to_string(), signature_url(NEWER), package_url(NEWER)];
     assert_eq!(bench.asked(), wanted);
     assert_eq!(*bench.fake.trusted.lock().unwrap(), [Trust::Proven; 3], "signed files: checked, never blocked");
     assert_eq!(bench.app.homebrew.ready().map(|ready| ready.version), Some(NEWER.into()));
@@ -151,19 +151,20 @@ fn downloads_bring_a_newer_release_and_leave_it_waiting() {
 #[test]
 fn a_cancel_before_the_site_answers_ends_the_row_and_frees_the_next_check() {
     // A body that began would have set the package's size.
+    let package_at = package_url(NEWER);
     for (name, silent, row, total) in
-        [("check", LATEST_URL, Kind::Check, 1), ("package", PACKAGE_URL, Kind::Download, 0)]
+        [("check", LATEST_URL.to_string(), Kind::Check, 1), ("package", package_at, Kind::Download, 0)]
     {
         let served = Fake::installed(OWN, site(NEWER, &package(), &stand_in()));
         let bench = launched(&format!("updates-cancelled-{name}"), AppUpdates::Download, served);
-        let state = bench.app.state.clone();
+        let (state, last) = (bench.app.state.clone(), silent.clone());
         *bench.fake.during.lock().unwrap() = Some(Box::new(move |url| {
-            if url == silent {
+            if url == last {
                 state.cancel_all();
             }
         }));
         bench.tick();
-        assert_eq!(bench.asked().last().map(String::as_str), Some(silent), "nothing is asked after it");
+        assert_eq!(bench.asked().last().map(String::as_str), Some(silent.as_str()), "nothing is asked after it");
         let ended = bench.app.state.finished().into_iter().find_map(|finished| match finished {
             Finished::Job(ended) if ended.job.kind == row => Some((ended.end, ended.total)),
             _ => None,
@@ -236,7 +237,7 @@ fn a_release_signed_by_another_key_downloads_nothing() {
     let other = KeyPair::from_seed(Seed::new([9; Seed::BYTES]));
     let bench = launched("updates-forged", AppUpdates::Install, Fake::installed(OWN, site(NEWER, &package(), &other)));
     bench.tick();
-    assert!(!bench.asked().iter().any(|asked| asked == PACKAGE_URL));
+    assert!(!bench.asked().iter().any(|asked| asked.ends_with(PACKAGE_NAME)));
     assert!(bench.app.homebrew.ready().is_none() && bench.download_end().is_none());
     let line = format!("Check {} update: published signature wrong", server::NAME);
     let logged = bench.app.state.with_log_since(0, |mut page| {

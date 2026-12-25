@@ -3,8 +3,7 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use server::config::{AppUpdates, Settings};
-use server::homebrew::latest::PACKAGE_URL;
-use server::homebrew::update::{PACKAGE_FILE, UPDATE_DIR, declined};
+use server::homebrew::update::{PACKAGE_FILE, PACKAGE_NAME, UPDATE_DIR, declined};
 use server::platform::Power;
 use server::signature::{Key as SigningKey, signature_path};
 use server::state::JobEnd;
@@ -18,7 +17,8 @@ use crate::nav::tests::{answer, confirm, pass_guard};
 use crate::nav::{Keys, Nav};
 use crate::remote::Source;
 use crate::tests::{
-    Bench, Fake, NEWER, OWN, SpyFs, answered, launched, package, restarted, site, stand_in, trusted, wait_until,
+    Bench, Fake, NEWER, OWN, SpyFs, answered, launched, package, package_url, restarted, site, stand_in, trusted,
+    wait_until,
 };
 use crate::whole::FsExt;
 
@@ -112,7 +112,7 @@ fn not_now_is_kept_across_a_restart() {
     let mut next = restarted(&bench, site(NEWER, &package(), &stand_in()));
     next.tick();
     assert!(question(&mut next).is_none(), "not asked again for the same release");
-    assert!(!next.asked().iter().any(|url| url == PACKAGE_URL), "and not downloaded again");
+    assert!(!next.asked().iter().any(|url| url.ends_with(PACKAGE_NAME)), "and not downloaded again");
     system(&mut next);
     assert_eq!(first_row(&mut next), ("Updates".into(), format!("{NEWER} ready")));
     next.press(Key::A);
@@ -152,7 +152,7 @@ fn the_question_is_asked_at_the_next_start_when_the_file_was_there() {
     let mut next = restarted(&bench, site(NEWER, &package(), &stand_in()));
     assert_eq!(named(&mut next), Some(format!("KGB {NEWER}")), "asked as the app starts");
     next.tick();
-    assert!(!next.asked().iter().any(|url| url == PACKAGE_URL), "the check finds it whole");
+    assert!(!next.asked().iter().any(|url| url.ends_with(PACKAGE_NAME)), "the check finds it whole");
     assert_eq!(named(&mut next), Some(format!("KGB {NEWER}")));
 }
 
@@ -213,7 +213,7 @@ fn delete_removes_the_release_and_what_was_said_about_it() {
     // The next start's check downloads it again and asks.
     let mut next = restarted(&bench, site(NEWER, &package(), &stand_in()));
     next.tick();
-    assert!(next.asked().iter().any(|url| url == PACKAGE_URL), "downloaded again");
+    assert!(next.asked().contains(&package_url(NEWER)), "downloaded again");
     assert_eq!(named(&mut next), Some(format!("KGB {NEWER}")));
 }
 
@@ -221,7 +221,7 @@ fn delete_removes_the_release_and_what_was_said_about_it() {
 fn a_file_that_fails_its_check_is_never_offered() {
     // The package is not the signed one.
     let mut served = site(NEWER, &package(), &stand_in());
-    served.iter_mut().filter(|(url, _)| url == PACKAGE_URL).for_each(|(_, body)| body[100] ^= 1);
+    served.iter_mut().filter(|(url, _)| *url == package_url(NEWER)).for_each(|(_, body)| body[100] ^= 1);
     let mut bench = launched("ask-bad-file", AppUpdates::Download, Fake::installed(OWN, served));
     bench.tick();
     assert!(matches!(bench.download_end(), Some(JobEnd::Failed(_))));
@@ -424,7 +424,7 @@ fn queued_not_now_and_delete_stay_consistent_with_bring() {
     next.tick();
     drop(held);
     wait_until(|| !next.app.homebrew.is_writing(), "queued delete never ended");
-    assert!(next.asked().iter().any(|url| url == PACKAGE_URL), "bring reused deleted files");
+    assert!(next.asked().contains(&package_url(NEWER)), "bring reused deleted files");
     assert_eq!(next.app.homebrew.ready().map(|ready| ready.version), Some(NEWER.into()));
     assert!(!next.app.homebrew.is_declined(NEWER) && declined::read(next.app.sd.as_ref()).is_none());
     assert!(next.app.sd.stat(PACKAGE_FILE).is_ok(), "delayed delete wiped fresh download");
