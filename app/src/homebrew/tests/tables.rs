@@ -55,9 +55,37 @@ fn a_cancel_or_a_closing_app_stops_the_tables_with_the_apps_check() {
         bench.app.check_updates();
         assert!(!has_asked_tables(&bench), "{name}: {:?}", bench.asked());
         let [_, list, games] = ends(&bench.app);
-        assert_eq!([list, games], [const { Some(JobEnd::Cancelled) }; 2], "{name}");
+        // One that closing ended leaves no row.
+        let told = (name == "cancelled").then_some(JobEnd::Cancelled);
+        assert_eq!([list, games], [told.clone(), told], "{name}");
         assert_eq!(states(&bench.app)[1..], [const { CheckState::Idle }; 2], "{name}");
         assert!(!bench.app.homebrew.is_running() && bench.app.state.transfer_count() == 0);
+    }
+}
+
+#[test]
+fn checks_cut_short_by_closing_are_no_news_at_the_next_launch() {
+    for has_ended in [false, true] {
+        let mut bench = online(&format!("line-closed-{has_ended}"), &by_hand(), full_site(NEWER));
+        let answer = holding(&bench, LATEST_URL);
+        let held = answer.hold();
+        bench.app.check_updates();
+        wait_until(|| answer.is_reached(), "the app's check never asked");
+        bench.app.shut_down();
+        assert_eq!(bench.app.state.transfer_count(), 3, "closing waited for a check");
+        if has_ended {
+            drop(held);
+            bench.fake.workers.settle();
+            assert_eq!(bench.app.state.transfer_count(), 0);
+            bench.app.keep_done();
+        } else {
+            bench.app.keep_done();
+            drop(held);
+            bench.fake.workers.settle();
+        }
+        let next = crate::tests::restarted(&bench, Vec::new());
+        crate::done::restore(&next.app);
+        assert_eq!(next.app.state.finished(), [], "ended before the list was kept: {has_ended}");
     }
 }
 

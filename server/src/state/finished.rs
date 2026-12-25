@@ -369,6 +369,10 @@ impl State {
 
     /// Lists an ended job; repeating work replaces its last run.
     pub fn finish_job(&self, mut job: FinishedJob) {
+        // Closing ended it, which is no news.
+        if self.is_closing() && job.job.kind == Kind::Check && job.end == JobEnd::Cancelled {
+            return;
+        }
         self.count_end(job.job.kind, job.outcome());
         let mut finished = self.finished.locked();
         finished.next_seq += 1;

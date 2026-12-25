@@ -21,8 +21,8 @@ use crate::lock::LockExt;
 use crate::period::DONE_LIST_STILL;
 use crate::platform::Fs;
 #[cfg(test)]
-use crate::state::{Job, Kind, Versions};
-use crate::state::{Note, State, Transfer};
+use crate::state::{Job, Versions};
+use crate::state::{Kind, Note, State, Transfer};
 use crate::storage::DONE_FILE;
 use crate::version::Version;
 #[cfg(test)]
@@ -126,8 +126,10 @@ impl State {
     /// Writes a changed list; closing adds listed jobs as interrupted.
     pub fn save_finished(&self, fs: &dyn Fs, is_closing: bool) -> io::Result<bool> {
         let _writing = self.finished_write.locked();
-        let cut: Vec<Finished> =
-            if is_closing { self.transfers().iter().map(|transfer| cut_short(transfer)).collect() } else { Vec::new() };
+        let mut listed = if is_closing { self.transfers() } else { Vec::new() };
+        // A check cut short is no news next time.
+        listed.retain(|transfer| transfer.job().kind != Kind::Check);
+        let cut: Vec<Finished> = listed.iter().map(|transfer| cut_short(transfer)).collect();
         let (stamp, mut rows) = {
             let finished = self.finished.locked();
             (self.finished_stamp.load(Ordering::Relaxed), finished.rows().cloned().collect::<Vec<_>>())
