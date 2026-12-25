@@ -20,7 +20,8 @@ const VERDICT_BYTES_MAX: u64 = 16;
 
 /// The pacing for plain 8 KiB sockets.
 fn plain_io() -> Io {
-    Io { read_max: 0x20000, write_max: 0x20000, read_pause_ms: 0, write_pause_ms: 0, socket: 0, ..MEASURED_IO }
+    let sizes = Io { socket: 0, receive_buffer: 0, send_buffer: 0, ..MEASURED_IO };
+    Io { read_max: 0x20000, write_max: 0x20000, read_pause_ms: 0, write_pause_ms: 0, ..sizes }
 }
 
 /// Which sockets this console gets.
@@ -198,6 +199,12 @@ mod tests {
         let proof = Proof::begin(&bench.app);
         bench.fake.lanes_apart.store(true, Ordering::Relaxed);
         (slow, bench, proof)
+    }
+
+    #[test]
+    fn plain_sockets_ask_for_no_buffer_and_need_a_new_listener() {
+        assert_eq!((plain_io().receive_bytes(), plain_io().send_bytes()), (0, 0));
+        assert!(plain_io().relistens(&MEASURED_IO));
     }
 
     #[test]
