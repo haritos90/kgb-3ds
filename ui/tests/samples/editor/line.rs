@@ -1,11 +1,13 @@
-//! One line on the editor's keys: a search, a name.
+//! One line on the editor's keys: searches, names, links.
 
 use ui::lang::Label;
 use ui::model::{
-    BottomScreen, Hint, Key, KeyPage, Keyboard, LineField, SEARCH_CHARS, Shift, Spot, Tab, Top, TopScreen,
+    Bottom, BottomScreen, Hint, Key, KeyAction, KeyPage, Keyboard, LineField, SEARCH_CHARS, Shift, Spot, Tab, Tone,
+    Top, TopScreen,
 };
 
-use super::super::{browse, search, store, text};
+use super::super::picture::Noted;
+use super::super::{browse, fill, home, music, search, store, text};
 use super::keyboards::{holding, test_keys};
 use super::{hint, keys};
 
@@ -14,6 +16,7 @@ const QUERY: &str = "em";
 const NAME: &str = "Quarry Hunters 4 Ultimate (Europe) [Decrypted].cia";
 /// The most characters of a file's name.
 const NAME_CHARS: usize = 255;
+const LINK_BYTES: usize = 1023;
 
 /// What A, B and L R do while typing.
 fn hints() -> Vec<Hint> {
@@ -62,6 +65,22 @@ fn renaming(caret: usize) -> Keyboard {
     board
 }
 
+/// A link typed so far, over the first tab.
+fn linking() -> Keyboard {
+    board("https://files.example/homebrew/quarry-hu", Label::KeyboardLink, LINK_BYTES)
+}
+
+/// The system keyboard's key pressed while an install runs.
+pub fn noted() -> Vec<(&'static str, Noted)> {
+    let mut bottom = on(Tab::Files, renaming(NAME.len() - ".cia".len()));
+    if let Bottom::Keyboard(board) = &mut bottom.body {
+        let globe = |spot: &Spot| board.def(*spot).is_some_and(|key| key.action == KeyAction::System);
+        board.pressed = board.spots().find(globe);
+    }
+    let text = fill(Label::ToastKeyboardWaits, &[]);
+    vec![("browse-typing-waits", Noted { top: naming(), bottom, text, tone: Tone::Warn })]
+}
+
 fn on(tab: Tab, board: Keyboard) -> BottomScreen {
     BottomScreen { tab, ..keys(board) }
 }
@@ -77,6 +96,10 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
         ("browse-typing-start", naming()),
         ("browse-typing-marks", naming()),
         ("browse-typing-move", naming()),
+        ("browse-typing-folder", over(browse::tops(), "browse")),
+        ("browse-typing-path", over(browse::tops(), "browse")),
+        ("home-typing-link", over(home::tops(), "home")),
+        ("music-typing-playlist", over(music::tops(), "music-playlists")),
         ("store-typing-held", found()),
         ("store-typing-pressed", found()),
     ]
@@ -95,6 +118,10 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         ("browse-typing-start", on(Tab::Files, Keyboard { shift: Shift::Once, ..renaming(0) })),
         ("browse-typing-marks", on(Tab::Files, page(KeyPage::Marks))),
         ("browse-typing-move", on(Tab::Files, page(KeyPage::Move))),
+        ("browse-typing-folder", on(Tab::Files, board("", Label::KeyboardFolderName, NAME_CHARS))),
+        ("browse-typing-path", on(Tab::Files, board("/roms/gba", Label::KeyboardFolderPath, LINK_BYTES))),
+        ("home-typing-link", on(Tab::Home, linking())),
+        ("music-typing-playlist", on(Tab::Music, board("", Label::KeyboardPlaylistName, 64))),
         ("store-typing-held", on(Tab::Store, holding(Keyboard { keyboards: vec![test_keys()], ..searching(QUERY) }))),
         ("store-typing-pressed", on(Tab::Store, Keyboard { pressed: Some(Spot::Clear), ..searching(QUERY) })),
     ]

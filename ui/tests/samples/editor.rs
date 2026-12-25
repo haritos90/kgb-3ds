@@ -282,11 +282,13 @@ pub fn noted() -> Vec<(&'static str, Noted)> {
         tone,
     };
     let full = fill(Label::ToastNotSaved, &[&text(Label::ErrorStorageFull)]);
-    vec![
+    let mut all = vec![
         ("editor-saved", note(&saved, false, text(Label::ToastSaved), Tone::Good)),
         ("editor-saved-unkept", note(&saved, false, text(Label::ToastSavedUnkept), Tone::Good)),
         ("editor-not-saved", note(&typing(), true, full, Tone::Bad)),
-    ]
+    ];
+    all.extend(line::noted());
+    all
 }
 
 /// A question over the keys, as B or Save asks.
