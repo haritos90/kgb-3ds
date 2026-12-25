@@ -310,7 +310,7 @@ Titles are the installed games and apps. `id` is the 16 hex digits of the title 
 `titles` answers:
 
 ```
-{"reading":0,"titles":[{"id":"0004000000126300","media":"sd","version":1040,"version_text":"1.1.0","launchable":true,"state":null,"save":true,"size":123456789,"product":"CTR-P-ABCE","name":"Skyglider Resort","region":"USA"}]}
+{"reading":0,"titles":[{"id":"0004000000126300","media":"sd","version":1040,"version_text":"1.1.0","launchable":true,"state":null,"on_home":null,"save":true,"size":123456789,"product":"CTR-P-ABCE","name":"Skyglider Resort","region":"USA"}]}
 ```
 
 | Field | Holds |
@@ -319,6 +319,7 @@ Titles are the installed games and apps. `id` is the 16 hex digits of the title 
 | `version`, `version_text` | The version number and as the console writes it. |
 | `launchable`, `save` | Whether `launch` starts it, and whether it keeps a save that `backup` can back up. |
 | `state` | For an installed DS-type app: `ready`, or `files_missing` when the program it starts is not on the card. `null` for every other title. |
+| `on_home` | For an installed DS-type app, whether the HOME Menu's own list of icons has it: `yes`, `no`, or `unknown` when the list was not read. `null` for every other title. |
 | `size` | Its size in bytes. |
 | `product`, `name`, `region` | Its product code, name and region; empty or `null` until its files are read. |
 | `starts`, `game_missing` | Only for a forwarder: the game file it starts and whether that file is gone. |

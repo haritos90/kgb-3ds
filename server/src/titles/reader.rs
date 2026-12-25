@@ -8,10 +8,12 @@ use lang::Label;
 
 use super::Dates;
 use super::forwarder::{self, Nand, Probe};
+use super::home_icons::HomeIcons;
 use super::listing::{Details, Found, Listed, Listing, Task, TitleSource};
 use crate::failure::{Failure, Fault};
 use crate::platform::{Fs, Media, Stage, Title};
 use crate::state::{JobEnd, Note, State, Transfer};
+use crate::storage::container::Unread;
 use crate::title_id;
 
 /// One stage's readings: how many and how long.
@@ -170,6 +172,19 @@ pub fn read_all(listing: &Listing, source: &dyn TitleSource, fs: Option<&dyn Fs>
     }
 }
 
+/// Notes HOME Menu's DS-type apps, if any; the debug line.
+fn read_home(listing: &Listing, source: &dyn TitleSource) -> Option<String> {
+    listing.has_ds_apps().then(|| {
+        let nand = source.ctr_nand().map_err(Unread::Closed);
+        let read = nand.and_then(|nand| HomeIcons::read(nand.as_ref(), source.region()));
+        listing.set_home(|title| read.as_ref().ok().map(|icons| icons.has(title)));
+        read.map_or_else(
+            |unread| format!("home_icons=unknown:{unread}"),
+            |icons| format!("home_icons={}", icons.count()),
+        )
+    })
+}
+
 /// Gives the reader's place back when its run panics.
 struct Unwinding<'a>(&'a Listing);
 
@@ -215,6 +230,9 @@ pub fn scan(listing: &Listing, source: &dyn TitleSource, state: &Arc<State>, fs:
         }
     }
     let run = read_all(listing, source, fs, transfer);
+    if let Some(told) = read_home(listing, source).filter(|_| is_debug) {
+        state.log(Note::title_scan_stats(&told));
+    }
     let is_unnamed = listing.with(|titles| !titles.is_empty() && titles.iter().all(|title| title.name.is_empty()));
     if let Some(cause) = run.failure.as_ref().filter(|_| run.unnamed == run.named.count && is_unnamed == Some(true)) {
         state.log(Note::title_names_unavailable(cause));

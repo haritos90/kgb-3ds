@@ -6,6 +6,8 @@ use crate::config::Settings;
 use crate::host::HostFs;
 use crate::lock::LockExt;
 use crate::state::{Finished, Kind};
+use crate::storage::container::tests::holding;
+use crate::titles::home_icons::tests::{list, nand};
 use crate::titles::listing::console::{Console, GAME, OTHER, SYSTEM, UPDATE, build, console};
 
 /// An empty card with the app's folder.
@@ -195,4 +197,30 @@ fn a_reader_that_panics_gives_its_place_back() {
         scan(&listing, console.as_ref(), &state, None, false);
     }));
     assert!(run.is_err() && listing.claim());
+}
+
+#[test]
+fn a_ds_type_app_tells_whether_home_menu_shows_it_or_that_nothing_is_known() {
+    const APP: u64 = 0x0004_8004_4852_4541;
+    let (console, state) = (console(), State::new(Settings { is_debug: true, ..Settings::default() }));
+    let on_home = |listing: &Listing, id: u64| {
+        listing.with(|titles| titles.iter().find(|title| title.id == id).and_then(|title| title.on_home)).flatten()
+    };
+    let nand = |name: &str, icons: &[(u64, u16)]| -> Option<Arc<dyn Fs>> {
+        Some(Arc::new(nand(name, &[("0a/sysdata/00020098", holding("Launcher.dat", &list(icons)))])))
+    };
+    scan(&Listing::new(1), console.as_ref(), &state, None, true);
+    assert_eq!(*console.ctr_nand_opened.locked(), 0, "nothing to look for");
+    console.install(build(APP, Media::Nand, 0));
+    let mut told = Vec::new();
+    for ctr_nand in [None, nand("scan-before", &[(SYSTEM, 0)]), nand("scan-after", &[(SYSTEM, 0), (APP, 1)])] {
+        *console.ctr_nand.locked() = ctr_nand;
+        let listing = Listing::new(1);
+        scan(&listing, console.as_ref(), &state, None, true);
+        assert_eq!(on_home(&listing, SYSTEM), None, "only DS-type apps are told");
+        told.push(on_home(&listing, APP));
+    }
+    assert_eq!((told, *console.ctr_nand_opened.locked()), (vec![None, Some(false), Some(true)], 3));
+    let lines = log(&state).into_iter().filter(|line| line.contains("home_icons=")).count();
+    assert_eq!(lines, 3, "one line a scan");
 }

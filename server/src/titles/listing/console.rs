@@ -34,6 +34,9 @@ pub struct Console {
     pub romfs: Mutex<HashMap<u64, Vec<u8>>>,
     /// Titles whose RomFS was opened, in order.
     pub romfs_opened: Mutex<Vec<u64>>,
+    /// The CTR NAND of a European console.
+    pub ctr_nand: Mutex<Option<Arc<dyn Fs>>>,
+    pub ctr_nand_opened: Mutex<u32>,
     pub twl_nand: Mutex<Option<Arc<dyn Fs>>>,
     pub twl_nand_opened: Mutex<u32>,
 }
@@ -104,6 +107,15 @@ impl TitleSource for Console {
         self.romfs_opened.locked().push(build.id);
         let image = self.romfs.locked().get(&build.id).cloned();
         image.map(memory_file).ok_or_else(|| io::ErrorKind::NotFound.into())
+    }
+
+    fn region(&self) -> Option<u8> {
+        Some(2)
+    }
+
+    fn ctr_nand(&self) -> io::Result<Arc<dyn Fs>> {
+        *self.ctr_nand_opened.locked() += 1;
+        self.ctr_nand.locked().clone().ok_or_else(|| io::ErrorKind::NotFound.into())
     }
 
     fn twl_nand(&self) -> io::Result<Arc<dyn Fs>> {

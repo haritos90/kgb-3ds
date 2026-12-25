@@ -1,6 +1,7 @@
 //! The console's storages, which paths reach NAND, the app's files.
 
 mod clash;
+pub mod container;
 mod game_card;
 pub mod joined;
 mod kept;

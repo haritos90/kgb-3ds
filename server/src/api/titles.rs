@@ -29,6 +29,15 @@ fn head(reading: usize) -> Frame {
     Object::new().number("reading", reading as u64).array_field("titles")
 }
 
+/// Whether HOME Menu shows it; none unless a DS-type app.
+fn on_home(title: &Title) -> Option<&'static str> {
+    (title_id::Kind::of(title.id) == title_id::Kind::DsiWare).then_some(match title.on_home {
+        Some(true) => "yes",
+        Some(false) => "no",
+        None => "unknown",
+    })
+}
+
 /// What is known now; a `POST` relists every title first.
 pub(crate) fn list(runtime: &Runtime, request: &Request, _: &mut Connection, _: &str) -> Result<Reply<'static>> {
     if request.method == Method::Post {
@@ -44,6 +53,7 @@ pub(crate) fn list(runtime: &Runtime, request: &Request, _: &mut Connection, _: 
             .string("version_text", &Version::of_title(title.version).to_string())
             .bool("launchable", title_id::is_launchable(title.id))
             .optional_string("state", programs.readiness(title.id).map(Readiness::key))
+            .optional_string("on_home", on_home(&title))
             .bool("save", keeps_save(&title))
             .number("size", title.size)
             .string("product", &title.product)

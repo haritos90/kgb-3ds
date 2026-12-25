@@ -380,6 +380,15 @@ impl TitleSource for Names {
         open_romfs(build.id, mediatype(build.media))
     }
 
+    fn region(&self) -> Option<u8> {
+        Names::region(self)
+    }
+
+    /// Only read, for HOME Menu's icons, whatever NAND access is.
+    fn ctr_nand(&self) -> io::Result<Arc<dyn Fs>> {
+        Ok(Arc::new(Archive::open_on(Storage::CtrNand)?))
+    }
+
     /// A handle of the scan's own, whatever NAND access is.
     fn twl_nand(&self) -> io::Result<Arc<dyn Fs>> {
         Ok(Arc::new(Archive::open_on(Storage::TwlNand)?))

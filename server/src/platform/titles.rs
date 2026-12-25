@@ -100,6 +100,8 @@ pub struct Title {
     pub named: Option<Arc<Named>>,
     /// The game it starts, when it is a forwarder.
     pub starts: Option<Arc<Starts>>,
+    /// Whether HOME Menu shows it; none when unknown.
+    pub on_home: Option<bool>,
     pub stage: Stage,
 }
 

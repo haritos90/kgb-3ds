@@ -20,6 +20,14 @@ pub trait TitleSource {
     fn romfs(&self, _build: &Build) -> io::Result<Box<dyn FileRead>> {
         Err(io::ErrorKind::Unsupported.into())
     }
+    /// The console's region, by number.
+    fn region(&self) -> Option<u8> {
+        None
+    }
+    /// The CTR NAND, opened to read HOME Menu's icons.
+    fn ctr_nand(&self) -> io::Result<Arc<dyn Fs>> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
     /// The TWL NAND, opened for one run of readings.
     fn twl_nand(&self) -> io::Result<Arc<dyn Fs>> {
         Err(io::ErrorKind::Unsupported.into())

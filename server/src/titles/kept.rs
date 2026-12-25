@@ -104,6 +104,7 @@ impl Reading {
             installed: self.installed,
             named: self.named().map(Arc::new),
             starts: self.starts.clone().map(forwarder::starts),
+            on_home: None,
             stage: Stage::Detailed,
         }
     }

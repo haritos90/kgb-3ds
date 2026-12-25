@@ -7,6 +7,7 @@ pub mod dsiware;
 pub mod export;
 pub mod forwarder;
 pub mod found;
+pub mod home_icons;
 pub mod homebrew;
 mod installed;
 pub mod kept;

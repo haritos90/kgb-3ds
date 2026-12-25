@@ -4,8 +4,8 @@ use std::ffi::c_void;
 use std::io;
 
 use ctru_sys::{
-    ARCHIVE_SAVEDATA_AND_CONTENT, CFG_LANGUAGE_EN, CFG_LANGUAGE_TW, CFGU_GetSystemLanguage, FS_OPEN_READ, FSFILE_Close,
-    FSFILE_Read, FSUSER_GetLegacyBannerData, FSUSER_OpenFileDirectly, Handle,
+    ARCHIVE_SAVEDATA_AND_CONTENT, CFG_LANGUAGE_EN, CFG_LANGUAGE_TW, CFGU_GetSystemLanguage, CFGU_SecureInfoGetRegion,
+    FS_OPEN_READ, FSFILE_Close, FSFILE_Read, FSUSER_GetLegacyBannerData, FSUSER_OpenFileDirectly, Handle,
 };
 use server::banner;
 use server::platform::{Media, Named};
@@ -36,12 +36,14 @@ enum Icons {
 /// Reads titles' icon files in the console's language.
 pub struct Names {
     language: usize,
+    region: Option<u8>,
 }
 
 impl Names {
     pub fn new() -> Names {
         let language = config_byte(CFGU_GetSystemLanguage).filter(|language| *language <= CFG_LANGUAGE_TW as u8);
-        Names { language: usize::from(language.unwrap_or(CFG_LANGUAGE_EN as u8)) }
+        let region = config_byte(CFGU_SecureInfoGetRegion);
+        Names { language: usize::from(language.unwrap_or(CFG_LANGUAGE_EN as u8)), region }
     }
 
     /// The language as the kept file marks it.
@@ -51,6 +53,11 @@ impl Names {
 
     pub fn language(&self) -> usize {
         self.language
+    }
+
+    /// The console's region, by number.
+    pub fn region(&self) -> Option<u8> {
+        self.region
     }
 
     /// Reads the icon file in one go.
