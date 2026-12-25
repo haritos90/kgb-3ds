@@ -1,7 +1,5 @@
 //! Lists and marks that the card does not give.
 
-use std::sync::atomic::Ordering;
-
 use server::storage::{GAMES_FILE, PLAY_LATER_FILE};
 use ui::model::StoreCheck;
 
@@ -41,10 +39,10 @@ fn a_games_table_that_cannot_be_read_says_so_in_each_view() {
         assert!(panel(&mut bench).item.is_none() && list(&mut bench).counts.is_empty());
     }
     assert_eq!(told(&bench, GAMES_FILE), 1);
-    let started = bench.fake.lane_spawns.load(Ordering::Relaxed);
+    let begun = Begun::from_now(&bench);
+    let retry = bench.nav.store.until().expect("the frames come back for the next try");
     settle(&mut bench);
-    assert_eq!(bench.fake.lane_spawns.load(Ordering::Relaxed), started, "it waits before the next try");
-    assert!(bench.nav.store.until().is_some(), "which the frames come back for");
+    assert!(begun.is(&bench, 0) || Instant::now() >= retry, "it waits before the next try");
     show(&mut bench, StoreFilter::PlayLater);
     assert_ne!(list(&mut bench).check, StoreCheck::Unread, "its own file reads");
     *card.broken.lock().unwrap() = None;

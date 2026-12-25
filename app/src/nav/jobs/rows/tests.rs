@@ -9,6 +9,7 @@ use server::time::{self, DateFormat, TimeFormat};
 use server::version::Version;
 
 use super::*;
+use crate::tests::wait_until;
 
 const CLOCK: (Formats, u64) = (Formats { date: DateFormat::DayMonthNameYear, time: TimeFormat::TwentyFourHour }, 0);
 
@@ -109,7 +110,7 @@ fn the_open_job_and_the_transfers_answer_carry_the_same_time_left() {
     let state = Arc::new(State::new(Settings::default()));
     let active = state.begin(Job::new(JobKind::Copy, Subject::Path("/a.bin".into())), 1000, Reach::Anywhere);
     active.transfer.add_done(250);
-    std::thread::sleep(Duration::from_millis(2));
+    wait_until(|| active.transfer.started().elapsed() > Duration::ZERO, "the clock");
     let left = active.transfer.time_left();
     let seconds = left.seconds.expect("progress and a total make the estimate known");
     let answer = left.json(Object::new()).end();

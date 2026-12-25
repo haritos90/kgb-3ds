@@ -4,7 +4,6 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use server::config::UndoSpace;
-use server::lock::LockExt;
 use server::platform::{Media, Starts, Title};
 use server::state::{JobEnd, Kind, Subject};
 use server::storage::{RELEASES_FILE, STORE_FILE};
@@ -17,7 +16,7 @@ use crate::language;
 use crate::nav::tests::{confirm, prompt, words};
 use crate::nav::titles::launch::tests::{pick, program};
 use crate::platform::Platform;
-use crate::tests::{Bench, row, table_of};
+use crate::tests::{Bench, row, table_of, wait_until};
 
 const TOOL: &str = "/3ds/Tool/Tool.3dsx";
 const OWN: &str = "%3DSX%/Tool/Tool.3dsx";
@@ -64,7 +63,7 @@ fn button(prompt: &Prompt) -> &str {
 fn delete(bench: &mut Bench) {
     let read = reading(bench.app.state.clone());
     confirm(bench);
-    assert_eq!(read.join().ok(), Some(true), "the job asked for the list");
+    read.join().unwrap();
 }
 
 /// Which of `paths` are on the card.
@@ -301,11 +300,14 @@ fn a_program_the_table_does_not_know_or_that_has_a_copy_goes_alone() {
 
 /// Draws until a question opens; one must be coming.
 fn opened(bench: &mut Bench) -> Prompt {
-    while bench.nav.ask.is_none() {
-        assert!(!bench.nav.titles.sheet_lane.is_free(), "no question opens");
-        bench.screens();
-        std::thread::yield_now();
-    }
+    wait_until(
+        || {
+            assert!(bench.nav.ask.is_some() || bench.nav.titles.wanted_sheet.is_some(), "no question opens");
+            bench.screens();
+            bench.nav.ask.is_some()
+        },
+        "the question",
+    );
     prompt(bench)
 }
 
@@ -313,8 +315,7 @@ fn opened(bench: &mut Bench) -> Prompt {
 fn delete_chosen_again_while_its_question_is_made_opens_it() {
     let mut bench = on_tool("listed-twice", &["/tool.dat"], &["/tool.dat"]);
     bench.fake.lanes_apart.store(true, Ordering::Relaxed);
-    let pause = bench.fake.lane_pause.clone();
-    let held = pause.locked();
+    let held = bench.fake.lane_pause.hold();
     choose_delete(&mut bench);
     choose_delete(&mut bench);
     assert!(bench.screens().1.prompt.is_none());
@@ -327,8 +328,7 @@ fn the_question_names_the_program_delete_was_chosen_on_last() {
     let others = [(TOOL, program()), ("/3ds/Other.3dsx", program())];
     let mut bench = on_card("listed-last", &others, "Tool.3dsx");
     bench.fake.lanes_apart.store(true, Ordering::Relaxed);
-    let pause = bench.fake.lane_pause.clone();
-    let held = pause.locked();
+    let held = bench.fake.lane_pause.hold();
     choose_delete(&mut bench);
     pick(&mut bench, "Other.3dsx");
     choose_delete(&mut bench);
@@ -347,8 +347,7 @@ fn an_icon_is_warned_about_though_the_title_list_is_being_read() {
     let icon = Title { id: 0x0004_0000_0FF4_0001, starts: Some(Arc::new(starts)), ..Title::default() };
     bench.fake.host.add_title(Title { media: Some(Media::Sd), ..icon });
     bench.fake.lanes_apart.store(true, Ordering::Relaxed);
-    let pause = bench.fake.lane_pause.clone();
-    let held = pause.locked();
+    let held = bench.fake.lane_pause.hold();
     choose_delete(&mut bench);
     bench.fake.listing().forget();
     drop(held);

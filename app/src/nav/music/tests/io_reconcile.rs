@@ -16,7 +16,7 @@ use ui::model::{Key, Tab, Top, Touch};
 use super::super::cache::IDLE_FLUSH;
 use super::caching::spied_music;
 use super::{ended, music, names, read_ahead};
-use crate::tests::{Bench, Gate, answered, card, settled, wav};
+use crate::tests::{Bench, Gate, answered, card, settled, wait_until, wav};
 use crate::whole::FsExt;
 
 /// Card wrapper injecting a transient `stat` error on one path.
@@ -239,12 +239,13 @@ fn leaving_playlist_cancels_in_flight_check_without_poisoning_state() {
     gate.close();
     bench.press(Key::Down);
     bench.press(Key::A);
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while gate.calls() == 0 {
-        assert!(Instant::now() < deadline, "playlist check never reached stat");
-        bench.screens();
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    wait_until(
+        || {
+            bench.screens();
+            gate.calls() != 0
+        },
+        "playlist check never reached stat",
+    );
     let cancel = bench.nav.music.playlist_io.check_cancel_flag().expect("active check cancel flag");
     assert!(!cancel.load(Ordering::Relaxed));
 
@@ -254,12 +255,13 @@ fn leaving_playlist_cancels_in_flight_check_without_poisoning_state() {
     // Move cursor off Long before draining cancelled check.
     bench.press(Key::Up);
     gate.release();
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while !bench.nav.music.playlist_io.is_check_free() {
-        assert!(Instant::now() < deadline, "cancelled playlist check never exited");
-        bench.screens();
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    wait_until(
+        || {
+            bench.screens();
+            bench.nav.music.playlist_io.is_check_free()
+        },
+        "cancelled playlist check never exited",
+    );
     assert!(!bench.nav.music.playlist_io.has_checked(), "cancelled check never poisoned checked state");
 
     // Re-entering playlist runs a fresh complete check cleanly.

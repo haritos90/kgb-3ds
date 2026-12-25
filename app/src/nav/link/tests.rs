@@ -6,7 +6,7 @@ use ui::model::{Bottom, Key, Line, Prompt, Tab, Tone};
 use super::entry;
 use crate::nav::Flow;
 use crate::nav::confirm::Ask;
-use crate::nav::tests::{confirm, on, prompt, words};
+use crate::nav::tests::{confirm, on, pass_guard, prompt, words};
 use crate::tests::Bench;
 use crate::whole::FsExt;
 
@@ -26,7 +26,7 @@ fn kept(bench: &Bench) -> Option<String> {
 
 /// As if the open prompt had shown for a while.
 fn unguarded(bench: &mut Bench) {
-    bench.nav.ask_since = std::time::Instant::now().checked_sub(crate::period::CONFIRM_GUARD).unwrap();
+    pass_guard(bench);
 }
 
 /// The chooser's buttons: key, label, whether open.

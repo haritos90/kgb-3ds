@@ -10,8 +10,7 @@ use crate::buttons::Buttons;
 use crate::nav::Keys;
 use crate::nav::files::actions::position;
 use crate::nav::files::edit::tests::{NOTE, TEXT, in_nand, listed};
-use crate::nav::tests::{prompt, select};
-use crate::period::CONFIRM_GUARD;
+use crate::nav::tests::{pass_guard, prompt, select};
 
 const OWN: &[u8] = b"port=5000\n";
 const PLANTED: &[u8] = b"port=8080\n";
@@ -105,7 +104,7 @@ fn a_page_cannot_answer_a_prompt_that_replaces_the_settings() {
     choose_from_page(&mut bench, Action::Paste);
     let shown = prompt(&mut bench);
     assert!(shown.name.starts_with("settings.ini"), "the prompt names it first: {}", shown.name);
-    bench.nav.ask_since = Instant::now().checked_sub(CONFIRM_GUARD).unwrap();
+    pass_guard(&mut bench);
     for key in [Key::Y, Key::X] {
         from_page(&mut bench, key);
         assert!(refused(&bench) && bench.nav.ask.is_some(), "{key:?}");
@@ -157,7 +156,7 @@ fn a_page_pastes_nothing_over_a_kept_file_and_takes_none_away() {
         sd.write_all(file, OWN).unwrap();
         go_to(&mut bench, folder);
         choose_from_page(&mut bench, Action::Paste);
-        bench.nav.ask_since = Instant::now().checked_sub(CONFIRM_GUARD).unwrap();
+        pass_guard(&mut bench);
         from_page(&mut bench, Key::Y);
         assert!(refused(&bench) && bench.nav.ask.is_some(), "one there: {file}");
         from_page(&mut bench, Key::B);
@@ -235,7 +234,7 @@ fn a_page_pastes_nothing_out_of_nand() {
     go_to(&mut bench, "/out");
     bench.press(Key::X);
     bench.tap(Touch::Row(position(Action::Paste)));
-    bench.nav.ask_since = Instant::now().checked_sub(CONFIRM_GUARD).unwrap();
+    pass_guard(&mut bench);
     for key in [Key::X, Key::Y] {
         from_page(&mut bench, key);
         assert!(refused(&bench) && matches!(bench.nav.ask, Some(Ask::Clash(_))), "{key:?}");

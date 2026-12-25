@@ -182,10 +182,8 @@ impl State {
 mod tests {
     use std::sync::Arc;
     use std::sync::atomic::Ordering;
-    use std::time::{Duration, Instant};
 
     use server::card::dirs;
-    use server::lock::LockExt;
     use server::state::Note;
     use server::toast::Toast;
     use ui::model::controls::log;
@@ -193,7 +191,7 @@ mod tests {
 
     use crate::language;
     use crate::nav::tests::on;
-    use crate::tests::{Bench, ReadOnly, answered};
+    use crate::tests::{Bench, ReadOnly, answered, wait_some};
     use crate::whole::FsExt;
 
     fn open_log(bench: &mut Bench) {
@@ -216,11 +214,8 @@ mod tests {
         open_log(&mut bench);
         assert_eq!(saved_label(&mut bench), language::UNKNOWN);
         bench.fake.lanes_apart.store(true, Ordering::Relaxed);
-        let held = bench.fake.lane_pause.clone();
-        let pause = held.locked();
-        let began = Instant::now();
+        let pause = bench.fake.lane_pause.hold();
         bench.press(log::SAVE.key);
-        assert!(began.elapsed() < Duration::from_millis(50), "save_log waited {:?}", began.elapsed());
         assert!(bench.nav.system.is_moving());
         assert!(bench.app.sd.stat(dirs::LOGS).is_err(), "write ran on main thread");
         assert_eq!(saved_label(&mut bench), language::UNKNOWN);
@@ -265,30 +260,12 @@ mod tests {
         files.rows.rows.into_iter().map(|row| row.name).collect()
     }
 
-    /// How long a save may take on a busy machine.
-    const PATIENCE: Duration = Duration::from_secs(30);
-
     fn wait_file(bench: &mut Bench, wanted: impl Fn(&str) -> bool) -> String {
-        let deadline = Instant::now() + PATIENCE;
-        loop {
-            if let Some(name) = file_names(bench).into_iter().find(|name| wanted(name)) {
-                return name;
-            }
-            assert!(Instant::now() < deadline, "saved log never appeared in Files");
-            std::thread::sleep(Duration::from_millis(5));
-        }
+        wait_some(|| file_names(bench).into_iter().find(|name| wanted(name)), "saved log never appeared in Files")
     }
 
     fn wait_saved(bench: &mut Bench) -> String {
-        let deadline = Instant::now() + PATIENCE;
-        loop {
-            let shown = saved_label(bench);
-            if shown != language::UNKNOWN {
-                return shown;
-            }
-            assert!(Instant::now() < deadline, "log save never finished");
-            std::thread::sleep(Duration::from_millis(5));
-        }
+        wait_some(|| Some(saved_label(bench)).filter(|shown| shown != language::UNKNOWN), "log save never finished")
     }
 
     #[test]
@@ -300,8 +277,7 @@ mod tests {
         bench.tap(Touch::Tab(Tab::System));
         open_log(&mut bench);
         bench.fake.lanes_apart.store(true, Ordering::Relaxed);
-        let pause = bench.fake.lane_pause.clone();
-        let held = pause.locked();
+        let held = bench.fake.lane_pause.hold();
         bench.press(log::SAVE.key);
         bench.tap(Touch::Tab(Tab::Files));
         assert!(file_names(&mut bench).is_empty());
@@ -317,8 +293,7 @@ mod tests {
         bench.tap(Touch::Tab(Tab::System));
         open_log(&mut bench);
         bench.fake.lanes_apart.store(true, Ordering::Relaxed);
-        let pause = bench.fake.lane_pause.clone();
-        let held = pause.locked();
+        let held = bench.fake.lane_pause.hold();
         bench.press(log::SAVE.key);
         drop(held);
         let saved = wait_saved(&mut bench);

@@ -1,7 +1,6 @@
 use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
 
 use server::config::Folder;
 use server::lock::LockExt;
@@ -14,7 +13,7 @@ use super::super::Page;
 use super::live_library::{make_song, seeded_music};
 use super::ux::make_wav;
 use crate::language;
-use crate::tests::{Bench, answered, card};
+use crate::tests::{Bench, answered, card, wait_until};
 use crate::whole::FsExt;
 
 /// Card wrapper gating one directory list and one file open.
@@ -84,19 +83,18 @@ impl Fs for GateFs {
 }
 
 fn wait_for(flag: &AtomicBool, label: &str) {
-    let deadline = Instant::now() + Duration::from_secs(2);
-    while !flag.load(Ordering::Acquire) {
-        assert!(Instant::now() < deadline, "timed out waiting for {label}");
-        std::thread::sleep(Duration::from_millis(2));
-    }
+    wait_until(|| flag.load(Ordering::Acquire), &format!("timed out waiting for {label}"));
 }
 
-fn finish_scan(bench: &mut Bench) {
-    let deadline = Instant::now() + Duration::from_secs(2);
-    while bench.nav.music.library_scan.is_some() && Instant::now() < deadline {
-        bench.screens();
-        std::thread::sleep(Duration::from_millis(2));
-    }
+/// Draws until the library scan is taken.
+pub(super) fn finish_scan(bench: &mut Bench) {
+    wait_until(
+        || {
+            bench.screens();
+            bench.nav.music.library_scan.is_none()
+        },
+        "the scan never ended",
+    );
     bench.fake.lanes_apart.store(false, Ordering::Relaxed);
 }
 
@@ -105,8 +103,7 @@ fn cancelled_scan_and_non_list_or_other_root_stop_is_moving() {
     let mut bench =
         seeded_music("music-cancel-no-spin", &[("Sub/a.wav", make_wav(1, "Alpha", "Ada", "Dawn", Some(1)))]);
     bench.fake.lanes_apart.store(true, Ordering::Relaxed);
-    let pause = bench.fake.lane_pause.clone();
-    let guard = pause.locked();
+    let guard = bench.fake.lane_pause.hold();
 
     bench.tap(Touch::Filter(1));
     bench.screens();
@@ -144,8 +141,7 @@ fn changing_music_root_mid_scan_cancels_active_scan() {
         seeded_music("music-root-change-cancels-scan", &[("Sub/a.wav", make_wav(1, "Alpha", "Ada", "Dawn", Some(1)))]);
     bench.app.sd.mkdirs("/tunes").unwrap();
     bench.fake.lanes_apart.store(true, Ordering::Relaxed);
-    let pause = bench.fake.lane_pause.clone();
-    let guard = pause.locked();
+    let guard = bench.fake.lane_pause.hold();
 
     bench.tap(Touch::Filter(1));
     bench.screens();
@@ -200,8 +196,7 @@ fn empty_scanning_artists_and_albums_open_options_with_music_folder() {
     let mut bench =
         seeded_music("music-empty-scan-options", &[("Sub/a.wav", make_wav(1, "Alpha", "Ada", "Dawn", Some(1)))]);
     bench.fake.lanes_apart.store(true, Ordering::Relaxed);
-    let pause = bench.fake.lane_pause.clone();
-    let guard = pause.locked();
+    let guard = bench.fake.lane_pause.hold();
 
     // Check both empty scanning Artists and empty scanning Albums.
     for chip in [1usize, 2usize] {

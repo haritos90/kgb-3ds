@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use server::platform::Fs;
 use server::storage::OnClash;
@@ -10,7 +10,7 @@ use server::storage::joined::Storages;
 
 use super::*;
 use crate::nav::files::edit::tests::{in_nand_at, press_keys, pump, shown_keys, unlocks};
-use crate::tests::{Bench, SlowFs};
+use crate::tests::{Bench, SlowFs, wait_until};
 use crate::whole::FsExt;
 
 const FOLDER: &str = "/:ctrnand/title";
@@ -26,14 +26,6 @@ fn make(bench: &mut Bench, folder: &str, name: &str) {
 
 fn is_there(bench: &Bench, folder: &str, name: &str) -> bool {
     bench.app.storages.stat(&paths::join(folder, name)).is_ok()
-}
-
-fn wait_until(done: impl Fn() -> bool, what: &str) {
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while !done() {
-        assert!(Instant::now() < deadline, "{what}");
-        std::thread::sleep(Duration::from_millis(5));
-    }
 }
 
 /// Waits for the worker that makes `name`; nothing asks more.

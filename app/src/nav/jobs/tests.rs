@@ -4,7 +4,8 @@ use ui::model::{Bottom, HomeControls, Key, Tab, Touch};
 use super::*;
 use crate::nav::Flow;
 use crate::nav::tests::{on, pass_guard};
-use crate::tests::Bench;
+use crate::period::RATE_STEP;
+use crate::tests::{Bench, wait_until};
 
 fn upload(bench: &Bench, name: &str, total: u64) -> Active {
     bench.app.state.begin(Job::new(JobKind::Upload, Subject::Name(name.into())), total, Reach::Anywhere)
@@ -220,13 +221,16 @@ fn the_time_left_is_one_jobs_own_or_every_byte_at_the_speed_of_all() {
     let first = upload(&bench, "first.cia", 1000);
     assert_eq!(controls(&mut bench).summary, "-- left in all", "no speed is known yet");
     let waiting = bench.app.state.begin_queued("next.cia", 5000);
-    std::thread::sleep(crate::period::RATE_STEP);
+    wait_until(|| first.transfer.started().elapsed() >= RATE_STEP, "time to tell a speed by");
     first.transfer.add_done(200);
     let shown = controls(&mut bench).summary;
     let rate = first.transfer.steady_rate().unwrap();
     let wanted = (5800.0 / rate).ceil() as u64;
-    // A second may pass between two looks.
-    let is_near = |shown: &str| (0..=2).any(|passed| shown == format!("{} left in all", clock(wanted - passed)));
+    // It counts down by what passes between two looks.
+    let is_near = |shown: &str| {
+        let most = first.transfer.started().elapsed().as_secs() + 1;
+        (0..=most).any(|passed| shown == format!("{} left in all", clock(wanted.saturating_sub(passed))))
+    };
     assert!(is_near(&shown), "{shown}, {rate} a second");
     // Items beside bytes: no speed covers both.
     let folder = Job::new(JobKind::Delete, Subject::Path("/old".into()));

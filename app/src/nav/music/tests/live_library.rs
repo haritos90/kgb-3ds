@@ -1,8 +1,6 @@
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
-use std::time::{Duration, Instant};
 
-use server::lock::LockExt;
 use server::music::cache::Cached;
 use server::music::library::{self, LibrarySong, ScanPhase};
 use server::music::player::Status;
@@ -14,6 +12,7 @@ use ui::Label;
 use ui::model::{Acts, Bottom, Key, MusicView, Tab, Top, Touch};
 
 use super::caching::SpyFs;
+use super::live_library_edge::finish_scan;
 use super::ux::make_wav;
 use super::{names, read_ahead, top};
 use crate::language;
@@ -67,8 +66,7 @@ fn artists_and_albums_stay_nonblocking_preserve_cursor_and_keep_scan_across_view
 
     // Pause background lane before switching to Artists.
     bench.fake.lanes_apart.store(true, Ordering::Relaxed);
-    let pause = bench.fake.lane_pause.clone();
-    let guard = pause.locked();
+    let guard = bench.fake.lane_pause.hold();
     bench.tap(Touch::Filter(1));
     let (artists_top, artists_bottom) = bench.screens();
     let Top::Files(list) = artists_top.body else { panic!("Artists must never show blocking Notice") };
@@ -143,12 +141,7 @@ fn artists_and_albums_stay_nonblocking_preserve_cursor_and_keep_scan_across_view
     // Releasing lane completes scan cleanly.
     bench.app.music.quit();
     drop(guard);
-    let deadline = Instant::now() + Duration::from_secs(2);
-    while bench.nav.music.library_scan.is_some() && Instant::now() < deadline {
-        bench.screens();
-        std::thread::sleep(Duration::from_millis(2));
-    }
-    bench.fake.lanes_apart.store(false, Ordering::Relaxed);
+    finish_scan(&mut bench);
     let Top::Files(done) = top(&mut bench) else { panic!("expected settled Artists") };
     assert!(!done.is_busy);
     assert_eq!(names(&mut bench), ["Ada", "Mira", "Zed"]);
@@ -169,8 +162,7 @@ fn warm_song_cache_seeds_artists_immediately_while_scan_is_paused() {
 
     // Pause background lane: Artists still populates instantaneously from RAM cache.
     bench.fake.lanes_apart.store(true, Ordering::Relaxed);
-    let pause = bench.fake.lane_pause.clone();
-    let guard = pause.locked();
+    let guard = bench.fake.lane_pause.hold();
     bench.tap(Touch::Filter(1));
     let Top::Files(seeded) = top(&mut bench) else { panic!("expected seeded Artists") };
     assert!(seeded.is_busy, "background verification scan still active");
@@ -178,12 +170,7 @@ fn warm_song_cache_seeds_artists_immediately_while_scan_is_paused() {
     assert!(seeded.summary.contains("1 artist"), "{}", seeded.summary);
 
     drop(guard);
-    let deadline = Instant::now() + Duration::from_secs(2);
-    while bench.nav.music.library_scan.is_some() && Instant::now() < deadline {
-        bench.screens();
-        std::thread::sleep(Duration::from_millis(2));
-    }
-    bench.fake.lanes_apart.store(false, Ordering::Relaxed);
+    finish_scan(&mut bench);
     assert_eq!(names(&mut bench), ["Ada"]);
 }
 

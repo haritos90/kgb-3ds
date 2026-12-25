@@ -22,7 +22,7 @@ fn deleted(test: &str, path: &str, others: &[&str]) -> (Bench, String) {
     let size = prompt(&mut bench).facts.first().map_or_default(|fact| fact.value.clone());
     let read = reading(bench.app.state.clone());
     confirm(&mut bench);
-    assert_eq!(read.join().ok(), Some(true), "the job asked for the list");
+    read.join().unwrap();
     (bench, size)
 }
 

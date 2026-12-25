@@ -94,7 +94,10 @@ fn no_picture_of_home_tells_one_pin_from_another() {
 #[test]
 fn a_page_pictures_no_screen_withheld_from_it_and_the_console_pictures_all() {
     let mut nand = in_nand("picture-nand");
-    let mut camera = scanning("picture-camera");
+    let mut camera = chooser("picture-camera");
+    // A camera without pictures is given up in time.
+    camera.hold_clock();
+    camera.press(Key::A);
     let mut card = in_files("picture-card");
     for (bench, is_withheld) in [(&mut nand, true), (&mut camera, true), (&mut card, false)] {
         let (top, bottom) = bench.screens();

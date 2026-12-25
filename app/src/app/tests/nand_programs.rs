@@ -7,6 +7,7 @@ use server::period::PIN_TURN;
 use server::platform::Fs;
 
 use super::*;
+use crate::tests::wait_until;
 
 /// The server's answer to `asked`, the head's end and body.
 fn answer(bench: &Bench, line: &str, asked: &str) -> String {

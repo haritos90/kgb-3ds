@@ -8,7 +8,7 @@ use server::storage::STORE_FILE;
 
 use super::*;
 use crate::nav::store::work::Work;
-use crate::tests::SlowFs;
+use crate::tests::{SlowFs, wait_until};
 
 /// A body that stops halfway, and its release.
 pub fn paused(bytes: &[u8]) -> (Site, Arc<AtomicBool>) {

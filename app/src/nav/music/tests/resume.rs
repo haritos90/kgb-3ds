@@ -1,7 +1,6 @@
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
-use server::lock::LockExt;
 use server::music::player::{Command, Status};
 use server::music::resume::{self, Resume, ResumeSource};
 use server::period::MUSIC_RESUME_SAVE;
@@ -344,8 +343,7 @@ fn choice_stop_before_worker_settles_keeps_resume_deleted_and_avoids_flash() {
 
     // Hold both NDSP teardown and background resume lane.
     bench.fake.lanes_apart.store(true, Ordering::Relaxed);
-    let pause = bench.fake.lane_pause.clone();
-    let held_lane = pause.locked();
+    let held_lane = bench.fake.lane_pause.hold();
     bench.fake.sound.clear_gate.close();
 
     // Choose Stop from Now Playing Options without settling worker.

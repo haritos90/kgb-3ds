@@ -1,14 +1,12 @@
 //! Every key and touch reaches the text.
 
-use std::thread::sleep;
-use std::time::Duration;
-
 use server::config::EditorKeys;
 use ui::model::{ENGLISH, Held, HeldLetter, Key, KeyPage, Letters, Shift, Spot, Touch};
 
 use super::*;
 use crate::buttons::Buttons;
 use crate::nav::{Flow, Keys, light};
+use crate::tests::wait_until;
 
 /// The line's text before the caret, and the caret.
 fn caret(bench: &mut Bench) -> (usize, usize) {
@@ -89,12 +87,15 @@ fn the_circle_pad_scrolls_rows_and_leaves_the_caret() {
     assert!(bench.nav.files.is_editing());
     let none = Buttons::empty();
     let before = page(&mut bench).rows.first;
-    for _ in 0..30 {
-        sleep(Duration::from_millis(20));
-        bench.keys(&Keys::new(none, none, none, (none, -140), None));
-    }
+    // Past the caret's own row, so it leaves the view.
+    wait_until(
+        || {
+            bench.keys(&Keys::new(none, none, none, (none, -140), None));
+            page(&mut bench).rows.first > before
+        },
+        "the rows never scrolled",
+    );
     let after = page(&mut bench);
-    assert!(after.rows.first > before, "the rows scrolled: {} then {}", before, after.rows.first);
     assert_eq!((after.line, after.column), (1, 1), "the caret stayed on its row");
     assert_eq!(after.caret, None, "the caret is scrolled out of view");
     assert!(!after.is_unsaved);

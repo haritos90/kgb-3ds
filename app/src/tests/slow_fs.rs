@@ -2,10 +2,13 @@
 
 use std::io;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Mutex, mpsc};
+use std::thread;
 
-use server::lock::{CondvarExt, LockExt};
+use server::lock::LockExt;
 use server::platform::{Entry, FileRead, FileWrite, Fs, Space};
+
+use super::{Held, Pause, is_silent};
 
 /// What a test does as a worker calls.
 type Watch = Box<dyn Fn() + Send + Sync>;
@@ -14,14 +17,14 @@ type Watch = Box<dyn Fn() + Send + Sync>;
 pub struct Gate {
     watch: Mutex<Option<Watch>>,
     calls: AtomicUsize,
-    open: Mutex<bool>,
-    wake: Condvar,
+    pause: Pause,
+    held: Mutex<Option<Held>>,
 }
 
 impl Gate {
     /// Starts open so setup runs without waiting.
     pub fn open() -> Gate {
-        Gate { watch: Mutex::default(), calls: AtomicUsize::new(0), open: Mutex::new(true), wake: Condvar::new() }
+        Gate { watch: Mutex::default(), calls: AtomicUsize::new(0), pause: Pause::default(), held: Mutex::default() }
     }
 
     /// Runs `watch` at each call from now on.
@@ -31,13 +34,32 @@ impl Gate {
 
     /// Holds future callers until `release`.
     pub fn close(&self) {
-        *self.open.locked() = false;
+        self.held.locked().get_or_insert_with(|| self.pause.hold());
     }
 
     /// Lets waiting and future callers proceed.
     pub fn release(&self) {
-        *self.open.locked() = true;
-        self.wake.notify_all();
+        let held = self.held.locked().take();
+        drop(held);
+    }
+
+    /// Whether `wait` neither returns nor calls until this opens.
+    #[expect(clippy::disallowed_methods, reason = "host test spawns helper thread")]
+    pub fn holds(&self, wait: impl FnOnce()) -> bool {
+        let (sender, signs) = mpsc::channel();
+        let returned = sender.clone();
+        self.watch(move || _ = sender.send(()));
+        thread::scope(|scope| {
+            let opener = scope.spawn(move || {
+                let is_held = is_silent(&signs);
+                self.release();
+                is_held
+            });
+            wait();
+            // The opener may have heard enough.
+            returned.send(()).ok();
+            opener.join().unwrap()
+        })
     }
 
     /// Counts a call and waits while closed.
@@ -46,10 +68,7 @@ impl Gate {
         if let Some(watch) = self.watch.locked().as_ref() {
             watch();
         }
-        let mut open = self.open.locked();
-        while !*open {
-            open = self.wake.wait_locked(open);
-        }
+        self.pause.pass();
     }
 
     /// Number of calls that have reached this gate.

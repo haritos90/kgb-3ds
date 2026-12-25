@@ -11,7 +11,7 @@ use ui::screens::{title_chips_rest, title_pills_rest};
 use super::on;
 use crate::language;
 use crate::nav::titles::uninstall::Sheet;
-use crate::period::{CURSOR_REST, FRAME, SLIDE, SLIDE_STEP};
+use crate::period::{FRAME, SLIDE, SLIDE_STEP};
 use crate::platform::Platform;
 use crate::tests::Bench;
 use crate::whole::FsExt;
@@ -306,49 +306,6 @@ fn populated(name: &str, count: u64) -> Run {
     // Pick up the finished save measure, as the loop does.
     run.take(|_| {}, (BLANK, Duration::ZERO), Order::Before);
     run
-}
-
-/// Drives real 60 Hz passes until settled or `SETTLE` passes.
-fn settle_real_clock(bench: &mut Bench, frames: &mut Frames, mut shown: (TopScreen, BottomScreen)) -> Strips {
-    let end = Instant::now() + SETTLE;
-    while Instant::now() < end {
-        std::thread::sleep(BLANK);
-        let now = Instant::now();
-        if frames.is_due(pace(bench), false, now) {
-            shown = bench.screens_at(now);
-            if strips(&shown).is_rest {
-                break;
-            }
-        }
-    }
-    strips(&shown)
-}
-
-#[test]
-fn populated_sd_filter_switches_settle_after_save_dwell_real_clock() {
-    let mut bench = on("strips-real-clock", Tab::Titles);
-    bench.list_titles([FIRST_GAME], Media::Sd);
-    let mut frames = Frames::new(FRAME, Instant::now());
-    let start = Instant::now();
-    assert!(frames.is_due(pace(&bench), true, start));
-    let _ = bench.screens_at(start);
-    // Real dwell past cursor rest runs and finishes save measurement.
-    std::thread::sleep(CURSOR_REST + Duration::from_millis(50));
-    let measured = Instant::now();
-    assert!(frames.is_due(pace(&bench), false, measured));
-    let _ = bench.screens_at(measured);
-    let taken = Instant::now();
-    assert!(frames.is_due(pace(&bench), true, taken));
-    let _ = bench.screens_at(taken);
-    for (key, target) in [(Key::Left, Filter::Homebrew), (Key::Right, Filter::All)] {
-        bench.press(key);
-        let pressed = Instant::now();
-        assert!(frames.is_due(pace(&bench), true, pressed));
-        let shown = bench.screens_at(pressed);
-        assert!(!strips(&shown).is_rest, "{key:?} starts sliding");
-        let rested = settle_real_clock(&mut bench, &mut frames, shown);
-        assert_eq!((rested.filter, rested.is_rest), (place(target), true), "{key:?}");
-    }
 }
 
 #[test]

@@ -7,9 +7,7 @@ use server::storage::PLAY_LATER_FILE;
 
 use super::games::{BRASS, DUSK, first_option, gamed, games_of, place, select};
 use super::*;
-use crate::tests::{Fake, SlowFs, card as folder};
-
-const PATIENCE: Duration = Duration::from_secs(5);
+use crate::tests::{Fake, SlowFs, card as folder, wait_until};
 
 fn listed(bench: &Bench) -> Vec<u64> {
     play_later::entries(bench.app.sd.as_ref()).unwrap().into_iter().map(|entry| entry.id).collect()
@@ -22,20 +20,20 @@ fn standing(bench: &mut Bench, name: &str) -> Standing {
 
 /// Draws frames until `done`.
 fn until(bench: &mut Bench, done: impl Fn(&mut Bench) -> bool) {
-    let deadline = Instant::now() + PATIENCE;
-    while !done(bench) {
-        assert!(Instant::now() < deadline, "it never came");
-        std::thread::yield_now();
-        settle(bench);
-    }
+    wait_until(
+        || {
+            settle(bench);
+            done(bench)
+        },
+        "it never came",
+    );
 }
 
 #[test]
 fn marks_made_during_a_write_show_at_once_and_are_written_in_order() {
     let mut bench = gamed("marks-order");
     bench.fake.lanes_apart.store(true, Ordering::Relaxed);
-    let pause = bench.fake.lane_pause.clone();
-    let held = pause.lock().unwrap();
+    let held = bench.fake.lane_pause.hold();
     for name in ["Amber Hollow", "Brass Lantern"] {
         select(&mut bench, name);
         option(&mut bench, "Add to Play later");
@@ -62,8 +60,7 @@ fn a_mark_that_fails_goes_back_and_says_why() {
     bench.list_versioned([(DUSK, 0)], Media::Sd);
     let mut bench = games_of(opened(bench));
     bench.fake.lanes_apart.store(true, Ordering::Relaxed);
-    let pause = bench.fake.lane_pause.clone();
-    let held = pause.lock().unwrap();
+    let held = bench.fake.lane_pause.hold();
     select(&mut bench, "Brass Lantern");
     option(&mut bench, "Add to Play later");
     assert_eq!(standing(&mut bench, "Brass Lantern"), Standing::Listed);
@@ -78,8 +75,7 @@ fn a_mark_that_fails_goes_back_and_says_why() {
 fn marks_go_on_after_the_tab_is_left() {
     let mut bench = gamed("marks-left");
     bench.fake.lanes_apart.store(true, Ordering::Relaxed);
-    let pause = bench.fake.lane_pause.clone();
-    let held = pause.lock().unwrap();
+    let held = bench.fake.lane_pause.hold();
     for name in ["Amber Hollow", "Brass Lantern"] {
         select(&mut bench, name);
         option(&mut bench, "Add to Play later");
@@ -105,8 +101,7 @@ fn a_mark_without_a_thread_waits_and_is_written_by_the_close() {
 fn closing_writes_what_waits_behind_a_running_write() {
     let mut bench = gamed("marks-closing");
     bench.fake.lanes_apart.store(true, Ordering::Relaxed);
-    let pause = bench.fake.lane_pause.clone();
-    let held = pause.lock().unwrap();
+    let held = bench.fake.lane_pause.hold();
     for name in ["Amber Hollow", "Brass Lantern"] {
         select(&mut bench, name);
         option(&mut bench, "Add to Play later");

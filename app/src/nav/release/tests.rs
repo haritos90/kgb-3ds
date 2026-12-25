@@ -14,11 +14,12 @@ use crate::app::App;
 use crate::buttons::Buttons;
 use crate::language;
 use crate::nav::confirm::Ask;
-use crate::nav::tests::{answer, confirm};
+use crate::nav::tests::{answer, confirm, pass_guard};
 use crate::nav::{Keys, Nav};
 use crate::remote::Source;
-use crate::tests::{Bench, Fake, NEWER, OWN, SpyFs, answered, launched, package, restarted, site, stand_in, trusted};
-use crate::view::View;
+use crate::tests::{
+    Bench, Fake, NEWER, OWN, SpyFs, answered, launched, package, restarted, site, stand_in, trusted, wait_until,
+};
 use crate::whole::FsExt;
 
 const NEWEST: &str = "99.1.0";
@@ -289,7 +290,7 @@ fn a_watching_page_cannot_install_or_delete_from_the_release_question() {
     };
     let mut bench = downloaded("ask-page-kept");
     assert!(question(&mut bench).is_some());
-    bench.nav.ask_since -= crate::period::CONFIRM_GUARD;
+    pass_guard(&mut bench);
     bench.keys(&page_press(Key::Y));
     assert!(question(&mut bench).is_some(), "page cannot confirm");
     assert!(!bench.app.state.is_installing() && bench.app.state.finished_installs().is_empty());
@@ -306,14 +307,6 @@ fn a_watching_page_cannot_install_or_delete_from_the_release_question() {
     assert!(bench.app.sd.stat(PACKAGE_FILE).is_ok());
 }
 
-fn wait_until(mut ready: impl FnMut() -> bool, what: &str) {
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while !ready() {
-        assert!(Instant::now() < deadline, "{what}");
-        std::thread::sleep(Duration::from_millis(2));
-    }
-}
-
 #[test]
 fn raise_release_reads_no_sd_and_not_now_and_delete_run_off_thread() {
     let main = std::thread::current().id();
@@ -322,16 +315,14 @@ fn raise_release_reads_no_sd_and_not_now_and_delete_run_off_thread() {
     let fake = Arc::new(Fake::installed(OWN, site(NEWER, &package(), &stand_in())));
     let app = App::trusting(fake.clone(), spy.clone(), trusted());
     app.update_settings(|settings| *settings = Settings { app_check: AppUpdates::Download, ..answered() });
-    app.state.show_screens(true);
-    let mut bench = Bench { view: View::new(app.plat.as_ref()), nav: Nav::starting(&app), app, fake };
+    let mut bench = Bench::with(app, fake);
     spy.clear();
     // Raising the release question reads cached state, never SD.
     assert!(question(&mut bench).is_some());
     assert!(spy.calls().is_empty(), "raise_release touched SD: {:?}", spy.calls());
     // Pressing B updates cache immediately and writes off-thread.
     bench.fake.workers_apart.store(true, Ordering::Relaxed);
-    let pause = bench.fake.lane_pause.clone();
-    let held = pause.lock().unwrap();
+    let held = bench.fake.lane_pause.hold();
     answer(&mut bench, Key::B);
     assert!(bench.app.homebrew.is_declined(NEWER));
     assert!(spy.calls().is_empty(), "Not now blocked on SD write");
@@ -342,8 +333,7 @@ fn raise_release_reads_no_sd_and_not_now_and_delete_run_off_thread() {
     spy.clear();
     // Pressing X deletes the release off-thread.
     from_row(&mut bench);
-    let pause = bench.fake.lane_pause.clone();
-    let held = pause.lock().unwrap();
+    let held = bench.fake.lane_pause.hold();
     answer(&mut bench, Key::X);
     assert!(bench.app.homebrew.ready().is_none());
     assert!(spy.calls().is_empty(), "Delete blocked on SD discard");
@@ -365,11 +355,9 @@ fn stale_not_now_worker_does_not_recreate_declined_after_delete() {
     let mut bench = downloaded("ask-stale-keep");
     assert!(question(&mut bench).is_some());
     bench.fake.workers_apart.store(true, Ordering::Relaxed);
-    let pause = bench.fake.lane_pause.clone();
-    let held = pause.lock().unwrap();
+    let held = bench.fake.lane_pause.hold();
     answer(&mut bench, Key::B);
     assert!(bench.app.is_settling(), "settling waits for Keep write");
-    std::thread::sleep(Duration::from_millis(10));
     // Run Delete synchronously before the paused Not now worker wakes.
     bench.fake.workers_apart.store(false, Ordering::Relaxed);
     from_row(&mut bench);
@@ -388,19 +376,17 @@ fn delete_mid_download_does_not_wipe_newly_downloaded_release() {
     let first = downloaded("ask-delete-mid-bring");
     let spy = SpyFs::new(first.app.sd.clone());
     let (hit, gate) = spy.pause_on("create", &server::card::part_path(PACKAGE_FILE));
-    let held = gate.lock().unwrap();
+    let held = gate.hold();
     let fake = Arc::new(Fake::installed(OWN, site(NEWEST, &package(), &stand_in())));
     fake.workers_apart.store(true, Ordering::Relaxed);
     let app = App::trusting(fake.clone(), spy.clone(), trusted());
     app.update_settings(|settings| *settings = Settings { app_check: AppUpdates::Download, ..answered() });
-    app.state.show_screens(true);
-    let mut bench = Bench { view: View::new(app.plat.as_ref()), nav: Nav::starting(&app), app, fake };
+    let mut bench = Bench::with(app, fake);
     bench.app.tick_homebrew(true, Instant::now() + Duration::from_secs(60));
     wait_until(|| hit.load(Ordering::Acquire), "download never reached part create");
     assert_eq!(bench.app.homebrew.ready().map(|ready| ready.version), Some(NEWER.into()));
     bench.app.delete_update();
     assert!(bench.app.is_settling(), "settling waits for queued delete");
-    std::thread::sleep(Duration::from_millis(15));
     drop(held);
     wait_until(|| !bench.app.homebrew.is_running() && !bench.app.homebrew.is_writing(), "bring or delete stalled");
     assert!(!bench.app.is_settling());
@@ -416,8 +402,7 @@ fn queued_not_now_and_delete_stay_consistent_with_bring() {
     assert!(question(&mut bench).is_some());
     // Not now queued before same-version bring stays declined.
     bench.fake.workers_apart.store(true, Ordering::Relaxed);
-    let pause = bench.fake.lane_pause.clone();
-    let held = pause.lock().unwrap();
+    let held = bench.fake.lane_pause.hold();
     answer(&mut bench, Key::B);
     assert!(bench.app.is_settling());
     bench.fake.workers_apart.store(false, Ordering::Relaxed);
@@ -432,8 +417,7 @@ fn queued_not_now_and_delete_stay_consistent_with_bring() {
     // Delete queued before bring discards old files and downloads fresh.
     let mut next = restarted(&bench, site(NEWER, &package(), &stand_in()));
     next.fake.workers_apart.store(true, Ordering::Relaxed);
-    let pause = next.fake.lane_pause.clone();
-    let held = pause.lock().unwrap();
+    let held = next.fake.lane_pause.hold();
     next.app.delete_update();
     assert!(next.app.is_settling());
     next.fake.workers_apart.store(false, Ordering::Relaxed);

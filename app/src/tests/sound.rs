@@ -13,7 +13,7 @@ use super::slow_fs::Gate;
 use crate::app::App;
 
 /// Long enough for a sound thread that is not stuck.
-pub const WAIT: Duration = Duration::from_secs(5);
+pub const WAIT: Duration = super::PATIENCE;
 
 /// Simulated lid, headphone and sound output tracking for tests.
 pub struct State {

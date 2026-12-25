@@ -19,7 +19,7 @@ use super::resume::seed_tracks;
 use super::ux::make_wav;
 use crate::nav::tests::on;
 use crate::period::RETRY_PAUSE;
-use crate::tests::{Bench, Gate, WAIT, answered, card, settled};
+use crate::tests::{Bench, Gate, WAIT, answered, card, settled, wait_until};
 use crate::whole::FsExt;
 
 /// Releases a gate on drop so panics never hang.
@@ -32,11 +32,7 @@ impl Drop for GateGuard {
 }
 
 fn wait_gate_calls(gate: &Gate, target: usize) {
-    let deadline = Instant::now() + WAIT;
-    while gate.calls() < target {
-        assert!(Instant::now() < deadline, "gate never reached {target} calls");
-        std::thread::sleep(Duration::from_millis(2));
-    }
+    wait_until(|| gate.calls() >= target, &format!("gate never reached {target} calls"));
 }
 
 #[test]
@@ -201,7 +197,7 @@ fn deleting_song_during_awaiting_play_preserves_suppression_once_live() {
     bench.press(Key::A);
     bench.app.music.settle(WAIT);
     assert!(!bench.app.music.view().is_live());
-    assert!(bench.nav.music.awaiting_play.is_some());
+    let t0 = bench.nav.music.awaiting_play.expect("the song is awaited");
 
     // Delete 01.wav and tick twice before follow turns live.
     assert!(
@@ -211,7 +207,6 @@ fn deleting_song_during_awaiting_play_preserves_suppression_once_live() {
             .start(&bench.app, Change::Delete { paths: vec!["/music/AlbumA/01.wav".into()], pace: Pace::Foreground })
             .is_none()
     );
-    let t0 = Instant::now();
     bench.screens_at(t0);
     bench.screens_at(t0 + Duration::from_millis(50));
     assert!(!bench.app.music.view().is_live());

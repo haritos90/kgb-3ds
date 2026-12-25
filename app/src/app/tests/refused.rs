@@ -6,6 +6,7 @@ use server::storage::VIEWS_FILE;
 use server::time::Formats;
 
 use super::*;
+use crate::tests::wait_until;
 
 /// The app on `sd`, which refuses `file` until told.
 fn refusing(name: &str, file: &str) -> (Bench, Arc<dyn Fs>, String) {

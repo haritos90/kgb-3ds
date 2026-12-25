@@ -15,7 +15,7 @@ use crate::language;
 use crate::nav::tests::scrolled;
 use crate::period::DIAG_REFRESH;
 use crate::platform::{Gyro, MotionReading, PadReading, Raw, Section, UpdateStage};
-use crate::tests::{Bench, answered};
+use crate::tests::{Bench, answered, wait_some};
 
 const PER_DEGREE: f32 = 14.375;
 /// More rows than any of these menus holds.
@@ -290,15 +290,11 @@ fn diag_facts(bench: &mut Bench, at: Instant) -> Facts {
 
 /// Polls frames at `at` until `predicate` holds.
 fn wait_for(bench: &mut Bench, at: Instant, mut predicate: impl FnMut(&Bench, &Facts) -> bool) -> Facts {
-    let deadline = Instant::now() + Duration::from_secs(5);
-    loop {
+    let mut taken = |bench: &mut Bench| {
         let facts = diag_facts(bench, at);
-        if predicate(bench, &facts) {
-            return facts;
-        }
-        assert!(Instant::now() < deadline, "diagnostics worker never completed");
-        std::thread::sleep(Duration::from_millis(2));
-    }
+        predicate(bench, &facts).then_some(facts)
+    };
+    wait_some(|| taken(bench), "diagnostics worker never completed")
 }
 
 #[test]
@@ -306,8 +302,7 @@ fn diagnostics_loads_fixed_and_live_facts_off_the_main_thread() {
     let main = std::thread::current().id();
     let mut bench = Bench::new("diag-off-thread", Some(&Settings { is_debug: true, ..answered() }));
     bench.fake.lanes_apart.store(true, Ordering::Relaxed);
-    let pause = bench.fake.lane_pause.clone();
-    let held = pause.lock().unwrap();
+    let held = bench.fake.lane_pause.hold();
     open_diagnostics(&mut bench);
     let t0 = Instant::now();
     let initial = diag_facts(&mut bench, t0);
@@ -330,8 +325,7 @@ fn diagnostics_loads_fixed_and_live_facts_off_the_main_thread() {
     let count_before = bench.fake.diag_reads.lock().unwrap().len();
     diag_facts(&mut bench, t0 + DIAG_REFRESH.saturating_sub(Duration::from_millis(50)));
     assert_eq!(bench.fake.diag_reads.lock().unwrap().len(), count_before, "no refresh before 500 ms");
-    let pause = bench.fake.lane_pause.clone();
-    let held = pause.lock().unwrap();
+    let held = bench.fake.lane_pause.hold();
     let t1 = t0 + DIAG_REFRESH;
     let during = diag_facts(&mut bench, t1);
     assert_eq!(during.rows.len(), 1, "keeps previous live facts while refreshing");
@@ -361,10 +355,10 @@ fn diagnostics_discards_stale_live_facts_after_section_change_or_id_toggle() {
     wait_for(&mut bench, t0, |_, facts| {
         facts.title == language::string(Section::Battery.label()) && facts.rows.len() == 1
     });
+    bench.fake.workers.settle();
     // Pause a live Battery refresh, then open Hardware.
     let reads_before = bench.fake.diag_reads.lock().unwrap().len();
-    let pause = bench.fake.lane_pause.clone();
-    let held = pause.lock().unwrap();
+    let held = bench.fake.lane_pause.hold();
     let t1 = t0 + DIAG_REFRESH;
     let _ = diag_facts(&mut bench, t1);
     bench.press(Key::Down);
@@ -374,33 +368,25 @@ fn diagnostics_discards_stale_live_facts_after_section_change_or_id_toggle() {
     assert!(placeholder.rows.len() > 1, "hardware placeholders show while stale battery finishes");
     drop(held);
     // Let the stale Battery read finish before polling Hardware.
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while bench.fake.diag_reads.lock().unwrap().len() <= reads_before {
-        assert!(Instant::now() < deadline, "stale battery worker never finished");
-        std::thread::sleep(Duration::from_millis(2));
-    }
-    std::thread::sleep(Duration::from_millis(10));
+    bench.fake.workers.settle();
+    assert!(bench.fake.diag_reads.lock().unwrap().len() > reads_before, "the stale battery worker read");
     let arrived = wait_for(&mut bench, t1, |_, facts| {
         assert_eq!(facts.title, hardware, "stale battery page showed on Hardware");
         facts.rows.len() == 1
     });
     assert_eq!(arrived.title, hardware);
     assert_eq!(arrived.rows[0].label, "");
+    bench.fake.workers.settle();
     // Toggling X mid-refresh discards the stale non-ID page.
     let reads_before = bench.fake.diag_reads.lock().unwrap().len();
-    let pause = bench.fake.lane_pause.clone();
-    let held = pause.lock().unwrap();
+    let held = bench.fake.lane_pause.hold();
     let t2 = t1 + DIAG_REFRESH;
     let _ = diag_facts(&mut bench, t2);
     bench.press(Key::X);
     assert!(bench.nav.system.shows_ids());
     drop(held);
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while bench.fake.diag_reads.lock().unwrap().len() <= reads_before {
-        assert!(Instant::now() < deadline, "stale non-ID worker never finished");
-        std::thread::sleep(Duration::from_millis(2));
-    }
-    std::thread::sleep(Duration::from_millis(10));
+    bench.fake.workers.settle();
+    assert!(bench.fake.diag_reads.lock().unwrap().len() > reads_before, "the stale non-ID worker read");
     let shown = wait_for(&mut bench, t2, |_, facts| {
         if facts.rows.len() == 1 {
             assert_eq!(facts.rows[0].label, "ids", "stale non-ID page accepted after X toggle");
@@ -419,8 +405,7 @@ fn kernel_and_system_keep_rows_while_facts_lane_runs_after_fixed_loads() {
     open_diagnostics(&mut bench);
     let t0 = Instant::now();
     wait_for(&mut bench, t0, |_, facts| facts.rows.len() == 1);
-    let pause = bench.fake.lane_pause.clone();
-    let held = pause.lock().unwrap();
+    let held = bench.fake.lane_pause.hold();
     // Switching to System shows rows immediately while facts_lane waits.
     bench.press(Key::Down);
     let system = diag_facts(&mut bench, t0);

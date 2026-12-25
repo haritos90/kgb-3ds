@@ -4,6 +4,7 @@ use ui::model::{JobLine, Tab};
 
 use super::placing::{placed, question};
 use super::*;
+use crate::nav::tests::pass_guard;
 
 /// The latest job's line, note, and words once open.
 fn latest(bench: &mut Bench) -> (String, Vec<String>) {
@@ -60,7 +61,7 @@ fn tap_row(bench: &mut Bench, label: &str) {
 /// Waits for a question, then taps its button `key`.
 fn tap_answer(bench: &mut Bench, key: Key) {
     prompt(bench);
-    std::thread::sleep(crate::period::CONFIRM_GUARD);
+    pass_guard(bench);
     bench.tap(Touch::Key(key));
 }
 

@@ -19,7 +19,7 @@ use crate::nav::when_done::Words;
 use crate::nav::{Ask, Keys};
 use crate::platform::UpdateStage;
 use crate::remote::Source;
-use crate::tests::{Fake, NEWER, OWN, launched, package, site, stand_in};
+use crate::tests::{Fake, NEWER, OWN, launched, package, site, stand_in, wait_until};
 
 /// Frames pass; whether one of them ends the app.
 fn leaves(bench: &mut Bench) -> bool {
@@ -137,14 +137,11 @@ fn a_question_of_its_own_lets_the_screens_go_dark() {
 fn a_running_save_holds_the_due_leave() {
     let mut bench = due("held-saving", Leave::Exit);
     bench.fake.workers_apart.store(true, Ordering::Relaxed);
-    let pause = bench.fake.lane_pause.clone();
-    let held = pause.lock().unwrap();
+    let held = bench.fake.lane_pause.hold();
     bench.press(Key::Y);
     assert!(!leaves(&mut bench) && bench.nav.ask.is_none(), "the save has not ended");
     drop(held);
-    while !leaves(&mut bench) {
-        std::thread::yield_now();
-    }
+    wait_until(|| leaves(&mut bench), "the save's end");
     assert_eq!(on_card(&bench, PATH), format!("q{TEXT}"));
 }
 

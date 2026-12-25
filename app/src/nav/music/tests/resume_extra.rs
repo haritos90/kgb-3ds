@@ -3,7 +3,6 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use server::card::dirs;
-use server::lock::LockExt;
 use server::music::player::{Command, Status};
 use server::music::queue::Track;
 use server::music::resume::{self, Resume, ResumeSource};
@@ -19,17 +18,18 @@ use super::read_ahead;
 use super::resume::seed_tracks;
 use crate::language;
 use crate::nav::tests::on;
-use crate::tests::{Bench, Gate, answered, card, settled};
+use crate::tests::{Bench, Gate, answered, card, settled, wait_until};
 use crate::whole::FsExt;
 
 pub(super) fn wait_io_idle(bench: &mut Bench) {
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while !bench.nav.music.resume.is_io_idle() {
-        assert!(Instant::now() < deadline, "resume I/O never settled");
-        bench.nav.tick(&bench.app, true);
-        bench.screens();
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    wait_until(
+        || {
+            bench.nav.tick(&bench.app, true);
+            bench.screens();
+            bench.nav.music.resume.is_io_idle()
+        },
+        "resume I/O never settled",
+    );
     bench.nav.tick(&bench.app, true);
     bench.screens();
 }
@@ -58,12 +58,13 @@ fn boot_load_verified_clear_cannot_delete_newer_saved_resume() {
     gate.close();
 
     // Tick until boot load_verified blocks at stat before clear.
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while gate.calls() == 0 {
-        assert!(Instant::now() < deadline, "load_verified never reached stat");
-        bench.nav.tick(&bench.app, true);
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    wait_until(
+        || {
+            bench.nav.tick(&bench.app, true);
+            gate.calls() != 0
+        },
+        "load_verified never reached stat",
+    );
     assert!(!bench.nav.music.resume.is_io_idle(), "boot load must stay in flight");
     assert!(resume::load(inner.as_ref()).is_some(), "stale file stays until stat ends");
 
@@ -79,9 +80,11 @@ fn boot_load_verified_clear_cannot_delete_newer_saved_resume() {
 
     // Release load_verified so its clear branch hits epoch fence.
     gate.release();
-    wait_io_idle(&mut bench);
+    // Read before the player saves again.
+    wait_until(|| bench.nav.music.resume.is_moving(), "boot load never ended");
     let after = resume::load(inner.as_ref()).expect("fenced clear must preserve newer resume");
     assert_eq!(after.track_path, "/music/AlbumA/01.wav");
+    wait_io_idle(&mut bench);
     assert_eq!(bench.nav.music.resume.saved().map(|item| item.track_path.as_str()), Some("/music/AlbumA/01.wav"));
     bench.app.music.quit();
 }
@@ -102,8 +105,7 @@ fn shutdown_flush_sync_fences_in_flight_save_after_clear() {
 
     // Queue a periodic checkpoint save while paused on lane_pause.
     bench.fake.lanes_apart.store(true, Ordering::Relaxed);
-    let pause = bench.fake.lane_pause.clone();
-    let held = pause.locked();
+    let held = bench.fake.lane_pause.hold();
     bench.screens_at(t0 + MUSIC_RESUME_SAVE);
     assert!(!bench.nav.music.resume.is_io_idle(), "checkpoint save in flight");
 
@@ -137,7 +139,7 @@ fn in_flight_save_is_fenced_by_newer_flush_sync_and_by_clear_resume() {
 
     bench.fake.lanes_apart.store(true, Ordering::Relaxed);
     let pause = bench.fake.lane_pause.clone();
-    let held = pause.locked();
+    let held = pause.hold();
     bench.screens_at(t0 + MUSIC_RESUME_SAVE);
     assert!(!bench.nav.music.resume.is_io_idle(), "checkpoint save in flight");
 
@@ -170,8 +172,7 @@ fn in_flight_save_is_fenced_by_newer_flush_sync_and_by_clear_resume() {
     bench.screens_at(t0);
 
     bench.fake.lanes_apart.store(true, Ordering::Relaxed);
-    let pause = bench.fake.lane_pause.clone();
-    let held = pause.locked();
+    let held = bench.fake.lane_pause.hold();
     bench.screens_at(t0 + MUSIC_RESUME_SAVE);
     assert!(!bench.nav.music.resume.is_io_idle(), "checkpoint save in flight");
 
@@ -182,11 +183,7 @@ fn in_flight_save_is_fenced_by_newer_flush_sync_and_by_clear_resume() {
 
     // Wait for held Save alone without pumping pending DiskOp::Clear.
     drop(held);
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while !bench.nav.music.resume.is_moving() {
-        assert!(Instant::now() < deadline, "stale save worker never finished");
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    wait_until(|| bench.nav.music.resume.is_moving(), "stale save worker never finished");
     assert!(resume::load(bench.app.sd.as_ref()).is_none(), "fenced save must not rewrite file");
     wait_io_idle(&mut bench);
     assert!(resume::load(bench.app.sd.as_ref()).is_none());
@@ -379,12 +376,13 @@ fn stale_boot_load_never_overwrites_live_playback_and_deleted_playlist_resets_so
     seed_tracks(&bench);
     bench.fake.lanes_apart.store(true, Ordering::Relaxed);
     gate.close();
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while gate.calls() == 0 {
-        assert!(Instant::now() < deadline, "load_verified never reached stat");
-        bench.nav.tick(&bench.app, true);
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    wait_until(
+        || {
+            bench.nav.tick(&bench.app, true);
+            gate.calls() != 0
+        },
+        "load_verified never reached stat",
+    );
     assert!(!bench.nav.music.resume.is_io_idle(), "boot load still in flight");
 
     // Start Track One live, then stop before gate opens.

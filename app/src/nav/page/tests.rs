@@ -21,9 +21,8 @@ use crate::nav::files::edit::tests::{
     text, vim,
 };
 use crate::nav::scan::tests::{chooser, scanning};
-use crate::nav::tests::{at_cursor, choose, on};
+use crate::nav::tests::{at_cursor, choose, on, pass_guard};
 use crate::nav::unlock::Gate;
-use crate::period::CONFIRM_GUARD;
 use crate::tests::{Bench, answered};
 use crate::whole::FsExt;
 
@@ -180,7 +179,7 @@ fn copying(bench: &Bench, reach: Reach) -> Active {
 /// Opens `ask` with its guard already over.
 fn asked(bench: &mut Bench, ask: Ask) {
     bench.nav.ask = Some(ask);
-    bench.nav.ask_since = Instant::now().checked_sub(CONFIRM_GUARD).unwrap();
+    pass_guard(bench);
 }
 
 #[test]
@@ -319,7 +318,7 @@ fn letter_from_page(bench: &mut Bench, letter: char) -> Flow {
 
 /// The open prompt's guard over.
 fn guard_over(bench: &mut Bench) {
-    bench.nav.ask_since = Instant::now().checked_sub(CONFIRM_GUARD).unwrap();
+    pass_guard(bench);
 }
 
 #[test]

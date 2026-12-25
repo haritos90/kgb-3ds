@@ -16,9 +16,11 @@ mod unlisted;
 mod unread;
 mod unscanned;
 
-use std::time::{Duration, Instant};
+use std::sync::atomic::Ordering;
+use std::time::Instant;
 
 use server::config::{AppUpdates, Settings};
+use server::games::play_later;
 use server::platform::Media;
 use server::storage::RELEASES_FILE;
 use server::time::{self, DateFormat};
@@ -258,6 +260,26 @@ fn rows(bench: &mut Bench) -> Vec<FactRow> {
             return found;
         }
         bench.press(Key::Right);
+    }
+}
+
+/// Readings begun, but those that other tests' Play later causes.
+struct Begun {
+    lanes: usize,
+    turn: u32,
+}
+
+impl Begun {
+    fn from_now(bench: &Bench) -> Begun {
+        let turn = play_later::turn();
+        Begun { lanes: bench.fake.lane_spawns.load(Ordering::Acquire), turn }
+    }
+
+    /// Whether `wanted` began, beside those for other tests' lists.
+    fn is(&self, bench: &Bench, wanted: usize) -> bool {
+        let begun = bench.fake.lane_spawns.load(Ordering::Acquire) - self.lanes;
+        let moves = play_later::turn().wrapping_sub(self.turn) as usize;
+        (wanted..=wanted + moves).contains(&begun)
     }
 }
 

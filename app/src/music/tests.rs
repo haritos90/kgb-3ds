@@ -2,13 +2,12 @@ mod sleep;
 
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
-use std::time::{Duration, Instant};
 
 use server::lock::LockExt;
 use server::music::player::{Command, Hold, Status, View};
 use server::music::queue::{Repeat, Track};
 
-use crate::tests::{Bench, WAIT, answered, firmware, wav};
+use crate::tests::{Bench, WAIT, answered, firmware, wait_until, wav};
 use crate::whole::FsExt;
 
 /// A card with sound firmware and three songs.
@@ -149,11 +148,7 @@ fn worker_panic_clears_link_and_recovers_on_next_play() {
     bench.fake.sound.panic_once.store(true, Ordering::Release);
     bench.app.music.send(&bench.app, Command::Play { tracks: tracks(), first: 0, seed: 1, start_ms: 0 });
     // Wait until EndGuard marks the link done after unwind.
-    let deadline = Instant::now() + WAIT;
-    while bench.app.music.is_running() {
-        assert!(Instant::now() < deadline, "EndGuard did not mark panicked worker done");
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    wait_until(|| !bench.app.music.is_running(), "EndGuard did not mark panicked worker done");
     bench.app.music.follow(&bench.app, false, false);
     assert_eq!(bench.app.music.view().status, Status::Stopped);
     // Sending Play again respawns a fresh worker instead of wedging.
@@ -186,11 +181,7 @@ fn follow_loop_surfaces_refusal_after_worker_exits() {
     assert!(!active.load(Ordering::Acquire));
     bench.app.music.send(&bench.app, Command::Play { tracks: tracks(), first: 0, seed: 1, start_ms: 0 });
     // Wait until refusal finishes worker before next frame.
-    let deadline = Instant::now() + WAIT;
-    while bench.app.music.is_running() {
-        assert!(Instant::now() < deadline, "refused worker did not exit");
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    wait_until(|| !bench.app.music.is_running(), "refused worker did not exit");
     // Loop contract checks `has_link()`, not `is_running()`.
     assert!(!bench.app.music.is_running());
     assert!(bench.app.music.has_link());
@@ -349,11 +340,7 @@ fn stop_fence_clears_live_view_at_once_and_blocks_stale_follow() {
 }
 
 fn wait_gate_calls(gate: &crate::tests::Gate, target: usize) {
-    let deadline = Instant::now() + WAIT;
-    while gate.calls() < target {
-        assert!(Instant::now() < deadline, "gate never reached {target} calls");
-        std::thread::sleep(Duration::from_millis(2));
-    }
+    wait_until(|| gate.calls() >= target, &format!("gate never reached {target} calls"));
 }
 
 #[test]

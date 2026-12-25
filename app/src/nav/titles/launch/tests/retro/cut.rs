@@ -1,7 +1,5 @@
 //! A list the scan's game limit cut.
 
-use std::time::{Duration, Instant};
-
 use server::platform::Media;
 use ui::model::{Tab, TitleLine, Top, Touch};
 
@@ -9,10 +7,8 @@ use crate::nav::Flow;
 
 use super::{RETRO_CHIP, installed, put};
 use crate::nav::tests::on;
-use crate::tests::Bench;
+use crate::tests::{Bench, wait_some};
 
-/// How long reading a few hundred games may take.
-const READ_WAIT: Duration = Duration::from_secs(30);
 const GBA_CHIP: usize = 3;
 /// What an empty filter the limit left out says.
 const ONLY: &str = "Only the first 300 games are listed";
@@ -40,14 +36,8 @@ fn listed(bench: &mut Bench, (folder, ending): (&str, &str), count: usize, secti
     (0..count).for_each(|i| put(sd, &format!("{folder}/Game {i:03}.{ending}"), &[0; 0x200]));
     installed(bench, &[], Media::Sd);
     bench.tap(Touch::Tab(Tab::Titles));
-    let until = Instant::now() + READ_WAIT;
-    loop {
-        let shown = headings(bench).0;
-        if shown.iter().any(|heading| heading.starts_with(section)) || Instant::now() > until {
-            return shown;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    let shown = || Some(headings(bench).0).filter(|shown| shown.iter().any(|heading| heading.starts_with(section)));
+    wait_some(shown, "the games never listed")
 }
 
 #[test]

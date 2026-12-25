@@ -9,7 +9,7 @@ use super::MOST_READ;
 use crate::nav::Ask;
 use crate::nav::files::actions::Action;
 use crate::nav::tests::{choose, confirm, on, prompt, select};
-use crate::tests::Bench;
+use crate::tests::{Bench, wait_until};
 use crate::whole::FsExt;
 
 const DSIWARE: u64 = 0x0004_8004_0000_1000;
@@ -185,11 +185,7 @@ fn the_reading_runs_apart_and_the_count_arrives_in_a_later_frame() {
     bench.fake.lanes_apart.store(true, std::sync::atomic::Ordering::Relaxed);
     let question = asked(&mut bench, &files);
     assert!(question.confirm.is_some(), "the question is open whatever the reading has done");
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    while counted(&prompt(&mut bench)).0.is_none() {
-        assert!(std::time::Instant::now() < deadline, "the count never came");
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
+    wait_until(|| counted(&prompt(&mut bench)).0.is_some(), "the count never came");
     assert_eq!(counted(&prompt(&mut bench)), (Some("39 of 40"), true));
 }
 
@@ -246,22 +242,16 @@ fn the_seed_line_arrives_in_a_later_frame_when_the_reading_runs_apart() {
     bench.fake.lanes_apart.store(true, std::sync::atomic::Ordering::Relaxed);
     let question = asked(&mut bench, &files);
     assert!(question.confirm.is_some(), "the question is open whatever the reading has done");
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    while seed_line(&prompt(&mut bench)).is_none() {
-        assert!(std::time::Instant::now() < deadline, "the seed line never came");
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
+    wait_until(|| seed_line(&prompt(&mut bench)).is_some(), "the seed line never came");
     assert_eq!(seed_line(&prompt(&mut bench)), Some("1 needs a seed to start"));
 }
 
 #[test]
 fn confirming_fast_before_the_reading_finishes_waits_for_the_seed_warning() {
-    use server::lock::LockExt;
     let files = [("lone.cia".to_string(), seeded(GAME))];
     let mut bench = holding("fast-confirm-seed", &files);
     bench.fake.lanes_apart.store(true, std::sync::atomic::Ordering::Relaxed);
-    let pause = bench.fake.lane_pause.clone();
-    let hold = pause.locked();
+    let hold = bench.fake.lane_pause.hold();
     select(&mut bench, "lone.cia");
     bench.press(Key::A);
     assert!(matches!(bench.nav.ask, Some(Ask::Install { .. })));
@@ -269,11 +259,7 @@ fn confirming_fast_before_the_reading_finishes_waits_for_the_seed_warning() {
     assert!(matches!(bench.nav.ask, Some(Ask::Install { .. })), "Y waits while package reading runs");
     assert!(bench.app.state.transfers().is_empty());
     drop(hold);
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    while seed_line(&prompt(&mut bench)).is_none() {
-        assert!(std::time::Instant::now() < deadline, "the seed line never came");
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
+    bench.fake.workers.settle();
     assert_eq!(seed_line(&prompt(&mut bench)), Some("Needs a seed to start"));
     // A freshly shown warning resets the confirm guard.
     bench.press(Key::Y);
@@ -284,23 +270,17 @@ fn confirming_fast_before_the_reading_finishes_waits_for_the_seed_warning() {
 
 #[test]
 fn confirming_fast_before_the_reading_finishes_waits_for_the_dsiware_warning() {
-    use server::lock::LockExt;
     let files = [("over.cia".to_string(), package(DSIWARE + 100))];
     let mut bench = holding("fast-confirm-dsiware", &files);
     bench.list_titles(installed(40), Media::Nand);
     bench.fake.lanes_apart.store(true, std::sync::atomic::Ordering::Relaxed);
-    let pause = bench.fake.lane_pause.clone();
-    let hold = pause.locked();
+    let hold = bench.fake.lane_pause.hold();
     select(&mut bench, "over.cia");
     bench.press(Key::A);
     confirm(&mut bench);
     assert!(matches!(bench.nav.ask, Some(Ask::Install { .. })), "Y waits while package reading runs");
     drop(hold);
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    while counted(&prompt(&mut bench)).0.is_none() {
-        assert!(std::time::Instant::now() < deadline, "the count never came");
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
+    bench.fake.workers.settle();
     assert_eq!(counted(&prompt(&mut bench)), (Some("40 of 40"), true));
     bench.press(Key::Y);
     assert!(matches!(bench.nav.ask, Some(Ask::Install { .. })));
@@ -441,23 +421,18 @@ fn a_package_of_the_app_itself_is_told_by_its_title_whatever_its_name() {
 
 #[test]
 fn the_app_itself_is_told_before_y_counts() {
-    use server::lock::LockExt;
     let files = [("Puzzle Blocks.cia".to_string(), package(title_id::OWN))];
     let mut bench = holding("own-fast", &files);
     bench.fake.lanes_apart.store(true, std::sync::atomic::Ordering::Relaxed);
-    let pause = bench.fake.lane_pause.clone();
-    let hold = pause.locked();
+    let hold = bench.fake.lane_pause.hold();
     select(&mut bench, "Puzzle Blocks.cia");
     bench.press(Key::A);
     confirm(&mut bench);
     assert!(matches!(bench.nav.ask, Some(Ask::Install { .. })), "Y waits while package reading runs");
     assert_eq!(own_lines(&prompt(&mut bench)), []);
     drop(hold);
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    while own_lines(&prompt(&mut bench)).is_empty() {
-        assert!(std::time::Instant::now() < deadline, "the line never came");
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
+    bench.fake.workers.settle();
+    assert!(!own_lines(&prompt(&mut bench)).is_empty(), "the line shows");
     bench.press(Key::Y);
     assert!(matches!(bench.nav.ask, Some(Ask::Install { .. })), "the new line guards Y");
     confirm(&mut bench);

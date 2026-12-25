@@ -1,7 +1,6 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use server::lock::LockExt;
 use server::music::player::Status;
 use server::paths;
 use server::period::SLOW_LISTING;
@@ -59,10 +58,7 @@ pub(super) fn make_wav(seconds: usize, title: &str, artist: &str, album: &str, t
 }
 
 pub(super) fn wait_collect(bench: &Bench) {
-    let limit = Instant::now() + Duration::from_secs(2);
-    while !bench.nav.music.collecting.has_result() && Instant::now() < limit {
-        std::thread::sleep(Duration::from_millis(2));
-    }
+    bench.fake.workers.settle();
     assert!(bench.nav.music.collecting.has_result(), "background collection did not finish");
 }
 
@@ -386,7 +382,7 @@ fn folder_options_play_all_and_shuffle_all_collect_recursively_off_thread() {
     assert!(grid.cells[0].is_enabled && grid.cells[1].is_enabled);
 
     // Hold worker past SLOW_LISTING, then cancel with B.
-    let guard = pause.locked();
+    let guard = pause.hold();
     bench.press(Key::A);
     let started = Instant::now();
     bench.screens_at(started);

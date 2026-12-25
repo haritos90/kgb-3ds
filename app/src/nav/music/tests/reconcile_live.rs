@@ -23,7 +23,7 @@ use super::resume_extra::wait_io_idle;
 use super::ux::make_wav;
 use crate::language;
 use crate::nav::tests::on;
-use crate::tests::{Bench, Gate, answered, card, settled};
+use crate::tests::{Bench, Gate, answered, card, settled, wait_until};
 use crate::whole::FsExt;
 
 #[test]
@@ -222,12 +222,13 @@ fn move_and_delete_before_boot_load_completes_replay_onto_loaded_resume() {
     bench.fake.lanes_apart.store(true, Ordering::Relaxed);
     gate.close();
 
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while gate.calls() == 0 {
-        assert!(Instant::now() < deadline, "boot load never reached stat");
-        bench.nav.tick(&bench.app, true);
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    wait_until(
+        || {
+            bench.nav.tick(&bench.app, true);
+            gate.calls() != 0
+        },
+        "boot load never reached stat",
+    );
     assert!(bench.nav.music.resume.saved().is_none(), "boot load still in flight");
 
     // Run rename while boot load_verified stays paused at gate.

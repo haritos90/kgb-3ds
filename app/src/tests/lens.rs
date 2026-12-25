@@ -11,14 +11,15 @@ use ui::Canvas;
 use ui::model::{Bottom, BottomScreen, QrCode, Tab};
 use ui::screens::{BOTTOM, draw_bottom};
 
+use super::Pause;
 use crate::platform::{Camera, Ended, PIXELS, Picture, WIDTH};
 
 /// What the camera shows, and who holds it open.
 #[derive(Default)]
 pub struct Lens {
     state: Mutex<Shot>,
-    /// Camera opens wait while a test holds this lock.
-    pub open_pause: Arc<Mutex<()>>,
+    /// Camera opens wait here first.
+    pub open_pause: Pause,
     active_opens: AtomicUsize,
     max_concurrent_opens: AtomicUsize,
 }
@@ -89,8 +90,7 @@ impl Lens {
     pub fn open(self: &Arc<Self>) -> io::Result<Box<dyn Camera>> {
         let now = self.active_opens.fetch_add(1, Ordering::AcqRel) + 1;
         self.max_concurrent_opens.fetch_max(now, Ordering::AcqRel);
-        let pause = self.open_pause.locked();
-        drop(pause);
+        self.open_pause.pass();
         let mut shot = self.state.locked();
         self.active_opens.fetch_sub(1, Ordering::AcqRel);
         shot.open_threads.push(std::thread::current().id());

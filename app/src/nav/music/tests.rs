@@ -25,7 +25,6 @@ mod sort;
 mod ux;
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use server::config::Folder;
 use server::mirror::Withheld;
@@ -43,7 +42,7 @@ use crate::language;
 use crate::nav::Keys;
 use crate::nav::tests::on;
 use crate::remote::Source;
-use crate::tests::{Bench, settled, wav};
+use crate::tests::{Bench, PATIENCE, is_silent, settled, wav};
 use crate::whole::FsExt;
 
 /// The Music tab on a card with firmware and `songs`.
@@ -172,14 +171,16 @@ fn a_read_in_the_background_gives_way_until_the_writing_ends() {
     let bench = on("music-read-give-way", Tab::Home);
     let state = bench.app.state.clone();
     let writing = state.begin(Job::new(Kind::Upload, Subject::Path("/cias/game.cia".into())), 1, Reach::Anywhere);
-    let ender = std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(50));
-        writing.end(JobEnd::Done);
+    let (gave_way, ways) = std::sync::mpsc::channel();
+    let reader = std::thread::spawn(move || {
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        let is_cancelled = server::browse::give_way_until_cancelled(&state, &cancel);
+        gave_way.send(is_cancelled).unwrap();
     });
-    let cancel = std::sync::atomic::AtomicBool::new(false);
-    assert!(!server::browse::give_way_until_cancelled(&state, &cancel));
-    assert!(!state.is_writing());
-    ender.join().unwrap();
+    assert!(is_silent(&ways), "read on while a file was written");
+    writing.end(JobEnd::Done);
+    assert_eq!(ways.recv_timeout(PATIENCE), Ok(false));
+    reader.join().unwrap();
 }
 
 #[test]

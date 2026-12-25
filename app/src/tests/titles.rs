@@ -94,7 +94,7 @@ impl Titles for Fake {
 
     fn delete_ticket(&self, title: u64, id: u64) -> io::Result<()> {
         self.guard.check("Titles::delete_ticket");
-        drop(self.pause.locked());
+        self.pause.pass();
         self.host.delete_ticket(title, id)
     }
 

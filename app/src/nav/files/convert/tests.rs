@@ -1,6 +1,5 @@
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
-use std::time::{Duration, Instant};
 
 use server::cci;
 use server::install::Identity;
@@ -15,10 +14,9 @@ use crate::nav::files::looks::{Found, Item, Look};
 use crate::nav::files::queue::Queued;
 use crate::nav::files::work::Converted;
 use crate::nav::tests::on;
-use crate::nav::{Flow, Keys, Nav};
+use crate::nav::{Flow, Keys};
 use crate::remote::Source;
-use crate::tests::{Bench, Fake, SpyFs, answered, card, root};
-use crate::view::View;
+use crate::tests::{Bench, Fake, SpyFs, answered, card, root, wait_some, wait_until};
 use crate::whole::FsExt;
 
 const IMAGE: &str = "game.3ds";
@@ -112,8 +110,7 @@ fn existing_target_is_checked_off_thread_inside_convert_worker() {
     let fake = Arc::new(Fake::new());
     let app = App::new(fake.clone(), spy.clone());
     app.update_settings(|settings| *settings = answered());
-    app.state.show_screens(true);
-    let mut bench = Bench { view: View::new(app.plat.as_ref()), nav: Nav::starting(&app), app, fake };
+    let mut bench = Bench::with(app, fake);
     bench.tap(Touch::Tab(Tab::Files));
     bench.screens();
     let files = &mut bench.nav.files;
@@ -124,21 +121,12 @@ fn existing_target_is_checked_off_thread_inside_convert_worker() {
     files.page = Page::Convert { cursor: 0 };
     spy.clear();
     bench.fake.workers_apart.store(true, Ordering::Relaxed);
-    let pause = bench.fake.lane_pause.clone();
-    let held = pause.lock().unwrap();
+    let held = bench.fake.lane_pause.hold();
     bench.tap(Touch::Row(2));
     assert!(spy.calls().iter().all(|call| call.path != "/game.cia"), "start_convert stated target on main thread");
     drop(held);
-    let deadline = Instant::now() + Duration::from_secs(5);
-    loop {
-        let (_, bottom) = bench.screens();
-        if let Some(prompt) = bottom.prompt {
-            assert_eq!((prompt.title.as_str(), prompt.name.as_str()), ("Cannot convert", "game.cia"));
-            break;
-        }
-        assert!(Instant::now() < deadline, "convert refusal never arrived");
-        std::thread::sleep(Duration::from_millis(2));
-    }
+    let prompt = wait_some(|| bench.screens().1.prompt, "convert refusal never arrived");
+    assert_eq!((prompt.title.as_str(), prompt.name.as_str()), ("Cannot convert", "game.cia"));
     let stats: Vec<_> = spy.calls().into_iter().filter(|call| call.op == "stat" && call.path == "/game.cia").collect();
     assert!(!stats.is_empty() && stats.iter().all(|call| call.thread != main), "{stats:?}");
 }
@@ -150,26 +138,25 @@ fn convert_folder_checks_path_off_thread_and_ignores_stale_result() {
     bench.app.sd.mkdirs("/other").unwrap();
     bench.fake.lanes_apart.store(true, Ordering::Relaxed);
     assert!(matches!(bench.tap(Touch::Row(0)), Flow::Type(_)));
-    let pause = bench.fake.lane_pause.clone();
-    let held = pause.lock().unwrap();
+    let held = bench.fake.lane_pause.hold();
     bench.nav.typed(&bench.app, Some("/out".into()));
     assert_eq!(bench.nav.files.converting.as_ref().map(|converting| converting.folder.as_str()), Some("/"));
     drop(held);
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while bench.nav.files.converting.as_ref().map(|converting| converting.folder.as_str()) != Some("/out") {
-        assert!(Instant::now() < deadline, "convert folder check never completed");
-        bench.screens();
-        std::thread::sleep(Duration::from_millis(2));
-    }
+    wait_until(
+        || {
+            bench.screens();
+            bench.nav.files.converting.as_ref().map(|converting| converting.folder.as_str()) == Some("/out")
+        },
+        "convert folder check never completed",
+    );
     // Closing Convert discards a stale missing folder without toasting.
     assert!(matches!(bench.tap(Touch::Row(0)), Flow::Type(_)));
-    let pause = bench.fake.lane_pause.clone();
-    let held = pause.lock().unwrap();
+    let held = bench.fake.lane_pause.hold();
     bench.nav.typed(&bench.app, Some("/ghost-convert".into()));
     bench.press(Key::B);
     assert!(bench.nav.files.converting.is_none());
     drop(held);
-    std::thread::sleep(Duration::from_millis(25));
+    bench.fake.workers.settle();
     bench.screens();
     assert!(bench.nav.files.converting.is_none());
     assert!(bench.toast().is_none(), "stale missing ConvertFolder toasted");
@@ -184,12 +171,11 @@ fn convert_folder_checks_path_off_thread_and_ignores_stale_result() {
     bench.nav.files.looks.keep(image.clone(), Look { mtime: None, found: Found::Image(Ok(facts)) });
     assert!(bench.nav.files.convert_open(&image).is_none());
     assert!(matches!(bench.tap(Touch::Row(0)), Flow::Type(_)));
-    let pause = bench.fake.lane_pause.clone();
-    let held = pause.lock().unwrap();
+    let held = bench.fake.lane_pause.hold();
     bench.nav.typed(&bench.app, Some("/other".into()));
     assert!(bench.nav.files.convert_open(&image).is_none());
     drop(held);
-    std::thread::sleep(Duration::from_millis(25));
+    bench.fake.workers.settle();
     bench.screens();
     assert_eq!(bench.nav.files.converting.as_ref().map(|converting| converting.folder.as_str()), Some("/"));
 }

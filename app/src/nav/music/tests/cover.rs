@@ -1,8 +1,6 @@
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
-use std::time::{Duration, Instant};
 
-use server::lock::LockExt;
 use server::music::player::Status;
 use server::state::Kind;
 use ui::Label;
@@ -49,10 +47,7 @@ fn tiny_jpeg(level: u8) -> Vec<u8> {
 }
 
 fn wait_cover(bench: &Bench) {
-    let limit = Instant::now() + Duration::from_secs(2);
-    while !bench.nav.music.covers.has_result() && Instant::now() < limit {
-        std::thread::sleep(Duration::from_millis(2));
-    }
+    bench.fake.workers.settle();
     assert!(bench.nav.music.covers.has_result(), "background cover decode did not finish");
 }
 
@@ -190,7 +185,7 @@ fn folder_cover_loads_off_thread_reuses_cache_and_discards_stale_results() {
     bench.screens();
     bench.fake.lanes_apart.store(true, Ordering::Relaxed);
     let pause = bench.fake.lane_pause.clone();
-    let guard = pause.locked();
+    let guard = pause.hold();
 
     // Play Other/03.wav while paused, then switch to Album/01.wav.
     bench.press(Key::A);
@@ -211,9 +206,11 @@ fn folder_cover_loads_off_thread_reuses_cache_and_discards_stale_results() {
     wait_cover(&bench);
 
     // Stale Other/03.wav cover discarded; Album/01.wav loads fresh.
+    let guard = pause.hold();
     let Top::Playing(after_discard) = top(&mut bench) else { panic!("not Playing") };
     assert!(after_discard.cover.is_none(), "stale dark cover must not appear");
     assert!(bench.nav.music.covers.current(Some("/music/Other/03.wav")).is_none(), "stale track must not be cached");
+    drop(guard);
     wait_cover(&bench);
     let Top::Playing(final_playing) = top(&mut bench) else { panic!("not Playing") };
     let final_art = final_playing.cover.expect("current track cover loaded");
@@ -262,7 +259,7 @@ fn parent_folder_and_mid_flight_invalidation_reload_cover_and_wakeup_redraw() {
     assert!(matches!(bench.app.music.view().status, Status::Paused(_)));
     bench.fake.lanes_apart.store(true, Ordering::Relaxed);
     let pause = bench.fake.lane_pause.clone();
-    let guard = pause.locked();
+    let guard = pause.hold();
 
     // Evict cover while paused so async decode runs in background.
     ended(&bench.app.state, Kind::Upload, "/music/GTA/folder.jpg");
@@ -281,7 +278,7 @@ fn parent_folder_and_mid_flight_invalidation_reload_cover_and_wakeup_redraw() {
     assert!(!bench.nav.music.is_moving());
 
     // Mid-flight invalidation discards old cover and reloads updated art.
-    let guard = pause.locked();
+    let guard = pause.hold();
     ended(&bench.app.state, Kind::Upload, "/music/GTA/folder.jpg");
     let Top::Playing(reloading) = top(&mut bench) else { panic!("not Playing") };
     assert!(reloading.cover.is_none());
@@ -290,9 +287,11 @@ fn parent_folder_and_mid_flight_invalidation_reload_cover_and_wakeup_redraw() {
     bench.screens();
     drop(guard);
     wait_cover(&bench);
+    let guard = pause.hold();
     let Top::Playing(after_mid_flight) = top(&mut bench) else { panic!("not Playing") };
     assert!(after_mid_flight.cover.is_none(), "invalidated mid-flight cover discarded");
     assert!(bench.nav.music.covers.current(Some("/music/GTA/Disc2/01.wav")).is_none());
+    drop(guard);
     wait_cover(&bench);
     let Top::Playing(fresh) = top(&mut bench) else { panic!("not Playing") };
     let fresh_art = fresh.cover.expect("fresh cover loaded after mid-flight discard");

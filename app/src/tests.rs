@@ -7,6 +7,9 @@ pub mod guard;
 mod lens;
 mod loader;
 mod nonblocking;
+#[path = "../../tools/patience.rs"]
+mod patience;
+mod pause;
 mod read_only;
 mod slow_fs;
 mod sound;
@@ -47,6 +50,8 @@ pub use self::downloads::{Served, Watch};
 pub use self::guard::{GuardedFs, MainThreadGuard};
 pub use self::lens::{Lens, code_picture};
 pub use self::loader::Loader;
+pub use self::patience::{PATIENCE, is_silent, wait_some, wait_until};
+pub use self::pause::{Held, Pause, Workers};
 pub use self::read_only::ReadOnly;
 pub use self::slow_fs::{Gate, SlowFs};
 pub use self::sound::{WAIT, firmware, settled, wav};
@@ -85,8 +90,10 @@ pub struct Fake {
     pub stay_connected_calls: Mutex<Vec<bool>>,
     /// Cached IP returned without calling `Console::info`.
     pub cached_ip: Mutex<Option<Ipv4Addr>>,
-    /// Apart lanes wait while a test holds this lock.
-    pub lane_pause: Arc<Mutex<()>>,
+    /// Workers on threads of their own wait here first.
+    pub lane_pause: Pause,
+    /// The workers on threads of their own.
+    pub workers: Workers,
     /// The scan reader thread fails with no thread free.
     pub scan_full: AtomicBool,
     /// Number of scan reader threads spawned.
@@ -95,8 +102,8 @@ pub struct Fake {
     pub lane_spawns: AtomicUsize,
     /// Diagnostics calls recorded as `(section, thread)`; none is `fixed`.
     pub diag_reads: Mutex<Vec<(Option<Section>, ThreadId)>>,
-    /// Ticket deletes wait while a test holds it.
-    pub pause: Mutex<()>,
+    /// Ticket deletes wait here first.
+    pub pause: Pause,
     /// The titles, the running one and installs.
     pub host: HostSystem,
     /// What downloads find; none is no network.
@@ -175,12 +182,13 @@ impl Fake {
             guard: MainThreadGuard::new(),
             stay_connected_calls: Mutex::default(),
             cached_ip: Mutex::default(),
-            lane_pause: Arc::default(),
+            lane_pause: Pause::default(),
+            workers: Workers::default(),
             scan_full: AtomicBool::new(false),
             scan_spawns: AtomicUsize::new(0),
             lane_spawns: AtomicUsize::new(0),
             diag_reads: Mutex::default(),
-            pause: Mutex::default(),
+            pause: Pause::default(),
             is_new_3ds: true,
             motion_changes,
             update_stage,

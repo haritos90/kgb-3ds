@@ -7,7 +7,7 @@ use server::platform::Media;
 use ui::model::{Bottom, Key, Menu, Tab, Top, Touch};
 
 use super::{guarded_bench, has_prompt, open_tab, tour, wait_until};
-use crate::period::CONFIRM_GUARD;
+use crate::nav::tests::pass_guard;
 use crate::tests::{Bench, Fake, code_picture};
 
 const SHELF: &str = "https://apps.example.com/shelf.unistore";
@@ -53,7 +53,7 @@ fn agree(bench: &mut Bench, what: &str) {
         bench.screens().1.prompt.is_some_and(|sheet| sheet.confirm.is_some())
     };
     wait_until(|| is_ready(bench), what);
-    std::thread::sleep(CONFIRM_GUARD);
+    pass_guard(bench);
     bench.press(Key::Y);
 }
 
@@ -82,7 +82,7 @@ fn open_chooser(bench: &mut Bench) {
     bench.press(Key::A);
     choose(bench, "Add a store");
     assert!(has_prompt(bench));
-    std::thread::sleep(CONFIRM_GUARD);
+    pass_guard(bench);
 }
 
 #[test]

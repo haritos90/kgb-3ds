@@ -1,7 +1,6 @@
 //! Launching a DS game file through TWiLight Menu++.
 
 use std::sync::atomic::Ordering;
-use std::time::{Duration, Instant};
 
 use server::card::dirs;
 use server::config::Settings;
@@ -22,12 +21,11 @@ use super::{Shelf, menu, open_cell, pick, powered, refused};
 use crate::buttons::Buttons;
 use crate::language;
 use crate::nav::files::actions::Action;
-use crate::nav::tests::{choose, confirm, on, prompt, select, words};
+use crate::nav::tests::{choose, confirm, on, pass_guard, prompt, select, words};
 use crate::nav::{Flow, Keys};
-use crate::period::CONFIRM_GUARD;
 use crate::platform::Platform;
 use crate::remote::Source;
-use crate::tests::{Bench, answered, card};
+use crate::tests::{Bench, answered, card, wait_some};
 use crate::whole::FsExt;
 
 const BOOTSTRAP: &str = "/_nds/nds-bootstrap-release.nds";
@@ -42,9 +40,6 @@ const NAME: &str = "DASH KART";
 /// A name TWiLight Menu++ cannot read, and its save.
 const UNREADABLE: &str = "/roms/nds/Dash \u{1F3AE} Kart.nds";
 const UNREADABLE_SAVE: &str = "/roms/nds/saves/Dash \u{1F3AE} Kart.sav";
-/// How long noting a rename for undo may take.
-const NOTE_WAIT: Duration = Duration::from_secs(5);
-
 /// A retail game's header: Nintendo's tools set both hooks.
 fn header() -> Vec<u8> {
     let mut bytes = vec![0; 0x200];
@@ -195,18 +190,13 @@ fn rename_asked(bench: &mut Bench) -> (String, Vec<String>, String) {
 
 /// Waits for the rename's undo entry; the files it restores.
 fn undone(bench: &Bench) -> usize {
-    let until = Instant::now() + NOTE_WAIT;
-    let kept = loop {
-        let noted = bench.app.state.finished().into_iter().find_map(|finished| match finished {
+    let noted = || {
+        bench.app.state.finished().into_iter().find_map(|finished| match finished {
             Finished::Job(job) => job.undo,
             Finished::Install(_) => None,
-        });
-        match noted {
-            Some(kept) => break kept,
-            None if Instant::now() < until => std::thread::sleep(Duration::from_millis(1)),
-            None => panic!("no undo entry"),
-        }
+        })
     };
+    let kept = wait_some(noted, "no undo entry");
     server::undo::restore(bench.app.sd.as_ref(), &bench.app.state, kept).unwrap().placed.len()
 }
 
@@ -361,7 +351,7 @@ fn from_page(bench: &mut Bench, key: Key) -> Flow {
 fn page_cannot_answer(bench: &mut Bench, title: &str) {
     assert_eq!(words(&prompt(bench)).0, title);
     // The guard against a hasty answer is over.
-    bench.nav.ask_since = Instant::now().checked_sub(CONFIRM_GUARD).unwrap();
+    pass_guard(bench);
     for key in [Key::A, Key::Y] {
         assert!(matches!(from_page(bench, key), Flow::Stay), "{title}: {key:?}");
         assert_eq!(words(&prompt(bench)).0, title, "{title}: still asked after {key:?}");

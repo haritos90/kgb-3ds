@@ -1,6 +1,5 @@
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
-use std::time::Instant;
 
 use server::config::{Settings, UndoSpace};
 use server::state::{Job, Kind, Reach, Subject};
@@ -8,13 +7,11 @@ use ui::model::{Key, Prompt, Tab, Touch};
 
 use crate::app::App;
 use crate::buttons::Buttons;
+use crate::nav::Keys;
 use crate::nav::files::actions::Action;
-use crate::nav::tests::{answer, choose, confirm, files, listed, prompt, select};
-use crate::nav::{Keys, Nav};
-use crate::period::CONFIRM_GUARD;
+use crate::nav::tests::{answer, choose, confirm, files, listed, pass_guard, prompt, select};
 use crate::remote::Source;
 use crate::tests::{Bench, Fake, SpyFs, answered, card, root};
-use crate::view::View;
 use crate::whole::FsExt;
 
 /// Opens `folder` by its typed path; a frame lists it.
@@ -172,7 +169,7 @@ fn a_program_that_undo_cannot_keep_is_asked_about_before_the_copy() {
     assert_eq!(prompt(&mut bench).name, "/3ds/tool.3dsx");
     // A page removes nothing.
     let replaces = Buttons::from(Key::Y);
-    bench.nav.ask_since = Instant::now().checked_sub(CONFIRM_GUARD).unwrap();
+    pass_guard(&mut bench);
     bench.keys(&Keys::new(replaces, replaces, replaces, (Buttons::empty(), 0), None).by(Source::Page));
     assert_eq!(bench.toast().as_deref(), Some("Only on the console"));
     bench.press(Key::B);
@@ -272,8 +269,9 @@ fn clash_beside_uses_cached_entries_without_stating_sd() {
     let app = App::new(fake.clone(), spy.clone());
     // With undo off no folder is weighed.
     app.update_settings(|settings| *settings = Settings { undo_space: UndoSpace::OFF, ..answered() });
-    app.state.show_screens(true);
-    let mut bench = Bench { view: View::new(app.plat.as_ref()), nav: Nav::starting(&app), app, fake };
+    let mut bench = Bench::with(app, fake);
+    // A resting cursor would read its row.
+    bench.hold_clock();
     bench.tap(Touch::Tab(Tab::Files));
     assert!(listed(&mut bench).iter().any(|name| name == "pack.v1"));
     // A dotted folder numbers after its whole name.

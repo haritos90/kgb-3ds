@@ -89,6 +89,8 @@ pub(super) fn spied_music(name: &str, songs: &[&str]) -> (Bench, Arc<SpyFs>) {
         spy.write_all(&path, &wav()).unwrap();
     }
     let mut bench = Bench::on(spy.clone());
+    // Unsaved caches are written once idle long enough.
+    bench.hold_clock();
     read_ahead(&mut bench);
     bench.tap(Touch::Tab(Tab::Music));
     bench.screens();

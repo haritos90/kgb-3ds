@@ -14,14 +14,14 @@ use ui::{Canvas, Label};
 
 use super::select;
 use crate::language;
-use crate::period::{CONFIRM_GUARD, SAMPLES_STALE};
+use crate::meter::Meter;
+use crate::nav::tests::pass_guard;
+use crate::period::SAMPLES_STALE;
 use crate::platform::{Areas, Memory, application_area};
 use crate::tests::glass::file_of;
 use crate::tests::{Bench, answered};
 use crate::whole::FsExt;
 
-/// Past the least gap between two readings.
-const LONG_ENOUGH: Duration = Duration::from_millis(550);
 const MB: u64 = 1024 * 1024;
 
 fn space(used: u64, total: u64) -> Space {
@@ -39,11 +39,6 @@ fn fill_areas(bench: &Bench, app: (u64, u64), sys: (u64, u64), base: (u64, u64))
 
 fn taken(bench: &Bench) -> usize {
     bench.fake.readings_taken.load(Ordering::Relaxed)
-}
-
-fn tick(bench: &mut Bench, is_lit: bool) {
-    std::thread::sleep(LONG_ENOUGH);
-    bench.nav.tick(&bench.app, is_lit);
 }
 
 fn scroll_to(bench: &mut Bench, label: Label) -> usize {
@@ -79,7 +74,7 @@ fn system_menu_supplies_history_before_monitor_opens() {
     fill_areas(&bench, (64, 124), (70, 100), (26, 32));
     bench.tap(Touch::Tab(Tab::System));
     fill_areas(&bench, (93, 124), (80, 100), (24, 32));
-    tick(&mut bench, true);
+    Meter::step(&mut bench, true);
     open_monitor(&mut bench);
     // First Monitor frame already holds the System-menu samples.
     let histories = monitor_histories(&mut bench);
@@ -99,7 +94,7 @@ fn one_poll_produces_one_shared_platform_reading() {
     bench.tap(Touch::Tab(Tab::System));
     open_monitor(&mut bench);
     let before = taken(&bench);
-    tick(&mut bench, true);
+    Meter::step(&mut bench, true);
     assert_eq!(taken(&bench), before + 1);
     let (top, _) = bench.screens();
     assert_eq!(top.status.marks, Some(StatusMarks::from_percents(Some(72), Some(62))));
@@ -113,19 +108,19 @@ fn no_consumer_and_no_watcher_stop_all_load_sampling() {
     let mut off = Bench::new("meter-no-consumer", Some(&answered()));
     assert!(matches!(off.nav.pace(&off.app, &off.view), Pace::Still { until: None, .. }));
     let before = taken(&off);
-    tick(&mut off, true);
+    Meter::step(&mut off, true);
     assert_eq!(taken(&off), before);
     // Marks on but dark and unwatched: no reading.
     let marks_on = Settings { has_status_marks: true, ..answered() };
     let mut dark = Bench::new("meter-dark-marks", Some(&marks_on));
     let before = taken(&dark);
-    tick(&mut dark, false);
+    Meter::step(&mut dark, false);
     assert_eq!(taken(&dark), before);
     // Marks on and lit on Home: samples once.
-    tick(&mut dark, true);
+    Meter::step(&mut dark, true);
     assert_eq!(taken(&dark), before + 1);
     // Non-fitting bar stops status-only sampling.
-    std::thread::sleep(LONG_ENOUGH);
+    dark.nav.meter = Meter::default();
     let before = taken(&dark);
     dark.nav.sample_meter_with(&dark.app, true, |probe, lang| {
         assert!(ui::screens::status_marks_fit(probe, lang));
@@ -135,11 +130,11 @@ fn no_consumer_and_no_watcher_stop_all_load_sampling() {
     assert!(!dark.nav.shows_status_marks_with(&marks_on, time::now(), |_, _| false));
     // Camera open covers the status bar: no reading.
     dark.press(Key::Y);
-    dark.nav.ask_since = Instant::now().checked_sub(CONFIRM_GUARD).unwrap();
+    pass_guard(&mut dark);
     dark.press(Key::A);
     assert!(dark.nav.hides_status_bar());
     let before = taken(&dark);
-    tick(&mut dark, true);
+    Meter::step(&mut dark, true);
     assert_eq!(taken(&dark), before);
     // Close camera, then its chooser.
     dark.press(Key::B);
@@ -155,11 +150,11 @@ fn no_consumer_and_no_watcher_stop_all_load_sampling() {
     assert!(matches!(dark.screens().0.body, Top::Picture(_)));
     assert!(dark.nav.hides_status_bar());
     let before = taken(&dark);
-    tick(&mut dark, true);
+    Meter::step(&mut dark, true);
     assert_eq!(taken(&dark), before);
     dark.press(Key::B);
     assert!(!dark.nav.hides_status_bar());
-    tick(&mut dark, true);
+    Meter::step(&mut dark, true);
     assert_eq!(taken(&dark), before + 1);
 }
 
@@ -175,12 +170,12 @@ fn dark_remote_monitor_keeps_sampling_and_history() {
     assert!(matches!(state.watch(ask, &|| true), Watch::Nothing));
     fill_areas(&bench, (93, 124), (80, 100), (28, 32));
     let before = taken(&bench);
-    tick(&mut bench, false);
+    Meter::step(&mut bench, false);
     assert_eq!(taken(&bench), before + 1);
     assert_eq!(monitor_histories(&mut bench)[0].last().copied(), Some(75));
     // Last watcher leaves: dark sampling stops.
     state.leave(7);
-    tick(&mut bench, false);
+    Meter::step(&mut bench, false);
     assert_eq!(taken(&bench), before + 1);
 }
 
@@ -191,6 +186,7 @@ fn old_and_new_models_keep_their_own_area_totals() {
     *old.fake.cores.locked() = vec![CoreLoad { core: 0, percent: Some(45) }, CoreLoad { core: 1, percent: None }];
     fill_areas(&old, (64, 64), (31, 44), (17, 20));
     old.tap(Touch::Tab(Tab::System));
+    Meter::keep(&mut old);
     open_monitor(&mut old);
     let (top, _) = old.screens();
     let Top::Monitor(monitor) = top.body else { panic!("not Monitor") };
@@ -214,6 +210,7 @@ fn old_and_new_models_keep_their_own_area_totals() {
         areas: Areas { application: corrected, system: space(70, 100), base: space(26, 32) },
     };
     new.tap(Touch::Tab(Tab::System));
+    Meter::keep(&mut new);
     open_monitor(&mut new);
     let (top, _) = new.screens();
     let Top::Monitor(monitor) = top.body else { panic!("not Monitor") };
@@ -234,7 +231,7 @@ fn status_marks_preview_in_settings_and_restore_on_cancel() {
     assert_eq!(bench.screens().0.status.marks, None);
     assert!(matches!(bench.nav.pace(&bench.app, &bench.view), Pace::Still { until: None, .. }));
     let before = taken(&bench);
-    tick(&mut bench, true);
+    Meter::step(&mut bench, true);
     assert_eq!(taken(&bench), before);
     let at = scroll_to(&mut bench, Label::SettingStatusMarks);
     bench.tap(Touch::Switch(at));
@@ -244,7 +241,7 @@ fn status_marks_preview_in_settings_and_restore_on_cancel() {
         panic!("not still")
     };
     *bench.fake.cores.locked() = vec![CoreLoad { core: 0, percent: Some(75) }, CoreLoad { core: 1, percent: None }];
-    tick(&mut bench, true);
+    Meter::step(&mut bench, true);
     assert_eq!(taken(&bench), before + 1);
     let Pace::Still { stamp: polled, until: None } = bench.nav.pace(&bench.app, &bench.view) else {
         panic!("not still")
@@ -254,7 +251,7 @@ fn status_marks_preview_in_settings_and_restore_on_cancel() {
     bench.tap(Touch::Switch(at));
     assert_eq!(bench.screens().0.status.marks, None);
     let stopped = taken(&bench);
-    tick(&mut bench, true);
+    Meter::step(&mut bench, true);
     assert_eq!(taken(&bench), stopped);
     // Undo changes restores default-off and stops polling on Home.
     bench.tap(Touch::Switch(at));
@@ -263,7 +260,7 @@ fn status_marks_preview_in_settings_and_restore_on_cancel() {
     assert!(!bench.app.state.settings().has_status_marks);
     bench.tap(Touch::Tab(Tab::Home));
     let home_stopped = taken(&bench);
-    tick(&mut bench, true);
+    Meter::step(&mut bench, true);
     assert_eq!(taken(&bench), home_stopped);
 }
 

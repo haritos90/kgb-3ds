@@ -1,7 +1,5 @@
 //! What the cores played of the games KGB started.
 
-use std::time::{Duration, Instant};
-
 use server::lock::LockExt;
 use server::platform::PlayKind::{Exit, Launch};
 use server::platform::{Media, PlayEvent, PlayKind, Power};
@@ -18,7 +16,7 @@ use crate::language;
 use crate::nav::files::actions::Action;
 use crate::nav::tests::{choose, confirm, on};
 use crate::nav::titles::launch::tests::{menu, pick, refused};
-use crate::tests::{Bench, answered};
+use crate::tests::{Bench, answered, wait_until};
 use crate::whole::FsExt;
 
 /// A jump's minute since 2000, long past.
@@ -166,11 +164,13 @@ fn a_jump_notes_the_launches_of_its_core_the_history_held() {
     *bench.fake.plays.locked() = Some(history.to_vec());
     let mut bench = bench;
     listed(&mut bench);
-    let until = Instant::now() + Duration::from_secs(10);
-    while bench.nav.titles.core_launches(FCEUMM, now).is_none() && Instant::now() < until {
-        bench.screens();
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    wait_until(
+        || {
+            bench.screens();
+            bench.nav.titles.core_launches(FCEUMM, now).is_some()
+        },
+        "the history never came",
+    );
     assert_eq!(bench.nav.titles.core_launches(FCEUMM, now), Some(2));
     pick(&mut bench, "Star Quest");
     launch(&mut bench);

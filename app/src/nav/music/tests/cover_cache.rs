@@ -1,18 +1,16 @@
 use std::io;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::time::{Duration, Instant};
 
 use server::card::dirs;
 use server::config::Theme;
-use server::lock::LockExt;
 use server::platform::{Entry, FileRead, FileWrite, Fs, Space};
 use server::time::Formats;
 use ui::model::{Key, Tab, Top, Touch};
 use ui::palette::{MATTE, ThemePalette};
 
 use super::top;
-use crate::tests::{Bench, answered, card, settled, wav};
+use crate::tests::{Bench, answered, card, settled, wait_some, wav};
 use crate::whole::FsExt;
 
 /// Minimal valid 8x8 baseline JPEG with uniform gray level.
@@ -198,16 +196,11 @@ fn cover_loader_caches_negative_folders_invalidates_path_and_reuses_shared_art()
 }
 
 fn wait_for_cover(bench: &mut Bench) -> ui::model::Playing {
-    let limit = Instant::now() + Duration::from_secs(2);
-    loop {
-        if let Top::Playing(playing) = top(bench)
-            && playing.cover.is_some()
-        {
-            return playing;
-        }
-        assert!(Instant::now() < limit, "cover never arrived after wait");
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    let covered = || match top(bench) {
+        Top::Playing(playing) if playing.cover.is_some() => Some(playing),
+        _ => None,
+    };
+    wait_some(covered, "cover never arrived after wait")
 }
 
 #[test]
@@ -224,20 +217,23 @@ fn cancelled_prime_wait_does_not_poison_track_cache_on_return() {
     bench.press(Key::A);
     bench.screens();
     bench.fake.lanes_apart.store(true, Ordering::Relaxed);
+    let held = bench.fake.lane_pause.hold();
     bench.press(Key::A);
     settled(&bench.app);
     let Top::Playing(first) = top(&mut bench) else { panic!("not Playing") };
-    assert!(first.cover.is_none(), "async cover load still in prime wait");
+    assert!(first.cover.is_none(), "async cover load still waits");
 
-    // Leave Playing (B) then return (A) within COVER_PRIME_WAIT.
+    // Leave Playing (B) before the load's wait, then return (A).
     bench.press(Key::B);
     bench.screens();
+    drop(held);
     bench.press(Key::A);
     let playing = wait_for_cover(&mut bench);
     assert!(playing.cover.is_some(), "returning track must not be poisoned with None");
 
     // Rapid Next then Prev keeps track 2 unpoisoned.
     bench.nav.music.covers.clear();
+    let held = bench.fake.lane_pause.hold();
     bench.press(Key::Down);
     settled(&bench.app);
     let Top::Playing(t2_loading) = top(&mut bench) else { panic!("not Playing") };
@@ -245,6 +241,7 @@ fn cancelled_prime_wait_does_not_poison_track_cache_on_return() {
     bench.press(Key::Down);
     settled(&bench.app);
     bench.screens();
+    drop(held);
     bench.press(Key::Up);
     settled(&bench.app);
     let back = wait_for_cover(&mut bench);
@@ -266,8 +263,7 @@ fn unrelated_invalidation_keeps_in_flight_cover_and_corrupt_jpeg_caches_negative
     bench.press(Key::A);
     bench.screens();
     bench.fake.lanes_apart.store(true, Ordering::Relaxed);
-    let pause = bench.fake.lane_pause.clone();
-    let guard = pause.locked();
+    let guard = bench.fake.lane_pause.hold();
     bench.press(Key::A);
     settled(&bench.app);
     let Top::Playing(loading) = top(&mut bench) else { panic!("not Playing") };
@@ -276,10 +272,7 @@ fn unrelated_invalidation_keeps_in_flight_cover_and_corrupt_jpeg_caches_negative
     // Unrelated invalidation must not discard active in-flight decode.
     bench.nav.music.covers.invalidate_path("/music/Other/cover.jpg", "/music");
     drop(guard);
-    let limit = Instant::now() + Duration::from_secs(2);
-    while !bench.nav.music.covers.has_result() && Instant::now() < limit {
-        std::thread::sleep(Duration::from_millis(2));
-    }
+    bench.fake.workers.settle();
     assert!(bench.nav.music.covers.has_result());
     let Top::Playing(loaded) = top(&mut bench) else { panic!("not Playing") };
     assert!(loaded.cover.is_some(), "unrelated invalidation kept in-flight decode");
@@ -458,18 +451,15 @@ fn transparent_png_uses_theme_frame_matte_and_theme_switch_redecodes() {
     bench.app.update_settings(|settings| settings.theme = Theme::Dark);
     bench.fake.lanes_apart.store(true, Ordering::Relaxed);
     let pause = bench.fake.lane_pause.clone();
-    let guard = pause.locked();
+    let guard = pause.hold();
     let Top::Playing(dark_loading) = top(&mut bench) else { panic!("not Playing") };
     assert!(dark_loading.cover.is_none());
     bench.app.update_settings(|settings| settings.theme = Theme::Light);
     bench.screens();
     drop(guard);
-    let limit = Instant::now() + Duration::from_secs(2);
-    while !bench.nav.music.covers.has_result() && Instant::now() < limit {
-        std::thread::sleep(Duration::from_millis(2));
-    }
+    bench.fake.workers.settle();
     assert!(bench.nav.music.covers.has_result());
-    let guard_next = pause.locked();
+    let guard_next = pause.hold();
     let Top::Playing(discarded) = top(&mut bench) else { panic!("not Playing") };
     assert!(discarded.cover.is_none(), "stale old-matte decode discarded");
     drop(guard_next);

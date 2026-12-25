@@ -140,6 +140,7 @@ mod tests {
     use crate::language;
     use crate::nav::tests::on;
     use crate::period::{FRAME, RETRY_PAUSE};
+    use crate::tests::wait_until;
 
     const SYSTEM_TITLE: u64 = 0x0004_0010_0002_1000;
 
@@ -158,10 +159,9 @@ mod tests {
         let _ = bench.screens();
         bench.press(Key::X);
         bench.fake.is_full.store(true, Ordering::Relaxed);
-        let frame_start = Instant::now();
+        // The worker's pause starts well after its frame.
+        let frame_start = Instant::now().checked_sub(Duration::from_millis(80)).unwrap();
         let mut frames = Frames::new(FRAME, frame_start);
-        // Simulate frame work before draw delaying the worker pause.
-        std::thread::sleep(Duration::from_millis(80));
         let pace = bench.nav.pace(&bench.app, &bench.view);
         assert!(frames.is_due(pace, true, frame_start));
         let (before, _) = bench.screens();
@@ -172,20 +172,14 @@ mod tests {
         let early = frame_start + RETRY_PAUSE + Duration::from_millis(5);
         let pace = bench.nav.pace(&bench.app, &bench.view);
         assert!(!frames.is_due(pace, false, early), "retry fired before worker pause ended");
-        let deadline = Instant::now() + RETRY_PAUSE + Duration::from_millis(500);
-        while Instant::now() < deadline {
-            let now = Instant::now();
+        let mut is_shown = || {
             let pace = bench.nav.pace(&bench.app, &bench.view);
-            if frames.is_due(pace, false, now) {
+            frames.is_due(pace, false, Instant::now()) && {
                 let _ = bench.screens();
-                let (after, _) = bench.screens();
-                if !is_short_name_pending(&after) {
-                    return;
-                }
+                !is_short_name_pending(&bench.screens().0)
             }
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        panic!("Properties stayed pending after worker pause expired");
+        };
+        wait_until(&mut is_shown, "Properties stayed pending after worker pause expired");
     }
 
     #[test]

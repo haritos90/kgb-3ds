@@ -293,7 +293,25 @@ mod tests {
 
     use super::*;
     use crate::platform::Memory;
-    use crate::tests::{Bench, answered};
+    use crate::tests::{Bench, PATIENCE, answered};
+
+    impl Meter {
+        /// One tick, due for a reading; other ticks never are.
+        pub(crate) fn step(bench: &mut Bench, is_lit: bool) {
+            bench.nav.meter.last_read(Instant::now().checked_sub(SAMPLE_APART).unwrap());
+            bench.nav.tick(&bench.app, is_lit);
+            Meter::keep(bench);
+        }
+
+        /// Keeps the readings fresh, however slow the test.
+        pub(crate) fn keep(bench: &mut Bench) {
+            bench.nav.meter.last_read(Instant::now() + PATIENCE);
+        }
+
+        fn last_read(&mut self, at: Instant) {
+            self.last.iter_mut().for_each(|last| last.at = at);
+        }
+    }
 
     fn space(used: u64, total: u64) -> Space {
         Space { free: total.saturating_sub(used) * MB, total: total * MB }

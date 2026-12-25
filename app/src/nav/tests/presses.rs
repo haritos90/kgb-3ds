@@ -1,6 +1,6 @@
 //! A press that began before a prompt answers nothing.
 
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use ui::model::{BottomScreen, Key, Tab, Touch};
 use ui::screens::{Point, Press, hit};
@@ -8,8 +8,8 @@ use ui::screens::{Point, Press, hit};
 use super::on;
 use crate::buttons::Buttons;
 use crate::language;
+use crate::nav::tests::pass_guard;
 use crate::nav::{Ask, Keys, LoneKeys};
-use crate::period::CONFIRM_GUARD;
 use crate::tests::Bench;
 
 const NONE: Buttons = Buttons::empty();
@@ -20,6 +20,8 @@ pub struct Hands {
     lone: LoneKeys,
     press: Press,
     shown: Option<BottomScreen>,
+    /// Every frame's time: no press lasts long.
+    now: Option<Instant>,
 }
 
 impl Hands {
@@ -27,7 +29,8 @@ impl Hands {
     fn frame(&mut self, bench: &mut Bench, (down, held, up): (Buttons, Buttons, Buttons), finger: Option<Point>) {
         bench.nav.drop_presses(&mut self.lone, &mut self.press);
         let (mut pressed, mut repeat) = (down, down);
-        let filtered = self.lone.filter(&mut pressed, &mut repeat, (held, held), up, Instant::now());
+        let now = *self.now.get_or_insert_with(Instant::now);
+        let filtered = self.lone.filter(&mut pressed, &mut repeat, (held, held), up, now);
         let touch = self.press.follow(self.shown.as_ref(), language::locale(), finger);
         bench.keys(&Keys::new(pressed, repeat, filtered.pad_edge, (held, 0), touch));
         self.shown = Some(bench.screens().1);
@@ -52,17 +55,12 @@ pub fn spot(screen: &BottomScreen, key: Key) -> Vec<(i32, i32)> {
     at.filter(|(x, y)| hit(screen, language::locale(), *x, *y) == Some(Touch::Key(key))).collect()
 }
 
-/// Longer than a prompt's own wait.
-pub fn wait_out_the_guard() {
-    std::thread::sleep(CONFIRM_GUARD + Duration::from_millis(50));
-}
-
 #[test]
 fn a_button_down_before_a_prompt_answers_nothing_and_a_new_press_does() {
     let (mut bench, mut hands) = (on("presses-button", Tab::Home), Hands::default());
     hands.hold(&mut bench, Key::Y);
     bench.nav.open(Ask::CancelAll);
-    wait_out_the_guard();
+    pass_guard(&mut bench);
     hands.lift(&mut bench, Key::Y);
     assert!(bench.nav.ask.is_some());
     hands.hold(&mut bench, Key::Y);
@@ -81,7 +79,7 @@ fn a_finger_down_before_a_prompt_answers_nothing_and_a_new_touch_does() {
     let (x, y) = before.into_iter().find(|at| after.contains(at)).expect("a spot that acts as Y on both");
     hands.touch(&mut bench, Some(Point { x, y }));
     bench.nav.open(Ask::CancelAll);
-    wait_out_the_guard();
+    pass_guard(&mut bench);
     hands.touch(&mut bench, Some(Point { x, y }));
     hands.touch(&mut bench, None);
     assert!(bench.nav.ask.is_some());

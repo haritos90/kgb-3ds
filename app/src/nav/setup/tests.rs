@@ -6,7 +6,7 @@ use server::time::Formats;
 use ui::model::Key;
 
 use crate::period::CONFIRM_GUARD;
-use crate::tests::Bench;
+use crate::tests::{Bench, PATIENCE};
 use crate::whole::FsExt;
 
 /// The questions this start still asks, in order.
@@ -51,8 +51,12 @@ fn asking(name: &str) -> Bench {
 
 #[test]
 fn x_turns_the_setting_and_the_next_question_follows() {
+    let before = Instant::now();
     let mut bench = Bench::new("questions-answer", None);
     assert_eq!(bench.nav.setup.question(), Some(Question::AppCheck));
+    assert!(bench.nav.setup.since >= before, "the guard counts from the question");
+    // However slow the test, the press comes at once.
+    bench.nav.setup.since = Instant::now() + PATIENCE;
     bench.press(Key::X);
     assert_eq!(bench.nav.setup.question(), Some(Question::AppCheck), "the press that showed it answers nothing");
     bench.nav.setup.since = Instant::now().checked_sub(CONFIRM_GUARD).unwrap();

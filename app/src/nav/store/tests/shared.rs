@@ -1,13 +1,13 @@
 //! What the pages are told, and what the tab holds.
 
 use std::fmt::Write as _;
-use std::sync::atomic::Ordering;
 
 use server::store::homebrew::View;
 use server::store::{CheckState, Filter};
 
 use super::games::{BRASS, gamed, place};
 use super::*;
+use crate::tests::wait_until;
 
 /// Rows of made-up tables as long as the published ones.
 const APPS: usize = 420;
@@ -63,18 +63,26 @@ fn a_titles_search_changes_nothing_the_store_or_the_pages_see() {
 #[test]
 fn the_games_are_read_before_the_tab_opens_and_not_by_opening_it() {
     let mut bench = Bench::new("store-unseen", Some(&unchecked()));
+    // A cursor that rests on the way would read.
+    bench.hold_clock();
     place(&bench);
     bench.list_versioned([(ANVIL, 0)], Media::Sd);
     settle(&mut bench);
     bench.press(Key::R);
+    wait_until(
+        || {
+            settle(&mut bench);
+            bench.nav.titles.has_read()
+        },
+        "the start scan never ended",
+    );
     settle(&mut bench);
-    let started = || bench.fake.lane_spawns.load(Ordering::Relaxed);
-    let before = started();
+    let begun = Begun::from_now(&bench);
     bench.nav.tab = Tab::Store;
     bench.nav.store.show_at(1);
     let Top::Store(shown) = bench.screens().0.body else { panic!("not the Store") };
     assert_eq!(shown.rows.rows[0].name, "Amber Hollow", "its first frame has the rows");
-    assert_eq!(bench.fake.lane_spawns.load(Ordering::Relaxed), before, "a visit reads nothing");
+    assert!(begun.is(&bench, 0), "a visit reads");
 }
 
 /// A games table of `GAMES` made-up rows.
@@ -111,7 +119,7 @@ fn an_unseen_games_list_follows_play_later() {
     let mut bench = gamed("store-unseen-later");
     bench.tap(Touch::Tab(Tab::Home));
     let none = server::games::TitleIds::default();
-    server::games::play_later::add(bench.app.sd.as_ref(), BRASS, "Brass", 1, &none).unwrap();
+    play_later::add(bench.app.sd.as_ref(), BRASS, "Brass", 1, &none).unwrap();
     settle(&mut bench);
     bench.nav.tab = Tab::Store;
     let Top::Store(shown) = bench.screens().0.body else { panic!("not the Store") };

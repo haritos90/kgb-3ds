@@ -3,7 +3,6 @@
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use server::lock::LockExt;
 use ui::pace::Pace;
 
 use super::*;
@@ -13,10 +12,6 @@ use crate::period::{CURSOR_REST, FRAME};
 fn worded(count: usize) -> Vec<Sold> {
     let more = |at: usize| format!(r#""author":"Ivo Penn","description":"Words {at:03}.","console":"3DS""#).leak();
     (0..count).map(|at| Sold { name: format!("App {at:03}"), more: more(at), ..sold("Moth Radio") }).collect()
-}
-
-fn lanes(bench: &Bench) -> usize {
-    bench.fake.lane_spawns.load(Ordering::Acquire)
 }
 
 /// The card's name and words, drawn at `now`.
@@ -39,13 +34,14 @@ fn told(at: usize, words: &str) -> (String, String) {
 #[test]
 fn a_held_key_over_200_apps_reads_only_where_it_ends() {
     let mut bench = shop("added-held", &worded(201));
-    let (before, mut now) = (lanes(&bench), Instant::now() + CURSOR_REST);
+    let (begun, mut now) = (Begun::from_now(&bench), Instant::now() + CURSOR_REST);
     for at in 1..=200 {
         bench.press(Key::Down);
         now += FRAME;
         assert_eq!(card_at(&mut bench, now), told(at, ""), "the card shows what the list knows");
     }
-    assert_eq!((lanes(&bench) - before, until(&bench)), (0, Some(now + CURSOR_REST)));
+    assert!(begun.is(&bench, 0), "read on the way");
+    assert_eq!(until(&bench), Some(now + CURSOR_REST));
     now += CURSOR_REST;
     bench.screens_at(now);
     assert_eq!(card_at(&mut bench, now), told(200, "Words 200."));
@@ -53,22 +49,23 @@ fn a_held_key_over_200_apps_reads_only_where_it_ends() {
         now += CURSOR_REST;
         bench.screens_at(now);
     }
-    assert_eq!((lanes(&bench) - before, until(&bench)), (1, None), "read once, then nothing wakes the loop");
+    assert!(begun.is(&bench, 1), "not read once");
+    assert_eq!(until(&bench), None, "nothing wakes the loop");
 }
 
 #[test]
 fn one_reading_runs_at_a_time_and_the_newest_wish_wins() {
     let mut bench = shop("added-newest", &worded(4));
     bench.fake.all_workers_apart.store(true, Ordering::Relaxed);
-    let pause = bench.fake.lane_pause.clone();
-    let held = pause.locked();
-    let (before, mut now) = (lanes(&bench), Instant::now());
+    let held = bench.fake.lane_pause.hold();
+    let (begun, mut now) = (Begun::from_now(&bench), Instant::now());
     for at in 1..4 {
         bench.press(Key::Down);
         bench.screens_at(now);
         now += CURSOR_REST;
         assert_eq!(card_at(&mut bench, now), told(at, ""));
-        assert_eq!((lanes(&bench) - before, until(&bench)), (1, None), "the first one still runs");
+        assert!(begun.is(&bench, 1), "the first one still runs");
+        assert_eq!(until(&bench), None);
     }
     drop(held);
     wait_until(
@@ -79,7 +76,7 @@ fn one_reading_runs_at_a_time_and_the_newest_wish_wins() {
         },
         "the last app's words",
     );
-    assert_eq!(lanes(&bench) - before, 2, "those passed over meanwhile are not read");
+    assert!(begun.is(&bench, 2), "those passed over meanwhile are read");
 }
 
 #[test]
@@ -104,13 +101,12 @@ fn without_a_thread_it_tries_again_after_another_rest() {
 fn details_asks_at_once_and_keeps_its_rows_in_place() {
     let mut bench = shop("added-details-words", &worded(1));
     bench.fake.all_workers_apart.store(true, Ordering::Relaxed);
-    let pause = bench.fake.lane_pause.clone();
-    let held = pause.locked();
-    let before = lanes(&bench);
+    let held = bench.fake.lane_pause.hold();
+    let begun = Begun::from_now(&bench);
     option(&mut bench, "Details");
     let waiting = page(&mut bench);
     // Its words, and its notes with its screenshots.
-    assert_eq!((lanes(&bench) - before, value(&waiting, "About")), (2, Some("…")));
+    assert!(begun.is(&bench, 2) && value(&waiting, "About") == Some("…"));
     drop(held);
     wait_until(|| value(&page(&mut bench), "About") == Some("Words 000."), "the words");
     let labels = |facts: &[(String, String)]| facts.iter().map(|(name, _)| name.clone()).collect::<Vec<_>>();

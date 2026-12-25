@@ -2,12 +2,11 @@
 
 use std::sync::atomic::Ordering;
 
-use server::lock::LockExt;
 use server::state::{Job, Kind, Reach, Subject};
 
 use crate::nav::files::counting::tests::{GAME, asked, holding, named};
 use crate::nav::tests::{confirm, prompt};
-use crate::tests::Bench;
+use crate::tests::{Bench, wait_until};
 
 #[test]
 fn packages_the_queue_has_no_room_for_stay_marked_and_are_told_once() {
@@ -91,16 +90,14 @@ fn packages_stay_listed_until_the_installer_has_them() {
     let held = installer.hold().unwrap();
     asked(&mut bench, &files);
     bench.fake.lanes_apart.store(true, Ordering::Relaxed);
-    let pause = bench.fake.lane_pause.clone();
-    let hold = pause.locked();
+    let hold = bench.fake.lane_pause.hold();
     confirm(&mut bench);
     let rows = bench.app.state.transfers();
     assert!(rows.len() == 2 && rows.iter().all(|row| row.is_queued()));
     rows[0].cancel();
     drop(hold);
-    while bench.app.state.with_transfers(|rows| rows.iter().any(|row| row.is_queued())) {
-        std::thread::yield_now();
-    }
+    let is_queued = |bench: &Bench| bench.app.state.with_transfers(|rows| rows.iter().any(|row| row.is_queued()));
+    wait_until(|| !is_queued(&bench), "the installer never took them");
     assert_eq!(bench.app.state.transfers().len(), 1, "a cancelled one stays out");
     bench.app.state.cancel_installs(true);
     drop(held);

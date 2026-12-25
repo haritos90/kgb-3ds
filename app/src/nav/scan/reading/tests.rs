@@ -1,18 +1,16 @@
 //! The reader: what it tells, which polarity, when it yields.
 
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use ui::qr::{NoCode, Polarity, Refusal};
 
 use super::{Cadence, Exchange, Seen, holds_links, keeps_going, read};
 use crate::period::SCAN_PATIENCE;
 use crate::platform::{PIXELS, Picture};
+use crate::tests::wait_until;
 
 const MOMENT: Duration = Duration::from_millis(1);
-/// Long enough for a reader thread on a busy machine.
-const PATIENT: Duration = Duration::from_secs(20);
-
 #[test]
 fn every_kind_of_no_code_has_its_hint_and_a_dropped_read_none() {
     assert_eq!(Seen::of(NoCode::NotFound), Some(Seen::NotFound));
@@ -86,10 +84,7 @@ fn the_reader_thread_tells_each_read_and_ends_on_leaving() {
     let reader = exchange.clone();
     let thread = std::thread::spawn(move || read(&reader));
     exchange.offer(Picture { seq: 1, pixels: vec![0xFFFF; PIXELS].into() });
-    let began = Instant::now();
-    while exchange.reads() == 0 && began.elapsed() < PATIENT {
-        std::thread::yield_now();
-    }
+    wait_until(|| exchange.reads() > 0, "nothing read");
     assert_eq!(exchange.hint(), Some(Seen::NotFound));
     exchange.leave();
     thread.join().unwrap();

@@ -1,14 +1,12 @@
 //! What a page may answer, tick and cancel.
 
-use std::time::Duration;
-
 use server::storage::Unpack;
 
 use super::*;
 use crate::nav::files::clash::Clash;
 use crate::nav::files::counting::Counting;
 use crate::nav::tests::{answer, pass_guard};
-use crate::tests::{Fake, OWN, package};
+use crate::tests::{Fake, OWN, package, wait_until};
 
 fn installing(deletes_source: bool) -> Ask {
     let (paths, counts) = (vec!["/game.cia".into()], Counting::default());
@@ -48,7 +46,7 @@ fn a_page_cancels_no_job_only_the_console_may() {
         }
         if kind == Kind::Install {
             assert!(matches!(bench.nav.ask, Some(Ask::CancelJob { .. })), "an install asks first");
-            bench.nav.ask_since = Instant::now().checked_sub(CONFIRM_GUARD).unwrap();
+            pass_guard(&mut bench);
             from_page(&mut bench, Key::Y);
         }
         assert!(refused(&bench) && !job.transfer.is_cancelled(), "{kind:?}");
@@ -141,11 +139,7 @@ fn replaceable(name: &str) -> Bench {
 
 /// The title installed last, once the queue is empty.
 fn installed(bench: &Bench) -> Vec<u8> {
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while bench.app.state.is_installing() {
-        assert!(Instant::now() < deadline, "the install never ended");
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    wait_until(|| !bench.app.state.is_installing(), "the install never ended");
     bench.fake.host.installed.locked().clone()
 }
 

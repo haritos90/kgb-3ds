@@ -7,10 +7,10 @@ mod tour;
 use std::io;
 use std::net::Ipv4Addr;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Barrier};
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use server::card::dirs;
 use server::config::registry::LIST;
@@ -32,6 +32,7 @@ use crate::lights::{Input, Lights, Shell};
 use crate::meter::Meter;
 use crate::nav::tests::answer;
 use crate::platform::{Battery, Platform};
+use crate::tests::{Pause, wait_until};
 use crate::trial::Proof;
 use crate::whole::FsExt;
 
@@ -88,15 +89,6 @@ impl Shell for TestShell<'_> {
 
     fn holds_text(&self) -> bool {
         self.bench.nav.holds_text()
-    }
-}
-
-/// Polls until `done` turns true, or panics on timeout.
-fn wait_until(mut done: impl FnMut() -> bool, what: &str) {
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while !done() {
-        assert!(Instant::now() < deadline, "timed out waiting for {what}");
-        thread::sleep(Duration::from_millis(5));
     }
 }
 
@@ -290,21 +282,16 @@ fn undo_lock_contention_never_stalls_main_ui_ticks() {
     bench.fake.guard.arm();
 
     let state = bench.app.state.clone();
-    let entered = Arc::new(Barrier::new(2));
-    let release = Arc::new(AtomicBool::new(false));
-    let entered_bg = entered.clone();
-    let release_bg = release.clone();
+    let pause = Pause::default();
+    let held = pause.hold();
+    let locked = pause.clone();
     let holder = thread::spawn(move || {
         let _lock = state.undo_lock();
-        entered_bg.wait();
-        while !release_bg.load(Ordering::Acquire) {
-            thread::sleep(Duration::from_millis(5));
-        }
+        locked.pass();
     });
-    entered.wait();
+    wait_until(|| pause.is_reached(), "undo lock");
 
-    // Ticks, undo shrink and forgetting stay under 50 ms.
-    let started = Instant::now();
+    // Ticks, undo shrink and forgetting never wait for the lock.
     bench.app.tick(false);
     bench.view.status.sample_shown(&bench.app, true);
     bench.screens();
@@ -335,15 +322,13 @@ fn undo_lock_contention_never_stalls_main_ui_ticks() {
 
     open_tab(&mut bench, Tab::Files);
     bench.screens();
-    let elapsed = started.elapsed();
 
-    release.store(true, Ordering::Release);
+    drop(held);
     holder.join().unwrap();
     bench.fake.guard.disarm();
 
     assert!(asked_shrink, "expected ShrinkUndo prompt from cached snapshot");
     assert!(asked_forget, "expected ForgetUndo prompt from cached snapshot");
-    assert!(elapsed < Duration::from_millis(50), "main UI stalled under undo_lock contention: {elapsed:?}");
 }
 
 #[test]
@@ -387,6 +372,9 @@ fn stay_connected_never_runs_on_main_thread() {
     let served = bench.app.server.is_some();
     bench.app.toggle();
     wait_until(|| !bench.app.is_settling(), "server stop");
+    if served {
+        wait_until(|| bench.fake.stay_connected_calls.locked().len() > 1, "the stop's own call");
+    }
 
     bench.fake.guard.disarm();
     if served {

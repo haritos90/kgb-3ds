@@ -2,7 +2,7 @@ mod support;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use server::config::registry::{HEADINGS, LIST};
 use server::config::{AppUpdates, Check, Settings};
@@ -17,12 +17,11 @@ use ui::model::{Bottom, Fact, Key as Button, Menu, Opens, Tab, Tone, Top, Touch}
 use self::support::{CountingFs, full_site, other};
 use crate::app::App;
 use crate::language;
-use crate::nav::Nav;
 use crate::nav::tests::{answer, confirm};
 use crate::tests::{
     Bench, Fake, Installed, NEWER, OWN, Served, answered, launched, package, restarted, row, site, stand_in, trusted,
+    wait_until,
 };
-use crate::view::View;
 use crate::whole::FsExt;
 
 const HOMEBREW_ID: u64 = 0x0004_0000_000B_EEF5;
@@ -73,8 +72,7 @@ fn opening_updates_shows_facts_and_never_starts_work_or_reads_sd() {
     let settings = Settings { app_check: AppUpdates::Off, has_list_check: false, has_games_check: false, ..answered() };
     let app = App::trusting(fake.clone(), counting, trusted());
     app.update_settings(|current| *current = settings);
-    let nav = Nav::starting(&app);
-    let mut bench = Bench { view: View::new(app.plat.as_ref()), app, nav, fake };
+    let mut bench = Bench::with(app, fake);
     bench.tap(Touch::Tab(Tab::System));
     let sys = menu(&mut bench);
     assert_eq!((sys.rows.rows[0].name.as_str(), sys.rows.rows[0].value.as_str()), ("Updates", ""));
@@ -384,22 +382,24 @@ fn homebrew_outdated_count_shows_on_updates_without_visiting_titles() {
     bench.read_titles(&[Installed { id: HOMEBREW_ID, media: Media::Sd, version: 0x0400, product: "CTR-P-CTAP" }]);
     online(&bench);
     // Start scan finishes via ticks without ever visiting Titles.
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while bench.nav.titles.outdated_homebrew().is_none() {
-        bench.nav.tick(&bench.app, true);
-        assert!(Instant::now() < deadline, "start scan never finished");
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    wait_until(
+        || {
+            bench.nav.tick(&bench.app, true);
+            bench.nav.titles.outdated_homebrew().is_some()
+        },
+        "start scan never finished",
+    );
     assert_eq!(bench.nav.titles.outdated_homebrew(), Some(0), "no table yet");
     open_updates(&mut bench);
     bench.press(Button::A);
     // Tick picks up the newly written table and rescans.
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while bench.nav.titles.outdated_homebrew() != Some(1) {
-        bench.nav.tick(&bench.app, true);
-        assert!(Instant::now() < deadline, "outdated count never updated");
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    wait_until(
+        || {
+            bench.nav.tick(&bench.app, true);
+            bench.nav.titles.outdated_homebrew() == Some(1)
+        },
+        "outdated count never updated",
+    );
     let at = bench.app.homebrew.last_checked(Check::List).unwrap();
     let clock = language::clock(at, settings.time);
     let rows = readings(&mut bench);
@@ -411,12 +411,13 @@ fn homebrew_outdated_count_shows_on_updates_without_visiting_titles() {
     let mut current = bench_with("updates-homebrew-zero", &settings, full_site(server::VERSION, &other()));
     current.read_titles(&[]);
     online(&current);
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while current.nav.titles.outdated_homebrew().is_none() {
-        current.nav.tick(&current.app, true);
-        assert!(Instant::now() < deadline, "start scan never finished");
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    wait_until(
+        || {
+            current.nav.tick(&current.app, true);
+            current.nav.titles.outdated_homebrew().is_some()
+        },
+        "start scan never finished",
+    );
     open_updates(&mut current);
     current.press(Button::A);
     let at = current.app.homebrew.last_checked(Check::List).unwrap();

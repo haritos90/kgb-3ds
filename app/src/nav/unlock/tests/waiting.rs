@@ -5,6 +5,7 @@ use server::failure::Failure;
 use server::state::{Active, Finished, Job, JobEnd, Kind, Note, Reach, Subject};
 
 use super::*;
+use crate::tests::wait_until;
 
 const NAMES: [&str; 2] = ["a", "b"];
 

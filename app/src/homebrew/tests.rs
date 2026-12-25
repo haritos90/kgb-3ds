@@ -20,7 +20,7 @@ use crate::app::App;
 use crate::nav::tests::{answer, pass_guard};
 use crate::tests::{
     Bench, Fake, NEWER, OWN, Served, SpyFs, answered, card, games_signer, launched, package, row, site, stand_in,
-    table_signer, table_site, trusted,
+    table_signer, table_site, trusted, wait_until,
 };
 use crate::whole::FsExt;
 
@@ -350,9 +350,12 @@ fn each_bad_answer_ends_the_homebrew_check_with_its_cause() {
 fn a_start_lifts_the_certificate_floor_to_the_kept_tables_times() {
     let sd = card("floor-start");
     sd.mkdirs(server::card::dirs::APP).unwrap();
-    let now = built() + 2;
+    // Past what other tests' tables lift the shared floor to.
+    let start = built().max(server::time::now()) + 1_000_000;
+    let now = start + 2;
+    FLOOR.lift(start, start);
     let tables = [
-        (HASH_FILE, HASH_SIGNATURE_FILE, table_signer(), built() + 1, built() + 1),
+        (HASH_FILE, HASH_SIGNATURE_FILE, table_signer(), start + 1, start + 1),
         // Signed far ahead: the console's time is the most.
         (GAMES_HASH_FILE, GAMES_HASH_SIGNATURE_FILE, games_signer(), u64::from(u32::MAX), now),
     ];
@@ -375,16 +378,12 @@ fn offline_check_updates_checks_for_import_off_the_main_thread() {
     let app = App::trusting(fake.clone(), spy.clone(), trusted());
     spy.clear();
     fake.workers_apart.store(true, Ordering::Relaxed);
-    let held = fake.lane_pause.lock().unwrap();
+    let held = fake.lane_pause.hold();
     app.check_updates();
     assert!(app.homebrew.is_running());
     assert!(spy.calls().is_empty(), "check_updates touched SD on main thread: {:?}", spy.calls());
     drop(held);
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while app.homebrew.is_running() {
-        assert!(Instant::now() < deadline, "offline update check never finished");
-        std::thread::sleep(Duration::from_millis(2));
-    }
+    wait_until(|| !app.homebrew.is_running(), "offline update check never finished");
     let calls = spy.calls();
     assert!(!calls.is_empty() && calls.iter().all(|call| call.thread != main), "{calls:?}");
     for check in Check::ALL {

@@ -1,7 +1,6 @@
 //! An icon's game file: shown in Files, and its loss.
 
 use std::sync::Arc;
-use std::time::{Duration, Instant};
 
 use server::config::View;
 use server::lock::LockExt;
@@ -19,16 +18,13 @@ use crate::nav::tests::{confirm, prompt, words};
 use crate::nav::titles::Built;
 use crate::nav::titles::uninstall::Target;
 use crate::nav::{Ask, Effect, Frame, Keys, RowCursor};
-use crate::tests::{Bench, Fake, answered};
+use crate::tests::{Bench, Fake, answered, wait_until};
 
 /// The icon, and its update, which stays.
 const ICON: u64 = 0x0004_0000_0FF4_0001;
 const UPDATE: u64 = 0x0004_000E_0FF4_0001;
 const KART: &str = "Dash Karts DS";
 const KART_PATH: &str = "/roms/nds/Dash Karts DS (Europe).nds";
-/// Long enough for the uninstall's thread.
-const WAIT: Duration = Duration::from_secs(10);
-
 /// The icon, its update, and whether its file is there.
 fn icon(is_there: bool) -> Family {
     let starts = Starts { path: KART_PATH.into(), is_there: Some(is_there), code: String::new() };
@@ -126,9 +122,6 @@ fn keep_leaves_everything_and_uninstall_removes_only_the_icon() {
     assert!(bench.fake.deleted.locked().is_empty(), "and removes nothing");
     bench.nav.open(removed);
     confirm(&mut bench);
-    let until = Instant::now() + WAIT;
-    while !bench.nav.titles.removal.has_result() && Instant::now() < until {
-        std::thread::sleep(Duration::from_millis(1));
-    }
+    wait_until(|| bench.nav.titles.removal.has_result(), "the removal never ended");
     assert_eq!(*bench.fake.deleted.locked(), [ICON]);
 }

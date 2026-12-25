@@ -10,7 +10,7 @@ use super::*;
 use crate::buttons::Buttons;
 use crate::nav::Keys;
 use crate::nav::code::tests::serving;
-use crate::period::CONFIRM_GUARD;
+use crate::nav::tests::pass_guard;
 use crate::remote::Source;
 use crate::tests::{Bench, answered};
 
@@ -40,7 +40,7 @@ fn download(bench: &Bench, path: &str) -> Active {
 /// Settings makes `edited` of what it shows.
 fn edit(bench: &mut Bench, edited: &Settings) {
     bench.nav.apply_edited(&mut bench.app, Some(edited));
-    bench.nav.ask_since = Instant::now().checked_sub(CONFIRM_GUARD).unwrap();
+    pass_guard(bench);
 }
 
 fn is_asking(bench: &Bench) -> bool {
@@ -120,7 +120,7 @@ fn only_a_later_press_at_the_console_opens_nand_again() {
     bench.nav.ask_since = Instant::now();
     bench.press(Key::B);
     assert!(is_asking(&bench) && !is_open(&bench), "the press that left Settings");
-    bench.nav.ask_since -= CONFIRM_GUARD;
+    pass_guard(&mut bench);
     bench.press(Key::B);
     assert!(!is_asking(&bench) && is_open(&bench));
     edit(&mut bench, &Settings { port: 8080, ..open() });

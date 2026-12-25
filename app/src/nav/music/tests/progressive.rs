@@ -1,8 +1,6 @@
 use std::sync::atomic::Ordering;
-use std::time::{Duration, Instant};
 
 use server::browse::DirStatsCache;
-use server::lock::LockExt;
 use server::music::player::Status;
 use server::platform::Fs;
 use server::state::{Job, JobEnd, Kind, Reach, Subject};
@@ -14,34 +12,32 @@ use super::caching::{SpyFs, ended_job, spied_music};
 use super::ux::make_wav;
 use super::{ended, top};
 use crate::language;
-use crate::tests::{Bench, answered, settled, wav};
+use crate::tests::{Bench, answered, settled, wait_until, wav};
 use crate::whole::FsExt;
 
 /// Ticks until Phase 0 shallow read finishes off-thread.
 fn finish_phase0(bench: &mut Bench) {
-    let limit = Instant::now() + Duration::from_secs(2);
-    while bench.nav.music.listing.is_none() && Instant::now() < limit {
-        bench.nav.tick(&bench.app, true);
-        std::thread::sleep(Duration::from_millis(2));
-    }
-    assert!(bench.nav.music.listing.is_some(), "shallow read did not finish");
+    wait_until(
+        || {
+            bench.nav.tick(&bench.app, true);
+            bench.nav.music.listing.is_some()
+        },
+        "shallow read did not finish",
+    );
+    bench.fake.workers.settle();
 }
 
 /// Waits until the music open lane has a result ready.
+#[track_caller]
 fn wait_read(bench: &Bench) {
-    let limit = Instant::now() + Duration::from_secs(2);
-    while !bench.nav.music.reading.has_result() && Instant::now() < limit {
-        std::thread::sleep(Duration::from_millis(2));
-    }
+    bench.fake.workers.settle();
     assert!(bench.nav.music.reading.has_result(), "shallow read did not finish");
 }
 
 /// Waits until one background enrichment micro-batch finishes.
+#[track_caller]
 fn wait_enrich(bench: &Bench) {
-    let limit = Instant::now() + Duration::from_secs(2);
-    while !bench.nav.music.enriching.has_result() && Instant::now() < limit {
-        std::thread::sleep(Duration::from_millis(2));
-    }
+    bench.fake.workers.settle();
     assert!(bench.nav.music.enriching.has_result(), "enrichment step did not finish");
 }
 
@@ -64,8 +60,7 @@ fn phase_zero_shows_pending_immediately_and_plays_unprobed_song_before_enrichmen
     let opens_after_phase0 = spy.opens();
 
     // Pause Phase 1 enrichment while displaying Phase 0 frame.
-    let pause = bench.fake.lane_pause.clone();
-    let guard = pause.locked();
+    let guard = bench.fake.lane_pause.hold();
     bench.tap(Touch::Tab(Tab::Music));
     let Top::Files(list) = top(&mut bench) else { panic!("expected instant Phase 0 list") };
     assert_eq!(spy.lists(), lists_after_phase0, "no extra card lists during Phase 0 display");
@@ -118,28 +113,28 @@ fn visible_first_probing_updates_viewport_first_keeps_sort_stable_then_resorts()
     bench.fake.lanes_apart.store(true, Ordering::Relaxed);
     finish_phase0(&mut bench);
     let pause = bench.fake.lane_pause.clone();
-    let guard = pause.locked();
+    let guard = pause.hold();
     bench.tap(Touch::Tab(Tab::Music));
     bench.screens();
-    // Scroll down to row 10 before probing completes.
-    for _ in 0..10 {
+    // The last row: two batches in order never reach it.
+    for _ in 0..13 {
         bench.press(Key::Down);
     }
     // Wait for first batch, then pause after scrolling down.
     drop(guard);
     wait_enrich(&bench);
-    let guard = pause.locked();
+    let guard = pause.hold();
     bench.screens();
-    // Next batch prioritizes cursor row 10 first.
+    // Next batch probes the cursor row first.
     drop(guard);
     wait_enrich(&bench);
-    let guard = pause.locked();
+    let guard = pause.hold();
     bench.screens();
     let listing = bench.nav.music.listing.as_ref().unwrap();
-    assert!(listing.songs[10].is_probed(), "cursor row probed in visible-first batch");
-    assert_eq!(listing.songs[10].track.title, "Song 04");
+    assert!(listing.songs[13].is_probed(), "cursor row probed in visible-first batch");
+    assert_eq!(listing.songs[13].track.title, "Song 01");
     assert!(listing.has_unprobed_songs(), "remaining songs still unprobed");
-    assert_eq!(listing.songs[10].name, "file_10.wav", "no jump under cursor while probing");
+    assert_eq!(listing.songs[13].name, "file_13.wav", "no jump under cursor while probing");
 
     // Settle remaining songs: list re-sorts and cursor follows.
     drop(guard);
@@ -152,7 +147,7 @@ fn visible_first_probing_updates_viewport_first_keeps_sort_stable_then_resorts()
     let at = bench.nav.music.cursor.cursor();
     let listing = bench.nav.music.listing.as_ref().unwrap();
     assert_eq!(listing.songs[0].track.title, "Song 01", "settled list sorted by track number");
-    assert_eq!(listing.songs[at].track.title, "Song 04", "cursor followed selected song across resort");
+    assert_eq!(at, 0, "cursor followed selected song across resort");
 }
 
 #[test]
@@ -175,17 +170,23 @@ fn live_tree_walk_ticks_incrementally_and_cancels_instantly_on_navigation() {
     bench.fake.lanes_apart.store(true, Ordering::Relaxed);
     finish_phase0(&mut bench);
     let pause = bench.fake.lane_pause.clone();
-    let guard = pause.locked();
+    let guard = pause.hold();
     bench.tap(Touch::Tab(Tab::Music));
     let Top::Files(initial) = top(&mut bench) else { panic!("expected list") };
     assert_eq!(initial.rows.rows[0].meta, language::PENDING);
     assert!(initial.is_busy);
 
-    // Step 1 ticks a partial count while staying busy.
-    drop(guard);
-    wait_enrich(&bench);
-    let guard = pause.locked();
-    let Top::Files(mid) = top(&mut bench) else { panic!("expected mid-tick list") };
+    // Steps tick a partial count while staying busy.
+    let mut guard = guard;
+    let mid = loop {
+        drop(guard);
+        wait_enrich(&bench);
+        guard = pause.hold();
+        let Top::Files(mid) = top(&mut bench) else { panic!("expected mid-tick list") };
+        if !mid.is_busy || mid.rows.rows[0].meta.contains("song") {
+            break mid;
+        }
+    };
     assert!(mid.is_busy);
     assert!(
         mid.rows.rows[0].meta.contains(language::PENDING),
@@ -269,8 +270,7 @@ fn bulk_dirty_keeps_last_counts_visible_and_direct_visit_self_heals_ancestors() 
 
     // Pause background re-walk so we can observe targeted dirty state.
     bench.fake.lanes_apart.store(true, Ordering::Relaxed);
-    let pause = bench.fake.lane_pause.clone();
-    let guard = pause.locked();
+    let guard = bench.fake.lane_pause.hold();
     spy.remove_file("/music/Radios/StationA/a.wav").unwrap();
     ended_job(
         &bench.app.state,
@@ -284,12 +284,13 @@ fn bulk_dirty_keeps_last_counts_visible_and_direct_visit_self_heals_ancestors() 
 
     // Release background refresh and re-walk: Radios settles to 1 song.
     drop(guard);
-    let limit = Instant::now() + Duration::from_secs(2);
-    while (!bench.nav.music.reading.is_free() || bench.nav.music.is_enriching()) && Instant::now() < limit {
-        bench.screens();
-        std::thread::sleep(Duration::from_millis(2));
-    }
-    assert!(!bench.nav.music.is_enriching(), "re-walk did not settle");
+    wait_until(
+        || {
+            bench.screens();
+            bench.nav.music.reading.is_free() && !bench.nav.music.is_enriching()
+        },
+        "re-walk did not settle",
+    );
     let Top::Files(recounted) = top(&mut bench) else { panic!("expected list") };
     assert_eq!(recounted.rows.rows[0].meta, "1 song");
 

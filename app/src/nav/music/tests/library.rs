@@ -1,5 +1,3 @@
-use std::time::Instant;
-
 use server::music::playlists::Playlists;
 use server::paths;
 use ui::Label;
@@ -9,9 +7,8 @@ use super::ux::make_wav;
 use super::{names, read_ahead, rows, top};
 use crate::buttons::Buttons;
 use crate::language;
-use crate::nav::tests::on;
+use crate::nav::tests::{on, pass_guard};
 use crate::nav::{Flow, Keys};
-use crate::period::CONFIRM_GUARD;
 use crate::tests::{Bench, settled, wav};
 use crate::whole::FsExt;
 
@@ -280,7 +277,7 @@ fn playlists_view_protects_favorites_reorders_renames_and_deletes() {
         bench.press(Key::Down);
     }
     bench.press(Key::A);
-    bench.nav.ask_since = Instant::now().checked_sub(CONFIRM_GUARD).unwrap();
+    pass_guard(&mut bench);
     bench.press(Key::Y);
     assert_eq!(
         names(&mut bench),

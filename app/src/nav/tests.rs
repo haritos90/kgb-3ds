@@ -13,18 +13,19 @@ use std::time::{Duration, Instant};
 
 use server::config::registry::{HEADINGS, LIST};
 use server::config::{Filter, Settings};
-use ui::model::{Bottom, Key, Prompt, Tab, Top, Touch, WebAccess};
+use ui::model::{Bottom, FileList, Key, Prompt, Tab, Top, Touch, WebAccess};
 use ui::slide::{Toward, Turn};
 
 use crate::buttons::Buttons;
 use crate::language;
+use crate::nav::Nav;
 use crate::nav::code::tests::{pinned, serving};
 use crate::nav::files::actions::{Action, position};
 use crate::nav::home::clock;
 use crate::nav::{Flow, Keys};
 use crate::period::CONFIRM_GUARD;
 use crate::remote::Source;
-use crate::tests::{Bench, answered};
+use crate::tests::{Bench, PATIENCE, answered, wait_some};
 use crate::whole::FsExt;
 
 /// A start that asks nothing, on `tab`, chosen by touch.
@@ -44,18 +45,21 @@ pub(super) fn files(name: &str, files: &[&str]) -> Bench {
     bench
 }
 
+/// The Files list, once its folder is read.
+fn file_list(bench: &mut Bench) -> FileList {
+    let list = |top| if let Top::Files(list) = top { Some(list) } else { None };
+    wait_some(|| list(bench.screens().0.body), "not the file list")
+}
+
 /// The names the Files list shows.
 pub(super) fn listed(bench: &mut Bench) -> Vec<String> {
-    let (top, _) = bench.screens();
-    let Top::Files(list) = top.body else { panic!("not the file list") };
-    list.rows.rows.iter().map(|row| row.name.clone()).collect()
+    file_list(bench).rows.rows.into_iter().map(|row| row.name).collect()
 }
 
 /// The name at the Files cursor.
 pub(super) fn at_cursor(bench: &mut Bench) -> String {
-    let (top, _) = bench.screens();
-    let Top::Files(list) = top.body else { panic!("not the file list") };
-    list.rows.cursor.map(|at| list.rows.rows[at].name.clone()).expect("a cursor")
+    let mut rows = file_list(bench).rows;
+    rows.cursor.map(|at| rows.rows.swap_remove(at).name).expect("a cursor")
 }
 
 /// Puts the Files cursor on `name`.
@@ -74,7 +78,14 @@ pub(super) fn choose(bench: &mut Bench, name: &str, action: Action) -> Flow {
 
 /// Lets the wait after a change of screen pass.
 pub(crate) fn pass_guard(bench: &mut Bench) {
-    bench.nav.ask_since = Instant::now().checked_sub(CONFIRM_GUARD).unwrap();
+    bench.nav.ask_since = Instant::now().checked_sub(CONFIRM_GUARD + PATIENCE).unwrap();
+}
+
+/// Holds a guard not passed yet, however slow the test.
+pub(crate) fn keep_guard(nav: &mut Nav) {
+    if nav.ask_since + PATIENCE > Instant::now() {
+        nav.ask_since = Instant::now() + PATIENCE;
+    }
 }
 
 /// Presses `key` once the open prompt's guard is over.
@@ -199,8 +210,8 @@ fn updated_notes_stay_while_the_server_answers_until_a_face_button_closes_them()
     BufReader::new(stream).read_line(&mut line).unwrap();
     assert!(line.starts_with("HTTP/1.1 200 "), "{line}");
     assert!(bench.nav.notes.is_some(), "the request leaves the notes open");
-    std::thread::sleep(Duration::from_secs(3));
-    assert!(matches!(bench.screens().0.body, Top::Reader(_)), "still shown after the old countdown");
+    let later = Instant::now() + Duration::from_secs(60);
+    assert!(matches!(bench.screens_at(later).0.body, Top::Reader(_)), "still shown after a minute");
     assert!(bench.nav.notes.is_some());
     bench.press(Key::A);
     assert!(bench.nav.notes.is_none(), "a console face button closes the notes");

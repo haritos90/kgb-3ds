@@ -21,9 +21,10 @@ use ui::Canvas;
 use ui::model::{AddedList, AddedPanel, AddedStore, Opens, StoreCheck, StoreRow};
 use ui::screens::{BOTTOM, TOP, draw_bottom, draw_top};
 
-use super::placing::{asked, finish, lines, on_card, page, placed_over, prompt, run, wait_until};
+use super::placing::{asked, finish, lines, on_card, page, placed_over, prompt, run};
 use super::*;
 use crate::nav::tests::answer;
+use crate::tests::wait_until;
 
 pub(super) const LINK: &str = "https://apps.example.com/shelf.unistore";
 pub(super) const SHELF: &str = "Harbor Shelf";
@@ -147,6 +148,8 @@ fn shop(test: &str, apps: &[Sold]) -> Bench {
 fn shop_on(card: Arc<dyn Fs>, apps: &[Sold]) -> Bench {
     let bodies: [(&str, &[u8]); 1] = [("lantern.3dsx", b"homebrew's")];
     let mut bench = placed_over(card, &[placing::lantern("")], &bodies, &unchecked());
+    // The cursor rests only where a test says so.
+    bench.hold_clock();
     for app in apps {
         let file = place_of(&app.name);
         serve(&bench, &format!("{FILES}/{}", server::paths::name(&file)), app.name.as_bytes());

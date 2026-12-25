@@ -14,7 +14,7 @@ use crate::language;
 use crate::note::Note;
 use crate::period::{HOME_PEEK, TYPING};
 use crate::platform::Behind;
-use crate::tests::{Bench, Fake, ReadOnly, answered, card};
+use crate::tests::{Bench, Fake, ReadOnly, answered, card, wait_until};
 use crate::whole::FsExt;
 
 mod nand_programs;
@@ -133,14 +133,6 @@ fn a_pin_set_by_hand_is_told_only_once_the_file_no_longer_holds_it() {
     }
 }
 
-fn wait_until(mut done: impl FnMut() -> bool, what: &str) {
-    let deadline = Instant::now() + std::time::Duration::from_secs(5);
-    while !done() {
-        assert!(Instant::now() < deadline, "{what}");
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
-}
-
 #[test]
 fn tick_saves_network_settings_off_thread_and_coalesces_concurrent_edits() {
     use std::sync::atomic::Ordering;
@@ -176,7 +168,8 @@ fn tick_saves_network_settings_off_thread_and_coalesces_concurrent_edits() {
 
     // Once saved, one follow-up write stores the latest state.
     slow.write_gate.release();
-    wait_until(|| bench.app.has_server_news(), "first save never finished");
+    bench.fake.workers.settle();
+    assert!(bench.app.has_server_news(), "the first save tells");
     bench.app.tick(false);
     wait_until(|| !bench.app.is_settling(), "follow-up save never finished");
     assert_eq!(slow.write_gate.calls(), before + 2);
@@ -209,11 +202,8 @@ fn shut_down_flushes_pending_network_settings_synchronously() {
 }
 
 #[test]
-#[expect(clippy::disallowed_methods, reason = "host test spawns helper thread")]
 fn shut_down_waits_for_active_save_and_flushes_newer_network_edit() {
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicBool, Ordering};
-    use std::time::Duration;
+    use std::sync::atomic::Ordering;
 
     use server::config::WebTheme;
     use server::time::Formats;
@@ -238,17 +228,7 @@ fn shut_down_waits_for_active_save_and_flushes_newer_network_edit() {
 
     // Queue a newer edit while the first write blocks.
     bench.app.state.change_settings(|settings| settings.web_theme = newer);
-    let released = Arc::new(AtomicBool::new(false));
-    let (gate_slow, gate_flag) = (slow.clone(), released.clone());
-    let releaser = std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(60));
-        gate_flag.store(true, Ordering::Release);
-        gate_slow.write_gate.release();
-    });
-
-    bench.app.shut_down();
-    assert!(released.load(Ordering::Acquire), "shut_down did not wait for active save");
-    releaser.join().unwrap();
+    assert!(slow.write_gate.holds(|| bench.app.shut_down()), "shut_down did not wait for active save");
     wait_until(|| !bench.app.is_settling(), "active save worker never settled");
     assert_eq!(slow.write_gate.calls(), before + 2);
     let loaded = Settings::load(slow.as_ref(), Formats::default()).settings;
@@ -385,7 +365,8 @@ fn update_settings_and_apply_save_off_thread_and_coalesce() {
     assert!(bench.app.saver.has_unsaved());
 
     slow.write_gate.release();
-    wait_until(|| bench.app.has_server_news(), "first local save never finished");
+    bench.fake.workers.settle();
+    assert!(bench.app.has_server_news(), "the first save tells");
     bench.app.tick(false);
     wait_until(|| !bench.app.is_settling(), "follow-up local save never finished");
     assert_eq!(slow.write_gate.calls(), before + 2);
@@ -413,7 +394,7 @@ fn enabling_nand_opens_storages_off_thread_and_drops_stale_opens() {
     bench.fake.lanes_apart.store(true, Ordering::Relaxed);
 
     let pause = bench.fake.lane_pause.clone();
-    let held = pause.locked();
+    let held = pause.hold();
     let with_nand = Settings { is_debug: true, is_nand_on: true, ..bench.app.state.settings() };
     bench.app.apply(&with_nand);
     // Main thread returns immediately without swapping NAND yet.
@@ -429,7 +410,7 @@ fn enabling_nand_opens_storages_off_thread_and_drops_stale_opens() {
     let without_nand = Settings { is_nand_on: false, ..bench.app.state.settings() };
     bench.app.apply(&without_nand);
     assert!(!bench.app.storages.has(Storage::CtrNand));
-    let held = pause.locked();
+    let held = pause.hold();
     bench.app.apply(&with_nand);
     bench.app.apply(&without_nand);
     drop(held);

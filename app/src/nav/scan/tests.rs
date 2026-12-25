@@ -20,14 +20,13 @@ use crate::language;
 use crate::nav::Flow;
 use crate::nav::confirm::Ask;
 use crate::nav::files::prompts::Blocked;
-use crate::period::{CONFIRM_GUARD, SCAN_FOUND_SHOWN, SCAN_PICTURE_WAIT};
+use crate::nav::tests::pass_guard;
+use crate::period::{SCAN_FOUND_SHOWN, SCAN_PICTURE_WAIT};
 use crate::platform::{Ended, PIXELS, UpdateStage};
-use crate::tests::{Bench, Lens, answered, code_picture};
+use crate::tests::{Bench, Lens, answered, code_picture, wait_some, wait_until};
 
 const MOMENT: Duration = Duration::from_millis(1);
 const THIS_FILE: &str = "nav/scan/tests.rs";
-/// Long enough for a reader thread on a busy machine.
-const PATIENT: Duration = Duration::from_secs(20);
 const LINK: &str = "http://192.168.1.20/lantern-quest.cia";
 const CORNERS: [Corner; 4] =
     [Corner { x: 120, y: 40 }, Corner { x: 280, y: 44 }, Corner { x: 276, y: 200 }, Corner { x: 118, y: 196 }];
@@ -196,7 +195,7 @@ pub fn chooser(name: &str) -> Bench {
 }
 
 fn unguarded(bench: &mut Bench) {
-    bench.nav.ask_since = Instant::now().checked_sub(CONFIRM_GUARD).unwrap();
+    pass_guard(bench);
 }
 
 /// The open prompt's title.
@@ -228,25 +227,14 @@ fn exchange(bench: &Bench) -> Weak<Exchange> {
     bench.nav.scan.open.as_ref().map(|scan| Arc::downgrade(&scan.exchange)).expect("an open scan")
 }
 
-/// Whether the reader thread let go in time.
-fn is_let_go(exchange: &Weak<Exchange>) -> bool {
-    let began = Instant::now();
-    while exchange.strong_count() > 0 && began.elapsed() < PATIENT {
-        std::thread::yield_now();
-    }
-    exchange.strong_count() == 0
+/// Waits until the reader thread lets go.
+fn until_let_go(exchange: &Weak<Exchange>) {
+    wait_until(|| exchange.strong_count() == 0, "the reader thread keeps the scan");
 }
 
 /// Draws until the scan's ending opens a prompt.
 fn until_asked(bench: &mut Bench) -> String {
-    let began = Instant::now();
-    loop {
-        if let Some(title) = asked(bench) {
-            return title;
-        }
-        assert!(began.elapsed() < PATIENT, "nothing read");
-        std::thread::yield_now();
-    }
+    wait_some(|| asked(bench), "nothing read")
 }
 
 #[test]
@@ -258,7 +246,7 @@ fn remote_installs_scan_opens_both_screens_and_b_goes_back_to_its_chooser() {
     let reader = exchange(&bench);
     bench.press(Key::B);
     assert!(!bench.fake.lens.is_open());
-    assert!(is_let_go(&reader));
+    until_let_go(&reader);
     assert!(is_chooser(&mut bench));
 }
 
@@ -336,7 +324,8 @@ fn a_scanned_link_is_asked_about_as_a_typed_one() {
     bench.fake.lens.show(pixels.clone());
     assert_eq!(until_asked(&mut bench), "Install?");
     assert!(matches!(&bench.nav.ask, Some(Ask::InstallLinks { links }) if links == &[LINK]));
-    assert!(!bench.fake.lens.is_open() && is_let_go(&reader));
+    assert!(!bench.fake.lens.is_open());
+    until_let_go(&reader);
     assert_eq!(Arc::strong_count(&pixels), 1, "a picture outlived the scan");
     assert!(bench.nav.scan.open.is_none());
     assert_eq!(bench.fake.lens.opens(), 1);
@@ -369,17 +358,14 @@ fn the_choosers_key_line_leaves_keys_to_its_buttons() {
 /// The hint after the next read of `pixels`.
 fn read_once(bench: &mut Bench, pixels: &Arc<[u16]>) -> String {
     let reads = |bench: &Bench| bench.nav.scan.open.as_ref().map(|scan| scan.exchange.reads());
-    let (before, began) = (reads(bench), Instant::now());
+    let before = reads(bench);
     bench.fake.lens.show(pixels.clone());
-    loop {
+    let hint = |bench: &mut Bench| {
         let (_, bottom) = bench.screens();
         let Bottom::Scan(card) = bottom.body else { panic!("the scan ended") };
-        if reads(bench) != before {
-            return card.hint.text;
-        }
-        assert!(began.elapsed() < PATIENT, "nothing read");
-        std::thread::yield_now();
-    }
+        (reads(bench) != before).then_some(card.hint.text)
+    };
+    wait_some(|| hint(bench), "nothing read")
 }
 
 /// Every line of the log so far.

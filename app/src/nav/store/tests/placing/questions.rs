@@ -9,7 +9,9 @@ use ui::screens::Point;
 use super::removals::paused;
 use super::*;
 use crate::nav::store::orders::Wanted;
-use crate::nav::tests::presses::{Hands, spot, wait_out_the_guard};
+use crate::nav::tests::pass_guard;
+use crate::nav::tests::presses::{Hands, spot};
+use crate::tests::wait_until;
 
 /// A run that asks as `steps` say, once let go.
 fn about_to_ask(test: &str, steps: &[String]) -> (Bench, Arc<AtomicBool>) {
@@ -38,7 +40,7 @@ fn a_button_down_before_a_question_loses_nothing_for_good() {
     let mut hands = Hands::default();
     hands.hold(&mut bench, Key::Y);
     assert_eq!(asked(&mut bench).expect("the question").title, "The store asks");
-    wait_out_the_guard();
+    pass_guard(&mut bench);
     hands.lift(&mut bench, Key::Y);
     assert!(asked(&mut bench).is_some(), "the lift answered");
     answer(&mut bench, Key::B);
@@ -60,7 +62,7 @@ fn a_finger_down_before_a_question_answers_nothing() {
     assert!(asked(&mut bench).is_some());
     let after = spot(&bench.screens().1, Key::Y);
     assert!([before, after].iter().all(|spots| spots.contains(&(x, y))), "a spot that acts as Y on both");
-    wait_out_the_guard();
+    pass_guard(&mut bench);
     hands.touch(&mut bench, None);
     assert!(asked(&mut bench).is_some(), "the lift answered");
     answer(&mut bench, Key::B);

@@ -6,6 +6,7 @@ use server::store::follow::Phase;
 use super::*;
 use crate::nav::Beacon;
 use crate::platform::{Glow, Pattern};
+use crate::tests::wait_until;
 
 /// Lantern's run at its first question, the light on.
 fn asking(test: &str, count: usize) -> Bench {

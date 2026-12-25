@@ -3,6 +3,7 @@
 use server::store::follow::Phase;
 
 use super::*;
+use crate::nav::tests::pass_guard;
 
 /// A page's press of `key`.
 fn press_from_page(bench: &mut Bench, key: Key) {
@@ -16,7 +17,7 @@ fn a_page_moves_the_consoles_y_to_no_other_script() {
     let mut bench = placed("store-page-row", &[lantern(&more)], &[("lantern.3dsx", b"new"), ("other", b"other")]);
     option(&mut bench, "Install");
     prompt(&mut bench);
-    std::thread::sleep(crate::period::CONFIRM_GUARD);
+    pass_guard(&mut bench);
     press_from_page(&mut bench, Key::Down);
     // The person still sees the first row chosen.
     bench.press(Key::Y);

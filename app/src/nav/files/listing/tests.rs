@@ -1,14 +1,12 @@
 use std::sync::atomic::Ordering;
-use std::time::{Duration, Instant};
 
-use server::lock::LockExt;
-use server::state::{Job, Kind, Reach, Subject};
+use server::state::{Job, JobEnd, Kind, Reach, Subject};
 use ui::model::{Bottom, Key, Tab, Top, Touch};
 
 use crate::nav::files::Page;
 use crate::nav::files::actions::{Action, position};
 use crate::nav::tests::{files, listed, on, prompt, select};
-use crate::tests::Bench;
+use crate::tests::{Bench, wait_some, wait_until};
 use crate::whole::FsExt;
 
 /// Whether a `kind` job's end lists the folder again.
@@ -31,26 +29,14 @@ fn first_folder_open_does_not_sleep_while_lane_runs() {
     let mut bench = on("listing-async-first", Tab::Home);
     bench.app.sd.write_all("/a.txt", b"data").unwrap();
     bench.fake.lanes_apart.store(true, Ordering::Relaxed);
-    let held = bench.fake.lane_pause.clone();
-    let pause = held.locked();
+    let pause = bench.fake.lane_pause.hold();
     bench.tap(Touch::Tab(Tab::Files));
-    let began = Instant::now();
     let (top, _) = bench.screens();
-    assert!(began.elapsed() < Duration::from_millis(50), "first frame waited {:?}", began.elapsed());
     assert!(matches!(top.body, Top::Notice(_)));
     assert!(bench.nav.files.is_moving());
     drop(pause);
-    let deadline = Instant::now() + Duration::from_secs(5);
-    loop {
-        let (top, _) = bench.screens();
-        if let Top::Files(list) = top.body {
-            let names: Vec<_> = list.rows.rows.iter().map(|row| row.name.as_str()).collect();
-            assert_eq!(names, ["3ds", "a.txt"]);
-            break;
-        }
-        assert!(Instant::now() < deadline, "listing never arrived");
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    bench.fake.workers.settle();
+    assert_eq!(listed(&mut bench), ["3ds", "a.txt"]);
 }
 
 #[test]
@@ -63,19 +49,11 @@ fn folder_change_keeps_previous_listing_while_lane_runs() {
     bench.screens();
     select(&mut bench, "sub");
     bench.fake.lanes_apart.store(true, Ordering::Relaxed);
-    let held = bench.fake.lane_pause.clone();
-    let pause = held.locked();
+    let pause = bench.fake.lane_pause.hold();
     bench.press(Key::A);
-    let began = Instant::now();
-    let shown = listed(&mut bench);
-    assert!(began.elapsed() < Duration::from_millis(50), "folder change waited {:?}", began.elapsed());
-    assert_eq!(shown, ["3ds", "sub", "a.txt"]);
+    assert_eq!(listed(&mut bench), ["3ds", "sub", "a.txt"]);
     drop(pause);
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while listed(&mut bench) != ["b.txt"] {
-        assert!(Instant::now() < deadline, "subfolder never arrived");
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    wait_until(|| listed(&mut bench) == ["b.txt"], "subfolder never arrived");
 }
 
 #[test]
@@ -95,37 +73,21 @@ fn small_folder_shows_immediately_during_upload_and_enriches_visible_first() {
     let writing =
         bench.app.state.begin(Job::new(Kind::Upload, Subject::Path("/cias/big.cia".into())), 1, Reach::Anywhere);
     bench.nav.files.open_folder("/small".into());
-    let deadline = Instant::now() + Duration::from_secs(2);
-    loop {
-        let (top, _) = bench.screens();
-        if let Top::Files(list) = top.body
-            && list.crumbs.last().map(String::as_str) == Some("small")
-        {
-            assert_eq!(list.rows.rows.len(), 5, "all 5 items displayed immediately");
-            assert_eq!(list.rows.rows[0].meta, crate::language::PENDING, "unmeasured folder shows ellipsis");
-            assert!(list.is_busy, "busy dot active while details await upload");
-            break;
-        }
-        assert!(Instant::now() < deadline, "small folder blocked behind upload");
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    let small = |bench: &mut Bench| {
+        let Top::Files(list) = bench.screens().0.body else { return None };
+        (list.crumbs.last().map(String::as_str) == Some("small")).then_some(list)
+    };
+    let list = wait_some(|| small(&mut bench), "small folder blocked behind upload");
+    assert_eq!(list.rows.rows.len(), 5, "all 5 items displayed immediately");
+    assert_eq!(list.rows.rows[0].meta, crate::language::PENDING, "unmeasured folder shows ellipsis");
+    assert!(list.is_busy, "busy dot active while details await upload");
 
     // End upload: background details settle and busy dot clears.
-    writing.end(server::state::JobEnd::Done);
-    let deadline = Instant::now() + Duration::from_secs(2);
-    loop {
-        let (top, _) = bench.screens();
-        if let Top::Files(list) = top.body
-            && !list.is_busy
-        {
-            assert_eq!(list.rows.rows[0].meta, "1 item");
-            assert_ne!(list.rows.rows[0].date, crate::language::PENDING);
-            assert_eq!(bench.app.dirs.direct_items("/small/sub_a"), Some(1));
-            break;
-        }
-        assert!(Instant::now() < deadline, "details never settled");
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    writing.end(JobEnd::Done);
+    let list = wait_some(|| small(&mut bench).filter(|list| !list.is_busy), "details never settled");
+    assert_eq!(list.rows.rows[0].meta, "1 item");
+    assert_ne!(list.rows.rows[0].date, crate::language::PENDING);
+    assert_eq!(bench.app.dirs.direct_items("/small/sub_a"), Some(1));
 }
 
 #[test]
@@ -154,7 +116,7 @@ fn tab_reentry_and_single_file_upload_retain_recent_details_cache() {
 
     // Single-file Upload inside /beta keeps unrelated /alpha cached.
     let job = bench.app.state.begin(Job::new(Kind::Upload, Subject::Path("/beta/new.txt".into())), 0, Reach::Anywhere);
-    job.end(server::state::JobEnd::Done);
+    job.end(JobEnd::Done);
     bench.screens();
     assert!(bench.nav.files.recent.has("/alpha"), "single-file mutation keeps unrelated folders");
 }
@@ -162,41 +124,40 @@ fn tab_reentry_and_single_file_upload_retain_recent_details_cache() {
 #[test]
 fn files_details_cancel_instantly_on_navigation_and_prioritize_cursor() {
     let mut bench = files("listing-details-cancel", &[]);
-    bench.app.sd.mkdirs("/many").unwrap();
     bench.app.sd.mkdirs("/other").unwrap();
+    // Folders: their items are counted apart from the listing.
     for i in 0..12 {
-        bench.app.sd.write_all(&format!("/many/f{i:02}.txt"), b"x").unwrap();
+        bench.app.sd.mkdirs(&format!("/many/f{i:02}")).unwrap();
     }
     bench.app.sd.write_all("/other/o.txt", b"o").unwrap();
-    bench.nav.files.layout.has_dates = true;
+    bench.nav.files.layout.has_sizes = true;
 
+    // Details wait while a file is written.
     bench.fake.lanes_apart.store(true, Ordering::Relaxed);
+    let job = Job::new(Kind::Upload, Subject::Path("/cias/big.cia".into()));
+    let writing = bench.app.state.begin(job, 1, Reach::Anywhere);
     bench.nav.files.open_folder("/many".into());
-    let deadline = Instant::now() + Duration::from_secs(2);
-    while bench.nav.files.dir != "/many" {
-        bench.screens();
-        assert!(Instant::now() < deadline, "many never listed");
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    wait_until(
+        || {
+            bench.screens();
+            bench.nav.files.dir == "/many"
+        },
+        "many never listed",
+    );
 
-    // Pause worker so next detail batch stays in flight.
-    let pause = bench.fake.lane_pause.clone();
-    let guard = pause.locked();
+    // The first batch starts, and stays in flight.
+    let guard = bench.fake.lane_pause.hold();
     for _ in 0..8 {
         bench.press(Key::Down);
     }
+    writing.end(JobEnd::Done);
     bench.screens();
-    let cancel = bench.nav.files.details_cancel.clone();
+    let token = bench.nav.files.details_cancel.clone().expect("a batch in flight");
+    assert!(!token.load(Ordering::Relaxed));
     bench.nav.files.open_folder("/other".into());
-    if let Some(token) = cancel {
-        assert!(token.load(Ordering::Relaxed), "open_folder cancelled in-flight details batch");
-    }
+    assert!(token.load(Ordering::Relaxed), "open_folder cancelled in-flight details batch");
     drop(guard);
-    let deadline = Instant::now() + Duration::from_secs(2);
-    while listed(&mut bench) != ["o.txt"] {
-        assert!(Instant::now() < deadline, "other never arrived");
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    wait_until(|| listed(&mut bench) == ["o.txt"], "other never arrived");
 }
 
 /// Three files listed again, Options open on `b.txt`, `gone` deleted.

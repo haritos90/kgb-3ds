@@ -7,8 +7,8 @@ use server::storage::VIEWS_FILE;
 use ui::model::StoreSection;
 
 use super::games::{gamed, place};
-use super::placing::wait_until;
 use super::*;
+use crate::tests::wait_until;
 
 /// Closes `bench` as leaving KGB does; its card.
 pub(super) fn close(mut bench: Bench) -> Arc<dyn Fs> {

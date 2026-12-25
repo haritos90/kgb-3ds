@@ -102,7 +102,7 @@ fn judging() -> Screens {
 
 /// A state a page watches; its keyframe is asked.
 fn watched(state: &Arc<State>) {
-    let ask = Ask { watcher: 1, since: 0, until: Instant::now() };
+    let ask = Ask { watcher: 1, since: 0, until: state.now() };
     assert!(matches!(state.watch(ask, &|| true), Watch::Nothing));
 }
 
@@ -129,7 +129,7 @@ impl Page {
 
     /// Reads the answer since `since`; whether it shows `screens`, covered.
     fn read(&mut self, state: &Arc<State>, since: u32, screens: &Screens) -> (Header, bool) {
-        let ask = Ask { watcher: self.watcher, since, until: Instant::now() };
+        let ask = Ask { watcher: self.watcher, since, until: state.now() };
         let Watch::Answer(answer) = state.watch(ask, &|| true) else { panic!("no picture") };
         let target = Target { shape: mirror::TOP, pixels: &mut self.top };
         let header =

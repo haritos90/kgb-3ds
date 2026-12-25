@@ -20,6 +20,7 @@ use ui::model::{BottomScreen, Key, TopScreen, Touch};
 use super::{Fake, trusted};
 use crate::app::App;
 use crate::buttons::Buttons;
+use crate::nav::tests::keep_guard;
 use crate::nav::{Flow, Frame, Keys, Nav};
 use crate::platform::Platform;
 use crate::view::View;
@@ -155,7 +156,8 @@ impl Bench {
         Bench::with(App::trusting(fake.clone(), sd, trusted()), fake)
     }
 
-    fn with(mut app: App, fake: Arc<Fake>) -> Bench {
+    /// The screens of `app`, which runs on `fake`.
+    pub fn with(mut app: App, fake: Arc<Fake>) -> Bench {
         // Other tests' jobs must not wake this app.
         app.signals = Box::leak(Box::default());
         // The console starts lit.
@@ -181,6 +183,7 @@ impl Bench {
     }
 
     pub fn keys(&mut self, keys: &Keys) -> Flow {
+        keep_guard(&mut self.nav);
         self.nav.handle(&mut self.app, &self.view, keys)
     }
 
@@ -196,7 +199,12 @@ impl Bench {
     }
 
     pub fn screens(&mut self) -> (TopScreen, BottomScreen) {
-        self.screens_at(Instant::now())
+        self.screens_at(self.app.state.now())
+    }
+
+    /// No time passes for the app from here on.
+    pub fn hold_clock(&self) {
+        self.app.state.hold_clock(Some(Instant::now()));
     }
 
     /// Both screens as a frame built at `now` shows them.

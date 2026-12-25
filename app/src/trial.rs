@@ -180,23 +180,14 @@ impl Proof {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicBool, Ordering};
-    use std::time::{Duration, Instant};
+    use std::sync::atomic::Ordering;
 
     use server::card::dirs;
     use server::time::Formats;
 
     use super::*;
-    use crate::tests::{Bench, Fake, SlowFs, answered, card as fresh};
+    use crate::tests::{Bench, Fake, SlowFs, answered, card as fresh, wait_until};
     use crate::whole::FsExt;
-
-    fn wait_until(done: impl Fn() -> bool, what: &str) {
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while !done() {
-            assert!(Instant::now() < deadline, "{what}");
-            std::thread::sleep(Duration::from_millis(5));
-        }
-    }
 
     fn setup(name: &str) -> (Arc<SlowFs>, Bench, Proof) {
         let raw = fresh(name);
@@ -249,7 +240,6 @@ mod tests {
     }
 
     #[test]
-    #[expect(clippy::disallowed_methods, reason = "host test spawns helper thread")]
     fn finish_waits_for_in_flight_counted_write_and_records_ok() {
         let (slow, bench, mut proof) = setup("trial-finish-counted");
         bench.app.state.note_accepted();
@@ -260,17 +250,7 @@ mod tests {
         wait_until(|| slow.write_gate.calls() == before + 1, "counted write never started");
         bench.app.state.note_heard();
 
-        let released = Arc::new(AtomicBool::new(false));
-        let (gate_slow, gate_flag) = (slow.clone(), released.clone());
-        let releaser = std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(60));
-            gate_flag.store(true, Ordering::Release);
-            gate_slow.write_gate.release();
-        });
-
-        proof.finish_sized(&bench.app);
-        assert!(released.load(Ordering::Acquire), "finish did not wait for counted write");
-        releaser.join().unwrap();
+        assert!(slow.write_gate.holds(|| proof.finish_sized(&bench.app)), "finish did not wait for counted write");
         wait_until(|| !proof.is_settling(), "verdict worker never settled");
         assert!(proof.written.locked().is_done);
         assert_eq!(slow.write_gate.calls(), before + 2);
@@ -278,7 +258,6 @@ mod tests {
     }
 
     #[test]
-    #[expect(clippy::disallowed_methods, reason = "host test spawns helper thread")]
     fn finish_waits_for_in_flight_done_write_before_returning() {
         let (slow, bench, mut proof) = setup("trial-finish-done");
         bench.app.state.note_heard();
@@ -288,17 +267,10 @@ mod tests {
         proof.judge_sized(&bench.app);
         wait_until(|| slow.write_gate.calls() == before + 1, "done write never started");
 
-        let released = Arc::new(AtomicBool::new(false));
-        let (gate_slow, gate_flag) = (slow.clone(), released.clone());
-        let releaser = std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(60));
-            gate_flag.store(true, Ordering::Release);
-            gate_slow.write_gate.release();
-        });
-
-        proof.finish_sized(&bench.app);
-        assert!(released.load(Ordering::Acquire), "finish returned before done write completed");
-        releaser.join().unwrap();
+        assert!(
+            slow.write_gate.holds(|| proof.finish_sized(&bench.app)),
+            "finish returned before done write completed"
+        );
         wait_until(|| !proof.is_settling(), "verdict worker never settled");
         assert!(proof.written.locked().is_done);
         assert_eq!(slow.write_gate.calls(), before + 1);

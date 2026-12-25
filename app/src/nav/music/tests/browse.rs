@@ -1,9 +1,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
 
 use server::config::UndoSpace;
-use server::lock::LockExt;
 use server::music::cache::{Cache as SongCache, Cached};
 use server::music::folder::{Listing, ShallowRead, SongProbed, Unplayable};
 use server::music::library::ScanPhase;
@@ -19,6 +17,7 @@ use ui::model::{Bottom, FileKind, Key, MusicView, Tab, Top, Touch};
 
 use super::super::collect::collect_tracks;
 use super::super::enrich::Enriched;
+use super::live_library_edge::finish_scan;
 use super::ux::make_wav;
 use super::{music, names, read_ahead, top};
 use crate::language;
@@ -165,8 +164,7 @@ fn cold_library_scan_shows_live_progress_and_surfaces_is_capped_summary() {
 
     // Pause background lane while switching to Artists.
     bench.fake.lanes_apart.store(true, Ordering::Relaxed);
-    let pause = bench.fake.lane_pause.clone();
-    let guard = pause.locked();
+    let guard = bench.fake.lane_pause.hold();
     bench.tap(Touch::Filter(1));
     let Top::Files(initial) = top(&mut bench) else { panic!("expected non-blocking list") };
     assert!(initial.is_busy, "cold scan sets busy indicator");
@@ -191,12 +189,7 @@ fn cold_library_scan_shows_live_progress_and_surfaces_is_capped_summary() {
     assert!(reading.summary.contains("142/821") && reading.summary.contains("17%"), "{}", reading.summary);
 
     drop(guard);
-    let deadline = Instant::now() + Duration::from_secs(2);
-    while bench.nav.music.library_scan.is_some() && Instant::now() < deadline {
-        bench.screens();
-        std::thread::sleep(Duration::from_millis(2));
-    }
-    bench.fake.lanes_apart.store(false, Ordering::Relaxed);
+    finish_scan(&mut bench);
     assert!(bench.nav.music.library.is_some());
 
     // Mark index capped and verify summaries show plus.

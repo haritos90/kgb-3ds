@@ -10,6 +10,7 @@ use server::platform::{Entry, FileRead, FileWrite, Fs, Space};
 use ui::Label;
 use ui::model::Table;
 
+use super::Pause;
 use crate::platform::{Fact, Fixed, Panels, Slow};
 
 /// Placeholder slow readings for `Fake`.
@@ -44,7 +45,7 @@ struct PauseHook {
     op: &'static str,
     path: String,
     hit: Arc<AtomicBool>,
-    gate: Arc<Mutex<()>>,
+    pause: Pause,
 }
 
 /// A new file that notes where each write starts.
@@ -82,11 +83,11 @@ impl SpyFs {
         Arc::new(SpyFs { inner, calls: Mutex::default(), starts: Arc::default(), pause: Mutex::default() })
     }
 
-    /// Blocks calls matching `(op, path)` until `gate` unlocks.
-    pub fn pause_on(&self, op: &'static str, path: &str) -> (Arc<AtomicBool>, Arc<Mutex<()>>) {
-        let (hit, gate) = (Arc::new(AtomicBool::new(false)), Arc::new(Mutex::new(())));
-        *self.pause.locked() = Some(PauseHook { op, path: path.into(), hit: hit.clone(), gate: gate.clone() });
-        (hit, gate)
+    /// Calls matching `(op, path)` note a hit, then wait.
+    pub fn pause_on(&self, op: &'static str, path: &str) -> (Arc<AtomicBool>, Pause) {
+        let (hit, pause) = (Arc::new(AtomicBool::new(false)), Pause::default());
+        *self.pause.locked() = Some(PauseHook { op, path: path.into(), hit: hit.clone(), pause: pause.clone() });
+        (hit, pause)
     }
 
     pub fn clear(&self) {
@@ -104,15 +105,15 @@ impl SpyFs {
 
     fn note(&self, op: &'static str, path: &str) {
         self.calls.locked().push(FsCall { op, path: path.into(), thread: std::thread::current().id() });
-        let gate = {
+        let pause = {
             let hook = self.pause.locked();
             hook.as_ref().filter(|hook| hook.op == op && hook.path == path).map(|hook| {
                 hook.hit.store(true, Ordering::Release);
-                hook.gate.clone()
+                hook.pause.clone()
             })
         };
-        if let Some(gate) = gate {
-            drop(gate.locked());
+        if let Some(pause) = pause {
+            pause.pass();
         }
     }
 }

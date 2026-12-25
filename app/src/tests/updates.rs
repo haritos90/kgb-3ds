@@ -1,6 +1,6 @@
 //! A console running as an installed title, online.
 
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use ed25519_compact::{KeyPair, Seed};
 use server::bytes::hex;
@@ -16,6 +16,7 @@ use server::state::{Finished, JobEnd, Kind, Transfer};
 use sha2::{Digest, Sha256};
 
 use super::{Bench, Fake, Served, SlowFs, answered};
+use crate::tests::wait_some;
 
 /// The title the bench console runs as.
 pub const OWN: u64 = 0x0004_0000_0009_9D00;
@@ -158,15 +159,8 @@ impl Bench {
 
     /// Waits for the release's install; whether it went in.
     pub fn installed(&self) -> bool {
-        let deadline = Instant::now() + Duration::from_secs(5);
-        loop {
-            let ended = self.app.state.finished_installs().into_iter().find(|install| install.name == PACKAGE_NAME);
-            if let Some(install) = ended {
-                return install.is_ok();
-            }
-            assert!(Instant::now() < deadline, "the install never ended");
-            std::thread::sleep(Duration::from_millis(5));
-        }
+        let ended = || self.app.state.finished_installs().into_iter().find(|install| install.name == PACKAGE_NAME);
+        wait_some(ended, "the install never ended").is_ok()
     }
 }
 
@@ -174,8 +168,7 @@ impl Bench {
 pub fn restarted(bench: &Bench, site: Served) -> Bench {
     let fake = std::sync::Arc::new(Fake::installed(OWN, site));
     let app = crate::app::App::trusting(fake.clone(), bench.app.sd.clone(), trusted());
-    let nav = crate::nav::Nav::starting(&app);
-    Bench { view: crate::view::View::new(app.plat.as_ref()), app, nav, fake }
+    Bench::with(app, fake)
 }
 
 /// Cancels every check's row whenever `card` opens a file.

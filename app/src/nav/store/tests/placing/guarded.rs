@@ -9,9 +9,7 @@ use server::time::Formats;
 
 use super::*;
 use crate::app::App;
-use crate::nav::Nav;
-use crate::tests::{GuardedFs, card, trusted};
-use crate::view::View;
+use crate::tests::{GuardedFs, card, trusted, wait_until};
 
 /// Screens again until `is_ready`, as frames go by.
 fn frames_until(bench: &mut Bench, what: &str, is_ready: impl Fn(&mut Bench) -> bool) {
@@ -45,8 +43,7 @@ fn armed(test: &str, made: Made, bodies: &[(&str, &[u8])]) -> (Bench, Arc<dyn Fs
         fake.host.sites.serve(&format!("{WEB}/{name}"), answer);
     }
     let app = App::trusting(fake.clone(), GuardedFs::wrapping(sd.clone(), fake.guard.clone()), trusted());
-    app.state.show_screens(true);
-    let mut bench = Bench { view: View::new(app.plat.as_ref()), nav: Nav::starting(&app), app, fake };
+    let mut bench = Bench::with(app, fake);
     bench.read_titles(&[]);
     bench.tap(Touch::Tab(Tab::Store));
     bench.fake.guard.arm();

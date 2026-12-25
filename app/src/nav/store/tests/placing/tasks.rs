@@ -7,6 +7,7 @@ use server::platform::{Entry, FileRead, FileWrite, Space};
 
 use super::*;
 use crate::nav::store::work::MOST_READINGS;
+use crate::tests::wait_until;
 
 /// Holds the first move or delete of `path` until `go`.
 struct HeldFs {
@@ -126,10 +127,10 @@ fn confirm_unseen(bench: &mut Bench) {
 #[test]
 fn an_app_is_queued_once_however_slow_the_worker() {
     let mut bench = placed("store-queued-once", &[lantern("")], &[("lantern.3dsx", b"new")]);
+    bench.hold_clock();
     option(&mut bench, "Install");
     prompt(&mut bench);
-    let pause = bench.fake.lane_pause.clone();
-    let held = pause.lock().unwrap();
+    let held = bench.fake.lane_pause.hold();
     confirm_unseen(&mut bench);
     assert_eq!(first_rows(&mut bench)[0], ("Install".into(), "Queued".into()));
     option(&mut bench, "Install");
@@ -145,8 +146,8 @@ fn an_app_is_queued_once_however_slow_the_worker() {
 #[test]
 fn a_sheet_waits_for_no_reading_of_a_closed_one() {
     let mut bench = placed("store-closed", &[lantern("")], &[("lantern.3dsx", b"new")]);
-    let pause = bench.fake.lane_pause.clone();
-    let held = pause.lock().unwrap();
+    bench.hold_clock();
+    let held = bench.fake.lane_pause.hold();
     bench.fake.lanes_apart.store(true, Ordering::Relaxed);
     option(&mut bench, "Install");
     asked(&mut bench);

@@ -9,9 +9,9 @@ use super::*;
 use crate::buttons::Buttons;
 use crate::nav::Keys;
 use crate::nav::store::orders::Placing;
-use crate::nav::tests::answer;
+use crate::nav::tests::{answer, pass_guard};
 use crate::remote::Source;
-use crate::tests::{Bench, Fake, OWN, Served, answered, card, package};
+use crate::tests::{Bench, Fake, OWN, Served, answered, card, package, wait_until};
 
 /// Two files of another store's app; undo cannot keep `lost`.
 fn theirs(lost: usize) -> Theirs {
@@ -73,15 +73,11 @@ fn a_page_neither_agrees_to_nor_declines_a_change_to_a_game() {
     };
     bench.nav.store.work.install(&bench.app, vec![Placing { order, is_plain: true }]);
     let words = |bench: &mut Bench| bench.screens().1.prompt.map(|prompt| prompt.lines[0].text.clone());
-    let deadline = std::time::Instant::now() + std::time::Duration::from_mins(1);
-    while words(&mut bench).is_none() {
-        assert!(std::time::Instant::now() < deadline, "no question came");
-        std::thread::sleep(std::time::Duration::from_millis(2));
-    }
+    wait_until(|| words(&mut bench).is_some(), "no question came");
     let phase = |bench: &Bench| bench.app.store_runs()[0].look().phase;
     let open = phase(&bench);
     for key in [Key::Y, Key::B] {
-        std::thread::sleep(crate::period::CONFIRM_GUARD);
+        pass_guard(&mut bench);
         let bit = Buttons::from(key);
         bench.keys(&Keys::new(bit, bit, bit, (Buttons::empty(), 0), None).by(Source::Page));
         assert_eq!(words(&mut bench).as_deref(), Some("Changes the game 0004000000055D00"), "{key:?}");

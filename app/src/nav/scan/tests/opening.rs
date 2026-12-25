@@ -1,23 +1,14 @@
 //! Non-blocking camera open, cancel and lifecycle serialization tests.
 
 use std::sync::atomic::Ordering;
-use std::time::{Duration, Instant};
 
 use ui::model::Key;
 
 use super::{LINK, chooser, code_picture, is_chooser, is_scan_screen, unguarded, until_asked};
 use crate::nav::confirm::Ask;
-use crate::tests::Lens;
-
-const LIMIT: Duration = Duration::from_secs(5);
-
-fn wait_until(mut ready: impl FnMut() -> bool, what: &str) {
-    let deadline = Instant::now() + LIMIT;
-    while !ready() {
-        assert!(Instant::now() < deadline, "{what}");
-        std::thread::sleep(Duration::from_millis(2));
-    }
-}
+use crate::nav::scan::{Scan, Stage};
+use crate::tests::{Lens, wait_until};
+use server::lock::LockExt;
 
 fn wait_opening(lens: &Lens) {
     wait_until(|| lens.is_opening(), "worker never entered camera open");
@@ -28,8 +19,7 @@ fn opening_the_camera_runs_off_thread_and_never_blocks_the_ui() {
     let main = std::thread::current().id();
     let mut bench = chooser("scan-async-open");
     bench.fake.lanes_apart.store(true, Ordering::Relaxed);
-    let pause = bench.fake.lens.open_pause.clone();
-    let held = pause.lock().unwrap();
+    let held = bench.fake.lens.open_pause.hold();
     bench.press(Key::A);
     assert!(bench.nav.scan.is_open(), "scan opens immediately in Opening stage");
     assert!(!bench.fake.lens.is_open(), "camera is still waiting off-thread");
@@ -57,8 +47,7 @@ fn opening_the_camera_runs_off_thread_and_never_blocks_the_ui() {
 fn cancelling_while_opening_returns_immediately_and_closes_the_camera() {
     let mut bench = chooser("scan-async-cancel");
     bench.fake.lanes_apart.store(true, Ordering::Relaxed);
-    let pause = bench.fake.lens.open_pause.clone();
-    let held = pause.lock().unwrap();
+    let held = bench.fake.lens.open_pause.hold();
     bench.press(Key::A);
     wait_opening(&bench.fake.lens);
     // Cancel on B while open_camera is blocked off-thread.
@@ -75,8 +64,7 @@ fn cancelling_while_opening_returns_immediately_and_closes_the_camera() {
 fn reopening_after_a_slow_cancel_serializes_off_thread() {
     let mut bench = chooser("scan-async-reopen");
     bench.fake.lanes_apart.store(true, Ordering::Relaxed);
-    let pause = bench.fake.lens.open_pause.clone();
-    let held = pause.lock().unwrap();
+    let held = bench.fake.lens.open_pause.hold();
     bench.press(Key::A);
     wait_opening(&bench.fake.lens);
     bench.press(Key::B);
@@ -84,12 +72,13 @@ fn reopening_after_a_slow_cancel_serializes_off_thread() {
     unguarded(&mut bench);
     bench.press(Key::A);
     assert!(bench.nav.scan.is_open());
-    std::thread::sleep(Duration::from_millis(25));
+    assert!(bench.nav.scan.lifecycle.try_locked().is_none(), "the first opening keeps the second out");
     drop(held);
     wait_until(
         || {
             bench.screens();
-            bench.fake.lens.is_open() && bench.fake.lens.opens() == 2
+            let has_camera = |scan: &Scan| matches!(scan.stage, Stage::Looking { .. });
+            bench.nav.scan.open.as_ref().is_some_and(has_camera) && bench.fake.lens.opens() == 2
         },
         "second scan never opened",
     );

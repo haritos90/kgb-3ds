@@ -6,7 +6,6 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use server::host::HostFs;
-use server::lock::LockExt;
 use server::music::cache::Cache as SongCache;
 use server::music::folder::Listing;
 use server::music::player::{Command, Status, View};
@@ -134,8 +133,7 @@ fn stale_collect_cancels_on_files_play_folder_page_and_root_switch() {
 
     // Start slow Play all on AlbumA while worker is paused.
     bench.fake.lanes_apart.store(true, Ordering::Relaxed);
-    let pause = bench.fake.lane_pause.clone();
-    let guard = pause.locked();
+    let guard = bench.fake.lane_pause.hold();
     bench.press(Key::X);
     bench.press(Key::A);
     let cancel = bench.nav.music.collecting_info.as_ref().expect("collecting").cancel.clone();

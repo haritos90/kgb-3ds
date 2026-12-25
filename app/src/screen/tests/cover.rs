@@ -30,6 +30,7 @@ fn step(
 fn homes_cover_comes_and_goes_with_the_nand_pin_and_never_moves_as_it_turns() {
     let settings = Settings { is_pin_enabled: false, is_nand_on: false, is_debug: true, ..answered() };
     let mut bench = Bench::new("screen-cover-transitions", Some(&settings));
+    bench.hold_clock();
     let (glass, mut screens, state) = (Recorder::default(), judging(), bench.app.state.clone());
     watched(&state);
     let mut page = Page::new();
@@ -62,7 +63,7 @@ fn homes_cover_comes_and_goes_with_the_nand_pin_and_never_moves_as_it_turns() {
     assert!(screens.top.pixels() != before_raw.as_slice(), "raw canvas shows the new NAND PIN");
     assert!(page.top == covered(&screens), "covered screen stays identical once the PIN turned");
     screens.publish(&state, Seen::default(), next_at(), false);
-    let ask = Ask { watcher: 1, since, until: Instant::now() };
+    let ask = Ask { watcher: 1, since, until: state.now() };
     assert!(matches!(state.watch(ask, &|| true), Watch::Nothing), "no frame sent for identical cover");
 
     // Some -> None when it turns off.

@@ -2,7 +2,6 @@
 
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
-use std::time::{Duration, Instant};
 
 use server::firm::{Firm, FirmFile};
 use server::roms::Rom;
@@ -18,7 +17,7 @@ use super::Row;
 use crate::language;
 use crate::nav::tests::{confirm, fill_card, on, prompt, words};
 use crate::nav::titles::launch::tests::{HOMEBREW_CHIP, installed, menu, pick, program, shown};
-use crate::tests::{Bench, write_note};
+use crate::tests::{Bench, wait_some, write_note};
 use crate::whole::FsExt;
 
 mod beside;
@@ -29,8 +28,6 @@ mod listed;
 
 /// Frames enough to read the files and take them.
 const FRAMES: usize = 4;
-/// How long the stand-in waits for the job's ask.
-const READ_WAIT: Duration = Duration::from_secs(10);
 
 /// The menu rows of the listed row under the cursor.
 fn rows_of(listed: Listed) -> Vec<Row> {
@@ -41,17 +38,10 @@ fn rows_of(listed: Listed) -> Vec<Row> {
 
 /// Stands in for the reading the job waits for.
 #[expect(clippy::disallowed_methods, reason = "host test spawns helper thread")]
-fn reading(state: Arc<State>) -> std::thread::JoinHandle<bool> {
+fn reading(state: Arc<State>) -> std::thread::JoinHandle<()> {
     std::thread::spawn(move || {
-        let until = Instant::now() + READ_WAIT;
-        while Instant::now() < until {
-            if let Some(asked) = state.card_read_asked() {
-                state.card_read_done(asked);
-                return true;
-            }
-            std::thread::sleep(Duration::from_millis(1));
-        }
-        false
+        let asked = wait_some(|| state.card_read_asked(), "the job never asked for a reading");
+        state.card_read_done(asked);
     })
 }
 
@@ -141,7 +131,7 @@ fn delete_asks_by_the_programs_name_and_then_removes_it_with_its_empty_folder() 
     assert!(bench.app.sd.stat("/3ds/Tool/Tool.3dsx").is_ok(), "nothing goes before the answer");
     let read = reading(bench.app.state.clone());
     confirm(&mut bench);
-    assert_eq!(read.join().ok(), Some(true), "the job asked for the list");
+    read.join().unwrap();
     let sd = bench.app.sd.clone();
     assert!(sd.stat("/3ds/Tool/Tool.3dsx").is_err() && sd.stat("/3ds/Tool").is_err());
     assert!(sd.stat("/3ds").is_ok() && sd.stat("/3ds/Other.3dsx").is_ok());
@@ -177,7 +167,7 @@ fn a_folder_with_other_files_stays_and_a_program_straight_in_3ds_has_none() {
         choose_delete(&mut bench);
         let read = reading(bench.app.state.clone());
         confirm(&mut bench);
-        assert_eq!(read.join().ok(), Some(true));
+        read.join().unwrap();
         assert!(bench.app.sd.stat(gone).is_err() && bench.app.sd.stat(left).is_ok(), "{name}");
     }
 }

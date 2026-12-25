@@ -5,7 +5,7 @@ mod cut;
 mod record;
 
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use server::failure::Failure;
 use server::lock::LockExt;
@@ -19,6 +19,7 @@ use super::{Shelf, menu, open_cell, pick, powered, refused};
 use crate::language;
 use crate::nav::files::actions::Action;
 use crate::nav::tests::{choose, confirm, on, prompt, select, words};
+use crate::period::CURSOR_REST;
 use crate::platform::Platform;
 use crate::tests::{Bench, answered};
 use crate::whole::FsExt;
@@ -239,10 +240,7 @@ fn files_offers_launch_on_a_mega_drive_md_file_only_once_read_as_no_text() {
 /// Rests the Files cursor on `name` until it is read.
 fn read_at_rest(bench: &mut Bench, name: &str) {
     select(bench, name);
-    while bench.nav.files.until().is_some_and(|until| Instant::now() < until) {
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    bench.screens();
+    bench.screens_at(Instant::now() + CURSOR_REST);
     bench.screens();
 }
 

@@ -1,6 +1,5 @@
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
-use std::time::{Duration, Instant};
 
 use server::card::dirs;
 use server::platform::Fs;
@@ -13,7 +12,7 @@ use ui::model::{Bottom, Key, Tab, Touch};
 use super::io_reconcile::StatGateFs;
 use super::{music, read_ahead};
 use crate::language;
-use crate::tests::{Bench, Gate, answered, card, wav};
+use crate::tests::{Bench, Gate, answered, card, wait_until, wav};
 use crate::whole::FsExt;
 
 #[test]
@@ -201,12 +200,13 @@ fn async_top_level_check_refreshes_open_playlist_options() {
     gate.close();
     bench.press(Key::Down);
     bench.press(Key::X);
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while gate.calls() == 0 {
-        assert!(Instant::now() < deadline, "playlist check never reached stat");
-        bench.screens();
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    wait_until(
+        || {
+            bench.screens();
+            gate.calls() != 0
+        },
+        "playlist check never reached stat",
+    );
     bench.press(Key::Down);
     bench.press(Key::Down);
     let Bottom::Grid(before) = bench.screens().1.body else { panic!("not Playlist Options") };
@@ -216,12 +216,13 @@ fn async_top_level_check_refreshes_open_playlist_options() {
 
     // Refreshing keeps Rename highlighted even after Remove missing appears.
     gate.release();
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while !bench.nav.music.playlist_io.has_checked() {
-        assert!(Instant::now() < deadline, "playlist check never completed");
-        bench.screens();
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    wait_until(
+        || {
+            bench.screens();
+            bench.nav.music.playlist_io.has_checked()
+        },
+        "playlist check never completed",
+    );
     let Bottom::Grid(after) = bench.screens().1.body else { panic!("not Playlist Options") };
     assert!(after.cells.iter().any(|cell| cell.label == language::string(Label::ActionRemoveMissing)));
     assert_eq!(after.cursor, 3, "Rename stays selected after Remove missing inserts above it");
@@ -231,6 +232,7 @@ fn async_top_level_check_refreshes_open_playlist_options() {
     bench.press(Key::B);
 
     // Open Song Options with cursor on Show in Files.
+    bench.fake.workers.settle();
     bench.fake.lanes_apart.store(false, Ordering::Relaxed);
     let mix = bench.nav.music.playlists.create("Mix", &[]).unwrap();
     bench.nav.music.playlists.add_track(&mix, "/music/live.wav").unwrap();
@@ -287,12 +289,13 @@ fn fast_scroll_at_top_level_playlists_cancels_previous_check_and_checks_next() {
     bench.fake.lanes_apart.store(true, Ordering::Relaxed);
     gate.close();
     bench.press(Key::Down);
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while gate.calls() == 0 {
-        assert!(Instant::now() < deadline, "Alpha check never reached stat");
-        bench.screens();
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    wait_until(
+        || {
+            bench.screens();
+            gate.calls() != 0
+        },
+        "Alpha check never reached stat",
+    );
     let cancel = bench.nav.music.playlist_io.check_cancel_flag().expect("Alpha check cancel flag");
     assert!(!cancel.load(Ordering::Relaxed));
 
@@ -301,12 +304,13 @@ fn fast_scroll_at_top_level_playlists_cancels_previous_check_and_checks_next() {
     bench.screens();
     assert!(cancel.load(Ordering::Relaxed), "moving focus off Alpha cancels its in-flight check");
     gate.release();
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while !bench.nav.music.playlist_io.has_checked_playlist(&beta, rev) {
-        assert!(Instant::now() < deadline, "Beta check never completed");
-        bench.screens();
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    wait_until(
+        || {
+            bench.screens();
+            bench.nav.music.playlist_io.has_checked_playlist(&beta, rev)
+        },
+        "Beta check never completed",
+    );
     assert!(!bench.nav.music.playlist_io.has_checked_playlist(&alpha, rev), "cancelled Alpha not cached");
     assert_eq!(bench.nav.music.playlist_missing_count(&beta), 1);
 }

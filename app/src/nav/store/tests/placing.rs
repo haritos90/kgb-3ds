@@ -15,7 +15,6 @@ mod waiting;
 
 use std::fmt::Write as _;
 use std::sync::Arc;
-use std::time::Duration;
 
 use server::archive::pack::Zip;
 use server::bytes::hex;
@@ -30,10 +29,10 @@ use super::super::homebrew::{Running, wanted};
 use super::super::sheet::{Kind, Run};
 use super::*;
 use crate::buttons::Buttons;
-use crate::nav::tests::answer;
+use crate::nav::tests::{answer, pass_guard};
 use crate::nav::{Ask, Keys};
 use crate::remote::Source;
-use crate::tests::{Fake, OWN, Served, package, write_note};
+use crate::tests::{Fake, OWN, Served, package, wait_some, wait_until, write_note};
 
 const WEB: &str = "https://example.com";
 /// Where the stand-in package keeps its title ID.
@@ -178,14 +177,6 @@ pub(super) fn page(bench: &mut Bench) -> Vec<(String, String)> {
     paired(page.rows.rows)
 }
 
-pub(super) fn wait_until(mut is_done: impl FnMut() -> bool, what: &str) {
-    let deadline = Instant::now() + Duration::from_mins(1);
-    while !is_done() {
-        assert!(Instant::now() < deadline, "{what} never came");
-        std::thread::sleep(Duration::from_millis(2));
-    }
-}
-
 /// Waits for every job's end; the lists follow.
 pub(super) fn finish(bench: &mut Bench) {
     wait_until(|| bench.app.state.transfer_count() == 0 && !bench.app.state.is_installing(), "the queue's end");
@@ -196,13 +187,7 @@ pub(super) fn finish(bench: &mut Bench) {
 
 /// Waits for a run's question on screen.
 pub(super) fn question(bench: &mut Bench) -> Prompt {
-    for _ in 0..2000 {
-        if let Some(prompt) = asked(bench) {
-            return prompt;
-        }
-        std::thread::sleep(Duration::from_millis(2));
-    }
-    panic!("no question came")
+    wait_some(|| asked(bench), "no question came")
 }
 
 pub(super) fn on_card(bench: &Bench, path: &str) -> Option<Vec<u8>> {
@@ -378,7 +363,7 @@ fn details_offers_the_same_action_on_a() {
 
 /// Answers with `key` on a watching page.
 fn answer_from_page(bench: &mut Bench, key: Key) {
-    std::thread::sleep(crate::period::CONFIRM_GUARD);
+    pass_guard(bench);
     let bit = Buttons::from(key);
     bench.keys(&Keys::new(bit, bit, bit, (Buttons::empty(), 0), None).by(Source::Page));
 }

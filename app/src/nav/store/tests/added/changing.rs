@@ -19,8 +19,7 @@ fn land(bench: &Bench, revision: i64, apps: &[Sold]) {
 /// Opens `label`'s sheet; `apps` land before it reads the store.
 fn overtaken(bench: &mut Bench, label: &str, apps: &[Sold]) -> Prompt {
     bench.fake.all_workers_apart.store(true, Ordering::Relaxed);
-    let pause = bench.fake.lane_pause.clone();
-    let held = pause.locked();
+    let held = bench.fake.lane_pause.hold();
     option(bench, label);
     assert!(prompt(bench).confirm.is_none(), "it still reads");
     land(bench, 9, apps);

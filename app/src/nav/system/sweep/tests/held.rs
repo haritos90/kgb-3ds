@@ -1,9 +1,8 @@
 //! Installs and room asked for while a ticket sweep runs.
 
-use std::sync::Arc;
 use std::sync::atomic::Ordering;
+use std::sync::{Arc, mpsc};
 use std::thread;
-use std::time::{Duration, Instant};
 
 use server::config::AppUpdates;
 use server::lock::LockExt;
@@ -15,17 +14,8 @@ use ui::model::{Bottom, Key, Tab, Touch};
 
 use super::{GONE, PLAYED, note, text, ticket};
 use crate::nav::tests::{answer, confirm, prompt};
-use crate::tests::{Bench, Fake, NEWER, OWN, launched, package, site, stand_in};
+use crate::tests::{Bench, Fake, NEWER, OWN, PATIENCE, is_silent, launched, package, site, stand_in, wait_until};
 use crate::whole::FsExt;
-
-/// Waits until `done` holds; fails after a while.
-fn wait(done: impl Fn() -> bool, what: &str) {
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while !done() {
-        assert!(Instant::now() < deadline, "{what}");
-        thread::sleep(Duration::from_millis(5));
-    }
-}
 
 /// Opens Unused tickets by its name in the System menu.
 fn open_tickets(bench: &mut Bench) {
@@ -57,23 +47,26 @@ fn installs_sent_during_a_ticket_sweep_wait_and_run_after_it() {
     prompt(&mut bench);
     let fake = bench.fake.clone();
     fake.lanes_apart.store(true, Ordering::Relaxed);
-    let paused = fake.pause.locked();
+    let paused = fake.pause.hold();
     confirm(&mut bench);
     let installer = bench.app.installer().unwrap();
     let is_sweeping = |list: &[Arc<Transfer>]| list.iter().any(|it| it.job().subject == Subject::UnusedTickets);
-    wait(|| bench.app.state.with_transfers(is_sweeping), "the sweep never began");
+    wait_until(|| bench.app.state.with_transfers(is_sweeping), "the sweep never began");
+    assert!(installer.hold().is_none(), "the sweep holds the queue");
+    wait_until(|| fake.pause.is_reached(), "the sweep's first delete");
     bench.app.install_update();
     installer.install_file("/game.cia", "game.cia", false).unwrap();
     // An upload short of room waits for the sweep's entry.
     let (card, state) = (bench.app.storages.clone(), bench.app.state.clone());
-    let room = thread::spawn(move || undo::has_room(card.as_ref(), &state, u64::MAX));
-    thread::sleep(Duration::from_millis(200));
+    let (answer, answers) = mpsc::channel();
+    let room = thread::spawn(move || answer.send(undo::has_room(card.as_ref(), &state, u64::MAX)).unwrap());
+    assert!(is_silent(&answers), "the room waits too");
     assert!(bench.app.state.finished_installs().is_empty() && bench.fake.host.installed.locked().is_empty());
-    assert!(!room.is_finished(), "the room waits too");
     drop(paused);
     assert!(bench.installed());
-    wait(|| bench.app.state.finished_installs().len() == 2, "the file install never ended");
-    assert!(room.join().unwrap().is_ok());
+    wait_until(|| bench.app.state.finished_installs().len() == 2, "the file install never ended");
+    assert!(answers.recv_timeout(PATIENCE).unwrap().is_ok());
+    room.join().unwrap();
     let ended = bench.app.state.finished();
     let is_sweep = |done: &Finished| matches!(done, Finished::Job(job) if job.job.subject == Subject::UnusedTickets);
     let (sweep, install) =

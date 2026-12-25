@@ -1,7 +1,7 @@
 //! The System tab reads the console while the meter shows.
 
 use std::sync::atomic::Ordering;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use crate::platform::{Areas, Memory};
 use server::config::Settings;
@@ -13,11 +13,9 @@ use ui::model::{Bottom, Gauge, Key, Panel, Tab, Top, Touch};
 
 use crate::language;
 use crate::meter;
-use crate::period::SAMPLE_APART;
+use crate::meter::Meter;
 use crate::tests::{Bench, answered};
 
-/// Past the least gap between two readings.
-const LONG_ENOUGH: Duration = Duration::from_millis(550);
 const NETWORK: &str = "Home Wi-Fi";
 const MB: u64 = 1024 * 1024;
 
@@ -32,12 +30,6 @@ fn console(name: &str) -> Bench {
 
 fn taken(bench: &Bench) -> usize {
     bench.fake.readings_taken.load(Ordering::Relaxed)
-}
-
-/// One loop tick, a reading's gap after the last.
-fn tick(bench: &mut Bench, is_lit: bool) {
-    std::thread::sleep(LONG_ENOUGH);
-    bench.nav.tick(&bench.app, is_lit);
 }
 
 fn panels(bench: &mut Bench) -> Vec<Panel> {
@@ -68,7 +60,7 @@ fn open(bench: &mut Bench, label: Label) {
 #[test]
 fn the_first_page_fills_load_and_wi_fi_when_the_tab_is_entered() {
     let mut bench = console("readings-fill");
-    tick(&mut bench, true);
+    Meter::step(&mut bench, true);
     let panels = panels(&mut bench);
     let load = panel(&panels, Label::PanelLoad);
     let core = |id: i32| language::fill(Label::GaugeCore, &[&id.to_string()]);
@@ -83,19 +75,14 @@ fn the_first_page_fills_load_and_wi_fi_when_the_tab_is_entered() {
 #[test]
 fn the_rates_are_not_zero_after_traffic() {
     let mut bench = console("readings-rates");
-    for _ in 0..3 {
-        bench.app.state.received(None, 600_000);
-        bench.app.state.sent(None, 90_000);
-        tick(&mut bench, true);
-        let panels = panels(&mut bench);
-        let network = panel(&panels, Label::PanelNetwork);
-        let zero = meter::rate(0);
-        // A late tick restarts the history; the next mends it.
-        if value(network, Label::GaugeReceive) != zero && value(network, Label::GaugeSend) != zero {
-            return;
-        }
+    bench.app.state.received(None, 600_000);
+    bench.app.state.sent(None, 90_000);
+    Meter::step(&mut bench, true);
+    let panels = panels(&mut bench);
+    let network = panel(&panels, Label::PanelNetwork);
+    for rate in [Label::GaugeReceive, Label::GaugeSend] {
+        assert_ne!(value(network, rate), meter::rate(0), "{rate:?}");
     }
-    panic!("the rates stayed at zero");
 }
 
 #[test]
@@ -105,12 +92,12 @@ fn no_reading_is_taken_where_the_page_does_not_draw_the_meter() {
         open(&mut bench, page);
         assert!(!bench.nav.system.is_at_menu());
         let before = taken(&bench);
-        tick(&mut bench, true);
+        Meter::step(&mut bench, true);
         assert_eq!(taken(&bench), before, "{page:?} takes no reading");
         // Back on the first page, the next tick reads again.
         bench.press(Key::B);
         assert!(bench.nav.system.is_at_menu());
-        tick(&mut bench, true);
+        Meter::step(&mut bench, true);
         assert_eq!(taken(&bench), before + 1, "back from {page:?}");
     }
 }
@@ -119,11 +106,10 @@ fn no_reading_is_taken_where_the_page_does_not_draw_the_meter() {
 fn dark_screens_take_no_reading() {
     let mut bench = console("readings-dark");
     let before = taken(&bench);
-    tick(&mut bench, false);
+    Meter::step(&mut bench, false);
     assert_eq!(taken(&bench), before);
-    tick(&mut bench, true);
+    Meter::step(&mut bench, true);
     assert_eq!(taken(&bench), before + 1);
-    assert!(SAMPLE_APART < LONG_ENOUGH, "each tick is past the least gap, so the rule alone decides");
 }
 
 #[test]
@@ -133,10 +119,10 @@ fn dark_screens_are_read_while_a_page_watches() {
     let ask = Ask { watcher: 1, since: 0, until: Instant::now() };
     assert!(matches!(state.watch(ask, &|| true), Watch::Nothing));
     let before = taken(&bench);
-    tick(&mut bench, false);
+    Meter::step(&mut bench, false);
     assert_eq!(taken(&bench), before + 1, "the page sees the gauges");
     state.leave(1);
-    tick(&mut bench, false);
+    Meter::step(&mut bench, false);
     assert_eq!(taken(&bench), before + 1, "the page left");
 }
 
@@ -145,7 +131,7 @@ fn another_tab_takes_no_reading() {
     let mut bench = console("readings-tabs");
     bench.tap(Touch::Tab(Tab::Home));
     let before = taken(&bench);
-    tick(&mut bench, true);
+    Meter::step(&mut bench, true);
     assert_eq!(taken(&bench), before);
 }
 
@@ -201,7 +187,7 @@ fn pairs(rows: &[Gauge]) -> Vec<(&str, &str)> {
 #[test]
 fn the_console_panel_names_the_ram_it_is_built_with() {
     let rows = |mut bench: Bench| {
-        tick(&mut bench, true);
+        Meter::step(&mut bench, true);
         let panels = panels(&mut bench);
         panel(&panels, Label::PanelConsole).to_vec()
     };
@@ -220,7 +206,7 @@ fn the_console_panel_names_the_ram_it_is_built_with() {
 fn the_load_panel_ends_with_the_apps_use_of_its_share() {
     let mut bench = console("memory-load");
     fill_memory(&bench);
-    tick(&mut bench, true);
+    Meter::step(&mut bench, true);
     let panels = panels(&mut bench);
     let load = panel(&panels, Label::PanelLoad);
     let last = load.last().expect("rows");
@@ -232,7 +218,7 @@ fn the_load_panel_ends_with_the_apps_use_of_its_share() {
 fn the_monitor_shows_the_three_areas_under_the_installed_size() {
     let mut bench = monitor("memory-areas");
     fill_memory(&bench);
-    tick(&mut bench, true);
+    Meter::step(&mut bench, true);
     let (top, _) = bench.screens();
     let Top::Monitor(monitor) = top.body else { panic!("not the Monitor") };
     let memory = &monitor.panels[0];
@@ -256,7 +242,7 @@ fn listed(bench: &mut Bench) -> (Vec<(String, String)>, usize) {
 fn the_monitor_list_scrolls_through_the_pools_to_the_processors() {
     let mut bench = monitor("memory-pools");
     fill_memory(&bench);
-    tick(&mut bench, true);
+    Meter::step(&mut bench, true);
     let (first, at) = listed(&mut bench);
     assert_eq!(at, 0);
     assert!(first.iter().all(|(name, _)| name != language::text(Label::MonitorAppMemory)));
@@ -280,7 +266,7 @@ fn the_monitor_list_scrolls_through_the_pools_to_the_processors() {
 /// The Monitor's last three rows, the console having `count` cores.
 fn processors(mut bench: Bench, count: i32) -> Vec<(String, String)> {
     *bench.fake.cores.locked() = (0..count).map(|core| CoreLoad { core, percent: (core != 1).then_some(10) }).collect();
-    tick(&mut bench, true);
+    Meter::step(&mut bench, true);
     for _ in 0..11 {
         bench.press(Key::Down);
     }
@@ -302,7 +288,7 @@ fn the_monitor_list_ends_with_the_console_s_processors() {
 #[test]
 fn the_load_panel_names_the_processor_beside_its_clock() {
     let note = |mut bench: Bench| {
-        tick(&mut bench, true);
+        Meter::step(&mut bench, true);
         let panels = panels(&mut bench);
         let title = language::text(Label::PanelLoad);
         panels.into_iter().find(|panel| panel.title == title).expect("the Load panel").note

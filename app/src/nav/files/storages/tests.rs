@@ -6,7 +6,7 @@ use ui::model::{Bottom, Cell, Key, Tab, Top, Touch};
 use crate::nav::Flow;
 use crate::nav::files::actions::{Action, position};
 use crate::nav::tests::{choose, confirm, listed, prompt, select};
-use crate::tests::{Bench, answered};
+use crate::tests::{Bench, answered, wait_until};
 use crate::whole::FsExt;
 
 const GAME: u64 = 0x0004_0000_0012_6300;
@@ -182,14 +182,6 @@ fn twl_nand_facts_count_only_installed_dsiware() {
     let item = panel.item.expect("TWL NAND");
     let facts: Vec<(&str, &str)> = item.facts.iter().map(|fact| (fact.label.as_str(), fact.value.as_str())).collect();
     assert!(facts.contains(&("DSiWare", "3 of 40")), "{facts:?}");
-}
-
-fn wait_until(mut done: impl FnMut() -> bool, what: &str) {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    while !done() {
-        assert!(std::time::Instant::now() < deadline, "{what}");
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
 }
 
 #[test]

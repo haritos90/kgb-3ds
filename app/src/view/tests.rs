@@ -9,7 +9,7 @@ use server::platform::Space;
 use server::state::{Ask, Watch};
 
 use super::*;
-use crate::tests::{Bench, answered};
+use crate::tests::{Bench, answered, wait_until};
 
 /// A page asks once, as page `watcher`.
 fn watch(state: &Arc<State>, watcher: u32) {
@@ -64,20 +64,11 @@ fn take_space_never_clobbers_battery_from_apply_battery() {
     assert!(bench.view.status.is_charging);
 }
 
-fn wait_until(done: impl Fn() -> bool, what: &str) {
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while !done() {
-        assert!(Instant::now() < deadline, "{what}");
-        std::thread::sleep(Duration::from_millis(5));
-    }
-}
-
 #[test]
 fn slow_space_reads_never_block_sample_shown_and_coalesce_overlapping_polls() {
     use server::card::dirs;
     use server::time::Formats;
 
-    use crate::nav;
     use crate::tests::{Fake, SlowFs, card};
     use crate::whole::FsExt;
 

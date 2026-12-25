@@ -2,7 +2,6 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use server::config::Folder;
-use server::lock::LockExt;
 use server::period::SLOW_LISTING;
 use server::state::Kind;
 use server::storage::Storage;
@@ -17,11 +16,9 @@ use crate::tests::{Bench, wav};
 use crate::whole::FsExt;
 
 /// Waits until the music lane has a finished result waiting.
+#[track_caller]
 fn wait_read(bench: &Bench) {
-    let limit = Instant::now() + Duration::from_secs(2);
-    while !bench.nav.music.reading.has_result() && Instant::now() < limit {
-        std::thread::sleep(Duration::from_millis(2));
-    }
+    bench.fake.workers.settle();
     assert!(bench.nav.music.reading.has_result(), "background read did not finish");
 }
 
@@ -32,16 +29,17 @@ fn fast_open_never_shows_reading_notice_and_slow_open_shows_it_at_threshold() {
     let pause = bench.fake.lane_pause.clone();
 
     // Hold worker so Fast stays in flight before SLOW_LISTING.
-    let guard = pause.locked();
-    bench.press(Key::A);
+    let guard = pause.hold();
     let started = Instant::now();
+    bench.press(Key::A);
+    let pressed = Instant::now();
     let (fast_top, fast_bottom) = bench.screens_at(started + SLOW_LISTING.saturating_sub(Duration::from_millis(20)));
     assert!(matches!(fast_top.body, Top::Files(_)), "previous list stays on screen before SLOW_LISTING");
     assert!(matches!(fast_bottom.body, Bottom::FilePanel(_)));
     let Pace::Still { until: Some(wake), .. } = bench.nav.pace(&bench.app, &bench.view) else {
         panic!("expected wake deadline before SLOW_LISTING");
     };
-    assert!(wake <= started + SLOW_LISTING);
+    assert!(wake <= pressed + SLOW_LISTING);
 
     // Stale cursor moves wait while an open runs.
     bench.press(Key::Down);
@@ -57,7 +55,7 @@ fn fast_open_never_shows_reading_notice_and_slow_open_shows_it_at_threshold() {
     // Go back up (cached) and open Slow past SLOW_LISTING.
     bench.press(Key::B);
     bench.press(Key::Down);
-    let guard = pause.locked();
+    let guard = pause.hold();
     bench.press(Key::A);
     let started = Instant::now();
     bench.screens_at(started);
@@ -80,7 +78,7 @@ fn b_cancels_slow_open_and_discards_stale_read_when_opening_another() {
     let pause = bench.fake.lane_pause.clone();
 
     // Cancel with B even before SLOW_LISTING restores interactive list.
-    let guard = pause.locked();
+    let guard = pause.hold();
     bench.press(Key::A);
     let early = Instant::now();
     bench.screens_at(early + Duration::from_millis(50));
@@ -92,7 +90,7 @@ fn b_cancels_slow_open_and_discards_stale_read_when_opening_another() {
     assert_eq!(names(&mut bench), ["First", "Second"], "early cancel stays on root");
 
     // Open First, wait until slow, then cancel with B.
-    let guard = pause.locked();
+    let guard = pause.hold();
     bench.press(Key::A);
     let started = Instant::now();
     bench.screens_at(started + SLOW_LISTING + Duration::from_millis(10));
@@ -121,8 +119,7 @@ fn stale_refresh_of_shown_folder_never_flashes_reading_notice() {
     bench.fake.lanes_apart.store(true, Ordering::Relaxed);
     bench.app.sd.write_all("/music/b.wav", &wav()).unwrap();
 
-    let pause = bench.fake.lane_pause.clone();
-    let guard = pause.locked();
+    let guard = bench.fake.lane_pause.hold();
     ended(&bench.app.state, Kind::Upload, "/music/b.wav");
     let started = Instant::now();
     bench.screens_at(started);
@@ -141,7 +138,7 @@ fn mid_read_done_job_marks_in_flight_stale_and_triggers_fresh_reread() {
     let pause = bench.fake.lane_pause.clone();
 
     // Start opening Sub and hold the worker before it reads.
-    let guard = pause.locked();
+    let guard = pause.hold();
     bench.press(Key::A);
     bench.screens();
 
@@ -154,7 +151,7 @@ fn mid_read_done_job_marks_in_flight_stale_and_triggers_fresh_reread() {
     drop(guard);
     wait_read(&bench);
     bench.app.sd.write_all("/music/Sub/b.wav", &wav()).unwrap();
-    let guard = pause.locked();
+    let guard = pause.hold();
     bench.screens();
     assert!(!bench.nav.music.folders.has("/music/Sub"), "stale read must not be cached");
     assert!(!bench.nav.music.reading.is_free(), "fresh re-read started automatically");
@@ -172,7 +169,7 @@ fn cancelled_open_restores_stale_flag_when_background_refresh_was_discarded() {
     let pause = bench.fake.lane_pause.clone();
 
     // Trigger a background refresh of /music and pause its worker.
-    let guard = pause.locked();
+    let guard = pause.hold();
     bench.app.sd.write_all("/music/c.wav", &wav()).unwrap();
     ended(&bench.app.state, Kind::Upload, "/music/c.wav");
     bench.screens();
@@ -184,7 +181,7 @@ fn cancelled_open_restores_stale_flag_when_background_refresh_was_discarded() {
     // Let /music finish while Slow waits to start.
     drop(guard);
     wait_read(&bench);
-    let guard = pause.locked();
+    let guard = pause.hold();
     bench.screens();
 
     // Cancelling Slow with B must still refresh /music cleanly.
@@ -209,9 +206,8 @@ fn input_before_draw_does_not_act_on_unrendered_finished_read() {
     ended(&bench.app.state, Kind::NewFolder, "/music/Outer/Extra");
     bench.screens();
     bench.fake.lanes_apart.store(true, Ordering::Relaxed);
-    let pause = bench.fake.lane_pause.clone();
 
-    let guard = pause.locked();
+    let guard = bench.fake.lane_pause.hold();
     bench.press(Key::B);
     bench.screens();
     drop(guard);

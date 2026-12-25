@@ -9,6 +9,7 @@ use server::store::follow::Phase;
 
 use super::*;
 use crate::nav::confirm::Ask;
+use crate::nav::tests::pass_guard;
 
 /// Opens Remove this store and confirms it.
 fn forget(bench: &mut Bench) {
@@ -209,7 +210,7 @@ fn a_page_may_not_take_a_store_off() {
     let mut bench = shop("added-forget-page", &[sold("Moth Radio")]);
     option(&mut bench, "Remove this store");
     prompt(&mut bench);
-    std::thread::sleep(crate::period::CONFIRM_GUARD);
+    pass_guard(&mut bench);
     let bit = crate::buttons::Buttons::from(Key::Y);
     let none = crate::buttons::Buttons::empty();
     bench.keys(&crate::nav::Keys::new(bit, bit, bit, (none, 0), None).by(crate::remote::Source::Page));

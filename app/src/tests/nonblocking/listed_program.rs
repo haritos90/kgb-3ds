@@ -9,6 +9,7 @@ use ui::model::{Bottom, Key, Tab, Top, Touch};
 
 use super::{guarded_bench, has_prompt, open_tab, wait_until};
 use crate::language;
+use crate::nav::tests::pass_guard;
 use crate::tests::{Bench, row, table_of};
 use crate::whole::FsExt;
 
@@ -52,14 +53,9 @@ fn a_listed_program_is_asked_about_and_deleted_off_the_main_thread() {
     let asked = bench.screens().1.prompt.expect("a prompt");
     let button = asked.confirm.as_ref().map(|button| button.label.clone());
     assert_eq!((asked.lines.len(), button), (2, Some(language::string(Label::ButtonDelete))));
-    // A new question ignores its button for a moment.
-    wait_until(
-        || {
-            bench.press(Key::Y);
-            !has_prompt(&mut bench)
-        },
-        "the answer",
-    );
+    pass_guard(&mut bench);
+    bench.press(Key::Y);
+    assert!(!has_prompt(&mut bench), "the answer");
     let sd = bench.app.sd.clone();
     #[expect(clippy::disallowed_methods, reason = "host test spawns helper thread")]
     let gone = thread::spawn(move || {

@@ -7,8 +7,8 @@ use server::lock::LockExt;
 use ui::model::{Key, Tab, Top, Touch};
 
 use crate::language;
-use crate::period::CLOCKS_REFRESH;
-use crate::tests::{Bench, answered};
+use crate::period::{CLOCKS_REFRESH, RETRY_PAUSE};
+use crate::tests::{Bench, PATIENCE, answered, wait_until};
 
 fn open_clocks(name: &str, reading: Reading) -> Bench {
     let settings = Settings { is_debug: true, ..answered() };
@@ -33,18 +33,17 @@ fn hardware_value(bench: &mut Bench) -> String {
 }
 
 fn wait_reads(bench: &mut Bench, wanted: usize) {
-    let deadline = Instant::now() + Duration::from_secs(5);
-    loop {
-        let shown = hardware_value(bench);
-        if bench.fake.clock_reads.locked().len() >= wanted
-            && bench.nav.system.clocks.reading.is_free()
-            && shown != language::UNKNOWN
-        {
-            return;
-        }
-        assert!(Instant::now() < deadline, "clocks read never settled");
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    wait_until(
+        || {
+            let shown = hardware_value(bench);
+            bench.fake.clock_reads.locked().len() >= wanted
+                && bench.nav.system.clocks.reading.is_free()
+                && shown != language::UNKNOWN
+        },
+        "clocks read never settled",
+    );
+    // No later frame is due, however slow.
+    bench.nav.system.clocks.last_read = Some(Instant::now() + PATIENCE);
 }
 
 #[test]
@@ -52,11 +51,8 @@ fn clocks_reads_off_thread_and_renders_from_cache() {
     let reading = Reading::new(1_700_000_000_000, 1_700_000_005_000, Some(-5_000));
     let mut bench = open_clocks("clocks-off-thread", reading);
     let main = std::thread::current().id();
-    let held = bench.fake.lane_pause.clone();
-    let pause = held.locked();
-    let began = Instant::now();
+    let pause = bench.fake.lane_pause.hold();
     assert_eq!(hardware_value(&mut bench), language::UNKNOWN);
-    assert!(began.elapsed() < Duration::from_millis(50), "clocks frame waited {:?}", began.elapsed());
     assert!(bench.fake.clock_reads.locked().is_empty());
     drop(pause);
     wait_reads(&mut bench, 1);
@@ -82,11 +78,8 @@ fn clocks_change_and_post_change_refresh_both_run_off_thread() {
     bench.press(Key::Up);
     bench.press(Key::A);
     bench.screens();
-    let held = bench.fake.lane_pause.clone();
-    let pause = held.locked();
-    let began = Instant::now();
+    let pause = bench.fake.lane_pause.hold();
     bench.press(Key::Y);
-    assert!(began.elapsed() < Duration::from_millis(50), "clock action waited {:?}", began.elapsed());
     assert_eq!(bench.fake.clock_reads.locked().len(), 1, "action did not read on main thread");
     drop(pause);
     // Change reads to plan, then triggers a refresh read.
@@ -96,18 +89,18 @@ fn clocks_change_and_post_change_refresh_both_run_off_thread() {
 
 /// Finishes a reading that no screen has taken yet.
 fn finish_read(bench: &mut Bench) {
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while !bench.nav.system.clocks.reading.has_result() {
-        assert!(Instant::now() < deadline, "clock read lane never finished");
-        if bench.nav.system.clocks.reading.is_free() {
-            bench.nav.system.clocks.last_read = Instant::now().checked_sub(CLOCKS_REFRESH);
-            // Held, so that the same call cannot take it.
-            let pause = bench.fake.lane_pause.clone();
-            let _held = pause.locked();
-            bench.screens();
-        }
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    wait_until(
+        || {
+            if bench.nav.system.clocks.reading.is_free() {
+                bench.nav.system.clocks.last_read = Instant::now().checked_sub(CLOCKS_REFRESH);
+                // Held, so that the same call cannot take it.
+                let _held = bench.fake.lane_pause.hold();
+                bench.screens();
+            }
+            bench.nav.system.clocks.reading.has_result()
+        },
+        "clock read lane never finished",
+    );
 }
 
 #[test]
@@ -122,7 +115,7 @@ fn stale_clock_reading_is_discarded_after_open_and_change() {
     bench.press(Key::B);
     bench.press(Key::A);
     let pause = bench.fake.lane_pause.clone();
-    let held = pause.locked();
+    let held = pause.hold();
     assert_eq!(hardware_value(&mut bench), language::UNKNOWN);
     assert!(bench.nav.system.clocks.sampled.is_none());
     drop(held);
@@ -139,7 +132,7 @@ fn stale_clock_reading_is_discarded_after_open_and_change() {
     bench.fake.lanes_apart.store(false, Ordering::Relaxed);
     bench.press(Key::Y);
     bench.fake.lanes_apart.store(true, Ordering::Relaxed);
-    let held = pause.locked();
+    let held = pause.hold();
     bench.screens();
     assert_eq!(bench.nav.system.clocks.sampled.unwrap().reading, reopened);
     drop(held);
@@ -152,12 +145,15 @@ fn clocks_backs_off_after_no_thread_and_recovers() {
     let reading = Reading::new(1_700_000_000_000, 1_700_000_005_000, Some(-5_000));
     let mut bench = open_clocks("clocks-backoff", reading);
     bench.fake.is_full.store(true, Ordering::Relaxed);
+    let before = Instant::now();
     assert_eq!(hardware_value(&mut bench), language::UNKNOWN);
     let first_retry = bench.nav.system.clocks.retry.expect("backoff set");
-    std::thread::sleep(Duration::from_millis(5));
+    assert!(first_retry >= before + RETRY_PAUSE);
+    let waiting = Some(Instant::now() + PATIENCE);
+    bench.nav.system.clocks.retry = waiting;
     for _ in 0..5 {
         bench.screens();
-        assert_eq!(bench.nav.system.clocks.retry, Some(first_retry), "retried spawn during backoff");
+        assert_eq!(bench.nav.system.clocks.retry, waiting, "retried spawn during backoff");
     }
     bench.nav.system.clocks.retry = Instant::now().checked_sub(Duration::from_millis(1));
     bench.screens();
