@@ -91,8 +91,18 @@ impl Search<'_, '_> {
         if issuer.not_after < self.floor {
             return Err(Refusal::Expired);
         }
-        let signed = self.check_signature(child, &issuer.key);
-        and_above(signed, || self.above(issuer, below + 1, used))
+        let missing = match self.check_signature(child, &issuer.key) {
+            Ok(()) => None,
+            Err(Refusal::Unsupported(Unsupported::Algorithm(missing))) => Some(missing),
+            Err(refusal) => return Err(refusal),
+        };
+        match (self.above(issuer, below + 1, used), missing) {
+            // Needed only if the rest of the path would pass.
+            (Ok(()) | Err(Refusal::Unsupported(Unsupported::Algorithm(_))), Some(missing)) => {
+                Err(Unsupported::Algorithm(missing).into())
+            }
+            (above, _) => above,
+        }
     }
 
     /// The path's end at `root`, which signed `child` if any.
@@ -132,20 +142,6 @@ fn check_authority(issuer: &Certificate<'_>, below: usize) -> Result<(), Untrust
         return Err(Untrusted::Purpose);
     }
     Ok(())
-}
-
-/// A link's check, then the path above it.
-#[optimize(size)]
-fn and_above(signed: Result<(), Refusal>, above: impl FnOnce() -> Result<(), Refusal>) -> Result<(), Refusal> {
-    match signed {
-        Ok(()) => above(),
-        // Needed only if the rest of the path would pass.
-        Err(Refusal::Unsupported(Unsupported::Algorithm(needed))) => match above() {
-            Ok(()) | Err(Refusal::Unsupported(Unsupported::Algorithm(_))) => Err(Unsupported::Algorithm(needed).into()),
-            Err(refusal) => Err(refusal),
-        },
-        Err(refusal) => Err(refusal),
-    }
 }
 
 #[optimize(size)]
