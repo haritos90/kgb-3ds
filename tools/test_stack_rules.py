@@ -151,7 +151,7 @@ class TraitObjectDrops(unittest.TestCase):
 
     def verdict(self, name, method, code=CODE):
         """The check's result for a thread that calls `name`."""
-        budgets = {"Main": 0x40000, "Worker::Standing": 0x2000}
+        budgets = {"Main": 0x40000, "Worker::Standing": 0x3000}
         return check_stacks.analyze(elf_read.parse_disasm(code), self.names(name, method), {}, budgets, set())
 
     def assert_over_budget(self, name, code):
