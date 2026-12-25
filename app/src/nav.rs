@@ -105,7 +105,7 @@ pub struct Nav {
     store: Box<store::State>,
     system: Box<system::State>,
     /// Shared load, traffic and memory history for screens.
-    pub(crate) meter: Meter,
+    meter: Meter,
     /// An update of the app, which takes over both screens.
     update: update::Progress,
     /// Release notes over both screens, while open.

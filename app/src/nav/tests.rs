@@ -18,15 +18,30 @@ use ui::slide::{Toward, Turn};
 
 use crate::buttons::Buttons;
 use crate::language;
+use crate::meter::Meter;
 use crate::nav::Nav;
 use crate::nav::code::tests::{pinned, serving};
 use crate::nav::files::actions::{Action, position};
 use crate::nav::home::clock;
 use crate::nav::{Flow, Keys};
-use crate::period::CONFIRM_GUARD;
+use crate::period::{CONFIRM_GUARD, SAMPLE_APART};
 use crate::remote::Source;
 use crate::tests::{Bench, PATIENCE, answered, wait_some};
 use crate::whole::FsExt;
+
+impl Meter {
+    /// One tick, due for a reading; other ticks never are.
+    fn step(bench: &mut Bench, is_lit: bool) {
+        bench.nav.meter.last_read(Instant::now().checked_sub(SAMPLE_APART).unwrap());
+        bench.nav.tick(&bench.app, is_lit);
+        Meter::keep(bench);
+    }
+
+    /// Keeps the readings fresh, however slow the test.
+    fn keep(bench: &mut Bench) {
+        bench.nav.meter.last_read(Instant::now() + PATIENCE);
+    }
+}
 
 /// A start that asks nothing, on `tab`, chosen by touch.
 pub(super) fn on(name: &str, tab: Tab) -> Bench {

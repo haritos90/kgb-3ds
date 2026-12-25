@@ -106,8 +106,16 @@ impl<T: Send + 'static> Lane<T> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use super::*;
-    use crate::tests::Bench;
+    use crate::tests::{Bench, Fake, card};
+
+    #[test]
+    fn a_new_app_hears_what_the_console_marks() {
+        let app = App::new(Arc::new(Fake::new()), card("lane-console"));
+        assert!(std::ptr::eq(app.signals, &raw const SIGNALS));
+    }
 
     #[test]
     fn a_job_tells_only_the_app_that_started_it() {
