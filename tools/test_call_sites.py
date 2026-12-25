@@ -63,7 +63,8 @@ class Kinds(unittest.TestCase):
     def test_a_pointer_called_on_its_own_object_is_an_errors_drop(self):
         for tag in ("cmp r2, #3", "cmpne r2, #3", "cmp r2, #35"):
             self.assertEqual(kinds(tag, "ldr r1, [r4, #12]", "mov r0, r4", "blx r1"), [{ERROR}], tag)
-        self.assertEqual(kinds("cmp r2, #3", "add r5, r4, #8", "ldr r1, [r5, #4]", "mov r0, r4", "blx r1"), [{ERROR}])
+        for steps in (("add r5, r4, #8",), ("add r5, r4, #4", "add r5, r5, #4")):
+            self.assertEqual(kinds("cmp r2, #3", *steps, "ldr r1, [r5, #4]", "mov r0, r4", "blx r1"), [{ERROR}], steps)
         # No tag of an error is asked for.
         for tag in ("nop", "cmp r2, #30", "cmp r2, #0", "add r2, r2, #3"):
             self.assertEqual(kinds(tag, "ldr r1, [r4, #12]", "mov r0, r4", "blx r1"), [{UNKNOWN}], tag)
@@ -98,7 +99,7 @@ class Values(unittest.TestCase):
     def test_a_slot_that_a_pointer_can_reach_is_not_followed(self):
         spilled = ("ldr r3, [r1, #12]", "str r3, [sp, #4]", "bl 100200 <g>", "ldr r2, [sp, #4]", "blx r2")
         for before in (
-            ("add fp, sp, #24", "sub sp, sp, #64"), ("add fp, sp, #24", "push {r0, r1}"), ("add fp, sp, #24", "str r0, [sp, #-8]!"),
+            ("add r5, sp, #24", "bic r0, r5, #31"), ("add fp, sp, #24", "bic sp, sp, #31"), ("add fp, sp, #24", "sub sp, sp, #64"), ("add fp, sp, #24", "push {r0, r1}"), ("add fp, sp, #24", "str r0, [sp, #-8]!"),
             ("add r5, sp, #24", "sub r0, r5, #20"), ("add r5, sp, #24", "str r0, [r5, #-20]"),
         ):
             self.assertEqual(kinds(*before, *spilled), [{UNKNOWN}], before)
@@ -110,8 +111,16 @@ class Values(unittest.TestCase):
             self.assertEqual(kinds(pointer, f"ldr r3, [r5, #{offset}]", "blx r3"), [{UNKNOWN}], pointer)
 
     def test_a_slot_written_on_one_way_only_stays_undecided(self):
-        ways = ("ldr r3, [r1, #12]", "cmp r0, #0", "beq 100010 <f+0x10>", "str r3, [sp, #4]", "ldr r2, [sp, #4]", "blx r2")
-        self.assertEqual(kinds(*ways), [{UNKNOWN}])
+        start, store, load = ("ldr r3, [r1, #12]", "cmp r0, #0"), "str r3, [sp, #4]", ("ldr r2, [sp, #4]", "blx r2")
+        self.assertEqual(kinds(*start, "beq 100010 <f+0x10>", store, *load), [{UNKNOWN}])
+        for other, kind in (("nop", UNKNOWN), (store, METHOD)):
+            self.assertEqual(kinds(*start, "beq 100014 <f+0x14>", store, "b 100018 <f+0x18>", other, *load), [{kind}], other)
+
+    def test_code_that_ends_a_way_does_not_run_on(self):
+        ways = ("ldr r3, [r1, #12]", "cmp r0, #0", "bne 100014 <f+0x14>", "mov r3, #0")
+        for last in ("udf #65006", "trap ", "pop {r4, pc}", "bx lr"):
+            self.assertEqual(kinds(*ways, last, "blx r3"), [{METHOD}], last)
+        self.assertEqual(kinds(*ways, "nop", "blx r3"), [{METHOD, UNKNOWN}])
 
     def test_a_changed_register_is_not_the_loaded_word(self):
         for change in (
@@ -180,6 +189,10 @@ class Tally(unittest.TestCase):
     def test_a_greater_share_of_undecided_calls_is_noted(self):
         out, _ = self.checked(BOX_DROP, *[self.ERROR_DROP] * 6, self.UNDECIDED)
         self.assertIn("12.5% undecided\ncheck_stacks: note: more than 12% undecided", out)
+        # Undecided on one way is undecided.
+        partly = ("ldr r1, [r4, #12]", "ldrne r1, [r4]", "blx r1")
+        out, _ = self.checked(BOX_DROP, *[self.ERROR_DROP] * 6, partly)
+        self.assertIn("1 method and unknown; 12.5% undecided", out)
 
     def test_a_kind_that_is_no_longer_found_is_an_error(self):
         for bodies, gone in (([BOX_DROP], "error"), ([self.ERROR_DROP], "drop")):
@@ -216,6 +229,9 @@ class Edges(unittest.TestCase):
         undecided = self.calls("blx r3", more=maker + outer, names={0x100300: PAYLOAD_MAKER})
         self.assertEqual(undecided[0x100000], {0x100200, 0x100400, 0x100500})
         self.assertEqual(self.calls(*drop)[0x100000], {0x100200})
+        # What the maker holds is the code of no function.
+        other = function("bx lr", ".word 0x00100404", start=0x100300)
+        self.assertEqual(self.calls(*drop, more=other, names={0x100300: PAYLOAD_MAKER})[0x100000], {0x100200})
 
 
 if __name__ == "__main__":

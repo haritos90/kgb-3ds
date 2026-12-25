@@ -35,7 +35,7 @@ MOVED_RE = re.compile(r"^(\w+), (\w+)(?:, #(-?\w+))?$")
 CHANGED_BASE_RE = re.compile(r"\[(\w+)[^\]]*\]!|\[(\w+)\],|^(\w+)!")
 TAKEN_RE = re.compile(r"^(?:add|mov)\w* (?!sp,)\w+, sp(?:, #(\w+))?")
 LOWERED_RE = re.compile(r"^(?:v?push|(?:sub|bic|and)\w* sp, sp|v?stm\w* sp!|.*\[sp, #-)")
-BELOW_RE = re.compile(r"^(?:sub\w* (?!sp,)\w+, (\w+),|.*\[(\w+), (?:#-|-))")
+BELOW_RE = re.compile(r"^(?:(?:sub|bic|and)\w* (?!sp,)\w+, (\w+),|.*\[(\w+), (?:#-|-))")
 ONLY_READS = ("cmp", "cmn", "tst", "teq", "str", "stm", "push", "vst", "vpush", "vcmp", "vmsr", "svc", "pld", "mcr", "nop", "udf", "clrex")
 SETS_FLAGS_RE = re.compile(rf"^(?:cmp|cmn|tst|teq|vmrs|msr|svc|blx?|.*s{COND}$)")
 TWO_RESULTS = ("umull", "smull", "umlal", "smlal", "umaal", "mrrc", "vmov")
@@ -68,7 +68,7 @@ def changed(op, args):
 
 def ends(op, args):
     """Whether the next instruction in the code is not the next to run."""
-    return op in ("b", "bx", "udf") or (op in ("pop", "ldm") and "pc}" in args) or (op in ("ldr", "mov", "add") and args.startswith("pc,"))
+    return op in ("b", "bx", "udf", "trap") or (op in ("pop", "ldm") and "pc}" in args) or (op in ("ldr", "mov", "add") and args.startswith("pc,"))
 
 
 def lowest_taken(code):
