@@ -193,10 +193,13 @@ class ClosureRules(unittest.TestCase):
 
     def test_a_rule_that_matches_nothing_is_reported(self):
         names = [f"{prefix}{contains}{self.CLOSURE}" for prefix, contains, _, _ in stack_rules.CLOSURE_RULES]
-        self.assertEqual(stack_rules.unmatched_rules(names), [])
+        ceilings = list(stack_rules.FRAME_CEILINGS)
+        self.assertEqual(stack_rules.unmatched_rules(iter(names + ceilings)), [])
         gone = stack_rules.CLOSURE_RULES[0]
-        errors = stack_rules.unmatched_rules(names[1:])
+        errors = stack_rules.unmatched_rules(names[1:] + ceilings)
         self.assertEqual(errors, [f"closure rule matches nothing: {gone[0]} {gone[1]}"])
+        errors = stack_rules.unmatched_rules(names + [f"{name}::<x>" for name in ceilings])
+        self.assertEqual(errors, [f"frame ceiling matches nothing: {name}" for name in ceilings])
 
 
 if __name__ == "__main__":

@@ -337,9 +337,11 @@ def closure_rule(name):
 
 
 def unmatched_rules(names):
-    """An error for each closure rule no symbol of `names` matches: its function moved or went."""
+    """An error for each rule no symbol of `names` matches: its function moved or went."""
+    names = set(names)
     used = {closure_rule(name) for name in names if "FnOnce<()>>::call_once::{shim:vtable#0}" in name}
-    return [f"closure rule matches nothing: {rule[0]} {rule[1]}" for rule in CLOSURE_RULES if rule not in used]
+    gone = [f"closure rule matches nothing: {rule[0]} {rule[1]}" for rule in CLOSURE_RULES if rule not in used]
+    return gone + [f"frame ceiling matches nothing: {name}" for name in FRAME_CEILINGS if name not in names]
 
 
 def classify_closure(name):
