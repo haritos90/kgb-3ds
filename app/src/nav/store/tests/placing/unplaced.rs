@@ -6,6 +6,7 @@ use server::store::script::Effect;
 use server::titles::found::Proof;
 use server::undo::Allowance;
 
+use super::deeds::red as red_facts;
 use super::every::{BOTH, put, stood, trio};
 use super::*;
 use crate::nav::store::orders::Wanted;
@@ -108,6 +109,7 @@ fn without_undo_the_first_question_is_red_and_the_run_asks_for_the_loss() {
         bad.map(|line| line.text.clone()).collect::<Vec<_>>()
     };
     assert_eq!(red(&sheet), [TOLD, "Undo cannot keep them: no way back"]);
+    assert_eq!(red_facts(&mut bench), [("Not put there by KGB".into(), "/_lantern".into())]);
     answer(&mut bench, Key::Y);
     let sheet = question(&mut bench);
     assert_eq!(sheet.title, "Continue without undo?");

@@ -24,7 +24,7 @@ fn a_deleted_start_up_file_reads_as_deleted() {
 }
 
 /// What the facts above the sheet show in red.
-fn red(bench: &mut Bench) -> Vec<(String, String)> {
+pub fn red(bench: &mut Bench) -> Vec<(String, String)> {
     let Top::Properties(page) = bench.screens().0.body else { panic!("no facts above the sheet") };
     let is_red = |row: &FactRow| matches!(row, FactRow::Fact { tone: Tone::Bad, .. });
     paired(page.rows.rows.into_iter().filter(is_red).collect())

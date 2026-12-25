@@ -59,7 +59,8 @@ fn script_groups(chosen: &[&Offered], is_added: bool) -> Vec<FactGroup> {
         fact(Label::GroupApp, other)
     });
     let others = shared.chain(hosts).map(|fact| (fact, Tone::Plain));
-    let changes = deeds::all_changes(chosen);
+    let mut changes = deeds::all_changes(chosen);
+    changes.retain(|change| !change.deed.is_unplaced());
     vec![toned_group(Label::GroupPlan, deeds::facts(&changes).into_iter().chain(others).collect())]
 }
 

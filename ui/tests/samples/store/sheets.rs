@@ -113,13 +113,12 @@ fn archive() -> Choice {
 fn unplaced_page(has_undo: bool) -> TopScreen {
     let mut about_it = vec![fact(Label::ReleaseInstalled, "1.1.0")];
     about_it.extend(chosen("lantern-sync.7z", "41.6 MB"));
-    let done =
-        vec![fact(Label::FactUnplaced, "/lantern"), fact(Label::FactUnpacks, "/lantern"), fact(Label::FactHosts, HOST)];
+    let done = group(Label::GroupPlan, vec![fact(Label::FactUnpacks, "/lantern"), fact(Label::FactHosts, HOST)]);
     let (tone, fate) =
         if has_undo { (Tone::Warn, Label::PromptModsUndo) } else { (Tone::Bad, Label::PromptModsForever) };
-    let done = FactGroup { toned: vec![(0, tone)], ..group(Label::GroupPlan, done) };
     let lines = vec![fill(Label::NoteUnplaced, &[APP]), counted(fate, 2)];
-    let there = FactGroup { lines, ..group(Label::GroupUnplaced, Vec::new()) };
+    let folder = group(Label::GroupUnplaced, vec![fact(Label::FactUnplaced, "/lantern")]);
+    let there = FactGroup { lines, toned: vec![(0, tone)], ..folder };
     page(&[about(about_it), there, done], Label::ButtonCancel)
 }
 
@@ -325,6 +324,17 @@ fn full_page() -> TopScreen {
     page(&[about(more), done], Label::ButtonCancel)
 }
 
+fn many_page() -> TopScreen {
+    let done = vec![
+        fact(Label::FactStartFile, "/boot.3dsx"),
+        fact(Label::FactSystemFile, "/luma/config.ini"),
+        fact(Label::FactWrites, "/3ds/lantern-lite.3dsx"),
+        fact(Label::FactHosts, HOST),
+    ];
+    let done = FactGroup { toned: vec![(0, Tone::Warn), (1, Tone::Warn)], ..group(Label::GroupPlan, done) };
+    page(&[about(chosen("lantern-lite.3dsx", "980 KB")), done], Label::ButtonCancel)
+}
+
 fn refused_page() -> TopScreen {
     let why = vec![
         fact(Label::FactCause, &capital(Label::ErrorScriptRar)),
@@ -394,6 +404,7 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
         ("store-run-one", file_page(None, Label::FactWrites)),
         ("store-run-update", file_page(Some("1.1.0"), Label::FactReplaces)),
         ("store-run-full", full_page()),
+        ("store-run-many", many_page()),
         ("store-run-deletes", deleting_page()),
         ("store-run-refused", refused_page()),
         ("store-run-add-ons", add_ons_page()),

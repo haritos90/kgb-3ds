@@ -9,7 +9,7 @@ use ui::screens;
 
 use super::orders::{Offered, fills, footprint};
 use crate::language;
-use crate::nav::fact_page::{fact, group};
+use crate::nav::fact_page::{fact, toned_group};
 
 /// One kind of change; those that cost most come first.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -98,7 +98,12 @@ impl Deed {
 
     /// Whether its line alone names every path.
     fn is_warning(self) -> bool {
-        self <= Deed::System || matches!(self, Deed::LosesUnplaced | Deed::Unplaced)
+        self <= Deed::System || self.is_unplaced()
+    }
+
+    /// Whether a group of its own tells of it.
+    pub fn is_unplaced(self) -> bool {
+        matches!(self, Deed::LosesUnplaced | Deed::Unplaced)
     }
 
     /// Red for what goes, a warning for start-up files.
@@ -250,9 +255,11 @@ fn fate(deed: Deed) -> Option<Line> {
 /// The same in full, for the page about `app`.
 #[optimize(size)]
 pub fn unplaced_group(chosen: &[&Offered], app: &str) -> Option<FactGroup> {
-    let fate = chosen.iter().find_map(|offered| fate(unplaced(offered).next()?.deed))?;
+    let mut own = all_changes(chosen);
+    own.retain(|change| change.deed.is_unplaced());
+    let fate = fate(own.first()?.deed)?;
     let lines = vec![language::fill(Label::NoteUnplaced, &[app]), fate.text];
-    Some(FactGroup { lines, ..group(Label::GroupUnplaced, Vec::new()) })
+    Some(FactGroup { lines, ..toned_group(Label::GroupUnplaced, facts(&own)) })
 }
 
 /// A line per kind among `changes`; warnings name every file.
