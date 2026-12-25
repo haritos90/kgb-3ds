@@ -150,7 +150,7 @@ impl Record {
     /// Its fields; none when they do not hold together.
     pub fn panic(&self) -> Option<Panic<'_>> {
         let text = str::from_utf8(self.0.strip_suffix(&[END])?).ok()?;
-        if text.matches(char::is_control).count() != GAPS {
+        if text.matches(char::is_control).count() != GAPS || text.matches(GAP).count() != GAPS {
             return None;
         }
         let mut fields = text.trim_end_matches(char::from(FILL)).split(GAP);

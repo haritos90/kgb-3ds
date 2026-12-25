@@ -208,11 +208,14 @@ fn a_damaged_record_is_passed_over_and_goes() {
         damaged[at] = byte;
         damaged
     };
+    let gaps: Vec<usize> = whole.iter().enumerate().filter(|(_, byte)| **byte == b'\t').map(|(at, _)| at).collect();
     let damaged = [
         vec![0; BYTES],
         vec![0xff; BYTES],
         with(0, b'x'),
         with(3, b' '),
+        with(gaps[1], 1),
+        with(gaps[3], 1),
         with(BYTES - 1, 0),
         with(BYTES - 2, 0),
         with(BYTES - 2, 0x80),
