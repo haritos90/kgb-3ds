@@ -87,7 +87,7 @@ pub struct News {
     pub other: Option<Other>,
 }
 
-/// One row of the list.
+/// One row of the list; copies share what they show.
 #[derive(Clone, Debug)]
 pub enum Row {
     /// Starts a section of `count` rows.
@@ -97,22 +97,22 @@ pub enum Row {
     },
     /// News is for homebrew rows.
     Title {
-        family: Box<Family>,
+        family: Arc<Family>,
         news: News,
     },
     File {
-        file: HomebrewFile,
+        file: Arc<HomebrewFile>,
         news: News,
     },
     Firm {
-        firm: Box<Firm>,
+        firm: Arc<Firm>,
         news: News,
     },
     /// A DS or GBA game file.
     Rom {
         rom: Arc<Rom>,
         /// Names of the forwarder titles that start it.
-        icons: Vec<String>,
+        icons: Arc<[String]>,
     },
 }
 
@@ -308,16 +308,16 @@ pub fn rows(
     let firm_rows = firms.iter().map(|firm| {
         let found = firm::release_of(releases, firm);
         let news = News { release: found, standing: firm::standing(release(found), firm), other: None };
-        Row::Firm { firm: Box::new(firm.clone()), news }
+        Row::Firm { firm: Arc::new(firm.clone()), news }
     });
     let (app_news, file_news): (Vec<News>, Vec<News>) = (app_news.collect(), file_news.collect());
-    let icons = |rom: &Rom| -> Vec<String> {
+    let icons = |rom: &Rom| -> Arc<[String]> {
         let starts = |family: &&Family| family.starts().is_some_and(|starts| forwarder::holds(&rom.path, &starts.path));
         families.iter().filter(starts).map(|family| family.name.clone()).collect()
     };
     let rom_rows: Vec<Row> = roms.iter().map(|rom| Row::Rom { rom: Arc::clone(rom), icons: icons(rom) }).collect();
-    let titles = families.into_iter().zip(app_news).map(|(family, news)| Row::Title { family: Box::new(family), news });
-    let files = files.into_iter().zip(file_news).map(|(file, news)| Row::File { file, news });
+    let titles = families.into_iter().zip(app_news).map(|(family, news)| Row::Title { family: Arc::new(family), news });
+    let files = files.into_iter().zip(file_news).map(|(file, news)| Row::File { file: Arc::new(file), news });
     let mut listed: Vec<Row> = titles.chain(files).chain(firm_rows).chain(rom_rows).collect();
     sort(&mut listed, order);
     sectioned(listed)
@@ -329,32 +329,54 @@ pub fn cut(scanned: &Scanned) -> Vec<(Section, usize)> {
     scanned.cut.iter().map(|shelf| Section::of_shelf(*shelf)).map(|section| (section, kept(section))).collect()
 }
 
-/// How many titles each filter shows, as `Filter::ALL` lists them.
-pub fn counts(rows: &[Row]) -> [usize; Filter::ALL.len()] {
-    let count = |filter: Filter| rows.iter().filter(|row| !row.is_section() && is_shown(row, filter)).count();
-    Filter::ALL.map(count)
+/// What a search and a filter leave of a list.
+#[derive(Debug, Default)]
+pub struct Narrowed {
+    pub rows: Vec<Row>,
+    /// Where the whole list holds each of `rows`.
+    pub places: Vec<usize>,
+    /// Titles each filter shows, as `Filter::ALL` lists them.
+    pub counts: [usize; Filter::ALL.len()],
 }
 
-fn is_shown(row: &Row, filter: Filter) -> bool {
-    filter.section().is_none_or(|section| row.section() == section)
-}
-
-/// The rows `filter` shows, and files of those hidden.
-pub fn filtered(rows: Vec<Row>, filter: Filter) -> (Vec<Row>, Vec<HomebrewFile>) {
-    let (shown, hidden): (Vec<Row>, Vec<Row>) = rows.into_iter().partition(|row| is_shown(row, filter));
-    (shown, into_files(hidden))
-}
-
-/// The rows `keep` accepts, and the files of the rest.
-pub fn searched(rows: Vec<Row>, keep: impl Fn(&Row) -> bool) -> (Vec<Row>, Vec<HomebrewFile>) {
-    let (kept, left): (Vec<Row>, Vec<Row>) = rows.into_iter().filter(|row| !row.is_section()).partition(keep);
-    (sectioned(kept), into_files(left))
+/// The rows of `every` that `keep` accepts and `filter` shows.
+pub fn narrowed(every: &[Row], filter: Filter, keep: impl Fn(&Row) -> bool) -> Narrowed {
+    let is_shown = |row: &Row, filter: Filter| filter.section().is_none_or(|section| row.section() == section);
+    let mut found = Narrowed::default();
+    // The section still to head, and the last headed.
+    let (mut waiting, mut heading) = (None, 0);
+    for (place, row) in every.iter().enumerate() {
+        if row.is_section() {
+            waiting = Some(place);
+            continue;
+        }
+        if !keep(row) {
+            continue;
+        }
+        for (count, each) in found.counts.iter_mut().zip(Filter::ALL) {
+            *count += usize::from(is_shown(row, each));
+        }
+        if !is_shown(row, filter) {
+            continue;
+        }
+        if let Some(place) = waiting.take() {
+            heading = found.rows.len();
+            found.rows.push(Row::Section { section: row.section(), count: 0 });
+            found.places.push(place);
+        }
+        if let Some(Row::Section { count, .. }) = found.rows.get_mut(heading) {
+            *count += 1;
+        }
+        found.rows.push(row.clone());
+        found.places.push(place);
+    }
+    found
 }
 
 /// The files of `rows`, to build rows from again.
 pub fn into_files(rows: Vec<Row>) -> Vec<HomebrewFile> {
     let file = |row| match row {
-        Row::File { file, .. } => Some(file),
+        Row::File { file, .. } => Some(Arc::unwrap_or_clone(file)),
         Row::Section { .. } | Row::Title { .. } | Row::Firm { .. } | Row::Rom { .. } => None,
     };
     rows.into_iter().filter_map(file).collect()

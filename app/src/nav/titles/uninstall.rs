@@ -428,7 +428,7 @@ impl State {
         let Some(Row::File { file, .. }) = self.current_row() else { return false };
         let (file, icon) = (file.clone(), self.card_icon(self.current_look()));
         let releases = &self.cached.table.releases.releases;
-        let programs = self.shown.iter().filter_map(Row::file).chain(&self.hidden);
+        let programs = self.every.iter().filter_map(Row::file);
         let listed_by = app_of(releases, &file, programs).cloned();
         let (sd, plat, state) = (app.sd.clone(), app.plat.clone(), app.state.clone());
         let undo_room = frame.undo_room();

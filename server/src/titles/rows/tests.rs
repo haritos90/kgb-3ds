@@ -115,14 +115,18 @@ fn files_sort_by_their_day_and_undated_rows_go_last() {
 }
 
 #[test]
-fn a_filter_keeps_one_section_and_hands_back_hidden_files() {
-    let found = sample(Order::default());
-    assert_eq!(counts(&found), [8, 2, 0, 0, 0, 1, 5]);
-    let (shown, files) = filtered(found, Filter::Games);
-    assert_eq!(names(&shown), ["Games 2", "Dash Karts 7", "Quarry Hunters 4 Ultimate"]);
-    assert_eq!(files.len(), 3);
-    let (all, none) = filtered(sample(Order::default()), Filter::All);
-    assert_eq!((all.len(), none.len()), (11, 0));
+fn a_filter_keeps_one_section_and_counts_them_all() {
+    let every = sample(Order::default());
+    let games = narrowed(&every, Filter::Games, |_| true);
+    assert_eq!(games.counts, [8, 2, 0, 0, 0, 1, 5]);
+    assert_eq!(names(&games.rows), ["Games 2", "Dash Karts 7", "Quarry Hunters 4 Ultimate"]);
+    let all = narrowed(&every, Filter::All, |_| true);
+    assert_eq!((names(&all.rows), all.counts), (names(&every), games.counts));
+}
+
+/// How many titles each filter shows of `rows`.
+fn counts(rows: &[Row]) -> [usize; Filter::ALL.len()] {
+    narrowed(rows, Filter::All, |_| true).counts
 }
 
 fn news(rows: &[Row], at: usize) -> News {
@@ -280,10 +284,9 @@ fn ds_gba_and_older_games_have_sections_of_their_own() {
     assert_eq!(counts(&found), [7, 1, 3, 1, 1, 0, 1]);
     assert_eq!(found[7].id(), Some(RowId::Rom("/gba/Emerald.gba".into())));
     assert!(found[7].is(&RowId::Rom("/gba/Emerald.gba".into())) && !found[4].is(&RowId::Rom("/x".into())));
-    let (shown, files) = filtered(found.clone(), Filter::GbaGames);
-    assert_eq!((names(&shown), files.len()), (vec!["GbaGames 1".to_string(), "Emerald rom".into()], 0));
-    let (shown, _) = filtered(found, Filter::RetroGames);
-    assert_eq!(names(&shown), ["RetroGames 1", "Star Quest rom"]);
+    let of = |filter| names(&narrowed(&found, filter, |_| true).rows);
+    assert_eq!(of(Filter::GbaGames), ["GbaGames 1", "Emerald rom"]);
+    assert_eq!(of(Filter::RetroGames), ["RetroGames 1", "Star Quest rom"]);
     let by_size = rows(Vec::new(), Vec::new(), &[], &roms, &[], Order::by(SortKey::Size));
     assert_eq!(names(&by_size)[1..3], ["DASHKARTS DS rom", "WARE rom"]);
 }
@@ -307,7 +310,7 @@ fn a_game_file_names_the_forwarders_that_start_it() {
     let found = rows(families(titles), Vec::new(), &[], &roms, &[], Order::default());
     let icons = |at: &str| {
         found.iter().find_map(|row| match row {
-            Row::Rom { rom, icons } if rom.path == at => Some(icons.clone()),
+            Row::Rom { rom, icons } if rom.path == at => Some(icons.to_vec()),
             _ => None,
         })
     };
@@ -327,16 +330,19 @@ fn filters_name_their_section() {
 
 #[test]
 fn a_search_keeps_the_rows_it_accepts_in_sections_counted_again() {
-    let (kept, left) = searched(sample(Order::default()), |row| row.name().to_lowercase().contains('k'));
-    assert_eq!(names(&kept), ["Games 1", "Dash Karts 7", "Homebrew 2", "Checkpoint", "Checkpoint file"]);
-    assert_eq!(counts(&kept), [3, 1, 0, 0, 0, 0, 2], "chips count what the search keeps");
-    let paths: Vec<&str> = left.iter().map(|file| file.path.as_str()).collect();
-    assert_eq!(paths, ["/3ds/boot.3dsx", "/3ds/ftpd.3dsx"], "files of the rest stay for the next build");
+    let every = sample(Order::default());
+    let holds = |row: &Row| row.name().to_lowercase().contains('k');
+    let kept = narrowed(&every, Filter::All, holds);
+    assert_eq!(names(&kept.rows), ["Games 1", "Dash Karts 7", "Homebrew 2", "Checkpoint", "Checkpoint file"]);
+    assert_eq!(kept.counts, [3, 1, 0, 0, 0, 0, 2], "chips count what the search keeps");
+    assert_eq!(kept.places, [0, 1, 5, 7, 8], "where each stands in the whole list");
+    let homebrew = narrowed(&every, Filter::Homebrew, holds);
+    assert_eq!((names(&homebrew.rows)[0].as_str(), homebrew.places.as_slice()), ("Homebrew 2", [5, 7, 8].as_slice()));
+    assert_eq!(homebrew.counts, kept.counts, "a filter counts for no other");
 }
 
 #[test]
 fn a_search_that_finds_nothing_leaves_no_section() {
-    let (kept, left) = searched(sample(Order::default()), |_| false);
-    assert!(kept.is_empty());
-    assert_eq!(left.len(), 3);
+    let kept = narrowed(&sample(Order::default()), Filter::All, |_| false);
+    assert!(kept.rows.is_empty() && kept.places.is_empty());
 }

@@ -7,8 +7,6 @@ use server::firm::{Firm, FirmFile};
 use server::roms::Rom;
 use server::state::{Finished, JobEnd, Kind, State, Subject};
 use server::storage::STORE_FILE;
-use server::titles::Family;
-use server::titles::homebrew::HomebrewFile;
 use server::titles::rows::{News, Row as Listed};
 use ui::Label;
 use ui::model::{Key, Tab, Touch};
@@ -95,10 +93,10 @@ fn ended(state: &State) -> server::state::FinishedJob {
 
 #[test]
 fn only_a_3dsx_menu_ends_with_delete() {
-    let file = Listed::File { file: HomebrewFile::default(), news: News::default() };
-    let rom = Listed::Rom { rom: Arc::new(Rom::default()), icons: Vec::new() };
-    let firm = Listed::Firm { firm: Box::new(Firm::File(FirmFile::default())), news: News::default() };
-    let title = Listed::Title { family: Box::new(Family::default()), news: News::default() };
+    let file = Listed::File { file: Arc::default(), news: News::default() };
+    let rom = Listed::Rom { rom: Arc::new(Rom::default()), icons: Arc::default() };
+    let firm = Listed::Firm { firm: Arc::new(Firm::File(FirmFile::default())), news: News::default() };
+    let title = Listed::Title { family: Arc::default(), news: News::default() };
     assert!(rows_of(file) == [Row::Launch, Row::ShowInFiles, Row::Properties, Row::Delete]);
     for other in [rom, firm, title] {
         assert!(!rows_of(other).contains(&Row::Delete));

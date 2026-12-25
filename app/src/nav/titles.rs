@@ -1,6 +1,7 @@
 //! The Titles tab: games, system and homebrew, the selected below.
 
 mod backups;
+mod built;
 mod card;
 mod encryption;
 mod export;
@@ -32,13 +33,11 @@ pub use self::launch::{
     Launch, Launching, NotedJumps, Outcome as LaunchOutcome, Prep as LaunchPrep, finish as finish_launch,
 };
 use server::config::{Filter, View};
-use server::sources;
 use server::store::homebrew::Apps;
 use server::store::sources::standing::Here;
-use server::titles::homebrew::HomebrewFile;
+use server::titles::Family;
 use server::titles::play_time::Played;
 use server::titles::rows::{self, Row, RowId};
-use server::titles::{self as families, Family};
 use ui::Label;
 use ui::model::controls;
 use ui::model::{Key, Line, Place};
@@ -47,6 +46,7 @@ use ui::screens::TITLE_LIST_ROWS;
 
 use self::backups::Backups;
 pub use self::backups::Restore;
+use self::built::{Built, known};
 use self::encryption::Encryptions;
 pub use self::export::Export;
 use self::export::Exporting;
@@ -64,38 +64,19 @@ use crate::app::App;
 use crate::language;
 use crate::period::{SLIDE, SLIDE_STEP};
 
-/// The last reading, its files gathered from the rows.
-fn known(cached: &Cached, shown: &[Row], hidden: &[HomebrewFile]) -> Cached {
-    let files = shown.iter().filter_map(Row::file).chain(hidden).cloned().collect();
-    Cached { files, ..cached.clone() }
-}
-
 fn own_id(app: &App) -> Option<u64> {
     app.plat.own_title().map(|(id, _)| id)
-}
-
-/// What the list on screen was built from.
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct Built {
-    /// Moves with every row of the title list.
-    stamp: u32,
-    /// Moves when a title comes or goes.
-    turn: u32,
-    view: View,
-    /// Readings of the homebrew files and releases.
-    homebrew: u32,
-    /// Moves with every change of the search.
-    search: u32,
-    /// Someone added a store, whose apps are looked for.
-    has_added: bool,
 }
 
 pub struct State {
     view: View,
     title: RowCursor,
-    /// The rows on screen, and each one's look.
+    /// Every row in order, and each one's look.
+    every: Vec<Row>,
+    every_look: Vec<Arc<panel::Look>>,
+    /// Those the search and the filter leave on screen.
     shown: Vec<Row>,
-    looks: Vec<panel::Look>,
+    looks: Vec<Arc<panel::Look>>,
     /// Titles each filter shows.
     counts: [usize; Filter::ALL.len()],
     /// Homebrew titles behind their latest release, once scanned.
@@ -106,8 +87,6 @@ pub struct State {
     here: Option<Arc<Here>>,
     /// The table's apps being installed, and what each does.
     under_way: Vec<(String, Line)>,
-    /// Files of rows the filter hides, for the next build.
-    hidden: Vec<HomebrewFile>,
     /// The FIRMs, app versions and release list, as last read.
     cached: Cached,
     /// The earliest the title list is asked for again.
@@ -148,6 +127,8 @@ impl State {
         Box::new(State {
             view,
             title: RowCursor::default(),
+            every: Vec::new(),
+            every_look: Vec::new(),
             shown: Vec::new(),
             looks: Vec::new(),
             counts: [0; Filter::ALL.len()],
@@ -155,7 +136,6 @@ impl State {
             apps: None,
             here: None,
             under_way: Vec::new(),
-            hidden: Vec::new(),
             cached: Cached::default(),
             list_pause: None,
             built: None,
@@ -197,18 +177,6 @@ impl State {
         [self.saves.until(), self.pills.until(), self.chips.until()].into_iter().flatten().min()
     }
 
-    /// What the rows would be built from now.
-    fn key(&self, app: &App) -> Built {
-        let (stamp, turn) = (app.plat.titles_stamp(), app.plat.titles_turn());
-        let (homebrew, search) = (self.homebrew.readings(), self.search.text.stamp());
-        Built { stamp, turn, view: self.view, homebrew, search, has_added: !app.stores.list().is_empty() }
-    }
-
-    /// Whether the rows lag the title list, as when busy.
-    pub fn is_behind(&self, app: &App) -> bool {
-        app.plat.knows_titles() && self.built != Some(self.key(app))
-    }
-
     /// Reads the list again; a finished install leaves no stamp.
     pub fn reload(&mut self) {
         self.built = None;
@@ -228,74 +196,6 @@ impl State {
         self.mods.forget();
         self.large_icon.forget();
         self.encryptions.forget();
-    }
-
-    /// Rebuilds the rows when the lists or the view changed.
-    pub fn follow(&mut self, app: &App) {
-        let key = self.key(app);
-        if self.built == Some(key) {
-            if self.is_nand_unread {
-                self.keep_listed(app);
-            }
-            return;
-        }
-        let facts = app.plat.title_facts();
-        // The old list stays shown while a new one loads.
-        let read = |all: &[_], is_whole| (families::families(all.to_vec(), &facts), !is_whole);
-        let Some((mut found, is_nand_unread)) = app.plat.with_known_titles_now(read) else {
-            self.follow_unlisted(app);
-            return self.keep_listed(app);
-        };
-        self.is_nand_unread = is_nand_unread;
-        // Files from a new reading, else from the old rows.
-        let files = if let Some(files) = self.homebrew.take_into(&mut self.cached) {
-            self.shown.clear();
-            self.hidden.clear();
-            files
-        } else {
-            let mut files = rows::into_files(std::mem::take(&mut self.shown));
-            files.append(&mut self.hidden);
-            files
-        };
-        sources::apply(&mut found, &self.cached.sourced);
-        self.cached.table.programs.apply(&mut found);
-        let releases = &self.cached.table.releases.releases;
-        let listed = rows::rows(found, files, &self.cached.firms, &self.cached.games.roms, releases, self.view.order);
-        let outdated = (key.homebrew > 0).then(|| rows::outdated(&listed));
-        // A title that was not read may have an update.
-        self.outdated = outdated.filter(|count| *count > 0 || !is_nand_unread);
-        // An unread title's app is not told as gone.
-        if is_nand_unread {
-            self.follow_unlisted(app);
-        } else {
-            self.follow_apps(&listed, &key);
-        }
-        let search = &self.search.text;
-        let (listed, mut unmatched) = rows::searched(listed, |row| search.matches(&[row.name()]));
-        self.counts = rows::counts(&listed);
-        let (shown, mut hidden) = rows::filtered(listed, self.view.filter);
-        hidden.append(&mut unmatched);
-        self.hidden = hidden;
-        if self.built.is_some_and(|built| built.turn != key.turn) {
-            self.forget();
-        }
-        if self.built.is_some_and(|built| built.homebrew != key.homebrew) {
-            self.large_icon.forget();
-        }
-        self.played.follow(key.turn);
-        self.looks = shown.iter().map(panel::look).collect();
-        self.shown = shown;
-        let is_same_view = self.built.is_some_and(|built| (built.view, built.search) == (key.view, key.search));
-        self.built = Some(key);
-        if let Some(at) = self.selected.as_ref().and_then(|id| self.shown.iter().position(|row| row.is(id))) {
-            // A row named meanwhile leaves the selected one in place.
-            if is_same_view {
-                self.title.follow(at, self.shown.len(), TITLE_LIST_ROWS);
-            } else {
-                self.title.jump(at, self.shown.len(), TITLE_LIST_ROWS);
-            }
-        }
-        self.select(self.title.cursor());
     }
 
     /// Keeps the cursor off sections, in view, and noted.
@@ -447,7 +347,7 @@ impl State {
 
     /// Reads the `.3dsx` files at start or when stale.
     pub fn prepare_homebrew(&mut self, app: &App) {
-        self.homebrew.prepare(app, || known(&self.cached, &self.shown, &self.hidden));
+        self.homebrew.prepare(app, || known(&self.cached, &self.every));
     }
 
     /// Lists dropped titles again and reads the play history, unseen.
@@ -462,7 +362,7 @@ impl State {
             // The removal ended; its lists are read again.
             self.homebrew.reload();
         }
-        self.homebrew.prepare(frame.app, || known(&self.cached, &self.shown, &self.hidden));
+        self.homebrew.prepare(frame.app, || known(&self.cached, &self.every));
         self.follow(frame.app);
         self.slide_filters(frame.now);
         self.keep_page();

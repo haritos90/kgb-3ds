@@ -1,16 +1,21 @@
 use std::io;
+use std::sync::Arc;
 
+use server::config::{Order, SortKey};
 use server::platform::{Media, Named};
 use server::titles::kept::Build;
 use server::titles::listing::{Details, Found, TitleSource};
 use ui::Label;
-use ui::model::{Bottom, Key, Tab, TitleLine, Top, Touch};
+use ui::model::{Bottom, Key, KeyAction, Tab, TitleLine, Top, Touch};
 
 use crate::language;
 use crate::nav::Flow;
+use crate::nav::files::edit::tests::{keyboard, row_of, type_by_touch};
 use crate::nav::tests::shoulders::together;
 use crate::nav::tests::{finish_typing, on, typed_line};
+use crate::nav::titles::launch::tests::{HOMEBREW_CHIP, program};
 use crate::tests::Bench;
+use crate::whole::FsExt;
 
 /// L and R together open the keys on this text.
 fn ask(bench: &mut Bench) -> String {
@@ -142,6 +147,59 @@ fn the_search_narrows_the_rows_by_name_and_counts_what_it_keeps() {
     assert_eq!(list.empty, "No match");
     bench.press(Key::B);
     assert_eq!(rows(&mut bench), ["Dash Karts 7"], "B brings the title back");
+}
+
+/// Titles with a game and two programs on the card.
+fn three(name: &str) -> Bench {
+    let mut bench = on(name, Tab::Home);
+    for path in ["/3ds/Karting.3dsx", "/3ds/Quarry.3dsx"] {
+        bench.app.sd.mkdirs("/3ds").unwrap();
+        bench.app.sd.write_all(path, &program()).unwrap();
+    }
+    list_one(&bench, "Dash Karts 7");
+    bench.tap(Touch::Tab(Tab::Titles));
+    bench.screens();
+    assert_eq!(rows(&mut bench), ["Dash Karts 7", "Karting.3dsx", "Quarry.3dsx"]);
+    bench
+}
+
+#[test]
+fn a_key_narrows_the_rows_already_built_and_builds_none() {
+    let mut bench = three("titles-search-built");
+    let built = bench.nav.titles.every_look.clone();
+    let is_built_once = |bench: &Bench| {
+        let looks = &bench.nav.titles.every_look;
+        looks.len() == built.len() && looks.iter().zip(&built).all(|(now, first)| Arc::ptr_eq(now, first))
+    };
+    ask(&mut bench);
+    for (key, expected) in [("k", ["Dash Karts 7", "Karting.3dsx"].as_slice()), ("arti", &["Karting.3dsx"])] {
+        type_by_touch(&mut bench, key);
+        assert_eq!(rows(&mut bench), expected);
+        assert!(is_built_once(&bench), "{key} built the list again");
+    }
+    for _ in 0..5 {
+        let back = row_of(&keyboard(&mut bench), KeyAction::Backspace);
+        bench.tap(Touch::Row(back));
+        bench.screens();
+    }
+    assert_eq!(rows(&mut bench), ["Dash Karts 7", "Karting.3dsx", "Quarry.3dsx"], "in the order they had");
+    assert!(is_built_once(&bench), "Backspace built the list again");
+    bench.press(Key::B);
+    bench.tap(Touch::Filter(HOMEBREW_CHIP));
+    assert_eq!(rows(&mut bench), ["Karting.3dsx", "Quarry.3dsx"]);
+    assert!(is_built_once(&bench), "a filter built the list again");
+}
+
+#[test]
+fn programs_a_search_hides_are_there_after_the_list_is_built_again() {
+    let mut bench = three("titles-search-rebuilt");
+    ask(&mut bench);
+    finish_typing(&mut bench, "karts");
+    assert_eq!(rows(&mut bench), ["Dash Karts 7"]);
+    bench.nav.titles.view.order = Order { is_descending: true, ..Order::by(SortKey::Name) };
+    assert_eq!(rows(&mut bench), ["Dash Karts 7"]);
+    bench.press(Key::B);
+    assert_eq!(rows(&mut bench), ["Dash Karts 7", "Quarry.3dsx", "Karting.3dsx"]);
 }
 
 /// The chips' counts.

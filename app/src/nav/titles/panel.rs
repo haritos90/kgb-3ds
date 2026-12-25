@@ -262,9 +262,13 @@ fn doubled(small: &[u16]) -> Option<Icon> {
 }
 
 impl State {
+    fn look_at(&self, at: usize) -> &Look {
+        self.looks.get(at).map_or(&NO_LOOK, Arc::as_ref)
+    }
+
     /// The look of the row under the cursor.
     pub(super) fn current_look(&self) -> &Look {
-        self.looks.get(self.title.cursor()).unwrap_or(&NO_LOOK)
+        self.look_at(self.title.cursor())
     }
 
     /// The large icon once read; the small one doubled meanwhile.
@@ -314,7 +318,7 @@ impl State {
                 let row = &self.shown[i];
                 let release = self.published_for(row).map(|(release, _)| release);
                 let doing = release.and_then(|release| self.doing(&release.name));
-                line((row, release, doing), self.looks.get(i).unwrap_or(&NO_LOOK), columns, clock, cut)
+                line((row, release, doing), self.look_at(i), columns, clock, cut)
             }),
         })
     }

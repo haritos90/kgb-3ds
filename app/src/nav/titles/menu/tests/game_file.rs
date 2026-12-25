@@ -36,7 +36,7 @@ fn icon(is_there: bool) -> Family {
 /// Titles on the icon, its game file `is_there` or not.
 fn on_icon(name: &str, is_there: bool) -> Bench {
     let mut bench = Bench::on_console(name, &answered(), Fake::new());
-    bench.nav.titles.shown = vec![Listed::Title { family: Box::new(icon(is_there)), news: News::default() }];
+    bench.nav.titles.shown = vec![Listed::Title { family: Arc::new(icon(is_there)), news: News::default() }];
     bench.nav.titles.title = RowCursor::default();
     let turn = bench.app.plat.titles_turn();
     bench.nav.titles.built =
@@ -86,7 +86,7 @@ fn an_icon_shows_its_game_file_second_and_both_rows_refuse_once_it_is_gone() {
     assert_eq!(gone.nav.titles.action.cursor(), 0, "the menu opens on Launch");
     assert!(matches!(choose(&mut gone, 0), Effect::None) && matches!(choose(&mut gone, 1), Effect::None));
     assert!(
-        !super::rows_of(Listed::Title { family: Box::new(icon(true)), news: News::default() }).contains(&Row::GameFile)
+        !super::rows_of(Listed::Title { family: Arc::new(icon(true)), news: News::default() }).contains(&Row::GameFile)
     );
 }
 
