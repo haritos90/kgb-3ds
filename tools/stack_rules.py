@@ -8,7 +8,7 @@ import call_sites
 TRAMPOLINE_OVERHEAD = 2048
 DEFAULT_MAX_RATIO = 0.75
 DEFAULT_MAX_FRAME = 16384
-# An undecided call keeps every edge: more of them only blur.
+# An undecided call keeps every edge: more only blur.
 MOST_UNDECIDED = 0.12
 
 # Known large frames that run only on 128 KiB or 256 KiB stacks.
@@ -248,7 +248,7 @@ def is_stream(name, kinds=("read::Read", "Read", "write::Write", "Write")):
     return any(f"::io::{kind}>" in name for kind in kinds)
 
 
-# What wraps files, archives and connections: (what it asks for, callee, caller).
+# Calls through a wrapper: (what for, callee, caller).
 STREAM_DISPATCH = (
     (
         "files of a storage",

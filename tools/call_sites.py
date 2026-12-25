@@ -16,9 +16,9 @@ SP, PC = 13, 15
 CLOBBERED = (0, 1, 2, 3, 12, 14)
 # Where a table keeps its object's size and alignment.
 SIZE, ALIGNMENT = 4, 8
-# Where an I/O error's payload keeps its table and its own drop.
+# Where an I/O error keeps its payload's table and drop.
 ERROR_TABLE, ERROR_DROP = 4, 12
-# An I/O error's tag for a payload, and the kind "interrupted".
+# An I/O error's payload tag, and its kind "interrupted".
 ERROR_TAGS = {"#3", "#35"}
 PAYLOAD_MAKER = f"alloc::io::error::{elf_read.PAYLOAD_MAKER}"
 # A state's keys: registers, then stack slots by offset.

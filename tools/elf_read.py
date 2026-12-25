@@ -86,7 +86,7 @@ class FunctionDisasm:
     frame_bytes: int = 0
     direct_calls: set[int] = field(default_factory=set)
     tail_branches: set[int] = field(default_factory=set)
-    # Kept for calls through a register and an I/O error's makers.
+    # For calls through a register and an I/O error's makers.
     code: list[tuple[int, str, str]] = field(default_factory=list)
     pointer_calls: list | None = None
     dynamic_sp: list[str] = field(default_factory=list)

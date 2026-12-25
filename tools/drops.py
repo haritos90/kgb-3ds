@@ -11,7 +11,7 @@ import stack_rules
 DATA_SECTIONS = (".rodata", ".data", ".data.rel.ro")
 MAX_ALIGNMENT = 4096
 
-# Lines that name a thread's work, each read: only its starter drops it unrun.
+# Each line read: only its starter drops a thread's work.
 WORK_NAMES = {
     "app/src/nav/files/work.rs": 2,
     "app/src/plat/camera.rs": 1,
@@ -126,10 +126,10 @@ class Drops:
         self.droppers = {addr for addr in funcs if kinds[addr] & dropping}
         self.any = {drop for addr, (drop, _) in tables.items() if drop and addr not in works}
         payloads = payload_tables(funcs, tables, error_drops)
-        # Only the code that a payload's drop entry is called from.
+        # Only the code that calls a payload's drop entry.
         inner = self.droppers & error_drops if payloads is not None else ()
         self.known = {addr: {tables[each][0] for each in payloads} - {0} for addr in inner}
-        # Any thread may drop work that none is seen to make.
+        # Any thread may drop work that none seems to make.
         seen = set().union(*(self.graph(root)[0] for root in roots))
         made = {word for addr in seen for word in funcs[addr].words.values()}
         self.any = self.any.union(*(drop for addr, drop in works.items() if addr not in made))
