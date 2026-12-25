@@ -24,6 +24,12 @@ fn kept(bench: &Bench) -> Option<String> {
     bench.app.sd.read_all(LAST_LINKS_FILE).ok().map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
 }
 
+/// Every line logged so far.
+fn log(bench: &Bench) -> Vec<String> {
+    let locale = Language::DEFAULT.locale();
+    bench.app.state.with_log_since(0, |fresh| fresh.lines.map(|line| line.text(locale)).collect())
+}
+
 /// As if the open prompt had shown for a while.
 fn unguarded(bench: &mut Bench) {
     pass_guard(bench);
@@ -67,10 +73,7 @@ fn a_link_installs_while_the_server_is_stopped() {
     bench.nav.typed(&bench.app, Some(LINK.into()));
     confirm(&mut bench);
     assert!(bench.app.server.is_none());
-    let lines = bench
-        .app
-        .state
-        .with_log_since(0, |fresh| fresh.lines.map(|line| line.text(Language::DEFAULT.locale())).collect::<Vec<_>>());
+    let lines = log(&bench);
     assert!(lines.contains(&format!("QUEUE {LINK}")), "queued without the server: {lines:?}");
     assert_eq!(kept(&bench).as_deref(), Some(format!("{LINK}\n").as_str()));
 }
@@ -202,7 +205,8 @@ fn a_mistyped_link_that_reads_as_another_hides_its_password() {
         let Ask::InstallLinks { links } = entry(&bench.app, &format!("{link}\n{LINK}")) else { panic!("refused") };
         let both = super::question(&links);
         assert_eq!(both.lines[0], Line::link(host, file), "{link}");
-        let (last, logged) = (super::chooser(kept(&bench).as_deref()), bench.logged());
+        // The job may already have logged its end.
+        let (last, logged) = (super::chooser(kept(&bench).as_deref()), log(&bench).join("\n"));
         assert!(logged.contains("QUEUE ") && logged.contains("***@files.example.com"), "{logged}");
         for part in ["left", "right"] {
             assert!(!format!("{one:?}{both:?}{last:?}{logged}").contains(part), "{link}: {logged}");
