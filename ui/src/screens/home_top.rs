@@ -1,5 +1,6 @@
 //! The server on the top screen: card, tiles and values.
 
+use super::bar;
 use super::card::{GAUGE_WIDTH, panel};
 use super::devices;
 use super::header::wrapped;
@@ -8,7 +9,7 @@ use super::parts::{Rect, rect};
 use super::pin_clock;
 use super::redraw::Part;
 use super::speed;
-use super::writing::{below, middle_baseline, put, put_right, squeeze};
+use super::writing::{below, middle_baseline, put, squeeze};
 use crate::canvas::Canvas;
 use crate::lang::Label;
 use crate::model::{Home, Pair, Plaque, Serve};
@@ -27,10 +28,14 @@ const UPRIGHT: Rect = rect(226, 31, HAIRLINE, 37);
 /// The faces an address may take, widest first.
 const ADDRESS_FACES: [Text; 3] = [Text::Display, Text::Title, Text::Value];
 const SCHEME: &str = "http://";
-/// The NAND PIN above the PIN, a row each.
-const PINS_TOP: i32 = 28;
-const PIN_HEIGHT: i32 = 20;
-const PINS_LEFT: i32 = UPRIGHT.right() + COLUMN_GAP;
+/// Each PIN: its label, its digits, then its time left.
+const PIN_LABEL_TOP: i32 = 33;
+const PIN_BASELINE: i32 = 60;
+const PIN_CLOCK_TOP: i32 = 65;
+const PIN_WIDTH: i32 = 64;
+/// The NAND PIN's column among the facts; the PIN's follows.
+const PIN_COLUMN: usize = 3;
+pub(super) const PIN_TEXT: Text = Text::Value;
 /// The level rule, and the facts below it.
 const LEVEL_Y: i32 = 72;
 const FACT_LABEL_TOP: i32 = 75;
@@ -47,12 +52,14 @@ const VALUE_GAP: i32 = 6;
 const VALUE_LABEL_TOP: i32 = 3;
 const VALUE_TOP: i32 = 15;
 
-/// Where the digits of either PIN end.
-pub(super) const DIGITS_RIGHT: i32 = pin_clock::digits_right(RIGHT);
+/// The left end of column `i` of the facts.
+fn column(i: usize) -> i32 {
+    LEFT + (RIGHT - LEFT) * i as i32 / FACTS as i32
+}
 
-/// The baseline of the NAND PIN's row, or the PIN's.
-pub(super) fn pin_baseline(is_nand: bool) -> i32 {
-    middle_baseline(Text::Title, if is_nand { PINS_TOP } else { PINS_TOP + PIN_HEIGHT }, PIN_HEIGHT)
+/// Where the digits of either PIN start.
+pub(super) fn pin_at(is_nand: bool) -> (i32, i32) {
+    (column(if is_nand { PIN_COLUMN } else { PIN_COLUMN + 1 }), PIN_BASELINE)
 }
 
 /// Splits a six digit PIN in two for reading.
@@ -147,40 +154,32 @@ fn address(canvas: &mut Canvas, home: &Home) {
     put(canvas, face.inked(ink), ADDRESS.x, base, ADDRESS.w, &home.address);
 }
 
-/// The NAND PIN's row stays empty while access is off.
+/// Both PINs, over two of the facts' columns.
 fn pins(canvas: &mut Canvas, home: &Home) {
     let colors = canvas.palette;
-    if let Some(nand_pin) = &home.nand_pin {
-        let base = pin_baseline(true);
-        if let Some(clock) = home.nand_clock {
-            pin_clock::draw(canvas, clock, (DIGITS_RIGHT, base), colors.nand);
-        }
-        pin(canvas, base, (Label::StatusNandPin, colors.nand), (&spaced(nand_pin), colors.text));
-    }
-    let (base, label) = (pin_baseline(false), (Label::StatusPin, colors.muted_text));
-    let Some(digits) = &home.pin else {
+    let cells = [
+        (true, Label::StatusNandPin, &home.nand_pin, home.nand_clock, colors.nand),
+        (false, Label::StatusPin, &home.pin, home.clock, colors.accent),
+    ];
+    for (is_nand, label, pin, clock, lit) in cells {
+        let (x, base) = pin_at(is_nand);
+        let ink = if pin.is_some() { lit } else { colors.muted_text };
+        let label = canvas.label(label);
+        put(canvas, Text::Read10.inked(ink), x, below(Text::Read10, PIN_LABEL_TOP), PIN_WIDTH, label);
         let off = canvas.label(Label::StatusPinOff);
-        return pin(canvas, base, label, (off, colors.muted_text));
-    };
-    if let Some(clock) = home.clock {
-        pin_clock::draw(canvas, clock, (DIGITS_RIGHT, base), colors.accent);
+        let (value, ink) =
+            pin.as_ref().map_or_else(|| (off.into(), colors.muted_text), |pin| (spaced(pin), colors.text));
+        put(canvas, PIN_TEXT.inked(ink), x, base, PIN_WIDTH, &value);
+        if let Some(clock) = clock.filter(|_| pin.is_some()) {
+            pin_clock::draw(canvas, clock, rect(x, PIN_CLOCK_TOP, PIN_WIDTH, bar::RULE), lit);
+        }
     }
-    pin(canvas, base, label, (&spaced(digits), colors.text));
-}
-
-/// A PIN's digits, and its label to their left.
-fn pin(canvas: &mut Canvas, base: i32, (label, label_ink): (Label, u32), (digits, ink): (&str, u32)) {
-    let digits_left =
-        put_right(canvas, Text::Title.inked(ink), DIGITS_RIGHT, base, DIGITS_RIGHT - PINS_LEFT, digits) - TEXT_GAP;
-    let label = canvas.label(label);
-    put_right(canvas, Text::Caption.inked(label_ink), digits_left, base, digits_left - PINS_LEFT, label);
 }
 
 /// Cells of one width: a label over its value.
 fn facts(canvas: &mut Canvas, home: &Home) {
     for (i, fact) in home.facts.iter().take(FACTS).enumerate() {
-        let left = |i: usize| LEFT + (RIGHT - LEFT) * i as i32 / FACTS as i32;
-        labelled(canvas, (left(i), left(i + 1) - left(i) - FACT_GAP), (FACT_LABEL_TOP, FACT_VALUE_TOP), fact);
+        labelled(canvas, (column(i), column(i + 1) - column(i) - FACT_GAP), (FACT_LABEL_TOP, FACT_VALUE_TOP), fact);
     }
 }
 

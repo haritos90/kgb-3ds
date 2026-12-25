@@ -14,6 +14,7 @@ control_new_folder	chooser-empty	touch button
 control_power_off	home-options	value in an option button
 control_previous	browse-viewer	touch button
 control_remote_install	home	touch button of the first tab
+control_screen_off	home-widest	label in the row of values beside two warnings
 control_use_folder	chooser-empty	touch button
 control_when_done	home-options	option button
 count_folders	sweep-mods	note in the page header
@@ -35,7 +36,6 @@ form_nes	titles-list-retro-games	format tag in the list
 form_snes	titles-list-retro-games	format tag in the list
 genre_communication	store-games-later-card-installed	tag on the game card
 hint_screenshot	settings-restart-ask	hint row, dropped
-home_screens_off_in	home-widest	label in the row of values beside two warnings
 job_export	home-export	job name, cut from a moved start
 job_ready	update-ready	job end in the list
 key_delete_to_end	editor-move	key on the Move page
@@ -72,7 +72,6 @@ release_latest	titles-panel-homebrew	label in the title card's table
 release_released	store-games-released	sort beside the pills
 release_up_to_date	store-panel-newest	line under the installed version
 setting_app_check	update-ready	job name in the list
-setting_bonjour	home-sign-in	value beside the port, next to a warning
 setting_last	titles-panel	label in the title card's table
 setting_list_downloads	updates-choice-list	picker row beside default mark
 setting_list_installs	updates-choice-list	picker row
@@ -82,7 +81,6 @@ setup_greeting	setup-lid	greeting line
 setup_undo_full	setup-undo	question lines, dropped
 setup_undo_large	setup-undo	question lines, dropped
 size_megabytes	setup-undo	value of a question line, dropped
-status_nand_pin	home	label beside the NAND PIN
 store_check_failed	store-list-failed	note beside the pills
 store_checking	store-list-checking-kept	note beside the pills
 store_read_failed	store-added-list-unread	note beside the pills

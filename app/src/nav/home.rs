@@ -277,11 +277,12 @@ fn values(frame: &Frame) -> Vec<Plaque> {
     let warning = |label: Label, value: String| Plaque { is_warning: true, ..plaque(label, value) };
     let status = frame.status;
     let dark = match frame.dark_in {
-        Some(Duration::ZERO) => plaque(home::SCREENS_OFF.label, language::string(Label::HomeDarkNow)),
+        Some(Duration::ZERO) => language::string(Label::HomeDarkNow),
         // Rounded up, so that it ends as they go dark.
-        Some(left) => plaque(Label::HomeScreensOffIn, screens::clock(whole_seconds(left))),
-        None => plaque(home::SCREENS_OFF.label, language::string(Label::SettingNever)),
+        Some(left) => screens::clock(whole_seconds(left)),
+        None => language::string(Label::SettingNever),
     };
+    let dark = plaque(home::SCREENS_OFF.label, dark);
     let network = match &status.network {
         _ if !status.has_wifi => warning(Label::GaugeWifi, language::string(Label::HomeNotConnected)),
         Some(name) => plaque(Label::GaugeWifi, name.clone()),

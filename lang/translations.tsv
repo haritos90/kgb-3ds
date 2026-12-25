@@ -126,7 +126,7 @@ size_log_terabytes	SMALL	60	10	{}T
 status_debug	TINY	60	12	Debug
 status_no_pin	TINY	60	12	No PIN
 status_pin	SMALL	40	6	PIN
-status_pin_off	TITLE	96	10	Off
+status_pin_off	BOLD	64	8	Off
 status_nand_pin	SMALL	58	9	NAND PIN
 setting_default	SMALL	60	10	Default
 setting_last	SMALL	60	10	Last
@@ -765,7 +765,6 @@ home_bonjour_starting	SMALL	120	20	Bonjour starting
 home_bonjour_off	SMALL	120	20	Bonjour off
 home_received	SMALL	64	10	Received
 home_port_fact	SMALL	60	10	Port
-home_screens_off_in	SMALL	90	15	LCD off in
 home_dark_now	LABEL	90	14	Now
 home_not_connected	LABEL	90	14	Not connected
 home_refused	FINE	120	21	Sign-in refused

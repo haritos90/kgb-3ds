@@ -1,12 +1,11 @@
 //! What watching pages see where the console draws a secret.
 
-use super::home_top::{DIGITS_RIGHT, pin_baseline, spaced};
+use super::home_top::{PIN_TEXT, pin_at, spaced};
 use super::measure::DOT_RADIUS;
 use super::parts::{Rect, rect};
 use crate::canvas::Canvas;
 use crate::font::Extent;
 use crate::model::{Top, TopScreen};
-use crate::text::Text;
 
 /// One secret's place on a screen, and what covers it.
 struct Patch {
@@ -44,13 +43,12 @@ pub struct Cover {
     patches: Vec<Patch>,
 }
 
-/// Every pixel a PIN may ink at `right` and `baseline`.
-fn pin_area(pin: &str, right: i32, baseline: i32) -> Option<Rect> {
-    let face = Text::Title.face();
+/// Every pixel a PIN may ink from `x` on `baseline`.
+fn pin_area(pin: &str, (x, baseline): (i32, i32)) -> Option<Rect> {
+    let face = PIN_TEXT.face();
     let shown = spaced(pin);
     let alike = |digit: char| shown.chars().map(|ch| if ch.is_whitespace() { ch } else { digit }).collect::<String>();
     let inked = |text: String| {
-        let x = right - face.width(&text);
         face.extent(&text).map(|ink| Extent {
             left: x + ink.left,
             top: baseline + ink.top,
@@ -62,14 +60,14 @@ fn pin_area(pin: &str, right: i32, baseline: i32) -> Option<Rect> {
     Some(rect(reach.left, reach.top, reach.width(), reach.height()))
 }
 
-/// Dots covering `pin` ending at `right` on `baseline`.
-fn pin_patch(canvas: &Canvas, pin: &str, right: i32, baseline: i32) -> Option<Patch> {
-    let area = pin_area(pin, right, baseline)?;
-    let (colors, face, text) = (canvas.palette, Text::Title.face(), spaced(pin));
+/// Dots covering `pin` where its digits start.
+fn pin_patch(canvas: &Canvas, pin: &str, at: (i32, i32)) -> Option<Patch> {
+    let area = pin_area(pin, at)?;
+    let (colors, face, text) = (canvas.palette, PIN_TEXT.face(), spaced(pin));
     let mut patch = Canvas::new(area.w, area.h);
     patch.set_palette(colors);
     patch.clear(colors.panel);
-    let mut pen = (right - face.width(&text) - area.x) * 16;
+    let mut pen = (at.0 - area.x) * 16;
     for (placed, character) in face.advances(&text).zip(text.chars()) {
         if !character.is_whitespace() {
             patch.circle((pen + placed.advance / 2 + 8) / 16, area.h / 2, DOT_RADIUS, colors.text);
@@ -84,10 +82,8 @@ pub fn pin_cover(canvas: &Canvas, screen: &TopScreen) -> Option<Cover> {
     let Top::Home(home) = &screen.body else { return None };
     // Each clock stays in sight; only the digits are covered.
     let pins = [(&home.nand_pin, true), (&home.pin, false)];
-    let patches: Vec<Patch> = pins
-        .into_iter()
-        .filter_map(|(pin, is_nand)| pin_patch(canvas, pin.as_deref()?, DIGITS_RIGHT, pin_baseline(is_nand)))
-        .collect();
+    let patches: Vec<Patch> =
+        pins.into_iter().filter_map(|(pin, is_nand)| pin_patch(canvas, pin.as_deref()?, pin_at(is_nand))).collect();
     (!patches.is_empty()).then_some(Cover { patches })
 }
 

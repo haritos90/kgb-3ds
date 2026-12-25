@@ -480,5 +480,5 @@ fn the_app_and_server_together_hold_at_most_their_stated_bytes() {
     // Should the store move on, answers keep borrowings and buffers.
     let borrowed = answers[0].size() + answers[1].size() + 2 * mirror::GATHERED_BYTES;
     eprintln!("app {app} B, store {store} B, answers {borrowed} B, most {} B", app + store + borrowed);
-    assert_eq!((app, store, borrowed, app + store + borrowed), (872_680, 697_812, 1_411_210, 2_981_702));
+    assert_eq!((app, store, borrowed, app + store + borrowed), (872_144, 698_776, 1_413_138, 2_984_058));
 }

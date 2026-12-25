@@ -67,7 +67,7 @@ fn warning(label: Label, value: &str) -> Plaque {
 fn values(dark: &str, network: &str) -> Vec<Plaque> {
     let port = text(Label::HomeBonjour);
     vec![
-        plaque(Label::HomeScreensOffIn, dark),
+        plaque(home::SCREENS_OFF.label, dark),
         plaque(Label::GaugeWifi, network),
         plaque(Label::HomePortFact, &format!("80 · {port}")),
     ]
@@ -154,13 +154,13 @@ fn offline_top() -> TopScreen {
     screen
 }
 
-/// NAND access off: its PIN's row stays empty.
+/// NAND access off: its PIN says so.
 fn nand_off_top() -> TopScreen {
     let screen = with(|home| (home.nand_pin, home.nand_clock) = (None, None));
     TopScreen { status: status(), ..screen }
 }
 
-/// PIN off: the bar warns, the row says so.
+/// PIN off: the bar warns, its column says so.
 fn pin_off_top() -> TopScreen {
     let screen = with(|home| (home.pin, home.clock) = (None, None));
     TopScreen { status: Status { web: WebAccess::Open, ..screen.status.clone() }, ..screen }
@@ -203,7 +203,6 @@ fn sign_in_top() -> TopScreen {
 fn page_off_top() -> TopScreen {
     with(|home| {
         home.values = values(&text(Label::SettingNever), "Harbor");
-        home.values[0] = plaque(home::SCREENS_OFF.label, &text(Label::SettingNever));
         home.values.push(plaque(Label::HomeWebPage, &text(Label::ValueOff)));
     })
 }

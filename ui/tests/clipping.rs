@@ -104,7 +104,7 @@ const ALLOWED: [Allowed; 39] = [
     ),
     allow(&["browse-panel-*"], Screen::Bottom, (68, 70, 4, 4), "title names among the file facts"),
     allow(&["home-*"], Screen::Top, (27, 130, 1, 45), "device names beside their amounts"),
-    allow(&["home-widest"], Screen::Top, (80, 199, 90, 3), "a network and the port give way to two warnings"),
+    allow(&["home-widest"], Screen::Top, (74, 199, 96, 3), "a network and the port give way to two warnings"),
     allow(&["home-*"], Screen::Bottom, (76, 20, 6, 146), "names in the list of jobs"),
     allow(&["browse-ask-*"], Screen::Bottom, (24, 42, 10, 60), "file names in prompts"),
     allow(&["home-link-*"], Screen::Bottom, (24, 40, 10, 80), "links shown by their host's end"),

@@ -189,15 +189,12 @@ fn devices_in_use_come_first_and_a_nameless_one_shows_its_address() {
 fn the_lcd_time_counts_down_rounded_up_and_reads_never_without_one() {
     let mut bench = on("server-dark-in", Tab::Home);
     bench.view.dark_in = Some(Duration::from_millis(61_200));
-    assert_eq!(plaque(&mut bench, "LCD off in"), Some(("1:02".into(), false)));
+    assert_eq!(plaque(&mut bench, "LCD off"), Some(("1:02".into(), false)));
     bench.view.dark_in = None;
-    assert_eq!(
-        (plaque(&mut bench, "LCD off in"), plaque(&mut bench, "LCD off")),
-        (None, Some(("Never".into(), false)))
-    );
+    assert_eq!(plaque(&mut bench, "LCD off"), Some(("Never".into(), false)));
     // A page still watches a console whose LCDs are dark.
     bench.view.dark_in = Some(Duration::ZERO);
-    assert_eq!((plaque(&mut bench, "LCD off in"), plaque(&mut bench, "LCD off")), (None, Some(("Now".into(), false))));
+    assert_eq!(plaque(&mut bench, "LCD off"), Some(("Now".into(), false)));
 }
 
 #[test]

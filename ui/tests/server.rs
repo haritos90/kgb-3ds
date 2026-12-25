@@ -10,9 +10,10 @@ use ui::model::{Home, Top, TopScreen};
 use ui::palette::{Theme, ThemePalette};
 use ui::screens::{TOP, draw_top};
 
-/// The state's line, the PIN's row, all under the card.
+/// The state's line, each PIN's column, all under the card.
 const STATE: Area = (30, 29, 180, 14);
-const PIN_ROW: Area = (232, 49, 150, 18);
+const NAND_PIN: Area = (230, 28, 78, 42);
+const PIN: Area = (308, 28, 78, 42);
 const UNDER_CARD: Area = (0, 104, 400, 112);
 /// The devices tile, its rows' left and right ends.
 const DEVICE_ROWS: (i32, i32) = (130, 172);
@@ -68,16 +69,30 @@ fn a_pin_turned_off_moves_nothing_else() {
         assert_same(&shown, &top(&sample_top(name)), UNDER_CARD);
         assert_same(&shown, &top(&sample_top(name)), (0, 24, 226, 80));
     }
-    assert_same(&shown, &top(&sample_top("home-nand-off")), PIN_ROW);
+    assert_same(&shown, &top(&sample_top("home-nand-off")), PIN);
+    assert_same(&shown, &top(&sample_top("home-pin-off")), NAND_PIN);
 }
 
 #[test]
-fn both_pins_take_one_size_and_end_in_one_line() {
-    let (_, _, texts) = drawn(&sample_top("home"), Theme::Dark);
-    let pin = |digits: &str| texts.iter().find(|text| text.text == digits).unwrap();
-    let (nand, page) = (pin("246 810"), pin("482 913"));
-    assert!(std::ptr::eq(nand.face, page.face) && nand.y < page.y);
-    assert_eq!(nand.x + nand.face.width(&nand.text), page.x + page.face.width(&page.text));
+fn both_pins_start_over_the_facts_in_every_state() {
+    let (nand, page) = ("246 810", "482 913");
+    let states = [
+        ("home", [nand, page]),
+        ("home-pin-off", [nand, "Off"]),
+        ("home-nand-off", ["Off", page]),
+        ("home-both-off", ["Off", "Off"]),
+        ("home-no-pins-yet", ["--", "--"]),
+    ];
+    for (name, values) in states {
+        let (_, _, texts) = drawn(&sample_top(name), Theme::Dark);
+        let find = |text: &str| texts.iter().find(|drawn| drawn.text == text).unwrap();
+        let labels = [("NAND PIN", "NAND free"), ("PIN", "Uptime")].map(|(label, fact)| (find(label), find(fact)));
+        assert!(labels.iter().all(|(label, fact)| label.x == fact.x), "{name}: labels over the facts");
+        assert_eq!(labels[0].0.y, labels[1].0.y, "{name}: labels in one line");
+        let shown = |(value, x): (&str, i32)| texts.iter().find(|drawn| drawn.text == value && drawn.x == x);
+        let [nand, page] = [0, 1].map(|i| shown((values[i], labels[i].1.x)).unwrap());
+        assert!(nand.y == page.y && std::ptr::eq(nand.face, page.face), "{name}: values in one line and size");
+    }
 }
 
 #[test]
