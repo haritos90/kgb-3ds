@@ -7,7 +7,7 @@ use server::message::Level;
 use server::platform::{Io, MEASURED_IO, Pacing, PauseOn, Wait, Worker};
 use server::x509::{Refusal, Unsupported, Untrusted};
 
-use crate::fixture::Fixture;
+use crate::fixture::{Fixture, wait_until};
 
 fn debug() -> Settings {
     Settings { is_pin_enabled: false, is_debug: true, ..Settings::default() }
@@ -55,11 +55,7 @@ fn the_card_probe_writes_reads_and_removes_its_file() {
 #[test]
 fn the_card_probe_creates_a_missing_app_folder() {
     let fixture = serving(None);
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    while !fixture.root.join("3ds/kgb/queue").is_dir() {
-        assert!(std::time::Instant::now() < deadline);
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
+    wait_until(|| fixture.root.join("3ds/kgb/queue").is_dir());
     std::fs::remove_dir_all(fixture.root.join("3ds")).unwrap();
     let card = fixture.call("POST", "/:api/debug/card?size=4096", &[], b"");
     assert_eq!(card.status, 200, "{}", card.text());

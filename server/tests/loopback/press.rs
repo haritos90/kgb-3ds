@@ -1,6 +1,6 @@
 //! Pressing from the page: the header, watchers, limits, refusals.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use server::config::Settings;
 use server::host::HostSystem;
@@ -16,10 +16,10 @@ fn press(fixture: &Fixture, watcher: u32, body: &str, headers: &[(&str, &str)]) 
     fixture.call("POST", &format!("/:api/remote/input?w={watcher}"), headers, body.as_bytes())
 }
 
-/// Every press the app would take now.
-fn taken(state: &State) -> Vec<Press> {
+/// Every press the app would take by `now`.
+fn taken(state: &State, now: Instant) -> Vec<Press> {
     let mut presses = Vec::new();
-    state.take_presses(Instant::now(), &mut |press| {
+    state.take_presses(now, &mut |press| {
         presses.push(press);
         true
     });
@@ -46,11 +46,11 @@ fn a_press_needs_the_page_header_and_a_watching_page() {
     }
     let stranger = press(&fixture, 2, "1 d A 0", &[PAGE]);
     assert!(stranger.status == 409 && stranger.text().contains("remote_not_watching"), "{}", stranger.text());
-    assert_eq!(taken(&fixture.state), []);
+    assert_eq!(taken(&fixture.state, fixture.state.now()), []);
     assert_eq!(press(&fixture, 1, "1 d A 0\n2 u A 80\n", &[PAGE]).status, 204);
     assert_eq!(press(&fixture, 1, "1 d A 0\n2 u A 80\n", &[PAGE]).status, 204, "sent again");
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    assert_eq!(taken(&fixture.state), [Press::Down(PageKey::A), Press::Up(PageKey::A)], "once");
+    let after = fixture.state.now() + Duration::from_millis(80);
+    assert_eq!(taken(&fixture.state, after), [Press::Down(PageKey::A), Press::Up(PageKey::A)], "once");
     assert_eq!(press(&fixture, 1, "3 d HOME 0", &[PAGE]).status, 400);
 }
 
@@ -63,7 +63,7 @@ fn a_batch_over_1_kib_or_64_lines_is_refused_whole() {
     assert!(long.status == 413 && long.text().contains("too_large"), "{}", long.text());
     let padded = format!("1 k 0\n{}", "\n".repeat(MOST_PRESS_BYTES));
     assert_eq!(press(&fixture, 1, &padded, &[PAGE]).status, 413);
-    assert_eq!(taken(&fixture.state), []);
+    assert_eq!(taken(&fixture.state, fixture.state.now()), []);
 }
 
 #[test]
@@ -75,7 +75,7 @@ fn a_console_only_moment_answers_409_with_its_reason() {
     assert!(refused.text().contains("\"detail\":\"nand_keys\""), "{}", refused.text());
     fixture.state.show_console_only(ConsoleOnly::None);
     assert_eq!(press(&fixture, 1, "2 d A 0", &[PAGE]).status, 204);
-    assert_eq!(taken(&fixture.state), [Press::Down(PageKey::A)]);
+    assert_eq!(taken(&fixture.state, fixture.state.now()), [Press::Down(PageKey::A)]);
 }
 
 #[test]

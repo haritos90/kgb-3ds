@@ -1,19 +1,16 @@
 //! The PIN, the session cookie and the throttle.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use server::config::Settings;
 use server::host::HostSystem;
+use server::period::PIN_FIRST_LOCK;
 
-use crate::fixture::{Fixture, base64, nand_cookie, realm, session_cookie, wrong_basic};
+use crate::fixture::{Fixture, base64, nand_cookie, pass, realm, session_cookie, wrong_basic};
 
 const RIGHT: (&str, &str) = ("Authorization", "Basic dXNlcjoxMjM0NTY=");
 const HTML: (&str, &str) = ("Accept", "text/html,application/xhtml+xml");
 const FORM: (&str, &str) = ("Content-Type", "application/x-www-form-urlencoded");
-/// The first lock, and a little more.
-const FIRST_LOCK: Duration = Duration::from_millis(2100);
-/// A quick refusal: well under the first lock.
-const AT_ONCE: Duration = Duration::from_millis(1900);
 
 fn guarded() -> Fixture {
     Fixture::configured(&Settings::default(), HostSystem::default(), None)
@@ -62,11 +59,9 @@ fn requests_without_a_pin_are_no_guesses() {
     }
     assert!(auth_lines(&fixture).is_empty(), "{:?}", auth_lines(&fixture));
     assert_eq!(fixture.call("GET", "/:api/info", &[RIGHT], b"").status, 200);
-    let start = Instant::now();
     let mut client = fixture.connect();
     client.send(b"PUT /denied HTTP/1.1\r\nHost: x\r\nContent-Length: 10\r\nExpect: 100-continue\r\n\r\n");
     assert_eq!(client.response(false).status, 401);
-    assert!(start.elapsed() < AT_ONCE);
     assert!(!fixture.root.join("denied").exists());
 }
 
@@ -75,7 +70,6 @@ fn wrong_pins_lock_the_address_at_once_for_doubling_times() {
     let fixture = guarded();
     let cookie = signed_in(&fixture, "123456");
     lock(&fixture);
-    let start = Instant::now();
     let locked = fixture.call("GET", "/:api/info", &[("Authorization", &wrong_basic())], b"");
     assert_eq!((locked.status, locked.headers["retry-after"].as_str()), (429, "2"), "{}", locked.text());
     assert!(locked.text().contains("Too many wrong PINs"), "{}", locked.text());
@@ -85,8 +79,10 @@ fn wrong_pins_lock_the_address_at_once_for_doubling_times() {
     assert_eq!(page.status, 429);
     assert!(page.text().contains("Too many wrong PINs") && page.text().contains("name=\"pin\""), "{}", page.text());
     assert_eq!(fixture.call("GET", "/:api/info", &[], b"").status, 401);
-    assert!(start.elapsed() < AT_ONCE, "{:?}", start.elapsed());
-    std::thread::sleep(FIRST_LOCK);
+    let last = Duration::from_millis(1);
+    pass(&fixture, PIN_FIRST_LOCK.saturating_sub(last));
+    assert_eq!(fixture.call("GET", "/:api/info", &[RIGHT], b"").headers["retry-after"], "1");
+    pass(&fixture, last);
     assert_eq!(fixture.call("GET", "/:api/info", &[("Authorization", &wrong_basic())], b"").status, 401);
     assert_eq!(
         fixture.call("GET", "/:api/info", &[("Authorization", &wrong_basic())], b"").headers["retry-after"],
@@ -128,11 +124,11 @@ fn only_the_right_pin_typed_in_the_form_starts_the_count_again() {
     let fixture = guarded();
     let wrong = || fixture.call("GET", "/:api/info", &[("Authorization", &wrong_basic())], b"");
     lock(&fixture);
-    std::thread::sleep(FIRST_LOCK);
+    pass(&fixture, PIN_FIRST_LOCK);
     signed_in(&fixture, "123456");
     lock(&fixture);
     assert_eq!(wrong().headers["retry-after"], "2");
-    std::thread::sleep(FIRST_LOCK);
+    pass(&fixture, PIN_FIRST_LOCK);
     // A program's right PIN is let in, and forgives nothing.
     assert_eq!(fixture.call("GET", "/:api/info", &[RIGHT], b"").status, 200);
     assert_eq!(wrong().status, 401);

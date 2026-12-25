@@ -2,7 +2,6 @@
 
 use std::cell::RefCell;
 use std::sync::{Arc, Mutex, mpsc};
-use std::time::Duration;
 use std::{fs, io, thread};
 
 use server::config::Settings;
@@ -12,6 +11,7 @@ use server::platform::{Entry, FileRead, FileWrite, Fs, Space};
 use server::undo;
 
 use crate::fixture::{Fixture, clusters, ranged, wait_until};
+use crate::waiting::PATIENCE;
 
 fn quiet() -> Settings {
     Settings { is_pin_enabled: false, ..Settings::default() }
@@ -311,14 +311,10 @@ fn a_ranged_put_never_takes_over_a_dav_copy_of_a_folder() {
     fs::write(fixture.root.join("src/keep.txt"), b"kept").unwrap();
     let mut client = fixture.connect();
     let copy = thread::spawn(move || client.request("COPY", "/src", &[("Destination", "/dst")], b"").status);
-    entered.recv_timeout(Duration::from_secs(5)).unwrap();
-    let unblock = thread::spawn(move || {
-        thread::sleep(Duration::from_millis(250));
-        release.send(()).ok();
-    });
+    entered.recv_timeout(PATIENCE).unwrap();
     let put = ranged(&fixture, "/dst", b"bad", 0, 3);
     assert_eq!(put.status, 409, "ranged PUT: {}", put.text());
-    unblock.join().unwrap();
+    release.send(()).unwrap();
     assert_eq!(copy.join().unwrap(), 201);
     assert_eq!(fs::read(fixture.root.join("dst/keep.txt")).unwrap(), b"kept");
 }
@@ -331,18 +327,14 @@ fn a_part_request_never_takes_over_a_dav_copy() {
     fs::write(fixture.root.join("src/keep.txt"), b"kept").unwrap();
     let mut client = fixture.connect();
     let copy = thread::spawn(move || client.request("COPY", "/src", &[("Destination", "/dst")], b"").status);
-    entered.recv_timeout(Duration::from_secs(5)).unwrap();
-    let unblock = thread::spawn(move || {
-        thread::sleep(Duration::from_millis(250));
-        release.send(()).ok();
-    });
+    entered.recv_timeout(PATIENCE).unwrap();
     for method in ["GET", "POST"] {
         let asked = fixture.call(method, "/:api/part?path=/dst", &[], b"");
         assert_eq!(asked.status, 409, "{method} part: {}", asked.text());
     }
     let del = fixture.call("DELETE", "/:api/part?path=/dst", &[], b"");
     assert_eq!(del.status, 409, "DELETE part: {}", del.text());
-    unblock.join().unwrap();
+    release.send(()).unwrap();
     assert_eq!(copy.join().unwrap(), 201);
 }
 
@@ -355,15 +347,11 @@ fn a_ranged_put_with_if_match_never_takes_over_a_dav_copy() {
     let tag = fixture.call("HEAD", "/target.txt", &[], b"").headers["etag"].clone();
     let mut client = fixture.connect();
     let copy = thread::spawn(move || client.request("COPY", "/v2.txt", &[("Destination", "/target.txt")], b"").status);
-    entered.recv_timeout(Duration::from_secs(5)).unwrap();
-    let unblock = thread::spawn(move || {
-        thread::sleep(Duration::from_millis(250));
-        release.send(()).ok();
-    });
+    entered.recv_timeout(PATIENCE).unwrap();
     let headers = [("Content-Range", "bytes 0-2/3"), ("If-Match", tag.as_str())];
     let put = fixture.call("PUT", "/target.txt", &headers, b"bad");
     assert_eq!(put.status, 409, "ranged PUT If-Match: {}", put.text());
-    unblock.join().unwrap();
+    release.send(()).unwrap();
     assert_eq!(copy.join().unwrap(), 204);
     assert_eq!(fs::read(fixture.root.join("target.txt")).unwrap(), b"v2-newer");
     let stale = fixture.call("PUT", "/target.txt", &[("If-Match", tag.as_str())], b"late");
@@ -384,7 +372,7 @@ fn nothing_uploads_into_a_folder_while_it_is_deleted() {
     fs::create_dir(fixture.root.join("held")).unwrap();
     let mut client = fixture.connect();
     client.send(b"DELETE /held HTTP/1.1\r\nHost: x\r\n\r\n");
-    entered.recv_timeout(Duration::from_secs(5)).unwrap();
+    entered.recv_timeout(PATIENCE).unwrap();
     let put = fixture.call("PUT", "/held/new.bin", &[], b"new");
     release.send(()).unwrap();
     assert_eq!(put.status, 409, "{}", put.text());

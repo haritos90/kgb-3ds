@@ -12,6 +12,8 @@ use crate::fixture::{Client, Fixture, wait_until};
 use crate::package_room::{CARD, SIZES, TITLE, TMD_AT, cancel, cia_of, head_of, is_installed, over};
 use crate::room::{at_rest, cut_off, installing, kept};
 use crate::small_card::{Clustered, HELD, HOLD, LARGE_CLUSTER, SMALL_CLUSTER, used};
+use crate::waiting::linger;
+use std::time::Duration;
 
 const MB: usize = 1 << 20;
 
@@ -354,7 +356,7 @@ fn jobs_of_any_kind_beside_a_replacing_install_never_cost_the_title() {
             );
             for block in package.chunks(MB / 4) {
                 client.send(block);
-                std::thread::sleep(std::time::Duration::from_millis(dice.roll(12)));
+                linger(Duration::from_millis(dice.roll(12)));
             }
             let status = client.response(false).status;
             is_over.store(true, Ordering::Relaxed);

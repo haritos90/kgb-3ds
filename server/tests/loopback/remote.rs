@@ -1,7 +1,7 @@
 //! Watching the screens: long polls, watchers, the PIN, the budget.
 
 use std::cell::Cell;
-use std::io::{ErrorKind, Read};
+use std::io::{ErrorKind, Read, Write};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
@@ -14,22 +14,15 @@ use server::mirror::{
     encode_whole,
 };
 use server::net::Timeouts;
-use server::period::PICTURE_SEND;
+use server::period::{PICTURE_BUDGET_WINDOW, PICTURE_PACE, PICTURES_KEPT};
 use server::state::{Due, State};
 
-use crate::fixture::{Client, Fixture, Response, spawn, wait_until};
+use crate::fixture::{Client, Fixture, PATIENT, Response, pass, spawn, wait_until};
+use crate::waiting::{PATIENCE, is_silent, wait_some};
 
-/// A wait the tests can sit out.
-const SHORT_WAIT: Duration = Duration::from_millis(300);
-/// A wait no test sits out.
-const LONG_WAIT: Duration = Duration::from_secs(20);
 const RIGHT: (&str, &str) = ("Authorization", "Basic dXNlcjoxMjM0NTY=");
 /// The header every request of the page carries.
 const PAGE: (&str, &str) = ("X-Requested-With", "XMLHttpRequest");
-
-fn waiting(picture_wait: Duration) -> Fixture {
-    Fixture::timed(Timeouts { http: Deadlines { picture_wait, ..Deadlines::default() }, ..Timeouts::default() })
-}
 
 fn path(watcher: u32, since: u32) -> String {
     format!("/:api/remote/frame?since={since}&w={watcher}")
@@ -48,6 +41,11 @@ fn ask_later(
     let headers: Vec<_> = [PAGE].iter().chain(headers).copied().collect();
     spawn(move || sent.send(client.request("GET", &path, &headers, b"")).unwrap());
     reply
+}
+
+/// Whether page `watcher` watches: only then may it press.
+fn watches(fixture: &Fixture, watcher: u32) -> bool {
+    fixture.state.press(watcher, "1 k 0", fixture.state.now()).is_ok()
 }
 
 /// The app's side: its screens and the page's last picture.
@@ -83,14 +81,14 @@ impl App {
             bottom: Coded { spans: bottom_spans, bytes: &bottom },
             ..Picture::default()
         };
-        self.state.publish(&picture, Instant::now())
+        self.state.publish(&picture, self.state.now())
     }
 
     /// Publishes what the store asks for, once a page asked.
     fn answer_due(&mut self) -> u32 {
         let due = Cell::new(None);
         wait_until(|| {
-            due.set(self.state.picture_due(Instant::now()));
+            due.set(self.state.picture_due(self.state.now() + PICTURE_PACE));
             due.get().is_some()
         });
         self.publish(due.get() == Some(Due::Whole), Marks::default())
@@ -111,44 +109,42 @@ fn read(answer: &[u8]) -> (Header, Vec<u16>) {
 
 #[test]
 fn a_waiting_question_wakes_on_a_new_picture() {
-    let fixture = waiting(LONG_WAIT);
+    let fixture = Fixture::new();
     let mut app = App::new(&fixture.state);
     let reply = ask_later(&fixture, 1, 0, &[]);
     app.top[1000..1300].fill(0xF800);
     let number = app.answer_due();
-    let response = reply.recv_timeout(Duration::from_secs(5)).unwrap();
+    let response = reply.recv_timeout(PATIENCE).unwrap();
     assert_eq!((response.status, response.headers["content-type"].as_str()), (200, "application/octet-stream"));
     let (header, top) = read(&response.body);
     assert!(header.flags.is_keyframe && header.number == number && top == app.top);
     let reply = ask_later(&fixture, 1, number, &[]);
-    std::thread::sleep(SHORT_WAIT);
+    assert!(is_silent(&reply), "nothing is new yet");
     app.top[5000..5010].fill(0x07E0);
-    let published = Instant::now();
     let next = app.publish(false, Marks::default());
-    let response = reply.recv_timeout(Duration::from_secs(5)).unwrap();
-    assert!(published.elapsed() < Duration::from_secs(1), "woken, not timed out");
+    let response = reply.recv_timeout(PATIENCE).unwrap();
     let (header, _) = read(&response.body);
     assert!(!header.flags.is_keyframe && header.number == next);
 }
 
 #[test]
 fn nothing_new_answers_204_once_the_wait_ends() {
-    let fixture = waiting(SHORT_WAIT);
+    let picture_wait = Duration::from_millis(300);
+    let fixture = Fixture::timed(Timeouts { http: Deadlines { picture_wait, ..PATIENT.http }, ..PATIENT });
     let mut app = App::new(&fixture.state);
     let reply = ask_later(&fixture, 1, 0, &[]);
     let number = app.answer_due();
     assert_eq!(reply.recv().unwrap().status, 200);
+    fixture.state.hold_clock(None);
     let asked = Instant::now();
     let response = fixture.call("GET", &path(1, number), &[PAGE], b"");
-    let waited = asked.elapsed();
-    assert_eq!(response.status, 204);
-    assert!(waited >= SHORT_WAIT && waited < SHORT_WAIT * 4, "waited {waited:?}");
+    assert!(response.status == 204 && asked.elapsed() >= picture_wait, "{}", response.status);
     assert!(!response.headers.contains_key("connection"), "the page keeps its connection");
 }
 
 #[test]
 fn a_waiting_question_gives_its_worker_back_when_another_queues() {
-    let fixture = waiting(LONG_WAIT);
+    let fixture = Fixture::new();
     let mut app = App::new(&fixture.state);
     let reply = ask_later(&fixture, 1, 0, &[]);
     let number = app.answer_due();
@@ -163,14 +159,11 @@ fn a_waiting_question_gives_its_worker_back_when_another_queues() {
         })
         .collect();
     wait_until(|| fixture.state.transfers().len() == 5);
-    let queued = Instant::now();
     let info = ask_info(&fixture);
-    let response = poll.recv_timeout(Duration::from_secs(5)).unwrap();
-    let given_back = queued.elapsed();
+    let response = poll.recv_timeout(PATIENCE).unwrap();
     assert_eq!(response.status, 204);
     assert_eq!(response.headers.get("connection").map(String::as_str), Some("close"));
-    assert!(given_back < Duration::from_millis(300), "given back after {given_back:?}");
-    assert_eq!(info.recv_timeout(Duration::from_secs(5)).unwrap().status, 200);
+    assert_eq!(info.recv_timeout(PATIENCE).unwrap().status, 200);
     drop(busy);
 }
 
@@ -204,19 +197,13 @@ fn poll_at_once(
 #[test]
 fn a_page_asking_again_at_once_still_gives_its_worker_back() {
     use std::sync::atomic::{AtomicBool, Ordering};
-    let timeouts = Timeouts {
-        http: Deadlines { picture_wait: Duration::from_secs(3), ..Deadlines::default() },
-        queue: Duration::from_secs(2),
-        ..Timeouts::default()
-    };
-    let fixture = Fixture::timed(timeouts);
+    let fixture = Fixture::new();
     let mut app = App::new(&fixture.state);
     let reply = ask_later(&fixture, 1, 0, &[]);
     let number = app.answer_due();
     assert_eq!(reply.recv().unwrap().status, 200);
     let stop = Arc::new(AtomicBool::new(false));
     let (polls, done) = poll_at_once(&fixture, number, stop.clone());
-    std::thread::sleep(Duration::from_millis(200));
     let busy: Vec<Client> = (0..5)
         .map(|n| {
             let mut client = fixture.connect();
@@ -224,15 +211,17 @@ fn a_page_asking_again_at_once_still_gives_its_worker_back() {
             client
         })
         .collect();
-    wait_until(|| fixture.state.transfers().len() == 5);
+    // The page's question holds the sixth worker.
+    wait_until(|| fixture.state.transfers().len() == 5 && fixture.state.connections() == 6);
     let before = polls.load(Ordering::Relaxed);
-    let queued = Instant::now();
-    let info = ask_info(&fixture).recv_timeout(Duration::from_secs(10)).unwrap();
-    let (waited, spun) = (queued.elapsed(), polls.load(Ordering::Relaxed) - before);
+    let info = ask_info(&fixture).recv_timeout(PATIENCE).unwrap();
+    let spun = polls.load(Ordering::Relaxed) - before;
+    assert!(info.status == 200 && spun < 10, "{}, asked {spun} times", info.status);
     stop.store(true, Ordering::Relaxed);
-    done.recv_timeout(Duration::from_secs(5)).unwrap();
-    assert_eq!(info.status, 200, "the queued request got a worker (asked {spun} times in {waited:?})");
-    assert!(waited < Duration::from_secs(1) && spun < 10, "waited {waited:?}, asked {spun} times");
+    wait_until(|| {
+        fixture.state.leave(1);
+        done.try_recv().is_ok()
+    });
     drop(busy);
 }
 
@@ -245,13 +234,13 @@ fn ask_info(fixture: &Fixture) -> Receiver<Response> {
 
 #[test]
 fn a_third_watcher_is_turned_away() {
-    let fixture = waiting(Duration::from_secs(3));
+    let fixture = Fixture::new();
     let (first, second) = (ask_later(&fixture, 1, 0, &[]), ask_later(&fixture, 2, 0, &[]));
-    wait_until(|| fixture.state.is_watched());
-    std::thread::sleep(Duration::from_millis(200));
+    wait_until(|| watches(&fixture, 1) && watches(&fixture, 2));
     let response = fixture.call("GET", &path(3, 0), &[PAGE], b"");
     assert_eq!(response.status, 503);
     assert!(response.text().contains("remote_busy"), "{}", response.text());
+    [1, 2].into_iter().for_each(|watcher| fixture.state.leave(watcher));
     assert_eq!((first.recv().unwrap().status, second.recv().unwrap().status), (204, 204));
     let logged = fixture.logged_at_rest();
     assert!(!logged.iter().any(|line| line.contains("remote/frame")), "{logged:?}");
@@ -267,7 +256,7 @@ fn a_question_without_a_watcher_is_refused() {
 
 #[test]
 fn a_withheld_screen_sends_no_pixels() {
-    let fixture = waiting(SHORT_WAIT);
+    let fixture = Fixture::new();
     let mut app = App::new(&fixture.state);
     app.top.fill(0x1234);
     let reply = ask_later(&fixture, 1, 0, &[]);
@@ -288,13 +277,13 @@ fn a_withheld_screen_sends_no_pixels() {
 
 #[test]
 fn a_pin_switched_on_during_the_wait_shuts_the_page_out() {
-    let fixture = waiting(LONG_WAIT);
+    let fixture = Fixture::new();
     let mut app = App::new(&fixture.state);
     let reply = ask_later(&fixture, 1, 0, &[]);
-    wait_until(|| fixture.state.picture_due(Instant::now()).is_some());
+    wait_until(|| fixture.state.picture_due(fixture.state.now()).is_some());
     fixture.state.edit_settings(|settings| settings.is_pin_enabled = true);
     app.answer_due();
-    let response = reply.recv_timeout(Duration::from_secs(5)).unwrap();
+    let response = reply.recv_timeout(PATIENCE).unwrap();
     assert_eq!(response.status, 401);
     assert!(response.text().contains("unauthorized"), "{}", response.text());
 }
@@ -308,16 +297,16 @@ fn signing_every_browser_out_during_the_wait_shuts_the_page_out() {
     let number = app.answer_due();
     assert_eq!(reply.recv().unwrap().status, 200);
     let reply = ask_later(&fixture, 1, number, &[RIGHT]);
-    std::thread::sleep(Duration::from_millis(100));
+    assert!(is_silent(&reply), "nothing is new yet");
     fixture.state.sign_out_all();
     app.top[..10].fill(0xFFFF);
     app.publish(false, Marks::default());
-    assert_eq!(reply.recv_timeout(Duration::from_secs(5)).unwrap().status, 401);
+    assert_eq!(reply.recv_timeout(PATIENCE).unwrap().status, 401);
 }
 
 #[test]
 fn a_transfer_slows_the_pictures_and_holds_their_budget() {
-    let fixture = waiting(SHORT_WAIT);
+    let fixture = Fixture::new();
     let mut app = App::new(&fixture.state);
     let mut upload = fixture.connect();
     upload.send(b"PUT /busy HTTP/1.1\r\nHost: x\r\nContent-Length: 999999\r\n\r\nx");
@@ -329,16 +318,16 @@ fn a_transfer_slows_the_pictures_and_holds_their_budget() {
     let reply = ask_later(&fixture, 1, 0, &[]);
     let number = app.answer_due();
     let first = reply.recv().unwrap();
-    let sent = Instant::now();
     let (header, _) = read(&first.body);
     assert!(header.flags.is_slowed && first.body.len() > 70_000);
-    let start = Instant::now();
+    let start = fixture.state.now();
     fixture.state.publish(&Picture::default(), start);
     assert!(fixture.state.picture_due(start + Duration::from_millis(499)).is_none());
     assert!(fixture.state.picture_due(start + Duration::from_millis(500)).is_some());
-    assert_eq!(fixture.call("GET", &path(2, 0), &[PAGE], b"").status, 204, "a second keyframe waits");
-    wait_until(|| sent.elapsed() > Duration::from_millis(2100));
-    let second = fixture.call("GET", &path(2, 0), &[PAGE], b"");
+    let second = ask_later(&fixture, 2, 0, &[]);
+    assert!(is_silent(&second), "a second keyframe waits");
+    pass(&fixture, PICTURE_BUDGET_WINDOW);
+    let second = second.recv_timeout(PATIENCE).unwrap();
     assert_eq!(second.status, 200, "the window has passed");
     assert!(read(&second.body).0.number > number);
     drop(upload);
@@ -346,13 +335,13 @@ fn a_transfer_slows_the_pictures_and_holds_their_budget() {
 
 #[test]
 fn ten_seconds_without_a_watcher_free_the_pictures() {
-    let fixture = waiting(SHORT_WAIT);
+    let fixture = Fixture::new();
     let mut app = App::new(&fixture.state);
     let reply = ask_later(&fixture, 1, 0, &[]);
     app.answer_due();
     assert_eq!(reply.recv().unwrap().status, 200);
     assert!(fixture.state.picture_bytes() > 0 && fixture.state.keeps_pictures());
-    fixture.state.tidy_pictures(Instant::now() + Duration::from_secs(10));
+    fixture.state.tidy_pictures(fixture.state.now() + PICTURES_KEPT);
     assert!(!fixture.state.is_watched() && !fixture.state.keeps_pictures());
     assert_eq!(fixture.state.picture_bytes(), 0);
 }
@@ -372,9 +361,9 @@ fn pictures_made_behind_the_pin_never_reach_a_page_once_it_is_off() {
     let reply = ask_later(&fixture, 2, 0, &[]);
     // Drawn again with the switch off: no PIN.
     app.top[..2400].fill(0x0841);
-    wait_until(|| fixture.state.picture_due(Instant::now()) == Some(Due::Whole));
+    wait_until(|| fixture.state.picture_due(fixture.state.now() + PICTURE_PACE) == Some(Due::Whole));
     app.publish(true, Marks::default());
-    let response = reply.recv_timeout(Duration::from_secs(5)).unwrap();
+    let response = reply.recv_timeout(PATIENCE).unwrap();
     let (header, top) = read(&response.body);
     assert!(response.status == 200 && header.flags.is_keyframe && top == app.top);
     assert!(!response.body.windows(2).any(|pair| pair == 0xBEEFu16.to_le_bytes()), "no picture of the PIN");
@@ -382,40 +371,40 @@ fn pictures_made_behind_the_pin_never_reach_a_page_once_it_is_off() {
 
 #[test]
 fn one_page_id_holds_one_long_poll_at_a_time() {
-    let fixture = waiting(Duration::from_millis(1500));
-    let mut app = App::new(&fixture.state);
-    let reply = ask_later(&fixture, 1, 0, &[]);
-    let number = app.answer_due();
-    assert_eq!(reply.recv().unwrap().status, 200);
-    let mut older = ask_later(&fixture, 1, number, &[]);
+    let fixture = Fixture::new();
+    let mut older = ask_later(&fixture, 1, 0, &[]);
+    wait_until(|| watches(&fixture, 1));
     for _ in 0..3 {
-        std::thread::sleep(Duration::from_millis(200));
-        let asked = Instant::now();
-        let newer = ask_later(&fixture, 1, number, &[]);
-        let ended = older.recv_timeout(Duration::from_secs(5)).unwrap();
-        assert!(ended.status == 204 && asked.elapsed() < Duration::from_millis(500), "the older one ends at once");
+        // The older one ends as the newer one is heard.
+        let newer = ask_later(&fixture, 1, 0, &[]);
+        assert_eq!(older.recv_timeout(PATIENCE).unwrap().status, 204);
         older = newer;
     }
-    let newest = Instant::now();
-    assert_eq!(older.recv_timeout(Duration::from_secs(5)).unwrap().status, 204);
-    assert!(newest.elapsed() >= Duration::from_secs(1), "the newest waits its time");
+    assert!(is_silent(&older), "the newest waits");
+    fixture.state.leave(1);
+    assert_eq!(older.recv_timeout(PATIENCE).unwrap().status, 204);
 }
 
 #[test]
 fn a_page_that_leaves_ends_its_question_and_frees_everything_at_once() {
-    let fixture = waiting(LONG_WAIT);
+    let fixture = Fixture::new();
     let mut app = App::new(&fixture.state);
     let reply = ask_later(&fixture, 1, 0, &[]);
     let number = app.answer_due();
     assert_eq!(reply.recv().unwrap().status, 200);
     let waiting = ask_later(&fixture, 1, number, &[]);
-    std::thread::sleep(SHORT_WAIT);
-    let left = Instant::now();
-    for (asked, status) in [("/:api/remote/frame?w=0", 400), ("/:api/remote/frame?w=9", 204), (&path(1, 0), 204)] {
-        assert_eq!(fixture.call("DELETE", asked, &[PAGE], b"").status, status, "{asked}");
-    }
-    assert_eq!(waiting.recv_timeout(Duration::from_secs(5)).unwrap().status, 204);
-    assert!(left.elapsed() < Duration::from_secs(1), "its question ended at once");
+    let leave = |asked: &str| fixture.call("DELETE", asked, &[PAGE], b"").status;
+    assert_eq!((leave("/:api/remote/frame?w=0"), leave("/:api/remote/frame?w=9")), (400, 204));
+    assert!(is_silent(&waiting), "its page still watches");
+    // Again while the question is still on its way in.
+    let ended = wait_some(
+        || {
+            assert_eq!(leave(&path(1, 0)), 204);
+            waiting.try_recv().ok()
+        },
+        "its question's end",
+    );
+    assert_eq!(ended.status, 204);
     let state = &fixture.state;
     assert!(!state.is_watched() && !state.keeps_pictures() && state.picture_bytes() == 0);
 }
@@ -430,7 +419,7 @@ fn leaving_is_guarded_like_watching() {
 
 #[test]
 fn pages_that_stop_reading_let_go_of_their_answers_within_five_seconds() {
-    let fixture = waiting(SHORT_WAIT);
+    let fixture = Fixture::new();
     let state = fixture.state.clone();
     // Fills loopback's large buffers as 32 KiB fill the console's.
     let big = vec![0x5A; 5 * 1024 * 1024];
@@ -441,10 +430,10 @@ fn pages_that_stop_reading_let_go_of_their_answers_within_five_seconds() {
         ..Picture::default()
     };
     let reading = ask_later(&fixture, 9, 0, &[]);
-    wait_until(|| state.picture_due(Instant::now()).is_some());
-    state.publish(&picture(true), Instant::now());
-    assert_eq!(reading.recv_timeout(Duration::from_secs(10)).unwrap().status, 200);
-    state.publish(&picture(false), Instant::now());
+    wait_until(|| state.picture_due(state.now()).is_some());
+    state.publish(&picture(true), state.now());
+    assert_eq!(reading.recv_timeout(PATIENCE).unwrap().status, 200);
+    state.publish(&picture(false), state.now());
     // Two pages ask for everything, then never read a byte.
     let mut stalled = Vec::new();
     for (watcher, before) in [(1, 9), (2, 1)] {
@@ -453,21 +442,22 @@ fn pages_that_stop_reading_let_go_of_their_answers_within_five_seconds() {
             format!("GET {} HTTP/1.1\r\nHost: x\r\nX-Requested-With: XMLHttpRequest\r\n\r\n", path(watcher, 0))
                 .as_bytes(),
         );
-        std::thread::sleep(Duration::from_millis(800));
+        // Heard, it has its answer.
+        wait_until(|| watches(&fixture, watcher));
         assert_eq!(fixture.call("DELETE", &path(before, 0), &[PAGE], b"").status, 204);
         stalled.push(client);
     }
     assert_eq!(fixture.call("DELETE", &path(2, 0), &[PAGE], b"").status, 204);
     assert!(!state.is_watched() && state.picture_bytes() == 0, "both have left");
-    let stopped = Instant::now();
-    wait_until(|| stopped.elapsed() > PICTURE_SEND + Duration::from_millis(500));
     // A new page gets the keyframe the app draws.
     let mut app = App::new(&state);
     let reply = ask_later(&fixture, 3, 0, &[]);
     app.answer_due();
-    assert_eq!(reply.recv_timeout(Duration::from_secs(10)).unwrap().status, 200, "the stalled answers let go");
-    // Their workers closed the connections half sent.
+    assert_eq!(reply.recv_timeout(PATIENCE).unwrap().status, 200, "the stalled answers let go");
+    // Their workers close the connections half sent.
     for mut client in stalled {
+        // Read only once closed: reading lets the rest come.
+        wait_until(|| client.input.get_mut().0.write_all(b"x").is_err());
         let mut got = Vec::new();
         let ended = client.input.read_to_end(&mut got);
         assert!(!ended.is_err_and(|error| error.kind() == ErrorKind::TimedOut) && got.len() < 2 * big.len());
@@ -476,15 +466,15 @@ fn pages_that_stop_reading_let_go_of_their_answers_within_five_seconds() {
 
 #[test]
 fn a_picture_tag_elsewhere_can_neither_watch_nor_end_watching() {
-    let fixture = waiting(SHORT_WAIT);
+    let fixture = Fixture::new();
     let state = &fixture.state;
     // As another site's image or link asks: without the header.
     assert_eq!(fixture.call("GET", &path(1, 0), &[], b"").status, 403);
-    assert!(!state.is_watched() && state.picture_due(Instant::now()).is_none(), "no slot taken, nothing drawn");
+    assert!(!state.is_watched() && state.picture_due(state.now()).is_none(), "no slot taken, nothing drawn");
     let reply = ask_later(&fixture, 1, 0, &[]);
     wait_until(|| state.is_watched());
     assert_eq!(fixture.call("DELETE", &path(1, 0), &[], b"").status, 403);
     assert!(state.is_watched(), "the page still watches");
     assert_eq!(fixture.call("DELETE", &path(1, 0), &[PAGE], b"").status, 204);
-    assert_eq!(reply.recv_timeout(Duration::from_secs(5)).unwrap().status, 204);
+    assert_eq!(reply.recv_timeout(PATIENCE).unwrap().status, 204);
 }

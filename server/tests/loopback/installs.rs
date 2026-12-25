@@ -1,7 +1,6 @@
 //! Installs: direct, queued, resumed, refused and from the card.
 
 use std::fs;
-use std::sync::mpsc;
 use std::time::Duration;
 
 use server::config::Settings;
@@ -10,7 +9,7 @@ use server::platform::{Media, Space, Titles};
 use server::state::{Finished, FinishedJob, InstallKind, Job, JobEnd, Kind, Subject};
 use server::version::Version;
 
-use crate::fixture::{Client, Fixture, cia, held, hung_up, ranged, spawn, ticket, wait_until};
+use crate::fixture::{Fixture, Held, cia, held, hung_up, ranged, ticket, wait_until};
 
 /// The background jobs that ended, oldest first.
 fn ended(fixture: &Fixture) -> Vec<FinishedJob> {
@@ -120,16 +119,8 @@ fn install_and_api_paths_are_known_after_tidying() {
 
 #[test]
 fn install_queue_cancel_and_source_ownership() {
-    let mut system = HostSystem::default();
-    system.install_delay = Duration::from_millis(700);
-    let fixture = Fixture::configured(&Settings { is_pin_enabled: false, ..Settings::default() }, system, None);
-    let port = fixture.server.port();
-    let (send, receive) = mpsc::channel();
-    spawn(move || {
-        let response =
-            Client::new(port).request("PUT", "/:api/install/slow.cia", &[], &cia(0x0004000000000100, 3 * 1024 * 1024));
-        send.send(response.status).unwrap();
-    });
+    let fixture = Fixture::new();
+    let mut slow = Held::install(&fixture, "slow.cia", &cia(0x0004000000000100, 3 * 1024 * 1024));
     wait_until(|| fixture.state.transfers().iter().any(|transfer| transfer.job().kind == Kind::Install));
     let queued = fixture.call("PUT", "/:api/install/next.cia", &[], &cia(0x0004000000000200, 1000));
     assert_eq!(queued.status, 202);
@@ -138,7 +129,9 @@ fn install_queue_cancel_and_source_ownership() {
     assert!(fixture.call("GET", "/:api/info", &[], b"").text().contains("\"queued\":1"));
     let cancel = fixture.call("POST", "/:api/cancel?all=1", &[], b"");
     assert_eq!(cancel.text(), "{\"cancelled\":2,\"skipped\":0}");
-    assert_eq!(receive.recv_timeout(Duration::from_secs(8)).unwrap(), 409);
+    // It looks for its cancel as the next bytes come.
+    slow.client.send(b"b");
+    assert_eq!(slow.client.response(false).status, 409);
     wait_until(|| !fixture.state.is_installing());
     assert!(fixture.system.titles(false).unwrap().is_empty());
     assert_eq!(fs::read_dir(fixture.root.join("3ds/kgb/queue")).unwrap().count(), 0);
@@ -160,24 +153,13 @@ fn install_queue_cancel_and_source_ownership() {
 
 #[test]
 fn queued_install_finishes_fifo() {
-    let mut system = HostSystem::default();
-    system.install_delay = Duration::from_millis(400);
-    let fixture = Fixture::configured(&Settings { is_pin_enabled: false, ..Settings::default() }, system, None);
-    let port = fixture.server.port();
-    let (send, receive) = mpsc::channel();
-    spawn(move || {
-        send.send(
-            Client::new(port)
-                .request("PUT", "/:api/install/first.cia", &[], &cia(0x0004000000000100, 3 * 1024 * 1024))
-                .status,
-        )
-        .unwrap();
-    });
+    let fixture = Fixture::new();
+    let first = Held::install(&fixture, "first.cia", &cia(0x0004000000000100, 3 * 1024 * 1024));
     wait_until(|| fixture.state.transfers().iter().any(|transfer| transfer.job().kind == Kind::Install));
     for (name, id) in [("second", 0x0004000000000200), ("third", 0x0004000000000300)] {
         assert_eq!(fixture.call("PUT", &format!("/:api/install/{name}.cia"), &[], &cia(id, 1000)).status, 202);
     }
-    assert_eq!(receive.recv_timeout(Duration::from_secs(8)).unwrap(), 201);
+    assert_eq!(first.finish(), 201);
     wait_until(|| !fixture.state.is_installing());
     let recent = fixture.state.finished_installs();
     assert_eq!(
@@ -464,11 +446,7 @@ fn installs_take_the_pin_like_the_rest_of_the_api() {
 #[test]
 fn homebrew_upload_creates_missing_3ds_folder() {
     let fixture = Fixture::new();
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
-    while !fixture.root.join("3ds/kgb/queue").is_dir() {
-        assert!(std::time::Instant::now() < deadline);
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    wait_until(|| fixture.root.join("3ds/kgb/queue").is_dir());
     fs::remove_dir_all(fixture.root.join("3ds")).unwrap();
     let reply = fixture.call("PUT", "/:api/install/tool.3dsx", &[], b"3DSX");
     assert_eq!(reply.status, 201, "{}", reply.text());

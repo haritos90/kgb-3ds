@@ -6,7 +6,6 @@ use std::io::{self, BufRead, Read};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
 
 use server::card::dirs;
 use server::config::Settings;
@@ -268,9 +267,9 @@ impl FileRead for GatedFile {
         self.file.size()
     }
     fn read_at(&mut self, offset: u64, buffer: &mut [u8]) -> io::Result<usize> {
-        while self.is_held && !RELEASED.load(Ordering::Acquire) {
+        if self.is_held {
             WAITING.store(true, Ordering::Release);
-            std::thread::sleep(Duration::from_millis(2));
+            wait_until(|| RELEASED.load(Ordering::Acquire));
         }
         self.file.read_at(offset, buffer)
     }

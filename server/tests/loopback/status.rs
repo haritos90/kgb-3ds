@@ -8,6 +8,7 @@ use server::state::{Job, JobEnd, Kind, Leave, Reach, Subject, Unfinished};
 
 use crate::fixture::{Fixture, NAND_PIN};
 use crate::nand::{NAND_BASIC, console, open};
+use crate::waiting::wait_some;
 
 fn info(fixture: &Fixture, query: &str, headers: &[(&str, &str)]) -> String {
     let response = fixture.call("GET", &format!("/:api/info{query}"), headers, b"");
@@ -198,10 +199,18 @@ fn transfers_carry_the_shared_time_left_and_stall_state() {
     let fixture = Fixture::new();
     let copy = fixture.state.begin(Job::new(Kind::Copy, Subject::None), 1000, Reach::Anywhere);
     copy.transfer.add_done(250);
-    std::thread::sleep(std::time::Duration::from_millis(2));
-    let seconds = copy.transfer.time_left().seconds.expect("the estimate is known");
-    let text = fixture.call("GET", "/:api/transfers", &[], b"").text().to_string();
-    assert!(text.contains(&format!("\"eta\":{seconds},\"eta_stalled\":false")), "{text}");
+    // The estimate grows with time: asked until it stood still.
+    let (left, text) = wait_some(
+        || {
+            copy.transfer.add_done(1);
+            let left = copy.transfer.time_left();
+            let text = fixture.call("GET", "/:api/transfers", &[], b"").text().to_string();
+            (left.seconds.is_some() && copy.transfer.time_left() == left).then_some((left, text))
+        },
+        "an estimate",
+    );
+    let told = format!("\"eta\":{},\"eta_stalled\":{}", left.seconds.unwrap(), left.is_stalled);
+    assert!(text.contains(&told), "{told} in {text}");
 }
 
 #[test]

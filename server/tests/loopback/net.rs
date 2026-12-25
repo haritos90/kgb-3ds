@@ -2,16 +2,13 @@
 
 use std::io::Read;
 use std::net::{Shutdown, TcpListener};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use server::platform::Worker;
 
 use crate::fixture::{Fixture, wait_until};
+use crate::waiting::{at_once, linger};
 
-/// Inside the one second an idle wait lasts.
-const PROMPT_STOP: Duration = Duration::from_millis(900);
-/// A halt only signals; it never waits an idle second.
-const PROMPT_HALT: Duration = Duration::from_millis(900);
 /// Past the first second, a connection waits lazily.
 const PAST_BURST: Duration = Duration::from_millis(1300);
 
@@ -20,10 +17,8 @@ fn a_stop_ends_the_idle_waits_and_frees_the_port() {
     let fixture = Fixture::new();
     let mut quiet = fixture.connect();
     assert_eq!(quiet.request("GET", "/:api/info", &[], b"").status, 200);
-    std::thread::sleep(PAST_BURST);
-    let started = Instant::now();
-    fixture.server.stop();
-    assert!(started.elapsed() < PROMPT_STOP, "stopped in {:?}", started.elapsed());
+    linger(PAST_BURST);
+    at_once(|| fixture.server.stop());
     assert!(TcpListener::bind(("0.0.0.0", fixture.server.port())).is_ok());
 }
 
@@ -32,10 +27,8 @@ fn a_halt_returns_at_once_and_the_threads_end_after() {
     let fixture = Fixture::new();
     let mut quiet = fixture.connect();
     assert_eq!(quiet.request("GET", "/:api/info", &[], b"").status, 200);
-    std::thread::sleep(PAST_BURST);
-    let started = Instant::now();
-    fixture.server.halt();
-    assert!(started.elapsed() < PROMPT_HALT, "halted in {:?}", started.elapsed());
+    linger(PAST_BURST);
+    at_once(|| fixture.server.halt());
     wait_until(|| fixture.server.has_stopped());
     assert!(TcpListener::bind(("0.0.0.0", fixture.server.port())).is_ok());
     let mut rest = Vec::new();
@@ -48,7 +41,7 @@ fn a_quiet_keep_alive_client_is_still_heard() {
     let fixture = Fixture::new();
     let mut client = fixture.connect();
     assert_eq!(client.request("GET", "/:api/info", &[], b"").status, 200);
-    std::thread::sleep(PAST_BURST);
+    linger(PAST_BURST);
     assert_eq!(client.request("GET", "/:api/info", &[], b"").status, 200);
 }
 

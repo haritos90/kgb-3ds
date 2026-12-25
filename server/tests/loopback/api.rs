@@ -1,7 +1,6 @@
 //! The JSON API: listings, facts, checksums, power, speed tests.
 
 use std::sync::mpsc;
-use std::time::Duration;
 
 use server::config::Settings;
 use server::failure::Failure;
@@ -11,7 +10,9 @@ use server::platform::{Media, Power};
 use server::state::Kind;
 use server::state::Note;
 
-use crate::fixture::{Client, Fixture, cia, spawn, wait_until};
+use crate::fixture::{Client, Fixture, Held, cia, spawn, wait_until};
+use crate::waiting::PATIENCE;
+use std::fs;
 
 #[test]
 fn api_listing_tree_info_and_web() {
@@ -138,9 +139,7 @@ fn every_api_read_answers_as_its_kind_and_is_never_kept() {
 
 #[test]
 fn checksums_and_power_actions() {
-    let mut system = HostSystem::default();
-    system.install_delay = Duration::from_millis(500);
-    let fixture = Fixture::configured(&Settings { is_pin_enabled: false, ..Settings::default() }, system, None);
+    let fixture = Fixture::new();
     fixture.call("PUT", "/hello.txt", &[], b"hello world");
     let both = fixture.call("GET", "/:api/hash?path=/hello.txt", &[], b"");
     assert_eq!(both.status, 200);
@@ -151,8 +150,8 @@ fn checksums_and_power_actions() {
     assert_eq!(fixture.call("GET", "/:api/hash?path=/", &[], b"").status, 409);
     assert_eq!(fixture.call("GET", "/:api/hash?path=/missing", &[], b"").status, 404);
     assert_eq!(fixture.call("GET", "/:api/hash?path=/hello.txt&algo=md4", &[], b"").status, 400);
-    let big = vec![9u8; 8 * 1024 * 1024];
-    fixture.call("PUT", "/big.bin", &[], &big);
+    // Too long to end before it is cancelled.
+    fs::File::create(fixture.root.join("big.bin")).unwrap().set_len(32 << 30).unwrap();
     let port = fixture.server.port();
     let (send, receive) = mpsc::channel();
     spawn(move || send.send(Client::new(port).request("GET", "/:api/hash?path=/big.bin", &[], b"").status).unwrap());
@@ -162,22 +161,17 @@ fn checksums_and_power_actions() {
     assert!(listed.text().contains(row), "{}", listed.text());
     let id = fixture.state.transfers().iter().find(|transfer| transfer.job().kind == Kind::Hash).unwrap().id();
     assert_eq!(fixture.call("POST", &format!("/:api/cancel?id={id}"), &[], b"").status, 200);
-    assert_eq!(receive.recv_timeout(Duration::from_secs(8)).unwrap(), 409);
+    assert_eq!(receive.recv_timeout(PATIENCE).unwrap(), 409);
 
     assert_eq!(fixture.call("GET", "/:api/reboot", &[], b"").status, 405);
     assert_eq!(fixture.call("POST", "/:api/launch?id=0004000000055D00&media=sd", &[], b"").status, 404);
     assert_eq!(fixture.call("POST", "/:api/launch?id=0004001000021000&media=nand", &[], b"").status, 400);
     assert_eq!(fixture.call("PUT", "/:api/install/game.cia", &[], &cia(0x0004000000055D00, 1000)).status, 201);
-    let (send, receive) = mpsc::channel();
-    spawn(move || {
-        let response =
-            Client::new(port).request("PUT", "/:api/install/slow.cia", &[], &cia(0x0004000000000100, 2 << 20));
-        send.send(response.status).unwrap();
-    });
+    let slow = Held::install(&fixture, "slow.cia", &cia(0x0004000000000100, 2 << 20));
     // The install before this one may still be listed.
     wait_until(|| fixture.state.transfers().iter().any(|transfer| transfer.job().package() == Some("slow.cia")));
     assert_eq!(fixture.call("POST", "/:api/poweroff", &[], b"").status, 409);
-    assert_eq!(receive.recv_timeout(Duration::from_secs(8)).unwrap(), 201);
+    assert_eq!(slow.finish(), 201);
     assert_eq!(fixture.call("POST", "/:api/launch?id=0004000000055D00&media=sd", &[], b"").status, 202);
     assert_eq!(fixture.call("POST", "/:api/reboot", &[], b"").status, 409);
     assert_eq!(fixture.call("PUT", "/late.txt", &[], b"x").status, 503);

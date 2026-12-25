@@ -4,16 +4,14 @@ use std::io;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc;
-use std::time::Duration;
 
 use server::config::{Settings, UndoSpace};
 use server::host::{HostFs, HostSystem};
 use server::platform::{Entry, FileRead, FileWrite, Fs, Space};
 
 use crate::fixture::{Ask, Client, Fixture, ask, spawn, wait_until};
+use crate::waiting::PATIENCE;
 
-/// How often a held file operation looks at its gate.
-const POLL: Duration = Duration::from_millis(5);
 const HIDE: &[(&str, &str)] = &[("X-Unlisted", "1")];
 const MOVE_TO: &[(&str, &str)] = &[("X-Unlisted", "1"), ("Destination", "/moved.txt")];
 const COPY_TO: &[(&str, &str)] = &[("X-Unlisted", "1"), ("Destination", "/copied.txt")];
@@ -41,9 +39,7 @@ impl Gate {
 
     fn pass(&self) {
         self.reached.fetch_add(1, Ordering::AcqRel);
-        while self.is_shut.load(Ordering::Acquire) {
-            std::thread::sleep(POLL);
-        }
+        wait_until(|| !self.is_shut.load(Ordering::Acquire));
     }
 
     fn shut(&self) -> Shut<'_> {
@@ -155,7 +151,7 @@ fn hold(fixture: &Fixture, gate: &'static Gate, ask: &Ask<'static>) -> Held {
     let transfers = fixture.call("GET", "/:api/transfers", &[], b"").text().to_string();
     let is_writing = fixture.state.is_writing();
     drop(shut);
-    Held { transfers, is_writing, status: answer.recv_timeout(Duration::from_secs(8)).unwrap() }
+    Held { transfers, is_writing, status: answer.recv_timeout(PATIENCE).unwrap() }
 }
 
 #[test]

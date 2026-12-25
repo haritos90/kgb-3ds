@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 
 use server::config::Settings;
 use server::host::{HostFs, HostSystem};
+use server::http::Deadlines;
 use server::install::Installer;
 use server::net::waits::{Deadline, Wake};
 use server::net::{Server, Timeouts};
@@ -24,16 +25,31 @@ use server::storage::joined::Storages;
 use server::storage::saves::Saves;
 use server::storage::{GameCardSlot, Storage};
 
+use crate::waiting::{self, LONG, PATIENCE};
+
 mod auth;
+mod held;
+
+pub use held::Held;
 
 pub use auth::{
-    NAND_PIN, PAGE_PIN, PIN_WINDOW, base64, nand_cookie, nand_realm, realm, session_cookie, show_nand_pin, wrong_basic,
-    wrong_pin,
+    NAND_PIN, PAGE_PIN, PIN_WINDOW, base64, nand_cookie, nand_realm, pass, realm, session_cookie, show_nand_pin,
+    wrong_basic, wrong_pin,
 };
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
-/// How long a test client waits for reply bytes.
-const REPLY_WAIT: Duration = Duration::from_secs(60);
+/// Past any wait of a test client.
+const HOUR: Duration = Duration::from_hours(1);
+/// Limits that no reply here waits for.
+pub const PATIENT: Timeouts = Timeouts {
+    http: Deadlines { head: HOUR, crowded_head: HOUR, small_body: HOUR, stall: HOUR, picture_wait: HOUR },
+    queue: HOUR,
+    // A refused sender goes on until it is let go.
+    linger: Duration::from_secs(2),
+    keep_alive: HOUR,
+    stop: LONG,
+};
+/// Its clock for sign-ins and pictures stands still.
 pub struct Fixture {
     pub server: Server,
     pub state: Arc<State>,
@@ -114,6 +130,7 @@ impl Fixture {
             fs = fs.with_space(space);
         }
         let state = State::new(*settings);
+        state.hold_clock(Some(Instant::now()));
         auth::show_pin(&state, PAGE_PIN);
         show_nand_pin(&state, PIN_WINDOW, NAND_PIN);
         let system = Arc::new(host_system);
@@ -184,7 +201,7 @@ struct Serving {
 }
 impl Default for Serving {
     fn default() -> Self {
-        Serving { nand: false, nand_card_names: false, timeouts: Timeouts::default(), key: RELEASE_KEY }
+        Serving { nand: false, nand_card_names: false, timeouts: PATIENT, key: RELEASE_KEY }
     }
 }
 /// One request a client could send.
@@ -213,21 +230,17 @@ pub fn nand_root(card: &Path, storage: Storage) -> PathBuf {
         _ => "twlnand",
     })
 }
-/// Waits until `check` holds; fails the test after a while.
-pub fn wait_until(check: impl Fn() -> bool) {
-    let start = Instant::now();
-    while !check() {
-        assert!(start.elapsed() < Duration::from_secs(8), "condition timed out");
-        std::thread::sleep(Duration::from_millis(10));
-    }
+/// Waits until `check` holds; a hang fails the test.
+#[track_caller]
+pub fn wait_until(check: impl FnMut() -> bool) {
+    waiting::wait_until(check, "the server");
 }
 impl Drop for Fixture {
     fn drop(&mut self) {
         self.kept.close();
         self.server.stop();
-        let until = Instant::now() + Duration::from_secs(2);
-        while self.state.connections() > 0 && Instant::now() < until {
-            std::thread::sleep(Duration::from_millis(5));
+        if !std::thread::panicking() {
+            wait_until(|| self.state.connections() == 0);
         }
         let _ = fs::remove_dir_all(&self.root);
         for storage in [Storage::CtrNand, Storage::TwlNand, Storage::GameCard] {
@@ -238,7 +251,7 @@ impl Drop for Fixture {
 pub struct Socket(pub TcpStream);
 impl Read for Socket {
     fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
-        if !HostSystem::default().readable(self.0.as_raw_fd(), Deadline::after(REPLY_WAIT), Wake::Prompt)? {
+        if !HostSystem::default().readable(self.0.as_raw_fd(), Deadline::after(PATIENCE), Wake::Prompt)? {
             return Err(io::Error::new(io::ErrorKind::TimedOut, "test response stalled"));
         }
         self.0.read(bytes)

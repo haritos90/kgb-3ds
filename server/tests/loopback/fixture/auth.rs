@@ -3,10 +3,12 @@
 use std::fmt::Write as _;
 use std::io;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use server::period::PIN_TURN;
 use server::state::State;
+
+use super::Fixture;
 
 /// The page PIN a fixture shows while PIN is on.
 pub const PAGE_PIN: &str = "123456";
@@ -14,6 +16,11 @@ pub const PAGE_PIN: &str = "123456";
 pub const NAND_PIN: &str = "246810";
 /// Where both show: ahead of any test's clock.
 pub const PIN_WINDOW: u32 = 10;
+
+/// Moves the clock of sign-ins and pictures on by `time`.
+pub fn pass(fixture: &Fixture, time: Duration) {
+    fixture.state.hold_clock(Some(fixture.state.now() + time));
+}
 
 /// The middle of `window`, counted from the server's start.
 pub(super) fn in_window(state: &State, window: u32) -> Instant {

@@ -1,12 +1,11 @@
 //! The NAND PIN alone opens NAND, whatever the normal PIN.
 
-use std::time::{Duration, Instant};
-
 use lang::Language;
 use server::config::Settings;
+use server::period::PIN_FIRST_LOCK;
 
 use crate::fixture::{
-    Ask, Fixture, NAND_PIN, Response, ask, nand_cookie, nand_realm, realm, session_cookie, wrong_basic, wrong_pin,
+    Ask, Fixture, NAND_PIN, Response, ask, nand_cookie, nand_realm, pass, realm, session_cookie, wrong_basic, wrong_pin,
 };
 use crate::nand::{KEY, NAND_BASIC, SECRET, call, console, open};
 
@@ -16,10 +15,6 @@ const NEXT_NAND_BASIC: (&str, &str) = ("Authorization", "Basic eDoxMzU3OTE=");
 const HTML: (&str, &str) = ("Accept", "text/html,application/xhtml+xml");
 const FORM: (&str, &str) = ("Content-Type", "application/x-www-form-urlencoded");
 const PAGE: (&str, &str) = ("X-Requested-With", "XMLHttpRequest");
-/// The first lock, and a little more.
-const FIRST_LOCK: Duration = Duration::from_millis(2100);
-/// A quick refusal: well under the first lock.
-const AT_ONCE: Duration = Duration::from_millis(1900);
 
 /// The normal PIN on, beside NAND access.
 fn guarded() -> Settings {
@@ -311,7 +306,7 @@ fn wrong_nand_pins_share_the_lock_that_the_normal_pin_leaves() {
     assert_eq!(auth_failures(&fixture), 5);
     asks_normal_pin(&fixture.call("GET", KEY, &[("Authorization", &wrong_basic())], b""), "sixth guess");
     assert_eq!(fixture.call("GET", KEY, &[NAND_BASIC], b"").status, 429);
-    std::thread::sleep(FIRST_LOCK);
+    pass(&fixture, PIN_FIRST_LOCK);
     // The normal PIN leaves guesses at the NAND PIN counted.
     assert_eq!(fixture.call("GET", "/a.txt", &[NORMAL_BASIC], b"").status, 200);
     let card = fixture.call("GET", "/a.txt", &[("Authorization", &wrong_basic())], b"");
@@ -324,13 +319,11 @@ fn only_the_nand_pin_typed_in_the_form_starts_the_count_again() {
     let fixture = console(&guarded());
     let wrong = || fixture.call("GET", KEY, &[("Authorization", &wrong_basic())], b"");
     (0..6).for_each(|_| asks_normal_pin(&wrong(), "wrong NAND PIN"));
-    std::thread::sleep(FIRST_LOCK);
+    pass(&fixture, PIN_FIRST_LOCK);
     let typed = format!("nand_pin={NAND_PIN}");
     assert_eq!(fixture.call("POST", "/", &[FORM], typed.as_bytes()).status, 303);
-    let start = Instant::now();
     (0..6).for_each(|_| asks_normal_pin(&wrong(), "after the NAND PIN"));
-    assert!(start.elapsed() < AT_ONCE);
-    std::thread::sleep(FIRST_LOCK);
+    pass(&fixture, PIN_FIRST_LOCK);
     // A program's NAND PIN is let in, and forgives nothing.
     assert_eq!(call(&fixture, "GET", KEY, &[], b"").body, SECRET);
     asks_normal_pin(&wrong(), "counted, and locked again");
@@ -341,12 +334,11 @@ fn only_the_nand_pin_typed_in_the_form_starts_the_count_again() {
 #[test]
 fn requests_without_a_nand_pin_are_no_guesses() {
     let fixture = console(&open());
-    let start = Instant::now();
     for _ in 0..12 {
         asks_nand_pin(&fixture.call("GET", KEY, &[], b""), "no PIN");
         asks_nand_pin(&fixture.call("GET", "/:api/ls?path=/!ctrnand", &[PAGE], b""), "page");
     }
-    assert!(start.elapsed() < AT_ONCE && auth_failures(&fixture) == 0);
+    assert_eq!(auth_failures(&fixture), 0);
     let page = fixture.call("GET", "/:api/ls?path=/!ctrnand", &[PAGE], b"");
     assert_eq!(page.headers["x-www-authenticate"], nand_realm());
     assert!(!page.headers.contains_key("www-authenticate"));

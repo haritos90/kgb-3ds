@@ -10,6 +10,7 @@ use server::host::{HostFs, HostSystem};
 use server::platform::{Entry, FileRead, FileWrite, Fs, Space};
 
 use crate::fixture::{Fixture, wait_until};
+use crate::waiting::linger;
 
 /// Files the slow card holds open.
 static OPEN: AtomicUsize = AtomicUsize::new(0);
@@ -27,7 +28,7 @@ impl FileRead for SlowFile {
         self.0.size()
     }
     fn read_at(&mut self, offset: u64, buffer: &mut [u8]) -> io::Result<usize> {
-        std::thread::sleep(READ_TIME);
+        linger(READ_TIME);
         self.0.read_at(offset, buffer)
     }
 }

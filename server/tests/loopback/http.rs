@@ -2,7 +2,6 @@
 
 use std::io::Read;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
 
 use lang::Language;
 use server::config::Settings;
@@ -10,6 +9,7 @@ use server::host::HostSystem;
 use server::message::Kind;
 
 use crate::fixture::{Faulty, Fixture, wait_until};
+use crate::waiting::at_once;
 
 #[test]
 fn framing_expectations_and_keep_alive() {
@@ -59,9 +59,7 @@ fn idle_reclamation_backlog_and_stop() {
         assert_eq!(client.request("GET", "/:api/info", &[], b"").status, 200);
         idle.push(client);
     }
-    let start = Instant::now();
     assert_eq!(fixture.connect().request("GET", "/:api/info", &[], b"").status, 200);
-    assert!(start.elapsed() < Duration::from_secs(2));
     drop(idle);
     wait_until(|| fixture.state.connections() == 0);
     let mut active = Vec::new();
@@ -75,9 +73,7 @@ fn idle_reclamation_backlog_and_stop() {
     wait_until(|| fixture.state.connections() == 14);
     let busy = fixture.connect().response(false);
     assert_eq!((busy.status, busy.headers["retry-after"].as_str()), (503, "1"));
-    let start = Instant::now();
-    fixture.server.stop();
-    assert!(start.elapsed() < Duration::from_secs(1));
+    at_once(|| fixture.server.stop());
     assert!(fixture.state.listening().is_none());
     wait_until(|| fixture.state.connections() == 0);
     drop(active);

@@ -3,7 +3,6 @@
 use std::fs;
 use std::net::Shutdown;
 use std::sync::mpsc;
-use std::time::Duration;
 
 use server::config::Settings;
 use server::host::HostSystem;
@@ -11,6 +10,7 @@ use server::platform::Space;
 use server::state::Kind;
 
 use crate::fixture::{Client, Fixture, hung_up, interrupted, ranged, received, spawn, wait_until};
+use crate::waiting::PATIENCE;
 
 #[test]
 fn refused_requests_keep_the_connection() {
@@ -237,7 +237,7 @@ fn four_parallel_uploads_preserve_every_byte() {
         });
     }
     for _ in 0..4 {
-        assert_eq!(receive.recv_timeout(Duration::from_secs(15)).unwrap(), (201, true));
+        assert_eq!(receive.recv_timeout(PATIENCE).unwrap(), (201, true));
     }
     assert_eq!(fixture.state.received_bytes(), 4 * 1_200_123);
     assert_eq!(fixture.state.sent_bytes(), 4 * 1_200_123);

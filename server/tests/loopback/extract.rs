@@ -4,7 +4,6 @@ use std::fs;
 use std::io::{self, Cursor};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
 
 use server::archive::pack::Zip;
 use server::config::Settings;
@@ -98,10 +97,7 @@ impl Fs for WaitingFs {
         let file = self.0.create(path, size)?;
         if path.ends_with("/big.bin") {
             AT_OUTPUT.store(true, Ordering::Release);
-            let start = Instant::now();
-            while !RELEASE_OUTPUT.load(Ordering::Acquire) && start.elapsed() < Duration::from_secs(5) {
-                std::thread::sleep(Duration::from_millis(10));
-            }
+            wait_until(|| RELEASE_OUTPUT.load(Ordering::Acquire));
         }
         Ok(file)
     }

@@ -59,4 +59,6 @@ mod undo_page;
 mod unique;
 mod unlisted;
 mod uploads;
+#[path = "../../src/tests/waiting.rs"]
+mod waiting;
 mod web_theme;
