@@ -125,24 +125,27 @@ impl Work<'_, '_> {
         Ok(self.theirs(inside.iter().map(String::as_str), goes))
     }
 
-    /// Those of `found` that undo has no room for, folded.
+    /// Files that go for good; whether undo returns every one.
     #[optimize(size)]
-    fn lost(&self, at: usize, found: &Found) -> Result<HashSet<String>> {
+    fn lost(&self, at: usize, found: &Found) -> Result<(HashSet<String>, bool)> {
         let (fs, state) = (self.turn.fs(), self.turn.state());
         let mut room = Allowance::now(fs, state).unwrap_or_default();
-        // A move alone loses no file.
-        let is_moved = |path: &str| {
-            let holds = |from: &str| paths::is_same(from, path) || paths::is_inside(from, path);
-            self.order.plan.steps[at..].iter().any(|step| matches!(step, Step::Move { from, .. } if holds(from)))
-        };
+        let plan = &self.order.plan;
+        // Past the last step, kept files land.
+        let is_taken = |path: &&String| at >= plan.steps.len() || plan.may_take(at, path);
+        let paths = found.iter().map(|(_, held)| &held.path);
+        let (taken, moved): (Vec<&String>, Vec<&String>) = paths.partition(is_taken);
         let mut lost = HashSet::new();
-        for Held { path, .. } in found.iter().map(|(_, held)| held).filter(|held| !is_moved(&held.path)) {
+        for path in taken {
             let size = metadata(fs, path)?.map_or(0, |found| found.size);
             if !room.takes(&Item::stored(Kind::Replaced, path, false, size)) {
                 lost.insert(folded(path));
             }
         }
-        Ok(lost)
+        // A move alone loses no file, with undo or without.
+        let is_moved_back = moved.first().is_none_or(|path| room.takes(&Item::moved(path, path, false)));
+        let has_undo = lost.is_empty() && is_moved_back;
+        Ok((lost, has_undo))
     }
 
     /// Whether no step from `at` on moves or deletes `path`.
@@ -172,11 +175,11 @@ impl Work<'_, '_> {
         // Two steps may name one file.
         found.sort_unstable_by(|(one, _), (other, _)| one.cmp(other));
         found.dedup_by(|(one, _), (other, _)| one == other);
-        let lost = self.lost(at, &found)?;
+        let (lost, has_undo) = self.lost(at, &found)?;
         found.iter_mut().for_each(|(_, held)| held.is_lost = lost.contains(&folded(&held.path)));
         let is_replaced = found.iter().all(|(_, held)| self.stays_in_place(at, &held.path));
         let (keys, files): (Vec<String>, Vec<Held>) = found.into_iter().unzip();
-        if !self.ask(Ask::Theirs(Theirs::new(files, is_replaced)))? {
+        if !self.ask(Ask::Theirs(Theirs::new(files, has_undo, is_replaced)))? {
             return Err(Fault::cancelled());
         }
         self.consent.allow(keys);

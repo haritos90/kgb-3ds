@@ -92,6 +92,27 @@ impl Plan {
         written
     }
 
+    /// Whether a step from `at` on covers or deletes `path`.
+    #[optimize(size)]
+    pub fn may_take(&self, at: usize, path: &str) -> bool {
+        let mut path = path.to_string();
+        self.steps[at..].iter().any(|step| match step {
+            Step::Download { to, .. } | Step::Release { to, .. } => paths::is_same(to, &path),
+            Step::Extract { to, .. } => to.may_fill(&path),
+            Step::Delete { path: gone } => paths::is_same(gone, &path),
+            Step::RemoveFolder { path: gone } => paths::is_same(gone, &path) || paths::is_inside(gone, &path),
+            Step::Move { from, to } => match paths::remap_prefix(&path, from, to) {
+                // Later steps find it under its new name.
+                Some(moved) => {
+                    path = moved;
+                    false
+                }
+                None => paths::is_same(to, &path),
+            },
+            Step::Install { .. } | Step::MakeFolder { .. } | Step::Ask { .. } | Step::Skip { .. } => false,
+        })
+    }
+
     /// What it deletes, moved or not, by the card's names.
     #[optimize(size)]
     pub fn gone(&self, is_folder: impl Fn(&str) -> bool) -> Vec<String> {
@@ -193,6 +214,17 @@ mod tests {
         // Yes unpacks, No moves.
         let either = vec![ask(2), unpack("/t/"), Step::Skip { steps: 1 }, relocate("/t/b", "/c")];
         assert_eq!(written(either), ["/t", "/c"]);
+    }
+
+    #[test]
+    fn a_moved_file_is_taken_only_by_what_reaches_it() {
+        let takes = |at: usize, steps: Vec<Step>| Plan { steps, ..Plan::default() }.may_take(at, "/t/b");
+        assert!(!takes(0, vec![relocate("/t", "/u"), relocate("/a", "/t/b"), fetch("/t/b"), remove("/t")]));
+        assert!(takes(0, vec![unpack("/T/"), relocate("/t", "/u")]), "covered first");
+        assert!(!takes(1, vec![unpack("/t/"), relocate("/t", "/u")]), "a step that is over");
+        for last in [delete("/u/b"), remove("/u"), fetch("/u/b"), unpack("/u/"), relocate("/a", "/u/b")] {
+            assert!(takes(0, vec![relocate("/t", "/u"), last]), "under its new name");
+        }
     }
 
     #[test]

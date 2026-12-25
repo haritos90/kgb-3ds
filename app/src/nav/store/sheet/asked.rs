@@ -114,11 +114,11 @@ fn lost(files: usize, count: usize) -> Option<Line> {
 /// A script of `app` over files not its own.
 #[optimize(size)]
 fn changing(theirs: &Theirs, app: &str) -> Wording {
-    let Theirs { first, count, placed, lost: gone, is_replaced } = theirs;
+    let Theirs { first, count, placed, lost: gone, has_undo, is_replaced } = theirs;
     let counted = |label, count: usize| (count > 0).then(|| Line::alone(language::counted(label, count), Tone::Warn));
     let does = if *is_replaced { Label::PromptWrittenOver } else { Label::PromptReplacedOrDeleted };
     let does = Line::alone(language::counted_with(does, *count, &[app]), Tone::Plain);
-    let undone = || Line::alone(language::counted(Label::PromptModsUndo, *count), Tone::Muted);
+    let undone = || has_undo.then(|| Line::alone(language::counted(Label::PromptModsUndo, *count), Tone::Muted));
     let lines =
         counted(Label::PromptUnplaced, count - placed).into_iter().chain(counted(Label::PromptOfOthers, *placed));
     let of = |held: &&Held| match &held.holder {
@@ -137,7 +137,8 @@ fn changing(theirs: &Theirs, app: &str) -> Wording {
     let facts = facts.chain(each(Label::GroupApp, false, true)).chain(each(kept, false, false)).chain(rest);
     Wording {
         title: if *is_replaced { Label::PromptReplaceFiles } else { Label::PromptChangeFiles },
-        lines: lines.chain([does, lost(*gone, *count).unwrap_or_else(undone), ends()]).collect(),
+        // A moved file is neither lost nor always brought back.
+        lines: lines.chain([does]).chain(lost(*gone, *count).or_else(undone)).chain([ends()]).collect(),
         no: Label::ButtonCancel,
         yes: if *is_replaced { Label::ButtonReplace } else { Label::ButtonContinue },
         is_dangerous: true,

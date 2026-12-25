@@ -50,12 +50,14 @@ pub struct Theirs {
     pub placed: usize,
     /// How many of them undo could not bring back.
     pub lost: usize,
+    /// Whether undo could bring back each of them.
+    pub has_undo: bool,
     /// Each is written over, none is moved or deleted.
     pub is_replaced: bool,
 }
 
 impl Theirs {
-    pub(super) fn new(files: Vec<Held>, is_replaced: bool) -> Theirs {
+    pub(super) fn new(files: Vec<Held>, has_undo: bool, is_replaced: bool) -> Theirs {
         let (count, mut seen) = (files.len(), Vec::new());
         let placed = files.iter().filter(|file| file.holder.is_some()).count();
         let lost = files.iter().filter(|file| file.is_lost).count();
@@ -67,7 +69,7 @@ impl Theirs {
         other.sort_by_key(|file| !file.is_lost);
         first.extend(other);
         first.truncate(MOST_LISTED);
-        Theirs { first, count, placed, lost, is_replaced }
+        Theirs { first, count, placed, lost, has_undo, is_replaced }
     }
 }
 

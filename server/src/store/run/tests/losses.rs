@@ -90,6 +90,31 @@ fn without_undo_each_old_file_is_asked_about() {
 }
 
 #[test]
+fn undo_is_promised_only_when_it_can_take_the_file() {
+    let unpack = extract(&["file", "/a.zip", "input", "", "output", "/app/"]);
+    let folder = ("move", &["old", "/app", "new", "/t"][..]);
+    let delete = ("deleteFile", &["file", "/t/x"][..]);
+    let covered = [ARCHIVE, unpack, DELETE_ARCHIVE, folder];
+    // Off, then full, then with room.
+    for (test, megabytes, size, has_undo) in [("off", 0, 4, false), ("full", 64, LARGE, false), ("on", 64, 4, true)] {
+        for steps in [&covered[..], &[folder, delete]] {
+            let rig = rig(&format!("covered-and-moved-{test}-{}", steps.len()));
+            size_undo(&rig, megabytes);
+            rig.serve("/a.zip", &zip(&[("x", b"new")]));
+            rig.put_sized("app/x", size);
+            let follow = rig.start_unnamed(order("Sample", "a", steps));
+            let Ask::Theirs(asked) = answer(&follow, true) else { panic!("{test}: another question") };
+            assert_eq!((asked.count, asked.lost, asked.has_undo), (1, usize::from(!has_undo), has_undo), "{test}");
+            // It goes under a name that was not told.
+            if !has_undo && steps.len() == 2 {
+                assert_eq!(answer(&follow, true), lost(&["/t/x"]), "{test}");
+            }
+            assert_eq!(rig.end(&follow), Ok(()), "{test}: no other question");
+        }
+    }
+}
+
+#[test]
 fn a_run_never_drops_its_own_way_back() {
     let rig = rig("own-undo");
     size_undo(&rig, 64);

@@ -43,7 +43,7 @@ fn held(origin: &Origin, path: &str) -> Held {
 
 fn theirs(files: &[Held], is_replaced: bool) -> Ask {
     let placed = files.iter().filter(|file| file.holder.is_some()).count();
-    Ask::Theirs(Theirs { first: files.to_vec(), count: files.len(), placed, lost: 0, is_replaced })
+    Ask::Theirs(Theirs { first: files.to_vec(), count: files.len(), placed, lost: 0, has_undo: true, is_replaced })
 }
 
 fn package(version: u16) -> Vec<u8> {
@@ -213,6 +213,7 @@ fn a_script_asks_before_it_changes_another_stores_file() {
                 // Undo off: one question tells of the loss too.
                 let is_lost = megabytes == 0 && !matches!(test, "moves" | "moves-folder");
                 assert_eq!((asked.count, asked.placed, asked.lost), (1, 1, usize::from(is_lost)), "{test}");
+                assert_eq!(asked.has_undo, megabytes > 0, "{test}: undo promised only while it is on");
                 let is_replaced = matches!(test, "covers" | "unpacks" | "moves-onto");
                 assert_eq!((asked.is_replaced, asked.first[0].is_lost), (is_replaced, is_lost), "{test}");
                 assert!(paths::is_same(&asked.first[0].path, GOOD), "{asked:?}");

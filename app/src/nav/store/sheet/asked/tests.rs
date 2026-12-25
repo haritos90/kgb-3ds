@@ -18,13 +18,13 @@ fn theirs(lost: usize) -> Theirs {
     let holder = Some(Holder { origin: Origin::Added("1".into()), app: "Cedar Chat".into() });
     let held = |(at, path): (usize, &str)| Held { path: path.into(), holder: holder.clone(), is_lost: at < lost };
     let first = ["/cedar/textures.bin", "/cedar/levels.bin"].into_iter().enumerate().map(held).collect();
-    Theirs { first, count: 2, placed: 2, lost, is_replaced: true }
+    Theirs { first, count: 2, placed: 2, lost, has_undo: lost == 0, is_replaced: true }
 }
 
 /// Files that nobody's note has, under `paths`.
 fn unplaced(paths: &[&str], is_replaced: bool) -> Theirs {
     let first = paths.iter().map(|path| Held { path: (*path).into(), holder: None, is_lost: false }).collect();
-    Theirs { first, count: paths.len(), placed: 0, lost: 0, is_replaced }
+    Theirs { first, count: paths.len(), placed: 0, lost: 0, has_undo: true, is_replaced }
 }
 
 /// The question's title, button and lines.
@@ -73,6 +73,13 @@ fn what_undo_cannot_bring_back_of_others_files_is_told() {
     assert!(told(0).is_empty());
     assert_eq!(told(1), ["No way back for 1 item"]);
     assert_eq!(told(2), ["Undo cannot keep them: no way back"]);
+}
+
+#[test]
+fn a_moved_file_is_told_neither_lost_nor_brought_back_without_undo() {
+    let moved = Theirs { has_undo: false, ..unplaced(&["/lantern/a.bin"], false) };
+    let (_, _, lines) = told(&moved);
+    assert_eq!(lines[1..], ["Lantern Sync replaces or deletes it", "Cancel ends the install"]);
 }
 
 #[test]
