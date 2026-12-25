@@ -17,7 +17,7 @@ const SILENT_CLIENTS: u32 = 2;
 
 /// The pacing for plain 8 KiB sockets.
 fn plain_io() -> Io {
-    let sizes = Io { socket: 0, receive_buffer: 0, send_buffer: 0, ..MEASURED_IO };
+    let sizes = Io { socket: 0, receive_buffer: 0, send_buffer: 0, is_fallback: true, ..MEASURED_IO };
     Io { read_max: 0x20000, write_max: 0x20000, read_pause_ms: 0, write_pause_ms: 0, ..sizes }
 }
 
@@ -352,7 +352,7 @@ mod tests {
 
     #[test]
     fn a_debug_trial_of_plain_sockets_is_not_judged() {
-        let io = Io { read_max: 0x4000, ..plain_io() };
+        let io = Io { is_fallback: false, ..plain_io() };
         let mut run = Run::on(empty_card("trial-debug-plain"), &Settings { is_debug: true, io, ..answered() });
         run.stay_silent(SILENT_CLIENTS);
         assert_eq!(run.outcome(), (io, 0));

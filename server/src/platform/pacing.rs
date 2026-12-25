@@ -32,6 +32,7 @@ pub const MEASURED_IO: Io = Io {
     queue: 7,
     poll_rest_us: 1000,
     is_full_speed: false,
+    is_fallback: false,
 };
 /// No pauses and no limits: the host stand-in's pacing.
 pub const UNPACED_IO: Io =
@@ -100,6 +101,8 @@ pub struct Io {
     pub poll_rest_us: u32,
     /// Keeps a New 3DS fast even while dark and idle.
     pub is_full_speed: bool,
+    /// Taken after a failure, by nobody's choice.
+    pub is_fallback: bool,
 }
 
 /// The words `clock=` takes: off, then on.
@@ -164,6 +167,11 @@ impl Io {
     /// Whether going from `before` needs a new listener.
     pub fn relistens(&self, before: &Io) -> bool {
         (self.receive_bytes(), self.send_bytes()) != (before.receive_bytes(), before.send_bytes())
+    }
+
+    /// Whether the system's sizes stand in for ones that failed.
+    pub fn stands_in(&self) -> bool {
+        self.is_fallback && (self.receive_bytes(), self.send_bytes()) == (0, 0)
     }
 
     /// Whether a call that moved less than asked pauses.

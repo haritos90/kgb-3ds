@@ -126,6 +126,7 @@ fn asked(request: &Request, from: Io) -> Result<Io> {
         queue: number("queue", Io::is_queue)?.unwrap_or(from.queue),
         poll_rest_us: number("rest", Io::is_poll_rest)?.unwrap_or(from.poll_rest_us),
         is_full_speed: word("clock", &CLOCK_WORDS)?.map_or(from.is_full_speed, |at| at == 1),
+        is_fallback: from.is_fallback,
     })
 }
 
@@ -151,11 +152,12 @@ pub(crate) fn tune(runtime: &Runtime, request: &Request, _: &mut Connection, _: 
         let is_reset = request.query("defaults").is_some();
         let io = asked(request, if is_reset { MEASURED_IO } else { runtime.system.io() })?;
         let service = checked(request, "socket_service", is_socket_service)?;
-        if !runtime.system.set_io(io) {
+        let is_saved = is_reset || service.is_some() || request.query("keep").is_some();
+        if (is_saved && io.stands_in()) || !runtime.system.set_io(io) {
             return Err(Failure::NotAdjustable.into());
         }
         COUNTERS.iter().for_each(|counter| counter.store(0, Ordering::Relaxed));
-        if is_reset || service.is_some() || request.query("keep").is_some() {
+        if is_saved {
             let default = Settings::default().socket_service_bytes;
             let service =
                 service.unwrap_or(if is_reset { default } else { runtime.state.settings().socket_service_bytes });

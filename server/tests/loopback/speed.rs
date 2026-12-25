@@ -158,6 +158,23 @@ fn kept_pacing_waits_for_the_app_to_save_it_and_defaults_bring_it_back() {
 }
 
 #[test]
+fn sizes_that_stand_in_after_a_failure_are_never_kept() {
+    let fixture = serving(None);
+    let tune = |query: &str| fixture.call("POST", &format!("/:api/debug/tune?{query}"), &[], b"").status;
+    let (kept, plain) = (fixture.state.settings(), Io { socket: 0, receive_buffer: 0, send_buffer: 0, ..MEASURED_IO });
+    fixture.system.set_io(Io { is_fallback: true, ..plain });
+    assert_eq!(tune("write=8192"), 200, "trying is free");
+    for saved in ["keep=1", "receive=0&send=0&keep=1", "socket_service=1048576"] {
+        assert_eq!(tune(saved), 409, "{saved}");
+        assert_eq!(fixture.state.settings(), kept, "{saved}");
+    }
+    assert_eq!(tune("socket=16384&keep=1"), 200, "sizes chosen by hand");
+    assert_eq!(fixture.state.settings().io.socket, 16384);
+    assert_eq!((tune("defaults=1"), tune("socket=0&receive=0&send=0&keep=1")), (200, 200), "plain by choice");
+    assert_eq!(fixture.state.settings().io, plain);
+}
+
+#[test]
 fn every_switch_is_set_by_query_and_read_back() {
     let fixture = serving(None);
     fixture.call("POST", "/:api/debug/tune?defaults=1", &[], b"");
