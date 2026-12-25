@@ -239,7 +239,10 @@ impl Offered {
             released: wanted.released.clone(),
             plan: self.plan()?.answered(answers)?,
             named: self.there.iter().chain(self.by_hand.iter().map(|file| &file.path)).cloned().collect(),
-            gone: self.gone.iter().map(|gone| gone.path.clone()).collect(),
+            gone: (self.gone.iter().map(|gone| &gone.path).chain(&self.replaced))
+                .chain(self.by_hand.iter().map(|file| &file.path))
+                .cloned()
+                .collect(),
             agreed: self.agreed.clone(),
             ids: wanted.ids.clone(),
             called: wanted.called.clone(),

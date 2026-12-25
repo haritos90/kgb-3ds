@@ -103,6 +103,31 @@ fn a_yes_to_a_move_is_none_to_what_takes_the_file_after() {
 }
 
 #[test]
+fn a_yes_to_a_move_is_none_to_an_archive_before_it() {
+    let unpack = extract(&["file", "/a.zip", "input", "", "output", "/app/"]);
+    let cases = [("file", ["old", "/app/x", "new", "/3ds/x"]), ("folder", ["old", "/app", "new", "/3ds/app"])];
+    for origin in [Origin::Table, Origin::Added("1".into())] {
+        for (test, fields) in &cases {
+            let rig = rig(&format!("unpacked-then-moved-{test}-{}", origin.is_signed()));
+            rig.serve("/a.zip", &zip(&[("x", b"new")]));
+            rig.put("app/x", "mine");
+            let steps = [ARCHIVE, unpack, DELETE_ARCHIVE, ("move", &fields[..])];
+            let start = |gone: Vec<String>| {
+                let named = vec![fields[1].to_string()];
+                rig.start_unnamed(Order { origin: origin.clone(), named, gone, ..order("Sample", "a", &steps) })
+            };
+            let follow = start(Vec::new());
+            let Ask::Theirs(asked) = answer(&follow, false) else { panic!("{test}: another question") };
+            assert_eq!(asked.first.iter().map(|held| held.path.as_str()).collect::<Vec<_>>(), ["/app/x"], "{test}");
+            assert_eq!((rig.end(&follow), rig.card()), (Err(Fault::cancelled()), vec!["app/x=mine".into()]), "{test}");
+            // Once the sheet told of it, nothing is asked.
+            assert_eq!(rig.end(&start(vec!["/app/x".into()])), Ok(()), "{test}");
+            assert!(!rig.card().iter().any(|line| line.ends_with("=mine")), "{test}");
+        }
+    }
+}
+
+#[test]
 fn an_added_store_names_a_moved_file_in_a_folder_that_goes() {
     let rig = rig("moved-then-removed-around");
     rig.put("mine", "mine");

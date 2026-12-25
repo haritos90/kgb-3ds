@@ -72,8 +72,10 @@ impl Work<'_, '_> {
     }
 
     /// Whether the sheet told that the file, once `before`, goes.
-    fn is_told_gone(&self, before: &str) -> bool {
-        self.order.gone.iter().any(|gone| paths::is_same(gone, before) || paths::is_inside(gone, before))
+    fn is_told_gone(&self, before: &str, is_moved: bool) -> bool {
+        // Of an unmoved folder only its name was told.
+        let is_told = |gone: &String| paths::is_same(gone, before) || (is_moved && paths::is_inside(gone, before));
+        self.order.gone.iter().any(is_told)
     }
 
     /// The file at `path`, if the run must ask.
@@ -89,10 +91,10 @@ impl Work<'_, '_> {
         // What is gone or unreadable is not lost.
         let found = self.turn.fs().stat(path).ok().filter(|found| !found.is_folder)?;
         let holder = self.owned.holder(self.turn.fs(), path, &self.placed);
-        // A yes to a move allows nothing that follows.
+        // A yes to a move allows nothing else.
         let is_named = || match goes {
-            Goes::Away if self.placed.nearest(path).is_some() => self.is_told_gone(&before),
-            Goes::Away | Goes::Elsewhere => self.is_named(&before),
+            Goes::Away => self.is_told_gone(&before, self.placed.nearest(path).is_some()),
+            Goes::Elsewhere => self.is_named(&before),
         };
         let is_told = match &holder {
             // An added store always asks before it changes another's.

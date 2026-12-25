@@ -265,7 +265,7 @@ fn an_archive_over_unnamed_files_asks_once_before_it_lands() {
     let [first, second, third] = [["^s/", "/s/"], ["^t/", "/t/"], ["^apps/", "/apps/"]]
         .map(|[input, output]| ["file", "/a.zip", "input", input, "output", output]);
     let steps = [ARCHIVE, extract(&first), extract(&second), extract(&third), DELETE_ARCHIVE];
-    let start = || rig.start_unnamed(Order { named: vec!["/s/named".into()], ..order("Sample", "a", &steps) });
+    let start = || rig.start_unnamed(Order { gone: vec!["/s/named".into()], ..order("Sample", "a", &steps) });
     let held = |path: &str, holder| Held { path: path.into(), holder, is_lost: false };
     let nice = Holder { origin: store("1"), app: "Nice".into() };
     // One file of each kind of holder leads the list.

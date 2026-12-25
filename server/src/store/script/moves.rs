@@ -2,51 +2,94 @@
 
 use std::iter::once;
 
-use super::{Plan, Step, folded};
+use super::{Effect, Plan, Step, folded};
 use crate::paths;
 
 /// The most names one path is followed back to.
 const MOST_NAMES: usize = 64;
 
 /// What `name` may have been called before `step`.
-fn earlier(step: &Step, name: &str) -> Vec<String> {
+fn earlier(step: &Step, name: &str, is_whole: bool) -> Vec<String> {
     let Step::Move { from, to } = step else { return vec![name.into()] };
     match paths::remap_prefix(name, to, from) {
         Some(earlier) => vec![earlier],
         // It went into the folder `name`.
-        None if paths::is_inside(name, to) => vec![name.into(), from.clone()],
+        None if is_whole && paths::is_inside(name, to) => vec![name.into(), from.clone()],
+        // Moved away, so nothing of the card's is left there.
+        None if paths::is_same(name, from) || paths::is_inside(from, name) => Vec::new(),
         None => vec![name.into()],
     }
 }
 
+/// Whether `names` has `path`, in any case.
+fn has(names: &[impl AsRef<str>], path: &str) -> bool {
+    names.iter().any(|name| paths::is_same(name.as_ref(), path))
+}
+
 /// Adds those of `names` that `found` lacks.
-fn join(found: &mut Vec<String>, names: impl IntoIterator<Item = String>) {
+fn join<T: AsRef<str>>(found: &mut Vec<T>, names: impl IntoIterator<Item = T>) {
     for name in names {
-        if !found.iter().any(|own| paths::is_same(own, &name)) {
+        if !has(found, name.as_ref()) {
             found.push(name);
         }
     }
 }
 
 impl Plan {
-    /// The card's names for what step `at` finds at `path`.
-    fn before(&self, at: usize, path: &str) -> Vec<String> {
-        // Its names before each step, on every way to `at`.
+    /// Names of `path` before each step; none if too many.
+    fn names_to(&self, at: usize, path: &str, is_whole: bool) -> Option<Vec<Vec<String>>> {
         let mut names: Vec<Vec<String>> = vec![Vec::new(); at + 1];
         names[at].push(path.into());
         for step in (0..at).rev() {
             let mut found = Vec::new();
             for next in self.follows(step).into_iter().filter(|next| *next <= at) {
-                join(&mut found, names[next].iter().flat_map(|name| earlier(&self.steps[step], name)));
+                join(&mut found, names[next].iter().flat_map(|name| earlier(&self.steps[step], name, is_whole)));
             }
             if found.len() > MOST_NAMES {
-                // Too many to follow: whatever it moves may go.
-                let moved = |step: &Step| if let Step::Move { from, .. } = step { Some(from.clone()) } else { None };
-                return self.steps.iter().filter_map(moved).collect();
+                return None;
             }
             names[step] = found;
         }
-        names.swap_remove(0)
+        Some(names)
+    }
+
+    /// The card's names for what step `at` finds at `path`.
+    fn before(&self, at: usize, path: &str, is_whole: bool) -> Vec<String> {
+        let moved = |step: &Step| if let Step::Move { from, .. } = step { Some(from.clone()) } else { None };
+        // Too many to follow: whatever it moves may go.
+        let all = || self.steps.iter().filter_map(moved).collect();
+        self.names_to(at, path, is_whole).map_or_else(all, |mut names| names.swap_remove(0))
+    }
+
+    /// Whether an archive may cover `path` before `at` moves it.
+    fn is_filled(&self, at: usize, path: &str) -> bool {
+        let names = self.names_to(at, path, false);
+        self.steps[..at].iter().enumerate().any(|(step, own)| {
+            let Step::Extract { to, .. } = own else { return false };
+            let leads = || names.as_ref().is_none_or(|names| has(&names[step], path));
+            to.may_fill(path) && leads() && has(&self.before(step, path, false), path)
+        })
+    }
+
+    /// Where it may write over a file that lies there.
+    #[optimize(size)]
+    pub fn written(&self) -> Vec<&str> {
+        let mut written = Vec::new();
+        join(
+            &mut written,
+            self.effects().into_iter().filter_map(|effect| match effect {
+                Effect::Covers(path) | Effect::Fills(path) | Effect::Moves { to: path, .. } => Some(path),
+                Effect::Deletes(_) | Effect::Removes(_) => None,
+            }),
+        );
+        join(
+            &mut written,
+            self.steps.iter().enumerate().filter_map(|(at, step)| match step {
+                Step::Move { from, .. } if self.is_filled(at, from) => Some(from.as_str()),
+                _ => None,
+            }),
+        );
+        written
     }
 
     /// What it deletes, moved or not, by the card's names.
@@ -57,13 +100,15 @@ impl Plan {
         let is_file = |name: &String| !is_folder(name);
         for (at, step) in self.steps.iter().enumerate() {
             match step {
-                Step::RemoveFolder { path } => join(&mut gone, once(path.clone()).chain(self.before(at, path))),
+                Step::RemoveFolder { path } => join(&mut gone, once(path.clone()).chain(self.before(at, path, true))),
                 Step::Delete { path } if !scratches.contains(&folded(path)) => {
-                    join(&mut gone, once(path.clone()).chain(self.before(at, path)).filter(is_file));
+                    join(&mut gone, once(path.clone()).chain(self.before(at, path, false)).filter(is_file));
                 }
-                // What stood at `to` itself reads as replaced.
-                Step::Download { to, .. } | Step::Release { to, .. } | Step::Move { to, .. } => {
-                    let names = self.before(at, to).into_iter().filter(|name| !paths::is_same(name, to));
+                Step::Download { .. } | Step::Release { .. } | Step::Move { .. } => {
+                    let to = if let Step::Move { to, .. } = step { Some(to.as_str()) } else { step.makes() };
+                    let Some(to) = to else { continue };
+                    // What stood at `to` itself reads as replaced.
+                    let names = self.before(at, to, false).into_iter().filter(|name| !paths::is_same(name, to));
                     join(&mut gone, names.filter(is_file));
                 }
                 _ => {}
@@ -76,6 +121,8 @@ impl Plan {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::store::pattern::Pattern;
+    use crate::store::place::Output;
 
     fn remove(path: &str) -> Step {
         Step::RemoveFolder { path: path.into() }
@@ -91,6 +138,12 @@ mod tests {
 
     fn fetch(to: &str) -> Step {
         Step::Download { link: "https://example.com/a".into(), to: to.into() }
+    }
+
+    /// Unpacks into `to`, or onto it as one file.
+    fn unpack(to: &str) -> Step {
+        let (members, to) = (Pattern::parse("^a").unwrap(), Output::parse(to).unwrap());
+        Step::Extract { archive: "/a.zip".into(), members, to }
     }
 
     fn ask(passes: usize) -> Step {
@@ -114,6 +167,24 @@ mod tests {
         // Kept elsewhere, or the script's own.
         assert!(gone(vec![relocate("/a", "/b"), fetch("/a"), relocate("/b", "/c")]).is_empty());
         assert!(gone(vec![fetch("/a"), delete("/a")]).is_empty());
+    }
+
+    #[test]
+    fn a_file_moved_after_an_archive_may_have_covered_it_is_written_over() {
+        let written = |steps: Vec<Step>| {
+            let plan = Plan { steps, ..Plan::default() };
+            plan.written().into_iter().map(String::from).collect::<Vec<_>>()
+        };
+        assert_eq!(written(vec![unpack("/t/"), relocate("/T/b", "/c")]), ["/t", "/c", "/T/b"]);
+        assert_eq!(written(vec![unpack("/t/b"), relocate("/t/b", "/c")]), ["/t/b", "/c"], "named once");
+        assert_eq!(written(vec![relocate("/t/b", "/c"), unpack("/t")]), ["/c", "/t"], "moved before");
+        assert_eq!(written(vec![unpack("/u/"), relocate("/t/b", "/c")]), ["/u", "/c"], "another folder");
+        // The archive's own copy, after the card's went away.
+        let again = vec![relocate("/t/b", "/old"), unpack("/t/"), relocate("/t/b", "/c")];
+        assert_eq!(written(again), ["/old", "/t", "/c"]);
+        // Yes unpacks, No moves.
+        let either = vec![ask(2), unpack("/t/"), Step::Skip { steps: 1 }, relocate("/t/b", "/c")];
+        assert_eq!(written(either), ["/t", "/c"]);
     }
 
     #[test]

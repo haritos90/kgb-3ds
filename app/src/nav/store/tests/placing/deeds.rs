@@ -139,6 +139,51 @@ fn unpacks(from: &str, to: &str) -> [String; 3] {
 }
 
 #[test]
+fn a_file_an_archive_covers_before_it_moves_is_named_as_replaced() {
+    let (mine, there) = ("/lamp/lamp.3dsx", "/3ds/lamp.3dsx");
+    let steps = [&unpacks("^lamp/", "/lamp/")[..], &[step("move", &["old", mine, "new", there])]].concat();
+    let archive = zip_of(&[("lamp/lamp.3dsx", b"new")]);
+    let mut bench = placed("store-unpacks-then-moves", &[with_steps(&steps)], &[PLAIN[0], ("a.zip", &archive)]);
+    let (lines, _) = told(&mut bench);
+    assert!(!lines.iter().any(|line| line.starts_with("Replaces")), "nothing is there: {lines:?}");
+    bench.press(Key::B);
+    bench.app.sd.mkdirs("/lamp").unwrap();
+    bench.app.sd.write_all(mine, b"my own").unwrap();
+    let (lines, facts) = told(&mut bench);
+    assert_eq!(lines[0], "Replaces lamp.3dsx");
+    assert_eq!((value(&facts, "Replaces"), value(&facts, "Unpacks into")), (Some(mine), Some("/lamp")));
+    bench.press(Key::B);
+    bench.app.update_settings(|settings| settings.undo_space = no_undo());
+    told(&mut bench);
+    assert_eq!(red_lines(&mut bench), ["Replaces for good: lamp.3dsx"]);
+    bench.press(Key::B);
+    bench.app.update_settings(|settings| settings.undo_space = UndoSpace::default());
+    told(&mut bench);
+    answer(&mut bench, Key::Y);
+    finish(&mut bench);
+    assert_eq!((asked(&mut bench), bench.app.store_runs()[0].look().phase), (None, Phase::Ended(Ok(()))));
+    assert_eq!((on_card(&bench, mine), on_card(&bench, there).as_deref()), (None, Some(&b"new"[..])));
+}
+
+#[test]
+fn an_archive_over_a_folder_that_moves_after_asks_about_its_files() {
+    let steps = [&unpacks("^lamp/", "/lamp/")[..], &[step("move", &["old", "/lamp", "new", "/3ds/lamp"])]].concat();
+    let archive = zip_of(&[("lamp/lamp.3dsx", b"new")]);
+    let mut bench = placed("store-unpacks-then-moves-all", &[with_steps(&steps)], &[PLAIN[0], ("a.zip", &archive)]);
+    bench.app.sd.mkdirs("/lamp").unwrap();
+    bench.app.sd.write_all("/lamp/lamp.3dsx", b"my own").unwrap();
+    let (lines, _) = told(&mut bench);
+    assert!(lines.contains(&"Unpacks into /lamp".into()) && !lines.contains(&"Replaces lamp".into()), "{lines:?}");
+    answer(&mut bench, Key::Y);
+    question(&mut bench);
+    let facts = every_fact(&mut bench);
+    assert!(facts.iter().any(|(_, value)| value == "/lamp/lamp.3dsx"), "{facts:?}");
+    answer(&mut bench, Key::B);
+    finish(&mut bench);
+    assert_eq!(on_card(&bench, "/lamp/lamp.3dsx").as_deref(), Some(&b"my own"[..]));
+}
+
+#[test]
 fn a_folder_is_never_named_as_replaced() {
     let aside = step("move", &["old", "/lamp", "new", "/lamp-old"]);
     let onto = step("move", &["old", LANTERN, "new", "/lamp"]);

@@ -242,10 +242,7 @@ impl Offered {
         let gone = gone.filter(|path| !claims.is_absent(path));
         let gone = gone.map(|path| Gone { is_folder: is_folder(&path), path }).collect();
         let is_file = |path: &&str| claims.fs.stat(path).is_ok_and(|found| !found.is_folder);
-        let written = effects.iter().filter_map(|effect| match *effect {
-            Effect::Covers(path) | Effect::Fills(path) | Effect::Moves { to: path, .. } => Some(path),
-            Effect::Deletes(_) | Effect::Removes(_) => None,
-        });
+        let written = plan.as_ref().map_or_default(Plan::written).into_iter();
         let replaced: Vec<String> = written.filter(is_file).map(Into::into).collect();
         let lost = claims.lost(&replaced);
         // Without the list, no app's files can be spared.

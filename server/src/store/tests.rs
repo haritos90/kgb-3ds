@@ -225,7 +225,9 @@ impl Rig {
             named.borrow_mut().push(path.to_string());
             true
         });
-        (order.named, order.gone) = (named.into_inner(), order.plan.gone(|path| self.root.join(&path[1..]).is_dir()));
+        order.named = named.into_inner();
+        order.gone = order.plan.gone(|path| self.root.join(&path[1..]).is_dir());
+        order.gone.extend(order.named.iter().cloned());
         self.start_unnamed(order)
     }
 

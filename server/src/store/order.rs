@@ -56,7 +56,7 @@ pub struct Order {
     pub plan: Plan,
     /// Files and folders of others that its sheet named.
     pub named: Vec<String>,
-    /// What its sheet told goes, moved first or not.
+    /// What its sheet told goes or is replaced.
     pub gone: Vec<String>,
     /// What its sheet told of files only the archive names.
     pub agreed: Agreed,

@@ -117,6 +117,17 @@ fn unplaced_of_many() -> BottomScreen {
     run((Label::PromptUpdateOne, Label::ButtonReplace), "Lantern Sync 1.1.0 → 1.2.0", many(), 3, lines)
 }
 
+/// An archive over a file that a later step moves.
+fn unpacked_and_moved() -> BottomScreen {
+    let lines = vec![
+        plain(named(Label::PlanReplaces, &[FILE])),
+        plain(named(Label::PlanUnpacks, &["/lantern"])),
+        plain(named(Label::PlanMoves, &[FILE])),
+        muted(named(Label::PlanHosts, &[HOST])),
+    ];
+    run(INSTALL, "Lantern Sync 1.2.0", vec![archive()], 0, lines)
+}
+
 /// A file moved first, then deleted, by its old name.
 fn moved_and_deleted() -> BottomScreen {
     let lines = vec![
@@ -464,6 +475,7 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         ("store-run-unplaced-lost", unplaced(false)),
         ("store-run-unplaced-many", unplaced_of_many()),
         ("store-run-moved-deleted", moved_and_deleted()),
+        ("store-run-unpacked-moved", unpacked_and_moved()),
         ("store-run-long", long()),
         ("store-run-loading", unread(false)),
         ("store-run-unread", unread(true)),
