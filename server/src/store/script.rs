@@ -11,6 +11,10 @@ use crate::file_type::Format;
 use crate::install::link::Address;
 use crate::paths;
 
+mod answers;
+
+pub use answers::Question;
+
 /// The most steps one script takes.
 pub const MOST_STEPS: usize = 64;
 /// What a package's name ends in.

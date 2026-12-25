@@ -19,6 +19,7 @@ pub use self::every::Every;
 pub use self::forget::Forget;
 pub use self::remove::Remove;
 use self::rows::Steered;
+use self::run::LEAVE_KEY;
 pub use self::run::Run;
 use super::details::Details;
 use super::orders::{Leaves, Offer, Placing, Ready, Wanted};
@@ -186,9 +187,13 @@ impl Sheet {
         }
     }
 
-    /// Whether a run asks what only the console may answer.
+    /// Whether B says a No that only the console may say.
     pub fn asks_console(&self) -> bool {
-        matches!(&self.kind, Kind::Asked(asked) if asked.is_for_console())
+        match &self.kind {
+            Kind::Asked(asked) => asked.is_for_console(),
+            Kind::Run(run) => run.is_asking() && run.is_for_console(),
+            _ => false,
+        }
     }
 
     /// The row the pad is on.
@@ -257,6 +262,11 @@ impl Sheet {
         matches!(&self.kind, Kind::Asked(asked) if asked.is_over())
     }
 
+    /// Whether B says No to a question, where leaving is another key.
+    fn is_asking(&self) -> bool {
+        matches!(&self.kind, Kind::Run(run) if run.is_asking())
+    }
+
     /// The pad picks or scrolls; Y and B answer.
     #[optimize(size)]
     pub fn input(&mut self, keys: &Keys, is_guarded: bool) -> Outcome {
@@ -271,6 +281,9 @@ impl Sheet {
         }
         if keys.is_pressed(Key::B) {
             return self.left(is_guarded);
+        }
+        if keys.is_pressed(LEAVE_KEY) && self.is_asking() {
+            return Outcome::Closed;
         }
         let Kind::Run(run) = &mut self.kind else { return Outcome::Stay };
         let steered = run.steer(keys);
@@ -293,14 +306,21 @@ impl Sheet {
             Kind::Asked(asked) => asked.answer(true),
         };
         self.is_behind = matches!(outcome, Outcome::Again);
+        self.page.open();
         outcome
     }
 
-    /// B answers a run's question No, unless it was held.
+    /// B answers a store's or a run's question No, unless it was held.
     fn left(&mut self, is_guarded: bool) -> Outcome {
         match &mut self.kind {
             Kind::Asked(_) if is_guarded => Outcome::Stay,
             Kind::Asked(asked) => asked.answer(false),
+            Kind::Run(run) if run.is_asking() && is_guarded => Outcome::Stay,
+            Kind::Run(run) if run.is_asking() => {
+                self.is_moved = true;
+                self.page.open();
+                run.answer(false)
+            }
             _ => Outcome::Closed,
         }
     }

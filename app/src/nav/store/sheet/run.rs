@@ -3,10 +3,12 @@
 use server::failure::Fault;
 use server::store::Standing;
 use server::store::note::Origin;
+use server::store::script::Question;
 use ui::Label;
-use ui::model::{FactGroup, Line, Pair, Prompt, Tone};
+use ui::model::{Command, FactGroup, Key, Line, Pair, Prompt, Tone};
 use ui::screens;
 
+use super::asked::{asked_before, facts_before};
 use super::rows::{Rows, Steered};
 use super::{Need, Outcome, Reading, asking, confirm, failed, of_store, unread};
 use crate::language;
@@ -14,7 +16,10 @@ use crate::nav::Keys;
 use crate::nav::fact_page::{fact, group, toned_group};
 use crate::nav::store::card::known;
 use crate::nav::store::deeds;
-use crate::nav::store::orders::{Offer, Offered, Shared, Wanted};
+use crate::nav::store::orders::{Offer, Offered, Placing, Shared, Wanted};
+
+/// Leaves a script's question, and installs nothing.
+pub(super) const LEAVE_KEY: Key = Key::X;
 
 /// An app of any store, and its chosen scripts.
 pub struct Run {
@@ -23,6 +28,8 @@ pub struct Run {
     extra: Option<Line>,
     offer: Reading<Offer>,
     rows: Rows,
+    /// The answers each chosen script has so far, once it was confirmed.
+    answers: Option<Vec<Vec<bool>>>,
 }
 
 /// The hosts that `chosen` download from, each once.
@@ -72,7 +79,7 @@ fn downloads(chosen: &[&Offered]) -> Vec<Pair> {
 
 impl Run {
     pub fn new(wanted: Wanted, extra: Option<Line>) -> Run {
-        Run { wanted, extra, offer: Reading::Waiting, rows: Rows::default() }
+        Run { wanted, extra, offer: Reading::Waiting, rows: Rows::default(), answers: None }
     }
 
     pub(super) fn origin(&self) -> &Origin {
@@ -106,12 +113,12 @@ impl Run {
     }
 
     pub(super) fn has_rows(&self) -> bool {
-        self.rows.len() > 1
+        self.rows.len() > 1 && !self.is_asking()
     }
 
     /// The row the pad is on.
     pub(super) fn row(&self) -> usize {
-        self.rows.at
+        if self.is_asking() { 0 } else { self.rows.at }
     }
 
     /// Whether a chosen script changes more than the app's files.
@@ -122,9 +129,43 @@ impl Run {
         })
     }
 
-    /// Moves among the rows, and chooses.
+    /// Moves among the rows, and chooses; a store's question has none.
     pub(super) fn steer(&mut self, keys: &Keys) -> Steered {
-        self.rows.steer(keys)
+        if self.is_asking() { Steered::Nothing } else { self.rows.steer(keys) }
+    }
+
+    /// Whether the scripts' own questions are asked now.
+    pub(super) fn is_asking(&self) -> bool {
+        self.answers.is_some()
+    }
+
+    /// The first question without an answer, and which chosen script asks it.
+    fn question(&self) -> Option<(usize, &Offered, Question<'_>)> {
+        let given = self.answers.iter().flatten();
+        let mut scripts = self.chosen().into_iter().zip(given).enumerate();
+        scripts.find_map(|(at, (offered, given))| Some((at, offered, offered.plan()?.question(given)?)))
+    }
+
+    /// Answers the question that is open.
+    pub(super) fn answer(&mut self, is_yes: bool) -> Outcome {
+        let at = self.question().map(|(at, ..)| at);
+        if let Some((at, answers)) = at.zip(self.answers.as_mut()) {
+            answers[at].push(is_yes);
+        }
+        self.go_on()
+    }
+
+    /// Asks the next question; installs once all are answered.
+    #[optimize(size)]
+    fn go_on(&self) -> Outcome {
+        if self.question().is_some() {
+            return Outcome::Moved;
+        }
+        let given = self.chosen().into_iter().zip(self.answers.iter().flatten());
+        let placings = given.filter_map(|(offered, given)| offered.order(&self.wanted, given));
+        // A No may leave a script nothing to do.
+        let placings: Vec<Placing> = placings.filter(|placing| !placing.order.plan.steps.is_empty()).collect();
+        if placings.is_empty() { Outcome::Closed } else { Outcome::Install(placings) }
     }
 
     #[optimize(size)]
@@ -133,10 +174,14 @@ impl Run {
             self.offer = Reading::Waiting;
             return Outcome::Again;
         }
+        if self.is_asking() {
+            return self.answer(true);
+        }
         if !self.rows.is_complete() {
             return Outcome::Stay;
         }
-        Outcome::Install(self.chosen().into_iter().filter_map(|offered| offered.order(&self.wanted)).collect())
+        self.answers = Some(vec![Vec::new(); self.rows.chosen().count()]);
+        self.go_on()
     }
 
     /// Whether the app stays as it is, and add-ons join it.
@@ -206,8 +251,20 @@ impl Run {
         fitted(&all)
     }
 
+    /// A script's own question; X leaves it, as B is its No.
+    #[optimize(size)]
+    fn asked(&self) -> Option<Prompt> {
+        let (_, offered, question) = self.question()?;
+        let about = if self.rows.chosen().count() == 1 { self.name() } else { offered.script.name.clone() };
+        let cancel = Command::new(LEAVE_KEY, language::string(Label::ButtonCancel));
+        Some(Prompt { alternative: Some(cancel), ..asked_before(&question, &about) })
+    }
+
     #[optimize(size)]
     pub(super) fn prompt(&self) -> Prompt {
+        if let Some(asked) = self.asked() {
+            return asked;
+        }
         let (title, button) = match self.wanted.standing {
             _ if self.is_adding() => (Label::PromptInstallAddOns, Label::ButtonInstall),
             Standing::Absent | Standing::New | Standing::Unknown => (Label::PromptInstallOne, Label::ButtonInstall),
@@ -233,6 +290,10 @@ impl Run {
 
     #[optimize(size)]
     pub(super) fn groups(&self) -> Vec<FactGroup> {
+        if let Some((_, offered, question)) = self.question() {
+            let about = [fact(Label::GroupApp, self.name()), fact(Label::FactDownload, offered.script.name.as_str())];
+            return vec![of_store(&self.wanted.store, about.into()), facts_before(&question)];
+        }
         let Wanted { app, latest: version, installed, store, twin, .. } = &self.wanted;
         let twin = (!twin.is_empty()).then(|| fact(Label::FactTwin, twin.as_str()));
         let here = (!installed.is_empty()).then(|| fact(Label::ReleaseInstalled, installed.as_str()));

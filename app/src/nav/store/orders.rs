@@ -172,16 +172,16 @@ impl Offered {
         is_own && self.plan().is_some_and(|plan| plan.guarded().is_empty())
     }
 
-    /// What installs it as `wanted`.
+    /// What installs it as `wanted`, once its questions have `answers`.
     #[optimize(size)]
-    pub fn order(&self, wanted: &Wanted) -> Option<Placing> {
+    pub fn order(&self, wanted: &Wanted, answers: &[bool]) -> Option<Placing> {
         let order = Order {
             origin: wanted.origin.clone(),
             app: wanted.app.clone(),
             script: self.script.name.clone(),
             version: wanted.version.clone(),
             released: wanted.released.clone(),
-            plan: self.plan()?.clone(),
+            plan: self.plan()?.answered(answers),
             named: self.there.iter().chain(self.by_hand.iter().map(|file| &file.path)).cloned().collect(),
             ids: wanted.ids.clone(),
             called: wanted.called.clone(),

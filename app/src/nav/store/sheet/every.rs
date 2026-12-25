@@ -96,7 +96,7 @@ impl Every {
         let mut going: Vec<_> = self.going().collect();
         // They may ask, and undo gives up its oldest first.
         going.sort_by_key(|(_, offered)| !offered.by_hand.is_empty());
-        let placings: Vec<Placing> = going.iter().filter_map(|(wanted, offered)| offered.order(wanted)).collect();
+        let placings: Vec<Placing> = going.iter().filter_map(|(wanted, offered)| offered.order(wanted, &[])).collect();
         if !placings.is_empty() {
             return Outcome::Install(placings);
         }

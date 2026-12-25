@@ -5,8 +5,8 @@ use std::sync::Arc;
 use server::paths::name;
 use server::store::follow::{Ask, Changed, Follow, Listed, Phase, Question, Replaced, Theirs};
 use server::store::note::Origin;
-use server::store::place;
 use server::store::sources::called;
+use server::store::{place, script};
 use server::title_id;
 use ui::Label;
 use ui::model::{FactGroup, Line, Pair, Prompt, Tone};
@@ -132,6 +132,42 @@ fn changing(theirs: &Theirs) -> Wording {
     }
 }
 
+/// A store's own question, in its words.
+#[optimize(size)]
+fn words(text: &str, name: Option<&str>) -> Wording {
+    let paragraphs = || text.lines().filter(|line| !line.trim().is_empty());
+    let words = listed(Label::FactNote, paragraphs().map(Into::into));
+    let about = name.map(|name| fact(Label::FactAnswer, name));
+    Wording {
+        title: Label::PromptStoreAsks,
+        lines: paragraphs().map(|line| Line::alone(line, Tone::Plain)).collect(),
+        no: Label::ButtonNo,
+        yes: Label::ButtonYes,
+        is_dangerous: false,
+        facts: group(Label::GroupQuestion, words.into_iter().chain(about).collect()),
+    }
+}
+
+/// `wording` as the question about `name`.
+fn put(Wording { title, lines, no, yes, is_dangerous, .. }: Wording, name: &str) -> Prompt {
+    Prompt {
+        lines: screens::sheet_lines(lines, language::current()),
+        confirm: Some(confirm(yes)),
+        is_dangerous,
+        ..asking(language::text(title), name, no)
+    }
+}
+
+/// A script's `question` before it runs, over the name `about`.
+pub(super) fn asked_before(question: &script::Question<'_>, about: &str) -> Prompt {
+    put(words(question.text, question.name), about)
+}
+
+/// The words of `question` for the page.
+pub(super) fn facts_before(question: &script::Question<'_>) -> FactGroup {
+    words(question.text, question.name).facts
+}
+
 /// The words of `ask`; each kind is one arm.
 #[optimize(size)]
 fn wording(ask: &Ask) -> Wording {
@@ -174,19 +210,7 @@ fn wording(ask: &Ask) -> Wording {
         Ask::Title(of) => replacing(of),
         Ask::Game(of) => joining(of),
         Ask::Theirs(of) => changing(of),
-        Ask::Store { text, name } => {
-            let paragraphs = || text.lines().filter(|line| !line.trim().is_empty());
-            let words = listed(Label::FactNote, paragraphs().map(Into::into));
-            let about = name.iter().map(|name| fact(Label::FactAnswer, name.as_str()));
-            Wording {
-                title: Label::PromptStoreAsks,
-                lines: paragraphs().map(|line| Line::alone(line, Tone::Plain)).collect(),
-                no: Label::ButtonNo,
-                yes: Label::ButtonYes,
-                is_dangerous: false,
-                facts: group(Label::GroupQuestion, words.into_iter().chain(about).collect()),
-            }
-        }
+        Ask::Store { text, name } => words(text, name.as_deref()),
     }
 }
 
@@ -227,16 +251,8 @@ impl Asked {
         Outcome::Closed
     }
 
-    #[optimize(size)]
     pub(super) fn prompt(&self) -> Prompt {
-        let Wording { title, lines, no, yes, is_dangerous, .. } = wording(&self.question.ask);
-        let asked = asking(language::text(title), &self.run.app, no);
-        Prompt {
-            lines: screens::sheet_lines(lines, language::current()),
-            confirm: Some(confirm(yes)),
-            is_dangerous,
-            ..asked
-        }
+        put(wording(&self.question.ask), &self.run.app)
     }
 
     pub(super) fn groups(&self) -> Vec<FactGroup> {

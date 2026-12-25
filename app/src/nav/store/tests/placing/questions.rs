@@ -50,8 +50,10 @@ fn a_button_down_before_a_question_loses_nothing_for_good() {
 
 #[test]
 fn a_finger_down_before_a_question_answers_nothing() {
-    let ask = step("promptMessage", &["message", "Add the theme too?", "count", "1"]);
-    let (mut bench, go) = about_to_ask("store-held-finger", &[ask, download("theme.zip", "/theme.zip")]);
+    let notes = "/3ds/notes.txt";
+    let (mut bench, go) = about_to_ask("store-held-finger", &[step("deleteFile", &["file", notes])]);
+    bench.app.sd.write_all(notes, b"mine").unwrap();
+    bench.app.update_settings(|settings| settings.undo_space = no_undo());
     let mut hands = Hands::default();
     hands.touch(&mut bench, None);
     let before = spot(&bench.screens().1, Key::Y);
@@ -67,7 +69,7 @@ fn a_finger_down_before_a_question_answers_nothing() {
     assert!(asked(&mut bench).is_some(), "the lift answered");
     answer(&mut bench, Key::B);
     finish(&mut bench);
-    assert_eq!(on_card(&bench, "/theme.zip"), None);
+    assert_eq!(on_card(&bench, notes).as_deref(), Some(&b"mine"[..]));
 }
 
 #[test]
@@ -199,22 +201,48 @@ fn a_folder_with_files_is_asked_about_and_no_keeps_it() {
     }
 }
 
+/// A question of the store's, whose Yes adds `file`.
+fn asking_for(words: &str, file: &str) -> [String; 2] {
+    [step("promptMessage", &["message", words, "count", "1"]), download("theme.zip", file)]
+}
+
+/// Whether nothing was downloaded and no run began.
+fn is_untouched(bench: &Bench) -> bool {
+    bench.app.store_runs().is_empty() && bench.app.state.transfer_count() == 0
+}
+
 #[test]
-fn a_stores_own_question_shows_its_words_and_the_answer_chooses_the_steps() {
-    for (is_yes, test) in [(true, "store-words-yes"), (false, "store-words-no")] {
-        let ask = step("promptMessage", &["message", "Add the theme too?\\nIt is large.", "count", "1"]);
-        let app = with_steps(&[ask, download("theme.zip", "/lantern-theme.zip")]);
-        let mut bench = placed(test, &[app], &[("lantern.3dsx", b"new"), ("theme.zip", b"theme")]);
+fn a_stores_questions_come_one_by_one_before_the_run_and_choose_its_steps() {
+    let words = ["Add the theme too?\\nIt is large.", "Add music?"];
+    let (theme, music) = ("/lantern-theme.zip", "/lantern-music.zip");
+    let steps = [asking_for(words[0], theme), asking_for(words[1], music)].concat();
+    for (answers, test) in [([true, false], "store-words-one"), ([false, true], "store-words-other")] {
+        let mut bench = placed(test, &[with_steps(&steps)], &[("lantern.3dsx", b"new"), ("theme.zip", b"theme")]);
         run(&mut bench, "Install");
-        bench.tap(Touch::Tab(Tab::Home));
-        let asked_now = question(&mut bench);
-        assert_eq!(asked_now.title, "The store asks", "on any tab");
-        assert_eq!(lines(&asked_now), ["Add the theme too?", "It is large."]);
-        answer(&mut bench, if is_yes { Key::Y } else { Key::B });
+        for (at, told) in [&["Add the theme too?", "It is large."][..], &["Add music?"]].into_iter().enumerate() {
+            let sheet = prompt(&mut bench);
+            assert_eq!((sheet.title.as_str(), sheet.name.as_str()), ("The store asks", "Lantern Sync 1.2.0"));
+            assert_eq!((lines(&sheet), is_untouched(&bench)), (told.to_vec(), true));
+            assert!(every_fact(&mut bench).iter().any(|(_, value)| value == told[0]));
+            let key = if answers[at] { Key::Y } else { Key::B };
+            bench.press(key);
+            assert_eq!(lines(&prompt(&mut bench)), told, "the press that opened it answers nothing");
+            answer(&mut bench, key);
+        }
+        assert_eq!(asked(&mut bench), None);
         finish(&mut bench);
-        assert_eq!(on_card(&bench, "/lantern-theme.zip").is_some(), is_yes);
-        assert!(on_card(&bench, LANTERN).is_some());
+        let is_here = [theme, music, LANTERN].map(|file| on_card(&bench, file).is_some());
+        assert_eq!((is_here, bench.app.store_runs().len()), ([answers[0], answers[1], true], 1), "{test}");
     }
+}
+
+#[test]
+fn a_stores_question_is_left_without_a_run() {
+    let mut bench = placed("store-words-left", &[with_steps(&asking_for("Go on?", "/a"))], &[]);
+    run(&mut bench, "Install");
+    assert_eq!(prompt(&mut bench).alternative.map(|command| command.label).as_deref(), Some("Cancel"));
+    answer(&mut bench, Key::X);
+    assert_eq!((asked(&mut bench), is_untouched(&bench)), (None, true));
 }
 
 #[test]

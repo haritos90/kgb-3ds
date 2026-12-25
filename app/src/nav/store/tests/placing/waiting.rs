@@ -10,8 +10,11 @@ use crate::tests::wait_until;
 
 /// Lantern's run at its first question, the light on.
 fn asking(test: &str, count: usize) -> Bench {
-    let ask = step("promptMessage", &["message", "Add the theme too?", "count", "0"]);
-    let mut bench = placed(test, &[with_steps(&vec![ask; count])], &[("lantern.3dsx", b"new")]);
+    let unpack = |name: &str| step("extractFile", &["file", name, "input", "", "output", "/"]);
+    let (menu, system) = (zip("boot.3dsx", b"menu"), zip("luma/config.ini", b"set"));
+    let both = [["a.zip", "/a.zip"], ["b.zip", "/b.zip"]].map(|[from, to]| [download(from, to), unpack(to)]);
+    let bodies: [(&str, &[u8]); 3] = [("lantern.3dsx", b"new"), ("a.zip", &menu), ("b.zip", &system)];
+    let mut bench = placed(test, &[with_steps(&both[..count].concat())], &bodies);
     bench.app.state.edit_settings(|settings| settings.has_job_led = true);
     run(&mut bench, "Install");
     wait_for(&bench, 1);

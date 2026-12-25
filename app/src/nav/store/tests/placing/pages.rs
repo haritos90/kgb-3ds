@@ -1,7 +1,5 @@
 //! What a watching page may confirm and answer.
 
-use server::store::follow::Phase;
-
 use super::*;
 use crate::nav::tests::pass_guard;
 
@@ -75,12 +73,12 @@ fn a_page_updates_the_apps_own_files() {
     assert_eq!(bench.app.state.finished_installs().len(), 2);
 }
 
-/// A run asks before `more`; a page says Yes.
+/// The store asks before `more`; a page says Yes.
 fn answered_by_page(test: &str, more: &[String], file: &str) -> (Bench, bool) {
     let ask = step("promptMessage", &["message", "Install the menu too?", "count", "1"]);
     let mut bench = over_files(test, with_steps(&[&[ask], more].concat()), &[file]);
     answer(&mut bench, Key::Y);
-    question(&mut bench);
+    assert_eq!(prompt(&mut bench).title, "The store asks");
     answer_from_page(&mut bench, Key::Y);
     let is_open = asked(&mut bench).is_some();
     (bench, is_open)
@@ -95,13 +93,8 @@ fn a_page_answers_no_question_of_a_run_that_reaches_further() {
         let (mut bench, is_open) = answered_by_page(test, &more, file);
         assert!(is_open, "{test}");
         // B is No there, not only a way back.
-        let number = |bench: &Bench| match bench.app.store_runs()[0].look().phase {
-            Phase::Asking(question) => question.number,
-            phase => panic!("{test}: {phase:?}"),
-        };
-        let open = number(&bench);
         answer_from_page(&mut bench, Key::B);
-        assert!(asked(&mut bench).is_some() && number(&bench) == open, "{test}");
+        assert_eq!((prompt(&mut bench).title.as_str(), bench.app.store_runs().len()), ("The store asks", 0), "{test}");
         answer(&mut bench, Key::B);
         finish(&mut bench);
         assert_eq!(on_card(&bench, file).as_deref(), Some(&b"mine"[..]), "{test}");

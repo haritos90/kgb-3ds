@@ -1,7 +1,7 @@
-//! The Store's questions while a run goes on.
+//! The Store's questions before a run and while it goes on.
 
 use ui::lang::Label;
-use ui::model::{BottomScreen, Line, Pair, Prompt, Tone, TopScreen};
+use ui::model::{BottomScreen, Command, Key, Line, Pair, Prompt, Tone, TopScreen};
 use ui::screens::{listed, listed_all, sheet_lines};
 
 use super::super::title_pages::group;
@@ -69,8 +69,11 @@ fn asks_words() -> BottomScreen {
     asks_store(vec![plain(own(WORDS)), plain(own("You can add them later."))])
 }
 
+/// Before the run: X leaves it, as B is its No.
 fn asks_store(lines: Vec<Line>) -> BottomScreen {
-    asks(Label::PromptStoreAsks, sheet_lines(lines, language()), (Label::ButtonNo, Label::ButtonYes), false)
+    let answers = (Label::ButtonNo, Some(Label::ButtonYes));
+    let asked = sheet(text(Label::PromptStoreAsks), APP, sheet_lines(lines, language()), answers);
+    over(Prompt { alternative: Some(Command::new(Key::X, text(Label::ButtonCancel))), ..asked })
 }
 
 /// A store's question of more rows than a sheet has.
