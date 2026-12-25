@@ -422,10 +422,17 @@ fn unreadable_subfolder_stops_retrying_and_keeps_parent_unsettled() {
         Some((1, true))
     );
 
-    // Additional frames never retry the failed subfolder walk.
+    // Neither frames, a job elsewhere nor a visit retry it.
     bench.screens();
+    ended(&bench.app.state, Kind::Upload, "/roms/game.gba");
     bench.screens();
+    bench.press(Key::Down);
+    bench.press(Key::A);
+    bench.press(Key::B);
+    let Top::Files(list) = top(&mut bench) else { panic!("expected list") };
+    assert_eq!(list.rows.rows[0].meta, language::PENDING, "the old count stays away");
     assert_eq!(faulty.blocked_calls.load(Ordering::Relaxed), 1);
+    assert_eq!(bench.app.dirs.find("/music/Broken"), None);
 }
 
 #[test]

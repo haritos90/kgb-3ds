@@ -297,7 +297,11 @@ fn count_shallow(
         }
         true
     });
-    if cancel.load(Ordering::Relaxed) || listed.is_err() {
+    if cancel.load(Ordering::Relaxed) {
+        return None;
+    }
+    if listed.is_err() {
+        dirs.forget_unread(path, epoch);
         return None;
     }
     if !is_capped {

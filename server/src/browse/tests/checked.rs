@@ -132,6 +132,20 @@ fn a_difference_found_inside_has_the_folders_above_counted_again() {
 }
 
 #[test]
+fn a_folder_that_cannot_be_read_loses_its_count_and_those_above_are_counted_again() {
+    let dirs = DirStatsCache::default();
+    let song = DirStats { recursive_songs: 1, is_complete: true, ..DirStats::default() };
+    for path in ["/music/Rock/A", "/music/Rock", "/music"] {
+        dirs.settle_folder(path, song, dirs.epoch());
+    }
+    dirs.forget_unread("/music/Rock/A", dirs.epoch() + 1);
+    assert_eq!(dirs.find("/music/Rock/A"), Some(song), "a late answer drops nothing");
+    dirs.forget_unread("/music/Rock/A", dirs.epoch());
+    assert_eq!(dirs.find("/music/Rock/A"), None);
+    assert!(needs_walk(&dirs, "/music/Rock") && needs_walk(&dirs, "/music"));
+}
+
+#[test]
 fn a_listed_folder_is_checked_only_without_folders_inside() {
     let dirs = DirStatsCache::default();
     dirs.reconcile_direct("/music/Rock", 2, 3, false, dirs.epoch());

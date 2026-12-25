@@ -458,6 +458,12 @@ fn tree_walk_list_failure_on_root_or_child_never_caches_zero() {
     put(&child_card, "/music/Radios/Bad/b.wav", b"x");
     let fail_child = FailListFs { card: child_card, blocked: "/music/Radios/Bad" };
     let cache_child = DirStatsCache::default();
+    // An earlier run could still read them.
+    for path in ["/music/Radios/Bad", "/music/Radios", "/music"] {
+        let kept = DirStats { recursive_songs: 1, is_complete: true, ..DirStats::default() };
+        cache_child.settle_folder(path, kept, cache_child.epoch());
+    }
+    cache_child.mark_dirty_ancestors("/music/Radios/Bad");
     assert_eq!(
         count_recursive(&fail_child, "/music/Radios", &cache_child, is_wav, &cancel, &|| false),
         WalkProgress::Failed

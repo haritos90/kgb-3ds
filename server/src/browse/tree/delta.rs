@@ -198,6 +198,18 @@ impl DirStatsCache {
         }
     }
 
+    /// Drops the counts of `path`, which could not be read.
+    pub fn forget_unread(&self, path: &str, since: u64) {
+        let mut inner = self.inner.locked();
+        if inner.epoch != since || inner.dirs.remove(&fold_key(path)).is_none() {
+            return;
+        }
+        inner.uncheck_ancestors(path);
+        if is_persistable_path(path) {
+            inner.note_change(1);
+        }
+    }
+
     /// Applies an O(depth) +1 delta for a new file.
     pub fn apply_upload(&self, path: &str, is_song: bool) {
         let Some(parent) = parent_of(path) else { return };

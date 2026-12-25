@@ -23,7 +23,7 @@ pub enum WalkProgress {
     Tick { songs: usize, is_capped: bool },
     /// Walk finished cleanly with settled stats.
     Done(DirStats),
-    /// Walk hit an I/O error; nothing cached.
+    /// Walk hit an I/O error; the old counts are dropped.
     Failed,
     /// Walk stopped early on cancel signal.
     Cancelled,
@@ -263,7 +263,9 @@ impl TreeWalk {
             is_dirty: false,
         };
         let failed = finished.stage == Stage::Failed;
-        if !failed && (is_root || (!is_capped && !finished.hit_depth)) {
+        if failed {
+            dirs.forget_unread(&finished.path, self.epoch);
+        } else if is_root || (!is_capped && !finished.hit_depth) {
             dirs.put_walked(finished.path, stats, self.epoch);
         }
         if let Some(parent) = self.stack.last_mut() {

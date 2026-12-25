@@ -233,4 +233,5 @@ fn a_folder_that_cannot_be_read_shows_no_kept_count() {
     assert_eq!(counts(&mut bench), ["1 item", ""]);
     settle(&mut bench);
     assert_eq!(lists(&spy), ["may", "nov"], "asked once");
+    assert_eq!(bench.app.dirs.find("/notes/nov"), None, "the old count is dropped");
 }
