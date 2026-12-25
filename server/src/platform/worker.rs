@@ -12,6 +12,8 @@ pub enum Role {
     Service,
     /// Decodes songs ahead of the sound hardware.
     Sound,
+    /// Asks the console's services, a small call at a time.
+    Standing,
 }
 
 /// A background thread, named by what it does.
@@ -44,6 +46,8 @@ pub enum Worker {
     Card,
     /// The socket poller.
     Poll,
+    /// Reads the lid, the status and the card slot.
+    Standing,
     /// Lists and dates the installed titles.
     Titles,
     /// Copies a `.3dsx` into `/3ds`.
@@ -82,6 +86,7 @@ impl Worker {
             Worker::Screenshot => "screenshot",
             Worker::Card => "card",
             Worker::Poll => "poll",
+            Worker::Standing => "standing",
             Worker::Titles => "titles",
             Worker::Place => "place",
             Worker::Copy => "copy",
@@ -119,6 +124,7 @@ impl Worker {
             | Worker::Extract
             | Worker::Convert => Role::Service,
             Worker::Music => Role::Sound,
+            Worker::Standing => Role::Standing,
         }
     }
 }

@@ -100,6 +100,10 @@ pub const POCKET_PAUSE_GRACE: Duration = Duration::from_mins(3);
 pub const SERVING_GRACE: Duration = Duration::from_mins(10);
 /// A closed lid is noticed within a quarter second.
 pub const LID_EVERY: Duration = Duration::from_millis(250);
+/// A console service this late holds up no other.
+pub const SERVICE_PATIENCE: Duration = Duration::from_millis(250);
+/// Without a pass this long, nobody reads the answers.
+pub const UNWATCHED: Duration = Duration::from_millis(500);
 /// Screens going dark fade over thirty blanks, half a second.
 pub const DARK_FADE_FRAMES: u32 = 30;
 /// Bounded wait for cleared sound waves to retire.

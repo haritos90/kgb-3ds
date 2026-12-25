@@ -2,11 +2,10 @@
 
 use std::io;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use server::lock::LockExt;
 use server::platform::{Fs, Media, Threads, Title, Worker};
 
 use super::*;
@@ -48,6 +47,20 @@ fn ctr_read(fs: Arc<dyn Fs>) -> CardRead {
     CardRead { inserted: Inserted { slot: Slot::Ctr, title: Some(title), meta: None }, files: Some(fs) }
 }
 
+/// A look at the slot, then the work it left.
+fn poll(
+    watcher: &CardWatcher,
+    probe: impl FnOnce() -> Slot,
+    read: impl FnOnce(Slot) -> io::Result<CardRead>,
+    on_title: impl FnMut(Option<Title>),
+    on_note: impl FnOnce(Note),
+) {
+    watcher.look(probe);
+    if watcher.has_work.load(Ordering::Acquire) {
+        watcher.work(read, on_title, on_note);
+    }
+}
+
 #[test]
 fn inserting_and_removing_ctr_card_updates_stamp_files_and_title_list() {
     let watcher = CardWatcher::default();
@@ -56,14 +69,15 @@ fn inserting_and_removing_ctr_card_updates_stamp_files_and_title_list() {
     let mut notes = Vec::new();
 
     // Empty poll does nothing.
-    watcher.poll(|| Slot::Empty, |_| panic!(), |title| titles.push(title), |note| notes.push(note));
+    poll(&watcher, || Slot::Empty, |_| panic!(), |title| titles.push(title), |note| notes.push(note));
     assert_eq!(watcher.stamp(), 0);
     assert!(watcher.game_card().is_none());
     assert!(watcher.files().current().is_none());
 
     // CTR card inserted and read.
     let mut reads = 0;
-    watcher.poll(
+    poll(
+        &watcher,
         || Slot::Ctr,
         |kind| {
             assert_eq!(kind, Slot::Ctr);
@@ -81,11 +95,11 @@ fn inserting_and_removing_ctr_card_updates_stamp_files_and_title_list() {
     assert_eq!(titles[0].as_ref().map(|title| title.id), Some(GAME));
 
     // Polling again with the same card does not reread.
-    watcher.poll(|| Slot::Ctr, |_| panic!("already read"), |title| titles.push(title), |note| notes.push(note));
+    poll(&watcher, || Slot::Ctr, |_| panic!("already read"), |title| titles.push(title), |note| notes.push(note));
     assert_eq!(watcher.stamp(), 2);
 
     // Removing the card clears state and notifies the title list.
-    watcher.poll(|| Slot::Empty, |_| panic!(), |title| titles.push(title), |note| notes.push(note));
+    poll(&watcher, || Slot::Empty, |_| panic!(), |title| titles.push(title), |note| notes.push(note));
     assert_eq!(watcher.stamp(), 3);
     assert!(watcher.game_card().is_none());
     assert!(watcher.files().current().is_none());
@@ -101,7 +115,8 @@ fn read_retries_show_unread_and_log_once_on_final_failure() {
     let mut notes = Vec::new();
 
     for try_index in 1..READ_TRIES {
-        watcher.poll(
+        poll(
+            &watcher,
             || Slot::Ctr,
             |_| Err(io::Error::from(io::ErrorKind::InvalidData)),
             |title| titles.push(title),
@@ -113,7 +128,8 @@ fn read_retries_show_unread_and_log_once_on_final_failure() {
 
     // Final failure marks the card unread and logs once.
     let before_stamp = watcher.stamp();
-    watcher.poll(
+    poll(
+        &watcher,
         || Slot::Ctr,
         |_| Err(io::Error::from(io::ErrorKind::InvalidData)),
         |title| titles.push(title),
@@ -127,7 +143,7 @@ fn read_retries_show_unread_and_log_once_on_final_failure() {
     assert!(titles.is_empty());
 
     // Subsequent polls do not retry or log again.
-    watcher.poll(|| Slot::Ctr, |_| panic!("must stop after READ_TRIES"), |_| {}, |note| notes.push(note));
+    poll(&watcher, || Slot::Ctr, |_| panic!("must stop after READ_TRIES"), |_| {}, |note| notes.push(note));
     assert_eq!(notes.len(), 1);
 }
 
@@ -136,11 +152,12 @@ fn twl_card_and_slot_swap_clear_old_title_and_files() {
     let watcher = CardWatcher::default();
     let fs = card("card-swap");
     let mut titles = Vec::new();
-    watcher.poll(|| Slot::Ctr, |_| Ok(ctr_read(fs.clone())), |title| titles.push(title), |_| {});
+    poll(&watcher, || Slot::Ctr, |_| Ok(ctr_read(fs.clone())), |title| titles.push(title), |_| {});
     assert_eq!(titles.len(), 1);
 
     // Direct CTR-to-TWL swap drops old title and files.
-    watcher.poll(
+    poll(
+        &watcher,
         || Slot::Twl,
         |kind| {
             assert_eq!(kind, Slot::Twl);
@@ -156,52 +173,53 @@ fn twl_card_and_slot_swap_clear_old_title_and_files() {
 }
 
 #[test]
-fn watch_skips_overlapping_polls_and_recovers_after_refusal_or_panic() {
+fn the_card_is_read_apart_once_and_again_after_a_refusal_or_a_panic() {
     let watcher = Arc::new(CardWatcher::default());
     let runner = Runner::default();
     let gate = Arc::new(Gate::open());
     gate.close();
 
-    // First poll runs off-thread and blocks inside probe.
-    let probe_gate = gate.clone();
-    let fs = card("card-watch-guard");
+    // An empty slot starts no thread.
+    watcher.look(|| Slot::Empty);
+    assert!(!watcher.watch(&runner, |_| panic!("nothing to read")));
+
+    // A refused thread leaves the card for the next look.
+    watcher.look(|| Slot::Ctr);
+    runner.refuse.store(true, Ordering::Relaxed);
+    assert!(!watcher.watch(&runner, |_| panic!()));
+    assert!(!watcher.working.load(Ordering::Acquire));
+    runner.refuse.store(false, Ordering::Relaxed);
+
+    // So does a panic.
+    watcher.look(|| Slot::Ctr);
+    assert!(watcher.watch(&runner, |_| panic!("simulated card panic")));
+    wait_until(|| !watcher.working.load(Ordering::Acquire), "panic left working set");
+
+    watcher.look(|| Slot::Ctr);
+    let (read_gate, fs) = (gate.clone(), card("card-watch-guard"));
     let started = watcher.watch(&runner, move |card| {
-        card.poll(
-            || {
-                probe_gate.pass();
-                Slot::Ctr
+        card.work(
+            |_| {
+                read_gate.pass();
+                Ok(ctr_read(fs))
             },
-            |_| Ok(ctr_read(fs)),
             |_| {},
             |_| {},
         );
     });
     assert!(started);
-    wait_until(|| gate.calls() == 1, "card worker never reached probe");
+    wait_until(|| gate.calls() == 1, "card worker never began to read");
 
-    // Overlapping calls return immediately without spawning another worker.
+    // Looks go on during the read and start no other.
     for _ in 0..3 {
-        assert!(!watcher.watch(&runner, |_| panic!("overlapping poll ran")));
+        watcher.look(|| Slot::Ctr);
+        assert!(!watcher.watch(&runner, |_| panic!("a second reader ran")));
     }
-    assert_eq!(runner.spawns.load(Ordering::Acquire), 1);
+    assert_eq!(runner.spawns.load(Ordering::Acquire), 2);
 
     gate.release();
     wait_until(|| watcher.game_card().is_some(), "card read never finished");
     wait_until(|| !watcher.working.load(Ordering::Acquire), "worker flag stayed set");
-
-    // Refused spawn releases the working flag.
-    runner.refuse.store(true, Ordering::Relaxed);
-    assert!(!watcher.watch(&runner, |_| panic!()));
-    assert!(!watcher.working.load(Ordering::Acquire));
-
-    // A panic in the worker still releases the working flag.
-    runner.refuse.store(false, Ordering::Relaxed);
-    let finished = Arc::new(Mutex::new(false));
-    assert!(watcher.watch(&runner, |_| panic!("simulated card panic")));
-    wait_until(|| !watcher.working.load(Ordering::Acquire), "panic left working set");
-
-    // Watcher accepts new polls after panic recovery.
-    let done = finished.clone();
-    assert!(watcher.watch(&runner, move |_| *done.locked() = true));
-    wait_until(|| *finished.locked(), "poll after panic never ran");
+    watcher.look(|| Slot::Ctr);
+    assert!(!watcher.watch(&runner, |_| panic!("the card is read already")));
 }

@@ -14,14 +14,14 @@ use super::{Loop, Pressed};
 use crate::app::App;
 use crate::lights::{Lights, Presence, Shell, Work};
 use crate::nav::Nav;
-use crate::plat::{self, Lid, Plat};
+use crate::plat::{self, Plat};
+use crate::platform::Wants;
 use crate::screen::Screens;
 use crate::view::View;
 
 /// The console and the loop's screens, for the lights.
 pub(super) struct Console<'a> {
     apt: &'a mut Apt,
-    lid: &'a mut Lid,
     screens: &'a mut Screens,
     frames: &'a mut Frames,
     nav: &'a mut Nav,
@@ -42,25 +42,16 @@ impl Shell for Console<'_> {
         plat::backlight(is_on)
     }
 
-    fn is_lid_open(&mut self, now: Instant) -> bool {
-        if self.lid.is_due(now) {
-            self.plat.poll_lid();
-        }
+    fn is_lid_open(&mut self, _now: Instant) -> bool {
         self.plat.is_lid_open()
     }
 
     fn refresh_lid(&mut self) {
-        self.lid.refresh();
         self.plat.poll_lid();
     }
 
-    fn refresh_lid_now(&mut self, now: Instant) -> bool {
-        if let Some(open) = self.app.plat.refresh_lid_now() {
-            self.lid.note_checked(now);
-            open
-        } else {
-            self.plat.is_lid_open()
-        }
+    fn refresh_lid_now(&mut self, _now: Instant) -> bool {
+        self.app.plat.refresh_lid_now().unwrap_or_else(|| self.plat.is_lid_open())
     }
 
     fn is_home_allowed(&self) -> bool {
@@ -96,7 +87,7 @@ impl Shell for Console<'_> {
     fn relit(&mut self) {
         self.screens.forget();
         self.frames.forget();
-        self.plat.poll_status(false, true, self.app.server.is_some());
+        self.plat.poll_status(Wants { reads_power: true, stays_connected: self.app.server.is_some() });
         self.view.status.sample_shown(self.app, true);
         self.nav.relit(self.app);
     }
@@ -127,7 +118,6 @@ impl Loop {
     fn lights(&mut self) -> (&mut Lights, Console<'_>) {
         let console = Console {
             apt: &mut self.apt,
-            lid: &mut self.lid,
             screens: &mut self.screens,
             frames: &mut self.frames,
             nav: &mut self.nav,

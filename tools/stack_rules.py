@@ -116,8 +116,7 @@ CLOSURE_RULES = (
     ("<<app::nav::scan::Scan>::open::", "", "Scan", "Worker::Scan"),
     ("<app::music::start::", "", "Music", "Worker::Music"),
     ("<<app::platform::card::CardWatcher>::watch<", "", "Card", "Worker::Card"),
-    ("<<app::platform::status::StatusSampler>::poll<", "", "Status", "Worker::Lane"),
-    ("<<app::platform::status::StatusSampler>::poll_lid<", "", "Lid", "Worker::Lane"),
+    ("<<app::platform::standing::Standing>::pass<", "", "Standing", "Worker::Standing"),
     ("<<app::plat::Plat>::wake::", "", "Titles", "Worker::Titles"),
     ("<<app::app::App>::tick_done::", "", "Keep", "Worker::Keep"),
     ("<<app::app::App>::delete_update::", "", "Keep", "Worker::Keep"),
@@ -259,6 +258,7 @@ def load_budgets(root):
         "Io": parse_const_usize(plat_mod, "IO_STACK_BYTES"),
         "Service": parse_const_usize(plat_mod, "SERVICE_STACK_BYTES"),
         "Sound": parse_const_usize(plat_mod, "SOUND_STACK_BYTES"),
+        "Standing": parse_const_usize(plat_mod, "STANDING_STACK_BYTES"),
     }
     worker_roles = parse_worker_roles(worker_rs)
     budgets = {

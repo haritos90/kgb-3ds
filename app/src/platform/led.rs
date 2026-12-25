@@ -1,6 +1,5 @@
 //! The notification LED: its patterns, and who shows them.
 
-use std::io;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -119,8 +118,8 @@ impl Led {
         *self.wanted.locked() = *pattern;
     }
 
-    /// Sends a changed pattern; tells the first failure, then rests.
-    pub fn follow(&self, send: impl FnOnce(&Pattern) -> io::Result<()>) -> Option<io::Error> {
+    /// Sends a changed pattern; tells the first refusal, then rests.
+    pub fn follow(&self, send: impl FnOnce(&Pattern) -> Result<(), i32>) -> Option<i32> {
         if self.has_failed.load(Ordering::Relaxed) {
             return None;
         }
@@ -130,13 +129,13 @@ impl Led {
     }
 
     /// Puts it out now; a late `follow` lights nothing.
-    pub fn clear(&self, send: impl FnOnce(&Pattern) -> io::Result<()>) {
+    pub fn clear(&self, send: impl FnOnce(&Pattern) -> Result<(), i32>) {
         self.want(&Pattern::OFF);
         // Nothing is left to try.
         self.send_changed(send).ok();
     }
 
-    fn send_changed(&self, send: impl FnOnce(&Pattern) -> io::Result<()>) -> io::Result<()> {
+    fn send_changed(&self, send: impl FnOnce(&Pattern) -> Result<(), i32>) -> Result<(), i32> {
         let mut shown = self.shown.locked();
         let wanted = *self.wanted.locked();
         if *shown != wanted {

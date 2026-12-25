@@ -220,34 +220,25 @@ fn manual_dark_mode_passes_l_r_and_chord_only_when_on_and_lets_other_keys_wake()
 }
 
 #[test]
+#[expect(clippy::disallowed_methods, reason = "host test spawns helper thread")]
 fn take_with_lid_reads_fresh_lid_on_shoulder_press_even_while_poll_is_blocked() {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-    use server::platform::{Threads, Worker};
-
     use crate::platform::StatusSampler;
     use crate::tests::Gate;
-
-    struct BlockedThreads;
-
-    impl Threads for BlockedThreads {
-        #[expect(clippy::disallowed_methods, reason = "host test spawns helper thread")]
-        fn spawn(&self, _worker: Worker, work: Box<dyn FnOnce() + Send>) -> std::io::Result<()> {
-            std::thread::spawn(work);
-            Ok(())
-        }
-    }
 
     let sampler = Arc::new(StatusSampler::default());
     let gate = Arc::new(Gate::open());
     gate.close();
-    let gate_bg = gate.clone();
-    assert!(sampler.poll_lid(&BlockedThreads, move || {
-        gate_bg.pass();
-        true
-    }));
-    // Wait until async poll holds the worker slot.
+    let (sampler_bg, gate_bg) = (sampler.clone(), gate.clone());
+    let reader = std::thread::spawn(move || {
+        sampler_bg.sample_lid(|| {
+            gate_bg.pass();
+            true
+        });
+    });
+    // Wait until the slow read has begun.
     let deadline = Instant::now() + Duration::from_secs(5);
     while gate.calls() == 0 {
         assert!(Instant::now() < deadline);
@@ -298,4 +289,5 @@ fn take_with_lid_reads_fresh_lid_on_shoulder_press_even_while_poll_is_blocked() 
     assert!(matches!(step(&mut press_both, now), Some(Command::Toggle)));
     assert_eq!(press_both, emptied());
     gate.release();
+    reader.join().unwrap();
 }

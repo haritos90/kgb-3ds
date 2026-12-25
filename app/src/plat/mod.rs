@@ -58,10 +58,13 @@ use std::io;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 use ui::Label;
 
+use crate::platform::{Standing, StatusSampler, StatusSnapshot, Task, Wants};
+
 pub use exit::Leaving;
-pub use info::{Lid, relaunches};
+pub use info::relaunches;
 use info::{
     MODELS, battery, battery_heat, config_byte, default_formats, firmware, is_lid_open, luma, read_lid_open, twl_space,
 };
@@ -94,6 +97,8 @@ const MAIN_CORE_JOB_PRIORITY: c_int = 0x31;
 const NEW_3DS_SOUND_PRIORITY: c_int = 0x18;
 /// Songs on Core 0: above network and screen threads.
 const SOUND_PRIORITY: c_int = 0x2A;
+/// Just above the screen thread: an order runs at once.
+const STANDING_PRIORITY: c_int = 0x2F;
 const _: () = {
     let priorities = [
         NEW_3DS_SOUND_PRIORITY,
@@ -102,6 +107,7 @@ const _: () = {
         SOUND_PRIORITY,
         MAIN_CORE_PRIORITY,
         MAIN_CORE_JOB_PRIORITY,
+        STANDING_PRIORITY,
     ];
     let mut index = 0;
     while index < priorities.len() {
@@ -118,6 +124,7 @@ const NET_STACK_BYTES: usize = 0x10000;
 const IO_STACK_BYTES: usize = 0x10000;
 const SERVICE_STACK_BYTES: usize = 0x20000;
 const SOUND_STACK_BYTES: usize = 0x20000;
+const STANDING_STACK_BYTES: usize = 0x2000;
 /// Linear memory: 1 MiB of frame buffers, 2 MiB primed.
 const LINEAR_HEAP_BYTES: u32 = 0x40_0000;
 
@@ -166,7 +173,8 @@ pub struct Plat {
     is_random_failing: AtomicBool,
     card: Arc<crate::platform::CardWatcher>,
     default_formats: Formats,
-    status: Arc<crate::platform::StatusSampler>,
+    status: Arc<StatusSampler>,
+    standing: Arc<Standing>,
 }
 
 /// Room on the console's NAND.
@@ -184,6 +192,24 @@ fn noted<T>(problems: &mut Vec<Note>, what: Label, outcome: io::Result<T>) -> Op
 fn open_service(problems: &mut Vec<Note>, what: Label, init: unsafe extern "C" fn() -> ctru_sys::Result) -> bool {
     // SAFETY: `init` opens a counted session and takes nothing.
     noted(problems, what, check(unsafe { init() })).is_some()
+}
+
+/// Shows the LED, then reads Wi-Fi, the address and power.
+fn read_status(wants: Wants, connects: bool, prior: &StatusSnapshot, has_mcu: bool) -> StatusSnapshot {
+    led::follow(has_mcu);
+    wifi::stay_connected(wants.stays_connected);
+    if connects {
+        wifi::connect_wifi();
+    }
+    let has_wifi = wifi::is_wifi_up();
+    let ip = ip();
+    let network = has_wifi.then(live::network).flatten();
+    let (battery, heat, has_power) = if wants.reads_power {
+        (battery(has_mcu), battery_heat(has_mcu), true)
+    } else {
+        (prior.battery, prior.heat, false)
+    };
+    StatusSnapshot { has_wifi, ip, network, battery, heat, has_power }
 }
 
 type Pending = Arc<Mutex<Option<Power>>>;
@@ -256,6 +282,7 @@ impl Plat {
             card: Arc::default(),
             default_formats: default_formats(region),
             status: Arc::default(),
+            standing: Arc::default(),
         };
         plat.poller.rest(MEASURED_IO.poll_rest_us);
         plat.notes.locked().push(font::lend());
@@ -271,7 +298,9 @@ impl Plat {
 
     /// Messages for the log since the last call.
     pub fn take_notes(&self) -> Vec<Note> {
-        std::mem::take(&mut *self.notes.locked())
+        let mut notes = std::mem::take(&mut *self.notes.locked());
+        notes.extend(led::take_failure().map(|cause| Note::led_failed(&cause)));
+        notes
     }
 
     /// A launch, reboot or power off the API asked for.
@@ -284,6 +313,7 @@ impl Plat {
         match (role, is_main) {
             (Role::Sound, false) => NEW_3DS_SOUND_PRIORITY,
             (Role::Sound, true) => SOUND_PRIORITY,
+            (Role::Standing, _) => STANDING_PRIORITY,
             (Role::Listen | Role::Net, true) => MAIN_CORE_PRIORITY,
             (Role::Io | Role::Service, true) => MAIN_CORE_JOB_PRIORITY,
             (Role::Service, false) => NEW_3DS_SERVICE_PRIORITY,
@@ -298,50 +328,63 @@ impl Plat {
     }
 
     /// Cached network, battery and heat snapshot.
-    pub fn cached_status(&self) -> crate::platform::StatusSnapshot {
+    pub fn cached_status(&self) -> StatusSnapshot {
         self.status.snapshot()
     }
 
     /// Returns a newer status snapshot once a background sample finishes.
-    pub fn take_status(&self, seen: u32) -> Option<(u32, crate::platform::StatusSnapshot)> {
+    pub fn take_status(&self, seen: u32) -> Option<(u32, StatusSnapshot)> {
         self.status.take_if_newer(seen)
     }
 
-    /// True while a background status poll is in flight.
+    /// True while the status is being read.
     pub fn is_status_busy(&self) -> bool {
-        self.status.is_busy()
+        self.standing.is_running(Task::Status)
     }
 
-    /// Refreshes the LED, Wi-Fi, IP, SSID, battery, heat, radio lock.
-    pub fn poll_status(&self, connect: bool, reads_power: bool, wants_connected: bool) {
-        let (has_mcu, notes) = (self.has_mcu, self.notes.clone());
-        self.status.poll(
-            self,
-            move |prior| {
-                if let Some(cause) = led::follow(has_mcu) {
-                    notes.locked().push(Note::led_failed(&cause));
-                }
-                wifi::stay_connected(wants_connected);
-                if connect {
-                    wifi::connect_wifi();
-                }
-                let has_wifi = wifi::is_wifi_up();
-                let ip = ip();
-                let network = has_wifi.then(live::network).flatten();
-                let (battery, heat, has_power) = if reads_power {
-                    (battery(has_mcu), battery_heat(has_mcu), true)
-                } else {
-                    (prior.battery, prior.heat, false)
-                };
-                crate::platform::StatusSnapshot { has_wifi, ip, network, battery, heat, has_power }
-            },
-            crate::nav::mark_finished,
-        );
+    /// Each pass: keeps the standing thread at work.
+    pub fn pass(&self, now: Instant, wants: Wants) {
+        self.status.want(wants);
+        self.standing.pass(self, now, || self.errands());
     }
 
-    /// Probes the shell lid off-thread; coalesced while running.
+    /// Reads the status at once, as `wants` says.
+    pub fn poll_status(&self, wants: Wants) {
+        self.status.want(wants);
+        self.standing.order(Task::Status);
+    }
+
+    /// Joins Wi-Fi at the next status reading.
+    pub fn connect_soon(&self) {
+        self.status.want_connect();
+    }
+
+    /// Reads the lid at once, without waiting for it.
     pub fn poll_lid(&self) {
-        self.status.poll_lid(self, is_lid_open);
+        self.standing.order(Task::Lid);
+    }
+
+    /// The standing thread ends after what is ordered.
+    pub fn dismiss(&self) {
+        self.standing.close();
+    }
+
+    /// Whether the standing thread still ends, unless it hangs.
+    pub fn is_dismissing(&self, now: Instant) -> bool {
+        self.standing.is_ending(now)
+    }
+
+    /// What the standing thread runs for each task.
+    fn errands(&self) -> impl Fn(Task) + Send + 'static {
+        let (has_mcu, status, card) = (self.has_mcu, self.status.clone(), self.card.clone());
+        move |task| match task {
+            Task::Lid => status.sample_lid(is_lid_open),
+            Task::Status => {
+                status.sample(|wants, connects, prior| read_status(wants, connects, prior, has_mcu));
+                crate::nav::mark_finished();
+            }
+            Task::Card => card.look(card::slot),
+        }
     }
 
     /// Cached lid state from the background probe.

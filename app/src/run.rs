@@ -39,7 +39,8 @@ use crate::note::Note;
 use crate::old_tickets;
 use crate::period::{FRAME, KEY_REPEAT_DELAY, KEY_REPEAT_INTERVAL, TAB_SLIDE_FRAMES};
 use crate::plat::fs::Sd;
-use crate::plat::{self, Lid, Plat};
+use crate::plat::{self, Plat};
+use crate::platform::Wants;
 use crate::remote::{Inputs, Source};
 use crate::screen::{self, Screens};
 use crate::takeover;
@@ -77,7 +78,6 @@ pub struct Loop {
     press: Press,
     /// What the screens last lit.
     lit: Option<Held>,
-    lid: Lid,
     /// Shoulder keys under a closed lid, for the player.
     lid_keys: LidKeys,
     /// Lock-free view of whether audio plays or primes.
@@ -183,7 +183,6 @@ impl Loop {
             debounce: Debounce::default(),
             press: Press::default(),
             lit: None,
-            lid: Lid::new(),
             lid_keys: LidKeys::default(),
             audio_active,
             lights: Lights::starting(now),
@@ -204,7 +203,6 @@ impl Loop {
             started.light(true);
         }
         started.view.status.use_battery_sampler();
-        started.plat.poll_status(false, true, false);
         started
     }
 
@@ -227,8 +225,10 @@ impl Loop {
     /// One pass: how to wait, or none to end.
     fn frame(&mut self) -> Option<Wait> {
         let now = Instant::now();
+        self.plat.pass(now, self.wants());
+        self.plat.watch_card();
         self.resume(now);
-        self.follow_music(now);
+        self.follow_music();
         let pressed = self.read_input(now);
         if self.begin_frame(&pressed, now) {
             return None;
@@ -307,6 +307,12 @@ impl Loop {
         self.frames.forget();
     }
 
+    /// What the status readings do from now on.
+    fn wants(&self) -> Wants {
+        let reads_power = self.is_lit() || self.app.state.is_watched();
+        Wants { reads_power, stays_connected: self.app.server.is_some() }
+    }
+
     /// Wi-Fi as the last poll saw it.
     fn is_wifi_seen(&self) -> bool {
         self.link.as_ref().is_some_and(|link| link.is_up)
@@ -325,7 +331,6 @@ impl Loop {
             // The clock may have stood still.
             self.nav.woke(&self.app, now);
             // The lid read before sleep is stale.
-            self.lid.refresh();
             self.plat.poll_lid();
             self.woke();
             if self.app.server.is_some() {

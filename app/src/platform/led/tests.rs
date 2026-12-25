@@ -73,7 +73,7 @@ fn followed(led: &Led, is_broken: bool) -> (Option<Pattern>, bool) {
     let mut sent = None;
     let failed = led.follow(|pattern| {
         sent = Some(*pattern);
-        if is_broken { Err(io::ErrorKind::Unsupported.into()) } else { Ok(()) }
+        if is_broken { Err(-1) } else { Ok(()) }
     });
     (sent, failed.is_some())
 }

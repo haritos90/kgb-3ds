@@ -17,12 +17,16 @@ impl Loop {
     /// Draws while transfers let go and the server stops.
     fn wait_for_close(&mut self, is_shown: bool) {
         let deadline = Instant::now() + CLOSE_WAIT;
-        while (self.app.is_settling() || self.proof.is_settling()) && Instant::now() < deadline {
+        loop {
+            let now = Instant::now();
+            let is_settling = self.app.is_settling() || self.proof.is_settling() || self.plat.is_dismissing(now);
+            if !is_settling || now >= deadline {
+                break;
+            }
             if !is_shown {
                 std::thread::sleep(CLOSE_STEP);
                 continue;
             }
-            let now = Instant::now();
             if self.frames.is_due(Pace::Moving, false, now) {
                 self.view.status.follow(&self.app);
                 self.draw();
@@ -57,6 +61,7 @@ impl Loop {
         self.nav.apply(&mut self.app);
         self.proof.finish(&self.app);
         self.app.shut_down();
+        self.plat.dismiss();
         self.wait_for_close(is_shown);
         plat::release();
         self.app.flush_settings();

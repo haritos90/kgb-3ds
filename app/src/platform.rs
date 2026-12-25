@@ -6,6 +6,7 @@ mod card;
 mod diag;
 mod led;
 mod memory;
+mod standing;
 mod status;
 
 use std::io::{self, Read};
@@ -33,7 +34,8 @@ pub use self::card::{CardRead, CardWatcher, Inserted, Meta, Slot};
 pub use self::diag::{Fact, Fixed, Gyro, Known, MotionReading, PadReading, Panels, Raw, Section, Slow};
 pub use self::led::{Glow, Led, PATTERN_BYTES, Pattern};
 pub use self::memory::{Areas, Memory, application_area, installed_ram};
-pub use self::status::{StatusSampler, StatusSnapshot};
+pub use self::standing::{Standing, Task};
+pub use self::status::{StatusSampler, StatusSnapshot, Wants};
 
 /// How far an update of the running app has come.
 #[derive(Clone, Copy, PartialEq, Eq)]

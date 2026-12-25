@@ -155,12 +155,8 @@ class SourceOfTruthParsing(unittest.TestCase):
                 ("Card", "Worker::Card"),
             ),
             (
-                "<<app::platform::status::StatusSampler>::poll<<app::plat::Plat>::poll_status::{closure#0}, app::nav::lane::mark_finished>::{closure#0} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0}",
-                ("Status", "Worker::Lane"),
-            ),
-            (
-                "<<app::platform::status::StatusSampler>::poll_lid<app::plat::info::is_lid_open>::{closure#0} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0}",
-                ("Lid", "Worker::Lane"),
+                "<<app::platform::standing::Standing>::pass<<app::plat::Plat>::errands::{closure#0}, <app::plat::Plat>::pass::{closure#0}>::{closure#0} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0}",
+                ("Standing", "Worker::Standing"),
             ),
             (
                 "<<app::app::App>::delete_update::{closure#0} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0}",

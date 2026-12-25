@@ -1,7 +1,6 @@
 //! Facts about the console.
 
 use std::ffi::{CStr, c_char};
-use std::time::Instant;
 
 use ctru_sys::{
     AM_GetTWLPartitionInfo, AM_TWLPartitionInfo, CFG_LANGUAGE_DE, CFG_LANGUAGE_EN, CFG_LANGUAGE_JP, CFG_LANGUAGE_KO,
@@ -15,7 +14,6 @@ use server::platform::Space;
 use server::time::{DateFormat, Formats, TimeFormat};
 use ui::Label;
 
-use crate::period::LID_EVERY;
 use crate::platform::Battery;
 
 pub(super) const MODELS: [Label; 6] = [
@@ -108,37 +106,6 @@ pub(super) fn read_lid_open() -> Option<bool> {
 /// Open unless ptm:u says closed.
 pub(super) fn is_lid_open() -> bool {
     read_lid_open().unwrap_or(true)
-}
-
-/// Schedules background lid checks without blocking frames.
-pub struct Lid {
-    /// None checks at the next look.
-    next: Option<Instant>,
-}
-
-impl Lid {
-    pub const fn new() -> Lid {
-        Lid { next: None }
-    }
-
-    /// True when a background lid check is due.
-    pub fn is_due(&mut self, now: Instant) -> bool {
-        let due = self.next.is_none_or(|next| now >= next);
-        if due {
-            self.next = Some(now + LID_EVERY);
-        }
-        due
-    }
-
-    /// The next look schedules a lid check.
-    pub fn refresh(&mut self) {
-        self.next = None;
-    }
-
-    /// Delays the next background check after a synchronous read.
-    pub fn note_checked(&mut self, now: Instant) {
-        self.next = Some(now + LID_EVERY);
-    }
 }
 
 /// Date and time patterns for the console's region.

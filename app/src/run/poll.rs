@@ -34,9 +34,9 @@ impl Loop {
     pub(super) fn poll(&mut self, now: Instant) {
         self.apply_status(now);
         let wifi = self.view.status.has_wifi;
-        let connect = self.wants_wifi_connect(wifi, now);
-        self.plat.poll_status(connect, self.is_lit() || self.app.state.is_watched(), self.app.server.is_some());
-        self.plat.watch_card();
+        if self.wants_wifi_connect(wifi, now) {
+            self.plat.connect_soon();
+        }
         self.view.status.sample_network(self.app.plat.as_ref(), wifi);
         self.follow(wifi, now);
         self.view.status.sample_shown(&self.app, self.is_lit());
@@ -47,8 +47,7 @@ impl Loop {
     /// The light's frame; the status worker sends a change.
     pub(super) fn follow_beacon(&mut self, is_pressed: bool, now: Instant) {
         if self.beacon.follow(&self.app, is_pressed, now) {
-            // While it is busy, the next poll sends it.
-            self.plat.poll_status(false, self.is_lit(), self.app.server.is_some());
+            self.plat.poll_status(self.wants());
         }
     }
 

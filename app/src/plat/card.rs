@@ -79,12 +79,11 @@ impl Plat {
         self.card.files()
     }
 
-    /// Once a second: polls the slot and reads new cards.
+    /// Reads a new card once a look found one.
     pub fn watch_card(self: &Arc<Self>) {
         let plat = self.clone();
         self.card.watch(self.as_ref(), move |card| {
-            card.poll(
-                slot,
+            card.work(
                 |kind| if kind == Slot::Twl { read_twl(&plat.names) } else { read_ctr(&plat.names) },
                 |title| {
                     plat.titles.set_card(title);

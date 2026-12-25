@@ -4,9 +4,9 @@ use super::fs::Archive;
 use super::result::from_ctru;
 use super::{
     AssertUnwindSafe, Failure, IO_STACK_BYTES, LISTEN_STACK_BYTES, LockExt, MAIN_CORE, NET_STACK_BYTES, NEW_3DS_CORE,
-    Note, Ordering, Plat, PlayEvent, Restart, SERVICE_STACK_BYTES, SOUND_STACK_BYTES, Ticket, Tracked, am, battery,
-    catch_unwind, clock_mhz, content, dns_servers, http, ip, nand_space, panic_text, plays, poll, save, sockets,
-    thread, tickets, twl_space, wifi, wifi_bars,
+    Note, Ordering, Plat, PlayEvent, Restart, SERVICE_STACK_BYTES, SOUND_STACK_BYTES, STANDING_STACK_BYTES, Ticket,
+    Tracked, am, battery, catch_unwind, clock_mhz, content, dns_servers, http, ip, nand_space, panic_text, plays, poll,
+    save, sockets, thread, tickets, twl_space, wifi, wifi_bars,
 };
 use crate::language;
 use crate::platform::UpdateStage;
@@ -34,6 +34,7 @@ impl Threads for Plat {
             Role::Io => IO_STACK_BYTES,
             Role::Service => SERVICE_STACK_BYTES,
             Role::Sound => SOUND_STACK_BYTES,
+            Role::Standing => STANDING_STACK_BYTES,
         };
         let notes = self.notes.clone();
         let mut job: thread::Job = Box::new(move || {
@@ -42,17 +43,17 @@ impl Threads for Plat {
             }
         });
         // Sound prefers Core 2 on New 3DS.
-        if worker.role() == Role::Sound {
-            if self.core.load(Ordering::Relaxed) == NEW_3DS_CORE {
-                match thread::spawn(NEW_3DS_CORE, Plat::priority_on(Role::Sound, NEW_3DS_CORE), stack, job) {
-                    Ok(()) => {
-                        self.placed.store(true, Ordering::Relaxed);
-                        return Ok(());
-                    }
-                    Err(back) => job = back,
+        if worker.role() == Role::Sound && self.core.load(Ordering::Relaxed) == NEW_3DS_CORE {
+            match thread::spawn(NEW_3DS_CORE, Plat::priority_on(Role::Sound, NEW_3DS_CORE), stack, job) {
+                Ok(()) => {
+                    self.placed.store(true, Ordering::Relaxed);
+                    return Ok(());
                 }
+                Err(back) => job = back,
             }
-            let spawned = thread::spawn(MAIN_CORE, Plat::priority_on(Role::Sound, MAIN_CORE), stack, job);
+        }
+        if matches!(worker.role(), Role::Sound | Role::Standing) {
+            let spawned = thread::spawn(MAIN_CORE, Plat::priority_on(worker.role(), MAIN_CORE), stack, job);
             return spawned.map_err(|_| Failure::NoThread.io(io::ErrorKind::Other));
         }
         loop {

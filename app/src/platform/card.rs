@@ -79,7 +79,7 @@ impl Drop for Busy {
     }
 }
 
-/// Follows the slot; polls and reads run on a worker.
+/// Follows the slot; a worker reads new cards.
 #[derive(Default)]
 pub struct CardWatcher {
     seen: Mutex<Slot>,
@@ -88,6 +88,8 @@ pub struct CardWatcher {
     /// Moves when the slot changes or a card is read.
     shown: AtomicU32,
     inserted: Mutex<Option<Arc<Inserted>>>,
+    /// The last look left work for the card's thread.
+    has_work: AtomicBool,
     /// The card's thread is running.
     working: AtomicBool,
     tries: AtomicU32,
@@ -113,11 +115,12 @@ impl CardWatcher {
         self.files.clone()
     }
 
-    /// Starts one background poll; false if busy or refused.
+    /// Starts a thread for work left; false if none started.
     pub fn watch(self: &Arc<Self>, threads: &dyn Threads, run: impl FnOnce(&CardWatcher) + Send + 'static) -> bool {
-        if self.working.swap(true, Ordering::AcqRel) {
+        if !self.has_work.load(Ordering::Acquire) || self.working.swap(true, Ordering::AcqRel) {
             return false;
         }
+        self.has_work.store(false, Ordering::Release);
         let guard = Busy(self.clone());
         let work = Box::new(move || {
             let guard = guard;
@@ -126,14 +129,8 @@ impl CardWatcher {
         threads.spawn(Worker::Card, work).is_ok()
     }
 
-    /// Probes the slot, clears stale titles, reads new cards.
-    pub fn poll(
-        &self,
-        probe: impl FnOnce() -> Slot,
-        read: impl FnOnce(Slot) -> io::Result<CardRead>,
-        mut on_title: impl FnMut(Option<Title>),
-        on_note: impl FnOnce(Note),
-    ) {
+    /// Probes the slot; a changed card leaves work.
+    pub fn look(&self, probe: impl FnOnce() -> Slot) {
         let now = probe();
         let mut seen = self.seen.locked();
         if *seen != now {
@@ -146,15 +143,31 @@ impl CardWatcher {
             }
             self.shown.fetch_add(1, Ordering::Release);
         }
-        let turn = self.turn.load(Ordering::Acquire);
-        drop(seen);
+        let has_work = self.is_list_stale.load(Ordering::Relaxed) || self.wants_read(now);
+        self.has_work.store(has_work && !self.working.load(Ordering::Acquire), Ordering::Release);
+    }
+
+    /// Whether the card in `slot` waits to be read.
+    fn wants_read(&self, slot: Slot) -> bool {
+        slot != Slot::Empty && self.inserted.locked().is_none() && self.tries.load(Ordering::Relaxed) < READ_TRIES
+    }
+
+    /// Clears a gone card's title and reads a new card.
+    pub fn work(
+        &self,
+        read: impl FnOnce(Slot) -> io::Result<CardRead>,
+        mut on_title: impl FnMut(Option<Title>),
+        on_note: impl FnOnce(Note),
+    ) {
+        let (now, turn) = {
+            let seen = self.seen.locked();
+            (*seen, self.turn.load(Ordering::Acquire))
+        };
         // The title list's lock may wait out a listing.
         if self.is_list_stale.swap(false, Ordering::Relaxed) {
             on_title(None);
         }
-        let wants_read =
-            now != Slot::Empty && self.inserted.locked().is_none() && self.tries.load(Ordering::Relaxed) < READ_TRIES;
-        if wants_read {
+        if self.wants_read(now) {
             self.read_card(now, turn, read, on_title, on_note);
         }
     }
