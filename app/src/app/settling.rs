@@ -12,6 +12,7 @@ impl App {
         self.reaping.take();
         self.state.is_writing()
             || !self.serving.is_free()
+            || self.leaving.is_some()
             || !self.saver.is_free()
             || self.homebrew.is_writing()
             || self.stores_work.is_running()

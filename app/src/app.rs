@@ -33,6 +33,7 @@ use crate::remote::Source;
 use crate::whole::FsExt;
 
 mod installer;
+mod serving;
 mod settings;
 mod settling;
 mod store;
@@ -133,6 +134,8 @@ pub struct App {
     last_links: LastLinks,
     /// Starts or stops a server, one at a time.
     serving: Lane<Outcome>,
+    /// A halted server that no worker let go yet.
+    leaving: Option<Server>,
     /// Saves settings off the screen thread.
     saver: settings::Saver,
     /// Removes abandoned upload part files off-thread.
@@ -194,6 +197,7 @@ impl App {
             stores_work: StoresWork::default(),
             last_links: LastLinks::default(),
             serving: Lane::default(),
+            leaving: None,
             saver: settings::Saver::default(),
             reaping: Lane::default(),
             nand_open: settings::NandOpen::default(),
@@ -253,6 +257,7 @@ impl App {
             }
             Some(Outcome::Stopped) | None => {}
         }
+        self.pass_leaving();
     }
 
     /// Serves with a new server; one no longer wanted stops.
@@ -300,22 +305,6 @@ impl App {
     /// Whether background server, NAND or save work finished.
     pub fn has_server_news(&self) -> bool {
         self.serving.has_result() || self.saver.needs_tick() || self.nand_open.has_result()
-    }
-
-    /// Waits for the threads of `server` on a free worker.
-    fn let_go(&self, server: Server) {
-        let plat = self.plat.clone();
-        let started = self.serving.start_as(self, Worker::Server, move || {
-            drop(server);
-            plat.stay_connected(false);
-            Outcome::Stopped
-        });
-        if !started {
-            let plat = self.plat.clone();
-            if let Err(error) = self.plat.spawn(Worker::Keep, Box::new(move || plat.stay_connected(false))) {
-                self.state.log(LogNote::worker_not_started(Worker::Keep.as_str(), &error));
-            }
-        }
     }
 
     /// Notes a failed start; a new cause is logged once.
@@ -366,6 +355,8 @@ impl App {
         self.should_serve = false;
         self.state.begin_closing();
         self.stop(Note::Exit);
+        // Without a free worker, closing itself lets it go.
+        self.leaving = None;
         self.cancel_work(Which::Every, Source::Console);
         self.noted_jumps.flush(self.sd.as_ref(), &self.state);
     }
@@ -455,6 +446,7 @@ impl App {
             if !has_wifi {
                 self.note = Note::WaitingForWifi;
             } else if self.serving.is_free()
+                && self.leaving.is_none()
                 && self.nand_open.is_idle()
                 && self.next_start.is_none_or(|due| Instant::now() >= due)
             {

@@ -171,8 +171,8 @@ class SourceOfTruthParsing(unittest.TestCase):
                 ("Lane", "Worker::Lane"),
             ),
             (
-                "<<app::app::App>::let_go::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0}",
-                ("Keep", "Worker::Keep"),
+                "<<app::nav::lane::Lane<app::app::Outcome>>::start_as<<app::app::App>::pass_leaving::{closure#1}>::{closure#0} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0}",
+                ("Server", "Worker::Server"),
             ),
             (
                 "<<app::app::App>::delete_download::{closure#0} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0}",

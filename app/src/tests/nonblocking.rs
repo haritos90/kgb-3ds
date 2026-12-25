@@ -396,6 +396,58 @@ fn stay_connected_never_runs_on_main_thread() {
     }
 }
 
+/// A bench whose server runs while no thread is free.
+fn crowded_server(name: &str) -> Bench {
+    let mut bench = guarded_bench(name, |_, _| {});
+    bench.app.should_serve = true;
+    bench.app.tick(true);
+    wait_until(
+        || {
+            bench.app.tick(true);
+            bench.app.server.is_some()
+        },
+        "the server",
+    );
+    bench.fake.is_full.store(true, Ordering::Relaxed);
+    bench
+}
+
+/// Cleared only by the thread that waited for its end.
+fn is_listening(bench: &Bench) -> bool {
+    bench.app.state.listening().is_some()
+}
+
+#[test]
+fn a_stopped_server_that_finds_no_thread_waits_for_one() {
+    let mut bench = crowded_server("nonblocking-stop-crowded");
+    bench.fake.guard.arm();
+    bench.app.toggle();
+    assert!(bench.app.server.is_none() && is_listening(&bench), "the screen thread waited for its end");
+    assert!(bench.app.is_settling());
+    bench.app.toggle();
+    bench.app.tick(true);
+    assert!(bench.app.next_start.is_none() && is_listening(&bench), "another start was tried before its end");
+    bench.app.toggle();
+    let locale = ui::Language::DEFAULT.locale();
+    let told = bench
+        .app
+        .state
+        .with_log_since(0, |fresh| fresh.lines.filter(|line| line.text(locale).starts_with("START server: ")).count());
+    assert_eq!(told, 1, "the log tells it once");
+    bench.fake.is_full.store(false, Ordering::Relaxed);
+    wait_until(|| !bench.app.is_settling(), "the server's end");
+    bench.fake.guard.disarm();
+    assert!(!is_listening(&bench));
+    assert_eq!(*bench.fake.stay_connected_calls.locked(), vec![true, false]);
+}
+
+#[test]
+fn closing_lets_the_server_go_though_no_thread_is_free() {
+    let mut bench = crowded_server("nonblocking-close-crowded");
+    bench.app.shut_down();
+    assert!(!is_listening(&bench));
+}
+
 #[test]
 fn noted_jumps_recovers_from_spawn_refusal_and_flushes_on_shutdown() {
     let mut bench = guarded_bench("nonblocking-noted-jumps", |_, _| {});

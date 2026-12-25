@@ -135,7 +135,7 @@ NON_THREAD_CLOSURES = (
 CLOSURE_RULES = (
     ("<<app::nav::lane::Lane<", "Screens>::save_shot", "Screenshot", "Worker::Screenshot"),
     ("<<app::nav::lane::Lane<", "App>::start", "Server", "Worker::Server"),
-    ("<<app::nav::lane::Lane<", "App>::let_go", "Server", "Worker::Server"),
+    ("<<app::nav::lane::Lane<", "App>::pass_leaving", "Server", "Worker::Server"),
     ("<<app::nav::lane::Lane<", "Exporting>::start", "Copy", "Worker::Copy"),
     ("<<app::nav::lane::Lane<", "Backups>::back_up", "Copy", "Worker::Copy"),
     ("<<app::nav::lane::Lane<", "Backups>::restore", "Copy", "Worker::Copy"),
@@ -156,7 +156,6 @@ CLOSURE_RULES = (
     ("<<app::app::App>::tick_done::", "", "Keep", "Worker::Keep"),
     ("<<app::app::App>::delete_update::", "", "Keep", "Worker::Keep"),
     ("<<app::app::App>::decline_update::", "", "Keep", "Worker::Keep"),
-    ("<<app::app::App>::let_go::", "", "Keep", "Worker::Keep"),
     ("<<app::app::App>::install_update::", "", "Lane", "Worker::Lane"),
     ("<<app::app::App>::delete_download::", "", "Lane", "Worker::Lane"),
     ("<<app::app::App>::download_update::", "", "UpdateCheck", "Worker::UpdateCheck"),
