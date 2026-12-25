@@ -354,14 +354,18 @@ mod tests {
 
     #[test]
     fn a_client_heard_as_the_listener_closed_or_before_it_was_seen_proves_it() {
-        let mut run = Run::new("trial-heard-closing");
-        run.poll();
-        run.ask();
-        run.close();
-        run.poll();
-        run.listen();
-        run.fall_silent();
-        assert_eq!(run.outcome(), (MEASURED_IO, 0));
+        for is_seen in [true, false] {
+            let mut run = Run::new("trial-heard-closing");
+            if is_seen {
+                run.poll();
+            }
+            run.ask();
+            run.close();
+            run.poll();
+            run.listen();
+            run.fall_silent();
+            assert_eq!(run.outcome(), (MEASURED_IO, 0), "seen {is_seen}");
+        }
     }
 
     #[test]
