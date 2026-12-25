@@ -2,6 +2,7 @@
 
 use server::install::link::MOST_LINK_BYTES;
 use server::paths::MAX_NAME_UNITS;
+use server::state::{JobEnd, Versions};
 use ui::model::{Bottom, Key, KeyAction, Tab, Touch};
 
 use super::tap;
@@ -102,4 +103,19 @@ fn another_tab_drops_a_name_half_typed() {
     bench.nav.enter(Tab::Home, &mut bench.app);
     assert!(typed_line(&bench).is_none());
     assert!(bench.app.sd.stat("/quarry.cia").is_ok(), "nothing renamed");
+}
+
+#[test]
+fn the_system_keyboard_waits_for_installs_and_says_so() {
+    let mut bench = files("texts-installing", &["quarry.cia"]);
+    choose(&mut bench, "quarry.cia", Action::Rename);
+    let install = bench.app.state.begin_install(None, "a.cia", 1, Versions::default());
+    assert!(matches!(tap(&mut bench, KeyAction::System), Flow::Stay));
+    assert_eq!(bench.toast().as_deref(), Some("System keyboard waits for installs to end"));
+    type_by_touch(&mut bench, "s");
+    assert_eq!(typed_line(&bench).map(|(_, text)| text).as_deref(), Some("quarrys.cia"), "the own keys go on");
+    install.end(JobEnd::Done);
+    let Flow::Type(input) = tap(&mut bench, KeyAction::System) else { panic!("no system keyboard") };
+    assert_eq!((input.hint, input.initial.as_str()), ("Name", "quarrys.cia"));
+    assert!(bench.toast().is_none());
 }

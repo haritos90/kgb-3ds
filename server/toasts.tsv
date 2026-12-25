@@ -18,6 +18,7 @@ folder_not_read	error	toast_folder_not_read
 nothing_to_undo	info	toast_nothing_to_undo	
 nothing_to_install	info	toast_nothing_to_install	
 console_only	info	toast_console_only	
+keyboard_waits	warning	toast_keyboard_waits	
 not_undone	error	toast_not_undone	
 saved	success	toast_saved	
 saved_unkept	success	toast_saved_unkept	

@@ -185,6 +185,7 @@ const SHARED: &[(&[&str], &str)] = &[
     (&["fact_system_file"], "a file of the console's system"),
     (&["storage_ctr_nand_detail", "titles_nand_unread", "empty_nand_unread"], "the console's system memory"),
     (&["fact_system_time", "fact_system_time_is", "clocks_to_system"], "the console's system clock"),
+    (&["toast_keyboard_waits"], "the console's own keyboard"),
     (&["diag_titles"], "the scan that reads the titles"),
     (&["store_standing_unknown"], "the installed titles, which the console lists"),
     (&["title_data_warning"], "the titles themselves, not the tab"),

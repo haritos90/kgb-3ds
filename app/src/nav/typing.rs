@@ -1,5 +1,6 @@
 //! One line typed on the keys of the touch screen.
 
+use server::toast::Toast;
 use ui::Label;
 use ui::edit::{BUTTONS, ButtonDoes};
 use ui::model::{Key, KeyAction, Keyboard, LineField, SEARCH_CHARS, Tab};
@@ -133,14 +134,19 @@ impl Nav {
             Wants::Done if self.is_guarded() => {}
             Wants::Done => self.end_line(app, true),
             Wants::Cancel => self.end_line(app, false),
-            Wants::System => return self.system_input().map(Flow::Type),
+            Wants::System => return Some(self.system_input(app).map_or(Flow::Stay, Flow::Type)),
             Wants::Nothing | Wants::Follow => {}
         }
         Some(Flow::Stay)
     }
 
-    /// The system keyboard on the line so far.
-    fn system_input(&self) -> Option<TextInput> {
+    /// The system keyboard on the line, unless installs run.
+    fn system_input(&self, app: &App) -> Option<TextInput> {
+        // It lets the console sleep, which cuts an install short.
+        if app.state.is_installing() {
+            app.refusals.toast(Toast::KeyboardWaits, &[]);
+            return None;
+        }
         let line = self.typing.as_ref()?.board.line.as_ref()?;
         Some(TextInput { hint: line.hint, initial: line.text.clone() })
     }
