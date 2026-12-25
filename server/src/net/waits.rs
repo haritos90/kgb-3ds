@@ -22,6 +22,8 @@ pub const STALL_BYTES: u64 = 64 * 1024;
 pub const KEEP_ALIVE_TIMEOUT: Duration = Duration::from_secs(15);
 /// Longer than a first packet lost twice takes to arrive.
 pub const UNHEARD_TIMEOUT: Duration = Duration::from_secs(5);
+/// Time to try a second device after the first failed.
+pub const SILENCE_LAPSE: Duration = Duration::from_mins(3);
 /// How long a connection may wait for a worker.
 pub const QUEUE_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long a closing client may take to read.

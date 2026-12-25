@@ -36,7 +36,7 @@ pub(super) fn is_ready(pool: &Pool, connection: &mut Connection, silent_since: &
         }
         let now = pool.context.state.now();
         if silent_since.take_if(|since| now.saturating_duration_since(*since) >= UNHEARD_TIMEOUT).is_some() {
-            pool.silence.note(connection.peer);
+            pool.silence.note(connection.peer, now);
         }
         if pool.wants_worker_of(connection.peer) || deadline.is_past() {
             return false;

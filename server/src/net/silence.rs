@@ -2,7 +2,9 @@
 
 use std::net::IpAddr;
 use std::sync::Mutex;
+use std::time::Instant;
 
+use super::waits::SILENCE_LAPSE;
 use crate::lock::LockExt;
 
 /// The silent clients of one listener.
@@ -11,20 +13,24 @@ pub struct Silence(Mutex<Silent>);
 
 #[derive(Default)]
 struct Silent {
-    last: Option<IpAddr>,
-    has_two: bool,
+    /// The last silent device, and when it was noted.
+    last: Option<(IpAddr, Instant)>,
+    /// When the device before that one is forgotten.
+    shared_until: Option<Instant>,
 }
 
 impl Silence {
     /// Notes that `peer` stayed connected and sent nothing.
-    pub fn note(&self, peer: IpAddr) {
+    pub fn note(&self, peer: IpAddr, now: Instant) {
         let mut silent = self.0.locked();
-        silent.has_two |= silent.last.is_some_and(|other| other != peer);
-        silent.last = Some(peer);
+        if let Some((_, noted)) = silent.last.filter(|(other, _)| *other != peer) {
+            silent.shared_until = Some(noted + SILENCE_LAPSE);
+        }
+        silent.last = Some((peer, now));
     }
 
-    /// Whether two devices share it: one alone may be idle.
-    pub fn is_shared(&self) -> bool {
-        self.0.locked().has_two
+    /// Whether two devices share it lately: one may be idle.
+    pub fn is_shared(&self, now: Instant) -> bool {
+        self.0.locked().shared_until.is_some_and(|until| now < until)
     }
 }

@@ -85,7 +85,7 @@ impl Proof {
         let Some(server) = app.server.as_ref().filter(|server| server.buffers() != (0, 0)) else { return };
         if app.state.has_heard(server.buffers()) {
             self.is_plain = false;
-        } else if server.silence().is_shared() && app.state.transfer_count() == 0 {
+        } else if server.silence().is_shared(app.state.now()) && app.state.transfer_count() == 0 {
             self.is_plain = true;
             app.plat.set_io(plain_io());
             app.state.log(LogNote::plain_sockets());
@@ -96,6 +96,7 @@ impl Proof {
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
+    use std::time::Duration;
 
     use server::card::dirs;
     use server::host::HostSystem;
@@ -163,7 +164,14 @@ mod tests {
 
         /// The device `number` stays connected and silent.
         fn stay_silent(&mut self, number: u8) {
-            self.server().silence().note([192, 168, 1, number].into());
+            self.server().silence().note([192, 168, 1, number].into(), self.bench.app.state.now());
+            self.poll();
+        }
+
+        /// Time goes by, and nobody connects.
+        fn wait(&mut self, passed: Duration) {
+            let state = &self.bench.app.state;
+            state.hold_clock(Some(state.now() + passed));
             self.poll();
         }
 
@@ -264,6 +272,29 @@ mod tests {
             run.close();
             run.listen();
         }
+        run.poll();
+        assert_eq!(run.outcome(), (MEASURED_IO, 0));
+    }
+
+    #[test]
+    fn a_silent_device_is_forgotten_after_some_minutes() {
+        let mut run = Run::new("trial-lapse");
+        run.stay_silent(20);
+        run.wait(Duration::from_mins(4));
+        run.stay_silent(21);
+        assert_eq!(run.outcome(), (MEASURED_IO, 0), "nobody else was there lately");
+        run.wait(Duration::from_mins(2));
+        run.stay_silent(20);
+        assert_eq!(run.outcome(), (plain_io(), 1));
+    }
+
+    #[test]
+    fn a_job_that_outlasts_the_silence_changes_nothing_as_it_ends() {
+        let mut run = Run::new("trial-long-job");
+        let active = run.bench.app.state.begin(Job::new(Kind::Install, Subject::Items(1)), 1, Reach::Anywhere);
+        run.fall_silent();
+        run.wait(Duration::from_hours(1));
+        active.end(JobEnd::Done);
         run.poll();
         assert_eq!(run.outcome(), (MEASURED_IO, 0));
     }
