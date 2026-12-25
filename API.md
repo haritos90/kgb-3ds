@@ -318,7 +318,7 @@ Titles are the installed games and apps. `id` is the 16 hex digits of the title 
 | `id`, `media` | The title ID and where it is installed. |
 | `version`, `version_text` | The version number and as the console writes it. |
 | `launchable`, `save` | Whether `launch` starts it, and whether it keeps a save that `backup` can back up. |
-| `state` | For an installed DS-type app: `ready`, or `files_missing` when the program it starts is not on the card. `null` for every other title. |
+| `state` | For TWiLight Menu++, the one DS-type app whose files KGB knows: `ready` when the program its title starts is on the card, `files_missing` when it is not, `unknown` when the card could not be read. `null` for every other title: nothing was looked for. |
 | `on_home` | For an installed DS-type app, whether the HOME Menu's own list of icons has it: `yes`, `no`, or `unknown` when the list was not read. `null` for every other title. |
 | `size` | Its size in bytes. |
 | `product`, `name`, `region` | Its product code, name and region; empty or `null` until its files are read. |
@@ -394,7 +394,7 @@ Under Play later a row has two more fields: `added`, when it came on the list, a
 | `version`, `installed` | The newest version, and the installed one, or `null` when it cannot be told. |
 | `released`, `stars` | The day of the newest version as `YYYY-MM-DD`, and its stars on GitHub, or `null`. |
 | `standing` | `update` when a newer version is out, `installed`, `new` for an app that joined the store in the last 30 days, or `absent`. |
-| `state` | For an app that comes as a DS-type title, as read from the console: `ready`; `title_missing` when its files are on the card and its title is not installed; `files_missing` when its title is installed and the program it starts is not on the card. `null` for every other app. |
+| `state` | For an app that comes as a DS-type title, as read from the console: `ready`; `title_missing` when its files are on the card and its title is not installed; `files_missing` when its title is installed and the program it starts is not on the card; `unknown` when the card could not be read for that program. `null` for every other app, and for an installed one whose files KGB does not know. |
 | `title`, `file` | The installed title's ID and the file on the card that show the app is here, or `null`. |
 
 An installed title counts for an app of the table that has its title ID, unless the table states the name of the app's package and the title's name is unlike it and the app's. When several apps are left, it counts for one of them: the app that has its name; else, of the apps whose newest version is not below the installed one, the app that its name resembles, or the first in the table.

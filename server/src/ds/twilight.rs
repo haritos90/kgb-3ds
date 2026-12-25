@@ -38,7 +38,7 @@ const BOOTSTRAPS: [[&str; 2]; 2] = [
     ["/_nds/nds-bootstrap-hb-release.nds", "/_nds/nds-bootstrap-hb-nightly.nds"],
 ];
 /// Started by TWiLight Menu++'s title; runs the last-run game.
-const MENU_PROGRAM: &str = "/_nds/TWiLightMenu/main.srldr";
+pub const MENU_PROGRAM: &str = "/_nds/TWiLightMenu/main.srldr";
 /// A smaller program is not a whole build.
 const PROGRAM_MIN_BYTES: u64 = 16 * 1024;
 /// Unset, a first start asks for language and region.

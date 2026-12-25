@@ -1,10 +1,11 @@
 //! Whether an app that is a DS-type title can start.
 
 use super::Family;
-use crate::ds::twilight;
+use crate::ds::twilight::{self, MENU_PROGRAM};
+use crate::failure::Failure;
 use crate::homebrew::known::TWILIGHT_TITLE;
 use crate::platform::Fs;
-use crate::title_id::Kind;
+use crate::state::{Note, State};
 
 /// How such an app stands on this console.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -14,6 +15,8 @@ pub enum Readiness {
     NoTitle,
     /// Its title is installed, the program it starts is gone.
     NoFiles,
+    /// The card did not tell whether that program is there.
+    Unknown,
 }
 
 impl Readiness {
@@ -23,6 +26,7 @@ impl Readiness {
             Readiness::Ready => "ready",
             Readiness::NoTitle => "title_missing",
             Readiness::NoFiles => "files_missing",
+            Readiness::Unknown => "unknown",
         }
     }
 
@@ -35,19 +39,30 @@ impl Readiness {
 /// The programs on the card that DS-type titles start.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Programs {
-    lacks_twilight: bool,
+    /// Whether TWiLight Menu++'s is there, once asked.
+    twilight: Option<Result<bool, Failure>>,
 }
 
 impl Programs {
     pub fn read(fs: &dyn Fs) -> Programs {
-        // A card that fails to tell says nothing against it.
-        Programs { lacks_twilight: matches!(twilight::has_menu(fs), Ok(false)) }
+        Programs { twilight: Some(twilight::has_menu(fs)) }
     }
 
-    /// The installed `title`'s; none unless a DS-type app.
+    /// Logs why the card did not tell, unless `before` did.
+    pub fn log(self, state: &State, before: Programs) {
+        let failure = |programs: Programs| programs.twilight.and_then(Result::err);
+        if let Some(cause) = failure(self).filter(|_| failure(before).is_none()) {
+            state.log(Note::view_failed(MENU_PROGRAM, cause));
+        }
+    }
+
+    /// The installed `title`'s; none unless its program is known.
     pub fn readiness(self, title: u64) -> Option<Readiness> {
-        let lacks_files = title == TWILIGHT_TITLE && self.lacks_twilight;
-        (Kind::of(title) == Kind::DsiWare).then_some(if lacks_files { Readiness::NoFiles } else { Readiness::Ready })
+        (title == TWILIGHT_TITLE).then_some(match self.twilight {
+            Some(Ok(true)) => Readiness::Ready,
+            Some(Ok(false)) => Readiness::NoFiles,
+            Some(Err(_)) | None => Readiness::Unknown,
+        })
     }
 
     /// Tells it of every family.
@@ -63,18 +78,24 @@ mod tests {
     use std::path::PathBuf;
 
     use super::*;
+    use crate::config::Settings;
+    use crate::files::tripwire::{Act, Op, Snag};
     use crate::host::HostFs;
+
+    fn card(name: &str) -> (PathBuf, HostFs) {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/ready-unit").join(name);
+        std::fs::remove_dir_all(&root).ok();
+        std::fs::create_dir_all(root.join("_nds/TWiLightMenu")).unwrap();
+        (root.clone(), HostFs::new(&root).unwrap())
+    }
 
     #[test]
     fn a_ds_type_app_stands_as_its_files_and_its_console_say() {
-        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/ready-unit");
-        std::fs::remove_dir_all(&root).ok();
-        std::fs::create_dir_all(root.join("_nds/TWiLightMenu")).unwrap();
-        let fs = HostFs::new(&root).unwrap();
+        let (root, fs) = card("files");
         let (game, own, other) = (0x0004_0000_0009_9900, 0x0004_8005_4843_4841, 0x0004_8004_4C4E_5400);
         let told = |title: u64| Programs::read(&fs).readiness(title);
         assert_eq!((told(game), told(own)), (None, None), "no DS-type app of the user");
-        assert_eq!((told(TWILIGHT_TITLE), told(other)), (Some(Readiness::NoFiles), Some(Readiness::Ready)));
+        assert_eq!((told(TWILIGHT_TITLE), told(other)), (Some(Readiness::NoFiles), None), "whose files are known");
         let program = root.join("_nds/TWiLightMenu/main.srldr");
         std::fs::write(&program, [0; 100]).unwrap();
         assert_eq!(told(TWILIGHT_TITLE), Some(Readiness::NoFiles), "cut short");
@@ -82,5 +103,24 @@ mod tests {
         assert_eq!(told(TWILIGHT_TITLE), Some(Readiness::Ready));
         std::fs::remove_file(&program).unwrap();
         assert_eq!(told(TWILIGHT_TITLE), Some(Readiness::NoFiles), "deleted since");
+    }
+
+    #[test]
+    fn a_card_that_fails_to_tell_is_logged_once_and_told_as_unknown() {
+        let state = State::new(Settings::default());
+        let at = Box::new(|op: Op| matches!(op, Op::Stat(path) if path == MENU_PROGRAM).then_some(Act::Fail));
+        let fs = Snag { inner: card("failing").1, state: state.clone(), at };
+        let failed = Programs::read(&fs);
+        let told = |programs: Programs| programs.readiness(TWILIGHT_TITLE).map(|told| (told.key(), told.is_broken()));
+        assert_eq!((told(failed), told(Programs::default())), (Some(("unknown", false)), Some(("unknown", false))));
+        let locale = lang::Language::DEFAULT.locale();
+        let lines =
+            || -> Vec<String> { state.with_log_since(0, |fresh| fresh.lines.map(|line| line.text(locale)).collect()) };
+        failed.log(&state, Programs::default());
+        let first = lines();
+        assert!(first.len() == 1 && first[0].starts_with(&format!("VIEW {MENU_PROGRAM}: ")), "{first:?}");
+        failed.log(&state, failed);
+        Programs::read(&fs.inner).log(&state, Programs::default());
+        assert_eq!(lines(), first, "told once, and a card that tells is no failure");
     }
 }

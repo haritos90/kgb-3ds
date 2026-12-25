@@ -1,5 +1,8 @@
 //! An app that comes as a DS-type title, in parts.
 
+use std::fs::{Permissions, set_permissions};
+use std::os::unix::fs::PermissionsExt;
+
 use server::homebrew::known::TWILIGHT_TITLE;
 use ui::model::TitleDetail;
 
@@ -62,4 +65,19 @@ fn an_app_in_parts_says_which_is_missing_and_install_mends_it() {
 
     change(&mut bench, false, false);
     assert_eq!(standing(&mut bench), Standing::Absent, "nothing of it is left");
+}
+
+#[test]
+fn files_the_card_does_not_tell_of_are_neither_there_nor_missing() {
+    let mut bench = placed("store-broken-unread", &[menu_app()], &[]);
+    change(&mut bench, true, true);
+    let folder = root("store-broken-unread").join("_nds/TWiLightMenu");
+    set_permissions(&folder, Permissions::from_mode(0o000)).unwrap();
+    bench.nav.titles.reload_homebrew();
+    settle(&mut bench);
+    let told = (standing(&mut bench), title_card(&mut bench).state);
+    set_permissions(&folder, Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(told, (Standing::Installed, Some(Line::new("Files not read", Tone::Muted))));
+    change(&mut bench, true, true);
+    assert_eq!(title_card(&mut bench).state, None, "read again");
 }

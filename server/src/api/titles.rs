@@ -45,6 +45,7 @@ pub(crate) fn list(runtime: &Runtime, request: &Request, _: &mut Connection, _: 
     }
     let titles = runtime.system.titles(request.flag("names"))?;
     let programs = Programs::read(runtime.card.as_ref());
+    programs.log(&runtime.state, Programs::default());
     let row = move |title: Title, obj: Object| {
         let obj = obj
             .string("id", &title_id::hex(title.id).to_string())

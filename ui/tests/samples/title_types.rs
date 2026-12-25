@@ -65,16 +65,19 @@ fn dsiware_list() -> TopScreen {
     TopScreen { hints: actions_hint(true), ..lone(Top::Titles(body)) }
 }
 
-/// Its card: the version its file tells, current.
-fn dsiware_card(has_files: bool) -> BottomScreen {
+/// Its card: its file's version, or what is wrong.
+fn dsiware_card(state: Option<(Label, Tone)>) -> BottomScreen {
     let card = Card::new(CardType::Homebrew, TWILIGHT)
         .said(Attribute::Type, Label::TitleTypeHomebrew)
         .said(Attribute::Form, Label::FormTitleNand)
         .said(Attribute::Via, Label::ViaDsMode)
-        .with(Attribute::Version, plain(if has_files { TWILIGHT_VERSION } else { NONE }))
+        .with(Attribute::Version, plain(if state.is_none() { TWILIGHT_VERSION } else { NONE }))
         .with(Attribute::Publisher, plain(TWILIGHT_PUBLISHER))
         .played(Some((2290, 211, "2026-11-26")));
-    let card = if has_files { card } else { card.state(Label::StoreStandingNoFiles, Tone::Warn) };
+    let card = match state {
+        Some((label, tone)) => card.state(label, tone),
+        None => card,
+    };
     let position = format!("{} of {}", TWILIGHT_AT + 1, COUNTS[6]);
     titles_bottom(panel(card, TitleFilter::Homebrew, &position))
 }
@@ -326,8 +329,9 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
 pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
     let groups = dsiware_groups();
     vec![
-        ("titles-panel-dsiware", dsiware_card(true)),
-        ("titles-panel-dsiware-no-files", dsiware_card(false)),
+        ("titles-panel-dsiware", dsiware_card(None)),
+        ("titles-panel-dsiware-no-files", dsiware_card(Some((Label::StoreStandingNoFiles, Tone::Warn)))),
+        ("titles-panel-dsiware-files-unread", dsiware_card(Some((Label::TitleFilesUnread, Tone::Muted)))),
         ("titles-properties-dsiware", properties_bottom(TWILIGHT, TWILIGHT_PUBLISHER, Some(2), &groups)),
     ]
 }

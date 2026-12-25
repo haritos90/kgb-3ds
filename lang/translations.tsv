@@ -481,6 +481,7 @@ title_launch_retroarch	BODY	240	34	Launch RetroArch
 title_launch_no_app	SMALL	170	28	Not a launchable title
 title_launch_running	SMALL	170	28	Already running
 title_launch_no_file	SMALL	170	28	Game file missing
+title_files_unread	SMALL	120	20	Files not read
 title_export	BODY	240	34	Export
 title_uninstall	BODY	240	34	Uninstall
 title_delete	BODY	240	34	Delete

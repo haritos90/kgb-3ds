@@ -36,7 +36,7 @@ use crate::buttons::Buttons;
 use crate::nav::tests::{answer, pass_guard};
 use crate::nav::{Ask, Keys};
 use crate::remote::Source;
-use crate::tests::{Fake, OWN, Served, package, wait_some, wait_until, write_note};
+use crate::tests::{Fake, OWN, Served, package, root, wait_some, wait_until, write_note};
 
 const WEB: &str = "https://example.com";
 /// Where the stand-in package keeps its title ID.

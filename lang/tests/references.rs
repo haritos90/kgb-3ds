@@ -190,7 +190,7 @@ const SHARED: &[(&[&str], &str)] = &[
     (&["title_data_warning"], "the titles themselves, not the tab"),
     (&["kind_files"], "the kind of work done on files"),
     (&["setup_undo_large"], "files in general"),
-    (&["store_standing_no_files"], "an app's own files"),
+    (&["store_standing_no_files", "title_files_unread"], "an app's own files"),
     (&["when_done_control_server"], "the settings the server applies"),
     (&["group_store"], "the official shop's record of a title, not the tab"),
 ];

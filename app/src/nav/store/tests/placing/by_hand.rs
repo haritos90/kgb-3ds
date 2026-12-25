@@ -24,7 +24,7 @@ fn small() -> UndoSpace {
 /// Makes the file at `path` `part` parts `of` that space.
 fn stretch(test: &str, path: &str, (part, of): (u64, u64)) {
     let bytes = (u64::from(small().megabytes()) << 20) * part / of;
-    let file = std::fs::File::create(crate::tests::root(test).join(&path[1..])).unwrap();
+    let file = std::fs::File::create(root(test).join(&path[1..])).unwrap();
     file.set_len(bytes).unwrap();
 }
 

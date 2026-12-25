@@ -392,6 +392,7 @@ fn state(family: &Family) -> Option<Line> {
         Readiness::Ready => None,
         Readiness::NoTitle => Some(warned(Label::StoreStandingNoTitle)),
         Readiness::NoFiles => Some(warned(Label::StoreStandingNoFiles)),
+        Readiness::Unknown => Some(Line::new(language::string(Label::TitleFilesUnread), Tone::Muted)),
     }
 }
 

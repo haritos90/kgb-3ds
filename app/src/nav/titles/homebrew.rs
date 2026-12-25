@@ -189,6 +189,9 @@ impl Homebrew {
                 scan.end(if found.is_some() { JobEnd::Done } else { JobEnd::Cancelled });
             }
             asked.inspect(|asked| state.card_read_done(*asked));
+            if let Some(found) = &found {
+                found.table.programs.log(&state, known.table.programs);
+            }
             if let Some(why) = found.as_ref().and_then(|found| found.misread.as_ref())
                 && known.misread.is_none()
             {
