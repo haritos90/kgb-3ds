@@ -247,10 +247,9 @@ fn admits_chord(bench: &mut Bench) -> bool {
 }
 
 #[test]
-fn a_chord_needs_lit_screens_and_a_lid_read_open_just_now() {
+fn a_chord_needs_lit_screens_and_a_lid_read_open() {
     let mut bench = Bench::new(&Settings::default());
     assert!(admits_chord(&mut bench));
-    assert_eq!(bench.console.lid_refreshed, 1, "the lid is read afresh");
     // The lid closed; the lights have not noticed yet.
     bench.console.lid_open = false;
     assert!(bench.lights.is_lit() && !admits_chord(&mut bench));
@@ -279,23 +278,19 @@ fn a_chord_is_refused_under_a_closed_lid_whatever_a_press_woke() {
 }
 
 #[test]
-fn admits_chord_and_sleep_guard_read_fresh_lid_even_with_stale_cache() {
+fn work_that_begins_under_a_lid_just_closed_darkens_by_the_next_frame() {
     let mut bench = Bench::new(&Settings::default());
-    // Hardware lid closes while cached background reading stays open.
-    bench.console.cached_lid_open = Some(true);
-    bench.console.lid_open = false;
-    assert!(bench.lights.is_lit() && !admits_chord(&mut bench));
-    assert_eq!(bench.console.lid_sync_refreshed, 1);
-
-    // Hardware lid closes right before sleep-allow flips false.
-    bench.console.cached_lid_open = Some(true);
-    bench.console.lid_open = false;
+    bench.frame(NO_INPUT, None);
+    // The lid closes after the last reading.
+    (bench.console.cached_lid_open, bench.console.lid_open) = (Some(true), false);
+    let refreshed = bench.console.lid_refreshed;
     bench.work = Work { is_playing: true, is_listening: true, ..Work::default() };
     bench.frame(NO_INPUT, None);
-    assert!(!bench.console.allowed.sleep && bench.lights.is_under_lid() && !bench.console.lit);
-    assert_eq!(bench.console.lid_sync_refreshed, 2);
-
-    // Steady-state frames do zero synchronous lid reads.
+    assert!(!bench.console.allowed.sleep);
+    assert_eq!(bench.console.lid_refreshed, refreshed + 1, "the lid is read at once");
+    bench.console.cached_lid_open = None;
+    bench.frame(NO_INPUT, None);
+    assert!(bench.lights.is_under_lid() && !bench.console.lit);
     bench.frames(5);
-    assert_eq!(bench.console.lid_sync_refreshed, 2);
+    assert_eq!(bench.console.lid_refreshed, refreshed + 1, "work that goes on orders no more");
 }

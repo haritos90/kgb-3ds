@@ -229,10 +229,6 @@ impl Platform for Fake {
         self.sound.is_lid_closed.load(Ordering::Relaxed)
     }
 
-    fn refresh_lid_now(&self) -> Option<bool> {
-        Some(self.sound.refresh_lid_now())
-    }
-
     fn has_headphones(&self) -> bool {
         self.sound.has_headphones.load(Ordering::Relaxed)
     }

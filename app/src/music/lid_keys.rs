@@ -7,7 +7,7 @@ use ui::screens::Finger;
 
 use crate::buttons::Buttons;
 use crate::lights;
-use crate::period::{LID_CHORD_WINDOW, PRESS_LIMIT};
+use crate::period::{LID_CHORD_WINDOW, PRESS_LIMIT, SERVICE_PATIENCE};
 use crate::remote::{Console, Read};
 
 const BOTH: Buttons = Buttons::L.union(Buttons::R);
@@ -56,6 +56,13 @@ fn could_pass_dark(console: &Console) -> bool {
     !keys.is_empty() && (keys - BOTH).is_empty() && console.finger == Finger::Up
 }
 
+/// Whether the lid decides who gets a new press.
+fn needs_lid(console: &Console, context: Context) -> bool {
+    // Under dark screens L and R act alike either way.
+    let is_known = context.is_under_lid || (context.is_dark && context.is_on && could_pass_dark(console));
+    !is_known && !console.keys.down.is_empty() && could_pass(console)
+}
+
 /// L previous, R next, both pause; each on its own.
 #[derive(Default)]
 pub struct LidKeys {
@@ -67,6 +74,8 @@ pub struct LidKeys {
     is_chord: bool,
     /// Single release waiting briefly for a chord partner.
     deferred: Option<(Buttons, Instant)>,
+    /// A press held back until the lid is read.
+    kept: Option<(Instant, Read)>,
 }
 
 impl LidKeys {
@@ -83,17 +92,36 @@ impl LidKeys {
         self.take_in(console, mode(is_shut, false, is_on), now)
     }
 
-    /// Reads lid synchronously on a fresh shoulder press, else cached.
+    /// A new press waits for the lid; others trust `last`.
     pub fn take_with_lid(
         &mut self,
         console: &mut Console,
         context: Context,
         now: Instant,
-        is_lid_open: impl FnOnce(bool) -> bool,
+        last: bool,
+        lid_since: impl FnOnce(Instant) -> Option<bool>,
     ) -> Option<Command> {
-        let is_fresh = could_pass(console) && console.keys.is_new();
-        let is_shut = context.is_under_lid || !is_lid_open(is_fresh);
+        let kept = self.kept.take();
+        if let Some((_, keys)) = kept {
+            console.keys = console.keys.after(keys);
+        }
+        let mut is_open = last;
+        if needs_lid(console, context) {
+            let since = kept.map_or(now, |(since, _)| since);
+            let read = lid_since(since);
+            if read.is_none() && now.saturating_duration_since(since) < SERVICE_PATIENCE {
+                self.kept = Some((since, std::mem::take(&mut console.keys)));
+                return None;
+            }
+            is_open = read.unwrap_or(last);
+        }
+        let is_shut = context.is_under_lid || !is_open;
         self.take_in(console, mode(is_shut, context.is_dark, context.is_on), now)
+    }
+
+    /// Whether a press is held back.
+    pub fn is_waiting(&self) -> bool {
+        self.kept.is_some()
     }
 
     /// Takes shoulder keys for music under dark screens.

@@ -43,7 +43,7 @@ enum Call {
 struct Console {
     now: Instant,
     lid_open: bool,
-    /// Optional stale cached state distinct from live `lid_open`.
+    /// The last reading, unless it is up to date.
     cached_lid_open: Option<bool>,
     lit: bool,
     /// Every backlight and dimming call, in order.
@@ -54,7 +54,6 @@ struct Console {
     allowed: Allowed,
     relit: usize,
     lid_refreshed: usize,
-    lid_sync_refreshed: usize,
     dropped: Vec<Power>,
     /// How often the log said it sleeps without a server.
     slept_unserved: usize,
@@ -82,7 +81,6 @@ impl Console {
             allowed: Allowed { home: true, sleep: true },
             relit: 0,
             lid_refreshed: 0,
-            lid_sync_refreshed: 0,
             dropped: Vec::new(),
             slept_unserved: 0,
             presses: 0,
@@ -118,15 +116,6 @@ impl Shell for Console {
 
     fn refresh_lid(&mut self) {
         self.lid_refreshed += 1;
-    }
-
-    fn refresh_lid_now(&mut self, _now: Instant) -> bool {
-        self.lid_refreshed += 1;
-        self.lid_sync_refreshed += 1;
-        if self.cached_lid_open.is_some() {
-            self.cached_lid_open = Some(self.lid_open);
-        }
-        self.lid_open
     }
 
     fn is_home_allowed(&self) -> bool {

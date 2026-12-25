@@ -65,9 +65,7 @@ use crate::platform::{Standing, StatusSampler, StatusSnapshot, Task, Wants};
 
 pub use exit::Leaving;
 pub use info::relaunches;
-use info::{
-    MODELS, battery, battery_heat, config_byte, default_formats, firmware, is_lid_open, luma, read_lid_open, twl_space,
-};
+use info::{MODELS, battery, battery_heat, config_byte, default_formats, firmware, is_lid_open, luma, twl_space};
 pub use keys::{buttons, keys_repeating, repeat_keys};
 use power::clock_mhz;
 pub use power::{
@@ -380,7 +378,7 @@ impl Plat {
         move |task| match task {
             Task::Light => power::send_light(),
             Task::Speed => power::send_speed(),
-            Task::Lid => status.sample_lid(is_lid_open),
+            Task::Lid => status.sample_lid(Instant::now(), is_lid_open),
             Task::Status => {
                 status.sample(|wants, connects, prior| read_status(wants, connects, prior, has_mcu));
                 crate::nav::mark_finished();
@@ -394,8 +392,12 @@ impl Plat {
         self.status.is_lid_open()
     }
 
-    /// Reads the shell lid synchronously and refreshes the cache.
-    pub fn refresh_lid_now(&self) -> Option<bool> {
-        self.status.refresh_lid_now(read_lid_open)
+    /// The lid as read since `at`; else it is ordered.
+    pub fn lid_since(&self, at: Instant) -> Option<bool> {
+        let read = self.status.lid_since(at);
+        if read.is_none() {
+            self.poll_lid();
+        }
+        read
     }
 }

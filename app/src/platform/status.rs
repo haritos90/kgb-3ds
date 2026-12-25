@@ -5,6 +5,7 @@ mod tests;
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::time::Instant;
 
 use server::lock::LockExt;
 
@@ -43,9 +44,11 @@ pub struct Wants {
     pub stays_connected: bool,
 }
 
-/// Advances generation bits and sets bit 0 open state.
-fn pack_lid(current: u32, open: bool) -> u32 {
-    (current.wrapping_add(2) & !1) | u32::from(open)
+/// What the last reading of the lid said.
+struct Lid {
+    is_open: bool,
+    /// When that reading began.
+    began: Option<Instant>,
 }
 
 /// The last status and lid readings, and coming wishes.
@@ -55,8 +58,7 @@ pub struct StatusSampler {
     wants: Mutex<Wants>,
     /// The next sample asks the system to join Wi-Fi.
     wants_connect: AtomicBool,
-    /// Bit 0 is lid open; bits 1..=31 are generation.
-    lid_state: AtomicU32,
+    lid: Mutex<Lid>,
 }
 
 impl Default for StatusSampler {
@@ -66,7 +68,7 @@ impl Default for StatusSampler {
             stamp: AtomicU32::new(0),
             wants: Mutex::default(),
             wants_connect: AtomicBool::new(false),
-            lid_state: AtomicU32::new(1),
+            lid: Mutex::new(Lid { is_open: true, began: None }),
         }
     }
 }
@@ -95,14 +97,13 @@ impl StatusSampler {
 
     /// True unless the last probe saw it closed.
     pub fn is_lid_open(&self) -> bool {
-        self.lid_state.load(Ordering::Acquire) & 1 != 0
+        self.lid.locked().is_open
     }
 
-    /// Reads lid synchronously, updating cache; none on IPC failure.
-    pub fn refresh_lid_now(&self, read: impl FnOnce() -> Option<bool>) -> Option<bool> {
-        let open = read()?;
-        self.lid_state.try_update(Ordering::AcqRel, Ordering::Acquire, |cur| Some(pack_lid(cur, open))).ok();
-        Some(open)
+    /// Whether it is open, by a reading begun since `at`.
+    pub fn lid_since(&self, at: Instant) -> Option<bool> {
+        let lid = self.lid.locked();
+        lid.began.is_some_and(|began| began >= at).then_some(lid.is_open)
     }
 
     /// Notes what the next samples do.
@@ -123,10 +124,9 @@ impl StatusSampler {
         self.stamp.fetch_add(1, Ordering::Release);
     }
 
-    /// Reads the lid; a newer synchronous read stands.
-    pub fn sample_lid(&self, probe: impl FnOnce() -> bool) {
-        let seen = self.lid_state.load(Ordering::Acquire);
-        let open = probe();
-        self.lid_state.compare_exchange(seen, pack_lid(seen, open), Ordering::AcqRel, Ordering::Acquire).ok();
+    /// Reads the lid at `now`; true says open.
+    pub fn sample_lid(&self, now: Instant, probe: impl FnOnce() -> bool) {
+        let is_open = probe();
+        *self.lid.locked() = Lid { is_open, began: Some(now) };
     }
 }

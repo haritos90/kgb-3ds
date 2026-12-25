@@ -192,10 +192,6 @@ pub trait Platform: System {
     fn is_lid_closed(&self) -> bool {
         false
     }
-    /// Reads the shell lid synchronously; none if IPC failed.
-    fn refresh_lid_now(&self) -> Option<bool> {
-        Some(!self.is_lid_closed())
-    }
     /// Whether headphones are currently plugged in.
     fn has_headphones(&self) -> bool {
         false

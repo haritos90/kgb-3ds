@@ -54,10 +54,6 @@ impl Shell for Console<'_> {
         self.plat.poll_lid();
     }
 
-    fn refresh_lid_now(&mut self, _now: Instant) -> bool {
-        self.app.plat.refresh_lid_now().unwrap_or_else(|| self.plat.is_lid_open())
-    }
-
     fn is_home_allowed(&self) -> bool {
         self.apt.is_home_allowed()
     }

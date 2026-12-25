@@ -293,7 +293,7 @@ impl Loop {
         }
         self.nav.follow_motion(&self.app, self.is_lit());
         self.nav.follow_camera(&self.app, self.is_lit());
-        Some(self.lights.wait(is_full))
+        Some(self.lights.wait(is_full || self.lid_keys.is_waiting()))
     }
 
     /// What the page's next picture says besides its pixels.

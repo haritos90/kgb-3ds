@@ -96,16 +96,11 @@ pub(super) fn battery_heat(has_mcu: bool) -> Option<i8> {
     (has_mcu && unsafe { MCUHWC_GetBatteryPcbTemperature(&raw mut heat) } >= 0).then_some(heat)
 }
 
-/// Shell state from ptm:u; none when the call fails.
-pub(super) fn read_lid_open() -> Option<bool> {
-    let mut state: u8 = 0;
-    // SAFETY: the pointer is to a live local.
-    (unsafe { PTMU_GetShellState(&raw mut state) } >= 0).then_some(state != 0)
-}
-
 /// Open unless ptm:u says closed.
 pub(super) fn is_lid_open() -> bool {
-    read_lid_open().unwrap_or(true)
+    let mut state: u8 = 0;
+    // SAFETY: the pointer is to a live local.
+    unsafe { PTMU_GetShellState(&raw mut state) < 0 || state != 0 }
 }
 
 /// Date and time patterns for the console's region.

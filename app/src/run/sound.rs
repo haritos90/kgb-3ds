@@ -15,10 +15,8 @@ impl Loop {
             is_dark: self.lights.is_dark(),
             is_on: self.app.state.settings().music_lid_keys && self.app.music.view().is_live(),
         };
-        let (plat, platform) = (&self.plat, &self.app.plat);
-        let command = self.lid_keys.take_with_lid(console, context, now, |is_fresh| {
-            is_fresh.then(|| platform.refresh_lid_now()).flatten().unwrap_or_else(|| plat.is_lid_open())
-        });
+        let last = self.plat.is_lid_open();
+        let command = self.lid_keys.take_with_lid(console, context, now, last, |at| self.plat.lid_since(at));
         if let Some(command) = command {
             self.app.music.send(&self.app, command);
         }

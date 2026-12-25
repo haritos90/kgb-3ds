@@ -27,12 +27,10 @@ pub trait Shell {
     fn order_light(&mut self, is_on: bool);
     /// How the newest order ended, told once.
     fn take_light_answer(&mut self) -> Option<io::Result<()>>;
-    /// Open unless the last read said closed; reads when due.
+    /// Open unless the last read said closed.
     fn is_lid_open(&mut self, now: Instant) -> bool;
-    /// The next look schedules a background lid read.
+    /// Orders a reading of the lid, without waiting.
     fn refresh_lid(&mut self);
-    /// Reads the lid synchronously now and refreshes cached state.
-    fn refresh_lid_now(&mut self, now: Instant) -> bool;
     fn is_home_allowed(&self) -> bool;
     fn set_home_allowed(&mut self, is_on: bool);
     fn set_sleep_allowed(&mut self, is_on: bool);
@@ -214,9 +212,9 @@ impl Lights {
         self.fading.is_some()
     }
 
-    /// Chords need lit screens and a lid read open now.
-    pub fn admits_chord(&mut self, shell: &mut impl Shell, now: Instant) -> bool {
-        self.is_lit() && shell.refresh_lid_now(now)
+    /// Chords need lit screens and a lid last read open.
+    pub fn admits_chord(&self, shell: &mut impl Shell, now: Instant) -> bool {
+        self.is_lit() && shell.is_lid_open(now)
     }
 
     /// Open as read, or as a recent press proved.
@@ -431,19 +429,13 @@ impl Lights {
         // Keys under dark screens want a quick answer.
         self.lid_step = if work.is_listening { LID_LISTEN_STEP } else { LID_EVERY };
         self.dark_step = if work.is_listening { LID_LISTEN_STEP } else { DARK_STEP };
-        let mut fresh_open = None;
         if self.is_sleep_allowed == keep_awake {
             self.is_sleep_allowed = !keep_awake;
             shell.set_sleep_allowed(self.is_sleep_allowed);
-            if keep_awake {
-                // The lid matters from now on: read it at once.
-                fresh_open = Some(shell.refresh_lid_now(now));
-            } else {
-                shell.refresh_lid();
-            }
+            // The lid matters from now on.
+            shell.refresh_lid();
         }
-        let is_open =
-            fresh_open.unwrap_or_else(|| shell.is_lid_open(now)) || self.open_until.is_some_and(|until| now < until);
+        let is_open = self.is_lid_open(shell, now);
         let may_tell = !keep_awake && !is_open;
         if may_tell && self.outage.as_mut().is_some_and(|outage| !std::mem::replace(&mut outage.is_told, true)) {
             shell.sleeps_unserved();

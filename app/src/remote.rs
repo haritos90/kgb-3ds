@@ -69,6 +69,11 @@ impl Read {
     pub fn is_new(&self) -> bool {
         !(self.down.is_empty() && self.up.is_empty() && self.repeat.is_empty())
     }
+
+    /// This pass, with what an earlier one held back.
+    pub fn after(self, kept: Read) -> Read {
+        Read { down: kept.down | self.down, up: kept.up | self.up, repeat: kept.repeat | self.repeat, held: self.held }
+    }
 }
 
 /// Both sides' keys; one the console holds is its own.

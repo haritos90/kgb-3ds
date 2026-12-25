@@ -68,7 +68,7 @@ impl Loop {
         } else {
             self.lone.filter(&mut down, &mut repeat, (held, joined.own), up, now)
         };
-        // Shoulders reach past a closed lid; read it again.
+        // The press waited for the lid to be read since.
         let is_chord = is_chord && self.admits_chord(now);
         let combo = shot.map(Combo::Screenshot).or(is_chord.then_some(Combo::Search));
         if joined.is_finger_taken {

@@ -24,7 +24,6 @@ pub struct State {
     pub panic_once: AtomicBool,
     pub clear_gate: Arc<Gate>,
     pub open_gate: Arc<Gate>,
-    pub lid_refreshes: AtomicUsize,
 }
 
 impl Default for State {
@@ -37,7 +36,6 @@ impl Default for State {
             panic_once: AtomicBool::new(false),
             clear_gate: Arc::new(Gate::open()),
             open_gate: Arc::new(Gate::open()),
-            lid_refreshes: AtomicUsize::new(0),
         }
     }
 }
@@ -48,11 +46,6 @@ impl State {
         self.opens.fetch_add(1, Ordering::AcqRel);
         assert!(!self.panic_once.swap(false, Ordering::AcqRel), "simulated sound panic");
         Box::new(Tracked::new(self.live.clone(), self.clear_gate.clone()))
-    }
-
-    pub fn refresh_lid_now(&self) -> bool {
-        self.lid_refreshes.fetch_add(1, Ordering::AcqRel);
-        !self.is_lid_closed.load(Ordering::Acquire)
     }
 }
 

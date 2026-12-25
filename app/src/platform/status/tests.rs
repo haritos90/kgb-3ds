@@ -1,3 +1,5 @@
+use std::time::{Duration, Instant};
+
 use super::{StatusSampler, StatusSnapshot, Wants};
 use crate::platform::Battery;
 
@@ -36,20 +38,17 @@ fn a_sample_does_what_was_wanted_last_and_joins_wifi_once() {
 }
 
 #[test]
-fn a_synchronous_lid_read_outranks_one_begun_before_it() {
-    let sampler = StatusSampler::default();
+fn a_lid_reading_answers_only_what_was_asked_before_it_began() {
+    let (sampler, start) = (StatusSampler::default(), Instant::now());
+    let at = |millis| start + Duration::from_millis(millis);
     assert!(sampler.is_lid_open());
-    sampler.sample_lid(|| false);
-    assert!(!sampler.is_lid_open());
-    // The slow read began first and is out of date.
-    sampler.sample_lid(|| {
-        assert_eq!(sampler.refresh_lid_now(|| Some(false)), Some(false));
-        true
+    assert_eq!(sampler.lid_since(start), None);
+    sampler.sample_lid(at(10), || {
+        assert_eq!(sampler.lid_since(start), None, "nothing is known before the reading ends");
+        false
     });
     assert!(!sampler.is_lid_open());
-    // A failed call leaves what was read.
-    assert_eq!(sampler.refresh_lid_now(|| None), None);
-    assert!(!sampler.is_lid_open());
-    sampler.sample_lid(|| true);
-    assert!(sampler.is_lid_open());
+    assert_eq!([0, 10, 11].map(|asked| sampler.lid_since(at(asked))), [Some(false), Some(false), None]);
+    sampler.sample_lid(at(20), || true);
+    assert_eq!((sampler.is_lid_open(), sampler.lid_since(at(11))), (true, Some(true)));
 }

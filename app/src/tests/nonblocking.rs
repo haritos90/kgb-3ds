@@ -57,10 +57,6 @@ impl Shell for TestShell<'_> {
 
     fn refresh_lid(&mut self) {}
 
-    fn refresh_lid_now(&mut self, _now: Instant) -> bool {
-        true
-    }
-
     fn is_home_allowed(&self) -> bool {
         self.is_home_allowed
     }

@@ -41,10 +41,6 @@ impl Platform for Plat {
         !self.is_lid_open()
     }
 
-    fn refresh_lid_now(&self) -> Option<bool> {
-        Plat::refresh_lid_now(self)
-    }
-
     fn has_headphones(&self) -> bool {
         super::sound::has_headphones()
     }

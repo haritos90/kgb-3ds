@@ -4,6 +4,7 @@ use ui::model::{Tab, Touch};
 
 use super::*;
 use crate::nav::Keys;
+use crate::platform::StatusSampler;
 use crate::tests::{Bench, answered};
 
 const NONE: Buttons = Buttons::empty();
@@ -219,75 +220,106 @@ fn manual_dark_mode_passes_l_r_and_chord_only_when_on_and_lets_other_keys_wake()
     assert_eq!(wake_l, pass(LEFT, NONE, LEFT));
 }
 
-#[test]
-#[expect(clippy::disallowed_methods, reason = "host test spawns helper thread")]
-fn take_with_lid_reads_fresh_lid_on_shoulder_press_even_while_poll_is_blocked() {
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+/// The lid as last read, and the keys.
+struct Lidded {
+    keys: LidKeys,
+    lid: StatusSampler,
+    now: Instant,
+    context: Context,
+    /// How often a reading was asked for.
+    asked: usize,
+}
 
-    use crate::platform::StatusSampler;
-    use crate::tests::Gate;
-
-    let sampler = Arc::new(StatusSampler::default());
-    let gate = Arc::new(Gate::open());
-    gate.close();
-    let (sampler_bg, gate_bg) = (sampler.clone(), gate.clone());
-    let reader = std::thread::spawn(move || {
-        sampler_bg.sample_lid(|| {
-            gate_bg.pass();
-            true
-        });
-    });
-    // Wait until the slow read has begun.
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while gate.calls() == 0 {
-        assert!(Instant::now() < deadline);
-        std::thread::sleep(Duration::from_millis(2));
+impl Lidded {
+    fn new(context: Context) -> Lidded {
+        let (lid, now) = (StatusSampler::default(), Instant::now());
+        lid.sample_lid(now, || true);
+        Lidded { keys: LidKeys::default(), lid, now: now + STEP, context, asked: 0 }
     }
 
-    // Hardware lid flips closed while async poll is stuck open.
-    let hw_open = Arc::new(AtomicBool::new(false));
-    let sync_reads = AtomicUsize::new(0);
-    let mut lid = LidKeys::default();
-    let mut now = Instant::now();
-    let context = Context { is_under_lid: false, is_dark: false, is_on: true };
-    let mut step = |console: &mut Console, at: Instant| {
-        lid.take_with_lid(console, context, at, |is_fresh| {
-            if is_fresh {
-                sync_reads.fetch_add(1, Ordering::Relaxed);
-                sampler
-                    .refresh_lid_now(|| Some(hw_open.load(Ordering::Acquire)))
-                    .unwrap_or_else(|| sampler.is_lid_open())
-            } else {
-                sampler.is_lid_open()
-            }
-        })
+    /// A pass, `STEP` later; what is left of `console`.
+    fn pass(&mut self, mut console: Console) -> (Console, &'static str) {
+        self.now += STEP;
+        let (lid, asked) = (&self.lid, &mut self.asked);
+        let command = self.keys.take_with_lid(&mut console, self.context, self.now, lid.is_lid_open(), |at| {
+            *asked += 1;
+            lid.lid_since(at)
+        });
+        (console, name_of(command.as_ref()))
+    }
+
+    /// A reading that begins now.
+    fn read(&self, is_open: bool) {
+        self.lid.sample_lid(self.now, || is_open);
+    }
+}
+
+const LIT: Context = Context { is_under_lid: false, is_dark: false, is_on: true };
+
+#[test]
+fn a_press_right_after_the_lid_closed_reaches_music_alone() {
+    let mut lidded = Lidded::new(LIT);
+    // The last reading says open; no other began since.
+    assert_eq!(lidded.pass(pass(LEFT, NONE, LEFT)), (emptied(), ""));
+    assert!(lidded.keys.is_waiting());
+    assert_eq!(lidded.pass(pass(NONE, NONE, LEFT)), (emptied(), ""));
+    lidded.read(false);
+    assert_eq!(lidded.pass(pass(NONE, NONE, LEFT)), (emptied(), ""));
+    assert!(!lidded.keys.is_waiting());
+    assert_eq!(lidded.pass(pass(NONE, LEFT, NONE)), (emptied(), ""));
+    lidded.now += LID_CHORD_WINDOW;
+    assert_eq!(lidded.pass(emptied()), (emptied(), "previous"));
+    // Both at once, tapped faster than the lid is read.
+    lidded.read(true);
+    assert_eq!(lidded.pass(pass(LEFT | RIGHT, NONE, LEFT | RIGHT)), (emptied(), ""));
+    lidded.read(false);
+    assert_eq!(lidded.pass(pass(NONE, LEFT | RIGHT, NONE)), (emptied(), "toggle"));
+}
+
+#[test]
+fn under_an_open_lid_a_press_comes_a_pass_later_and_whole() {
+    let mut lidded = Lidded::new(LIT);
+    assert_eq!(lidded.pass(pass(LEFT, NONE, LEFT)), (emptied(), ""));
+    lidded.read(true);
+    // Let go meanwhile: the press and its end come together.
+    assert_eq!(lidded.pass(pass(NONE, LEFT, NONE)), (pass(LEFT, LEFT, NONE), ""));
+    assert_eq!(lidded.pass(pass(LEFT, NONE, LEFT)).0, emptied());
+    // A key no lid lets through settles it unread.
+    let both = pass(LEFT | Buttons::A, NONE, LEFT | Buttons::A);
+    assert_eq!(lidded.pass(pass(Buttons::A, NONE, LEFT | Buttons::A)), (both, ""));
+    let asked = lidded.asked;
+    for console in [emptied(), pass(Buttons::A, NONE, Buttons::A), pass(NONE, LEFT, NONE), pass(NONE, NONE, RIGHT)] {
+        assert_eq!(lidded.pass(console), (console, ""), "only a new shoulder press waits");
+    }
+    assert_eq!(lidded.asked, asked);
+}
+
+#[test]
+fn a_press_waits_no_longer_than_a_hung_service_may() {
+    let mut lidded = Lidded::new(LIT);
+    assert_eq!(lidded.pass(pass(LEFT, NONE, LEFT)).0, emptied());
+    let since = lidded.now;
+    let came = loop {
+        let (left, _) = lidded.pass(pass(NONE, NONE, LEFT));
+        if left != emptied() {
+            break left;
+        }
     };
+    assert_eq!((came, lidded.now), (pass(LEFT, NONE, LEFT), since + SERVICE_PATIENCE), "as last read: open");
+}
 
-    // Idle frame and face key never trigger synchronous lid IPC.
-    assert!(step(&mut emptied(), now).is_none());
-    assert!(step(&mut pass(Buttons::A, NONE, Buttons::A), now).is_none());
-    assert_eq!(sync_reads.load(Ordering::Relaxed), 0);
-    assert!(sampler.is_lid_open(), "cache still stale before shoulder press");
-
-    // Fresh L press refreshes lid synchronously and swallows key.
-    let mut press_l = pass(LEFT, NONE, LEFT);
-    assert!(step(&mut press_l, now).is_none());
-    assert_eq!(press_l, emptied(), "L swallowed under freshly closed lid");
-    assert_eq!(sync_reads.load(Ordering::Relaxed), 1);
-    assert!(!sampler.is_lid_open(), "cache updated synchronously");
-
-    // Release and wait for chord window emits Previous.
-    now += STEP;
-    assert!(step(&mut pass(NONE, LEFT, NONE), now).is_none());
-    now += LID_CHORD_WINDOW;
-    assert!(matches!(step(&mut emptied(), now), Some(Command::Previous)));
-
-    // L+R chord right after lid flip emits Toggle immediately.
-    let mut press_both = pass(LEFT | RIGHT, NONE, LEFT | RIGHT);
-    now += STEP;
-    assert!(matches!(step(&mut press_both, now), Some(Command::Toggle)));
-    assert_eq!(press_both, emptied());
-    gate.release();
-    reader.join().unwrap();
+#[test]
+fn shoulders_under_dark_screens_or_a_lid_known_closed_never_wait() {
+    for context in [Context { is_dark: true, ..LIT }, Context { is_under_lid: true, ..LIT }] {
+        let mut lidded = Lidded::new(context);
+        assert_eq!(lidded.pass(pass(LEFT, NONE, LEFT)), (emptied(), ""));
+        assert_eq!(lidded.pass(pass(RIGHT, NONE, LEFT | RIGHT)), (emptied(), "toggle"));
+        assert_eq!(lidded.asked, 0);
+    }
+    // ZL lights dark screens, unless the lid is closed.
+    let mut lidded = Lidded::new(Context { is_dark: true, ..LIT });
+    let press = pass(Buttons::ZL, NONE, Buttons::ZL);
+    assert_eq!(lidded.pass(press).0, emptied());
+    lidded.read(true);
+    assert_eq!(lidded.pass(pass(NONE, NONE, Buttons::ZL)).0, press);
 }
