@@ -87,11 +87,14 @@ fn a_refused_install_leaves_no_row_while_another_tab_shows() {
     bench.tap(Touch::Tab(Tab::Home));
     assert!(bench.app.state.is_writing(), "the row waits, and HOME with it");
     bench.fake.is_full.store(true, Ordering::Relaxed);
+    assert!(bench.app.refusals.take_toast().is_none());
     drop(held);
     // Nothing is drawn, and no second goes by.
     bench.fake.workers.settle();
+    let raised = bench.app.refusals.take_toast().expect("a toast");
+    assert_eq!((raised.toast, raised.values), (Toast::NotStarted, vec!["no thread free".to_string()]));
     assert_eq!((bench.app.state.transfer_count(), bench.app.state.is_writing()), (0, false));
-    assert!(bench.app.store_runs().iter().all(|run| run.is_ended()), "the install was refused");
+    assert!(bench.app.store_runs().iter().all(|run| run.is_ended()));
 }
 
 /// The first title's row in Titles, one frame on.

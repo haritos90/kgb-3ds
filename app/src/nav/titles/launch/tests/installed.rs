@@ -70,6 +70,7 @@ fn a_jump_that_is_refused_says_why() {
     bench.fake.host.power.locked().push(Power::Off);
     let before = bench.logged();
     let (raised, asked) = refused(&mut bench);
-    assert_eq!((raised.map(|(toast, _)| toast), asked), (Some(Toast::NotStarted), vec![Power::Off]));
+    assert_eq!(raised, Some((Toast::NotStarted, vec!["already closing".to_string()])));
+    assert_eq!(asked, [Power::Off]);
     assert_eq!(bench.logged(), before, "nothing says it was launched");
 }
