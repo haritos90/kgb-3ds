@@ -128,6 +128,25 @@ fn an_updates_work_that_no_job_lists_refuses_too() {
 }
 
 #[test]
+fn a_setting_still_being_saved_refuses_the_row_and_an_open_question() {
+    let sd = console("crash-saving");
+    let mut bench = at_row(&sd);
+    bench.fake.workers_apart.store(true, Ordering::Relaxed);
+    for key in [WORKER, SCREEN] {
+        assert!(asks(&mut bench), "{key:?}: saved");
+        let held = bench.fake.lane_pause.hold();
+        bench.app.update_settings(|settings| settings.has_status_marks = !settings.has_status_marks);
+        answer(&mut bench, key);
+        assert_eq!(refused(&mut bench)[0], language::text(Label::PromptInstallRunning), "{key:?}");
+        assert!(!asks(&mut bench), "{key:?}: the row");
+        refused(&mut bench);
+        drop(held);
+        bench.fake.workers.settle();
+    }
+    assert!(asks(&mut bench) && told(&sd).is_empty());
+}
+
+#[test]
 fn a_worker_crashes_on_its_own_thread_and_the_app_goes_on() {
     let sd = console("crash-worker");
     let mut bench = at_row(&sd);

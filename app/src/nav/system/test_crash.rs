@@ -27,7 +27,7 @@ pub fn ask(app: &App) -> Ask {
 /// Names what still runs, which a crash could cut short.
 fn refusal(app: &App) -> Option<Ask> {
     let running = restart::running(app);
-    let is_busy = !running.is_empty() || app.homebrew.is_running() || app.homebrew.is_writing();
+    let is_busy = !running.is_empty() || app.homebrew.is_running() || app.is_at_work();
     is_busy.then(|| Ask::Blocked { name: String::new(), why: Blocked::Crash { running } })
 }
 
