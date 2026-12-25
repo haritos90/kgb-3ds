@@ -47,8 +47,6 @@ enum Sockets {
 /// Follows sized sockets until a request proves them.
 pub struct Proof {
     sockets: Sockets,
-    /// Whether the last listener got sized buffers.
-    is_sized: bool,
     /// Debug is on, so kept trial pacing is in force.
     is_trying: bool,
     /// Clients of sized sockets that stayed silent.
@@ -59,7 +57,7 @@ impl Proof {
     /// Every run starts sized, whatever became of the last.
     pub fn begin(app: &App) -> Proof {
         let settings = app.state.settings();
-        let proof = Proof { sockets: Sockets::Untried, is_sized: false, is_trying: settings.is_debug, unheard: 0 };
+        let proof = Proof { sockets: Sockets::Untried, is_trying: settings.is_debug, unheard: 0 };
         app.plat.set_io(proof.pacing(&settings));
         // No listener is open yet: the first gets these sizes.
         app.plat.take_relisten();
@@ -96,17 +94,16 @@ impl Proof {
 
     /// Asks for plain sockets once enough clients stayed silent.
     fn judge(&mut self, app: &App) {
+        // Kept until a server tells which sockets they used.
+        let Some(server) = &app.server else { return };
         let (has_heard, unheard) = (app.state.take_heard(), app.state.take_unheard());
-        if let Some(server) = &app.server {
-            self.is_sized = server.is_sized();
-        }
-        if self.sockets != Sockets::Untried || !self.is_sized {
+        if self.sockets != Sockets::Untried || !server.is_sized() {
             return;
         }
         self.unheard += unheard;
         if has_heard {
             self.sockets = Sockets::Proven;
-        } else if self.unheard >= SILENT_CLIENTS && app.server.is_some() {
+        } else if self.unheard >= SILENT_CLIENTS {
             self.sockets = Sockets::Plain;
             app.plat.set_io(plain_io());
             app.state.log(LogNote::plain_sockets());
@@ -148,8 +145,12 @@ mod tests {
 
         /// Opens the listener the pacing in force asks for.
         fn listen(&mut self) {
+            self.listen_with(self.io());
+        }
+
+        fn listen_with(&mut self, io: Io) {
             let system = HostSystem::default();
-            system.set_io(self.io());
+            system.set_io(io);
             let app = &mut self.bench.app;
             let installer = app.installer().unwrap();
             let server = Server::start(Arc::new(system), app.storages.clone(), app.state.clone(), installer, 0);
@@ -284,6 +285,23 @@ mod tests {
         run.listen();
         run.stay_silent(SILENT_CLIENTS);
         assert_eq!(run.outcome(), (MEASURED_IO, 0));
+    }
+
+    #[test]
+    fn a_client_heard_before_the_server_is_handed_over_counts_for_its_sockets() {
+        for (listener, outcome) in [(MEASURED_IO, (MEASURED_IO, 0)), (plain_io(), (plain_io(), 1))] {
+            let mut run = Run::new("trial-hand-over");
+            run.close();
+            run.ask();
+            run.poll();
+            // Sized buffers may be refused once, and be had later.
+            run.listen_with(listener);
+            run.poll();
+            run.close();
+            run.listen();
+            run.stay_silent(SILENT_CLIENTS);
+            assert_eq!(run.outcome(), outcome);
+        }
     }
 
     #[test]
