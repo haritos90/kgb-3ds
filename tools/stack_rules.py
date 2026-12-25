@@ -213,6 +213,7 @@ TRAIT_DISPATCH = (
             k in n
             for k in (
                 "app::homebrew::run",
+                "app::homebrew::tables",
                 "app::homebrew::update",
                 "app::nav::store::placing::",
                 "download_update",

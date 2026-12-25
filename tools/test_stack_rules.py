@@ -77,6 +77,12 @@ class TraitCallers(unittest.TestCase):
             self.assertTrue(callers, marker)
             self.assertEqual([name for name in callers if not rules[marker](name)], [], marker)
 
+    def test_every_update_worker_may_call_a_download(self):
+        may_call = dict(stack_rules.TRAIT_DISPATCH)[" as app::platform::Download>"]
+        roots = [root for root, _, _, budget in stack_rules.CLOSURE_RULES if budget == "Worker::UpdateCheck"]
+        self.assertTrue(roots)
+        self.assertEqual([root for root in roots if not may_call(root)], [])
+
 
 class TraitObjectDrops(unittest.TestCase):
     """The compiler keeps any one name of merged functions."""
