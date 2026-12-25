@@ -105,6 +105,7 @@ impl DebugRow {
             DebugRow::WriteSize => Io { write_max: value as usize, ..io },
             DebugRow::ReadPause => Io { read_pause_ms: value, ..io },
             DebugRow::WritePause => Io { write_pause_ms: value, ..io },
+            DebugRow::SocketBuffer if value == io.socket => io,
             DebugRow::SocketBuffer => Io { socket: value, ..io }.by_choice(kept),
         }
     }
@@ -297,14 +298,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_buffer_size_chosen_on_the_page_ends_a_fallback() {
+    fn another_buffer_size_chosen_on_the_page_ends_a_fallback() {
         let kept = Io { read_pause_ms: 8, ..MEASURED_IO };
         let plain = Io { socket: 0, receive_buffer: 0, send_buffer: 0, ..MEASURED_IO };
         let fallback = Io { read_pause_ms: 0, is_fallback: true, ..plain };
-        for size in [0, 0x4000] {
-            let chosen = DebugRow::SocketBuffer.chosen(fallback, size, &kept);
-            assert_eq!(chosen, Io { socket: size, read_pause_ms: 8, ..plain });
-        }
+        let chosen = DebugRow::SocketBuffer.chosen(fallback, 0x4000, &kept);
+        assert_eq!(chosen, Io { socket: 0x4000, read_pause_ms: 8, ..plain });
+        assert_eq!(DebugRow::SocketBuffer.chosen(fallback, 0, &kept), fallback, "the size in use is no choice");
         assert_eq!(DebugRow::ReadPause.chosen(fallback, 4, &kept), Io { read_pause_ms: 4, ..fallback });
         let tried = Io { read_pause_ms: 4, ..MEASURED_IO };
         assert_eq!(DebugRow::SocketBuffer.chosen(tried, 0x4000, &kept), Io { socket: 0x4000, ..tried });
