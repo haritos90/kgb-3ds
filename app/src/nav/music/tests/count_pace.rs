@@ -12,7 +12,7 @@ use ui::screens::FILE_LIST_ROWS;
 
 use super::super::Page;
 use super::from_card::{counts, lists, next_run, settle};
-use super::read_ahead;
+use super::{ended, read_ahead};
 use crate::tests::{Bench, SpyFs, firmware, settled, wait_until};
 use crate::whole::FsExt;
 
@@ -159,6 +159,22 @@ fn rows_scrolled_to_are_counted_before_those_out_of_sight() {
     first.sort_unstable();
     let on_screen: Vec<String> = (FOLDERS - FILE_LIST_ROWS..FOLDERS).map(|at| format!("/music/s{at:02}")).collect();
     assert_eq!(first, on_screen);
+    assert_eq!(counts(&mut bench)[0], format!("{} songs", FOLDERS + 1));
+}
+
+#[test]
+fn a_job_elsewhere_ends_the_count_that_would_be_refused() {
+    let (mut bench, spy) = many("music-pace-refused");
+    let held = held_out_of_sight(&mut bench, &spy);
+    ended(&bench.app.state, Kind::Upload, "/roms/game.gba");
+    bench.nav.follow_browse_changes(&bench.app);
+    assert!(!is_stopped(&bench), "it finds out by itself");
+    spy.clear();
+    drop(held);
+    bench.fake.workers.settle();
+    assert_eq!(counted(&spy), 0, "nothing more is listed");
+    settle(&mut bench);
+    assert_eq!(counted(&spy), FOLDERS - 10, "only those not counted yet");
     assert_eq!(counts(&mut bench)[0], format!("{} songs", FOLDERS + 1));
 }
 

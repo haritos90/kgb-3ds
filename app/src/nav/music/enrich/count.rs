@@ -91,12 +91,13 @@ impl CountJob {
         }
     }
 
-    /// Waits before a folder is read; true when cancelled.
+    /// Waits before a folder is read; true to stop.
     fn rest(&self) -> bool {
         if self.place == Place::OutOfSight {
             rest_for_audio(&self.audio_active);
         }
-        self.pause()
+        // Once a job elsewhere ended, `dirs` refuses the rest.
+        self.pause() || self.dirs.epoch() != self.epoch
     }
 
     /// Waits while a file is written; true when cancelled.
