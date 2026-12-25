@@ -4,8 +4,9 @@ use std::io;
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
 use std::time::Instant;
 
-use super::ntp;
+use super::{SECOND_MS, ntp, unix_seconds};
 use crate::failure::{Failure as Row, Fault};
+use crate::net::anchors::floor;
 use crate::net::dns;
 use crate::net::udp::{Datagram, Datagrams};
 use crate::net::waits::{
@@ -13,9 +14,15 @@ use crate::net::waits::{
 };
 use crate::platform::Wire;
 use crate::state::Note;
+use crate::time::{DAY_SECONDS, DateFormat, Y2K_UNIX_SECONDS, format_date};
 
 /// The NTP pool that is asked.
 pub const HOST: &str = "pool.ntp.org";
+
+/// A day in milliseconds.
+const DAY_MS: i64 = DAY_SECONDS as i64 * SECOND_MS;
+/// Days from 2000 through 2099, all the hardware clock counts.
+const CLOCK_DAYS: i64 = 36_525;
 
 /// Where the check asks; tests point it at stand-ins.
 pub struct Target<'a> {
@@ -45,6 +52,8 @@ pub enum Failure {
     Refused(String),
     /// The server's own clock is unset.
     Unsynchronized,
+    /// Its day, before this app or past the clock.
+    WrongDate(String),
     /// The socket or the lookup failed.
     Failed(Fault),
 }
@@ -59,6 +68,7 @@ impl Failure {
             Failure::NoReply(who) => seen(Row::NoTimeReply, who),
             Failure::Refused(code) => seen(Row::TimeRefused, code),
             Failure::Unsynchronized => Row::TimeUnsynchronized.into(),
+            Failure::WrongDate(day) => seen(Row::TimeWrong, day),
             Failure::Failed(fault) => fault.clone(),
         }
     }
@@ -84,8 +94,23 @@ fn unresolved(failure: dns::Failure, host: &str) -> Failure {
     }
 }
 
+/// The start of the day this app was built.
+fn built_day() -> i64 {
+    (floor::built() / DAY_SECONDS) as i64 * DAY_MS - Y2K_UNIX_SECONDS as i64 * SECOND_MS
+}
+
+/// Refuses a time before `earliest` or past the hardware clock.
+fn believed(utc: i64, earliest: i64) -> Result<i64, Failure> {
+    // Its last day is left to zones ahead of UTC.
+    if (earliest..(CLOCK_DAYS - 1) * DAY_MS).contains(&utc) {
+        return Ok(utc);
+    }
+    let day = format_date(unix_seconds(utc), DateFormat::YearMonthDay, lang::Language::DEFAULT);
+    Err(Failure::WrongDate(day))
+}
+
 /// One request to `server`; none when it stays silent.
-fn ask(line: &mut Datagrams, server: SocketAddrV4, until: Deadline) -> Result<Option<Sample>, Failure> {
+fn ask(line: &mut Datagrams, server: SocketAddrV4, until: Deadline, earliest: i64) -> Result<Option<Sample>, Failure> {
     let mut nonce = [0u8; 8];
     line.system.random(&mut nonce);
     let sent = ntp::Stamp(u64::from_be_bytes(nonce));
@@ -98,7 +123,7 @@ fn ask(line: &mut Datagrams, server: SocketAddrV4, until: Deadline) -> Result<Op
         }
         let round_trip = at.duration_since(asked).as_millis() as i64;
         match ntp::read(&line.buffer[..size], sent, round_trip) {
-            Ok(utc) => return Ok(Some(Sample { utc, at, server: *server.ip() })),
+            Ok(utc) => return Ok(Some(Sample { utc: believed(utc, earliest)?, at, server: *server.ip() })),
             Err(ntp::Refusal::Kiss(code)) => return Err(Failure::Refused(code)),
             Err(ntp::Refusal::Unsynchronized) => return Err(Failure::Unsynchronized),
             Err(ntp::Refusal::Short(_) | ntp::Refusal::Unrelated) => {}
@@ -109,6 +134,11 @@ fn ask(line: &mut Datagrams, server: SocketAddrV4, until: Deadline) -> Result<Op
 
 /// Looks the host up, then asks its servers in turn.
 pub fn check(system: &dyn Wire, target: &Target) -> Result<Sample, Failure> {
+    check_since(system, target, built_day())
+}
+
+/// As `check`, with no time before `earliest` believed.
+fn check_since(system: &dyn Wire, target: &Target, earliest: i64) -> Result<Sample, Failure> {
     let watch = Watch::new(&never, CLOCK_CHECK_TIMEOUT);
     let mut line = Datagrams::open(system, &watch)?;
     let found = dns::lookup(&mut line, target.dns, target.host, Deadline::after(CLOCK_LOOKUP_TIMEOUT));
@@ -118,10 +148,17 @@ pub fn check(system: &dyn Wire, target: &Target) -> Result<Sample, Failure> {
         if watch.check() != Waited::Ready {
             break;
         }
-        match ask(&mut line, SocketAddrV4::new(server, target.ntp_port), Deadline::after(CLOCK_SERVER_TIMEOUT)) {
+        match ask(
+            &mut line,
+            SocketAddrV4::new(server, target.ntp_port),
+            Deadline::after(CLOCK_SERVER_TIMEOUT),
+            earliest,
+        ) {
             Ok(Some(sample)) => return Ok(sample),
             Ok(None) => {}
-            Err(failure @ (Failure::Refused(_) | Failure::Unsynchronized)) => refused = Some(failure),
+            Err(failure @ (Failure::Refused(_) | Failure::Unsynchronized | Failure::WrongDate(_))) => {
+                refused = Some(failure);
+            }
             Err(failure) => return Err(failure),
         }
     }
@@ -147,7 +184,7 @@ mod tests {
     }
 
     fn check_with(dns: &[SocketAddrV4], ntp_port: u16) -> Result<Sample, Failure> {
-        check(&HostSystem::default(), &Target { dns, host: HOST, ntp_port })
+        check_since(&HostSystem::default(), &Target { dns, host: HOST, ntp_port }, NOON - DAY_MS)
     }
 
     #[test]
@@ -174,6 +211,38 @@ mod tests {
     }
 
     #[test]
+    fn a_day_before_the_app_or_past_the_clock_is_refused() {
+        let past = |day: &str| Err(Failure::WrongDate(day.into()));
+        assert_eq!(believed(NOON, NOON), Ok(NOON));
+        assert_eq!(believed(NOON - 1, NOON), past("2026-11-26"));
+        let last = (CLOCK_DAYS - 1) * DAY_MS;
+        assert_eq!((believed(last - 1, NOON), believed(last, NOON)), (Ok(last - 1), past("2099-12-31")));
+        assert_eq!(believed(-DAY_MS, NOON), past("1999-12-31"));
+        assert_eq!(believed(CLOCK_DAYS * DAY_MS, NOON), past("2100-01-01"));
+        assert_eq!(built_day() % DAY_MS, 0);
+        assert!(
+            unix_seconds(built_day()) <= floor::built() && floor::built() < unix_seconds(built_day()) + DAY_SECONDS
+        );
+    }
+
+    #[test]
+    fn a_server_with_a_wrong_date_is_named_after_the_others_were_asked() {
+        // 1999 and 2101, as a server may state them.
+        for (stated, day) in [(-DAY_MS, "1999-12-31"), ((CLOCK_DAYS + 365) * DAY_MS, "2101-01-01")] {
+            let wrong = stand_in(move |request| Some(reply(request, stated, stated)));
+            assert_eq!(check_with(&[dns(true)], wrong.port()).unwrap_err(), Failure::WrongDate(day.into()));
+        }
+        let asked = std::sync::atomic::AtomicUsize::new(0);
+        let mending = stand_in(move |request| {
+            let time = if asked.fetch_add(1, std::sync::atomic::Ordering::Relaxed) == 0 { -DAY_MS } else { NOON };
+            Some(reply(request, time, time))
+        });
+        let twice = stand_in(|question| Some(answer(question, 0, &[LOCAL, LOCAL])));
+        let sample = check_with(&[twice], mending.port()).unwrap();
+        assert!((NOON..NOON + 200).contains(&sample.utc), "the next server is asked");
+    }
+
+    #[test]
     fn failures_log_their_row_and_what_was_seen() {
         let line = |failure: Failure| {
             let note = failure.note();
@@ -186,6 +255,8 @@ mod tests {
         assert_eq!(silent, "CHECK network time: no reply from the time server (pool.ntp.org)");
         assert_eq!(line(Failure::Refused("RATE".into())), "CHECK network time: time server refused (RATE)");
         assert_eq!(line(Failure::Unsynchronized), "CHECK network time: time server not synchronized");
+        let wrong = line(Failure::WrongDate("2101-01-01".into()));
+        assert_eq!(wrong, "CHECK network time: time server gave a wrong date (2101-01-01)");
         let down = Fault::of_io(&io::Error::from(io::ErrorKind::ConnectionReset));
         assert_eq!(Failure::Failed(down.clone()).fault(), down);
         let silent_dns = unresolved(dns::Failure::NoReply, HOST).fault();

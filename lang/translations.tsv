@@ -1878,6 +1878,7 @@ error_host_not_found	SMALL	316	53	host not found
 error_dns_refused	SMALL	316	53	DNS server refused
 error_time_unsynchronized	SMALL	316	53	time server not synchronized
 error_time_refused	SMALL	316	53	time server refused
+error_time_wrong	SMALL	316	53	time server gave a wrong date
 error_no_time_reply	SMALL	316	53	no reply from the time server
 error_list_stale	SMALL	316	53	list may be out of date
 error_save_backup_failed	SMALL	316	53	save data could not be backed up

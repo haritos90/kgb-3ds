@@ -674,7 +674,7 @@ PUT /big.bin, Content-Range: bytes 0-4/10 -> 202, {"received":5}
 
 ## Errors
 
-Every failure has a `code` and a status. `error` is the English text of the default language. Many codes come from deep in the console, such as the title and package codes, and show on several routes; a route's table names the ones it checks itself. The two rows with status 499, `paused` and `connection_closed`, stand for a connection that is gone, so no client reads them as an HTTP status. `collection_read_only` is used by the web page's own checks and no route answers it. `time_unsynchronized`, `time_refused` and `no_time_reply` come only from the console's clock check, which an API answer shows at most in a `log` line. `undo_needed`, `ticket_copies_full`, `no_sd_titles`, `tickets_taken_along`, `ticket_not_deleted` and `copy_differs` come only from the console's removal of unused tickets and mods, which an API answer shows at most in a `recent` row or a `log` line. `song_damaged`, `song_unsupported` and `sound_firmware_missing` come only from the console's Music tab, which an API answer shows at most in a `log` line. `core_missing`, `core_path_too_long` and `core_path_unreadable` come only from launching an older system's game on the console, which an API answer shows at most in a `log` line.
+Every failure has a `code` and a status. `error` is the English text of the default language. Many codes come from deep in the console, such as the title and package codes, and show on several routes; a route's table names the ones it checks itself. The two rows with status 499, `paused` and `connection_closed`, stand for a connection that is gone, so no client reads them as an HTTP status. `collection_read_only` is used by the web page's own checks and no route answers it. `time_unsynchronized`, `time_refused`, `time_wrong` and `no_time_reply` come only from the console's clock check, which an API answer shows at most in a `log` line. `undo_needed`, `ticket_copies_full`, `no_sd_titles`, `tickets_taken_along`, `ticket_not_deleted` and `copy_differs` come only from the console's removal of unused tickets and mods, which an API answer shows at most in a `recent` row or a `log` line. `song_damaged`, `song_unsupported` and `sound_firmware_missing` come only from the console's Music tab, which an API answer shows at most in a `log` line. `core_missing`, `core_path_too_long` and `core_path_unreadable` come only from launching an older system's game on the console, which an API answer shows at most in a `log` line.
 
 | Code | Status | English `error` text |
 |---|---|---|
@@ -846,6 +846,7 @@ Every failure has a `code` and a status. `error` is the English text of the defa
 | `dns_refused` | 502 | DNS server refused |
 | `time_unsynchronized` | 502 | Time server not synchronized |
 | `time_refused` | 502 | Time server refused |
+| `time_wrong` | 502 | Time server gave a wrong date |
 | `reply_too_large` | 502 | Reply too large |
 | `published_unreadable` | 502 | Published file unreadable |
 | `published_unsigned` | 502 | Published file unsigned |

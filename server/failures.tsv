@@ -170,6 +170,7 @@ host_not_found	502	error_host_not_found	fix_check_wifi
 dns_refused	502	error_dns_refused	fix_retry_later
 time_unsynchronized	502	error_time_unsynchronized	fix_retry_later
 time_refused	502	error_time_refused	fix_retry_later
+time_wrong	502	error_time_wrong	fix_retry_later
 reply_too_large	502	error_reply_too_large	fix_retry_later
 published_unreadable	502	error_published_unreadable	fix_retry_later
 published_unsigned	502	error_published_unsigned	fix_retry_later
