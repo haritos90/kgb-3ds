@@ -17,9 +17,9 @@ pub(super) struct Waiting {
 }
 
 impl Nav {
-    /// Whether the editor holds text leaving would lose.
+    /// Whether leaving would lose text: the editor's, or a line.
     pub fn holds_text(&self) -> bool {
-        self.files.holds_text()
+        self.files.holds_text() || self.types_text()
     }
 
     /// How far an update is; text or work holds it.
@@ -68,7 +68,7 @@ impl Nav {
         matches!(&self.ask, Some(Ask::SaveChanges(unsaved)) if unsaved.is_raised())
     }
 
-    /// Holds the plan; asks once about the text.
+    /// Holds the plan; asks once about the editor's text.
     fn ask_to_save(&mut self, app: &App) {
         let planned = self.plan.hold().map(Words::effect);
         let (next, is_due) = match app.plat.update_stage() {

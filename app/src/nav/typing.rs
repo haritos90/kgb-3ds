@@ -95,6 +95,11 @@ impl Nav {
         self.is_typing_link || self.store.is_typing()
     }
 
+    /// Whether the open line is no search: closing loses it.
+    pub(super) fn types_text(&self) -> bool {
+        self.typing.as_ref().is_some_and(|typing| !typing.is_search)
+    }
+
     /// The open tab's list, where a search narrows it.
     fn searched(&mut self) -> Option<&mut dyn Searches> {
         match self.tab {

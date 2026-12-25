@@ -8,6 +8,7 @@ use crate::nav::tests::{answer, at_cursor, confirm, files, listed, on, pass_guar
 use crate::tests::{Bench, wav};
 use crate::whole::FsExt;
 
+mod held;
 mod texts;
 
 const NAMES: [&str; 5] = ["alpha.txt", "alps.txt", "beta.txt", "gamma.txt", "delta.txt"];
