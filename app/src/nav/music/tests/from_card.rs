@@ -118,6 +118,31 @@ fn a_folder_just_counted_is_not_listed_again() {
 }
 
 #[test]
+fn folders_take_over_what_the_library_scan_counted() {
+    let (mut bench, spy) = next_run("music-card-library", &["Radios/StationA/a.wav", "Rock/c.wav"]);
+    spy.write_all("/music/Rock/d.wav", &wav()).unwrap();
+    read_ahead(&mut bench);
+    bench.tap(Touch::Tab(Tab::Music));
+    bench.press(Key::Right);
+    wait_until(
+        || {
+            bench.screens();
+            bench.nav.music.library_scan.is_none() && bench.nav.music.library.is_some()
+        },
+        "the library was not scanned",
+    );
+    spy.clear();
+    bench.fake.lanes_apart.store(true, Ordering::Relaxed);
+    let held = bench.fake.lane_pause.hold();
+    bench.press(Key::Left);
+    assert_eq!(counts(&mut bench), ["3 songs", "1 song", "2 songs"]);
+    assert!(!list(&mut bench).is_busy, "nothing is left to count");
+    drop(held);
+    settle(&mut bench);
+    assert_eq!(lists(&spy), [""; 0]);
+}
+
+#[test]
 fn leaving_the_folder_stops_the_count_of_its_folders() {
     let (mut bench, spy) = next_run("music-card-leave", &["Radios/StationA/a.wav", "Rock/c.wav"]);
     read_ahead(&mut bench);

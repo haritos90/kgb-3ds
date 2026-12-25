@@ -146,6 +146,8 @@ impl State {
         self.list_page = ListPage::Browse;
         if view == MusicView::Folders {
             self.progress.needs_resort |= self.listing.as_deref().is_some_and(Listing::has_unprobed_songs);
+            // The library scan may have counted these folders.
+            self.progress.needs_sync = true;
             self.rebuild_view();
             self.cursor.fit(self.rows(), FILE_LIST_ROWS);
         } else {
