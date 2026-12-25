@@ -61,9 +61,10 @@ min_ident_chars = "warn"
 # Words a letter apart, like `held` and `hold`, are distinct.
 similar_names = "allow"
 
-# embedded-tls 0.19.0 and rar-codec 0.1.11, changes marked in their source.
+# embedded-tls 0.19.0, p384 0.13.1 and rar-codec 0.1.11, changes marked in their source.
 [patch.crates-io]
 embedded-tls = { path = "vendor/embedded-tls" }
+p384 = { path = "vendor/p384" }
 rar-codec = { path = "vendor/rar-codec" }
 
 # pthread-3ds 5d9e47a, changes marked in its source.
