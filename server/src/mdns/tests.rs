@@ -8,6 +8,8 @@ use crate::net::waits::STOP_TIMEOUT;
 use std::sync::atomic::AtomicUsize;
 use std::time::Duration;
 
+mod askers;
+
 /// Whether `packet` asks one question and holds no records.
 fn is_question(packet: &[u8]) -> bool {
     Header::read(packet).is_some_and(|h| h.questions == 1 && h.answers == 0 && h.authorities == 0)
@@ -28,7 +30,8 @@ fn running_with(dns: Vec<SocketAddrV4>) -> Running {
     group.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
     let target = SocketAddrV4::new(Ipv4Addr::LOCALHOST, group.local_addr().unwrap().port());
     let host = Arc::new(Mutex::new(None));
-    let service = service(Ipv4Addr::new(192, 168, 1, 50), 8080, true);
+    // On the askers' network, so that they are answered directly.
+    let service = service(Ipv4Addr::new(127, 0, 0, 50), 8080, true);
     // Port 0 stays bound, so no other test takes it.
     let responder = Responder::start(&system, state.clone(), service, 0, target, host.clone(), dns).unwrap();
     let port = responder.port();

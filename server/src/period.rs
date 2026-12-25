@@ -14,6 +14,8 @@ pub const PROBE_GAP: Duration = Duration::from_millis(250);
 pub const ANNOUNCE_AT: [Duration; 3] = [Duration::ZERO, Duration::from_secs(1), Duration::from_secs(3)];
 /// One name question a second keeps the multicast quiet.
 pub const NAME_QUESTION_GAP: Duration = Duration::from_secs(1);
+/// Bonjour's replies are counted by the second.
+pub const REPLY_WINDOW: Duration = Duration::from_secs(1);
 /// Bonjour's socket wait never spins at zero.
 pub const MDNS_LEAST_WAIT: Duration = Duration::from_millis(1);
 

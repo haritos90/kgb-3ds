@@ -17,7 +17,7 @@ Examples are answers of the stand-in for the console that the loopback tests use
 
 ### Address and port
 
-The app's top screen shows the address: `http://kgb.local` where mDNS works, and the console's IP address below it. The server speaks plain HTTP only, with no TLS, and keeps connections alive. It listens on the port the settings name, 80 by default; when that port is taken it tries 80, 8080, 8000, 8888, 5000, 8081 and 3000 in that order. `GET /:api/info` reports the port in use.
+The app's top screen shows the address: `http://kgb.local` where mDNS works, and the console's IP address below it. The server speaks plain HTTP only, with no TLS, and keeps connections alive. It listens on the port the settings name, 80 by default; when that port is taken it tries 80, 8080, 8000, 8888, 5000, 8081 and 3000 in that order. `GET /:api/info` reports the port in use. An mDNS query from outside the console's network gets no direct answer, and no more than ten replies a second go to single devices and ten to the whole network.
 
 The console answers six requests at once and lets eight more connections wait; one past those, or one that waited ten seconds, gets 503 with `Retry-After: 1` and no body. An address none of whose requests was let in yet gets at most three of the six and four of the eight, so it cannot keep the others out; the first request with a right PIN, cookie or app password lifts that, and with the PIN off any request does.
 

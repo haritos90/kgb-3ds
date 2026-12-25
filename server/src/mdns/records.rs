@@ -17,6 +17,8 @@ const LEGACY_TTL_SECS: u32 = 10;
 const MAX_QUESTIONS: u16 = 32;
 /// Room a reply starts with.
 const REPLY_BYTES: usize = 512;
+/// The most a reply holds, as one Ethernet frame.
+const MOST_REPLY_BYTES: usize = super::PACKET_BYTES;
 const BROWSE: &str = "_services._dns-sd._udp.local";
 const WEBDAV: &str = "_webdav._tcp.local";
 const HTTP: &str = "_http._tcp.local";
@@ -50,7 +52,7 @@ struct Record {
     data: Data,
 }
 
-/// Records of the list, by place.
+/// Records of the list, or questions, by place.
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 struct Picks(u32);
 
@@ -76,21 +78,24 @@ impl Picks {
     }
 }
 
-/// The questions of a legacy query, repeated in its reply.
+/// A legacy query's answered questions, repeated in its reply.
 #[derive(Clone, Copy)]
 struct Echo<'a> {
     query: &'a [u8],
-    questions: u16,
+    /// By their place in the query.
+    answered: Picks,
 }
 
 impl Echo<'_> {
     fn put(self, buffer: &mut Vec<u8>) {
         let mut at = HEADER_BYTES;
-        for _ in 0..self.questions {
+        for place in 0..usize::from(MAX_QUESTIONS) {
             let Some(question) = question_at(self.query, at) else { return };
-            put_labels(buffer, question.name.labels());
-            buffer.extend(question.kind.to_be_bytes());
-            buffer.extend(CLASS_IN.to_be_bytes());
+            if self.answered.has(place) {
+                put_labels(buffer, question.name.labels());
+                buffer.extend(question.kind.to_be_bytes());
+                buffer.extend(CLASS_IN.to_be_bytes());
+            }
             at = question.end;
         }
     }
@@ -173,10 +178,10 @@ impl Records {
             return None;
         }
         let questions = header.questions.min(MAX_QUESTIONS);
-        let mut answers = Picks::default();
+        let (mut answers, mut answered) = (Picks::default(), Picks::default());
         let mut is_unicast = true;
         let mut at = HEADER_BYTES;
-        for _ in 0..questions {
+        for place in 0..questions {
             let question = question_at(message, at)?;
             at = question.end;
             is_unicast &= question.class & CLASS_TOP_BIT != 0;
@@ -185,15 +190,17 @@ impl Records {
             let hits = self
                 .pick(|record| named(record) && (record.kind == kind || kind == TYPE_ANY && record.kind != TYPE_NSEC));
             let denial = || self.pick(|record| named(record) && record.kind == TYPE_NSEC);
-            answers = answers.with(if hits.is_empty() { denial() } else { hits });
+            let found = if hits.is_empty() { denial() } else { hits };
+            answers = answers.with(found);
+            answered = answered.with(Picks(u32::from(!found.is_empty()) << place));
         }
         if answers.is_empty() {
             return None;
         }
         let extra = self.extra_for(answers).without(answers);
-        let echo = is_legacy.then_some(Echo { query: message, questions });
+        let echo = is_legacy.then_some(Echo { query: message, answered });
         let packet = self.message(if is_legacy { header.id } else { 0 }, echo, answers, extra, None);
-        Some(Reply { packet, is_unicast: is_legacy || is_unicast })
+        (packet.len() <= MOST_REPLY_BYTES).then_some(Reply { packet, is_unicast: is_legacy || is_unicast })
     }
 
     fn pick(&self, wanted: impl Fn(&Record) -> bool) -> Picks {
@@ -249,7 +256,7 @@ impl Records {
     fn message(&self, id: u16, echo: Option<Echo>, answers: Picks, extra: Picks, ttl_secs: Option<u32>) -> Vec<u8> {
         let legacy = echo.is_some();
         let mut buffer = Vec::with_capacity(REPLY_BYTES);
-        let questions = echo.map_or(0, |echo| echo.questions);
+        let questions = echo.map_or(0, |echo| echo.answered.count());
         let header = Header {
             id,
             flags: REPLY_FLAGS,

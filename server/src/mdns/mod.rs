@@ -12,7 +12,7 @@ use crate::net::dns::reverse_question;
 use crate::net::dns::wire::{ASK_RECURSION, Header};
 use crate::net::stopping::Exited;
 use crate::net::waits::{Deadline, Wake};
-use crate::period::{ANNOUNCE_AT, MDNS_LEAST_WAIT, NAME_QUESTION_GAP, PROBE_GAP};
+use crate::period::{ANNOUNCE_AT, MDNS_LEAST_WAIT, NAME_QUESTION_GAP, PROBE_GAP, REPLY_WINDOW};
 use crate::platform::{Sockets, System, Worker};
 use crate::state::Note;
 use crate::state::State;
@@ -33,6 +33,8 @@ const NAME_TRIES: u8 = 3;
 const PACKET_BYTES: usize = 1500;
 /// Packets read before the timers run again.
 const PACKETS_PER_WAKE: usize = 16;
+/// Replies a second, to the group and to hosts each.
+const MOST_REPLIES: u8 = 10;
 /// Link-local packets travel with this hop limit.
 const MULTICAST_TTL: u32 = 255;
 
@@ -108,6 +110,44 @@ impl Drop for Responder {
     }
 }
 
+/// The blocks that private networks take their addresses from.
+const PRIVATE_BLOCKS: [(Ipv4Addr, u32); 5] = [
+    (Ipv4Addr::new(192, 168, 0, 0), 16),
+    (Ipv4Addr::new(10, 0, 0, 0), 8),
+    (Ipv4Addr::new(172, 16, 0, 0), 12),
+    (Ipv4Addr::new(169, 254, 0, 0), 16),
+    (Ipv4Addr::new(100, 64, 0, 0), 10),
+];
+/// The network assumed around any other address.
+const OTHER_NETWORK_BITS: u32 = 24;
+
+/// Whether `other` may be on the network of `own`.
+fn is_near(own: Ipv4Addr, other: Ipv4Addr) -> bool {
+    // No mask is known here: a private block counts whole.
+    let is_in = |ip: Ipv4Addr, (block, bits): (Ipv4Addr, u32)| (u32::from(ip) ^ u32::from(block)) >> (32 - bits) == 0;
+    let block = PRIVATE_BLOCKS.into_iter().find(|block| is_in(own, *block));
+    is_in(other, block.unwrap_or((own, OTHER_NETWORK_BITS)))
+}
+
+/// The running second's replies: to hosts, to the group.
+struct Budget {
+    since: Instant,
+    sent: [u8; 2],
+}
+
+impl Budget {
+    /// Whether one more may go out at `now`.
+    fn takes(&mut self, is_to_group: bool, now: Instant) -> bool {
+        if now.saturating_duration_since(self.since) >= REPLY_WINDOW {
+            *self = Budget { since: now, sent: [0; 2] };
+        }
+        let sent = &mut self.sent[usize::from(is_to_group)];
+        let has_room = *sent < MOST_REPLIES;
+        *sent += u8::from(has_room);
+        has_room
+    }
+}
+
 /// Where the responder stands with its name.
 #[derive(Clone, Copy)]
 enum Phase {
@@ -142,6 +182,7 @@ struct Publisher<'a> {
     number: u32,
     records: Records,
     phase: Phase,
+    budget: Budget,
     /// Asked once for names Bonjour misses.
     dns: Vec<SocketAddrV4>,
 }
@@ -164,6 +205,7 @@ impl<'a> Publisher<'a> {
             number: 1,
             records: Records::new(&name(1), service),
             phase,
+            budget: Budget { since: Instant::now(), sent: [0; 2] },
             dns: Vec::new(),
         }
     }
@@ -234,12 +276,25 @@ impl<'a> Publisher<'a> {
                         self.state.log(Note::device_named(&ip.to_string(), &shown));
                     }
                 }
-            } else if matches!(self.phase, Phase::Live { .. })
-                && let Some(reply) = self.records.answer(message, &header, from.port() != self.group.port())
-            {
-                self.send(&reply.packet, if reply.is_unicast { from } else { self.group });
+            } else if matches!(self.phase, Phase::Live { .. }) {
+                let is_legacy = from.port() != self.group.port();
+                if let Some(reply) = self.records.answer(message, &header, is_legacy)
+                    && let Some(to) = self.receiver(reply.is_unicast, from, is_legacy)
+                    && self.budget.takes(to == self.group, Instant::now())
+                {
+                    self.send(&reply.packet, to);
+                }
             }
         }
+    }
+
+    /// Who gets a reply to `from`; no far host directly.
+    fn receiver(&self, is_unicast: bool, from: SocketAddrV4, is_legacy: bool) -> Option<SocketAddrV4> {
+        if is_unicast && is_near(self.service.ip, *from.ip()) {
+            return Some(from);
+        }
+        // A legacy asker does not hear the group.
+        (!is_legacy).then_some(self.group)
     }
 
     /// Starts over under the next name.

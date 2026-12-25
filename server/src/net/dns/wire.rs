@@ -22,6 +22,8 @@ pub const RESULT_MASK: u16 = 0x000F;
 pub const MAX_LABEL_BYTES: usize = 63;
 /// A length byte with these bits set starts a pointer.
 const POINTER: u8 = 0xC0;
+/// The longest name, its lengths and its end counted.
+const MAX_NAME_BYTES: usize = 255;
 /// Labels and jumps followed in one name.
 const MAX_NAME_STEPS: usize = 64;
 /// Type and class.
@@ -122,7 +124,7 @@ impl<'a> Iterator for Labels<'a> {
 
 /// The offset after the name at `at`; none if damaged.
 fn name_end(message: &[u8], mut at: usize) -> Option<usize> {
-    let mut end = None;
+    let (mut end, mut spelled) = (None, 1);
     for _ in 0..MAX_NAME_STEPS {
         let length = *message.get(at)?;
         if length & POINTER == POINTER {
@@ -135,6 +137,10 @@ fn name_end(message: &[u8], mut at: usize) -> Option<usize> {
             return None;
         } else {
             at += 1 + usize::from(length);
+            spelled += 1 + usize::from(length);
+            if spelled > MAX_NAME_BYTES {
+                return None;
+            }
         }
     }
     None
