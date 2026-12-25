@@ -231,6 +231,21 @@ fn a_planted_last_link_with_credentials_shows_only_its_public_part() {
 }
 
 #[test]
+fn a_query_without_its_question_mark_is_not_shown() {
+    for (at, query) in ["%3Ftoken=secret", "&token=secret"].into_iter().enumerate() {
+        let mut bench = on(&format!("link-query-{at}"), Tab::Home);
+        keyboard(&mut bench);
+        bench.nav.typed(&bench.app, Some(format!("{LINK}{query}")));
+        let asked = prompt(&mut bench);
+        assert_eq!(asked.lines, [Line::link("files.example.com", ""), Line::new("lantern-quest.cia", Tone::Plain)]);
+        confirm(&mut bench);
+        let (last, logged) = (super::chooser(kept(&bench).as_deref()), log(&bench));
+        assert!(logged.contains(&format!("QUEUE {LINK}")), "{logged:?}");
+        assert!(!format!("{asked:?}{last:?}{logged:?}").contains("secret"), "{logged:?}");
+    }
+}
+
+#[test]
 fn cancelling_the_keyboard_or_the_question_installs_nothing() {
     let mut bench = on("link-cancel", Tab::Home);
     keyboard(&mut bench);

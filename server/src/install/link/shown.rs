@@ -11,9 +11,28 @@ const HIDDEN: &str = "***";
 const ATS: [&str; 6] = ["@", "%40", "\u{ff20}", "%ef%bc%a0", "\u{fe6b}", "%ef%b9%ab"];
 const COLONS: [&str; 6] = [":", "%3a", "\u{ff1a}", "%ef%bc%9a", "\u{fe55}", "%ef%b9%95"];
 
-/// `link` without its query and fragment.
+/// What starts a query, and what may before a `name=`.
+const ENDS: [&str; 3] = ["?", "#", "%3f"];
+const MAYBE_ENDS: [&str; 3] = ["&", "%26", "%23"];
+const EQUALS: [&str; 2] = ["=", "%3d"];
+
+/// `link` without query and fragment, as its record keeps it.
 pub(super) fn bare(link: &str) -> &str {
     link.split(['?', '#']).next().unwrap_or(link)
+}
+
+/// `link` up to its query, a mistyped one too.
+fn readable(link: &str) -> &str {
+    let text = link.to_ascii_lowercase();
+    let first = |text: &str, marks: [&str; 3]| marks.iter().filter_map(|mark| text.find(mark)).min();
+    let mut start = 0;
+    let named = text.split('/').find_map(|part| {
+        let equals = EQUALS.iter().filter_map(|equals| part.rfind(equals)).max();
+        let at = equals.and_then(|equals| first(&part[..equals], MAYBE_ENDS)).map(|at| start + at);
+        start += part.len() + 1;
+        at
+    });
+    &link[..first(&text, ENDS).into_iter().chain(named).min().unwrap_or(link.len())]
 }
 
 /// Whether `name` is a scheme, typed where a host belongs.
@@ -67,17 +86,17 @@ fn parts(link: &str) -> (&str, &str) {
 #[optimize(size)]
 pub fn logged(link: &str) -> Cow<'_, str> {
     let (scheme, rest) = parts(link);
-    let plain = bare(rest);
+    let plain = readable(rest);
     let authority = authority_of(plain);
     let Some((at, after)) = last_at(rest) else {
         return match password_at(plain) {
             Some(end) => Cow::Owned(format!("{scheme}{}{HIDDEN}", &plain[..end])),
-            None => Cow::Borrowed(bare(link)),
+            None => Cow::Borrowed(&link[..scheme.len() + plain.len()]),
         };
     };
     let is_past_host = at >= authority.len();
     if is_past_host && is_in_path(authority, &plain[..at.min(plain.len())]) {
-        return Cow::Borrowed(bare(link));
+        return Cow::Borrowed(&link[..scheme.len() + plain.len()]);
     }
     // In a query, or before no host, it proves nothing.
     let host = plain.get(after..).filter(|host| host_and_port(authority_of(host), 0).is_ok());
@@ -95,13 +114,13 @@ fn hides_file(link: &str) -> bool {
 
 /// The file `link` names, unless its name stays hidden.
 pub fn shown_file(link: &str) -> Option<String> {
-    Address::parse(link).ok()?.file_name().filter(|_| !hides_file(link))
+    Address::parse(readable(link)).ok()?.file_name().filter(|_| !hides_file(link))
 }
 
 /// `link`'s last part as typed, unless that stays hidden.
 pub fn last_part(link: &str) -> String {
-    let path = Address::parse(link).ok().filter(|_| !hides_file(link)).map_or_default(|address| address.path);
-    let path = path.split('?').next().unwrap_or_default();
+    let address = Address::parse(readable(link)).ok().filter(|_| !hides_file(link));
+    let path = address.map_or_default(|address| address.path);
     path.trim_end_matches('/').rsplit('/').next().unwrap_or_default().to_string()
 }
 

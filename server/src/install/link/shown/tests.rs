@@ -179,6 +179,41 @@ fn a_host_that_may_start_a_token_is_not_named() {
 }
 
 #[test]
+fn a_query_is_cut_where_its_question_mark_is_mistyped() {
+    let file = "https://files.example.com/a.cia";
+    let queries = [
+        "%3Ftoken=secret",
+        "%3fsecret",
+        "&token=secret",
+        "&x&token=secret/word",
+        "%26token%3Dsecret",
+        "%23token=secret",
+        "%3Ftoken=se@cret",
+    ];
+    for query in queries {
+        let link = format!("{file}{query}");
+        assert_eq!((logged(&link).as_ref(), shown_file(&link).as_deref()), (file, Some("a.cia")), "{link}");
+        assert_eq!(last_part(&link), "a.cia", "{link}");
+        assert_eq!(bare(&link), link, "a record keeps what it kept");
+    }
+    shows(&[
+        ("https://user:pa/ss@host/a.cia&token=secret", "https://***@host/a.cia"),
+        ("https://user:pa%3Fss@host/f", "https://***"),
+    ]);
+    assert_eq!(shown_file("https://files.example.com/%3Ftoken=secret"), None);
+}
+
+#[test]
+fn a_name_with_an_ampersand_or_a_number_sign_stays_whole() {
+    let names =
+        [("Sun%20&%20Moon.cia", "Sun & Moon.cia"), ("Disc%20%232.cia", "Disc #2.cia"), ("a&b/v=2/c.cia", "c.cia")];
+    for (path, name) in names {
+        let link = format!("https://files.example.com/{path}");
+        assert_eq!((logged(&link).as_ref(), shown_file(&link).as_deref()), (link.as_str(), Some(name)));
+    }
+}
+
+#[test]
 fn no_typed_link_shows_a_part_of_its_password() {
     let starts = [
         "https://",
