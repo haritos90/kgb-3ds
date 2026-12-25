@@ -5,6 +5,7 @@ Run: python3 -I -m unittest discover -s tools -p "test_*.py"
 import contextlib
 import io
 import os
+import shutil
 import struct
 import sys
 import unittest
@@ -59,6 +60,39 @@ class Tables(unittest.TestCase):
             self.assertEqual(self.tables(*words), {}, words)
 
 
+class Work(unittest.TestCase):
+    ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+    def test_the_source_names_a_threads_work_only_where_it_was_read(self):
+        self.assertEqual(drops.check_work(self.ROOT), [])
+
+    def test_a_new_place_that_could_keep_work_is_told(self):
+        root = os.path.join(self.ROOT, "target", "check-drops-unit")
+        shutil.rmtree(root, ignore_errors=True)
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        for path, lines in drops.WORK_NAMES.items():
+            self.write(root, path, "pub type Job = Box<dyn FnOnce() + Send>;\n" * lines)
+        self.assertEqual(drops.check_work(root), [])
+        for line in (
+            "queue: Mutex<Vec<Box<dyn FnOnce() + Send>>>,", "work: Box<dyn std::ops::FnOnce() + Send>,",
+            "use crate::plat::thread::Job;", "use crate::starting::{Job, start};", "waiting: Vec<thread::Job>,",
+        ):
+            self.write(root, "app/src/queue.rs", line)
+            self.assertEqual(len(drops.check_work(root)), 1, line)
+        for line in ("// Box<dyn FnOnce()>", "use server::state::Job;", *(f"{test}mod tests {{\n    work: Box<dyn FnOnce()>,\n}}" for test in ("#[cfg(test)]\n", "#[cfg(test)]\npub(crate) ", "#[cfg(all(test, unix))]\n"))):
+            self.write(root, "app/src/queue.rs", line)
+            self.assertEqual(drops.check_work(root), [], line)
+        self.write(root, "app/src/queue/tests.rs", "work: Box<dyn FnOnce()>,")
+        self.assertEqual(drops.check_work(root), [])
+        self.write(root, "app/src/starting.rs", "")
+        self.assertEqual(len(drops.check_work(root)), 1)
+
+    def write(self, root, path, text):
+        os.makedirs(os.path.dirname(os.path.join(root, path)), exist_ok=True)
+        with open(os.path.join(root, path), "w", encoding="utf-8") as handle:
+            handle.write(text)
+
+
 class Threads(unittest.TestCase):
     def total(self, bodies, names=(), tables=None):
         """The bytes a standing thread needs that only calls `SITE`."""
@@ -94,7 +128,7 @@ class Threads(unittest.TestCase):
 
     def test_the_work_of_a_thread_is_dropped_where_it_was_made(self):
         work = {WORK: (BIG,), MAKER: ("bx lr", ".word 0x00500010")}
-        self.assertEqual(self.total(work), 16)
+        self.assertEqual(self.total(work, {MAKER: "app::main"}), 16)
         self.assertEqual(self.total(work | {ROOT: ("bl 100100 <site>", "bl 100200 <maker>")}), 16 + 16384)
         # The maker is reached only through drop code.
         self.assertEqual(self.total(work | {GLUE: ("bl 100200 <maker>",)}), 16 + 16384)
@@ -122,6 +156,13 @@ class Threads(unittest.TestCase):
         } | changed
         places = {"root": ROOT, "maker": MAKER, "outer": OUTER, "inner": INNER, "user": OTHER, "payload": PAYLOAD, "glue": GLUE, "site": SITE}
         return self.total({places[part]: lines for part, lines in parts.items()}, {MAKER: PAYLOAD_MAKER})
+
+    def test_work_that_no_thread_is_seen_to_make_is_dropped_by_any(self):
+        self.assertEqual(self.total({WORK: (BIG,)}), 16 + 16384)
+        self.assertEqual(self.total({WORK: (BIG,), MAKER: ("bx lr", ".word 0x00500010")}), 16 + 16384)
+        # Another thread is seen to make it.
+        other = {MAKER: "app::main"}
+        self.assertEqual(self.total({WORK: (BIG,), MAKER: ("bx lr", ".word 0x00500010")}, other), 16)
 
     def test_an_error_drops_only_the_payloads_its_makers_store(self):
         self.assertEqual(self.error(), 16 + 64)

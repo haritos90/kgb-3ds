@@ -256,10 +256,10 @@ def analyze(
             elif classified[1] is not None:
                 thread_roots.append((addr, classified[0], classified[1], name))
 
-    dropped = drops.Drops(funcs, addr_to_name, tables or {}, {root[0] for root in thread_roots})
+    dropped = drops.Drops(funcs, addr_to_name, tables or {}, {root[0] for root in thread_roots}, frames, calls)
     for addr, label, budget_key, name in thread_roots:
         budget = budgets[budget_key]
-        raw_depth, chain = worst_stack(addr, *dropped.graph(addr, frames, calls), addr_to_name)
+        raw_depth, chain = worst_stack(addr, *dropped.graph(addr), addr_to_name)
         total = raw_depth + overhead
         limit = int(budget * max_ratio)
         pct = 100.0 * total / budget if budget else 0.0
@@ -376,6 +376,7 @@ def main(argv=None):
     if not report:
         errors.append("zero thread roots checked in ELF")
     errors.extend(stack_rules.unmatched_rules(addr_to_name.values()))
+    errors.extend(drops.check_work(args.root))
 
     if args.verbose:
         for line in report:
