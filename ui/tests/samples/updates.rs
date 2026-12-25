@@ -116,6 +116,11 @@ fn asked_hints(prompt: &Prompt) -> Vec<Hint> {
     vec![Hint::new(vec![prompt.cancel.key], prompt.cancel.label.clone())]
 }
 
+/// Causes that only another check gets past.
+fn is_gone(label: Label) -> bool {
+    matches!(label, Label::ErrorSiteAnswered | Label::ErrorReleaseMismatch)
+}
+
 fn cause(label: Label) -> String {
     if label == Label::ErrorSiteAnswered { fill(label, &["GitHub", "404"]) } else { capital(label) }
 }
@@ -151,8 +156,7 @@ impl State {
         match self.own {
             _ if self.is_ready => Some(Label::ControlInstall),
             Known::Checking | Known::Downloading => None,
-            // A withdrawn release is checked again.
-            Known::NotDownloaded(Label::ErrorSiteAnswered) => Some(Label::ControlCheck),
+            Known::NotDownloaded(label) if is_gone(label) => Some(Label::ControlCheck),
             Known::Newer | Known::NotDownloaded(_) => Some(Label::ControlDownload),
             _ => Some(Label::ControlCheck),
         }
@@ -165,7 +169,11 @@ fn fact(label: Label, value: String, tone: Tone) -> Fact {
 
 fn facts(state: State) -> Vec<Fact> {
     let installed = fact(Label::FactInstalled, format!("{RUNNING} · {}", dates::full("2026-11-17")), Tone::Plain);
-    let is_newer = state.is_ready || matches!(state.own, Known::Newer | Known::Downloading | Known::NotDownloaded(_));
+    let is_newer = state.is_ready
+        || match state.own {
+            Known::NotDownloaded(label) => !is_gone(label),
+            own => matches!(own, Known::Newer | Known::Downloading),
+        };
     let latest = is_newer.then(|| fact(Label::ReleaseLatest, own(VERSION), Tone::Good));
     let downloaded = state
         .is_ready
@@ -290,7 +298,7 @@ fn choice_picker() -> Picker {
     }
 }
 
-const STATES: [(&str, State, Label); 17] = [
+const STATES: [(&str, State, Label); 18] = [
     ("updates-never", NEVER, Label::ValueDownload),
     ("updates-checking", CHECKING, Label::ValueDownload),
     ("updates-found", page(Known::Newer, Known::Checking, Known::Checking), Label::ValueOff),
@@ -311,6 +319,11 @@ const STATES: [(&str, State, Label); 17] = [
     ("updates-games-failed", State { games: Known::Failed(Label::ErrorSiteAnswered), ..CURRENT }, Label::ValueDownload),
     (
         "updates-download-failed",
+        State { own: Known::NotDownloaded(Label::ErrorConnectionClosed), ..CURRENT },
+        Label::ValueDownload,
+    ),
+    (
+        "updates-mismatch",
         State { own: Known::NotDownloaded(Label::ErrorReleaseMismatch), ..CURRENT },
         Label::ValueDownload,
     ),
@@ -392,8 +405,8 @@ pub fn noted() -> Vec<(&'static str, Noted)> {
     let found = || fill(Label::ToastUpdateFound, &[VERSION]);
     let arriving = page(Known::Downloading, Known::Checking, Known::Checking);
     let failed_check = fill(Label::ToastNotChecked, &[NAME, &cause(Label::ErrorSiteAnswered)]);
-    let (lost, broken) =
-        (Label::ErrorReleaseMismatch, State { own: Known::NotDownloaded(Label::ErrorReleaseMismatch), ..CURRENT });
+    let lost = Label::ErrorConnectionClosed;
+    let broken = State { own: Known::NotDownloaded(lost), ..CURRENT };
     let failed_download = fill(Label::ToastUpdateNotDownloaded, &[VERSION, &text(lost)]);
     let elsewhere = Noted { top: home::busy_top(), bottom: lone(downloading()), text: found(), tone: Tone::Plain };
     vec![

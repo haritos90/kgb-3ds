@@ -8,7 +8,7 @@ use ui::Label;
 use ui::model::{Bottom, Command, Fact, Key, Menu, MenuRow, Opens, Picker, Place, Readings, Tone, Top};
 use ui::screens::MENU_WINDOW;
 
-use self::checks::{Act, Known};
+use self::checks::{Act, Known, is_gone};
 use super::pick::{self, Picked};
 use super::settings::{menu_row, setting_card};
 use crate::app::App;
@@ -103,6 +103,7 @@ fn facts(frame: &Frame) -> Vec<Fact> {
         .flatten()
         .filter(|newest| newest.latest.is_newer_than(server::VERSION))
         .map(|newest| newest.latest.version)
+        .filter(|version| !app.download_fault(version).is_some_and(|fault| is_gone(&fault)))
         .or_else(|| kept.as_ref().map(|kept| kept.ready.version.clone()));
     let latest = newer.map(|version| fact(Label::ReleaseLatest, version, Tone::Good));
     let downloaded = kept

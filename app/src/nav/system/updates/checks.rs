@@ -10,6 +10,14 @@ use crate::app::App;
 use crate::homebrew::CheckState;
 use crate::language;
 
+/// Withdrawn, or not what was signed: only a check helps.
+pub(super) fn is_gone(fault: &Fault) -> bool {
+    matches!(
+        fault.failure,
+        Failure::SiteMissing | Failure::ReleaseMismatch | Failure::InvalidCiaHeader | Failure::ReplyTooLarge
+    )
+}
+
 /// What is known of one check right now.
 pub(super) enum Known {
     Never,
@@ -103,8 +111,7 @@ impl Act {
         }
         let is_there = match Known::of(app, check, None) {
             Known::Newer(_) => true,
-            // Withdrawn: only a check finds what came after it.
-            Known::NotDownloaded(fault) => fault.failure != Failure::SiteMissing,
+            Known::NotDownloaded(fault) => !is_gone(&fault),
             _ => false,
         };
         Some(if is_there && app.can_update() { Act::Download } else { Act::Check })

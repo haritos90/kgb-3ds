@@ -113,6 +113,7 @@ fn a_withdrawn_release_is_checked_again_and_the_next_one_offered() {
     bench.press(Button::A);
     assert_eq!(shown_on(&mut bench, "KGB"), (NOT_FOUND.into(), Tone::Warn));
     assert_eq!(a_hint(&mut bench).as_deref(), Some("Check"), "its package is gone");
+    assert!(readings(&mut bench).iter().all(|row| row.label != "Latest"), "nobody can have it");
     bench.fake.serve(full_site("99.1.0", &other()));
     let before = bench.asked().len();
     bench.press(Button::A);
@@ -120,4 +121,22 @@ fn a_withdrawn_release_is_checked_again_and_the_next_one_offered() {
     assert_eq!(shown_on(&mut bench, "KGB"), ("99.1.0 available".into(), Tone::Good));
     bench.press(Button::A);
     assert_eq!(bench.app.homebrew.ready().map(|ready| ready.version).as_deref(), Some("99.1.0"));
+}
+
+#[test]
+fn a_package_that_is_not_its_release_is_checked_again() {
+    let mut changed = package();
+    *changed.last_mut().unwrap() ^= 1;
+    let longer = [package(), vec![0]].concat();
+    for (name, served) in [("changed", changed), ("longer", longer), ("no-package", vec![b'<'; 4096])] {
+        let mut site = full_site(NEWER, &other());
+        site.iter_mut().filter(|(url, _)| *url == package_url(NEWER)).for_each(|(_, body)| body.clone_from(&served));
+        let mut bench = page(&format!("notices-{name}"), site);
+        bench.press(Button::A);
+        assert_eq!(a_hint(&mut bench).as_deref(), Some("Download"));
+        bench.press(Button::A);
+        assert_eq!(shown_on(&mut bench, "KGB").1, Tone::Warn, "{name}");
+        assert_eq!(a_hint(&mut bench).as_deref(), Some("Check"), "{name}: it would fail each time");
+        assert!(readings(&mut bench).iter().all(|row| row.label != "Latest"), "{name}");
+    }
 }
