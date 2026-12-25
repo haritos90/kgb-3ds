@@ -52,6 +52,10 @@ impl Nav {
     pub(in crate::nav) fn sheet_input(&mut self, app: &App, mut sheet: Box<Sheet>, keys: &Keys) -> Flow {
         match sheet.input(keys, self.ask_since.elapsed() < CONFIRM_GUARD) {
             Outcome::Closed => return Flow::Stay,
+            Outcome::Nothing => {
+                app.refusals.toast(Toast::NothingToInstall, &[]);
+                return Flow::Stay;
+            }
             Outcome::Install(placings) => {
                 self.store.work.install(app, placings);
                 return Flow::Stay;

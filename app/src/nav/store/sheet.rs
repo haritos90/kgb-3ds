@@ -69,6 +69,8 @@ pub enum Outcome {
     /// It stays, and tries its apps again as listed now.
     Again,
     Closed,
+    /// It closes, as the answers leave nothing to do.
+    Nothing,
     Install(Vec<Placing>),
     Remove(Box<Leaves>),
     /// Takes this added store off.

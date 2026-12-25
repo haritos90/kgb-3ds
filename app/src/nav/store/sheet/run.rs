@@ -166,7 +166,7 @@ impl Run {
         let placings = given.filter_map(|(offered, given)| offered.order(&self.wanted, given));
         // A No may leave a script nothing to do.
         let placings: Vec<Placing> = placings.filter(|placing| !placing.order.plan.steps.is_empty()).collect();
-        if placings.is_empty() { Outcome::Closed } else { Outcome::Install(placings) }
+        if placings.is_empty() { Outcome::Nothing } else { Outcome::Install(placings) }
     }
 
     #[optimize(size)]

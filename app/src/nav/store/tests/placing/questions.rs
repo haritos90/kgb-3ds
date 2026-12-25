@@ -262,12 +262,24 @@ fn an_add_on_that_asks_the_same_words_keeps_an_answer_of_its_own() {
 }
 
 #[test]
+fn answers_that_leave_nothing_to_do_say_so() {
+    let steps = asking_for("Add music?", "/lantern-music.zip");
+    let app = Made { details: script("lantern.3dsx", &steps), ..lantern("") };
+    let mut bench = placed("store-words-nothing", &[app], &[("theme.zip", b"theme")]);
+    run(&mut bench, "Install");
+    prompt(&mut bench);
+    answer(&mut bench, Key::B);
+    assert_eq!((asked(&mut bench), is_untouched(&bench)), (None, true));
+    assert_eq!(bench.toast().as_deref(), Some("Nothing left to install"));
+}
+
+#[test]
 fn a_stores_question_is_left_without_a_run() {
     let mut bench = placed("store-words-left", &[with_steps(&asking_for("Go on?", "/a"))], &[]);
     run(&mut bench, "Install");
     assert_eq!(prompt(&mut bench).alternative.map(|command| command.label).as_deref(), Some("Cancel"));
     answer(&mut bench, Key::X);
-    assert_eq!((asked(&mut bench), is_untouched(&bench)), (None, true));
+    assert_eq!((asked(&mut bench), is_untouched(&bench), bench.toast()), (None, true, None));
 }
 
 #[test]

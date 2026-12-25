@@ -29,6 +29,12 @@ pub fn noted() -> Vec<(&'static str, Noted)> {
         text: super::fill(Label::ToastButtonsWait, &[]),
         tone: Tone::Warn,
     };
+    let store = Noted {
+        top: super::tops().into_iter().find(|(name, _)| *name == "store-list").unwrap().1,
+        bottom: super::bottoms().into_iter().find(|(name, _)| *name == "store-panel").unwrap().1,
+        text: super::fill(Label::ToastNothingToInstall, &[]),
+        tone: Tone::Plain,
+    };
     let long = "Moonlit Keep - Symphony of the Dusk (USA) [T-En by Gemini v1.1].cia";
     vec![
         ("browse-refused-folder-missing", said(Label::ToastFolderMissing, "/roms/gba/translations", Tone::Bad)),
@@ -46,6 +52,7 @@ pub fn noted() -> Vec<(&'static str, Noted)> {
         ("browse-refused-undo-nothing", said(Label::ToastNothingToUndo, "", Tone::Plain)),
         ("browse-refused-undo", said(Label::ToastNotUndone, "no longer in the undo space", Tone::Bad)),
         ("settings-refused-pins", settings),
+        ("store-nothing-to-install", store),
         ("home-buttons-wait", waits),
     ]
 }

@@ -1606,6 +1606,7 @@ toast_not_started	BODY	300	43	Not started: {}
 toast_not_opened	BODY	300	43	Not opened: {}
 toast_folder_not_read	BODY	300	43	Folder not read: {}
 toast_nothing_to_undo	BODY	300	43	Nothing to undo here
+toast_nothing_to_install	BODY	300	43	Nothing left to install
 toast_console_only	BODY	300	43	Only on the console
 toast_not_undone	BODY	300	43	Not undone: {}
 toast_tickets_kept	BODY	300	43	Kept {}: not readable whole
