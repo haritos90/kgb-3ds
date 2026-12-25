@@ -268,6 +268,34 @@ fn a_job_elsewhere_during_a_count_leaves_every_number_as_on_the_card() {
 }
 
 #[test]
+fn a_job_inside_corrects_a_folder_read_again_before_it() {
+    let (mut bench, spy) = next_run("music-card-reread", &["Genre/a.wav", "Genre/b.wav", "y.wav"]);
+    read_ahead(&mut bench);
+    bench.tap(Touch::Tab(Tab::Music));
+    settle(&mut bench);
+    let head = |bench: &mut Bench| counts(bench)[..2].to_vec();
+    assert_eq!(head(&mut bench), ["3 songs", "2 songs"]);
+    bench.tap(Touch::Tab(Tab::Home));
+
+    // The folder is read again, and the result waits.
+    bench.fake.lanes_apart.store(true, Ordering::Relaxed);
+    spy.write_all("/music/z.wav", &wav()).unwrap();
+    ended(&bench.app.state, Kind::Upload, "/music/z.wav");
+    bench.nav.tick(&bench.app, true);
+    bench.fake.workers.settle();
+    assert!(bench.nav.music.reading.has_result());
+    spy.write_all("/music/Genre/c.wav", &wav()).unwrap();
+    ended(&bench.app.state, Kind::Upload, "/music/Genre/c.wav");
+    bench.nav.tick(&bench.app, true);
+
+    bench.tap(Touch::Tab(Tab::Music));
+    settle(&mut bench);
+    assert_eq!(head(&mut bench), ["5 songs", "3 songs"], "the music folder and Genre");
+    let stored = ["/music", "/music/Genre"].map(|path| bench.app.dirs.find(path).map(|stats| stats.recursive_songs));
+    assert_eq!(stored, [Some(5), Some(3)]);
+}
+
+#[test]
 fn a_change_of_the_apps_own_is_counted_on_the_card() {
     let (mut bench, spy) =
         next_run("music-card-own", &["Radios/StationA/a.wav", "Radios/StationB/b.wav", "Rock/c.wav"]);

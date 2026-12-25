@@ -394,6 +394,7 @@ impl State {
                 self.is_missing = is_missing;
                 self.progress.is_capped_read = is_capped;
                 self.progress.needs_resort = listing.has_unprobed_songs();
+                self.progress.needs_sync = true;
                 self.listing = Some(listing);
                 self.rebuild_view();
                 if self.music_view == MusicView::Folders {

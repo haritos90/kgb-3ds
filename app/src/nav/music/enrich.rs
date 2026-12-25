@@ -40,7 +40,7 @@ pub(super) struct ProgressState {
     counting: Option<Place>,
     pub(super) needs_resort: bool,
     pub(super) is_capped_read: bool,
-    /// A kept listing opened; `dirs` may hold newer counts.
+    /// Set with a listing; `dirs` may hold newer counts.
     pub(super) needs_sync: bool,
 }
 
