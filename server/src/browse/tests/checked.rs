@@ -146,6 +146,21 @@ fn a_folder_that_cannot_be_read_loses_its_count_and_those_above_are_counted_agai
 }
 
 #[test]
+fn hidden_folders_and_those_past_the_deepest_level_are_not_counted() {
+    let fs = card_dir("checked-depth");
+    let deepest = (1..=COUNT_DEPTH_MAX).map(|n| format!("d{n}")).collect::<Vec<_>>().join("/");
+    for path in ["top.wav", "Radios/a.wav", "Radios/Inland/b.wav", "Radios/.hidden/no.wav", "Empty/A/notes.txt"] {
+        put(&fs, &format!("/music/d1/{path}"), b"x");
+    }
+    put(&fs, &format!("/music/{deepest}/inside.wav"), b"x");
+    put(&fs, &format!("/music/{deepest}/below/no.wav"), b"x");
+    let dirs = DirStatsCache::default();
+    assert_eq!(counted(&fs, "/music/d1", &dirs).0, 4);
+    assert_eq!(dirs.find("/music/d1/Radios").map(|stats| stats.recursive_songs), Some(2));
+    assert_eq!(dirs.find("/music/d1/Empty").map(|stats| stats.recursive_songs), Some(0));
+}
+
+#[test]
 fn a_listed_folder_is_checked_only_without_folders_inside() {
     let dirs = DirStatsCache::default();
     dirs.reconcile_direct("/music/Rock", 2, 3, false, dirs.epoch());

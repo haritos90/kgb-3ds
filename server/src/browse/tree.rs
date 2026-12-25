@@ -272,12 +272,6 @@ impl DirStatsCache {
         self.find(path).filter(|stats| !stats.is_dirty).map(|stats| stats.direct_items)
     }
 
-    /// Whether `path` or any descendant is cached as a directory.
-    pub fn has_dir(&self, path: &str) -> bool {
-        let inner = self.inner.locked();
-        inner.dirs.values().any(|stored| matches_scope(&stored.path, path))
-    }
-
     /// Stores walked stats unless a mutation bumped `epoch`.
     pub fn put_walked(&self, path: String, stats: DirStats, since: u64) {
         if !path.starts_with('/') {

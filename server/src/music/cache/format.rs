@@ -3,8 +3,7 @@
 use std::fmt::Display;
 use std::str::Split;
 
-use super::{Cached, FolderCount, Row, RowKind};
-use crate::card::FOLDER_ENTRIES_MAX;
+use super::{Cached, Row};
 use crate::music::tags::Tags;
 use crate::music::{Codec, Format, UNSUPPORTED};
 
@@ -14,6 +13,7 @@ const END: &str = "end";
 const FIELD: char = '\t';
 const SONG: &str = "s";
 const UNPLAYABLE: &str = "u";
+/// Folder counts, once kept here too; read past.
 const FOLDER: &str = "c";
 /// Longest card path stored as a cache key.
 pub(super) const PATH_BYTES_MAX: usize = 1024;
@@ -72,11 +72,11 @@ fn encode_row(row: &Row) -> Option<String> {
     if !is_cacheable_path(&row.path) {
         return None;
     }
-    let line = match &row.kind {
-        RowKind::Entry { size, entry: Cached::Song { tags, format } } => {
+    let line = match &row.entry {
+        Cached::Song { tags, format } => {
             let mut line = Line::new(SONG)
                 .escaped(&row.path)
-                .plain(*size)
+                .plain(row.size)
                 .plain(row.modified)
                 .plain(format.codec.name())
                 .plain(format.rate)
@@ -93,16 +93,8 @@ fn encode_row(row: &Row) -> Option<String> {
             }
             line.0
         }
-        RowKind::Entry { size, entry: Cached::Unplayable { format } } => {
-            Line::new(UNPLAYABLE).escaped(&row.path).plain(*size).plain(row.modified).plain(*format).0
-        }
-        RowKind::Folder(count) => {
-            Line::new(FOLDER)
-                .escaped(&row.path)
-                .plain(row.modified)
-                .plain(count.songs)
-                .plain(u8::from(count.is_capped))
-                .0
+        Cached::Unplayable { format } => {
+            Line::new(UNPLAYABLE).escaped(&row.path).plain(row.size).plain(row.modified).plain(*format).0
         }
     };
     Some(line)
@@ -231,10 +223,10 @@ fn decode_row(line: &str) -> Option<Row> {
     if !is_cacheable_path(&path) {
         return None;
     }
-    let (modified, kind) = match tag {
+    let size: u64 = fields.number();
+    let modified: u64 = fields.number();
+    let entry = match tag {
         SONG => {
-            let size: u64 = fields.number();
-            let modified: u64 = fields.number();
             let codec = parse_codec(fields.raw())?;
             let rate: u32 = fields.number();
             let channels: u8 = fields.number();
@@ -247,34 +239,15 @@ fn decode_row(line: &str) -> Option<Row> {
             if rate == 0 || channels == 0 || disc == Some(0) || track == Some(0) {
                 return None;
             }
-            let entry = Cached::Song {
+            Cached::Song {
                 tags: Tags { title, artist, album_artist, album, track, disc },
                 format: Format { codec, rate, channels, kbps, frames },
-            };
-            (modified, RowKind::Entry { size, entry })
-        }
-        UNPLAYABLE => {
-            let size: u64 = fields.number();
-            let modified: u64 = fields.number();
-            let entry = Cached::Unplayable { format: parse_format(fields.raw())? };
-            (modified, RowKind::Entry { size, entry })
-        }
-        FOLDER => {
-            let modified: u64 = fields.number();
-            let songs: usize = fields.number();
-            let is_capped = match fields.raw() {
-                "0" => false,
-                "1" => true,
-                _ => return None,
-            };
-            if songs > FOLDER_ENTRIES_MAX {
-                return None;
             }
-            (modified, RowKind::Folder(FolderCount { songs, is_capped }))
         }
+        UNPLAYABLE => Cached::Unplayable { format: parse_format(fields.raw())? },
         _ => return None,
     };
-    fields.is_done().then_some(Row { path, modified, kind })
+    fields.is_done().then_some(Row { path, size, modified, entry })
 }
 
 /// Decodes a cache file; none when damaged or unknown version.
@@ -294,25 +267,9 @@ pub(super) fn decode(bytes: &[u8], limit: usize) -> Option<Vec<Row>> {
     let is_known = head.next()? == MAGIC && head.next()?.parse::<u32>().ok()? == FORMAT && head.next().is_none();
     let lines: Vec<&str> = lines.collect();
     (is_known && lines.len() == count).then_some(())?;
-    let rows: Vec<Row> = lines.into_iter().map(decode_row).collect::<Option<_>>()?;
-    let entry_count = rows.iter().filter(|row| matches!(row.kind, RowKind::Entry { .. })).count();
-    let folder_count = rows.len() - entry_count;
-    let mut skip_entries = entry_count.saturating_sub(limit);
-    let mut skip_folders = folder_count.saturating_sub(limit);
-    let kept = rows
-        .into_iter()
-        .filter(|row| {
-            let skip = match row.kind {
-                RowKind::Entry { .. } => &mut skip_entries,
-                RowKind::Folder(_) => &mut skip_folders,
-            };
-            if *skip > 0 {
-                *skip -= 1;
-                false
-            } else {
-                true
-            }
-        })
-        .collect();
-    Some(kept)
+    let is_folder = |line: &&str| line.split(FIELD).next() == Some(FOLDER);
+    let mut rows: Vec<Row> =
+        lines.into_iter().filter(|line| !is_folder(line)).map(decode_row).collect::<Option<_>>()?;
+    rows.drain(..rows.len().saturating_sub(limit));
+    Some(rows)
 }

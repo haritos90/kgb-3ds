@@ -361,45 +361,24 @@ fn concurrent_forget_epoch_blocks_stale_put() {
 }
 
 #[test]
-fn debounced_writes_and_folder_counts_round_trip_and_invalidate_ancestors() {
-    let fs = card("cache-counts-debounce");
+fn writes_collect_until_a_batch_is_saved() {
+    let fs = card("cache-debounce");
     let cache = Cache::default();
     cache.load(&fs);
-    for n in 0..FLUSH_BATCH - 1 {
-        cache.put(format!("/music/s{n}.mp3"), 10, 1, song(&format!("S{n}"), "", "", None, Codec::Mp3));
+    for n in 0..FLUSH_BATCH {
         assert!(!cache.should_save(), "below batch threshold at {n}");
+        cache.put(format!("/music/s{n}.mp3"), 10, 1, song(&format!("S{n}"), "", "", None, Codec::Mp3));
     }
-    let epoch = cache.epoch();
-    let radios = FolderCount { songs: 4, is_capped: false };
-    let coastal = FolderCount { songs: 2, is_capped: false };
-    let big = FolderCount { songs: 2000, is_capped: true };
-    let radio_trap = FolderCount { songs: 1, is_capped: false };
-    cache.put_folder_count_if_current("/music/Radios".into(), 100, radios, epoch);
     assert!(cache.should_save(), "reached FLUSH_BATCH writes");
-    cache.put_folder_count_if_current("/music/Radios/Coastal".into(), 101, coastal, epoch);
-    cache.put_folder_count_if_current("/music/Big".into(), 102, big, epoch);
-    cache.put_folder_count_if_current("/music/Radio".into(), 103, radio_trap, epoch);
     assert!(cache.save(&fs).unwrap());
     assert!(!cache.should_save() && cache.pending_writes() == 0);
+}
 
-    // Persisted counts reload and respect mtime + pre-load ancestor invalidation.
-    let reloaded = Cache::default();
-    reloaded.forget("/music/Radios/Coastal/new.mp3");
-    reloaded.load(&fs);
-    assert_eq!(reloaded.find_folder_count("/music/Radios", 100), None, "ancestor evicted");
-    assert_eq!(reloaded.find_folder_count("/music/Radios/Coastal", 101), None, "parent evicted");
-    assert_eq!(reloaded.find_folder_count("/music/Big", 102), Some(big), "sibling kept");
-    assert_eq!(reloaded.find_folder_count("/music/Big", 999), None, "mtime change misses");
-    assert_eq!(reloaded.find_folder_count("/music/Radio", 103), Some(radio_trap), "prefix trap kept");
-
-    // Reconciling a stale child updates it and drops its ancestor.
-    let epoch = reloaded.epoch();
-    reloaded.put_folder_count_if_current("/music/Radios".into(), 100, radios, epoch);
-    reloaded.put_folder_count_if_current("/music/Radios/Coastal".into(), 101, coastal, epoch);
-    let updated = FolderCount { songs: 3, is_capped: false };
-    reloaded.reconcile_folder_count("/music/Radios/Coastal", updated, epoch);
-    assert_eq!(reloaded.find_folder_count("/music/Radios/Coastal", 101), Some(updated));
-    assert_eq!(reloaded.find_folder_count("/music/Radios", 100), None, "ancestor cleared on reconcile");
+#[test]
+fn a_file_with_folder_counts_still_gives_its_songs() {
+    let old = signed("music\t2\nc\t/music/Radios\t5\t12\t0\nu\t/music/a.mp3\t10\t7\tMP3\nc\t/music\t5\t13\t1\n", 3);
+    let rows = decode(&old, 1).unwrap();
+    assert_eq!(rows.iter().map(|row| row.path.as_str()).collect::<Vec<_>>(), ["/music/a.mp3"]);
 }
 
 #[test]
@@ -409,11 +388,7 @@ fn tsv_edge_cases_cover_empty_escaped_paths_crlf_and_lone_backslash() {
     assert!(rows.is_empty());
 
     let tricky_path = "/music/a\tb\\c\nd\re.mp3";
-    let tricky = Row {
-        path: tricky_path.into(),
-        modified: 77,
-        kind: RowKind::Entry { size: 42, entry: Cached::Unplayable { format: "MP3" } },
-    };
+    let tricky = Row { path: tricky_path.into(), size: 42, modified: 77, entry: Cached::Unplayable { format: "MP3" } };
     let encoded = encode(&[tricky], FILE_BYTES_MAX as usize);
     let decoded = decode(encoded.as_bytes(), ENTRIES_MAX).unwrap();
     assert_eq!(decoded.len(), 1);
@@ -486,7 +461,7 @@ fn album_artist_round_trips_and_legacy_rows_without_column_load() {
     let rows = decode(&legacy, ENTRIES_MAX).unwrap();
     assert_eq!(rows.len(), 2);
     for row in rows {
-        let RowKind::Entry { entry: Cached::Song { tags, .. }, .. } = row.kind else { panic!("expected song") };
+        let Cached::Song { tags, .. } = row.entry else { panic!("expected song") };
         assert!(tags.album_artist.is_empty());
     }
     let extra = signed("music\t2\ns\t/music/x.mp3\t10\t0\tMP3\t44100\t2\t320\t\t1\t1\tT\tA\tB\tAA\tX\n", 1);

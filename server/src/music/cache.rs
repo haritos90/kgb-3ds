@@ -1,4 +1,4 @@
-//! Song heads and folder counts cached on the card.
+//! Song heads cached on the card.
 
 mod format;
 mod inner;
@@ -18,7 +18,7 @@ use crate::paths;
 use crate::platform::Fs;
 use crate::storage::MUSIC_FILE;
 use format::{decode, encode, is_cacheable_path};
-use inner::{Inner, affects_folder, fold_key, matches_scope, merge_loaded};
+use inner::{Inner, Stored, fold_key, matches_scope, merge_loaded};
 
 /// Most song heads kept in memory and on the card.
 pub const ENTRIES_MAX: usize = 8_000;
@@ -34,24 +34,12 @@ pub enum Cached {
     Unplayable { format: &'static str },
 }
 
-/// Cached recursive playable song count for one folder.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct FolderCount {
-    pub songs: usize,
-    pub is_capped: bool,
-}
-
-/// Payload encoded to or decoded from one cache file row.
-pub(super) enum RowKind {
-    Entry { size: u64, entry: Cached },
-    Folder(FolderCount),
-}
-
 /// A row encoded to or decoded from the cache file.
 pub(super) struct Row {
     pub(super) path: String,
+    pub(super) size: u64,
     pub(super) modified: u64,
-    pub(super) kind: RowKind,
+    pub(super) entry: Cached,
 }
 
 /// Result of reading and decoding the card file unlocked.
@@ -78,7 +66,7 @@ impl Default for Cache {
 }
 
 impl Cache {
-    /// Empty cache bounded to `limit` songs and `limit` counts.
+    /// Empty cache bounded to `limit` songs.
     pub fn with_limit(limit: usize) -> Cache {
         Cache::with_bounds(limit, FILE_BYTES_MAX as usize)
     }
@@ -261,63 +249,13 @@ impl Cache {
         inner.insert(path, size, modified, entry, self.limit);
     }
 
-    /// Cached recursive count for `path` at `modified`.
-    pub fn find_folder_count(&self, path: &str, modified: u64) -> Option<FolderCount> {
-        let key = fold_key(path);
-        let mut inner = self.inner.locked();
-        let matches = inner.counts.get(&key).is_some_and(|stored| stored.modified == modified);
-        if !matches {
-            return None;
-        }
-        let stamp = inner.tick();
-        let stored = inner.counts.get_mut(&key)?;
-        stored.stamp = stamp;
-        Some(stored.count)
-    }
-
-    /// Keeps `count` for `path` unless `forget` ran since `since`.
-    pub fn put_folder_count_if_current(&self, path: String, modified: u64, count: FolderCount, since: u64) {
-        if !is_cacheable_path(&path) {
-            return;
-        }
-        let mut inner = self.inner.locked();
-        if inner.forget_epoch != since {
-            return;
-        }
-        inner.insert_count(path, modified, count, self.limit);
-    }
-
-    /// Updates `path`'s cached count when stale and drops affected ancestors.
-    pub fn reconcile_folder_count(&self, path: &str, count: FolderCount, since: u64) {
-        let key = fold_key(path);
-        let mut inner = self.inner.locked();
-        if inner.forget_epoch != since {
-            return;
-        }
-        let changed = inner.counts.get(&key).is_some_and(|stored| stored.count != count);
-        if !changed {
-            return;
-        }
-        let stamp = inner.tick();
-        if let Some(stored) = inner.counts.get_mut(&key) {
-            stored.count = count;
-            stored.stamp = stamp;
-        }
-        let before = inner.counts.len();
-        inner.counts.retain(|_, stored| paths::is_same(&stored.path, path) || !matches_scope(path, &stored.path));
-        let dropped = before - inner.counts.len();
-        inner.note_change(1 + dropped);
-    }
-
-    /// Drops entries and affected folder counts at `path`.
+    /// Drops the entries at `path`.
     pub fn forget(&self, path: &str) {
         let mut inner = self.inner.locked();
         inner.forget_epoch += 1;
-        let before_entries = inner.entries.len();
+        let before = inner.entries.len();
         inner.entries.retain(|_, stored| !matches_scope(&stored.path, path));
-        let before_counts = inner.counts.len();
-        inner.counts.retain(|_, stored| !affects_folder(&stored.path, path));
-        let dropped = (before_entries - inner.entries.len()) + (before_counts - inner.counts.len());
+        let dropped = before - inner.entries.len();
         if dropped > 0 {
             inner.note_change(dropped);
         }
@@ -335,19 +273,9 @@ impl Cache {
             if !inner.is_loaded || !inner.is_dirty {
                 return Ok(false);
             }
-            let mut ordered: Vec<(u64, Row)> = Vec::with_capacity(inner.entries.len() + inner.counts.len());
-            ordered.extend(inner.entries.values().map(|stored| {
-                let kind = RowKind::Entry { size: stored.size, entry: stored.entry.clone() };
-                (stored.stamp, Row { path: stored.path.clone(), modified: stored.modified, kind })
-            }));
-            ordered.extend(inner.counts.values().map(|stored| {
-                (
-                    stored.stamp,
-                    Row { path: stored.path.clone(), modified: stored.modified, kind: RowKind::Folder(stored.count) },
-                )
-            }));
-            ordered.sort_by_key(|(stamp, _)| *stamp);
-            let rows: Vec<Row> = ordered.into_iter().map(|(_, row)| row).collect();
+            let mut ordered: Vec<&Stored> = inner.entries.values().collect();
+            ordered.sort_by_key(|stored| stored.stamp);
+            let rows: Vec<Row> = ordered.into_iter().map(Stored::row).collect();
             (inner.generation, inner.pending_writes, rows)
         };
         let (generation, saved_writes, rows) = snapshot;

@@ -1,7 +1,7 @@
 use std::sync::atomic::AtomicBool;
 
 use super::*;
-use crate::browse::{DirStats, DirStatsCache};
+use crate::browse::DirStats;
 use crate::music::tests::{put, tone, wav};
 
 /// Probes every ask, in as many batches as needed.
@@ -202,9 +202,9 @@ fn background_probing_persists_real_mtime_when_list_omits_mtime() {
     assert_eq!(fs.opens.load(AtomicOrdering::Relaxed), opens_before);
     assert!(second.listing.songs.iter().any(|song| song.name == "a.wav" && song.is_probed()));
 
-    // Synchronous read_cached persists real mtime for b.wav only.
+    // Reading the rest persists the real mtime for b.wav only.
     let mtimes_before = fs.mtime_calls.load(AtomicOrdering::Relaxed);
-    let full = read_cached(&fs, "/music", &songs, &|| {}).unwrap();
+    let full = read(&fs, "/music", &songs).unwrap();
     assert_eq!(full.songs.len(), 2);
     assert_eq!(fs.mtime_calls.load(AtomicOrdering::Relaxed), mtimes_before + 1);
     assert!(songs.find("/music/b.wav", size, real_ts).is_some());

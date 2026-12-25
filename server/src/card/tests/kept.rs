@@ -62,7 +62,7 @@ fn the_caches_of_songs_folders_and_titles_are_found() {
     songs.load(&fs);
     folders.load(&fs);
     titles.restore(&fs, 1);
-    let found = (songs.peek("/music/a.mp3").is_some(), folders.has_dir("/music"), titles.of(&build).is_some());
+    let found = (songs.peek("/music/a.mp3").is_some(), folders.find("/music").is_some(), titles.of(&build).is_some());
     assert_eq!(found, (true, true, true));
 }
 

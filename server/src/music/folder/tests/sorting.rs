@@ -70,7 +70,7 @@ fn natural_numeric_sorting_orders_names_and_is_transitive() {
     for other in ["Bonus 10.m4a", "Bonus 2.m4a", "Bonus 1.m4a"] {
         put(&fs, &format!("/music/{other}"), b"aac");
     }
-    let listing = read(&fs, "/music", &|| {}).unwrap();
+    let listing = read(&fs, "/music", &Cache::default()).unwrap();
     let folders: Vec<&str> = listing.folders.iter().map(|folder| folder.name.as_str()).collect();
     let songs: Vec<&str> = listing.songs.iter().map(|song| song.name.as_str()).collect();
     let others: Vec<&str> = listing.others.iter().map(|other| other.name.as_str()).collect();
@@ -105,7 +105,7 @@ fn multi_disc_and_mixed_album_folders_sort_without_interleaving() {
     }
     cache.save(&fs).unwrap();
     let reloaded = Cache::default();
-    let double = read_cached(&fs, "/music/double", &reloaded, &|| {}).unwrap();
+    let double = read(&fs, "/music/double", &reloaded).unwrap();
     let order: Vec<&str> = double.songs.iter().map(|song| song.name.as_str()).collect();
     assert_eq!(order, ["d1t1.wav", "d1t2.wav", "d1t10.wav", "d2t1.wav", "d2t2.wav", "bonus.wav"]);
 
@@ -125,7 +125,7 @@ fn multi_disc_and_mixed_album_folders_sort_without_interleaving() {
         let tags = Tags { title: name.into(), album: album.into(), track, disc, ..Tags::default() };
         reloaded.put(path, sound.len() as u64, modified, Cached::Song { tags, format });
     }
-    let listing = read_cached(&fs, "/music/mixed", &reloaded, &|| {}).unwrap();
+    let listing = read(&fs, "/music/mixed", &reloaded).unwrap();
     let order: Vec<&str> = listing.songs.iter().map(|song| song.name.as_str()).collect();
     assert_eq!(order, ["a1.wav", "a2.wav", "b1.wav", "b_d2.wav", "loose_2.wav", "loose_10.wav"]);
 }
