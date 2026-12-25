@@ -62,8 +62,9 @@ impl Runtime {
         !self.stopped.swap(true, Ordering::AcqRel)
     }
 
+    /// Whether no request may start, stopped or ending.
     pub fn is_stopped(&self) -> bool {
-        self.stopped.load(Ordering::Acquire)
+        self.stopped.load(Ordering::Acquire) || self.system.is_ending()
     }
 
     /// Set once stopped; idle waits end on it.

@@ -91,6 +91,10 @@ pub(crate) fn answer(runtime: &Runtime, connection: &mut Connection, let_in: &dy
             return Next::Close;
         }
     };
+    // It came to a kept connection, which closes unanswered.
+    if runtime.is_stopped() {
+        return Next::Close;
+    }
     let target = Target::of(&request);
     let area = target.area();
     let realm = target.realm(area, &request);

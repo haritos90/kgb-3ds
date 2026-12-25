@@ -290,13 +290,20 @@ impl Drop for Held {
     }
 }
 
+/// Set once the screen thread panicked, which ends the app.
+static ENDING: AtomicBool = AtomicBool::new(false);
+
+pub fn is_ending() -> bool {
+    ENDING.load(Ordering::Acquire)
+}
+
 /// Keeps every panic; the screen thread's shows, on lit screens.
 pub fn hook_panics() {
     crash::name_thread(crash::SCREEN);
     ctru::set_panic_hook(true);
     let applet = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
-        crash::keep(info, bare::rest, bare::add_panic);
+        crash::keep(info, &ENDING, bare::rest, bare::add_panic);
         if crash::is_screen() {
             camera::suspend();
             BACKLIGHT.clear(light);

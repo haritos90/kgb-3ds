@@ -2,6 +2,7 @@
 
 use std::io::Read;
 use std::net::{Shutdown, TcpListener};
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use server::platform::Worker;
@@ -34,6 +35,24 @@ fn a_halt_lets_every_thread_end_and_frees_the_port() {
     let mut rest = Vec::new();
     quiet.input.read_to_end(&mut rest).unwrap();
     assert!(rest.is_empty());
+}
+
+#[test]
+fn an_ending_app_starts_no_request_and_ends_those_begun() {
+    let fixture = Fixture::new();
+    let (mut kept, mut begun) = (fixture.connect(), fixture.connect());
+    assert_eq!(kept.request("GET", "/:api/info", &[], b"").status, 200);
+    begun.send(b"PUT /begun.txt HTTP/1.1\r\nHost: localhost\r\nContent-Length: 4\r\n\r\nab");
+    wait_until(|| fixture.state.transfer_count() == 1);
+    fixture.system.is_ending.store(true, Ordering::Release);
+    // The new one first: the listener may then close.
+    for (name, mut client) in [("new", fixture.connect()), ("kept", kept)] {
+        assert!(client.try_request("MKCOL", "/late", &[], b"").is_none(), "{name}: answered");
+        assert!(!fixture.root.join("late").exists(), "{name}: made");
+    }
+    begun.send(b"cd");
+    assert_eq!(begun.response(false).status, 201);
+    assert_eq!(std::fs::read(fixture.root.join("begun.txt")).unwrap(), b"abcd");
 }
 
 #[test]

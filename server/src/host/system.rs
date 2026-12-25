@@ -78,6 +78,8 @@ pub struct HostSystem {
     pub is_behind_home: AtomicBool,
     /// When set, no secret can be made.
     pub fail_random: AtomicBool,
+    /// When set, the app only ends: no request starts.
+    pub is_ending: AtomicBool,
     /// The address the server listens on.
     pub listens_on: Ipv4Addr,
     /// The play history; none is unreadable.
@@ -141,6 +143,7 @@ impl Default for HostSystem {
             fail_twl_nand: AtomicBool::new(false),
             is_behind_home: AtomicBool::new(false),
             fail_random: AtomicBool::new(false),
+            is_ending: AtomicBool::new(false),
             listens_on: Ipv4Addr::UNSPECIFIED,
             plays: Mutex::default(),
             is_reading: false,
@@ -280,6 +283,9 @@ impl Console for HostSystem {
     }
     fn live(&self) -> Option<Live> {
         self.live.clone()
+    }
+    fn is_ending(&self) -> bool {
+        self.is_ending.load(Ordering::Acquire)
     }
 }
 

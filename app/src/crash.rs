@@ -78,7 +78,11 @@ pub fn next_at(size: u64) -> u64 {
 
 /// Hands `write` a panic's record; no heap, lock or panic.
 #[inline(never)]
-pub fn keep(info: &PanicHookInfo<'_>, rest: impl FnMut(), write: impl FnOnce(&[u8])) {
+pub fn keep(info: &PanicHookInfo<'_>, ending: &AtomicBool, rest: impl FnMut(), write: impl FnOnce(&[u8])) {
+    // Before the slow card, so no request starts meanwhile.
+    if is_screen() {
+        ending.store(true, Ordering::Release);
+    }
     let record = Record::of(info, THREAD.get().unwrap_or(UNNAMED));
     // Out of turn it would write over another's record.
     let Some(_turn) = Turn::take(&BUSY, rest) else { return };

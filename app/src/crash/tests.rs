@@ -17,6 +17,8 @@ use crate::whole::FsExt;
 thread_local! {
     /// Where this thread's panics go; none leaves them be.
     static FILE: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
+    /// Whether this thread's last panic, once written, ended the app.
+    static HAS_ENDED: Cell<bool> = const { Cell::new(false) };
     /// What a panic of this thread does while it waits.
     static REST: RefCell<Box<dyn FnMut()>> = RefCell::new(Box::new(thread::yield_now));
 }
@@ -44,7 +46,14 @@ fn hooked(name: &str) -> PathBuf {
     HOOKED.call_once(|| {
         let before = panic::take_hook();
         panic::set_hook(Box::new(move |info| match own_file() {
-            Some(file) => keep(info, || REST.with_borrow_mut(|rest| rest()), |record| add(&file, record)),
+            Some(file) => {
+                let ending = AtomicBool::new(false);
+                let write = |record: &[u8]| {
+                    HAS_ENDED.set(ending.load(Ordering::Acquire));
+                    add(&file, record);
+                };
+                keep(info, &ending, || REST.with_borrow_mut(|rest| rest()), write);
+            }
             None => before(info),
         }));
     });
@@ -129,6 +138,16 @@ fn panics_of_a_worker_and_the_screen_thread_are_told_once_at_the_next_start() {
     assert!(told(&sd).is_empty(), "told again");
     panics("panics-told", || panic!("another"));
     assert_eq!(told(&sd).len(), 1, "only the new one is told");
+}
+
+#[test]
+fn only_the_screens_panic_ends_the_app_and_before_the_card_is_written() {
+    let _sd = console("panics-ending");
+    for (name, is_last) in [(SCREEN, true), (Worker::Lane.as_str(), false), (SCREEN, true)] {
+        name_thread(name);
+        panics("panics-ending", || panic!("no picture"));
+        assert_eq!(HAS_ENDED.get(), is_last, "{name}");
+    }
 }
 
 #[test]

@@ -6,7 +6,7 @@ use super::{
     AssertUnwindSafe, Failure, HOME, IO_STACK_BYTES, LISTEN_STACK_BYTES, LockExt, MAIN_CORE, NET_STACK_BYTES,
     NEW_3DS_CORE, Note, Ordering, Plat, PlayEvent, Restart, SERVICE_STACK_BYTES, SOUND_STACK_BYTES,
     STANDING_STACK_BYTES, Ticket, Tracked, am, battery, catch_unwind, clock_mhz, content, dns_servers, http, ip,
-    nand_space, panic_text, plays, poll, save, sockets, thread, tickets, twl_space, wifi, wifi_bars,
+    nand_space, panic_text, plays, poll, power, save, sockets, thread, tickets, twl_space, wifi, wifi_bars,
 };
 use crate::crash;
 use crate::language;
@@ -179,6 +179,10 @@ impl Console for Plat {
 
     fn twl_space(&self) -> Option<Space> {
         twl_space()
+    }
+
+    fn is_ending(&self) -> bool {
+        power::is_ending()
     }
 
     fn power(&self, action: Power) -> io::Result<()> {

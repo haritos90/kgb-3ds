@@ -317,7 +317,7 @@ impl Client {
         self.response(method == "HEAD")
     }
     /// The reply, or none if the server closed the connection.
-    fn try_request(&mut self, method: &str, path: &str, headers: &[(&str, &str)], body: &[u8]) -> Option<Response> {
+    pub fn try_request(&mut self, method: &str, path: &str, headers: &[(&str, &str)], body: &[u8]) -> Option<Response> {
         self.send_request(method, path, headers, body);
         self.try_response(method == "HEAD")
     }

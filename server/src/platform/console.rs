@@ -132,6 +132,10 @@ pub trait Console: Send + Sync {
     fn live(&self) -> Option<Live> {
         None
     }
+    /// Whether the app only ends now: no request starts.
+    fn is_ending(&self) -> bool {
+        false
+    }
     /// Runs after the app has shut down cleanly.
     fn power(&self, _action: Power) -> io::Result<()> {
         Err(io::ErrorKind::Unsupported.into())
