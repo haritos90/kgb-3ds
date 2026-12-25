@@ -128,6 +128,33 @@ fn a_yes_to_a_move_is_none_to_an_archive_before_it() {
 }
 
 #[test]
+fn undo_brings_back_a_file_an_archive_covered_before_it_moved() {
+    let unpack = extract(&["file", "/a.zip", "input", "", "output", "/app/"]);
+    let cases = [("file", ["old", "/app/x", "new", "/3ds/x"]), ("folder", ["old", "/app", "new", "/3ds/app"])];
+    for (test, fields) in &cases {
+        for is_newest_first in [true, false] {
+            let rig = rig(&format!("undone-after-move-{test}-{is_newest_first}"));
+            rig.serve("/a.zip", &zip(&[("x", b"new")]));
+            rig.put("app/x", "mine");
+            rig.run(&[ARCHIVE, unpack, DELETE_ARCHIVE, ("move", &fields[..])]).unwrap();
+            assert!(!rig.card().iter().any(|line| line.ends_with("=mine")), "{test}");
+            let mut entries: Vec<u32> =
+                undo::entries(rig.fs.as_ref(), &rig.state).unwrap().iter().map(|entry| entry.id).collect();
+            assert_eq!(entries.len(), 2, "{test}: the old file, and the move");
+            if is_newest_first {
+                entries.reverse();
+            }
+            for entry in entries {
+                undo::restore(rig.fs.as_ref(), &rig.state, entry).unwrap();
+            }
+            let card = rig.card();
+            assert_eq!(card.iter().filter(|line| line.ends_with("=mine")).count(), 1, "{test}: {card:?}");
+            assert!(!is_newest_first || card.contains(&"app/x=mine".into()), "{test}: {card:?}");
+        }
+    }
+}
+
+#[test]
 fn a_file_moved_into_a_folder_that_was_kept_is_asked_about() {
     let other = ("downloadFile", &["file", "https://example.com/b.zip", "output", "/b.zip"][..]);
     let delete_other = ("deleteFile", &["file", "/b.zip"][..]);

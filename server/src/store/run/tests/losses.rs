@@ -115,6 +115,21 @@ fn undo_is_promised_only_when_it_can_take_the_file() {
 }
 
 #[test]
+fn a_file_kept_at_the_end_tells_the_loss_of_the_one_it_covers() {
+    let rig = rig("lost-at-the-end");
+    size_undo(&rig, 0);
+    rig.serve("/x", b"new");
+    rig.put("mine", "mine");
+    let fetch = ("downloadFile", &["file", "https://example.com/x", "output", "/mine"][..]);
+    let ask = ("promptMessage", &["message", "Clean up?", "count", "1"][..]);
+    let follow = rig.start_unnamed(order("Sample", "a", &[fetch, ask, ("deleteFile", &["file", "/mine"])]));
+    assert!(matches!(answer(&follow, false), Ask::Store { .. }));
+    let Ask::Theirs(asked) = answer(&follow, true) else { panic!("another question") };
+    assert_eq!((asked.count, asked.lost, asked.has_undo), (1, 1, false));
+    assert_eq!((rig.end(&follow), rig.card()), (Ok(()), vec!["mine=new".into()]));
+}
+
+#[test]
 fn a_run_never_drops_its_own_way_back() {
     let rig = rig("own-undo");
     size_undo(&rig, 64);

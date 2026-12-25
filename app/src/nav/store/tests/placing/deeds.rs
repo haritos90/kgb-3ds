@@ -169,18 +169,31 @@ fn a_file_an_archive_covers_before_it_moves_is_named_as_replaced() {
 fn an_archive_over_a_folder_that_moves_after_asks_about_its_files() {
     let steps = [&unpacks("^lamp/", "/lamp/")[..], &[step("move", &["old", "/lamp", "new", "/3ds/lamp"])]].concat();
     let archive = zip_of(&[("lamp/lamp.3dsx", b"new")]);
-    let mut bench = placed("store-unpacks-then-moves-all", &[with_steps(&steps)], &[PLAIN[0], ("a.zip", &archive)]);
-    bench.app.sd.mkdirs("/lamp").unwrap();
-    bench.app.sd.write_all("/lamp/lamp.3dsx", b"my own").unwrap();
-    let (lines, _) = told(&mut bench);
-    assert!(lines.contains(&"Unpacks into /lamp".into()) && !lines.contains(&"Replaces lamp".into()), "{lines:?}");
-    answer(&mut bench, Key::Y);
-    question(&mut bench);
-    let facts = every_fact(&mut bench);
-    assert!(facts.iter().any(|(_, value)| value == "/lamp/lamp.3dsx"), "{facts:?}");
-    answer(&mut bench, Key::B);
-    finish(&mut bench);
-    assert_eq!(on_card(&bench, "/lamp/lamp.3dsx").as_deref(), Some(&b"my own"[..]));
+    let cases = [
+        ("on", UndoSpace::default(), "Undo puts it back", Tone::Muted),
+        ("off", no_undo(), "Undo cannot keep it: no way back", Tone::Bad),
+    ];
+    for (test, space, way_back, tone) in cases {
+        let app = [with_steps(&steps)];
+        let mut bench = placed(&format!("store-unpacks-then-moves-all-{test}"), &app, &[PLAIN[0], ("a.zip", &archive)]);
+        bench.app.update_settings(|settings| settings.undo_space = space);
+        bench.app.sd.mkdirs("/lamp").unwrap();
+        bench.app.sd.write_all("/lamp/lamp.3dsx", b"my own").unwrap();
+        let (lines, _) = told(&mut bench);
+        assert!(lines.contains(&"Unpacks into /lamp".into()) && !lines.contains(&"Replaces lamp".into()), "{lines:?}");
+        answer(&mut bench, Key::Y);
+        let asked_first = question(&mut bench);
+        let undone: Vec<_> = asked_first.lines.iter().filter(|line| line.text.starts_with("Undo")).collect();
+        assert_eq!(undone.iter().map(|line| (line.text.as_str(), line.tone)).collect::<Vec<_>>(), [(way_back, tone)]);
+        let facts = every_fact(&mut bench);
+        assert!(facts.iter().any(|(_, value)| value == "/lamp/lamp.3dsx"), "{facts:?}");
+        let is_yes = test == "off";
+        answer(&mut bench, if is_yes { Key::Y } else { Key::B });
+        finish(&mut bench);
+        assert_eq!(asked(&mut bench), None, "{test}: one question tells it all");
+        let mine = on_card(&bench, "/lamp/lamp.3dsx");
+        assert_eq!(mine.as_deref(), (!is_yes).then_some(&b"my own"[..]), "{test}");
+    }
 }
 
 #[test]
