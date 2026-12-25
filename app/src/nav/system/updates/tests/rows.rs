@@ -2,7 +2,7 @@
 
 use server::homebrew::latest;
 use server::state::Checks;
-use server::storage::GAMES_INDEX_FILE;
+use server::storage::{GAMES_INDEX_FILE, RELEASES_FILE};
 use server::time;
 use ui::model::Command;
 
@@ -88,6 +88,41 @@ fn a_failed_homebrew_check_warns_on_its_row_alone() {
     assert_eq!([shown_on(&mut bench, "KGB"), shown_on(&mut bench, "Game library")], [never(), never()]);
     let rows = readings(&mut bench);
     assert_eq!((fact(&rows, "Homebrew").value.as_str(), fact(&rows, "Homebrew").tone), (why, Tone::Warn));
+}
+
+/// `Homebrew`'s value once its `count` is known.
+fn homebrew_counted(bench: &mut Bench, count: usize) -> String {
+    let tick = || {
+        bench.nav.tick(&bench.app, true);
+        bench.nav.titles.outdated_homebrew() == Some(count)
+    };
+    wait_until(tick, "never counted");
+    shown_on(bench, "Homebrew").0
+}
+
+#[test]
+fn homebrew_is_up_to_date_only_by_this_launchs_check() {
+    let title = Installed { id: HOMEBREW_ID, media: Media::Sd, version: 0x0400, product: "CTR-P-CTAP" };
+    let behind = row("Relay", "v3.2.1", &format!("{HOMEBREW_ID:X}"), "");
+    for (name, table, count, now, later) in
+        [("current", other(), 0, "Up to date · ", "Checked "), ("behind", behind, 1, "1 update · ", "1 update · ")]
+    {
+        let mut first = page(&format!("rows-homebrew-{name}"), full_site(server::VERSION, &table));
+        first.read_titles(&[title]);
+        first.app.check_by_hand(Checks::of(|check| check == Check::List).unwrap());
+        assert!(homebrew_counted(&mut first, count).starts_with(now), "{name}");
+        let mut next = restarted(&first, Vec::new());
+        online(&next);
+        next.read_titles(&[title]);
+        open_updates(&mut next);
+        assert!(homebrew_counted(&mut next, count).starts_with(later), "{name} at the next launch");
+        // A table that cannot be read counts nothing.
+        first.app.sd.write_all(RELEASES_FILE, b"name\tversion\treleased\n").unwrap();
+        first.nav.titles.reload_table();
+        (0..8).for_each(|_| first.nav.tick(&first.app, true));
+        assert!(first.nav.titles.has_misread());
+        assert!(shown_on(&mut first, "Homebrew").0.starts_with("Checked "), "{name}, unread");
+    }
 }
 
 #[test]

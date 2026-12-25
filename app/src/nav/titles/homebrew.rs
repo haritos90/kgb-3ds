@@ -213,9 +213,10 @@ impl State {
         self.homebrew.reload();
     }
 
-    /// Outdated homebrew, once counted against the newest table.
+    /// Outdated homebrew, once counted against the newest readable table.
     pub fn outdated_homebrew(&self) -> Option<usize> {
-        self.outdated.filter(|_| self.homebrew.listed_table == self.homebrew.table_turn)
+        let is_counted = self.homebrew.listed_table == self.homebrew.table_turn && !self.has_misread();
+        self.outdated.filter(|_| is_counted)
     }
 
     /// The kept table's apps; unmarked until titles are listed.
