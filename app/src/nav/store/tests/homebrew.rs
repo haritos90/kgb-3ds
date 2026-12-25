@@ -238,6 +238,18 @@ fn each_check_state_shows_with_and_without_a_kept_table() {
 }
 
 #[test]
+fn check_now_waits_only_for_its_own_tables_check() {
+    let bench = Bench::new("store-check-own", Some(&unchecked()));
+    stock(&bench, &ROWS);
+    let mut bench = opened(bench);
+    bench.app.homebrew.mark_downloading("99.0.0");
+    bench.app.homebrew.mark_running(Check::Games);
+    bench.press(Key::A);
+    let checks = menu(&mut bench).rows.rows.pop().unwrap();
+    assert_eq!((checks.name.as_str(), checks.is_enabled), ("Check now", true), "neither brings this table");
+}
+
+#[test]
 fn before_the_first_reading_the_list_says_it_loads() {
     let mut bench = Bench::new("store-reading", Some(&unchecked()));
     bench.tap(Touch::Tab(Tab::Store));

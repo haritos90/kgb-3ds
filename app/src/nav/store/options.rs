@@ -303,7 +303,7 @@ impl State {
             Act::ClearSearch => self.chosen().search.is_active(),
             Act::CheckNow => match self.added.id() {
                 Some(id) => !self.added.is_fetching(id),
-                None => !app.homebrew.is_running(),
+                None => !app.homebrew.is_busy(self.table_check()),
             },
         }
     }
