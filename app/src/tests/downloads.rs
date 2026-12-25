@@ -1,6 +1,7 @@
 //! What a console's downloads find.
 
 use std::io::{self, Read};
+use std::sync::Arc;
 
 use server::failure::{Failure, Fault};
 use server::homebrew::fetch::{FetchError, Trust};
@@ -13,7 +14,7 @@ use crate::platform::{Body, Download};
 /// Bodies a site serves, by address.
 pub type Served = Vec<(String, Vec<u8>)>;
 /// Hears the address of each body as it starts.
-pub type Watch = Box<dyn Fn(&str) + Send>;
+pub type Watch = Arc<dyn Fn(&str) + Send + Sync>;
 
 impl Fake {
     /// The site has `served` from now on.
@@ -39,7 +40,9 @@ impl Download for Site<'_> {
             .iter()
             .find(|(at, _)| at == url)
             .ok_or_else(|| FetchError::Status(404, Target::parse(url).map(|target| target.host)))?;
-        if let Some(during) = self.0.during.locked().as_ref() {
+        // Cloned, so that a held one holds no other download.
+        let during = self.0.during.locked().clone();
+        if let Some(during) = during {
             during(url);
         }
         if stop() {

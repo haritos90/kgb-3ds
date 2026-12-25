@@ -5,11 +5,11 @@ use server::games::check::TABLE as GAMES_TABLE;
 use server::state::Checks;
 
 use super::*;
-use crate::homebrew::run::{Claim, JobCheck};
+use crate::homebrew::claim::{Claim, JobCheck};
 use crate::tests::{game_row, games_site};
 
 /// Nothing checked at start, nothing downloaded by itself.
-fn by_hand() -> Settings {
+pub(super) fn by_hand() -> Settings {
     Settings { app_check: AppUpdates::Off, has_list_check: false, has_games_check: false, ..answered() }
 }
 
@@ -18,19 +18,19 @@ fn tables() -> Served {
     [table_site(&paddle("v1.0.0"), &table_signer()), games_site(&games, &games_signer())].concat()
 }
 
-fn full_site(version: &str) -> Served {
+pub(super) fn full_site(version: &str) -> Served {
     [site(version, &package(), &stand_in()), tables()].concat()
 }
 
 /// A bench online to `served`, nothing checked yet.
-fn online(name: &str, settings: &Settings, served: Served) -> Bench {
+pub(super) fn online(name: &str, settings: &Settings, served: Served) -> Bench {
     let bench = Bench::on_console(name, settings, Fake::installed(OWN, served));
     bench.app.tick_homebrew(true, Instant::now());
     assert!(bench.asked().is_empty(), "before the launch settles");
     bench
 }
 
-fn check(app: &App, wanted: Check) {
+pub(super) fn check(app: &App, wanted: Check) {
     app.check_by_hand(Checks::of(|check| check == wanted).unwrap());
 }
 
@@ -39,11 +39,11 @@ fn is_own(url: &str) -> bool {
     url.trim_end_matches(".sig").ends_with("/version.txt")
 }
 
-fn games_hash() -> String {
+pub(super) fn games_hash() -> String {
     format!("{}/{}", GAMES_TABLE.base, GAMES_TABLE.hash_name)
 }
 
-fn states(app: &App) -> [CheckState; 3] {
+pub(super) fn states(app: &App) -> [CheckState; 3] {
     Check::ALL.map(|check| app.homebrew.check_state(check))
 }
 
@@ -52,7 +52,7 @@ fn the_app_has_its_answer_before_any_table_is_asked() {
     let hand = Settings { app_check: AppUpdates::Download, ..by_hand() };
     let bench = online("apart-first", &hand, full_site(NEWER));
     let (state, latest) = (bench.app.homebrew.app.state.clone(), bench.app.homebrew.latest.clone());
-    *bench.fake.during.lock().unwrap() = Some(Box::new(move |url| {
+    *bench.fake.during.lock().unwrap() = Some(Arc::new(move |url| {
         if url == at(HASH_NAME) {
             assert_eq!(*state.lock().unwrap(), CheckState::Ok);
             assert_eq!(latest.lock().unwrap().as_ref().map(|newest| newest.latest.version.clone()), Some(NEWER.into()));

@@ -4,11 +4,11 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 use server::config::Check;
-use server::games::check::{self, KeptGames};
-use server::platform::Worker;
-use server::state::{Counter, Note};
+use server::games::check::KeptGames;
+use server::state::Counter;
 
-use super::run::{self, JobCheck};
+use super::claim::JobCheck;
+use super::tables::{Order, Work};
 use crate::app::App;
 
 /// Indexes made in one launch, should each go missing.
@@ -54,6 +54,11 @@ impl Library {
         self.needs_index.load(Ordering::Acquire) && !self.may_try()
     }
 
+    /// Leaves the table without an index in this launch.
+    pub(super) fn give_up(&self) {
+        self.index_tries.store(INDEX_TRIES, Ordering::Release);
+    }
+
     /// Asks for an index, as a reading found none.
     pub fn want_index(&self) {
         self.needs_index.store(true, Ordering::Release);
@@ -72,22 +77,14 @@ impl App {
     pub(super) fn index_games(&self) {
         let (homebrew, library) = (&self.homebrew, &self.homebrew.library);
         let is_waiting = library.needs_index.load(Ordering::Acquire) && library.may_try();
-        if !is_waiting || self.state.is_writing() {
+        // It takes memory that a download needs too.
+        if !is_waiting || self.state.is_writing() || homebrew.is_running() {
             return;
         }
-        let Some(job) = JobCheck::claim(homebrew, Check::Games) else { return };
+        let Some(mut job) = JobCheck::claim(homebrew, Check::Games) else { return };
+        job.list(&self.state, 1);
         library.index_tries.fetch_add(1, Ordering::AcqRel);
-        let (sd, state, library) = (self.sd.clone(), self.state.clone(), library.clone());
-        let work = move || {
-            let active = run::begin_row(&state, Check::Games, 1);
-            let made = check::reindex(sd.as_ref(), &active.transfer).map(|games| library.follow(games, true));
-            if made.is_err() && !active.transfer.is_cancelled() {
-                library.index_tries.store(INDEX_TRIES, Ordering::Release);
-            }
-            run::settle(&state, active, &job.state, made, check::failure_note);
-        };
-        if let Err(error) = self.plat.spawn(Worker::UpdateCheck, Box::new(work)) {
-            self.state.log(Note::worker_not_started(Worker::UpdateCheck.as_str(), &error));
-        }
+        homebrew.tables.hold(vec![Order { job, work: Work::Index, shared: self.run_handles(false) }], None);
+        homebrew.tables.start();
     }
 }

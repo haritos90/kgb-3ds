@@ -13,7 +13,7 @@ use server::platform::Worker;
 use server::state::{Finished, Job, JobEnd, Kind, Note, State, Subject, Transfer};
 use server::toast::Toast;
 
-use super::run::Claim;
+use super::claim::Claim;
 use super::{Kept, WriteGuard};
 use crate::app::App;
 
@@ -83,7 +83,7 @@ impl App {
             return;
         }
         let Some(claim) = Claim::take(homebrew, Check::App) else { return };
-        let bring = self.bring_handles(true);
+        let bring = self.bring_handles(self.run_handles(true));
         let started = self.plat.spawn(
             Worker::UpdateCheck,
             Box::new(move || {

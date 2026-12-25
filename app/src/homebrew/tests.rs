@@ -27,6 +27,7 @@ use crate::whole::FsExt;
 mod apart;
 mod games;
 mod icons;
+mod tables;
 
 #[test]
 fn no_automatic_updates_asks_nothing_at_launch() {
@@ -159,7 +160,7 @@ fn a_cancel_before_the_site_answers_ends_the_row_and_frees_the_next_check() {
         let served = Fake::installed(OWN, site(NEWER, &package(), &stand_in()));
         let bench = launched(&format!("updates-cancelled-{name}"), AppUpdates::Download, served);
         let (state, last) = (bench.app.state.clone(), silent.clone());
-        *bench.fake.during.lock().unwrap() = Some(Box::new(move |url| {
+        *bench.fake.during.lock().unwrap() = Some(Arc::new(move |url| {
             if url == last {
                 state.cancel_all();
             }

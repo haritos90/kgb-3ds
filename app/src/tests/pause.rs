@@ -72,6 +72,11 @@ impl Workers {
         Working(self.clone())
     }
 
+    /// How many run now.
+    pub fn running(&self) -> usize {
+        *self.0.0.locked()
+    }
+
     /// Waits until every worker has ended.
     #[track_caller]
     pub fn settle(&self) {

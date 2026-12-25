@@ -128,6 +128,8 @@ pub const POLL: Duration = Duration::from_secs(1);
 /// Wi-Fi is asked again after 30 s, doubling to 600.
 pub const CONNECT_AGAIN: Duration = Duration::from_secs(30);
 pub const CONNECT_MOST: Duration = Duration::from_secs(600);
+/// The tables' checks wait this long for KGB's answer.
+pub const ANSWER_WAIT: Duration = Duration::from_secs(5);
 /// After every port failed, the server tries again soon.
 pub const SERVER_START_AGAIN: Duration = Duration::from_secs(5);
 /// A stopped server lets its sockets close for a second.

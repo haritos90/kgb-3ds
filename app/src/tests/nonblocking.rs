@@ -237,6 +237,8 @@ fn ui_tour_runs_without_blocking_main_thread() {
     });
     shell.drop_power(&Power::LaunchWith(0x0004_0000_0000_1234, Media::Sd, handoff));
     wait_until(|| !bench.app.noted_jumps.is_settling(), "noted_jumps take_back");
+    // The launch was dropped, so the app stays open.
+    bench.app.state.reopen();
 
     // Runtime settings coalescing and async NAND storage open.
     bench.app.update_settings(|settings| settings.is_debug = true);

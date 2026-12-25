@@ -139,7 +139,7 @@ fn a_cancelled_games_check_ends_so_and_the_others_go_on() {
     let served = [table_site(&paddle("v1.0.0"), &table_signer()), one_game("Zorbel")].concat();
     let bench = Bench::on_console("games-cancelled", &every, Fake::installed(OWN, served));
     let (state, table) = (bench.app.state.clone(), one_game("")[2].0.clone());
-    *bench.fake.during.lock().unwrap() = Some(Box::new(move |url| {
+    *bench.fake.during.lock().unwrap() = Some(Arc::new(move |url| {
         if url == table {
             let is_games = |job: &server::state::Job| job.subject == Subject::Check(GAMES);
             state.with_transfers(|list| list.iter().filter(|row| is_games(row.job())).for_each(|row| row.cancel()));

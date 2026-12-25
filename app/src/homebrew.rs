@@ -1,7 +1,9 @@
 //! The update checks: the app's own and the tables'.
 
+mod claim;
 mod games;
 mod run;
+mod tables;
 mod update;
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -23,10 +25,13 @@ use server::signature::{Key, Keys};
 use server::state::{Checks, Counter, Reach};
 use ui::Label;
 
+use self::claim::{JobCheck, Shared, steps};
 use self::games::Library;
-use self::run::{AppRun, Bring, JobCheck, Shared, TablesRun};
+use self::run::{AppRun, Bring, TablesRun};
+use self::tables::{Order, Tables, Work};
 use crate::app::App;
 use crate::language;
+use crate::period::ANSWER_WAIT;
 
 /// What `check` is about, by its name on every screen.
 pub fn name(check: Check) -> String {
@@ -93,6 +98,13 @@ pub struct Brought {
     pub icons: SharedIcons,
 }
 
+impl Brought {
+    /// Notes that a new table is on the card.
+    fn note_table(&self) {
+        self.has_table.store(true, Ordering::Release);
+    }
+}
+
 /// What the checks share with their thread.
 pub struct Homebrew {
     app: Track,
@@ -101,6 +113,8 @@ pub struct Homebrew {
     /// The games table on the card, as last read.
     library: Library,
     pub brought: Arc<Brought>,
+    /// The tables' work, on one worker.
+    tables: Tables,
     /// Wi-Fi as the last tick saw it.
     has_wifi: AtomicBool,
     started: Instant,
@@ -136,12 +150,15 @@ impl Homebrew {
         let (games, list_checked) = (KeptGames::read(sd), check::last_checked(sd));
         check::TABLE.lift(sd, now, &keys.table, &FLOOR);
         GAMES.lift(sd, now, &keys.games, &FLOOR);
+        let brought = Arc::new(Brought { icons: SharedIcons::read(sd), ..Brought::default() });
+        let library = Library::of(&games);
         Homebrew {
             app: Track::new(latest::last_checked(sd)),
             list: Track::new(list_checked),
             games: Track::new(games.checked),
-            library: Library::of(&games),
-            brought: Arc::new(Brought { icons: SharedIcons::read(sd), ..Brought::default() }),
+            tables: Tables::new(TablesRun { brought: brought.clone(), library: library.clone() }),
+            library,
+            brought,
             has_wifi: AtomicBool::new(false),
             started: start,
             keys,
@@ -358,17 +375,17 @@ impl App {
             keys: self.homebrew.keys,
             has_wifi: self.homebrew.has_wifi.load(Ordering::Relaxed),
             is_manual,
-            is_told: false,
+            is_told: Arc::default(),
             refusals: self.refusals.clone(),
             stamp: self.homebrew.stamp.clone(),
         }
     }
 
     /// Shared handles to download a release.
-    fn bring_handles(&self, is_manual: bool) -> Bring {
+    fn bring_handles(&self, shared: Shared) -> Bring {
         let homebrew = &self.homebrew;
         Bring {
-            shared: self.run_handles(is_manual),
+            shared,
             ready: homebrew.ready.clone(),
             declined: homebrew.declined.clone(),
             ready_turn: homebrew.ready_turn.clone(),
@@ -381,30 +398,28 @@ impl App {
 
     /// Starts the free ones of `due`, the tables last.
     fn start_checks(&self, due: Checks, is_manual: bool) {
-        let homebrew = &self.homebrew;
+        let (homebrew, shared) = (&self.homebrew, self.run_handles(is_manual));
         let claim = |check| {
-            let job = Some(check).filter(|check| due.has(*check)).and_then(|check| JobCheck::claim(homebrew, check))?;
-            // A refused start is not tried again.
-            if homebrew.has_wifi.load(Ordering::Relaxed) {
+            let mut job = JobCheck::claim(homebrew, Some(check).filter(|check| due.has(*check))?)?;
+            // Listed at once, so one cancel stops them all.
+            if shared.has_wifi {
+                job.list(&self.state, steps(check));
+                // A refused start is not tried again.
                 homebrew.track(check).has_run.store(true, Ordering::Relaxed);
             }
             Some(job)
         };
         let app = claim(Check::App);
-        let tables: Vec<_> = [Check::List, Check::Games].into_iter().filter_map(claim).collect();
-        let next = (!tables.is_empty()).then(|| TablesRun {
-            shared: self.run_handles(is_manual),
-            due: tables,
-            brought: homebrew.brought.clone(),
-            library: homebrew.library.clone(),
-        });
-        let Some(job) = app else { return next.into_iter().for_each(TablesRun::start) };
+        let order = |job| Order { job, work: Work::Check, shared: shared.clone() };
+        let orders: Vec<_> = [Check::List, Check::Games].into_iter().filter_map(claim).map(order).collect();
+        homebrew.tables.hold(orders, app.is_some().then(|| self.state.now() + ANSWER_WAIT));
+        let Some(job) = app else { return homebrew.tables.start() };
         let run = AppRun {
             job,
             latest: homebrew.latest.clone(),
             downloads: self.state.settings().app_check.downloads() && self.can_update(),
-            bring: self.bring_handles(is_manual),
-            next,
+            bring: self.bring_handles(shared),
+            tables: homebrew.tables.clone(),
         };
         run.start();
     }
@@ -413,6 +428,10 @@ impl App {
     pub fn tick_homebrew(&self, has_wifi: bool, now: Instant) {
         self.homebrew.has_wifi.store(has_wifi, Ordering::Relaxed);
         self.index_games();
+        // The app's answer is slow, or nobody else starts them.
+        if self.homebrew.tables.is_due(now) {
+            self.homebrew.tables.start();
+        }
         if let Some(due) = self.due_checks(has_wifi, now) {
             self.start_checks(due, false);
         }

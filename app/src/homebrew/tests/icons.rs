@@ -64,7 +64,7 @@ fn icons_that_do_not_come_leave_the_check_done_and_are_tried_again() {
 fn a_check_cancelled_among_the_icons_keeps_its_table_and_logs_nothing() {
     let bench = table_launch("icons-cancelled", site(&["Paddle"]));
     let state = bench.app.state.clone();
-    *bench.fake.during.lock().unwrap() = Some(Box::new(move |url| {
+    *bench.fake.during.lock().unwrap() = Some(Arc::new(move |url| {
         if url.ends_with(ICONS_NAME) {
             state.cancel_all();
         }
