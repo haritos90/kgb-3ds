@@ -132,8 +132,6 @@ pub const CONNECT_MOST: Duration = Duration::from_secs(600);
 pub const SERVER_START_AGAIN: Duration = Duration::from_secs(5);
 /// A stopped server lets its sockets close for a second.
 pub const SERVER_RESTART_PAUSE: Duration = Duration::from_secs(1);
-/// Longer than a first packet lost twice takes to arrive.
-pub const UNHEARD_MOST: Duration = Duration::from_secs(5);
 /// Idle pause before dirty song metadata flushes off-thread.
 pub const MUSIC_CACHE_IDLE_FLUSH: Duration = Duration::from_secs(5);
 /// Grace wait while sound starts before leaving Playing.

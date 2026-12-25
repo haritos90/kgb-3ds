@@ -2,8 +2,9 @@
 
 use std::io::Read;
 use std::net::{Shutdown, TcpListener};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use server::net::waits::UNHEARD_TIMEOUT;
 use server::platform::Worker;
 
 use crate::fixture::{Fixture, wait_until};
@@ -11,6 +12,8 @@ use crate::waiting::{at_once, linger};
 
 /// Past the first second, a connection waits lazily.
 const PAST_BURST: Duration = Duration::from_millis(1300);
+/// So small that no limit is passed unseen.
+const FINE: Duration = Duration::from_millis(4);
 
 #[test]
 fn a_stop_ends_the_idle_waits_and_frees_the_port() {
@@ -52,12 +55,40 @@ fn a_client_is_heard_by_its_first_bytes_whatever_they_are() {
     for bytes in [hello, b"G", upload] {
         let fixture = Fixture::new();
         let mut client = fixture.connect();
-        wait_until(|| fixture.state.take_accepted());
+        assert_eq!(silent_clients(&fixture, UNHEARD_TIMEOUT, |count, _| count > 0), 1);
         assert!(!fixture.state.take_heard(), "connected and silent");
         client.send(bytes);
         wait_until(|| fixture.state.take_heard());
-        assert!(!fixture.state.take_accepted() && !fixture.state.take_heard(), "each is told once");
+        assert!(!fixture.state.take_heard(), "told once");
     }
+}
+
+/// Counts clients found silent as the held clock moves on.
+fn silent_clients(fixture: &Fixture, step: Duration, done: impl Fn(u32, Instant) -> bool) -> u32 {
+    let mut count = 0;
+    wait_until(|| {
+        let now = fixture.state.now() + step;
+        fixture.state.hold_clock(Some(now));
+        count += fixture.state.take_unheard();
+        done(count, now)
+    });
+    count
+}
+
+#[test]
+fn only_a_client_that_stays_and_says_nothing_counts_and_only_once() {
+    let fixture = Fixture::new();
+    drop(fixture.connect());
+    let mut talker = fixture.connect();
+    assert_eq!(talker.request("GET", "/:api/info", &[], b"").status, 200);
+    wait_until(|| fixture.state.connections() == 1);
+    let (_quiet, since) = (fixture.connect(), fixture.state.now());
+    assert_eq!(silent_clients(&fixture, FINE, |count, _| count > 0), 1, "neither who left nor who asked");
+    let counted = fixture.state.now();
+    assert!(counted - since >= UNHEARD_TIMEOUT, "not before the limit");
+    assert_eq!(silent_clients(&fixture, FINE, |_, now| now - counted >= UNHEARD_TIMEOUT * 2), 0, "one client is one");
+    let _second = fixture.connect();
+    assert_eq!(silent_clients(&fixture, UNHEARD_TIMEOUT, |count, _| count > 0), 1);
 }
 
 #[test]

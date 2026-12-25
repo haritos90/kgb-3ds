@@ -1,7 +1,7 @@
 //! Whether sized socket buffers work in this run.
 
 use std::io::ErrorKind;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use server::card;
 use server::config::Settings;
@@ -11,7 +11,9 @@ use server::storage::NET_FILE;
 
 use crate::app::App;
 use crate::note::Note;
-use crate::period::{POLL, UNHEARD_MOST};
+
+/// A browser may hold one connection open unused.
+const SILENT_CLIENTS: u32 = 2;
 
 /// The pacing for plain 8 KiB sockets.
 fn plain_io() -> Io {
@@ -42,13 +44,6 @@ enum Sockets {
     Plain,
 }
 
-/// How long a connected client has gone unheard.
-struct Silence {
-    length: Duration,
-    /// The poll that counted last.
-    counted: Instant,
-}
-
 /// Follows sized sockets until a request proves them.
 pub struct Proof {
     sockets: Sockets,
@@ -56,15 +51,15 @@ pub struct Proof {
     is_sized: bool,
     /// Debug is on, so kept trial pacing is in force.
     is_trying: bool,
-    /// Counted from the listener's first client on.
-    silence: Option<Silence>,
+    /// Clients of sized sockets that stayed silent.
+    unheard: u32,
 }
 
 impl Proof {
     /// Every run starts sized, whatever became of the last.
     pub fn begin(app: &App) -> Proof {
         let settings = app.state.settings();
-        let proof = Proof { sockets: Sockets::Untried, is_sized: false, is_trying: settings.is_debug, silence: None };
+        let proof = Proof { sockets: Sockets::Untried, is_sized: false, is_trying: settings.is_debug, unheard: 0 };
         app.plat.set_io(proof.pacing(&settings));
         // No listener is open yet: the first gets these sizes.
         app.plat.take_relisten();
@@ -99,37 +94,23 @@ impl Proof {
         }
     }
 
-    /// Asks for plain sockets once a client stays unheard.
+    /// Asks for plain sockets once enough clients stayed silent.
     fn judge(&mut self, app: &App) {
-        // Taken at every poll, so none counts for another listener.
-        let (has_accepted, has_heard) = (app.state.take_accepted(), app.state.take_heard());
+        let (has_heard, unheard) = (app.state.take_heard(), app.state.take_unheard());
         if let Some(server) = &app.server {
             self.is_sized = server.is_sized();
         }
         if self.sockets != Sockets::Untried || !self.is_sized {
             return;
         }
+        self.unheard += unheard;
         if has_heard {
             self.sockets = Sockets::Proven;
-        } else if app.server.is_none() {
-            self.silence = None;
-        } else if self.is_silent(has_accepted, app.state.now()) {
+        } else if self.unheard >= SILENT_CLIENTS && app.server.is_some() {
             self.sockets = Sockets::Plain;
             app.plat.set_io(plain_io());
             app.state.log(LogNote::plain_sockets());
         }
-    }
-
-    /// Whether a client has gone unheard for too long.
-    fn is_silent(&mut self, has_accepted: bool, now: Instant) -> bool {
-        let Some(silence) = &mut self.silence else {
-            self.silence = has_accepted.then_some(Silence { length: Duration::ZERO, counted: now });
-            return false;
-        };
-        // Time behind HOME passes without polls and counts as one.
-        silence.length += now.saturating_duration_since(silence.counted).min(POLL);
-        silence.counted = now;
-        silence.length >= UNHEARD_MOST
     }
 }
 
@@ -146,10 +127,7 @@ mod tests {
     use crate::tests::{Bench, Fake, answered, card as empty_card};
     use crate::whole::FsExt;
 
-    /// Long past every limit here.
-    const MANY: u32 = 60;
-
-    /// One start of the app, its clock held between polls.
+    /// One start of the app.
     struct Run {
         bench: Bench,
         proof: Proof,
@@ -162,7 +140,6 @@ mod tests {
 
         fn on(sd: Arc<dyn Fs>, settings: &Settings) -> Run {
             let bench = Bench::on_card(sd, settings, Fake::new());
-            bench.hold_clock();
             let proof = Proof::begin(&bench.app);
             let mut run = Run { bench, proof };
             run.listen();
@@ -184,41 +161,37 @@ mod tests {
             self.bench.app.server = None;
         }
 
-        fn connect(&self) {
-            self.bench.app.state.note_accepted();
-        }
-
+        /// A client asks something.
         fn ask(&self) {
             self.bench.app.state.note_heard();
         }
 
-        fn poll_after(&mut self, pause: Duration) {
-            let app = &mut self.bench.app;
-            let now = app.state.now() + pause;
-            app.state.hold_clock(Some(now));
-            self.proof.follow(app, now);
+        /// Clients stay connected and silent, one a poll.
+        fn stay_silent(&mut self, clients: u32) {
+            for _ in 0..clients {
+                self.bench.app.state.note_unheard();
+                self.poll();
+            }
         }
 
-        fn poll(&mut self, times: u32) {
-            (0..times).for_each(|_| self.poll_after(POLL));
+        fn poll(&mut self) {
+            let app = &mut self.bench.app;
+            let now = app.state.now();
+            self.proof.follow(app, now);
         }
 
         fn io(&self) -> Io {
             self.bench.fake.io()
         }
 
-        /// How often the log says the sockets became plain.
-        fn fallbacks(&self) -> usize {
+        /// The pacing, and how many fallbacks the log tells.
+        fn outcome(&self) -> (Io, usize) {
             let is_plain = |text: &str| text.starts_with("USE plain sockets");
-            self.bench.app.state.with_log_since(0, |fresh| {
+            let count = self.bench.app.state.with_log_since(0, |fresh| {
                 fresh.lines.filter(|line| is_plain(&line.text(ui::Language::DEFAULT.locale()))).count()
-            })
+            });
+            (self.io(), count)
         }
-    }
-
-    /// The polls a silent client gets before the fallback.
-    fn patience() -> u32 {
-        (UNHEARD_MOST.as_secs() / POLL.as_secs()) as u32
     }
 
     #[test]
@@ -228,45 +201,49 @@ mod tests {
     }
 
     #[test]
-    fn a_client_heard_at_once_keeps_the_sized_sockets_for_the_run() {
-        let mut run = Run::new("trial-heard");
-        run.connect();
-        run.ask();
-        run.poll(1);
-        // A later client that says nothing changes no more.
-        run.connect();
-        run.poll(MANY);
-        assert_eq!((run.io(), run.fallbacks()), (MEASURED_IO, 0));
-    }
-
-    #[test]
-    fn a_silent_client_brings_plain_sockets_at_the_limit_and_not_before() {
+    fn the_second_silent_client_brings_plain_sockets_for_the_run() {
         let mut run = Run::new("trial-silent");
-        run.poll(MANY);
-        assert_eq!(run.io(), MEASURED_IO, "nobody connected");
-        run.connect();
-        run.poll(patience());
-        assert_eq!((run.io(), run.fallbacks()), (MEASURED_IO, 0), "before the limit");
-        run.poll(1);
-        assert_eq!((run.io(), run.fallbacks()), (plain_io(), 1), "at the limit");
+        run.stay_silent(1);
+        run.poll();
+        assert_eq!(run.outcome(), (MEASURED_IO, 0), "one client may just be idle");
+        run.stay_silent(1);
+        assert_eq!(run.outcome(), (plain_io(), 1));
         let app = &run.bench.app;
         assert!(app.server.is_none() && app.note == Note::SocketSizeChanged, "the sized listener is closed at once");
-        run.poll(1);
+        run.poll();
         run.listen();
         assert!(!run.bench.app.server.as_ref().unwrap().is_sized());
-        run.connect();
-        run.poll(MANY);
-        assert_eq!((run.io(), run.fallbacks()), (plain_io(), 1), "for the rest of the run");
+        run.stay_silent(SILENT_CLIENTS * 2);
+        assert_eq!(run.outcome(), (plain_io(), 1), "for the rest of the run");
     }
 
     #[test]
-    fn a_request_just_before_the_limit_is_in_time() {
-        let mut run = Run::new("trial-in-time");
-        run.connect();
-        run.poll(patience());
+    fn a_client_heard_first_keeps_the_sized_sockets_for_the_run() {
+        let mut run = Run::new("trial-heard");
         run.ask();
-        run.poll(MANY);
-        assert_eq!((run.io(), run.fallbacks()), (MEASURED_IO, 0));
+        run.poll();
+        run.stay_silent(SILENT_CLIENTS * 2);
+        assert_eq!(run.outcome(), (MEASURED_IO, 0));
+    }
+
+    #[test]
+    fn a_client_heard_with_the_last_silent_one_is_in_time() {
+        let mut run = Run::new("trial-in-time");
+        run.stay_silent(1);
+        run.ask();
+        run.stay_silent(SILENT_CLIENTS * 2);
+        assert_eq!(run.outcome(), (MEASURED_IO, 0));
+    }
+
+    #[test]
+    fn silent_clients_add_up_over_the_listeners_of_a_run() {
+        let mut run = Run::new("trial-listeners");
+        run.stay_silent(1);
+        run.close();
+        run.poll();
+        run.listen();
+        run.stay_silent(1);
+        assert_eq!(run.outcome(), (plain_io(), 1));
     }
 
     #[test]
@@ -274,11 +251,10 @@ mod tests {
         let sd = empty_card("trial-next-start");
         for start in 1..=3 {
             let mut run = Run::on(sd.clone(), &answered());
-            assert_eq!(run.io(), MEASURED_IO, "start {start}");
+            assert_eq!(run.outcome(), (MEASURED_IO, 0), "start {start}");
             assert!(run.bench.app.server.as_ref().unwrap().is_sized(), "start {start}");
-            run.connect();
-            run.poll(MANY);
-            assert_eq!(run.io(), plain_io(), "start {start}");
+            run.stay_silent(SILENT_CLIENTS);
+            assert_eq!(run.outcome(), (plain_io(), 1), "start {start}");
         }
     }
 
@@ -290,66 +266,32 @@ mod tests {
             for path in [NET_FILE, &card::aside_path(NET_FILE)] {
                 sd.write_all(path, kept).unwrap();
                 let mut run = Run::on(sd.clone(), &answered());
-                assert_eq!((run.io(), run.fallbacks()), (MEASURED_IO, 0), "{path} {}", kept.len());
-                run.connect();
-                run.poll(MANY);
-                assert_eq!(run.io(), plain_io(), "{path} {}", kept.len());
+                assert_eq!(run.outcome(), (MEASURED_IO, 0), "{path} {}", kept.len());
+                run.stay_silent(SILENT_CLIENTS);
+                assert_eq!(run.outcome(), (plain_io(), 1), "{path} {}", kept.len());
                 assert!(sd.stat(path).is_err(), "{path} {}", kept.len());
             }
         }
     }
 
     #[test]
-    fn a_client_counts_only_while_its_listener_is_open() {
-        let mut run = Run::new("trial-closed");
-        run.connect();
-        run.poll(patience());
-        run.close();
-        run.poll(1);
-        run.listen();
-        run.poll(MANY);
-        assert_eq!(run.io(), MEASURED_IO, "counted before the close");
-        run.connect();
-        run.close();
-        run.poll(1);
-        run.listen();
-        run.poll(MANY);
-        assert_eq!(run.io(), MEASURED_IO, "connected as it closed");
-    }
-
-    #[test]
-    fn a_request_heard_as_the_listener_closed_still_proves_it() {
+    fn a_client_heard_as_the_listener_closed_still_proves_it() {
         let mut run = Run::new("trial-heard-closing");
-        run.connect();
-        run.poll(1);
+        run.poll();
         run.ask();
         run.close();
-        run.poll(1);
+        run.poll();
         run.listen();
-        run.connect();
-        run.poll(MANY);
-        assert_eq!(run.io(), MEASURED_IO);
-    }
-
-    #[test]
-    fn time_without_polls_counts_as_one_of_them() {
-        let mut run = Run::new("trial-away");
-        run.connect();
-        run.poll(1);
-        run.poll_after(Duration::from_hours(1));
-        run.poll(patience() - 2);
-        assert_eq!(run.io(), MEASURED_IO, "an hour behind HOME");
-        run.poll(1);
-        assert_eq!(run.io(), plain_io());
+        run.stay_silent(SILENT_CLIENTS);
+        assert_eq!(run.outcome(), (MEASURED_IO, 0));
     }
 
     #[test]
     fn a_debug_trial_of_plain_sockets_is_not_judged() {
         let io = Io { read_max: 0x4000, ..plain_io() };
         let mut run = Run::on(empty_card("trial-debug-plain"), &Settings { is_debug: true, io, ..answered() });
-        run.connect();
-        run.poll(MANY);
-        assert_eq!((run.io(), run.fallbacks()), (io, 0));
+        run.stay_silent(SILENT_CLIENTS);
+        assert_eq!(run.outcome(), (io, 0));
     }
 
     #[test]
@@ -358,12 +300,11 @@ mod tests {
         let mut run = Run::on(empty_card("trial-debug-kept"), &Settings { io, ..answered() });
         let turn = |run: &mut Run, is_debug: bool| {
             run.bench.app.update_settings(|settings| settings.is_debug = is_debug);
-            run.proof.follow_debug(&run.bench.app);
+            run.poll();
             run.io()
         };
         assert_eq!([true, false, true].map(|is_debug| turn(&mut run, is_debug)), [io, MEASURED_IO, io]);
-        run.connect();
-        run.poll(MANY);
+        run.stay_silent(SILENT_CLIENTS);
         assert_eq!([false, true].map(|is_debug| turn(&mut run, is_debug)), [plain_io(); 2]);
     }
 }

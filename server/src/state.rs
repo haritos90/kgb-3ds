@@ -107,8 +107,8 @@ pub struct State {
     listening: Mutex<Option<String>>,
     /// Set once a launch, reboot or power off is accepted.
     closing: AtomicBool,
-    /// A client connected.
-    accepted: AtomicBool,
+    /// Clients that stayed connected and silent.
+    unheard: AtomicU32,
     /// Bytes of a client arrived: the sockets can receive.
     heard: AtomicBool,
     transfers: Mutex<Vec<Arc<Transfer>>>,
@@ -200,7 +200,7 @@ impl State {
             ended_failed: AtomicU32::new(0),
             listening: Mutex::new(None),
             closing: AtomicBool::new(false),
-            accepted: AtomicBool::new(false),
+            unheard: AtomicU32::new(0),
             heard: AtomicBool::new(false),
             transfers: Mutex::new(Vec::new()),
             held: Mutex::default(),
@@ -390,13 +390,13 @@ impl State {
         self.closing.store(false, Ordering::Release);
     }
 
-    pub fn note_accepted(&self) {
-        self.accepted.store(true, Ordering::Relaxed);
+    pub fn note_unheard(&self) {
+        self.unheard.fetch_add(1, Ordering::Relaxed);
     }
 
-    /// Whether a client connected since last asked.
-    pub fn take_accepted(&self) -> bool {
-        self.accepted.swap(false, Ordering::Relaxed)
+    /// Clients that proved silent since last asked.
+    pub fn take_unheard(&self) -> u32 {
+        self.unheard.swap(0, Ordering::Relaxed)
     }
 
     pub fn note_heard(&self) {

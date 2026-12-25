@@ -20,6 +20,8 @@ pub const STALL_TIMEOUT: Duration = Duration::from_secs(60);
 pub const STALL_BYTES: u64 = 64 * 1024;
 /// An idle kept connection is closed after this long.
 pub const KEEP_ALIVE_TIMEOUT: Duration = Duration::from_secs(15);
+/// Longer than a first packet lost twice takes to arrive.
+pub const UNHEARD_TIMEOUT: Duration = Duration::from_secs(5);
 /// How long a connection may wait for a worker.
 pub const QUEUE_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long a closing client may take to read.

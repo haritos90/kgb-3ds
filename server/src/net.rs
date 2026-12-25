@@ -40,7 +40,7 @@ use queue::{Pending, Queue, WORKERS};
 use stopping::Exited;
 use waits::{
     ACCEPT_RENEW, ACCEPT_RETRY, Deadline, IDLE_LINGER_TIMEOUT, KEEP_ALIVE_TIMEOUT, LINGER_TIMEOUT, QUEUE_TIMEOUT,
-    STOP_TIMEOUT, SWEEP, WAITING_CHECK, Wake,
+    STOP_TIMEOUT, SWEEP, UNHEARD_TIMEOUT, WAITING_CHECK, Wake,
 };
 
 /// The answer to a connection past the waiting ones.
@@ -311,7 +311,6 @@ fn accept(pool: &Arc<Pool>, listener: TcpListener) {
         let (stream, address) = match listener.accept() {
             Ok(accepted) => {
                 failures = 0;
-                pool.context.state.note_accepted();
                 accepted
             }
             Err(error) if error.kind() == io::ErrorKind::WouldBlock => continue,
@@ -439,8 +438,9 @@ impl Drop for Held<'_> {
     }
 }
 /// Whether the next request comes before the keep-alive ends.
-fn is_ready(pool: &Pool, connection: &mut Connection) -> bool {
+fn is_ready(pool: &Pool, connection: &mut Connection, is_new: bool) -> bool {
     let (began, deadline) = (Instant::now(), Deadline::after(pool.timeouts.keep_alive));
+    let mut unheard_at = is_new.then(|| pool.context.state.now() + UNHEARD_TIMEOUT);
     loop {
         if pool.context.is_stopped() {
             return false;
@@ -461,6 +461,9 @@ fn is_ready(pool: &Pool, connection: &mut Connection) -> bool {
             Ok(false) => {}
             Err(_) => return false,
         }
+        if unheard_at.take_if(|at| pool.context.state.now() >= *at).is_some() {
+            pool.context.state.note_unheard();
+        }
         if pool.wants_worker_of(connection.peer) || deadline.is_past() {
             return false;
         }
@@ -478,7 +481,7 @@ fn serve(pool: &Pool, item: Pending, worker: u32) {
         }
     };
     let mut answered = None;
-    while is_ready(pool, &mut connection) {
+    while is_ready(pool, &mut connection, answered.is_none()) {
         pool.context.state.note_heard();
         connection.set_crowded(pool.wants_worker_of(peer));
         let next = answer(&pool.context, &mut connection, &let_in);
