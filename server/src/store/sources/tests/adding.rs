@@ -120,6 +120,7 @@ fn a_store_never_read_is_named_by_its_file_without_hidden_letters() {
         ("%E2%80%AEsk%E2%80%8Bins.unistore", "skins.unistore"),
         ("%E2%80%8B", "store.example.org"),
         ("?token=secret", "store.example.org"),
+        ("user:secret@host", "store.example.org"),
     ];
     for (at, (file, name)) in names.into_iter().enumerate() {
         let shop = shop(&format!("named-{at}"));
@@ -140,6 +141,7 @@ fn two_adds_of_one_file_name_are_told_apart_without_their_query() {
             "two.example.org/b/%E2%80%AEsk%E2%80%AEins",
         ),
         ("https://three.example.org?token=secret", "three.example.org/"),
+        ("https//user:secret/word@five.example.org/skins.unistore", "***@five.example.org/skins.unistore"),
         (&format!("https://four.example.org/{long}"), &format!("four.example.org/{long}")[..240]),
     ];
     for (link, name) in rows {

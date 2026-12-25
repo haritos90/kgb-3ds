@@ -212,7 +212,7 @@ impl Installer {
             part::remove(fs, &id);
         } else if !has_record {
             // Listed like any kept part, though it cannot go on.
-            let (link, is_whole_link) = (at.shown.to_string(), at.link == at.shown);
+            let (link, is_whole_link) = (at.bare.to_string(), at.link == at.bare);
             let record = Record { link, landing, length: held, validator, flushed: held, hop, is_whole_link };
             let saved = part::write_record(fs, &id, &record);
             if saved.is_err() {

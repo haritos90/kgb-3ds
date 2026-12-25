@@ -23,10 +23,12 @@ mod going;
 mod part;
 mod proof;
 mod record;
+mod shown;
 mod start;
 mod unfinished;
 
-pub use address::{Address, Own, is_console_ip, logged};
+pub use address::{Address, Own, is_console_ip};
+pub use shown::{hides_file, logged, shown_file};
 pub use unfinished::read_unfinished;
 
 /// FBI's `INSTALL_URLS_MAX`.
@@ -158,8 +160,7 @@ impl Source for Incoming<'_> {}
 
 /// A link's name as its rows show it.
 fn job_name(link: &str) -> String {
-    let address = Address::parse(link).ok();
-    address.and_then(|address| address.file_name().or(Some(address.host))).unwrap_or_default()
+    shown_file(link).or_else(|| Address::parse(link).ok().map(|address| address.host)).unwrap_or_default()
 }
 
 /// The links the last accepted request kept, if any.
@@ -273,7 +274,6 @@ impl Installer {
         let mut running = self.state.begin_install(None, &name, 0, Versions::default());
         let waited = queued.transfer.clone();
         drop(queued);
-        let shown = logged(&path).into_owned();
         let id = part::id_of(&path);
         // Cancelled while it waited: a kept download stays.
         let mut left = Left::default();
@@ -281,7 +281,7 @@ impl Installer {
             running.transfer.cancel();
             Err(Fault::cancelled())
         } else {
-            let attempt = fetch::Try { link: &path, shown: &shown, name: &name, id: &id };
+            let attempt = fetch::Try { link: &path, bare: shown::bare(&path), name: &name, id: &id };
             self.fetch_link(&attempt, &mut running, &mut left)
         };
         self.relist(&id, Some(&path));

@@ -513,6 +513,8 @@ A line without a scheme is taken as `http://`. A form body with `Content-Type: a
 {"queued":0,"links":[{"link":"http://files.example.com/a.cia","queued":false,"code":"link_credentials","error":"Links with a user name or password are not supported","fix":"Check the link"}],"code":"link_credentials","error":"Links with a user name or password are not supported","fix":"Check the link"}
 ```
 
+An answered `link` leaves out the query, the fragment and credentials, and `***` stands for a part that may hold a password: `https://user:pa/ss@files.example.com/a.cia` answers with `https://***@files.example.com/a.cia`.
+
 ### Web page theme
 
 | Route | Query and body | What it does | Answers | Refuses and fails with |

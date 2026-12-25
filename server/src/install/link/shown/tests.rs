@@ -1,0 +1,196 @@
+use super::*;
+use crate::install::link::{Own, check};
+
+/// Asserts what each link of `cases` is shown as.
+fn shows(cases: &[(&str, &str)]) {
+    for (link, wanted) in cases {
+        assert_eq!(logged(link), *wanted, "{link:?}");
+    }
+}
+
+#[test]
+fn shown_links_omit_credentials_queries_and_fragments() {
+    shows(&[
+        ("http://user:pass@host/file", "http://host/file"),
+        ("http://user@host/file", "http://host/file"),
+        ("https://user:p%40ss@host:8080/a?b#c", "https://host:8080/a"),
+        ("http://@host/", "http://host/"),
+        ("http://a@b@host/x", "http://host/x"),
+        ("user:pass@host/file", "host/file"),
+        ("user@host", "host"),
+        ("user:pass@host/a://b", "host/a://b"),
+        ("HTTPS://User:Pass@Files.Example.com/A?b#c", "HTTPS://Files.Example.com/A"),
+        ("ftp://user:pass@host/x", "ftp://host/x"),
+        ("example.com/a.cia", "example.com/a.cia"),
+        ("example.com:8080/a.cia?token=1#top", "example.com:8080/a.cia"),
+    ]);
+    assert!(matches!(logged("http://user@host/"), Cow::Owned(_)));
+}
+
+#[test]
+fn an_at_sign_in_a_path_stays_readable() {
+    let links = [
+        "https://example.org/pkg@1.2.3/file",
+        "example.org/pkg@1.2.3/file",
+        "https://example.org/@name/a%40b.cia",
+        "https://example.org./a@b:c.cia",
+        "http://192.168.1.20/a@b.cia",
+        "http://192.168.1.20:8080/pkg@1.2.3/a.cia",
+        "ftp://example.org/a@b.cia",
+    ];
+    for link in links {
+        assert_eq!(logged(link), link);
+        assert!(matches!(logged(link), Cow::Borrowed(_)), "{link}");
+    }
+    shows(&[
+        ("http://example.org/a?mail=x@y", "http://example.org/a"),
+        ("http://example.org/a#x@y", "http://example.org/a"),
+        ("http://192.168.1.20:8080/a.cia?mail=x@y", "http://192.168.1.20:8080/a.cia"),
+    ]);
+}
+
+#[test]
+fn a_password_with_a_slash_is_hidden() {
+    shows(&[
+        ("https://user:pa/ss@host/f", "https://***@host/f"),
+        ("https://user:pa/ss@files.example.com:8443/a.cia?b#c", "https://***@files.example.com:8443/a.cia"),
+        ("https://user:p@ss/word@host/f", "https://***@host/f"),
+        ("https://us.er:p@s.s/word@host/f", "https://***@host/f"),
+        ("https://user:80/ss@host/f", "https://***@host/f"),
+        ("https://us.er:80/ss@host/f", "https://***@host/f"),
+        ("https://:pa/ss@host/f", "https://***@host/f"),
+        ("https://to/ken@host/f", "https://***@host/f"),
+        ("https://user:pa /ss@host/f", "https://***@host/f"),
+    ]);
+}
+
+#[test]
+fn a_mistyped_scheme_hides_the_password_after_it() {
+    shows(&[
+        ("http://https:/user:pass@host/f", "http://***@host/f"),
+        ("https:/user:pass@host/f", "***@host/f"),
+        ("http://https//user:pass@host/f", "http://***@host/f"),
+        ("http://https.//user:pass@host/f", "http://***@host/f"),
+        ("http://htps//token@host/f", "http://***@host/f"),
+        ("https://https://user:pass@host/f", "https://***@host/f"),
+        ("htps://user:pa/ss@host/f", "htps://***@host/f"),
+        ("HTTPS://User:Pa/ss@Host/F", "HTTPS://***@Host/F"),
+        ("ht!tp://user:pass@host/x", "***@host/x"),
+        ("://user:pass@host/x", "***@host/x"),
+        ("http:////user:pass@host/x", "http://***@host/x"),
+        ("http://https:\\\\user:pass@host\\f", "http://***"),
+        ("http://example.org/https://user:pass@host/f", "http://***@host/f"),
+        ("http://example.org/https%3A//user%3Apass@host/f", "http://***@host/f"),
+    ]);
+}
+
+#[test]
+fn an_encoded_at_sign_ends_a_password_too() {
+    shows(&[
+        ("https://user:pass%40host/f", "https://host/f"),
+        ("https://user:pa@ss%40host/f", "https://host/f"),
+        ("http://https//user:pass%40host/f", "http://***@host/f"),
+        ("http://https%3A%2F%2Fuser%3Apass%40host%2Ff", "http://***"),
+        ("https://user:pass@host/a%40b", "https://***@b"),
+    ]);
+}
+
+#[test]
+fn nothing_is_shown_after_an_at_sign_that_ends_no_password_for_sure() {
+    shows(&[
+        ("https://user:pa?ss@host/f", "https://***"),
+        ("https://user:pa#ss@host/f", "https://***"),
+        ("https://user:pass@host/a?mail=x@y", "https://***"),
+        ("http://example.org:8080/a?token=x@y", "http://***"),
+        ("http://user:pass@[::1]/f", "http://***"),
+        ("https://user:p@ss:word", "https://***"),
+        ("https://user:pass@", "https://***"),
+    ]);
+}
+
+#[test]
+fn a_refused_link_without_an_at_sign_ends_where_a_password_may_begin() {
+    shows(&[
+        ("https://user:pass", "https://user:***"),
+        ("https://user:pass/f", "https://user:***"),
+        ("https://user:pa?ss", "https://user:***"),
+        ("https://user:pass%2540host/f", "https://user:***"),
+        ("http://https%253A%252F%252Fuser%253Apass%2540host", "http://https%***"),
+        ("http://https:/user:pass", "http://https:/user:***"),
+        ("http://https//user:pass", "http://https//user:***"),
+        ("http://[::1]/a.cia", "http://[:***"),
+        ("http://example.com:99999/a", "http://example.com:***"),
+        ("http://https:/example.com/a.cia", "http://https:/example.com/a.cia"),
+        ("http://https//example.com/a.cia?token=1", "http://https//example.com/a.cia"),
+        ("http://https", "http://https"),
+        ("https://", "https://"),
+        ("", ""),
+    ]);
+}
+
+#[test]
+fn no_typed_link_shows_a_part_of_its_password() {
+    let starts = [
+        "https://",
+        "HTTP://",
+        "https:/",
+        "https//",
+        "https:",
+        "https",
+        "htps://",
+        "htps//",
+        "https.//",
+        "https:\\\\",
+        "https;//",
+        "://",
+        "//",
+        "",
+        "https://https://",
+        "https://http//",
+        " https://",
+        "example.org/https://",
+    ];
+    let users = ["user", "us.er", ""];
+    let odd = [
+        "", "/", "//", "://", "@", "%40", "%2F", "%", ":", "?", "#", "\\", " ", "\t", "[", "]", ".", "é", "&", "/@",
+        "@/", "?/", "/?", "%40/", ":80/",
+    ];
+    let hosts = ["files.example.com:8443", "[::1]", "bad host", ""];
+    let ends = ["", "/", "/a.cia", "/a%40b:c?q=x@y"];
+    for start in starts {
+        for (user, odd) in users.iter().flat_map(|user| odd.map(|odd| (user, odd))) {
+            for (host, end) in hosts.iter().flat_map(|host| ends.map(|end| (host, end))) {
+                for at in ["@", "%40"] {
+                    let typed = format!("{start}{user}:left{odd}right{at}{host}{end}");
+                    let link = &check(&typed, &Own::default()).unwrap()[0].link;
+                    for link in [&typed, link] {
+                        let file = shown_file(link).unwrap_or_default();
+                        for part in ["left", "right"] {
+                            assert!(!logged(link).contains(part), "{link:?} shows {}", logged(link));
+                            assert!(!file.contains(part), "{link:?} names {file}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_file_is_named_unless_that_may_be_a_password() {
+    let cases = [
+        ("http://example.com/dl/My%20App.3dsx?raw=1", Some("My App.3dsx")),
+        ("https://example.org/pkg/a@1.2.cia", Some("a@1.2.cia")),
+        ("http://example.org:8080/pkg@1.2.3/a.cia", Some("a.cia")),
+        ("http://https//user:pass@host/a.cia", Some("a.cia")),
+        ("http://https//user:pass@host", None),
+        ("http://https//user:pass@host/", None),
+        ("https://user:80/secret@host", None),
+        ("https://user:80/pa@secret%40host", None),
+        ("http://https//user:pass", None),
+        ("https://user:pa/ss@host/f", None),
+    ];
+    for (link, wanted) in cases {
+        assert_eq!(shown_file(link).as_deref(), wanted, "{link}");
+    }
+}

@@ -40,13 +40,13 @@ fn goes_to_card(whole: u64, title: u64, free: u64, cluster: Option<u64>) -> bool
 /// The record a part starts with; none without a validator.
 fn recorded(at: &Try<'_>, heard: &Heard<'_>, landing: Landing, length: Option<u64>) -> Option<Record> {
     Some(Record {
-        link: at.shown.to_string(),
+        link: at.bare.to_string(),
         landing,
         length: length?,
         validator: Some(proof::validator_of(heard.said)?),
         flushed: 0,
         hop: Some(heard.hop),
-        is_whole_link: at.link == at.shown,
+        is_whole_link: at.link == at.bare,
     })
 }
 
@@ -211,7 +211,7 @@ impl Installer {
         let _owned = self.downloads.locked();
         self.state.take_unfinished(at.id);
         let fs = self.fs.as_ref();
-        let Some(kept) = part::inspect(fs, at.id, at.shown) else { return Ok(None) };
+        let Some(kept) = part::inspect(fs, at.id, at.bare) else { return Ok(None) };
         let (claim, versions, dsiware, seed) = match &kept.record.landing {
             Landing::Install => match self.check_kept(at.id, &kept.record, kept.safe) {
                 Ok(Some(KeptHead { versions, dsiware, seed })) => (None, versions, dsiware, seed),

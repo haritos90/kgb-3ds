@@ -161,6 +161,56 @@ fn a_typed_link_without_a_scheme_hides_credentials_from_prompt_and_log() {
 }
 
 #[test]
+fn a_mistyped_link_hides_its_password_from_prompt_and_log() {
+    let links = [
+        ("https://user:left/right@files.example.com/a.cia", "https://***@files.example.com/a.cia"),
+        ("https:/user:leftright@files.example.com/a.cia", "http://***@files.example.com/a.cia"),
+        ("https://https://user:leftright@files.example.com/a.cia", "https://***@files.example.com/a.cia"),
+        ("https://user:left?right@files.example.com/a.cia", "https://***"),
+        ("https://user:left#right@files.example.com/a.cia", "https://***"),
+        ("https://user:leftright", "https://user:***"),
+    ];
+    for (at, (link, name)) in links.into_iter().enumerate() {
+        let mut bench = on(&format!("link-mistyped-{at}"), Tab::Home);
+        keyboard(&mut bench);
+        bench.nav.typed(&bench.app, Some(link.into()));
+        let (asked, logged) = (prompt(&mut bench), bench.logged());
+        assert_eq!((asked.title.as_str(), asked.name.as_str()), ("Cannot install", name), "{link}");
+        assert_eq!(logged, format!("INSTALL {name}: unreadable link"), "{link}");
+        for part in ["left", "right"] {
+            assert!(!format!("{asked:?}").contains(part) && !logged.contains(part), "{link}: {asked:?} {logged}");
+        }
+    }
+}
+
+#[test]
+fn a_mistyped_link_that_reads_as_another_hides_its_password() {
+    let links = [
+        ("https//user:left/right@files.example.com", "https", ""),
+        ("https//user:leftright@files.example.com/a.cia", "https", "a.cia"),
+        ("https://user:80/right@files.example.com", "user", ""),
+        ("https://user:80/right@files.example.com/", "user", ""),
+    ];
+    for (at, (link, host, file)) in links.into_iter().enumerate() {
+        let mut bench = on(&format!("link-misread-{at}"), Tab::Home);
+        keyboard(&mut bench);
+        bench.nav.typed(&bench.app, Some(link.into()));
+        let one = prompt(&mut bench);
+        let name = (!file.is_empty()).then(|| Line::new(file, Tone::Plain));
+        assert_eq!(one.lines, [Line::link(host, "")].into_iter().chain(name).collect::<Vec<_>>(), "{link}");
+        confirm(&mut bench);
+        let Ask::InstallLinks { links } = entry(&bench.app, &format!("{link}\n{LINK}")) else { panic!("refused") };
+        let both = super::question(&links);
+        assert_eq!(both.lines[0], Line::link(host, file), "{link}");
+        let (last, logged) = (super::chooser(kept(&bench).as_deref()), bench.logged());
+        assert!(logged.contains("QUEUE ") && logged.contains("***@files.example.com"), "{logged}");
+        for part in ["left", "right"] {
+            assert!(!format!("{one:?}{both:?}{last:?}{logged}").contains(part), "{link}: {logged}");
+        }
+    }
+}
+
+#[test]
 fn a_planted_last_link_with_credentials_shows_only_its_public_part() {
     let mut bench = on("link-planted-credentials", Tab::Home);
     bench.app.sd.mkdirs(server::paths::parent(LAST_LINKS_FILE)).unwrap();

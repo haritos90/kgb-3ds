@@ -14,6 +14,7 @@ use crate::failure::Fault;
 use crate::failure::{Failure, Result};
 use crate::file_type::{self, FileType};
 use crate::http::{Connection, Reply, Request, Status};
+use crate::install::link::logged;
 use crate::json::{Frame, Object};
 use crate::lock::LockExt;
 use crate::message::Level;
@@ -287,7 +288,7 @@ pub(crate) fn downloads(runtime: &Runtime, _: &Request, _: &mut Connection, _: &
     let row = |kept: Unfinished, obj: Object| {
         obj.string("id", &kept.id)
             .string("name", &kept.name)
-            .string("link", &kept.link)
+            .string("link", logged(&kept.link).as_ref())
             .number("held", kept.held)
             .number("total", kept.total)
             // What deleting it frees on the card.

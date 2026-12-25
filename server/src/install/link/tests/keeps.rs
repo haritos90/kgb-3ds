@@ -356,7 +356,7 @@ fn complete_whole(
     part::write_record(fs, &id, &rec).unwrap();
     let handle = fs.append(&part::data_path(&id), None).unwrap();
     let going = going::Going::part(rig.installer.fs.clone(), handle, &id, record::Landing::Install, None, Some(rec));
-    let at = fetch::Try { link: url, shown: url, name: "app.cia", id: &id };
+    let at = fetch::Try { link: url, bare: url, name: "app.cia", id: &id };
     rig.installer.complete(going, &at, active, &mut Left::default())
 }
 

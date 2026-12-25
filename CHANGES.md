@@ -7,6 +7,7 @@ Newest first. Each release adds a section with one short line per change a playe
 - Remote control shows the screens at once each time it is opened, also while the console's screens are off
 - A site's certificate is checked in full once per start; later connections to it open faster
 - Updates: an update is always downloaded from the release that the check found, even when a newer one was published in between
+- Links: a password in a mistyped link is no longer shown on the screens and the web page, nor written to the log
 
 ## 0.39.10
 

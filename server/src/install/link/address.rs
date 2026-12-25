@@ -1,6 +1,5 @@
 //! A link's parts, as the console asks for it.
 
-use std::borrow::Cow;
 use std::net::Ipv4Addr;
 
 use sha2::{Digest, Sha256};
@@ -53,18 +52,17 @@ pub(super) fn scheme_of(link: &str) -> Option<&str> {
     is_scheme.then_some(scheme)
 }
 
-/// A link without credentials, query or fragment, for display.
-#[optimize(size)]
-pub fn logged(link: &str) -> Cow<'_, str> {
-    let link = link.split(['?', '#']).next().unwrap_or(link);
-    // A later `://` is part of the path.
-    let scheme_end = link.find("://").filter(|at| link.find('/') == Some(at + 1));
-    let authority_at = scheme_end.map_or(0, |at| at + "://".len());
-    let rest = &link[authority_at..];
-    let authority = &rest[..rest.find('/').unwrap_or(rest.len())];
-    let Some(at) = authority.rfind('@') else { return Cow::Borrowed(link) };
-    let host_at = authority_at + at + 1;
-    Cow::Owned(format!("{}{}", &link[..authority_at], &link[host_at..]))
+/// The host and port `authority` names, without credentials.
+pub(super) fn host_and_port(authority: &str, default: u16) -> Result<(&str, u16), Failure> {
+    let (host, port) = match authority.rsplit_once(':') {
+        Some((host, port)) => (host, port.parse().ok().filter(|port| *port != 0).ok_or(Failure::LinkInvalid)?),
+        None => (authority, default),
+    };
+    // One trailing dot names the same host.
+    let host = host.strip_suffix('.').unwrap_or(host);
+    // IPv6 brackets and other letters fail here.
+    let is_name = |byte: u8| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_');
+    if host.is_empty() || !host.bytes().all(is_name) { Err(Failure::LinkInvalid) } else { Ok((host, port)) }
 }
 
 /// Bytes past ASCII percent-encoded, so the request line stays ASCII.
@@ -100,17 +98,7 @@ impl Address {
         if authority.contains('@') {
             return Err(Failure::LinkCredentials);
         }
-        let (host, port) = match authority.rsplit_once(':') {
-            Some((host, port)) => (host, port.parse().ok().filter(|port| *port != 0).ok_or(Failure::LinkInvalid)?),
-            None => (authority, if is_secure { HTTPS_PORT } else { HTTP_PORT }),
-        };
-        // One trailing dot names the same host.
-        let host = host.strip_suffix('.').unwrap_or(host);
-        // IPv6 brackets and other letters fail here.
-        let is_name = |byte: u8| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_');
-        if host.is_empty() || !host.bytes().all(is_name) {
-            return Err(Failure::LinkInvalid);
-        }
+        let (host, port) = host_and_port(authority, if is_secure { HTTPS_PORT } else { HTTP_PORT })?;
         // A number last means an address, written as four numbers.
         let last = host.rsplit('.').next().unwrap_or_default();
         let is_number = last.bytes().all(|byte| byte.is_ascii_digit()) || last.to_ascii_lowercase().starts_with("0x");
@@ -279,35 +267,6 @@ mod tests {
         for (location, wanted) in cases {
             assert_eq!(from.follow(location), wanted, "{location}");
         }
-    }
-
-    #[test]
-    fn shown_links_omit_credentials_queries_and_fragments() {
-        let cases = [
-            ("http://user:pass@host/file", "http://host/file"),
-            ("http://user@host/file", "http://host/file"),
-            ("https://user:p%40ss@host:8080/a?b#c", "https://host:8080/a"),
-            ("http://@host/", "http://host/"),
-            ("http://a@b@host/x", "http://host/x"),
-            ("http://host/a@b", "http://host/a@b"),
-            ("http://host/a?mail=x@y", "http://host/a"),
-            ("user:pass@host/file", "host/file"),
-            ("user@host", "host"),
-            ("ht!tp://user:pass@host/x", "ht!tp://host/x"),
-            ("://user:pass@host/x", "://host/x"),
-            ("host/a@b", "host/a@b"),
-            ("host/a?mail=x@y", "host/a"),
-            ("user:pass@host/a://b", "host/a://b"),
-            ("HTTPS://User:Pass@Files.Example.com/A?b#c", "HTTPS://Files.Example.com/A"),
-            ("example.com/a.cia", "example.com/a.cia"),
-            ("example.com/a.cia?token=1#top", "example.com/a.cia"),
-        ];
-        for (link, wanted) in cases {
-            assert_eq!(logged(link), wanted, "{link:?}");
-        }
-        assert!(matches!(logged("http://host/a@b"), Cow::Borrowed(_)));
-        assert!(matches!(logged("host/a@b"), Cow::Borrowed(_)));
-        assert!(matches!(logged("http://user@host/"), Cow::Owned(_)));
     }
 
     #[test]

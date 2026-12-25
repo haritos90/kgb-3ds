@@ -5,6 +5,7 @@ use std::sync::Arc;
 use server::config::Settings;
 use server::host::{HostSystem, Site, Sites};
 use server::install::link::{MOST_LINKS, MOST_LINKS_BODY};
+use server::state::Unfinished;
 
 use crate::fixture::{Fixture, cia, session_cookie, wait_until, wrong_basic};
 
@@ -161,6 +162,41 @@ fn credentials_stay_out_of_install_log_and_activity_answers() {
     assert!(recent.text().contains("\"code\":\"link_credentials\""), "{}", recent.text());
     assert!(log.text().contains("http://files.example.com/redirected.cia"), "{}", log.text());
     assert_eq!(sites.asked(), [LINK]);
+}
+
+#[test]
+fn a_mistyped_link_hides_its_password_from_every_answer() {
+    let (fixture, sites) = guarded();
+    let links = [
+        "https://user:left/right@files.example.com/a.cia",
+        "https:/user:leftright@files.example.com/a.cia",
+        "https://user:left?right@files.example.com/a.cia",
+        "https://user:left#right@files.example.com/a.cia",
+        "https//user:left/right@files.example.com",
+        "https://user:80/right@files.example.com",
+    ];
+    let sent = fixture.call("POST", "/:api/install", &[RIGHT, TEXT], links.join("\n").as_bytes());
+    assert_eq!(sent.status, 202, "{}", sent.text());
+    wait_until(|| fixture.state.installs_failed() == 2 && !fixture.state.is_installing());
+    let moved = "https://user:left/right@files.example.com/moved.cia";
+    sites.serve(LINK, Site::Moved(moved.into()));
+    fixture.call("POST", "/:api/install", &[RIGHT, TEXT], LINK.as_bytes());
+    wait_until(|| fixture.state.installs_failed() == 3 && !fixture.state.is_installing());
+    let read = |what: &str| fixture.call("GET", &format!("/:api/{what}"), &[RIGHT], b"").text().to_string();
+    let answers = [sent.text(), &read("transfers"), &read("recent"), &read("log")].join("\n");
+    for part in ["left", "right"] {
+        assert!(!answers.contains(part), "{part} in {answers}");
+    }
+    assert!(answers.contains("\"link\":\"https://***@files.example.com/a.cia\""), "{answers}");
+    assert!(answers.contains("QUEUE http://***@files.example.com and 1 more"), "{answers}");
+    assert!(read("recent").contains("https://***@files.example.com/moved.cia"), "{}", read("recent"));
+    let link = links[5].to_string();
+    let kept = Unfinished { id: "A1".into(), full: None, link, name: "a".into(), held: 1, total: 2, size: 2 };
+    fixture.state.list_unfinished(kept);
+    let kept = read("downloads");
+    assert!(kept.contains("\"link\":\"https://***@files.example.com\"") && !kept.contains("right"), "{kept}");
+    // What is asked for stays as it was sent.
+    assert_eq!(sites.asked(), [&format!("http://{}", links[4]), links[5], LINK]);
 }
 
 #[test]

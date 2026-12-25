@@ -85,6 +85,24 @@ fn the_question_shows_whose_file_it_is_and_the_port() {
 }
 
 #[test]
+fn a_mistyped_store_link_hides_its_password() {
+    let mut bench = stocked("added-mistyped");
+    for (link, name) in [
+        ("https://user:left/right@apps.example.com/shelf.unistore", "***@apps.example.com/shelf.unistore"),
+        ("https:/user:left/right@apps.example.com/shelf.unistore", "***@apps.example.com/shelf.unistore"),
+        ("http://user:80/right@apps.example.com/shelf.unistore", "http://***@apps.example.com/shelf.unistore"),
+        ("https://user:left?right@apps.example.com/shelf.unistore", "***"),
+    ] {
+        let (named, said) = refused(&mut bench, link);
+        assert_eq!(named, name);
+        assert!(!said.concat().contains("right"), "{said:?}");
+    }
+    type_link(&mut bench, "https//user:left/right@apps.example.com/shelf.unistore");
+    assert_eq!(address(&prompt(&mut bench)).concat(), "***@apps.example.com/shelf.unistore");
+    assert!(!bench.logged().contains("right"));
+}
+
+#[test]
 fn a_scanned_code_leads_to_the_same_question() {
     let mut bench = stocked("added-scanned");
     serve(&bench, LINK, shelf(SHELF, 1, &[sold("Moth Radio")]));

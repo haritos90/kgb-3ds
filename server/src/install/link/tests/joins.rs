@@ -223,6 +223,28 @@ fn a_plain_link_resumes_after_last_links_change_and_restart() {
 }
 
 #[test]
+fn a_link_shown_only_in_part_still_resumes_by_itself() {
+    let rig = quick("joins-hidden", None);
+    let (url, file) = ("http://files.example.com:8080/dl/app@1.2.cia", large_cia(BIG, 0));
+    kept(&rig, url, &file, &[TAG]);
+    rig.body(&link("other.cia"), b"nope", None);
+    rig.send(&link("other.cia"));
+    asked_from(&rig);
+    rig.installer.stop();
+    let (installer, state, _fs) = restarted(&rig);
+    let listed = state.unfinished();
+    assert_eq!((listed[0].name.as_str(), listed[0].full.as_deref()), ("files.example.com", Some(url)));
+    rig.serve(url, served(&file, &[TAG], &[]));
+    installer.resume_download(&listed[0].id).unwrap();
+    resume::settle(&state);
+    assert_eq!(installed(&rig), file);
+    assert_eq!(asked_from(&rig), [Some(SAFE)], "the bytes held stay in use");
+    assert_eq!(rig.system.sites.asked().last().map(String::as_str), Some(url), "the site is asked as sent");
+    assert!(log_lines(&state).iter().any(|line| line == "QUEUE http://***@1.2.cia"), "{:?}", log_lines(&state));
+    installer.stop();
+}
+
+#[test]
 fn replacing_an_intact_strong_part_with_a_weak_tag_leaves_no_record() {
     let rig = quick("joins-intact-weak", None);
     let url = link("app.cia");

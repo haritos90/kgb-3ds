@@ -2,6 +2,7 @@
 
 use super::part;
 use super::record::Record;
+use super::shown::bare;
 use super::{job_name, logged, read_last_links};
 use crate::failure::{Failure, Fault, Result};
 use crate::install::Installer;
@@ -25,7 +26,7 @@ pub fn read_unfinished(fs: &dyn Fs, state: &State) {
 fn listed(id: String, record: &Record, size: u64, full: Option<&str>) -> Unfinished {
     let (link, total, held) = (record.link.clone(), record.length, part::usable(record));
     let full = full
-        .filter(|sent| logged(sent) == link)
+        .filter(|sent| bare(sent) == link)
         .map(str::to_string)
         .or_else(|| record.is_whole_link.then(|| link.clone()));
     Unfinished { id, name: job_name(&link), link, held, total, size, full }

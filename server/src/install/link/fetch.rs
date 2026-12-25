@@ -65,8 +65,8 @@ fn failed(fault: Fault) -> Short {
 /// The link a job fetches, and its part's name.
 pub(super) struct Try<'a> {
     pub link: &'a str,
-    /// The link without credentials, query or fragment.
-    pub shown: &'a str,
+    /// Without query or fragment, as its record keeps it.
+    pub bare: &'a str,
     pub name: &'a str,
     pub id: &'a str,
 }
