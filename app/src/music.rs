@@ -36,10 +36,20 @@ struct Inner {
     priming_seq: Option<u64>,
     /// Unapplied Stop sequence fencing stale live snapshots.
     stop_seq: Option<u64>,
+    /// Unapplied Suspend; a stuck sound thread holds off no sleep.
+    suspend_seq: Option<u64>,
     /// Unapplied path remaps applied until the worker catches up.
     pending_remaps: Vec<(u64, String, String)>,
     /// Monotonic counter incremented on every `Command::Play`.
     play_gen: u32,
+}
+
+impl Inner {
+    fn forget_link(&mut self) {
+        (self.link, self.told) = (None, None);
+        (self.priming_seq, self.stop_seq, self.suspend_seq) = (None, None, None);
+        self.pending_remaps.clear();
+    }
 }
 
 fn remap_track_slice(tracks: &mut Arc<[Track]>, from: &str, to: &str) {
@@ -114,7 +124,8 @@ impl Music {
     /// Whether a song plays, or sound's service opens or closes.
     pub fn keeps_awake(&self) -> bool {
         let inner = self.inner.locked();
-        inner.view.keeps_awake() || inner.priming_seq.is_some() || inner.stop_seq.is_some()
+        let is_changing = inner.priming_seq.is_some() || inner.stop_seq.is_some();
+        inner.view.keeps_awake() || is_changing && inner.suspend_seq.is_none()
     }
 
     /// Lock-free flag true while sound is playing or priming.
@@ -160,11 +171,7 @@ impl Music {
             return;
         }
         if inner.link.as_ref().is_some_and(|link| link.is_done()) {
-            inner.link = None;
-            inner.told = None;
-            inner.priming_seq = None;
-            inner.stop_seq = None;
-            inner.pending_remaps.clear();
+            inner.forget_link();
             self.audio_active.store(false, Ordering::Release);
         }
         if remap.is_some() && inner.link.is_none() {
@@ -232,11 +239,7 @@ impl Music {
             });
         }
         if let Some(refusal) = ended {
-            inner.link = None;
-            inner.told = None;
-            inner.priming_seq = None;
-            inner.stop_seq = None;
-            inner.pending_remaps.clear();
+            inner.forget_link();
             inner.view = stopped_view(&app.state.settings());
             inner.refusal = refusal;
             self.audio_active.store(false, Ordering::Release);
@@ -244,6 +247,7 @@ impl Music {
         }
         let snapshot = link.snapshot();
         inner.pending_remaps.retain(|(seq, _, _)| snapshot.applied < *seq);
+        inner.suspend_seq = inner.suspend_seq.filter(|seq| snapshot.applied < *seq);
         if inner.priming_seq.is_some_and(|seq| snapshot.applied >= seq || !snapshot.has_queued) {
             inner.priming_seq = None;
         }
@@ -287,19 +291,14 @@ impl Music {
         let mut inner = self.inner.locked();
         inner.priming_seq = None;
         self.audio_active.store(false, Ordering::Release);
-        if let Some(link) = &inner.link {
-            link.send(Command::Suspend);
-        }
+        inner.suspend_seq = inner.link.as_ref().map(|link| link.send(Command::Suspend));
     }
 
     /// Ends the sound thread before its service closes.
     pub fn quit(&self) {
         let mut inner = self.inner.locked();
         let link = inner.link.take();
-        inner.told = None;
-        inner.priming_seq = None;
-        inner.stop_seq = None;
-        inner.pending_remaps.clear();
+        inner.forget_link();
         inner.view = View::default();
         self.audio_active.store(false, Ordering::Release);
         drop(inner);
