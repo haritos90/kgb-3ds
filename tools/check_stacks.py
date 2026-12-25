@@ -98,7 +98,7 @@ def build_callgraph(funcs, addr_to_name, stack_sizes, route_handlers):
             if tgt in addr_to_name and tgt != addr:
                 calls[addr].add(tgt)
                 direct_only[addr].add(tgt)
-        if fn.has_indirect and not stack_rules.is_trait_object_drop(addr_to_name[addr]):
+        if fn.has_indirect and not stack_rules.is_trait_object_drop(addr_to_name[addr], fn):
             indirect.add(addr)
 
     def find_addrs(pred):
@@ -368,6 +368,8 @@ def main(argv=None):
     if args.verbose:
         for line in report:
             print(line)
+        for name in stack_rules.misnamed_drops(funcs, addr_to_name):
+            print(f"  not the drop its name says, so it keeps every edge: {name}")
     if errors:
         for err in errors:
             print(f"check_stacks: FAIL: {err}", file=sys.stderr)

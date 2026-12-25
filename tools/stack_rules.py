@@ -172,9 +172,15 @@ TRAIT_OBJECT_DROP_RE = re.compile(
 )
 
 
-def is_trait_object_drop(name):
-    """Whether `name` drops a trait object and does nothing else."""
-    return TRAIT_OBJECT_DROP_RE.fullmatch(name) is not None
+def is_trait_object_drop(name, fn):
+    """Whether `name` is that of a trait object's drop and `fn` calls only a table's first entry."""
+    return TRAIT_OBJECT_DROP_RE.fullmatch(name) is not None and fn.pointer_calls == [True]
+
+
+def misnamed_drops(funcs, names):
+    """The callers through a pointer named as such a drop whose code is another."""
+    callers = [(names.get(addr, fn.raw_name), fn) for addr, fn in sorted(funcs.items()) if fn.has_indirect]
+    return [n for n, fn in callers if TRAIT_OBJECT_DROP_RE.fullmatch(n) and not is_trait_object_drop(n, fn)]
 
 
 def is_above_platform(name):
