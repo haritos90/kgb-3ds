@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use server::config::Settings;
 use server::state::{Ask as Watching, PageKey, Watch};
 use ui::model::BottomScreen;
 use ui::screens::{Finger, Press, hit};
@@ -13,6 +14,8 @@ use crate::remote::{Console, Inputs, Read};
 
 const NONE: Buttons = Buttons::empty();
 const FRAME: Duration = Duration::from_millis(17);
+/// More rows than any menu of System holds.
+const ROWS_AT_MOST: usize = 30;
 
 /// The loop's input path: join, lone keys, follower, navigation.
 struct Hands {
@@ -20,6 +23,8 @@ struct Hands {
     lone: LoneKeys,
     press: Press,
     now: Instant,
+    /// The last line `page_taps` sent.
+    line: u32,
 }
 
 impl Hands {
@@ -27,7 +32,8 @@ impl Hands {
     fn new(bench: &Bench) -> Hands {
         let ask = Watching { watcher: 1, since: 0, until: Instant::now() };
         assert!(matches!(bench.app.state.watch(ask, &|| true), Watch::Nothing));
-        Hands { inputs: Inputs::default(), lone: LoneKeys::default(), press: Press::default(), now: Instant::now() }
+        let (inputs, lone, press) = (Inputs::default(), LoneKeys::default(), Press::default());
+        Hands { inputs, lone, press, now: Instant::now(), line: 0 }
     }
 
     /// One pass `after` the last, the console's keys as given.
@@ -67,6 +73,35 @@ impl Hands {
     fn page(&self, bench: &Bench, lines: &str) {
         bench.app.state.press(1, lines, self.now).unwrap();
     }
+
+    /// The page's `key` pressed and let go.
+    fn page_taps(&mut self, bench: &mut Bench, key: PageKey) {
+        self.line += 2;
+        self.page(bench, &format!("{} d {word} 0\n{} u {word} 0", self.line - 1, self.line, word = key.word()));
+        for _ in ["down", "up"] {
+            self.pass(bench, FRAME, (NONE, NONE, NONE));
+        }
+    }
+
+    /// Whether the page's cursor finds `label`, going down.
+    fn page_finds(&mut self, bench: &mut Bench, label: Label) -> bool {
+        (0..ROWS_AT_MOST).any(|_| {
+            self.page_taps(bench, PageKey::Down);
+            menu_row(bench) == language::text(label)
+        })
+    }
+
+    /// The page opens the row `label`.
+    fn page_opens(&mut self, bench: &mut Bench, label: Label) {
+        assert!(self.page_finds(bench, label), "no row {}", language::text(label));
+        self.page_taps(bench, PageKey::A);
+    }
+}
+
+/// The name of the open menu's row at the cursor.
+fn menu_row(bench: &mut Bench) -> String {
+    let Bottom::Menu(menu) = bench.screens().1.body else { panic!("not a menu") };
+    menu.rows.cursor.map(|at| menu.rows.rows[at].name.clone()).expect("a cursor")
 }
 
 /// A point on the key typing `action`.
@@ -166,4 +201,44 @@ fn a_page_that_holds_every_button_leaves_a_key_sequence_to_the_console() {
         hands.tap(&mut bench, Buttons::from(*key));
     }
     assert!(bench.nav.ask.is_none(), "every key counted once");
+}
+
+/// System's menu, with Debug options `is_debug`.
+fn system(name: &str, is_debug: bool) -> (Bench, Hands) {
+    let mut bench = Bench::new(name, Some(&Settings { is_debug, ..answered() }));
+    bench.tap(Touch::Tab(Tab::System));
+    let hands = Hands::new(&bench);
+    (bench, hands)
+}
+
+#[test]
+fn the_debug_row_is_there_with_the_debug_options_alone() {
+    let debug = Label::MenuDebug;
+    for is_debug in [true, false] {
+        let (mut bench, mut hands) = system("page-debug-row", is_debug);
+        assert_eq!(hands.page_finds(&mut bench, debug), is_debug, "a page's keys");
+        let is_found = (0..ROWS_AT_MOST).any(|_| {
+            hands.tap(&mut bench, Buttons::DPAD_DOWN);
+            menu_row(&mut bench) == language::text(debug)
+        });
+        assert_eq!(is_found, is_debug, "the console's keys");
+    }
+}
+
+#[test]
+fn a_page_opens_the_test_crash_from_its_row_but_crashes_nothing() {
+    let (mut bench, mut hands) = system("page-test-crash", true);
+    hands.page_opens(&mut bench, Label::MenuDebug);
+    hands.page_opens(&mut bench, Label::DebugRowTestCrash);
+    for key in [PageKey::A, PageKey::Y] {
+        pass_guard(&mut bench);
+        hands.page_taps(&mut bench, key);
+        assert!(refused(&bench) && matches!(bench.nav.ask, Some(Ask::TestCrash)), "{key:?}");
+    }
+    for key in [Key::A, Key::Y] {
+        tapped_from_page(&mut bench, Touch::Key(key));
+        assert!(refused(&bench) && matches!(bench.nav.ask, Some(Ask::TestCrash)), "a finger on {key:?}");
+    }
+    hands.page_taps(&mut bench, PageKey::B);
+    assert!(bench.nav.ask.is_none() && !refused(&bench), "Cancel is the page's");
 }

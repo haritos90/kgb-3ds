@@ -200,6 +200,25 @@ fn a_launch_under_a_closed_lid_answers_that_it_waits() {
 }
 
 #[test]
+fn no_request_turns_the_debug_options_on_or_finds_them_off() {
+    let fixture = Fixture::new();
+    for (method, path, status) in [
+        ("GET", "/:api/debug/tune", 404),
+        ("POST", "/:api/debug/tune?debug=on", 404),
+        ("POST", "/:api/debug/card", 404),
+        ("POST", "/:api/debug/internet", 404),
+        ("GET", "/:api/debug/speed", 404),
+        ("POST", "/:api/debug?value=on", 404),
+        ("POST", "/:api/settings?debug=on", 404),
+        ("POST", "/:api/web_theme?value=dark&debug=on", 204),
+        ("PUT", "/3ds/kgb/settings.ini", 403),
+    ] {
+        assert_eq!(fixture.call(method, path, &[], b"debug=on\n").status, status, "{method} {path}");
+        assert!(!fixture.state.settings().is_debug, "{method} {path}");
+    }
+}
+
+#[test]
 fn paced_transfers_and_speed_endpoints() {
     let plain = Fixture::new();
     for (method, path) in
