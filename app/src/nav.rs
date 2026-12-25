@@ -222,7 +222,7 @@ impl Nav {
         let was_outdated = self.titles.outdated_homebrew();
         self.titles.follow(app);
         let has_outdated = self.titles.outdated_homebrew() != was_outdated;
-        let has_resume = self.music.prepare_unseen(app, self.titles.has_read());
+        let has_resume = self.music.keep_ready(app, self.titles.has_read(), is_lit && self.tab == Tab::Music);
         self.news =
             self.news.wrapping_add(u32::from(has_news || has_releases || is_asked_anew || has_outdated || has_resume));
         self.titles.prepare_unseen(app);

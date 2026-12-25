@@ -13,7 +13,7 @@ use ui::screens::FILE_LIST_ROWS;
 use super::super::Page;
 use super::from_card::{counts, lists, next_run, settle};
 use super::{ended, read_ahead};
-use crate::tests::{Bench, SpyFs, firmware, settled, wait_until};
+use crate::tests::{Bench, Held, SpyFs, firmware, settled, wait_until};
 use crate::whole::FsExt;
 
 /// Folders in the library, `s00` first.
@@ -30,10 +30,10 @@ fn many(name: &str) -> (Bench, Arc<SpyFs>) {
     (bench, spy)
 }
 
-/// Opens Music and stops its count as it lists `/music/s10`.
-fn held_out_of_sight(bench: &mut Bench, spy: &SpyFs) -> crate::tests::Held {
+/// Opens Music and stops its count as it lists `folder`.
+fn held_at(bench: &mut Bench, spy: &SpyFs, folder: &str) -> Held {
     bench.fake.lanes_apart.store(true, Ordering::Relaxed);
-    let (hit, pause) = spy.pause_on("list", "/music/s10");
+    let (hit, pause) = spy.pause_on("list", folder);
     let held = pause.hold();
     bench.tap(Touch::Tab(Tab::Music));
     wait_until(
@@ -41,9 +41,13 @@ fn held_out_of_sight(bench: &mut Bench, spy: &SpyFs) -> crate::tests::Held {
             bench.screens();
             hit.load(Ordering::Acquire)
         },
-        "s10 was not counted",
+        "the folder was not counted",
     );
     held
+}
+
+fn held_out_of_sight(bench: &mut Bench, spy: &SpyFs) -> Held {
+    held_at(bench, spy, "/music/s10")
 }
 
 /// Folders inside `/music` listed so far.
@@ -176,6 +180,29 @@ fn a_job_elsewhere_ends_the_count_that_would_be_refused() {
     settle(&mut bench);
     assert_eq!(counted(&spy), FOLDERS - 10, "only those not counted yet");
     assert_eq!(counts(&mut bench)[0], format!("{} songs", FOLDERS + 1));
+}
+
+#[test]
+fn a_tick_lets_the_count_of_the_open_tab_go_on() {
+    for (name, folder) in [("music-pace-tick-shown", "/music/s02"), ("music-pace-tick-hidden", "/music/s10")] {
+        let (mut bench, spy) = many(name);
+        let held = held_at(&mut bench, &spy, folder);
+        for _ in 0..3 {
+            bench.nav.tick(&bench.app, true);
+        }
+        assert!(!is_stopped(&bench), "{folder}");
+        drop(held);
+        settle(&mut bench);
+        assert_eq!(counted(&spy), FOLDERS, "each folder is listed once");
+    }
+}
+
+#[test]
+fn a_tick_in_the_dark_ends_the_count() {
+    let (mut bench, spy) = many("music-pace-tick-dark");
+    let _held = held_out_of_sight(&mut bench, &spy);
+    bench.nav.tick(&bench.app, false);
+    assert!(is_stopped(&bench));
 }
 
 #[test]

@@ -139,7 +139,7 @@ fn switch_view_respects_startup_is_scanned_deferral_guard() {
     bench.app.sd.write_all("/music/a.wav", &make_wav(1, "Alpha", "Band", "Disk", Some(1))).unwrap();
 
     // Before startup scan finishes, Artists defers library scan.
-    bench.nav.music.prepare_unseen(&bench.app, false);
+    bench.nav.music.keep_ready(&bench.app, false, false);
     let frame = Frame::new(&bench.app, &bench.view);
     bench.nav.music.switch_view(MusicView::Artists, &frame);
     assert!(bench.nav.music.library.is_none());

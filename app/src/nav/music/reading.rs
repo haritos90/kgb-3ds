@@ -183,9 +183,9 @@ impl State {
         })
     }
 
-    /// Reads in the background once the start scan is read.
-    pub fn prepare_unseen(&mut self, app: &App, is_scanned: bool) -> bool {
-        self.keep_read(app, is_scanned, false, app.state.now())
+    /// Reads between frames too, once the start scan is read.
+    pub fn keep_ready(&mut self, app: &App, is_scanned: bool, is_shown: bool) -> bool {
+        self.keep_read(app, is_scanned, is_shown, app.state.now())
     }
 
     /// Follows the setting, takes reads, enriches and flushes idle caches.
