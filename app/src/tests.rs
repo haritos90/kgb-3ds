@@ -109,7 +109,7 @@ pub struct Fake {
     /// The socket sizes changed, as the console notes it.
     is_relistening: AtomicBool,
     /// What downloads find; none is no network.
-    site: Option<Served>,
+    site: Mutex<Option<Served>>,
     /// The address whose body breaks off halfway.
     pub cut: Option<String>,
     /// Called as each download's body starts.
@@ -171,7 +171,7 @@ impl Fake {
             card,
             host,
             is_relistening: AtomicBool::default(),
-            site: None,
+            site: Mutex::default(),
             cut: None,
             during: Mutex::default(),
             asked: Mutex::default(),
@@ -220,7 +220,7 @@ impl Fake {
 
     /// Running as installed title `own`, online to `site`.
     pub fn installed(own: u64, site: Served) -> Fake {
-        let mut fake = Fake { site: Some(site), ..Fake::new() };
+        let mut fake = Fake { site: Mutex::new(Some(site)), ..Fake::new() };
         (fake.host.own, fake.host.replaces) = (Some((own, Media::Sd)), true);
         fake
     }

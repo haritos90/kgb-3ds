@@ -2251,7 +2251,9 @@ value_checked_at	SMALL	150	25	Checked {}
 value_available	SMALL	120	20	{} available
 value_download_at	SMALL	170	28	Downloading {version} · {percent}%
 value_ready	SMALL	120	20	{} ready
-toast_not_checked	BODY	300	43	Not checked: {}
+toast_not_checked	BODY	300	43	{name} not checked: {cause}
+toast_update_found	BODY	300	43	KGB {} found, downloading
+toast_update_not_downloaded	BODY	300	43	KGB {version} not downloaded: {cause}
 fact_homebrew	SMALL	150	25	Homebrew
 fact_games	SMALL	150	25	Game library
 value_homebrew_found	BOLD	200	27	{count} update · {time}|{count} updates · {time}

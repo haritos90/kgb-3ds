@@ -391,5 +391,5 @@ fn offline_check_updates_checks_for_import_off_the_main_thread() {
     for check in Check::ALL {
         assert!(matches!(app.homebrew.check_state(check), CheckState::Failed(_)), "{check:?}");
     }
-    assert_eq!(app.refusals.take_toast().map(|raised| raised.text()).as_deref(), Some("Not checked: no Wi-Fi"));
+    assert_eq!(app.refusals.take_toast().map(|raised| raised.text()).as_deref(), Some("KGB not checked: no Wi-Fi"));
 }

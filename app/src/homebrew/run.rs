@@ -19,7 +19,9 @@ use server::state::{Active, Counter, Job, JobEnd, Kind, Note, Reach, State, Subj
 use server::time;
 use server::toast::Toast;
 
-use super::{Brought, CheckState, Homebrew, Kept, Library};
+use super::update::failure_of;
+use super::{Brought, CheckState, Homebrew, Kept, Library, name};
+use crate::language;
 use crate::nav::Refusals;
 use crate::platform::{Download, Platform};
 
@@ -68,6 +70,9 @@ impl Drop for DownloadingGuard {
     }
 }
 
+/// A check and its state, apart from its claim.
+type Live = (Check, Arc<Mutex<CheckState>>);
+
 /// One claimed check and its shared state.
 pub(super) struct JobCheck {
     check: Check,
@@ -87,6 +92,10 @@ impl JobCheck {
         let (checked, state, has_run) = (track.checked.clone(), track.state.clone(), track.has_run.clone());
         Some(JobCheck { check, checked, state, has_run, _claim: claim })
     }
+
+    fn live(&self) -> Live {
+        (self.check, self.state.clone())
+    }
 }
 
 /// What every run shares.
@@ -98,6 +107,8 @@ pub(super) struct Shared {
     pub(super) keys: Keys,
     pub(super) has_wifi: bool,
     pub(super) is_manual: bool,
+    /// Its notice stands; another would cover it.
+    pub(super) is_told: bool,
     pub(super) refusals: Refusals,
     pub(super) stamp: Arc<AtomicU32>,
 }
@@ -108,27 +119,32 @@ impl Shared {
     }
 
     /// Runs `work` on a worker; a refusal fails `checks`.
-    fn spawn(&self, checks: &[Arc<Mutex<CheckState>>], work: Box<dyn FnOnce() + Send>) {
+    fn spawn(&mut self, checks: &[Live], work: Box<dyn FnOnce() + Send>) {
         let Err(error) = self.plat.spawn(Worker::UpdateCheck, work) else { return };
         self.state.log(Note::worker_not_started(Worker::UpdateCheck.as_str(), &error));
+        self.fail(checks, &Fault::of_io(&error));
+    }
+
+    /// Fails `checks` by hand for `fault`; tells the first.
+    fn fail(&mut self, checks: &[Live], fault: &Fault) {
         if self.is_manual {
-            let fault = Fault::of_io(&error);
-            self.fail(checks, &fault);
-            self.toast_failure(&fault);
+            checks.iter().for_each(|(_, state)| *state.locked() = CheckState::Failed(fault.clone()));
+            if let Some((check, _)) = checks.first() {
+                self.tell_failure(*check, fault);
+            }
+            self.bump();
         }
     }
 
-    /// Ends `checks` as failed by `fault`.
-    fn fail(&self, checks: &[Arc<Mutex<CheckState>>], fault: &Fault) {
-        checks.iter().for_each(|state| *state.locked() = CheckState::Failed(fault.clone()));
-        self.bump();
+    /// Raises the one notice of a run by hand.
+    fn tell(&mut self, toast: Toast, values: &[&str]) {
+        if self.is_manual && !std::mem::replace(&mut self.is_told, true) {
+            self.refusals.toast(toast, values);
+        }
     }
 
-    /// Tells a failure of a check by hand.
-    fn toast_failure(&self, fault: &Fault) {
-        if self.is_manual {
-            self.refusals.because(Toast::NotChecked, fault.clone());
-        }
+    fn tell_failure(&mut self, check: Check, fault: &Fault) {
+        self.tell(Toast::NotChecked, &[&name(check), &fault.cause(language::current())]);
     }
 }
 
@@ -210,7 +226,8 @@ impl Bring {
         if had.is_none() && sd.stat(release::UPDATE_DIR).is_ok() {
             release::discard(sd);
         }
-        let guard = self.is_missing(newest).then(|| {
+        let is_missing = self.is_missing(newest);
+        let guard = is_missing.then(|| {
             *self.downloading.locked() = Some(newest.latest.version.clone());
             self.shared.bump();
             DownloadingGuard { downloading: self.downloading.clone(), stamp: self.shared.stamp.clone() }
@@ -236,16 +253,26 @@ impl Bring {
             let saved = declined::keep(sd, &version);
             state.log_err(saved, |cause| Note::create_failed(declined::DECLINED_FILE, cause));
         }
-        if self.shared.is_manual
-            && let Some(ready) = brought
-        {
+        match brought {
             // A download by hand asks instead of auto-installing.
-            self.is_install_asked.store(true, Ordering::Release);
-            if had.as_deref() != Some(ready.version.as_str()) {
-                self.manual_ask.store(true, Ordering::Release);
+            Some(ready) if self.shared.is_manual => {
+                self.is_install_asked.store(true, Ordering::Release);
+                if had.as_deref() != Some(ready.version.as_str()) {
+                    self.manual_ask.store(true, Ordering::Release);
+                }
             }
+            None if self.shared.is_manual && is_missing => {
+                let version = &newest.latest.version;
+                failure_of(state, version).inspect(|fault| self.tell_failure(version, fault));
+            }
+            _ => {}
         }
         self.shared.bump();
+    }
+
+    /// Tells why a download of `version` by hand failed.
+    pub(super) fn tell_failure(&self, version: &str, fault: &Fault) {
+        self.shared.refusals.toast(Toast::UpdateNotDownloaded, &[version, &fault.cause(language::current())]);
     }
 
     /// Drops the kept release: it is no longer newer.
@@ -275,9 +302,9 @@ pub(super) struct AppRun {
 
 impl AppRun {
     pub(super) fn start(self) {
-        let shared = self.bring.shared.clone();
-        let tables = self.next.iter().flat_map(TablesRun::states);
-        let checks: Vec<_> = [self.job.state.clone()].into_iter().chain(tables).collect();
+        let mut shared = self.bring.shared.clone();
+        let tables = self.next.iter().flat_map(TablesRun::live);
+        let checks: Vec<_> = [self.job.live()].into_iter().chain(tables).collect();
         shared.spawn(&checks, Box::new(move || self.run()));
     }
 
@@ -286,25 +313,32 @@ impl AppRun {
         let plat = self.bring.shared.plat.clone();
         let mut downloads = plat.downloads(Trust::Proven);
         let found = self.check(downloads.as_mut());
-        if let Some(tables) = next {
-            TablesRun { is_told: found.is_err(), ..tables }.start();
+        if let Some(newest) = found.as_ref().filter(|newest| self.downloads && self.bring.is_missing(newest)) {
+            self.bring.shared.tell(Toast::UpdateFound, &[&newest.latest.version]);
         }
-        if let Ok(Some(newest)) = found {
+        if let Some(mut tables) = next {
+            tables.shared.is_told = self.bring.shared.is_told;
+            tables.start();
+        }
+        if let Some(newest) = found {
             self.follow(downloads.as_mut(), &newest);
         }
     }
 
-    /// Reads the newest release; none when cancelled.
-    fn check(&self, client: &mut dyn Download) -> Result<Option<Newest>, Fault> {
-        let (shared, job) = (&self.bring.shared, &self.job);
+    /// Reads the newest release; none when it could not.
+    fn check(&mut self, client: &mut dyn Download) -> Option<Newest> {
+        let shared = &self.bring.shared;
         if !shared.has_wifi {
-            return Err(self.stay_offline());
+            shared.state.log(latest::failure_note(&Failure::NoWifi));
+            let checks = [self.job.live()];
+            self.bring.shared.fail(&checks, &Failure::NoWifi.fault());
+            return None;
         }
         let active = begin_row(&shared.state, Check::App, 1);
         let found = self.newest(client, &active.transfer);
         active.transfer.add(1);
         let is_cancelled = active.transfer.is_cancelled();
-        *job.state.locked() = match &found {
+        *self.job.state.locked() = match &found {
             Ok(newest) => {
                 *self.latest.locked() = Some(newest.clone());
                 CheckState::Ok
@@ -315,21 +349,10 @@ impl AppRun {
         shared.bump();
         if is_cancelled {
             active.end(JobEnd::Cancelled);
-            return Ok(None);
+            return None;
         }
         active.end(latest::ending(found.as_ref().map(|newest| &newest.latest), server::VERSION));
-        found.map(Some).inspect_err(|fault| shared.toast_failure(fault))
-    }
-
-    /// Fails the check without a row of its own.
-    fn stay_offline(&self) -> Fault {
-        let (shared, fault) = (&self.bring.shared, Failure::NoWifi.fault());
-        shared.state.log(latest::failure_note(&Failure::NoWifi));
-        if shared.is_manual {
-            shared.fail(std::slice::from_ref(&self.job.state), &fault);
-        }
-        shared.toast_failure(&fault);
-        fault
+        found.inspect_err(|fault| self.bring.shared.tell_failure(Check::App, fault)).ok()
     }
 
     /// Brings `newest` if set to, or drops an outdated one.
@@ -368,26 +391,24 @@ pub(super) struct TablesRun {
     pub(super) due: Vec<JobCheck>,
     pub(super) brought: Arc<Brought>,
     pub(super) library: Library,
-    /// A notice about the app stands; theirs would cover it.
-    pub(super) is_told: bool,
 }
 
 impl TablesRun {
-    fn states(&self) -> impl Iterator<Item = Arc<Mutex<CheckState>>> {
-        self.due.iter().map(|job| job.state.clone())
+    fn live(&self) -> impl Iterator<Item = Live> {
+        self.due.iter().map(JobCheck::live)
     }
 
     pub(super) fn start(self) {
-        let (shared, checks) = (self.shared.clone(), self.states().collect::<Vec<_>>());
+        let (mut shared, checks) = (self.shared.clone(), self.live().collect::<Vec<_>>());
         shared.spawn(&checks, Box::new(move || self.run()));
     }
 
     /// Runs and logs each due check, each its own row.
     fn run(mut self) {
-        let due = std::mem::take(&mut self.due);
         if !self.shared.has_wifi && !self.has_import() {
-            return self.stay_offline(&due);
+            return self.stay_offline();
         }
+        let due = std::mem::take(&mut self.due);
         due.iter().for_each(|job| job.has_run.store(true, Ordering::Relaxed));
         let steps = |check| if check == Check::Games { games::STEPS } else { 1 };
         let rows: Vec<_> = due.iter().map(|job| begin_row(&self.shared.state, job.check, steps(job.check))).collect();
@@ -395,7 +416,7 @@ impl TablesRun {
         let mut client = plat.downloads(Trust::Public);
         for (job, active) in due.into_iter().zip(rows) {
             if let Some(fault) = self.table(&job, client.as_mut(), active) {
-                self.tell(&fault);
+                self.shared.tell_failure(job.check, &fault);
             }
         }
     }
@@ -405,22 +426,11 @@ impl TablesRun {
         check::has_import(self.shared.sd.as_ref()) || games::has_import(self.shared.sd.as_ref())
     }
 
-    /// Ends the `due` checks without a row each.
-    fn stay_offline(&mut self, due: &[JobCheck]) {
-        due.iter().for_each(|job| self.shared.state.log(failure_note(job.check)(&Failure::NoWifi)));
-        if self.shared.is_manual {
-            let (states, fault): (Vec<_>, _) =
-                (due.iter().map(|job| job.state.clone()).collect(), Failure::NoWifi.fault());
-            self.shared.fail(&states, &fault);
-            self.tell(&fault);
-        }
-    }
-
-    /// Tells the first failure of a run by hand.
-    fn tell(&mut self, fault: &Fault) {
-        if !std::mem::replace(&mut self.is_told, true) {
-            self.shared.toast_failure(fault);
-        }
+    /// Ends the due checks without a row each.
+    fn stay_offline(&mut self) {
+        let checks: Vec<_> = self.live().collect();
+        checks.iter().for_each(|(check, _)| self.shared.state.log(failure_note(*check)(&Failure::NoWifi)));
+        self.shared.fail(&checks, &Failure::NoWifi.fault());
     }
 
     /// Checks one table as the row `active`; why it failed.

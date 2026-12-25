@@ -30,6 +30,8 @@ enum Known {
     /// Checked, with an answer that is not known now.
     Checked,
     Newer,
+    /// The newer release's download failed.
+    NotDownloaded(Label),
     /// Installed homebrew with updates.
     Outdated,
     Failed(Label),
@@ -139,7 +141,7 @@ impl State {
             Known::Outdated => {
                 (language().counted_with(Label::ValueHomebrewFound, 3, &["3", &self.when()]), Tone::Good)
             }
-            Known::Failed(label) => (cause(label), Tone::Warn),
+            Known::NotDownloaded(label) | Known::Failed(label) => (cause(label), Tone::Warn),
         };
         menu_row(name, value, tone, Opens::Nothing)
     }
@@ -149,7 +151,9 @@ impl State {
         match self.own {
             _ if self.is_ready => Some(Label::ControlInstall),
             Known::Checking | Known::Downloading => None,
-            Known::Newer => Some(Label::ControlDownload),
+            // A withdrawn release is checked again.
+            Known::NotDownloaded(Label::ErrorSiteAnswered) => Some(Label::ControlCheck),
+            Known::Newer | Known::NotDownloaded(_) => Some(Label::ControlDownload),
             _ => Some(Label::ControlCheck),
         }
     }
@@ -161,7 +165,7 @@ fn fact(label: Label, value: String, tone: Tone) -> Fact {
 
 fn facts(state: State) -> Vec<Fact> {
     let installed = fact(Label::FactInstalled, format!("{RUNNING} · {}", dates::full("2026-11-17")), Tone::Plain);
-    let is_newer = state.is_ready || matches!(state.own, Known::Newer | Known::Downloading);
+    let is_newer = state.is_ready || matches!(state.own, Known::Newer | Known::Downloading | Known::NotDownloaded(_));
     let latest = is_newer.then(|| fact(Label::ReleaseLatest, own(VERSION), Tone::Good));
     let downloaded = state
         .is_ready
@@ -286,7 +290,7 @@ fn choice_picker() -> Picker {
     }
 }
 
-const STATES: [(&str, State, Label); 15] = [
+const STATES: [(&str, State, Label); 17] = [
     ("updates-never", NEVER, Label::ValueDownload),
     ("updates-checking", CHECKING, Label::ValueDownload),
     ("updates-found", page(Known::Newer, Known::Checking, Known::Checking), Label::ValueOff),
@@ -305,6 +309,16 @@ const STATES: [(&str, State, Label); 15] = [
         Label::ValueDownload,
     ),
     ("updates-games-failed", State { games: Known::Failed(Label::ErrorSiteAnswered), ..CURRENT }, Label::ValueDownload),
+    (
+        "updates-download-failed",
+        State { own: Known::NotDownloaded(Label::ErrorReleaseMismatch), ..CURRENT },
+        Label::ValueDownload,
+    ),
+    (
+        "updates-withdrawn",
+        State { own: Known::NotDownloaded(Label::ErrorSiteAnswered), ..CURRENT },
+        Label::ValueDownload,
+    ),
     ("updates-ready", READY, Label::ValueDownload),
 ];
 
@@ -367,14 +381,25 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
     all
 }
 
-/// Failed check by hand: toast naming the cause once.
+/// The notices of a check, here and on Home.
 pub fn noted() -> Vec<(&'static str, Noted)> {
-    let state = failed(Label::ErrorSiteAnswered);
-    let shown = Noted {
+    let on_page = |state: State, text: String, tone: Tone| Noted {
         top: page_top(state),
         bottom: page_bottom(state, Label::ValueDownload, BOTH, 0, None),
-        text: fill(Label::ToastNotChecked, &[&cause(Label::ErrorSiteAnswered)]),
-        tone: Tone::Warn,
+        text,
+        tone,
     };
-    vec![("updates-failed-toast", shown)]
+    let found = || fill(Label::ToastUpdateFound, &[VERSION]);
+    let arriving = page(Known::Downloading, Known::Checking, Known::Checking);
+    let failed_check = fill(Label::ToastNotChecked, &[NAME, &cause(Label::ErrorSiteAnswered)]);
+    let (lost, broken) =
+        (Label::ErrorReleaseMismatch, State { own: Known::NotDownloaded(Label::ErrorReleaseMismatch), ..CURRENT });
+    let failed_download = fill(Label::ToastUpdateNotDownloaded, &[VERSION, &text(lost)]);
+    let elsewhere = Noted { top: home::busy_top(), bottom: lone(downloading()), text: found(), tone: Tone::Plain };
+    vec![
+        ("updates-failed-toast", on_page(failed(Label::ErrorSiteAnswered), failed_check, Tone::Warn)),
+        ("updates-found-toast", on_page(arriving, found(), Tone::Plain)),
+        ("updates-download-failed-toast", on_page(broken, failed_download, Tone::Bad)),
+        ("home-update-found-toast", elsewhere),
+    ]
 }

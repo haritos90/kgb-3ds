@@ -226,7 +226,7 @@ fn each_check_state_shows_with_and_without_a_kept_table() {
         assert_eq!(state(&mut bench), (first, has_table, rows));
         // Without a network the check fails and says so.
         option(&mut bench, "Check now");
-        assert!(bench.toast().is_some_and(|text| text.starts_with("Not checked")));
+        assert!(bench.toast().is_some_and(|text| text.starts_with("Homebrew not checked")));
         assert_eq!(state(&mut bench), (StoreCheck::Failed, has_table, rows));
         assert_eq!(panel(&mut bench).item.is_some(), has_table);
         bench.app.homebrew.mark_checking();

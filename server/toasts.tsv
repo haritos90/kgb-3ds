@@ -28,4 +28,6 @@ tickets_later	warning	toast_tickets_later
 password_not_made	error	toast_password_not_made	
 signed_out	success	toast_signed_out	
 not_checked	warning	toast_not_checked	
+update_found	info	toast_update_found	2500
+update_not_downloaded	error	toast_update_not_downloaded	
 buttons_wait	warning	toast_buttons_wait	

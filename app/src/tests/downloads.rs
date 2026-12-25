@@ -15,6 +15,13 @@ pub type Served = Vec<(String, Vec<u8>)>;
 /// Hears the address of each body as it starts.
 pub type Watch = Box<dyn Fn(&str) + Send>;
 
+impl Fake {
+    /// The site has `served` from now on.
+    pub fn serve(&self, served: Served) {
+        *self.site.locked() = Some(served);
+    }
+}
+
 /// Downloads from the fake's site, or no network; heeds `stop`.
 pub(super) struct Site<'a>(pub(super) &'a Fake, pub(super) Trust);
 
@@ -27,7 +34,7 @@ impl Download for Site<'_> {
     ) -> Result<Body, FetchError> {
         self.0.asked.locked().push(url.to_string());
         self.0.trusted.locked().push(self.1);
-        let site = self.0.site.as_ref().ok_or(FetchError::NoNetwork)?;
+        let site = self.0.site.locked().clone().ok_or(FetchError::NoNetwork)?;
         let (_, body) = site
             .iter()
             .find(|(at, _)| at == url)

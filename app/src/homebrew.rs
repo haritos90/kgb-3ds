@@ -21,10 +21,21 @@ use server::net::anchors::floor::FLOOR;
 use server::platform::Fs;
 use server::signature::{Key, Keys};
 use server::state::{Checks, Counter, Reach};
+use ui::Label;
 
 use self::games::Library;
 use self::run::{AppRun, Bring, JobCheck, Shared, TablesRun};
 use crate::app::App;
+use crate::language;
+
+/// What `check` is about, by its name on every screen.
+pub fn name(check: Check) -> String {
+    match check {
+        Check::App => server::NAME.into(),
+        Check::List => language::string(Label::MenuCheckHomebrew),
+        Check::Games => language::string(Label::MenuCheckGames),
+    }
+}
 
 /// Outcome of the latest run of one check.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -347,6 +358,7 @@ impl App {
             keys: self.homebrew.keys,
             has_wifi: self.homebrew.has_wifi.load(Ordering::Relaxed),
             is_manual,
+            is_told: false,
             refusals: self.refusals.clone(),
             stamp: self.homebrew.stamp.clone(),
         }
@@ -385,7 +397,6 @@ impl App {
             due: tables,
             brought: homebrew.brought.clone(),
             library: homebrew.library.clone(),
-            is_told: false,
         });
         let Some(job) = app else { return next.into_iter().for_each(TablesRun::start) };
         let run = AppRun {

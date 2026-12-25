@@ -1,3 +1,4 @@
+mod notices;
 mod rows;
 mod support;
 
@@ -209,7 +210,7 @@ fn failed_manual_check_toasts_once_and_start_failure_never_toasts() {
     let mut offline = bench_with("updates-fail-offline", &settings, Vec::new());
     open_updates(&mut offline);
     offline.press(Button::X);
-    assert_eq!(offline.toast().as_deref(), Some("Not checked: no Wi-Fi"));
+    assert_eq!(offline.toast().as_deref(), Some("KGB not checked: no Wi-Fi"));
     assert!(offline.toast().is_none(), "toast raised once");
     for name in ["KGB", "Homebrew", "Game library"] {
         assert_eq!(shown_on(&mut offline, name), ("No Wi-Fi".into(), Tone::Warn));
@@ -229,7 +230,7 @@ fn failed_manual_check_toasts_once_and_start_failure_never_toasts() {
     online(&http);
     open_updates(&mut http);
     http.press(Button::X);
-    assert_eq!(http.toast().as_deref(), Some("Not checked: GitHub answered an error (404)"));
+    assert_eq!(http.toast().as_deref(), Some("KGB not checked: GitHub answered an error (404)"));
     assert!(http.toast().is_none(), "one toast when every check fails");
     let rows = readings(&mut http);
     assert_eq!(fact(&rows, "Checked").value, "GitHub answered an error (404)");

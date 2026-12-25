@@ -1,7 +1,7 @@
 //! The rows of KGB's own check and of each table's.
 
 use server::config::{Check, Settings};
-use server::failure::Fault;
+use server::failure::{Failure, Fault};
 use server::time;
 use ui::Label;
 use ui::model::Tone;
@@ -9,15 +9,6 @@ use ui::model::Tone;
 use crate::app::App;
 use crate::homebrew::CheckState;
 use crate::language;
-
-/// The row's name, as everywhere else.
-pub(super) fn name(check: Check) -> String {
-    match check {
-        Check::App => server::NAME.into(),
-        Check::List => language::string(Label::MenuCheckHomebrew),
-        Check::Games => language::string(Label::MenuCheckGames),
-    }
-}
 
 /// What is known of one check right now.
 pub(super) enum Known {
@@ -31,6 +22,8 @@ pub(super) enum Known {
     Checked(u64),
     /// A release that is not on the card yet.
     Newer(String),
+    /// Its download failed since it was found.
+    NotDownloaded(Fault),
     /// Installed homebrew with updates, as of then.
     Outdated(usize, u64),
     Failed(Fault),
@@ -50,7 +43,8 @@ impl Known {
             CheckState::Idle | CheckState::Ok => {}
         }
         if let Some(newest) = homebrew.missing().filter(|_| is_own) {
-            return Known::Newer(newest.latest.version);
+            let version = newest.latest.version;
+            return app.download_fault(&version).map_or(Known::Newer(version), Known::NotDownloaded);
         }
         let Some(at) = homebrew.last_checked(check) else { return Known::Never };
         let is_current = match check {
@@ -88,7 +82,7 @@ impl Known {
                     Tone::Good,
                 )
             }
-            Known::Failed(fault) => (language::cause(fault), Tone::Warn),
+            Known::NotDownloaded(fault) | Known::Failed(fault) => (language::cause(fault), Tone::Warn),
         }
     }
 }
@@ -105,8 +99,13 @@ impl Act {
         if app.homebrew.is_busy(check) {
             return None;
         }
-        let is_newer = matches!(Known::of(app, check, None), Known::Newer(_));
-        Some(if is_newer && app.can_update() { Act::Download } else { Act::Check })
+        let is_there = match Known::of(app, check, None) {
+            Known::Newer(_) => true,
+            // Withdrawn: only a check finds what came after it.
+            Known::NotDownloaded(fault) => fault.failure != Failure::SiteMissing,
+            _ => false,
+        };
+        Some(if is_there && app.can_update() { Act::Download } else { Act::Check })
     }
 
     pub(super) fn label(self) -> Label {

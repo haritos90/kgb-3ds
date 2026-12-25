@@ -10,9 +10,14 @@ use crate::tests::card;
 const CHECKS: [(&str, Check); 3] = [("KGB", Check::App), ("Homebrew", Check::List), ("Game library", Check::Games)];
 
 /// The page open and online, nothing checked by itself.
-fn page(name: &str, served: Served) -> Bench {
+pub(super) fn page(name: &str, served: Served) -> Bench {
+    page_of(name, Fake::installed(OWN, served))
+}
+
+/// The same page of the console `fake`.
+pub(super) fn page_of(name: &str, fake: Fake) -> Bench {
     let settings = Settings { app_check: AppUpdates::Off, has_list_check: false, has_games_check: false, ..answered() };
-    let mut bench = bench_with(name, &settings, served);
+    let mut bench = Bench::on_console(name, &settings, fake);
     online(&bench);
     open_updates(&mut bench);
     bench

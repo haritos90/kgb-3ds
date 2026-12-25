@@ -12,7 +12,7 @@ use self::checks::{Act, Known};
 use super::pick::{self, Picked};
 use super::settings::{menu_row, setting_card};
 use crate::app::App;
-use crate::homebrew::{CheckState, Kept};
+use crate::homebrew::{self, CheckState, Kept};
 use crate::language;
 use crate::nav::release::Release;
 use crate::nav::{Ask, Control, Effect, Frame, Keys};
@@ -291,7 +291,7 @@ impl Updates {
                 plain(language::string(Label::MenuInstallUpdate), (version, Tone::Good), is_enabled)
             }
             Row::Check(check) => {
-                plain(checks::name(check), Known::of(frame.app, check, outdated).value(settings), true)
+                plain(homebrew::name(check), Known::of(frame.app, check, outdated).value(settings), true)
             }
             Row::Setting(i) => menu_row(UPDATES[i], (settings, is_new_3ds, 0), (settings, settings), &defaults),
         });

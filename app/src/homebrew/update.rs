@@ -10,12 +10,25 @@ use server::homebrew::fetch::Trust;
 use server::homebrew::update::{self as release, PACKAGE_FILE, PACKAGE_NAME, Ready, declined};
 use server::lock::LockExt;
 use server::platform::Worker;
-use server::state::{Note, Transfer};
+use server::state::{Finished, Job, JobEnd, Kind, Note, State, Subject, Transfer};
 use server::toast::Toast;
 
 use super::run::Claim;
 use super::{Kept, WriteGuard};
 use crate::app::App;
+
+/// Why `version` was not downloaded, unless a check came after.
+pub(super) fn failure_of(state: &State, version: &str) -> Option<Fault> {
+    let (download, check) = (release::job(version), Job::new(Kind::Check, Subject::Check(Check::App)));
+    let last = state.finished().into_iter().rev().find_map(|finished| match finished {
+        Finished::Job(ended) if ended.job == download || ended.job == check => Some(ended),
+        _ => None,
+    })?;
+    match last.end {
+        JobEnd::Failed(fault) if last.job == download => Some(fault),
+        _ => None,
+    }
+}
 
 impl App {
     /// Whether the app runs as a title that replaces itself.
@@ -49,6 +62,11 @@ impl App {
             Some(transfer.done().saturating_mul(100).checked_div(total).unwrap_or(0).min(100) as u8)
         });
         Some((version, percent.unwrap_or(0)))
+    }
+
+    /// Why the download of the release just found failed.
+    pub fn download_fault(&self, version: &str) -> Option<Fault> {
+        failure_of(&self.state, version)
     }
 
     /// Downloads the newer release found by a check.

@@ -36,7 +36,7 @@ pub fn stock_store(sd: &dyn Fs, fake: &mut Fake) {
     }
     write_note(sd, "run\t\tAble\tAble.3dsx\tv1\t2026-01-01\t5\n+\t/3ds/Able.3dsx\n");
     sd.write_all(RELEASES_FILE, &table_site(&rows, &table_signer()).last().unwrap().1).unwrap();
-    fake.site = Some(site);
+    fake.serve(site);
 }
 
 /// Opens and closes the sheet of each Options row.
