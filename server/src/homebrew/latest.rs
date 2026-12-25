@@ -50,7 +50,7 @@ impl Latest {
         Some(format!(concat!("https://github.com/", repository!(), "/releases/download/v{}/{}"), version, file))
     }
 
-    /// Its package, not that of a release published since.
+    /// Its package; the newest release's if no tag spells it.
     pub fn package_url(&self) -> String {
         self.tagged_url(PACKAGE_NAME).unwrap_or_else(|| PACKAGE_URL.into())
     }
