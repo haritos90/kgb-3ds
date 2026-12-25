@@ -128,6 +128,11 @@ impl Slot {
     }
 }
 
+/// Games, and DS-type apps outside the system's own.
+pub fn is_launchable(id: u64) -> bool {
+    matches!(Kind::of(id), Kind::Game | Kind::DsiWare)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -161,6 +166,18 @@ mod tests {
         assert!(is_dsiware(0x00048004484E4741) && is_dsiware(0x0004800542383841) && !is_dsiware(GAME_ID));
         assert!(is_new_3ds_only(0x0004000020000000));
         assert!(!is_new_3ds_only(GAME_ID));
+    }
+
+    #[test]
+    fn games_and_the_users_ds_type_apps_can_be_launched() {
+        for launchable in [GAME_ID, 0x0004000200055D00, 0x00048004484E4741] {
+            assert!(is_launchable(launchable), "{launchable:016X}");
+        }
+        for other in
+            [0x0004000E00055D00, 0x0004008C00055D00, 0x0004800542383841, 0x0004800F484E4841, 0x0004001000021000]
+        {
+            assert!(!is_launchable(other), "{other:016X}");
+        }
     }
 
     #[test]

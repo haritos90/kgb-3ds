@@ -5,6 +5,7 @@ use server::homebrew::standing::Standing;
 use server::platform::Media;
 use server::retroarch;
 use server::storage::saves::keeps_save;
+use server::title_id;
 use server::titles::Family;
 use ui::Label;
 use ui::model::{Bottom, Key, List, Menu, MenuRow, Opens, Place, Tone};
@@ -68,6 +69,11 @@ const ROM_ROWS: [Row; 4] = [Row::Launch, Row::ShowInFiles, Row::Properties, Row:
 /// An older system's game file: RetroArch alone under Launch.
 const RETRO_ROWS: [Row; 5] = [Row::Launch, Row::LaunchRetroArch, Row::ShowInFiles, Row::Properties, Row::Uninstall];
 
+/// Whether title `id` can be jumped to.
+fn can_start(id: u64) -> bool {
+    title_id::is_launchable(id) || export::is_app(id)
+}
+
 /// What the actions may do now.
 struct Offers {
     launch: bool,
@@ -87,8 +93,8 @@ impl State {
             Some(server::titles::rows::Row::Rom { rom, .. }) => twilight::starts(rom) || retroarch::starts(rom),
             _ => false,
         };
-        let is_launchable = starts_file
-            || game.is_some_and(|game| export::is_app(game.id) && own != Some(game.id) && !self.is_game_gone());
+        let is_launchable =
+            starts_file || game.is_some_and(|game| can_start(game.id) && own != Some(game.id) && !self.is_game_gone());
         let has_save = game.is_some_and(keeps_save);
         let is_removable = match self.current_row() {
             Some(server::titles::rows::Row::Title { family, .. }) => !family.picks(own).is_empty(),
@@ -195,7 +201,7 @@ impl State {
         }
         let game = self.current().and_then(|family| family.base.as_ref());
         match game {
-            Some(game) if export::is_app(game.id) => {
+            Some(game) if can_start(game.id) => {
                 own_id(app).filter(|own| *own == game.id).map(|_| Label::TitleLaunchRunning)
             }
             _ => Some(Label::TitleLaunchNoApp),

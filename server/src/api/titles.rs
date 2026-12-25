@@ -10,7 +10,7 @@ use crate::state::Note;
 use crate::storage::saves::{find as find_game, keeps_save};
 use crate::titles::{Removal, started, uninstall};
 use crate::version::Version;
-use crate::{region, title_id, title_id::Kind};
+use crate::{region, title_id};
 
 /// What a jump asked under a closed lid waits for.
 const LID: &str = "lid";
@@ -21,11 +21,6 @@ fn media(request: &Request) -> Result<Media> {
 
 pub(super) fn title_id(text: &str) -> Result<u64> {
     title_id::parse(text).ok_or_else(|| Failure::InvalidTitleId.into())
-}
-
-/// Whether `launch` may start the title.
-fn is_launchable(id: u64) -> bool {
-    Kind::of(id) == Kind::Game
 }
 
 /// The list's head: how many titles are still being read.
@@ -45,7 +40,7 @@ pub(crate) fn list(runtime: &Runtime, request: &Request, _: &mut Connection, _: 
             .optional_string("media", title.media.map(Media::as_str))
             .number("version", u64::from(title.version))
             .string("version_text", &Version::of_title(title.version).to_string())
-            .bool("launchable", is_launchable(title.id))
+            .bool("launchable", title_id::is_launchable(title.id))
             .bool("save", keeps_save(&title))
             .number("size", title.size)
             .string("product", &title.product)
@@ -96,7 +91,7 @@ pub(crate) fn back_up(runtime: &Runtime, request: &Request, _: &mut Connection, 
 pub(crate) fn launch(runtime: &Runtime, request: &Request, _: &mut Connection, _: &str) -> Result<Reply<'static>> {
     let id = title_id(&request.query("id").unwrap_or_default())?;
     let media = media(request)?;
-    if !is_launchable(id) {
+    if !title_id::is_launchable(id) {
         return Err(Failure::NotLaunchable.into());
     }
     if runtime.system.own_title().is_some_and(|(own, _)| own == id) {

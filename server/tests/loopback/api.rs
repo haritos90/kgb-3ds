@@ -182,6 +182,20 @@ fn checksums_and_power_actions() {
 }
 
 #[test]
+fn a_ds_type_app_is_launched_and_the_systems_own_is_refused() {
+    let fixture =
+        Fixture::configured(&Settings { is_pin_enabled: false, ..Settings::default() }, HostSystem::default(), None);
+    assert_eq!(fixture.call("PUT", "/:api/install/menu.cia", &[], &cia(0x0004800448524541, 1000)).status, 201);
+    let titles = fixture.call("GET", "/:api/titles", &[], b"");
+    assert!(titles.text().contains(r#""id":"0004800448524541","media":"nand""#), "{}", titles.text());
+    assert!(titles.text().contains(r#""launchable":true"#), "{}", titles.text());
+    let system = fixture.call("POST", "/:api/launch?id=0004800542383841&media=nand", &[], b"");
+    assert!(system.status == 400 && system.text().contains("not_launchable"), "{}", system.text());
+    assert_eq!(fixture.call("POST", "/:api/launch?id=0004800448524541&media=nand", &[], b"").status, 202);
+    assert_eq!(*fixture.system.power.lock().unwrap(), [Power::Launch(0x0004800448524541, Media::Nand)]);
+}
+
+#[test]
 fn a_launch_under_a_closed_lid_answers_that_it_waits() {
     let fixture =
         Fixture::configured(&Settings { is_pin_enabled: false, ..Settings::default() }, HostSystem::default(), None);

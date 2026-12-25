@@ -18,13 +18,18 @@ use ui::screens::MENU_ROWS;
 
 use crate::buttons::Buttons;
 use crate::language;
+use crate::nav::flow::Effect;
 use crate::nav::titles::Built;
-use crate::nav::{Frame, Keys, RowCursor};
+use crate::nav::titles::launch::Start;
+use crate::nav::{Ask, Frame, Keys, RowCursor};
 use crate::tests::{Bench, Fake, answered};
 
 /// A game, a DLC alone, and the app itself.
 const GAME: u64 = 0x0004_0000_0005_5D00;
 const DLC: u64 = 0x0004_008C_0005_5D00;
+/// A DS-type app the user installed, and the system's own.
+const DS_APP: u64 = 0x0004_8004_4852_4541;
+const DS_SYSTEM: u64 = 0x0004_8005_4238_3841;
 const OWN: u64 = 0x0004_0000_0009_9D00;
 
 /// Numbers each test's card.
@@ -81,6 +86,7 @@ fn launch_is_the_first_row_of_every_kind_and_acts_where_it_can() {
     let kinds = [
         ("title", game(GAME, Media::Sd)),
         ("card", game(GAME, Media::GameCard)),
+        ("DS-type app", game(DS_APP, Media::Nand)),
         ("program", file()),
         ("DS game file", ds_game()),
     ];
@@ -97,6 +103,7 @@ fn launch_is_dimmed_with_the_failures_own_words_where_it_cannot_start() {
     let cases = [
         ("the app's own title", game(OWN, Media::Sd), Failure::AlreadyRunning),
         ("a title that is no app", game(DLC, Media::Sd), Failure::NotLaunchable),
+        ("the system's DS-type title", game(DS_SYSTEM, Media::Nand), Failure::NotLaunchable),
         ("a family without its game", family, Failure::NotLaunchable),
         ("a FIRM file", firm(Firm::File(FirmFile::default())), Failure::NotLaunchable),
         ("Luma3DS", firm(Firm::Luma(Luma::default())), Failure::NotLaunchable),
@@ -106,6 +113,16 @@ fn launch_is_dimmed_with_the_failures_own_words_where_it_cannot_start() {
     for (kind, listed, failure) in cases {
         assert_eq!(first(listed), (launch.clone(), false, reason(failure)), "{kind}");
     }
+}
+
+#[test]
+fn a_ds_type_app_starts_from_nand() {
+    let mut bench = opened(game(DS_APP, Media::Nand));
+    let press = Buttons::from(Key::A);
+    let keys = Keys::new(press, press, press, (Buttons::empty(), 0), None);
+    let frame = Frame::new(&bench.app, &bench.view);
+    let Effect::Ask(Ask::Launch(launch)) = bench.nav.titles.menu_input(&frame, &keys) else { panic!("no question") };
+    assert!(matches!(launch.start, Start::Title(DS_APP, Media::Nand)));
 }
 
 #[test]
