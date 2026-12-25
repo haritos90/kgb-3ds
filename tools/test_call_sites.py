@@ -88,33 +88,41 @@ class Kinds(unittest.TestCase):
 
 
 class Values(unittest.TestCase):
-    def test_a_value_is_followed_through_the_stack(self):
-        spilled = ("ldr r3, [r1, #12]", "str r3, [sp, #4]", "bl 100200 <g>", "ldr r2, [sp, #4]", "blx r2")
-        self.assertEqual(kinds(*spilled), [{METHOD}])
-        self.assertEqual(kinds("add r0, sp, #4", *spilled), [{UNKNOWN}])
-        self.assertEqual(kinds("add r0, sp, #8", *spilled), [{METHOD}])
-        for change in ("strb r0, [sp, #5]", "sub sp, sp, #8", "vstr d0, [sp]", "vstmia sp, {d0-d1}", "stmdb sp!, {r0, r1}"):
-            self.assertEqual(kinds(*spilled[:2], change, *spilled[2:]), [{UNKNOWN}], change)
-
-    def test_a_slot_that_a_pointer_can_reach_is_not_followed(self):
-        spilled = ("ldr r3, [r1, #12]", "str r3, [sp, #4]", "bl 100200 <g>", "ldr r2, [sp, #4]", "blx r2")
-        for before in (
-            ("add r5, sp, #24", "bic r0, r5, #31"), ("add fp, sp, #24", "bic sp, sp, #31"), ("add fp, sp, #24", "sub sp, sp, #64"), ("add fp, sp, #24", "push {r0, r1}"), ("add fp, sp, #24", "str r0, [sp, #-8]!"),
-            ("add r5, sp, #24", "sub r0, r5, #20"), ("add r5, sp, #24", "str r0, [r5, #-20]"),
-        ):
-            self.assertEqual(kinds(*before, *spilled), [{UNKNOWN}], before)
-        for before in (("sub sp, sp, #64", "add fp, sp, #24"), ("add r5, sp, #24", "str r0, [r5, #20]")):
-            self.assertEqual(kinds(*before, *spilled), [{METHOD}], before)
+    def test_a_word_kept_on_the_stack_stays_undecided(self):
+        load, store, again = "ldr r3, [r1, #12]", "str r3, [sp, #4]", ("ldr r2, [sp, #4]", "blx r2")
+        self.assertEqual(kinds(load, store, *again), [{UNKNOWN}])
+        self.assertEqual(kinds(load, "stmib sp, {r3, r4}", "ldm sp, {r1, r2}", "blx r2"), [{UNKNOWN}])
+        self.assertEqual(kinds(load, "push {r3}", "pop {r2}", "blx r2"), [{UNKNOWN}])
 
     def test_a_word_read_through_a_pointer_to_the_stack_stays_undecided(self):
-        for pointer, offset in (("mov r5, sp", 12), ("add r5, sp, #8", 12), ("add r5, sp, #8", 4)):
-            self.assertEqual(kinds(pointer, f"ldr r3, [r5, #{offset}]", "blx r3"), [{UNKNOWN}], pointer)
+        for steps in (
+            ("mov r5, sp",), ("add r5, sp, #8",), ("addne r5, sp, #8",), ("sub r5, sp, #8",), ("orr r5, sp, #8",),
+            ("add r5, r6, sp",), ("rsb r5, r6, sp",), ("mov r6, sp", "add r5, r6, r7"), ("mov r6, sp", "bic r5, r6, #31"),
+            ("mov r5, sp", "str r0, [r5], #-12"), ("mov r5, sp", "stmdb r5!, {r0, r1}"), ("mov r5, sp", "ldrb r0, [r5, #1]!"),
+            ("mov r5, r4", "movne r5, sp"),
+        ):
+            for offset in (4, 12):
+                self.assertIn(UNKNOWN, kinds(*steps, f"ldr r3, [r5, #{offset}]", "blx r3")[0], steps)
+        # What the stack's words are used for is no pointer to it.
+        for steps in (("mov r6, sp", "ldrb r5, [r6]"), ("mov r6, sp", "str r6, [r5]"), ("mov r6, sp", "ldrh r0, [r6, #2]!")):
+            self.assertEqual(kinds(*steps, "ldr r3, [r5, #12]", "blx r3"), [{METHOD}], steps)
 
-    def test_a_slot_written_on_one_way_only_stays_undecided(self):
-        start, store, load = ("ldr r3, [r1, #12]", "cmp r0, #0"), "str r3, [sp, #4]", ("ldr r2, [sp, #4]", "blx r2")
-        self.assertEqual(kinds(*start, "beq 100010 <f+0x10>", store, *load), [{UNKNOWN}])
-        for other, kind in (("nop", UNKNOWN), (store, METHOD)):
-            self.assertEqual(kinds(*start, "beq 100014 <f+0x14>", store, "b 100018 <f+0x18>", other, *load), [{kind}], other)
+    def test_an_object_read_twice_from_the_stack_may_be_one(self):
+        def drop(first, second, *between):
+            return kinds("cmp r2, #3", f"ldr r4, [sp, #{first}]", "ldr r1, [r4, #12]", *between, f"ldr r0, [sp, #{second}]", "blx r1")[0]
+
+        self.assertEqual(drop(8, 8), {ERROR, METHOD})
+        self.assertEqual(drop(8, 16), {METHOD})
+        # The same place may have another offset now.
+        self.assertEqual(drop(8, 16, "sub sp, sp, #8"), {ERROR, METHOD})
+        self.assertEqual(drop(8, 16, "popne {r5, pc}"), {METHOD})
+        ways = ("ldr r2, [r4, #4]", "ldr r5, [sp, #8]", "ldr r1, [r5]", "ldr r2, [r5, #4]", "cmp r1, #0", "ldr r6, [sp, #8]", "ldr r0, [r6, #4]", "blx r1")
+        self.assertEqual(kinds(*ways), [{UNKNOWN}])
+
+    def test_a_jump_to_the_first_instruction_keeps_what_the_caller_gave(self):
+        self.assertEqual(kinds("blx r3", "ldr r3, [r4, #16]", "b 100000 <f>"), [{METHOD, UNKNOWN}])
+        table = ("cmp r1, #0", "blxne r1", "ldr r2, [r4, #4]", "ldr r1, [r4]", "b 100000 <f>")
+        self.assertEqual(kinds(*table), [{DROP, UNKNOWN}])
 
     def test_code_that_ends_a_way_does_not_run_on(self):
         ways = ("ldr r3, [r1, #12]", "cmp r0, #0", "bne 100014 <f+0x14>", "mov r3, #0")
