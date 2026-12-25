@@ -19,6 +19,11 @@ impl State {
         self.chooser = Some(chooser);
     }
 
+    /// The chooser's own list of files, while open.
+    pub fn chooser_files(&mut self) -> Option<&mut files::State> {
+        self.chooser.as_deref_mut()
+    }
+
     pub(super) fn chooser_input(&mut self, frame: &Frame, keys: &Keys) -> Effect {
         let Some(chooser) = self.chooser.as_mut() else { return Effect::None };
         match chooser.choose_input(frame, keys) {

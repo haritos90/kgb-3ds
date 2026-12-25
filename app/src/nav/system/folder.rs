@@ -26,6 +26,11 @@ impl State {
         self.chooser = Some(Chooser { files, is_typing: false });
     }
 
+    /// The chooser's own list of files, while open.
+    pub fn chooser_files(&mut self) -> Option<&mut files::State> {
+        self.chooser.as_mut().map(|chooser| &mut *chooser.files)
+    }
+
     /// Its input while open; a choice goes to the draft.
     pub(super) fn chooser_input(&mut self, frame: &Frame, keys: &Keys) -> Option<Effect> {
         let chooser = self.chooser.as_mut()?;

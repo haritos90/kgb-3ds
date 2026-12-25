@@ -9,7 +9,7 @@ use ui::model::{Bottom, CONFIRM_KEY, Key, Tab, Top};
 use super::confirm::Ask;
 use super::files::edit::{DISCARD, Then};
 use super::store::adding::Adding;
-use super::{Flow, Frame, Keys, Nav, link};
+use super::{Flow, Frame, Keys, Nav, files, link};
 use crate::app::App;
 use crate::language;
 use crate::remote::Source;
@@ -115,7 +115,7 @@ fn arms(ask: &Ask, row: usize) -> bool {
 impl Nav {
     /// Hands `keys` on; a page's are judged before and after.
     pub fn handle(&mut self, app: &mut App, view: &View, keys: &Keys) -> Flow {
-        self.files.source = keys.source;
+        self.file_lists().for_each(|files| files.source = keys.source);
         self.follow_holder(app);
         let flow = if keys.source == Source::Console {
             self.handle_keys(app, view, keys)
@@ -137,6 +137,12 @@ impl Nav {
             self.music.reset_marquee();
         }
         flow
+    }
+
+    /// Files, and each folder chooser while it is open.
+    fn file_lists(&mut self) -> impl Iterator<Item = &mut files::State> {
+        let choosers = [self.system.chooser_files(), self.music.chooser_files()];
+        choosers.into_iter().flatten().chain([&mut *self.files])
     }
 
     /// Whether `keys` would open the camera or type a link.
