@@ -123,7 +123,7 @@ fn manual_check_runs_every_check_even_when_start_checks_are_off() {
             _ => None,
         })
         .collect();
-    let done = [Check::List, Check::Games, Check::App].map(|check| (Subject::Check(check), JobEnd::Done));
+    let done = Check::ALL.map(|check| (Subject::Check(check), JobEnd::Done));
     assert_eq!(checks, done, "each check is a job of its own");
     let app_at = bench.app.homebrew.last_checked(Check::App).expect("app check time kept");
     assert!(bench.app.homebrew.last_checked(Check::List).is_some(), "list check time kept");

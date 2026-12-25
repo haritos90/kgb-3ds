@@ -5,12 +5,10 @@ use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 use server::config::Check;
 use server::games::check::{self, KeptGames};
-use server::lock::LockExt;
 use server::platform::Worker;
 use server::state::{Counter, Note};
 
-use super::CheckState;
-use super::run::{self, Running};
+use super::run::{self, JobCheck};
 use crate::app::App;
 
 /// Indexes made in one launch, should each go missing.
@@ -74,23 +72,19 @@ impl App {
     pub(super) fn index_games(&self) {
         let (homebrew, library) = (&self.homebrew, &self.homebrew.library);
         let is_waiting = library.needs_index.load(Ordering::Acquire) && library.may_try();
-        if !is_waiting || self.state.is_writing() || homebrew.is_running.swap(true, Ordering::AcqRel) {
+        if !is_waiting || self.state.is_writing() {
             return;
         }
+        let Some(job) = JobCheck::claim(homebrew, Check::Games) else { return };
         library.index_tries.fetch_add(1, Ordering::AcqRel);
-        *homebrew.games.state.locked() = CheckState::Running;
-        let running = Running::of(homebrew);
-        homebrew.bump();
-        let (sd, state) = (self.sd.clone(), self.state.clone());
-        let (library, track) = (library.clone(), homebrew.games.state.clone());
+        let (sd, state, library) = (self.sd.clone(), self.state.clone(), library.clone());
         let work = move || {
-            let _running = running;
             let active = run::begin_row(&state, Check::Games, 1);
             let made = check::reindex(sd.as_ref(), &active.transfer).map(|games| library.follow(games, true));
             if made.is_err() && !active.transfer.is_cancelled() {
                 library.index_tries.store(INDEX_TRIES, Ordering::Release);
             }
-            run::settle(&state, active, &track, made, check::failure_note);
+            run::settle(&state, active, &job.state, made, check::failure_note);
         };
         if let Err(error) = self.plat.spawn(Worker::UpdateCheck, Box::new(work)) {
             self.state.log(Note::worker_not_started(Worker::UpdateCheck.as_str(), &error));

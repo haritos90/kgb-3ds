@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-use server::config::Question;
+use server::config::{Check, Question};
 use server::failure::Fault;
 use server::homebrew::check::Failure;
 use server::homebrew::fetch::Trust;
@@ -13,7 +13,8 @@ use server::platform::Worker;
 use server::state::{Note, Transfer};
 use server::toast::Toast;
 
-use super::{Kept, Running, WriteGuard};
+use super::run::Claim;
+use super::{Kept, WriteGuard};
 use crate::app::App;
 
 impl App {
@@ -53,7 +54,7 @@ impl App {
     /// Downloads the newer release found by a check.
     pub fn download_update(&self) {
         let homebrew = &self.homebrew;
-        if homebrew.is_running() || !self.can_update() {
+        if homebrew.is_busy(Check::App) || !self.can_update() {
             return;
         }
         let Some(newest) = homebrew.latest().filter(|newest| newest.latest.is_newer_than(server::VERSION)) else {
@@ -68,16 +69,13 @@ impl App {
             self.refusals.because(Toast::NotStarted, fault);
             return;
         }
-        if homebrew.is_running.swap(true, Ordering::AcqRel) {
-            return;
-        }
+        let Some(claim) = Claim::take(homebrew, Check::App) else { return };
         let bring = self.bring_handles(true);
-        let running = Running::of(homebrew);
         let started = self.plat.spawn(
             Worker::UpdateCheck,
             Box::new(move || {
-                let _running = running;
-                let mut downloads = bring.plat.downloads(Trust::Proven);
+                let _claim = claim;
+                let mut downloads = bring.shared.plat.downloads(Trust::Proven);
                 bring.run(downloads.as_mut(), &newest);
             }),
         );

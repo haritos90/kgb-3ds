@@ -94,13 +94,13 @@ fn a_failed_table_leaves_the_other_checks_result() {
     };
     let missing = || JobEnd::Failed(server::failure::Fault::answered(Some("GitHub"), 404));
     let (ended, failed, has_apps, has_games) = run("games-failed", vec![apps(), release()]);
-    assert_eq!(ended, [(Check::List, JobEnd::Done), (GAMES, missing()), (Check::App, newer.clone())]);
+    assert_eq!(ended, [(Check::App, newer.clone()), (Check::List, JobEnd::Done), (GAMES, missing())]);
     assert_eq!((failed, has_apps, has_games), ([false, false, true], true, false));
     let (ended, failed, has_apps, has_games) = run("apps-failed", vec![one_game("Mivvik"), release()]);
-    assert_eq!(ended, [(Check::List, missing()), (GAMES, JobEnd::Done), (Check::App, newer.clone())]);
+    assert_eq!(ended, [(Check::App, newer.clone()), (Check::List, missing()), (GAMES, JobEnd::Done)]);
     assert_eq!((failed, has_apps, has_games), ([false, true, false], false, true));
     let (ended, failed, ..) = run("all-checked", vec![apps(), one_game("Mivvik"), release()]);
-    assert_eq!(ended, [(Check::List, JobEnd::Done), (GAMES, JobEnd::Done), (Check::App, newer)]);
+    assert_eq!(ended, [(Check::App, newer), (Check::List, JobEnd::Done), (GAMES, JobEnd::Done)]);
     assert_eq!(failed, [false; 3]);
 }
 
@@ -230,8 +230,8 @@ fn both_tables_placed_on_the_card_are_taken_without_wifi() {
         sd.write_all(&format!("{IMPORT_DIR}/{}", url.rsplit('/').next().unwrap()), &bytes).unwrap();
     }
     bench.app.check_updates();
-    let no_wifi = JobEnd::Failed(Failure::NoWifi.into());
-    assert_eq!(ends(&bench.app), [(Check::List, JobEnd::Done), (GAMES, JobEnd::Done), (Check::App, no_wifi)]);
+    assert_eq!(ends(&bench.app), [(Check::List, JobEnd::Done), (GAMES, JobEnd::Done)]);
+    assert_eq!(bench.app.homebrew.check_state(Check::App), CheckState::Failed(Failure::NoWifi.into()));
     assert!(sd.stat(IMPORT_DIR).is_err() && bench.asked().is_empty());
     let homebrew = &bench.app.homebrew;
     assert!(homebrew.take_new() && homebrew.library().take_new());

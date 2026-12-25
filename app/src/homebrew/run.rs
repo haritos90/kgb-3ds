@@ -13,7 +13,7 @@ use server::homebrew::latest::{self, Newest};
 use server::homebrew::update::{self as release, Get, Take, declined};
 use server::lock::LockExt;
 use server::net::anchors::floor::FLOOR;
-use server::platform::{Fs, System};
+use server::platform::{Fs, System, Worker};
 use server::signature::{Key, Keys};
 use server::state::{Active, Counter, Job, JobEnd, Kind, Note, Reach, State, Subject, Transfer};
 use server::time;
@@ -23,35 +23,34 @@ use super::{Brought, CheckState, Homebrew, Kept, Library};
 use crate::nav::Refusals;
 use crate::platform::{Download, Platform};
 
-/// Clears the running marks as the job ends.
-pub(super) struct Running {
-    active: Arc<AtomicBool>,
-    checks: [Arc<Mutex<CheckState>>; Check::ALL.len()],
-    downloading: Arc<Mutex<Option<String>>>,
+/// Holds one check's work; dropped, others may start it.
+pub(super) struct Claim {
+    is_busy: Arc<AtomicBool>,
+    state: Arc<Mutex<CheckState>>,
     stamp: Arc<AtomicU32>,
 }
 
-impl Running {
-    pub(super) fn of(homebrew: &Homebrew) -> Running {
-        Running {
-            active: homebrew.is_running.clone(),
-            checks: Check::ALL.map(|check| homebrew.track(check).state.clone()),
-            downloading: homebrew.downloading.clone(),
+impl Claim {
+    /// Claims `check`; none while a worker has it.
+    pub(super) fn take(homebrew: &Homebrew, check: Check) -> Option<Claim> {
+        let track = homebrew.track(check);
+        (!track.is_busy.swap(true, Ordering::AcqRel)).then(|| Claim {
+            is_busy: track.is_busy.clone(),
+            state: track.state.clone(),
             stamp: homebrew.stamp.clone(),
-        }
+        })
     }
 }
 
-impl Drop for Running {
+impl Drop for Claim {
     fn drop(&mut self) {
-        for state in &self.checks {
-            let mut held = state.locked();
-            if matches!(*held, CheckState::Running) {
-                *held = CheckState::Idle;
-            }
+        let mut state = self.state.locked();
+        // It never ran, or broke off.
+        if matches!(*state, CheckState::Running) {
+            *state = CheckState::Idle;
         }
-        *self.downloading.locked() = None;
-        self.active.store(false, Ordering::Release);
+        drop(state);
+        self.is_busy.store(false, Ordering::Release);
         self.stamp.fetch_add(1, Ordering::AcqRel);
     }
 }
@@ -69,12 +68,68 @@ impl Drop for DownloadingGuard {
     }
 }
 
-/// One due check and its shared state.
+/// One claimed check and its shared state.
 pub(super) struct JobCheck {
-    pub(super) check: Check,
-    pub(super) checked: Arc<Counter>,
+    check: Check,
+    checked: Arc<Counter>,
     pub(super) state: Arc<Mutex<CheckState>>,
-    pub(super) has_run: Arc<AtomicBool>,
+    has_run: Arc<AtomicBool>,
+    _claim: Claim,
+}
+
+impl JobCheck {
+    /// Claims `check` and marks it running; none while it runs.
+    pub(super) fn claim(homebrew: &Homebrew, check: Check) -> Option<JobCheck> {
+        let claim = Claim::take(homebrew, check)?;
+        let track = homebrew.track(check);
+        *track.state.locked() = CheckState::Running;
+        homebrew.bump();
+        let (checked, state, has_run) = (track.checked.clone(), track.state.clone(), track.has_run.clone());
+        Some(JobCheck { check, checked, state, has_run, _claim: claim })
+    }
+}
+
+/// What every run shares.
+#[derive(Clone)]
+pub(super) struct Shared {
+    pub(super) plat: Arc<dyn Platform>,
+    pub(super) sd: Arc<dyn Fs>,
+    pub(super) state: Arc<State>,
+    pub(super) keys: Keys,
+    pub(super) has_wifi: bool,
+    pub(super) is_manual: bool,
+    pub(super) refusals: Refusals,
+    pub(super) stamp: Arc<AtomicU32>,
+}
+
+impl Shared {
+    fn bump(&self) {
+        self.stamp.fetch_add(1, Ordering::AcqRel);
+    }
+
+    /// Runs `work` on a worker; a refusal fails `checks`.
+    fn spawn(&self, checks: &[Arc<Mutex<CheckState>>], work: Box<dyn FnOnce() + Send>) {
+        let Err(error) = self.plat.spawn(Worker::UpdateCheck, work) else { return };
+        self.state.log(Note::worker_not_started(Worker::UpdateCheck.as_str(), &error));
+        if self.is_manual {
+            let fault = Fault::of_io(&error);
+            self.fail(checks, &fault);
+            self.toast_failure(&fault);
+        }
+    }
+
+    /// Ends `checks` as failed by `fault`.
+    fn fail(&self, checks: &[Arc<Mutex<CheckState>>], fault: &Fault) {
+        checks.iter().for_each(|state| *state.locked() = CheckState::Failed(fault.clone()));
+        self.bump();
+    }
+
+    /// Tells a failure of a check by hand.
+    fn toast_failure(&self, fault: &Fault) {
+        if self.is_manual {
+            self.refusals.because(Toast::NotChecked, fault.clone());
+        }
+    }
 }
 
 /// Opens a job for `check`, of `steps`.
@@ -130,10 +185,7 @@ fn newest(key: &Key, client: &mut dyn Download, job: &Transfer) -> Result<Newest
 
 /// Shared handles for bringing a release onto the card.
 pub(super) struct Bring {
-    pub(super) plat: Arc<dyn Platform>,
-    pub(super) sd: Arc<dyn Fs>,
-    pub(super) state: Arc<State>,
-    pub(super) key: Key,
+    pub(super) shared: Shared,
     pub(super) ready: Arc<Mutex<Option<Kept>>>,
     pub(super) declined: Arc<Mutex<Option<String>>>,
     pub(super) ready_turn: Arc<AtomicU32>,
@@ -141,32 +193,35 @@ pub(super) struct Bring {
     pub(super) downloading: Arc<Mutex<Option<String>>>,
     pub(super) manual_ask: Arc<AtomicBool>,
     pub(super) is_install_asked: Arc<AtomicBool>,
-    pub(super) stamp: Arc<AtomicU32>,
-    pub(super) is_manual: bool,
 }
 
 impl Bring {
+    /// Whether `newest` is news and not on the card.
+    fn is_missing(&self, newest: &Newest) -> bool {
+        let has_it = self.ready.locked().as_ref().is_some_and(|kept| kept.ready.version == newest.latest.version);
+        newest.latest.is_newer_than(server::VERSION) && !has_it
+    }
+
     /// Downloads `newest` onto the card and updates the kept state.
     pub(super) fn run(&self, client: &mut dyn Download, newest: &Newest) {
+        let (sd, state) = (self.shared.sd.as_ref(), &self.shared.state);
         let _io = self.update_io.locked();
         let had = self.ready.locked().as_ref().map(|kept| kept.ready.version.clone());
-        if had.is_none() && self.sd.stat(release::UPDATE_DIR).is_ok() {
-            release::discard(self.sd.as_ref());
+        if had.is_none() && sd.stat(release::UPDATE_DIR).is_ok() {
+            release::discard(sd);
         }
-        let is_newer = newest.latest.is_newer_than(server::VERSION);
-        let is_downloading = is_newer && had.as_deref() != Some(newest.latest.version.as_str());
-        let guard = is_downloading.then(|| {
+        let guard = self.is_missing(newest).then(|| {
             *self.downloading.locked() = Some(newest.latest.version.clone());
-            self.stamp.fetch_add(1, Ordering::AcqRel);
-            DownloadingGuard { downloading: self.downloading.clone(), stamp: self.stamp.clone() }
+            self.shared.bump();
+            DownloadingGuard { downloading: self.downloading.clone(), stamp: self.shared.stamp.clone() }
         });
         let mut get = |job: &Transfer, url: &str, take: &mut Take<'_>| client.get(url, &|| job.is_cancelled(), take)?;
-        let system: &dyn System = self.plat.as_ref();
-        let brought =
-            release::bring(system, &self.state, self.sd.as_ref(), &self.key, server::VERSION, newest, &mut get);
+        let system: &dyn System = self.shared.plat.as_ref();
+        let key = &self.shared.keys.release;
+        let brought = release::bring(system, state, sd, key, server::VERSION, newest, &mut get);
         drop(guard);
-        let kept = brought.as_ref().map(|ready| Kept::read(self.sd.as_ref(), ready.clone()));
-        let disk_declined = kept.as_ref().and_then(|_| declined::read(self.sd.as_ref()));
+        let kept = brought.as_ref().map(|ready| Kept::read(sd, ready.clone()));
+        let disk_declined = kept.as_ref().and_then(|_| declined::read(sd));
         let same_version = brought.as_ref().is_some_and(|item| had.as_deref() == Some(item.version.as_str()));
         let mut ready = self.ready.locked();
         let mut declined_slot = self.declined.locked();
@@ -178,10 +233,10 @@ impl Bring {
         self.ready_turn.fetch_add(1, Ordering::AcqRel);
         drop((declined_slot, ready));
         if let Some(version) = declined.filter(|_| disk_declined.is_none()) {
-            let saved = declined::keep(self.sd.as_ref(), &version);
-            self.state.log_err(saved, |cause| Note::create_failed(declined::DECLINED_FILE, cause));
+            let saved = declined::keep(sd, &version);
+            state.log_err(saved, |cause| Note::create_failed(declined::DECLINED_FILE, cause));
         }
-        if self.is_manual
+        if self.shared.is_manual
             && let Some(ready) = brought
         {
             // A download by hand asks instead of auto-installing.
@@ -190,82 +245,67 @@ impl Bring {
                 self.manual_ask.store(true, Ordering::Release);
             }
         }
-        self.stamp.fetch_add(1, Ordering::AcqRel);
+        self.shared.bump();
+    }
+
+    /// Drops the kept release: it is no longer newer.
+    fn discard_ready(&self) {
+        let _io = self.update_io.locked();
+        release::discard(self.shared.sd.as_ref());
+        let mut ready = self.ready.locked();
+        let mut declined = self.declined.locked();
+        *ready = None;
+        *declined = None;
+        self.ready_turn.fetch_add(1, Ordering::AcqRel);
+        drop((declined, ready));
+        self.shared.bump();
     }
 }
 
-/// The due checks, run on their own thread.
-pub(super) struct Run {
-    pub(super) plat: Arc<dyn Platform>,
-    pub(super) sd: Arc<dyn Fs>,
-    pub(super) state: Arc<State>,
-    pub(super) keys: Keys,
-    pub(super) has_wifi: bool,
-    pub(super) is_manual: bool,
-    pub(super) refusals: Refusals,
-    /// The checks to run, in turn.
-    pub(super) due: Vec<JobCheck>,
-    pub(super) brought: Arc<Brought>,
-    pub(super) library: Library,
+/// The app's own check, and the download that may follow.
+pub(super) struct AppRun {
+    pub(super) job: JobCheck,
     pub(super) latest: Arc<Mutex<Option<Newest>>>,
-    /// Downloads a newer release when set; none only checks.
-    pub(super) bring: Option<Bring>,
-    pub(super) ready: Arc<Mutex<Option<Kept>>>,
-    pub(super) declined: Arc<Mutex<Option<String>>>,
-    pub(super) ready_turn: Arc<AtomicU32>,
-    pub(super) update_io: Arc<Mutex<()>>,
     pub(super) was_deleted: Arc<AtomicBool>,
-    pub(super) stamp: Arc<AtomicU32>,
-    pub(super) _running: Running,
+    /// Whether a newer release is downloaded at once.
+    pub(super) downloads: bool,
+    pub(super) bring: Bring,
+    /// The tables' checks, once the app's has its answer.
+    pub(super) next: Option<TablesRun>,
 }
 
-impl Run {
-    /// Runs and logs each due check, each its own row.
-    pub(super) fn run(mut self) {
-        let due = std::mem::take(&mut self.due);
-        if !self.has_wifi && !self.has_import() {
-            return self.stay_offline(&due);
-        }
-        due.iter().for_each(|job| job.has_run.store(true, Ordering::Relaxed));
-        let steps = |check| if check == Check::Games { games::STEPS } else { 1 };
-        let rows: Vec<_> = due.iter().map(|job| begin_row(&self.state, job.check, steps(job.check))).collect();
-        let (mut failed, mut tables) = (None, None);
-        for (job, active) in due.iter().zip(rows) {
-            if job.check == Check::App {
-                self.app(job, active, failed.take());
-                continue;
-            }
-            let client = tables.get_or_insert_with(|| self.plat.downloads(Trust::Public));
-            let ended = self.table(job, client.as_mut(), active);
-            failed = failed.or(ended);
-        }
-        self.toast_failure(failed);
+impl AppRun {
+    pub(super) fn start(self) {
+        let shared = self.bring.shared.clone();
+        let tables = self.next.iter().flat_map(TablesRun::states);
+        let checks: Vec<_> = [self.job.state.clone()].into_iter().chain(tables).collect();
+        shared.spawn(&checks, Box::new(move || self.run()));
     }
 
-    /// Whether a table waits on the card.
-    fn has_import(&self) -> bool {
-        check::has_import(self.sd.as_ref()) || games::has_import(self.sd.as_ref())
-    }
-
-    /// Ends the `due` checks without a row each.
-    fn stay_offline(&self, due: &[JobCheck]) {
-        due.iter().for_each(|job| self.state.log(failure_note(job.check)(&Failure::NoWifi)));
-        if self.is_manual {
-            let fault = Failure::NoWifi.fault();
-            due.iter().for_each(|job| *job.state.locked() = CheckState::Failed(fault.clone()));
-            self.stamp.fetch_add(1, Ordering::AcqRel);
-            self.toast_failure(Some(fault));
+    fn run(mut self) {
+        let next = self.next.take();
+        let plat = self.bring.shared.plat.clone();
+        let mut downloads = plat.downloads(Trust::Proven);
+        let found = self.check(downloads.as_mut());
+        if let Some(tables) = next {
+            TablesRun { is_told: found.is_err(), ..tables }.start();
+        }
+        if let Ok(Some(newest)) = found {
+            self.follow(downloads.as_mut(), &newest);
         }
     }
 
-    /// Reads the newest release, and brings it when set to.
-    fn app(&self, app: &JobCheck, active: Active, tables_failed: Option<Fault>) {
-        let mut downloads = self.plat.downloads(Trust::Proven);
-        let client = downloads.as_mut();
-        let found = self.newest(client, &app.checked, &active.transfer);
+    /// Reads the newest release; none when cancelled.
+    fn check(&self, client: &mut dyn Download) -> Result<Option<Newest>, Fault> {
+        let (shared, job) = (&self.bring.shared, &self.job);
+        if !shared.has_wifi {
+            return Err(self.stay_offline());
+        }
+        let active = begin_row(&shared.state, Check::App, 1);
+        let found = self.newest(client, &active.transfer);
         active.transfer.add(1);
         let is_cancelled = active.transfer.is_cancelled();
-        *app.state.locked() = match &found {
+        *job.state.locked() = match &found {
             Ok(newest) => {
                 *self.latest.locked() = Some(newest.clone());
                 self.was_deleted.store(false, Ordering::Release);
@@ -274,40 +314,114 @@ impl Run {
             Err(_) if is_cancelled => CheckState::Idle,
             Err(fault) => CheckState::Failed(fault.clone()),
         };
-        self.stamp.fetch_add(1, Ordering::AcqRel);
+        shared.bump();
         if is_cancelled {
-            return active.end(JobEnd::Cancelled);
+            active.end(JobEnd::Cancelled);
+            return Ok(None);
         }
         active.end(latest::ending(found.as_ref().map(|newest| &newest.latest), server::VERSION));
-        self.toast_failure(found.as_ref().err().cloned().or(tables_failed));
-        if let Ok(newest) = &found {
-            if let Some(bring) = &self.bring {
-                bring.run(client, newest);
-            } else if !newest.latest.is_newer_than(server::VERSION) && self.ready.locked().is_some() {
-                self.discard_ready();
+        found.map(Some).inspect_err(|fault| shared.toast_failure(fault))
+    }
+
+    /// Fails the check without a row of its own.
+    fn stay_offline(&self) -> Fault {
+        let (shared, fault) = (&self.bring.shared, Failure::NoWifi.fault());
+        shared.state.log(latest::failure_note(&Failure::NoWifi));
+        if shared.is_manual {
+            shared.fail(std::slice::from_ref(&self.job.state), &fault);
+        }
+        shared.toast_failure(&fault);
+        fault
+    }
+
+    /// Brings `newest` if set to, or drops an outdated one.
+    fn follow(&self, client: &mut dyn Download, newest: &Newest) {
+        if self.downloads {
+            self.bring.run(client, newest);
+        } else if !newest.latest.is_newer_than(server::VERSION) && self.bring.ready.locked().is_some() {
+            self.bring.discard_ready();
+        }
+    }
+
+    /// Reads the app's newest version and keeps when.
+    fn newest(&self, client: &mut dyn Download, job: &Transfer) -> Result<Newest, Fault> {
+        let (shared, now) = (&self.bring.shared, time::now());
+        match newest(&shared.keys.release, client, job) {
+            Ok(newest) => {
+                self.job.checked.set(now);
+                // A lost time only checks again sooner.
+                latest::keep_checked(shared.sd.as_ref(), now).ok();
+                shared.state.log(newest.latest.note(server::VERSION));
+                Ok(newest)
+            }
+            Err(failure) => {
+                if !job.is_cancelled() {
+                    shared.state.log(latest::failure_note(&failure));
+                }
+                Err(failure.fault())
+            }
+        }
+    }
+}
+
+/// The tables' due checks, one after the other.
+pub(super) struct TablesRun {
+    pub(super) shared: Shared,
+    pub(super) due: Vec<JobCheck>,
+    pub(super) brought: Arc<Brought>,
+    pub(super) library: Library,
+    /// A notice about the app stands; theirs would cover it.
+    pub(super) is_told: bool,
+}
+
+impl TablesRun {
+    fn states(&self) -> impl Iterator<Item = Arc<Mutex<CheckState>>> {
+        self.due.iter().map(|job| job.state.clone())
+    }
+
+    pub(super) fn start(self) {
+        let (shared, checks) = (self.shared.clone(), self.states().collect::<Vec<_>>());
+        shared.spawn(&checks, Box::new(move || self.run()));
+    }
+
+    /// Runs and logs each due check, each its own row.
+    fn run(mut self) {
+        let due = std::mem::take(&mut self.due);
+        if !self.shared.has_wifi && !self.has_import() {
+            return self.stay_offline(&due);
+        }
+        due.iter().for_each(|job| job.has_run.store(true, Ordering::Relaxed));
+        let steps = |check| if check == Check::Games { games::STEPS } else { 1 };
+        let rows: Vec<_> = due.iter().map(|job| begin_row(&self.shared.state, job.check, steps(job.check))).collect();
+        let plat = self.shared.plat.clone();
+        let mut client = plat.downloads(Trust::Public);
+        for (job, active) in due.into_iter().zip(rows) {
+            if let Some(fault) = self.table(&job, client.as_mut(), active) {
+                self.tell(&fault);
             }
         }
     }
 
-    /// Drops the kept release: it is no longer newer.
-    fn discard_ready(&self) {
-        let _io = self.update_io.locked();
-        release::discard(self.sd.as_ref());
-        let mut ready = self.ready.locked();
-        let mut declined = self.declined.locked();
-        *ready = None;
-        *declined = None;
-        self.ready_turn.fetch_add(1, Ordering::AcqRel);
-        drop((declined, ready));
-        self.stamp.fetch_add(1, Ordering::AcqRel);
+    /// Whether a table waits on the card.
+    fn has_import(&self) -> bool {
+        check::has_import(self.shared.sd.as_ref()) || games::has_import(self.shared.sd.as_ref())
     }
 
-    /// Raises one failure toast for a manual check.
-    fn toast_failure(&self, fault: Option<Fault>) {
-        if self.is_manual
-            && let Some(fault) = fault
-        {
-            self.refusals.because(Toast::NotChecked, fault);
+    /// Ends the `due` checks without a row each.
+    fn stay_offline(&mut self, due: &[JobCheck]) {
+        due.iter().for_each(|job| self.shared.state.log(failure_note(job.check)(&Failure::NoWifi)));
+        if self.shared.is_manual {
+            let (states, fault): (Vec<_>, _) =
+                (due.iter().map(|job| job.state.clone()).collect(), Failure::NoWifi.fault());
+            self.shared.fail(&states, &fault);
+            self.tell(&fault);
+        }
+    }
+
+    /// Tells the first failure of a run by hand.
+    fn tell(&mut self, fault: &Fault) {
+        if !std::mem::replace(&mut self.is_told, true) {
+            self.shared.toast_failure(fault);
         }
     }
 
@@ -315,16 +429,16 @@ impl Run {
     fn table(&self, due: &JobCheck, client: &mut dyn Download, active: Active) -> Option<Fault> {
         let (now, job) = (time::now(), active.transfer.clone());
         let mut get = |url: &str, take: &mut Take<'_>| {
-            if !self.has_wifi {
+            if !self.shared.has_wifi {
                 return Err(Failure::NoWifi);
             }
             client.get(url, &|| job.is_cancelled(), take)?
         };
-        let (sd, warn) = (self.sd.as_ref(), &mut |note| self.state.log(note));
+        let (sd, warn) = (self.shared.sd.as_ref(), &mut |note| self.shared.state.log(note));
         let (kept, note): (_, fn(Outcome) -> Note) = if due.check == Check::Games {
-            (games::check(sd, now, &self.keys.games, &FLOOR, &mut get, &job, warn), games::note)
+            (games::check(sd, now, &self.shared.keys.games, &FLOOR, &mut get, &job, warn), games::note)
         } else {
-            (check::check(sd, now, &self.keys.table, &FLOOR, &mut get, warn), check::note)
+            (check::check(sd, now, &self.shared.keys.table, &FLOOR, &mut get, warn), check::note)
         };
         let kept = kept.map(|outcome| {
             due.checked.set(now);
@@ -333,47 +447,23 @@ impl Run {
             } else {
                 self.brought.has_table.fetch_or(outcome.is_new(), Ordering::AcqRel);
             }
-            self.state.log(note(outcome));
+            self.shared.state.log(note(outcome));
         });
         if due.check == Check::List && kept.is_ok() {
             self.bring_icons(&mut get, &job);
         }
-        let failed = settle(&self.state, active, &due.state, kept, failure_note(due.check));
-        self.stamp.fetch_add(1, Ordering::AcqRel);
+        let failed = settle(&self.shared.state, active, &due.state, kept, failure_note(due.check));
+        self.shared.bump();
         failed
     }
 
     /// Fetches the icons the kept table names, if others.
     fn bring_icons(&self, get: &mut Get<'_>, job: &Transfer) {
-        match icons::follow(self.sd.as_ref(), &self.keys.table, get) {
+        match icons::follow(self.shared.sd.as_ref(), &self.shared.keys.table, get) {
             Ok(Some(icons)) => self.brought.icons.set(icons),
             // The table stands without them.
-            Err(failure) if !job.is_cancelled() => self.state.log(icons::failure_note(&failure)),
+            Err(failure) if !job.is_cancelled() => self.shared.state.log(icons::failure_note(&failure)),
             Ok(None) | Err(_) => {}
-        }
-    }
-
-    /// Reads the app's newest version and keeps when.
-    fn newest(&self, client: &mut dyn Download, checked: &Counter, job: &Transfer) -> Result<Newest, Fault> {
-        if !self.has_wifi {
-            self.state.log(latest::failure_note(&Failure::NoWifi));
-            return Err(Failure::NoWifi.fault());
-        }
-        let now = time::now();
-        match newest(&self.keys.release, client, job) {
-            Ok(newest) => {
-                checked.set(now);
-                // A lost time only checks again sooner.
-                latest::keep_checked(&*self.sd, now).ok();
-                self.state.log(newest.latest.note(server::VERSION));
-                Ok(newest)
-            }
-            Err(failure) => {
-                if !job.is_cancelled() {
-                    self.state.log(latest::failure_note(&failure));
-                }
-                Err(failure.fault())
-            }
         }
     }
 }

@@ -51,7 +51,7 @@ fn check_row(app: &App) -> CheckRow {
     if let Some((version, percent)) = app.downloading_update() {
         return CheckRow::Downloading(version, percent);
     }
-    if app.homebrew.is_checking() {
+    if Check::ALL.into_iter().any(|check| matches!(app.homebrew.check_state(check), CheckState::Running)) {
         return CheckRow::Checking;
     }
     let app_state = app.homebrew.check_state(Check::App);

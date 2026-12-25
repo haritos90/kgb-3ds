@@ -24,6 +24,7 @@ use crate::tests::{
 };
 use crate::whole::FsExt;
 
+mod apart;
 mod games;
 mod icons;
 
@@ -83,7 +84,7 @@ fn each_check_is_its_own_row_and_ends_on_its_own() {
             _ => None,
         })
         .collect();
-    let [(list, apps), (library, table), (app, newest)] = checks.as_slice() else { panic!("three rows: {checks:?}") };
+    let [(app, newest), (list, apps), (library, table)] = checks.as_slice() else { panic!("three rows: {checks:?}") };
     assert_eq!([list, library, app], [Check::List, Check::Games, Check::App].map(Subject::Check).each_ref());
     assert!([apps, table].iter().all(|end| matches!(end, JobEnd::Failed(_))), "the site has no tables");
     assert_eq!(newest, &JobEnd::Newer(NEWER.into()));
