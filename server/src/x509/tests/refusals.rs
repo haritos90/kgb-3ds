@@ -62,7 +62,7 @@ fn other_decoy(subject: &[u8]) -> Vec<u8> {
 }
 
 /// A SubjectPublicKeyInfo of an RSAPublicKey from its two numbers.
-fn rsa_key_info(modulus: &[u8], exponent: &[u8]) -> Vec<u8> {
+pub fn rsa_key_info(modulus: &[u8], exponent: &[u8]) -> Vec<u8> {
     sequence(&[&sequence(&[RSA_KEY]), &bit_string(&sequence(&[&integer(modulus), &integer(exponent)]))])
 }
 

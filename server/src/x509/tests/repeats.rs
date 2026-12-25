@@ -1,6 +1,7 @@
 //! What a repeated chain skips, and what it never does.
 
 use super::build::{CLIENT_AUTH, KEY_CERT_SIGN, Spec, TestKey, basic_constraints, key_usage, names, purposes};
+use super::refusals::rsa_key_info;
 use super::*;
 use crate::x509::kept::{Floors, KEPT_CHAINS};
 
@@ -86,13 +87,23 @@ fn a_kept_chain_still_passes_every_rule_but_the_search() {
     let keys = Keys::new();
     let (root, middle) = (keys.root_certificate(), keys.middle_until(CAPTURED + 99 * DAY));
     let leaf = || Spec::leaf(HOST, AUTHORITY, &keys.leaf);
-    let check = |leaf: Spec<'_>, limited: Vec<&[u8]>| {
-        let (roots, leaf) = (Roots::new(vec![Root::of(&root).unwrap()], limited), leaf.signed_by(&keys.middle));
-        let chain = [leaf.as_slice(), &middle];
-        keep_unasked(&roots, &chain);
-        connect(&roots, &chain, HOST, CAPTURED)
+    let sent = |chain: &[&[u8]], limited: Vec<&[u8]>| {
+        let roots = Roots::new(vec![Root::of(&root).unwrap()], limited);
+        keep_unasked(&roots, chain);
+        connect(&roots, chain, HOST, CAPTURED)
     };
+    let check = |leaf: Spec<'_>, limited: Vec<&[u8]>| sent(&[&leaf.signed_by(&keys.middle), &middle], limited);
     assert_eq!(check(leaf(), vec![]), Ok(Searched::Before));
+    let good = leaf().signed_by(&keys.middle);
+    let mut crowd = vec![middle.as_slice(); CHAIN_CERTS_MAX + 1];
+    crowd[0] = &good;
+    assert_eq!(sent(&crowd[..CHAIN_CERTS_MAX], vec![]), Ok(Searched::Before));
+    assert_eq!(sent(&crowd, vec![]), Err(TOO_LARGE));
+    let heavy = vec![0; CHAIN_BYTES_MAX];
+    assert_eq!(sent(&[&good, &middle, &heavy], vec![]), Err(TOO_LARGE));
+    assert_eq!(sent(&[&good[..good.len() - 1], &middle], vec![]), Err(Unsupported::Malformed.into()));
+    let short = rsa_key_info(&[0xC1; 128], &[0x01, 0x00, 0x01]);
+    assert_eq!(check(Spec { key_info: Some(short), ..leaf() }, vec![]), Err(RsaKey::ShortModulus.into()));
     let subject = Root::of(&middle).unwrap().subject;
     assert_eq!(check(leaf(), vec![subject]), Err(Unsupported::NameConstraints.into()));
     assert_eq!(check(Spec { not_after: CAPTURED - 1, ..leaf() }, vec![]), Err(Refusal::Expired));
