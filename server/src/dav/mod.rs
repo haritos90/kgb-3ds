@@ -105,6 +105,13 @@ pub(crate) fn delete(
     Ok(undone(Reply::new(Status::NO_CONTENT), undo))
 }
 
+/// Room for one new folder, which takes a cluster.
+#[optimize(size)]
+fn folder_room(runtime: &Runtime) -> io::Result<Room<'_>> {
+    let card = runtime.card.as_ref();
+    Room::plan(card, &runtime.state, Cluster::of(card).folder(), 0)
+}
+
 pub(crate) fn make_dir(
     runtime: &Runtime,
     request: &Request,
@@ -119,7 +126,7 @@ pub(crate) fn make_dir(
         return Err(Failure::CollectionBody.into());
     }
     let active = begin(runtime, request, connection, Kind::NewFolder, path);
-    let made = runtime.fs.mkdir(path).map_err(Fault::from);
+    let made = folder_room(runtime).and_then(|room| room.folder(runtime.fs.as_ref(), path)).map_err(Fault::from);
     active.close(&made);
     made?;
     runtime.state.log(Note::dav_folder_made(path));
@@ -209,7 +216,7 @@ fn place(
             Ok(())
         }
         Landing::Move => files::replace(&Replacing { moved_from: Some(from), ..at }, to, Arrival::Renamed(from)),
-        Landing::EmptyFolder => files::replace(&at, to, Arrival::Folder),
+        Landing::EmptyFolder => files::replace(&at, to, Arrival::Folder(&folder_room(runtime)?)),
         Landing::Copy => {
             let cluster = Cluster::of(runtime.card.as_ref());
             let (weight, held) =

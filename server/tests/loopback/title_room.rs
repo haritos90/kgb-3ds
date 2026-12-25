@@ -192,6 +192,24 @@ fn small_files_beside_a_replacing_install_leave_the_new_title_in() {
 }
 
 #[test]
+fn folders_made_beside_a_replacing_install_leave_the_new_title_in() {
+    let (fixture, package) = replacing(0, &SIZES, Making::Grows, LARGE_CLUSTER);
+    fs::create_dir(fixture.root.join("empty")).unwrap();
+    filled(&fixture, 32 << 20, LARGE_CLUSTER);
+    let mut client = installing(&fixture, &package, 5 * MB);
+    assert!(!has_title(&fixture), "the old one goes first");
+    for at in 0..100 {
+        assert_eq!(fixture.call("MKCOL", &format!("/made-{at}"), &[], b"").status, 507);
+        let to = format!("/copied-{at}");
+        assert_eq!(fixture.call("COPY", "/empty", &[("Destination", &to), ("Depth", "0")], b"").status, 507);
+    }
+    client.send(&package[5 * MB..]);
+    assert_eq!(client.response(false).status, 201);
+    assert!(has_title(&fixture) && is_installed(&fixture, &package, &SIZES));
+    assert_eq!(fixture.call("MKCOL", "/made", &[], b"").status, 201);
+}
+
+#[test]
 fn an_entry_made_beside_a_replacing_install_gives_it_room() {
     let (fixture, package) = replacing(0, &SIZES, Making::Grows, SMALL_CLUSTER);
     fs::File::create(fixture.root.join("large.bin")).unwrap().set_len(6 << 20).unwrap();

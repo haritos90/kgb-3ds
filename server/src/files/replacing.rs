@@ -10,7 +10,7 @@ use crate::platform::Fs;
 use crate::pump;
 use crate::state::{Job, Kind as JobKind, Note, State, Subject, Transfer};
 use crate::storage;
-use crate::undo::{self, Item, Keeping, Kind};
+use crate::undo::{self, Item, Keeping, Kind, Room};
 
 /// Where a landing happens and what keeps the old.
 pub(crate) struct Replacing<'a> {
@@ -28,8 +28,8 @@ pub(crate) struct Replacing<'a> {
 pub(crate) enum Arrival<'a> {
     /// The entry at this path, renamed onto it.
     Renamed(&'a str),
-    /// A new empty folder.
-    Folder,
+    /// A new empty folder, made in this room.
+    Folder(&'a Room<'a>),
 }
 
 /// Removes a set-aside entry whole; no cancel stops it.
@@ -79,7 +79,7 @@ pub(crate) fn replace(at: &Replacing, path: &str, arrival: Arrival) -> io::Resul
     }
     let land = || match arrival {
         Arrival::Renamed(from) => at.fs.rename(from, path),
-        Arrival::Folder => at.fs.mkdir(path),
+        Arrival::Folder(room) => room.folder(at.fs, path),
     };
     let moved_item = |from: &str| Item::moved(from, path, at.fs.stat(from).is_ok_and(|entry| entry.is_folder));
     let moved: Vec<Item> = at.moved_from.map(moved_item).into_iter().collect();
