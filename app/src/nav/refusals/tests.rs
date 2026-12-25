@@ -24,7 +24,7 @@ fn a_name_the_card_refuses_says_so() {
     let mut bench = files("rename-refused", &["a.txt"]);
     choose(&mut bench, "a.txt", Action::Rename);
     enter_text(&mut bench, "a?b");
-    assert_eq!(bench.toast().as_deref(), Some("Not allowed in a name: ?"));
+    assert_eq!(bench.toast().as_deref(), Some("Names cannot contain ?"));
     assert_eq!(bench.logged(), "RENAME a?b: invalid path");
 }
 

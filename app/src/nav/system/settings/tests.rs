@@ -151,7 +151,7 @@ fn the_screenshot_folder_s_chooser_names_a_new_folder_on_the_keys() {
     assert_eq!(typed_line(&bench).map(|(hint, _)| hint), Some("Folder name"));
     let Top::Files(list) = bench.screens().0.body else { panic!("not the chooser") };
     enter_text(&mut bench, "my/shots");
-    assert_eq!(bench.toast().as_deref(), Some("Not allowed in a name: /"));
+    assert_eq!(bench.toast().as_deref(), Some("Names cannot contain /"));
     finish_typing(&mut bench, "shots");
     assert!(typed_line(&bench).is_none());
     bench.fake.workers.settle();

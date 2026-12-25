@@ -76,7 +76,7 @@ fn a_cancelled_and_a_blank_name_change_nothing() {
 fn a_name_the_card_refuses_stays_on_the_keys_and_is_told_what_is_wrong() {
     let mut bench = files("texts-refused", &["quarry.cia"]);
     let before = listed(&mut bench);
-    let (dot, refused) = ("Names cannot end with a dot", "Not allowed in a name: ");
+    let (dot, refused) = ("Names cannot end with a dot", "Names cannot contain ");
     for (typed, message) in [
         ("..", dot.to_string()),
         (".", dot.to_string()),

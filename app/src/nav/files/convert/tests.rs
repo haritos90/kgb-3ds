@@ -51,7 +51,7 @@ fn a_typed_name_the_card_refuses_says_so() {
     let mut bench = convert_page("convert-name");
     bench.tap(Touch::Row(1));
     enter_text(&mut bench, "a?b");
-    assert_eq!(bench.toast().as_deref(), Some("Not allowed in a name: ?"));
+    assert_eq!(bench.toast().as_deref(), Some("Names cannot contain ?"));
     assert_eq!(bench.logged(), "CONVERT a?b.cia: invalid path");
     let long = "x".repeat(paths::MAX_NAME_UNITS);
     enter_text(&mut bench, &long);
