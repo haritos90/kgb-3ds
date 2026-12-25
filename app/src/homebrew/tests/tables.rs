@@ -139,6 +139,26 @@ fn a_table_pressed_second_waits_for_the_running_tables_worker() {
 }
 
 #[test]
+fn a_table_cancelled_behind_the_running_one_never_starts() {
+    let bench = online("line-waiting-cancelled", &by_hand(), full_site(NEWER));
+    let table = holding(&bench, &at(HASH_NAME));
+    let held = table.hold();
+    check(&bench.app, List);
+    wait_until(|| table.is_reached(), "the table's check never asked");
+    check(&bench.app, Games);
+    let is_waiting = |row: &&Arc<Transfer>| row.job().subject == Subject::Check(Games);
+    let waiting = bench.app.state.with_transfers(|list| list.iter().find(is_waiting).map(|row| row.id())).unwrap();
+    assert!(bench.app.state.cancel(waiting));
+    assert_eq!(ends(&bench.app), [const { None }; 3], "the running one goes on");
+    drop(held);
+    bench.fake.workers.settle();
+    assert_eq!(ends(&bench.app), [None, Some(JobEnd::Done), Some(JobEnd::Cancelled)]);
+    assert_eq!(states(&bench.app), [CheckState::Idle, CheckState::Ok, CheckState::Idle]);
+    assert!(!bench.asked().contains(&games_hash()), "{:?}", bench.asked());
+    assert!(!bench.app.homebrew.is_running() && bench.app.state.transfer_count() == 0);
+}
+
+#[test]
 fn tables_without_a_free_thread_fail_and_can_be_pressed_again() {
     let bench = online("line-refused", &by_hand(), full_site(NEWER));
     let fake = bench.fake.clone();
