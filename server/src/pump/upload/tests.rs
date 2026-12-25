@@ -276,7 +276,7 @@ impl Source for StalledSource {
 
 #[test]
 #[expect(clippy::disallowed_methods, reason = "host test spawns helper thread")]
-fn cancellation_during_stall_returns_promptly() {
+fn a_cancel_during_a_stall_writes_nothing() {
     let system = TestSystem::new(false);
     let state = State::new(Settings::default());
     let active = state.begin(Kind::Upload.into(), BUFFER_SIZE as u64 * 4, Reach::Anywhere);

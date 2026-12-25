@@ -1,9 +1,11 @@
+use std::io::{self, Read};
 use std::net::{IpAddr, Ipv4Addr};
 use std::time::Instant;
 
 use super::*;
 use crate::config::Settings;
 use crate::period::HELD_UPLOAD_GRACE;
+use crate::tests::joined;
 use crate::tests::waiting::{LONG, at_once};
 
 const PEER: IpAddr = IpAddr::V4(Ipv4Addr::new(192, 168, 1, 20));
@@ -40,6 +42,28 @@ fn a_non_stream_claim_is_never_taken_over() {
     assert!(at_once(|| state.claim_within("/d/Notes.txt", None, Some(LONG))).is_none());
     drop(claim);
     assert!(state.claim("/d/Notes.txt", None, true).is_some());
+}
+
+#[test]
+fn a_copy_is_never_taken_over_by_an_upload() {
+    let (state, (mut client, served)) = (State::new(Settings::default()), joined());
+    client.set_nonblocking(true).unwrap();
+    let asks = [
+        UploadAsk::Start { peer: PEER, token: None, is_ranged: true },
+        UploadAsk::Start { peer: PEER, token: Some("own"), is_ranged: true },
+        UploadAsk::Resume { peer: PEER, total: 12, token: None },
+        UploadAsk::Probe { peer: PEER, token: None, size: None },
+        UploadAsk::Delete { peer: PEER, token: None },
+    ];
+    for stream in [None, Some(Arc::new(served))] {
+        let _copy = state.claim("/dst", stream, false).unwrap();
+        for ask in asks {
+            assert!(!can_takeover(&state.claims.locked().writers[0], "/dst", &ask));
+            assert_eq!(state.claim_upload("/dst", None, ask, String::new).err(), Some(ask.conflict()));
+            // A takeover first cuts the holder's connection.
+            assert_eq!(client.read(&mut [0]).unwrap_err().kind(), io::ErrorKind::WouldBlock);
+        }
+    }
 }
 
 #[test]

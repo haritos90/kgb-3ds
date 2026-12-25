@@ -83,3 +83,46 @@ fn number(request: &Request, name: &str) -> Result<Option<u32>> {
 fn watcher(request: &Request) -> Result<u32> {
     Ok(number(request, "w")?.filter(|id| *id != 0).ok_or(Failure::InvalidRequest)?)
 }
+
+#[cfg(test)]
+mod tests {
+    use std::net::Ipv4Addr;
+    use std::path::PathBuf;
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use super::*;
+    use crate::config::Settings;
+    use crate::host::{HostFs, HostSystem};
+    use crate::http::Deadlines;
+    use crate::install::Installer;
+    use crate::mirror::{Coded, Picture};
+    use crate::platform::Fs;
+    use crate::state::State;
+    use crate::storage::joined::Storages;
+    use crate::tests::joined;
+
+    #[test]
+    fn a_picture_must_leave_within_five_seconds() {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/api-remote-unit");
+        let fs: Arc<dyn Fs> = Arc::new(HostFs::new(root).unwrap());
+        let state = State::new(Settings { is_pin_enabled: false, ..Settings::default() });
+        let system = Arc::new(HostSystem::default());
+        let installer = Installer::start(system.clone(), fs.clone(), state.clone()).unwrap();
+        let runtime = Runtime::new(system.clone(), Arc::new(Storages::new(fs)), state.clone(), installer.clone(), 80);
+        // Heard once, the page is sent what the app draws.
+        state.watch(Ask { watcher: 1, since: 0, until: state.now() }, &|| true);
+        let top = Coded { spans: 1, bytes: &[0; 4] };
+        let picture = Picture { is_whole: true, pin_era: state.pin_era(), top, ..Picture::default() };
+        state.publish(&picture, state.now());
+        let (mut client, served) = joined();
+        let mut connection =
+            Connection::new(Arc::new(served), Ipv4Addr::LOCALHOST.into(), system, Deadlines::default());
+        let head = "GET /:api/remote/frame?w=1 HTTP/1.1\r\nHost: x\r\nX-Requested-With: XMLHttpRequest\r\n\r\n";
+        client.write_all(head.as_bytes()).unwrap();
+        let request = connection.request().unwrap();
+        frame(&runtime, &request, &mut connection, "").unwrap();
+        assert!(connection.must_send_within(Duration::from_secs(5)));
+        installer.stop();
+    }
+}

@@ -164,7 +164,8 @@ fn a_closing_called_off_lets_the_queue_go_on() {
         if is_woken {
             installer.resume();
         }
-        wait_until(|| state.installs_ok() >= installs, "the queued install never started, woken: {is_woken}");
+        let what = format!("the queued install never started, woken: {is_woken}");
+        wait_until(|| state.installs_ok() >= installs, &what);
         settled(&state);
     }
     installer.stop();

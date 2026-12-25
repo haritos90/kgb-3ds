@@ -171,6 +171,12 @@ impl Connection {
         self.progress = Progress::whole(limit);
     }
 
+    /// Whether nothing is sent yet of a reply given `limit`.
+    #[cfg(test)]
+    pub(crate) fn must_send_within(&self, limit: Duration) -> bool {
+        self.progress == Progress::whole(limit)
+    }
+
     /// What the client sent already, read without waiting.
     pub fn arrival(&mut self) -> Arrival {
         if self.has_buffered() {

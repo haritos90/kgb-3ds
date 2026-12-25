@@ -236,7 +236,7 @@ fn a_cancel_between_the_tries_stops_before_the_second() {
 }
 
 #[test]
-fn a_cancel_during_the_second_handshake_is_heard_at_once() {
+fn a_cancel_is_heard_during_the_second_handshake() {
     let cancel = Arc::new(AtomicBool::new(false));
     let stop = || cancel.load(Ordering::Relaxed);
     // Unheard, the stalled site would hold it so long.

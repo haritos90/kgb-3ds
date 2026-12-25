@@ -1,17 +1,59 @@
 //! The pool: its threads, its port and its Bonjour name.
 
 use std::path::PathBuf;
+use std::sync::mpsc::{self, Receiver};
 
 use super::*;
 use crate::config::Settings;
 use crate::host::{HostFs, HostSystem};
 use crate::platform::{Fs, Pacing};
-use crate::tests::waiting::{LONG, at_once};
+use crate::tests::waiting::{LONG, PATIENCE, at_once, wait_until};
 
 mod shares;
 
+/// A server without connections, whose listener waits for good.
+fn idle(name: &str) -> (Server, Arc<Installer>, Receiver<()>) {
+    let fs: Arc<dyn Fs> = Arc::new(HostFs::new(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(name)).unwrap());
+    let (system, state) = (HostSystem::default(), State::new(Settings::default()));
+    let (told, waits) = mpsc::channel();
+    *system.on_idle.locked() = Some(told);
+    let system: Arc<dyn System> = Arc::new(system);
+    let installer = Installer::start(system.clone(), fs.clone(), state.clone()).unwrap();
+    let server = Server::start(system, Arc::new(Storages::new(fs)), state, installer.clone(), 0).unwrap();
+    waits.recv_timeout(PATIENCE).unwrap();
+    (server, installer, waits)
+}
+
 #[test]
-fn a_start_without_threads_fails_at_once() {
+fn a_halt_wakes_a_listener_that_nobody_calls() {
+    let (server, installer, _waits) = idle("../target/net-unit-idle");
+    server.halt();
+    wait_until(|| server.has_stopped(), "the listener's end");
+    assert!(TcpListener::bind(("0.0.0.0", server.port())).is_ok(), "its port is free");
+    installer.stop();
+}
+
+#[test]
+#[expect(clippy::disallowed_methods, reason = "host test spawns helper thread")]
+fn a_halt_never_waits_for_the_listener() {
+    let (server, installer, _waits) = idle("../target/net-unit-halt");
+    let (halted, halts) = mpsc::channel();
+    // A halt that asks for the listener's end hangs here.
+    let held = server.pool.accept_exited.held();
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            server.halt();
+            halted.send(()).unwrap();
+        });
+        let has_returned = halts.recv_timeout(PATIENCE).is_ok();
+        drop(held);
+        assert!(has_returned, "a halt waits");
+    });
+    installer.stop();
+}
+
+#[test]
+fn a_start_without_threads_fails_and_waits_for_none() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/net-unit");
     let fs: Arc<dyn Fs> = Arc::new(HostFs::new(root).unwrap());
     let state = State::new(Settings::default());

@@ -29,6 +29,9 @@ use crate::title_id;
 const STOP_CHECK: Duration = Duration::from_millis(50);
 #[cfg(test)]
 type SpawnHook = Box<dyn FnMut(Worker) + Send>;
+/// Longer than any test waits.
+#[cfg(test)]
+const FOR_GOOD: Duration = Duration::from_hours(1);
 
 pub struct HostSystem {
     titles: Arc<Mutex<Vec<Title>>>,
@@ -88,6 +91,9 @@ pub struct HostSystem {
     /// Runs right before a worker thread starts.
     #[cfg(test)]
     pub on_spawn: Mutex<Option<SpawnHook>>,
+    /// Told of each idle wait, which then never times out.
+    #[cfg(test)]
+    pub on_idle: Mutex<Option<std::sync::mpsc::Sender<()>>>,
 }
 impl HostSystem {
     /// Leaves every title waiting to be read.
@@ -142,6 +148,8 @@ impl Default for HostSystem {
             tickets: Arc::default(),
             #[cfg(test)]
             on_spawn: Mutex::default(),
+            #[cfg(test)]
+            on_idle: Mutex::default(),
         }
     }
 }
@@ -201,7 +209,13 @@ impl Sockets for HostSystem {
     fn readable(&self, fd: RawFd, until: Deadline, wake: Wake<'_>) -> io::Result<bool> {
         match wake {
             Wake::Prompt => ffi::wait(fd, POLL_IN, until),
-            Wake::Idle(stop) => idle_wait(fd, until, stop),
+            Wake::Idle(stop) => {
+                #[cfg(test)]
+                let has_watcher = self.on_idle.locked().as_ref().is_some_and(|told| told.send(()).is_ok());
+                #[cfg(test)]
+                let until = if has_watcher { Deadline::after(FOR_GOOD) } else { until };
+                idle_wait(fd, until, stop)
+            }
         }
     }
     fn writable(&self, fd: RawFd, until: Deadline) -> io::Result<bool> {
