@@ -110,13 +110,13 @@ fn a_plain_listener_opens_as_a_sized_one_does_but_asks_for_no_buffers() {
     let state = State::new(Settings::default());
     let plain = Io { socket: 0, receive_buffer: 0, send_buffer: 0, ..MEASURED_IO };
     let measured = (MEASURED_IO.receive_buffer, MEASURED_IO.send_buffer);
-    for (io, is_plain_only, asked, is_sized) in [
-        (plain, false, vec![(0, 0)], false),
-        (MEASURED_IO, false, vec![measured], true),
-        (MEASURED_IO, true, vec![measured, (0, 0)], false),
+    for (io, is_plain_only, asked, got) in [
+        (plain, false, vec![(0, 0)], (0, 0)),
+        (MEASURED_IO, false, vec![measured], measured),
+        (MEASURED_IO, true, vec![measured, (0, 0)], (0, 0)),
     ] {
         let system = Asked { is_plain_only, ..Asked::default() };
-        assert_eq!(bind(&system, io, &state, 0).unwrap().is_sized, is_sized);
+        assert_eq!(bind(&system, io, &state, 0).unwrap().buffers, got);
         assert_eq!(*system.sizes.locked(), asked);
     }
 }

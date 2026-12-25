@@ -76,7 +76,7 @@ struct Pool {
     dead: AtomicBool,
     /// Set once the listener closed.
     accept_exited: Exited,
-    is_sized: bool,
+    buffers: (u32, u32),
     queue: Mutex<Queue>,
     wake: Condvar,
     connections: Mutex<HashMap<u64, Arc<TcpStream>>>,
@@ -118,23 +118,23 @@ pub struct Server {
     pool: Arc<Pool>,
     mdns: Option<Responder>,
 }
-/// A listener, and whether it got the sized buffers.
+/// A listener, and the buffer sizes it took.
 struct Bound {
     listener: TcpListener,
-    is_sized: bool,
+    buffers: (u32, u32),
 }
 /// Opens the listener with the socket buffers asked for.
 fn bind(system: &dyn Sockets, io: Io, state: &State, port: u16) -> io::Result<Bound> {
     let fit = |bytes: u32| if SIZED_SOCKET_BYTES.contains(&bytes) { bytes } else { 0 };
-    let (receive, send) = (fit(io.receive_bytes()), fit(io.send_bytes()));
-    if receive > 0 || send > 0 {
+    let buffers @ (receive, send) = (fit(io.receive_bytes()), fit(io.send_bytes()));
+    if buffers != (0, 0) {
         match system.listen_sized(port, receive, send) {
-            Ok(listener) => return Ok(Bound { listener, is_sized: true }),
+            Ok(listener) => return Ok(Bound { listener, buffers }),
             Err(error) => state.log(Note::sized_sockets_unavailable(&error)),
         }
     }
     let listener = system.listen_sized(port, 0, 0)?;
-    Ok(Bound { listener, is_sized: false })
+    Ok(Bound { listener, buffers: (0, 0) })
 }
 /// Answers Bonjour when it is on and the address real.
 fn announce(context: &Runtime, ip: &str) -> Option<Responder> {
@@ -173,7 +173,7 @@ impl Server {
         port: u16,
         timeouts: Timeouts,
     ) -> io::Result<Self> {
-        let Bound { listener, is_sized: sized } = bind(system.as_ref(), system.io(), &state, port)?;
+        let Bound { listener, buffers } = bind(system.as_ref(), system.io(), &state, port)?;
         listener.set_nonblocking(true)?;
         let port = listener.local_addr()?.port();
         let pool = Arc::new(Pool {
@@ -181,7 +181,7 @@ impl Server {
             timeouts,
             dead: AtomicBool::new(false),
             accept_exited: Exited::default(),
-            is_sized: sized,
+            buffers,
             queue: Mutex::default(),
             wake: Condvar::new(),
             connections: Mutex::new(HashMap::new()),
@@ -210,9 +210,9 @@ impl Server {
     pub fn port(&self) -> u16 {
         self.pool.context.port
     }
-    /// True when the listener got the platform's sized socket buffers.
-    pub fn is_sized(&self) -> bool {
-        self.pool.is_sized
+    /// The listener's receive and send buffer; zero is the system's.
+    pub fn buffers(&self) -> (u32, u32) {
+        self.pool.buffers
     }
     /// Bonjour name, while it is being answered.
     pub fn host(&self) -> Option<String> {

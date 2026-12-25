@@ -36,15 +36,15 @@ fn drop_kept_verdict(app: &App) {
 /// Which sockets this run listens with, and why.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Sockets {
-    /// Sized; no request came through them yet.
+    /// Sized; no client was heard through them yet.
     Untried,
-    /// Sized; a request came, so they stay.
-    Proven,
-    /// Plain: the sized ones let no request through.
+    /// Sized so; a client was heard through them.
+    Proven((u32, u32)),
+    /// Plain: clients of the sized ones stayed silent.
     Plain,
 }
 
-/// Follows sized sockets until a request proves them.
+/// Follows sized sockets until a client proves them.
 pub struct Proof {
     sockets: Sockets,
     /// Debug is on, so kept trial pacing is in force.
@@ -87,8 +87,8 @@ impl Proof {
     fn pacing(&self, settings: &Settings) -> Io {
         match (self.sockets, self.is_trying) {
             (Sockets::Plain, _) => plain_io(),
-            (Sockets::Untried | Sockets::Proven, true) => settings.io,
-            (Sockets::Untried | Sockets::Proven, false) => MEASURED_IO,
+            (Sockets::Untried | Sockets::Proven(_), true) => settings.io,
+            (Sockets::Untried | Sockets::Proven(_), false) => MEASURED_IO,
         }
     }
 
@@ -97,14 +97,15 @@ impl Proof {
         // Kept until a server tells which sockets they used.
         let Some(server) = &app.server else { return };
         let (has_heard, unheard) = (app.state.take_heard(), app.state.take_unheard());
-        if self.sockets != Sockets::Untried || !server.is_sized() {
+        let buffers = server.buffers();
+        if buffers == (0, 0) || self.sockets == Sockets::Proven(buffers) {
             return;
         }
         self.unheard += unheard;
         if has_heard {
-            self.sockets = Sockets::Proven;
+            (self.sockets, self.unheard) = (Sockets::Proven(buffers), 0);
         } else if self.unheard >= SILENT_CLIENTS && app.state.transfer_count() == 0 {
-            self.sockets = Sockets::Plain;
+            (self.sockets, self.unheard) = (Sockets::Plain, 0);
             app.plat.set_io(plain_io());
             app.state.log(LogNote::plain_sockets());
         }
@@ -214,7 +215,7 @@ mod tests {
         assert!(app.server.is_none() && app.note == Note::SocketSizeChanged, "the sized listener is closed at once");
         run.poll();
         run.listen();
-        assert!(!run.bench.app.server.as_ref().unwrap().is_sized());
+        assert_eq!(run.bench.app.server.as_ref().unwrap().buffers(), (0, 0));
         run.stay_silent(SILENT_CLIENTS * 2);
         assert_eq!(run.outcome(), (plain_io(), 1), "for the rest of the run");
     }
@@ -254,7 +255,7 @@ mod tests {
         for start in 1..=3 {
             let mut run = Run::on(sd.clone(), &answered());
             assert_eq!(run.outcome(), (MEASURED_IO, 0), "start {start}");
-            assert!(run.bench.app.server.as_ref().unwrap().is_sized(), "start {start}");
+            assert_ne!(run.bench.app.server.as_ref().unwrap().buffers(), (0, 0), "start {start}");
             run.stay_silent(SILENT_CLIENTS);
             assert_eq!(run.outcome(), (plain_io(), 1), "start {start}");
         }
@@ -316,6 +317,37 @@ mod tests {
         active.end(JobEnd::Done);
         run.poll();
         assert_eq!(run.outcome(), (plain_io(), 1));
+    }
+
+    #[test]
+    fn sizes_set_by_hand_are_judged_anew() {
+        let mut run = Run::new("trial-by-hand");
+        let set = |run: &mut Run, io: Io| {
+            run.bench.fake.set_io(io);
+            run.poll();
+            assert!(run.bench.app.server.is_none(), "new sizes need a new listener");
+            run.listen();
+        };
+        run.stay_silent(1);
+        run.ask();
+        run.poll();
+        set(&mut run, Io { receive_buffer: 0x4000, ..MEASURED_IO });
+        run.stay_silent(1);
+        assert_eq!(run.outcome().1, 0, "the client before the proof is forgotten");
+        run.stay_silent(1);
+        assert_eq!(run.outcome(), (plain_io(), 1), "unproven sizes after proven ones");
+        run.listen();
+        set(&mut run, MEASURED_IO);
+        run.stay_silent(SILENT_CLIENTS);
+        assert_eq!(run.outcome(), (plain_io(), 2), "sized again after a fallback");
+        run.listen();
+        set(&mut run, MEASURED_IO);
+        run.ask();
+        run.poll();
+        run.close();
+        run.listen();
+        run.stay_silent(SILENT_CLIENTS);
+        assert_eq!(run.outcome(), (MEASURED_IO, 2), "the same sizes stay proven");
     }
 
     #[test]
