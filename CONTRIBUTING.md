@@ -47,7 +47,7 @@ Run `make hooks` once to install git hooks that check commit subjects and run `m
 <details>
 <summary>Adding a keyboard layout</summary>
 
-Each file in `lang/keyboards/` becomes a letters keyboard in the on-console text editor:
+Each file in `lang/keyboards/` becomes a letters keyboard on the console, for the text editor and for names, searches and links:
 
 1. Copy `lang/keyboards/en.tsv` to `lang/keyboards/<code>.tsv` using lowercase letters, digits and `_` (for example `uk.tsv` or `de_ch.tsv`).
 2. Edit the tab-separated fields (`#` starts a comment line):
