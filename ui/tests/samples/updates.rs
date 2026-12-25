@@ -306,7 +306,11 @@ const STATES: [(&str, State, Label); 18] = [
     ("updates-downloading", page(Known::Downloading, Known::Checking, Known::Checking), Label::ValueDownload),
     ("updates-downloading-checked", State { own: Known::Downloading, ..CURRENT }, Label::ValueDownload),
     ("updates-current", CURRENT, Label::ValueDownload),
-    ("updates-current-old", State { is_old: true, own: Known::Checked, ..CURRENT }, Label::ValueOff),
+    (
+        "updates-current-old",
+        State { is_old: true, own: Known::Checked, games: Known::Checked, ..CURRENT },
+        Label::ValueOff,
+    ),
     ("updates-outdated", State { list: Known::Outdated, ..CURRENT }, Label::ValueDownload),
     ("updates-outdated-old", State { list: Known::Outdated, is_old: true, ..CURRENT }, Label::ValueDownload),
     ("updates-failed", failed(Label::ErrorNoWifi), Label::ValueDownload),

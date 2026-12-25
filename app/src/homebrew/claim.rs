@@ -102,19 +102,19 @@ impl JobCheck {
         }
     }
 
-    /// Ends the row `active` as `result` says; why it failed.
+    /// Ends the row `active` with `result`; why it failed.
     pub(super) fn settle(
         &self,
         shared: &Shared,
         active: Active,
-        result: Result<(), Failure>,
+        result: Result<CheckState, Failure>,
         note: fn(&Failure) -> Note,
     ) -> Option<Fault> {
         let is_cancelled = active.transfer.is_cancelled();
         let (now, end, failed) = match result {
-            Ok(()) => {
+            Ok(state) => {
                 active.transfer.complete();
-                (CheckState::Ok, JobEnd::Done, None)
+                (state, JobEnd::Done, None)
             }
             // A cancelled check tells only how it ended.
             Err(_) if is_cancelled => (CheckState::Idle, JobEnd::Cancelled, None),

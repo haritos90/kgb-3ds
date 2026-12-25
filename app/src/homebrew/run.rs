@@ -268,7 +268,7 @@ impl TablesRun {
         match work {
             _ if job.is_over(&shared.state) => job.cancel(),
             Work::Check => self.check(job, &shared),
-            Work::Index => self.index(job, &shared),
+            Work::Index { was } => self.index(job, &shared, was),
         }
     }
 
@@ -286,7 +286,7 @@ impl TablesRun {
         }
         job.has_run.store(true, Ordering::Relaxed);
         let active = job.take_row(&shared.state);
-        let kept = self.table(&job, shared, &active.transfer);
+        let kept = self.table(&job, shared, &active.transfer).map(|()| CheckState::Ok);
         if let Some(fault) = job.settle(shared, active, kept, failure_note(job.check)) {
             shared.tell_failure(job.check, &fault);
         }
@@ -333,13 +333,13 @@ impl TablesRun {
     }
 
     /// Indexes the kept games, which checks nothing.
-    fn index(&self, mut job: JobCheck, shared: &Shared) {
+    fn index(&self, mut job: JobCheck, shared: &Shared, was: CheckState) {
         let active = job.take_row(&shared.state);
         let made = games::reindex(shared.sd.as_ref(), &active.transfer).map(|games| self.library.follow(games, true));
         if made.is_err() && !active.transfer.is_cancelled() {
             self.library.give_up();
         }
-        job.settle(shared, active, made, games::failure_note);
+        job.settle(shared, active, made.map(|()| was), games::failure_note);
     }
 }
 

@@ -58,10 +58,10 @@ impl Known {
         // Counted against the table before, it proves nothing.
         let outdated = outdated.filter(|_| !homebrew.brought.has_table());
         let is_current = match check {
-            // An earlier launch's answer is not kept.
+            // An earlier launch's answers prove nothing now.
             Check::App => homebrew.latest().is_some() && !homebrew.has_ready(),
             Check::List => outdated == Some(0),
-            Check::Games => true,
+            Check::Games => homebrew.check_state(check) == CheckState::Ok && !homebrew.library().has_no_index(),
         };
         match outdated {
             Some(count) if check == Check::List && count > 0 => Known::Outdated(count, at),

@@ -49,6 +49,11 @@ impl Library {
         self.index_tries.load(Ordering::Acquire) < INDEX_TRIES
     }
 
+    /// Whether nothing can be found in the table yet.
+    pub fn has_no_index(&self) -> bool {
+        self.needs_index.load(Ordering::Acquire)
+    }
+
     /// Whether the table stays without the index it needs.
     pub fn has_given_up(&self) -> bool {
         self.needs_index.load(Ordering::Acquire) && !self.may_try()
@@ -81,10 +86,11 @@ impl App {
         if !is_waiting || self.state.is_writing() || homebrew.is_running() {
             return;
         }
+        let was = homebrew.check_state(Check::Games);
         let Some(mut job) = JobCheck::claim(homebrew, Check::Games) else { return };
         job.list(&self.state, 1);
         library.index_tries.fetch_add(1, Ordering::AcqRel);
-        homebrew.tables.hold(vec![Order { job, work: Work::Index, shared: self.run_handles(false) }], None);
+        homebrew.tables.hold(vec![Order { job, work: Work::Index { was }, shared: self.run_handles(false) }], None);
         homebrew.tables.start();
     }
 }

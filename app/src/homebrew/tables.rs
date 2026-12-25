@@ -9,14 +9,17 @@ use server::lock::LockExt;
 use server::platform::Worker;
 use server::state::Note;
 
+use super::CheckState;
 use super::claim::{JobCheck, Shared};
 use super::run::TablesRun;
 
 /// What the worker does for a claimed table.
 pub(super) enum Work {
     Check,
-    /// Makes the index of the kept games.
-    Index,
+    /// Makes the kept games' index; `was` stays the state.
+    Index {
+        was: CheckState,
+    },
 }
 
 /// One table's work, and who asked for it.

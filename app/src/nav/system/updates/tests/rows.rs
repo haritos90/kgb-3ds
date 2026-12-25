@@ -1,6 +1,8 @@
 //! Each check's own row, and what A and X do.
 
 use server::homebrew::latest;
+use server::state::Checks;
+use server::storage::GAMES_INDEX_FILE;
 use server::time;
 use ui::model::Command;
 
@@ -86,6 +88,29 @@ fn a_failed_homebrew_check_warns_on_its_row_alone() {
     assert_eq!([shown_on(&mut bench, "KGB"), shown_on(&mut bench, "Game library")], [never(), never()]);
     let rows = readings(&mut bench);
     assert_eq!((fact(&rows, "Homebrew").value.as_str(), fact(&rows, "Homebrew").tone), (why, Tone::Warn));
+}
+
+#[test]
+fn the_game_library_is_up_to_date_only_by_this_launchs_check() {
+    let mut first = page("rows-library-first", full_site(server::VERSION, &other()));
+    first.app.check_by_hand(Checks::of(|check| check == Check::Games).unwrap());
+    let is_current = |bench: &mut Bench| {
+        let (value, _) = shown_on(bench, "Game library");
+        assert!(value.starts_with("Up to date · ") || value.starts_with("Checked "), "{value}");
+        value.starts_with("Up to date")
+    };
+    assert!(is_current(&mut first));
+    first.app.homebrew.library().want_index();
+    assert!(!is_current(&mut first), "its table has no index");
+    online(&first);
+    assert!(is_current(&mut first), "the index is made again");
+    // The next launch indexes it, which checks nothing.
+    first.app.sd.remove_file(GAMES_INDEX_FILE).unwrap();
+    let mut next = restarted(&first, Vec::new());
+    open_updates(&mut next);
+    assert!(!is_current(&mut next));
+    online(&next);
+    assert!(next.app.sd.stat(GAMES_INDEX_FILE).is_ok() && !is_current(&mut next));
 }
 
 #[test]
