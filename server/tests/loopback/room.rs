@@ -293,7 +293,9 @@ fn many_jobs_at_once_leave_nothing_counted() {
     });
     fixture.logged_at_rest();
     at_rest(fixture);
-    assert_eq!(server::undo::spare(&card(fixture), &fixture.state).unwrap(), card(fixture).space().unwrap().free);
+    // Its room is its own: other programs change the computer's.
+    let own = SmallCard::<{ 1 << 40 }>::new(card(fixture));
+    assert_eq!(server::undo::spare(&own, &fixture.state).unwrap(), own.space().unwrap().free);
 }
 
 #[test]
