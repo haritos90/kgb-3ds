@@ -383,7 +383,8 @@ impl Loop {
                 self.app.state.show_console_only(ConsoleOnly::Typing);
                 self.screens.publish(&self.app.state, typing, now, true);
                 self.keep_home();
-                let text = plat::screen::ask_text(&self.apt, &self.graphics, input.hint, input.primed());
+                let (primed, limit) = (input.primed(), input.limit());
+                let text = plat::screen::ask_text(&self.apt, &self.graphics, input.hint, primed, limit);
                 self.nav.typed(text);
                 self.screens.forget();
             }

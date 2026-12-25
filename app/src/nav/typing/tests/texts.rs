@@ -152,3 +152,13 @@ fn the_system_keyboard_waits_for_installs_and_says_so() {
     assert_eq!((input.hint, input.initial.as_str()), ("Name", "quarrys.cia"));
     assert!(bench.toast().is_none());
 }
+
+#[test]
+fn the_system_keyboard_types_no_more_than_the_line_takes() {
+    let mut bench = files("texts-system-limit", &["quarry.cia"]);
+    choose(&mut bench, "quarry.cia", Action::Rename);
+    let Flow::Type(input) = tap(&mut bench, KeyAction::System) else { panic!("no system keyboard") };
+    assert_eq!(input.limit() as usize, MAX_NAME_UNITS);
+    bench.nav.typed(Some("\u{1F600}".repeat(MAX_NAME_UNITS)));
+    assert_eq!(line(&mut bench).1, "\u{1F600}".repeat(MAX_NAME_UNITS / 2), "no half of a character");
+}

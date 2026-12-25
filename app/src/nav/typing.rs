@@ -153,7 +153,7 @@ impl Nav {
             return None;
         }
         let line = self.typing.as_ref()?.board.line.as_ref()?;
-        Some(TextInput { hint: line.hint, initial: line.text.clone() })
+        Some(TextInput { hint: line.hint, initial: line.text.clone(), most: line.room() })
     }
 
     /// Narrows the list by a search as it stands.

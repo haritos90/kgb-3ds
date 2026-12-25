@@ -26,12 +26,20 @@ pub enum Flow {
 pub struct TextInput {
     pub hint: &'static str,
     pub initial: String,
+    /// The most UTF-16 units the line takes.
+    pub most: usize,
 }
 
 impl TextInput {
     /// `initial`, with room for the end the keyboard writes.
     pub fn primed(&self) -> String {
         format!("{}\0", self.initial)
+    }
+
+    /// Units the keyboard may take, `initial`'s bytes at least.
+    pub fn limit(&self) -> u16 {
+        // The keyboard's buffer is sliced by the text's bytes.
+        u16::try_from(self.most.max(self.initial.len())).unwrap_or(u16::MAX)
     }
 }
 
@@ -91,8 +99,16 @@ mod tests {
     #[test]
     fn the_keyboard_opens_empty_or_with_the_whole_text() {
         for initial in ["", "a", "https://", "save.bin", "\u{e9}", "\u{65b0}\u{ff7}", "\u{1f600}"] {
-            let input = TextInput { hint: "", initial: initial.into() };
+            let input = TextInput { hint: "", initial: initial.into(), most: 255 };
             assert_eq!(opened(&input.primed()), initial);
         }
+    }
+
+    #[test]
+    fn the_keyboard_takes_the_line_s_most_and_the_text_it_opens_with() {
+        let limit = |initial: &str, most| TextInput { hint: "", initial: initial.into(), most }.limit();
+        assert_eq!(limit("quarry.cia", 255), 255);
+        assert_eq!(limit(&"\u{65b0}".repeat(100), 255), 300, "its bytes");
+        assert_eq!(limit("", usize::MAX), u16::MAX);
     }
 }

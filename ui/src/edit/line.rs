@@ -3,12 +3,17 @@
 use super::{clusters, moves};
 use crate::model::{CaretMove, KeyAction, LineField};
 
+/// `text` without what one line cannot show.
+fn printable(text: &str) -> impl Iterator<Item = char> {
+    text.chars().filter(|character| !character.is_control())
+}
+
 impl LineField {
     /// `text` whole, the caret after it.
     pub fn new(text: &str, hint: &'static str, most: usize) -> LineField {
-        let mut line = LineField { text: String::with_capacity(text.len().max(most)), caret: 0, hint, most };
-        line.put(text);
-        line
+        let mut held = String::with_capacity(text.len().max(most));
+        held.extend(printable(text));
+        LineField { caret: held.len(), text: held, hint, most }
     }
 
     /// A file's `name`, the caret before its extension.
@@ -19,11 +24,21 @@ impl LineField {
         line
     }
 
-    /// Takes `text` instead, the caret after it.
+    /// Takes what fits of `text`, the caret after it.
     pub fn put(&mut self, text: &str) {
+        let mut room = self.room();
         self.text.clear();
-        self.text.extend(text.chars().filter(|character| !character.is_control()));
+        for character in printable(text) {
+            let Some(left) = room.checked_sub(character.len_utf16()) else { break };
+            room = left;
+            self.text.push(character);
+        }
         self.caret = self.text.len();
+    }
+
+    /// Its most units, or a longer first text's.
+    pub fn room(&self) -> usize {
+        self.most.max(self.text.encode_utf16().count())
     }
 
     /// Does what a key does; whether the text changed.
@@ -132,6 +147,20 @@ mod tests {
         assert_eq!(typed(&mut line, "<\u{1F600}c"), "a\u{1F600}");
         let mut long = LineField::new("abcde", "", 3);
         assert_eq!(typed(&mut long, "f<"), "abcd");
+    }
+
+    #[test]
+    fn a_text_put_is_cut_at_the_most_between_characters() {
+        let mut line = LineField::new("ab", "", 4);
+        for (put, kept) in
+            [("quarry", "quar"), ("\u{e9}t\u{e9}s.", "\u{e9}t\u{e9}s"), ("abc\u{1F600}d", "abc"), ("a\nb\tcde", "abcd")]
+        {
+            line.put(put);
+            assert_eq!((line.text.as_str(), line.caret), (kept, kept.len()));
+        }
+        let mut long = LineField::new("abcde", "", 3);
+        long.put("fghijk");
+        assert_eq!(long.text, "fghij", "as long as the first text");
     }
 
     #[test]

@@ -2,7 +2,7 @@
 
 use std::ffi::c_void;
 
-use ctru::applets::swkbd::{Button, ButtonConfig, Kind, SoftwareKeyboard};
+use ctru::applets::swkbd::{Button, ButtonConfig, Filters, Kind, SoftwareKeyboard, ValidInput};
 use ctru::linear::LinearAllocator;
 use ctru::services::apt::Apt;
 use ctru::services::gfx::{Gfx, Screen, Swap};
@@ -50,11 +50,14 @@ fn present_runs<'a, S: Screen + Swap>(screen: &mut S, runs: impl Iterator<Item =
     screen.swap_buffers();
 }
 
-/// Asks for text from a primed one; none when cancelled.
-pub fn ask_text(apt: &Apt, graphics: &Gfx, hint: &str, primed: String) -> Option<String> {
+/// Asks for at most `limit` UTF-16 units; none when cancelled.
+pub fn ask_text(apt: &Apt, graphics: &Gfx, hint: &str, primed: String, limit: u16) -> Option<String> {
     let mut keyboard = SoftwareKeyboard::new(Kind::Normal, ButtonConfig::LeftRight);
     keyboard.set_hint_text(Some(hint));
     keyboard.set_initial_text(Some(primed.into()));
+    keyboard.set_max_text_len(limit);
+    // The limit alone asks for exactly that length.
+    keyboard.set_validation(ValidInput::Anything, Filters::empty());
     let typed = keyboard.launch(apt, graphics);
     note_typing();
     match typed {
