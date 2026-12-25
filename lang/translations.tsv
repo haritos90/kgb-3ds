@@ -1827,6 +1827,7 @@ error_bad_expectation	SMALL	316	53	unsupported expectation
 error_head_too_large	SMALL	316	53	request head too large
 error_failed	SMALL	316	53	operation failed
 error_closing	SMALL	316	53	console is closing
+error_app_in_background	SMALL	316	53	KGB is not on the console's screens
 error_random_unavailable	SMALL	316	53	no random numbers from the console
 error_sd_full	SMALL	316	53	insufficient SD space
 error_spool_full	SMALL	316	53	insufficient spool space
@@ -1910,6 +1911,7 @@ fix_try_again	SMALL	316	53	try again
 fix_retry_later	SMALL	316	53	try again later
 fix_report_if_lasts	SMALL	316	53	report it if it lasts
 fix_restart_console	SMALL	316	53	restart the console
+fix_open_app	SMALL	316	53	open KGB on the console, then try again
 fix_wait	SMALL	316	53	wait until it ends
 fix_free_space	SMALL	316	53	free some space
 fix_sign_in	SMALL	316	53	sign in with the app password as password, any user name

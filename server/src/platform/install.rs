@@ -78,6 +78,10 @@ pub trait Installs: Send + Sync {
     fn replaces_itself(&self) -> bool {
         false
     }
+    /// Waits until a title may install, or tells why not.
+    fn await_install(&self) -> io::Result<()> {
+        Ok(())
+    }
     /// Starts installing `title` on `media` using `mode`.
     fn begin_install(
         &self,

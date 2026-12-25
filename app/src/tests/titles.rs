@@ -108,6 +108,11 @@ impl Installs for Fake {
         self.host.replaces_itself()
     }
 
+    fn await_install(&self) -> io::Result<()> {
+        self.guard.check("Installs::await_install");
+        self.host.await_install()
+    }
+
     fn begin_install(
         &self,
         package: Package,

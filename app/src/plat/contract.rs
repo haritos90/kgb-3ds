@@ -3,14 +3,15 @@
 use super::fs::Archive;
 use super::result::from_ctru;
 use super::{
-    AssertUnwindSafe, Failure, IO_STACK_BYTES, LISTEN_STACK_BYTES, LockExt, MAIN_CORE, NET_STACK_BYTES, NEW_3DS_CORE,
-    Note, Ordering, Plat, PlayEvent, Restart, SERVICE_STACK_BYTES, SOUND_STACK_BYTES, STANDING_STACK_BYTES, Ticket,
-    Tracked, am, battery, catch_unwind, clock_mhz, content, dns_servers, http, ip, nand_space, panic_text, plays, poll,
-    save, sockets, thread, tickets, twl_space, wifi, wifi_bars,
+    AssertUnwindSafe, Failure, HOME, IO_STACK_BYTES, LISTEN_STACK_BYTES, LockExt, MAIN_CORE, NET_STACK_BYTES,
+    NEW_3DS_CORE, Note, Ordering, Plat, PlayEvent, Restart, SERVICE_STACK_BYTES, SOUND_STACK_BYTES,
+    STANDING_STACK_BYTES, Ticket, Tracked, am, battery, catch_unwind, clock_mhz, content, dns_servers, http, ip,
+    nand_space, panic_text, plays, poll, save, sockets, thread, tickets, twl_space, wifi, wifi_bars,
 };
 use crate::language;
-use crate::platform::UpdateStage;
-use ctru_sys::{CUR_THREAD_HANDLE, aptIsHomeAllowed, aptSetHomeAllowed, svcGetProcessorID, svcGetThreadPriority};
+use crate::period::HOME_PATIENCE;
+use crate::platform::{HomeHold, UpdateStage};
+use ctru_sys::{CUR_THREAD_HANDLE, svcGetProcessorID, svcGetThreadPriority};
 use server::homebrew::fetch::Trust;
 use server::net::waits::{Deadline, Wake, Watch, never};
 use server::platform::{
@@ -311,12 +312,8 @@ impl Titles for Plat {
 
     /// HOME waits, as for every install.
     fn install_ticket(&self, ticket: &[u8]) -> io::Result<()> {
-        // SAFETY: takes nothing.
-        let home = unsafe { aptIsHomeAllowed() };
-        allow_home(false);
-        let installed = am::install_ticket(ticket);
-        allow_home(home);
-        installed
+        let _home = hold_home()?;
+        am::install_ticket(ticket)
     }
 
     fn play_history(&self, each: &mut dyn FnMut(PlayEvent)) -> io::Result<()> {
@@ -357,15 +354,18 @@ impl Titles for Plat {
     }
 }
 
-/// Lets HOME leave the app, or holds it.
-fn allow_home(is_on: bool) {
-    // SAFETY: takes a plain flag.
-    unsafe { aptSetHomeAllowed(is_on) };
+/// HOME kept away, or why it is not.
+fn hold_home() -> io::Result<HomeHold<'static>> {
+    HOME.hold(HOME_PATIENCE).map_err(|failure| failure.io(io::ErrorKind::Other))
 }
 
 impl Installs for Plat {
     fn replaces_itself(&self) -> bool {
         self.own.is_some()
+    }
+
+    fn await_install(&self) -> io::Result<()> {
+        hold_home().map(drop)
     }
 
     fn begin_install(
@@ -383,18 +383,12 @@ impl Installs for Plat {
         } else {
             am::Start::Replace
         };
-        // HOME can crash mid-install.
-        // SAFETY: takes nothing.
-        let home = unsafe { aptIsHomeAllowed() };
-        allow_home(false);
+        let home = hold_home()?;
         let sink = am::begin(package, title, media, start);
         let listed = (package == Package::Cia).then_some((title, media));
         // Only a delete removes the old build right away.
         if listed.is_some() && start == am::Start::Replace {
             self.touch(title, media);
-        }
-        if sink.is_err() {
-            allow_home(home);
         }
         sink.map(|inner| {
             Box::new(Tracked {
@@ -407,6 +401,7 @@ impl Installs for Plat {
                     self.stage.store(UpdateStage::Updating);
                     Restart { power: self.power.clone(), notes: self.notes.clone(), stage: self.stage.clone() }
                 }),
+                _home: home,
             }) as Box<dyn InstallSink>
         })
     }

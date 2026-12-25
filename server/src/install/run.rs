@@ -149,7 +149,9 @@ impl Installer {
         kept: &mut Left,
         source: &mut dyn Source,
     ) -> Result<(Sink, SaveGuard)> {
-        if let Err(error) = pump::stop_if_cancelled(&active.transfer) {
+        // Before a backup, undo room or the old version goes.
+        let ready = pump::stop_if_cancelled(&active.transfer).and_then(|()| self.system.await_install());
+        if let Err(error) = ready {
             if let Some(save) = carried {
                 save.kept_on_failure(name, kept);
             }

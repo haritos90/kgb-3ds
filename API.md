@@ -861,6 +861,7 @@ Every failure has a `code` and a status. `error` is the English text of the defa
 | `camera_frames` | 500 | Camera keeps dropping pictures |
 | `certificates_missing` | 500 | Console certificates not found |
 | `closing` | 503 | Console is closing |
+| `app_in_background` | 503 | An install cannot begin while KGB is behind the HOME Menu |
 | `no_wifi` | 503 | No Wi-Fi |
 | `no_dns_server` | 503 | No DNS server |
 | `no_thread` | 503 | No thread free |

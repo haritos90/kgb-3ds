@@ -41,7 +41,6 @@ const SAMPLE_LINK: &str = "https://files.example.com/packages/sample.cia";
 struct TestShell<'a> {
     bench: &'a Bench,
     now: Instant,
-    is_home_allowed: bool,
 }
 
 impl Shell for TestShell<'_> {
@@ -57,13 +56,7 @@ impl Shell for TestShell<'_> {
 
     fn refresh_lid(&mut self) {}
 
-    fn is_home_allowed(&self) -> bool {
-        self.is_home_allowed
-    }
-
-    fn set_home_allowed(&mut self, is_on: bool) {
-        self.is_home_allowed = is_on;
-    }
+    fn guard_home(&mut self, _is_busy: bool) {}
 
     fn set_sleep_allowed(&mut self, _is_on: bool) {}
 
@@ -75,7 +68,9 @@ impl Shell for TestShell<'_> {
         false
     }
 
-    fn jump(&mut self) {}
+    fn jump(&mut self) -> bool {
+        true
+    }
 
     fn say_jump_waits(&mut self) {}
 
@@ -242,7 +237,7 @@ fn ui_tour_runs_without_blocking_main_thread() {
     proof.judge(&bench.app);
 
     let now = Instant::now();
-    let mut shell = TestShell { bench: &bench, now, is_home_allowed: true };
+    let mut shell = TestShell { bench: &bench, now };
     let input = Input { wakes: false, opens: false, is_any: false };
     let _ = lights.begin_frame(&mut shell, &bench.app.state, (input, now), || {
         Some(Power::LaunchWith(0x0004_0000_0000_1234, Media::Sd, handoff.clone()))

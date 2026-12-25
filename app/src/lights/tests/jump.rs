@@ -45,6 +45,19 @@ fn a_home_press_the_system_rejected_acts_once_the_work_ends() {
 }
 
 #[test]
+fn a_press_waits_for_an_install_that_begins_in_the_same_frame() {
+    for is_home in [true, false] {
+        let mut bench = Bench::new(&Settings::default());
+        bench.console.allowed.jump = false;
+        let press = if is_home { &mut bench.console.rejected } else { &mut bench.console.presses };
+        *press += 1;
+        assert_eq!((bench.heed_jump(), bench.heed_jump(), bench.console.told_waits), (0, 0, 1));
+        bench.console.allowed.jump = true;
+        assert_eq!((bench.heed_jump(), bench.heed_jump()), (1, 1), "HOME {is_home}");
+    }
+}
+
+#[test]
 fn a_press_with_nothing_written_acts_at_once() {
     let mut bench = Bench::new(&Settings::default());
     bench.console.presses += 1;

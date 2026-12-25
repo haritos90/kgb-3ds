@@ -3,6 +3,7 @@
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 use super::{DSIWARE, GAME, Rig, V1, V2, backup_file, cia_version, dsiware_cia, seed_dsiware_title, seed_sd_title};
 use crate::config::Settings;
@@ -24,6 +25,23 @@ fn truncated_cia_between_title_and_version_never_deletes_installed_game_or_save(
     assert!(rig.modes().is_empty(), "truncated CIA must never invoke begin_install");
     assert_eq!(rig.system.installed_version(GAME, Media::Sd), Some(V2));
     assert_eq!(fs::read(rig.sd_save(GAME).join("slot.bin")).unwrap(), b"irreplaceable-save");
+}
+
+#[test]
+fn an_install_refused_behind_the_home_menu_touches_nothing() {
+    let rig = Rig::new("behind-home", None);
+    seed_sd_title(&rig, GAME, V2, Some(("slot.bin", b"precious")));
+    rig.system.is_behind_home.store(true, Ordering::Release);
+    let package = cia_version(GAME, V1);
+    rig.installer.install_from(&mut package.as_slice(), "old.cia", package.len() as u64);
+    let done = rig.last_install();
+    assert_eq!(done.failure.map(|fault| fault.failure), Some(Failure::AppInBackground));
+    assert!(!done.is_old_gone && done.save_backup.is_none() && rig.modes().is_empty());
+    assert_eq!(rig.system.installed_version(GAME, Media::Sd), Some(V2));
+    assert!(!rig.root.join("3ds/kgb/saves/3ds").exists(), "no backup is left");
+    rig.system.is_behind_home.store(false, Ordering::Release);
+    rig.installer.install_from(&mut package.as_slice(), "old.cia", package.len() as u64);
+    assert_eq!(rig.last_install().failure, None);
 }
 
 #[test]

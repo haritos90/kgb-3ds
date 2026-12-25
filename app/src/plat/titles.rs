@@ -12,7 +12,7 @@ use server::storage::joined::Storages;
 use server::titles::listing::Listing;
 
 use super::{Notes, Pending, Plat, am};
-use crate::platform::UpdateStage;
+use crate::platform::{HomeHold, UpdateStage};
 
 /// What the titles' reader needs, set at the start.
 pub(super) struct Feed {
@@ -33,6 +33,8 @@ pub(super) struct Tracked {
     pub(super) plat: Weak<Plat>,
     /// Set when the running app is being replaced.
     pub(super) restart: Option<Restart>,
+    /// HOME can crash the console mid-install.
+    pub(super) _home: HomeHold<'static>,
 }
 
 /// What a finished update of the running app sets off.

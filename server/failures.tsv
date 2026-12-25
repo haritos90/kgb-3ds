@@ -185,6 +185,7 @@ camera_failed	500	error_camera_failed	fix_try_again
 camera_frames	500	error_camera_frames	fix_try_again
 certificates_missing	500	error_certificates_missing	fix_build_in_godmode9
 closing	503	error_closing	fix_retry_later
+app_in_background	503	error_app_in_background	fix_open_app
 no_wifi	503	error_no_wifi	fix_connect_wifi
 no_dns_server	503	error_no_dns_server	fix_check_wifi
 no_thread	503	error_no_thread	fix_retry_later

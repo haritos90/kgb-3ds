@@ -69,8 +69,8 @@ use info::{MODELS, battery, battery_heat, config_byte, default_formats, firmware
 pub use keys::{buttons, keys_repeating, repeat_keys};
 use power::clock_mhz;
 pub use power::{
-    Held, hook_apt, hook_panics, is_close_ordered, is_home_asked, light_at_start, perform, release, sleep_when_asked,
-    speed_up_at_start, take_home_rejected, take_light_answer, take_resumed, take_woke,
+    HOME, Held, hook_apt, hook_panics, is_close_ordered, is_home_asked, light_at_start, perform, release,
+    sleep_when_asked, speed_up_at_start, take_home_rejected, take_light_answer, take_resumed, take_woke,
 };
 use result::{check, from_ctru};
 pub use sockets::Service as SocketService;

@@ -54,12 +54,12 @@ impl Shell for Console<'_> {
         self.plat.poll_lid();
     }
 
-    fn is_home_allowed(&self) -> bool {
-        self.apt.is_home_allowed()
-    }
-
-    fn set_home_allowed(&mut self, is_on: bool) {
-        self.apt.set_home_allowed(is_on);
+    fn guard_home(&mut self, is_busy: bool) {
+        plat::HOME.settle(is_busy, |is_on| {
+            if self.apt.is_home_allowed() != is_on {
+                self.apt.set_home_allowed(is_on);
+            }
+        });
     }
 
     fn set_sleep_allowed(&mut self, is_on: bool) {
@@ -75,8 +75,8 @@ impl Shell for Console<'_> {
         plat::take_home_rejected() && !self.nav.is_testing()
     }
 
-    fn jump(&mut self) {
-        self.apt.jump_to_home_menu();
+    fn jump(&mut self) -> bool {
+        plat::HOME.leave(|| self.apt.jump_to_home_menu())
     }
 
     fn say_jump_waits(&mut self) {
@@ -136,6 +136,12 @@ impl Loop {
         let app = console.app();
         lights.heed_jump(&mut console, &app.state);
         !plat::is_close_ordered()
+    }
+
+    /// The keyboard has the screens; installs may begin meanwhile.
+    pub(super) fn keep_home(&mut self) {
+        let (_, mut console) = self.lights();
+        console.guard_home(true);
     }
 
     pub(super) fn is_lit(&self) -> bool {

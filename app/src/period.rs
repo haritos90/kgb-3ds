@@ -159,6 +159,8 @@ pub const LID_PROVED_OPEN: Duration = Duration::from_secs(30);
 pub const SOCKETS_OPEN_PAUSE: Duration = Duration::from_millis(200);
 /// The console gets five seconds to act on a jump.
 pub const JUMP_WAIT: Duration = Duration::from_secs(5);
+/// An install waits this long for the main thread.
+pub const HOME_PATIENCE: Duration = Duration::from_secs(5);
 /// Closing waits five seconds for transfers and the server.
 pub const CLOSE_WAIT: Duration = Duration::from_secs(5);
 /// Closing unseen looks fifty times a second.

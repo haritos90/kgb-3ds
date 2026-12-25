@@ -171,6 +171,7 @@ const PLATFORM_PATTERNS: &[&str] = &[
     "send_speed(",
     "read_pad(",
     ".sample_lid(",
+    "HOME.hold(",
     "plat::is_wifi_up(",
     "plat::connect_wifi(",
     "plat::stay_connected(",
@@ -256,6 +257,10 @@ const SERVICE_PATTERNS: &[&str] = &[
     "send_speed(",
     "read_status(",
 ];
+
+/// Writes of libctru's flags, which no lock guards.
+const FLAG_PATTERNS: &[&str] =
+    &["aptSetHomeAllowed", "aptSetSleepAllowed", "set_home_allowed(", "apt.set_sleep_allowed(", "jump_to_home_menu("];
 
 /// What `Sources` answers from memory, on any thread.
 const STORES_IN_MEMORY: [&str; 9] =
@@ -391,6 +396,17 @@ fn the_screen_thread_orders_service_calls_and_makes_none() {
         let found = hits(&code[open..end], SERVICE_PATTERNS);
         assert!(found.is_empty(), "{file}: `{name}` waits for a service: {found:#?}");
     }
+}
+
+#[test]
+fn only_the_main_loop_writes_the_applet_flags() {
+    let sources = sources();
+    let shipped = sources.iter().filter(|source| !source.is_test());
+    let writers: Vec<&str> = shipped
+        .filter(|source| !hits(&strip_comments_and_strings(source.shipped()), FLAG_PATTERNS).is_empty())
+        .map(|source| source.path.as_str())
+        .collect();
+    assert_eq!(writers, ["app/src/run/close.rs", "app/src/run/light.rs"]);
 }
 
 #[test]

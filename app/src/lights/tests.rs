@@ -30,6 +30,8 @@ use crate::tests::{Bench as AppBench, answered};
 struct Allowed {
     home: bool,
     sleep: bool,
+    /// Off as an install begins that nothing lists yet.
+    jump: bool,
 }
 
 /// A call the lights made on the console.
@@ -78,7 +80,7 @@ impl Console {
             calls: Vec::new(),
             fails: false,
             answer: None,
-            allowed: Allowed { home: true, sleep: true },
+            allowed: Allowed { home: true, sleep: true, jump: true },
             relit: 0,
             lid_refreshed: 0,
             dropped: Vec::new(),
@@ -118,12 +120,8 @@ impl Shell for Console {
         self.lid_refreshed += 1;
     }
 
-    fn is_home_allowed(&self) -> bool {
-        self.allowed.home
-    }
-
-    fn set_home_allowed(&mut self, on: bool) {
-        self.allowed.home = on;
+    fn guard_home(&mut self, is_busy: bool) {
+        self.allowed.home = !is_busy;
     }
 
     fn set_sleep_allowed(&mut self, on: bool) {
@@ -138,8 +136,9 @@ impl Shell for Console {
         std::mem::take(&mut self.rejected) > 0
     }
 
-    fn jump(&mut self) {
-        self.jumps += 1;
+    fn jump(&mut self) -> bool {
+        self.jumps += usize::from(self.allowed.jump);
+        self.allowed.jump
     }
 
     fn say_jump_waits(&mut self) {

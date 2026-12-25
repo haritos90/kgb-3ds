@@ -31,15 +31,15 @@ pub trait Shell {
     fn is_lid_open(&mut self, now: Instant) -> bool;
     /// Orders a reading of the lid, without waiting.
     fn refresh_lid(&mut self);
-    fn is_home_allowed(&self) -> bool;
-    fn set_home_allowed(&mut self, is_on: bool);
+    /// Keeps HOME away while busy, or for an install.
+    fn guard_home(&mut self, is_busy: bool);
     fn set_sleep_allowed(&mut self, is_on: bool);
     /// Whether HOME or POWER asks for the HOME Menu.
     fn is_jump_asked(&self) -> bool;
     /// Whether HOME was pressed while held off, told once.
     fn take_home_rejected(&mut self) -> bool;
-    /// Goes to the HOME Menu; returns when back.
-    fn jump(&mut self);
+    /// The HOME Menu, until back; false if an install begins.
+    fn jump(&mut self) -> bool;
     /// The screens say that the button waits.
     fn say_jump_waits(&mut self);
     /// The screens came back: drawn whole, with fresh readings.
@@ -377,8 +377,9 @@ impl Lights {
     pub fn heed_jump(&mut self, shell: &mut impl Shell, state: &State) {
         let is_home = shell.take_home_rejected() || self.home_press == HomePress::WaitsForHome;
         let is_asked = is_home || shell.is_jump_asked();
+        let waits = is_asked && (state.is_writing() || !shell.jump());
         let press = match is_home {
-            _ if !is_asked || !state.is_writing() => HomePress::Heeded,
+            _ if !waits => HomePress::Heeded,
             true => HomePress::WaitsForHome,
             false => HomePress::Waits,
         };
@@ -391,7 +392,6 @@ impl Lights {
                 }
                 shell.say_jump_waits();
             }
-            HomePress::Heeded if is_asked => shell.jump(),
             HomePress::Waits | HomePress::WaitsForHome | HomePress::Heeded => {}
         }
     }
@@ -412,10 +412,7 @@ impl Lights {
 
     /// Keeps HOME, sleep and the lid from breaking running work.
     pub fn guard_work(&mut self, shell: &mut impl Shell, work: Work, now: Instant) {
-        let hold = work.is_writing || work.is_testing;
-        if shell.is_home_allowed() == hold {
-            shell.set_home_allowed(!hold);
-        }
+        shell.guard_home(work.is_writing || work.is_testing);
         let pocket_ready = work.can_pocket_resume && !shell.is_lid_open(now);
         if !pocket_ready {
             self.pocket_until = None;

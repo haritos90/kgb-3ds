@@ -60,6 +60,7 @@ impl Loop {
         self.beacon.stop(&self.app);
         self.nav.apply(&mut self.app);
         self.proof.finish(&self.app);
+        plat::HOME.close();
         plat::close_sound();
         self.app.shut_down();
         self.plat.dismiss();

@@ -31,7 +31,7 @@ use super::result::{answered, check, error};
 use super::sound;
 use super::wifi::stay_connected;
 use crate::crash;
-use crate::platform::{Answer, Away, Backlight, Behind, Relay, Task};
+use crate::platform::{Answer, Away, Backlight, Behind, HomeDoor, Relay, Task};
 
 const POWER_OFF_NOTIFICATION: u32 = 0x203;
 /// The CPU clock at normal and full speed.
@@ -86,6 +86,9 @@ fn launch(id: u64, media: Media, handoff: Option<&Handoff>) -> io::Result<()> {
     // SAFETY: two live buffers of the sizes the call reads.
     check(unsafe { APT_DoApplicationJump(parameter.as_ptr().cast(), parameter.len(), hmac.as_ptr().cast()) })
 }
+
+/// Held by installs; the main loop answers for it.
+pub static HOME: HomeDoor = HomeDoor::open();
 
 /// The standing thread sends it; the hooks may too.
 static BACKLIGHT: Backlight = Backlight::lit();

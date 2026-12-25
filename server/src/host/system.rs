@@ -71,6 +71,8 @@ pub struct HostSystem {
     pub fail_version: AtomicBool,
     /// When set, `open_twl_nand` fails.
     pub fail_twl_nand: AtomicBool,
+    /// When set, no title may install.
+    pub is_behind_home: AtomicBool,
     /// When set, no secret can be made.
     pub fail_random: AtomicBool,
     /// The address the server listens on.
@@ -131,6 +133,7 @@ impl Default for HostSystem {
             fail_format_save: AtomicBool::new(false),
             fail_version: AtomicBool::new(false),
             fail_twl_nand: AtomicBool::new(false),
+            is_behind_home: AtomicBool::new(false),
             fail_random: AtomicBool::new(false),
             listens_on: Ipv4Addr::UNSPECIFIED,
             plays: Mutex::default(),
@@ -408,6 +411,12 @@ impl Titles for HostSystem {
 impl Installs for HostSystem {
     fn replaces_itself(&self) -> bool {
         self.replaces
+    }
+    fn await_install(&self) -> io::Result<()> {
+        if self.is_behind_home.load(Ordering::Acquire) {
+            return Err(Failure::AppInBackground.io(io::ErrorKind::Other));
+        }
+        Ok(())
     }
     fn begin_install(
         &self,
