@@ -2,6 +2,17 @@
 
 Newest first. Each release adds a section with one short line per change a player can see.
 
+## 0.39.9
+
+- Install: a package gets all its room before the old version is deleted, so a full SD card no longer costs the title
+- Install: a cancel or a lost connection before the old version is deleted leaves it installed
+- Install: when a stopped install leaves a title without its old version, its row and the log say so
+- Install: a failed or cancelled install leaves the title's tickets, and a new add-on ticket leaves the other add-on tickets
+- Undo: an upload, copy, extraction, conversion, export or backup that is cancelled or breaks no longer empties the undo history
+- Undo: jobs that run at once no longer take each other's room on the SD card
+- Files: your own .part files are never changed by an upload, a save or a cancelled upload
+- Files: a name the SD card cannot read is no longer taken for a free one
+
 ## 0.39.8
 
 - Home: the Server and Activity tabs are now one tab, with the server on the top screen and its jobs on the touch screen
