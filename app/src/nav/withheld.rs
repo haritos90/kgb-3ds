@@ -153,7 +153,7 @@ impl Nav {
 
     /// Whether the open editor's text is kept from pages.
     pub(super) fn hides_editor(&self) -> bool {
-        self.is_editing() && files_secret(&self.files.places())
+        self.tab == Tab::Files && self.is_editing() && files_secret(&self.files.places())
     }
 
     /// Why presses from a page would be refused now.

@@ -30,8 +30,6 @@ pub enum Typing {
     Rename(String),
     /// A folder to open by its path.
     GoTo,
-    /// The words the folder is narrowed by.
-    Search,
     /// Where the Convert page puts its CIA.
     ConvertFolder,
     /// The CIA's file name on the Convert page.

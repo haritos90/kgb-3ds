@@ -168,6 +168,22 @@ fn one_row_per_game_and_region_first_choose_the_copies() {
 }
 
 #[test]
+fn games_narrow_as_one_types_and_cancel_goes_back_to_the_row() {
+    let mut bench = gamed("games-live");
+    select(&mut bench, "Game 40");
+    let before = list(&mut bench);
+    bench.tap(Touch::Search);
+    type_by_touch(&mut bench, "bra");
+    let found = list_over_keys(&mut bench);
+    assert_eq!((found.search.as_str(), found.rows.total), ("bra", 1));
+    bench.press(Key::B);
+    let back = list(&mut bench);
+    assert_eq!((back.search.as_str(), back.rows.total), ("", before.rows.total));
+    assert_eq!((back.rows.first, back.rows.cursor), (before.rows.first, before.rows.cursor));
+    assert_eq!(card(&mut bench).name(), "Game 40");
+}
+
+#[test]
 fn a_window_of_rows_follows_the_cursor() {
     let mut bench = gamed("games-window");
     list(&mut bench);

@@ -18,6 +18,7 @@ mod orders;
 mod pages;
 mod placing;
 mod reading;
+mod search;
 mod sheet;
 mod shelf;
 mod shots;
@@ -34,7 +35,6 @@ use server::games::play_later;
 use server::region::CODES;
 use server::store::shelf::Share;
 use server::store::{Filter, Section, Sort};
-use ui::Label;
 use ui::model::controls::store::{OPTIONS, SECTION, SHOTS, VIEW};
 use ui::model::{Key, Line, Place, Search, StoreDetail, StoreFilter, StoreItem, StoreSection};
 use ui::pace::{Glide, Stamp};
@@ -93,13 +93,9 @@ impl Page {
 struct Chosen {
     filter: Filter,
     search: Search,
+    /// What it was before the keys opened.
+    before: Option<search::Before>,
     cursor: RowCursor,
-}
-
-/// What the keyboard was opened for.
-enum Typing {
-    Search,
-    Link,
 }
 
 pub struct State {
@@ -109,8 +105,8 @@ pub struct State {
     /// The added stores; an open one takes Homebrew's place.
     added: Added,
     games: Games,
-    /// The keyboard that closes next is the search's.
-    typing: Option<Typing>,
+    /// The keyboard that closes next gives an added store's link.
+    is_typing_link: bool,
     /// The row of Options, or of View's values.
     place: Place,
     options: Options,
@@ -154,7 +150,7 @@ impl State {
             homebrew: Homebrew::default(),
             added: Added::default(),
             games: Games::default(),
-            typing: None,
+            is_typing_link: false,
             place: Place::default(),
             options: Options::default(),
             details: Details::default(),
@@ -361,7 +357,7 @@ impl State {
         } else if keys.is_search {
             return self.search_touched();
         } else if keys.is_chord {
-            return self.ask_search();
+            return Effect::Search;
         } else if keys.is_pressed(SECTION.key) {
             self.show_at((self.section_at() + 1) % self.sections());
         } else if keys.is_pressed(VIEW.key) {
@@ -375,46 +371,21 @@ impl State {
         Effect::None
     }
 
-    /// Opens the keyboard, holding the search so far.
-    fn ask_search(&mut self) -> Effect {
-        self.typing = Some(Typing::Search);
-        let hint = language::text(Label::KeyboardSearch);
-        Effect::Type(TextInput { hint, initial: self.chosen().search.text().to_string() })
-    }
-
-    /// The control clears a search, else asks for one.
-    fn search_touched(&mut self) -> Effect {
-        if self.chosen_mut().search.clear() { Effect::None } else { self.ask_search() }
-    }
-
     /// Opens the keyboard for an added store's link.
     pub fn ask_link(&mut self) -> TextInput {
-        self.typing = Some(Typing::Link);
+        self.is_typing_link = true;
         link::keyboard()
     }
 
     /// Whether the keyboard is open for this tab.
     pub fn is_typing(&self) -> bool {
-        self.typing.is_some()
+        self.is_typing_link
     }
 
-    /// Takes a link or a search; no text changes nothing.
+    /// Takes an added store's link; no text changes nothing.
     pub fn typed(&mut self, app: &App, text: Option<String>) -> Option<Ask> {
-        let (typing, text) = self.typing.take().zip(text)?;
-        match typing {
-            Typing::Link => return Some(adding::entry(app, &text)),
-            Typing::Search => self.search_for(&text),
-        }
-        None
-    }
-
-    /// Narrows to `text`, from the top.
-    fn search_for(&mut self, text: &str) {
-        self.chosen_mut().search.set(text);
-        if self.section == StoreSection::Homebrew {
-            self.apps_mut().go_to_top();
-        }
-        self.page = Page::Panel;
+        self.is_typing_link = false;
+        text.map(|text| adding::entry(app, &text))
     }
 
     /// The bytes each section holds beside the tables.

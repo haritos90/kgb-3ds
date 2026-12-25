@@ -13,13 +13,13 @@ use ui::model::{
 };
 use ui::screens::FILE_LIST_ROWS;
 
+use super::State;
 use super::collect::Launch;
 use super::options::{ListPage, ListView};
 use super::playlists::SongTarget;
-use super::{State, Typing};
 use crate::language;
 use crate::nav::control::Control;
-use crate::nav::{Effect, Frame, Keys, RowCursor, TextInput};
+use crate::nav::{Effect, Frame, Keys};
 
 const MILLIS_PER_SECOND: u64 = 1000;
 const SECONDS_PER_MINUTE: u64 = 60;
@@ -160,10 +160,6 @@ impl State {
         row(self.listing.as_deref()?, &self.view, at)
     }
 
-    pub(super) fn is_searching(&self) -> bool {
-        self.search.is_active()
-    }
-
     /// Recomputes the filtered & sorted view of `self.listing`.
     pub(super) fn rebuild_view(&mut self) {
         self.view = match self.listing.as_deref() {
@@ -188,54 +184,6 @@ impl State {
         } else {
             self.cursor.fit(total, FILE_LIST_ROWS);
         }
-    }
-
-    /// Opens the system keyboard for Music list search.
-    pub(super) fn ask_search(&mut self) -> Effect {
-        self.typing = Some(Typing::Search);
-        Effect::Type(TextInput { hint: language::text(Label::KeyboardSearch), initial: self.search.text().to_string() })
-    }
-
-    /// Applies `text` as filter and jumps to row zero.
-    pub(super) fn search_for(&mut self, text: &str) {
-        self.search.set(text);
-        if self.music_view == MusicView::Folders {
-            self.rebuild_view();
-        } else {
-            self.rebuild_library_view();
-        }
-        self.cursor = RowCursor::default();
-        self.list_page = ListPage::Browse;
-    }
-
-    /// Clears the active search; true when a search was active.
-    pub(super) fn clear_search(&mut self) -> bool {
-        if self.music_view != MusicView::Folders {
-            let was_on = self.search.clear();
-            if was_on {
-                self.resort_library_keeping_cursor();
-            }
-            return was_on;
-        }
-        let kept = self.row(self.cursor.cursor()).map(Row::id);
-        let was_on = self.search.clear();
-        if was_on {
-            self.rebuild_view();
-            let total = self.rows();
-            if let Some(id) = kept
-                && let Some(at) = (0..total).find(|&i| self.row(i).is_some_and(|entry| entry.id() == id))
-            {
-                self.cursor.jump(at, total, FILE_LIST_ROWS);
-            } else {
-                self.cursor.fit(total, FILE_LIST_ROWS);
-            }
-        }
-        was_on
-    }
-
-    /// Header magnifier clears an active search, else opens search.
-    pub(super) fn search_touched(&mut self) -> Effect {
-        if self.clear_search() { Effect::None } else { self.ask_search() }
     }
 
     /// The song playing now, by its path.
@@ -430,7 +378,7 @@ impl State {
             return self.search_touched();
         }
         if keys.is_chord {
-            return self.ask_search();
+            return Effect::Search;
         }
         if keys.is_pressed(files::OPTIONS.key) {
             if let Some(Row::Song(_, song)) = self.row(self.cursor.cursor()) {

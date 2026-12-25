@@ -11,8 +11,8 @@ use super::super::Page;
 use super::{music, names, read_ahead, top};
 use crate::buttons::Buttons;
 use crate::language;
-use crate::nav::tests::on;
-use crate::nav::{Flow, Keys};
+use crate::nav::Keys;
+use crate::nav::tests::{finish_search, on};
 use crate::tests::{Bench, settled, wav};
 use crate::whole::FsExt;
 
@@ -271,30 +271,30 @@ fn music_search_filters_by_title_artist_album_and_filename_and_b_clears() {
     // L+R opens search keyboard.
     let chord =
         Keys::new(Buttons::empty(), Buttons::empty(), Buttons::empty(), (Buttons::empty(), 0), None).with_chord(true);
-    assert!(matches!(bench.keys(&chord), Flow::Type(_)));
-    bench.nav.typed(&bench.app, Some("coltrane".into()));
+    bench.keys(&chord);
+    finish_search(&mut bench, "coltrane");
     assert_eq!(names(&mut bench), ["Blue Train"], "matches by artist");
     let Top::Files(list) = top(&mut bench) else { panic!("not list") };
     assert_eq!(list.search, "coltrane");
 
     // Match by album.
-    assert!(matches!(bench.keys(&chord), Flow::Type(_)));
-    bench.nav.typed(&bench.app, Some("coastal".into()));
+    bench.keys(&chord);
+    finish_search(&mut bench, "coastal");
     assert_eq!(names(&mut bench), ["Harbour Lights"], "matches by album");
 
     // Match by filename.
-    assert!(matches!(bench.keys(&chord), Flow::Type(_)));
-    bench.nav.typed(&bench.app, Some("track_beta".into()));
+    bench.keys(&chord);
+    finish_search(&mut bench, "track_beta");
     assert_eq!(names(&mut bench), ["Blue Train"], "matches by filename");
 
     // Match by folder name.
-    assert!(matches!(bench.keys(&chord), Flow::Type(_)));
-    bench.nav.typed(&bench.app, Some("jazz".into()));
+    bench.keys(&chord);
+    finish_search(&mut bench, "jazz");
     assert_eq!(names(&mut bench), ["JazzClub"], "matches folder");
 
     // Unmatched query stays on Files list with empty rows.
-    assert!(matches!(bench.keys(&chord), Flow::Type(_)));
-    bench.nav.typed(&bench.app, Some("zzzzzz".into()));
+    bench.keys(&chord);
+    finish_search(&mut bench, "zzzzzz");
     assert_eq!(names(&mut bench), Vec::<String>::new());
     let Bottom::FilePanel(panel) = bench.screens().1.body else { panic!("not FilePanel") };
     assert!(panel.is_searched && panel.item.is_none());
@@ -304,8 +304,8 @@ fn music_search_filters_by_title_artist_album_and_filename_and_b_clears() {
     assert_eq!(names(&mut bench), ["JazzClub", "Blue Train", "Harbour Lights"]);
 
     // Tapping Search icon opens search, tapping it again clears search.
-    assert!(matches!(bench.tap(Touch::Search), Flow::Type(_)));
-    bench.nav.typed(&bench.app, Some("blue".into()));
+    bench.tap(Touch::Search);
+    finish_search(&mut bench, "blue");
     assert_eq!(names(&mut bench), ["Blue Train"]);
     bench.tap(Touch::Search);
     assert_eq!(names(&mut bench), ["JazzClub", "Blue Train", "Harbour Lights"]);

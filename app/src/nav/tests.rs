@@ -91,6 +91,20 @@ pub(super) fn choose(bench: &mut Bench, name: &str, action: Action) -> Flow {
     bench.tap(Touch::Row(position(action)))
 }
 
+/// The hint and the text of the line being typed.
+pub(crate) fn typed_line(bench: &Bench) -> Option<(&'static str, String)> {
+    let line = bench.nav.typing.as_ref()?.line.as_ref()?;
+    Some((line.hint, line.text.clone()))
+}
+
+/// Types `text` over the open search, then Done.
+pub(crate) fn finish_search(bench: &mut Bench, text: &str) {
+    assert!(typed_line(bench).is_some(), "no search is open");
+    bench.nav.typed(&bench.app, Some(text.into()));
+    confirm(bench);
+    assert!(typed_line(bench).is_none(), "Done closes the keys");
+}
+
 /// Lets the wait after a change of screen pass.
 pub(crate) fn pass_guard(bench: &mut Bench) {
     bench.nav.ask_since = Instant::now().checked_sub(CONFIRM_GUARD + PATIENCE).unwrap();

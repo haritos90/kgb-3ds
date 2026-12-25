@@ -11,13 +11,12 @@ use ui::pace::Pace;
 use super::read_ahead;
 use super::ux::make_wav;
 use crate::language;
-use crate::nav::Flow;
 use crate::nav::code::Code;
 use crate::nav::code::tests::{pinned, serving};
 use crate::nav::confirm::Ask;
 use crate::nav::scan::Caller;
 use crate::nav::setup::Setup;
-use crate::nav::tests::on;
+use crate::nav::tests::{on, typed_line};
 use crate::tests::{Bench, settled};
 use crate::whole::FsExt;
 
@@ -207,10 +206,11 @@ fn shows_mini_player_gates_marquee_on_playing_page_and_modals() {
 
     // Opening Search keyboard suppresses marquee and resets phase.
     assert_eq!(bench.screens_at(now + Duration::from_secs(15)).1.flow.unwrap().marquee_steps, 30);
-    assert!(matches!(bench.tap(Touch::Search), Flow::Type(_)));
+    bench.tap(Touch::Search);
+    assert!(typed_line(&bench).is_some());
     assert!(!bench.nav.has_mini_marquee(&bench.app));
     assert!(matches!(bench.nav.pace(&bench.app, &bench.view), Pace::Still { .. }));
-    bench.nav.typed(&bench.app, None);
+    bench.press(Key::B);
     assert!(bench.nav.has_mini_marquee(&bench.app));
     assert_eq!(bench.screens_at(now + Duration::from_secs(16)).1.flow.unwrap().marquee_steps, 0);
 

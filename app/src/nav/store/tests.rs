@@ -31,6 +31,8 @@ use ui::model::{
 };
 
 use crate::nav::Flow;
+use crate::nav::files::edit::tests::type_by_touch;
+use crate::nav::tests::{finish_search, typed_line};
 use crate::platform::Platform;
 use crate::tests::{Bench, Installed, answered};
 use crate::whole::FsExt;
@@ -218,9 +220,17 @@ fn option(bench: &mut Bench, label: &str) -> Flow {
 
 /// Types `text` into the search, from Options.
 fn search(bench: &mut Bench, text: &str) {
-    let Flow::Type(input) = option(bench, "Search") else { panic!("Search opens the keyboard") };
-    assert_eq!(input.initial, list_search(bench));
-    bench.nav.typed(&bench.app, Some(text.to_string()));
+    let before = list_search(bench);
+    option(bench, "Search");
+    assert_eq!(typed_line(bench), Some(("Search", before)), "the keys open on the search so far");
+    finish_search(bench, text);
+}
+
+/// The list above the keys that type its search.
+fn list_over_keys(bench: &mut Bench) -> StoreList {
+    let shown = list(bench);
+    assert!(matches!(bench.screens().1.body, Bottom::Keyboard(_)), "the keys stay open");
+    shown
 }
 
 fn list_search(bench: &mut Bench) -> String {

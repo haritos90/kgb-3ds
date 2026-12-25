@@ -54,7 +54,7 @@ fn filters_sorts_and_search_work_and_come_back() {
     assert_eq!(page.cells[0].value, SHELF);
     bench.press(Key::B);
     option(&mut bench, "Search");
-    bench.nav.typed(&bench.app, Some("ferry".into()));
+    finish_search(&mut bench, "ferry");
     let found = added(&mut bench).list;
     assert_eq!((found.search.as_str(), found.rows.rows.len()), ("ferry", 1));
     bench.press(Key::Select);

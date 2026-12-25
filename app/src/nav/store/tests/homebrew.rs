@@ -163,7 +163,7 @@ fn a_search_finds_names_and_authors_and_b_clears_it() {
     search(&mut bench, "gem");
     assert_eq!(names(&mut bench), named(&[absent("Gem Quest")]));
     option(&mut bench, "Search");
-    bench.nav.typed(&bench.app, None);
+    bench.press(Key::B);
     assert_eq!(list_search(&mut bench), "gem");
     assert_eq!(menu(&mut bench).title, "Gem Quest", "back on Options");
     bench.press(Key::B);
@@ -172,17 +172,34 @@ fn a_search_finds_names_and_authors_and_b_clears_it() {
 }
 
 #[test]
+fn apps_narrow_as_one_types_and_cancel_goes_back_to_the_row() {
+    let mut bench = stocked("store-live");
+    (0..4).for_each(|_| drop(bench.press(Key::Down)));
+    assert_eq!(card(&mut bench).name(), "Harbor Sync");
+    bench.tap(Touch::Search);
+    type_by_touch(&mut bench, "em");
+    let found = list_over_keys(&mut bench);
+    assert_eq!((found.search.as_str(), found.rows.total, found.counts[0]), ("em", 2, 2));
+    type_by_touch(&mut bench, "b");
+    assert_eq!(list_over_keys(&mut bench).rows.rows[0].name, "Ember Player");
+    bench.press(Key::B);
+    assert_eq!((list_search(&mut bench).as_str(), names(&mut bench).len()), ("", 7));
+    assert_eq!(card(&mut bench).name(), "Harbor Sync");
+}
+
+#[test]
 fn the_search_opens_by_l_and_r_and_by_the_header_which_clears_it() {
     let mut bench = stocked("store-search-ways");
     let chord = crate::buttons::Buttons::L | crate::buttons::Buttons::R;
     let none = crate::buttons::Buttons::empty();
     let keys = crate::nav::Keys::new(chord, chord, chord, (none, 0), None).with_chord(true);
-    assert!(matches!(bench.keys(&keys), Flow::Type(_)), "L and R together");
-    bench.nav.typed(&bench.app, Some("gem".into()));
+    bench.keys(&keys);
+    finish_search(&mut bench, "gem");
     assert_eq!(names(&mut bench), named(&[absent("Gem Quest")]));
     bench.tap(Touch::Search);
     assert_eq!((list_search(&mut bench).as_str(), names(&mut bench).len()), ("", 7));
-    assert!(matches!(bench.tap(Touch::Search), Flow::Type(_)), "without one it opens the keyboard");
+    bench.tap(Touch::Search);
+    assert!(typed_line(&bench).is_some(), "without one it opens the keys");
 }
 
 #[test]

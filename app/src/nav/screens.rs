@@ -7,12 +7,14 @@ use server::config::Settings;
 use server::state::Kind as JobKind;
 use server::time;
 use ui::Label;
-use ui::model::{Bottom, BottomScreen, CodeTimer, Flowing, Hint, Key, Prompt, QrCode, Tab, Top, TopScreen, WebAccess};
+use ui::model::{
+    Bottom, BottomScreen, CodeTimer, Flowing, Hint, Key, Keyboard, Prompt, QrCode, Tab, Top, TopScreen, WebAccess,
+};
 
 use super::confirm::Ask;
 use super::control::{self, Control};
 use super::unlock::Unlock;
-use super::{Code, Flow, Frame, Keys, Nav, music, shot_keys, stale, titles, when_done};
+use super::{Code, Flow, Frame, Keys, Nav, music, shot_keys, stale, titles, typing, when_done};
 use crate::app::App;
 use crate::language;
 use crate::period::FRAME;
@@ -274,6 +276,9 @@ impl Nav {
 
     /// What the open page offers: one list for both screens.
     pub(super) fn controls(&self, frame: &Frame) -> Vec<Control> {
+        if self.typing.is_some() {
+            return typing::controls();
+        }
         match self.tab {
             Tab::Home => self.home.controls(frame, &self.plan),
             Tab::Titles => self.titles.controls(frame),
@@ -346,6 +351,7 @@ impl Nav {
             return BottomScreen { tab: self.tab, body: unlock.bottom(), prompt: None, flow: None, held: None };
         }
         let body = match self.tab {
+            _ if let Some(board) = &self.typing => Bottom::Keyboard(Keyboard::clone(board)),
             Tab::Home => self.home.bottom(frame, &self.plan),
             Tab::Titles => self.titles.bottom(frame),
             Tab::Files => frame.app.plat.with_listed(|titles| self.files.bottom(frame, titles)),
@@ -401,6 +407,7 @@ impl Nav {
         if app.state.screens() != Some(true)
             || self.tab != Tab::Music
             || self.ask.is_some()
+            || self.typing.is_some()
             || self.qr.is_some()
             || self.notes.is_some()
             || self.scan.is_open()

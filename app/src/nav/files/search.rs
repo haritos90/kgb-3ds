@@ -1,14 +1,14 @@
 //! The Files tab's search: the folder narrowed by name.
 
+use std::collections::BTreeSet;
 use std::mem;
 
 use server::platform::Entry;
-use ui::Label;
 use ui::model::Search;
+use ui::screens::FILE_LIST_ROWS;
 
-use super::manager::Typing;
 use super::{Effect, Page, RowCursor, State};
-use crate::language;
+use crate::nav::typing::Searches;
 
 /// What narrows the folder, and the listing it narrows.
 #[derive(Default)]
@@ -16,11 +16,57 @@ pub(super) struct Narrowed {
     text: Search,
     /// The whole folder, while a search leaves fewer in `State::entries`.
     all: Vec<Entry>,
+    /// What it was before the keys opened.
+    before: Option<Before>,
+}
+
+/// The search, row and marks that Cancel puts back.
+struct Before {
+    text: String,
+    file: RowCursor,
+    name: Option<String>,
+    marked: BTreeSet<String>,
 }
 
 impl Narrowed {
     pub(super) fn text(&self) -> &str {
         self.text.text()
+    }
+}
+
+impl Searches for State {
+    fn begin_search(&mut self) -> String {
+        let text = self.search.text().to_string();
+        let marked = self.manager.marked.clone();
+        self.search.before = Some(Before { text: text.clone(), file: self.file, name: self.cursor_name(), marked });
+        text
+    }
+
+    fn search_for(&mut self, text: &str) {
+        let was_on = self.is_searching();
+        if !self.search.text.set(text) {
+            return;
+        }
+        if !was_on {
+            self.search.all = mem::take(&mut self.entries);
+        }
+        // What a longer text hid comes back with its mark.
+        if let Some(before) = &self.search.before {
+            self.manager.marked.clone_from(&before.marked);
+        }
+        self.narrow();
+        self.file = RowCursor::default();
+        self.page = Page::List;
+    }
+
+    fn end_search(&mut self, is_kept: bool) {
+        let Some(before) = self.search.before.take().filter(|_| !is_kept) else { return };
+        self.search_for(&before.text);
+        self.manager.marked = before.marked;
+        self.manager.keep_marks(&self.entries);
+        self.file = before.file;
+        self.file.fit(self.entries.len(), FILE_LIST_ROWS);
+        self.follow(before.name);
     }
 }
 
@@ -34,25 +80,9 @@ impl State {
         if self.is_searching() { &self.search.all } else { &self.entries }
     }
 
-    /// Opens the keyboard, holding the search so far.
-    pub(super) fn ask_search(&mut self) -> Effect {
-        self.type_for(Typing::Search, language::text(Label::KeyboardSearch), self.search.text().to_string())
-    }
-
     /// The control clears a search, else asks for one.
     pub(super) fn search_touched(&mut self) -> Effect {
-        if self.clear_search() { Effect::None } else { self.ask_search() }
-    }
-
-    /// Narrows the folder to `text`, from the top.
-    pub(super) fn search_for(&mut self, text: &str) {
-        if !self.is_searching() {
-            self.search.all = mem::take(&mut self.entries);
-        }
-        self.search.text.set(text);
-        self.narrow();
-        self.file = RowCursor::default();
-        self.page = Page::List;
+        if self.clear_search() { Effect::None } else { Effect::Search }
     }
 
     /// Shows the whole folder; true when a search was on.

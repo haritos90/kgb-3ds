@@ -132,5 +132,6 @@ fn options_opened_on_no_row_gain_none() {
     let Top::Store(shown) = bench.screens().0.body else { panic!("not the Store") };
     assert!(shown.rows.total > 0, "the games came");
     assert_eq!(menu(&mut bench), before);
-    assert!(matches!(bench.press(Key::A), Flow::Type(_)), "the first row still searches");
+    bench.press(Key::A);
+    assert!(typed_line(&bench).is_some(), "the first row still searches");
 }

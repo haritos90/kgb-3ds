@@ -236,7 +236,7 @@ impl State {
             return self.search_touched();
         }
         if keys.is_chord {
-            return self.ask_search();
+            return Effect::Search;
         }
         if keys.is_pressed(files::OPTIONS.key) {
             return self.open_view_options(frame.app);

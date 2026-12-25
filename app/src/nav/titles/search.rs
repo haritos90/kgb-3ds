@@ -1,20 +1,47 @@
-//! The Titles search, typed on the system keyboard.
-
-use std::mem;
+//! The Titles search, typed over its list.
 
 use ui::Label;
 use ui::model::Search;
 
 use super::page::Page;
-use super::{Effect, RowCursor, State};
-use crate::language;
-use crate::nav::TextInput;
+use super::{Effect, RowCursor, RowId, State};
+use crate::nav::typing::Searches;
 
-/// The search, and whether its keyboard is open.
+/// The search, and what it was before the keys opened.
 #[derive(Default)]
 pub(super) struct Narrowed {
     pub(super) text: Search,
-    is_typing: bool,
+    before: Option<Before>,
+}
+
+/// The search and the row that Cancel puts back.
+struct Before {
+    text: String,
+    title: RowCursor,
+    selected: Option<RowId>,
+}
+
+impl Searches for State {
+    fn begin_search(&mut self) -> String {
+        let text = self.search.text.text().to_string();
+        self.search.before = Some(Before { text: text.clone(), title: self.title, selected: self.selected.clone() });
+        text
+    }
+
+    fn search_for(&mut self, text: &str) {
+        if self.search.text.set(text) {
+            self.title = RowCursor::default();
+            self.selected = None;
+            self.page = Page::Panel;
+        }
+    }
+
+    fn end_search(&mut self, is_kept: bool) {
+        if let Some(before) = self.search.before.take().filter(|_| !is_kept) {
+            self.search.text.set(&before.text);
+            (self.title, self.selected) = (before.title, before.selected);
+        }
+    }
 }
 
 impl State {
@@ -22,30 +49,9 @@ impl State {
         self.search.text.is_active()
     }
 
-    /// Opens the keyboard, holding the search so far.
-    pub(super) fn ask_search(&mut self) -> Effect {
-        self.search.is_typing = true;
-        let hint = language::text(Label::KeyboardSearch);
-        Effect::Type(TextInput { hint, initial: self.search.text.text().to_string() })
-    }
-
     /// The control clears a search, else asks for one.
     pub(super) fn search_touched(&mut self) -> Effect {
-        if self.clear_search() { Effect::None } else { self.ask_search() }
-    }
-
-    /// Whether the keyboard that closed was the search's.
-    pub fn take_typing(&mut self) -> bool {
-        mem::take(&mut self.search.is_typing)
-    }
-
-    /// Narrows to the text, from the top; none changes nothing.
-    pub fn typed(&mut self, text: Option<String>) {
-        let Some(text) = text else { return };
-        self.search.text.set(&text);
-        self.title = RowCursor::default();
-        self.selected = None;
-        self.page = Page::Panel;
+        if self.clear_search() { Effect::None } else { Effect::Search }
     }
 
     /// What an empty list says.

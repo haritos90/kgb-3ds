@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use ui::Label;
 use ui::model::{Bottom, Held, Hint, Key, Tab, Top};
 
-use super::{choose, files, on};
+use super::{choose, files, finish_search, on, typed_line};
 use crate::buttons::Buttons;
 use crate::language;
 use crate::nav::files::actions::Action;
@@ -55,10 +55,11 @@ impl Hands {
         // A slide asked before this frame is not this frame's.
         bench.nav.take_turn();
         let is_input = !pressed.is_empty() || !repeat.is_empty() || filtered.is_chord;
-        let asked = match is_input.then(|| bench.keys(&keys)) {
-            Some(Flow::Type(input)) => Some(input.initial),
-            _ => None,
-        };
+        let was_open = typed_line(bench).is_some();
+        if is_input {
+            bench.keys(&keys);
+        }
+        let asked = typed_line(bench).filter(|_| !was_open).map(|(_, text)| text);
         let slid = bench.nav.take_turn().is_some();
         let lit = self.lone.held(held).map(Held::Key);
         let (_, bottom) = light(lit, bench.screens());
@@ -259,8 +260,8 @@ fn the_bottom_line_names_the_chord_on_both_lists_and_nowhere_else() {
     assert_eq!(chord_hint(&mut shelf("shoulders-hint-shelf")), None, "the shelf has nothing to search");
     // A search on show keeps the chord's hint beside B's.
     let mut searching = files("shoulders-hint-search", &["alpha.txt", "beta.txt"]);
-    assert!(matches!(together(&mut searching), Flow::Type(_)));
-    searching.nav.typed(&searching.app, Some("alp".into()));
+    together(&mut searching);
+    finish_search(&mut searching, "alp");
     let (top, bottom) = searching.screens();
     let keys: Vec<Vec<Key>> = top.hints.iter().map(|hint| hint.keys.to_vec()).collect();
     assert!(keys.contains(&vec![Key::B]) && keys.contains(&vec![Key::L, Key::R]), "{keys:?}");

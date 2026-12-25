@@ -358,7 +358,7 @@ impl State {
         } else if keys.is_search {
             return self.search_touched();
         } else if keys.is_chord {
-            return self.ask_search();
+            return Effect::Search;
         } else if keys.is_pressed(controls::files::OPTIONS.key) {
             self.page = Page::Actions { cursor: 0, from: Origin::List };
         } else if keys.is_pressed(controls::files::VIEW.key) {

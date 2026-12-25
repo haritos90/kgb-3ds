@@ -14,6 +14,7 @@ use super::{SOME_GAME, TOOL, menu, pick, powered, program, refused, shown};
 use crate::language;
 use crate::nav::tests::{confirm, on, prompt};
 use crate::nav::titles::page::Page;
+use crate::nav::typing::Searches;
 use crate::tests::{Bench, Installed, name};
 use crate::whole::FsExt;
 
@@ -77,9 +78,9 @@ fn an_empty_list_says_what_was_not_read() {
     bench.relist_without_nand(&[]);
     bench.tap(Touch::Tab(Tab::Titles));
     assert_eq!((shown(&mut bench).len(), told(&mut bench).1), (0, UNREAD.to_string()));
-    bench.nav.titles.typed(Some("quarry".into()));
+    bench.nav.titles.search_for("quarry");
     assert_eq!(told(&mut bench).1, UNREAD, "what is missing may match");
-    bench.nav.titles.typed(Some(String::new()));
+    bench.nav.titles.search_for("");
     bench.read_titles(&[]);
     assert_eq!(told(&mut bench), (String::new(), "No titles".into()));
 }

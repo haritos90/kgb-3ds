@@ -12,8 +12,9 @@ use server::titles::homebrew;
 use server::titles::ready::Readiness;
 use ui::screens::STORE_LIST_ROWS;
 
-use super::Chosen;
 use super::orders::{Told, Wanted};
+use super::search::Before;
+use super::{Chosen, Page};
 use crate::nav::RowCursor;
 use crate::nav::titles::release::latest;
 
@@ -178,6 +179,16 @@ impl Homebrew {
     /// Forgets the selected app, as for a new search.
     pub fn go_to_top(&mut self) {
         (self.chosen.cursor, self.selected) = (RowCursor::default(), None);
+    }
+
+    /// Notes the search and the row, to come back to.
+    pub(super) fn note_search(&mut self, page: Page) {
+        self.chosen.note(page, self.selected.clone());
+    }
+
+    /// Goes back to the row noted.
+    pub(super) fn go_back(&mut self, before: Before) {
+        (self.chosen.cursor, self.selected) = (before.cursor, before.selected);
     }
 
     /// The app in row `at` of the list.

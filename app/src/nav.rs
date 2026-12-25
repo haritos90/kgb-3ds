@@ -37,6 +37,7 @@ mod system;
 #[cfg(test)]
 pub(crate) mod tests;
 mod titles;
+mod typing;
 mod unlock;
 mod when_done;
 mod withheld;
@@ -48,7 +49,7 @@ use server::config::{Settings, Theme};
 use server::state::UpdateNote;
 use server::time::Formats;
 use ui::model::controls::{self, EXIT};
-use ui::model::{BottomScreen, Key, Prompt, Tab, TopScreen, Touch};
+use ui::model::{BottomScreen, Key, Keyboard, Prompt, Tab, TopScreen, Touch};
 use ui::slide::Turn;
 
 pub use self::beacon::Beacon;
@@ -98,6 +99,8 @@ pub struct Nav {
     qr: Option<Code>,
     /// The keyboard's text is a link to install.
     is_typing_link: bool,
+    /// The keys and the one line they type, while open.
+    typing: Option<Box<Keyboard>>,
     home: Box<home::State>,
     titles: Box<titles::State>,
     files: Box<files::State>,
@@ -161,6 +164,7 @@ impl Nav {
             shown_prompt: None,
             qr: None,
             is_typing_link: false,
+            typing: None,
             home: Box::new(home::State::new()),
             titles: titles::State::new(settings.titles),
             files: files::State::new(settings.files),
@@ -230,6 +234,8 @@ impl Nav {
     }
 
     fn enter(&mut self, tab: Tab, app: &mut App) {
+        // Typing ends with its tab, the search kept.
+        self.end_line(true);
         let edited = self.system.leave(app);
         if self.tab == Tab::Titles && tab != Tab::Titles {
             self.titles.cancel_sheet();
@@ -318,6 +324,9 @@ impl Nav {
         if self.ask.is_some() {
             return self.prompt_input(app, keys);
         }
+        if let Some(flow) = self.line_input(keys) {
+            return flow;
+        }
         if self.tab == Tab::Home
             && let Some(effect) = self.plan.input(keys, app.restart_waits())
         {
@@ -374,6 +383,7 @@ impl Nav {
             }
             Effect::Qr(code) => self.qr = Some(code),
             Effect::Type(input) => return Flow::Type(input),
+            Effect::Search => self.open_search(),
             Effect::ToggleServer => app.toggle(),
             Effect::WhenDone => self.plan.choose(app.restart_waits()),
             Effect::ApplySettings => {
@@ -393,28 +403,6 @@ impl Nav {
             Effect::Exit => return self.exit(app),
         }
         Flow::Stay
-    }
-
-    /// The keyboard's text; none, or blank, cancels.
-    pub fn typed(&mut self, app: &App, text: Option<String>) {
-        let text = text.filter(|text| !text.trim().is_empty());
-        let ask = if std::mem::take(&mut self.is_typing_link) {
-            text.map(|text| link::entry(app, &text))
-        } else if self.system.take_typing() {
-            self.system.typed(app, text)
-        } else if self.titles.take_typing() {
-            self.titles.typed(text);
-            None
-        } else if self.store.is_typing() {
-            self.store.typed(app, text)
-        } else if self.music.is_typing() {
-            self.music.typed(app, text)
-        } else {
-            self.files.typed(app, text)
-        };
-        if let Some(ask) = ask {
-            self.open(ask);
-        }
     }
 
     /// Where the open tab sits in the row.
@@ -446,7 +434,7 @@ impl Nav {
     pub fn steers(&self, app: &App) -> bool {
         let is_bare = self.ask.is_none() && self.qr.is_none() && self.plan.counting().is_none();
         let is_filled = self.notes.is_some() || self.is_in_reader() || self.is_editing();
-        is_filled && is_bare && self.update_stage(app) == UpdateStage::Idle
+        is_filled && is_bare && self.typing.is_none() && self.update_stage(app) == UpdateStage::Idle
     }
 
     /// Whether text or the log fills one column; tabs wait.
@@ -454,9 +442,9 @@ impl Nav {
         (self.tab == Tab::Files && self.files.is_in_reader()) || (self.tab == Tab::System && self.system.is_in_reader())
     }
 
-    /// Whether the editor is open; it takes the tabs' keys.
+    /// Whether text is being typed; it takes the tabs' keys.
     fn is_editing(&self) -> bool {
-        self.tab == Tab::Files && self.files.is_editing()
+        self.typing.is_some() || (self.tab == Tab::Files && self.files.is_editing())
     }
 
     /// Whether the countdown before a power action shows.

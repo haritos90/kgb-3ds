@@ -189,10 +189,6 @@ impl State {
                 self.go_to(app, &name);
                 return None;
             }
-            Typing::Search => {
-                self.search_for(&name);
-                return None;
-            }
             Typing::ConvertFolder => return self.convert_folder(app, &name),
             Typing::ConvertName => {
                 self.convert_name(app, &name);

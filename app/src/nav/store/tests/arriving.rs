@@ -51,7 +51,7 @@ fn an_outdated_title_is_updated_in_the_store() {
 fn a_current_title_is_shown_past_a_filter_and_a_search() {
     let mut bench = stocked("arriving-current");
     show(&mut bench, StoreFilter::Updates);
-    bench.nav.store.search_for("anvil");
+    search(&mut bench, "anvil");
     on_title(&mut bench, EMBER);
     bench.press(Key::A);
     assert_eq!(way(&mut bench), ("Show in Store".into(), String::new()));

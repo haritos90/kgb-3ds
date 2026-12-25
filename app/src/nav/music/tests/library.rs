@@ -7,7 +7,7 @@ use super::ux::make_wav;
 use super::{names, read_ahead, rows, top};
 use crate::buttons::Buttons;
 use crate::language;
-use crate::nav::tests::{on, pass_guard};
+use crate::nav::tests::{finish_search, on, pass_guard};
 use crate::nav::{Flow, Keys};
 use crate::tests::{Bench, settled, wav};
 use crate::whole::FsExt;
@@ -36,8 +36,8 @@ fn library_bench(name: &str) -> Bench {
 fn search_for(bench: &mut Bench, query: &str) {
     let chord =
         Keys::new(Buttons::empty(), Buttons::empty(), Buttons::empty(), (Buttons::empty(), 0), None).with_chord(true);
-    assert!(matches!(bench.keys(&chord), Flow::Type(_)));
-    bench.nav.typed(&bench.app, Some(query.into()));
+    bench.keys(&chord);
+    finish_search(bench, query);
 }
 
 #[test]

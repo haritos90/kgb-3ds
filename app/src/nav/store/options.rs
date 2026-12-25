@@ -387,7 +387,7 @@ impl State {
                     self.games.mark(app, id, !is_listed);
                 }
             }
-            Act::Search => return self.ask_search(),
+            Act::Search => return Effect::Search,
             Act::ClearSearch => {
                 self.chosen_mut().search.clear();
             }

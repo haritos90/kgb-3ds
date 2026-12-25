@@ -13,8 +13,9 @@ mod playlists;
 mod reading;
 mod resume;
 mod screen;
+mod search;
 #[cfg(test)]
-mod tests;
+pub(in crate::nav) mod tests;
 mod views;
 
 use std::io;
@@ -84,7 +85,6 @@ enum Page {
 #[derive(Clone, PartialEq, Eq)]
 pub(super) enum Typing {
     Chooser,
-    Search,
     NewPlaylist { add_song: Option<String>, from_playing: bool },
     RenamePlaylist { id: String },
 }
@@ -143,6 +143,8 @@ pub struct State {
     view_revision: u64,
     cursor: RowCursor,
     search: Search,
+    /// What it was before the keys opened.
+    before: Option<search::Before>,
     order: Order,
     view: ListView,
     list_page: ListPage,
@@ -200,6 +202,7 @@ impl Default for State {
             view_revision: 0,
             cursor: RowCursor::default(),
             search: Search::default(),
+            before: None,
             order: Order::default(),
             view: ListView::default(),
             list_page: ListPage::Browse,
@@ -361,16 +364,10 @@ impl State {
         self.typing.is_some()
     }
 
-    /// Handles text from the keyboard for search, chooser, or playlists.
+    /// Handles text from the keyboard for chooser or playlists.
     pub fn typed(&mut self, app: &App, text: Option<String>) -> Option<Ask> {
         match self.typing.take()? {
             Typing::Chooser => self.chooser.as_mut()?.typed(app, text),
-            Typing::Search => {
-                if let Some(text) = text {
-                    self.search_for(&text);
-                }
-                None
-            }
             Typing::NewPlaylist { add_song, from_playing } => {
                 if let Some(text) = text {
                     self.finish_new_playlist(app, &text, add_song, from_playing);

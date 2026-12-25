@@ -387,7 +387,7 @@ impl State {
         } else if keys.is_search {
             return self.search_touched();
         } else if keys.is_chord {
-            return self.ask_search();
+            return Effect::Search;
         } else if keys.is_pressed(controls::titles::VIEW.key) {
             self.open_view(Origin::Panel);
         } else if has_row && keys.is_pressed(controls::titles::OPTIONS.key) {

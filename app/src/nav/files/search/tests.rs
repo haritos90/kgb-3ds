@@ -2,10 +2,10 @@ use ui::Label;
 use ui::model::{Bottom, Key, Top, Touch};
 
 use crate::language;
+use crate::nav::Flow;
 use crate::nav::files::actions::Action;
 use crate::nav::tests::shoulders::together;
-use crate::nav::tests::{at_cursor, choose, listed, on, prompt, select};
-use crate::nav::{Flow, TextInput};
+use crate::nav::tests::{at_cursor, choose, finish_search, listed, on, prompt, select, typed_line};
 use crate::tests::Bench;
 use crate::whole::FsExt;
 
@@ -19,15 +19,17 @@ fn card(name: &str, folders: &[&str], files: &[&str]) -> Bench {
     bench
 }
 
-/// L and R together open the keyboard.
-fn ask(bench: &mut Bench) -> TextInput {
-    let Flow::Type(input) = together(bench) else { panic!("no keyboard") };
-    input
+/// L and R together open the keys on this text.
+fn ask(bench: &mut Bench) -> String {
+    together(bench);
+    let (hint, text) = typed_line(bench).expect("the keys");
+    assert_eq!(hint, "Search");
+    text
 }
 
 /// Types `text`, then lets a frame pass.
 fn type_in(bench: &mut Bench, text: &str) {
-    bench.nav.typed(&bench.app, Some(text.into()));
+    finish_search(bench, text);
     bench.screens();
 }
 
@@ -49,14 +51,13 @@ fn shown(bench: &mut Bench) -> (String, Option<String>) {
 #[test]
 fn the_chord_opens_the_keyboard_and_the_text_narrows_the_folder() {
     let mut bench = card("search-narrow", &[], &["alpha.txt", "beta.txt", "Alps.txt", "gamma.txt"]);
-    let input = ask(&mut bench);
-    assert_eq!((input.hint, input.initial.as_str()), ("Search", ""));
+    assert_eq!(ask(&mut bench), "");
     type_in(&mut bench, "AL");
     assert_eq!(names(&mut bench), ["Alps.txt", "alpha.txt"], "case does not matter");
     assert_eq!(shown(&mut bench), ("AL".into(), Some("Clear search".into())));
     let (_, bottom) = bench.screens();
     assert!(matches!(bottom.body, Bottom::FilePanel(panel) if panel.is_searched));
-    assert_eq!(ask(&mut bench).initial, "AL", "the keyboard holds the search so far");
+    assert_eq!(ask(&mut bench), "AL", "the keyboard holds the search so far");
 }
 
 #[test]
@@ -64,7 +65,7 @@ fn the_chord_changes_a_search_that_is_on_and_b_ends_it() {
     let mut bench = card("search-change", &[], &["alpha.txt", "beta.txt", "gamma.txt"]);
     ask(&mut bench);
     type_in(&mut bench, "a");
-    assert_eq!(ask(&mut bench).initial, "a", "the keyboard opens on the text so far");
+    assert_eq!(ask(&mut bench), "a", "the keyboard opens on the text so far");
     type_in(&mut bench, "gam");
     assert_eq!(listed(&mut bench), ["gamma.txt"], "the new text replaces the old");
     bench.press(Key::B);
@@ -95,7 +96,7 @@ fn the_view_page_lists_its_rows_without_a_search() {
 fn a_cancelled_keyboard_changes_nothing() {
     let mut bench = card("search-cancel", &[], &["alpha.txt", "beta.txt"]);
     ask(&mut bench);
-    bench.nav.typed(&bench.app, None);
+    bench.press(Key::B);
     assert_eq!(names(&mut bench), ["3ds", "alpha.txt", "beta.txt"]);
     assert_eq!(shown(&mut bench).0, "");
 }
@@ -122,10 +123,11 @@ fn b_clears_the_search_before_it_leaves_the_folder() {
 #[test]
 fn the_control_asks_for_a_search_then_clears_it() {
     let mut bench = card("search-touch", &[], &["alpha.txt", "beta.txt"]);
-    let Flow::Type(_) = bench.tap(Touch::Search) else { panic!("no keyboard") };
+    bench.tap(Touch::Search);
     type_in(&mut bench, "beta");
     assert_eq!(listed(&mut bench), ["beta.txt"]);
-    assert!(!matches!(bench.tap(Touch::Search), Flow::Type(_)), "a tap with a search clears it");
+    bench.tap(Touch::Search);
+    assert!(typed_line(&bench).is_none(), "a tap with a search clears it");
     assert_eq!(names(&mut bench), ["3ds", "alpha.txt", "beta.txt"]);
 }
 

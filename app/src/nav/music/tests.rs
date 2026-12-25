@@ -63,7 +63,7 @@ fn music(name: &str, songs: &[&str]) -> Bench {
 }
 
 /// Ticks until the start scan and the folder are read.
-fn read_ahead(bench: &mut Bench) {
+pub(in crate::nav) fn read_ahead(bench: &mut Bench) {
     for _ in 0..3 {
         bench.nav.tick(&bench.app, true);
     }

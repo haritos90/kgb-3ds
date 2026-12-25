@@ -3,10 +3,8 @@
 use server::platform::Media;
 use ui::model::{Tab, TitleLine, Top, Touch};
 
-use crate::nav::Flow;
-
 use super::{RETRO_CHIP, installed, put};
-use crate::nav::tests::on;
+use crate::nav::tests::{finish_search, on};
 use crate::tests::{Bench, wait_some};
 
 const GBA_CHIP: usize = 3;
@@ -15,8 +13,8 @@ const ONLY: &str = "Only the first 300 games are listed";
 
 /// A search for `text` typed.
 fn search(bench: &mut Bench, text: &str) {
-    let Flow::Type(_) = bench.tap(Touch::Search) else { panic!("no keyboard") };
-    bench.nav.typed(&bench.app, Some(text.into()));
+    bench.tap(Touch::Search);
+    finish_search(bench, text);
 }
 
 /// The list's headings and its empty words.

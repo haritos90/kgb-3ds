@@ -45,6 +45,8 @@ pub(super) enum Effect {
     Qr(Code),
     /// Ask for a line of text.
     Type(TextInput),
+    /// Type the search that narrows the tab's list.
+    Search,
     ToggleServer,
     /// Open the list of what follows the last job.
     WhenDone,

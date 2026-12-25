@@ -86,7 +86,7 @@ fn tap_letter(bench: &mut Bench, letter: char) {
 }
 
 /// Types `typed` by touch, letter by letter.
-fn type_by_touch(bench: &mut Bench, typed: &str) {
+pub(in crate::nav) fn type_by_touch(bench: &mut Bench, typed: &str) {
     typed.chars().for_each(|letter| tap_letter(bench, letter));
 }
 

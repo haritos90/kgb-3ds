@@ -63,6 +63,8 @@ pub struct Games {
     shown: Option<Shown>,
     /// The game under the cursor, once read.
     selected: Option<u64>,
+    /// The row to go back to once its view reads.
+    back: Option<(View, RowCursor)>,
     /// The view that cannot be read, and its tries.
     failed: Option<(View, u8)>,
     /// The file last logged as unreadable, until one reads.
@@ -87,6 +89,7 @@ impl Default for Games {
             marks: Marks::default(),
             shown: None,
             selected: None,
+            back: None,
             failed: None,
             told: None,
             pause: None,
@@ -189,7 +192,8 @@ impl Games {
         // Rows without Play later's marks are asked for anew.
         let known = shown.filter(|shown| shown.answer.unlisted.is_none()).map(|shown| shown.answer.rows.clone());
         let is_same_view = self.shown.as_ref().is_some_and(|shown| shown.key.view == key.view);
-        let at = if is_same_view { self.chosen.cursor.cursor() } else { 0 };
+        let back = self.back.as_ref().filter(|(view, _)| *view == key.view).map(|(_, cursor)| *cursor);
+        let at = if is_same_view { self.chosen.cursor } else { back.unwrap_or_default() }.cursor();
         let source = Source::of(app, installed);
         let job = move || {
             let answer = source.read(&key.view, known, at, WINDOW_ROWS);
@@ -238,14 +242,23 @@ impl Games {
             app.homebrew.library().want_index();
         }
         let is_same_view = self.shown.as_ref().is_some_and(|shown| shown.key.view == key.view);
+        let back = self.back.take().filter(|(view, _)| *view == key.view).map(|(_, cursor)| cursor);
         self.shown = Some(Shown { key, answer });
         self.show_marks();
         if !is_same_view {
-            self.chosen.cursor = RowCursor::default();
+            self.chosen.cursor = back.unwrap_or_default();
         } else if let Some(at) = self.selected.and_then(|id| self.place(id)) {
             self.chosen.cursor.follow(at, self.total(), STORE_LIST_ROWS);
         }
         self.select();
+    }
+
+    /// Goes back to `cursor`, once its rows are read.
+    pub fn go_back(&mut self, cursor: RowCursor) {
+        let view = self.view();
+        if self.shown.as_ref().is_some_and(|shown| shown.key.view != view) {
+            self.back = Some((view, cursor));
+        }
     }
 
     /// Where the window holds game `id`.

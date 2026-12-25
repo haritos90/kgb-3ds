@@ -10,6 +10,7 @@ use server::state::Kind;
 use ui::model::{FileList, Key, Tab, Top, Touch};
 
 use super::{ended, music, read_ahead, top};
+use crate::nav::typing::Searches;
 use crate::tests::{Bench, FsCall, SpyFs, wait_until, wav};
 use crate::whole::FsExt;
 
