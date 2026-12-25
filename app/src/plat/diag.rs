@@ -1,7 +1,7 @@
 //! Debug readings.
 
 use std::ffi::CStr;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 
 use ctru::os::{self, Version};
 use ctru::prelude::{Hid, KeyPad};
@@ -31,7 +31,7 @@ use ui::lang::capitalized;
 use ui::model::{Facts, Pair, Table, TableRow};
 
 use crate::language;
-use crate::platform::{Battery, Fact, Fixed, Known, PadReading, Panels, Section, Slow};
+use crate::platform::{Battery, Fact, Fixed, Known, PadReading, Panels, Section, Slow, Task};
 
 /// The MCU's state block.
 const MCU_STATE_REGISTER: u8 = 0x7F;
@@ -41,8 +41,8 @@ const MCU_HOME_BYTE: usize = 18;
 const MCU_HOME_UP: u8 = 1 << 1;
 const MCU_PMIC_VENDOR_BYTE: usize = 1;
 const MCU_BATTERY_VENDOR_BYTE: usize = 2;
-/// Frames between two MCU reads.
-const MCU_FRAMES: u32 = 6;
+/// Frames of the button test between two readings.
+const PAD_FRAMES: u32 = 6;
 /// The MCU adds this to its major version.
 const MCU_MAJOR_OFFSET: u8 = 0x10;
 const VOLTS_PER_STEP: f32 = 5.0 / 256.0;
@@ -148,6 +148,17 @@ fn volume() -> Option<u8> {
     let percent = |step: u8| (u32::from(step.min(VOLUME_STEPS)) * 100 / u32::from(VOLUME_STEPS)) as u8;
     // SAFETY: the pointer is to a live local.
     (unsafe { HIDUSER_GetSoundVolume(&raw mut value) } >= 0).then(|| percent(value))
+}
+
+/// HOME and the volume, for the button test.
+static IS_HOME_HELD: AtomicBool = AtomicBool::new(false);
+static VOLUME: AtomicU8 = AtomicU8::new(0);
+
+/// Reads what the button test cannot see in shared memory.
+pub(super) fn read_pad(has_mcu: bool) {
+    let is_home_held = has_mcu && mcu_state().is_some_and(|state| state[MCU_HOME_BYTE] & MCU_HOME_UP == 0);
+    IS_HOME_HELD.store(is_home_held, Ordering::Relaxed);
+    VOLUME.store(volume().unwrap_or(0), Ordering::Relaxed);
 }
 
 /// Dashes, until the readings arrive.
@@ -287,10 +298,9 @@ pub fn unread_fixed() -> Fixed {
 impl Plat {
     /// The controls right now, for the button test.
     pub fn sample(&self, hid: &Hid) -> PadReading {
-        static TICK: AtomicU32 = AtomicU32::new(0);
-        static HOME: AtomicBool = AtomicBool::new(false);
-        if self.has_mcu && TICK.fetch_add(1, Ordering::Relaxed).is_multiple_of(MCU_FRAMES) {
-            HOME.store(mcu_state().is_some_and(|state| state[MCU_HOME_BYTE] & MCU_HOME_UP == 0), Ordering::Relaxed);
+        static FRAME: AtomicU32 = AtomicU32::new(0);
+        if FRAME.fetch_add(1, Ordering::Relaxed).is_multiple_of(PAD_FRAMES) {
+            self.standing.order(Task::Pad);
         }
         let held = hid.keys_held();
         let mut stick = circlePosition::default();
@@ -303,8 +313,8 @@ impl Plat {
             stick: (stick.dx, stick.dy),
             touch: held.contains(KeyPad::TOUCH).then(|| hid.touch_position()),
             slider: slider(),
-            volume: volume().unwrap_or(0),
-            is_home_held: HOME.load(Ordering::Relaxed),
+            volume: VOLUME.load(Ordering::Relaxed),
+            is_home_held: IS_HOME_HELD.load(Ordering::Relaxed),
             motion: motion::read(),
         }
     }

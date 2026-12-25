@@ -16,18 +16,20 @@ pub enum Task {
     /// Sends the ordered speed.
     Speed,
     Lid,
+    /// Reads HOME and the volume for the button test.
+    Pad,
     Status,
     Card,
 }
 
 impl Task {
     /// The first one due goes first.
-    const ALL: [Task; 5] = [Task::Light, Task::Speed, Task::Lid, Task::Status, Task::Card];
+    const ALL: [Task; 6] = [Task::Light, Task::Speed, Task::Lid, Task::Pad, Task::Status, Task::Card];
 
     /// How often it runs unasked; whole multiples share a wake.
     const fn every(self) -> Option<Duration> {
         match self {
-            Task::Light | Task::Speed => None,
+            Task::Light | Task::Speed | Task::Pad => None,
             Task::Lid => Some(LID_EVERY),
             Task::Status | Task::Card => Some(POLL),
         }

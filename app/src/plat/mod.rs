@@ -379,6 +379,7 @@ impl Plat {
             Task::Light => power::send_light(),
             Task::Speed => power::send_speed(),
             Task::Lid => status.sample_lid(Instant::now(), is_lid_open),
+            Task::Pad => diag::read_pad(has_mcu),
             Task::Status => {
                 status.sample(|wants, connects, prior| read_status(wants, connects, prior, has_mcu));
                 crate::nav::mark_finished();

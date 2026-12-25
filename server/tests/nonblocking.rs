@@ -168,6 +168,8 @@ const PLATFORM_PATTERNS: &[&str] = &[
     "speed_up_at_start(",
     "send_light(",
     "send_speed(",
+    "read_pad(",
+    ".sample_lid(",
     "plat::is_wifi_up(",
     "plat::connect_wifi(",
     "plat::stay_connected(",
@@ -222,6 +224,36 @@ const PLATFORM_PATTERNS: &[&str] = &[
     ".script_clash(",
     "self.installer().",
     "app.installer().",
+];
+
+/// Functions of `app/src/plat/` that the screen thread calls each frame.
+const ORDERING_FUNCTIONS: &[(&str, &str)] = &[
+    ("diag.rs", "sample"),
+    ("mod.rs", "pass"),
+    ("mod.rs", "poll_status"),
+    ("mod.rs", "poll_lid"),
+    ("mod.rs", "lid_since"),
+    ("power.rs", "order_light"),
+    ("power.rs", "order_speed"),
+    ("power.rs", "take_light_answer"),
+];
+
+/// Service calls, and the functions around them.
+const SERVICE_PATTERNS: &[&str] = &[
+    "MCUHWC_",
+    "HIDUSER_",
+    "PTMU_",
+    "GSPLCD_",
+    "osSetSpeedupEnable",
+    "mcu_state(",
+    "volume()",
+    "read_pad(",
+    "with_lcd(",
+    " light(",
+    ".send(",
+    "send_light(",
+    "send_speed(",
+    "read_status(",
 ];
 
 /// What `Sources` answers from memory, on any thread.
@@ -347,6 +379,17 @@ fn main_ui_does_not_call_blocking_platform_or_installer_methods() {
     let park = strip_comments_and_strings(&fs::read_to_string(root().join("server/src/install/park.rs")).unwrap());
     let (open, end) = find_function_body(&park, "expire_cancelled").expect("Installer::expire_cancelled");
     assert!(!park[open..end].contains("self.expire("), "expire_cancelled must wake InstallQueue");
+}
+
+#[test]
+fn the_screen_thread_orders_service_calls_and_makes_none() {
+    for (file, name) in ORDERING_FUNCTIONS {
+        let code = fs::read_to_string(root().join("app/src/plat").join(file)).unwrap();
+        let code = strip_comments_and_strings(&code);
+        let (open, end) = find_function_body(&code, name).expect(name);
+        let found = hits(&code[open..end], SERVICE_PATTERNS);
+        assert!(found.is_empty(), "{file}: `{name}` waits for a service: {found:#?}");
+    }
 }
 
 #[test]

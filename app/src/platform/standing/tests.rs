@@ -337,7 +337,7 @@ fn a_panic_or_a_hung_call_brings_a_new_thread() {
         move |task| match task {
             Task::Lid => assert!(lids.fetch_add(1, Ordering::AcqRel) > 0, "simulated panic"),
             Task::Status => gate.pass(),
-            Task::Light | Task::Speed | Task::Card => {}
+            Task::Light | Task::Speed | Task::Pad | Task::Card => {}
         }
     };
     let (start, pass) = (Instant::now(), |now| standing.pass(&hires, now, run));
