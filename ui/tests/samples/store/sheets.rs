@@ -6,7 +6,7 @@ use ui::model::{
     BottomScreen, CONFIRM_KEY, Choice, Command, FactGroup, Hint, Key, Line, PICK_KEY, Pair, Prompt, StoreDetail,
     StoreFilter, StoreItem, StoreSection, Tone, TopScreen,
 };
-use ui::screens::{PROPERTY_ROWS, listed, naming, naming_all, pick_lines, property_rows, sheet_lines};
+use ui::screens::{PROPERTY_ROWS, listed, naming, naming_all, pick_lines, property_rows};
 
 use super::super::title_pages::{group, properties_top};
 use super::super::{capital, fill, language, own, text};
@@ -15,7 +15,7 @@ use super::{apps, panel};
 pub const APP: &str = "Lantern Sync";
 const TITLE: &str = "lantern-sync.cia";
 pub const FILE: &str = "lantern-sync.3dsx";
-const PLACE: &str = "/3ds/lantern/lantern-sync.3dsx";
+pub const PLACE: &str = "/3ds/lantern/lantern-sync.3dsx";
 const HOST: &str = "github.com";
 
 pub fn plain(line: String) -> Line {
@@ -36,7 +36,7 @@ pub fn red(line: String) -> Line {
 }
 
 /// The line `label` naming all of `names`.
-fn named(label: Label, names: &[&str]) -> String {
+pub fn named(label: Label, names: &[&str]) -> String {
     naming(label, names, names.len(), language().locale())
 }
 
@@ -168,7 +168,7 @@ fn many() -> Vec<Choice> {
     names.into_iter().zip(sizes).map(|(name, size)| script(name, size)).collect()
 }
 
-/// An installed app's script, its place left as it is, and what goes with either.
+/// An installed app's script, "Add-ons only", and the add-ons.
 fn add_ons() -> BottomScreen {
     let row = |(name, size, is_on): (&str, &str, bool)| Choice { is_on, key: None, ..script(name, Some(size)) };
     let extras = [
@@ -266,60 +266,8 @@ fn update_none() -> BottomScreen {
     over(sheet(text(Label::PromptUpdateNone), &left, vec![above], (Label::ButtonBack, None)))
 }
 
-/// The removal's sheet, confirmed by `yes` if at all.
-fn removal(lines: Vec<Line>, yes: Option<Label>) -> BottomScreen {
-    let no = if yes.is_some() { Label::ButtonKeep } else { Label::ButtonBack };
-    let asked = sheet(text(Label::PromptRemoveApp), APP, sheet_lines(lines, language()), (no, yes));
-    over(Prompt { is_dangerous: true, ..asked })
-}
-
 pub fn counted(label: Label, count: usize) -> String {
     language().locale().counted(label, count)
-}
-
-fn removes() -> BottomScreen {
-    let lines = vec![
-        plain(named(Label::PlanDeletes, &[FILE, "lantern.cfg", "theme.bin", "splash.bin", "readme.txt"])),
-        muted(counted(Label::PromptModsUndo, 5)),
-        warned(named(Label::RemovalLeft, &["boot.3dsx"])),
-        plain(named(Label::RemovalMoved, &["saves.zip"])),
-        muted(counted(Label::RemovalUnlisted, 3)),
-    ];
-    removal(lines, Some(Label::ButtonRemove))
-}
-
-fn removes_for_good() -> BottomScreen {
-    let lines = vec![
-        plain(named(Label::PlanDeletes, &[FILE, "lantern.cfg"])),
-        Line::alone(counted(Label::PromptModsForever, 2), Tone::Bad),
-    ];
-    removal(lines, Some(Label::ButtonDelete))
-}
-
-fn removes_a_title() -> BottomScreen {
-    removal(vec![warned(language().counted_with(Label::RemovalTitles, 1, &[]))], None)
-}
-
-fn removes_but_changed() -> BottomScreen {
-    let lines = vec![
-        plain(named(Label::PlanDeletes, &[FILE])),
-        muted(counted(Label::PromptModsUndo, 1)),
-        plain(named(Label::RemovalChanged, &["lantern.cfg"])),
-    ];
-    removal(lines, Some(Label::ButtonRemove))
-}
-
-fn removes_but_shared() -> BottomScreen {
-    let lines = vec![
-        plain(named(Label::PlanDeletes, &[FILE])),
-        muted(counted(Label::PromptModsUndo, 1)),
-        plain(named(Label::RemovalShared, &["glow.3gx"])),
-    ];
-    removal(lines, Some(Label::ButtonRemove))
-}
-
-fn removes_nothing() -> BottomScreen {
-    removal(vec![warned(named(Label::RemovalLeft, &["boot.3dsx"]))], None)
 }
 
 pub fn fact(label: Label, value: &str) -> Pair {
@@ -440,54 +388,6 @@ fn update_all_unread_page() -> TopScreen {
     page(&[group(Label::GroupLeftOut, left)], Label::ButtonCancel)
 }
 
-fn removes_page() -> TopScreen {
-    let goes = vec![
-        fact(Label::FactDeletes, PLACE),
-        Pair::new(String::new(), "/3ds/lantern/lantern.cfg"),
-        fact(Label::FactDeletesReplacement, "/3ds/lantern/theme.bin"),
-        fact(Label::FactEmptyFolder, "/3ds/lantern"),
-    ];
-    let moved = fill(Label::JobVersionChange, &["/3ds/lantern/saves.zip", "/backups/saves.zip"]);
-    let stays = vec![
-        fact(Label::FactStartFile, "/boot.3dsx"),
-        fact(Label::FactMoved, &moved),
-        fact(Label::FactNotNoted, &counted(Label::CountFiles, 3)),
-    ];
-    let app = group(Label::GroupHomebrew, vec![fact(Label::GroupApp, APP)]);
-    page(&[app, group(Label::GroupGoes, goes), group(Label::GroupStays, stays)], Label::ButtonKeep)
-}
-
-/// The app alone, then what `label` heads.
-fn removal_page(label: Label, facts: Vec<Pair>, no: Label) -> TopScreen {
-    let app = group(Label::GroupHomebrew, vec![fact(Label::GroupApp, APP)]);
-    page(&[app, group(label, facts)], no)
-}
-
-fn removes_for_good_page() -> TopScreen {
-    let files = vec![fact(Label::FactDeletes, PLACE), Pair::new(String::new(), "/3ds/lantern/lantern.cfg")];
-    removal_page(Label::GroupGoes, files, Label::ButtonKeep)
-}
-
-fn removes_but_changed_page() -> TopScreen {
-    let app = group(Label::GroupHomebrew, vec![fact(Label::GroupApp, APP)]);
-    let stays = group(Label::GroupStays, vec![fact(Label::FactFile, "/3ds/lantern/lantern.cfg")]);
-    page(&[app, group(Label::GroupGoes, vec![fact(Label::FactDeletes, PLACE)]), stays], Label::ButtonKeep)
-}
-
-fn removes_but_shared_page() -> TopScreen {
-    let app = group(Label::GroupHomebrew, vec![fact(Label::GroupApp, APP)]);
-    let stays = group(Label::GroupStays, vec![fact(Label::GroupApp, "Lantern Glow · /luma/plugins/glow.3gx")]);
-    page(&[app, group(Label::GroupGoes, vec![fact(Label::FactDeletes, PLACE)]), stays], Label::ButtonKeep)
-}
-
-fn removes_nothing_page() -> TopScreen {
-    removal_page(Label::GroupStays, vec![fact(Label::FactStartFile, "/boot.3dsx")], Label::ButtonBack)
-}
-
-fn removes_a_title_page() -> TopScreen {
-    removal_page(Label::GroupStays, vec![fact(Label::FactTitleId, "000400000EF1E500")], Label::ButtonBack)
-}
-
 pub fn tops() -> Vec<(&'static str, TopScreen)> {
     vec![
         ("store-run", title_page()),
@@ -504,12 +404,6 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
         ("store-update-all-by-hand", update_all_by_hand_page()),
         ("store-update-all-none", update_none_page()),
         ("store-update-all-unread", update_all_unread_page()),
-        ("store-remove", removes_page()),
-        ("store-remove-no-undo", removes_for_good_page()),
-        ("store-remove-changed", removes_but_changed_page()),
-        ("store-remove-shared", removes_but_shared_page()),
-        ("store-remove-title", removes_a_title_page()),
-        ("store-remove-stays", removes_nothing_page()),
     ]
 }
 
@@ -537,11 +431,5 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         ("store-update-all-by-hand", update_all_by_hand()),
         ("store-update-all-none", update_none()),
         ("store-update-all-unread", update_all_unread()),
-        ("store-remove", removes()),
-        ("store-remove-no-undo", removes_for_good()),
-        ("store-remove-changed", removes_but_changed()),
-        ("store-remove-shared", removes_but_shared()),
-        ("store-remove-title", removes_a_title()),
-        ("store-remove-stays", removes_nothing()),
     ]
 }

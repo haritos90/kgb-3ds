@@ -18,6 +18,7 @@ mod games;
 mod later;
 mod pages;
 mod questions;
+mod removals;
 mod sheets;
 
 /// A section's list as the app builds it.
@@ -145,6 +146,7 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
         pages::tops(),
         questions::tops(),
         sheets::tops(),
+        removals::tops(),
     ]
     .into_iter()
     .flatten()
@@ -161,6 +163,7 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         pages::bottoms(),
         questions::bottoms(),
         sheets::bottoms(),
+        removals::bottoms(),
     ]
     .into_iter()
     .flatten()

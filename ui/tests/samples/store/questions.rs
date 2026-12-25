@@ -1,4 +1,4 @@
-//! The Store's questions before a run and while it goes on.
+//! The Store's questions before and during a run.
 
 use ui::lang::Label;
 use ui::model::{BottomScreen, Command, FactGroup, Key, Line, Pair, Prompt, Tone, TopScreen};
@@ -61,7 +61,7 @@ fn asks_persons() -> BottomScreen {
     asks(Label::PromptReplaceFiles, lines, (Label::ButtonCancel, Label::ButtonReplace), true)
 }
 
-/// A script that also deletes files of another app, one for good.
+/// A script that also deletes another app's files.
 fn asks_theirs() -> BottomScreen {
     let does = language().counted_with(Label::PromptReplacedOrDeleted, 2, &[APP]);
     let lost = red(counted(Label::PromptSomeForever, 1));
@@ -76,7 +76,7 @@ fn asks_words() -> BottomScreen {
     asks_store(vec![plain(own(WORDS)), plain(own("You can add them later."))])
 }
 
-/// Before the run: X leaves it, as B is its No.
+/// Before the run: B is No, X leaves.
 fn asks_store(lines: Vec<Line>) -> BottomScreen {
     let answers = (Label::ButtonNo, Some(Label::ButtonYes));
     let asked = sheet(text(Label::PromptStoreAsks), APP, sheet_lines(lines, language()), answers);

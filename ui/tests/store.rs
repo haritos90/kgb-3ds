@@ -259,7 +259,7 @@ fn inked(canvas: &Canvas, area: Area, color: u32) -> usize {
 
 #[test]
 fn what_goes_is_red_from_its_label_to_its_path() {
-    // Facts begin here, and each row's height; values start past the labels.
+    // Where facts begin, a row's height, and where values start.
     let (top, pitch, label, value) = (30, 16, (16, 100), (130, 200));
     let screen = sample_top("store-run-deletes");
     let Top::Properties(page) = &screen.body else { panic!("no facts") };
