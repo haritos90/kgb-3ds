@@ -110,24 +110,25 @@ mod tests {
     }
 
     /// The colours a job kind wears, by role.
-    fn job_inks(colors: &Palette) -> [u32; 6] {
+    fn job_inks(colors: &Palette) -> [u32; 7] {
         [
             colors.upload_job,
             colors.download_job,
             colors.install_job,
             colors.update_job,
             colors.check_job,
+            colors.scan_job,
             colors.files_job,
         ]
     }
 
-    /// Every kind label fill: six colours, the grey, the warning.
+    /// Every kind label fill: the jobs' colours, grey and warning.
     fn label_fills(colors: &Palette) -> Vec<u32> {
         job_inks(colors).into_iter().chain([colors.muted_text, colors.warning]).collect()
     }
 
     /// The kind of each colour `job_inks` returns, in its order.
-    const JOB_NAMES: [&str; 6] = ["upload", "download", "install", "update", "check", "files"];
+    const JOB_NAMES: [&str; 7] = ["upload", "download", "install", "update", "check", "scan", "files"];
 
     /// An ink, the fill under it, and its name.
     struct Pair {

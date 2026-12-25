@@ -41,7 +41,8 @@ pub(super) fn kind_color(colors: &Palette, kind: Kind) -> u32 {
         Kind::Download => colors.download_job,
         Kind::Install => colors.install_job,
         Kind::Update => colors.update_job,
-        Kind::Check | Kind::Hash | Kind::Scan => colors.check_job,
+        Kind::Check => colors.check_job,
+        Kind::Hash | Kind::Scan => colors.scan_job,
         Kind::Files | Kind::Delete | Kind::Copy | Kind::Move | Kind::Rename | Kind::NewFolder => colors.files_job,
         Kind::Queued => colors.muted_text,
         // Removing a title or its newer version is a caution.

@@ -77,9 +77,18 @@ const OVER: [(&str, &str); 17] = [
     ("on_nand", "nand"),
     ("on_error", "error"),
 ];
-/// Kind label fills: six colours, the grey, the warning.
-const JOB_FILLS: [&str; 8] =
-    ["upload_job", "download_job", "install_job", "update_job", "check_job", "files_job", "muted_text", "warning"];
+/// Kind label fills: the jobs' colours, grey and warning.
+const JOB_FILLS: [&str; 9] = [
+    "upload_job",
+    "download_job",
+    "install_job",
+    "update_job",
+    "check_job",
+    "scan_job",
+    "files_job",
+    "muted_text",
+    "warning",
+];
 /// The ink of a kind label's word.
 const JOB_INK: &str = "on_job";
 /// What those fills sit on, and a chosen row.

@@ -257,6 +257,7 @@ main[data-v="activity"] .dmin, main[data-v="log"] .dmin { display: none }
 .ji .k, .tag.ji { background: var(--install-job) }
 .jn .k { background: var(--update-job) }
 .jc .k { background: var(--check-job) }
+.js .k { background: var(--scan-job) }
 .jf .k { background: var(--files-job) }
 .jw .k { background: var(--warning) }
 .ju progress { color: var(--upload-job) }
@@ -264,6 +265,7 @@ main[data-v="activity"] .dmin, main[data-v="log"] .dmin { display: none }
 .ji progress { color: var(--install-job) }
 .jn progress { color: var(--update-job) }
 .jc progress { color: var(--check-job) }
+.js progress { color: var(--scan-job) }
 .jf progress { color: var(--files-job) }
 .jw progress { color: var(--warning) }
 .ar .k, .ar .pc, .ar .dn, .ar .rt, .ar .et, .ar .st, .ar .x { grid-row: 1 / span 2 }
