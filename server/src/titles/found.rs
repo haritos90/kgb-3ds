@@ -4,6 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::homebrew::{self, HomebrewFile};
 use super::launcher::{self, Launcher};
+use super::ready::Readiness;
 use super::rows::{self, News, Row, Section};
 use super::title_type;
 use crate::card::dirs;
@@ -12,6 +13,7 @@ use crate::homebrew::{Release, words};
 use crate::paths;
 use crate::platform::Fs;
 use crate::state::Transfer;
+use crate::title_id::Kind;
 
 /// What the Titles scan reads by itself.
 const SCANNED: &str = "3dsx";
@@ -91,6 +93,7 @@ struct Shown {
     /// Another row names the same file.
     is_shared: bool,
     is_listed: bool,
+    readiness: Option<Readiness>,
 }
 
 impl Shown {
@@ -114,6 +117,7 @@ impl Shown {
             version: None,
             is_shared: false,
             is_listed: false,
+            readiness: None,
         }
     }
 }
@@ -132,6 +136,8 @@ pub struct Installed {
     pub is_shared: bool,
     /// Its launcher's hash is the listed one's.
     pub is_listed: bool,
+    /// Whether it can start; none unless a DS-type app.
+    pub readiness: Option<Readiness>,
 }
 
 /// A path a row names, found on the card.
@@ -260,7 +266,7 @@ fn each(
             }
         }
         proofs.retain(|shown| is_free(at, &shown.proof));
-        installed(at, proofs)
+        installed(at, release, proofs)
     });
     each.collect()
 }
@@ -281,6 +287,7 @@ fn from_row(row: &Row, own: Option<usize>, release: &Release) -> Option<Shown> {
                 version: title_type::told_version(family, Some(release)).map(|version| version.to_string()),
                 is_shared: false,
                 is_listed: false,
+                readiness: family.readiness,
             })
         }
         Row::File { file, news } => {
@@ -296,6 +303,7 @@ fn from_row(row: &Row, own: Option<usize>, release: &Release) -> Option<Shown> {
                 version,
                 is_shared: false,
                 is_listed: false,
+                readiness: None,
             })
         }
         Row::Firm { .. } | Row::Section { .. } | Row::Rom { .. } => None,
@@ -311,8 +319,23 @@ fn is_shown(path: &str, proofs: &[Shown]) -> bool {
     proofs.iter().any(|shown| matches!(&shown.proof, Proof::Scanned(seen) if paths::is_same(seen, path)))
 }
 
+/// Whether `proof` is a program, not an extra's file.
+pub fn shows_program(proof: &Proof) -> bool {
+    match proof {
+        Proof::Title(_) | Proof::Running => true,
+        Proof::Scanned(path) | Proof::Path(path) => homebrew::is_program(path),
+    }
+}
+
+/// Whether only the files of a DS-type app are here.
+pub(crate) fn without_title<'a>(release: &Release, mut proofs: impl Iterator<Item = &'a Proof>) -> Option<Readiness> {
+    // Other apps with a title also come as a file.
+    let has_title = release.ids.iter().any(|id| Kind::of(*id) == Kind::DsiWare);
+    (has_title && !proofs.any(shows_program)).then_some(Readiness::NoTitle)
+}
+
 /// The release at `release`, when any proof shows it.
-fn installed(release: usize, mut proofs: Vec<Shown>) -> Option<Installed> {
+fn installed(at: usize, release: &Release, mut proofs: Vec<Shown>) -> Option<Installed> {
     let is_shared = proofs.iter().all(|shown| shown.is_shared);
     proofs.retain(|shown| shown.is_shared == is_shared);
     let best = proofs.iter().map(|shown| shown.rank).min()?;
@@ -320,8 +343,10 @@ fn installed(release: usize, mut proofs: Vec<Shown>) -> Option<Installed> {
     let standing = deciding().map(|shown| shown.standing).fold(Standing::Unknown, worse);
     let version = deciding().find_map(|shown| shown.version.clone());
     let is_listed = proofs.iter().any(|shown| shown.is_listed);
-    let proofs = proofs.into_iter().map(|shown| shown.proof).collect();
-    Some(Installed { release, proofs, standing, version, is_shared, is_listed })
+    let told = proofs.iter().find_map(|shown| shown.readiness);
+    let proofs: Vec<Proof> = proofs.into_iter().map(|shown| shown.proof).collect();
+    let readiness = told.or_else(|| without_title(release, proofs.iter()));
+    Some(Installed { release: at, proofs, standing, version, is_shared, is_listed, readiness })
 }
 
 /// Whether the Titles scan reads the file at `path` itself.

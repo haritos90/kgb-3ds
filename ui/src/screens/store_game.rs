@@ -25,10 +25,13 @@ fn release(canvas: &mut Canvas, game: &GameDetail) {
 /// The standing, then its title ID or the day listed.
 fn standing(canvas: &mut Canvas, game: &GameDetail) {
     let fact = match game.standing {
-        Standing::Installed | Standing::Update => (Label::FactTitleId, &game.title_id),
-        Standing::Absent | Standing::New | Standing::Listed | Standing::Missing | Standing::Unknown => {
-            (Label::FactAdded, &game.added)
-        }
+        Standing::Installed | Standing::NoFiles | Standing::Update => (Label::FactTitleId, &game.title_id),
+        Standing::Absent
+        | Standing::New
+        | Standing::Listed
+        | Standing::Missing
+        | Standing::NoTitle
+        | Standing::Unknown => (Label::FactAdded, &game.added),
     };
     let fact = Some(fact).filter(|(_, value)| !value.is_empty());
     let (left, base) = status(canvas, game.standing, fact.map(|(label, _)| label));

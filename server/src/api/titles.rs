@@ -8,6 +8,7 @@ use crate::platform::{Media, Power, Title};
 use crate::saves;
 use crate::state::Note;
 use crate::storage::saves::{find as find_game, keeps_save};
+use crate::titles::ready::{Programs, Readiness};
 use crate::titles::{Removal, started, uninstall};
 use crate::version::Version;
 use crate::{region, title_id};
@@ -34,13 +35,15 @@ pub(crate) fn list(runtime: &Runtime, request: &Request, _: &mut Connection, _: 
         runtime.system.forget_titles();
     }
     let titles = runtime.system.titles(request.flag("names"))?;
-    let row = |title: Title, obj: Object| {
+    let programs = Programs::read(runtime.card.as_ref());
+    let row = move |title: Title, obj: Object| {
         let obj = obj
             .string("id", &title_id::hex(title.id).to_string())
             .optional_string("media", title.media.map(Media::as_str))
             .number("version", u64::from(title.version))
             .string("version_text", &Version::of_title(title.version).to_string())
             .bool("launchable", title_id::is_launchable(title.id))
+            .optional_string("state", programs.readiness(title.id).map(Readiness::key))
             .bool("save", keeps_save(&title))
             .number("size", title.size)
             .string("product", &title.product)

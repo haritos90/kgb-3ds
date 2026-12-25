@@ -165,13 +165,14 @@ fn cell_value(canvas: &mut Canvas, value: &CellValue, (x, y, room): (i32, i32, i
     }
 }
 
-/// Year, genres and region from the left, warning at right.
+/// Year, genres and region at left, its state at right.
 fn strip(canvas: &mut Canvas, title_detail: &TitleDetail) {
     let colors = canvas.palette;
     let mut end = HEADER_RIGHT;
-    if let Some(warning) = &title_detail.warning {
-        end -= pill::tag_w(warning);
-        pill::tag(canvas, end, STRIP_TOP, warning, colors.warning, colors.strip_tag);
+    if let Some(state) = &title_detail.state {
+        end -= pill::tag_w(&state.text);
+        let ink = if state.tone == Tone::Warn { colors.warning } else { colors.on_strip_tag };
+        pill::tag(canvas, end, STRIP_TOP, &state.text, ink, colors.strip_tag);
         end -= TAG_GAP;
     }
     let mut kept: Vec<&String> = title_detail.tags.iter().collect();

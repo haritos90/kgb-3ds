@@ -15,6 +15,7 @@ pub mod listing;
 pub mod mods;
 pub mod play_time;
 mod reader;
+pub mod ready;
 pub mod rows;
 mod save;
 pub mod started;
@@ -28,6 +29,7 @@ pub mod unused;
 
 use std::collections::{HashMap, HashSet};
 
+use self::ready::Readiness;
 use crate::catalog::{self, Class, Known};
 use crate::games::{Fact, Facts};
 use crate::platform::{Media, Starts, Title};
@@ -85,6 +87,8 @@ pub struct Family {
     pub installed: Option<u64>,
     /// The version its app's file tells; the title has none.
     pub file_version: Option<Version>,
+    /// Whether it can start; none for all but DS-type apps.
+    pub readiness: Option<Readiness>,
 }
 
 impl Family {

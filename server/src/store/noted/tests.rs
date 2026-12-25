@@ -7,6 +7,7 @@ use crate::bytes::hex;
 use crate::card::{aside_path, dirs};
 use crate::config::{Order, Settings};
 use crate::homebrew::Releases;
+use crate::homebrew::known::TWILIGHT_TITLE;
 use crate::homebrew::tests::{app, published};
 use crate::homebrew::update::digest_of;
 use crate::host::{HostFs, HostSystem};
@@ -23,6 +24,7 @@ use crate::store::{Filter, Standing as Shown};
 use crate::titles::homebrew::HomebrewFile;
 use crate::titles::homebrew::tests::program_by;
 use crate::titles::known_families;
+use crate::titles::ready::Readiness;
 use crate::titles::rows::{outdated, rows};
 use crate::titles::table::KeptTable;
 
@@ -80,17 +82,24 @@ impl Card {
         Notes::default().add(&self.fs, &state, run).unwrap();
     }
 
-    /// How `releases` stand, and the Titles rows that are outdated.
-    fn standings(&self, releases: &[Release], titles: &[Title]) -> (Vec<(Shown, usize)>, usize) {
+    /// The table's apps, and the Titles rows that are outdated.
+    fn apps(&self, releases: &[Release], titles: &[Title]) -> (Apps, usize) {
         std::fs::write(self.root.join(&RELEASES_FILE[1..]), published(releases)).unwrap();
         let state = State::new(Settings::default());
         let job = state.begin(Kind::TitleScan.into(), 0, Reach::Anywhere);
         let table = KeptTable::read(&self.fs, &KeptTable::default(), 100, &job.transfer);
-        let rows = rows(known_families(titles.to_vec()), self.files.clone(), &[], &[], releases, Order::default());
+        let mut families = known_families(titles.to_vec());
+        table.programs.apply(&mut families);
+        let rows = rows(families, self.files.clone(), &[], &[], releases, Order::default());
         let noted = NotedApps::read(&self.fs, &table.releases.releases);
-        let apps = Apps::noted(&table, &noted, &rows);
+        (Apps::noted(&table, &noted, &rows), outdated(&rows))
+    }
+
+    /// How `releases` stand, and the Titles rows that are outdated.
+    fn standings(&self, releases: &[Release], titles: &[Title]) -> (Vec<(Shown, usize)>, usize) {
+        let (apps, outdated) = self.apps(releases, titles);
         let of = |place| apps.app(place).map(|app| (app.standing, app.found.map_or(0, |found| found.proofs.len())));
-        ((0..).map_while(of).collect(), outdated(&rows))
+        ((0..).map_while(of).collect(), outdated)
     }
 
     /// How `releases` stand in the store of `origin`.
@@ -213,6 +222,37 @@ fn a_program_whose_title_is_gone_leaves_data_that_proves_nothing() {
 }
 
 #[test]
+fn a_note_hides_neither_a_missing_title_nor_missing_files() {
+    let program = "/_nds/TWiLightMenu/main.srldr";
+    let card = Card::new("ds-type", &[(program, LATE)]);
+    let on_card = card.root.join(&program[1..]);
+    std::fs::write(&on_card, vec![0; 20 << 10]).unwrap();
+    let menu = Release {
+        ids: vec![TWILIGHT_TITLE],
+        files: vec![program.into()],
+        ..app("TWiLight Menu++", "v27.25.1", "2026-05-01")
+    };
+    let releases = [menu];
+    let title = Title { id: TWILIGHT_TITLE, media: Some(Media::Nand), name: "TWiLight Menu++".into(), ..paddle(0) };
+    let readiness = |titles: &[Title]| {
+        let (apps, _) = card.apps(&releases, titles);
+        apps.app(0).unwrap().found.and_then(|found| found.readiness)
+    };
+    let states = |when: &str| {
+        assert_eq!(readiness(std::slice::from_ref(&title)), Some(Readiness::Ready), "{when}");
+        assert_eq!(readiness(&[]), Some(Readiness::NoTitle), "{when}");
+    };
+    states("no note");
+    let mut placed = card.placed(program);
+    placed.add_title(TWILIGHT_TITLE);
+    card.note(Origin::Table, "TWiLight Menu++", "v27.25.1", "2026-05-01", placed);
+    states("noted");
+    std::fs::remove_file(on_card).unwrap();
+    assert_eq!(readiness(&[title]), Some(Readiness::NoFiles));
+    assert_eq!(readiness(&[]), None, "nothing of it is left");
+}
+
+#[test]
 fn a_program_that_changed_since_the_run_tells_for_itself() {
     let path = "/3ds/Relay.3dsx";
     let releases = [app("Relay", "v3", "2026-05-01")];
@@ -264,6 +304,7 @@ fn an_app_ahead_of_its_table_is_installed_and_no_update() {
         version: None,
         is_shared: false,
         is_listed: false,
+        readiness: None,
     };
     let apps = Apps::new(&Arc::new(releases), 0, vec![found]).with_ahead(&[0]);
     let shown = |filter| apps.narrow(&View { filter, ..View::default() }).shown.len();

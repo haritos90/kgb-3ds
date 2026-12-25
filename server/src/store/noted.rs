@@ -1,13 +1,14 @@
 //! The table's apps as the Store's note proves them.
 
 use super::note::{self, Noted, Offered, Origin};
-use super::{place, words};
+use super::words;
 use crate::homebrew::Release;
 use crate::homebrew::standing::Standing;
 use crate::paths;
 use crate::platform::Fs;
 use crate::titles::Family;
-use crate::titles::found::{Installed, Proof};
+pub use crate::titles::found::shows_program;
+use crate::titles::found::{self as found_apps, Installed, Proof};
 use crate::titles::launcher;
 use crate::titles::rows::{self, Row};
 
@@ -140,7 +141,15 @@ fn correct(
         told.push(Told { release, is_ahead: run.offered == Offered::Older });
         let standing = if is_outdated { Standing::Outdated } else { Standing::Current };
         let version = Some(run.version.clone()).filter(|version| !version.is_empty());
-        let noted = Installed { release, proofs: vec![proof], standing, version, is_shared: false, is_listed: false };
+        let readiness = match proof {
+            Proof::Title(id) => family(rows, id).and_then(|family| family.readiness),
+            Proof::Running | Proof::Scanned(_) | Proof::Path(_) => {
+                let all = at.map_or(&[][..], |at| &found[at].proofs);
+                found_apps::without_title(&releases[release], all.iter().chain([&proof]))
+            }
+        };
+        let proofs = vec![proof];
+        let noted = Installed { release, proofs, standing, version, is_shared: false, is_listed: false, readiness };
         match at {
             Ok(at) => found[at] = joined(noted, std::mem::take(&mut found[at].proofs)),
             Err(at) => found.insert(at, noted),
@@ -186,14 +195,6 @@ impl NotedApps {
         let has_title = |id| family(rows, id).is_some();
         let Corrected { found, told } = correct(&self.apps, found, rows, &has_title, releases);
         (found, told.iter().filter(|app| app.is_ahead).map(|app| app.release).collect())
-    }
-}
-
-/// Whether `proof` is a program, not an extra's file.
-pub fn shows_program(proof: &Proof) -> bool {
-    match proof {
-        Proof::Title(_) | Proof::Running => true,
-        Proof::Scanned(path) | Proof::Path(path) => place::is_program(path),
     }
 }
 

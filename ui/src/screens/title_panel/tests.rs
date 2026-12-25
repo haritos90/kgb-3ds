@@ -92,7 +92,7 @@ fn cells(language: Language, value: &str, widest: &str) -> Vec<TableCell> {
 }
 
 fn detail(card: CardType, cells: Vec<TableCell>) -> TitleDetail {
-    TitleDetail { name: String::new(), description: String::new(), tags: Vec::new(), warning: None, card, cells }
+    TitleDetail { name: String::new(), description: String::new(), tags: Vec::new(), state: None, card, cells }
 }
 
 /// The table alone on the card's fill, in `language`.

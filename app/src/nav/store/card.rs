@@ -8,6 +8,7 @@ use server::store::{self, SortKey};
 use server::time::{self, DateFormat};
 use server::title_id;
 use server::titles::found::{Installed, Proof};
+use server::titles::ready::Readiness;
 use ui::Label;
 use ui::lang::capitalized;
 use ui::model::{FactGroup, Found, Pair, Standing, StoreDetail, StoreRow, Tone};
@@ -26,8 +27,13 @@ fn stars(release: &Release) -> String {
     release.stars.map_or_default(|count| language::count(count.into()))
 }
 
-fn standing(standing: store::Standing) -> Standing {
-    match standing {
+fn standing(app: &App) -> Standing {
+    match (app.standing, app.found.and_then(|found| found.readiness)) {
+        (_, Some(Readiness::NoTitle)) => return Standing::NoTitle,
+        (_, Some(Readiness::NoFiles)) => return Standing::NoFiles,
+        _ => {}
+    }
+    match app.standing {
         store::Standing::Absent => Standing::Absent,
         store::Standing::New => Standing::New,
         store::Standing::Installed | store::Standing::Ahead => Standing::Installed,
@@ -44,7 +50,7 @@ pub fn row(app: App, sort: SortKey, date: DateFormat) -> StoreRow {
     };
     StoreRow {
         name: app.release.name.clone(),
-        standing: standing(app.standing),
+        standing: standing(&app),
         is_starred: sort == SortKey::Stars && app.release.stars.is_some(),
         detail,
         version: latest(app.release).unwrap_or_default(),
@@ -82,7 +88,7 @@ pub fn detail(app: App, date: DateFormat) -> StoreDetail {
         is_newest,
         day: day(release, date),
         description: release.description.clone(),
-        standing: standing(app.standing),
+        standing: standing(&app),
         found: found.and_then(place),
         doing: None,
         icon: None,

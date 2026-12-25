@@ -8,6 +8,7 @@ use server::store::CheckState;
 use server::store::homebrew::Apps;
 use server::store::shelf::Share;
 use server::titles::found::{Installed, Proof};
+use server::titles::ready::Readiness;
 
 use crate::fixture::Fixture;
 use crate::store::{number, refuses, store_turn};
@@ -39,17 +40,18 @@ fn apps() -> Apps {
     ];
     let filler = |at: usize| release(&format!("Kite {at:03}"), "Lena Brook", "2026-01-02", &["game"], Some(at as u32));
     releases.extend((0..FILLERS).map(filler));
-    let found = |release, proof, standing, version: Option<&str>| Installed {
+    let found = |release, proof, standing, version: Option<&str>, readiness| Installed {
         release,
         proofs: vec![proof],
         standing,
         version: version.map(String::from),
         is_shared: false,
         is_listed: false,
+        readiness,
     };
     let here = vec![
-        found(0, Proof::Title(FERRY), Standing::Outdated, Some("2.3.0")),
-        found(1, Proof::Path("/HarborSync.nds".into()), Standing::Unknown, None),
+        found(0, Proof::Title(FERRY), Standing::Outdated, Some("2.3.0"), None),
+        found(1, Proof::Path("/HarborSync.nds".into()), Standing::Unknown, None, Some(Readiness::NoTitle)),
     ];
     releases.iter_mut().filter(|release| release.name == "Kite 007").for_each(|release| release.added = Some(0));
     Apps::new(&Arc::new(Releases { releases, skipped: 0 }), 1, here)
@@ -114,8 +116,8 @@ fn before_the_console_tells_its_apps_the_answer_is_loading() {
 fn a_row_carries_what_the_page_shows() {
     let fixture = console();
     let answer = asked(&fixture, "filter=installed");
-    let ferry = r#"{"key":"0000000000000000000000000000000c","name":"Ferry Backup","author":"Dara Quill","version":"v2.4.1","installed":"2.3.0","released":"2026-08-03","stars":211,"licence":"MIT","categories":["utility","save-tool"],"standing":"update","title":"000400000F7A0100","file":null,"description":"Ferry Backup, made up."}"#;
-    let harbor = r#"{"key":"0000000000000000000000000000000d","name":"Harbor \"Sync\"","author":"Ivo Penn","version":"v2.4.1","installed":null,"released":null,"stars":null,"licence":"MIT","categories":["utility"],"standing":"installed","title":null,"file":"/HarborSync.nds","description":"Harbor \"Sync\", made up."}"#;
+    let ferry = r#"{"key":"0000000000000000000000000000000c","name":"Ferry Backup","author":"Dara Quill","version":"v2.4.1","installed":"2.3.0","released":"2026-08-03","stars":211,"licence":"MIT","categories":["utility","save-tool"],"standing":"update","state":null,"title":"000400000F7A0100","file":null,"description":"Ferry Backup, made up."}"#;
+    let harbor = r#"{"key":"0000000000000000000000000000000d","name":"Harbor \"Sync\"","author":"Ivo Penn","version":"v2.4.1","installed":null,"released":null,"stars":null,"licence":"MIT","categories":["utility"],"standing":"installed","state":"title_missing","title":null,"file":"/HarborSync.nds","description":"Harbor \"Sync\", made up."}"#;
     let head = r#"{"state":"current","table":true,"total":120,"matched":2,"counts":{"all":120,"installed":2,"updates":1,"new":1,"essentials":0},"categories":[{"name":"save-tool","apps":1},{"name":"utility","apps":2}],"first":0,"apps":"#;
     assert_eq!(answer, format!("{head}[{ferry},{harbor}]}}"));
 }

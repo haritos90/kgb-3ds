@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use super::found::{self, Installed, Placed, Shared};
 use super::launcher::Launcher;
+use super::ready::Programs;
 use super::rows::Row;
 use crate::homebrew::Releases;
 use crate::platform::Fs;
@@ -31,6 +32,8 @@ pub struct KeptTable {
     pub placed: Placed,
     /// The homebrew launcher, when it is one the table lists.
     launcher: Option<Launcher>,
+    /// What DS-type titles start from the card.
+    pub programs: Programs,
     stamp: Option<Stamp>,
 }
 
@@ -48,7 +51,7 @@ impl KeptTable {
         };
         let launcher = Launcher::read(fs, known.launcher.as_ref());
         let placed = Placed::read(fs, &releases.releases, &shared, launcher.as_ref(), job);
-        KeptTable { read_at: now, placed, releases, shared, launcher, stamp }
+        KeptTable { read_at: now, placed, releases, shared, launcher, programs: Programs::read(fs), stamp }
     }
 
     /// The table's apps on the console, from `rows` and files.

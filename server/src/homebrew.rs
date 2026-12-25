@@ -23,6 +23,8 @@ use crate::time::{self, DAY_SECONDS};
 
 /// Most bytes of the table, with room to grow.
 pub const MAX_TABLE_BYTES: usize = 1 << 18;
+/// Kinds of files that are a program each.
+const PROGRAMS: &[&str] = &["3dsx", "nds", "dsi", "cia", "firm"];
 /// The columns read, wherever the header puts them.
 const COLUMNS: [&str; 12] = [
     "name",
@@ -55,6 +57,11 @@ const DAY_DASHES: [usize; 2] = [4, 7];
 
 /// The longest description kept.
 const MOST_DESCRIPTION_BYTES: usize = 1024;
+
+/// Whether the file `path` is a program.
+pub fn is_program(path: &str) -> bool {
+    paths::has_extension(path, PROGRAMS)
+}
 
 /// Whether `text` is a SHA-256 in hex, in either case.
 fn is_sha256_hex(text: &str) -> bool {

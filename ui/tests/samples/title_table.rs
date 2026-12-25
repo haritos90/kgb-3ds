@@ -2,7 +2,8 @@
 
 use ui::lang::Label;
 use ui::model::{
-    Attribute, BottomScreen, CardType, CellValue, Letter, Part, TableCell, TitleDetail, TitleFilter, TitlePanel, Tone,
+    Attribute, BottomScreen, CardType, CellValue, Letter, Line, Part, TableCell, TitleDetail, TitleFilter, TitlePanel,
+    Tone,
 };
 use ui::screens::{card_widest, part_value_fits};
 
@@ -126,7 +127,7 @@ pub(super) struct Card {
     name: String,
     description: String,
     tags: Vec<String>,
-    warning: Option<String>,
+    state: Option<Line>,
     values: Vec<(Attribute, CellValue)>,
     parts: [Part; 3],
 }
@@ -139,7 +140,7 @@ impl Card {
             name: own(name),
             description: String::new(),
             tags: Vec::new(),
-            warning: None,
+            state: None,
             values: Vec::new(),
             parts: [Part::Absent; 3],
         }
@@ -161,8 +162,8 @@ impl Card {
         self
     }
 
-    pub(super) fn warning(mut self, warning: Label) -> Card {
-        self.warning = Some(text(warning));
+    pub(super) fn state(mut self, label: Label, tone: Tone) -> Card {
+        self.state = Some(Line::new(text(label), tone));
         self
     }
 
@@ -220,7 +221,7 @@ impl Card {
             name: self.name,
             description: self.description,
             tags: self.tags,
-            warning: self.warning,
+            state: self.state,
             card: self.kind,
         }
     }

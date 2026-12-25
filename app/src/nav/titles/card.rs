@@ -9,11 +9,12 @@ use server::platform::{Items, Media, Title};
 use server::time::{self, DateFormat};
 use server::title_id::{self, Kind};
 use server::titles::Family;
+use server::titles::ready::Readiness;
 use server::titles::rows::News;
 use server::titles::title_type::{self, TitleType};
 use server::version::Version;
 use ui::Label;
-use ui::model::{Attribute, CardType, CellValue, Letter, Part, TableCell, TitleDetail, Tone};
+use ui::model::{Attribute, CardType, CellValue, Letter, Line, Part, TableCell, TitleDetail, Tone};
 use ui::screens;
 
 use super::panel::{self, Look, NONE, PENDING};
@@ -120,7 +121,7 @@ impl Offer {
             name,
             description: String::new(),
             tags: Vec::new(),
-            warning: None,
+            state: None,
             card: self.card,
             cells: self.cells(date),
         }
@@ -381,6 +382,19 @@ fn title_offer(family: &Family, look: &Look, news: &News, release: Option<&Relea
         .with(Attribute::Latest, newer(news, release))
 }
 
+fn warned(label: Label) -> Line {
+    Line::new(language::string(label), Tone::Warn)
+}
+
+/// What keeps a DS-type app from starting.
+fn state(family: &Family) -> Option<Line> {
+    match family.readiness? {
+        Readiness::Ready => None,
+        Readiness::NoTitle => Some(warned(Label::StoreStandingNoTitle)),
+        Readiness::NoFiles => Some(warned(Label::StoreStandingNoFiles)),
+    }
+}
+
 /// The card: name, line under it, pills and table.
 fn title_detail(offer: Offer, family: &Family, look: &Look, date: DateFormat) -> TitleDetail {
     let is_app = family.class == Class::Homebrew;
@@ -391,7 +405,7 @@ fn title_detail(offer: Offer, family: &Family, look: &Look, date: DateFormat) ->
     TitleDetail {
         description,
         tags: if has_tags { tags(family.table.as_ref(), &look.region) } else { Vec::new() },
-        warning: gone.map(|_| language::string(Label::StateGameFileMissing)),
+        state: gone.map(|_| warned(Label::StateGameFileMissing)).or_else(|| state(family)),
         ..offer.detail(name, date)
     }
 }

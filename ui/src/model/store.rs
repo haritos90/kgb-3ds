@@ -84,6 +84,10 @@ pub enum Standing {
     /// Not installed; in the store since the last look.
     New,
     Installed,
+    /// Only its files are here: its title is not installed.
+    NoTitle,
+    /// Installed; the files it starts are gone.
+    NoFiles,
     /// Installed; the store holds a newer version.
     Update,
     /// Not installed; on the Play later list.
@@ -95,12 +99,19 @@ pub enum Standing {
 }
 
 impl Standing {
+    /// Whether a row says it in words.
+    pub(crate) fn is_told(self) -> bool {
+        matches!(self, Standing::NoTitle | Standing::NoFiles)
+    }
+
     /// The words that name it.
     pub fn label(self) -> Label {
         match self {
             Standing::Absent => Label::StoreStandingAbsent,
             Standing::New => Label::StoreStandingNew,
             Standing::Installed => Label::StoreStandingInstalled,
+            Standing::NoTitle => Label::StoreStandingNoTitle,
+            Standing::NoFiles => Label::StoreStandingNoFiles,
             Standing::Update => Label::StoreStandingUpdate,
             Standing::Listed => Label::StoreStandingListed,
             Standing::Missing => Label::StoreStandingMissing,

@@ -182,15 +182,15 @@ fn a_dsiware_code_is_its_ids_low_half() {
 fn an_icon_shows_its_game_files_code_and_the_dash_once_it_is_gone() {
     assert_eq!(value(&card_of(vec![icon(Some(true))]), Attribute::Code), plain(KART_CODE));
     let gone = card_of(vec![icon(Some(false))]);
-    assert_eq!((value(&gone, Attribute::Code), gone.warning.is_some()), (dash(), true));
+    assert_eq!((value(&gone, Attribute::Code), gone.state.is_some()), (dash(), true));
 }
 
 #[test]
 fn an_icon_whose_game_file_is_gone_carries_the_pill() {
-    let missing = language::string(Label::StateGameFileMissing);
-    assert_eq!(card_of(vec![icon(Some(false))]).warning, Some(missing));
-    assert_eq!(card_of(vec![icon(Some(true))]).warning, None);
-    assert_eq!(card_of(vec![icon(None)]).warning, None);
+    let missing = Line::new(language::string(Label::StateGameFileMissing), Tone::Warn);
+    assert_eq!(card_of(vec![icon(Some(false))]).state, Some(missing));
+    assert_eq!(card_of(vec![icon(Some(true))]).state, None);
+    assert_eq!(card_of(vec![icon(None)]).state, None);
 }
 
 #[test]

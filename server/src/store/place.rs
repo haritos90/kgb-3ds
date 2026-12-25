@@ -6,6 +6,7 @@ use super::words::{is_hidden, named};
 use crate::card::dirs;
 use crate::card::{TITLE_DATA, former};
 use crate::failure::{Failure, Fault};
+pub use crate::homebrew::is_program;
 use crate::paths;
 use crate::title_id;
 
@@ -31,8 +32,6 @@ const PATCHES: &str = "/luma/titles";
 const CHEATS: &str = "/cheats";
 /// Folders whose every change is named first.
 const NAMED: [&str; 3] = [LUMA, "/gm9", "/private"];
-/// Kinds of files that are a program each.
-const PROGRAMS: &[&str] = &["3dsx", "nds", "dsi", "cia", "firm"];
 /// Start-up programs, by extension; the second is its short form.
 const PROGRAM: [&str; 2] = ["firm", "fir"];
 /// What the console starts first: no removal takes them.
@@ -43,11 +42,6 @@ const LUMA_CONFIG: &str = "/luma/config.ini";
 /// The refusal of `path`, which the detail names.
 fn refused(path: &str) -> Fault {
     Fault { failure: Failure::ScriptPath, detail: Some(named(path)) }
-}
-
-/// Whether the file `path` is a program.
-pub fn is_program(path: &str) -> bool {
-    paths::has_extension(path, PROGRAMS)
 }
 
 /// Whether `path` is `folder` or inside it.

@@ -13,6 +13,7 @@ use super::parts::Rect;
 use super::pill::{self, TAG_HEIGHT};
 use super::search;
 use super::select::{self, Band};
+use super::store_card::standing_tone;
 use super::store_panel::chip_label;
 use super::title_list::{self, ICON_SIDE};
 use super::top_list::{Note, Pill, Pills, backdrop, changed_rows, empty, pill_run, row_area, strip};
@@ -148,6 +149,7 @@ fn standing(canvas: &mut Canvas, x: i32, y: i32, row: &StoreRow) {
         Standing::Absent | Standing::Unknown => return,
         Standing::New => return canvas.circle(x + MARK_SIDE / 2, y + MARK_SIDE / 2, DOT_RADIUS, colors.accent),
         Standing::Installed => (ink::CHECK, colors.tone(Tone::Good)),
+        Standing::NoTitle | Standing::NoFiles => (ink::CROSS, colors.tone(Tone::Warn)),
         Standing::Update => (ink::UPDATE, colors.tone(Tone::Warn)),
         Standing::Listed | Standing::Missing => (ink::LATER, colors.accent),
     };
@@ -167,10 +169,12 @@ enum Columns {
 
 /// A row's right columns; where the last of them starts.
 fn facts(canvas: &mut Canvas, y: i32, columns: Columns, row: &StoreRow) -> i32 {
-    if let Some(doing) = &row.doing {
-        let pen = Text::Detail.inked(canvas.palette.tone(doing.tone));
-        let (base, room) = (middle_baseline(pen, y, LIST_ROW_HEIGHT), VERSION_ROOM + COLUMN_GAP + FACT_ROOM);
-        return put_right(canvas, pen, LIST_RIGHT, base, room, &doing.text) - COLUMN_GAP;
+    let standing = || (canvas.label(row.standing.label()), standing_tone(row.standing));
+    let doing = row.doing.as_ref().map(|doing| (doing.text.as_str(), doing.tone));
+    if let Some((text, tone)) = doing.or_else(|| row.standing.is_told().then(standing)) {
+        let pen = Text::Detail.inked(canvas.palette.tone(tone));
+        let room = VERSION_ROOM + COLUMN_GAP + FACT_ROOM;
+        return put_right(canvas, pen, LIST_RIGHT, middle_baseline(pen, y, LIST_ROW_HEIGHT), room, text) - COLUMN_GAP;
     }
     let base = middle_baseline(Text::Caption, y, LIST_ROW_HEIGHT);
     // A version to update to stands out, with its day.

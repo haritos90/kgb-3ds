@@ -19,6 +19,7 @@ use crate::store::{self, Counts, Filter, Section, Sort, SortKey};
 use crate::time::{self, DateFormat};
 use crate::title_id;
 use crate::titles::found::Proof;
+use crate::titles::ready::Readiness;
 
 /// The most rows one answer holds.
 const WINDOW_MAX: usize = 100;
@@ -189,6 +190,7 @@ fn app(app: &App, obj: Object) -> Object {
         .string("licence", &licence(&release.licence))
         .strings("categories", &release.categories)
         .string("standing", standing.key())
+        .optional_string("state", found.and_then(|found| found.readiness).map(Readiness::key))
         .optional_string("title", title.as_deref())
         .optional_string("file", file)
         .string("description", &release.description)

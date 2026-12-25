@@ -228,11 +228,29 @@ fn long_list() -> Listing {
     listing
 }
 
+/// A DS-type app that cannot start as it is.
+fn broken_card(standing: Standing) -> StoreDetail {
+    let (installed, found) = if standing == Standing::NoTitle {
+        ("", Found::File(own("/_nds/Gearbox/main.srldr")))
+    } else {
+        ("2.4.1", Found::Title(own("00048004474B4541")))
+    };
+    StoreDetail { standing, installed: own(installed), found: Some(found), ..update_card() }
+}
+
 /// Two apps on their way, one at `doing`.
 fn arriving(doing: Line) -> Listing {
     let mut listing = list(Sort::Name, 3);
     listing.rows[3].doing = Some(doing);
     listing.rows[4].doing = Some(Line::new(text(Label::JobQueued), Tone::Muted));
+    listing
+}
+
+/// Two DS-type apps that cannot start as they are.
+fn broken() -> Listing {
+    let mut listing = list(Sort::Name, 3);
+    listing.rows[3].standing = Standing::NoTitle;
+    listing.rows[4].standing = Standing::NoFiles;
     listing
 }
 
@@ -276,6 +294,7 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
         ("store-list-long", long_list().top()),
         ("store-list-doing", arriving(doing(Label::JobDownloading, 45)).top()),
         ("store-list-asking", arriving(asks()).top()),
+        ("store-list-broken", broken().top()),
         ("store-list-unlisted", unlisted().top()),
         ("store-list-unlisted-installed", unlisted_installed.top()),
     ]
@@ -295,6 +314,8 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         ("store-panel-file", all(file_card(), 122)),
         ("store-panel-doing", all(StoreDetail { doing: Some(doing(Label::JobDownloading, 45)), ..update_card() }, 124)),
         ("store-panel-asking", all(StoreDetail { doing: Some(asks()), ..update_card() }, 124)),
+        ("store-panel-no-title", all(broken_card(Standing::NoTitle), 124)),
+        ("store-panel-no-files", all(broken_card(Standing::NoFiles), 124)),
         ("store-panel-new", all(new_card(), 126)),
         ("store-panel-long", all(long_card(), 121)),
         ("store-panel-unlisted", all(StoreDetail { standing: Standing::Unknown, ..plain_card() }, 125)),

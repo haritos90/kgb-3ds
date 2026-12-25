@@ -12,6 +12,7 @@ use crate::host::HostFs;
 use crate::platform::{Media, Title};
 use crate::state::{Kind, Reach, State};
 use crate::titles::homebrew::tests::program_by;
+use crate::titles::ready::Programs;
 use crate::titles::rows::rows;
 use crate::titles::{Family, known_families as families};
 use crate::version::Version;
@@ -305,6 +306,32 @@ fn the_four_known_apps_are_found_their_own_way() {
         ("TWiLight Menu++", menu, Standing::Current, Some("27.25.1")),
     ];
     assert_found(&fs, twilight, Vec::new(), &firms, &expected);
+}
+
+/// How the releases stand with `titles`, Paddle's file and `fs`.
+fn readiness(fs: &HostFs, titles: &[Title]) -> Vec<(String, Option<Readiness>)> {
+    let releases = releases();
+    let mut listed = families(titles.to_vec());
+    Programs::read(fs).apply(&mut listed);
+    let listed = rows(listed, vec![homebrew("/3ds/Paddle.3dsx", LATE)], &[], &[], &releases, Order::default());
+    let found = found(&placed(fs, &releases), &listed, &releases, &Shared::of(&releases));
+    found.into_iter().map(|app| (releases[app.release].name.clone(), app.readiness)).collect()
+}
+
+#[test]
+fn a_ds_type_app_stands_as_its_title_and_its_files_are_there() {
+    let program = "/_nds/TWiLightMenu/main.srldr";
+    let fs = card("ds-type", &[(program, EARLY), ("/3ds/Paddle.3dsx", LATE)]);
+    std::fs::write(root("ds-type").join(&program[1..]), vec![0; 20 << 10]).unwrap();
+    let title = Title { media: Some(Media::Nand), ..title(known::TWILIGHT_TITLE, "TWiLight Menu++", 0) };
+    let paddle = ("Paddle".to_string(), None);
+    let menu = |state| ("TWiLight Menu++".to_string(), Some(state));
+    let installed = std::slice::from_ref(&title);
+    assert_eq!(readiness(&fs, installed), [paddle.clone(), menu(Readiness::Ready)]);
+    assert_eq!(readiness(&fs, &[]), [paddle.clone(), menu(Readiness::NoTitle)], "its title was removed");
+    std::fs::remove_file(root("ds-type").join(&program[1..])).unwrap();
+    assert_eq!(readiness(&fs, installed), [paddle.clone(), menu(Readiness::NoFiles)], "its files were deleted");
+    assert_eq!(readiness(&fs, &[]), [paddle], "nothing of it is left");
 }
 
 #[test]

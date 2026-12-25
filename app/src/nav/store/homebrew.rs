@@ -9,6 +9,7 @@ use server::store::note::Origin;
 use server::store::words::named;
 use server::store::{Counts, Filter, Section, Sort, Standing};
 use server::titles::homebrew;
+use server::titles::ready::Readiness;
 use ui::screens::STORE_LIST_ROWS;
 
 use super::Chosen;
@@ -48,9 +49,16 @@ impl Running {
     }
 }
 
+/// Whether only another install makes `app` start.
+pub fn is_broken(app: &App) -> bool {
+    app.found.and_then(|found| found.readiness).is_some_and(Readiness::is_broken)
+}
+
 /// What a sheet needs of `app`.
 pub fn wanted(app: App<'_>, running: Running) -> Wanted {
-    let App { release, standing, found, .. } = app;
+    let App { release, found, .. } = app;
+    // Mending it is no second install.
+    let standing = if is_broken(&app) { Standing::Absent } else { app.standing };
     let told = if release.app.is_empty() { Told::Nowhere } else { Told::File(release.app.clone()) };
     Wanted {
         origin: Origin::Table,

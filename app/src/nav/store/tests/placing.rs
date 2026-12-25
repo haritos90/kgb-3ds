@@ -1,6 +1,7 @@
 //! Installs, updates and removals from the Store, on made-up sites.
 
 mod add_ons;
+mod broken;
 mod by_hand;
 pub(super) mod deeds;
 mod every;

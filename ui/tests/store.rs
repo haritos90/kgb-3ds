@@ -301,6 +301,7 @@ fn marks_name_the_standing_by_section_in_every_theme() {
         for name in [
             "store-list",
             "store-list-unlisted",
+            "store-list-broken",
             "store-games-list",
             "store-games-later",
             "store-games-later-installed",
@@ -315,7 +316,7 @@ fn marks_name_the_standing_by_section_in_every_theme() {
                 let area = (MARK_LEFT, top, MARK_SIDE, ROW_HEIGHT);
                 let ink = match row.standing {
                     Standing::Installed => Some(colors.success),
-                    Standing::Update => Some(colors.warning),
+                    Standing::Update | Standing::NoTitle | Standing::NoFiles => Some(colors.warning),
                     Standing::New | Standing::Listed | Standing::Missing => Some(colors.accent),
                     Standing::Absent | Standing::Unknown => None,
                 };

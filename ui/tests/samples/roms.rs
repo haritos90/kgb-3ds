@@ -256,7 +256,7 @@ pub(super) fn forwarder(is_there: bool) -> BottomScreen {
         .with(Attribute::Publisher, plain("Nintendo"))
         .with(Attribute::Code, plain(if is_there { "ADKE" } else { "" }))
         .played(is_there.then_some((340, 21, "2026-11-24")));
-    let table = if is_there { table } else { table.warning(Label::StateGameFileMissing) };
+    let table = if is_there { table } else { table.state(Label::StateGameFileMissing, Tone::Warn) };
     titles_bottom(table_panel(table, TitleFilter::DsGames, "6 of 16"))
 }
 

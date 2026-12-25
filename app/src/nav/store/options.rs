@@ -11,7 +11,7 @@ use ui::Label;
 use ui::model::{Bottom, Command, Key, List, Menu, MenuRow, Opens, Pager, Place, StoreSection, Tone};
 use ui::screens::{MENU_WINDOW, STORE_LIST_ROWS};
 
-use super::homebrew::{Running, wanted};
+use super::homebrew::{Running, is_broken, wanted};
 use super::orders::{Told, Wanted};
 use super::reading::Line;
 use super::sheet::{Every, Forget, Kind, Remove, Run};
@@ -276,7 +276,7 @@ impl State {
 
     /// Install, Update or Install again, as the app stands.
     fn run_label(&self) -> Label {
-        match self.acted().map(|app| app.standing) {
+        match self.acted().filter(|app| !is_broken(app)).map(|app| app.standing) {
             Some(Standing::Installed | Standing::Ahead) => Label::StoreInstallAgain,
             Some(Standing::Update) => Label::StoreUpdate,
             Some(Standing::Absent | Standing::New | Standing::Unknown) | None => Label::StoreInstall,

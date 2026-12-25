@@ -2320,6 +2320,8 @@ control_player	BOLD	90	12	Player
 store_standing_absent	LABEL	120	19	Not installed
 store_standing_new	LABEL	120	19	New in the store
 store_standing_installed	LABEL	120	19	Installed
+store_standing_no_title	LABEL	120	19	App missing
+store_standing_no_files	LABEL	120	19	Files missing
 store_standing_update	LABEL	120	19	Update available
 store_standing_listed	LABEL	120	19	On Play later
 store_standing_missing	LABEL	120	19	Not in the table

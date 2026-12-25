@@ -41,6 +41,7 @@ fn installed(release: usize, standing: Age) -> Installed {
         version: Some("1.0.0".into()),
         is_shared: false,
         is_listed: false,
+        readiness: None,
     }
 }
 

@@ -44,12 +44,12 @@ pub(super) struct BoxRow<'a> {
 }
 
 /// A standing's colour.
-fn standing_tone(standing: Standing) -> Tone {
+pub(super) fn standing_tone(standing: Standing) -> Tone {
     match standing {
         Standing::Absent | Standing::Unknown => Tone::Muted,
         Standing::New | Standing::Listed => Tone::Accent,
         Standing::Installed => Tone::Good,
-        Standing::Update | Standing::Missing => Tone::Warn,
+        Standing::Update | Standing::Missing | Standing::NoTitle | Standing::NoFiles => Tone::Warn,
     }
 }
 
@@ -105,7 +105,8 @@ fn versions(canvas: &mut Canvas, app: &StoreDetail) {
         Standing::Update => (app.installed.as_str(), Tone::Warn),
         Standing::Installed if app.installed.is_empty() && app.is_newest => (app.version.as_str(), Tone::Good),
         Standing::Installed => (app.installed.as_str(), Tone::Good),
-        Standing::Absent | Standing::New => (canvas.label(Label::ReleaseHereNo), Tone::Muted),
+        Standing::NoFiles => (app.installed.as_str(), Tone::Plain),
+        Standing::Absent | Standing::New | Standing::NoTitle => (canvas.label(Label::ReleaseHereNo), Tone::Muted),
         Standing::Listed | Standing::Missing | Standing::Unknown => (UNTOLD, Tone::Muted),
     };
     // Here, though nothing tells its version.

@@ -82,7 +82,7 @@ pub struct Handover {
 /// Checks what launching `path` needs, reading only.
 pub fn prepare(fs: &dyn Fs, titles: Option<&[Title]>, path: &str) -> Result<Handover, Failure> {
     let title = installed(titles.ok_or(Failure::TitlesUnread)?).ok_or(Failure::TwilightMissing)?;
-    if !has_program(fs, MENU_PROGRAM)? {
+    if !has_menu(fs)? {
         return Err(Failure::TwilightFilesMissing);
     }
     let head = head(fs, path)?;
@@ -171,6 +171,11 @@ fn settings(fs: &dyn Fs, path: &str) -> Result<String, Failure> {
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(String::new()),
         Err(error) => Err(Failure::of_io(&error)),
     }
+}
+
+/// Whether the program its title starts is on the card.
+pub fn has_menu(fs: &dyn Fs) -> Result<bool, Failure> {
+    has_program(fs, MENU_PROGRAM)
 }
 
 /// Whether `path` is a whole program file.

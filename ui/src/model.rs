@@ -319,8 +319,8 @@ pub struct TitleDetail {
     pub description: String,
     /// The pills under the name, such as "2015" and "EUR".
     pub tags: Vec<String>,
-    /// A pill at the strip's right, in warning ink.
-    pub warning: Option<String>,
+    /// A pill at the strip's right, such as "Files missing".
+    pub state: Option<Line>,
     pub card: CardType,
     /// A cell for each attribute the type's places name.
     pub cells: Vec<TableCell>,
