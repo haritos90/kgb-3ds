@@ -2,6 +2,12 @@
 
 Newest first. Each release adds a section with one short line per change a player can see.
 
+## 0.39.11
+
+- Remote control shows the screens at once each time it is opened, also while the console's screens are off
+- A site's certificate is checked in full once per start; later connections to it open faster
+- Updates: an update is always downloaded from the release that the check found, even when a newer one was published in between
+
 ## 0.39.10
 
 - Home: the PIN and the NAND PIN stand side by side, each with its time left as a line under it; one that is off says Off in its place
