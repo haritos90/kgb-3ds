@@ -34,6 +34,11 @@ impl Task {
             Task::Status | Task::Card => Some(POLL),
         }
     }
+
+    /// Whether a closing app still has it run.
+    const fn is_last(self) -> bool {
+        matches!(self, Task::Light | Task::Speed)
+    }
 }
 
 /// One task's place in the plan.
@@ -76,7 +81,7 @@ struct Plan {
     call: Option<(Task, Instant)>,
     /// The screen thread's last pass; none once the thread rests.
     passed: Option<Instant>,
-    /// Only orders run, and the thread ends after them.
+    /// Only the last orders run, and then the thread ends.
     is_closing: bool,
 }
 
@@ -139,10 +144,10 @@ impl Plan {
         let mut rest: Option<Duration> = None;
         for task in Task::ALL {
             let entry = &mut self.entries[task as usize];
-            if entry.is_running {
+            if entry.is_running || self.is_closing && !task.is_last() {
                 continue;
             }
-            let every = task.every().filter(|_| !self.is_closing && !is_unwatched);
+            let every = task.every().filter(|_| !is_unwatched);
             let due = every.filter(|_| entry.next <= now);
             if due.is_some() || entry.is_ordered {
                 if let Some(every) = due {
@@ -247,7 +252,7 @@ impl Standing {
         self.plan.locked().entries[task as usize].is_running
     }
 
-    /// The thread ends after what is ordered.
+    /// The thread ends once backlight and speed are as ordered.
     pub fn close(&self) {
         self.plan.locked().is_closing = true;
         self.wake.notify_all();

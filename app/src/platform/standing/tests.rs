@@ -293,14 +293,19 @@ fn a_pass_wakes_the_thread_however_late_its_time_is() {
 }
 
 #[test]
-fn closing_runs_what_is_ordered_and_waits_for_no_hung_call() {
+fn closing_sends_light_and_speed_and_waits_for_no_hung_call() {
     let mut sim = Sim::passing(FRAME);
     sim.run(Duration::from_secs(1));
-    sim.plan.order(Task::Status);
+    sim.slow = Some((Task::Card, Duration::from_millis(10)));
+    sim.order(Task::Card);
+    for task in Task::ALL {
+        sim.plan.order(task);
+    }
     sim.plan.is_closing = true;
-    let ran = sim.count(Task::Status);
-    sim.go_on(sim.turn);
-    assert_eq!(sim.count(Task::Status), ran + 1);
+    let ran = sim.ran.len();
+    sim.run(Duration::from_millis(10));
+    let last: Vec<_> = sim.ran[ran..].iter().map(|(task, _)| *task).collect();
+    assert_eq!(last, [Task::Light, Task::Speed], "nothing takes the radio again");
     assert!(!sim.plan.is_staffed, "the thread ended");
     sim.run(Duration::from_secs(1));
     assert_eq!(sim.starts, 1, "a closing app starts no other");

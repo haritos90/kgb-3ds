@@ -362,7 +362,7 @@ impl Plat {
         self.standing.order(Task::Lid);
     }
 
-    /// The standing thread ends after what is ordered.
+    /// The standing thread sends light and speed, and ends.
     pub fn dismiss(&self) {
         self.standing.close();
     }
