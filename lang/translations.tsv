@@ -233,7 +233,7 @@ log_device_left	SMALL	316	53	Device {device} disconnected
 log_device_name_asked	SMALL	316	53	NAME {address} asked {servers} DNS server|NAME {address} asked {servers} DNS servers
 log_device_named	SMALL	316	53	NAME {address} is {name}
 log_sized_sockets_unavailable	SMALL	316	53	OPEN sized sockets: {cause}
-log_plain_sockets	SMALL	316	53	USE plain sockets: nothing came from two clients
+log_plain_sockets	SMALL	316	53	USE plain sockets: nothing came from two devices
 log_bonjour_unavailable	SMALL	316	53	START Bonjour: {cause}
 log_bonjour_taken	SMALL	316	53	RENAME Bonjour {taken} to {next}: name taken
 log_handler_panic	SMALL	316	53	PANIC request: {said}

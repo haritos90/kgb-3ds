@@ -12,6 +12,7 @@ use crate::platform::{Fs, MEASURED_IO, Pacing};
 use crate::tests::waiting::{LONG, PATIENCE, at_once, wait_until};
 
 mod shares;
+mod silence;
 
 /// A server without connections, whose listener waits for good.
 fn idle(name: &str) -> (Server, Arc<Installer>, Receiver<()>) {

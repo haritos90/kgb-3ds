@@ -107,10 +107,8 @@ pub struct State {
     listening: Mutex<Option<String>>,
     /// Set once a launch, reboot or power off is accepted.
     closing: AtomicBool,
-    /// Clients that stayed connected and silent.
-    unheard: AtomicU32,
-    /// Bytes of a client arrived: the sockets can receive.
-    heard: AtomicBool,
+    /// The socket buffers bytes of a client last came through.
+    heard: Mutex<Option<(u32, u32)>>,
     transfers: Mutex<Vec<Arc<Transfer>>>,
     /// Paused uploads, still listed, waiting for their resume.
     held: Mutex<Vec<active::Held>>,
@@ -200,8 +198,7 @@ impl State {
             ended_failed: AtomicU32::new(0),
             listening: Mutex::new(None),
             closing: AtomicBool::new(false),
-            unheard: AtomicU32::new(0),
-            heard: AtomicBool::new(false),
+            heard: Mutex::default(),
             transfers: Mutex::new(Vec::new()),
             held: Mutex::default(),
             next_id: AtomicU32::new(1),
@@ -390,22 +387,16 @@ impl State {
         self.closing.store(false, Ordering::Release);
     }
 
-    pub fn note_unheard(&self) {
-        self.unheard.fetch_add(1, Ordering::Relaxed);
+    /// Bytes came through `buffers`; plain ones, of zero, prove nothing.
+    pub fn note_heard(&self, buffers: (u32, u32)) {
+        if buffers != (0, 0) {
+            *self.heard.locked() = Some(buffers);
+        }
     }
 
-    /// Clients that proved silent since last asked.
-    pub fn take_unheard(&self) -> u32 {
-        self.unheard.swap(0, Ordering::Relaxed)
-    }
-
-    pub fn note_heard(&self) {
-        self.heard.store(true, Ordering::Relaxed);
-    }
-
-    /// Whether bytes of a client arrived since last asked.
-    pub fn take_heard(&self) -> bool {
-        self.heard.swap(false, Ordering::Relaxed)
+    /// Whether a client was last heard through `buffers`.
+    pub fn has_heard(&self, buffers: (u32, u32)) -> bool {
+        *self.heard.locked() == Some(buffers)
     }
 
     /// Drops the NAND cookie and lock; cancels reads inside NAND.

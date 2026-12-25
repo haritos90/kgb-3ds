@@ -6,6 +6,8 @@ mod closing;
 pub mod dns;
 pub mod https;
 mod queue;
+mod ready;
+pub mod silence;
 mod stats;
 pub(crate) mod stopping;
 pub mod tls12;
@@ -24,7 +26,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::ctx::Runtime;
-use crate::http::{Arrival, Connection, Deadlines};
+use crate::http::{Connection, Deadlines};
 use crate::install::Installer;
 use crate::lock::{CondvarExt, LockExt};
 use crate::mdns::{GROUP, Responder, Service};
@@ -36,10 +38,12 @@ use crate::state::{Counter, State};
 use crate::storage::joined::Storages;
 use closing::Closing;
 use queue::{Pending, Queue, WORKERS};
+use ready::is_ready;
+use silence::Silence;
 use stopping::Exited;
 use waits::{
     ACCEPT_RENEW, ACCEPT_RETRY, Deadline, IDLE_LINGER_TIMEOUT, KEEP_ALIVE_TIMEOUT, LINGER_TIMEOUT, QUEUE_TIMEOUT,
-    STOP_TIMEOUT, SWEEP, UNHEARD_TIMEOUT, WAITING_CHECK, Wake,
+    STOP_TIMEOUT, SWEEP, WAITING_CHECK, Wake,
 };
 
 /// The answer to a connection past the waiting ones.
@@ -58,6 +62,8 @@ pub struct Timeouts {
     pub linger: Duration,
     /// For a kept connection's next request.
     pub keep_alive: Duration,
+    /// How often an idle connection looks for others waiting.
+    pub check: Duration,
     /// For the accept thread, as the server stops.
     pub stop: Duration,
 }
@@ -65,7 +71,7 @@ pub struct Timeouts {
 impl Default for Timeouts {
     fn default() -> Self {
         let (queue, linger, keep_alive) = (QUEUE_TIMEOUT, LINGER_TIMEOUT, KEEP_ALIVE_TIMEOUT);
-        Self { http: Deadlines::default(), queue, linger, keep_alive, stop: STOP_TIMEOUT }
+        Self { http: Deadlines::default(), queue, linger, keep_alive, check: WAITING_CHECK, stop: STOP_TIMEOUT }
     }
 }
 
@@ -77,6 +83,7 @@ struct Pool {
     /// Set once the listener closed.
     accept_exited: Exited,
     buffers: (u32, u32),
+    silence: Silence,
     queue: Mutex<Queue>,
     wake: Condvar,
     connections: Mutex<HashMap<u64, Arc<TcpStream>>>,
@@ -182,6 +189,7 @@ impl Server {
             dead: AtomicBool::new(false),
             accept_exited: Exited::default(),
             buffers,
+            silence: Silence::default(),
             queue: Mutex::default(),
             wake: Condvar::new(),
             connections: Mutex::new(HashMap::new()),
@@ -213,6 +221,10 @@ impl Server {
     /// The listener's receive and send buffer; zero is the system's.
     pub fn buffers(&self) -> (u32, u32) {
         self.pool.buffers
+    }
+    /// What its silent clients tell; a new server starts afresh.
+    pub fn silence(&self) -> &Silence {
+        &self.pool.silence
     }
     /// Bonjour name, while it is being answered.
     pub fn host(&self) -> Option<String> {
@@ -435,38 +447,6 @@ impl Drop for Held<'_> {
         self.pool.rouse.store(true, Ordering::Release);
     }
 }
-/// Whether the next request comes before the keep-alive ends.
-fn is_ready(pool: &Pool, connection: &mut Connection, is_new: bool) -> bool {
-    let (began, deadline) = (Instant::now(), Deadline::after(pool.timeouts.keep_alive));
-    let mut unheard_at = is_new.then(|| pool.context.state.now() + UNHEARD_TIMEOUT);
-    loop {
-        if pool.context.is_stopped() {
-            return false;
-        }
-        if connection.has_buffered() {
-            return true;
-        }
-        let wait = Deadline::after(deadline.left().min(WAITING_CHECK));
-        // A client mid-burst is heard at once; later, lazily.
-        let wake = if began.elapsed() < WAITING_CHECK { Wake::Prompt } else { Wake::Idle(pool.context.stop_flag()) };
-        let heard = pool.context.system.readable(connection.stream.as_raw_fd(), wait, wake);
-        match heard {
-            Ok(true) => match connection.arrival() {
-                Arrival::Request => return true,
-                Arrival::Gone => return false,
-                Arrival::Nothing => {}
-            },
-            Ok(false) => {}
-            Err(_) => return false,
-        }
-        if unheard_at.take_if(|at| pool.context.state.now() >= *at).is_some() {
-            pool.context.state.note_unheard();
-        }
-        if pool.wants_worker_of(connection.peer) || deadline.is_past() {
-            return false;
-        }
-    }
-}
 #[optimize(size)]
 fn serve(pool: &Pool, item: Pending, worker: u32) {
     let (peer, linger) = (item.peer, pool.timeouts.linger);
@@ -478,9 +458,8 @@ fn serve(pool: &Pool, item: Pending, worker: u32) {
             pool.let_in(peer);
         }
     };
-    let mut answered = None;
-    while is_ready(pool, &mut connection, answered.is_none()) {
-        pool.context.state.note_heard();
+    let (mut answered, mut silent_since) = (None, Some(pool.context.state.now()));
+    while is_ready(pool, &mut connection, &mut silent_since) {
         connection.set_crowded(pool.wants_worker_of(peer));
         let next = answer(&pool.context, &mut connection, &let_in);
         stats::note(&pool.context, &mut connection, worker);

@@ -15,7 +15,7 @@ use server::config::Settings;
 use server::host::{HostFs, HostSystem};
 use server::http::Deadlines;
 use server::install::Installer;
-use server::net::waits::{Deadline, Wake};
+use server::net::waits::{Deadline, WAITING_CHECK, Wake};
 use server::net::{Server, Timeouts};
 use server::platform::Titles;
 use server::platform::{Entry, FileRead, FileWrite, Fs, Sockets, Space};
@@ -47,6 +47,7 @@ pub const PATIENT: Timeouts = Timeouts {
     // A refused sender goes on until it is let go.
     linger: Duration::from_secs(2),
     keep_alive: HOUR,
+    check: WAITING_CHECK,
     stop: LONG,
 };
 /// Its clock for sign-ins and pictures stands still.
