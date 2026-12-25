@@ -4,6 +4,7 @@ mod added;
 pub mod adding;
 mod ask;
 mod card;
+mod claims;
 mod deeds;
 mod details;
 mod extras;

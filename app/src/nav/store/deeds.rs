@@ -7,8 +7,8 @@ use ui::Label;
 use ui::model::{Line, Pair, Tone};
 use ui::screens;
 
+use super::claims::{fills, footprint};
 use super::orders::Offered;
-use super::placing::{fills, footprint};
 use crate::language;
 use crate::nav::fact_page::fact;
 
