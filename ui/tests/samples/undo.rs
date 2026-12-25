@@ -21,7 +21,7 @@ fn deleted() -> String {
 fn undoable() -> BottomScreen {
     let words = [Line::new(text(Label::JobUndoable), Tone::Muted)];
     let note = text(Label::JobOk);
-    let job = ended(Kind::Files, &deleted(), 4.0 * MB, (&note, Tone::Muted), &words);
+    let job = ended(Kind::Files, &deleted(), 4.0 * MB, (&note, Tone::Good), &words);
     let others = [ok(Kind::Copy, "/3ds/Themes", 41.2 * MB), ok(Kind::Scan, &text(Label::JobTitles), 69.0)];
     jobs::tab(&Jobs { done: [job].into_iter().chain(others).collect(), ..Jobs::default() }, Some(0))
 }

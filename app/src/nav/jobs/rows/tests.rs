@@ -89,7 +89,7 @@ fn a_finished_row_never_says_again_what_its_label_says() {
 fn an_install_that_passed_forty_dsiware_titles_ends_as_a_warning_naming_the_count() {
     let mut done = FinishedInstall::new("Puzzle Blocks.cia", 4096, Duration::from_secs(2), None);
     let plain = install(&done);
-    assert_eq!((plain.row.note.as_str(), plain.row.tone, plain.words.len()), ("OK", Tone::Muted, 0));
+    assert_eq!((plain.row.note.as_str(), plain.row.tone, plain.words.len()), ("OK", Tone::Good, 0));
     done.dsiware = Some(41);
     let warned = install(&done);
     assert_eq!((warned.row.note.as_str(), warned.row.tone), ("Warning", Tone::Warn));
@@ -258,15 +258,21 @@ fn a_running_job_shows_its_percent_and_a_waiting_one_its_size() {
 }
 
 #[test]
-fn a_file_moved_over_the_network_ends_with_its_size_and_other_work_with_a_word() {
-    let note = |kind: JobKind, counts_items: bool| ended_row(&ended(kind, counts_items), 0).note;
-    for kind in [JobKind::Upload, JobKind::Replace, JobKind::Download] {
-        assert_eq!(note(kind, false), language::size(9), "{kind:?}");
+fn work_of_every_kind_ends_with_one_word_and_its_size_once_open() {
+    for kind in JobKind::ALL {
+        let row = ended_row(&ended(kind, false), 0);
+        assert_eq!((row.note.as_str(), row.tone, row.is_over), ("OK", Tone::Good, true), "{kind:?}");
+        assert_eq!(ended_detail(&ended(kind, false), 0, CLOCK).total, 9, "{kind:?}");
     }
-    for (kind, counts_items) in [(JobKind::Copy, false), (JobKind::Delete, true), (JobKind::Check, false)] {
-        assert_eq!(note(kind, counts_items), "OK", "{kind:?}");
+    let ends = [
+        (JobEnd::Failed(Failure::SdFull.into()), "Fail", Tone::Bad, ""),
+        (JobEnd::Warned(Failure::SdFull.into()), "Warning", Tone::Warn, ""),
+        (JobEnd::Cancelled, "Cancelled", Tone::Muted, ""),
+        (JobEnd::Newer("1.4.0".into()), "OK", Tone::Good, "1.4.0 available"),
+        (JobEnd::Ready, "OK", Tone::Good, "Ready to install"),
+    ];
+    for (end, note, tone, news) in ends {
+        let row = ended_row(&FinishedJob { end, ..ended(JobKind::Upload, false) }, 0);
+        assert_eq!((row.note.as_str(), row.tone, row.version.as_str(), row.is_over), (note, tone, news, true));
     }
-    let failed = FinishedJob { end: JobEnd::Failed(Failure::SdFull.into()), ..ended(JobKind::Upload, false) };
-    let row = ended_row(&failed, 0);
-    assert_eq!((row.note.as_str(), row.tone), ("Fail", Tone::Bad));
 }

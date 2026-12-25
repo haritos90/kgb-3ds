@@ -122,9 +122,10 @@ mod tests {
         ]
     }
 
-    /// Every kind label fill: the jobs' colours, grey and warning.
+    /// A job's label fills: its kinds', then its ends'.
     fn label_fills(colors: &Palette) -> Vec<u32> {
-        job_inks(colors).into_iter().chain([colors.muted_text, colors.warning]).collect()
+        let ends = [colors.muted_text, colors.success, colors.warning, colors.error];
+        job_inks(colors).into_iter().chain(ends).collect()
     }
 
     /// The kind of each colour `job_inks` returns, in its order.
@@ -215,6 +216,9 @@ mod tests {
         pairs.extend(jobs.into_iter().map(|ink| pair("lit job label", ink, colors.selected_tag)));
         for fill in [colors.tag, colors.selected_tag] {
             pairs.extend([colors.warning, colors.muted_text].map(|ink| pair("tag", ink, fill)));
+        }
+        for ink in [colors.success, colors.error] {
+            pairs.push(pair("lit end label", ink, colors.selected_tag));
         }
         pairs.extend([colors.warning, colors.on_strip_tag].map(|ink| pair("strip tag", ink, colors.strip_tag)));
         pairs.extend(faces(colors).iter().flat_map(|face| on_face(colors, face)));

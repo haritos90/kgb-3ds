@@ -37,6 +37,7 @@ form_nes	titles-list-retro-games	format tag in the list
 form_snes	titles-list-retro-games	format tag in the list
 genre_communication	store-games-later-card-installed	tag on the game card
 hint_screenshot	settings-restart-ask	hint row, dropped
+job_available	home-ends	news beside a job name
 job_downloading	home-downloading	job step beside its share
 job_export	home-export	job name, cut from a moved start
 job_needs_answer	home-asking	job note in the list

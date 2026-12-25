@@ -180,6 +180,7 @@ fn long_jobs() -> JobList {
         version: long(),
         note: long(),
         tone: Tone::Plain,
+        is_over: id > 1,
     };
     let open = JobDetail {
         row: row(1),

@@ -5,10 +5,10 @@ use std::ops::Range;
 
 use super::bar;
 use super::heading;
-use super::job_parts::{bar_ink, figures, kind_label, kind_look, tag_column, tag_text};
+use super::job_parts::{bar_ink, figures, kind_color, kind_label, label_look, tag_column, tag_text};
 use super::measure::{COLUMN_GAP, MARGIN, TEXT_GAP};
 use super::parts::{Rect, part, rect};
-use super::pill::{self, Look};
+use super::pill;
 use super::prompt::wrap;
 use super::rows::Scroller;
 use super::select::{self, Lit};
@@ -136,12 +136,19 @@ fn row_text(job: &JobRow, room: i32) -> PathParts<'_> {
 /// Kind, name, then the note in `note` type.
 fn row(canvas: &mut Canvas, area: Rect, job: &JobRow, (tag, note): (i32, Text)) {
     let colors = canvas.palette;
-    let look = kind_look(canvas, job.kind);
     let label = canvas.label(kind_label(job.kind));
     let face = rect(area.x, area.y + (area.h - TAG_HEIGHT) / 2, tag, TAG_HEIGHT);
-    pill::draw(canvas, face, label, Look::round(tag_text(label).inked(look.ink), look.fill));
-    let base = middle_baseline(note, area.y, area.h);
-    let end = put_right(canvas, note.inked(colors.tone(job.tone)), area.right(), base, NOTE_ROOM, &job.note);
+    let look = label_look(canvas, tag_text(label), kind_color(colors, job.kind));
+    pill::draw(canvas, face, label, look);
+    let end = if job.is_over {
+        let w = (note.width(&job.note) + pill::TAG_PADDING).min(NOTE_ROOM);
+        let look = label_look(canvas, note, colors.tone(job.tone));
+        pill::draw(canvas, rect(area.right() - w, face.y, w, TAG_HEIGHT), &job.note, look);
+        area.right() - w
+    } else {
+        let base = middle_baseline(note, area.y, area.h);
+        put_right(canvas, note.inked(colors.tone(job.tone)), area.right(), base, NOTE_ROOM, &job.note)
+    };
     let x = face.right() + TEXT_GAP;
     let text = row_text(job, (end - COLUMN_GAP - x).max(0));
     let base = middle_baseline(Text::Read12, area.y, area.h);

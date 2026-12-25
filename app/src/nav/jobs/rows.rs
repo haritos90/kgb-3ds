@@ -89,8 +89,8 @@ fn installed_name(install: &FinishedInstall) -> String {
 
 fn tone(outcome: Outcome) -> Tone {
     match outcome {
-        // An end as it should be stays quiet.
-        Outcome::Success | Outcome::Neutral => Tone::Muted,
+        Outcome::Success => Tone::Good,
+        Outcome::Neutral => Tone::Muted,
         Outcome::Warning => Tone::Warn,
         Outcome::Failure => Tone::Bad,
     }
@@ -156,11 +156,12 @@ fn standing(transfer: &Transfer) -> (String, Tone) {
 fn transfer_row(transfer: &Transfer, id: usize) -> JobRow {
     let versions = transfer.versions();
     let ((folder, name), (note, tone)) = (shown_parts(transfer.job(), &versions), standing(transfer));
-    JobRow { id, kind: transfer_kind(transfer), folder, name, version: version_part(&versions), note, tone }
+    let (kind, version) = (transfer_kind(transfer), version_part(&versions));
+    JobRow { id, kind, folder, name, version, note, tone, is_over: false }
 }
 
-/// How an install ended, in a word.
-fn install_ending(outcome: Outcome) -> String {
+/// How a job ended, in a word.
+fn ending(outcome: Outcome) -> String {
     language::string(match outcome {
         Outcome::Success => Label::JobOk,
         Outcome::Neutral => Label::JobCancelled,
@@ -176,29 +177,30 @@ fn installed_row(install: &FinishedInstall, id: usize) -> JobRow {
         folder: String::new(),
         name: installed_name(install),
         version: version_part(&install.versions),
-        note: install_ending(install.outcome()),
+        note: ending(install.outcome()),
         tone: tone(install.outcome()),
+        is_over: true,
     }
 }
 
-/// How a job ended: what it moved, when it succeeded.
-fn ending(job: &FinishedJob) -> String {
-    let is_moved = matches!(job.job.kind, JobKind::Upload | JobKind::Replace | JobKind::Download);
-    match &job.end {
-        JobEnd::Done if is_moved && job.counts_bytes() && job.total > 0 => language::size(job.total),
-        JobEnd::Done => language::string(Label::JobOk),
-        JobEnd::Cancelled | JobEnd::Dropped(_) => language::string(Label::JobCancelled),
-        JobEnd::Failed(_) => language::string(Label::JobFailed),
-        JobEnd::Warned(_) => language::string(Label::JobWarning),
+/// What an update check or download came to.
+fn news(end: &JobEnd) -> String {
+    match end {
         JobEnd::Newer(version) => language::fill(Label::JobAvailable, &[version]),
         JobEnd::Ready => language::string(Label::JobReady),
+        JobEnd::Done | JobEnd::Cancelled | JobEnd::Dropped(_) | JobEnd::Failed(_) | JobEnd::Warned(_) => String::new(),
     }
 }
 
 fn ended_row(job: &FinishedJob, id: usize) -> JobRow {
     let (folder, name) = shown_parts(&job.job, &Versions::default());
     let kind = job_kind(job.job.kind, &Versions::default());
-    JobRow { id, kind, folder, name, version: String::new(), note: ending(job), tone: tone(job.outcome()) }
+    // Even a check that warns has failed.
+    let note = match job.end {
+        JobEnd::Failed(_) => ending(Outcome::Failure),
+        _ => ending(job.outcome()),
+    };
+    JobRow { id, kind, folder, name, version: news(&job.end), note, tone: tone(job.outcome()), is_over: true }
 }
 
 /// What a kept download waits for: Resume, or its link.
@@ -216,6 +218,7 @@ fn unfinished_row(kept: &Unfinished, id: usize) -> JobRow {
         version,
         note: waits_for(kept),
         tone: Tone::Warn,
+        is_over: false,
     }
 }
 

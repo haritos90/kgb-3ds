@@ -122,6 +122,8 @@ pub struct JobRow {
     /// Right-hand text, such as "41%", "1.9 GB" or "Fail".
     pub note: String,
     pub tone: Tone,
+    /// The note tells how it ended, on a pill.
+    pub is_over: bool,
 }
 
 /// A line of the list: a section's heading or job.

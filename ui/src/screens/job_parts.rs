@@ -1,6 +1,7 @@
 //! What a job's row is made of: kinds, colours, figures.
 
 use super::measure::TEXT_GAP;
+use super::pill::Look;
 use super::{clock, size};
 use crate::canvas::Canvas;
 use crate::lang::{Label, Language, Locale};
@@ -50,23 +51,12 @@ pub(super) fn kind_color(colors: &Palette, kind: Kind) -> u32 {
     }
 }
 
-/// A kind label's face and the ink of its word.
-#[derive(Clone, Copy)]
-pub(super) struct KindLook {
-    pub fill: u32,
-    pub ink: u32,
-}
-
-/// A label's face is its kind's colour, plain when lit.
-pub(super) fn kind_look(canvas: &Canvas, kind: Kind) -> KindLook {
+/// A label's face is `color`, plain when lit.
+pub(super) fn label_look(canvas: &Canvas, text: Text, color: u32) -> Look {
     let colors = canvas.palette;
-    let color = kind_color(colors, kind);
     // A lit row's warning face is too near every fill.
-    if canvas.is_lit() {
-        KindLook { fill: colors.selected_tag, ink: color }
-    } else {
-        KindLook { fill: color, ink: colors.on_job }
-    }
+    let (ink, fill) = if canvas.is_lit() { (color, colors.selected_tag) } else { (colors.on_job, color) };
+    Look::round(text.inked(ink), fill)
 }
 
 /// A bar's colour: its kind's, unless it ended badly.

@@ -37,7 +37,8 @@ pub(super) fn items(count: u32) -> String {
 fn row(kind: Kind, name: &str, note: &str, tone: Tone) -> JobRow {
     let id = name.bytes().fold(kind as usize + 7, |sum, byte| sum.wrapping_mul(31) ^ usize::from(byte)) | 1 << 31;
     let (folder, name) = name.rfind('/').map_or(("", name), |at| (&name[..=at], &name[at + 1..]));
-    JobRow { id, kind, folder: own(folder), name: own(name), version: String::new(), note: own(note), tone }
+    let (folder, name, version, note) = (own(folder), own(name), String::new(), own(note));
+    JobRow { id, kind, folder, name, version, note, tone, is_over: false }
 }
 
 /// A job `part` of the way through `total` bytes.
@@ -99,7 +100,7 @@ pub(super) fn waiting(name: &str, total: f64) -> JobDetail {
 /// A job over: how it ended, what its row says.
 pub(super) fn ended(kind: Kind, name: &str, total: f64, (note, tone): (&str, Tone), words: &[Line]) -> JobDetail {
     JobDetail {
-        row: row(kind, name, note, tone),
+        row: JobRow { is_over: true, ..row(kind, name, note, tone) },
         words: job_words(words),
         stage: Stage::Over,
         share: None,
@@ -112,10 +113,7 @@ pub(super) fn ended(kind: Kind, name: &str, total: f64, (note, tone): (&str, Ton
 
 /// A job over as it should be.
 pub(super) fn ok(kind: Kind, name: &str, total: f64) -> JobDetail {
-    let size = ui::screens::size(total as u64, language().locale());
-    let is_moved = matches!(kind, Kind::Upload | Kind::Replace | Kind::Download);
-    let note = if is_moved { size } else { text(Label::JobOk) };
-    ended(kind, name, total, (&note, Tone::Muted), &[])
+    ended(kind, name, total, (&text(Label::JobOk), Tone::Good), &[])
 }
 
 /// A job that failed: its cause, then what to do.
@@ -334,7 +332,7 @@ fn lost() -> JobDetail {
 fn undoable() -> JobDetail {
     let words = [Line::new(text(Label::JobUndoable), Tone::Muted)];
     let note = text(Label::JobOk);
-    let job = ended(Kind::Delete, "/3ds/Themes", 41.2 * MB, (&note, Tone::Muted), &words);
+    let job = ended(Kind::Delete, "/3ds/Themes", 41.2 * MB, (&note, Tone::Good), &words);
     JobDetail { when: dates::with(&format!("{{2026-11-24}}, {ENDED}")), elapsed: 2, ..job }
 }
 
@@ -342,6 +340,23 @@ fn undoable() -> JobDetail {
 fn stepped(job: JobDetail, selected: usize) -> BottomScreen {
     let jobs = Jobs { active: vec![versioned(job, "3.8.0")], ..busy() };
     with(tab(&jobs, Some(selected)), |tab| tab.summary = fill(Label::JobsLeft, &["--"]))
+}
+
+/// Every way a job ends, one of each.
+fn every_end() -> Jobs {
+    let word = |label: Label| text(label);
+    let end = |kind, name: &str, label, tone| ended(kind, name, 40.0 * MB, (&word(label), tone), &[]);
+    let news =
+        |label: Label, kind, value: &[&str]| versioned(ok(kind, &text(Label::JobCheckApp), 2.0), &fill(label, value));
+    let done = vec![
+        versioned(ok(Kind::Install, "Checkpoint", 2.1 * MB), "3.8.0"),
+        ok(Kind::Upload, "/movies/Harbor Trip.mkv", 2.7 * GB),
+        end(Kind::Install, "Crystal Harbor 3D", Label::JobWarning, Tone::Warn),
+        end(Kind::Download, "/DCIM/Harbor Trip.mp4", Label::JobFailed, Tone::Bad),
+        end(Kind::Move, &items(5), Label::JobCancelled, Tone::Muted),
+        news(Label::JobAvailable, Kind::Check, &["1.4.0"]),
+    ];
+    Jobs { done, ..Jobs::default() }
 }
 
 pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
@@ -355,6 +370,8 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         ("home-unpacking", stepped(stepping(Label::JobUnpacking, "Checkpoint", 0.71, 61.0 * MB), 1)),
         ("home-asking", stepped(asking("Checkpoint", 22.4 * MB), 0)),
         ("home-asking-closed", stepped(asking("Checkpoint", 22.4 * MB), 1)),
+        ("home-ends", tab(&every_end(), None)),
+        ("home-ends-open", tab(&every_end(), Some(1))),
         ("home-failed", tab(&after_failure(), Some(1))),
         ("home-done", tab(&after_failure(), Some(0))),
         ("home-odd", tab(&odd_ones(), Some(0))),

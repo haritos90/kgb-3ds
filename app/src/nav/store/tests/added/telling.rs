@@ -32,9 +32,7 @@ fn the_list_of_jobs_names_adds_checks_and_installs() {
     option(&mut bench, "Check now");
     settle(&mut bench);
     settle(&mut bench);
-    let (name, told) = latest(&mut bench);
-    // A file fetched ends with its size, and nothing more.
-    assert!(name == "apps.example.com/shelf.unistore " && told.len() == 1 && told[0].ends_with(" B"), "{told:?}");
+    assert_eq!(latest(&mut bench), ("apps.example.com/shelf.unistore ".into(), vec!["OK".to_string()]));
     run(&mut bench, "Install");
     finish(&mut bench);
     assert_eq!(latest(&mut bench).0, "Moth Radio 1.0.0");

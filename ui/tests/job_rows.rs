@@ -76,6 +76,27 @@ fn every_label_is_filled_with_its_kinds_colour_in_every_theme() {
 }
 
 #[test]
+fn how_a_job_ended_fills_a_pill_with_its_colour_in_every_theme() {
+    let screen = sample("home-ends");
+    let rows = shown(&screen);
+    let ends: Vec<_> = rows.iter().filter_map(|(top, line)| Some((*top, line.job()?))).collect();
+    let tones = [Tone::Good, Tone::Warn, Tone::Bad, Tone::Muted];
+    assert!(
+        ends.iter().all(|(_, job)| job.is_over) && tones.iter().all(|tone| ends.iter().any(|end| end.1.tone == *tone))
+    );
+    for theme in Theme::ALL {
+        let (canvas, texts) = drawn(&screen, theme);
+        for (top, job) in &ends {
+            let word = line_texts(&texts, *top, 18).into_iter().find(|text| text.text == job.note).unwrap();
+            let face = packed(theme.palette().tone(job.tone));
+            for x in [word.x - 2, word.right + 1] {
+                assert_eq!(canvas.pixel(x, word.y - 4), face, "{theme:?}: {} at {x}", job.note);
+            }
+        }
+    }
+}
+
+#[test]
 fn a_running_step_fills_its_bar_as_far_as_its_share_says() {
     let mut screen = sample("home-downloading");
     let theme = Theme::Dark;
