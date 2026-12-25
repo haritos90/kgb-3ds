@@ -1,6 +1,7 @@
 //! The rows on the top screen, the selected card below.
 
 use std::sync::Arc;
+use std::time::Instant;
 
 use server::catalog::Class;
 use server::config::Columns;
@@ -299,15 +300,11 @@ impl State {
             Page::Panel | Page::Menu | Page::View { .. } | Page::SaveData | Page::Backups => {}
         }
         let loaded = self.built.is_some();
-        let summary = match rows::totals(&self.shown) {
-            (0, _) => String::new(),
-            (_, size) => language::size(size),
-        };
         let (clock, columns) = ((frame.settings.date, time::now()), self.view.columns);
         let cut = &rows::cut(&self.cached.games);
         Top::Titles(TitleList {
             search: self.search.text.text().to_string(),
-            summary,
+            summary: self.summary(),
             empty: self.empty(loaded, cut),
             filter: filter(self.view.filter),
             shift: self.pills.place(),
@@ -320,6 +317,29 @@ impl State {
                 line((row, release, doing), self.looks.get(i).unwrap_or(&NO_LOOK), columns, clock, cut)
             }),
         })
+    }
+
+    /// The size of the rows shown, unless some are missing.
+    fn summary(&self) -> String {
+        match rows::totals(&self.shown) {
+            _ if self.is_nand_unread => language::string(Label::TitlesNandUnread),
+            (0, _) => String::new(),
+            (_, size) => language::size(size),
+        }
+    }
+
+    /// Slides the filters toward the one in use.
+    pub(super) fn slide_filters(&mut self, now: Instant) {
+        let (locale, filter) = (language::locale(), filter(self.view.filter));
+        // A size never needs more room than its own.
+        let words = if self.is_nand_unread { language::text(Label::TitlesNandUnread) } else { "" };
+        let note = (self.search.text.text(), words);
+        let pills = screens::title_pills_rest(locale, &self.counts, filter, note, self.pills.target());
+        let chips = screens::title_chips_rest(locale.language, filter, self.chips.target());
+        self.pills.aim(pills, now);
+        self.chips.aim(chips, now);
+        self.pills.build(now);
+        self.chips.build(now);
     }
 
     /// The empty list's words; a cut kind says so.

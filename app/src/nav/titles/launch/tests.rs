@@ -22,6 +22,7 @@ use crate::whole::FsExt;
 
 mod ds;
 mod installed;
+mod partial;
 mod retro;
 
 const TOOL: &str = "/3ds/Tool.3dsx";

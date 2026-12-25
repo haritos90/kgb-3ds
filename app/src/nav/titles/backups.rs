@@ -198,7 +198,8 @@ impl State {
     pub(super) fn open_save_data(&mut self, app: &App) {
         let Some(id) = self.current().and_then(|family| family.base.as_ref()).map(|game| game.id) else { return };
         // Named as the Saves storage names it.
-        let found = app.plat.with_titles_now(|all| games(all).into_iter().find(|game| game.id == id)).flatten();
+        let of_id = |all: &[_], _| games(all).into_iter().find(|game| game.id == id);
+        let found = app.plat.with_known_titles_now(of_id).flatten();
         let Some(game) = found else { return };
         if self.backups.game_id() != Some(id) {
             self.backups.known = None;

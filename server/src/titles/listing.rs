@@ -2,6 +2,7 @@
 
 mod facts;
 mod home;
+mod lent;
 mod source;
 mod touch;
 
@@ -28,13 +29,23 @@ enum Reader {
     Paused,
 }
 
+/// Which media's titles stand in the list.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Known {
+    #[default]
+    None,
+    /// NAND's would not list; they are asked for again.
+    Sd,
+    All,
+}
+
 #[derive(Default)]
 struct Held {
     titles: Vec<Title>,
     /// Each title's turn, in the same order.
     turns: Vec<u32>,
-    /// SD and NAND are listed; a card's row may precede.
-    is_listed: bool,
+    /// The game card's row may stand before any.
+    known: Known,
     /// Moves on every full forget; rejects stale scans.
     epoch: u64,
     last_turn: u32,
@@ -92,6 +103,20 @@ impl Held {
         self.turns.remove(at);
     }
 
+    /// Whether SD and NAND are listed.
+    fn is_listed(&self) -> bool {
+        self.known == Known::All
+    }
+
+    /// Whether every title on `media` stands here.
+    fn has_all_of(&self, media: Media) -> bool {
+        match media {
+            Media::Sd => self.known != Known::None,
+            Media::Nand => self.known == Known::All,
+            Media::GameCard => true,
+        }
+    }
+
     /// Keeps the card's row alone, or all rows but it.
     fn keep_card(&mut self, is_kept: bool) {
         let rows = std::mem::take(&mut self.titles).into_iter().zip(std::mem::take(&mut self.turns));
@@ -126,17 +151,17 @@ impl Held {
     /// Drops the rows but the card's; a scan starts over.
     fn unlist(&mut self) {
         self.keep_card(true);
-        self.is_listed = false;
+        self.known = Known::None;
         self.epoch = self.epoch.wrapping_add(1);
         self.unpause();
     }
 
-    fn publish(&mut self, rows: Vec<Title>) -> bool {
-        self.keep_card(true);
-        let cards = std::mem::take(&mut self.titles);
-        self.turns.clear();
-        rows.into_iter().chain(cards).for_each(|title| self.push(title));
-        (self.is_listed, self.is_unread) = (true, true);
+    /// Adds the rows of the media not known before.
+    fn publish(&mut self, rows: Vec<Title>, known: Known) -> bool {
+        // The card's row stays last.
+        let card = self.titles.iter().position(is_card).map(|at| (self.titles.remove(at), self.turns.remove(at)).0);
+        rows.into_iter().chain(card).for_each(|title| self.push(title));
+        (self.known, self.is_unread) = (known, true);
         self.has_forwarders()
     }
 }
@@ -185,7 +210,7 @@ impl Listing {
     }
 
     fn wants_reader(&self, held: &Held) -> bool {
-        held.reader == Reader::Idle && (!held.is_listed || self.has_work(held))
+        held.reader == Reader::Idle && (!held.is_listed() || self.has_work(held))
     }
 
     pub fn stamp(&self) -> u32 {
@@ -212,37 +237,39 @@ impl Listing {
     ) -> io::Result<(T, Option<Listed>)> {
         {
             let held = self.held.locked();
-            if held.is_listed {
+            if held.is_listed() {
                 return Ok((read(&held.titles), None));
             }
         }
         let scan = self.scan.locked();
         loop {
-            let epoch = {
+            let (epoch, known) = {
                 let held = self.held.locked();
-                if held.is_listed {
+                if held.is_listed() {
                     return Ok((read(&held.titles), None));
                 }
-                held.epoch
+                (held.epoch, held.known)
             };
-            let (rows, count) = self.read_rows(source, fs)?;
+            let (rows, count, failure) = self.read_rows(source, fs, known)?;
             let mut held = self.held.locked();
-            if !held.is_listed && held.epoch != epoch {
+            if held.epoch != epoch {
                 continue;
             }
-            let listed = (!held.is_listed).then(|| {
-                if held.publish(rows) {
-                    self.wants_check.store(true, Ordering::Release);
+            let ended = match failure {
+                // The SD card's titles stand already.
+                Some(error) if known == Known::Sd => return Err(error),
+                failure => {
+                    let known = if failure.is_none() { Known::All } else { Known::Sd };
+                    if held.publish(rows, known) {
+                        self.wants_check.store(true, Ordering::Release);
+                    }
+                    self.wants_facts.store(true, Ordering::Release);
+                    failure.map_or_else(|| Ok((read(&held.titles), Some(count))), Err)
                 }
-                self.wants_facts.store(true, Ordering::Release);
-                count
-            });
-            let lent = read(&held.titles);
+            };
             drop((held, scan));
-            if listed.is_some() {
-                self.changed(true);
-            }
-            return Ok((lent, listed));
+            self.changed(true);
+            return ended;
         }
     }
 
@@ -251,42 +278,24 @@ impl Listing {
         self.listed(source, fs, |_| ()).map(|((), listed)| listed)
     }
 
-    fn read_rows(&self, source: &dyn TitleSource, fs: Option<&dyn Fs>) -> io::Result<(Vec<Title>, Listed)> {
+    /// The rows not `known` yet, and why NAND's are missing.
+    fn read_rows(
+        &self,
+        source: &dyn TitleSource,
+        fs: Option<&dyn Fs>,
+        known: Known,
+    ) -> io::Result<(Vec<Title>, Listed, Option<io::Error>)> {
         if let Some(fs) = fs {
             self.kept.restore(fs, self.language);
         }
-        let mut builds = source.builds(Media::Sd)?;
-        // Without NAND's, installed titles would read as gone.
-        builds.append(&mut source.builds(Media::Nand)?);
+        let mut builds = if known == Known::None { source.builds(Media::Sd)? } else { Vec::new() };
+        let failure = source.builds(Media::Nand).map(|mut nand| builds.append(&mut nand)).err();
         let rows: Vec<Title> = builds
             .iter()
             .map(|build| self.kept.of(build).map_or_else(|| bare(build), |reading| reading.title(build)))
             .collect();
         let kept = rows.iter().filter(|title| !title.is_reading()).count();
-        Ok((rows, Listed { titles: builds.len(), kept }))
-    }
-
-    /// Lends the titles once listed, waiting for the lock.
-    pub fn with<T>(&self, read: impl FnOnce(&[Title]) -> T) -> Option<T> {
-        let held = self.held.locked();
-        held.is_listed.then(|| read(&held.titles))
-    }
-
-    /// Lends the titles when listed and free right now.
-    pub fn with_now<T>(&self, read: impl FnOnce(&[Title]) -> T) -> Option<T> {
-        let held = self.held.try_locked()?;
-        held.is_listed.then(|| read(&held.titles))
-    }
-
-    /// Lends the titles; none while busy or unlisted.
-    pub fn with_listed<T>(&self, read: impl FnOnce(&[Title]) -> T) -> T {
-        let held = self.held.try_locked();
-        read(held.as_ref().filter(|held| held.is_listed).map_or(&[][..], |held| &held.titles))
-    }
-
-    /// Whether the titles are listed, or the lock is busy.
-    pub fn is_listed_now(&self) -> bool {
-        self.held.try_locked().is_none_or(|held| held.is_listed)
+        Ok((rows, Listed { titles: builds.len(), kept }, failure))
     }
 
     /// Whether a reader should start: unlisted or rows wait.
@@ -334,7 +343,7 @@ impl Listing {
     /// Whether a run reads a new list, not one title.
     pub fn is_new_list(&self) -> bool {
         let held = self.held.locked();
-        !held.is_listed || held.is_unread
+        held.known == Known::None || held.is_unread
     }
 
     /// Whether title `id` on `media` waits to be read.
@@ -435,6 +444,10 @@ impl Listing {
     pub fn keep(&self, fs: &dyn Fs) -> io::Result<()> {
         self.kept.restore(fs, self.language);
         let held = self.held.locked();
+        // Kept without NAND's, their readings would be lost.
+        if !held.is_listed() {
+            return Ok(());
+        }
         // Readings forgotten from here on stay out.
         self.kept.begin_keep();
         let rows = held.titles.iter().filter(|title| is_kept(title));

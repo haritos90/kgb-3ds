@@ -52,6 +52,8 @@ impl State {
     pub(super) fn empty_label(&self, is_loaded: bool) -> Label {
         match (is_loaded, self.is_searching()) {
             (false, _) => Label::EmptyLoading,
+            // What is missing may be there.
+            (true, _) if self.is_nand_unread => Label::EmptyNandUnread,
             (true, true) => Label::EmptyNoMatch,
             (true, false) => Label::EmptyNoTitles,
         }

@@ -188,11 +188,11 @@ fn the_pill_in_use_rests_whole_wherever_the_row_was() {
     for theme in Theme::ALL {
         let (palette, traced) = (theme.palette(), traced(theme.palette()));
         for counts in COUNTS {
-            let end = title_pills_rest(language.locale(), &counts, TitleFilter::Homebrew, "", 0);
+            let end = title_pills_rest(language.locale(), &counts, TitleFilter::Homebrew, ("", ""), 0);
             let mut shift = 0;
             for at in PATH {
                 let filter = TitleFilter::ALL[at];
-                shift = title_pills_rest(language.locale(), &counts, filter, "", shift);
+                shift = title_pills_rest(language.locale(), &counts, filter, ("", ""), shift);
                 let list = titles(&mut top_screen);
                 (list.counts, list.filter, list.shift) = (counts, filter, shift);
                 let what = format!("{theme:?} {counts:?} {filter:?} at {shift}");
@@ -202,6 +202,31 @@ fn the_pill_in_use_rests_whole_wherever_the_row_was() {
                 assert_eq!(marks(&top_in(&top_screen, palette), palette.bar), (shift > 0, shift < end), "{what}");
             }
         }
+    }
+}
+
+#[test]
+fn a_long_note_stands_whole_and_the_pills_beside_it() {
+    let language = samples::texts::language();
+    let mut top_screen = sample_top("titles-list-nand-unread");
+    let note = language.text(Label::TitlesNandUnread);
+    let width = SMALL.width(note);
+    let right = TOP.0 - 8 - width - 4 - 15;
+    for filter in TitleFilter::ALL {
+        let shift = title_pills_rest(language.locale(), &COUNTS[1], filter, ("", note), 0);
+        let list = titles(&mut top_screen);
+        assert_eq!(list.summary, note);
+        (list.counts, list.filter, list.shift) = (COUNTS[1], filter, shift);
+        let canvas = top_in(&top_screen, traced(&DARK));
+        assert_whole(
+            &canvas,
+            Room { right, ..pill_room() },
+            pill_width(language, filter, &COUNTS[1]),
+            &format!("{filter:?}"),
+        );
+        // Its first letter shows where the whole text begins.
+        let first = pixels(&canvas, (TOP.0 - 8 - width, 20, 6, 28));
+        assert!(first.iter().any(|pixel| *pixel != packed(DARK.bar)), "{filter:?}: the note is cut");
     }
 }
 
@@ -228,10 +253,10 @@ fn the_chip_in_use_rests_whole_wherever_the_row_was() {
 fn a_whole_pill_leaves_the_row_where_it_is() {
     let language = samples::texts::language();
     let counts = [1240, 230, 15, 2, 40, 11, 999];
-    let last = title_pills_rest(language.locale(), &counts, TitleFilter::Homebrew, "", 0);
+    let last = title_pills_rest(language.locale(), &counts, TitleFilter::Homebrew, ("", ""), 0);
     assert!(last > 0, "the row slides to its last pill");
-    assert_eq!(title_pills_rest(language.locale(), &counts, TitleFilter::System, "", last), last);
-    assert_eq!(title_pills_rest(language.locale(), &counts, TitleFilter::All, "", last), 0);
+    assert_eq!(title_pills_rest(language.locale(), &counts, TitleFilter::System, ("", ""), last), last);
+    assert_eq!(title_pills_rest(language.locale(), &counts, TitleFilter::All, ("", ""), last), 0);
 }
 
 #[test]
@@ -300,7 +325,7 @@ fn every_frame_of_a_slide_drawn_in_parts_equals_a_full_draw() {
         let (mut pills, mut chips) = (0, 0);
         for at in PATH {
             let filter = TitleFilter::ALL[at];
-            let pills_to = title_pills_rest(language.locale(), &counts, filter, "", pills);
+            let pills_to = title_pills_rest(language.locale(), &counts, filter, ("", ""), pills);
             let chips_to = title_chips_rest(language, filter, chips);
             for (frame, (pills_at, chips_at)) in slide(pills, pills_to).zip(slide(chips, chips_to)).enumerate() {
                 let what = format!("{theme:?} {filter:?} frame {frame}");

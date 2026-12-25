@@ -43,7 +43,7 @@ use ui::Label;
 use ui::model::controls;
 use ui::model::{Key, Line, Place};
 use ui::pace::Glide;
-use ui::screens::{self, TITLE_LIST_ROWS};
+use ui::screens::TITLE_LIST_ROWS;
 
 use self::backups::Backups;
 pub use self::backups::Restore;
@@ -113,6 +113,8 @@ pub struct State {
     /// The earliest the title list is asked for again.
     list_pause: Option<Instant>,
     built: Option<Built>,
+    /// The rows lack system memory's titles: those would not list.
+    is_nand_unread: bool,
     /// The row under the cursor, which the cursor follows.
     selected: Option<RowId>,
     saves: Saves,
@@ -157,6 +159,7 @@ impl State {
             cached: Cached::default(),
             list_pause: None,
             built: None,
+            is_nand_unread: false,
             selected: None,
             saves: Saves::default(),
             backups: Backups::default(),
@@ -194,18 +197,6 @@ impl State {
         [self.saves.until(), self.pills.until(), self.chips.until()].into_iter().flatten().min()
     }
 
-    /// Slides the filters toward the one in use.
-    fn slide_filters(&mut self, now: Instant) {
-        let (locale, filter) = (language::locale(), panel::filter(self.view.filter));
-        let search = self.search.text.text();
-        let pills = screens::title_pills_rest(locale, &self.counts, filter, search, self.pills.target());
-        let chips = screens::title_chips_rest(locale.language, filter, self.chips.target());
-        self.pills.aim(pills, now);
-        self.chips.aim(chips, now);
-        self.pills.build(now);
-        self.chips.build(now);
-    }
-
     /// What the rows would be built from now.
     fn key(&self, app: &App) -> Built {
         let (stamp, turn) = (app.plat.titles_stamp(), app.plat.titles_turn());
@@ -215,7 +206,7 @@ impl State {
 
     /// Whether the rows lag the title list, as when busy.
     pub fn is_behind(&self, app: &App) -> bool {
-        app.plat.has_titles() && self.built != Some(self.key(app))
+        app.plat.knows_titles() && self.built != Some(self.key(app))
     }
 
     /// Reads the list again; a finished install leaves no stamp.
@@ -243,14 +234,19 @@ impl State {
     pub fn follow(&mut self, app: &App) {
         let key = self.key(app);
         if self.built == Some(key) {
+            if self.is_nand_unread {
+                self.keep_listed(app);
+            }
             return;
         }
         let facts = app.plat.title_facts();
         // The old list stays shown while a new one loads.
-        let Some(mut found) = app.plat.with_titles_now(|all| families::families(all.to_vec(), &facts)) else {
+        let read = |all: &[_], is_whole| (families::families(all.to_vec(), &facts), !is_whole);
+        let Some((mut found, is_nand_unread)) = app.plat.with_known_titles_now(read) else {
             self.follow_unlisted(app);
             return self.keep_listed(app);
         };
+        self.is_nand_unread = is_nand_unread;
         // Files from a new reading, else from the old rows.
         let files = if let Some(files) = self.homebrew.take_into(&mut self.cached) {
             self.shown.clear();
@@ -266,7 +262,12 @@ impl State {
         let releases = &self.cached.table.releases.releases;
         let listed = rows::rows(found, files, &self.cached.firms, &self.cached.games.roms, releases, self.view.order);
         self.outdated = (key.homebrew > 0).then(|| rows::outdated(&listed));
-        self.follow_apps(&listed, &key);
+        // An unread title's app is not told as gone.
+        if is_nand_unread {
+            self.follow_unlisted(app);
+        } else {
+            self.follow_apps(&listed, &key);
+        }
         let search = &self.search.text;
         let (listed, mut unmatched) = rows::searched(listed, |row| search.matches(&[row.name()]));
         self.counts = rows::counts(&listed);

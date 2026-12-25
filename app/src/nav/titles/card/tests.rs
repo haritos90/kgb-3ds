@@ -14,7 +14,7 @@ use server::titles::homebrew::HomebrewFile;
 use super::*;
 use crate::nav::titles::launch::tests::installed;
 use crate::platform::Platform;
-use crate::tests::{Bench, Fake, answered, known};
+use crate::tests::{Bench, Fake, Installed, answered, known};
 
 /// A game the table lists, its update and DLC known.
 const GAME: u64 = 0x0004_0000_0007_2A00;
@@ -335,5 +335,9 @@ fn a_retro_game_card_shows_its_core_or_a_dash_and_emulated() {
     assert_eq!(value(&card(&bench), Attribute::Via), dash());
     bench.fake.listing().forget();
     installed(&bench, &[GAMBATTE, GEARBOY]);
+    assert_eq!(value(&card(&bench), Attribute::Via), plain("Gearboy"));
+    // Told also while system memory's titles will not list.
+    let core = Installed { id: GEARBOY, media: Media::Sd, version: 0, product: "" };
+    bench.relist_without_nand(&[core]);
     assert_eq!(value(&card(&bench), Attribute::Via), plain("Gearboy"));
 }

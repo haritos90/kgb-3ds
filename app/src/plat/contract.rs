@@ -268,6 +268,10 @@ impl Titles for Plat {
         self.titles.with_now(|all| read(all)).is_some()
     }
 
+    fn listed_on_sd(&self, read: &mut dyn FnMut(&[Title])) -> bool {
+        self.titles.with_known_now(|all, _| read(all)).is_some()
+    }
+
     fn forget_titles(&self) {
         self.titles.forget();
     }

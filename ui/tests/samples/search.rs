@@ -44,7 +44,7 @@ fn titles_top(search: &str, names: &[(&str, &str)]) -> TopScreen {
     let counts = if found == 0 { [0; 7] } else { counts };
     let total = if found == 0 { 0 } else { found + 1 };
     let rows = if found == 0 { Vec::new() } else { rows };
-    let shift = title_pills_rest(language().locale(), &counts, TitleFilter::All, search, 0);
+    let shift = title_pills_rest(language().locale(), &counts, TitleFilter::All, (search, ""), 0);
     let body = TitleList {
         search: own(search),
         summary: own("6.4 GB"),

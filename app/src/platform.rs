@@ -214,6 +214,11 @@ impl dyn Platform + '_ {
         self.listing().is_listed_now()
     }
 
+    /// As `has_titles`, or those on the SD card alone.
+    pub fn knows_titles(&self) -> bool {
+        self.listing().is_known_now()
+    }
+
     /// Whether a reader should start: unlisted, or titles wait.
     pub fn wants_titles_read(&self) -> bool {
         self.listing().wants_reader_now()
@@ -227,6 +232,11 @@ impl dyn Platform + '_ {
     /// Runs `read` on the title list, unless busy or unlisted.
     pub fn with_titles_now<T>(&self, read: impl FnOnce(&[Title]) -> T) -> Option<T> {
         self.listing().with_now(read)
+    }
+
+    /// As `with_titles_now`, system memory's missing if told so.
+    pub fn with_known_titles_now<T>(&self, read: impl FnOnce(&[Title], bool) -> T) -> Option<T> {
+        self.listing().with_known_now(read)
     }
 
     /// Runs `read` on the titles; empty while busy or unlisted.

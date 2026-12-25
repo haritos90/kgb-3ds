@@ -95,9 +95,11 @@ impl Bench {
         read_all(listing, &shelf, Some(sd), None);
     }
 
-    /// Lists `titles` anew while NAND's will not list.
+    /// Reads `titles` anew while NAND's will not list.
     pub fn relist_without_nand(&self, titles: &[Installed]) {
-        self.fake.listing().forget();
-        assert!(self.fake.listing().list(&Shelf { titles, lacks_nand: true }, None).is_err());
+        let (listing, shelf) = (self.fake.listing(), Shelf { titles, lacks_nand: true });
+        listing.forget();
+        assert!(listing.list(&shelf, None).is_err());
+        read_all(listing, &shelf, None, None);
     }
 }

@@ -221,7 +221,7 @@ pub fn scan(listing: &Listing, source: &dyn TitleSource, state: &Arc<State>, fs:
         }
     };
     listing.take_unread().iter().for_each(tell);
-    match listing.list(source, fs) {
+    let unlisted = match listing.list(source, fs) {
         Ok(listed) => {
             listing.is_new_list_failure(false);
             if let Some(listed) = listed {
@@ -235,16 +235,21 @@ pub fn scan(listing: &Listing, source: &dyn TitleSource, state: &Arc<State>, fs:
                     state.log(Note::title_scan_stats(&listed.stats(began.elapsed())));
                 }
             }
+            None
         }
         Err(error) => {
-            listing.release();
             tell(&error);
-            if let Some(job) = job {
-                job.end(JobEnd::Failed(Fault::of_io(&error)));
+            let fault = Fault::of_io(&error);
+            // The SD card's titles are read even so.
+            if listing.finish() {
+                if let Some(job) = job {
+                    job.end(JobEnd::Failed(fault));
+                }
+                return;
             }
-            return;
+            Some(fault)
         }
-    }
+    };
     let mut home = None;
     let run = read_then(listing, source, fs, transfer, &mut || {
         if is_debug {
@@ -270,8 +275,8 @@ pub fn scan(listing: &Listing, source: &dyn TitleSource, state: &Arc<State>, fs:
         state.log(Note::title_scan_stats(&stats));
     }
     if let Some(job) = job {
-        let end = if job.transfer.is_cancelled() { JobEnd::Cancelled } else { JobEnd::Done };
-        job.end(end);
+        let is_cancelled = job.transfer.is_cancelled();
+        job.end(if is_cancelled { JobEnd::Cancelled } else { unlisted.map_or(JobEnd::Done, JobEnd::Failed) });
     }
 }
 

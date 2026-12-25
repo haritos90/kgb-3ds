@@ -70,7 +70,7 @@ pub fn games(titles: &[Title]) -> Vec<Game> {
 pub fn find(titles: &dyn Titles, id: u64) -> io::Result<Game> {
     let mut found = None;
     let mut pick = |all: &[Title]| found = games(all).into_iter().find(|game| game.id == id);
-    if !titles.listed(&mut pick) {
+    if !titles.listed_on_sd(&mut pick) {
         titles.with_titles(&mut pick)?;
     }
     found.ok_or_else(|| Failure::UnknownTitle.io(io::ErrorKind::NotFound))
@@ -112,7 +112,7 @@ impl Saves {
     /// The games listed now; none while the list is read.
     fn listed(&self) -> Vec<Game> {
         let mut found = Vec::new();
-        self.titles.listed(&mut |all| found = games(all));
+        self.titles.listed_on_sd(&mut |all| found = games(all));
         found
     }
 

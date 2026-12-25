@@ -65,6 +65,20 @@ fn a_kept_reading_names_the_next_run_without_a_read() {
 }
 
 #[test]
+fn readings_of_nands_titles_stay_kept_while_they_will_not_list() {
+    let fs = fresh("kept-partly");
+    let console = console();
+    run(&Listing::new(1), &console, &fs);
+    console.failing.locked().push(Media::Nand);
+    let partly = Listing::new(1);
+    let state = State::new(Settings::default());
+    scan(&partly, console.as_ref(), &state, Some(&fs), false);
+    assert!(partly.is_known_now() && !partly.is_listed_now());
+    console.failing.locked().clear();
+    assert_eq!(Listing::new(1).list(console.as_ref(), Some(&fs)).unwrap(), Some(Listed { titles: 3, kept: 3 }));
+}
+
+#[test]
 fn an_install_during_a_reading_leaves_no_stale_name_kept() {
     let fs = fresh("interrupted");
     let console = console();
@@ -189,13 +203,17 @@ fn a_list_that_fails_is_logged_once_and_read_again() {
         scan(&listing, console.as_ref(), &state, None, false);
     };
     let told = || log(&state).into_iter().filter(|line| line.starts_with("OPEN title list: ")).count();
+    let known = || listing.with_known_now(|titles, _| titles.iter().filter(|title| !title.is_reading()).count());
     console.failing.locked().push(Media::Nand);
     run();
     run();
     assert_eq!((told(), listing.with(<[Title]>::len)), (1, None), "the SD card's alone are not all");
+    assert_eq!((known(), listing.reading()), (Some(2), 0), "but they are read");
+    let jobs = scans(&state);
+    assert!(matches!(jobs[..], [(2, 2, _, JobEnd::Failed(_))]), "one job, which failed: {jobs:?}");
     console.failing.locked().clear();
     run();
-    assert_eq!((told(), listing.with(<[Title]>::len)), (1, Some(3)));
+    assert_eq!((told(), listing.with(<[Title]>::len), known()), (1, Some(3), Some(3)));
     // One title is installed, and cannot be read back.
     console.install(build(OTHER, Media::Sd, 0));
     console.unread.locked().push(OTHER);

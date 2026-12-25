@@ -8,14 +8,14 @@ use server::ds::twilight::{self, Handover};
 use server::failure::{Failure, Fault};
 use server::loader::{self, Target, Unfit};
 use server::paths;
-use server::platform::{Fs, Media, Power, Title};
+use server::platform::{Fs, Media, Power};
 use server::state::{Note, State as SharedState};
 use server::title_id;
 use server::titles::play_time::Played;
 use server::toast::Toast;
 use ui::model::Icon;
 
-use super::{Ask, Launch, Start, done, retro};
+use super::{Ask, Launch, Start, done, retro, with_titles};
 use crate::app::App;
 use crate::nav::Lane;
 use crate::nav::files::prompts::Blocked;
@@ -41,8 +41,7 @@ pub struct Launching(Lane<Outcome>);
 
 /// What a DS game launch writes, or why it cannot.
 fn handover(sd: &dyn Fs, plat: &dyn Platform, path: &str) -> Result<Handover, Failure> {
-    let prepare = |titles: Option<&[Title]>| twilight::prepare(sd, titles, path);
-    plat.with_titles_now(|titles| prepare(Some(titles))).unwrap_or_else(|| prepare(None))
+    with_titles(plat, |titles| twilight::prepare(sd, titles, path))
 }
 
 /// Prepares a `.3dsx` launch prompt off-thread.
@@ -57,8 +56,7 @@ fn prepare_homebrew(
     let start = Target::new(sd, path).and_then(|target| {
         let has_loader = plat.tell_homebrew_loader(&[]).is_ok();
         let is_homebrew = plat.runs_as_homebrew();
-        let jump = plat.with_titles_now(|titles| loader::route(has_loader, is_homebrew, Some(titles)));
-        let jump = jump.unwrap_or_else(|| loader::route(has_loader, is_homebrew, None))?;
+        let jump = with_titles(plat, |titles| loader::route(has_loader, is_homebrew, titles))?;
         Ok(Start::Homebrew { path: path.to_string(), target, jump })
     });
     match start {
@@ -115,11 +113,7 @@ fn prepare_ds_start(sd: &dyn Fs, plat: &dyn Platform, state: &SharedState, path:
 /// Asks for the jump to an installed title off-thread.
 fn start_title(sd: &dyn Fs, plat: &dyn Platform, state: &SharedState, id: u64, media: Media) -> Result<(), Fault> {
     // It may have been removed while the question was open.
-    let is_it = |title: &Title| title.id == id && title.media == Some(media);
-    let is_there = plat.listing().with(|titles| titles.iter().any(is_it));
-    if !is_there.ok_or(Failure::TitlesUnread)? {
-        return Err(Failure::UnknownTitle.into());
-    }
+    plat.listing().check(id, media)?;
     retro::settle(sd, plat, state);
     plat.power(Power::Launch(id, media)).map_err(|error| Fault::of_io(&error))?;
     state.log(Note::title_launched(&title_id::hex(id).to_string()));

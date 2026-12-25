@@ -116,7 +116,7 @@ impl State {
         // A delete's own question said so already.
         let icons = match change {
             Change::Delete { .. } => None,
-            _ => app.plat.with_titles_now(|titles| forwarder::broken_by(titles, &change)),
+            _ => app.plat.with_known_titles_now(|titles, _| forwarder::broken_by(titles, &change)),
         };
         if let Some(icons) = icons.filter(|icons| *icons > 0) {
             return Some(Ask::BreakIcons { change, icons });

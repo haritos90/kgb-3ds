@@ -237,9 +237,12 @@ impl State {
         self.homebrew.latest().unwrap_or(&self.cached).misread.is_some()
     }
 
-    /// Shows the table's apps unmarked while no title is listed.
+    /// Shows the table's apps unmarked until all titles are listed.
     pub(super) fn follow_unlisted(&mut self, app: &App) {
-        let Some(Cached { table, .. }) = self.homebrew.latest().filter(|_| !app.plat.has_titles()) else { return };
+        // The SD card's titles alone take the reading too.
+        let taken = (self.homebrew.readings() > 0).then_some(&self.cached);
+        let latest = self.homebrew.latest().or(taken).filter(|_| !app.plat.has_titles());
+        let Some(Cached { table, .. }) = latest else { return };
         let releases = &table.releases;
         if self.apps.as_ref().is_none_or(|apps| apps.is_unmarked() && !apps.is_of(releases)) {
             self.apps = Some(Arc::new(Apps::unmarked(releases)));

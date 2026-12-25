@@ -57,7 +57,7 @@ pub enum Focus {
 /// The titles on the top screen.
 #[derive(Clone, PartialEq, Debug)]
 pub struct TitleList {
-    /// The size of the titles listed.
+    /// The size of the titles listed, or what is missing.
     pub summary: String,
     /// Shown in place of an empty list.
     pub empty: String,

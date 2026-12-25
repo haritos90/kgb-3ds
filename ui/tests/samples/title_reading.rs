@@ -4,8 +4,10 @@ use ui::lang::Label;
 use ui::model::{
     Attribute, BottomScreen, CardType, CellValue, Focus, List, Part, TitleFilter, TitleLine, TitleList, Tone, TopScreen,
 };
+use ui::screens::title_pills_rest;
 
 use super::lists::{actions_hint, game_row, lone, title_panel, titles_bottom};
+use super::texts::language;
 use super::title_table::{Card, dash, tags, toned};
 use super::titles::{bytes, section};
 use super::{GB, MB, text};
@@ -21,32 +23,43 @@ const NAMED: [(&str, &str, f64); 3] = [
 const UNNAMED: [(&str, f64); 2] = [("0004000000055D00", 812.0 * MB), ("000400000016C600", 3.4 * GB)];
 
 /// Named rows first; unnamed ones wait at the section's end.
-fn rows() -> Vec<TitleLine> {
+fn rows(unnamed: &[(&str, f64)]) -> Vec<TitleLine> {
     let whole = [Part::Whole, Part::Absent, Part::Absent];
     let named = NAMED
         .iter()
         .enumerate()
         .map(|(i, (name, region, amount))| game_row(Some(i), name, region, &bytes(*amount), whole));
-    let unnamed = UNNAMED.iter().map(|(id, amount)| game_row(None, id, "", &bytes(*amount), whole));
-    [section(Label::SectionGames, NAMED.len() + UNNAMED.len())].into_iter().chain(named).chain(unnamed).collect()
+    let head = section(Label::SectionGames, NAMED.len() + unnamed.len());
+    let unnamed = unnamed.iter().map(|(id, amount)| game_row(None, id, "", &bytes(*amount), whole));
+    [head].into_iter().chain(named).chain(unnamed).collect()
 }
 
-fn list() -> TopScreen {
-    let rows = rows();
-    let total: f64 = NAMED.iter().map(|(.., amount)| amount).chain(UNNAMED.iter().map(|(_, amount)| amount)).sum();
-    let counts = [5, 5, 0, 0, 0, 0, 0];
-    let list = List { total: rows.len(), rows, cursor: Some(4), first: 0 };
+/// `rows` of 3DS games, with `summary` in the strip.
+fn list(rows: Vec<TitleLine>, summary: String, empty: Label) -> TopScreen {
+    let games = rows.len().saturating_sub(1);
+    let counts = [games, games, 0, 0, 0, 0, 0];
+    let cursor = rows.len().checked_sub(1).map(|last| last.min(4));
     let body = TitleList {
         search: String::new(),
-        summary: bytes(total),
-        empty: text(Label::EmptyNoTitles),
+        shift: title_pills_rest(language().locale(), &counts, TitleFilter::All, ("", &summary), 0),
+        summary,
+        empty: text(empty),
         filter: TitleFilter::All,
-        shift: 0,
         focus: Focus::None,
         counts,
-        rows: list,
+        rows: List { total: rows.len(), rows, cursor, first: 0 },
     };
-    TopScreen { hints: actions_hint(true), ..lone(ui::model::Top::Titles(body)) }
+    TopScreen { hints: actions_hint(cursor.is_some()), ..lone(ui::model::Top::Titles(body)) }
+}
+
+fn reading() -> TopScreen {
+    let total: f64 = NAMED.iter().map(|(.., amount)| amount).chain(UNNAMED.iter().map(|(_, amount)| amount)).sum();
+    list(rows(&UNNAMED), bytes(total), Label::EmptyNoTitles)
+}
+
+/// `rows` alone: system memory's titles would not list.
+fn without_nand(rows: Vec<TitleLine>) -> TopScreen {
+    list(rows, text(Label::TitlesNandUnread), Label::EmptyNandUnread)
 }
 
 /// An unnamed title: its ID, publisher and DLC pending.
@@ -63,7 +76,11 @@ fn card() -> BottomScreen {
 }
 
 pub fn tops() -> Vec<(&'static str, TopScreen)> {
-    vec![("titles-list-reading", list())]
+    vec![
+        ("titles-list-reading", reading()),
+        ("titles-list-nand-unread", without_nand(rows(&[]))),
+        ("titles-list-nand-unread-empty", without_nand(Vec::new())),
+    ]
 }
 
 pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {

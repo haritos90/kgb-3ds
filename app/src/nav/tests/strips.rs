@@ -45,7 +45,8 @@ fn strips((top, bottom): &(TopScreen, BottomScreen)) -> Strips {
     let (Top::Titles(list), Bottom::TitlePanel(panel)) = (&top.body, &bottom.body) else { panic!("not Titles") };
     assert_eq!(list.filter, panel.filter, "both strips light one filter");
     let language = language::current();
-    let pills = title_pills_rest(language.locale(), &list.counts, list.filter, &list.search, list.shift);
+    let pills =
+        title_pills_rest(language.locale(), &list.counts, list.filter, (&list.search, &list.summary), list.shift);
     let chips = title_chips_rest(language, panel.filter, panel.shift);
     let is_rest = (pills, chips) == (list.shift, panel.shift);
     Strips { filter: list.filter.index(), pills: list.shift, chips: panel.shift, is_rest }

@@ -15,7 +15,7 @@ impl Listing {
             let mut held = self.held.locked();
             self.kept.forget(id);
             held.unpause();
-            if !held.is_listed {
+            if !held.has_all_of(media) {
                 return;
             }
             held.epoch
@@ -24,7 +24,7 @@ impl Listing {
         let mut held = self.held.locked();
         self.kept.forget(id);
         held.unpause();
-        if !held.is_listed || held.epoch != epoch {
+        if !held.has_all_of(media) || held.epoch != epoch {
             return;
         }
         match (held.position(id, media), found) {

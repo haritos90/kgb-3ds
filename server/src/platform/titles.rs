@@ -292,6 +292,10 @@ pub trait Titles: Send + Sync {
     fn listed(&self, _read: &mut dyn FnMut(&[Title])) -> bool {
         false
     }
+    /// As `listed`, for what the SD card's titles tell alone.
+    fn listed_on_sd(&self, read: &mut dyn FnMut(&[Title])) -> bool {
+        self.listed(read)
+    }
     /// Drops a cached title list.
     fn forget_titles(&self) {}
     /// Titles whose files are still to be read.

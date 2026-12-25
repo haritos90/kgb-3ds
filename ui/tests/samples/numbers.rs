@@ -40,7 +40,7 @@ fn titles() -> TopScreen {
         game_row(Some(3), "Neighborhood Plaza", "EUR", &sized(41.0 * MB), whole),
     ];
     let filter = TitleFilter::All;
-    let shift = title_pills_rest(locale(), &COUNTS, filter, "", 0);
+    let shift = title_pills_rest(locale(), &COUNTS, filter, ("", ""), 0);
     let rows = List { rows: lines, cursor: Some(1), first: 0, total: 1245 };
     let body = TitleList {
         search: String::new(),

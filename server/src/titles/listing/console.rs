@@ -26,6 +26,8 @@ pub struct Console {
     pub reads: Mutex<Vec<(u64, Stage)>>,
     /// Runs while this title's names are read.
     pub during: Mutex<Option<(u64, During)>>,
+    /// Every list asked for, in order.
+    pub listed: Mutex<Vec<Media>>,
     /// Media whose titles will not list.
     pub failing: Mutex<Vec<Media>>,
     /// Titles that will not read alone.
@@ -84,6 +86,7 @@ impl Console {
 
 impl TitleSource for Console {
     fn builds(&self, media: Media) -> io::Result<Vec<Build>> {
+        self.listed.locked().push(media);
         if self.failing.locked().contains(&media) {
             return Err(io::ErrorKind::TimedOut.into());
         }

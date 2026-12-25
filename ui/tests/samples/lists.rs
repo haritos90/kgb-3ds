@@ -37,7 +37,7 @@ pub(super) const COUNTS: [usize; 7] = [LISTED, 54, 15, 1, 0, 5, 9];
 
 /// Where the app rests the strip's pills under `filter`.
 pub(super) fn pills_at(filter: TitleFilter, counts: &[usize; TitleFilter::ALL.len()]) -> i32 {
-    title_pills_rest(language().locale(), counts, filter, "", 0)
+    title_pills_rest(language().locale(), counts, filter, ("", ""), 0)
 }
 
 pub(super) fn lone(body: Top) -> TopScreen {

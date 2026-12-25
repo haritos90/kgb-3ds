@@ -174,17 +174,22 @@ fn pill_labels(locale: Locale, counts: &[usize; TitleFilter::ALL.len()]) -> Vec<
     TitleFilter::ALL.into_iter().zip(counts).map(label).collect()
 }
 
-/// Where the strip's pills rest for `filter`, moved from `shift`.
+/// Room at the strip's right for a search or `summary`.
+fn note_room(locale: Locale, (search, summary): (&str, &str)) -> i32 {
+    search::room(search, widest_size(locale).max(Text::Detail.width(summary)))
+}
+
+/// Where the strip's pills rest beside `note`, moved from `shift`.
 pub fn title_pills_rest(
     locale: Locale,
     counts: &[usize; TitleFilter::ALL.len()],
     filter: TitleFilter,
-    search: &str,
+    note: (&str, &str),
     shift: i32,
 ) -> i32 {
     let labels = pill_labels(locale, counts);
     let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
-    let slot = search::room(search, widest_size(locale));
+    let slot = note_room(locale, note);
     pill_run(locale.language.text(Label::StripTitles), &labels, slot).rest(filter.index(), shift)
 }
 
@@ -220,7 +225,7 @@ pub(super) fn draw(canvas: &mut Canvas, title_list: &TitleList) {
         .zip(TitleFilter::ALL)
         .map(|(label, filter)| Pill { label, is_on: filter == title_list.filter })
         .collect();
-    let slot = search::room(&title_list.search, widest_size(canvas.locale()));
+    let slot = note_room(canvas.locale(), (&title_list.search, &title_list.summary));
     let note = Note { text: &title_list.summary, tone: Tone::Muted, slot, search: &title_list.search };
     strip(
         canvas,

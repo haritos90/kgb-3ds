@@ -31,17 +31,17 @@ use crate::whole::FsExt;
 const BOOTSTRAP: &str = "/_nds/nds-bootstrap-release.nds";
 const HOMEBREW_BOOTSTRAP: &str = "/_nds/nds-bootstrap-hb-release.nds";
 const MENU: &str = "/_nds/TWiLightMenu/main.srldr";
-const GAME: &str = "/roms/nds/Dash Kart.nds";
+pub(super) const GAME: &str = "/roms/nds/Dash Kart.nds";
 /// TWiLight Menu++'s file once it has started a game.
 const WRITTEN: &str = "[SRLOADER]\r\nROM_FOLDER = sd:/roms/nds\r\nAUTORUNGAME = 0\r\n";
 /// The DS games filter's place among the chips.
 const DS_CHIP: usize = 2;
-const NAME: &str = "DASH KART";
+pub(super) const NAME: &str = "DASH KART";
 /// A name TWiLight Menu++ cannot read, and its save.
 const UNREADABLE: &str = "/roms/nds/Dash \u{1F3AE} Kart.nds";
 const UNREADABLE_SAVE: &str = "/roms/nds/saves/Dash \u{1F3AE} Kart.sav";
 /// A retail game's header: Nintendo's tools set both hooks.
-fn header() -> Vec<u8> {
+pub(super) fn header() -> Vec<u8> {
     let mut bytes = vec![0; 0x200];
     bytes[..NAME.len()].copy_from_slice(NAME.as_bytes());
     bytes[0x70..0x74].copy_from_slice(&0x0200_0A58u32.to_le_bytes());

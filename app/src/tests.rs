@@ -98,6 +98,8 @@ pub struct Fake {
     pub scan_full: AtomicBool,
     /// Number of scan reader threads spawned.
     pub scan_spawns: AtomicUsize,
+    /// How often the title list was asked for.
+    pub title_loads: AtomicUsize,
     /// Number of lane threads spawned.
     pub lane_spawns: AtomicUsize,
     /// Diagnostics calls recorded as `(section, thread)`; none is `fixed`.
@@ -189,6 +191,7 @@ impl Fake {
             workers: Workers::default(),
             scan_full: AtomicBool::new(false),
             scan_spawns: AtomicUsize::new(0),
+            title_loads: AtomicUsize::new(0),
             lane_spawns: AtomicUsize::new(0),
             diag_reads: Mutex::default(),
             pause: Pause::default(),
@@ -341,7 +344,9 @@ impl Platform for Fake {
         self.listing.table_changed();
     }
 
-    fn load_titles(self: Arc<Self>, _state: &Arc<State>, _storages: &Arc<Storages>) {}
+    fn load_titles(self: Arc<Self>, _state: &Arc<State>, _storages: &Arc<Storages>) {
+        self.title_loads.fetch_add(1, Ordering::Relaxed);
+    }
 
     fn icon_language(&self) -> usize {
         1

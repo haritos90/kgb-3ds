@@ -34,6 +34,8 @@ pub(crate) struct Knobs {
     /// Games whose header cannot be read.
     pub header_fails: Mutex<Vec<u64>>,
     pub header_reads: AtomicU32,
+    /// Whether system memory's titles will not list.
+    pub lacks_nand: AtomicBool,
 }
 
 /// Games whose saves are host folders named by ID.
@@ -79,10 +81,17 @@ impl Titles for Shelf {
     }
 
     fn titles(&self, _names: bool) -> io::Result<Vec<Title>> {
+        if self.knobs.lacks_nand.load(Ordering::Relaxed) {
+            return Err(io::ErrorKind::Other.into());
+        }
         Ok(self.titles.clone())
     }
 
     fn listed(&self, read: &mut dyn FnMut(&[Title])) -> bool {
+        self.titles(true).map(|all| read(&all)).is_ok()
+    }
+
+    fn listed_on_sd(&self, read: &mut dyn FnMut(&[Title])) -> bool {
         read(&self.titles);
         true
     }
@@ -240,6 +249,14 @@ fn lists_each_game_with_save_data_by_its_card_name() {
     assert_eq!(kind("/:saves/Dash Karts 7/../x"), io::ErrorKind::InvalidInput);
     assert_eq!(kind("/save.bin"), io::ErrorKind::PermissionDenied);
     assert!(saves.open(SAVES_ROOT).is_err() && saves.space().is_err());
+}
+
+#[test]
+fn saves_are_listed_and_found_while_system_memorys_titles_will_not_list() {
+    let (shelf, saves) = shelf("sd-alone");
+    shelf.knobs.lacks_nand.store(true, Ordering::Relaxed);
+    assert_eq!(names(&saves, SAVES_ROOT), ["Skyglider Resort", "Dash Karts 7"]);
+    assert_eq!(find(shelf.as_ref(), GAME).unwrap().folder, "Skyglider Resort");
 }
 
 #[test]

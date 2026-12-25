@@ -7,7 +7,7 @@ use server::failure::Failure;
 use server::loader::Unfit;
 use server::lock::LockExt;
 use server::paths;
-use server::platform::{Fs, Handoff, Power, Title, Worker};
+use server::platform::{Fs, Handoff, Power, Worker};
 use server::retroarch::{self, Core, Launching, System};
 use server::state::{Note, State};
 use server::time;
@@ -15,7 +15,7 @@ use server::titles::play_time::{self, Played};
 use server::titles::started::{self, Jump};
 use ui::model::Icon;
 
-use super::{Ask, Effect, Launch, Outcome, Prep, Start};
+use super::{Ask, Effect, Launch, Outcome, Prep, Start, with_titles};
 use crate::app::App;
 use crate::nav::files::prompts::Blocked;
 use crate::platform::Platform;
@@ -141,11 +141,6 @@ impl NotedJumps {
 
 /// A core's start, or why it cannot be.
 type Prepared = Result<Launching, Failure>;
-
-/// `prepare` given the titles, or none while unread.
-fn with_titles(plat: &dyn Platform, prepare: impl Fn(Option<&[Title]>) -> Prepared) -> Prepared {
-    plat.with_titles_now(|titles| prepare(Some(titles))).unwrap_or_else(|| prepare(None))
-}
 
 /// What starting `path` takes now, or why it cannot.
 fn prepared(sd: &dyn Fs, plat: &dyn Platform, path: &str) -> Prepared {

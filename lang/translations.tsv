@@ -873,6 +873,8 @@ debug_writes	SMALL	110	18	Writes
 debug_write_waits	BODY	110	15	Write waits
 empty_no_activity	BODY	384	55	All quiet
 empty_no_titles	BODY	384	55	No titles
+empty_nand_unread	BODY	384	55	System memory not read
+titles_nand_unread	SMALL	140	23	System memory not read
 empty_games_cut	BODY	384	55	Only the first {} games are listed
 empty_no_shots	BODY	384	55	This app has no screenshots
 empty_no_apps	BODY	384	55	No apps match

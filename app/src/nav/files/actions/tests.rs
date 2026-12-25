@@ -231,6 +231,21 @@ fn the_long_deletes_question_keeps_the_promise_too() {
     assert!(bench.app.sd.stat("/many").is_ok(), "the folder stays");
 }
 
+/// A title that starts `/Kart.nds`.
+fn kart_icon() -> Title {
+    let starts = Starts { path: "/Kart.nds".into(), is_there: Some(true), code: String::new() };
+    Title { id: 0x0004_0000_0FF4_0001, starts: Some(Arc::new(starts)), ..Title::default() }
+}
+
+#[test]
+fn a_rename_warns_of_a_listed_icon_while_system_memory_will_not_list() {
+    let mut bench = files("rename-icon", &["Kart.nds"]);
+    bench.relist_without_nand(&[]);
+    bench.fake.listing().set_card(Some(kart_icon()));
+    let change = Change::Rename { from: "/Kart.nds".into(), to: "/Race.nds".into() };
+    assert!(matches!(bench.nav.files.start(&bench.app, change), Some(Ask::BreakIcons { icons: 1, .. })));
+}
+
 #[test]
 fn icons_are_counted_once_the_title_list_is_read() {
     let mut bench = files("ask-delete-icons", &["Kart.nds", "a.txt"]);
@@ -238,10 +253,8 @@ fn icons_are_counted_once_the_title_list_is_read() {
     assert!(!asked(&mut bench, &["a.txt"]).contains(&unread), "no icon starts a text");
     bench.press(Key::B);
     assert!(asked(&mut bench, &["Kart.nds"]).contains(&unread));
-    let starts = Starts { path: "/Kart.nds".into(), is_there: Some(true), code: String::new() };
-    let icon = Title { id: 0x0004_0000_0FF4_0001, starts: Some(Arc::new(starts)), ..Title::default() };
     bench.list_titles([], Media::Sd);
-    bench.fake.listing().set_card(Some(icon));
+    bench.fake.listing().set_card(Some(kart_icon()));
     bench.nav.tick(&bench.app, true);
     let lines = said(&mut bench);
     assert!(lines.contains(&(language::counted(Label::PromptIconsBreak, 1), Tone::Warn)), "{lines:?}");

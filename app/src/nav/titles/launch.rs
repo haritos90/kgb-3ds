@@ -10,9 +10,10 @@ pub use self::work::{Launching, Outcome, Prep, finish};
 
 use server::ds::twilight;
 use server::ds::twilight::rename::{Kind, Rename};
+use server::failure::Failure;
 use server::loader::Target;
 use server::paths;
-use server::platform::{Media, Power};
+use server::platform::{Media, Power, Title};
 use server::retroarch::{self, Core};
 use server::state::Note;
 use server::titles::rows::Row;
@@ -23,6 +24,7 @@ use super::{Ask, Effect, State};
 use crate::app::App;
 use crate::language;
 use crate::nav::files::note_renames;
+use crate::platform::Platform;
 
 /// What a launch starts.
 pub enum Start {
@@ -51,6 +53,18 @@ pub enum Start {
         core: Core,
         jump: Power,
     },
+}
+
+/// Runs `prepare` on the titles known; none while unread.
+fn with_titles<T>(plat: &dyn Platform, prepare: impl Fn(Option<&[Title]>) -> Result<T, Failure>) -> Result<T, Failure> {
+    let known = plat.with_known_titles_now(|titles, is_whole| match prepare(Some(titles)) {
+        // The title may be among those not read.
+        Err(Failure::TwilightMissing | Failure::LauncherMissing | Failure::CoreMissing) if !is_whole => {
+            Err(Failure::TitlesUnread)
+        }
+        prepared => prepared,
+    });
+    known.unwrap_or_else(|| prepare(None))
 }
 
 /// What to launch, and what launching would end.
