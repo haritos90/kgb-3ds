@@ -155,6 +155,19 @@ fn a_client_is_heard_by_its_first_bytes_whatever_they_are() {
 }
 
 #[test]
+fn a_client_that_left_is_not_a_silent_one() {
+    let console = Console::new("net-unit-left");
+    console.note_laptop();
+    let mut caller = console.call(PHONE);
+    drop(caller.client);
+    let mut first = [0];
+    wait_until(|| caller.connection.stream.peek(&mut first).is_ok(), "the end of the connection");
+    console.state.hold_clock(Some(console.start + Duration::from_secs(60)));
+    assert!(!is_ready(&console.server.pool, &mut caller.connection, &mut caller.silent_since));
+    assert!(!console.is_shared() && !console.has_heard());
+}
+
+#[test]
 fn a_worker_notes_the_silent_client_it_serves() {
     let timeouts = Timeouts { keep_alive: LONG, check: Duration::from_millis(1), ..Timeouts::default() };
     let console = Console::waiting("net-unit-served", timeouts);

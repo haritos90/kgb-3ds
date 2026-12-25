@@ -96,6 +96,7 @@ impl Proof {
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
+    use std::sync::atomic::Ordering;
     use std::time::Duration;
 
     use server::card::dirs;
@@ -105,7 +106,7 @@ mod tests {
     use server::state::{Job, JobEnd, Kind, Reach, Subject};
 
     use super::*;
-    use crate::tests::{Bench, Fake, answered, card as empty_card};
+    use crate::tests::{Bench, Fake, ReadOnly, answered, card as empty_card};
     use crate::whole::FsExt;
 
     /// What the measured sockets ask for.
@@ -325,6 +326,30 @@ mod tests {
                 assert!(sd.stat(path).is_err(), "{path} {}", kept.len());
             }
         }
+    }
+
+    #[test]
+    fn a_verdict_that_cannot_be_removed_is_told_and_goes_at_a_later_start() {
+        let name = "trial-stuck-verdict";
+        let sd = empty_card(name);
+        let start = |bench: Bench| Run { proof: Proof::begin(&bench.app), bench };
+        let bench = || Bench::on_card(sd.clone(), &answered(), Fake::new());
+        let is_stuck = |bench: Bench, line: &str| {
+            let run = start(bench);
+            assert!(run.told(line) > 0, "{line}");
+            assert_eq!(run.outcome(), (MEASURED_IO, 0), "{line}");
+            assert!(sd.stat(NET_FILE).is_ok(), "{line}");
+        };
+        let mut read_only = bench();
+        sd.write_all(NET_FILE, b"bad").unwrap();
+        read_only.app.sd = ReadOnly::card(name);
+        is_stuck(read_only, "REMOVE /3ds/kgb/net-v1: ");
+        let crowded = bench();
+        crowded.fake.is_full.store(true, Ordering::Relaxed);
+        is_stuck(crowded, "START keep: ");
+        let run = start(bench());
+        assert!(sd.stat(NET_FILE).is_err());
+        assert_eq!(run.told("REMOVE ") + run.told("START "), 0);
     }
 
     #[test]
