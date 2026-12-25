@@ -390,6 +390,7 @@ class AnalysisChecks(unittest.TestCase):
             budgets = sample_budgets() | {"Worker::Mdns": 0x8000}
             errors, _ = check_stacks.analyze(funcs, names, {}, budgets, set())
             self.assertTrue(any("stack budget exceeded: Mdns" in err for err in errors), errors)
+            self.assertTrue(any("top frames: server::mdns::run_body=16384B" in err for err in errors), errors)
 
     def test_reexported_http_routes_injected_and_unresolved_routes_fail(self):
         disasm = """

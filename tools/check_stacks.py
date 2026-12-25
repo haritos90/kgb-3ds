@@ -257,7 +257,8 @@ def analyze(
         pct = 100.0 * total / budget if budget else 0.0
         report.append(f"  {label:14s} {total:6d} / {budget:6d} B ({pct:5.1f}%) {name[:72]}")
         if total > limit:
-            top = ", ".join(f"{fn}={sz}B" for fn, sz in chain if sz >= 1024)[:160]
+            largest = sorted(chain, key=lambda item: item[1], reverse=True)[:5]
+            top = ", ".join(f"{fn[:90]}={sz}B" for fn, sz in largest)
             errors.append(
                 f"stack budget exceeded: {label} ({name}) needs {total} B "
                 f"({pct:.1f}% of {budget} B, limit {limit} B); top frames: {top}"
