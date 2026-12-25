@@ -45,6 +45,7 @@ impl State {
     /// Holds `now` at `at`, or lets it run; wakes watchers.
     #[cfg(not(target_os = "horizon"))]
     pub fn hold_clock(&self, at: Option<Instant>) {
+        // Sessions, programs, tickets, released presses, uploads and devices run on.
         *self.held_clock.locked() = at;
         self.wake_watchers();
     }

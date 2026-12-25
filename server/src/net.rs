@@ -49,7 +49,7 @@ const BUSY_REPLY: &[u8] =
 /// Accept errors in a row before the listener is dead.
 const MAX_ACCEPT_FAILURES: u32 = 20;
 
-/// How long the server waits on clients; tests shorten them.
+/// How long the server waits; tests pass their own.
 #[derive(Clone, Copy, Debug)]
 pub struct Timeouts {
     pub http: Deadlines,
@@ -166,7 +166,7 @@ impl Server {
     ) -> io::Result<Self> {
         Self::start_with(system, storages, state, installer, port, Timeouts::default())
     }
-    /// Like `start`, waiting on clients as `timeouts` say.
+    /// Like `start`, waiting as `timeouts` say.
     pub fn start_with(
         system: Arc<dyn System>,
         storages: Arc<Storages>,
