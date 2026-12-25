@@ -11,6 +11,7 @@ use crate::host::{HostFs, HostSystem};
 use crate::platform::{Fs, MEASURED_IO, Pacing};
 use crate::tests::waiting::{LONG, PATIENCE, at_once, wait_until};
 
+mod ends;
 mod shares;
 mod silence;
 
@@ -28,21 +29,23 @@ fn idle(name: &str) -> (Server, Arc<Installer>, Receiver<()>) {
 }
 
 #[test]
-fn a_halt_wakes_a_listener_that_nobody_calls() {
+fn a_halt_wakes_a_listener_and_a_worker_that_nobody_calls() {
     let (server, installer, _waits) = idle("../target/net-unit-idle");
     server.halt();
     wait_until(|| server.has_stopped(), "the listener's end");
     assert!(TcpListener::bind(("0.0.0.0", server.port())).is_ok(), "its port is free");
+    wait_until(|| server.pool.queue.locked().live == 0, "the worker's end");
     installer.stop();
 }
 
 #[test]
 #[expect(clippy::disallowed_methods, reason = "host test spawns helper thread")]
-fn a_halt_never_waits_for_the_listener() {
+fn a_halt_never_waits_for_the_listener_or_a_worker() {
     let (server, installer, _waits) = idle("../target/net-unit-halt");
     let (halted, halts) = mpsc::channel();
-    // A halt that asks for the listener's end hangs here.
-    let held = server.pool.accept_exited.held();
+    let pool = &server.pool;
+    // A halt that takes any of these hangs here.
+    let held = (pool.accept_exited.held(), pool.queue.locked(), pool.connections.locked(), pool.closing.held());
     std::thread::scope(|scope| {
         scope.spawn(|| {
             server.halt();

@@ -238,23 +238,13 @@ impl Server {
     pub fn is_alive(&self) -> bool {
         !self.pool.dead.load(Ordering::Acquire)
     }
-    /// Tells every thread to end, without waiting for them.
+    /// Tells every thread to end, and calls no socket.
     pub fn halt(&self) {
         let pool = &self.pool;
         if !pool.context.stop() {
             return;
         }
         pool.rouse.store(true, Ordering::Release);
-        let mut queue = pool.queue.locked();
-        for stream in pool.connections.locked().values() {
-            let _ = stream.shutdown(Shutdown::Both);
-        }
-        for item in queue.waiting.drain(..) {
-            release(pool, item.id);
-        }
-        pool.context.set_crowded(false);
-        drop(queue);
-        pool.wake.notify_all();
         pool.context.state.wake_watchers();
         if let Some(responder) = &self.mdns {
             responder.halt();
@@ -268,6 +258,8 @@ impl Server {
     pub fn stop(&self) {
         self.halt();
         let pool = &self.pool;
+        // The accept thread does it too, but may be busy.
+        end_connections(pool);
         pool.accept_exited.wait(pool.timeouts.stop);
         pool.closing.shut();
         pool.context.state.shelf().drop_query();
@@ -344,6 +336,26 @@ fn accept(pool: &Arc<Pool>, listener: TcpListener) {
     }
     drop(listener);
     pool.accept_exited.set();
+    // After a crash, requests begun may still finish.
+    if pool.context.stop_flag().load(Ordering::Acquire) {
+        end_connections(pool);
+    }
+}
+/// Cuts every connection; the workers hear it and end.
+fn end_connections(pool: &Pool) {
+    let mut queue = pool.queue.locked();
+    let waiting = std::mem::take(&mut queue.waiting);
+    pool.note_crowd(&queue);
+    let open: Vec<_> = pool.connections.locked().values().cloned().collect();
+    drop(queue);
+    pool.wake.notify_all();
+    // A socket call may take long: no lock is held.
+    for stream in open {
+        let _ = stream.shutdown(Shutdown::Both);
+    }
+    for item in waiting {
+        release(pool, item.id);
+    }
 }
 /// The accept wait: short while connections close or queue up.
 fn accept_deadline(pool: &Pool) -> Deadline {
@@ -353,12 +365,15 @@ fn accept_deadline(pool: &Pool) -> Deadline {
 }
 /// Answers 503 to connections that waited too long.
 fn turn_away_stale(pool: &Pool) {
+    let mut stale = Vec::new();
     let mut queue = pool.queue.locked();
     while let Some(item) = queue.waiting.pop_front_if(|item| item.since.elapsed() >= pool.timeouts.queue) {
         release(pool, item.id);
-        turn_away(pool, item.stream);
+        stale.push(item.stream);
     }
     pool.note_crowd(&queue);
+    drop(queue);
+    stale.into_iter().for_each(|stream| turn_away(pool, stream));
 }
 /// Answers 503 and lets the client read it.
 fn turn_away(pool: &Pool, stream: Arc<TcpStream>) {

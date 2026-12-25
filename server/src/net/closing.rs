@@ -70,6 +70,14 @@ impl Closing {
     }
 }
 
+#[cfg(test)]
+impl Closing {
+    /// While held, whoever tends or adds a connection waits.
+    pub fn held(&self) -> impl Drop + '_ {
+        self.0.locked()
+    }
+}
+
 /// Reads what the client sent; false once it closed.
 fn is_open(mut stream: &TcpStream, scratch: &mut [u8]) -> bool {
     for _ in 0..SWEEP_READS {

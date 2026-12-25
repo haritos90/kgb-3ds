@@ -230,3 +230,59 @@ pub fn mask_worker_closures(code: &str, inline_combinators: &[&str]) -> String {
     }
     String::from_utf8(out).unwrap()
 }
+
+/// The end of the statement or loop holding `from`'s lock.
+fn statement_end(code: &str, from: usize, is_header: bool) -> usize {
+    let bytes = code.as_bytes();
+    let mut depth = 0usize;
+    for (at, byte) in bytes.iter().enumerate().skip(from) {
+        match byte {
+            b'{' if depth == 0 => return if is_header { brace_end(bytes, at) } else { at },
+            b';' | b')' | b']' | b'}' if depth == 0 => return at,
+            b'(' | b'[' | b'{' => depth += 1,
+            b')' | b']' | b'}' => depth -= 1,
+            _ => {}
+        }
+    }
+    bytes.len()
+}
+
+/// What follows `from` until the guard `name` goes.
+fn until_dropped(code: &str, from: usize, name: &str) -> String {
+    let dropped = format!("drop({name})");
+    let (mut held, mut depth) = (String::new(), 0usize);
+    // Dropped in an inner block, held again after it.
+    let mut free_in = None;
+    for (at, letter) in code[from..].char_indices() {
+        match letter {
+            '{' => depth += 1,
+            '}' if depth == 0 => break,
+            '}' => depth -= 1,
+            _ if free_in.is_none() && code[from + at..].starts_with(&dropped) => free_in = Some(depth),
+            _ => {}
+        }
+        match free_in {
+            Some(0) => break,
+            Some(inner) if depth < inner => free_in = None,
+            Some(_) => {}
+            None => held.push(letter),
+        }
+    }
+    held
+}
+
+/// The code run under each lock taken in `code`.
+pub fn locked_parts(code: &str) -> Vec<String> {
+    let taken = code.match_indices(".locked()").map(|(at, call)| {
+        let from = at + call.len();
+        let begun = code[..at].rfind([';', '{', '}']).map_or(0, |before| before + 1);
+        let head = code[begun..at].trim_start();
+        let named = head.strip_prefix("let ").filter(|_| code[from..].starts_with(';'));
+        if let Some((name, _)) = named.and_then(|rest| rest.split_once('=')) {
+            return until_dropped(code, from, name.trim().trim_start_matches("mut "));
+        }
+        let is_header = ["for ", "while let ", "if let ", "match "].iter().any(|word| head.contains(word));
+        code[from..statement_end(code, from, is_header)].to_string()
+    });
+    taken.collect()
+}

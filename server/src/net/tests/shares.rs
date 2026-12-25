@@ -8,40 +8,45 @@ use crate::config::AppPassword;
 use crate::net::queue::MAX_WAITING_CONNECTIONS;
 use crate::tests::waiting::{PATIENCE, wait_until};
 
-const STRANGER: [u8; 4] = [192, 168, 1, 66];
+pub(super) const STRANGER: [u8; 4] = [192, 168, 1, 66];
 const FRIEND: [u8; 4] = [192, 168, 1, 20];
 const PASSWORD: &str = "kmtprvxehwqabzcn";
 /// A head that never ends.
-const HALF: &str = "GET / HTTP/1.1\r\n";
+pub(super) const HALF: &str = "GET / HTTP/1.1\r\n";
 /// A test client's longest wait for an answer.
 const ANSWER_WAIT: Duration = PATIENCE;
 
 /// A server with a password, met from any address.
-struct Console {
-    server: Server,
+pub(super) struct Console {
+    pub server: Server,
     installer: Arc<Installer>,
     state: Arc<State>,
     door: TcpListener,
 }
 
 impl Console {
-    fn new(name: &str) -> Console {
+    pub fn new(name: &str) -> Console {
+        Console::on(HostSystem::default(), name, LONG)
+    }
+
+    /// Runs on `system`; connections wait `queue` for a worker.
+    pub fn on(system: HostSystem, name: &str, queue: Duration) -> Console {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target").join(name);
         let fs: Arc<dyn Fs> = Arc::new(HostFs::new(root).unwrap());
         let app_password = AppPassword::parse(PASSWORD);
         assert!(app_password.is_some());
         let state = State::new(Settings { has_app_password: true, app_password, ..Settings::default() });
-        let system: Arc<dyn System> = Arc::new(HostSystem::default());
+        let system: Arc<dyn System> = Arc::new(system);
         let installer = Installer::start(system.clone(), fs.clone(), state.clone()).unwrap();
         let http = Deadlines { head: LONG, crowded_head: LONG, ..Deadlines::default() };
-        let timeouts = Timeouts { http, queue: LONG, keep_alive: LONG, ..Timeouts::default() };
+        let timeouts = Timeouts { http, queue, keep_alive: LONG, ..Timeouts::default() };
         let storages = Arc::new(Storages::new(fs));
         let server = Server::start_with(system, storages, state.clone(), installer.clone(), 0, timeouts).unwrap();
         Console { server, installer, state, door: TcpListener::bind("127.0.0.1:0").unwrap() }
     }
 
     /// A connection that came from `peer` and sent `head`.
-    fn call(&self, peer: [u8; 4], head: &str) -> TcpStream {
+    pub fn call(&self, peer: [u8; 4], head: &str) -> TcpStream {
         let mut client = TcpStream::connect(self.door.local_addr().unwrap()).unwrap();
         client.set_read_timeout(Some(ANSWER_WAIT)).unwrap();
         client.write_all(head.as_bytes()).unwrap();
@@ -52,16 +57,16 @@ impl Console {
     }
 
     /// Connections served and waiting.
-    fn held(&self) -> usize {
+    pub fn held(&self) -> usize {
         self.state.connections() as usize
     }
 
-    fn is_anyone_waiting(&self) -> bool {
+    pub fn is_anyone_waiting(&self) -> bool {
         !self.server.pool.queue.locked().waiting.is_empty()
     }
 
     /// Waits until every connection ended.
-    fn empty(&self) {
+    pub fn empty(&self) {
         wait_until(|| self.held() == 0, "the connections' end");
     }
 }
@@ -80,7 +85,7 @@ fn signed() -> String {
 }
 
 /// The status line `client` is answered with.
-fn answered(client: &mut TcpStream) -> String {
+pub(super) fn answered(client: &mut TcpStream) -> String {
     let mut line = [0; 12];
     client.read_exact(&mut line).unwrap();
     String::from_utf8_lossy(&line).into_owned()

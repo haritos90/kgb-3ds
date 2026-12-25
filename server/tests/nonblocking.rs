@@ -4,6 +4,7 @@
 
 mod orders;
 mod scan;
+mod sockets;
 #[expect(dead_code, reason = "the rule tests use the rest")]
 mod source;
 
@@ -235,6 +236,9 @@ const PLATFORM_PATTERNS: &[&str] = &[
     ".script_clash(",
     "self.installer().",
     "app.installer().",
+    "server.stop(",
+    "server.lingering(",
+    "drop(server)",
 ];
 
 /// What `Sources` answers from memory, on any thread.
