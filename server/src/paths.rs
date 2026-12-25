@@ -1,7 +1,7 @@
 //! Card paths: decoding, checking, comparing.
 
 use std::cmp::Ordering;
-use std::fmt::{self, Write};
+use std::fmt;
 
 /// The longest file name FAT stores, in UTF-16 units.
 pub const MAX_NAME_UNITS: usize = 255;
@@ -152,6 +152,9 @@ pub fn folded(text: &str) -> impl Iterator<Item = char> + '_ {
 
 /// Whether the card takes `first` and `second` for one path.
 pub fn is_same(first: &str, second: &str) -> bool {
+    if first.is_ascii() && second.is_ascii() {
+        return first.eq_ignore_ascii_case(second);
+    }
     folded(first).eq(folded(second))
 }
 
@@ -204,7 +207,21 @@ pub fn is_junk(path: &str) -> bool {
 }
 
 /// Names compared whatever their case.
+#[optimize(speed)]
 pub fn compare_names(left: &str, right: &str) -> Ordering {
+    let is_alike = |(left, right): &(u8, u8)| left.is_ascii() && left.eq_ignore_ascii_case(right);
+    let alike = left.bytes().zip(right.bytes()).take_while(is_alike).count();
+    match (left.as_bytes().get(alike), right.as_bytes().get(alike)) {
+        (Some(left), Some(right)) if left.is_ascii() && right.is_ascii() => {
+            left.to_ascii_lowercase().cmp(&right.to_ascii_lowercase())
+        }
+        _ => compare_letters(&left[alike..], &right[alike..]),
+    }
+}
+
+/// The same for names whose letters may not be ASCII.
+#[inline(never)]
+fn compare_letters(left: &str, right: &str) -> Ordering {
     left.chars().flat_map(char::to_lowercase).cmp(right.chars().flat_map(char::to_lowercase))
 }
 
@@ -221,13 +238,13 @@ pub fn join(dir: &str, name: &str) -> String {
 
 /// `text` with all but letters, digits and `safe` percent-encoded.
 pub fn percent_encode<'a>(text: &'a str, safe: &'a [u8]) -> impl fmt::Display + 'a {
+    let is_safe = |letter: char| u8::try_from(letter).is_ok_and(|byte| safe.contains(&byte));
+    let is_coded = move |letter: char| !letter.is_ascii_alphanumeric() && !is_safe(letter);
     fmt::from_fn(move |formatter| {
-        text.bytes().try_for_each(|byte| {
-            if byte.is_ascii_alphanumeric() || safe.contains(&byte) {
-                formatter.write_char(byte as char)
-            } else {
-                write!(formatter, "%{byte:02X}")
-            }
+        text.split_inclusive(is_coded).try_for_each(|piece| {
+            let plain = piece.trim_end_matches(is_coded);
+            formatter.write_str(plain)?;
+            piece[plain.len()..].bytes().try_for_each(|byte| write!(formatter, "%{byte:02X}"))
         })
     })
 }
@@ -314,6 +331,19 @@ mod tests {
         assert_eq!(remap_prefix("/music/AlbumA/01.wav", "/music/Album", "/music/Other"), None);
         assert_eq!(remap_prefix("/music/ß/a.wav", "/music/SS", "/music/new").as_deref(), Some("/music/new/a.wav"));
         assert_eq!(remap_prefix("/music/a.wav", "/music/a.wav", "/music/a.wav"), None);
+    }
+
+    #[test]
+    fn ascii_names_compare_as_any_other() {
+        let small = |name: &str| name.chars().flat_map(char::to_lowercase).collect::<String>();
+        let names = [
+            "", "a", "A", "ab", "aB", "a b", "a_", "Z", "b", "é", "É", "aé", "aÉb", "aeb", "k", "\u{212A}", "İ", "i",
+            "ſ", "s", "S", "ß", "ss",
+        ];
+        for (left, right) in names.iter().flat_map(|left| names.iter().map(move |right| (left, right))) {
+            assert_eq!(compare_names(left, right), small(left).cmp(&small(right)), "{left:?} {right:?}");
+            assert_eq!(is_same(left, right), folded(left).eq(folded(right)), "{left:?} {right:?}");
+        }
     }
 
     #[test]
