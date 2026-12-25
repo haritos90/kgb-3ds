@@ -104,6 +104,8 @@ pub const SERVING_GRACE: Duration = Duration::from_mins(10);
 pub const LID_EVERY: Duration = Duration::from_millis(250);
 /// A console service this late holds up no other.
 pub const SERVICE_PATIENCE: Duration = Duration::from_millis(250);
+/// An order waits two frames at most for another call.
+pub const ORDER_PATIENCE: Duration = Duration::from_millis(34);
 /// Without a pass this long, nobody reads the answers.
 pub const UNWATCHED: Duration = Duration::from_millis(500);
 /// Screens going dark fade over thirty blanks, half a second.

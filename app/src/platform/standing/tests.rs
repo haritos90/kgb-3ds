@@ -249,6 +249,35 @@ fn a_service_that_hangs_holds_up_only_itself() {
 }
 
 #[test]
+fn an_order_waits_a_few_frames_at_most_behind_a_slow_call() {
+    let frame = Duration::from_millis(17);
+    for (long, starts) in [(20, 1), (30, 1), (100, 2), (249, 2), (3000, 2)] {
+        let long = Duration::from_millis(long);
+        for slow in [Task::Card, Task::Status, Task::Lid] {
+            let mut sim = Sim::passing(frame);
+            sim.run(Duration::from_secs(2));
+            sim.slow = Some((slow, long));
+            sim.order(slow);
+            let ordered = sim.now.duration_since(sim.start);
+            sim.order(Task::Light);
+            sim.run(Duration::from_millis(200));
+            let waited = sim.last(Task::Light).unwrap().checked_sub(ordered).unwrap();
+            assert!(waited <= long.min(ORDER_PATIENCE + frame), "light waited {waited:?} for {slow:?}");
+            assert_eq!(sim.starts, starts, "{slow:?} took {long:?}");
+        }
+    }
+    // Without another's order, a call that slow brings no thread.
+    let mut sim = Sim::passing(frame);
+    sim.slow = Some((Task::Card, Duration::from_millis(200)));
+    for _ in 0..5 {
+        sim.run(Duration::from_secs(1));
+        sim.order(Task::Card);
+        sim.plan.order(Task::Card);
+    }
+    assert_eq!(sim.starts, 1);
+}
+
+#[test]
 fn closing_runs_what_is_ordered_and_waits_for_no_hung_call() {
     let mut sim = Sim::passing(FRAME);
     sim.run(Duration::from_secs(1));
@@ -265,7 +294,7 @@ fn closing_runs_what_is_ordered_and_waits_for_no_hung_call() {
     sim.slow = Some((Task::Card, Duration::from_secs(60)));
     sim.run(TICK);
     sim.plan.is_closing = true;
-    let is_awaited = |sim: &Sim| sim.plan.is_staffed && !is_hung(sim.plan.call, sim.now);
+    let is_awaited = |sim: &Sim| sim.plan.is_staffed && !is_hung(sim.plan.call, sim.now, SERVICE_PATIENCE);
     assert!(is_awaited(&sim));
     sim.run(SERVICE_PATIENCE);
     assert!(!is_awaited(&sim), "a hung call holds up no exit");

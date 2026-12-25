@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use server::lock::{CondvarExt, LockExt};
 use server::platform::{Threads, Worker};
 
-use crate::period::{LID_EVERY, POLL, SERVICE_PATIENCE, UNWATCHED};
+use crate::period::{LID_EVERY, ORDER_PATIENCE, POLL, SERVICE_PATIENCE, UNWATCHED};
 
 /// What the thread asks the console, one by one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -80,9 +80,9 @@ struct Plan {
     is_closing: bool,
 }
 
-/// Whether the call of `task`, begun at `since`, hangs.
-fn is_hung(call: Option<(Task, Instant)>, now: Instant) -> bool {
-    call.is_some_and(|(_, since)| now.saturating_duration_since(since) >= SERVICE_PATIENCE)
+/// Whether `call`, of a task and since when, outlasts `patience`.
+fn is_hung(call: Option<(Task, Instant)>, now: Instant, patience: Duration) -> bool {
+    call.is_some_and(|(_, since)| now.saturating_duration_since(since) >= patience)
 }
 
 impl Plan {
@@ -110,7 +110,9 @@ impl Plan {
         if wakes {
             self.entries.iter_mut().for_each(|entry| entry.next = now);
         }
-        if self.is_closing || (self.is_staffed && !is_hung(self.call, now)) {
+        let has_orders = self.entries.iter().any(|entry| entry.is_ordered && !entry.is_running);
+        let patience = if has_orders { ORDER_PATIENCE } else { SERVICE_PATIENCE };
+        if self.is_closing || (self.is_staffed && !is_hung(self.call, now, patience)) {
             return Passed { wakes, starts: None };
         }
         // The hung thread ends when its call returns.
@@ -250,7 +252,7 @@ impl Standing {
     /// Whether the thread still ends, and no call holds it.
     pub fn is_ending(&self, now: Instant) -> bool {
         let plan = self.plan.locked();
-        plan.is_staffed && !is_hung(plan.call, now)
+        plan.is_staffed && !is_hung(plan.call, now, SERVICE_PATIENCE)
     }
 
     /// The life of the thread of `turn`.
