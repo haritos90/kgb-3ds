@@ -224,7 +224,7 @@ An install that took the installed DSiWare titles past the HOME Menu's 40 is sti
 {"own":true,"kind":"install","name":"new.cia","job":"install","text":"Installed new 42.58.11","size":9792,"ok":true,"message":"DSiWare 41 of 40","dsiware":{"installed":41,"limit":40},"state":"warning","ended_at":1797550040}
 ```
 
-`downloads` lists unfinished link downloads kept on the card under `/3ds/kgb/downloads/`, newest first, requiring signed-in access like `transfers`; each row holds `id` (the 32-hex part name), `name`, `link` (redacted without credentials, query or fragment), `held` (bytes safely kept for resume), `total` (whole file size in bytes), `size` (bytes freed on the card when deleted), and `resumable` (`true` when the console can resume from its kept or query-free link, `false` until the link is sent again):
+`downloads` lists unfinished link downloads kept on the card under `/3ds/kgb/downloads/`, newest first, requiring signed-in access like `transfers`; each row holds `id` (the 32-hex part name), `name`, `link` (without credentials, query or fragment; `***` in it stands for a part that may hold a password, so it may be no address at all), `held` (bytes safely kept for resume), `total` (whole file size in bytes), `size` (bytes freed on the card when deleted), and `resumable` (`true` when the console can resume from its kept or query-free link, `false` until the link is sent again):
 
 ```
 [{"id":"A1B2C3D4E5F60718293A4B5C6D7E8F90","name":"Harbor Lights.cia","link":"http://192.168.1.20/dl/Harbor%20Lights.cia","held":4194304,"total":16777216,"size":4194448,"resumable":true}]
@@ -513,7 +513,7 @@ A line without a scheme is taken as `http://`. A form body with `Content-Type: a
 {"queued":0,"links":[{"link":"http://files.example.com/a.cia","queued":false,"code":"link_credentials","error":"Links with a user name or password are not supported","fix":"Check the link"}],"code":"link_credentials","error":"Links with a user name or password are not supported","fix":"Check the link"}
 ```
 
-An answered `link` leaves out the query, the fragment and credentials, and `***` stands for a part that may hold a password: `https://user:pa/ss@files.example.com/a.cia` answers with `https://***@files.example.com/a.cia`.
+An answered `link` leaves out the query, the fragment and credentials, and `***` stands for a part that may hold a password: `https://user:pa/ss@files.example.com/a.cia` answers with `https://***@files.example.com/a.cia`. A query is also left out where its `?` is typed as `%3F`, or as `&` before `name=`. A `name` or message that would name a host which may be the start of a token holds `***` instead.
 
 ### Web page theme
 
