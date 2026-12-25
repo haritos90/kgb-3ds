@@ -2397,7 +2397,7 @@ fact_deletes_system	SMALL	133	22	Deletes system file
 fact_start_file	SMALL	133	22	Start-up file
 fact_system_file	SMALL	133	22	System file
 fact_unplaced	SMALL	133	22	Not put there by KGB
-note_unplaced	SMALL	1100	180	The files in these folders are on the card already, and KGB did not put them there. {} writes its own over those of the same name.
+note_unplaced	SMALL	1100	186	The files in these folders are on the card already, and KGB did not put them there. {} writes its own over those of the same name.
 fact_replaces	SMALL	133	22	Replaces
 fact_loses	SMALL	133	22	Replaces for good
 fact_deletes	SMALL	133	22	Deletes
