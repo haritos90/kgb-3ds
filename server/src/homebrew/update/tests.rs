@@ -120,11 +120,19 @@ fn a_release_published_since_the_check_changes_nothing() {
 #[test]
 fn a_release_withdrawn_since_the_check_says_what_the_site_answered() {
     let (root, fs) = card("withdrawn", None);
-    let state = State::new(Settings::default());
-    let mut get = |_: &Transfer, _: &str, _: &mut Take<'_>| Err(Failure::Answered(404, Some("github.com".into())));
-    let newest = newest("0.40.0", &package(64));
+    let (named, since) = (package(64), package(128));
+    let newest = newest("0.40.0", &named);
+    let (state, mut asked) = (State::new(Settings::default()), Vec::new());
+    let mut get = |_: &Transfer, url: &str, sink: &mut Take<'_>| {
+        asked.push(url.to_string());
+        if url == package_url("0.40.0") {
+            return Err(Failure::Answered(404, Some("github.com".into())));
+        }
+        sink(&mut since.as_slice())
+    };
     let ready = bring(&HostSystem::default(), &state, &fs, &stand_in_key(), RUNNING, &newest, &mut get);
-    let run = Run { ready, asked: 1, state };
+    assert_eq!(asked, [package_url("0.40.0")]);
+    let run = Run { ready, asked: asked.len(), state };
     assert_eq!(run.ready, None);
     let line = format!("GET {NAME} 0.40.0: GitHub answered an error (404)");
     assert!(run.logged().iter().any(|logged| logged.ends_with(&line)), "{:?}", run.logged());
