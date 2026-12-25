@@ -18,6 +18,7 @@ const vm = require("node:vm");
 const fs = require("node:fs");
 const [parts, steps, kept] = process.argv.slice(1).map((arg, at) => (at === 0 ? arg.split("\n") : JSON.parse(arg)));
 const words = new Proxy({}, { get: (_, key) => String(key) });
+let now = 0, timers = [], timerId = 0;
 const elements = {}, asked = [], notices = [], storage = { ...kept };
 function element() {
   const box = { innerHTML: "", dataset: {}, style: {}, scrollTop: 0, scrollLeft: 0, clientHeight: 560, offsetHeight: 28, hidden: false,
@@ -41,7 +42,9 @@ const row = (section, n) =>
     ? { id: "G" + (n + table.shift), name: "Game " + (n + table.shift), publisher: "Brindle Works", kind: "game", genres: [], languages: [], installed: n === 1, listed: n === 2 }
     : { key: "A" + n, name: "App " + n, author: "Lena Brook", standing: "absent", categories: [] };
 const context = {
-  T: words, F: { file_changed: ["replaced", ""] }, C: {}, api: "/:api/", console, URL, AbortController, clearTimeout, setTimeout,
+  T: words, F: { file_changed: ["replaced", ""] }, C: {}, api: "/:api/", console, URL, AbortController,
+  setTimeout: (fn, ms = 0) => (timers.push({ id: ++timerId, at: now + ms, fn }), timerId),
+  clearTimeout: (id) => (timers = timers.filter((timer) => timer.id !== id)),
   document: { activeElement: null }, location: { host: "192.168.1.20" }, narrow: { matches: false },
   S: { v: "store", q: {}, sort: {} }, rows: [], bars: {}, panes: {}, lists: {}, clicks: {}, innerWidth: 0, innerHeight: 0,
   $: (id) => (elements[id] ||= element()),
@@ -54,7 +57,7 @@ const context = {
   request(url, { signal, method } = {}) {
     asked.push((method ? method + " " : "") + url);
     const at = new URL(url, "http://192.168.1.20"), section = at.pathname.split("/").pop();
-    return new Promise((resolve, reject) => setTimeout(() => {
+    return new Promise((resolve, reject) => context.setTimeout(() => {
       if (signal?.aborted) return reject(Error("aborted"));
       const failure = table.failure;
       if (failure) {
@@ -73,7 +76,19 @@ vm.createContext(context);
 vm.runInContext(parts.map((part) => fs.readFileSync(part, "utf8")).join("\n"), context);
 vm.runInContext("globalThis.page = { storeNeeds, storeKeeps, storeDrawn, storePlaces, storeOpen, storeScrolled, storeFollow, storePick, storeMove, storeChoose, storeSort, storeSeek, storeActs, storeLater, storeVersion, storeMark, gameCard }; globalThis.storePaint = storePaint;", context);
 const { page } = context;
-const rest = () => new Promise((done) => setTimeout(done, 60));
+const settle = async () => { for (let n = 0; n < 30; n++) await new Promise((wake) => setImmediate(wake)); };
+async function rest() {
+  const end = now + 60;
+  for (;;) {
+    await settle();
+    timers.sort((a, b) => a.at - b.at || a.id - b.id);
+    if (!timers.length || timers[0].at > end) break;
+    const timer = timers.shift();
+    now = timer.at;
+    timer.fn();
+  }
+  now = end;
+}
 const shown = () => {
   const place = page.storePlaces[context.S.store], list = place.shown;
   return list && { matched: list.matched, windows: [...list.windows.keys()], at: list.at, picked: list.picked, row: list.row && (list.row.id || list.row.key), top: place.top, failed: place.failed,
@@ -85,7 +100,7 @@ const calls = {
   follow: (turn) => page.storeFollow(turn),
   table: (change) => Object.assign(table, change),
   narrow: (is) => (context.narrow.matches = is),
-  later: () => page.storeLater(page.storePlaces.games.shown.row, "DELETE"),
+  later: async () => { const sent = page.storeLater(page.storePlaces.games.shown.row, "DELETE"); await rest(); return sent; },
   html: () => elements.list.innerHTML,
   asked: () => asked.splice(0),
   notices: () => notices.splice(0),
