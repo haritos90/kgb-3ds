@@ -70,12 +70,12 @@ fn spelling(pin: &str) -> impl FnMut(&mut [u8]) -> io::Result<()> {
 struct Manager(Vec<Build>);
 
 impl TitleSource for Manager {
-    fn builds(&self) -> io::Result<Vec<Build>> {
-        Ok(self.0.clone())
+    fn builds(&self, media: Media) -> io::Result<Vec<Build>> {
+        Ok(self.0.iter().copied().filter(|build| build.media == media).collect())
     }
 
-    fn build(&self, id: u64, media: Media) -> Option<Build> {
-        self.0.iter().find(|build| build.id == id && build.media == media).copied()
+    fn build(&self, id: u64, media: Media) -> io::Result<Option<Build>> {
+        Ok(self.0.iter().find(|build| build.id == id && build.media == media).copied())
     }
 
     fn named(&self, _build: &Build) -> io::Result<server::platform::Named> {

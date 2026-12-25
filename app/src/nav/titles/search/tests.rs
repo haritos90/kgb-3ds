@@ -155,12 +155,12 @@ struct One;
 const GAME: Build = Build { id: 0x0004_0000_0012_6300, media: Media::Sd, version: 0, size: 1 << 20 };
 
 impl TitleSource for One {
-    fn builds(&self) -> io::Result<Vec<Build>> {
-        Ok(vec![GAME])
+    fn builds(&self, media: Media) -> io::Result<Vec<Build>> {
+        Ok([GAME].into_iter().filter(|build| build.media == media).collect())
     }
 
-    fn build(&self, _id: u64, _media: Media) -> Option<Build> {
-        Some(GAME)
+    fn build(&self, _id: u64, _media: Media) -> io::Result<Option<Build>> {
+        Ok(Some(GAME))
     }
 
     fn named(&self, _build: &Build) -> io::Result<Named> {

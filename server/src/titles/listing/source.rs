@@ -8,10 +8,10 @@ use crate::platform::{FileRead, Fs, Items, Media, Named, Stage};
 
 /// What the console tells of its titles, stage by stage.
 pub trait TitleSource {
-    /// SD and NAND titles, from the title manager alone.
-    fn builds(&self) -> io::Result<Vec<Build>>;
+    /// The titles on `media`, from the title manager alone.
+    fn builds(&self, media: Media) -> io::Result<Vec<Build>>;
     /// One title as installed now; none once it is gone.
-    fn build(&self, id: u64, media: Media) -> Option<Build>;
+    fn build(&self, id: u64, media: Media) -> io::Result<Option<Build>>;
     /// Its icon file's names and small icon.
     fn named(&self, build: &Build) -> io::Result<Named>;
     /// Its product code and, for DLC, its items.

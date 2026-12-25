@@ -203,6 +203,12 @@ pub fn scan(listing: &Listing, source: &dyn TitleSource, state: &Arc<State>, fs:
     // A changed title is read as part of its change.
     let job = listing.is_new_list().then(|| state.scan_pass());
     let transfer = job.as_ref().map(|job| job.transfer.as_ref());
+    let tell = |error: &io::Error| {
+        if listing.is_new_list_failure(true) {
+            state.log(Note::service_unavailable(Label::ServiceTitleList, error));
+        }
+    };
+    listing.take_unread().iter().for_each(tell);
     match listing.list(source, fs) {
         Ok(listed) => {
             listing.is_new_list_failure(false);
@@ -220,9 +226,7 @@ pub fn scan(listing: &Listing, source: &dyn TitleSource, state: &Arc<State>, fs:
         }
         Err(error) => {
             listing.release();
-            if listing.is_new_list_failure(true) {
-                state.log(Note::service_unavailable(Label::ServiceTitleList, &error));
-            }
+            tell(&error);
             if let Some(job) = job {
                 job.end(JobEnd::Failed(Fault::of_io(&error)));
             }

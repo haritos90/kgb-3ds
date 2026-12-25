@@ -25,12 +25,12 @@ const ICON: usize = 24 * 24;
 struct Shop(Vec<(Build, Named)>);
 
 impl TitleSource for Shop {
-    fn builds(&self) -> io::Result<Vec<Build>> {
-        Ok(self.0.iter().map(|(build, _)| *build).collect())
+    fn builds(&self, media: Media) -> io::Result<Vec<Build>> {
+        Ok(self.0.iter().map(|(build, _)| *build).filter(|build| build.media == media).collect())
     }
 
-    fn build(&self, id: u64, media: Media) -> Option<Build> {
-        self.0.iter().map(|(build, _)| *build).find(|build| build.id == id && build.media == media)
+    fn build(&self, id: u64, media: Media) -> io::Result<Option<Build>> {
+        Ok(self.0.iter().map(|(build, _)| *build).find(|build| build.id == id && build.media == media))
     }
 
     fn named(&self, build: &Build) -> io::Result<Named> {

@@ -181,6 +181,29 @@ fn a_changed_title_is_read_without_a_scan_and_a_new_list_with_one() {
     assert_eq!(scans(&state), [(4, 4, 0, JobEnd::Done)]);
 }
 
+#[test]
+fn a_list_that_fails_is_logged_once_and_read_again() {
+    let (console, state, listing) = (console(), State::new(Settings::default()), Listing::new(1));
+    let run = || {
+        assert!(listing.claim(), "a reading is due");
+        scan(&listing, console.as_ref(), &state, None, false);
+    };
+    let told = || log(&state).into_iter().filter(|line| line.starts_with("OPEN title list: ")).count();
+    console.failing.locked().push(Media::Nand);
+    run();
+    run();
+    assert_eq!((told(), listing.with(<[Title]>::len)), (1, None), "the SD card's alone are not all");
+    console.failing.locked().clear();
+    run();
+    assert_eq!((told(), listing.with(<[Title]>::len)), (1, Some(3)));
+    // One title is installed, and cannot be read back.
+    console.install(build(OTHER, Media::Sd, 0));
+    console.unread.locked().push(OTHER);
+    listing.touch(console.as_ref(), OTHER, Media::Sd);
+    run();
+    assert_eq!((told(), listing.with(<[Title]>::len)), (2, Some(4)));
+}
+
 fn run_bare(listing: &Listing, console: &Console) -> Run {
     listing.list(console, None).unwrap();
     read_all(listing, console, None, None)

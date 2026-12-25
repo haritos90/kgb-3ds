@@ -181,13 +181,13 @@ impl BlockingSource {
 }
 
 impl TitleSource for BlockingSource {
-    fn builds(&self) -> io::Result<Vec<Build>> {
-        let rows = self.inner.builds();
+    fn builds(&self, media: Media) -> io::Result<Vec<Build>> {
+        let rows = self.inner.builds(media);
         self.pause();
         rows
     }
 
-    fn build(&self, id: u64, media: Media) -> Option<Build> {
+    fn build(&self, id: u64, media: Media) -> io::Result<Option<Build>> {
         let row = self.inner.build(id, media);
         self.pause();
         row
@@ -413,7 +413,7 @@ fn forget_during_listed_discards_stale_rows_and_rereads() {
     assert_eq!(listed, Some(Listed { titles: 4, kept: 0 }));
     assert_eq!(
         stages(&listing),
-        [(GAME, Stage::Listed), (UPDATE, Stage::Listed), (SYSTEM, Stage::Listed), (OTHER, Stage::Listed)]
+        [(GAME, Stage::Listed), (UPDATE, Stage::Listed), (OTHER, Stage::Listed), (SYSTEM, Stage::Listed)]
     );
 }
 

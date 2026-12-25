@@ -25,11 +25,15 @@ pub struct Installed {
 }
 
 /// A title manager holding `Installed` titles.
-struct Shelf<'a>(&'a [Installed]);
+struct Shelf<'a> {
+    titles: &'a [Installed],
+    /// Whether NAND's titles will not list.
+    lacks_nand: bool,
+}
 
 impl Shelf<'_> {
     fn find(&self, id: u64, media: Media) -> Option<&Installed> {
-        self.0.iter().find(|title| (title.id, title.media) == (id, media))
+        self.titles.iter().find(|title| (title.id, title.media) == (id, media))
     }
 }
 
@@ -43,12 +47,15 @@ pub fn name(id: u64) -> String {
 }
 
 impl TitleSource for Shelf<'_> {
-    fn builds(&self) -> io::Result<Vec<Build>> {
-        Ok(self.0.iter().map(build).collect())
+    fn builds(&self, media: Media) -> io::Result<Vec<Build>> {
+        if self.lacks_nand && media == Media::Nand {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        Ok(self.titles.iter().filter(|title| title.media == media).map(build).collect())
     }
 
-    fn build(&self, id: u64, media: Media) -> Option<Build> {
-        self.find(id, media).map(build)
+    fn build(&self, id: u64, media: Media) -> io::Result<Option<Build>> {
+        Ok(self.find(id, media).map(build))
     }
 
     fn named(&self, build: &Build) -> io::Result<Named> {
@@ -83,7 +90,14 @@ impl Bench {
     /// Runs the titles' reader once over `titles`.
     pub fn read_titles(&self, titles: &[Installed]) {
         let (listing, sd) = (self.fake.listing(), self.app.sd.as_ref());
-        listing.list(&Shelf(titles), Some(sd)).unwrap();
-        read_all(listing, &Shelf(titles), Some(sd), None);
+        let shelf = Shelf { titles, lacks_nand: false };
+        listing.list(&shelf, Some(sd)).unwrap();
+        read_all(listing, &shelf, Some(sd), None);
+    }
+
+    /// Lists `titles` anew while NAND's will not list.
+    pub fn relist_without_nand(&self, titles: &[Installed]) {
+        self.fake.listing().forget();
+        assert!(self.fake.listing().list(&Shelf { titles, lacks_nand: true }, None).is_err());
     }
 }

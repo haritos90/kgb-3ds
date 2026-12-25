@@ -3,6 +3,7 @@
 mod facts;
 mod home;
 mod source;
+mod touch;
 
 use std::io;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -122,6 +123,14 @@ impl Held {
         self.titles.iter().any(|title| title.starts.is_some())
     }
 
+    /// Drops the rows but the card's; a scan starts over.
+    fn unlist(&mut self) {
+        self.keep_card(true);
+        self.is_listed = false;
+        self.epoch = self.epoch.wrapping_add(1);
+        self.unpause();
+    }
+
     fn publish(&mut self, rows: Vec<Title>) -> bool {
         self.keep_card(true);
         let cards = std::mem::take(&mut self.titles);
@@ -153,6 +162,8 @@ pub struct Listing {
     stamp: AtomicU32,
     /// Moves as titles come and go, or are relisted.
     turn: AtomicU32,
+    /// Why one title could not be read, until logged.
+    unread: Mutex<Option<io::Error>>,
     /// Set while listing fails, so the log tells it once.
     is_list_failing: AtomicBool,
     /// Set while the kept readings will not save.
@@ -244,7 +255,9 @@ impl Listing {
         if let Some(fs) = fs {
             self.kept.restore(fs, self.language);
         }
-        let builds = source.builds()?;
+        let mut builds = source.builds(Media::Sd)?;
+        // Without NAND's, installed titles would read as gone.
+        builds.append(&mut source.builds(Media::Nand)?);
         let rows: Vec<Title> = builds
             .iter()
             .map(|build| self.kept.of(build).map_or_else(|| bare(build), |reading| reading.title(build)))
@@ -330,36 +343,6 @@ impl Listing {
         held.reader != Reader::Paused && held.position(id, media).is_some_and(|at| is_waiting(&held.titles[at]))
     }
 
-    /// Lists one title again, as installed or removed.
-    pub fn touch(&self, source: &dyn TitleSource, id: u64, media: Media) {
-        let scan = self.scan.locked();
-        let epoch = {
-            let mut held = self.held.locked();
-            self.kept.forget(id);
-            held.unpause();
-            if !held.is_listed {
-                return;
-            }
-            held.epoch
-        };
-        let found = source.build(id, media);
-        let mut held = self.held.locked();
-        self.kept.forget(id);
-        held.unpause();
-        if !held.is_listed || held.epoch != epoch {
-            return;
-        }
-        match (held.position(id, media), found) {
-            (Some(at), Some(build)) => held.set(at, bare(&build)),
-            (Some(at), None) => held.remove(at),
-            (None, Some(build)) => held.push(bare(&build)),
-            (None, None) => return,
-        }
-        self.wants_facts.store(true, Ordering::Release);
-        drop((held, scan));
-        self.changed(true);
-    }
-
     /// Sets the game card's row, read whole, or clears it.
     pub fn set_card(&self, card: Option<Title>) {
         let mut held = self.held.locked();
@@ -368,18 +351,6 @@ impl Listing {
             held.push(Title { media: Some(Media::GameCard), stage: Stage::Detailed, ..card });
             self.wants_facts.store(true, Ordering::Release);
         }
-        drop(held);
-        self.changed(true);
-    }
-
-    /// Drops the list and its kept readings; all is reread.
-    pub fn forget(&self) {
-        let mut held = self.held.locked();
-        self.kept.clear();
-        held.keep_card(true);
-        held.is_listed = false;
-        held.epoch = held.epoch.wrapping_add(1);
-        held.unpause();
         drop(held);
         self.changed(true);
     }
@@ -474,12 +445,12 @@ impl Listing {
 
     /// Whether a list failure is new since the last success.
     pub fn is_new_list_failure(&self, failed: bool) -> bool {
-        failed && !self.is_list_failing.swap(failed, Ordering::Relaxed)
+        !self.is_list_failing.swap(failed, Ordering::Relaxed) && failed
     }
 
     /// Whether a save failure is new since the last success.
     pub fn is_new_keep_failure(&self, failed: bool) -> bool {
-        failed && !self.is_keep_failing.swap(failed, Ordering::Relaxed)
+        !self.is_keep_failing.swap(failed, Ordering::Relaxed) && failed
     }
 }
 

@@ -171,8 +171,7 @@ fn info(id: u64, media: Media) -> io::Result<AM_TitleEntry> {
     let mut info = AM_TitleEntry::default();
     let mut ids = [id];
     // SAFETY: one ID in, one entry out, both live.
-    check(unsafe { AM_GetTitleInfo(mediatype(media), ids.len() as u32, ids.as_mut_ptr(), &raw mut info) })
-        .map_err(|_| io::Error::from(io::ErrorKind::NotFound))?;
+    check(unsafe { AM_GetTitleInfo(mediatype(media), ids.len() as u32, ids.as_mut_ptr(), &raw mut info) })?;
     if info.titleID != id {
         return Err(io::ErrorKind::NotFound.into());
     }
@@ -184,13 +183,18 @@ pub fn version(id: u64, media: Media) -> io::Result<u16> {
     info(id, media).map(|entry| entry.version)
 }
 
-/// Like `version`; none only when the list lacks `id`.
+/// Like `info`; none only when the list lacks `id`.
 #[optimize(size)]
-pub fn version_if_there(id: u64, media: Media) -> io::Result<Option<u16>> {
-    match version(id, media) {
+fn info_if_there(id: u64, media: Media) -> io::Result<Option<AM_TitleEntry>> {
+    match info(id, media) {
         Err(error) if ids_on(media)?.contains(&id) => Err(error),
         read => Ok(read.ok()),
     }
+}
+
+/// Like `version`; none only when the list lacks `id`.
+pub fn version_if_there(id: u64, media: Media) -> io::Result<Option<u16>> {
+    Ok(info_if_there(id, media)?.map(|entry| entry.version))
 }
 
 fn build_of(info: &AM_TitleEntry, media: Media) -> Build {
@@ -203,7 +207,7 @@ pub fn delete(id: u64, media: Media) -> io::Result<()> {
     if media != Media::Sd && !is_dsiware(id) {
         return Err(Failure::SystemNotRemoved.io(io::ErrorKind::PermissionDenied));
     }
-    info(id, media)?;
+    info(id, media).map_err(|_| io::Error::from(io::ErrorKind::NotFound))?;
     // SAFETY: takes plain numbers.
     check(unsafe { AM_DeleteTitle(mediatype(media), id) })?;
     refresh_database(media);
@@ -331,40 +335,27 @@ fn ids_on(media: Media) -> io::Result<Vec<u64>> {
     Ok(ids)
 }
 
-/// One media's titles, as the list shows them.
-fn list_media(media: Media, out: &mut Vec<Build>) -> io::Result<()> {
-    let media_type = mediatype(media);
-    let mut ids = ids_on(media)?;
-    ids.retain(|&id| is_listed(id, media));
-    if ids.is_empty() {
-        return Ok(());
-    }
-    let mut infos = vec![AM_TitleEntry::default(); ids.len()];
-    // SAFETY: `ids` and `infos` hold `ids.len()` entries each.
-    if unsafe { AM_GetTitleInfo(media_type, ids.len() as u32, ids.as_mut_ptr(), infos.as_mut_ptr()) } < 0 {
-        infos.iter_mut().zip(&ids).for_each(|(i, id)| i.titleID = *id);
-    }
-    out.extend(infos.iter().map(|info| build_of(info, media)));
-    Ok(())
-}
-
 /// The console's titles by stage; the card's are read apart.
 impl TitleSource for Names {
-    /// SD titles, then NAND's.
-    fn builds(&self) -> io::Result<Vec<Build>> {
-        let mut out = Vec::new();
-        list_media(Media::Sd, &mut out)?;
-        if let Err(error) = list_media(Media::Nand, &mut out)
-            && out.is_empty()
-        {
-            return Err(error);
+    fn builds(&self, media: Media) -> io::Result<Vec<Build>> {
+        let mut ids = ids_on(media)?;
+        ids.retain(|&id| is_listed(id, media));
+        if ids.is_empty() {
+            return Ok(Vec::new());
         }
-        Ok(out)
+        let mut infos = vec![AM_TitleEntry::default(); ids.len()];
+        // SAFETY: `ids` and `infos` hold `ids.len()` entries each.
+        if unsafe { AM_GetTitleInfo(mediatype(media), ids.len() as u32, ids.as_mut_ptr(), infos.as_mut_ptr()) } < 0 {
+            infos.iter_mut().zip(&ids).for_each(|(i, id)| i.titleID = *id);
+        }
+        Ok(infos.iter().map(|info| build_of(info, media)).collect())
     }
 
-    fn build(&self, id: u64, media: Media) -> Option<Build> {
-        let info = info(id, media).ok().filter(|_| is_listed(id, media))?;
-        Some(build_of(&info, media))
+    fn build(&self, id: u64, media: Media) -> io::Result<Option<Build>> {
+        if !is_listed(id, media) {
+            return Ok(None);
+        }
+        Ok(info_if_there(id, media)?.map(|info| build_of(&info, media)))
     }
 
     fn named(&self, build: &Build) -> io::Result<Named> {

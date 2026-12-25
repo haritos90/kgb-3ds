@@ -26,6 +26,10 @@ pub struct Console {
     pub reads: Mutex<Vec<(u64, Stage)>>,
     /// Runs while this title's names are read.
     pub during: Mutex<Option<(u64, During)>>,
+    /// Media whose titles will not list.
+    pub failing: Mutex<Vec<Media>>,
+    /// Titles that will not read alone.
+    pub unread: Mutex<Vec<u64>>,
     /// Icon files that will not open.
     pub unreadable: Mutex<Vec<u64>>,
     /// Bumped on each install, so names tell builds apart.
@@ -77,12 +81,18 @@ impl Console {
 }
 
 impl TitleSource for Console {
-    fn builds(&self) -> io::Result<Vec<Build>> {
-        Ok(self.builds.locked().clone())
+    fn builds(&self, media: Media) -> io::Result<Vec<Build>> {
+        if self.failing.locked().contains(&media) {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        Ok(self.builds.locked().iter().copied().filter(|build| build.media == media).collect())
     }
 
-    fn build(&self, id: u64, media: Media) -> Option<Build> {
-        self.builds.locked().iter().copied().find(|build| (build.id, build.media) == (id, media))
+    fn build(&self, id: u64, media: Media) -> io::Result<Option<Build>> {
+        if self.unread.locked().contains(&id) {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        Ok(self.builds.locked().iter().copied().find(|build| (build.id, build.media) == (id, media)))
     }
 
     fn named(&self, build: &Build) -> io::Result<Named> {

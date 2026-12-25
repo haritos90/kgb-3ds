@@ -68,6 +68,18 @@ fn an_app_in_parts_says_which_is_missing_and_install_mends_it() {
 }
 
 #[test]
+fn an_app_keeps_its_state_while_the_titles_in_nand_will_not_list() {
+    let mut bench = placed("store-broken-nand", &[menu_app()], &[]);
+    change(&mut bench, true, true);
+    bench.relist_without_nand(&[]);
+    bench.nav.titles.reload_homebrew();
+    settle(&mut bench);
+    assert_eq!(standing(&mut bench), Standing::Installed, "as last read");
+    change(&mut bench, false, true);
+    assert_eq!(standing(&mut bench), Standing::NoTitle, "once all are listed again");
+}
+
+#[test]
 fn files_the_card_does_not_tell_of_are_neither_there_nor_missing() {
     let mut bench = placed("store-broken-unread", &[menu_app()], &[]);
     change(&mut bench, true, true);
