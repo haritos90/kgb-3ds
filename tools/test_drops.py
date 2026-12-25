@@ -89,8 +89,9 @@ class Work(unittest.TestCase):
             self.assertEqual(drops.check_work(root), [], line)
         self.write(root, "app/src/queue/tests.rs", "work: Box<dyn FnOnce()>,")
         self.assertEqual(drops.check_work(root), [])
-        self.write(root, "app/src/starting.rs", "")
-        self.assertEqual(len(drops.check_work(root)), 1)
+        for change in (lambda path: self.write(root, path, ""), lambda path: os.remove(os.path.join(root, path))):
+            change("app/src/starting.rs")
+            self.assertEqual(len(drops.check_work(root)), 1)
 
     def write(self, root, path, text):
         os.makedirs(os.path.dirname(os.path.join(root, path)), exist_ok=True)
@@ -195,6 +196,10 @@ class Threads(unittest.TestCase):
             ("nop", 64), ("cmp r5, #0", 16384), ("subs r5, r5, #1", 16384), ("subsne r5, r5, #1", 16384), ("bl 100a00 <free>", 16384),
         ):
             self.assertEqual(self.error(user=empty, site=(*later[:4], between, *later[4:])), 16 + needed, between)
+        # A call keeps these registers, not the flags.
+        kept = [line.replace("r1", "r5").replace("r2", "r6").replace("r3", "r7") for line in later]
+        for between, needed in (("nop", 64), ("bl 100a00 <free>", 16384)):
+            self.assertEqual(self.error(user=empty, site=(*kept[:4], between, *kept[4:])), 16 + needed, between)
         in_blocks = (later[0], "b 100108 <next>", *later[1:4], "b 100118 <next>", *later[4:])
         self.assertEqual(self.error(user=empty, site=in_blocks), 16 + 16384)
         in_one = (later[0], "nop", "nop", *(line.replace("#16", "#12") for line in later[1:4]), *later[4:])
@@ -221,10 +226,12 @@ class Threads(unittest.TestCase):
                 mock.patch("elf_read.read_nm", return_value=({ROOT: STANDING, SITE: "x", GLUE: "y"}, {})),
                 mock.patch("elf_read.read_objdump", return_value=code),
                 mock.patch("elf_read.Elf32", return_value=elf),
+                mock.patch("drops.check_work", return_value=["work is named elsewhere"]),
                 contextlib.redirect_stdout(io.StringIO()),
                 contextlib.redirect_stderr(err),
             ):
                 self.assertEqual(check_stacks.main(["--elf", __file__]), 1)
+            self.assertIn("work is named elsewhere", err.getvalue())
             self.assertEqual("stack budget exceeded: Standing" in err.getvalue(), exceeded, err.getvalue())
 
     def test_a_binary_with_no_table_is_refused(self):
