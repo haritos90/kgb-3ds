@@ -6,7 +6,10 @@ use server::config::Settings;
 use server::host::HostSystem;
 use server::period::PIN_FIRST_LOCK;
 
-use crate::fixture::{Fixture, base64, nand_cookie, pass, realm, session_cookie, wrong_basic};
+use crate::fixture::{
+    Fixture, LONG_LOCK, base64, lock_for_long, nand_cookie, pass, realm, session_cookie, wrong_basic,
+};
+use crate::waiting::at_once;
 
 const RIGHT: (&str, &str) = ("Authorization", "Basic dXNlcjoxMjM0NTY=");
 const HTML: (&str, &str) = ("Accept", "text/html,application/xhtml+xml");
@@ -66,7 +69,7 @@ fn requests_without_a_pin_are_no_guesses() {
 }
 
 #[test]
-fn wrong_pins_lock_the_address_at_once_for_doubling_times() {
+fn wrong_pins_lock_the_address_for_doubling_times() {
     let fixture = guarded();
     let cookie = signed_in(&fixture, "123456");
     lock(&fixture);
@@ -95,6 +98,21 @@ fn wrong_pins_lock_the_address_at_once_for_doubling_times() {
     let mut lines: Vec<String> = (1..=6).map(wrong).collect();
     lines.extend(["AUTH 127.0.0.1: locked, too many wrong PINs".to_string(), wrong(7)]);
     assert_eq!(auth_lines(&fixture), lines);
+}
+
+#[test]
+fn a_locked_address_is_refused_at_once_however_long_its_lock() {
+    let fixture = guarded();
+    lock_for_long(&fixture, || fixture.call("GET", "/:api/info", &[("Authorization", &wrong_basic())], b""));
+    // The clock stands still: waiting out the lock hangs.
+    let refusals = [
+        at_once(|| fixture.call("GET", "/:api/info", &[("Authorization", &wrong_basic())], b"")),
+        at_once(|| fixture.call("GET", "/:api/info", &[RIGHT], b"")),
+        at_once(|| fixture.call("POST", "/", &[HTML, FORM], b"pin=123456")),
+    ];
+    for refused in refusals {
+        assert_eq!((refused.status, refused.headers["retry-after"].as_str()), (429, LONG_LOCK));
+    }
 }
 
 #[test]

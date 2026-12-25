@@ -24,6 +24,11 @@ fn timed(deadlines: Deadlines) -> Fixture {
     Fixture::timed(Timeouts { http: deadlines, ..PATIENT })
 }
 
+/// Clients may take their time to hang up.
+fn lingering() -> Fixture {
+    Fixture::timed(Timeouts { linger: PATIENT.keep_alive, ..PATIENT })
+}
+
 /// Connections the server holds, waiting or served.
 fn held(fixture: &Fixture) -> usize {
     fixture.state.connections() as usize
@@ -132,8 +137,8 @@ fn a_connection_that_waits_too_long_is_turned_away() {
 }
 
 #[test]
-fn a_closing_connection_frees_its_worker_at_once() {
-    let fixture = Fixture::new();
+fn a_closing_connection_never_holds_its_worker() {
+    let fixture = lingering();
     let closing: Vec<_> = (0..WORKERS)
         .map(|_| {
             let mut client = fixture.connect();
@@ -149,7 +154,7 @@ fn a_closing_connection_frees_its_worker_at_once() {
 
 #[test]
 fn a_busy_reply_waits_for_its_client_to_read_it() {
-    let fixture = Fixture::new();
+    let fixture = lingering();
     let busy = occupy(&fixture);
     let waiting: Vec<_> = (0..MAX_WAITING).map(|_| fixture.connect()).collect();
     wait_until(|| held(&fixture) == WORKERS + MAX_WAITING);

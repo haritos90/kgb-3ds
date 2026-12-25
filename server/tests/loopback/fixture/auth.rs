@@ -5,10 +5,10 @@ use std::io;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
-use server::period::PIN_TURN;
+use server::period::{PIN_FIRST_LOCK, PIN_TURN};
 use server::state::State;
 
-use super::Fixture;
+use super::{Fixture, Response};
 
 /// The page PIN a fixture shows while PIN is on.
 pub const PAGE_PIN: &str = "123456";
@@ -21,6 +21,18 @@ pub const PIN_WINDOW: u32 = 10;
 pub fn pass(fixture: &Fixture, time: Duration) {
     fixture.state.hold_clock(Some(fixture.state.now() + time));
 }
+
+/// Guesses until this address is locked for `LONG_LOCK` seconds.
+pub fn lock_for_long(fixture: &Fixture, guess: impl Fn() -> Response) {
+    (0..6).for_each(|_| assert_eq!(guess().status, 401));
+    for doubled in 0..7 {
+        pass(fixture, PIN_FIRST_LOCK * (1 << doubled));
+        assert_eq!(guess().status, 401);
+    }
+}
+
+/// The seventh doubling, past what `at_once` lets a wait take.
+pub const LONG_LOCK: &str = "256";
 
 /// The middle of `window`, counted from the server's start.
 pub(super) fn in_window(state: &State, window: u32) -> Instant {

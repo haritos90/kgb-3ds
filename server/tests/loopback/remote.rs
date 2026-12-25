@@ -418,7 +418,7 @@ fn leaving_is_guarded_like_watching() {
 }
 
 #[test]
-fn pages_that_stop_reading_let_go_of_their_answers_within_five_seconds() {
+fn pages_that_stop_reading_let_go_of_their_answers() {
     let fixture = Fixture::new();
     let state = fixture.state.clone();
     // Fills loopback's large buffers as 32 KiB fill the console's.

@@ -23,7 +23,7 @@ fn a_stop_ends_the_idle_waits_and_frees_the_port() {
 }
 
 #[test]
-fn a_halt_returns_at_once_and_the_threads_end_after() {
+fn a_halt_lets_every_thread_end_and_frees_the_port() {
     let fixture = Fixture::new();
     let mut quiet = fixture.connect();
     assert_eq!(quiet.request("GET", "/:api/info", &[], b"").status, 200);

@@ -33,8 +33,8 @@ mod held;
 pub use held::Held;
 
 pub use auth::{
-    NAND_PIN, PAGE_PIN, PIN_WINDOW, base64, nand_cookie, nand_realm, pass, realm, session_cookie, show_nand_pin,
-    wrong_basic, wrong_pin,
+    LONG_LOCK, NAND_PIN, PAGE_PIN, PIN_WINDOW, base64, lock_for_long, nand_cookie, nand_realm, pass, realm,
+    session_cookie, show_nand_pin, wrong_basic, wrong_pin,
 };
 
 static NEXT: AtomicU64 = AtomicU64::new(0);

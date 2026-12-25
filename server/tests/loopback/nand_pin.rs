@@ -5,9 +5,11 @@ use server::config::Settings;
 use server::period::PIN_FIRST_LOCK;
 
 use crate::fixture::{
-    Ask, Fixture, NAND_PIN, Response, ask, nand_cookie, nand_realm, pass, realm, session_cookie, wrong_basic, wrong_pin,
+    Ask, Fixture, LONG_LOCK, NAND_PIN, Response, ask, lock_for_long, nand_cookie, nand_realm, pass, realm,
+    session_cookie, wrong_basic, wrong_pin,
 };
 use crate::nand::{KEY, NAND_BASIC, SECRET, call, console, open};
+use crate::waiting::at_once;
 
 const NORMAL_BASIC: (&str, &str) = ("Authorization", "Basic eDoxMjM0NTY=");
 const NEXT_NAND_PIN: &str = "135791";
@@ -312,6 +314,20 @@ fn wrong_nand_pins_share_the_lock_that_the_normal_pin_leaves() {
     let card = fixture.call("GET", "/a.txt", &[("Authorization", &wrong_basic())], b"");
     assert_eq!((card.status, card.headers["www-authenticate"].as_str()), (401, realm().as_str()));
     assert_eq!(fixture.call("GET", KEY, &[NAND_BASIC], b"").headers["retry-after"], "4");
+}
+
+#[test]
+fn a_locked_address_is_refused_the_nand_at_once() {
+    let fixture = console(&guarded());
+    lock_for_long(&fixture, || fixture.call("GET", KEY, &[("Authorization", &wrong_basic())], b""));
+    let typed = format!("nand_pin={NAND_PIN}");
+    let refusals = [
+        at_once(|| fixture.call("GET", KEY, &[NAND_BASIC], b"")),
+        at_once(|| fixture.call("POST", "/", &[FORM], typed.as_bytes())),
+    ];
+    for refused in refusals {
+        assert_eq!((refused.status, refused.headers["retry-after"].as_str()), (429, LONG_LOCK));
+    }
 }
 
 #[test]
