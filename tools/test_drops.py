@@ -141,14 +141,14 @@ class Threads(unittest.TestCase):
 
     # Keeps its caller's `r1` and `r2` as the object and the table.
     KEEPER = (
-        "mov r5, r1", "mov r4, r2", "bl 100a00 <malloc>", "cmp r0, #0", "ldrne r1, [pc, #24]", "ldrne r2, [pc, #24]",
+        "mov r5, r1", "mov r4, r2", "bl 100a00 <malloc>", "cmp r0, #0", "ldrne r1, [pc, #32]", "ldrne r2, [pc, #32]",
         "strne r5, [r0]", "strne r4, [r0, #4]", "strne r1, [r0, #8]", "strne r2, [r0, #12]", "bx lr",
-        f"bl 100800 <x_{MADE}_drop>", ".word 0x00100800", ".word 0x00100700",
+        "mov r0, r5", "mov r1, r4", f"bl 100800 <x_{MADE}_drop>", ".word 0x00100800", ".word 0x00100700",
     )
     # The same code inlined, with a table of its own.
     INLINED = (
-        "bl 100a00 <malloc>", "ldrne r1, [pc, #12]", "ldrne r2, [pc, #12]", "ldrne r3, [pc, #12]",
-        "stmibne r0, {r1, r2, r3}", f"b 100a00 <x_{MADE}_x>",
+        f"bl 100a00 <x_{MADE}_x>", "ldrne r1, [pc, #12]", "ldrne r2, [pc, #12]", "ldrne r3, [pc, #12]",
+        "stmibne r0, {r1, r2, r3}", "bx lr",
         ".word 0x00500020", ".word 0x00100800", ".word 0x00100700",
     )
     USER = ("ldr r2, [pc, #0]", f"b 100200 <x_{MADE}>", ".word 0x00500020")
@@ -205,6 +205,54 @@ class Threads(unittest.TestCase):
         in_one = (later[0], "nop", "nop", *(line.replace("#16", "#12") for line in later[1:4]), *later[4:])
         self.assertEqual(self.error(user=empty, site=in_one), 16 + 64)
         self.assertEqual(self.error(user=empty, site=[line.replace("stmibne", "stmibeq") for line in self.INLINED]), 16 + 16384)
+
+    def test_a_maker_whose_every_error_is_not_seen_can_hold_any_object(self):
+        def maker(*lines):
+            """The error with this second maker; `=address` stands after its code."""
+            code, words = [], []
+            for i, line in enumerate(lines):
+                start, _, word = line.partition("=")
+                code.append(f"{start}[pc, #{4 * (len(lines) + 1 + len(words) - i) - 8}]" if word else line)
+                words += [f".word {word}"] if word else []
+            return self.error(user=empty, site=(*code, "bx lr", *words))
+
+        empty = ("ldr r2, [pc, #0]", f"b 100200 <x_{MADE}>", ".word 0x00500030")
+        inner, outer, small, other = "ldr r2, =0x100800", "ldr r3, =0x100700", "ldr r1, =0x500020", "ldr r1, =0x500000"
+        new, fill, done = f"bl 100a00 <x_{MADE}_x>", "stmib r0, {r1, r2, r3}", ("mov r2, #0", "mov r3, #0")
+        one = (new, small, inner, outer, fill, *done)
+        for lines in (one, (*one, *one), (*one, new, "ldr r1, =0x500030", inner, outer, fill), (*one, small, "bl 100800 <inner>")):
+            self.assertEqual(maker(*lines), 16 + 64)
+        kept = (inner, "str r2, [sp, #8]", outer, "str r3, [sp, #12]")
+        for why, second in {
+            "kept on the stack": (*kept, new, other, "ldr r2, [sp, #8]", "ldr r3, [sp, #12]", fill),
+            "moved by another register": (new, other, "str r1, [r0, #4]", inner, outer, "vmov d0, r2, r3", "vstr d0, [r0, #8]"),
+            "built on the stack": (other, inner, outer, "stmib sp, {r1, r2, r3}", "bl 100a00 <memcpy>"),
+            "built with another shape": (new, other, inner, outer, "stm r0, {r1, r2, r3}"),
+            "half of it seen": (new, other, inner, "str r1, [r0, #4]", "str r2, [r0, #8]"),
+            "filled elsewhere": (new, other, inner, outer, "bl 100a00 <fill>"),
+            "filled through a pointer": (new, other, inner, outer, "blx r7"),
+            "loaded and forgotten": (inner, *done),
+            "read as other data": ("ldrb r5, [pc, #40]",),
+            "reached by a switch": ("ldr pc, [r7, r8, lsl #2]",),
+            "one register for both": (new, other, "str r1, [r0, #4]", inner, "eor r3, r2, r7", "str r3, [r0, #8]"),
+            "a box of its own dropped": ("mov r0, r7", "mov r1, r8", "bl 100800 <inner>"),
+            "a box of another kind dropped": ("mov r0, r7", other, "bl 100800 <inner>"),
+        }.items():
+            for lines in ((*one, *second), (*second, *one)):
+                with self.subTest(why, first=lines[:2]):
+                    self.assertEqual(maker(*lines), 16 + 16384)
+        # After a panic the first maker drops what it was given.
+        for reg, needed in (("r4", 64), ("r5", 16384), ("r8", 16384), ("r2", 16384)):
+            self.assertEqual(self.error(maker=(*self.KEEPER[:12], f"mov r1, {reg}", *self.KEEPER[13:])), 16 + needed, reg)
+        drop = f"bl 100800 <x_{MADE}_drop>"
+        for second, needed in (("mov r1, r4", drop), 64), (("mov r1, r5", drop), 16384), (("nop", "bl 100a00 <free>"), 64):
+            twice = (*self.KEEPER[:11], "mov r1, r4", drop, "udf #1", *self.KEEPER[14:], *second)
+            self.assertEqual(self.error(maker=twice), 16 + needed, second)
+        # One load, for one error that is seen and one that is not.
+        again = {"on the stack": ("str r2, [sp, #8]", "str r3, [sp, #12]"), "elsewhere": ("bl 100a00 <fill>",), "in a pair": ("vmov d0, r2, r3",)}
+        for why, use in again.items():
+            self.assertEqual(maker(*one[:5], *use, *done), 16 + 16384, why)
+        self.assertEqual(maker(*one[:5], "nop", *done), 16 + 64)
 
     def test_an_errors_drop_that_others_share_can_drop_any_object(self):
         # Merged with the drop of a box, it has that box's callers.

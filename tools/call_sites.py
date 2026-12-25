@@ -16,8 +16,8 @@ SP, PC = 13, 15
 CLOBBERED = (0, 1, 2, 3, 12, 14)
 # Where a table keeps its object's size and alignment.
 SIZE, ALIGNMENT = 4, 8
-# Where an I/O error keeps its payload's table and drop.
-ERROR_TABLE, ERROR_DROP = 4, 12
+# Where an I/O error keeps its payload's table, and both its drops.
+ERROR_TABLE, ERROR_INNER, ERROR_DROP = 4, 8, 12
 # An I/O error's payload tag, and its kind "interrupted".
 ERROR_TAGS = {"#3", "#35"}
 PAYLOAD_MAKER = f"alloc::io::error::{elf_read.PAYLOAD_MAKER}"
@@ -82,7 +82,9 @@ class Walk:
         self.compared = set()
         self.calls = []
         self.stored = defaultdict(set)  # a base and an offset -> the values put there
-        self.passed = defaultdict(list)  # a function called -> its registers each time
+        self.passed = defaultdict(list)  # a function called, or None -> all registers each time
+        self.lost = set()  # values used where they are not followed
+        self.uses_pc = False  # for a jump or a read that is not followed
         self.places = {}  # a word read from the stack -> where it stood
         self.stack = self.value("stack", 0)
         self._split()
@@ -134,6 +136,7 @@ class Walk:
         self.calls.clear()
         self.stored.clear()
         self.passed.clear()
+        self.lost.clear()
         for start, block in self.blocks.items():
             self._run(block, entries[start])
 
@@ -169,8 +172,8 @@ class Walk:
             if op.startswith("bx") and args == "lr" or "pc}" in args:
                 continue
             target = TARGET_RE.match(args) if op.startswith("b") else None
-            if target:
-                self.passed[int(target.group(1), 16)].append([state[reg] for reg in range(4)])
+            if target or CALL_RE.match(op):
+                self.passed[int(target.group(1), 16) if target else None].append(dict(state))
             if CALL_RE.match(op):
                 if op.startswith(("blx", "bx")) and args in REGS:
                     self.calls.append((addr, state[REGS[args]], state[0]))
@@ -188,6 +191,11 @@ class Walk:
             if op == "movs" or second == "#0":
                 self.tested.add(state.get(REGS.get(second if op == "movs" else first)))
         found = changed(op, args)
+        # All but a result alone is used.
+        used = args if op.startswith(ONLY_READS) else args.partition(",")[2]
+        regs = {REGS[name] for name in re.findall(r"\w+", used) if name in REGS}
+        self.lost |= {state[reg] for reg in regs}
+        self.uses_pc |= PC in regs | found
         now = {reg: self.value("made", addr, reg) for reg in found}
         if op.startswith(MEMORY):
             stepped = {REGS.get(name) for names in CHANGED_BASE_RE.findall(args) for name in names}
@@ -245,7 +253,7 @@ class Walk:
     def _load(self, state, addr, base, of, offset, reg):
         if base == PC:
             word = self.words.get(((addr + 8) & ~3) + offset)
-            return self.value("made", addr, reg) if word is None else self.value("word", word)
+            return self.value("made", addr, reg) if word is None else self.value("word", word, addr)
         if base == SP:
             value = self.value("made", addr, reg)
             self.places[value] = state[SP], offset
@@ -260,7 +268,9 @@ class Walk:
         when, sure = self.given.get(value, (None, None))
         if condition and when == (condition, self.flags):
             value = sure
-        if base != SP:
+        if base == SP:
+            self.lost.add(value)
+        else:
             of, before = self.sums.get(state[base], (state[base], 0))
             self.stored[of, before + offset].add(value)
 
@@ -293,16 +303,20 @@ class Walk:
         # In another frame the same place has another offset.
         return bool(ours & theirs) or any(a == b or a[0] != b[0] for a, b in places)
 
+    def parts(self):
+        """How the walk came by each value."""
+        return {number: value for value, number in self.ids.items()}
+
     def sources(self, values):
         """How the walk came by each of `values`: a word, a load, an entry."""
-        parts = {number: value for value, number in self.ids.items()}
+        parts = self.parts()
         return {parts[origin] for value in values for origin in self.origins(value)}
 
 
 def classify(code, words, funcs):
     """`(address, kinds, functions named)` for each call through a pointer in `code`."""
     walk = Walk(code, words)
-    parts = {number: value for value, number in walk.ids.items()}
+    parts = walk.parts()
     found = []
     for addr, target, argument in walk.calls:
         kinds, constants = set(), set()

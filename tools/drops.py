@@ -83,7 +83,46 @@ def _passed(funcs, maker, reg):
     return found
 
 
-def payload_tables(funcs, tables, drops):
+def _held(funcs, names, maker, drops):
+    """The sources of each table that `maker` gives to an error or a drop.
+
+    None if it uses a drop's address, or calls a drop, in a way not followed.
+    """
+    fn = funcs[maker]
+    walk = call_sites.Walk(fn.code, fn.words)
+    # Each load of a drop's address is a value of its own.
+    loads = {value for value, (what, *of) in walk.parts().items() if what == "word" and of[0] in drops}
+    seen, errors = set(), set()
+    for (of, offset), put in walk.stored.items():
+        held = loads & set().union(*map(walk.origins, put))
+        if held and offset not in (call_sites.ERROR_INNER, call_sites.ERROR_DROP):
+            return None
+        seen |= held
+        errors |= {of} if held else set()
+    lost = set().union(*map(walk.origins, walk.lost))
+    places = [(of, offset) for of in errors for offset in (call_sites.ERROR_TABLE, call_sites.ERROR_INNER, call_sites.ERROR_DROP)]
+    if not loads or seen != loads or lost & loads or walk.uses_pc or not all(walk.stored[place] for place in places):
+        return None
+    found = {value for of in errors for value in walk.stored[of, call_sites.ERROR_TABLE]}
+    for called, calls in walk.passed.items():
+        given = set().union(*(walk.origins(regs[reg]) for regs in calls for reg in range(4)))
+        if called in drops:
+            found |= {regs[1] for regs in calls}
+        elif given & loads and not stack_rules.is_cold(names.get(called, "")):
+            return None
+    if (fn.direct_calls | fn.tail_branches) & drops - walk.passed.keys():
+        return None
+    # Only a panic leads to code no jump leads to; it keeps these registers.
+    kept = {("entry", start, reg) for start in walk.blocks if start != maker for reg in range(4, 12)}
+    found, done = walk.sources(found), set()
+    states = [regs for calls in walk.passed.values() for regs in calls]
+    while given := found & kept:
+        done |= given
+        found = (found | walk.sources(regs[reg] for _, _, reg in given for regs in states)) - done
+    return found
+
+
+def payload_tables(funcs, names, tables, drops):
     """The tables of all that I/O errors hold, or None where one is not known."""
     makers = {addr for addr, fn in funcs.items() if drops & set(fn.words.values())}
     callers = {addr for addr, fn in funcs.items() if (fn.direct_calls | fn.tail_branches) & drops}
@@ -92,19 +131,18 @@ def payload_tables(funcs, tables, drops):
         return None
     found = set()
     for maker in makers:
-        walk = call_sites.Walk(funcs[maker].code, funcs[maker].words)
-        errors = {of for (of, _), put in walk.stored.items() if {("word", drop) for drop in drops} & walk.sources(put)}
-        if not errors or not all(walk.stored[of, call_sites.ERROR_TABLE] for of in errors):
+        held = _held(funcs, names, maker, drops)
+        if held is None:
             return None
-        found |= walk.sources(value for of in errors for value in walk.stored[of, call_sites.ERROR_TABLE])
-        for given in [each for each in found if each[:2] == ("entry", maker)]:
+        for given in [each for each in held if each[:2] == ("entry", maker)]:
             passed = _passed(funcs, maker, given[2])
             if given[2] > 3 or passed is None:
                 return None
-            found = found - {given} | passed
+            held = held - {given} | passed
+        found |= held
     if any(what != "word" or addr not in tables for what, addr, *_ in found):
         return None
-    return {addr for _, addr in found}
+    return {addr for _, addr, _ in found}
 
 
 class Drops:
@@ -125,7 +163,7 @@ class Drops:
             dropping.add(call_sites.ERROR)
         self.droppers = {addr for addr in funcs if kinds[addr] & dropping}
         self.any = {drop for addr, (drop, _) in tables.items() if drop and addr not in works}
-        payloads = payload_tables(funcs, tables, error_drops)
+        payloads = payload_tables(funcs, names, tables, error_drops)
         # Only the code that calls a payload's drop entry.
         inner = self.droppers & error_drops if payloads is not None else ()
         self.known = {addr: {tables[each][0] for each in payloads} - {0} for addr in inner}
