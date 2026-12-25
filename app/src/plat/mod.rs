@@ -3,6 +3,7 @@
 #![deny(clippy::undocumented_unsafe_blocks)]
 
 pub mod am;
+mod bare;
 mod camera;
 pub mod card;
 pub mod certs;

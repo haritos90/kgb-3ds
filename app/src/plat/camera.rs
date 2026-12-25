@@ -18,6 +18,7 @@ use server::lock::{CondvarExt, LockExt};
 
 use super::result::{check, detail};
 use super::{MAIN_CORE, thread};
+use crate::crash;
 use crate::period::{CAMERA_BUSY_PAUSE, CAMERA_STOP_WAIT, CHANGE_WAIT};
 use crate::platform::{Camera, Ended, HEIGHT, Lifecycle, PIXELS, Picture, Recoveries, WIDTH};
 
@@ -150,7 +151,10 @@ fn start() -> io::Result<Box<dyn Camera>> {
         return Ok(Box::new(Session { shared }));
     }
     let running = shared.clone();
-    let job: thread::Job = Box::new(move || capture(&running, transfer));
+    let job: thread::Job = Box::new(move || {
+        crash::name_thread("camera");
+        capture(&running, transfer);
+    });
     if let Err(job) = thread::spawn(MAIN_CORE, PRIORITY, STACK_BYTES, job) {
         drop(job);
         drop(Over(&shared));

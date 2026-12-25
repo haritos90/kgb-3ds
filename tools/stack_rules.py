@@ -132,6 +132,7 @@ CLOSURE_RULES = (
     ("<<app::nav::system::clocks::work::Work>::change::", "", "ClockChange", "Worker::ClockChange"),
     ("<app::old_tickets::clear::", "", "OldTickets", "Worker::OldTickets"),
     ("<app::trial::drop_kept_verdict::", "", "Keep", "Worker::Keep"),
+    ("<app::crash::tell::", "", "Keep", "Worker::Keep"),
     ("<app::undo::spawn::", "", "Undo", "Worker::Move"),
     ("<app::nav::link::install::", "", "Lane", "Worker::Lane"),
     ("<app::nav::jobs::options::resume::", "", "Lane", "Worker::Lane"),

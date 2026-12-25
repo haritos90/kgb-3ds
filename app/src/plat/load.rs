@@ -10,6 +10,7 @@ use server::lock::LockExt;
 use super::live::CoreLoad;
 use super::{Plat, thread};
 
+use crate::crash;
 use crate::period::{LOAD_GAP, LOAD_REST, LOAD_WATCHED, LOAD_WINDOW};
 
 /// The lowest priority a thread can have.
@@ -86,7 +87,10 @@ impl Load {
         let start = |core: &c_int| {
             let load = Arc::new(AtomicU32::new(0));
             let (shared, out) = (shared.clone(), load.clone());
-            let run = Box::new(move || sample(&shared, &out));
+            let run = Box::new(move || {
+                crash::name_thread("load");
+                sample(&shared, &out);
+            });
             thread::spawn(*core, IDLE_PRIORITY, SAMPLER_STACK_BYTES, run).ok().map(|()| Sampled { core: *core, load })
         };
         let cores = wanted.iter().filter_map(start).collect();

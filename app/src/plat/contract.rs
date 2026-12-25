@@ -8,6 +8,7 @@ use super::{
     STANDING_STACK_BYTES, Ticket, Tracked, am, battery, catch_unwind, clock_mhz, content, dns_servers, http, ip,
     nand_space, panic_text, plays, poll, save, sockets, thread, tickets, twl_space, wifi, wifi_bars,
 };
+use crate::crash;
 use crate::language;
 use crate::period::HOME_PATIENCE;
 use crate::platform::{HomeHold, UpdateStage};
@@ -39,6 +40,7 @@ impl Threads for Plat {
         };
         let notes = self.notes.clone();
         let mut job: thread::Job = Box::new(move || {
+            crash::name_thread(worker.as_str());
             if let Err(panic) = catch_unwind(AssertUnwindSafe(work)) {
                 notes.locked().push(Note::job_panicked(worker.as_str(), panic_text(panic.as_ref())));
             }

@@ -20,9 +20,9 @@ use server::platform::{HMAC_BYTES, Handoff, Media, PARAMETER_BYTES, Power};
 
 use super::Plat;
 use super::am;
+use super::bare;
 use super::camera;
 use super::clock::system_time;
-use super::fs::Sd;
 use super::info::relaunches;
 use super::led;
 use super::linear;
@@ -290,16 +290,14 @@ impl Drop for Held {
     }
 }
 
-/// Keeps the screen thread's panics, and shows them lit.
+/// Keeps every panic; the screen thread's shows, on lit screens.
 pub fn hook_panics() {
+    crash::name_thread(crash::SCREEN);
     ctru::set_panic_hook(true);
     let applet = std::panic::take_hook();
-    let screen = std::thread::current().id();
     std::panic::set_hook(Box::new(move |info| {
-        if std::thread::current().id() == screen {
-            if let Ok(sd) = Sd::open() {
-                crash::keep(&sd, &info.to_string());
-            }
+        crash::keep(info, bare::rest, bare::add_panic);
+        if crash::is_screen() {
             camera::suspend();
             BACKLIGHT.clear(light);
             led::clear();

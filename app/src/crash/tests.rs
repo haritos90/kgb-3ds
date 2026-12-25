@@ -1,0 +1,193 @@
+//! Panics kept by a hook, then told at a start.
+
+use std::cell::RefCell;
+use std::io::{Seek, SeekFrom, Write};
+use std::panic::{self, AssertUnwindSafe, catch_unwind};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicUsize;
+use std::sync::{Arc, Once};
+
+use server::card::dirs;
+use server::platform::Fs;
+
+use super::*;
+use crate::tests::{Bench, Fake, GuardedFs, card, root};
+use crate::whole::FsExt;
+
+thread_local! {
+    /// Where this thread's panics go; none leaves them be.
+    static FILE: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
+}
+
+/// Writes `record` where the console's hook would.
+fn add(file: &Path, record: &[u8]) {
+    let mut file = std::fs::File::options().write(true).create(true).truncate(false).open(file).unwrap();
+    let at = next_at(file.metadata().unwrap().len());
+    file.seek(SeekFrom::Start(at)).unwrap();
+    file.write_all(record).unwrap();
+}
+
+/// Runs `work`, which panics, with the card `name` in place.
+fn panics(name: &str, work: impl FnOnce()) {
+    static HOOKED: Once = Once::new();
+    HOOKED.call_once(|| {
+        let before = panic::take_hook();
+        panic::set_hook(Box::new(move |info| match FILE.with_borrow(Clone::clone) {
+            Some(file) => keep(info, thread::yield_now, |record| add(&file, record)),
+            None => before(info),
+        }));
+    });
+    FILE.set(Some(root(name).join(PANICS_FILE.trim_start_matches('/'))));
+    assert!(catch_unwind(AssertUnwindSafe(work)).is_err());
+    FILE.set(None);
+}
+
+/// An empty card `name` with the app's folder.
+fn console(name: &str) -> Arc<dyn Fs> {
+    let sd = card(name);
+    sd.mkdirs(dirs::APP).unwrap();
+    sd
+}
+
+/// What the log holds about panics.
+fn lines(bench: &Bench) -> Vec<String> {
+    let locale = ui::Language::DEFAULT.locale();
+    let all: Vec<String> = bench.app.state.with_log_since(0, |all| all.lines.map(|line| line.text(locale)).collect());
+    all.into_iter().filter(|line| line.contains("PANIC") || line.contains("SAVE panics")).collect()
+}
+
+/// What the next start on `sd` logs about panics.
+fn told(sd: &Arc<dyn Fs>) -> Vec<String> {
+    let bench = Bench::on(sd.clone());
+    tell(&bench.app);
+    lines(&bench)
+}
+
+#[test]
+#[expect(clippy::disallowed_methods, reason = "host test spawns helper thread")]
+fn panics_of_a_worker_and_the_screen_thread_are_told_once_at_the_next_start() {
+    let sd = console("panics-told");
+    assert!(told(&sd).is_empty() && sd.stat(PANICS_FILE).is_err(), "nothing panicked");
+    name_thread(SCREEN);
+    let rows = [1, 2, 3];
+    let (row, screen_line) = (rows.len() + 4, line!() + 1);
+    panics("panics-told", || _ = rows[row]);
+    let worker = thread::spawn(|| {
+        name_thread(Worker::Lane.as_str());
+        panics("panics-told", || panic!("no picture"));
+    });
+    worker.join().unwrap();
+    let found = told(&sd);
+    let version = server::VERSION;
+    let screen = format!("PANIC earlier, screen at app/src/crash/tests.rs:{screen_line}:");
+    assert!(found[0].starts_with(&screen), "{found:?}");
+    assert!(
+        found[0].ends_with(&format!(", {version}: index out of bounds: the len is 3 but the index is 7")),
+        "{found:?}"
+    );
+    assert!(found[1].starts_with("PANIC earlier, lane at app/src/crash/tests.rs:"), "{found:?}");
+    assert!(found[1].ends_with(&format!(", {version}: no picture")) && found.len() == 2, "{found:?}");
+    assert!(told(&sd).is_empty(), "told again");
+    panics("panics-told", || panic!("another"));
+    assert_eq!(told(&sd).len(), 1, "only the new one is told");
+}
+
+#[test]
+fn a_thread_without_a_name_and_a_panic_without_words_are_told_too() {
+    let sd = console("panics-bare");
+    panics("panics-bare", || panic::panic_any(7));
+    let found = told(&sd);
+    assert!(found[0].starts_with("PANIC earlier, unnamed at app/src/") && found.len() == 1, "{found:?}");
+    assert!(found[0].ends_with(ui::Language::DEFAULT.text(ui::Label::SaidNothing)), "{found:?}");
+}
+
+#[test]
+fn a_long_message_is_cut_and_says_so() {
+    let sd = console("panics-long");
+    panics("panics-long", || panic!("{}", "é".repeat(BYTES)));
+    assert_eq!(sd.stat(PANICS_FILE).unwrap().size, BYTES as u64);
+    let found = told(&sd);
+    let said = found[0].rsplit(": ").next().unwrap();
+    assert!(said.starts_with("éééé") && said.ends_with("é…") && said.len() < BYTES, "{found:?}");
+}
+
+#[test]
+fn only_the_last_panics_stay_on_the_card() {
+    let sd = console("panics-many");
+    let is_last = |found: &[String], n: usize| found.last().unwrap().ends_with(&format!(": number {n}"));
+    for n in 0..MOST + 5 {
+        panics("panics-many", || panic!("number {n}"));
+    }
+    assert_eq!(sd.stat(PANICS_FILE).unwrap().size, (MOST * BYTES) as u64);
+    let found = told(&sd);
+    assert!(found.len() == MOST && is_last(&found, MOST + 4), "the last is told: {found:?}");
+    assert_eq!(sd.stat(PANICS_FILE).unwrap().size, (KEPT * BYTES) as u64);
+    panics("panics-many", || panic!("number 99"));
+    assert!(is_last(&told(&sd), 99));
+    let kept = String::from_utf8(sd.read_all(PANICS_FILE).unwrap()).unwrap();
+    assert!(kept.lines().count() == KEPT && kept.lines().all(|line| line.starts_with("old")), "{kept}");
+    assert!(kept.lines().last().unwrap().trim_end().ends_with("number 99"), "{kept}");
+}
+
+#[test]
+fn a_damaged_record_is_passed_over_and_goes() {
+    let sd = console("panics-damaged");
+    panics("panics-damaged", || panic!("whole"));
+    let whole = sd.read_all(PANICS_FILE).unwrap();
+    let with = |at: usize, byte: u8| {
+        let mut damaged = whole.clone();
+        damaged[at] = byte;
+        damaged
+    };
+    let damaged = [
+        vec![0; BYTES],
+        vec![0xff; BYTES],
+        with(0, b'x'),
+        with(3, b' '),
+        with(BYTES - 1, 0),
+        with(BYTES - 2, 0),
+        with(BYTES - 2, 0x80),
+    ];
+    for (n, record) in damaged.iter().enumerate() {
+        sd.write_all(PANICS_FILE, &[record, &whole[..], &whole[..BYTES / 2]].concat()).unwrap();
+        let found = told(&sd);
+        assert!(found.len() == 1 && found[0].ends_with(": whole"), "{n}: {found:?}");
+        assert_eq!(sd.stat(PANICS_FILE).unwrap().size, BYTES as u64, "{n}: only the whole one stays");
+    }
+    // The next panic is written over what was cut off.
+    sd.write_all(PANICS_FILE, &whole[..BYTES / 2]).unwrap();
+    panics("panics-damaged", || panic!("after"));
+    assert_eq!(sd.stat(PANICS_FILE).unwrap().size, BYTES as u64);
+    let found = told(&sd);
+    assert!(found.len() == 1 && found[0].ends_with(": after"), "{found:?}");
+    sd.write_all(PANICS_FILE, &vec![b'x'; MOST * BYTES + 1]).unwrap();
+    assert!(told(&sd).is_empty());
+    assert_eq!(sd.stat(PANICS_FILE).unwrap().size, 0, "a file too large is begun anew");
+}
+
+#[test]
+fn panics_are_told_off_the_screen_thread() {
+    let raw = console("panics-apart");
+    panics("panics-apart", || panic!("no picture"));
+    let fake = Fake::new();
+    fake.lanes_apart.store(true, Ordering::Relaxed);
+    let bench = Bench::on_fake(GuardedFs::wrapping(raw, fake.guard.clone()), fake);
+    bench.fake.guard.arm();
+    tell(&bench.app);
+    bench.fake.workers.settle();
+    bench.fake.guard.disarm();
+    assert_eq!(lines(&bench).len(), 1);
+}
+
+#[test]
+fn a_turn_waits_for_the_other_thread_but_not_for_good() {
+    let busy = AtomicBool::new(false);
+    let mut first = Some(Turn::take(&busy, || panic!("nobody has it")));
+    let second = Turn::take(&busy, || drop(first.take()));
+    assert!(first.is_none() && busy.load(Ordering::Relaxed));
+    let rests = AtomicUsize::new(0);
+    let third = Turn::take(&busy, || _ = rests.fetch_add(1, Ordering::Relaxed));
+    assert_eq!(rests.load(Ordering::Relaxed), RESTS);
+    drop((second, third));
+    assert!(!busy.load(Ordering::Relaxed));
+}

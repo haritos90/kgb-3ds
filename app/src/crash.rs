@@ -1,63 +1,114 @@
-//! What a crash said, kept for the next start.
+//! What panics said, kept for the next start's log.
 
-use server::card::dirs;
-use server::platform::Fs;
+mod record;
+
+use std::cell::Cell;
+use std::io::ErrorKind;
+use std::panic::PanicHookInfo;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread;
+
+use server::card;
+use server::platform::Worker;
 use server::state::Note;
-use server::time;
+use server::storage::PANICS_FILE;
 
+use self::record::{BYTES, Record};
 use crate::app::App;
-use crate::whole::FsExt;
+use crate::period::PANIC_REST;
 
-/// Where a crash leaves its words until the next start.
-fn left() -> String {
-    format!("{}/crash.txt", dirs::LOGS)
+/// Records that stay after the log told them.
+const KEPT: usize = 8;
+/// Records the file holds at most.
+const MOST: usize = 16;
+/// Rests before going on although another thread writes.
+const RESTS: usize = 20;
+
+pub const SCREEN: &str = "screen";
+const UNNAMED: &str = "unnamed";
+
+thread_local! {
+    /// The running thread's name, should it panic.
+    static THREAD: Cell<Option<&'static str>> = const { Cell::new(None) };
 }
 
-/// Writes what the crash said, if the card takes it.
-pub fn keep(sd: &dyn Fs, said: &str) {
-    let text = format!("{} {}\n{said}\n", server::NAME, server::VERSION);
-    sd.mkdirs(dirs::LOGS).and_then(|()| sd.write_all(&left(), text.as_bytes())).ok();
+pub fn name_thread(name: &'static str) {
+    THREAD.set(Some(name));
 }
 
-/// Names the last run's crash in the log, once.
-pub fn tell(app: &App) {
-    let left = left();
-    if app.sd.stat(&left).is_err() {
-        return;
+pub fn is_screen() -> bool {
+    THREAD.get() == Some(SCREEN)
+}
+
+/// Set while a thread changes the file.
+static BUSY: AtomicBool = AtomicBool::new(false);
+
+/// A thread's turn at the file, ended by panics too.
+struct Turn<'a>(&'a AtomicBool);
+
+impl Turn<'_> {
+    /// Past `RESTS` calls of `rest` it waits no more.
+    fn take(busy: &AtomicBool, mut rest: impl FnMut()) -> Turn<'_> {
+        for _ in 0..RESTS {
+            if !busy.swap(true, Ordering::Acquire) {
+                break;
+            }
+            rest();
+        }
+        Turn(busy)
     }
-    let kept = format!("{}/crash-{}.txt", dirs::LOGS, time::file_stamp(time::now()));
-    match app.sd.rename(&left, &kept) {
-        Ok(()) => app.state.log(Note::crash_kept(&kept)),
-        Err(error) => app.state.log(Note::move_item_failed(&left, &error)),
+}
+
+impl Drop for Turn<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
+
+/// Where the next record goes in `size` bytes.
+pub fn next_at(size: u64) -> u64 {
+    // A cut record, or a full file's last, is replaced.
+    let whole = size / BYTES as u64;
+    whole.min(MOST as u64 - 1) * BYTES as u64
+}
+
+/// Hands `write` a panic's record; no heap, lock or panic.
+#[inline(never)]
+pub fn keep(info: &PanicHookInfo<'_>, rest: impl FnMut(), write: impl FnOnce(&[u8])) {
+    let record = Record::of(info, THREAD.get().unwrap_or(UNNAMED));
+    let _turn = Turn::take(&BUSY, rest);
+    write(record.bytes());
+}
+
+/// Tells the log of earlier runs' panics, each once.
+pub fn tell(app: &App) {
+    let (sd, state) = (app.sd.clone(), app.state.clone());
+    let job = move || {
+        let _turn = Turn::take(&BUSY, || thread::sleep(PANIC_REST));
+        let kept = match card::read_kept(sd.as_ref(), PANICS_FILE, (MOST * BYTES) as u64) {
+            Ok(bytes) => bytes,
+            // Not the hook's: begun anew.
+            Err(error) if error.kind() == ErrorKind::FileTooLarge => vec![0],
+            Err(_) => return,
+        };
+        let mut records: Vec<Record> = kept.chunks(BYTES).filter_map(Record::read).collect();
+        let mut is_changed = records.len() * BYTES != kept.len();
+        for record in &mut records {
+            let Some(panic) = record.panic().filter(|panic| !panic.is_told) else { continue };
+            state.log(Note::panic_kept(panic.thread, panic.place, panic.version, panic.said));
+            record.mark_told();
+            is_changed = true;
+        }
+        if is_changed {
+            let last: Vec<u8> =
+                records.iter().skip(records.len().saturating_sub(KEPT)).flat_map(|record| *record.bytes()).collect();
+            state.log_err(card::write_whole(sd.as_ref(), PANICS_FILE, &last), Note::panics_not_kept);
+        }
+    };
+    if let Err(error) = app.plat.spawn(Worker::Keep, Box::new(job)) {
+        app.state.log(Note::worker_not_started(Worker::Keep.as_str(), &error));
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::tests::Bench;
-
-    fn log(bench: &Bench) -> Vec<String> {
-        let locale = ui::Language::DEFAULT.locale();
-        bench.app.state.with_log_since(0, |all| all.lines.map(|line| line.text(locale)).collect())
-    }
-
-    #[test]
-    fn a_crash_is_named_at_the_next_start_and_only_then() {
-        let bench = Bench::new("crash-kept", None);
-        tell(&bench.app);
-        assert!(!log(&bench).iter().any(|line| line.contains("crash")), "nothing crashed");
-        keep(bench.app.sd.as_ref(), "panicked at app/src/run.rs:1:2:\nindex out of bounds");
-        tell(&bench.app);
-        let told: Vec<String> = log(&bench).into_iter().filter(|line| line.contains("/crash-")).collect();
-        assert_eq!(told.len(), 1, "{told:?}");
-        let path = told[0].split(' ').next_back().unwrap();
-        let text = String::from_utf8(bench.app.sd.read_all(path).unwrap()).unwrap();
-        assert_eq!(
-            text,
-            format!("{} {}\npanicked at app/src/run.rs:1:2:\nindex out of bounds\n", server::NAME, server::VERSION)
-        );
-        tell(&bench.app);
-        assert_eq!(log(&bench).iter().filter(|line| line.contains("/crash-")).count(), 1);
-    }
-}
+mod tests;
