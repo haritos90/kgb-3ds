@@ -1,7 +1,7 @@
 """Tells where ARM code takes the target of each call through a pointer."""
 
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 import elf_read
 
@@ -341,6 +341,11 @@ def sites(fn, funcs):
     if fn.pointer_calls is None:
         fn.pointer_calls = classify(fn.code, fn.words, funcs) if fn.code else []
     return fn.pointer_calls
+
+
+def tally(funcs):
+    """How many calls through a pointer there are of each kind, or mix of kinds."""
+    return Counter(" and ".join(sorted(kinds)) for fn in funcs.values() for _, kinds, _ in sites(fn, funcs))
 
 
 def error_drops(funcs, names):

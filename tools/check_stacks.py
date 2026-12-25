@@ -360,6 +360,15 @@ def main(argv=None):
             print(line)
     for name in stack_rules.misnamed_drops(funcs, addr_to_name):
         print(f"check_stacks: note: not the drop its name says: {name}")
+    found = call_sites.tally(funcs)
+    share = sum(n for kinds, n in found.items() if call_sites.UNKNOWN in kinds) / max(found.total(), 1)
+    listed = ", ".join(f"{n} {kinds}" for kinds, n in found.most_common())
+    print(f"check_stacks: {found.total()} calls through a pointer: {listed}; {share:.1%} undecided")
+    if share > stack_rules.MOST_UNDECIDED:
+        print(f"check_stacks: note: more than {stack_rules.MOST_UNDECIDED:.0%} undecided; see whether call_sites.py knows the compiler's code")
+    for kind in (call_sites.DROP, call_sites.ERROR):
+        if not any(kind in kinds for kinds in found):
+            errors.append(f"no call told to be of kind {kind}: call_sites.py does not know the compiler's code")
     if errors:
         for err in errors:
             print(f"check_stacks: FAIL: {err}", file=sys.stderr)

@@ -8,6 +8,8 @@ import call_sites
 TRAMPOLINE_OVERHEAD = 2048
 DEFAULT_MAX_RATIO = 0.75
 DEFAULT_MAX_FRAME = 16384
+# An undecided call keeps every edge: more of them only blur.
+MOST_UNDECIDED = 0.12
 
 # Known large frames that run only on 128 KiB or 256 KiB stacks.
 FRAME_CEILINGS = {

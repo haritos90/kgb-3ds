@@ -2,9 +2,12 @@
 
 Run: python3 -I -m unittest discover -s tools -p "test_*.py"
 """
+import contextlib
+import io
 import os
 import sys
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -148,6 +151,41 @@ class Values(unittest.TestCase):
     def test_a_function_starts_with_nothing_known(self):
         funcs = elf_read.parse_disasm(function("ldr r3, [r1, #12]", "blx r3") + function("blx r3", start=0x100100) + function("bx lr", start=0x100200))
         self.assertEqual([[found for _, found, _ in sites(funcs[at], funcs)] for at in sorted(funcs)], [[{METHOD}], [{UNKNOWN}], []])
+
+
+class Tally(unittest.TestCase):
+    ERROR_DROP = ("cmp r2, #3", "ldr r1, [r4, #12]", "mov r0, r4", "blx r1")
+    UNDECIDED = ("blx r3",)
+
+    def checked(self, *bodies):
+        """What the check prints, and its errors, for functions with `bodies`."""
+        code = "".join(function(*lines, start=0x100000 + 0x100 * i) for i, lines in enumerate(bodies))
+        out, err = io.StringIO(), io.StringIO()
+        with (
+            mock.patch("elf_read.read_nm", return_value=({}, {})),
+            mock.patch("elf_read.read_objdump", return_value=code),
+            mock.patch("elf_read.Elf32", return_value=mock.Mock(stack_sizes=dict, section_bytes=lambda name: None)),
+            contextlib.redirect_stdout(out),
+            contextlib.redirect_stderr(err),
+        ):
+            check_stacks.main(["--elf", __file__])
+        return out.getvalue(), err.getvalue()
+
+    def test_the_kinds_of_all_calls_are_printed(self):
+        out, err = self.checked(BOX_DROP, *[self.ERROR_DROP] * 8, self.UNDECIDED)
+        self.assertIn("check_stacks: 10 calls through a pointer: 8 error, 1 drop, 1 unknown; 10.0% undecided\n", out)
+        self.assertNotIn("note: ", out)
+        self.assertNotIn("no call told", err)
+
+    def test_a_greater_share_of_undecided_calls_is_noted(self):
+        out, _ = self.checked(BOX_DROP, *[self.ERROR_DROP] * 6, self.UNDECIDED)
+        self.assertIn("12.5% undecided\ncheck_stacks: note: more than 12% undecided", out)
+
+    def test_a_kind_that_is_no_longer_found_is_an_error(self):
+        for bodies, gone in (([BOX_DROP], "error"), ([self.ERROR_DROP], "drop")):
+            _, err = self.checked(*bodies, self.UNDECIDED)
+            for kind in ("error", "drop"):
+                self.assertEqual(f"no call told to be of kind {kind}" in err, kind == gone, (gone, err))
 
 
 class Edges(unittest.TestCase):
