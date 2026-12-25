@@ -68,6 +68,19 @@ fn a_file_moved_out_of_the_named_folder_is_asked_about() {
 }
 
 #[test]
+fn a_program_the_console_starts_is_named_inside_the_folder_too() {
+    let rig = rig("agreed-guarded");
+    rig.put("s/a", "mine");
+    rig.put("s/lamp.firm", "mine");
+    let order = agreeing(&rig, &["s/a", "s/lamp.firm"], &[]);
+    assert!(order.agreed.covers("/s/a") && !order.agreed.covers("/s/lamp.firm"));
+    let follow = rig.start_unnamed(order);
+    assert_eq!(answer(&follow, false), Ask::Guarded(listed(&["/s/lamp.firm"])));
+    assert_eq!(rig.end(&follow), Err(Fault::cancelled()));
+    assert!(rig.card().contains(&"s/lamp.firm=mine".into()));
+}
+
+#[test]
 fn a_folder_the_sheet_named_spares_no_store_and_no_loss() {
     let rig = rig("agreed-store");
     rig.serve("/new", b"good");
