@@ -3,7 +3,7 @@
 #![expect(clippy::unwrap_used, reason = "a failure here fails the test")]
 
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use super::*;
 use crate::config::Settings;
@@ -12,6 +12,7 @@ use crate::host::{HostFs, HostSystem};
 use crate::install::prefix::cia;
 use crate::platform::{Media, Title, Titles};
 use crate::state::FinishedInstall;
+use crate::tests::waiting::{linger, wait_until};
 use crate::title_id;
 
 const TITLE: u64 = 0x0004_0000_0009_9900;
@@ -36,11 +37,8 @@ fn rig(test: &str, system: HostSystem) -> Rig {
 impl Rig {
     /// The rows once `count` installs have ended.
     fn ended(&self, count: usize) -> Vec<FinishedInstall> {
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while self.state.finished_installs().len() < count || !self.installer.is_idle() {
-            assert!(Instant::now() < deadline, "{:?}", self.state.finished_installs());
-            std::thread::sleep(Duration::from_millis(5));
-        }
+        let is_over = || self.state.finished_installs().len() >= count && self.installer.is_idle();
+        wait_until(is_over, "the errands' end");
         self.state.finished_installs()
     }
 
@@ -85,7 +83,8 @@ fn errands_wait_their_turn_and_run_in_order() {
     for name in ["first", "second"] {
         rig.installer.queue_errand(name, Versions::default(), Box::new(Told(told.clone(), name))).unwrap();
     }
-    std::thread::sleep(Duration::from_millis(50));
+    // Time in which one that jumps its turn would run.
+    linger(Duration::from_millis(50));
     assert!(told.locked().is_empty() && rig.state.transfers().len() == 2);
     drop(slot);
     let ended = rig.ended(2);

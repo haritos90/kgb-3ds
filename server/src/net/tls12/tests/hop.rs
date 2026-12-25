@@ -3,18 +3,20 @@
 use std::io::{self, Read, Write};
 use std::net::Ipv4Addr;
 use std::os::unix::net::UnixStream;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use super::super::hop::{Dial, Duplex, Modern, Refusal, Talk, hop};
 use super::super::keys::Suite;
 use super::super::record::Kind;
 use super::Wire;
-use super::server::{Counted, HOST, PATIENCE, REQUEST, Script, plain_record, serve};
+use super::server::{Counted, HOST, REQUEST, Script, plain_record, serve};
 use crate::failure::{Failure, Fault};
 use crate::homebrew::fetch::FetchError;
-use crate::net::waits::Watch;
+use crate::net::waits::{Deadline, Watch};
+use crate::tests::waiting::{LONG, PATIENCE, at_once};
 
 /// Where the TLS 1.3 try reached the site.
 const FIRST: Ipv4Addr = Ipv4Addr::new(192, 168, 1, 20);
@@ -46,12 +48,14 @@ enum Older {
 struct Site<'w> {
     modern: Modern13,
     older: Older,
-    /// How long the TLS 1.3 try takes.
-    first_try: Duration,
     /// Whether the TLS 1.3 try ends with a cancel pressed.
     cancels: Option<&'w AtomicBool>,
+    /// Pressed once a stalling site heard the second try.
+    cancels_stalled: Arc<AtomicBool>,
     watch: &'w Watch<'w>,
     dials: Vec<Ipv4Addr>,
+    /// The deadline each dial had for its head.
+    deadlines: Vec<Option<Deadline>>,
     agreed: Vec<Suite>,
     random: Counted,
     servers: Vec<thread::JoinHandle<()>>,
@@ -93,7 +97,7 @@ impl<'w> Dial for Site<'w> {
 
     fn modern<T>(&mut self, talk: &mut Talk<'_, T>) -> Modern<T> {
         self.dials.push(FIRST);
-        thread::sleep(self.first_try);
+        self.deadlines.push(self.watch.head());
         if let Some(cancel) = self.cancels {
             cancel.store(true, Ordering::Relaxed);
         }
@@ -107,14 +111,19 @@ impl<'w> Dial for Site<'w> {
     #[expect(clippy::disallowed_methods, reason = "host test spawns helper thread")]
     fn redial(&mut self, peer: Ipv4Addr) -> Result<Watched<'w>, FetchError> {
         self.dials.push(peer);
+        self.deadlines.push(self.watch.head());
         let (client, server) = UnixStream::pair().map_err(|error| FetchError::Lost(Fault::of_io(&error)))?;
         client.set_read_timeout(Some(SLICE)).unwrap();
         server.set_read_timeout(Some(PATIENCE)).unwrap();
-        let older = self.older.clone();
+        let (older, cancel) = (self.older.clone(), self.cancels_stalled.clone());
         self.servers.push(thread::spawn(move || match older {
             Older::Serves(script) => drop(serve(&script, server)),
             // Reads until the client leaves.
-            Older::Stalls => drop(io::copy(&mut &server, &mut io::sink())),
+            Older::Stalls => {
+                let has_begun = (&server).read_exact(&mut [0]).is_ok();
+                cancel.fetch_or(has_begun, Ordering::Relaxed);
+                drop(io::copy(&mut &server, &mut io::sink()));
+            }
         }));
         Ok(Watched { stream: client, watch: self.watch })
     }
@@ -130,12 +139,22 @@ impl<'w> Dial for Site<'w> {
 
 impl<'w> Site<'w> {
     fn new(modern: Modern13, older: Older, watch: &'w Watch<'w>) -> Site<'w> {
-        let (first_try, cancels, dials, agreed) = (Duration::ZERO, None, Vec::new(), Vec::new());
-        Site { modern, older, first_try, cancels, watch, dials, agreed, random: Counted(3), servers: Vec::new() }
+        Site {
+            modern,
+            older,
+            cancels: None,
+            cancels_stalled: Arc::default(),
+            watch,
+            dials: Vec::new(),
+            deadlines: Vec::new(),
+            agreed: Vec::new(),
+            random: Counted(3),
+            servers: Vec::new(),
+        }
     }
 
     /// One hop's body or failure, once the site's threads end.
-    fn fetch(mut self) -> (Result<Vec<u8>, FetchError>, Vec<Ipv4Addr>, Vec<Suite>) {
+    fn fetch(&mut self) -> (Result<Vec<u8>, FetchError>, Vec<Ipv4Addr>, Vec<Suite>) {
         let watch = self.watch;
         let mut talk = |stream: &mut dyn Duplex| {
             stream.write_all(REQUEST).map_err(|error| FetchError::of_io(&error))?;
@@ -143,9 +162,9 @@ impl<'w> Site<'w> {
             stream.read_to_end(&mut body).map_err(|error| FetchError::of_io(&error))?;
             Ok(body)
         };
-        let fetched = hop(&mut self, watch, HOST, &mut talk);
+        let fetched = hop(self, watch, HOST, &mut talk);
         self.servers.drain(..).for_each(|server| drop(server.join()));
-        (fetched, self.dials, self.agreed)
+        (fetched, std::mem::take(&mut self.dials), std::mem::take(&mut self.agreed))
     }
 }
 
@@ -217,35 +236,26 @@ fn a_cancel_between_the_tries_stops_before_the_second() {
 }
 
 #[test]
-#[expect(clippy::disallowed_methods, reason = "host test spawns helper thread")]
 fn a_cancel_during_the_second_handshake_is_heard_at_once() {
-    let cancel = AtomicBool::new(false);
+    let cancel = Arc::new(AtomicBool::new(false));
     let stop = || cancel.load(Ordering::Relaxed);
-    let watch = Watch::new(&stop, PATIENCE);
-    let site = Site::new(Modern13::Refuses(PROTOCOL_VERSION), Older::Stalls, &watch);
-    let started = Instant::now();
-    let fetched = thread::scope(|scope| {
-        scope.spawn(|| {
-            thread::sleep(Duration::from_millis(200));
-            cancel.store(true, Ordering::Relaxed);
-        });
-        site.fetch()
-    });
+    // Unheard, the stalled site would hold it so long.
+    let watch = Watch::new(&stop, LONG);
+    let mut site = Site::new(Modern13::Refuses(PROTOCOL_VERSION), Older::Stalls, &watch);
+    site.cancels_stalled = cancel.clone();
+    let fetched = at_once(|| site.fetch());
     assert_eq!((fetched.0.unwrap_err(), fetched.1), (FetchError::Lost(Fault::cancelled()), vec![FIRST, FIRST]));
-    // Unheard, the stalled site would hold it for `PATIENCE`.
-    assert!(started.elapsed() < Duration::from_secs(2), "{:?}", started.elapsed());
 }
 
 #[test]
 fn one_head_deadline_spans_both_tries() {
-    let limit = Duration::from_millis(1000);
-    let started = Instant::now();
-    let watch = Watch::new(&never, limit);
+    let watch = Watch::new(&never, PATIENCE);
+    let deadline = watch.head();
+    let mut site = Site::new(Modern13::Refuses(PROTOCOL_VERSION), older_only(), &watch);
+    assert_eq!(site.fetch().0.unwrap(), REPLY);
+    assert!(deadline.is_some() && site.deadlines == [deadline; 2], "{:?}", site.deadlines);
+    // It passes while the second try waits.
+    let watch = Watch::new(&never, Duration::from_millis(200));
     let mut site = Site::new(Modern13::Refuses(PROTOCOL_VERSION), Older::Stalls, &watch);
-    site.first_try = Duration::from_millis(800);
-    let (fetched, dials, _) = site.fetch();
-    let elapsed = started.elapsed();
-    assert_eq!((fetched.unwrap_err(), dials), (FetchError::TimedOut, vec![FIRST, FIRST]));
-    // A deadline per try would end past `first_try` plus `limit`.
-    assert!(elapsed >= limit && elapsed < limit + Duration::from_millis(500), "{elapsed:?}");
+    assert_eq!(at_once(|| site.fetch()).0.unwrap_err(), FetchError::TimedOut);
 }

@@ -321,7 +321,6 @@ mod tests {
         assert_eq!(state.device_count(), 2);
         let lines = texts(&state);
         assert_eq!(lines, ["Device 192.168.1.20 connected", "Device 192.168.1.31 connected"]);
-        std::thread::sleep(Duration::from_millis(2));
         state.prune_devices();
         assert_eq!(texts(&state).len(), 2);
         state.prune_quieter_than(Duration::ZERO);
@@ -330,6 +329,12 @@ mod tests {
         assert!(lines.len() == 4 && lines[2..].iter().all(|line| line.ends_with(" disconnected")));
         state.seen(first);
         assert_eq!(texts(&state).last().unwrap(), "Device 192.168.1.20 connected");
+    }
+
+    /// Waits until the clock shows a later time.
+    fn next_instant() {
+        let now = Instant::now();
+        while Instant::now() <= now {}
     }
 
     /// `address` heard, asked and named `name`.
@@ -402,7 +407,7 @@ mod tests {
         let total = GONE_KEPT + 8;
         for n in 0..total {
             roster.seen(address(n));
-            std::thread::sleep(Duration::from_millis(1));
+            next_instant();
         }
         assert_eq!(roster.prune(Duration::ZERO).len(), total);
         let kept: Vec<IpAddr> = roster.0.locked().iter().map(|device| device.address).collect();
@@ -447,10 +452,10 @@ mod tests {
         assert_eq!((count(first), count(second)), (Some((1000, 0)), Some((5, 40))));
         assert_eq!((state.received_bytes(), state.sent_bytes()), (1005, 42));
         // A long upload keeps its device active.
-        std::thread::sleep(Duration::from_millis(30));
+        let latest = || state.with_devices(|list| list[0].address);
+        assert_eq!(latest(), second);
+        next_instant();
         state.received(Some(first), 1);
-        let idle =
-            |address| state.with_devices(|list| list.iter().find(|device| device.address == address).map(Device::idle));
-        assert!(idle(first).unwrap() < Duration::from_millis(30) && idle(second).unwrap() >= Duration::from_millis(30));
+        assert_eq!(latest(), first);
     }
 }

@@ -19,6 +19,7 @@ use ui::screens::COVER_SIZE;
 use super::reading::{changes, holds};
 use crate::app::App;
 use crate::nav::Lane;
+use crate::period::COVER_PRIME_WAIT;
 
 /// Maximum cached tracks and folder covers held in memory.
 pub(super) const COVER_CACHE_MAX: usize = 8;
@@ -349,7 +350,7 @@ fn needs_sd_io(request: &LoadRequest) -> bool {
 /// Reads and decodes cover art off the UI thread.
 fn load_cover(fs: &dyn Fs, request: LoadRequest) -> Loaded {
     let keep_going = if needs_sd_io(&request) {
-        wait_audio_prime(request.audio_active.as_deref(), &request.cancel)
+        wait_audio_prime(request.audio_active.as_deref(), &request.cancel, COVER_PRIME_WAIT)
     } else {
         !request.cancel.is_cancelled()
     };

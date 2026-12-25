@@ -1,17 +1,18 @@
 use std::io::{self, Read};
 use std::net::{IpAddr, Ipv4Addr};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
-use std::time::{Duration, Instant};
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use super::*;
 use crate::config::Settings;
 use crate::failure::Failure;
 use crate::host::HostSystem;
-use crate::lock::{CondvarExt, LockExt};
+use crate::lock::LockExt;
 use crate::platform::{Blocks, FileWrite, InstallSink, Pacing, Threads, Worker};
 use crate::pump::LEAST_BLOCKS;
 use crate::state::{Kind, Reach, State};
+use crate::tests::waiting::linger;
 
 struct TestSystem {
     is_inline: bool,
@@ -154,7 +155,7 @@ impl Read for OddChunks<'_> {
             return Ok(0);
         }
         if !self.delay.is_zero() {
-            std::thread::sleep(self.delay);
+            linger(self.delay);
         }
         let size = self.sizes[self.index % self.sizes.len()];
         self.index += 1;
@@ -210,7 +211,7 @@ impl Read for PausingSource<'_> {
         let (size, pause) = self.steps.get(self.step).copied().unwrap_or((BUFFER_SIZE, Duration::ZERO));
         self.step += 1;
         if !pause.is_zero() {
-            std::thread::sleep(pause);
+            linger(pause);
         }
         let n = buffer.len().min(self.data.len()).min(size);
         buffer[..n].copy_from_slice(&self.data[..n]);
@@ -247,7 +248,9 @@ fn mid_stream_pause_over_100ms_does_not_flush_unaligned() {
 struct StalledSource {
     first: Vec<u8>,
     sent_first: bool,
-    gate: Arc<(Mutex<bool>, Condvar)>,
+    /// Tells that it stalls.
+    stalls: Sender<()>,
+    released: Receiver<()>,
 }
 
 impl Read for StalledSource {
@@ -258,11 +261,9 @@ impl Read for StalledSource {
             buffer[..n].copy_from_slice(&self.first[..n]);
             return Ok(n);
         }
-        let (lock, signal) = &*self.gate;
-        let mut released = lock.locked();
-        while !*released {
-            released = signal.wait_locked(released);
-        }
+        // Later reads find its gate open.
+        self.stalls.send(()).ok();
+        self.released.recv().ok();
         Err(io::Error::from(io::ErrorKind::Interrupted))
     }
 }
@@ -280,34 +281,25 @@ fn cancellation_during_stall_returns_promptly() {
     let state = State::new(Settings::default());
     let active = state.begin(Kind::Upload.into(), BUFFER_SIZE as u64 * 4, Reach::Anywhere);
     let (sink, recorded) = RecordingFile::at(0);
-    let gate = Arc::new((Mutex::new(false), Condvar::new()));
-    let mut source = StalledSource { first: pattern(22_712, 3), sent_first: false, gate: gate.clone() };
-    let transfer = active.transfer.clone();
-    let recorded_check = recorded.clone();
-    let saw_empty = Arc::new(AtomicBool::new(false));
-    let saw_empty_flag = saw_empty.clone();
-    let cancel_at = Arc::new(Mutex::new(None));
-    let cancel_at_set = cancel_at.clone();
+    let ((stalls, stalled), (release, released)) = (mpsc::channel(), mpsc::channel());
+    let mut source = StalledSource { first: pattern(22_712, 3), sent_first: false, stalls, released };
+    let (transfer, recorded_check) = (active.transfer.clone(), recorded.clone());
     let canceller = std::thread::spawn(move || {
-        // Wait past CANCEL_POLL to verify no premature flush.
-        std::thread::sleep(Duration::from_millis(140));
-        saw_empty_flag.store(recorded_check.lock().unwrap().writes.is_empty(), Ordering::Release);
-        *cancel_at_set.lock().unwrap() = Some(Instant::now());
+        stalled.recv().unwrap();
+        // Time in which a premature flush would come.
+        linger(2 * CANCEL_POLL);
+        let is_unwritten = recorded_check.lock().unwrap().writes.is_empty();
         transfer.cancel();
-        let (lock, signal) = &*gate;
-        *lock.lock().unwrap() = true;
-        signal.notify_all();
+        drop(release);
+        is_unwritten
     });
     let (result, sink) = upload(&system, None, &active.transfer, &mut source, sink);
-    let cancelled_at = cancel_at.lock().unwrap().expect("canceller ran");
-    let elapsed = cancelled_at.elapsed();
-    canceller.join().unwrap();
+    let is_unwritten = canceller.join().unwrap();
     sink.cancel();
     let error = result.unwrap_err();
     assert_eq!(Failure::of_io(&error), Failure::Cancelled);
-    assert!(saw_empty.load(Ordering::Acquire), "stalled partial block must not flush");
+    assert!(is_unwritten, "stalled partial block must not flush");
     assert!(recorded.lock().unwrap().writes.is_empty());
-    assert!(elapsed < Duration::from_millis(300), "cancel took {elapsed:?}");
 }
 
 #[test]

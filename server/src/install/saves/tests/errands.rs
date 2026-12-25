@@ -3,6 +3,7 @@
 use super::*;
 use crate::install::errand::{Errand, Turn};
 use crate::state::Versions;
+use crate::tests::waiting::wait_until;
 
 /// Installs each path in turn, then ends as told.
 struct Each(Vec<&'static str>, bool);
@@ -19,11 +20,8 @@ impl Errand for Each {
 /// Queues `errand` and waits until nothing installs.
 fn run(rig: &Rig, errand: Each) -> FinishedInstall {
     rig.installer.queue_errand("Sample", Versions::default(), Box::new(errand)).unwrap();
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
-    while rig.state.finished_installs().is_empty() || !rig.installer.is_idle() {
-        assert!(std::time::Instant::now() < deadline);
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
+    let is_over = || !rig.state.finished_installs().is_empty() && rig.installer.is_idle();
+    wait_until(is_over, "the errand's end");
     rig.last_install()
 }
 

@@ -33,6 +33,22 @@ impl Moment {
 }
 
 impl State {
+    /// Now, as frames, sign-ins and watching pages count time.
+    pub fn now(&self) -> Instant {
+        #[cfg(not(target_os = "horizon"))]
+        if let Some(held) = *self.held_clock.locked() {
+            return held;
+        }
+        Instant::now()
+    }
+
+    /// Holds `now` at `at`, or lets it run; wakes watchers.
+    #[cfg(not(target_os = "horizon"))]
+    pub fn hold_clock(&self, at: Option<Instant>) {
+        *self.held_clock.locked() = at;
+        self.wake_watchers();
+    }
+
     /// Ends PINs and NAND cookies if one clock missed time.
     pub fn woke(&self, now: Instant) {
         let told = time::now();

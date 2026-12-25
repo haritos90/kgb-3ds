@@ -4,6 +4,21 @@ use super::*;
 use crate::browse::{DirStats, DirStatsCache};
 use crate::music::tests::{put, tone, wav};
 
+/// Probes every ask, in as many batches as needed.
+fn probe_all(
+    fs: &dyn Fs,
+    asks: &[SongProbe],
+    songs: &Cache,
+    audio_active: Option<&AtomicBool>,
+) -> Vec<(String, SongProbed)> {
+    let mut found = Vec::new();
+    while found.len() < asks.len() {
+        let rest = asks[found.len()..].to_vec();
+        found.extend(probe_batch(fs, "/music", rest, songs, &AtomicBool::new(false), audio_active, &|| false));
+    }
+    found
+}
+
 #[test]
 fn shallow_read_lists_only_once_hydrates_cache_and_leaves_unmeasured_pending() {
     let fs = TrackedFs::on("folder-shallow-read");
@@ -50,7 +65,7 @@ fn shallow_read_lists_only_once_hydrates_cache_and_leaves_unmeasured_pending() {
         .filter(|song| !song.is_probed())
         .map(|song| SongProbe { name: song.name.clone(), size: song.size, modified: song.modified, codec: song.codec })
         .collect();
-    let probed = probe_batch(&fs, "/music", asks, &songs, &cancel, None, &|| false);
+    let probed = probe_all(&fs, &asks, &songs, None);
     assert_eq!(probed.len(), 2);
     assert!(matches!(&probed[0], (name, SongProbed::Song(song)) if name == "a.wav" && song.track.title == "Harbour"));
     assert!(
@@ -214,9 +229,8 @@ fn probe_batch_skips_cache_save_while_audio_active_and_saves_when_silent() {
     // Active audio skips mid-enrich cache save and keeps dirty flag.
     let songs = Cache::default();
     songs.load(&fs);
-    let cancel = AtomicBool::new(false);
     let audio_active = AtomicBool::new(true);
-    let probed = probe_batch(&fs, "/music", asks.clone(), &songs, &cancel, Some(&audio_active), &|| false);
+    let probed = probe_all(&fs, &asks, &songs, Some(&audio_active));
     assert!(!probed.is_empty());
     assert!(songs.is_dirty(), "probed songs stay dirty in RAM");
     assert!(fs.stat(MUSIC_FILE).is_err(), "no TSV write while audio plays");
@@ -237,8 +251,7 @@ fn probe_batch_skips_cache_save_while_audio_active_and_saves_when_silent() {
             ask
         })
         .collect();
-    let silent_probed =
-        probe_batch(&silent_fs, "/music", silent_asks, &silent_songs, &cancel, Some(&silent_audio), &|| false);
+    let silent_probed = probe_all(&silent_fs, &silent_asks, &silent_songs, Some(&silent_audio));
     assert!(!silent_probed.is_empty());
     assert!(silent_fs.stat(MUSIC_FILE).is_ok(), "silent probe persists cache when threshold met");
 }

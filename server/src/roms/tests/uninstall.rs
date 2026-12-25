@@ -3,6 +3,7 @@
 use super::*;
 use crate::config::{Settings, UndoSpace};
 use crate::state::{Finished, Kind as JobKind};
+use crate::tests::waiting::wait_some;
 
 /// A program of `size` bytes, as a card holds one.
 fn program(size: u64) -> Vec<u8> {
@@ -71,10 +72,7 @@ fn an_uninstall_whose_list_is_not_read_in_time_ends_as_a_warning() {
     state.card_read_done(state.card_read_asked().unwrap_or_default());
     let reader = state.clone();
     let read = std::thread::spawn(move || {
-        while reader.card_read_asked().is_none() {
-            std::thread::sleep(Duration::from_millis(1));
-        }
-        reader.card_read_done(reader.card_read_asked().unwrap_or_default());
+        reader.card_read_done(wait_some(|| reader.card_read_asked(), "a reading asked for"));
     });
     remove_waiting(&fs, &state, "Emerald", &[], None, REFRESH_LIMIT).unwrap();
     assert!(read.join().is_ok());

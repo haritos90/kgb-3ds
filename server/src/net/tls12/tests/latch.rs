@@ -9,9 +9,10 @@ use std::thread;
 use super::super::Tls12;
 use super::super::keys::Suite;
 use super::super::record::Kind;
-use super::server::{Counted, HOST, PATIENCE, Script, serve};
+use super::server::{Counted, HOST, Script, serve};
 use crate::failure::Failure;
 use crate::homebrew::fetch::FetchError;
+use crate::tests::waiting::PATIENCE;
 
 fn pair() -> (UnixStream, UnixStream) {
     let (client, server) = UnixStream::pair().unwrap();

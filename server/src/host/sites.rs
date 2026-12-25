@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::io::{self, Read, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::failure::Failure;
 use crate::homebrew::fetch::FetchError;
@@ -17,7 +17,7 @@ use crate::platform::{Answer, Rest, STATUS_OK, STATUS_PARTIAL, STATUS_PAST_END, 
 /// How often a paused body looks for its go.
 const PAUSE_POLL: Duration = Duration::from_millis(5);
 /// A paused body goes on by itself after this.
-const PAUSE_LIMIT: Duration = Duration::from_secs(60);
+const PAUSE_LIMIT: Duration = Duration::from_mins(10);
 /// What a made-up site answers for an unknown link.
 const NOT_FOUND: u32 = 404;
 /// A handshake that never ends sooner than its watch.
@@ -125,8 +125,8 @@ pub struct Sites {
     rests: Mutex<Vec<Option<Rest>>>,
     /// Answers each link gave since it was served.
     answered: Mutex<HashMap<String, usize>>,
-    /// The time each asked hop had left for its head.
-    heads: Mutex<Vec<Duration>>,
+    /// When each hop was asked, and its head's deadline.
+    heads: Mutex<Vec<(Instant, Deadline)>>,
     /// Whether each asked hop must keep a pace.
     paced: Mutex<Vec<bool>>,
 }
@@ -225,8 +225,8 @@ impl Sites {
         self.asked.locked().clone()
     }
 
-    /// The time each asked hop had for its head.
-    pub fn heads(&self) -> Vec<Duration> {
+    /// When each hop was asked, and its head's deadline.
+    pub fn heads(&self) -> Vec<(Instant, Deadline)> {
         self.heads.locked().clone()
     }
 
@@ -251,7 +251,7 @@ impl Sites {
             *count - 1
         };
         self.paced.locked().push(watch.is_paced());
-        self.heads.locked().push(watch.head().map_or(Duration::ZERO, Deadline::left));
+        self.heads.locked().extend(watch.head().map(|head| (Instant::now(), head)));
         let site = match self.answers.locked().get(link).cloned() {
             Some(Site::Steps(steps)) => steps.get(n).or_else(|| steps.last()).cloned(),
             other => other,

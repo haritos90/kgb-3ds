@@ -1,7 +1,8 @@
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use super::*;
 use crate::http::framing::MAX_CHUNK_LINE_BYTES;
+use crate::tests::waiting::{PATIENCE, linger};
 
 /// Hands out `bytes` at most `piece` at a time.
 struct Pieces<'a> {
@@ -177,7 +178,7 @@ impl Read for Drip<'_> {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
         let Some((first, rest)) = self.bytes.split_first().filter(|_| !buffer.is_empty()) else { return Ok(0) };
         if self.quick == 0 {
-            std::thread::sleep(self.every);
+            linger(self.every);
         }
         self.quick = self.quick.saturating_sub(1);
         buffer[0] = *first;
@@ -215,16 +216,14 @@ fn a_head_sent_a_byte_at_a_time_ends_at_its_deadline() {
     let head = format!("HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\nX-Slow: {}\r\n\r\n", "a".repeat(4000));
     let never = || false;
     let watch = Watch::new(&never, Duration::from_millis(200));
-    let started = Instant::now();
     let drip = Drip { bytes: head.as_bytes(), quick: 0, every: Duration::from_millis(5) };
     assert_eq!(asked(drip, &watch), Err(FetchError::TimedOut));
-    assert!(started.elapsed() < Duration::from_secs(2), "{:?}", started.elapsed());
 }
 
 #[test]
 fn an_error_status_names_the_host_that_answered() {
     let never = || false;
-    let watch = Watch::new(&never, Duration::from_secs(5));
+    let watch = Watch::new(&never, PATIENCE);
     let wire = b"HTTP/1.1 404 Not Found\r\n\r\n";
     let drip = Drip { bytes: wire, quick: wire.len(), every: Duration::ZERO };
     assert_eq!(asked(drip, &watch), Err(FetchError::Status(404, Some(HOST.into()))));
@@ -234,12 +233,19 @@ fn an_error_status_names_the_host_that_answered() {
 fn once_its_head_is_read_a_body_takes_as_long_as_it_needs() {
     let wire = b"HTTP/1.1 200 OK\r\nContent-Length: 20\r\n\r\n3DSX and sixteen more";
     let never = || false;
-    let watch = Watch::new(&never, Duration::from_millis(100));
+    let watch = Watch::new(&never, PATIENCE);
     let head = wire.len() - 20;
-    let drip = Drip { bytes: &wire[..], quick: head, every: Duration::from_millis(10) };
-    assert_eq!(asked(drip, &watch).unwrap(), b"3DSX and sixteen mor");
+    let mut read = Vec::new();
+    let mut take = |answer: Answer<'_>| {
+        assert_eq!(watch.head(), None, "no deadline holds the body");
+        let Answer::Body { body, .. } = answer else { return Ok(0) };
+        body.read_to_end(&mut read).map(|n| n as u64)
+    };
+    let drip = Drip { bytes: &wire[..], quick: head, every: Duration::from_millis(1) };
+    ask_link(drip, HOST, "GET / HTTP/1.1\r\n\r\n", &watch, &mut take).unwrap().unwrap();
+    assert_eq!(read, b"3DSX and sixteen mor");
     let stopped = || true;
-    let watch = Watch::new(&stopped, Duration::from_millis(100));
+    let watch = Watch::new(&stopped, PATIENCE);
     let drip = Drip { bytes: &wire[..], quick: wire.len(), every: Duration::ZERO };
     assert_eq!(asked(drip, &watch).err().map(|error| error.fault().failure), Some(Failure::Cancelled));
 }

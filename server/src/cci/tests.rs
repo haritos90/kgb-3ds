@@ -1,6 +1,5 @@
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
 
 use sha2::{Digest, Sha256};
 
@@ -14,6 +13,7 @@ use crate::files::tripwire::{Act, Moment, Op, Snag, power_lost_at_write};
 use crate::host::{HostFs, HostSystem};
 use crate::lock::LockExt;
 use crate::platform::{Media, Titles};
+use crate::tests::waiting::wait_until;
 
 const TITLE: u64 = 0x0004000000030600;
 const SAVE_BYTES: u32 = 0x80000;
@@ -299,11 +299,7 @@ fn installing_directly_streams_the_same_cia() {
     let installer = Installer::start(system.clone(), fs.clone(), state.clone()).unwrap();
     let output = Output::Install { installer: &installer, name: "a.cia", chosen: None };
     convert_image(fs.as_ref(), &state, "/a.3ds", &chain(), output);
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while state.installs_ok() == 0 {
-        assert!(Instant::now() < deadline, "{:?}", log(&state));
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    wait_until(|| state.installs_ok() > 0, "the install");
     assert_eq!(*system.installed.locked(), written);
     assert_eq!(system.titles(false).unwrap()[0].id, TITLE);
     installer.stop();

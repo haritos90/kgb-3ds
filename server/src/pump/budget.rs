@@ -80,11 +80,12 @@ impl Drop for Share {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Instant;
+    use std::sync::mpsc;
 
     use super::*;
     use crate::config::Settings;
     use crate::state::{Kind, Reach, State};
+    use crate::tests::waiting::{PATIENCE, is_silent};
 
     #[test]
     fn the_heap_sizes_it_and_one_upload_always_fits() {
@@ -101,17 +102,23 @@ mod tests {
         let active = state.begin(Kind::Upload.into(), 0, Reach::Anywhere);
         let budget = Arc::new(Budget::new(1));
         let held = budget.take(&active.transfer).unwrap();
-        let (waiting, transfer) = (budget.clone(), active.transfer.clone());
-        let waiter = std::thread::spawn(move || waiting.take(&transfer).map(drop));
-        std::thread::sleep(CANCEL_CHECK);
+        let (taken, takes) = mpsc::channel();
+        let take = || {
+            let (waiting, transfer, taken) = (budget.clone(), active.transfer.clone(), taken.clone());
+            std::thread::spawn(move || taken.send(waiting.take(&transfer).map(drop)).unwrap())
+        };
+        let waiter = take();
+        assert!(is_silent(&takes), "a full budget is waited for");
         drop(held);
-        waiter.join().unwrap().unwrap();
+        assert!(takes.recv_timeout(PATIENCE).unwrap().is_ok());
+        waiter.join().unwrap();
         let _again = budget.take(&active.transfer).unwrap();
+        let waiter = take();
+        assert!(is_silent(&takes));
         active.transfer.cancel();
-        let started = Instant::now();
-        let refused = budget.take(&active.transfer).err().unwrap();
+        let refused = takes.recv_timeout(PATIENCE).expect("a cancel ends the wait").unwrap_err();
         assert_eq!(crate::failure::Failure::of_io(&refused), crate::failure::Failure::Cancelled);
-        assert!(started.elapsed() < CANCEL_CHECK * 4);
+        waiter.join().unwrap();
         assert_eq!(budget.peak(), 1);
     }
 }

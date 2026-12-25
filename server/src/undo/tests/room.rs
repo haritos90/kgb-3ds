@@ -1,9 +1,9 @@
 //! Room planned for a job, taken as bytes are written.
 
 use std::sync::mpsc::channel;
-use std::time::Duration;
 
 use super::*;
+use crate::tests::waiting::PATIENCE;
 
 /// The bytes one pass of the pump brings.
 const BLOCK: u64 = 128 << 10;
@@ -213,7 +213,7 @@ fn a_job_with_its_room_free_never_waits_for_the_undo_space() {
             let mut file = sure.open(card, "/sure", 0, 0).unwrap();
             sender.send(bring(file.as_mut(), 20 * MB, MB)).unwrap();
         });
-        receiver.recv_timeout(Duration::from_mins(1)).unwrap().unwrap();
+        receiver.recv_timeout(PATIENCE).unwrap().unwrap();
         assert!(!taken.is_finished());
         drop(held);
     });

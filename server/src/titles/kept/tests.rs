@@ -1,9 +1,9 @@
 use std::path::PathBuf;
 use std::sync::mpsc;
-use std::time::Duration;
 
 use super::*;
 use crate::host::HostFs;
+use crate::tests::waiting::is_silent;
 
 const LANGUAGE: u8 = 1;
 
@@ -214,7 +214,7 @@ fn concurrent_restore_waits_for_first_load_and_does_not_clobber_keep() {
             kept.keep(&fast, LANGUAGE, vec![dlc()]).unwrap();
         })
     };
-    assert!(seen_rx.recv_timeout(Duration::from_millis(20)).is_err());
+    assert!(is_silent(&seen_rx));
     go_tx.send(()).unwrap();
     first.join().unwrap();
     let seen = seen_rx.recv().unwrap();

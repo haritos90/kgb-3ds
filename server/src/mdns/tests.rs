@@ -4,11 +4,12 @@ use super::records::fixture::{query, reverse_response, service};
 use super::*;
 use crate::net::dns::wire::TYPE_A;
 use crate::net::udp::tests::stand_in;
-use crate::net::waits::STOP_TIMEOUT;
-use std::sync::atomic::AtomicUsize;
+use crate::tests::waiting::{PATIENCE, wait_until};
+use std::sync::mpsc;
 use std::time::Duration;
 
 mod askers;
+mod names;
 
 /// Whether `packet` asks one question and holds no records.
 fn is_question(packet: &[u8]) -> bool {
@@ -27,7 +28,7 @@ fn running_with(dns: Vec<SocketAddrV4>) -> Running {
     let system: Arc<dyn System> = Arc::new(crate::host::HostSystem::default());
     let state = State::new(crate::config::Settings::default());
     let group = UdpSocket::bind("127.0.0.1:0").unwrap();
-    group.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+    group.set_read_timeout(Some(PATIENCE)).unwrap();
     let target = SocketAddrV4::new(Ipv4Addr::LOCALHOST, group.local_addr().unwrap().port());
     let host = Arc::new(Mutex::new(None));
     // On the askers' network, so that they are answered directly.
@@ -59,7 +60,7 @@ fn device_name(running: &Running) -> String {
 /// Waits until the responder has handled what was sent before.
 fn sync(running: &Running) {
     let client = UdpSocket::bind("127.0.0.1:0").unwrap();
-    client.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+    client.set_read_timeout(Some(PATIENCE)).unwrap();
     client.send_to(&query("kgb.local", TYPE_A, 5), ("127.0.0.1", running.port)).unwrap();
     client.recv_from(&mut [0u8; 1500]).unwrap();
 }
@@ -68,38 +69,39 @@ fn send(running: &Running, packet: &[u8]) {
     UdpSocket::bind("127.0.0.1:0").unwrap().send_to(packet, ("127.0.0.1", running.port)).unwrap();
 }
 
-/// The names the responder asks for, within `wait`.
-fn asked(group: &UdpSocket, wait: Duration) -> Vec<Vec<u8>> {
-    group.set_read_timeout(Some(wait)).unwrap();
+/// The next question the responder sends to `group`.
+fn question(group: &UdpSocket) -> Vec<u8> {
     let mut buffer = [0u8; 1500];
-    let mut found = Vec::new();
-    while let Ok((n, _)) = group.recv_from(&mut buffer) {
+    loop {
+        let (n, _) = group.recv_from(&mut buffer).unwrap();
         if is_question(&buffer[..n]) {
-            found.push(buffer[..n].to_vec());
+            return buffer[..n].to_vec();
         }
     }
-    found
 }
 
 fn settle(host: &Mutex<Option<String>>, want: &str) {
-    let start = Instant::now();
-    while host.lock().unwrap().as_deref() != Some(want) {
-        assert!(start.elapsed() < Duration::from_secs(5), "{want} not claimed");
-        std::thread::sleep(Duration::from_millis(10));
-    }
+    wait_until(|| host.lock().unwrap().as_deref() == Some(want), want);
 }
 
 #[test]
-fn a_halt_returns_at_once_and_the_responder_ends_soon() {
+#[expect(clippy::disallowed_methods, reason = "host test spawns helper thread")]
+fn a_halt_waits_for_nothing_and_the_responder_ends_by_itself() {
     let running = running();
     settle(&running.host, "kgb.local");
-    let started = Instant::now();
-    running.responder.halt();
-    assert!(started.elapsed() < Duration::from_millis(50));
-    while !running.responder.has_stopped() {
-        assert!(started.elapsed() < STOP_TIMEOUT, "still running");
-        std::thread::sleep(Duration::from_millis(10));
-    }
+    let (responder, (halted, halts)) = (&running.responder, mpsc::channel());
+    // A halt that waited for the end would wait here.
+    let held = responder.exited.held();
+    std::thread::scope(|scope| {
+        scope.spawn(move || {
+            responder.halt();
+            halted.send(()).unwrap();
+        });
+        let has_returned = halts.recv_timeout(PATIENCE).is_ok();
+        drop(held);
+        assert!(has_returned, "a halt waits");
+    });
+    wait_until(|| responder.has_stopped(), "the responder's end");
 }
 
 #[test]
@@ -120,7 +122,7 @@ fn responder_probes_then_replies_over_udp() {
     assert_eq!(Header::read(&buffer[..n]).map(|h| h.authorities), Some(1));
     settle(&running.host, "kgb.local");
     let client = UdpSocket::bind("127.0.0.1:0").unwrap();
-    client.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+    client.set_read_timeout(Some(PATIENCE)).unwrap();
     client.send_to(&query("kgb.local", TYPE_A, 9), ("127.0.0.1", running.port)).unwrap();
     let (n, _) = client.recv_from(&mut buffer).unwrap();
     assert_eq!(Header::read(&buffer[..n]).map(|h| h.id), Some(9));
@@ -140,18 +142,16 @@ fn responder_renames_on_conflict() {
 #[test]
 fn a_device_keeps_the_name_that_answers_its_question() {
     let running = meeting();
-    let question = asked(&running.group, Duration::from_millis(1500)).remove(0);
-    assert_eq!(question, reverse_question(0, 0, DEVICE));
+    assert_eq!(question(&running.group), reverse_question(0, 0, DEVICE));
     send(&running, &reverse_response("20.1.168.192.in-addr.arpa", "Spare-Phone.local"));
     sync(&running);
     assert_eq!(device_name(&running), "Spare-Phone");
-    assert!(asked(&running.group, Duration::from_millis(2500)).is_empty());
 }
 
 #[test]
 fn wrong_oversized_or_odd_answers_are_ignored() {
     let running = meeting();
-    asked(&running.group, Duration::from_millis(500));
+    question(&running.group);
     let long = format!("{}.local", "n".repeat(64));
     for (reverse, target) in [
         ("21.1.168.192.in-addr.arpa", "other.local"),
@@ -171,60 +171,12 @@ fn wrong_oversized_or_odd_answers_are_ignored() {
     assert_eq!(device_name(&running), "");
 }
 
-/// A DNS server naming `DEVICE` `target`, counting questions.
-fn name_server(target: &'static str) -> (SocketAddrV4, Arc<AtomicUsize>) {
-    let asked = Arc::new(AtomicUsize::new(0));
-    let count = asked.clone();
-    let server = stand_in(move |_| {
-        count.fetch_add(1, Ordering::Relaxed);
-        Some(reverse_response("20.1.168.192.in-addr.arpa", target))
-    });
-    (server, asked)
-}
-
-/// Waits until the device has a name.
-fn named(running: &Running) -> String {
-    let start = Instant::now();
-    while start.elapsed() < Duration::from_secs(6) && device_name(running).is_empty() {
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    device_name(running)
-}
-
 #[test]
 fn the_dns_server_names_a_device_once_bonjour_is_silent() {
-    let (server, asked) = name_server("router.home");
+    let server = stand_in(|_| Some(reverse_response("20.1.168.192.in-addr.arpa", "router.home")));
     let running = running_with(vec![server]);
     settle(&running.host, "kgb.local");
     running.state.seen(DEVICE.into());
-    assert_eq!(named(&running), "router");
-    std::thread::sleep(Duration::from_millis(1500));
-    assert_eq!(asked.load(Ordering::Relaxed), 1);
-}
-
-#[test]
-fn a_silent_dns_server_is_asked_only_once() {
-    let asked = Arc::new(AtomicUsize::new(0));
-    let count = asked.clone();
-    let server = stand_in(move |_| {
-        count.fetch_add(1, Ordering::Relaxed);
-        None
-    });
-    let running = running_with(vec![server]);
-    settle(&running.host, "kgb.local");
-    running.state.seen(DEVICE.into());
-    let start = Instant::now();
-    while asked.load(Ordering::Relaxed) == 0 {
-        assert!(start.elapsed() < Duration::from_secs(8), "DNS never asked");
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    std::thread::sleep(Duration::from_millis(2000));
-    assert_eq!((asked.load(Ordering::Relaxed), device_name(&running).as_str()), (1, ""));
-}
-
-#[test]
-fn no_answer_leaves_the_device_nameless_after_three_questions() {
-    let running = meeting();
-    assert_eq!(asked(&running.group, Duration::from_millis(3500)).len(), 3);
-    assert_eq!(device_name(&running), "");
+    wait_until(|| !device_name(&running).is_empty(), "the DNS server's name");
+    assert_eq!(device_name(&running), "router");
 }

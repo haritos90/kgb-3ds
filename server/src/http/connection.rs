@@ -407,27 +407,27 @@ impl crate::pump::Source for Connection {
 #[cfg(test)]
 mod tests {
     use std::io::Write;
-    use std::net::TcpListener;
+    use std::net::Ipv4Addr;
 
     use super::*;
     use crate::host::HostSystem;
     use crate::http::Status;
     use crate::net::waits::Wake;
     use crate::platform::Sockets;
+    use crate::tests::joined;
+    use crate::tests::waiting::PATIENCE;
 
     /// A connection over loopback, and its client's end.
     fn connected() -> (Connection, TcpStream) {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
-        let (served, peer) = listener.accept().unwrap();
-        served.set_nonblocking(true).unwrap();
-        (Connection::new(Arc::new(served), peer.ip(), Arc::new(HostSystem::default()), Deadlines::default()), client)
+        let (client, served) = joined();
+        let peer = Ipv4Addr::LOCALHOST.into();
+        (Connection::new(Arc::new(served), peer, Arc::new(HostSystem::default()), Deadlines::default()), client)
     }
 
     /// Waits until the client's bytes reached `connection`.
     fn heard(connection: &Connection) {
         let fd = std::os::fd::AsRawFd::as_raw_fd(&*connection.stream);
-        assert!(HostSystem::default().readable(fd, Deadline::after(Duration::from_secs(1)), Wake::Prompt).unwrap());
+        assert!(HostSystem::default().readable(fd, Deadline::after(PATIENCE), Wake::Prompt).unwrap());
     }
 
     #[test]

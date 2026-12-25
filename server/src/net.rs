@@ -40,7 +40,7 @@ use queue::{Pending, Queue, WORKERS};
 use stopping::Exited;
 use waits::{
     ACCEPT_RENEW, ACCEPT_RETRY, Deadline, IDLE_LINGER_TIMEOUT, KEEP_ALIVE_TIMEOUT, LINGER_TIMEOUT, QUEUE_TIMEOUT,
-    SWEEP, WAITING_CHECK, Wake,
+    STOP_TIMEOUT, SWEEP, WAITING_CHECK, Wake,
 };
 
 /// The answer to a connection past the waiting ones.
@@ -59,12 +59,14 @@ pub struct Timeouts {
     pub linger: Duration,
     /// For a kept connection's next request.
     pub keep_alive: Duration,
+    /// For the accept thread, as the server stops.
+    pub stop: Duration,
 }
 
 impl Default for Timeouts {
     fn default() -> Self {
         let (queue, linger, keep_alive) = (QUEUE_TIMEOUT, LINGER_TIMEOUT, KEEP_ALIVE_TIMEOUT);
-        Self { http: Deadlines::default(), queue, linger, keep_alive }
+        Self { http: Deadlines::default(), queue, linger, keep_alive, stop: STOP_TIMEOUT }
     }
 }
 
@@ -256,7 +258,7 @@ impl Server {
     pub fn stop(&self) {
         self.halt();
         let pool = &self.pool;
-        pool.accept_exited.wait();
+        pool.accept_exited.wait(pool.timeouts.stop);
         pool.closing.shut();
         pool.context.state.shelf().drop_query();
         if let Some(responder) = &self.mdns {

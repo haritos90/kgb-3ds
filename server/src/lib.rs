@@ -81,6 +81,19 @@ include!(concat!(env!("OUT_DIR"), "/built.rs"));
 
 #[cfg(test)]
 mod tests {
+    use std::net::TcpStream;
+    use std::os::fd::OwnedFd;
+    use std::os::unix::net::UnixStream;
+
+    pub mod waiting;
+
+    /// A client's end and the server's, which take no port.
+    pub fn joined() -> (TcpStream, TcpStream) {
+        let (client, served) = UnixStream::pair().unwrap();
+        served.set_nonblocking(true).unwrap();
+        (OwnedFd::from(client).into(), OwnedFd::from(served).into())
+    }
+
     #[test]
     fn the_build_time_is_stamped() {
         const { assert!(crate::BUILT >= crate::time::Y2K_UNIX_SECONDS) };

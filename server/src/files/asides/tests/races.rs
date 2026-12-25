@@ -2,9 +2,8 @@
 
 use std::io;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, mpsc};
 use std::thread;
-use std::time::Duration;
 
 use super::*;
 use crate::card;
@@ -16,6 +15,7 @@ use crate::lock::{CondvarExt, LockExt};
 use crate::platform::{Entry, FileRead, FileWrite, Fs, Space};
 use crate::state::{Finished, Job as StateJob, JobEnd, Kind, Reach, Subject};
 use crate::storage::{ASIDES_FILE, OnClash};
+use crate::tests::waiting::is_silent;
 
 /// Card wrapper running a hook around targeted card ops.
 struct HookFs<F> {
@@ -130,13 +130,12 @@ fn concurrent_replace_waits_for_sweep_and_keeps_its_own_journal_entry() {
     drop(flags);
 
     // A concurrent replace must wait until sweep finishes retiring.
-    let replaced_before_release = Arc::new(AtomicBool::new(false));
-    let rename_flag = replaced_before_release.clone();
+    let (early, earlies) = mpsc::channel();
     let gate_check = gate.clone();
     let fail_drop: Moment = Box::new(move |op| match op {
         Op::Rename("/dest/save.sav", "/dest/.save.sav.kgb-old") => {
             if !gate_check.state.locked().1 {
-                rename_flag.store(true, Ordering::SeqCst);
+                early.send(()).unwrap();
             }
             None
         }
@@ -152,15 +151,14 @@ fn concurrent_replace_waits_for_sweep_and_keeps_its_own_journal_entry() {
         run_as(active, &replace_fs, &replace_state, Job::Copy, &sources, "/dest", OnClash::Replace);
     });
 
-    thread::sleep(Duration::from_millis(30));
-    assert!(!replaced_before_release.load(Ordering::SeqCst));
+    assert!(is_silent(&earlies), "replaced before the sweep ended");
 
     gate.state.locked().1 = true;
     gate.wake.notify_all();
     sweeper.join().unwrap();
     replacer.join().unwrap();
 
-    assert!(!replaced_before_release.load(Ordering::SeqCst));
+    assert!(earlies.try_recv().is_err(), "replaced before the sweep ended");
     assert_eq!(std::fs::read(root.join("dest/save.sav")).unwrap(), b"v3");
     assert_eq!(std::fs::read(root.join("dest/.save.sav.kgb-old")).unwrap(), b"v2");
     assert_eq!(std::fs::read(root.join("3ds/kgb/asides-v1")).unwrap(), b"/dest/save.sav\n");

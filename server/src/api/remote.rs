@@ -1,7 +1,6 @@
 //! The screens' pictures for a watching page.
 
 use std::io::{BufWriter, Write};
-use std::time::Instant;
 
 use crate::auth::{authorize, has_page_header};
 use crate::ctx::Runtime;
@@ -21,7 +20,7 @@ pub(crate) fn frame(
     from_page(request)?;
     let since = number(request, "since")?.unwrap_or(0);
     let watcher = watcher(request)?;
-    let ask = Ask { watcher, since, until: Instant::now() + connection.picture_wait() };
+    let ask = Ask { watcher, since, until: runtime.state.now() + connection.picture_wait() };
     let give_up = || runtime.is_crowded() || runtime.is_stopped();
     let watched = runtime.state.watch(ask, &give_up);
     // Kept open, the next question would take this worker again.
@@ -65,7 +64,7 @@ pub(crate) fn input(
     if text.len() > MOST_PRESS_BYTES {
         return Err(Failure::TooLarge.into());
     }
-    runtime.state.press(watcher, &text, Instant::now())?;
+    runtime.state.press(watcher, &text, runtime.state.now())?;
     Ok(Reply::new(Status::NO_CONTENT))
 }
 

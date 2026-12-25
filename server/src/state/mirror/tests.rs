@@ -9,6 +9,7 @@ use super::*;
 use crate::config::Settings;
 use crate::mirror::{BOTTOM, Coded, Damage, HEADER_BYTES, TOP, Target, decode, encode_changes, encode_whole};
 use crate::state::{Job, Kind, Reach, Subject};
+use crate::tests::waiting::{LONG, at_once};
 
 /// Both screens as a page holds them.
 struct Page {
@@ -306,11 +307,21 @@ fn a_keyframe_goes_to_a_page_at_most_once_a_pace() {
     }
     state.publish(&app.picture(Due::Whole, Marks::default()), start);
     let size = |watched| if let Watch::Answer(answer) = watched { answer.size() } else { 0 };
-    let sent: Vec<usize> = (0..20).map(|_| size(state.watch(ask(Instant::now()), &|| true))).collect();
-    assert!(sent[0] > 150 * 1024 && sent[1..].iter().all(|bytes| *bytes == 0), "one keyframe: {sent:?}");
-    let asked = Instant::now();
-    assert!(size(state.watch(ask(asked + PICTURE_PACE * 5), &|| false)) > 0, "it goes once the pace passed");
-    assert!(asked.elapsed() < PICTURE_PACE * 2);
+    // Each keyframe went between its two times.
+    let next = |is_patient: bool| {
+        let (before, until) = (Instant::now(), Instant::now() + if is_patient { LONG } else { Duration::ZERO });
+        let bytes = at_once(|| size(state.watch(ask(until), &|| !is_patient)));
+        (bytes > 150 * 1024).then(|| (before, Instant::now()))
+    };
+    let mut last = next(false).expect("the first goes at once");
+    for is_patient in (0..200).map(|_| false).chain([true; 3]) {
+        let sent = next(is_patient);
+        assert!(sent.is_some() || !is_patient, "it goes once the pace passed");
+        if let Some(sent) = sent {
+            assert!(sent.1 - last.0 >= PICTURE_PACE, "a second keyframe within the pace");
+            last = sent;
+        }
+    }
 }
 
 /// Two pages watch a keyframe; whether each still gets it.

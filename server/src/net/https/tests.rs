@@ -8,6 +8,7 @@ use crate::net::tls12::tests::server::Counted;
 use crate::net::tls13::tests::checks::Made;
 use crate::net::tls13::tests::server::{APPLICATION_DATA, OK_REPLY, Script, Step, Wire};
 use crate::net::waits::{Deadline, LINK_HEAD_TIMEOUT, Lost, never};
+use crate::tests::waiting::linger;
 use crate::x509::tests::CAPTURED;
 use crate::x509::tests::build::{Spec, TestKey};
 use crate::x509::{Refusal, Root, Untrusted};
@@ -51,7 +52,9 @@ impl embedded_io::Read for Line<'_> {
             embedded_io::Read::read(wire, buffer).map_err(|_| io::ErrorKind::Other.into())
         };
         self.watch.until_moved(call, |_| {
-            pause.into_iter().for_each(std::thread::sleep);
+            if let Some(pause) = pause {
+                linger(pause);
+            }
             is_ready.set(true);
             Ok(true)
         })

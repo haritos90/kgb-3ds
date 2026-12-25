@@ -10,6 +10,7 @@ use crate::install::link::part::{self, SAFE_BLOCK_BYTES};
 use crate::install::link::proof::Validator;
 use crate::install::link::record::{Landing, Record};
 use crate::platform::{Entry, FileRead, FileWrite, Fs};
+use crate::tests::waiting::wait_until;
 
 /// A card that misbehaves as a test asks.
 struct Odd {
@@ -195,11 +196,7 @@ fn a_whole_part_refused_for_room_stays_recorded_then_installs_without_the_site()
     // No validator: the part could not go on, only land.
     rig.serve(&link("app.cia"), Site::Paused { bytes: file.clone(), at: 1 << 20, go: go.clone() });
     rig.installer.install_links(&link("app.cia")).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(30);
-    while downloads(&rig).is_empty() {
-        assert!(Instant::now() < deadline, "no part began");
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    wait_until(|| !downloads(&rig).is_empty(), "no part began");
     // The card fills while it downloads.
     let filler = rig.root.join("filler.bin");
     std::fs::write(&filler, vec![0; 8 << 20]).unwrap();
@@ -453,11 +450,7 @@ fn a_whole_unvalidated_part_whose_record_cannot_save_leaves_no_orphan() {
     let url = link("app.cia");
     rig.serve(&url, Site::Paused { bytes: file, at: 1 << 20, go: go.clone() });
     rig.installer.install_links(&url).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(30);
-    while downloads(&rig).is_empty() {
-        assert!(Instant::now() < deadline, "no part began");
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    wait_until(|| !downloads(&rig).is_empty(), "no part began");
     fill_to_zero(&rig.root, cap);
     go.store(true, Ordering::Release);
     rig.settle();

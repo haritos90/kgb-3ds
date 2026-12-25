@@ -118,8 +118,10 @@ mod tests {
     use crate::lock::LockExt;
     use crate::platform::{Pacing, Role, Threads, Worker};
     use crate::state::{Kind, Reach, State};
+    use crate::tests::waiting::linger;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex};
+    use std::time::Duration;
 
     struct TestSystem {
         is_inline: bool,
@@ -151,7 +153,7 @@ mod tests {
     struct Slow(Arc<Mutex<Vec<u8>>>);
     impl FileWrite for Slow {
         fn write(&mut self, bytes: &[u8]) -> io::Result<()> {
-            std::thread::sleep(std::time::Duration::from_millis(2));
+            linger(Duration::from_millis(2));
             self.0.locked().extend_from_slice(bytes);
             Ok(())
         }

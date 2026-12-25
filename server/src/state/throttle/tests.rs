@@ -5,6 +5,7 @@ use std::thread;
 
 use super::*;
 use crate::period::PIN_TURN;
+use crate::tests::waiting::is_silent;
 
 const HOME: IpAddr = IpAddr::V4(std::net::Ipv4Addr::new(192, 168, 1, 20));
 const DAY: Duration = Duration::from_hours(24);
@@ -53,7 +54,7 @@ fn a_guess_read_meanwhile_waits_for_the_count_and_is_held() {
         // A second guess from here while this one is judged.
         let (throttle, sender) = (Arc::clone(&throttle), sender.clone());
         thread::spawn(move || sender.send(throttle.read(HOME, Realm::Normal, "700001", 0, now, |_| ((), true))));
-        (meanwhile.recv_timeout(Duration::from_secs(1)).is_ok(), true)
+        (!is_silent(&meanwhile), true)
     });
     assert_eq!(first.map(|(is_judged_meanwhile, _)| is_judged_meanwhile), Some(false), "read inside the wait");
     assert_eq!(meanwhile.recv().ok(), Some(None), "read past the lock the first one set");

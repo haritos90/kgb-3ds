@@ -7,6 +7,7 @@ use crate::install::link::part::{self, SAFE_BLOCK_BYTES};
 use crate::install::link::record;
 use crate::platform::{Media, Rest, Title};
 use crate::state::Unfinished;
+use crate::tests::waiting::{LONG, wait_until};
 
 pub(super) const TAG: &str = "ETag: \"v1\"";
 /// Content past one checkpoint, for file-first downloads.
@@ -150,18 +151,11 @@ fn tries_go_on_only_while_they_gain() {
 
 /// Sends `link` to a dropping site; waits for the pause.
 pub(super) fn pausing(rig: &Rig, link: &str) -> Arc<Transfer> {
-    rig.installer.set_reconnect_pause(Duration::from_secs(30));
+    rig.installer.set_reconnect_pause(LONG);
     rig.serve(link, served(&large_cia(BIG, 0), &[TAG], &[FIRST_CUT]));
     rig.installer.install_links(link).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(30);
-    loop {
-        let running = rig.state.transfers().into_iter().find(|transfer| transfer.fills_part());
-        if let Some(transfer) = running.filter(|transfer| transfer.is_reconnecting()) {
-            return transfer;
-        }
-        assert!(Instant::now() < deadline, "the link never paused");
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    let running = || rig.state.transfers().into_iter().find(|transfer| transfer.fills_part());
+    wait_some(|| running().filter(|transfer| transfer.is_reconnecting()), "the link's pause")
 }
 
 #[test]
@@ -190,11 +184,7 @@ pub(super) fn restarted(rig: &Rig) -> (Arc<Installer>, Arc<State>, Arc<dyn Fs>) 
 }
 
 pub(super) fn settle(state: &State) {
-    let deadline = Instant::now() + Duration::from_secs(30);
-    while state.is_installing() {
-        assert!(Instant::now() < deadline, "a link never ended");
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    wait_until(|| !state.is_installing(), "a link never ended");
 }
 
 /// A run that ends with `file` kept unfinished at `link`.

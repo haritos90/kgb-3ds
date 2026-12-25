@@ -261,21 +261,20 @@ impl Connection {
 mod tests {
     use std::cell::Cell;
     use std::io::{Read, Write};
-    use std::net::{TcpListener, TcpStream};
+    use std::net::{Ipv4Addr, TcpStream};
     use std::sync::Arc;
 
     use super::*;
     use crate::host::HostSystem;
     use crate::http::Deadlines;
+    use crate::tests::joined;
 
     /// A connection that has read `head`, and its client's end.
     fn asked(head: &str) -> (Connection, TcpStream) {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
-        let (served, peer) = listener.accept().unwrap();
-        served.set_nonblocking(true).unwrap();
+        let (mut client, served) = joined();
         let system = Arc::new(HostSystem::default());
-        let mut connection = Connection::new(Arc::new(served), peer.ip(), system, Deadlines::default());
+        let mut connection =
+            Connection::new(Arc::new(served), Ipv4Addr::LOCALHOST.into(), system, Deadlines::default());
         client.write_all(head.as_bytes()).unwrap();
         connection.request().unwrap();
         (connection, client)

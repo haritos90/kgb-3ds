@@ -2,7 +2,7 @@
 
 use std::time::{Duration, Instant};
 
-pub use server::period::{RETRY_PAUSE, SAMPLES_STALE};
+pub use server::period::{COVER_PRIME_WAIT, RETRY_PAUSE, SAMPLES_STALE};
 
 // Lit screens.
 

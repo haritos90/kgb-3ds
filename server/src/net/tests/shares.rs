@@ -6,16 +6,15 @@ use super::*;
 use crate::auth::base64;
 use crate::config::AppPassword;
 use crate::net::queue::MAX_WAITING_CONNECTIONS;
+use crate::tests::waiting::{PATIENCE, wait_until};
 
 const STRANGER: [u8; 4] = [192, 168, 1, 66];
 const FRIEND: [u8; 4] = [192, 168, 1, 20];
 const PASSWORD: &str = "kmtprvxehwqabzcn";
 /// A head that never ends.
 const HALF: &str = "GET / HTTP/1.1\r\n";
-/// Past any wait a test takes.
-const LONG: Duration = Duration::from_secs(60);
 /// A test client's longest wait for an answer.
-const ANSWER_WAIT: Duration = Duration::from_secs(10);
+const ANSWER_WAIT: Duration = PATIENCE;
 
 /// A server with a password, met from any address.
 struct Console {
@@ -63,9 +62,7 @@ impl Console {
 
     /// Waits until every connection ended.
     fn empty(&self) {
-        while self.held() > 0 {
-            std::thread::yield_now();
-        }
+        wait_until(|| self.held() == 0, "the connections' end");
     }
 }
 
@@ -111,9 +108,7 @@ fn an_address_let_in_takes_every_worker_and_place() {
     let mut many = Vec::new();
     for _ in 0..all {
         many.push(console.call(FRIEND, HALF));
-        while many.len() <= WORKERS && console.is_anyone_waiting() {
-            std::thread::yield_now();
-        }
+        wait_until(|| many.len() > WORKERS || !console.is_anyone_waiting(), "a worker");
     }
     assert_eq!(console.held(), all);
     drop(many);

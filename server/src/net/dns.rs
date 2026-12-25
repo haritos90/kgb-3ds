@@ -212,18 +212,15 @@ pub(crate) mod tests {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    use std::time::Instant;
-
     use super::*;
     use crate::host::HostSystem;
     use crate::net::udp::tests::stand_in;
     use crate::net::waits::{LINK_HEAD_TIMEOUT, Wake};
     use crate::platform::Sockets;
+    use crate::tests::waiting::{LONG, at_once, wait_some};
 
     const LOCAL: Ipv4Addr = Ipv4Addr::LOCALHOST;
     const GITHUB: Ipv4Addr = Ipv4Addr::new(140, 82, 121, 4);
-    /// Long enough for a loopback answer.
-    const WAIT: Duration = Duration::from_millis(300);
 
     /// An answer to `question` with a CNAME, then `addresses`.
     pub fn answer(question: &[u8], code: u16, addresses: &[Ipv4Addr]) -> Vec<u8> {
@@ -303,8 +300,12 @@ pub(crate) mod tests {
     }
 
     fn ask(servers: &[SocketAddrV4], host: &str) -> Result<Vec<Ipv4Addr>, Failure> {
+        ask_within(LONG, servers, host)
+    }
+
+    fn ask_within(limit: Duration, servers: &[SocketAddrV4], host: &str) -> Result<Vec<Ipv4Addr>, Failure> {
         let (system, watch) = (HostSystem::default(), calm());
-        lookup(&mut Datagrams::open(&system, &watch).unwrap(), servers, host, Deadline::after(WAIT))
+        lookup(&mut Datagrams::open(&system, &watch).unwrap(), servers, host, Deadline::after(limit))
     }
 
     /// A watch that ends no lookup here.
@@ -347,17 +348,22 @@ pub(crate) mod tests {
         assert_eq!(ask(&[missing], "github.com"), Err(Failure::NotFound));
         assert_eq!(ask(&[missing], "a..b"), Err(Failure::NotFound));
         let (failing, silent) = (counted(2, &[]).server, stand_in(|_| None));
-        assert_eq!(ask(&[failing, silent], "github.com"), Err(Failure::Refused(2)));
-        let started = Instant::now();
-        assert_eq!(ask(&[silent], "github.com"), Err(Failure::NoReply));
-        assert!(started.elapsed() < WAIT * 2, "{:?}", started.elapsed());
+        // One server may still answer: the refusal is told last.
+        let mut limits = (5..).map(|doubled| Duration::from_millis(1 << doubled));
+        let refused = || {
+            let told = ask_within(limits.next().unwrap(), &[failing, silent], "github.com");
+            Some(told).filter(|told| *told != Err(Failure::NoReply))
+        };
+        assert_eq!(wait_some(refused, "the refusal"), Err(Failure::Refused(2)));
+        let late = || ask_within(Duration::from_millis(50), &[silent], "github.com");
+        assert_eq!(at_once(late), Err(Failure::NoReply));
     }
 
     #[test]
     fn names_are_asked_once_per_job() {
         let system = HostSystem::default();
         let named = counted(0, &[GITHUB]);
-        let mut names = Names::new(&system, vec![named.server], WAIT);
+        let mut names = Names::new(&system, vec![named.server], LONG);
         assert_eq!(names.addresses("github.com", &calm()), Ok(&[GITHUB][..]));
         assert_eq!(names.addresses("github.com", &calm()), Ok(&[GITHUB][..]));
         assert_eq!(names.addresses("192.168.1.1", &calm()), Ok(&[Ipv4Addr::new(192, 168, 1, 1)][..]));
@@ -368,11 +374,11 @@ pub(crate) mod tests {
     fn failed_names_are_asked_again() {
         let system = HostSystem::default();
         let missing = counted(3, &[]);
-        let mut names = Names::new(&system, vec![missing.server], WAIT);
+        let mut names = Names::new(&system, vec![missing.server], LONG);
         assert_eq!(names.addresses("github.com", &calm()), Err(Failure::NotFound));
         assert_eq!(names.addresses("github.com", &calm()), Err(Failure::NotFound));
         assert_eq!(missing.asked.load(Ordering::Relaxed), 2);
-        assert_eq!(Names::new(&system, Vec::new(), WAIT).addresses("github.com", &calm()), Err(Failure::NoServer));
+        assert_eq!(Names::new(&system, Vec::new(), LONG).addresses("github.com", &calm()), Err(Failure::NoServer));
     }
 
     #[test]

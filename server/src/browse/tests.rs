@@ -1,8 +1,8 @@
 use std::io;
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::time::{Duration, Instant};
+use std::sync::{Arc, mpsc};
+use std::time::Duration;
 
 use super::*;
 use crate::card;
@@ -11,6 +11,7 @@ use crate::host::HostFs;
 use crate::platform::{Entry, FileRead, FileWrite, Fs, Space};
 use crate::state::{Job, JobEnd, Kind, Reach, State, Subject};
 use crate::storage::DIRS_FILE;
+use crate::tests::waiting::{PATIENCE, is_silent};
 
 fn card_dir(name: &str) -> HostFs {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/browse-unit").join(name);
@@ -104,7 +105,7 @@ fn visible_first_planner_orders_cursor_visible_below_then_above() {
 fn run_batch_honours_cancel_and_time_budget() {
     let cancel = AtomicBool::new(false);
     let items: Vec<usize> = (0..10).collect();
-    let results = run_batch(items, Duration::from_secs(1), &cancel, |n| {
+    let results = run_batch(items, Duration::MAX, &cancel, |n| {
         if n == 2 {
             cancel.store(true, Ordering::Relaxed);
         }
@@ -119,20 +120,17 @@ fn run_batch_honours_cancel_and_time_budget() {
 }
 
 #[test]
-#[expect(clippy::disallowed_methods, reason = "host test spawns cancel helper")]
+#[expect(clippy::disallowed_methods, reason = "host test spawns helper thread")]
 fn give_way_until_cancelled_exits_immediately_during_active_write() {
     let state = State::new(Settings::default());
     let writing = state.begin(Job::new(Kind::Upload, Subject::Path("/cias/big.cia".into())), 1, Reach::Anywhere);
     let cancel = Arc::new(AtomicBool::new(false));
-    let stop = cancel.clone();
-    let started = Instant::now();
-    let trigger = thread::spawn(move || {
-        thread::sleep(Duration::from_millis(20));
-        stop.store(true, Ordering::Relaxed);
-    });
-    assert!(give_way_until_cancelled(&state, &cancel));
-    assert!(started.elapsed() < Duration::from_millis(500), "stalled behind active write");
-    trigger.join().unwrap();
+    let (stop, (gave_way, ways)) = (cancel.clone(), mpsc::channel());
+    let reader = thread::spawn(move || gave_way.send(give_way_until_cancelled(&state, &stop)).unwrap());
+    assert!(is_silent(&ways), "it gives way while a file is written");
+    cancel.store(true, Ordering::Relaxed);
+    assert_eq!(ways.recv_timeout(PATIENCE), Ok(true), "stalled behind active write");
+    reader.join().unwrap();
     writing.end(JobEnd::Done);
 }
 
@@ -301,13 +299,13 @@ fn iterative_tree_walk_ticks_incrementally_caches_subtrees_and_cancels() {
     let mut walk = TreeWalk::new("/music/GTA".into(), cache.epoch(), is_wav);
 
     // First step ticks partially after TREE_STEP_DIRS directories.
-    let first = walk.step(&fs, &cache, &cancel, None, &|| false, Duration::from_secs(5));
+    let first = walk.step(&fs, &cache, &cancel, None, &|| false, Duration::MAX);
     let WalkProgress::Tick { songs, is_capped } = first else { panic!("expected partial tick, got {first:?}") };
     assert!(songs > 0 && songs < 24 && !is_capped, "partial count {songs}");
 
     // Stepping to completion settles to 24 and populates child caches.
     let final_stats = loop {
-        match walk.step(&fs, &cache, &cancel, None, &|| false, Duration::from_secs(5)) {
+        match walk.step(&fs, &cache, &cancel, None, &|| false, Duration::MAX) {
             WalkProgress::Tick { .. } => {}
             WalkProgress::Done(stats) => break stats,
             other => panic!("unexpected {other:?}"),

@@ -173,7 +173,7 @@ impl State {
 
     /// Notes what `ip` showed, unless `judged` moved since.
     pub(crate) fn admit(&self, ip: IpAddr, shown: Proven, judged: Era) {
-        self.throttle.admit_while(ip, shown, Instant::now(), || judged.stands(shown.realm, self.era()));
+        self.throttle.admit_while(ip, shown, self.now(), || judged.stands(shown.realm, self.era()));
     }
 
     /// Ends sessions, NAND reads, tickets, proofs, pictures made before.

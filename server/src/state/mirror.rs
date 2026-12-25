@@ -384,7 +384,7 @@ impl State {
     /// Whether page `id` watches now, so it may press.
     pub(super) fn is_watching(&self, id: u32) -> bool {
         let mut store = self.mirror.store.locked();
-        store.tidy(Instant::now());
+        store.tidy(self.now());
         store.watcher(id).is_some()
     }
 
@@ -398,7 +398,7 @@ impl State {
         if store.watchers() == 0 {
             store.empty();
         }
-        self.mirror.note(&store, Instant::now());
+        self.mirror.note(&store, self.now());
         drop(store);
         // Its waiting question ends.
         self.mirror.fresh.notify_all();
@@ -415,7 +415,7 @@ impl State {
     pub fn watch(self: &Arc<Self>, ask: Ask, give_up: &dyn Fn() -> bool) -> Watch {
         let is_debug = self.settings().is_debug;
         let mut store = self.mirror.store.locked();
-        let now = Instant::now();
+        let now = self.now();
         store.tidy(now);
         let heard = store.hear(ask.watcher, now);
         self.mirror.note(&store, now);
@@ -423,7 +423,7 @@ impl State {
         // The page's older question ends.
         self.mirror.fresh.notify_all();
         loop {
-            let (now, is_busy) = (Instant::now(), self.is_transferring());
+            let (now, is_busy) = (self.now(), self.is_transferring());
             store.tidy(now);
             let Some(asking) = store.asking(ask.watcher, watcher.question) else { return Watch::Nothing };
             let plan = store.plan(ask.since, is_known);

@@ -2,7 +2,7 @@
 
 use std::net::{IpAddr, TcpStream};
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 mod parts;
 mod store;
@@ -164,9 +164,20 @@ impl State {
         stream: Option<Arc<TcpStream>>,
         is_takeover: bool,
     ) -> Option<UploadClaim> {
-        let now = Instant::now();
+        self.claim_within(path, stream, is_takeover.then_some(UPLOAD_TAKEOVER_TIMEOUT))
+    }
+
+    /// As `claim`; a takeover waits at most its limit.
+    #[optimize(size)]
+    fn claim_within(
+        self: &Arc<Self>,
+        path: &str,
+        stream: Option<Arc<TcpStream>>,
+        takeover: Option<Duration>,
+    ) -> Option<UploadClaim> {
+        let (now, is_takeover) = (Instant::now(), takeover.is_some());
         self.end_stale_held(now);
-        let deadline = now + UPLOAD_TAKEOVER_TIMEOUT;
+        let deadline = now + takeover.unwrap_or_default();
         let spare = edit_part(path);
         let mut claims = self.claims.locked();
         let mut wake = claims.purge_expired(now);

@@ -5,6 +5,7 @@ use super::*;
 use crate::host::Served;
 use crate::install::link::fetch::MOST_IDLE_TRIES;
 use crate::install::link::part::{self, SAFE_BLOCK_BYTES};
+use crate::tests::waiting::wait_until;
 
 /// First drop offset, cut back to a safe block.
 const SAFE: u64 = FIRST_CUT as u64 / SAFE_BLOCK_BYTES * SAFE_BLOCK_BYTES;
@@ -191,11 +192,8 @@ fn cancel_all_during_the_pause_after_an_unjoined_retry_keeps_the_part() {
     };
     rig.serve(&url, Site::File(site));
     rig.installer.resume_download(&part::id_of(&url)).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(30);
-    while !rig.state.transfers().iter().any(|row| row.job().kind == Kind::Install && row.is_reconnecting()) {
-        assert!(Instant::now() < deadline, "never entered reconnect pause");
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    let is_paused = |row: &Arc<Transfer>| row.job().kind == Kind::Install && row.is_reconnecting();
+    wait_until(|| rig.state.transfers().iter().any(is_paused), "never entered reconnect pause");
     assert_eq!(rig.state.cancel_all(), 1);
     rig.settle();
     assert_eq!(rig.failure("app.cia"), Some(Failure::Cancelled));

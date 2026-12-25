@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Duration, Instant, UNIX_EPOCH};
+use std::time::{Duration, UNIX_EPOCH};
 
 use super::fetch::Web;
 use super::follow::{Ask, Listed, Look, Phase, Question};
@@ -19,6 +19,7 @@ use crate::host::{HostFs, HostSystem, Site};
 use crate::install::test_cia;
 use crate::platform::{Space, Titles};
 use crate::state::{Job, Kind, Subject};
+use crate::tests::waiting::wait_until;
 use crate::undo::{self, Seen};
 
 pub(super) mod card;
@@ -29,7 +30,6 @@ mod turns;
 
 pub(super) const SITE: &str = "https://example.com";
 pub(super) const TITLE: u64 = 0x0004_0000_0009_9900;
-const LONGEST_WAIT: Duration = Duration::from_mins(3);
 
 /// A step's kind, and its fields and values in turn.
 pub(super) type Line<'a> = (&'a str, &'a [&'a str]);
@@ -91,13 +91,9 @@ pub(super) fn size_undo(rig: &Rig, megabytes: u32) {
     rig.state.set_settings(Settings { undo_space, ..Settings::default() });
 }
 
-/// Waits for `is_done`, at most `LONGEST_WAIT`.
+/// Waits for `is_done`.
 pub(super) fn wait(what: &str, is_done: impl Fn() -> bool) {
-    let deadline = Instant::now() + LONGEST_WAIT;
-    while !is_done() {
-        assert!(Instant::now() < deadline, "{what} never came");
-        std::thread::sleep(Duration::from_millis(2));
-    }
+    wait_until(is_done, what);
 }
 
 /// Every file below `folder` but the app's own.

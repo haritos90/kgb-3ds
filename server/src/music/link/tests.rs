@@ -6,6 +6,7 @@ use super::*;
 use crate::failure::Failure;
 use crate::music::queue::Track;
 use crate::music::tests::{Fake, card, put, wav};
+use crate::tests::waiting::PATIENCE;
 
 #[test]
 fn a_turn_applies_commands_and_shows_the_result() {
@@ -45,9 +46,6 @@ fn failures_reach_the_screens_side() {
     assert_eq!(link.view().status, Status::Stopped);
 }
 
-/// Long enough for a thread that is not stuck.
-const WAIT: Duration = Duration::from_secs(5);
-
 #[test]
 fn a_thread_settles_each_command_and_closes_its_output() {
     let fs = Arc::new(card("link-thread"));
@@ -59,13 +57,13 @@ fn a_thread_settles_each_command_and_closes_its_output() {
     #[expect(clippy::disallowed_methods, reason = "host test runs player loop on helper thread")]
     let thread = std::thread::spawn(move || sound.run(songs.as_ref(), Box::new(Fake::default())));
     link.send(Command::Play { tracks, first: 0, seed: 1, start_ms: 0 });
-    assert!(link.settle(WAIT));
+    assert!(link.settle(PATIENCE));
     assert_eq!(link.view().status, Status::Playing);
     link.send(Command::Toggle);
-    assert!(link.settle(WAIT));
+    assert!(link.settle(PATIENCE));
     assert_eq!(link.view().status, Status::Paused(super::super::player::Hold::Asked));
     link.quit();
-    assert!(link.wait_done(WAIT));
+    assert!(link.wait_done(PATIENCE));
     thread.join().unwrap();
     assert!(link.refusal().is_none());
 }
@@ -144,23 +142,23 @@ fn run_lazy_releases_output_on_stop_and_reopens_on_next_play() {
     });
     // Volume before Play does not open audio output.
     link.send(Command::Volume(55));
-    assert!(link.settle(WAIT));
+    assert!(link.settle(PATIENCE));
     assert_eq!((opens.load(Ordering::Acquire), live.load(Ordering::Acquire)), (0, 0));
     assert_eq!(link.view().volume, 55);
     // First Play opens output.
     link.send(Command::Play { tracks: tracks.clone(), first: 0, seed: 1, start_ms: 0 });
-    assert!(link.settle(WAIT));
+    assert!(link.settle(PATIENCE));
     assert_eq!((opens.load(Ordering::Acquire), live.load(Ordering::Acquire)), (1, 1));
     // Stop drops output immediately.
     link.send(Command::Stop);
-    assert!(link.settle(WAIT));
+    assert!(link.settle(PATIENCE));
     assert_eq!((opens.load(Ordering::Acquire), live.load(Ordering::Acquire)), (1, 0));
     // Second Play lazily reopens output.
     link.send(Command::Play { tracks, first: 0, seed: 2, start_ms: 0 });
-    assert!(link.settle(WAIT));
+    assert!(link.settle(PATIENCE));
     assert_eq!((opens.load(Ordering::Acquire), live.load(Ordering::Acquire)), (2, 1));
     link.quit();
-    assert!(link.wait_done(WAIT));
+    assert!(link.wait_done(PATIENCE));
     thread.join().unwrap();
     assert_eq!(live.load(Ordering::Acquire), 0);
 }

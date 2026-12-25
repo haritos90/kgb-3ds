@@ -296,43 +296,43 @@ mod tests {
     use std::sync::atomic::Ordering;
 
     use super::*;
+    use crate::tests::waiting::{LONG, at_once, linger, wait_until};
 
     #[test]
     fn a_deadline_counts_down_and_passes() {
-        let soon = Deadline::after(Duration::from_millis(30));
-        assert!(!soon.is_past() && soon.left() <= Duration::from_millis(30));
-        assert!(Deadline::now().is_past() && Deadline::now() <= soon);
+        let (late, first) = (Deadline::after(LONG), Deadline::after(LONG).left());
+        assert!(!late.is_past() && first <= LONG);
+        wait_until(|| late.left() < first, "the time left counts down");
+        assert!(Deadline::now().is_past() && Deadline::now() <= late);
         assert!(!Deadline::after(Duration::MAX).is_past());
-        std::thread::sleep(Duration::from_millis(31));
-        assert!(soon.is_past() && soon.left().is_zero());
+        let soon = Deadline::after(Duration::from_millis(1));
+        wait_until(|| soon.is_past(), "it passes");
+        assert!(soon.left().is_zero());
     }
 
     #[test]
-    #[expect(clippy::disallowed_methods, reason = "host test spawns helper thread")]
     fn a_watched_wait_ends_at_the_head_deadline_or_soon_after_a_cancel() {
-        // A socket that never becomes ready.
-        let silent = |slice: Deadline| -> io::Result<bool> {
-            std::thread::sleep(slice.left());
-            Ok(false)
-        };
         let stop = AtomicBool::new(false);
         let is_stopped = || stop.load(Ordering::Relaxed);
-        let watch = Watch::new(&is_stopped, Duration::from_millis(100));
-        let started = Instant::now();
-        assert_eq!(watch.wait(Deadline::after(FETCH_TIMEOUT), silent).unwrap(), Waited::TimedOut);
-        assert!(started.elapsed() < Duration::from_secs(1), "{:?}", started.elapsed());
+        let watch = Watch::new(&is_stopped, Duration::from_millis(20));
+        // A socket that never becomes ready.
+        let silent = |slice: Deadline| -> io::Result<bool> {
+            linger(slice.left());
+            Ok(false)
+        };
+        assert_eq!(at_once(|| watch.wait(Deadline::after(LONG), silent)).unwrap(), Waited::TimedOut);
         assert_eq!(watch.check(), Waited::TimedOut);
         watch.head_read();
         assert_eq!((watch.check(), watch.head()), (Waited::Ready, None));
-        std::thread::scope(|scope| {
-            scope.spawn(|| {
-                std::thread::sleep(Duration::from_millis(100));
-                stop.store(true, Ordering::Relaxed);
-            });
-            let started = Instant::now();
-            assert_eq!(watch.wait(Deadline::after(FETCH_TIMEOUT), silent).unwrap(), Waited::Cancelled);
-            assert!(started.elapsed() < Duration::from_millis(100) + 2 * CANCEL_CHECK, "{:?}", started.elapsed());
-        });
+        let mut slices = 0;
+        let cancelled = |slice: Deadline| -> io::Result<bool> {
+            assert!(slice.left() <= CANCEL_CHECK, "a cancel would wait {:?}", slice.left());
+            slices += 1;
+            stop.store(slices == 3, Ordering::Relaxed);
+            Ok(false)
+        };
+        assert_eq!(watch.wait(Deadline::after(LONG), cancelled).unwrap(), Waited::Cancelled);
+        assert_eq!(slices, 3, "heard before the next slice");
     }
 
     #[test]
@@ -340,7 +340,7 @@ mod tests {
         let never = || false;
         let (step, window) = (Duration::from_millis(5), Duration::from_millis(50));
         let arrives = |_: Deadline| -> io::Result<bool> {
-            std::thread::sleep(step);
+            linger(step);
             Ok(true)
         };
         let read = |watch: &Watch<'_>, bytes: usize| {
@@ -362,7 +362,7 @@ mod tests {
         assert!(read(&fading, 1).is_some_and(|ended| ended <= 20));
         // Time spent on anything but waiting never counts.
         let busy = watch();
-        std::thread::sleep(2 * window);
+        linger(2 * window);
         assert_eq!(busy.check(), Waited::Ready);
         // What the head took is not the body's.
         let late = watch();

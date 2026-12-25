@@ -12,14 +12,7 @@ use crate::platform::{Media, Title};
 const SAFE: u64 = FIRST_CUT as u64 / SAFE_BLOCK_BYTES * SAFE_BLOCK_BYTES;
 
 fn wait_for(rig: &Rig, what: &str, found: impl Fn(&Transfer) -> bool) -> Arc<Transfer> {
-    let deadline = Instant::now() + Duration::from_secs(30);
-    loop {
-        if let Some(transfer) = rig.state.transfers().into_iter().find(|transfer| found(transfer)) {
-            return transfer;
-        }
-        assert!(Instant::now() < deadline, "{what} never showed");
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    wait_some(|| rig.state.transfers().into_iter().find(|transfer| found(transfer)), what)
 }
 
 /// Holds the install queue with a paused program until `go`.
@@ -117,7 +110,7 @@ fn pauses_double_while_tries_gain_nothing() {
     let started = Instant::now();
     kept(&rig, &link("app.cia"), &large_cia(BIG, 0), &[TAG]);
     // Pauses after the gain: 1 + 2 + 4.
-    assert!(started.elapsed() >= pause * 7, "{:?}", started.elapsed());
+    assert!(started.elapsed() >= pause * 7, "it hurried");
 }
 
 #[test]

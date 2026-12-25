@@ -403,12 +403,12 @@ mod tests;
 impl super::State {
     /// Wrong PINs not yet forgiven, and who typed the last.
     pub fn refused_sign_ins(&self) -> Option<(u32, IpAddr)> {
-        self.throttle.refused(Instant::now())
+        self.throttle.refused(self.now())
     }
 
     /// Logs a few a window; then one line: more unwritten.
     pub(crate) fn log_refusal(&self, kind: Refused, ip: IpAddr, note: impl FnOnce() -> Note) {
-        match self.throttle.tell(kind, ip, self.pin_window(Instant::now())) {
+        match self.throttle.tell(kind, ip, self.pin_window(self.now())) {
             Tell::Line => self.log(note()),
             Tell::Unwritten => self.log(Note::auth_unwritten()),
             Tell::Nothing => {}

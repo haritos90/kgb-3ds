@@ -11,7 +11,7 @@ use crate::lock::LockExt;
 use crate::net::dns::reverse_question;
 use crate::net::dns::wire::{ASK_RECURSION, Header};
 use crate::net::stopping::Exited;
-use crate::net::waits::{Deadline, Wake};
+use crate::net::waits::{Deadline, STOP_TIMEOUT, Wake};
 use crate::period::{ANNOUNCE_AT, MDNS_LEAST_WAIT, NAME_QUESTION_GAP, PROBE_GAP, REPLY_WINDOW};
 use crate::platform::{Sockets, System, Worker};
 use crate::state::Note;
@@ -100,7 +100,7 @@ impl Responder {
 
     pub fn stop(&self) {
         self.halt();
-        self.exited.wait();
+        self.exited.wait(STOP_TIMEOUT);
     }
 }
 

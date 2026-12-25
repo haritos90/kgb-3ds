@@ -3,12 +3,12 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread::{self, ThreadId};
-use std::time::{Duration, Instant};
 
 use super::super::*;
 use crate::config::Settings;
 use crate::host::{HostFs, HostSystem};
 use crate::platform::{Entry, FileRead, FileWrite, Fs, Space};
+use crate::tests::waiting::wait_until;
 
 struct CallingThreadGuard {
     inner: HostFs,
@@ -110,11 +110,7 @@ fn start_trusting_creates_folders_and_cleans_leftovers_off_thread() {
     });
     let state = State::new(Settings::default());
     let installer = Installer::start_trusting(Arc::new(HostSystem::default()), fs, state, RELEASE_KEY).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while !root.join("3ds/kgb/queue").is_dir() {
-        assert!(Instant::now() < deadline, "install folders were never created");
-        thread::sleep(Duration::from_millis(5));
-    }
+    wait_until(|| root.join("3ds/kgb/queue").is_dir(), "install folders were never created");
     assert!(calls.load(Ordering::Relaxed) > 0);
     installer.stop();
 
@@ -126,11 +122,8 @@ fn start_trusting_creates_folders_and_cleans_leftovers_off_thread() {
         Arc::new(CallingThreadGuard { inner: HostFs::new(&root).unwrap(), blocked: thread::current().id(), calls });
     let state = State::new(Settings::default());
     let installer = Installer::start_trusting(Arc::new(HostSystem::default()), fs, state.clone(), RELEASE_KEY).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while root.join("3ds/kgb/queue/old.cia").exists() || state.log_len() == 0 {
-        assert!(Instant::now() < deadline, "leftover spool was never removed");
-        thread::sleep(Duration::from_millis(5));
-    }
+    let old = root.join("3ds/kgb/queue/old.cia");
+    wait_until(|| !old.exists() && state.log_len() > 0, "leftover spool was never removed");
     installer.stop();
 }
 

@@ -15,7 +15,6 @@ use super::{Codec, Kind};
 use crate::card::{self, FOLDER_ENTRIES_MAX};
 use crate::lock::{CondvarExt, LockExt};
 use crate::paths;
-use crate::period::COVER_PRIME_WAIT;
 use crate::platform::{FileRead, Fs};
 
 /// Largest raw album art payload read from disk.
@@ -184,12 +183,12 @@ impl CoverCancel {
     }
 }
 
-/// Defers cover reads briefly while audio primes; false if cancelled.
-pub fn wait_audio_prime(audio_active: Option<&AtomicBool>, cancel: &CoverCancel) -> bool {
+/// Waits up to `limit` while audio primes; false if cancelled.
+pub fn wait_audio_prime(audio_active: Option<&AtomicBool>, cancel: &CoverCancel, limit: Duration) -> bool {
     if !audio_active.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
         return !cancel.is_cancelled();
     }
-    cancel.wait(COVER_PRIME_WAIT)
+    cancel.wait(limit)
 }
 
 /// Whether `bytes` opens with a supported image signature.

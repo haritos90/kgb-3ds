@@ -1,5 +1,6 @@
 use super::console::{GAME, OTHER, SYSTEM, UPDATE, build, console};
 use super::*;
+use crate::tests::waiting::is_silent;
 
 fn stages(listing: &Listing) -> Vec<(u64, Stage)> {
     listing.with(|titles| titles.iter().map(|title| (title.id, title.stage)).collect()).unwrap_or_default()
@@ -369,7 +370,7 @@ fn touch_during_listed_is_not_lost() {
         })
     };
     start_rx.recv().unwrap();
-    assert!(done_rx.recv_timeout(std::time::Duration::from_millis(20)).is_err());
+    assert!(is_silent(&done_rx));
     go_tx.send(()).unwrap();
     list_job.join().unwrap();
     touch_job.join().unwrap();
@@ -447,7 +448,7 @@ fn concurrent_touch_and_forget_do_not_publish_stale_build() {
         })
     };
     start_rx.recv().unwrap();
-    assert!(done_rx.recv_timeout(std::time::Duration::from_millis(20)).is_err());
+    assert!(is_silent(&done_rx));
     go_tx.send(()).unwrap();
     first.join().unwrap();
     second.join().unwrap();

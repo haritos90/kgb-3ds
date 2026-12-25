@@ -4,6 +4,7 @@ use std::time::Instant;
 use super::*;
 use crate::config::Settings;
 use crate::period::HELD_UPLOAD_GRACE;
+use crate::tests::waiting::{LONG, at_once};
 
 const PEER: IpAddr = IpAddr::V4(Ipv4Addr::new(192, 168, 1, 20));
 const OTHER_PEER: IpAddr = IpAddr::V4(Ipv4Addr::new(192, 168, 1, 21));
@@ -33,18 +34,11 @@ fn uploading_within_matches_any_spelling_of_a_claimed_path() {
 }
 
 #[test]
-#[expect(clippy::disallowed_methods, reason = "host test spawns helper thread")]
 fn a_non_stream_claim_is_never_taken_over() {
     let state = State::new(Settings::default());
     let claim = state.claim("/d/Notes.txt", None, false).unwrap();
-    let release = std::thread::spawn(move || {
-        std::thread::sleep(std::time::Duration::from_millis(150));
-        drop(claim);
-    });
-    let started = Instant::now();
-    assert!(state.claim("/d/Notes.txt", None, true).is_none());
-    assert!(started.elapsed() < std::time::Duration::from_millis(100));
-    release.join().unwrap();
+    assert!(at_once(|| state.claim_within("/d/Notes.txt", None, Some(LONG))).is_none());
+    drop(claim);
     assert!(state.claim("/d/Notes.txt", None, true).is_some());
 }
 

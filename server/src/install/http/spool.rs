@@ -232,7 +232,7 @@ pub(super) fn respond(
 #[cfg(all(test, not(target_os = "horizon")))]
 mod tests {
     use std::io::{self, Write};
-    use std::net::{TcpListener, TcpStream};
+    use std::net::Ipv4Addr;
     use std::path::PathBuf;
     use std::sync::{Arc, Mutex};
 
@@ -247,6 +247,7 @@ mod tests {
     use crate::pump::BUFFER_SIZE;
     use crate::state::{State, UploadAsk, install_claim_key};
     use crate::storage::joined::Storages;
+    use crate::tests::joined;
 
     struct RecordingFs {
         inner: HostFs,
@@ -309,9 +310,7 @@ mod tests {
 
     #[expect(clippy::disallowed_methods, reason = "host test spawns helper thread")]
     fn connected(body: Vec<u8>) -> io::Result<(Connection, std::thread::JoinHandle<io::Result<()>>)> {
-        let listener = TcpListener::bind("127.0.0.1:0")?;
-        let mut client = TcpStream::connect(listener.local_addr()?)?;
-        let (served, peer) = listener.accept()?;
+        let (mut client, served) = joined();
         let sender = std::thread::spawn(move || {
             let head = format!("PUT / HTTP/1.1\r\nHost: x\r\nContent-Length: {}\r\n\r\n", body.len());
             client.write_all(head.as_bytes())?;
@@ -320,9 +319,8 @@ mod tests {
             }
             Ok(())
         });
-        served.set_nonblocking(true)?;
-        let mut conn =
-            Connection::new(Arc::new(served), peer.ip(), Arc::new(HostSystem::default()), Deadlines::default());
+        let (peer, system) = (Ipv4Addr::LOCALHOST.into(), Arc::new(HostSystem::default()));
+        let mut conn = Connection::new(Arc::new(served), peer, system, Deadlines::default());
         conn.request().map_err(|fault| io::Error::other(format!("{fault:?}")))?;
         Ok((conn, sender))
     }

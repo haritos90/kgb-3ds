@@ -4,16 +4,15 @@ use super::super::hello::server_name;
 use super::super::keys::Suite;
 use super::super::messages::PASSED_MOST_BYTES;
 use super::super::record::{Kind, PLAIN_MOST_BYTES};
-use super::server::{Close, Ended, Framing, PATIENCE, REQUEST, Script, Served, exchange, message, plain_record};
+use super::server::{Close, Ended, Framing, REQUEST, Script, Served, exchange, message, plain_record};
 use crate::homebrew::fetch::FetchError;
 
 /// Checks both ends read what the other sent.
 fn reads_whole(script: &Script, name: &str) -> Served {
-    let (ended, served, elapsed) = exchange(script);
+    let (ended, served) = exchange(script);
     assert_eq!(ended, Ended::Read(script.suite, script.reply.clone()), "{name}");
     let served = served.unwrap_or_else(|error| panic!("{name}: the server failed: {error}"));
     assert_eq!(served.request, REQUEST, "{name}");
-    assert!(elapsed < PATIENCE, "{name} took {elapsed:?}");
     served
 }
 
@@ -79,9 +78,8 @@ fn a_reply_ending_without_goodbye_ends_and_a_cut_record_fails() {
     let quietly = Script { close: Close::Quietly, ..Script::new(Suite::RsaAes128) };
     reads_whole(&quietly, "quietly");
     let cut = Script { close: Close::Cut, ..Script::new(Suite::RsaAes128) };
-    let (ended, _, elapsed) = exchange(&cut);
+    let (ended, _) = exchange(&cut);
     assert_eq!(ended, Ended::Broke(FetchError::Lost(crate::failure::Failure::ConnectionClosed.into())));
-    assert!(elapsed < PATIENCE);
 }
 
 #[test]

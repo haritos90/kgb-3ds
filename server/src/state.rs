@@ -147,6 +147,8 @@ pub struct State {
     /// Wrong PINs by address, for the whole app run.
     throttle: Throttle,
     nand_lock: NandLock,
+    #[cfg(not(target_os = "horizon"))]
+    held_clock: Mutex<Option<Instant>>,
     /// When both clocks last agreed.
     agreed: Mutex<clocks::Moment>,
     devices: Roster,
@@ -225,6 +227,8 @@ impl State {
             tickets: LinkTickets::default(),
             throttle: Throttle::default(),
             nand_lock: NandLock::default(),
+            #[cfg(not(target_os = "horizon"))]
+            held_clock: Mutex::default(),
             agreed: Mutex::new(clocks::Moment::new(Instant::now(), now())),
             devices: Roster::default(),
             undo: Mutex::default(),

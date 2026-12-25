@@ -4,7 +4,6 @@ use std::io::{self, Read, Write};
 use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
 use std::thread;
-use std::time::{Duration, Instant};
 
 use p256::ecdh::diffie_hellman;
 use p256::elliptic_curve::sec1::ToEncodedPoint;
@@ -16,9 +15,8 @@ use super::super::keys::{self, Keys, Side, Suite, Transcript};
 use super::super::record::{HEADER_BYTES, Kind, Protection};
 use super::super::{Broken, Cause, Step, Tls12};
 use crate::homebrew::fetch::FetchError;
+use crate::tests::waiting::{LONG, at_once};
 
-/// How long either end waits; no case should take it.
-pub const PATIENCE: Duration = Duration::from_secs(5);
 /// The request the client sends once the handshake is done.
 pub const REQUEST: &[u8] = b"GET /file.cia HTTP/1.1\r\nHost: files.example.net\r\n\r\n";
 pub const HOST: &str = "files.example.net";
@@ -302,18 +300,18 @@ pub enum Ended {
     Broke(FetchError),
 }
 
-/// Runs the client against `script`: both ends, and the time.
+/// Runs the client against `script`: both ends.
 #[expect(clippy::disallowed_methods, reason = "host test spawns helper thread")]
-pub fn exchange(script: &Script) -> (Ended, io::Result<Served>, Duration) {
+pub fn exchange(script: &Script) -> (Ended, io::Result<Served>) {
     let (client, server) = UnixStream::pair().unwrap();
     for end in [&client, &server] {
-        end.set_read_timeout(Some(PATIENCE)).unwrap();
-        end.set_write_timeout(Some(PATIENCE)).unwrap();
+        end.set_read_timeout(Some(LONG)).unwrap();
+        end.set_write_timeout(Some(LONG)).unwrap();
     }
     let script_copy = script.clone();
     let serving = thread::spawn(move || serve(&script_copy, server));
-    let started = Instant::now();
-    let ended = match Tls12::connect(client, &mut Counted(1), HOST) {
+    // An end that hears nothing waits its whole limit.
+    let ended = at_once(|| match Tls12::connect(client, &mut Counted(1), HOST) {
         Ok(mut tls) => {
             let mut body = Vec::new();
             let talked = tls.write_all(REQUEST).and_then(|()| tls.read_to_end(&mut body));
@@ -326,8 +324,7 @@ pub fn exchange(script: &Script) -> (Ended, io::Result<Served>, Duration) {
             Broken::Protocol(cause) => Ended::Refused(error.step, Some(cause)),
             Broken::Stream(_) => Ended::Refused(error.step, None),
         },
-    };
-    let elapsed = started.elapsed();
+    });
     let served = serving.join().unwrap_or_else(|_| Err(io::Error::other("server panicked")));
-    (ended, served, elapsed)
+    (ended, served)
 }

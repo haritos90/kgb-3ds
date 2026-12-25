@@ -4,7 +4,7 @@ use super::super::keys::Suite;
 use super::super::messages::{KEPT_MOST_BYTES, PASSED_MOST_BYTES};
 use super::super::record::{Kind, PLAIN_MOST_BYTES};
 use super::super::{Cause, Step};
-use super::server::{Ended, Flight, Framing, PATIENCE, Script, exchange, message, plain_record};
+use super::server::{Ended, Flight, Framing, Script, exchange, message, plain_record};
 use crate::homebrew::fetch::FetchError;
 
 /// A server hello's extensions: renegotiation, point formats, RFC 7627.
@@ -57,9 +57,8 @@ fn broke(detail: &str) -> Ended {
 
 fn check(cases: Vec<(&str, Script, Ended)>) {
     for (name, script, wanted) in cases {
-        let (ended, _, elapsed) = exchange(&script);
+        let (ended, _) = exchange(&script);
         assert_eq!(ended, wanted, "{name}");
-        assert!(elapsed < PATIENCE, "{name} took {elapsed:?}");
     }
 }
 

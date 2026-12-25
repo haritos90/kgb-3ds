@@ -1,7 +1,6 @@
 //! What a typed PIN or password opens now.
 
 use std::net::IpAddr;
-use std::time::Instant;
 
 use super::cookie;
 use crate::config::Settings;
@@ -50,7 +49,7 @@ pub(super) struct Sender {
 
 /// What `typed` from `sender` opens up to `reach`.
 pub(super) fn by_pin(runtime: &Runtime, settings: &Settings, typed: &str, reach: Realm, sender: Sender) -> Opened {
-    let typed_as = |realm| runtime.state.typed_pin(realm, typed, Instant::now());
+    let typed_as = |realm| runtime.state.typed_pin(realm, typed, runtime.state.now());
     let page = if settings.is_pin_enabled { typed_as(Realm::Normal) } else { Typed::Wrong };
     let has_nand = reach == Realm::Nand && settings.has_nand_access();
     // A program sends its own PIN with whatever it asks.

@@ -1,7 +1,6 @@
 //! Who may ask: PINs, their cookies, the app password.
 
 use std::net::IpAddr;
-use std::time::Instant;
 
 use lang::{Label, Language};
 
@@ -318,7 +317,7 @@ pub(crate) fn authorize(
     match opened.zip(pin) {
         Some((Opened::Into(realm), _)) => admit(runtime, peer, realm, &settings, era, By::Program),
         // Proving again would double a guesser's tries beside it.
-        Some((Opened::Kept, _)) => runtime.state.throttle().keep_proof(peer, Instant::now()),
+        Some((Opened::Kept, _)) => runtime.state.throttle().keep_proof(peer, runtime.state.now()),
         Some((Opened::Expired(Realm::Nand), pin)) => runtime.state.hear_expired(pin),
         _ => {}
     }
@@ -352,7 +351,7 @@ fn read<T>(
     pin: &str,
     judge: impl FnOnce(Realm) -> (T, bool),
 ) -> Result<(T, Option<Struck>)> {
-    let now = Instant::now();
+    let now = runtime.state.now();
     let window = runtime.state.pin_window(now);
     let judged = runtime.state.throttle().read(ip, needed, pin, window, now, judge);
     judged.ok_or_else(|| Failure::TooManyTries.into())
@@ -361,7 +360,7 @@ fn read<T>(
 /// Seconds `ip` must wait, for a `Retry-After` header.
 pub(crate) fn retry_after(runtime: &Runtime, ip: IpAddr) -> Option<String> {
     // Which realm was refused is unknown here: the longer wait.
-    let (throttle, now) = (runtime.state.throttle(), Instant::now());
+    let (throttle, now) = (runtime.state.throttle(), runtime.state.now());
     let wait = Realm::ALL.into_iter().filter_map(|realm| throttle.wait(ip, realm, now)).max();
     wait.map(|left| left.as_millis().div_ceil(1000).to_string())
 }
@@ -375,7 +374,7 @@ fn admit(runtime: &Runtime, ip: IpAddr, realm: Realm, settings: &Settings, era: 
 
 /// Answers a PIN of the minutes before: logged once.
 fn expired(runtime: &Runtime, ip: IpAddr, asked: Realm, typed: &str) -> Fault {
-    if runtime.state.throttle().is_new_expired(ip, typed, Instant::now()) {
+    if runtime.state.throttle().is_new_expired(ip, typed, runtime.state.now()) {
         runtime.state.log_refusal(Refused::Expired, ip, || Note::auth_expired(&ip.to_string()));
     }
     // The detail names the field to send again.

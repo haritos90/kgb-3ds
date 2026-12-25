@@ -13,6 +13,7 @@ use crate::host::{HostFs, HostSystem};
 use crate::platform::Titles;
 use crate::pump::Sink;
 use crate::state::FinishedInstall;
+use crate::tests::waiting::{linger, wait_until};
 use std::time::{Duration, Instant};
 
 mod homebrew;
@@ -32,11 +33,8 @@ fn service_cleans_spools_and_keeps_copy_sources() {
     let system = Arc::new(HostSystem::default());
     let state = State::new(Settings::default());
     let installer = Installer::start(system.clone(), fs.clone(), state.clone()).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while root.join("3ds/kgb/queue/leftover").exists() || root.join(&long).exists() || state.log_len() == 0 {
-        assert!(Instant::now() < deadline);
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    let has_leftovers = || root.join("3ds/kgb/queue/leftover").exists() || root.join(&long).exists();
+    wait_until(|| !has_leftovers() && state.log_len() > 0, "the leftovers went");
     let first = state.with_log_page(Some(0), 1, |mut page| {
         page.lines.next().map(|line| line.text(lang::Language::DEFAULT.locale()))
     });
@@ -69,11 +67,7 @@ fn service_cleans_spools_and_keeps_copy_sources() {
         })
         .unwrap();
     drop(slot);
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while state.is_installing() {
-        assert!(Instant::now() < deadline);
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    settled(&state);
     assert_eq!(state.installs_ok(), 2);
     assert!(root.join("source.cia").exists());
     assert!(!root.join("3ds/kgb/queue/spool.cia").exists());
@@ -92,10 +86,7 @@ fn service_cleans_spools_and_keeps_copy_sources() {
         .unwrap();
     assert_eq!(state.cancel_installs(true), 1);
     drop(slot);
-    while state.is_installing() {
-        assert!(Instant::now() < deadline);
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    settled(&state);
     assert_eq!(state.installs_failed(), 1);
     assert!(root.join("source.cia").exists());
     installer.stop();
@@ -168,16 +159,12 @@ fn a_closing_called_off_lets_the_queue_go_on() {
         state.begin_closing();
         drop(slot);
         // The queue thread meets the closing and sleeps.
-        std::thread::sleep(Duration::from_millis(100));
+        linger(Duration::from_millis(100));
         state.reopen();
         if is_woken {
             installer.resume();
         }
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while state.installs_ok() < installs {
-            assert!(Instant::now() < deadline, "the queued install never started, woken: {is_woken}");
-            std::thread::sleep(Duration::from_millis(5));
-        }
+        wait_until(|| state.installs_ok() >= installs, "the queued install never started, woken: {is_woken}");
         settled(&state);
     }
     installer.stop();
@@ -185,11 +172,7 @@ fn a_closing_called_off_lets_the_queue_go_on() {
 
 /// Waits until no install runs or waits.
 fn settled(state: &State) {
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while state.is_installing() {
-        assert!(Instant::now() < deadline, "the install never ended");
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    wait_until(|| !state.is_installing(), "the install never ended");
 }
 
 #[test]

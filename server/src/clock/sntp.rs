@@ -2,7 +2,7 @@
 
 use std::io;
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use super::{SECOND_MS, ntp, unix_seconds};
 use crate::failure::{Failure as Row, Fault};
@@ -132,28 +132,33 @@ fn ask(line: &mut Datagrams, server: SocketAddrV4, until: Deadline, earliest: i6
     Ok(None)
 }
 
+/// How long a check, its lookup and one server take.
+struct Limits {
+    whole: Duration,
+    lookup: Duration,
+    server: Duration,
+}
+
+const LIMITS: Limits =
+    Limits { whole: CLOCK_CHECK_TIMEOUT, lookup: CLOCK_LOOKUP_TIMEOUT, server: CLOCK_SERVER_TIMEOUT };
+
 /// Looks the host up, then asks its servers in turn.
 pub fn check(system: &dyn Wire, target: &Target) -> Result<Sample, Failure> {
-    check_since(system, target, built_day())
+    check_since(system, target, built_day(), &LIMITS)
 }
 
 /// As `check`, with no time before `earliest` believed.
-fn check_since(system: &dyn Wire, target: &Target, earliest: i64) -> Result<Sample, Failure> {
-    let watch = Watch::new(&never, CLOCK_CHECK_TIMEOUT);
+fn check_since(system: &dyn Wire, target: &Target, earliest: i64, limits: &Limits) -> Result<Sample, Failure> {
+    let watch = Watch::new(&never, limits.whole);
     let mut line = Datagrams::open(system, &watch)?;
-    let found = dns::lookup(&mut line, target.dns, target.host, Deadline::after(CLOCK_LOOKUP_TIMEOUT));
+    let found = dns::lookup(&mut line, target.dns, target.host, Deadline::after(limits.lookup));
     let servers = found.map_err(|failure| unresolved(failure, target.host))?;
     let mut refused = None;
     for server in servers {
         if watch.check() != Waited::Ready {
             break;
         }
-        match ask(
-            &mut line,
-            SocketAddrV4::new(server, target.ntp_port),
-            Deadline::after(CLOCK_SERVER_TIMEOUT),
-            earliest,
-        ) {
+        match ask(&mut line, SocketAddrV4::new(server, target.ntp_port), Deadline::after(limits.server), earliest) {
             Ok(Some(sample)) => return Ok(sample),
             Ok(None) => {}
             Err(failure @ (Failure::Refused(_) | Failure::Unsynchronized | Failure::WrongDate(_))) => {
@@ -167,14 +172,13 @@ fn check_since(system: &dyn Wire, target: &Target, earliest: i64) -> Result<Samp
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
-
     use super::*;
     use crate::clock::ntp::tests::{NOON, reply};
     use crate::host::HostSystem;
     use crate::message::Message;
     use crate::net::dns::tests::answer;
     use crate::net::udp::tests::stand_in;
+    use crate::tests::waiting::{LONG, at_once};
 
     const LOCAL: Ipv4Addr = Ipv4Addr::LOCALHOST;
 
@@ -184,16 +188,26 @@ mod tests {
     }
 
     fn check_with(dns: &[SocketAddrV4], ntp_port: u16) -> Result<Sample, Failure> {
-        check_since(&HostSystem::default(), &Target { dns, host: HOST, ntp_port }, NOON - DAY_MS)
+        check_within(&Limits { whole: LONG, lookup: LONG, server: LONG }, dns, ntp_port)
+    }
+
+    fn check_within(limits: &Limits, dns: &[SocketAddrV4], ntp_port: u16) -> Result<Sample, Failure> {
+        check_since(&HostSystem::default(), &Target { dns, host: HOST, ntp_port }, NOON - DAY_MS, limits)
+    }
+
+    /// Whether `sample` is `NOON` and its way back since `began`.
+    fn is_noon(sample: &Sample, began: Instant) -> bool {
+        let way_back = u64::try_from(sample.utc - NOON).map(Duration::from_millis);
+        way_back.is_ok_and(|way_back| began.elapsed() >= way_back) && sample.at >= began
     }
 
     #[test]
     fn a_check_finds_network_time() {
         let ntp = stand_in(|request| Some(reply(request, NOON, NOON)));
         let silent = SocketAddrV4::new(Ipv4Addr::new(192, 0, 2, 1), dns::PORT);
+        let began = Instant::now();
         let sample = check_with(&[silent, dns(true)], ntp.port()).unwrap();
-        assert!((NOON..NOON + 200).contains(&sample.utc), "{}", sample.utc);
-        assert!(sample.at.elapsed() < CLOCK_CHECK_TIMEOUT);
+        assert!(is_noon(&sample, began), "{}", sample.utc);
         assert_eq!(sample.server, LOCAL);
     }
 
@@ -238,8 +252,9 @@ mod tests {
             Some(reply(request, time, time))
         });
         let twice = stand_in(|question| Some(answer(question, 0, &[LOCAL, LOCAL])));
+        let began = Instant::now();
         let sample = check_with(&[twice], mending.port()).unwrap();
-        assert!((NOON..NOON + 200).contains(&sample.utc), "the next server is asked");
+        assert!(is_noon(&sample, began), "the next server is asked");
     }
 
     #[test]
@@ -265,9 +280,16 @@ mod tests {
 
     #[test]
     fn a_silent_server_ends_the_check_in_time() {
-        let started = Instant::now();
-        let silent = stand_in(|_| None);
-        assert_eq!(check_with(&[dns(true)], silent.port()).unwrap_err(), Failure::NoReply(HOST.into()));
-        assert!(started.elapsed() < CLOCK_CHECK_TIMEOUT + Duration::from_secs(1));
+        let (silent, moment) = (stand_in(|_| None), Duration::from_millis(50));
+        let names = stand_in(|question| Some(answer(question, 0, &[LOCAL, LOCAL])));
+        let limits = Limits { whole: LONG, lookup: LONG, server: moment };
+        let ended = at_once(|| check_within(&limits, &[names], silent.port()));
+        assert_eq!(ended.unwrap_err(), Failure::NoReply(HOST.into()), "each server has its share");
+        let limits = Limits { whole: moment, lookup: LONG, server: LONG };
+        assert!(at_once(|| check_within(&limits, &[names], silent.port())).is_err(), "the whole has its own");
+        let limits = Limits { whole: LONG, lookup: moment, server: LONG };
+        let unnamed = at_once(|| check_within(&limits, &[silent], 1)).unwrap_err();
+        assert!(matches!(unnamed, Failure::Failed(_)), "{unnamed:?}");
+        assert!(LIMITS.lookup + 2 * LIMITS.server <= LIMITS.whole);
     }
 }

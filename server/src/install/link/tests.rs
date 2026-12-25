@@ -12,6 +12,7 @@ use crate::config::Settings;
 use crate::host::{HostFs, HostSystem, Site};
 use crate::platform::{Fs, Space, Titles};
 use crate::state::{FinishedInstall, Kind, Phase, State, Subject, Transfer};
+use crate::tests::waiting::{wait_some, wait_until};
 use crate::title_id;
 
 const TITLE: u64 = 0x0004_0000_00AB_C000;
@@ -78,11 +79,7 @@ impl Rig {
     }
 
     fn settle(&self) {
-        let deadline = Instant::now() + Duration::from_secs(30);
-        while self.state.is_installing() {
-            assert!(Instant::now() < deadline, "a link never ended");
-            std::thread::sleep(Duration::from_millis(5));
-        }
+        wait_until(|| !self.state.is_installing(), "a link never ended");
     }
 
     /// How the newest install of `name` ended.
@@ -331,17 +328,10 @@ fn a_cancel_mid_way_stops_that_link_alone() {
     rig.body(&format!("{SITE}/next.cia"), &cia(TITLE), None);
     rig.installer.install_links(&format!("{SITE}/big.cia\n{SITE}/big.3dsx\n{SITE}/next.cia")).unwrap();
     for (name, go) in gates {
-        let deadline = Instant::now() + Duration::from_secs(30);
         let is_running = |transfer: &Arc<Transfer>| {
             transfer.job().kind == Kind::Install && transfer.job().subject == Subject::Name(name.into())
         };
-        let running = loop {
-            if let Some(found) = rig.state.transfers().into_iter().find(is_running) {
-                break found;
-            }
-            assert!(Instant::now() < deadline, "{name} never started");
-            std::thread::sleep(Duration::from_millis(5));
-        };
+        let running = wait_some(|| rig.state.transfers().into_iter().find(is_running), "a file never started");
         assert!(rig.state.is_writing(), "power off waits");
         running.cancel();
         go.store(true, Ordering::Release);

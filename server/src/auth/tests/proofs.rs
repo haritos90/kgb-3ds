@@ -3,6 +3,8 @@
 use std::collections::BTreeSet;
 
 use super::*;
+use crate::tests::waiting::{PATIENCE, linger};
+use std::time::Instant;
 
 /// Two guessers behind the pause for all.
 fn pause(runtime: &Runtime) {
@@ -195,9 +197,9 @@ fn a_normal_proof_typing_the_nand_pin_in_a_pause_is_held_and_kept() {
 #[test]
 #[expect(clippy::disallowed_methods, reason = "host test spawns helper thread")]
 fn a_sign_in_judged_across_sign_out_all_pushes_out_no_session_since() {
-    let runtime = runtime(&with_nand(), "stale-session");
-    let (mut client, mut connection) = connected(&runtime, [192, 168, 1, 41]);
-    client.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+    let (runtime, phone) = (runtime(&with_nand(), "stale-session"), [192, 168, 1, 41]);
+    let (mut client, mut connection) = connected(&runtime, phone);
+    client.set_read_timeout(Some(PATIENCE)).unwrap();
     let head = nand("975310").replace("\r\n\r\n", "\r\nExpect: 100-continue\r\n\r\n");
     let (head, body) = head.split_once("\r\n\r\n").unwrap();
     client.write_all(format!("{head}\r\n\r\n").as_bytes()).unwrap();
@@ -209,13 +211,13 @@ fn a_sign_in_judged_across_sign_out_all_pushes_out_no_session_since() {
         runtime.state.sign_out_all();
         show_nand(&runtime, 0, 975_310);
         // As many sessions as are kept, all opened since.
-        let tokens: Vec<String> = (0..16).map(|_| signed_in(&runtime, [192, 168, 1, 50], &nand("975310"))).collect();
+        let tokens: Vec<String> = (0..16).map(|_| signed_in(&runtime, phone, &nand("975310"))).collect();
         client.write_all(body.as_bytes()).unwrap();
         client.shutdown(std::net::Shutdown::Write).unwrap();
         client.read_to_string(&mut String::new()).unwrap();
         tokens
     });
-    assert!(tokens.iter().all(|token| runtime.state.is_session(Realm::Nand, [192, 168, 1, 50].into(), token)));
+    assert!(tokens.iter().all(|token| runtime.state.is_session(Realm::Nand, phone.into(), token)));
 }
 
 #[test]
@@ -235,7 +237,7 @@ fn requests_of_one_program_at_the_turn_all_get_one_answer() {
                 })
             });
             start.wait();
-            std::thread::sleep(Duration::from_micros(round % 23));
+            linger(Duration::from_micros(round % 23));
             show_nand(shared, 2, 246_802);
             asking.map(|asking| asking.join().unwrap())
         });
@@ -262,9 +264,9 @@ fn requests_in_flight_open_nothing_after_an_end_and_none_is_a_guess() {
                     }
                 });
             }
-            std::thread::sleep(Duration::from_micros(200 + 97 * (n as u64 % 11)));
+            linger(Duration::from_micros(200 + 97 * (n as u64 % 11)));
             end(shared);
-            std::thread::sleep(Duration::from_micros(300));
+            linger(Duration::from_micros(300));
             is_over.store(true, Ordering::Release);
         });
         let mut after = ends.iter_mut().map(|(_, connection)| authorize(&runtime, &request, connection, Realm::Nand));

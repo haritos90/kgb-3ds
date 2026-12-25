@@ -1,12 +1,13 @@
 use std::io;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::time::{Duration, Instant};
+use std::sync::{Arc, mpsc};
+use std::time::Duration;
 
 use super::super::*;
 use super::{MemFile, encode_base64, fake_jpeg, flac_picture_body, temp_fs, write_file};
 use crate::host::HostFs;
 use crate::platform::{Entry, FileRead, FileWrite, Fs, Space};
+use crate::tests::waiting::{LONG, PATIENCE, at_once, is_silent};
 
 fn write_raw_ogg_page(out: &mut Vec<u8>, flags: u8, serial: u32, lacing: &[u8], body: &[u8]) {
     let mut head = [0u8; 27];
@@ -230,21 +231,17 @@ fn folder_cache_stays_bounded_and_parent_invalidation_evicts_descendants() {
 fn audio_prime_wait_skips_when_idle_and_cancels_early_when_active() {
     let idle = AtomicBool::new(false);
     let cancel = CoverCancel::default();
-    let start = Instant::now();
-    assert!(wait_audio_prime(Some(&idle), &cancel));
-    assert!(start.elapsed() < Duration::from_millis(50), "idle audio returns immediately");
+    assert!(at_once(|| wait_audio_prime(Some(&idle), &cancel, LONG)), "idle audio is not waited for");
 
     let active = AtomicBool::new(true);
+    assert!(wait_audio_prime(Some(&active), &cancel, Duration::from_millis(1)), "the wait ends by itself");
     let signal = Arc::new(CoverCancel::default());
-    let trigger = signal.clone();
-    let handle = std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(15));
-        trigger.cancel();
-    });
-    let started = Instant::now();
-    assert!(!wait_audio_prime(Some(&active), &signal), "cancelled early while audio active");
-    assert!(started.elapsed() < Duration::from_millis(100), "early cancel woke before full prime wait");
-    handle.join().unwrap();
+    let (waiting, (ended, ends)) = (signal.clone(), mpsc::channel());
+    let waiter = std::thread::spawn(move || ended.send(wait_audio_prime(Some(&active), &waiting, LONG)).unwrap());
+    assert!(is_silent(&ends), "playing audio is waited for");
+    signal.cancel();
+    assert_eq!(ends.recv_timeout(PATIENCE), Ok(false), "a cancel ends the wait early");
+    waiter.join().unwrap();
 }
 
 /// Packs a comment packet using custom page sizes.

@@ -6,6 +6,7 @@ use super::*;
 use crate::config::Settings;
 use crate::host::{HostFs, HostSystem};
 use crate::platform::{Fs, Pacing};
+use crate::tests::waiting::{LONG, at_once};
 
 mod shares;
 
@@ -17,10 +18,12 @@ fn a_start_without_threads_fails_at_once() {
     let installer = Installer::start(Arc::new(HostSystem::default()), fs.clone(), state.clone()).unwrap();
     let mut crowded = HostSystem::default();
     crowded.has_no_threads = true;
-    let (crowded, began) = (Arc::new(crowded), Instant::now());
-    let refused = Server::start(crowded, Arc::new(Storages::new(fs)), state, installer.clone(), 0).err().unwrap();
+    // A stop awaiting a thread never started waits this long.
+    let timeouts = Timeouts { stop: LONG, ..Timeouts::default() };
+    let storages = Arc::new(Storages::new(fs));
+    let start = || Server::start_with(Arc::new(crowded), storages, state, installer.clone(), 0, timeouts);
+    let refused = at_once(start).err().unwrap();
     assert_eq!(Failure::of_io(&refused), Failure::NoThread);
-    assert!(began.elapsed() < Duration::from_millis(500), "took {:?}", began.elapsed());
     installer.stop();
 }
 

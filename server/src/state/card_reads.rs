@@ -65,6 +65,7 @@ mod tests {
     use crate::failure::Failure;
     use crate::period::REFRESH_LIMIT;
     use crate::state::State;
+    use crate::tests::waiting::wait_some;
 
     #[test]
     #[expect(clippy::disallowed_methods, reason = "host test spawns helper thread")]
@@ -94,10 +95,7 @@ mod tests {
         state.card_read_done(state.card_read_asked().unwrap_or_default());
         let reader = state.clone();
         let read = std::thread::spawn(move || {
-            while reader.card_read_asked().is_none() {
-                std::thread::sleep(Duration::from_millis(1));
-            }
-            reader.card_read_done(reader.card_read_asked().unwrap_or_default());
+            reader.card_read_done(wait_some(|| reader.card_read_asked(), "a reading asked for"));
         });
         assert_eq!(state.await_listed(REFRESH_LIMIT), None);
         assert!(read.join().is_ok());

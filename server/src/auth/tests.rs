@@ -1,10 +1,10 @@
 //! The PIN page, and requests from addresses a test chooses.
 
 use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::TcpStream;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::*;
 use crate::config::{AppPassword, WebTheme};
@@ -16,6 +16,8 @@ use crate::platform::{Fs, Random};
 use crate::signature::RELEASE_KEY;
 use crate::state::State;
 use crate::storage::joined::Storages;
+use crate::tests::joined;
+use crate::tests::waiting::PATIENCE;
 use crate::web::{Notice, login};
 
 mod door;
@@ -71,10 +73,7 @@ fn status(runtime: &Runtime, peer: [u8; 4], head: &str) -> u16 {
 
 /// A client's end and the server's, as `peer`.
 fn connected(runtime: &Runtime, peer: [u8; 4]) -> (TcpStream, Connection) {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
-    let (served, _) = listener.accept().unwrap();
-    served.set_nonblocking(true).unwrap();
+    let (client, served) = joined();
     let connection =
         Connection::new(Arc::new(served), IpAddr::from(peer), runtime.system.clone(), Deadlines::default());
     (client, connection)
@@ -314,7 +313,7 @@ fn a_sign_in_reads_the_access_number_before_the_pin_it_judges() {
     let runtime = runtime(&with_nand(), "access-first");
     let peer = [192, 168, 1, 41];
     let (mut client, mut connection) = connected(&runtime, peer);
-    client.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+    client.set_read_timeout(Some(PATIENCE)).unwrap();
     let body = "nand_pin=975310";
     let form = "Content-Type: application/x-www-form-urlencoded\r\nExpect: 100-continue";
     let head = format!("POST / HTTP/1.1\r\nHost: 192.168.1.20\r\n{form}\r\nContent-Length: {}\r\n\r\n", body.len());
@@ -445,7 +444,7 @@ fn a_proof_judged_across_sign_out_all_is_held_like_a_new_address() {
     let runtime = runtime(&with_nand(), "across");
     let laptop = [192, 168, 1, 41];
     let (mut client, mut connection) = connected(&runtime, laptop);
-    client.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+    client.set_read_timeout(Some(PATIENCE)).unwrap();
     let body = "nand_pin=975310";
     let form = "Content-Type: application/x-www-form-urlencoded";
     let head =
