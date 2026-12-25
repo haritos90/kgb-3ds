@@ -4,6 +4,7 @@ mod asked;
 mod every;
 mod forget;
 mod remove;
+mod rows;
 mod run;
 
 use server::failure::Fault;
@@ -17,6 +18,7 @@ pub use self::asked::Asked;
 pub use self::every::Every;
 pub use self::forget::Forget;
 pub use self::remove::Remove;
+use self::rows::Steered;
 pub use self::run::Run;
 use super::details::Details;
 use super::orders::{Leaves, Offer, Placing, Ready, Wanted};
@@ -191,7 +193,7 @@ impl Sheet {
 
     /// The row the pad is on.
     pub fn row(&self) -> usize {
-        if let Kind::Run(run) = &self.kind { run.row } else { 0 }
+        if let Kind::Run(run) = &self.kind { run.row() } else { 0 }
     }
 
     /// What it still waits for.
@@ -270,14 +272,14 @@ impl Sheet {
         if keys.is_pressed(Key::B) {
             return self.left(is_guarded);
         }
-        if let Kind::Run(run) = &mut self.kind
-            && run.steer(keys)
-        {
-            self.is_moved = true;
-            self.page.open();
-            return Outcome::Moved;
+        let Kind::Run(run) = &mut self.kind else { return Outcome::Stay };
+        let steered = run.steer(keys);
+        self.is_moved |= steered != Steered::Nothing;
+        if steered != Steered::Chosen {
+            return Outcome::Stay;
         }
-        Outcome::Stay
+        self.page.open();
+        Outcome::Moved
     }
 
     #[optimize(size)]

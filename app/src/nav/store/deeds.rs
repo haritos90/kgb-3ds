@@ -210,6 +210,19 @@ pub fn changes(offered: &Offered) -> Vec<Change<'_>> {
     all
 }
 
+/// Everything the `chosen` scripts change, each change once.
+#[optimize(size)]
+pub fn all_changes<'a>(chosen: &[&'a Offered]) -> Vec<Change<'a>> {
+    let mut all: Vec<Change> = Vec::new();
+    for change in chosen.iter().flat_map(|offered| changes(offered)) {
+        if !all.contains(&change) {
+            all.push(change);
+        }
+    }
+    all.sort_by_key(|change| change.deed);
+    all
+}
+
 /// A line per kind among `changes`; warnings name every file.
 #[optimize(size)]
 pub fn lines(changes: &[Change<'_>]) -> Vec<Line> {

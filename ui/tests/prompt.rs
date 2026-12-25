@@ -23,8 +23,10 @@ const LINE_ROOM: i32 = 260;
 const ROW_Y: i32 = 163;
 /// Where the tabs begin, below a prompt's card.
 const TABS_TOP: i32 = 199;
-/// A choice's height.
+/// A choice's height, and its mark.
 const ROW_HEIGHT: usize = 20;
+const MARK_LEFT: i32 = 32;
+const MARK_SIDE: i32 = 12;
 /// A plain card's top with two rows; a row's pitch.
 const PLAIN_TOP: i32 = 46;
 const ROW_PITCH: i32 = 16;
@@ -426,6 +428,24 @@ fn a_list_covers_the_tabs_before_it_scrolls_and_every_row_can_be_reached() {
             assert!((0..BOTTOM.1).any(|y| sweep(&screen, y).contains(&Touch::Key(Key::Y))), "{name} {cursor}");
         }
     }
+}
+
+#[test]
+fn ticks_among_picks_keep_a_box_and_the_pad_chooses_nothing() {
+    let screen = sample("store-run-add-ons");
+    let prompt = screen.prompt.as_ref().unwrap();
+    assert!(!prompt.is_picked_by_pad() && sample("store-run").prompt.unwrap().is_picked_by_pad());
+    assert_eq!((prompt.picks().len(), prompt.ticks().len(), prompt.choice_buttons().len()), (7, 0, 0));
+    // A box fills its corners, a dot leaves them.
+    let canvas = bottom(&screen);
+    let rows = rows_under(&screen);
+    let tops: Vec<i32> = (0..BOTTOM.1).filter(|y| matches!(touch(&screen, 160, *y), Some(Touch::Row(_)))).collect();
+    let mark = |row: usize| {
+        let top = tops[rows.iter().position(|own| *own == row).unwrap()];
+        pixels(&canvas, (MARK_LEFT, top + (ROW_HEIGHT as i32 - MARK_SIDE) / 2 + 1, 2, 2))
+    };
+    assert_ne!(mark(1), mark(2));
+    assert_eq!(mark(2), mark(4), "both ticked");
 }
 
 #[test]

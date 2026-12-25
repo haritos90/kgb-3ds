@@ -79,7 +79,9 @@ impl Offer {
         let is_there =
             |run: &&&Installed| run.placed.titles().iter().any(has_title) || run.placed.proof(claims.fs).is_some();
         let run = runs.iter().find(is_there).or(runs.first()).filter(|run| run.placed.has_program() || !is_shown);
-        let noted = run.and_then(|run| scripts.iter().position(|offered| offered.script.name == run.script));
+        // An add-on tells nothing of the form its app has.
+        let mains = || scripts.iter().enumerate().filter(|(_, offered)| !offered.is_add_on());
+        let noted = run.and_then(|run| mains().find(|(_, offered)| offered.script.name == run.script));
         // No plan tells which title its package holds.
         let is_telling = |proof: &&Proof| {
             wanted.origin.is_signed() || !matches!(proof, Proof::Title(id) if !claims.own.has_title(*id))
@@ -88,26 +90,29 @@ impl Offer {
         let fits =
             |offered: &Offered| offered.plan().is_some_and(|plan| telling.iter().any(|proof| places(plan, proof)));
         let only = || {
-            let mut fitting = scripts.iter().enumerate().filter(|(_, offered)| fits(offered));
+            let mut fitting = mains().filter(|(_, offered)| fits(offered));
             fitting.next().filter(|_| fitting.next().is_none()).map(|(at, _)| at)
         };
         // No other script stands in for a noted one.
-        let known = noted.map_or_else(only, |at| scripts[at].plan().is_some().then_some(at));
+        let known = noted.map_or_else(only, |(at, offered)| offered.plan().is_some().then_some(at));
         Offer { known, before: details.before.clone(), scripts }
     }
 
     /// The script for `wanted`'s own form, without a choice.
     #[optimize(size)]
     fn sure(self, wanted: &Wanted) -> Result<Offered, Left> {
+        let first = self.first();
         let Offer { mut scripts, before, known } = self;
+        let mains = || scripts.iter().filter(|offered| !offered.is_add_on());
         let at = match known {
             Some(at) => at,
             // A script that cannot run may be the installed one.
-            None => match scripts.iter().find_map(|offered| offered.script.plan.clone().err()) {
+            None => match mains().find_map(|offered| offered.script.plan.clone().err()) {
                 Some(fault) => return Err(Left::Fault(fault)),
+                None if mains().next().is_none() && !scripts.is_empty() => return Err(Left::Choice),
                 // A file that an added store names proves little.
-                None if scripts.len() > 1 || !wanted.origin.is_signed() => return Err(Left::Choice),
-                None => 0,
+                None if mains().count() > 1 || !wanted.origin.is_signed() => return Err(Left::Choice),
+                None => first,
             },
         };
         if at >= scripts.len() {

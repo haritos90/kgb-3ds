@@ -140,6 +140,40 @@ fn many() -> Vec<Choice> {
     names.into_iter().zip(sizes).map(|(name, size)| script(name, size)).collect()
 }
 
+/// An installed app's script, its place left as it is, and what goes with either.
+fn add_ons() -> BottomScreen {
+    let row = |(name, size, is_on): (&str, &str, bool)| Choice { is_on, key: None, ..script(name, Some(size)) };
+    let extras = [
+        ("Extra music", "12.0 MB", true),
+        ("Night theme", "1.4 MB", false),
+        ("Level pack (Full)", "96.2 MB", true),
+        ("Level pack (Small)", "18.0 MB", false),
+        ("Screenshots", "3.1 MB", false),
+    ];
+    let own = [script(FILE, Some("2.9 MB")), script(&text(Label::ValueAddOnsOnly), Some(""))];
+    let mut choices: Vec<Choice> = own.into_iter().chain(extras.map(row)).collect();
+    choices[1].is_on = true;
+    let lines =
+        vec![plain(named(Label::PlanWrites, &["music.bin", "levels.bin"])), muted(named(Label::PlanHosts, &[HOST]))];
+    let lines = pick_lines(choices.len(), lines, language());
+    let yes = (Label::ButtonCancel, Some(Label::ButtonInstall));
+    over(Prompt { choices, cursor: 2, ..sheet(text(Label::PromptInstallAddOns), APP, lines, yes) })
+}
+
+fn add_ons_page() -> TopScreen {
+    let scripts = vec![
+        fact(Label::ReleaseInstalled, "1.2.0"),
+        fact(Label::FactDownload, "[Add-on] Extra music · 12.0 MB"),
+        Pair::new(String::new(), "[Add-on] Level pack (Full) · 96.2 MB"),
+    ];
+    let done = vec![
+        fact(Label::FactWrites, "/3ds/lantern/music.bin"),
+        Pair::new(String::new(), "/3ds/lantern/levels.bin"),
+        fact(Label::FactHosts, HOST),
+    ];
+    page(&[about(scripts), group(Label::GroupPlan, done)], Label::ButtonCancel)
+}
+
 const LONG_NAME: &str = "Yet Another Racing Clone: Local Wireless Multiplayer Edition 3DS v1.4.0";
 const LONG_FILE: &str = "yet-another-racing-clone-local-wireless-edition.3dsx";
 
@@ -434,6 +468,7 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
         ("store-run-full", full_page()),
         ("store-run-deletes", deleting_page()),
         ("store-run-refused", refused_page()),
+        ("store-run-add-ons", add_ons_page()),
         ("store-run-loading", page(&[about(Vec::new())], Label::ButtonCancel)),
         ("store-update-all", update_all_page()),
         ("store-update-all-by-hand", update_all_by_hand_page()),
@@ -462,6 +497,7 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         ("store-run-deletes", run(INSTALL, fresh, vec![script(FILE, Some("2.9 MB"))], 0, deleting_lines())),
         ("store-run-refused", run(INSTALL, fresh, refused[..3].to_vec(), 1, refusal())),
         ("store-run-many", run(INSTALL, fresh, many(), 3, full_lines())),
+        ("store-run-add-ons", add_ons()),
         ("store-run-long", long()),
         ("store-run-loading", unread(false)),
         ("store-run-unread", unread(true)),

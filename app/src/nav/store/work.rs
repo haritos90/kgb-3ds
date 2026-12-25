@@ -40,6 +40,12 @@ struct Named {
     script: String,
 }
 
+impl Named {
+    fn is_of(&self, origin: &Origin, app: &str, script: &str) -> bool {
+        self.origin == *origin && self.app == app && self.script == script
+    }
+}
+
 #[derive(Default)]
 pub struct Work {
     /// The sheets opened so far; each reading names its own.
@@ -192,7 +198,7 @@ impl Work {
     pub fn install(&mut self, app: &App, placings: Vec<Placing>) {
         let mut wanted: Vec<Order> = Vec::new();
         for Placing { order, is_plain } in placings {
-            self.plain.retain(|run| run.origin != order.origin || run.app != order.app);
+            self.plain.retain(|run| !run.is_of(&order.origin, &order.app, &order.script));
             if is_plain {
                 let (origin, app, script) = (order.origin.clone(), order.app.clone(), order.script.clone());
                 self.plain.push(Named { origin, app, script });
@@ -204,8 +210,7 @@ impl Work {
 
     /// Whether `run` changes nothing but its app's own files.
     pub fn is_plain(&self, run: &Follow) -> bool {
-        let is_same = |own: &Named| own.origin == run.origin && own.app == run.app && own.script == run.script;
-        self.plain.iter().any(is_same)
+        self.plain.iter().any(|own| own.is_of(&run.origin, &run.app, &run.script))
     }
 
     pub fn remove(&mut self, app: &App, leaves: Box<Leaves>) {

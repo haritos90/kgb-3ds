@@ -79,6 +79,18 @@ pub struct Offered {
     pub shares_with: Option<Shared>,
 }
 
+/// What a store puts before the name of a script that goes with others.
+const ADD_ON_TAGS: [&str; 4] = ["[add-on]", "[optional]", "[extra]", "[assets]"];
+
+/// An add-on's name without its tag; none for any other script.
+pub fn add_on(name: &str) -> Option<&str> {
+    let name = name.trim_start();
+    let is_tagged = |tag: &&&str| name.get(..tag.len()).is_some_and(|head| head.eq_ignore_ascii_case(tag));
+    let tag = ADD_ON_TAGS.iter().find(is_tagged)?;
+    // A name that is only a tag stays one.
+    Some(name[tag.len()..].trim()).filter(|own| !own.is_empty()).or(Some(name))
+}
+
 /// Another app's file that a script changes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Shared {
@@ -149,6 +161,11 @@ impl Offered {
         self.script.plan.as_ref().ok()
     }
 
+    /// Whether it goes with the app's other scripts.
+    pub fn is_add_on(&self) -> bool {
+        add_on(&self.script.name).is_some()
+    }
+
     /// Whether it changes nothing but the app's own files.
     pub fn is_plain(&self) -> bool {
         let is_own = !self.takes_others && self.by_hand.is_empty();
@@ -175,9 +192,11 @@ impl Offered {
 }
 
 impl Offer {
-    /// The row the sheet opens on.
+    /// The script the sheet opens on, of those that install the app.
     pub fn first(&self) -> usize {
-        self.known.or_else(|| self.scripts.iter().position(|offered| offered.plan().is_some())).unwrap_or(0)
+        let mains = || self.scripts.iter().enumerate().filter(|(_, offered)| !offered.is_add_on());
+        let open = || mains().find(|(_, offered)| offered.plan().is_some()).or_else(|| mains().next());
+        self.known.or_else(|| open().map(|(at, _)| at)).unwrap_or(0)
     }
 }
 
