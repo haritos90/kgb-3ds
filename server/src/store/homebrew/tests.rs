@@ -1,5 +1,7 @@
 //! Made-up apps in every standing, narrowed and ordered.
 
+use std::cell::Cell;
+
 use super::*;
 use crate::games::tests::fixture::MARKED;
 use crate::homebrew::tests::app;
@@ -114,6 +116,18 @@ fn a_category_narrows_the_counts_and_keeps_every_category_countable() {
 }
 
 #[test]
+fn a_search_is_asked_once_for_each_app_however_many_filters_count() {
+    let (apps, asked) = (apps(), Cell::new(0));
+    let is_found = |release: &Release| {
+        asked.set(asked.get() + 1);
+        release.author.contains('a')
+    };
+    let narrowed = apps.narrow_by(&View { filter: Filter::Installed, ..View::default() }, is_found);
+    assert_eq!((narrowed.shown.len(), narrowed.counts.of(Filter::All)), (2, 6));
+    assert_eq!(asked.get(), ROWS.len());
+}
+
+#[test]
 fn a_search_finds_names_and_authors_and_counts_follow_it() {
     let apps = apps();
     let search = |text: &str| View { text: text.into(), ..View::default() };
@@ -149,7 +163,7 @@ fn orders_turn_and_apps_without_the_value_stay_last() {
 #[test]
 fn a_value_is_read_once_for_each_app() {
     let apps = apps();
-    let read = std::cell::Cell::new(0);
+    let read = Cell::new(0);
     for is_descending in [false, true] {
         let mut listed: Vec<Listed> = apps.listed().collect();
         read.set(0);

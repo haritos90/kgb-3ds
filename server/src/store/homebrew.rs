@@ -250,13 +250,17 @@ impl Apps {
     /// The apps `view` keeps, with every filter's count.
     pub fn narrow(&self, view: &View) -> Narrowed {
         let terms = Terms::of(&view.text);
-        let searched = || self.listed().filter(|app| terms.matches(&[&app.release.name, &app.release.author]));
+        self.narrow_by(view, |release| terms.matches(&[&release.name, &release.author]))
+    }
+
+    /// The same, `is_found` asked once for each app.
+    fn narrow_by(&self, view: &View, is_found: impl Fn(&Release) -> bool) -> Narrowed {
+        let mut kept: Vec<Listed> = self.listed().filter(|app| is_found(app.release)).collect();
         let has_category = |app: &Listed| {
             view.category.as_ref().is_none_or(|wanted| app.release.categories.iter().any(|own| own == wanted))
         };
-        let count = |filter| searched().filter(|app| has_category(app) && keeps(filter, app)).count();
-        let counts = Counts::by(count);
-        let mut kept: Vec<Listed> = searched().filter(|app| keeps(view.filter, app)).collect();
+        let counts = Counts::by(|filter| kept.iter().filter(|app| has_category(app) && keeps(filter, app)).count());
+        kept.retain(|app| keeps(view.filter, app));
         let mut categories = BTreeMap::new();
         for name in kept.iter().flat_map(|app| &app.release.categories) {
             *categories.entry(name.as_str()).or_insert(0) += 1;
