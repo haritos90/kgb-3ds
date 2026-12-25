@@ -1,6 +1,6 @@
 //! Download scripts, checked whole before any is offered.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use super::note::{Origin, folded};
 use super::pattern::Pattern;
@@ -272,14 +272,39 @@ fn deletes(step: &Step, path: &str) -> bool {
 }
 
 /// What a script did to one path so far.
-#[derive(PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Touched {
+    Never,
     /// Unpacked into: one file if read as one.
     Filled,
     Made,
     /// Made, then deleted, and nothing else.
     Scratch,
     Otherwise,
+}
+
+impl Touched {
+    const ALL: [Touched; 5] = [Touched::Never, Touched::Filled, Touched::Made, Touched::Scratch, Touched::Otherwise];
+
+    /// Its place in a set of several.
+    fn bit(self) -> u8 {
+        1 << self as u8
+    }
+
+    /// What `path` is after `step`; `is_file` when no folder stands there.
+    fn after(self, step: &Step, path: &str, is_file: bool) -> Touched {
+        let is_read = is_file && step.reads().is_some_and(|read| paths::is_same(read, path));
+        let now = if self == Touched::Filled && is_read { Touched::Made } else { self };
+        if !step.changes().iter().any(|own| paths::is_same(own, path)) {
+            return now;
+        }
+        match (now, step) {
+            (Touched::Never, Step::Extract { .. }) => Touched::Filled,
+            (Touched::Never, _) if step.makes().is_some() => Touched::Made,
+            (Touched::Made, Step::Delete { .. }) => Touched::Scratch,
+            _ => Touched::Otherwise,
+        }
+    }
 }
 
 /// The steps of a script this console runs.
@@ -309,35 +334,40 @@ impl Plan {
         names.find_map(|path| place::refusal(path, from.is_signed())).map_or(Ok(()), Err)
     }
 
-    /// Whether every step runs, whatever is answered.
-    fn is_straight(&self) -> bool {
-        !self.steps.iter().any(|step| matches!(step, Step::Ask { .. } | Step::Skip { .. }))
+    /// The steps that may follow `at`; the end is one past the last.
+    fn follows(&self, at: usize) -> [usize; 2] {
+        let (next, end) = (at + 1, self.steps.len());
+        let past = |passed: usize| next.saturating_add(passed).min(end);
+        match self.steps[at] {
+            Step::Ask { passes: 0, .. } => [next, end],
+            Step::Ask { passes, .. } => [next, past(passes)],
+            Step::Skip { steps } => [past(steps); 2],
+            _ => [next; 2],
+        }
     }
 
-    /// Paths, folded, made once, deleted once, and nothing else.
+    /// Whether `path` is made once and deleted once by every run that touches it.
+    #[optimize(size)]
+    fn is_scratch(&self, path: &str) -> bool {
+        let is_file = is_packed(path) && !self.folders.contains(&folded(path));
+        // What the path may be before each step, whatever was answered.
+        let mut before = vec![0u8; self.steps.len() + 1];
+        before[0] = Touched::Never.bit();
+        for (at, step) in self.steps.iter().enumerate() {
+            let known = Touched::ALL.into_iter().filter(|touched| before[at] & touched.bit() != 0);
+            let after = known.fold(0, |all, touched| all | touched.after(step, path, is_file).bit());
+            for next in self.follows(at) {
+                before[next] |= after;
+            }
+        }
+        before[self.steps.len()] & !Touched::Never.bit() == Touched::Scratch.bit()
+    }
+
+    /// Paths, folded, that a run makes and deletes again, and nothing else.
     fn scratches(&self) -> HashSet<String> {
-        let mut known: HashMap<String, Touched> = HashMap::new();
-        if !self.is_straight() {
-            return HashSet::new();
-        }
-        for step in &self.steps {
-            if let Some(path) = step.reads().filter(|path| is_packed(path)).map(folded)
-                && known.get(&path) == Some(&Touched::Filled)
-                && !self.folders.contains(&path)
-            {
-                known.insert(path, Touched::Made);
-            }
-            for path in step.changes().into_iter().map(folded) {
-                let touched = match (known.get(&path), step) {
-                    (None, Step::Extract { .. }) => Touched::Filled,
-                    (None, _) if step.makes().is_some() => Touched::Made,
-                    (Some(Touched::Made), Step::Delete { .. }) => Touched::Scratch,
-                    _ => Touched::Otherwise,
-                };
-                known.insert(path, touched);
-            }
-        }
-        known.into_iter().filter(|(_, touched)| *touched == Touched::Scratch).map(|(path, _)| path).collect()
+        let mut paths = self.deleted_from(0);
+        paths.retain(|path| self.is_scratch(path));
+        paths
     }
 
     /// Paths, folded, that steps from `next` on delete.

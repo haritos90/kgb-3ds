@@ -23,7 +23,7 @@ use crate::font::{Cut, stays_with_previous};
 use crate::lang::{Label, Language, Locale};
 use crate::model::controls::arrows;
 use crate::model::{DumpPage, DumpRow, FactGroup, FactPage, FactRow, Pager, Pair, TextPage, Tone, Window};
-use crate::text::Text;
+use crate::text::{Style, Text};
 
 /// Rows of text and of facts on the top screen.
 pub const TEXT_ROWS: usize = 14;
@@ -197,11 +197,13 @@ pub(super) fn text(canvas: &mut Canvas, text_page: &TextPage) {
     page_thumb(canvas, TEXT_WINDOW, text_page.rows.first, text_page.shift, text_page.rows.total);
 }
 
-/// A label and its value, which starts at `value_left`.
-fn fact_row(canvas: &mut Canvas, (top, value_left): (i32, i32), label: &str, value: &str, ink: u32) {
+/// A label and its value, which starts at `value_left`; a bad one is red whole.
+fn fact_row(canvas: &mut Canvas, (top, value_left): (i32, i32), label: &str, value: &str, tone: Tone) {
+    let ink = canvas.palette.tone(tone);
+    let caption = if tone == Tone::Bad { Text::Caption.inked(ink) } else { Text::Caption.pen(canvas.palette) };
     put(
         canvas,
-        Text::Caption,
+        caption,
         LABEL_LEFT,
         middle_baseline(Text::Detail, top, FACT_PITCH),
         value_left - GROUP_GAP - LABEL_LEFT,
@@ -234,8 +236,7 @@ pub(super) fn properties(canvas: &mut Canvas, page: &FactPage) {
             match row {
                 FactRow::Heading(name) => heading_row(canvas, top, name),
                 FactRow::Fact { label, value, tone } => {
-                    let ink = canvas.palette.tone(*tone);
-                    fact_row(canvas, (top, page.value_left), label, value, ink);
+                    fact_row(canvas, (top, page.value_left), label, value, *tone);
                 }
                 FactRow::Line(text) => line_row(canvas, top, Text::Detail, text),
                 FactRow::Note(text) => line_row(canvas, top, Text::Caption, text),
@@ -246,7 +247,6 @@ pub(super) fn properties(canvas: &mut Canvas, page: &FactPage) {
 }
 
 pub(super) fn dump(canvas: &mut Canvas, page: &DumpPage) {
-    let colors = canvas.palette;
     panel(canvas, TOP_CARD);
     if page.rows.rows.is_empty() {
         put_mid(canvas, Text::Empty, TOP_CARD, &page.empty);
@@ -255,7 +255,7 @@ pub(super) fn dump(canvas: &mut Canvas, page: &DumpPage) {
         for (top, row) in fact_tops(&page.rows.rows, page.shift) {
             let words = match row {
                 DumpRow::Fact { label, value } => {
-                    fact_row(canvas, (top, page.value_left), label, value, colors.text);
+                    fact_row(canvas, (top, page.value_left), label, value, Tone::Plain);
                     continue;
                 }
                 DumpRow::Words(words) => words.iter().take(DUMP_WORDS),

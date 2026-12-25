@@ -30,6 +30,11 @@ pub fn warned(line: String) -> Line {
     Line::alone(line, Tone::Warn)
 }
 
+/// What goes for good.
+pub fn red(line: String) -> Line {
+    Line::alone(line, Tone::Bad)
+}
+
 /// The line `label` naming all of `names`.
 fn named(label: Label, names: &[&str]) -> String {
     naming(label, names, names.len(), language().locale())
@@ -117,10 +122,11 @@ fn full_lines() -> Vec<Line> {
 /// A script that deletes, with more to say than fits.
 fn deleting_lines() -> Vec<Line> {
     vec![
-        warned_of(Label::PlanDeletesStart, &["boot.firm"]),
+        red(named(Label::PlanDeletesStart, &["boot.firm"])),
         warned_of(Label::PlanStartFiles, &["boot.3dsx", "GodMode9.firm"]),
-        plain(named(Label::PlanDeletes, &["notes.txt"])),
-        plain(named(Label::PlanRemoves, &["old-lantern"])),
+        red(named(Label::PlanDeletes, &["notes.txt"])),
+        red(named(Label::PlanRemoves, &["old-lantern"])),
+        red(named(Label::PlanLoses, &["theme.bin"])),
         plain(named(Label::PlanWrites, &[FILE])),
         muted(named(Label::PlanHosts, &[HOST])),
     ]
@@ -305,7 +311,8 @@ fn full_page() -> TopScreen {
         fact(Label::FactWrites, PLACE),
         fact(Label::FactHosts, HOST),
     ];
-    page(&[about(more), group(Label::GroupPlan, done)], Label::ButtonCancel)
+    let done = FactGroup { toned: vec![(0, Tone::Warn), (1, Tone::Warn)], ..group(Label::GroupPlan, done) };
+    page(&[about(more), done], Label::ButtonCancel)
 }
 
 fn refused_page() -> TopScreen {
@@ -320,12 +327,14 @@ fn refused_page() -> TopScreen {
 fn update_all_page() -> TopScreen {
     let going = GOING.map(|app| Pair::new(own(app), format!("{}.3dsx", app.to_lowercase().replace(' ', "-"))));
     let changed = fact(Label::FactSystemFile, "/luma/config.ini");
-    let going = going.into_iter().chain([changed]).collect();
+    let going: Vec<Pair> = going.into_iter().chain([changed]).collect();
+    let toned = vec![(going.len() - 1, Tone::Warn)];
+    let going = FactGroup { toned, ..group(Label::StoreUpdateAll, going) };
     let left = vec![
         Pair::new(own("Cedar Chat"), text(Label::ValueNeedsChoice)),
         Pair::new(own(NAME), capital(Label::ErrorRunningAppReplace)),
     ];
-    page(&[group(Label::StoreUpdateAll, going), group(Label::GroupLeftOut, left)], Label::ButtonCancel)
+    page(&[going, group(Label::GroupLeftOut, left)], Label::ButtonCancel)
 }
 
 fn update_all_by_hand_page() -> TopScreen {
@@ -350,10 +359,13 @@ fn deleting_page() -> TopScreen {
         Pair::new(String::new(), "/luma/payloads/GodMode9.firm"),
         fact(Label::FactDeletes, "/3ds/notes.txt"),
         fact(Label::FactDeletesFolder, "/3ds/old-lantern"),
+        fact(Label::FactLoses, "/3ds/lantern/theme.bin"),
         fact(Label::FactWrites, PLACE),
         fact(Label::FactHosts, HOST),
     ];
-    page(&[about(chosen(FILE, "2.9 MB")), group(Label::GroupPlan, done)], Label::ButtonCancel)
+    let tones = [Tone::Bad, Tone::Warn, Tone::Warn, Tone::Bad, Tone::Bad, Tone::Bad];
+    let done = FactGroup { toned: tones.into_iter().enumerate().collect(), ..group(Label::GroupPlan, done) };
+    page(&[about(chosen(FILE, "2.9 MB")), done], Label::ButtonCancel)
 }
 
 fn update_none_page() -> TopScreen {

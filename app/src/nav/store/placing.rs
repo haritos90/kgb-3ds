@@ -70,14 +70,16 @@ struct Claims<'a> {
     /// Whether any run of `wanted` is noted.
     is_noted: bool,
     others: Vec<&'a Installed>,
+    /// What undo still takes.
+    room: Allowance,
 }
 
 impl<'a> Claims<'a> {
-    fn new(fs: &'a dyn Fs, noted: &'a Noted, wanted: &'a Wanted) -> Claims<'a> {
+    fn new(fs: &'a dyn Fs, noted: &'a Noted, wanted: &'a Wanted, room: Allowance) -> Claims<'a> {
         let is_own = |run: &&Installed| run.is_of(&wanted.origin, &wanted.app);
         let others = noted.all().filter(|run| !is_own(run)).collect();
         let is_noted = noted.all().any(|run| is_own(&run));
-        Claims { fs, own: Owned::new(noted, &wanted.origin, &wanted.app), is_noted, others }
+        Claims { fs, own: Owned::new(noted, &wanted.origin, &wanted.app), is_noted, others, room }
     }
 
     /// Whether the app's runs placed `path`, or `by_hand` names it.
@@ -152,6 +154,27 @@ impl<'a> Claims<'a> {
         files.any(|path| !self.is_own(path, by_hand) && self.fs.stat(path).is_ok())
     }
 
+    /// Files of others that `effects` replace, and undo has no room for.
+    #[optimize(size)]
+    fn lost(&self, effects: &[Effect<'_>]) -> Vec<String> {
+        let (mut room, mut lost) = (self.room, Vec::new());
+        for effect in effects {
+            let (Effect::Covers(path) | Effect::Fills(path) | Effect::Moves { to: path, .. }) = *effect else {
+                continue;
+            };
+            let Some(old) = self.fs.stat(path).ok().filter(|found| !found.is_folder) else { continue };
+            if !room.takes(&Item::stored(Kind::Replaced, path, false, old.size)) && !self.is_own(path, &[]) {
+                lost.push(path.into());
+            }
+        }
+        lost
+    }
+
+    /// Whether the card has nothing at `path`; a failure to look proves nothing.
+    fn is_absent(&self, path: &str) -> bool {
+        self.fs.stat(path).is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
+    }
+
     /// Whether `plan` stops at a question that no sheet answers.
     fn asks(&self, plan: &Plan) -> bool {
         plan.steps.iter().any(|step| matches!(step, Step::Ask { .. }))
@@ -217,11 +240,17 @@ impl Offered {
             Effect::Fills(_) | Effect::Removes(_) => [None, None],
         });
         let there = changed.flatten().filter(|path| claims.fs.stat(path).is_ok()).map(Into::into).collect();
+        let deleted = effects.iter().filter_map(|effect| match *effect {
+            Effect::Deletes(path) | Effect::Removes(path) => Some(path),
+            _ => None,
+        });
+        let absent = deleted.filter(|path| claims.is_absent(path)).map(Into::into).collect();
+        let lost = claims.lost(&effects);
         let asks = plan.as_ref().is_ok_and(|plan| claims.asks(plan));
         let takes_others = plan.as_ref().is_ok_and(|plan| claims.loses(plan, &[]));
         let shares_with = effects.iter().find_map(|effect| claims.sharing(*effect));
         let script = Script { plan, ..script.clone() };
-        Offered { script, hosts: found, there, asks, takes_others, by_hand: Vec::new(), shares_with }
+        Offered { script, hosts: found, there, absent, lost, asks, takes_others, by_hand: Vec::new(), shares_with }
     }
 }
 
@@ -341,6 +370,11 @@ impl Source {
         self.state.log_err(self.opener.noted(), |cause| Note::list_failed(STORE_FILE, cause)).unwrap_or_default()
     }
 
+    /// What undo still takes; nothing when it cannot tell.
+    fn room(&self) -> Allowance {
+        Allowance::now(self.fs.as_ref(), &self.state).unwrap_or_default()
+    }
+
     pub fn read(&self, need: Need) -> Found {
         match need {
             Need::Offer(wanted) => Found::Offer(self.offer(&wanted)),
@@ -361,8 +395,8 @@ impl Source {
     /// What `wanted` offers here.
     fn offer(&self, wanted: &Wanted) -> Result<Offer, Fault> {
         let mut web = self.plat.downloads(Trust::Public);
-        let noted = self.noted_or_none();
-        self.offered(web.as_mut(), &Claims::new(self.fs.as_ref(), &noted, wanted), wanted, &noted)
+        let (noted, room) = (self.noted_or_none(), self.room());
+        self.offered(web.as_mut(), &Claims::new(self.fs.as_ref(), &noted, wanted, room), wanted, &noted)
     }
 
     /// As `offer`, by its details, from where they are told.
@@ -396,12 +430,12 @@ impl Source {
     #[optimize(size)]
     fn every(&self, apps: Vec<Wanted>) -> Vec<Ready> {
         let (noted, mut web) = (self.noted_or_none(), self.plat.downloads(Trust::Public));
-        let mut room = Allowance::now(self.fs.as_ref(), &self.state).unwrap_or_default();
+        let mut room = self.room();
         let mut ready = |wanted: &Wanted| {
             if wanted.is_running {
                 return Err(Left::Fault(Failure::RunningAppReplace.into()));
             }
-            let claims = Claims::new(self.fs.as_ref(), &noted, wanted);
+            let claims = Claims::new(self.fs.as_ref(), &noted, wanted, room);
             let offer = self.offered(web.as_mut(), &claims, wanted, &noted).map_err(Left::Unread)?;
             let mut own = offer.sure(wanted)?;
             if claims.allows(&mut own, wanted, &mut room) { Ok(own) } else { Err(Left::TakesOthers) }

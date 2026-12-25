@@ -66,6 +66,10 @@ pub struct Offered {
     pub hosts: Vec<String>,
     /// What the card has where it changes a file.
     pub there: Vec<String>,
+    /// What it deletes, and the card does not have.
+    pub absent: Vec<String>,
+    /// Files it replaces that undo has no room for.
+    pub lost: Vec<String>,
     /// Whether it stops at a question of its own.
     pub asks: bool,
     /// Whether it takes a file that is not the app's.

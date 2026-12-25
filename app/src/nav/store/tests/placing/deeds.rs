@@ -3,6 +3,7 @@
 use super::*;
 
 const PLAIN: [(&str, &[u8]); 1] = [("lantern.3dsx", b"new")];
+const NOTES: &str = "/3ds/notes.txt";
 
 /// The install sheet's lines and every fact above it.
 fn told(bench: &mut Bench) -> (Vec<String>, Vec<(String, String)>) {
@@ -19,6 +20,76 @@ fn a_deleted_start_up_file_reads_as_deleted() {
     let (told, facts) = told(&mut bench);
     assert_eq!(told[0], "Deletes a start-up file: boot.firm");
     assert_eq!(value(&facts, "Deletes start-up file"), Some("/boot.firm"));
+    assert_eq!(prompt(&mut bench).lines[0].tone, Tone::Bad);
+}
+
+/// What the facts above the sheet show in red.
+fn red(bench: &mut Bench) -> Vec<(String, String)> {
+    let Top::Properties(page) = bench.screens().0.body else { panic!("no facts above the sheet") };
+    let is_red = |row: &FactRow| matches!(row, FactRow::Fact { tone: Tone::Bad, .. });
+    paired(page.rows.rows.into_iter().filter(is_red).collect())
+}
+
+/// What the sheet's own lines show in red.
+fn red_lines(bench: &mut Bench) -> Vec<String> {
+    let own = prompt(bench).lines;
+    own.into_iter().filter(|line| line.tone == Tone::Bad).map(|line| line.text).collect()
+}
+
+#[test]
+fn a_package_and_an_archive_the_script_brings_and_removes_are_not_named() {
+    let steps = [
+        download("menu.7z", "/menu.7z"),
+        step("extractFile", &["file", "/menu.7z", "input", "^Menu.cia", "output", "/Menu.cia"]),
+        step("installCia", &["file", "/Menu.cia"]),
+        step("deleteFile", &["file", "/Menu.cia"]),
+        step("promptMessage", &["message", "Add folders?", "count", "1"]),
+        step("extractFile", &["file", "/menu.7z", "input", "^games", "output", "/games"]),
+        step("deleteFile", &["file", "/menu.7z"]),
+    ];
+    for has_old in [false, true] {
+        let mut bench = placed(&format!("store-brings-{has_old}"), &[with_steps(&steps)], &PLAIN);
+        if has_old {
+            // The run never reaches it.
+            bench.app.sd.write_all("/Menu.cia", b"mine").unwrap();
+        }
+        let (told, facts) = told(&mut bench);
+        assert!(!told.iter().any(|line| line.starts_with("Deletes")), "{told:?}");
+        let is_brought = |value: &str| value == "/Menu.cia" || value == "/menu.7z";
+        assert!(!facts.iter().any(|(_, value)| is_brought(value)), "{facts:?}");
+        assert!(red(&mut bench).is_empty() && red_lines(&mut bench).is_empty());
+    }
+}
+
+#[test]
+fn only_what_the_card_has_is_named_as_deleted_and_in_red() {
+    let steps = [step("deleteFile", &["file", NOTES]), step("rmdir", &["directory", "/3ds/old"])];
+    let mut bench = placed("store-deletes-gone", &[with_steps(&steps)], &PLAIN);
+    let (lines, facts) = told(&mut bench);
+    assert_eq!(lines, ["Writes lantern.3dsx", "Downloads from example.com"]);
+    assert!(!facts.iter().any(|(label, _)| label.starts_with("Deletes")), "{facts:?}");
+    bench.press(Key::B);
+    bench.app.sd.mkdirs("/3ds/old").unwrap();
+    bench.app.sd.write_all(NOTES, b"mine").unwrap();
+    option(&mut bench, "Install");
+    assert_eq!(red_lines(&mut bench), ["Deletes notes.txt", "Deletes a folder: old"]);
+    let named = [("Deletes", NOTES), ("Deletes folder", "/3ds/old")].map(|(label, path)| (label.into(), path.into()));
+    assert_eq!(red(&mut bench), named);
+}
+
+#[test]
+fn a_file_replaced_past_undo_is_red_and_one_undo_keeps_is_not() {
+    let mine = "/3ds/mine.3dsx";
+    let app = with_steps(&[download("lantern.3dsx", mine)]);
+    let mut bench = placed("store-replaces-for-good", &[app], &PLAIN);
+    bench.app.sd.write_all(mine, b"my own").unwrap();
+    let (kept, _) = told(&mut bench);
+    assert_eq!((kept[0].as_str(), red_lines(&mut bench).len()), ("Replaces mine.3dsx", 0));
+    bench.press(Key::B);
+    bench.app.update_settings(|settings| settings.undo_space = no_undo());
+    option(&mut bench, "Install");
+    assert_eq!(red_lines(&mut bench), ["Replaces for good: mine.3dsx"]);
+    assert_eq!(red(&mut bench), [("Replaces for good".to_string(), mine.to_string())]);
 }
 
 #[test]
@@ -83,12 +154,14 @@ fn a_move_over_a_file_replaces_it() {
 fn a_cut_names_deletions_first_and_says_that_it_goes_on() {
     let own = [
         download("lantern.3dsx", LANTERN),
-        step("deleteFile", &["file", "/3ds/notes.txt"]),
+        step("deleteFile", &["file", NOTES]),
         step("rmdir", &["directory", "/3ds/saves"]),
     ];
     let more = [script("b", &[download("b", "/b")]), script("c", &[download("c", "/c")])].concat();
     let app = Made { details: format!("{}{more}", script("a", &own)), ..lantern("") };
     let mut bench = placed("store-cut", &[app], &[]);
+    bench.app.sd.mkdirs("/3ds/saves").unwrap();
+    bench.app.sd.write_all(NOTES, b"mine").unwrap();
     let (told, facts) = told(&mut bench);
     assert_eq!(told, ["Deletes notes.txt", "More on the top screen"]);
     assert_eq!(value(&facts, "Deletes folder"), Some("/3ds/saves"));

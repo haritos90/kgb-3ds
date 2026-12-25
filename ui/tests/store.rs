@@ -8,8 +8,8 @@ use ui::canvas::record;
 use ui::font::SMALL;
 use ui::lang::Label;
 use ui::model::{
-    AddedList, Bottom, BottomScreen, Focus, Held, Key, Standing, StoreFilter, StoreItem, StoreSection, Tab, Top,
-    TopScreen, Touch,
+    AddedList, Bottom, BottomScreen, FactRow, Focus, Held, Key, Standing, StoreFilter, StoreItem, StoreSection, Tab,
+    Tone, Top, TopScreen, Touch,
 };
 use ui::palette::{DARK, Theme, ThemePalette};
 use ui::screens::{
@@ -251,6 +251,30 @@ fn a_menu_marks_the_row_or_the_whole_list() {
 /// How many pixels of `area` are drawn exactly `color`.
 fn inked(canvas: &Canvas, area: Area, color: u32) -> usize {
     pixels(canvas, area).into_iter().filter(|pixel| *pixel == packed(color)).count()
+}
+
+#[test]
+fn what_goes_is_red_from_its_label_to_its_path() {
+    // Facts begin here, and each row's height; values start past the labels.
+    let (top, pitch, label, value) = (30, 16, (16, 100), (130, 200));
+    let screen = sample_top("store-run-deletes");
+    let Top::Properties(page) = &screen.body else { panic!("no facts") };
+    for theme in Theme::ALL {
+        let colors = theme.palette();
+        let mut canvas = Canvas::new(400, 240);
+        canvas.set_palette(colors);
+        draw_top(&mut canvas, &screen);
+        let mut reds = 0;
+        for (at, row) in page.rows.rows.iter().enumerate() {
+            let FactRow::Fact { label: name, tone, .. } = row else { continue };
+            let y = top + at as i32 * pitch;
+            let red = |(x, w)| inked(&canvas, (x, y, w, pitch), colors.error) > 0;
+            let is_bad = *tone == Tone::Bad;
+            reds += usize::from(is_bad);
+            assert_eq!((red(label), red(value)), (is_bad, is_bad), "{theme:?} {name}");
+        }
+        assert!(reds > 1, "{theme:?}");
+    }
 }
 
 /// How far two packed colours lie apart.

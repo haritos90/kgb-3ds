@@ -8,9 +8,9 @@ use ui::lang::capitalized;
 use ui::model::{FactGroup, Line, Pair, Prompt, Tone};
 use ui::screens;
 
-use super::{Need, Outcome, Reading, asking, confirm, failed, of_store, unread};
+use super::{Need, Outcome, Reading, asking, confirm, failed, unread};
 use crate::language;
-use crate::nav::fact_page::group;
+use crate::nav::fact_page::{group, toned_group};
 use crate::nav::store::deeds;
 use crate::nav::store::orders::{Left, Offered, Placing, Ready, Wanted};
 
@@ -138,16 +138,16 @@ impl Every {
     #[optimize(size)]
     pub(super) fn groups(&self) -> Vec<FactGroup> {
         let goes = |(wanted, offered): (&Wanted, &Offered)| {
-            let script = Pair::new(wanted.app.clone(), offered.script.name.clone());
+            let script = (Pair::new(wanted.app.clone(), offered.script.name.clone()), Tone::Plain);
             [script].into_iter().chain(deeds::facts(&deeds::named(offered))).collect::<Vec<_>>()
         };
         let stays = |(wanted, left): (&Wanted, &Left)| Pair::new(wanted.app.clone(), reason(left));
         let waiting = self.apps.iter().filter(|_| matches!(self.ready, Reading::Waiting));
-        let waiting = waiting.map(|wanted| Pair::new(wanted.app.clone(), language::PENDING));
-        let going = waiting.chain(self.going().flat_map(goes)).collect();
+        let waiting = waiting.map(|wanted| (Pair::new(wanted.app.clone(), language::PENDING), Tone::Plain));
+        let first = toned_group(Label::StoreUpdateAll, waiting.chain(self.going().flat_map(goes)).collect());
         let first = match self.apps.first() {
-            Some(wanted) if !wanted.store.is_empty() => of_store(&wanted.store, going),
-            _ => group(Label::StoreUpdateAll, going),
+            Some(wanted) if !wanted.store.is_empty() => FactGroup { heading: wanted.store.clone(), ..first },
+            _ => first,
         };
         vec![first, group(Label::GroupLeftOut, self.left().map(stays).collect())]
     }

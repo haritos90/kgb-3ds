@@ -1,7 +1,7 @@
 //! A page of facts: its rows above, its pager below.
 
 use ui::Label;
-use ui::model::{Bottom, FactGroup, FactPage, FactRow, FileKind, Icon, List, Pager, Pair, Top, Window};
+use ui::model::{Bottom, FactGroup, FactPage, FactRow, FileKind, Icon, List, Pager, Pair, Tone, Top, Window};
 use ui::screens::{PROPERTY_ROWS, PROPERTY_WINDOW, fact_column};
 
 use super::Keys;
@@ -24,6 +24,13 @@ pub fn fact(label: Label, value: impl Into<String>) -> Pair {
 
 pub fn group(heading: Label, facts: Vec<Pair>) -> FactGroup {
     FactGroup { heading: language::string(heading), facts, ..FactGroup::default() }
+}
+
+/// The same, each fact in its tone.
+pub fn toned_group(heading: Label, facts: Vec<(Pair, Tone)>) -> FactGroup {
+    let of = |(at, (_, tone)): (usize, &(Pair, Tone))| (*tone != Tone::Plain).then_some((at, *tone));
+    let toned = facts.iter().enumerate().filter_map(of).collect();
+    FactGroup { toned, ..group(heading, facts.into_iter().map(|(fact, _)| fact).collect()) }
 }
 
 /// Up and Down step rows, Left and Right pages.

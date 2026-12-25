@@ -287,14 +287,36 @@ fn a_file_made_and_later_deleted_is_scratch() {
 }
 
 #[test]
-fn a_step_that_may_be_passed_over_makes_nothing_scratch() {
+fn a_file_that_one_answer_leaves_or_takes_is_not_scratch() {
     let skip = ("skip", &["count", "1"][..]);
     let ask = ("promptMessage", &["message", "Go on?", "count", "1"][..]);
+    let end = ("promptMessage", &["message", "Go on?", "count", "0"][..]);
     for passing in [skip, ask] {
-        for steps in [[passing, DOWNLOAD, DELETE], [DOWNLOAD, passing, DELETE], [DOWNLOAD, DELETE, passing]] {
+        for steps in [[passing, DOWNLOAD, DELETE], [DOWNLOAD, passing, DELETE]] {
             assert!(!is_scratch(&plan(&steps), "/a.cia"), "{steps:?}");
         }
+        assert!(is_scratch(&plan(&[DOWNLOAD, DELETE, passing]), "/a.cia"), "{passing:?}");
     }
+    assert!(!is_scratch(&plan(&[DOWNLOAD, end, DELETE]), "/a.cia"), "a No ends it with the file there");
+    assert!(is_scratch(&plan(&[end, DOWNLOAD, DELETE]), "/a.cia"));
+}
+
+#[test]
+fn what_a_script_brings_and_removes_around_a_question_is_scratch() {
+    let member =
+        |from: &'static str, to: &'static str| ("extractFile", vec!["file", "/a.7z", "input", from, "output", to]);
+    let steps = [
+        ("downloadRelease", vec!["repo", "a/b", "file", "a.7z", "output", "/a.7z"]),
+        member("^_menu", "/_menu"),
+        member("^Menu.cia", "/Menu.cia"),
+        ("installCia", vec!["file", "/Menu.cia"]),
+        ("deleteFile", vec!["file", "/Menu.cia"]),
+        ("promptMessage", vec!["message", "Add folders?", "count", "1"]),
+        member("^games", "/games"),
+        ("deleteFile", vec!["file", "/a.7z"]),
+    ];
+    let steps: Vec<(&str, &[&str])> = steps.iter().map(|(kind, fields)| (*kind, fields.as_slice())).collect();
+    assert_eq!(plan(&steps).effects(), [Effect::Fills("/_menu"), Effect::Fills("/games")]);
 }
 
 #[test]

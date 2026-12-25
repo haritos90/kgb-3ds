@@ -27,6 +27,8 @@ pub enum Deed {
     System,
     Deletes,
     Removes,
+    /// Replaces a file that undo has no room for.
+    Loses,
     Replaces,
     Installs,
     Writes,
@@ -34,7 +36,7 @@ pub enum Deed {
     Moves,
 }
 
-const DEEDS: [Deed; 12] = [
+const DEEDS: [Deed; 13] = [
     Deed::DeletesStart,
     Deed::DeletesSystem,
     Deed::RemovesSystem,
@@ -42,6 +44,7 @@ const DEEDS: [Deed; 12] = [
     Deed::System,
     Deed::Deletes,
     Deed::Removes,
+    Deed::Loses,
     Deed::Replaces,
     Deed::Installs,
     Deed::Writes,
@@ -57,6 +60,7 @@ impl Deed {
             Deed::DeletesSystem => Label::PlanDeletesSystem,
             Deed::Start => Label::PlanStartFiles,
             Deed::System => Label::PlanSystemFiles,
+            Deed::Loses => Label::PlanLoses,
             Deed::Replaces => Label::PlanReplaces,
             Deed::Deletes => Label::PlanDeletes,
             Deed::Removes | Deed::RemovesSystem => Label::PlanRemoves,
@@ -74,6 +78,7 @@ impl Deed {
             Deed::DeletesSystem => Label::FactDeletesSystem,
             Deed::Start => Label::FactStartFile,
             Deed::System => Label::FactSystemFile,
+            Deed::Loses => Label::FactLoses,
             Deed::Replaces => Label::FactReplaces,
             Deed::Deletes => Label::FactDeletes,
             Deed::Removes | Deed::RemovesSystem => Label::FactDeletesFolder,
@@ -87,6 +92,16 @@ impl Deed {
     /// Whether it reaches start-up or system files.
     fn is_warning(self) -> bool {
         self <= Deed::System
+    }
+
+    /// Red for what goes, a warning for what starts the console.
+    fn tone(self) -> Tone {
+        match self {
+            Deed::DeletesStart | Deed::DeletesSystem | Deed::RemovesSystem => Tone::Bad,
+            Deed::Deletes | Deed::Removes | Deed::Loses => Tone::Bad,
+            Deed::Start | Deed::System => Tone::Warn,
+            Deed::Replaces | Deed::Installs | Deed::Writes | Deed::Unpacks | Deed::Moves => Tone::Plain,
+        }
     }
 }
 
@@ -153,23 +168,23 @@ pub fn named(offered: &Offered) -> Vec<Change<'_>> {
     [warned, taken].concat()
 }
 
-/// What `effect` changes; a file among `there` is replaced.
+/// What `effect` changes on the card that `offered` was read from.
 #[optimize(size)]
-fn changed<'a>(effect: Effect<'a>, there: &[String]) -> Vec<Change<'a>> {
-    let is_there = |path: &str| there.iter().any(|own| paths::is_same(own, path));
+fn changed<'a>(effect: Effect<'a>, offered: &Offered) -> Vec<Change<'a>> {
+    let has = |among: &[String], path: &str| among.iter().any(|own| paths::is_same(own, path));
+    let is_there = |path: &str| has(&offered.there, path);
+    let replaces = |path: &str| if has(&offered.lost, path) { Deed::Loses } else { Deed::Replaces };
     let one = |deed, path| vec![Change { deed, path, to: None }];
     match effect {
-        Effect::Covers(path) => one(if is_there(path) { Deed::Replaces } else { Deed::Writes }, path),
+        Effect::Deletes(path) | Effect::Removes(path) if has(&offered.absent, path) => Vec::new(),
+        Effect::Covers(path) => one(if is_there(path) { replaces(path) } else { Deed::Writes }, path),
+        Effect::Fills(path) if has(&offered.lost, path) => one(Deed::Loses, path),
         Effect::Fills(path) => one(Deed::Unpacks, path),
         Effect::Deletes(path) => one(Deed::Deletes, path),
         Effect::Removes(path) => one(Deed::Removes, path),
         Effect::Moves { from, to } => {
             let moved = Change { deed: Deed::Moves, path: from, to: Some(to) };
-            is_there(to)
-                .then_some(Change { deed: Deed::Replaces, path: to, to: None })
-                .into_iter()
-                .chain([moved])
-                .collect()
+            is_there(to).then(|| Change { deed: replaces(to), path: to, to: None }).into_iter().chain([moved]).collect()
         }
     }
 }
@@ -188,7 +203,7 @@ pub fn changes(offered: &Offered) -> Vec<Change<'_>> {
         let is_same = |own: &Change| own.deed <= Deed::RemovesSystem && paths::is_same(own.path, change.path);
         is_deletion && warned.iter().any(is_same)
     };
-    let effects = plan.effects().into_iter().flat_map(|effect| changed(effect, &offered.there));
+    let effects = plan.effects().into_iter().flat_map(|effect| changed(effect, offered));
     let plain: Vec<Change> = effects.filter(|change| !is_told(change)).chain(packages).collect();
     let mut all = [warned, plain].concat();
     all.sort_by_key(|change| change.deed);
@@ -213,22 +228,25 @@ pub fn lines(changes: &[Change<'_>]) -> Vec<Line> {
             return None;
         }
         Some(if deed.is_warning() {
-            Line::alone(screens::naming_all(deed.line(), &named, language::current()), Tone::Warn)
+            Line::alone(screens::naming_all(deed.line(), &named, language::current()), deed.tone())
         } else {
-            Line::alone(screens::naming(deed.line(), &named, named.len(), language::locale()), Tone::Plain)
+            Line::alone(screens::naming(deed.line(), &named, named.len(), language::locale()), deed.tone())
         })
     };
     DEEDS.into_iter().filter_map(line).collect()
 }
 
-/// A fact per change, its kind named once.
+/// A fact per change with its tone, its kind named once.
 #[optimize(size)]
-pub fn facts(changes: &[Change<'_>]) -> Vec<Pair> {
+pub fn facts(changes: &[Change<'_>]) -> Vec<(Pair, Tone)> {
     let value = |change: &Change| match change.to {
         Some(to) => language::fill(Label::JobVersionChange, &[change.path, to]),
         None => change.path.to_string(),
     };
-    let each = |deed: Deed| listed(deed.fact(), changes.iter().filter(move |change| change.deed == deed).map(value));
+    let each = |deed: Deed| {
+        let own = changes.iter().filter(move |change| change.deed == deed).map(value);
+        listed(deed.fact(), own).into_iter().map(move |fact| (fact, deed.tone()))
+    };
     DEEDS.into_iter().flat_map(each).collect()
 }
 

@@ -2358,6 +2358,7 @@ plan_deletes_system	BODY	260	37	Deletes a system file: {}|Deletes system files: 
 plan_start_files	BODY	260	37	Changes a start-up file: {}|Changes start-up files: {}
 plan_system_files	BODY	260	37	Changes a system file: {}|Changes system files: {}
 plan_replaces	BODY	260	37	Replaces {}
+plan_loses	BODY	260	37	Replaces for good: {}
 plan_changes_game	BODY	260	37	Changes the game {}
 plan_deletes	BODY	260	37	Deletes {}
 plan_removes	BODY	260	37	Deletes a folder: {}|Deletes folders: {}
@@ -2387,6 +2388,7 @@ fact_deletes_system	SMALL	133	22	Deletes system file
 fact_start_file	SMALL	133	22	Start-up file
 fact_system_file	SMALL	133	22	System file
 fact_replaces	SMALL	133	22	Replaces
+fact_loses	SMALL	133	22	Replaces for good
 fact_deletes	SMALL	133	22	Deletes
 fact_deletes_folder	SMALL	133	22	Deletes folder
 fact_installs	SMALL	133	22	Installs

@@ -10,7 +10,7 @@ use ui::screens;
 use super::{Need, Outcome, Reading, asking, confirm, failed, of_store, unread};
 use crate::language;
 use crate::nav::Keys;
-use crate::nav::fact_page::{fact, group};
+use crate::nav::fact_page::{fact, group, toned_group};
 use crate::nav::store::card::known;
 use crate::nav::store::deeds;
 use crate::nav::store::orders::{Offer, Offered, Shared, Wanted};
@@ -44,7 +44,8 @@ fn script_groups(offered: &Offered, is_added: bool) -> Vec<FactGroup> {
         let other = if path.is_empty() { app.clone() } else { format!("{app} · {path}") };
         fact(Label::GroupApp, other)
     });
-    vec![group(Label::GroupPlan, deeds::facts(&changes).into_iter().chain(shared).chain(hosts).collect())]
+    let others = shared.into_iter().chain(hosts).map(|fact| (fact, Tone::Plain));
+    vec![toned_group(Label::GroupPlan, deeds::facts(&changes).into_iter().chain(others).collect())]
 }
 
 impl Run {
@@ -143,11 +144,13 @@ impl Run {
     /// Under the rows: warnings, the extra question, what is done.
     #[optimize(size)]
     fn lines(&self, offered: &Offered) -> Vec<Line> {
-        let done = match &offered.script.plan {
-            Err(fault) => failed(fault),
-            Ok(_) => deeds::lines(&deeds::changes(offered)).into_iter().chain(hosts(offered)).collect(),
+        let (warnings, done): (Vec<Line>, Vec<Line>) = match &offered.script.plan {
+            Err(fault) => (Vec::new(), failed(fault)),
+            Ok(_) => {
+                let done = deeds::lines(&deeds::changes(offered)).into_iter().chain(hosts(offered));
+                done.partition(|line| matches!(line.tone, Tone::Bad | Tone::Warn))
+            }
         };
-        let (warnings, done): (Vec<Line>, Vec<Line>) = done.into_iter().partition(|line| line.tone == Tone::Warn);
         let (others, from) = self.origins(offered);
         let all = others.into_iter().chain(warnings).chain(self.extra.clone());
         let mut all: Vec<Line> = all.chain(from).chain(done).collect();
