@@ -225,7 +225,8 @@ fn update_all_names_the_folder_too() {
     put(&mut bench, &[PROGRAM]);
     option(&mut bench, "Update all");
     let sheet = prompt(&mut bench);
-    assert_eq!(sheet.title, "Update 3 apps?");
+    let button = sheet.confirm.as_ref().map(|yes| yes.label.as_str());
+    assert_eq!((sheet.title.as_str(), button), ("Update 3 apps?", Some("Replace")));
     assert_eq!(lines(&sheet)[..2], [TOLD, "Undo puts them back"]);
     assert_eq!(value(&every_fact(&mut bench), "Not put there by KGB"), Some("/_ds/LanternSync"));
 }

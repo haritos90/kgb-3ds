@@ -264,6 +264,12 @@ fn update_all_by_hand() -> BottomScreen {
     update_many(vec![replaced, muted(named(Label::PlanLeftOut, &["Cedar Chat"]))], Label::ButtonUpdate)
 }
 
+/// One of the apps fills a folder no store placed.
+fn update_all_unplaced() -> BottomScreen {
+    let left = muted(named(Label::PlanLeftOut, &["Cedar Chat"]));
+    update_many(unplaced_lines(true).into_iter().chain([left]).collect(), Label::ButtonReplace)
+}
+
 fn update_all_unread() -> BottomScreen {
     let cause = Line::alone(capital(Label::ErrorSecureFailed), Tone::Bad);
     update_many(vec![cause, muted(capital(Label::FixRetryLater))], Label::ButtonTryAgain)
@@ -463,6 +469,7 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         ("store-run-unread", unread(true)),
         ("store-update-all", update_all()),
         ("store-update-all-by-hand", update_all_by_hand()),
+        ("store-update-all-unplaced", update_all_unplaced()),
         ("store-update-all-none", update_none()),
         ("store-update-all-unread", update_all_unread()),
     ]

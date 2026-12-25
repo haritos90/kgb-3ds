@@ -132,7 +132,9 @@ impl Every {
         }
         let lines = deeds::lines(&changes).into_iter().chain(left).collect();
         let lines = screens::sheet_lines(lines, language::current());
-        Prompt { lines, confirm: Some(confirm(Label::ButtonUpdate)), ..asked }
+        let replaces = self.going().any(|(_, offered)| !offered.agreed.folders.is_empty());
+        let button = if replaces { Label::ButtonReplace } else { Label::ButtonUpdate };
+        Prompt { lines, confirm: Some(confirm(button)), ..asked }
     }
 
     #[optimize(size)]
