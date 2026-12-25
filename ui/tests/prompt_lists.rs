@@ -1,4 +1,4 @@
-//! Lists in a prompt use the screen and answer a finger.
+//! Lists in a prompt use the screen; rows answer touch.
 #![expect(clippy::unwrap_used, reason = "a failure here stops the run")]
 
 mod support;

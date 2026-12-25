@@ -295,7 +295,7 @@ impl Touched {
         1 << self as u8
     }
 
-    /// What `path` is after `step`; `is_file` when no folder stands there.
+    /// What `path` is after `step`; `is_file` unless a folder.
     fn after(self, step: &Step, path: &str, is_file: bool) -> Touched {
         let is_read = is_file && step.reads().is_some_and(|read| paths::is_same(read, path));
         let now = if self == Touched::Filled && is_read { Touched::Made } else { self };
@@ -338,7 +338,7 @@ impl Plan {
         names.find_map(|path| place::refusal(path, from.is_signed())).map_or(Ok(()), Err)
     }
 
-    /// The steps that may follow `at`; the end is one past the last.
+    /// The steps that may follow `at`, the end included.
     fn follows(&self, at: usize) -> [usize; 2] {
         let (next, end) = (at + 1, self.steps.len());
         let past = |passed: usize| next.saturating_add(passed).min(end);
@@ -350,11 +350,11 @@ impl Plan {
         }
     }
 
-    /// Whether `path` is made once and deleted once by every run that touches it.
+    /// Whether each run touching `path` makes, then deletes it.
     #[optimize(size)]
     fn is_scratch(&self, path: &str) -> bool {
         let is_file = is_packed(path) && !self.folders.contains(&folded(path));
-        // What the path may be before each step, whatever was answered.
+        // What `path` may be before each step, whatever the answers.
         let mut before = vec![0u8; self.steps.len() + 1];
         before[0] = Touched::Never.bit();
         for (at, step) in self.steps.iter().enumerate() {
@@ -367,7 +367,7 @@ impl Plan {
         before[self.steps.len()] & !Touched::Never.bit() == Touched::Scratch.bit()
     }
 
-    /// Paths, folded, that a run makes and deletes again, and nothing else.
+    /// Folded paths that every run makes and deletes again.
     fn scratches(&self) -> HashSet<String> {
         let mut paths = self.deleted_from(0);
         paths.retain(|path| self.is_scratch(path));

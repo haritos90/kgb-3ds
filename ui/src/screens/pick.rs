@@ -14,7 +14,7 @@ use crate::model::{Line, Prompt, Tone, Touch};
 use crate::text::Text;
 
 const PAD: i32 = sheet::CHOICES_CRAMPED.pad;
-/// Rows shown together, and the rows of text under so many.
+/// Rows shown together, and the text rows under them.
 const MOST_ROWS: usize = 5;
 const LINE_ROWS: [i32; MOST_ROWS] = [4, 3, 3, 3, 2];
 /// Blocks a gap parts: title, name, rows, lines, buttons.
@@ -36,18 +36,18 @@ pub(super) fn is_wanted(prompt: &Prompt) -> bool {
     !prompt.picks().is_empty()
 }
 
-/// Rows in view of `total`, and the rows of text under them.
+/// Rows in view of `total`, and text rows under them.
 fn room(total: usize, needed: i32) -> (usize, i32) {
     let shown = total.clamp(1, MOST_ROWS);
     let most = LINE_ROWS[shown - 1];
-    // A long list scrolls anyway: one of its rows gives way.
+    // A long list scrolls anyway, so one row gives way.
     if shown == MOST_ROWS && needed > most { (shown - 1, LINE_ROWS[shown - 2]) } else { (shown, most) }
 }
 
 /// The leading `lines` that fit under `choices` rows.
 pub fn pick_lines(choices: usize, lines: Vec<Line>, language: Language) -> Vec<Line> {
     let warned: Vec<Line> = lines.iter().filter(|line| matches!(line.tone, Tone::Bad | Tone::Warn)).cloned().collect();
-    // Only warnings take a row's place, and what cuts them says so.
+    // Only warnings take a row's place.
     let needed = flow(&warned, ALL_ROWS).rows() + i32::from(warned.len() < lines.len());
     leading(lines, room(choices, needed).1, language)
 }
@@ -58,7 +58,7 @@ fn content((shown, text_rows): (usize, i32)) -> i32 {
     fixed + choose::rows_high(shown) + text_rows * LINE_PITCH
 }
 
-/// The height of a card of `total` rows, whatever its text.
+/// The height of a card of `total` rows, any text.
 fn height(total: usize) -> i32 {
     let content = content(room(total, 0));
     let tall = if content + GAPS * LEAST_GAP <= sheet::TALL_HEIGHT {

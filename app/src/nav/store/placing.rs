@@ -4,33 +4,221 @@ use std::io::{self, Read};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use server::card::dirs;
 use server::failure::{Failure, Fault};
 use server::homebrew::check;
 use server::homebrew::fetch::{DATA_BASE, Trust};
+use server::paths;
 use server::platform::Fs;
 use server::state::{Note, Reach, State};
 use server::storage::STORE_FILE;
 use server::store::details::{Details, MOST_FILE_BYTES, Script};
 use server::store::homebrew::Apps;
-use server::store::note::{Installed, Noted, Origin, Placed};
+use server::store::note::{Installed, Noted, Origin, Owned, Placed, every_file};
 use server::store::noted::shows_program;
+use server::store::place;
 use server::store::removal::Removal;
-use server::store::script::{Effect, Plan};
+use server::store::script::{Effect, Plan, Step};
 use server::store::sources::Sources;
 use server::store::sources::clash::Clashing;
 use server::store::sources::order::hosts;
 use server::store::sources::standing::{Clash, Console, Here};
 use server::store::{Agreed, Store};
 use server::titles::found::Proof;
+use server::titles::homebrew;
 use server::toast::Toast;
-use server::undo::Allowance;
+use server::undo::{Allowance, Item, Kind};
 
-use super::claims::{Claims, is_formed, places};
-use super::orders::{Leaves, Left, Offer, Offered, Ready, Shared, Told, Trace, Wanted};
+use super::orders::{Leaves, Left, Offer, Offered, Ready, Shared, Told, Trace, Wanted, fills, footprint, places};
 use super::sheet::{Found, Need};
 use crate::app::StoreOpener;
 use crate::nav::Refusals;
 use crate::platform::{Download, Platform};
+
+/// What one app and all others have on the card.
+pub struct Claims<'a> {
+    pub fs: &'a dyn Fs,
+    /// What `wanted`'s own runs placed.
+    pub own: Owned<'a>,
+    /// Whether any run of `wanted` is noted.
+    is_noted: bool,
+    others: Vec<&'a Installed>,
+    /// What undo still takes.
+    pub room: Allowance,
+}
+
+impl<'a> Claims<'a> {
+    pub fn new(fs: &'a dyn Fs, noted: &'a Noted, wanted: &'a Wanted, room: Allowance) -> Claims<'a> {
+        let is_own = |run: &&Installed| run.is_of(&wanted.origin, &wanted.app);
+        let others = noted.all().filter(|run| !is_own(run)).collect();
+        let is_noted = noted.all().any(|run| is_own(&run));
+        Claims { fs, own: Owned::new(noted, &wanted.origin, &wanted.app), is_noted, others, room }
+    }
+
+    /// Whether the app's runs placed `path`, or `by_hand` names it.
+    fn is_own(&self, path: &str, by_hand: &[Item]) -> bool {
+        self.own.holds(self.fs, path, &Placed::default()) || by_hand.iter().any(|file| paths::is_same(&file.path, path))
+    }
+
+    /// Whether to believe that the file `path` is `wanted`'s.
+    fn is_believed(&self, wanted: &Wanted, plan: &Plan, path: &str) -> bool {
+        // An added store can name any file of the card.
+        let is_new = || self.is_noted && !self.own.files().any(|file| paths::is_same(&file.path, path));
+        wanted.origin.is_signed() || (place::is_program(path) && footprint(plan, path) && !is_new())
+    }
+
+    /// The program that shows `wanted` here, and its side files.
+    #[optimize(size)]
+    fn by_hand(&self, wanted: &Wanted, plan: &Plan) -> Vec<Item> {
+        let mut files = Vec::new();
+        for proof in &wanted.proofs {
+            let (Proof::Scanned(path) | Proof::Path(path)) = proof else { continue };
+            if !self.is_believed(wanted, plan, path) {
+                continue;
+            }
+            let Some(program) = self.fs.stat(path).ok().filter(|found| !found.is_folder) else { continue };
+            files.push(Item::stored(Kind::Replaced, path, false, program.size));
+            let beside = homebrew::side_files(self.fs, path);
+            files.extend(beside.iter().map(|side| Item::stored(Kind::Replaced, &side.path, false, side.size)));
+        }
+        files.retain(|file| !self.is_own(&file.path, &[]));
+        files
+    }
+
+    /// Whether something else of the card's goes with `path`.
+    fn is_others(&self, path: &str, by_hand: &[Item]) -> bool {
+        match self.fs.stat(path) {
+            Ok(found) if found.is_folder => !every_file(self.fs, path, |path| self.is_own(path, by_hand)),
+            Ok(_) => !self.is_own(path, by_hand),
+            Err(error) => error.kind() != io::ErrorKind::NotFound,
+        }
+    }
+
+    /// Whether `plan` takes a file that is not the app's.
+    #[optimize(size)]
+    pub fn loses(&self, plan: &Plan, by_hand: &[Item]) -> bool {
+        let is_others = |path| self.is_others(path, by_hand);
+        plan.effects().iter().any(|effect| match *effect {
+            Effect::Covers(path) | Effect::Deletes(path) | Effect::Removes(path) => is_others(path),
+            Effect::Moves { from, to } => is_others(from) || is_others(to),
+            // Only the run knows what else an archive brings.
+            Effect::Fills(path) => match self.fs.stat(path) {
+                Ok(found) if !found.is_folder => is_others(path),
+                _ => self.has_changed(path, by_hand),
+            },
+        })
+    }
+
+    /// Whether an archive goes where a found program keeps more.
+    fn meets_others(&self, plan: &Plan, by_hand: &[Item]) -> bool {
+        plan.effects().iter().any(|effect| {
+            let Effect::Fills(into) = *effect else { return false };
+            by_hand.iter().filter_map(|file| homebrew::folder_of(&file.path)).any(|own| {
+                let inner = if paths::is_inside(own, into) { into } else { own };
+                fills(into, inner) && self.is_others(inner, by_hand)
+            })
+        })
+    }
+
+    /// Whether a noted file in `folder` is another now.
+    fn has_changed(&self, folder: &str, by_hand: &[Item]) -> bool {
+        let is_inside = |path: &str| folder == "/" || paths::is_inside(folder, path);
+        let mut files = self.own.files().map(|file| file.path.as_str()).filter(|path| is_inside(path));
+        files.any(|path| !self.is_own(path, by_hand) && self.fs.stat(path).is_ok())
+    }
+
+    /// Others' files that `effects` replace and undo cannot keep.
+    #[optimize(size)]
+    pub fn lost(&self, effects: &[Effect<'_>]) -> Vec<String> {
+        let (mut room, mut lost) = (self.room, Vec::new());
+        for effect in effects {
+            let (Effect::Covers(path) | Effect::Fills(path) | Effect::Moves { to: path, .. }) = *effect else {
+                continue;
+            };
+            let Some(old) = self.fs.stat(path).ok().filter(|found| !found.is_folder) else { continue };
+            if !room.takes(&Item::stored(Kind::Replaced, path, false, old.size)) && !self.is_own(path, &[]) {
+                lost.push(path.into());
+            }
+        }
+        lost
+    }
+
+    /// The app's folder, shown by `proof`, that unpacking fills.
+    fn own_folder<'p>(&self, into: &'p str, proof: &'p Proof) -> Option<&'p str> {
+        let (Proof::Scanned(path) | Proof::Path(path)) = proof else { return None };
+        let is_shared = into == "/" || paths::is_same(into, dirs::HOMEBREW);
+        let own = if is_shared { homebrew::folder_of(path).filter(|own| fills(into, own)) } else { Some(into) };
+        let holds = |own: &&str| paths::is_inside(own, path) && self.fs.stat(path).is_ok_and(|found| !found.is_folder);
+        // The note already tells of files a store placed.
+        let is_noted = |own: &str| self.own.files().any(|file| paths::is_inside(own, &file.path));
+        own.filter(holds).filter(|own| !place::is_guarded(own) && !is_noted(own))
+    }
+
+    /// The app's folders `effects` fill that no store placed.
+    #[optimize(size)]
+    pub fn unplaced(&self, wanted: &Wanted, effects: &[Effect<'_>]) -> Vec<String> {
+        let mut found: Vec<String> = Vec::new();
+        // An added store can name any file of the card.
+        for proof in wanted.proofs.iter().filter(|_| wanted.origin.is_signed()) {
+            for effect in effects {
+                if let Effect::Fills(into) = *effect
+                    && let Some(own) = self.own_folder(into, proof)
+                    && !found.iter().any(|known| paths::is_same(known, own))
+                {
+                    found.push(own.into());
+                }
+            }
+        }
+        found
+    }
+
+    /// Whether the card has nothing at `path`; false when unreadable.
+    pub fn is_absent(&self, path: &str) -> bool {
+        self.fs.stat(path).is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
+    }
+
+    /// Whether `plan` stops at a question that no sheet answers.
+    pub fn asks(&self, plan: &Plan) -> bool {
+        plan.steps.iter().any(|step| matches!(step, Step::Ask { .. }))
+            || plan.effects().iter().any(|effect| matches!(effect, Effect::Removes(path) if self.is_others(path, &[])))
+    }
+
+    /// Whether `own` runs without a question, undo having `room`.
+    #[optimize(size)]
+    pub fn allows(&self, own: &mut Offered, wanted: &Wanted, room: &mut Allowance) -> bool {
+        let Ok(plan) = &own.script.plan else { return true };
+        let by_hand = self.by_hand(wanted, plan);
+        if (own.takes_others && self.loses(plan, &by_hand)) || self.meets_others(plan, &by_hand) {
+            return false;
+        }
+        let is_taken = own.takes_others || by_hand.iter().any(|file| footprint(plan, &file.path));
+        if !is_taken {
+            return true;
+        }
+        let mut left = *room;
+        let is_kept = by_hand.iter().all(|file| left.takes(file));
+        if is_kept {
+            (*room, own.by_hand) = (left, by_hand);
+        }
+        is_kept
+    }
+
+    /// Another app that has a file where `effect` changes one.
+    #[optimize(size)]
+    pub fn sharing(&self, effect: Effect<'_>) -> Option<Shared> {
+        let (taken, put) = match effect {
+            Effect::Deletes(path) | Effect::Removes(path) => (Some(path), None),
+            Effect::Covers(path) | Effect::Fills(path) => (None, Some(path)),
+            Effect::Moves { from, to } => (Some(from), Some(to)),
+        };
+        // A new copy of a file of both serves both.
+        let put = put.filter(|path| !self.is_own(path, &[]));
+        self.others.iter().find_map(|run| {
+            let path = taken.into_iter().chain(put).find(|path| run.placed.holds(path))?;
+            Some(Shared { app: run.app.clone(), path: path.into() })
+        })
+    }
+}
 
 impl Offered {
     /// `script` checked for `origin`, its files looked for.
@@ -114,41 +302,6 @@ impl Offer {
         // No other script stands in for a noted one.
         let known = noted.map_or_else(only, |(at, offered)| offered.plan().is_some().then_some(at));
         Offer { known, before: details.before.clone(), scripts }
-    }
-
-    /// The script for `wanted`'s own form, without a choice.
-    #[optimize(size)]
-    fn sure(self, wanted: &Wanted) -> Result<Offered, Left> {
-        let first = self.first();
-        let Offer { mut scripts, before, known } = self;
-        let mains = || scripts.iter().filter(|offered| !offered.is_add_on());
-        let at = match known {
-            Some(at) => at,
-            // A script that cannot run may be the installed one.
-            None => match mains().find_map(|offered| offered.script.plan.clone().err()) {
-                Some(fault) => return Err(Left::Fault(fault)),
-                None if mains().next().is_none() && !scripts.is_empty() => return Err(Left::Choice),
-                // A file that an added store names proves little.
-                None if mains().count() > 1 || !wanted.origin.is_signed() => return Err(Left::Choice),
-                None => first,
-            },
-        };
-        if at >= scripts.len() {
-            return Err(Left::NotOffered);
-        }
-        let own = scripts.swap_remove(at);
-        let is_same_form = |proof| own.plan().is_some_and(|plan| is_formed(plan, proof));
-        if known.is_none() && !wanted.proofs.iter().any(is_same_form) {
-            return Err(Left::Form);
-        }
-        if before.is_some_and(|words| !words.trim().is_empty()) {
-            return Err(Left::Note);
-        }
-        match &own.shares_with {
-            Some(other) => Err(Left::Shares(other.app.clone())),
-            None if own.asks => Err(Left::Choice),
-            None => Ok(own),
-        }
     }
 }
 

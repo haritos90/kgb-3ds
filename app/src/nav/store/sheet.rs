@@ -187,7 +187,7 @@ impl Sheet {
         }
     }
 
-    /// Whether B says a No that only the console may say.
+    /// Whether B says a No that no page may.
     pub fn asks_console(&self) -> bool {
         match &self.kind {
             Kind::Asked(asked) => asked.is_for_console(),
@@ -262,7 +262,7 @@ impl Sheet {
         matches!(&self.kind, Kind::Asked(asked) if asked.is_over())
     }
 
-    /// Whether B says No to a question, where leaving is another key.
+    /// Whether B says No, and another key leaves.
     fn is_asking(&self) -> bool {
         matches!(&self.kind, Kind::Run(run) if run.is_asking())
     }
@@ -310,7 +310,7 @@ impl Sheet {
         outcome
     }
 
-    /// B answers a store's or a run's question No, unless it was held.
+    /// B answers a question No, unless it was held.
     fn left(&mut self, is_guarded: bool) -> Outcome {
         match &mut self.kind {
             Kind::Asked(_) if is_guarded => Outcome::Stay,

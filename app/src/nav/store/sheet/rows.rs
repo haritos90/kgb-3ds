@@ -1,4 +1,4 @@
-//! The rows of an install's question: one script of several, and add-ons.
+//! The rows of an install's question: scripts and add-ons.
 
 use ui::Label;
 use ui::model::{Choice, Key, PICK_KEY, Tone};
@@ -7,7 +7,7 @@ use crate::language;
 use crate::nav::Keys;
 use crate::nav::store::orders::{Offer, Offered, add_on};
 
-/// What a row stands for; scripts by their place in the offer.
+/// What a row stands for; scripts by their offered place.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Kind {
     /// One of the scripts that install the app.
@@ -57,7 +57,7 @@ pub struct Rows {
 }
 
 impl Rows {
-    /// The rows of `offer`; an installed app may stay as it is.
+    /// The rows of `offer`; an installed app may stay.
     #[optimize(size)]
     pub fn of(offer: &Offer, is_installed: bool) -> Rows {
         let (first, scripts) = (offer.first(), &offer.scripts);
@@ -84,7 +84,7 @@ impl Rows {
         self.rows.iter().any(|row| row.kind.is_add_on())
     }
 
-    /// The chosen scripts as they run: the app's own, then its add-ons.
+    /// The chosen scripts as they run, the app's own first.
     pub fn chosen(&self) -> impl Iterator<Item = usize> {
         self.rows.iter().filter(|row| row.is_on).filter_map(|row| row.kind.script())
     }
@@ -102,7 +102,7 @@ impl Rows {
         chosen.peek().is_some() && chosen.all(|row| row.is_open) && (has_answer || !has_mains)
     }
 
-    /// The refused script the pad is on, when the pad alone picks nothing.
+    /// The refused script the pad rests on without picking it.
     pub fn refused(&self) -> Option<usize> {
         self.rows.get(self.at).filter(|row| !row.is_open && !row.is_on).and_then(|row| row.kind.script())
     }
@@ -125,7 +125,7 @@ impl Rows {
         }
     }
 
-    /// Flips an add-on, or picks the row at `at` instead of its like.
+    /// Flips the add-on at `at`, or picks that script.
     fn pick(&mut self, at: usize) -> bool {
         let is_mixed = self.has_add_ons();
         let Row { kind, is_on, is_open } = &mut self.rows[at];

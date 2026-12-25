@@ -54,7 +54,7 @@ impl Work<'_, '_> {
         self.order.named.iter().any(|named| paths::is_same(named, path) || paths::is_inside(named, path))
     }
 
-    /// Drops what the sheet told an archive writes over; never a store's file.
+    /// Drops files the sheet told of; never a store's file.
     pub(super) fn drop_agreed(&self, found: &mut Found) {
         if self.order.origin.is_signed() {
             found.retain(|(from, held)| held.holder.is_some() || !self.order.agreed.covers(from));
@@ -123,7 +123,7 @@ impl Work<'_, '_> {
         Ok(lost)
     }
 
-    /// Whether steps from `at` on neither move nor delete the file at `path`.
+    /// Whether no step from `at` on moves or deletes `path`.
     fn stays_in_place(&self, at: usize, path: &str) -> bool {
         let holds = |folder: &str| paths::is_same(folder, path) || paths::is_inside(folder, path);
         !self.order.plan.steps.iter().skip(at).any(|step| match step {

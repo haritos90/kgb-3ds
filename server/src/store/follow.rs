@@ -43,9 +43,9 @@ pub struct Held {
 /// Files of others that a question is about.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Theirs {
-    /// At most `MOST_LISTED`: one of each app, then those that are lost.
+    /// At most `MOST_LISTED`: one of each app, then lost ones.
     pub first: Vec<Held>,
-    /// How many there are, and how many of them stores placed.
+    /// How many there are, and how many stores placed.
     pub count: usize,
     pub placed: usize,
     /// How many of them undo could not bring back.

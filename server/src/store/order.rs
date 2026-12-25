@@ -1,28 +1,28 @@
-//! A script to run, and what its sheet said of the card.
+//! A script to run, and what its sheet told.
 
 use super::note::Origin;
 use super::place;
 use super::script::Plan;
 use crate::paths;
 
-/// Folders whose files an archive may write over, as the sheet told.
+/// Folders the sheet named, which an archive may write over.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Agreed {
-    /// The app's own folders, with files there that no store placed.
+    /// The app's own folders, holding files no store placed.
     pub folders: Vec<String>,
     /// Files that show other apps on the card.
     pub beside: Vec<String>,
 }
 
 impl Agreed {
-    /// Whether the sheet spoke of the file at `path`; never a guarded one.
+    /// Whether the sheet told of `path`; never a guarded file.
     pub(super) fn covers(&self, path: &str) -> bool {
         self.folders.iter().any(|folder| paths::is_inside(folder, path))
             && !place::is_guarded(path)
             && !self.is_beside(path)
     }
 
-    /// Whether `path` is another app's, or lies in that app's own folder.
+    /// Whether `path` is another app's, or in its folder.
     fn is_beside(&self, path: &str) -> bool {
         self.beside.iter().any(|file| {
             let own = paths::parent(file);
@@ -45,7 +45,7 @@ pub struct Order {
     pub plan: Plan,
     /// Files and folders of others that its sheet named.
     pub named: Vec<String>,
-    /// What its sheet told of files that only the archive names.
+    /// What its sheet told of files only the archive names.
     pub agreed: Agreed,
     /// Titles that the signed table gives the app.
     pub ids: Vec<u64>,

@@ -57,7 +57,7 @@ fn names(of: &Listed, tone: Tone) -> Vec<Line> {
     [start_names, others].into_iter().filter(|line| !line.is_empty()).map(|line| Line::alone(line, tone)).collect()
 }
 
-/// Each path that goes, in full and in red, then how many more there are.
+/// Each path that goes, in red, then how many more.
 fn going(label: Label, of: &Listed) -> FactGroup {
     let paths = listed(label, of.first.iter().cloned().chain(more(of.count, of.first.len())));
     toned_group(Label::GroupGoes, paths.into_iter().map(|path| (path, Tone::Bad)).collect())
@@ -111,7 +111,7 @@ fn lost(files: usize, count: usize) -> Option<Line> {
     (files > 0).then(|| Line::alone(language::counted(label, files), Tone::Bad))
 }
 
-/// A script of `app` over files that are not its app's.
+/// A script of `app` over files not its own.
 #[optimize(size)]
 fn changing(theirs: &Theirs, app: &str) -> Wording {
     let Theirs { first, count, placed, lost: gone, is_replaced } = theirs;

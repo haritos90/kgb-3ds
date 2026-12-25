@@ -97,7 +97,7 @@ impl Allowance {
         Ok(Allowance { bytes, items: if held().count() < ENTRIES_MAX { items } else { 0 } })
     }
 
-    /// Whether it takes nothing at all, as while undo is off.
+    /// Whether it takes nothing, as while undo is off.
     pub fn is_empty(&self) -> bool {
         self.bytes == 0 || self.items == 0
     }

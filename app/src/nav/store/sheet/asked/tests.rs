@@ -13,7 +13,7 @@ use crate::nav::tests::{answer, pass_guard};
 use crate::remote::Source;
 use crate::tests::{Bench, Fake, OWN, Served, answered, card, package, wait_until};
 
-/// Two files of another store's app; undo cannot keep the first `lost`.
+/// Two files of another app, the first `lost` past undo.
 fn theirs(lost: usize) -> Theirs {
     let holder = Some(Holder { origin: Origin::Added("1".into()), app: "Cedar Chat".into() });
     let held = |(at, path): (usize, &str)| Held { path: path.into(), holder: holder.clone(), is_lost: at < lost };

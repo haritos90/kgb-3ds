@@ -28,7 +28,7 @@ pub struct Run {
     extra: Option<Line>,
     offer: Reading<Offer>,
     rows: Rows,
-    /// The answers each chosen script has so far, once it was confirmed.
+    /// Each chosen script's answers so far, once confirmed.
     answers: Option<Vec<Vec<bool>>>,
 }
 
@@ -63,7 +63,7 @@ fn script_groups(chosen: &[&Offered], is_added: bool) -> Vec<FactGroup> {
     vec![toned_group(Label::GroupPlan, deeds::facts(&changes).into_iter().chain(others).collect())]
 }
 
-/// The name of each chosen script, and how much it downloads.
+/// Each chosen script's name and download size.
 #[optimize(size)]
 fn downloads(chosen: &[&Offered]) -> Vec<Pair> {
     if let [only] = chosen {
@@ -129,7 +129,7 @@ impl Run {
         })
     }
 
-    /// Moves among the rows, and chooses; a store's question has none.
+    /// Moves among the rows, which a store's question lacks.
     pub(super) fn steer(&mut self, keys: &Keys) -> Steered {
         if self.is_asking() { Steered::Nothing } else { self.rows.steer(keys) }
     }
@@ -139,7 +139,7 @@ impl Run {
         self.answers.is_some()
     }
 
-    /// The first question without an answer, and which chosen script asks it.
+    /// The first unanswered question, and which chosen script asks it.
     fn question(&self) -> Option<(usize, &Offered, Question<'_>)> {
         let given = self.answers.iter().flatten();
         let mut scripts = self.chosen().into_iter().zip(given).enumerate();
@@ -184,7 +184,7 @@ impl Run {
         self.go_on()
     }
 
-    /// Whether the app stays as it is, and add-ons join it.
+    /// Whether the app stays as is, and add-ons join.
     fn is_adding(&self) -> bool {
         !self.rows.is_empty() && self.rows.has_no_main()
     }
@@ -251,7 +251,7 @@ impl Run {
         fitted(&all)
     }
 
-    /// A script's own question; X leaves it, as B is its No.
+    /// A script's own question; B is No, X leaves.
     #[optimize(size)]
     fn asked(&self) -> Option<Prompt> {
         let (_, offered, question) = self.question()?;
@@ -308,7 +308,7 @@ impl Run {
         let paragraphs = before.into_iter().flat_map(str::lines).filter(|line| !line.trim().is_empty());
         let note = deeds::listed(Label::FactNote, paragraphs.map(Into::into));
         let done = script_groups(&chosen, !store.is_empty());
-        // The pad may rest on a script that nobody can choose.
+        // The pad may rest on a script nobody can choose.
         let refused = self.rows.refused().and_then(|at| self.scripts()[at].script.plan.as_ref().err());
         let done = deeds::unplaced_group(&chosen, app).into_iter().chain(done).chain(refused.map(super::refusal));
         [of_store(store, about)].into_iter().chain(done).chain([group(Label::GroupBefore, note)]).collect()

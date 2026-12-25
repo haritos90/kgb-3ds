@@ -11,7 +11,7 @@ pub struct Question<'a> {
 }
 
 impl Plan {
-    /// Tells `runs` each step that `answers` lead to; returns the first question without one.
+    /// Hands `runs` each step taken; returns the first unanswered question.
     fn walk<'a>(&'a self, answers: &[bool], mut runs: impl FnMut(&'a Step)) -> Option<Question<'a>> {
         let (mut at, mut answers) = (0, answers.iter());
         while let Some(step) = self.steps.get(at) {
@@ -38,7 +38,7 @@ impl Plan {
         self.walk(answers, |_| ())
     }
 
-    /// The steps that run after `answers`, none of them a question.
+    /// The steps that `answers` lead to, without the questions.
     #[optimize(size)]
     pub fn answered(&self, answers: &[bool]) -> Plan {
         let mut steps = Vec::new();
@@ -65,7 +65,7 @@ mod tests {
 
     #[test]
     fn answers_lead_to_the_next_question_and_to_the_steps_that_run() {
-        // Yes to the first passes over the second kind of extra.
+        // Yes to the first skips the second question.
         let steps = vec![
             delete("/a"),
             ask("Full?", 2),

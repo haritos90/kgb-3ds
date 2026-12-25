@@ -1,9 +1,9 @@
-//! What a run may write over without a question, its sheet having told.
+//! What a run may write over once its sheet told.
 
 use super::*;
 use crate::store::Agreed;
 
-/// An order that unpacks `files` over `/s`, whose sheet named that folder.
+/// An order unpacking `files` over `/s`, which its sheet named.
 fn agreeing(rig: &Rig, files: &[&str], more: &[Line<'_>]) -> Order {
     rig.serve("/a.zip", &zip(&files.iter().map(|path| (*path, &b"new"[..])).collect::<Vec<_>>()));
     let unpack = extract(&["file", "/a.zip", "input", "", "output", "/"]);
@@ -27,7 +27,7 @@ fn a_folder_the_sheet_named_is_asked_about_no_more() {
 
 #[test]
 fn a_folder_the_sheet_named_lets_nothing_else_go() {
-    // Beside the folder, other apps' files in it, and what is deleted there.
+    // Files beside the folder, other apps' in it, and deletions.
     let cases: [(&str, &str, &[Line<'_>]); 5] = [
         ("outside", "t/a", &[]),
         ("like-named", "s2/a", &[]),
@@ -58,7 +58,7 @@ fn a_folder_the_sheet_named_spares_no_store_and_no_loss() {
     let Ask::Theirs(asked) = answer(&follow, false) else { panic!("another question") };
     assert_eq!((asked.count, asked.placed), (1, 1));
     rig.end(&follow).unwrap_err();
-    // Undo off: what goes for good is asked about by name.
+    // Undo off: what goes is asked about by name.
     size_undo(&rig, 0);
     rig.put("s/a", "mine");
     let follow = rig.start_unnamed(agreeing(&rig, &["s/a"], &[]));

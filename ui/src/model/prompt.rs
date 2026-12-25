@@ -6,7 +6,7 @@ use super::{Command, Fact, Icon, Key, Line, Tone};
 const TICK_KEY: Key = Key::Select;
 /// The key that confirms a question.
 pub const CONFIRM_KEY: Key = Key::Y;
-/// Choices that have it are rows to pick one of; keyless ones among them tick.
+/// Choices with it are picks; keyless ones among them, ticks.
 pub const PICK_KEY: Key = Key::Down;
 
 /// A tick row inside a prompt.
@@ -103,7 +103,7 @@ impl Prompt {
         if self.has_keyed_choices() && !self.is_pick() { &self.choices } else { &[] }
     }
 
-    /// Rows of which one is picked, with any ticks among them.
+    /// Rows to pick one of, any ticks included.
     pub fn picks(&self) -> &[Choice] {
         if self.is_pick() { &self.choices } else { &[] }
     }

@@ -8,14 +8,14 @@ use server::undo::Allowance;
 
 use super::every::{BOTH, put, stood, trio};
 use super::*;
-use crate::nav::store::claims::Claims;
 use crate::nav::store::orders::Wanted;
+use crate::nav::store::placing::Claims;
 
 const PROGRAM: &str = "/_lantern/main.srldr";
 const OWN: &str = "/_lantern/theme/own.bin";
 const TOLD: &str = "Replaces files KGB did not put in _lantern";
 
-/// Lantern's archive, which shows itself by a file that is no program.
+/// Lantern's archive, known by a file that is no program.
 fn archived() -> Made {
     let steps = [
         download("a", "/lantern.zip"),
@@ -68,7 +68,7 @@ fn files_kgb_did_not_place_are_asked_about_once_and_before_the_download() {
     for path in [PROGRAM, OWN, "/_lantern/new.bin"] {
         assert_eq!(on_card(&bench, path).as_deref(), Some(&b"new"[..]), "{path}");
     }
-    // It placed them now: the next install has nothing to tell.
+    // Now placed by a store: nothing to tell next time.
     let sheet = sheet_of(&mut bench);
     assert!(!lines(&sheet).contains(&TOLD) && sheet.confirm.unwrap().label != "Replace", "{:?}", sheet.lines);
 }

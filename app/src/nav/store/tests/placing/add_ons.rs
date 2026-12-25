@@ -1,4 +1,4 @@
-//! Add-ons are ticks beside the one script that installs the app.
+//! Add-ons are ticks beside the app's own script.
 
 use ui::model::PICK_KEY;
 
@@ -16,7 +16,7 @@ fn with_add_ons() -> Made {
     lantern(&format!("{themes}{}", script("[OPTIONAL] Music", &[download("music.bin", MUSIC)])))
 }
 
-/// Each row's label, whether it is one of several, and whether it is on.
+/// Each row's label, whether a pick, and whether on.
 fn rows(sheet: &Prompt) -> Vec<(&str, bool, bool)> {
     sheet.choices.iter().map(|row| (row.label.as_str(), row.key == Some(PICK_KEY), row.is_on)).collect()
 }

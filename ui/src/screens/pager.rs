@@ -197,7 +197,7 @@ pub(super) fn text(canvas: &mut Canvas, text_page: &TextPage) {
     page_thumb(canvas, TEXT_WINDOW, text_page.rows.first, text_page.shift, text_page.rows.total);
 }
 
-/// A label and its value, which starts at `value_left`; a bad one is red whole.
+/// A label and its value from `value_left`; red when bad.
 fn fact_row(canvas: &mut Canvas, (top, value_left): (i32, i32), label: &str, value: &str, tone: Tone) {
     let ink = canvas.palette.tone(tone);
     let caption = if tone == Tone::Bad { Text::Caption.inked(ink) } else { Text::Caption.pen(canvas.palette) };

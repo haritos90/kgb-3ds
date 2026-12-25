@@ -4,11 +4,12 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use server::failure::{Failure, Fault};
+use server::paths;
 use server::platform::Worker;
 use server::store::details::Script;
 use server::store::note::Origin;
 use server::store::removal::Removal;
-use server::store::script::Plan;
+use server::store::script::{Effect, Plan, Step};
 use server::store::sources::identity::StoreId;
 use server::store::{Agreed, Order, Standing};
 use server::titles::found::Proof;
@@ -70,9 +71,9 @@ pub struct Offered {
     pub absent: Vec<String>,
     /// Files it replaces that undo has no room for.
     pub lost: Vec<String>,
-    /// What a yes to its question lets an archive write over.
+    /// What a yes lets its archives write over.
     pub agreed: Agreed,
-    /// Undo takes files now; it may still be too small for all.
+    /// Undo is on; it may still lack room for all.
     pub has_undo: bool,
     /// Whether it stops at a question of its own.
     pub asks: bool,
@@ -83,10 +84,39 @@ pub struct Offered {
     pub shares_with: Option<Shared>,
 }
 
-/// What a store puts before the name of a script that goes with others.
+/// Whether an archive unpacked into `folder` may fill `path`.
+pub fn fills(folder: &str, path: &str) -> bool {
+    folder == "/" || paths::is_same(folder, path) || paths::is_inside(folder, path)
+}
+
+/// Paths a script leaves a file at, or fills.
+pub fn footprint(plan: &Plan, path: &str) -> bool {
+    plan.effects().iter().any(|effect| match effect {
+        Effect::Covers(own) | Effect::Moves { to: own, .. } => paths::is_same(own, path),
+        Effect::Fills(own) => fills(own, path),
+        Effect::Deletes(_) | Effect::Removes(_) => false,
+    })
+}
+
+/// Whether `plan` places what `proof` found.
+pub fn places(plan: &Plan, proof: &Proof) -> bool {
+    match proof {
+        Proof::Title(_) => plan.steps.iter().any(|step| matches!(step, Step::Install { .. })),
+        Proof::Scanned(path) | Proof::Path(path) => footprint(plan, path),
+        Proof::Running => false,
+    }
+}
+
+/// Whether `plan` brings a title for one, files for files.
+pub fn is_formed(plan: &Plan, proof: &Proof) -> bool {
+    let is_title = plan.steps.iter().any(|step| matches!(step, Step::Install { .. }));
+    matches!(proof, Proof::Title(_)) == is_title
+}
+
+/// What starts the name of a script that joins others.
 const ADD_ON_TAGS: [&str; 4] = ["[add-on]", "[optional]", "[extra]", "[assets]"];
 
-/// An add-on's name without its tag; none for any other script.
+/// An add-on's name without its tag; else none.
 pub fn add_on(name: &str) -> Option<&str> {
     let name = name.trim_start();
     let is_tagged = |tag: &&&str| name.get(..tag.len()).is_some_and(|head| head.eq_ignore_ascii_case(tag));
@@ -197,11 +227,46 @@ impl Offered {
 }
 
 impl Offer {
-    /// The script the sheet opens on, of those that install the app.
+    /// The script the sheet opens on, never an add-on.
     pub fn first(&self) -> usize {
         let mains = || self.scripts.iter().enumerate().filter(|(_, offered)| !offered.is_add_on());
         let open = || mains().find(|(_, offered)| offered.plan().is_some()).or_else(|| mains().next());
         self.known.or_else(|| open().map(|(at, _)| at)).unwrap_or(0)
+    }
+
+    /// The script for `wanted`'s own form, without a choice.
+    #[optimize(size)]
+    pub fn sure(self, wanted: &Wanted) -> Result<Offered, Left> {
+        let first = self.first();
+        let Offer { mut scripts, before, known } = self;
+        let mains = || scripts.iter().filter(|offered| !offered.is_add_on());
+        let at = match known {
+            Some(at) => at,
+            // A script that cannot run may be the installed one.
+            None => match mains().find_map(|offered| offered.script.plan.clone().err()) {
+                Some(fault) => return Err(Left::Fault(fault)),
+                None if mains().next().is_none() && !scripts.is_empty() => return Err(Left::Choice),
+                // A file that an added store names proves little.
+                None if mains().count() > 1 || !wanted.origin.is_signed() => return Err(Left::Choice),
+                None => first,
+            },
+        };
+        if at >= scripts.len() {
+            return Err(Left::NotOffered);
+        }
+        let own = scripts.swap_remove(at);
+        let is_same_form = |proof| own.plan().is_some_and(|plan| is_formed(plan, proof));
+        if known.is_none() && !wanted.proofs.iter().any(is_same_form) {
+            return Err(Left::Form);
+        }
+        if before.is_some_and(|words| !words.trim().is_empty()) {
+            return Err(Left::Note);
+        }
+        match &own.shares_with {
+            Some(other) => Err(Left::Shares(other.app.clone())),
+            None if own.asks => Err(Left::Choice),
+            None => Ok(own),
+        }
     }
 }
 

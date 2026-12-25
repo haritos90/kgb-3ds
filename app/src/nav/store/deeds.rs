@@ -7,8 +7,7 @@ use ui::Label;
 use ui::model::{FactGroup, Line, Pair, Tone};
 use ui::screens;
 
-use super::claims::{fills, footprint};
-use super::orders::Offered;
+use super::orders::{Offered, fills, footprint};
 use crate::language;
 use crate::nav::fact_page::{fact, group};
 
@@ -29,7 +28,7 @@ pub enum Deed {
     Removes,
     /// Replaces a file that undo has no room for.
     Loses,
-    /// Fills a folder of the app's that no store placed, and undo is off.
+    /// Fills an app folder no store placed, undo being off.
     LosesUnplaced,
     /// The same while undo keeps files.
     Unplaced,
@@ -97,12 +96,12 @@ impl Deed {
         }
     }
 
-    /// Whether its line names every path, and no other line does.
+    /// Whether its line alone names every path.
     fn is_warning(self) -> bool {
         self <= Deed::System || matches!(self, Deed::LosesUnplaced | Deed::Unplaced)
     }
 
-    /// Red for what goes, a warning for what starts the console.
+    /// Red for what goes, a warning for start-up files.
     fn tone(self) -> Tone {
         match self {
             Deed::DeletesStart | Deed::DeletesSystem | Deed::RemovesSystem => Tone::Bad,
@@ -166,7 +165,7 @@ fn taken<'a>(plan: &'a Plan, path: &'a str) -> Option<Change<'a>> {
     })
 }
 
-/// The app's folders that `offered` fills over files of nobody's note.
+/// The app's folders `offered` fills over files no store placed.
 fn unplaced(offered: &Offered) -> impl Iterator<Item = Change<'_>> {
     let deed = if offered.has_undo { Deed::Unplaced } else { Deed::LosesUnplaced };
     offered.agreed.folders.iter().map(move |path| Change { deed, path, to: None })
@@ -182,7 +181,7 @@ pub fn named(offered: &Offered) -> Vec<Change<'_>> {
     warned.into_iter().chain(unplaced(offered)).chain(taken).collect()
 }
 
-/// What `effect` changes on the card that `offered` was read from.
+/// What `effect` changes on the card `offered` was read from.
 #[optimize(size)]
 fn changed<'a>(effect: Effect<'a>, offered: &Offered) -> Vec<Change<'a>> {
     let has = |among: &[String], path: &str| among.iter().any(|own| paths::is_same(own, path));
@@ -248,7 +247,7 @@ fn fate(deed: Deed) -> Option<Line> {
     }
 }
 
-/// The same in full for the page, `app` writing its own over them.
+/// The same in full, for the page about `app`.
 #[optimize(size)]
 pub fn unplaced_group(chosen: &[&Offered], app: &str) -> Option<FactGroup> {
     let fate = chosen.iter().find_map(|offered| fate(unplaced(offered).next()?.deed))?;
@@ -283,7 +282,7 @@ pub fn lines(changes: &[Change<'_>]) -> Vec<Line> {
     DEEDS.into_iter().flat_map(lines).collect()
 }
 
-/// A fact per change with its tone, its kind named once.
+/// A toned fact per change, its kind named once.
 #[optimize(size)]
 pub fn facts(changes: &[Change<'_>]) -> Vec<(Pair, Tone)> {
     let value = |change: &Change| match change.to {

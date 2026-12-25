@@ -60,7 +60,7 @@ struct Layout<'a> {
     /// Tops of the lines, facts, tick rows and hint.
     lines: i32,
     facts: i32,
-    /// The tick rows in view, of which `first` is the topmost.
+    /// The tick rows in view, from `first` on.
     rows: Rows,
     first: usize,
     hint: i32,
@@ -112,7 +112,7 @@ fn with_rows(prompt: &Prompt, most: i32) -> (Layout<'_>, bool) {
             (first, pad, gap) = tighter;
         }
     }
-    // A list too long for the screen shows more rows when tight.
+    // A list too long for the screen is drawn tight.
     if first.rows.shown < prompt.ticks().len() && gap > sheet::CHOICES_CRAMPED.gap {
         (first, pad, gap) = place(sheet::CHOICES_CRAMPED);
     }
@@ -145,7 +145,7 @@ pub(super) fn rows_high(shown: usize) -> i32 {
     (shown as i32 * (ROW_HEIGHT + ROW_GAP) - ROW_GAP).max(0)
 }
 
-/// The first of `total` choices in view, the one at `cursor` amid them.
+/// The first choice in view, with `cursor`'s amid the rest.
 pub(super) fn first(cursor: usize, shown: usize, total: usize) -> usize {
     cursor.saturating_sub(shown / 2).min(total - shown)
 }
@@ -155,7 +155,7 @@ pub(super) fn tapped(rows: &Rows, (x, y): (i32, i32)) -> Option<usize> {
     (0..rows.shown).find(|at| rows.row(*at, 0).has(x, y))
 }
 
-/// How far a list of `total` has come, in the `pad` right of `rows`.
+/// The scroll thumb of `total` rows, in the right `pad`.
 pub(super) fn thumb(canvas: &mut Canvas, (rows, pad): (&Rows, i32), first: usize, total: usize) {
     let area = rows.area();
     let track = rect(area.right() + (pad - THUMB_WIDTH) / 2, area.y, THUMB_WIDTH, area.h);
@@ -187,7 +187,7 @@ fn sized<'a>(prompt: &'a Prompt, texts: Texts, all: &[(Key, &'a str, Tint)], pad
         if stacked { all.len() as i32 * (STACKED_HEIGHT + STACK_GAP) - STACK_GAP } else { CHOICE_HEIGHT };
     let head = if prompt.icon.is_some() { head.max(ICON_SIDE) } else { head };
     let high = pad + head + body + gap + buttons_high + pad;
-    // The list takes what the rest leaves of the whole screen.
+    // The list takes what the rest leaves it.
     let total = prompt.ticks().len();
     let room = (sheet::LIST_HEIGHT - high - gap + ROW_GAP) / (ROW_HEIGHT + ROW_GAP);
     let shown = total.min(room.max(1) as usize);
