@@ -195,8 +195,8 @@ fn a_mistyped_link_that_reads_as_another_hides_its_password() {
         ("https//user:leftright@files.example.com/a.cia", "https", "a.cia"),
         ("https://user:80/right@files.example.com", "user", ""),
         ("https://user:80/right@files.example.com/", "user", ""),
-        ("https://left/right@files.example.com/a.cia", "***", "a.cia"),
-        ("https://left/right@files.example.com", "***", ""),
+        ("https://left/right@files.example.com/a.cia", "***@files.example.com", "a.cia"),
+        ("https://left/right@files.example.com", "***@files.example.com", ""),
     ];
     for (at, (link, host, file)) in links.into_iter().enumerate() {
         let mut bench = on(&format!("link-misread-{at}"), Tab::Home);
@@ -228,6 +228,24 @@ fn a_planted_last_link_with_credentials_shows_only_its_public_part() {
     let asked = prompt(&mut bench);
     assert_eq!(asked.lines, [Line::new("http://files.example.com/a.cia", Tone::Plain)]);
     assert!(!format!("{asked:?}").contains("secret"));
+}
+
+#[test]
+fn a_right_link_with_an_at_sign_is_known_in_the_question() {
+    let links = [
+        ("http://nas/a@b.cia", "***@b.cia", ""),
+        ("http://nas/b@c/a.cia", "***@c", "a.cia"),
+        ("http://nas/a.cia?mail=x@y", "nas", ""),
+        ("http://nas/a.cia", "nas", "a.cia"),
+    ];
+    for (link, site, file) in links {
+        let name = (!file.is_empty()).then(|| Line::new(file, Tone::Plain));
+        let one: Vec<Line> = [Line::link(site, "")].into_iter().chain(name).collect();
+        assert_eq!(super::question(&[link.into()]).lines, one, "{link}");
+        assert_eq!(super::chooser(Some(link)).lines, one, "{link}");
+        let both = format!("{link}\n{LINK}");
+        assert_eq!(super::chooser(Some(&both)).lines[0], Line::link(site, file), "{link}");
+    }
 }
 
 #[test]

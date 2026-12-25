@@ -198,6 +198,7 @@ fn a_mistyped_link_hides_its_password_from_every_answer() {
     for status in [404, 206] {
         assert!(answers.contains(&format!("*** answered an error ({status})")), "{answers}");
     }
+    assert!(read("recent").contains("\"name\":\"***@files.example.com\""), "{}", read("recent"));
     assert!(read("recent").contains("https://***@files.example.com/moved.cia"), "{}", read("recent"));
     let link = links[5].to_string();
     let kept = Unfinished { id: "A1".into(), full: None, link, name: "a".into(), held: 1, total: 2, size: 2 };

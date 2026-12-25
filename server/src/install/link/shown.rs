@@ -134,5 +134,17 @@ pub fn shown_host(link: &str) -> Option<String> {
     Some(if is_hidden { HIDDEN.into() } else { host })
 }
 
+/// The site of `link`, as `logged` leaves it.
+pub fn shown_site(link: &str) -> Option<String> {
+    let host = shown_host(link)?;
+    Some(if host == HIDDEN { authority_of(parts(&logged(link)).1).to_string() } else { host })
+}
+
+/// `shown_site`, or the host asked where that says nothing.
+pub fn asked_site(link: &str) -> Option<String> {
+    let site = shown_site(link)?;
+    if site == HIDDEN { Address::parse(link).ok().map(|address| address.host) } else { Some(site) }
+}
+
 #[cfg(test)]
 mod tests;

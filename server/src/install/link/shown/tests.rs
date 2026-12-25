@@ -179,6 +179,25 @@ fn a_host_that_may_start_a_token_is_not_named() {
 }
 
 #[test]
+fn a_link_with_a_hidden_host_is_known_by_its_end() {
+    let cases = [
+        ("http://nas/a@b.cia", "***@b.cia", "***@b.cia"),
+        ("http://nas/a%40b.cia", "***@b.cia", "***@b.cia"),
+        ("http://nas/b@c/a.cia", "***@c", "***@c"),
+        ("https://to/ken@files.example.com/a.cia", "***@files.example.com", "***@files.example.com"),
+        ("http://nas/a.cia?mail=x@y", "***", "nas"),
+        ("http://nas/a.cia#x@y", "***", "nas"),
+        ("http://nas:8080/a@b.cia", "nas", "nas"),
+        ("http://nas/a.cia", "nas", "nas"),
+        ("https://example.org/pkg@1.2.3/a.cia", "example.org", "example.org"),
+    ];
+    for (link, site, asked) in cases {
+        assert_eq!((shown_site(link).as_deref(), asked_site(link).as_deref()), (Some(site), Some(asked)), "{link}");
+    }
+    assert_eq!((shown_site("https://to:ken@host/f"), asked_site("https://to:ken@host/f")), (None, None));
+}
+
+#[test]
 fn a_query_is_cut_where_its_question_mark_is_mistyped() {
     let file = "https://files.example.com/a.cia";
     let queries = [
@@ -250,7 +269,7 @@ fn no_typed_link_shows_a_part_of_its_password() {
                     let typed = format!("{start}{user}{colon}left{odd}right{at}{host}{end}");
                     let link = &check(&typed, &Own::default()).unwrap()[0].link;
                     for link in [&typed, link] {
-                        let (file, host) = (shown_file(link).unwrap_or_default(), shown_host(link).unwrap_or_default());
+                        let (file, host) = (shown_file(link).unwrap_or_default(), shown_site(link).unwrap_or_default());
                         for part in ["left", "right"] {
                             assert!(!logged(link).contains(part), "{link:?} shows {}", logged(link));
                             assert!(!file.contains(part) && !host.contains(part), "{link:?} names {host} {file}");

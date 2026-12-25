@@ -1,7 +1,7 @@
 //! Remote install: its chooser, question and install.
 
 use server::failure::{Failure, Fault};
-use server::install::link::{Verdict, last_part, logged, shown_host};
+use server::install::link::{Verdict, asked_site, last_part, logged};
 use server::platform::Worker;
 use server::state::{Note, State};
 use ui::Label;
@@ -88,16 +88,16 @@ pub(super) fn refused(app: &App, link: &str, fault: Fault) -> Ask {
 
 /// Up to `most` link rows, then how many more.
 fn rows<S: AsRef<str>>(links: &[S], most: usize) -> Vec<Line> {
-    // A lone link: its host, then its name below.
+    // A lone link: its site, then its name below.
     if let [link] = links
-        && let Some(host) = shown_host(link.as_ref())
+        && let Some(site) = asked_site(link.as_ref())
     {
         let name = Some(last_part(link.as_ref())).filter(|name| !name.is_empty());
-        return [Line::link(host, "")].into_iter().chain(name.map(|name| Line::new(name, Tone::Plain))).collect();
+        return [Line::link(site, "")].into_iter().chain(name.map(|name| Line::new(name, Tone::Plain))).collect();
     }
     let fits = if links.len() <= most { links.len() } else { most - 1 };
-    let row = |link: &S| match shown_host(link.as_ref()) {
-        Some(host) => Line::link(host, last_part(link.as_ref())),
+    let row = |link: &S| match asked_site(link.as_ref()) {
+        Some(site) => Line::link(site, last_part(link.as_ref())),
         None => Line::new(logged(link.as_ref()), Tone::Plain),
     };
     let more = links.len() - fits;
