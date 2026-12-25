@@ -224,6 +224,20 @@ mod tests {
     }
 
     #[test]
+    fn a_client_heard_on_plain_sockets_never_brings_the_sized_ones_back() {
+        let mut run = Run::new("trial-plain-heard");
+        run.stay_silent(SILENT_CLIENTS);
+        run.listen();
+        run.ask();
+        run.poll();
+        for is_debug in [true, false] {
+            run.bench.app.update_settings(|settings| settings.is_debug = is_debug);
+            run.poll();
+            assert_eq!(run.outcome(), (plain_io(), 1), "debug {is_debug}");
+        }
+    }
+
+    #[test]
     fn a_client_heard_first_keeps_the_sized_sockets_for_the_run() {
         let mut run = Run::new("trial-heard");
         run.ask();
