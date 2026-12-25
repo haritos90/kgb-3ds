@@ -95,6 +95,34 @@ fn both() -> Vec<Choice> {
     vec![script(TITLE, Some("3.4 MB")), script(FILE, Some("2.9 MB"))]
 }
 
+/// An archive over the app's folder, which no store placed.
+fn unplaced(has_undo: bool) -> BottomScreen {
+    let folder = named(Label::PlanUnplaced, &["lantern"]);
+    let lines = vec![
+        if has_undo { warned(folder) } else { red(folder) },
+        if has_undo { muted(counted(Label::PromptModsUndo, 2)) } else { red(counted(Label::PromptModsForever, 2)) },
+        muted(named(Label::PlanHosts, &[HOST])),
+    ];
+    run((Label::PromptUpdateOne, Label::ButtonReplace), "Lantern Sync 1.1.0 → 1.2.0", vec![archive()], 0, lines)
+}
+
+fn archive() -> Choice {
+    script("lantern-sync.7z", Some("41.6 MB"))
+}
+
+fn unplaced_page(has_undo: bool) -> TopScreen {
+    let mut about_it = vec![fact(Label::ReleaseInstalled, "1.1.0")];
+    about_it.extend(chosen("lantern-sync.7z", "41.6 MB"));
+    let done =
+        vec![fact(Label::FactUnplaced, "/lantern"), fact(Label::FactUnpacks, "/lantern"), fact(Label::FactHosts, HOST)];
+    let (tone, fate) =
+        if has_undo { (Tone::Warn, Label::PromptModsUndo) } else { (Tone::Bad, Label::PromptModsForever) };
+    let done = FactGroup { toned: vec![(0, tone)], ..group(Label::GroupPlan, done) };
+    let lines = vec![fill(Label::NoteUnplaced, &[APP]), counted(fate, 2)];
+    let there = FactGroup { lines, ..group(Label::GroupUnplaced, Vec::new()) };
+    page(&[about(about_it), there, done], Label::ButtonCancel)
+}
+
 fn title_lines() -> Vec<Line> {
     vec![plain(named(Label::PlanInstalls, &[TITLE])), muted(named(Label::PlanHosts, &[HOST]))]
 }
@@ -469,6 +497,8 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
         ("store-run-deletes", deleting_page()),
         ("store-run-refused", refused_page()),
         ("store-run-add-ons", add_ons_page()),
+        ("store-run-unplaced", unplaced_page(true)),
+        ("store-run-unplaced-lost", unplaced_page(false)),
         ("store-run-loading", page(&[about(Vec::new())], Label::ButtonCancel)),
         ("store-update-all", update_all_page()),
         ("store-update-all-by-hand", update_all_by_hand_page()),
@@ -498,6 +528,8 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         ("store-run-refused", run(INSTALL, fresh, refused[..3].to_vec(), 1, refusal())),
         ("store-run-many", run(INSTALL, fresh, many(), 3, full_lines())),
         ("store-run-add-ons", add_ons()),
+        ("store-run-unplaced", unplaced(true)),
+        ("store-run-unplaced-lost", unplaced(false)),
         ("store-run-long", long()),
         ("store-run-loading", unread(false)),
         ("store-run-unread", unread(true)),

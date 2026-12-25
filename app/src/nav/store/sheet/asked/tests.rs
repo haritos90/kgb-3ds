@@ -1,8 +1,8 @@
 use server::host::Site;
-use server::store::Order;
 use server::store::follow::Held;
 use server::store::note::{Holder, Origin};
 use server::store::script::{Plan, Step};
+use server::store::{Agreed, Order};
 use ui::model::Key;
 
 use super::*;
@@ -13,17 +13,61 @@ use crate::nav::tests::{answer, pass_guard};
 use crate::remote::Source;
 use crate::tests::{Bench, Fake, OWN, Served, answered, card, package, wait_until};
 
-/// Two files of another store's app; undo cannot keep `lost`.
+/// Two files of another store's app; undo cannot keep the first `lost`.
 fn theirs(lost: usize) -> Theirs {
     let holder = Some(Holder { origin: Origin::Added("1".into()), app: "Cedar Chat".into() });
-    let held = |path: &str| Held { path: path.into(), holder: holder.clone() };
-    Theirs { first: vec![held("/cedar/textures.bin"), held("/cedar/levels.bin")], count: 2, lost }
+    let held = |(at, path): (usize, &str)| Held { path: path.into(), holder: holder.clone(), is_lost: at < lost };
+    let first = ["/cedar/textures.bin", "/cedar/levels.bin"].into_iter().enumerate().map(held).collect();
+    Theirs { first, count: 2, placed: 2, lost, is_replaced: true }
+}
+
+/// Files that nobody's note has, under `paths`.
+fn unplaced(paths: &[&str], is_replaced: bool) -> Theirs {
+    let first = paths.iter().map(|path| Held { path: (*path).into(), holder: None, is_lost: false }).collect();
+    Theirs { first, count: paths.len(), placed: 0, lost: 0, is_replaced }
+}
+
+/// The question's title, button and lines.
+fn told(theirs: &Theirs) -> (&'static str, &'static str, Vec<String>) {
+    let Wording { title, yes, lines, .. } = changing(theirs, "Lantern Sync");
+    (language::text(title), language::text(yes), lines.into_iter().map(|line| line.text).collect())
+}
+
+#[test]
+fn files_that_kgb_did_not_place_are_counted_and_the_button_names_the_act() {
+    let files = ["/lantern/a.bin", "/lantern/b.bin"];
+    assert_eq!(
+        told(&unplaced(&files, true)),
+        (
+            "Replace files?",
+            "Replace",
+            [
+                "2 files are on the card already. KGB did not put them there.",
+                "Lantern Sync writes its own over them",
+                "Undo puts them back",
+                "Cancel ends the install",
+            ]
+            .map(Into::into)
+            .to_vec()
+        )
+    );
+    let (title, yes, lines) = told(&unplaced(&files[..1], false));
+    assert_eq!((title, yes, lines[1].as_str()), ("Change files?", "Continue", "Lantern Sync replaces or deletes it"));
+    assert_eq!(lines[0], "1 file is on the card already. KGB did not put it there.");
+    assert_eq!(told(&theirs(0)).2[0], "2 files belong to other apps");
+}
+
+#[test]
+fn a_file_that_goes_for_good_is_red_above_and_comes_first() {
+    let FactGroup { facts, toned, .. } = changing(&theirs(1), "Lantern Sync").facts;
+    assert_eq!(facts[0].value, "Cedar Chat · /cedar/textures.bin");
+    assert_eq!((facts.len(), toned), (2, vec![(0, Tone::Bad)]));
 }
 
 #[test]
 fn what_undo_cannot_bring_back_of_others_files_is_told() {
     let told = |lost| {
-        let lines = changing(&theirs(lost)).lines;
+        let lines = changing(&theirs(lost), "Lantern Sync").lines;
         lines.into_iter().filter(|line| line.tone == Tone::Bad).map(|line| line.text).collect::<Vec<_>>()
     };
     assert!(told(0).is_empty());
@@ -69,6 +113,7 @@ fn a_page_neither_agrees_to_nor_declines_a_change_to_a_game() {
         named: Vec::new(),
         ids: Vec::new(),
         called: Vec::new(),
+        agreed: Agreed::default(),
         is_step_back: false,
     };
     bench.nav.store.work.install(&bench.app, vec![Placing { order, is_plain: true }]);

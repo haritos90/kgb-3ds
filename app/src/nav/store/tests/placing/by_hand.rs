@@ -5,7 +5,7 @@ use server::undo;
 use super::every::{BOTH, THREE, made, put, reason, stood, trio};
 use super::*;
 
-const LEFT: &str = "Changes files it did not place";
+const LEFT: &str = "Replaces files KGB did not put there";
 const ICON: &str = "/3ds/three.smdh";
 const FOUR: &str = "/3ds/four.3dsx";
 
@@ -101,7 +101,7 @@ fn it_runs_the_apps_placed_by_hand_after_all_others() {
     option(&mut bench, "Update all");
     assert_eq!(prompt(&mut bench).title, "Update 3 apps?");
     answer(&mut bench, Key::Y);
-    assert_eq!(question(&mut bench).title, "The store asks");
+    assert_eq!(question(&mut bench).title, "Replace files?");
     let updated = bench.app.state.finished_installs();
     assert_eq!(updated.iter().filter(|row| row.failure.is_none()).count(), 4, "two installs, two updates");
     answer(&mut bench, Key::B);

@@ -279,11 +279,13 @@ impl Run {
             let none = Line::new(language::string(Label::ValueNotOffered), Tone::Muted);
             return Prompt { lines: vec![none], ..asked };
         }
+        let chosen = self.chosen();
+        let replaces = chosen.iter().any(|offered| !offered.agreed.folders.is_empty());
         Prompt {
             choices: self.rows.choices(self.scripts()),
-            lines: self.lines(&self.chosen()),
+            lines: self.lines(&chosen),
             cursor: self.rows.at,
-            confirm: self.rows.is_complete().then(|| confirm(button)),
+            confirm: self.rows.is_complete().then(|| confirm(if replaces { Label::ButtonReplace } else { button })),
             ..asked
         }
     }
@@ -308,7 +310,7 @@ impl Run {
         let done = script_groups(&chosen, !store.is_empty());
         // The pad may rest on a script that nobody can choose.
         let refused = self.rows.refused().and_then(|at| self.scripts()[at].script.plan.as_ref().err());
-        let done = done.into_iter().chain(refused.map(super::refusal));
+        let done = deeds::unplaced_group(&chosen, app).into_iter().chain(done).chain(refused.map(super::refusal));
         [of_store(store, about)].into_iter().chain(done).chain([group(Label::GroupBefore, note)]).collect()
     }
 }

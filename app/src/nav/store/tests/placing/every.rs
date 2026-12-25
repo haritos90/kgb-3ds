@@ -106,7 +106,7 @@ fn it_leaves_out_a_script_that_deletes_a_persons_file() {
     install(&mut bench, &["Cedar Three"]);
     assert_eq!(on_card(&bench, notes), None, "the first run took it");
     put(&mut bench, &[notes]);
-    assert_eq!(reason(&mut bench, "Cedar Three"), "Changes files it did not place");
+    assert_eq!(reason(&mut bench, "Cedar Three"), LEFT);
 }
 
 #[test]
@@ -166,7 +166,7 @@ fn unpacking(test: &str, member: &str) -> Bench {
 fn it_leaves_out_an_archive_whose_file_a_person_changed() {
     let mut bench = unpacking("store-every-edited", "cedar.cfg");
     bench.app.sd.write_all("/data/cedar.cfg", b"my settings").unwrap();
-    assert_eq!(reason(&mut bench, "Cedar Three"), "Changes files it did not place");
+    assert_eq!(reason(&mut bench, "Cedar Three"), LEFT);
 }
 
 #[test]
@@ -181,8 +181,9 @@ fn an_archives_new_member_over_a_persons_file_asks_on_the_console() {
     assert_eq!(prompt(&mut bench).title, "Update 3 apps?");
     answer(&mut bench, Key::Y);
     let sheet = question(&mut bench);
-    assert_eq!((sheet.title.as_str(), &lines(&sheet)[..2]), ("The store asks", &[LEFT, "mine.cfg"][..]));
-    assert_eq!(value(&page(&mut bench), "File"), Some(mine));
+    let told = "1 file is on the card already. KGB did not put it there.";
+    assert_eq!((sheet.title.as_str(), lines(&sheet)[0]), ("Replace files?", told));
+    assert_eq!(value(&page(&mut bench), "Replaces"), Some(mine));
     answer_from_page(&mut bench, Key::Y);
     assert!(asked(&mut bench).is_some(), "no page may");
     answer(&mut bench, Key::B);
@@ -191,7 +192,7 @@ fn an_archives_new_member_over_a_persons_file_asks_on_the_console() {
 }
 
 /// Why an app that takes other files is left out.
-const LEFT: &str = "Changes files it did not place";
+const LEFT: &str = "Replaces files KGB did not put there";
 
 #[test]
 fn it_leaves_out_an_app_with_a_note_to_read_first() {

@@ -11,6 +11,7 @@ pub mod homebrew;
 pub mod later;
 pub mod note;
 pub mod noted;
+mod order;
 pub mod pattern;
 pub mod place;
 pub mod prose;
@@ -36,8 +37,8 @@ use crate::state::{Note, Reach, State};
 use crate::storage::STORE_FILE;
 use follow::{Ending, Follow, Phase};
 use note::{Noted, Notes, Origin};
+pub use order::{Agreed, Order};
 use removal::Removal;
-pub use run::Order;
 use run::Run;
 pub use section::{CheckState, Counts, Filter, Section, Sort, SortKey, Standing, installed};
 

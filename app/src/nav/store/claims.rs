@@ -2,6 +2,7 @@
 
 use std::io;
 
+use server::card::dirs;
 use server::paths;
 use server::platform::Fs;
 use server::store::note::{Installed, Noted, Owned, Placed, every_file};
@@ -51,7 +52,7 @@ pub struct Claims<'a> {
     is_noted: bool,
     others: Vec<&'a Installed>,
     /// What undo still takes.
-    room: Allowance,
+    pub room: Allowance,
 }
 
 impl<'a> Claims<'a> {
@@ -148,6 +149,35 @@ impl<'a> Claims<'a> {
             }
         }
         lost
+    }
+
+    /// The app's own folder that an archive unpacked into `into` fills, as `proof` shows it.
+    fn own_folder<'p>(&self, into: &'p str, proof: &'p Proof) -> Option<&'p str> {
+        let (Proof::Scanned(path) | Proof::Path(path)) = proof else { return None };
+        let is_shared = into == "/" || paths::is_same(into, dirs::HOMEBREW);
+        let own = if is_shared { homebrew::folder_of(path).filter(|own| fills(into, own)) } else { Some(into) };
+        let holds = |own: &&str| paths::is_inside(own, path) && self.fs.stat(path).is_ok_and(|found| !found.is_folder);
+        // Where a store placed files, the note tells of each one.
+        let is_noted = |own: &str| self.own.files().any(|file| paths::is_inside(own, &file.path));
+        own.filter(holds).filter(|own| !place::is_guarded(own) && !is_noted(own))
+    }
+
+    /// The app's own folders that `effects` fill, and that no store placed.
+    #[optimize(size)]
+    pub fn unplaced(&self, wanted: &Wanted, effects: &[Effect<'_>]) -> Vec<String> {
+        let mut found: Vec<String> = Vec::new();
+        // An added store can name any file of the card.
+        for proof in wanted.proofs.iter().filter(|_| wanted.origin.is_signed()) {
+            for effect in effects {
+                if let Effect::Fills(into) = *effect
+                    && let Some(own) = self.own_folder(into, proof)
+                    && !found.iter().any(|known| paths::is_same(known, own))
+                {
+                    found.push(own.into());
+                }
+            }
+        }
+        found
     }
 
     /// Whether the card has nothing at `path`; a failure to look proves nothing.

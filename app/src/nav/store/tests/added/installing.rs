@@ -164,7 +164,7 @@ fn a_file_of_a_homebrew_app_is_named_before_it_is_replaced() {
     assert!(page(&mut bench).contains(&shared), "{:?}", page(&mut bench));
     answer(&mut bench, Key::Y);
     let asked = question(&mut bench);
-    assert_eq!(asked.title, "The store asks");
+    assert_eq!((asked.title.as_str(), lines(&asked)[0]), ("Replace files?", "1 file belongs to another app"));
     answer(&mut bench, Key::B);
     finish(&mut bench);
     assert_eq!(on_card(&bench, LANTERN).as_deref(), Some(&b"homebrew's"[..]), "No keeps the file");

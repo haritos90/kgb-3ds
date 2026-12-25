@@ -11,7 +11,7 @@ use crate::install::test_cia;
 use crate::platform::Space;
 use crate::state::Counter;
 use crate::store::follow::Phase;
-use crate::store::note::Moved;
+use crate::store::note::{Moved, Origin};
 use crate::store::removal::Removal;
 
 mod guarded;

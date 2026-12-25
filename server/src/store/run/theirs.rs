@@ -54,6 +54,13 @@ impl Work<'_, '_> {
         self.order.named.iter().any(|named| paths::is_same(named, path) || paths::is_inside(named, path))
     }
 
+    /// Drops what the sheet told an archive writes over; never a store's file.
+    pub(super) fn drop_agreed(&self, found: &mut Found) {
+        if self.order.origin.is_signed() {
+            found.retain(|(from, held)| held.holder.is_some() || !self.order.agreed.covers(from));
+        }
+    }
+
     /// The file at `path`, if the run must ask.
     #[optimize(size)]
     fn stranger(&self, path: &str) -> Option<Held> {
@@ -72,7 +79,7 @@ impl Work<'_, '_> {
             Some(_) => self.order.origin.is_signed() && self.is_named(&before),
             None => self.owned.knows(&before, &found) || self.is_named(&before),
         };
-        (!is_told).then(|| Held { path: path.into(), holder })
+        (!is_told).then(|| Held { path: path.into(), holder, is_lost: false })
     }
 
     /// Files among `paths` that are not the app's.
@@ -116,6 +123,16 @@ impl Work<'_, '_> {
         Ok(lost)
     }
 
+    /// Whether steps from `at` on neither move nor delete the file at `path`.
+    fn stays_in_place(&self, at: usize, path: &str) -> bool {
+        let holds = |folder: &str| paths::is_same(folder, path) || paths::is_inside(folder, path);
+        !self.order.plan.steps.iter().skip(at).any(|step| match step {
+            Step::Delete { path: gone } => paths::is_same(gone, path),
+            Step::Move { from: folder, .. } | Step::RemoveFolder { path: folder } => holds(folder),
+            _ => false,
+        })
+    }
+
     /// Asks about `found` and what later steps name.
     #[optimize(size)]
     pub(super) fn spare(&mut self, at: usize, mut found: Found) -> Result<()> {
@@ -134,8 +151,10 @@ impl Work<'_, '_> {
         found.sort_unstable_by(|(one, _), (other, _)| one.cmp(other));
         found.dedup_by(|(one, _), (other, _)| one == other);
         let lost = self.lost(at, &found)?;
+        found.iter_mut().for_each(|(_, held)| held.is_lost = lost.contains(&folded(&held.path)));
+        let is_replaced = found.iter().all(|(_, held)| self.stays_in_place(at, &held.path));
         let (keys, files): (Vec<String>, Vec<Held>) = found.into_iter().unzip();
-        if !self.ask(Ask::Theirs(Theirs::new(files, lost.len())))? {
+        if !self.ask(Ask::Theirs(Theirs::new(files, is_replaced)))? {
             return Err(Fault::cancelled());
         }
         self.consent.allow(keys);

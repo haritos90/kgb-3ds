@@ -4,13 +4,13 @@ use server::paths::{self, name};
 use server::store::place;
 use server::store::script::{Effect, Plan, Step};
 use ui::Label;
-use ui::model::{Line, Pair, Tone};
+use ui::model::{FactGroup, Line, Pair, Tone};
 use ui::screens;
 
 use super::claims::{fills, footprint};
 use super::orders::Offered;
 use crate::language;
-use crate::nav::fact_page::fact;
+use crate::nav::fact_page::{fact, group};
 
 /// One kind of change; those that cost most come first.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -29,6 +29,10 @@ pub enum Deed {
     Removes,
     /// Replaces a file that undo has no room for.
     Loses,
+    /// Fills a folder of the app's that no store placed, and undo is off.
+    LosesUnplaced,
+    /// The same while undo keeps files.
+    Unplaced,
     Replaces,
     Installs,
     Writes,
@@ -36,7 +40,7 @@ pub enum Deed {
     Moves,
 }
 
-const DEEDS: [Deed; 13] = [
+const DEEDS: [Deed; 15] = [
     Deed::DeletesStart,
     Deed::DeletesSystem,
     Deed::RemovesSystem,
@@ -45,6 +49,8 @@ const DEEDS: [Deed; 13] = [
     Deed::Deletes,
     Deed::Removes,
     Deed::Loses,
+    Deed::LosesUnplaced,
+    Deed::Unplaced,
     Deed::Replaces,
     Deed::Installs,
     Deed::Writes,
@@ -60,6 +66,7 @@ impl Deed {
             Deed::DeletesSystem => Label::PlanDeletesSystem,
             Deed::Start => Label::PlanStartFiles,
             Deed::System => Label::PlanSystemFiles,
+            Deed::LosesUnplaced | Deed::Unplaced => Label::PlanUnplaced,
             Deed::Loses => Label::PlanLoses,
             Deed::Replaces => Label::PlanReplaces,
             Deed::Deletes => Label::PlanDeletes,
@@ -78,6 +85,7 @@ impl Deed {
             Deed::DeletesSystem => Label::FactDeletesSystem,
             Deed::Start => Label::FactStartFile,
             Deed::System => Label::FactSystemFile,
+            Deed::LosesUnplaced | Deed::Unplaced => Label::FactUnplaced,
             Deed::Loses => Label::FactLoses,
             Deed::Replaces => Label::FactReplaces,
             Deed::Deletes => Label::FactDeletes,
@@ -89,17 +97,17 @@ impl Deed {
         }
     }
 
-    /// Whether it reaches start-up or system files.
+    /// Whether its line names every path, and no other line does.
     fn is_warning(self) -> bool {
-        self <= Deed::System
+        self <= Deed::System || matches!(self, Deed::LosesUnplaced | Deed::Unplaced)
     }
 
     /// Red for what goes, a warning for what starts the console.
     fn tone(self) -> Tone {
         match self {
             Deed::DeletesStart | Deed::DeletesSystem | Deed::RemovesSystem => Tone::Bad,
-            Deed::Deletes | Deed::Removes | Deed::Loses => Tone::Bad,
-            Deed::Start | Deed::System => Tone::Warn,
+            Deed::Deletes | Deed::Removes | Deed::Loses | Deed::LosesUnplaced => Tone::Bad,
+            Deed::Start | Deed::System | Deed::Unplaced => Tone::Warn,
             Deed::Replaces | Deed::Installs | Deed::Writes | Deed::Unpacks | Deed::Moves => Tone::Plain,
         }
     }
@@ -158,6 +166,12 @@ fn taken<'a>(plan: &'a Plan, path: &'a str) -> Option<Change<'a>> {
     })
 }
 
+/// The app's folders that `offered` fills over files of nobody's note.
+fn unplaced(offered: &Offered) -> impl Iterator<Item = Change<'_>> {
+    let deed = if offered.has_undo { Deed::Unplaced } else { Deed::LosesUnplaced };
+    offered.agreed.folders.iter().map(move |path| Change { deed, path, to: None })
+}
+
 /// What a yes to `offered` among others has to name.
 pub fn named(offered: &Offered) -> Vec<Change<'_>> {
     let Some(plan) = offered.plan() else { return Vec::new() };
@@ -165,7 +179,7 @@ pub fn named(offered: &Offered) -> Vec<Change<'_>> {
     let is_told = |path: &str| warned.iter().any(|change| paths::is_same(change.path, path));
     let by_hand = offered.by_hand.iter().map(|file| file.path.as_str()).filter(|path| !is_told(path));
     let taken: Vec<Change> = by_hand.filter_map(|path| taken(plan, path)).collect();
-    [warned, taken].concat()
+    warned.into_iter().chain(unplaced(offered)).chain(taken).collect()
 }
 
 /// What `effect` changes on the card that `offered` was read from.
@@ -205,7 +219,7 @@ pub fn changes(offered: &Offered) -> Vec<Change<'_>> {
     };
     let effects = plan.effects().into_iter().flat_map(|effect| changed(effect, offered));
     let plain: Vec<Change> = effects.filter(|change| !is_told(change)).chain(packages).collect();
-    let mut all = [warned, plain].concat();
+    let mut all: Vec<Change> = warned.into_iter().chain(unplaced(offered)).chain(plain).collect();
     all.sort_by_key(|change| change.deed);
     all
 }
@@ -221,6 +235,25 @@ pub fn all_changes<'a>(chosen: &[&'a Offered]) -> Vec<Change<'a>> {
     }
     all.sort_by_key(|change| change.deed);
     all
+}
+
+/// What becomes of files that no store placed.
+fn fate(deed: Deed) -> Option<Line> {
+    // More than one file: the archive alone can count them.
+    let many = |label, tone| Some(Line::alone(language::counted(label, 2), tone));
+    match deed {
+        Deed::Unplaced => many(Label::PromptModsUndo, Tone::Muted),
+        Deed::LosesUnplaced => many(Label::PromptModsForever, Tone::Bad),
+        _ => None,
+    }
+}
+
+/// The same in full for the page, `app` writing its own over them.
+#[optimize(size)]
+pub fn unplaced_group(chosen: &[&Offered], app: &str) -> Option<FactGroup> {
+    let fate = chosen.iter().find_map(|offered| fate(unplaced(offered).next()?.deed))?;
+    let lines = vec![language::fill(Label::NoteUnplaced, &[app]), fate.text];
+    Some(FactGroup { lines, ..group(Label::GroupUnplaced, Vec::new()) })
 }
 
 /// A line per kind among `changes`; warnings name every file.
@@ -246,7 +279,8 @@ pub fn lines(changes: &[Change<'_>]) -> Vec<Line> {
             Line::alone(screens::naming(deed.line(), &named, named.len(), language::locale()), deed.tone())
         })
     };
-    DEEDS.into_iter().filter_map(line).collect()
+    let lines = |deed: Deed| line(deed).into_iter().flat_map(move |line| [line].into_iter().chain(fate(deed)));
+    DEEDS.into_iter().flat_map(lines).collect()
 }
 
 /// A fact per change with its tone, its kind named once.

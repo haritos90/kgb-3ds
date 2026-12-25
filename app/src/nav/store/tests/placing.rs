@@ -12,6 +12,7 @@ mod running;
 mod shared;
 mod shots;
 mod tasks;
+mod unplaced;
 mod waiting;
 
 use std::fmt::Write as _;
@@ -86,10 +87,18 @@ fn crc(bytes: &[u8]) -> u32 {
 
 /// A ZIP that holds one file.
 pub(super) fn zip(name: &str, bytes: &[u8]) -> Vec<u8> {
-    let mut zip = Zip::new(0);
-    let head = zip.begin(name);
-    let end = zip.end(crc(bytes), bytes.len() as u64);
-    [head, bytes.to_vec(), end, zip.finish()].concat()
+    zip_of(&[(name, bytes)])
+}
+
+fn zip_of(members: &[(&str, &[u8])]) -> Vec<u8> {
+    let (mut zip, mut packed) = (Zip::new(0), Vec::new());
+    for (name, bytes) in members {
+        let head = zip.begin(name);
+        let end = zip.end(crc(bytes), bytes.len() as u64);
+        packed.extend([head, bytes.to_vec(), end].concat());
+    }
+    packed.extend(zip.finish());
+    packed
 }
 
 /// The Store over `apps`, whose links answer `bodies`.

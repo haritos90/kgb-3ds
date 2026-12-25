@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use server::paths::name;
-use server::store::follow::{Ask, Changed, Follow, Listed, Phase, Question, Replaced, Theirs};
+use server::store::follow::{Ask, Changed, Follow, Held, Listed, Phase, Question, Replaced, Theirs};
 use server::store::note::Origin;
 use server::store::sources::called;
 use server::store::{place, script};
@@ -15,7 +15,7 @@ use ui::screens;
 use super::{Outcome, asking, confirm, more, of_store};
 use crate::app::App;
 use crate::language;
-use crate::nav::fact_page::{fact, group};
+use crate::nav::fact_page::{fact, group, toned_group};
 use crate::nav::store::deeds::{is_in_root, listed};
 
 pub struct Asked {
@@ -57,9 +57,10 @@ fn names(of: &Listed, tone: Tone) -> Vec<Line> {
     [start_names, others].into_iter().filter(|line| !line.is_empty()).map(|line| Line::alone(line, tone)).collect()
 }
 
-/// Each path in full, then how many more there are.
-fn paths(label: Label, of: &Listed) -> Vec<Pair> {
-    listed(label, of.first.iter().cloned().chain(more(of.count, of.first.len())))
+/// Each path that goes, in full and in red, then how many more there are.
+fn going(label: Label, of: &Listed) -> FactGroup {
+    let paths = listed(label, of.first.iter().cloned().chain(more(of.count, of.first.len())));
+    toned_group(Label::GroupGoes, paths.into_iter().map(|path| (path, Tone::Bad)).collect())
 }
 
 fn ends() -> Line {
@@ -72,18 +73,19 @@ fn replacing(of: &Replaced) -> Wording {
     let name = of.name.clone().unwrap_or_else(|| title_id::hex(of.title).to_string());
     let [installed, package] = [of.installed, of.package].map(|version| version.to_string());
     let change = language::fill(Label::JobVersionChange, &[&installed, &package]);
-    let replaces = Line::alone(language::fill(Label::PlanReplaces, &[&name]), Tone::Plain);
+    let replaces = Line::alone(language::fill(Label::PlanReplaces, &[&name]), Tone::Bad);
     let versions = Line::alone(change.clone(), if of.is_older() { Tone::Warn } else { Tone::Plain });
     let forever = Line::alone(language::counted(Label::PromptModsForever, 1), Tone::Bad);
     let holder = of.holder.iter().map(|holder| fact(Label::GroupApp, holder.app.as_str()));
-    let facts = [fact(Label::FactReplaces, name), Pair::new(String::new(), change)].into_iter().chain(holder);
+    let gone = [(fact(Label::FactLoses, name), Tone::Bad), (Pair::new(String::new(), change), Tone::Bad)];
+    let facts = gone.into_iter().chain(holder.map(|holder| (holder, Tone::Plain)));
     Wording {
         title: Label::PromptStoreAsks,
         lines: vec![replaces, versions, forever, ends()],
         no: Label::ButtonCancel,
         yes: Label::ButtonContinue,
         is_dangerous: true,
-        facts: group(Label::GroupPlan, facts.collect()),
+        facts: toned_group(Label::GroupPlan, facts.collect()),
     }
 }
 
@@ -109,26 +111,37 @@ fn lost(files: usize, count: usize) -> Option<Line> {
     (files > 0).then(|| Line::alone(language::counted(label, files), Tone::Bad))
 }
 
-/// A script over files that are not its app's.
+/// A script of `app` over files that are not its app's.
 #[optimize(size)]
-fn changing(theirs: &Theirs) -> Wording {
-    let of = Listed { first: theirs.first.iter().map(|held| held.path.clone()).collect(), count: theirs.count };
-    let (stores, own): (Vec<_>, Vec<_>) = theirs.first.iter().partition(|held| held.holder.is_some());
-    let whose = stores.iter().filter_map(|held| Some(format!("{} · {}", held.holder.as_ref()?.app, held.path)));
-    let own = own.iter().map(|held| held.path.clone()).chain(more(of.count, of.first.len()));
-    let says = Line::alone(language::text(Label::ValueTakesOthers), Tone::Warn);
+fn changing(theirs: &Theirs, app: &str) -> Wording {
+    let Theirs { first, count, placed, lost: gone, is_replaced } = theirs;
+    let counted = |label, count: usize| (count > 0).then(|| Line::alone(language::counted(label, count), Tone::Warn));
+    let does = if *is_replaced { Label::PromptWrittenOver } else { Label::PromptReplacedOrDeleted };
+    let does = Line::alone(language::counted_with(does, *count, &[app]), Tone::Plain);
+    let undone = || Line::alone(language::counted(Label::PromptModsUndo, *count), Tone::Muted);
+    let lines =
+        counted(Label::PromptUnplaced, count - placed).into_iter().chain(counted(Label::PromptOfOthers, *placed));
+    let of = |held: &&Held| match &held.holder {
+        Some(holder) => format!("{} · {}", holder.app, held.path),
+        None => held.path.clone(),
+    };
+    let each = |label, is_lost: bool, has_holder: bool| {
+        let own = first.iter().filter(move |held| held.is_lost == is_lost && held.holder.is_some() == has_holder);
+        let tone = if is_lost { Tone::Bad } else { Tone::Plain };
+        listed(label, own.map(|held| of(&held))).into_iter().map(move |fact| (fact, tone))
+    };
+    let kept = if *is_replaced { Label::FactReplaces } else { Label::FactFile };
+    let last = if *is_replaced { Label::FactLoses } else { Label::FactLost };
+    let rest = more(*count, first.len()).map(|more| (Pair::new(String::new(), more), Tone::Plain));
+    let facts = each(last, true, false).chain(each(Label::GroupApp, true, true));
+    let facts = facts.chain(each(Label::GroupApp, false, true)).chain(each(kept, false, false)).chain(rest);
     Wording {
-        title: Label::PromptStoreAsks,
-        lines: [says]
-            .into_iter()
-            .chain(names(&of, Tone::Plain))
-            .chain(lost(theirs.lost, theirs.count))
-            .chain([ends()])
-            .collect(),
+        title: if *is_replaced { Label::PromptReplaceFiles } else { Label::PromptChangeFiles },
+        lines: lines.chain([does, lost(*gone, *count).unwrap_or_else(undone), ends()]).collect(),
         no: Label::ButtonCancel,
-        yes: Label::ButtonContinue,
+        yes: if *is_replaced { Label::ButtonReplace } else { Label::ButtonContinue },
         is_dangerous: true,
-        facts: group(Label::GroupPlan, [listed(Label::GroupApp, whose), listed(Label::FactFile, own)].concat()),
+        facts: toned_group(Label::GroupPlan, facts.collect()),
     }
 }
 
@@ -170,18 +183,18 @@ pub(super) fn facts_before(question: &script::Question<'_>) -> FactGroup {
 
 /// The words of `ask`; each kind is one arm.
 #[optimize(size)]
-fn wording(ask: &Ask) -> Wording {
+fn wording(ask: &Ask, app: &str) -> Wording {
     match ask {
         Ask::Remove(of) => Wording {
             title: Label::PromptDeleteTitle,
-            lines: names(of, Tone::Plain)
+            lines: names(of, Tone::Bad)
                 .into_iter()
                 .chain([Line::alone(language::counted(Label::PromptFoldersMany, of.count), Tone::Bad)])
                 .collect(),
             no: Label::ButtonKeep,
             yes: Label::ButtonDelete,
             is_dangerous: true,
-            facts: group(Label::GroupGoes, paths(Label::FactDeletesFolder, of)),
+            facts: going(Label::FactDeletesFolder, of),
         },
         Ask::Guarded(of) => {
             let (start, system) = sorted(of);
@@ -201,15 +214,15 @@ fn wording(ask: &Ask) -> Wording {
         }
         Ask::Lost(of) => Wording {
             title: Label::PromptWithoutUndo,
-            lines: names(of, Tone::Plain).into_iter().chain(lost(of.count, of.count)).chain([ends()]).collect(),
+            lines: names(of, Tone::Bad).into_iter().chain(lost(of.count, of.count)).chain([ends()]).collect(),
             no: Label::ButtonCancel,
             yes: Label::ButtonContinue,
             is_dangerous: true,
-            facts: group(Label::GroupGoes, paths(Label::FactLost, of)),
+            facts: going(Label::FactLost, of),
         },
         Ask::Title(of) => replacing(of),
         Ask::Game(of) => joining(of),
-        Ask::Theirs(of) => changing(of),
+        Ask::Theirs(of) => changing(of, app),
         Ask::Store { text, name } => words(text, name.as_deref()),
     }
 }
@@ -252,13 +265,13 @@ impl Asked {
     }
 
     pub(super) fn prompt(&self) -> Prompt {
-        put(wording(&self.question.ask), &self.run.app)
+        put(wording(&self.question.ask, &self.run.app), &self.run.app)
     }
 
     pub(super) fn groups(&self) -> Vec<FactGroup> {
         let (app, script) = (self.run.app.as_str(), self.run.script.as_str());
         let run = vec![fact(Label::GroupApp, app), fact(Label::FactDownload, script)];
-        vec![of_store(&self.store, run), wording(&self.question.ask).facts]
+        vec![of_store(&self.store, run), wording(&self.question.ask, app).facts]
     }
 }
 

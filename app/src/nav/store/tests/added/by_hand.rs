@@ -53,7 +53,7 @@ fn an_archive_into_a_folder_that_holds_more_is_left_out() {
         option(&mut bench, "Update all");
         let sheet = prompt(&mut bench);
         assert_eq!((sheet.title.as_str(), sheet.name.as_str()), ("Update 1 app?", "Moth Radio"), "{into}");
-        assert_eq!(value(&page(&mut bench), "Able Hand"), Some("Changes files it did not place"), "{into}");
+        assert_eq!(value(&page(&mut bench), "Able Hand"), Some("Replaces files KGB did not put there"), "{into}");
         answer(&mut bench, Key::Y);
         finish(&mut bench);
         assert_eq!(on_card(&bench, DATA).as_deref(), Some(&b"old"[..]), "{into}");
@@ -89,7 +89,7 @@ fn a_persons_file_is_no_apps_because_its_store_says_so() {
     serve(&bench, &format!("{FILES}/lamp.bin"), "new");
     bench.app.sd.mkdirs("/roms/gba").unwrap();
     put(&mut bench, save);
-    assert_eq!(left_out(&mut bench, naming(own, save)).as_deref(), Some("Changes files it did not place"));
+    assert_eq!(left_out(&mut bench, naming(own, save)).as_deref(), Some("Replaces files KGB did not put there"));
     assert_eq!(on_card(&bench, save).as_deref(), Some(&b"old"[..]));
 }
 
@@ -120,7 +120,7 @@ fn a_noted_app_takes_no_file_it_names_for_the_first_time() {
     };
     let scripts = format!(r#""puzzle-lamp.3dsx":[{},{}]"#, to("puzzle-lamp"), to("other"));
     let lamp = Sold { more: own, scripts, version: "2.0.0", ..sold("Puzzle Lamp") };
-    assert_eq!(left_out(&mut bench, lamp).as_deref(), Some("Changes files it did not place"));
+    assert_eq!(left_out(&mut bench, lamp).as_deref(), Some("Replaces files KGB did not put there"));
 }
 
 #[test]

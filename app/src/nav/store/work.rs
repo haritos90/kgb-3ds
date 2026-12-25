@@ -11,6 +11,7 @@ use server::store::note::Origin;
 use server::titles::found::{Installed, Proof};
 
 use super::orders::{self, Leaves, Placing, Task, Trace};
+use super::placing::Source;
 use super::sheet::{Found, Kind, Need, Sheet};
 use crate::app::App;
 use crate::nav::Lane;
@@ -66,6 +67,8 @@ pub struct Work {
     plain: Vec<Named>,
     /// The apps as found, and as the note corrects them.
     corrected: Option<(Arc<Apps>, Arc<Apps>)>,
+    /// The apps as the list has them.
+    apps: Option<Arc<Apps>>,
 }
 
 /// Whether the signed store's unfinished run alone placed `found`.
@@ -106,6 +109,12 @@ impl Work {
     /// `apps`, less those only a stopped run left files of.
     #[optimize(size)]
     pub fn correct(&mut self, apps: &Arc<Apps>) -> Arc<Apps> {
+        let corrected = self.corrected(apps);
+        self.apps = Some(corrected.clone());
+        corrected
+    }
+
+    fn corrected(&mut self, apps: &Arc<Apps>) -> Arc<Apps> {
         if self.traces.iter().all(|trace| trace.partial.is_empty() || !trace.origin.is_signed()) {
             return apps.clone();
         }
@@ -178,7 +187,7 @@ impl Work {
     fn read(&self, app: &App, number: u32, need: Need) -> Option<Reading> {
         let reader = self.readers.clone();
         let is_closed = Arc::<AtomicBool>::default();
-        let source = orders::source(app, is_closed.clone());
+        let source = Source { apps: self.apps.clone(), ..orders::source(app, is_closed.clone()) };
         let reading = Reading { number, lane: Lane::default(), is_closed };
         let read = move || {
             let found = source.read(need);

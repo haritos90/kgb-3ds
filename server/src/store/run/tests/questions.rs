@@ -63,7 +63,7 @@ fn a_question_and_its_row_show_plain_letters() {
 #[test]
 fn a_long_list_shows_its_first_paths_and_a_count() {
     let rig = rig("long-list");
-    let names: Vec<String> = (0..100).map(|at| format!("luma/{}/{at:03}", "x".repeat(200))).collect();
+    let names: Vec<String> = (0..MOST_LISTED).map(|at| format!("luma/{}/{at:03}", "x".repeat(200))).collect();
     let mut members: Vec<(&str, &[u8])> = names.iter().map(|name| (name.as_str(), &b""[..])).collect();
     members.push(("boot.firm", b"other"));
     rig.serve("/a.zip", &zip(&members));
@@ -72,7 +72,7 @@ fn a_long_list_shows_its_first_paths_and_a_count() {
     let (first, second) = (question(&follow), question(&follow));
     assert!(Arc::ptr_eq(&first.ask, &second.ask), "a look copies no path");
     let Ask::Guarded(shown) = first.ask.as_ref() else { panic!("{first:?}") };
-    assert_eq!((shown.first.len(), shown.count), (MOST_LISTED, 101));
+    assert_eq!((shown.first.len(), shown.count), (MOST_LISTED, MOST_LISTED + 1));
     // No long list pushes a start-up program out of sight.
     assert_eq!(shown.first[..2], ["/boot.firm".to_string(), format!("/{}", names[0])]);
     assert!(follow.answer(first.number, false));

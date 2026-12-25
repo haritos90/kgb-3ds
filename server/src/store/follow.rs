@@ -11,7 +11,7 @@ use crate::state::Transfer;
 use crate::version::Version;
 
 /// The most paths a question lists.
-pub const MOST_LISTED: usize = 20;
+pub const MOST_LISTED: usize = 200;
 
 /// The paths a question is about.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -36,30 +36,38 @@ pub struct Held {
     pub path: String,
     /// Another store's app; none for a person's file.
     pub holder: Option<Holder>,
+    /// Undo could not bring it back.
+    pub is_lost: bool,
 }
 
 /// Files of others that a question is about.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Theirs {
-    /// At most `MOST_LISTED`; one of each app comes first.
+    /// At most `MOST_LISTED`: one of each app, then those that are lost.
     pub first: Vec<Held>,
-    /// How many there are.
+    /// How many there are, and how many of them stores placed.
     pub count: usize,
+    pub placed: usize,
     /// How many of them undo could not bring back.
     pub lost: usize,
+    /// Each is written over, none is moved or deleted.
+    pub is_replaced: bool,
 }
 
 impl Theirs {
-    pub(super) fn new(files: Vec<Held>, lost: usize) -> Theirs {
+    pub(super) fn new(files: Vec<Held>, is_replaced: bool) -> Theirs {
         let (count, mut seen) = (files.len(), Vec::new());
-        let (mut first, other): (Vec<Held>, Vec<Held>) = files.into_iter().partition(|file| {
+        let placed = files.iter().filter(|file| file.holder.is_some()).count();
+        let lost = files.iter().filter(|file| file.is_lost).count();
+        let (mut first, mut other): (Vec<Held>, Vec<Held>) = files.into_iter().partition(|file| {
             let is_new = !seen.contains(&file.holder);
             seen.extend(is_new.then(|| file.holder.clone()));
             is_new
         });
+        other.sort_by_key(|file| !file.is_lost);
         first.extend(other);
         first.truncate(MOST_LISTED);
-        Theirs { first, count, lost }
+        Theirs { first, count, placed, lost, is_replaced }
     }
 }
 

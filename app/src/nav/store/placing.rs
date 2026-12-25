@@ -10,8 +10,8 @@ use server::homebrew::fetch::{DATA_BASE, Trust};
 use server::platform::Fs;
 use server::state::{Note, Reach, State};
 use server::storage::STORE_FILE;
-use server::store::Store;
 use server::store::details::{Details, MOST_FILE_BYTES, Script};
+use server::store::homebrew::Apps;
 use server::store::note::{Installed, Noted, Origin, Placed};
 use server::store::noted::shows_program;
 use server::store::removal::Removal;
@@ -20,6 +20,7 @@ use server::store::sources::Sources;
 use server::store::sources::clash::Clashing;
 use server::store::sources::order::hosts;
 use server::store::sources::standing::{Clash, Console, Here};
+use server::store::{Agreed, Store};
 use server::titles::found::Proof;
 use server::toast::Toast;
 use server::undo::Allowance;
@@ -34,7 +35,8 @@ use crate::platform::{Download, Platform};
 impl Offered {
     /// `script` checked for `origin`, its files looked for.
     #[optimize(size)]
-    fn new(claims: &Claims<'_>, script: &Script, origin: &Origin) -> Offered {
+    fn new(claims: &Claims<'_>, script: &Script, wanted: &Wanted, beside: &[String]) -> Offered {
+        let origin = &wanted.origin;
         let is_folder = |path: &str| claims.fs.stat(path).is_ok_and(|found| found.is_folder);
         let plan = script.plan.clone().and_then(|plan| plan.check(origin).map(|()| plan.on_card(is_folder)));
         let steps = plan.as_ref().map_or(&[][..], |plan| &plan.steps);
@@ -59,20 +61,36 @@ impl Offered {
         });
         let absent = deleted.filter(|path| claims.is_absent(path)).map(Into::into).collect();
         let lost = claims.lost(&effects);
+        let folders = claims.unplaced(wanted, &effects);
+        let beside = if folders.is_empty() { Vec::new() } else { beside.to_vec() };
+        let agreed = Agreed { folders, beside };
+        let has_undo = !claims.room.is_empty();
         let asks = plan.as_ref().is_ok_and(|plan| claims.asks(plan));
         let takes_others = plan.as_ref().is_ok_and(|plan| claims.loses(plan, &[]));
         let shares_with = effects.iter().find_map(|effect| claims.sharing(*effect));
         let script = Script { plan, ..script.clone() };
-        Offered { script, hosts: found, there, absent, lost, asks, takes_others, by_hand: Vec::new(), shares_with }
+        Offered {
+            script,
+            hosts: found,
+            there,
+            absent,
+            lost,
+            agreed,
+            has_undo,
+            asks,
+            takes_others,
+            by_hand: Vec::new(),
+            shares_with,
+        }
     }
 }
 
 impl Offer {
     /// `details`' scripts for `wanted`, which `noted` may know.
     #[optimize(size)]
-    fn new(claims: &Claims<'_>, details: &Details, wanted: &Wanted, noted: &Noted) -> Offer {
+    fn new(claims: &Claims<'_>, details: &Details, wanted: &Wanted, (noted, beside): (&Noted, &[String])) -> Offer {
         let scripts: Vec<Offered> =
-            details.scripts.iter().map(|script| Offered::new(claims, script, &wanted.origin)).collect();
+            details.scripts.iter().map(|script| Offered::new(claims, script, wanted, beside)).collect();
         let runs = noted.speakers(&wanted.origin, &wanted.app);
         let is_shown = wanted.proofs.iter().any(shows_program);
         let has_title = |title: &u64| wanted.proofs.contains(&Proof::Title(*title));
@@ -159,6 +177,8 @@ pub struct Source {
     pub(super) opener: StoreOpener,
     pub(super) stores: Arc<Sources>,
     pub(super) refusals: Refusals,
+    /// The apps found here, once they were looked for.
+    pub(super) apps: Option<Arc<Apps>>,
     /// Its sheet closed: what it reads is wanted no more.
     pub(super) is_closed: Arc<AtomicBool>,
 }
@@ -226,13 +246,14 @@ impl Source {
         wanted: &Wanted,
         noted: &Noted,
     ) -> Result<Offer, Fault> {
+        let beside = self.apps.as_ref().map_or_default(|apps| apps.paths_beside(&wanted.app));
         let (shelf, row) = match &wanted.told {
             Told::Nowhere => return Ok(Offer::default()),
-            Told::File(file) => return Ok(Offer::new(claims, &self.details(web, file)?, wanted, noted)),
+            Told::File(file) => return Ok(Offer::new(claims, &self.details(web, file)?, wanted, (noted, &beside))),
             Told::Row(shelf, row) => (shelf, usize::from(*row)),
         };
         let opened = self.stores.open(shelf.id, &shelf.catalogue, row)?;
-        let mut offer = Offer::new(claims, &opened.app.details, wanted, noted);
+        let mut offer = Offer::new(claims, &opened.app.details, wanted, (noted, &beside));
         let console = Console { fs: claims.fs, here: &Here::default(), notes: noted, signed: &shelf.signed.releases };
         for (at, offered) in offer.scripts.iter_mut().enumerate().filter(|(_, own)| own.shares_with.is_none()) {
             // Its twin is named as such already.

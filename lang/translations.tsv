@@ -2353,11 +2353,18 @@ prompt_change_start	TITLE	260	29	Change start-up files?
 prompt_change_system	TITLE	260	29	Change system files?
 prompt_without_undo	TITLE	260	29	Continue without undo?
 prompt_store_asks	TITLE	260	29	The store asks
+prompt_replace_files	TITLE	260	29	Replace files?
+prompt_change_files	TITLE	260	29	Change files?
+prompt_unplaced	BODY	520	74	{} file is on the card already. KGB did not put it there.|{} files are on the card already. KGB did not put them there.
+prompt_of_others	BODY	260	37	{} file belongs to another app|{} files belong to other apps
+prompt_written_over	BODY	260	37	{} writes its own over it|{} writes its own over them
+prompt_replaced_or_deleted	BODY	260	37	{} replaces or deletes it|{} replaces or deletes them
 prompt_cancel_ends	BODY	260	37	{button_cancel} ends the install
 plan_deletes_start	BODY	260	37	Deletes a start-up file: {}|Deletes start-up files: {}
 plan_deletes_system	BODY	260	37	Deletes a system file: {}|Deletes system files: {}
 plan_start_files	BODY	260	37	Changes a start-up file: {}|Changes start-up files: {}
 plan_system_files	BODY	260	37	Changes a system file: {}|Changes system files: {}
+plan_unplaced	BODY	260	37	Replaces files KGB did not put in {}
 plan_replaces	BODY	260	37	Replaces {}
 plan_loses	BODY	260	37	Replaces for good: {}
 plan_changes_game	BODY	260	37	Changes the game {}
@@ -2378,6 +2385,7 @@ removal_titles	BODY	260	37	Uninstall its title in {tab_titles}|Uninstall its tit
 removal_unlisted	BODY	260	37	{} more file stays|{} more files stay
 removal_nothing	BODY	260	37	Nothing of it is on the card
 group_plan	FINE	200	36	What it does
+group_unplaced	FINE	200	36	Already on the card
 group_before	FINE	200	36	Before the install
 group_not_offered	FINE	200	36	Not offered
 group_goes	FINE	200	36	What goes
@@ -2388,6 +2396,8 @@ fact_deletes_start	SMALL	133	22	Deletes start-up file
 fact_deletes_system	SMALL	133	22	Deletes system file
 fact_start_file	SMALL	133	22	Start-up file
 fact_system_file	SMALL	133	22	System file
+fact_unplaced	SMALL	133	22	Not put there by KGB
+note_unplaced	SMALL	1100	180	The files in these folders are on the card already, and KGB did not put them there. {} writes its own over those of the same name.
 fact_replaces	SMALL	133	22	Replaces
 fact_loses	SMALL	133	22	Replaces for good
 fact_deletes	SMALL	133	22	Deletes
@@ -2412,7 +2422,7 @@ value_needs_choice	BOLD	133	18	Needs a choice
 value_add_ons_only	BODY	200	28	Add-ons only
 value_other_form	BOLD	260	36	Installed in another form
 value_read_note	BOLD	260	36	Read its note first
-value_takes_others	BOLD	260	36	Changes files it did not place
+value_takes_others	BOLD	260	36	Replaces files KGB did not put there
 value_shares_with	BOLD	260	36	Uses a file of {}
 value_and_more	BOLD	133	18	And {} more
 store_add	BODY	200	28	Add a store

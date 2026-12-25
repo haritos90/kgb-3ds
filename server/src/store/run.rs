@@ -11,13 +11,14 @@ use super::consent::{Consent, picked_in};
 use super::fetch::Web;
 use super::follow::{Ask, Ending, Follow, Listed};
 use super::ground::Ground;
-use super::note::{Installed, Noted, Notes, Offered, Origin, Owned, Placed, every_file, folded};
+use super::note::{Installed, Noted, Notes, Offered, Owned, Placed, every_file, folded};
+use super::order::Order;
 use super::pattern::{Looks, Pattern};
 use super::place;
 use super::place::Output;
 use super::release;
 use super::scratch::{Found, Scratch};
-use super::script::{Plan, Step, format};
+use super::script::{Step, format};
 use crate::archive::members::{self, Load, Unpacking};
 use crate::card::{discard, metadata};
 use crate::failure::{Failure, Fault, Result};
@@ -32,27 +33,6 @@ use crate::undo;
 use crate::version::Version;
 
 mod theirs;
-
-/// A script to run, as its app's page offers it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Order {
-    pub origin: Origin,
-    /// The app's name in its store.
-    pub app: String,
-    pub script: String,
-    /// The version and day the table gives.
-    pub version: String,
-    pub released: String,
-    pub plan: Plan,
-    /// Files and folders of others that its sheet named.
-    pub named: Vec<String>,
-    /// Titles that the signed table gives the app.
-    pub ids: Vec<u64>,
-    /// The names of its packages, by the same table.
-    pub called: Vec<String>,
-    /// Its sheet told of an older version.
-    pub is_step_back: bool,
-}
 
 impl Order {
     /// What its row reads: its versions, and whether it updates.
@@ -300,7 +280,11 @@ impl Work<'_, '_> {
         }
         let paths = || files.iter().map(|(_, to)| to).chain(folders);
         self.agree(into, paths())?;
-        self.spare(at, self.theirs(files.iter().map(|(_, to)| to).chain(&later).map(String::as_str)))?;
+        let mut found = self.theirs(files.iter().map(|(_, to)| to).chain(&later).map(String::as_str));
+        if into.is_some() {
+            self.drop_agreed(&mut found);
+        }
+        self.spare(at, found)?;
         self.change(|ground, placed| ground.land(files, folders, placed))?;
         for path in paths() {
             self.consent.filled(path);

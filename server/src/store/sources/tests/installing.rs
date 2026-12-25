@@ -3,6 +3,7 @@
 use super::order::hosts;
 use super::*;
 use crate::archive::members::tests::zip;
+use crate::store::Agreed;
 use crate::store::removal::Removal;
 use crate::store::script::Step;
 use crate::store::tests::{answer, order, question};
@@ -29,6 +30,7 @@ fn ordered(opened: &Opened, at: usize) -> Result<Order> {
         named: Vec::new(),
         ids: Vec::new(),
         called: Vec::new(),
+        agreed: Agreed::default(),
         is_step_back: false,
     })
 }

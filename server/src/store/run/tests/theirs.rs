@@ -9,6 +9,7 @@ use crate::store::tests::{Line, question, size_undo};
 use crate::title_id;
 use crate::version::Version;
 
+mod agreed;
 mod parts;
 
 const GOOD: &str = "/apps/good.3dsx";
@@ -37,11 +38,12 @@ fn good(rig: &Rig, origin: &Origin, steps: &[Line<'_>]) {
 }
 
 fn held(origin: &Origin, path: &str) -> Held {
-    Held { path: path.into(), holder: Some(Holder { origin: origin.clone(), app: "Good".into() }) }
+    Held { path: path.into(), holder: Some(Holder { origin: origin.clone(), app: "Good".into() }), is_lost: false }
 }
 
-fn theirs(files: &[Held]) -> Ask {
-    Ask::Theirs(Theirs { first: files.to_vec(), count: files.len(), lost: 0 })
+fn theirs(files: &[Held], is_replaced: bool) -> Ask {
+    let placed = files.iter().filter(|file| file.holder.is_some()).count();
+    Ask::Theirs(Theirs { first: files.to_vec(), count: files.len(), placed, lost: 0, is_replaced })
 }
 
 fn package(version: u16) -> Vec<u8> {
@@ -210,7 +212,9 @@ fn a_script_asks_before_it_changes_another_stores_file() {
                 let Ask::Theirs(asked) = answer(&follow, is_yes) else { panic!("{test}") };
                 // Undo off: one question tells of the loss too.
                 let is_lost = megabytes == 0 && !matches!(test, "moves" | "moves-folder");
-                assert_eq!((asked.count, asked.lost), (1, usize::from(is_lost)), "{test}");
+                assert_eq!((asked.count, asked.placed, asked.lost), (1, 1, usize::from(is_lost)), "{test}");
+                let is_replaced = matches!(test, "covers" | "unpacks" | "moves-onto");
+                assert_eq!((asked.is_replaced, asked.first[0].is_lost), (is_replaced, is_lost), "{test}");
                 assert!(paths::is_same(&asked.first[0].path, GOOD), "{asked:?}");
                 assert_eq!(asked.first[0].holder, held(&origin, "").holder, "{test}");
                 if is_yes {
@@ -262,10 +266,10 @@ fn an_archive_over_unnamed_files_asks_once_before_it_lands() {
         .map(|[input, output]| ["file", "/a.zip", "input", input, "output", output]);
     let steps = [ARCHIVE, extract(&first), extract(&second), extract(&third), DELETE_ARCHIVE];
     let start = || rig.start_unnamed(Order { named: vec!["/s/named".into()], ..order("Sample", "a", &steps) });
-    let held = |path: &str, holder| Held { path: path.into(), holder };
+    let held = |path: &str, holder| Held { path: path.into(), holder, is_lost: false };
     let nice = Holder { origin: store("1"), app: "Nice".into() };
     // One file of each kind of holder leads the list.
-    let asked = theirs(&[held("/s/mine", None), held("/s/nice", Some(nice)), held("/t/mine", None)]);
+    let asked = theirs(&[held("/s/mine", None), held("/s/nice", Some(nice)), held("/t/mine", None)], true);
     let (before, follow) = (rig.card(), start());
     assert_eq!(answer(&follow, false), asked);
     assert_eq!((rig.end(&follow), rig.card()), (Err(Fault::cancelled()), before));
@@ -314,9 +318,9 @@ fn one_question_names_what_the_whole_script_would_change() {
     ];
     let follow = rig.start(nice(&steps));
     let files = ["/apps/a", "/apps/b", "/apps/d/c"].map(|path| held(&Origin::Table, path));
-    assert_eq!(answer(&follow, true), theirs(&files));
+    assert_eq!(answer(&follow, true), theirs(&files, false));
     // Only the archive itself tells of this one.
-    assert_eq!(answer(&follow, true), theirs(&[held(&Origin::Table, "/apps/e")]));
+    assert_eq!(answer(&follow, true), theirs(&[held(&Origin::Table, "/apps/e")], true));
     assert_eq!(rig.end(&follow), Ok(()));
     assert_eq!(leaving(&told(&rig, &Origin::Table, "Good")), [(GOOD, false)]);
 }
@@ -324,7 +328,7 @@ fn one_question_names_what_the_whole_script_would_change() {
 #[test]
 fn a_long_list_names_every_app_first_and_counts_the_rest() {
     let rig = rig("theirs-many");
-    let names: Vec<String> = (0..60).map(|at| format!("apps/{at:02}")).collect();
+    let names: Vec<String> = (0..=MOST_LISTED).map(|at| format!("apps/{at:03}")).collect();
     let members: Vec<(&str, &[u8])> = names.iter().map(|name| (name.as_str(), &b"x"[..])).collect();
     let unpack = extract(&["file", "/a.zip", "input", "", "output", "/"]);
     rig.serve("/a.zip", &zip(&members));
@@ -335,10 +339,10 @@ fn a_long_list_names_every_app_first_and_counts_the_rest() {
     let follow = rig.start(nice(&steps));
     answer(&follow, true);
     let Ask::Theirs(asked) = answer(&follow, false) else { panic!() };
-    assert_eq!((asked.first.len(), asked.count), (MOST_LISTED, 61));
-    assert_eq!((asked.first[0].path.as_str(), asked.first[1].path.as_str()), ("/apps/00", GOOD));
+    assert_eq!((asked.first.len(), asked.count), (MOST_LISTED, names.len() + 1));
+    assert_eq!((asked.first[0].path.as_str(), asked.first[1].path.as_str()), ("/apps/000", GOOD));
     assert_eq!(asked.first[1].holder, Some(Holder { origin: store("2"), app: "Last".into() }));
-    assert_eq!((rig.end(&follow), rig.card().len()), (Err(Fault::cancelled()), 61));
+    assert_eq!((rig.end(&follow), rig.card().len()), (Err(Fault::cancelled()), names.len() + 1));
 }
 
 #[test]
@@ -418,13 +422,13 @@ fn an_added_app_asks_about_a_file_in_its_folder_that_its_note_does_not_list() {
         if origin.is_signed() {
             rig.end(&start()).unwrap();
         } else {
-            let mine = Held { path: "/roms/mine.gba".into(), holder: None };
+            let mine = Held { path: "/roms/mine.gba".into(), holder: None, is_lost: false };
             let follow = start();
-            assert_eq!(answer(&follow, false), theirs(std::slice::from_ref(&mine)));
+            assert_eq!(answer(&follow, false), theirs(std::slice::from_ref(&mine), true));
             assert_eq!(rig.end(&follow), Err(Fault::cancelled()));
             assert_eq!(std::fs::read(rig.root.join("roms/mine.gba")).unwrap(), b"mine");
             let follow = start();
-            assert_eq!(answer(&follow, true), theirs(&[mine]));
+            assert_eq!(answer(&follow, true), theirs(&[mine], true));
             rig.end(&follow).unwrap();
         }
         assert_eq!(rig.card(), ["roms/listed.gba=new", "roms/mine.gba=new"], "{test}");

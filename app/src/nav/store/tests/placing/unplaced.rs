@@ -1,0 +1,162 @@
+//! An archive over an app's folder that no store placed.
+
+use server::store::follow::Phase;
+use server::store::note::{Noted, Origin};
+use server::store::script::Effect;
+use server::titles::found::Proof;
+use server::undo::Allowance;
+
+use super::every::{BOTH, put, stood, trio};
+use super::*;
+use crate::nav::store::claims::Claims;
+use crate::nav::store::orders::Wanted;
+
+const PROGRAM: &str = "/_lantern/main.srldr";
+const OWN: &str = "/_lantern/theme/own.bin";
+const TOLD: &str = "Replaces files KGB did not put in _lantern";
+
+/// Lantern's archive, which shows itself by a file that is no program.
+fn archived() -> Made {
+    let steps = [
+        download("a", "/lantern.zip"),
+        step("extractFile", &["file", "/lantern.zip", "input", "^_lantern/", "output", "/_lantern/"]),
+        step("extractFile", &["file", "/lantern.zip", "input", "^extra/", "output", "/extra/"]),
+        step("deleteFile", &["file", "/lantern.zip"]),
+    ];
+    Made { name: "Lantern Sync", version: "1.2", ids: "", files: PROGRAM, details: script("Lantern", &steps) }
+}
+
+/// Lantern copied by hand, its archive holding `members`.
+fn by_hand(test: &str, members: &[&str], settings: &Settings) -> Bench {
+    let archive = zip_of(&members.iter().map(|name| (*name, &b"new"[..])).collect::<Vec<_>>());
+    let mut bench = placed_on(test, &[archived()], &[("a", &archive)], settings);
+    for folder in ["/_lantern/theme", "/extra"] {
+        bench.app.sd.mkdirs(folder).unwrap();
+    }
+    put(&mut bench, &[PROGRAM, OWN, "/extra/list.txt"]);
+    bench
+}
+
+/// Opens the sheet that installs over the copy.
+fn sheet_of(bench: &mut Bench) -> Prompt {
+    let label = pairs(&menu_of(bench))[1].0.to_string();
+    option(bench, &label);
+    prompt(bench)
+}
+
+fn menu_of(bench: &mut Bench) -> Menu {
+    bench.press(Key::A);
+    let open = menu(bench);
+    bench.press(Key::B);
+    open
+}
+
+const MEMBERS: [&str; 4] = ["_lantern/main.srldr", "_lantern/theme/own.bin", "_lantern/new.bin", "extra/new.txt"];
+
+#[test]
+fn files_kgb_did_not_place_are_asked_about_once_and_before_the_download() {
+    let mut bench = by_hand("store-unplaced", &MEMBERS, &unchecked());
+    let sheet = sheet_of(&mut bench);
+    assert_eq!(lines(&sheet)[..2], [TOLD, "Undo puts them back"]);
+    assert_eq!((sheet.lines[0].tone, sheet.confirm.as_ref().unwrap().label.as_str()), (Tone::Warn, "Replace"));
+    assert_eq!(value(&every_fact(&mut bench), "Not put there by KGB"), Some("/_lantern"));
+    answer_from_page(&mut bench, Key::Y);
+    assert!(asked(&mut bench).is_some() && bench.app.store_runs().is_empty(), "no page may agree to it");
+    answer(&mut bench, Key::Y);
+    finish(&mut bench);
+    assert_eq!((asked(&mut bench), bench.app.store_runs()[0].look().phase), (None, Phase::Ended(Ok(()))));
+    for path in [PROGRAM, OWN, "/_lantern/new.bin"] {
+        assert_eq!(on_card(&bench, path).as_deref(), Some(&b"new"[..]), "{path}");
+    }
+    // It placed them now: the next install has nothing to tell.
+    let sheet = sheet_of(&mut bench);
+    assert!(!lines(&sheet).contains(&TOLD) && sheet.confirm.unwrap().label != "Replace", "{:?}", sheet.lines);
+}
+
+#[test]
+fn a_file_outside_the_named_folder_is_asked_about_in_the_run() {
+    let mut bench = by_hand("store-unplaced-more", &[&MEMBERS[..], &["extra/list.txt"]].concat(), &unchecked());
+    sheet_of(&mut bench);
+    answer(&mut bench, Key::Y);
+    let sheet = question(&mut bench);
+    assert_eq!((sheet.title.as_str(), sheet.name.as_str()), ("Replace files?", "Lantern Sync"));
+    assert_eq!(
+        lines(&sheet),
+        [
+            "1 file is on the card already. KGB did not put it there.",
+            "Lantern Sync writes its own over it",
+            "Undo puts it back",
+            "Cancel ends the install",
+        ]
+    );
+    assert_eq!(sheet.confirm.unwrap().label, "Replace");
+    let facts = every_fact(&mut bench);
+    assert_eq!(value(&facts, "Replaces"), Some("/extra/list.txt"));
+    assert!(!facts.iter().any(|(_, value)| value == OWN), "the first question told of it: {facts:?}");
+    answer(&mut bench, Key::B);
+    finish(&mut bench);
+    assert_eq!(on_card(&bench, "/extra/list.txt").as_deref(), Some(&b"old"[..]));
+}
+
+#[test]
+fn without_undo_the_first_question_is_red_and_the_run_asks_for_the_loss() {
+    let settings = Settings { undo_space: no_undo(), ..unchecked() };
+    let mut bench = by_hand("store-unplaced-lost", &MEMBERS, &settings);
+    let sheet = sheet_of(&mut bench);
+    let red = |sheet: &Prompt| {
+        let bad = sheet.lines.iter().filter(|line| line.tone == Tone::Bad);
+        bad.map(|line| line.text.clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(red(&sheet), [TOLD, "Undo cannot keep them: no way back"]);
+    answer(&mut bench, Key::Y);
+    let sheet = question(&mut bench);
+    assert_eq!(sheet.title, "Continue without undo?");
+    assert_eq!(red(&sheet), ["main.srldr, own.bin", "Undo cannot keep them: no way back"]);
+    answer(&mut bench, Key::B);
+    finish(&mut bench);
+    assert_eq!(on_card(&bench, OWN).as_deref(), Some(&b"old"[..]));
+}
+
+#[test]
+fn only_the_apps_own_folder_is_named_and_only_for_a_signed_app() {
+    let bench = placed("store-unplaced-folders", &[archived()], &[]);
+    let (lamp, alone, firm) = ("/3ds/lamp/lamp.3dsx", "/3ds/alone.3dsx", "/luma/payloads/lamp.firm");
+    for path in [PROGRAM, lamp, alone, firm] {
+        bench.app.sd.mkdirs(server::paths::parent(path)).unwrap();
+        bench.app.sd.write_all(path, b"old").unwrap();
+    }
+    let shown = wanted(bench.nav.store.homebrew.app(0).unwrap(), Running::of(&bench.app));
+    let noted = Noted::default();
+    let named = |origin: Origin, into: &str, proof: &str| {
+        let wanted = Wanted { origin, proofs: vec![Proof::Path(proof.into())], ..shown.clone() };
+        let claims = Claims::new(bench.app.sd.as_ref(), &noted, &wanted, Allowance::default());
+        claims.unplaced(&wanted, &[Effect::Fills(into), Effect::Fills(into)])
+    };
+    let cases = [
+        ("/_lantern", PROGRAM, Some("/_lantern")),
+        ("/", lamp, Some("/3ds/lamp")),
+        ("/3ds", lamp, Some("/3ds/lamp")),
+        // Of a folder that others share it is not told.
+        ("/", PROGRAM, None),
+        ("/3ds", alone, None),
+        ("/other", PROGRAM, None),
+        ("/_lantern", "/_lantern/gone.srldr", None),
+        ("/luma/payloads", firm, None),
+    ];
+    for (into, proof, folder) in cases {
+        assert_eq!(named(Origin::Table, into, proof), Vec::from_iter(folder), "{into} {proof}");
+        assert!(named(Origin::Added("1".into()), into, proof).is_empty(), "{into} {proof}");
+    }
+}
+
+#[test]
+fn update_all_names_the_folder_too() {
+    let mut bench = stood("store-unplaced-every", &trio(archived()), &BOTH);
+    bench.app.sd.mkdirs("/_lantern").unwrap();
+    put(&mut bench, &[PROGRAM]);
+    option(&mut bench, "Update all");
+    let sheet = prompt(&mut bench);
+    assert_eq!(sheet.title, "Update 3 apps?");
+    assert_eq!(lines(&sheet)[..2], [TOLD, "Undo puts them back"]);
+    assert_eq!(value(&every_fact(&mut bench), "Not put there by KGB"), Some("/_lantern"));
+}

@@ -10,7 +10,7 @@ use server::store::note::Origin;
 use server::store::removal::Removal;
 use server::store::script::Plan;
 use server::store::sources::identity::StoreId;
-use server::store::{Order, Standing};
+use server::store::{Agreed, Order, Standing};
 use server::titles::found::Proof;
 use server::toast::Toast;
 use server::undo::Item;
@@ -70,6 +70,10 @@ pub struct Offered {
     pub absent: Vec<String>,
     /// Files it replaces that undo has no room for.
     pub lost: Vec<String>,
+    /// What a yes to its question lets an archive write over.
+    pub agreed: Agreed,
+    /// Undo takes files now; it may still be too small for all.
+    pub has_undo: bool,
     /// Whether it stops at a question of its own.
     pub asks: bool,
     /// Whether it takes a file that is not the app's.
@@ -168,7 +172,7 @@ impl Offered {
 
     /// Whether it changes nothing but the app's own files.
     pub fn is_plain(&self) -> bool {
-        let is_own = !self.takes_others && self.by_hand.is_empty();
+        let is_own = !self.takes_others && self.by_hand.is_empty() && self.agreed.folders.is_empty();
         is_own && self.plan().is_some_and(|plan| plan.guarded().is_empty())
     }
 
@@ -183,6 +187,7 @@ impl Offered {
             released: wanted.released.clone(),
             plan: self.plan()?.answered(answers),
             named: self.there.iter().chain(self.by_hand.iter().map(|file| &file.path)).cloned().collect(),
+            agreed: self.agreed.clone(),
             ids: wanted.ids.clone(),
             called: wanted.called.clone(),
             is_step_back: wanted.standing == Standing::Ahead && !wanted.installed.is_empty(),
@@ -210,6 +215,7 @@ pub fn source(app: &App, is_closed: Arc<AtomicBool>) -> Source {
         opener: app.store_opener(),
         stores: app.stores.clone(),
         refusals: app.refusals.clone(),
+        apps: None,
         is_closed,
     }
 }
