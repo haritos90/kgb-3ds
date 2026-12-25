@@ -479,6 +479,7 @@ fn serve(pool: &Pool, item: Pending, worker: u32) {
     };
     let mut answered = None;
     while is_ready(pool, &mut connection) {
+        pool.context.state.note_heard();
         connection.set_crowded(pool.wants_worker_of(peer));
         let next = answer(&pool.context, &mut connection, &let_in);
         stats::note(&pool.context, &mut connection, worker);

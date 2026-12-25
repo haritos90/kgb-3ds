@@ -46,15 +46,18 @@ fn a_quiet_keep_alive_client_is_still_heard() {
 }
 
 #[test]
-fn a_request_is_heard_by_its_head_while_its_body_still_comes() {
-    let fixture = Fixture::new();
-    let mut client = fixture.connect();
-    wait_until(|| fixture.state.take_accepted());
-    assert!(!fixture.state.take_heard(), "connected and silent");
-    client.send(b"PUT /long.bin HTTP/1.1\r\nHost: x\r\nContent-Length: 999999\r\n\r\nx");
-    wait_until(|| fixture.state.take_heard());
-    assert!(!fixture.root.join("long.bin").exists());
-    assert!(!fixture.state.take_accepted() && !fixture.state.take_heard(), "each is told once");
+fn a_client_is_heard_by_its_first_bytes_whatever_they_are() {
+    let hello = b"\x16\x03\x01\x00\xc8\x01\x00\x00\xc4\x03\x03".as_slice();
+    let upload = b"PUT /long.bin HTTP/1.1\r\nHost: x\r\nContent-Length: 999999\r\n\r\nx";
+    for bytes in [hello, b"G", upload] {
+        let fixture = Fixture::new();
+        let mut client = fixture.connect();
+        wait_until(|| fixture.state.take_accepted());
+        assert!(!fixture.state.take_heard(), "connected and silent");
+        client.send(bytes);
+        wait_until(|| fixture.state.take_heard());
+        assert!(!fixture.state.take_accepted() && !fixture.state.take_heard(), "each is told once");
+    }
 }
 
 #[test]

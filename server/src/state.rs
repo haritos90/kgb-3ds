@@ -109,7 +109,7 @@ pub struct State {
     closing: AtomicBool,
     /// A client connected.
     accepted: AtomicBool,
-    /// A request's head arrived: the sockets can receive.
+    /// Bytes of a client arrived: the sockets can receive.
     heard: AtomicBool,
     transfers: Mutex<Vec<Arc<Transfer>>>,
     /// Paused uploads, still listed, waiting for their resume.
@@ -403,7 +403,7 @@ impl State {
         self.heard.store(true, Ordering::Relaxed);
     }
 
-    /// Whether a request's head arrived since last asked.
+    /// Whether bytes of a client arrived since last asked.
     pub fn take_heard(&self) -> bool {
         self.heard.swap(false, Ordering::Relaxed)
     }

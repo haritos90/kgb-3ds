@@ -84,10 +84,7 @@ enum Form {
 /// Reads one request and answers it; `let_in` hears it passed.
 pub(crate) fn answer(runtime: &Runtime, connection: &mut Connection, let_in: &dyn Fn()) -> Next {
     let request = match connection.request() {
-        Ok(request) => {
-            runtime.state.note_heard();
-            request
-        }
+        Ok(request) => request,
         Err(fault) => {
             connection.closes = true;
             let _ = connection.send(Reply::refusal(fault.clone()).text(fault.line(runtime.state.settings().language)));
