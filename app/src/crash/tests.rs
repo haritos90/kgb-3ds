@@ -7,7 +7,6 @@ use std::panic::{self, AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, Once};
 
-use server::card::dirs;
 use server::lock::LockExt;
 use server::platform::Fs;
 
@@ -72,7 +71,7 @@ fn console(name: &str) -> Console {
 fn lines(bench: &Bench) -> Vec<String> {
     let locale = ui::Language::DEFAULT.locale();
     let all: Vec<String> = bench.app.state.with_log_since(0, |all| all.lines.map(|line| line.text(locale)).collect());
-    all.into_iter().filter(|line| line.contains("PANIC") || line.contains("SAVE panics")).collect()
+    all.into_iter().filter(|line| line.contains("PANIC") || line.starts_with("SAVE")).collect()
 }
 
 /// What the next start on `sd` logs about panics.
@@ -235,6 +234,19 @@ fn a_damaged_record_is_passed_over_and_goes() {
     sd.write_all(PANICS_FILE, &vec![b'x'; MOST * BYTES + 1]).unwrap();
     assert!(told(&sd).is_empty());
     assert_eq!(sd.stat(PANICS_FILE).unwrap().size, 0, "a file too large is begun anew");
+}
+
+#[test]
+fn a_crash_text_of_a_former_version_is_named_once_and_stays() {
+    let sd = console("panics-former");
+    let logs = |name: &str| format!("{}/{name}", dirs::LOGS);
+    sd.mkdirs(dirs::LOGS).unwrap();
+    sd.write_all(&logs("crash.txt"), b"panicked at").unwrap();
+    let found = told(&sd);
+    let kept = found[0].strip_prefix("SAVE crash ").unwrap();
+    assert!(found.len() == 1 && kept.starts_with(&logs("crash-")), "{found:?}");
+    assert!(told(&sd).is_empty() && sd.stat(&logs("crash.txt")).is_err(), "named again");
+    assert_eq!(sd.read_all(kept).unwrap(), b"panicked at");
 }
 
 #[test]

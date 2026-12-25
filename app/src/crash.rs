@@ -8,10 +8,11 @@ use std::panic::PanicHookInfo;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 
-use server::card;
+use server::card::{self, dirs};
 use server::platform::{Fs, Worker};
-use server::state::Note;
+use server::state::{Note, State};
 use server::storage::PANICS_FILE;
+use server::time;
 
 use self::record::{BYTES, Record};
 use crate::app::App;
@@ -112,10 +113,24 @@ fn take_untold(sd: &dyn Fs) -> (Vec<Record>, Option<io::Error>) {
     (if is_told { new } else { Vec::new() }, Some(error))
 }
 
+/// Names the crash text a former version left, once.
+fn name_left(sd: &dyn Fs, state: &State) {
+    let left = format!("{}/crash.txt", dirs::LOGS);
+    if sd.stat(&left).is_err() {
+        return;
+    }
+    let kept = format!("{}/crash-{}.txt", dirs::LOGS, time::file_stamp(time::now()));
+    match sd.rename(&left, &kept) {
+        Ok(()) => state.log(Note::crash_kept(&kept)),
+        Err(error) => state.log(Note::move_item_failed(&left, &error)),
+    }
+}
+
 /// Tells the log of earlier runs' panics, each once.
 pub fn tell(app: &App) {
     let (sd, state) = (app.sd.clone(), app.state.clone());
     let job = move || {
+        name_left(sd.as_ref(), &state);
         let (new, refused) = take_untold(sd.as_ref());
         for panic in new.iter().filter_map(Record::panic) {
             state.log(Note::panic_kept(panic.thread, panic.place, panic.version, panic.said));

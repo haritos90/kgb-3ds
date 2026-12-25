@@ -218,6 +218,7 @@ date_failed	error	log_date_failed	path cause	key
 worker_not_started	error	log_worker_not_started	worker:name cause	key
 job_not_started	error	log_job_not_started	job cause	key
 log_saved	success	log_log_saved	path	key
+crash_kept	warning	log_crash_kept	path	key
 panic_kept	warning	log_panic_kept	thread:name place:name version:name said	key
 panics_not_kept	warning	log_panics_not_kept	cause	key
 log_not_saved	error	log_log_not_saved	cause	key
