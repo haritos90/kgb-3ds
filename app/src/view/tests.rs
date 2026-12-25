@@ -111,11 +111,11 @@ fn slow_space_reads_never_block_sample_shown_and_coalesce_overlapping_polls() {
     bench.view.status.sample_shown(&bench.app, true);
     assert_eq!(slow.space_gate.calls(), 1);
     assert_eq!(bench.view.status.sd, None);
-    nav::take_finished();
+    bench.app.signals.take_finished();
     bench.fake.nand_gate.release();
 
     wait_until(|| bench.view.status.space.has_result(), "space read never finished");
-    wait_until(nav::take_finished, "space lane never signaled finished");
+    wait_until(|| bench.app.signals.take_finished(), "space lane never signaled finished");
     bench.view.status.take_space(&bench.app.state);
     assert_eq!(bench.view.status.sd, Some(sd_first));
     assert_eq!(bench.view.status.nand, Some(nand_first));

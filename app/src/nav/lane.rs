@@ -8,25 +8,38 @@ use server::platform::Worker;
 
 use crate::app::App;
 
-/// Set as a job ends; the next frame draws it.
-static FINISHED: AtomicBool = AtomicBool::new(false);
-
-/// Set when a job found no thread; it tries again.
-static REFUSED: AtomicBool = AtomicBool::new(false);
-
-/// True once after a job ended.
-pub fn take_finished() -> bool {
-    FINISHED.swap(false, Ordering::Acquire)
+/// What background jobs tell the screen loop.
+#[derive(Default)]
+pub struct Signals {
+    /// Set as a job ends; the next frame draws it.
+    finished: AtomicBool,
+    /// Set when a job found no thread; it tries again.
+    refused: AtomicBool,
 }
 
-/// Signals the screen loop that background data arrived.
+/// The console's own.
+pub static SIGNALS: Signals = Signals { finished: AtomicBool::new(false), refused: AtomicBool::new(false) };
+
+impl Signals {
+    /// Signals the screen loop that background data arrived.
+    pub fn mark_finished(&self) {
+        self.finished.store(true, Ordering::Release);
+    }
+
+    /// True once after a job ended.
+    pub fn take_finished(&self) -> bool {
+        self.finished.swap(false, Ordering::Acquire)
+    }
+
+    /// True once after a job found no thread.
+    pub fn take_refused(&self) -> bool {
+        self.refused.swap(false, Ordering::Relaxed)
+    }
+}
+
+/// Signals the console's screen loop.
 pub fn mark_finished() {
-    FINISHED.store(true, Ordering::Release);
-}
-
-/// True once after a job found no thread.
-pub fn take_refused() -> bool {
-    REFUSED.swap(false, Ordering::Relaxed)
+    SIGNALS.mark_finished();
 }
 
 struct Slot<T> {
@@ -74,19 +87,39 @@ impl<T: Send + 'static> Lane<T> {
     /// As `start`, on the thread `worker`.
     pub fn start_as(&self, app: &App, worker: Worker, job: impl FnOnce() -> T + Send + 'static) -> bool {
         self.0.locked().is_busy = true;
-        let slot = self.0.clone();
+        let (slot, signals) = (self.0.clone(), app.signals);
         let run = Box::new(move || {
             let busy = Busy(slot.clone());
             let done = job();
             slot.locked().done = Some(done);
             drop(busy);
-            FINISHED.store(true, Ordering::Release);
+            signals.mark_finished();
         });
         let started = app.plat.spawn(worker, run).is_ok();
         if !started {
             self.0.locked().is_busy = false;
-            REFUSED.store(true, Ordering::Relaxed);
+            app.signals.refused.store(true, Ordering::Relaxed);
         }
         started
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tests::Bench;
+
+    #[test]
+    fn a_job_tells_only_the_app_that_started_it() {
+        let [one, other] = ["lane-one", "lane-other"].map(|name| Bench::new(name, None));
+        let told = |bench: &Bench| (bench.app.signals.take_finished(), bench.app.signals.take_refused());
+        // What the start itself told.
+        let _ = [&one, &other].map(told);
+        let lane = Lane::default();
+        assert!(lane.start(&one.app, || ()));
+        assert_eq!((told(&other), told(&one)), ((false, false), (true, false)));
+        one.fake.is_full.store(true, Ordering::Relaxed);
+        assert!(!lane.start(&one.app, || ()));
+        assert_eq!((told(&other), told(&one)), ((false, false), (false, true)));
     }
 }

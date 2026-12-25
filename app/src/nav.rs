@@ -61,7 +61,7 @@ use self::cursor::{RowCursor, cycle};
 use self::flow::Effect;
 pub use self::flow::{Flow, TextInput};
 pub use self::keys::{Filtered, Keys, LoneKeys, shot_keys};
-pub use self::lane::{Lane, mark_finished, take_finished};
+pub use self::lane::{Lane, SIGNALS, Signals, mark_finished};
 pub use self::pace::retry_refused;
 pub use self::refusals::Refusals;
 pub use self::titles::NotedJumps;

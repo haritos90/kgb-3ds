@@ -155,7 +155,9 @@ impl Bench {
         Bench::with(App::trusting(fake.clone(), sd, trusted()), fake)
     }
 
-    fn with(app: App, fake: Arc<Fake>) -> Bench {
+    fn with(mut app: App, fake: Arc<Fake>) -> Bench {
+        // Other tests' jobs must not wake this app.
+        app.signals = Box::leak(Box::default());
         // The console starts lit.
         app.state.show_screens(true);
         let view = View::new(app.plat.as_ref());

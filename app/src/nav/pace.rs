@@ -7,7 +7,7 @@ use server::time;
 use ui::model::Tab;
 use ui::pace::{Frames, Pace, Stamp};
 
-use super::{Ask, Nav, home, store};
+use super::{Ask, Nav, Signals, home, store};
 use crate::app::App;
 use crate::period::RETRY_PAUSE;
 use crate::platform::UpdateStage;
@@ -31,8 +31,8 @@ fn music(app: &App) -> impl Hash {
 }
 
 /// Schedules a retry once work found no thread.
-pub fn retry_refused(frames: &mut Frames) {
-    if super::lane::take_refused() {
+pub fn retry_refused(signals: &Signals, frames: &mut Frames) {
+    if signals.take_refused() {
         frames.retry_at(Instant::now() + RETRY_PAUSE);
     }
 }
@@ -166,7 +166,7 @@ mod tests {
         assert!(frames.is_due(pace, true, frame_start));
         let (before, _) = bench.screens();
         assert!(is_short_name_pending(&before), "Properties starts pending");
-        retry_refused(&mut frames);
+        retry_refused(bench.app.signals, &mut frames);
         bench.fake.is_full.store(false, Ordering::Relaxed);
         // Just past pre-draw plus pause must not fire early.
         let early = frame_start + RETRY_PAUSE + Duration::from_millis(5);

@@ -184,12 +184,12 @@ fn library_scan_progress_wakes_ui_before_job_ends() {
     wait_for(&gate.reached_list, "Phase 1 list");
 
     // Clear wakeup flag; let Phase 1 finish while open blocks.
-    crate::nav::take_finished();
+    bench.app.signals.take_finished();
     drop(list_guard);
     wait_for(&gate.reached_open, "Phase 2 open");
 
     assert!(!bench.nav.music.library_lane.has_result(), "scan job still blocked in Phase 2");
-    assert!(crate::nav::take_finished(), "on_progress signaled UI wakeup mid-scan");
+    assert!(bench.app.signals.take_finished(), "on_progress signaled UI wakeup mid-scan");
 
     drop(open_guard);
     finish_scan(&mut bench);

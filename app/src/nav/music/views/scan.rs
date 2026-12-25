@@ -13,6 +13,7 @@ use ui::screens::FILE_LIST_ROWS;
 
 use super::ViewRow;
 use crate::app::App;
+use crate::nav::Signals;
 use crate::nav::music::State;
 
 /// Freshness of the cached library index relative to card files.
@@ -64,6 +65,7 @@ struct ScanJob {
     progress: Arc<LibraryProgress>,
     audio_active: Arc<AtomicBool>,
     state: Arc<ServerState>,
+    signals: &'static Signals,
 }
 
 impl ScanJob {
@@ -78,7 +80,7 @@ impl ScanJob {
             dirs: Some(&self.dirs),
             audio_active: Some(&self.audio_active),
             give_way: &pause,
-            on_progress: &crate::nav::mark_finished,
+            on_progress: &|| self.signals.mark_finished(),
             is_closing: &is_closing,
         };
         let index = library::scan(self.fs.as_ref(), &self.root, &self.songs, &control);
@@ -193,6 +195,7 @@ impl State {
                     progress: progress.clone(),
                     audio_active: app.music.audio_active_flag(),
                     state: app.state.clone(),
+                    signals: app.signals,
                 };
                 if self.library_lane.start(app, move || job.run()) {
                     self.library_scan = Some(LibraryScan { id, root, cancel, progress, seen_revision: 0 });

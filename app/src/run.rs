@@ -262,7 +262,7 @@ impl Loop {
         self.app.state.show_lid_closed(self.lights.is_under_lid());
         self.follow_beacon(pressed.joined.console.wakes, now);
         // A finished job shows the frame it ends.
-        let finished = nav::take_finished();
+        let finished = self.app.signals.take_finished();
         self.apply_status(now);
         self.view.status.take_space(&self.app.state);
         let seeking = self.nav.set_seek_preview(self.press.seeking());
@@ -414,7 +414,7 @@ impl Loop {
             self.draw();
         }
         // Work that found no thread tries again after a pause.
-        nav::retry_refused(&mut self.frames);
+        nav::retry_refused(self.app.signals, &mut self.frames);
     }
 
     fn draw(&mut self) {

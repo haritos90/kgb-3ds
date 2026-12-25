@@ -25,7 +25,7 @@ use server::toast::Toast;
 use crate::homebrew::Homebrew;
 use crate::lights::Presence;
 use crate::music::Music;
-use crate::nav::{Lane, NotedJumps, Refusals};
+use crate::nav::{Lane, NotedJumps, Refusals, SIGNALS, Signals};
 use crate::note::Note;
 use crate::period::{SERVER_RESTART_PAUSE, SERVER_START_AGAIN};
 use crate::platform::{Behind, Platform};
@@ -150,6 +150,8 @@ pub struct App {
     pub dirs: Arc<DirStatsCache>,
     /// Core jumps noted in `plays-v1` while waiting to leave.
     pub noted_jumps: NotedJumps,
+    /// How jobs wake the screen loop.
+    pub signals: &'static Signals,
 }
 
 const _: () = assert!(size_of::<App>() <= 2048);
@@ -200,6 +202,7 @@ impl App {
             music: Music::from_settings(&settings),
             dirs: Arc::default(),
             noted_jumps: NotedJumps::default(),
+            signals: &SIGNALS,
         };
         for problem in app.plat.problems() {
             app.state.log(problem.clone());

@@ -18,7 +18,7 @@ use server::undo::Item;
 use super::placing::Source;
 use super::shelf::Shelf;
 use crate::app::App;
-use crate::nav::mark_finished;
+use crate::nav::Signals;
 
 /// Where a store tells an app's scripts.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -210,12 +210,12 @@ impl Task {
 }
 
 /// Ends its tasks, also when no worker took them.
-struct Doing(Vec<Arc<Task>>);
+struct Doing(Vec<Arc<Task>>, &'static Signals);
 
 impl Drop for Doing {
     fn drop(&mut self) {
         self.0.iter().for_each(|task| task.is_over.store(true, Ordering::Release));
-        mark_finished();
+        self.1.mark_finished();
     }
 }
 
@@ -224,7 +224,7 @@ impl Drop for Doing {
 pub fn install(app: &App, orders: Vec<Order>) -> Vec<Arc<Task>> {
     let tasks: Vec<Arc<Task>> = orders.iter().map(|order| Task::new(&order.origin, &order.app)).collect();
     let (opener, stores) = (app.store_opener(), app.stores.clone());
-    let (refusals, doing) = (app.refusals.clone(), Doing(tasks.clone()));
+    let (refusals, doing) = (app.refusals.clone(), Doing(tasks.clone(), app.signals));
     let queue = move || {
         let _doing = doing;
         let store = match opener.open() {
@@ -248,12 +248,13 @@ pub fn install(app: &App, orders: Vec<Order>) -> Vec<Arc<Task>> {
 #[optimize(size)]
 pub fn forget(app: &App, id: StoreId) {
     let (opener, stores, refusals) = (app.store_opener(), app.stores.clone(), app.refusals.clone());
+    let signals = app.signals;
     let work = move || {
         let store = opener.open().map_err(|error| Fault::of_io(&error));
         if let Err(fault) = store.and_then(|store| stores.remove(id, &store)) {
             refusals.because(Toast::NotStarted, fault.failure);
         }
-        mark_finished();
+        signals.mark_finished();
     };
     if app.plat.spawn(Worker::Delete, Box::new(work)).is_err() {
         app.refusals.because(Toast::NotStarted, Failure::NoThread);
@@ -264,7 +265,7 @@ pub fn forget(app: &App, id: StoreId) {
 #[optimize(size)]
 pub fn remove(app: &App, source: Source, leaves: Box<Leaves>) -> Arc<Task> {
     let task = Task::new(&leaves.removal.origin, &leaves.removal.app);
-    let doing = Doing(vec![task.clone()]);
+    let doing = Doing(vec![task.clone()], app.signals);
     let work = move || {
         let _doing = doing;
         source.remove(&leaves);
