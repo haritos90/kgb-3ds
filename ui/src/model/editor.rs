@@ -225,7 +225,7 @@ pub struct LineField {
     pub caret: usize,
     /// What to type, shown while `text` is empty.
     pub hint: &'static str,
-    /// Typing never takes `text` past this many characters.
+    /// Typing never takes `text` past this many UTF-16 units.
     pub most: usize,
 }
 

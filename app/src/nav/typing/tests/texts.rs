@@ -3,13 +3,13 @@
 use server::install::link::MOST_LINK_BYTES;
 use server::paths::MAX_NAME_UNITS;
 use server::state::{JobEnd, Versions};
-use ui::model::{Bottom, Key, KeyAction, Tab, Touch};
+use ui::model::{Bottom, CONFIRM_KEY, Key, KeyAction, Tab, Touch};
 
 use super::tap;
 use crate::nav::confirm::Ask;
 use crate::nav::files::actions::Action;
 use crate::nav::files::edit::tests::type_by_touch;
-use crate::nav::tests::{answer, choose, confirm, files, finish_typing, listed, on, typed_line};
+use crate::nav::tests::{answer, choose, confirm, enter_text, files, listed, on, typed_line};
 use crate::nav::{Flow, link};
 use crate::tests::Bench;
 use crate::whole::FsExt;
@@ -73,12 +73,45 @@ fn a_cancelled_and_a_blank_name_change_nothing() {
 }
 
 #[test]
-fn a_name_the_card_refuses_says_so_once_done() {
+fn a_name_the_card_refuses_stays_on_the_keys_and_is_told_what_is_wrong() {
     let mut bench = files("texts-refused", &["quarry.cia"]);
+    let before = listed(&mut bench);
+    let (dot, refused) = ("Names cannot end with a dot", "Not allowed in a name: ");
+    for (typed, message) in [
+        ("..", dot.to_string()),
+        (".", dot.to_string()),
+        ("notes.", dot.to_string()),
+        ("../up", format!("{refused}/")),
+        ("box/notes", format!("{refused}/")),
+        ("box\\notes", format!("{refused}\\")),
+        ("a?b", format!("{refused}?")),
+    ] {
+        for (action, key) in [(Action::Rename, None), (Action::New, Some(CONFIRM_KEY)), (Action::New, Some(Key::X))] {
+            choose(&mut bench, "quarry.cia", action);
+            if let Some(key) = key {
+                answer(&mut bench, key);
+            }
+            enter_text(&mut bench, typed);
+            assert_eq!(bench.toast(), Some(message.clone()), "{typed}");
+            assert_eq!(typed_line(&bench).map(|(_, text)| text).as_deref(), Some(typed), "the keys stay");
+            bench.press(Key::B);
+            assert!(typed_line(&bench).is_none() && bench.toast().is_none());
+            assert_eq!(listed(&mut bench), before, "{typed}");
+        }
+    }
+}
+
+#[test]
+fn a_refused_name_is_put_right_on_the_same_keys() {
+    let mut bench = files("texts-put-right", &["quarry.cia"]);
     choose(&mut bench, "quarry.cia", Action::Rename);
-    finish_typing(&mut bench, "a?b");
-    assert_eq!(bench.toast().as_deref(), Some("Name not allowed: a?b"));
-    assert!(bench.app.sd.stat("/quarry.cia").is_ok());
+    type_by_touch(&mut bench, "s");
+    enter_text(&mut bench, "quarrys.cia.");
+    assert_eq!(bench.toast().as_deref(), Some("Names cannot end with a dot"));
+    tap(&mut bench, KeyAction::Backspace);
+    confirm(&mut bench);
+    assert!(typed_line(&bench).is_none() && bench.toast().is_none());
+    assert!(bench.app.sd.stat("/quarrys.cia").is_ok() && bench.app.sd.stat("/quarry.cia").is_err());
 }
 
 #[test]

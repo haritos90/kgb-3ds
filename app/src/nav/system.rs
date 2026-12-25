@@ -23,7 +23,7 @@ use ui::screens::MENU_WINDOW;
 
 use self::menu::items;
 use self::settings::ShrinkCheck;
-use super::{Ask, Control, Effect, Frame, Keys, Lane, diag};
+use super::{Ask, Control, Effect, Frame, Keys, Lane, diag, files};
 use crate::app::App;
 use crate::meter::Meter;
 use crate::platform::{PadReading, UpdateStage};
@@ -50,7 +50,7 @@ pub struct State {
     /// A setting's values, while open.
     pick: Option<Place>,
     /// The screenshot folder's chooser, while open.
-    chooser: Option<folder::Chooser>,
+    chooser: Option<Box<files::State>>,
     /// Checks undo overflow off-thread before the snapshot fills.
     shrink_lane: Lane<ShrinkCheck>,
     /// Counts Settings exits and edits to drop stale shrink checks.

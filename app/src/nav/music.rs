@@ -81,10 +81,9 @@ enum Page {
     Playing,
 }
 
-/// What opened the system keyboard from the Music tab.
+/// The playlist whose name is being typed.
 #[derive(Clone, PartialEq, Eq)]
 pub(super) enum Typing {
-    Chooser,
     NewPlaylist { add_song: Option<String>, from_playing: bool },
     RenamePlaylist { id: String },
 }
@@ -359,27 +358,19 @@ impl State {
         [collecting, opening, resuming].into_iter().flatten().min()
     }
 
-    /// Whether the Music tab opened the system keyboard.
+    /// Whether a playlist's name is being typed.
     pub fn is_typing(&self) -> bool {
         self.typing.is_some()
     }
 
-    /// Handles text from the keyboard for chooser or playlists.
-    pub fn typed(&mut self, app: &App, text: Option<String>) -> Option<Ask> {
-        match self.typing.take()? {
-            Typing::Chooser => self.chooser.as_mut()?.typed(app, text),
-            Typing::NewPlaylist { add_song, from_playing } => {
-                if let Some(text) = text {
-                    self.finish_new_playlist(app, &text, add_song, from_playing);
-                }
-                None
+    /// Takes a playlist's typed name; none changes nothing.
+    pub fn typed(&mut self, app: &App, text: Option<String>) {
+        match self.typing.take().zip(text) {
+            Some((Typing::NewPlaylist { add_song, from_playing }, name)) => {
+                self.finish_new_playlist(app, &name, add_song, from_playing);
             }
-            Typing::RenamePlaylist { id } => {
-                if let Some(text) = text {
-                    self.finish_rename_playlist(app, &id, &text);
-                }
-                None
-            }
+            Some((Typing::RenamePlaylist { id }, name)) => self.finish_rename_playlist(app, &id, &name),
+            None => {}
         }
     }
 

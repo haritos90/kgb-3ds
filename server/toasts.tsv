@@ -6,6 +6,9 @@ screenshot_saving	pending	screenshot_saving
 screenshot_busy	pending	screenshot_busy	
 folder_missing	error	toast_folder_missing	
 name_not_allowed	error	toast_name_not_allowed	
+name_character	error	toast_name_character	
+name_dot	error	toast_name_dot	
+name_too_long	error	toast_name_too_long	
 not_renamed	error	toast_not_renamed	
 not_created	error	toast_not_created	
 not_changed	error	toast_not_changed	

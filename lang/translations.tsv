@@ -1614,6 +1614,9 @@ screenshot_saving	BODY	300	43	Saving screenshot…
 screenshot_busy	BODY	300	43	Still saving the last screenshot
 toast_folder_missing	BODY	300	43	No such folder: {}
 toast_name_not_allowed	BODY	300	43	Name not allowed: {}
+toast_name_character	BODY	300	43	Not allowed in a name: {}
+toast_name_dot	BODY	300	43	Names cannot end with a dot
+toast_name_too_long	BODY	300	43	Name too long
 toast_not_renamed	BODY	300	43	Not renamed: {}
 toast_not_created	BODY	300	43	Not created: {}
 toast_not_changed	BODY	300	43	Not changed: {}

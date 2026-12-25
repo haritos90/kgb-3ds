@@ -93,15 +93,27 @@ fn linking() -> Keyboard {
     board("https://files.example/homebrew/quarry-hu", Label::KeyboardLink, LINK_BYTES)
 }
 
-/// The system keyboard's key pressed while an install runs.
+/// The keys under a note: one that waits, names refused.
 pub fn noted() -> Vec<(&'static str, Noted)> {
     let mut bottom = on(Tab::Files, renaming(NAME.len() - ".cia".len()));
     if let Bottom::Keyboard(board) = &mut bottom.body {
         let globe = |spot: &Spot| board.def(*spot).is_some_and(|key| key.action == KeyAction::System);
         board.pressed = board.spots().find(globe);
     }
-    let text = fill(Label::ToastKeyboardWaits, &[]);
-    vec![("browse-typing-waits", Noted { top: naming(), bottom, text, tone: Tone::Warn })]
+    let waits = Noted { top: naming(), bottom, text: fill(Label::ToastKeyboardWaits, &[]), tone: Tone::Warn };
+    let refused = |typed: &str, label: Label, value: &[&str]| Noted {
+        top: naming(),
+        bottom: on(Tab::Files, board(typed, Label::KeyboardFileName, NAME_CHARS)),
+        text: fill(label, value),
+        tone: Tone::Bad,
+    };
+    let long = format!("{NAME} {}", "backup ".repeat(29));
+    vec![
+        ("browse-typing-waits", waits),
+        ("browse-typing-refused", refused("Quarry Hunters 4: Ultimate.cia", Label::ToastNameCharacter, &[":"])),
+        ("browse-typing-refused-dot", refused("Quarry Hunters 4 etc.", Label::ToastNameDot, &[])),
+        ("browse-typing-refused-long", refused(&long, Label::ToastNameTooLong, &[])),
+    ]
 }
 
 fn on(tab: Tab, board: Keyboard) -> BottomScreen {

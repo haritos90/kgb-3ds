@@ -140,7 +140,7 @@ impl Nav {
     }
 
     /// Files, and each folder chooser while it is open.
-    fn file_lists(&mut self) -> impl Iterator<Item = &mut files::State> {
+    pub(super) fn file_lists(&mut self) -> impl Iterator<Item = &mut files::State> {
         let choosers = [self.system.chooser_files(), self.music.chooser_files()];
         choosers.into_iter().flatten().chain([&mut *self.files])
     }

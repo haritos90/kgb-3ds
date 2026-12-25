@@ -3,7 +3,7 @@
 use std::io;
 
 use server::failure::{Failure, Fault};
-use server::paths;
+use server::paths::{self, NameFault};
 use server::platform::Fs;
 use server::state::Note;
 use server::storage::joined::Storages;
@@ -55,6 +55,18 @@ fn stat_folder(storages: &Storages, path: String) -> Option<String> {
 fn folder_missing(app: &App, typed: &str) {
     app.state.log(Note::folder_missing(typed));
     app.refusals.toast(Toast::FolderMissing, &[typed]);
+}
+
+/// Whether the card refuses `name`; logs it and says why.
+pub(super) fn refuses(app: &App, name: &str, failed: fn(&str, Fault) -> Note) -> bool {
+    let Some(fault) = paths::name_fault(name) else { return false };
+    match fault {
+        NameFault::Reserved(character) => app.refusals.toast(Toast::NameCharacter, &[&character.to_string()]),
+        NameFault::BadEnd => app.refusals.toast(Toast::NameDot, &[]),
+        NameFault::TooLong => app.refusals.toast(Toast::NameTooLong, &[]),
+    }
+    app.state.log(failed(name, Fault::of_io(&Failure::InvalidPath.io(io::ErrorKind::InvalidInput))));
+    true
 }
 
 impl State {
@@ -186,34 +198,38 @@ impl State {
         }
     }
 
-    /// Acts on the typed text; NAND changes ask first.
+    /// Whether a text for this list is still being typed.
+    pub fn is_typing(&self) -> bool {
+        self.manager.typing.is_some()
+    }
+
+    /// Acts on the typed text; a refused name stays.
     pub fn typed(&mut self, app: &App, text: Option<String>) -> Option<Ask> {
         let typing = self.manager.typing.take()?;
         let name = text.map(|typed| typed.trim().to_string())?;
-        let (change, made) = match typing {
+        let (change, made) = match &typing {
             Typing::GoTo => {
                 self.go_to(app, &name);
                 return None;
             }
             Typing::ConvertFolder => return self.convert_folder(app, &name),
             Typing::ConvertName => {
-                self.convert_name(app, &name);
+                let is_taken = self.convert_name(app, &name);
+                self.manager.typing = (!is_taken).then_some(typing);
                 return None;
             }
             Typing::New { folder, is_folder: true } => {
-                (Change::NewFolder { path: paths::join(&folder, &name) }, Made::Folder)
+                (Change::NewFolder { path: paths::join(folder, &name) }, Made::Folder)
             }
             Typing::New { folder, is_folder: false } => {
-                (Change::NewFile { path: paths::join(&folder, &name) }, Made::File)
+                (Change::NewFile { path: paths::join(folder, &name) }, Made::File)
             }
             Typing::Rename(from) => {
-                (Change::Rename { to: paths::join(paths::parent(&from), &name), from }, Made::Rename)
+                (Change::Rename { to: paths::join(paths::parent(from), &name), from: from.clone() }, Made::Rename)
             }
         };
-        if !paths::is_valid_name(&name) {
-            let refused = Failure::InvalidPath.io(io::ErrorKind::InvalidInput);
-            app.state.log(made.failed()(&name, Fault::of_io(&refused)));
-            app.refusals.toast(Toast::NameNotAllowed, &[&name]);
+        if refuses(app, &name, made.failed()) {
+            self.manager.typing = Some(typing);
             return None;
         }
         self.start(app, change)

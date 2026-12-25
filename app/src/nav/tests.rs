@@ -99,10 +99,15 @@ pub(crate) fn typed_line(bench: &Bench) -> Option<(&'static str, String)> {
 
 /// Types `text` over the open line, then Done.
 pub(crate) fn finish_typing(bench: &mut Bench, text: &str) {
+    enter_text(bench, text);
+    assert!(typed_line(bench).is_none(), "Done closes the keys");
+}
+
+/// Types `text` on the open line and presses Done.
+pub(crate) fn enter_text(bench: &mut Bench, text: &str) {
     assert!(typed_line(bench).is_some(), "no line is open");
     bench.nav.typed(Some(text.into()));
     confirm(bench);
-    assert!(typed_line(bench).is_none(), "Done closes the keys");
 }
 
 /// Lets the wait after a change of screen pass.

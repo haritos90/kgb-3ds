@@ -7,7 +7,7 @@ use ui::model::{Key, Tab, Touch};
 
 use super::*;
 use crate::nav::code::tests::{opened_by_a_phone, serving};
-use crate::nav::tests::{confirm, finish_typing, prompt, typed_line};
+use crate::nav::tests::{confirm, enter_text, finish_typing, prompt, typed_line};
 use crate::tests::{Bench, answered};
 
 /// The Settings page of a console with `settings`.
@@ -150,7 +150,10 @@ fn the_screenshot_folder_s_chooser_names_a_new_folder_on_the_keys() {
     bench.press(NEW_FOLDER.key);
     assert_eq!(typed_line(&bench).map(|(hint, _)| hint), Some("Folder name"));
     let Top::Files(list) = bench.screens().0.body else { panic!("not the chooser") };
+    enter_text(&mut bench, "my/shots");
+    assert_eq!(bench.toast().as_deref(), Some("Not allowed in a name: /"));
     finish_typing(&mut bench, "shots");
+    assert!(typed_line(&bench).is_none());
     bench.fake.workers.settle();
     let made = list.crumbs.iter().skip(1).map(String::as_str).chain(["shots"]).collect::<Vec<_>>().join("/");
     assert!(bench.app.sd.stat(&format!("/{made}")).is_ok(), "{made}");

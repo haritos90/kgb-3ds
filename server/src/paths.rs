@@ -50,14 +50,27 @@ pub fn fits(name: &str) -> bool {
     units(name) <= MAX_NAME_UNITS
 }
 
+/// Why the card refuses a name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NameFault {
+    /// It holds this reserved character.
+    Reserved(char),
+    /// It ends with a dot or a space.
+    BadEnd,
+    TooLong,
+}
+
+/// Why the card refuses `name`, which is not empty.
+pub fn name_fault(name: &str) -> Option<NameFault> {
+    let reserved = name.chars().find(|character| is_reserved(*character));
+    let bad_end = || name.ends_with([' ', '.']).then_some(NameFault::BadEnd);
+    let too_long = || (!fits(name)).then_some(NameFault::TooLong);
+    reserved.map(NameFault::Reserved).or_else(bad_end).or_else(too_long)
+}
+
 /// Whether the card accepts `name` for a file or folder.
 pub fn is_valid_name(name: &str) -> bool {
-    !name.is_empty()
-        && fits(name)
-        && name != "."
-        && name != ".."
-        && !name.chars().any(is_reserved)
-        && !name.ends_with([' ', '.'])
+    !name.is_empty() && name_fault(name).is_none()
 }
 
 /// `name` as the card takes it: reserved letters as spaces.
@@ -277,6 +290,12 @@ mod tests {
         {
             assert!(!is_valid_name(bad), "{bad:?}");
         }
+        let faults = [".", "..", "dot.", "a/b.", "a\\b", "what?", &"x".repeat(256)].map(name_fault);
+        let reserved = |character| Some(NameFault::Reserved(character));
+        let bad_end = Some(NameFault::BadEnd);
+        let expected =
+            [bad_end, bad_end, bad_end, reserved('/'), reserved('\\'), reserved('?'), Some(NameFault::TooLong)];
+        assert_eq!(faults, expected);
         assert_eq!(clean_name(" Dash:  Karts\n7 ?.."), "Dash Karts 7");
         assert_eq!((clean_name("Isle / Villa"), clean_name(" ..\n")), ("Isle Villa".into(), String::new()));
     }

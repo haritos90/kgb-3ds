@@ -10,7 +10,6 @@ use server::paths;
 use server::platform::Package;
 use server::state::Note;
 use server::storage::{Storage, is_on_nand, is_undo};
-use server::toast::Toast;
 use ui::Label;
 use ui::model::{Bottom, Cell, Grid, Key, LineField};
 
@@ -18,6 +17,7 @@ use super::looks::{Found, Item};
 use super::manager::Typing;
 use super::prompts::Blocked;
 use super::queue::Work;
+use super::typing::refuses;
 use super::work::Converted;
 use super::{Ask, Effect, Frame, Keys, Page, State, actions, storages};
 use crate::app::App;
@@ -170,17 +170,16 @@ impl State {
         Some(Ask::Blocked { name: path, why: Blocked::Folder(refused) })
     }
 
-    /// Takes a typed CIA name; `.cia` is added when missing.
-    pub(super) fn convert_name(&mut self, app: &App, text: &str) {
+    /// Takes a typed CIA name, `.cia` added; false when refused.
+    pub(super) fn convert_name(&mut self, app: &App, text: &str) -> bool {
         let name = with_extension(text);
-        match self.converting.as_mut() {
-            Some(converting) if paths::is_valid_name(&name) => converting.name = name,
-            _ => {
-                let refused = Failure::InvalidPath.io(io::ErrorKind::InvalidInput);
-                app.state.log(Note::convert_failed(&name, &refused));
-                app.refusals.toast(Toast::NameNotAllowed, &[&name]);
-            }
+        if refuses(app, &name, Note::convert_failed) {
+            return false;
         }
+        if let Some(converting) = &mut self.converting {
+            converting.name = name;
+        }
+        true
     }
 
     pub(super) fn convert_bottom(&self, cursor: usize) -> Option<Bottom> {

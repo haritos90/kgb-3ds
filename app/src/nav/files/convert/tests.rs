@@ -3,6 +3,7 @@ use std::sync::atomic::Ordering;
 
 use server::cci;
 use server::install::Identity;
+use server::paths;
 use server::state::{Job, Kind, Reach, Subject};
 use ui::model::{Key, Tab, Touch};
 
@@ -14,7 +15,7 @@ use crate::nav::files::Page;
 use crate::nav::files::looks::{Found, Item, Look};
 use crate::nav::files::queue::Queued;
 use crate::nav::files::work::Converted;
-use crate::nav::tests::{finish_typing, on};
+use crate::nav::tests::{enter_text, finish_typing, on, typed_line};
 use crate::remote::Source;
 use crate::tests::{Bench, Fake, SpyFs, answered, card, root, wait_some, wait_until};
 use crate::whole::FsExt;
@@ -49,9 +50,16 @@ fn prompt(bench: &mut Bench) -> (String, String, Vec<String>) {
 fn a_typed_name_the_card_refuses_says_so() {
     let mut bench = convert_page("convert-name");
     bench.tap(Touch::Row(1));
-    finish_typing(&mut bench, "a?b");
-    assert_eq!(bench.toast().as_deref(), Some("Name not allowed: a?b.cia"));
+    enter_text(&mut bench, "a?b");
+    assert_eq!(bench.toast().as_deref(), Some("Not allowed in a name: ?"));
     assert_eq!(bench.logged(), "CONVERT a?b.cia: invalid path");
+    let long = "x".repeat(paths::MAX_NAME_UNITS);
+    enter_text(&mut bench, &long);
+    assert_eq!(bench.toast().as_deref(), Some("Name too long"), "with the extension added");
+    assert_eq!(typed_line(&bench).map(|(_, text)| text), Some(long), "the keys stay");
+    finish_typing(&mut bench, "quarry");
+    assert!(typed_line(&bench).is_none() && bench.toast().is_none());
+    assert_eq!(bench.nav.files.converting.as_ref().map(|own| own.name.as_str()), Some("quarry.cia"));
 }
 
 #[test]

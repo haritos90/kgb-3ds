@@ -58,7 +58,7 @@ impl LineField {
 
     /// Types `character` at the caret; refused past the most.
     fn insert(&mut self, character: char) -> bool {
-        if self.text.chars().count() >= self.most {
+        if self.text.encode_utf16().count() + character.len_utf16() > self.most {
             return false;
         }
         self.text.insert(self.caret, character);
@@ -126,8 +126,10 @@ mod tests {
     #[test]
     fn typing_stops_at_the_most_and_a_longer_first_text_stays_whole() {
         let mut line = LineField::new("ab", "", 3);
-        assert_eq!(typed(&mut line, "éd"), "abé", "characters count, not bytes");
+        assert_eq!(typed(&mut line, "éd"), "abé", "an accent counts once");
         assert!(!line.apply(KeyAction::Space));
+        assert_eq!(typed(&mut line, "<\u{1F600}"), "ab", "the card counts two units for it");
+        assert_eq!(typed(&mut line, "<\u{1F600}c"), "a\u{1F600}");
         let mut long = LineField::new("abcde", "", 3);
         assert_eq!(typed(&mut long, "f<"), "abcd");
     }

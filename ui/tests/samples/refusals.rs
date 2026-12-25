@@ -38,7 +38,6 @@ pub fn noted() -> Vec<(&'static str, Noted)> {
     let long = "Moonlit Keep - Symphony of the Dusk (USA) [T-En by Gemini v1.1].cia";
     vec![
         ("browse-refused-folder-missing", said(Label::ToastFolderMissing, "/roms/gba/translations", Tone::Bad)),
-        ("browse-refused-name", said(Label::ToastNameNotAllowed, "Save: backup?", Tone::Bad)),
         ("browse-refused-rename", said(Label::ToastNotRenamed, "exists already", Tone::Bad)),
         ("browse-refused-create", said(Label::ToastNotCreated, "exists already", Tone::Bad)),
         ("browse-refused-nand-change", said(Label::ToastNotChanged, "NAND access off", Tone::Bad)),

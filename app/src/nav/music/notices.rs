@@ -4,8 +4,8 @@ use server::config::Folder;
 use ui::Label;
 use ui::model::{Bottom, Command, Key, Line, List, Menu, Notice, Tone, Top};
 
+use super::State;
 use super::options::{ListPage, folder_label};
-use super::{State, Typing};
 use crate::language;
 use crate::nav::files::chooser::Chose;
 use crate::nav::files::{self, prompts::Blocked};
@@ -28,10 +28,7 @@ impl State {
         let Some(chooser) = self.chooser.as_mut() else { return Effect::None };
         match chooser.choose_input(frame, keys) {
             Chose::Stay => Effect::None,
-            Chose::Type(input) => {
-                self.typing = Some(Typing::Chooser);
-                Effect::Type(input)
-            }
+            Chose::Type(input) => Effect::Type(input),
             Chose::Closed => {
                 self.chooser = None;
                 Effect::None

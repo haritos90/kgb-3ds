@@ -168,11 +168,17 @@ impl Nav {
     /// Closes the keys; a text not done is dropped.
     fn end_line(&mut self, app: &App, is_done: bool) {
         let Some(typing) = self.typing.take() else { return };
-        if !typing.is_search {
-            let line = typing.board.line.filter(|_| is_done);
-            self.take_text(app, line.map(|line| line.text));
-        } else if let Some(list) = self.searched() {
-            list.end_search(is_done);
+        if typing.is_search {
+            if let Some(list) = self.searched() {
+                list.end_search(is_done);
+            }
+            return;
+        }
+        let line = typing.board.line.as_ref().filter(|_| is_done);
+        self.take_text(app, line.map(|line| line.text.clone()));
+        // A refused name stays, to be put right.
+        if self.file_lists().any(|files| files.is_typing()) {
+            self.typing = Some(typing);
         }
     }
 
@@ -196,14 +202,13 @@ impl Nav {
         let text = text.filter(|text| !text.trim().is_empty());
         let ask = if std::mem::take(&mut self.is_typing_link) {
             text.map(|text| link::entry(app, &text))
-        } else if self.system.take_typing() {
-            self.system.typed(app, text)
         } else if self.store.is_typing() {
             self.store.typed(app, text)
         } else if self.music.is_typing() {
-            self.music.typed(app, text)
+            self.music.typed(app, text);
+            None
         } else {
-            self.files.typed(app, text)
+            self.file_lists().find(|files| files.is_typing()).and_then(|files| files.typed(app, text))
         };
         if let Some(ask) = ask {
             self.open(ask);

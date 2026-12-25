@@ -6,7 +6,7 @@ use crate::buttons::Buttons;
 use crate::nav::Keys;
 use crate::nav::files::actions::Action;
 use crate::nav::files::prompts::Blocked;
-use crate::nav::tests::{choose, confirm, files, finish_typing, listed, prompt, select, words};
+use crate::nav::tests::{choose, confirm, enter_text, files, finish_typing, listed, prompt, select, words};
 use crate::whole::FsExt;
 
 #[test]
@@ -23,8 +23,8 @@ fn a_rename_onto_a_taken_name_says_why() {
 fn a_name_the_card_refuses_says_so() {
     let mut bench = files("rename-refused", &["a.txt"]);
     choose(&mut bench, "a.txt", Action::Rename);
-    finish_typing(&mut bench, "a?b");
-    assert_eq!(bench.toast().as_deref(), Some("Name not allowed: a?b"));
+    enter_text(&mut bench, "a?b");
+    assert_eq!(bench.toast().as_deref(), Some("Not allowed in a name: ?"));
     assert_eq!(bench.logged(), "RENAME a?b: invalid path");
 }
 
