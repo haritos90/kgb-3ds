@@ -21,7 +21,7 @@ use super::ux::{make_wav, wait_collect};
 use super::{music, names, read_ahead};
 use crate::buttons::Buttons;
 use crate::language;
-use crate::nav::tests::{finish_search, on};
+use crate::nav::tests::{finish_typing, on};
 use crate::nav::{Frame, Keys, LoneKeys};
 use crate::tests::{settled, wav};
 use crate::whole::FsExt;
@@ -213,7 +213,7 @@ fn filtered_search_result_plays_exact_song_in_filtered_queue() {
     let chord =
         Keys::new(Buttons::empty(), Buttons::empty(), Buttons::empty(), (Buttons::empty(), 0), None).with_chord(true);
     bench.keys(&chord);
-    finish_search(&mut bench, "star");
+    finish_typing(&mut bench, "star");
     assert_eq!(names(&mut bench), ["Star Alpha", "Star Beta", "Star Gamma"]);
 
     // Play Star Beta at visible index 1 (source index 2).

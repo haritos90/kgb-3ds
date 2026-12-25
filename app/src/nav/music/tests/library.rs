@@ -7,8 +7,8 @@ use super::ux::make_wav;
 use super::{names, read_ahead, rows, top};
 use crate::buttons::Buttons;
 use crate::language;
-use crate::nav::tests::{finish_search, on, pass_guard};
-use crate::nav::{Flow, Keys};
+use crate::nav::Keys;
+use crate::nav::tests::{finish_typing, on, pass_guard};
 use crate::tests::{Bench, settled, wav};
 use crate::whole::FsExt;
 
@@ -37,7 +37,7 @@ fn search_for(bench: &mut Bench, query: &str) {
     let chord =
         Keys::new(Buttons::empty(), Buttons::empty(), Buttons::empty(), (Buttons::empty(), 0), None).with_chord(true);
     bench.keys(&chord);
-    finish_search(bench, query);
+    finish_typing(bench, query);
 }
 
 #[test]
@@ -179,8 +179,8 @@ fn song_options_favorites_and_playlist_picker_work() {
     assert_eq!(menu.rows.rows[0].name, language::string(Label::ActionNewPlaylist));
 
     // Create playlist inline from picker; adds song immediately.
-    assert!(matches!(bench.press(Key::A), Flow::Type(_)));
-    bench.nav.typed(&bench.app, Some("Road Trip".into()));
+    bench.press(Key::A);
+    finish_typing(&mut bench, "Road Trip");
     let Bottom::Menu(menu) = bench.screens().1.body else { panic!("picker stayed open") };
     assert_eq!(menu.rows.rows.len(), 2);
     assert_eq!(menu.rows.rows[1].name, "Road Trip");
@@ -251,15 +251,15 @@ fn playlists_view_protects_favorites_reorders_renames_and_deletes() {
     bench.press(Key::X);
     bench.press(Key::Down);
     bench.press(Key::Down);
-    assert!(matches!(bench.press(Key::A), Flow::Type(_)));
-    bench.nav.typed(&bench.app, Some("Favorites".into()));
+    bench.press(Key::A);
+    finish_typing(&mut bench, "Favorites");
     assert_eq!(names(&mut bench)[1], "Road Trip");
 
     bench.press(Key::X);
     bench.press(Key::Down);
     bench.press(Key::Down);
-    assert!(matches!(bench.press(Key::A), Flow::Type(_)));
-    bench.nav.typed(&bench.app, Some("Night Drive".into()));
+    bench.press(Key::A);
+    finish_typing(&mut bench, "Night Drive");
     assert_eq!(names(&mut bench)[1], "Night Drive");
 
     // Deleting prompts; B cancels, Y confirms and keeps files.
@@ -320,8 +320,8 @@ fn now_playing_options_favorite_and_playlist_picker_work_and_favorites_plays() {
     bench.press(Key::A);
     let Bottom::Menu(menu) = bench.screens().1.body else { panic!("not Playing Picker") };
     assert_eq!(menu.rows.rows[0].name, language::string(Label::ActionNewPlaylist));
-    assert!(matches!(bench.press(Key::A), Flow::Type(_)));
-    bench.nav.typed(&bench.app, Some("Gym".into()));
+    bench.press(Key::A);
+    finish_typing(&mut bench, "Gym");
     let Bottom::Menu(menu) = bench.screens().1.body else { panic!("picker closed") };
     assert_eq!(menu.rows.rows[1].name, "Gym");
     assert!(matches!(menu.rows.rows[1].opens, Opens::Switch(sw) if sw.is_on));

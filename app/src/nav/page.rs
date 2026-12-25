@@ -121,14 +121,8 @@ impl Nav {
             self.handle_keys(app, view, keys)
         } else if !self.keeps_keys(app, view, keys) {
             match self.handle_keys(app, view, keys) {
-                // Only someone at the console could start the app again.
-                Flow::Exit => {
-                    app.refusals.toast(Toast::ConsoleOnly, &[]);
-                    Flow::Stay
-                }
-                // The system draws its keyboard, unseen by the page.
-                Flow::Type(_) => {
-                    self.typed(app, None);
+                // A page cannot start the app nor see that keyboard.
+                Flow::Exit | Flow::Type(_) => {
                     app.refusals.toast(Toast::ConsoleOnly, &[]);
                     Flow::Stay
                 }
@@ -145,13 +139,14 @@ impl Nav {
         flow
     }
 
-    /// Whether `keys` would choose Scan QR code, opening the camera.
-    fn picks_scan(&mut self, app: &App, keys: &Keys) -> bool {
+    /// Whether `keys` would open the camera or type a link.
+    fn picks_link(&mut self, app: &App, keys: &Keys) -> bool {
         if !matches!(self.ask, Some(Ask::LinkFrom { .. } | Ask::AddStore(Adding::From))) {
             return false;
         }
-        let prompt = self.prompt(app.state.is_writing());
-        prompt.is_some_and(|own| self.choice_pressed(own.choice_buttons(), keys) == Some(link::SCAN))
+        let pressed =
+            self.prompt(app.state.is_writing()).and_then(|own| self.choice_pressed(own.choice_buttons(), keys));
+        matches!(pressed, Some(link::SCAN | link::TYPE))
     }
 
     /// Whether `keys` would tick what makes the prompt lose something.
@@ -181,7 +176,7 @@ impl Nav {
             return false;
         }
         let is_kept = self.ask.as_ref().is_some_and(|ask| keeps(ask, keys));
-        if is_kept || self.arms_prompt(app, keys) || self.picks_scan(app, keys) {
+        if is_kept || self.arms_prompt(app, keys) || self.picks_link(app, keys) {
             return true;
         }
         let (top, bottom) = self.screens(&Frame::new(app, view));

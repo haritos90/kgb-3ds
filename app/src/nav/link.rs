@@ -1,15 +1,15 @@
 //! Remote install: its chooser, question and install.
 
 use server::failure::{Failure, Fault};
-use server::install::link::{Verdict, asked_site, last_part, logged};
+use server::install::link::{MOST_LINK_BYTES, Verdict, asked_site, last_part, logged};
 use server::platform::Worker;
 use server::state::{Note, State};
 use ui::Label;
-use ui::model::{Choice, Command, Key, Line, Prompt, Tone};
+use ui::model::{Choice, Command, Key, Line, LineField, Prompt, Tone};
 
 use super::confirm::Ask;
 use super::files::prompts::{self, Blocked};
-use super::{Effect, Refusals, TextInput};
+use super::{Effect, Refusals};
 use crate::app::App;
 use crate::language;
 
@@ -53,9 +53,9 @@ pub fn chooser(last: Option<&str>) -> Prompt {
     Prompt { choices, ..prompts::base(language::text(Label::PromptRemoteInstall), "", rows(&kept, KEPT_ROWS)) }
 }
 
-/// The system keyboard, ready for a link.
-pub fn keyboard() -> TextInput {
-    TextInput { hint: language::text(Label::KeyboardLink), initial: TYPED_START.into() }
+/// The line a link is typed on.
+pub fn line() -> LineField {
+    LineField::new(TYPED_START, language::text(Label::KeyboardLink), MOST_LINK_BYTES)
 }
 
 /// Typed, kept or scanned links: the question, or why not.

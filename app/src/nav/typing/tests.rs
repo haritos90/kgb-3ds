@@ -8,6 +8,8 @@ use crate::nav::tests::{answer, at_cursor, confirm, files, listed, on, pass_guar
 use crate::tests::{Bench, wav};
 use crate::whole::FsExt;
 
+mod texts;
+
 const NAMES: [&str; 5] = ["alpha.txt", "alps.txt", "beta.txt", "gamma.txt", "delta.txt"];
 
 /// Files on `NAMES`, the search's keys open over it.
@@ -129,13 +131,13 @@ fn the_system_keyboard_takes_the_line_and_gives_it_back() {
     type_by_touch(&mut bench, "al");
     let Flow::Type(input) = tap(&mut bench, KeyAction::System) else { panic!("no system keyboard") };
     assert_eq!((input.hint, input.initial.as_str()), ("Search", "al"));
-    bench.nav.typed(&bench.app, None);
+    bench.nav.typed(None);
     assert_eq!(text(&bench), "al", "cancelled, it changes nothing");
     tap(&mut bench, KeyAction::System);
-    bench.nav.typed(&bench.app, Some("alps".into()));
+    bench.nav.typed(Some("alps".into()));
     assert_eq!((text(&bench).as_str(), listed(&mut bench)), ("alps", vec!["alps.txt".to_string()]));
     tap(&mut bench, KeyAction::System);
-    bench.nav.typed(&bench.app, Some(String::new()));
+    bench.nav.typed(Some(String::new()));
     assert_eq!((text(&bench).as_str(), listed(&mut bench).len()), ("", NAMES.len() + 1), "an empty answer empties it");
 }
 

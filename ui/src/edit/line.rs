@@ -11,6 +11,14 @@ impl LineField {
         line
     }
 
+    /// A file's `name`, the caret before its extension.
+    pub fn file(name: &str, hint: &'static str, most: usize) -> LineField {
+        let mut line = LineField::new(name, hint, most);
+        // A name that starts with its only dot has none.
+        line.caret = line.text.rfind('.').filter(|at| *at > 0).unwrap_or(line.caret);
+        line
+    }
+
     /// Takes `text` instead, the caret after it.
     pub fn put(&mut self, text: &str) {
         self.text.clear();
@@ -122,6 +130,13 @@ mod tests {
         assert!(!line.apply(KeyAction::Space));
         let mut long = LineField::new("abcde", "", 3);
         assert_eq!(typed(&mut long, "f<"), "abcd");
+    }
+
+    #[test]
+    fn a_file_s_name_opens_with_the_caret_before_its_extension() {
+        for (name, caret) in [("quarry.cia", 6), ("a.tar.gz", 5), ("notes", 5), (".nomedia", 8), ("", 0)] {
+            assert_eq!(LineField::file(name, "", 255).caret, caret, "{name}");
+        }
     }
 
     #[test]

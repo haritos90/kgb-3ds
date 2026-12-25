@@ -49,7 +49,7 @@ use server::config::{Settings, Theme};
 use server::state::UpdateNote;
 use server::time::Formats;
 use ui::model::controls::{self, EXIT};
-use ui::model::{BottomScreen, Key, Keyboard, Prompt, Tab, TopScreen, Touch};
+use ui::model::{BottomScreen, Key, Prompt, Tab, TopScreen, Touch};
 use ui::slide::Turn;
 
 pub use self::beacon::Beacon;
@@ -100,7 +100,7 @@ pub struct Nav {
     /// The keyboard's text is a link to install.
     is_typing_link: bool,
     /// The keys and the one line they type, while open.
-    typing: Option<Box<Keyboard>>,
+    typing: Option<Box<typing::Typing>>,
     home: Box<home::State>,
     titles: Box<titles::State>,
     files: Box<files::State>,
@@ -234,8 +234,7 @@ impl Nav {
     }
 
     fn enter(&mut self, tab: Tab, app: &mut App) {
-        // Typing ends with its tab, the search kept.
-        self.end_line(true);
+        self.leave_line(app);
         let edited = self.system.leave(app);
         if self.tab == Tab::Titles && tab != Tab::Titles {
             self.titles.cancel_sheet();
@@ -324,7 +323,7 @@ impl Nav {
         if self.ask.is_some() {
             return self.prompt_input(app, keys);
         }
-        if let Some(flow) = self.line_input(keys) {
+        if let Some(flow) = self.line_input(app, keys) {
             return flow;
         }
         if self.tab == Tab::Home
@@ -382,7 +381,7 @@ impl Nav {
                 }
             }
             Effect::Qr(code) => self.qr = Some(code),
-            Effect::Type(input) => return Flow::Type(input),
+            Effect::Type(line) => self.open_line(line),
             Effect::Search => self.open_search(),
             Effect::ToggleServer => app.toggle(),
             Effect::WhenDone => self.plan.choose(app.restart_waits()),

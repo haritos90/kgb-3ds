@@ -36,7 +36,7 @@ use server::region::CODES;
 use server::store::shelf::Share;
 use server::store::{Filter, Section, Sort};
 use ui::model::controls::store::{OPTIONS, SECTION, SHOTS, VIEW};
-use ui::model::{Key, Line, Place, Search, StoreDetail, StoreFilter, StoreItem, StoreSection};
+use ui::model::{Key, Line, LineField, Place, Search, StoreDetail, StoreFilter, StoreItem, StoreSection};
 use ui::pace::{Glide, Stamp};
 use ui::screens::{self, STORE_LIST_ROWS};
 
@@ -52,7 +52,7 @@ use self::pages::Choice;
 pub use self::sheet::Sheet;
 use self::shots::Shots;
 use self::work::Work;
-use super::{Ask, Effect, Frame, Keys, RowCursor, TextInput, cycle, link, titles};
+use super::{Ask, Effect, Frame, Keys, RowCursor, cycle, link, titles};
 use crate::app::App;
 use crate::language;
 use crate::period::{SLIDE, SLIDE_STEP};
@@ -105,7 +105,7 @@ pub struct State {
     /// The added stores; an open one takes Homebrew's place.
     added: Added,
     games: Games,
-    /// The keyboard that closes next gives an added store's link.
+    /// The keys type an added store's link.
     is_typing_link: bool,
     /// The row of Options, or of View's values.
     place: Place,
@@ -371,13 +371,13 @@ impl State {
         Effect::None
     }
 
-    /// Opens the keyboard for an added store's link.
-    pub fn ask_link(&mut self) -> TextInput {
+    /// The line for an added store's link.
+    pub fn ask_link(&mut self) -> LineField {
         self.is_typing_link = true;
-        link::keyboard()
+        link::line()
     }
 
-    /// Whether the keyboard is open for this tab.
+    /// Whether the keys are open for this tab.
     pub fn is_typing(&self) -> bool {
         self.is_typing_link
     }

@@ -7,11 +7,11 @@ use server::storage::Storage;
 use server::storage::joined::Storages;
 use ui::Label;
 use ui::model::controls::files;
-use ui::model::{Acts, Bottom, FilePanel, Key};
+use ui::model::{Acts, Bottom, FilePanel, Key, LineField};
 use ui::screens::FILE_LIST_ROWS;
 
 use super::typing::FolderDone;
-use super::{Frame, Keys, State, TextInput};
+use super::{Frame, Keys, State};
 use crate::app::App;
 use crate::language;
 use crate::nav::control::Control;
@@ -23,8 +23,8 @@ pub enum Chose {
     Chosen(String),
     /// Left without a choice.
     Closed,
-    /// The keyboard opens for a new folder's name.
-    Type(TextInput),
+    /// The keys open for a new folder's name.
+    Type(LineField),
 }
 
 /// `path`, else its nearest parent folder on the SD card.

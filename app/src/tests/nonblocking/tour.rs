@@ -12,6 +12,7 @@ use sha2::{Digest, Sha256};
 use ui::model::{Bottom, Key, Tab, Top, Touch};
 
 use super::{SAMPLE_LINK, has_prompt, open_tab, wait_until};
+use crate::nav::tests::{answer, finish_typing};
 use crate::remote::Source;
 use crate::tests::{Bench, Fake, Served, row, table_signer, table_site, write_note};
 use crate::whole::FsExt;
@@ -99,9 +100,10 @@ pub fn tour_tabs(bench: &mut Bench, undo_id: u32) {
     bench.screens();
     bench.press(Key::Y);
     bench.screens();
-    bench.press(Key::B);
-    bench.nav.typed(&bench.app, Some(SAMPLE_LINK.into()));
+    answer(bench, Key::Y);
+    finish_typing(bench, SAMPLE_LINK);
     bench.screens();
+    bench.press(Key::B);
 
     bench.app.state.list_unfinished(Unfinished {
         id: "part-1".into(),
@@ -167,7 +169,7 @@ pub fn tour_tabs(bench: &mut Bench, undo_id: u32) {
     bench.screens();
     bench.press(Key::Down);
     bench.press(Key::A);
-    bench.nav.typed(&bench.app, Some("Chill".into()));
+    finish_typing(bench, "Chill");
     bench.nav.tick(&bench.app, true);
     bench.screens();
     open_tab(bench, Tab::System);

@@ -13,11 +13,11 @@ use check::{CheckedPlaylist, MissingCheck, PrunedPlaylist};
 pub(super) use check::{Io, find_missing_tracks, fold_key, is_missing_audio};
 pub(super) use picker::Picker;
 use server::failure::Failure;
-use server::music::playlists::PlaylistError;
+use server::music::playlists::{NAME_CHARS_MAX, PlaylistError};
 use server::paths;
 use server::toast::Toast;
 use ui::Label;
-use ui::model::MusicView;
+use ui::model::{LineField, MusicView};
 use ui::screens::{FILE_LIST_ROWS, MENU_WINDOW};
 
 use super::options::ListPage;
@@ -26,7 +26,7 @@ use super::views::{Location, ViewRow};
 use super::{State, Typing};
 use crate::app::App;
 use crate::language;
-use crate::nav::{Effect, RowCursor, TextInput};
+use crate::nav::{Effect, RowCursor};
 use crate::period::RETRY_PAUSE;
 
 /// Song selected for Song Options.
@@ -50,6 +50,11 @@ pub(super) struct PlaylistTarget {
     pub songs: usize,
     pub missing: usize,
     pub is_system: bool,
+}
+
+/// The line a playlist's name is typed on.
+fn name_line(name: &str) -> LineField {
+    LineField::new(name, language::text(Label::KeyboardPlaylistName), NAME_CHARS_MAX)
 }
 
 fn toast_playlist_error(app: &App, toast: Toast, error: PlaylistError) {
@@ -332,16 +337,16 @@ impl State {
         }
     }
 
-    /// Opens the on-screen keyboard to name a new playlist.
+    /// Opens the keys to name a new playlist.
     pub(super) fn ask_new_playlist(&mut self, add_song: Option<String>, from_playing: bool) -> Effect {
         self.typing = Some(Typing::NewPlaylist { add_song, from_playing });
-        Effect::Type(TextInput { hint: language::text(Label::KeyboardPlaylistName), initial: String::new() })
+        Effect::Type(name_line(""))
     }
 
-    /// Opens the on-screen keyboard to rename an existing user playlist.
-    fn ask_rename_playlist(&mut self, id: String, current: String) -> Effect {
+    /// Opens the keys to rename an existing user playlist.
+    fn ask_rename_playlist(&mut self, id: String, current: &str) -> Effect {
         self.typing = Some(Typing::RenamePlaylist { id });
-        Effect::Type(TextInput { hint: language::text(Label::KeyboardPlaylistName), initial: current })
+        Effect::Type(name_line(current))
     }
 
     /// Finishes creating a playlist after keyboard entry.

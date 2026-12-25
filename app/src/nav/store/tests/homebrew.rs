@@ -194,7 +194,7 @@ fn the_search_opens_by_l_and_r_and_by_the_header_which_clears_it() {
     let none = crate::buttons::Buttons::empty();
     let keys = crate::nav::Keys::new(chord, chord, chord, (none, 0), None).with_chord(true);
     bench.keys(&keys);
-    finish_search(&mut bench, "gem");
+    finish_typing(&mut bench, "gem");
     assert_eq!(names(&mut bench), named(&[absent("Gem Quest")]));
     bench.tap(Touch::Search);
     assert_eq!((list_search(&mut bench).as_str(), names(&mut bench).len()), ("", 7));

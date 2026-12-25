@@ -384,7 +384,7 @@ impl Loop {
                 self.screens.publish(&self.app.state, typing, now, true);
                 self.keep_home();
                 let text = plat::screen::ask_text(&self.apt, &self.graphics, input.hint, input.primed());
-                self.nav.typed(&self.app, text);
+                self.nav.typed(text);
                 self.screens.forget();
             }
             Flow::Screenshot => self.screens.shoot(pressed.joined.source),

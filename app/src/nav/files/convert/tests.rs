@@ -9,12 +9,12 @@ use ui::model::{Key, Tab, Touch};
 use super::{Converting, Work};
 use crate::app::App;
 use crate::buttons::Buttons;
+use crate::nav::Keys;
 use crate::nav::files::Page;
 use crate::nav::files::looks::{Found, Item, Look};
 use crate::nav::files::queue::Queued;
 use crate::nav::files::work::Converted;
-use crate::nav::tests::on;
-use crate::nav::{Flow, Keys};
+use crate::nav::tests::{finish_typing, on};
 use crate::remote::Source;
 use crate::tests::{Bench, Fake, SpyFs, answered, card, root, wait_some, wait_until};
 use crate::whole::FsExt;
@@ -48,8 +48,8 @@ fn prompt(bench: &mut Bench) -> (String, String, Vec<String>) {
 #[test]
 fn a_typed_name_the_card_refuses_says_so() {
     let mut bench = convert_page("convert-name");
-    assert!(matches!(bench.tap(Touch::Row(1)), Flow::Type(_)));
-    bench.nav.typed(&bench.app, Some("a?b".into()));
+    bench.tap(Touch::Row(1));
+    finish_typing(&mut bench, "a?b");
     assert_eq!(bench.toast().as_deref(), Some("Name not allowed: a?b.cia"));
     assert_eq!(bench.logged(), "CONVERT a?b.cia: invalid path");
 }
@@ -57,8 +57,8 @@ fn a_typed_name_the_card_refuses_says_so() {
 #[test]
 fn a_typed_folder_that_is_not_there_says_so() {
     let mut bench = convert_page("convert-folder");
-    assert!(matches!(bench.tap(Touch::Row(0)), Flow::Type(_)));
-    bench.nav.typed(&bench.app, Some("/nowhere".into()));
+    bench.tap(Touch::Row(0));
+    finish_typing(&mut bench, "/nowhere");
     assert_eq!(bench.toast().as_deref(), Some("No such folder: /nowhere"));
     assert_eq!(bench.logged(), "OPEN /nowhere: no such folder");
     assert!(bench.nav.files.converting.as_ref().is_some_and(|converting| converting.folder == "/"));
@@ -137,9 +137,9 @@ fn convert_folder_checks_path_off_thread_and_ignores_stale_result() {
     bench.app.sd.mkdirs("/out").unwrap();
     bench.app.sd.mkdirs("/other").unwrap();
     bench.fake.lanes_apart.store(true, Ordering::Relaxed);
-    assert!(matches!(bench.tap(Touch::Row(0)), Flow::Type(_)));
+    bench.tap(Touch::Row(0));
     let held = bench.fake.lane_pause.hold();
-    bench.nav.typed(&bench.app, Some("/out".into()));
+    finish_typing(&mut bench, "/out");
     assert_eq!(bench.nav.files.converting.as_ref().map(|converting| converting.folder.as_str()), Some("/"));
     drop(held);
     wait_until(
@@ -150,9 +150,9 @@ fn convert_folder_checks_path_off_thread_and_ignores_stale_result() {
         "convert folder check never completed",
     );
     // Closing Convert discards a stale missing folder without toasting.
-    assert!(matches!(bench.tap(Touch::Row(0)), Flow::Type(_)));
+    bench.tap(Touch::Row(0));
     let held = bench.fake.lane_pause.hold();
-    bench.nav.typed(&bench.app, Some("/ghost-convert".into()));
+    finish_typing(&mut bench, "/ghost-convert");
     bench.press(Key::B);
     assert!(bench.nav.files.converting.is_none());
     drop(held);
@@ -170,9 +170,9 @@ fn convert_folder_checks_path_off_thread_and_ignores_stale_result() {
     let facts = cci::Facts { name: None, bytes: 4, package: PACKAGE };
     bench.nav.files.looks.keep(image.clone(), Look { mtime: None, found: Found::Image(Ok(facts)) });
     assert!(bench.nav.files.convert_open(&image).is_none());
-    assert!(matches!(bench.tap(Touch::Row(0)), Flow::Type(_)));
+    bench.tap(Touch::Row(0));
     let held = bench.fake.lane_pause.hold();
-    bench.nav.typed(&bench.app, Some("/other".into()));
+    finish_typing(&mut bench, "/other");
     assert!(bench.nav.files.convert_open(&image).is_none());
     drop(held);
     bench.fake.workers.settle();

@@ -95,9 +95,9 @@ fn choose_add(bench: &mut Bench) {
 /// Types `link` into the keyboard the chooser opens.
 fn type_link(bench: &mut Bench, link: &str) {
     choose_add(bench);
-    let Flow::Type(input) = answer(bench, Key::Y) else { panic!("no keyboard") };
-    assert_eq!((input.hint, input.initial.as_str()), ("Link", "https://"));
-    bench.nav.typed(&bench.app, Some(link.into()));
+    answer(bench, Key::Y);
+    assert_eq!(typed_line(bench), Some(("Link", "https://".to_string())));
+    finish_typing(bench, link);
 }
 
 /// Adds the store at `link`, and lets its list come.

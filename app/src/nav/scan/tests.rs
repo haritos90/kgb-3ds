@@ -20,7 +20,7 @@ use crate::language;
 use crate::nav::Flow;
 use crate::nav::confirm::Ask;
 use crate::nav::files::prompts::Blocked;
-use crate::nav::tests::pass_guard;
+use crate::nav::tests::{pass_guard, typed_line};
 use crate::period::{SCAN_FOUND_SHOWN, SCAN_PICTURE_WAIT};
 use crate::platform::{Ended, PIXELS, UpdateStage};
 use crate::tests::{Bench, Lens, answered, code_picture, wait_some, wait_until};
@@ -340,7 +340,8 @@ fn a_tap_presses_the_button_under_it_whichever_is_lit() {
     assert!(bench.fake.lens.is_open(), "the tap on Scan scans");
     bench.press(Key::B);
     unguarded(&mut bench);
-    assert!(matches!(bench.tap(Touch::Key(Key::Y)), Flow::Type(_)), "Scan lit, Type a link types");
+    bench.tap(Touch::Key(Key::Y));
+    assert_eq!(typed_line(&bench).map(|(hint, _)| hint), Some("Link"), "Scan lit, Type a link types");
     assert_eq!(bench.fake.lens.opens(), 1);
 }
 

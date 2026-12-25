@@ -5,7 +5,7 @@ use crate::language;
 use crate::nav::Flow;
 use crate::nav::files::actions::Action;
 use crate::nav::tests::shoulders::together;
-use crate::nav::tests::{at_cursor, choose, finish_search, listed, on, prompt, select, typed_line};
+use crate::nav::tests::{at_cursor, choose, finish_typing, listed, on, prompt, select, typed_line};
 use crate::tests::Bench;
 use crate::whole::FsExt;
 
@@ -29,7 +29,7 @@ fn ask(bench: &mut Bench) -> String {
 
 /// Types `text`, then lets a frame pass.
 fn type_in(bench: &mut Bench, text: &str) {
-    finish_search(bench, text);
+    finish_typing(bench, text);
     bench.screens();
 }
 

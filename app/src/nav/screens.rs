@@ -7,9 +7,7 @@ use server::config::Settings;
 use server::state::Kind as JobKind;
 use server::time;
 use ui::Label;
-use ui::model::{
-    Bottom, BottomScreen, CodeTimer, Flowing, Hint, Key, Keyboard, Prompt, QrCode, Tab, Top, TopScreen, WebAccess,
-};
+use ui::model::{Bottom, BottomScreen, CodeTimer, Flowing, Hint, Key, Prompt, QrCode, Tab, Top, TopScreen, WebAccess};
 
 use super::confirm::Ask;
 use super::control::{self, Control};
@@ -351,7 +349,7 @@ impl Nav {
             return BottomScreen { tab: self.tab, body: unlock.bottom(), prompt: None, flow: None, held: None };
         }
         let body = match self.tab {
-            _ if let Some(board) = &self.typing => Bottom::Keyboard(Keyboard::clone(board)),
+            _ if let Some(typing) = &self.typing => Bottom::Keyboard(typing.board.clone()),
             Tab::Home => self.home.bottom(frame, &self.plan),
             Tab::Titles => self.titles.bottom(frame),
             Tab::Files => frame.app.plat.with_listed(|titles| self.files.bottom(frame, titles)),

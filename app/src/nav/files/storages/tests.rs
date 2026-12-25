@@ -3,9 +3,8 @@ use std::path::PathBuf;
 use server::platform::{Fs, Media, Title};
 use ui::model::{Bottom, Cell, Key, Tab, Top, Touch};
 
-use crate::nav::Flow;
 use crate::nav::files::actions::{Action, position};
-use crate::nav::tests::{choose, confirm, listed, prompt, select};
+use crate::nav::tests::{choose, confirm, listed, prompt, select, typed_line};
 use crate::tests::{Bench, answered, wait_until};
 use crate::whole::FsExt;
 
@@ -126,8 +125,8 @@ fn a_read_only_storage_offers_only_what_reads() {
         assert!(cells[position(action)].is_enabled, "{} reads", cells[position(action)].label);
     }
     for action in WRITES {
-        let flow = bench.tap(Touch::Row(position(action)));
-        assert!(!matches!(flow, Flow::Type(_)), "{action:?} asks for no name");
+        bench.tap(Touch::Row(position(action)));
+        assert!(typed_line(&bench).is_none(), "{action:?} asks for no name");
         assert!(bench.screens().1.prompt.is_none(), "{action:?} asks nothing");
     }
     bench.press(Key::B);

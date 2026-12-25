@@ -50,7 +50,7 @@ fn a_titles_search_changes_nothing_the_store_or_the_pages_see() {
     let chord = crate::buttons::Buttons::L | crate::buttons::Buttons::R;
     let none = crate::buttons::Buttons::empty();
     bench.keys(&crate::nav::Keys::new(chord, chord, chord, (none, 0), None).with_chord(true));
-    finish_search(&mut bench, "nothing is named so");
+    finish_typing(&mut bench, "nothing is named so");
     let Top::Titles(titles) = bench.screens().0.body else { panic!("not Titles") };
     assert!(titles.counts.iter().all(|count| *count == 0), "the search leaves no title");
     settle(&mut bench);

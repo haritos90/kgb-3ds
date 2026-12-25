@@ -2,13 +2,14 @@ use server::music::player::Status;
 use server::music::resume::{self, Resume, ResumeSource};
 use server::paths;
 use ui::Label;
+use ui::model::controls::files::NEW_FOLDER;
 use ui::model::{Acts, Bottom, Key, MusicView, Tab, Top, Touch};
 
 use super::super::options::{ListPage, Order, Sort};
 use super::ux::make_wav;
 use super::{names, read_ahead, top};
 use crate::language;
-use crate::nav::tests::on;
+use crate::nav::tests::{finish_typing, on, typed_line};
 use crate::tests::{Bench, settled, wav};
 use crate::whole::FsExt;
 
@@ -235,6 +236,19 @@ fn empty_music_root_still_opens_folder_chooser_on_a_and_primary_tap() {
     bench.tap(Touch::Key(Key::A));
     let Bottom::FilePanel(chooser) = bench.screens().1.body else { panic!("not chooser") };
     assert_eq!(chooser.acts, Acts::Choose);
+}
+
+#[test]
+fn the_chooser_names_a_new_folder_on_the_keys() {
+    let mut bench = empty_root_bench("music-chooser-new", true, &[]);
+    bench.press(Key::A);
+    bench.screens();
+    bench.press(NEW_FOLDER.key);
+    assert_eq!(typed_line(&bench), Some(("Folder name", String::new())));
+    finish_typing(&mut bench, "tunes");
+    assert!(bench.app.sd.stat("/music/tunes").is_ok());
+    let Bottom::FilePanel(chooser) = bench.screens().1.body else { panic!("not chooser") };
+    assert_eq!(chooser.acts, Acts::Choose, "back at the chooser");
 }
 
 #[test]

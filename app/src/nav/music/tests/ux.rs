@@ -12,7 +12,7 @@ use super::{music, names, read_ahead, top};
 use crate::buttons::Buttons;
 use crate::language;
 use crate::nav::Keys;
-use crate::nav::tests::{finish_search, on};
+use crate::nav::tests::{finish_typing, on};
 use crate::tests::{Bench, settled, wav};
 use crate::whole::FsExt;
 
@@ -272,29 +272,29 @@ fn music_search_filters_by_title_artist_album_and_filename_and_b_clears() {
     let chord =
         Keys::new(Buttons::empty(), Buttons::empty(), Buttons::empty(), (Buttons::empty(), 0), None).with_chord(true);
     bench.keys(&chord);
-    finish_search(&mut bench, "coltrane");
+    finish_typing(&mut bench, "coltrane");
     assert_eq!(names(&mut bench), ["Blue Train"], "matches by artist");
     let Top::Files(list) = top(&mut bench) else { panic!("not list") };
     assert_eq!(list.search, "coltrane");
 
     // Match by album.
     bench.keys(&chord);
-    finish_search(&mut bench, "coastal");
+    finish_typing(&mut bench, "coastal");
     assert_eq!(names(&mut bench), ["Harbour Lights"], "matches by album");
 
     // Match by filename.
     bench.keys(&chord);
-    finish_search(&mut bench, "track_beta");
+    finish_typing(&mut bench, "track_beta");
     assert_eq!(names(&mut bench), ["Blue Train"], "matches by filename");
 
     // Match by folder name.
     bench.keys(&chord);
-    finish_search(&mut bench, "jazz");
+    finish_typing(&mut bench, "jazz");
     assert_eq!(names(&mut bench), ["JazzClub"], "matches folder");
 
     // Unmatched query stays on Files list with empty rows.
     bench.keys(&chord);
-    finish_search(&mut bench, "zzzzzz");
+    finish_typing(&mut bench, "zzzzzz");
     assert_eq!(names(&mut bench), Vec::<String>::new());
     let Bottom::FilePanel(panel) = bench.screens().1.body else { panic!("not FilePanel") };
     assert!(panel.is_searched && panel.item.is_none());
@@ -305,7 +305,7 @@ fn music_search_filters_by_title_artist_album_and_filename_and_b_clears() {
 
     // Tapping Search icon opens search, tapping it again clears search.
     bench.tap(Touch::Search);
-    finish_search(&mut bench, "blue");
+    finish_typing(&mut bench, "blue");
     assert_eq!(names(&mut bench), ["Blue Train"]);
     bench.tap(Touch::Search);
     assert_eq!(names(&mut bench), ["JazzClub", "Blue Train", "Harbour Lights"]);

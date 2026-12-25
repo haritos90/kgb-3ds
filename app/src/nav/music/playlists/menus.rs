@@ -454,7 +454,7 @@ impl State {
                 self.remove_missing_from_playlist(frame.app, &target.id);
                 Effect::None
             }
-            PlaylistChoice::Rename => self.ask_rename_playlist(target.id, target.name),
+            PlaylistChoice::Rename => self.ask_rename_playlist(target.id, &target.name),
             PlaylistChoice::Delete => {
                 Effect::Ask(Ask::DeletePlaylist { id: target.id, name: target.name, songs: target.songs })
             }

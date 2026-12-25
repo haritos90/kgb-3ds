@@ -21,13 +21,14 @@ use crate::nav::files::edit::tests::{
     text, vim,
 };
 use crate::nav::scan::tests::{chooser, scanning};
-use crate::nav::tests::{at_cursor, choose, on, pass_guard, typed_line};
+use crate::nav::tests::{at_cursor, choose, on, pass_guard};
 use crate::nav::unlock::Gate;
 use crate::tests::{Bench, answered};
 use crate::whole::FsExt;
 
 mod joined;
 mod prompts;
+mod typing;
 
 /// `key` pressed and let go on a watching page.
 fn from_page(bench: &mut Bench, key: Key) -> Flow {
@@ -243,20 +244,6 @@ fn a_page_taps_no_kept_setting() {
         }
     }
     assert!(tapped > 0 && bench.app.state.settings() == before, "{tapped} taps");
-}
-
-#[test]
-fn a_page_types_a_search_but_never_opens_the_system_keyboard() {
-    let mut bench = on("page-search", Tab::Files);
-    tapped_from_page(&mut bench, Touch::Search);
-    let globe = Touch::Row(row_of(&keyboard(&mut bench), KeyAction::System));
-    assert!(matches!(tapped_from_page(&mut bench, globe), Flow::Stay) && refused(&bench));
-    assert!(typed_line(&bench).is_some(), "the keys stay open");
-    assert!(matches!(bench.tap(globe), Flow::Type(_)), "the console may");
-    from_page(&mut bench, Key::B);
-    asked(&mut bench, Ask::LinkFrom { last: None });
-    assert!(matches!(from_page(&mut bench, Key::Y), Flow::Stay) && refused(&bench), "typing a link");
-    assert!(bench.nav.ask.is_none() && !bench.nav.is_typing_link, "the chooser is cancelled");
 }
 
 #[test]

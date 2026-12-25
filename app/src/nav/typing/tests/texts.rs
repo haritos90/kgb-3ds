@@ -1,0 +1,105 @@
+//! Names, folders and links typed on the keys.
+
+use server::install::link::MOST_LINK_BYTES;
+use server::paths::MAX_NAME_UNITS;
+use ui::model::{Bottom, Key, KeyAction, Tab, Touch};
+
+use super::tap;
+use crate::nav::confirm::Ask;
+use crate::nav::files::actions::Action;
+use crate::nav::files::edit::tests::type_by_touch;
+use crate::nav::tests::{answer, choose, confirm, files, finish_typing, listed, on, typed_line};
+use crate::nav::{Flow, link};
+use crate::tests::Bench;
+use crate::whole::FsExt;
+
+/// The open line: hint, text and the most it takes.
+fn line(bench: &mut Bench) -> (&'static str, String, usize) {
+    let Bottom::Keyboard(board) = bench.screens().1.body else { panic!("not the keys") };
+    let line = board.line.expect("one line");
+    (line.hint, line.text, line.most)
+}
+
+#[test]
+fn each_text_keeps_its_hint_its_first_text_and_its_limit() {
+    let mut bench = files("texts-limits", &["a.txt"]);
+    let check = |bench: &mut Bench, hint: &'static str, first: &str, most: usize| {
+        assert_eq!(line(bench), (hint, first.to_string(), most));
+        bench.press(Key::B);
+        assert!(typed_line(bench).is_none(), "{hint}: B closes the keys");
+    };
+    choose(&mut bench, "a.txt", Action::Rename);
+    check(&mut bench, "Name", "a.txt", MAX_NAME_UNITS);
+    choose(&mut bench, "a.txt", Action::New);
+    confirm(&mut bench);
+    check(&mut bench, "Folder name", "", MAX_NAME_UNITS);
+    choose(&mut bench, "a.txt", Action::New);
+    answer(&mut bench, Key::X);
+    check(&mut bench, "File name", "", MAX_NAME_UNITS);
+    choose(&mut bench, "a.txt", Action::GoTo);
+    check(&mut bench, "Folder path", "/", 1024);
+    bench.nav.open(Ask::LinkFrom { last: None });
+    answer(&mut bench, link::TYPE);
+    check(&mut bench, "Link", "https://", MOST_LINK_BYTES);
+}
+
+#[test]
+fn a_file_is_renamed_by_touch_before_its_extension() {
+    let mut bench = files("texts-rename", &["quarry.cia"]);
+    assert!(matches!(choose(&mut bench, "quarry.cia", Action::Rename), Flow::Stay), "no system keyboard");
+    type_by_touch(&mut bench, "s");
+    assert_eq!(typed_line(&bench), Some(("Name", "quarrys.cia".to_string())));
+    confirm(&mut bench);
+    assert!(typed_line(&bench).is_none(), "Done closes the keys");
+    assert_eq!(bench.app.sd.read_all("/quarrys.cia").unwrap(), b"data");
+    assert!(bench.app.sd.stat("/quarry.cia").is_err());
+}
+
+#[test]
+fn a_cancelled_and_a_blank_name_change_nothing() {
+    let mut bench = files("texts-nothing", &["quarry.cia"]);
+    let before = listed(&mut bench);
+    choose(&mut bench, "quarry.cia", Action::Rename);
+    type_by_touch(&mut bench, "s");
+    bench.press(Key::B);
+    assert_eq!(listed(&mut bench), before, "cancelled");
+    choose(&mut bench, "quarry.cia", Action::New);
+    confirm(&mut bench);
+    tap(&mut bench, KeyAction::Space);
+    confirm(&mut bench);
+    assert!(typed_line(&bench).is_none() && bench.toast().is_none());
+    assert_eq!(listed(&mut bench), before, "blank");
+}
+
+#[test]
+fn a_name_the_card_refuses_says_so_once_done() {
+    let mut bench = files("texts-refused", &["quarry.cia"]);
+    choose(&mut bench, "quarry.cia", Action::Rename);
+    finish_typing(&mut bench, "a?b");
+    assert_eq!(bench.toast().as_deref(), Some("Name not allowed: a?b"));
+    assert!(bench.app.sd.stat("/quarry.cia").is_ok());
+}
+
+#[test]
+fn a_typed_link_is_asked_about_on_the_first_tab() {
+    let mut bench = on("texts-link", Tab::Home);
+    bench.press(Key::Y);
+    answer(&mut bench, link::TYPE);
+    type_by_touch(&mut bench, "files.example/a.cia");
+    confirm(&mut bench);
+    assert!(matches!(&bench.nav.ask, Some(Ask::InstallLinks { links }) if links == &["https://files.example/a.cia"]));
+    // The next text is no link.
+    bench.press(Key::B);
+    bench.tap(Touch::Tab(Tab::Files));
+    assert!(!bench.nav.types_link());
+}
+
+#[test]
+fn another_tab_drops_a_name_half_typed() {
+    let mut bench = files("texts-tab", &["quarry.cia"]);
+    choose(&mut bench, "quarry.cia", Action::Rename);
+    type_by_touch(&mut bench, "s");
+    bench.nav.enter(Tab::Home, &mut bench.app);
+    assert!(typed_line(&bench).is_none());
+    assert!(bench.app.sd.stat("/quarry.cia").is_ok(), "nothing renamed");
+}

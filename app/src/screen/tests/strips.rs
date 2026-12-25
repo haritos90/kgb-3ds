@@ -12,7 +12,7 @@ use ui::slide::Run;
 use super::whole;
 use crate::buttons::Buttons;
 use crate::nav::Keys;
-use crate::nav::tests::finish_search;
+use crate::nav::tests::finish_typing;
 use crate::period::{SLIDE, SLIDE_STEP};
 use crate::screen::{Glass, Screens, Side};
 use crate::tests::glass::{Recorder, Shown};
@@ -149,7 +149,7 @@ fn clearing_search_mid_slide_updates_the_bottom_header_on_the_glass() {
     let start = Instant::now();
     let empty = Buttons::empty();
     bench.keys(&Keys::new(empty, empty, empty, (empty, 0), None).with_chord(true));
-    finish_search(&mut bench, "zzz");
+    finish_typing(&mut bench, "zzz");
     let (top, bottom) = bench.screens_at(start);
     screens.show(&glass, top, bottom);
     // Switch to Homebrew so chips slide while searched.

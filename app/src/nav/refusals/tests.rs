@@ -3,17 +3,17 @@ use ui::model::{Key, Tab, Touch};
 use ui::pace::Pace;
 
 use crate::buttons::Buttons;
+use crate::nav::Keys;
 use crate::nav::files::actions::Action;
 use crate::nav::files::prompts::Blocked;
-use crate::nav::tests::{choose, confirm, files, listed, prompt, select, words};
-use crate::nav::{Flow, Keys};
+use crate::nav::tests::{choose, confirm, files, finish_typing, listed, prompt, select, words};
 use crate::whole::FsExt;
 
 #[test]
 fn a_rename_onto_a_taken_name_says_why() {
     let mut bench = files("rename-taken", &["a.txt", "b.txt"]);
-    assert!(matches!(choose(&mut bench, "a.txt", Action::Rename), Flow::Type(_)));
-    bench.nav.typed(&bench.app, Some("b.txt".into()));
+    choose(&mut bench, "a.txt", Action::Rename);
+    finish_typing(&mut bench, "b.txt");
     assert_eq!(bench.toast().as_deref(), Some("Not renamed: destination exists"));
     assert_eq!(bench.logged(), "RENAME b.txt: destination exists");
     assert_eq!(listed(&mut bench), ["3ds", "a.txt", "b.txt"]);
@@ -22,8 +22,8 @@ fn a_rename_onto_a_taken_name_says_why() {
 #[test]
 fn a_name_the_card_refuses_says_so() {
     let mut bench = files("rename-refused", &["a.txt"]);
-    assert!(matches!(choose(&mut bench, "a.txt", Action::Rename), Flow::Type(_)));
-    bench.nav.typed(&bench.app, Some("a?b".into()));
+    choose(&mut bench, "a.txt", Action::Rename);
+    finish_typing(&mut bench, "a?b");
     assert_eq!(bench.toast().as_deref(), Some("Name not allowed: a?b"));
     assert_eq!(bench.logged(), "RENAME a?b: invalid path");
 }
@@ -32,8 +32,8 @@ fn a_name_the_card_refuses_says_so() {
 fn a_new_folder_on_a_taken_name_says_why() {
     let mut bench = files("new-taken", &["a.txt"]);
     choose(&mut bench, "a.txt", Action::New);
-    assert!(matches!(confirm(&mut bench), Flow::Type(_)), "Y names a folder");
-    bench.nav.typed(&bench.app, Some("a.txt".into()));
+    confirm(&mut bench);
+    finish_typing(&mut bench, "a.txt");
     let toast = bench.toast().expect("a toast");
     let logged = bench.logged();
     assert_eq!(toast, "Not created: exists already");
@@ -45,8 +45,8 @@ fn files_shows_the_undo_space_and_changes_nothing_in_it() {
     let mut bench = files("undo-space", &["a.txt"]);
     bench.app.sd.mkdirs("/3ds/kgb/undo/4").unwrap();
     bench.app.sd.write_all("/3ds/kgb/undo/4/0", b"kept").unwrap();
-    assert!(matches!(choose(&mut bench, "a.txt", Action::GoTo), Flow::Type(_)));
-    bench.nav.typed(&bench.app, Some("/3ds/kgb/undo/4".into()));
+    choose(&mut bench, "a.txt", Action::GoTo);
+    finish_typing(&mut bench, "/3ds/kgb/undo/4");
     let none = Buttons::empty();
     bench.keys(&Keys::new(none, none, none, (none, 0), None));
     assert_eq!(listed(&mut bench), ["0"]);
@@ -54,13 +54,13 @@ fn files_shows_the_undo_space_and_changes_nothing_in_it() {
     confirm(&mut bench);
     assert_eq!(bench.toast().as_deref(), Some("Not changed: kept for undo only"));
     assert_eq!(bench.logged(), "DELETE 0: kept for undo only");
-    assert!(matches!(choose(&mut bench, "0", Action::Rename), Flow::Type(_)));
-    bench.nav.typed(&bench.app, Some("1".into()));
+    choose(&mut bench, "0", Action::Rename);
+    finish_typing(&mut bench, "1");
     assert_eq!(bench.logged(), "RENAME 1: kept for undo only");
     assert_eq!(listed(&mut bench), ["0"]);
     choose(&mut bench, "0", Action::Copy);
     choose(&mut bench, "0", Action::GoTo);
-    bench.nav.typed(&bench.app, Some("/".into()));
+    finish_typing(&mut bench, "/");
     bench.keys(&Keys::new(none, none, none, (none, 0), None));
     choose(&mut bench, "a.txt", Action::Paste);
     assert_eq!(bench.toast().as_deref(), Some("Not changed: kept for undo only"));
@@ -72,11 +72,11 @@ fn go_to_reads_dots_as_the_card_does_and_still_refuses_undo_changes() {
     let mut bench = files("undo-dots", &["a.txt"]);
     bench.app.sd.mkdirs("/3ds/kgb/undo/4").unwrap();
     bench.app.sd.write_all("/3ds/kgb/undo/4/0", b"kept").unwrap();
-    assert!(matches!(choose(&mut bench, "a.txt", Action::GoTo), Flow::Type(_)));
-    bench.nav.typed(&bench.app, Some("/3ds/kgb/..".into()));
+    choose(&mut bench, "a.txt", Action::GoTo);
+    finish_typing(&mut bench, "/3ds/kgb/..");
     assert_eq!(bench.toast().as_deref(), Some("No such folder: /3ds/kgb/.."));
-    assert!(matches!(choose(&mut bench, "a.txt", Action::GoTo), Flow::Type(_)));
-    bench.nav.typed(&bench.app, Some("/3ds/./kgb//undo. /4/".into()));
+    choose(&mut bench, "a.txt", Action::GoTo);
+    finish_typing(&mut bench, "/3ds/./kgb//undo. /4/");
     let none = Buttons::empty();
     bench.keys(&Keys::new(none, none, none, (none, 0), None));
     assert_eq!(listed(&mut bench), ["0"]);
@@ -89,8 +89,8 @@ fn go_to_reads_dots_as_the_card_does_and_still_refuses_undo_changes() {
 #[test]
 fn a_folder_that_is_not_there_says_so() {
     let mut bench = files("go-to-missing", &["a.txt"]);
-    assert!(matches!(choose(&mut bench, "a.txt", Action::GoTo), Flow::Type(_)));
-    bench.nav.typed(&bench.app, Some("/nowhere/deep".into()));
+    choose(&mut bench, "a.txt", Action::GoTo);
+    finish_typing(&mut bench, "/nowhere/deep");
     assert_eq!(bench.toast().as_deref(), Some("No such folder: /nowhere/deep"));
     assert_eq!(bench.logged(), "OPEN /nowhere/deep: no such folder");
     assert_eq!(listed(&mut bench), ["3ds", "a.txt"], "the folder shown stays");

@@ -8,10 +8,9 @@ use server::time::Formats;
 use ui::model::{Key, Tab, Touch};
 
 use super::*;
-use crate::nav::Flow;
 use crate::nav::files::actions::{Action, position};
 use crate::nav::files::edit::tests::pump;
-use crate::nav::tests::{choose, confirm};
+use crate::nav::tests::{choose, confirm, finish_typing};
 use crate::tests::{Bench, answered};
 use crate::whole::FsExt;
 
@@ -86,8 +85,8 @@ fn a_folder_with_a_paused_upload_keeps_its_name() {
     drop(claim);
     bench.nav.tab = Tab::Files;
     go_to(&mut bench, "/movies");
-    assert!(matches!(choose(&mut bench, "new", Action::Rename), Flow::Type(_)));
-    bench.nav.typed(&bench.app, Some("old".into()));
+    choose(&mut bench, "new", Action::Rename);
+    finish_typing(&mut bench, "old");
     pump(&mut bench);
     assert!(is_refused(&bench, Failure::UploadRunning));
     assert!(bench.app.sd.stat("/movies/new/.a.bin.kgb-part").is_ok() && bench.app.sd.stat("/movies/old").is_err());

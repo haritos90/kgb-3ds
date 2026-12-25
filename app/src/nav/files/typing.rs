@@ -1,4 +1,4 @@
-//! The system keyboard in Files, and its text.
+//! The texts typed in Files: names and folders.
 
 use std::io;
 
@@ -10,14 +10,18 @@ use server::storage::joined::Storages;
 use server::storage::{Change, Storage};
 use server::toast::Toast;
 use ui::Label;
+use ui::model::LineField;
 
 use super::change::Made;
 use super::looks::Item;
 use super::manager::Typing;
-use super::{Ask, Effect, State, TextInput};
+use super::{Ask, Effect, State};
 use crate::app::App;
 use crate::language;
 use crate::nav::lane::Lane;
+
+/// Room to type a folder's path.
+const PATH_CHARS: usize = 1024;
 
 /// What a background folder check resolves to.
 pub(super) enum FolderDone {
@@ -54,21 +58,23 @@ fn folder_missing(app: &App, typed: &str) {
 }
 
 impl State {
-    /// Opens the system keyboard for `typing`.
-    pub(super) fn type_for(&mut self, typing: Typing, hint: &'static str, initial: String) -> Effect {
+    /// Opens the keys on `line` for `typing`.
+    pub(super) fn type_for(&mut self, typing: Typing, line: LineField) -> Effect {
         self.manager.typing = Some(typing);
-        Effect::Type(TextInput { hint, initial })
+        Effect::Type(line)
     }
 
-    /// The keyboard for a new folder's or file's name.
-    pub fn name_new(&mut self, is_folder: bool) -> TextInput {
-        let (typing, hint) = if is_folder {
-            (Typing::NewFolder, language::text(Label::KeyboardFolderName))
-        } else {
-            (Typing::NewFile, language::text(Label::KeyboardFileName))
-        };
-        self.manager.typing = Some(typing);
-        TextInput { hint, initial: String::new() }
+    /// Opens the keys on the path of `folder`.
+    pub(super) fn type_folder(&mut self, typing: Typing, folder: &str) -> Effect {
+        self.type_for(typing, LineField::new(folder, language::text(Label::KeyboardFolderPath), PATH_CHARS))
+    }
+
+    /// The line for a new folder's or file's name.
+    pub fn name_new(&mut self, is_folder: bool) -> LineField {
+        let hint = if is_folder { Label::KeyboardFolderName } else { Label::KeyboardFileName };
+        // Kept, should the list leave the folder meanwhile.
+        self.manager.typing = Some(Typing::New { folder: self.dir.clone(), is_folder });
+        LineField::new("", language::text(hint), paths::MAX_NAME_UNITS)
     }
 
     /// Starts a folder check lane; returns its new turn.
@@ -194,8 +200,12 @@ impl State {
                 self.convert_name(app, &name);
                 return None;
             }
-            Typing::NewFolder => (Change::NewFolder { path: self.path_of(&name) }, Made::Folder),
-            Typing::NewFile => (Change::NewFile { path: self.path_of(&name) }, Made::File),
+            Typing::New { folder, is_folder: true } => {
+                (Change::NewFolder { path: paths::join(&folder, &name) }, Made::Folder)
+            }
+            Typing::New { folder, is_folder: false } => {
+                (Change::NewFile { path: paths::join(&folder, &name) }, Made::File)
+            }
             Typing::Rename(from) => {
                 (Change::Rename { to: paths::join(paths::parent(&from), &name), from }, Made::Rename)
             }

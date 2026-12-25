@@ -109,7 +109,7 @@ fn bottom_verdict(bottom: &Bottom) -> Verdict {
         | Bottom::Pad(_)
         | Bottom::Clocks(_)
         | Bottom::Reader(_)
-        // Words from the file; withheld with the top.
+        // Words of a file or a link are withheld elsewhere.
         | Bottom::Keyboard(_)
         | Bottom::Setup(_)
         | Bottom::Shot(_)
@@ -147,7 +147,8 @@ impl Nav {
         let ids = matches!(top.body, Top::Facts(_)) && self.system.shows_ids();
         Withheld {
             top: files || ids || top_verdict(&top.body) == Verdict::Withheld,
-            bottom: files || bottom_verdict(&bottom.body) == Verdict::Withheld,
+            // A link's query may be a secret.
+            bottom: files || self.types_link() || bottom_verdict(&bottom.body) == Verdict::Withheld,
         }
     }
 
@@ -164,6 +165,8 @@ impl Nav {
             ConsoleOnly::NandKeys
         } else if self.is_testing() {
             ConsoleOnly::ButtonTest
+        } else if self.types_link() {
+            ConsoleOnly::Typing
         } else {
             ConsoleOnly::None
         }

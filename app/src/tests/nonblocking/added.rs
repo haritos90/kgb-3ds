@@ -7,7 +7,7 @@ use server::platform::Media;
 use ui::model::{Bottom, Key, Menu, Tab, Top, Touch};
 
 use super::{guarded_bench, has_prompt, open_tab, tour, wait_until};
-use crate::nav::tests::pass_guard;
+use crate::nav::tests::{finish_typing, pass_guard};
 use crate::tests::{Bench, Fake, code_picture};
 
 const SHELF: &str = "https://apps.example.com/shelf.unistore";
@@ -107,7 +107,7 @@ fn an_added_store_never_blocks_the_main_thread() {
             bench.fake.lens.show(code_picture(SHELF));
         } else {
             bench.press(Key::Y);
-            bench.nav.typed(&bench.app, Some(SHELF.into()));
+            finish_typing(&mut bench, SHELF);
         }
         agree(&mut bench, "the question to add");
         wait_until(|| counted(&mut bench, 0) == Some(APPS.len()), "the added store's list");

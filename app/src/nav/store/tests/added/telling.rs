@@ -72,7 +72,7 @@ fn touch_alone_adds_a_store_uses_it_and_removes_it() {
     bench.tap(Touch::Row(0));
     tap_row(&mut bench, "Add a store");
     tap_answer(&mut bench, Key::Y);
-    bench.nav.typed(&bench.app, Some(LINK.into()));
+    finish_typing(&mut bench, LINK);
     tap_answer(&mut bench, Key::Y);
     settle(&mut bench);
     assert_eq!(stands(&mut bench), [("Moth Radio".into(), Standing::Absent)]);

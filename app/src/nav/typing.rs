@@ -19,6 +19,13 @@ pub(super) trait Searches {
     fn end_search(&mut self, is_kept: bool);
 }
 
+/// The keys while open, and what their line is for.
+pub(super) struct Typing {
+    pub(super) board: Keyboard,
+    /// The tab's list narrows as the line changes.
+    is_search: bool,
+}
+
 /// What a key asks past the line; the greatest counts.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Wants {
@@ -82,6 +89,11 @@ pub(super) fn controls() -> Vec<Control> {
 }
 
 impl Nav {
+    /// Whether an open line types a link.
+    pub(super) fn types_link(&self) -> bool {
+        self.is_typing_link || self.store.is_typing()
+    }
+
     /// The open tab's list, where a search narrows it.
     fn searched(&mut self) -> Option<&mut dyn Searches> {
         match self.tab {
@@ -96,22 +108,31 @@ impl Nav {
     /// Opens the keys on the open tab's search so far.
     pub(super) fn open_search(&mut self) {
         let Some(text) = self.searched().map(Searches::begin_search) else { return };
-        let line = LineField::new(&text, language::text(Label::KeyboardSearch), SEARCH_CHARS);
-        self.typing = Some(Box::new(Keyboard { line: Some(line), can_save: true, ..Keyboard::default() }));
+        self.open_keys(LineField::new(&text, language::text(Label::KeyboardSearch), SEARCH_CHARS), true);
+    }
+
+    /// Opens the keys on `line`; whoever asked takes its text.
+    pub(super) fn open_line(&mut self, line: LineField) {
+        self.open_keys(line, false);
+    }
+
+    fn open_keys(&mut self, line: LineField, is_search: bool) {
+        let board = Keyboard { line: Some(line), can_save: true, ..Keyboard::default() };
+        self.typing = Some(Box::new(Typing { board, is_search }));
         self.guard();
     }
 
     /// Hands the input to the line being typed, if any.
-    pub(super) fn line_input(&mut self, keys: &Keys) -> Option<Flow> {
-        let wants = press(self.typing.as_mut()?, keys);
+    pub(super) fn line_input(&mut self, app: &App, keys: &Keys) -> Option<Flow> {
+        let wants = press(&mut self.typing.as_mut()?.board, keys);
         if wants != Wants::Nothing {
             self.follow_line();
         }
         match wants {
             // The press that opened the keys ends nothing.
             Wants::Done if self.is_guarded() => {}
-            Wants::Done => self.end_line(true),
-            Wants::Cancel => self.end_line(false),
+            Wants::Done => self.end_line(app, true),
+            Wants::Cancel => self.end_line(app, false),
             Wants::System => return self.system_input().map(Flow::Type),
             Wants::Nothing | Wants::Follow => {}
         }
@@ -120,36 +141,47 @@ impl Nav {
 
     /// The system keyboard on the line so far.
     fn system_input(&self) -> Option<TextInput> {
-        let line = self.typing.as_ref()?.line.as_ref()?;
+        let line = self.typing.as_ref()?.board.line.as_ref()?;
         Some(TextInput { hint: line.hint, initial: line.text.clone() })
     }
 
-    /// Narrows the list by the line as it stands.
+    /// Narrows the list by a search as it stands.
     fn follow_line(&mut self) {
-        let Some(board) = self.typing.take() else { return };
-        if let Some((list, line)) = self.searched().zip(board.line.as_ref()) {
+        let Some(typing) = self.typing.take_if(|typing| typing.is_search) else { return };
+        if let Some((list, line)) = self.searched().zip(typing.board.line.as_ref()) {
             list.search_for(&line.text);
         }
-        self.typing = Some(board);
+        self.typing = Some(typing);
     }
 
-    /// Closes the keys, the search kept or put back.
-    pub(super) fn end_line(&mut self, is_kept: bool) {
-        self.typing = None;
-        if let Some(list) = self.searched() {
-            list.end_search(is_kept);
+    /// Closes the keys; a text not done is dropped.
+    fn end_line(&mut self, app: &App, is_done: bool) {
+        let Some(typing) = self.typing.take() else { return };
+        if !typing.is_search {
+            let line = typing.board.line.filter(|_| is_done);
+            self.take_text(app, line.map(|line| line.text));
+        } else if let Some(list) = self.searched() {
+            list.end_search(is_done);
         }
     }
 
-    /// The system keyboard's text; none, or blank, cancels.
-    pub fn typed(&mut self, app: &App, text: Option<String>) {
-        if let Some(line) = self.typing.as_mut().and_then(|board| board.line.as_mut()) {
-            if let Some(text) = text {
-                line.put(&text);
-                self.follow_line();
-            }
-            return;
+    /// Closes the keys for another tab; a search stays.
+    pub(super) fn leave_line(&mut self, app: &App) {
+        let is_search = self.typing.as_ref().is_some_and(|typing| typing.is_search);
+        self.end_line(app, is_search);
+    }
+
+    /// Takes the system keyboard's text into the line.
+    pub fn typed(&mut self, text: Option<String>) {
+        let line = self.typing.as_mut().and_then(|typing| typing.board.line.as_mut());
+        if let Some((line, text)) = line.zip(text) {
+            line.put(&text);
+            self.follow_line();
         }
+    }
+
+    /// Hands the text on; none, or blank, cancels.
+    fn take_text(&mut self, app: &App, text: Option<String>) {
         let text = text.filter(|text| !text.trim().is_empty());
         let ask = if std::mem::take(&mut self.is_typing_link) {
             text.map(|text| link::entry(app, &text))

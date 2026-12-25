@@ -1,6 +1,7 @@
 //! What the tabs and the navigator ask of each other.
 
 use ui::Label;
+use ui::model::LineField;
 
 use super::code::Code;
 use super::confirm::Ask;
@@ -13,7 +14,7 @@ pub enum Flow {
     Exit,
     /// Turn the screens off.
     Dark,
-    /// Ask for a line of text, then call `Nav::typed`.
+    /// Open the system keyboard, then call `Nav::typed`.
     Type(TextInput),
     /// Save both screens as they are shown.
     Screenshot,
@@ -44,7 +45,7 @@ pub(super) enum Effect {
     /// Show a link as a QR code.
     Qr(Code),
     /// Ask for a line of text.
-    Type(TextInput),
+    Type(LineField),
     /// Type the search that narrows the tab's list.
     Search,
     ToggleServer,

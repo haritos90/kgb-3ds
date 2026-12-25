@@ -57,7 +57,7 @@ use self::reading::Reading;
 use self::storages::Shelf;
 use self::watching::Watching;
 pub use self::work::note_renames;
-use super::{Ask, Effect, Frame, Keys, RowCursor, TextInput};
+use super::{Ask, Effect, Frame, Keys, RowCursor};
 use crate::nav::lane::Lane as JobLane;
 use crate::remote::Source;
 use crate::view::Status;

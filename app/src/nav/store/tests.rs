@@ -32,7 +32,7 @@ use ui::model::{
 
 use crate::nav::Flow;
 use crate::nav::files::edit::tests::type_by_touch;
-use crate::nav::tests::{finish_search, typed_line};
+use crate::nav::tests::{finish_typing, typed_line};
 use crate::platform::Platform;
 use crate::tests::{Bench, Installed, answered};
 use crate::whole::FsExt;
@@ -223,7 +223,7 @@ fn search(bench: &mut Bench, text: &str) {
     let before = list_search(bench);
     option(bench, "Search");
     assert_eq!(typed_line(bench), Some(("Search", before)), "the keys open on the search so far");
-    finish_search(bench, text);
+    finish_typing(bench, text);
 }
 
 /// The list above the keys that type its search.

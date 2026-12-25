@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use ui::Label;
 use ui::model::{Bottom, Held, Hint, Key, Tab, Top};
 
-use super::{choose, files, finish_search, on, typed_line};
+use super::{choose, files, finish_typing, on, typed_line};
 use crate::buttons::Buttons;
 use crate::language;
 use crate::nav::files::actions::Action;
@@ -261,7 +261,7 @@ fn the_bottom_line_names_the_chord_on_both_lists_and_nowhere_else() {
     // A search on show keeps the chord's hint beside B's.
     let mut searching = files("shoulders-hint-search", &["alpha.txt", "beta.txt"]);
     together(&mut searching);
-    finish_search(&mut searching, "alp");
+    finish_typing(&mut searching, "alp");
     let (top, bottom) = searching.screens();
     let keys: Vec<Vec<Key>> = top.hints.iter().map(|hint| hint.keys.to_vec()).collect();
     assert!(keys.contains(&vec![Key::B]) && keys.contains(&vec![Key::L, Key::R]), "{keys:?}");

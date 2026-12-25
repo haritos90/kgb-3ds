@@ -4,9 +4,8 @@ use ui::Language;
 use ui::model::{Bottom, Key, Line, Prompt, Tab, Tone};
 
 use super::entry;
-use crate::nav::Flow;
 use crate::nav::confirm::Ask;
-use crate::nav::tests::{confirm, on, pass_guard, prompt, words};
+use crate::nav::tests::{confirm, finish_typing, on, pass_guard, prompt, typed_line, words};
 use crate::tests::Bench;
 use crate::whole::FsExt;
 
@@ -15,8 +14,9 @@ const LINK: &str = "https://files.example.com/games/puzzle/lantern-quest.cia";
 /// Remote install's Y, then the chooser's Y: the keyboard.
 fn keyboard(bench: &mut Bench) -> (String, String) {
     bench.press(Key::Y);
-    let Flow::Type(input) = confirm(bench) else { panic!("no keyboard") };
-    (input.hint.to_string(), input.initial)
+    confirm(bench);
+    let (hint, initial) = typed_line(bench).expect("the keys");
+    (hint.to_string(), initial)
 }
 
 /// The links kept for next time, as written.
@@ -70,7 +70,7 @@ fn a_link_installs_while_the_server_is_stopped() {
     let mut bench = on("link-stopped", Tab::Home);
     bench.app.should_serve = false;
     keyboard(&mut bench);
-    bench.nav.typed(&bench.app, Some(LINK.into()));
+    finish_typing(&mut bench, LINK);
     confirm(&mut bench);
     assert!(bench.app.server.is_none());
     let lines = log(&bench);
@@ -105,7 +105,7 @@ fn the_pad_and_a_reach_every_button_of_the_chooser() {
 fn a_typed_link_is_asked_about_by_host_and_path_end_then_queued_and_kept() {
     let mut bench = on("link-typed", Tab::Home);
     assert_eq!(keyboard(&mut bench), ("Link".into(), "https://".into()));
-    bench.nav.typed(&bench.app, Some(LINK.into()));
+    finish_typing(&mut bench, LINK);
     let asked = prompt(&mut bench);
     assert_eq!((asked.title.as_str(), asked.name.as_str()), ("Install?", ""));
     assert_eq!(asked.lines, [Line::link("files.example.com", ""), Line::new("lantern-quest.cia", Tone::Plain)]);
@@ -119,14 +119,14 @@ fn a_typed_link_is_asked_about_by_host_and_path_end_then_queued_and_kept() {
 fn a_refused_link_says_why_and_is_not_kept() {
     let mut bench = on("link-refused", Tab::Home);
     keyboard(&mut bench);
-    bench.nav.typed(&bench.app, Some("ftp://files.example.com/lantern-quest.cia".into()));
+    finish_typing(&mut bench, "ftp://files.example.com/lantern-quest.cia");
     let lines = vec!["Link is not http or https".to_string(), "Check the link".to_string()];
     let expected = ("Cannot install".to_string(), "ftp://files.example.com/lantern-quest.cia".to_string(), lines);
     assert_eq!(words(&prompt(&mut bench)), expected);
     bench.press(Key::B);
     assert!(bench.nav.ask.is_none() && kept(&bench).is_none());
     keyboard(&mut bench);
-    bench.nav.typed(&bench.app, Some("ftp://files.example.com/a.cia?token=SECRET".into()));
+    finish_typing(&mut bench, "ftp://files.example.com/a.cia?token=SECRET");
     let logged = bench.logged();
     assert!(logged.contains("ftp://files.example.com/a.cia") && !logged.contains("SECRET"), "{logged}");
 }
@@ -136,7 +136,7 @@ fn a_refused_link_with_credentials_hides_them_from_prompt_and_log() {
     let mut bench = on("link-credentials", Tab::Home);
     keyboard(&mut bench);
     let link = "https://secret-user:secret-pass@files.example.com/lantern-quest.cia?token=secret-query";
-    bench.nav.typed(&bench.app, Some(link.into()));
+    finish_typing(&mut bench, link);
     let asked = prompt(&mut bench);
     let lines = vec!["Links with a user name or password are not supported".to_string(), "Check the link".to_string()];
     let name = "https://files.example.com/lantern-quest.cia".to_string();
@@ -152,7 +152,7 @@ fn a_refused_link_with_credentials_hides_them_from_prompt_and_log() {
 fn a_typed_link_without_a_scheme_hides_credentials_from_prompt_and_log() {
     let mut bench = on("link-credentials-no-scheme", Tab::Home);
     keyboard(&mut bench);
-    bench.nav.typed(&bench.app, Some("user:pass@host/file".into()));
+    finish_typing(&mut bench, "user:pass@host/file");
     let asked = prompt(&mut bench);
     assert_eq!(asked.title, "Cannot install");
     assert_eq!(asked.name, "http://host/file");
@@ -178,7 +178,7 @@ fn a_mistyped_link_hides_its_password_from_prompt_and_log() {
     for (at, (link, name)) in links.into_iter().enumerate() {
         let mut bench = on(&format!("link-mistyped-{at}"), Tab::Home);
         keyboard(&mut bench);
-        bench.nav.typed(&bench.app, Some(link.into()));
+        finish_typing(&mut bench, link);
         let (asked, logged) = (prompt(&mut bench), bench.logged());
         assert_eq!((asked.title.as_str(), asked.name.as_str()), ("Cannot install", name), "{link}");
         assert_eq!(logged, format!("INSTALL {name}: unreadable link"), "{link}");
@@ -201,7 +201,7 @@ fn a_mistyped_link_that_reads_as_another_hides_its_password() {
     for (at, (link, host, file)) in links.into_iter().enumerate() {
         let mut bench = on(&format!("link-misread-{at}"), Tab::Home);
         keyboard(&mut bench);
-        bench.nav.typed(&bench.app, Some(link.into()));
+        finish_typing(&mut bench, link);
         let one = prompt(&mut bench);
         let name = (!file.is_empty()).then(|| Line::new(file, Tone::Plain));
         assert_eq!(one.lines, [Line::link(host, "")].into_iter().chain(name).collect::<Vec<_>>(), "{link}");
@@ -253,7 +253,7 @@ fn a_query_without_its_question_mark_is_not_shown() {
     for (at, query) in ["%3Ftoken=secret", "&token=secret"].into_iter().enumerate() {
         let mut bench = on(&format!("link-query-{at}"), Tab::Home);
         keyboard(&mut bench);
-        bench.nav.typed(&bench.app, Some(format!("{LINK}{query}")));
+        finish_typing(&mut bench, &format!("{LINK}{query}"));
         let asked = prompt(&mut bench);
         assert_eq!(asked.lines, [Line::link("files.example.com", ""), Line::new("lantern-quest.cia", Tone::Plain)]);
         confirm(&mut bench);
@@ -267,10 +267,10 @@ fn a_query_without_its_question_mark_is_not_shown() {
 fn cancelling_the_keyboard_or_the_question_installs_nothing() {
     let mut bench = on("link-cancel", Tab::Home);
     keyboard(&mut bench);
-    bench.nav.typed(&bench.app, None);
+    bench.press(Key::B);
     assert!(bench.nav.ask.is_none() && !bench.nav.is_typing_link);
     keyboard(&mut bench);
-    bench.nav.typed(&bench.app, Some(LINK.into()));
+    finish_typing(&mut bench, LINK);
     assert!(matches!(bench.nav.ask, Some(Ask::InstallLinks { .. })));
     bench.press(Key::B);
     assert!(bench.nav.ask.is_none() && kept(&bench).is_none());

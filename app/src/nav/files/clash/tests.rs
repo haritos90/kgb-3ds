@@ -9,7 +9,7 @@ use crate::app::App;
 use crate::buttons::Buttons;
 use crate::nav::Keys;
 use crate::nav::files::actions::Action;
-use crate::nav::tests::{answer, choose, confirm, files, listed, pass_guard, prompt, select};
+use crate::nav::tests::{answer, choose, confirm, files, finish_typing, listed, pass_guard, prompt, select};
 use crate::remote::Source;
 use crate::tests::{Bench, Fake, SpyFs, answered, card, root};
 use crate::whole::FsExt;
@@ -18,7 +18,7 @@ use crate::whole::FsExt;
 fn go_to(bench: &mut Bench, folder: &str) {
     let first = listed(bench).swap_remove(0);
     choose(bench, &first, Action::GoTo);
-    bench.nav.typed(&bench.app, Some(folder.into()));
+    finish_typing(bench, folder);
     let none = Buttons::empty();
     bench.keys(&Keys::new(none, none, none, (none, 0), None));
 }

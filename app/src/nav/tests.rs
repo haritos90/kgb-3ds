@@ -93,14 +93,14 @@ pub(super) fn choose(bench: &mut Bench, name: &str, action: Action) -> Flow {
 
 /// The hint and the text of the line being typed.
 pub(crate) fn typed_line(bench: &Bench) -> Option<(&'static str, String)> {
-    let line = bench.nav.typing.as_ref()?.line.as_ref()?;
+    let line = bench.nav.typing.as_ref()?.board.line.as_ref()?;
     Some((line.hint, line.text.clone()))
 }
 
-/// Types `text` over the open search, then Done.
-pub(crate) fn finish_search(bench: &mut Bench, text: &str) {
-    assert!(typed_line(bench).is_some(), "no search is open");
-    bench.nav.typed(&bench.app, Some(text.into()));
+/// Types `text` over the open line, then Done.
+pub(crate) fn finish_typing(bench: &mut Bench, text: &str) {
+    assert!(typed_line(bench).is_some(), "no line is open");
+    bench.nav.typed(Some(text.into()));
     confirm(bench);
     assert!(typed_line(bench).is_none(), "Done closes the keys");
 }

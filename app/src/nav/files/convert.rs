@@ -12,7 +12,7 @@ use server::state::Note;
 use server::storage::{Storage, is_on_nand, is_undo};
 use server::toast::Toast;
 use ui::Label;
-use ui::model::{Bottom, Cell, Grid, Key};
+use ui::model::{Bottom, Cell, Grid, Key, LineField};
 
 use super::looks::{Found, Item};
 use super::manager::Typing;
@@ -114,11 +114,12 @@ impl State {
         match chosen.map(|i| CHOICES[i]) {
             Some(Choice::Folder) => {
                 let folder = converting.folder.clone();
-                self.type_for(Typing::ConvertFolder, language::text(Label::KeyboardFolderPath), folder)
+                self.type_folder(Typing::ConvertFolder, &folder)
             }
             Some(Choice::Name) => {
-                let name = converting.name.clone();
-                self.type_for(Typing::ConvertName, language::text(Label::KeyboardCiaName), name)
+                let hint = language::text(Label::KeyboardCiaName);
+                let line = LineField::file(&converting.name, hint, paths::MAX_NAME_UNITS);
+                self.type_for(Typing::ConvertName, line)
             }
             Some(Choice::Convert) => self.start_convert(frame, false),
             Some(Choice::Install) => self.start_convert(frame, true),

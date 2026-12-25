@@ -101,7 +101,10 @@ impl Nav {
                 self.change(app, Change::Install { paths, deletes_source: remove });
             }
             Ask::Extract { path, how, .. } => self.change(app, Change::Extract { archive: path, how }),
-            Ask::New { .. } => return Flow::Type(self.files.name_new(true)),
+            Ask::New { .. } => {
+                let line = self.files.name_new(true);
+                self.open_line(line);
+            }
             Ask::Clash(clash) => self.change(app, clash.confirmed()),
             // One button only, which cancels.
             Ask::Blocked { .. } | Ask::BlockedThen { .. } => {}
@@ -197,7 +200,11 @@ impl Nav {
     /// The prompt's second action, by its own key.
     pub(in crate::nav) fn alternate(&mut self, app: &mut App, ask: Ask) -> Flow {
         match ask {
-            Ask::New { .. } => Flow::Type(self.files.name_new(false)),
+            Ask::New { .. } => {
+                let line = self.files.name_new(false);
+                self.open_line(line);
+                Flow::Stay
+            }
             Ask::Clash(clash) => {
                 self.change(app, clash.skipped());
                 Flow::Stay
@@ -248,13 +255,18 @@ impl Nav {
             }
             (Ask::LinkFrom { .. }, link::TYPE) => {
                 self.is_typing_link = true;
-                Flow::Type(link::keyboard())
+                self.open_line(link::line());
+                Flow::Stay
             }
             (Ask::AddStore(Adding::From), link::SCAN) => {
                 self.open_scan(app, Caller::AddStore);
                 Flow::Stay
             }
-            (Ask::AddStore(Adding::From), link::TYPE) => Flow::Type(self.store.ask_link()),
+            (Ask::AddStore(Adding::From), link::TYPE) => {
+                let line = self.store.ask_link();
+                self.open_line(line);
+                Flow::Stay
+            }
             (Ask::LinkFrom { last: Some(links) }, link::LAST) => {
                 self.open(link::entry(app, &links));
                 Flow::Stay

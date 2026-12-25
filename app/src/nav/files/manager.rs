@@ -22,10 +22,10 @@ impl Clipboard {
     }
 }
 
-/// What the system keyboard was opened for.
+/// What the keys were opened for.
 pub enum Typing {
-    NewFolder,
-    NewFile,
+    /// A name for something new in `folder`.
+    New { folder: String, is_folder: bool },
     /// The path being renamed.
     Rename(String),
     /// A folder to open by its path.

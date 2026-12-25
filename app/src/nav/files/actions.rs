@@ -3,13 +3,13 @@
 use server::ds;
 use server::file_type::{self, Viewer};
 use server::files::Weight;
-use server::paths;
+use server::paths::{self, MAX_NAME_UNITS};
 use server::platform::Entry;
 use server::retroarch::system::{self, System};
 use server::storage::{Change, OnClash, Storage};
 use server::undo::{self, Kind};
 use ui::Label;
-use ui::model::{Bottom, Cell, Grid, Key};
+use ui::model::{Bottom, Cell, Grid, Key, LineField};
 
 use super::change::refuses_secret;
 use super::clash::pasting;
@@ -356,11 +356,9 @@ impl State {
                 if let ([entry], [path]) = (targets.as_slice(), paths.as_slice())
                     && !refuses_secret(frame.app, &Change::Rename { from: path.clone(), to: path.clone() })
                 {
-                    return self.type_for(
-                        Typing::Rename(path.clone()),
-                        language::text(Label::KeyboardName),
-                        entry.name.clone(),
-                    );
+                    let line = if entry.is_folder { LineField::new } else { LineField::file };
+                    let line = line(&entry.name, language::text(Label::KeyboardName), MAX_NAME_UNITS);
+                    return self.type_for(Typing::Rename(path.clone()), line);
                 }
             }
             Action::Delete => return Effect::Ask(self.ask_delete(frame, &targets, paths)),
@@ -404,7 +402,8 @@ impl State {
             }
             Action::New => return Effect::Ask(Ask::New { folder: self.dir.clone() }),
             Action::GoTo => {
-                return self.type_for(Typing::GoTo, language::text(Label::KeyboardFolderPath), self.dir.clone());
+                let folder = self.dir.clone();
+                return self.type_folder(Typing::GoTo, &folder);
             }
             Action::Refresh => self.refresh(),
             Action::SelectAll => {

@@ -4,7 +4,7 @@ use server::platform::Media;
 use ui::model::{Tab, TitleLine, Top, Touch};
 
 use super::{RETRO_CHIP, installed, put};
-use crate::nav::tests::{finish_search, on};
+use crate::nav::tests::{finish_typing, on};
 use crate::tests::{Bench, wait_some};
 
 const GBA_CHIP: usize = 3;
@@ -14,7 +14,7 @@ const ONLY: &str = "Only the first 300 games are listed";
 /// A search for `text` typed.
 fn search(bench: &mut Bench, text: &str) {
     bench.tap(Touch::Search);
-    finish_search(bench, text);
+    finish_typing(bench, text);
 }
 
 /// The list's headings and its empty words.
