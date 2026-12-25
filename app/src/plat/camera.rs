@@ -19,7 +19,7 @@ use server::lock::{CondvarExt, LockExt};
 use super::result::{check, detail};
 use super::{MAIN_CORE, thread};
 use crate::period::{CAMERA_BUSY_PAUSE, CAMERA_STOP_WAIT};
-use crate::platform::{Camera, Ended, HEIGHT, PIXELS, Picture, Recoveries, WIDTH};
+use crate::platform::{Camera, Ended, HEIGHT, Lifecycle, PIXELS, Picture, Recoveries, WIDTH};
 
 /// Above the screen thread, so that no transfer is missed.
 const PRIORITY: c_int = 0x1A;
@@ -94,10 +94,10 @@ impl Shared {
 
 /// The running capture, for the applet hook and the exit.
 static RUNNING: Mutex<Option<Arc<Shared>>> = Mutex::new(None);
-/// Serializes opens and halts; true while suspended or closing.
-static LIFECYCLE: Mutex<bool> = Mutex::new(false);
+/// Refuses opens while suspended or closing.
+static LIFECYCLE: Lifecycle = Lifecycle::here();
 
-/// Stops any running capture and waits; caller holds `LIFECYCLE`.
+/// Stops any running capture and waits; run by `LIFECYCLE`.
 fn stop_running() -> bool {
     let running = RUNNING.locked().clone();
     running.is_none_or(|shared| shared.stop_and_wait())
@@ -105,14 +105,12 @@ fn stop_running() -> bool {
 
 /// Halts any capture and blocks new opens until resumed.
 pub fn suspend() -> bool {
-    let mut is_suspended = LIFECYCLE.locked();
-    *is_suspended = true;
-    stop_running()
+    LIFECYCLE.suspend(stop_running)
 }
 
 /// Allows new camera opens again after suspend or sleep.
 pub fn resume() {
-    *LIFECYCLE.locked() = false;
+    LIFECYCLE.resume();
 }
 
 /// A session already halted when suspended before open.
@@ -130,10 +128,10 @@ fn halted_session() -> Box<dyn Camera> {
 
 /// Starts the outer camera on its own thread.
 pub fn open() -> io::Result<Box<dyn Camera>> {
-    let is_suspended = LIFECYCLE.locked();
-    if *is_suspended {
-        return Ok(halted_session());
-    }
+    LIFECYCLE.when_here(start).unwrap_or_else(|| Ok(halted_session()))
+}
+
+fn start() -> io::Result<Box<dyn Camera>> {
     if !stop_running() {
         return Err(Failure::CameraBusy.io(ErrorKind::Other));
     }

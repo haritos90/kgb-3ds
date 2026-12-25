@@ -22,11 +22,14 @@ use super::linear;
 use super::result::{check, from_ctru};
 use crate::music::mix::{UNPAUSE_RAMP_STEPS, scaled_mix, stereo_gain};
 use crate::period::{SOUND_CLEAR_POLL, SOUND_CLEAR_WAIT, SOUND_RAMP_PAUSE, SOUND_RAMP_STEP};
+use crate::platform::Lifecycle;
 
 const CHANNEL: u8 = 0;
 /// Two 16-bit samples.
 const FRAME_BYTES: usize = 4;
 
+/// HOME and sleep wait while NDSP opens or closes.
+static LIFECYCLE: Lifecycle = Lifecycle::here();
 /// Guards cross-thread channel calls; true while NDSP is open.
 static NDSP_STATE: Mutex<bool> = Mutex::new(false);
 /// Paused by HOME or sleep, not yet told.
@@ -48,11 +51,21 @@ pub struct Sound {
     staged: Vec<Frame>,
     mix: AudioMix,
     is_paused: bool,
-    ndsp: Ndsp,
+    /// Taken only to close it.
+    ndsp: Option<Ndsp>,
 }
 
 impl Sound {
+    /// Opens the service, once HOME or sleep is over.
     pub fn open() -> io::Result<Sound> {
+        LIFECYCLE.when_back(
+            |is_closing| {
+                if is_closing { Err(Failure::Closing.io(io::ErrorKind::Other)) } else { Sound::start() }
+            },
+        )
+    }
+
+    fn start() -> io::Result<Sound> {
         let mut ndsp = Ndsp::new().map_err(from_ctru)?;
         ndsp.set_output_mode(OutputMode::Stereo);
         let _linear = linear::hold().ok_or_else(|| Failure::Closing.io(io::ErrorKind::Other))?;
@@ -77,11 +90,12 @@ impl Sound {
             IS_HELD.store(false, Ordering::Release);
             *open = true;
         }
-        Ok(Sound { waves, staged: vec![[0; 2]; BLOCK_FRAMES], mix, is_paused: false, ndsp })
+        let staged = vec![[0; 2]; BLOCK_FRAMES];
+        Ok(Sound { waves, staged, mix, is_paused: false, ndsp: Some(ndsp) })
     }
 
     fn channel(&self) -> Option<ctru::services::ndsp::Channel<'_>> {
-        self.ndsp.channel(CHANNEL).ok()
+        self.ndsp.as_ref()?.channel(CHANNEL).ok()
     }
 
     /// Waits briefly for cleared waves to leave DSP DMA.
@@ -153,7 +167,8 @@ impl Output for Sound {
             return false;
         }
         let _guard = NDSP_STATE.locked();
-        self.ndsp.channel(CHANNEL).is_ok_and(|mut channel| channel.queue_wave(wave).is_ok())
+        let channel = self.ndsp.as_ref().and_then(|ndsp| ndsp.channel(CHANNEL).ok());
+        channel.is_some_and(|mut channel| channel.queue_wave(wave).is_ok())
     }
 
     fn is_done(&self, block: usize) -> bool {
@@ -268,17 +283,30 @@ impl Drop for Sound {
             // Left behind, so that the service still closes.
             let _left = ManuallyDrop::new(waves);
         }
+        LIFECYCLE.when_back(|_| drop(self.ndsp.take()));
     }
 }
 
 /// HOME or sleep takes over: pause the channel now.
-pub fn hold() {
-    let open = NDSP_STATE.locked();
-    if *open {
-        // SAFETY: NDSP_STATE is locked and NDSP is open.
-        unsafe { ndspChnSetPaused(c_int::from(CHANNEL), true) };
-        IS_HELD.store(true, Ordering::Release);
-    }
+pub fn suspend() {
+    LIFECYCLE.suspend(|| {
+        let open = NDSP_STATE.locked();
+        if *open {
+            // SAFETY: NDSP_STATE is locked and NDSP is open.
+            unsafe { ndspChnSetPaused(c_int::from(CHANNEL), true) };
+            IS_HELD.store(true, Ordering::Release);
+        }
+    });
+}
+
+/// The app is back, and libctru has woken the DSP.
+pub fn resume() {
+    LIFECYCLE.resume();
+}
+
+/// The app closes: sound may end, and not start.
+pub fn close() {
+    LIFECYCLE.close();
 }
 
 /// True once after HOME or sleep paused sound.

@@ -74,7 +74,7 @@ pub use power::{
 };
 use result::{check, from_ctru};
 pub use sockets::Service as SocketService;
-pub use sound::{has_headphones, take_held as take_sound_held};
+pub use sound::{close as close_sound, has_headphones, take_held as take_sound_held};
 
 use titles::{Feed, Restart, SharedStage, Tracked};
 use wifi::{dns_servers, ip, wifi_bars};

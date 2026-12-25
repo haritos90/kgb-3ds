@@ -6,6 +6,7 @@ mod camera;
 mod card;
 mod diag;
 mod led;
+mod lifecycle;
 mod memory;
 mod relay;
 mod standing;
@@ -36,6 +37,7 @@ pub use self::camera::{Camera, Ended, HEIGHT, PIXELS, Picture, Recoveries, WIDTH
 pub use self::card::{CardRead, CardWatcher, Inserted, Meta, Slot};
 pub use self::diag::{Fact, Fixed, Gyro, Known, MotionReading, PadReading, Panels, Raw, Section, Slow};
 pub use self::led::{Glow, Led, PATTERN_BYTES, Pattern};
+pub use self::lifecycle::Lifecycle;
 pub use self::memory::{Areas, Memory, application_area, installed_ram};
 pub use self::relay::{Answer, Relay};
 pub use self::standing::{Standing, Task};

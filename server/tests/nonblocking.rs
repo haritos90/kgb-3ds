@@ -40,6 +40,7 @@ const SKIPPED_FUNCTIONS: &[(&str, &str)] = &[
     ("app/src/homebrew.rs", "new"),
     ("app/src/trial.rs", "begin"),
     ("app/src/trial.rs", "finish_sized"),
+    ("app/src/platform/lifecycle.rs", "when_back"),
     ("app/src/platform/standing.rs", "work"),
     ("app/src/run.rs", "start"),
     ("app/src/update.rs", "leave_note"),

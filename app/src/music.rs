@@ -111,6 +111,12 @@ impl Music {
         self.inner.locked().refusal.clone()
     }
 
+    /// Whether a song plays, or sound's service opens or closes.
+    pub fn keeps_awake(&self) -> bool {
+        let inner = self.inner.locked();
+        inner.view.keeps_awake() || inner.priming_seq.is_some() || inner.stop_seq.is_some()
+    }
+
     /// Lock-free flag true while sound is playing or priming.
     pub fn audio_active_flag(&self) -> Arc<AtomicBool> {
         self.audio_active.clone()

@@ -157,7 +157,7 @@ extern "C" fn on_apt(hook: APT_HookType, _: *mut c_void) {
     }
     // HOME and sleep pause sound immediately.
     if matches!(hook, APTHOOK_ONSUSPEND | APTHOOK_ONSLEEP) {
-        sound::hold();
+        sound::suspend();
         AWAY.locked().left(system_time());
     }
     match hook {
@@ -219,7 +219,11 @@ pub fn clock_mhz(is_new_3ds: bool) -> u32 {
 /// How long something else had the screens, told once.
 pub fn take_resumed() -> Option<(Duration, Behind)> {
     // Not the system tick, which may stop in sleep.
-    RESUMED.swap(false, Ordering::Relaxed).then(|| AWAY.locked().told(system_time()))
+    RESUMED.swap(false, Ordering::Relaxed).then(|| {
+        // Not from the hook, which runs before the DSP wakes.
+        sound::resume();
+        AWAY.locked().told(system_time())
+    })
 }
 
 /// True once after the console woke from sleep.

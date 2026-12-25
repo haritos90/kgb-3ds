@@ -210,7 +210,7 @@ impl Loop {
             is_asking: self.app.state.is_only_asking(),
             is_testing: self.nav.is_testing(),
             server: if settings.serves_with_lid_closed { self.app.presence() } else { Presence::Unwanted },
-            is_playing: view.keeps_awake(),
+            is_playing: self.app.music.keeps_awake(),
             is_listening: settings.music_lid_keys && view.is_live(),
             can_pocket_resume: is_pocket_paused && settings.music_lid_keys && plat::has_headphones(),
         };

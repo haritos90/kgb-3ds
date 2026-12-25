@@ -105,7 +105,7 @@ CLOSURE_RULES = (
     ("<<app::nav::lane::Lane<", "Backups>::back_up", "Copy", "Worker::Copy"),
     ("<<app::nav::lane::Lane<", "Backups>::restore", "Copy", "Worker::Copy"),
     ("<<app::nav::lane::Lane<", "", "Lane", "Worker::Lane"),
-    ("<app::plat::camera::open::", "", "Camera", "Camera"),
+    ("<app::plat::camera::start::", "", "Camera", "Camera"),
     ("<<app::plat::load::Load>::start::", "", "LoadSampler", "Sampler"),
     ("<<app::plat::Plat>::start::", "", "Poll", "Worker::Poll"),
     ("<<server::mdns::Responder>::start::", "", "Mdns", "Worker::Mdns"),
