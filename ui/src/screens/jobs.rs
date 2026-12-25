@@ -157,7 +157,11 @@ fn open(canvas: &mut Canvas, area: Rect, detail: &JobDetail, tag: i32) {
     if detail.has_bar() {
         let track = rect(LEFT, y + BAR_TOP, WIDTH, bar::THIN);
         let is_unmeasured = detail.stage == Stage::Over && detail.total == 0;
-        let share = if is_unmeasured { 1.0 } else { part(detail.done, detail.total) };
+        let share = match detail.share {
+            Some(share) => f32::from(share) / 100.0,
+            None if is_unmeasured => 1.0,
+            None => part(detail.done, detail.total),
+        };
         bar::progress(canvas, track, share, bar_ink(colors, detail.row.tone, detail.row.kind));
         y += BAR_ROOM;
     }

@@ -187,6 +187,7 @@ fn long_jobs() -> JobList {
         stage: Stage::Running,
         done: u64::MAX / 2,
         total: u64::MAX,
+        share: Some(50),
         counts: Counts::Bytes,
         elapsed: u64::from(u32::MAX),
         left: Some(u64::from(u32::MAX)),

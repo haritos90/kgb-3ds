@@ -167,7 +167,7 @@ impl Installer {
         let result = if turn.running.transfer.is_cancelled() { Err(Fault::cancelled()) } else { errand.run(&mut turn) };
         let Turn { running, installed, warnings, left: Left { save_backup, is_old_gone }, .. } = turn;
         let transfer = &running.transfer;
-        let (size, versions, took) = (transfer.done(), transfer.versions(), transfer.started().elapsed());
+        let (size, versions, took) = (transfer.moved(), transfer.versions(), transfer.started().elapsed());
         // The row's own line tells the first, unless it failed.
         for (package, size, fault) in warnings.into_iter().skip(result.is_ok().into()) {
             self.state.log(Note::install_stale(&package, size, fault));

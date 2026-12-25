@@ -244,6 +244,13 @@ fn a_running_job_shows_its_percent_and_a_waiting_one_its_size() {
     let waiting = state.begin_queued("Pocket Garden.cia", 8192);
     assert_eq!(note(&waiting.transfer), language::size(8192));
     assert_eq!(transfer_detail(&waiting.transfer, 0).stage, Stage::Waiting);
+    copy.transfer.add_done(3072);
+    assert_eq!(note(&copy.transfer), "99%", "whole only once it ended");
+    assert_eq!(transfer_detail(&copy.transfer, 0).share, Some(99));
+    let scan = state.scan_pass();
+    scan.transfer.add_total(1240);
+    scan.transfer.add_done(1240);
+    assert_eq!((note(&scan.transfer), transfer_detail(&scan.transfer, 0).share), ("1,240 of 1,240".into(), None));
     let check = state.begin(Job::new(JobKind::Check, Subject::Check(Check::App)), 2, Reach::Anywhere);
     assert_eq!(note(&check.transfer), "0 of 2");
     copy.transfer.cancel();

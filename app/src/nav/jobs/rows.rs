@@ -7,7 +7,7 @@ use server::failure::Fault;
 use server::state::sections::{Row, Section};
 use server::state::{
     Finished, FinishedInstall, FinishedJob, InstallKind, Job, JobEnd, Kind as JobKind, Outcome, Phase, SaveNote,
-    Transfer, Unfinished, Versions,
+    StepKind, Transfer, Unfinished, Versions,
 };
 use server::time::Formats;
 use server::titles::dsiware;
@@ -117,6 +117,24 @@ fn steps(done: u64, total: u64) -> String {
     language::fill(Label::PositionOf, &[&language::count(done), &language::count(total)])
 }
 
+/// What a script's step does, in a word.
+fn step_name(step: StepKind) -> Label {
+    match step {
+        StepKind::Download => Label::JobDownloading,
+        StepKind::Unpack => Label::JobUnpacking,
+        StepKind::Install => Label::JobInstalling,
+    }
+}
+
+/// Its step, its share, or both, as far as known.
+fn progress(transfer: &Transfer) -> String {
+    let share = transfer.share().map(|share| language::fill(Label::PercentSmall, &[&share.to_string()]));
+    match (transfer.step().map(|step| language::string(step_name(step))), share) {
+        (Some(step), Some(share)) => language::fill(Label::JobStepShare, &[&step, &share]),
+        (step, share) => step.or(share).unwrap_or_default(),
+    }
+}
+
 /// How far `transfer` is, or what holds it back.
 fn standing(transfer: &Transfer) -> (String, Tone) {
     let (done, total) = (transfer.done(), transfer.total());
@@ -125,13 +143,13 @@ fn standing(transfer: &Transfer) -> (String, Tone) {
         Phase::Stopping => word(Label::JobCancelling, Tone::Muted),
         Phase::Waiting if transfer.counts_bytes() && total > 0 && done == 0 => (language::size(total), Tone::Muted),
         Phase::Waiting => word(Label::JobWaiting, Tone::Muted),
+        Phase::Running if transfer.is_asking() => word(Label::JobNeedsAnswer, Tone::Warn),
         Phase::Running if transfer.is_reconnecting() => word(Label::JobReconnecting, Tone::Warn),
-        Phase::Running if transfer.job().kind == JobKind::Check => (steps(done, total), Tone::Plain),
-        Phase::Running if transfer.time_left().is_stalled => word(Label::JobStalled, Tone::Warn),
-        Phase::Running => {
-            let percent = (done.min(total) * 100).checked_div(total);
-            (percent.map_or_default(|part| language::fill(Label::PercentSmall, &[&part.to_string()])), Tone::Plain)
+        Phase::Running if matches!(transfer.job().kind, JobKind::Check | JobKind::TitleScan) => {
+            (steps(done, total), Tone::Plain)
         }
+        Phase::Running if transfer.time_left().is_stalled => word(Label::JobStalled, Tone::Warn),
+        Phase::Running => (progress(transfer), Tone::Plain),
     }
 }
 
@@ -276,6 +294,7 @@ fn opened(row: JobRow, stage: Stage, (done, total): (u64, u64), words: &[Line]) 
         stage,
         done,
         total,
+        share: None,
         counts: Counts::Bytes,
         elapsed: 0,
         left: None,
@@ -285,12 +304,17 @@ fn opened(row: JobRow, stage: Stage, (done, total): (u64, u64), words: &[Line]) 
 }
 
 fn transfer_detail(transfer: &Transfer, id: usize) -> JobDetail {
-    let stage = if transfer.phase() == Phase::Waiting { Stage::Waiting } else { Stage::Running };
+    let stage = match transfer.phase() {
+        Phase::Waiting => Stage::Waiting,
+        _ if transfer.is_asking() => Stage::Asking,
+        Phase::Running | Phase::Stopping => Stage::Running,
+    };
     let progress = (transfer.done(), transfer.total());
     JobDetail {
         counts: counts(transfer.job().kind, transfer.counts_items()),
+        share: transfer.share().filter(|_| stage != Stage::Waiting),
         elapsed: transfer.started().elapsed().as_secs(),
-        left: transfer.time_left().seconds,
+        left: transfer.step_left().seconds,
         found: u64::from(transfer.found()),
         ..opened(transfer_row(transfer, id), stage, progress, &transfer_words(transfer))
     }

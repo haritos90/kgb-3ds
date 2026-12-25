@@ -39,6 +39,7 @@ mod rooms;
 mod scans;
 pub mod sections;
 mod sessions;
+mod steps;
 mod throttle;
 mod transfers;
 mod undo;
@@ -76,6 +77,8 @@ pub(crate) use rooms::{Rooms, Short};
 pub use scans::ScanPass;
 use sessions::Sessions;
 pub(crate) use sessions::{Era, Realm};
+pub(crate) use steps::Leg;
+pub use steps::StepKind;
 use throttle::Throttle;
 pub(crate) use throttle::{Proven, Refused, Struck};
 pub use transfers::{Figures, LARGE_TRANSFER_BYTES, Phase, Transfer, detail_size, human};
@@ -343,16 +346,6 @@ impl State {
 
     pub fn connection_closed(&self) {
         self.connections.fetch_sub(1, Ordering::Relaxed);
-    }
-
-    /// Bytes received from every device.
-    pub fn received_bytes(&self) -> u64 {
-        self.received.get()
-    }
-
-    /// Bytes sent to every device.
-    pub fn sent_bytes(&self) -> u64 {
-        self.sent.get()
     }
 
     pub fn installs_ok(&self) -> u32 {

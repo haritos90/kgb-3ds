@@ -64,7 +64,8 @@ fn cut_short(transfer: &Transfer) -> Finished {
     match transfer.job().package() {
         Some(name) => {
             let took = transfer.started().elapsed();
-            let install = FinishedInstall::new(name, transfer.total(), took, Some(interrupted));
+            let size = transfer.total().max(transfer.moved());
+            let install = FinishedInstall::new(name, size, took, Some(interrupted));
             Finished::Install(FinishedInstall { versions: transfer.versions(), peer: transfer.peer(), ..install })
         }
         None => Finished::Job(FinishedJob::new(transfer, JobEnd::Failed(interrupted))),

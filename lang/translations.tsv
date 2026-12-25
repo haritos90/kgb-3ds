@@ -883,6 +883,11 @@ empty_play_later	BODY	384	55	No games on Play later
 job_cancelling	SMALL	110	18	Cancelling
 job_waiting	SMALL	110	18	Waiting
 job_queued	SMALL	110	18	Queued
+job_downloading	SMALL	110	18	Downloading
+job_unpacking	SMALL	110	18	Unpacking
+job_installing	SMALL	110	18	Installing
+job_step_share	SMALL	110	18	{step} {share}
+job_needs_answer	SMALL	110	18	Needs your answer
 job_stalled	SMALL	110	18	Stalled
 job_reconnecting	SMALL	110	18	Reconnecting
 job_unfinished	SMALL	110	18	Unfinished

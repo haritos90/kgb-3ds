@@ -10,9 +10,9 @@ use std::time::{Duration, Instant};
 pub use figures::{Figures, LARGE_TRANSFER_BYTES, detail_size, human};
 
 use super::eta::Eta;
+use super::steps::Steps;
 use super::{Active, Counter, Job, Kind, Reach, State, Subject, Versions};
 use crate::lock::LockExt;
-use crate::period::RATED_AFTER;
 
 /// Where a listed job stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -77,6 +77,7 @@ pub struct Transfer {
     needs_seed: AtomicBool,
     /// Its script waits for a person's answer.
     pub(super) is_asking: AtomicBool,
+    pub(super) steps: Mutex<Steps>,
     /// DSiWare titles held past 40; zero for none.
     dsiware: AtomicU32,
     /// The undo entry of what it changed; zero for none.
@@ -370,23 +371,6 @@ impl Transfer {
             _ => Phase::Running,
         }
     }
-
-    /// Average bytes per second of this transfer.
-    pub fn rate(&self) -> u64 {
-        let moved = self.done.get().saturating_sub(self.base);
-        (moved as f64 / self.started.elapsed().as_secs_f64().max(0.001)) as u64
-    }
-
-    /// Size and average speed, as the log shows them.
-    pub fn figures(&self) -> Figures {
-        let bytes = self.done.get();
-        if self.started.elapsed() < RATED_AFTER || bytes.saturating_sub(self.base) < LARGE_TRANSFER_BYTES {
-            return Figures { bytes, rate: None, busy: None };
-        }
-        let busy = self.writing.get() as f64 / 1e6 / self.started.elapsed().as_secs_f64();
-        let busy = (busy > 0.0).then(|| (busy * 100.0).min(100.0).round() as u8);
-        Figures { bytes, rate: Some(self.rate()), busy }
-    }
 }
 
 impl State {
@@ -439,6 +423,7 @@ impl State {
             fills_part: AtomicBool::new(false),
             needs_seed: AtomicBool::new(false),
             is_asking: AtomicBool::new(false),
+            steps: Mutex::default(),
             dsiware: AtomicU32::new(0),
             undo: AtomicU32::new(0),
             reach,

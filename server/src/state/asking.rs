@@ -13,6 +13,10 @@ impl Transfer {
 
     pub(crate) fn set_asking(&self, is_asking: bool) {
         self.is_asking.store(is_asking, Ordering::Relaxed);
+        if !is_asking {
+            // The time a person took is no speed.
+            self.begin_estimate();
+        }
     }
 }
 

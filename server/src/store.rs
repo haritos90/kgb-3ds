@@ -68,7 +68,7 @@ impl Store {
         for text in [&mut order.app, &mut order.script, &mut order.version, &mut order.released] {
             *text = words::named(text);
         }
-        let follow = Arc::new(Follow::new(order.origin.clone(), &order.app, &order.script, order.plan.steps.len()));
+        let follow = Arc::new(Follow::new(&order));
         // The run tells it if the note cannot be read.
         let versions = order.versions(&self.noted().unwrap_or_default());
         let name = order.app.clone();

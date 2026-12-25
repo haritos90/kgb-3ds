@@ -209,7 +209,8 @@ fn transfers_carry_the_shared_time_left_and_stall_state() {
         },
         "an estimate",
     );
-    let told = format!("\"eta\":{},\"eta_stalled\":{}", left.seconds.unwrap(), left.is_stalled);
+    let steps = format!("\"step\":null,\"share\":{},\"asking\":false", copy.transfer.share().unwrap());
+    let told = format!("\"eta\":{},\"eta_stalled\":{},{steps}", left.seconds.unwrap(), left.is_stalled);
     assert!(text.contains(&told), "{told} in {text}");
 }
 

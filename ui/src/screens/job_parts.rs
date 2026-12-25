@@ -122,6 +122,7 @@ pub(super) fn figures(locale: Locale, detail: &JobDetail, room: i32) -> (Vec<Str
     texts.extend(found(locale, detail));
     match detail.stage {
         Stage::Waiting => {}
+        Stage::Asking => texts.push(time(Label::JobSoFar, detail.elapsed)),
         Stage::Running => {
             texts.push(time(Label::JobSoFar, detail.elapsed));
             let left = || language.fill(Label::JobLeft, &[&detail.left.map_or("--".into(), clock)]);

@@ -228,6 +228,16 @@ impl Roster {
 }
 
 impl State {
+    /// Bytes received from every device.
+    pub fn received_bytes(&self) -> u64 {
+        self.received.get()
+    }
+
+    /// Bytes sent to every device.
+    pub fn sent_bytes(&self) -> u64 {
+        self.sent.get()
+    }
+
     /// Notes a request from `address`; logs a new device.
     pub fn seen(&self, address: IpAddr) {
         if let Some(device) = self.devices.seen(address) {

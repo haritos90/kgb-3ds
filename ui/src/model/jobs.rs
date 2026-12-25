@@ -69,6 +69,8 @@ pub enum Stage {
     /// Queued, paused, or kept to go on later.
     Waiting,
     Running,
+    /// Held until a person answers.
+    Asking,
     Over,
 }
 
@@ -83,6 +85,8 @@ pub struct JobDetail {
     pub done: u64,
     /// Zero when unknown.
     pub total: u64,
+    /// Percent its bar shows while it runs, when known.
+    pub share: Option<u8>,
     pub counts: Counts,
     /// Seconds it has run, or took when over.
     pub elapsed: u64,
@@ -95,9 +99,13 @@ pub struct JobDetail {
 }
 
 impl JobDetail {
-    /// A job that failed says why in the bar's place.
+    /// None where words say why, or a scan's total grows.
     pub(crate) fn has_bar(&self) -> bool {
-        self.stage != Stage::Over || !matches!(self.row.tone, Tone::Warn | Tone::Bad)
+        match self.stage {
+            Stage::Over => !matches!(self.row.tone, Tone::Warn | Tone::Bad),
+            Stage::Running => self.counts != Counts::Titles,
+            Stage::Waiting | Stage::Asking => true,
+        }
     }
 }
 

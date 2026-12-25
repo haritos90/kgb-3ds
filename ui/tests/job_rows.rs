@@ -75,6 +75,42 @@ fn every_label_is_filled_with_its_kinds_colour_in_every_theme() {
     }
 }
 
+#[test]
+fn a_running_step_fills_its_bar_as_far_as_its_share_says() {
+    let mut screen = sample("home-downloading");
+    let theme = Theme::Dark;
+    let (_, job) = open(&screen);
+    let (share, fill) = (job.share.unwrap(), packed(color(theme.palette(), job.row.kind)));
+    assert!(job.row.note.ends_with(&format!(" {share}%")), "{}", job.row.note);
+    let filled = |screen: &BottomScreen| {
+        let (canvas, _) = drawn(screen, theme);
+        let (top, job) = open(screen);
+        let rows = (top + 18)..(top + job.height());
+        rows.map(|y| (LIST_ENDS.0..LIST_ENDS.1).filter(|x| canvas.pixel(*x, y) == fill).count()).max().unwrap()
+    };
+    let before = filled(&screen);
+    let whole = (LIST_ENDS.1 - LIST_ENDS.0) as usize;
+    assert!(before.abs_diff(whole * usize::from(share) / 100) < 6, "{before} of {whole} for {share}%");
+    let Bottom::Home(tab) = &mut screen.body else { panic!("not Home") };
+    for line in &mut tab.jobs.lines {
+        if let JobLine::Open(job) = line {
+            (job.done, job.total) = (1, 1);
+        }
+    }
+    assert_eq!(filled(&screen), before, "the share, not the bytes");
+}
+
+#[test]
+fn a_job_that_waits_for_an_answer_tells_no_time_left() {
+    let screen = sample("home-asking");
+    let (_, job) = open(&screen);
+    assert_eq!((job.stage, job.row.tone, job.left), (Stage::Asking, Tone::Warn, None));
+    let (_, texts) = drawn(&screen, Theme::Dark);
+    let left = Language::DEFAULT.fill(Label::JobLeft, &["--"]);
+    let said: Vec<_> = texts.iter().map(|text| text.text.as_str()).collect();
+    assert!(said.contains(&job.row.note.as_str()) && !said.contains(&left.as_str()), "{said:?}");
+}
+
 /// The texts drawn on the line that starts at `top`.
 fn line_texts(texts: &[Drawn], top: i32, height: i32) -> Vec<&Drawn> {
     let list = LIST_TOP..LIST_TOP + LIST_HEIGHT;

@@ -195,16 +195,16 @@ Each table lists, for one group of routes, the method and path, the query and bo
 {"install":".cia,.tik,.3dsx,.nds,.srl,.dsi,.gba,.sav","packages":".cia,.tik","archives":".zip,.7z,.rar","pictures":".bmp,.gif,.jpg,.jpeg,.mpo,.png","hint":".cia, .tik, .3dsx, .nds, .srl, .dsi, .gba or .sav"}
 ```
 
-`transfers` answers a running upload; `eta` is the whole seconds left, rounded up, and `null` while the total or the speed is not known yet or the job is stalled, `eta_stalled` is `true` once a job with a known `eta` has made no progress for ten seconds, and `false` again when it moves, `bytes` says whether `done` and `total` are bytes and not items, `device` names another device and is `null` for the asker's own job, `text` is set for installs, `part` is the hidden file beside the target where an upload's bytes collect (`".<name>.kgb-part"`, or `".~<32 hex>.kgb-part"` when that would pass 255 UTF-16 units) and `null` for other rows, `console_only` is `true` for a job the console started that changes its NAND, which only the console may cancel, `reconnecting` is `true` while a dropped link download waits to try again, `downloading` is `true` while a link install is still saving its file to the card before installing, `needs_seed` is `true` once a `.cia` install's first NCCH header shows it needs a seed to start, and `dsiware` is `{"installed":n,"limit":40}` when a fresh DSiWare install takes the installed count past 40 (and `null` otherwise):
+`transfers` answers a running upload; `eta` is the whole seconds left, rounded up, and `null` while the total or the speed is not known yet or the job is stalled, `eta_stalled` is `true` once a job with a known `eta` has made no progress for ten seconds, and `false` again when it moves, `step` is what a Store install does now (`download`, `unpack` or `install`) and `null` for other jobs, `share` is the percent done, of the step when there is one, never above 99 while the job runs and `null` while it is not known, `asking` is `true` while the job waits for an answer on the console, which leaves `eta` `null`, `more_steps` is `true` while steps of another kind follow, so that `eta` is the time left of this step alone, `bytes` says whether `done` and `total` are bytes and not items, `device` names another device and is `null` for the asker's own job, `text` is set for installs, `part` is the hidden file beside the target where an upload's bytes collect (`".<name>.kgb-part"`, or `".~<32 hex>.kgb-part"` when that would pass 255 UTF-16 units) and `null` for other rows, `console_only` is `true` for a job the console started that changes its NAND, which only the console may cancel, `reconnecting` is `true` while a dropped link download waits to try again, `downloading` is `true` while a link install is still saving its file to the card before installing, `needs_seed` is `true` once a `.cia` install's first NCCH header shows it needs a seed to start, and `dsiware` is `{"installed":n,"limit":40}` when a fresh DSiWare install takes the installed count past 40 (and `null` otherwise):
 
 ```
-[{"id":1,"kind":"upload","job":"upload","phase":"running","name":"/movies/trip.mkv","done":2000000,"total":8000000,"rate":1977664,"eta":4,"eta_stalled":false,"bytes":true,"device":"192.168.1.20","text":null,"part":".trip.mkv.kgb-part","console_only":false,"reconnecting":false,"downloading":false,"needs_seed":false,"dsiware":null}]
+[{"id":1,"kind":"upload","job":"upload","phase":"running","name":"/movies/trip.mkv","done":2000000,"total":8000000,"rate":1977664,"eta":4,"eta_stalled":false,"step":null,"share":25,"asking":false,"more_steps":false,"bytes":true,"device":"192.168.1.20","text":null,"part":".trip.mkv.kgb-part","console_only":false,"reconnecting":false,"downloading":false,"needs_seed":false,"dsiware":null}]
 ```
 
 The same upload ten seconds later, with nothing more received:
 
 ```
-[{"id":1,"kind":"upload","job":"upload","phase":"running","name":"/movies/trip.mkv","done":2000000,"total":8000000,"rate":173607,"eta":null,"eta_stalled":true,"bytes":true,"device":"192.168.1.20","text":null,"part":".trip.mkv.kgb-part","console_only":false,"reconnecting":false,"downloading":false,"needs_seed":false,"dsiware":null}]
+[{"id":1,"kind":"upload","job":"upload","phase":"running","name":"/movies/trip.mkv","done":2000000,"total":8000000,"rate":173607,"eta":null,"eta_stalled":true,"step":null,"share":25,"asking":false,"more_steps":false,"bytes":true,"device":"192.168.1.20","text":null,"part":".trip.mkv.kgb-part","console_only":false,"reconnecting":false,"downloading":false,"needs_seed":false,"dsiware":null}]
 ```
 
 The estimate is kept with the job and settles as the job runs: it smooths the speed over about one second at the start and over about twenty seconds after five minutes, however often it is read. `rate` is the average since the job started; a resumed upload counts only what this attempt received.
@@ -484,7 +484,7 @@ While the console removes unused tickets, no install starts, and none is refused
 ```
 
 ```
-{"id":2,"kind":"queued","job":"queued","phase":"waiting","name":"new.cia","done":0,"total":9792,"rate":0,"eta":null,"eta_stalled":false,"bytes":true,"device":null,"text":null,"part":null,"console_only":false,"reconnecting":false,"downloading":false,"needs_seed":false,"dsiware":null}
+{"id":2,"kind":"queued","job":"queued","phase":"waiting","name":"new.cia","done":0,"total":9792,"rate":0,"eta":null,"eta_stalled":false,"step":null,"share":0,"asking":false,"more_steps":false,"bytes":true,"device":null,"text":null,"part":null,"console_only":false,"reconnecting":false,"downloading":false,"needs_seed":false,"dsiware":null}
 ```
 
 A package that is not one answers:

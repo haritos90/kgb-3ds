@@ -49,6 +49,7 @@ pub(super) fn running(kind: Kind, name: &str, part: f64, total: f64) -> JobDetai
         stage: Stage::Running,
         done: (total * part) as u64,
         total: total as u64,
+        share: Some((part * 100.0) as u8),
         counts: Counts::Bytes,
         elapsed: (total * part / RATE) as u64,
         left: Some(left),
@@ -59,8 +60,28 @@ pub(super) fn running(kind: Kind, name: &str, part: f64, total: f64) -> JobDetai
 
 /// A running job that counts something else than bytes.
 pub(super) fn counting(kind: Kind, name: &str, (done, total): (u64, u64), elapsed: u64) -> JobDetail {
-    let counts = if kind == Kind::Scan { Counts::Titles } else { Counts::Items };
-    JobDetail { done, total, counts, elapsed, left: None, ..running(kind, name, done as f64 / total as f64, 1.0) }
+    let job = running(kind, name, done as f64 / total as f64, 1.0);
+    if kind != Kind::Scan {
+        return JobDetail { done, total, counts: Counts::Items, elapsed, left: None, ..job };
+    }
+    let marks = language().locale().marks;
+    let note = fill(Label::PositionOf, &[&marks.count(done), &marks.count(total)]);
+    let row = JobRow { note, ..job.row };
+    JobDetail { row, done, total, share: None, counts: Counts::Titles, elapsed, left: None, ..job }
+}
+
+/// A Store app's install `part` through `step`.
+fn stepping(step: Label, name: &str, part: f64, total: f64) -> JobDetail {
+    let job = running(Kind::Install, name, part, total);
+    let share = fill(Label::PercentSmall, &[&((part * 100.0) as u8).to_string()]);
+    let note = fill(Label::JobStepShare, &[&text(step), &share]);
+    JobDetail { row: JobRow { note, ..job.row }, ..job }
+}
+
+/// One held by a question, its download done.
+fn asking(name: &str, total: f64) -> JobDetail {
+    let job = noted(running(Kind::Install, name, 0.99, total), Label::JobNeedsAnswer, Tone::Warn);
+    JobDetail { stage: Stage::Asking, done: job.total, left: None, ..job }
 }
 
 /// An install or upload whose turn has not come.
@@ -70,6 +91,7 @@ pub(super) fn waiting(name: &str, total: f64) -> JobDetail {
     JobDetail {
         row: row(Kind::Queued, name, &note, Tone::Muted),
         stage: Stage::Waiting,
+        share: None,
         ..running(Kind::Queued, name, 0.0, total)
     }
 }
@@ -80,6 +102,7 @@ pub(super) fn ended(kind: Kind, name: &str, total: f64, (note, tone): (&str, Ton
         row: row(kind, name, note, tone),
         words: job_words(words),
         stage: Stage::Over,
+        share: None,
         elapsed: (total / RATE) as u64,
         left: None,
         when: own(ENDED),
@@ -185,7 +208,7 @@ pub(super) fn with(mut screen: BottomScreen, change: impl FnOnce(&mut HomeContro
 pub(super) fn lone(detail: JobDetail) -> BottomScreen {
     let jobs = match detail.stage {
         Stage::Over => Jobs { done: vec![detail], ..Jobs::default() },
-        Stage::Running => Jobs { active: vec![detail], ..Jobs::default() },
+        Stage::Running | Stage::Asking => Jobs { active: vec![detail], ..Jobs::default() },
         Stage::Waiting => Jobs { queued: vec![detail], ..Jobs::default() },
     };
     tab(&jobs, Some(0))
@@ -315,6 +338,12 @@ fn undoable() -> JobDetail {
     JobDetail { when: dates::with(&format!("{{2026-11-24}}, {ENDED}")), elapsed: 2, ..job }
 }
 
+/// A Store app at `job`; the time left stays unknown.
+fn stepped(job: JobDetail, selected: usize) -> BottomScreen {
+    let jobs = Jobs { active: vec![versioned(job, "3.8.0")], ..busy() };
+    with(tab(&jobs, Some(selected)), |tab| tab.summary = fill(Label::JobsLeft, &["--"]))
+}
+
 pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
     let scan = JobDetail { found: 13, ..counting(Kind::Scan, &text(Label::JobTitles), (412, 1240), 8) };
     let cancelled = ended(Kind::Move, &items(5), 40.0 * MB, (&text(Label::JobCancelled), Tone::Muted), &[]);
@@ -322,6 +351,10 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
     vec![
         ("home-installing", tab(&busy(), Some(0))),
         ("home-waiting", tab(&busy(), Some(1))),
+        ("home-downloading", stepped(stepping(Label::JobDownloading, "Checkpoint", 0.45, 22.4 * MB), 0)),
+        ("home-unpacking", stepped(stepping(Label::JobUnpacking, "Checkpoint", 0.71, 61.0 * MB), 1)),
+        ("home-asking", stepped(asking("Checkpoint", 22.4 * MB), 0)),
+        ("home-asking-closed", stepped(asking("Checkpoint", 22.4 * MB), 1)),
         ("home-failed", tab(&after_failure(), Some(1))),
         ("home-done", tab(&after_failure(), Some(0))),
         ("home-odd", tab(&odd_ones(), Some(0))),

@@ -3,11 +3,13 @@
 use std::sync::{Arc, Condvar, Mutex};
 
 use super::note::{Holder, Origin};
+use super::order::Order;
 use super::place;
+use super::script::Step;
 use crate::failure::{Fault, Result};
 use crate::lock::{CondvarExt, LockExt};
 use crate::period::ANSWER_POLL;
-use crate::state::Transfer;
+use crate::state::{Leg, StepKind, Transfer};
 use crate::version::Version;
 
 /// The most paths a question lists.
@@ -149,10 +151,39 @@ pub struct Look {
     /// The step it is at; zero before the first.
     pub step: usize,
     pub steps: usize,
-    /// Bytes of the running step.
+    /// Bytes of the last download, unpacking or install.
     pub done: u64,
     /// Zero when unknown.
     pub total: u64,
+}
+
+/// What the row says during `step`; none for small ones.
+fn kind(step: &Step) -> Option<StepKind> {
+    match step {
+        Step::Download { .. } | Step::Release { .. } => Some(StepKind::Download),
+        Step::Extract { .. } => Some(StepKind::Unpack),
+        Step::Install { .. } => Some(StepKind::Install),
+        Step::Delete { .. }
+        | Step::Move { .. }
+        | Step::MakeFolder { .. }
+        | Step::RemoveFolder { .. }
+        | Step::Ask { .. }
+        | Step::Skip { .. } => None,
+    }
+}
+
+/// Each step's place among its kind, small steps passed over.
+fn legs(steps: &[Step]) -> Box<[Option<Leg>]> {
+    let kinds = steps.iter().enumerate().filter_map(|(at, step)| Some((at, kind(step)?)));
+    let kinds: Vec<(usize, StepKind)> = kinds.collect();
+    let (mut legs, mut left) = (vec![None; steps.len()], kinds.len());
+    for like in kinds.chunk_by(|one, next| one.1 == next.1) {
+        left -= like.len();
+        for (at, (step, kind)) in like.iter().enumerate() {
+            legs[*step] = Some(Leg { kind: *kind, at: at as u8, of: like.len() as u8, is_last: left == 0 });
+        }
+    }
+    legs.into()
 }
 
 struct Stand {
@@ -162,8 +193,6 @@ struct Stand {
     row: Option<Arc<Transfer>>,
     is_running: bool,
     is_cancelled: bool,
-    /// The row's bytes, done and total, before this step.
-    before: (u64, u64),
     asked: u32,
     answer: Option<bool>,
 }
@@ -174,37 +203,42 @@ pub struct Follow {
     pub origin: Origin,
     pub app: String,
     pub script: String,
-    steps: usize,
+    /// What the row says at each step, small ones aside.
+    legs: Box<[Option<Leg>]>,
     stand: Mutex<Stand>,
     wake: Condvar,
 }
 
 impl Follow {
-    pub(super) fn new(origin: Origin, app: &str, script: &str, steps: usize) -> Follow {
+    pub(super) fn new(order: &Order) -> Follow {
         let stand = Stand {
             phase: Phase::Waiting,
             step: 0,
             row: None,
             is_running: false,
             is_cancelled: false,
-            before: (0, 0),
             asked: 0,
             answer: None,
         };
-        let (app, script) = (app.into(), script.into());
-        Follow { origin, app, script, steps, stand: Mutex::new(stand), wake: Condvar::new() }
+        Follow {
+            origin: order.origin.clone(),
+            app: order.app.clone(),
+            script: order.script.clone(),
+            legs: legs(&order.plan.steps),
+            stand: Mutex::new(stand),
+            wake: Condvar::new(),
+        }
     }
 
     pub fn look(&self) -> Look {
         let stand = self.stand.locked();
         let (done, total) = stand.row.as_ref().filter(|_| stand.is_running).map_or((0, 0), |row| row.progress());
-        Look {
-            phase: stand.phase.clone(),
-            step: stand.step,
-            steps: self.steps,
-            done: done.saturating_sub(stand.before.0),
-            total: total.saturating_sub(stand.before.1),
-        }
+        Look { phase: stand.phase.clone(), step: stand.step, steps: self.legs.len(), done, total }
+    }
+
+    /// Its row in the list of jobs, waiting or running.
+    pub fn row(&self) -> Option<Arc<Transfer>> {
+        self.stand.locked().row.clone()
     }
 
     pub fn is_ended(&self) -> bool {
@@ -244,6 +278,10 @@ impl Follow {
         if stand.is_cancelled {
             row.cancel();
         }
+        // What it reads beforehand is for its first step.
+        if let Some(first) = self.legs.iter().flatten().next() {
+            row.begin_step(*first);
+        }
         stand.is_running = true;
         stand.row = Some(row);
         stand.phase = Phase::Running;
@@ -252,8 +290,11 @@ impl Follow {
     /// Step `number`, from one, begins.
     pub(super) fn step(&self, number: usize) {
         let mut stand = self.stand.locked();
-        stand.before = stand.row.as_ref().map_or((0, 0), |row| row.progress());
         stand.step = number;
+        let leg = number.checked_sub(1).and_then(|at| *self.legs.get(at)?);
+        if let (Some(row), Some(leg)) = (&stand.row, leg) {
+            row.begin_step(leg);
+        }
     }
 
     /// Asks and waits; none once `is_stopped` says so.

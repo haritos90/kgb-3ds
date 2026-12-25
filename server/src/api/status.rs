@@ -245,7 +245,7 @@ pub(crate) fn transfers(
         let done = transfer.done();
         let total = transfer.total();
         let rate = transfer.rate();
-        let left = transfer.time_left();
+        let left = transfer.step_left();
         let (job, versions) = (transfer.job(), transfer.versions());
         let is_install = job.kind == Kind::Install;
         // An install reads as on the console: title, then versions.
@@ -264,7 +264,8 @@ pub(crate) fn transfers(
             .number("done", done)
             .optional_number("total", (total > 0).then_some(total))
             .number("rate", rate);
-        left.json(obj)
+        transfer
+            .step_json(left.json(obj))
             .bool("bytes", transfer.counts_bytes())
             .optional_string("device", transfer.peer().filter(|peer| *peer != asker).map(&device).as_deref())
             .optional_string("text", text.as_deref().map(str::trim_end))

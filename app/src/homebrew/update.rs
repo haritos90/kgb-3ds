@@ -76,11 +76,7 @@ impl App {
     pub fn downloading_update(&self) -> Option<(String, u8)> {
         let version = self.homebrew.downloading()?;
         let job = release::job(&version);
-        let percent = self.state.with_transfers(|list| {
-            let transfer = list.iter().find(|transfer| transfer.job() == &job)?;
-            let total = transfer.total();
-            Some(transfer.done().saturating_mul(100).checked_div(total).unwrap_or(0).min(100) as u8)
-        });
+        let percent = self.state.with_transfers(|list| list.iter().find(|transfer| transfer.job() == &job)?.share());
         Some((version, percent.unwrap_or(0)))
     }
 

@@ -1,7 +1,8 @@
 //! Runs in the queue: order, questions, cancels and progress.
 
 use super::*;
-use crate::state::{JobEnd, Kind};
+use crate::archive::members::tests::zip;
+use crate::state::{JobEnd, Kind, StepKind};
 
 /// A question that passes steps over on a No.
 fn prompt<'a>(count: &'a [&'a str; 6]) -> Line<'a> {
@@ -211,7 +212,45 @@ fn a_look_tells_the_step_and_its_bytes() {
     wait("the second download", || follow.look().step == 2 && follow.look().total > 0);
     let look = follow.look();
     assert_eq!((look.step, look.steps, look.total), (2, 3, 150_000), "each step counts its own bytes");
-    assert!(look.done < 150_000 && rig.state.transfers()[0].total() == 155_000);
+    let row = rig.state.transfers()[0].clone();
+    assert!(look.done < 150_000 && row.moved() >= 5000, "the row keeps the bytes of both");
+    // Two downloads: the second begins at half.
+    assert!(row.step() == Some(StepKind::Download) && row.share() >= Some(50), "{:?}", row.share());
+    assert!(row.share() < Some(100) && !row.has_more_steps());
     go.store(true, Ordering::Release);
+    rig.end(&follow).unwrap();
+    assert_eq!(rig.state.finished_installs()[0].size, 155_000, "the ended row tells of both");
+}
+
+#[test]
+fn the_row_says_each_step_in_turn_and_waits_without_a_time() {
+    let rig = rig("steps");
+    rig.serve("/a.zip", &zip(&[("one/a", &[1; 4000]), ("two/b", &[2; 4000])]));
+    let ask = prompt(&["message", "Go on?", "count", "0", "name", "n3ds"]);
+    let unpack = |fields: &'static [&'static str; 6]| -> Line<'static> { ("extractFile", fields) };
+    let follow = rig.start(order(
+        "Sample",
+        "a",
+        &[
+            ask,
+            ("downloadFile", &["file", "https://example.com/a.zip", "output", "/a.zip"]),
+            ask,
+            unpack(&["file", "/a.zip", "input", "^one", "output", "/one"]),
+            FIRST,
+            unpack(&["file", "/a.zip", "input", "^two", "output", "/two"]),
+            ask,
+        ],
+    ));
+    let mut told = Vec::new();
+    for _ in 0..3 {
+        let number = question(&follow).number;
+        let row = follow.row().unwrap();
+        told.push((row.is_asking(), row.step(), row.share(), row.has_more_steps()));
+        assert_eq!((row.step_left().seconds, row.whole_left()), (None, None), "a person decides");
+        assert!(follow.answer(number, true));
+    }
+    let (download, unpacked) = (Some(StepKind::Download), Some(StepKind::Unpack));
+    let asked = [(true, download, None, true), (true, download, Some(99), true), (true, unpacked, Some(99), false)];
+    assert_eq!(told, asked);
     rig.end(&follow).unwrap();
 }
