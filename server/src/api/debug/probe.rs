@@ -11,6 +11,7 @@ use crate::failure::{Failure, Result};
 use crate::homebrew::fetch::{FetchError, Trust};
 use crate::http::{Connection, Reply, Request, Status};
 use crate::json::Object;
+use crate::net::anchors;
 use crate::origin;
 use crate::period::INTERNET_TEST_TIME;
 use crate::platform::{Fs, Internet, Worker};
@@ -139,22 +140,29 @@ fn fetch(system: &dyn Internet, url: &str, trust: Trust, transfer: &Transfer) ->
 /// Handshake times with the certificate check off and on.
 struct Handshakes {
     unchecked: Duration,
+    /// With a search for the certificate's path.
     checked: Duration,
+    /// Of the same chain again, without that search.
+    repeated: Duration,
 }
 
-/// Times both handshakes, then downloads checked; a refusal ends it.
+/// Times the handshakes, then downloads checked; a refusal ends it.
 fn measure(
     system: &dyn Internet,
     url: &str,
     is_checked: bool,
+    // Makes the next check a first one.
+    forget: impl FnOnce(),
     transfer: &Transfer,
 ) -> io::Result<(Fetched, Option<Handshakes>)> {
     if !is_checked {
         return Ok((fetch(system, url, Trust::Unchecked, transfer)?, None));
     }
     let unchecked = system.handshake(url, Trust::Unchecked)?;
+    forget();
     let checked = system.handshake(url, Trust::Public)?;
-    Ok((fetch(system, url, Trust::Public, transfer)?, Some(Handshakes { unchecked, checked })))
+    let repeated = system.handshake(url, Trust::Public)?;
+    Ok((fetch(system, url, Trust::Public, transfer)?, Some(Handshakes { unchecked, checked, repeated })))
 }
 
 /// Whether `url` names a public host over HTTPS.
@@ -189,7 +197,8 @@ pub(crate) fn internet(
     let (send, receive) = mpsc::sync_channel(1);
     // Its own thread: TLS needs a service-sized stack.
     let job = move || {
-        let _ = send.send(measure(system.as_ref(), &address, is_checked, &transfer));
+        let forget = || anchors::roots().forget_all();
+        let _ = send.send(measure(system.as_ref(), &address, is_checked, forget, &transfer));
     };
     runtime.system.spawn(Worker::SpeedTest, Box::new(job))?;
     let measured = receive.recv().map_err(|_| Failure::Failed)?;
@@ -204,7 +213,8 @@ pub(crate) fn internet(
         .number("ms", millis(fetched.whole));
     if let Some(times) = handshakes {
         let unchecked = body.number("handshake_ms", millis(times.unchecked));
-        body = unchecked.number("checked_handshake_ms", millis(times.checked));
+        let checked = unchecked.number("checked_handshake_ms", millis(times.checked));
+        body = checked.number("repeated_handshake_ms", millis(times.repeated));
     }
     Ok(Reply::json(Status::OK, body))
 }
@@ -242,7 +252,7 @@ mod tests {
 
     /// Answers every ask, keeping what each was asked as.
     #[derive(Default)]
-    struct Asked(std::sync::Mutex<Vec<(&'static str, Trust)>>);
+    struct Asked(std::sync::Mutex<Vec<(&'static str, Option<Trust>)>>);
 
     impl Internet for Asked {
         fn fetch(
@@ -251,28 +261,36 @@ mod tests {
             trust: Trust,
             read: &mut dyn FnMut(&mut dyn Read) -> io::Result<u64>,
         ) -> io::Result<u64> {
-            self.0.lock().unwrap().push(("fetch", trust));
+            self.0.lock().unwrap().push(("fetch", Some(trust)));
             read(&mut &b"body"[..])
         }
 
         fn handshake(&self, _: &str, trust: Trust) -> io::Result<Duration> {
-            self.0.lock().unwrap().push(("handshake", trust));
+            self.0.lock().unwrap().push(("handshake", Some(trust)));
             Ok(Duration::from_millis(1))
         }
     }
 
     #[test]
-    fn the_check_times_both_handshakes_then_downloads_checked() {
+    fn the_check_times_a_first_and_a_repeated_handshake_then_downloads_checked() {
         let state = crate::state::State::new(crate::config::Settings::default());
         let transfer = state.unlisted(test(Kind::Download));
-        let asked = Asked::default();
-        let (fetched, handshakes) = measure(&asked, INTERNET_FILE, true, &transfer).unwrap();
-        assert!(fetched.bytes == 4 && handshakes.is_some());
-        let wanted = [("handshake", Trust::Unchecked), ("handshake", Trust::Public), ("fetch", Trust::Public)];
-        assert_eq!(*asked.0.lock().unwrap(), wanted);
-        let asked = Asked::default();
-        let (_, handshakes) = measure(&asked, INTERNET_FILE, false, &transfer).unwrap();
-        assert!(handshakes.is_none());
-        assert_eq!(*asked.0.lock().unwrap(), [("fetch", Trust::Unchecked)]);
+        let measured = |is_checked: bool| {
+            let asked = Asked::default();
+            let forget = || asked.0.lock().unwrap().push(("forget", None));
+            let (fetched, handshakes) = measure(&asked, INTERNET_FILE, is_checked, forget, &transfer).unwrap();
+            assert_eq!((fetched.bytes, handshakes.is_some()), (4, is_checked));
+            asked.0.into_inner().unwrap()
+        };
+        let [unchecked, public] = [Trust::Unchecked, Trust::Public].map(Some);
+        let wanted = [
+            ("handshake", unchecked),
+            ("forget", None),
+            ("handshake", public),
+            ("handshake", public),
+            ("fetch", public),
+        ];
+        assert_eq!(measured(true), wanted);
+        assert_eq!(measured(false), [("fetch", unchecked)]);
     }
 }

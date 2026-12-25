@@ -75,7 +75,8 @@ fn the_internet_probe_reads_the_console_download_and_drops_it() {
     assert!(named.text().starts_with("{\"url\":\"https://example.org/big\",\"bytes\":3000000,"));
     assert!(!named.text().contains("handshake_ms"), "{}", named.text());
     let checked = fixture.call("POST", "/:api/debug/internet?url=https%3A%2F%2Fexample.org%2Fbig&check=on", &[], b"");
-    assert!(checked.text().ends_with(",\"handshake_ms\":0,\"checked_handshake_ms\":0}"), "{}", checked.text());
+    let times = ",\"handshake_ms\":0,\"checked_handshake_ms\":0,\"repeated_handshake_ms\":0}";
+    assert!(checked.text().ends_with(times), "{}", checked.text());
     assert!(fixture.logged().iter().any(|line| line.starts_with("TEST internet 2.9M ")), "{:?}", fixture.logged());
     assert!(fixture.system.started.lock().unwrap().contains(&Worker::SpeedTest));
     // The home network is not the console's to probe.
