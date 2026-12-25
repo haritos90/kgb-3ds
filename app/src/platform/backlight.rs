@@ -48,7 +48,8 @@ impl Backlight {
 
     /// Leaves the screens lit for what comes next.
     pub fn clear(&self, call: impl FnMut(bool) -> Answer) {
-        self.again(self.is_dark.swap(false, Ordering::Relaxed), true, call);
+        // The last call to light them may have failed.
+        self.again(self.is_dark.swap(false, Ordering::Relaxed) || !self.relay.sent(), true, call);
     }
 
     fn again(&self, is_dark: bool, is_on: bool, call: impl FnMut(bool) -> Answer) {

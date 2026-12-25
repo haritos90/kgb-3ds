@@ -59,3 +59,15 @@ fn the_exit_lights_dark_screens_once_and_sends_an_order_left_over() {
     light.order(true);
     assert_eq!(calls(&light, CLEAR, Ok(())), [true]);
 }
+
+#[test]
+fn the_exit_asks_again_after_a_refused_light() {
+    let light = Backlight::lit();
+    light.order(false);
+    assert_eq!(calls(&light, SEND, Ok(())), [false]);
+    light.order(true);
+    assert_eq!(calls(&light, SEND, Err(-1)), [true]);
+    assert_eq!(calls(&light, CLEAR, Err(-1)), [true]);
+    assert_eq!(calls(&light, CLEAR, Ok(())), [true]);
+    assert!(calls(&light, CLEAR, Ok(())).is_empty());
+}
