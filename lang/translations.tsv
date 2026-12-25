@@ -1295,13 +1295,13 @@ view_genre	BODY	170	24	{fact_genre}
 view_one_per_game	BODY	170	24	One row per game
 view_region_first	BODY	170	24	Region first
 view_region_console	LABEL	140	22	Console's
-keyboard_name	BODY	200	28	Name
-keyboard_folder_path	BODY	200	28	Folder path
-keyboard_folder_name	BODY	200	28	Folder name
-keyboard_file_name	BODY	200	28	File name
-keyboard_search	BODY	200	28	Search
-keyboard_cia_name	BODY	200	28	CIA name
-keyboard_link	BODY	200	28	Link
+keyboard_name	BOLD	170	23	Name
+keyboard_folder_path	BOLD	170	23	Folder path
+keyboard_folder_name	BOLD	170	23	Folder name
+keyboard_file_name	BOLD	170	23	File name
+keyboard_search	BOLD	170	23	Search
+keyboard_cia_name	BOLD	170	23	CIA name
+keyboard_link	BOLD	170	23	Link
 prompt_install_one	TITLE	260	29	Install?
 prompt_install_one_older	TITLE	260	29	Install (with downgrade)?
 prompt_with_downgrade	TITLE	260	29	(with downgrade)
@@ -2308,7 +2308,7 @@ action_move_up	BODY	140	20	Move up
 action_move_down	BODY	140	20	Move down
 control_new	FINE	56	10	New
 head_playlists	TITLE	140	15	Playlists
-keyboard_playlist_name	BODY	200	28	Playlist name
+keyboard_playlist_name	BOLD	170	23	Playlist name
 prompt_delete_playlist	TITLE	260	29	Delete playlist?
 prompt_playlist_files_stay	BODY	260	37	Songs on the SD card stay.
 fact_songs	SMALL	60	10	Songs
