@@ -222,7 +222,7 @@ impl State {
             Line::Screenshot => return Effect::Screenshot,
             Line::TestCrash => return Effect::Ask(test_crash::ask(frame.app)),
             Line::Pacing(row) => {
-                let offer = row.offer(&frame.app.plat.io());
+                let offer = row.offer(&frame.app.io());
                 self.debug_pick = Some(pick::open(offer.opening(), offer.values.len()));
             }
             Line::Heading => {}
@@ -233,7 +233,7 @@ impl State {
     /// Up and Down move, A or a tap picks.
     fn debug_pick_input(&mut self, frame: &Frame, keys: &Keys, mut place: Place) -> Effect {
         let row = pacing(self.debug.cursor());
-        let io = frame.app.plat.io();
+        let io = frame.app.io();
         let offer = row.offer(&io);
         self.debug_pick = match pick::input(&mut place, keys, offer.values.len()) {
             Picked::Stay => Some(place),
@@ -261,7 +261,7 @@ impl State {
     }
 
     pub(super) fn debug_bottom(&self, frame: &Frame) -> Bottom {
-        let io = frame.app.plat.io();
+        let io = frame.app.io();
         let row = |name: String, value: String, tone: Tone, opens: Opens| MenuRow {
             name,
             value,

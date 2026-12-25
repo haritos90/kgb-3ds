@@ -82,7 +82,6 @@ struct Pool {
     dead: AtomicBool,
     /// Set once the listener closed.
     accept_exited: Exited,
-    buffers: (u32, u32),
     silence: Silence,
     queue: Mutex<Queue>,
     wake: Condvar,
@@ -184,11 +183,10 @@ impl Server {
         listener.set_nonblocking(true)?;
         let port = listener.local_addr()?.port();
         let pool = Arc::new(Pool {
-            context: Runtime::new(system, storages, state, installer, port),
+            context: Runtime::new(system, storages, state, installer, port).over(buffers),
             timeouts,
             dead: AtomicBool::new(false),
             accept_exited: Exited::default(),
-            buffers,
             silence: Silence::default(),
             queue: Mutex::default(),
             wake: Condvar::new(),
@@ -220,7 +218,7 @@ impl Server {
     }
     /// The listener's receive and send buffer; zero is the system's.
     pub fn buffers(&self) -> (u32, u32) {
-        self.pool.buffers
+        self.pool.context.buffers
     }
     /// What its silent clients tell; a new server starts afresh.
     pub fn silence(&self) -> &Silence {
@@ -466,7 +464,8 @@ impl Drop for Held<'_> {
 fn serve(pool: &Pool, item: Pending, worker: u32) {
     let (peer, linger) = (item.peer, pool.timeouts.linger);
     let mut held = Held { pool, id: item.id, peer, stream: item.stream.clone(), linger };
-    let mut connection = Connection::new(item.stream, item.peer, pool.context.system.clone(), pool.timeouts.http);
+    let connection = Connection::new(item.stream, item.peer, pool.context.system.clone(), pool.timeouts.http);
+    let mut connection = connection.over(pool.context.buffers);
     let is_known = Cell::new(false);
     let let_in = || {
         if !is_known.replace(true) {

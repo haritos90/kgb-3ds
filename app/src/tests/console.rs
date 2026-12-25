@@ -82,6 +82,10 @@ impl Pacing for Fake {
         }
         self.host.set_io(io)
     }
+
+    fn is_relistening(&self) -> bool {
+        self.is_relistening.load(Ordering::Relaxed)
+    }
 }
 
 impl Console for Fake {

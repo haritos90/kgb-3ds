@@ -186,6 +186,28 @@ fn sizes_that_stand_in_after_a_failure_are_never_kept() {
 }
 
 #[test]
+fn a_listener_refused_its_buffers_is_paced_as_a_plain_one() {
+    let mut system = HostSystem::default();
+    (system.fail_sizes, system.io) = (true.into(), MEASURED_IO.into());
+    let fixture = Fixture::configured(&debug(), system, None);
+    assert_eq!(fixture.server.buffers(), (0, 0));
+    assert_eq!(fixture.system.io(), MEASURED_IO, "the next listener asks for sizes again");
+    let body = vec![1; 400_000];
+    assert_eq!(fixture.call("PUT", "/:api/debug/null", &[], &body).status, 200);
+    let plain = MEASURED_IO.plain();
+    let lines = fixture.logged_at_rest();
+    let stats: Vec<&String> = lines.iter().filter(|line| line.starts_with("STAT ")).collect();
+    assert!(stats.len() == 1 && stats[0].contains(&format!(" {plain} ")), "{lines:?}");
+    let told = fixture.call("GET", "/:api/debug/tune", &[], b"");
+    let told = told.text();
+    assert!(told.contains("\"read_pause\":0,\"write_pause\":0,\"socket\":0,\"receive\":0,\"send\":0,"), "{told}");
+    // As with every fallback: free to try, never kept.
+    let tune = |query: &str| fixture.call("POST", &format!("/:api/debug/tune?{query}"), &[], b"").status;
+    assert_eq!((tune("keep=1"), fixture.state.settings().io), (409, MEASURED_IO));
+    assert_eq!((tune("write=8192"), fixture.system.io()), (200, Io { write_max: 8192, ..plain }));
+}
+
+#[test]
 fn every_switch_is_set_by_query_and_read_back() {
     let fixture = serving(None);
     fixture.call("POST", "/:api/debug/tune?defaults=1", &[], b"");

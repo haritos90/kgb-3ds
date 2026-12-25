@@ -157,7 +157,7 @@ fn pacing(obj: Object, io: &Io) -> Object {
 pub(crate) fn tune(runtime: &Runtime, request: &Request, _: &mut Connection, _: &str) -> Result<Reply<'static>> {
     if request.method == Method::Post {
         let is_reset = request.query("defaults").is_some();
-        let from = if is_reset { MEASURED_IO } else { runtime.system.io() };
+        let from = if is_reset { MEASURED_IO } else { runtime.io() };
         let io = chosen(request, from, &runtime.state.settings().io)?;
         let service = checked(request, "socket_service", is_socket_service)?;
         let is_saved = is_reset || service.is_some() || request.query("keep").is_some();
@@ -173,7 +173,7 @@ pub(crate) fn tune(runtime: &Runtime, request: &Request, _: &mut Connection, _: 
             runtime.state.log(Note::pacing_kept(&io.kept().to_string(), &service.to_string()));
         }
     }
-    let io = runtime.system.io();
+    let io = runtime.io();
     let (rcv, snd) = runtime.system.socket_buffers().unwrap_or((0, 0));
     let count = |counter: &AtomicU32| u64::from(counter.load(Ordering::Relaxed));
     let [reads, read_waits, writes, write_waits] = COUNTERS.map(count);

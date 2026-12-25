@@ -14,8 +14,7 @@ use crate::note::Note;
 
 /// The pacing for plain 8 KiB sockets.
 fn plain_io() -> Io {
-    let sizes = Io { socket: 0, receive_buffer: 0, send_buffer: 0, is_fallback: true, ..MEASURED_IO };
-    Io { read_max: 0x20000, write_max: 0x20000, read_pause_ms: 0, write_pause_ms: 0, ..sizes }
+    MEASURED_IO.plain()
 }
 
 /// Removes the verdict earlier versions kept, off this thread.
@@ -57,7 +56,8 @@ impl Proof {
     pub fn follow(&mut self, app: &mut App, now: Instant) {
         self.follow_debug(app);
         self.judge(app);
-        if app.plat.take_relisten() && app.server.is_some() {
+        let asked = app.plat.io().buffers();
+        if app.plat.take_relisten() && app.server.as_ref().is_some_and(|server| server.buffers() != asked) {
             app.restart(Note::SocketSizeChanged, now);
         }
     }
@@ -116,6 +116,8 @@ mod tests {
     struct Run {
         bench: Bench,
         proof: Proof,
+        /// No listener gets buffer sizes.
+        is_refused: bool,
     }
 
     impl Run {
@@ -130,7 +132,7 @@ mod tests {
         fn of(bench: Bench) -> Run {
             bench.hold_clock();
             let proof = Proof::begin(&bench.app);
-            let mut run = Run { bench, proof };
+            let mut run = Run { bench, proof, is_refused: false };
             run.listen();
             run
         }
@@ -141,7 +143,8 @@ mod tests {
         }
 
         fn listen_with(&mut self, io: Io) {
-            let system = HostSystem::default();
+            let mut system = HostSystem::default();
+            system.fail_sizes = self.is_refused.into();
             system.set_io(io);
             let app = &mut self.bench.app;
             let installer = app.installer().unwrap();
@@ -340,7 +343,7 @@ mod tests {
     fn a_verdict_that_cannot_be_removed_is_told_and_goes_at_a_later_start() {
         let name = "trial-stuck-verdict";
         let sd = empty_card(name);
-        let start = |bench: Bench| Run { proof: Proof::begin(&bench.app), bench };
+        let start = |bench: Bench| Run { proof: Proof::begin(&bench.app), bench, is_refused: false };
         let bench = || Bench::on_card(sd.clone(), &answered(), Fake::new());
         let is_stuck = |bench: Bench, line: &str| {
             let run = start(bench);
@@ -394,6 +397,29 @@ mod tests {
             run.fall_silent();
             assert_eq!(run.outcome(), outcome, "proven {is_proven}");
         }
+    }
+
+    #[test]
+    fn a_refused_listener_is_paced_as_plain_until_one_gets_its_sizes() {
+        let mut run = Run::new("trial-refused-pacing");
+        assert_eq!(run.bench.app.io(), MEASURED_IO);
+        run.close();
+        run.is_refused = true;
+        run.listen();
+        run.poll();
+        assert_eq!((run.bench.app.io(), run.outcome()), (plain_io(), (MEASURED_IO, 0)));
+        // The pacing in force, picked by hand, restarts nothing.
+        run.bench.fake.set_io(run.bench.app.io());
+        run.poll();
+        assert!(run.bench.app.server.is_some());
+        let sized = Io { read_pause_ms: 4, ..MEASURED_IO };
+        run.bench.fake.set_io(sized);
+        assert_eq!(run.bench.app.io(), sized, "sizes just picked are not refused yet");
+        run.poll();
+        assert!(run.bench.app.server.is_none(), "they need a new listener");
+        run.is_refused = false;
+        run.listen();
+        assert_eq!(run.bench.app.io(), sized);
     }
 
     #[test]

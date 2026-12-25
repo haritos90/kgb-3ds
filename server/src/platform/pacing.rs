@@ -164,9 +164,27 @@ impl Io {
         if self.send_buffer > 0 { self.send_buffer } else { self.socket }
     }
 
+    /// The receive and send buffer asked for.
+    pub fn buffers(&self) -> (u32, u32) {
+        (self.receive_bytes(), self.send_bytes())
+    }
+
     /// Whether going from `before` needs a new listener.
     pub fn relistens(&self, before: &Io) -> bool {
-        (self.receive_bytes(), self.send_bytes()) != (before.receive_bytes(), before.send_bytes())
+        self.buffers() != before.buffers()
+    }
+
+    /// This pacing for plain sockets, which need no rests.
+    pub fn plain(self) -> Io {
+        let Io { read_max, write_max, .. } = MEASURED_IO;
+        let sizes = Io { socket: 0, receive_buffer: 0, send_buffer: 0, is_fallback: true, ..self };
+        Io { read_max, write_max, read_pause_ms: 0, write_pause_ms: 0, ..sizes }
+    }
+
+    /// This pacing; the plain one if its buffers were refused.
+    fn over(self, buffers: (u32, u32)) -> Io {
+        let is_refused = buffers == (0, 0) && self.buffers() != (0, 0);
+        if is_refused { self.plain() } else { self }
     }
 
     /// Keeps its sizes; `kept` replaces what else a fallback set.
@@ -189,8 +207,14 @@ impl Io {
 }
 
 pub trait Pacing: Send + Sync {
+    /// The pacing asked for; a listener may refuse its buffers.
     fn io(&self) -> Io {
         UNPACED_IO
+    }
+    /// The pacing in force on a listener that took `buffers`.
+    fn io_over(&self, buffers: (u32, u32)) -> Io {
+        // Sizes that await a new listener are not refused yet.
+        if self.is_relistening() { self.io() } else { self.io().over(buffers) }
     }
     /// Changes the pacing until the app closes; false when unsupported.
     fn set_io(&self, _io: Io) -> bool {
@@ -232,6 +256,18 @@ mod tests {
         assert_eq!(fallback.by_choice(&kept), Io { socket: 0x4000, receive_buffer: 0, ..kept });
         let tried = Io { is_fallback: false, ..fallback };
         assert_eq!(tried.by_choice(&kept), tried);
+    }
+
+    #[test]
+    fn a_listener_without_the_buffers_asked_for_is_paced_as_plain() {
+        let asked = Io { read_max: 0x4000, write_pause_ms: 8, queue: 3, is_full_speed: true, ..MEASURED_IO };
+        assert_eq!(asked.over(asked.buffers()), asked);
+        assert_eq!(asked.over((0x2000, 0)), asked, "one of the two is sized");
+        let plain = asked.over((0, 0));
+        assert_eq!((plain.buffers(), plain.read_pause_ms, plain.write_pause_ms), ((0, 0), 0, 0));
+        assert_eq!(plain, Io { queue: 3, is_full_speed: true, ..MEASURED_IO.plain() });
+        let by_hand = Io { socket: 0, receive_buffer: 0, send_buffer: 0, ..asked };
+        assert_eq!(by_hand.over((0, 0)), by_hand, "nothing was refused");
     }
 
     #[test]

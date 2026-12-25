@@ -12,10 +12,14 @@ pub trait Sockets: Send + Sync {
     fn listen_address(&self) -> Ipv4Addr {
         Ipv4Addr::UNSPECIFIED
     }
-    /// A listener whose connections get these buffers; zero keeps one.
-    fn listen_sized(&self, port: u16, _receive: u32, _send: u32) -> io::Result<TcpListener> {
+    /// A listener whose connections get the system's buffers.
+    fn listen(&self, port: u16) -> io::Result<TcpListener> {
         let bound = TcpListener::bind((self.listen_address(), port));
         bound.map_err(|error| Failure::PortUnavailable.io_from(&error))
+    }
+    /// A listener whose connections get these buffers; zero keeps one.
+    fn listen_sized(&self, port: u16, _receive: u32, _send: u32) -> io::Result<TcpListener> {
+        self.listen(port)
     }
     /// Options for an accepted connection.
     fn tune(&self, stream: &TcpStream);

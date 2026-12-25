@@ -108,8 +108,10 @@ pub struct Connection {
     pub tally: Tally,
     /// Ends a transfer that moves too little.
     pub(super) progress: Progress,
+    /// The buffers its listener took.
+    buffers: (u32, u32),
     /// The pacing in force, read as each request begins.
-    pub(super) pace: Io,
+    pub pace: Io,
     /// When the request's head arrived.
     pub began: Instant,
     /// Its method and path, for the debug log.
@@ -145,11 +147,17 @@ impl Connection {
             has_responded: false,
             tally: Tally::default(),
             progress: Progress::new(deadlines.stall),
+            buffers: pace.buffers(),
             pace,
             began: Instant::now(),
             label: String::new(),
             wifi_bars: 0,
         }
+    }
+
+    /// As one of a listener that took `buffers`.
+    pub fn over(self, buffers: (u32, u32)) -> Self {
+        Self { buffers, pace: self.system.io_over(buffers), ..self }
     }
 
     pub fn has_buffered(&self) -> bool {
@@ -199,7 +207,7 @@ impl Connection {
         self.expects_continue = false;
         self.has_responded = false;
         self.progress = Progress::new(self.deadlines.stall);
-        self.pace = self.system.io();
+        self.pace = self.system.io_over(self.buffers);
         self.began = Instant::now();
         let request = Request::parse(self.read_head()?)?;
         self.label.clear();

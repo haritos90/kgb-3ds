@@ -1,4 +1,4 @@
-//! Letting a stopped server go.
+//! The running server's pacing, and letting a stopped one go.
 
 use std::io;
 use std::sync::{Arc, Mutex};
@@ -6,12 +6,17 @@ use std::sync::{Arc, Mutex};
 use server::failure::Failure;
 use server::lock::LockExt;
 use server::net::Server;
-use server::platform::Worker;
+use server::platform::{Io, Worker};
 use server::state::Note as LogNote;
 
 use super::{App, Outcome};
 
 impl App {
+    /// The pacing in force; asked for, without a server.
+    pub fn io(&self) -> Io {
+        self.server.as_ref().map_or_else(|| self.plat.io(), |server| self.plat.io_over(server.buffers()))
+    }
+
     /// Has a worker wait for the threads of `server`.
     pub(super) fn let_go(&mut self, server: Server) {
         self.leaving = Some(server);

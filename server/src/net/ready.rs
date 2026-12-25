@@ -25,7 +25,7 @@ pub(super) fn is_ready(pool: &Pool, connection: &mut Connection, silent_since: &
             Ok(true) => match connection.arrival() {
                 Arrival::Request => {
                     *silent_since = None;
-                    pool.context.state.note_heard(pool.buffers);
+                    pool.context.state.note_heard(pool.context.buffers);
                     return true;
                 }
                 Arrival::Gone => return false,

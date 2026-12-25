@@ -2,7 +2,7 @@
 
 use std::fs::File;
 use std::io::{self, Read};
-use std::net::{Ipv4Addr, TcpStream};
+use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::os::fd::RawFd;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -72,6 +72,8 @@ pub struct HostSystem {
     pub fail_format_save: AtomicBool,
     /// No installed version can be read.
     pub fail_version: AtomicBool,
+    /// When set, a listener with buffer sizes fails.
+    pub fail_sizes: AtomicBool,
     /// When set, `open_twl_nand` fails.
     pub fail_twl_nand: AtomicBool,
     /// When set, no title may install.
@@ -140,6 +142,7 @@ impl Default for HostSystem {
             install_modes: Arc::default(),
             fail_format_save: AtomicBool::new(false),
             fail_version: AtomicBool::new(false),
+            fail_sizes: AtomicBool::new(false),
             fail_twl_nand: AtomicBool::new(false),
             is_behind_home: AtomicBool::new(false),
             fail_random: AtomicBool::new(false),
@@ -205,6 +208,10 @@ impl Threads for HostSystem {
 impl Sockets for HostSystem {
     fn listen_address(&self) -> Ipv4Addr {
         self.listens_on
+    }
+    fn listen_sized(&self, port: u16, receive: u32, send: u32) -> io::Result<TcpListener> {
+        let is_refused = self.fail_sizes.load(Ordering::Relaxed) && (receive, send) != (0, 0);
+        if is_refused { Err(io::ErrorKind::InvalidInput.into()) } else { self.listen(port) }
     }
     fn tune(&self, stream: &TcpStream) {
         let _ = stream.set_nodelay(true);

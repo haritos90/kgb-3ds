@@ -39,12 +39,8 @@ fn words(context: &Runtime, connection: &Connection, tally: &Tally, worker: u32)
         .unwrap_or_default();
     write!(text, " writes={writes} write_avg={write_average} write_max={largest_write} write_waits={write_waits}")
         .unwrap_or_default();
-    write!(
-        text,
-        " {} rcvbuf={receive} sndbuf={send} worker={worker} core={core} priority={priority}",
-        context.system.io()
-    )
-    .unwrap_or_default();
+    write!(text, " {} rcvbuf={receive} sndbuf={send} worker={worker} core={core} priority={priority}", connection.pace)
+        .unwrap_or_default();
     write!(
         text,
         " mhz={} wifi_start={} wifi_end={}",
