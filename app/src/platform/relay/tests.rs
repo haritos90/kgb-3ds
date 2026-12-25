@@ -62,6 +62,30 @@ fn a_wish_during_a_call_is_sent_by_the_thread_in_it() {
 }
 
 #[test]
+fn nothing_is_wanted_after_the_last_wish() {
+    let relay = Relay::new(false);
+    relay.want(true);
+    assert_eq!(sent(&relay, Ok(())), [true]);
+    relay.settle(false);
+    // Due still, whoever wants something else meanwhile.
+    assert!(relay.want(true));
+    assert_eq!(sent(&relay, Ok(())), [false]);
+    assert!(!relay.want(true));
+    relay.settle(false);
+    assert!(sent(&relay, Ok(())).is_empty() && !relay.sent());
+    // Made while another thread's call runs, it is the last.
+    let (relay, mut order) = (Relay::new(false), Vec::new());
+    relay.want(true);
+    relay.send(|value| {
+        order.push(value);
+        relay.settle(false);
+        relay.want(true);
+        Ok(())
+    });
+    assert_eq!(order, [true, false]);
+}
+
+#[test]
 #[expect(clippy::disallowed_methods, reason = "host test spawns helper thread")]
 fn nobody_waits_for_a_call_that_hangs() {
     let relay = Relay::new(0);

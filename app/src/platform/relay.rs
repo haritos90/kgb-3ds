@@ -16,6 +16,17 @@ struct Wish<T> {
     is_calling: bool,
     /// How the call for the newest wish ended.
     answer: Option<Answer>,
+    /// The last wish was made.
+    is_settled: bool,
+}
+
+impl<T: Copy + PartialEq> Wish<T> {
+    fn want(&mut self, value: T) -> bool {
+        if !self.is_settled {
+            (self.wanted, self.is_due, self.answer) = (value, value != self.sent, None);
+        }
+        self.is_due
+    }
 }
 
 /// One state of the console; any thread may send it.
@@ -24,15 +35,20 @@ pub struct Relay<T>(Mutex<Wish<T>>);
 impl<T: Copy + PartialEq> Relay<T> {
     /// The console has `sent` already.
     pub const fn new(sent: T) -> Relay<T> {
-        Relay(Mutex::new(Wish { wanted: sent, sent, is_due: false, is_calling: false, answer: None }))
+        let wish = Wish { wanted: sent, sent, is_due: false, is_calling: false, answer: None, is_settled: false };
+        Relay(Mutex::new(wish))
     }
 
     /// Notes `value`; true while a call for it is due.
     pub fn want(&self, value: T) -> bool {
+        self.0.locked().want(value)
+    }
+
+    /// Wants `value` for good; a later `want` changes nothing.
+    pub fn settle(&self, value: T) {
         let mut wish = self.0.locked();
-        let is_due = value != wish.sent;
-        (wish.wanted, wish.is_due, wish.answer) = (value, is_due, None);
-        is_due
+        wish.want(value);
+        wish.is_settled = true;
     }
 
     /// Notes `value`, sent even if the console has it.

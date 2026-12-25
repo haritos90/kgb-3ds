@@ -93,6 +93,16 @@ static REFUSAL: AtomicI32 = AtomicI32::new(0);
 /// Keeps StreetPass and SpotPass off Wi-Fi.
 pub fn stay_connected(is_on: bool) {
     HOLD.want(is_on);
+    send_hold();
+}
+
+/// Lets the radio go for good, whoever asks later.
+pub fn let_go() {
+    HOLD.settle(false);
+    send_hold();
+}
+
+fn send_hold() {
     HOLD.send(|is_on| {
         let answer = hold(is_on);
         REFUSAL.store(answer.err().unwrap_or(0), Ordering::Relaxed);

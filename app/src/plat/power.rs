@@ -29,7 +29,7 @@ use super::linear;
 use super::motion;
 use super::result::{answered, check, error};
 use super::sound;
-use super::wifi::stay_connected;
+use super::wifi;
 use crate::crash;
 use crate::platform::{Answer, Away, Backlight, Behind, HomeDoor, Relay, Task};
 
@@ -277,7 +277,7 @@ pub fn release() {
     BACKLIGHT.clear(light);
     send_speed();
     led::clear();
-    stay_connected(false);
+    wifi::let_go();
 }
 
 /// Leaves the console as found, however the app ends.
