@@ -3,6 +3,7 @@
 use super::*;
 use crate::state::Reach;
 use crate::store::note::Noted;
+use crate::store::tests::Line;
 
 #[test]
 fn a_file_the_script_only_moved_is_told_and_never_removed() {
@@ -58,6 +59,60 @@ fn a_move_that_fails_leaves_a_noted_path_to_its_app() {
         (leaving(&told), rig.card()),
         (vec![("/3ds/Sample/a.3dsx", false)], vec!["3ds/Sample/a.3dsx=program".into(), "roms/a=mine".into()])
     );
+}
+
+#[test]
+fn a_yes_to_a_move_is_none_to_what_takes_the_file_after() {
+    let file = ("move", &["old", "/mine", "new", "/t/b"][..]);
+    let folder = ("move", &["old", "/saves", "new", "/t"][..]);
+    let fetch = ("downloadFile", &["file", "https://example.com/new", "output", "/t/b"][..]);
+    let delete = ("deleteFile", &["file", "/t/b"][..]);
+    let unpack = extract(&["file", "/a.zip", "input", "^b", "output", "/t/b"]);
+    let onto = ("move", &["old", "/other", "new", "/t/b"][..]);
+    let cases: [(&str, &str, Vec<Line<'_>>); 5] = [
+        ("deleted", "mine", vec![file, delete]),
+        ("deleted-inside", "saves/b", vec![folder, delete]),
+        ("fetched-over", "mine", vec![file, fetch]),
+        ("unpacked-over", "mine", vec![ARCHIVE, file, unpack, DELETE_ARCHIVE]),
+        ("moved-over", "mine", vec![file, onto]),
+    ];
+    for origin in [Origin::Table, Origin::Added("1".into())] {
+        for (test, path, steps) in &cases {
+            let rig = rig(&format!("moved-then-{test}-{}", origin.is_signed()));
+            rig.serve("/new", b"new");
+            rig.serve("/a.zip", &zip(&[("b", b"new")]));
+            rig.put(path, "mine");
+            rig.put("other", "other");
+            let named = vec!["/mine".into(), "/saves".into(), "/saves/b".into(), "/other".into(), "/t".into()];
+            let start = |gone: Vec<String>| {
+                let order = Order { origin: origin.clone(), named: named.clone(), gone, ..order("Sample", "a", steps) };
+                rig.start_unnamed(order)
+            };
+            let follow = start(Vec::new());
+            let Ask::Theirs(asked) = answer(&follow, false) else { panic!("{test}: another question") };
+            assert_eq!(asked.first.iter().map(|held| held.path.as_str()).collect::<Vec<_>>(), ["/t/b"], "{test}");
+            assert_eq!(rig.end(&follow), Err(Fault::cancelled()), "{test}");
+            assert!(rig.card().contains(&"t/b=mine".into()), "{test}");
+            // Once the sheet told of it, nothing is asked.
+            std::fs::remove_dir_all(rig.root.join("t")).unwrap();
+            rig.put(path, "mine");
+            assert_eq!(rig.end(&start(vec![format!("/{path}")])), Ok(()), "{test}");
+            assert!(!rig.card().iter().any(|line| line.ends_with("=mine")), "{test}");
+        }
+    }
+}
+
+#[test]
+fn an_added_store_names_a_moved_file_in_a_folder_that_goes() {
+    let rig = rig("moved-then-removed-around");
+    rig.put("mine", "mine");
+    let steps = [("move", &["old", "/mine", "new", "/t/b"][..]), ("rmdir", &["directory", "/t"][..])];
+    let order = Order { origin: Origin::Added("1".into()), ..order("Sample", "a", &steps) };
+    let follow = rig.start_unnamed(Order { named: vec!["/mine".into()], ..order });
+    assert_eq!(answer(&follow, true), Ask::Remove(listed(&["/t"])));
+    let Ask::Theirs(asked) = answer(&follow, false) else { panic!("another question") };
+    assert_eq!(asked.first.iter().map(|held| held.path.as_str()).collect::<Vec<_>>(), ["/t/b"]);
+    assert_eq!((rig.end(&follow), rig.card()), (Err(Fault::cancelled()), vec!["t/b=mine".into()]));
 }
 
 #[test]

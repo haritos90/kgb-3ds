@@ -12,6 +12,7 @@ use crate::install::link::Address;
 use crate::paths;
 
 mod answers;
+mod moves;
 
 pub use answers::Question;
 

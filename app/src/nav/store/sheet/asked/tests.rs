@@ -111,6 +111,7 @@ fn a_page_neither_agrees_to_nor_declines_a_change_to_a_game() {
         released: "2026-05-01".into(),
         plan: Plan { steps, ..Plan::default() },
         named: Vec::new(),
+        gone: Vec::new(),
         ids: Vec::new(),
         called: Vec::new(),
         agreed: Agreed::default(),

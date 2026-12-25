@@ -50,6 +50,20 @@ fn a_folder_the_sheet_named_lets_nothing_else_go() {
 }
 
 #[test]
+fn a_file_moved_out_of_the_named_folder_is_asked_about() {
+    let rig = rig("agreed-moved");
+    rig.put("s/mine", "mine");
+    rig.serve("/a.zip", &zip(&[("a", b"new")]));
+    let unpack = extract(&["file", "/a.zip", "input", "^a", "output", "/t/a"]);
+    let steps = [ARCHIVE, ("move", &["old", "/s/mine", "new", "/t/a"]), unpack, DELETE_ARCHIVE];
+    let agreed = Agreed { folders: vec!["/s".into()], beside: Vec::new() };
+    let follow = rig.start_unnamed(Order { agreed, named: vec!["/s/mine".into()], ..order("Sample", "a", &steps) });
+    let Ask::Theirs(asked) = answer(&follow, false) else { panic!("another question") };
+    assert_eq!(asked.first.iter().map(|held| held.path.as_str()).collect::<Vec<_>>(), ["/t/a"]);
+    assert_eq!(rig.end(&follow), Err(Fault::cancelled()));
+}
+
+#[test]
 fn a_folder_the_sheet_named_spares_no_store_and_no_loss() {
     let rig = rig("agreed-store");
     rig.serve("/new", b"good");

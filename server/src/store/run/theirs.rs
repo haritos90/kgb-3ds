@@ -18,6 +18,15 @@ use crate::title_id;
 use crate::titles::claimed;
 use crate::undo::{Allowance, Item, Kind};
 
+/// What becomes of a file that a step changes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Goes {
+    /// It is deleted or written over.
+    Away,
+    /// It is only moved, or a later step tells.
+    Elsewhere,
+}
+
 /// Files found, by the path their app gave them, folded.
 type Found = Vec<(String, Held)>;
 
@@ -54,16 +63,22 @@ impl Work<'_, '_> {
         self.order.named.iter().any(|named| paths::is_same(named, path) || paths::is_inside(named, path))
     }
 
-    /// Drops files the sheet told of; never a store's file.
+    /// Drops files told of; never a store's or moved ones.
     pub(super) fn drop_agreed(&self, found: &mut Found) {
         if self.order.origin.is_signed() {
-            found.retain(|(from, held)| held.holder.is_some() || !self.order.agreed.covers(from));
+            let is_told = |from: &str, path: &str| folded(path) == from && self.order.agreed.covers(from);
+            found.retain(|(from, held)| held.holder.is_some() || !is_told(from, &held.path));
         }
+    }
+
+    /// Whether the sheet told that the file, once `before`, goes.
+    fn is_told_gone(&self, before: &str) -> bool {
+        self.order.gone.iter().any(|gone| paths::is_same(gone, before) || paths::is_inside(gone, before))
     }
 
     /// The file at `path`, if the run must ask.
     #[optimize(size)]
-    fn stranger(&self, path: &str) -> Option<Held> {
+    fn stranger(&self, path: &str, goes: Goes) -> Option<Held> {
         if paths::is_junk(path) || self.placed.lists(path) {
             return None;
         }
@@ -74,33 +89,38 @@ impl Work<'_, '_> {
         // What is gone or unreadable is not lost.
         let found = self.turn.fs().stat(path).ok().filter(|found| !found.is_folder)?;
         let holder = self.owned.holder(self.turn.fs(), path, &self.placed);
+        // A yes to a move allows nothing that follows.
+        let is_named = || match goes {
+            Goes::Away if self.placed.nearest(path).is_some() => self.is_told_gone(&before),
+            Goes::Away | Goes::Elsewhere => self.is_named(&before),
+        };
         let is_told = match &holder {
             // An added store always asks before it changes another's.
-            Some(_) => self.order.origin.is_signed() && self.is_named(&before),
-            None => self.owned.knows(&before, &found) || self.is_named(&before),
+            Some(_) => self.order.origin.is_signed() && is_named(),
+            None => self.owned.knows(&before, &found) || is_named(),
         };
         (!is_told).then(|| Held { path: path.into(), holder, is_lost: false })
     }
 
     /// Files among `paths` that are not the app's.
-    pub(super) fn theirs<'p>(&self, paths: impl Iterator<Item = &'p str>) -> Found {
-        let held = paths.filter_map(|path| Some((folded(&self.placed.came_from(path)), self.stranger(path)?)));
+    pub(super) fn theirs<'p>(&self, paths: impl Iterator<Item = &'p str>, goes: Goes) -> Found {
+        let held = paths.filter_map(|path| Some((folded(&self.placed.came_from(path)), self.stranger(path, goes)?)));
         held.collect()
     }
 
     /// The same at `path` or inside it.
     #[optimize(size)]
-    pub(super) fn theirs_in(&self, path: &str) -> Result<Found> {
+    pub(super) fn theirs_in(&self, path: &str, goes: Goes) -> Result<Found> {
         let fs = self.turn.fs();
         if !is_folder(fs, path)? {
-            return Ok(self.theirs(std::iter::once(path)));
+            return Ok(self.theirs(std::iter::once(path), goes));
         }
         if self.order.origin.is_signed() && self.is_named(path) {
             return Ok(Found::new());
         }
-        let is_theirs = |path: &str| self.stranger(path).is_some();
+        let is_theirs = |path: &str| self.stranger(path, goes).is_some();
         let inside = picked_in(fs, &self.transfer, path, &[path], is_theirs)?;
-        Ok(self.theirs(inside.iter().map(String::as_str)))
+        Ok(self.theirs(inside.iter().map(String::as_str), goes))
     }
 
     /// Those of `found` that undo has no room for, folded.
@@ -142,9 +162,9 @@ impl Work<'_, '_> {
         for path in self.order.plan.named_from(at + 1) {
             // A signed script's folders have questions of their own.
             if self.order.origin.is_signed() {
-                found.extend(self.theirs(std::iter::once(path)));
+                found.extend(self.theirs(std::iter::once(path), Goes::Elsewhere));
             } else if !self.consent.is_refused(path) {
-                found.extend(self.theirs_in(path)?);
+                found.extend(self.theirs_in(path, Goes::Elsewhere)?);
             }
         }
         // Two steps may name one file.

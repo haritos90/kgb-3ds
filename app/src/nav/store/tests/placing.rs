@@ -2,7 +2,7 @@
 
 mod add_ons;
 mod by_hand;
-mod deeds;
+pub(super) mod deeds;
 mod every;
 mod guarded;
 mod pages;

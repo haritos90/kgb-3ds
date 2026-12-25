@@ -34,6 +34,8 @@ use crate::version::Version;
 
 mod theirs;
 
+use self::theirs::Goes;
+
 impl Order {
     /// What its row reads: its versions, and whether it updates.
     pub(super) fn versions(&self, noted: &Noted) -> Versions {
@@ -280,7 +282,7 @@ impl Work<'_, '_> {
         }
         let paths = || files.iter().map(|(_, to)| to).chain(folders);
         self.agree(into, paths())?;
-        let mut found = self.theirs(files.iter().map(|(_, to)| to).chain(&later).map(String::as_str));
+        let mut found = self.theirs(files.iter().map(|(_, to)| to).chain(&later).map(String::as_str), Goes::Away);
         if into.is_some() {
             self.drop_agreed(&mut found);
         }
@@ -396,7 +398,7 @@ impl Work<'_, '_> {
         }
         let source = self.source(path)?;
         self.agree(None, once(&source))?;
-        self.spare(at, self.theirs(once(source.as_str())))?;
+        self.spare(at, self.theirs(once(source.as_str()), Goes::Away))?;
         self.change(|ground, placed| ground.delete_file(&source, placed))
     }
 
@@ -420,8 +422,8 @@ impl Work<'_, '_> {
         }
         let touched = self.touched(from, &[from, to])?;
         self.agree(None, touched.iter())?;
-        let mut found = self.theirs_in(from)?;
-        found.extend(self.theirs(once(to)));
+        let mut found = self.theirs_in(from, Goes::Elsewhere)?;
+        found.extend(self.theirs(once(to), Goes::Away));
         self.spare(at, found)?;
         self.change(|ground, placed| ground.rename(from, to, placed))?;
         self.consent.filled(to);
@@ -454,7 +456,7 @@ impl Work<'_, '_> {
         let touched = self.touched(path, &[path])?;
         self.agree(None, touched.iter())?;
         if !is_signed {
-            self.spare(at, self.theirs_in(path)?)?;
+            self.spare(at, self.theirs_in(path, Goes::Away)?)?;
         }
         self.change(|ground, placed| ground.delete(path, placed))
     }

@@ -3,6 +3,7 @@
 use server::store::note::Origin;
 use server::store::sources::identity::StoreId;
 
+use super::placing::deeds::MOVED;
 use super::placing::{LANTERN, publish, question};
 use super::*;
 
@@ -61,6 +62,27 @@ fn an_app_installs_updates_and_goes_as_one_of_homebrew_does() {
     finish(&mut bench);
     assert_eq!(on_card(&bench, &place_of("Moth Radio")), None);
     assert_eq!(stands(&mut bench), [("Moth Radio".into(), Standing::Absent)]);
+}
+
+#[test]
+fn a_file_an_added_store_deletes_after_a_move_is_named_as_the_card_calls_it() {
+    for (test, [from, to, gone], path) in MOVED {
+        let steps = format!(
+            r#"{{"type":"move","old":"{from}","new":"{to}"}},{{"type":"deleteFile","file":"{gone}"}},{{"type":"mkdir","directory":"/3ds/moth"}}"#
+        );
+        let radio = Sold { scripts: format!(r#""a":[{steps}]"#), ..sold("Moth Radio") };
+        let mut bench = shop(&format!("added-moves-{test}"), &[radio]);
+        bench.app.sd.mkdirs("/saves").unwrap();
+        bench.app.sd.write_all(path, b"mine").unwrap();
+        option(&mut bench, "Install");
+        let sheet = prompt(&mut bench);
+        let named = format!("Deletes {}", server::paths::name(path));
+        assert_eq!((sheet.lines[0].text.as_str(), sheet.lines[0].tone), (named.as_str(), ui::model::Tone::Bad));
+        assert_eq!(value(&page(&mut bench), "Deletes"), Some(path));
+        answer(&mut bench, Key::Y);
+        finish(&mut bench);
+        assert_eq!((asked(&mut bench), on_card(&bench, path), on_card(&bench, gone)), (None, None, None), "{test}");
+    }
 }
 
 #[test]

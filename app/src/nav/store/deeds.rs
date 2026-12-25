@@ -7,7 +7,7 @@ use ui::Label;
 use ui::model::{FactGroup, Line, Pair, Tone};
 use ui::screens;
 
-use super::orders::{Offered, fills, footprint};
+use super::orders::{Gone, Offered, fills, footprint};
 use crate::language;
 use crate::nav::fact_page::{fact, toned_group};
 
@@ -122,6 +122,12 @@ impl Deed {
     }
 }
 
+impl Gone {
+    fn deed(&self) -> Deed {
+        if self.is_folder { Deed::Removes } else { Deed::Deletes }
+    }
+}
+
 /// A change to `path`, and where a moved file goes.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Change<'a> {
@@ -135,21 +141,25 @@ pub fn is_in_root(path: &str) -> bool {
     paths::parent(path) == "/"
 }
 
-/// The start-up and system files `plan` changes, worst first.
+/// The start-up and system files `offered` changes, worst first.
 #[optimize(size)]
-pub fn guarded(plan: &Plan) -> Vec<Change<'_>> {
+fn guarded<'a>(offered: &'a Offered, plan: &'a Plan) -> Vec<Change<'a>> {
     let effects = plan.effects();
+    // Deleted under the name that a move gave it.
+    let moved = |path: &str| offered.gone.iter().find(|gone| paths::is_same(&gone.path, path)).map(Gone::deed);
     let deed = |path: &str| {
         let is_start = place::is_start_file(path);
         let is_put = effects.iter().any(|effect| match effect {
             Effect::Covers(own) | Effect::Moves { to: own, .. } => paths::is_same(own, path),
             _ => false,
         });
-        match effects
-            .iter()
-            .find(|effect| matches!(effect, Effect::Deletes(own) | Effect::Removes(own) if paths::is_same(own, path)))
-        {
-            Some(Effect::Removes(_)) if !is_put => Deed::RemovesSystem,
+        let deleted = effects.iter().find_map(|effect| match effect {
+            Effect::Deletes(own) if paths::is_same(own, path) => Some(Deed::Deletes),
+            Effect::Removes(own) if paths::is_same(own, path) => Some(Deed::Removes),
+            _ => None,
+        });
+        match deleted.or_else(|| moved(path)) {
+            Some(Deed::Removes) if !is_put => Deed::RemovesSystem,
             Some(_) if !is_put && is_start => Deed::DeletesStart,
             Some(_) if !is_put => Deed::DeletesSystem,
             _ if is_start => Deed::Start,
@@ -163,14 +173,16 @@ pub fn guarded(plan: &Plan) -> Vec<Change<'_>> {
 }
 
 /// What `plan` does to the file `path`, placed by hand.
-fn taken<'a>(plan: &'a Plan, path: &'a str) -> Option<Change<'a>> {
+fn taken<'a>(offered: &'a Offered, plan: &'a Plan, path: &'a str) -> Option<Change<'a>> {
     let change = |deed, to| Some(Change { deed, path, to });
     if footprint(plan, path) {
         return change(Deed::Replaces, None);
     }
+    if offered.gone.iter().any(|gone| fills(&gone.path, path)) {
+        return change(Deed::Deletes, None);
+    }
     plan.effects().into_iter().find_map(|effect| match effect {
         Effect::Moves { from, to } if paths::is_same(from, path) => change(Deed::Moves, Some(to)),
-        Effect::Deletes(own) | Effect::Removes(own) if fills(own, path) => change(Deed::Deletes, None),
         _ => None,
     })
 }
@@ -184,10 +196,10 @@ fn unplaced(offered: &Offered) -> impl Iterator<Item = Change<'_>> {
 /// What a yes to `offered` among others has to name.
 pub fn named(offered: &Offered) -> Vec<Change<'_>> {
     let Some(plan) = offered.plan() else { return Vec::new() };
-    let warned = guarded(plan);
+    let warned = guarded(offered, plan);
     let is_told = |path: &str| warned.iter().any(|change| paths::is_same(change.path, path));
     let by_hand = offered.by_hand.iter().map(|file| file.path.as_str()).filter(|path| !is_told(path));
-    let taken: Vec<Change> = by_hand.filter_map(|path| taken(plan, path)).collect();
+    let taken: Vec<Change> = by_hand.filter_map(|path| taken(offered, plan, path)).collect();
     warned.into_iter().chain(unplaced(offered)).chain(taken).collect()
 }
 
@@ -199,12 +211,11 @@ fn changed<'a>(effect: Effect<'a>, offered: &Offered) -> Vec<Change<'a>> {
     let replaces = |path: &str| if has(&offered.lost, path) { Deed::Loses } else { Deed::Replaces };
     let one = |deed, path| vec![Change { deed, path, to: None }];
     match effect {
-        Effect::Deletes(path) | Effect::Removes(path) if has(&offered.absent, path) => Vec::new(),
+        // `gone` tells these by the card's names.
+        Effect::Deletes(_) | Effect::Removes(_) => Vec::new(),
         Effect::Covers(path) => one(if is_there(path) { replaces(path) } else { Deed::Writes }, path),
         Effect::Fills(path) if has(&offered.lost, path) => one(Deed::Loses, path),
         Effect::Fills(path) => one(Deed::Unpacks, path),
-        Effect::Deletes(path) => one(Deed::Deletes, path),
-        Effect::Removes(path) => one(Deed::Removes, path),
         Effect::Moves { from, to } => {
             let moved = Change { deed: Deed::Moves, path: from, to: Some(to) };
             is_there(to).then(|| Change { deed: replaces(to), path: to, to: None }).into_iter().chain([moved]).collect()
@@ -220,14 +231,15 @@ pub fn changes(offered: &Offered) -> Vec<Change<'_>> {
         Step::Install { package } => Some(Change { deed: Deed::Installs, path: name(package), to: None }),
         _ => None,
     });
-    let warned = guarded(plan);
+    let warned = guarded(offered, plan);
     let is_told = |change: &Change| {
         let is_deletion = matches!(change.deed, Deed::Deletes | Deed::Removes);
         let is_same = |own: &Change| own.deed <= Deed::RemovesSystem && paths::is_same(own.path, change.path);
         is_deletion && warned.iter().any(is_same)
     };
     let effects = plan.effects().into_iter().flat_map(|effect| changed(effect, offered));
-    let plain: Vec<Change> = effects.filter(|change| !is_told(change)).chain(packages).collect();
+    let gone = offered.gone.iter().map(|gone| Change { deed: gone.deed(), path: &gone.path, to: None });
+    let plain: Vec<Change> = gone.chain(effects).filter(|change| !is_told(change)).chain(packages).collect();
     let mut all: Vec<Change> = warned.into_iter().chain(unplaced(offered)).chain(plain).collect();
     all.sort_by_key(|change| change.deed);
     all

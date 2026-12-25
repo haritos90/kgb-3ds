@@ -81,7 +81,7 @@ pub(super) fn plan(lines: &[Line<'_>]) -> Plan {
 pub(super) fn order(app: &str, script: &str, lines: &[Line<'_>]) -> Order {
     let (version, released) = ("v1.0".into(), "2026-05-01".into());
     let (app, script, plan) = (app.into(), script.into(), plan(lines));
-    let (named, ids, called, is_step_back) = (Vec::new(), Vec::new(), Vec::new(), false);
+    let (named, gone, ids, called, is_step_back) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), false);
     Order {
         origin: Origin::Table,
         app,
@@ -90,6 +90,7 @@ pub(super) fn order(app: &str, script: &str, lines: &[Line<'_>]) -> Order {
         released,
         plan,
         named,
+        gone,
         agreed: Agreed::default(),
         ids,
         called,
@@ -224,7 +225,7 @@ impl Rig {
             named.borrow_mut().push(path.to_string());
             true
         });
-        order.named = named.into_inner();
+        (order.named, order.gone) = (named.into_inner(), order.plan.gone(|path| self.root.join(&path[1..]).is_dir()));
         self.start_unnamed(order)
     }
 

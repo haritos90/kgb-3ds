@@ -29,7 +29,8 @@ use server::titles::homebrew;
 use server::toast::Toast;
 use server::undo::{Allowance, Item, Kind};
 
-use super::orders::{Leaves, Left, Offer, Offered, Ready, Shared, Told, Trace, Wanted, fills, footprint, places};
+use super::orders::{Gone, Leaves, Left, Offer, Offered, Ready, Shared, Told, Trace, Wanted};
+use super::orders::{fills, footprint, places};
 use super::sheet::{Found, Need};
 use crate::app::StoreOpener;
 use crate::nav::Refusals;
@@ -236,18 +237,16 @@ impl Offered {
         }
         let effects = plan.as_ref().map_or_default(Plan::effects);
         let changed = effects.iter().flat_map(|effect| match *effect {
-            Effect::Covers(path) | Effect::Deletes(path) => [Some(path), None],
+            Effect::Covers(path) => [Some(path), None],
             Effect::Moves { from, to } => [Some(from), Some(to)],
             // A folder names none of the files in it.
-            Effect::Fills(path) if claims.fs.stat(path).is_ok_and(|found| !found.is_folder) => [Some(path), None],
-            Effect::Fills(_) | Effect::Removes(_) => [None, None],
+            Effect::Fills(path) | Effect::Deletes(path) if !is_folder(path) => [Some(path), None],
+            Effect::Fills(_) | Effect::Deletes(_) | Effect::Removes(_) => [None, None],
         });
         let there = changed.flatten().filter(|path| claims.fs.stat(path).is_ok()).map(Into::into).collect();
-        let deleted = effects.iter().filter_map(|effect| match *effect {
-            Effect::Deletes(path) | Effect::Removes(path) => Some(path),
-            _ => None,
-        });
-        let absent = deleted.filter(|path| claims.is_absent(path)).map(Into::into).collect();
+        let gone = plan.as_ref().map_or_default(|plan| plan.gone(is_folder)).into_iter();
+        let gone = gone.filter(|path| !claims.is_absent(path));
+        let gone = gone.map(|path| Gone { is_folder: is_folder(&path), path }).collect();
         let lost = claims.lost(&effects);
         let folders = claims.unplaced(wanted, &effects);
         let beside = if folders.is_empty() { Vec::new() } else { beside.to_vec() };
@@ -261,7 +260,7 @@ impl Offered {
             script,
             hosts: found,
             there,
-            absent,
+            gone,
             lost,
             agreed,
             has_undo,

@@ -28,6 +28,7 @@ fn ordered(opened: &Opened, at: usize) -> Result<Order> {
         released: release.released.clone(),
         plan: script.plan.clone()?,
         named: Vec::new(),
+        gone: Vec::new(),
         ids: Vec::new(),
         called: Vec::new(),
         agreed: Agreed::default(),

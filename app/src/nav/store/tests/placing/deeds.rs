@@ -1,5 +1,7 @@
 //! What a sheet tells of the files a script changes.
 
+use server::store::follow::Phase;
+
 use super::*;
 
 const PLAIN: [(&str, &[u8]); 1] = [("lantern.3dsx", b"new")];
@@ -77,6 +79,38 @@ fn only_what_the_card_has_is_named_as_deleted_and_in_red() {
     assert_eq!(red(&mut bench), named);
 }
 
+/// A move, a later deletion, and the file that goes.
+pub const MOVED: [(&str, [&str; 3], &str); 2] = [
+    ("file", ["/user.bin", "/tmp.bin", "/tmp.bin"], "/user.bin"),
+    ("folder", ["/saves", "/old", "/old/a.sav"], "/saves/a.sav"),
+];
+
+#[test]
+fn a_file_deleted_after_a_move_is_named_as_the_card_calls_it() {
+    for (test, [from, to, gone], path) in MOVED {
+        let steps = [step("move", &["old", from, "new", to]), step("deleteFile", &["file", gone])];
+        let mut bench = placed(&format!("store-moves-and-deletes-{test}"), &[with_steps(&steps)], &PLAIN);
+        bench.app.sd.mkdirs("/saves").unwrap();
+        bench.app.sd.write_all(path, b"mine").unwrap();
+        option(&mut bench, "Install");
+        assert_eq!(red_lines(&mut bench), [format!("Deletes {}", server::paths::name(path))]);
+        assert_eq!(red(&mut bench), [("Deletes".to_string(), path.to_string())]);
+        answer(&mut bench, Key::Y);
+        finish(&mut bench);
+        assert_eq!((asked(&mut bench), bench.app.store_runs()[0].look().phase), (None, Phase::Ended(Ok(()))));
+        assert_eq!([path, gone].map(|path| on_card(&bench, path)), [None, None], "{test}");
+    }
+}
+
+#[test]
+fn a_start_up_file_deleted_after_a_move_reads_as_deleted() {
+    let steps = [step("move", &["old", "/boot.firm", "new", "/x"]), step("deleteFile", &["file", "/x"])];
+    let mut bench = placed("store-moves-start", &[with_steps(&steps)], &PLAIN);
+    bench.app.sd.write_all("/boot.firm", b"luma").unwrap();
+    option(&mut bench, "Install");
+    assert_eq!(red_lines(&mut bench), ["Deletes a start-up file: boot.firm"]);
+}
+
 #[test]
 fn a_file_replaced_past_undo_is_red_and_one_undo_keeps_is_not() {
     let mine = "/3ds/mine.3dsx";
@@ -135,6 +169,7 @@ fn an_archive_over_a_folder_named_like_a_package_is_told() {
         }
         let (_, facts) = told(&mut bench);
         assert_eq!(value(&facts, "Unpacks into"), is_folder.then_some("/lamp.cia"), "{facts:?}");
+        assert_eq!(value(&facts, "Deletes folder"), None, "{facts:?}");
     }
 }
 

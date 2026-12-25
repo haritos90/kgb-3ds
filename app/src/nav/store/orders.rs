@@ -59,6 +59,13 @@ pub struct Wanted {
     pub is_running: bool,
 }
 
+/// What a script deletes, moved first or not.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Gone {
+    pub path: String,
+    pub is_folder: bool,
+}
+
 /// A script as a sheet offers it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Offered {
@@ -67,8 +74,8 @@ pub struct Offered {
     pub hosts: Vec<String>,
     /// What the card has where it changes a file.
     pub there: Vec<String>,
-    /// What it deletes, and the card does not have.
-    pub absent: Vec<String>,
+    /// What it deletes, by the card's present names.
+    pub gone: Vec<Gone>,
     /// Files it replaces that undo has no room for.
     pub lost: Vec<String>,
     /// What a yes lets its archives write over.
@@ -217,6 +224,7 @@ impl Offered {
             released: wanted.released.clone(),
             plan: self.plan()?.answered(answers),
             named: self.there.iter().chain(self.by_hand.iter().map(|file| &file.path)).cloned().collect(),
+            gone: self.gone.iter().map(|gone| gone.path.clone()).collect(),
             agreed: self.agreed.clone(),
             ids: wanted.ids.clone(),
             called: wanted.called.clone(),
