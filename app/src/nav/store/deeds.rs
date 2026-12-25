@@ -214,8 +214,8 @@ fn changed<'a>(effect: Effect<'a>, offered: &Offered) -> Vec<Change<'a>> {
         // `gone` tells these by the card's names.
         Effect::Deletes(_) | Effect::Removes(_) => Vec::new(),
         Effect::Covers(path) => one(if is_there(path) { replaces(path) } else { Deed::Writes }, path),
-        Effect::Fills(path) if has(&offered.lost, path) => one(Deed::Loses, path),
-        Effect::Fills(path) => one(Deed::Unpacks, path),
+        // A folder is never told as there.
+        Effect::Fills(path) => one(if is_there(path) { replaces(path) } else { Deed::Unpacks }, path),
         Effect::Moves { from, to } => {
             let moved = Change { deed: Deed::Moves, path: from, to: Some(to) };
             is_there(to).then(|| Change { deed: replaces(to), path: to, to: None }).into_iter().chain([moved]).collect()

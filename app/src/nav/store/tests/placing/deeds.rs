@@ -112,6 +112,24 @@ fn a_start_up_file_deleted_after_a_move_reads_as_deleted() {
 }
 
 #[test]
+fn an_archive_over_one_file_replaces_it() {
+    let mine = "/3ds/mine.nds";
+    let steps = [
+        download("a.zip", "/a.zip"),
+        step("extractFile", &["file", "/a.zip", "input", "^mine.nds", "output", mine]),
+        step("deleteFile", &["file", "/a.zip"]),
+    ];
+    let mut bench = placed("store-unpacks-over", &[with_steps(&steps)], &PLAIN);
+    let (new, facts) = told(&mut bench);
+    assert_eq!((new[1].as_str(), value(&facts, "Unpacks into")), ("Unpacks into /3ds/mine.nds", Some(mine)));
+    bench.press(Key::B);
+    bench.app.sd.write_all(mine, b"my own").unwrap();
+    let (over, facts) = told(&mut bench);
+    assert_eq!((over[0].as_str(), red_lines(&mut bench).len()), ("Replaces mine.nds", 0));
+    assert_eq!((value(&facts, "Replaces"), value(&facts, "Unpacks into")), (Some(mine), None));
+}
+
+#[test]
 fn a_file_replaced_past_undo_is_red_and_one_undo_keeps_is_not() {
     let mine = "/3ds/mine.3dsx";
     let app = with_steps(&[download("lantern.3dsx", mine)]);
