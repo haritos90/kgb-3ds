@@ -184,6 +184,21 @@ fn an_archive_over_a_folder_that_moves_after_asks_about_its_files() {
 }
 
 #[test]
+fn a_file_an_archive_covers_after_it_moved_is_named_before_the_run() {
+    let mine = "/user.bin";
+    let steps = [&[step("move", &["old", mine, "new", "/lamp/a.bin"])], &unpacks("^a.bin", "/lamp/a.bin")[..]].concat();
+    let archive = zip_of(&[("a.bin", b"new")]);
+    let mut bench = placed("store-moves-then-unpacks", &[with_steps(&steps)], &[PLAIN[0], ("a.zip", &archive)]);
+    bench.app.sd.write_all(mine, b"my own").unwrap();
+    told(&mut bench);
+    assert_eq!(red_lines(&mut bench), ["Deletes user.bin"]);
+    answer(&mut bench, Key::Y);
+    finish(&mut bench);
+    assert_eq!((asked(&mut bench), bench.app.store_runs()[0].look().phase), (None, Phase::Ended(Ok(()))));
+    assert_eq!((on_card(&bench, mine), on_card(&bench, "/lamp/a.bin").as_deref()), (None, Some(&b"new"[..])));
+}
+
+#[test]
 fn a_folder_is_never_named_as_replaced() {
     let aside = step("move", &["old", "/lamp", "new", "/lamp-old"]);
     let onto = step("move", &["old", LANTERN, "new", "/lamp"]);

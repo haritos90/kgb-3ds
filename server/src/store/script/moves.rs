@@ -104,7 +104,7 @@ impl Plan {
                 Step::Delete { path } if !scratches.contains(&folded(path)) => {
                     join(&mut gone, once(path.clone()).chain(self.before(at, path, false)).filter(is_file));
                 }
-                Step::Download { .. } | Step::Release { .. } | Step::Move { .. } => {
+                Step::Download { .. } | Step::Release { .. } | Step::Extract { .. } | Step::Move { .. } => {
                     let to = if let Step::Move { to, .. } = step { Some(to.as_str()) } else { step.makes() };
                     let Some(to) = to else { continue };
                     // What stood at `to` itself reads as replaced.
@@ -167,6 +167,14 @@ mod tests {
         // Kept elsewhere, or the script's own.
         assert!(gone(vec![relocate("/a", "/b"), fetch("/a"), relocate("/b", "/c")]).is_empty());
         assert!(gone(vec![fetch("/a"), delete("/a")]).is_empty());
+    }
+
+    #[test]
+    fn an_archive_onto_the_place_a_file_moved_to_takes_that_file() {
+        assert_eq!(gone(vec![relocate("/a", "/t/b"), unpack("/t/b")]), ["/a"]);
+        // What else an archive brings only the run knows.
+        assert!(gone(vec![relocate("/a", "/t/b"), unpack("/t/")]).is_empty());
+        assert!(gone(vec![relocate("/a", "/t/b"), unpack("/t")]).is_empty());
     }
 
     #[test]
