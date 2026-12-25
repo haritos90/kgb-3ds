@@ -10,6 +10,7 @@ from collections import defaultdict
 
 # Run with -I, Python leaves the tool's own folder off the path.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import call_sites
 import cia_read
 import elf_read
 import stack_rules
@@ -87,6 +88,7 @@ def build_callgraph(funcs, addr_to_name, stack_sizes, route_handlers):
     calls = defaultdict(set)
     direct_only = defaultdict(set)
     indirect = set()
+    error_drops = call_sites.error_drops(funcs, addr_to_name)
     for addr, fn in funcs.items():
         addr_to_name.setdefault(addr, fn.raw_name)
         frames[addr] = max(fn.frame_bytes, stack_sizes.get(addr, 0))
@@ -98,8 +100,12 @@ def build_callgraph(funcs, addr_to_name, stack_sizes, route_handlers):
             if tgt in addr_to_name and tgt != addr:
                 calls[addr].add(tgt)
                 direct_only[addr].add(tgt)
-        if fn.has_indirect and not stack_rules.is_trait_object_drop(addr_to_name[addr], fn):
-            indirect.add(addr)
+        for _, kinds, constants in call_sites.sites(fn):
+            calls[addr].update(constants & funcs.keys())
+            if kinds & {call_sites.ERROR, call_sites.UNKNOWN} or addr in error_drops and call_sites.METHOD in kinds:
+                calls[addr].update(error_drops - {addr})
+            if kinds & {call_sites.METHOD, call_sites.UNKNOWN} or call_sites.ERROR in kinds and not error_drops:
+                indirect.add(addr)
 
     def find_addrs(pred):
         return [a for a, n in addr_to_name.items() if a in frames and pred(n)]
@@ -368,8 +374,8 @@ def main(argv=None):
     if args.verbose:
         for line in report:
             print(line)
-        for name in stack_rules.misnamed_drops(funcs, addr_to_name):
-            print(f"  not the drop its name says, so it keeps every edge: {name}")
+    for name in stack_rules.misnamed_drops(funcs, addr_to_name):
+        print(f"check_stacks: note: not the drop its name says: {name}")
     if errors:
         for err in errors:
             print(f"check_stacks: FAIL: {err}", file=sys.stderr)

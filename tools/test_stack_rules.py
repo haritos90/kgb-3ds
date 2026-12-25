@@ -87,14 +87,15 @@ class TraitCallers(unittest.TestCase):
 class TraitObjectDrops(unittest.TestCase):
     """The compiler keeps any one name of merged functions."""
 
-    CODE = """
+    ENTRY = "  100104: e5911000 ldr r1, [r1]\n"
+    CODE = f"""
 00100000 <root>:
   100000: e24dd010 sub sp, sp, #16
   100004: eb00003d bl 100100 <drop>
 00100100 <drop>:
-  100100: e24dd010 sub sp, sp, #16
-  100104: e5911000 ldr r1, [r1]
-  10010c: e12fff31 blx r1
+  100100: e5914004 ldr r4, [r1, #4]
+{ENTRY}  10010c: e3510000 cmp r1, #0
+  100110: 112fff31 blxne r1
 00100200 <method>:
   100200: e24dd901 sub sp, sp, #16384
 """
@@ -104,26 +105,45 @@ class TraitObjectDrops(unittest.TestCase):
         "<alloc::rcs::arc::Arc<{}>>::drop_slow",
         "<alloc::rcs::rc::Rc<{}>>::drop_slow",
         "core::ptr::drop_glue::<alloc::boxed::Box<{}>>",
+        "core::ptr::drop_glue::<alloc::boxed::Box<{}, app::plat::Pool>>",
         "core::ptr::drop_glue::<core::option::Option<alloc::boxed::Box<{}>>>",
         "core::ptr::drop_glue::<core::option::Option<core::option::Option<alloc::boxed::Box<{}>>>>",
         "core::ptr::drop_glue::<alloc::rcs::arc::Arc<{}>>",
         "core::ptr::drop_glue::<alloc::rcs::rc::Rc<{}>>",
     )
+    WRITE = "core::ptr::drop_glue::<alloc::boxed::Box<dyn server::platform::fs::FileWrite>>"
+    # Names of code that may do more than drop a trait object.
+    OTHER_NAMES = (
+        "core::ptr::drop_glue::<server::storage::romfs::RomFs>",
+        "<alloc::rcs::arc::Arc<app::plat::poll::Poller>>::drop_slow",
+        "core::ptr::drop_glue::<(alloc::boxed::Box<dyn server::platform::fs::FileRead>, app::app::App)>",
+        "core::ptr::drop_glue::<alloc::boxed::Box<server::state::State>>",
+        "core::ptr::drop_glue::<core::pin::Pin<alloc::boxed::Box<dyn server::platform::fs::FileRead>>>",
+        "core::ptr::drop_glue::<alloc::rcs::arc::Weak<dyn server::platform::fs::Fs>>",
+        "core::ptr::drop_glue::<core::result::Result<alloc::boxed::Box<dyn server::platform::fs::FileRead>, ()>>",
+        "<alloc::boxed::Box<dyn core::ops::function::FnOnce<(server::http::reply::Out,)>> as core::ops::function::FnOnce<(server::http::reply::Out,)>>::call_once",
+        f"{WRITE} [clone .cold]",
+        f"<{WRITE} as server::Job>::run",
+    )
     METHODS = (
         "<app::plat::Plat as server::platform::titles::Titles>::tickets",
         "<server::music::mp3::Mp3 as server::music::decode::Decoder>::open",
     )
-
-    ENTRY = "  100104: e5911000 ldr r1, [r1]\n"
-    WRITE = "core::ptr::drop_glue::<alloc::boxed::Box<dyn server::platform::fs::FileWrite>>"
     # Bodies that call something else than a table's first entry.
     OTHER_CODE = (
         "  100104: e591101c ldr r1, [r1, #28]\n",
         "  100104: e59d1000 ldr r1, [sp]\n",
-        "  100104: e5911000 ldr r1, [r1]\n  100108: e594100c ldr r1, [r4, #12]\n",
-        "  100104: e5911000 ldr r1, [r1]\n  100108: e8940007 ldm r4, {r0-r2}\n",
-        "  100104: e5911000 ldr r1, [r1]\n  100108: e1c400d0 ldrd r0, [r4]\n",
-        "  100104: e5911000 ldr r1, [r1]\n  100108: eb00007c bl 100300 <other>\n",
+        "  100104: e591101c ldr r1, [r1, #28]\n  100108: 15941000 ldrne r1, [r4]\n",
+        *(
+            f"  100104: e5911000 ldr r1, [r1]\n  100108: {change}\n"
+            for change in (
+                "e594100c ldr r1, [r4, #12]",
+                "e8940007 ldm r4, {r0-r2}",
+                "e1c400d0 ldrd r0, [r4]",
+                "e0810392 umull r0, r1, r2, r3",
+                "eb00007c bl 100300 <other>",
+            )
+        ),
     )
 
     def names(self, name, method):
@@ -134,53 +154,45 @@ class TraitObjectDrops(unittest.TestCase):
         budgets = {"Main": 0x40000, "Worker::Standing": 0x2000}
         return check_stacks.analyze(elf_read.parse_disasm(code), self.names(name, method), {}, budgets, set())
 
-    def assert_over_budget(self, name, code=CODE):
+    def assert_over_budget(self, name, code):
         errors, _ = self.verdict(name, self.METHODS[0], code)
         self.assertTrue(any("stack budget exceeded: Standing" in error for error in errors), (name, code))
 
     def test_the_verdict_is_the_same_under_each_name_of_one_code(self):
-        for shape in self.SHAPES:
-            for method in self.METHODS:
-                verdicts = [self.verdict(shape.format(trait), method) for trait in self.TRAITS]
-                self.assertEqual(verdicts[0][0], [], shape)
-                self.assertEqual([each for each in verdicts if each != verdicts[0]], [], shape)
+        named = [shape.format(trait) for shape in self.SHAPES for trait in self.TRAITS]
+        for method in self.METHODS:
+            for name in (*named, *self.OTHER_NAMES):
+                self.assertEqual(self.verdict(name, method)[0], [], name)
 
-    def test_a_drop_with_more_to_run_may_still_call_a_method(self):
-        for name in (
-            "core::ptr::drop_glue::<server::storage::romfs::RomFs>",
-            "<alloc::rcs::arc::Arc<app::plat::poll::Poller>>::drop_slow",
-            "core::ptr::drop_glue::<(alloc::boxed::Box<dyn server::platform::fs::FileRead>, app::app::App)>",
-            "core::ptr::drop_glue::<alloc::boxed::Box<server::state::State>>",
-            "core::ptr::drop_glue::<core::pin::Pin<alloc::boxed::Box<dyn server::platform::fs::FileRead>>>",
-            "core::ptr::drop_glue::<alloc::rcs::arc::Weak<dyn server::platform::fs::Fs>>",
-            "core::ptr::drop_glue::<core::result::Result<alloc::boxed::Box<dyn server::platform::fs::FileRead>, ()>>",
-            "<alloc::boxed::Box<dyn core::ops::function::FnOnce<(server::http::reply::Out,)>> as core::ops::function::FnOnce<(server::http::reply::Out,)>>::call_once",
-            f"{self.WRITE} [clone .cold]",
-            f"<{self.WRITE} as server::Job>::run",
-        ):
-            self.assert_over_budget(name)
+    def test_a_call_of_a_method_counts_under_the_name_of_a_drop(self):
+        for name in (self.WRITE, self.OTHER_NAMES[0]):
+            for lines in self.OTHER_CODE:
+                self.assert_over_budget(name, self.CODE.replace(self.ENTRY, lines))
+            for call in ("blx r3", "blxeq r3", "blx lr", "bx r3"):
+                more = f"  100114: e594{'e' if 'lr' in call else '3'}00c ldr {call.split()[1]}, [r4, #12]\n  100118: e12fff33 {call}\n"
+                self.assert_over_budget(name, self.CODE.replace("00100200 <", f"{more}00100200 <"))
 
-    def test_another_body_under_the_name_of_a_drop_keeps_its_edges(self):
-        for lines in self.OTHER_CODE:
-            self.assert_over_budget(self.WRITE, self.CODE.replace(self.ENTRY, lines))
+    def test_a_drops_name_over_other_code_is_noted(self):
+        other = self.CODE.replace(self.ENTRY, self.OTHER_CODE[0])
+        for name in [shape.format(trait) for shape in self.SHAPES for trait in self.TRAITS]:
+            for code, noted in ((self.CODE, []), (other, [name])):
+                found = stack_rules.misnamed_drops(elf_read.parse_disasm(code), self.names(name, "x"))
+                self.assertEqual(found, noted, name)
+        for name in self.OTHER_NAMES:
+            self.assertEqual(stack_rules.misnamed_drops(elf_read.parse_disasm(other), self.names(name, "x")), [], name)
 
-    def test_a_drop_that_also_calls_its_allocator_keeps_its_edges(self):
-        name = "core::ptr::drop_glue::<alloc::boxed::Box<dyn server::platform::fs::FileWrite, app::plat::Pool>>"
-        for call in ("  100110: e5943000 ldr r3, [r4]\n  100114: e12fff33 blx r3\n", "  100110: e12fff13 bx r3\n"):
-            self.assert_over_budget(name, self.CODE.replace("00100200 <", f"{call}00100200 <"))
-
-    def test_the_verbose_output_names_a_drop_with_another_body(self):
-        for code, told in ((self.CODE, False), (self.CODE.replace(self.ENTRY, self.OTHER_CODE[0]), True)):
+    def test_the_note_needs_no_option(self):
+        for code, noted in ((self.CODE, False), (self.CODE.replace(self.ENTRY, self.OTHER_CODE[0]), True)):
             out = io.StringIO()
             with (
                 mock.patch("elf_read.read_nm", return_value=(self.names(self.WRITE, self.METHODS[0]), {})),
                 mock.patch("elf_read.read_objdump", return_value=code),
-                mock.patch("elf_read.Elf32", return_value=mock.Mock(stack_sizes=dict)),
+                mock.patch("elf_read.Elf32", return_value=mock.Mock(stack_sizes=dict, section_bytes=lambda name: None)),
                 contextlib.redirect_stdout(out),
                 contextlib.redirect_stderr(io.StringIO()),
             ):
-                check_stacks.main(["--elf", __file__, "--verbose"])
-            self.assertEqual(f"not the drop its name says, so it keeps every edge: {self.WRITE}" in out.getvalue(), told)
+                check_stacks.main(["--elf", __file__])
+            self.assertEqual(f"note: not the drop its name says: {self.WRITE}" in out.getvalue(), noted)
 
 
 class ClosureRules(unittest.TestCase):

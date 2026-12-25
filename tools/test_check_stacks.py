@@ -61,7 +61,7 @@ class DisasmAndStackSizes(unittest.TestCase):
         funcs = elf_read.parse_disasm(disasm)
         self.assertEqual(funcs[0x100000].frame_bytes, 36 + 4 + 24 + 856 + 9216)
         self.assertEqual(funcs[0x100000].direct_calls, {0x10005C})
-        self.assertTrue(funcs[0x100000].has_indirect)
+        self.assertTrue(funcs[0x100000].code)
         self.assertEqual(funcs[0x10005C].frame_bytes, 4 + 16)
         # Intra-function branch back to offset +0 is a loop, not a tail call.
         self.assertEqual(funcs[0x10005C].tail_branches, set())

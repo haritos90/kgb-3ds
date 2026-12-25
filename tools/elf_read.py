@@ -45,7 +45,6 @@ COND_RE = r"(?:eq|ne|cs|hs|cc|lo|mi|pl|vs|vc|hi|ls|ge|lt|gt|le|al)?"
 BL_OP_RE = re.compile(rf"^bl(?:x)?{COND_RE}$")
 B_OP_RE = re.compile(rf"^b{COND_RE}$")
 DYN_SP_RE = re.compile(r"^sp,\s*sp,\s*(?:r\d+|sl|fp|ip|lr)\b")
-FIRST_WORD_RE = re.compile(r"^(\w+), \[(?!sp|pc)\w+\]$")
 PRE_DEC_SP_RE = re.compile(r"\[sp,\s*#-([^\]]+)\]!")
 LDR_PC_RE = re.compile(r"^(r\d+|sl|fp|ip|lr),\s*\[pc(?:,\s*#(-?[^]]+))?\]")
 COMMENT_ADDR_RE = re.compile(r"[@;]\s*(?:0x)?([0-9a-f]+)")
@@ -83,9 +82,9 @@ class FunctionDisasm:
     frame_bytes: int = 0
     direct_calls: set[int] = field(default_factory=set)
     tail_branches: set[int] = field(default_factory=set)
-    has_indirect: bool = False
-    # Per call through a register: loaded from offset 0?
-    pointer_calls: list[bool] = field(default_factory=list)
+    # Kept only for a function that calls through a register.
+    code: list[tuple[int, str, str]] = field(default_factory=list)
+    pointer_calls: list | None = None
     dynamic_sp: list[str] = field(default_factory=list)
     svcs: list[int] = field(default_factory=list)
     v7_ops: list[str] = field(default_factory=list)
@@ -355,19 +354,6 @@ def _vpush_bytes(body):
     return total
 
 
-def _follow_first_words(op, args, held, pointer_calls):
-    """Keeps in `held` the registers whose last write loaded a word at offset 0."""
-    loaded = FIRST_WORD_RE.match(args) if op == "ldr" else None
-    if op.startswith(("blx", "bx")) and args in REG_NUMS and args != "lr":
-        pointer_calls.append(args in held)
-    if BL_OP_RE.match(op) or op.startswith(("ldrd", "ldrexd", "ldm", "pop")):
-        held.clear()
-    elif op != "cmp":
-        held.difference_update(re.findall(r"\w+", args))
-    if loaded:
-        held.add(loaded.group(1))
-
-
 def is_armv7_only(op):
     """True when ARM/Thumb mnemonic `op` is unavailable on ARMv6K."""
     base = op.split(".")[0].lower()
@@ -386,11 +372,13 @@ def parse_disasm(text):
     vfp_push = 0
     str_push = 0
     sub_sum = 0
-    held = set()
+    code = []
+    calls_register = False
 
     def finish():
         if cur is not None:
             cur.frame_bytes = gp_push + vfp_push + str_push + sub_sum
+            cur.code = code if calls_register else []
 
     for line in text.splitlines():
         fm = FN_RE.match(line)
@@ -400,7 +388,7 @@ def parse_disasm(text):
             cur = FunctionDisasm(addr=addr, raw_name=fm.group(2))
             funcs[addr] = cur
             gp_push = vfp_push = str_push = sub_sum = 0
-            held.clear()
+            code, calls_register = [], False
             continue
         if cur is None:
             continue
@@ -422,7 +410,8 @@ def parse_disasm(text):
             cur.v7_ops.append(line.strip())
 
         op_low = op.split(".")[0].lower()
-        _follow_first_words(op_low, args, held, cur.pointer_calls)
+        code.append((ins_addr, op_low, args))
+        calls_register |= args in REG_NUMS and (op_low.startswith("blx") or op_low.startswith("bx") and args != "lr")
         if op_low == "svc":
             try:
                 cur.svcs.append(int(args.lstrip("#"), 0))
@@ -462,8 +451,6 @@ def parse_disasm(text):
                 tgt = int(bm.group(1), 16)
                 cur.direct_calls.add(tgt)
                 cur.call_sites.append((ins_addr, tgt))
-            elif op_low.startswith("blx"):
-                cur.has_indirect = True
         elif B_OP_RE.match(op_low):
             bm = BRANCH_ADDR_RE.match(args)
             if bm:

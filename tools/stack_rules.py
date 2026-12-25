@@ -3,6 +3,8 @@
 import os
 import re
 
+import call_sites
+
 TRAMPOLINE_OVERHEAD = 2048
 DEFAULT_MAX_RATIO = 0.75
 DEFAULT_MAX_FRAME = 16384
@@ -177,15 +179,10 @@ TRAIT_OBJECT_DROP_RE = re.compile(
 )
 
 
-def is_trait_object_drop(name, fn):
-    """Whether `name` is that of a trait object's drop and `fn` calls only a table's first entry."""
-    return TRAIT_OBJECT_DROP_RE.fullmatch(name) is not None and fn.pointer_calls == [True]
-
-
 def misnamed_drops(funcs, names):
-    """The callers through a pointer named as such a drop whose code is another."""
-    callers = [(names.get(addr, fn.raw_name), fn) for addr, fn in sorted(funcs.items()) if fn.has_indirect]
-    return [n for n, fn in callers if TRAIT_OBJECT_DROP_RE.fullmatch(n) and not is_trait_object_drop(n, fn)]
+    """The functions named as a trait object's drop whose code calls something else."""
+    named = [(name, funcs[addr]) for addr, name in sorted(names.items()) if addr in funcs and TRAIT_OBJECT_DROP_RE.fullmatch(name)]
+    return [name for name, fn in named if any(kinds != {call_sites.DROP} for _, kinds, _ in call_sites.sites(fn))]
 
 
 def is_above_platform(name):
