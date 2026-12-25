@@ -13,6 +13,8 @@ use super::{hint, keys};
 
 /// A search that finds several apps of the Store's samples.
 const QUERY: &str = "em";
+/// A search that finds two songs of the album.
+const SONGS: &str = "la";
 const NAME: &str = "Quarry Hunters 4 Ultimate (Europe) [Decrypted].cia";
 /// The most characters of a file's name.
 const NAME_CHARS: usize = 255;
@@ -35,6 +37,27 @@ fn found() -> TopScreen {
     let mut top = over(store::tops(), "store-list-search");
     if let Top::Store(list) = &mut top.body {
         list.rows.cursor = Some(0);
+    }
+    top
+}
+
+/// The packages a search finds, the first under the cursor.
+fn packages() -> TopScreen {
+    let mut top = over(search::tops(), "browse-search");
+    if let Top::Files(list) = &mut top.body {
+        list.rows.cursor = Some(0);
+    }
+    top
+}
+
+/// The album's songs that `SONGS` finds.
+fn heard() -> TopScreen {
+    let mut top = over(music::tops(), "music-list");
+    if let Top::Files(list) = &mut top.body {
+        list.rows.rows.retain(|song| song.name.to_lowercase().contains(SONGS));
+        (list.rows.cursor, list.rows.total) = (Some(0), list.rows.rows.len());
+        list.search = SONGS.to_string();
+        list.summary = super::super::language().locale().counted(Label::CountSongs, list.rows.total);
     }
     top
 }
@@ -89,7 +112,9 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
     vec![
         ("store-typing", found()),
         ("store-typing-empty", over(store::tops(), "store-list")),
+        ("titles-list-typing", over(search::tops(), "titles-list-search")),
         ("titles-list-typing-none", over(search::tops(), "titles-list-search-none")),
+        ("browse-typing-search", packages()),
         ("browse-typing-long", over(search::tops(), "browse-search-long")),
         ("browse-typing-name", naming()),
         ("browse-typing-middle", naming()),
@@ -99,6 +124,7 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
         ("browse-typing-folder", over(browse::tops(), "browse")),
         ("browse-typing-path", over(browse::tops(), "browse")),
         ("home-typing-link", over(home::tops(), "home")),
+        ("music-typing-search", heard()),
         ("music-typing-playlist", over(music::tops(), "music-playlists")),
         ("store-typing-held", found()),
         ("store-typing-pressed", found()),
@@ -111,7 +137,9 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
     vec![
         ("store-typing", on(Tab::Store, searching(QUERY))),
         ("store-typing-empty", on(Tab::Store, searching(""))),
+        ("titles-list-typing", on(Tab::Titles, searching("an"))),
         ("titles-list-typing-none", on(Tab::Titles, searching("zebra"))),
+        ("browse-typing-search", on(Tab::Files, searching("cia"))),
         ("browse-typing-long", on(Tab::Files, searching("island villa new day europe cia"))),
         ("browse-typing-name", on(Tab::Files, renaming(end - ".cia".len()))),
         ("browse-typing-middle", on(Tab::Files, renaming("Quarry Hunters 4".len()))),
@@ -121,6 +149,7 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         ("browse-typing-folder", on(Tab::Files, board("", Label::KeyboardFolderName, NAME_CHARS))),
         ("browse-typing-path", on(Tab::Files, board("/roms/gba", Label::KeyboardFolderPath, LINK_BYTES))),
         ("home-typing-link", on(Tab::Home, linking())),
+        ("music-typing-search", on(Tab::Music, searching(SONGS))),
         ("music-typing-playlist", on(Tab::Music, board("", Label::KeyboardPlaylistName, 64))),
         ("store-typing-held", on(Tab::Store, holding(Keyboard { keyboards: vec![test_keys()], ..searching(QUERY) }))),
         ("store-typing-pressed", on(Tab::Store, Keyboard { pressed: Some(Spot::Clear), ..searching(QUERY) })),
