@@ -458,6 +458,7 @@ class AnalysisChecks(unittest.TestCase):
         with (
             mock.patch("elf_read.read_nm", return_value=({}, {})),
             mock.patch("elf_read.read_objdump", return_value=""),
+            contextlib.redirect_stdout(io.StringIO()),
             contextlib.redirect_stderr(buf),
         ):
             rc = check_stacks.main(["--elf", elf_path, "--root", ROOT])
@@ -473,6 +474,7 @@ class AnalysisChecks(unittest.TestCase):
         with (
             mock.patch("elf_read.read_nm", return_value=({0x100000: "app::main"}, {})),
             mock.patch("elf_read.read_objdump", return_value=one_fn),
+            contextlib.redirect_stdout(io.StringIO()),
             contextlib.redirect_stderr(buf2),
         ):
             rc2 = check_stacks.main(["--elf", elf_path, "--root", ROOT])
