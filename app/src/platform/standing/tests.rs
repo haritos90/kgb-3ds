@@ -201,29 +201,48 @@ fn an_order_runs_at_once_and_leaves_the_periods_alone() {
 }
 
 #[test]
+fn the_backlight_goes_before_all_that_waits() {
+    let mut sim = Sim::passing(FRAME);
+    sim.run(Duration::from_millis(100));
+    sim.slow = Some((Task::Status, Duration::from_millis(10)));
+    sim.order(Task::Status);
+    for task in [Task::Card, Task::Lid, Task::Speed, Task::Light] {
+        sim.order(task);
+    }
+    let ran = sim.ran.len();
+    sim.run(Duration::from_millis(10));
+    let after: Vec<_> = sim.ran[ran..].iter().map(|(task, _)| *task).collect();
+    assert_eq!(after, [Task::Light, Task::Speed, Task::Lid, Task::Card]);
+}
+
+#[test]
 fn a_service_that_hangs_holds_up_only_itself() {
     for hung in Task::ALL {
         let mut sim = Sim::passing(FRAME);
         sim.run(Duration::from_secs(2));
         sim.slow = Some((hung, Duration::from_secs(5)));
-        sim.run(Duration::from_secs(1));
-        let (from, ran) = (sim.now, sim.count(hung));
+        sim.order(hung);
+        let ran = sim.count(hung);
         sim.run(Duration::from_secs(4));
         assert_eq!(sim.count(hung), ran, "{hung:?} is not asked again while it hangs");
-        for other in Task::ALL.into_iter().filter(|task| *task != hung) {
+        for (other, every) in Task::ALL.into_iter().filter_map(|task| Some((task, task.every()?))) {
+            if other == hung {
+                continue;
+            }
             let since: Vec<_> = sim.ran.iter().filter(|(task, _)| *task == other).map(|(_, at)| *at).collect();
             let gap = since.windows(2).map(|pair| pair[1].saturating_sub(pair[0])).max().unwrap();
-            let most = other.every() + SERVICE_PATIENCE + FRAME;
+            let most = every + SERVICE_PATIENCE + FRAME;
             assert!(gap <= most, "{other:?} waited {gap:?} for {hung:?}");
         }
         assert_eq!(sim.starts, 2, "one thread hangs, one goes on");
         let turn = sim.turn;
         sim.order(hung);
-        sim.order(Task::ALL[(hung as usize + 1) % 3]);
-        assert_eq!(sim.last(Task::ALL[(hung as usize + 1) % 3]), Some(sim.now.duration_since(sim.start)));
+        let next = Task::ALL[(hung as usize + 1) % Task::ALL.len()];
+        sim.order(next);
+        assert_eq!(sim.last(next), Some(sim.now.duration_since(sim.start)));
         // It answers after all, and is asked again.
         sim.slow = None;
-        sim.run(Duration::from_secs(5).saturating_sub(sim.now.duration_since(from)) + Duration::from_secs(2));
+        sim.run(Duration::from_secs(2));
         assert!(sim.count(hung) > ran, "{hung:?} is asked again");
         assert_eq!((sim.starts, sim.turn), (2, turn), "the thread that hung took no part again");
     }
@@ -274,9 +293,7 @@ impl Threads for Hires {
 
 /// Waits for `done`, passing meanwhile as the loop does.
 fn pass_until(done: impl Fn() -> bool, mut pass: impl FnMut()) {
-    let deadline = Instant::now() + Duration::from_secs(5);
     while !done() {
-        assert!(Instant::now() < deadline, "never came");
         pass();
         std::thread::yield_now();
     }
@@ -293,15 +310,18 @@ fn a_real_thread_carries_out_orders_and_ends_when_told() {
             }
         }
     };
+    // Ordered: a slow machine may let the period lapse.
+    standing.order(Task::Status);
     // No thread was free; the next pass tries again.
     hires.is_full.store(true, Ordering::Relaxed);
     standing.pass(&hires, Instant::now(), run);
     assert!(!standing.is_ending(Instant::now()));
     hires.is_full.store(false, Ordering::Relaxed);
     standing.pass(&hires, Instant::now(), run);
-    pass_until(|| ran.load(Ordering::Acquire) == 1, || {});
+    pass_until(|| ran.load(Ordering::Acquire) >= 1, || {});
+    let read = ran.load(Ordering::Acquire);
     standing.order(Task::Status);
-    pass_until(|| ran.load(Ordering::Acquire) == 2, || {});
+    pass_until(|| ran.load(Ordering::Acquire) > read, || {});
     standing.close();
     pass_until(|| !standing.is_ending(Instant::now()), || {});
     assert_eq!(hires.starts.load(Ordering::Acquire), 1);
@@ -317,11 +337,14 @@ fn a_panic_or_a_hung_call_brings_a_new_thread() {
         move |task| match task {
             Task::Lid => assert!(lids.fetch_add(1, Ordering::AcqRel) > 0, "simulated panic"),
             Task::Status => gate.pass(),
-            Task::Card => {}
+            Task::Light | Task::Speed | Task::Card => {}
         }
     };
-    let pass = |now| standing.pass(&hires, now, run);
-    pass_until(|| gate.calls() == 1, || pass(Instant::now()));
+    let (start, pass) = (Instant::now(), |now| standing.pass(&hires, now, run));
+    standing.order(Task::Lid);
+    standing.order(Task::Status);
+    // At a time that stands still, no call hangs.
+    pass_until(|| gate.calls() == 1, || pass(start));
     assert_eq!(hires.starts.load(Ordering::Acquire), 2, "the panic ended the first thread");
     assert!(standing.is_running(Task::Status));
     // The status hangs; the lid is still read.

@@ -1,11 +1,13 @@
 //! What the screens ask of the console beyond `System`.
 
 mod away;
+mod backlight;
 mod camera;
 mod card;
 mod diag;
 mod led;
 mod memory;
+mod relay;
 mod standing;
 mod status;
 
@@ -29,11 +31,13 @@ use server::titles::listing::Listing;
 use ui::model::{Facts, Icon};
 
 pub use self::away::{Away, Behind};
+pub use self::backlight::Backlight;
 pub use self::camera::{Camera, Ended, HEIGHT, PIXELS, Picture, Recoveries, WIDTH, luminance};
 pub use self::card::{CardRead, CardWatcher, Inserted, Meta, Slot};
 pub use self::diag::{Fact, Fixed, Gyro, Known, MotionReading, PadReading, Panels, Raw, Section, Slow};
 pub use self::led::{Glow, Led, PATTERN_BYTES, Pattern};
 pub use self::memory::{Areas, Memory, application_area, installed_ram};
+pub use self::relay::{Answer, Relay};
 pub use self::standing::{Standing, Task};
 pub use self::status::{StatusSampler, StatusSnapshot, Wants};
 

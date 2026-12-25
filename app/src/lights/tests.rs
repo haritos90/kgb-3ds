@@ -1,5 +1,6 @@
 mod jump;
 mod launch;
+mod orders;
 mod pocket;
 mod restart;
 mod serving;
@@ -48,6 +49,8 @@ struct Console {
     /// Every backlight and dimming call, in order.
     calls: Vec<Call>,
     fails: bool,
+    /// Whether the last order failed, not told yet.
+    answer: Option<bool>,
     allowed: Allowed,
     relit: usize,
     lid_refreshed: usize,
@@ -75,6 +78,7 @@ impl Console {
             lit: true,
             calls: Vec::new(),
             fails: false,
+            answer: None,
             allowed: Allowed { home: true, sleep: true },
             relit: 0,
             lid_refreshed: 0,
@@ -96,13 +100,16 @@ impl Console {
 }
 
 impl Shell for Console {
-    fn backlight(&mut self, on: bool) -> io::Result<()> {
+    fn order_light(&mut self, on: bool) {
         self.calls.push(Call::Backlight(on));
-        if self.fails {
-            return Err(io::ErrorKind::Other.into());
+        if !self.fails {
+            self.lit = on;
         }
-        self.lit = on;
-        Ok(())
+        self.answer = Some(self.fails);
+    }
+
+    fn take_light_answer(&mut self) -> Option<io::Result<()>> {
+        self.answer.take().map(|fails| if fails { Err(io::ErrorKind::Other.into()) } else { Ok(()) })
     }
 
     fn is_lid_open(&mut self, _now: Instant) -> bool {
@@ -224,17 +231,17 @@ impl Bench {
         if self.lights.begin_frame(&mut self.console, &state, (input, now), || power) {
             return true;
         }
-        self.lights.wake_by_press(&mut self.console, &state, input.wakes);
-        self.lights.dim_when_idle(&mut self.console, &state, now, (self.idle_after, false));
+        self.lights.wake_by_press(&mut self.console, input.wakes);
+        self.lights.dim_when_idle(&mut self.console, now, (self.idle_after, false));
         self.lights.guard_work(&mut self.console, self.work, now);
-        self.lights.fade(&mut self.console, &state);
+        self.lights.fade(&mut self.console);
         false
     }
 
     /// Asks for dark screens, as SELECT or the web page.
     fn darken(&mut self) {
-        let (now, state) = (self.console.now, self.state.clone());
-        self.lights.darken(&mut self.console, &state, now);
+        let now = self.console.now;
+        self.lights.darken(&mut self.console, now);
     }
 
     /// `count` frames without input.
@@ -298,16 +305,6 @@ fn the_backlight_is_asked_again_after_lighting_and_on_a_press() {
 }
 
 #[test]
-fn a_failed_backlight_call_is_logged_and_dark_screens_stay_dark() {
-    let mut bench = Bench::new(&Settings::default());
-    bench.console.fails = true;
-    let state = bench.state.clone();
-    bench.lights.light(&mut bench.console, &state, false);
-    let failed = io::Error::from(io::ErrorKind::Other);
-    assert!(bench.lights.is_lit() && bench.has_logged(&Note::screens_off_failed(&failed)));
-}
-
-#[test]
 fn idle_screens_go_dark_and_a_key_lights_them() {
     let settings = Settings { screens_off: ScreensOff::OneMinute, ..Settings::default() };
     let mut bench = Bench::new(&settings);
@@ -322,11 +319,10 @@ fn idle_screens_go_dark_and_a_key_lights_them() {
     bench.fade_out();
     assert!(bench.lights.is_dark() && !bench.console.lit);
     assert_eq!(bench.lights.wait(false), Wait::Sleep(DARK_STEP));
-    let state = bench.state.clone();
     // The waking press does nothing else.
-    assert!(bench.lights.wake_by_press(&mut bench.console, &state, true));
+    assert!(bench.lights.wake_by_press(&mut bench.console, true));
     assert!(bench.lights.is_lit() && bench.console.lit && bench.console.relit == 1);
-    assert!(!bench.lights.wake_by_press(&mut bench.console, &state, true));
+    assert!(!bench.lights.wake_by_press(&mut bench.console, true));
     assert_eq!(left(&bench), Some(after));
     bench.later(after.saturating_sub(MOMENT));
     bench.frame(NO_INPUT, None);
@@ -383,8 +379,7 @@ fn only_an_exit_from_lit_screens_fades() {
     let mut bench = Bench::new(&Settings::default());
     assert_eq!(bench.lights.exit_fade(true).map(|fade| fade.len()), Some(EXIT_FADE_FRAMES as usize));
     assert!(bench.lights.exit_fade(false).is_none(), "the system closed the app");
-    let state = bench.state.clone();
-    bench.lights.light(&mut bench.console, &state, false);
+    bench.lights.light(&mut bench.console, false);
     assert!(bench.lights.exit_fade(true).is_none(), "dark by choice");
     let mut lidded = Bench::new(&Settings::default());
     lidded.work = SERVING_UNDER_LID;
@@ -431,8 +426,7 @@ fn going_dark_eases_the_picture_to_black_before_the_backlight_goes_off() {
     assert_eq!(bench.console.calls, faded);
     assert!(bench.lights.is_dark() && !bench.console.lit);
     // Waking stays instant.
-    let state = bench.state.clone();
-    assert!(bench.lights.wake_by_press(&mut bench.console, &state, true));
+    assert!(bench.lights.wake_by_press(&mut bench.console, true));
     assert_eq!(bench.console.calls.last(), Some(&Call::Backlight(true)));
 }
 

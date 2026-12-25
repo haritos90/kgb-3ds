@@ -11,6 +11,10 @@ use crate::period::{LID_EVERY, POLL, SERVICE_PATIENCE, UNWATCHED};
 /// What the thread asks the console, one by one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Task {
+    /// Sends the ordered backlight.
+    Light,
+    /// Sends the ordered speed.
+    Speed,
     Lid,
     Status,
     Card,
@@ -18,13 +22,14 @@ pub enum Task {
 
 impl Task {
     /// The first one due goes first.
-    const ALL: [Task; 3] = [Task::Lid, Task::Status, Task::Card];
+    const ALL: [Task; 5] = [Task::Light, Task::Speed, Task::Lid, Task::Status, Task::Card];
 
-    /// How often it runs; whole multiples share a wake.
-    const fn every(self) -> Duration {
+    /// How often it runs unasked; whole multiples share a wake.
+    const fn every(self) -> Option<Duration> {
         match self {
-            Task::Lid => LID_EVERY,
-            Task::Status | Task::Card => POLL,
+            Task::Light | Task::Speed => None,
+            Task::Lid => Some(LID_EVERY),
+            Task::Status | Task::Card => Some(POLL),
         }
     }
 }
@@ -129,19 +134,22 @@ impl Plan {
             if entry.is_running {
                 continue;
             }
-            let is_due = !is_unwatched && entry.next <= now;
-            if is_due || entry.is_ordered {
-                if is_due {
-                    entry.next = following(entry.next, task.every(), now);
+            let every = task.every().filter(|_| !is_unwatched);
+            let due = every.filter(|_| entry.next <= now);
+            if due.is_some() || entry.is_ordered {
+                if let Some(every) = due {
+                    entry.next = following(entry.next, every, now);
                 }
                 (entry.is_ordered, entry.is_running) = (false, true);
                 self.call = Some((task, now));
                 return Step::Run(task);
             }
-            let left = entry.next.saturating_duration_since(now);
-            rest = Some(rest.map_or(left, |rest| rest.min(left)));
+            if every.is_some() {
+                let left = entry.next.saturating_duration_since(now);
+                rest = Some(rest.map_or(left, |rest| rest.min(left)));
+            }
         }
-        if self.is_closing { Step::End } else { Step::Rest(rest.filter(|_| !is_unwatched)) }
+        if self.is_closing { Step::End } else { Step::Rest(rest) }
     }
 
     /// The call of `task` returned; true if another thread waits.

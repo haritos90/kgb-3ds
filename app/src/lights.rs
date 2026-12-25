@@ -23,8 +23,10 @@ const UNDER_A_LID: Buttons = Buttons::L.union(Buttons::R).union(Buttons::ZL).uni
 
 /// What the lights ask of the console.
 pub trait Shell {
-    /// Turns both backlights on or off.
-    fn backlight(&mut self, is_on: bool) -> io::Result<()>;
+    /// Orders both backlights on or off, without waiting.
+    fn order_light(&mut self, is_on: bool);
+    /// How the newest order ended, told once.
+    fn take_light_answer(&mut self) -> Option<io::Result<()>>;
     /// Open unless the last read said closed; reads when due.
     fn is_lid_open(&mut self, now: Instant) -> bool;
     /// The next look schedules a background lid read.
@@ -131,12 +133,23 @@ pub fn opens_lid(down: Buttons, held: Buttons) -> bool {
     !((down | held) - UNDER_A_LID).is_empty()
 }
 
+/// An order of the backlight that may still fail.
+struct Ordered {
+    is_on: bool,
+    /// The lid's orders are made again, unlogged.
+    is_logged: bool,
+    /// `is_dark` and `is_lid_dark` as they were.
+    before: (bool, bool),
+}
+
 /// The screens: lit, dark by choice, or under the lid.
 pub struct Lights {
     /// Off by SELECT, by idling, or by asking.
     is_dark: bool,
     /// Off under a closed lid while work keeps it awake.
     is_lid_dark: bool,
+    /// Taken for done, until its answer says otherwise.
+    ordered: Option<Ordered>,
     is_sleep_allowed: bool,
     /// The backlight is asked for again then.
     due: Option<Instant>,
@@ -166,6 +179,7 @@ impl Lights {
         Lights {
             is_dark: false,
             is_lid_dark: false,
+            ordered: None,
             is_sleep_allowed: true,
             due: Some(now + LIGHT_AGAIN),
             pressed: now,
@@ -211,17 +225,31 @@ impl Lights {
     }
 
     /// Turns the screens on or off, ending any fade.
-    pub fn light(&mut self, shell: &mut impl Shell, state: &State, is_on: bool) {
+    pub fn light(&mut self, shell: &mut impl Shell, is_on: bool) {
         self.fading = None;
-        match shell.backlight(is_on) {
-            Ok(()) if is_on => {
-                self.is_dark = false;
-                self.relit(shell);
-            }
-            Ok(()) => self.is_dark = true,
-            Err(error) => {
-                state.log(if is_on { Note::screens_on_failed(&error) } else { Note::screens_off_failed(&error) });
-            }
+        self.order(shell, is_on, true);
+        self.is_dark = !is_on;
+        if is_on {
+            self.relit(shell);
+        }
+    }
+
+    /// Orders the backlight; the caller then notes the new state.
+    fn order(&mut self, shell: &mut impl Shell, is_on: bool, is_logged: bool) {
+        // Orders not answered yet fail together.
+        let before = self.ordered.take().map_or((self.is_dark, self.is_lid_dark), |ordered| ordered.before);
+        self.ordered = Some(Ordered { is_on, is_logged, before });
+        shell.order_light(is_on);
+    }
+
+    /// Takes a failed order back, and logs it.
+    fn heed_light_answer(&mut self, shell: &mut impl Shell, state: &State) {
+        let Some(answer) = shell.take_light_answer() else { return };
+        let (Some(ordered), Err(error)) = (self.ordered.take(), answer) else { return };
+        (self.is_dark, self.is_lid_dark) = ordered.before;
+        if ordered.is_logged {
+            let note = if ordered.is_on { Note::screens_on_failed } else { Note::screens_off_failed };
+            state.log(note(&error));
         }
     }
 
@@ -245,7 +273,8 @@ impl Lights {
         (input, now): (Input, Instant),
         take_power: impl FnOnce() -> Option<Power>,
     ) -> bool {
-        self.keep_lit(shell, state, input, now);
+        self.heed_light_answer(shell, state);
+        self.keep_lit(shell, input, now);
         self.heed_power_request(shell, state, now, take_power);
         if self.is_due_to_leave(shell, state, now) {
             return true;
@@ -257,26 +286,26 @@ impl Lights {
     }
 
     /// Back from sleep: lit, unless the lid keeps them dark.
-    pub fn woke(&mut self, shell: &mut impl Shell, state: &State) {
+    pub fn woke(&mut self, shell: &mut impl Shell) {
         if !self.is_lid_dark {
-            self.light(shell, state, true);
+            self.light(shell, true);
         }
     }
 
     /// Fades lit screens to black; a closed lid skips it.
-    pub fn darken(&mut self, shell: &mut impl Shell, state: &State, now: Instant) {
+    pub fn darken(&mut self, shell: &mut impl Shell, now: Instant) {
         if self.fading.is_some() {
             return;
         }
         if self.is_lit() && self.is_lid_open(shell, now) {
             self.fading = Some(Fade::new(DARK_FADE_FRAMES));
         } else {
-            self.light(shell, state, false);
+            self.light(shell, false);
         }
     }
 
     /// Darkens a frame of a fade; true while it lasts.
-    pub fn fade(&mut self, shell: &mut impl Shell, state: &State) -> bool {
+    pub fn fade(&mut self, shell: &mut impl Shell) -> bool {
         let Some(share) = self.fading.as_mut().map(Iterator::next) else { return false };
         // A lid closed meanwhile darkened them already.
         if self.is_lid_dark {
@@ -285,26 +314,26 @@ impl Lights {
         }
         match share {
             Some(share) => shell.dim(share),
-            None => self.light(shell, state, false),
+            None => self.light(shell, false),
         }
         share.is_some()
     }
 
     /// A press on dark or fading screens only lights them.
-    pub fn wake_by_press(&mut self, shell: &mut impl Shell, state: &State, wakes: bool) -> bool {
+    pub fn wake_by_press(&mut self, shell: &mut impl Shell, wakes: bool) -> bool {
         if wakes && self.fading.take().is_some() {
             self.relit(shell);
             return true;
         }
         let is_woken = wakes && self.is_dark && !self.is_lid_dark;
         if is_woken {
-            self.light(shell, state, true);
+            self.light(shell, true);
         }
         is_woken
     }
 
     /// Asks for the backlight again; one call may be lost.
-    fn keep_lit(&mut self, shell: &mut impl Shell, state: &State, input: Input, now: Instant) {
+    fn keep_lit(&mut self, shell: &mut impl Shell, input: Input, now: Instant) {
         // Such a press cannot come from under a closed lid.
         if input.opens {
             self.open_until = Some(now + LID_PROVED_OPEN);
@@ -321,9 +350,7 @@ impl Lights {
             return;
         }
         (self.due, self.pressed) = (None, now);
-        if let Err(error) = shell.backlight(true) {
-            state.log(Note::screens_on_failed(&error));
-        }
+        self.order(shell, true, true);
     }
 
     /// Time left before idle screens go dark; zero once dark.
@@ -336,13 +363,7 @@ impl Lights {
     }
 
     /// Turns lit screens off as SELECT does, once idle enough.
-    pub fn dim_when_idle(
-        &mut self,
-        shell: &mut impl Shell,
-        state: &State,
-        now: Instant,
-        (after, holds): (Option<Duration>, bool),
-    ) {
+    pub fn dim_when_idle(&mut self, shell: &mut impl Shell, now: Instant, (after, holds): (Option<Duration>, bool)) {
         if !self.is_lit() || holds || self.fading.is_some() {
             return;
         }
@@ -350,7 +371,7 @@ impl Lights {
         if now.saturating_duration_since(self.last_input) >= after {
             // A switch that failed waits a whole period again.
             self.last_input = now;
-            self.darken(shell, state, now);
+            self.darken(shell, now);
         }
     }
 
@@ -368,7 +389,7 @@ impl Lights {
             HomePress::Waits | HomePress::WaitsForHome if before == HomePress::Heeded => {
                 // Dark screens would hide the note.
                 if self.is_dark && !self.is_lid_dark {
-                    self.light(shell, state, true);
+                    self.light(shell, true);
                 }
                 shell.say_jump_waits();
             }
@@ -428,8 +449,9 @@ impl Lights {
             shell.sleeps_unserved();
         }
         let closed = keep_awake && !is_open;
-        // Retried every frame until the backlight call succeeds.
-        if closed != self.is_lid_dark && shell.backlight(!closed && !self.is_dark).is_ok() {
+        // An order that failed is made again each frame.
+        if closed != self.is_lid_dark {
+            self.order(shell, !closed && !self.is_dark, false);
             self.is_lid_dark = closed;
             if !closed {
                 self.relit(shell);

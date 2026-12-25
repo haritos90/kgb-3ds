@@ -71,8 +71,8 @@ use info::{
 pub use keys::{buttons, keys_repeating, repeat_keys};
 use power::clock_mhz;
 pub use power::{
-    Held, backlight, full_speed, hook_apt, hook_panics, is_close_ordered, is_home_asked, perform, release,
-    sleep_when_asked, take_home_rejected, take_resumed, take_woke,
+    Held, hook_apt, hook_panics, is_close_ordered, is_home_asked, light_at_start, perform, release, sleep_when_asked,
+    speed_up_at_start, take_home_rejected, take_light_answer, take_resumed, take_woke,
 };
 use result::{check, from_ctru};
 pub use sockets::Service as SocketService;
@@ -378,6 +378,8 @@ impl Plat {
     fn errands(&self) -> impl Fn(Task) + Send + 'static {
         let (has_mcu, status, card) = (self.has_mcu, self.status.clone(), self.card.clone());
         move |task| match task {
+            Task::Light => power::send_light(),
+            Task::Speed => power::send_speed(),
             Task::Lid => status.sample_lid(is_lid_open),
             Task::Status => {
                 status.sample(|wants, connects, prior| read_status(wants, connects, prior, has_mcu));

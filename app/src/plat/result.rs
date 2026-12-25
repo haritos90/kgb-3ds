@@ -5,6 +5,8 @@ use std::io::{self, ErrorKind};
 use ctru_sys::{R_DESCRIPTION, R_MODULE, R_SUMMARY};
 use server::failure::Failure;
 
+use crate::platform::Answer;
+
 /// Module and summary names, as libctru lists them.
 const NAMES: &str = include_str!("result_codes.tsv");
 /// The table's parts.
@@ -21,7 +23,12 @@ const PATH_INVALID: u32 = 0xE0E0_46BE;
 const PATH_TOO_LONG: u32 = 0xE0E0_46BF;
 
 pub fn check(code: ctru_sys::Result) -> io::Result<()> {
-    if code >= 0 { Ok(()) } else { Err(error(code)) }
+    answered(code).map_err(error)
+}
+
+/// The bare code, for threads too small for an `io::Error`.
+pub fn answered(code: ctru_sys::Result) -> Answer {
+    if code >= 0 { Ok(()) } else { Err(code) }
 }
 
 pub fn error(code: ctru_sys::Result) -> io::Error {

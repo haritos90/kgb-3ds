@@ -38,8 +38,12 @@ impl<'a> Console<'a> {
 }
 
 impl Shell for Console<'_> {
-    fn backlight(&mut self, is_on: bool) -> io::Result<()> {
-        plat::backlight(is_on)
+    fn order_light(&mut self, is_on: bool) {
+        self.plat.order_light(is_on);
+    }
+
+    fn take_light_answer(&mut self) -> Option<io::Result<()>> {
+        plat::take_light_answer()
     }
 
     fn is_lid_open(&mut self, _now: Instant) -> bool {
@@ -145,22 +149,19 @@ impl Loop {
     /// Turns the screens on or off.
     pub(super) fn light(&mut self, is_on: bool) {
         let (lights, mut console) = self.lights();
-        let app = console.app();
-        lights.light(&mut console, &app.state, is_on);
+        lights.light(&mut console, is_on);
     }
 
     /// Eases the screens to black, then turns them off.
     pub(super) fn darken(&mut self, now: Instant) {
         let (lights, mut console) = self.lights();
-        let app = console.app();
-        lights.darken(&mut console, &app.state, now);
+        lights.darken(&mut console, now);
     }
 
     /// Darkens a fading frame; true while the fade lasts.
     pub(super) fn fade(&mut self) -> bool {
         let (lights, mut console) = self.lights();
-        let app = console.app();
-        lights.fade(&mut console, &app.state)
+        lights.fade(&mut console)
     }
 
     /// The backlight asked again, a power request noted; true leaves.
@@ -174,8 +175,7 @@ impl Loop {
     /// A press on dark or fading screens only lights them.
     pub(super) fn wake_by_press(&mut self, wakes: bool) -> bool {
         let (lights, mut console) = self.lights();
-        let app = console.app();
-        lights.wake_by_press(&mut console, &app.state, wakes)
+        lights.wake_by_press(&mut console, wakes)
     }
 
     /// Whether the lights admit a chord.
@@ -187,8 +187,7 @@ impl Loop {
     /// Back from sleep: lit, unless the lid keeps them dark.
     pub(super) fn woke(&mut self) {
         let (lights, mut console) = self.lights();
-        let app = console.app();
-        lights.woke(&mut console, &app.state);
+        lights.woke(&mut console);
     }
 
     /// Turns lit screens off as SELECT does, once idle enough.
@@ -197,8 +196,7 @@ impl Loop {
         let after = self.app.state.settings().screens_off.after();
         self.view.dark_in = self.lights.dark_in(now, (after, holds));
         let (lights, mut console) = self.lights();
-        let app = console.app();
-        lights.dim_when_idle(&mut console, &app.state, now, (after, holds));
+        lights.dim_when_idle(&mut console, now, (after, holds));
     }
 
     /// What the app closes for; drops any waiting jump.

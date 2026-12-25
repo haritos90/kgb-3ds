@@ -2,8 +2,7 @@
 
 use std::ffi::c_int;
 use std::net::{Ipv4Addr, SocketAddrV4};
-use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicI32, AtomicU32, Ordering};
 
 use ctru_sys::{
     AC_AP_TYPE_ALL, ACU_ConnectAsync, ACU_CreateDefaultConfig, ACU_GetWifiStatus, ACU_SetAllowApType,
@@ -12,9 +11,11 @@ use ctru_sys::{
     NDMU_LeaveExclusiveState, NDMU_LockState, NDMU_QueryStatus, NDMU_UnlockState, NETOPT_DNS_TABLE, RESET_STICKY,
     SOCU_GetNetworkOpt, acuConfig, osGetWifiStrength, svcCloseHandle, svcCreateEvent, svcWaitSynchronization,
 };
-use server::lock::LockExt;
 use server::net::dns;
 use server::platform::{Hold, Radio};
+
+use super::result::answered;
+use crate::platform::{Answer, Relay};
 
 /// The only level `SOCU_GetNetworkOpt` takes.
 pub(super) const CONFIG_LEVEL: c_int = libc::SOL_CONFIG as c_int;
@@ -84,41 +85,37 @@ pub fn is_wifi_up() -> bool {
     code >= 0 && status != 0
 }
 
-static CONNECTED: AtomicBool = AtomicBool::new(false);
-/// Serializes NDM exclusive state transitions across workers and exit.
-static NDM_LOCK: Mutex<()> = Mutex::new(());
+/// Whether the radio is held; any thread may change it.
+static HOLD: Relay<bool> = Relay::new(false);
 /// The result that last refused the radio; zero for none.
 static REFUSAL: AtomicI32 = AtomicI32::new(0);
 
 /// Keeps StreetPass and SpotPass off Wi-Fi.
 pub fn stay_connected(is_on: bool) {
-    let _held = NDM_LOCK.locked();
-    if CONNECTED.load(Ordering::Relaxed) == is_on {
-        return;
-    }
+    HOLD.want(is_on);
+    HOLD.send(|is_on| {
+        let answer = hold(is_on);
+        REFUSAL.store(answer.err().unwrap_or(0), Ordering::Relaxed);
+        answer
+    });
+}
+
+fn hold(is_on: bool) -> Answer {
     if is_on {
         // SAFETY: takes a plain state.
-        let entered = unsafe { NDMU_EnterExclusiveState(NDM_EXCLUSIVE_STATE_INFRASTRUCTURE) };
-        if entered < 0 {
-            REFUSAL.store(entered, Ordering::Relaxed);
-            return;
-        }
+        answered(unsafe { NDMU_EnterExclusiveState(NDM_EXCLUSIVE_STATE_INFRASTRUCTURE) })?;
         // SAFETY: takes nothing.
-        let locked = unsafe { NDMU_LockState() };
-        if locked < 0 {
-            REFUSAL.store(locked, Ordering::Relaxed);
+        answered(unsafe { NDMU_LockState() }).inspect_err(|_| {
             // SAFETY: leaves the state entered above.
             let _ = unsafe { NDMU_LeaveExclusiveState() };
-            return;
-        }
+        })
     } else {
         // SAFETY: undoes the lock taken when connecting.
         let _ = unsafe { NDMU_UnlockState() };
         // SAFETY: leaves the state entered when connecting.
         let _ = unsafe { NDMU_LeaveExclusiveState() };
+        Ok(())
     }
-    REFUSAL.store(0, Ordering::Relaxed);
-    CONNECTED.store(is_on, Ordering::Relaxed);
 }
 
 /// The services NDM answers for, by its numbers.
@@ -134,7 +131,7 @@ fn service_activity(service: u8) -> Option<u8> {
 
 /// Who uses the radio now, as the system tells.
 pub fn radio() -> Radio {
-    let hold = match (CONNECTED.load(Ordering::Relaxed), REFUSAL.load(Ordering::Relaxed)) {
+    let hold = match (HOLD.sent(), REFUSAL.load(Ordering::Relaxed)) {
         (true, _) => Hold::Held,
         (false, 0) => Hold::Off,
         (false, code) => Hold::Refused(code),

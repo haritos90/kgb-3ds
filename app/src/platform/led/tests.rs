@@ -72,7 +72,7 @@ fn only_the_dark_pattern_holds_its_last_frame() {
 fn followed(led: &Led, is_broken: bool) -> (Option<Pattern>, bool) {
     let mut sent = None;
     let failed = led.follow(|pattern| {
-        sent = Some(*pattern);
+        sent = Some(pattern);
         if is_broken { Err(-1) } else { Ok(()) }
     });
     (sent, failed.is_some())
@@ -107,8 +107,8 @@ fn a_failed_call_is_told_once_and_never_tried_again() {
 fn clearing_puts_a_lit_led_out_and_a_late_worker_lights_nothing() {
     let led = Led::dark();
     let mut sent = Vec::new();
-    let mut send = |pattern: &Pattern| {
-        sent.push(*pattern);
+    let mut send = |pattern: Pattern| {
+        sent.push(pattern);
         Ok(())
     };
     led.clear(&mut send);

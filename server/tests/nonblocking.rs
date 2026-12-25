@@ -164,6 +164,10 @@ const FS_CEILINGS: &[(&str, usize)] = &[];
 
 /// Blocking console and installer calls banned on UI.
 const PLATFORM_PATTERNS: &[&str] = &[
+    "light_at_start(",
+    "speed_up_at_start(",
+    "send_light(",
+    "send_speed(",
     "plat::is_wifi_up(",
     "plat::connect_wifi(",
     "plat::stay_connected(",

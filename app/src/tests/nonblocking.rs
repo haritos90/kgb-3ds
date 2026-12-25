@@ -45,8 +45,10 @@ struct TestShell<'a> {
 }
 
 impl Shell for TestShell<'_> {
-    fn backlight(&mut self, _is_on: bool) -> io::Result<()> {
-        Ok(())
+    fn order_light(&mut self, _is_on: bool) {}
+
+    fn take_light_answer(&mut self) -> Option<io::Result<()>> {
+        Some(Ok(()))
     }
 
     fn is_lid_open(&mut self, _now: Instant) -> bool {

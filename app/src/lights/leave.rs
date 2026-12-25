@@ -149,7 +149,7 @@ impl Lights {
         let is_free = is_lid_open && !leaving.waits_for_work(state) && !shell.holds_text();
         // Screens dark by choice come on by the usual path.
         if is_free && self.is_dark && !self.is_lid_dark {
-            self.light(shell, state, true);
+            self.light(shell, true);
         }
         let is_ready = is_free && self.is_lit();
         let Some(leaving) = &mut self.leaving else { return true };

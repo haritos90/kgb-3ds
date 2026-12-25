@@ -5,8 +5,8 @@ use std::sync::atomic::{AtomicI32, Ordering};
 
 use ctru_sys::{MCU_InfoLedPattern, MCUHWC_SetInfoLedPattern};
 
-use super::result::check;
-use crate::platform::{Led, PATTERN_BYTES, Pattern};
+use super::result::{answered, error};
+use crate::platform::{Answer, Led, PATTERN_BYTES, Pattern};
 
 /// The applet and panic hooks reach it too.
 static LED: Led = Led::dark();
@@ -18,11 +18,10 @@ static REFUSAL: AtomicI32 = AtomicI32::new(0);
 /// The result while `mcu::HWC` never opened.
 const NOT_OPEN: ctru_sys::Result = -1;
 
-fn send(pattern: &Pattern) -> Result<(), ctru_sys::Result> {
+fn send(pattern: Pattern) -> Answer {
     let sent = pattern.bytes();
     // SAFETY: the bytes fill one pattern, which has no alignment.
-    let code = unsafe { MCUHWC_SetInfoLedPattern(sent.as_ptr().cast::<MCU_InfoLedPattern>()) };
-    if code < 0 { Err(code) } else { Ok(()) }
+    answered(unsafe { MCUHWC_SetInfoLedPattern(sent.as_ptr().cast::<MCU_InfoLedPattern>()) })
 }
 
 /// Notes the pattern the next status reading shows.
@@ -39,7 +38,7 @@ pub fn follow(has_mcu: bool) {
 
 /// Why the LED stays dark, told once.
 pub fn take_failure() -> Option<io::Error> {
-    check(REFUSAL.swap(0, Ordering::AcqRel)).err()
+    answered(REFUSAL.swap(0, Ordering::AcqRel)).err().map(error)
 }
 
 /// Darkens the LED if our pattern may be showing.

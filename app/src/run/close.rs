@@ -56,7 +56,7 @@ impl Loop {
         if !self.is_lit() {
             self.light(true);
         }
-        plat::full_speed(true);
+        self.plat.order_speed(true);
         self.beacon.stop(&self.app);
         self.nav.apply(&mut self.app);
         self.proof.finish(&self.app);

@@ -18,6 +18,7 @@ use ctru_sys::{
 use server::lock::LockExt;
 use server::platform::{HMAC_BYTES, Handoff, Media, PARAMETER_BYTES, Power};
 
+use super::Plat;
 use super::am;
 use super::camera;
 use super::clock::system_time;
@@ -26,11 +27,11 @@ use super::info::relaunches;
 use super::led;
 use super::linear;
 use super::motion;
-use super::result::check;
+use super::result::{answered, check, error};
 use super::sound;
 use super::wifi::stay_connected;
 use crate::crash;
-use crate::platform::{Away, Behind};
+use crate::platform::{Answer, Away, Backlight, Behind, Relay, Task};
 
 const POWER_OFF_NOTIFICATION: u32 = 0x203;
 /// The CPU clock at normal and full speed.
@@ -86,7 +87,8 @@ fn launch(id: u64, media: Media, handoff: Option<&Handoff>) -> io::Result<()> {
     check(unsafe { APT_DoApplicationJump(parameter.as_ptr().cast(), parameter.len(), hmac.as_ptr().cast()) })
 }
 
-static DARK: AtomicBool = AtomicBool::new(false);
+/// The standing thread sends it; the hooks may too.
+static BACKLIGHT: Backlight = Backlight::lit();
 
 static RESUMED: AtomicBool = AtomicBool::new(false);
 
@@ -101,10 +103,10 @@ static HOOK: AtomicPtr<aptHookCookie> = AtomicPtr::new(std::ptr::null_mut());
 static LCD: Mutex<()> = Mutex::new(());
 
 /// Runs `call` with gsp::Lcd open, and closes it.
-pub(super) fn with_lcd<T>(call: impl FnOnce() -> T) -> io::Result<T> {
+pub(super) fn with_lcd<T>(call: impl FnOnce() -> T) -> Result<T, i32> {
     let _guard = LCD.locked();
     // SAFETY: opens gsp::Lcd, closed below.
-    check(unsafe { gspLcdInit() })?;
+    answered(unsafe { gspLcdInit() })?;
     let done = call();
     // SAFETY: closes the session opened above.
     unsafe { gspLcdExit() };
@@ -112,7 +114,7 @@ pub(super) fn with_lcd<T>(call: impl FnOnce() -> T) -> io::Result<T> {
 }
 
 /// Opens gsp::Lcd only for the call.
-fn light(is_on: bool) -> io::Result<()> {
+fn light(is_on: bool) -> Answer {
     let both = u32::from(GSPLCD_SCREEN_BOTH);
     let code = with_lcd(|| {
         if is_on {
@@ -123,13 +125,14 @@ fn light(is_on: bool) -> io::Result<()> {
             unsafe { GSPLCD_PowerOffBacklight(both) }
         }
     })?;
-    check(code)
+    answered(code)
 }
 
-pub fn backlight(is_on: bool) -> io::Result<()> {
-    light(is_on)?;
-    DARK.store(!is_on, Ordering::Relaxed);
-    Ok(())
+/// Lights the screens before the first frame; false if refused.
+pub fn light_at_start() -> bool {
+    BACKLIGHT.order(true);
+    BACKLIGHT.send(light);
+    BACKLIGHT.take_answer() == Some(Ok(()))
 }
 
 /// The keyboard had the screens, not HOME or sleep.
@@ -157,35 +160,60 @@ extern "C" fn on_apt(hook: APT_HookType, _: *mut c_void) {
         sound::hold();
         AWAY.locked().left(system_time());
     }
-    if !DARK.load(Ordering::Relaxed) {
-        return;
-    }
     match hook {
-        APTHOOK_ONSUSPEND | APTHOOK_ONSLEEP | APTHOOK_ONEXIT => {
-            let _ = light(true);
-        }
+        APTHOOK_ONSUSPEND | APTHOOK_ONSLEEP | APTHOOK_ONEXIT => BACKLIGHT.cover(light),
         // Waking lights the screens; the loop keeps them lit.
-        APTHOOK_ONRESTORE => {
-            let _ = light(false);
-        }
+        APTHOOK_ONRESTORE => BACKLIGHT.uncover(light),
         _ => {}
     }
 }
 
-/// The speed last set; a repeat asks nothing.
-static FULL_SPEED: AtomicBool = AtomicBool::new(false);
+/// Whether a New 3DS runs at full speed.
+static FULL_SPEED: Relay<bool> = Relay::new(false);
 
-/// Runs a New 3DS at full speed or normal speed.
-pub fn full_speed(is_on: bool) {
-    if FULL_SPEED.swap(is_on, Ordering::Relaxed) != is_on {
+/// Full speed before the first frame.
+pub fn speed_up_at_start() {
+    FULL_SPEED.want(true);
+    send_speed();
+}
+
+impl Plat {
+    /// Orders both backlights on or off.
+    pub fn order_light(&self, is_on: bool) {
+        BACKLIGHT.order(is_on);
+        self.standing.order(Task::Light);
+    }
+
+    /// Orders full or normal speed; a repeat asks nothing.
+    pub fn order_speed(&self, is_full: bool) {
+        if FULL_SPEED.want(is_full) {
+            self.standing.order(Task::Speed);
+        }
+    }
+}
+
+/// How the newest order of the backlight ended, told once.
+pub fn take_light_answer() -> Option<io::Result<()>> {
+    BACKLIGHT.take_answer().map(|answer| answer.map_err(error))
+}
+
+/// Sends the ordered backlight.
+pub(super) fn send_light() {
+    BACKLIGHT.send(light);
+}
+
+/// Sends the ordered speed.
+pub(super) fn send_speed() {
+    FULL_SPEED.send(|is_on| {
         // SAFETY: takes a plain flag.
         unsafe { osSetSpeedupEnable(is_on) };
-    }
+        Ok(())
+    });
 }
 
 /// The CPU clock now, in MHz.
 pub fn clock_mhz(is_new_3ds: bool) -> u32 {
-    if is_new_3ds && FULL_SPEED.load(Ordering::Relaxed) { FULL_MHZ } else { NORMAL_MHZ }
+    if is_new_3ds && FULL_SPEED.sent() { FULL_MHZ } else { NORMAL_MHZ }
 }
 
 /// How long something else had the screens, told once.
@@ -230,13 +258,6 @@ pub fn hook_apt() {
     HOOK.store(entry, Ordering::Release);
 }
 
-/// Lights screens the app left dark.
-fn relight() {
-    if DARK.swap(false, Ordering::Relaxed) {
-        let _ = light(true);
-    }
-}
-
 /// Restores the screens and Wi-Fi state before exit.
 pub fn release() {
     let entry = HOOK.swap(std::ptr::null_mut(), Ordering::AcqRel);
@@ -246,7 +267,8 @@ pub fn release() {
     }
     motion::set(false);
     camera::suspend();
-    relight();
+    BACKLIGHT.clear(light);
+    send_speed();
     led::clear();
     stay_connected(false);
 }
@@ -272,7 +294,7 @@ pub fn hook_panics() {
                 crash::keep(&sd, &info.to_string());
             }
             camera::suspend();
-            relight();
+            BACKLIGHT.clear(light);
             led::clear();
             applet(info);
         }

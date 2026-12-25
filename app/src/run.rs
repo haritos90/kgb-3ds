@@ -144,7 +144,7 @@ impl Loop {
         graphics.top_screen.borrow_mut().set_double_buffering(true);
         graphics.bottom_screen.borrow_mut().set_double_buffering(true);
         // The last run may have ended dark.
-        let is_lit = plat::backlight(true).is_ok();
+        let is_lit = plat::light_at_start();
         let sd = Arc::new(early.unwrap_or_else(|| opened(Sd::open(), Label::ServiceSdCard)));
         let left = left.unwrap_or_else(|| takeover::take_over(sd.as_ref()));
         let resume = update::take_note(sd.as_ref());
@@ -154,7 +154,7 @@ impl Loop {
         screens.boot(&graphics, resume.is_some());
         let hid = opened(Hid::new(), Label::ServiceInput);
         let apt = opened(Apt::new(), Label::ServiceApplet);
-        plat::full_speed(true);
+        plat::speed_up_at_start();
         let sockets = opened(plat::SocketService::open(stored.socket_service_bytes as usize), Label::ServiceNetwork);
         let plat = Arc::new(Plat::new());
         plat::hook_apt();
@@ -289,7 +289,7 @@ impl Loop {
         let is_full = self.is_lit() || self.app.state.transfer_count() > 0 || self.app.plat.io().is_full_speed;
         let needs_speed = is_full || self.audio_active.load(Ordering::Acquire);
         if self.plat.is_new_3ds {
-            plat::full_speed(needs_speed);
+            self.plat.order_speed(needs_speed);
         }
         self.nav.follow_motion(&self.app, self.is_lit());
         self.nav.follow_camera(&self.app, self.is_lit());
