@@ -285,6 +285,15 @@ class AnalysisChecks(unittest.TestCase):
         self.assertIn("stack budget exceeded: Music", joined)
         self.assertIn("frame too large", joined)
 
+    def test_the_panic_hook_keeps_a_small_frame(self):
+        disasm = """
+00100000 <keep>:
+  100000: e24ddd12 sub sp, sp, #1152
+"""
+        names = {0x100000: "app::crash::keep::<app::plat::bare::rest, app::plat::bare::add_panic>"}
+        errors, _ = check_stacks.analyze(elf_read.parse_disasm(disasm), names, {}, sample_budgets(), set())
+        self.assertIn("frame too large: app::crash::keep", "\n".join(errors))
+
     def test_catches_http_route_handler_budget_overflow(self):
         disasm = """
 00100000 <conn_root>:

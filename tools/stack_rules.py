@@ -10,6 +10,8 @@ DEFAULT_MAX_FRAME = 16384
 # Known large frames that run only on 128 KiB or 256 KiB stacks.
 FRAME_CEILINGS = {
     "ui::picture::new_jpeg": 32768,
+    # The panic hook runs on top of any thread's stack.
+    "app::crash::keep::<app::plat::bare::rest, app::plat::bare::add_panic>": 1024,
 }
 
 # Dynamic SP allocation (`sub sp, sp, rX`) allowlist.
