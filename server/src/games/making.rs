@@ -111,10 +111,10 @@ impl Gathered {
         self.texts.get(start as usize..end as usize).unwrap_or_default()
     }
 
-    fn name(&self, row: u16) -> &str {
+    fn name(&self, row: u16) -> &[u8] {
         let row = usize::from(row);
         let start = row.checked_sub(1).map_or(0, |before| self.ends[before] + 1);
-        str::from_utf8(self.text(start, self.names[row])).unwrap_or_default()
+        self.text(start, self.names[row])
     }
 
     fn publisher(&self, row: u16) -> &[u8] {
@@ -135,7 +135,7 @@ impl Gathered {
         let mut order: Vec<u16> = (0..self.rows() as u16).collect();
         let by_name = |row: &u16| {
             let name = self.name(*row);
-            (name.is_empty(), from_letter(name), name, *row)
+            (name.is_empty(), lettered(name), name, *row)
         };
         sort_rows(&mut order, &|one, other| by_name(one).cmp(&by_name(other)));
         let name = bytes(&order);
@@ -177,6 +177,14 @@ impl Gathered {
 /// A `dyn` comparer links one sort for every order.
 fn sort_rows(order: &mut [u16], compare: &dyn Fn(&u16, &u16) -> Ordering) {
     order.sort_unstable_by(compare);
+}
+
+/// `name` from its first letter or digit.
+fn lettered(name: &[u8]) -> &[u8] {
+    if name.first().is_some_and(u8::is_ascii_alphanumeric) {
+        return name;
+    }
+    from_letter(str::from_utf8(name).unwrap_or_default()).as_bytes()
 }
 
 fn bytes(order: &[u16]) -> Vec<u8> {
