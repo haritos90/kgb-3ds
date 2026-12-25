@@ -24,7 +24,7 @@ pub trait TitleSource {
     fn region(&self) -> Option<u8> {
         None
     }
-    /// The CTR NAND, opened to read HOME Menu's icons.
+    /// The CTR NAND, for HOME Menu's icons, with debug on.
     fn ctr_nand(&self) -> io::Result<Arc<dyn Fs>> {
         Err(io::ErrorKind::Unsupported.into())
     }

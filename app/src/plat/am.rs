@@ -375,7 +375,7 @@ impl TitleSource for Names {
         Names::region(self)
     }
 
-    /// Only read, for HOME Menu's icons, whatever NAND access is.
+    /// Only read, for HOME Menu's icons, while debug is on.
     fn ctr_nand(&self) -> io::Result<Arc<dyn Fs>> {
         Ok(Arc::new(Archive::open_on(Storage::CtrNand)?))
     }

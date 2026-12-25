@@ -134,8 +134,19 @@ impl Listed {
 }
 
 /// Reads every waiting title until none waits or `job` stops.
-#[optimize(size)]
 pub fn read_all(listing: &Listing, source: &dyn TitleSource, fs: Option<&dyn Fs>, job: Option<&Transfer>) -> Run {
+    read_then(listing, source, fs, job, &mut || {})
+}
+
+/// As `read_all`; `last` runs before the place goes back.
+#[optimize(size)]
+fn read_then(
+    listing: &Listing,
+    source: &dyn TitleSource,
+    fs: Option<&dyn Fs>,
+    job: Option<&Transfer>,
+    last: &mut dyn FnMut(),
+) -> Run {
     let means = Means { dates: fs.map(Dates::new), nand: Nand::default() };
     let mut run = Run::default();
     let is_stopped = || job.is_some_and(Transfer::is_cancelled);
@@ -166,6 +177,7 @@ pub fn read_all(listing: &Listing, source: &dyn TitleSource, fs: Option<&dyn Fs>
             listing.pause();
             return run;
         }
+        last();
         if listing.finish() {
             return run;
         }
@@ -233,8 +245,13 @@ pub fn scan(listing: &Listing, source: &dyn TitleSource, state: &Arc<State>, fs:
             return;
         }
     }
-    let run = read_all(listing, source, fs, transfer);
-    if let Some(told) = read_home(listing, source).filter(|_| is_debug) {
+    let mut home = None;
+    let run = read_then(listing, source, fs, transfer, &mut || {
+        if is_debug {
+            home = read_home(listing, source);
+        }
+    });
+    if let Some(told) = home {
         state.log(Note::title_scan_stats(&told));
     }
     let is_unnamed = listing.with(|titles| !titles.is_empty() && titles.iter().all(|title| title.name.is_empty()));

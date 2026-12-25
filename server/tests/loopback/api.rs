@@ -190,6 +190,10 @@ fn a_ds_type_app_is_launched_and_the_systems_own_is_refused() {
     assert!(titles.text().contains(r#""id":"0004800448524541","media":"nand""#), "{}", titles.text());
     assert!(titles.text().contains(r#""launchable":true"#), "{}", titles.text());
     assert!(titles.text().contains(r#""state":null"#), "its files are not known: {}", titles.text());
+    assert!(!titles.text().contains("on_home"), "{}", titles.text());
+    fixture.state.set_settings(Settings { is_pin_enabled: false, is_debug: true, ..Settings::default() });
+    let debug = fixture.call("GET", "/:api/titles", &[], b"");
+    assert!(debug.text().contains(r#""on_home":"unknown""#), "only with debug on: {}", debug.text());
     let system = fixture.call("POST", "/:api/launch?id=0004800542383841&media=nand", &[], b"");
     assert!(system.status == 400 && system.text().contains("not_launchable"), "{}", system.text());
     assert_eq!(fixture.call("POST", "/:api/launch?id=0004800448524541&media=nand", &[], b"").status, 202);

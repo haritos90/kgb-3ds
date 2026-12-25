@@ -41,6 +41,8 @@ pub struct Console {
     /// The CTR NAND of a European console.
     pub ctr_nand: Mutex<Option<Arc<dyn Fs>>>,
     pub ctr_nand_opened: Mutex<u32>,
+    /// Runs as the CTR NAND is opened.
+    pub during_nand: Mutex<Option<During>>,
     pub twl_nand: Mutex<Option<Arc<dyn Fs>>>,
     pub twl_nand_opened: Mutex<u32>,
 }
@@ -125,6 +127,9 @@ impl TitleSource for Console {
 
     fn ctr_nand(&self) -> io::Result<Arc<dyn Fs>> {
         *self.ctr_nand_opened.locked() += 1;
+        if let Some(during) = self.during_nand.locked().take() {
+            during();
+        }
         self.ctr_nand.locked().clone().ok_or_else(|| io::ErrorKind::NotFound.into())
     }
 

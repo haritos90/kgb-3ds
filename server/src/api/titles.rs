@@ -44,6 +44,7 @@ pub(crate) fn list(runtime: &Runtime, request: &Request, _: &mut Connection, _: 
         runtime.system.forget_titles();
     }
     let titles = runtime.system.titles(request.flag("names"))?;
+    let is_debug = runtime.state.settings().is_debug;
     let programs = Programs::of(titles.iter().map(|title| title.id), runtime.card.as_ref());
     programs.log(&runtime.state, Programs::default());
     let row = move |title: Title, obj: Object| {
@@ -54,7 +55,6 @@ pub(crate) fn list(runtime: &Runtime, request: &Request, _: &mut Connection, _: 
             .string("version_text", &Version::of_title(title.version).to_string())
             .bool("launchable", title_id::is_launchable(title.id))
             .optional_string("state", programs.readiness(title.id).map(Readiness::key))
-            .optional_string("on_home", on_home(&title))
             .bool("save", keeps_save(&title))
             .number("size", title.size)
             .string("product", &title.product)
@@ -63,6 +63,7 @@ pub(crate) fn list(runtime: &Runtime, request: &Request, _: &mut Connection, _: 
                 "region",
                 region::label(title.named.as_ref().map(|named| named.region), Some(&title.product)).as_deref(),
             );
+        let obj = if is_debug { obj.optional_string("on_home", on_home(&title)) } else { obj };
         // A forwarder names the game file it starts.
         match &title.starts {
             Some(starts) => obj.string("starts", &starts.path).bool("game_missing", starts.is_there == Some(false)),

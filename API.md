@@ -310,7 +310,7 @@ Titles are the installed games and apps. `id` is the 16 hex digits of the title 
 `titles` answers:
 
 ```
-{"reading":0,"titles":[{"id":"0004000000126300","media":"sd","version":1040,"version_text":"1.1.0","launchable":true,"state":null,"on_home":null,"save":true,"size":123456789,"product":"CTR-P-ABCE","name":"Skyglider Resort","region":"USA"}]}
+{"reading":0,"titles":[{"id":"0004000000126300","media":"sd","version":1040,"version_text":"1.1.0","launchable":true,"state":null,"save":true,"size":123456789,"product":"CTR-P-ABCE","name":"Skyglider Resort","region":"USA"}]}
 ```
 
 | Field | Holds |
@@ -319,7 +319,6 @@ Titles are the installed games and apps. `id` is the 16 hex digits of the title 
 | `version`, `version_text` | The version number and as the console writes it. |
 | `launchable`, `save` | Whether `launch` starts it, and whether it keeps a save that `backup` can back up. |
 | `state` | For TWiLight Menu++, the one DS-type app whose files KGB knows: `ready` when the program its title starts is on the card, `files_missing` when it is not, `unknown` when the card could not be read. `null` for every other title: nothing was looked for. |
-| `on_home` | For an installed DS-type app, whether the HOME Menu's own list of icons has it: `yes`, `no`, or `unknown` when the list was not read. `null` for every other title. |
 | `size` | Its size in bytes. |
 | `product`, `name`, `region` | Its product code, name and region; empty or `null` until its files are read. |
 | `starts`, `game_missing` | Only for a forwarder: the game file it starts and whether that file is gone. |
@@ -572,6 +571,12 @@ These routes exist only while debug is on in Settings; with it off each answers 
 | `POST /:api/debug/card` | `size={n}` bytes, at most 256 MiB | Writes `n` bytes to the SD card, reads them back and removes them, as a job. | 200, `{"bytes","write_ms","read_ms"}` | 400 `invalid_size`; 507 `sd_full` when the card has no more room than `size`. |
 | `POST /:api/debug/internet` | `url` of a public https file, by default one 25 MB file on `speed.cloudflare.com`; `check=on` to check the server's certificate against Mozilla's roots | Downloads with the console's own HTTPS client until 64 MiB or a time limit, drops the bytes and reports how long it took. With `check=on` it times an unchecked handshake, then a checked one that searches the certificate's path to a root, then a checked one of the same site again, which skips that search, then downloads checked. | 200, `{"url","bytes","first_ms","ms"}`, plus `"handshake_ms"`, `"checked_handshake_ms"` and `"repeated_handshake_ms"` with `check=on` | 400 `invalid_request` for a `url` that is not https or names a local, numeric or credentialed host; and the fetch's own failure code, such as `host_not_found`, `connect_failed`, `secure_failed`, or with `check=on` a certificate code (`old_security`, `not_encrypted`, `unknown_authority`, `certificate_wrong_name`, `certificate_expired`, `certificate_unsupported`, `certificate_signature_wrong`, `no_certificate`, `certificate_changed`). |
 | `GET /:api/debug/speed` | none | Serves the page that runs these tests. | 200, `text/html` | Nothing of its own. |
+
+While debug is on, `GET /:api/titles` answers one field more for each title. It is not yet confirmed on a console:
+
+| Field | Holds |
+|---|---|
+| `on_home` | For an installed DS-type app, whether the HOME Menu's own list of icons has it: `yes`, `no`, or `unknown` when the list was not read. `null` for every other title. KGB reads that list from system memory at the end of a title scan, and only while debug is on. |
 
 The pacing keys of `tune`:
 

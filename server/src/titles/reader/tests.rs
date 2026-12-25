@@ -1,5 +1,5 @@
 use std::path::PathBuf;
-use std::sync::mpsc;
+use std::sync::{Mutex, mpsc};
 
 use super::*;
 use crate::config::Settings;
@@ -222,9 +222,11 @@ fn a_reader_that_panics_gives_its_place_back() {
     assert!(run.is_err() && listing.claim());
 }
 
+/// A DS-type app a user installed.
+const APP: u64 = 0x0004_8004_4852_4541;
+
 #[test]
 fn a_ds_type_app_tells_whether_home_menu_shows_it_or_that_nothing_is_known() {
-    const APP: u64 = 0x0004_8004_4852_4541;
     let (console, state) = (console(), State::new(Settings { is_debug: true, ..Settings::default() }));
     let on_home = |listing: &Listing, id: u64| {
         listing.with(|titles| titles.iter().find(|title| title.id == id).and_then(|title| title.on_home)).flatten()
@@ -246,4 +248,39 @@ fn a_ds_type_app_tells_whether_home_menu_shows_it_or_that_nothing_is_known() {
     assert_eq!((told, *console.ctr_nand_opened.locked()), (vec![None, Some(false), Some(true)], 3));
     let lines = log(&state).into_iter().filter(|line| line.contains("home_icons=")).count();
     assert_eq!(lines, 3, "one line a scan");
+}
+
+#[test]
+fn nothing_of_system_memory_is_opened_for_home_menu_with_debug_off() {
+    let (console, state, listing) = (console(), State::new(Settings::default()), Listing::new(1));
+    console.install(build(APP, Media::Nand, 0));
+    scan(&listing, console.as_ref(), &state, None, false);
+    assert_eq!((listing.reading(), *console.ctr_nand_opened.locked()), (0, 0));
+    listing.forget();
+    scan(&listing, console.as_ref(), &state, None, true);
+    assert_eq!(*console.ctr_nand_opened.locked(), 1, "with debug on it is");
+}
+
+#[test]
+fn home_menus_list_is_read_in_the_readers_place_and_not_after_a_cancel() {
+    let (console, state) = (console(), State::new(Settings { is_debug: true, ..Settings::default() }));
+    console.install(build(APP, Media::Nand, 0));
+    let listing = Arc::new(Listing::new(1));
+    let (inner, claimed) = (listing.clone(), Arc::new(Mutex::new(None)));
+    let told = claimed.clone();
+    *console.during_nand.locked() = Some(Box::new(move || {
+        // Work that comes now is this reader's.
+        inner.recheck();
+        inner.table_changed();
+        *told.locked() = Some(inner.claim());
+    }));
+    assert!(listing.claim());
+    scan(&listing, console.as_ref(), &state, None, true);
+    assert_eq!((*claimed.locked(), listing.claim()), (Some(false), false), "no second reader starts");
+    let opened = *console.ctr_nand_opened.locked();
+    listing.forget();
+    let jobs = state.clone();
+    *console.during.locked() = Some((APP, Box::new(move || jobs.transfers().iter().for_each(|job| job.cancel()))));
+    scan(&listing, console.as_ref(), &state, None, true);
+    assert_eq!(*console.ctr_nand_opened.locked(), opened, "the scan was cancelled");
 }
