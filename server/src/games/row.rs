@@ -83,6 +83,7 @@ impl Columns {
     }
 
     /// `line`'s needed cells and product; none if counts differ.
+    #[optimize(speed)]
     fn cells(self, line: &str) -> Option<([&str; NEEDED.len()], &str)> {
         let (mut found, mut product) = ([""; NEEDED.len()], "");
         let mut count = 0;
@@ -97,6 +98,7 @@ impl Columns {
 }
 
 /// `cell` as lists show it; borrowed when that changes nothing.
+#[optimize(speed)]
 fn shown(cell: &str) -> Cow<'_, str> {
     let is_seen = |letter: char| !is_hidden(letter) && !matches!(letter, '\u{2028}' | '\u{2029}');
     let is_ready = cell.len() <= MOST_NAME_BYTES && cell.trim().len() == cell.len() && cell.chars().all(is_seen);
@@ -120,6 +122,7 @@ pub(super) struct Row<'a> {
 
 impl<'a> Row<'a> {
     /// None to skip: bad text, cells, ID, kind or name.
+    #[optimize(speed)]
     pub(super) fn of(line: &'a [u8], columns: Columns) -> Option<Row<'a>> {
         let line = std::str::from_utf8(line.strip_suffix(b"\r").unwrap_or(line)).ok()?;
         let ([title, kind, update, dlc, released, genres, features, languages, platform, name, publisher], product) =
@@ -139,6 +142,7 @@ impl<'a> Row<'a> {
     }
 
     /// Its genres, platform, kind and region, packed for the index.
+    #[optimize(speed)]
     pub(super) fn facts(&self) -> u32 {
         let platform = self.store.platform.map_or(0, |platform| platform as u32 + 1);
         let named = || region::of_product_code(self.product).and_then(region_number).unwrap_or_default();
@@ -208,6 +212,7 @@ impl Filter {
         }
     }
 
+    #[optimize(speed)]
     pub(super) fn keeps(self, facts: u32) -> bool {
         let (kind, platform) = (facts >> KIND_SHIFT & KIND_MASK, facts >> PLATFORM_SHIFT & PLATFORM_MASK);
         let region = region_of(facts);

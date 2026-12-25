@@ -72,6 +72,7 @@ pub struct Picture<'a> {
 }
 
 /// The columns of `new` that differ from `old`, into `changed`.
+#[optimize(speed)]
 pub fn compare(shape: Shape, old: &[u16], new: &[u16], changed: &mut Vec<u16>) {
     changed.clear();
     if !shape.holds(old) || !shape.holds(new) {
@@ -92,6 +93,7 @@ pub fn encode_changes(shape: Shape, old: &mut [u16], new: &[u16], columns: &[u16
 }
 
 /// Appends the spans where column `x` changed; `was` takes them.
+#[optimize(speed)]
 pub fn encode_column(x: usize, was: &mut [u16], now: &[u16], out: &mut Vec<u8>) -> u32 {
     let h = if u16::try_from(x).is_ok() { was.len().min(now.len()).min(MOST_ROWS) } else { 0 };
     let (mut y, mut spans) = (0, 0);
@@ -126,6 +128,7 @@ pub fn encode_whole(shape: Shape, pixels: &[u16], out: &mut Vec<u8>) -> u32 {
 }
 
 /// One span: where it lies, then its pixels coded.
+#[optimize(speed)]
 fn span(x: usize, start: usize, pixels: &[u16], out: &mut Vec<u8>) {
     out.extend_from_slice(&(x as u16).to_le_bytes());
     out.extend([start as u8, (pixels.len() - 1) as u8]);
@@ -133,6 +136,7 @@ fn span(x: usize, start: usize, pixels: &[u16], out: &mut Vec<u8>) {
 }
 
 /// Codes `pixels` as runs and literals.
+#[optimize(speed)]
 fn pack(pixels: &[u16], out: &mut Vec<u8>) {
     let mut rest = pixels;
     while let Some(&first) = rest.first() {
@@ -152,6 +156,7 @@ fn pack(pixels: &[u16], out: &mut Vec<u8>) {
 }
 
 /// Pixels before the next equal pair; one at least.
+#[optimize(speed)]
 fn literal_length(pixels: &[u16]) -> usize {
     let limit = pixels.len().min(MOST_LITERALS);
     (1..limit).find(|&at| pixels.get(at + 1) == Some(&pixels[at])).unwrap_or(limit)

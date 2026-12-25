@@ -50,6 +50,7 @@ impl FileCursor {
         self.pos = at.min(self.size);
     }
 
+    #[optimize(speed)]
     fn fill(&mut self) -> io::Result<&[u8]> {
         if self.pos >= self.size {
             return Ok(&[]);
@@ -66,6 +67,7 @@ impl FileCursor {
     }
 
     /// Reads until `out` is full or EOF.
+    #[optimize(speed)]
     pub(super) fn read_some(&mut self, mut out: &mut [u8]) -> io::Result<usize> {
         let mut total = 0;
         while !out.is_empty() {
@@ -112,6 +114,7 @@ impl io::Seek for FileCursor {
 }
 
 impl claxon::input::ReadBytes for FileCursor {
+    #[optimize(speed)]
     fn read_u8(&mut self) -> io::Result<u8> {
         let chunk = self.fill()?;
         let Some(&byte) = chunk.first() else {
@@ -130,6 +133,7 @@ impl claxon::input::ReadBytes for FileCursor {
         Ok(Some(byte))
     }
 
+    #[optimize(speed)]
     fn read_into(&mut self, out: &mut [u8]) -> io::Result<()> {
         if self.read_some(out)? != out.len() {
             return Err(io::Error::from(io::ErrorKind::UnexpectedEof));

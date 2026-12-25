@@ -78,7 +78,7 @@ codegen-units = 1
 debug = false
 
 # Cold code at size; hot paths keep opt-level 3.
-# The app marks its own with `optimize(speed)`.
+# `app` and `server` mark their own with `optimize(speed)`.
 [profile.release.package.app]
 opt-level = "z"
 
@@ -92,9 +92,6 @@ opt-level = "s"
 opt-level = "s"
 
 [profile.release.package.p256]
-opt-level = "s"
-
-[profile.release.package.p384]
 opt-level = "s"
 
 [profile.release.package.der]
@@ -125,9 +122,6 @@ opt-level = "s"
 opt-level = "s"
 
 [profile.release.package.fdeflate]
-opt-level = "s"
-
-[profile.release.package.sha2]
 opt-level = "s"
 
 [profile.release.package.primeorder]

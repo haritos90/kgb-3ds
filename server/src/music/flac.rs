@@ -211,6 +211,7 @@ pub fn probe(file: &mut dyn FileRead) -> io::Result<(Format, Tags)> {
     read_head(file, true, false).map(|(layout, tags, _)| (layout.format, tags))
 }
 
+#[optimize(speed)]
 fn scale_sample(sample: i32, bits: u8) -> i16 {
     match bits {
         8 => (sample.clamp(-128, 127) as i16) << 8,
@@ -251,6 +252,7 @@ impl FlacState {
         Ok(parse_frame_header(&head[..got], &self.layout).map(|(sample, _)| sample))
     }
 
+    #[optimize(speed)]
     fn decode_next(&mut self, samples: &mut Vec<i32>) -> io::Result<Option<u64>> {
         let hinted = self.peek_frame_start()?;
         let taken = std::mem::take(samples);
@@ -422,6 +424,7 @@ impl Decoder for Flac {
         Ok(format)
     }
 
+    #[optimize(speed)]
     fn read(&mut self, out: &mut [Frame]) -> io::Result<usize> {
         let Some(state) = self.state.as_mut() else { return Ok(0) };
         let bits = state.layout.bits;

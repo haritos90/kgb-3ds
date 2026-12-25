@@ -347,6 +347,7 @@ impl Decoder for Ogg {
         Ok(format)
     }
 
+    #[optimize(speed)]
     fn read(&mut self, out: &mut [Frame]) -> io::Result<usize> {
         let Some(state) = self.state.as_mut() else { return Ok(0) };
         let channels = state.channels();

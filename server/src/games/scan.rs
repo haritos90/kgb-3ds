@@ -28,6 +28,7 @@ pub(super) enum Piece<'a> {
 }
 
 /// Each line of `span` via `chunk`; `seen` gets every byte.
+#[optimize(speed)]
 pub(super) fn lines(
     file: &mut dyn FileRead,
     span: Span,
@@ -88,6 +89,7 @@ fn unreadable() -> io::Error {
 }
 
 /// Each good row after the header, in the table's order.
+#[optimize(speed)]
 pub(super) fn rows(
     file: &mut dyn FileRead,
     chunk: &mut [u8],

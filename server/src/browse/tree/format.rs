@@ -72,6 +72,7 @@ fn encode_row(row: &DiskRow) -> Option<String> {
 }
 
 /// Encodes newest clean `rows` within `max_bytes`, oldest-first.
+#[optimize(speed)]
 pub(super) fn encode(rows: &[DiskRow], max_bytes: usize) -> String {
     let head = format!("{MAGIC}{FIELD}{FORMAT}\n");
     let mut kept: Vec<String> = Vec::new();
@@ -157,6 +158,7 @@ fn unescape(raw: &str, is_bad: &mut bool) -> String {
     text
 }
 
+#[optimize(speed)]
 fn decode_row(line: &str) -> Option<DiskRow> {
     let mut fields = Fields::new(line);
     if fields.raw() != DIR_TAG {

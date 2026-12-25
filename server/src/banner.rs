@@ -78,6 +78,7 @@ fn rgb565(color: u16) -> u16 {
 }
 
 /// The icon, 32 pixels square, `side` square out.
+#[optimize(speed)]
 pub fn icon(bytes: &[u8], side: usize) -> Option<Vec<u16>> {
     if bytes.len() < SIZE {
         return None;
@@ -104,6 +105,7 @@ pub fn icon(bytes: &[u8], side: usize) -> Option<Vec<u16>> {
 }
 
 /// Nearest pixel, so pixel art stays sharp.
+#[optimize(speed)]
 fn resized(pixels: &[u16], from: usize, to: usize) -> Vec<u16> {
     if from == to {
         return pixels.to_vec();

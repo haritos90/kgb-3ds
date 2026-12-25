@@ -358,6 +358,7 @@ impl Mp3 {
     }
 
     /// Decodes the next frame into `pcm`; false at the end.
+    #[optimize(speed)]
     fn decode_next(&mut self, end: u64) -> io::Result<bool> {
         let mut bad = 0;
         loop {
@@ -408,6 +409,7 @@ impl Decoder for Mp3 {
         Ok(layout.format)
     }
 
+    #[optimize(speed)]
     fn read(&mut self, out: &mut [Frame]) -> io::Result<usize> {
         let Some(layout) = self.layout else { return Ok(0) };
         let limit = layout.has_gapless.then_some(layout.format.frames.unwrap_or(0));

@@ -210,6 +210,7 @@ fn text(bytes: &[u8]) -> String {
 }
 
 /// Icons are 8 by 8 tiles in Z order.
+#[optimize(speed)]
 fn untile(data: &[u8], side: usize) -> Vec<u16> {
     let mut out = vec![0u16; side * side];
     let mut pixels = data.as_chunks::<2>().0.iter().map(|pair| u16::from_le_bytes(*pair));

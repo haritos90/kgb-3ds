@@ -73,6 +73,7 @@ pub(super) struct Gathered {
 }
 
 impl Gathered {
+    #[optimize(speed)]
     pub(super) fn add(&mut self, placed: &Placed<'_>) -> io::Result<()> {
         let too_large = |_| Failure::TooLarge.io(io::ErrorKind::FileTooLarge);
         let row = &placed.row;
@@ -96,6 +97,7 @@ impl Gathered {
     }
 
     /// Adds `cell` as searched, then `end`; where the end lies.
+    #[optimize(speed)]
     fn fold(&mut self, cell: &str, end: u8) -> u32 {
         plain(cell).for_each(|letter| self.texts.extend(letter.encode_utf8(&mut [0; 4]).as_bytes()));
         self.texts.push(end);
@@ -111,12 +113,14 @@ impl Gathered {
         self.texts.get(start as usize..end as usize).unwrap_or_default()
     }
 
+    #[optimize(speed)]
     fn name(&self, row: u16) -> &[u8] {
         let row = usize::from(row);
         let start = row.checked_sub(1).map_or(0, |before| self.ends[before] + 1);
         self.text(start, self.names[row])
     }
 
+    #[optimize(speed)]
     fn publisher(&self, row: u16) -> &[u8] {
         let row = usize::from(row);
         self.text(self.names[row] + 1, self.ends[row])

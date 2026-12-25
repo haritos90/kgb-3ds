@@ -96,6 +96,7 @@ struct Input<R: ?Sized> {
 
 impl Input<dyn Bytes + '_> {
     /// What is left of the chunk; empty at the end.
+    #[optimize(speed)]
     fn rest(&mut self) -> Result<&[u8]> {
         while self.at == self.end {
             self.before += self.end as u64;
@@ -112,6 +113,7 @@ impl Input<dyn Bytes + '_> {
     }
 
     /// Takes the next byte, which must be there.
+    #[optimize(speed)]
     fn byte(&mut self) -> Result<u8> {
         let byte = *self.rest()?.first().ok_or(Error::Cut)?;
         self.at += 1;
@@ -119,6 +121,7 @@ impl Input<dyn Bytes + '_> {
     }
 
     /// The next byte that is no space, left in place.
+    #[optimize(speed)]
     fn past_space(&mut self) -> Result<Option<u8>> {
         loop {
             let rest = self.rest()?;
@@ -184,6 +187,7 @@ struct Kept {
 }
 
 impl Kept {
+    #[optimize(speed)]
     fn push(&mut self, bytes: &[u8]) {
         if !self.is_whole {
             return;
@@ -312,6 +316,7 @@ impl Shared<'_> {
     }
 
     /// Reads one token; `keeps` its text, or only checks it.
+    #[optimize(speed)]
     fn advance(&mut self, keeps: bool) -> Result<Option<Token>> {
         loop {
             let Some(byte) = self.input.past_space()? else {
@@ -383,6 +388,7 @@ impl Shared<'_> {
     }
 
     /// Decodes a string into `text`, or passes over it.
+    #[optimize(speed)]
     fn string(&mut self, keeps: bool) -> Result<()> {
         self.input.byte()?;
         let mut bytes = mem::take(&mut self.text).into_bytes();

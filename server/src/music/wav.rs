@@ -175,6 +175,7 @@ impl Default for Wav {
 }
 
 /// One sample as 16 bits, from its little-endian bytes.
+#[optimize(speed)]
 fn sample(encoding: Encoding, bytes: &[u8]) -> i16 {
     match (encoding, bytes) {
         (Encoding::Pcm, [unsigned]) => (i16::from(*unsigned) - 128) << 8,
@@ -197,6 +198,7 @@ impl Decoder for Wav {
         Ok(layout.format())
     }
 
+    #[optimize(speed)]
     fn read(&mut self, out: &mut [Frame]) -> io::Result<usize> {
         let (Some(file), Some(layout)) = (self.file.as_mut(), self.layout) else { return Ok(0) };
         let frame_bytes = layout.frame_bytes() as usize;

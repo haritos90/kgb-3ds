@@ -9,6 +9,7 @@ const OBJECT_BYTES: usize = 64;
 const HEX_DIGITS: &[u8; 16] = b"0123456789abcdef";
 
 /// Appends `text` as a JSON string, quotes included.
+#[optimize(speed)]
 fn push_quoted(out: &mut String, text: &str) {
     out.push('"');
     let mut plain = 0;
