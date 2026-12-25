@@ -7,7 +7,7 @@ use crate::lock::LockExt;
 use crate::paths;
 
 impl Inner {
-    /// Walks cached ancestors above `start` up to storage root.
+    /// Shifts the cached folders above `start`; each is counted again.
     pub(super) fn bubble_song_delta(&mut self, start: &str, delta: i64) {
         if delta == 0 {
             return;
@@ -20,6 +20,7 @@ impl Inner {
                 && apply_song_delta(&mut stored.stats, delta)
             {
                 stored.stamp = stamp;
+                stored.is_checked = false;
                 if is_persistable_path(&stored.path) {
                     self.note_change(1);
                 }

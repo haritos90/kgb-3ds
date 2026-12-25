@@ -164,6 +164,65 @@ fn a_count_over_several_steps_keeps_the_number_shown() {
 }
 
 #[test]
+fn a_job_elsewhere_during_a_count_leaves_every_number_as_on_the_card() {
+    let songs =
+        ["Genre/a.wav", "Genre/b.wav", "Genre/Artist/c.wav", "Genre/Artist/Album/d.wav", "Genre/Artist/Album/e.wav"];
+    let (mut bench, spy) = next_run("music-card-elsewhere", &songs);
+    for name in ["f", "g"] {
+        spy.write_all(&format!("/music/Genre/Artist/Album/{name}.wav"), &wav()).unwrap();
+    }
+    read_ahead(&mut bench);
+    bench.fake.lanes_apart.store(true, Ordering::Relaxed);
+    // Genre opens before its own count is done.
+    let (hit, pause) = spy.pause_on("list", "/music/Genre/Artist");
+    let first = pause.hold();
+    bench.tap(Touch::Tab(Tab::Music));
+    wait_until(
+        || {
+            bench.screens();
+            hit.load(Ordering::Acquire)
+        },
+        "Genre was not counted",
+    );
+    bench.press(Key::A);
+    let (hit, pause) = spy.pause_on("list", "/music/Genre/Artist/Album");
+    let second = pause.hold();
+    drop(first);
+    wait_until(
+        || {
+            bench.screens();
+            bench.nav.music.folder == "/music/Genre" && hit.load(Ordering::Acquire)
+        },
+        "Artist was not counted",
+    );
+    ended(&bench.app.state, Kind::Upload, "/roms/game.gba");
+    bench.screens();
+    drop(second);
+
+    settle(&mut bench);
+    let head = |bench: &mut Bench| counts(bench)[..2].to_vec();
+    assert_eq!(head(&mut bench), ["7 songs", "5 songs"], "Genre and Artist");
+    let stored = bench.app.dirs.find("/music/Genre/Artist").map(|stats| stats.recursive_songs);
+    assert_eq!(stored, Some(5), "kept as it is shown");
+    bench.press(Key::A);
+    settle(&mut bench);
+    assert_eq!(head(&mut bench), ["5 songs", "4 songs"], "Artist and Album");
+    bench.press(Key::B);
+    settle(&mut bench);
+    assert_eq!(head(&mut bench), ["7 songs", "5 songs"], "Genre again");
+    bench.press(Key::B);
+    settle(&mut bench);
+    assert_eq!(head(&mut bench), ["7 songs", "7 songs"], "the music folder and Genre");
+
+    bench.nav.keep_music_cache(&bench.app);
+    let kept = DirStatsCache::default();
+    kept.load(spy.as_ref());
+    let songs = |path| kept.find(path).map(|stats| stats.recursive_songs);
+    let paths = ["/music", "/music/Genre", "/music/Genre/Artist", "/music/Genre/Artist/Album"];
+    assert_eq!(paths.map(songs), [Some(7), Some(7), Some(5), Some(4)]);
+}
+
+#[test]
 fn a_change_of_the_apps_own_is_counted_on_the_card() {
     let (mut bench, spy) =
         next_run("music-card-own", &["Radios/StationA/a.wav", "Radios/StationB/b.wav", "Rock/c.wav"]);

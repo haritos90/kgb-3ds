@@ -88,6 +88,11 @@ impl TreeWalk {
         &self.root
     }
 
+    /// Whether `dirs` still takes what this walk counts.
+    pub fn is_current(&self, dirs: &DirStatsCache) -> bool {
+        dirs.epoch() == self.epoch
+    }
+
     /// Advances up to `TREE_STEP_DIRS` directories or `budget`.
     pub fn step(
         &mut self,

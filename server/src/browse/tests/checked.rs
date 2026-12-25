@@ -112,6 +112,26 @@ fn the_apps_own_changes_shift_the_count_and_have_the_card_settle_it() {
 }
 
 #[test]
+fn a_difference_found_inside_has_the_folders_above_counted_again() {
+    let dirs = DirStatsCache::default();
+    let songs = |count| DirStats { recursive_songs: count, is_complete: true, ..DirStats::default() };
+    let settle = || {
+        for path in ["/music/Rock/A", "/music/Rock", "/music"] {
+            dirs.settle_folder(path, songs(1), dirs.epoch());
+        }
+        assert!(!needs_walk(&dirs, "/music") && !needs_walk(&dirs, "/music/Rock"));
+    };
+    let is_due_above = || needs_walk(&dirs, "/music") && needs_walk(&dirs, "/music/Rock");
+    settle();
+    dirs.settle_folder("/music/Rock/A", songs(3), dirs.epoch());
+    assert_eq!(dirs.find("/music").unwrap().recursive_songs, 3, "shifted at once");
+    assert!(is_due_above() && !needs_walk(&dirs, "/music/Rock/A"));
+    settle();
+    dirs.reconcile_direct("/music/Rock/A", 2, 2, false, dirs.epoch());
+    assert!(is_due_above() && !needs_walk(&dirs, "/music/Rock/A"));
+}
+
+#[test]
 fn a_listed_folder_is_checked_only_without_folders_inside() {
     let dirs = DirStatsCache::default();
     dirs.reconcile_direct("/music/Rock", 2, 3, false, dirs.epoch());

@@ -430,20 +430,21 @@ fn unreadable_subfolder_stops_retrying_and_keeps_parent_unsettled() {
 
 #[test]
 fn stale_enrichment_generation_and_ancestor_delete_are_handled_safely() {
-    use server::browse::{DirStats, WalkProgress};
-    use server::music::folder::SongProbed;
+    use server::browse::{DirStats, TreeWalk, WalkProgress};
+    use server::music::folder::{SongProbed, is_playable_name};
 
     let (mut bench, _) = spied_music("music-stale-gen-and-ancestor", &["Radios/StationA/a.wav"]);
     let stale_gen = bench.nav.music.generation.wrapping_add(99);
     let settled_bogus = DirStats { recursive_songs: 777, is_complete: true, ..DirStats::default() };
 
     // Stale generation Enriched::Tree is discarded cleanly.
+    let walk = TreeWalk::new("/music/Radios".into(), bench.app.dirs.epoch(), is_playable_name);
     bench.nav.music.enriching.start(&bench.app, move || super::super::enrich::Enriched::Tree {
         generation: stale_gen,
         folder: "/music".into(),
         subfolder: "Radios".into(),
         progress: WalkProgress::Done(settled_bogus),
-        walk: None,
+        walk,
     });
     bench.nav.music.take_enriched(&bench.app);
     assert_eq!(bench.nav.music.listing.as_ref().unwrap().folders[0].songs(), 1);

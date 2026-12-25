@@ -25,7 +25,7 @@ const INLINE_STEPS_MAX: usize = 64;
 /// Finished result of one background enrichment step.
 pub(super) enum Enriched {
     Songs { generation: u64, folder: String, probed: Vec<(String, SongProbed)> },
-    Tree { generation: u64, folder: String, subfolder: String, progress: WalkProgress, walk: Option<TreeWalk> },
+    Tree { generation: u64, folder: String, subfolder: String, progress: WalkProgress, walk: TreeWalk },
 }
 
 /// Resumable walk and sort flags for the open folder.
@@ -212,7 +212,8 @@ impl State {
                     Some(active)
                         if active.generation == generation
                             && active.folder == folder
-                            && active.subfolder == subfolder =>
+                            && active.subfolder == subfolder
+                            && active.walk.is_current(&dirs) =>
                     {
                         active.walk
                     }
@@ -230,8 +231,7 @@ impl State {
                     {
                         dirs.save_quiet(fs.as_ref());
                     }
-                    let keep = matches!(progress, WalkProgress::Tick { .. }).then_some(walk);
-                    Enriched::Tree { generation, folder, subfolder, progress, walk: keep }
+                    Enriched::Tree { generation, folder, subfolder, progress, walk }
                 })
             }
         };
@@ -325,7 +325,11 @@ impl State {
         }
     }
 
-    fn apply_tree_progress(&mut self, app: &App, subfolder: String, progress: WalkProgress, walk: Option<TreeWalk>) {
+    fn apply_tree_progress(&mut self, app: &App, subfolder: String, progress: WalkProgress, walk: TreeWalk) {
+        if !walk.is_current(&app.dirs) {
+            // `dirs` refused the count, so the row waits for another.
+            return;
+        }
         let all_known = {
             let Some(listing_arc) = self.listing.as_mut() else { return };
             let listing = Arc::make_mut(listing_arc);
@@ -350,8 +354,12 @@ impl State {
             }
             listing.folders.iter().all(Subfolder::is_known)
         };
-        self.progress.walk =
-            walk.map(|walk| ActiveWalk { generation: self.generation, folder: self.folder.clone(), subfolder, walk });
+        self.progress.walk = matches!(progress, WalkProgress::Tick { .. }).then(|| ActiveWalk {
+            generation: self.generation,
+            folder: self.folder.clone(),
+            subfolder,
+            walk,
+        });
         if all_known && matches!(progress, WalkProgress::Done(_)) {
             self.settle_folder_stats(app);
         }
