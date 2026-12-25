@@ -3,13 +3,13 @@
 mod record;
 
 use std::cell::Cell;
-use std::io::ErrorKind;
+use std::io::{self, ErrorKind};
 use std::panic::PanicHookInfo;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 
 use server::card;
-use server::platform::Worker;
+use server::platform::{Fs, Worker};
 use server::state::Note;
 use server::storage::PANICS_FILE;
 
@@ -21,6 +21,7 @@ use crate::period::PANIC_REST;
 const KEPT: usize = 8;
 /// Records the file holds at most.
 const MOST: usize = 16;
+const MOST_BYTES: u64 = (MOST * BYTES) as u64;
 /// Rests before going on although another thread writes.
 const RESTS: usize = 20;
 
@@ -80,29 +81,45 @@ pub fn keep(info: &PanicHookInfo<'_>, rest: impl FnMut(), write: impl FnOnce(&[u
     write(record.bytes());
 }
 
+/// The panics to log now, and what the card refused.
+fn take_untold(sd: &dyn Fs) -> (Vec<Record>, Option<io::Error>) {
+    let _turn = Turn::take(&BUSY, || thread::sleep(PANIC_REST));
+    let kept = match card::read_kept(sd, PANICS_FILE, MOST_BYTES) {
+        Ok(bytes) => bytes,
+        // Not the hook's: begun anew.
+        Err(error) if error.kind() == ErrorKind::FileTooLarge => vec![0],
+        Err(_) => return (Vec::new(), None),
+    };
+    let mut records: Vec<Record> = kept.chunks(BYTES).filter_map(Record::read).collect();
+    let is_new = |record: &&Record| record.panic().is_some_and(|panic| !panic.is_told);
+    let new: Vec<Record> = records.iter().filter(is_new).cloned().collect();
+    if new.is_empty() && records.len() * BYTES == kept.len() {
+        return (new, None);
+    }
+    records.iter_mut().for_each(Record::mark_told);
+    let last = records.iter().skip(records.len().saturating_sub(KEPT));
+    let told: Vec<u8> = last.flat_map(|record| *record.bytes()).collect();
+    let Err(error) = card::write_whole(sd, PANICS_FILE, &told) else { return (new, None) };
+    // Unlike writing, removing takes no room.
+    card::remove_kept(sd, PANICS_FILE).ok();
+    let is_told = match card::read_kept(sd, PANICS_FILE, MOST_BYTES) {
+        Ok(left) => left == told,
+        Err(error) => error.kind() == ErrorKind::NotFound,
+    };
+    // Those still on the card wait for a later start.
+    (if is_told { new } else { Vec::new() }, Some(error))
+}
+
 /// Tells the log of earlier runs' panics, each once.
 pub fn tell(app: &App) {
     let (sd, state) = (app.sd.clone(), app.state.clone());
     let job = move || {
-        let _turn = Turn::take(&BUSY, || thread::sleep(PANIC_REST));
-        let kept = match card::read_kept(sd.as_ref(), PANICS_FILE, (MOST * BYTES) as u64) {
-            Ok(bytes) => bytes,
-            // Not the hook's: begun anew.
-            Err(error) if error.kind() == ErrorKind::FileTooLarge => vec![0],
-            Err(_) => return,
-        };
-        let mut records: Vec<Record> = kept.chunks(BYTES).filter_map(Record::read).collect();
-        let mut is_changed = records.len() * BYTES != kept.len();
-        for record in &mut records {
-            let Some(panic) = record.panic().filter(|panic| !panic.is_told) else { continue };
+        let (new, refused) = take_untold(sd.as_ref());
+        for panic in new.iter().filter_map(Record::panic) {
             state.log(Note::panic_kept(panic.thread, panic.place, panic.version, panic.said));
-            record.mark_told();
-            is_changed = true;
         }
-        if is_changed {
-            let last: Vec<u8> =
-                records.iter().skip(records.len().saturating_sub(KEPT)).flat_map(|record| *record.bytes()).collect();
-            state.log_err(card::write_whole(sd.as_ref(), PANICS_FILE, &last), Note::panics_not_kept);
+        if let Some(error) = refused {
+            state.log(Note::panics_not_kept(&error));
         }
     };
     if let Err(error) = app.plat.spawn(Worker::Keep, Box::new(job)) {

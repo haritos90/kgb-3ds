@@ -87,6 +87,8 @@ pub struct SlowFs {
     pub remove_gate: Gate,
     /// The file that cannot be opened, if one.
     pub broken: Mutex<Option<&'static str>>,
+    /// Calls the card refuses: `create`, `remove_file`.
+    pub refused: Mutex<Vec<&'static str>>,
 }
 
 impl SlowFs {
@@ -99,11 +101,16 @@ impl SlowFs {
             write_gate: Gate::open(),
             remove_gate: Gate::open(),
             broken: Mutex::default(),
+            refused: Mutex::default(),
         })
     }
 
     pub fn set_space(&self, value: Space) {
         *self.space_value.locked() = Some(Ok(value));
+    }
+
+    fn refuse(&self, call: &str) -> io::Result<()> {
+        if self.refused.locked().contains(&call) { Err(io::ErrorKind::StorageFull.into()) } else { Ok(()) }
     }
 }
 
@@ -126,6 +133,7 @@ impl Fs for SlowFs {
 
     fn create(&self, path: &str, size: Option<u64>) -> io::Result<Box<dyn FileWrite>> {
         self.write_gate.pass();
+        self.refuse("create")?;
         self.inner.create(path, size)
     }
 
@@ -139,6 +147,7 @@ impl Fs for SlowFs {
 
     fn remove_file(&self, path: &str) -> io::Result<()> {
         self.remove_gate.pass();
+        self.refuse("remove_file")?;
         self.inner.remove_file(path)
     }
 

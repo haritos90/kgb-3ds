@@ -8,10 +8,11 @@ use std::sync::atomic::AtomicUsize;
 use std::sync::{Arc, Once};
 
 use server::card::dirs;
+use server::lock::LockExt;
 use server::platform::Fs;
 
 use super::*;
-use crate::tests::{Bench, Fake, GuardedFs, card, root};
+use crate::tests::{Bench, Fake, GuardedFs, ReadOnly, SlowFs, card, root};
 use crate::whole::FsExt;
 
 thread_local! {
@@ -127,6 +128,44 @@ fn only_the_last_panics_stay_on_the_card() {
     let kept = String::from_utf8(sd.read_all(PANICS_FILE).unwrap()).unwrap();
     assert!(kept.lines().count() == KEPT && kept.lines().all(|line| line.starts_with("old")), "{kept}");
     assert!(kept.lines().last().unwrap().trim_end().ends_with("number 99"), "{kept}");
+}
+
+#[test]
+fn a_panic_is_told_once_although_the_card_is_full() {
+    let sd = console("panics-full");
+    panics("panics-full", || panic!("whole"));
+    let slow = SlowFs::new(sd.clone());
+    let full: Arc<dyn Fs> = slow.clone();
+    slow.refused.locked().push("create");
+    let found = told(&full);
+    assert!(found.len() == 2 && found[0].ends_with(": whole") && found[1].starts_with("SAVE panics: "), "{found:?}");
+    assert!(told(&full).is_empty() && sd.stat(PANICS_FILE).is_err(), "told, so it went");
+}
+
+#[test]
+fn a_panic_told_beside_an_old_file_that_stays_is_not_told_again() {
+    let sd = console("panics-stuck");
+    panics("panics-stuck", || panic!("whole"));
+    let slow = SlowFs::new(sd.clone());
+    let stuck: Arc<dyn Fs> = slow.clone();
+    slow.refused.locked().push("remove_file");
+    let found = told(&stuck);
+    assert!(found.len() == 2 && found[0].ends_with(": whole") && found[1].starts_with("SAVE panics: "), "{found:?}");
+    assert!(told(&stuck).is_empty() && told(&sd).is_empty(), "told again");
+}
+
+#[test]
+fn a_panic_on_a_locked_card_is_told_once_it_is_unlocked() {
+    let sd = console("panics-locked");
+    panics("panics-locked", || panic!("whole"));
+    let locked = ReadOnly::card("panics-locked");
+    for _ in 0..2 {
+        let found = told(&locked);
+        assert!(found.len() == 1 && found[0].starts_with("SAVE panics: "), "{found:?}");
+    }
+    let found = told(&sd);
+    assert!(found.len() == 1 && found[0].ends_with(": whole"), "{found:?}");
+    assert!(told(&sd).is_empty(), "told again");
 }
 
 #[test]
