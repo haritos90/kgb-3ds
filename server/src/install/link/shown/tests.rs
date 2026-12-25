@@ -118,13 +118,44 @@ fn a_refused_link_without_an_at_sign_ends_where_a_password_may_begin() {
         ("http://https%253A%252F%252Fuser%253Apass%2540host", "http://https%***"),
         ("http://https:/user:pass", "http://https:/user:***"),
         ("http://https//user:pass", "http://https//user:***"),
-        ("http://[::1]/a.cia", "http://[:***"),
         ("http://example.com:99999/a", "http://example.com:***"),
         ("http://https:/example.com/a.cia", "http://https:/example.com/a.cia"),
         ("http://https//example.com/a.cia?token=1", "http://https//example.com/a.cia"),
         ("http://https", "http://https"),
         ("https://", "https://"),
         ("", ""),
+    ]);
+}
+
+#[test]
+fn full_width_marks_hide_a_password_too() {
+    shows(&[
+        ("https://user\u{ff1a}pass\u{ff20}host/f", "https://host/f"),
+        ("https://user\u{ff1a}pa/ss\u{ff20}host/f", "https://***@host/f"),
+        ("https://user\u{fe55}pa/ss\u{fe6b}host/f", "https://***@host/f"),
+        ("http://https//user\u{ff1a}pass\u{ff20}host/f", "http://***@host/f"),
+        ("https://https//user%EF%BC%9Apa/ss%ef%bc%a0host/f", "https://***@host/f"),
+        ("http://example.org/https\u{ff1a}//user\u{ff1a}pass@host/f", "http://***@host/f"),
+        ("https://user\u{ff1a}pass/f", "https://user\u{ff1a}***"),
+        ("http://https//user\u{ff1a}pass/f", "http://https//user\u{ff1a}***"),
+    ]);
+    for link in ["https://example.org/a\u{ff20}b.cia", "https://example.org/a\u{ff1a}b.cia"] {
+        assert_eq!(logged(link), link);
+    }
+}
+
+#[test]
+fn an_unreadable_host_ends_at_the_first_letter_no_host_holds() {
+    shows(&[
+        ("https://user;pass/f", "https://user;***"),
+        ("https://user pass", "https://user ***"),
+        ("https://user!pass/f:x", "https://user!***"),
+        ("https:///user:pass", "https:///user:***"),
+        ("https://:pass", "https://:***"),
+        ("http://https::pass", "http://https::***"),
+        ("http://[::1]/a.cia", "http://[***"),
+        ("http:///example.com/a.cia", "http:///example.com/a.cia"),
+        ("http://https:/example.com:8080/a.cia", "http://https:/example.com:8080/a.cia"),
     ]);
 }
 
@@ -155,13 +186,14 @@ fn no_typed_link_shows_a_part_of_its_password() {
         "", "/", "//", "://", "@", "%40", "%2F", "%", ":", "?", "#", "\\", " ", "\t", "[", "]", ".", "é", "&", "/@",
         "@/", "?/", "/?", "%40/", ":80/",
     ];
-    let hosts = ["files.example.com:8443", "[::1]", "bad host", ""];
-    let ends = ["", "/", "/a.cia", "/a%40b:c?q=x@y"];
+    let marks = [(":", "@"), ("%3A", "%40"), ("\u{ff1a}", "\u{ff20}"), ("%EF%BC%9A", "%EF%BC%A0")];
+    let hosts = ["files.example.com:8443", "[::1]", ""];
+    let ends = ["", "/a.cia", "/a%40b:c?q=x@y"];
     for start in starts {
         for (user, odd) in users.iter().flat_map(|user| odd.map(|odd| (user, odd))) {
             for (host, end) in hosts.iter().flat_map(|host| ends.map(|end| (host, end))) {
-                for at in ["@", "%40"] {
-                    let typed = format!("{start}{user}:left{odd}right{at}{host}{end}");
+                for (colon, at) in marks {
+                    let typed = format!("{start}{user}{colon}left{odd}right{at}{host}{end}");
                     let link = &check(&typed, &Own::default()).unwrap()[0].link;
                     for link in [&typed, link] {
                         let file = shown_file(link).unwrap_or_default();

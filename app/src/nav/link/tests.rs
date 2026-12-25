@@ -172,6 +172,8 @@ fn a_mistyped_link_hides_its_password_from_prompt_and_log() {
         ("https://user:left?right@files.example.com/a.cia", "https://***"),
         ("https://user:left#right@files.example.com/a.cia", "https://***"),
         ("https://user:leftright", "https://user:***"),
+        ("https://user\u{ff1a}left/right\u{ff20}files.example.com/a.cia", "https://***@files.example.com/a.cia"),
+        ("https://user\u{ff1a}leftright", "https://user\u{ff1a}***"),
     ];
     for (at, (link, name)) in links.into_iter().enumerate() {
         let mut bench = on(&format!("link-mistyped-{at}"), Tab::Home);

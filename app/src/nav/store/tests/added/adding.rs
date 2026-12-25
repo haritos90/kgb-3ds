@@ -97,8 +97,14 @@ fn a_mistyped_store_link_hides_its_password() {
         assert_eq!(named, name);
         assert!(!said.concat().contains("right"), "{said:?}");
     }
-    type_link(&mut bench, "https//user:left/right@apps.example.com/shelf.unistore");
-    assert_eq!(address(&prompt(&mut bench)).concat(), "***@apps.example.com/shelf.unistore");
+    for marks in [[":", "@"], ["\u{ff1a}", "\u{ff20}"]] {
+        let [colon, at] = marks;
+        type_link(&mut bench, &format!("https//user{colon}left/right{at}apps.example.com/shelf.unistore"));
+        assert_eq!(address(&prompt(&mut bench)).concat(), "***@apps.example.com/shelf.unistore");
+        answer(&mut bench, Key::B);
+        bench.press(Key::B);
+        bench.press(Key::B);
+    }
     assert!(!bench.logged().contains("right"));
 }
 

@@ -52,6 +52,11 @@ pub(super) fn scheme_of(link: &str) -> Option<&str> {
     is_scheme.then_some(scheme)
 }
 
+/// Whether a host's name may hold `letter`.
+pub(super) fn is_host_letter(letter: char) -> bool {
+    letter.is_ascii_alphanumeric() || matches!(letter, '-' | '.' | '_')
+}
+
 /// The host and port `authority` names, without credentials.
 pub(super) fn host_and_port(authority: &str, default: u16) -> Result<(&str, u16), Failure> {
     let (host, port) = match authority.rsplit_once(':') {
@@ -61,8 +66,7 @@ pub(super) fn host_and_port(authority: &str, default: u16) -> Result<(&str, u16)
     // One trailing dot names the same host.
     let host = host.strip_suffix('.').unwrap_or(host);
     // IPv6 brackets and other letters fail here.
-    let is_name = |byte: u8| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_');
-    if host.is_empty() || !host.bytes().all(is_name) { Err(Failure::LinkInvalid) } else { Ok((host, port)) }
+    if host.is_empty() || !host.chars().all(is_host_letter) { Err(Failure::LinkInvalid) } else { Ok((host, port)) }
 }
 
 /// Bytes past ASCII percent-encoded, so the request line stays ASCII.

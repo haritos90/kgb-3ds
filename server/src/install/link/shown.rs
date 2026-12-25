@@ -3,13 +3,13 @@
 use std::borrow::Cow;
 use std::net::Ipv4Addr;
 
-use super::address::{Address, host_and_port, scheme_of};
+use super::address::{Address, host_and_port, is_host_letter, scheme_of};
 
 /// Stands for what may hold a password.
 const HIDDEN: &str = "***";
-/// How `@` and `:` read percent-encoded.
-const CODED_AT: &str = "%40";
-const CODED_COLON: &str = "%3a";
+/// `@` and `:`, plain, full-width and small, each also percent-encoded.
+const ATS: [&str; 6] = ["@", "%40", "\u{ff20}", "%ef%bc%a0", "\u{fe6b}", "%ef%b9%ab"];
+const COLONS: [&str; 6] = [":", "%3a", "\u{ff1a}", "%ef%bc%9a", "\u{fe55}", "%ef%b9%95"];
 
 /// `link` without its query and fragment.
 pub(super) fn bare(link: &str) -> &str {
@@ -22,13 +22,19 @@ fn is_scheme(name: &str) -> bool {
 }
 
 fn has_colon(text: &str) -> bool {
-    text.contains(':') || text.to_ascii_lowercase().contains(CODED_COLON)
+    let text = text.to_ascii_lowercase();
+    COLONS.iter().any(|colon| text.contains(colon))
+}
+
+/// What of `text` stands before the first slash.
+fn authority_of(text: &str) -> &str {
+    text.split('/').next().unwrap_or_default()
 }
 
 /// Where the last `@` of `text` starts and ends.
 fn last_at(text: &str) -> Option<(usize, usize)> {
-    let ends = |at: &str| text.rfind(at).map(|start| (start, start + at.len()));
-    ends("@").max(ends(CODED_AT))
+    let text = text.to_ascii_lowercase();
+    ATS.iter().filter_map(|at| text.rfind(at).map(|start| (start, start + at.len()))).max()
 }
 
 /// Whether the `@` after `before` can end no password.
@@ -41,16 +47,15 @@ fn is_in_path(authority: &str, before: &str) -> bool {
 }
 
 /// Where a password without an `@` may begin in `plain`.
-fn password_at(authority: &str, plain: &str) -> Option<usize> {
-    let first = authority.split(':').next().unwrap_or_default();
-    let typed = if is_scheme(first) {
-        plain[first.len()..].trim_start_matches([':', '/'])
-    } else if host_and_port(authority, 0).is_ok() {
+fn password_at(plain: &str) -> Option<usize> {
+    let first = plain.split([':', '/']).next().unwrap_or_default();
+    let after = plain.strip_prefix(first).filter(|_| is_scheme(first));
+    let typed = after.map_or(plain, |after| after.strip_prefix(':').unwrap_or(after)).trim_start_matches('/');
+    if host_and_port(authority_of(typed), 0).is_ok() {
         return None;
-    } else {
-        plain
-    };
-    typed.find([':', '%']).map(|at| plain.len() - typed.len() + at + 1)
+    }
+    let (at, letter) = typed.char_indices().find(|(_, letter)| !is_host_letter(*letter))?;
+    Some(plain.len() - typed.len() + at + letter.len_utf8())
 }
 
 /// `link` without credentials, query, fragment or a possible password.
@@ -58,10 +63,9 @@ fn password_at(authority: &str, plain: &str) -> Option<usize> {
 pub fn logged(link: &str) -> Cow<'_, str> {
     let (scheme, rest) = link.split_at(scheme_of(link).map_or(0, |scheme| scheme.len() + "://".len()));
     let plain = bare(rest);
-    let host_of = |text: &str| text.split('/').next().unwrap_or_default().len();
-    let authority = &plain[..host_of(plain)];
+    let authority = authority_of(plain);
     let Some((at, after)) = last_at(rest) else {
-        return match password_at(authority, plain) {
+        return match password_at(plain) {
             Some(end) => Cow::Owned(format!("{scheme}{}{HIDDEN}", &plain[..end])),
             None => Cow::Borrowed(bare(link)),
         };
@@ -71,7 +75,7 @@ pub fn logged(link: &str) -> Cow<'_, str> {
         return Cow::Borrowed(bare(link));
     }
     // In a query, or before no host, it proves nothing.
-    let host = plain.get(after..).filter(|host| host_and_port(&host[..host_of(host)], 0).is_ok());
+    let host = plain.get(after..).filter(|host| host_and_port(authority_of(host), 0).is_ok());
     Cow::Owned(match host {
         Some(host) if is_past_host => format!("{scheme}{HIDDEN}@{host}"),
         Some(host) => format!("{scheme}{host}"),
