@@ -176,6 +176,14 @@ mod tests {
             self.poll();
         }
 
+        /// Somebody sets the pacing by hand.
+        fn set(&mut self, io: Io) {
+            self.bench.fake.set_io(io);
+            self.poll();
+            assert!(self.bench.app.server.is_none(), "new sizes need a new listener");
+            self.listen();
+        }
+
         /// Two devices stay silent, which is enough.
         fn fall_silent(&mut self) {
             [20, 21].into_iter().for_each(|number| self.stay_silent(number));
@@ -405,31 +413,36 @@ mod tests {
     fn sizes_set_by_hand_are_judged_anew() {
         let mut run = Run::new("trial-by-hand");
         let smaller = Io { receive_buffer: 0x4000, ..MEASURED_IO };
-        let set = |run: &mut Run, io: Io| {
-            run.bench.fake.set_io(io);
-            run.poll();
-            assert!(run.bench.app.server.is_none(), "new sizes need a new listener");
-            run.listen();
-        };
         run.stay_silent(20);
         run.ask();
         run.poll();
-        set(&mut run, smaller);
+        run.set(smaller);
         run.stay_silent(21);
         assert_eq!(run.outcome(), (smaller, 0), "silence on other sizes is forgotten");
         run.stay_silent(22);
         assert_eq!(run.outcome(), (plain_io(), 1), "unproven sizes after proven ones");
         run.listen();
-        set(&mut run, smaller);
+        run.set(smaller);
         run.fall_silent();
         assert_eq!(run.outcome(), (plain_io(), 2), "sized again after a fallback");
         run.listen();
-        set(&mut run, MEASURED_IO);
+        run.set(MEASURED_IO);
         run.fall_silent();
         assert_eq!(run.outcome(), (MEASURED_IO, 2), "the sizes heard before stay proven");
         run.bench.app.update_settings(|settings| settings.is_debug = true);
         run.poll();
         assert_eq!(run.outcome(), (MEASURED_IO, 2), "and end the fallback");
+    }
+
+    #[test]
+    fn sizes_stay_proven_though_others_were_heard_since() {
+        let mut run = Run::new("trial-both-heard");
+        run.ask();
+        run.set(Io { receive_buffer: 0x4000, ..MEASURED_IO });
+        run.ask();
+        run.set(MEASURED_IO);
+        run.fall_silent();
+        assert_eq!(run.outcome(), (MEASURED_IO, 0));
     }
 
     #[test]

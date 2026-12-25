@@ -107,8 +107,8 @@ pub struct State {
     listening: Mutex<Option<String>>,
     /// Set once a launch, reboot or power off is accepted.
     closing: AtomicBool,
-    /// The socket buffers bytes of a client last came through.
-    heard: Mutex<Option<(u32, u32)>>,
+    /// The socket buffers bytes of a client came through.
+    heard: Mutex<Vec<(u32, u32)>>,
     transfers: Mutex<Vec<Arc<Transfer>>>,
     /// Paused uploads, still listed, waiting for their resume.
     held: Mutex<Vec<active::Held>>,
@@ -389,14 +389,15 @@ impl State {
 
     /// Bytes came through `buffers`; plain ones, of zero, prove nothing.
     pub fn note_heard(&self, buffers: (u32, u32)) {
-        if buffers != (0, 0) {
-            *self.heard.locked() = Some(buffers);
+        let mut heard = self.heard.locked();
+        if buffers != (0, 0) && !heard.contains(&buffers) {
+            heard.push(buffers);
         }
     }
 
-    /// Whether a client was last heard through `buffers`.
+    /// Whether a client was heard through `buffers`.
     pub fn has_heard(&self, buffers: (u32, u32)) -> bool {
-        *self.heard.locked() == Some(buffers)
+        self.heard.locked().contains(&buffers)
     }
 
     /// Drops the NAND cookie and lock; cancels reads inside NAND.
