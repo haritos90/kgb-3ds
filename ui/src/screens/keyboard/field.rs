@@ -116,4 +116,19 @@ mod tests {
         let (middle, _) = shown(NAME, 22);
         assert!(!NAME.starts_with(middle) && !NAME.ends_with(middle), "{middle}");
     }
+
+    #[test]
+    fn a_longer_line_is_cut_between_whole_letters() {
+        let long = "e\u{301}t\u{e9} \u{65b0}\u{5cf6} \u{1F600} ".repeat(12);
+        let next = |at: &usize| (*at < long.len()).then(|| clusters::next(&long, *at));
+        let edges: Vec<usize> = std::iter::successors(Some(0), next).collect();
+        for (&caret, room) in edges.iter().flat_map(|caret| (ROOM / 2..ROOM).map(move |room| (caret, room))) {
+            let part = window(&LineField { caret, ..LineField::new(&long, "", 0) }, room);
+            let place = format!("{caret} in {room}: {part:?}");
+            assert!(part.start <= caret && caret <= part.end, "{place}");
+            assert!(edges.contains(&part.start) && edges.contains(&part.end), "{place}");
+            let width = TEXT.width(&long[part]);
+            assert!(room / 2 < width && width <= room, "{place}: {width}");
+        }
+    }
 }
