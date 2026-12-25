@@ -17,7 +17,7 @@ fn shown(bench: &mut Bench) -> (StoreRow, Option<Line>) {
     (list.rows.rows.swap_remove(0), app.doing)
 }
 
-/// What the row and the card both say it does.
+/// What row and card say while no byte moves.
 fn doing(bench: &mut Bench) -> Option<Line> {
     let (row, card) = shown(bench);
     assert_eq!(row.doing, card);
@@ -55,7 +55,8 @@ fn press_unqueued(bench: &mut Bench, label: &str, then: impl FnOnce(&mut Bench))
     assert!(bench.app.store_runs().is_empty(), "the worker is held");
     then(bench);
     drop(held);
-    wait_until(|| !bench.app.store_runs().is_empty(), "the install");
+    bench.fake.workers.settle();
+    assert!(!bench.app.store_runs().is_empty(), "queued");
 }
 
 #[test]
@@ -88,8 +89,8 @@ fn a_refused_install_leaves_no_row_while_another_tab_shows() {
     bench.fake.is_full.store(true, Ordering::Relaxed);
     drop(held);
     // Nothing is drawn, and no second goes by.
-    wait_until(|| !bench.app.state.is_writing(), "the row's end");
-    assert_eq!(bench.app.state.transfer_count(), 0);
+    bench.fake.workers.settle();
+    assert_eq!((bench.app.state.transfer_count(), bench.app.state.is_writing()), (0, false));
     assert!(bench.app.store_runs().iter().all(|run| run.is_ended()), "the install was refused");
 }
 
@@ -153,7 +154,8 @@ fn a_run_tells_its_step_and_share_and_no_time_while_it_asks() {
     bench.fake.host.sites.serve(&format!("{WEB}/lantern.3dsx"), site);
     run(&mut bench, "Install");
     let is_downloading = |line: Option<Line>| line.is_some_and(|line| line.text.starts_with("Downloading"));
-    wait_until(|| is_downloading(doing(&mut bench)), "the download");
+    // The row alone: bytes arrive before the card is read.
+    wait_until(|| is_downloading(shown(&mut bench).0.doing), "the download");
     bench.tap(Touch::Tab(Tab::Home));
     go.store(true, Ordering::Release);
     question(&mut bench);
