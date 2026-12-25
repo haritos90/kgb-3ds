@@ -22,8 +22,8 @@ const KEPT: usize = 8;
 /// Records the file holds at most.
 const MOST: usize = 16;
 const MOST_BYTES: u64 = (MOST * BYTES) as u64;
-/// Rests before going on although another thread writes.
-const RESTS: usize = 20;
+/// Rests before a thread gives up its turn.
+const RESTS: usize = 100;
 
 pub const SCREEN: &str = "screen";
 const UNNAMED: &str = "unnamed";
@@ -48,15 +48,15 @@ static BUSY: AtomicBool = AtomicBool::new(false);
 struct Turn<'a>(&'a AtomicBool);
 
 impl Turn<'_> {
-    /// Past `RESTS` calls of `rest` it waits no more.
-    fn take(busy: &AtomicBool, mut rest: impl FnMut()) -> Turn<'_> {
+    /// None when `RESTS` calls of `rest` were too few.
+    fn take(busy: &AtomicBool, mut rest: impl FnMut()) -> Option<Turn<'_>> {
         for _ in 0..RESTS {
             if !busy.swap(true, Ordering::Acquire) {
-                break;
+                return Some(Turn(busy));
             }
             rest();
         }
-        Turn(busy)
+        None
     }
 }
 
@@ -77,13 +77,14 @@ pub fn next_at(size: u64) -> u64 {
 #[inline(never)]
 pub fn keep(info: &PanicHookInfo<'_>, rest: impl FnMut(), write: impl FnOnce(&[u8])) {
     let record = Record::of(info, THREAD.get().unwrap_or(UNNAMED));
-    let _turn = Turn::take(&BUSY, rest);
+    // Out of turn it would write over another's record.
+    let Some(_turn) = Turn::take(&BUSY, rest) else { return };
     write(record.bytes());
 }
 
 /// The panics to log now, and what the card refused.
 fn take_untold(sd: &dyn Fs) -> (Vec<Record>, Option<io::Error>) {
-    let _turn = Turn::take(&BUSY, || thread::sleep(PANIC_REST));
+    let Some(_turn) = Turn::take(&BUSY, || thread::sleep(PANIC_REST)) else { return (Vec::new(), None) };
     let kept = match card::read_kept(sd, PANICS_FILE, MOST_BYTES) {
         Ok(bytes) => bytes,
         // Not the hook's: begun anew.

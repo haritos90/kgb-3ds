@@ -2,22 +2,24 @@
 
 use std::cell::RefCell;
 use std::io::{Seek, SeekFrom, Write};
+use std::ops::Deref;
 use std::panic::{self, AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicUsize;
-use std::sync::{Arc, Once};
+use std::sync::{Arc, Mutex, MutexGuard, Once};
 
 use server::card::dirs;
 use server::lock::LockExt;
 use server::platform::Fs;
 
 use super::*;
-use crate::tests::{Bench, Fake, GuardedFs, ReadOnly, SlowFs, card, root};
+use crate::tests::{Bench, Fake, GuardedFs, ReadOnly, SlowFs, SpyFs, card, root, wait_until};
 use crate::whole::FsExt;
 
 thread_local! {
     /// Where this thread's panics go; none leaves them be.
     static FILE: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
+    /// What a panic of this thread does while it waits.
+    static REST: RefCell<Box<dyn FnMut()>> = RefCell::new(Box::new(thread::yield_now));
 }
 
 /// Writes `record` where the console's hook would.
@@ -34,7 +36,7 @@ fn panics(name: &str, work: impl FnOnce()) {
     HOOKED.call_once(|| {
         let before = panic::take_hook();
         panic::set_hook(Box::new(move |info| match FILE.with_borrow(Clone::clone) {
-            Some(file) => keep(info, thread::yield_now, |record| add(&file, record)),
+            Some(file) => keep(info, || REST.with_borrow_mut(|rest| rest()), |record| add(&file, record)),
             None => before(info),
         }));
     });
@@ -43,11 +45,27 @@ fn panics(name: &str, work: impl FnOnce()) {
     FILE.set(None);
 }
 
+/// A card one test holds alone: turns are shared.
+struct Console {
+    sd: Arc<dyn Fs>,
+    _alone: MutexGuard<'static, ()>,
+}
+
+impl Deref for Console {
+    type Target = Arc<dyn Fs>;
+
+    fn deref(&self) -> &Arc<dyn Fs> {
+        &self.sd
+    }
+}
+
 /// An empty card `name` with the app's folder.
-fn console(name: &str) -> Arc<dyn Fs> {
+fn console(name: &str) -> Console {
+    static ALONE: Mutex<()> = Mutex::new(());
+    let alone = ALONE.locked();
     let sd = card(name);
     sd.mkdirs(dirs::APP).unwrap();
-    sd
+    Console { sd, _alone: alone }
 }
 
 /// What the log holds about panics.
@@ -134,7 +152,7 @@ fn only_the_last_panics_stay_on_the_card() {
 fn a_panic_is_told_once_although_the_card_is_full() {
     let sd = console("panics-full");
     panics("panics-full", || panic!("whole"));
-    let slow = SlowFs::new(sd.clone());
+    let slow = SlowFs::new(sd.sd.clone());
     let full: Arc<dyn Fs> = slow.clone();
     slow.refused.locked().push("create");
     let found = told(&full);
@@ -146,7 +164,7 @@ fn a_panic_is_told_once_although_the_card_is_full() {
 fn a_panic_told_beside_an_old_file_that_stays_is_not_told_again() {
     let sd = console("panics-stuck");
     panics("panics-stuck", || panic!("whole"));
-    let slow = SlowFs::new(sd.clone());
+    let slow = SlowFs::new(sd.sd.clone());
     let stuck: Arc<dyn Fs> = slow.clone();
     slow.refused.locked().push("remove_file");
     let found = told(&stuck);
@@ -210,7 +228,7 @@ fn panics_are_told_off_the_screen_thread() {
     panics("panics-apart", || panic!("no picture"));
     let fake = Fake::new();
     fake.lanes_apart.store(true, Ordering::Relaxed);
-    let bench = Bench::on_fake(GuardedFs::wrapping(raw, fake.guard.clone()), fake);
+    let bench = Bench::on_fake(GuardedFs::wrapping(raw.sd.clone(), fake.guard.clone()), fake);
     bench.fake.guard.arm();
     tell(&bench.app);
     bench.fake.workers.settle();
@@ -224,11 +242,38 @@ fn a_turn_waits_for_the_other_thread_but_not_for_good() {
     let mut first = Some(Turn::take(&busy, || panic!("nobody has it")));
     let second = Turn::take(&busy, || drop(first.take()));
     assert!(first.is_none() && busy.load(Ordering::Relaxed));
-    let rests = AtomicUsize::new(0);
-    let third = Turn::take(&busy, || _ = rests.fetch_add(1, Ordering::Relaxed));
-    assert_eq!(rests.load(Ordering::Relaxed), RESTS);
-    drop((second, third));
+    let mut rests = 0;
+    assert!(Turn::take(&busy, || rests += 1).is_none() && rests == RESTS);
+    assert!(busy.load(Ordering::Relaxed), "the second has it still");
+    drop(second);
     assert!(!busy.load(Ordering::Relaxed));
+}
+
+#[test]
+fn a_panic_while_a_start_tells_waits_or_leaves_the_file_alone() {
+    let sd = console("panics-held");
+    panics("panics-held", || panic!("first"));
+    let spy = SpyFs::new(sd.sd.clone());
+    let (hit, pause) = spy.pause_on("create", &card::part_path(PANICS_FILE));
+    let mut held = Some(pause.hold());
+    let fake = Fake::new();
+    fake.lanes_apart.store(true, Ordering::Relaxed);
+    let bench = Bench::on_fake(spy, fake);
+    tell(&bench.app);
+    wait_until(|| hit.load(Ordering::Acquire), "the start to write the file");
+    let before = sd.read_all(PANICS_FILE).unwrap();
+    panics("panics-held", || panic!("too late"));
+    assert!(sd.read_all(PANICS_FILE).unwrap() == before && BUSY.load(Ordering::Acquire), "written out of turn");
+    REST.set(Box::new(move || {
+        drop(held.take());
+        wait_until(|| !BUSY.load(Ordering::Acquire), "the start to end its turn");
+    }));
+    panics("panics-held", || panic!("second"));
+    bench.fake.workers.settle();
+    let found = lines(&bench);
+    assert!(found.len() == 1 && found[0].ends_with(": first"), "{found:?}");
+    let found = told(&sd);
+    assert!(found.len() == 1 && found[0].ends_with(": second"), "{found:?}");
 }
 
 #[test]
