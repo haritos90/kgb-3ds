@@ -197,6 +197,14 @@ pub struct Ask<'a> {
 pub const fn ask<'a>(method: &'a str, path: &'a str, headers: &'a [(&'a str, &'a str)], body: &'a [u8]) -> Ask<'a> {
     Ask { method, path, headers, body }
 }
+/// A host file's cluster.
+pub fn cluster() -> u64 {
+    HostFs::new(env!("CARGO_MANIFEST_DIR")).unwrap().cluster().unwrap()
+}
+/// A card with `count` clusters free.
+pub fn clusters(count: u64) -> Space {
+    Space { free: count * cluster(), total: 100 * cluster() }
+}
 /// The host folder of a NAND part or game card.
 pub fn nand_root(card: &Path, storage: Storage) -> PathBuf {
     card.with_extension(match storage {

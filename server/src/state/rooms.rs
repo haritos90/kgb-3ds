@@ -15,6 +15,8 @@ struct Row {
     id: u32,
     /// Still to come, without room of their own.
     coming: u64,
+    /// Kept free beside them until the job ends.
+    reserve: u64,
     /// Being written now; the card may not count them yet.
     flying: u64,
     /// Whether the card has free what is still to come.
@@ -33,6 +35,11 @@ impl Row {
     /// One still asking has written nothing.
     fn is_package(&self) -> bool {
         self.is_sure && self.package.is_some()
+    }
+
+    /// What the other jobs leave for it.
+    fn counted(&self) -> u64 {
+        self.coming.saturating_add(self.reserve)
     }
 }
 
@@ -57,14 +64,15 @@ pub(crate) struct Rooms {
 }
 
 impl Rooms {
-    /// Counts a job that asks for `coming` bytes; its number.
+    /// Counts a job, its `coming` bytes and reserve; its number.
     #[optimize(size)]
-    pub fn join(&mut self, coming: u64, package: Option<&Arc<Transfer>>) -> u32 {
+    pub fn join(&mut self, coming: u64, reserve: u64, package: Option<&Arc<Transfer>>) -> u32 {
         self.last = self.last.wrapping_add(1);
         // The last block may wait to be whole.
-        let end = |transfer: &Arc<Transfer>| transfer.done() + coming + INSTALL_BLOCK as u64;
+        let ahead = coming.saturating_add(INSTALL_BLOCK as u64);
+        let end = |transfer: &Arc<Transfer>| transfer.done().saturating_add(ahead);
         let package = package.map(|transfer| Package { transfer: transfer.clone(), end: end(transfer) });
-        self.rows.push(Row { id: self.last, coming, flying: 0, is_sure: false, package });
+        self.rows.push(Row { id: self.last, coming, reserve, flying: 0, is_sure: false, package });
         self.last
     }
 
@@ -84,14 +92,15 @@ impl Rooms {
     #[inline(never)]
     #[optimize(size)]
     fn promised(&self, id: u32) -> u64 {
-        self.rows.iter().filter(|row| row.id != id && row.is_sure).map(|row| row.coming).sum()
+        let others = self.rows.iter().filter(|row| row.id != id && row.is_sure);
+        others.map(Row::counted).fold(0, u64::saturating_add)
     }
 
-    /// What all jobs wait for.
+    /// What all jobs count on.
     #[inline(never)]
     #[optimize(size)]
-    fn coming(&self) -> u64 {
-        self.rows.iter().map(|row| row.coming).sum()
+    fn counted(&self) -> u64 {
+        self.rows.iter().map(Row::counted).fold(0, u64::saturating_add)
     }
 
     /// Whether another job is a package that got its room.
@@ -110,45 +119,48 @@ impl Rooms {
             }
         }
         self.left = 0;
-        let flying = self.rows.iter().map(|row| row.flying).sum();
+        let flying = self.rows.iter().map(|row| row.flying).fold(0, u64::saturating_add);
         self.left = fs.space()?.free.saturating_sub(flying);
         Ok(())
     }
 
-    /// Free bytes that nobody waits for.
+    /// Free bytes that nobody counts on.
     pub fn spare(&self) -> u64 {
-        self.left.saturating_sub(self.coming())
+        self.left.saturating_sub(self.counted())
     }
 
     /// What `size` more bytes lack beside all jobs.
     #[optimize(size)]
     pub fn lacks(&self, size: u64) -> u64 {
-        size.saturating_add(self.coming()).saturating_sub(self.left)
+        size.saturating_add(self.counted()).saturating_sub(self.left)
     }
 
     /// Promises job `id` its room, if free beside all jobs.
     #[inline(never)]
     #[optimize(size)]
-    pub fn grant(&mut self, id: u32, reserve: u64) -> Result<(), Short> {
-        let lacks = self.lacks(reserve);
+    pub fn grant(&mut self, id: u32) -> Result<(), Short> {
+        let Some(row) = self.row(id) else { return Ok(()) };
+        // A package's reserve is for what others write uncounted.
+        let margin = if row.package.is_some() { row.reserve } else { 0 };
+        let is_nothing = row.counted() == margin;
+        let lacks = self.counted().saturating_sub(margin).saturating_sub(self.left);
         if lacks == 0 {
             // It covers the others too.
             self.rows.iter_mut().for_each(|row| row.is_sure = true);
         }
-        let is_nothing = reserve == 0 && self.row(id).is_none_or(|row| row.coming == 0);
         if lacks == 0 || is_nothing { Ok(()) } else { Err(Short { now: lacks, whole: lacks }) }
     }
 
     /// Lets `bytes` of job `id` come, or tells what lacks.
     #[inline(never)]
     #[optimize(size)]
-    pub fn take(&mut self, id: u32, bytes: u64, reserve: u64) -> Result<(), Short> {
+    pub fn take(&mut self, id: u32, bytes: u64) -> Result<(), Short> {
         let (left, others) = (self.left, self.promised(id));
         let Some(row) = self.row(id) else { return Ok(()) };
         let after = row.coming.saturating_sub(bytes);
         if !row.is_sure || bytes > row.coming {
             // What others were promised is not this job's to use.
-            let now = bytes.saturating_add(reserve).saturating_add(others);
+            let now = bytes.saturating_add(row.reserve).saturating_add(others);
             let lacks = |ahead: u64| now.saturating_add(ahead).saturating_sub(left);
             let short = Short { now: lacks(after.min(AHEAD)), whole: lacks(after) };
             if short.now > 0 {
@@ -157,20 +169,21 @@ impl Rooms {
             row.is_sure = short.whole == 0;
         }
         row.coming = after;
-        row.flying += bytes;
+        row.flying = row.flying.saturating_add(bytes);
         self.left = left.saturating_sub(bytes);
         Ok(())
     }
 
-    /// Gives job `id`'s new file what is free of `size`.
+    /// Gives job `id`'s new file the free clusters of `size`.
     #[optimize(size)]
-    pub fn place(&mut self, id: u32, size: u64, reserve: u64) -> u64 {
+    pub fn place(&mut self, id: u32, size: u64, cluster: u64) -> u64 {
         let (left, others) = (self.left, self.promised(id));
         let Some(row) = self.row(id) else { return 0 };
-        let kept = if row.is_sure { 0 } else { reserve.saturating_add(others).saturating_add(AHEAD) };
-        let now = size.min(row.coming).min(left.saturating_sub(kept));
+        let kept = if row.is_sure { 0 } else { row.reserve.saturating_add(others).saturating_add(AHEAD) };
+        let most = size.min(row.coming).min(left.saturating_sub(kept));
+        let now = most - most % cluster;
         row.coming -= now;
-        row.flying += now;
+        row.flying = row.flying.saturating_add(now);
         self.left = left - now;
         now
     }
@@ -184,22 +197,26 @@ impl Rooms {
 
     /// Free bytes for a body whose length nobody told.
     #[optimize(size)]
-    pub fn most(&self, id: u32, reserve: u64) -> u64 {
-        self.left.saturating_sub(reserve.saturating_add(self.promised(id)))
+    pub fn most(&mut self, id: u32) -> u64 {
+        let others = self.promised(id);
+        let reserve = self.row(id).map_or(0, |row| row.reserve);
+        self.left.saturating_sub(reserve.saturating_add(others))
     }
 
     /// What job `id` lacks after a full card refused `bytes`.
     #[inline(never)]
     #[optimize(size)]
-    pub fn refused(&mut self, id: u32, bytes: u64, reserve: u64) -> Short {
+    pub fn refused(&mut self, id: u32, bytes: u64) -> Short {
         let left = self.left;
-        let Some(Row { coming, flying, package, .. }) = self.row(id) else { return Short { now: 0, whole: 0 } };
-        let lacks = |needed: u64| needed.saturating_sub(left + *flying);
+        let Some(Row { coming, reserve, flying, package, .. }) = self.row(id) else {
+            return Short { now: 0, whole: 0 };
+        };
+        let lacks = |needed: u64| needed.saturating_sub(left.saturating_add(*flying));
         // Its title may be gone: any entry may help.
         if package.is_some() {
             return Short { now: lacks(*coming), whole: lacks(bytes) };
         }
-        let needed = |ahead: u64| bytes.saturating_add(reserve).saturating_add(ahead);
+        let needed = |ahead: u64| bytes.saturating_add(*reserve).saturating_add(ahead);
         Short { now: lacks(needed((*coming).min(AHEAD))), whole: lacks(needed(*coming)) }
     }
 }

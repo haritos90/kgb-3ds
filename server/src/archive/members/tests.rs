@@ -126,10 +126,12 @@ fn room_is_asked_for_what_is_taken_alone() {
     let bytes = zip(&[("app/one", b"first"), ("large", &[7; 900])]);
     let (root, fs, state) = card("members-room", "pack", &bytes);
     let room = |free: u64| Space { free: FREE_RESERVE_BYTES + free, total: 1 << 30 };
-    let fs = fs.with_space(room(4));
+    // The member, and two folders for it to wait in.
+    let needed = 3 * fs.cluster().unwrap();
+    let fs = fs.with_space(room(needed - 1));
     assert_eq!(take_all(&fs, &state, Format::Zip, &starting("app/")), Err(Failure::StorageFull));
     assert!(!root.join(&ASIDE[1..]).exists());
-    let fs = fs.with_space(room(5));
+    let fs = fs.with_space(room(needed));
     assert_eq!(take_all(&fs, &state, Format::Zip, &starting("app/")).map(|members| members.len()), Ok(1));
 }
 

@@ -6,10 +6,10 @@ use super::*;
 use crate::host::Making;
 
 /// Numbers that look random and repeat with the seed.
-struct Dice(u64);
+pub(super) struct Dice(pub u64);
 
 impl Dice {
-    fn roll(&mut self, below: u64) -> u64 {
+    pub fn roll(&mut self, below: u64) -> u64 {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
         self.0 ^= self.0 << 17;
@@ -33,19 +33,19 @@ impl Running {
     /// Bytes to come that no file on the card holds.
     fn owed(&self, card: &Card) -> u64 {
         let Sink::Package(_, sizes, making) = &self.sink else {
-            return self.size - card.stat(&self.name).map_or(0, |found| found.size);
+            return card.whole(self.size) - card.whole(card.stat(&self.name).map_or(0, |found| found.size));
         };
-        let mut begin = 0;
-        let mut held = 0;
+        let (mut begin, mut owed) = (0, 0);
         for size in sizes {
-            held += match making {
+            let held = match making {
                 Making::AllAtOnce if self.done > 0 => *size,
                 Making::Whole if self.done > begin => *size,
                 _ => self.done.saturating_sub(begin).min(*size),
             };
+            owed += card.whole(*size) - card.whole(held);
             begin += size;
         }
-        self.size - held
+        owed
     }
 
     fn step(&mut self, bytes: u64) -> io::Result<()> {
@@ -101,16 +101,16 @@ fn begin(card: &Arc<Card>, state: &Arc<State>, dice: &mut Dice, name: String, si
 }
 
 /// Runs jobs in the order `seed` gives; every promise holds.
-fn storm(seed: u64, meanwhile: Meanwhile) {
+fn storm(seed: u64, meanwhile: Meanwhile, cluster: u64) {
     let mut dice = Dice(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
     let (kept, size) = (dice.roll(7) as usize, 9 * MB + seed % 7 * (77 << 10));
-    let (mut card, state) = small(&format!("storm-{seed}-{meanwhile:?}"), 100 * MB, kept, size);
+    let (mut card, state) = small(&format!("storm-{seed}-{meanwhile:?}-{cluster}"), 100 * MB, kept, size);
     // Known clusters, so an entry's room is not overstated.
-    card.cluster = Some(1);
+    card.cluster = Some(cluster);
     let card = Arc::new(card);
     let mut jobs: Vec<Running> = Vec::new();
     for made in 0..120 {
-        let told = format!("seed {seed}, step {made}, {meanwhile:?}");
+        let told = format!("seed {seed}, step {made}, {meanwhile:?}, clusters of {cluster}");
         let (before, was_free) = (left(&card, &state), free(&card));
         let mut owed: u64 = jobs.iter().map(|job| job.owed(&card)).sum();
         match dice.roll(16) {
@@ -164,7 +164,8 @@ fn storm(seed: u64, meanwhile: Meanwhile) {
         let spare = state.rooms().spare();
         assert!(spare == 0 || spare + still <= free(&card), "{told}: {spare} spare, {still} owed");
         let gone = before - left(&card, &state).min(before);
-        assert!(gone == 0 || was_free < owed + MB, "{told}: {gone} went, {was_free} free for {owed}");
+        // A package keeps 4 MB free beside it.
+        assert!(gone == 0 || was_free < owed + 5 * MB, "{told}: {gone} went, {was_free} free for {owed}");
     }
     for job in jobs {
         job.end(&card, false);
@@ -172,17 +173,23 @@ fn storm(seed: u64, meanwhile: Meanwhile) {
     assert_eq!(spare(card.as_ref(), &state).unwrap(), free(&card), "seed {seed}: an ended job counts on nothing");
 }
 
+fn storms(meanwhile: Meanwhile) {
+    for cluster in [1, 32 << 10] {
+        (1..=6).for_each(|seed| storm(seed, meanwhile, cluster));
+    }
+}
+
 #[test]
 fn jobs_in_any_order_keep_every_promise() {
-    (1..=6).for_each(|seed| storm(seed, Meanwhile::Nothing));
+    storms(Meanwhile::Nothing);
 }
 
 #[test]
 fn a_package_has_its_room_whatever_is_taken_back_meanwhile() {
-    (1..=6).for_each(|seed| storm(seed, Meanwhile::Restores));
+    storms(Meanwhile::Restores);
 }
 
 #[test]
 fn jobs_keep_their_room_while_the_undo_space_is_emptied() {
-    (1..=6).for_each(|seed| storm(seed, Meanwhile::Empties));
+    storms(Meanwhile::Empties);
 }

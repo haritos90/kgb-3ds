@@ -70,8 +70,9 @@ pub(super) fn start(
 ) -> Result<Spooled> {
     let peer = connection.peer;
     card::ensure_dirs(runtime.card.as_ref(), QUEUE)?;
-    let room = room(runtime, total.unwrap_or(0))?;
-    let sink = Sink::File(room.file(runtime.fs.as_ref(), to.file, 0, u64::MAX)?);
+    let coming = total.unwrap_or(0);
+    let room = room(runtime, coming)?;
+    let sink = Sink::File(room.file(runtime.fs.as_ref(), to.file, 0, coming)?);
     let most = total.is_none().then(|| room.most().saturating_sub(prefix.length as u64));
     let active = runtime.state.begin_from(peer, to.job(), size, 0);
     let versions = prefix.versions(runtime.system.as_ref());
@@ -120,8 +121,9 @@ pub(super) fn append(
     if seed.as_ref().is_some_and(cia::SeedWatch::needs_seed) {
         active.transfer.set_needs_seed(true);
     }
-    let spooled = room(runtime, span.total - span.start).and_then(|room| {
-        let file = room.file(runtime.fs.as_ref(), to.file, span.start, u64::MAX)?;
+    let coming = span.total - span.start;
+    let spooled = room(runtime, coming).and_then(|room| {
+        let file = room.file(runtime.fs.as_ref(), to.file, span.start, coming)?;
         pump_into(runtime, connection, (Sink::File(file), None), None, &active, to, seed)
     });
     pass_on(active, &spooled, claimed, to, peer);

@@ -81,7 +81,7 @@ fn a_full_card_keeps_the_ticket_copies_and_refuses_the_new_entry() {
     let (mut card, state) = Card::new("tickets-full");
     let ticket = kept_ticket(&card, &state);
     card.write("/doomed.txt", "bye");
-    card.capacity = Some(Card::used(&card.root));
+    card.capacity = Some(card.used());
     let item = Item::stored(Kind::Deleted, "/doomed.txt", false, 3);
     assert!(Keeping::plan(&card, &state, LIMIT, vec![item]).is_err());
     assert_eq!(ids(&card, &state), [ticket]);

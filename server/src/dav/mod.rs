@@ -9,7 +9,7 @@ use crate::files::{self, Arrival, Replacing};
 use crate::http::{Connection, Method, Reply, Request, Status};
 use crate::paths;
 use crate::state::{Active, Kind, Note, Transfer};
-use crate::undo::{Item, Room};
+use crate::undo::{Cluster, Item, Room};
 use crate::upload::{self, Put, put};
 use crate::vfs;
 
@@ -211,10 +211,12 @@ fn place(
         Landing::Move => files::replace(&Replacing { moved_from: Some(from), ..at }, to, Arrival::Renamed(from)),
         Landing::EmptyFolder => files::replace(&at, to, Arrival::Folder),
         Landing::Copy => {
-            let weight = files::weigh_all(fs, &runtime.state, [&from.to_string()].into_iter(), transfer);
+            let cluster = Cluster::of(runtime.card.as_ref());
+            let (weight, held) =
+                files::weigh_copies(fs, &runtime.state, [&from.to_string()].into_iter(), transfer, cluster);
             transfer.set_total(weight.bytes);
             files::clear_spare(fs, to)?;
-            let room = Room::plan(runtime.card.as_ref(), &runtime.state, weight.bytes, 0)?;
+            let room = Room::plan(runtime.card.as_ref(), &runtime.state, held, 0)?;
             let copies = runtime.state.copies_in(runtime.card.as_ref(), paths::parent(to));
             let copied = if replaces {
                 files::copy_over(&at, Some(&room), from, to, &mut 0)

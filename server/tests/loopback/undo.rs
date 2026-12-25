@@ -9,7 +9,7 @@ use server::state::Finished;
 use server::undo::{self, Kind};
 
 use crate::fixture::{Fixture, cia, wait_until};
-use crate::small_card::{SmallCard, used};
+use crate::small_card::{SMALL_CLUSTER, SmallCard, used};
 
 /// A server with a file and a folder to change.
 fn console() -> Fixture {
@@ -241,7 +241,7 @@ const SMALL_CARD: u64 = 64 * 1024;
 #[test]
 fn an_upload_without_room_clears_the_oldest_entries_first() {
     let quiet = Settings { is_pin_enabled: false, ..Settings::default() };
-    let fixture = Fixture::over(&quiet, HostSystem::default(), None, |fs| Arc::new(SmallCard::<SMALL_CARD>(fs)));
+    let fixture = Fixture::over(&quiet, HostSystem::default(), None, |fs| Arc::new(SmallCard::<SMALL_CARD>::new(fs)));
     fs::write(fixture.root.join("old.bin"), vec![1; 40 * 1024]).unwrap();
     assert_eq!(fixture.call("DELETE", "/old.bin", &[], b"").status, 204);
     assert_eq!(undo::entries(&card(&fixture), &fixture.state).unwrap().len(), 1);
@@ -261,7 +261,7 @@ fn an_upload_without_room_clears_the_oldest_entries_first() {
 #[test]
 fn an_extract_without_room_clears_the_oldest_entries_first() {
     let quiet = Settings { is_pin_enabled: false, ..Settings::default() };
-    let fixture = Fixture::over(&quiet, HostSystem::default(), None, |fs| Arc::new(SmallCard::<SMALL_CARD>(fs)));
+    let fixture = Fixture::over(&quiet, HostSystem::default(), None, |fs| Arc::new(SmallCard::<SMALL_CARD>::new(fs)));
     fs::write(fixture.root.join("old.bin"), vec![1; 40 * 1024]).unwrap();
     assert_eq!(fixture.call("DELETE", "/old.bin", &[], b"").status, 204);
     fs::write(fixture.root.join("pack.zip"), crate::extract::archive("big.bin", &vec![2; 20 * 1024])).unwrap();
@@ -274,10 +274,11 @@ fn an_extract_without_room_clears_the_oldest_entries_first() {
 #[test]
 fn an_upload_over_a_file_a_full_card_cannot_keep_is_refused() {
     let quiet = Settings { is_pin_enabled: false, ..Settings::default() };
-    let fixture = Fixture::over(&quiet, HostSystem::default(), None, |fs| Arc::new(SmallCard::<SMALL_CARD>(fs)));
+    let fixture = Fixture::over(&quiet, HostSystem::default(), None, |fs| Arc::new(SmallCard::<SMALL_CARD>::new(fs)));
     fs::write(fixture.root.join("save.sav"), vec![1; 1024]).unwrap();
-    // The new save fills the card to the last byte.
-    let filler = SMALL_CARD - used(&fixture.root) - 2048;
+    fs::create_dir_all(fixture.root.join("3ds/kgb")).unwrap();
+    // Two clusters stay free beside it: too few for undo.
+    let filler = SMALL_CARD - used(&fixture.root) - 2048 - 2 * SMALL_CLUSTER;
     fs::write(fixture.root.join("filler.bin"), vec![0; usize::try_from(filler).unwrap()]).unwrap();
     assert_eq!(fixture.call("PUT", "/save.sav", &[], &vec![2; 2048]).status, 507);
     assert_eq!(fs::read(fixture.root.join("save.sav")).unwrap(), vec![1; 1024]);
@@ -289,7 +290,7 @@ fn a_link_finds_room_in_free_space_alone_where_an_installed_upload_clears_the_ol
     let quiet = Settings { is_pin_enabled: false, ..Settings::default() };
     let system = HostSystem::default();
     let sites = system.sites.clone();
-    let fixture = Fixture::over(&quiet, system, None, |fs| Arc::new(SmallCard::<SMALL_CARD>(fs)));
+    let fixture = Fixture::over(&quiet, system, None, |fs| Arc::new(SmallCard::<SMALL_CARD>::new(fs)));
     fs::write(fixture.root.join("old.bin"), vec![1; 40 * 1024]).unwrap();
     assert_eq!(fixture.call("DELETE", "/old.bin", &[], b"").status, 204);
     let package = cia(0x0004_0000_00AB_C000, 30 * 1024);

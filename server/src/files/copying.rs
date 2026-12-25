@@ -74,7 +74,10 @@ fn copy_counted(ends: Ends<'_>, from: &str, to: &str, transfer: Option<&Transfer
         *files += 1;
         return Ok(());
     }
-    ends.target.mkdir(to)?;
+    match ends.room {
+        Some(room) => room.folder(ends.target, to),
+        None => ends.target.mkdir(to),
+    }?;
     names(ends.source, from)?
         .iter()
         .try_for_each(|name| copy_counted(ends, &paths::join(from, name), &paths::join(to, name), transfer, files))

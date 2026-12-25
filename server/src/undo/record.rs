@@ -153,7 +153,7 @@ impl Entry {
     #[inline(never)]
     #[optimize(size)]
     pub fn bytes(&self) -> u64 {
-        self.items.iter().map(|item| item.bytes).sum()
+        self.items.iter().map(|item| item.bytes).fold(0, u64::saturating_add)
     }
 
     /// Console tickets it keeps; then it leaves only when asked.

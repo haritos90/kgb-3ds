@@ -4,24 +4,24 @@ use std::fs;
 use std::sync::Arc;
 
 use server::config::Settings;
-use server::host::{HostSystem, Making, Shelf};
-use server::platform::{Media, Title, Titles as _};
+use server::host::{HostFs, HostSystem, Making, Shelf};
+use server::platform::{Fs, Media, Title, Titles as _};
 
 use crate::extract::archive;
 use crate::fixture::{Fixture, cia, ranged, ticket, wait_until};
 use crate::room::{at_rest, begun, installing, kept};
-use crate::small_card::{SmallCard, used};
+use crate::small_card::{Clustered, LARGE_CLUSTER, SMALL_CLUSTER, SmallCard, used};
 
 const MB: usize = 1 << 20;
-const CARD: u64 = 40 << 20;
-const TITLE: u64 = 0x0004_0000_00AB_C100;
+pub const CARD: u64 = 40 << 20;
+pub const TITLE: u64 = 0x0004_0000_00AB_C100;
 /// Where a package's list of contents begins.
-const TMD_AT: usize = 0x2040;
+pub const TMD_AT: usize = 0x2040;
 /// Three contents, each larger than the free room.
-const SIZES: [usize; 3] = [10 * MB, 10 * MB, 10 * MB];
+pub const SIZES: [usize; 3] = [10 * MB, 10 * MB, 10 * MB];
 
 /// Where the contents of a package of `count` begin.
-fn head_of(count: usize) -> usize {
+pub fn head_of(count: usize) -> usize {
     TMD_AT + (0xB04 + count * 0x30).next_multiple_of(64)
 }
 
@@ -43,13 +43,18 @@ pub fn cia_of(title: u64, sizes: &[usize]) -> Vec<u8> {
 }
 
 /// A card with `entries` of 4 MB in undo.
-fn console(entries: usize, sizes: &[usize], making: Making) -> Fixture {
-    over(HostSystem::default(), entries, sizes, making)
+pub fn console(entries: usize, sizes: &[usize], making: Making) -> Fixture {
+    over(HostSystem::default(), entries, sizes, making, SMALL_CLUSTER)
 }
 
-fn over(system: HostSystem, entries: usize, sizes: &[usize], making: Making) -> Fixture {
+pub fn over(system: HostSystem, entries: usize, sizes: &[usize], making: Making, cluster: u64) -> Fixture {
     let quiet = Settings { is_pin_enabled: false, ..Settings::default() };
-    let fixture = Fixture::over(&quiet, system, None, |fs| Arc::new(SmallCard::<CARD>(fs)));
+    let card: fn(HostFs) -> Arc<dyn Fs> = if cluster == LARGE_CLUSTER {
+        |fs| Arc::new(Clustered::<CARD, LARGE_CLUSTER>::new(fs))
+    } else {
+        |fs| Arc::new(SmallCard::<CARD>::new(fs))
+    };
+    let fixture = Fixture::over(&quiet, system, None, card);
     for at in 0..entries {
         fs::File::create(fixture.root.join(format!("old-{at}.bin"))).unwrap().set_len(4 << 20).unwrap();
         assert_eq!(fixture.call("DELETE", &format!("/old-{at}.bin"), &[], b"").status, 204);
@@ -57,6 +62,7 @@ fn over(system: HostSystem, entries: usize, sizes: &[usize], making: Making) -> 
     *fixture.system.shelf.lock().unwrap() = Some(Shelf {
         root: fixture.root.clone(),
         total: CARD,
+        cluster,
         start: head_of(sizes.len()) as u64,
         sizes: sizes.iter().map(|size| *size as u64).collect(),
         making,
@@ -283,7 +289,7 @@ fn replacing(entries: usize, making: Making) -> (Fixture, Vec<u8>) {
     let system = HostSystem::default();
     // An older version replaces it instead of going over it.
     system.add_title(Title { id: TITLE, media: Some(Media::Sd), version: u16::MAX, ..Title::default() });
-    (over(system, entries, &SIZES, making), cia_of(TITLE, &SIZES))
+    (over(system, entries, &SIZES, making, SMALL_CLUSTER), cia_of(TITLE, &SIZES))
 }
 
 /// Whether the title is there, old or new.
@@ -347,13 +353,13 @@ fn a_package_that_cannot_fit_leaves_the_installed_title() {
     // An older version replaces it instead of going over it.
     let newer = Title { id: TITLE, media: Some(Media::Sd), version: u16::MAX, ..Title::default() };
     system.add_title(newer);
-    let fixture = Fixture::over(&quiet, system, None, |fs| Arc::new(SmallCard::<CARD>(fs)));
+    let fixture = Fixture::over(&quiet, system, None, |fs| Arc::new(SmallCard::<CARD>::new(fs)));
     let tiny = fixture.root.join("tiny");
     fs::create_dir(&tiny).unwrap();
     (0..300).for_each(|at| fs::write(tiny.join(at.to_string()), b"1").unwrap());
     assert_eq!(fixture.call("DELETE", "/tiny", &[], b"").status, 204);
-    // By clusters the entry might free enough; it does not.
-    let more = CARD as usize - used(&fixture.root) as usize + 20 * 1024;
+    // A large folder table might free enough; it does not.
+    let more = CARD as usize - used(&fixture.root) as usize + 300 * SMALL_CLUSTER as usize + 10 * 1024;
     let package = cia_of(TITLE, &[more - head_of(1)]);
     let sent = fixture.call("PUT", "/:api/install/a.cia", &[], &package);
     assert_eq!(sent.status, 507, "{}", sent.text());

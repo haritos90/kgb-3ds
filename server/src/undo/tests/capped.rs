@@ -1,15 +1,17 @@
 //! Files on a card that fills up, without their zeros.
 
 use std::io::{self, Seek, SeekFrom, Write};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use super::Card;
+use crate::host::held;
 use crate::platform::FileWrite;
 
 /// A sparse file that ends where the card is full.
 pub struct File {
     root: PathBuf,
     total: u64,
+    cluster: u64,
     inner: std::fs::File,
     at: u64,
     /// Bytes the card holds for it.
@@ -18,17 +20,18 @@ pub struct File {
 
 impl File {
     /// `path` from `at`, made at `size` when one is given.
-    pub fn open(root: &Path, total: u64, path: &str, (at, size): (u64, Option<u64>)) -> io::Result<Box<dyn FileWrite>> {
-        let to = root.join(path.trim_start_matches('/'));
+    pub fn open(card: &Card, total: u64, path: &str, (at, size): (u64, Option<u64>)) -> io::Result<Box<dyn FileWrite>> {
+        let to = card.root.join(path.trim_start_matches('/'));
         let inner = std::fs::File::options().write(true).create(true).truncate(at == 0).open(to)?;
-        let mut made = File { root: root.into(), total, inner, at, held: at };
+        let mut made = File { root: card.root.clone(), total, cluster: card.cluster.unwrap_or(1), inner, at, held: at };
         made.grow(size.unwrap_or(0))?;
         Ok(Box::new(made))
     }
 
     fn grow(&mut self, end: u64) -> io::Result<()> {
         if end > self.held {
-            if Card::used(&self.root) + (end - self.held) > self.total {
+            let whole = |size: u64| size.next_multiple_of(self.cluster);
+            if held(&self.root, self.cluster) + whole(end) - whole(self.held) > self.total {
                 return Err(io::ErrorKind::StorageFull.into());
             }
             self.inner.set_len(end)?;

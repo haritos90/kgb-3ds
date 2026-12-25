@@ -20,7 +20,7 @@ use crate::pump::{self, BUFFER_SIZE, Buffer};
 use crate::state::Note;
 use crate::state::{Job, JobEnd, Kind, Reach, State, Subject, Transfer};
 use crate::storage::{self, Unpack};
-use crate::undo::{self, Deleting, Item, Kind as UndoKind, Room};
+use crate::undo::{self, Cluster, Deleting, Item, Kind as UndoKind, Room};
 
 /// Kept free for transfers while a decoder runs.
 const RESERVE_BYTES: usize = 8 << 20;
@@ -183,8 +183,8 @@ trait Target {
     fn wants(&self, _name: &str) -> io::Result<bool> {
         Ok(true)
     }
-    /// Readies room for the `total` bytes wanted.
-    fn begin(&self, total: u64) -> io::Result<()>;
+    /// Readies room for wanted files' sizes and folders; their bytes.
+    fn begin(&self, entries: &[Option<u64>]) -> io::Result<u64>;
     fn folder(&self, name: &str) -> io::Result<()>;
     /// Writes one file through `fill`; a failure leaves none.
     fn file(&self, name: &str, size: u64, fill: &mut dyn FnMut(&mut Output) -> io::Result<()>) -> io::Result<()>;
@@ -251,6 +251,15 @@ struct Destination<'a> {
 }
 
 impl Destination<'_> {
+    /// Makes folder `path` in the archive's room, unless there.
+    fn make_folder(&self, path: &str) -> io::Result<()> {
+        let room = self.room.get().and_then(Option::as_ref);
+        match room {
+            Some(room) if card::metadata(self.fs, path)?.is_none() => room.folder(self.fs, path),
+            _ => ensure_dir(self.fs, path),
+        }
+    }
+
     /// Where `name` waits and lands; refuses an escape.
     fn place(&self, name: &str) -> io::Result<[String; 2]> {
         pump::stop_if_cancelled(self.transfer)?;
@@ -266,7 +275,7 @@ impl Destination<'_> {
         let mut path = self.spare.clone();
         for folder in folders {
             path = paths::join(&path, folder);
-            ensure_dir(self.fs, &path)?;
+            self.make_folder(&path)?;
         }
         Ok([paths::join(&path, last), to])
     }
@@ -282,16 +291,19 @@ impl Target for Destination<'_> {
         self.transfer
     }
 
-    /// Plans room for `total` bytes; makes the spare folder.
+    /// Plans room for all entries; makes the spare folder.
     #[optimize(size)]
-    fn begin(&self, total: u64) -> io::Result<()> {
-        self.room.set(Room::at(self.sd, self.state, self.root, total, 0)?).ok();
+    fn begin(&self, entries: &[Option<u64>]) -> io::Result<u64> {
+        let total = sum(entries.iter().copied().flatten());
+        let held = Cluster::of(self.sd).all(&mut entries.iter().copied().chain([None]));
+        self.room.set(Room::at(self.sd, self.state, self.root, held, 0)?).ok();
         self.transfer.set_total(total);
-        self.fs.mkdir(&self.spare)
+        self.make_folder(&self.spare)?;
+        Ok(total)
     }
 
     fn folder(&self, name: &str) -> io::Result<()> {
-        ensure_dir(self.fs, &self.place(name)?[0])
+        self.make_folder(&self.place(name)?[0])
     }
 
     fn file(&self, name: &str, size: u64, fill: &mut dyn FnMut(&mut Output) -> io::Result<()>) -> io::Result<()> {

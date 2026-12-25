@@ -258,7 +258,7 @@ fn a_full_card_lets_the_oldest_entries_go_to_keep_a_delete() {
     let (mut card, state) = Card::new("full-keep");
     card.sized("/old.bin", 40 * MB);
     let old = deleted(&card, &state, LIMIT, &["/old.bin"]).unwrap();
-    card.capacity = Some(Card::used(&card.root));
+    card.capacity = Some(card.used());
     let active = state.begin(crate::state::Job::from(JobKind::Delete), 0, Reach::Anywhere);
     crate::files::delete(&card, Some(&card), &state, "/games/a.txt", &active.transfer).unwrap();
     assert!(!card.has("/games/a.txt"));
@@ -274,7 +274,7 @@ fn a_full_card_drops_no_moves_for_a_delete_they_make_no_room_for() {
         card.write(&format!("/games/{name}"), name);
         moved(&card, &state, &format!("/games/{name}"), &format!("/{name}"))
     });
-    card.capacity = Some(Card::used(&card.root));
+    card.capacity = Some(card.used());
     let paths = ["/games/a.txt".to_string()];
     let active = crate::files::begin(&state, crate::files::Job::Delete, &paths, Reach::Anywhere);
     crate::files::delete_kept(active, &card, &state, &paths);
@@ -287,7 +287,7 @@ fn a_full_card_drops_no_moves_for_a_delete_they_make_no_room_for() {
 #[test]
 fn a_full_card_with_nothing_to_drop_deletes_forever_and_says_so() {
     let (mut card, state) = Card::new("full-empty");
-    card.capacity = Some(Card::used(&card.root));
+    card.capacity = Some(card.used());
     let active = state.begin(crate::state::Job::from(JobKind::Delete), 0, Reach::Anywhere);
     crate::files::delete(&card, Some(&card), &state, "/games/a.txt", &active.transfer).unwrap();
     assert!(!card.has("/games/a.txt") && entries(&card, &state).unwrap().is_empty());
@@ -299,7 +299,7 @@ fn a_full_card_with_nothing_to_drop_deletes_forever_and_says_so() {
 fn a_replacement_waits_for_room_on_a_card_too_full_to_keep_the_old() {
     let (mut card, state) = Card::new("full-replace");
     card.write("/games/.a.txt.kgb-part", "newer");
-    card.capacity = Some(Card::used(&card.root));
+    card.capacity = Some(card.used());
     let active = state.begin(crate::state::Job::from(JobKind::Upload), 0, Reach::Anywhere);
     let at = crate::files::Replacing {
         fs: &card,

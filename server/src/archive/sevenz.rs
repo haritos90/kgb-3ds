@@ -116,13 +116,14 @@ pub(super) fn extract(file: Box<dyn FileRead>, out: &dyn Target, budget: u64) ->
     }
     // One thread: each decoder takes memory.
     reader.set_thread_count(1);
-    let (mut total, mut left) = (0_u64, 0);
+    let mut sizes = Vec::new();
     for entry in &reader.archive().files {
         if wants(out, &entry.name)? {
-            (total, left) = (total.saturating_add(entry.size), left + 1);
+            sizes.push((!entry.is_directory).then_some(entry.size));
         }
     }
-    out.begin(total)?;
+    let total = out.begin(&sizes)?;
+    let mut left = sizes.len();
     let mut place = |entry: &ArchiveEntry, data: &mut dyn Read| {
         if left == 0 {
             // Skips the rest of the block unread.

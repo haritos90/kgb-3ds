@@ -11,7 +11,7 @@ use server::paths;
 use server::platform::{Entry, FileRead, FileWrite, Fs, Space};
 use server::undo;
 
-use crate::fixture::{Fixture, ranged, wait_until};
+use crate::fixture::{Fixture, clusters, ranged, wait_until};
 
 fn quiet() -> Settings {
     Settings { is_pin_enabled: false, ..Settings::default() }
@@ -140,7 +140,7 @@ fn a_replacement_that_cannot_land_keeps_the_old_file() {
 
 #[test]
 fn a_copy_without_room_leaves_its_target() {
-    let fixture = Fixture::configured(&quiet(), HostSystem::default(), Some(Space { free: 100, total: 1000 }));
+    let fixture = Fixture::configured(&quiet(), HostSystem::default(), Some(clusters(2)));
     fs::create_dir(fixture.root.join("two")).unwrap();
     fs::write(fixture.root.join("two/a"), [1; 60]).unwrap();
     fs::write(fixture.root.join("two/b"), [2; 60]).unwrap();
@@ -197,7 +197,7 @@ fn a_copy_or_move_onto_a_path_a_claim_holds_is_refused() {
 
 #[test]
 fn a_refused_copy_onto_a_live_upload_leaves_target_and_undo_alone() {
-    let fixture = Fixture::configured(&quiet(), HostSystem::default(), Some(Space { free: 100, total: 1000 }));
+    let fixture = Fixture::configured(&quiet(), HostSystem::default(), Some(clusters(1)));
     assert_eq!(fixture.call("MKCOL", "/held", &[], b"").status, 201);
     assert_eq!(fixture.call("PUT", "/big.bin", &[], &[7; 80]).status, 201);
     assert_eq!(fixture.call("PUT", "/old.bin", &[], &[3; 60]).status, 201);

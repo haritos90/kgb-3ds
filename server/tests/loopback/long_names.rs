@@ -11,7 +11,7 @@ use server::platform::{Fs, Space};
 use server::state::{Finished, Job as StateJob, Kind, Reach, Subject};
 use server::storage::OnClash;
 
-use crate::fixture::{Fixture, Response, cia, held, interrupted, ranged, received, wait_until};
+use crate::fixture::{Fixture, Response, cia, cluster, clusters, held, interrupted, ranged, received, wait_until};
 
 /// Latin, a cased script, and CJK of three bytes each.
 const LETTERS: [char; 3] = ['x', '\u{436}', '\u{6f22}'];
@@ -359,14 +359,14 @@ fn an_upload_over_a_file_whose_helpers_cannot_exist_receives_nothing() {
 
 #[test]
 fn a_refused_upload_frees_no_room_from_the_undo_space() {
-    let fixture = short_paths(Settings::default().undo_space, Some(Space { free: 10, total: 1000 }));
+    let fixture = short_paths(Settings::default().undo_space, Some(clusters(1)));
     for body in [b"one", b"two"] {
         assert!(call(&fixture, "PUT", "/d/a", &[], body) < 300);
     }
     let (fresh, over) = (paths::join("/d", &"n".repeat(SHORT_PATH_UNITS - "/d/".len())), tight());
     write(fixture.storages.as_ref(), &over, b"old");
     for path in [fresh, over] {
-        let answer = fixture.call("PUT", &target(&path), &[], &[7; 100]);
+        let answer = fixture.call("PUT", &target(&path), &[], &vec![7; 2 * cluster() as usize]);
         assert!(is_too_long(&answer), "{path}: {}", answer.text());
         assert_eq!(server::undo::entries(fixture.storages.as_ref(), &fixture.state).unwrap().len(), 1);
     }

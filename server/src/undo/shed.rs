@@ -227,7 +227,7 @@ fn freeing(book: &Book, short: u64) -> usize {
         if freed >= short {
             break;
         }
-        (freed, count) = (freed + entry.bytes(), count + 1);
+        (freed, count) = (entry.bytes().saturating_add(freed), count + 1);
     }
     count.max(1)
 }
@@ -285,7 +285,7 @@ fn held(fs: &dyn Fs, path: &str, depth: usize, cluster: Option<u64>, bound: Boun
 /// Whether dropping every droppable entry could free `short` bytes.
 #[optimize(size)]
 pub(super) fn could_free(fs: &dyn Fs, book: &Book, short: u64, bound: Bound) -> bool {
-    if droppable(book).map(Entry::bytes).sum::<u64>() >= short {
+    if droppable(book).map(Entry::bytes).fold(0, u64::saturating_add) >= short {
         return true;
     }
     let cluster = fs.cluster().filter(|bytes| *bytes > 0);

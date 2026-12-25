@@ -5,7 +5,7 @@ use std::ops::Deref;
 use std::sync::{Arc, MutexGuard};
 
 use super::record::Book;
-use super::shed::{Bound, could_free, drop_for};
+use super::shed::{Bound, could_free, drop_for, file_most};
 use super::{full, is_full, open};
 use crate::failure::{Failure, Result};
 use crate::platform::{FileWrite, Fs, InstallSink};
@@ -21,6 +21,44 @@ pub enum Takes {
     Now,
     /// Never: only free room counts.
     Nothing,
+}
+
+/// The card's cluster, which files take whole ones of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Cluster(u64);
+
+impl Cluster {
+    /// One of one byte, where nobody knows.
+    #[optimize(size)]
+    pub fn of(fs: &dyn Fs) -> Cluster {
+        Cluster(fs.cluster().filter(|bytes| *bytes > 0).unwrap_or(1))
+    }
+
+    /// Bytes a new folder takes.
+    pub fn folder(self) -> u64 {
+        self.0
+    }
+
+    /// Bytes a file of `size` takes.
+    pub fn file(self, size: u64) -> u64 {
+        file_most(size, Some(self.0))
+    }
+
+    /// Bytes `entries` take: files of these sizes, else folders.
+    #[optimize(size)]
+    pub fn all(self, entries: &mut dyn Iterator<Item = Option<u64>>) -> u64 {
+        entries.map(|size| size.map_or(self.0, |size| self.file(size))).fold(0, u64::saturating_add)
+    }
+}
+
+/// What a file finds when it is opened.
+struct Space {
+    /// Bytes of whole clusters taken for it.
+    now: u64,
+    /// These, and what its last cluster has left.
+    placed: u64,
+    /// The size to make it at, if it got any.
+    end: Option<u64>,
 }
 
 /// Takes room from the count, or tells what lacks.
@@ -48,8 +86,7 @@ pub struct Room<'a> {
     fs: Of<'a, dyn Fs + 'a>,
     state: Of<'a, State>,
     id: u32,
-    /// Kept free beside the bytes.
-    reserve: u64,
+    cluster: Cluster,
     /// Entries from this id on stay; without it, all.
     before: Option<u32>,
 }
@@ -57,8 +94,13 @@ pub struct Room<'a> {
 /// Whether the card has or could free `size` bytes.
 #[optimize(size)]
 pub fn has_room(fs: &dyn Fs, state: &State, size: u64) -> io::Result<bool> {
-    let short = if size > 0 { state.rooms_read(fs)?.lacks(size) } else { 0 };
-    Ok(short == 0 || could_free(fs, &open(fs, state)?.1, short, Bound::Most))
+    if size == 0 || state.rooms_read(fs)?.lacks(size) == 0 {
+        return Ok(true);
+    }
+    let (_held, book) = open(fs, state)?;
+    // Entries may have left while this waited for the space.
+    let short = state.rooms_read(fs)?.lacks(size);
+    Ok(short == 0 || could_free(fs, &book, short, Bound::Most))
 }
 
 /// Free bytes on the card that no job waits for.
@@ -102,9 +144,10 @@ impl<'a> Room<'a> {
         package: Option<&Arc<Transfer>>,
     ) -> io::Result<Room<'a>> {
         let before = (takes != Takes::Nothing).then(|| next_entry(&*fs, &state));
-        let id = state.rooms().join(size, package);
+        let cluster = Cluster::of(&*fs);
+        let id = state.rooms().join(cluster.file(size), reserve, package);
         // From here on dropping it takes its number back.
-        let room = Room { fs, state, id, reserve, before };
+        let room = Room { fs, state, id, cluster, before };
         room.find(takes)?;
         Ok(room)
     }
@@ -130,7 +173,7 @@ impl<'a> Room<'a> {
     /// Finds the planned bytes their room, or refuses them.
     fn find(&self, takes: Takes) -> io::Result<()> {
         let leaving = (takes == Takes::Now).then_some(Bound::Least);
-        self.seek(leaving, &|all| all.grant(self.id, self.reserve))
+        self.seek(leaving, &|all| all.grant(self.id))
     }
 
     /// Asks for room; entries may leave until it is given.
@@ -171,16 +214,16 @@ impl<'a> Room<'a> {
     /// Free bytes for a body of unknown length.
     #[optimize(size)]
     pub fn most(&self) -> u64 {
-        self.state.rooms().most(self.id, self.reserve)
+        self.state.rooms().most(self.id)
     }
 
     /// Lets `bytes` come, the oldest entries leaving for them.
     #[optimize(size)]
     pub(super) fn take(&self, bytes: u64) -> io::Result<()> {
-        if self.state.rooms().take(self.id, bytes, self.reserve).is_ok() {
+        if self.state.rooms().take(self.id, bytes).is_ok() {
             return Ok(());
         }
-        self.seek(Some(Bound::Most), &|all| all.take(self.id, bytes, self.reserve))
+        self.seek(Some(Bound::Most), &|all| all.take(self.id, bytes))
     }
 
     /// Runs `put`, again each time entries left for `bytes`.
@@ -203,7 +246,7 @@ impl<'a> Room<'a> {
             return Ok(false);
         }
         let (_held, mut book) = self.book()?;
-        let short = self.state.rooms_read(&*self.fs)?.refused(self.id, bytes, self.reserve);
+        let short = self.state.rooms_read(&*self.fs)?.refused(self.id, bytes);
         if short.now == 0 {
             return Ok(!is_again);
         }
@@ -213,20 +256,44 @@ impl<'a> Room<'a> {
         }
     }
 
+    /// Takes what is free now for `size` bytes at `start`.
+    #[inline(never)]
+    #[optimize(size)]
+    fn space(&self, start: u64, size: u64) -> Space {
+        // Its last cluster may hold some already.
+        let slack = self.cluster.file(start).saturating_sub(start);
+        let wanted = self.cluster.file(size.saturating_sub(slack));
+        let now = self.state.rooms().place(self.id, wanted, self.cluster.0);
+        let placed = slack + now;
+        Space { now, placed, end: (now > 0).then(|| start + placed.min(size)) }
+    }
+
     /// Opens `path` at `start` with the room free now.
     #[inline(never)]
     #[optimize(size)]
     fn make(&self, fs: &dyn Fs, path: &str, start: u64, size: u64) -> io::Result<(Box<dyn FileWrite>, u64)> {
-        let now = self.state.rooms().place(self.id, size, self.reserve);
-        let end = (now > 0).then_some(start + now);
+        let Space { now, placed, end } = self.space(start, size);
         let mut made = None;
-        self.tried(now, &mut || {
+        let opened = self.tried(now, &mut || {
             let _making = self.state.making_file();
             made = Some(if start == 0 { fs.create(path, end) } else { fs.append(path, end) }?);
             self.state.rooms().land(self.id, now);
             Ok(())
-        })?;
-        made.map(|file| (file, now)).ok_or_else(full)
+        });
+        if opened.is_err() {
+            self.state.rooms().land(self.id, now);
+        }
+        opened?;
+        made.map(|file| (file, placed)).ok_or_else(full)
+    }
+
+    /// Makes the new folder `path`, which takes a cluster.
+    #[optimize(size)]
+    pub fn folder(&self, fs: &dyn Fs, path: &str) -> io::Result<()> {
+        self.take(self.cluster.0)?;
+        let made = self.tried(self.cluster.0, &mut || fs.mkdir(path));
+        self.state.rooms().land(self.id, self.cluster.0);
+        made
     }
 
     /// Opens `path` at `start` for `size` bytes, counted as written.
@@ -308,16 +375,13 @@ impl FileWrite for Counted<'_, '_> {
     #[optimize(size)]
     fn write(&mut self, buffer: &[u8]) -> io::Result<()> {
         let bytes = buffer.len() as u64;
-        let placed = bytes.min(self.placed);
-        let more = bytes - placed;
-        self.placed -= placed;
+        let more = self.room.cluster.file(bytes.saturating_sub(self.placed));
         if more > 0 {
             self.room.take(more)?;
         }
+        self.placed = (self.placed + more).saturating_sub(bytes);
         let written = self.room.tried(bytes, &mut || self.file.write(buffer));
-        if more > 0 {
-            self.room.state.rooms().land(self.room.id, more);
-        }
+        self.room.state.rooms().land(self.room.id, more);
         written
     }
 

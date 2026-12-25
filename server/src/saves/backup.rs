@@ -18,7 +18,7 @@ use crate::platform::{Fs, Media, Titles};
 use crate::state::{JobEnd, Kind, Note, Reach, State, Transfer};
 use crate::storage::saves::Game;
 use crate::time;
-use crate::undo::{self, Room};
+use crate::undo::{self, Cluster, Room};
 use crate::version::Version;
 
 /// The save archive's own root.
@@ -140,7 +140,9 @@ pub fn back_up_dsiware(
 ) -> io::Result<Backup> {
     let _alone = SAVE_JOB.locked();
     let total: u64 = files.iter().map(|(_, size)| *size).fold(0, u64::saturating_add);
-    let room = Room::plan(sd, state, total, FREE_RESERVE_BYTES).map_err(undo::sd_full)?;
+    // Its own folder, and one inside for the save.
+    let held = Cluster::of(sd).all(&mut files.iter().map(|(_, size)| Some(*size)).chain([None, None]));
+    let room = Room::plan(sd, state, held, FREE_RESERVE_BYTES).map_err(undo::sd_full)?;
     let folder = locate_dsiware(sd, game);
     card::ensure_dirs(sd, &folder)?;
     drop_parts(sd, &folder);
@@ -223,9 +225,12 @@ pub(super) fn copy_out(
     options: &Options,
 ) -> io::Result<Made> {
     let archive = system.open_save(game.id, Media::Sd)?;
-    let weight = files::weigh_all(archive.as_ref(), state, [ARCHIVE_ROOT.to_string()].iter(), transfer);
+    let (cluster, root) = (Cluster::of(sd), [ARCHIVE_ROOT.to_string()]);
+    let (weight, held) = files::weigh_copies(archive.as_ref(), state, root.iter(), transfer, cluster);
     transfer.add_total(weight.bytes);
-    let room = Room::plan(sd, state, weight.bytes, FREE_RESERVE_BYTES).map_err(undo::sd_full)?;
+    // Beside the save's folder, its own.
+    let held = held.saturating_add(cluster.folder());
+    let room = Room::plan(sd, state, held, FREE_RESERVE_BYTES).map_err(undo::sd_full)?;
     let folder = locate(sd, game);
     card::ensure_dirs(sd, &folder)?;
     drop_parts(sd, &folder);

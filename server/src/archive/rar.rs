@@ -169,12 +169,14 @@ pub(super) fn extract(mut file: Box<dyn FileRead>, out: &dyn Target, budget: u64
     if let Some(failure) = refusal(entries) {
         return Err(failure.invalid().into());
     }
-    let mut total: u64 = 0;
-    for entry in entries.iter().filter(|entry| is_file(entry)) {
-        total = total.saturating_add(if wants(out, &entry.name)? { entry.unpacked_size } else { 0 });
+    let (parents, mut sizes) = (parents(entries), Vec::new());
+    for entry in entries {
+        let is_dir = is_folder(entry, &parents);
+        if (is_dir || is_file(entry)) && wants(out, &entry.name)? {
+            sizes.push((!is_dir).then_some(entry.unpacked_size));
+        }
     }
-    out.begin(total)?;
-    let parents = parents(entries);
+    let total = out.begin(&sizes)?;
     for entry in entries {
         if !wants(out, &entry.name)? {
             continue;

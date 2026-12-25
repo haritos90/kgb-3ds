@@ -7,10 +7,11 @@ use super::index::INDEX;
 use super::*;
 use crate::card::dirs;
 use crate::config::Settings;
-use crate::host::HostFs;
+use crate::host::{HostFs, held};
 use crate::platform::{Entry as Found, FileRead, FileWrite, Space};
 
 mod capped;
+mod many;
 mod packages;
 mod room;
 mod shed;
@@ -28,6 +29,8 @@ pub(super) struct Card {
     pub refused: Option<&'static str>,
     /// Free space is this less what the files hold.
     pub capacity: Option<u64>,
+    /// Bytes that read as free, though no file gets them.
+    pub denied: u64,
     /// The index cannot be written.
     pub is_index_stuck: bool,
     pub cluster: Option<u64>,
@@ -51,6 +54,7 @@ impl Card {
                 inner,
                 refused: None,
                 capacity: None,
+                denied: 0,
                 is_index_stuck: false,
                 cluster: None,
                 is_unread: false,
@@ -62,7 +66,7 @@ impl Card {
 
     /// Refuses new files and folders once the card is full.
     fn has_room(&self) -> io::Result<()> {
-        let is_full = self.capacity.is_some_and(|total| Card::used(&self.root) >= total);
+        let is_full = self.capacity.is_some_and(|total| self.used() >= total);
         if is_full { Err(io::ErrorKind::StorageFull.into()) } else { Ok(()) }
     }
 
@@ -91,13 +95,14 @@ impl Card {
             .unwrap();
     }
 
-    pub fn used(path: &std::path::Path) -> u64 {
-        let each = |entry: std::fs::DirEntry| match entry.metadata() {
-            Ok(meta) if meta.is_dir() => Card::used(&entry.path()),
-            Ok(meta) => meta.len(),
-            Err(_) => 0,
-        };
-        std::fs::read_dir(path).map_or(0, |list| list.filter_map(Result::ok).map(each).sum())
+    /// Bytes its files and folders hold.
+    pub fn used(&self) -> u64 {
+        held(&self.root, self.cluster.unwrap_or(1))
+    }
+
+    /// Bytes a file of `size` holds.
+    pub fn whole(&self, size: u64) -> u64 {
+        size.next_multiple_of(self.cluster.unwrap_or(1))
     }
 }
 
@@ -117,13 +122,13 @@ impl Fs for Card {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
         match self.capacity {
-            Some(total) => capped::File::open(&self.root, total, path, (0, size)),
+            Some(total) => capped::File::open(self, total - self.denied, path, (0, size)),
             None => self.inner.create(path, size),
         }
     }
     fn append(&self, path: &str, size: Option<u64>) -> io::Result<Box<dyn FileWrite>> {
         match self.capacity {
-            Some(total) => capped::File::open(&self.root, total, path, (self.stat(path)?.size, size)),
+            Some(total) => capped::File::open(self, total - self.denied, path, (self.stat(path)?.size, size)),
             None => self.inner.append(path, size),
         }
     }
@@ -150,7 +155,7 @@ impl Fs for Card {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
         let Some(total) = self.capacity else { return self.inner.space() };
-        Ok(Space { free: total.saturating_sub(Card::used(&self.root)), total })
+        Ok(Space { free: total.saturating_sub(self.used()), total })
     }
     fn cluster(&self) -> Option<u64> {
         self.cluster

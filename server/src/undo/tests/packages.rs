@@ -29,7 +29,7 @@ impl InstallSink for Contents {
             let path = format!("{}-{at}", self.name);
             let before = self.card.stat(&path).map_or(0, |found| found.size);
             if held > before {
-                if held - before > free(&self.card) {
+                if self.card.whole(held) - self.card.whole(before) > free(&self.card) {
                     return Err(io::ErrorKind::StorageFull.into());
                 }
                 self.card.sized(&path, held);
@@ -64,7 +64,8 @@ impl Package {
         let total = sizes.iter().sum();
         let transfer = state.begin_install(None, "a.cia", total, Versions::default()).transfer.clone();
         let shared = card.clone() as Arc<dyn Fs>;
-        let room = Room::package(&shared, state, total, Takes::Now, &transfer)?;
+        let needed = sizes.iter().map(|size| card.whole(*size)).sum();
+        let room = Room::package(&shared, state, needed, Takes::Now, &transfer)?;
         let contents = Contents { card: card.clone(), name: name.into(), sizes: sizes.into(), making, at: 0 };
         Ok(Package { sink: room.installing(Box::new(contents)), transfer })
     }
@@ -112,7 +113,7 @@ fn a_package_still_asking_stops_no_running_job() {
     let upload = Room::plan(&card, &state, 29 * MB, 0).unwrap();
     let mut file = upload.open(&card, "/upload", 0, 0).unwrap();
     let asking = state.begin_install(None, "a.cia", 95 * MB, Versions::default()).transfer.clone();
-    let id = state.rooms().join(95 * MB, Some(&asking));
+    let id = state.rooms().join(95 * MB, 0, Some(&asking));
     bring(file.as_mut(), 29 * MB, MB).unwrap();
     state.rooms().leave(id);
     assert_eq!(left(&card, &state), 1);
@@ -126,7 +127,7 @@ fn a_package_never_starts_on_what_clusters_might_free() {
     deleted(&card, &state, LIMIT, &small.iter().map(String::as_str).collect::<Vec<_>>()).unwrap();
     // Their folder's table might free more; nobody knows.
     card.cluster = Some(1 << 20);
-    card.capacity = Some(Card::used(&card.root) + 10 * MB);
+    card.capacity = Some(card.used() + 10 * MB);
     let card = Arc::new(card);
     assert!(Room::plan(&*card, &state, 51 * MB + MB / 2, 0).is_ok());
     let refused = Package::begin(&card, &state, "/new", &[51 * MB + MB / 2], Making::Whole);

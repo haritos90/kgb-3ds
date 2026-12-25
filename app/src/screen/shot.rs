@@ -11,7 +11,7 @@ use server::screenshot::{self, Part, Press};
 use server::state::{Note, State};
 use server::time;
 use server::toast::Toast;
-use server::undo::Room;
+use server::undo::{Cluster, Room};
 use ui::model::{BottomScreen, TopScreen};
 use ui::palette::MATTE;
 use ui::picture::Picture;
@@ -68,7 +68,8 @@ fn save(
     let path = |name: &str| paths::join(folder, name);
     let names = screenshot::free_names(&stamp, layout, |name| sd.stat(&path(name)).is_ok())?;
     let paths: Vec<String> = names.iter().map(|name| path(name)).collect();
-    let room = Room::plan(sd, state, pictures.iter().map(bmp::file_bytes).sum(), 0)?;
+    let held = Cluster::of(sd).all(&mut pictures.iter().map(|picture| Some(bmp::file_bytes(picture))));
+    let room = Room::plan(sd, state, held, 0)?;
     for (path, picture) in paths.iter().zip(pictures) {
         let mut file = room.open(sd, path, 0, bmp::file_bytes(picture))?;
         bmp::write(picture, |strip| file.write(strip))?;

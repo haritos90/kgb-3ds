@@ -23,7 +23,7 @@ use crate::paths;
 use crate::platform::{Entry, Fs};
 use crate::state::{self, Active, JobEnd, Kind, Note, Reach, State, Subject, Transfer, UploadClaim};
 use crate::storage::{self as storages, Clashes, OnClash};
-use crate::undo::{self, Item, Room};
+use crate::undo::{self, Cluster, Item, Room};
 
 use self::placing::{Placed, Placing};
 use self::removal::Remover;
@@ -88,20 +88,33 @@ pub struct Weight {
 impl Add for Weight {
     type Output = Weight;
     fn add(self, other: Weight) -> Weight {
-        Weight { bytes: self.bytes + other.bytes, items: self.items + other.items }
+        Weight { bytes: self.bytes.saturating_add(other.bytes), items: self.items.saturating_add(other.items) }
     }
 }
 
-/// Stops early once `transfer` is cancelled.
+/// Hears a file's size, or none of a folder.
+type Heard<'a> = &'a mut dyn FnMut(Option<u64>);
+
 fn weigh(fs: &dyn Fs, state: &State, path: &str, transfer: &Transfer) -> Weight {
+    weigh_each(fs, state, path, transfer, &mut |_| {})
+}
+
+/// Stops early once `transfer` is cancelled.
+fn weigh_each(fs: &dyn Fs, state: &State, path: &str, transfer: &Transfer, heard: Heard<'_>) -> Weight {
     match fs.stat(path) {
-        Ok(entry) if entry.is_folder => weigh_folder(fs, state, path, transfer),
-        Ok(entry) => Weight { bytes: entry.size, items: 1 },
+        Ok(entry) if entry.is_folder => {
+            heard(None);
+            weigh_folder(fs, state, path, transfer, heard)
+        }
+        Ok(entry) => {
+            heard(Some(entry.size));
+            Weight { bytes: entry.size, items: 1 }
+        }
         Err(_) => Weight::default(),
     }
 }
 
-fn weigh_folder(fs: &dyn Fs, state: &State, path: &str, transfer: &Transfer) -> Weight {
+fn weigh_folder(fs: &dyn Fs, state: &State, path: &str, transfer: &Transfer, heard: Heard<'_>) -> Weight {
     let mut children = Vec::new();
     let listed = fs.list(path, &mut |entry| {
         children.push(entry);
@@ -109,8 +122,9 @@ fn weigh_folder(fs: &dyn Fs, state: &State, path: &str, transfer: &Transfer) -> 
     });
     state.log_err(listed, |cause| Note::list_failed(path, cause));
     let each = |entry: &Entry| {
+        heard((!entry.is_folder).then_some(entry.size));
         if entry.is_folder {
-            weigh_folder(fs, state, &paths::join(path, &entry.name), transfer) + Weight { bytes: 0, items: 1 }
+            weigh_folder(fs, state, &paths::join(path, &entry.name), transfer, heard) + Weight { bytes: 0, items: 1 }
         } else {
             Weight { bytes: entry.size, items: 1 }
         }
@@ -125,6 +139,21 @@ pub(crate) fn weigh_all<'a>(
     transfer: &Transfer,
 ) -> Weight {
     sources.map(|text| weigh(fs, state, text, transfer)).fold(Weight::default(), Add::add)
+}
+
+/// Weighs `sources`, and what their copies take, folders too.
+pub(crate) fn weigh_copies<'a>(
+    fs: &dyn Fs,
+    state: &State,
+    sources: impl Iterator<Item = &'a String>,
+    transfer: &Transfer,
+    cluster: Cluster,
+) -> (Weight, u64) {
+    let mut held = 0_u64;
+    let mut heard = |size| held = held.saturating_add(cluster.all(&mut [size].into_iter()));
+    let weight =
+        sources.map(|text| weigh_each(fs, state, text, transfer, &mut heard)).fold(Weight::default(), Add::add);
+    (weight, held)
 }
 
 /// Adding up `sources`, as the job list shows it.
@@ -333,20 +362,20 @@ fn plan<'a>(
         // A failure stops that item in its turn.
         hold(state, &to).and_then(|_held| clear_spare(fs, &to)).ok();
     }
-    let weight = weigh_all(fs, state, copied(), transfer);
+    let (weight, held) = weigh_copies(fs, state, copied(), transfer, Cluster::of(fs));
     // Copying counts bytes; renames count items.
     let counts_items = job == Job::Move && weight.bytes == 0;
     let total = if counts_items { sources.len() as u64 } else { weight.bytes };
     transfer.set_total(total);
     transfer.set_counts_items(counts_items);
     let mut room = None;
-    if weight.bytes > 0 {
-        let needed = weight.bytes.saturating_add(FREE_RESERVE_BYTES);
-        let planned = room_in(fs, state, target, weight.bytes).map_err(Fault::from);
+    if held > 0 {
+        let needed = held.saturating_add(FREE_RESERVE_BYTES);
+        let planned = room_in(fs, state, target, held).map_err(Fault::from);
         let (planned, free) = planned.inspect_err(|fault| log_refused(state, job, sources.iter().copied(), fault))?;
         room = planned;
         if let Some(no_room) = job.no_room().filter(|_| needed > free) {
-            state.log(no_room(what.clone(), weight.bytes, free));
+            state.log(no_room(what.clone(), held, free));
             return Err(Failure::StorageFull.into());
         }
     }

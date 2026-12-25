@@ -3,15 +3,15 @@
 use std::cell::{Cell, OnceCell, RefCell};
 use std::io;
 
-use super::{ExtractError, Output, Target, budget, unpack, write_file};
-use crate::card::{discard, ensure_dir};
+use super::{ExtractError, Output, Target, budget, sum, unpack, write_file};
+use crate::card::{self, discard};
 use crate::failure::Failure;
 use crate::file_type::Format;
 use crate::files::FREE_RESERVE_BYTES;
 use crate::paths;
 use crate::platform::Fs;
 use crate::state::{State, Transfer};
-use crate::undo::Room;
+use crate::undo::{Cluster, Room};
 
 /// Files that wait in one folder; larger ones list slowly.
 const FOLDER_FILES: usize = 64;
@@ -90,11 +90,17 @@ impl Target for Aside<'_> {
         Ok(is_wanted)
     }
 
-    fn begin(&self, total: u64) -> io::Result<()> {
+    fn begin(&self, entries: &[Option<u64>]) -> io::Result<u64> {
+        let total = sum(entries.iter().copied().flatten());
         self.load.take_bytes(total)?;
-        self.room.set(Room::plan(self.fs, self.state, total, FREE_RESERVE_BYTES)?).ok();
+        // The files' numbered folders, and the one that holds them.
+        let folders = std::iter::repeat_n(None, entries.len() / FOLDER_FILES + 2);
+        let held = Cluster::of(self.fs).all(&mut entries.iter().copied().flatten().map(Some).chain(folders));
+        let room = Room::plan(self.fs, self.state, held, FREE_RESERVE_BYTES)?;
         self.transfer.add_total(total);
-        self.fs.mkdir(self.folder)
+        room.folder(self.fs, self.folder)?;
+        self.room.set(room).ok();
+        Ok(total)
     }
 
     fn folder(&self, name: &str) -> io::Result<()> {
@@ -106,9 +112,11 @@ impl Target for Aside<'_> {
         let to = self.to(name)?;
         let number = self.made.borrow().len();
         let folder = paths::join(self.folder, &(number / FOLDER_FILES).to_string());
-        ensure_dir(self.fs, &folder)?;
-        let aside = paths::join(&folder, &number.to_string());
         let room = self.room.get().ok_or_else(|| Failure::ArchiveDamaged.invalid())?;
+        if card::metadata(self.fs, &folder)?.is_none() {
+            room.folder(self.fs, &folder)?;
+        }
+        let aside = paths::join(&folder, &number.to_string());
         write_file(self.fs, &aside, room.open(self.fs, &aside, 0, size), self.transfer, fill)?;
         self.made.borrow_mut().push(Member { to, aside: Some(aside) });
         Ok(())

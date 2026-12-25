@@ -15,7 +15,7 @@ use crate::platform::{ExefsPart, FileRead, Fs, Media, Titles};
 use crate::pump::stop_if_cancelled;
 use crate::state::{Job, JobEnd, Kind, Note, Reach, State, Subject, Transfer, detail_size};
 use crate::title_id;
-use crate::undo::{self, Room};
+use crate::undo::{self, Cluster, Room};
 
 /// The most one file may hold; it is read whole.
 pub const FILE_MAX_BYTES: u64 = 16 << 20;
@@ -149,7 +149,8 @@ fn write_out(
     }
     let total: u64 = opened.iter().map(|one| one.file.size()).sum();
     transfer.add_total(total);
-    let room = Room::plan(sd, state, total, FREE_RESERVE_BYTES).map_err(undo::sd_full)?;
+    let held = Cluster::of(sd).all(&mut opened.iter().map(|one| Some(one.file.size())).chain([None]));
+    let room = Room::plan(sd, state, held, FREE_RESERVE_BYTES).map_err(undo::sd_full)?;
     let folder = folder(source.id);
     card::ensure_dirs(sd, &folder)?;
     let mut landings = Vec::new();

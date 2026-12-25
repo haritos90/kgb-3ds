@@ -80,7 +80,7 @@ const UNCOUNTED: &[(&str, &str)] = &[
     ("server/src/homebrew/signed.rs", "a list of 2 MB at most, whose size nobody tells"),
     ("server/src/saves/hash.rs", "passes on what its caller counts"),
     ("server/src/saves/restore.rs", "inside a title's save, or the console's memory"),
-    ("server/src/storage/", "passes on what its caller counts"),
+    ("server/src/storage/", "passes on what its caller counts; none renames between storages"),
 ];
 /// Ways an address would carry a PIN.
 const PIN_IN_ADDRESS: [&str; 4] = ["?pin=", "&pin=", "?nand_pin=", "&nand_pin="];

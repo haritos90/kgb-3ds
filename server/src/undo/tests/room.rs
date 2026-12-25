@@ -108,7 +108,7 @@ fn entries_leave_while_the_index_still_fits_the_card() {
     let (card, state) = small("index", 50 * MB, 3, 10 * MB);
     let room = Room::plan(&card, &state, 40 * MB, 0).unwrap();
     // Any other size would leave more free at the end.
-    card.sized("/odd", (50 * MB - Card::used(&card.root)) % BLOCK);
+    card.sized("/odd", (50 * MB - card.used()) % BLOCK);
     let mut file = room.open(&card, "/new", 0, 0).unwrap();
     bring(file.as_mut(), 40 * MB - 2 * BLOCK, BLOCK).unwrap();
     assert_eq!(left(&card, &state), 0);
@@ -271,4 +271,66 @@ fn a_reading_that_fails_plans_nothing() {
     assert!(has_room(&card, &state, MB).is_err() && spare(&card, &state).is_err());
     card.is_unread = false;
     assert_eq!(spare(&card, &state).unwrap(), free(&card), "it counts on nothing");
+}
+
+#[test]
+fn a_file_that_cannot_be_made_gives_its_bytes_back() {
+    let (card, state) = small("unmade", 100 * MB, 0, 0);
+    let room = Room::plan(&card, &state, 60 * MB, 0).unwrap();
+    // No such folder.
+    assert!(room.open(&card, "/none/file", 0, 50 * MB).is_err());
+    assert!(Room::plan(&card, &state, 60 * MB, 0).is_ok(), "10 MB are still to come");
+}
+
+#[test]
+fn a_size_past_all_numbers_is_refused_beside_another_job() {
+    let (card, state) = small("huge", 100 * MB, 0, 0);
+    let _first = Room::plan(&card, &state, 10 * MB, 0).unwrap();
+    for (size, reserve) in [(u64::MAX, 0), (MB, u64::MAX), (u64::MAX, u64::MAX)] {
+        assert_eq!(failure(Room::plan(&card, &state, size, reserve)), Failure::StorageFull);
+    }
+    assert!(Room::plan(&card, &state, 80 * MB, 0).is_ok());
+}
+
+#[test]
+fn a_reserve_is_kept_from_the_jobs_that_come_later() {
+    let (mut card, state) = small("reserve", 100 * MB, 2, 20 * MB);
+    card.cluster = Some(1);
+    let copy = Room::plan(&card, &state, 80 * MB, 4 * MB).unwrap();
+    let mut copied = copy.open(&card, "/copy", 0, 0).unwrap();
+    bring(copied.as_mut(), 10 * MB, MB).unwrap();
+    assert_eq!(failure(Room::plan(&card, &state, 18 * MB, 0)), Failure::StorageFull);
+    let upload = Room::plan(&card, &state, 14 * MB, 0).unwrap();
+    bring(upload.open(&card, "/upload", 0, 0).unwrap().as_mut(), 14 * MB, MB).unwrap();
+    bring(copied.as_mut(), 70 * MB, MB).unwrap();
+    assert!(free(&card) >= 4 * MB);
+}
+
+#[test]
+fn a_card_that_always_says_full_costs_no_entry() {
+    let (mut card, state) = small("denied", 100 * MB, 3, 10 * MB);
+    card.denied = 100 * MB;
+    let room = Room::plan(&card, &state, 10 * MB, 0).unwrap();
+    assert!(room.open(&card, "/upload", 0, 0).and_then(|mut file| file.write(&[0; 1000])).is_err());
+    assert_eq!(left(&card, &state), 3);
+}
+
+#[test]
+fn small_files_and_folders_take_whole_clusters() {
+    let (mut card, state) = small("clusters", 10 * MB, 0, 0);
+    card.cluster = Some(32 << 10);
+    let cluster = Cluster::of(&card);
+    let sizes = [Some(1), Some(32 << 10), Some((32 << 10) + 1), Some(0), None];
+    assert_eq!(cluster.all(&mut sizes.into_iter()), 5 * (32 << 10));
+    let room = Room::plan(&card, &state, cluster.all(&mut sizes.into_iter()), 0).unwrap();
+    let (before, spared) = (free(&card), spare(&card, &state).unwrap());
+    room.folder(&card, "/folder").unwrap();
+    for (at, size) in sizes.into_iter().flatten().enumerate() {
+        let mut file = room.open(&card, &format!("/folder/{at}"), 0, size).unwrap();
+        bring(file.as_mut(), size, 10_000).unwrap();
+        assert_eq!(spare(&card, &state).unwrap(), spared, "{size}");
+    }
+    assert_eq!(before - free(&card), 5 * (32 << 10));
+    drop(room);
+    assert_eq!(spare(&card, &state).unwrap(), free(&card));
 }

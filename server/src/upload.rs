@@ -224,7 +224,7 @@ fn receive(
     }
     let coming = total.saturating_sub(start);
     let opened = Room::admit(&runtime.card, &runtime.state, coming, Failure::SdFull)
-        .and_then(|room| Ok((open_part(runtime, to, &room, claimed, start)?, room.most())));
+        .and_then(|room| Ok((open_part(runtime, to, &room, claimed, [start, coming])?, room.most())));
     let (file, most) = match opened {
         Ok(opened) => opened,
         // A failed resume waits for one that can go on.
@@ -298,7 +298,7 @@ fn open_part(
     to: &Incoming,
     room: &Arc<Room<'static>>,
     claimed: &Claimed,
-    start: u64,
+    [start, coming]: [u64; 2],
 ) -> Result<Box<dyn FileWrite>> {
     let fs = runtime.fs.as_ref();
     if start == 0 {
@@ -306,7 +306,7 @@ fn open_part(
     } else if !metadata(fs, to.part)?.is_some_and(|entry| !entry.is_folder && entry.size == start) {
         return Err(Failure::ResumeMismatch.into());
     }
-    Ok(room.file(fs, to.part, start, u64::MAX)?)
+    Ok(room.file(fs, to.part, start, coming)?)
 }
 /// Moves the finished part file over its target.
 fn place(runtime: &Runtime, to: &Incoming, transfer: &Transfer) -> Result<()> {

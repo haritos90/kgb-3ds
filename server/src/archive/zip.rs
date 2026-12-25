@@ -206,8 +206,8 @@ pub(super) fn extract(mut file: Box<dyn FileRead>, out: &dyn Target) -> io::Resu
             })
     });
     refused?;
-    let total = sum(entries.iter().map(|entry| entry.size));
-    out.begin(total)?;
+    let sizes: Vec<Option<u64>> = entries.iter().map(|entry| (!entry.is_dir).then_some(entry.size)).collect();
+    let total = out.begin(&sizes)?;
     let mut inflater = None;
     for entry in &entries {
         if entry.is_dir {
