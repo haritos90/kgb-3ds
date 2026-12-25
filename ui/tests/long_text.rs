@@ -188,7 +188,6 @@ fn long_jobs() -> JobList {
         done: u64::MAX / 2,
         total: u64::MAX,
         counts: Counts::Bytes,
-        rate: u64::MAX,
         elapsed: u64::from(u32::MAX),
         left: Some(u64::from(u32::MAX)),
         found: 0,

@@ -50,7 +50,6 @@ pub(super) fn running(kind: Kind, name: &str, part: f64, total: f64) -> JobDetai
         done: (total * part) as u64,
         total: total as u64,
         counts: Counts::Bytes,
-        rate: RATE as u64,
         elapsed: (total * part / RATE) as u64,
         left: Some(left),
         found: 0,
@@ -61,15 +60,7 @@ pub(super) fn running(kind: Kind, name: &str, part: f64, total: f64) -> JobDetai
 /// A running job that counts something else than bytes.
 pub(super) fn counting(kind: Kind, name: &str, (done, total): (u64, u64), elapsed: u64) -> JobDetail {
     let counts = if kind == Kind::Scan { Counts::Titles } else { Counts::Items };
-    JobDetail {
-        done,
-        total,
-        counts,
-        rate: 0,
-        elapsed,
-        left: None,
-        ..running(kind, name, done as f64 / total as f64, 1.0)
-    }
+    JobDetail { done, total, counts, elapsed, left: None, ..running(kind, name, done as f64 / total as f64, 1.0) }
 }
 
 /// An install or upload whose turn has not come.
@@ -267,7 +258,6 @@ fn widest() -> JobDetail {
     JobDetail {
         done: (999.8 * MB) as u64,
         total: (999.9 * GB) as u64,
-        rate: (99.9 * MB) as u64,
         elapsed: 35_999,
         left: Some(35_999),
         ..install()

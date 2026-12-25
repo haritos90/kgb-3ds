@@ -16,7 +16,6 @@ use ui::model::{Counts, JobDetail, JobRow, Kind, Line, Stage, Tone};
 use ui::screens::job_words;
 
 use crate::language;
-use crate::view::Rates;
 
 fn job_kind(kind: JobKind, versions: &Versions) -> Kind {
     match kind {
@@ -278,7 +277,6 @@ fn opened(row: JobRow, stage: Stage, (done, total): (u64, u64), words: &[Line]) 
         done,
         total,
         counts: Counts::Bytes,
-        rate: 0,
         elapsed: 0,
         left: None,
         found: 0,
@@ -286,12 +284,11 @@ fn opened(row: JobRow, stage: Stage, (done, total): (u64, u64), words: &[Line]) 
     }
 }
 
-fn transfer_detail(transfer: &Transfer, id: usize, rates: &Rates) -> JobDetail {
+fn transfer_detail(transfer: &Transfer, id: usize) -> JobDetail {
     let stage = if transfer.phase() == Phase::Waiting { Stage::Waiting } else { Stage::Running };
     let progress = (transfer.done(), transfer.total());
     JobDetail {
         counts: counts(transfer.job().kind, transfer.counts_items()),
-        rate: rates.get(transfer.id()) as u64,
         elapsed: transfer.started().elapsed().as_secs(),
         left: transfer.time_left().seconds,
         found: u64::from(transfer.found()),
@@ -323,9 +320,9 @@ fn ended_detail(job: &FinishedJob, id: usize, clock: (Formats, u64)) -> JobDetai
 }
 
 /// The selected job: its line and everything known of it.
-pub(super) fn detail(row: Row<'_>, id: usize, rates: &Rates, clock: (Formats, u64)) -> JobDetail {
+pub(super) fn detail(row: Row<'_>, id: usize, clock: (Formats, u64)) -> JobDetail {
     match row {
-        Row::Transfer(transfer) => transfer_detail(transfer, id, rates),
+        Row::Transfer(transfer) => transfer_detail(transfer, id),
         Row::Finished(Finished::Install(install)) => installed_detail(install, id, clock),
         Row::Finished(Finished::Job(job)) => ended_detail(job, id, clock),
         Row::Unfinished(kept) => opened(unfinished_row(kept, id), Stage::Waiting, (kept.held, kept.total), &[]),

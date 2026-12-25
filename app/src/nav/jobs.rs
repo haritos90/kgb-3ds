@@ -190,7 +190,7 @@ impl State {
         }
         let clock = (Formats { date: frame.settings.date, time: frame.settings.time }, time::now());
         let named = self.mark.as_ref().map_or_default(id);
-        self.open = self.row().map(|row| Box::new(rows::detail(row, named, frame.rates, clock)));
+        self.open = self.row().map(|row| Box::new(rows::detail(row, named, clock)));
         self.show_selected();
         self.forget_lane.take().flatten()
     }

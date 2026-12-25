@@ -84,8 +84,6 @@ pub struct JobDetail {
     /// Zero when unknown.
     pub total: u64,
     pub counts: Counts,
-    /// Bytes per second.
-    pub rate: u64,
     /// Seconds it has run, or took when over.
     pub elapsed: u64,
     /// Seconds left.

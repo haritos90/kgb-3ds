@@ -233,7 +233,7 @@ fn figures_stand_apart_and_both_amounts_keep_their_unit() {
             assert!(apart && line.iter().all(|text| text.right <= LIST_ENDS.1), "{name} {language:?}: {said:?}");
             if job.counts == Counts::Bytes && job.total > 0 && language == Language::DEFAULT {
                 let (done, total) = (size(job.done, canvas.locale()), size(job.total, canvas.locale()));
-                let both = format!("{done} of {total}");
+                let both = format!("{done}/{total}");
                 let first = &line[0].text;
                 assert!(*first == both || *first == done || *first == total, "{name}: {first}");
                 whole += usize::from(*first == both);

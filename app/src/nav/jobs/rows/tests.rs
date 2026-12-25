@@ -113,7 +113,7 @@ fn the_open_job_and_the_transfers_answer_carry_the_same_time_left() {
     let left = active.transfer.time_left();
     let seconds = left.seconds.expect("progress and a total make the estimate known");
     let answer = left.json(Object::new()).end();
-    let open = transfer_detail(&active.transfer, 0, &Rates::default());
+    let open = transfer_detail(&active.transfer, 0);
     assert!(answer.contains(&format!("\"eta\":{seconds}")), "{answer}");
     assert!(answer.contains("\"eta_stalled\":false"), "{answer}");
     assert_eq!((open.left, open.row.note.as_str()), (Some(seconds), "25%"));
@@ -124,7 +124,7 @@ fn a_kept_download_shows_its_bytes_and_what_it_waits_for() {
     let link = "http://192.168.1.20/dl/app.cia".to_string();
     let full = Some(format!("{link}?key=1"));
     let kept = Unfinished { id: "A1".into(), link, name: "app.cia".into(), held: 5, total: 9, size: 6, full };
-    let open = |kept: &Unfinished| detail(Row::Unfinished(kept), 0, &Rates::default(), CLOCK);
+    let open = |kept: &Unfinished| detail(Row::Unfinished(kept), 0, CLOCK);
     let resumable = open(&kept);
     assert_eq!((resumable.done, resumable.total, resumable.stage), (5, 9, Stage::Waiting));
     assert_eq!(resumable.row.note, language::string(Label::JobUnfinished));
@@ -242,7 +242,7 @@ fn a_running_job_shows_its_percent_and_a_waiting_one_its_size() {
     assert_eq!(note(&unknown.transfer), "", "a whole that is unknown has no percent");
     let waiting = state.begin_queued("Pocket Garden.cia", 8192);
     assert_eq!(note(&waiting.transfer), language::size(8192));
-    assert_eq!(transfer_detail(&waiting.transfer, 0, &Rates::default()).stage, Stage::Waiting);
+    assert_eq!(transfer_detail(&waiting.transfer, 0).stage, Stage::Waiting);
     let check = state.begin(Job::new(JobKind::Check, Subject::Check(Check::App)), 2, Reach::Anywhere);
     assert_eq!(note(&check.transfer), "0 of 2");
     copy.transfer.cancel();

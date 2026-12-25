@@ -87,10 +87,10 @@ pub(super) fn tag_column(language: Language) -> i32 {
     widths.map(|label| tag_text(label).width(label) + TAG_ENDS).max().unwrap_or_default().max(TAG_LEAST)
 }
 
-/// Done and total, each with its unit.
+/// Such as "787 MB/1.3 GB".
 pub(super) fn amount(locale: Locale, done: u64, total: u64) -> String {
     let whole = size(done, locale);
-    if total == 0 { whole } else { locale.language.fill(Label::AmountOf, &[&whole, &size(total, locale)]) }
+    if total == 0 { whole } else { format!("{whole}/{}", size(total, locale)) }
 }
 
 /// How far a job came, in what it counts.
@@ -105,18 +105,11 @@ fn progress(locale: Locale, detail: &JobDetail) -> String {
     }
 }
 
-/// How fast a running job goes, or what it found.
-fn pace(locale: Locale, detail: &JobDetail) -> Option<String> {
+/// What a scan found so far.
+fn found(locale: Locale, detail: &JobDetail) -> Option<String> {
     let Locale { language, marks } = locale;
-    match detail.counts {
-        Counts::Titles if detail.found > 0 => {
-            Some(format!("{} {}", language.text(Label::FactFound), marks.count(detail.found)))
-        }
-        Counts::Bytes if detail.stage == Stage::Running => {
-            Some(language.fill(Label::RatePerSecond, &[&size(detail.rate, locale)]))
-        }
-        Counts::Titles | Counts::Items | Counts::Bytes => None,
-    }
+    (detail.counts == Counts::Titles && detail.found > 0)
+        .then(|| format!("{} {}", language.text(Label::FactFound), marks.count(detail.found)))
 }
 
 /// A job's figures, in the face that fits `room`.
@@ -125,7 +118,7 @@ pub(super) fn figures(locale: Locale, detail: &JobDetail, room: i32) -> (Vec<Str
     let time = |label: Label, seconds: u64| language.fill(label, &[&clock(seconds)]);
     let mut texts: Vec<String> = Vec::new();
     texts.extend((detail.total > 0 || detail.done > 0).then(|| progress(locale, detail)));
-    texts.extend(pace(locale, detail));
+    texts.extend(found(locale, detail));
     match detail.stage {
         Stage::Waiting => {}
         Stage::Running => {
