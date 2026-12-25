@@ -91,6 +91,7 @@ impl Nav {
             .with(u64::from(view.status.stamp()))
             .with(u64::from(self.news))
             .with(u64::from(self.ask_stamp))
+            .with(u64::from(app.refusals.stamp()))
             .with_hashed(&self.qr.as_ref().map(|code| (code.address(), code.seconds())))
             .with_hashed(&marks)
             .with_flag(app.should_serve)

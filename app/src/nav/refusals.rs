@@ -15,6 +15,8 @@ use crate::toast::Raised;
 #[derive(Default)]
 struct Said {
     toast: Option<Raised>,
+    /// Notices raised so far, so that each one draws.
+    raised: u32,
     blocked: Option<Ask>,
 }
 
@@ -25,7 +27,10 @@ pub struct Refusals(Arc<Mutex<Said>>);
 impl Refusals {
     /// Raises `toast` with `values` in its gaps.
     pub fn toast(&self, toast: Toast, values: &[&str]) {
-        self.0.locked().toast = Some(Raised::new(toast, values));
+        let toast = Raised::new(toast, values);
+        let mut said = self.0.locked();
+        said.toast = Some(toast);
+        said.raised = said.raised.wrapping_add(1);
     }
 
     /// Raises `toast`, its gap holding `fault`'s cause.
@@ -41,6 +46,11 @@ impl Refusals {
     /// Opens `ask`, which holds a press back.
     pub(super) fn ask(&self, ask: Ask) {
         self.0.locked().blocked = Some(ask);
+    }
+
+    /// Moves with each notice, whoever takes it.
+    pub fn stamp(&self) -> u32 {
+        self.0.locked().raised
     }
 
     pub fn take_toast(&self) -> Option<Raised> {

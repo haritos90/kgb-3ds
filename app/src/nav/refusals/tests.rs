@@ -1,4 +1,6 @@
-use ui::model::Key;
+use server::toast::Toast;
+use ui::model::{Key, Tab, Touch};
+use ui::pace::Pace;
 
 use crate::buttons::Buttons;
 use crate::nav::files::actions::Action;
@@ -156,6 +158,30 @@ fn undo_with_nothing_to_undo_says_so() {
     assert_eq!(raised.text(), "Nothing to undo here");
     assert_eq!(raised.toast.kind(), server::toast::Kind::Info);
     assert_eq!(bench.logged(), "UNDO /: nothing to undo");
+}
+
+#[test]
+fn a_workers_notice_asks_for_a_frame_on_every_tab() {
+    let (mut bench, mut still) = (files("notice-frame", &["a.txt"]), 0);
+    for tab in [Tab::Home, Tab::Files, Tab::Titles, Tab::Store, Tab::Music, Tab::System] {
+        bench.tap(Touch::Tab(tab));
+        bench.screens();
+        let paces = loop {
+            let second = bench.app.state.uptime().as_secs();
+            let before = bench.nav.pace(&bench.app, &bench.view);
+            bench.app.refusals.toast(Toast::UpdateFound, &["99.0.0"]);
+            // Each second draws Home anew: only within one it tells.
+            if bench.app.state.uptime().as_secs() == second {
+                break (before, bench.nav.pace(&bench.app, &bench.view));
+            }
+        };
+        // A moving screen draws anyway.
+        let is_moving = paces.1 == Pace::Moving;
+        assert!(is_moving || paces.0 != paces.1, "{tab:?}: the notice would wait");
+        still += usize::from(!is_moving);
+        assert!(bench.toast().is_some());
+    }
+    assert!(still > 0, "every tab moves");
 }
 
 #[test]
