@@ -1,4 +1,5 @@
 use super::*;
+use crate::model::LineField;
 
 #[test]
 fn the_strip_counts_only_the_words_that_fit() {
@@ -14,7 +15,14 @@ fn the_strip_counts_only_the_words_that_fit() {
 
 fn boards() -> Vec<Keyboard> {
     let words = vec!["false".to_string(), "fast".to_string(), "filter".to_string()];
-    KeyPage::ALL.map(|page| Keyboard { page, words: words.clone(), can_save: true, ..Keyboard::default() }).to_vec()
+    let file = Keyboard { words, can_save: true, ..Keyboard::default() };
+    let boards = [file, typing("quarry")].into_iter();
+    boards.flat_map(|board| KeyPage::ALL.map(|page| Keyboard { page, ..board.clone() })).collect()
+}
+
+/// The keys of one line that holds `text`.
+fn typing(text: &str) -> Keyboard {
+    Keyboard { line: Some(LineField::new(text, "Search", 64)), can_save: true, ..Keyboard::default() }
 }
 
 fn reached(board: &Keyboard, x: i32, y: i32) -> Option<Spot> {
@@ -75,7 +83,7 @@ fn faces_keep_a_finger_s_size_and_stay_on_the_screen() {
 #[test]
 fn words_fit_between_back_and_save_and_answer_taps() {
     let board = &boards()[0];
-    let save = save(Language::DEFAULT).area;
+    let save = save(Language::DEFAULT, board).area;
     let faces = strip_faces(board, save.x).words;
     assert_eq!(faces.len(), board.words.len());
     assert!(faces.iter().all(|face| face.x > BACK.right() && face.right() < save.x));
@@ -87,9 +95,39 @@ fn words_fit_between_back_and_save_and_answer_taps() {
 }
 
 #[test]
+fn a_line_is_cleared_by_its_cross_and_ended_by_done_or_cancel() {
+    let board = typing("quarry");
+    let done = save(Language::DEFAULT, &board).area;
+    let cross = field::cross_face(&board, done.x).expect("a cross");
+    assert!(cross.x > BACK.right() && cross.right() < done.x && cross.w >= STRIP_KEY);
+    let (x, y) = (cross.x + cross.w / 2, cross.y + cross.h / 2);
+    assert_eq!(reached(&board, x, y), Some(Spot::Clear));
+    assert_eq!(board.clone().press(Spot::Clear), Some(KeyAction::Clear));
+    assert_eq!(reached(&board, BACK.right() + 20, y), None, "the text itself is no key");
+    assert_eq!(reached(&typing(""), x, y), None, "an empty line has nothing to clear");
+    assert_eq!(board.touch(Language::DEFAULT, 0, 0), Some(Touch::Key(Key::B)));
+    assert_eq!(board.touch(Language::DEFAULT, BOTTOM.0 - 1, 0), Some(Touch::Key(Key::Y)));
+}
+
+#[test]
+fn a_line_has_the_system_keyboard_s_key_in_place_of_tab_enter_and_undo() {
+    let actions = |board: Keyboard| -> Vec<KeyAction> {
+        let pages = KeyPage::ALL.map(|page| Keyboard { page, ..board.clone() });
+        pages.iter().flat_map(Keyboard::rows).flat_map(|row| row.keys).map(|key| key.action).collect()
+    };
+    let (line, file) = (actions(typing("")), actions(Keyboard::default()));
+    for action in [KeyAction::Enter, KeyAction::Tab, KeyAction::Undo, KeyAction::Redo] {
+        assert!(!line.contains(&action) && file.contains(&action), "{action:?}");
+    }
+    assert!(line.contains(&KeyAction::System) && !file.contains(&KeyAction::System));
+    let mark = |action: &KeyAction| matches!(action, KeyAction::Char(_));
+    assert!(file.iter().filter(|action| mark(action)).all(|each| line.contains(each)), "a line types every character");
+}
+
+#[test]
 fn the_command_strip_fits_its_six_keys_and_answers_taps() {
     let board = Keyboard { vim: Some(VimBoard::Commands), can_save: true, ..boards()[0].clone() };
-    let save = save(Language::DEFAULT).area;
+    let save = save(Language::DEFAULT, &board).area;
     let faces = strip_faces(&board, save.x);
     assert_eq!((faces.keys.len(), faces.words.len()), (board.strip_keys().len(), 0));
     assert!(faces.keys.iter().all(|face| face.x > BACK.right() && face.right() < save.x));

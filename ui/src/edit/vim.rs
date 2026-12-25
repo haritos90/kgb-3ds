@@ -228,7 +228,12 @@ impl Vim {
             KeyAction::DeleteToEnd => VimKey::Char('D'),
             KeyAction::Undo if is_normal => VimKey::Char('u'),
             KeyAction::Redo if is_normal => VimKey::Char('U'),
-            KeyAction::Undo | KeyAction::Redo | KeyAction::Shift | KeyAction::Page(_) => return None,
+            KeyAction::Undo
+            | KeyAction::Redo
+            | KeyAction::Shift
+            | KeyAction::Page(_)
+            | KeyAction::Clear
+            | KeyAction::System => return None,
         };
         self.press(document, key, now_ms)
     }

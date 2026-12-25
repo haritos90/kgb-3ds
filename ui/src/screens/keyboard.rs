@@ -1,5 +1,6 @@
 //! The editor's keys on the touch screen, finger sized.
 
+mod field;
 mod marks;
 
 use super::BOTTOM;
@@ -39,12 +40,13 @@ const NOTCH: i32 = 4;
 
 impl Page for Keyboard {
     fn shape(&self, Locale { language, .. }: Locale) -> Shape<'_> {
-        let save = save(language).enabled(self.can_save);
+        let save = save(language, self).enabled(self.can_save);
         Shape::new(None, vec![back(language, self), save])
     }
 
     fn body(&self, canvas: &mut Canvas, shape: &Shape) {
         let end = shape.controls.last().map_or(TOP_ROW.right(), |save| save.area.x);
+        field::draw(canvas, self, end);
         let faces = strip_faces(self, end);
         for (i, face) in faces.keys.iter().enumerate() {
             draw_strip_key(canvas, self, i, *face);
@@ -64,11 +66,12 @@ impl Page for Keyboard {
     }
 
     fn touch(&self, language: Language, x: i32, y: i32) -> Option<Touch> {
-        let save = save(language).area;
+        let save = save(language, self).area;
         let faces = strip_faces(self, save.x);
         let reach = |faces: &[Rect]| faces.iter().position(|face| face.outset(KEY_INSET).has(x, y));
         let spot = reach(&faces.keys).map(Spot::Strip).or_else(|| reach(&faces.words).map(Spot::Word));
-        let spot = spot.or_else(|| key_at(self.rows(), x, y));
+        let clear = || field::cross_face(self, save.x).filter(|face| face.outset(KEY_INSET).has(x, y));
+        let spot = spot.or_else(|| clear().map(|_| Spot::Clear)).or_else(|| key_at(self.rows(), x, y));
         if let Some(at) = spot.and_then(|spot| self.spots().iter().position(|each| *each == spot)) {
             return Some(Touch::Row(at));
         }
@@ -82,22 +85,25 @@ impl Page for Keyboard {
 /// How many of `words` fit the strip with `vim` keys.
 pub fn words_shown(language: Language, vim: Option<VimBoard>, words: &[String]) -> usize {
     let board = Keyboard { vim, words: words.to_vec(), ..Keyboard::default() };
-    strip_faces(&board, save(language).area.x).words.len()
+    strip_faces(&board, save(language, &board).area.x).words.len()
 }
 
 /// B's key: back with standard keys, else what B does.
 fn back(language: Language, board: &Keyboard) -> Button<'static> {
-    if board.vim.is_none() {
-        return Button::back(BACK);
-    }
-    let label = language.text(if board.back == Back::Close { Label::ControlExit } else { Label::KeyEscape });
+    let label = match (&board.line, board.vim, board.back) {
+        (Some(_), ..) => Label::ControlCancel,
+        (None, None, _) => return Button::back(BACK),
+        (None, Some(_), Back::Close) => Label::ControlExit,
+        (None, Some(_), Back::Escape) => Label::KeyEscape,
+    };
+    let label = language.text(label);
     let area = rect(BACK.x, BACK.y + (BACK.h - CONTROL_HEIGHT) / 2, BACK.w, CONTROL_HEIGHT);
     Button::new(Key::B, label, Look::Control(Tint::Plain), area)
 }
 
-/// Save at the top right, as wide as its label.
-fn save(language: Language) -> Button<'static> {
-    let label = language.text(Label::ButtonSave);
+/// Save, or a line's Done, as wide as its label.
+fn save(language: Language, board: &Keyboard) -> Button<'static> {
+    let label = language.text(if board.line.is_some() { Label::ButtonDone } else { Label::ButtonSave });
     let w = button::natural(Key::Y, label).max(SAVE_LEAST);
     Button::new(Key::Y, label, Look::Wide(Tint::Primary), rect(TOP_ROW.right() - w, TOP_ROW.y, w, TOP_ROW.h))
 }
@@ -333,6 +339,8 @@ fn shown(canvas: &Canvas, board: &Keyboard, def: KeyDef) -> Shown {
         KeyAction::Backspace => Shown::Mark(marks::BACKSPACE),
         KeyAction::Undo => Shown::Mark(marks::UNDO),
         KeyAction::Redo => Shown::Mark(marks::REDO),
+        KeyAction::Clear => Shown::Mark(ink::CROSS),
+        KeyAction::System => Shown::Mark(marks::SYSTEM),
     }
 }
 

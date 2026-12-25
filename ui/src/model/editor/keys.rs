@@ -2,7 +2,7 @@
 
 use super::{CaretMove, KeyAction, KeyDef, KeyPage};
 use crate::lang::KeyboardId;
-use KeyAction::{Backspace, Char, DeleteToEnd, Enter, Move, Page, Redo, Space, Tab, Undo};
+use KeyAction::{Backspace, Char, DeleteToEnd, Enter, Move, Page, Redo, Space, System, Tab, Undo};
 
 /// Rows on every page: four, then the page tabs.
 pub const ROW_KEYS: usize = 5;
@@ -59,6 +59,9 @@ const TABS: [KeyDef; 6] = [
     wide(Space, 4),
     wide(Backspace, 4),
 ];
+
+/// For one line, with the key of the system keyboard.
+const LINE_TABS: [KeyDef; 7] = [TABS[0], TABS[1], TABS[2], TABS[3], key(System), wide(Space, 3), wide(Backspace, 3)];
 
 /// A keyboard's letters page and what its letters type.
 #[derive(Debug, PartialEq, Eq)]
@@ -170,6 +173,17 @@ const MOVES: [&[KeyDef]; 4] = [
     &[wide(Enter, 4), key(Tab), wide(DeleteToEnd, 6), key(Undo), key(Redo)],
 ];
 
+/// One line takes no Tab or Enter: more marks.
+const LINE_MARKS: [KeyDef; 8] = typed(b"!?@~$&^`");
+
+/// The caret in one line, by character, word and end.
+const LINE_MOVES: [&[KeyDef]; 4] = [
+    &[wide(Move(CaretMove::Left), 8), wide(Move(CaretMove::Right), 8)],
+    &[wide(Move(CaretMove::WordLeft), 8), wide(Move(CaretMove::WordRight), 8)],
+    &[wide(Move(CaretMove::LineStart), 8), wide(Move(CaretMove::LineEnd), 8)],
+    &[wide(DeleteToEnd, 16)],
+];
+
 impl Letters {
     /// The built keyboard of `id`; both lists share one order.
     pub fn of(id: KeyboardId) -> &'static Letters {
@@ -189,12 +203,14 @@ impl Letters {
 }
 
 /// The rows of `page`, then tabs; `letters` fills letters.
-pub(super) fn rows(page: KeyPage, letters: &Letters) -> [KeyRow; ROW_KEYS] {
+pub(super) fn rows(page: KeyPage, letters: &Letters, is_line: bool) -> [KeyRow; ROW_KEYS] {
     let own = match page {
         KeyPage::Letters => letters.rows,
         KeyPage::Digits => DIGITS.map(row),
+        KeyPage::Marks if is_line => [MARKS[0], MARKS[1], MARKS[2], &LINE_MARKS].map(row),
         KeyPage::Marks => MARKS.map(row),
+        KeyPage::Move if is_line => LINE_MOVES.map(row),
         KeyPage::Move => MOVES.map(row),
     };
-    [own[0], own[1], own[2], own[3], row(&TABS)]
+    [own[0], own[1], own[2], own[3], row(if is_line { &LINE_TABS } else { &TABS })]
 }

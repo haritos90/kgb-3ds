@@ -116,7 +116,7 @@ const ALLOWED: [Allowed; 39] = [
     ),
     allow(&LONG, Screen::Bottom, (0, 0, BOTTOM.0, BOTTOM.1), "values far wider than the app makes"),
     allow(
-        &["titles-list-search-long", "browse-search-long"],
+        &["titles-list-search-long", "browse-search-long", "browse-typing-long"],
         Screen::Top,
         (290, 30, 20, 12),
         "a long search shows its end",

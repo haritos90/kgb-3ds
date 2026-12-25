@@ -11,6 +11,7 @@ use ui::model::{
 use ui::screens::{EDITOR_LAYOUT, words_shown};
 
 pub mod keyboards;
+pub mod line;
 mod vim;
 
 use super::browse_bottom::{asking, fact, grid, info, panel, prompt, text_item};
@@ -192,6 +193,7 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
     .into_iter()
     .chain(vim::tops())
     .chain(keyboards::tops())
+    .chain(line::tops())
     .collect()
 }
 
@@ -265,6 +267,7 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
     .into_iter()
     .chain(vim::bottoms())
     .chain(keyboards::bottoms())
+    .chain(line::bottoms())
     .collect()
 }
 

@@ -36,7 +36,7 @@ pub use controls::Binding;
 pub use diag::{Axes, Facts, Gauge, Graph, Monitor, Motion, Pad, Panel, Table, TableRow, Trace};
 pub use editor::{
     Back, Band, Capital, Caret, CaretMove, ENGLISH, EditorPage, EditorRow, HeldLetter, KeyAction, KeyDef, KeyPage,
-    KeyRow, Keyboard, LETTERS, Letters, ROW_KEYS, Shift, Spot, VimBoard, VimMode, VimNote, VimPage,
+    KeyRow, Keyboard, LETTERS, Letters, LineField, ROW_KEYS, Shift, Spot, VimBoard, VimMode, VimNote, VimPage,
 };
 pub use files::{
     Acts, Cell, Fact, FileEntry, FileInfo, FileKind, FileList, FilePanel, Grid, Mark, MiniPlayer, MusicView,

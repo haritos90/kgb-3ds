@@ -179,6 +179,10 @@ pub enum KeyAction {
     Undo,
     /// Does again what Undo took back.
     Redo,
+    /// Empties the one line being typed.
+    Clear,
+    /// Goes on in the console's own keyboard.
+    System,
 }
 
 /// A key and the room it takes in its row.
@@ -198,6 +202,8 @@ pub enum Spot {
     Word(usize),
     /// A key on the strip, before the words.
     Strip(usize),
+    /// The cross that empties the one line.
+    Clear,
     /// A key: its row, the page tabs last, and place.
     Key { row: usize, index: usize },
 }
@@ -211,16 +217,30 @@ pub enum Back {
     Escape,
 }
 
+/// The one line being typed, shown on the strip.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct LineField {
+    pub text: String,
+    /// A byte of `text`, on a character's start.
+    pub caret: usize,
+    /// What to type, shown while `text` is empty.
+    pub hint: &'static str,
+    /// Typing never takes `text` past this many characters.
+    pub most: usize,
+}
+
 /// The keyboard on the touch screen.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Keyboard {
+    /// The one line the keys type; none for a file.
+    pub line: Option<LineField>,
     pub page: KeyPage,
     pub shift: Shift,
     /// Words of the file that fit the caret, likeliest first.
     pub words: Vec<String>,
     /// A key a finger holds, lit until it lifts.
     pub pressed: Option<Spot>,
-    /// Something is unsaved, so Save answers.
+    /// Something is unsaved, so Save answers; a line's Done.
     pub can_save: bool,
     /// Undo and Redo have a step to take.
     pub can_undo: bool,
@@ -251,6 +271,7 @@ impl Default for Keyboard {
     /// Letters, nothing unsaved.
     fn default() -> Keyboard {
         Keyboard {
+            line: None,
             page: KeyPage::Letters,
             shift: Shift::Off,
             words: Vec::new(),
@@ -270,7 +291,7 @@ impl Default for Keyboard {
 impl Keyboard {
     /// The page's rows, then the page tabs.
     pub fn rows(&self) -> [KeyRow; ROW_KEYS] {
-        keys::rows(self.page, self.letters())
+        keys::rows(self.page, self.letters(), self.line.is_some())
     }
 
     /// Normal or Visual: keys give commands, in English letters.
@@ -365,16 +386,22 @@ impl Keyboard {
         if is_typing && self.held.is_none() { &self.words } else { &[] }
     }
 
-    /// The strip's keys, then its words.
+    /// The one line, unless a held letter's offers cover it.
+    pub fn strip_line(&self) -> Option<&LineField> {
+        self.line.as_ref().filter(|_| self.held.is_none())
+    }
+
+    /// The strip's keys, its line's cross, then its words.
     fn strip_spots(&self) -> Vec<Spot> {
         let keys = (0..self.strip_keys().len()).map(Spot::Strip);
-        keys.chain((0..self.strip_words().len()).map(Spot::Word)).collect()
+        let clear = self.strip_line().map(|_| Spot::Clear);
+        keys.chain(clear).chain((0..self.strip_words().len()).map(Spot::Word)).collect()
     }
 
     /// What `spot` stands for; none past the end.
     pub fn def(&self, spot: Spot) -> Option<KeyDef> {
         match spot {
-            Spot::Word(_) | Spot::Strip(_) => None,
+            Spot::Word(_) | Spot::Strip(_) | Spot::Clear => None,
             Spot::Key { row, index } => self.rows().get(row)?.keys.get(index).copied(),
         }
     }
@@ -398,6 +425,7 @@ impl Keyboard {
     pub fn press(&mut self, spot: Spot) -> Option<KeyAction> {
         let action = match spot {
             Spot::Strip(i) => self.strip_keys().get(i).copied(),
+            Spot::Clear => Some(KeyAction::Clear),
             _ => self.def(spot).map(|def| def.action),
         };
         // Past a hold, only an offered letter types.

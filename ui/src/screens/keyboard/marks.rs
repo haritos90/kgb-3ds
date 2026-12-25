@@ -1,6 +1,6 @@
 //! The marks on the keys that type no character.
 
-use super::super::ink::Shape::{self, Closed, Open};
+use super::super::ink::Shape::{self, Closed, Open, Ring};
 
 /// An arrow up: once outlined, held filled, locked underlined.
 const ARROW: &[(f32, f32)] = &[(8.0, 1.5), (14.0, 7.5), (10.5, 7.5), (10.5, 12.0), (5.5, 12.0), (5.5, 7.5), (2.0, 7.5)];
@@ -53,4 +53,10 @@ pub(super) const UNDO: &[Shape] = &[
 pub(super) const REDO: &[Shape] = &[
     Open(&[(12.0, 6.0), (6.0, 6.0), (3.5, 7.0), (2.0, 9.0), (2.0, 10.5), (3.5, 12.5), (6.0, 13.5), (10.0, 13.5)]),
     Open(&[(9.5, 3.0), (12.5, 6.0), (9.5, 9.0)]),
+];
+/// A globe: the system keyboard, with every other letter.
+pub(super) const SYSTEM: &[Shape] = &[
+    Ring((8.0, 8.0), 6.5),
+    Open(&[(1.5, 8.0), (14.5, 8.0)]),
+    Closed(&[(8.0, 1.5), (10.0, 4.0), (10.8, 8.0), (10.0, 12.0), (8.0, 14.5), (6.0, 12.0), (5.2, 8.0), (6.0, 4.0)]),
 ];

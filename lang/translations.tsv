@@ -2105,7 +2105,9 @@ editor_line	SMALL	90	15	Line {}
 editor_column	SMALL	80	13	Column {}
 hint_enter	SMALL	100	16	Enter
 hint_pages	SMALL	100	16	Pages
+hint_done	SMALL	100	16	Done
 button_save	BOLD	98	13	Save
+button_done	BOLD	98	13	Done
 key_digits	BOLD	32	4	123
 key_marks	BOLD	32	4	#+=
 key_space	BOLD	72	10	Space

@@ -3,6 +3,7 @@
 mod buttons;
 pub(crate) mod clusters;
 mod history;
+mod line;
 mod moves;
 mod page;
 mod rows;
@@ -17,7 +18,7 @@ use crate::screens::{TextRow, row_holding};
 use self::history::{Edit, History, Join};
 use self::rows::Splice;
 
-pub use self::buttons::{ButtonDoes, ButtonState, button_does};
+pub use self::buttons::{BUTTONS, ButtonDoes};
 pub use self::history::UNDO_CAP_BYTES;
 pub use self::page::LineColumn;
 pub use self::vim::{Ask, JJ_WAIT_MS, Register, Vim, VimKey};
@@ -146,7 +147,7 @@ impl Document {
             KeyAction::Move(motion) => self.move_caret(motion),
             KeyAction::Undo => self.undo(),
             KeyAction::Redo => self.redo(),
-            KeyAction::Shift | KeyAction::Page(_) => false,
+            KeyAction::Shift | KeyAction::Page(_) | KeyAction::Clear | KeyAction::System => false,
         }
     }
 

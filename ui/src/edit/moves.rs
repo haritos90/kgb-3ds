@@ -72,7 +72,7 @@ fn char_before(text: &str, at: usize) -> Option<char> {
 }
 
 /// The start of the word before `at`.
-fn word_left(text: &str, mut at: usize) -> usize {
+pub(super) fn word_left(text: &str, mut at: usize) -> usize {
     while char_before(text, at).is_some_and(|character| !clusters::is_word(character)) {
         at = clusters::previous(text, at);
     }
@@ -83,7 +83,7 @@ fn word_left(text: &str, mut at: usize) -> usize {
 }
 
 /// The end of the word after `at`.
-fn word_right(text: &str, mut at: usize) -> usize {
+pub(super) fn word_right(text: &str, mut at: usize) -> usize {
     while text[at..].chars().next().is_some_and(|character| !clusters::is_word(character)) {
         at = clusters::next(text, at);
     }

@@ -53,8 +53,9 @@ fn six_tabs_take_slots_of_54_and_53_px() {
 
 #[test]
 fn every_store_page_answers_the_tabs_in_the_bars_order_and_no_sheet_does() {
-    // A picture's keys take the bar's place, as in Files.
-    let has_bar = |screen: &BottomScreen| !matches!(screen.body, Bottom::Picture(_) | Bottom::Shot(_));
+    // Keys take the bar's place, as in Files.
+    let has_bar =
+        |screen: &BottomScreen| !matches!(screen.body, Bottom::Picture(_) | Bottom::Shot(_) | Bottom::Keyboard(_));
     for (name, screen) in store_bottoms().into_iter().filter(|(_, screen)| has_bar(screen)) {
         let found: Vec<Option<Touch>> = TAB_MIDDLES.iter().map(|x| touch(&screen, *x, BAR_ROW)).collect();
         if screen.prompt.is_some() {

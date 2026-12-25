@@ -2,7 +2,7 @@
 
 use std::time::Instant;
 
-use ui::edit::{Ask as VimAsk, ButtonDoes, ButtonState, VimKey, button_does};
+use ui::edit::{Ask as VimAsk, BUTTONS, ButtonDoes, VimKey};
 use ui::model::{Key, KeyAction, Spot};
 use ui::screens::EDITOR_WINDOW;
 
@@ -12,22 +12,6 @@ use crate::nav::files::State;
 use crate::nav::reader::PACE;
 use crate::nav::{Ask, Effect, Frame, Keys};
 use crate::remote::Source;
-
-/// The buttons the editor reads, in the order they act.
-const BUTTONS: [Key; 12] = [
-    Key::Up,
-    Key::Down,
-    Key::Left,
-    Key::Right,
-    Key::A,
-    Key::B,
-    Key::X,
-    Key::Y,
-    Key::L,
-    Key::R,
-    Key::Select,
-    Key::Start,
-];
 
 /// What a key asks past the document.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -74,11 +58,8 @@ impl Session {
 
     /// What a console button does.
     fn button(&mut self, key: Key) -> Wants {
-        match button_does(ButtonState::of(&self.keyboard), key) {
-            ButtonDoes::Key(action) => {
-                self.keyboard.drop_held();
-                self.act(action)
-            }
+        match self.keyboard.button(key) {
+            ButtonDoes::Key(action) => self.act(action),
             ButtonDoes::Escape => {
                 let now = self.now_ms();
                 let ask = self.vim.as_mut().and_then(|vim| vim.press(&mut self.document, VimKey::Escape, now));
@@ -87,21 +68,8 @@ impl Session {
             }
             ButtonDoes::Save => Wants::Save,
             ButtonDoes::Close => Wants::Leave,
-            ButtonDoes::Page(by) => {
-                self.keyboard.drop_held();
-                self.keyboard.page = self.keyboard.page.step(by);
-                Wants::Nothing
-            }
-            ButtonDoes::Shift => {
-                self.keyboard.step_shift();
-                Wants::Nothing
-            }
-            ButtonDoes::NextKeyboard => {
-                self.keyboard.next_keyboard();
-                Wants::Nothing
-            }
             ButtonDoes::Exit => Wants::Exit,
-            ButtonDoes::Nothing => Wants::Nothing,
+            ButtonDoes::Page(_) | ButtonDoes::Shift | ButtonDoes::NextKeyboard | ButtonDoes::Nothing => Wants::Nothing,
         }
     }
 

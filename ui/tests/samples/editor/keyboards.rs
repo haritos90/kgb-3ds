@@ -75,7 +75,12 @@ fn on(chosen: &'static Letters) -> Keyboard {
     Keyboard { chosen: keyboards.len() - 1, keyboards, ..letters() }
 }
 
-fn test_keys() -> &'static Letters {
+/// `board` with the second row's `а` held, which offers four.
+pub(super) fn holding(board: Keyboard) -> Keyboard {
+    Keyboard { held: Some('а'), pressed: Some(Spot::Key { row: 1, index: 3 }), ..board }
+}
+
+pub(super) fn test_keys() -> &'static Letters {
     ALL.iter().find(|(_, each)| each.code == TEST).map_or(ENGLISH, |(_, each)| each)
 }
 
@@ -89,10 +94,8 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
 
 pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
     let test = on(test_keys());
-    // The `а` of the second row, which offers four letters.
-    let held = Spot::Key { row: 1, index: 3 };
     let shift = Keyboard { shift: Shift::Once, ..test.clone() };
-    let holding = Keyboard { held: Some('а'), pressed: Some(held), ..test.clone() };
+    let holding = holding(test.clone());
     let digits = Keyboard { page: KeyPage::Digits, ..test };
     let own = ALL.iter().map(|(name, each)| (*name, on(each)));
     let samples = own.chain(TEST_SAMPLES.into_iter().zip([shift, holding, digits]));

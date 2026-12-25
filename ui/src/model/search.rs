@@ -28,15 +28,16 @@ impl Search {
         self.stamp
     }
 
-    /// Takes `text`; a blank one clears.
-    pub fn set(&mut self, text: &str) {
+    /// Takes `text`, a blank one clearing; true once changed.
+    pub fn set(&mut self, text: &str) -> bool {
         let kept = search::tidied(text);
         if kept == self.text {
-            return;
+            return false;
         }
         self.terms = Terms::of(&kept);
         self.text = kept;
         self.stamp = self.stamp.wrapping_add(1);
+        true
     }
 
     /// Empties the search; true when there was one.
