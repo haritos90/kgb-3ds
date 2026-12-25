@@ -4,7 +4,6 @@ use std::io::{self, Read};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use server::card::dirs;
 use server::failure::{Failure, Fault};
 use server::homebrew::check;
 use server::homebrew::fetch::{DATA_BASE, Trust};
@@ -30,7 +29,7 @@ use server::toast::Toast;
 use server::undo::{Allowance, Item, Kind};
 
 use super::orders::{Gone, Leaves, Left, Offer, Offered, Ready, Shared, Told, Trace, Wanted};
-use super::orders::{fills, footprint, places};
+use super::orders::{fills, footprint, own_folder, places};
 use super::sheet::{Found, Need};
 use crate::app::StoreOpener;
 use crate::nav::Refusals;
@@ -145,14 +144,12 @@ impl<'a> Claims<'a> {
     }
 
     /// The app's folder, shown by `proof`, that unpacking fills.
-    fn own_folder<'p>(&self, into: &'p str, proof: &'p Proof) -> Option<&'p str> {
+    fn own_folder<'p>(&self, app: &str, into: &'p str, proof: &'p Proof) -> Option<&'p str> {
         let (Proof::Scanned(path) | Proof::Path(path)) = proof else { return None };
-        let is_shared = into == "/" || paths::is_same(into, dirs::HOMEBREW);
-        let own = if is_shared { homebrew::folder_of(path).filter(|own| fills(into, own)) } else { Some(into) };
-        let holds = |own: &&str| paths::is_inside(own, path) && self.fs.stat(path).is_ok_and(|found| !found.is_folder);
+        let is_here = || self.fs.stat(path).is_ok_and(|found| !found.is_folder);
         // The note already tells of files a store placed.
         let is_noted = |own: &str| self.own.files().any(|file| paths::is_inside(own, &file.path));
-        own.filter(holds).filter(|own| !place::is_guarded(own) && !is_noted(own))
+        own_folder(app, into, path).filter(|own| is_here() && !place::is_guarded(own) && !is_noted(own))
     }
 
     /// The app's folders `effects` fill that no store placed.
@@ -163,7 +160,7 @@ impl<'a> Claims<'a> {
         for proof in wanted.proofs.iter().filter(|_| wanted.origin.is_signed()) {
             for effect in effects {
                 if let Effect::Fills(into) = *effect
-                    && let Some(own) = self.own_folder(into, proof)
+                    && let Some(own) = self.own_folder(&wanted.app, into, proof)
                     && !found.iter().any(|known| paths::is_same(known, own))
                 {
                     found.push(own.into());

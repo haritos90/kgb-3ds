@@ -13,6 +13,7 @@ use server::store::script::{Effect, Plan, Step};
 use server::store::sources::identity::StoreId;
 use server::store::{Agreed, Order, Standing};
 use server::titles::found::Proof;
+use server::titles::{claimed, homebrew};
 use server::toast::Toast;
 use server::undo::Item;
 
@@ -89,6 +90,18 @@ pub struct Offered {
     /// Found files it takes, which undo has to keep.
     pub by_hand: Vec<Item>,
     pub shares_with: Option<Shared>,
+}
+
+/// `app`'s own folder around `path` that unpacking into `into` fills.
+pub fn own_folder<'p>(app: &str, into: &'p str, path: &'p str) -> Option<&'p str> {
+    let ends = path.match_indices('/').map(|(at, _)| &path[..at]);
+    // Other apps may share a folder without the app's name.
+    let named = || ends.skip(1).find(|folder| claimed::is_same(paths::name(folder), app));
+    let own = homebrew::folder_of(path).or_else(named)?;
+    if fills(into, own) {
+        return Some(own);
+    }
+    (paths::is_inside(own, into) && paths::is_inside(into, path)).then_some(into)
 }
 
 /// Whether an archive unpacked into `folder` may fill `path`.

@@ -29,7 +29,8 @@ fn unversioned(name: &str) -> &str {
     }
 }
 
-fn is_same(one: &str, other: &str) -> bool {
+/// Whether both have the same letters and digits.
+pub fn is_same(one: &str, other: &str) -> bool {
     plain(one) == plain(other)
 }
 
