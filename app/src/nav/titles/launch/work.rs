@@ -8,8 +8,9 @@ use server::ds::twilight::{self, Handover};
 use server::failure::{Failure, Fault};
 use server::loader::{self, Target, Unfit};
 use server::paths;
-use server::platform::{Fs, Power, Title};
+use server::platform::{Fs, Media, Power, Title};
 use server::state::{Note, State as SharedState};
+use server::title_id;
 use server::titles::play_time::Played;
 use server::toast::Toast;
 use ui::model::Icon;
@@ -111,6 +112,20 @@ fn prepare_ds_start(sd: &dyn Fs, plat: &dyn Platform, state: &SharedState, path:
     Outcome::Nothing
 }
 
+/// Asks for the jump to an installed title off-thread.
+fn start_title(sd: &dyn Fs, plat: &dyn Platform, state: &SharedState, id: u64, media: Media) -> Result<(), Fault> {
+    // It may have been removed while the question was open.
+    let is_it = |title: &Title| title.id == id && title.media == Some(media);
+    let is_there = plat.listing().with(|titles| titles.iter().any(is_it));
+    if !is_there.ok_or(Failure::TitlesUnread)? {
+        return Err(Failure::UnknownTitle.into());
+    }
+    retro::settle(sd, plat, state);
+    plat.power(Power::Launch(id, media)).map_err(|error| Fault::of_io(&error))?;
+    state.log(Note::title_launched(&title_id::hex(id).to_string()));
+    Ok(())
+}
+
 /// Checks `.3dsx`, notifies `hb:ldr`, and requests power off-thread.
 fn prepare_homebrew_start(
     sd: &dyn Fs,
@@ -194,11 +209,11 @@ impl Launching {
             return None;
         }
         let (sd, plat, state, jumps) = (app.sd.clone(), app.plat.clone(), app.state.clone(), app.noted_jumps.clone());
+        let refusals = app.refusals.clone();
         let started = self.0.start(app, move || match launch.start {
             Start::Title(id, media) => {
-                retro::settle(sd.as_ref(), plat.as_ref(), &state);
-                if plat.power(Power::Launch(id, media)).is_ok() {
-                    state.log(Note::title_launched(&format!("{id:016X}")));
+                if let Err(fault) = start_title(sd.as_ref(), plat.as_ref(), &state, id, media) {
+                    refusals.because(Toast::NotStarted, fault);
                 }
                 Outcome::Nothing
             }

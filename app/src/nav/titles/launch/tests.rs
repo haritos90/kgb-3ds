@@ -21,6 +21,7 @@ use crate::tests::{Bench, answered};
 use crate::whole::FsExt;
 
 mod ds;
+mod installed;
 mod retro;
 
 const TOOL: &str = "/3ds/Tool.3dsx";
