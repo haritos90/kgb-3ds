@@ -11,13 +11,14 @@ use server::music::folder::{
     self, FolderSongs, Listing, SongProbe, SongProbed, Subfolder, cmp_natural, is_playable_name, sort_songs,
 };
 use server::paths;
+use server::state::{Kind, Phase, Transfer};
 use ui::model::MusicView;
 use ui::screens::FILE_LIST_ROWS;
 
 pub(super) use self::count::Counted;
 use self::count::{ActiveWalk, CountJob, Place};
-use super::State;
 use super::list::Row;
+use super::{Page, State};
 use crate::app::App;
 
 /// Cap on synchronous inline enrichment drain iterations in tests.
@@ -88,7 +89,8 @@ impl State {
 
     /// Drives enrichment: takes finished batches and starts next micro-batch.
     pub(super) fn pump_enrich(&mut self, app: &App, is_scanned: bool, is_shown: bool) {
-        self.stop_late_count(is_shown);
+        let may_count = is_shown && self.may_count(app);
+        self.stop_late_count(may_count);
         for _ in 0..INLINE_STEPS_MAX {
             self.take_enriched(app);
             if !is_scanned
@@ -103,7 +105,7 @@ impl State {
             if !self.enriching.is_free() {
                 break;
             }
-            if !self.start_enrich(app) {
+            if !self.start_enrich(app, may_count) {
                 break;
             }
             // Asynchronous workers return without result; synchronous fake finishes inline.
@@ -114,13 +116,18 @@ impl State {
         self.take_enriched(app);
     }
 
-    /// Ends a hidden count once another row comes first.
-    fn stop_late_count(&self, is_shown: bool) {
-        if self.progress.counting != Some(Place::OutOfSight) {
-            return;
-        }
-        let is_due_on_screen = || self.viewport().shown(self.rows()).any(|at| self.row_needs_enrich(at));
-        if (!is_shown || is_due_on_screen())
+    /// Leaves the card to downloads and to the Playing page.
+    fn may_count(&self, app: &App) -> bool {
+        let is_download = |row: &Arc<Transfer>| row.job().kind == Kind::Download && row.phase() == Phase::Running;
+        self.page == Page::List && !app.state.with_transfers(|rows| rows.iter().any(is_download))
+    }
+
+    /// Ends a count that must wait, or comes later now.
+    fn stop_late_count(&self, may_count: bool) {
+        let Some(place) = self.progress.counting else { return };
+        let is_due_on_screen = || self.viewport().shown(self.rows()).any(|at| self.row_needs_enrich(at, true));
+        let is_late = || place == Place::OutOfSight && is_due_on_screen();
+        if (!may_count || is_late())
             && let Some(cancel) = &self.enrich_cancel
         {
             cancel.store(true, Ordering::Relaxed);
@@ -132,16 +139,16 @@ impl State {
     }
 
     /// Plans the highest-priority visible-first batch for the current view.
-    fn plan_enrich(&self) -> Option<NextWork> {
+    fn plan_enrich(&self, may_count: bool) -> Option<NextWork> {
         let listing = self.listing.as_deref()?;
         if !listing.needs_enrichment() {
             return None;
         }
         let total = self.rows();
         let viewport = self.viewport();
-        let picked = plan_batch(total, viewport, ENRICH_BATCH_MAX, |idx| self.row_needs_enrich(idx));
+        let picked = plan_batch(total, viewport, ENRICH_BATCH_MAX, |idx| self.row_needs_enrich(idx, may_count));
         let Some(&first) = picked.first() else {
-            return self.is_searching().then(|| State::plan_hidden(listing)).flatten();
+            return self.is_searching().then(|| State::plan_hidden(listing, may_count)).flatten();
         };
         match self.row(first)? {
             Row::Folder(_) => Some(self.plan_folders(viewport, first)),
@@ -188,16 +195,16 @@ impl State {
         NextWork::Folders(picked.into_iter().filter_map(due).map(|folder| folder.name.clone()).collect(), place)
     }
 
-    fn row_needs_enrich(&self, at: usize) -> bool {
+    fn row_needs_enrich(&self, at: usize, may_count: bool) -> bool {
         match self.row(at) {
-            Some(Row::Folder(folder)) => folder.needs_walk,
+            Some(Row::Folder(folder)) => may_count && folder.needs_walk,
             Some(Row::Song(_, song)) => !song.is_probed(),
             Some(Row::Other(_)) | None => false,
         }
     }
 
     /// Picks songs, then folders, that an active search hides.
-    fn plan_hidden(listing: &Listing) -> Option<NextWork> {
+    fn plan_hidden(listing: &Listing, may_count: bool) -> Option<NextWork> {
         let asks: Vec<SongProbe> = listing
             .songs
             .iter()
@@ -213,14 +220,14 @@ impl State {
         if !asks.is_empty() {
             return Some(NextWork::Songs(asks));
         }
-        let due = listing.folders.iter().filter(|folder| folder.needs_walk);
+        let due = listing.folders.iter().filter(|folder| may_count && folder.needs_walk);
         let names: Vec<String> = due.take(HIDDEN_FOLDERS_MAX).map(|folder| folder.name.clone()).collect();
         (!names.is_empty()).then_some(NextWork::Folders(names, Place::OutOfSight))
     }
 
     /// Launches one visible-first probe or tree-walk micro-batch off-thread.
-    fn start_enrich(&mut self, app: &App) -> bool {
-        let Some(work) = self.plan_enrich() else { return false };
+    fn start_enrich(&mut self, app: &App, may_count: bool) -> bool {
+        let Some(work) = self.plan_enrich(may_count) else { return false };
         let generation = self.generation;
         let folder = self.folder.clone();
         let cancel = Arc::new(AtomicBool::new(false));

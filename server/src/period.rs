@@ -158,6 +158,8 @@ pub const MUSIC_QUIT_WAIT: Duration = Duration::from_millis(500);
 pub const COVER_PRIME_WAIT: Duration = Duration::from_millis(150);
 /// Brief pause between cold library probes while audio plays.
 pub const LIBRARY_AUDIO_YIELD: Duration = Duration::from_millis(4);
+/// Rest before each folder counted out of sight during playback.
+pub const HIDDEN_COUNT_REST: Duration = Duration::from_millis(50);
 /// Pace between library discovery progress notifications.
 pub const LIBRARY_DISCOVER_PACE: Duration = Duration::from_millis(200);
 /// Pace between progressive library index snapshots.

@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use server::browse::{DirStatsCache, TreeWalk, WalkProgress, give_way_until_cancelled};
+use server::browse::{DirStatsCache, TreeWalk, WalkProgress, give_way_until_cancelled, rest_for_audio};
 use server::music::folder::is_playable_name;
 use server::paths;
 use server::period::ENRICH_BATCH_BUDGET;
@@ -83,7 +83,7 @@ impl CountJob {
         loop {
             let left = budget.saturating_sub(started.elapsed());
             let (fs, audio_active) = (self.fs.as_ref(), Some(self.audio_active.as_ref()));
-            let progress = walk.step(fs, &self.dirs, &self.stop, audio_active, &|| self.pause(), left);
+            let progress = walk.step(fs, &self.dirs, &self.stop, audio_active, &|| self.rest(), left);
             let goes_on = matches!(progress, WalkProgress::Tick { .. }) && self.place == Place::OutOfSight;
             if !goes_on || started.elapsed() >= budget {
                 return progress;
@@ -92,6 +92,14 @@ impl CountJob {
     }
 
     /// Waits before a folder is read; true when cancelled.
+    fn rest(&self) -> bool {
+        if self.place == Place::OutOfSight {
+            rest_for_audio(&self.audio_active);
+        }
+        self.pause()
+    }
+
+    /// Waits while a file is written; true when cancelled.
     fn pause(&self) -> bool {
         give_way_until_cancelled(&self.state, &self.stop)
     }

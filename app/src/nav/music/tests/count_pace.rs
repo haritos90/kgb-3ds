@@ -2,13 +2,19 @@
 
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
+use std::time::Instant;
 
-use ui::model::{Tab, Touch};
+use server::music::player::Command;
+use server::period::HIDDEN_COUNT_REST;
+use server::state::{Active, Job, JobEnd, Kind, Reach, Subject};
+use ui::model::{Key, Tab, Touch};
 use ui::screens::FILE_LIST_ROWS;
 
+use super::super::Page;
 use super::from_card::{counts, lists, next_run, settle};
 use super::read_ahead;
-use crate::tests::{Bench, SpyFs, wait_until};
+use crate::tests::{Bench, SpyFs, firmware, settled, wait_until};
+use crate::whole::FsExt;
 
 /// Folders in the library, `s00` first.
 const FOLDERS: usize = 24;
@@ -47,6 +53,70 @@ fn counted(spy: &SpyFs) -> usize {
 
 fn is_stopped(bench: &Bench) -> bool {
     bench.nav.music.enrich_cancel.as_ref().expect("a count under way").load(Ordering::Relaxed)
+}
+
+/// Draws a few frames, each job ended before the next.
+fn draw(bench: &mut Bench) {
+    for _ in 0..4 {
+        bench.screens();
+        bench.fake.workers.settle();
+    }
+}
+
+fn downloading(bench: &Bench) -> Active {
+    let job = Job::new(Kind::Download, Subject::Path("/roms/game.gba".into()));
+    bench.app.state.begin(job, 1, Reach::Anywhere)
+}
+
+#[test]
+fn folders_out_of_sight_rest_before_each_read_while_a_song_plays() {
+    let (mut bench, spy) = many("music-pace-song");
+    bench.app.music.audio_active_flag().store(true, Ordering::Release);
+    let started = Instant::now();
+    bench.tap(Touch::Tab(Tab::Music));
+    settle(&mut bench);
+    assert!(started.elapsed() >= HIDDEN_COUNT_REST * (FOLDERS - FILE_LIST_ROWS) as u32, "it did not rest");
+    assert_eq!(counted(&spy), FOLDERS);
+}
+
+#[test]
+fn nothing_is_counted_while_a_file_downloads() {
+    let (mut bench, spy) = many("music-pace-download");
+    let held = held_out_of_sight(&mut bench, &spy);
+    let download = downloading(&bench);
+    bench.screens();
+    assert!(is_stopped(&bench), "the count under way ends");
+    spy.clear();
+    drop(held);
+    draw(&mut bench);
+    assert_eq!(counted(&spy), 0);
+    download.end(JobEnd::Done);
+    settle(&mut bench);
+    assert_eq!(counts(&mut bench)[0], format!("{} songs", FOLDERS + 1));
+}
+
+#[test]
+fn nothing_is_counted_on_the_page_of_the_playing_song() {
+    let (mut bench, spy) = many("music-pace-playing");
+    spy.write_all("/3ds/dspfirm.cdc", &firmware()).unwrap();
+    let held = held_out_of_sight(&mut bench, &spy);
+    bench.nav.music.cursor.jump(FOLDERS, FOLDERS + 1, FILE_LIST_ROWS);
+    bench.press(Key::A);
+    settled(&bench.app);
+    // Paused, so that it cannot end meanwhile.
+    bench.app.music.send(&bench.app, Command::Toggle);
+    settled(&bench.app);
+    bench.screens();
+    assert_eq!(bench.nav.music.page, Page::Playing);
+    assert!(is_stopped(&bench), "the count under way ends");
+    spy.clear();
+    drop(held);
+    draw(&mut bench);
+    assert_eq!(bench.nav.music.page, Page::Playing);
+    assert_eq!(counted(&spy), 0);
+    bench.press(Key::B);
+    settle(&mut bench);
+    assert_eq!(counts(&mut bench)[0], format!("{} songs", FOLDERS + 1));
 }
 
 #[test]
