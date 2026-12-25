@@ -126,7 +126,7 @@ impl State {
         let viewport = Viewport { cursor: self.cursor.cursor(), first: self.cursor.first(), visible: FILE_LIST_ROWS };
         let picked = plan_batch(total, viewport, ENRICH_BATCH_MAX, |idx| self.row_needs_enrich(idx));
         let Some(&first) = picked.first() else {
-            return self.is_searching().then(|| State::plan_hidden_songs(listing)).flatten();
+            return self.is_searching().then(|| State::plan_hidden(listing)).flatten();
         };
         match self.row(first)? {
             Row::Folder(folder) => Some(NextWork::Folder(folder.name.clone())),
@@ -163,8 +163,8 @@ impl State {
         }
     }
 
-    /// Picks unprobed songs hidden by an active search filter.
-    fn plan_hidden_songs(listing: &Listing) -> Option<NextWork> {
+    /// Picks songs, then folders, that an active search hides.
+    fn plan_hidden(listing: &Listing) -> Option<NextWork> {
         let asks: Vec<SongProbe> = listing
             .songs
             .iter()
@@ -177,7 +177,11 @@ impl State {
                 codec: song.codec,
             })
             .collect();
-        (!asks.is_empty()).then_some(NextWork::Songs(asks))
+        if !asks.is_empty() {
+            return Some(NextWork::Songs(asks));
+        }
+        let folder = listing.folders.iter().find(|folder| folder.needs_walk)?;
+        Some(NextWork::Folder(folder.name.clone()))
     }
 
     /// Launches one visible-first probe or tree-walk micro-batch off-thread.

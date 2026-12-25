@@ -143,6 +143,26 @@ fn folders_take_over_what_the_library_scan_counted() {
 }
 
 #[test]
+fn folders_a_search_hides_are_counted_after_the_rows_it_shows() {
+    let (mut bench, spy) = next_run("music-card-search", &["Radios/a.wav", "Rock/b.wav"]);
+    for path in ["/music/Radios/c.wav", "/music/Radios/d.wav", "/music/Rock/e.wav"] {
+        spy.write_all(path, &wav()).unwrap();
+    }
+    read_ahead(&mut bench);
+    bench.tap(Touch::Tab(Tab::Music));
+    bench.nav.music.search_for("Rock");
+    bench.screens();
+    assert_eq!(counts(&mut bench)[1..], ["2 songs"]);
+    assert!(!list(&mut bench).is_busy, "nothing is left to count");
+    let order: Vec<String> = spy.calls().into_iter().filter(|call| call.op == "list").map(|call| call.path).collect();
+    assert!(order.ends_with(&["/music/Rock".to_string(), "/music/Radios".to_string()]), "{order:?}");
+    spy.clear();
+    assert!(bench.nav.music.clear_search());
+    assert_eq!(counts(&mut bench), ["5 songs", "3 songs", "2 songs"]);
+    assert_eq!(lists(&spy), [""; 0]);
+}
+
+#[test]
 fn leaving_the_folder_stops_the_count_of_its_folders() {
     let (mut bench, spy) = next_run("music-card-leave", &["Radios/StationA/a.wav", "Rock/c.wav"]);
     read_ahead(&mut bench);
