@@ -1,8 +1,8 @@
 //! What a repeated chain skips, and what it never does.
 
-use super::build::{Spec, TestKey};
+use super::build::{CLIENT_AUTH, KEY_CERT_SIGN, Spec, TestKey, basic_constraints, key_usage, names, purposes};
 use super::*;
-use crate::x509::kept::KEPT_CHAINS;
+use crate::x509::kept::{Floors, KEPT_CHAINS};
 
 const HOST: &str = "files.example.com";
 const ROOT: &str = "Test Root";
@@ -72,6 +72,38 @@ fn a_kept_chain_still_checks_every_host() {
     for other in ["gitlab.com", "githubusercontent.com.example.com", "192.168.1.20", ""] {
         let (checked, count) = searches(|| connect(&roots, &chain, other, CAPTURED));
         assert_eq!((checked, count), (Err(Refusal::WrongName), 0), "{other}");
+    }
+}
+
+/// Keeps `chain` as passed at every floor, whatever it holds.
+fn keep_unasked(roots: &Roots<'_>, chain: &[&[u8]]) {
+    let found = Some(Floors { from: 0, until: u64::MAX });
+    Passed { kept: &roots.kept, chain: ChainHash::of(chain), found }.keep();
+}
+
+#[test]
+fn a_kept_chain_still_passes_every_rule_but_the_search() {
+    let keys = Keys::new();
+    let (root, middle) = (keys.root_certificate(), keys.middle_until(CAPTURED + 99 * DAY));
+    let leaf = || Spec::leaf(HOST, AUTHORITY, &keys.leaf);
+    let check = |leaf: Spec<'_>, limited: Vec<&[u8]>| {
+        let (roots, leaf) = (Roots::new(vec![Root::of(&root).unwrap()], limited), leaf.signed_by(&keys.middle));
+        let chain = [leaf.as_slice(), &middle];
+        keep_unasked(&roots, &chain);
+        connect(&roots, &chain, HOST, CAPTURED)
+    };
+    assert_eq!(check(leaf(), vec![]), Ok(Searched::Before));
+    let subject = Root::of(&middle).unwrap().subject;
+    assert_eq!(check(leaf(), vec![subject]), Err(Unsupported::NameConstraints.into()));
+    assert_eq!(check(Spec { not_after: CAPTURED - 1, ..leaf() }, vec![]), Err(Refusal::Expired));
+    let refused: [(Vec<Vec<u8>>, Refusal); 4] = [
+        (vec![names(&[HOST]), purposes(&[CLIENT_AUTH])], Untrusted::Purpose.into()),
+        (vec![names(&[HOST]), basic_constraints(true, None)], Untrusted::Purpose.into()),
+        (vec![names(&[HOST]), key_usage(KEY_CERT_SIGN)], Untrusted::KeyUsage.into()),
+        (vec![names(&["other.example.com"])], Refusal::WrongName),
+    ];
+    for (extensions, refusal) in refused {
+        assert_eq!(check(Spec { extensions, ..leaf() }, vec![]), Err(refusal));
     }
 }
 
