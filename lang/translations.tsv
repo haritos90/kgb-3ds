@@ -435,7 +435,6 @@ log_ds_codes_removed	SMALL	316	53	REMOVE {path}
 log_play_record_not_read	SMALL	316	53	READ play record: {cause}
 log_play_record_not_kept	SMALL	316	53	SAVE play record: {cause}
 log_playlists_newer	SMALL	316	53	READ playlists, file kept: made by a later version
-log_socket_verdict_not_saved	SMALL	316	53	SAVE socket verdict: {cause}
 log_qr_needs_server	SMALL	316	53	SHOW QR code: server stopped
 log_qr_no_random	SMALL	316	53	SHOW QR code: no random bytes
 log_folder_missing	SMALL	316	53	OPEN {path}: no such folder

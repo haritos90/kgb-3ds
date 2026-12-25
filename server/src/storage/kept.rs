@@ -9,7 +9,7 @@ use crate::{card, card::app_path, card::dirs, card::former};
 pub const SETTINGS_FILE: &str = app_path!("/settings.ini");
 /// The note a self-update leaves across its restart.
 pub const RESUME_FILE: &str = app_path!("/resume");
-/// The socket verdict: "ok", "bad" or unanswered starts.
+/// The socket verdict earlier versions kept; a start removes it.
 pub const NET_FILE: &str = app_path!("/net-v1");
 /// The homebrew table as published, kept by the check.
 pub const RELEASES_FILE: &str = app_path!("/homebrew.tsv");

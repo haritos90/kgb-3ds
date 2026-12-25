@@ -1,10 +1,13 @@
 //! Whether sized socket buffers work in this run.
 
+use std::io::ErrorKind;
 use std::time::{Duration, Instant};
 
+use server::card;
 use server::config::Settings;
-use server::platform::{Io, MEASURED_IO};
+use server::platform::{Io, MEASURED_IO, Worker};
 use server::state::Note;
+use server::storage::NET_FILE;
 
 use crate::app::App;
 use crate::period::{POLL, UNHEARD_MOST};
@@ -13,6 +16,18 @@ use crate::period::{POLL, UNHEARD_MOST};
 fn plain_io() -> Io {
     let sizes = Io { socket: 0, receive_buffer: 0, send_buffer: 0, ..MEASURED_IO };
     Io { read_max: 0x20000, write_max: 0x20000, read_pause_ms: 0, write_pause_ms: 0, ..sizes }
+}
+
+/// Removes the verdict earlier versions kept, off this thread.
+fn drop_kept_verdict(app: &App) {
+    let (sd, state) = (app.sd.clone(), app.state.clone());
+    let job = move || match card::remove_kept(sd.as_ref(), NET_FILE) {
+        Err(error) if error.kind() != ErrorKind::NotFound => state.log(Note::remove_failed(NET_FILE, &error)),
+        Ok(()) | Err(_) => {}
+    };
+    if let Err(error) = app.plat.spawn(Worker::Keep, Box::new(job)) {
+        app.state.log(Note::worker_not_started(Worker::Keep.as_str(), &error));
+    }
 }
 
 /// Which sockets this run listens with, and why.
@@ -51,6 +66,7 @@ impl Proof {
         let proof = Proof { sockets: Sockets::Untried, is_sized: false, is_trying: settings.is_debug, silence: None };
         app.plat.set_io(proof.pacing(&settings));
         app.plat.clear_relisten();
+        drop_kept_verdict(app);
         proof
     }
 
@@ -110,12 +126,14 @@ impl Proof {
 mod tests {
     use std::sync::Arc;
 
+    use server::card::dirs;
     use server::host::HostSystem;
     use server::net::Server;
     use server::platform::{Fs, Pacing};
 
     use super::*;
-    use crate::tests::{Bench, Fake, answered, card};
+    use crate::tests::{Bench, Fake, answered, card as empty_card};
+    use crate::whole::FsExt;
 
     /// Long past every limit here.
     const MANY: u32 = 60;
@@ -128,7 +146,7 @@ mod tests {
 
     impl Run {
         fn new(name: &str) -> Run {
-            Run::on(card(name), &answered())
+            Run::on(empty_card(name), &answered())
         }
 
         fn on(sd: Arc<dyn Fs>, settings: &Settings) -> Run {
@@ -240,7 +258,7 @@ mod tests {
 
     #[test]
     fn the_start_after_a_fallback_is_sized_again() {
-        let sd = card("trial-next-start");
+        let sd = empty_card("trial-next-start");
         for start in 1..=3 {
             let mut run = Run::on(sd.clone(), &answered());
             assert_eq!(run.io(), MEASURED_IO, "start {start}");
@@ -248,6 +266,23 @@ mod tests {
             run.connect();
             run.poll(MANY);
             assert_eq!(run.io(), plain_io(), "start {start}");
+        }
+    }
+
+    #[test]
+    fn a_verdict_kept_by_an_earlier_version_changes_nothing_and_goes() {
+        let sd = empty_card("trial-kept-verdict");
+        sd.mkdirs(dirs::APP).unwrap();
+        for kept in [b"bad".as_slice(), b"ok", b"1", b"2", b"99", b"", &[0xFF; 1024]] {
+            for path in [NET_FILE, &card::aside_path(NET_FILE)] {
+                sd.write_all(path, kept).unwrap();
+                let mut run = Run::on(sd.clone(), &answered());
+                assert_eq!((run.io(), run.fallbacks()), (MEASURED_IO, 0), "{path} {}", kept.len());
+                run.connect();
+                run.poll(MANY);
+                assert_eq!(run.io(), plain_io(), "{path} {}", kept.len());
+                assert!(sd.stat(path).is_err(), "{path} {}", kept.len());
+            }
         }
     }
 
@@ -298,7 +333,7 @@ mod tests {
     #[test]
     fn a_debug_trial_of_plain_sockets_is_not_judged() {
         let io = Io { read_max: 0x4000, ..plain_io() };
-        let mut run = Run::on(card("trial-debug-plain"), &Settings { is_debug: true, io, ..answered() });
+        let mut run = Run::on(empty_card("trial-debug-plain"), &Settings { is_debug: true, io, ..answered() });
         run.connect();
         run.poll(MANY);
         assert_eq!((run.io(), run.fallbacks()), (io, 0));
@@ -307,7 +342,7 @@ mod tests {
     #[test]
     fn kept_pacing_holds_with_debug_on_until_the_sockets_are_plain() {
         let io = Io { read_max: 0x4000, ..MEASURED_IO };
-        let mut run = Run::on(card("trial-debug-kept"), &Settings { io, ..answered() });
+        let mut run = Run::on(empty_card("trial-debug-kept"), &Settings { io, ..answered() });
         let turn = |run: &mut Run, is_debug: bool| {
             run.bench.app.update_settings(|settings| settings.is_debug = is_debug);
             run.proof.follow_debug(&run.bench.app);

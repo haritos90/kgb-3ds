@@ -20,7 +20,7 @@ use server::lock::LockExt;
 use server::platform::{Console, Fs, HMAC_BYTES, Handoff, Media, Power, Space};
 use server::signature::Key as SigningKey;
 use server::state::{FinishedJob, Job, JobEnd, Kind, Reach, Subject};
-use server::storage::{GAMES_FILE, LAST_LINKS_FILE};
+use server::storage::{GAMES_FILE, LAST_LINKS_FILE, NET_FILE};
 use server::time::Formats;
 use server::titles::started::{self, Jump};
 use server::undo::{self, Deleting, Item};
@@ -192,6 +192,7 @@ fn ui_tour_runs_without_blocking_main_thread() {
         sd.write_all(GAMES_FILE, &games_site(&games.concat(), &games_signer()).last().unwrap().1).unwrap();
         tour::stock_store(sd, fake);
         sd.write_all(LAST_LINKS_FILE, format!("{SAMPLE_LINK}\n").as_bytes()).unwrap();
+        sd.write_all(NET_FILE, b"bad").unwrap();
         *fake.nand_space.locked() = Some(Space { free: 1024, total: 2048 });
         *fake.nand_fs.locked() = Some(GuardedFs::wrapping(raw_nand, fake.guard.clone()));
         fake.plays.locked().replace(Vec::new());
@@ -259,6 +260,7 @@ fn ui_tour_runs_without_blocking_main_thread() {
 
     bench.fake.guard.disarm();
     wait_until(|| !bench.app.is_settling(), "app settling after tour");
+    wait_until(|| bench.app.sd.stat(NET_FILE).is_err(), "removal of the kept verdict");
 }
 
 #[test]
