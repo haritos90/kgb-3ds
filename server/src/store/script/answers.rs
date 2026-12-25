@@ -38,12 +38,12 @@ impl Plan {
         self.walk(answers, |_| ())
     }
 
-    /// The steps that `answers` lead to, without the questions.
+    /// The steps `answers` lead to; none while one is missing.
     #[optimize(size)]
-    pub fn answered(&self, answers: &[bool]) -> Plan {
+    pub fn answered(&self, answers: &[bool]) -> Option<Plan> {
         let mut steps = Vec::new();
-        self.walk(answers, |step| steps.push(step.clone()));
-        Plan { steps, folders: self.folders.clone() }
+        let open = self.walk(answers, |step| steps.push(step.clone()));
+        open.is_none().then(|| Plan { steps, folders: self.folders.clone() })
     }
 }
 
@@ -82,7 +82,7 @@ mod tests {
         assert_eq!(texts(&[true]), Some(("Themes?", Some("themes?"))));
         assert_eq!(texts(&[true, false]), None);
         let runs = |answers: &[bool]| {
-            let Plan { steps, folders } = plan.answered(answers);
+            let Plan { steps, folders } = plan.answered(answers).unwrap();
             assert_eq!(folders, plan.folders);
             steps
         };
@@ -94,8 +94,18 @@ mod tests {
     #[test]
     fn a_no_that_ends_the_script_leaves_what_came_before() {
         let plan = plan(vec![ask("Ready?", 0), delete("/a"), ask("More?", 0), delete("/b")]);
-        assert_eq!((plan.question(&[false]), plan.answered(&[false]).steps), (None, Vec::new()));
-        assert_eq!(plan.answered(&[true, false]).steps, [delete("/a")]);
-        assert_eq!(plan.answered(&[true, true]).steps, [delete("/a"), delete("/b")]);
+        let steps = |answers: &[bool]| plan.answered(answers).map(|plan| plan.steps);
+        assert_eq!((plan.question(&[false]), steps(&[false])), (None, Some(Vec::new())));
+        assert_eq!(steps(&[true, false]), Some(vec![delete("/a")]));
+        assert_eq!(steps(&[true, true]), Some(vec![delete("/a"), delete("/b")]));
+    }
+
+    #[test]
+    fn a_plan_with_an_open_question_gives_no_steps() {
+        let plan = plan(vec![delete("/a"), ask("Full?", 1), delete("/full"), ask("Themes?", 1), delete("/themes")]);
+        for answers in [&[][..], &[true], &[false]] {
+            assert!(plan.question(answers).is_some() && plan.answered(answers).is_none(), "{answers:?}");
+        }
+        assert!(plan.answered(&[false, false]).is_some());
     }
 }

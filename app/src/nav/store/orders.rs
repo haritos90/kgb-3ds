@@ -235,7 +235,7 @@ impl Offered {
             script: self.script.name.clone(),
             version: wanted.version.clone(),
             released: wanted.released.clone(),
-            plan: self.plan()?.answered(answers),
+            plan: self.plan()?.answered(answers)?,
             named: self.there.iter().chain(self.by_hand.iter().map(|file| &file.path)).cloned().collect(),
             gone: self.gone.iter().map(|gone| gone.path.clone()).collect(),
             agreed: self.agreed.clone(),
