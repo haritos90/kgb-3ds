@@ -139,6 +139,28 @@ fn a_table_pressed_second_waits_for_the_running_tables_worker() {
 }
 
 #[test]
+fn tables_without_a_free_thread_fail_and_can_be_pressed_again() {
+    let bench = online("line-refused", &by_hand(), full_site(NEWER));
+    let fake = bench.fake.clone();
+    *bench.fake.during.lock().unwrap() = Some(Arc::new(move |url| {
+        if url == LATEST_URL {
+            fake.is_full.store(true, Ordering::Relaxed);
+        }
+    }));
+    bench.app.check_updates();
+    let [own, list, games] = ends(&bench.app);
+    assert_eq!(own, Some(JobEnd::Newer(NEWER.into())), "it had its thread already");
+    assert!([list, games].iter().all(|end| matches!(end, Some(JobEnd::Failed(_)))), "{:?}", ends(&bench.app));
+    assert!(states(&bench.app)[1..].iter().all(|state| matches!(state, CheckState::Failed(_))));
+    assert_eq!(bench.toast().as_deref(), Some("Homebrew not checked: no thread free"));
+    assert!(!bench.app.homebrew.is_running());
+    bench.fake.during.lock().unwrap().take();
+    bench.fake.is_full.store(false, Ordering::Relaxed);
+    [List, Games].into_iter().for_each(|table| check(&bench.app, table));
+    assert_eq!(states(&bench.app), [const { CheckState::Ok }; 3]);
+}
+
+#[test]
 fn an_index_waits_until_no_check_or_download_runs() {
     let first = online("line-index", &by_hand(), full_site(NEWER));
     check(&first.app, Games);
