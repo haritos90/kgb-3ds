@@ -169,13 +169,12 @@ fn a_client_that_left_is_not_a_silent_one() {
 
 #[test]
 fn a_worker_notes_the_silent_client_it_serves() {
-    let timeouts = Timeouts { keep_alive: LONG, check: Duration::from_millis(1), ..Timeouts::default() };
+    let timeouts = Timeouts { queue: LONG, keep_alive: LONG, check: Duration::from_millis(1), ..Timeouts::default() };
     let console = Console::waiting("net-unit-served", timeouts);
     let _quiet = TcpStream::connect(("127.0.0.1", console.server.port())).unwrap();
     let is_noted = || {
         console.state.hold_clock(Some(console.state.now() + UNHEARD_TIMEOUT));
-        console.note_laptop();
-        console.is_shared()
+        console.server.silence().last() == Some(Ipv4Addr::LOCALHOST.into())
     };
     wait_until(is_noted, "the silent client");
     assert!(!console.has_heard());

@@ -29,6 +29,12 @@ impl Silence {
         silent.last = Some((peer, now));
     }
 
+    /// The device noted last.
+    #[cfg(test)]
+    pub fn last(&self) -> Option<IpAddr> {
+        self.0.locked().last.map(|(peer, _)| peer)
+    }
+
     /// Whether two devices share it lately: one may be idle.
     pub fn is_shared(&self, now: Instant) -> bool {
         self.0.locked().shared_until.is_some_and(|until| now < until)
