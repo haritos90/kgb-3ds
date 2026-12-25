@@ -166,6 +166,21 @@ class Threads(unittest.TestCase):
     def test_an_error_nobody_is_seen_to_make_drops_any_object(self):
         self.assertEqual(self.total({ROOT: ("ldr r1, [r4, #12]", "cmp r2, #3", "mov r0, r4", "blx r1"), GLUE: (BIG,)}), 16384)
 
+    def test_the_check_follows_the_tables_of_the_file(self):
+        code = function("bl 100100 <site>", start=ROOT) + function(*BOX_DROP, start=SITE) + function(BIG, start=GLUE)
+        for table, exceeded in (((GLUE, 12, 4, METHOD), True), ((0, 12, 4, GLUE), False)):
+            elf, err = Image(*table, 0, 0, 0), io.StringIO()
+            elf.stack_sizes = dict
+            with (
+                mock.patch("elf_read.read_nm", return_value=({ROOT: STANDING, SITE: "x", GLUE: "y"}, {})),
+                mock.patch("elf_read.read_objdump", return_value=code),
+                mock.patch("elf_read.Elf32", return_value=elf),
+                contextlib.redirect_stdout(io.StringIO()),
+                contextlib.redirect_stderr(err),
+            ):
+                self.assertEqual(check_stacks.main(["--elf", __file__]), 1)
+            self.assertEqual("stack budget exceeded: Standing" in err.getvalue(), exceeded, err.getvalue())
+
     def test_a_binary_with_no_table_is_refused(self):
         for tables, refused in ((TABLES, False), ({}, True)):
             err = io.StringIO()
