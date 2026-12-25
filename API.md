@@ -19,6 +19,8 @@ Examples are answers of the stand-in for the console that the loopback tests use
 
 The app's top screen shows the address: `http://kgb.local` where mDNS works, and the console's IP address below it. The server speaks plain HTTP only, with no TLS, and keeps connections alive. It listens on the port the settings name, 80 by default; when that port is taken it tries 80, 8080, 8000, 8888, 5000, 8081 and 3000 in that order. `GET /:api/info` reports the port in use.
 
+The console answers six requests at once and lets eight more connections wait; one past those, or one that waited ten seconds, gets 503 with `Retry-After: 1` and no body. An address none of whose requests was let in yet gets at most three of the six and four of the eight, so it cannot keep the others out; the first request with a right PIN, cookie or app password lifts that, and with the PIN off any request does.
+
 ### The `/:api/` prefix
 
 Every API path starts with `/:api/`. The colon is there because file and folder names on the SD card cannot hold a colon, so no path of a file can be taken for an API name, and no API name can hide a file. Everything that does not start with `/:api/` is a path on the console's storages, described in [Files and WebDAV](#files-and-webdav).

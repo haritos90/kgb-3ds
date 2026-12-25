@@ -84,7 +84,7 @@ fn connected(runtime: &Runtime, peer: [u8; 4]) -> (TcpStream, Connection) {
 fn reply(runtime: &Runtime, peer: [u8; 4], head: &str) -> String {
     let (mut client, mut connection) = connected(runtime, peer);
     client.write_all(head.as_bytes()).unwrap();
-    crate::router::answer(runtime, &mut connection);
+    crate::router::answer(runtime, &mut connection, &|| ());
     drop(connection);
     let mut reply = String::new();
     client.read_to_string(&mut reply).unwrap();
@@ -321,7 +321,7 @@ fn a_sign_in_reads_the_access_number_before_the_pin_it_judges() {
     client.write_all(head.as_bytes()).unwrap();
     let shared = &runtime;
     let reply = std::thread::scope(|scope| {
-        scope.spawn(move || crate::router::answer(shared, &mut connection));
+        scope.spawn(move || crate::router::answer(shared, &mut connection, &|| ()));
         // The PIN comes only after Sign out all browsers.
         let mut asked = [0; 25];
         client.read_exact(&mut asked).unwrap();
@@ -453,7 +453,7 @@ fn a_proof_judged_across_sign_out_all_is_held_like_a_new_address() {
     client.write_all(head("\r\nExpect: 100-continue").as_bytes()).unwrap();
     let shared = &runtime;
     let reply = std::thread::scope(|scope| {
-        scope.spawn(move || crate::router::answer(shared, &mut connection));
+        scope.spawn(move || crate::router::answer(shared, &mut connection, &|| ()));
         // Sign out all falls between the head and the PIN.
         let mut asked = [0; 25];
         client.read_exact(&mut asked).unwrap();

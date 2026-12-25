@@ -5,6 +5,7 @@ pub mod backoff;
 mod closing;
 pub mod dns;
 pub mod https;
+mod queue;
 mod stats;
 pub(crate) mod stopping;
 pub mod tls12;
@@ -12,7 +13,8 @@ pub mod tls13;
 pub mod udp;
 pub mod waits;
 
-use std::collections::{HashMap, VecDeque};
+use std::cell::Cell;
+use std::collections::HashMap;
 use std::io::{self, Write};
 use std::net::{IpAddr, Ipv4Addr, Shutdown, TcpListener, TcpStream};
 use std::os::fd::AsRawFd;
@@ -34,16 +36,13 @@ use crate::state::Note;
 use crate::state::{Counter, State};
 use crate::storage::joined::Storages;
 use closing::Closing;
+use queue::{Pending, Queue, WORKERS};
 use stopping::Exited;
 use waits::{
     ACCEPT_RENEW, ACCEPT_RETRY, Deadline, IDLE_LINGER_TIMEOUT, KEEP_ALIVE_TIMEOUT, LINGER_TIMEOUT, QUEUE_TIMEOUT,
     SWEEP, WAITING_CHECK, Wake,
 };
 
-/// Workers at most; one stays, the others end after resting.
-const WORKERS: usize = 6;
-/// Connections that may wait for a free worker.
-const MAX_WAITING_CONNECTIONS: usize = 8;
 /// The answer to a connection past the waiting ones.
 const BUSY_REPLY: &[u8] =
     b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nRetry-After: 1\r\nConnection: close\r\n\r\n";
@@ -69,31 +68,6 @@ impl Default for Timeouts {
     }
 }
 
-struct Pending {
-    id: u64,
-    stream: Arc<TcpStream>,
-    peer: IpAddr,
-    /// When it began to wait.
-    since: Instant,
-}
-
-/// Connections waiting for a worker, and the workers.
-#[derive(Default)]
-struct Queue {
-    waiting: VecDeque<Pending>,
-    /// Workers waiting for a connection.
-    idle: usize,
-    /// Workers running.
-    live: usize,
-}
-
-impl Queue {
-    /// Whether a waiting connection finds no worker to take it.
-    fn is_crowded(&self) -> bool {
-        self.waiting.len() > self.idle && self.live >= WORKERS
-    }
-}
-
 /// The listener's workers and the connections they hold.
 struct Pool {
     context: Runtime,
@@ -111,6 +85,32 @@ struct Pool {
     next: Counter,
     /// Numbers each worker, for the debug log.
     hired: AtomicU32,
+}
+
+impl Pool {
+    /// Tells the pages whether a connection waits for a worker.
+    fn note_crowd(&self, queue: &Queue) -> bool {
+        let is_crowded = queue.is_crowded(self.context.state.era());
+        self.context.set_crowded(is_crowded);
+        is_crowded
+    }
+
+    /// Whether another waits for the worker that serves `peer`.
+    fn wants_worker_of(&self, peer: IpAddr) -> bool {
+        self.queue.locked().wants_worker_of(peer, self.context.state.era())
+    }
+
+    /// A request of `peer` was let in: its share ends.
+    fn let_in(&self, peer: IpAddr) {
+        let mut queue = self.queue.locked();
+        queue.let_in(peer, self.context.state.era());
+        self.note_crowd(&queue);
+        let is_awaited = !queue.waiting.is_empty();
+        drop(queue);
+        if is_awaited {
+            self.wake.notify_all();
+        }
+    }
 }
 
 pub struct Server {
@@ -347,7 +347,7 @@ fn turn_away_stale(pool: &Pool) {
         release(pool, item.id);
         turn_away(pool, item.stream);
     }
-    pool.context.set_crowded(queue.is_crowded());
+    pool.note_crowd(&queue);
 }
 /// Answers 503 and lets the client read it.
 fn turn_away(pool: &Pool, stream: Arc<TcpStream>) {
@@ -362,7 +362,7 @@ fn queue_up(pool: &Arc<Pool>, stream: TcpStream, peer: IpAddr) -> bool {
     if pool.context.is_stopped() {
         return false;
     }
-    if queue.waiting.len() >= MAX_WAITING_CONNECTIONS {
+    if !queue.has_room(peer, pool.context.state.era()) {
         drop(queue);
         turn_away(pool, stream);
         return true;
@@ -371,8 +371,7 @@ fn queue_up(pool: &Arc<Pool>, stream: TcpStream, peer: IpAddr) -> bool {
     pool.context.state.connection_opened();
     queue.waiting.push_back(Pending { id, stream, peer, since: Instant::now() });
     let needs_worker = queue.waiting.len() > queue.idle && queue.live < WORKERS;
-    let is_crowded = queue.is_crowded();
-    pool.context.set_crowded(is_crowded);
+    let is_crowded = pool.note_crowd(&queue);
     drop(queue);
     pool.wake.notify_one();
     if is_crowded {
@@ -399,8 +398,8 @@ fn next_connection(pool: &Pool) -> Option<Pending> {
         if pool.context.is_stopped() {
             break;
         }
-        if let Some(item) = queue.waiting.pop_front() {
-            pool.context.set_crowded(queue.is_crowded());
+        if let Some(item) = queue.take(pool.context.state.era()) {
+            pool.note_crowd(&queue);
             return Some(item);
         }
         let rest = rest_until.saturating_duration_since(Instant::now());
@@ -424,6 +423,7 @@ pub fn panic_text(payload: &(dyn std::any::Any + Send)) -> Option<&str> {
 struct Held<'a> {
     pool: &'a Pool,
     id: u64,
+    peer: IpAddr,
     stream: Arc<TcpStream>,
     /// How long the client may take to read the reply.
     linger: Duration,
@@ -431,6 +431,7 @@ struct Held<'a> {
 impl Drop for Held<'_> {
     fn drop(&mut self) {
         release(self.pool, self.id);
+        self.pool.queue.locked().leave(self.peer);
         self.pool.closing.keep(self.stream.clone(), self.linger);
         self.pool.rouse.store(true, Ordering::Release);
     }
@@ -458,19 +459,26 @@ fn is_ready(pool: &Pool, connection: &mut Connection) -> bool {
             Ok(false) => {}
             Err(_) => return false,
         }
-        if !pool.queue.locked().waiting.is_empty() || deadline.is_past() {
+        if pool.wants_worker_of(connection.peer) || deadline.is_past() {
             return false;
         }
     }
 }
 #[optimize(size)]
 fn serve(pool: &Pool, item: Pending, worker: u32) {
-    let mut held = Held { pool, id: item.id, stream: item.stream.clone(), linger: pool.timeouts.linger };
+    let (peer, linger) = (item.peer, pool.timeouts.linger);
+    let mut held = Held { pool, id: item.id, peer, stream: item.stream.clone(), linger };
     let mut connection = Connection::new(item.stream, item.peer, pool.context.system.clone(), pool.timeouts.http);
+    let is_known = Cell::new(false);
+    let let_in = || {
+        if !is_known.replace(true) {
+            pool.let_in(peer);
+        }
+    };
     let mut answered = None;
     while is_ready(pool, &mut connection) {
-        connection.set_crowded(!pool.queue.locked().waiting.is_empty());
-        let next = answer(&pool.context, &mut connection);
+        connection.set_crowded(pool.wants_worker_of(peer));
+        let next = answer(&pool.context, &mut connection, &let_in);
         stats::note(&pool.context, &mut connection, worker);
         answered = Some(Instant::now());
         if next == Next::Close {

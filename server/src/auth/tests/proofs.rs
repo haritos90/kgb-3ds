@@ -203,7 +203,7 @@ fn a_sign_in_judged_across_sign_out_all_pushes_out_no_session_since() {
     client.write_all(format!("{head}\r\n\r\n").as_bytes()).unwrap();
     let shared = &runtime;
     let tokens = std::thread::scope(|scope| {
-        scope.spawn(move || crate::router::answer(shared, &mut connection));
+        scope.spawn(move || crate::router::answer(shared, &mut connection, &|| ()));
         let mut asked = [0; 25];
         client.read_exact(&mut asked).unwrap();
         runtime.state.sign_out_all();

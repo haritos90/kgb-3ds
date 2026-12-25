@@ -7,6 +7,8 @@ use crate::config::Settings;
 use crate::host::{HostFs, HostSystem};
 use crate::platform::{Fs, Pacing};
 
+mod shares;
+
 #[test]
 fn a_start_without_threads_fails_at_once() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/net-unit");

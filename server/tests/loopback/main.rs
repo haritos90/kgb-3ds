@@ -44,6 +44,7 @@ mod remote;
 mod room;
 mod save_zip;
 mod saves;
+mod shares;
 mod slow;
 mod small_card;
 mod speed;
