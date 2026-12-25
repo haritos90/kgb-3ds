@@ -8,19 +8,19 @@ fn agreeing(rig: &Rig, files: &[&str], more: &[Line<'_>]) -> Order {
     rig.serve("/a.zip", &zip(&files.iter().map(|path| (*path, &b"new"[..])).collect::<Vec<_>>()));
     let unpack = extract(&["file", "/a.zip", "input", "", "output", "/"]);
     let steps = [&[ARCHIVE, unpack, DELETE_ARCHIVE], more].concat();
-    let agreed = Agreed { folders: vec!["/s".into()], beside: vec!["/s/other/tool.nds".into(), "/s/tool.cfg".into()] };
+    let agreed = Agreed { folders: vec!["/s".into()], beside: vec!["/s/other/tool.nds".into(), "/s/tool.nds".into()] };
     Order { agreed, ..order("Sample", "a", &steps) }
 }
 
 #[test]
 fn a_folder_the_sheet_named_is_asked_about_no_more() {
     let rig = rig("agreed-folder");
-    let files = ["s/a", "s/b/c", "s/new"];
-    for path in ["s/a", "s/b/c", "s/mine"] {
+    let files = ["s/a", "s/b/c", "s/new", "s/toolbox"];
+    for path in ["s/a", "s/b/c", "s/mine", "s/toolbox"] {
         rig.put(path, "mine");
     }
     rig.end(&rig.start_unnamed(agreeing(&rig, &files, &[]))).unwrap();
-    assert_eq!(rig.card(), ["s/a=new", "s/b/c=new", "s/mine=mine", "s/new=new"]);
+    assert_eq!(rig.card(), ["s/a=new", "s/b/c=new", "s/mine=mine", "s/new=new", "s/toolbox=new"]);
     let undone = rig.undone().concat();
     assert!(["/s/a", "/s/b/c"].iter().all(|path| undone.iter().any(|own| own == path)), "{undone:?}");
 }
@@ -28,11 +28,15 @@ fn a_folder_the_sheet_named_is_asked_about_no_more() {
 #[test]
 fn a_folder_the_sheet_named_lets_nothing_else_go() {
     // Files beside the folder, other apps' in it, and deletions.
-    let cases: [(&str, &str, &[Line<'_>]); 5] = [
+    let cases: [(&str, &str, &[Line<'_>]); 8] = [
         ("outside", "t/a", &[]),
         ("like-named", "s2/a", &[]),
         ("known-app", "s/other/data.bin", &[]),
-        ("known-file", "s/tool.cfg", &[]),
+        ("known-file", "s/tool.nds", &[]),
+        // Named like the file that lies in the folder itself.
+        ("known-save", "s/TOOL.sav", &[]),
+        ("known-folder", "s/tool/data.bin", &[]),
+        ("known-data", "s/tool-data/a", &[]),
         ("deleted", "s/mine", &[("deleteFile", &["file", "/s/mine"])]),
     ];
     for (test, path, more) in cases {

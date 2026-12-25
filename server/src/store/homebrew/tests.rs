@@ -245,3 +245,19 @@ fn an_app_whose_files_others_name_reads_as_not_installed() {
     assert_eq!(of(5), Some((Standing::New, false)));
     assert_eq!(counts(&apps, &View::default()), [7, 1, 0, 1]);
 }
+
+#[test]
+fn the_files_of_other_apps_are_told_where_listed_and_where_found() {
+    let mut releases = (*table(&ROWS)).clone();
+    releases.releases.iter_mut().for_each(|release| release.files.clear());
+    let files = [&["%3DSX%/anvil.3dsx"][..], &["/a/kestrel.nds", "%3DSX%/kestrel/"], &["/a/ember.nds"]];
+    for (release, files) in releases.releases.iter_mut().zip(files) {
+        release.files = files.iter().map(|file| (*file).into()).collect();
+    }
+    let proofs = |path: &str| vec![Proof::Title(1), Proof::Scanned(path.into())];
+    let mine = Installed { proofs: proofs("/b/anvil.3dsx"), ..installed(0, Age::Current) };
+    let other = Installed { proofs: proofs("/b/ember.nds"), ..installed(2, Age::Current) };
+    let apps = Apps::new(&Arc::new(releases), NOW, vec![mine, other]);
+    let told = apps.paths_of_others("Anvil Backup");
+    assert_eq!(told, ["/a/kestrel.nds", "/3ds/kestrel", "/a/ember.nds", "/b/ember.nds"]);
+}

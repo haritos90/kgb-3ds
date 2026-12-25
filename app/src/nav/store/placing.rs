@@ -221,7 +221,7 @@ impl<'a> Claims<'a> {
 impl Offered {
     /// `script` checked for `origin`, its files looked for.
     #[optimize(size)]
-    fn new(claims: &Claims<'_>, script: &Script, wanted: &Wanted, beside: &[String]) -> Offered {
+    fn new(claims: &Claims<'_>, script: &Script, wanted: &Wanted, others: Option<&[String]>) -> Offered {
         let origin = &wanted.origin;
         let is_folder = |path: &str| claims.fs.stat(path).is_ok_and(|found| found.is_folder);
         let plan = script.plan.clone().and_then(|plan| plan.check(origin).map(|()| plan.on_card(is_folder)));
@@ -245,8 +245,10 @@ impl Offered {
         let gone = gone.filter(|path| !claims.is_absent(path));
         let gone = gone.map(|path| Gone { is_folder: is_folder(&path), path }).collect();
         let lost = claims.lost(&effects);
-        let folders = claims.unplaced(wanted, &effects);
-        let beside = if folders.is_empty() { Vec::new() } else { beside.to_vec() };
+        // Without the list, no app's files can be spared.
+        let folders = others.map_or_default(|_| claims.unplaced(wanted, &effects));
+        let is_beside = |path: &&String| folders.iter().any(|folder| paths::is_inside(folder, path));
+        let beside = others.unwrap_or_default().iter().filter(is_beside).cloned().collect();
         let agreed = Agreed { folders, beside };
         let has_undo = !claims.room.is_empty();
         let asks = plan.as_ref().is_ok_and(|plan| claims.asks(plan));
@@ -269,12 +271,15 @@ impl Offered {
     }
 }
 
+/// The note, and the other apps' paths once listed.
+type About<'a> = (&'a Noted, Option<&'a [String]>);
+
 impl Offer {
     /// `details`' scripts for `wanted`, which `noted` may know.
     #[optimize(size)]
-    fn new(claims: &Claims<'_>, details: &Details, wanted: &Wanted, (noted, beside): (&Noted, &[String])) -> Offer {
+    fn new(claims: &Claims<'_>, details: &Details, wanted: &Wanted, (noted, others): About<'_>) -> Offer {
         let scripts: Vec<Offered> =
-            details.scripts.iter().map(|script| Offered::new(claims, script, wanted, beside)).collect();
+            details.scripts.iter().map(|script| Offered::new(claims, script, wanted, others)).collect();
         let runs = noted.speakers(&wanted.origin, &wanted.app);
         let is_shown = wanted.proofs.iter().any(shows_program);
         let has_title = |title: &u64| wanted.proofs.contains(&Proof::Title(*title));
@@ -395,14 +400,15 @@ impl Source {
         wanted: &Wanted,
         noted: &Noted,
     ) -> Result<Offer, Fault> {
-        let beside = self.apps.as_ref().map_or_default(|apps| apps.paths_beside(&wanted.app));
+        let others = self.apps.as_ref().map(|apps| apps.paths_of_others(&wanted.app));
+        let about = (noted, others.as_deref());
         let (shelf, row) = match &wanted.told {
             Told::Nowhere => return Ok(Offer::default()),
-            Told::File(file) => return Ok(Offer::new(claims, &self.details(web, file)?, wanted, (noted, &beside))),
+            Told::File(file) => return Ok(Offer::new(claims, &self.details(web, file)?, wanted, about)),
             Told::Row(shelf, row) => (shelf, usize::from(*row)),
         };
         let opened = self.stores.open(shelf.id, &shelf.catalogue, row)?;
-        let mut offer = Offer::new(claims, &opened.app.details, wanted, (noted, &beside));
+        let mut offer = Offer::new(claims, &opened.app.details, wanted, about);
         let console = Console { fs: claims.fs, here: &Here::default(), notes: noted, signed: &shelf.signed.releases };
         for (at, offered) in offer.scripts.iter_mut().enumerate().filter(|(_, own)| own.shares_with.is_none()) {
             // Its twin is named as such already.

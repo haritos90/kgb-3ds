@@ -5,6 +5,13 @@ use super::place;
 use super::script::Plan;
 use crate::paths;
 
+/// Whether `name` is `stem` alone, or `stem` and an ending.
+fn is_called(name: &str, stem: &str) -> bool {
+    let ending = |head: &str| name[head.len()..].chars().next();
+    let head = name.char_indices().map(|(at, _)| &name[..at]).chain([name]).find(|head| paths::is_same(head, stem));
+    head.is_some_and(|head| ending(head).is_none_or(|next| !next.is_alphanumeric()))
+}
+
 /// Folders the sheet named, which an archive may write over.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Agreed {
@@ -22,12 +29,16 @@ impl Agreed {
             && !self.is_beside(path)
     }
 
-    /// Whether `path` is another app's, or in its folder.
+    /// Whether `path` is another app's file, or its data.
     fn is_beside(&self, path: &str) -> bool {
         self.beside.iter().any(|file| {
             let own = paths::parent(file);
-            let is_own = self.folders.iter().any(|folder| paths::is_inside(folder, own));
-            paths::is_same(file, path) || (is_own && paths::is_inside(own, path))
+            if self.folders.iter().any(|folder| paths::is_inside(folder, own)) {
+                return paths::is_inside(own, path);
+            }
+            // Its data beside it, where apps share the folder.
+            let stem = paths::stem(paths::name(file));
+            place::entry(own, path).is_some_and(|name| is_called(name, stem))
         })
     }
 }

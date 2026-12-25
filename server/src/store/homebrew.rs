@@ -19,7 +19,7 @@ use crate::homebrew::{MAX_TABLE_BYTES, Release, Releases, is_former, words};
 use crate::platform::Fs;
 use crate::storage::RELEASES_FILE;
 use crate::time;
-use crate::titles::found::Installed;
+use crate::titles::found::{Installed, Proof};
 use crate::titles::rows::Row;
 use crate::titles::table::KeptTable;
 
@@ -230,6 +230,21 @@ impl Apps {
         let here = self.releases.releases.iter().zip(&self.entries).filter(|(_, entry)| entry.found.is_some());
         let others = here.filter(|(release, _)| release.name != name);
         others.flat_map(|(release, _)| &release.files).filter_map(|file| words::card_path(file)).collect()
+    }
+
+    /// Where all apps but `name` are listed or found.
+    pub fn paths_of_others(&self, name: &str) -> Vec<String> {
+        let mut paths = Vec::new();
+        let others = self.releases.releases.iter().zip(&self.entries).filter(|(release, _)| release.name != name);
+        for (release, entry) in others {
+            paths.extend(release.files.iter().filter_map(|file| words::card_path(file)));
+            let found = entry.found.and_then(|at| self.found.get(usize::from(at)));
+            paths.extend(found.iter().flat_map(|found| &found.proofs).filter_map(|proof| match proof {
+                Proof::Scanned(path) | Proof::Path(path) => Some(path.clone()),
+                Proof::Title(_) | Proof::Running => None,
+            }));
+        }
+        paths
     }
 
     /// The apps `view` keeps, with every filter's count.

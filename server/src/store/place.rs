@@ -98,7 +98,7 @@ fn holds_closed(path: &str) -> bool {
 }
 
 /// The name inside `folder` that is or holds `path`.
-fn entry<'p>(folder: &str, path: &'p str) -> Option<&'p str> {
+pub(super) fn entry<'p>(folder: &str, path: &'p str) -> Option<&'p str> {
     path.split('/').nth(folder.split('/').count()).filter(|_| paths::is_inside(folder, path))
 }
 

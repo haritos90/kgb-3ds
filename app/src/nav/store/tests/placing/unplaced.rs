@@ -9,8 +9,9 @@ use server::undo::Allowance;
 use super::deeds::red as red_facts;
 use super::every::{BOTH, put, stood, trio};
 use super::*;
-use crate::nav::store::orders::Wanted;
-use crate::nav::store::placing::Claims;
+use crate::nav::store::orders::{Wanted, source};
+use crate::nav::store::placing::{Claims, Source};
+use crate::nav::store::sheet::{Found, Need};
 
 const PROGRAM: &str = "/_ds/LanternSync/main.srldr";
 const OWN: &str = "/_ds/LanternSync/theme/own.bin";
@@ -112,6 +113,42 @@ fn a_file_beside_the_apps_folder_is_asked_about_though_the_archive_fills_both() 
     answer(&mut bench, Key::B);
     finish(&mut bench);
     assert_eq!(on_card(&bench, NEAR).as_deref(), Some(&b"old"[..]));
+}
+
+#[test]
+fn another_known_apps_files_in_the_named_folder_are_asked_about() {
+    const MOTH: &str = "/_ds/LanternSync/moth/moth.srldr";
+    let members = [&MEMBERS[..], &["_ds/LanternSync/moth/moth.srldr", "_ds/LanternSync/moth/list.bin"]].concat();
+    let archive = zip_of(&members.iter().map(|name| (*name, &b"new"[..])).collect::<Vec<_>>());
+    let moth = Made { name: "Moth Radio", version: "2.0", ids: "", files: MOTH, details: String::new() };
+    let mut bench = placed("store-unplaced-beside", &[archived(), moth], &[("a", &archive)]);
+    bench.app.sd.mkdirs("/_ds/LanternSync/moth").unwrap();
+    bench.app.sd.mkdirs("/_ds/LanternSync/theme").unwrap();
+    let list = "/_ds/LanternSync/moth/list.bin";
+    put(&mut bench, &[PROGRAM, OWN, MOTH, list]);
+    move_to(&mut bench, "Lantern Sync");
+    assert_eq!(lines(&sheet_of(&mut bench))[0], TOLD);
+    answer(&mut bench, Key::Y);
+    let sheet = question(&mut bench);
+    assert_eq!(lines(&sheet)[0], "2 files are on the card already. KGB did not put them there.");
+    let facts = every_fact(&mut bench);
+    assert!([MOTH, list].iter().all(|path| facts.iter().any(|(_, value)| value == path)), "{facts:?}");
+    assert!(!facts.iter().any(|(_, value)| value == OWN), "the first question told of it: {facts:?}");
+    answer(&mut bench, Key::B);
+    finish(&mut bench);
+    assert_eq!(on_card(&bench, MOTH).as_deref(), Some(&b"old"[..]));
+}
+
+#[test]
+fn no_folder_is_told_of_before_the_apps_here_are_known() {
+    let bench = by_hand("store-unplaced-unknown", &MEMBERS, &unchecked());
+    let shown = wanted(bench.nav.store.homebrew.app(0).unwrap(), Running::of(&bench.app));
+    let folders = |apps| {
+        let source = Source { apps, ..source(&bench.app, Arc::default()) };
+        let Found::Offer(Ok(offer)) = source.read(Need::Offer(Box::new(shown.clone()))) else { panic!("no offer") };
+        offer.scripts[0].agreed.folders.clone()
+    };
+    assert_eq!((folders(None).len(), folders(Some(Arc::default())).len()), (0, 1));
 }
 
 #[test]
