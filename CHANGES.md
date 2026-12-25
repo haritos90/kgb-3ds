@@ -2,6 +2,27 @@
 
 Newest first. Each release adds a section with one short line per change a player can see.
 
+## 0.39.10
+
+- Home: the PIN and the NAND PIN stand side by side, each with its time left as a line under it; one that is off says Off in its place
+- Home: the time left counts down steadily, and jumps only when the speed really changes
+- Home: a job's size reads as 787 MB/1.3 GB, and its speed is on the top screen only
+- Home: the arrows move through the whole tab again while a job runs
+- Home: Scan and Checksum have a colour of their own, "Games table" is now "Games updates", and "LCD off in" is now "LCD off"
+- HOME Menu: the banner now plays KGB in Morse code
+- Screenshots are saved much faster again
+- Install: none begins while KGB waits behind the HOME Menu; it says to open KGB on the console first and leaves the installed version alone
+- Install: HOME or POWER pressed as an install begins always waits for it
+- Updates: Cancel stops a check or a download at once, also while the site does not answer
+- Updates: a check or a download from a site that hangs ends by itself
+- Updates: the homebrew and game tables are written to the SD card faster
+- Music: a song started just before HOME or closing the lid starts when you come back
+- A console service that hangs no longer holds up the lid, the screens or closing the app
+- Web page: one device that is not signed in can no longer keep the others out
+- Web page: a sign-in that hangs ends after ten seconds
+- System: Check network time on the Clocks page refuses a date before the app's own or after 2099
+- API: `GET` no longer rereads titles or ends an upload; `POST` on the same address does
+
 ## 0.39.9
 
 - Install: a package gets all its room before the old version is deleted, so a full SD card no longer costs the title
