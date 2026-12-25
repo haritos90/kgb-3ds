@@ -928,7 +928,7 @@ job_available	SMALL	110	18	{} available
 job_ready	LABEL	110	18	Ready to install
 job_check	TITLE	260	29	Homebrew updates
 job_check_app	TITLE	260	29	KGB updates
-job_games	TITLE	260	29	Games table
+job_games	TITLE	260	29	Games updates
 job_titles	TITLE	260	29	Installed titles
 job_copy	TITLE	260	29	Copy {}
 job_move	TITLE	260	29	Move {}

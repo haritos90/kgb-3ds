@@ -15,7 +15,7 @@ fn titles_come_from_the_kind_and_its_subject() {
     assert_eq!(Job::from(Kind::TitleScan).title(english()), "Installed titles");
     assert_eq!(Job::new(Kind::Upload, Subject::SpeedTest).title(english()), "Speed test");
     let titles = Check::ALL.map(|check| Job::new(Kind::Check, Subject::Check(check)).title(english()));
-    assert_eq!(titles, [format!("{NAME} updates").as_str(), "Homebrew updates", "Games table"]);
+    assert_eq!(titles, [format!("{NAME} updates").as_str(), "Homebrew updates", "Games updates"]);
     let read = Job::new(Kind::Download, Subject::Path("/3ds/a.cia".into()));
     assert_eq!((read.title(english()), read.name(english())), ("a.cia".into(), "/3ds/a.cia".into()));
 }
