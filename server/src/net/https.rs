@@ -14,7 +14,7 @@ use crate::failure::{Failure, Fault};
 use crate::homebrew::fetch::{FetchError, Trust, certificate_fault, follow};
 use crate::homebrew::response::{self, MOVED, STATUS_OK, Target};
 use crate::state::Note;
-use crate::x509;
+use crate::x509::{self, Searched};
 
 /// GitHub's latest release takes two.
 const MOST_REDIRECTS: usize = 2;
@@ -118,9 +118,9 @@ pub fn checked<'w, R: Reach + 'w, T>(
 /// Logs what the check found; a refusal blocks nothing here.
 fn tell(reach: &mut impl Reach, host: &str, verdict: Verdict) {
     match verdict {
-        Some(Ok(())) => reach.note(Note::certificate_checked(host)),
+        Some(Ok(Searched::Now)) => reach.note(Note::certificate_checked(host)),
         Some(Err(refusal)) => reach.note(Note::certificate_refused(host, certificate_fault(refusal))),
-        None => {}
+        Some(Ok(Searched::Before)) | None => {}
     }
 }
 

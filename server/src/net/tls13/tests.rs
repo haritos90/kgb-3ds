@@ -1,6 +1,7 @@
 //! The handshake against server flights recorded on loopback.
 
 pub(crate) mod checks;
+mod repeats;
 pub(crate) mod server;
 
 use embedded_io::{ErrorKind, ErrorType, Read, Write};
@@ -8,9 +9,9 @@ use embedded_tls::blocking::{TlsConnection, TlsError};
 
 use super::{Anchors, READ_RECORD_BYTES, Unopened, Verdict, WRITE_RECORD_BYTES, decide, handshake};
 use crate::homebrew::fetch::Trust;
-use crate::net::anchors::{limited, roots};
+use crate::net::anchors::roots;
 use crate::net::tls12::tests::server::{Counted, HOST};
-use crate::x509::{Refusal, Untrusted};
+use crate::x509::{Refusal, Searched, Untrusted};
 
 /// The recording's first count: same hello, same keys.
 const SEED: u64 = 1303;
@@ -69,13 +70,7 @@ fn replay_as(flight: &Flight, trust: Trust) -> (Result<Verdict, Unopened>, Vec<u
     let (mut read_records, mut write_records) = (vec![0; READ_RECORD_BYTES], vec![0; WRITE_RECORD_BYTES]);
     let wire = Replay { heard: flight.server, said: Vec::new() };
     let mut connection = TlsConnection::new(wire, &mut read_records, &mut write_records);
-    let opened = handshake(
-        &mut connection,
-        HOST,
-        trust,
-        Anchors { roots: roots(), limited: limited(), floor: 0 },
-        &mut Counted(SEED),
-    );
+    let opened = handshake(&mut connection, HOST, trust, Anchors { roots: roots(), floor: 0 }, &mut Counted(SEED));
     let wire = connection.close().unwrap_or_else(|(wire, _)| wire);
     (opened, wire.said)
 }
@@ -138,23 +133,23 @@ fn a_public_client_refuses_the_recorded_server() {
 }
 
 /// What opened, what the check found, required, refused; the end.
-type Decided = (Result<(), TlsError>, Result<(), Refusal>, bool, bool, Result<Verdict, Unopened>);
+type Decided = (Result<(), TlsError>, Result<Searched, Refusal>, bool, bool, Result<Verdict, Unopened>);
 
 #[test]
 fn a_public_refusal_wins_however_the_handshake_ended() {
     let refusal = Refusal::UnknownAuthority(Untrusted::NoRoot);
     let failed = TlsError::InvalidSignature;
     let rows: [Decided; 9] = [
-        (Ok(()), Ok(()), true, false, Ok(Some(Ok(())))),
+        (Ok(()), Ok(Searched::Now), true, false, Ok(Some(Ok(Searched::Now)))),
         // Opened, though the check failed: refused all the same.
         (Ok(()), Err(refusal), true, false, Err(Unopened::Certificate(refusal))),
         (Ok(()), Err(refusal), true, true, Err(Unopened::Certificate(refusal))),
-        (Ok(()), Ok(()), false, false, Ok(Some(Ok(())))),
+        (Ok(()), Ok(Searched::Before), false, false, Ok(Some(Ok(Searched::Before)))),
         (Ok(()), Err(refusal), false, true, Ok(Some(Err(refusal)))),
         (Err(failed), Err(refusal), true, true, Err(Unopened::Certificate(refusal))),
         (Err(failed), Err(refusal), true, false, Err(Unopened::Failed(failed))),
         (Err(failed), Err(refusal), false, true, Err(Unopened::Failed(failed))),
-        (Err(failed), Ok(()), true, false, Err(Unopened::Failed(failed))),
+        (Err(failed), Ok(Searched::Before), true, false, Err(Unopened::Failed(failed))),
     ];
     for (opened, verdict, is_required, has_refused, decided) in rows {
         let row = format!("{opened:?} {verdict:?} required {is_required} refused {has_refused}");

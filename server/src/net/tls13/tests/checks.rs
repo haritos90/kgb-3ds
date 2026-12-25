@@ -13,14 +13,14 @@ use crate::homebrew::fetch::Trust;
 use crate::net::tls12::tests::server::{Counted, HOST};
 use crate::x509::tests::build::{Spec, TestKey, extension};
 use crate::x509::tests::{CAPTURED, HOSTS, certificates, content, not_after, roots};
-use crate::x509::{Hash, Refusal, Root, Unsupported, Untrusted};
+use crate::x509::{Hash, Refusal, Root, Roots, Searched, Unsupported, Untrusted};
 
 /// What the check refuses for messages out of their order.
 const OUT_OF_ORDER: Refusal = Refusal::Unsupported(Unsupported::Malformed);
 /// The alert a refusing client sends: fatal, bad_certificate.
 const BAD_CERTIFICATE: [u8; 2] = [2, 42];
 const ROOT: &str = "Example Test Root";
-const MIDDLE: &str = "Example Test Issuer";
+pub const MIDDLE: &str = "Example Test Issuer";
 const OTHER_HOST: &str = "mirror.example.org";
 
 /// A root, an issuer under it, and leaves for hosts.
@@ -43,7 +43,7 @@ impl Made {
         self.chain_of(&Spec::leaf(host, MIDDLE, &leaf_key()))
     }
 
-    fn chain_of(&self, leaf: &Spec<'_>) -> (Vec<Vec<u8>>, TestKey) {
+    pub fn chain_of(&self, leaf: &Spec<'_>) -> (Vec<Vec<u8>>, TestKey) {
         (vec![leaf.signed_by(&self.middle_key), self.middle.clone()], leaf_key())
     }
 
@@ -52,34 +52,34 @@ impl Made {
         Script::new(chain, key)
     }
 
-    pub fn anchors(&self) -> Vec<Root<'_>> {
-        vec![Root::of(&self.root).unwrap()]
+    pub fn anchors(&self) -> Roots<'_> {
+        Roots::new(vec![Root::of(&self.root).unwrap()], Vec::new())
     }
 }
 
-fn leaf_key() -> TestKey {
+pub fn leaf_key() -> TestKey {
     TestKey::p256(3)
 }
 
 /// The handshake's outcome, and what the client said.
-struct Ran {
-    opened: Result<Verdict, Unopened>,
+pub struct Ran {
+    pub opened: Result<Verdict, Unopened>,
     wire: Wire,
 }
 
 impl Ran {
     /// Whether the client sent its Finished: the handshake completed.
-    fn has_finished(&self) -> bool {
+    pub fn has_finished(&self) -> bool {
         self.wire.client_records().iter().any(|(kind, said)| *kind == 0x16 && said.first() == Some(&FINISHED))
     }
 
     /// Whether the client told the server its certificate was bad.
-    fn has_refused(&self) -> bool {
+    pub fn has_refused(&self) -> bool {
         self.wire.client_records().iter().any(|(kind, said)| [ALERT, 0x14].contains(kind) && said == &BAD_CERTIFICATE)
     }
 }
 
-fn run(script: Script, host: &str, trust: Trust, anchors: Anchors<'_>) -> Ran {
+pub fn run(script: Script, host: &str, trust: Trust, anchors: Anchors<'_>) -> Ran {
     let (mut read_records, mut write_records) = (vec![0; READ_RECORD_BYTES], vec![0; WRITE_RECORD_BYTES]);
     let mut connection = TlsConnection::new(Wire::new(script), &mut read_records, &mut write_records);
     let opened = handshake(&mut connection, host, trust, anchors, &mut Counted(7));
@@ -90,7 +90,7 @@ fn run(script: Script, host: &str, trust: Trust, anchors: Anchors<'_>) -> Ran {
 /// Under Public `script` is refused; under Proven, passed but kept.
 fn refused_and_kept(made: &Made, script: impl Fn() -> Script, host: &str, floor: u64, refusal: Refusal) {
     let roots = made.anchors();
-    let anchors = Anchors { roots: &roots, limited: &[], floor };
+    let anchors = Anchors { roots: &roots, floor };
     let public = run(script(), host, Trust::Public, anchors);
     assert!(matches!(public.opened, Err(Unopened::Certificate(found)) if found == refusal), "{:?}", public.opened);
     assert!(!public.has_finished() && public.has_refused(), "refused before the client's Finished");
@@ -106,22 +106,23 @@ fn refused_and_kept(made: &Made, script: impl Fn() -> Script, host: &str, floor:
 fn a_whole_proof_passes_under_every_trust() {
     let made = Made::new();
     let roots = made.anchors();
-    let anchors = Anchors { roots: &roots, limited: &[], floor: CAPTURED };
+    let anchors = Anchors { roots: &roots, floor: CAPTURED };
     for trust in [Trust::Public, Trust::Proven] {
         let ran = run(made.script(HOST), HOST, trust, anchors);
-        assert!(matches!(ran.opened, Ok(Some(Ok(())))), "{trust:?}: {:?}", ran.opened);
+        assert!(matches!(ran.opened, Ok(Some(Ok(_)))), "{trust:?}: {:?}", ran.opened);
         assert!(ran.has_finished());
         assert_eq!(ran.wire.host(), Some(HOST));
     }
     let cut = [Step::Extensions, Step::Cut, Step::Certificate(&[]), Step::Cut, Step::Verify, Step::Cut, Step::Finished];
     let ran = run(made.script(HOST).steps(&cut), HOST, Trust::Public, anchors);
-    assert!(matches!(ran.opened, Ok(Some(Ok(())))), "one message a record: {:?}", ran.opened);
+    assert!(matches!(ran.opened, Ok(Some(Ok(_)))), "one message a record: {:?}", ran.opened);
 }
 
 #[test]
 fn a_chain_to_no_carried_root_is_refused() {
     let made = Made::new();
-    let none = Anchors { roots: &[], limited: &[], floor: CAPTURED };
+    let roots = Roots::default();
+    let none = Anchors { roots: &roots, floor: CAPTURED };
     let refusal = Refusal::UnknownAuthority(Untrusted::NoRoot);
     let ran = run(made.script(HOST), HOST, Trust::Public, none);
     assert!(matches!(ran.opened, Err(Unopened::Certificate(found)) if found == refusal), "{:?}", ran.opened);
@@ -159,8 +160,9 @@ fn each_failure_is_refused_when_public_and_kept_when_proven() {
 #[test]
 fn an_authority_whose_names_nss_limits_is_refused_when_public_and_kept_when_proven() {
     let made = Made::new();
-    let roots = made.anchors();
-    let anchors = Anchors { roots: &roots, limited: &[Root::of(&made.middle).unwrap().subject], floor: CAPTURED };
+    let limited = vec![Root::of(&made.middle).unwrap().subject];
+    let roots = Roots::new(vec![Root::of(&made.root).unwrap()], limited);
+    let anchors = Anchors { roots: &roots, floor: CAPTURED };
     let refusal = Refusal::Unsupported(Unsupported::NameConstraints);
     let public = run(made.script(HOST), HOST, Trust::Public, anchors);
     assert!(matches!(public.opened, Err(Unopened::Certificate(found)) if found == refusal), "{:?}", public.opened);
@@ -210,7 +212,7 @@ fn certificate_verify_signs_the_transcript_up_to_certificate() {
 fn the_transcript_is_as_long_as_the_suite_hash() {
     let made = Made::new();
     let roots = made.anchors();
-    let anchors = Anchors { roots: &roots, limited: &[], floor: CAPTURED };
+    let anchors = Anchors { roots: &roots, floor: CAPTURED };
     let (chain, key) = made.chain(HOST);
     let mut certificate = CertificateRef::with_context(&[]);
     chain.iter().for_each(|bytes| certificate.add(CertificateEntryRef::X509(bytes)).unwrap());
@@ -223,7 +225,7 @@ fn the_transcript_is_as_long_as_the_suite_hash() {
         CertificateVerifyRef { signature_scheme: SignatureScheme::EcdsaSecp256r1Sha256, signature: &signature };
     TlsVerifier::<Aes256GcmSha384>::verify_signature(&mut checker, verify).unwrap();
     TlsVerifier::<Aes256GcmSha384>::verify_finished(&mut checker).unwrap();
-    assert_eq!(checker.verdict(), Ok(()));
+    assert_eq!(checker.verdict(), Ok(Searched::Now));
     let shorter = key.sign(&content(&Sha256::digest(b"the handshake so far")), Hash::Sha256);
     let mut certificate = CertificateRef::with_context(&[]);
     chain.iter().for_each(|bytes| certificate.add(CertificateEntryRef::X509(bytes)).unwrap());
@@ -236,7 +238,8 @@ fn the_transcript_is_as_long_as_the_suite_hash() {
 
 #[test]
 fn the_verifier_is_always_there() {
-    let none = Anchors { roots: &[], limited: &[], floor: 0 };
+    let roots = Roots::default();
+    let none = Anchors { roots: &roots, floor: 0 };
     for is_required in [true, false] {
         let mut checking = Checking::new(Counted(1), Checker::new(HOST, none, is_required));
         assert!(CryptoProvider::verifier(&mut checking).is_ok());
@@ -249,9 +252,9 @@ fn the_verifier_is_always_there() {
 fn a_second_connection_proves_itself_again() {
     let made = Made::new();
     let roots = made.anchors();
-    let anchors = Anchors { roots: &roots, limited: &[], floor: CAPTURED };
+    let anchors = Anchors { roots: &roots, floor: CAPTURED };
     let first = run(made.script(HOST), HOST, Trust::Public, anchors);
-    assert!(matches!(first.opened, Ok(Some(Ok(())))), "{:?}", first.opened);
+    assert!(matches!(first.opened, Ok(Some(Ok(_)))), "{:?}", first.opened);
     let unproven = [Step::Extensions, Step::Verify, Step::Finished];
     let second = run(made.script(HOST).steps(&unproven), HOST, Trust::Public, anchors);
     assert!(matches!(second.opened, Err(Unopened::Certificate(OUT_OF_ORDER))), "{:?}", second.opened);
@@ -259,8 +262,8 @@ fn a_second_connection_proves_itself_again() {
 
 #[test]
 fn every_captured_chain_reaches_certificate_verify() {
-    let roots = roots();
-    let anchors = Anchors { roots: &roots, limited: &[], floor: CAPTURED };
+    let roots = Roots::new(roots(), Vec::new());
+    let anchors = Anchors { roots: &roots, floor: CAPTURED };
     for (host, chain, _) in HOSTS {
         let chain: Vec<Vec<u8>> = certificates(chain).into_iter().map(<[u8]>::to_vec).collect();
         let script = || Script::new(chain.clone(), TestKey::p256(3));
@@ -277,7 +280,7 @@ fn every_captured_chain_reaches_certificate_verify() {
 fn a_handshake_message_after_the_handshake_ends_the_read_under_every_trust() {
     let made = Made::new();
     let roots = made.anchors();
-    let anchors = Anchors { roots: &roots, limited: &[], floor: CAPTURED };
+    let anchors = Anchors { roots: &roots, floor: CAPTURED };
     // A KeyUpdate; a CertificateRequest without context or extensions.
     for (kind, body) in [(KEY_UPDATE, &[0][..]), (CERTIFICATE_REQUEST, &[0, 0, 0])] {
         for trust in [Trust::Unchecked, Trust::Proven, Trust::Public] {
@@ -300,7 +303,7 @@ fn first_read(script: Script, trust: Trust, anchors: Anchors<'_>) -> Result<usiz
 fn a_record_that_opens_to_nothing_is_refused_in_and_after_the_handshake() {
     let made = Made::new();
     let roots = made.anchors();
-    let anchors = Anchors { roots: &roots, limited: &[], floor: CAPTURED };
+    let anchors = Anchors { roots: &roots, floor: CAPTURED };
     for trust in [Trust::Unchecked, Trust::Proven, Trust::Public] {
         let ran = run(made.script(HOST).steps(&[Step::Empty]), HOST, trust, anchors);
         assert!(matches!(ran.opened, Err(Unopened::Failed(TlsError::InvalidRecord))), "{trust:?}: {:?}", ran.opened);
@@ -313,7 +316,7 @@ fn a_record_that_opens_to_nothing_is_refused_in_and_after_the_handshake() {
 fn sni_is_sent_for_host_names_and_omitted_for_ip_addresses() {
     let made = Made::new();
     let roots = made.anchors();
-    let anchors = Anchors { roots: &roots, limited: &[], floor: CAPTURED };
+    let anchors = Anchors { roots: &roots, floor: CAPTURED };
     for host in [HOST, "files.example.net."] {
         let ran = run(made.script(HOST), host, Trust::Unchecked, anchors);
         assert!(ran.opened.is_ok(), "{host}: {:?}", ran.opened);

@@ -5,6 +5,7 @@ mod cursor;
 mod digest;
 mod handshake;
 mod host;
+mod kept;
 mod key;
 mod path;
 mod power;
@@ -13,12 +14,14 @@ mod rsa;
 mod verify;
 
 use self::certificate::Certificate;
+use self::kept::{ChainHash, Floors, Kept};
 use self::key::PublicKey;
 use self::path::Sent;
 use self::refusal::TOO_LARGE;
 use self::rsa::RsaPublicKey;
 
 pub use self::handshake::check_certificate_verify;
+pub use self::kept::{Passed, Searched};
 pub use self::key::{Algorithm, Hash, Scheme};
 pub use self::refusal::{Refusal, RsaKey, Unsupported, Untrusted};
 pub use self::verify::{EcdsaP256, EcdsaP384, Ed25519, Rsa, Unknown, Verify, verifier};
@@ -91,32 +94,56 @@ impl LeafKey {
     }
 }
 
-/// Checks a server's chain, leaf first, for `host` at `floor`.
-#[optimize(size)]
-pub fn check_chain(
-    chain: &[&[u8]],
-    host: &str,
-    roots: &[Root<'_>],
-    limited: &[&[u8]],
-    floor: u64,
-) -> Result<LeafKey, Refusal> {
-    let bytes = chain.iter().fold(0_usize, |total, certificate| total.saturating_add(certificate.len()));
-    if chain.len() > CHAIN_CERTS_MAX || bytes > CHAIN_BYTES_MAX {
-        return Err(TOO_LARGE);
+/// Carried roots, and the chains that passed against them alone.
+#[derive(Debug, Default)]
+pub struct Roots<'a> {
+    list: Vec<Root<'a>>,
+    /// Subjects NSS limits by name, refused in any sent authority.
+    limited: Vec<&'a [u8]>,
+    kept: Kept,
+}
+
+impl<'a> Roots<'a> {
+    #[optimize(size)]
+    pub fn new(list: Vec<Root<'a>>, limited: Vec<&'a [u8]>) -> Roots<'a> {
+        Roots { list, limited, kept: Kept::default() }
     }
-    let sent: Sent<'_> = std::array::from_fn(|at| chain.get(at).map(|certificate| Certificate::read(certificate)));
-    let ([Some(leaf), authorities @ ..], [leaf_der, ..]) = (&sent, chain) else { return Err(Refusal::NoCertificate) };
-    if authorities.iter().flatten().flatten().any(|authority| limited.contains(&authority.subject)) {
-        return Err(Unsupported::NameConstraints.into());
+
+    /// Checks a server's chain, leaf first, for `host` at `floor`.
+    #[optimize(size)]
+    pub fn check(&self, chain: &[&[u8]], host: &str, floor: u64) -> Result<(LeafKey, Passed<'_>), Refusal> {
+        let bytes = chain.iter().fold(0_usize, |total, certificate| total.saturating_add(certificate.len()));
+        if chain.len() > CHAIN_CERTS_MAX || bytes > CHAIN_BYTES_MAX {
+            return Err(TOO_LARGE);
+        }
+        let sent: Sent<'_> = std::array::from_fn(|at| chain.get(at).map(|certificate| Certificate::read(certificate)));
+        let ([Some(leaf), authorities @ ..], [leaf_der, ..]) = (&sent, chain) else {
+            return Err(Refusal::NoCertificate);
+        };
+        if authorities.iter().flatten().flatten().any(|authority| self.limited.contains(&authority.subject)) {
+            return Err(Unsupported::NameConstraints.into());
+        }
+        let leaf = leaf.as_ref().map_err(|refusal| *refusal)?;
+        path::check_leaf(leaf)?;
+        host::check(leaf.extensions.names, host)?;
+        if leaf.not_after < floor {
+            return Err(Refusal::Expired);
+        }
+        let hash = ChainHash::of(chain);
+        let found = if self.kept.holds(&hash, floor) {
+            None
+        } else {
+            let until = path::find(leaf, certificate::issued(leaf_der)?, &sent, &self.list, floor)?;
+            Some(Floors { from: floor, until })
+        };
+        Ok((LeafKey::copy(&leaf.key)?, Passed { kept: &self.kept, chain: hash, found }))
     }
-    let leaf = leaf.as_ref().map_err(|refusal| *refusal)?;
-    path::check_leaf(leaf)?;
-    host::check(leaf.extensions.names, host)?;
-    if leaf.not_after < floor {
-        return Err(Refusal::Expired);
+
+    /// Forgets every chain that passed.
+    #[optimize(size)]
+    pub fn forget_all(&self) {
+        self.kept.forget_all();
     }
-    path::find(leaf, certificate::issued(leaf_der)?, &sent, roots, floor)?;
-    LeafKey::copy(&leaf.key)
 }
 
 #[cfg(test)]

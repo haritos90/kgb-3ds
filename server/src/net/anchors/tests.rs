@@ -1,20 +1,21 @@
 use super::*;
 use crate::net::tls13::tests::checks::Made;
 use crate::x509::tests::{CAPTURED, HOSTS, certificates};
-use crate::x509::{Refusal, Untrusted, check_chain};
+use crate::x509::{Refusal, Untrusted};
 
 /// The carried list's commit time, in seconds since 1970.
 const LISTED: u64 = 1_794_873_357;
 
 #[test]
 fn the_carried_list_reads_whole() {
-    assert_eq!((roots().len(), listed()), (111, LISTED));
-    assert!(roots().iter().all(|root| root.subject.first() == Some(&0x30) && root.key.first() == Some(&0x30)));
+    assert_eq!((roots().list().len(), listed()), (111, LISTED));
+    assert!(roots().list().iter().all(|root| root.subject.first() == Some(&0x30) && root.key.first() == Some(&0x30)));
 }
 
 #[test]
 fn the_carried_list_keeps_each_roots_own_limits() {
     let mut limited: Vec<(Option<u64>, Option<u32>)> = roots()
+        .list()
         .iter()
         .map(|root| (root.distrust_after, root.path_length))
         .filter(|limits| *limits != (None, None))
@@ -30,18 +31,18 @@ fn the_carried_list_keeps_each_roots_own_limits() {
 #[test]
 fn the_carried_list_holds_the_subjects_nss_limits_in_its_own_code() {
     let names: [&[u8]; 2] = [b"IGC/A", b"TUBITAK Kamu SM SSL Kok Sertifikasi - Surum 1"];
-    assert_eq!(limited().len(), names.len());
-    for (subject, name) in limited().iter().zip(names) {
+    assert_eq!(roots().limited().len(), names.len());
+    for (subject, name) in roots().limited().iter().zip(names) {
         assert_eq!(subject.first(), Some(&0x30));
         assert!(subject.windows(name.len()).any(|part| part == name), "{name:?}");
-        assert!(roots().iter().all(|root| root.subject != *subject));
+        assert!(roots().list().iter().all(|root| root.subject != *subject));
     }
 }
 
 #[test]
 fn fetches_check_at_the_apps_date_or_a_later_signed_time() {
     let anchors = carried();
-    assert_eq!((anchors.roots.len(), anchors.limited.len()), (roots().len(), limited().len()));
+    assert!(std::ptr::eq(anchors.roots, roots()), "every fetch shares the chains that passed");
     assert!(anchors.floor == floor::built() && floor::built() >= LISTED);
     floor::FLOOR.lift(floor::built() + 1, floor::built() + 1);
     assert_eq!(carried().floor, floor::built() + 1, "a signed time moves it");
@@ -49,8 +50,9 @@ fn fetches_check_at_the_apps_date_or_a_later_signed_time() {
 
 #[test]
 fn every_captured_public_chain_reaches_a_carried_root() {
+    let roots = read(LIST).unwrap();
     for (host, chain, _) in HOSTS {
-        let checked = check_chain(&certificates(chain), host, roots(), limited(), CAPTURED);
+        let checked = roots.check(&certificates(chain), host, CAPTURED);
         assert!(checked.is_ok(), "{host}: {checked:?}");
     }
 }
@@ -59,7 +61,7 @@ fn every_captured_public_chain_reaches_a_carried_root() {
 fn a_chain_to_a_root_not_carried_is_refused() {
     let (chain, _) = Made::new().chain("files.example.net");
     let chain: Vec<&[u8]> = chain.iter().map(Vec::as_slice).collect();
-    let checked = check_chain(&chain, "files.example.net", roots(), limited(), CAPTURED);
+    let checked = roots().check(&chain, "files.example.net", CAPTURED);
     assert_eq!(checked.err(), Some(Refusal::UnknownAuthority(Untrusted::NoRoot)));
 }
 
@@ -77,8 +79,9 @@ fn a_damaged_list_reads_as_none() {
         assert!(read(&LIST[..cut]).is_none(), "cut at {cut}");
     }
     // The limited subjects' count, raised or lowered by one.
-    let at = LIST.len() - limited().iter().map(|subject| LENGTH_BYTES + subject.len()).sum::<usize>() - COUNT_BYTES;
-    for count in [limited().len() + 1, limited().len() - 1] {
+    let limited = roots().limited();
+    let at = LIST.len() - limited.iter().map(|subject| LENGTH_BYTES + subject.len()).sum::<usize>() - COUNT_BYTES;
+    for count in [limited.len() + 1, limited.len() - 1] {
         let mut miscounted = LIST.to_vec();
         miscounted[at..at + COUNT_BYTES].copy_from_slice(&u16::try_from(count).unwrap().to_be_bytes());
         assert!(read(&miscounted).is_none(), "count {count}");

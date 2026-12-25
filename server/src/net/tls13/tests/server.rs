@@ -53,6 +53,8 @@ pub enum Step {
     /// CertificateVerify over the transcript before the last message.
     VerifyStale,
     Finished,
+    /// Finished with its first byte changed.
+    FinishedWrong,
     /// Ends a record; the next step starts another.
     Cut,
     /// A record that opens to nothing, not even its type.
@@ -286,9 +288,11 @@ fn answer(script: &Script, hello: &Hello) -> Answered {
             Step::Certificate(context) => certificate(context, &script.chain),
             Step::Verify => verify(&script.signer, &transcript),
             Step::VerifyStale => verify(&script.signer, &transcript[..last]),
-            Step::Finished => {
+            Step::Finished | Step::FinishedWrong => {
                 let key = expand(&server_secret, "finished", &[], 32);
-                message(FINISHED, &hmac(&key, &[Sha256::digest(&transcript).as_slice()]))
+                let mut mac = hmac(&key, &[Sha256::digest(&transcript).as_slice()]);
+                mac[0] ^= u8::from(*step == Step::FinishedWrong);
+                message(FINISHED, &mac)
             }
             Step::Cut => {
                 heard.extend(server_keys.seal(HANDSHAKE, &record));

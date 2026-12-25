@@ -26,7 +26,7 @@ use server::music::{Codec, Frame};
 use server::platform::Fs;
 use server::state::{Note, Reach, State};
 use server::storage::Unpack;
-use server::x509::{self, Algorithm, Root};
+use server::x509::{Algorithm, Root, Roots};
 use sevenz_rust2::encoder_options::Lzma2Options;
 use sevenz_rust2::{ArchiveEntry, ArchiveWriter};
 
@@ -473,12 +473,12 @@ fn archive_inspect_and_extract_fit_on_bounded_stack() {
 #[test]
 fn x509_rsa_p256_and_p384_verify_on_bounded_stack() {
     on_stack(X509_STACK, || {
-        let roots: Vec<Root<'static>> = split_der(ROOTS).into_iter().map(|der| Root::of(der).unwrap()).collect();
-        let rsa = x509::check_chain(&split_der(CURL), "curl.se", &roots, &[], CAPTURED).unwrap();
+        let roots = Roots::new(split_der(ROOTS).into_iter().map(|der| Root::of(der).unwrap()).collect(), Vec::new());
+        let (rsa, _) = roots.check(&split_der(CURL), "curl.se", CAPTURED).unwrap();
         assert_eq!(rsa.algorithm(), Algorithm::Rsa);
-        let github = x509::check_chain(&split_der(GITHUB), "github.com", &roots, &[], CAPTURED).unwrap();
+        let (github, _) = roots.check(&split_der(GITHUB), "github.com", CAPTURED).unwrap();
         assert_eq!(github.algorithm(), Algorithm::EcdsaP256);
-        let nightly = x509::check_chain(&split_der(NIGHTLY), "nightly.link", &roots, &[], CAPTURED).unwrap();
+        let (nightly, _) = roots.check(&split_der(NIGHTLY), "nightly.link", CAPTURED).unwrap();
         assert_eq!(nightly.algorithm(), Algorithm::EcdsaP256);
     });
 }

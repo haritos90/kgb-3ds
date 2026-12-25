@@ -9,7 +9,7 @@ use sha2::digest::Digest;
 
 use super::Suite;
 use crate::net::anchors::Anchors;
-use crate::x509::{LeafKey, Refusal, Unsupported, check_certificate_verify, check_chain};
+use crate::x509::{LeafKey, Passed, Refusal, Searched, Unsupported, check_certificate_verify};
 
 /// The longest transcript hash, SHA-384's.
 const TRANSCRIPT_BYTES_MAX: usize = 48;
@@ -59,20 +59,32 @@ pub struct Checker<'a> {
     stage: Stage,
     /// The leaf's key and what it must sign, until CertificateVerify.
     proof: Option<(LeafKey, Transcript)>,
+    /// The chain, once it passed.
+    passed: Option<Passed<'a>>,
     refusal: Option<Refusal>,
 }
 
 impl<'a> Checker<'a> {
     pub fn new(host: &'a str, anchors: Anchors<'a>, is_required: bool) -> Checker<'a> {
-        Checker { host, anchors, is_required, stage: Stage::Waiting, proof: None, refusal: None }
+        Checker { host, anchors, is_required, stage: Stage::Waiting, proof: None, passed: None, refusal: None }
     }
 
     /// Passed only when the whole proof came, in order.
-    pub fn verdict(&self) -> Result<(), Refusal> {
-        match (self.refusal, self.stage) {
-            (Some(refusal), _) => Err(refusal),
-            (None, Stage::Finished) => Ok(()),
-            (None, _) => Err(Refusal::NoCertificate),
+    pub fn verdict(&self) -> Result<Searched, Refusal> {
+        match (self.refusal, self.stage, &self.passed) {
+            (Some(refusal), ..) => Err(refusal),
+            (None, Stage::Finished, Some(passed)) => Ok(passed.searched()),
+            (None, ..) => Err(Refusal::NoCertificate),
+        }
+    }
+
+    /// Keeps a wholly proven connection's chain, else forgets it.
+    pub fn settle(&self, has_opened: bool) {
+        match &self.passed {
+            // The server's Finished is checked after this checker heard it.
+            Some(passed) if has_opened && self.verdict().is_ok() => passed.keep(),
+            Some(passed) => passed.forget(),
+            None => {}
         }
     }
 
@@ -101,8 +113,9 @@ impl<'a> Checker<'a> {
                 CertificateEntryRef::RawPublicKey(_) => return Err(Unsupported::Malformed.into()),
             }
         }
-        let key = check_chain(&chain, self.host, self.anchors.roots, self.anchors.limited, self.anchors.floor)?;
+        let (key, passed) = self.anchors.roots.check(&chain, self.host, self.anchors.floor)?;
         self.proof = Some((key, Transcript::of(transcript)?));
+        self.passed = Some(passed);
         self.stage = Stage::Certified;
         Ok(())
     }

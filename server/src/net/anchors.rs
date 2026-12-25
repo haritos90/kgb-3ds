@@ -4,7 +4,7 @@ pub mod floor;
 
 use std::sync::OnceLock;
 
-use crate::x509::Root;
+use crate::x509::{Root, Roots};
 
 /// Mozilla's roots the checker can enforce, as `tools/roots.py` writes them.
 const LIST: &[u8] = include_bytes!("anchors/roots.bin");
@@ -21,39 +21,20 @@ const NO_LENGTH: u8 = u8::MAX;
 /// What a certificate is checked against.
 #[derive(Clone, Copy, Debug)]
 pub struct Anchors<'a> {
-    pub roots: &'a [Root<'a>],
-    /// Subjects NSS limits by name, refused in any sent authority.
-    pub limited: &'a [&'a [u8]],
+    pub roots: &'a Roots<'a>,
     /// Certificates that ended before this fail; seconds since 1970.
     pub floor: u64,
 }
 
 /// The carried roots, at the trusted time.
 pub fn carried() -> Anchors<'static> {
-    Anchors { roots: roots(), limited: limited(), floor: floor::FLOOR.now() }
+    Anchors { roots: roots(), floor: floor::FLOOR.now() }
 }
 
-/// What the list holds after its date.
-#[derive(Debug, Default)]
-struct List<'a> {
-    roots: Vec<Root<'a>>,
-    limited: Vec<&'a [u8]>,
-}
-
-/// The carried list, read once.
-fn list() -> &'static List<'static> {
-    static READ: OnceLock<List<'static>> = OnceLock::new();
+/// The carried roots, read once.
+pub fn roots() -> &'static Roots<'static> {
+    static READ: OnceLock<Roots<'static>> = OnceLock::new();
     READ.get_or_init(|| read(LIST).unwrap_or_default())
-}
-
-/// The carried roots.
-pub fn roots() -> &'static [Root<'static>] {
-    &list().roots
-}
-
-/// Subjects NSS limits by name in its code, as DER.
-pub fn limited() -> &'static [&'static [u8]] {
-    &list().limited
 }
 
 /// When Mozilla committed the carried list; seconds since 1970.
@@ -62,8 +43,8 @@ pub fn listed() -> u64 {
     date.map_or(0, |date| u64::from_be_bytes(*date))
 }
 
-/// A list's parts; none if any byte is misplaced.
-fn read(list: &[u8]) -> Option<List<'_>> {
+/// A list's roots; none if any byte is misplaced.
+fn read(list: &[u8]) -> Option<Roots<'_>> {
     let (_, rest) = list.strip_prefix(MAGIC)?.split_first_chunk::<DATE_BYTES>()?;
     let (count, mut rest) = rest.split_first_chunk::<COUNT_BYTES>()?;
     let count = u16::from_be_bytes(*count);
@@ -86,7 +67,7 @@ fn read(list: &[u8]) -> Option<List<'_>> {
         limited.push(subject);
         rest = after;
     }
-    rest.is_empty().then_some(List { roots, limited })
+    rest.is_empty().then(|| Roots::new(roots, limited))
 }
 
 /// The part after its length, and what follows it.

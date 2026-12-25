@@ -11,7 +11,7 @@ use crate::net::waits::{Deadline, LINK_HEAD_TIMEOUT, Lost, never};
 use crate::tests::waiting::linger;
 use crate::x509::tests::CAPTURED;
 use crate::x509::tests::build::{Spec, TestKey};
-use crate::x509::{Refusal, Root, Untrusted};
+use crate::x509::{Refusal, Roots, Untrusted};
 
 const FIRST: &str = "files.example.net";
 const SECOND: &str = "mirror.example.org";
@@ -75,7 +75,7 @@ impl embedded_io::Write for Line<'_> {
 
 /// Servers by host; every connection is new and counted.
 struct Sites<'m> {
-    roots: Vec<Root<'m>>,
+    roots: Roots<'m>,
     serve: Box<dyn Fn(&str) -> Script + 'm>,
     connected: Vec<String>,
     /// The name each hello asked for.
@@ -140,7 +140,7 @@ impl Reach for Sites<'_> {
     }
 
     fn anchors(&self) -> Anchors<'_> {
-        Anchors { roots: &self.roots, limited: &[], floor: CAPTURED }
+        Anchors { roots: &self.roots, floor: CAPTURED }
     }
 
     fn note(&mut self, note: Note) {
@@ -180,6 +180,31 @@ fn every_host_of_a_fetch_is_checked_by_its_own_name() {
     let mut sites = Sites::new(&made, |host| moving(&made, host));
     assert_eq!(sites.get(URL, Trust::Unchecked).as_deref(), Ok("hello"));
     assert!(sites.verdicts().is_empty(), "nothing checked, nothing said");
+}
+
+#[test]
+fn a_repeated_fetch_logs_its_request_and_no_second_check() {
+    let made = Made::new();
+    let request = |host: &str| Note::https_request(host, CLIENT);
+    let first =
+        vec![request(FIRST), Note::certificate_checked(FIRST), request(SECOND), Note::certificate_checked(SECOND)];
+    for trust in [Trust::Public, Trust::Proven] {
+        let mut sites = Sites::new(&made, |host| moving(&made, host));
+        assert_eq!(sites.get(URL, trust).as_deref(), Ok("hello"));
+        assert_eq!(std::mem::take(&mut sites.notes), first, "{trust:?}");
+        assert_eq!(sites.get(URL, trust).as_deref(), Ok("hello"));
+        assert_eq!(std::mem::take(&mut sites.notes), [request(FIRST), request(SECOND)], "{trust:?}: checked before");
+        sites.serve = Box::new(|_| orphan());
+        let unknown = Refusal::UnknownAuthority(Untrusted::NoRoot);
+        let (got, said) = (sites.get(URL, trust), std::mem::take(&mut sites.notes));
+        match trust {
+            Trust::Public => assert_eq!((got, said), (Err(FetchError::Certificate(unknown)), vec![request(FIRST)])),
+            _ => assert_eq!((got.as_deref(), said), (Ok("hello"), vec![request(FIRST), refused(unknown)])),
+        }
+        sites.serve = Box::new(|host| moving(&made, host));
+        assert_eq!(sites.get(URL, trust).as_deref(), Ok("hello"));
+        assert_eq!(sites.notes, [request(FIRST), request(SECOND)], "{trust:?}: the kept chains stay");
+    }
 }
 
 #[test]
@@ -268,6 +293,13 @@ fn a_handshake_is_timed_and_checked_as_asked() {
         let mut sites = Sites::new(&made, |_| made.script(FIRST));
         assert!(shake(&mut sites, URL, trust, &watch).is_ok(), "{trust:?}");
         assert_eq!(sites.connected, [FIRST]);
+        // A first check, a repeated one, then a first again.
+        assert!(shake(&mut sites, URL, trust, &watch).is_ok(), "{trust:?}");
+        let checks = usize::from(trust != Trust::Unchecked);
+        assert_eq!(sites.verdicts(), vec![Note::certificate_checked(FIRST); checks], "{trust:?}");
+        sites.roots.forget_all();
+        assert!(shake(&mut sites, URL, trust, &watch).is_ok(), "{trust:?}");
+        assert_eq!((sites.connected.len(), sites.verdicts().len()), (3, 2 * checks), "{trust:?}");
     }
     let mut sites = Sites::new(&made, |_| orphan());
     let unknown = Refusal::UnknownAuthority(Untrusted::NoRoot);

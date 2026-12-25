@@ -8,8 +8,15 @@ const HOST: &str = "files.example.com";
 const PADDING_ID: &[u8] = &[0x2B, 0x06, 0x01, 0x04, 0x01, 0x7F];
 const NAMES_ID: &[u8] = &[0x55, 0x1D, 0x11];
 /// Host sizes in bytes; console pointers are half as wide.
-const SIZES_MAX: [(&str, usize); 4] =
-    [("LeafKey", 536), ("Certificate", 160), ("Sent", 1_280), ("Result<LeafKey, Refusal>", 536)];
+const SIZES_MAX: [(&str, usize); 6] = [
+    ("LeafKey", 536),
+    ("Certificate", 160),
+    ("Sent", 1_280),
+    ("Result<LeafKey, Refusal>", 536),
+    ("Passed", 64),
+    // Every kept chain, however many sites are asked.
+    ("Kept", 464),
+];
 
 fn check(chain: &[&[u8]], host: &str, roots: &[Root<'_>]) -> Result<(), Refusal> {
     check_chain(chain, host, roots, &[], CAPTURED).map(|_| ())
@@ -127,6 +134,8 @@ fn the_values_a_check_holds_grow_no_larger() {
         size_of::<Certificate<'static>>(),
         size_of::<Sent<'static>>(),
         size_of::<Result<LeafKey, Refusal>>(),
+        size_of::<Passed<'static>>(),
+        size_of::<Kept>(),
     ];
     for ((name, most), size) in SIZES_MAX.into_iter().zip(sizes) {
         assert!(size <= most, "{name}: {size} bytes");

@@ -15,12 +15,20 @@ mod powers;
 pub(crate) mod prime;
 mod pss;
 mod refusals;
+mod repeats;
 mod rsa;
 mod vectors;
+
+use std::cell::Cell;
 
 use super::cursor::Cursor;
 use super::refusal::MALFORMED;
 use super::*;
+
+thread_local! {
+    /// Path searches this test's thread made.
+    pub(crate) static SEARCHES: Cell<usize> = const { Cell::new(0) };
+}
 
 /// The moment the chains were captured, in seconds since 1970.
 pub(crate) const CAPTURED: u64 = 1_796_169_600;
@@ -90,6 +98,39 @@ pub(crate) fn roots() -> Vec<Root<'static>> {
 /// The leaf's issuer in `chain`, as the only root.
 fn issuer_as_root(chain: &[u8]) -> Vec<Root<'_>> {
     vec![Root::of(certificates(chain)[1]).unwrap()]
+}
+
+impl<'a> Roots<'a> {
+    pub(crate) fn list(&self) -> &[Root<'a>] {
+        &self.list
+    }
+
+    pub(crate) fn limited(&self) -> &[&'a [u8]] {
+        &self.limited
+    }
+}
+
+/// What `run` gives, and the path searches it made.
+pub(crate) fn searches<T>(run: impl FnOnce() -> T) -> (T, usize) {
+    let before = SEARCHES.get();
+    let ran = run();
+    (ran, SEARCHES.get() - before)
+}
+
+/// Checks `chain` against new roots; a repeat must agree.
+fn check_chain(
+    chain: &[&[u8]],
+    host: &str,
+    roots: &[Root<'_>],
+    limited: &[&[u8]],
+    floor: u64,
+) -> Result<LeafKey, Refusal> {
+    let roots = Roots::new(roots.to_vec(), limited.to_vec());
+    let (key, passed) = roots.check(chain, host, floor)?;
+    passed.keep();
+    let repeated = roots.check(chain, host, floor).map(|(key, passed)| (key, passed.searched()));
+    assert_eq!((passed.searched(), repeated), (Searched::Now, Ok((key, Searched::Before))), "{host}");
+    Ok(key)
 }
 
 /// The certificate's last valid moment.

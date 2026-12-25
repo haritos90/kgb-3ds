@@ -37,7 +37,7 @@ pub(super) fn check_leaf(leaf: &Certificate<'_>) -> Result<(), Untrusted> {
     Ok(())
 }
 
-/// A path from `leaf`, issued at `issued`, valid at `floor`.
+/// The earliest end on a path from `leaf`, at `floor`.
 #[optimize(size)]
 pub(super) fn find(
     leaf: &Certificate<'_>,
@@ -45,7 +45,9 @@ pub(super) fn find(
     sent: &Sent<'_>,
     roots: &[Root<'_>],
     floor: u64,
-) -> Result<(), Refusal> {
+) -> Result<u64, Refusal> {
+    #[cfg(test)]
+    super::tests::SEARCHES.set(super::tests::SEARCHES.get() + 1);
     let search = Search { sent, roots, floor, issued, checks_left: Cell::new(SIGNATURE_CHECKS_MAX) };
     match search.above(leaf, 0, with([false; CHAIN_CERTS_MAX], 0)) {
         Err(Refusal::UnknownAuthority(Untrusted::NoRoot)) => {
@@ -57,18 +59,18 @@ pub(super) fn find(
 }
 
 impl Search<'_, '_> {
-    /// A path above `child`, which has `below` authorities under it.
+    /// The earliest end from `child`, over `below` authorities, up.
     #[optimize(size)]
-    fn above(&self, child: &Certificate<'_>, below: usize, used: Used) -> Result<(), Refusal> {
+    fn above(&self, child: &Certificate<'_>, below: usize, used: Used) -> Result<u64, Refusal> {
         let by_roots = self.roots.iter().filter(|root| root.subject == child.issuer);
-        let rooted = by_roots.map(|root| self.ends_at(child, root, below));
+        let rooted = by_roots.map(|root| self.ends_at(child, root, below).map(|()| child.not_after));
         let issuers = self.sent.iter().enumerate().filter_map(|(at, sent)| match sent {
             Some(Ok(issuer)) if used.get(at) == Some(&false) && issuer.subject == child.issuer => Some((at, issuer)),
             _ => None,
         });
         let through = issuers.map(|(at, issuer)| self.through(child, issuer, below, with(used, at)));
         let folded = rooted.chain(through).try_fold(Refusal::from(Untrusted::NoRoot), |worst, checked| match checked {
-            Ok(()) => ControlFlow::Break(Ok(())),
+            Ok(until) => ControlFlow::Break(Ok(until)),
             Err(TOO_LARGE) => ControlFlow::Break(Err(TOO_LARGE)),
             Err(refusal) => ControlFlow::Continue(heavier(worst, refusal)),
         });
@@ -86,7 +88,7 @@ impl Search<'_, '_> {
         issuer: &Certificate<'_>,
         below: usize,
         used: Used,
-    ) -> Result<(), Refusal> {
+    ) -> Result<u64, Refusal> {
         check_authority(issuer, below)?;
         if issuer.not_after < self.floor {
             return Err(Refusal::Expired);
@@ -98,10 +100,10 @@ impl Search<'_, '_> {
         };
         match (self.above(issuer, below + 1, used), missing) {
             // Needed only if the rest of the path would pass.
-            (Ok(()) | Err(Refusal::Unsupported(Unsupported::Algorithm(_))), Some(missing)) => {
+            (Ok(_) | Err(Refusal::Unsupported(Unsupported::Algorithm(_))), Some(missing)) => {
                 Err(Unsupported::Algorithm(missing).into())
             }
-            (above, _) => above,
+            (above, _) => above.map(|until| until.min(child.not_after)),
         }
     }
 

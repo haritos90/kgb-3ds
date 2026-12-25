@@ -9,7 +9,7 @@ use embedded_tls::blocking::{Aes128GcmSha256, TlsConfig, TlsConnection, TlsConte
 
 use super::tls12::{Refusal, server_name};
 use crate::homebrew::fetch::Trust;
-use crate::x509;
+use crate::x509::{self, Searched};
 
 pub use self::check::{Checker, Checking, Transcript};
 pub use super::anchors::Anchors;
@@ -23,7 +23,7 @@ pub const WRITE_RECORD_BYTES: usize = 4096;
 pub type Suite = Aes128GcmSha256;
 
 /// The check's finding in an opened handshake; none if unchecked.
-pub type Verdict = Option<Result<(), x509::Refusal>>;
+pub type Verdict = Option<Result<Searched, x509::Refusal>>;
 
 /// Why a handshake did not open.
 #[derive(Clone, Copy, Debug)]
@@ -57,13 +57,14 @@ pub fn handshake<S: Read + Write>(
     };
     let mut checking = Checking::new(random, Checker::new(host, anchors, is_required));
     let opened = connection.open(TlsContext::new(&config, &mut checking));
+    checking.checker.settle(opened.is_ok());
     decide(opened, checking.checker.verdict(), is_required, checking.checker.has_refused())
 }
 
 /// A checked handshake's end, from what opened and the check.
 fn decide(
     opened: Result<(), TlsError>,
-    verdict: Result<(), x509::Refusal>,
+    verdict: Result<Searched, x509::Refusal>,
     is_required: bool,
     has_refused: bool,
 ) -> Result<Verdict, Unopened> {
