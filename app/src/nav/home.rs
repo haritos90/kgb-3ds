@@ -191,12 +191,12 @@ fn random<'a>(frame: &'a Frame) -> impl FnMut(&mut [u8]) -> io::Result<()> + 'a 
 /// The page PIN now; none while off or none drawn.
 pub(super) fn page_pin(frame: &Frame) -> Option<state::ShownPin> {
     // A failing source logs itself and stops the server.
-    frame.app.state.page_pin(Instant::now(), random(frame)).ok().flatten()
+    frame.app.state.page_pin(frame.now, random(frame)).ok().flatten()
 }
 
 /// The NAND PIN now; none while off or none drawn.
 fn nand_pin(frame: &Frame) -> Option<state::ShownPin> {
-    frame.app.state.nand_pin(Instant::now(), random(frame)).ok().flatten()
+    frame.app.state.nand_pin(frame.now, random(frame)).ok().flatten()
 }
 
 /// The digits shown; unknown while none is drawn.

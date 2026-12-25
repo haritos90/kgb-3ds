@@ -279,7 +279,7 @@ impl Nav {
 
     /// The scan screen's two screens; none when none shows.
     pub(super) fn scan_screens(&mut self, frame: &Frame, status: &Status) -> Option<(TopScreen, BottomScreen)> {
-        let stepped = self.scan.open.as_mut().and_then(|scan| Some((scan.caller, scan.step(Instant::now())?)));
+        let stepped = self.scan.open.as_mut().and_then(|scan| Some((scan.caller, scan.step(frame.now)?)));
         if let Some((caller, ending)) = stepped {
             self.scan.open = None;
             self.scan_ended(frame.app, caller, ending);

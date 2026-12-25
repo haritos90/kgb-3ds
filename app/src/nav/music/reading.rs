@@ -183,7 +183,7 @@ impl State {
 
     /// Reads in the background once the start scan is read.
     pub fn prepare_unseen(&mut self, app: &App, is_scanned: bool) -> bool {
-        self.keep_read(app, is_scanned, false, Instant::now())
+        self.keep_read(app, is_scanned, false, app.state.now())
     }
 
     /// Follows the setting, takes reads, enriches and flushes idle caches.

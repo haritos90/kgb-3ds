@@ -35,7 +35,7 @@ pub struct Frame<'a> {
 impl<'a> Frame<'a> {
     pub fn new(app: &'a App, view: &'a View) -> Frame<'a> {
         let (status, rates, dark_in) = (&view.status, &view.rates, view.dark_in);
-        Frame { app, status, rates, dark_in, settings: app.state.settings(), now: Instant::now() }
+        Frame { app, status, rates, dark_in, settings: app.state.settings(), now: app.state.now() }
     }
 
     pub fn undo_room(&self) -> UndoRoom {
