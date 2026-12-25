@@ -2,7 +2,7 @@
 
 use server::install::link::MOST_LINK_BYTES;
 use server::paths::MAX_NAME_UNITS;
-use server::state::{JobEnd, Versions};
+use server::state::{Job, JobEnd, Kind, Reach, Subject, Versions};
 use ui::model::{Bottom, CONFIRM_KEY, Key, KeyAction, Tab, Touch};
 
 use super::tap;
@@ -139,15 +139,18 @@ fn another_tab_drops_a_name_half_typed() {
 }
 
 #[test]
-fn the_system_keyboard_waits_for_installs_and_says_so() {
-    let mut bench = files("texts-installing", &["quarry.cia"]);
+fn the_system_keyboard_waits_for_all_writing_work_and_says_so() {
+    let mut bench = files("texts-working", &["quarry.cia"]);
     choose(&mut bench, "quarry.cia", Action::Rename);
     let install = bench.app.state.begin_install(None, "a.cia", 1, Versions::default());
-    assert!(matches!(tap(&mut bench, KeyAction::System), Flow::Stay));
-    assert_eq!(bench.toast().as_deref(), Some("System keyboard waits for installs to end"));
+    let copy = bench.app.state.begin(Job::new(Kind::Copy, Subject::Items(3)), 10, Reach::Anywhere);
+    for work in [install, copy] {
+        assert!(matches!(tap(&mut bench, KeyAction::System), Flow::Stay));
+        assert_eq!(bench.toast().as_deref(), Some("System keyboard waits for work to end"));
+        work.end(JobEnd::Done);
+    }
     type_by_touch(&mut bench, "s");
     assert_eq!(typed_line(&bench).map(|(_, text)| text).as_deref(), Some("quarrys.cia"), "the own keys go on");
-    install.end(JobEnd::Done);
     let Flow::Type(input) = tap(&mut bench, KeyAction::System) else { panic!("no system keyboard") };
     assert_eq!((input.hint, input.initial.as_str()), ("Name", "quarrys.cia"));
     assert!(bench.toast().is_none());

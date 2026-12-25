@@ -145,10 +145,10 @@ impl Nav {
         Some(Flow::Stay)
     }
 
-    /// The system keyboard on the line, unless installs run.
+    /// The system keyboard on the line, unless work writes.
     fn system_input(&self, app: &App) -> Option<TextInput> {
-        // It lets the console sleep, which cuts an install short.
-        if app.state.is_installing() {
+        // It lets the console sleep, which cuts a write short.
+        if app.state.is_writing() {
             app.refusals.toast(Toast::KeyboardWaits, &[]);
             return None;
         }

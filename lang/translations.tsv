@@ -1636,7 +1636,7 @@ toast_tickets_in_use	BODY	300	43	Kept {}: now in use
 toast_password_not_made	BODY	300	43	App password not made: {}
 toast_signed_out	BODY	300	43	Signed out: {}
 toast_buttons_wait	BODY	300	43	HOME and POWER wait for work to end
-toast_keyboard_waits	BODY	300	43	System keyboard waits for installs to end
+toast_keyboard_waits	BODY	300	43	System keyboard waits for work to end
 head_clocks	TITLE	140	15	Clocks
 clocks_check	BODY	240	34	Check network time
 clocks_zone	BODY	240	34	Time zone

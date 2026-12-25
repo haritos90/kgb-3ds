@@ -93,7 +93,7 @@ fn linking() -> Keyboard {
     board("https://files.example/homebrew/quarry-hu", Label::KeyboardLink, LINK_BYTES)
 }
 
-/// The keys under a note: one that waits, names refused.
+/// The keys under a note: work running, names refused.
 pub fn noted() -> Vec<(&'static str, Noted)> {
     let mut bottom = on(Tab::Files, renaming(NAME.len() - ".cia".len()));
     if let Bottom::Keyboard(board) = &mut bottom.body {
