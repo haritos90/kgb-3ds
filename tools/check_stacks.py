@@ -12,6 +12,7 @@ from collections import defaultdict
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import call_sites
 import cia_read
+import drops
 import elf_read
 import stack_rules
 
@@ -217,6 +218,7 @@ def analyze(
     max_frame=stack_rules.DEFAULT_MAX_FRAME,
     max_ratio=stack_rules.DEFAULT_MAX_RATIO,
     overhead=stack_rules.TRAMPOLINE_OVERHEAD,
+    tables=None,
 ):
     """Runs all stack-safety checks and returns `(errors, report_lines)`."""
     errors = []
@@ -254,10 +256,10 @@ def analyze(
             elif classified[1] is not None:
                 thread_roots.append((addr, classified[0], classified[1], name))
 
-    stack_dp = build_stack_dp(frames, calls, addr_to_name)
+    dropped = drops.Drops(funcs, addr_to_name, tables or {}, {root[0] for root in thread_roots})
     for addr, label, budget_key, name in thread_roots:
         budget = budgets[budget_key]
-        raw_depth, chain = worst_stack(addr, frames, calls, addr_to_name, stack_dp=stack_dp)
+        raw_depth, chain = worst_stack(addr, *dropped.graph(addr, frames, calls), addr_to_name)
         total = raw_depth + overhead
         limit = int(budget * max_ratio)
         pct = 100.0 * total / budget if budget else 0.0
@@ -344,6 +346,7 @@ def main(argv=None):
     routes = stack_rules.parse_route_handlers(os.path.join(args.root, "server/src/routes.rs"))
     sevenz = os.path.join(args.root, "server/src/archive/sevenz.rs")
 
+    tables = drops.read_tables(elf, funcs)
     errors, report = analyze(
         funcs=funcs,
         addr_to_name=addr_to_name,
@@ -358,11 +361,14 @@ def main(argv=None):
         max_frame=args.max_frame,
         max_ratio=args.max_ratio,
         overhead=args.overhead,
+        tables=tables,
     )
     if not funcs:
         errors.append("no functions parsed from ELF disassembly")
     elif sum(len(fn.direct_calls) for fn in funcs.values()) == 0:
         errors.append("no direct function calls parsed from ELF disassembly")
+    if not tables:
+        errors.append("no trait object's table found in the ELF")
     if "app::main" not in addr_to_name.values():
         errors.append("app::main symbol missing from ELF (stripped binary?)")
     if elf_stacksize is None:
