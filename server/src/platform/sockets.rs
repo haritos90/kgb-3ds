@@ -4,6 +4,7 @@ use std::io;
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::os::fd::RawFd;
 
+use crate::failure::Failure;
 use crate::net::waits::{Deadline, Wake};
 
 pub trait Sockets: Send + Sync {
@@ -13,7 +14,8 @@ pub trait Sockets: Send + Sync {
     }
     /// A listener whose connections get these buffers; zero keeps one.
     fn listen_sized(&self, port: u16, _receive: u32, _send: u32) -> io::Result<TcpListener> {
-        TcpListener::bind((self.listen_address(), port))
+        let bound = TcpListener::bind((self.listen_address(), port));
+        bound.map_err(|error| Failure::PortUnavailable.io_from(&error))
     }
     /// Options for an accepted connection.
     fn tune(&self, stream: &TcpStream);

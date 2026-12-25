@@ -24,7 +24,6 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::ctx::Runtime;
-use crate::failure::Failure;
 use crate::http::{Arrival, Connection, Deadlines};
 use crate::install::Installer;
 use crate::lock::{CondvarExt, LockExt};
@@ -134,8 +133,7 @@ fn bind(system: &dyn Sockets, io: Io, state: &State, port: u16) -> io::Result<Bo
             Err(error) => state.log(Note::sized_sockets_unavailable(&error)),
         }
     }
-    let listener =
-        TcpListener::bind((system.listen_address(), port)).map_err(|error| Failure::PortUnavailable.io_from(&error))?;
+    let listener = system.listen_sized(port, 0, 0)?;
     Ok(Bound { listener, is_sized: false })
 }
 /// Answers Bonjour when it is on and the address real.
