@@ -249,7 +249,7 @@ main[data-v="activity"] .dock, main[data-v="log"] .dock { height: auto; border-t
 .dock.min .dmin .i { transform: rotate(180deg) }
 main[data-v="activity"] .dmin, main[data-v="log"] .dmin { display: none }
 .db { flex: 1; min-height: 0; overflow: auto }
-.ar { display: grid; grid-template-columns: minmax(78px, auto) minmax(0, 1fr) 40px 172px 76px 140px 28px; align-items: center; gap: 0 10px; min-height: 28px; padding: 5px 8px 5px 12px; border-bottom: 1px solid color-mix(in srgb, var(--outline) 60%, transparent); white-space: nowrap; -webkit-touch-callout: none }
+.ar { display: grid; grid-template-columns: minmax(78px, auto) minmax(0, 1fr) 112px 172px 76px 140px 28px; align-items: center; gap: 0 10px; min-height: 28px; padding: 5px 8px 5px 12px; border-bottom: 1px solid color-mix(in srgb, var(--outline) 60%, transparent); white-space: nowrap; -webkit-touch-callout: none }
 .ar > * { min-width: 0; overflow: hidden; text-overflow: ellipsis }
 .ar .k { justify-self: start }
 .ju .k, .tag.ju { background: var(--upload-job) }
@@ -289,11 +289,13 @@ main[data-v="activity"] .dmin, main[data-v="log"] .dmin { display: none }
 .ua { display: inline-flex; gap: 4px; margin-left: 8px }
 .ua .b { height: 22px; padding: 0 8px; font-size: 12px }
 .ar .st { display: flex; align-items: center; gap: 6px; grid-column: 3 / -1; color: var(--muted-text) }
-.ar .st b { font-weight: 600 }
-.ar.ok .st b, .ar.ok .st .i { color: var(--success) }
+.end { padding: 0 8px; border-radius: 9px; background: var(--muted-text); color: var(--on-job); font-size: 11px; font-weight: 600; line-height: 18px; white-space: nowrap }
+.end.done { background: var(--success) }
+.end.warning { background: var(--warning) }
+.end.failed { background: var(--error) }
 .ar.f { background: color-mix(in srgb, var(--error) 6%, transparent) }
-.ar.f .st b, .ar.f .st .i, .ar.f .st .c { color: var(--error) }
-.ar.w .st b, .ar.w .st .i, .ar.w .st .c { color: var(--warning) }
+.ar.f .st .c { color: var(--error) }
+.ar.w .st .c { color: var(--warning) }
 .sh { display: flex; align-items: center; justify-content: space-between; height: 30px; padding: 10px 12px 0 }
 .de { display: flex; align-items: center; justify-content: center; height: 100%; min-height: 60px; color: var(--muted-text) }
 .ll { display: grid; grid-template-columns: 62px 72px minmax(0, 1fr); gap: 0 10px; padding: 1px 12px 1px 10px; border-left: 2px solid transparent; font-size: 12px; line-height: 19px }

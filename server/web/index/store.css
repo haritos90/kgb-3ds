@@ -22,7 +22,9 @@ main:not([data-v="store"]) #storeTools { display: none }
 .mk { display: grid; place-items: center; width: 16px; height: 16px; color: var(--accent) }
 .mk .i { width: 14px; height: 14px; stroke-width: 2 }
 .mk.installed { color: var(--success) }
-.mk.update { color: var(--warning) }
+.mk.update, .mk.title_missing, .mk.files_missing { color: var(--warning) }
+.tr { flex: none; color: var(--warning); font-weight: 600; white-space: nowrap }
+.nm .tr { font-size: 12px }
 .mk .dot { background: currentColor }
 .ib > .lbl { margin-top: 16px }
 .ab { margin-top: 6px; overflow-wrap: anywhere }

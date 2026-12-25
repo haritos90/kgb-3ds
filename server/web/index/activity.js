@@ -8,6 +8,7 @@ const ownItem = (j) => {
     name: live(j),
     done: j.done,
     total: j.size,
+    share: j.size && j.status !== "waiting" ? shareOf(j.done, j.size) : null,
     rate: j.status === "running" ? j.rate : null,
     eta: t?.eta ?? null,
     stalled: !!t?.eta_stalled,
@@ -18,6 +19,11 @@ const ownItem = (j) => {
     cancel: () => cancelJob(j),
   };
 };
+const stepWords = { download: T.job_downloading, unpack: T.job_unpacking, install: T.job_installing };
+const shareText = (a) => {
+  const share = a.share == null ? "" : fill(T.percent_small, count(a.share));
+  return a.step && share ? fill(T.job_step_share, a.step, share) : a.step || share;
+};
 const serverItem = (t) => ({
   key: "t" + t.id,
   kind: t.job,
@@ -26,10 +32,16 @@ const serverItem = (t) => ({
   done: t.done,
   total: t.total,
   bytes: t.bytes,
+  share: t.phase === "waiting" ? null : t.share,
+  step: t.step ? stepWords[t.step] : "",
+  // What follows has no size to count yet.
+  more: t.more_steps,
+  asking: t.asking,
+  warn: t.asking,
   rate: t.rate,
   eta: t.eta,
   stalled: !!t.eta_stalled,
-  note: t.phase === "waiting" ? (t.job === "queued" ? T.job_waiting : T.job_queued) : t.phase === "stopping" ? T.job_cancelling : t.eta_stalled ? T.job_stalled : "",
+  note: t.phase === "waiting" ? (t.job === "queued" ? T.job_waiting : T.job_queued) : t.phase === "stopping" ? T.job_cancelling : t.asking ? T.job_needs_answer : t.eta_stalled ? T.job_stalled : "",
   alert: installWarn(t),
   waiting: t.phase === "waiting",
   stopping: t.phase === "stopping",
@@ -92,8 +104,7 @@ const progress = (a) => {
 const activityRow = (key) => Object.values(activityItems()).flat().find((a) => a.key === key);
 const endWords = { done: T.job_ok, warning: T.job_warning, failed: T.job_failed, cancelled: T.job_cancelled };
 const endHtml = (a) =>
-  (a.ended === "cancelled" ? "" : icon(a.ended === "done" ? "check" : "warn")) +
-  `<b>${esc(endWords[a.ended])}</b>` +
+  `<b class="end ${a.ended}">${esc(endWords[a.ended])}</b>` +
   [a.size && size(a.size), a.cause, a.fix, a.old, a.save, a.kept].filter(Boolean).map((s, n) => `<span${n ? ' class="c"' : ""}>· ${esc(s)}</span>`).join("") +
   (a.undo
     ? `<span class="ua"><button class="b" data-a="undo" data-v="${a.undo}">${esc(T.action_undo)}</button>` +
@@ -141,7 +152,6 @@ function fillActivity(node, a) {
     if (node.dataset.html !== html) third.innerHTML = node.dataset.html = html;
     return;
   }
-  const p = a.total && !a.waiting ? percent(a.done, a.total) : null;
   node.classList.toggle("q", a.waiting);
   node.classList.toggle("warn", !!a.warn);
   const x = node.lastChild,
@@ -153,9 +163,9 @@ function fillActivity(node, a) {
     x.title = locked ? T.toast_console_only : "";
   }
   x.disabled = locked || !!a.stopping;
-  if (a.total) third.value = p || 0;
+  if (a.share != null || (a.waiting && a.total)) third.value = a.share || 0;
   else third.removeAttribute("value");
-  pc.textContent = p == null ? "" : fill(T.percent_small, count(p));
+  pc.textContent = a.asking ? "" : shareText(a);
   dn.textContent = a.waiting ? (a.total && a.bytes !== false ? size(a.total) : "") : progress(a);
   rt.textContent = a.waiting ? "" : speed(a.rate);
   et.textContent = a.note || T.fact_eta + " " + eta(a.eta);
@@ -184,8 +194,9 @@ function follow(list) {
 // The strip's time left: its running rows' longest.
 const stripLeft = (active) => {
   const running = active.filter((a) => !a.stopping);
+  if (running.some((a) => a.asking)) return T.job_needs_answer;
   if (running.some((a) => a.stalled)) return T.job_stalled;
-  const known = running.length && running.every((a) => a.eta != null);
+  const known = running.length && running.every((a) => a.eta != null && !a.more);
   return T.fact_eta + " " + eta(known ? Math.max(...running.map((a) => a.eta)) : null);
 };
 function renderActivity() {
@@ -198,16 +209,19 @@ function renderActivity() {
   if (!items.length && endedSeen != null && transfersSeen) items.push({ key: "-", none: true });
   sync($("acts"), items);
   activeNow = active.length + queued.length;
-  const sized = active.filter((a) => a.total && !a.waiting && a.bytes !== false),
+  // A script counts each step anew: beside others it is left out.
+  const lone = active.length === 1 ? active[0] : null,
+    sized = active.filter((a) => a.total && a.bytes !== false && (lone || !a.step)),
     total = sized.reduce((n, a) => n + a.total, 0),
     moved = sized.reduce((n, a) => n + a.done, 0),
     rate = active.reduce((n, a) => n + (a.rate || 0), 0),
-    p = total ? Math.round(percent(moved, total)) : 0;
+    share = lone ? lone.share : total ? shareOf(moved, total) : null,
+    told = shareText(lone || { share });
   $("agg").innerHTML = activeNow
-    ? `<progress max="100" value="${p}"></progress><b>${fill(T.percent_small, count(p))}</b><span>${size(moved)} / ${size(total)}</span>` +
+    ? `<progress max="100"${share == null ? "" : ` value="${share}"`}></progress><b>${esc(told)}</b><span>${size(moved)} / ${size(total)}</span>` +
       `<span>${speed(rate)}</span><span>${stripLeft(active)}</span>`
     : "";
-  document.title = total ? fill(T.percent_small, count(p)) + " · " + C.name : C.name;
+  document.title = told ? told + " · " + C.name : C.name;
   const word = planned(),
     chip = $("whenDone");
   chip.hidden = !activeNow && word === "nothing";

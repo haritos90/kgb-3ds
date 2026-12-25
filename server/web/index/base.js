@@ -121,6 +121,8 @@ const eta = (n) => {
   return h ? h + ":" + String(m).padStart(2, "0") + ":" + s : m + ":" + s;
 };
 const percent = (done, total) => Math.min(100, (100 * done) / total);
+// The most a running job tells; its end tells the rest.
+const shareOf = (done, total) => Math.min(99, Math.floor(percent(done, total)));
 const sum = (list) => list.reduce((n, r) => n + (r.size || 0), 0);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
 const icon = (id, cls = "") => `<svg class="i ${cls}" aria-hidden="true"><use href="#i-${id}"/></svg>`;

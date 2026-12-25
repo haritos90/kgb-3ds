@@ -36,7 +36,7 @@ const useRate = (i) => {
 };
 const meter = (part, whole) => `<progress max="100" value="${whole ? percent(part, whole) : 0}"></progress>`;
 const ghostSize = (j) =>
-  `<span class="sz">${meter(j.done, j.size)}${fill(T.percent_small, count(j.size ? percent(j.done, j.size) : 0))}</span>`;
+  `<span class="sz">${meter(j.done, j.size)}${fill(T.percent_small, count(j.size ? shareOf(j.done, j.size) : 0))}</span>`;
 const where = (p) => {
   const base = storeOf(p);
   return storeLabel(base) + " " + (p.slice(base === "/" ? 0 : base.length) || "/");
@@ -181,8 +181,8 @@ function jobCard(a) {
   const alert = a.alert ? kv(T.web_type_warning, `<span class="aw">${icon("warn")}${esc(a.alert)}</span>`) : "";
   return (
     head +
-    (a.total ? meter(a.waiting ? 0 : a.done, a.total) : "") +
-    `<dl class="kv">${alert}${kv(T.fact_done, progress(a))}${kv(T.fact_speed, speed(a.rate))}` +
+    (a.total ? meter(a.share || 0, 100) : "") +
+    `<dl class="kv">${alert}${a.step ? kv(T.fact_status, esc(a.step)) : ""}${kv(T.fact_done, progress(a))}${kv(T.fact_speed, speed(a.rate))}` +
     `${kv(T.fact_eta, esc(a.note || eta(a.eta)))}${at}</dl>`
   );
 }
@@ -235,6 +235,7 @@ const panes = {
     const kind = kindOf(t);
     const facts =
       kv(T.fact_type, esc(kind[2] || kind[1])) +
+      (readiness[t.state] ? kv(T.fact_status, troubleHtml(t.state)) : "") +
       kv(T.fact_title_id, `<span class="mono">${esc(t.id)}</span>`) +
       (t.product ? kv(T.web_product_code, `<span class="mono">${esc(t.product)}</span>`) : "") +
       kv(T.fact_version, esc(t.version_text)) +

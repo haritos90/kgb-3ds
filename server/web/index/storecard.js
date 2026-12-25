@@ -44,10 +44,18 @@ const storeAdded = (seconds) => (seconds ? dateText(new Date(seconds * 1000)) : 
 const storeVersion = (text) => String(text || "").replace(/^v(?=\d[\d.]*$)/i, "");
 const gameStanding = (g) =>
   g.installed ? T.store_standing_installed : g.found === false ? (storePlace().shown.answer.table ? T.store_standing_missing : T.store_standing_absent) : g.listed ? T.store_standing_listed : T.store_standing_absent;
-const storeStanding = (row) => (row.key ? appStandings[row.standing] : gameStanding(row));
+// What keeps a DS-type app from starting.
+const readiness = { title_missing: T.store_standing_no_title, files_missing: T.store_standing_no_files };
+const troubleOf = (row) => (readiness[row.state] ? row.state : "");
+const troubleHtml = (state) => `<span class="tr">${esc(readiness[state])}</span>`;
+const storeStanding = (row) => (row.key ? readiness[troubleOf(row)] || appStandings[row.standing] : gameStanding(row));
+const nameHtml = (row) => {
+  const name = mid(row.name || row.id);
+  return troubleOf(row) ? `<span class="nm">${name}${troubleHtml(troubleOf(row))}</span>` : name;
+};
 function storeMark(row) {
-  const is = row.standing || (row.installed ? "installed" : row.listed ? "listed" : ""),
-    ic = { installed: "check", update: "up", new: "dot", listed: "later" }[is];
+  const is = troubleOf(row) || row.standing || (row.installed ? "installed" : row.listed ? "listed" : ""),
+    ic = { installed: "check", title_missing: "warn", files_missing: "warn", update: "up", new: "dot", listed: "later" }[is];
   return ic ? `<span class="mk ${is}" role="img" aria-label="${esc(storeStanding(row))}">${ic === "dot" ? `<i class="dot"></i>` : icon(ic)}</span>` : "";
 }
 // Each column beside the name: its order, class, heading, cell.
@@ -194,7 +202,7 @@ function storeRows() {
       cell = ([, cls, , text], at) => `<td class="${cls}${at === fact ? " fact" : ""}">${row ? esc(text(row) || "") : ""}</td>`;
     html +=
       `<tr data-n="${n}" class="${isHere ? "cur" : ""}${row?.found === false ? " gone" : ""}" aria-selected="${isHere}">` +
-      `<td class="c-mk">${row ? storeMark(row) : ""}</td><td class="c-nm">${row ? mid(row.name || row.id) : ""}</td>${storeColumns[order].map(cell).join("")}</tr>`;
+      `<td class="c-mk">${row ? storeMark(row) : ""}</td><td class="c-nm">${row ? nameHtml(row) : ""}</td>${storeColumns[order].map(cell).join("")}</tr>`;
   }
   html += blank;
   if (html !== storeRowsHtml) body.innerHTML = storeRowsHtml = html;
@@ -210,7 +218,7 @@ const codeText = (text) => `<span class="mono">${esc(text)}</span>`;
 function appCard(a) {
   const about = a.description ? `<h3 class="lbl">${esc(T.fact_about)}</h3><p class="ab">${esc(a.description)}</p>` : "";
   return (
-    `<dl class="kv">${kv(T.fact_status, esc(storeStanding(a)))}${kv(T.release_latest, orDash(storeVersion(a.version)))}` +
+    `<dl class="kv">${kv(T.fact_status, troubleOf(a) ? troubleHtml(troubleOf(a)) : esc(storeStanding(a)))}${kv(T.release_latest, orDash(storeVersion(a.version)))}` +
     `${a.installed ? kv(T.release_installed, esc(storeVersion(a.installed))) : ""}${kv(T.release_released, orDash(storeDay(a.released)))}` +
     `${kv(T.fact_author, orDash(a.author))}${kv(T.fact_licence, orDash(a.licence))}` +
     `${kv(T.fact_stars, a.stars == null ? orDash("") : count(a.stars))}${kv(T.fact_categories, orDash(a.categories.map(capital).join(", ")))}` +
