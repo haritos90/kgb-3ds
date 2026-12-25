@@ -89,7 +89,8 @@ fn take_untold(sd: &dyn Fs) -> (Vec<Record>, Option<io::Error>) {
         Ok(bytes) => bytes,
         // Not the hook's: begun anew.
         Err(error) if error.kind() == ErrorKind::FileTooLarge => vec![0],
-        Err(_) => return (Vec::new(), None),
+        Err(error) if error.kind() == ErrorKind::NotFound => return (Vec::new(), None),
+        Err(error) => return (Vec::new(), Some(error)),
     };
     let mut records: Vec<Record> = kept.chunks(BYTES).filter_map(Record::read).collect();
     let is_new = |record: &&Record| record.panic().is_some_and(|panic| !panic.is_told);

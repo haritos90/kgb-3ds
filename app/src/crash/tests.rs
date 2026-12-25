@@ -187,6 +187,18 @@ fn a_panic_on_a_locked_card_is_told_once_it_is_unlocked() {
 }
 
 #[test]
+fn a_file_that_does_not_read_is_named_in_the_log() {
+    let sd = console("panics-unread");
+    panics("panics-unread", || panic!("whole"));
+    let slow = SlowFs::new(sd.sd.clone());
+    *slow.broken.locked() = Some(PANICS_FILE);
+    let unread: Arc<dyn Fs> = slow;
+    let found = told(&unread);
+    assert!(found.len() == 1 && found[0].starts_with("SAVE panics: "), "{found:?}");
+    assert_eq!(told(&sd).len(), 1, "told once it reads");
+}
+
+#[test]
 fn a_damaged_record_is_passed_over_and_goes() {
     let sd = console("panics-damaged");
     panics("panics-damaged", || panic!("whole"));
