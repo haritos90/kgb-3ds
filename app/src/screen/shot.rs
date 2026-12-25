@@ -3,6 +3,7 @@
 use std::io;
 use std::time::Instant;
 
+use server::card::Gathered;
 use server::config::Screenshots;
 use server::failure::{Failure, Fault};
 use server::paths;
@@ -72,7 +73,9 @@ fn save(
     let room = Room::plan(sd, state, held, 0)?;
     for (path, picture) in paths.iter().zip(pictures) {
         let mut file = room.open(sd, path, 0, bmp::file_bytes(picture))?;
-        bmp::write(picture, |strip| file.write(strip))?;
+        let mut gathered = Gathered::new(file.as_mut());
+        bmp::write(picture, |row| gathered.write(row))?;
+        gathered.finish()?;
         file.finish()?;
     }
     Ok(paths)

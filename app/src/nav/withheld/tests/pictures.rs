@@ -1,6 +1,7 @@
 //! What a saved picture holds, by whose keys took it.
 
 use server::config::{ReaderSize, Screenshots};
+use server::pump::BUFFER_SIZE;
 use server::time::Formats;
 use ui::Canvas;
 use ui::model::TextPage;
@@ -9,6 +10,7 @@ use super::*;
 use crate::nav::files::edit::tests::{in_nand, listed as in_files, pump};
 use crate::nav::withheld::starred::{Reads, star};
 use crate::remote::Source;
+use crate::tests::SpyFs;
 use crate::tests::glass::file_of;
 
 const FIRST: &str = "246810";
@@ -237,4 +239,20 @@ fn a_picture_waits_for_both_screens_and_never_reaches_the_glass_or_a_page() {
     assert!(matches!(state.watch(ask(), &|| true), Watch::Nothing), "nor does a page get it");
     screens.save_shot(&bench.app);
     assert!(taken(&bench).is_empty(), "one press, one picture");
+}
+
+#[test]
+fn a_picture_reaches_the_card_in_aligned_blocks() {
+    let mut bench = Bench::new("picture-aligned", None);
+    let spy = SpyFs::new(bench.app.sd.clone());
+    bench.app.sd = spy.clone();
+    let screens = bench.screens();
+    for (layout, files) in [(Screenshots::Merged, 1), (Screenshots::Apart, 2)] {
+        bench.app.update_settings(|settings| settings.screenshots = layout);
+        let before = spy.starts().len();
+        assert_eq!(shot(&bench, screens.clone(), Source::Console).len(), files);
+        let starts = spy.starts().split_off(before);
+        assert!(starts.iter().all(|start| start % BUFFER_SIZE == 0), "{layout:?}: {starts:?}");
+        assert!(starts.len() <= 6, "{layout:?}: {starts:?}");
+    }
 }

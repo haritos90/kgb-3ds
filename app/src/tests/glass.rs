@@ -30,7 +30,7 @@ pub fn digest(runs: &[(usize, &[u16])]) -> u64 {
 /// The file of a screenshot of both screens.
 pub fn file_of(top: &Canvas, bottom: &Canvas) -> Vec<u8> {
     let (picture, mut file) = (Picture::from_screens(top, bottom, MATTE).unwrap(), Vec::new());
-    bmp::write(&picture, |strip| file.write_all(strip)).unwrap();
+    bmp::write(&picture, |row| file.write_all(row)).unwrap();
     file
 }
 

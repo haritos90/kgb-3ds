@@ -1,4 +1,10 @@
+use std::io::{self, Read};
+
+use sha2::{Digest, Sha256};
+
 use super::*;
+use crate::card::gathered::tests::Kept;
+use crate::pump::BUFFER_SIZE;
 use crate::store::words::MOST_NAME_BYTES;
 
 pub(crate) mod swapped;
@@ -264,4 +270,30 @@ fn twilight_menu_gains_the_title_its_row_lacks() {
     assert_eq!(row_of("twilight menu++", "1A2B3"), [0x1_A2B3, title]);
     assert_eq!(row_of("TWiLight Menu++", "0004800453524C41"), [title]);
     assert_eq!(row_of("Sample", ""), [0_u64; 0]);
+}
+
+/// A body that arrives in pieces of these repeating sizes.
+struct Dripping<'a> {
+    left: &'a [u8],
+    sizes: std::iter::Cycle<std::slice::Iter<'a, usize>>,
+}
+
+impl Read for Dripping<'_> {
+    fn read(&mut self, into: &mut [u8]) -> io::Result<usize> {
+        let size = self.sizes.next().map_or(0, |size| into.len().min(*size));
+        self.left.read(&mut into[..size])
+    }
+}
+
+#[test]
+fn a_table_that_arrives_in_pieces_is_written_in_aligned_blocks() {
+    let bytes: Vec<u8> = (0..3 * BUFFER_SIZE + 9).map(|at| (at % 251) as u8).collect();
+    for sizes in [vec![16_384, 211, 5], vec![BUFFER_SIZE], vec![1_369]] {
+        let (mut body, mut file) = (Dripping { left: &bytes, sizes: sizes.iter().cycle() }, Kept::default());
+        let digest = signed::pour(&mut body, &mut file, bytes.len() as u64).unwrap();
+        assert!(file.bytes == bytes && digest == Sha256::digest(&bytes)[..], "{sizes:?}");
+        assert_eq!(file.starts, [0, 1, 2, 3].map(|block| block * BUFFER_SIZE), "{sizes:?}");
+    }
+    let mut body = Dripping { left: &bytes, sizes: [1_369].iter().cycle() };
+    assert!(signed::pour(&mut body, &mut Kept::default(), bytes.len() as u64 - 1).is_err(), "too large");
 }

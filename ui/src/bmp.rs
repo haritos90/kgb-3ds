@@ -17,8 +17,6 @@ const ROW_ALIGN: usize = 4;
 const UNCOMPRESSED: u32 = 0;
 /// About 72 pixels to the inch.
 const PIXELS_PER_METRE: u32 = 2835;
-/// The most rows held in memory to be written.
-const STRIP_ROWS: usize = 32;
 
 fn stride(width: usize) -> usize {
     (width * PIXEL_BYTES).next_multiple_of(ROW_ALIGN)
@@ -43,24 +41,21 @@ fn header(picture: &Picture) -> Vec<u8> {
     [b"BM".to_vec(), words(&file), words(&size), layout, words(&info)].concat()
 }
 
-/// Gives `write` the file of `picture` in strips, bottom first.
+/// Gives `write` the file row by row, bottom first.
 pub fn write(picture: &Picture, mut write: impl FnMut(&[u8]) -> io::Result<()>) -> io::Result<()> {
     let padding = [0; ROW_ALIGN - 1];
     let pad = stride(picture.width) - picture.width * PIXEL_BYTES;
-    let mut strip = Vec::new();
-    strip.try_reserve_exact(HEADER_BYTES as usize + STRIP_ROWS * stride(picture.width))?;
-    strip.extend_from_slice(&header(picture));
-    let mut rows = picture.rows().rev().peekable();
-    while rows.peek().is_some() {
-        for row in rows.by_ref().take(STRIP_ROWS) {
-            for pixel in row {
-                let (red, green, blue) = unpack(*pixel);
-                strip.extend_from_slice(&[blue as u8, green as u8, red as u8]);
-            }
-            strip.extend_from_slice(&padding[..pad]);
+    write(&header(picture))?;
+    let mut line = Vec::new();
+    line.try_reserve_exact(stride(picture.width))?;
+    for row in picture.rows().rev() {
+        line.clear();
+        for pixel in row {
+            let (red, green, blue) = unpack(*pixel);
+            line.extend_from_slice(&[blue as u8, green as u8, red as u8]);
         }
-        write(&strip)?;
-        strip.clear();
+        line.extend_from_slice(&padding[..pad]);
+        write(&line)?;
     }
     Ok(())
 }
@@ -83,9 +78,9 @@ mod tests {
     /// The file, and the longest block it was written in.
     fn written(picture: &Picture) -> (Vec<u8>, usize) {
         let (mut file, mut longest) = (Vec::new(), 0);
-        write(picture, |strip| {
-            file.extend_from_slice(strip);
-            longest = longest.max(strip.len());
+        write(picture, |row| {
+            file.extend_from_slice(row);
+            longest = longest.max(row.len());
             Ok(())
         })
         .unwrap();
@@ -100,7 +95,7 @@ mod tests {
             let (file, longest) = written(&picture);
             assert_eq!(file.len() as u64, file_bytes(&picture), "{width} by {height}");
             assert_eq!(decode(&file, 0).unwrap(), picture, "{width} by {height}");
-            assert!(longest <= 54 + 32 * 1200, "{longest} bytes in one block");
+            assert!(longest <= 1200, "{longest} bytes at once");
         }
         let (file, _) = written(&picture(3, 2));
         assert_eq!(file.len(), 54 + 2 * 12);

@@ -1,11 +1,16 @@
 //! Helpers over the card's file system.
 
+mod blocks;
 pub mod former;
+pub(crate) mod gathered;
 
 use std::io;
 use std::iter;
 use std::sync::Mutex;
 
+pub(crate) use blocks::Running;
+pub use blocks::{BUFFER_SIZE, Buffer};
+pub use gathered::Gathered;
 use sha2::{Digest, Sha256};
 
 use crate::bytes;
@@ -327,7 +332,13 @@ pub fn write_part(fs: &dyn Fs, path: &str, pieces: &[&[u8]]) -> io::Result<Strin
     let part = part_path(path);
     let size = pieces.iter().map(|piece| piece.len() as u64).sum();
     let mut file = fs.create(&part, Some(size))?;
-    pieces.iter().try_for_each(|piece| file.write(piece))?;
+    if let [whole] = pieces {
+        file.write(whole)?;
+    } else {
+        let mut gathered = Gathered::new(file.as_mut());
+        pieces.iter().try_for_each(|piece| gathered.write(piece))?;
+        gathered.finish()?;
+    }
     file.finish()?;
     Ok(part)
 }

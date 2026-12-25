@@ -148,7 +148,7 @@ pub(super) fn shot() -> &'static Shot {
     SHOT.get_or_init(|| {
         let mut file = Vec::new();
         let picture = Picture::from_screens(&hills(), &rooms(), MATTE).unwrap();
-        bmp::write(&picture, |strip| file.write_all(strip)).unwrap();
+        bmp::write(&picture, |row| file.write_all(row)).unwrap();
         let decoded = || ui::picture::decode(&file, MATTE).unwrap();
         let screens = decoded().into_screens().unwrap();
         Shot { top: screens.top, bottom: screens.bottom, fitted: decoded().fit(400, 240, MATTE).into() }

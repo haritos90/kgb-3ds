@@ -11,7 +11,7 @@ use crate::bytes::hex;
 use crate::card::{self, app_path, dirs, read_capped};
 use crate::failure::{self, Fault};
 use crate::net::anchors::floor::Floor;
-use crate::platform::Fs;
+use crate::platform::{FileWrite, Fs};
 use crate::pump::Buffer;
 use crate::signature::{Key, SIGNATURE_BYTES, signature_path};
 
@@ -178,19 +178,35 @@ fn write(fs: &dyn Fs, path: &str, bytes: &[u8]) -> Result<(), Failure> {
 pub(super) fn receive(fs: &dyn Fs, part: &str, most: u64, body: &mut dyn Read) -> Result<Vec<u8>, Failure> {
     card::ensure_dirs(fs, dirs::APP).map_err(not_saved)?;
     let mut file = fs.create(part, None).map_err(not_saved)?;
-    let (mut sha, mut buffer, mut left) = (Sha256::new(), Buffer::default(), most);
+    let digest = pour(body, file.as_mut(), most)?;
+    file.finish().map_err(not_saved)?;
+    Ok(digest)
+}
+
+/// Writes up to `most` bytes in whole blocks; their SHA-256.
+pub(super) fn pour(body: &mut dyn Read, file: &mut dyn FileWrite, most: u64) -> Result<Vec<u8>, Failure> {
+    let (mut sha, mut buffer, mut held, mut left) = (Sha256::new(), Buffer::default(), 0, most);
+    let mut keep = |bytes: &[u8]| {
+        sha.update(bytes);
+        file.write(bytes).map_err(not_saved)
+    };
     loop {
-        let n = match body.read(&mut buffer) {
+        let n = match body.read(&mut buffer[held..]) {
             Ok(0) => break,
             Ok(n) => n,
             Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
             Err(error) => return Err(Failure::of_source(&error)),
         };
         left = left.checked_sub(n as u64).ok_or_else(|| Failure::Unreadable(failure::Failure::ReplyTooLarge.into()))?;
-        sha.update(&buffer[..n]);
-        file.write(&buffer[..n]).map_err(not_saved)?;
+        held += n;
+        if held == buffer.len() {
+            keep(&buffer)?;
+            held = 0;
+        }
     }
-    file.finish().map_err(not_saved)?;
+    if held > 0 {
+        keep(&buffer[..held])?;
+    }
     Ok(sha.finalize().to_vec())
 }
 

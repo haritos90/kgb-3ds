@@ -1,13 +1,10 @@
 //! Moves bytes between sockets, the card and the title manager.
 
 use std::io::{self, Read};
-use std::ops::{Deref, DerefMut};
-use std::sync::Mutex;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
+use crate::card::Running;
 use crate::failure::Failure;
-use crate::lock::LockExt;
-use crate::platform::{FileRead, FileWrite, InstallSink, MEASURED_IO};
+use crate::platform::{FileRead, FileWrite, InstallSink};
 use crate::state::Transfer;
 
 mod budget;
@@ -15,61 +12,10 @@ mod download;
 mod handoff;
 mod upload;
 
+pub use crate::card::{BUFFER_SIZE, Buffer};
 pub use budget::{Budget, LEAST_BLOCKS, Share};
 pub use download::{digest, download};
 pub use upload::{upload, upload_prefixed};
-
-pub const BUFFER_SIZE: usize = 128 * 1024;
-/// Spare buffers kept while a transfer runs: two uploads'.
-const POOLED_BUFFERS: usize = 2 * (MEASURED_IO.queue as usize + 2);
-/// Spare buffers kept while none runs.
-const IDLE_BUFFERS: usize = 1;
-
-static POOL: Mutex<Vec<Vec<u8>>> = Mutex::new(Vec::new());
-static RUNNING: AtomicUsize = AtomicUsize::new(0);
-
-/// A running transfer; the last to end trims the pool.
-struct Running;
-impl Running {
-    fn start() -> Self {
-        RUNNING.fetch_add(1, Ordering::AcqRel);
-        Self
-    }
-}
-impl Drop for Running {
-    fn drop(&mut self) {
-        if RUNNING.fetch_sub(1, Ordering::AcqRel) == 1 {
-            POOL.locked().truncate(IDLE_BUFFERS);
-        }
-    }
-}
-
-pub struct Buffer(Vec<u8>);
-impl Default for Buffer {
-    fn default() -> Self {
-        Self(POOL.locked().pop().unwrap_or_else(|| vec![0; BUFFER_SIZE]))
-    }
-}
-impl Deref for Buffer {
-    type Target = [u8];
-    fn deref(&self) -> &[u8] {
-        &self.0
-    }
-}
-impl DerefMut for Buffer {
-    fn deref_mut(&mut self) -> &mut [u8] {
-        &mut self.0
-    }
-}
-impl Drop for Buffer {
-    fn drop(&mut self) {
-        let mut pool = POOL.locked();
-        let kept = if RUNNING.load(Ordering::Acquire) > 0 { POOLED_BUFFERS } else { IDLE_BUFFERS };
-        if pool.len() < kept {
-            pool.push(std::mem::take(&mut self.0));
-        }
-    }
-}
 
 /// A block passed between a transfer's threads.
 struct Block {
@@ -169,10 +115,11 @@ mod tests {
     use super::*;
     use crate::config::Settings;
     use crate::host::HostSystem;
+    use crate::lock::LockExt;
     use crate::platform::{Pacing, Role, Threads, Worker};
     use crate::state::{Kind, Reach, State};
-    use std::sync::Arc;
-    use std::sync::atomic::Ordering;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, Mutex};
 
     struct TestSystem {
         is_inline: bool,

@@ -47,15 +47,39 @@ struct PauseHook {
     gate: Arc<Mutex<()>>,
 }
 
+/// A new file that notes where each write starts.
+struct SpyFile {
+    inner: Box<dyn FileWrite>,
+    at: usize,
+    starts: Arc<Mutex<Vec<usize>>>,
+}
+
+impl FileWrite for SpyFile {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<()> {
+        self.starts.locked().push(self.at);
+        self.at += bytes.len();
+        self.inner.write(bytes)
+    }
+
+    fn sync(&mut self) -> io::Result<()> {
+        self.inner.sync()
+    }
+
+    fn finish(self: Box<Self>) -> io::Result<()> {
+        self.inner.finish()
+    }
+}
+
 pub struct SpyFs {
     inner: Arc<dyn Fs>,
     calls: Mutex<Vec<FsCall>>,
+    starts: Arc<Mutex<Vec<usize>>>,
     pause: Mutex<Option<PauseHook>>,
 }
 
 impl SpyFs {
     pub fn new(inner: Arc<dyn Fs>) -> Arc<SpyFs> {
-        Arc::new(SpyFs { inner, calls: Mutex::default(), pause: Mutex::default() })
+        Arc::new(SpyFs { inner, calls: Mutex::default(), starts: Arc::default(), pause: Mutex::default() })
     }
 
     /// Blocks calls matching `(op, path)` until `gate` unlocks.
@@ -71,6 +95,11 @@ impl SpyFs {
 
     pub fn calls(&self) -> Vec<FsCall> {
         self.calls.locked().clone()
+    }
+
+    /// Where in its new file each write started.
+    pub fn starts(&self) -> Vec<usize> {
+        self.starts.locked().clone()
     }
 
     fn note(&self, op: &'static str, path: &str) {
@@ -106,7 +135,8 @@ impl Fs for SpyFs {
 
     fn create(&self, path: &str, size: Option<u64>) -> io::Result<Box<dyn FileWrite>> {
         self.note("create", path);
-        self.inner.create(path, size)
+        let inner = self.inner.create(path, size)?;
+        Ok(Box::new(SpyFile { inner, at: 0, starts: self.starts.clone() }))
     }
 
     fn append(&self, path: &str, size: Option<u64>) -> io::Result<Box<dyn FileWrite>> {
