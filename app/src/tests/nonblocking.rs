@@ -202,7 +202,6 @@ fn ui_tour_runs_without_blocking_main_thread() {
     started::note(bench.app.sd.as_ref(), jump.clone());
     let handoff = Arc::new(Handoff { parameter: Vec::new(), hmac: [0u8; HMAC_BYTES] });
     bench.app.noted_jumps.keep(handoff.clone(), jump);
-    let mut proof = Proof::begin(&bench.app);
     let mut lights = Lights::starting(Instant::now());
     let mut meter = Meter::default();
 
@@ -210,6 +209,7 @@ fn ui_tour_runs_without_blocking_main_thread() {
     bench.fake.guard.arm();
 
     // Core tick, status space/battery, meter, proof and lights.
+    let mut proof = Proof::begin(&bench.app);
     bench.app.tick(false);
     bench.app.tick_done(Instant::now());
     bench.view.status.sample_network(bench.app.plat.as_ref(), true);

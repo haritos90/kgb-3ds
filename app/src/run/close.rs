@@ -19,7 +19,7 @@ impl Loop {
         let deadline = Instant::now() + CLOSE_WAIT;
         loop {
             let now = Instant::now();
-            let is_settling = self.app.is_settling() || self.proof.is_settling() || self.plat.is_dismissing(now);
+            let is_settling = self.app.is_settling() || self.plat.is_dismissing(now);
             if !is_settling || now >= deadline {
                 break;
             }
@@ -59,7 +59,6 @@ impl Loop {
         self.plat.order_speed(true);
         self.beacon.stop(&self.app);
         self.nav.apply(&mut self.app);
-        self.proof.finish(&self.app);
         plat::HOME.close();
         plat::close_sound();
         self.app.shut_down();

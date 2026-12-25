@@ -1,22 +1,13 @@
-//! Whether sized socket buffers work on this console.
+//! Whether sized socket buffers work in this run.
 
-use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
-use server::card;
 use server::config::Settings;
-use server::lock::LockExt;
-use server::net::Server;
-use server::platform::{Io, MEASURED_IO, Worker};
+use server::platform::{Io, MEASURED_IO};
 use server::state::Note;
-use server::storage::NET_FILE;
 
 use crate::app::App;
-use crate::nav::Lane;
-
-/// Unanswered runs after which sized sockets are given up.
-const MISSES_ALLOWED: u32 = 2;
-/// More is no verdict.
-const VERDICT_BYTES_MAX: u64 = 16;
+use crate::period::{POLL, UNHEARD_MOST};
 
 /// The pacing for plain 8 KiB sockets.
 fn plain_io() -> Io {
@@ -24,64 +15,42 @@ fn plain_io() -> Io {
     Io { read_max: 0x20000, write_max: 0x20000, read_pause_ms: 0, write_pause_ms: 0, ..sizes }
 }
 
-/// Which sockets this console gets.
+/// Which sockets this run listens with, and why.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Sockets {
-    /// Sized buffers, until proven bad.
-    Sized,
-    /// Sized buffers failed here.
+    /// Sized; no request came through them yet.
+    Untried,
+    /// Sized; a request came, so they stay.
+    Proven,
+    /// Plain: the sized ones let no request through.
     Plain,
 }
 
-/// Which verdict a background write recorded.
-#[derive(Clone, Copy)]
-enum Verdict {
-    Done,
-    Counted,
-}
-
-/// Verdict state shared with background writes.
-#[derive(Clone, Copy, Default)]
-struct Written {
-    is_counted: bool,
-    is_done: bool,
+/// How long a connected client has gone unheard.
+struct Silence {
+    length: Duration,
+    /// The poll that counted last.
+    counted: Instant,
 }
 
 /// Follows sized sockets until a request proves them.
 pub struct Proof {
-    misses: u32,
     sockets: Sockets,
+    /// Whether the last listener got sized buffers.
+    is_sized: bool,
     /// Debug is on, so kept trial pacing is in force.
     is_trying: bool,
-    /// Writes verdicts to the card off-thread.
-    writing: Lane<()>,
-    /// Serializes verdict writes and tracks completed outcomes.
-    written: Arc<Mutex<Written>>,
+    /// Counted from the listener's first client on.
+    silence: Option<Silence>,
 }
 
 impl Proof {
-    /// Sets the pacing; a bad verdict means plain sockets.
+    /// Every run starts sized, whatever became of the last.
     pub fn begin(app: &App) -> Proof {
-        let verdict = card::read_kept(app.sd.as_ref(), NET_FILE, VERDICT_BYTES_MAX).unwrap_or_default();
-        let verdict = String::from_utf8_lossy(&verdict).trim().to_string();
-        let misses = verdict.parse().unwrap_or(0);
-        let is_bad = verdict == "bad" || misses >= MISSES_ALLOWED;
         let settings = app.state.settings();
-        let sockets = if is_bad { Sockets::Plain } else { Sockets::Sized };
-        let written = Written { is_counted: false, is_done: verdict == "ok" || is_bad };
-        let proof = Proof {
-            misses,
-            sockets,
-            is_trying: settings.is_debug,
-            writing: Lane::default(),
-            written: Arc::new(Mutex::new(written)),
-        };
+        let proof = Proof { sockets: Sockets::Untried, is_sized: false, is_trying: settings.is_debug, silence: None };
         app.plat.set_io(proof.pacing(&settings));
         app.plat.clear_relisten();
-        if is_bad {
-            app.state.log_err(card::write_whole(app.sd.as_ref(), NET_FILE, b"bad"), Note::socket_verdict_not_saved);
-            app.state.log(Note::plain_sockets());
-        }
         proof
     }
 
@@ -94,111 +63,132 @@ impl Proof {
         }
     }
 
-    /// Plain after a bad verdict, kept while trying, else measured.
+    /// Plain once given up, kept while trying, else measured.
     fn pacing(&self, settings: &Settings) -> Io {
         match (self.sockets, self.is_trying) {
             (Sockets::Plain, _) => plain_io(),
-            (Sockets::Sized, true) => settings.io,
-            (Sockets::Sized, false) => MEASURED_IO,
+            (Sockets::Untried | Sockets::Proven, true) => settings.io,
+            (Sockets::Untried | Sockets::Proven, false) => MEASURED_IO,
         }
     }
 
-    /// Whether a verdict write is still running.
-    pub fn is_settling(&self) -> bool {
-        self.writing.take();
-        !self.writing.is_free()
-    }
-
-    /// Records the next verdict off the screen thread.
+    /// Asks for plain sockets once a client stays unheard.
     pub fn judge(&mut self, app: &App) {
-        self.writing.take();
-        if app.server.as_ref().is_some_and(Server::is_sized) {
-            self.judge_sized(app);
+        // Taken at every poll, so none counts for another listener.
+        let (has_accepted, has_heard) = (app.state.take_accepted(), app.state.take_heard());
+        if let Some(server) = &app.server {
+            self.is_sized = server.is_sized();
+        }
+        if self.sockets != Sockets::Untried || !self.is_sized {
+            return;
+        }
+        if has_heard {
+            self.sockets = Sockets::Proven;
+        } else if app.server.is_none() {
+            self.silence = None;
+        } else if self.is_silent(has_accepted, app.state.now()) {
+            self.sockets = Sockets::Plain;
+            app.plat.set_io(plain_io());
+            app.state.log(Note::plain_sockets());
         }
     }
 
-    fn judge_sized(&mut self, app: &App) {
-        self.writing.take();
-        if !self.writing.is_free() {
-            return;
-        }
-        let state = *self.written.locked();
-        if state.is_done {
-            return;
-        }
-        let (verdict, bytes) = if app.state.has_heard() {
-            (Verdict::Done, b"ok".to_vec())
-        } else if !state.is_counted && app.state.has_accepted() {
-            (Verdict::Counted, (self.misses + 1).to_string().into_bytes())
-        } else {
-            return;
+    /// Whether a client has gone unheard for too long.
+    fn is_silent(&mut self, has_accepted: bool, now: Instant) -> bool {
+        let Some(silence) = &mut self.silence else {
+            self.silence = has_accepted.then_some(Silence { length: Duration::ZERO, counted: now });
+            return false;
         };
-        let (sd, written) = (app.sd.clone(), self.written.clone());
-        self.writing.start_as(app, Worker::Keep, move || {
-            let mut state = written.locked();
-            let already = match verdict {
-                Verdict::Done => state.is_done,
-                Verdict::Counted => state.is_done || state.is_counted,
-            };
-            if already {
-                return;
-            }
-            if card::write_whole(sd.as_ref(), NET_FILE, &bytes).is_ok() {
-                match verdict {
-                    Verdict::Done => state.is_done = true,
-                    Verdict::Counted => state.is_counted = true,
-                }
-            }
-        });
-        self.writing.take();
-    }
-
-    /// Writes any remaining verdict before exit.
-    pub fn finish(&mut self, app: &App) {
-        if app.server.as_ref().is_some_and(Server::is_sized) {
-            self.finish_sized(app);
-        } else {
-            drop(self.written.locked());
-            self.writing.take();
-        }
-    }
-
-    fn finish_sized(&mut self, app: &App) {
-        {
-            let mut state = self.written.locked();
-            if !state.is_done {
-                if app.state.has_heard() {
-                    state.is_done = card::write_whole(app.sd.as_ref(), NET_FILE, b"ok").is_ok();
-                } else if !state.is_counted && app.state.has_accepted() {
-                    let misses = (self.misses + 1).to_string();
-                    state.is_counted = card::write_whole(app.sd.as_ref(), NET_FILE, misses.as_bytes()).is_ok();
-                }
-            }
-        }
-        self.writing.take();
+        // Time behind HOME passes without polls and counts as one.
+        silence.length += now.saturating_duration_since(silence.counted).min(POLL);
+        silence.counted = now;
+        silence.length >= UNHEARD_MOST
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::Ordering;
+    use std::sync::Arc;
 
-    use server::card::dirs;
-    use server::time::Formats;
+    use server::host::HostSystem;
+    use server::net::Server;
+    use server::platform::{Fs, Pacing};
 
     use super::*;
-    use crate::tests::{Bench, Fake, SlowFs, answered, card as fresh, wait_until};
-    use crate::whole::FsExt;
+    use crate::tests::{Bench, Fake, answered, card};
 
-    fn setup(name: &str) -> (Arc<SlowFs>, Bench, Proof) {
-        let raw = fresh(name);
-        raw.mkdirs(dirs::APP).unwrap();
-        answered().save(raw.as_ref(), Formats::default()).unwrap();
-        let slow = SlowFs::new(raw);
-        let bench = Bench::on_fake(slow.clone(), Fake::new());
-        let proof = Proof::begin(&bench.app);
-        bench.fake.lanes_apart.store(true, Ordering::Relaxed);
-        (slow, bench, proof)
+    /// Long past every limit here.
+    const MANY: u32 = 60;
+
+    /// One start of the app, its clock held between polls.
+    struct Run {
+        bench: Bench,
+        proof: Proof,
+    }
+
+    impl Run {
+        fn new(name: &str) -> Run {
+            Run::on(card(name), &answered())
+        }
+
+        fn on(sd: Arc<dyn Fs>, settings: &Settings) -> Run {
+            let bench = Bench::on_card(sd, settings, Fake::new());
+            bench.hold_clock();
+            let proof = Proof::begin(&bench.app);
+            let mut run = Run { bench, proof };
+            run.listen();
+            run
+        }
+
+        /// Opens the listener the pacing in force asks for.
+        fn listen(&mut self) {
+            let system = HostSystem::default();
+            system.set_io(self.io());
+            let app = &mut self.bench.app;
+            let installer = app.installer().unwrap();
+            let server = Server::start(Arc::new(system), app.storages.clone(), app.state.clone(), installer, 0);
+            app.server = Some(server.unwrap());
+        }
+
+        /// Closes the listener, unseen until the next poll.
+        fn close(&mut self) {
+            self.bench.app.server = None;
+        }
+
+        fn connect(&self) {
+            self.bench.app.state.note_accepted();
+        }
+
+        fn ask(&self) {
+            self.bench.app.state.note_heard();
+        }
+
+        fn poll_after(&mut self, pause: Duration) {
+            let state = &self.bench.app.state;
+            state.hold_clock(Some(state.now() + pause));
+            self.proof.judge(&self.bench.app);
+        }
+
+        fn poll(&mut self, times: u32) {
+            (0..times).for_each(|_| self.poll_after(POLL));
+        }
+
+        fn io(&self) -> Io {
+            self.bench.fake.io()
+        }
+
+        /// How often the log says the sockets became plain.
+        fn fallbacks(&self) -> usize {
+            let is_plain = |text: &str| text.starts_with("USE plain sockets");
+            self.bench.app.state.with_log_since(0, |fresh| {
+                fresh.lines.filter(|line| is_plain(&line.text(ui::Language::DEFAULT.locale()))).count()
+            })
+        }
+    }
+
+    /// The polls a silent client gets before the fallback.
+    fn patience() -> u32 {
+        (UNHEARD_MOST.as_secs() / POLL.as_secs()) as u32
     }
 
     #[test]
@@ -208,79 +198,124 @@ mod tests {
     }
 
     #[test]
-    fn a_verdict_of_a_wrong_size_counts_as_none() {
-        let sd = fresh("trial-verdict-size");
-        sd.mkdirs(dirs::APP).unwrap();
-        for (length, sockets) in [(3, Sockets::Plain), (0x8000, Sockets::Sized)] {
-            sd.write_all(NET_FILE, format!("{:length$}", "bad").as_bytes()).unwrap();
-            let proof = Proof::begin(&Bench::on(sd.clone()).app);
-            assert_eq!(proof.sockets, sockets, "{length} bytes");
+    fn a_client_heard_at_once_keeps_the_sized_sockets_for_the_run() {
+        let mut run = Run::new("trial-heard");
+        run.connect();
+        run.ask();
+        run.poll(1);
+        // A later client that says nothing changes no more.
+        run.connect();
+        run.poll(MANY);
+        assert_eq!((run.io(), run.fallbacks()), (MEASURED_IO, 0));
+    }
+
+    #[test]
+    fn a_silent_client_brings_plain_sockets_at_the_limit_and_not_before() {
+        let mut run = Run::new("trial-silent");
+        run.poll(MANY);
+        assert_eq!(run.io(), MEASURED_IO, "nobody connected");
+        run.connect();
+        run.poll(patience());
+        assert_eq!((run.io(), run.fallbacks()), (MEASURED_IO, 0), "before the limit");
+        run.poll(1);
+        assert_eq!((run.io(), run.fallbacks()), (plain_io(), 1), "at the limit");
+        run.close();
+        run.poll(1);
+        run.listen();
+        assert!(!run.bench.app.server.as_ref().unwrap().is_sized());
+        run.connect();
+        run.poll(MANY);
+        assert_eq!((run.io(), run.fallbacks()), (plain_io(), 1), "for the rest of the run");
+    }
+
+    #[test]
+    fn a_request_just_before_the_limit_is_in_time() {
+        let mut run = Run::new("trial-in-time");
+        run.connect();
+        run.poll(patience());
+        run.ask();
+        run.poll(MANY);
+        assert_eq!((run.io(), run.fallbacks()), (MEASURED_IO, 0));
+    }
+
+    #[test]
+    fn the_start_after_a_fallback_is_sized_again() {
+        let sd = card("trial-next-start");
+        for start in 1..=3 {
+            let mut run = Run::on(sd.clone(), &answered());
+            assert_eq!(run.io(), MEASURED_IO, "start {start}");
+            assert!(run.bench.app.server.as_ref().unwrap().is_sized(), "start {start}");
+            run.connect();
+            run.poll(MANY);
+            assert_eq!(run.io(), plain_io(), "start {start}");
         }
     }
 
     #[test]
-    fn a_verdict_a_stopped_write_set_aside_is_found() {
-        let (slow, bench, _) = setup("trial-stopped-write");
-        card::write_whole(slow.as_ref(), NET_FILE, b"bad").unwrap();
-        bench.app.sd.rename(NET_FILE, &card::aside_path(NET_FILE)).unwrap();
-        assert_eq!(Proof::begin(&bench.app).sockets, Sockets::Plain);
+    fn a_client_counts_only_while_its_listener_is_open() {
+        let mut run = Run::new("trial-closed");
+        run.connect();
+        run.poll(patience());
+        run.close();
+        run.poll(1);
+        run.listen();
+        run.poll(MANY);
+        assert_eq!(run.io(), MEASURED_IO, "counted before the close");
+        run.connect();
+        run.close();
+        run.poll(1);
+        run.listen();
+        run.poll(MANY);
+        assert_eq!(run.io(), MEASURED_IO, "connected as it closed");
     }
 
     #[test]
-    fn judge_writes_verdict_off_thread_without_blocking() {
-        let (slow, bench, mut proof) = setup("trial-async-judge");
-        bench.app.state.note_heard();
-        slow.write_gate.close();
-        let before = slow.write_gate.calls();
-
-        proof.judge_sized(&bench.app);
-        wait_until(|| slow.write_gate.calls() == before + 1, "verdict write never started");
-        // Overlapping judge calls while writing do not spawn again.
-        proof.judge_sized(&bench.app);
-        assert_eq!(slow.write_gate.calls(), before + 1);
-        assert!(proof.is_settling());
-
-        slow.write_gate.release();
-        wait_until(|| !proof.is_settling(), "verdict write never finished");
-        assert!(proof.written.locked().is_done);
-        assert_eq!(slow.read_all(NET_FILE).unwrap(), b"ok");
+    fn a_request_heard_as_the_listener_closed_still_proves_it() {
+        let mut run = Run::new("trial-heard-closing");
+        run.connect();
+        run.poll(1);
+        run.ask();
+        run.close();
+        run.poll(1);
+        run.listen();
+        run.connect();
+        run.poll(MANY);
+        assert_eq!(run.io(), MEASURED_IO);
     }
 
     #[test]
-    fn finish_waits_for_in_flight_counted_write_and_records_ok() {
-        let (slow, bench, mut proof) = setup("trial-finish-counted");
-        bench.app.state.note_accepted();
-        slow.write_gate.close();
-        let before = slow.write_gate.calls();
-
-        proof.judge_sized(&bench.app);
-        wait_until(|| slow.write_gate.calls() == before + 1, "counted write never started");
-        bench.app.state.note_heard();
-
-        assert!(slow.write_gate.holds(|| proof.finish_sized(&bench.app)), "finish did not wait for counted write");
-        wait_until(|| !proof.is_settling(), "verdict worker never settled");
-        assert!(proof.written.locked().is_done);
-        assert_eq!(slow.write_gate.calls(), before + 2);
-        assert_eq!(slow.read_all(NET_FILE).unwrap(), b"ok");
+    fn time_without_polls_counts_as_one_of_them() {
+        let mut run = Run::new("trial-away");
+        run.connect();
+        run.poll(1);
+        run.poll_after(Duration::from_hours(1));
+        run.poll(patience() - 2);
+        assert_eq!(run.io(), MEASURED_IO, "an hour behind HOME");
+        run.poll(1);
+        assert_eq!(run.io(), plain_io());
     }
 
     #[test]
-    fn finish_waits_for_in_flight_done_write_before_returning() {
-        let (slow, bench, mut proof) = setup("trial-finish-done");
-        bench.app.state.note_heard();
-        slow.write_gate.close();
-        let before = slow.write_gate.calls();
+    fn a_debug_trial_of_plain_sockets_is_not_judged() {
+        let io = Io { read_max: 0x4000, ..plain_io() };
+        let mut run = Run::on(card("trial-debug-plain"), &Settings { is_debug: true, io, ..answered() });
+        run.connect();
+        run.poll(MANY);
+        assert_eq!((run.io(), run.fallbacks()), (io, 0));
+    }
 
-        proof.judge_sized(&bench.app);
-        wait_until(|| slow.write_gate.calls() == before + 1, "done write never started");
-
-        assert!(
-            slow.write_gate.holds(|| proof.finish_sized(&bench.app)),
-            "finish returned before done write completed"
-        );
-        wait_until(|| !proof.is_settling(), "verdict worker never settled");
-        assert!(proof.written.locked().is_done);
-        assert_eq!(slow.write_gate.calls(), before + 1);
-        assert_eq!(slow.read_all(NET_FILE).unwrap(), b"ok");
+    #[test]
+    fn kept_pacing_holds_with_debug_on_until_the_sockets_are_plain() {
+        let io = Io { read_max: 0x4000, ..MEASURED_IO };
+        let mut run = Run::on(card("trial-debug-kept"), &Settings { io, ..answered() });
+        let turn = |run: &mut Run, is_debug: bool| {
+            run.bench.app.update_settings(|settings| settings.is_debug = is_debug);
+            run.proof.follow_debug(&run.bench.app);
+            run.io()
+        };
+        assert_eq!([true, false, true].map(|is_debug| turn(&mut run, is_debug)), [io, MEASURED_IO, io]);
+        run.connect();
+        run.poll(MANY);
+        assert_eq!([false, true].map(|is_debug| turn(&mut run, is_debug)), [plain_io(); 2]);
     }
 }

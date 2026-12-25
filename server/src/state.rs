@@ -109,7 +109,7 @@ pub struct State {
     closing: AtomicBool,
     /// A client connected.
     accepted: AtomicBool,
-    /// A request arrived whole: the sockets can receive.
+    /// A request's head arrived: the sockets can receive.
     heard: AtomicBool,
     transfers: Mutex<Vec<Arc<Transfer>>>,
     /// Paused uploads, still listed, waiting for their resume.
@@ -394,18 +394,18 @@ impl State {
         self.accepted.store(true, Ordering::Relaxed);
     }
 
-    /// Whether a client ever connected.
-    pub fn has_accepted(&self) -> bool {
-        self.accepted.load(Ordering::Relaxed)
+    /// Whether a client connected since last asked.
+    pub fn take_accepted(&self) -> bool {
+        self.accepted.swap(false, Ordering::Relaxed)
     }
 
     pub fn note_heard(&self) {
         self.heard.store(true, Ordering::Relaxed);
     }
 
-    /// Whether a request ever arrived whole.
-    pub fn has_heard(&self) -> bool {
-        self.heard.load(Ordering::Relaxed)
+    /// Whether a request's head arrived since last asked.
+    pub fn take_heard(&self) -> bool {
+        self.heard.swap(false, Ordering::Relaxed)
     }
 
     /// Drops the NAND cookie and lock; cancels reads inside NAND.

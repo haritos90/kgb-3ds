@@ -9,7 +9,7 @@ use server::failure::Failure;
 use server::lock::LockExt;
 use server::net::waits::{Deadline, Wake, Watch};
 use server::platform::{
-    Answer, Console, Internet, Pacing, Power, Random, Rest, Sockets, SysInfo, Threads, Trust, Worker,
+    Answer, Console, Internet, Io, Pacing, Power, Random, Rest, Sockets, SysInfo, Threads, Trust, Worker,
 };
 
 use super::Fake;
@@ -69,7 +69,15 @@ impl Sockets for Fake {
     }
 }
 
-impl Pacing for Fake {}
+impl Pacing for Fake {
+    fn io(&self) -> Io {
+        self.host.io()
+    }
+
+    fn set_io(&self, io: Io) -> bool {
+        self.host.set_io(io)
+    }
+}
 
 impl Console for Fake {
     fn info(&self) -> SysInfo {

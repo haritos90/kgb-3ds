@@ -39,8 +39,6 @@ const SKIPPED_FUNCTIONS: &[(&str, &str)] = &[
     ("app/src/done.rs", "restore"),
     ("app/src/done.rs", "keep_done"),
     ("app/src/homebrew.rs", "new"),
-    ("app/src/trial.rs", "begin"),
-    ("app/src/trial.rs", "finish_sized"),
     ("app/src/platform/home.rs", "hold"),
     ("app/src/platform/lifecycle.rs", "outlasts"),
     ("app/src/platform/lifecycle.rs", "wait_until_back"),

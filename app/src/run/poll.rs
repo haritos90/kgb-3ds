@@ -70,10 +70,10 @@ impl Loop {
             self.app.state.log(note);
         }
         self.proof.follow_debug(&self.app);
+        self.proof.judge(&self.app);
         if self.plat.take_relisten() && self.app.server.is_some() {
             self.app.restart(Note::SocketSizeChanged, now);
         }
-        self.proof.judge(&self.app);
         self.nav.tick(&self.app, self.is_lit());
         self.view.status.follow(&self.app);
         self.nav.keep_code(&self.app, &self.view.status.url);
