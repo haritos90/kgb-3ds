@@ -161,17 +161,28 @@ fn kept_pacing_waits_for_the_app_to_save_it_and_defaults_bring_it_back() {
 fn sizes_that_stand_in_after_a_failure_are_never_kept() {
     let fixture = serving(None);
     let tune = |query: &str| fixture.call("POST", &format!("/:api/debug/tune?{query}"), &[], b"").status;
-    let (kept, plain) = (fixture.state.settings(), Io { socket: 0, receive_buffer: 0, send_buffer: 0, ..MEASURED_IO });
-    fixture.system.set_io(Io { is_fallback: true, ..plain });
-    assert_eq!(tune("write=8192"), 200, "trying is free");
-    for saved in ["keep=1", "receive=0&send=0&keep=1", "socket_service=1048576"] {
+    let kept = Settings { io: Io { read_max: 0x4000, read_pause_ms: 8, ..MEASURED_IO }, ..fixture.state.settings() };
+    fixture.state.set_settings(kept);
+    let sized = |socket: u32, from: Io| Io { socket, receive_buffer: 0, send_buffer: 0, ..from };
+    let fallback = Io { read_pause_ms: 0, is_fallback: true, ..sized(0, MEASURED_IO) };
+    fixture.system.set_io(fallback);
+    // The Speed page names what is in force.
+    for tried in ["write=8192", "socket=0&read=131072&read_pause=0&write=8192&write_pause=0"] {
+        assert_eq!(tune(tried), 200, "trying is free");
+        assert_eq!(fixture.system.io(), Io { write_max: 8192, ..fallback }, "{tried}");
+    }
+    for saved in ["keep=1", "socket=0&keep=1", "receive=0&send=0&keep=1", "socket_service=1048576"] {
         assert_eq!(tune(saved), 409, "{saved}");
         assert_eq!(fixture.state.settings(), kept, "{saved}");
     }
-    assert_eq!(tune("socket=16384&keep=1"), 200, "sizes chosen by hand");
-    assert_eq!(fixture.state.settings().io.socket, 16384);
-    assert_eq!((tune("defaults=1"), tune("socket=0&receive=0&send=0&keep=1")), (200, 200), "plain by choice");
-    assert_eq!(fixture.state.settings().io, plain);
+    for (chosen, socket) in [("socket=16384", 16384), ("socket=0&receive=0&send=0", 0)] {
+        fixture.system.set_io(fallback);
+        assert_eq!(tune(&format!("{chosen}&keep=1")), 200, "{chosen}: sizes chosen by hand");
+        assert_eq!(fixture.system.io(), sized(socket, kept.io), "{chosen}");
+        assert_eq!(fixture.state.settings().io, sized(socket, kept.io), "{chosen}");
+    }
+    fixture.system.set_io(fallback);
+    assert_eq!((tune("defaults=1"), fixture.system.io()), (200, MEASURED_IO));
 }
 
 #[test]

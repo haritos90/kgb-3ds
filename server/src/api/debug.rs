@@ -130,6 +130,13 @@ fn asked(request: &Request, from: Io) -> Result<Io> {
     })
 }
 
+/// As `asked`; sizes named by hand end a fallback.
+fn chosen(request: &Request, from: Io, kept: &Io) -> Result<Io> {
+    let io = asked(request, from)?;
+    let names_all = ["socket", "receive", "send"].iter().all(|key| request.query(key).is_some());
+    if names_all || io.relistens(&from) { asked(request, io.by_choice(kept)) } else { Ok(io) }
+}
+
 /// Adds every value, named as the query names it.
 fn pacing(obj: Object, io: &Io) -> Object {
     obj.number("read", io.read_max.min(u32::MAX as usize) as u64)
@@ -150,10 +157,11 @@ fn pacing(obj: Object, io: &Io) -> Object {
 pub(crate) fn tune(runtime: &Runtime, request: &Request, _: &mut Connection, _: &str) -> Result<Reply<'static>> {
     if request.method == Method::Post {
         let is_reset = request.query("defaults").is_some();
-        let io = asked(request, if is_reset { MEASURED_IO } else { runtime.system.io() })?;
+        let from = if is_reset { MEASURED_IO } else { runtime.system.io() };
+        let io = chosen(request, from, &runtime.state.settings().io)?;
         let service = checked(request, "socket_service", is_socket_service)?;
         let is_saved = is_reset || service.is_some() || request.query("keep").is_some();
-        if (is_saved && io.stands_in()) || !runtime.system.set_io(io) {
+        if (is_saved && io.is_fallback) || !runtime.system.set_io(io) {
             return Err(Failure::NotAdjustable.into());
         }
         COUNTERS.iter().for_each(|counter| counter.store(0, Ordering::Relaxed));

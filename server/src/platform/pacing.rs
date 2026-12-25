@@ -169,9 +169,12 @@ impl Io {
         (self.receive_bytes(), self.send_bytes()) != (before.receive_bytes(), before.send_bytes())
     }
 
-    /// Whether the system's sizes stand in for ones that failed.
-    pub fn stands_in(&self) -> bool {
-        self.is_fallback && (self.receive_bytes(), self.send_bytes()) == (0, 0)
+    /// Keeps its sizes; `kept` replaces what else a fallback set.
+    pub fn by_choice(self, kept: &Io) -> Io {
+        if !self.is_fallback {
+            return self;
+        }
+        Io { socket: self.socket, receive_buffer: self.receive_buffer, send_buffer: self.send_buffer, ..*kept }
     }
 
     /// Whether a call that moved less than asked pauses.
@@ -220,6 +223,15 @@ mod tests {
         assert!(apart.relistens(&shared) && !Io { read_max: 1, ..apart }.relistens(&apart));
         assert!(Io { socket: 0xC000, send_buffer: 0xC000, ..shared }.relistens(&apart));
         assert!(!Io { socket: 0x8000, receive_buffer: 0x8000, ..shared }.relistens(&shared));
+    }
+
+    #[test]
+    fn sizes_by_choice_leave_a_fallback_behind() {
+        let kept = Io { read_max: 0x4000, read_pause_ms: 8, ..MEASURED_IO };
+        let fallback = Io { socket: 0x4000, receive_buffer: 0, read_pause_ms: 0, is_fallback: true, ..MEASURED_IO };
+        assert_eq!(fallback.by_choice(&kept), Io { socket: 0x4000, receive_buffer: 0, ..kept });
+        let tried = Io { is_fallback: false, ..fallback };
+        assert_eq!(tried.by_choice(&kept), tried);
     }
 
     #[test]

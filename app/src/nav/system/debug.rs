@@ -98,13 +98,14 @@ impl DebugRow {
         }
     }
 
-    fn set(self, io: &mut Io, value: u32) {
+    /// `io` with `value` in this row, chosen by hand.
+    fn chosen(self, io: Io, value: u32, kept: &Io) -> Io {
         match self {
-            DebugRow::ReadSize => io.read_max = value as usize,
-            DebugRow::WriteSize => io.write_max = value as usize,
-            DebugRow::ReadPause => io.read_pause_ms = value,
-            DebugRow::WritePause => io.write_pause_ms = value,
-            DebugRow::SocketBuffer => io.socket = value,
+            DebugRow::ReadSize => Io { read_max: value as usize, ..io },
+            DebugRow::WriteSize => Io { write_max: value as usize, ..io },
+            DebugRow::ReadPause => Io { read_pause_ms: value, ..io },
+            DebugRow::WritePause => Io { write_pause_ms: value, ..io },
+            DebugRow::SocketBuffer => Io { socket: value, ..io }.by_choice(kept),
         }
     }
 
@@ -228,15 +229,14 @@ impl State {
     /// Up and Down move, A or a tap picks.
     fn debug_pick_input(&mut self, frame: &Frame, keys: &Keys, mut place: Place) -> Effect {
         let row = pacing(self.debug.cursor());
-        let mut io = frame.app.plat.io();
+        let io = frame.app.plat.io();
         let offer = row.offer(&io);
         self.debug_pick = match pick::input(&mut place, keys, offer.values.len()) {
             Picked::Stay => Some(place),
             Picked::Close => None,
             Picked::Chosen(i) => {
                 if let Some(value) = offer.values.get(i) {
-                    row.set(&mut io, *value);
-                    frame.app.plat.set_io(io);
+                    frame.app.plat.set_io(row.chosen(io, *value, &frame.app.state.settings().io));
                 }
                 None
             }
@@ -289,5 +289,24 @@ impl State {
             header: None,
             picker: self.debug_pick.map(|place| pacing.picker(&io, place)),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_buffer_size_chosen_on_the_page_ends_a_fallback() {
+        let kept = Io { read_pause_ms: 8, ..MEASURED_IO };
+        let plain = Io { socket: 0, receive_buffer: 0, send_buffer: 0, ..MEASURED_IO };
+        let fallback = Io { read_pause_ms: 0, is_fallback: true, ..plain };
+        for size in [0, 0x4000] {
+            let chosen = DebugRow::SocketBuffer.chosen(fallback, size, &kept);
+            assert_eq!(chosen, Io { socket: size, read_pause_ms: 8, ..plain });
+        }
+        assert_eq!(DebugRow::ReadPause.chosen(fallback, 4, &kept), Io { read_pause_ms: 4, ..fallback });
+        let tried = Io { read_pause_ms: 4, ..MEASURED_IO };
+        assert_eq!(DebugRow::SocketBuffer.chosen(tried, 0x4000, &kept), Io { socket: 0x4000, ..tried });
     }
 }
