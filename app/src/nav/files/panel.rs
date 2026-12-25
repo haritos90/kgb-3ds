@@ -205,16 +205,14 @@ impl State {
             (false, _) => String::new(),
             (true, true) => {
                 let path = self.path_of(&entry.name);
-                let items = frame
-                    .app
-                    .dirs
-                    .direct_items(&path)
-                    .or_else(|| self.details.items(entry))
-                    .or_else(|| self.looks.items_in(&path));
-                match items {
+                // A kept number stands in until the card answers.
+                let kept = || frame.app.dirs.direct_items(&path).or_else(|| self.details.items(entry));
+                match self.details.new_items(entry) {
                     Some(items) => kinds::items(items as u64),
                     None if self.details.is_items_unknown(entry) => String::new(),
-                    None => language::PENDING.to_string(),
+                    None => kept()
+                        .or_else(|| self.looks.items_in(&path))
+                        .map_or_else(|| language::PENDING.to_string(), |items| kinds::items(items as u64)),
                 }
             }
             (true, false) => language::size(entry.size),

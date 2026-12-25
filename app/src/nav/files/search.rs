@@ -83,8 +83,8 @@ impl State {
 
     /// Puts known sizes and dates on every entry.
     pub(super) fn apply_details(&mut self) {
-        self.details.apply(&mut self.entries);
-        self.details.apply(&mut self.search.all);
+        self.details.fill(&mut self.entries);
+        self.details.fill(&mut self.search.all);
     }
 
     /// Orders the folder, narrowed or whole, by the layout.

@@ -12,7 +12,7 @@ use server::failure::Failure;
 use server::files::{self as jobs, Listed, Progress, Request};
 use server::music::folder::is_playable_name;
 use server::platform::{Entry, Fs};
-use server::state::{FinishedJob, Job, Kind as JobKind, Note, Subject, Transfer};
+use server::state::{FinishedJob, Job, Kind as JobKind, Note, Subject};
 use server::storage::Storage;
 use server::toast::Toast;
 use server::{paths, storage};
@@ -22,6 +22,7 @@ use ui::model::{self, Bottom, Command, Key, Line, Notice, Tone, Top};
 use super::{Frame, Origin, Page, RowCursor, State, kinds, storages, view};
 use crate::app::App;
 use crate::language;
+use crate::nav::stale;
 use crate::period::RETRY_PAUSE;
 
 type Lane = crate::nav::lane::Lane<Listed>;
@@ -89,11 +90,26 @@ impl State {
     pub fn reload(&mut self) {
         self.is_stale = true;
         self.recent.clear();
+        self.look_again();
+    }
+
+    /// Has the folders on screen counted on the card again.
+    fn look_again(&mut self) {
+        self.cancel_details();
+        self.details.look_again();
+        self.forget_folder_looks();
+    }
+
+    /// Has the folder at the cursor counted again.
+    fn forget_folder_looks(&mut self) {
+        self.looks.forget_folders();
+        self.asked.take_if(|item| item.is_folder);
     }
 
     /// Refreshes the open folder on tab entry without wiping `recent`.
     pub fn enter(&mut self) {
         self.is_stale = true;
+        self.look_again();
     }
 
     /// Whether `path` is known in memory as a folder.
@@ -118,25 +134,13 @@ impl State {
         self.note_job_change(&ended.job);
     }
 
-    /// Lists again when ended jobs may have changed this folder.
-    pub fn follow_ended(&mut self, ended: &[Arc<Transfer>], is_installed: bool) {
-        for job in ended {
-            self.note_job_change(job.job());
-        }
-        if is_installed {
-            self.reload();
-        }
-    }
-
     /// Surgically invalidates single-file changes; bulk ops mark affected folders.
     fn note_job_change(&mut self, job: &Job) {
+        if !stale::is_changer(job.kind) {
+            return;
+        }
+        self.forget_folder_looks();
         match job.kind {
-            JobKind::TitleScan
-            | JobKind::Check
-            | JobKind::Download
-            | JobKind::Hash
-            | JobKind::Measure
-            | JobKind::Queued => {}
             JobKind::Upload | JobKind::Replace | JobKind::Delete | JobKind::NewFolder => match &job.subject {
                 Subject::Path(path) => {
                     self.recent.forget_file(path);
@@ -159,7 +163,7 @@ impl State {
                         || paths::is_inside(&self.dir, folder)
                         || paths::is_inside(folder, &self.dir)
                     {
-                        self.cancel_details();
+                        self.look_again();
                         self.is_stale = true;
                     }
                 }
@@ -173,7 +177,7 @@ impl State {
                         || paths::is_inside(&self.dir, parent)
                         || paths::is_inside(parent, &self.dir)
                     {
-                        self.cancel_details();
+                        self.look_again();
                         self.is_stale = true;
                     }
                 }
@@ -183,7 +187,7 @@ impl State {
                         || paths::is_inside(&self.dir, folder)
                         || paths::is_inside(folder, &self.dir)
                     {
-                        self.cancel_details();
+                        self.look_again();
                         self.is_stale = true;
                     }
                 }
@@ -343,13 +347,12 @@ impl State {
             app.dirs.reconcile_direct(&listing.folder, direct_songs, direct_items, has_subfolders, listing.dirs_epoch);
         }
         let is_shown = self.is_listed && listing.folder == self.dir;
-        let details = if is_shown {
-            mem::take(&mut self.details)
-        } else {
-            self.cancel_details();
-            self.recent.take(&listing.folder).unwrap_or_default()
-        };
+        let details =
+            if is_shown { mem::take(&mut self.details) } else { self.recent.take(&listing.folder).unwrap_or_default() };
         let left = mem::replace(&mut self.details, details);
+        if !is_shown {
+            self.look_again();
+        }
         if self.is_listed && !is_shown {
             self.recent.keep(mem::take(&mut self.dir), left);
         }

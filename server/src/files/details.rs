@@ -46,6 +46,8 @@ struct Known {
     size: u64,
     mtime: Option<u64>,
     items: Option<usize>,
+    /// Read before the folder was last opened or changed.
+    is_old: bool,
 }
 
 #[derive(Default)]
@@ -53,7 +55,7 @@ pub struct Details {
     known: HashMap<String, Known>,
     /// What `known` was read for.
     wanted: Wanted,
-    /// Every listed entry has its details.
+    /// Every entry off the screen has its details.
     is_settled: bool,
     /// The earliest the next batch is asked.
     pause: Option<Instant>,
@@ -88,6 +90,11 @@ impl Details {
         self.forget_name(name);
     }
 
+    /// Has rows on screen counted again; their numbers stay meanwhile.
+    pub fn look_again(&mut self) {
+        self.known.values_mut().for_each(|known| known.is_old = true);
+    }
+
     /// No job could start at `now`; asks again later.
     pub fn fail(&mut self, now: Instant) {
         self.pause = Some(now + RETRY_PAUSE);
@@ -114,11 +121,24 @@ impl Details {
         self.known_of(entry).and_then(|known| known.items)
     }
 
+    /// Like `items`, but only since the folder was last opened.
+    pub fn new_items(&self, entry: &Entry) -> Option<usize> {
+        self.known_of(entry).filter(|known| !known.is_old).and_then(|known| known.items)
+    }
+
     fn needs(&self, entry: &Entry) -> bool {
         let lacks = (self.wanted.has_times && entry.mtime.is_none()) || (self.wanted.has_items && entry.is_folder);
         lacks && self.known_of(entry).is_none()
     }
 
+    /// Whether a row on screen waits for the card.
+    fn is_due(&self, entry: &Entry, wanted: Wanted) -> bool {
+        let known = (wanted == self.wanted).then(|| self.known_of(entry)).flatten();
+        let needs_time = wanted.has_times && entry.mtime.is_none() && known.is_none();
+        needs_time || (wanted.has_items && entry.is_folder && known.is_none_or(|known| known.is_old))
+    }
+
+    /// Whether a row out of sight has nothing to show.
     fn needs_with_dirs(&self, folder: &str, entry: &Entry, wanted: Wanted, dirs: &DirStatsCache) -> bool {
         let known = (wanted == self.wanted).then(|| self.known_of(entry)).flatten();
         let needs_time = wanted.has_times && entry.mtime.is_none() && known.is_none();
@@ -130,9 +150,19 @@ impl Details {
     }
 
     /// Whether any entry still needs background details for `wanted`.
-    pub fn has_pending(&self, folder: &str, entries: &[Entry], wanted: Wanted, dirs: &DirStatsCache) -> bool {
+    pub fn has_pending(
+        &self,
+        folder: &str,
+        entries: &[Entry],
+        wanted: Wanted,
+        viewport: Viewport,
+        dirs: &DirStatsCache,
+    ) -> bool {
         if !wanted.has_times && !wanted.has_items {
             return false;
+        }
+        if viewport.shown(entries.len()).any(|at| self.is_due(&entries[at], wanted)) {
+            return true;
         }
         if self.is_settled && wanted == self.wanted {
             return false;
@@ -155,17 +185,23 @@ impl Details {
             self.wanted = wanted;
             self.is_settled = false;
         }
-        if self.is_settled || self.pause.is_some_and(|until| now < until) {
+        let shown = viewport.shown(entries.len());
+        let is_idle = self.is_settled && !shown.clone().any(|at| self.is_due(&entries[at], wanted));
+        if is_idle || self.pause.is_some_and(|until| now < until) {
             return None;
         }
-        let picked = plan_batch(entries.len(), viewport, ENRICH_BATCH_MAX, |idx| {
-            self.needs_with_dirs(folder, &entries[idx], wanted, dirs)
+        let picked = plan_batch(entries.len(), viewport, ENRICH_BATCH_MAX, |at| {
+            if shown.contains(&at) {
+                self.is_due(&entries[at], wanted)
+            } else {
+                !self.is_settled && self.needs_with_dirs(folder, &entries[at], wanted, dirs)
+            }
         });
         let asks: Vec<Ask> = picked
             .into_iter()
             .map(|idx| Ask { name: entries[idx].name.clone(), is_folder: entries[idx].is_folder })
             .collect();
-        self.is_settled = asks.is_empty();
+        self.is_settled |= asks.is_empty();
         (!asks.is_empty()).then_some(asks)
     }
 
@@ -192,15 +228,23 @@ impl Details {
         }
         for detail in found {
             if let Some(entry) = entries.iter().find(|entry| entry.name == detail.name) {
-                let known = Known { size: entry.size, mtime: detail.mtime, items: detail.items };
+                let known = Known { size: entry.size, mtime: detail.mtime, items: detail.items, is_old: false };
                 self.known.insert(detail.name, known);
             }
         }
     }
 
-    /// Fills in the times known for `entries`.
+    /// Takes `entries` as listed anew, with the times known.
     pub fn apply(&mut self, entries: &mut [Entry]) {
         self.is_settled = false;
+        self.fill(entries);
+    }
+
+    /// Fills in the times known for `entries`.
+    pub fn fill(&self, entries: &mut [Entry]) {
+        if !self.wanted.has_times {
+            return;
+        }
         for entry in entries.iter_mut().filter(|entry| entry.mtime.is_none()) {
             entry.mtime = self.known_of(entry).and_then(|known| known.mtime);
         }
@@ -222,7 +266,7 @@ pub fn read(fs: &dyn Fs, folder: &str, asks: Vec<Ask>, wanted: Wanted) -> Vec<De
     asks.into_iter().map(detail).collect()
 }
 
-/// Counts one subfolder shallowly, reconciling direct stats into `dirs`.
+/// Counts one subfolder on the card, correcting what `dirs` keeps.
 fn count_shallow(
     fs: &dyn Fs,
     path: &str,
@@ -230,9 +274,6 @@ fn count_shallow(
     is_song: fn(&str) -> bool,
     cancel: &AtomicBool,
 ) -> Option<usize> {
-    if let Some(items) = dirs.direct_items(path) {
-        return Some(items);
-    }
     let epoch = dirs.epoch();
     let mut direct_items = 0usize;
     let mut direct_songs = 0usize;

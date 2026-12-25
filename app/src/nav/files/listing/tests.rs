@@ -1,3 +1,5 @@
+mod from_card;
+
 use std::sync::atomic::Ordering;
 
 use server::state::{Job, JobEnd, Kind, Reach, Subject};
@@ -13,8 +15,8 @@ use crate::whole::FsExt;
 fn is_relisted_after(name: &str, kind: Kind) -> bool {
     let mut bench = files(name, &["a.txt"]);
     assert!(!bench.nav.files.is_stale, "the folder starts listed");
-    let job = bench.app.state.begin(Job::new(kind, Subject::Items(1)), 0, Reach::Anywhere);
-    bench.nav.files.follow_ended(std::slice::from_ref(&job.transfer), false);
+    bench.app.state.begin(Job::new(kind, Subject::Items(1)), 0, Reach::Anywhere).end(JobEnd::Done);
+    bench.nav.follow_browse_changes(&bench.app);
     bench.nav.files.is_stale
 }
 

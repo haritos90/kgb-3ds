@@ -1,5 +1,6 @@
 //! Visible-first micro-batch planning and time-bounded execution.
 
+use std::ops::Range;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -12,6 +13,14 @@ pub struct Viewport {
     pub cursor: usize,
     pub first: usize,
     pub visible: usize,
+}
+
+impl Viewport {
+    /// The rows on screen, of `total`.
+    pub fn shown(self, total: usize) -> Range<usize> {
+        let first = self.first.min(total);
+        first..first.saturating_add(self.visible).min(total)
+    }
 }
 
 /// Picks up to `limit` indices: cursor, visible, below, above.
@@ -29,9 +38,8 @@ pub fn plan_batch(total: usize, viewport: Viewport, limit: usize, mut needs: imp
             return picked;
         }
     }
-    let first = viewport.first.min(total);
-    let end = first.saturating_add(viewport.visible).min(total);
-    let ranges = [first..end, end..total, 0..first];
+    let shown = viewport.shown(total);
+    let ranges = [shown.clone(), shown.end..total, 0..shown.start];
     for range in ranges {
         for idx in range {
             if Some(idx) == cursor {

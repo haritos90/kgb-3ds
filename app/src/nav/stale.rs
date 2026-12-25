@@ -17,7 +17,7 @@ struct Installs {
 }
 
 /// Whether `kind` may change files on the card.
-fn is_changer(kind: Kind) -> bool {
+pub(super) fn is_changer(kind: Kind) -> bool {
     !matches!(kind, Kind::TitleScan | Kind::Check | Kind::Download | Kind::Hash | Kind::Measure | Kind::Queued)
 }
 

@@ -202,9 +202,9 @@ impl Nav {
         // Only a finished install can change the titles.
         if changes.has_installed {
             self.titles.reload();
+            self.files.reload();
             app.clear_installed_update();
         }
-        self.files.follow_ended(&changes.ended, changes.has_installed);
         if self.tab == Tab::System && (changes.has_installed || !changes.ended.is_empty()) {
             self.system.refresh_pending();
         }

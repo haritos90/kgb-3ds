@@ -228,6 +228,11 @@ impl Looks {
     pub fn forget(&mut self) {
         self.0.clear();
     }
+
+    /// Has the folders counted again.
+    pub fn forget_folders(&mut self) {
+        self.0.retain(|kept| !kept.item.is_folder);
+    }
 }
 
 /// RARs are held whole in memory to be read.

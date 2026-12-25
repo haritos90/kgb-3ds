@@ -203,3 +203,39 @@ fn visible_first_details_prioritize_viewport_reuse_dirs_and_respect_cancel() {
     let refetched = dir_details.missing(&sub, sizes, Instant::now()).unwrap();
     assert_eq!(names(&refetched), ["sub"]);
 }
+
+#[test]
+fn a_kept_count_is_checked_on_screen_only_and_once() {
+    const SIZES: Wanted = Wanted { has_times: false, has_items: true };
+    let entries: Vec<Entry> = (0..12).map(|i| folder(&format!("{i:02}"))).collect();
+    let dirs = DirStatsCache::default();
+    for entry in &entries {
+        dirs.reconcile_direct(&paths::join("/a", &entry.name), 0, 7, false, dirs.epoch());
+    }
+    let at = |first| Viewport { cursor: first, first, visible: 4 };
+    let mut details = Details::default();
+    let ask = |details: &mut Details, first| {
+        let asks = details.missing_visible("/a", &entries, SIZES, at(first), &dirs, Instant::now());
+        let is_pending = details.has_pending("/a", &entries, SIZES, at(first), &dirs);
+        assert_eq!(asks.is_some(), is_pending);
+        let asks = asks.unwrap_or_default();
+        details.merge(asks.iter().map(|ask| found(&ask.name, None, Some(8))).collect(), SIZES, &entries);
+        asks.into_iter().map(|ask| ask.name).collect::<Vec<_>>()
+    };
+    assert_eq!(ask(&mut details, 0), ["00", "01", "02", "03"]);
+    assert_eq!(ask(&mut details, 0), [""; 0]);
+    assert_eq!(ask(&mut details, 2), ["04", "05"], "scrolled in");
+    assert_eq!(ask(&mut details, 0), [""; 0], "scrolled back");
+
+    // Opened again, numbers stay and rows on screen are due.
+    details.look_again();
+    assert_eq!((details.items(&entries[0]), details.new_items(&entries[0])), (Some(8), None));
+    assert_eq!(ask(&mut details, 0), ["00", "01", "02", "03"]);
+    assert_eq!(details.new_items(&entries[0]), Some(8));
+
+    // Without a kept count every row is due.
+    let unkept = DirStatsCache::default();
+    let mut details = Details::default();
+    let asks = details.missing_visible("/a", &entries, SIZES, at(0), &unkept, Instant::now()).unwrap();
+    assert_eq!(names(&asks), ["00", "01", "02", "03", "04", "05"]);
+}

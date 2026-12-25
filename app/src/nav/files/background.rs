@@ -55,7 +55,11 @@ impl State {
             || (self.is_listed
                 && self.opening().is_none()
                 && !self.is_on_shelf()
-                && self.details.has_pending(&self.dir, &self.entries, self.layout.wanted(), &app.dirs))
+                && self.details.has_pending(&self.dir, &self.entries, self.layout.wanted(), self.viewport(), &app.dirs))
+    }
+
+    fn viewport(&self) -> Viewport {
+        Viewport { cursor: self.file.cursor(), first: self.file.first(), visible: FILE_LIST_ROWS }
     }
 
     /// When the resting cursor's item is read.
@@ -254,7 +258,7 @@ impl State {
 
     fn fetch_details(&mut self, app: &App, now: Instant) -> bool {
         let wanted = self.layout.wanted();
-        let viewport = Viewport { cursor: self.file.cursor(), first: self.file.first(), visible: FILE_LIST_ROWS };
+        let viewport = self.viewport();
         let Some(asks) = self.details.missing_visible(&self.dir, &self.entries, wanted, viewport, &app.dirs, now)
         else {
             return false;
