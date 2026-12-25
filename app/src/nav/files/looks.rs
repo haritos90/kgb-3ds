@@ -48,6 +48,11 @@ impl Item {
     pub fn name(&self) -> &str {
         paths::name(&self.path)
     }
+
+    /// Whether it is the item at `path`, or inside it.
+    pub fn is_at(&self, path: &str) -> bool {
+        paths::is_same(&self.path, path) || paths::is_inside(path, &self.path)
+    }
 }
 
 /// Why a picture is not shown.
@@ -234,6 +239,11 @@ impl Looks {
 
     pub fn forget(&mut self) {
         self.0.clear();
+    }
+
+    /// Forgets the items at `path` and inside it.
+    pub fn forget_at(&mut self, path: &str) {
+        self.0.retain(|kept| !kept.item.is_at(path));
     }
 
     /// Has folders counted again; their numbers stay meanwhile.

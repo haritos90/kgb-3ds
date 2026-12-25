@@ -12,7 +12,7 @@ fn folder(name: &str) -> Entry {
 }
 
 fn found(name: &str, mtime: Option<u64>, items: Option<usize>) -> Detail {
-    Detail { name: name.into(), mtime, items }
+    Detail { name: name.into(), mtime, is_timed: true, items }
 }
 
 fn names(asks: &[Ask]) -> Vec<&str> {
@@ -175,7 +175,8 @@ fn visible_first_details_prioritize_viewport_reuse_dirs_and_respect_cancel() {
     assert_eq!(batch.len(), 1);
     assert_eq!((batch[0].items, batch[0].mtime.is_some()), (Some(1), true));
     let counted_only = vec![Ask { needs_time: false, ..asks[0].clone() }];
-    assert_eq!(read_cancellable(&fs, counted_only, &read_ctx), [found("sub", None, Some(1))], "its time is known");
+    let counted = Detail { is_timed: false, ..found("sub", None, Some(1)) };
+    assert_eq!(read_cancellable(&fs, counted_only, &read_ctx), [counted], "its time is known");
     assert_eq!(dirs.direct_items("/a/sub"), Some(1));
 
     // Cancelled batch stops immediately with no results.
@@ -236,6 +237,24 @@ fn a_folder_counted_again_keeps_the_time_known() {
     let mut last = vec![folder("sub")];
     details.apply(&mut last);
     assert_eq!(last[0].mtime, Some(5));
+}
+
+#[test]
+fn a_time_not_asked_for_is_asked_once_the_entry_has_none() {
+    let (mut details, dirs) = (Details::default(), DirStatsCache::default());
+    let viewport = Viewport { cursor: 0, first: 0, visible: 8 };
+    let needs_time = |details: &mut Details, entry: Entry| {
+        details.missing_visible("/a", &[entry], BOTH, viewport, &dirs, Instant::now()).map(|asks| asks[0].needs_time)
+    };
+    assert_eq!(needs_time(&mut details, Entry { mtime: Some(5), ..folder("sub") }), Some(false));
+    // The folder is listed anew before the answer comes.
+    let answer = Detail { is_timed: false, ..found("sub", None, Some(2)) };
+    details.merge(vec![answer], BOTH, &[folder("sub")]);
+    assert!(!details.is_unknown(&folder("sub")));
+    assert_eq!(needs_time(&mut details, folder("sub")), Some(true));
+    details.merge(vec![found("sub", None, Some(2))], BOTH, &[folder("sub")]);
+    assert!(details.is_unknown(&folder("sub")), "the card gave none");
+    assert_eq!(needs_time(&mut details, folder("sub")), None);
 }
 
 #[test]

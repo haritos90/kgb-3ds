@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use server::state::{Job, JobEnd, Kind, Reach, Subject};
 use ui::model::{Bottom, Tab, Touch};
 
+use super::renamed::renamed;
 use crate::nav::tests::{on, select};
 use crate::period::CURSOR_REST;
 use crate::tests::{Bench, SpyFs, wait_until};
@@ -85,6 +86,21 @@ fn a_job_inside_keeps_the_old_count_until_the_new_one() {
     bench.fake.workers.settle();
     contains(&mut bench, CURSOR_REST);
     assert_eq!(times_counted(&spy), 1);
+}
+
+#[test]
+fn a_folder_that_took_the_name_is_not_shown_with_the_count_of_the_first() {
+    let (mut bench, spy) = resting("files-cursor-renamed");
+    spy.write_all("/nov/1.txt", b"note").unwrap();
+    wait_count(&mut bench, "1 item");
+    bench.fake.lanes_apart.store(true, Ordering::Relaxed);
+    let held = bench.fake.lane_pause.hold();
+    renamed(&bench, &spy, "/may", "/june");
+    renamed(&bench, &spy, "/nov", "/may");
+    bench.nav.tick(&bench.app, true);
+    assert_ne!(contains(&mut bench, Duration::ZERO).as_deref(), Some("1 item"));
+    drop(held);
+    wait_count(&mut bench, "2 items");
 }
 
 #[test]

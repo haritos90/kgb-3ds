@@ -1,6 +1,6 @@
 //! Times and item counts of listed entries, asked in batches.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
@@ -40,6 +40,8 @@ pub struct Ask {
 pub struct Detail {
     pub name: String,
     pub mtime: Option<u64>,
+    /// The card was asked for `mtime`.
+    pub is_timed: bool,
     pub items: Option<usize>,
 }
 
@@ -84,6 +86,14 @@ impl Details {
     /// Forgets cached details for one changed entry name.
     pub fn forget_name(&mut self, name: &str) {
         self.known.retain(|key, _| !paths::is_same(key, name));
+        self.is_settled = false;
+    }
+
+    /// Forgets entries whose `names` may stand for other items now.
+    pub fn forget_names<'a>(&mut self, names: impl Iterator<Item = &'a str>) {
+        let folded = |name: &str| -> String { paths::folded(name).collect() };
+        let names: HashSet<String> = names.map(folded).collect();
+        self.known.retain(|name, _| !names.contains(&folded(name)));
         self.is_settled = false;
     }
 
@@ -238,6 +248,10 @@ impl Details {
                 // A time that was not asked for stays as known.
                 let earlier = || self.known_of(entry).and_then(|known| known.mtime);
                 let mtime = detail.mtime.or_else(earlier).or(entry.mtime);
+                if self.wanted.has_times && mtime.is_none() && !detail.is_timed {
+                    // Listed anew meanwhile, it is asked again.
+                    continue;
+                }
                 let known = Known { size: entry.size, mtime, items: detail.items, is_old: false };
                 self.known.insert(detail.name, known);
             }
@@ -271,7 +285,7 @@ pub fn read(fs: &dyn Fs, folder: &str, asks: Vec<Ask>, wanted: Wanted) -> Vec<De
         let path = paths::join(folder, &ask.name);
         let mtime = wanted.has_times.then(|| fs.mtime(&path)).flatten();
         let items = (wanted.has_items && ask.is_folder).then(|| count(fs, &path, FOLDER_ENTRIES_MAX).ok()).flatten();
-        Detail { name: ask.name, mtime, items }
+        Detail { name: ask.name, mtime, is_timed: wanted.has_times, items }
     };
     asks.into_iter().map(detail).collect()
 }
@@ -350,7 +364,7 @@ pub fn read_cancellable(fs: &dyn Fs, asks: Vec<Ask>, read: &DetailRead<'_>) -> V
         } else {
             None
         };
-        Some(Detail { name: ask.name, mtime, items })
+        Some(Detail { name: ask.name, mtime, is_timed: ask.needs_time, items })
     })
 }
 

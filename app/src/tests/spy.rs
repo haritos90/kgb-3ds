@@ -76,11 +76,19 @@ pub struct SpyFs {
     calls: Mutex<Vec<FsCall>>,
     starts: Arc<Mutex<Vec<usize>>>,
     pause: Mutex<Option<PauseHook>>,
+    /// Lists without times, as the console does.
+    pub hides_times: AtomicBool,
 }
 
 impl SpyFs {
     pub fn new(inner: Arc<dyn Fs>) -> Arc<SpyFs> {
-        Arc::new(SpyFs { inner, calls: Mutex::default(), starts: Arc::default(), pause: Mutex::default() })
+        Arc::new(SpyFs {
+            inner,
+            calls: Mutex::default(),
+            starts: Arc::default(),
+            pause: Mutex::default(),
+            hides_times: AtomicBool::new(false),
+        })
     }
 
     /// Calls matching `(op, path)` note a hit, then wait.
@@ -126,7 +134,8 @@ impl Fs for SpyFs {
 
     fn list(&self, path: &str, each: &mut dyn FnMut(Entry) -> bool) -> io::Result<()> {
         self.note("list", path);
-        self.inner.list(path, each)
+        let hides_times = self.hides_times.load(Ordering::Relaxed);
+        self.inner.list(path, &mut |entry| each(if hides_times { Entry { mtime: None, ..entry } } else { entry }))
     }
 
     fn open(&self, path: &str) -> io::Result<Box<dyn FileRead>> {

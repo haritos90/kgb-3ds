@@ -154,6 +154,22 @@ impl State {
     /// Applies one finished job surgically to cached details.
     pub fn on_job_ended(&mut self, ended: &FinishedJob) {
         self.note_job_change(&ended.job);
+        self.forget_moved(&ended.moved);
+    }
+
+    /// Forgets what was read at names that changed hands.
+    fn forget_moved(&mut self, moved: &[(String, String)]) {
+        if moved.is_empty() {
+            return;
+        }
+        let both = || moved.iter().flat_map(|(from, to)| [from.as_str(), to.as_str()]);
+        for path in both() {
+            self.recent.forget_file(path);
+            self.looks.forget_at(path);
+            self.asked.take_if(|item| item.is_at(path));
+        }
+        let is_here = |path: &&str| paths::is_same(&self.dir, paths::parent(path));
+        self.details.forget_names(both().filter(is_here).map(paths::name));
     }
 
     /// Surgically invalidates single-file changes; bulk ops mark affected folders.
