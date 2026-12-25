@@ -109,8 +109,13 @@ impl Deed {
     /// Red for what goes, a warning for start-up files.
     fn tone(self) -> Tone {
         match self {
-            Deed::DeletesStart | Deed::DeletesSystem | Deed::RemovesSystem => Tone::Bad,
-            Deed::Deletes | Deed::Removes | Deed::Loses | Deed::LosesUnplaced => Tone::Bad,
+            Deed::DeletesStart
+            | Deed::DeletesSystem
+            | Deed::RemovesSystem
+            | Deed::Deletes
+            | Deed::Removes
+            | Deed::Loses
+            | Deed::LosesUnplaced => Tone::Bad,
             Deed::Start | Deed::System | Deed::Unplaced => Tone::Warn,
             Deed::Replaces | Deed::Installs | Deed::Writes | Deed::Unpacks | Deed::Moves => Tone::Plain,
         }

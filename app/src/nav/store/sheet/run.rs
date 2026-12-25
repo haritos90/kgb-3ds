@@ -231,15 +231,14 @@ impl Run {
     #[optimize(size)]
     fn lines(&self, chosen: &[&Offered]) -> Vec<Line> {
         let fault = chosen.iter().find_map(|offered| offered.script.plan.as_ref().err());
-        let (warnings, done): (Vec<Line>, Vec<Line>) = match fault {
-            Some(fault) => (Vec::new(), failed(fault)),
-            None => {
-                let hosts = hosts(chosen);
-                let from = || screens::naming(Label::PlanHosts, &hosts, hosts.len(), language::locale());
-                let from = (!hosts.is_empty()).then(|| Line::alone(from(), Tone::Muted));
-                let done = deeds::lines(&deeds::all_changes(chosen)).into_iter().chain(from);
-                done.partition(|line| matches!(line.tone, Tone::Bad | Tone::Warn))
-            }
+        let (warnings, done): (Vec<Line>, Vec<Line>) = if let Some(fault) = fault {
+            (Vec::new(), failed(fault))
+        } else {
+            let hosts = hosts(chosen);
+            let from = || screens::naming(Label::PlanHosts, &hosts, hosts.len(), language::locale());
+            let from = (!hosts.is_empty()).then(|| Line::alone(from(), Tone::Muted));
+            let done = deeds::lines(&deeds::all_changes(chosen)).into_iter().chain(from);
+            done.partition(|line| matches!(line.tone, Tone::Bad | Tone::Warn))
         };
         let (others, from) = self.origins(chosen);
         let all = others.into_iter().chain(warnings).chain(self.extra.clone());
