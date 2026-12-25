@@ -75,6 +75,57 @@ class TraitCallers(unittest.TestCase):
             self.assertEqual([name for name in callers if not rules[marker](name)], [], marker)
 
 
+class TraitObjectDrops(unittest.TestCase):
+    """The compiler keeps any one name of merged functions."""
+
+    CODE = """
+00100000 <root>:
+  100000: e24dd010 sub sp, sp, #16
+  100004: eb00003d bl 100100 <drop>
+00100100 <drop>:
+  100100: e24dd010 sub sp, sp, #16
+  100104: e5911000 ldr r1, [r1]
+  100108: e12fff31 blx r1
+00100200 <method>:
+  100200: e24dd901 sub sp, sp, #16384
+"""
+    ANY = "dyn core::any::Any + core::marker::Sync + core::marker::Send"
+    TRAITS = (ANY, "dyn server::platform::System", "dyn app::platform::Platform", "dyn server::music::player::types::Output")
+    SHAPES = (
+        "<alloc::rcs::arc::Arc<{}>>::drop_slow",
+        "<alloc::rcs::rc::Rc<{}>>::drop_slow",
+        "core::ptr::drop_glue::<alloc::boxed::Box<{}>>",
+        "core::ptr::drop_glue::<core::option::Option<alloc::boxed::Box<{}>>>",
+        "core::ptr::drop_glue::<alloc::rcs::arc::Arc<{}>>",
+    )
+    METHODS = (
+        "<app::plat::Plat as server::platform::titles::Titles>::tickets",
+        "<server::music::mp3::Mp3 as server::music::decode::Decoder>::open",
+    )
+
+    def verdict(self, name, method):
+        """The check's result for a thread that calls `name`."""
+        names = {0x100000: f"<<app::platform::standing::Standing>::pass<x>::{ClosureRules.CLOSURE}", 0x100100: name, 0x100200: method}
+        funcs = elf_read.parse_disasm(self.CODE)
+        return check_stacks.analyze(funcs, names, {}, {"Main": 0x40000, "Worker::Standing": 0x2000}, set())
+
+    def test_the_verdict_is_the_same_under_each_name_of_one_code(self):
+        for shape in self.SHAPES:
+            for method in self.METHODS:
+                verdicts = [self.verdict(shape.format(trait), method) for trait in self.TRAITS]
+                self.assertEqual(verdicts[0][0], [], shape)
+                self.assertEqual([each for each in verdicts if each != verdicts[0]], [], shape)
+
+    def test_a_drop_with_more_to_run_may_still_call_a_method(self):
+        for name in (
+            "core::ptr::drop_glue::<server::storage::romfs::RomFs>",
+            "<alloc::rcs::arc::Arc<app::plat::poll::Poller>>::drop_slow",
+            "core::ptr::drop_glue::<(alloc::boxed::Box<dyn server::platform::fs::FileRead>, app::app::App)>",
+        ):
+            errors, _ = self.verdict(name, self.METHODS[0])
+            self.assertTrue(any("stack budget exceeded: Standing" in error for error in errors), name)
+
+
 class ClosureRules(unittest.TestCase):
     CLOSURE = "{closure#0} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0}"
 

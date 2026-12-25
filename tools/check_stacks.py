@@ -98,7 +98,7 @@ def build_callgraph(funcs, addr_to_name, stack_sizes, route_handlers):
             if tgt in addr_to_name and tgt != addr:
                 calls[addr].add(tgt)
                 direct_only[addr].add(tgt)
-        if fn.has_indirect:
+        if fn.has_indirect and not stack_rules.is_trait_object_drop(addr_to_name[addr]):
             indirect.add(addr)
 
     def find_addrs(pred):

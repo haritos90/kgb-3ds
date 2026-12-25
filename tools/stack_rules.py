@@ -165,6 +165,18 @@ SHARED_TRAITS = (
 )
 
 
+# Identical code merges under any one trait's name.
+TRAIT_OBJECT_DROP_RE = re.compile(
+    r"<alloc::rcs::(?:arc::Arc|rc::Rc)<dyn .+>>::drop_slow"
+    r"|core::ptr::drop_glue::<(?:core::option::Option<)*alloc::(?:boxed::Box|rcs::arc::Arc|rcs::rc::Rc)<dyn .+>"
+)
+
+
+def is_trait_object_drop(name):
+    """Whether `name` drops a trait object and does nothing else."""
+    return TRAIT_OBJECT_DROP_RE.fullmatch(name) is not None
+
+
 def is_above_platform(name):
     """Whether `name` is code of ours, no layer of the platform itself."""
     return ("server::" in name or "app::" in name) and " as server::platform::" not in name
