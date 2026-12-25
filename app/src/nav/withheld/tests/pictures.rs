@@ -4,10 +4,12 @@ use server::config::{ReaderSize, Screenshots};
 use server::pump::BUFFER_SIZE;
 use server::time::Formats;
 use ui::Canvas;
-use ui::model::TextPage;
+use ui::model::{Spot, TextPage};
 
 use super::*;
 use crate::nav::files::edit::tests::{in_nand, listed as in_files, pump};
+use crate::nav::link::TYPE;
+use crate::nav::tests::{answer, typed_line};
 use crate::nav::withheld::starred::{Reads, star};
 use crate::remote::Source;
 use crate::tests::SpyFs;
@@ -51,12 +53,18 @@ fn shot(bench: &Bench, (top, bottom): (TopScreen, BottomScreen), by: Source) -> 
     taken(bench)
 }
 
-/// Both screens drawn plain, as a merged picture's file.
-fn plain(top: &TopScreen, bottom: &BottomScreen) -> Vec<u8> {
+/// Both screens drawn plain.
+fn drawn(top: &TopScreen, bottom: &BottomScreen) -> [Canvas; 2] {
     let [mut above, mut below] = [TOP, BOTTOM].map(|shape| Canvas::new(shape.w as i32, shape.h as i32));
     [&mut above, &mut below].into_iter().for_each(|canvas| canvas.set_locale(language::locale()));
     screens::draw_top(&mut above, top);
     screens::draw_bottom(&mut below, bottom);
+    [above, below]
+}
+
+/// Both screens drawn plain, as a merged picture's file.
+fn plain(top: &TopScreen, bottom: &BottomScreen) -> Vec<u8> {
+    let [above, below] = drawn(top, bottom);
     file_of(&above, &below)
 }
 
@@ -183,6 +191,52 @@ fn the_app_password_is_starred_in_every_picture() {
         let console = shot(&bench, (top, bottom), Source::Console);
         assert!(console == [plain(&starred_top, &starred_bottom)], "{name}: the rest of it is kept");
     }
+}
+
+/// The keys open on `link`, the caret `back` letters in.
+fn typing(bench: &mut Bench, link: &str, back: usize) -> (TopScreen, BottomScreen) {
+    bench.nav.open(Ask::LinkFrom { last: None });
+    answer(bench, TYPE);
+    bench.nav.typed(Some(link.into()));
+    for _ in 0..back {
+        bench.press(Key::Left);
+    }
+    let shown = bench.screens();
+    assert_eq!(typed_line(bench).as_ref().map(|(_, text)| text.as_str()), Some(link));
+    shown
+}
+
+#[test]
+fn a_typed_link_is_starred_at_the_console_and_kept_from_a_page() {
+    let mut bench = in_files("picture-link");
+    let (top, bottom) = typing(&mut bench, "https://files.example/caf\u{e9}?key=246810", 11);
+    let mut starred = bottom.clone();
+    let Bottom::Keyboard(board) = &mut starred.body else { panic!("not the keys") };
+    let line = board.line.as_mut().expect("the link");
+    (line.text, line.caret) = ("*".repeat(37), 26);
+    board.pressed = None;
+    let whole = plain(&top, &bottom);
+    for (tapped, name) in [(None, "at rest"), (Some(Spot::Key { row: 1, index: 3 }), "a finger on a key")] {
+        let mut bottom = bottom.clone();
+        let Bottom::Keyboard(board) = &mut bottom.body else { panic!("not the keys") };
+        board.pressed = tapped;
+        let console = shot(&bench, (top.clone(), bottom), Source::Console);
+        assert!(console == [plain(&top, &starred)] && console != [whole.clone()], "{name}");
+    }
+    let [above, _] = drawn(&top, &bottom);
+    let page = shot(&bench, (top, bottom), Source::Page);
+    assert!(page == [file_of(&above, &Canvas::new(BOTTOM.w as i32, BOTTOM.h as i32))], "a page's holds no key");
+}
+
+#[test]
+fn a_typed_name_and_a_search_stay_in_a_picture() {
+    let mut bench = in_files("picture-line");
+    bench.tap(Touch::Search);
+    bench.nav.typed(Some("quarry 246810".into()));
+    let (top, bottom) = bench.screens();
+    assert!(format!("{bottom:?}").contains(FIRST), "{bottom:?}");
+    let whole = plain(&top, &bottom);
+    assert!(shot(&bench, (top, bottom), Source::Console) == [whole], "neither is a secret");
 }
 
 #[test]

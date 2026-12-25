@@ -136,6 +136,7 @@ impl Nav {
         let reads = match self.tab {
             Tab::Files if places.read.iter().any(|path| is_settings(path)) => Reads::Settings,
             Tab::Files if reads_secret(&places) => Reads::Pins,
+            _ if self.types_link() => Reads::Link,
             _ => Reads::Nothing,
         };
         Judged { withheld: self.withheld(top, bottom), reads }

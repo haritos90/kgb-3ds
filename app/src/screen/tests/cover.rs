@@ -4,11 +4,14 @@ use std::time::Instant;
 
 use server::config::Settings;
 use server::lock::LockExt;
+use server::mirror::Withheld;
 use server::period::PICTURE_PACE;
 use server::state::{Ask, Watch};
+use ui::model::Key;
 
 use super::{Page, covered, draw, judging, watched};
 use crate::mirror::Seen;
+use crate::nav::tests::answer;
 use crate::tests::glass::Recorder;
 use crate::tests::{Bench, answered};
 
@@ -70,4 +73,28 @@ fn homes_cover_comes_and_goes_with_the_nand_pin_and_never_moves_as_it_turns() {
     state.edit_settings(|current| current.is_nand_on = false);
     let (header, is_same) = step(&mut bench, &mut screens, &glass, &mut page, (next_at(), since));
     assert!(!header.flags.is_keyframe && is_same && screens.cover.is_none() && page.top == screens.top.pixels());
+}
+
+#[test]
+fn no_picture_during_or_after_a_typed_link_holds_a_pixel_of_it() {
+    let mut bench = Bench::new("screen-typed-link", Some(&answered()));
+    bench.hold_clock();
+    let (glass, mut screens, state) = (Recorder::default(), judging(), bench.app.state.clone());
+    watched(&state);
+    let (mut page, start) = (Page::new(), Instant::now());
+    let (first, is_same) = step(&mut bench, &mut screens, &glass, &mut page, (start, 0));
+    assert!(first.flags.is_keyframe && is_same);
+    let before = page.bottom.clone();
+
+    bench.press(Key::Y);
+    answer(&mut bench, Key::Y);
+    bench.nav.typed(Some("https://files.example/a?key=246810".into()));
+    let (typing, _) = step(&mut bench, &mut screens, &glass, &mut page, (start + PICTURE_PACE, first.number));
+    assert_eq!(typing.flags.marks.withheld, Withheld { top: false, bottom: true });
+    assert!(page.bottom == before || page.bottom.iter().all(|pixel| *pixel == 0), "a key was sent");
+
+    bench.press(Key::B);
+    let (after, is_same) = step(&mut bench, &mut screens, &glass, &mut page, (start + PICTURE_PACE * 2, typing.number));
+    assert_eq!(after.flags.marks.withheld, Withheld::default());
+    assert!(is_same && page.bottom == before, "the first picture after it is Home's own");
 }
