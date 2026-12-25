@@ -20,7 +20,7 @@ Works on every Nintendo 3DS model (the New 3DS family is fastest). Requires cust
 
 - **CIA:** install `kgb.cia` with FBI or another title manager so KGB appears on the HOME Menu.
 - **3DSX:** copy `kgb.3dsx` to `/3ds/` and start it from the Homebrew Launcher.
-- **Updates:** installed as a CIA, the bundle can fetch its newest release at startup and install it when you approve (`Settings → KGB updates`). An older release goes back on from the SD card, on the console; over Wi-Fi it is refused.
+- **Updates:** installed as a CIA, the bundle can fetch its newest release at startup and install it when you approve (`System → Updates → KGB updates`). An older release goes back on from the SD card, on the console; over Wi-Fi it is refused.
 
 ## Connect
 

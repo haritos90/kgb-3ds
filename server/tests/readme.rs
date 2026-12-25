@@ -27,6 +27,14 @@ fn programs_are_told_of_the_app_password_and_where_it_is() {
 }
 
 #[test]
+fn the_choice_of_updates_is_named_on_its_own_page() {
+    let [system, page, choice] =
+        [Label::HeadSystem, Label::HeadUpdates, Label::SettingAppCheck].map(|label| Language::DEFAULT.text(label));
+    let named = format!("`{system} → {page} → {choice}`");
+    assert!(README.contains(&named), "{named}");
+}
+
+#[test]
 fn no_program_is_told_to_send_the_pin() {
     let password = Language::DEFAULT.text(Label::SettingAppPassword).to_lowercase();
     let ways: Vec<&str> =
