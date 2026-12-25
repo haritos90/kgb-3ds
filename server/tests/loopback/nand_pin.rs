@@ -27,7 +27,7 @@ fn guarded() -> Settings {
 }
 
 /// Requests that reach into NAND, each its own way.
-const INTO_NAND: [Ask<'static>; 16] = [
+const INTO_NAND: [Ask<'static>; 17] = [
     ask("GET", KEY, &[], b""),
     ask("HEAD", KEY, &[], b""),
     ask("GET", KEY, &[("Range", "bytes=8-")], b""),
@@ -41,6 +41,7 @@ const INTO_NAND: [Ask<'static>; 16] = [
     ask("GET", "/:api/tree?path=/!twlnand", &[], b""),
     ask("GET", "/:api/hash?path=/!ctrnand/rw/sys/notes.dat", &[], b""),
     ask("GET", "/:api/part?path=/%21ctrnand/rw/sys/notes.dat", &[], b""),
+    ask("POST", "/:api/part?path=/%21ctrnand/rw/sys/notes.dat", &[], b""),
     ask("COPY", KEY, &[("Destination", "/stolen")], b""),
     ask("MOVE", "/a.txt", &[("Destination", "/!ctrnand/a.txt")], b""),
     ask("COPY", "/a.txt", &[("Destination", "http://localhost/%21twlnand/a.txt")], b""),

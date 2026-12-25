@@ -116,6 +116,8 @@ impl Route {
 const GET: &[Method] = &[Method::Get];
 const POST: &[Method] = &[Method::Post];
 const READ: &[Method] = &[Method::Get, Method::Head];
+/// An upload's held bytes: told, gone on from, dropped.
+const PART: &[Method] = &[Method::Get, Method::Post, Method::Delete];
 
 /// Every route; `Allow` lists an area's methods in this order.
 pub(crate) const ROUTES: &[Route] = &[
@@ -126,7 +128,7 @@ pub(crate) const ROUTES: &[Route] = &[
     Route::api("transfers", GET, status::transfers),
     Route::api("recent", GET, status::recent),
     Route::api("downloads", GET, status::downloads),
-    Route::api("titles", GET, titles::list),
+    Route::api("titles", &[Method::Get, Method::Post], titles::list),
     Route::api("store/homebrew", GET, store::homebrew),
     Route::api("store/games", GET, store::games),
     Route::api("play_later", POST, play_later::add),
@@ -155,11 +157,11 @@ pub(crate) const ROUTES: &[Route] = &[
     Route::api("undo", GET, undo::list),
     Route::api("undo/restore", POST, undo::restore),
     Route::api("undo/forget", POST, undo::forget),
-    Route::api("part", &[Method::Get, Method::Delete], files::part),
+    Route::api("part", PART, files::part),
     Route::api("install", POST, install::http::post),
     Route::api("extract", POST, files::extract),
     Route::new(&[Method::Put], Pattern::Prefix("install/"), Run::Handler(install::http::put)),
-    Route::new(&[Method::Get, Method::Delete], Pattern::Prefix("install/"), Run::Handler(install::http::part)),
+    Route::new(PART, Pattern::Prefix("install/"), Run::Handler(install::http::part)),
     Route::new(&[Method::Delete], Pattern::Prefix("titles/"), Run::Handler(titles::remove)),
     Route::api("session", POST, auth::sign_in_script).with(Access::SignIn),
     Route::api("session/end", POST, auth::sign_out).with(Access::Open),
@@ -286,7 +288,8 @@ mod tests {
         assert!(matches!(find(Area::Files, "/a", Method::Other, false), Found::Refused));
         assert!(matches!(find(Area::Api, "install/a.cia", Method::Put, false), Found::Route(_, "a.cia")));
         assert!(matches!(find(Area::Api, "install", Method::Post, false), Found::Route(_, "")));
-        assert!(matches!(find(Area::Api, "install/a.cia", Method::Post, false), Found::Refused));
+        assert!(matches!(find(Area::Api, "install/a.cia", Method::Post, false), Found::Route(_, "a.cia")));
+        assert!(matches!(find(Area::Api, "install/a.cia", Method::Move, false), Found::Refused));
     }
 
     #[test]
@@ -295,8 +298,8 @@ mod tests {
         assert_eq!(allowed(Area::Files, "/a", false), files);
         assert_eq!(
             (allowed(Area::Api, "part", false).as_str(), allowed(Area::Api, "debug/tune", true).as_str()),
-            ("GET, DELETE", "GET, POST")
+            ("GET, POST, DELETE", "GET, POST")
         );
-        assert_eq!(allowed(Area::Api, "install/a.cia", false), "PUT, GET, DELETE");
+        assert_eq!(allowed(Area::Api, "install/a.cia", false), "PUT, GET, POST, DELETE");
     }
 }

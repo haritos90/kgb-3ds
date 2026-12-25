@@ -15,7 +15,7 @@ use crate::json::Object;
 use crate::platform::{Entry, FileWrite, System};
 use crate::pump::{self, Sink, Source};
 use crate::state::Note;
-use crate::state::{Claimed, Job, JobEnd, Kind, State, Subject, Transfer, UploadAsk};
+use crate::state::{Claimed, Job, JobEnd, Kind, State, Subject, Transfer, UploadAsk, UploadTag};
 use crate::undo::Room;
 
 /// Identifies one resumable upload across its ranges.
@@ -328,11 +328,45 @@ fn place(runtime: &Runtime, to: &Incoming, transfer: &Transfer) -> Result<()> {
     runtime.state.log(Note::file_uploaded(to.path, transfer.figures()));
     Ok(())
 }
-/// Bytes held for a resumable upload; ends a stalled one.
+/// The whole file's size, as a question names it.
+pub(crate) fn asked_size(request: &Request) -> Option<u64> {
+    request.query("size").and_then(|text| text.parse().ok())
+}
+/// Answers how many bytes are held, and for which upload.
+#[optimize(size)]
+pub(crate) fn told(tag: Option<UploadTag>, held: u64) -> Reply<'static> {
+    let reply = Reply::json(Status::OK, received(held));
+    match tag.filter(|_| held > 0) {
+        Some(tag) => reply.header(UPLOAD_HEADER, tag.as_str().to_string()),
+        None => reply,
+    }
+}
+/// Bytes held for a paused upload; changes nothing.
+#[optimize(size)]
+pub(crate) fn tell(
+    runtime: &Runtime,
+    request: &Request,
+    peer: IpAddr,
+    key: &str,
+    held: &dyn Fn() -> io::Result<u64>,
+) -> Result<Reply<'static>> {
+    let tag = runtime.state.paused_tag(key, peer, token(request)?, asked_size(request))?;
+    let held = if tag.is_some() { held()? } else { 0 };
+    Ok(told(tag, held))
+}
+/// The size of the part file at `part`, if there.
+pub(crate) fn part_size(runtime: &Runtime, part: &str) -> io::Result<Option<u64>> {
+    Ok(metadata(runtime.fs.as_ref(), part)?.filter(|entry| !entry.is_folder).map(|entry| entry.size))
+}
+/// Tells the bytes held; a `POST` ends a stalled upload.
 #[optimize(size)]
 pub(crate) fn part(runtime: &Runtime, request: &Request, peer: IpAddr, path: &str) -> Result<Reply<'static>> {
-    let token = token(request)?;
-    let size = request.query("size").and_then(|text| text.parse::<u64>().ok());
+    let part = part_path(path);
+    let held = || Ok(part_size(runtime, &part)?.unwrap_or(0));
+    if request.method == Method::Get {
+        return tell(runtime, request, peer, path, &held);
+    }
+    let (token, size) = (token(request)?, asked_size(request));
     let ask = if request.method == Method::Delete {
         UploadAsk::Delete { peer, token }
     } else {
@@ -340,7 +374,6 @@ pub(crate) fn part(runtime: &Runtime, request: &Request, peer: IpAddr, path: &st
     };
     let claimed = runtime.state.claim_upload(path, None, ask, || issue_token(runtime.system.as_ref()))?;
     reap_parts(runtime, &claimed);
-    let part = part_path(path);
     if request.method == Method::Delete {
         if token.is_none() || claimed.has_held {
             runtime.state.end_held(|job| job.path() == Some(path), &JobEnd::Cancelled);
@@ -353,19 +386,15 @@ pub(crate) fn part(runtime: &Runtime, request: &Request, peer: IpAddr, path: &st
         return Ok(Reply::new(Status::NO_CONTENT));
     }
     if !claimed.has_held {
-        return Ok(Reply::json(Status::OK, received(0)));
+        return Ok(told(None, 0));
     }
-    let held = metadata(runtime.fs.as_ref(), &part)?.filter(|entry| !entry.is_folder).map_or(0, |entry| entry.size);
+    let held = held()?;
     if held == 0 {
         runtime.state.end_held(|job| job.path() == Some(path), &JobEnd::Cancelled);
         drop_part(runtime, &claimed, &part);
         claimed.claim.release_part();
     }
-    let reply = Reply::json(Status::OK, received(held));
-    Ok(match claimed.tag.filter(|_| held > 0) {
-        Some(tag) => reply.header(UPLOAD_HEADER, tag.as_str().to_string()),
-        None => reply,
-    })
+    Ok(told(claimed.tag, held))
 }
 /// How the body of one upload request ended.
 pub(crate) enum End {

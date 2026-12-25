@@ -50,7 +50,7 @@ pub enum UploadAsk<'a> {
     Start { peer: IpAddr, token: Option<&'a str>, is_ranged: bool },
     /// A later range continuing a paused upload.
     Resume { peer: IpAddr, total: u64, token: Option<&'a str> },
-    /// Querying bytes held for a resumable upload.
+    /// Asking for the bytes held, to go on from there.
     Probe { peer: IpAddr, token: Option<&'a str>, size: Option<u64> },
     /// Dropping a held upload part.
     Delete { peer: IpAddr, token: Option<&'a str> },
@@ -272,6 +272,26 @@ impl State {
             has_held,
             expired_files,
         })
+    }
+
+    /// The tag of the upload paused on `path`; changes nothing.
+    #[optimize(size)]
+    pub fn paused_tag(
+        &self,
+        path: &str,
+        peer: IpAddr,
+        token: Option<&str>,
+        size: Option<u64>,
+    ) -> Result<Option<UploadTag>, Failure> {
+        let claims = self.claims.locked();
+        let is_written = claims.writers.iter().any(|writer| overlaps(&writer.path, path));
+        if is_written || claims.conflicts_other(path, upload_part(path).as_deref()) {
+            return Err(Failure::UploadRunning);
+        }
+        let Some(at) = claims.find_part(path) else { return Ok(None) };
+        let held = &claims.parts[at];
+        held.answers(path, peer, token, size)?;
+        Ok(Some(held.tag.clone()))
     }
 
     /// Whether an active or paused upload touches `path`.

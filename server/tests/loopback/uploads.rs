@@ -130,12 +130,13 @@ fn live_upload_is_taken_over_only_by_its_own_token() {
     let part_url = "/:api/part?path=/d/live.bin";
     assert_eq!(ranged_with(&fixture, path, &other, 0, 4000, "live-b").status, 409);
     assert_eq!(fixture.call("GET", part_url, &[("X-KGB-Upload", "live-b")], b"").status, 409);
+    assert_eq!(fixture.call("POST", part_url, &[("X-KGB-Upload", "live-b")], b"").status, 409);
     assert_eq!(fixture.call("DELETE", part_url, &[("X-KGB-Upload", "live-b")], b"").status, 409);
     assert_eq!(fixture.call("GET", part_url, &[], b"").status, 409);
     assert_eq!(fixture.call("DELETE", part_url, &[], b"").status, 409);
 
     // Same token takes over the stalled stream and finishes cleanly.
-    let probe = fixture.call("GET", part_url, &[("X-KGB-Upload", "live-a")], b"");
+    let probe = fixture.call("POST", part_url, &[("X-KGB-Upload", "live-a")], b"");
     assert_eq!((probe.status, probe.text()), (200, "{\"received\":1000}"));
     drop(stalled);
     assert_eq!(ranged_with(&fixture, path, &body, 1000, 4000, "live-a").status, 201);
@@ -339,7 +340,7 @@ fn tokenized_delete_console_cancel_restart_total_and_duplicate_headers() {
             fixture.storages.remove_file(&paths::join("/3ds/kgb/queue", &name)).unwrap();
         }
     }
-    let gone = fixture.call("GET", "/:api/install/vanish.cia", &[("X-KGB-Upload", "van-1")], b"");
+    let gone = fixture.call("POST", "/:api/install/vanish.cia", &[("X-KGB-Upload", "van-1")], b"");
     assert_eq!((gone.status, gone.text()), (200, "{\"received\":0}"));
     assert!(
         !fixture
@@ -426,6 +427,7 @@ fn a_persons_own_part_files_outlive_uploads_probes_and_deletes() {
     // No upload is held: nothing of these names is one.
     assert_eq!(fixture.call("GET", &format!("{url}&size=0"), &[], b"").status, 200);
     assert_eq!(fixture.call("GET", &format!("{url}&size=10"), &[], b"").status, 200);
+    assert_eq!(fixture.call("POST", &format!("{url}&size=0"), &[], b"").status, 200);
     assert_eq!(fixture.call("DELETE", url, &[], b"").status, 204);
     assert!(are_whole(&own));
 

@@ -139,6 +139,7 @@ fn every_change_into_or_out_of_nand_is_refused() {
         ask("LOCK", KEY, &[], b""),
         ask("LOCK", "/!ctrnand/locked.txt", &[], b""),
         ask("GET", "/:api/part?path=/!ctrnand/rw/sys/notes.dat", &[], b""),
+        ask("POST", "/:api/part?path=/!ctrnand/rw/sys/notes.dat", &[], b""),
         ask("DELETE", "/:api/part?path=/!twlnand/rw/sys/notes.dat", &[], b""),
     ];
     for Ask { method, path, headers, body } in asks {

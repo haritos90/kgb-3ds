@@ -117,7 +117,7 @@ fn write_verbs_neither_change_nor_show_the_files() {
         let path = format!("/{area}/{file}");
         let absolute = format!("http://localhost{path}");
         let folder = &path[..path.rfind('/').unwrap()];
-        let asks: [Ask; 16] = [
+        let asks: [Ask; 17] = [
             ("PUT", path.clone(), vec![], b"over"),
             ("PUT", path.clone(), vec![("Content-Range", "bytes 0-3/4")], b"over"),
             ("DELETE", path.clone(), vec![], b""),
@@ -132,6 +132,7 @@ fn write_verbs_neither_change_nor_show_the_files() {
             ("MOVE", folder.to_string(), vec![("Destination", "/moved")], b""),
             ("COPY", folder.to_string(), vec![("Destination", "/copied"), ("Depth", "infinity")], b""),
             ("GET", format!("/:api/part?path={path}"), vec![], b""),
+            ("POST", format!("/:api/part?path={path}"), vec![], b""),
             ("DELETE", format!("/:api/part?path={path}"), vec![], b""),
             ("POST", format!("/:api/install?path={path}&delete=1"), vec![], b""),
         ];

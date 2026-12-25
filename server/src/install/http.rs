@@ -6,7 +6,7 @@ use std::time::Instant;
 
 use super::crowd::Crowd;
 use super::park::{Parked, Report, Unparked};
-use super::prefix::{Check, Checked, Prefix, is_homebrew, package, placed_target, settle};
+use super::prefix::{Check, Checked, Prefix, is_homebrew, package, place_of, placed_target, settle};
 use super::run::Closing;
 use super::saves::{Left, SaveGuard};
 use super::{Counted, Installed, Installer, Live, Origin, Reservation, Warnings};
@@ -404,7 +404,7 @@ fn resume(
     let queued = spool::append(runtime, connection, span, &to, claimed);
     spool::respond(runtime, queued, &file, claimed)
 }
-/// Bytes held for a resumable install; ends a stalled one.
+/// Tells the bytes held; a `POST` ends a stalled install.
 #[optimize(size)]
 pub(crate) fn part(
     runtime: &Runtime,
@@ -415,27 +415,27 @@ pub(crate) fn part(
     let name = named(rest)?;
     let peer = connection.peer;
     if file_type::destination(name).is_some() {
-        return upload::part(runtime, request, peer, &placed_target(runtime.fs.as_ref(), name)?);
+        return upload::part(runtime, request, peer, &place_of(runtime.fs.as_ref(), name)?);
     }
-    let token = upload::token(request)?;
-    let size = request.query("size").and_then(|text| text.parse::<u64>().ok());
+    let (key, file) = (install_claim_key(name), runtime.installer.part_spool(name));
+    let held = || Ok(runtime.installer.parked_bytes(name).or(upload::part_size(runtime, &file)?).unwrap_or(0));
+    if request.method == Method::Get {
+        return upload::tell(runtime, request, peer, &key, &held);
+    }
+    let (token, size) = (upload::token(request)?, upload::asked_size(request));
     let ask = if request.method == Method::Delete {
         UploadAsk::Delete { peer, token }
     } else {
         UploadAsk::Probe { peer, token, size }
     };
-    let claimed = runtime
-        .state
-        .claim_upload(&install_claim_key(name), None, ask, || upload::issue_token(runtime.system.as_ref()))?;
+    let claimed = runtime.state.claim_upload(&key, None, ask, || upload::issue_token(runtime.system.as_ref()))?;
     upload::reap_parts(runtime, &claimed);
-    let file = runtime.installer.part_spool(name);
-    let spooled = card::metadata(runtime.fs.as_ref(), &file)?.filter(|entry| !entry.is_folder);
     let is_spool = |job: &Job| job.kind == Kind::Upload && job.subject == Subject::Name(name.into());
     if request.method == Method::Delete {
         if token.is_none() || claimed.has_held {
             runtime.state.end_held(is_spool, &JobEnd::Cancelled);
             runtime.installer.discard(name, Report::Record);
-            if spooled.is_some() {
+            if upload::part_size(runtime, &file)?.is_some() {
                 runtime.fs.remove_file(&file)?;
             }
             claimed.claim.release_part();
@@ -443,17 +443,13 @@ pub(crate) fn part(
         return Ok(Reply::new(Status::NO_CONTENT));
     }
     if !claimed.has_held {
-        return Ok(Reply::json(Status::OK, upload::received(0)));
+        return Ok(upload::told(None, 0));
     }
     runtime.installer.touch_parked(name);
-    let held = runtime.installer.parked_bytes(name).or(spooled.map(|entry| entry.size)).unwrap_or(0);
+    let held = held()?;
     if held == 0 {
         runtime.state.end_held(is_spool, &JobEnd::Cancelled);
         claimed.claim.release_part();
     }
-    let reply = Reply::json(Status::OK, upload::received(held));
-    Ok(match claimed.tag.filter(|_| held > 0) {
-        Some(tag) => reply.header(upload::UPLOAD_HEADER, tag.as_str().to_string()),
-        None => reply,
-    })
+    Ok(upload::told(claimed.tag, held))
 }

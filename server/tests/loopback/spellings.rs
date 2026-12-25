@@ -122,7 +122,7 @@ fn a_ranged_upload_is_never_cut_by_another_folding_the_same() {
     let range = ranged(&fixture, &href(&second), &two, 0, two.len());
     assert!(range.status == 409 && range.text().contains("Upload already in progress"), "{}", range.text());
     let part = format!("/:api/part?path={}", href(&second));
-    for method in ["GET", "DELETE"] {
+    for method in ["GET", "POST", "DELETE"] {
         let answer = fixture.call(method, &part, &[], b"");
         assert!(answer.status == 409 && answer.text().contains("Upload still running"), "{method}: {}", answer.text());
     }
@@ -143,7 +143,7 @@ fn a_plain_upload_is_never_cut_by_another_folding_the_same() {
     client.send(&one[..1000]);
     wait_until(|| fixture.state.received_bytes() >= 1000);
     let part = format!("/:api/part?path={}", href(&second));
-    for method in ["GET", "DELETE"] {
+    for method in ["GET", "POST", "DELETE"] {
         let answer = fixture.call(method, &part, &[], b"");
         assert!(answer.status == 409 && answer.text().contains("Upload still running"), "{method}: {}", answer.text());
     }

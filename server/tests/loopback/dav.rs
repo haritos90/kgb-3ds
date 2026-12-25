@@ -336,8 +336,10 @@ fn a_part_request_never_takes_over_a_dav_copy() {
         thread::sleep(Duration::from_millis(250));
         release.send(()).ok();
     });
-    let get = fixture.call("GET", "/:api/part?path=/dst", &[], b"");
-    assert_eq!(get.status, 409, "GET part: {}", get.text());
+    for method in ["GET", "POST"] {
+        let asked = fixture.call(method, "/:api/part?path=/dst", &[], b"");
+        assert_eq!(asked.status, 409, "{method} part: {}", asked.text());
+    }
     let del = fixture.call("DELETE", "/:api/part?path=/dst", &[], b"");
     assert_eq!(del.status, 409, "DELETE part: {}", del.text());
     unblock.join().unwrap();

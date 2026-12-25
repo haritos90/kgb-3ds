@@ -432,8 +432,8 @@ fn an_install_address_ends_in_one_package_name() {
         assert!(refused.status == 400 && refused.text().starts_with(&key), "{path}: {}", refused.text());
     }
     assert!(fixture.state.finished_installs().is_empty());
-    for (method, path, allow) in [("POST", "/:api/install/a.cia", "PUT, GET, DELETE"), ("PUT", "/:api/install", "POST")]
-    {
+    let one = "PUT, GET, POST, DELETE";
+    for (method, path, allow) in [("MOVE", "/:api/install/a.cia", one), ("PUT", "/:api/install", "POST")] {
         let refused = fixture.call(method, path, &[], b"");
         assert!(refused.status == 405 && refused.headers["allow"] == allow, "{method} {path}: {}", refused.status);
     }
@@ -450,6 +450,7 @@ fn installs_take_the_pin_like_the_rest_of_the_api() {
     for (method, path) in [
         ("PUT", "/:api/install/game.cia"),
         ("GET", "/:api/install/game.cia"),
+        ("POST", "/:api/install/game.cia"),
         ("DELETE", "/:api/install/game.cia"),
         ("POST", "/:api/install?path=/game.cia"),
     ] {

@@ -37,6 +37,7 @@ mod package_room;
 mod page_pin;
 mod play_later;
 mod press;
+mod questions;
 mod reinstall;
 mod releases;
 mod remote;

@@ -2,7 +2,7 @@
 
 use crate::ctx::Runtime;
 use crate::failure::{Failure, Fault, Result};
-use crate::http::{Connection, Reply, Request, Status};
+use crate::http::{Connection, Method, Reply, Request, Status};
 use crate::json::{Frame, Object};
 use crate::platform::{Media, Power, Title};
 use crate::saves;
@@ -33,9 +33,9 @@ fn head(reading: usize) -> Frame {
     Object::new().number("reading", reading as u64).array_field("titles")
 }
 
-/// What is known now; `refresh` relists and rereads every title.
+/// What is known now; a `POST` relists every title first.
 pub(crate) fn list(runtime: &Runtime, request: &Request, _: &mut Connection, _: &str) -> Result<Reply<'static>> {
-    if request.flag("refresh") {
+    if request.method == Method::Post {
         runtime.system.forget_titles();
     }
     let titles = runtime.system.titles(request.flag("names"))?;

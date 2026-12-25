@@ -176,6 +176,7 @@ fn every_change_of_an_app_file_or_its_folders_is_refused() {
         ask("PROPPATCH", SETTINGS, &[], b""),
         ask("LOCK", SETTINGS, &[], b""),
         ask("GET", "/:api/part?path=/3ds/kgb/settings.ini", &[], b""),
+        ask("POST", "/:api/part?path=/3ds/kgb/settings.ini", &[], b""),
         ask("DELETE", "/:api/part?path=/3ds/kgb/resume", &[], b""),
         ask("PUT", BOUNDED_PART, &[], b"debug=on\n"),
         ask("DELETE", BOUNDED_ASIDE, &[], b""),

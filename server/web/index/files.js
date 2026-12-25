@@ -80,7 +80,7 @@ async function loadTitles(refresh = false) {
   const version = ++titleVersion;
   clearTimeout(titleTimer);
   try {
-    const { reading, titles } = await request(api + "titles?names=1" + (refresh ? "&refresh=1" : ""));
+    const { reading, titles } = await request(api + "titles?names=1", refresh ? { method: "POST" } : {});
     if (version !== titleVersion) return;
     // A title without a name takes its game's.
     const games = new Map(titles.filter((t) => t.name).map((t) => [t.id.slice(8), t.name]));

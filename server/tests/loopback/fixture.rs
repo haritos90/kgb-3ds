@@ -446,7 +446,7 @@ pub fn held(fixture: &Fixture, name: &str) -> u64 {
     bytes_held(fixture, &format!("/:api/install/{name}"))
 }
 fn bytes_held(fixture: &Fixture, address: &str) -> u64 {
-    let response = fixture.call("GET", address, &[], b"");
+    let response = fixture.call("POST", address, &[], b"");
     assert_eq!(response.status, 200, "{}", response.text());
     response.text().trim_start_matches("{\"received\":").trim_end_matches('}').parse().unwrap()
 }

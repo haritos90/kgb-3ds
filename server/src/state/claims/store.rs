@@ -116,6 +116,26 @@ pub(super) fn matches_sender(held: &HeldPart, peer: IpAddr, token: Option<&str>)
     }
 }
 
+impl HeldPart {
+    /// Refuses a question about it from anyone but its sender.
+    #[optimize(size)]
+    pub(super) fn answers(
+        &self,
+        path: &str,
+        peer: IpAddr,
+        token: Option<&str>,
+        size: Option<u64>,
+    ) -> Result<(), Failure> {
+        if self.path != path || !matches_sender(self, peer, token) {
+            return Err(Failure::UploadRunning);
+        }
+        if size.is_some_and(|expected| expected != self.total) {
+            return Err(Failure::ResumeMismatch);
+        }
+        Ok(())
+    }
+}
+
 /// Ends a stalled writer's connection so its claim drops.
 pub(super) fn end_writer(stream: Option<&Arc<TcpStream>>) {
     if let Some(stream) = stream {
@@ -303,12 +323,7 @@ pub(super) fn pick_held(
                 return Ok(Picked { tag: None, lease: None, is_restart: false, has_held: false, touched: false });
             };
             let held = &mut claims.parts[at];
-            if held.path != path || !matches_sender(held, peer, token) {
-                return Err(Failure::UploadRunning);
-            }
-            if size.is_some_and(|expected| expected != held.total) {
-                return Err(Failure::ResumeMismatch);
-            }
+            held.answers(path, peer, token, size)?;
             held.since = now;
             Ok(Picked {
                 tag: Some(held.tag.clone()),
@@ -323,9 +338,7 @@ pub(super) fn pick_held(
                 return Ok(Picked { tag: None, lease: None, is_restart: false, has_held: false, touched: false });
             };
             let held = &claims.parts[at];
-            if held.path != path || !matches_sender(held, peer, token) {
-                return Err(Failure::UploadRunning);
-            }
+            held.answers(path, peer, token, None)?;
             Ok(Picked {
                 tag: Some(held.tag.clone()),
                 lease: Some(held.id),

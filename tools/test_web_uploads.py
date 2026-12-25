@@ -233,7 +233,7 @@ class WebUploads(unittest.TestCase):
         puts = [e for e in got["events"] if e["kind"] == "put"]
         fetches = [e for e in got["events"] if e["kind"] == "fetch"]
         token = puts[0]["token"]
-        self.assertEqual([f["method"] for f in fetches], ["GET", "DELETE"])
+        self.assertEqual([f["method"] for f in fetches], ["POST", "DELETE"])
         self.assertEqual([f["token"] for f in fetches], [token, token])
         self.assertEqual(puts[1]["token"], token)
 

@@ -5,7 +5,7 @@ use std::io::{self, Read};
 use std::net::{Ipv4Addr, TcpStream};
 use std::os::fd::RawFd;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -79,6 +79,8 @@ pub struct HostSystem {
     pub plays: Mutex<Option<Vec<PlayEvent>>>,
     /// Titles stay unread, as on a slow console.
     is_reading: bool,
+    /// How often the title list was dropped.
+    pub forgotten: AtomicU32,
     /// Whole signed tickets, in the order held.
     tickets: Arc<Mutex<Vec<Vec<u8>>>>,
     /// Runs right before a worker thread starts.
@@ -133,6 +135,7 @@ impl Default for HostSystem {
             listens_on: Ipv4Addr::UNSPECIFIED,
             plays: Mutex::default(),
             is_reading: false,
+            forgotten: AtomicU32::new(0),
             tickets: Arc::default(),
             #[cfg(test)]
             on_spawn: Mutex::default(),
@@ -298,6 +301,9 @@ impl Titles for HostSystem {
     fn listed(&self, read: &mut dyn FnMut(&[Title])) -> bool {
         read(&self.titles.locked());
         true
+    }
+    fn forget_titles(&self) {
+        self.forgotten.fetch_add(1, Ordering::Relaxed);
     }
     fn is_reading_title(&self, _id: u64, _media: Media) -> bool {
         self.is_reading

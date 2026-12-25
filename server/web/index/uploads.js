@@ -137,7 +137,7 @@ async function uploadPart(j) {
   const controller = (j.controller = new AbortController()),
     timer = setTimeout(() => controller.abort(), 30000);
   try {
-    const r = await fetch(partURL(j) + (j.install ? "?" : "&") + "size=" + j.size, { cache: "no-store", headers: uploadHeaders(j), signal: controller.signal });
+    const r = await fetch(partURL(j) + (j.install ? "?" : "&") + "size=" + j.size, { method: "POST", cache: "no-store", headers: uploadHeaders(j), signal: controller.signal });
     if (!r.ok) {
       const error = failure(await r.text(), r.status);
       error.retry = (r.status >= 500 && r.status !== 507) || r.status === 416;

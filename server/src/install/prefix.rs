@@ -353,6 +353,14 @@ pub(super) fn is_homebrew(name: &str) -> bool {
 }
 /// Where a file kept for its launcher goes.
 pub(super) fn placed_target(fs: &dyn Fs, name: &str) -> Result<String> {
+    let target = place_of(fs, name)?;
+    if ds::Folder::by_name(name).is_some() {
+        card::ensure_dirs(fs, paths::parent(&target))?;
+    }
+    Ok(target)
+}
+/// The path an uploaded file goes to; makes no folder.
+pub(super) fn place_of(fs: &dyn Fs, name: &str) -> Result<String> {
     let Some(folder) = ds::Folder::by_name(name) else { return homebrew_target(fs, name) };
     let folder = folder.path(&Places::read(fs));
     let target = paths::join(&folder, name);
@@ -360,7 +368,6 @@ pub(super) fn placed_target(fs: &dyn Fs, name: &str) -> Result<String> {
     if card::metadata(fs, &target)?.is_some() {
         return Err(Fault::from(Failure::Exists));
     }
-    card::ensure_dirs(fs, &folder)?;
     Ok(target)
 }
 /// Moves a stored game file where its header says.
