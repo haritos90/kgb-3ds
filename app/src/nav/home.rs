@@ -93,7 +93,7 @@ impl State {
             jobs: self.jobs.list(),
             has_options: self.jobs.can_open(frame.app),
             when_done: plan.control(self.jobs.is_busy(), frame.app.restart_waits()),
-            summary: self.jobs.summary(frame.rates),
+            summary: self.jobs.summary(),
             picker: plan.picker(),
         })
     }

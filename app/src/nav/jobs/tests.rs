@@ -220,17 +220,14 @@ fn the_time_left_is_one_jobs_own_or_every_byte_at_the_speed_of_all() {
     let first = upload(&bench, "first.cia", 1000);
     assert_eq!(controls(&mut bench).summary, "-- left in all", "no speed is known yet");
     let waiting = bench.app.state.begin_queued("next.cia", 5000);
-    let step = |bench: &mut Bench, done: u64| {
-        first.transfer.add_done(done);
-        std::thread::sleep(crate::period::RATE_STEP * 2);
-        bench.app.state.with_transfers(|list| bench.view.rates.update(list));
-    };
-    step(&mut bench, 0);
-    step(&mut bench, 200);
-    let rate = bench.view.rates.get(first.transfer.id());
-    assert!(rate >= 1.0, "{rate}");
-    let wanted = clock((5800.0 / rate).ceil() as u64);
-    assert_eq!(controls(&mut bench).summary, format!("{wanted} left in all"));
+    std::thread::sleep(crate::period::RATE_STEP);
+    first.transfer.add_done(200);
+    let shown = controls(&mut bench).summary;
+    let rate = first.transfer.steady_rate().unwrap();
+    let wanted = (5800.0 / rate).ceil() as u64;
+    // A second may pass between two looks.
+    let is_near = |shown: &str| (0..=2).any(|passed| shown == format!("{} left in all", clock(wanted - passed)));
+    assert!(is_near(&shown), "{shown}, {rate} a second");
     // Items beside bytes: no speed covers both.
     let folder = Job::new(JobKind::Delete, Subject::Path("/old".into()));
     let delete = bench.app.state.begin(folder, 3, Reach::Anywhere);
@@ -238,7 +235,8 @@ fn the_time_left_is_one_jobs_own_or_every_byte_at_the_speed_of_all() {
     assert_eq!(controls(&mut bench).summary, "-- left in all");
     // What is stopping moves no more bytes.
     delete.transfer.cancel();
-    assert_eq!(controls(&mut bench).summary, format!("{wanted} left in all"));
+    let shown = controls(&mut bench).summary;
+    assert!(is_near(&shown), "{shown}");
     waiting.transfer.cancel();
     first.transfer.cancel();
     assert_eq!(controls(&mut bench).summary, "-- left in all");

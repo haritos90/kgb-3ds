@@ -55,7 +55,7 @@ use claims::{Claims, PartList};
 pub use counter::Counter;
 use devices::Roster;
 pub use devices::{Device, Heard};
-pub use eta::TimeLeft;
+pub use eta::{Countdown, Jump, TimeLeft};
 pub use finished::{Finished, FinishedInstall, FinishedJob, JobEnd, Listed, Outcome, SaveNote, Snapshot, UpdateNote};
 pub use job::{Checks, Job, Kind, Subject, running};
 use journal::Journal;

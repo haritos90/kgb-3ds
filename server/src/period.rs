@@ -48,12 +48,14 @@ pub const CLOCKS_APART: Duration = Duration::from_secs(30);
 pub const RATED_AFTER: Duration = Duration::from_millis(500);
 /// No progress for ten seconds reads as stalled.
 pub const ETA_STALL_AFTER: Duration = Duration::from_secs(10);
-/// Early estimates settle over one second.
-pub const ETA_TAU_MIN: Duration = Duration::from_secs(1);
-/// Late estimates settle over twenty seconds.
-pub const ETA_TAU_MAX: Duration = Duration::from_secs(20);
-/// ETA response reaches its late value after five minutes.
-pub const ETA_TAU_GROWTH: Duration = Duration::from_secs(300);
+/// A job's speed is measured in blocks of five seconds.
+pub const ETA_BLOCK: Duration = Duration::from_secs(5);
+/// The speed of the last minute tells the time left.
+pub const ETA_MEMORY: Duration = Duration::from_secs(60);
+/// Another speed counts once it has lasted ten seconds.
+pub const ETA_TURN_AFTER: Duration = Duration::from_secs(10);
+/// The shown time leans toward the estimate over twenty seconds.
+pub const ETA_SETTLE: Duration = Duration::from_secs(20);
 /// Deletes slower than a second are offered in the background.
 pub const LONG_DELETE: Duration = Duration::from_secs(1);
 /// A paused install waits two minutes for its upload's return.

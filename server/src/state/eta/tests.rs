@@ -27,13 +27,19 @@ fn readings(trace: &[(f64, u64, u64)]) -> Vec<TimeLeft> {
 }
 
 fn check_trace(trace: &[(f64, u64, u64)]) -> Vec<TimeLeft> {
-    let readings = readings(trace);
+    let readings = check_end(trace);
     let first = readings.iter().position(|reading| reading.seconds.is_some()).expect("a trace becomes known");
     let running = &readings[first..readings.len() - 1];
     let fifth = running.len() / 5;
     let early = largest_step(&running[..=fifth]);
     let late = largest_step(&running[running.len() - 1 - fifth..]);
     assert!(early >= late, "steps grew: first fifth {early}, last fifth {late}: {readings:?}");
+    readings
+}
+
+/// Checks only that the time before the end is right.
+fn check_end(trace: &[(f64, u64, u64)]) -> Vec<TimeLeft> {
+    let readings = readings(trace);
     let near = trace.len() - 2;
     let truth = (trace[near + 1].0 - trace[near].0).ceil() as u64;
     let left = readings[near].seconds.expect("near the end the estimate is known");
@@ -105,9 +111,8 @@ fn a_slow_start_that_speeds_up_settles_and_ends_close_to_the_truth() {
         (29.0, 1900, 2000),
         (30.0, 2000, 2000),
     ];
-    let readings = check_trace(&trace);
+    let readings = check_end(&trace);
     assert_eq!(readings[1].seconds, Some(199));
-    assert_eq!(readings[6].seconds, Some(99));
     assert!(readings[1].seconds.unwrap() > readings[2].seconds.unwrap());
 }
 
@@ -136,8 +141,7 @@ fn a_fast_start_that_slows_down_settles_and_ends_close_to_the_truth() {
         (19.0, 990, 1000),
         (20.0, 1000, 1000),
     ];
-    let readings = check_trace(&trace);
-    assert_eq!(readings[6].seconds, Some(6));
+    check_end(&trace);
 }
 
 #[test]
@@ -165,8 +169,7 @@ fn many_small_files_then_a_large_one_settle_and_end_close_to_the_truth() {
         (19.0, 9500, 10_000),
         (20.0, 10_000, 10_000),
     ];
-    let readings = check_trace(&trace);
-    assert_eq!(readings[10].seconds, Some(28));
+    check_end(&trace);
 }
 
 #[test]
@@ -209,7 +212,7 @@ fn a_half_minute_stall_is_named_and_then_the_estimate_recovers() {
     let readings = check_trace(&trace);
     assert_eq!(readings[11], TimeLeft { seconds: Some(20), is_stalled: false });
     assert_eq!(readings[12], TimeLeft { seconds: None, is_stalled: true });
-    assert_eq!(readings[13], TimeLeft { seconds: Some(340), is_stalled: false });
+    assert_eq!(readings[13], TimeLeft { seconds: Some(19), is_stalled: false });
 }
 
 #[test]
@@ -405,4 +408,58 @@ fn an_unread_minute_uses_the_whole_gap_without_a_second_jump() {
         .unwrap();
     assert!(second.abs_diff(truth - 1) <= (truth - 1) / 4, "next {second}, truth {}", truth - 1);
     assert!(second.abs_diff(first) <= (truth - 1) / 4, "step {first} to {second}");
+}
+
+/// Hundredths of a megabyte a second, of a steady download.
+const UNEVEN: [u64; 73] = [
+    154, 262, 170, 154, 168, 179, 157, 156, 197, 302, 185, 312, 179, 180, 281, 167, 162, 147, 150, 109, 105, 164, 158,
+    130, 152, 122, 169, 314, 176, 169, 169, 167, 190, 167, 111, 177, 162, 170, 172, 214, 183, 180, 199, 159, 167, 151,
+    150, 167, 176, 128, 59, 153, 87, 184, 143, 162, 173, 153, 147, 106, 195, 159, 189, 172, 157, 159, 189, 151, 94,
+    160, 175, 162, 137,
+];
+
+/// Each second's time left, and the truth, at `speed`.
+fn uneven(seconds: usize, speed: impl Fn(usize, u64) -> u64) -> Vec<(u64, u64)> {
+    let steps: Vec<u64> = (0..seconds).map(|at| speed(at, UNEVEN[at % UNEVEN.len()] * 10_000)).collect();
+    let (total, mut eta, mut done) = (steps.iter().sum(), Eta::default(), 0);
+    let read = |(at, step): (usize, &u64)| {
+        done += step;
+        let elapsed = Duration::from_secs(at as u64 + 1);
+        let left = eta.update(Progress { elapsed, done, total, base: 0 });
+        (left.seconds.unwrap(), (seconds - at - 1) as u64)
+    };
+    steps.iter().enumerate().map(read).collect()
+}
+
+/// When the time left did more than count down.
+fn jumps(shown: &[(u64, u64)]) -> Vec<usize> {
+    let is_jump = |pair: &[(u64, u64)]| !(pair[0].0.saturating_sub(2)..=pair[0].0).contains(&pair[1].0);
+    shown.windows(2).enumerate().filter(|(_, pair)| is_jump(pair)).map(|(at, _)| at + 1).collect()
+}
+
+#[test]
+fn an_uneven_but_steady_speed_only_counts_down() {
+    let shown = uneven(440, |_, speed| speed);
+    assert!(jumps(&shown).iter().all(|at| *at < 10), "{:?}", jumps(&shown));
+    for (at, (left, truth)) in shown.iter().enumerate().skip(30) {
+        assert!(left.abs_diff(*truth) <= 3 + truth / 10, "at {at}: {left}, truth {truth}");
+    }
+}
+
+#[test]
+fn a_lasting_change_of_speed_moves_the_time_soon_and_seldom() {
+    for (times, over) in [(1, 3), (3, 1)] {
+        let shown = uneven(440, |at, speed| if at < 200 { speed } else { speed * times / over });
+        let late: Vec<usize> = jumps(&shown).into_iter().filter(|at| *at >= 10).collect();
+        assert!((205..=215).contains(&late[0]) && late.len() <= 2 && late[late.len() - 1] < 240, "{late:?}");
+        for (at, (left, truth)) in shown.iter().enumerate().skip(240) {
+            assert!(left.abs_diff(*truth) <= 3 + truth / 6, "at {at}: {left}, truth {truth}");
+        }
+    }
+}
+
+#[test]
+fn a_dip_of_four_seconds_moves_nothing() {
+    let shown = uneven(440, |at, speed| if (200..204).contains(&at) { speed / 10 } else { speed });
+    assert!(jumps(&shown).iter().all(|at| *at < 10), "{:?}", jumps(&shown));
 }

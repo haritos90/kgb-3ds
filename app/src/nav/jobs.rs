@@ -1,5 +1,6 @@
 //! The jobs in one list, the selected one open.
 
+mod in_all;
 pub mod options;
 mod rows;
 pub mod speed;
@@ -9,8 +10,8 @@ mod tests;
 use std::hash::Hasher;
 use std::sync::Arc;
 
+use server::state::Transfer;
 use server::state::sections::{Line, Mark, Row, Sections};
-use server::state::{Phase, Transfer};
 use server::time::{self, Formats};
 use ui::Label;
 use ui::model::controls::home;
@@ -22,7 +23,7 @@ use super::lane::Lane;
 use super::{Ask, Effect, Frame, Keys};
 use crate::app::App;
 use crate::language;
-use crate::view::Rates;
+use in_all::InAll;
 
 /// Rows that Left and Right move by.
 const PAGE: i32 = 6;
@@ -49,6 +50,7 @@ pub struct State {
     is_dragged: bool,
     /// The selected job, opened, as last read.
     open: Option<Box<JobDetail>>,
+    in_all: InAll,
     /// The Options' cursor, while they are open.
     options: Option<usize>,
     /// Loads a Forget prompt off-thread before the snapshot fills.
@@ -65,6 +67,7 @@ impl State {
             offset: 0,
             is_dragged: false,
             open: None,
+            in_all: InAll::default(),
             options: None,
             forget_lane: Lane::default(),
         }
@@ -191,6 +194,8 @@ impl State {
         let clock = (Formats { date: frame.settings.date, time: frame.settings.time }, time::now());
         let named = self.mark.as_ref().map_or_default(id);
         self.open = self.row().map(|row| Box::new(rows::detail(row, named, clock)));
+        let jobs: Vec<&Arc<Transfer>> = self.sections.transfers().filter(|job| !job.is_cancelled()).collect();
+        self.in_all.update(&jobs);
         self.show_selected();
         self.forget_lane.take().flatten()
     }
@@ -254,27 +259,12 @@ impl State {
         self.sections.transfers().next().is_some()
     }
 
-    /// Seconds until every job is done, once they are known.
-    fn seconds_left(&self, rates: &Rates) -> Option<u64> {
-        let jobs: Vec<&Arc<Transfer>> = self.sections.transfers().filter(|job| !job.is_cancelled()).collect();
-        if let [only] = jobs.as_slice() {
-            return only.time_left().seconds;
-        }
-        if jobs.iter().any(|job| !job.counts_bytes() || job.total() == 0) {
-            return None;
-        }
-        let left: u64 = jobs.iter().map(|job| job.total().saturating_sub(job.done())).sum();
-        let running = jobs.iter().filter(|job| job.phase() == Phase::Running);
-        let rate = running.map(|job| rates.get(job.id())).sum::<f64>();
-        (rate >= 1.0).then(|| (left as f64 / rate).ceil() as u64)
-    }
-
     /// Such as "1:13 left in all".
-    pub fn summary(&self, rates: &Rates) -> String {
+    pub fn summary(&self) -> String {
         if !self.is_busy() {
             return language::string(Label::JobsNone);
         }
-        let left = self.seconds_left(rates).map_or_else(|| language::UNKNOWN.to_string(), clock);
+        let left = self.in_all.seconds().map_or_else(|| language::UNKNOWN.to_string(), clock);
         language::fill(Label::JobsLeft, &[&left])
     }
 }

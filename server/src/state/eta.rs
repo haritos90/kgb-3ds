@@ -5,10 +5,16 @@ use std::time::Duration;
 use super::Transfer;
 use crate::json::Object;
 use crate::lock::LockExt;
-use crate::period::{ETA_STALL_AFTER, ETA_TAU_GROWTH, ETA_TAU_MAX, ETA_TAU_MIN};
+use crate::period::{ETA_BLOCK, ETA_MEMORY, ETA_SETTLE, ETA_STALL_AFTER, ETA_TURN_AFTER};
 
-/// Lifetime extrapolation's share of a new target.
-const AVERAGE_WEIGHT: f64 = 0.10;
+/// A block so many times faster or slower: another speed.
+const TURN_FACTOR: f64 = 1.5;
+/// The shown time stays while it is off by less.
+const SLACK_SECONDS: f64 = 2.0;
+/// The same, as a share of the time left.
+const SLACK_SHARE: f64 = 0.1;
+/// Most seconds it leans toward the estimate each second.
+const LEAN: f64 = 0.5;
 
 /// A job's counters at `elapsed`; no clock is read here.
 #[derive(Clone, Copy, Debug)]
@@ -41,58 +47,142 @@ impl Transfer {
             Progress { elapsed: self.started().elapsed(), done: self.done(), total: self.total(), base: self.base() };
         self.eta.locked().update(progress)
     }
+
+    /// The speed behind `time_left`, once it is known.
+    pub fn steady_rate(&self) -> Option<f64> {
+        self.eta.locked().rate
+    }
 }
 
-fn response_seconds(elapsed: Duration) -> f64 {
-    let share = (elapsed.as_secs_f64() / ETA_TAU_GROWTH.as_secs_f64()).min(1.0);
-    ETA_TAU_MIN.as_secs_f64() + (ETA_TAU_MAX.as_secs_f64() - ETA_TAU_MIN.as_secs_f64()) * share
+/// The counter's value at a time of the job.
+#[derive(Clone, Copy, Debug, Default)]
+struct Mark {
+    at: f64,
+    done: u64,
 }
 
-/// The last speed and counters; updated by elapsed time.
+impl Mark {
+    /// Seconds and speed from here to `now`.
+    fn until(self, now: Mark) -> (f64, f64) {
+        let span = now.at - self.at;
+        (span, now.done.saturating_sub(self.done) as f64 / span.max(f64::EPSILON))
+    }
+}
+
+/// When a shown time may move whole.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Jump {
+    Never,
+    WhenFar,
+    Now,
+}
+
+/// Counts a shown time down, moving it when far off.
+#[derive(Debug, Default)]
+pub struct Countdown {
+    /// When it reaches zero, and the last reading.
+    end: Option<f64>,
+    read_at: f64,
+}
+
+impl Countdown {
+    /// Seconds to show at `now`, for an estimate of `left`.
+    pub fn show(&mut self, now: f64, left: f64, jump: Jump) -> f64 {
+        let waited = now - std::mem::replace(&mut self.read_at, now);
+        let aim = now + left;
+        let is_far = |end: f64| (aim - end).abs() > SLACK_SECONDS + SLACK_SHARE * left;
+        let end = match self.end {
+            Some(end) if jump == Jump::Never || jump == Jump::WhenFar && !is_far(end) => {
+                let settled = 1.0 - (-waited / ETA_SETTLE.as_secs_f64()).exp();
+                end + ((aim - end) * settled).clamp(-LEAN * waited, LEAN * waited)
+            }
+            _ => aim,
+        };
+        self.end = Some(end);
+        (end - now).max(0.0)
+    }
+}
+
+/// Learns a lasting speed, block by block.
 #[derive(Default)]
 pub(crate) struct Eta {
     rate: Option<f64>,
-    done: u64,
-    total: u64,
-    at: Duration,
-    progress_at: Duration,
+    /// Seconds `rate` was learned over; none before a whole block.
+    learned: f64,
+    /// Where the block being measured began.
+    block: Mark,
+    /// The last progress seen.
+    progress: Mark,
+    /// Where another speed began, and whether it is faster.
+    turn: Option<(Mark, bool)>,
+    countdown: Countdown,
 }
 
 impl Eta {
     pub(crate) fn update(&mut self, progress: Progress) -> TimeLeft {
         let Progress { elapsed, done, total, base } = progress;
-        if done < self.done || total < self.total {
-            self.rate = None;
-            self.progress_at = elapsed;
+        let now = Mark { at: elapsed.as_secs_f64(), done };
+        let patience = ETA_STALL_AFTER.as_secs_f64();
+        if done < self.progress.done {
+            *self = Eta { block: now, progress: now, ..Eta::default() };
+        } else if self.progress.done < base {
+            (self.block.done, self.progress.done) = (base, base);
         }
-        let changed = done != self.done || total != self.total;
-        let progressed = done > self.done;
-        let had_rate = self.rate;
-        let recent = (progressed && elapsed > self.at)
-            .then(|| (done - self.done) as f64 / elapsed.saturating_sub(self.at).as_secs_f64());
-        let moved = done.saturating_sub(base);
-        if changed && total > 0 && moved > 0 && !elapsed.is_zero() {
-            let average = moved as f64 / elapsed.as_secs_f64();
-            let target = recent.map_or(average, |recent| AVERAGE_WEIGHT * average + (1.0 - AVERAGE_WEIGHT) * recent);
-            self.rate = Some(self.rate.map_or(average, |previous| {
-                let interval = elapsed.saturating_sub(self.at).as_secs_f64();
-                let weight = 1.0 - (-interval / response_seconds(elapsed)).exp();
-                previous + weight * (target - previous)
-            }));
-        }
-        if progressed {
-            self.progress_at = elapsed;
-        }
-        if changed {
-            (self.done, self.total) = (done, total);
-            if progressed || had_rate.is_none() {
-                self.at = elapsed;
+        let mut jump = Jump::WhenFar;
+        if done > self.progress.done {
+            // A stall that was watched tells nothing of the speed.
+            let was_stalled = self.countdown.read_at - self.progress.at >= patience;
+            self.progress = now;
+            if was_stalled && self.rate.is_some() {
+                (self.block, self.turn, jump) = (now, None, Jump::Now);
+            } else if self.learn(now) {
+                jump = Jump::Now;
             }
         }
-        let left =
-            (total > 0 && moved > 0).then(|| self.rate.map(|rate| total.saturating_sub(done) as f64 / rate)).flatten();
-        let is_stalled = left.is_some() && done < total && elapsed.saturating_sub(self.progress_at) >= ETA_STALL_AFTER;
-        TimeLeft { seconds: (!is_stalled).then(|| left.map(|left| left.ceil() as u64)).flatten(), is_stalled }
+        let rate = self.rate.filter(|rate| total > 0 && *rate > 0.0);
+        let Some(rate) = rate else { return TimeLeft { seconds: None, is_stalled: false } };
+        if self.turn.is_some() {
+            // One slow block may be a hiccup.
+            jump = Jump::Never;
+        }
+        let left = total.saturating_sub(done) as f64 / rate;
+        let shown = self.countdown.show(now.at, left, jump);
+        let is_over = done >= total;
+        let is_stalled = !is_over && now.at - self.progress.at >= patience;
+        // Zero is kept for the end.
+        let seconds = if is_over { 0 } else { (shown.ceil() as u64).max(1) };
+        TimeLeft { seconds: (!is_stalled).then_some(seconds), is_stalled }
+    }
+
+    /// Takes progress in; true when another speed has set in.
+    fn learn(&mut self, now: Mark) -> bool {
+        let (span, speed) = self.block.until(now);
+        if self.learned == 0.0 && span > 0.0 {
+            self.rate = Some(speed);
+        }
+        if span < ETA_BLOCK.as_secs_f64() {
+            return false;
+        }
+        let from = std::mem::replace(&mut self.block, now);
+        let Some(rate) = self.rate.filter(|_| self.learned > 0.0) else {
+            self.learned = span;
+            return false;
+        };
+        let is_faster = speed > rate * TURN_FACTOR;
+        self.turn = match self.turn {
+            _ if !is_faster && speed * TURN_FACTOR >= rate => None,
+            Some((since, was_faster)) if was_faster == is_faster => Some((since, is_faster)),
+            _ => Some((from, is_faster)),
+        };
+        if self.turn.is_some_and(|(since, _)| since.until(now).0 >= ETA_TURN_AFTER.as_secs_f64()) {
+            // The first block may hold some of the old speed.
+            (self.rate, self.learned, self.turn) = (Some(speed), span, None);
+            return true;
+        }
+        self.learned += span;
+        let share = (span / self.learned.min(ETA_MEMORY.as_secs_f64())).min(1.0);
+        self.rate = Some(rate + share * (speed - rate));
+        false
     }
 }
 
