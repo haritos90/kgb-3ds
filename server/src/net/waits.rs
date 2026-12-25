@@ -1,10 +1,12 @@
 //! Every socket wait: its deadline and the named bounds.
 
 use std::cell::Cell;
-use std::io;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
+use std::{fmt, io};
+
+use embedded_io::ErrorKind;
 
 /// How long a request head may take to arrive.
 pub const REQUEST_HEAD_TIMEOUT: Duration = Duration::from_secs(10);
@@ -44,13 +46,15 @@ pub const ACCEPT_RENEW: Duration = Duration::from_secs(60);
 pub const ACCEPT_RETRY: Duration = Duration::from_millis(50);
 /// How often closing connections are read.
 pub const SWEEP: Duration = Duration::from_millis(50);
-/// One link hop's wait for its whole head, as FBI's.
+/// How long a fetch waits for its head, as FBI.
 pub const LINK_HEAD_TIMEOUT: Duration = Duration::from_secs(100);
-/// Waiting that a script's download may take per `SLOW_BYTES`.
+/// Waiting a fetched body may take per `SLOW_BYTES`.
 pub const SLOW_TIMEOUT: Duration = Duration::from_mins(3);
-/// Bytes a script's download must bring in that time.
+/// Bytes a fetched body must bring in that time.
 pub const SLOW_BYTES: u64 = 3 * STALL_BYTES;
-/// The longest a link's wait goes without a cancel check.
+/// Bytes without one of the body: over three TLS records.
+const MOST_EMPTY_BYTES: u64 = 64 * 1024;
+/// The longest a fetch waits without a cancel check.
 pub const CANCEL_CHECK: Duration = Duration::from_millis(250);
 
 /// The longest wait a deadline holds.
@@ -135,18 +139,53 @@ impl Pace {
     }
 }
 
-/// What a link's waits heed: cancel, head deadline, pace.
+/// Why a read or write moved nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lost {
+    /// The site took too long.
+    TimedOut,
+    Cancelled,
+    Broken,
+}
+
+/// Its name; the client turns it into a `FetchError`.
+impl fmt::Display for Lost {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Debug::fmt(self, f)
+    }
+}
+
+impl std::error::Error for Lost {}
+
+impl embedded_io::Error for Lost {
+    fn kind(&self) -> ErrorKind {
+        match self {
+            Lost::TimedOut => ErrorKind::TimedOut,
+            Lost::Cancelled => ErrorKind::Interrupted,
+            Lost::Broken => ErrorKind::Other,
+        }
+    }
+}
+
+/// The cancel of a fetch that has none.
+pub fn never() -> bool {
+    false
+}
+
+/// What a fetch's waits heed: cancel, head deadline, pace.
 pub struct Watch<'a> {
     stop: &'a dyn Fn() -> bool,
     /// While the head is read; none after.
     head: Cell<Option<Deadline>>,
     pace: Option<Pace>,
+    /// Bytes off the socket since the body last grew.
+    empty: Cell<u64>,
 }
 
 impl<'a> Watch<'a> {
-    /// A hop whose head must arrive within `limit`.
+    /// A fetch whose head must arrive within `limit`.
     pub fn new(stop: &'a dyn Fn() -> bool, limit: Duration) -> Watch<'a> {
-        Watch { stop, head: Cell::new(Some(Deadline::after(limit))), pace: None }
+        Watch { stop, head: Cell::new(Some(Deadline::after(limit))), pace: None, empty: Cell::default() }
     }
 
     /// Ends a body bringing under `least` per `window` waited.
@@ -158,11 +197,15 @@ impl<'a> Watch<'a> {
     /// The head arrived; idle waits and pace bound the body.
     pub fn head_read(&self) {
         self.head.set(None);
+        self.empty.set(0);
         self.pace.iter().for_each(Pace::begin);
     }
 
-    /// Counts bytes that arrived or left.
+    /// Counts bytes of the answer itself, out of their records.
     pub fn moved(&self, bytes: usize) {
+        if bytes > 0 {
+            self.empty.set(0);
+        }
         if let Some(pace) = &self.pace {
             pace.moved.set(pace.moved.get().saturating_add(bytes as u64));
         }
@@ -177,14 +220,26 @@ impl<'a> Watch<'a> {
         self.head.get()
     }
 
-    /// Whether a cancel, late head or slow body ends it.
+    /// Whether a cancel, time or an empty body ends it.
     pub fn check(&self) -> Waited {
+        let is_late = match self.head.get() {
+            Some(head) => head.is_past(),
+            None => self.empty.get() > MOST_EMPTY_BYTES,
+        };
         if (self.stop)() {
             Waited::Cancelled
-        } else if self.head.get().is_some_and(Deadline::is_past) || self.pace.as_ref().is_some_and(Pace::is_slow) {
+        } else if is_late || self.pace.as_ref().is_some_and(Pace::is_slow) {
             Waited::TimedOut
         } else {
             Waited::Ready
+        }
+    }
+
+    /// As `check`, and whether `until` passed.
+    pub fn check_by(&self, until: Deadline) -> Waited {
+        match self.check() {
+            Waited::Ready if until.is_past() => Waited::TimedOut,
+            waited => waited,
         }
     }
 
@@ -192,8 +247,7 @@ impl<'a> Watch<'a> {
     pub fn wait(&self, until: Deadline, mut ready: impl FnMut(Deadline) -> io::Result<bool>) -> io::Result<Waited> {
         let until = self.head.get().map_or(until, |head| head.min(until));
         loop {
-            match self.check() {
-                Waited::Ready if until.is_past() => return Ok(Waited::TimedOut),
+            match self.check_by(until) {
                 Waited::Ready => {}
                 ended => return Ok(ended),
             }
@@ -208,18 +262,32 @@ impl<'a> Watch<'a> {
             }
         }
     }
-}
 
-/// Waits with `ready` until `until`, heeding a given watch.
-pub fn watched(
-    watch: Option<&Watch<'_>>,
-    until: Deadline,
-    mut ready: impl FnMut(Deadline) -> io::Result<bool>,
-) -> io::Result<Waited> {
-    match watch {
-        Some(watch) => watch.wait(until, ready),
-        None if ready(until)? => Ok(Waited::Ready),
-        None => Ok(Waited::TimedOut),
+    /// Repeats `call` until a socket's bytes move; `ready` waits.
+    pub fn until_moved(
+        &self,
+        mut call: impl FnMut() -> io::Result<usize>,
+        mut ready: impl FnMut(Deadline) -> io::Result<bool>,
+    ) -> Result<usize, Lost> {
+        let until = Deadline::after(FETCH_TIMEOUT);
+        // First: a site that never pauses is never waited for.
+        let mut waited = self.check();
+        loop {
+            match waited {
+                Waited::Ready => {}
+                Waited::TimedOut => return Err(Lost::TimedOut),
+                Waited::Cancelled => return Err(Lost::Cancelled),
+            }
+            match call() {
+                Ok(moved) => {
+                    self.empty.set(self.empty.get().saturating_add(moved as u64));
+                    return Ok(moved);
+                }
+                Err(error) if matches!(error.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted) => {}
+                Err(_) => return Err(Lost::Broken),
+            }
+            waited = self.wait(until, &mut ready).map_err(|_| Lost::Broken)?;
+        }
     }
 }
 
@@ -265,8 +333,6 @@ mod tests {
             assert_eq!(watch.wait(Deadline::after(FETCH_TIMEOUT), silent).unwrap(), Waited::Cancelled);
             assert!(started.elapsed() < Duration::from_millis(100) + 2 * CANCEL_CHECK, "{:?}", started.elapsed());
         });
-        assert_eq!(watched(None, Deadline::now(), |_| Ok(true)).unwrap(), Waited::Ready);
-        assert_eq!(watched(None, Deadline::now(), |_| Ok(false)).unwrap(), Waited::TimedOut);
     }
 
     #[test]
@@ -304,5 +370,26 @@ mod tests {
         assert_eq!(late.wait(Deadline::after(2 * window), silent).unwrap(), Waited::TimedOut);
         late.head_read();
         assert_eq!(late.check(), Waited::Ready);
+    }
+
+    #[test]
+    fn a_socket_that_is_never_quiet_is_still_watched() {
+        let stop = AtomicBool::new(false);
+        let is_stopped = || stop.load(Ordering::Relaxed);
+        let read = |watch: &Watch<'_>, bytes: usize| watch.until_moved(|| Ok(bytes), |_| panic!("bytes are there"));
+        let late = Watch::new(&is_stopped, Duration::ZERO);
+        assert_eq!(read(&late, 1), Err(Lost::TimedOut));
+        late.head_read();
+        assert_eq!(read(&late, 1), Ok(1));
+        // A large record brings many bytes before its first counts.
+        let most = MOST_EMPTY_BYTES as usize;
+        assert_eq!((read(&late, most - 1), read(&late, 1)), (Ok(most - 1), Ok(1)));
+        assert_eq!(read(&late, 1), Err(Lost::TimedOut), "nothing of the body among them");
+        late.moved(1);
+        assert_eq!(read(&late, 1), Ok(1));
+        stop.store(true, Ordering::Relaxed);
+        assert_eq!(read(&late, 1), Err(Lost::Cancelled));
+        let broken = || Err(io::ErrorKind::ConnectionReset.into());
+        assert_eq!(Watch::new(&|| false, LINK_HEAD_TIMEOUT).until_moved(broken, |_| Ok(true)), Err(Lost::Broken));
     }
 }

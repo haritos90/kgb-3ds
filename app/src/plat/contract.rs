@@ -12,7 +12,7 @@ use crate::language;
 use crate::platform::UpdateStage;
 use ctru_sys::{CUR_THREAD_HANDLE, aptIsHomeAllowed, aptSetHomeAllowed, svcGetProcessorID, svcGetThreadPriority};
 use server::homebrew::fetch::Trust;
-use server::net::waits::{Deadline, Wake, Watch};
+use server::net::waits::{Deadline, Wake, Watch, never};
 use server::platform::{
     Answer, Console, ExefsPart, FileRead, Fs, InstallMode, InstallSink, Installs, Internet, Io, Live, Media, Pacing,
     Package, Placement, Power, Radio, Random, Rest, Role, SaveArchive, SaveFormat, Sockets, Space, SysInfo, Threads,
@@ -207,7 +207,7 @@ impl Internet for Plat {
         trust: Trust,
         read: &mut dyn FnMut(&mut dyn io::Read) -> io::Result<u64>,
     ) -> io::Result<u64> {
-        http::Client::new(self).get(url, trust, |body| read(body)).map_err(io::Error::other)?
+        http::Client::new(self).get(url, trust, &never, |body| read(body)).map_err(io::Error::other)?
     }
 
     fn handshake(&self, url: &str, trust: Trust) -> io::Result<Duration> {

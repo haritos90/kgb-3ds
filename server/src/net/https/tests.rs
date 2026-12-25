@@ -1,12 +1,13 @@
 //! GETs through redirects, each hop checked as its trust asks.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use super::*;
 use crate::net::tls12::tests::server::Counted;
 use crate::net::tls13::tests::checks::Made;
-use crate::net::tls13::tests::server::{OK_REPLY, Script, Step, Wire};
+use crate::net::tls13::tests::server::{APPLICATION_DATA, OK_REPLY, Script, Step, Wire};
+use crate::net::waits::{Deadline, LINK_HEAD_TIMEOUT, Lost, never};
 use crate::x509::tests::CAPTURED;
 use crate::x509::tests::build::{Spec, TestKey};
 use crate::x509::{Refusal, Root, Untrusted};
@@ -28,6 +29,47 @@ impl Random for Counted {
     }
 }
 
+/// A site's socket that waits as the console's does.
+struct Line<'w> {
+    wire: Wire,
+    watch: &'w Watch<'w>,
+    /// What each read waits; none is ready at once.
+    pause: Option<Duration>,
+}
+
+impl embedded_io::ErrorType for Line<'_> {
+    type Error = Lost;
+}
+
+impl embedded_io::Read for Line<'_> {
+    fn read(&mut self, buffer: &mut [u8]) -> Result<usize, Lost> {
+        let (wire, pause, is_ready) = (&mut self.wire, self.pause, Cell::new(self.pause.is_none()));
+        let call = || {
+            if !is_ready.get() {
+                return Err(io::ErrorKind::WouldBlock.into());
+            }
+            embedded_io::Read::read(wire, buffer).map_err(|_| io::ErrorKind::Other.into())
+        };
+        self.watch.until_moved(call, |_| {
+            pause.into_iter().for_each(std::thread::sleep);
+            is_ready.set(true);
+            Ok(true)
+        })
+    }
+}
+
+impl embedded_io::Write for Line<'_> {
+    fn write(&mut self, buffer: &[u8]) -> Result<usize, Lost> {
+        let wire = &mut self.wire;
+        let call = || embedded_io::Write::write(wire, buffer).map_err(|_| io::ErrorKind::Other.into());
+        self.watch.until_moved(call, |_| Ok(true))
+    }
+
+    fn flush(&mut self) -> Result<(), Lost> {
+        Ok(())
+    }
+}
+
 /// Servers by host; every connection is new and counted.
 struct Sites<'m> {
     roots: Vec<Root<'m>>,
@@ -36,16 +78,24 @@ struct Sites<'m> {
     /// The name each hello asked for.
     names: Rc<RefCell<Vec<String>>>,
     notes: Vec<Note>,
+    /// When each connection's head was due.
+    heads: Vec<Option<Deadline>>,
+    pause: Option<Duration>,
 }
 
 impl<'m> Sites<'m> {
     fn new(made: &'m Made, serve: impl Fn(&str) -> Script + 'm) -> Sites<'m> {
         let (connected, names, notes) = (Vec::new(), Rc::default(), Vec::new());
-        Sites { roots: made.anchors(), serve: Box::new(serve), connected, names, notes }
+        let (heads, pause) = (Vec::new(), None);
+        Sites { roots: made.anchors(), serve: Box::new(serve), connected, names, notes, heads, pause }
     }
 
     fn get(&mut self, url: &str, trust: Trust) -> Result<String, FetchError> {
-        get(self, url, trust, |body| {
+        self.get_watched(url, trust, &Watch::new(&never, LINK_HEAD_TIMEOUT))
+    }
+
+    fn get_watched(&mut self, url: &str, trust: Trust, watch: &Watch<'_>) -> Result<String, FetchError> {
+        get(self, url, trust, watch, |body| {
             let mut text = String::new();
             body.read_to_string(&mut text).map(|_| text)
         })?
@@ -64,16 +114,26 @@ impl<'m> Sites<'m> {
 }
 
 impl Reach for Sites<'_> {
-    type Socket = Wire;
+    type Socket<'w>
+        = Line<'w>
+    where
+        Self: 'w;
     type Random = Counted;
 
     fn random(&mut self) -> Result<Counted, FetchError> {
         Ok(Counted(self.connected.len() as u64))
     }
 
-    fn connect(&mut self, target: &Target) -> Result<Wire, FetchError> {
+    fn connect<'w>(&mut self, target: &Target, watch: &'w Watch<'w>) -> Result<Line<'w>, FetchError>
+    where
+        Self: 'w,
+    {
         self.connected.push(target.host.clone());
-        Ok(Wire::noting((self.serve)(&target.host), self.names.clone()))
+        self.heads.push(watch.head());
+        if let Some(ended) = FetchError::gave_up(watch.check()) {
+            return Err(ended);
+        }
+        Ok(Line { wire: Wire::noting((self.serve)(&target.host), self.names.clone()), watch, pause: self.pause })
     }
 
     fn anchors(&self) -> Anchors<'_> {
@@ -200,17 +260,17 @@ fn plain_addresses_are_never_fetched() {
 
 #[test]
 fn a_handshake_is_timed_and_checked_as_asked() {
-    let made = Made::new();
+    let (made, watch) = (Made::new(), Watch::new(&never, LINK_HEAD_TIMEOUT));
     for trust in ALL {
         let mut sites = Sites::new(&made, |_| made.script(FIRST));
-        assert!(shake(&mut sites, URL, trust).is_ok(), "{trust:?}");
+        assert!(shake(&mut sites, URL, trust, &watch).is_ok(), "{trust:?}");
         assert_eq!(sites.connected, [FIRST]);
     }
     let mut sites = Sites::new(&made, |_| orphan());
     let unknown = Refusal::UnknownAuthority(Untrusted::NoRoot);
-    assert_eq!(shake(&mut sites, URL, Trust::Public), Err(FetchError::Certificate(unknown)));
+    assert_eq!(shake(&mut sites, URL, Trust::Public, &watch), Err(FetchError::Certificate(unknown)));
     let mut sites = Sites::new(&made, |_| orphan());
-    assert!(shake(&mut sites, URL, Trust::Proven).is_ok());
+    assert!(shake(&mut sites, URL, Trust::Proven, &watch).is_ok());
     assert_eq!(sites.verdicts(), [refused(unknown)]);
 }
 
@@ -218,10 +278,9 @@ fn a_handshake_is_timed_and_checked_as_asked() {
 fn a_checked_link_talks_once_and_only_to_a_proven_host() {
     let made = Made::new();
     let ask = |sites: &mut Sites<'_>| {
-        let connect = |sites: &mut Sites<'_>| sites.connect(&Target::parse(URL).unwrap());
-        checked(sites, FIRST, Trust::Public, connect, |mut stream| {
-            stream.write_all(b"GET /file HTTP/1.1\r\n\r\n").map_err(|error| FetchError::of_io(&error))?;
-            Response::read(stream).map(|response| response.status).map_err(|error| FetchError::of_io(&error))
+        let (target, watch) = (Target::parse(URL).unwrap(), Watch::new(&never, LINK_HEAD_TIMEOUT));
+        checked(sites, &target, Trust::Public, &watch, |stream| {
+            response::ask(stream, "GET /file HTTP/1.1\r\n\r\n", &watch).map(|response| response.status)
         })
     };
     let mut sites = Sites::new(&made, |_| made.script(FIRST));
@@ -260,4 +319,68 @@ fn a_body_without_length_is_whole_only_after_a_goodbye() {
     assert_eq!(fetch(chunked, false, Trust::Public), Ok("hello".into()));
     let endless: &[u8] = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n";
     assert_eq!(fetch(endless, true, Trust::Public), cut());
+}
+
+#[test]
+fn a_cancel_ends_a_fetch_at_any_moment() {
+    let made = Made::new();
+    let asked = Cell::new(0);
+    let fetch = |calm: usize| {
+        asked.set(0);
+        let stop = || asked.replace(asked.get() + 1) >= calm;
+        let mut sites = Sites::new(&made, |host| moving(&made, host));
+        let got = sites.get_watched(URL, Trust::Public, &Watch::new(&stop, LINK_HEAD_TIMEOUT));
+        (got, sites.connected.len())
+    };
+    assert_eq!(fetch(usize::MAX), (Ok("hello".into()), 2));
+    let looks = asked.get();
+    assert!(looks > 20, "each read and write looks: {looks}");
+    let mut most = 0;
+    for calm in 0..looks {
+        let (got, connected) = fetch(calm);
+        assert_eq!(got, Err(FetchError::Lost(Fault::cancelled())), "after {calm} looks");
+        assert_eq!(asked.get(), calm + 1, "nothing goes on after a cancel");
+        most = most.max(connected);
+    }
+    assert_eq!(most, 2, "the second hop as well");
+}
+
+#[test]
+fn one_time_limit_spans_every_hop_up_to_the_body() {
+    let made = Made::new();
+    let mut sites = Sites::new(&made, |host| moving(&made, host));
+    let watch = Watch::new(&never, LINK_HEAD_TIMEOUT);
+    assert_eq!(sites.get_watched(URL, Trust::Public, &watch).as_deref(), Ok("hello"));
+    let [Some(first), Some(second)] = sites.heads[..] else { panic!("{:?}", sites.heads) };
+    assert_eq!((first, watch.head()), (second, None), "the body has none");
+    for trust in ALL {
+        let mut sites = Sites::new(&made, |_| made.script(FIRST));
+        let late = Watch::new(&never, Duration::ZERO);
+        assert_eq!(sites.get_watched(URL, trust, &late), Err(FetchError::TimedOut), "{trust:?}");
+        assert_eq!(shake(&mut sites, URL, trust, &late), Err(FetchError::TimedOut), "{trust:?}");
+    }
+}
+
+/// An answer with `empty` hollow records before its body.
+fn hollow(made: &Made, empty: usize) -> Script {
+    let mut script = made.script(FIRST).reply(b"hello");
+    script.after.push([b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\n", &[APPLICATION_DATA][..]].concat());
+    script.after.extend(vec![vec![APPLICATION_DATA]; empty]);
+    script
+}
+
+#[test]
+fn records_that_carry_nothing_end_a_body() {
+    let made = Made::new();
+    let get = |empty: usize, pause: Option<Duration>, watch: &Watch<'_>| {
+        let mut sites = Sites::new(&made, |_| hollow(&made, empty));
+        sites.pause = pause;
+        sites.get_watched(URL, Trust::Public, watch)
+    };
+    let watch = || Watch::new(&never, LINK_HEAD_TIMEOUT);
+    assert_eq!(get(100, None, &watch()).as_deref(), Ok("hello"));
+    assert_eq!(get(4000, None, &watch()), Err(FetchError::TimedOut), "sent without a pause");
+    // One now and then: under the least allowed.
+    let slow = watch().paced(Duration::from_millis(20), 6);
+    assert_eq!(get(2000, Some(Duration::from_millis(1)), &slow), Err(FetchError::TimedOut));
 }

@@ -63,11 +63,12 @@ impl Run {
 fn bring_served(fs: &HostFs, newest: &Newest, served: &[u8], cancels: bool) -> Run {
     let state = State::new(Settings::default());
     let mut asked = 0;
-    let mut get = |url: &str, sink: &mut Take<'_>| {
+    let mut get = |job: &Transfer, url: &str, sink: &mut Take<'_>| {
         assert_eq!(url, PACKAGE_URL);
         asked += 1;
         if cancels {
             state.transfers().iter().for_each(|transfer| transfer.cancel());
+            assert!(job.is_cancelled(), "the getter is handed the row that was cancelled");
         }
         sink(&mut &served[..])
     };

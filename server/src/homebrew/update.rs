@@ -35,6 +35,8 @@ const RELEASE_ROOM_BYTES: u64 = 4096;
 pub type Take<'a> = dyn FnMut(&mut dyn Read) -> Result<Vec<u8>, Failure> + 'a;
 /// Gets a URL, its body handed to a taker.
 pub type Get<'a> = dyn FnMut(&str, &mut Take<'_>) -> Result<Vec<u8>, Failure> + 'a;
+/// As `Get`, for the job given; its cancel ends it.
+pub type GetFor<'a> = dyn FnMut(&Transfer, &str, &mut Take<'_>) -> Result<Vec<u8>, Failure> + 'a;
 
 /// A release on the card, signed and newer than running.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -107,7 +109,7 @@ pub fn bring(
     key: &Key,
     running: &str,
     newest: &Newest,
-    get: &mut Get<'_>,
+    get: &mut GetFor<'_>,
 ) -> Option<Ready> {
     let version = newest.latest.version.as_str();
     // Nothing newer published: a kept one was withdrawn or installed.
@@ -186,14 +188,14 @@ fn download(
     key: &Key,
     newest: &Newest,
     job: &Arc<Transfer>,
-    get: &mut Get<'_>,
+    get: &mut GetFor<'_>,
 ) -> Result<Ready, Failure> {
     let ready = Ready::of(newest).ok_or(Failure::BadSignature)?;
     let release = ready.release(key).ok_or(Failure::BadSignature)?;
     // A newer release replaces any kept one.
     discard(fs);
     card::ensure_dirs(fs, UPDATE_DIR).map_err(not_saved)?;
-    let digest = get(PACKAGE_URL, &mut |body| receive(system, state, fs, job, body));
+    let digest = get(job, PACKAGE_URL, &mut |body| receive(system, state, fs, job, body));
     let kept = digest.and_then(|digest| {
         if !release.is_package(&digest) {
             return Err(Failure::Unreadable(failure::Failure::ReleaseMismatch.into()));

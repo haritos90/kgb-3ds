@@ -1,6 +1,5 @@
 //! Runs the update checks and downloads on their worker thread.
 
-use std::io::{self, Read};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -78,22 +77,6 @@ pub(super) struct JobCheck {
     pub(super) has_run: Arc<AtomicBool>,
 }
 
-/// A body that fails its next read once cancelled.
-struct Cancellable<'a, R> {
-    body: R,
-    job: &'a Transfer,
-}
-
-impl<R: Read> Read for Cancellable<'_, R> {
-    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
-        if self.job.is_cancelled() {
-            // `read_to_end` retries `Interrupted`.
-            return Err(io::ErrorKind::ConnectionAborted.into());
-        }
-        self.body.read(buffer)
-    }
-}
-
 /// Opens a job for `check`, of `steps`.
 pub(super) fn begin_row(state: &Arc<State>, check: Check, steps: u64) -> Active {
     let active = state.begin(Job::new(Kind::Check, Subject::Check(check)), steps, Reach::Anywhere);
@@ -140,7 +123,7 @@ fn failure_note(check: Check) -> fn(&Failure) -> Note {
 /// Reads the app's newest version from its releases.
 fn newest(key: &Key, client: &mut dyn Download, job: &Transfer) -> Result<Newest, Failure> {
     let mut read = |url: &str, most: usize| {
-        client.get(url, &mut |body: &mut dyn Read| check::read_at_most(Cancellable { body, job }, most))?
+        client.get(url, &|| job.is_cancelled(), &mut |body| check::read_at_most(body, most))?
     };
     latest::newest(key, &mut read)
 }
@@ -177,7 +160,7 @@ impl Bring {
             self.stamp.fetch_add(1, Ordering::AcqRel);
             DownloadingGuard { downloading: self.downloading.clone(), stamp: self.stamp.clone() }
         });
-        let mut get = |url: &str, take: &mut Take<'_>| client.get(url, take)?;
+        let mut get = |job: &Transfer, url: &str, take: &mut Take<'_>| client.get(url, &|| job.is_cancelled(), take)?;
         let system: &dyn System = self.plat.as_ref();
         let brought =
             release::bring(system, &self.state, self.sd.as_ref(), &self.key, server::VERSION, newest, &mut get);
@@ -335,7 +318,7 @@ impl Run {
             if !self.has_wifi {
                 return Err(Failure::NoWifi);
             }
-            client.get(url, &mut |body: &mut dyn Read| take(&mut Cancellable { body, job: &job }))?
+            client.get(url, &|| job.is_cancelled(), take)?
         };
         let (sd, warn) = (self.sd.as_ref(), &mut |note| self.state.log(note));
         let (kept, note): (_, fn(Outcome) -> Note) = if due.check == Check::Games {

@@ -33,15 +33,14 @@ impl<'a> Dial for Linked<'a, '_> {
     type Random = ConsoleRandom<'a>;
 
     fn modern<T>(&mut self, talk: &mut Talk<'_, T>) -> Modern<T> {
-        let socket = match Socket::connect(self.sockets, self.names, self.target, Some(self.watch)) {
+        let socket = match Socket::connect(self.sockets, self.names, self.target, self.watch) {
             Ok(socket) => socket,
             Err(error) => return Modern::Ended(Err(error)),
         };
         let peer = socket.peer();
         let mut random = ConsoleRandom::new(self.random.ps());
         let host = &self.target.host;
-        let (tried, _) =
-            open(socket, host, Trust::Unchecked, carried(), &mut random, true, |mut stream| talk(&mut stream));
+        let (tried, _) = open(socket, host, Trust::Unchecked, carried(), &mut random, |mut stream| talk(&mut stream));
         match tried {
             Tried::Ended(ended) => Modern::Ended(ended),
             Tried::Refused(refusal) => Modern::Refused { refusal, peer },
@@ -49,7 +48,7 @@ impl<'a> Dial for Linked<'a, '_> {
     }
 
     fn redial(&mut self, peer: Ipv4Addr) -> Result<Plain<'a>, FetchError> {
-        Socket::dial(self.sockets, peer, self.target.port, Some(self.watch)).map(Plain)
+        Socket::dial(self.sockets, peer, self.target.port, self.watch).map(Plain)
     }
 
     fn random(&mut self) -> &mut ConsoleRandom<'a> {

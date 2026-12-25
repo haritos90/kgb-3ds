@@ -262,34 +262,43 @@ impl<R: Read> Read for Body<R> {
     }
 }
 
-/// A stream that a cancel or a late head ends.
-struct Watched<'a, S> {
+/// A stream that its watch may end.
+pub struct Watched<'a, S> {
     stream: S,
     watch: &'a Watch<'a>,
 }
 
 impl<S: Read> Read for Watched<'_, S> {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
-        match FetchError::gave_up(self.watch.check()) {
-            Some(ended) => Err(io::Error::other(ended)),
-            None => self.stream.read(buffer),
+        if let Some(ended) = FetchError::gave_up(self.watch.check()) {
+            return Err(io::Error::other(ended));
         }
+        let n = self.stream.read(buffer)?;
+        self.watch.moved(n);
+        Ok(n)
     }
+}
+
+/// Sends `request` over `stream`; the answer with its body unread.
+pub fn ask<'w, S: Read + Write>(
+    mut stream: S,
+    request: &str,
+    watch: &'w Watch<'w>,
+) -> Result<Response<Watched<'w, S>>, FetchError> {
+    let sent = stream.write_all(request.as_bytes()).and_then(|()| stream.flush());
+    sent.and_then(|()| Response::read(Watched { stream, watch })).map_err(|error| FetchError::of_io(&error))
 }
 
 /// Sends `request` to `host` over `stream`; `take` gets the answer.
 pub fn ask_link(
-    mut stream: impl Read + Write,
+    stream: impl Read + Write,
     host: &str,
     request: &str,
     watch: &Watch<'_>,
     take: &mut dyn FnMut(Answer<'_>) -> io::Result<u64>,
 ) -> Result<io::Result<u64>, FetchError> {
-    let sent = stream.write_all(request.as_bytes()).and_then(|()| stream.flush());
-    sent.map_err(|error| FetchError::of_io(&error))?;
-    let response = Response::read(Watched { stream, watch }).map_err(|error| FetchError::of_io(&error))?;
+    let Response { status, location, length, mut body, said } = ask(stream, request, watch)?;
     watch.head_read();
-    let Response { status, location, length, mut body, said } = response;
     match status {
         // The link's job judges a part answer against its ask.
         STATUS_OK | STATUS_PARTIAL | STATUS_PAST_END => Ok(take(Answer::Body { length, body: &mut body, said })),

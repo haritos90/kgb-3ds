@@ -21,7 +21,7 @@ use server::net::dns::Names;
 use server::net::https::{self, CLIENT, Reach, agent};
 use server::net::tls12::{Duplex, hop};
 use server::net::tls13::Anchors;
-use server::net::waits::{LOOKUP_TIMEOUT, Watch};
+use server::net::waits::{LINK_HEAD_TIMEOUT, LOOKUP_TIMEOUT, SLOW_BYTES, SLOW_TIMEOUT, Watch, never};
 use server::platform::{Answer, Rest, Sockets};
 use server::state::Note;
 
@@ -49,14 +49,21 @@ impl<'a> Client<'a> {
         Client { sockets: plat, names, ps: plat.ps.as_ref(), notes: &plat.notes, is_verbose }
     }
 
-    /// GETs `url`, handing its body to `sink` as it arrives.
-    pub fn get<T>(&mut self, url: &str, trust: Trust, sink: impl FnOnce(&mut dyn Read) -> T) -> Result<T, FetchError> {
-        https::get(self, url, trust, sink)
+    /// GETs `url`, its body into `sink`, until `stop` says so.
+    pub fn get<T>(
+        &mut self,
+        url: &str,
+        trust: Trust,
+        stop: &dyn Fn() -> bool,
+        sink: impl FnOnce(&mut dyn Read) -> T,
+    ) -> Result<T, FetchError> {
+        let watch = Watch::new(stop, LINK_HEAD_TIMEOUT).paced(SLOW_TIMEOUT, SLOW_BYTES);
+        https::get(self, url, trust, &watch, sink)
     }
 
     /// Times a handshake to `url`'s host, checked as `trust` asks.
     pub fn handshake(&mut self, url: &str, trust: Trust) -> Result<Duration, FetchError> {
-        https::shake(self, url, trust)
+        https::shake(self, url, trust, &Watch::new(&never, LINK_HEAD_TIMEOUT))
     }
 
     /// GETs a link once; redirects come back.
@@ -70,7 +77,7 @@ impl<'a> Client<'a> {
         take: &mut dyn FnMut(Answer<'_>) -> io::Result<u64>,
     ) -> Result<io::Result<u64>, FetchError> {
         let address = Address::parse(url).map_err(|failure| FetchError::Lost(failure.into()))?;
-        let found = self.names.addresses(&address.host).map_err(FetchError::Unresolved)?;
+        let found = self.names.addresses(&address.host, watch).map_err(FetchError::Unresolved)?;
         if found.iter().any(|ip| is_console_ip(*ip, own)) {
             return Err(FetchError::Console);
         }
@@ -81,14 +88,13 @@ impl<'a> Client<'a> {
                 return Err(FetchError::Insecure(url.into()));
             }
             self.note(Note::https_request(&address.host, CLIENT));
-            let connect = |client: &mut Self| Socket::connect(client.sockets, &mut client.names, &target, Some(watch));
-            return https::checked(self, &target.host, trust, connect, |stream| {
+            return https::checked(self, &target, trust, watch, |stream| {
                 ask_link(stream, &target.host, &request, watch, take)
             });
         }
         // Other links check no certificate, as in FBI's remote install.
         if !address.is_secure {
-            let socket = Socket::connect(self.sockets, &mut self.names, &target, Some(watch))?;
+            let socket = Socket::connect(self.sockets, &mut self.names, &target, watch)?;
             return ask_link(Plain(socket), &target.host, &request, watch, take);
         }
         self.note(Note::https_request(&address.host, CLIENT));
@@ -101,15 +107,21 @@ impl<'a> Client<'a> {
 }
 
 impl<'a> Reach for Client<'a> {
-    type Socket = Socket<'a>;
+    type Socket<'w>
+        = Socket<'w>
+    where
+        Self: 'w;
     type Random = ConsoleRandom<'a>;
 
     fn random(&mut self) -> Result<ConsoleRandom<'a>, FetchError> {
         Ok(ConsoleRandom::new(self.ps.ok_or(FetchError::Refused)?))
     }
 
-    fn connect(&mut self, target: &Target) -> Result<Socket<'a>, FetchError> {
-        Socket::connect(self.sockets, &mut self.names, target, None)
+    fn connect<'w>(&mut self, target: &Target, watch: &'w Watch<'w>) -> Result<Socket<'w>, FetchError>
+    where
+        Self: 'w,
+    {
+        Socket::connect(self.sockets, &mut self.names, target, watch)
     }
 
     fn anchors(&self) -> Anchors<'_> {
@@ -130,7 +142,12 @@ pub struct Downloads<'a> {
 }
 
 impl Download for Downloads<'_> {
-    fn get(&mut self, url: &str, sink: &mut dyn FnMut(&mut dyn Read) -> Body) -> Result<Body, FetchError> {
-        self.client.get(url, self.trust, sink)
+    fn get(
+        &mut self,
+        url: &str,
+        stop: &dyn Fn() -> bool,
+        sink: &mut dyn FnMut(&mut dyn Read) -> Body,
+    ) -> Result<Body, FetchError> {
+        self.client.get(url, self.trust, stop, sink)
     }
 }

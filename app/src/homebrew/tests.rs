@@ -149,6 +149,32 @@ fn downloads_bring_a_newer_release_and_leave_it_waiting() {
 }
 
 #[test]
+fn a_cancel_before_the_site_answers_ends_the_row_and_frees_the_next_check() {
+    // A body that began would have set the package's size.
+    for (name, silent, row, total) in
+        [("check", LATEST_URL, Kind::Check, 1), ("package", PACKAGE_URL, Kind::Download, 0)]
+    {
+        let served = Fake::installed(OWN, site(NEWER, &package(), &stand_in()));
+        let bench = launched(&format!("updates-cancelled-{name}"), AppUpdates::Download, served);
+        let state = bench.app.state.clone();
+        *bench.fake.during.lock().unwrap() = Some(Box::new(move |url| {
+            if url == silent {
+                state.cancel_all();
+            }
+        }));
+        bench.tick();
+        assert_eq!(bench.asked().last().map(String::as_str), Some(silent), "nothing is asked after it");
+        let ended = bench.app.state.finished().into_iter().find_map(|finished| match finished {
+            Finished::Job(ended) if ended.job.kind == row => Some((ended.end, ended.total)),
+            _ => None,
+        });
+        assert_eq!(ended, Some((JobEnd::Cancelled, total)), "{name}");
+        assert!(!bench.app.homebrew.is_running() && bench.app.homebrew.ready().is_none(), "{name}");
+        assert!(bench.app.sd.stat(PACKAGE_FILE).is_err(), "{name}");
+    }
+}
+
+#[test]
 fn the_download_row_offers_install_in_its_options() {
     let mut bench =
         launched("updates-options", AppUpdates::Download, Fake::installed(OWN, site(NEWER, &package(), &stand_in())));

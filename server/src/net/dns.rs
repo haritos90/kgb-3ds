@@ -10,7 +10,7 @@ use self::wire::{
     question_at, record_at,
 };
 use super::udp::{Datagram, Datagrams};
-use super::waits::Deadline;
+use super::waits::{Deadline, Watch};
 use crate::bytes::u32_le;
 use crate::failure::{self, Fault};
 use crate::platform::Wire;
@@ -192,15 +192,15 @@ impl<'a> Names<'a> {
         Names { system, servers, timeout, found: HashMap::new() }
     }
 
-    /// `host`'s addresses; a failed lookup is tried again.
-    pub fn addresses(&mut self, host: &str) -> Result<&[Ipv4Addr], Failure> {
+    /// `host`'s addresses, heeding `watch`; a failed lookup is tried again.
+    pub fn addresses(&mut self, host: &str, watch: &Watch<'_>) -> Result<&[Ipv4Addr], Failure> {
         if self.found.contains_key(host) {
             return Ok(&self.found[host]);
         }
         let found = if let Ok(address) = host.parse::<Ipv4Addr>() {
             vec![address]
         } else {
-            lookup(&mut Datagrams::open(self.system)?, &self.servers, host, Deadline::after(self.timeout))?
+            lookup(&mut Datagrams::open(self.system, watch)?, &self.servers, host, Deadline::after(self.timeout))?
         };
         Ok(self.found.entry(host.to_string()).or_insert(found))
     }
@@ -208,6 +208,7 @@ impl<'a> Names<'a> {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    use std::os::fd::AsRawFd;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -216,6 +217,8 @@ pub(crate) mod tests {
     use super::*;
     use crate::host::HostSystem;
     use crate::net::udp::tests::stand_in;
+    use crate::net::waits::{LINK_HEAD_TIMEOUT, Wake};
+    use crate::platform::Sockets;
 
     const LOCAL: Ipv4Addr = Ipv4Addr::LOCALHOST;
     const GITHUB: Ipv4Addr = Ipv4Addr::new(140, 82, 121, 4);
@@ -300,8 +303,33 @@ pub(crate) mod tests {
     }
 
     fn ask(servers: &[SocketAddrV4], host: &str) -> Result<Vec<Ipv4Addr>, Failure> {
+        let (system, watch) = (HostSystem::default(), calm());
+        lookup(&mut Datagrams::open(&system, &watch).unwrap(), servers, host, Deadline::after(WAIT))
+    }
+
+    /// A watch that ends no lookup here.
+    fn calm() -> Watch<'static> {
+        Watch::new(&|| false, LINK_HEAD_TIMEOUT)
+    }
+
+    #[test]
+    fn a_cancel_or_its_time_ends_a_lookup_however_much_is_said() {
         let system = HostSystem::default();
-        lookup(&mut Datagrams::open(&system).unwrap(), servers, host, Deadline::after(WAIT))
+        // Every answer is for another question.
+        let chatty = stand_in(|question| Some(answer(&question[1..], 0, &[GITHUB])));
+        let cancelled = Failure::Socket(Fault::cancelled());
+        let (stop, late) = (Watch::new(&|| true, LINK_HEAD_TIMEOUT), Watch::new(&|| false, Duration::ZERO));
+        for (watch, ended) in [(&stop, cancelled), (&late, Failure::NoReply)] {
+            let mut names = Names::new(&system, vec![chatty], LINK_HEAD_TIMEOUT);
+            assert_eq!(names.addresses("github.com", watch), Err(ended));
+        }
+        let (watch, line) = (calm(), stand_in(|asked| Some(asked.to_vec())));
+        let mut heard = Datagrams::open(&system, &watch).unwrap();
+        heard.socket.send_to(b"first", line).unwrap();
+        heard.socket.send_to(b"second", line).unwrap();
+        assert!(heard.next(Deadline::after(LINK_HEAD_TIMEOUT)).unwrap().is_some());
+        assert!(system.readable(heard.socket.as_raw_fd(), Deadline::after(LINK_HEAD_TIMEOUT), Wake::Prompt).unwrap());
+        assert!(heard.next(Deadline::now()).unwrap().is_none(), "time is up with one still waiting");
     }
 
     #[test]
@@ -330,9 +358,9 @@ pub(crate) mod tests {
         let system = HostSystem::default();
         let named = counted(0, &[GITHUB]);
         let mut names = Names::new(&system, vec![named.server], WAIT);
-        assert_eq!(names.addresses("github.com"), Ok(&[GITHUB][..]));
-        assert_eq!(names.addresses("github.com"), Ok(&[GITHUB][..]));
-        assert_eq!(names.addresses("192.168.1.1"), Ok(&[Ipv4Addr::new(192, 168, 1, 1)][..]));
+        assert_eq!(names.addresses("github.com", &calm()), Ok(&[GITHUB][..]));
+        assert_eq!(names.addresses("github.com", &calm()), Ok(&[GITHUB][..]));
+        assert_eq!(names.addresses("192.168.1.1", &calm()), Ok(&[Ipv4Addr::new(192, 168, 1, 1)][..]));
         assert_eq!(named.asked.load(Ordering::Relaxed), 1);
     }
 
@@ -341,10 +369,10 @@ pub(crate) mod tests {
         let system = HostSystem::default();
         let missing = counted(3, &[]);
         let mut names = Names::new(&system, vec![missing.server], WAIT);
-        assert_eq!(names.addresses("github.com"), Err(Failure::NotFound));
-        assert_eq!(names.addresses("github.com"), Err(Failure::NotFound));
+        assert_eq!(names.addresses("github.com", &calm()), Err(Failure::NotFound));
+        assert_eq!(names.addresses("github.com", &calm()), Err(Failure::NotFound));
         assert_eq!(missing.asked.load(Ordering::Relaxed), 2);
-        assert_eq!(Names::new(&system, Vec::new(), WAIT).addresses("github.com"), Err(Failure::NoServer));
+        assert_eq!(Names::new(&system, Vec::new(), WAIT).addresses("github.com", &calm()), Err(Failure::NoServer));
     }
 
     #[test]

@@ -8,7 +8,9 @@ use super::ntp;
 use crate::failure::{Failure as Row, Fault};
 use crate::net::dns;
 use crate::net::udp::{Datagram, Datagrams};
-use crate::net::waits::{CLOCK_CHECK_TIMEOUT, CLOCK_LOOKUP_TIMEOUT, CLOCK_SERVER_TIMEOUT, Deadline};
+use crate::net::waits::{
+    CLOCK_CHECK_TIMEOUT, CLOCK_LOOKUP_TIMEOUT, CLOCK_SERVER_TIMEOUT, Deadline, Waited, Watch, never,
+};
 use crate::platform::Wire;
 use crate::state::Note;
 
@@ -107,17 +109,16 @@ fn ask(line: &mut Datagrams, server: SocketAddrV4, until: Deadline) -> Result<Op
 
 /// Looks the host up, then asks its servers in turn.
 pub fn check(system: &dyn Wire, target: &Target) -> Result<Sample, Failure> {
-    let whole = Deadline::after(CLOCK_CHECK_TIMEOUT);
-    let mut line = Datagrams::open(system)?;
+    let watch = Watch::new(&never, CLOCK_CHECK_TIMEOUT);
+    let mut line = Datagrams::open(system, &watch)?;
     let found = dns::lookup(&mut line, target.dns, target.host, Deadline::after(CLOCK_LOOKUP_TIMEOUT));
     let servers = found.map_err(|failure| unresolved(failure, target.host))?;
     let mut refused = None;
     for server in servers {
-        let until = Deadline::after(CLOCK_SERVER_TIMEOUT).min(whole);
-        if until.is_past() {
+        if watch.check() != Waited::Ready {
             break;
         }
-        match ask(&mut line, SocketAddrV4::new(server, target.ntp_port), until) {
+        match ask(&mut line, SocketAddrV4::new(server, target.ntp_port), Deadline::after(CLOCK_SERVER_TIMEOUT)) {
             Ok(Some(sample)) => return Ok(sample),
             Ok(None) => {}
             Err(failure @ (Failure::Refused(_) | Failure::Unsynchronized)) => refused = Some(failure),

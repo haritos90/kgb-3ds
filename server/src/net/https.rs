@@ -9,9 +9,10 @@ use embedded_tls::blocking::{TlsConnection, TlsError};
 
 use super::tls12::Refusal;
 use super::tls13::{Anchors, READ_RECORD_BYTES, Suite, Unopened, Verdict, WRITE_RECORD_BYTES, handshake, refusal};
+use super::waits::Watch;
 use crate::failure::{Failure, Fault};
 use crate::homebrew::fetch::{FetchError, Trust, certificate_fault, follow};
-use crate::homebrew::response::{MOVED, Response, STATUS_OK, Target};
+use crate::homebrew::response::{self, MOVED, STATUS_OK, Target};
 use crate::state::Note;
 use crate::x509;
 
@@ -27,13 +28,17 @@ pub trait Random: CryptoRngCore {
 
 /// What a GET needs from the system it runs on.
 pub trait Reach {
-    type Socket: embedded_io::Read + embedded_io::Write;
+    type Socket<'w>: embedded_io::Read + embedded_io::Write
+    where
+        Self: 'w;
     type Random: Random;
 
     /// A source for one handshake.
     fn random(&mut self) -> Result<Self::Random, FetchError>;
-    /// A new connection to `target`'s host and port.
-    fn connect(&mut self, target: &Target) -> Result<Self::Socket, FetchError>;
+    /// A new connection to `target`, heeding `watch`.
+    fn connect<'w>(&mut self, target: &Target, watch: &'w Watch<'w>) -> Result<Self::Socket<'w>, FetchError>
+    where
+        Self: 'w;
     /// What certificates are checked against.
     fn anchors(&self) -> Anchors<'_>;
     /// Keeps `note` for the log.
@@ -52,11 +57,12 @@ enum Reply<T, F> {
     Moved(String, F),
 }
 
-/// GETs `url` into `sink`; every hop keeps `trust`.
+/// GETs `url` into `sink`; every hop keeps `trust` and `watch`.
 pub fn get<T>(
     reach: &mut impl Reach,
     url: &str,
     trust: Trust,
+    watch: &Watch<'_>,
     sink: impl FnOnce(&mut dyn Read) -> T,
 ) -> Result<T, FetchError> {
     let agent = agent();
@@ -64,7 +70,8 @@ pub fn get<T>(
     for followed in 0..=MOST_REDIRECTS {
         let target = Target::parse(&url).ok_or_else(|| unencrypted(trust, followed, &url))?;
         reach.note(Note::https_request(&target.host, CLIENT));
-        match answer(reach, &target, trust, &agent, sink)? {
+        let talk = |stream: Stream<'_, _>| ask(stream, &target, &agent, watch, sink);
+        match checked(reach, &target, trust, watch, talk)? {
             Reply::Read(value) => return Ok(value),
             Reply::Moved(location, back) if followed < MOST_REDIRECTS => (url, sink) = (follow(&url, &location), back),
             Reply::Moved(..) => break,
@@ -74,12 +81,12 @@ pub fn get<T>(
 }
 
 /// Times one handshake to `url`'s host; nothing is asked.
-pub fn shake(reach: &mut impl Reach, url: &str, trust: Trust) -> Result<Duration, FetchError> {
+pub fn shake(reach: &mut impl Reach, url: &str, trust: Trust, watch: &Watch<'_>) -> Result<Duration, FetchError> {
     let target = Target::parse(url).ok_or_else(|| unencrypted(trust, 0, url))?;
     let mut random = reach.random()?;
-    let socket = reach.connect(&target)?;
+    let socket = reach.connect(&target, watch)?;
     let started = Instant::now();
-    let (tried, verdict) = open(socket, &target.host, trust, reach.anchors(), &mut random, false, |_| Ok(()));
+    let (tried, verdict) = open(socket, &target.host, trust, reach.anchors(), &mut random, |_| Ok(()));
     let took = started.elapsed();
     tell(reach, &target.host, verdict);
     ended(tried, trust).map(|()| took)
@@ -93,37 +100,18 @@ fn unencrypted(trust: Trust, followed: usize, url: &str) -> FetchError {
     }
 }
 
-/// Asks `target` once over a connection of its own.
-fn answer<T, F>(
-    reach: &mut impl Reach,
+/// Talks once to `target`, checked by `trust`, heeding `watch`.
+pub fn checked<'w, R: Reach + 'w, T>(
+    reach: &mut R,
     target: &Target,
     trust: Trust,
-    agent: &str,
-    sink: F,
-) -> Result<Reply<T, F>, FetchError>
-where
-    F: FnOnce(&mut dyn Read) -> T,
-{
-    let mut random = reach.random()?;
-    let socket = reach.connect(target)?;
-    let talk = |stream: Stream<'_, _>| ask(stream, target, agent, sink);
-    let (tried, verdict) = open(socket, &target.host, trust, reach.anchors(), &mut random, false, talk);
-    tell(reach, &target.host, verdict);
-    ended(tried, trust)
-}
-
-/// Talks once to `host`, checked by `trust`, heeding a cancel.
-pub fn checked<R: Reach, T>(
-    reach: &mut R,
-    host: &str,
-    trust: Trust,
-    connect: impl FnOnce(&mut R) -> Result<R::Socket, FetchError>,
-    talk: impl FnOnce(Stream<'_, R::Socket>) -> Result<T, FetchError>,
+    watch: &'w Watch<'w>,
+    talk: impl FnOnce(Stream<'_, R::Socket<'w>>) -> Result<T, FetchError>,
 ) -> Result<T, FetchError> {
     let mut random = reach.random()?;
-    let socket = connect(reach)?;
-    let (tried, verdict) = open(socket, host, trust, reach.anchors(), &mut random, true, talk);
-    tell(reach, host, verdict);
+    let socket = reach.connect(target, watch)?;
+    let (tried, verdict) = open(socket, &target.host, trust, reach.anchors(), &mut random, talk);
+    tell(reach, &target.host, verdict);
     ended(tried, trust)
 }
 
@@ -148,15 +136,22 @@ fn ended<T>(tried: Tried<T>, trust: Trust) -> Result<T, FetchError> {
 }
 
 /// One GET over an open stream, parsed by the server.
-fn ask<T, F>(mut stream: impl Read + Write, target: &Target, agent: &str, sink: F) -> Result<Reply<T, F>, FetchError>
+fn ask<T, F>(
+    stream: impl Read + Write,
+    target: &Target,
+    agent: &str,
+    watch: &Watch<'_>,
+    sink: F,
+) -> Result<Reply<T, F>, FetchError>
 where
     F: FnOnce(&mut dyn Read) -> T,
 {
-    let sent = stream.write_all(target.request(agent).as_bytes()).and_then(|()| stream.flush());
-    sent.map_err(|error| FetchError::of_io(&error))?;
-    let mut response = Response::read(stream).map_err(|error| FetchError::of_io(&error))?;
+    let mut response = response::ask(stream, &target.request(agent), watch)?;
     match response.status {
-        STATUS_OK => Ok(Reply::Read(sink(&mut response.body))),
+        STATUS_OK => {
+            watch.head_read();
+            Ok(Reply::Read(sink(&mut response.body)))
+        }
         moved if MOVED.contains(&moved) => {
             let location = response.location.ok_or(FetchError::NoLocation)?;
             Ok(Reply::Moved(location, sink))
@@ -180,7 +175,6 @@ pub fn open<S, T>(
     trust: Trust,
     anchors: Anchors<'_>,
     random: &mut impl Random,
-    is_watched: bool,
     talk: impl FnOnce(Stream<'_, S>) -> Result<T, FetchError>,
 ) -> (Tried<T>, Verdict)
 where
@@ -189,10 +183,8 @@ where
     let (mut read_records, mut write_records) = (vec![0; READ_RECORD_BYTES], vec![0; WRITE_RECORD_BYTES]);
     let mut connection = TlsConnection::new(socket, &mut read_records, &mut write_records);
     let opened = handshake(&mut connection, host, trust, anchors, random);
-    // A link's cancel or late head reads as itself.
-    if let (true, Err(Unopened::Failed(error @ TlsError::Io(ErrorKind::Interrupted | ErrorKind::TimedOut)))) =
-        (is_watched, &opened)
-    {
+    // A cancel or a late head reads as itself.
+    if let Err(Unopened::Failed(error @ TlsError::Io(ErrorKind::Interrupted | ErrorKind::TimedOut))) = &opened {
         return (Tried::Ended(Err(failed(*error))), None);
     }
     if random.has_failed() {

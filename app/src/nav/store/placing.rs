@@ -324,7 +324,9 @@ impl Source {
             return Err(Failure::ConnectionClosed.into());
         }
         let is_closed = &self.is_closed;
-        let body = web.get(link, &mut |body| check::read_at_most(Watched { body, is_closed }, most));
+        let body = web.get(link, &|| is_closed.load(Ordering::Acquire), &mut |body| {
+            check::read_at_most(Watched { body, is_closed }, most)
+        });
         body.map_err(|error| error.fault())?.map_err(|failure| failure.fault())
     }
 

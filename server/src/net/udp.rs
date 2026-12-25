@@ -4,7 +4,8 @@ use std::io;
 use std::net::{Ipv4Addr, SocketAddr, UdpSocket};
 use std::os::fd::AsRawFd;
 
-use super::waits::{Deadline, Wake};
+use super::waits::{Deadline, Waited, Wake, Watch};
+use crate::failure::Failure;
 use crate::platform::Wire;
 
 /// Room for one reply: DNS over UDP's limit.
@@ -26,29 +27,35 @@ pub struct Datagram {
 pub struct Datagrams<'a> {
     pub system: &'a dyn Wire,
     pub socket: UdpSocket,
+    watch: &'a Watch<'a>,
     /// The last datagram received.
     pub buffer: [u8; REPLY_BYTES],
 }
 
 impl<'a> Datagrams<'a> {
-    pub fn open(system: &'a dyn Wire) -> io::Result<Datagrams<'a>> {
+    pub fn open(system: &'a dyn Wire, watch: &'a Watch<'a>) -> io::Result<Datagrams<'a>> {
         let socket = bind_any(system)?;
         socket.set_nonblocking(true)?;
-        Ok(Datagrams { system, socket, buffer: [0; REPLY_BYTES] })
+        Ok(Datagrams { system, socket, watch, buffer: [0; REPLY_BYTES] })
     }
 
     /// The next datagram before `until`; none when time is up.
     pub fn next(&mut self, until: Deadline) -> io::Result<Option<Datagram>> {
+        let fd = self.socket.as_raw_fd();
+        // First: a peer that never pauses is never waited for.
+        let mut waited = self.watch.check_by(until);
         loop {
+            match waited {
+                Waited::Ready => {}
+                Waited::TimedOut => return Ok(None),
+                Waited::Cancelled => return Err(Failure::Cancelled.io(io::ErrorKind::Interrupted)),
+            }
             match self.socket.recv_from(&mut self.buffer) {
                 Ok((size, from)) => return Ok(Some(Datagram { size, from })),
                 Err(error) if matches!(error.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted) => {}
                 Err(error) => return Err(error),
             }
-            if until.is_past() {
-                return Ok(None);
-            }
-            self.system.readable(self.socket.as_raw_fd(), until, Wake::Prompt)?;
+            waited = self.watch.wait(until, |slice| self.system.readable(fd, slice, Wake::Prompt))?;
         }
     }
 }

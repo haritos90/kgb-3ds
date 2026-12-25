@@ -86,8 +86,13 @@ pub type Body = Result<Vec<u8>, Failure>;
 
 /// Downloads for one job; each host is looked up once.
 pub trait Download {
-    /// GETs `url`, handing its body to `sink` as it arrives.
-    fn get(&mut self, url: &str, sink: &mut dyn FnMut(&mut dyn Read) -> Body) -> Result<Body, FetchError>;
+    /// GETs `url`, its body into `sink`, until `stop` says so.
+    fn get(
+        &mut self,
+        url: &str,
+        stop: &dyn Fn() -> bool,
+        sink: &mut dyn FnMut(&mut dyn Read) -> Body,
+    ) -> Result<Body, FetchError>;
 }
 
 /// The console as the screens and their jobs see it.

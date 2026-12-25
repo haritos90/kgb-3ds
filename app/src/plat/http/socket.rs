@@ -1,16 +1,15 @@
 //! A non-blocking TCP socket for the TLS client.
 
-use std::fmt;
 use std::io::{self, Read as _, Write as _};
 use std::net::{Ipv4Addr, TcpStream};
 use std::os::fd::{AsRawFd, FromRawFd};
 
-use embedded_io::{ErrorKind, ErrorType, Read, Write};
+use embedded_io::{ErrorType, Read, Write};
 use server::failure::Fault;
 use server::homebrew::fetch::FetchError;
 use server::homebrew::response::Target;
 use server::net::dns::{self, Names};
-use server::net::waits::{self, CONNECT_TIMEOUT, Deadline, FETCH_TIMEOUT, Waited, Wake, Watch};
+use server::net::waits::{CONNECT_TIMEOUT, Deadline, Lost, Wake, Watch};
 use server::platform::Sockets;
 
 /// An IPv4 socket address's size.
@@ -31,12 +30,7 @@ fn is_connected(stream: &TcpStream, to: &libc::sockaddr_in) -> io::Result<bool> 
 }
 
 /// A socket connected to `address`, or why not.
-fn connected(
-    sockets: &dyn Sockets,
-    address: Ipv4Addr,
-    port: u16,
-    watch: Option<&Watch<'_>>,
-) -> Result<TcpStream, FetchError> {
+fn connected(sockets: &dyn Sockets, address: Ipv4Addr, port: u16, watch: &Watch<'_>) -> Result<TcpStream, FetchError> {
     let broken = |error: io::Error| FetchError::Lost(Fault::of_io(&error));
     let until = Deadline::after(CONNECT_TIMEOUT);
     // SAFETY: takes plain numbers.
@@ -56,7 +50,7 @@ fn connected(
     // The connect goes on in the background.
     let mut is_done = is_connected(&stream, &to).map_err(broken)?;
     while !is_done {
-        let waited = waits::watched(watch, until, |slice| sockets.writable(fd, slice)).map_err(broken)?;
+        let waited = watch.wait(until, |slice| sockets.writable(fd, slice)).map_err(broken)?;
         if let Some(ended) = FetchError::gave_up(waited) {
             return Err(ended);
         }
@@ -66,21 +60,13 @@ fn connected(
     Ok(stream)
 }
 
-/// Which way bytes move.
-#[derive(Clone, Copy)]
-enum Way {
-    In,
-    Out,
-}
-
 /// A connected socket, closed when dropped.
 pub struct Socket<'a> {
     stream: TcpStream,
     /// The address it reached.
     peer: Ipv4Addr,
     sockets: &'a dyn Sockets,
-    /// What a link's waits heed; none for other fetches.
-    watch: Option<&'a Watch<'a>>,
+    watch: &'a Watch<'a>,
 }
 
 impl<'a> Socket<'a> {
@@ -89,9 +75,9 @@ impl<'a> Socket<'a> {
         sockets: &'a dyn Sockets,
         names: &mut Names<'_>,
         target: &Target,
-        watch: Option<&'a Watch<'a>>,
+        watch: &'a Watch<'a>,
     ) -> Result<Socket<'a>, FetchError> {
-        let addresses = names.addresses(&target.host).map_err(FetchError::Unresolved)?;
+        let addresses = names.addresses(&target.host, watch).map_err(FetchError::Unresolved)?;
         let mut failed = FetchError::Unresolved(dns::Failure::NotFound);
         for address in addresses {
             match connected(sockets, *address, target.port, watch) {
@@ -109,68 +95,13 @@ impl<'a> Socket<'a> {
         sockets: &'a dyn Sockets,
         peer: Ipv4Addr,
         port: u16,
-        watch: Option<&'a Watch<'a>>,
+        watch: &'a Watch<'a>,
     ) -> Result<Socket<'a>, FetchError> {
         connected(sockets, peer, port, watch).map(|stream| Socket { stream, peer, sockets, watch })
     }
 
     pub fn peer(&self) -> Ipv4Addr {
         self.peer
-    }
-
-    /// Repeats `call` until bytes move or the site stays silent.
-    fn until_moved(&self, way: Way, mut call: impl FnMut(&TcpStream) -> io::Result<usize>) -> Result<usize, Lost> {
-        let until = Deadline::after(FETCH_TIMEOUT);
-        loop {
-            match call(&self.stream) {
-                Ok(moved) => {
-                    self.watch.iter().for_each(|watch| watch.moved(moved));
-                    return Ok(moved);
-                }
-                Err(error) if matches!(error.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted) => {}
-                Err(_) => return Err(Lost::Broken),
-            }
-            let fd = self.stream.as_raw_fd();
-            let waited = waits::watched(self.watch, until, |slice| match way {
-                Way::In => self.sockets.readable(fd, slice, Wake::Prompt),
-                Way::Out => self.sockets.writable(fd, slice),
-            });
-            match waited {
-                Ok(Waited::Ready) => {}
-                Ok(Waited::TimedOut) => return Err(Lost::TimedOut),
-                Ok(Waited::Cancelled) => return Err(Lost::Cancelled),
-                Err(_) => return Err(Lost::Broken),
-            }
-        }
-    }
-}
-
-/// Why a read or write moved nothing.
-#[derive(Debug)]
-pub enum Lost {
-    /// The site stayed silent too long.
-    TimedOut,
-    /// The link's transfer was cancelled.
-    Cancelled,
-    Broken,
-}
-
-/// Its name; the client turns it into a `FetchError`.
-impl fmt::Display for Lost {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Debug::fmt(self, f)
-    }
-}
-
-impl std::error::Error for Lost {}
-
-impl embedded_io::Error for Lost {
-    fn kind(&self) -> ErrorKind {
-        match self {
-            Lost::TimedOut => ErrorKind::TimedOut,
-            Lost::Cancelled => ErrorKind::Interrupted,
-            Lost::Broken => ErrorKind::Other,
-        }
     }
 }
 
@@ -180,13 +111,15 @@ impl ErrorType for Socket<'_> {
 
 impl Read for Socket<'_> {
     fn read(&mut self, buffer: &mut [u8]) -> Result<usize, Lost> {
-        self.until_moved(Way::In, |mut stream| stream.read(buffer))
+        let fd = self.stream.as_raw_fd();
+        self.watch.until_moved(|| self.stream.read(buffer), |slice| self.sockets.readable(fd, slice, Wake::Prompt))
     }
 }
 
 impl Write for Socket<'_> {
     fn write(&mut self, buffer: &[u8]) -> Result<usize, Lost> {
-        self.until_moved(Way::Out, |mut stream| stream.write(buffer))
+        let fd = self.stream.as_raw_fd();
+        self.watch.until_moved(|| self.stream.write(buffer), |slice| self.sockets.writable(fd, slice))
     }
 
     fn flush(&mut self) -> Result<(), Lost> {

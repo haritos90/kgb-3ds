@@ -2,7 +2,7 @@
 
 use std::io::{self, Read};
 
-use server::failure::Failure;
+use server::failure::{Failure, Fault};
 use server::homebrew::fetch::{FetchError, Trust};
 use server::homebrew::response::Target;
 use server::lock::LockExt;
@@ -15,11 +15,16 @@ pub type Served = Vec<(String, Vec<u8>)>;
 /// Hears the address of each body as it starts.
 pub type Watch = Box<dyn Fn(&str) + Send>;
 
-/// Downloads from the fake's site, or no network.
+/// Downloads from the fake's site, or no network; heeds `stop`.
 pub(super) struct Site<'a>(pub(super) &'a Fake, pub(super) Trust);
 
 impl Download for Site<'_> {
-    fn get(&mut self, url: &str, sink: &mut dyn FnMut(&mut dyn Read) -> Body) -> Result<Body, FetchError> {
+    fn get(
+        &mut self,
+        url: &str,
+        stop: &dyn Fn() -> bool,
+        sink: &mut dyn FnMut(&mut dyn Read) -> Body,
+    ) -> Result<Body, FetchError> {
         self.0.asked.locked().push(url.to_string());
         self.0.trusted.locked().push(self.1);
         let site = self.0.site.as_ref().ok_or(FetchError::NoNetwork)?;
@@ -30,10 +35,25 @@ impl Download for Site<'_> {
         if let Some(during) = self.0.during.locked().as_ref() {
             during(url);
         }
-        if self.0.cut.as_deref() == Some(url) {
-            return Ok(sink(&mut body[..body.len() / 2].chain(Closing)));
+        if stop() {
+            return Err(FetchError::Lost(Fault::cancelled()));
         }
-        Ok(sink(&mut body.as_slice()))
+        if self.0.cut.as_deref() == Some(url) {
+            return Ok(sink(&mut Stopped { body: body[..body.len() / 2].chain(Closing), stop }));
+        }
+        Ok(sink(&mut Stopped { body: body.as_slice(), stop }))
+    }
+}
+
+/// A body that ends once `stop` says so.
+struct Stopped<'a, R> {
+    body: R,
+    stop: &'a dyn Fn() -> bool,
+}
+
+impl<R: Read> Read for Stopped<'_, R> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        if (self.stop)() { Err(io::Error::other(FetchError::Lost(Fault::cancelled()))) } else { self.body.read(buffer) }
     }
 }
 

@@ -17,7 +17,7 @@ use crate::x509::tests::build::TestKey;
 use crate::x509::tests::content;
 
 const HANDSHAKE: u8 = 0x16;
-const APPLICATION_DATA: u8 = 0x17;
+pub const APPLICATION_DATA: u8 = 0x17;
 pub const ALERT: u8 = 0x15;
 const HEADER_BYTES: usize = 5;
 const TAG_BYTES: usize = 16;
