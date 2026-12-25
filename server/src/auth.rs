@@ -1,6 +1,5 @@
 //! Who may ask: PINs, their cookies, the app password.
 
-use std::io::Read;
 use std::net::IpAddr;
 use std::time::Instant;
 
@@ -132,8 +131,7 @@ fn is_form(request: &Request) -> bool {
 
 /// The PIN in a posted form, the NAND PIN first.
 fn typed_in_form(connection: &mut Connection) -> Result<Option<Typed>> {
-    let mut body = String::new();
-    connection.take(MAX_FORM_BYTES as u64 + 1).read_to_string(&mut body)?;
+    let body = connection.body_text(MAX_FORM_BYTES + 1)?;
     if body.len() > MAX_FORM_BYTES {
         return Err(Failure::InvalidRequest.into());
     }

@@ -74,6 +74,17 @@ fn a_slow_small_body_ends_at_its_deadline() {
 }
 
 #[test]
+fn a_slow_sign_in_form_ends_at_a_small_bodys_deadline() {
+    let fixture = timed(Deadlines { small_body: SHORT, ..Deadlines::default() });
+    for path in ["/", "/:api/session"] {
+        let mut client = fixture.connect();
+        let kind = "Content-Type: application/x-www-form-urlencoded";
+        client.send(format!("POST {path} HTTP/1.1\r\nHost: x\r\n{kind}\r\nContent-Length: 10\r\n\r\npin=4").as_bytes());
+        assert_eq!(client.response(false).status, 408, "{path}");
+    }
+}
+
+#[test]
 fn a_slow_head_ends_at_its_deadline() {
     let fixture = timed(Deadlines { head: SHORT, ..Deadlines::default() });
     let mut client = fixture.connect();

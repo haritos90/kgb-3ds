@@ -1,6 +1,6 @@
 //! The PIN page, and requests from addresses a test chooses.
 
-use std::io::Write;
+use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
