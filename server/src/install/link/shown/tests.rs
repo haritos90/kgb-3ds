@@ -266,6 +266,25 @@ fn a_full_width_slash_shows_no_password() {
 }
 
 #[test]
+fn a_password_that_starts_as_a_port_stays_hidden() {
+    shows(&[
+        ("http://https//user:1234/word", "http://https//user:***"),
+        ("http://https:/user:1234/word", "http://https:/user:***"),
+        ("https:///user:1234", "https:///user:***"),
+        ("https:///user/12:word", "https:///user/***"),
+        ("https:///us.er/12:word", "https:///us.er/***"),
+        ("http://https//user/12%2Fword", "http://https//user/***"),
+        ("https://user:12&x=word", "https://user:***"),
+        ("https://user:12%3Fword", "https://user:***"),
+        ("https://user:12%26x=word/f", "https://user:***"),
+        ("http://https:/example.com:8080/a%20b.cia", "http://https:/example.com:8080/a%20b.cia"),
+        ("http://https:/nas/a.cia", "http://https:/nas/a.cia"),
+        ("http://nas:8080/a.cia&token=word", "http://nas:8080/a.cia"),
+    ]);
+    assert_eq!(shown_file("http://https//user:1234"), None);
+}
+
+#[test]
 fn no_typed_link_shows_a_part_of_its_password() {
     let starts = [
         "https://",

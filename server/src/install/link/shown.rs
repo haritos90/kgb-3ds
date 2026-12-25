@@ -78,16 +78,25 @@ fn is_in_path(authority: &str, before: &str) -> bool {
     host.contains('.') && !has_colon(&before[from..])
 }
 
-/// Where a password without an `@` may begin in `plain`.
-fn password_at(plain: &str) -> Option<usize> {
-    let first = plain.split([':', '/']).next().unwrap_or_default();
-    let after = plain.strip_prefix(first).filter(|_| is_scheme(first));
-    let typed = after.map_or(plain, |after| after.strip_prefix(':').unwrap_or(after)).trim_start_matches('/');
-    if host_and_port(authority_of(typed), 0).is_ok() {
-        return None;
+/// Where a password without an `@` may begin in `text`.
+fn password_at(text: &str) -> Option<usize> {
+    let first = text.split([':', '/']).next().unwrap_or_default();
+    let after = text.strip_prefix(first).filter(|_| is_scheme(first));
+    let typed = after.map_or(text, |after| after.strip_prefix(':').unwrap_or(after)).trim_start_matches('/');
+    let authority = authority_of(typed);
+    if let Ok((host, _)) = host_and_port(authority, 0) {
+        // After a mistyped scheme a port may be a password.
+        let is_password = if host.contains('.') {
+            has_colon(&typed[authority.len()..])
+        } else {
+            has_colon(typed) || typed.contains('%')
+        };
+        if typed.len() == text.len() || !is_password {
+            return None;
+        }
     }
     let (at, letter) = typed.char_indices().find(|(_, letter)| !is_host_letter(*letter))?;
-    Some(plain.len() - typed.len() + at + letter.len_utf8())
+    Some(text.len() - typed.len() + at + letter.len_utf8())
 }
 
 /// `link`'s scheme with its slashes, and what follows.
@@ -99,11 +108,12 @@ fn parts(link: &str) -> (&str, &str) {
 #[optimize(size)]
 pub fn logged(link: &str) -> Cow<'_, str> {
     let (scheme, rest) = parts(link);
-    let plain = readable(rest);
-    let authority = authority_of(plain);
+    // A mark inside the host proves no query.
+    let (whole, plain) = (bare(rest), readable(rest));
+    let authority = authority_of(whole);
     let Some((at, after)) = last_at(rest) else {
-        return match password_at(plain) {
-            Some(end) => Cow::Owned(format!("{scheme}{}{HIDDEN}", &plain[..end])),
+        return match password_at(whole) {
+            Some(end) => Cow::Owned(format!("{scheme}{}{HIDDEN}", &whole[..end])),
             None => Cow::Borrowed(&link[..scheme.len() + plain.len()]),
         };
     };
