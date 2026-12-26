@@ -301,7 +301,7 @@ def analyze(
             continue
         if name in stack_rules.ON_MAIN:
             thread_roots.append((addr, "Main", "Main", name))
-        elif "FnOnce<()>>::call_once::{shim:vtable#0}" in name:
+        elif stack_rules.THREAD_WORK in name:
             classified = stack_rules.classify_closure(name)
             if classified is None:
                 errors.append(f"unclassified FnOnce<()> closure: {name}")

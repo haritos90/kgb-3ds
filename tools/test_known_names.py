@@ -42,6 +42,7 @@ class Settles(unittest.TestCase):
             # Rules that are a function, or a part of the name.
             ("server::api::files::list", "server::api::files::zz"), ("x::core::panicking::y", "x::z"), ("a_Unwind_b", "zz"), ("<x as server::platform::fs::Fs>::open", "zz"),
             (PAYLOAD_MAKER, "alloc::io::error::zz"), ("server::router::answer", "server::router::zz"),
+            ("<a::{closure#0} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0}", "<a::{closure#0} as core::ops::function::FnOnce<()>>::call_once"),
             ("server::music::player::x", "server::music::zz"), (f"<x{stack_rules.HOOK_SHIM}", "<x as zz>"),
         ):
             self.assertEqual(self.settled(name, twin), {(name, 0)}, name)
