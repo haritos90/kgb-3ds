@@ -169,6 +169,14 @@ fn corrupted_checksum_truncated_or_oversized_file_is_rejected() {
 }
 
 #[test]
+fn a_song_from_an_unsaved_playlist_is_kept_alone() {
+    let fs = card("music-resume-early");
+    let kept = sample(ResumeSource::Playlist("u:1".into()));
+    save(&fs, &kept).unwrap();
+    assert_eq!(load(&fs), Some(Resume { source: ResumeSource::Single, ..kept }));
+}
+
+#[test]
 fn invalid_paths_and_playlist_ids_are_refused() {
     let fs = card("music-resume-invalid");
     let bad_cases = [

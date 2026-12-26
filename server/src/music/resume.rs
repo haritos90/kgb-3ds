@@ -8,6 +8,7 @@ use std::str::Split;
 
 use crate::card::{self, dirs};
 use crate::failure::Failure;
+use crate::music::playlists::is_early;
 use crate::platform::Fs;
 use crate::storage::MUSIC_RESUME_FILE;
 
@@ -168,7 +169,12 @@ pub fn encode(resume: &Resume) -> Option<String> {
     let length = resume.length_ms.map_or_else(String::new, |value| value.to_string());
     let base =
         Line::new(RECORD).escaped(&resume.track_path).escaped(title).escaped(artist).plain(&elapsed).plain(&length);
-    let record = match &resume.source {
+    // An unsaved list has no lasting ID to keep.
+    let source = match &resume.source {
+        ResumeSource::Playlist(id) if is_early(id) => &ResumeSource::Single,
+        source => source,
+    };
+    let record = match source {
         ResumeSource::Folder(folder) if is_valid_path(folder) => base.plain(SOURCE_FOLDER).escaped(folder),
         ResumeSource::Playlist(id) if is_valid_id(id) => base.plain(SOURCE_PLAYLIST).escaped(id),
         ResumeSource::Artist(name) if !name.contains('\0') => {
