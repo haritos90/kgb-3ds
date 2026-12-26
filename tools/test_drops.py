@@ -71,32 +71,95 @@ class Work(unittest.TestCase):
     def test_the_source_names_a_threads_work_only_where_it_was_read(self):
         self.assertEqual(drops.check_work(self.ROOT), [])
 
-    def test_a_new_place_that_could_keep_work_is_told(self):
+    LATER = "static LATER: Mutex<Vec<{}>> = Mutex::new(Vec::new());\n"
+
+    def told(self, path, change):
+        """What the check says once `change` was made to the text of `path`, among the files it knows."""
         root = os.path.join(self.ROOT, "target", "check-drops-unit")
         shutil.rmtree(root, ignore_errors=True)
         self.addCleanup(shutil.rmtree, root, ignore_errors=True)
-        for path, lines in drops.WORK_NAMES.items():
-            self.write(root, path, "pub type Job = Box<dyn FnOnce() + Send>;\n" * lines)
-        self.assertEqual(drops.check_work(root), [])
-        for line in (
-            "queue: Mutex<Vec<Box<dyn FnOnce() + Send>>>,", "work: Box<dyn std::ops::FnOnce() + Send>,",
-            "use crate::plat::thread::Job;", "use crate::starting::{Job, start};", "waiting: Vec<thread::Job>,",
-        ):
-            self.write(root, "app/src/queue.rs", line)
-            self.assertEqual(len(drops.check_work(root)), 1, line)
-        for line in ("// Box<dyn FnOnce()>", "use server::state::Job;", *(f"{test}mod tests {{\n    work: Box<dyn FnOnce()>,\n}}" for test in ("#[cfg(test)]\n", "#[cfg(test)]\npub(crate) ", "#[cfg(all(test, unix))]\n"))):
-            self.write(root, "app/src/queue.rs", line)
-            self.assertEqual(drops.check_work(root), [], line)
-        self.write(root, "app/src/queue/tests.rs", "work: Box<dyn FnOnce()>,")
-        self.assertEqual(drops.check_work(root), [])
-        for change in (lambda path: self.write(root, path, ""), lambda path: os.remove(os.path.join(root, path))):
-            change("app/src/starting.rs")
-            self.assertEqual(len(drops.check_work(root)), 1)
-
-    def write(self, root, path, text):
-        os.makedirs(os.path.dirname(os.path.join(root, path)), exist_ok=True)
+        for name in {*drops.WORK_FILES, path}:
+            os.makedirs(os.path.dirname(os.path.join(root, name)), exist_ok=True)
+            if name in drops.WORK_FILES:
+                shutil.copy(os.path.join(self.ROOT, name), os.path.join(root, name))
+        text = ""
+        if path in drops.WORK_FILES:
+            with open(os.path.join(root, path), encoding="utf-8") as handle:
+                text = handle.read()
+        changed = change(text)
+        self.assertNotEqual(changed, text)
         with open(os.path.join(root, path), "w", encoding="utf-8") as handle:
-            handle.write(text)
+            handle.write(changed)
+        return drops.check_work(root)
+
+    def test_a_file_that_begins_to_name_work_is_told(self):
+        for path in ("app/src/queue.rs", "server/src/deep/er/queue.rs"):
+            for text in (
+                self.LATER.format("Box<dyn FnOnce() + Send>"), self.LATER.format("Box<dyn Send + FnOnce()>"),
+                self.LATER.format("Box<dyn FnOnce()\n    + Send>"), self.LATER.format("Box<dyn (std::ops::FnOnce\n()) + Send>"),
+                self.LATER.format("thread::Job"), "use crate::plat::thread::Job;", "use crate::starting::{\n    Job,\n    start,\n};",
+                "use crate::starting::*;", "use crate::starting as begin;", "use crate::plat::{self, thread as begin};",
+                "use crate::starting::{self as begin};",
+            ):
+                errors = self.told(path, lambda _, text=text: text)
+                self.assertEqual(len(errors), 1, text)
+                self.assertIn(path, errors[0])
+
+    def test_code_that_names_no_work_is_not_told(self):
+        tests = ("#[cfg(test)]\n", "#[cfg(test)]\npub(crate) ", "#[cfg(all(test, unix))]\n")
+        for text in (
+            "// Box<dyn FnOnce()>", "use server::state::Job;", "use crate::plat::thread;", "work: Box<dyn FnOnce(u32)>,", "work: impl FnOnce(),",
+            "fn land(fs: &dyn Fs, work: impl FnOnce()) {}", "fn land(\n    fs: &dyn Fs,\n    work: impl FnOnce(),\n) {}",
+            *(f"{test}mod tests {{\n    work: Box<dyn FnOnce()>,\n}}" for test in tests),
+        ):
+            self.assertEqual(self.told("app/src/queue.rs", lambda _, text=text: text), [], text)
+        self.assertEqual(self.told("app/src/queue/tests.rs", lambda _: "work: Box<dyn FnOnce()>,"), [])
+        self.assertEqual(self.told("app/src/tests/queue.rs", lambda _: "work: Box<dyn FnOnce()>,"), [])
+
+    def test_a_change_where_jobs_are_kept_is_told(self):
+        for path in ("app/src/starting.rs", "app/src/plat/thread.rs"):
+            for more in (self.LATER.format("Job"), "pub fn forget_all() {\n    WAITING.locked().clear();\n}\n"):
+                errors = self.told(path, lambda text, more=more: text.replace("\n\n", f"\n\n{more}\n", 1))
+                self.assertEqual(len(errors), 1, (path, more))
+                self.assertIn(path, errors[0])
+            self.assertEqual(self.told(path, lambda text: text.replace("\n\n", "\n\n// A comment.\n\n", 1)), [], path)
+
+    def test_a_change_of_what_names_work_elsewhere_is_told(self):
+        later = self.LATER.format("thread::Job")
+
+        def without(text):
+            """`text` with its first name of work taken out."""
+            names = [m for m in drops.WORK_RE.finditer(text) if "//" not in text[: m.start()].rpartition("\n")[2]]
+            return text[: names[0].start()] + "u32" + text[names[0].end() :]
+
+        for path in drops.WORK_FILES.keys() - drops.KEEPS_WORK:
+            for change in (without, lambda text: later + text, lambda text: later + without(text)):
+                self.assertEqual(len(self.told(path, change)), 1, path)
+            self.assertEqual(self.told(path, lambda text: f"fn other() {{}}\n{text}"), [], path)
+        with mock.patch.dict(drops.WORK_FILES, {"app/src/gone.rs": "0" * 8}):
+            self.assertIn("app/src/gone.rs (gone)", drops.check_work(self.ROOT)[0])
+
+    def test_a_change_of_a_function_that_has_work_is_told(self):
+        # A channel's type can be inferred, so nothing but the body tells.
+        for path, line in (
+            ("app/src/nav/files/work.rs", "    let started = app.plat.spawn(worker, run);\n"),
+            ("app/src/plat/camera.rs", "        drop(job);\n"),
+            ("app/src/plat/contract.rs", "        let notes = self.notes.clone();\n"),
+        ):
+            errors = self.told(path, lambda text, line=line: text.replace(line, f"    later.send(run);\n{line}", 1))
+            self.assertEqual(len(errors), 1, path)
+        takes = "fn keep(key: [u8; 4], work: Box<dyn FnOnce()>) {{\n    if a {{\n        b();\n    }}\n    {}(work);\n}}\nfn next() {{ {}(); }}\n"
+        first, body, after = (drops.work_digest("app/src/queue.rs", takes.format(*calls)) for calls in ("cc", "dc", "cd"))
+        self.assertNotEqual(first, body)
+        self.assertEqual(first, after)
+
+    def test_the_message_says_what_to_look_for_and_what_it_costs(self):
+        (error,) = self.told("app/src/queue.rs", lambda _: self.LATER.format("thread::Job"))
+        digest = drops.work_digest("app/src/queue.rs", self.LATER.format("thread::Job"))
+        for part in (f"app/src/queue.rs ({digest})", "any other thread", "charged", "WORK_FILES", "ANY_THREAD_DROPS_WORK"):
+            self.assertIn(part, error)
+        with mock.patch.object(drops, "ANY_THREAD_DROPS_WORK", True):
+            self.assertEqual(self.told("app/src/queue.rs", lambda _: self.LATER.format("thread::Job")), [])
 
 
 class Threads(unittest.TestCase):
@@ -138,6 +201,12 @@ class Threads(unittest.TestCase):
         self.assertEqual(self.total(work | {ROOT: ("bl 100100 <site>", "bl 100200 <maker>")}), 16 + 16384)
         # The maker is reached only through drop code.
         self.assertEqual(self.total(work | {GLUE: ("bl 100200 <maker>",)}), 16 + 16384)
+
+    def test_every_thread_pays_for_work_that_any_may_drop(self):
+        work, other = {WORK: (BIG,), MAKER: ("bx lr", ".word 0x00500010")}, {MAKER: "app::main"}
+        for is_any, needed in ((False, 16), (True, 16 + 16384)):
+            with mock.patch.object(drops, "ANY_THREAD_DROPS_WORK", is_any):
+                self.assertEqual(self.total(work, other), needed)
 
     # Keeps its caller's `r1` and `r2` as the object and the table.
     KEEPER = (

@@ -1,6 +1,7 @@
 """Follows what dropping a trait object can run."""
 
 import glob
+import hashlib
 import os
 import re
 import struct
@@ -11,38 +12,72 @@ import stack_rules
 DATA_SECTIONS = (".rodata", ".data", ".data.rel.ro")
 MAX_ALIGNMENT = 4096
 
-# Each line read: only its starter drops a thread's work.
-WORK_NAMES = {
-    "app/src/nav/files/work.rs": 2,
-    "app/src/plat/camera.rs": 1,
-    "app/src/plat/contract.rs": 2,
-    "app/src/plat/thread.rs": 1,
-    "app/src/starting.rs": 1,
-    "server/src/host/system.rs": 1,
-    "server/src/platform/threads.rs": 1,
-    "server/src/titles/listing/console.rs": 1,
+# Files that handle the work of threads, with a digest of the code read.
+# In each, only the thread that starts work can drop it unrun.
+WORK_FILES = {
+    "app/src/nav/files/work.rs": "9be5c62c",
+    "app/src/plat/camera.rs": "cacccdeb",
+    "app/src/plat/contract.rs": "ebf73fe8",
+    "app/src/plat/thread.rs": "e6ac1a67",
+    "app/src/starting.rs": "0f453760",
+    "server/src/host/system.rs": "fbaa1594",
+    "server/src/platform/threads.rs": "db1fb6a2",
+    "server/src/titles/listing/console.rs": "7cd6dc9d",
 }
-WORK_RE = re.compile(r"\bdyn (?:\w+::)*FnOnce\(\)|\b(?:thread|starting)::(?:\{[^}]*\b)?Job\b")
+# Here work is kept, so any change of the code counts.
+KEEPS_WORK = {"app/src/starting.rs", "app/src/plat/thread.rs"}
+# Set it if another thread can: then every thread is charged for all work.
+ANY_THREAD_DROPS_WORK = False
+WORK_RE = re.compile(
+    r"\bdyn\b[^;,={})]*\bFnOnce\s*\(\)|\b(?:thread|starting)\s*::\s*(?:\*|(?:\{[^}]*\b)?(?:Job\b|self\s+as\b))|\b(?:thread|starting)\s+as\b"
+)
 TEST_MODULE_RE = re.compile(r"#\[cfg\((?:all\()?test\b[^\]]*\]\s*(?:pub(?:\(\w+\))? )?mod \w+ \{")
+WORK_ADVICE = (
+    "The drop of work that never ran is charged only to threads that make such work. "
+    "Look in these files for a way that any other thread could drop, replace or clear it: a field, a static, a channel, a list. "
+    "If there is none, enter each file with its digest in drops.WORK_FILES. "
+    "If there is one, that thread's stack has to be charged too: leave the list and set drops.ANY_THREAD_DROPS_WORK, which charges every thread for all work"
+)
+
+
+def _around(code, start, end):
+    """The whole function around `code[start:end]`, or else the statement."""
+    for function in reversed([*re.finditer(r"\bfn \w", code[:start])]):
+        depth = 0
+        # A `;` within brackets is an array's.
+        for mark in re.finditer(r"[{}]|;(?![^\[\]{};]*\])", code[function.start() :]):
+            depth += {"{": 1, "}": -1}.get(mark.group(), 0)
+            if depth == 0:
+                break
+        else:
+            return code[function.start() :]
+        if function.start() + mark.end() >= end:
+            return code[function.start() : function.start() + mark.end()]
+    begun = max(code.rfind(mark, 0, start) for mark in ";{}")
+    return code[begun + 1 : end] + re.split(r"[;{}]", code[end:], maxsplit=1)[0]
+
+
+def work_digest(name, text):
+    """A digest of the code of the file `name` that names or keeps a thread's work, or None."""
+    code = TEST_MODULE_RE.split(re.sub(r"//.*", "", text), maxsplit=1)[0]
+    if name not in KEEPS_WORK:
+        code = "".join(_around(code, *m.span()) for m in WORK_RE.finditer(code))
+    return hashlib.sha256("".join(code.split()).encode()).hexdigest()[:8] if code else None
 
 
 def check_work(root):
-    """An error for each file that names a thread's work on more or fewer lines than were read."""
+    """An error if a file names or keeps a thread's work and was not read as it stands."""
+    if ANY_THREAD_DROPS_WORK:
+        return []
     found = {}
     for path in [path for folder in ("app/src", "server/src") for path in glob.glob(f"{root}/{folder}/**/*.rs", recursive=True)]:
         name = os.path.relpath(path, root)
-        if "/tests/" in name or name.endswith("/tests.rs"):
-            continue
-        with open(path, encoding="utf-8") as handle:
-            code = TEST_MODULE_RE.split(handle.read(), maxsplit=1)[0]
-        count = sum(WORK_RE.search(line.split("//", 1)[0]) is not None for line in code.splitlines())
-        if count != WORK_NAMES.get(name, 0):
-            found[name] = count
-    gone = {name: 0 for name in WORK_NAMES if not os.path.exists(os.path.join(root, name))}
-    return [
-        f"{name} names a thread's work on {count} lines, not {WORK_NAMES.get(name, 0)}: see that only its starter can drop it unrun, then count it in drops.WORK_NAMES"
-        for name, count in sorted((found | gone).items())
-    ]
+        if "/tests/" not in name and not name.endswith("/tests.rs"):
+            with open(path, encoding="utf-8") as handle:
+                found[name] = work_digest(name, handle.read())
+    files = sorted(name for name in found.keys() | WORK_FILES.keys() if found.get(name) != WORK_FILES.get(name))
+    listed = ", ".join(f"{name} ({found.get(name) or 'gone'})" for name in files)
+    return [f"threads' work is in files that were not read as they are now: {listed}. {WORK_ADVICE}"] if files else []
 
 
 def starts_table(words, i, funcs, lowest):
@@ -162,7 +197,7 @@ class Drops:
         if not error_drops:
             dropping.add(call_sites.ERROR)
         self.droppers = {addr for addr in funcs if kinds[addr] & dropping}
-        self.any = {drop for addr, (drop, _) in tables.items() if drop and addr not in works}
+        self.any = {drop for addr, (drop, _) in tables.items() if drop and (ANY_THREAD_DROPS_WORK or addr not in works)}
         payloads = payload_tables(funcs, names, tables, error_drops)
         # Only the code that calls a payload's drop entry.
         inner = self.droppers & error_drops if payloads is not None else ()
