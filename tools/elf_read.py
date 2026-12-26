@@ -5,6 +5,7 @@ import re
 import shutil
 import struct
 import subprocess
+import sys
 from dataclasses import dataclass, field
 
 ELF_MAGIC = b"\x7fELF"
@@ -75,10 +76,6 @@ class Section:
     size: int
 
 
-# Puts a payload into an I/O error; it can also be inlined.
-PAYLOAD_MAKER = "custom_owner_from_box"
-
-
 @dataclass
 class FunctionDisasm:
     addr: int
@@ -86,8 +83,8 @@ class FunctionDisasm:
     frame_bytes: int = 0
     direct_calls: set[int] = field(default_factory=set)
     tail_branches: set[int] = field(default_factory=set)
-    # For calls through a register and an I/O error's makers.
     code: list[tuple[int, str, str]] = field(default_factory=list)
+    has_pointer_call: bool = False
     pointer_calls: list | None = None
     dynamic_sp: list[str] = field(default_factory=list)
     svcs: list[int] = field(default_factory=list)
@@ -377,12 +374,12 @@ def parse_disasm(text):
     str_push = 0
     sub_sum = 0
     code = []
-    is_kept = False
+    has_pointer_call = False
 
     def finish():
         if cur is not None:
             cur.frame_bytes = gp_push + vfp_push + str_push + sub_sum
-            cur.code = code if is_kept else []
+            cur.code, cur.has_pointer_call = code, has_pointer_call
 
     for line in text.splitlines():
         fm = FN_RE.match(line)
@@ -392,7 +389,7 @@ def parse_disasm(text):
             cur = FunctionDisasm(addr=addr, raw_name=fm.group(2))
             funcs[addr] = cur
             gp_push = vfp_push = str_push = sub_sum = 0
-            code, is_kept = [], False
+            code, has_pointer_call = [], False
             continue
         if cur is None:
             continue
@@ -414,9 +411,8 @@ def parse_disasm(text):
             cur.v7_ops.append(line.strip())
 
         op_low = op.split(".")[0].lower()
-        code.append((ins_addr, op_low, args))
-        is_kept |= args in REG_NUMS and (op_low.startswith("blx") or op_low.startswith("bx") and args != "lr")
-        is_kept |= PAYLOAD_MAKER in args
+        code.append((ins_addr, sys.intern(op_low), sys.intern(args)))
+        has_pointer_call |= args in REG_NUMS and (op_low.startswith("blx") or op_low.startswith("bx") and args != "lr")
         if op_low == "svc":
             try:
                 cur.svcs.append(int(args.lstrip("#"), 0))

@@ -369,6 +369,11 @@ def main(argv=None):
             print(line)
     for name in stack_rules.misnamed_drops(funcs, addr_to_name):
         print(f"check_stacks: note: not the drop its name says: {name}")
+    for name in drops.unproved(funcs, addr_to_name, tables):
+        print(
+            f"check_stacks: note: {name} uses an I/O error's drops in a way that drops.py does not follow, "
+            "so an error may hold any object and the figures rise; teach drops.py that code before enlarging a stack"
+        )
     found = call_sites.tally(funcs)
     share = sum(n for kinds, n in found.items() if call_sites.UNKNOWN in kinds) / max(found.total(), 1)
     listed = ", ".join(f"{n} {kinds}" for kinds, n in found.most_common())

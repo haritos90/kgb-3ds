@@ -231,7 +231,7 @@ class Tally(unittest.TestCase):
     def test_the_kinds_of_all_calls_are_printed(self):
         out, err = self.checked(BOX_DROP, *[self.ERROR_DROP] * 8, self.UNDECIDED)
         self.assertIn("check_stacks: 10 calls through a pointer: 8 error, 1 drop, 1 unknown; 10.0% undecided\n", out)
-        self.assertNotIn("note: ", out)
+        self.assertNotIn("% undecided; see", out)
         self.assertNotIn("no call told", err)
 
     def test_a_greater_share_of_undecided_calls_is_noted(self):

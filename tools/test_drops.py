@@ -222,7 +222,7 @@ class Threads(unittest.TestCase):
     )
     USER = ("ldr r2, [pc, #0]", f"b 100200 <x_{MADE}>", ".word 0x00500020")
 
-    def error(self, **changed):
+    def error(self, bodies=None, **changed):
         """The bytes needed to drop an I/O error, whose payload costs 64."""
         parts = {
             "root": ("ldr r1, [r4, #12]", "cmp r2, #3", "mov r0, r4", "blx r1"), "maker": self.KEEPER,
@@ -230,7 +230,7 @@ class Threads(unittest.TestCase):
             "payload": ("sub sp, sp, #64",), "glue": (BIG,), "site": ("bx lr",),
         } | changed
         places = {"root": ROOT, "maker": MAKER, "outer": OUTER, "inner": INNER, "user": OTHER, "payload": PAYLOAD, "glue": GLUE, "site": SITE}
-        return self.total({places[part]: lines for part, lines in parts.items()}, {MAKER: PAYLOAD_MAKER})
+        return self.total({places[part]: lines for part, lines in parts.items()} | (bodies or {}), {MAKER: PAYLOAD_MAKER})
 
     def test_work_that_no_thread_is_seen_to_make_is_dropped_by_any(self):
         self.assertEqual(self.total({WORK: (BIG,)}), 16 + 16384)
@@ -241,6 +241,7 @@ class Threads(unittest.TestCase):
 
     def test_an_error_drops_only_the_payloads_its_makers_store(self):
         self.assertEqual(self.error(), 16 + 64)
+        self.assertEqual(self.error(user=(self.USER[0], "b 100200 <any_name>", self.USER[2])), 16 + 64)
         self.assertEqual(self.error(user=("ldr r2, [pc, #0]", f"b 100200 <x_{MADE}>", ".word 0x00500030")), 16)
 
     def test_a_payload_of_unknown_table_can_be_any_object(self):
@@ -249,7 +250,6 @@ class Threads(unittest.TestCase):
             # It holds a table and passes another.
             ("ldr r1, [pc, #4]", "ldr r2, [r1]", f"b 100200 <x_{MADE}>", ".word 0x00500020"),
             ("ldr r2, [pc, #4]", "movne r2, r3", f"b 100200 <x_{MADE}>", ".word 0x00500020"),
-            ("ldr r2, [pc, #0]", "b 100200 <maker>", ".word 0x00500020"),
             ("bx lr", ".word 0x00100200"),
         ):
             self.assertEqual(self.error(user=user), 16 + 16384, user)
@@ -276,18 +276,20 @@ class Threads(unittest.TestCase):
         self.assertEqual(self.error(user=empty, site=in_one), 16 + 64)
         self.assertEqual(self.error(user=empty, site=[line.replace("stmibne", "stmibeq") for line in self.INLINED]), 16 + 16384)
 
-    def test_a_maker_whose_every_error_is_not_seen_can_hold_any_object(self):
-        def maker(*lines):
-            """The error with this second maker; `=address` stands after its code."""
-            code, words = [], []
-            for i, line in enumerate(lines):
-                start, _, word = line.partition("=")
-                code.append(f"{start}[pc, #{4 * (len(lines) + 1 + len(words) - i) - 8}]" if word else line)
-                words += [f".word {word}"] if word else []
-            return self.error(user=empty, site=(*code, "bx lr", *words))
+    LOADED = ("ldr r1, =0x500020", "ldr r2, =0x100800", "ldr r3, =0x100700")
 
+    def second(self, *lines, bodies=None):
+        """The error with this second maker; `=address` stands after its code."""
+        code, words = [], []
+        for i, line in enumerate(lines):
+            start, _, word = line.partition("=")
+            code.append(f"{start}[pc, #{4 * (len(lines) + 1 + len(words) - i) - 8}]" if word else line)
+            words += [f".word {word}"] if word else []
         empty = ("ldr r2, [pc, #0]", f"b 100200 <x_{MADE}>", ".word 0x00500030")
-        inner, outer, small, other = "ldr r2, =0x100800", "ldr r3, =0x100700", "ldr r1, =0x500020", "ldr r1, =0x500000"
+        return self.error(user=empty, site=(*code, "bx lr", *words), bodies=bodies)
+
+    def test_a_maker_whose_every_error_is_not_seen_can_hold_any_object(self):
+        maker, (small, inner, outer), other = self.second, self.LOADED, "ldr r1, =0x500000"
         new, fill, done = f"bl 100a00 <x_{MADE}_x>", "stmib r0, {r1, r2, r3}", ("mov r2, #0", "mov r3, #0")
         one = (new, small, inner, outer, fill, *done)
         for lines in (one, (*one, *one), (*one, new, "ldr r1, =0x500030", inner, outer, fill), (*one, small, "bl 100800 <inner>")):
@@ -332,6 +334,68 @@ class Threads(unittest.TestCase):
         # A jump within the maker hands nothing on; one out of it does.
         for jump, needed in (("b 100114 <next>", 64), ("bne 100114 <next>", 64), ("bne 100a00 <fill>", 16384)):
             self.assertEqual(maker(*one[:4], jump, *one[4:]), 16 + needed, jump)
+
+    def test_an_address_left_over_at_a_call_is_handed_to_nobody(self):
+        def needed(*callee, more=(), after=(), **others):
+            """The error with a second maker that calls `callee` right after the first drop is stored."""
+            lines = (f"bl 100a00 <x_{MADE}_x>", *self.LOADED, "stmib r0, {r1, r2, r3}", *more, "bl 100b00 <next>", *after)
+            bodies = {0x100B00: callee} if callee else {}
+            return self.second(*lines, bodies=bodies | {int(at, 16): body for at, body in others.items()}) - 16
+
+        back = "bx lr"
+        for callee in (
+            ("mov r2, r0", "mov r3, #0", back), ("cmp r0, #0", "bxeq lr", "mov r2, #1", "mov r3, r2", back), ("push {r4, lr}", "ldr r3, [r0]", "ldrd r2, [r0]", "pop {r4, pc}"),
+            ("cmp r0, #0", "beq 100b14 <next+0x14>", "ldr r2, [r0]", "ldr r3, [r2]", "b 100b00 <next>", back), ("udf #1",),
+        ):
+            self.assertEqual(needed(*callee), 64, callee)
+        for callee in (
+            ("mov r4, r2", back), ("str r3, [r0]", back), ("push {r1, r2, r3, lr}", back), ("stm r0, {r1-r3}", back), ("ldr r0, [r2, #4]", back), ("ldr r0, [r0, r3]", back),
+            ("movne r2, r0", "movne r3, r0", "add r0, r2, r3", back), ("cmp r0, #0", "beq 100b10 <next+0x10>", "mov r2, #0", back, "mov r0, r2", back), ("ldm r2, {r0, r1}", back),
+            ("mov r2, #0", "blx r0", back), ("ldr pc, [r0]",), ("svc 0x00000032", back), ("bl 200000 <gone>", back), ("vmov s0, r3", back), ("movt r2, #1", back), ("mov r2, #0",), (),
+        ):
+            self.assertEqual(needed(*callee), 16384, callee)
+        # What the callee calls, or jumps to, may read it.
+        for body, cost in ((("mov r0, r3", back), 16384), (("mov r2, #0", "mov r3, #0", back), 64), (("cmp r0, #0", "bne 100c00 <f>", back), 64)):
+            for call in (("bl 100c00 <f>", back), ("b 100c00 <f>",), ("bne 100c00 <f>", back)):
+                self.assertEqual(needed(*call, **{"100c00": body}), cost, (call, body))
+        # It can come back as it went, and be used then.
+        for callee, after, cost in (
+            ((back,), ("str r2, [r7, #8]",), 16384), ((back,), ("mov r0, r2", "str r0, [sp]"), 16384), ((back,), ("bl 100b00 <next>", "vmov s0, r3"), 16384),
+            ((back,), ("bl 100b00 <next>", "mov r2, #0"), 64), (("mov r2, #0", "mov r3, #0", back), ("str r2, [r7, #8]", "str r3, [sp]"), 64),
+        ):
+            self.assertEqual(needed(*callee, after=after), cost, (callee, after))
+        # A panic hands on what these registers hold.
+        self.assertEqual(needed(back, more=("mov r6, r2",)), 64)
+        self.assertEqual(needed(back, more=("mov r6, r2",), after=("udf #1", "str r6, [r7, #8]")), 16384)
+
+    def test_a_proof_that_fails_is_told_with_the_function(self):
+        site = (f"bl 100a00 <x_{MADE}_x>", "ldr r1, [pc, #4]", "blx r3", "bx lr", ".word 0x00100800")
+        for bodies, names, told in (
+            ({}, {}, []), ({SITE: site}, {}, ["app::f100100"]), ({}, {MAKER: "app::gone"}, [PAYLOAD_MAKER]),
+            ({GLUE: ("bl 100800 <inner>",)}, {}, ["app::f100300"]), ({OTHER: ("bx lr", ".word 0x00100200")}, {}, ["app::f100500"]),
+        ):
+            with mock.patch.object(self, "total", side_effect=lambda code, known: (code, known)):
+                code, known = self.error()
+            code |= bodies
+            known = {at: f"app::f{at:x}" for at in code} | known | names
+            funcs = elf_read.parse_disasm("".join(function(*lines, start=at) for at, lines in code.items()))
+            self.assertEqual(drops.unproved(funcs, known, TABLES), told, (bodies, names))
+            if not told:
+                # A caller whose call is not found in its code.
+                funcs[OTHER].code = []
+                self.assertEqual(drops.unproved(funcs, known, TABLES), [f"app::f{OTHER:x}"])
+            out = io.StringIO()
+            with (
+                mock.patch("elf_read.read_nm", return_value=(known, {})),
+                mock.patch("elf_read.read_objdump", return_value="".join(function(*lines, start=at) for at, lines in code.items())),
+                mock.patch("elf_read.Elf32", return_value=mock.Mock(stack_sizes=dict)),
+                mock.patch("drops.read_tables", return_value=TABLES),
+                contextlib.redirect_stdout(out),
+                contextlib.redirect_stderr(io.StringIO()),
+            ):
+                check_stacks.main(["--elf", __file__])
+            notes = [line for line in out.getvalue().splitlines() if "I/O error" in line]
+            self.assertEqual([name in note for name, note in zip(told, notes, strict=True)], [True] * len(told), notes)
 
     def test_an_errors_drop_that_others_share_can_drop_any_object(self):
         # Merged with the drop of a box, it has that box's callers.

@@ -3,8 +3,6 @@
 import re
 from collections import Counter, defaultdict
 
-import elf_read
-
 DROP = "drop"  # the first entry of a trait object's table
 METHOD = "method"  # a later entry, or another pointer in memory
 ERROR = "error"  # the pointer an I/O error keeps for its own drop
@@ -20,7 +18,8 @@ SIZE, ALIGNMENT = 4, 8
 ERROR_TABLE, ERROR_INNER, ERROR_DROP = 4, 8, 12
 # An I/O error's payload tag, and its kind "interrupted".
 ERROR_TAGS = {"#3", "#35"}
-PAYLOAD_MAKER = f"alloc::io::error::{elf_read.PAYLOAD_MAKER}"
+# Puts a payload into an I/O error; it can also be inlined.
+PAYLOAD_MAKER = "alloc::io::error::custom_owner_from_box"
 
 COND = r"(eq|ne|cs|hs|cc|lo|mi|pl|vs|vc|hi|ls|ge|lt|gt|le)?"
 JUMP_RE = re.compile(rf"^b{COND}$")
@@ -37,6 +36,9 @@ SETS_FLAGS_RE = re.compile(rf"^(?:cmp|cmn|tst|teq|vmrs|msr|svc|blx?|.*s{COND}$)"
 WORKED_OUT_RE = re.compile(r"^(?:add|adc|sub|sbc|rsb|rsc|and|bic|orr|eor|mul|mla|mvn|lsl|lsr|asr|ror|mov\w* \w+, #)")
 INDEXED_RE = re.compile(rf"^ldr{COND} \w+, \[(?!sp\b)\w+, \w+(?:, lsl #\d+)?\]$")
 TWO_RESULTS = ("umull", "smull", "umlal", "smlal", "umaal", "mrrc", "vmov")
+
+
+CONDITION_RE = re.compile(r"(?:eq|ne|cs|hs|cc|lo|mi|pl|vs|vc|hi|ls|ge|lt|gt|le)s?$")
 
 
 def listed(args):
@@ -64,6 +66,16 @@ def changed(op, args):
     return found
 
 
+def used(op, args):
+    """Every register that an instruction may read."""
+    # Others only take the result in their first register.
+    if not op.startswith((*ONLY_READS, "ldm", "vldm", "movt", "bf")):
+        args = args.partition(",")[2]
+    before = args.partition("{")[0]
+    found = {REGS[name] for name in re.findall(r"\w+", before) if name in REGS}
+    return found | set(listed(args)) if op.startswith(("stm", "push")) else found
+
+
 def ends(op, args):
     """Whether the next instruction in the code is not the next to run."""
     return op in ("b", "bx", "udf", "trap") or (op in ("pop", "ldm") and "pc}" in args) or (op in ("ldr", "mov", "add") and args.startswith("pc,"))
@@ -84,7 +96,7 @@ class Walk:
         self.compared = set()
         self.calls = []
         self.stored = defaultdict(set)  # a base and an offset -> the values put there
-        self.passed = defaultdict(list)  # a function called, or None -> all registers each time
+        self.passed = defaultdict(list)  # a function called, or None -> each call's address and registers
         self.lost = set()  # values used where they are not followed
         self.uses_pc = False  # whether `pc` is used in a way not followed
         self.stack = self.value("stack", 0)
@@ -178,7 +190,7 @@ class Walk:
             target = TARGET_RE.match(args) if op.startswith("b") else None
             called = int(target.group(1), 16) if target else None
             if CALL_RE.match(op) or target and called not in self.blocks:
-                self.passed[called].append(dict(state))
+                self.passed[called].append((addr, dict(state)))
             if CALL_RE.match(op):
                 if op.startswith(("blx", "bx")) and args in REGS:
                     self.calls.append((addr, state[REGS[args]], state[0]))
@@ -196,9 +208,7 @@ class Walk:
             if op == "movs" or second == "#0":
                 self.tested.add(state.get(REGS.get(second if op == "movs" else first)))
         found = changed(op, args)
-        # A register that only takes the result is not used.
-        used = args if op.startswith(ONLY_READS) else args.partition(",")[2]
-        regs = {REGS[name] for name in re.findall(r"\w+", used) if name in REGS}
+        regs = used(op, args)
         self.lost |= {state[reg] for reg in regs}
         self.uses_pc |= PC in regs | found
         now = {reg: self.value("made", addr, reg) for reg in found}
@@ -390,7 +400,7 @@ def classify(code, words, funcs):
 def sites(fn, funcs):
     """The calls through a pointer of a parsed function, read once."""
     if fn.pointer_calls is None:
-        fn.pointer_calls = classify(fn.code, fn.words, funcs) if fn.code else []
+        fn.pointer_calls = classify(fn.code, fn.words, funcs) if fn.has_pointer_call else []
     return fn.pointer_calls
 
 
