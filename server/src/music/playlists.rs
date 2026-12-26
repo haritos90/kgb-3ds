@@ -464,11 +464,6 @@ impl Playlists {
         drop(inner);
         state.log(Note::save_failed(PLAYLISTS_FILE, fault));
     }
-
-    /// Saves when loaded and dirty, ignoring card errors.
-    pub fn save_quiet(&self, fs: &dyn Fs) {
-        if self.save(fs).is_err() {}
-    }
 }
 
 /// Hydrates a playlist track from `cache` with zero SD I/O.
