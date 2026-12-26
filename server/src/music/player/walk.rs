@@ -13,6 +13,9 @@ pub(super) const OPENS_PER_TURN: usize = 8;
 /// Failed songs named in a row; the rest are counted.
 const FAILURES_NAMED: usize = 8;
 
+/// Halvings on the way to a place that answers.
+const NEAR_TRIES: usize = 4;
+
 /// Where the song that was asked for begins.
 #[derive(Clone, Copy, Debug)]
 pub(super) enum Entry {
@@ -148,13 +151,32 @@ impl Player {
         if let Some((asked, entry)) = walk.asked {
             let frame = if asked == track { entry.frame_in(format) } else { 0 };
             if frame > 0 {
-                let decoder = self.decoders.of(format.codec);
-                feed.next = decoder.seek(frame).unwrap_or_else(|_| decoder.seek(0).unwrap_or(0));
+                feed.next = self.seek_near(track, format, frame);
             }
             self.heard = Some(Heard { track, song_seq, round: feed.round, frame: feed.next, format });
             self.needs_fade = true;
         }
         self.feed = Some(feed);
+    }
+
+    /// Seeks to `frame`, or near before it if refused.
+    fn seek_near(&mut self, track: usize, format: Format, frame: u64) -> u64 {
+        let decoder = self.decoders.of(format.codec);
+        let cause = match decoder.seek(frame) {
+            Ok(at) => return at,
+            Err(cause) => cause,
+        };
+        // A refused seek leaves the decoder where it stood.
+        let (mut stands, mut refused) = (0, frame);
+        for _ in 0..NEAR_TRIES {
+            let middle = stands + (refused - stands) / 2;
+            match decoder.seek(middle) {
+                Ok(at) if at < refused => stands = at,
+                _ => refused = middle,
+            }
+        }
+        self.tell_unsought(track, cause);
+        stands
     }
 
     /// Nothing opens: stops, once what plays has ended.
@@ -165,7 +187,7 @@ impl Player {
         }
     }
 
-    fn open(&mut self, path: &str, fs: &dyn Fs) -> io::Result<Format> {
+    pub(super) fn open(&mut self, path: &str, fs: &dyn Fs) -> io::Result<Format> {
         self.decoders.close_all();
         self.open_track = None;
         let Kind::Plays(codec) = Kind::of(path) else { return Err(unsupported()) };

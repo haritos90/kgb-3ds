@@ -2,9 +2,10 @@
 
 use std::sync::Arc;
 
-use super::bounds::{Damage, half_damaged};
+use super::bounds::{Damage, LENGTH, RATE, half_damaged, sample};
+use super::{FlacSpec, encode_flac};
 use crate::failure::Failure;
-use crate::music::player::{Command, Event, Player};
+use crate::music::player::{Command, Event, Player, Status};
 use crate::music::queue::Track;
 use crate::music::tests::{Counting, Fake, put};
 
@@ -73,4 +74,69 @@ fn a_song_that_refuses_seeks_is_named_once() {
         bench.send(Command::Next);
     }
     assert_eq!(bench.failed(), ["/0.flac", "/1.flac"]);
+}
+
+#[test]
+fn a_seek_refused_after_the_next_song_opened_keeps_what_waits() {
+    for damage in [Damage::Noise, Damage::Escape] {
+        let next = |at: usize| (at % 9000) as i16 + 14_000;
+        let samples: Vec<i32> = (0..60_000).map(|at| i32::from(next(at))).collect();
+        let spec = FlacSpec {
+            rate: RATE,
+            channels: 1,
+            bits: 16,
+            block_size: 4096,
+            with_seektable: true,
+            with_picture: false,
+            comments: &[],
+        };
+        let songs = [half_damaged(damage, true), encode_flac(&samples, &spec)];
+        let mut bench = Bench::of(&format!("flac-refused-late-{damage:?}"), &songs);
+        bench.play(0);
+        while bench.failed().is_empty() {
+            bench.turn(4096);
+        }
+        for permille in [750, 800] {
+            bench.send(Command::SeekTo(permille));
+            assert_eq!(bench.player.view(&bench.out).now, Some(0), "{damage:?}: the song heard is shown");
+        }
+        assert_eq!(bench.failed(), ["/0.flac"], "{damage:?}");
+        while bench.player.status() == Status::Playing {
+            bench.turn(4096);
+        }
+        // The damaged song's good part, then the next song.
+        let ended = bench.out.played.iter().position(|frame| frame[0] == next(0)).unwrap();
+        assert!((1000..ended).all(|at| bench.out.played[at][0] == sample(at)), "{damage:?}: the sound jumped");
+        assert!((LENGTH / 2 - 8192..=LENGTH / 2).contains(&ended), "{damage:?}: {ended} played");
+        let rest = &bench.out.played[ended..];
+        assert_eq!(rest.len(), samples.len(), "{damage:?}");
+        assert!(rest.iter().enumerate().all(|(at, frame)| frame[0] == next(at)), "{damage:?}: the next song broke");
+    }
+}
+
+#[test]
+fn a_seek_back_still_answers_once_the_next_song_is_open() {
+    let mut bench = Bench::damaged("flac-seek-late", Damage::Noise, 2);
+    bench.play(0);
+    while bench.failed().is_empty() {
+        bench.turn(4096);
+    }
+    let before = bench.out.played.len();
+    bench.send(Command::SeekTo(250));
+    bench.turn(RATE as usize);
+    assert_eq!(bench.player.view(&bench.out).now, Some(0));
+    let steady = 1000..RATE as usize;
+    assert!(steady.clone().all(|at| bench.out.played[before + at][0] == sample(LENGTH / 4 + at)));
+    assert!(bench.failed().is_empty());
+}
+
+#[test]
+fn a_song_resumed_in_its_damaged_part_begins_near_it() {
+    let mut bench = Bench::damaged("flac-resume-damaged", Damage::Noise, 1);
+    let millis = |frames: usize| frames as u64 * 1000 / u64::from(RATE);
+    bench.play(millis(LENGTH / 4 * 3));
+    let elapsed = bench.player.view(&bench.out).elapsed;
+    assert!((millis(LENGTH / 2 - LENGTH / 12)..millis(LENGTH / 2)).contains(&elapsed), "{elapsed} ms");
+    // The seek refused, then the damage reached.
+    assert_eq!(bench.failed(), ["/0.flac"; 2]);
 }

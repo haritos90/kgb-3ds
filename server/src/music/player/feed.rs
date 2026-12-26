@@ -10,6 +10,9 @@ use super::{Event, FADE_IN_MILLIS, Feed, Heard, Output, Player, RESUME_END_MARGI
 use crate::failure::Failure;
 use crate::platform::Fs;
 
+/// Opens of a refused seek: that song, then the next.
+const OPENS_TO_SEEK: usize = 2;
+
 impl Player {
     /// Plays from place `place`, keeping the status.
     pub(super) fn start_at(&mut self, place: usize, direction: Step, fs: &dyn Fs, out: &mut dyn Output) {
@@ -97,12 +100,40 @@ impl Player {
                 }
                 Err(_) => {}
             }
+        } else if self.opens_left >= OPENS_TO_SEEK {
+            return self.seek_back(heard, place, frame, fs, out);
         }
         self.begin(Entry::Frame(frame), Step::Forward, fs, out);
     }
 
+    /// Seeks in a song no longer open, or plays on.
+    fn seek_back(&mut self, heard: Heard, place: Option<usize>, frame: u64, fs: &dyn Fs, out: &mut dyn Output) {
+        let cause = match self.open_at(heard.track, frame, fs) {
+            Ok((format, at)) => return self.stand_at(Heard { format, ..heard }, place, at, out),
+            Err(cause) => cause,
+        };
+        self.tell_unsought(heard.track, cause);
+        let Some(feed) = self.feed else { return };
+        match self.open_at(feed.track, feed.next, fs) {
+            Ok((_, at)) => self.feed = Some(Feed { next: at, ..feed }),
+            Err(cause) => {
+                self.count_failure(self.track_path(feed.track), cause);
+                self.follow((feed.round, feed.place, feed.track), fs);
+            }
+        }
+    }
+
+    /// Opens `track` at `frame`, whatever is open now.
+    fn open_at(&mut self, track: usize, frame: u64, fs: &dyn Fs) -> io::Result<(Format, u64)> {
+        self.opens_left -= 1;
+        let format = self.open(&self.track_path(track), fs)?;
+        let at = self.decoders.of(format.codec).seek(frame)?;
+        self.open_track = Some(track);
+        Ok((format, at))
+    }
+
     /// Tells a refused seek, once per song.
-    fn tell_unsought(&mut self, track: usize, cause: io::Error) {
+    pub(super) fn tell_unsought(&mut self, track: usize, cause: io::Error) {
         let path = self.track_path(track);
         if self.unsought.as_ref() != Some(&path) {
             self.unsought = Some(path.clone());
