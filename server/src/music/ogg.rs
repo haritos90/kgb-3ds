@@ -1,6 +1,7 @@
 //! OGG/Vorbis files: mono or stereo, 8-96 kHz.
 
 mod page;
+mod seek;
 mod setup;
 mod stream;
 
@@ -10,11 +11,11 @@ use lewton::audio::{PreviousWindowRight, read_audio_packet_generic};
 use lewton::header::{IdentHeader, SetupHeader, read_header_ident, read_header_setup};
 use lewton::samples::InterleavedSamples;
 pub(super) use page::COMMENT_TOTAL_MAX;
-use page::{OggDemux, OggPacket, find_last_absgp, find_page, read_bos_ident};
+use page::{OggDemux, OggPacket, find_last_absgp, read_bos_ident};
 use setup::validate_setup_packet;
 pub(super) use stream::OggPacketStream;
 
-use super::decode::{CURSOR_BUF_BYTES, Decoder, FileCursor, RATES};
+use super::decode::{BLOCK_BYTES_MAX, CURSOR_BUF_BYTES, Decoder, FileCursor, RATES};
 use super::tags::Tags;
 use super::vorbis::{self, CommentStream};
 use super::{Codec, Format, Frame, damaged, unsupported};
@@ -22,9 +23,10 @@ use crate::bytes::u32_le;
 use crate::platform::FileRead;
 
 const VORBIS_IDENT_LEN: usize = 30;
-const SEEK_BISECT_MAX: usize = 20;
 /// Maximum consecutive corrupt Vorbis audio packets skipped.
 const BAD_PACKETS_MAX: usize = 64;
+/// Most packets in a row without sound.
+const BARREN_PACKETS_MAX: usize = 4 * BAD_PACKETS_MAX;
 
 struct IdentInfo {
     channels: u8,
@@ -154,7 +156,7 @@ impl OggState {
     }
 
     fn decode_next_packet(&mut self) -> io::Result<bool> {
-        loop {
+        for _ in 0..BARREN_PACKETS_MAX {
             let Some(packet) = self.demux.next_packet()? else {
                 self.pcm.clear();
                 self.pcm_pos = 0;
@@ -174,102 +176,7 @@ impl OggState {
             self.pcm_pos = 0;
             return Ok(true);
         }
-    }
-
-    fn bisect_page(&mut self, target: u64) -> io::Result<(u64, u64)> {
-        let mut best_pos = self.first_audio;
-        let mut best_gp = 0u64;
-        let mut lo = self.first_audio;
-        let mut hi = self.demux.cursor.size();
-        let mut scratch = Vec::new();
-        let mut body = Vec::new();
-        for _ in 0..SEEK_BISECT_MAX {
-            if lo >= hi || hi - lo < 1024 {
-                break;
-            }
-            let mid = lo + (hi - lo) / 2;
-            let found = find_page(&mut self.demux.cursor, mid, hi, self.demux.serial, &mut scratch, &mut body)?;
-            let Some((page_off, next_off, absgp)) = found else {
-                hi = mid;
-                continue;
-            };
-            if absgp <= target {
-                best_pos = page_off;
-                best_gp = absgp;
-                lo = next_off;
-            } else {
-                hi = mid;
-            }
-        }
-        Ok((best_pos, best_gp))
-    }
-
-    fn warm_up_at(&mut self, best_pos: u64, best_gp: u64) -> io::Result<()> {
-        self.reset_at(best_pos, true, None);
-        while let Some(packet) = self.demux.next_packet()? {
-            if self.demux.take_resynced() {
-                self.pwr = PreviousWindowRight::new();
-                self.cur_absgp = None;
-                if let Some(samples) = self.try_decode_packet(&packet)?
-                    && !samples.is_empty()
-                {
-                    self.pcm = samples;
-                    self.pcm_pos = 0;
-                }
-                break;
-            }
-            if packet.page_offset == best_pos {
-                let decoded = self.try_decode_packet(&packet)?.is_some();
-                if packet.last_in_page {
-                    if decoded {
-                        self.cur_absgp = Some(best_gp);
-                    }
-                    break;
-                }
-            } else {
-                self.cur_absgp = Some(best_gp);
-                if let Some(samples) = self.try_decode_packet(&packet)?
-                    && !samples.is_empty()
-                {
-                    self.pcm = samples;
-                    self.pcm_pos = 0;
-                }
-                break;
-            }
-        }
-        Ok(())
-    }
-
-    fn seek_to(&mut self, frame: u64) -> io::Result<u64> {
-        let target = self.format.frames.map_or(frame, |total| frame.min(total));
-        if target == 0 {
-            self.reset_at(self.first_audio, false, Some(0));
-            return Ok(0);
-        }
-        if self.format.frames.is_some_and(|total| target >= total) {
-            self.reset_at(self.demux.cursor.size(), false, Some(target));
-            return Ok(target);
-        }
-
-        let (best_pos, best_gp) = self.bisect_page(target)?;
-        if best_pos > self.first_audio {
-            self.warm_up_at(best_pos, best_gp)?;
-        } else {
-            self.reset_at(self.first_audio, false, Some(0));
-        }
-
-        let mut skip = target.saturating_sub(best_gp);
-        while skip > 0 {
-            let ready = self.pcm_frames().saturating_sub(self.pcm_pos);
-            if ready > 0 {
-                let take = ready.min(usize::try_from(skip).unwrap_or(usize::MAX));
-                self.pcm_pos += take;
-                skip -= take as u64;
-            } else if !self.decode_next_packet()? {
-                return Ok(target.saturating_sub(skip));
-            }
-        }
-        Ok(target)
+        Err(damaged())
     }
 }
 
@@ -282,7 +189,8 @@ fn open_state(mut file: Box<dyn FileRead>, buf_pool: &mut Vec<u8>) -> io::Result
     let kbps = compute_kbps(&ident_info, file.size(), frames);
     let format = Format { codec: Codec::Ogg, rate: ident_info.rate, channels: ident_info.channels, kbps, frames };
 
-    let cursor = FileCursor::with_buffer(file, std::mem::take(buf_pool));
+    let mut cursor = FileCursor::with_buffer(file, std::mem::take(buf_pool));
+    cursor.allow(COMMENT_TOTAL_MAX as u64 + BLOCK_BYTES_MAX);
     let mut demux = OggDemux::new(cursor, serial);
     let pkt1 = demux.next_packet()?.ok_or_else(damaged)?;
     let ident = read_header_ident(&pkt1.data).map_err(|_| damaged())?;
@@ -350,6 +258,7 @@ impl Decoder for Ogg {
     #[optimize(speed)]
     fn read(&mut self, out: &mut [Frame]) -> io::Result<usize> {
         let Some(state) = self.state.as_mut() else { return Ok(0) };
+        state.demux.cursor.allow(BLOCK_BYTES_MAX);
         let channels = state.channels();
         let mut given = 0;
         while given < out.len() {

@@ -5,6 +5,7 @@ use super::super::ring::{BLOCK_FRAMES, Piece};
 use super::super::{Format, Frame, millis_to_frames};
 use super::walk::{Entry, OPENS_PER_TURN};
 use super::{Event, FADE_IN_MILLIS, Feed, Heard, Output, Player, RESUME_END_MARGIN_MILLIS, Status, Step};
+use crate::failure::Failure;
 use crate::platform::Fs;
 
 impl Player {
@@ -82,31 +83,37 @@ impl Player {
         (future, mismatch)
     }
 
-    /// Seeks within the heard track and clears staged rounds.
+    /// Seeks within the heard track; a damaged one plays on.
     fn seek_in_track(&mut self, heard: Heard, place: Option<usize>, frame: u64, fs: &dyn Fs, out: &mut dyn Output) {
+        if self.open_track == Some(heard.track) {
+            match self.decoders.of(heard.format.codec).seek(frame) {
+                Ok(at) => return self.stand_at(heard, place, at, out),
+                Err(cause) if Failure::carried(&cause) == Some(Failure::SongDamaged) => {
+                    return self.events.push(Event::Failed { path: self.track_path(heard.track), cause });
+                }
+                Err(_) => {}
+            }
+        }
+        self.begin(Entry::Frame(frame), Step::Forward, fs, out);
+    }
+
+    /// Drops the waiting sound and goes on from `at`.
+    fn stand_at(&mut self, heard: Heard, place: Option<usize>, at: u64, out: &mut dyn Output) {
+        self.drop_sound(out);
         if let Some(queue) = self.queue.as_mut() {
             queue.clear_staged();
         }
         self.walk = None;
-        if self.open_track == Some(heard.track) {
-            self.drop_sound(out);
-            let codec = heard.format.codec;
-            if let Ok(at) = self.decoders.of(codec).seek(frame) {
-                let slot = place.unwrap_or(0);
-                self.feed = Some(Feed {
-                    track: heard.track,
-                    song_seq: heard.song_seq,
-                    round: heard.round,
-                    place: slot,
-                    format: heard.format,
-                    next: at,
-                });
-                self.heard = Some(Heard { frame: at, ..heard });
-                self.needs_fade = true;
-                return;
-            }
-        }
-        self.begin(Entry::Frame(frame), Step::Forward, fs, out);
+        self.feed = Some(Feed {
+            track: heard.track,
+            song_seq: heard.song_seq,
+            round: heard.round,
+            place: place.unwrap_or(0),
+            format: heard.format,
+            next: at,
+        });
+        self.heard = Some(Heard { frame: at, ..heard });
+        self.needs_fade = true;
     }
 
     /// Moves within the song; past its end advances or clamps.

@@ -2,16 +2,18 @@
 
 use std::io;
 
-use super::Layout;
+use super::{FlacState, Layout};
 use crate::bytes::u16_be;
-use crate::music::decode::FileCursor;
+use crate::music::damaged;
+use crate::music::decode::{BLOCK_BYTES_MAX, FileCursor, SEEK_BYTES_MAX};
 
 /// Maximum byte span decoded linearly rather than bisecting.
-pub(super) const LINEAR_SEEK_BYTES: u64 = 32 * 1024;
+const LINEAR_SEEK_BYTES: u64 = 32 * 1024;
 /// Maximum bytes scanned from a midpoint to find sync.
 const SYNC_SCAN_MAX: u64 = 64 * 1024;
 const SYNC_CHUNK_BYTES: usize = 4 * 1024;
 pub(super) const FRAME_HEADER_MAX: usize = 16;
+const SEEK_RESYNC_MAX: usize = 8;
 
 pub(super) fn crc8(bytes: &[u8]) -> u8 {
     let mut crc = 0u8;
@@ -194,7 +196,7 @@ pub(super) fn find_frame_header(
 }
 
 /// Bisects `[lo_byte, hi_byte)` toward `target` using frame sync headers.
-pub(super) fn bisect_frames(
+fn bisect_frames(
     cursor: &mut FileCursor,
     layout: &Layout,
     target: u64,
@@ -229,4 +231,124 @@ pub(super) fn bisect_frames(
         }
     }
     Ok(lo_byte)
+}
+
+/// Frames decoded unheard on the way to a place.
+const SKIP_FRAMES_MAX: u64 = 1 << 24;
+
+impl FlacState {
+    fn locate_target(&mut self, target: u64) -> io::Result<u64> {
+        let size = self.cursor.size();
+        let mut lo_byte = self.layout.first_frame;
+        let mut hi_byte = size;
+
+        if !self.seektable.is_empty() {
+            let pos = self.seektable.partition_point(|point| point.sample <= target);
+            if pos > 0 {
+                let before = self.seektable[pos - 1];
+                lo_byte = self.layout.first_frame + before.offset;
+                if before.sample == target {
+                    return Ok(lo_byte);
+                }
+            }
+            if let Some(after) = self.seektable.get(pos) {
+                hi_byte = (self.layout.first_frame + after.offset).min(size);
+            }
+        }
+        bisect_frames(&mut self.cursor, &self.layout, target, lo_byte, hi_byte)
+    }
+
+    /// Decodes the first good block at `start_byte` or soon after.
+    fn decode_first_after_seek(&mut self, start_byte: u64, samples: &mut Vec<i32>) -> io::Result<Option<u64>> {
+        let mut pos = start_byte;
+        let mut scratch = Vec::new();
+        for _ in 0..SEEK_RESYNC_MAX {
+            self.cursor.seek_to(pos);
+            match self.decode_next(samples) {
+                Ok(found) => return Ok(found),
+                Err(err) if err.kind() == io::ErrorKind::InvalidData => {}
+                Err(err) => return Err(err),
+            }
+            let from = pos.saturating_add(1);
+            let limit = from.saturating_add(SYNC_SCAN_MAX);
+            let next = find_frame_header(&mut self.cursor, from, limit, &self.layout, &mut scratch)?;
+            let Some((next_off, _, _)) = next else { break };
+            pos = next_off;
+        }
+        Err(damaged())
+    }
+
+    pub(super) fn seek_to(&mut self, frame: u64, samples: &mut Vec<i32>) -> io::Result<u64> {
+        let (at, into, length) = (self.cursor.position(), self.cursor_in_block, self.block_len);
+        let (block_at, current) = (self.block_at, self.current_frame);
+        self.cursor.allow(SEEK_BYTES_MAX);
+        let sought = self.find_frame(frame, samples);
+        if sought.as_ref().is_err_and(|err| err.kind() == io::ErrorKind::InvalidData) {
+            self.cursor.allow(BLOCK_BYTES_MAX);
+            self.clear_block();
+            self.cursor.seek_to(if length > 0 { block_at } else { at });
+            if length > 0 {
+                self.decode_next(samples)?;
+            }
+            (self.cursor_in_block, self.current_frame) = (into, current);
+        }
+        sought
+    }
+
+    fn find_frame(&mut self, frame: u64, samples: &mut Vec<i32>) -> io::Result<u64> {
+        let target = self.layout.format.frames.map_or(frame, |total| frame.min(total));
+        self.clear_block();
+        if target == 0 {
+            self.cursor.seek_to(self.layout.first_frame);
+            self.current_frame = 0;
+            return Ok(0);
+        }
+        if self.layout.format.frames.is_some_and(|total| target >= total) {
+            self.cursor.seek_to(self.cursor.size());
+            self.current_frame = target;
+            return Ok(target);
+        }
+
+        let start_byte = self.locate_target(target)?;
+        let first = match self.decode_first_after_seek(start_byte, samples) {
+            Ok(None) => {
+                self.current_frame = self.layout.format.frames.unwrap_or(0);
+                return Ok(self.current_frame);
+            }
+            Ok(found) => found.filter(|start| *start <= target || start_byte <= self.layout.first_frame),
+            Err(err) if err.kind() == io::ErrorKind::InvalidData => None,
+            Err(err) => return Err(err),
+        };
+        let mut block_start = if let Some(start) = first {
+            start
+        } else {
+            let size = self.cursor.size();
+            let fallback = bisect_frames(&mut self.cursor, &self.layout, target, self.layout.first_frame, size)?;
+            self.decode_first_after_seek(fallback, samples)?.ok_or_else(damaged)?
+        };
+
+        let mut skipped = 0u64;
+        loop {
+            let block_end = block_start.saturating_add(self.block_len as u64);
+            if target < block_start {
+                self.cursor_in_block = 0;
+                self.current_frame = block_start;
+                return Ok(block_start);
+            }
+            if target < block_end {
+                self.cursor_in_block = (target - block_start) as usize;
+                self.current_frame = target;
+                return Ok(target);
+            }
+            skipped += self.block_len as u64;
+            if skipped > SKIP_FRAMES_MAX {
+                return Err(damaged());
+            }
+            let Some(next_start) = self.decode_next(samples)? else {
+                self.current_frame = block_end;
+                return Ok(block_end);
+            };
+            block_start = next_start;
+        }
+    }
 }

@@ -1,7 +1,11 @@
 //! Ogg container CRC-32, page parsing, demuxing and seeking.
 
+mod held;
+
 use std::collections::VecDeque;
 use std::io;
+
+pub(super) use held::Held;
 
 use crate::bytes::{u32_le, u64_le};
 use crate::music::decode::FileCursor;
@@ -119,10 +123,16 @@ fn read_page(cursor: &mut FileCursor, body: &mut Vec<u8>) -> io::Result<Option<P
 }
 
 #[derive(Clone, Copy)]
-struct ScanSpan {
-    from: u64,
-    limit: u64,
-    serial: u32,
+pub(super) struct ScanSpan {
+    pub(super) from: u64,
+    pub(super) limit: u64,
+    pub(super) serial: u32,
+}
+
+/// Counts one more damaged page; too many end the scan.
+fn count_bad(pages: &mut usize) -> io::Result<()> {
+    *pages += 1;
+    if *pages > BAD_PAGES_MAX { Err(damaged()) } else { Ok(()) }
 }
 
 /// Scans `span` for a valid page matching `accept`.
@@ -176,23 +186,16 @@ fn scan_page(
     Ok(None)
 }
 
-/// Scans `[from, limit)` for a valid Ogg page matching `serial`.
+/// Scans `span` for a page with a known place.
 pub(super) fn find_page(
     cursor: &mut FileCursor,
-    from: u64,
-    limit: u64,
-    serial: u32,
+    span: ScanSpan,
     scratch: &mut Vec<u8>,
     body: &mut Vec<u8>,
+    bad_pages: &mut usize,
 ) -> io::Result<Option<(u64, u64, u64)>> {
-    let page = scan_page(
-        cursor,
-        ScanSpan { from, limit, serial },
-        scratch,
-        body,
-        || Ok(()),
-        |page| page.absgp != u64::MAX && page.has_complete_packet(),
-    )?;
+    let is_placed = |page: &PageMeta| page.absgp != u64::MAX && page.has_complete_packet();
+    let page = scan_page(cursor, span, scratch, body, || count_bad(bad_pages), is_placed)?;
     Ok(page.map(|page| (page.byte_offset, page.next_offset, page.absgp)))
 }
 
@@ -340,8 +343,7 @@ impl OggDemux {
         let SyncMode::Resync { bad_pages, .. } = &mut self.mode else {
             return Err(damaged());
         };
-        *bad_pages += 1;
-        if *bad_pages > BAD_PAGES_MAX { Err(damaged()) } else { Ok(()) }
+        count_bad(bad_pages)
     }
 
     fn begin_resync(&mut self) -> io::Result<()> {
@@ -368,10 +370,7 @@ impl OggDemux {
             ScanSpan { from: bad_start.saturating_add(1), limit, serial: self.serial },
             &mut self.sync_scratch,
             &mut self.page_body,
-            || {
-                pages += 1;
-                if pages > BAD_PAGES_MAX { Err(damaged()) } else { Ok(()) }
-            },
+            || count_bad(&mut pages),
             |_| true,
         );
         *bad_pages = pages;

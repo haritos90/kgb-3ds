@@ -7,11 +7,15 @@ use super::mp3::Mp3;
 use super::ogg::Ogg;
 use super::tags::Tags;
 use super::wav::Wav;
-use super::{Codec, Format, Frame, read_some_at};
+use super::{Codec, Format, Frame, damaged, read_some_at};
 use crate::platform::FileRead;
 
 /// Buffered SD-card read chunk size for streaming decoders.
 pub(super) const CURSOR_BUF_BYTES: usize = 64 * 1024;
+/// Most bytes read for one block of sound.
+pub(super) const BLOCK_BYTES_MAX: u64 = 2 * 1024 * 1024;
+/// Bytes read to find a place in a song.
+pub(super) const SEEK_BYTES_MAX: u64 = 4 * 1024 * 1024;
 /// Sample rates supported by FLAC and OGG/Vorbis decoders.
 pub(super) const RATES: std::ops::RangeInclusive<u32> = 8_000..=96_000;
 
@@ -23,6 +27,8 @@ pub(super) struct FileCursor {
     buf: Vec<u8>,
     buf_start: u64,
     buf_len: usize,
+    /// Bytes left to read before it counts as damaged.
+    allowance: u64,
 }
 
 impl FileCursor {
@@ -31,7 +37,7 @@ impl FileCursor {
             buf.resize(CURSOR_BUF_BYTES, 0);
         }
         let size = file.size();
-        FileCursor { file, size, pos: 0, buf, buf_start: 0, buf_len: 0 }
+        FileCursor { file, size, pos: 0, buf, buf_start: 0, buf_len: 0, allowance: u64::MAX }
     }
 
     pub(super) fn into_buffer(self) -> Vec<u8> {
@@ -46,6 +52,11 @@ impl FileCursor {
         self.pos
     }
 
+    /// Allows `bytes` more to be read.
+    pub(super) fn allow(&mut self, bytes: u64) {
+        self.allowance = bytes;
+    }
+
     pub(super) fn seek_to(&mut self, at: u64) {
         self.pos = at.min(self.size);
     }
@@ -57,7 +68,11 @@ impl FileCursor {
         }
         let end = self.buf_start.saturating_add(self.buf_len as u64);
         if self.pos < self.buf_start || self.pos >= end {
+            if self.allowance == 0 {
+                return Err(damaged());
+            }
             let read = read_some_at(self.file.as_mut(), self.pos, &mut self.buf)?;
+            self.allowance = self.allowance.saturating_sub(read as u64);
             self.buf_start = self.pos;
             self.buf_len = read;
             return Ok(&self.buf[..read]);
@@ -164,7 +179,7 @@ pub trait Decoder: Send {
     fn open(&mut self, file: Box<dyn FileRead>) -> io::Result<Format>;
     /// Fills `out` from where it stands; zero at the end.
     fn read(&mut self, out: &mut [Frame]) -> io::Result<usize>;
-    /// Moves to `frame`, or near it; where it stands.
+    /// Moves near `frame`, to where it says; refused, it stays.
     fn seek(&mut self, frame: u64) -> io::Result<u64>;
     /// Lets the file go.
     fn close(&mut self);

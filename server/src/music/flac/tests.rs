@@ -1,3 +1,4 @@
+mod bounds;
 mod seek;
 mod tags;
 

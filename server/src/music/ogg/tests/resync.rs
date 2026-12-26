@@ -10,7 +10,7 @@ use crate::music::tests::{card, drain, measure, put};
 use crate::platform::Fs;
 
 /// Byte offsets `(start, end)` of every Ogg page in `bytes`.
-fn page_spans(bytes: &[u8]) -> Vec<(usize, usize)> {
+pub(super) fn page_spans(bytes: &[u8]) -> Vec<(usize, usize)> {
     let mut spans = Vec::new();
     let mut at = 0usize;
     while at + PAGE_HEAD_BYTES <= bytes.len() && &bytes[at..at + 4] == OGG_MAGIC {
@@ -24,7 +24,7 @@ fn page_spans(bytes: &[u8]) -> Vec<(usize, usize)> {
     spans
 }
 
-fn drain_checked(decoder: &mut Ogg) -> io::Result<Vec<Frame>> {
+pub(super) fn drain_checked(decoder: &mut Ogg) -> io::Result<Vec<Frame>> {
     let mut out = Vec::new();
     let mut chunk = [[0i16; 2]; 512];
     loop {

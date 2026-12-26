@@ -6,9 +6,9 @@ use std::io;
 
 use claxon::Error as FlacError;
 use claxon::frame::FrameReader;
-use seek::{FRAME_HEADER_MAX, bisect_frames, find_frame_header, parse_frame_header};
+use seek::{FRAME_HEADER_MAX, parse_frame_header};
 
-use super::decode::{CURSOR_BUF_BYTES, Decoder, FileCursor, RATES};
+use super::decode::{BLOCK_BYTES_MAX, CURSOR_BUF_BYTES, Decoder, FileCursor, RATES};
 use super::tags::{self, Tags};
 use super::vorbis;
 use super::{Codec, Format, Frame, damaged, read_some_at, unsupported};
@@ -23,7 +23,6 @@ const SEEKPOINT_BYTES: usize = 18;
 const METADATA_BLOCKS_MAX: usize = 128;
 const SEEKPOINTS_MAX: usize = 2048;
 const SEEKTABLE_CHUNK_BYTES: usize = 4 * 1024;
-const SEEK_RESYNC_MAX: usize = 8;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 struct SeekPoint {
@@ -232,6 +231,8 @@ struct FlacState {
     cursor: FileCursor,
     layout: Layout,
     seektable: Vec<SeekPoint>,
+    /// Where the block held lies in the file.
+    block_at: u64,
     block_channels: usize,
     block_len: usize,
     cursor_in_block: usize,
@@ -254,6 +255,7 @@ impl FlacState {
 
     #[optimize(speed)]
     fn decode_next(&mut self, samples: &mut Vec<i32>) -> io::Result<Option<u64>> {
+        let at = self.cursor.position();
         let hinted = self.peek_frame_start()?;
         let taken = std::mem::take(samples);
         let mut reader = FrameReader::new(&mut self.cursor);
@@ -266,6 +268,7 @@ impl FlacState {
                     return Err(damaged());
                 }
                 let start = hinted.unwrap_or_else(|| block.time());
+                self.block_at = at;
                 self.block_channels = channels;
                 self.block_len = duration;
                 self.cursor_in_block = 0;
@@ -282,93 +285,6 @@ impl FlacState {
             }
         }
     }
-
-    fn locate_target(&mut self, target: u64) -> io::Result<u64> {
-        let size = self.cursor.size();
-        let mut lo_byte = self.layout.first_frame;
-        let mut hi_byte = size;
-
-        if !self.seektable.is_empty() {
-            let pos = self.seektable.partition_point(|point| point.sample <= target);
-            if pos > 0 {
-                let before = self.seektable[pos - 1];
-                lo_byte = self.layout.first_frame + before.offset;
-                if before.sample == target {
-                    return Ok(lo_byte);
-                }
-            }
-            if let Some(after) = self.seektable.get(pos) {
-                hi_byte = (self.layout.first_frame + after.offset).min(size);
-            }
-        }
-        bisect_frames(&mut self.cursor, &self.layout, target, lo_byte, hi_byte)
-    }
-
-    fn decode_first_after_seek(&mut self, start_byte: u64, samples: &mut Vec<i32>) -> io::Result<Option<u64>> {
-        let mut pos = start_byte;
-        let mut scratch = Vec::new();
-        let size = self.cursor.size();
-        for _ in 0..SEEK_RESYNC_MAX {
-            self.cursor.seek_to(pos);
-            match self.decode_next(samples) {
-                Ok(found) => return Ok(found),
-                Err(err) if err.kind() == io::ErrorKind::InvalidData => {}
-                Err(err) => return Err(err),
-            }
-            let next = find_frame_header(&mut self.cursor, pos.saturating_add(1), size, &self.layout, &mut scratch)?;
-            let Some((next_off, _, _)) = next else { break };
-            pos = next_off;
-        }
-        self.cursor.seek_to(self.layout.first_frame);
-        self.decode_next(samples)
-    }
-
-    fn seek_to(&mut self, frame: u64, samples: &mut Vec<i32>) -> io::Result<u64> {
-        let target = self.layout.format.frames.map_or(frame, |total| frame.min(total));
-        self.clear_block();
-        if target == 0 {
-            self.cursor.seek_to(self.layout.first_frame);
-            self.current_frame = 0;
-            return Ok(0);
-        }
-        if self.layout.format.frames.is_some_and(|total| target >= total) {
-            self.cursor.seek_to(self.cursor.size());
-            self.current_frame = target;
-            return Ok(target);
-        }
-
-        let start_byte = self.locate_target(target)?;
-        let Some(mut block_start) = self.decode_first_after_seek(start_byte, samples)? else {
-            self.current_frame = self.layout.format.frames.unwrap_or(0);
-            return Ok(self.current_frame);
-        };
-        if target < block_start && start_byte > self.layout.first_frame {
-            let size = self.cursor.size();
-            let fallback = bisect_frames(&mut self.cursor, &self.layout, target, self.layout.first_frame, size)?;
-            if let Some(found) = self.decode_first_after_seek(fallback, samples)? {
-                block_start = found;
-            }
-        }
-
-        loop {
-            let block_end = block_start.saturating_add(self.block_len as u64);
-            if target < block_start {
-                self.cursor_in_block = 0;
-                self.current_frame = block_start;
-                return Ok(block_start);
-            }
-            if target < block_end {
-                self.cursor_in_block = (target - block_start) as usize;
-                self.current_frame = target;
-                return Ok(target);
-            }
-            let Some(next_start) = self.decode_next(samples)? else {
-                self.current_frame = block_end;
-                return Ok(block_end);
-            };
-            block_start = next_start;
-        }
-    }
 }
 
 /// Allocates FLAC decoder state off its caller's stack.
@@ -381,6 +297,7 @@ fn open_state(mut file: Box<dyn FileRead>, buf_pool: &mut Vec<u8>) -> io::Result
         cursor,
         layout,
         seektable,
+        block_at: 0,
         block_channels: usize::from(layout.format.channels),
         block_len: 0,
         cursor_in_block: 0,
@@ -427,6 +344,7 @@ impl Decoder for Flac {
     #[optimize(speed)]
     fn read(&mut self, out: &mut [Frame]) -> io::Result<usize> {
         let Some(state) = self.state.as_mut() else { return Ok(0) };
+        state.cursor.allow(BLOCK_BYTES_MAX);
         let bits = state.layout.bits;
         let mut given = 0;
         while given < out.len() {
