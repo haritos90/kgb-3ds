@@ -229,6 +229,8 @@ fn files_deleted_beside_a_replacing_install_leave_the_new_title_in() {
     let names: Vec<String> = (0..20).map(|at| format!("small-{at}.txt")).collect();
     names.iter().for_each(|name| fs::write(fixture.root.join(name), [5; 1000]).unwrap());
     let mut client = installing(&fixture, &package, 5 * MB);
+    // A block counts twice while it is being written.
+    wait_until(|| fixture.state.transfers()[0].done() == 5 * MB as u64);
     // An upload takes all that is spare.
     let card = Clustered::<CARD, LARGE_CLUSTER>::new(crate::undo::card(&fixture));
     let spare = server::undo::spare(&card, &fixture.state).unwrap();
