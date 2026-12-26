@@ -21,7 +21,7 @@ CALLS_STATIC = ("ldr r3, =kept", "ldr r3, [r3]", "blx r3")
 CALLS_DEVICE = ("ldr r3, =devoptab_list", "ldr r3, [r3, r0, lsl #2]", "ldr r3, [r3, #8]", "blx r3")
 
 
-def program(code, data=None, names=None):
+def program(code, data=None, names=None, raw="f"):
     """The functions of `code` and the statics of `data`, each at an address; `ldr r0, =x` and `bl x` name one."""
     data = data or {}
     at = {key: start + STEP * i for start, keys in ((CODE, code), (DATA, data)) for i, key in enumerate(keys)}
@@ -34,7 +34,7 @@ def program(code, data=None, names=None):
                 line = f"{wanted.group(1)}, [pc, #{4 * (len(lines) + len(pool) - 1 - i) - 8}]"
             found.append(re.sub(r"^(bl?) (\w+)$", lambda called: f"{called.group(1)} {at[called.group(2)]:x} <x>", line))
         pointers |= {at[key] + 4 * (len(lines) + i): word for i, word in enumerate(pool)}
-        listing += function(*found, *(f".word 0x{word:08x}" for word in pool), start=at[key])
+        listing += function(*found, *(f".word 0x{word:08x}" for word in pool), start=at[key], name=raw)
     pointers |= {at[key] + 4 * i: at[word] for key, words in data.items() for i, word in enumerate(words) if word}
     elf = mock.Mock(
         pointers=pointers, starts={at[key] for key in data}, sections={".data": elf_read.Section(".data", 1, DATA, 0, STEP * len(data))},
@@ -100,6 +100,8 @@ class Follows(unittest.TestCase):
         for name in ("app::f", "<x as y>::f", "_thread_begin"):
             found, _ = program({"f": ("blx r0",)}, names={"f": name})
             self.assertEqual((found.calls, found.errors), ({}, []))
+        # C++ has names with `::` too.
+        self.assertEqual(len(program({"f": ("blx r0",)}, names={"f": "x::f()"}, raw="_ZN1x1fEv")[0].errors), 1)
 
     def test_a_file_call_runs_one_field_of_each_device(self):
         end, null = ("bx lr",), ("dotab_stdnull",)
@@ -131,6 +133,8 @@ class Follows(unittest.TestCase):
     def test_the_unwinder_calls_the_personalities(self):
         code = {"f": ("ldr r3, [r0]", "blx r3"), "eh": ("bx lr",), "other": ("bx lr",)}
         self.assertEqual(self.follow(code, names={"f": "unwind_phase2", "eh": "rust_eh_personality"}), {"eh"})
+        code |= {"walks": ("bx lr",), "app": ("ldr r0, =other", "bl walks")}
+        self.assertEqual(self.follow(code, names={"f": "__gnu_Unwind_Backtrace", "walks": "_Unwind_Backtrace", "eh": "rust_eh_personality"}), {"eh", "other"})
 
     def test_the_end_of_a_thread_runs_what_std_listed_for_it(self):
         end, names = ("bx lr",), {"f": libraries.ENDS_THREAD, "key": libraries.MAKES_KEY, "run": libraries.RUNS_LIST, "list": libraries.LISTS}
@@ -144,6 +148,7 @@ class Follows(unittest.TestCase):
         code = {"run": ("bx lr",), "threadCreate": ("bx lr",), "f": ("ldr r0, =run", "mov r2, #4096", "bl threadCreate")}
         found, at = program(code)
         self.assertEqual((found.threads, found.errors), ({at["run"]: 4096}, []))
+        self.assertEqual(program(code | {"f": ("ldr r0, =run", "mov r2, #4096", "b threadCreate")})[0].threads, {at["run"]: 4096})
         self.assertEqual(program(code, names={"f": "pthread_create"})[0].threads, {})
         for lines in (("ldr r0, =run", "bl threadCreate"), ("ldr r0, =run", "mov r2, #0", "bl threadCreate"), ("mov r2, #4096", "bl threadCreate")):
             self.assertIn("it starts a thread that is not followed", self.refuse(code | {"f": lines}))
