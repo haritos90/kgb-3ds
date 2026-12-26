@@ -1,6 +1,6 @@
 //! What tells a run's title from a later copy.
 
-use super::placed::SEEN_MARK;
+use super::file::SEEN_MARK;
 use crate::platform::{Fs, Titles};
 use crate::time::DAY_SECONDS;
 use crate::title_id;
