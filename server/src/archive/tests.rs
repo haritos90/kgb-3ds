@@ -11,6 +11,7 @@ use super::*;
 use crate::config::Settings;
 use crate::host::HostFs;
 
+mod chains;
 mod cuts;
 mod growing;
 
@@ -42,16 +43,24 @@ pub(super) fn pattern(bytes: u32) -> Vec<u8> {
 pub(super) fn seven_zip(large: &[u8], dictionary_bytes: u32) -> Vec<u8> {
     let mut options = Lzma2Options::from_level(1);
     options.set_dictionary_size(dictionary_bytes);
-    seven_zip_packed(large, options.into())
+    seven_zip_packed(large, vec![options.into()])
 }
 
-fn seven_zip_packed(large: &[u8], method: EncoderConfiguration) -> Vec<u8> {
+fn seven_zip_packed(large: &[u8], methods: Vec<EncoderConfiguration>) -> Vec<u8> {
     let mut writer = ArchiveWriter::new(Cursor::new(Vec::new())).unwrap();
-    writer.set_content_methods(vec![method]);
+    writer.set_content_methods(methods);
     writer.push_archive_entry::<&[u8]>(ArchiveEntry::new_directory("empty"), None).unwrap();
     writer.push_archive_entry(ArchiveEntry::new_file("docs/read me.txt"), Some(&b"seven"[..])).unwrap();
     writer.push_archive_entry(ArchiveEntry::new_file("deep/er/big.bin"), Some(large)).unwrap();
     writer.finish().unwrap().into_inner()
+}
+
+/// A 7z of its packed streams and its header.
+pub(super) fn framed(packed: &[u8], header: &[u8]) -> Vec<u8> {
+    let lengths = [(packed.len() as u64).to_le_bytes(), (header.len() as u64).to_le_bytes()].concat();
+    let start = [&lengths[..], &crc32fast::hash(header).to_le_bytes()].concat();
+    let signature = b"7z\xBC\xAF\x27\x1C\x00\x04";
+    [&signature[..], &crc32fast::hash(&start).to_le_bytes(), &start, packed, header].concat()
 }
 
 #[test]
@@ -119,7 +128,7 @@ fn inspects_7z_and_judges_its_largest_dictionary() {
     // The older LZMA writes its dictionary size in four bytes.
     let mut options = LzmaOptions::from_level(1);
     options.set_dictionary_size(24 << 20);
-    let (_, fs, state) = card("lzma-inspect", "old.7z", &seven_zip_packed(b"first LZMA", options.into()));
+    let (_, fs, state) = card("lzma-inspect", "old.7z", &seven_zip_packed(b"first LZMA", vec![options.into()]));
     let refused = inspect_with_budget(&fs, "/old.7z", 12 << 20).unwrap().refusal;
     assert_eq!(refused, Some(Refusal::SmallerDictionary { dictionary: 24 << 20, advised: 8 << 20 }));
     extract_with_budget(&fs, &fs, &state, "/old.7z", 12 << 20, Unpack::default(), Reach::Anywhere);

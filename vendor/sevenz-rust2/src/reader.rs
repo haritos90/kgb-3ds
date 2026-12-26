@@ -34,6 +34,11 @@ const MAX_BLOCK_CODERS: usize = 64;
 /// streams in a block.
 const MAX_BLOCK_IN_STREAMS: u64 = 64;
 
+/// Not in the published 0.27.0: the most coders that data may pass through one after another. Each
+/// reads from the next on the caller's stack, so a crafted archive could overflow it. 7-Zip chains
+/// three by itself: a filter, a compressor and the encryption.
+const MAX_CODERS_IN_A_ROW: usize = 4;
+
 /// Controls archive entry iteration after an entry callback returns.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum EntryDecision {
@@ -747,6 +752,13 @@ impl Archive {
             .blocks
             .first()
             .ok_or(Error::other("no blocks, can't read encoded header"))?;
+        // Not in the published 0.27.0: the walk below takes a stream's number for its coder's, which
+        // holds only while each coder reads one stream. Refused before any decoder is built.
+        if block.total_input_streams > block.total_output_streams {
+            return Err(Error::unsupported(
+                "Multi input/output stream coders are not supported",
+            ));
+        }
         let first_pack_stream_index = 0;
         let block_offset = SIGNATURE_HEADER_SIZE
             .checked_add(archive.pack_pos)
@@ -1399,6 +1411,11 @@ impl Archive {
                 if coder.num_out_streams != 1 {
                     return Err(Error::other("Coder must have exactly one output stream"));
                 }
+                // Not in the published 0.27.0: a coder without input would let a block have no more
+                // streams than coders although one coder reads several.
+                if coder.num_in_streams == 0 {
+                    return Err(Error::other("Coder must have at least one input stream"));
+                }
             }
             // Each stream is referenced by a bind-pair/packed-stream entry that consumes
             // header bytes, so the totals cannot legitimately exceed `limit`. The counts are
@@ -1507,8 +1524,33 @@ impl Archive {
         }
         block.packed_streams = packed_streams;
 
+        if has_long_chain(&block) {
+            return Err(Error::unsupported("Block has too many coders in a row"));
+        }
         Ok(block)
     }
+}
+
+/// Not in the published 0.27.0: whether data passes through more coders than the reader nests, or
+/// goes round in a circle.
+fn has_long_chain(block: &Block) -> bool {
+    (0..block.coders.len()).any(|first| {
+        let mut coder = Some(first);
+        for _ in 0..MAX_CODERS_IN_A_ROW {
+            coder = coder.and_then(|coder| coder_fed_by(block, coder));
+        }
+        coder.is_some()
+    })
+}
+
+/// The coder that reads what `coder` puts out, if any does.
+fn coder_fed_by(block: &Block, coder: usize) -> Option<usize> {
+    let pair = block.find_bind_pair_for_out_stream(coder as u64)?;
+    let mut streams = 0;
+    block.coders.iter().position(|each| {
+        streams += each.num_in_streams;
+        pair.in_index < streams
+    })
 }
 
 /// Validates an attacker-controlled count/size decoded from the header against an upper
@@ -2493,6 +2535,9 @@ impl<'a, R: Read + Seek> BlockDecoder<'a, R> {
         Ok(EntryDecision::Continue)
     }
 }
+
+#[cfg(test)]
+mod chain_tests;
 
 #[cfg(test)]
 mod streaming_hardening_tests {

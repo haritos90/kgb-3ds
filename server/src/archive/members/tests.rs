@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use super::*;
 use crate::archive::pack::Zip;
-use crate::archive::tests::{card, fixture_files, pattern, seven_zip};
+use crate::archive::tests::{card, fixture_files, framed, pattern, seven_zip};
 use crate::host::HostFs;
 use crate::platform::Space;
 use crate::state::{Job, Kind, Subject};
@@ -220,10 +220,7 @@ fn stored_7z(size: u64) -> Vec<u8> {
     let mut header = vec![1, 4, 6, 0, 2, 9, 1, 1, 0, 7, 0x0B, 2, 0, 1, 1, 0, 1, 1, 0, 0x0C];
     header.extend([&long[..], &long].concat());
     header.extend([0, 8, 0, 0, 5, 2, 0x11, 9, 0, b'a', 0, 0, 0, b'b', 0, 0, 0, 0, 0]);
-    let lengths = [2_u64.to_le_bytes(), (header.len() as u64).to_le_bytes()].concat();
-    let start = [&lengths[..], &crc32fast::hash(&header).to_le_bytes()].concat();
-    let signature = b"7z\xBC\xAF\x27\x1C\x00\x04";
-    [&signature[..], &crc32fast::hash(&start).to_le_bytes(), &start, b"xy", &header].concat()
+    framed(b"xy", &header)
 }
 
 #[test]
