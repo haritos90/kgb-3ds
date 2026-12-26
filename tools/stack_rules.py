@@ -290,6 +290,10 @@ TRAIT_DISPATCH = (
 
 
 HTTPS_STREAMS = ("server::net::https::Stream", "server::net::tls12::connection::Tls12", "app::plat::http::plain::Plain")
+DUPLEX = "server::net::tls12::hop::Duplex"
+# A body behind the one reader of all bodies: a closure that reads it.
+ARRIVING = "server::homebrew::response::Arriving"
+BODY_RE = re.compile(r"<server::(?:homebrew::response::ask_link|net::https::ask)<.*\(&mut \[u8\],\)>>::call_once")
 
 
 def is_stream(name, kinds=("read::Read", "Read", "write::Write", "Write")):
@@ -316,10 +320,11 @@ STREAM_DISPATCH = (
     ),
     (
         "bytes of a connection",
-        lambda n: any(stream in n for stream in HTTPS_STREAMS) and is_stream(n),
-        lambda n: ("server::homebrew::response" in n or "app::plat::http::" in n)
-        and " as core::io::" not in n
-        and " as alloc::io::" not in n,
+        lambda n: BODY_RE.match(n) or any(stream in n for stream in HTTPS_STREAMS) and (is_stream(n) or f" as {DUPLEX}>" in n),
+        # A body reads through a pointer although it is a reader itself.
+        lambda n: any(name in n for name in (f"dyn {DUPLEX}", ARRIVING))
+        or ("server::homebrew::response" in n or "app::plat::http::" in n)
+        and not any(own in n for own in (" as core::io::", " as alloc::io::", f" as {DUPLEX}>")),
     ),
 )
 

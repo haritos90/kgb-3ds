@@ -92,6 +92,18 @@ class TraitCallers(unittest.TestCase):
         missed = [f"{module}::{name}" for module, name in callers if not may_call(f"{module}::{name}") and not may_call(f"<{module}::Installer>::{name}")]
         self.assertEqual(missed, [])
 
+    def test_a_body_may_read_from_any_connection(self):
+        is_callee, is_caller = next(rule[1:] for rule in stack_rules.dispatch_rules() if rule[0] == "bytes of a connection")
+        duplex = "server::net::tls12::hop::Duplex"
+        methods = [f"<{stream}<x> as {duplex}>::pull" for stream in stack_rules.HTTPS_STREAMS]
+        body = f"<server::homebrew::response::Body<server::homebrew::response::Watched<&mut dyn {duplex}>> as alloc::io::read::Read>::read"
+        shim = "::{closure#0} as core::ops::function::FnOnce<(&mut [u8],)>>::call_once::{shim:vtable#0}"
+        closures = [f"<server::{name}<x>{shim}" for name in ("homebrew::response::ask_link", "net::https::ask")]
+        self.assertEqual([(bool(is_callee(n)), is_caller(n)) for n in methods], [(True, False)] * len(methods))
+        self.assertEqual((is_callee(body), is_caller(body)), (False, True))
+        self.assertTrue(is_caller("<server::homebrew::response::Arriving as alloc::io::read::Read>::read"))
+        self.assertTrue(all(map(is_callee, closures)))
+
     def test_every_update_worker_may_call_a_download(self):
         may_call = dict(stack_rules.TRAIT_DISPATCH)[" as app::platform::Download>"]
         roots = [root for root, _, _, budget in stack_rules.CLOSURE_RULES if budget == "Worker::UpdateCheck"]

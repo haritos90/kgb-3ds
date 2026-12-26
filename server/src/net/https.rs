@@ -12,7 +12,7 @@ use super::tls13::{Anchors, READ_RECORD_BYTES, Suite, Unopened, Verdict, WRITE_R
 use super::waits::Watch;
 use crate::failure::{Failure, Fault};
 use crate::homebrew::fetch::{FetchError, Trust, certificate_fault, follow};
-use crate::homebrew::response::{self, MOVED, STATUS_OK, Target};
+use crate::homebrew::response::{self, Arriving, MOVED, STATUS_OK, Target};
 use crate::state::Note;
 use crate::x509::{self, Searched};
 
@@ -151,7 +151,7 @@ where
     match response.status {
         STATUS_OK => {
             watch.head_read();
-            Ok(Reply::Read(sink(&mut response.body)))
+            Ok(Reply::Read(sink(&mut Arriving(&mut |buffer| response.body.read(buffer)))))
         }
         moved if MOVED.contains(&moved) => {
             let location = response.location.ok_or(FetchError::NoLocation)?;

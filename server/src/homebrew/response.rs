@@ -263,6 +263,15 @@ impl<R: Read> Read for Body<R> {
     }
 }
 
+/// A body, whatever its stream, behind one `Read` table.
+pub(crate) struct Arriving<'a>(pub(crate) &'a mut dyn FnMut(&mut [u8]) -> io::Result<usize>);
+
+impl Read for Arriving<'_> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        (self.0)(buffer)
+    }
+}
+
 /// A stream that its watch may end.
 pub struct Watched<'a, S> {
     stream: S,
@@ -302,7 +311,9 @@ pub fn ask_link(
     watch.head_read();
     match status {
         // The link's job judges a part answer against its ask.
-        STATUS_OK | STATUS_PARTIAL | STATUS_PAST_END => Ok(take(Answer::Body { length, body: &mut body, said })),
+        STATUS_OK | STATUS_PARTIAL | STATUS_PAST_END => {
+            Ok(take(Answer::Body { length, body: &mut Arriving(&mut |buffer| body.read(buffer)), said }))
+        }
         moved if MOVED.contains(&moved) => Ok(take(Answer::Moved(location.ok_or(FetchError::NoLocation)?))),
         other => Err(FetchError::Status(other.into(), shown_host(link))),
     }

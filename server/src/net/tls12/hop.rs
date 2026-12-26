@@ -1,6 +1,6 @@
 //! A link's https: TLS 1.3, else TLS 1.2 once.
 
-use std::io::{Read, Write};
+use std::io::{self, Read, Write};
 use std::net::Ipv4Addr;
 
 use rand_core::{CryptoRng, RngCore};
@@ -36,10 +36,45 @@ impl Refusal {
     }
 }
 
-/// A byte stream both ways, as a request needs.
-pub trait Duplex: Read + Write {}
+/// A byte stream both ways, as a request calls it.
+pub trait Duplex {
+    /// As `Read::read`.
+    fn pull(&mut self, buffer: &mut [u8]) -> io::Result<usize>;
+    /// As `Write::write`.
+    fn push(&mut self, bytes: &[u8]) -> io::Result<usize>;
+    /// As `Write::flush`.
+    fn send_out(&mut self) -> io::Result<()>;
+}
 
-impl<T: Read + Write> Duplex for T {}
+impl<T: Read + Write> Duplex for T {
+    fn pull(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        self.read(buffer)
+    }
+
+    fn push(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.write(bytes)
+    }
+
+    fn send_out(&mut self) -> io::Result<()> {
+        self.flush()
+    }
+}
+
+impl Read for dyn Duplex + '_ {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        self.pull(buffer)
+    }
+}
+
+impl Write for dyn Duplex + '_ {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.push(bytes)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.send_out()
+    }
+}
 
 /// What a request does with an open connection.
 pub type Talk<'a, T> = dyn FnMut(&mut dyn Duplex) -> Result<T, FetchError> + 'a;
