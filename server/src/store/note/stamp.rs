@@ -49,6 +49,11 @@ impl Stamp {
 }
 
 impl Mark {
+    /// Whether no other copy passes for that one.
+    pub fn is_exact(self) -> bool {
+        self.stamp.number.is_some() && self.stamp.installed.is_some()
+    }
+
     /// Whether the title that reads as `now` is that copy.
     pub fn is_of(self, now: Stamp) -> bool {
         let Stamp { number, installed } = self.stamp;

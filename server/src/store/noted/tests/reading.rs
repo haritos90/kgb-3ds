@@ -25,6 +25,11 @@ pub(super) fn told(standing: Shown, version: &str, source: Source) -> Told {
     Told { standing, version, source, judge: source }
 }
 
+/// The same, its standing by the record.
+pub(super) fn judged(standing: Shown, version: &str, source: Source) -> Told {
+    Told { judge: Source::Record, ..told(standing, version, source) }
+}
+
 pub(super) const fn number(major: u16, minor: u16) -> u16 {
     major << 10 | minor << 4
 }
@@ -257,7 +262,7 @@ fn a_build_that_lags_behind_its_release_asks_for_no_update_forever() {
         titles.iter().for_each(|title| placed.add_title(title.id));
         let run = note::Installed { app: name.into(), placed, ..run(&Origin::Table, NEWEST) };
         card.keep(run);
-        let lagging = Told { judge: Source::Record, ..told(Shown::Installed, "5.2.9", Source::File) };
+        let lagging = judged(Shown::Installed, "5.2.9", Source::File);
         assert_eq!(card.told(&Origin::Table, &release, &titles), lagging, "{name}");
         // Another file with the same words is another build.
         write(LATE + 60);

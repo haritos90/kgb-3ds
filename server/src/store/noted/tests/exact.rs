@@ -1,6 +1,6 @@
 //! A title's record, held to how it was installed.
 
-use super::reading::{Told, number, told};
+use super::reading::{Told, judged, number, told};
 use super::*;
 use crate::platform::Titles as _;
 use crate::store::Order as Run;
@@ -74,10 +74,14 @@ impl Bench {
 
     /// Told with the title listed as installed at `kept`.
     fn told_with(&self, kept: Option<u64>) -> Told {
+        self.told_beside(app("Sample", "v1.2", "2026-05-01"), kept)
+    }
+
+    /// The same where the newest release is `newest`.
+    fn told_beside(&self, newest: Release, kept: Option<u64>) -> Told {
         let titles = self.rig.system.titles(false).unwrap();
         let titles: Vec<Title> = titles.iter().map(|title| Title { installed: kept, ..title.clone() }).collect();
-        let release = Release { ids: vec![0x999], ..app("Sample", "v1.2", "2026-05-01") };
-        self.card.told(&self.origin, &release, &titles)
+        self.card.told(&self.origin, &Release { ids: vec![0x999], ..newest }, &titles)
     }
 
     fn told(&self) -> Told {
@@ -150,6 +154,24 @@ fn a_title_whose_time_was_not_read_goes_by_its_number_and_day() {
             bench.replace(version, bench.at + later);
             assert_eq!(bench.told(), says, "{version} {later} later");
         }
+    }
+}
+
+#[test]
+fn a_newest_releases_lower_number_asks_for_no_update_forever() {
+    for origin in origins() {
+        // The list read each number from another package.
+        let of = |bench: &Bench, minor: u16, released: &str| {
+            let packed = Some(number(1, minor));
+            bench.told_beside(Release { packed, ..app("Sample", &format!("v1.{minor}"), released) }, None)
+        };
+        let newest = |bench: &Bench| of(bench, 2, "2026-05-01");
+        let bench = Bench::new("lower", &origin, true);
+        assert_eq!(newest(&bench), judged(Shown::Installed, "1.0.0", Source::Title));
+        assert_eq!(of(&bench, 3, "2026-06-01"), read("1.0.0"), "a release after it");
+        bench.replace(STILL, bench.at + 60);
+        assert_eq!(newest(&bench), read("1.0.0"), "another copy");
+        assert_eq!(newest(&Bench::new("lower-undated", &origin, false)), read("1.0.0"), "a time that was not read");
     }
 }
 

@@ -110,8 +110,18 @@ impl Run {
         self.titles.iter().any(|(title, mark)| *title == id && mark.is_of(now))
     }
 
-    /// What the note tells beyond what was `read`.
-    fn beyond(&self, read: &Installed) -> Beyond {
+    /// Whether what tells a version is just as left.
+    fn is_untouched(&self, source: Source, proof: &Proof) -> bool {
+        let is_exact = |(title, mark): &(u64, Mark)| *proof == Proof::Title(*title) && mark.is_exact();
+        match source {
+            Source::File => self.has_build,
+            Source::Title => self.titles.iter().any(is_exact),
+            Source::Record => false,
+        }
+    }
+
+    /// What the note tells beyond what was `read` of `proof`.
+    fn beyond(&self, read: &Installed, proof: &Proof) -> Beyond {
         let is_alike = read.standing == self.standing();
         let Some(version) = &read.version else {
             return Beyond { version: is_alike || !read.is_told, standing: !read.is_told };
@@ -120,9 +130,9 @@ impl Run {
         if read.proofs.contains(&Proof::Running) && Version::parse(&self.version) > Version::parse(version) {
             return Beyond { version: true, standing: true };
         }
-        // A build made before its tag names the last release.
-        let is_outdated = read.is_told && read.standing == Standing::Outdated;
-        if is_outdated && read.source == Source::File && self.has_build && self.offered != Offered::Newer {
+        // Some builds name the last release; some packages, another number.
+        let lags = read.is_told && read.standing == Standing::Outdated && self.is_untouched(read.source, proof);
+        if lags && self.offered != Offered::Newer {
             return Beyond { version: false, standing: true };
         }
         let is_read = read.is_told || (is_alike && self.is_of(version));
@@ -198,7 +208,7 @@ fn correct(
         // The table may not name the title its script installs.
         let read = every.filter(|_| !is_own).or_else(|| look.alone(release, &proof));
         let both = Beyond { version: is_own, standing: is_own };
-        let tells = read.as_ref().filter(|_| is_own).map_or(both, |read| run.beyond(read));
+        let tells = read.as_ref().filter(|_| is_own).map_or(both, |read| run.beyond(read, &proof));
         let is_alike = read.as_ref().and_then(|read| read.version.as_ref()).is_some_and(|version| run.is_of(version));
         told.push(Told {
             release,
