@@ -178,7 +178,7 @@ impl Homebrew {
             return;
         }
         let (plat, sd, language, known) = (app.plat.clone(), app.sd.clone(), app.plat.icon_language(), known());
-        let (state, asked) = (app.state.clone(), app.state.card_read_asked());
+        let (state, opener, asked) = (app.state.clone(), app.store_opener(), app.state.card_read_asked());
         // The first reading is the scan's; later ones, their change's.
         let scan = (self.readings == 0).then(|| state.scan_pass());
         let job = scan.as_ref().map_or_else(|| state.unlisted(Kind::TitleScan.into()), |scan| scan.transfer.clone());
@@ -191,6 +191,10 @@ impl Homebrew {
             asked.inspect(|asked| state.card_read_done(*asked));
             if let Some(found) = &found {
                 found.table.programs.log(&state, known.table.programs);
+                // The next reading takes what is completed now.
+                if found.noted.is_partial() {
+                    opener.complete_note();
+                }
             }
             if let Some(why) = found.as_ref().and_then(|found| found.misread.as_ref())
                 && known.misread.is_none()

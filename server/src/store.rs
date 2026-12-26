@@ -52,8 +52,8 @@ pub struct Store {
 }
 
 impl Store {
-    pub fn new(installer: Arc<Installer>, fs: Arc<dyn Fs>, state: Arc<State>) -> Store {
-        Store { installer, fs, state, notes: Arc::default(), runs: Mutex::default() }
+    pub fn new(installer: Arc<Installer>, fs: Arc<dyn Fs>, state: Arc<State>, notes: Arc<Notes>) -> Store {
+        Store { installer, fs, state, notes, runs: Mutex::default() }
     }
 
     /// Queues a signed `order` in `row`; the result follows it.

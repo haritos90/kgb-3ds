@@ -8,7 +8,7 @@ use crate::time::DAY_SECONDS;
 
 pub(super) const NEWEST: (&str, &str) = ("v5.3.0", "2026-05-01");
 pub(super) const OLDER: (&str, &str) = ("v5.2.0", "2026-04-01");
-const NEWER: (&str, &str) = ("v5.4.0", "2026-06-01");
+pub(super) const NEWER: (&str, &str) = ("v5.4.0", "2026-06-01");
 
 /// How an app stands, its version, and what tells each.
 #[derive(Debug, PartialEq, Eq)]

@@ -306,7 +306,7 @@ fn a_store_removed_while_it_is_fetched_stays_away() {
     let id = shop.stock(&[&entry("Paper")]);
     shop.serve(INFO, &own_lines(6));
     shop.serve(LINK, &store(6, &[&entry("Stone")]));
-    let store = Store::new(shop.rig.installer.clone(), shop.rig.fs.clone(), shop.rig.state.clone());
+    let store = Store::new(shop.rig.installer.clone(), shop.rig.fs.clone(), shop.rig.state.clone(), Arc::default());
     *slot.locked() = Some((shop.sources.clone(), store, id));
     shop.sources.refresh(id, Reach::Anywhere).unwrap();
     // The folder is stood for again as the body arrives.

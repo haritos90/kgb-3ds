@@ -3,6 +3,8 @@
 use server::firm::Luma;
 use server::homebrew::Release;
 use server::homebrew::standing::Standing as Age;
+use server::platform::{Media, Title};
+use server::storage::STORE_FILE;
 use server::store::homebrew::App as StoreApp;
 use server::time::DateFormat;
 use server::titles::found::{Installed as Found, Proof, Source as Told};
@@ -25,9 +27,19 @@ fn anvil_at(test: &str, version: &str) -> Bench {
 }
 
 /// Anvil's title at `version`, where KGB put the release `noted`.
-fn anvil_noted(test: &str, (noted, released): (&str, &str), version: &str) -> Bench {
+fn anvil_noted(test: &str, noted: (&str, &str), version: &str) -> Bench {
     let sd = crate::tests::card(test);
-    write_note(sd.as_ref(), &format!("run\t\tAnvil Backup\tAnvil.cia\t{noted}\t{released}\t5\n=\t{ANVIL:016X}\n"));
+    write_note(sd.as_ref(), &earlier_note(noted, 5));
+    anvil_over(sd, version)
+}
+
+/// What an earlier version notes of Anvil's title.
+fn earlier_note((noted, released): (&str, &str), when: u64) -> String {
+    format!("run\t\tAnvil Backup\tAnvil.cia\t{noted}\t{released}\t{when}\n=\t{ANVIL:016X}\n")
+}
+
+/// Anvil's title at `version`, beside the note on `sd`.
+fn anvil_over(sd: Arc<dyn Fs>, version: &str) -> Bench {
     let mut bench = placed_over(sd, &[anvil()], &[("anvil.cia", b"none")], &unchecked());
     let title = Installed { version: if version.is_empty() { 0 } else { numbered(version) }, ..app(ANVIL, "1.0") };
     relist(&bench, &[title]);
@@ -95,6 +107,27 @@ fn a_version_that_only_the_note_knows_is_shown_as_kgbs_record() {
     assert_eq!(cell(&card, Attribute::Latest), &text("2.4.1", Tone::Good));
     assert_eq!(card.tags, [format!("Version · {MARK}")]);
     assert_eq!((value(&facts, "Version"), value(&facts, MARK)), (Some("—"), Some("2.4.0")));
+}
+
+#[test]
+fn the_worker_that_reads_the_card_completes_an_earlier_note() {
+    let sd = crate::tests::card("store-completed");
+    let (first, second) = ("0".repeat(32), "1".repeat(32));
+    let content = format!("/Nintendo 3DS/{first}/{second}/title/00040000/{:08x}/content", ANVIL & 0xFFFF_FFFF);
+    let tmd = format!("{content}/00000000.tmd");
+    sd.mkdirs(&content).unwrap();
+    sd.write_all(&tmd, b"").unwrap();
+    let on = sd.stat(&tmd).unwrap().mtime.unwrap();
+    write_note(sd.as_ref(), &earlier_note(("v2.4.0", "2098-01-01"), on));
+    let mut bench = anvil_over(sd.clone(), "");
+    bench.fake.host.add_title(Title { id: ANVIL, media: Some(Media::Sd), ..Title::default() });
+    bench.nav.titles.reload_homebrew();
+    settle(&mut bench);
+    let whole = format!("=\t{ANVIL:016X}\t0/{on}/late\n");
+    let note = || String::from_utf8(sd.read_all(STORE_FILE).unwrap()).unwrap();
+    assert!(note().ends_with(&whole), "{}", note());
+    let facts = ["2.4.0", "Update available"].map(|text| Some(format!("{text} · {MARK}")));
+    assert_eq!(in_store(&mut bench), ("2.4.0".into(), true, facts));
 }
 
 #[test]

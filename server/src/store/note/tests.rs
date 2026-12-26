@@ -21,9 +21,12 @@ fn runs_read_back_as_written() {
     one.placed.files.get_mut("/b/c").unwrap().earlier = Some(Seen { size: 9, ..SEEN });
     one.placed.add_folder("/B");
     one.placed.add_title(0x0004_0000_0009_9900);
-    one.placed.land_title(1, Stamp { number: Some(16), installed: SEEN.mtime });
-    one.placed.land_title(2, Stamp { number: Some(16), installed: None });
-    one.placed.land_title(3, Stamp { number: None, installed: SEEN.mtime });
+    let whole = Stamp { number: Some(16), installed: SEEN.mtime, is_late: false };
+    one.placed.land_title(1, whole);
+    one.placed.land_title(2, Stamp { installed: None, ..whole });
+    one.placed.land_title(3, Stamp { number: None, ..whole });
+    one.placed.land_title(4, Stamp { is_late: true, ..whole });
+    one.placed.land_title(5, Stamp::LEFT);
     one.placed.unlisted = 3;
     let two = Installed { origin: Origin::Added("a@\tb".into()), ..run("Two", "b", &[]) };
     let mut three = Installed { origin: Origin::Added(String::new()), is_unfinished: true, ..run("Three", "c", &[]) };
@@ -36,6 +39,8 @@ fn runs_read_back_as_written() {
         "=\t0000000000000001\t16/1700000000\n",
         "=\t0000000000000002\t16/\n",
         "=\t0000000000000003\t/1700000000\n",
+        "=\t0000000000000004\t16/1700000000/late\n",
+        "=\t0000000000000005\t/0\n",
         "*\t/old\t7/\n",
         "+\t/a\t7/1700000000\t9/1700000000\n",
         "+\t/B/c\t7/1700000000\t\t9/1700000000\n",
@@ -75,23 +80,26 @@ fn a_titles_line_may_hold_less_or_more_than_is_known() {
 fn what_was_read_of_a_title_must_match_and_the_rest_need_not() {
     let (number, installed) = (Some(16), Some(100));
     let is_of = |stamp: Stamp, now: Stamp| Mark { when: 90, stamp }.is_of(now);
-    let (whole, undated, unnumbered) =
-        (Stamp { number, installed }, Stamp { number, installed: None }, Stamp { number: None, installed });
-    let (renumbered, later) = (Stamp { number: Some(17), installed }, Stamp { number, installed: Some(160) });
+    let whole = Stamp { number, installed, is_late: false };
+    let (undated, unnumbered) = (Stamp { installed: None, ..whole }, Stamp { number: None, ..whole });
+    let (renumbered, later) = (Stamp { number: Some(17), ..whole }, Stamp { installed: Some(160), ..whole });
     for (stamp, says) in [
         (whole, [true, false, false, false, false]),
+        (Stamp { is_late: true, ..whole }, [true, false, false, false, false]),
         (undated, [true, true, false, false, true]),
         (unnumbered, [true, false, true, true, false]),
         (Stamp::default(), [true, true, true, true, true]),
     ] {
         assert_eq!([whole, undated, unnumbered, renumbered, later].map(|now| is_of(stamp, now)), says, "{stamp:?}");
+        assert_eq!(Mark { when: 90, stamp }.is_exact(), stamp == whole, "{stamp:?}");
     }
 }
 
 #[test]
 fn a_titles_look_stays_beside_the_release_it_came_with() {
     let (fs, state, notes) = bench("note-title-look");
-    let (old, new) = [16, 32].map(|number| Stamp { number: Some(number), installed: SEEN.mtime }).into();
+    let of = |number| Stamp { number: Some(number), installed: SEEN.mtime, is_late: false };
+    let (old, new) = (of(16), of(32));
     let after = |version: &str, landed: Option<Stamp>| {
         let mut run = Installed { version: version.into(), ..run("Good", "a", &["/a"]) };
         landed.into_iter().for_each(|stamp| run.placed.land_title(1, stamp));
@@ -106,7 +114,7 @@ fn a_titles_look_stays_beside_the_release_it_came_with() {
     assert_eq!(after("2", None), [(1, Stamp::LEFT)]);
     assert_eq!(after("2", None), [(1, Stamp::LEFT)], "nor is it the newest one's the second time");
     let mark = Mark { when: 5, stamp: Stamp::LEFT };
-    assert!([None, Some(5)].iter().all(|on| !mark.is_of(Stamp { number: Some(16), installed: *on })));
+    assert!([None, Some(5)].iter().all(|on| !mark.is_of(Stamp { installed: *on, ..old })));
 }
 
 #[test]

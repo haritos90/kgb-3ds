@@ -32,6 +32,7 @@ use crate::titles::ready::Readiness;
 use crate::titles::rows::{outdated, rows};
 use crate::titles::table::KeptTable;
 
+mod complete;
 mod copies;
 mod exact;
 mod reading;

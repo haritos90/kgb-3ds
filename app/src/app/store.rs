@@ -12,6 +12,7 @@ use server::state::{Note, State};
 use server::storage::STORES_FILE;
 use server::store::Store;
 use server::store::follow::{Follow, Phase};
+use server::store::note::Notes;
 use server::store::sources::Sources;
 
 use super::App;
@@ -24,7 +25,11 @@ const READ_AGAIN: u32 = 30;
 
 /// This launch's one Store, once a worker opened it.
 #[derive(Clone, Default)]
-pub(super) struct StoreSlot(Arc<Mutex<Option<Arc<Store>>>>);
+pub(super) struct StoreSlot {
+    store: Arc<Mutex<Option<Arc<Store>>>>,
+    /// Its note, which needs no Store.
+    notes: Arc<Notes>,
+}
 
 /// The added stores, unread; apart, so its frame is short.
 pub(super) fn sources(plat: &Arc<dyn Platform>, sd: &Arc<dyn Fs>, state: &Arc<State>) -> Arc<Sources> {
@@ -105,6 +110,6 @@ impl App {
 
     /// The Store's runs; none before its first use.
     pub fn store_runs(&self) -> Vec<Arc<Follow>> {
-        self.store.0.locked().as_ref().map_or_default(|store| store.runs())
+        self.store.store.locked().as_ref().map_or_default(|store| store.runs())
     }
 }

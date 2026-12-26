@@ -1,5 +1,6 @@
 //! What each script placed, for updates and removals.
 
+mod complete;
 mod gone;
 mod offered;
 mod owned;

@@ -8,23 +8,23 @@ use crate::store::follow::{Ask, Follow};
 use crate::store::tests::{Rig, TITLE, answer, order, package, rig};
 use crate::time::{DAY_SECONDS, now};
 
-const TMD: &str = "Nintendo 3DS/0123456789abcdef0123456789abcdef/00000000000000000000000000000000/title/00040000/00099900/\
+pub(super) const TMD: &str = "Nintendo 3DS/0123456789abcdef0123456789abcdef/00000000000000000000000000000000/title/00040000/00099900/\
                    content/00000000.tmd";
 /// Every package of the app says 1.0.0.
-const STILL: u16 = number(1, 0);
+pub(super) const STILL: u16 = number(1, 0);
 
 /// The newest release of an app, as KGB installed it.
-struct Bench {
-    rig: Rig,
-    card: Card,
+pub(super) struct Bench {
+    pub(super) rig: Rig,
+    pub(super) card: Card,
     origin: Origin,
     /// The title's own time.
-    at: u64,
+    pub(super) at: u64,
 }
 
 impl Bench {
     /// `is_dated` unless the title's time cannot be read.
-    fn new(test: &str, origin: &Origin, is_dated: bool) -> Bench {
+    pub(super) fn new(test: &str, origin: &Origin, is_dated: bool) -> Bench {
         let rig = rig(&format!("exact-{test}"));
         let fs = Storages::new(Arc::new(HostFs::new(&rig.root).unwrap()));
         let card = Card { twl: rig.root.clone(), root: rig.root.clone(), fs, files: Vec::new(), firms: Vec::new() };
@@ -48,25 +48,31 @@ impl Bench {
     }
 
     /// Installs it without a question.
-    fn install(&self) {
+    pub(super) fn install(&self) {
         self.rig.end(&self.start()).unwrap();
     }
 
     /// The note's line of the title, and its whole text.
-    fn note(&self) -> (String, String) {
+    pub(super) fn note(&self) -> (String, String) {
         let text = std::fs::read_to_string(self.rig.root.join(&STORE_FILE[1..])).unwrap();
         (text.lines().find(|line| line.starts_with('=')).unwrap().into(), text)
     }
 
+    /// Leaves the note only the title's ID.
+    pub(super) fn blank(&self) {
+        let ((line, text), blank) = (self.note(), format!("=\t{TITLE:016X}"));
+        std::fs::write(self.rig.root.join(&STORE_FILE[1..]), text.replace(&line, &blank)).unwrap();
+    }
+
     /// Gives the title's folder the time `seconds`.
-    fn date(&self, seconds: u64) {
+    pub(super) fn date(&self, seconds: u64) {
         self.rig.put(TMD, "");
         let file = std::fs::File::options().write(true).open(self.rig.root.join(TMD)).unwrap();
         file.set_modified(UNIX_EPOCH + Duration::from_secs(seconds)).unwrap();
     }
 
     /// Another tool installs the title anew.
-    fn replace(&self, version: u16, at: u64) {
+    pub(super) fn replace(&self, version: u16, at: u64) {
         self.rig.system.delete_title(TITLE, Media::Sd).unwrap();
         self.rig.system.add_title(Title { id: TITLE, version, ..paddle(version) });
         self.date(at);
@@ -84,18 +90,18 @@ impl Bench {
         self.card.told(&self.origin, &Release { ids: vec![0x999], ..newest }, &titles)
     }
 
-    fn told(&self) -> Told {
+    pub(super) fn told(&self) -> Told {
         self.told_with(None)
     }
 }
 
 /// What KGB's record says of the app.
-fn recorded() -> Told {
+pub(super) fn recorded() -> Told {
     told(Shown::Installed, "v1.2", Source::Record)
 }
 
 /// What the title alone says of the app.
-fn read(version: &str) -> Told {
+pub(super) fn read(version: &str) -> Told {
     told(Shown::Update, version, Source::Title)
 }
 
@@ -123,10 +129,10 @@ fn a_record_holds_while_number_and_time_are_as_left() {
 fn an_earlier_note_holds_for_a_day_until_the_next_install() {
     for origin in origins() {
         let bench = Bench::new("earlier", &origin, true);
-        let ((line, text), at) = (bench.note(), bench.at);
-        let earlier = format!("=\t{TITLE:016X}");
-        assert_eq!(line, format!("{earlier}\t{STILL}/{at}"));
-        std::fs::write(bench.rig.root.join(&STORE_FILE[1..]), text.replace(&line, &earlier)).unwrap();
+        let (at, earlier) = (bench.at, format!("=\t{TITLE:016X}"));
+        assert_eq!(bench.note().0, format!("{earlier}\t{STILL}/{at}"));
+        bench.blank();
+        assert_eq!(bench.note().0, earlier);
         for (version, later, says) in [
             (STILL, 0, recorded()),
             (number(1, 1), 60, recorded()),
@@ -169,6 +175,9 @@ fn a_newest_releases_lower_number_asks_for_no_update_forever() {
         let bench = Bench::new("lower", &origin, true);
         assert_eq!(newest(&bench), judged(Shown::Installed, "1.0.0", Source::Title));
         assert_eq!(of(&bench, 3, "2026-06-01"), read("1.0.0"), "a release after it");
+        bench.blank();
+        assert!(bench.complete());
+        assert_eq!(newest(&bench), read("1.0.0"), "another tool's copy of that day may be the one read");
         bench.replace(STILL, bench.at + 60);
         assert_eq!(newest(&bench), read("1.0.0"), "another copy");
         assert_eq!(newest(&Bench::new("lower-undated", &origin, false)), read("1.0.0"), "a time that was not read");

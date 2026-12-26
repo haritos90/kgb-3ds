@@ -65,7 +65,7 @@ pub(super) fn rig_with(test: &str, system: HostSystem, space: Option<Space>, at:
     let fs: Arc<dyn Fs> = Arc::new(Snag { inner, state: state.clone(), at });
     let system = Arc::new(system);
     let installer = Installer::start(system.clone(), fs.clone(), state.clone()).unwrap();
-    let store = Store::new(installer.clone(), fs.clone(), state.clone());
+    let store = Store::new(installer.clone(), fs.clone(), state.clone(), Arc::default());
     Rig { root, system, state, fs, installer, store }
 }
 

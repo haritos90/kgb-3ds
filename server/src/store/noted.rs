@@ -48,6 +48,7 @@ pub struct NotedApps {
     /// The runs of added stores.
     others: Noted,
     times: Times,
+    is_partial: bool,
 }
 
 impl NotedApp {
@@ -238,13 +239,19 @@ impl NotedApps {
         let noted = Noted::seen(fs);
         let apps = NotedApp::all(fs, &noted, &Origin::Table, releases);
         let times = Times::read(fs, &noted);
+        let is_partial = noted.is_partial(|id| times.at(id));
         let Noted { mut installed, mut unfinished } = noted;
         for runs in [&mut installed, &mut unfinished] {
             runs.retain(|run| run.origin != Origin::Table);
             // A program changed since is not that store's.
             runs.iter_mut().for_each(|run| run.placed.drop_changed_programs(fs));
         }
-        NotedApps { apps, others: Noted { installed, unfinished }, times }
+        NotedApps { apps, others: Noted { installed, unfinished }, times, is_partial }
+    }
+
+    /// Whether `Notes::complete` finds something to complete.
+    pub fn is_partial(&self) -> bool {
+        self.is_partial
     }
 
     /// Whether an added store's app installed the title `id`.

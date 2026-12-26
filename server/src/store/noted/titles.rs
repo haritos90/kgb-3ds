@@ -21,10 +21,15 @@ impl Times {
         Times(ids.into_iter().filter_map(|id| Some((id, dates.of_id(id)?))).collect())
     }
 
+    /// When the folder of the title `id` says so.
+    pub fn at(&self, id: u64) -> Option<u64> {
+        self.0.get(&id).copied()
+    }
+
     /// How `title` reads now.
     pub fn of(&self, title: &Family) -> Stamp {
-        let installed = self.0.get(&title.id).copied().or(title.installed);
-        Stamp { number: title.base.as_ref().map(|base| base.version), installed }
+        let installed = self.at(title.id).or(title.installed);
+        Stamp { number: title.base.as_ref().map(|base| base.version), installed, is_late: false }
     }
 }
 
