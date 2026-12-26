@@ -236,7 +236,10 @@ class AnalysisChecks(unittest.TestCase):
 00100130 <svcCreateThread>:
   100130: ef000008 svc 0x00000008
 00100200 <archive_rename>:
-  100200: e04dd003 sub sp, sp, r3
+  100200: eb000010 bl 100280 <archive_utf16path>
+  100204: e04dd003 sub sp, sp, r3
+00100280 <archive_utf16path>:
+  100280: e3530b01 cmp r3, #1024
 00100300 <poll_closure>:
   100300: e24dd080 sub sp, sp, #128
 """
@@ -248,6 +251,7 @@ class AnalysisChecks(unittest.TestCase):
             0x1000E4: "threadCreate",
             0x100130: "svcCreateThread",
             0x100200: "archive_rename",
+            0x100280: "archive_utf16path",
             0x100300: "<<app::plat::Plat>::start::{closure#0} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0}",
         }
         errors, report = check_stacks.analyze(
@@ -332,6 +336,15 @@ class AnalysisChecks(unittest.TestCase):
         self.assertIn("__stacksize__ in ELF", joined)
         self.assertIn("StackSize in app.rsf", joined)
         self.assertIn("StackSize in CIA ExHeader", joined)
+
+    def test_a_part_of_the_stack_that_a_register_tells_counts_with_its_bound(self):
+        path = "00100000 <a>:\n  100000: e24dd010 sub sp, sp, #16\n  100004: eb000010 bl 100100 <b>\n  100008: e04dd003 sub sp, sp, r3\n00100100 <b>:\n  100100: e3530b01 {}\n"
+        names = {0x100000: "archive_rename", 0x100100: "archive_utf16path"}
+        for bound, by, size in (("cmp r3, #1024", {}, 16 + 2056), ("cmp r3, #2048", {}, 16), ("mov r3, #1024", {}, 16), ("cmp r3, #1024", {0x100100: "other"}, 16), ("cmp r3, #1024", {0x100000: "x"}, 16)):
+            funcs = elf_read.parse_disasm(path.format(bound))
+            self.assertEqual(check_stacks.build_callgraph(funcs, names | by, {}, set())[0][0x100000], size, bound)
+            errors, _ = check_stacks.analyze(funcs, names | by, {}, sample_budgets(), set(), coders=1)
+            self.assertEqual(any("dynamic SP allocation" in error for error in errors), size == 16, bound)
 
     def test_catches_unallowlisted_recursion_and_dynamic_sp_and_rogue_spawner(self):
         disasm = """

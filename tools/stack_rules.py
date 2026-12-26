@@ -48,8 +48,9 @@ FRAME_CEILINGS = {
     KEEP: 1024,
 }
 
-# Dynamic SP allocation (`sub sp, sp, rX`) allowlist.
-ALLOWED_DYNAMIC_SP = {"archive_rename"}
+# What `sub sp, sp, rX` takes at most in a function, and which function's comparison bounds it.
+# A path of 1,024 units and its end, 2 bytes each, rounded to 8.
+DYNAMIC_SP = {"archive_rename": (2056, "archive_utf16path", "#1024")}
 
 # Allowed callers of low-level thread creation primitives.
 ALLOWED_PTHREAD_CREATE = ("app::plat::thread::",)

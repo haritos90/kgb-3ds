@@ -87,6 +87,14 @@ def match_route_handler(symbol, route):
     )
 
 
+def bounded_frame(addr, funcs, names):
+    """What a function takes of the stack by a register at most, or None if its bound is not seen."""
+    most, by, limit = stack_rules.DYNAMIC_SP.get(names[addr], (None, None, None))
+    bounds = [fn for to in funcs[addr].direct_calls if names.get(to) == by and (fn := funcs.get(to))]
+    is_bounded = len(funcs[addr].dynamic_sp) == 1 and any(op == "cmp" and args.endswith(f", {limit}") for fn in bounds for _, op, args in fn.code)
+    return most if is_bounded else None
+
+
 def build_callgraph(funcs, addr_to_name, stack_sizes, route_handlers):
     """Builds per-function frames and call graph with injected dyn and HTTP route edges."""
     frames = {}
@@ -96,7 +104,7 @@ def build_callgraph(funcs, addr_to_name, stack_sizes, route_handlers):
     error_drops = call_sites.error_drops(funcs, addr_to_name)
     for addr, fn in funcs.items():
         addr_to_name.setdefault(addr, fn.raw_name)
-        frames[addr] = max(fn.frame_bytes, stack_sizes.get(addr, 0))
+        frames[addr] = max(fn.frame_bytes, stack_sizes.get(addr, 0)) + (fn.dynamic_sp and bounded_frame(addr, funcs, addr_to_name) or 0)
         for tgt in fn.direct_calls:
             if tgt in addr_to_name:
                 calls[addr].add(tgt)
@@ -333,10 +341,8 @@ def analyze(
             errors.append(f"unallowlisted recursion SCC ({len(names)}): {', '.join(names[:4])}")
 
     for addr, fn in funcs.items():
-        if fn.dynamic_sp:
-            name = addr_to_name[addr]
-            if name not in stack_rules.ALLOWED_DYNAMIC_SP:
-                errors.append(f"dynamic SP allocation in {name}: {fn.dynamic_sp[0]}")
+        if fn.dynamic_sp and not bounded_frame(addr, funcs, addr_to_name):
+            errors.append(f"dynamic SP allocation in {addr_to_name[addr]}: {fn.dynamic_sp[0]}")
 
     for addr, fn in funcs.items():
         caller = addr_to_name[addr]
