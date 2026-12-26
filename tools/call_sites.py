@@ -22,6 +22,7 @@ ERROR_TAGS = {"#3", "#35"}
 PAYLOAD_MAKER = "alloc::io::error::custom_owner_from_box"
 
 COND = r"(eq|ne|cs|hs|cc|lo|mi|pl|vs|vc|hi|ls|ge|lt|gt|le)?"
+OPPOSITE = {"eq": "ne", "ne": "eq"}
 JUMP_RE = re.compile(rf"^b{COND}$")
 CALL_RE = re.compile(rf"^(?:blx?|bx){COND}$")
 WORD_RE = re.compile(rf"^(ldr|ldrd|str|strd|mov|add|sub){COND}$")
@@ -298,8 +299,11 @@ class Walk:
     def _put(self, state, addr, condition, key, value):
         """A conditional write may leave the value of before."""
         if condition:
-            sure = value
-            value = self._either({state.get(key, self.value("made", addr, key)), sure}, condition, addr, key)
+            sure, before = value, state.get(key, self.value("made", addr, key))
+            when, other = self.given.get(before, (None, None))
+            # Of two opposite writes one has run.
+            before = other if when == (OPPOSITE.get(condition), self.flags) else before
+            value = self._either({before, sure}, condition, addr, key)
             self.given[value] = (condition, self.flags), sure
         state[key] = value
 
