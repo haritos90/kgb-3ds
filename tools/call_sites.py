@@ -172,8 +172,9 @@ class Walk:
             if op.startswith("bx") and args == "lr" or "pc}" in args:
                 continue
             target = TARGET_RE.match(args) if op.startswith("b") else None
-            if target or CALL_RE.match(op):
-                self.passed[int(target.group(1), 16) if target else None].append(dict(state))
+            called = int(target.group(1), 16) if target else None
+            if CALL_RE.match(op) or target and called not in self.blocks:
+                self.passed[called].append(dict(state))
             if CALL_RE.match(op):
                 if op.startswith(("blx", "bx")) and args in REGS:
                     self.calls.append((addr, state[REGS[args]], state[0]))

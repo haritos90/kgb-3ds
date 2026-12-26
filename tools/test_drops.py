@@ -323,6 +323,9 @@ class Threads(unittest.TestCase):
         for why, use in again.items():
             self.assertEqual(maker(*one[:5], *use, *done), 16 + 16384, why)
         self.assertEqual(maker(*one[:5], "nop", *done), 16 + 64)
+        # A jump within the maker hands nothing on; one out of it does.
+        for jump, needed in (("b 100114 <next>", 64), ("bne 100114 <next>", 64), ("bne 100a00 <fill>", 16384)):
+            self.assertEqual(maker(*one[:4], jump, *one[4:]), 16 + needed, jump)
 
     def test_an_errors_drop_that_others_share_can_drop_any_object(self):
         # Merged with the drop of a box, it has that box's callers.
