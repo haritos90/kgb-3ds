@@ -101,7 +101,7 @@ class Frames(unittest.TestCase):
         for line in (
             "sub sp, sp, r3", "subs sp, sp, r3", "subne sp, sp, r3", "sub sp, sp, r3, lsl #2", "add sp, sp, r3", "sub sp, r2, r3", "rsb sp, r3, sp", "mov sp, r3", "movs sp, r3", "ldr sp, [r2]",
             "ldr sp, [sp], #4", "str r0, [sp, -r1]!", "sub sp, r3, #16", "bic sp, r3, #31", "and sp, sp, #-32", "ldm r3, {r4, sp}", "stmda sp!, {r4, lr}", "stmed sp!, {r4, lr}", "fstmdbx sp!, {d8}",
-            "ldmda sp!, {r4}", "msr CPSR_c, #19", "msr CPSR_fc, r0", "cps #19",
+            "ldmda sp!, {r4}", "msr CPSR_c, #19", "msr CPSR_fc, r0", "cps #19", "rfeia r0",
             # Below all that the function took.
             "sub sp, fp, #12",
         ):

@@ -236,10 +236,10 @@ class Values(unittest.TestCase):
 
     def test_two_opposite_loads_leave_no_value_of_before(self):
         self.assertEqual(kinds("ldr r1, [r4]", "ldrne r1, [r4, #12]", "ldreq r1, [r4, #16]", "blx r1"), [{METHOD}])
-        for between in ("cmp r0, #0", "movs r2, r3"):
-            self.assertEqual(kinds("ldr r1, [r4]", "ldrne r1, [r4, #12]", between, "ldreq r1, [r4, #16]", "blx r1"), [{METHOD, UNKNOWN}], between)
-        for second in ("ldrne", "ldrhi"):
-            self.assertEqual(kinds("ldr r1, [r4]", "ldrne r1, [r4, #12]", f"{second} r1, [r4, #16]", "blx r1"), [{METHOD, UNKNOWN}], second)
+        for between in ("cmp r0, #0", "movs r2, r3", "svc 0x00000017", "vmrs APSR_nzcv, fpscr"):
+            self.assertEqual(kinds("ldr r5, [r4]", "ldrne r5, [r4, #12]", between, "ldreq r5, [r4, #16]", "blx r5"), [{METHOD, UNKNOWN}], between)
+        for first, second in (("ne", "ne"), ("ne", "hi"), ("ge", "gt"), ("gt", "ge")):
+            self.assertEqual(kinds("ldr r1, [r4]", f"ldr{first} r1, [r4, #12]", f"ldr{second} r1, [r4, #16]", "blx r1"), [{METHOD, UNKNOWN}], second)
 
     def test_two_errors_may_share_one_call(self):
         shared = (

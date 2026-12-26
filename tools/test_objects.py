@@ -103,6 +103,10 @@ class Put(unittest.TestCase):
     def test_every_static_that_a_function_writes_counts(self):
         both = ("ldr r0, =a", "ldr r1, =on", "str r1, [r0]", "ldr r2, =b", "ldr r3, =other", "str r3, [r2]")
         self.assertEqual(self.put({"f": both}, a=(), b=()), [{"on"}, {"other"}])
+        # One store into either of two, and two into one.
+        either = ("ldr r0, =a", "cmp r3, #0", "ldrne r0, =b", "ldr r1, =on", "str r1, [r0]")
+        self.assertEqual(self.put({"f": either}, a=(), b=()), [{"on"}, {"on"}])
+        self.assertEqual(self.put({"f": ("ldr r0, =a", "ldr r1, =on", "str r1, [r0]", "ldr r1, =other", "str r1, [r0]")}, a=()), [{"on", "other"}])
 
     def test_what_comes_from_another_object_leads_where_that_does(self):
         for lines in (("ldr r1, [r1]",), ("ldr r1, [r1, #4]",), ("add r1, r1, #4",), ("ldr r1, [r1]", "ldr r1, [r1, #8]")):
@@ -123,6 +127,8 @@ class Put(unittest.TestCase):
         ):
             code = {"f": ("bx lr",)} | code
             self.assertEqual(self.put({"app": gives, **code}, a=(), b=("on",)), [{"on"} if is_put else set(), {"on"}], code)
+        for into, what in ((0, 3), (3, 0)):
+            self.assertEqual(self.put({"app": (f"ldr r{into}, =a", f"ldr r{what}, =on", "bl f"), "f": (f"str r{what}, [r{into}]",)}, a=()), [{"on"}])
         either = ("ldr r0, =a", "cmp r3, #0", "ldrne r0, =b", "ldr r1, =on", "bl f")
         self.assertEqual(self.put({"app": either, "f": ("str r1, [r0]",)}, a=(), b=()), [{"on"}, {"on"}])
         for name, is_copy in (("memcpy", True), ("memmove", True), ("__aeabi_memcpy4", True), ("memcmp", False)):

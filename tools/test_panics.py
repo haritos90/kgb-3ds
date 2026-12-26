@@ -271,6 +271,10 @@ class AfterPanic(unittest.TestCase):
         for size in (2000, 0):
             errors, _ = self.verdict(names=names, **base, other=(f"sub sp, sp, #{size}",))
             self.assertEqual((errors, self.threads["Standing"]), ([], 2048 + 16 + 8 + 32 + size))
+        # What it calls by itself counts beside them.
+        own = ("sub sp, sp, #32", "blx r3", "ldr r2, [pc, #0]", "blx r2", f".word 0x{AT['ctru']:08x}")
+        errors, _ = self.verdict(names=names, **(base | {"open": own}), other=("sub sp, sp, #8",))
+        self.assertEqual((errors, self.threads["Standing"]), ([], 2048 + 16 + 8 + 32 + 2000))
 
     def test_a_librarys_own_thread_is_held_to_the_stack_that_the_library_gives_it(self):
         names = {"files": "aptInit", "display": "threadCreate", "cleanup": "aptEventHandler", "open": stack_rules.THREAD_BASE[0]}

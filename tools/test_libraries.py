@@ -95,6 +95,9 @@ class Follows(unittest.TestCase):
             told = self.refuse(base | {"too": ("bl hook",), "app": (f"ldr r3, ={name}",)}, data)
             self.assertIn(f"{name} keeps one that is not followed", told)
         self.assertIn("nothing puts a function into first", self.refuse(HOOKS, data))
+        # One that hands on two of its arguments.
+        twice = {"on_to": ("mov r4, r2", "mov r1, r0", "bl hook", "mov r1, r4", "mov r0, r4", "bl hook"), "app": ("ldr r0, =on", "ldr r2, =other", "bl on_to")}
+        self.assertEqual(self.follow(HOOKS | {"on": ("bx lr",), "other": ("bx lr",)} | twice, data), {"on", "other"})
         # What stays of before a condition is not 0.
         self.assertIn("app keeps one", self.refuse(base | {"app": ("ldr r1, [sp]", "cmp r0, #0", "moveq r1, #0", "bl hook")}, data))
 
@@ -109,6 +112,10 @@ class Follows(unittest.TestCase):
             self.assertIn("g gives _fwalk_sglue one that is not followed", self.refuse(base | {"g": lines}, {"kept": ("on",)}, names=names), lines)
         self.assertIn("more than one function is named _fwalk_sglue", self.refuse(base | {"h": ("bx lr",)}, names=names | {"h": "_fwalk_sglue"}))
         self.assertIn("_fwalk_sglue is called through a pointer too", self.refuse(base | {"g": ("ldr r3, =f",)}, names=names))
+        found, at = program(base, names=names)
+        found.funcs[at["on"]].direct_calls.add(at["f"])
+        # The walk did not come by this call.
+        self.assertRaisesRegex(libraries.Unknown, "on gives _fwalk_sglue one", found.handed, "_fwalk_sglue", 1)
 
     def test_each_caller_of_a_pointer_is_known_with_all_that_fill_it(self):
         end = ("bx lr",)
@@ -197,6 +204,9 @@ class Follows(unittest.TestCase):
             self.assertEqual(self.follow(code, {static: ("read",)}, names={"f": name}), {"read"})
             self.assertIn(f"the program has no {static}", self.refuse(code, names={"f": name}))
             self.assertIn(f"{maker} makes others like {static}", self.refuse(code | {maker: end}, {static: ("read",)}, names={"f": name}))
+        for static, known in (("__sf", ("_fclose_r", "_fseeko_r", "__sflush_r", "__sfvwrite_r")), ("__global_locale", ("get_arg", "_svfprintf_r", "_vfiprintf_r", "_wcsnrtombs_l"))):
+            for name in known:
+                self.assertEqual(self.follow(code, {static: ("read",)}, names={"f": name}), {"read"}, name)
         for maker in ("_fmemopen_r", "_fopencookie_r", "_funopen_r", "internal_open_memstream_r"):
             self.assertIn(maker, self.refuse(code | {maker: end}, {"__sf": ("read",)}, names={"f": "_fclose_r"}))
         for maker in ("_duplocale_r", "_newlocale_r"):
@@ -206,6 +216,9 @@ class Follows(unittest.TestCase):
         code = {"f": ("ldr r3, [sp, #32]", "blx r3"), "app": ("ldr r3, =compare", "str r3, [sp]", "bl f"), "compare": ("bx lr",)}
         self.assertEqual(self.follow(code, names={"f": "bsearch"}), {"compare"})
         self.assertIn("app gives bsearch one that is not followed", self.refuse(code | {"app": ("bl f",)}, names={"f": "bsearch"}))
+        # The unwinder calls what stands in an exception as it is deleted.
+        code |= {"app": ("ldr r3, =compare", "str r3, [r0, #8]", "bl raises"), "raises": ("bx lr",)}
+        self.assertEqual(self.follow(code, names={"f": "_Unwind_DeleteException", "raises": "_Unwind_RaiseException"}), {"compare"})
 
     def test_a_function_that_is_kept_must_be_called_by_one_that_is_followed(self):
         end, names = ("bx lr",), {"app": "app::app", "to": "app::to"}
@@ -287,7 +300,8 @@ class Follows(unittest.TestCase):
         self.assertEqual((found.threads, found.errors), ({at["run"]: 4096}, []))
         self.assertEqual(program(code | {"f": ("ldr r0, =run", "mov r2, #4096", "b threadCreate")})[0].threads, {at["run"]: 4096})
         self.assertEqual(program(code, names={"f": "pthread_create"})[0].threads, {})
-        for lines in (("ldr r0, =run", "bl threadCreate"), ("ldr r0, =run", "mov r2, #0", "bl threadCreate"), ("mov r2, #4096", "bl threadCreate")):
+        self.assertEqual(program(code | {"f": ("ldr r0, =run", "mov r2, #4096", "movne r2, #8192", "bl threadCreate")})[0].threads, {at["run"]: 4096})
+        for lines in (("ldr r0, =run", "mov r2, #4096", "ldrne r2, [sp]", "bl threadCreate"), ("ldr r0, =run", "bl threadCreate"), ("ldr r0, =run", "mov r2, #0", "bl threadCreate"), ("mov r2, #4096", "bl threadCreate")):
             self.assertIn("it starts a thread that is not followed", self.refuse(code | {"f": lines}))
 
 
