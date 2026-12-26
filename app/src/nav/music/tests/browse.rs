@@ -474,3 +474,13 @@ fn playlists_follow_a_folder_rename_and_offer_remove_missing_after_deletes() {
     bench.app.music.quit();
     settled(&bench.app);
 }
+
+#[test]
+fn collected_songs_go_by_what_shows_of_their_file_names() {
+    let name = "\u{202E}gnoS\u{200B}.wav";
+    let bench = music("music-hidden-file-name", &[name]);
+    let tracks =
+        collect_tracks(bench.app.sd.as_ref(), "/music", &SongCache::default(), &AtomicBool::new(false), None, || {});
+    let path = format!("/music/{name}");
+    assert_eq!(tracks.iter().map(|track| (&*track.title, &*track.path)).collect::<Vec<_>>(), [("gnoS", &*path)]);
+}

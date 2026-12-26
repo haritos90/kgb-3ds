@@ -12,7 +12,8 @@ use server::music::folder::{COUNT_DEPTH_MAX, cmp_natural};
 use server::music::player::Command;
 use server::music::queue::Track;
 use server::music::resume::ResumeSource;
-use server::paths::{join, stem};
+use server::music::tags::title_or_name;
+use server::paths::join;
 use server::period::SLOW_LISTING;
 use server::platform::{Entry, Fs};
 
@@ -67,12 +68,12 @@ impl Launch {
 /// Builds a `Track` from cached tags or filename stem.
 pub(super) fn track_from_cache(cache: &SongCache, path: &str, name: &str, size: u64, modified: u64) -> Track {
     if let Some(Cached::Song { tags, format }) = cache.find(path, size, modified) {
-        let title = if tags.title.is_empty() { stem(name).to_string() } else { tags.title };
+        let title = title_or_name(tags.title, name);
         let detail =
             [tags.artist, tags.album].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(JOINER);
         return Track { path: path.to_string(), title, detail, millis: format.millis() };
     }
-    Track { path: path.to_string(), title: stem(name).to_string(), detail: String::new(), millis: None }
+    Track { path: path.to_string(), title: title_or_name(String::new(), name), detail: String::new(), millis: None }
 }
 
 /// Collects playable tracks under `root`, bounded by depth and count.
@@ -191,7 +192,7 @@ pub(super) fn sort_folder_entries(path: &str, files: Vec<Entry>, cache: &SongCac
         let (album, disc, number, item) = match cache.find(&full, entry.size, entry.mtime.unwrap_or(0)) {
             Some(Cached::Unplayable { format }) if format == codec.name() => continue,
             Some(Cached::Song { tags, format }) if format.codec == codec => {
-                let title = if tags.title.is_empty() { stem(&entry.name).to_string() } else { tags.title };
+                let title = title_or_name(tags.title, &entry.name);
                 let detail = [tags.artist.as_str(), tags.album.as_str()]
                     .into_iter()
                     .filter(|part| !part.is_empty())
@@ -203,7 +204,12 @@ pub(super) fn sort_folder_entries(path: &str, files: Vec<Entry>, cache: &SongCac
                 String::new(),
                 None,
                 None,
-                Track { path: full, title: stem(&entry.name).to_string(), detail: String::new(), millis: None },
+                Track {
+                    path: full,
+                    title: title_or_name(String::new(), &entry.name),
+                    detail: String::new(),
+                    millis: None,
+                },
             ),
         };
         local.push(CollectedSong { album, disc, track: number, name: entry.name, item });

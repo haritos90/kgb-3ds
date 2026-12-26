@@ -16,11 +16,11 @@ use std::sync::{Mutex, MutexGuard};
 
 use super::cache::{Cache as SongCache, Cached};
 use super::queue::Track;
-use super::tags::visible;
+use super::tags::{title_or_name, visible};
 use crate::card::{self, dirs};
 use crate::failure::{Failure, Fault};
 use crate::lock::LockExt;
-use crate::paths::{self, stem};
+use crate::paths;
 use crate::platform::Fs;
 use crate::state::{Note, State};
 use crate::storage::PLAYLISTS_FILE;
@@ -470,12 +470,12 @@ impl Playlists {
 pub fn hydrate_track(path: &str, cache: &SongCache) -> Track {
     let name = paths::name(path);
     if let Some(Cached::Song { tags, format }) = cache.peek(path) {
-        let title = if tags.title.is_empty() { stem(name).to_string() } else { tags.title };
+        let title = title_or_name(tags.title, name);
         let detail =
             [tags.artist, tags.album].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(JOINER);
         return Track { path: path.to_string(), title, detail, millis: format.millis() };
     }
-    Track { path: path.to_string(), title: stem(name).to_string(), detail: String::new(), millis: None }
+    Track { path: path.to_string(), title: title_or_name(String::new(), name), detail: String::new(), millis: None }
 }
 
 /// Case-folded key matching FAT32 path comparison.

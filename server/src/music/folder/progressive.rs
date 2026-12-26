@@ -9,8 +9,9 @@ use crate::card::FOLDER_ENTRIES_MAX;
 use crate::music::cache::{Cache as SongCache, Cached};
 use crate::music::decode::probe;
 use crate::music::queue::Track;
+use crate::music::tags::title_or_name;
 use crate::music::{Codec, Kind};
-use crate::paths::{join, stem};
+use crate::paths::join;
 use crate::period::ENRICH_BATCH_BUDGET;
 use crate::platform::{Entry, Fs};
 
@@ -55,7 +56,7 @@ fn subfolder_from_cache(name: String, path: &str, dirs: &DirStatsCache) -> Subfo
 
 /// Builds an unprobed song row playable immediately on A.
 fn unprobed_song(path: String, entry: Entry, codec: Codec) -> Song {
-    let title = stem(&entry.name).to_string();
+    let title = title_or_name(String::new(), &entry.name);
     let track = Track { path, title, detail: String::new(), millis: None };
     Song {
         name: entry.name,

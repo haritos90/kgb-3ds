@@ -14,9 +14,9 @@ use super::Format;
 use super::cache::{Cache as SongCache, Cached};
 use super::folder::COUNT_DEPTH_MAX;
 use super::queue::Track;
-use super::tags::Tags;
+use super::tags::{Tags, title_or_name};
 use crate::card::FOLDER_ENTRIES_MAX;
-use crate::paths::{self, stem};
+use crate::paths;
 
 /// Between a song's artist and album in `Track::detail`.
 const JOINER: &str = " · ";
@@ -109,7 +109,7 @@ pub fn song_from_cache(path: &str, cache: &SongCache) -> LibrarySong {
     if let Some(Cached::Song { tags, format }) = cache.peek(path) {
         return make_song(path, name, 0, tags, Some(format));
     }
-    let title = stem(&name).to_string();
+    let title = title_or_name(String::new(), &name);
     LibrarySong {
         name,
         size: 0,
@@ -125,7 +125,7 @@ pub fn song_from_cache(path: &str, cache: &SongCache) -> LibrarySong {
 
 /// Builds a `LibrarySong` from file metadata and tags.
 pub(super) fn make_song(path: &str, name: String, size: u64, tags: Tags, format: Option<Format>) -> LibrarySong {
-    let title = if tags.title.is_empty() { stem(&name).to_string() } else { tags.title };
+    let title = title_or_name(tags.title, &name);
     let detail = [tags.artist.as_str(), tags.album.as_str()]
         .into_iter()
         .filter(|part| !part.is_empty())

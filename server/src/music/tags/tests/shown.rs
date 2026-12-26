@@ -1,12 +1,17 @@
 //! Texts from songs and cards, as screens show them.
 
+use std::sync::atomic::AtomicBool;
+
 use super::*;
+use crate::browse::DirStatsCache;
 use crate::music::cache::{Cache, Cached};
 use crate::music::decode::vorbis_comments;
+use crate::music::folder::{build_song, read_shallow};
 use crate::music::library::song_from_cache;
-use crate::music::playlists::Playlists;
-use crate::music::tests::card;
+use crate::music::playlists::{Playlists, hydrate_track};
+use crate::music::tests::{card, put, wav};
 use crate::music::{Codec, Format};
+use crate::platform::Fs;
 
 const PATH: &str = "/music/tide.ogg";
 
@@ -66,4 +71,28 @@ fn a_playlist_is_named_by_what_shows_and_none_saved_is_lost() {
     lists.create("\u{202E}Road\u{200B}", &[]).unwrap();
     assert_eq!(lists.briefs()[1].name, "Road");
     assert!(lists.create("\u{200B}", &[]).is_err() && lists.create("Ro\u{AD}ad", &[]).is_err());
+}
+
+#[test]
+fn a_song_without_a_title_goes_by_what_shows_of_its_file_name() {
+    let (fs, cache, dirs) = (card("tags-named-files"), Cache::default(), DirStatsCache::default());
+    let names = [("\u{202E}gnoS\u{200B}.wav", "gnoS"), ("Ti\u{AD}de.wav", "Tide"), ("Été.wav", "Été")];
+    for (name, _) in names {
+        put(&fs, &format!("/music/{name}"), &wav(&[7; 800], 8000, 1, &[]));
+    }
+    let listed = read_shallow(&fs, "/music", &cache, &dirs, &AtomicBool::new(false), &|| false).unwrap();
+    let listed = listed.listing.songs;
+    for (name, title) in names {
+        let path = format!("/music/{name}");
+        let row = listed.iter().find(|song| song.name == name).expect("the song under its own name");
+        let format = Format { codec: Codec::Wav, rate: 8000, channels: 1, kbps: 128, frames: None };
+        let read = build_song(&path, fs.stat(&path).unwrap(), Tags::default(), format);
+        let mut titles = vec![row.track.title.clone(), read.track.title];
+        titles.extend([song_from_cache(&path, &cache).track.title, hydrate_track(&path, &cache).title]);
+        cache.put(path.clone(), 1, 1, cached(""));
+        titles.extend([song_from_cache(&path, &cache).track.title, hydrate_track(&path, &cache).title]);
+        assert!(titles.iter().all(|shown| shown == title), "{titles:?}");
+        assert_eq!((&row.track.path, &hydrate_track(&path, &cache).path), (&path, &path));
+    }
+    assert_eq!(song_from_cache("/music/\u{200B}.wav", &cache).track.title, "\u{200B}");
 }

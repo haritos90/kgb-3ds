@@ -4,10 +4,9 @@ mod progressive;
 mod sort;
 
 use super::queue::Track;
-use super::tags::Tags;
+use super::tags::{Tags, title_or_name};
 use super::{Codec, Format, Kind};
 pub use crate::browse::COUNT_DEPTH_MAX;
-use crate::paths::stem;
 use crate::platform::Entry;
 
 pub use self::progressive::{ShallowRead, SongProbe, SongProbed, probe_batch, read_shallow};
@@ -168,7 +167,7 @@ pub(super) fn is_row(entry: &Entry) -> bool {
 
 /// Builds a playable row from probed `tags` and `format`.
 pub(super) fn build_song(path: &str, entry: Entry, tags: Tags, format: Format) -> Song {
-    let title = if tags.title.is_empty() { stem(&entry.name).to_string() } else { tags.title };
+    let title = title_or_name(tags.title, &entry.name);
     let named = [tags.artist.as_str(), tags.album.as_str()].into_iter().filter(|part| !part.is_empty());
     let detail = named.collect::<Vec<_>>().join(JOINER);
     let track = Track { path: path.to_string(), title, detail, millis: format.millis() };

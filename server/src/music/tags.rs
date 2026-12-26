@@ -116,6 +116,16 @@ pub(super) fn clean_text(text: &str) -> String {
     visible(text, TEXT_MAX_CHARS)
 }
 
+/// The tag's title, else what shows of the file's name.
+pub fn title_or_name(title: String, name: &str) -> String {
+    if !title.is_empty() {
+        return title;
+    }
+    let stem = crate::paths::stem(name);
+    let shown = visible(stem, usize::MAX);
+    if shown.is_empty() { stem.to_string() } else { shown }
+}
+
 /// "3" or "3/12" as 3.
 pub(super) fn leading_number(text: &str) -> Option<u32> {
     text.split('/').next()?.trim().parse().ok().filter(|&n| n > 0)
