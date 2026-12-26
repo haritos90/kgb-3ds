@@ -1,4 +1,4 @@
-//! Sound for tests: songs, and output that never plays on.
+//! Sound for tests: songs, and output that plays when told.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -22,6 +22,8 @@ pub struct State {
     pub opens: AtomicUsize,
     pub live: Arc<AtomicUsize>,
     pub panic_once: AtomicBool,
+    /// Whatever is queued has been heard at once.
+    pub plays_on: Arc<AtomicBool>,
     pub clear_gate: Arc<Gate>,
     pub open_gate: Arc<Gate>,
 }
@@ -34,6 +36,7 @@ impl Default for State {
             opens: AtomicUsize::new(0),
             live: Arc::default(),
             panic_once: AtomicBool::new(false),
+            plays_on: Arc::default(),
             clear_gate: Arc::new(Gate::open()),
             open_gate: Arc::new(Gate::open()),
         }
@@ -45,7 +48,13 @@ impl State {
         self.open_gate.pass();
         self.opens.fetch_add(1, Ordering::AcqRel);
         assert!(!self.panic_once.swap(false, Ordering::AcqRel), "simulated sound panic");
-        Box::new(Tracked::new(self.live.clone(), self.clear_gate.clone()))
+        self.live.fetch_add(1, Ordering::AcqRel);
+        Box::new(Tracked {
+            block: vec![[0; 2]; BLOCK_FRAMES],
+            live: self.live.clone(),
+            plays_on: self.plays_on.clone(),
+            clear_gate: self.clear_gate.clone(),
+        })
     }
 }
 
@@ -53,14 +62,8 @@ impl State {
 pub struct Tracked {
     block: Vec<Frame>,
     live: Arc<AtomicUsize>,
+    plays_on: Arc<AtomicBool>,
     clear_gate: Arc<Gate>,
-}
-
-impl Tracked {
-    pub fn new(live: Arc<AtomicUsize>, clear_gate: Arc<Gate>) -> Tracked {
-        live.fetch_add(1, Ordering::AcqRel);
-        Tracked { block: vec![[0; 2]; BLOCK_FRAMES], live, clear_gate }
-    }
 }
 
 impl Drop for Tracked {
@@ -79,7 +82,7 @@ impl Output for Tracked {
     }
 
     fn is_done(&self, _: usize) -> bool {
-        false
+        self.plays_on.load(Ordering::Acquire)
     }
 
     fn heard(&self) -> usize {

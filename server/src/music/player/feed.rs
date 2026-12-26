@@ -42,7 +42,7 @@ impl Player {
         }
         let Some((round, place)) = self.queue.as_ref().map(|queue| (queue.round(), queue.place().0)) else { return };
         self.feed = self.open_from(round, place, direction, fs);
-        let Some(feed) = self.feed.as_mut() else { return self.stop(out) };
+        let Some(feed) = self.feed.as_mut() else { return self.stop() };
         let frame = target_of(*feed);
         if frame > 0 {
             let codec = feed.format.codec;
@@ -222,7 +222,7 @@ impl Player {
         self.fill(fs, out);
         self.sync_playing();
         if self.feed.is_none() && self.ring.is_empty() {
-            self.stop(out);
+            self.stop();
         }
     }
 

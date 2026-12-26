@@ -2,7 +2,7 @@
 
 use std::io;
 use std::sync::{Condvar, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::Frame;
 use super::player::{Command, Event, Output, Player, Start, Status, View};
@@ -20,6 +20,8 @@ struct Inner {
     is_done: bool,
     /// Why sound did not start.
     refusal: Option<Fault>,
+    /// Since when the output closes, while it does.
+    closing: Option<Instant>,
     /// Commands sent, and those a turn has applied.
     sent: u64,
     applied: u64,
@@ -94,6 +96,11 @@ impl Link {
         Snapshot { view: inner.view.clone(), has_queued: inner.applied < inner.sent, applied: inner.applied }
     }
 
+    /// Since when sound's service closes, while it does.
+    pub fn closing_since(&self) -> Option<Instant> {
+        self.inner.locked().closing
+    }
+
     pub fn take_events(&self) -> Vec<Event> {
         std::mem::take(&mut self.inner.locked().events)
     }
@@ -144,6 +151,9 @@ impl Link {
             player.apply(command, fs, out);
         }
         player.step(fs, out);
+        if player.status() == Status::Stopped {
+            out.clear();
+        }
         self.publish(player.view(out), player.take_events(), sent)
     }
 
@@ -205,27 +215,37 @@ impl Link {
                     None => player.apply(command, fs, &mut Silent),
                 }
                 if player.status() == Status::Stopped {
-                    release_output(&mut out, &mut player);
+                    self.close(&mut out, &mut player);
                 }
             }
-            let view = match out.as_deref_mut() {
-                Some(active) => {
-                    player.step(fs, active);
-                    let view = player.view(active);
-                    if player.status() == Status::Stopped {
-                        release_output(&mut out, &mut player);
-                    }
-                    view
-                }
-                None => player.view(&Silent),
-            };
+            if let Some(active) = out.as_deref_mut() {
+                player.step(fs, active);
+            }
+            if player.status() == Status::Stopped {
+                self.close(&mut out, &mut player);
+            }
+            let view = player.view(out.as_deref().unwrap_or(&Silent));
             if !self.publish(view, player.take_events(), sent) {
                 break;
             }
             self.rest(&player);
         }
-        release_output(&mut out, &mut player);
+        self.close(&mut out, &mut player);
         self.end(None);
+    }
+
+    /// Shows the view first: closing may hang.
+    fn close(&self, out: &mut Option<Box<dyn Output>>, player: &mut Player) {
+        let Some(mut old) = out.take() else { return };
+        let view = player.view(&Silent);
+        {
+            let mut inner = self.inner.locked();
+            (inner.view, inner.closing) = (view, Some(Instant::now()));
+        }
+        old.clear();
+        drop(old);
+        player.output_reset();
+        self.inner.locked().closing = None;
     }
 
     /// Sound could not start: `cause` says why.
@@ -248,14 +268,6 @@ impl Link {
         (inner.refusal, inner.is_done) = (refusal, true);
         drop(inner);
         self.wake.notify_all();
-    }
-}
-
-fn release_output(out: &mut Option<Box<dyn Output>>, player: &mut Player) {
-    if let Some(mut old) = out.take() {
-        old.clear();
-        drop(old);
-        player.output_reset();
     }
 }
 

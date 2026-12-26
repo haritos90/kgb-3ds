@@ -209,7 +209,7 @@ impl Player {
                 self.prefs.repeat = next;
                 self.reorder(fs, out, |queue| queue.set_repeat(next));
             }
-            Command::Stop => self.stop(out),
+            Command::Stop => self.stop(),
             Command::Lid { is_closed, has_headphones } => self.apply_lid(is_closed, has_headphones, out),
             Command::Suspend => {
                 if self.status == Status::Playing {
@@ -264,7 +264,7 @@ impl Player {
         }
         match self.queue.as_mut().and_then(Queue::advance_skip) {
             Some(place) => self.start_at(place, Step::Forward, fs, out),
-            None if self.queue.is_some() => self.stop(out),
+            None if self.queue.is_some() => self.stop(),
             None => {}
         }
     }
@@ -316,8 +316,10 @@ impl Player {
         self.is_primed = false;
     }
 
-    pub(super) fn stop(&mut self, out: &mut dyn Output) {
-        self.drop_sound(out);
+    /// Ends the list; its caller closes the output.
+    pub(super) fn stop(&mut self) {
+        self.ring.clear();
+        self.is_primed = false;
         self.feed = None;
         self.open_track = None;
         self.decoders.close_all();
@@ -325,7 +327,7 @@ impl Player {
         self.heard = None;
         self.rate = None;
         self.needs_fade = false;
-        self.set_status(Status::Stopped, out);
+        self.status = Status::Stopped;
     }
 
     /// The song and frame the ears are at now.

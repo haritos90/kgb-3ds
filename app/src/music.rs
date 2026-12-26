@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 #[cfg(test)]
 use std::time::Duration;
+use std::time::Instant;
 
 use server::config::{MAX_MUSIC_VOLUME, Settings};
 use server::failure::Fault;
@@ -21,6 +22,7 @@ use server::platform::Worker;
 use server::state::Note;
 
 use crate::app::App;
+use crate::period::CHANGE_WAIT;
 
 #[derive(Default)]
 struct Inner {
@@ -122,10 +124,12 @@ impl Music {
     }
 
     /// Whether a song plays, or sound's service opens or closes.
-    pub fn keeps_awake(&self) -> bool {
+    pub fn keeps_awake(&self, now: Instant) -> bool {
         let inner = self.inner.locked();
-        let is_changing = inner.priming_seq.is_some() || inner.stop_seq.is_some();
-        inner.view.keeps_awake() || is_changing && inner.suspend_seq.is_none()
+        let closing = inner.link.as_ref().and_then(|link| link.closing_since());
+        let is_changing = inner.priming_seq.is_some() || inner.stop_seq.is_some() || closing.is_some();
+        let is_late = closing.is_some_and(|since| now.saturating_duration_since(since) >= CHANGE_WAIT);
+        inner.view.keeps_awake() || is_changing && !is_late && inner.suspend_seq.is_none()
     }
 
     /// Lock-free flag true while sound is playing or priming.
