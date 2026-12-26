@@ -1,6 +1,6 @@
 //! Active writers, paused uploads and abandoned part files.
 
-use std::net::{IpAddr, Shutdown, TcpStream};
+use std::net::{IpAddr, TcpStream};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -133,13 +133,6 @@ impl HeldPart {
             return Err(Failure::ResumeMismatch);
         }
         Ok(())
-    }
-}
-
-/// Ends a stalled writer's connection so its claim drops.
-pub(super) fn end_writer(stream: Option<&Arc<TcpStream>>) {
-    if let Some(stream) = stream {
-        let _ = stream.shutdown(Shutdown::Both);
     }
 }
 

@@ -6,7 +6,7 @@ use super::*;
 use crate::config::Settings;
 use crate::period::HELD_UPLOAD_GRACE;
 use crate::tests::joined;
-use crate::tests::waiting::{LONG, at_once};
+use crate::tests::waiting::{LONG, PATIENCE, at_once};
 
 const PEER: IpAddr = IpAddr::V4(Ipv4Addr::new(192, 168, 1, 20));
 const OTHER_PEER: IpAddr = IpAddr::V4(Ipv4Addr::new(192, 168, 1, 21));
@@ -42,6 +42,24 @@ fn a_non_stream_claim_is_never_taken_over() {
     assert!(at_once(|| state.claim_within("/d/Notes.txt", None, Some(LONG))).is_none());
     drop(claim);
     assert!(state.claim("/d/Notes.txt", None, true).is_some());
+}
+
+#[test]
+#[expect(clippy::disallowed_methods, reason = "host test spawns helper thread")]
+fn a_stalled_writer_is_cut_and_its_path_taken() {
+    let (state, (mut client, served)) = (State::new(Settings::default()), joined());
+    client.set_read_timeout(Some(PATIENCE)).unwrap();
+    let stalled = state.claim("/d/Notes.txt", Some(Arc::new(served)), false).unwrap();
+    std::thread::scope(|scope| {
+        let cut = scope.spawn(move || {
+            let read = client.read(&mut [0]).ok();
+            // Its request ends with the connection.
+            drop(stalled);
+            read
+        });
+        assert!(at_once(|| state.claim_within("/d/Notes.txt", None, Some(LONG))).is_some());
+        assert_eq!(cut.join().unwrap(), Some(0));
+    });
 }
 
 #[test]

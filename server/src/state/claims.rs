@@ -1,7 +1,7 @@
 //! Upload paths held by one writer or paused upload.
 
-use std::net::{IpAddr, TcpStream};
-use std::sync::Arc;
+use std::net::{IpAddr, Shutdown, TcpStream};
+use std::sync::{Arc, MutexGuard};
 use std::time::{Duration, Instant};
 
 mod parts;
@@ -14,9 +14,7 @@ use crate::period::{UPLOAD_TAKEOVER_POLL, UPLOAD_TAKEOVER_TIMEOUT};
 use crate::platform::Fs;
 pub(super) use parts::PartList;
 pub(super) use store::Claims;
-use store::{
-    HeldPart, MAX_HELD_PARTS, Picked, Writer, can_takeover, edit_part, end_writer, overlaps, pick_held, upload_part,
-};
+use store::{HeldPart, MAX_HELD_PARTS, Picked, Writer, can_takeover, edit_part, overlaps, pick_held, upload_part};
 
 /// Prefix for package install claims; no card path starts so.
 const INSTALL_PREFIX: &str = "install/";
@@ -128,15 +126,19 @@ impl UploadClaim {
 
 impl Drop for UploadClaim {
     fn drop(&mut self) {
+        let ended;
         {
             let mut claims = self.state.claims.locked();
-            claims.writers.retain(|w| w.path != self.path);
+            let ours = claims.writers.iter().position(|w| w.path == self.path);
+            ended = ours.map(|at| claims.writers.remove(at));
             let now = Instant::now();
             if let Some(part) = claims.parts.iter_mut().find(|part| part.path == self.path) {
                 part.since = now;
             }
         }
         self.state.released.notify_all();
+        // Its stream may close here, which may take long.
+        drop(ended);
     }
 }
 
@@ -167,6 +169,16 @@ impl State {
         self.claim_within(path, stream, is_takeover.then_some(UPLOAD_TAKEOVER_TIMEOUT))
     }
 
+    /// Cuts a stalled writer, then waits a little for `path`.
+    fn end_writer(&self, stream: Option<Arc<TcpStream>>, path: &str) -> MutexGuard<'_, Claims> {
+        // It may take long; the screen thread wants the lock.
+        if let Some(stream) = stream {
+            let _ = stream.shutdown(Shutdown::Both);
+        }
+        let is_written = |claims: &mut Claims| claims.writers.iter().any(|w| overlaps(&w.path, path));
+        self.released.wait_timeout_while_locked(self.claims.locked(), UPLOAD_TAKEOVER_POLL, is_written)
+    }
+
     /// As `claim`; a takeover waits at most its limit.
     #[optimize(size)]
     fn claim_within(
@@ -191,8 +203,9 @@ impl State {
                 }
                 return None;
             }
-            end_writer(w.stream.as_ref());
-            claims = self.released.wait_timeout_locked(claims, UPLOAD_TAKEOVER_POLL);
+            let stream = w.stream.clone();
+            drop(claims);
+            claims = self.end_writer(stream, path);
             wake |= claims.purge_expired(Instant::now());
         }
         let blocked =
@@ -235,8 +248,9 @@ impl State {
                 }
                 return Err(ask.conflict());
             }
-            end_writer(w.stream.as_ref());
-            claims = self.released.wait_timeout_locked(claims, UPLOAD_TAKEOVER_POLL);
+            let stream = w.stream.clone();
+            drop(claims);
+            claims = self.end_writer(stream, path);
             wake |= claims.purge_expired(Instant::now());
         }
         if claims.conflicts_other(path, spare.as_deref()) {
