@@ -1,7 +1,4 @@
-"""The stack that a panic needs on top of the code that panicked.
-
-Not counted: the formatters of the panic's own message, which any code can choose.
-"""
+"""The stack that a panic needs on top of the code that panicked."""
 
 import functools
 import re
@@ -18,8 +15,8 @@ class After:
 
     def __init__(self, funcs, names, frames, calls, direct, elf, tables, reached, worst_stack):
         self.funcs, self.names, self.frames, self.calls, self.direct, self.elf = funcs, names, frames, calls, direct, elf
-        self.reached, self.worst_stack = reached, worst_stack
-        self.alone = {}
+        self.tables, self.reached, self.worst_stack = tables, reached, worst_stack
+        self.known_calls, self.messages, self.alone = {}, {}, {}
         self.drops = {0, *funcs}
         self.by_name = {names[addr]: addr for addr in funcs}
         self.personalities = {self.by_name[name] for name in stack_rules.PERSONALITIES if name in self.by_name}
@@ -28,7 +25,7 @@ class After:
 
     def errors(self):
         """What the rules name and the file does not hold, or holds besides."""
-        wanted = (stack_rules.PANIC_HUB, stack_rules.KEEP, stack_rules.IS_SCREEN, *stack_rules.HOOKS, *stack_rules.PERSONALITIES)
+        wanted = (stack_rules.PANIC_HUB, stack_rules.KEEP, stack_rules.IS_SCREEN, *stack_rules.HOOKS, *stack_rules.PERSONALITIES, *stack_rules.WRITERS)
         gone = [f"after a panic, a name matches nothing: {name}" for name in wanted if name not in self.by_name]
         others = set(self.hooks.values()) - {f"<{hook}{stack_rules.HOOK_SHIM}" for hook in stack_rules.HOOKS}
         return gone + [f"a panic hook that the check does not follow: {name}" for name in sorted(others)]
@@ -47,21 +44,34 @@ class After:
         words = {word for addr in addrs for word in self.funcs[addr].words.values()}
         return set().union(*({word} if word in self.funcs else self.methods(word) for word in words))
 
-    def is_handed(self, addr):
-        """Whether each pointer that `addr` calls is a method of the object it was handed first."""
-        walk = call_sites.Walk(self.funcs[addr].code, self.funcs[addr].words)
-        table = ("load", walk.ids.get(("entry", addr, 0)), 4)
+    def is_formatter(self, addr):
+        return stack_rules.FORMATTER_RE.search(self.names[addr]) is not None
+
+    def is_handed(self, addr, reg):
+        """Whether each pointer that `addr` calls is a method of the object it was handed in `reg`."""
+        code = self.funcs[addr].code
+        walk = call_sites.Walk(code, self.funcs[addr].words)
+        objects = {("entry", place, reg) for place in untouched(walk, code, reg)}
         targets = walk.sources(target for _, target, _ in walk.calls)
-        return all(what == "load" and walk.sources([of]) == {table} for what, of, *_ in targets)
+        if any(what != "load" for what, *_ in targets):
+            return False
+        tables = walk.sources(of for _, of, *_ in targets)
+        return all(what == "load" and rest == [4] and walk.sources([of]) <= objects for what, of, *rest in tables)
 
     def called(self, addr):
         """What `addr` calls, but for pointers told by who holds them."""
+        if addr in self.known_calls:
+            return self.known_calls[addr]
         name = self.names[addr]
-        is_known = name in (stack_rules.HOOK, stack_rules.KEEP) and self.is_handed(addr)
+        is_known = name in stack_rules.WRITERS or (
+            self.funcs[addr].has_pointer_call
+            and (name in (stack_rules.HOOK, stack_rules.KEEP) and self.is_handed(addr, 0) or self.is_formatter(addr) and self.is_handed(addr, 1))
+        )
         found = self.direct[addr] if is_known else self.calls[addr]
         if name.startswith(stack_rules.UNWINDER) and self.funcs[addr].has_pointer_call:
             found = found | self.personalities
-        return {to for to in found if to in self.frames and not self.names[to].startswith(stack_rules.LAST)}
+        self.known_calls[addr] = {to for to in found if to in self.frames and not self.names[to].startswith(stack_rules.LAST)}
+        return self.known_calls[addr]
 
     def need(self, root, given, first=None):
         """The deepest path from `root`, a pointer going to what the path holds or is given.
@@ -152,25 +162,51 @@ class After:
             return "no" if (op, args) == ("cmp", "r0, #0") else known if 0 not in call_sites.changed(op, args) else ""
         return "" if call_sites.SETS_FLAGS_RE.match(op) else known
 
+    def formatters(self, label):
+        """Every formatter that the code of the thread `label` holds, or that an error kept elsewhere can."""
+        found = self.held(self.reached[label])
+        for table in self.tables:
+            # An error is formatted both ways, its table's first two methods.
+            both = {self.elf.read_u32(table + at) for at in (12, 16)}
+            if both <= self.funcs.keys() and any(map(self.is_formatter, both)):
+                found |= self.methods(table)
+        return frozenset(filter(self.is_formatter, found))
+
     @functools.cached_property
     def common(self):
-        """The hook, the hook on the screen's thread, and the deepest that std calls besides."""
+        """What a panic's payload runs, the hook, the hook on the screen's thread, and the deepest that std calls besides."""
         payloads = self.held(addr for addr in self.funcs if self.hub in self.direct[addr])
         # The hook is handed what a payload's methods give.
         given, off = self.held(payloads), self.off_screen()
         screen = self.need(self.hook, given.union(*map(self.methods, self.hooks)))
         hook = screen if off is None else self.need(self.hook, given, off)
-        return hook, screen, max(self.need(addr, payloads) for addr in self.called(self.hub) | payloads)
+        return payloads, hook, screen, max(self.need(addr, payloads) for addr in self.called(self.hub) | payloads)
 
     def parts(self, label):
         """What a panic runs on the thread `label`, one after another: the bytes and the path of each part."""
-        hook, screen, std = self.common
-        starts = self.starts(label)
+        payloads, hook, screen, std = self.common
+        held, starts = self.formatters(label), self.starts(label)
+        if held not in self.messages:
+            self.messages[held] = max(self.need(addr, held) for addr in payloads)
         for addr in starts - self.alone.keys():
             self.alone[addr] = self.need(addr, set())
         entry, way = self.entry(starts)
-        hook, std = ((entry + need, [*way, *path]) for need, path in (screen if label == "Main" else hook, std))
-        return hook, max(std, *map(self.alone.get, starts))
+        parts = self.messages[held], screen if label == "Main" else hook, std
+        message, hook, std = ((entry + need, [*way, *path]) for need, path in parts)
+        return message, hook, max(std, *map(self.alone.get, starts))
+
+
+def untouched(walk, code, reg):
+    """Where the register `reg` holds what was handed over: at the start, and at each case of the only switch."""
+    start = code[0][0]
+    switches = [i for i, (_, op, args) in enumerate(code) if PC in call_sites.changed(op, args) and not op.startswith(("pop", "ldm"))]
+    if len(switches) != 1:
+        return {start}
+    before, after = code[: switches[0]], code[switches[0] :]
+    jumps = [call_sites.TARGET_RE.match(args) for _, op, args in after if call_sites.JUMP_RE.match(op)]
+    back = {int(to.group(1), 16) for to in jumps if to} | walk.unseen - {start}
+    is_changed = any(reg in call_sites.changed(op, args) or call_sites.CALL_RE.match(op) for _, op, args in before)
+    return {start} if is_changed or any(start <= to <= after[0][0] for to in back) else walk.unseen
 
 
 def check(after, budgets, max_ratio):
@@ -182,15 +218,15 @@ def check(after, budgets, max_ratio):
     free = {label: budget - int(budget * max_ratio) for label, budget in budgets.items()}
     parts = {label: after.parts(label) for label in free}
     for label, each in parts.items():
-        for what, (need, way) in zip(("the panic hook", "the rest of std after a panic"), each, strict=True):
+        for what, (need, way) in zip(("the message of a panic", "the panic hook", "the rest of std after a panic"), each, strict=True):
             if need > free[label]:
                 path = " > ".join(f"{name[:70]}={size}B" for name, size in way if size)
                 errors.append(f"{what} needs {need} B, more than the {free[label]} B that {label} keeps free: {path}")
     most = {label: max(need for need, _ in each) for label, each in parts.items()}
     least = min(most, key=lambda label: free[label] - most[label])
-    hook, std = (need for need, _ in parts[least])
+    message, hook, std = (need for need, _ in parts[least])
     return errors, (
-        f"check_stacks: after a panic: {hook} B for the hook, then {std} B for the rest of std; "
+        f"check_stacks: after a panic: {message} B to format its message, then {hook} B for the hook, then {std} B for the rest of std; "
         f"at most {most[least]} B of the {free[least]} B that {least} keeps free, {free[least] - most[least]} B left; "
         f"on the screen's thread {most['Main']} B of {free['Main']} B"
     )

@@ -22,6 +22,9 @@ IS_SCREEN = "app::crash::is_screen"
 # The unwinder's pointers go to these alone; the file's tables name them.
 UNWINDER = ("_Unwind_", "__gnu_Unwind_", "unwind_phase2")
 PERSONALITIES = ("rust_eh_personality", "__aeabi_unwind_cpp_pr0", "__aeabi_unwind_cpp_pr1", "__aeabi_unwind_cpp_pr2")
+# A formatter is handed its writer second; these write on to the writer they hold.
+FORMATTER_RE = re.compile(r" as core::fmt::\w+>::fmt$")
+WRITERS = ("<server::dav::props::Escaped as core::fmt::Write>::write_str",)
 # Each ends the app, without a hook.
 ENDS = ("alloc::alloc::handle_alloc_error", "std::process::abort")
 # So does a second panic: after the first, nothing of these counts.

@@ -26,11 +26,12 @@ NAMES = {
     "hook": stack_rules.HOOK, "keep": stack_rules.KEEP, "is_screen": stack_rules.IS_SCREEN, "light": "app::plat::led::clear",
     "ctru": stack_rules.HOOKS[1], "default": stack_rules.HOOKS[2], **{f"shim{i}": f"<{hook}{stack_rules.HOOK_SHIM}" for i, hook in enumerate(stack_rules.HOOKS)},
     "open": "app::plat::bare::open", "files": "<app::plat::fs::Archive as server::platform::fs::Fs>::open", "other": "server::x::f", "drop": "core::ptr::drop_glue::<x>",
-    "cleanup": "std::panicking::catch_unwind::cleanup",
+    "write": "core::fmt::write", "debug": "<server::x::Fault as core::fmt::Debug>::fmt", "display": "<server::x::Fault as core::fmt::Display>::fmt",
+    "escaped": stack_rules.WRITERS[0], "cleanup": "std::panicking::catch_unwind::cleanup",
 }
 AT = {key: 0x200000 + 0x100 * i for i, key in enumerate(NAMES)}
-PAYLOAD, ANY, HOOK_TABLES, OTHER_TABLE, PLAIN = 0x500000, 0x500020, (0x500040, 0x500060, 0x500080), 0x5000A0, 0x5000C0
-TABLES = {PAYLOAD: ("get",), ANY: ("type_id",), OTHER_TABLE: ("other",)} | {
+PAYLOAD, ANY, HOOK_TABLES, OTHER_TABLE, PLAIN, DEBUG = 0x500000, 0x500020, (0x500040, 0x500060, 0x500080), 0x5000A0, 0x5000C0, 0x5000E0
+TABLES = {PAYLOAD: ("get",), ANY: ("type_id",), OTHER_TABLE: ("other",), DEBUG: ("debug",)} | {
     table: (f"shim{i}", f"shim{i}", key) for i, (table, key) in enumerate(zip(HOOK_TABLES, ("hook", "ctru", "default"), strict=True))
 }
 
@@ -48,7 +49,8 @@ BODIES = {
     "raise": ("sub sp, sp, #504", "blx r3"),
     "resume": ("sub sp, sp, #52", "blx r3"),
     "eh": ("sub sp, sp, #72",),
-    "get": ("bx lr", f".word 0x{ANY:08x}"),
+    "get": (f"bl {to('write')}", "bx lr", f".word 0x{ANY:08x}"),
+    "write": ("sub sp, sp, #56", "blx r3"),
     "hook": (
         "push {r4, r5, fp, lr}", "mov r5, r0", "mov r0, r1", "mov r4, r1", f"bl {to('keep')}", f"bl {to('is_screen')}", "cmp r0, #0",
         "popeq {r4, r5, fp, pc}", f"bl {to('light')}", "ldrd r0, [r5]", "ldr r2, [r1, #20]", "mov r1, r4", "pop {r4, r5, fp, lr}", "bx r2",
@@ -61,20 +63,21 @@ BODIES = {
 }
 # On the screen's thread any pointer can be another hook's, that of `keep` too.
 ENTRY, HOOK, STD, SCREEN = 32 + 88, 16 + 608 + 32, 40 + 504 + 72, 16 + 608 + 2000
+MESSAGE = 56
 FREE = 0x3000 // 4
 
 
 class AfterPanic(unittest.TestCase):
-    def verdict(self, names=None, ratio=0.75, stack=0x3000, **changed):
+    def verdict(self, names=None, tables=None, ratio=0.75, stack=0x3000, **changed):
         """The errors, and the figures of the hook, the rest of std and the screen's hook."""
         names = {at: name for key, at in AT.items() if (name := (NAMES | (names or {}))[key])}
         code = "".join(function(*(BODIES | changed).get(key, ("bx lr",)), start=AT[key]) for key in NAMES if AT[key] in names)
         words = {}
-        for table, methods in TABLES.items():
+        for table, methods in (TABLES | (tables or {})).items():
             drop = AT["drop"] if table == OTHER_TABLE else 0
             words |= {table + 4 * i: word for i, word in enumerate((drop, 4, 4, *(AT[key] for key in methods)))}
         words |= {PLAIN + 4 * i: AT[key] for i, key in enumerate(("type_id", "other", "type_id"))}
-        starts = {table: (0, AT[methods[0]]) for table, methods in TABLES.items()}
+        starts = {table: (0, AT[methods[0]]) for table, methods in (TABLES | (tables or {})).items()}
         with mock.patch("panics.check", side_effect=panics.check) as check:
             errors, report = check_stacks.analyze(
                 elf_read.parse_disasm(code), names, {}, {"Main": 0x40000, "Worker::Standing": stack}, set(),
@@ -84,7 +87,7 @@ class AfterPanic(unittest.TestCase):
         if self.line is None:
             return errors, None
         parts = check.call_args.args[0].parts
-        (hook, std), (screen, _) = ([need for need, _ in parts(label)] for label in ("Standing", "Main"))
+        (self.message, hook, std), (self.on_screen, screen, _) = ([need for need, _ in parts(label)] for label in ("Standing", "Main"))
         return errors, (hook, std, screen)
 
     def hook(self, *lines, **changed):
@@ -95,8 +98,9 @@ class AfterPanic(unittest.TestCase):
 
     def test_each_part_is_the_deepest_path_through_it(self):
         self.assertEqual(self.verdict(), ([], (ENTRY + HOOK, ENTRY + STD, ENTRY + SCREEN)))
+        self.assertEqual((self.message, self.on_screen), (ENTRY + MESSAGE, ENTRY + MESSAGE))
         self.assertEqual(self.line, (
-            "check_stacks: after a panic: 776 B for the hook, then 736 B for the rest of std; "
+            "check_stacks: after a panic: 176 B to format its message, then 776 B for the hook, then 736 B for the rest of std; "
             f"at most 776 B of the {FREE} B that Standing keeps free, {FREE - 776} B left; on the screen's thread 2744 B of 65536 B"
         ))
 
@@ -206,7 +210,7 @@ class AfterPanic(unittest.TestCase):
         self.assertEqual(figures, (ENTRY + HOOK, ENTRY + STD, ENTRY + SCREEN + 72))
 
     def test_a_name_that_is_gone_or_a_hook_that_is_new_is_told(self):
-        for key in ("hub", "hook", "keep", "is_screen", "ctru", "default", "eh", "pr0", "pr1", "pr2"):
+        for key in ("hub", "hook", "keep", "is_screen", "ctru", "default", "eh", "pr0", "pr1", "pr2", "escaped"):
             errors, figures = self.verdict(names={key: f"x::{key}"})
             self.assertIn(f"after a panic, a name matches nothing: {NAMES[key]}", errors)
             self.assertIsNone(figures)
@@ -220,6 +224,79 @@ class AfterPanic(unittest.TestCase):
             self.assertEqual((len(errors), figures[1]), (wrong, size))
         # Where the thread calls it, and only there.
         self.assertEqual(self.verdict(cleanup=("sub sp, sp, #4000",))[1][1], ENTRY + STD)
+
+    def test_a_message_over_what_a_thread_keeps_free_fails(self):
+        standing, room = (*BODIES["standing"], f".word 0x{AT['debug']:08x}"), FREE - ENTRY - MESSAGE
+        self.assertEqual(self.verdict(standing=standing, debug=(f"sub sp, sp, #{room}",))[0], [])
+        self.assertIn(f"then 736 B for the rest of std; at most {FREE} B of the {FREE} B that Standing keeps free, 0 B left;", self.line)
+        errors, _ = self.verdict(standing=standing, debug=(f"sub sp, sp, #{room + 8}",))
+        self.assertEqual(len(errors), 1)
+        self.assertTrue(errors[0].startswith(f"the message of a panic needs {FREE + 8} B, more than the {FREE} B that Standing keeps free: core::panicking::panic_fmt=32B > "), errors[0])
+        self.assertTrue(errors[0].endswith(f"> core::fmt::write=56B > <server::x::Fault as core::fmt::Debug>::fmt={room + 8}B"), errors[0])
+        self.assertEqual(self.verdict(standing=standing, debug=(f"sub sp, sp, #{room + 8}",), stack=0x4000)[0], [])
+
+    def test_a_message_is_formatted_with_what_the_thread_holds(self):
+        deep = {"debug": ("sub sp, sp, #200",)}
+        for held, cost in ((AT["debug"], 200), (DEBUG, 200), (AT["light"], 0), (OTHER_TABLE, 0)):
+            word = f".word 0x{held:08x}"
+            self.verdict(standing=(*BODIES["standing"], word), **deep)
+            self.assertEqual((self.message, self.on_screen), (ENTRY + MESSAGE + cost, ENTRY + MESSAGE))
+            self.verdict(main=(*BODIES["main"], word), **deep)
+            self.assertEqual((self.message, self.on_screen), (ENTRY + MESSAGE, ENTRY + MESSAGE + cost))
+        # A function called holds it for the thread, a formatter for the message.
+        self.verdict(standing=(*BODIES["standing"], f"bl {to('other')}"), other=("bx lr", f".word 0x{AT['debug']:08x}"), **deep)
+        self.assertEqual(self.message, ENTRY + MESSAGE + 200)
+        self.verdict(standing=(*BODIES["standing"], f".word 0x{AT['debug']:08x}"), debug=("sub sp, sp, #200", f".word 0x{AT['display']:08x}"), display=("sub sp, sp, #300",))
+        self.assertEqual(self.message, ENTRY + MESSAGE + 300)
+
+    def test_an_error_made_elsewhere_can_be_in_any_message(self):
+        deep = {"debug": ("sub sp, sp, #200",), "display": ("sub sp, sp, #40",)}
+        for methods, cost in ((("debug", "display", "other"), 200), (("other", "display"), 40), (("debug",), 0), (("other", "light"), 0)):
+            self.verdict(tables={0x500100: methods}, **deep)
+            self.assertEqual((self.message, self.on_screen), (ENTRY + MESSAGE + cost,) * 2, methods)
+
+    def formatted(self, *lines):
+        """What the message needs beyond its writer, when `lines` are the code of a formatter that the thread holds."""
+        self.verdict(standing=(*BODIES["standing"], f".word 0x{AT['debug']:08x}"), debug=lines)
+        return self.message - ENTRY - MESSAGE
+
+    def test_a_formatter_reaches_the_platform_unless_its_pointer_is_the_writers(self):
+        for lines, cost in (
+            (("ldrd r0, [r1]", "ldr r3, [r1, #12]", "blx r3"), 0), (("ldm r1, {r0, r3}", "ldr r3, [r3, #16]", "bx r3"), 0),
+            (("mov r4, r1", "ldr r3, [r4, #4]", "ldr r3, [r3, #12]", "blx r3"), 0), (("ldr r3, [r0, #4]", "ldr r3, [r3, #12]", "blx r3"), 16384),
+            (("ldr r3, [r1, #8]", "ldr r3, [r3, #12]", "blx r3"), 16384), (("ldr r3, [r1, #4]", "blx r3"), 16384), (("blx r3",), 16384),
+            (("ldr r3, [r1, #4]", "ldrne r3, [r0, #4]", "ldr r3, [r3, #12]", "blx r3"), 16384),
+        ):
+            self.assertEqual(self.formatted(*lines), cost, lines)
+
+    def test_a_switch_leaves_the_writer_where_no_code_before_it_moves_it(self):
+        at = AT["debug"]
+
+        def switched(*before, case=("ldr r3, [r1, #4]",), after=("ldr r3, [r3, #12]", "bx r3")):
+            """A switch behind `before`, with two cases that join before `after`."""
+            first = at + 4 * (len(before) + 4)
+            second = first + 4 * (len(case) + 1)
+            return self.formatted(
+                *before, "add r3, pc, #0", "ldr pc, [r3, r2, lsl #2]", f".word 0x{first:08x}", f".word 0x{second:08x}",
+                *case, f"b {second + 4:x} <on>", "ldr r3, [r1, #4]", *after,
+            )
+
+        self.assertEqual(switched("ldrb r2, [r0]"), 0)
+        self.assertEqual(switched("ldrb r2, [r0]", "mov r1, r0"), 16384)
+        self.assertEqual(switched("ldrb r2, [r0]", f"bl {to('light')}"), 16384)
+        self.assertEqual(switched("ldrb r2, [r0]", case=("mov r1, r0", "ldr r3, [r1, #4]")), 16384)
+        # The code before the switch runs again, or another switch follows.
+        self.assertEqual(switched("ldrb r2, [r0]", after=("ldr r3, [r3, #12]", "blx r3", f"b {at:x} <f>")), 16384)
+        self.assertEqual(switched("ldrb r2, [r0]", after=("ldr r3, [r3, #12]", "ldrls pc, [pc, r2, lsl #2]", "bx r3")), 16384)
+
+    def test_a_writer_that_the_rules_name_writes_on(self):
+        lines = ("push {r4, lr}", "ldr r3, [r0]", "ldr r3, [r3, #4]", "ldr r3, [r3, #12]", "blx r3", "pop {r4, pc}")
+        for key, cost in (("escaped", 16), ("other", 16 + 16384)):
+            names = {"other": "<server::x::Escaped as core::fmt::Write>::write_str"}
+            self.verdict(
+                names, standing=(*BODIES["standing"], f".word 0x{AT['debug']:08x}"), debug=("sub sp, sp, #8", f"bl {to(key)}"), **{key: lines},
+            )
+            self.assertEqual(self.message - ENTRY - MESSAGE, cost, key)
 
     def test_the_figures_need_no_option(self):
         out = io.StringIO()
