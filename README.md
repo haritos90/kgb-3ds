@@ -74,6 +74,7 @@ Six tabs on the touch screen; the top screen shows the list or the details of wh
 - **Stores you add:** `Store → View → Section → Add a store` takes the `https` link of a UniStore file (`.unistore`), typed or scanned. Its apps come from the store's author, and KGB does not vouch for them; it refuses their changes to start-up and system files. An app that Homebrew has too is marked, and updates come from the store an app was installed from. Removing a store keeps its installed apps, which you can delete in Titles.
 - **DS games:** launching a DS game hands off through TWiLight Menu++ (must be installed).
 - **Internal memory (NAND):** hidden unless enabled in Debug options, stays read-only over Wi-Fi behind its own PIN, and holds back console-identifying files and system saves over the network. Settings live in `/3ds/kgb/settings.ini` and are never exposed over Wi-Fi.
+- **Links with a password or a key:** while you type a link on the console, KGB's own screenshots show stars in its place, and Remote control does not show the touch screen. A screenshot taken with the Luma3DS menu copies the screen as it is and shows the typed link in clear.
 - **No games included:** KGB contains no games and downloads none. Numbers follow your language or a chosen format in Settings (the web page matches it).
 
 <details>
