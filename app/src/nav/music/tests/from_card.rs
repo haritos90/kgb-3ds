@@ -283,7 +283,9 @@ fn a_job_inside_corrects_a_folder_read_again_before_it() {
     bench.fake.lanes_apart.store(true, Ordering::Relaxed);
     spy.write_all("/music/z.wav", &wav()).unwrap();
     ended(&bench.app.state, Kind::Upload, "/music/z.wav");
+    let held = bench.fake.lane_pause.hold();
     bench.nav.tick(&bench.app, true);
+    drop(held);
     bench.fake.workers.settle();
     assert!(bench.nav.music.reading.has_result());
     spy.write_all("/music/Genre/c.wav", &wav()).unwrap();
