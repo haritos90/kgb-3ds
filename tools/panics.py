@@ -107,17 +107,22 @@ class After:
                 todo += callers.get(addr, ())
         return found
 
-    def entry(self, starts):
-        """The deepest way from `starts` to where std calls the hook."""
+    def ways(self, starts):
+        """The calls from `starts` to where std calls the hook."""
         edges, todo = {self.hub: set()}, list(starts & self.before)
         while todo:
             addr = todo.pop()
             if addr not in edges:
                 edges[addr] = self.direct[addr] & self.before
                 todo += edges[addr]
+        return edges
+
+    def entry(self, starts):
+        """The deepest way from `starts` to where std calls the hook."""
+        edges = self.ways(starts)
         frames = {addr: self.frames[addr] for addr in edges}
-        ways = [self.worst_stack(start, frames, edges, self.names, is_left_out=lambda name: False) for start in starts & self.before]
-        return max(ways, default=(self.frames[self.hub], []))
+        depths = [self.worst_stack(start, frames, edges, self.names, is_left_out=lambda name: False) for start in starts & self.before]
+        return max(depths, default=(self.frames[self.hub], []))
 
     def starts(self, label):
         """What the code of the thread `label` calls and its own figure leaves out."""
@@ -164,7 +169,8 @@ class After:
 
     def formatters(self, label):
         """Every formatter that the code of the thread `label` holds, or that an error kept elsewhere can."""
-        found = self.held(self.reached[label])
+        # `assert_eq` leaves its formatters to cold code.
+        found = self.held(self.reached[label] | self.ways(self.starts(label)).keys())
         for table in self.tables:
             # An error is formatted both ways, its table's first two methods.
             both = {self.elf.read_u32(table + at) for at in (12, 16)}

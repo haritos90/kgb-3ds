@@ -249,6 +249,17 @@ class AfterPanic(unittest.TestCase):
         self.verdict(standing=(*BODIES["standing"], f".word 0x{AT['debug']:08x}"), debug=("sub sp, sp, #200", f".word 0x{AT['display']:08x}"), display=("sub sp, sp, #300",))
         self.assertEqual(self.message, ENTRY + MESSAGE + 300)
 
+    def test_cold_code_on_the_way_to_a_panic_holds_formatters_too(self):
+        names = {"other": "core::panicking::assert_failed::<x>", "cleanup": "core::panicking::assert_failed_inner"}
+        word, room = f".word 0x{AT['debug']:08x}", FREE - ENTRY - MESSAGE
+        # Held by what the thread calls, or by what that calls.
+        for bodies in (
+            {"other": (f"bl {to('cleanup')}", word), "cleanup": (f"bl {to('fmt')}",)}, {"other": (f"bl {to('cleanup')}",), "cleanup": (f"bl {to('fmt')}", word)},
+        ):
+            for size, wrong in ((room, 0), (room + 8, 1)):
+                errors, _ = self.verdict(names, standing=("sub sp, sp, #16", f"bl {to('other')}"), debug=(f"sub sp, sp, #{size}",), **bodies)
+                self.assertEqual((len(errors), self.message, self.on_screen), (wrong, ENTRY + MESSAGE + size, ENTRY + MESSAGE), bodies)
+
     def test_an_error_made_elsewhere_can_be_in_any_message(self):
         deep = {"debug": ("sub sp, sp, #200",), "display": ("sub sp, sp, #40",)}
         for methods, cost in ((("debug", "display", "other"), 200), (("other", "display"), 40), (("debug",), 0), (("other", "light"), 0)):
