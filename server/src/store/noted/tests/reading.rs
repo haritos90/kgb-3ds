@@ -12,12 +12,21 @@ pub(super) const OLDER: (&str, &str) = ("v5.2.0", "2026-04-01");
 pub(super) const NEWER: (&str, &str) = ("v5.4.0", "2026-06-01");
 
 /// How an app stands, its version, and what tells each.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Told {
-    standing: Shown,
-    version: Option<String>,
-    source: Source,
-    judge: Source,
+    pub standing: Shown,
+    pub version: Option<String>,
+    pub source: Source,
+    pub judge: Source,
+}
+
+impl Told {
+    /// What is told of the app at `at`, if here.
+    pub fn of(apps: &Apps, at: u16) -> Option<Told> {
+        let app = apps.app(at).unwrap();
+        let found = app.found?;
+        Some(Told { standing: app.standing, version: found.version.clone(), source: found.source, judge: found.judge })
+    }
 }
 
 /// All told by `source`.
@@ -59,10 +68,7 @@ pub(super) fn run(origin: &Origin, (version, released): (&str, &str)) -> note::I
 impl Card {
     /// What is told of the only one of `releases`.
     pub(super) fn told(&self, origin: &Origin, release: &Release, titles: &[Title]) -> Told {
-        let apps = self.apps_of(origin, std::slice::from_ref(release), titles);
-        let app = apps.app(0).unwrap();
-        let found = app.found.unwrap();
-        Told { standing: app.standing, version: found.version.clone(), source: found.source, judge: found.judge }
+        Told::of(&self.apps_of(origin, std::slice::from_ref(release), titles), 0).unwrap()
     }
 }
 

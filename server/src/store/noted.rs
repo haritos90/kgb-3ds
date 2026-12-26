@@ -23,6 +23,8 @@ struct Run {
     titles: Vec<(u64, Mark)>,
     /// A file that shows it is on the card.
     path: Option<String>,
+    /// That file is back at the release before, unnamed here.
+    is_back: bool,
     has_program: bool,
     /// The file naming its version is as placed.
     has_build: bool,
@@ -68,19 +70,17 @@ impl NotedApp {
     fn all(fs: &dyn Fs, noted: &Noted, origin: &Origin, releases: &[Release]) -> Vec<NotedApp> {
         let of = |run: &note::Installed, release: &Release| {
             let proof = run.placed.proof(fs);
-            let own = Run {
+            Run {
                 version: run.version.clone(),
                 offered: run.offered(&release.version, &release.released),
                 when: run.when,
                 titles: run.placed.titles().filter_map(|id| Some((id, run.mark(id)?))).collect(),
                 path: proof.map(|(file, _)| file.path.clone()),
+                is_back: proof.is_some_and(|(_, is_back)| is_back),
                 has_program: run.placed.has_program(),
                 // Without a title, a file alone proves the run.
                 has_build: run.placed.titles().next().is_none() || run.placed.stands(fs, known::TWILIGHT_VERSION.0),
-            };
-            // The version before its last update has no name here.
-            let is_back = proof.is_some_and(|(_, is_back)| is_back);
-            if is_back { Run { version: String::new(), offered: Offered::Newer, ..own } } else { own }
+            }
         };
         let apps = releases.iter().enumerate().filter_map(|(at, release)| {
             let runs = noted.speakers(origin, &words::named(&release.name));
@@ -134,6 +134,11 @@ impl There<'_> {
 }
 
 impl Run {
+    /// As its file alone proves it.
+    fn undone(&self) -> Run {
+        Run { version: String::new(), offered: Offered::Newer, ..self.clone() }
+    }
+
     /// How its app stands by the note alone.
     fn standing(&self) -> Standing {
         if self.offered == Offered::Newer { Standing::Outdated } else { Standing::Current }
@@ -161,19 +166,20 @@ impl Run {
 
     /// What the note tells beyond what was `read` of `proof`.
     fn beyond(&self, read: &Installed, proof: &Proof) -> Beyond {
-        let is_alike = read.standing == self.standing();
-        let Some(version) = &read.version else {
-            return Beyond { version: is_alike || !read.is_told, standing: !read.is_told };
-        };
+        let (version, is_alike) = (read.version.as_ref(), read.standing == self.standing());
+        let is_newer = |version: &String| Version::parse(&self.version) > Version::parse(version);
         // The FIRM it placed runs from the next start on.
-        if read.proofs.contains(&Proof::Running) && Version::parse(&self.version) > Version::parse(version) {
+        if read.proofs.contains(&Proof::Running) && version.is_some_and(is_newer) {
             return Beyond { version: true, standing: true };
         }
         // Some builds name the last release; some packages, another number.
         let lags = read.is_told && read.standing == Standing::Outdated && self.is_untouched(read.source, proof);
         if lags && self.offered != Offered::Newer {
-            return Beyond { version: false, standing: true };
+            return Beyond { version: version.is_none(), standing: true };
         }
+        let Some(version) = version else {
+            return Beyond { version: is_alike || !read.is_told, standing: !read.is_told };
+        };
         let is_read = read.is_told || (is_alike && self.is_of(version));
         Beyond { version: !is_read, standing: !is_read }
     }
@@ -244,6 +250,8 @@ fn correct(
         let every = place.ok().map(|at| found.remove(at));
         let (proofs, readiness) = every.as_ref().map_or_default(|app| (app.proofs.clone(), app.readiness));
         let title = if let Proof::Title(id) = proof { titles::family(look.rows, id) } else { None };
+        let undone = (run.is_back && matches!(proof, Proof::Path(_))).then(|| run.undone());
+        let run = undone.as_ref().unwrap_or(run);
         // The table may not name the title its script installs.
         let read = every.filter(|app| !is_own && app.proofs.contains(&proof)).or_else(|| look.alone(release, &proof));
         let both = Beyond { version: is_own, standing: is_own };
