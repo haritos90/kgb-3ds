@@ -123,7 +123,7 @@ const NET_STACK_BYTES: usize = 0x10000;
 const IO_STACK_BYTES: usize = 0x10000;
 const SERVICE_STACK_BYTES: usize = 0x20000;
 const SOUND_STACK_BYTES: usize = 0x20000;
-const STANDING_STACK_BYTES: usize = 0x3000;
+const STANDING_STACK_BYTES: usize = 0x4000;
 /// Linear memory: 1 MiB of frame buffers, 2 MiB primed.
 const LINEAR_HEAP_BYTES: u32 = 0x40_0000;
 
