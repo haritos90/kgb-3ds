@@ -240,6 +240,8 @@ impl Installer {
     }
     /// Wakes the queue after a closing that was called off.
     pub fn resume(&self) {
+        // Taken, so nobody is between a look and a wait.
+        drop(self.queue.locked());
         self.wake.notify_all();
     }
     fn enqueue(&self, item: Queued) -> Result<usize> {

@@ -75,3 +75,26 @@ fn a_cancelled_paused_upload_ends_while_a_converted_install_waits() {
         installer.stop();
     }
 }
+
+#[test]
+#[expect(clippy::disallowed_methods, reason = "host test runs the page that resumes")]
+fn a_closing_called_off_is_told_to_who_is_about_to_wait() {
+    let (installer, state, _) = installer_in("resumed").unwrap();
+    state.begin_closing();
+    // The queue's thread never started; the test takes its place.
+    let queue = installer.queue.locked();
+    assert!(installer.is_closing());
+    let (page, reopened) = (installer.clone(), state.clone());
+    let (tells, told) = mpsc::channel();
+    let resumes = thread::spawn(move || {
+        reopened.reopen();
+        page.resume();
+        tells.send(()).unwrap();
+    });
+    wait_until(|| !state.is_closing(), "the closing was never called off");
+    assert!(is_silent(&told), "it was told before it waits, and sleeps on");
+    let (queue, waited) = installer.wake.wait_timeout(queue, PATIENCE).unwrap();
+    drop(queue);
+    assert!(!waited.timed_out(), "nobody told it");
+    resumes.join().unwrap();
+}
