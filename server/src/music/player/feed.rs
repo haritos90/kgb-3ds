@@ -24,8 +24,10 @@ impl Player {
         if let Some(heard) = heard {
             queue.go_track(heard.track);
         }
+        let was_shuffled = queue.shuffle();
         change(queue);
-        let Some(heard) = heard else { return self.search_anew() };
+        let is_new_order = queue.shuffle() != was_shuffled;
+        let Some(heard) = heard else { return self.search_anew(is_new_order) };
         self.walk = None;
         let Some(new_place) = queue.go_track(heard.track) else { return };
         let current_round = queue.round();

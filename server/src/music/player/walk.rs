@@ -94,10 +94,13 @@ impl Player {
         }
     }
 
-    /// Starts the search again in the queue's new order.
-    pub(super) fn search_anew(&mut self) {
+    /// Starts the search again, forwards in a new order.
+    pub(super) fn search_anew(&mut self, is_new_order: bool) {
         if let (Some(walk), Some(queue)) = (self.walk.as_mut(), self.queue.as_ref()) {
             (walk.round, walk.place) = (queue.round(), queue.place().0);
+            if is_new_order {
+                walk.direction = Step::Forward;
+            }
             self.barren.songs = 1;
         }
     }

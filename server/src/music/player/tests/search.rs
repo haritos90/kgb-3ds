@@ -34,7 +34,11 @@ impl Search {
     }
 
     fn play(&mut self, start_ms: u64) {
-        self.apply(Command::Play { tracks: self.tracks.clone(), first: 0, seed: 1, start_ms });
+        self.play_from(0, start_ms);
+    }
+
+    fn play_from(&mut self, first: usize, start_ms: u64) {
+        self.apply(Command::Play { tracks: self.tracks.clone(), first, seed: 1, start_ms });
     }
 
     /// One command; it may open only its share of songs.
@@ -162,4 +166,23 @@ fn a_new_order_and_a_step_on_keep_the_search_whole() {
     search.apply(Command::Previous);
     search.turns(60 / OPENS + 1);
     assert_eq!(search.state(), (Status::Stopped, None));
+}
+
+#[test]
+fn a_new_order_is_searched_forwards_and_a_new_repeat_goes_on_backwards() {
+    let mut search = Search::new("player-search-turned", far(40));
+    search.play_from(40, 0);
+    for _ in 0..2 {
+        search.apply(Command::Previous);
+        assert_eq!(search.state(), (Status::Playing, Some(40 - 1 - OPENS)));
+        // The new order starts where the search stood.
+        search.apply(Command::Shuffle);
+        search.turns(40 / OPENS + 1);
+        assert_eq!(search.state(), (Status::Playing, Some(40)));
+        search.apply(Command::SetShuffle(false));
+    }
+    search.apply(Command::Previous);
+    search.apply(Command::Repeat);
+    search.turn(0);
+    assert_eq!(search.state(), (Status::Playing, Some(40 - 1 - 2 * OPENS)));
 }
