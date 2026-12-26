@@ -23,7 +23,8 @@ pub static SIGNALS: Signals = Signals { finished: AtomicBool::new(false), refuse
 impl Signals {
     /// Signals the screen loop that background data arrived.
     pub fn mark_finished(&self) {
-        self.finished.store(true, Ordering::Release);
+        // A swap: one job's mark must not hide another's.
+        self.finished.swap(true, Ordering::Release);
     }
 
     /// True once after a job ended.
