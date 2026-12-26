@@ -37,8 +37,8 @@ fn begin_under_it(is_kept: bool, what: &str, begin: impl FnOnce(&Arc<State>) -> 
 fn what_writes_or_fetches_begins_once_the_keyboard_closed() {
     for kind in Kind::ALL {
         let row = state().begin(job(kind), 0, Reach::Anywhere);
-        let is_fetch = matches!(kind, Kind::Download | Kind::Check);
-        let is_kept = row.transfer.writes() && kind != Kind::Queued || is_fetch;
+        let is_other = matches!(kind, Kind::Download | Kind::Check);
+        let is_kept = row.transfer.writes() && kind != Kind::Queued || is_other;
         begin_under_it(is_kept, &format!("{kind:?}"), |state| state.begin(job(kind), 0, Reach::Anywhere));
     }
     begin_under_it(true, "an install", |state| state.begin_install(None, "game.cia", 1, Versions::default()));
@@ -47,7 +47,9 @@ fn what_writes_or_fetches_begins_once_the_keyboard_closed() {
     begin_under_it(true, "a guarded job", delete);
     // These wait already, and what they become waits here.
     begin_under_it(false, "a queued install", |state| state.begin_queued("game.cia", 1));
-    begin_under_it(false, "queued work", |state| state.queue(job(Kind::Move), Reach::Console));
+    for kind in [Kind::Move, Kind::Check, Kind::Download] {
+        begin_under_it(false, &format!("a queued {kind:?}"), |state| state.queue(job(kind), Reach::Console));
+    }
 }
 
 #[test]

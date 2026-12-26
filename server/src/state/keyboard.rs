@@ -78,9 +78,11 @@ impl State {
 
     /// Holds a writing or fetching `transfer` until the keyboard closes.
     pub(super) fn starting(&self, transfer: &mut Transfer) -> Option<Starting<'_>> {
-        let kind = transfer.job().kind;
-        // One that waits its turn writes nothing yet.
-        let writes = transfer.writes() && kind != Kind::Queued;
+        let (kind, writes) = (transfer.job().kind, transfer.writes());
+        // One that waits its turn does nothing yet.
+        if transfer.is_queued() || kind == Kind::Queued {
+            return None;
+        }
         // Fetched by the console itself, a file or a list.
         let is_fetch = matches!(kind, Kind::Download | Kind::Check) && transfer.peer().is_none();
         if !writes && !is_fetch {
