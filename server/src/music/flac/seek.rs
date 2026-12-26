@@ -283,7 +283,7 @@ impl FlacState {
         let (block_at, current) = (self.block_at, self.current_frame);
         self.cursor.allow(SEEK_BYTES_MAX);
         let sought = self.find_frame(frame, samples);
-        if sought.as_ref().is_err_and(|err| err.kind() == io::ErrorKind::InvalidData) {
+        if sought.is_err() {
             self.cursor.allow(BLOCK_BYTES_MAX);
             self.clear_block();
             self.cursor.seek_to(if length > 0 { block_at } else { at });

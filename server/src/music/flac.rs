@@ -219,11 +219,11 @@ fn scale_sample(sample: i32, bits: u8) -> i16 {
     }
 }
 
+/// After a sound head, only damage or the card fails.
 fn map_flac_error(error: FlacError) -> io::Error {
     match error {
         FlacError::IoError(err) if err.kind() != io::ErrorKind::UnexpectedEof => err,
-        FlacError::Unsupported(_) => unsupported(),
-        FlacError::IoError(_) | FlacError::FormatError(_) => damaged(),
+        FlacError::IoError(_) | FlacError::Unsupported(_) | FlacError::FormatError(_) => damaged(),
     }
 }
 
