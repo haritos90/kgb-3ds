@@ -65,9 +65,10 @@ fn an_install_and_a_removal_touch_no_card_on_the_screen_thread() {
     answer(&mut bench, Key::Y);
     let is_here = |bench: &mut Bench| {
         bench.press(Key::A);
-        let has_remove = pairs(&menu(bench)).iter().any(|(name, _)| *name == "Remove");
+        // A run that is ending still disables the row.
+        let can_remove = menu(bench).rows.rows.iter().any(|row| row.name == "Remove" && row.is_enabled);
         bench.press(Key::B);
-        has_remove
+        can_remove
     };
     frames_until(&mut bench, "the note", is_here);
     option(&mut bench, "Remove");
