@@ -156,6 +156,12 @@ class Threads(unittest.TestCase):
         self.assertEqual(self.total(undecided, plat), 128)
         self.assertEqual(self.total(undecided), 64)
 
+    def test_a_call_that_is_followed_drops_nothing_unknown(self):
+        funcs = elf_read.parse_disasm(function(*BOX_DROP, start=SITE) + function("bx lr", start=GLUE))
+        for followed, found in ((set(), {GLUE}), ({SITE}, set())):
+            dropped = drops.Drops(funcs, dict.fromkeys(funcs, "x"), {TABLE: (GLUE, METHOD)}, set(), dict.fromkeys(funcs, 8), {at: set() for at in funcs}, followed)
+            self.assertEqual(dropped.graph(SITE)[1][SITE], found)
+
     def test_a_dropped_object_may_hold_another(self):
         nested = {GLUE: ("sub sp, sp, #32", "bl 100100 <site>"), PAYLOAD: ("sub sp, sp, #8", "bl 100100 <site>")}
         self.assertEqual(self.total(nested), 16 + 32 + 8)

@@ -116,6 +116,9 @@ class Frames(unittest.TestCase):
             self.assertEqual(check_stacks.build_callgraph(funcs, names | by, {}, set())[0][0x100000], size, bound)
             errors, _ = check_stacks.analyze(funcs, names | by, {}, sample_budgets(), set(), coders=1)
             self.assertEqual(any("dynamic SP allocation" in error for error in errors), size == 16, bound)
+        twice = path.replace("bl 100100 <b>\n", "bl 100100 <b>\n  100010: e04dd003 sub sp, sp, r4\n").format("cmp r3, #1024")
+        errors, _ = check_stacks.analyze(elf_read.parse_disasm(twice), names, {}, sample_budgets(), set(), coders=1)
+        self.assertTrue(any("dynamic SP allocation" in error for error in errors))
         # The first thread is given its own stack by a register.
         for name, wrong in (("initSystem", 0), ("__ctru_exit", 0), ("other", 1)):
             errors, _ = check_stacks.analyze(elf_read.parse_disasm("00100000 <a>:\n  100000: e592d000 ldr sp, [r2]\n"), {0x100000: name}, {}, sample_budgets(), set(), coders=1)

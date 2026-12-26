@@ -125,8 +125,8 @@ class Libraries:
 
     def check_statics(self, addr, walk):
         """Raises `Unknown` if a static that the program changes leads the code at `addr` to no function, or to a device's."""
-        for what, of, step, is_loaded in walk.roots(target for _, target, _ in walk.calls):
-            if what != "word" or not is_loaded or of not in self.funcs[addr].held():
+        for what, of, step, _ in walk.roots(target for _, target, _ in walk.calls):
+            if what != "word" or of not in self.funcs[addr].held():
                 continue
             if self.data.changing_at(of + step) and not self.data.functions(of + step):
                 raise Unknown(f"nothing puts a function into {of + step:#x}")

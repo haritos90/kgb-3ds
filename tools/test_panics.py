@@ -221,6 +221,10 @@ class AfterPanic(unittest.TestCase):
         figures = self.verdict(names={"other": "core::panicking::x"}, main=("sub sp, sp, #16", f"bl {to('other')}"), other=("sub sp, sp, #72", f"bl {to('fmt')}"))[1]
         self.assertEqual(figures, (ENTRY + HOOK, ENTRY + STD, ENTRY + SCREEN + 72))
 
+    def test_no_way_to_a_panic_leads_through_the_unwinder(self):
+        errors, _ = self.verdict(eh=(*BODIES["eh"], f"bl {to('fmt')}"))
+        self.assertEqual((errors, self.message), ([], ENTRY + MESSAGE))
+
     def test_a_name_that_is_gone_or_a_hook_that_is_new_is_told(self):
         for key in ("hub", "hook", "keep", "is_screen", "ctru", "default", "eh", "pr0", "pr1", "pr2", "escaped"):
             errors, figures = self.verdict(names={key: f"x::{key}"})

@@ -110,6 +110,10 @@ class Follows(unittest.TestCase):
             self.assertIn("app keeps one that is not followed", self.refuse(base | {"app": ("ldr r0, =kept", *lines)}, {"kept": ("on",)}), lines)
         # Beside it anything may stand.
         self.assertEqual(self.follow(base | {"app": ("ldr r0, =kept", "ldr r1, [sp]", "str r1, [r0, #4]")}, {"kept": ("on",)}), {"on"})
+        # What nobody can fill is empty.
+        event = {"f": tuple(line.replace("kept", "gspEventCb") for line in CALLS_STATIC)}
+        self.assertEqual(self.follow(event, {"gspEventCb": ()}), set())
+        self.assertIn("nothing puts a function into gspEventCb", self.refuse(event | {"gspSetEventCallback": ("bx lr",)}, {"gspEventCb": ()}))
 
     def test_a_pointer_from_elsewhere_is_refused(self):
         for lines in (("blx r0",), ("ldr r3, [r0, #4]", "blx r3"), ("ldr r3, [sp, #4]", "blx r3"), ("ldr r3, =kept", "cmp r1, #0", "moveq r3, r0", "blx r3")):
