@@ -93,8 +93,7 @@ fn encoded_parts(playlists: &[Playlist]) -> (usize, usize) {
     (body, lines)
 }
 
-/// Exact serialized byte length of `playlists` without truncation.
-#[cfg(test)]
+/// The file's exact size in bytes.
 pub(super) fn encoded_bytes(playlists: &[Playlist]) -> usize {
     let (body, lines) = encoded_parts(playlists);
     body + tail_bytes(lines)
@@ -121,47 +120,32 @@ pub(super) fn would_exceed_track(playlists: &[Playlist], path: &str, max_bytes: 
     body + track_line_bytes(path) + tail_bytes(lines + 1) > max_bytes
 }
 
-/// Encodes playlists within `max_bytes`, trailing with a CRC32 checksum.
-pub(super) fn encode(playlists: &[Playlist], max_bytes: usize) -> String {
-    let head = format!("{MAGIC}{FIELD}{FORMAT}\n");
-    let mut lines: Vec<String> = Vec::new();
-    let mut body_bytes = head.len();
-    'outer: for playlist in playlists.iter().take(PLAYLISTS_MAX) {
-        let kind = if playlist.is_system { SYSTEM } else { USER };
-        let pl_line = Line::new(PLAYLIST).plain(&playlist.id).plain(kind).escaped(&playlist.name).0;
-        let next_count = lines.len() + 1;
-        if body_bytes + pl_line.len() + 1 + tail_bytes(next_count) > max_bytes {
-            break;
-        }
-        let header_at = lines.len();
-        let header_bytes = pl_line.len() + 1;
-        body_bytes += header_bytes;
-        lines.push(pl_line);
-        for path in playlist.tracks.iter().take(TRACKS_MAX) {
-            if !is_valid_path(path) {
-                continue;
-            }
-            let track_line = Line::new(TRACK).escaped(path).0;
-            let next_count = lines.len() + 1;
-            if body_bytes + track_line.len() + 1 + tail_bytes(next_count) > max_bytes {
-                if lines.len() == header_at + 1 {
-                    lines.pop();
-                    body_bytes -= header_bytes;
-                }
-                break 'outer;
-            }
-            body_bytes += track_line.len() + 1;
-            lines.push(track_line);
-        }
+/// The file's text, its CRC32 last; none over `max_bytes`.
+pub(super) fn encode(playlists: &[Playlist], max_bytes: usize) -> Option<String> {
+    let size = encoded_bytes(playlists);
+    if size > max_bytes {
+        return None;
     }
-    let mut text = String::with_capacity(body_bytes + 32);
+    let head = format!("{MAGIC}{FIELD}{FORMAT}\n");
+    let mut text = String::with_capacity(size);
     text.push_str(&head);
-    for line in &lines {
-        text.push_str(line);
+    let mut count = 0usize;
+    let mut push = |line: Line| {
+        text.push_str(&line.0);
         text.push('\n');
+        count += 1;
+    };
+    for playlist in playlists.iter().take(PLAYLISTS_MAX) {
+        let kind = if playlist.is_system { SYSTEM } else { USER };
+        push(Line::new(PLAYLIST).plain(&playlist.id).plain(kind).escaped(&playlist.name));
+        for path in playlist.tracks.iter().take(TRACKS_MAX).filter(|path| is_valid_path(path)) {
+            push(Line::new(TRACK).escaped(path));
+        }
     }
     let sum = crc32fast::hash(text.as_bytes());
-    format!("{text}{END}{FIELD}{}{FIELD}{sum:08x}\n", lines.len())
+    let tail = format!("{END}{FIELD}{count}{FIELD}{sum:08x}\n");
+    text.push_str(&tail);
+    Some(text)
 }
 
 /// Fields of one TSV line; any fault marks it bad.

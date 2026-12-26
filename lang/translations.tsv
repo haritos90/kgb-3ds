@@ -2158,6 +2158,7 @@ edit_undo_space	BODY	260	37	Kept in the undo space
 edit_restore_first	BODY	260	37	Restore it with Undo first
 toast_saved_unkept	BODY	300	43	Saved, old version not kept
 toast_not_saved	BODY	300	43	Not saved: {}
+toast_playlists_not_saved	BODY	300	43	Playlists not saved: {}
 tab_music	SMALL	42	7	Music
 head_playing	TITLE	140	15	Playing
 control_play	FINE	56	10	Play

@@ -76,6 +76,9 @@ impl State {
         self.playlist_io.saving.take();
         self.take_playlist_prune(app);
         self.take_playlist_check();
+        if let Some(error) = self.playlists.take_refused() {
+            toast_playlist_error(app, Toast::PlaylistsNotSaved, error);
+        }
         if self.playlists.revision() != self.view_revision && self.music_view == MusicView::Playlists {
             self.resort_library_keeping_cursor();
         }

@@ -14,10 +14,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use super::cache::{Cache as SongCache, Cached};
 use super::queue::Track;
 use crate::card::{self, dirs};
+use crate::failure::Failure;
 use crate::lock::LockExt;
 use crate::paths::{self, stem};
 use crate::platform::Fs;
-use crate::state::State;
+use crate::state::{Note, State};
 use crate::storage::PLAYLISTS_FILE;
 use format::encode;
 use inner::{Inner, PendingOp};
@@ -91,7 +92,13 @@ impl Playlists {
     /// Whether unsaved edits await an off-thread flush.
     pub fn needs_flush(&self) -> bool {
         let inner = self.inner.locked();
-        inner.is_dirty || !inner.pending.is_empty()
+        let is_outgrown = inner.outgrown == Some(inner.generation);
+        (inner.is_dirty && !is_outgrown) || !inner.pending.is_empty()
+    }
+
+    /// Why edits were not kept; told once.
+    pub fn take_refused(&self) -> Option<PlaylistError> {
+        self.inner.locked().refused.take()
     }
 
     /// Monotonic counter bumped on every playlist or favorite change.
@@ -380,7 +387,11 @@ impl Playlists {
             }
             (inner.generation, inner.playlists.clone())
         };
-        let text = encode(&snapshot, self.max_bytes);
+        let Some(text) = encode(&snapshot, self.max_bytes) else {
+            let mut inner = self.inner.locked();
+            (inner.outgrown, inner.refused) = (Some(generation), Some(PlaylistError::TooLarge));
+            return Err(Failure::TooLarge.io(io::ErrorKind::FileTooLarge));
+        };
         card::ensure_dirs(fs, dirs::APP)?;
         card::write_whole(fs, PLAYLISTS_FILE, text.as_bytes())?;
         let mut inner = self.inner.locked();
@@ -399,7 +410,11 @@ impl Playlists {
         if needs_load {
             self.load(fs, state);
         }
-        self.save(fs)
+        let saved = self.save(fs);
+        if matches!(&saved, Err(error) if error.kind() == io::ErrorKind::FileTooLarge) {
+            state.log(Note::save_failed(PLAYLISTS_FILE, Failure::TooLarge));
+        }
+        saved
     }
 
     /// Saves when loaded and dirty, ignoring card errors.

@@ -48,6 +48,7 @@ pub fn noted() -> Vec<(&'static str, Noted)> {
         ("browse-refused-thread", said(Label::ToastNotStarted, "no thread free", Tone::Bad)),
         ("browse-refused-open", said(Label::ToastNotOpened, "no thread free", Tone::Bad)),
         ("browse-refused-listing", said(Label::ToastFolderNotRead, "operation failed", Tone::Bad)),
+        ("browse-refused-playlists", said(Label::ToastPlaylistsNotSaved, "file too large", Tone::Bad)),
         ("browse-refused-undo-nothing", said(Label::ToastNothingToUndo, "", Tone::Plain)),
         ("browse-refused-undo", said(Label::ToastNotUndone, "no longer in the undo space", Tone::Bad)),
         ("settings-refused-pins", settings),

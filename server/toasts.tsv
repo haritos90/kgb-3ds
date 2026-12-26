@@ -26,6 +26,7 @@ not_undone	error	toast_not_undone
 saved	success	toast_saved	
 saved_unkept	success	toast_saved_unkept	
 not_saved	error	toast_not_saved	
+playlists_not_saved	error	toast_playlists_not_saved	
 tickets_kept	warning	toast_tickets_kept	
 tickets_in_use	warning	toast_tickets_in_use	
 tickets_later	warning	toast_tickets_later	

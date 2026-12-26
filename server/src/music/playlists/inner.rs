@@ -53,6 +53,10 @@ pub(super) struct Inner {
     pub is_loaded: bool,
     /// A later version's file is kept: edits stay in RAM.
     pub is_unsaved: bool,
+    /// The generation too large for the file.
+    pub outgrown: Option<u64>,
+    /// What could not be kept, until the screen says it.
+    pub refused: Option<PlaylistError>,
     pub pending: Vec<PendingOp>,
 }
 
@@ -67,6 +71,8 @@ impl Default for Inner {
             is_dirty: false,
             is_loaded: false,
             is_unsaved: false,
+            outgrown: None,
+            refused: None,
             pending: Vec::new(),
         }
     }

@@ -8,7 +8,7 @@ fn byte_budget_refuses_overflowing_mutations_and_round_trips_losslessly() {
     seed.add_track(&mix, "/music/a\t1.mp3").unwrap();
     seed.add_track(&mix, "/music/b.mp3").unwrap();
     let exact = format::encoded_bytes(&seed.snapshot());
-    assert_eq!(exact, encode(&seed.snapshot(), usize::MAX).len());
+    assert_eq!(exact, encode(&seed.snapshot(), usize::MAX).unwrap().len());
 
     // Store capped at exact size refuses any growing edit.
     let store = Playlists::with_max_bytes(exact);
@@ -36,42 +36,19 @@ fn byte_budget_refuses_overflowing_mutations_and_round_trips_losslessly() {
     let reloaded = Playlists::with_max_bytes(exact);
     reloaded.load(&fs, &state());
     assert_eq!(reloaded.snapshot(), store.snapshot());
-    assert!(encode(&reloaded.snapshot(), exact).len() <= exact);
+    assert!(encode(&reloaded.snapshot(), exact).unwrap().len() <= exact);
 }
 
 #[test]
-fn defensive_encode_breaks_outer_loop_without_empty_trailing_headers() {
-    let lists = vec![
-        Playlist {
-            id: FAVORITES_ID.into(),
-            name: String::new(),
-            is_system: true,
-            tracks: vec!["/music/fav.mp3".into()],
-        },
-        Playlist {
-            id: "u-1".into(),
-            name: "First".into(),
-            is_system: false,
-            tracks: vec!["/music/track_one.mp3".into(), "/music/very_long_second_track_name.mp3".into()],
-        },
-        Playlist { id: "u-2".into(), name: "Two".into(), is_system: false, tracks: vec!["/music/tiny.mp3".into()] },
-    ];
-    // Cap fits u-2 entirely while truncating u-1 track 2.
-    let one_track =
-        vec![lists[0].clone(), Playlist { tracks: vec!["/music/track_one.mp3".into()], ..lists[1].clone() }];
-    let cap_mid = format::encoded_bytes(&one_track) + 32;
-    let mid_encoded = encode(&lists, cap_mid);
-    assert!(mid_encoded.len() <= cap_mid);
-    let mid_decoded = decode(mid_encoded.as_bytes()).expect("valid crc after truncation");
-    assert_eq!(mid_decoded, one_track, "subsequent playlist omitted after outer break");
-
-    // Dropping u-1 first track also drops its empty header.
-    let only_fav = vec![lists[0].clone()];
-    let cap_head = format::encoded_bytes(&only_fav) + 20;
-    let head_encoded = encode(&lists, cap_head);
-    assert!(head_encoded.len() <= cap_head);
-    let head_decoded = decode(head_encoded.as_bytes()).expect("valid crc after header drop");
-    assert_eq!(head_decoded, only_fav, "orphaned empty header popped cleanly");
+fn a_file_one_byte_too_large_is_not_written_in_part() {
+    let store = Playlists::default();
+    let list = store.create("First", &[]).unwrap();
+    store.toggle_favorite("/music/fav.mp3").unwrap();
+    store.add_track(&list, "/music/one.mp3").unwrap();
+    let (lists, size) = (store.snapshot(), format::encoded_bytes(&store.snapshot()));
+    assert_eq!(encode(&lists, size - 1), None);
+    let whole = encode(&lists, size).unwrap();
+    assert_eq!((whole.len(), decode(whole.as_bytes())), (size, Some(lists)));
 }
 
 #[test]
@@ -80,7 +57,7 @@ fn create_exact_budget_boundary_refuses_one_short_without_burning_id() {
     let expected_id = probe.create("Alpha", &[]).unwrap();
     assert_eq!(expected_id, "u-1");
     let exact = format::encoded_bytes(&probe.snapshot());
-    assert_eq!(exact, encode(&probe.snapshot(), usize::MAX).len());
+    assert_eq!(exact, encode(&probe.snapshot(), usize::MAX).unwrap().len());
 
     // Exact cap succeeds; one byte shorter refuses without burning u-1.
     let at_cap = Playlists::with_max_bytes(exact);
@@ -113,7 +90,7 @@ fn add_track_crossing_ten_lines_counts_footer_digit_growth() {
         probe.add_track(&list, &format!("/music/t{i}.mp3")).unwrap();
     }
     let exact_ten = format::encoded_bytes(&probe.snapshot());
-    assert_eq!(exact_ten, encode(&probe.snapshot(), usize::MAX).len());
+    assert_eq!(exact_ten, encode(&probe.snapshot(), usize::MAX).unwrap().len());
 
     // Tenth line adds one footer digit, failing at exact-1.
     let tight = Playlists::with_max_bytes(exact_ten - 1);
@@ -130,7 +107,7 @@ fn add_track_crossing_ten_lines_counts_footer_digit_growth() {
     for i in 0..8 {
         assert_eq!(fit.add_track(&fit_id, &format!("/music/t{i}.mp3")), Ok(true));
     }
-    assert_eq!(encode(&fit.snapshot(), exact_ten).len(), exact_ten);
+    assert_eq!(encode(&fit.snapshot(), exact_ten).unwrap().len(), exact_ten);
 }
 
 #[test]
@@ -202,4 +179,41 @@ fn preload_replay_enforces_byte_budget_without_clobbering_disk() {
     assert_eq!(lists[2].name, "A", "overflowing replay rename skipped");
     assert!(lists[2].tracks.is_empty(), "overflowing replay add_track skipped");
     assert!(format::encoded_bytes(&lists) <= cap_b);
+}
+
+#[test]
+fn a_rename_that_outgrows_the_file_drops_no_song() {
+    const MOST: usize = 4096;
+    let (fs, state) = (card("playlists-outgrown"), state());
+    let store = Playlists::with_max_bytes(MOST);
+    store.load(&fs, &state);
+    let list = store.create("Road", &[]).unwrap();
+    let songs = (0..MOST).take_while(|song| store.add_track(&list, &format!("/m/{song:03}.mp3")).is_ok()).count();
+    assert!(store.flush(&fs, &state).unwrap());
+    let saved = store.snapshot();
+
+    assert_eq!(store.remap_prefix("/m", "/music from the old computer"), songs);
+    assert!(store.flush(&fs, &state).is_err());
+    let again = || {
+        let again = Playlists::with_max_bytes(MOST);
+        again.load(&fs, &state);
+        again
+    };
+    assert_eq!(again().snapshot(), saved, "the file stands as it was");
+    assert_eq!(store.playlist(&list).unwrap().tracks.len(), songs);
+
+    // Said once, and not tried again as it stands.
+    assert_eq!((store.take_refused(), store.take_refused()), (Some(PlaylistError::TooLarge), None));
+    assert!(store.is_dirty() && !store.needs_flush());
+    let lines = state.with_log_since(0, |fresh| {
+        fresh.lines.map(|line| line.text(lang::Language::DEFAULT.locale())).collect::<Vec<_>>()
+    });
+    assert_eq!(lines, [format!("SAVE {PLAYLISTS_FILE}: file too large")]);
+
+    // Fewer songs fit again.
+    for song in songs / 4..songs {
+        store.remove_track(&list, &format!("/music from the old computer/{song:03}.mp3")).unwrap();
+    }
+    assert!(store.needs_flush() && store.flush(&fs, &state).unwrap());
+    assert_eq!(again().snapshot(), store.snapshot());
 }
