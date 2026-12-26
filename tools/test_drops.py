@@ -326,6 +326,9 @@ class Threads(unittest.TestCase):
         for why, use in again.items():
             self.assertEqual(maker(*one[:5], *use, *done), 16 + 16384, why)
         self.assertEqual(maker(*one[:5], "nop", *done), 16 + 64)
+        # The offsets count from the object, not from a pointer into it.
+        for store, needed in (("stm r5, {r1, r2, r3}", 64), ("stmib r5, {r1, r2, r3}", 16384)):
+            self.assertEqual(maker(*one[:4], "add r5, r0, #4", store, *done), 16 + needed, store)
         # A jump within the maker hands nothing on; one out of it does.
         for jump, needed in (("b 100114 <next>", 64), ("bne 100114 <next>", 64), ("bne 100a00 <fill>", 16384)):
             self.assertEqual(maker(*one[:4], jump, *one[4:]), 16 + needed, jump)
