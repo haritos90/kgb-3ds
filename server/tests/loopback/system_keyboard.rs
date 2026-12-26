@@ -79,6 +79,23 @@ fn nothing_is_written_under_the_system_keyboard_and_the_answer_says_why() {
 }
 
 #[test]
+fn the_log_tells_of_the_first_refusal_under_each_keyboard() {
+    let fixture = Fixture::new();
+    let mut told = Vec::new();
+    for name in ["first", "second"] {
+        let open = opened(&fixture);
+        for try_ in 1..=3 {
+            assert_eq!(fixture.call("PUT", &format!("/{name}-{try_}.txt"), &[], b"new").status, 503);
+        }
+        drop(open);
+        told.push(format!("ANSWER PUT /{name}-1.txt: system keyboard is open"));
+    }
+    let mut logged = fixture.logged_at_rest();
+    logged.retain(|line| line.contains("system keyboard"));
+    assert_eq!(logged, told);
+}
+
+#[test]
 #[expect(clippy::disallowed_methods, reason = "host test spawns helper thread")]
 fn the_undo_list_is_read_while_clearing_waits_for_the_keyboard() {
     let fixture = &Fixture::new();

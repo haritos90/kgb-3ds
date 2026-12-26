@@ -103,6 +103,16 @@ fn the_keyboard_stays_shut_between_two_requests_of_a_copy() {
 }
 
 #[test]
+fn the_first_refusal_under_each_keyboard_is_told() {
+    let state = state();
+    for _ in 0..2 {
+        let open = state.open_keyboard();
+        assert!(open.is_some() && state.is_first_refusal());
+        assert!(!state.is_first_refusal() && !state.is_first_refusal());
+    }
+}
+
+#[test]
 fn the_keyboard_stays_shut_while_anything_writes_or_is_let_in() {
     let state = state();
     let writing = state.begin(job(Kind::Copy), 0, Reach::Anywhere);

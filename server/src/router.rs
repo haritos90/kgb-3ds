@@ -141,6 +141,8 @@ pub(crate) fn answer(runtime: &Runtime, connection: &mut Connection, let_in: &dy
     let is_refused_pin = status == Status::UNAUTHORIZED || fault.failure == Failure::TooManyTries;
     // A page turned away from the screens keeps asking.
     let is_turned_away = fault.failure == Failure::RemoteBusy;
+    // So does an upload the system keyboard holds back.
+    let is_told = fault.failure == Failure::KeyboardOpen && !runtime.state.is_first_refusal();
     // Anyone may send these: a few a window.
     let log = |note: Note| {
         if is_let_in {
@@ -151,7 +153,7 @@ pub(crate) fn answer(runtime: &Runtime, connection: &mut Connection, let_in: &dy
     };
     if is_gone {
         log(Note::client_left(request.method_name(), &target.decoded));
-    } else if !is_refused_pin && !is_turned_away && !fault.is_paused() && !fault.is_cancelled() && !probe {
+    } else if !is_refused_pin && !is_turned_away && !is_told && !fault.is_paused() && !fault.is_cancelled() && !probe {
         log(Note::request_failed(request.method_name(), &target.decoded, fault));
     }
     if cut_short || is_gone { Next::Close } else { next(connection) }

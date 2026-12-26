@@ -1,5 +1,6 @@
 //! Keeps writing work from starting under the system keyboard.
 
+use std::mem;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Instant;
 
@@ -19,6 +20,8 @@ struct Door {
     others: u32,
     /// When the last request that writes ended.
     written: Option<Instant>,
+    /// Whether a refusal was logged since the keyboard opened.
+    is_told: bool,
 }
 
 impl Door {
@@ -84,7 +87,7 @@ impl State {
         if door.is_open || is_between || door.requests + door.starting + door.others > 0 || runs() {
             return None;
         }
-        door.is_open = true;
+        (door.is_open, door.is_told) = (true, false);
         drop(door);
         Some(OpenKeyboard(self.clone()))
     }
@@ -97,6 +100,11 @@ impl State {
         }
         door.requests += 1;
         Ok(WritingRequest(self))
+    }
+
+    /// Whether this refusal is the first under this keyboard.
+    pub(crate) fn is_first_refusal(&self) -> bool {
+        !mem::replace(&mut self.keyboard.door.locked().is_told, true)
     }
 
     /// Holds a `transfer` the keyboard could cut until it closes.

@@ -45,7 +45,6 @@ pub const REFUSED: &[Row] = &[
     ("15:01:40", Label::LogListening, &["80"], Tone::Plain),
     ("15:02:12", Label::LogDeviceConnected, &["Desk-Laptop 192.168.1.20"], Tone::Plain),
     ("15:02:36", Label::LogRequestFailed, &["PUT", "/photos/tide-pools.jpg", KEYBOARD_OPEN], Tone::Bad),
-    ("15:02:51", Label::LogRequestFailed, &["POST", "/:api/install", KEYBOARD_OPEN], Tone::Bad),
 ];
 
 pub fn lines(rows: &[Row]) -> Vec<LogLine> {
