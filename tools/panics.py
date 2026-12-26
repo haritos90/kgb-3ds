@@ -199,7 +199,7 @@ class After:
         entry, way = self.entry(starts)
         parts = self.messages[held], screen if label == "Main" else hook, std
         message, hook, std = ((entry + need, [*way, *path]) for need, path in parts)
-        return message, hook, max(std, *map(self.alone.get, starts))
+        return message, hook, max([std, *map(self.alone.get, starts)])
 
 
 def untouched(walk, code, reg):

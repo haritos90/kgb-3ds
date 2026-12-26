@@ -225,6 +225,10 @@ class AfterPanic(unittest.TestCase):
         # Where the thread calls it, and only there.
         self.assertEqual(self.verdict(cleanup=("sub sp, sp, #4000",))[1][1], ENTRY + STD)
 
+    def test_a_thread_that_calls_no_cold_code_has_figures_too(self):
+        errors, figures = self.verdict(standing=("sub sp, sp, #16",))
+        self.assertEqual((errors, figures, self.message), ([], (88 + HOOK, 88 + STD, ENTRY + SCREEN), 88 + MESSAGE))
+
     def test_a_message_over_what_a_thread_keeps_free_fails(self):
         standing, room = (*BODIES["standing"], f".word 0x{AT['debug']:08x}"), FREE - ENTRY - MESSAGE
         self.assertEqual(self.verdict(standing=standing, debug=(f"sub sp, sp, #{room}",))[0], [])
