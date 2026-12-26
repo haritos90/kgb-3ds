@@ -1,10 +1,12 @@
 use std::io;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use super::*;
 use crate::failure::Failure;
 use crate::music::queue::Track;
+use crate::music::ring::BLOCK_FRAMES;
 use crate::music::tests::{Counting, Fake, card, put, wav};
 use crate::tests::waiting::{PATIENCE, wait_until};
 
@@ -107,8 +109,6 @@ fn a_refused_start_ends_the_link_with_its_cause() {
 
 #[test]
 fn run_lazy_releases_output_on_stop_and_reopens_on_next_play() {
-    use std::sync::atomic::{AtomicUsize, Ordering};
-
     struct CountedOut {
         inner: Fake,
         live: Arc<AtomicUsize>,
@@ -206,4 +206,64 @@ fn a_turn_opens_only_its_share_of_songs_whatever_waits() {
         turns += 1;
     }
     assert_eq!(link.view().status, Status::Playing);
+}
+
+/// An output that hangs once its service closes.
+struct Hanging {
+    block: Vec<Frame>,
+    link: Arc<Link>,
+    is_freed: Arc<AtomicBool>,
+}
+
+impl Output for Hanging {
+    fn block(&mut self, _: usize) -> &mut [Frame] {
+        &mut self.block
+    }
+    fn queue(&mut self, _: usize, _: usize) -> bool {
+        true
+    }
+    fn is_done(&self, _: usize) -> bool {
+        false
+    }
+    fn heard(&self) -> usize {
+        0
+    }
+    fn set_rate(&mut self, _: u32) {}
+    fn set_paused(&mut self, _: bool) {}
+    fn set_volume(&mut self, _: f32) {}
+    fn clear(&mut self) {
+        if self.link.closing_since().is_some() {
+            wait_until(|| self.is_freed.load(Ordering::Acquire), "never freed");
+        }
+    }
+}
+
+#[test]
+fn a_search_that_gives_up_is_told_while_the_sound_hangs() {
+    let fs = Arc::new(card("link-hanging"));
+    put(&fs, "/music/0.wav", &wav(&vec![7; 480_000], 8000, 1, &[]));
+    let song =
+        |at| Track { path: format!("/music/{at}.wav"), title: String::new(), detail: String::new(), millis: None };
+    let link = Arc::new(Link::default());
+    let is_freed = Arc::new(AtomicBool::new(false));
+    let (sound, songs, freed) = (link.clone(), fs.clone(), is_freed.clone());
+    #[expect(clippy::disallowed_methods, reason = "host test runs player loop on helper thread")]
+    let thread = std::thread::spawn(move || {
+        sound.run_lazy(songs.as_ref(), Start::default(), || {
+            let block = vec![[0; 2]; BLOCK_FRAMES];
+            Ok(Box::new(Hanging { block, link: sound.clone(), is_freed: freed.clone() }))
+        });
+    });
+    link.send(Command::Play { tracks: (0..6).map(song).collect(), first: 0, seed: 1, start_ms: 0 });
+    assert!(link.settle(PATIENCE));
+    assert!(link.take_events().is_empty());
+    link.send(Command::Next);
+    wait_until(|| link.closing_since().is_some(), "the sound never closed");
+    let told = link.take_events();
+    is_freed.store(true, Ordering::Release);
+    assert!(matches!(&told[..], [Event::Failed { .. }, .., Event::Failed { .. }]) && told.len() == 5, "{told:?}");
+    link.quit();
+    assert!(link.wait_done(PATIENCE));
+    thread.join().unwrap();
+    assert!(link.take_events().is_empty(), "told once");
 }

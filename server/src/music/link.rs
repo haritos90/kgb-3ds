@@ -235,13 +235,14 @@ impl Link {
         self.end(None);
     }
 
-    /// Shows the view first: closing may hang.
+    /// Shows view and messages first: closing may hang.
     fn close(&self, out: &mut Option<Box<dyn Output>>, player: &mut Player) {
         let Some(mut old) = out.take() else { return };
-        let view = player.view(&Silent);
+        let (view, events) = (player.view(&Silent), player.take_events());
         {
             let mut inner = self.inner.locked();
             (inner.view, inner.closing) = (view, Some(Instant::now()));
+            inner.events.extend(events);
         }
         old.clear();
         drop(old);
