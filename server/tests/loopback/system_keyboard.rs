@@ -60,6 +60,7 @@ fn nothing_is_written_under_the_system_keyboard_and_the_answer_says_why() {
     for request in CHANGES.iter().map(|(request, _)| request).chain(&ORDERS) {
         let (path, reply) = (request.path, fixture.call(request.method, request.path, request.headers, request.body));
         assert_eq!(reply.status, 503, "{path}: {}", reply.text());
+        assert_eq!(reply.headers.get("retry-after").map(String::as_str), Some("15"), "{path}");
         assert!(reply.text().contains("System keyboard is open"), "{path}: {}", reply.text());
         assert!(reply.text().to_lowercase().contains("close it on the console first"), "{path}: {}", reply.text());
         if path.starts_with("/:api/") {

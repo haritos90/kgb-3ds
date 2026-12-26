@@ -119,7 +119,7 @@ An API route that fails answers the status of its error and this object. The sam
 
 `error` and `fix` follow the console's language setting, English by default, so match on `code`, not on the text. Some answers carry the fields beside others: a `path` in `tree` lines and in the `failed` list of a restore, a `link` in an install's list of links.
 
-An error on a file path, one outside `/:api/`, is plain text, `error, fix` with the detail in parentheses, for example `Not found, check the path`. It is JSON when the request has `Accept: application/json`. A browser that navigates to a file path and must sign in gets the PIN page as HTML. Errors also carry `Allow` (405), `WWW-Authenticate` (401) and `Retry-After` (429) as described above.
+An error on a file path, one outside `/:api/`, is plain text, `error, fix` with the detail in parentheses, for example `Not found, check the path`. It is JSON when the request has `Accept: application/json`. A browser that navigates to a file path and must sign in gets the PIN page as HTML. Errors also carry `Allow` (405), `WWW-Authenticate` (401) and `Retry-After` (429) as described above, and `Retry-After` with 503 `keyboard_open`.
 
 ### Jobs
 
@@ -651,7 +651,7 @@ Where the server differs from the standard:
 
 ### Refusals of changes
 
-While the console's own system keyboard is open, the console may sleep at any moment and cut a write short. Until it closes, every request that writes answers 503 `keyboard_open`: `PUT`, `DELETE`, `MKCOL`, `MOVE`, `COPY` and `LOCK` of a path, `POST /:api/install`, `PUT /:api/install/{name}`, `POST /:api/extract`, `POST /:api/backup`, `POST /:api/undo/restore`, `POST /:api/undo/forget`, `DELETE /:api/titles/{id}`, `PUT /:api/debug/null` and `POST /:api/debug/card`. Nothing was changed, and the same request works once the keyboard has closed; a paused upload keeps what it holds for its two minutes. While such a request runs, and for three seconds after the last one, the system keyboard does not open, so a folder copied by a WebDAV client is not refused in the middle.
+While the console's own system keyboard is open, the console may sleep at any moment and cut a write short. Until it closes, every request that writes answers 503 `keyboard_open`: `PUT`, `DELETE`, `MKCOL`, `MOVE`, `COPY` and `LOCK` of a path, `POST /:api/install`, `PUT /:api/install/{name}`, `POST /:api/extract`, `POST /:api/backup`, `POST /:api/undo/restore`, `POST /:api/undo/forget`, `DELETE /:api/titles/{id}`, `PUT /:api/debug/null` and `POST /:api/debug/card`. The answer carries `Retry-After: 15`: nothing was changed, and the same request works once the keyboard has closed; a paused upload keeps what it holds for its two minutes. While such a request runs, and for three seconds after the last one, the system keyboard does not open, so a folder copied by a WebDAV client is not refused in the middle.
 
 `PUT`, `DELETE`, `MKCOL`, `MOVE`, `PROPPATCH` and `LOCK` are refused before they run, and `MOVE` and `COPY` refuse their destination too, and so do `POST /:api/install` with `delete=1`, `GET /:api/part`, `POST /:api/part`, `DELETE /:api/part` and the new folder of `POST /:api/extract`:
 

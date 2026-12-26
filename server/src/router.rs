@@ -8,6 +8,7 @@ use crate::failure::{Failure, Fault, Result};
 use crate::http::media::{HTML_TYPE, JSON_MEDIA, TEXT_TYPE};
 use crate::http::{Connection, JSON_HEADERS, Method, Reply, Request, Status};
 use crate::json::Object;
+use crate::period::KEYBOARD_RETRY;
 use crate::routes::{self, Access, Area, Found, Guard, Run};
 use crate::state::{Note, Realm, Refused};
 use crate::storage::in_nand;
@@ -221,7 +222,12 @@ fn refusal(
         Form::Text => refused.header("Content-Type", TEXT_TYPE),
     };
     let asked = (status == Status::UNAUTHORIZED && !matches!(form, Form::Page)).then(|| challenge(request, fault));
-    let retry = retry_after(runtime, connection.peer).filter(|_| is_locked).map(|seconds| ("Retry-After", seconds));
+    let retry = match fault.failure {
+        Failure::TooManyTries => retry_after(runtime, connection.peer),
+        Failure::KeyboardOpen => Some(KEYBOARD_RETRY.as_secs().to_string()),
+        _ => None,
+    };
+    let retry = retry.map(|seconds| ("Retry-After", seconds));
     let reply = reply.with(web::GUARD_HEADERS).with(asked).with(retry);
     let settings = runtime.state.settings();
     let notice = if is_locked {

@@ -78,6 +78,8 @@ pub const REFRESH_POLL: Duration = Duration::from_millis(100);
 pub const DONE_LIST_STILL: Duration = Duration::from_secs(3);
 /// Three seconds bridge a folder copy's gaps between two requests.
 pub const WRITE_GAP: Duration = Duration::from_secs(3);
+/// Work refused under the system keyboard may ask again then.
+pub const KEYBOARD_RETRY: Duration = Duration::from_secs(15);
 /// Twenty seconds measures a download's speed well enough.
 pub const INTERNET_TEST_TIME: Duration = Duration::from_secs(20);
 /// A link's first pause before it asks again; each doubles.
