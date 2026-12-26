@@ -260,7 +260,7 @@ class AfterPanic(unittest.TestCase):
 
     def test_a_message_is_formatted_with_what_the_thread_holds(self):
         deep = {"debug": ("sub sp, sp, #200",)}
-        for held, cost in ((AT["debug"], 200), (DEBUG, 200), (AT["light"], 0), (OTHER_TABLE, 0)):
+        for held, cost in ((AT["debug"], 200), (AT["light"], 0), (OTHER_TABLE, 0)):
             word = f".word 0x{held:08x}"
             self.verdict(standing=(*BODIES["standing"], word), **deep)
             self.assertEqual((self.message, self.on_screen), (ENTRY + MESSAGE + cost, ENTRY + MESSAGE))
@@ -271,6 +271,19 @@ class AfterPanic(unittest.TestCase):
         self.assertEqual(self.message, ENTRY + MESSAGE + 200)
         self.verdict(standing=(*BODIES["standing"], f".word 0x{AT['debug']:08x}"), debug=("sub sp, sp, #200", f".word 0x{AT['display']:08x}"), display=("sub sp, sp, #300",))
         self.assertEqual(self.message, ENTRY + MESSAGE + 300)
+
+    def test_an_object_that_code_can_keep_may_be_printed_by_any_thread(self):
+        lender, formatter = "core::result::unwrap_failed::<server::x::Fault>", "<server::x::Other as core::fmt::Debug>::fmt"
+        for name, is_run, held, costs in (
+            ("server::x::make", False, DEBUG, (200, 200)), ("server::x::make", False, PLAIN, (200, 200)), ("server::x::make", False, AT["debug"], (0, 0)),
+            # Lent to a panic, only the thread that panics can print it.
+            (lender, False, DEBUG, (0, 0)), (lender, True, DEBUG, (200, 0)), ("core::panicking::assert_failed::<u8, u8>", False, DEBUG, (0, 0)),
+            (formatter, False, DEBUG, (0, 0)),
+        ):
+            standing = ("sub sp, sp, #16", f"bl {to('other')}") if is_run else BODIES["standing"]
+            other, debug = (f"bl {to('fmt')}", f".word 0x{held:08x}"), ("sub sp, sp, #200",)
+            self.verdict({"other": name}, plain=(7, DEBUG), standing=standing, other=other, debug=debug)
+            self.assertEqual((self.message, self.on_screen), tuple(ENTRY + MESSAGE + cost for cost in costs), (name, is_run, held))
 
     def test_a_number_that_equals_a_formatters_address_is_none(self):
         standing, place = (*BODIES["standing"], f".word 0x{AT['debug']:08x}"), AT["standing"] + 4 * len(BODIES["standing"])

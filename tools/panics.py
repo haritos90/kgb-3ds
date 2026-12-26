@@ -9,6 +9,8 @@ import stack_rules
 from call_sites import PC, REGS
 
 CONDITIONAL_RE = re.compile(rf"(.+?){call_sites.COND}")
+# Each only lends its object to a panic on the same thread.
+LENDERS = ("core::result::unwrap_failed::<", "core::panicking::assert_failed::<")
 
 
 class After:
@@ -159,16 +161,24 @@ class After:
             return "no" if (op, args) == ("cmp", "r0, #0") else known if 0 not in call_sites.changed(op, args) else ""
         return "" if call_sites.SETS_FLAGS_RE.match(op) else known
 
-    def formatters(self, label):
-        """Every formatter that the code of the thread `label` holds, or that an error kept elsewhere can."""
-        # `assert_eq` leaves its formatters to cold code.
-        found = self.held(self.reached[label] | self.ways(self.starts(label)).keys())
+    @functools.cached_property
+    def shared(self):
+        """The functions of every object that one thread can make and another print."""
+        # A formatter, too, only lends what it prints.
+        keepers = (fn for addr, fn in self.funcs.items() if not self.is_formatter(addr) and not self.names[addr].startswith(LENDERS))
+        found = set().union(*map(self.objects.functions, {word for fn in keepers for word in fn.held()} - self.funcs.keys()))
         for table in self.tables:
             # An error is formatted both ways, its table's first two methods.
             both = {self.elf.pointers.get(table + at) if table + at < self.objects.bounds(table)[1] else None for at in (12, 16)}
             if self.funcs.keys() >= both and any(map(self.is_formatter, both)):
                 found |= self.objects.functions(table)
-        return frozenset(filter(self.is_formatter, found))
+        return found
+
+    def formatters(self, label):
+        """Every formatter that the code of the thread `label` holds, or that an object made elsewhere can."""
+        # `assert_eq` leaves its formatters to cold code.
+        found = self.held(self.reached[label] | self.ways(self.starts(label)).keys())
+        return frozenset(filter(self.is_formatter, found | self.shared))
 
     @functools.cached_property
     def common(self):
