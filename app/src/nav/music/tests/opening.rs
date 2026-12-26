@@ -192,7 +192,10 @@ fn cancelled_open_restores_stale_flag_when_background_refresh_was_discarded() {
     assert!(bench.nav.music.is_stale, "discarded refresh restored stale flag");
     drop(guard);
     wait_read(&bench);
+    // Held, the refresh outlives the frame that starts it.
+    let guard = pause.hold();
     bench.screens();
+    drop(guard);
     wait_read(&bench);
     assert_eq!(names(&mut bench), ["Slow", "a", "c"]);
 }
