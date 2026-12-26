@@ -60,6 +60,27 @@ function ensureDir(p) {
     );
   return mkdirs.get(p);
 }
+const isHeldBack = (e) => e.failure === F.keyboard_open;
+// Says once what holds `j` back, until it no longer does.
+function tellWhy(j, why) {
+  if (why === (j.why || "")) return;
+  if (why) notice(why);
+  else unnotice(j.why);
+  j.why = why;
+}
+const longestPause = 15;
+const pauseAfter = (tries) => Math.min(2 ** tries, longestPause);
+// Ends early when `j` is cancelled.
+const pause = (j, seconds) =>
+  new Promise((resolve) => {
+    const timer = setTimeout(wake, seconds * 1000);
+    function wake() {
+      clearTimeout(timer);
+      j.wake = null;
+      resolve();
+    }
+    j.wake = wake;
+  });
 // Where a job's bytes go: an install by its name, a file by its path.
 const sendURL = (j) => (j.install ? api + "install/" + encodeURIComponent(nameOf(j.target)) : pathURL(j.target));
 const partURL = (j) => (j.install ? sendURL(j) : api + "part?path=" + encodeURIComponent(j.target));
@@ -154,13 +175,6 @@ async function uploadPart(j) {
     j.controller = null;
   }
 }
-// Says once what holds `j` back, until it no longer does.
-function tellWhy(j, why) {
-  if (why === (j.why || "")) return;
-  if (why) notice(why);
-  else unnotice(j.why);
-  j.why = why;
-}
 async function start(j) {
   j.status = "running";
   try {
@@ -169,6 +183,7 @@ async function start(j) {
       await ensureDir(p);
     }
     let retries = 0,
+      waits = 0,
       reconnect = false,
       status;
     while (!j.cancelled) {
@@ -189,23 +204,15 @@ async function start(j) {
         break;
       } catch (e) {
         if (j.cancelled) break;
-        if (!j.size || !e.retry || retries >= maxRetries) throw e;
-        const delay = Math.min(2 ** retries, 15);
-        retries++;
-        reconnect = true;
-        const why = e.failure === F.keyboard_open ? e.message : "";
-        tellWhy(j, why);
-        Object.assign(j, { note: why ? T.job_waiting : fill(T.web_reconnecting, count(delay), count(retries), count(maxRetries)), warn: true, rate: 0 });
+        const isHeld = isHeldBack(e);
+        if (!isHeld && (!j.size || !e.retry || retries >= maxRetries)) throw e;
+        // Typing may take long: only lost connections are counted.
+        const delay = pauseAfter(isHeld ? waits++ : retries++);
+        reconnect = j.started && j.size > 0;
+        tellWhy(j, isHeld ? e.message : "");
+        Object.assign(j, { note: isHeld ? T.job_waiting : fill(T.web_reconnecting, count(delay), count(retries), count(maxRetries)), warn: true, rate: 0 });
         tick();
-        await new Promise((resolve) => {
-          const timer = setTimeout(wake, delay * 1000);
-          function wake() {
-            clearTimeout(timer);
-            j.wake = null;
-            resolve();
-          }
-          j.wake = wake;
-        });
+        await pause(j, delay);
       }
     }
     tellWhy(j, "");

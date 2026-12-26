@@ -16,7 +16,7 @@ const vm = require("node:vm");
 const fs = require("node:fs");
 const [parts, plan] = process.argv.slice(1).map((arg, at) => (at === 0 ? arg.split("\n") : JSON.parse(arg)));
 let now = 0, timers = [], timerId = 0;
-const elements = {}, events = [], notices = [], notes = [];
+const elements = {}, events = [], notices = [], notes = [], rows = [];
 function element(id = "") {
   const parts = {};
   return {
@@ -28,6 +28,10 @@ function element(id = "") {
 }
 const $ = (id) => (elements[id] ||= element(id));
 let putIndex = 0, fetchIndex = 0;
+// With `closes`, the keyboard is open until then, by path or for all.
+const refused = (url) => (now < (plan.closes[url] ?? plan.closes.all) ? { status: 503, body: '{"code":"keyboard_open"}' } : null);
+const answered = (method, url) =>
+  method === "MKCOL" ? refused(url) || { status: 201, body: "" } : { status: 200, body: { received: 0, entries: [] } };
 class FakeXHR {
   constructor() { this.headers = {}; this.upload = {}; this.status = 0; this.responseText = ""; }
   open(method, url) { this.method = method; this.url = url; }
@@ -39,9 +43,10 @@ class FakeXHR {
     if (this.onabort) this.onabort();
   }
   send(body) {
-    const step = plan.puts[putIndex++] || { status: 201, body: "" };
+    const step = (plan.closes ? refused(this.url) : plan.puts[putIndex++]) || { status: 201, body: "" };
     events.push({
       kind: "put",
+      status: step.status,
       url: this.url,
       range: this.headers["content-range"] || null,
       token: this.headers["x-kgb-upload"] || null,
@@ -65,8 +70,8 @@ function fakeFetch(url, options = {}) {
   const method = (options.method || "GET").toUpperCase();
   const headers = {};
   for (const [k, v] of Object.entries(options.headers || {})) headers[k.toLowerCase()] = v;
-  events.push({ kind: "fetch", method, url, token: headers["x-kgb-upload"] || null });
-  const step = plan.fetches[fetchIndex++] || { status: 200, body: "{}" };
+  const step = (plan.closes ? answered(method, url) : plan.fetches[fetchIndex++]) || { status: 200, body: "{}" };
+  events.push({ kind: "fetch", method, url, status: step.status, token: headers["x-kgb-upload"] || null });
   const text = typeof step.body === "string" ? step.body : JSON.stringify(step.body);
   return Promise.resolve({
     ok: step.status >= 200 && step.status < 300,
@@ -127,12 +132,18 @@ function fakeFile(name, size) {
   for (const action of plan.actions) {
     if (action.op === "enqueue") {
       context.__file = fakeFile(action.name, action.size);
-      page(`enqueue(__file, ${JSON.stringify(action.target)}, [], ${!!action.replace}, ${!!action.install})`);
+      page(`enqueue(__file, ${JSON.stringify(action.target)}, ${JSON.stringify(action.parents || [])}, ${!!action.replace}, ${!!action.install})`);
+    } else if (action.op === "drop") {
+      context.__items = action.files.map(([target, parents]) => ({ file: fakeFile(target, 100), target, parents }));
+      page(`guard(() => queue(__items, "/", false, ${JSON.stringify(action.folders)}))()`);
     } else if (action.op === "cancel") {
       page(`cancelJob(jobs[${action.index}])`);
     } else if (action.op === "note") {
       await advance(0);
       notes.push([page("jobs[0].note"), !$("notice").hidden]);
+    } else if (action.op === "rows") {
+      await advance(action.ms);
+      rows.push({ waiting: page("jobs.map((j) => [j.target, j.note])"), ended: page("ended.map((j) => [j.target, j.status])"), isNoticed: !$("notice").hidden });
     } else if (action.op === "advance") {
       await advance(action.ms);
     }
@@ -140,7 +151,7 @@ function fakeFile(name, size) {
   }
   await advance(plan.waitMs || 0);
   const ended = page("ended.map((j) => ({ target: j.target, status: j.status, token: j.token, cause: j.cause || '' }))");
-  console.log(JSON.stringify({ events, ended, notices, notes, isNoticed: !$("notice").hidden }));
+  console.log(JSON.stringify({ events, ended, notices, notes, rows, isNoticed: !$("notice").hidden }));
 })();
 """
 
@@ -216,6 +227,16 @@ class WebUploads(unittest.TestCase):
         self.assertFalse(got["isNoticed"], "the upload went on")
         self.assertEqual(len([e for e in got["events"] if e["kind"] == "put"]), 3)
         self.assertEqual(got["ended"][0]["status"], "done")
+
+    def test_a_long_text_at_the_keyboard_costs_no_upload(self):
+        for size in (1000, 0):
+            got = run({
+                "closes": {"all": 20 * 60000},
+                "actions": [{"op": "enqueue", "name": "clip.bin", "target": "/clip.bin", "size": size}],
+                "waitMs": 21 * 60000,
+            })
+            self.assertEqual([j["status"] for j in got["ended"]], ["done"], size)
+            self.assertEqual(got["notices"], ["keyboard_open, fix"])
 
     def test_a_lost_connection_shows_the_next_try_and_no_notice(self):
         got = run({
