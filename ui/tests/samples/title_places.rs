@@ -79,6 +79,7 @@ fn mixed_rows() -> Vec<TitleLine> {
         name: own("Luma3DS"),
         badge: Some(Badge::Form(text(Label::FormFirm))),
         detail: own("13.5.0"),
+        is_recorded: false,
         tone: Tone::Plain,
         size: own(NONE),
         doing: None,

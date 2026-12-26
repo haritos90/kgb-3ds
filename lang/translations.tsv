@@ -1011,6 +1011,7 @@ release_installed	SMALL	50	8	Installed
 release_here_yes	LABEL	44	7	Yes
 release_here_no	LABEL	44	7	No
 release_up_to_date	LABEL	114	18	You are up to date
+release_recorded	SMALL	80	13	KGB's record
 release_written	SMALL	50	8	Written
 release_code	SMALL	50	8	Code
 release_system	SMALL	50	8	System

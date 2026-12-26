@@ -44,10 +44,19 @@ pub(super) fn brew(icon: Option<u32>, name: &str, form: Label, (detail, tone): (
         name: own(name),
         badge,
         detail: own(detail),
+        is_recorded: false,
         tone,
         size: bytes(amount),
         doing: None,
     })
+}
+
+/// The same row, its version told by KGB's record alone.
+fn with_record(line: TitleLine) -> TitleLine {
+    match line {
+        TitleLine::Title(row) => TitleLine::Title(TitleRow { is_recorded: true, ..row }),
+        section @ TitleLine::Section { .. } => section,
+    }
 }
 
 /// Homebrew sizes, sorted by name as the app sorts them.
@@ -121,6 +130,18 @@ fn updating(doing: &Line) -> Vec<TitleLine> {
     lines
 }
 
+/// Two apps whose versions KGB's record alone tells.
+fn recorded() -> Vec<TitleLine> {
+    let mut lines = grouped(true);
+    for line in &mut lines {
+        if let TitleLine::Title(row) = line {
+            let is_app = row.badge == Some(Badge::Form(text(Label::FormApp)));
+            row.is_recorded = is_app && matches!(row.name.as_str(), CHECKPOINT | "NetPass");
+        }
+    }
+    lines
+}
+
 /// The size of the titles listed, as the strip sums.
 fn grouped_summary() -> String {
     let homebrew: f64 = brews().iter().map(|(.., amount)| amount * MB).sum();
@@ -162,7 +183,7 @@ fn widest_list() -> TopScreen {
             1023.9 * MB,
         ),
         brew(Some(1), LONG_TITLE, Label::FormFile, (&dates::full("2026-05-30"), Tone::Warn), 1023.9 * MB),
-        brew(Some(2), "Wide", Label::FormApp, ("63.63.15", Tone::Plain), 1023.9 * MB),
+        with_record(brew(Some(2), LONG_TITLE, Label::FormApp, ("63.63.15", Tone::Plain), 1023.9 * MB)),
         brew(
             None,
             "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
@@ -227,6 +248,13 @@ fn checkpoint_app(is_checked: bool) -> BottomScreen {
     let latest = if is_checked { toned("5.3.0", Tone::Good) } else { dash() };
     let card = app(CHECKPOINT, CHECKPOINT_PUBLISHER, "5.2.0").with(Attribute::Latest, latest);
     homebrew(card.played(is_checked.then_some((95, 14, "2026-11-24"))), "2 of 8")
+}
+
+/// The same app, its version told by KGB's record alone.
+fn recorded_app() -> BottomScreen {
+    let mark = language().join(Label::DetailPair, &[text(Label::FactVersion), text(Label::ReleaseRecorded)]);
+    let card = app(CHECKPOINT, CHECKPOINT_PUBLISHER, "5.2.0").with(Attribute::Latest, toned("5.3.0", Tone::Good));
+    homebrew(card.tags(&[mark]).played(Some((95, 14, "2026-11-24"))), "2 of 8")
 }
 
 /// Checkpoint's file, older than the release.
@@ -301,6 +329,7 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
     let lists = vec![
         ("titles-list-grouped", window(grouped(true), 0, 4, grouped_summary())),
         ("titles-list-homebrew", window(grouped(true), 5, 7, grouped_summary())),
+        ("titles-list-homebrew-recorded", window(recorded(), 5, 7, grouped_summary())),
         ("titles-list-homebrew-file", window(grouped(true), 5, 8, grouped_summary())),
         ("titles-list-doing", window(updating(&doing(Label::JobDownloading, 45)), 5, 7, grouped_summary())),
         ("titles-list-asking", window(updating(&asks()), 5, 7, grouped_summary())),
@@ -326,6 +355,7 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         ("titles-panel-system", system_card()),
         ("titles-panel-card", card_game()),
         ("titles-panel-homebrew", checkpoint_app(true)),
+        ("titles-panel-homebrew-recorded", recorded_app()),
         ("titles-panel-unchecked", checkpoint_app(false)),
         ("titles-panel-file", checkpoint_file()),
         ("titles-panel-file-bare", bare_file()),

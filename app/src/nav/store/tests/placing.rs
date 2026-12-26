@@ -9,6 +9,7 @@ mod guarded;
 mod pages;
 mod progress;
 mod questions;
+mod recorded;
 mod removals;
 mod running;
 mod shared;

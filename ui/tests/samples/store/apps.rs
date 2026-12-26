@@ -152,6 +152,7 @@ fn detail_of(app: &Sample, description: &str) -> StoreDetail {
         categories: vec![own("Utility"), own("Save-tool")],
         version: own("2.4.1"),
         installed: String::new(),
+        is_recorded: false,
         is_newest: false,
         day: dates::full(app.day),
         description: own(description),
@@ -179,6 +180,16 @@ fn update_card() -> StoreDetail {
 /// Installed, and nothing newer in the store.
 fn newest_card() -> StoreDetail {
     StoreDetail { installed: own("2.4.1"), standing: Standing::Installed, is_newest: true, ..update_card() }
+}
+
+/// The same card, told by KGB's record alone.
+fn recorded(card: StoreDetail) -> StoreDetail {
+    StoreDetail { is_recorded: true, ..card }
+}
+
+/// A file that the store has a newer version of.
+fn outdated_file() -> StoreDetail {
+    StoreDetail { installed: own("5.0.1"), standing: Standing::Update, ..file_card() }
 }
 
 /// Found only as a file, which tells no version.
@@ -311,11 +322,15 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         ("store-panel", all(plain_card(), 125)),
         ("store-panel-update", all(update_card(), 124)),
         ("store-panel-newest", all(newest_card(), 124)),
+        ("store-panel-update-recorded", all(recorded(update_card()), 124)),
+        ("store-panel-newest-recorded", all(recorded(newest_card()), 124)),
         ("store-panel-file", all(file_card(), 122)),
+        ("store-panel-file-recorded", all(recorded(outdated_file()), 122)),
         ("store-panel-doing", all(StoreDetail { doing: Some(doing(Label::JobDownloading, 45)), ..update_card() }, 124)),
         ("store-panel-asking", all(StoreDetail { doing: Some(asks()), ..update_card() }, 124)),
         ("store-panel-no-title", all(broken_card(Standing::NoTitle), 124)),
         ("store-panel-no-files", all(broken_card(Standing::NoFiles), 124)),
+        ("store-panel-no-files-recorded", all(recorded(broken_card(Standing::NoFiles)), 124)),
         ("store-panel-new", all(new_card(), 126)),
         ("store-panel-long", all(long_card(), 121)),
         ("store-panel-unlisted", all(StoreDetail { standing: Standing::Unknown, ..plain_card() }, 125)),

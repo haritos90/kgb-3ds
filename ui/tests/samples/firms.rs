@@ -24,7 +24,8 @@ const COUNTS: [usize; 7] = [14, 2, 0, 0, 0, 1, 11];
 /// A FIRM's row: no icon, its version or day.
 fn firm(name: &str, (detail, tone): (&str, Tone), size: String) -> TitleLine {
     let badge = Some(Badge::Form(text(Label::FormFirm)));
-    TitleLine::Title(TitleRow { icon: None, name: own(name), badge, detail: own(detail), tone, size, doing: None })
+    let (name, detail) = (own(name), own(detail));
+    TitleLine::Title(TitleRow { icon: None, name, badge, detail, is_recorded: false, tone, size, doing: None })
 }
 
 /// Homebrew by name, the FIRMs among them; `is_newer` dates them.

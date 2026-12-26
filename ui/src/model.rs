@@ -477,6 +477,8 @@ pub struct TitleRow {
     pub badge: Option<Badge>,
     /// Region, version or day, such as "EUR", or empty.
     pub detail: String,
+    /// Whether KGB's record alone tells the detail.
+    pub is_recorded: bool,
     /// The detail's colour.
     pub tone: Tone,
     /// Empty while hidden; the detail moves to the end.

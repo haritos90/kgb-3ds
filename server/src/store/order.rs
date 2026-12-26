@@ -64,6 +64,8 @@ pub struct Order {
     pub ids: Vec<u64>,
     /// The names of its packages, by the same table.
     pub called: Vec<String>,
+    /// The version its sheet read; empty when only noted.
+    pub installed: String,
     /// Its sheet told of an older version.
     pub is_step_back: bool,
 }

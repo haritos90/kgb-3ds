@@ -52,6 +52,8 @@ pub struct Wanted {
     pub standing: Standing,
     /// The installed version; empty when unknown.
     pub installed: String,
+    /// Whether KGB's record alone tells it and the standing.
+    pub is_recorded: bool,
     /// What shows that it is here.
     pub proofs: Vec<Proof>,
     /// Titles the signed table gives it.
@@ -270,6 +272,8 @@ impl Offered {
             agreed: self.agreed.clone(),
             ids: wanted.ids.clone(),
             called: wanted.called.clone(),
+            // An add-on's version is noted alone.
+            installed: if self.is_add_on() || wanted.is_recorded { String::new() } else { wanted.installed.clone() },
             is_step_back: wanted.standing == Standing::Ahead && !wanted.installed.is_empty(),
         };
         Some(Placing { order, is_plain: self.is_plain() })

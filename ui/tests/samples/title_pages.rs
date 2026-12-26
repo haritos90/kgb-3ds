@@ -166,6 +166,14 @@ fn app_groups() -> Vec<FactGroup> {
     ]
 }
 
+/// The app whose version KGB's record alone tells.
+fn recorded_groups() -> Vec<FactGroup> {
+    let mut groups = app_groups();
+    groups[0].facts[6].value = own("—");
+    groups[4].facts.insert(0, fact(Label::ReleaseRecorded, "5.2.0"));
+    groups
+}
+
 /// A `.3dsx` file's groups.
 fn file_groups() -> Vec<FactGroup> {
     let title = vec![
@@ -381,6 +389,7 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
         ("titles-properties-names", properties_top(&named_groups(), 0)),
         ("titles-properties-app", properties_top(&app_groups(), 0)),
         ("titles-properties-app-end", properties_top(&app_groups(), usize::MAX)),
+        ("titles-properties-app-recorded", properties_top(&recorded_groups(), usize::MAX)),
         ("titles-properties-file", properties_top(&file_groups(), 0)),
         ("titles-properties-file-end", properties_top(&file_groups(), usize::MAX)),
         ("titles-properties-ahead", properties_top(&ahead_groups(), 0)),

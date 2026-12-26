@@ -217,11 +217,13 @@ const orDash = (text) => esc(text || "—");
 // The table writes its categories small, such as `utility`.
 const capital = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 const codeText = (text) => `<span class="mono">${esc(text)}</span>`;
+// `text`, marked where the app's own record alone tells it.
+const toldBy = (a, text) => (a.installed_from === "record" ? fill(T.detail_pair, text, T.release_recorded) : text);
 function appCard(a) {
   const about = a.description ? `<h3 class="lbl">${esc(T.fact_about)}</h3><p class="ab">${esc(a.description)}</p>` : "";
   return (
-    `<dl class="kv">${kv(T.fact_status, troubleOf(a) ? troubleHtml(troubleOf(a)) : esc(storeStanding(a)))}${kv(T.release_latest, orDash(storeVersion(a.version)))}` +
-    `${a.installed ? kv(T.release_installed, esc(storeVersion(a.installed))) : ""}${kv(T.release_released, orDash(storeDay(a.released)))}` +
+    `<dl class="kv">${kv(T.fact_status, troubleOf(a) ? troubleHtml(troubleOf(a)) : esc(toldBy(a, storeStanding(a))))}${kv(T.release_latest, orDash(storeVersion(a.version)))}` +
+    `${a.installed ? kv(T.release_installed, esc(toldBy(a, storeVersion(a.installed)))) : ""}${kv(T.release_released, orDash(storeDay(a.released)))}` +
     `${kv(T.fact_author, orDash(a.author))}${kv(T.fact_licence, orDash(a.licence))}` +
     `${kv(T.fact_stars, a.stars == null ? orDash("") : count(a.stars))}${kv(T.fact_categories, orDash(a.categories.map(capital).join(", ")))}` +
     `${a.title ? kv(T.fact_title_id, codeText(a.title)) : a.file ? kv(T.fact_file, codeText(a.file)) : ""}</dl>${about}`

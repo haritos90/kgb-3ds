@@ -379,6 +379,22 @@ fn a_games_region_keeps_its_own_column() {
 }
 
 #[test]
+fn what_only_kgbs_record_tells_is_marked_on_cards_and_rows() {
+    let count = |words: Vec<String>, mark: &str| words.iter().filter(|word| *word == mark).count();
+    let on_card = |name: &str, mark: &str| count(drawn_words(|| bottom(&sample(name))), mark);
+    let in_list = |name: &str| count(words(&sample_top(name)), "KGB's record");
+    let version = "Version · KGB's record";
+    assert_eq!((on_card("store-panel-update", "KGB's record"), on_card("titles-panel-homebrew", version)), (0, 0));
+    for name in ["store-panel-update-recorded", "store-panel-newest-recorded", "store-panel-file-recorded"] {
+        assert_eq!(on_card(name, "KGB's record"), 1, "{name}");
+    }
+    // Missing files are read: only the version is marked.
+    assert_eq!((on_card("store-panel-no-files", version), on_card("store-panel-no-files-recorded", version)), (0, 1));
+    assert_eq!(on_card("titles-panel-homebrew-recorded", version), 1);
+    assert_eq!((in_list("titles-list-homebrew"), in_list("titles-list-homebrew-recorded")), (0, 2));
+}
+
+#[test]
 fn a_games_card_says_where_it_stands_and_since_when() {
     let shown = |name: &str| {
         let Bottom::StorePanel(panel) = sample(name).body else { panic!("{name} is no Store panel") };

@@ -2,8 +2,10 @@
 
 use server::homebrew::Release;
 use server::homebrew::standing::{self, Standing};
+use server::paths;
 use server::time::DateFormat;
 use server::titles::Family;
+use server::titles::found::{Proof, Source};
 use server::titles::homebrew::HomebrewFile;
 use server::titles::rows::{News, Other, Row};
 use server::titles::title_type;
@@ -31,14 +33,28 @@ fn installed(family: &Family, release: Option<&Release>) -> String {
     title_type::told_version(family, release).map_or_else(|| NONE.to_string(), |version| version.to_string())
 }
 
+/// An app's version and standing that KGB's record alone tells.
+#[derive(Clone, Copy)]
+pub(super) struct Recorded<'a> {
+    pub version: &'a str,
+    pub standing: Standing,
+}
+
 /// An installed homebrew app: APP and its version.
-pub(super) fn app_row(family: &Family, news: &News, release: Option<&Release>, look: &Look) -> TitleRow {
+pub(super) fn app_row(
+    (family, news): (&Family, &News),
+    release: Option<&Release>,
+    record: Option<Recorded>,
+    look: &Look,
+) -> TitleRow {
+    let record = record.filter(|_| title_type::told_version(family, release).is_none());
     TitleRow {
         icon: look.icon.clone(),
         name: family.name.clone(),
         badge: Some(Badge::Form(language::string(Label::FormApp))),
-        detail: installed(family, release),
-        tone: tone(news.standing),
+        detail: record.map_or_else(|| installed(family, release), |record| in_full(record.version)),
+        is_recorded: record.is_some(),
+        tone: tone(record.map_or(news.standing, |record| record.standing)),
         size: language::size(family.size()),
         doing: None,
     }
@@ -56,6 +72,7 @@ pub(super) fn file_row(file: &HomebrewFile, news: &News, look: &Look, (date, now
         name: file.name().to_string(),
         badge: Some(Badge::Form(language::string(Label::FormFile))),
         detail: file.written.map_or_default(|seconds| language::date(seconds, date)),
+        is_recorded: false,
         tone: dated(tone(news.standing), file.written, now),
         size: language::size(file.size),
         doing: None,
@@ -71,11 +88,14 @@ pub(super) fn other(other: Other) -> String {
     }
 }
 
-/// The release's version in full; as published when numbered apart.
+/// `text`, a version's name, in full; unchanged when numbered apart.
+pub fn in_full(text: &str) -> String {
+    standing::comparable(text).map_or_else(|| text.to_string(), |version| version.to_string())
+}
+
+/// The release's version in full, when it has one.
 pub fn latest(release: &Release) -> Option<String> {
-    let text = &release.version;
-    let version = standing::comparable(text).map_or_else(|| text.clone(), |version| version.to_string());
-    Some(version).filter(|version| !version.is_empty())
+    Some(in_full(&release.version)).filter(|version| !version.is_empty())
 }
 
 /// The release's line about the app, when it has one.
@@ -89,7 +109,29 @@ pub(super) fn display<'a>(release: Option<&'a Release>, name: &'a str) -> &'a st
     release.map_or(name, |release| &release.name)
 }
 
+/// Whether `proof` shows `row` itself.
+fn is_of(row: &Row, proof: &Proof) -> bool {
+    match (row, proof) {
+        (Row::Title { family, .. }, Proof::Title(id)) => family.id == *id,
+        (Row::File { file, .. }, Proof::Scanned(path) | Proof::Path(path)) => paths::is_same(&file.path, path),
+        (Row::Firm { firm, .. }, Proof::Scanned(path) | Proof::Path(path)) => {
+            firm.file().is_some_and(|file| paths::is_same(&file.path, path))
+        }
+        _ => false,
+    }
+}
+
 impl State {
+    /// What only KGB's record tells of `row`.
+    pub(super) fn recorded(&self, row: &Row) -> Option<Recorded<'_>> {
+        let (Row::Title { news, .. } | Row::File { news, .. } | Row::Firm { news, .. }) = row else { return None };
+        let apps = self.apps.as_ref().filter(|apps| apps.is_of(&self.cached.table.releases))?;
+        let found = apps.app(news.release?.try_into().ok()?)?.found?;
+        let is_told = found.source == Source::Record && found.proofs.first().is_some_and(|proof| is_of(row, proof));
+        let version = found.version.as_deref().filter(|_| is_told)?;
+        Some(Recorded { version, standing: found.standing })
+    }
+
     pub(super) fn release(&self, news: &News) -> Option<&Release> {
         news.release.and_then(|at| self.cached.table.releases.releases.get(at))
     }
@@ -118,7 +160,13 @@ impl State {
     }
 
     /// A `.3dsx` file: what its icon file and releases tell.
-    pub(super) fn file_card(&self, frame: &Frame, file: &HomebrewFile, news: &News) -> TitleDetail {
+    pub(super) fn file_card(
+        &self,
+        frame: &Frame,
+        file: &HomebrewFile,
+        news: &News,
+        record: Option<Recorded>,
+    ) -> TitleDetail {
         let release = self.release(news);
         let name = display(release, file.name()).to_string();
         let offer = Offer::new(CardType::Homebrew)
@@ -126,7 +174,8 @@ impl State {
             .with(Attribute::Form, card::plain(card::file_form(Label::FormFile)))
             .said(Attribute::Via, Some(Label::ViaHbLauncher))
             .with(Attribute::Publisher, card::plain(file.publisher.clone()))
-            .with(Attribute::Latest, card::newer(news, release));
+            .with(Attribute::Latest, card::newer(news.standing, release))
+            .recorded(record, release);
         TitleDetail {
             description: panel::describe(&name, &file.description),
             ..offer.detail(name, frame.settings.date)

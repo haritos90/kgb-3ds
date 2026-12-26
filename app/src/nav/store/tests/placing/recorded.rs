@@ -1,0 +1,92 @@
+//! A version that KGB's record alone tells, on every screen.
+
+use ui::model::{Attribute, CellValue, TitleDetail, TitleLine, TitleRow};
+
+use super::*;
+
+const MARK: &str = "KGB's record";
+
+/// Anvil's title at `version`, where KGB put 2.4.0.
+fn anvil_at(test: &str, version: &str) -> Bench {
+    let sd = crate::tests::card(test);
+    write_note(sd.as_ref(), &format!("run\t\tAnvil Backup\tAnvil.cia\tv2.4.0\t2098-01-01\t5\n=\t{ANVIL:016X}\n"));
+    let mut bench = placed_over(sd, &[anvil()], &[("anvil.cia", b"none")], &unchecked());
+    let title = Installed { version: if version.is_empty() { 0 } else { numbered(version) }, ..app(ANVIL, "1.0") };
+    relist(&bench, &[title]);
+    settle(&mut bench);
+    bench
+}
+
+/// The only title's row and card, then its Details.
+fn in_titles(bench: &mut Bench) -> (TitleRow, TitleDetail, Vec<(String, String)>) {
+    bench.tap(Touch::Tab(Tab::Titles));
+    let (top, bottom) = bench.screens();
+    let Top::Titles(titles) = top.body else { panic!("not the titles") };
+    let row = titles.rows.rows.into_iter().find_map(|line| match line {
+        TitleLine::Title(row) => Some(row),
+        TitleLine::Section { .. } => None,
+    });
+    let Bottom::TitlePanel(panel) = bottom.body else { panic!("not a title's card") };
+    bench.press(Key::X);
+    let facts = every_fact(bench);
+    bench.press(Key::B);
+    bench.tap(Touch::Tab(Tab::Store));
+    (row.unwrap(), panel.item.unwrap(), facts)
+}
+
+/// What the app's card and Details tell of its version.
+fn in_store(bench: &mut Bench) -> (String, bool, [Option<String>; 2]) {
+    let StoreItem::App(shown) = card(bench) else { panic!("not an app") };
+    let facts = details(bench);
+    bench.press(Key::B);
+    (shown.installed, shown.is_recorded, ["Installed", "Status"].map(|label| value(&facts, label).map(Into::into)))
+}
+
+fn cell(card: &TitleDetail, attribute: Attribute) -> &CellValue {
+    &card.cells.iter().find(|cell| cell.attribute == attribute).unwrap().value
+}
+
+fn text(text: &str, tone: Tone) -> CellValue {
+    CellValue::Text(text.into(), tone)
+}
+
+#[test]
+fn a_version_that_a_title_tells_is_shown_as_read() {
+    let mut bench = anvil_at("store-told", "2.4.1");
+    let facts = ["2.4.1", "Installed"].map(|text| Some(text.into()));
+    assert_eq!(in_store(&mut bench), ("2.4.1".into(), false, facts));
+    let (row, card, facts) = in_titles(&mut bench);
+    assert_eq!((row.detail.as_str(), row.is_recorded, row.tone), ("2.4.1", false, Tone::Plain));
+    assert_eq!(cell(&card, Attribute::Version), &text("2.4.1", Tone::Plain));
+    assert_eq!((card.tags, value(&facts, MARK)), (Vec::new(), None));
+}
+
+#[test]
+fn a_version_that_only_the_note_knows_is_shown_as_kgbs_record() {
+    let mut bench = anvil_at("store-recorded", "");
+    let facts = ["2.4.0", "Update available"].map(|text| Some(format!("{text} · {MARK}")));
+    assert_eq!(in_store(&mut bench), ("2.4.0".into(), true, facts));
+    let (row, card, facts) = in_titles(&mut bench);
+    assert_eq!((row.detail.as_str(), row.is_recorded, row.tone), ("2.4.0", true, Tone::Warn));
+    assert_eq!(cell(&card, Attribute::Version), &text("2.4.0", Tone::Plain));
+    assert_eq!(cell(&card, Attribute::Latest), &text("2.4.1", Tone::Good));
+    assert_eq!(card.tags, [format!("Version · {MARK}")]);
+    assert_eq!((value(&facts, "Version"), value(&facts, MARK)), (Some("—"), Some("2.4.0")));
+}
+
+#[test]
+fn a_sheet_marks_the_record_and_a_job_starts_from_what_was_read() {
+    let row_after = |bench: &mut Bench, label: &str| {
+        run(bench, label);
+        finish(bench);
+        bench.app.state.finished_installs().pop().unwrap().versions.text(Language::DEFAULT)
+    };
+    let mut recorded = anvil_at("store-recorded-sheet", "");
+    option(&mut recorded, "Update");
+    prompt(&mut recorded);
+    assert_eq!(value(&page(&mut recorded), "Installed"), Some(format!("2.4.0 · {MARK}").as_str()));
+    recorded.press(Key::B);
+    assert_eq!(row_after(&mut recorded, "Update"), "2.4.0 → 2.4.1");
+    // The note's 2.4.0 is gone from this console.
+    assert_eq!(row_after(&mut anvil_at("store-told-sheet", "2.4.1"), "Install again"), "2.4.1");
+}

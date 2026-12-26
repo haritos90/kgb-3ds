@@ -145,6 +145,7 @@ fn detail(app: &Sample, version: &str, day: &str, description: &str) -> StoreDet
         categories: vec![own("Utility"), own("save-tool")],
         version: own(version),
         installed: String::new(),
+        is_recorded: false,
         is_newest: false,
         day: dates::full(day),
         description: own(description),

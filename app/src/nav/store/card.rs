@@ -13,9 +13,10 @@ use ui::Label;
 use ui::lang::capitalized;
 use ui::model::{FactGroup, Found, Pair, Standing, StoreDetail, StoreRow, Tone};
 
+use super::homebrew::is_recorded;
 use crate::language;
 use crate::nav::fact_page::{NONE, fact, group};
-use crate::nav::titles::release::latest;
+use crate::nav::titles::release::{in_full, latest};
 
 /// The newest version's day; empty when unknown.
 fn day(release: &Release, date: DateFormat) -> String {
@@ -84,7 +85,8 @@ pub fn detail(app: App, date: DateFormat) -> StoreDetail {
         stars: stars(release),
         categories: release.categories.iter().map(|name| capitalized(name)).collect(),
         version: latest(release).unwrap_or_default(),
-        installed: found.and_then(|found| found.version.clone()).unwrap_or_default(),
+        installed: found.and_then(|found| found.version.as_deref()).map_or_default(in_full),
+        is_recorded: found.is_some_and(is_recorded),
         is_newest,
         day: day(release, date),
         description: release.description.clone(),
@@ -108,8 +110,19 @@ fn described(app: &StoreDetail) -> Option<Pair> {
     (!app.description.is_empty()).then(|| fact(Label::FactAbout, app.description.as_str()))
 }
 
+/// The installed version; none when nothing tells it.
+pub fn installed(version: &str, is_recorded: bool) -> Option<Pair> {
+    (!version.is_empty()).then(|| fact(Label::ReleaseInstalled, marked(version, is_recorded)))
+}
+
+/// `value`, and that KGB's record tells it if `is_recorded`.
+fn marked(value: &str, is_recorded: bool) -> String {
+    let record = language::text(Label::ReleaseRecorded);
+    if is_recorded { language::fill(Label::DetailPair, &[value, record]) } else { value.into() }
+}
+
 fn releases(app: &StoreDetail) -> impl Iterator<Item = Pair> {
-    let installed = (!app.installed.is_empty()).then(|| fact(Label::ReleaseInstalled, app.installed.as_str()));
+    let installed = installed(&app.installed, app.is_recorded);
     let latest = known(Label::ReleaseLatest, &app.version);
     [latest].into_iter().chain(installed).chain([known(Label::ReleaseReleased, &app.day)])
 }
@@ -131,8 +144,10 @@ fn here(app: &StoreDetail) -> FactGroup {
         Found::Title(id) => fact(Label::FactTitleId, id.as_str()),
         Found::File(path) => fact(Label::FactFile, path.as_str()),
     });
-    let standing = language::text(app.standing.label());
-    let status = fact(Label::FactStatus, app.doing.as_ref().map_or(standing, |doing| &doing.text));
+    // Missing files are read, whatever tells the version.
+    let is_recorded = app.is_recorded && !matches!(app.standing, Standing::NoTitle | Standing::NoFiles);
+    let standing = || marked(language::text(app.standing.label()), is_recorded);
+    let status = fact(Label::FactStatus, app.doing.as_ref().map_or_else(standing, |doing| doing.text.clone()));
     group(Label::GroupHere, [status].into_iter().chain(found).collect())
 }
 

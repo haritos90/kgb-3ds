@@ -284,7 +284,7 @@ impl State {
         [released].into_iter().chain(facts::store(row.store)).chain(versions).collect()
     }
 
-    /// Universal-DB's newest release, then the app's other form.
+    /// KGB's record, the newest release, then the app's other form.
     fn homebrew_facts(&self, frame: &Frame, news: &News) -> Vec<Pair> {
         let found = self.release(news);
         let is_unlisted = found.is_none() && !self.cached.table.releases.releases.is_empty();
@@ -294,7 +294,9 @@ impl State {
         let released = day.map_or_else(|| NONE.to_string(), |seconds| language::date(seconds, frame.settings.date));
         let also = news.other.map(|form| fact(Label::FactAlso, release::other(form)));
         let facts = [fact(Label::ReleaseLatest, latest), fact(Label::ReleaseReleased, released)];
-        facts.into_iter().chain(also).chain(release::about(found)).collect()
+        let record = self.current_row().and_then(|row| self.recorded(row));
+        let noted = record.map(|record| fact(Label::ReleaseRecorded, release::in_full(record.version)));
+        noted.into_iter().chain(facts).chain(also).chain(release::about(found)).collect()
     }
 
     /// A game's, system app's or homebrew app's groups.

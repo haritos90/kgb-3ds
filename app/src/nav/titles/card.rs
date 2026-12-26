@@ -18,6 +18,7 @@ use ui::model::{Attribute, CardType, CellValue, Letter, Line, Part, TableCell, T
 use ui::screens;
 
 use super::panel::{self, Look, NONE, PENDING};
+use super::release::Recorded;
 use super::{State, facts, release};
 use crate::language;
 use crate::nav::Frame;
@@ -60,17 +61,28 @@ pub(super) struct Offer {
     values: Vec<(Attribute, CellValue)>,
     /// Base, update and DLC, for their letters.
     parts: [Part; 3],
+    /// Whether KGB's record alone tells the version.
+    is_recorded: bool,
 }
 
 impl Offer {
     pub(super) fn new(card: CardType) -> Offer {
-        Offer { card, values: Vec::new(), parts: [Part::Absent; 3] }
+        Offer { card, values: Vec::new(), parts: [Part::Absent; 3], is_recorded: false }
     }
 
     /// `value` for `attribute`.
     pub(super) fn with(mut self, attribute: Attribute, value: CellValue) -> Offer {
         self.values.push((attribute, value));
         self
+    }
+
+    /// The version of `record`, where nothing read tells one.
+    pub(super) fn recorded(mut self, record: Option<Recorded>, release: Option<&Release>) -> Offer {
+        let Some(record) = record.filter(|_| self.value(Attribute::Version) == dash()) else { return self };
+        self.values.retain(|(offered, _)| !matches!(offered, Attribute::Version | Attribute::Latest));
+        self.is_recorded = true;
+        self.with(Attribute::Version, plain(release::in_full(record.version)))
+            .with(Attribute::Latest, newer(record.standing, release))
     }
 
     /// The words of `label`, when there is one.
@@ -115,12 +127,16 @@ impl Offer {
         shown.map(cell).collect()
     }
 
-    /// The card named `name`: no line under it, no pills.
+    /// The card named `name`, without a line or other pills.
     pub(super) fn detail(self, name: String, date: DateFormat) -> TitleDetail {
+        let mark = || {
+            language::current()
+                .join(Label::DetailPair, &[Label::FactVersion, Label::ReleaseRecorded].map(language::text))
+        };
         TitleDetail {
             name,
             description: String::new(),
-            tags: Vec::new(),
+            tags: self.is_recorded.then(mark).into_iter().collect(),
             state: None,
             card: self.card,
             cells: self.cells(date),
@@ -348,8 +364,8 @@ pub(super) fn tags(table: Option<&Fact>, region: &str) -> Vec<String> {
 }
 
 /// The newest release, green when newer, else the dash.
-pub(super) fn newer(news: &News, release: Option<&Release>) -> CellValue {
-    let latest = release.and_then(release::latest).filter(|_| news.standing == Standing::Outdated);
+pub(super) fn newer(standing: Standing, release: Option<&Release>) -> CellValue {
+    let latest = release.and_then(release::latest).filter(|_| standing == Standing::Outdated);
     latest.map_or_else(dash, |latest| CellValue::Text(latest, Tone::Good))
 }
 
@@ -379,7 +395,7 @@ fn title_offer(family: &Family, look: &Look, news: &News, release: Option<&Relea
         .with(Attribute::Publisher, publisher(look, family))
         .with(Attribute::Code, plain(code))
         .with(Attribute::Version, plain(version))
-        .with(Attribute::Latest, newer(news, release))
+        .with(Attribute::Latest, newer(news.standing, release))
 }
 
 fn warned(label: Label) -> Line {
@@ -403,23 +419,31 @@ fn title_detail(offer: Offer, family: &Family, look: &Look, date: DateFormat) ->
     let description = if is_app { panel::app_description(look, &name) } else { String::new() };
     let has_tags = !matches!(offer.card, CardType::Homebrew | CardType::System);
     let gone = family.starts().filter(|starts| starts.is_there == Some(false));
-    TitleDetail {
-        description,
-        tags: if has_tags { tags(family.table.as_ref(), &look.region) } else { Vec::new() },
-        state: gone.map(|_| warned(Label::StateGameFileMissing)).or_else(|| state(family)),
-        ..offer.detail(name, date)
+    let mut detail = offer.detail(name, date);
+    if has_tags {
+        detail.tags.extend(tags(family.table.as_ref(), &look.region));
     }
+    let state = gone.map(|_| warned(Label::StateGameFileMissing)).or_else(|| state(family));
+    TitleDetail { description, state, ..detail }
 }
 
 impl State {
     /// A title's card, its play from the console's record.
-    pub(super) fn family_card(&self, frame: &Frame, family: &Family, news: &News) -> TitleDetail {
+    pub(super) fn family_card(
+        &self,
+        frame: &Frame,
+        family: &Family,
+        news: &News,
+        record: Option<Recorded>,
+    ) -> TitleDetail {
         let (date, look) = (frame.settings.date, self.current_look());
         let game = family.base.as_ref().map(|game| game.id);
         let [time, launches, last] = self.played.values(game, date);
         let is_ahead = self.played.is_last_ahead(game, time::now());
         let last = if is_ahead { CellValue::Text(last, Tone::Warn) } else { plain(last) };
-        let offer = title_offer(family, look, news, self.release(news), self.cached.gba_mode)
+        let release = self.release(news);
+        let offer = title_offer(family, look, news, release, self.cached.gba_mode)
+            .recorded(record, release)
             .with(Attribute::PlayTime, plain(time.clone()))
             .with(Attribute::ScreenTime, plain(time))
             .with(Attribute::Launches, plain(launches))

@@ -4,7 +4,9 @@ use super::bar;
 use super::card::icon_frame;
 use super::heading;
 use super::ink;
-use super::measure::{COLUMN_GAP, LIST_RIGHT, LIST_ROW_HEIGHT, LIST_TOP, LIST_TRACK, MARGIN, SMALL_RADIUS, STRIP};
+use super::measure::{
+    COLUMN_GAP, LIST_RIGHT, LIST_ROW_HEIGHT, LIST_TOP, LIST_TRACK, MARGIN, SMALL_RADIUS, STRIP, TIGHT_GAP,
+};
 use super::parts::{Rect, rect};
 use super::search;
 use super::select::{self, Band};
@@ -37,6 +39,8 @@ const BARE_NAME_LEFT: i32 = ICON_LEFT + ICON_SIDE + COLUMN_GAP;
 /// Room of a section's count, such as "999 items".
 const COUNT_WIDTH: i32 = 90;
 const DETAIL_WIDTH: i32 = 76;
+/// Room of the words before a version not read.
+const RECORD_WIDTH: i32 = 80;
 
 /// Where the value columns end, the same on every row.
 #[derive(Clone, Copy)]
@@ -137,7 +141,11 @@ fn title_row(canvas: &mut Canvas, y: i32, row: &TitleRow, selected_with: Option<
     }
     let size_left = put_right(canvas, Text::Caption, LIST_RIGHT, base, at.size, &row.size);
     let detail_ink = Text::Detail.inked(colors.tone(row.tone));
-    let detail_left = put_right(canvas, detail_ink, at.detail, base, DETAIL_WIDTH, &row.detail);
+    let mut detail_left = put_right(canvas, detail_ink, at.detail, base, DETAIL_WIDTH, &row.detail);
+    if row.is_recorded && !row.detail.is_empty() {
+        let mark = canvas.label(Label::ReleaseRecorded);
+        detail_left = put_right(canvas, Text::Caption, detail_left - TIGHT_GAP, base, RECORD_WIDTH, mark);
+    }
     // The name takes the room up to the nearest value.
     let right = match (row.detail.is_empty(), row.size.is_empty()) {
         (false, _) => detail_left,

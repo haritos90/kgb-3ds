@@ -53,6 +53,7 @@ pub(super) fn rom_row(rom: &Rom, look: &Look) -> TitleRow {
         name: rom.name().to_string(),
         badge: Some(Badge::Form(language::string(form(rom)))),
         detail: look.region.clone(),
+        is_recorded: false,
         tone: Tone::Muted,
         size: language::size(rom.size),
         doing: None,

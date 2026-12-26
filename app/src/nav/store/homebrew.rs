@@ -8,6 +8,7 @@ use server::store::homebrew::{App, Apps, Narrowed, View};
 use server::store::note::Origin;
 use server::store::words::named;
 use server::store::{Counts, Filter, Section, Sort, Standing};
+use server::titles::found::{Installed, Source};
 use server::titles::homebrew;
 use server::titles::ready::Readiness;
 use ui::screens::STORE_LIST_ROWS;
@@ -16,7 +17,7 @@ use super::orders::{Told, Wanted};
 use super::search::Before;
 use super::{Chosen, Page};
 use crate::nav::RowCursor;
-use crate::nav::titles::release::latest;
+use crate::nav::titles::release::{in_full, latest};
 
 /// The apps shown, and what chose them.
 pub struct Homebrew {
@@ -55,6 +56,11 @@ pub fn is_broken(app: &App) -> bool {
     app.found.and_then(|found| found.readiness).is_some_and(Readiness::is_broken)
 }
 
+/// Whether KGB's record alone tells of `found`.
+pub fn is_recorded(found: &Installed) -> bool {
+    found.source == Source::Record
+}
+
 /// What a sheet needs of `app`.
 pub fn wanted(app: App<'_>, running: Running) -> Wanted {
     let App { release, found, .. } = app;
@@ -71,7 +77,8 @@ pub fn wanted(app: App<'_>, running: Running) -> Wanted {
         told,
         twin: String::new(),
         standing,
-        installed: found.and_then(|found| found.version.clone()).unwrap_or_default(),
+        installed: found.and_then(|found| found.version.as_deref()).map_or_default(in_full),
+        is_recorded: found.is_some_and(is_recorded),
         proofs: found.map_or_default(|found| found.proofs.clone()),
         ids: release.ids.clone(),
         called: release.called.to_vec(),

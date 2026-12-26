@@ -11,7 +11,7 @@ use super::super::lists::lone;
 use super::super::picture::{shot, whole};
 use super::super::title_menus::row as menu_row;
 use super::super::title_pages::{group, properties_bottom, properties_top};
-use super::super::{hints, own, text};
+use super::super::{hints, language, own, text};
 use super::apps::{self, Sort, long_card};
 use super::games::{self, GAMES};
 use super::{later, on_store};
@@ -213,6 +213,10 @@ pub(super) fn fact(label: Label, value: &str) -> Pair {
     Pair::new(text(label), value)
 }
 
+fn joined(first: &str, second: &str) -> String {
+    language().fill(Label::DetailPair, &[first, second])
+}
+
 /// Every fact of an app's card, in three groups.
 fn groups(app: &StoreDetail) -> Vec<FactGroup> {
     let about = vec![
@@ -226,10 +230,12 @@ fn groups(app: &StoreDetail) -> Vec<FactGroup> {
         fact(Label::FactWiki, "https://example.com/lantern-remote-for-every-console/wiki"),
     ];
     let mut releases = vec![fact(Label::ReleaseLatest, &app.version), fact(Label::ReleaseReleased, &app.day)];
+    let record = text(Label::ReleaseRecorded);
+    let told = |value: &str| if app.is_recorded { joined(value, &record) } else { own(value) };
     if !app.installed.is_empty() {
-        releases.insert(1, fact(Label::ReleaseInstalled, &app.installed));
+        releases.insert(1, fact(Label::ReleaseInstalled, &told(&app.installed)));
     }
-    let mut here = vec![fact(Label::FactStatus, &text(app.standing.label()))];
+    let mut here = vec![fact(Label::FactStatus, &told(&text(app.standing.label())))];
     match &app.found {
         Some(Found::Title(id)) => here.push(fact(Label::FactTitleId, id)),
         Some(Found::File(path)) => here.push(fact(Label::FactFile, path)),
@@ -269,8 +275,13 @@ fn details() -> (TopScreen, BottomScreen) {
 
 /// The same for an app of `standing`, from row `first`.
 fn details_as(standing: Standing, first: usize) -> (TopScreen, BottomScreen) {
+    details_of(standing, false, first)
+}
+
+/// The same, by the console or KGB's record alone.
+fn details_of(standing: Standing, is_recorded: bool, first: usize) -> (TopScreen, BottomScreen) {
     let found = Some(Found::File(own("/3ds/lantern-remote/lantern-remote-3ds-v1.3.0.3dsx")));
-    let app = StoreDetail { installed: own("Lantern-Remote-3DS-v1.3.0"), standing, found, ..long_card() };
+    let app = StoreDetail { installed: own("Lantern-Remote-3DS-v1.3.0"), is_recorded, standing, found, ..long_card() };
     let groups = groups(&app);
     let screen = properties_bottom(&app.name, &app.author, None, &groups);
     (properties_top(&groups, first), BottomScreen { tab: Tab::Store, ..screen })
@@ -333,6 +344,8 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
         ("store-games-later-options", later::list(0).under(Focus::Item)),
         ("store-games-later-view", later::list(0).under(Focus::List)),
         ("store-details", details().0),
+        ("store-details-recorded", details_of(Standing::Update, true, 0).0),
+        ("store-details-recorded-end", details_of(Standing::Installed, true, 15).0),
         ("store-details-app", details_as(Standing::Installed, 0).0),
         ("store-details-app-more", details_as(Standing::Installed, 11).0),
         ("store-details-action", details_action_top()),

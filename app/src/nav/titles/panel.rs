@@ -22,6 +22,7 @@ use ui::model::{
 use ui::screens::{self, TITLE_LIST_ROWS};
 
 use super::icons::Source;
+use super::release::Recorded;
 use super::{Page, State, firm, release, rom};
 use crate::language;
 use crate::nav::Frame;
@@ -219,6 +220,7 @@ fn game_row(family: &Family, look: &Look) -> TitleRow {
         name: family.name.clone(),
         badge: Some(Badge::Parts(parts(family))),
         detail: look.region.clone(),
+        is_recorded: false,
         tone: Tone::Muted,
         size: family_size(family),
         doing: None,
@@ -228,6 +230,7 @@ fn game_row(family: &Family, look: &Look) -> TitleRow {
 /// A list line in `columns`; days follow `date`.
 fn line(
     (row, release, doing): (&Row, Option<&Release>, Option<Line>),
+    record: Option<Recorded>,
     look: &Look,
     columns: Columns,
     (date, now): (DateFormat, u64),
@@ -238,7 +241,7 @@ fn line(
             return TitleLine::Section { name: heading(*section, cut), count: *count };
         }
         Row::Title { family, news } if family.class == Class::Homebrew => {
-            (release::app_row(family, news, release, look), columns.has_versions)
+            (release::app_row((family, news), release, record, look), columns.has_versions)
         }
         Row::Title { family, .. } => (game_row(family, look), columns.has_regions),
         Row::File { file, news } => (release::file_row(file, news, look, (date, now)), columns.has_versions),
@@ -288,11 +291,12 @@ impl State {
 
     /// The card of a row; none for a section's.
     fn card(&self, frame: &Frame, row: &Row) -> Option<TitleDetail> {
+        let record = self.recorded(row);
         match row {
             Row::Section { .. } => None,
-            Row::Title { family, news } => Some(self.family_card(frame, family, news)),
-            Row::File { file, news } => Some(self.file_card(frame, file, news)),
-            Row::Firm { firm, news } => Some(self.firm_card(frame, firm, news)),
+            Row::Title { family, news } => Some(self.family_card(frame, family, news, record)),
+            Row::File { file, news } => Some(self.file_card(frame, file, news, record)),
+            Row::Firm { firm, news } => Some(self.firm_card(frame, firm, news, record)),
             Row::Rom { rom, icons } => Some(self.rom_card(frame, rom, icons)),
         }
     }
@@ -318,7 +322,7 @@ impl State {
                 let row = &self.shown[i];
                 let release = self.published_for(row).map(|(release, _)| release);
                 let doing = release.and_then(|release| self.doing(&release.name));
-                line((row, release, doing), self.look_at(i), columns, clock, cut)
+                line((row, release, doing), self.recorded(row), self.look_at(i), columns, clock, cut)
             }),
         })
     }

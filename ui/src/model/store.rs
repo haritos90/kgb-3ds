@@ -227,6 +227,8 @@ pub struct StoreDetail {
     pub version: String,
     /// The version found here; empty when none is told.
     pub installed: String,
+    /// Whether KGB's record alone tells it and the standing.
+    pub is_recorded: bool,
     /// Whether it is known to be the newest.
     pub is_newest: bool,
     /// The day of the newest version.

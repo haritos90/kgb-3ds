@@ -129,6 +129,27 @@ fn stars(canvas: &mut Canvas, left: i32, count: &str) {
     put(canvas, Text::Value, left, middle_baseline(Text::Value, y, TAG_HEIGHT), LEFT_END - left, count);
 }
 
+/// Its standing, and what of it KGB's record alone tells.
+fn recorded(canvas: &mut Canvas, app: &StoreDetail) {
+    let (end, _) = status(canvas, app.standing, None);
+    let record = canvas.label(Label::ReleaseRecorded);
+    // Missing files are read; the version alone is recorded.
+    let mark = if app.standing == Standing::NoFiles {
+        canvas.language.fill(Label::DetailPair, &[canvas.label(Label::FactVersion), record])
+    } else {
+        record.to_string()
+    };
+    let left = end + TEXT_GAP * 2;
+    put(
+        canvas,
+        Text::Caption,
+        left,
+        middle_baseline(Text::Caption, STATUS_TOP, STATUS_HEIGHT),
+        INSET_RIGHT - left,
+        &mark,
+    );
+}
+
 /// Its install, else its standing and what proves it.
 fn found(canvas: &mut Canvas, app: &StoreDetail) {
     if let Some(doing) = &app.doing {
@@ -136,6 +157,10 @@ fn found(canvas: &mut Canvas, app: &StoreDetail) {
         let base = middle_baseline(pen, STATUS_TOP, STATUS_HEIGHT);
         put(canvas, pen, INSET_LEFT, base, INSET_RIGHT - INSET_LEFT, &doing.text);
         return;
+    }
+    // Without its title nothing shows a version.
+    if app.is_recorded && app.standing != Standing::NoTitle {
+        return recorded(canvas, app);
     }
     let (label, place) = match &app.found {
         None => {

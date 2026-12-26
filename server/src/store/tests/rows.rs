@@ -58,6 +58,20 @@ fn a_run_reads_as_an_install_first_and_as_an_update_from_then_on() {
 }
 
 #[test]
+fn a_row_tells_the_version_read_before_the_noted_one() {
+    let rig = rig("row-read");
+    rig.serve("/a.cia", b"program");
+    let of =
+        |version, installed: &str| Order { installed: installed.into(), ..of_version("Sample", version, &[DOWNLOAD]) };
+    rig.end(&rig.start(of("1.0", ""))).unwrap();
+    // Replaced since by other means.
+    rig.end(&rig.start(of("1.2", "1.1.0"))).unwrap();
+    assert_eq!(last(&rig), wanted(InstallKind::Update, "Sample", "1.1.0 → 1.2.0"));
+    rig.end(&rig.start(of("1.3", ""))).unwrap();
+    assert_eq!(last(&rig), wanted(InstallKind::Update, "Sample", "1.2.0 → 1.3.0"));
+}
+
+#[test]
 fn a_run_that_failed_leaves_the_next_one_an_install() {
     let rig = rig("row-failed");
     let made: Line<'_> = ("mkdir", &["directory", "/made"]);

@@ -53,6 +53,7 @@ pub(super) fn game_row(icon: Option<usize>, name: &str, region: &str, size: &str
         name: own(name),
         badge,
         detail: own(region),
+        is_recorded: false,
         tone: Tone::Muted,
         size: own(size),
         doing: None,

@@ -79,6 +79,7 @@ prompt_tickets_later	sweep-tickets-ask-waiting	question hint
 release_code	titles-panel-ds	label in the title card's table
 release_here_yes	store-panel-installed	value beside its label on the card
 release_latest	titles-panel-homebrew	label in the title card's table
+release_recorded	titles-list-homebrew-recorded	words before a version
 release_released	store-games-released	sort beside the pills
 release_up_to_date	store-panel-newest	line under the installed version
 setting_app_check	update-ready	job name in the list

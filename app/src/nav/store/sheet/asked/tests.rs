@@ -120,6 +120,7 @@ fn a_page_neither_agrees_to_nor_declines_a_change_to_a_game() {
         named: Vec::new(),
         gone: Vec::new(),
         ids: Vec::new(),
+        installed: String::new(),
         called: Vec::new(),
         agreed: Agreed::default(),
         is_step_back: false,

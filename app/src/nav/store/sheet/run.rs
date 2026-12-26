@@ -14,7 +14,7 @@ use super::{Need, Outcome, Reading, asking, confirm, failed, of_store, unread};
 use crate::language;
 use crate::nav::Keys;
 use crate::nav::fact_page::{fact, group, toned_group};
-use crate::nav::store::card::known;
+use crate::nav::store::card::{installed as installed_fact, known};
 use crate::nav::store::deeds;
 use crate::nav::store::orders::{Offer, Offered, Placing, Shared, Wanted};
 
@@ -296,9 +296,9 @@ impl Run {
             let about = [fact(Label::GroupApp, self.name()), fact(Label::FactDownload, offered.script.name.as_str())];
             return vec![of_store(&self.wanted.store, about.into()), facts_before(&question)];
         }
-        let Wanted { app, latest: version, installed, store, twin, .. } = &self.wanted;
+        let Wanted { app, latest: version, installed, is_recorded, store, twin, .. } = &self.wanted;
         let twin = (!twin.is_empty()).then(|| fact(Label::FactTwin, twin.as_str()));
-        let here = (!installed.is_empty()).then(|| fact(Label::ReleaseInstalled, installed.as_str()));
+        let here = installed_fact(installed, *is_recorded);
         let chosen = self.chosen();
         let unstable = |build: &str| fact(Label::FactBuild, language::fill(Label::ValueUnstable, &[build]));
         let build = chosen.iter().find_map(|offered| offered.script.build.as_deref()).map(unstable);
