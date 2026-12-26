@@ -2328,6 +2328,7 @@ fact_songs	SMALL	60	10	Songs
 fact_albums	SMALL	60	10	Albums
 fact_playlists	SMALL	60	10	Playlists
 music_scanning	SMALL	100	16	Reading…
+music_playlists_newer	SMALL	100	16	From a newer KGB
 music_scanning_songs	SMALL	150	25	Reading · {}
 music_scan_progress	SMALL	120	20	{done}/{total} ({percent}%)
 music_scan_progress_songs	SMALL	150	25	{done}/{total} song ({percent}%)|{done}/{total} songs ({percent}%)

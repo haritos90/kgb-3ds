@@ -65,7 +65,7 @@ const ALLOWED: [Allowed; 40] = [
             "mini-player-*",
             "music-artists*",
             "music-albums",
-            "music-playlists",
+            "music-playlists*",
             "music-refused-*",
             "music-empty",
             "music-unplayable",

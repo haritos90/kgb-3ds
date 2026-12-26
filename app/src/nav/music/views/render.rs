@@ -114,6 +114,7 @@ impl State {
         let base = match &self.location {
             Location::Artists => capped_count(Label::CountArtists, self.view_rows.len(), is_capped),
             Location::Albums => capped_count(Label::CountAlbums, self.view_rows.len(), is_capped),
+            Location::Playlists if self.playlists.is_newer() => language::string(Label::MusicPlaylistsNewer),
             Location::Playlists => playlists_count(self.tally.lists),
             Location::Artist(_) if self.tally.is_by_album => {
                 capped_count(Label::CountAlbums, self.tally.albums, is_capped)

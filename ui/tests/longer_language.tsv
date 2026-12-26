@@ -59,6 +59,7 @@ month_may	titles-list-widest	date column
 month_nov	browse-properties	date column
 month_oct	store-list	date column
 month_sep	store-list	date column
+music_playlists_newer	music-playlists-newer	summary at the right of the strip
 nand_continue	browse-ask-move-icon	question button
 nand_delete	sweep-tickets-forget	options note; job_delete reads alike
 part_dlc	titles-list-grouped	one-letter part tag

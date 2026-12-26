@@ -7,6 +7,7 @@ use server::state::{FinishedJob, Job, Kind, Line, Subject};
 use server::storage::PLAYLISTS_FILE;
 use server::toast::Toast;
 use ui::Language;
+use ui::model::{Top, Touch};
 
 use super::music;
 use crate::tests::{Bench, ReadOnly, SlowFs};
@@ -127,5 +128,23 @@ fn playlists_a_full_card_cannot_take_say_so_once_and_at_closing() {
     bench.app.sd = ReadOnly::card("music-playlists-full-card");
     bench.nav.music.keep_cache(&bench.app);
     assert_eq!(lines(&bench), 2);
+    bench.app.music.quit();
+}
+
+#[test]
+fn playlists_of_a_later_version_say_so_on_their_screen() {
+    let mut bench = music("music-playlists-later-screen", &["a.wav"]);
+    let summary = |bench: &mut Bench| {
+        let Top::Files(list) = bench.screens().0.body else { panic!("no list") };
+        list.summary
+    };
+    bench.tap(Touch::Filter(3));
+    assert_eq!(summary(&mut bench), "1 playlist");
+    bench.app.sd.mkdirs(dirs::APP).unwrap();
+    bench.app.sd.write_all(PLAYLISTS_FILE, b"playlists\t2\nlist\tfavorites\n").unwrap();
+    (bench.nav.music.playlists, bench.nav.music.playlist_io) = Default::default();
+    bench.screens();
+    bench.screens_at_rest();
+    assert_eq!(summary(&mut bench), "From a newer KGB");
     bench.app.music.quit();
 }

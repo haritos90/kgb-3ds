@@ -281,15 +281,21 @@ fn albums_view() -> (TopScreen, BottomScreen) {
     view_sample(MusicView::Albums, crumbs, summary, &rows, info, Label::ControlOpen)
 }
 
-fn playlists_view() -> (TopScreen, BottomScreen) {
+/// Two lists, or those a later version's file leaves.
+fn playlists_view(is_newer: bool) -> (TopScreen, BottomScreen) {
+    let counted = super::language().counted_with(Label::CountPlaylists, 2, &["2"]);
+    let (starred, summary) = if is_newer { (0, text(Label::MusicPlaylistsNewer)) } else { (4, counted) };
     let fav = text(Label::MusicFavorites);
     let new_list = text(Label::ActionNewPlaylist);
-    let entries = vec![
-        FileEntry { kind: Favorite, name: fav.clone(), meta: songs(4), date: String::new(), is_marked: false },
+    let mut entries = vec![
+        FileEntry { kind: Favorite, name: fav.clone(), meta: songs(starred), date: String::new(), is_marked: false },
         FileEntry { kind: Playlist, name: own("Road Trip"), meta: songs(12), date: String::new(), is_marked: false },
         FileEntry { kind: NewPlaylist, name: new_list, meta: String::new(), date: String::new(), is_marked: false },
     ];
-    let summary = super::language().counted_with(Label::CountPlaylists, 2, &["2"]);
+    if is_newer {
+        entries.remove(1);
+    }
+    let total = entries.len();
     let files = FileList {
         search: String::new(),
         crumbs: vec![text(Label::ChipPlaylists)],
@@ -299,14 +305,14 @@ fn playlists_view() -> (TopScreen, BottomScreen) {
         storage: Some(Storage { free: SD.0, total: SD.1 }),
         focus: Focus::None,
         has_ticks: false,
-        rows: List { rows: entries, cursor: Some(0), first: 0, total: 3 },
+        rows: List { rows: entries, cursor: Some(0), first: 0, total },
     };
     let info = FileInfo {
         kind: Favorite,
         name: fav,
-        position: own("1 of 3"),
-        detail: songs(4),
-        facts: vec![fact(Label::FactSongs, "4", Tone::Plain)],
+        position: format!("1 of {total}"),
+        detail: songs(starred),
+        facts: vec![fact(Label::FactSongs, &starred.to_string(), Tone::Plain)],
         preview: None,
     };
     let panel = FilePanel {
@@ -464,7 +470,8 @@ pub fn samples() -> Vec<(&'static str, (TopScreen, BottomScreen))> {
         ("music-artists", artists_view()),
         ("music-artists-scanning", artists_scanning()),
         ("music-albums", albums_view()),
-        ("music-playlists", playlists_view()),
+        ("music-playlists", playlists_view(false)),
+        ("music-playlists-newer", playlists_view(true)),
         ("music-playing", playing_page(false, true, 100)),
         ("music-playing-lid-off", playing_page(false, false, 100)),
         ("music-paused", playing_page(true, true, 0)),

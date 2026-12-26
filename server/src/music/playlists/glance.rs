@@ -42,6 +42,11 @@ impl Playlists {
         self.inner.locked().playlists.iter().map(Brief::of).collect()
     }
 
+    /// Whether a later version's file is kept, unread.
+    pub fn is_newer(&self) -> bool {
+        self.inner.locked().is_newer
+    }
+
     pub fn brief(&self, id: &str) -> Option<Brief> {
         self.inner.locked().playlists.iter().find(|list| list.id == id).map(Brief::of)
     }
