@@ -287,12 +287,10 @@ impl Playlists {
     /// Moves a track from `from` to `to` within playlist `id`.
     pub fn move_track(&self, id: &str, from: usize, to: usize) -> Result<bool, PlaylistError> {
         let mut inner = self.inner.locked();
-        let moved = inner.move_track_raw(id, from, to)?;
-        if moved {
-            inner.record_pending(PendingOp::MoveTrack { id: id.to_string(), from, to });
-            inner.note_change();
-        }
-        Ok(moved)
+        let Some(moved) = inner.move_track_raw(id, from, to)? else { return Ok(false) };
+        inner.record_pending(moved);
+        inner.note_change();
+        Ok(true)
     }
 
     /// Remaps exact and nested paths across every playlist.

@@ -8,13 +8,36 @@ use crate::paths;
 /// Mutation recorded before the first disk load succeeds.
 #[derive(Clone)]
 pub(super) enum PendingOp {
-    Create { id: String, name: String },
-    Rename { id: String, name: String },
-    Delete { id: String },
-    AddTrack { id: String, path: String },
-    RemoveTrack { id: String, path: String },
-    MoveTrack { id: String, from: usize, to: usize },
-    RemapPrefix { from: String, to: String },
+    Create {
+        id: String,
+        name: String,
+    },
+    Rename {
+        id: String,
+        name: String,
+    },
+    Delete {
+        id: String,
+    },
+    AddTrack {
+        id: String,
+        path: String,
+    },
+    RemoveTrack {
+        id: String,
+        path: String,
+    },
+    /// `path` stands right before `beside`, or right after it.
+    MoveTrack {
+        id: String,
+        path: String,
+        beside: String,
+        is_after: bool,
+    },
+    RemapPrefix {
+        from: String,
+        to: String,
+    },
 }
 
 pub(super) struct Inner {
@@ -209,16 +232,39 @@ impl Inner {
         Ok(removed)
     }
 
-    pub(super) fn move_track_raw(&mut self, id: &str, from: usize, to: usize) -> Result<bool, PlaylistError> {
+    /// Moves a row; gives the edit a load replays.
+    pub(super) fn move_track_raw(
+        &mut self,
+        id: &str,
+        from: usize,
+        to: usize,
+    ) -> Result<Option<PendingOp>, PlaylistError> {
         let Some(list) = self.find_mut(id) else {
             return Err(PlaylistError::NotFound);
         };
         if from >= list.tracks.len() || to >= list.tracks.len() || from == to {
-            return Ok(false);
+            return Ok(None);
+        }
+        let path = list.tracks.remove(from);
+        list.tracks.insert(to, path.clone());
+        let is_after = from < to;
+        let beside = list.tracks[if is_after { to - 1 } else { to + 1 }].clone();
+        Ok(Some(PendingOp::MoveTrack { id: id.to_string(), path, beside, is_after }))
+    }
+
+    /// Puts `path` next to `beside`; true when it moved.
+    fn place_track(&mut self, id: &str, path: &str, beside: &str, is_after: bool) -> bool {
+        let Some(list) = self.find_mut(id) else { return false };
+        let row = |path: &str| list.tracks.iter().position(|track| paths::is_same(track, path));
+        let (Some(from), Some(beside)) = (row(path), row(beside)) else { return false };
+        // Taking the song out moves the later rows up.
+        let to = beside - usize::from(from < beside) + usize::from(is_after);
+        if from == beside || from == to {
+            return false;
         }
         let item = list.tracks.remove(from);
         list.tracks.insert(to, item);
-        Ok(true)
+        true
     }
 
     pub(super) fn remap_prefix_raw(&mut self, from: &str, to: &str) -> usize {
@@ -313,9 +359,9 @@ impl Inner {
                         changed |= self.remove_track_raw(&target, &path).unwrap_or(false);
                     }
                 }
-                PendingOp::MoveTrack { id, from, to } => {
+                PendingOp::MoveTrack { id, path, beside, is_after } => {
                     if let Some(target) = resolve(&id, &id_map) {
-                        changed |= self.move_track_raw(&target, from, to).unwrap_or(false);
+                        changed |= self.place_track(&target, &path, &beside, is_after);
                     }
                 }
                 PendingOp::RemapPrefix { from, to } => {
