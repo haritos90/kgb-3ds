@@ -26,6 +26,8 @@ const COLUMN_WIDTH: i32 = BOTTOM.0 - 2 * MARGIN;
 pub(super) const TEXT_WIDTH: i32 = COLUMN_WIDTH - 2 * CARD_PADDING;
 /// The card above the first row; none at the hinge.
 const TOP_PADDING: i32 = 8;
+/// How far a row's first glyph starts before its pen.
+const LEFT_REACH: i32 = 1;
 /// The highest top row start, under the status row.
 const TOP_FIRST: i32 = STATUS_HEIGHT + TOP_PADDING + 1;
 const TEXT_LEFT_TOP: i32 = (TOP.0 - COLUMN_WIDTH) / 2 + CARD_PADDING;
@@ -186,10 +188,15 @@ fn row(canvas: &mut Canvas, (area, layout): (Rect, ReaderLayout), top: i32, line
     }
 }
 
+/// Where the ink of rows in `area` lands.
+const fn inked(area: Rect) -> Rect {
+    rect(area.x - LEFT_REACH, area.y, area.w + LEFT_REACH, area.h)
+}
+
 /// The view's rows in `area`, which starts `start` pixels down.
 fn rows_in(canvas: &mut Canvas, area: Rect, view: &ReaderView, start: i32) {
-    let layout = reader_layout(view.size);
-    canvas.clipped(area.x, area.y, area.w, area.h, |canvas| {
+    let (layout, bounds) = (reader_layout(view.size), inked(area));
+    canvas.clipped(bounds.x, bounds.y, bounds.w, bounds.h, |canvas| {
         for (i, line) in view.rows.rows.iter().enumerate() {
             let top = area.y + (view.rows.first + i) as i32 * layout.pitch - view.offset - start;
             row(canvas, (area, layout), top, line);
@@ -247,8 +254,10 @@ fn shift(canvas: &mut Canvas, below: bool, before: &ReaderView, after: &ReaderVi
     if by.abs() >= area.h || !is_whole || !is_same_column(before, after) {
         return false;
     }
-    canvas.shift_up(area.x, area.y, area.w, area.h, by);
-    let strip = if by > 0 { rect(area.x, area.y + area.h - by, area.w, by) } else { rect(area.x, area.y, area.w, -by) };
+    let bounds = inked(area);
+    canvas.shift_up(bounds.x, bounds.y, bounds.w, bounds.h, by);
+    let top = if by > 0 { bounds.bottom() - by } else { bounds.y };
+    let strip = rect(bounds.x, top, bounds.w, by.abs());
     let ink = canvas.palette.panel;
     canvas.clipped(strip.x, strip.y, strip.w, strip.h, |canvas| {
         canvas.rect(strip.x, strip.y, strip.w, strip.h, ink);

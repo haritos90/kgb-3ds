@@ -12,8 +12,8 @@ use ui::model::controls::screenshot;
 use ui::model::*;
 use ui::palette::{Theme, ThemePalette};
 use ui::screens::{
-    BOTTOM, NoteText, Point, Press, TOP, draw_bottom, draw_top, paragraphs, reader_bottom, reader_layout, reader_top,
-    reader_window, redraw_bottom, redraw_top,
+    BOTTOM, NoteText, Point, Press, TOP, draw_bottom, draw_top, paragraphs, reader_bottom, reader_layout, reader_rows,
+    reader_top, reader_window, redraw_bottom, redraw_top,
 };
 use ui::text::Text;
 
@@ -185,6 +185,26 @@ fn a_note_whose_row_fills_its_column_draws_whole() {
         let release = Release { version: "0.39.11", notes: &[note] };
         let rows = notes::rows(&NoteText::new(paragraphs(&[release]), size));
         assert!(lost(&rows, size).is_empty(), "{size:?}: {:?}", lost(&rows, size));
+    }
+}
+
+#[test]
+fn a_row_starting_left_of_its_pen_draws_whole() {
+    let text = "jam and jelly\nїжак\nîle";
+    for size in ReaderSize::ALL {
+        let rows = reader_rows(text, size).into_iter();
+        let rows: Vec<_> = rows.map(|row| ReaderRow::Line(text[row.start as usize..row.end as usize].into())).collect();
+        assert!(lost(&rows, size).is_empty(), "{size:?}: {:?}", lost(&rows, size));
+        // Scrolled, that ink moves along.
+        let (frames, rows) = (Frames::new(Theme::Dark, size), [&rows[..]; 20].concat());
+        for by in [3, 30] {
+            let (mut above, mut below) = (frames.top_at(&rows, 0), frames.bottom_at(&rows, 0));
+            let bottoms = (frames.bottom_screen(&rows, 0), frames.bottom_screen(&rows, by));
+            assert!(redraw_top(&mut above, &frames.top_screen(&rows, 0), &frames.top_screen(&rows, by)));
+            assert!(redraw_bottom(&mut below, &bottoms.0, &bottoms.1));
+            assert!(above.pixels() == frames.top_at(&rows, by).pixels(), "top {size:?} by {by}");
+            assert!(below.pixels() == frames.bottom_at(&rows, by).pixels(), "bottom {size:?} by {by}");
+        }
     }
 }
 
