@@ -708,12 +708,11 @@ impl Archive {
         let mut buf_reader = buf.as_slice();
         let mut nid = buf_reader.read_u8()?;
         let mut header = if nid == K_ENCODED_HEADER {
+            Self::read_streams_info(&mut buf_reader, &mut archive, next_header_size_int)?;
             let (mut out_reader, buf_size) = Self::read_encoded_header(
-                &mut buf_reader,
                 reader,
-                &mut archive,
+                &archive,
                 password,
-                next_header_size_int,
                 thread_count,
                 memory_limit_kb,
             )?;
@@ -767,16 +766,15 @@ impl Archive {
         Ok(archive)
     }
 
-    fn read_encoded_header<'r, R: Read, RI: 'r + Read + Seek>(
-        header: &mut R,
+    /// Not in the published 0.27.0: the caller reads the description of the streams, so a test can
+    /// hand over blocks that no header gets past `read_block`.
+    fn read_encoded_header<'r, RI: 'r + Read + Seek>(
         reader: &'r mut RI,
-        archive: &mut Archive,
+        archive: &Archive,
         password: &Password,
-        limit: usize,
         thread_count: u32,
         memory_limit_kb: usize,
     ) -> Result<(Box<dyn Pull + 'r>, u64), Error> {
-        Self::read_streams_info(header, archive, limit)?;
         let block = archive
             .blocks
             .first()
@@ -803,7 +801,8 @@ impl Archive {
         let input_reader = BoundedReader::new(reader, pack_size);
         let mut decoder: Box<dyn Pull> = Box::new(input_reader);
         let mut decoder = if coder_len > 0 {
-            for (index, coder) in block.ordered_coder_iter() {
+            for (nested, (index, coder)) in block.ordered_coder_iter().enumerate() {
+                refuse_long_row(nested)?;
                 if coder.num_in_streams != 1 || coder.num_out_streams != 1 {
                     return Err(Error::other(
                         "Multi input/output stream coders are not yet supported",
@@ -1560,6 +1559,16 @@ impl Archive {
     }
 }
 
+/// Not in the published 0.27.0: refuses a coder that would stand on too many others. Each walk that
+/// builds decoders asks this before it builds the next one, by its own count. `read_block` refuses
+/// such blocks earlier, but it counts by other means and could come to another number.
+fn refuse_long_row(nested: usize) -> Result<(), Error> {
+    if nested >= MAX_CODERS_IN_A_ROW {
+        return Err(Error::unsupported("Block has too many coders in a row"));
+    }
+    Ok(())
+}
+
 /// Not in the published 0.27.0: whether data passes through more coders than the reader nests, or
 /// goes round in a circle.
 fn has_long_chain(block: &Block) -> bool {
@@ -1921,7 +1930,8 @@ impl<R: Read + Seek> ArchiveReader<R> {
 
         let mut decoder: Box<dyn Pull> = Box::new(BoundedReader::new(source, pack_size));
         let block = &archive.blocks[block_index];
-        for (index, coder) in block.ordered_coder_iter() {
+        for (nested, (index, coder)) in block.ordered_coder_iter().enumerate() {
+            refuse_long_row(nested)?;
             if coder.num_in_streams != 1 || coder.num_out_streams != 1 {
                 return Err(Error::unsupported(
                     "Multi input/output stream coders are not supported",
@@ -2078,12 +2088,9 @@ impl<R: Read + Seek> ArchiveReader<R> {
         R: 'r,
     {
         let block = graph.block;
-        // Each coder is visited at most once in an acyclic graph, so a traversal deeper
-        // than the coder count means the bind pairs form a cycle. Bail out instead of
-        // recursing until the stack overflows (an uncatchable abort).
-        if depth > block.coders.len() {
-            return Err(Error::other("cyclic coder bind-pair graph"));
-        }
+        // Not in the published 0.27.0: the bound for a row of coders, which ends a circle as well.
+        // The published check let the walk go as deep as the block has coders.
+        refuse_long_row(depth)?;
         let (Some(coder), Some(&start_index)) = (
             block.coders.get(in_stream_index),
             graph.coder_to_stream_map.get(in_stream_index),

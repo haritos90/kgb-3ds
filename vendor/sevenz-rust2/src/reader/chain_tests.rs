@@ -62,6 +62,35 @@ impl Shape {
         Archive::read_block(&mut bytes.as_slice(), bytes.len())
     }
 
+    /// The block without the checks of `read_block`. `unknown` names a method that no decoder has,
+    /// so a walk that comes to build it fails with another error than for a long row.
+    fn unchecked(&self, unknown: usize) -> Block {
+        let coders = self.in_streams.iter().enumerate().map(|(at, &in_streams)| {
+            let id = match in_streams {
+                _ if at == unknown => &[0x7F],
+                4 => EncoderMethod::ID_BCJ2,
+                _ => EncoderMethod::ID_COPY,
+            };
+            let mut coder = Coder::default();
+            coder.id_size = id.len();
+            coder.decompression_method_id_mut().copy_from_slice(id);
+            (coder.num_in_streams, coder.num_out_streams) = (in_streams.into(), 1);
+            coder
+        });
+        let bind_pairs = self.bind_pairs.iter().map(|pair| BindPair {
+            in_index: pair.0.into(),
+            out_index: pair.1.into(),
+        });
+        Block {
+            coders: coders.collect(),
+            bind_pairs: bind_pairs.collect(),
+            total_input_streams: self.in_streams.iter().sum::<u8>().into(),
+            total_output_streams: self.in_streams.len(),
+            packed_streams: self.packed_streams().into_iter().map(u64::from).collect(),
+            ..Block::default()
+        }
+    }
+
     /// The description of a block that reads 64 bytes from each packed stream.
     fn streams_info(&self) -> Vec<u8> {
         let packed = self.packed_streams().len();
@@ -158,6 +187,36 @@ fn beside_coders_without_input(row: u8) -> Shape {
 const LONG: &str = "Block has too many coders in a row";
 const NO_INPUT: &str = "Coder must have at least one input stream";
 const MANY_INPUTS: &str = "Multi input/output stream coders are not supported";
+const OTHER_CODER: &str = "Unsupported multi-input coder";
+
+/// Where a block is met, and so which walk builds its decoders.
+#[derive(Clone, Copy, Debug)]
+enum Use {
+    List,
+    File,
+}
+
+/// Builds the decoders of a block by the code that unpacks archives.
+fn build(mut block: Block, as_what: Use) -> Result<(), Error> {
+    block.unpack_sizes = vec![64; block.coders.len()];
+    let mut archive = Archive {
+        pack_sizes: vec![64; block.packed_streams.len()],
+        blocks: vec![block],
+        ..Archive::default()
+    };
+    Archive::calculate_stream_map(&mut archive)?;
+    let mut source = Cursor::new(Vec::new());
+    let password = Password::empty();
+    match as_what {
+        Use::List => {
+            Archive::read_encoded_header(&mut source, &archive, &password, 1, 1024).map(drop)
+        }
+        Use::File => {
+            ArchiveReader::build_decode_stack(&mut source, &archive, 0, &password, 1, 1024)
+                .map(drop)
+        }
+    }
+}
 
 /// Unpacks an archive that must be refused for `reason` before its packed data is read.
 #[track_caller]
@@ -214,12 +273,39 @@ fn a_packed_list_of_files_has_no_coder_of_many_inputs() {
 #[test]
 fn a_coder_of_four_inputs_has_the_same_bound() {
     let split = Shape::new([4, 1, 1, 1, 1], Shape::row(5).bind_pairs);
-    assert!(split.as_file().unpack().1 > 0);
-    refused(split.as_list(), MANY_INPUTS);
+    let four = Shape::new([4, 1, 1, 1], [(0, 1), (4, 2), (5, 3)]);
+    for shape in [split, four] {
+        assert!(shape.as_file().unpack().1 > 0);
+        refused(shape.as_list(), MANY_INPUTS);
+    }
     // Its first stream passes through four coders, with it five.
     let deep = Shape::new([4, 1, 1, 1, 1], [(0, 1), (4, 2), (5, 3), (6, 4)]);
     refused(deep.as_list(), LONG);
     refused(deep.as_file(), LONG);
+}
+
+#[test]
+fn each_walk_keeps_the_bound_by_itself() {
+    let hidden = Shape::new(
+        [2, 1, 1, 1, 1, 1, 0],
+        [(0, 1), (1, 2), (5, 3), (3, 4), (2, 5), (6, 6)],
+    );
+    let split = Shape::new([4, 1, 1, 1, 1], [(0, 1), (4, 2), (5, 3), (6, 4)]);
+    // Blocks that `read_block` refuses, each with the fifth coder that a walk comes to.
+    for (shape, fifth, uses) in [
+        (Shape::row(5), 0, &[Use::List, Use::File][..]),
+        (Shape::row(64), 59, &[Use::List, Use::File]),
+        (hidden, 1, &[Use::List, Use::File]),
+        (split, 4, &[Use::File]),
+    ] {
+        for &as_what in uses {
+            let built = build(shape.unchecked(fifth), as_what);
+            assert!(
+                matches!(&built, Err(Error::Unsupported(said)) if said == LONG),
+                "{as_what:?}: {built:?} of {shape:?}"
+            );
+        }
+    }
 }
 
 #[test]
@@ -233,7 +319,7 @@ fn coders_that_read_from_each_other_are_refused() {
     }
 }
 
-/// Reads a block of COPY coders with every way to bind them. The inputs of one coder are alike:
+/// Reads a block of COPY and BCJ2 coders with every way to bind them. The inputs of one coder are alike:
 /// which of them a coder feeds changes no depth, so they are taken in order.
 fn read_each_binding(in_streams: &[u8], each: &mut dyn FnMut(Block, &[(u8, u8)])) {
     struct Walk<'a> {
@@ -284,9 +370,13 @@ fn read_each_binding(in_streams: &[u8], each: &mut dyn FnMut(Block, &[(u8, u8)])
             self.coders.truncate(coders);
         }
     }
-    let coders = in_streams
-        .iter()
-        .flat_map(|&in_streams| [0x11, 0, in_streams, 1]);
+    let coders = in_streams.iter().flat_map(|&in_streams| {
+        let coder: &[u8] = match in_streams {
+            4 => &[0x14, 3, 3, 1, 0x1B, 4, 1],
+            _ => &[0x11, 0, in_streams, 1],
+        };
+        coder.to_vec()
+    });
     let mut walk = Walk {
         in_streams,
         coders: [in_streams.len() as u8].into_iter().chain(coders).collect(),
@@ -299,24 +389,13 @@ fn read_each_binding(in_streams: &[u8], each: &mut dyn FnMut(Block, &[(u8, u8)])
     }
 }
 
-/// How many coders `get_in_stream2` nests for the output of `coder`.
-fn nest(block: &Block, coder: usize) -> usize {
-    let first: u64 = block.coders[..coder]
-        .iter()
-        .map(|coder| coder.num_in_streams)
-        .sum();
-    let streams = first..first + block.coders[coder].num_in_streams;
-    let feeding = streams.filter_map(|stream| block.find_bind_pair_for_in_stream(stream));
-    1 + feeding
-        .map(|pair| nest(block, pair.out_index as usize))
-        .max()
-        .unwrap_or(0)
-}
-
-/// Every way to give so many coders zero to three inputs each.
-fn shapes(coders: u32) -> impl Iterator<Item = Vec<u8>> {
-    (0..4u32.pow(coders))
-        .map(move |number| (0..coders).map(|n| (number >> (2 * n) & 3) as u8).collect())
+/// Every way to give so many coders each one of `inputs`.
+fn shapes(coders: u32, inputs: &'static [u8]) -> impl Iterator<Item = Vec<u8>> {
+    let base = inputs.len();
+    (0..base.pow(coders)).map(move |number| {
+        let digits = (0..coders).map(|place| number / base.pow(place) % base);
+        digits.map(|digit| inputs[digit]).collect()
+    })
 }
 
 /// Whether a block of these coders goes to the plain walk, not to `build_decode_stack2`.
@@ -328,53 +407,54 @@ fn is_plain(in_streams: &[u8]) -> bool {
         <= in_streams.len()
 }
 
-/// Checks every block of these coders that is read; says how many there are and the deepest nest.
-fn check_depths(in_streams: &[u8]) -> (usize, usize) {
+/// Has the walks build every block of these coders that `read_block` lets pass: none may come to
+/// more coders than the bound. Returns how many blocks passed.
+fn build_each(in_streams: &[u8]) -> usize {
     // A coder may be refused by itself, whatever the binding.
     let unbound = Shape::new(in_streams, []).read();
     if matches!(&unbound, Err(Error::Other(said)) if said == NO_INPUT) {
-        return (0, 0);
+        return 0;
     }
-    let (mut blocks, mut deepest) = (0, 0);
+    let mut blocks = 0;
+    // No decoder reads two streams or three: the walk ends there.
+    let has_other = in_streams.iter().any(|streams| matches!(streams, 2 | 3));
     read_each_binding(in_streams, &mut |block, bind_pairs| {
-        let depth = if is_plain(in_streams) {
-            block
-                .ordered_coder_iter()
-                .take_while(|(_, coder)| coder.num_in_streams == 1)
-                .count()
-        } else {
+        if is_plain(in_streams) {
+            let built = build(block.clone(), Use::List);
+            assert!(built.is_ok(), "{built:?}: {in_streams:?} {bind_pairs:?}");
+        } else if blocks == 0 {
             // The list of files is refused by the numbers alone: once for all bindings.
-            if blocks == 0 {
-                refused(Shape::new(in_streams, bind_pairs).as_list(), MANY_INPUTS);
-            }
-            let is_main =
-                |coder: &usize| block.find_bind_pair_for_out_stream(*coder as u64).is_none();
-            nest(&block, (0..block.coders.len()).find(is_main).unwrap())
-        };
-        assert!(
-            depth <= MAX_CODERS_IN_A_ROW,
-            "{depth}: {in_streams:?} {bind_pairs:?}"
-        );
-        (blocks, deepest) = (blocks + 1, depth.max(deepest));
+            refused(Shape::new(in_streams, bind_pairs).as_list(), MANY_INPUTS);
+        }
+        match build(block, Use::File) {
+            Ok(()) => {}
+            Err(Error::Unsupported(said)) if has_other && said == OTHER_CODER => {}
+            other => panic!("{other:?}: {in_streams:?} {bind_pairs:?}"),
+        }
+        blocks += 1;
     });
-    (blocks, deepest)
+    blocks
 }
+
+/// Up to three inputs, and what BCJ2 blocks are made of.
+const INPUTS: [&[u8]; 2] = [&[0, 1, 2, 3], &[1, 4]];
 
 #[test]
 fn no_block_that_is_read_nests_more_coders_than_the_bound() {
-    // Seven coders are the fewest that hid a row from the bound, and only in the plain walk.
-    let shapes = (1..=5)
-        .flat_map(shapes)
-        .chain(shapes(7).filter(|in_streams| is_plain(in_streams)));
-    let deepest = shapes.map(|in_streams| check_depths(&in_streams).1).max();
-    assert_eq!(deepest, Some(MAX_CODERS_IN_A_ROW));
+    let small = (1..=5).flat_map(|coders| INPUTS.map(|inputs| shapes(coders, inputs)));
+    // Seven coders are the fewest that hid a row from `read_block`, and only in the plain walk.
+    let plain = shapes(7, INPUTS[0]).filter(|in_streams| is_plain(in_streams));
+    let blocks = small
+        .flatten()
+        .chain(plain)
+        .map(|in_streams| build_each(&in_streams));
+    println!("{} blocks built", blocks.sum::<usize>());
 }
 
 #[test]
 #[ignore = "19 million blocks: minutes without optimisation"]
 fn no_block_of_six_coders_nests_more_than_the_bound() {
-    let checked = shapes(6).map(|in_streams| check_depths(&in_streams));
-    let (blocks, deepest) = checked.fold((0, 0), |sum, each| (sum.0 + each.0, each.1.max(sum.1)));
-    assert_eq!(deepest, MAX_CODERS_IN_A_ROW, "{blocks}");
-    println!("{blocks} blocks read");
+    let shapes = INPUTS.into_iter().flat_map(|inputs| shapes(6, inputs));
+    let blocks = shapes.map(|in_streams| build_each(&in_streams));
+    println!("{} blocks built", blocks.sum::<usize>());
 }
