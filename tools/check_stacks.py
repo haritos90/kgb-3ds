@@ -14,6 +14,7 @@ import call_sites
 import cia_read
 import drops
 import elf_read
+import objects
 import panics
 import stack_rules
 
@@ -355,6 +356,10 @@ def main(argv=None):
 
     with open(args.elf, "rb") as handle:
         elf = elf_read.Elf32(handle.read())
+    if untold := objects.untold(elf):
+        for error in untold:
+            print(f"check_stacks: FAIL: {error}", file=sys.stderr)
+        return 1
     addr_to_name, all_by_name = elf_read.read_nm(args.elf)
     funcs = elf_read.parse_disasm(elf_read.read_objdump(args.elf))
     for fn in funcs.values():

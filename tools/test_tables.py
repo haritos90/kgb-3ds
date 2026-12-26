@@ -15,17 +15,17 @@ from test_check_binary import build_synthetic_elf
 
 GLUE, WORK, METHOD = 0x100300, 0x100400, 0x100600
 FUNCS = dict.fromkeys((GLUE, WORK, METHOD))
-TABLE = 0x500000
+CODE, TABLE = 0x100000, 0x500000
 REAL = (GLUE, 12, 4, METHOD)
 # Words of pixels that, taken for a table, name a function, a size and an alignment.
 PIXELS = (GLUE, 0xC300, 2, 0x600E)
 
 
-def image(*words, starts=(0,), named=(), numbers=(), name=".rodata", kind=elf_read.R_ARM_ABS32, mark="$d"):
+def image(*words, starts=(0,), named=(), numbers=(), name=".rodata", kind=elf_read.R_ARM_ABS32, mark="$d", code=(0,)):
     """An ELF with `words` for its data.
 
     An object starts at each of the words `starts`; `named` tells the first word, the size and the name of some.
-    Each function's address is one that the linker wrote, but at the words `numbers`."""
+    Each function's address is one that the linker wrote, but at the words `numbers`; so is each word `code` of the code."""
     strings, symbols = b"\0", b"\0" * 16
     found = [(at, 0, 0, mark) for at in starts] + [(at, size, elf_read.STT_OBJECT, called) for at, size, called in named]
     for at, size, what, called in found:
@@ -34,7 +34,8 @@ def image(*words, starts=(0,), named=(), numbers=(), name=".rodata", kind=elf_re
     addresses = b"".join(
         struct.pack("<II", TABLE + 4 * i, 0x1200 | kind) for i, word in enumerate(words) if word >= min(FUNCS) and i not in numbers
     )
-    extra = ((f".rel{name}", addresses), (".symtab", symbols), (".strtab", strings))
+    in_code = b"".join(struct.pack("<II", CODE + 4 * i, 0x1200 | kind) for i in code)
+    extra = ((".rel.text", in_code), (f".rel{name}", addresses), (".symtab", symbols), (".strtab", strings))
     data = struct.pack(f"<{len(words)}I", *words)
     return elf_read.Elf32(build_synthetic_elf(data, TABLE, extra_sections=extra, rodata_name=name))
 
@@ -118,7 +119,7 @@ class Told(unittest.TestCase):
             self.assertEqual(image(*REAL, mark=mark).starts, {TABLE} if is_start else set(), mark)
 
     def test_only_an_address_as_it_stands_is_a_pointer(self):
-        self.assertEqual(image(*REAL).pointers, {TABLE: GLUE, TABLE + 12: METHOD})
+        self.assertEqual(image(*REAL, code=()).pointers, {TABLE: GLUE, TABLE + 12: METHOD})
         self.assertEqual(image(*REAL, kind=28).pointers, {})
 
 
