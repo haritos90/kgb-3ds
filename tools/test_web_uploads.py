@@ -272,6 +272,20 @@ class WebUploads(unittest.TestCase):
             self.assertEqual([j["status"] for j in got["ended"]], ["done"], size)
             self.assertEqual(got["notices"], ["keyboard_open, fix"])
 
+    def test_the_notice_stays_while_another_upload_waits(self):
+        got = run({
+            "closes": {"/a.bin": 5000, "/b.bin": 100000},
+            "actions": [
+                {"op": "enqueue", "name": "a.bin", "target": "/a.bin", "size": 100},
+                {"op": "enqueue", "name": "b.bin", "target": "/b.bin", "size": 100},
+                {"op": "rows", "ms": 20000},
+            ],
+            "waitMs": 100000,
+        })
+        self.assertEqual(got["rows"][0], {"waiting": [["/b.bin", "job_waiting"]], "ended": [["/a.bin", "done"]], "isNoticed": True})
+        self.assertEqual(got["notices"], ["keyboard_open, fix"])
+        self.assertFalse(got["isNoticed"])
+
     def test_a_cancelled_upload_waits_for_no_keyboard(self):
         got = run({
             "closes": {"all": 100000},

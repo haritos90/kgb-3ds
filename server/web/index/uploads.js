@@ -27,6 +27,7 @@ function cancelJob(j) {
 }
 function finish(j, status) {
   const name = nameOf(j.target);
+  tellWhy(j, "");
   Object.assign(j, { status, note: "", file: null, xhr: null });
   jobs.splice(jobs.indexOf(j), 1);
   ended.unshift(j);
@@ -60,13 +61,18 @@ function ensureDir(p) {
     );
   return mkdirs.get(p);
 }
+// Jobs the system keyboard holds back.
+const heldBack = new Set();
 const isHeldBack = (e) => e.failure === F.keyboard_open;
-// Says once what holds `j` back, until it no longer does.
+// The first held back says why; the last to go on hides it.
 function tellWhy(j, why) {
   if (why === (j.why || "")) return;
-  if (why) notice(why);
-  else unnotice(j.why);
+  const was = j.why;
   j.why = why;
+  if (why) {
+    if (!heldBack.size) notice(why);
+    heldBack.add(j);
+  } else if (heldBack.delete(j) && !heldBack.size) unnotice(was);
 }
 const longestPause = 15;
 const pauseAfter = (tries) => Math.min(2 ** tries, longestPause);
@@ -237,7 +243,6 @@ async function start(j) {
         await pause(j, delay);
       }
     }
-    tellWhy(j, "");
     if (j.cancelled) return await cancelUpload(j);
     const alert = j.alert || installWarn(served(j));
     j.cause = [status === 202 && T.job_queued, alert].filter(Boolean).join(" · ");
