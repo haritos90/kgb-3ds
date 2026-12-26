@@ -76,6 +76,7 @@ class Put(unittest.TestCase):
             (["str r1, [r0]"], {METHOD}), (["str r1, [r0, #4]"], {METHOD}), (["str r2, [r0]"], {WORK}), (["stm r0, {r1, r2}"], {METHOD, WORK}),
             (["cmp r3, #0", "movne r1, r2", "str r1, [r0]"], {METHOD, WORK}), (["add r2, r2, #4", "add r0, r0, #4", "str r2, [r0]"], {WORK}),
             (["cmp r3, #0", "movne r1, r2", "add r1, r1, #4", "str r1, [r0]"], {METHOD, WORK}),
+            (["add r2, r2, #4", "cmp r3, #0", "movne r1, r2", "str r1, [r0]"], {METHOD, WORK}),
             ([], set()), (["str r1, [r3]"], set()), (["str r1, [sp]"], set()), (["str r3, [r0]"], set()), (["ldr r1, [r0]"], set()),
         ):
             self.assertEqual(self.led_to(*lines), found, lines)

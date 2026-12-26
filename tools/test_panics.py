@@ -313,6 +313,9 @@ class AfterPanic(unittest.TestCase):
         for methods, cost in ((("debug", "display", "other"), 200), (("other", "display"), 40), (("debug",), 0), (("debug", ANY, "other"), 0), (("other", "light"), 0)):
             self.verdict(tables={0x500100: methods}, **deep)
             self.assertEqual((self.message, self.on_screen), (ENTRY + MESSAGE + cost,) * 2, methods)
+        # What starts the next object is no method.
+        self.verdict(tables={PLAIN - 16: ("debug",)}, **deep)
+        self.assertEqual(self.message, ENTRY + MESSAGE)
 
     def formatted(self, *lines):
         """What the message needs beyond its writer, when `lines` are the code of a formatter that the thread holds."""
