@@ -3,6 +3,7 @@
 #![expect(clippy::unwrap_used, reason = "a failure here fails the test")]
 
 mod orders;
+mod reach;
 mod scan;
 mod sockets;
 #[expect(dead_code, reason = "the rule tests use the rest")]

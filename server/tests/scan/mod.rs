@@ -1,5 +1,7 @@
 //! Rust source masking helpers for non-blocking rule tests.
 
+use std::ops::Range;
+
 fn is_word(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || byte == b'_'
 }
@@ -182,18 +184,18 @@ pub fn mask_allowlisted(code: &str, path: &str, impls: &[(&str, &str)], function
     String::from_utf8(out).unwrap()
 }
 
-/// Blanks background `move ||` worker closures outside combinators.
-pub fn mask_worker_closures(code: &str, inline_combinators: &[&str]) -> String {
-    let mut out = code.as_bytes().to_vec();
-    let mut from = 0;
+/// Body ranges of `move ||` closures for workers, outside combinators.
+pub fn worker_closures(code: &str, inline_combinators: &[&str]) -> Vec<Range<usize>> {
+    let bytes = code.as_bytes();
+    let (mut found, mut from) = (Vec::new(), 0);
     while let Some(rel) = code[from..].find("move") {
         let start = from + rel;
-        let before_ok = start == 0 || !is_word(out[start - 1]);
+        let before_ok = start == 0 || !is_word(bytes[start - 1]);
         let mut at = start + 4;
-        while at < out.len() && out[at].is_ascii_whitespace() {
+        while at < bytes.len() && bytes[at].is_ascii_whitespace() {
             at += 1;
         }
-        if !before_ok || out.get(at..at + 2) != Some(b"||") {
+        if !before_ok || bytes.get(at..at + 2) != Some(b"||") {
             from = start + 4;
             continue;
         }
@@ -203,30 +205,35 @@ pub fn mask_worker_closures(code: &str, inline_combinators: &[&str]) -> String {
             continue;
         }
         let mut body = at + 2;
-        while body < out.len() && out[body].is_ascii_whitespace() {
+        while body < bytes.len() && bytes[body].is_ascii_whitespace() {
             body += 1;
         }
-        let end = if out.get(body) == Some(&b'{') {
-            brace_end(&out, body)
-        } else {
-            let (mut parens, mut brackets, mut braces, mut cursor) = (0usize, 0usize, 0usize, body);
-            while cursor < out.len() {
-                match out[cursor] {
-                    b'(' => parens += 1,
-                    b'[' => brackets += 1,
-                    b'{' => braces += 1,
-                    b')' | b']' | b'}' | b',' | b';' if parens == 0 && brackets == 0 && braces == 0 => break,
-                    b')' => parens = parens.saturating_sub(1),
-                    b']' => brackets = brackets.saturating_sub(1),
-                    b'}' => braces = braces.saturating_sub(1),
-                    _ => {}
-                }
-                cursor += 1;
-            }
-            cursor
-        };
-        blank(&mut out, body, end);
+        let end = if bytes.get(body) == Some(&b'{') { brace_end(bytes, body) } else { expression_end(bytes, body) };
+        found.push(body..end);
         from = end;
+    }
+    found
+}
+
+/// The end of the argument or statement at `from`.
+fn expression_end(bytes: &[u8], from: usize) -> usize {
+    let mut depth = 0usize;
+    for (at, byte) in bytes.iter().enumerate().skip(from) {
+        match byte {
+            b')' | b']' | b'}' | b',' | b';' if depth == 0 => return at,
+            b'(' | b'[' | b'{' => depth += 1,
+            b')' | b']' | b'}' => depth -= 1,
+            _ => {}
+        }
+    }
+    bytes.len()
+}
+
+/// Blanks background `move ||` worker closures outside combinators.
+pub fn mask_worker_closures(code: &str, inline_combinators: &[&str]) -> String {
+    let mut out = code.as_bytes().to_vec();
+    for closure in worker_closures(code, inline_combinators) {
+        blank(&mut out, closure.start, closure.end);
     }
     String::from_utf8(out).unwrap()
 }
@@ -247,42 +254,142 @@ fn statement_end(code: &str, from: usize, is_header: bool) -> usize {
     bytes.len()
 }
 
-/// What follows `from` until the guard `name` goes.
+/// Ways to take a lock.
+const TAKES: [&str; 4] = [".locked()", ".read_locked()", ".write_locked()", ".try_locked()"];
+
+/// What follows `from` while the guard `name` lives.
 fn until_dropped(code: &str, from: usize, name: &str) -> String {
-    let dropped = format!("drop({name})");
+    let (dropped, taken) = (format!("drop({name})"), format!("{name} = "));
     let (mut held, mut depth) = (String::new(), 0usize);
     // Dropped in an inner block, held again after it.
-    let mut free_in = None;
+    let (mut free_in, mut is_retaken) = (None, false);
     for (at, letter) in code[from..].char_indices() {
+        let rest = &code[from + at..];
         match letter {
             '{' => depth += 1,
             '}' if depth == 0 => break,
             '}' => depth -= 1,
-            _ if free_in.is_none() && code[from + at..].starts_with(&dropped) => free_in = Some(depth),
+            _ if free_in.is_none() && rest.starts_with(&dropped) => free_in = Some(depth),
+            // What makes the new guard runs before it is held.
+            _ if free_in.is_some() && rest.starts_with(&taken) => is_retaken = true,
+            ';' if is_retaken => (free_in, is_retaken) = (None, false),
             _ => {}
         }
-        match free_in {
-            Some(0) => break,
-            Some(inner) if depth < inner => free_in = None,
-            Some(_) => {}
-            None => held.push(letter),
+        if free_in.is_some_and(|inner| depth < inner) {
+            free_in = None;
         }
+        held.push(if free_in.is_some() && letter != '\n' { ' ' } else { letter });
     }
     held
 }
 
-/// The code run under each lock taken in `code`.
-pub fn locked_parts(code: &str) -> Vec<String> {
-    let taken = code.match_indices(".locked()").map(|(at, call)| {
+/// The last name in `code` before `at`.
+pub fn name_before(code: &str, at: usize) -> &str {
+    let head = code[..at].trim_end();
+    let length = head.bytes().rev().take_while(|byte| is_word(*byte)).count();
+    &head[head.len() - length..]
+}
+
+/// The names and keywords in `text`.
+pub fn words(text: &str) -> impl Iterator<Item = &str> {
+    text.split(|letter: char| !letter.is_ascii() || !is_word(letter as u8)).filter(|word| !word.is_empty())
+}
+
+/// A lock taken in code.
+pub struct Locked<'a> {
+    /// The field or variable that holds the lock.
+    pub lock: &'a str,
+    /// The guard's name; empty when it has none.
+    pub guard: &'a str,
+    /// The code that runs while it is held.
+    pub part: String,
+}
+
+/// Each lock taken in stripped `code`.
+pub fn locked_parts(code: &str) -> Vec<Locked<'_>> {
+    let locked = |(at, call): (usize, &str)| {
         let from = at + call.len();
         let begun = code[..at].rfind([';', '{', '}']).map_or(0, |before| before + 1);
         let head = code[begun..at].trim_start();
-        let named = head.strip_prefix("let ").filter(|_| code[from..].starts_with(';'));
-        if let Some((name, _)) = named.and_then(|rest| rest.split_once('=')) {
-            return until_dropped(code, from, name.trim().trim_start_matches("mut "));
+        let held = code[..at].trim_end().trim_end_matches("()");
+        let lock = name_before(held, held.len());
+        let (names, _) = head.strip_prefix("let ").unwrap_or(head).split_once(" = ").unwrap_or_default();
+        let name = names.trim_start_matches("mut ");
+        if code[from..].starts_with(';') && !name.is_empty() && name.bytes().all(is_word) {
+            return Locked { lock, guard: name, part: until_dropped(code, from, name) };
         }
-        let is_header = ["for ", "while let ", "if let ", "match "].iter().any(|word| head.contains(word));
-        code[from..statement_end(code, from, is_header)].to_string()
+        // One of several guards, held until their block ends.
+        if head.starts_with("let (") && code[from..].starts_with([',', ')']) {
+            return Locked { lock, guard: "", part: until_dropped(code, from + 1, "") };
+        }
+        let is_header = ["for ", "match ", "while let ", "if let ", "&& let "].iter().any(|word| head.contains(word));
+        let part = code[from..statement_end(code, from, is_header)].to_string();
+        Locked { lock, guard: "", part }
+    };
+    TAKES.iter().flat_map(|call| code.match_indices(call)).map(locked).collect()
+}
+
+/// A function with a body in stripped code.
+#[derive(Clone, Copy)]
+pub struct Function<'a> {
+    /// The type or trait it belongs to, if any.
+    pub kind: &'a str,
+    pub name: &'a str,
+    pub body: &'a str,
+}
+
+/// The type that the block opened by `head` is about.
+fn kind_in(head: &str) -> &str {
+    let head = head.rsplit_once(" for ").map_or(head, |(_, kind)| kind).trim_start();
+    let named = if head.starts_with('<') { head.split_once("> ").map_or(head, |(_, kind)| kind) } else { head };
+    named.split(['<', '{', ':', ' ']).find(|word| !word.is_empty()).unwrap_or_default()
+}
+
+/// Each function with a body in stripped `code`.
+pub fn functions(code: &str) -> Vec<Function<'_>> {
+    let bytes = code.as_bytes();
+    let is_word_at = |at: usize| at == 0 || !is_word(bytes[at - 1]);
+    let blocks = ["impl", "trait "].iter().flat_map(|word| code.match_indices(word)).filter(|(at, _)| is_word_at(*at));
+    let kinds = blocks.filter_map(|(at, word)| {
+        let open = body_open(bytes, at)?;
+        Some((open..brace_end(bytes, open), kind_in(&code[at + word.len()..open])))
     });
-    taken.collect()
+    let kinds: Vec<_> = kinds.collect();
+    let whole = code.match_indices("fn ").filter(|(at, _)| is_word_at(*at)).filter_map(|(at, _)| {
+        let from = at + 3;
+        let length = code[from..].bytes().position(|byte| !is_word(byte)).filter(|length| *length > 0)?;
+        let open = body_open(bytes, from + length)?;
+        let kind = kinds.iter().find(|(block, _)| block.contains(&at)).map_or("", |(_, kind)| kind);
+        Some(Function { kind, name: &code[from..from + length], body: &code[open..brace_end(bytes, open)] })
+    });
+    whole.collect()
+}
+
+/// Whose function a call names.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Whose<'a> {
+    /// A free function's.
+    Nobody,
+    /// The caller's own type's.
+    Own,
+    /// Some value's.
+    Value,
+    /// The type's or module's of this name.
+    Named(&'a str),
+}
+
+/// Every call that `code` makes, and whose function it names.
+pub fn calls(code: &str) -> impl Iterator<Item = (Whose<'_>, &str)> {
+    code.match_indices('(').filter_map(|(at, _)| {
+        let name = name_before(code, at);
+        let before = &code[..at - name.len()];
+        let whose = match before.strip_suffix("::") {
+            Some(path) if path.ends_with("Self") => Whose::Own,
+            Some(path) => Whose::Named(name_before(path, path.len())),
+            None if before.ends_with("self.") => Whose::Own,
+            None if before.ends_with('.') => Whose::Value,
+            None => Whose::Nobody,
+        };
+        (code[..at].ends_with(name) && !name.is_empty() && !before.ends_with("fn ")).then_some((whose, name))
+    })
 }
