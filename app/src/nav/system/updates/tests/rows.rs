@@ -126,6 +126,28 @@ fn homebrew_is_up_to_date_only_by_this_launchs_check() {
 }
 
 #[test]
+fn homebrew_is_not_called_up_to_date_while_system_memory_is_unread() {
+    let title = Installed { id: HOMEBREW_ID, media: Media::Sd, version: 0x0400, product: "CTR-P-CTAP" };
+    let behind = row("Relay", "v3.2.1", &format!("{HOMEBREW_ID:X}"), "");
+    for (name, table, count, unread, whole) in
+        [("current", other(), 0, "Checked ", "Up to date · "), ("behind", behind, 1, "1 update · ", "1 update · ")]
+    {
+        let mut bench = page(&format!("rows-no-nand-{name}"), full_site(server::VERSION, &table));
+        bench.relist_without_nand(&[title]);
+        bench.app.check_by_hand(Checks::of(|check| check == Check::List).unwrap());
+        let takes_table = || {
+            bench.nav.tick(&bench.app, true);
+            bench.nav.titles.apps().is_some_and(|apps| !apps.is_empty())
+        };
+        wait_until(takes_table, "the new table was never read");
+        let shown = shown_on(&mut bench, "Homebrew").0;
+        assert!(shown.starts_with(unread), "{name}: {shown}");
+        bench.read_titles(&[title]);
+        assert!(homebrew_counted(&mut bench, count).starts_with(whole), "{name}, once all are listed");
+    }
+}
+
+#[test]
 fn the_game_library_is_up_to_date_only_by_this_launchs_check() {
     let mut first = page("rows-library-first", full_site(server::VERSION, &other()));
     first.app.check_by_hand(Checks::of(|check| check == Check::Games).unwrap());

@@ -261,7 +261,9 @@ impl State {
         self.cached.table.programs.apply(&mut found);
         let releases = &self.cached.table.releases.releases;
         let listed = rows::rows(found, files, &self.cached.firms, &self.cached.games.roms, releases, self.view.order);
-        self.outdated = (key.homebrew > 0).then(|| rows::outdated(&listed));
+        let outdated = (key.homebrew > 0).then(|| rows::outdated(&listed));
+        // A title that was not read may have an update.
+        self.outdated = outdated.filter(|count| *count > 0 || !is_nand_unread);
         // An unread title's app is not told as gone.
         if is_nand_unread {
             self.follow_unlisted(app);
