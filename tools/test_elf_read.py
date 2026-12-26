@@ -66,5 +66,14 @@ class Tools(unittest.TestCase):
             self.assertEqual(list(elf_read.parse_disasm(elf_read.read_objdump("app.elf"))), [0x100000])
 
 
+class Names(unittest.TestCase):
+    def test_one_address_has_one_name_in_any_order(self):
+        for names in (("_Unwind_Resume", "___Unwind_Resume"), ("memclr8", "memclr4"), ("b", "_b", "__c")):
+            for order in (names, names[::-1]):
+                code, every = elf_read.parse_nm("".join(f"00100544 00000024 T {name}\n" for name in order))
+                self.assertEqual(code, {0x100544: names[0]})
+                self.assertEqual(sorted(every), sorted(names))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -332,8 +332,9 @@ def parse_nm(text):
         name = match.group(3)
         all_by_name.setdefault(name, []).append((addr, kind))
         if kind in ("T", "t", "W", "w"):
-            code_by_addr[addr] = name
-    return code_by_addr, all_by_name
+            code_by_addr.setdefault(addr, []).append(name)
+    # Names of one address come in an order that the locale sets.
+    return {addr: max(names, key=lambda name: (len(name.lstrip("_")) - len(name), name)) for addr, names in code_by_addr.items()}, all_by_name
 
 
 def read_nm(elf_path):
