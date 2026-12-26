@@ -125,6 +125,11 @@ impl Transfer {
         self.started
     }
 
+    /// Its time runs from now.
+    pub(super) fn start_now(&mut self) {
+        self.started = Instant::now();
+    }
+
     pub fn base(&self) -> u64 {
         self.base
     }
@@ -470,11 +475,12 @@ impl State {
 
     /// Whether leaving now would cut a write short.
     pub fn is_writing(&self) -> bool {
-        self.transfers.locked().iter().any(|transfer| transfer.writes())
+        self.is_starting() || self.transfers.locked().iter().any(|transfer| transfer.writes())
     }
 
     /// The same once closing, which starts no waiting install.
     pub fn is_writing_past_queue(&self) -> bool {
-        self.transfers.locked().iter().any(|transfer| transfer.writes() && transfer.job.kind != Kind::Queued)
+        let writes = |transfer: &Arc<Transfer>| transfer.writes() && transfer.job.kind != Kind::Queued;
+        self.is_starting() || self.transfers.locked().iter().any(writes)
     }
 }

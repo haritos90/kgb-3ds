@@ -27,6 +27,7 @@ mod extensions;
 mod finished;
 mod job;
 mod journal;
+mod keyboard;
 mod link_tickets;
 mod mirror;
 mod nand_lock;
@@ -61,6 +62,7 @@ pub use finished::{Finished, FinishedInstall, FinishedJob, JobEnd, Listed, Outco
 pub use job::{Checks, Job, Kind, Subject, running};
 use journal::Journal;
 pub use journal::{Line, LogPage, LogSince, Note, SAVED_HEADER, Shown};
+pub use keyboard::OpenKeyboard;
 pub(crate) use link_tickets::LINK_TICKET_QUERY;
 use link_tickets::LinkTickets;
 pub use link_tickets::SignInLink;
@@ -113,6 +115,7 @@ pub struct State {
     /// The socket buffers bytes of a client came through.
     heard: Mutex<Vec<(u32, u32)>>,
     transfers: Mutex<Vec<Arc<Transfer>>>,
+    keyboard: keyboard::Keyboard,
     /// Paused uploads, still listed, waiting for their resume.
     held: Mutex<Vec<active::Held>>,
     next_id: AtomicU32,
@@ -201,6 +204,7 @@ impl State {
             closing: AtomicBool::new(false),
             heard: Mutex::default(),
             transfers: Mutex::new(Vec::new()),
+            keyboard: keyboard::Keyboard::default(),
             held: Mutex::default(),
             next_id: AtomicU32::new(1),
             update_to: Mutex::new(None),

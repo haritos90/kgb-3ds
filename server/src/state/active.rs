@@ -162,11 +162,13 @@ impl State {
         reach: Reach,
         clashes: fn(&Job) -> bool,
     ) -> Option<Active> {
+        let mut transfer = self.transfer(None, job, total, 0, reach);
+        let _starting = self.starting(&mut transfer);
         let mut transfers = self.transfers.locked();
         if transfers.iter().any(|listed| clashes(listed.job())) {
             return None;
         }
-        let transfer = Arc::new(self.transfer(None, job, total, 0, reach));
+        let transfer = Arc::new(transfer);
         transfers.push(transfer.clone());
         Some(Active { state: self.clone(), transfer, owes_row: true, lease: None })
     }
@@ -181,7 +183,8 @@ impl State {
         Arc::new(self.transfer(None, job, 0, 0, Reach::Console))
     }
 
-    pub(super) fn list(self: &Arc<Self>, transfer: Transfer, owes_row: bool) -> Active {
+    pub(super) fn list(self: &Arc<Self>, mut transfer: Transfer, owes_row: bool) -> Active {
+        let _starting = self.starting(&mut transfer);
         let transfer = Arc::new(transfer);
         self.transfers.locked().push(transfer.clone());
         Active { state: self.clone(), transfer, owes_row, lease: None }

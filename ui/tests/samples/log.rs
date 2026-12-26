@@ -15,6 +15,7 @@ use super::{own, top};
 pub type Row = (&'static str, Label, &'static [&'static str], Tone);
 
 const BIG_FILE: &str = "/cias/Quarry Hunters 4 Ultimate (USA) (Rev 1) [Decrypted].cia";
+const KEYBOARD_OPEN: &str = "system keyboard is open";
 const FAILED: &[&str] = &["update.cia", "16.0 MB", "insufficient SD space"];
 
 pub const LOG: &[Row] = &[
@@ -37,6 +38,14 @@ pub const TYPES: &[Row] = &[
     ("14:30:05", Label::LogFileUploaded, &["/cias/update.cia", "4.2 MB 1.84 MB/s"], Tone::Good),
     ("14:30:09", Label::LogWifiSignalLow, &["Home"], Tone::Warn),
     ("14:30:12", Label::LogInstallFailed, FAILED, Tone::Bad),
+];
+
+/// What the network was refused, and why.
+pub const REFUSED: &[Row] = &[
+    ("15:01:40", Label::LogListening, &["80"], Tone::Plain),
+    ("15:02:12", Label::LogDeviceConnected, &["Desk-Laptop 192.168.1.20"], Tone::Plain),
+    ("15:02:36", Label::LogRequestFailed, &["PUT", "/photos/tide-pools.jpg", KEYBOARD_OPEN], Tone::Bad),
+    ("15:02:51", Label::LogRequestFailed, &["POST", "/:api/install", KEYBOARD_OPEN], Tone::Bad),
 ];
 
 pub fn lines(rows: &[Row]) -> Vec<LogLine> {

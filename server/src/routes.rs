@@ -88,12 +88,14 @@ pub(crate) struct Route {
     pub(crate) guard: Guard,
     /// On only when the settings file says `debug=on`.
     pub(crate) is_debug: bool,
+    /// Refused under the system keyboard, which lets the console sleep.
+    pub(crate) writes: bool,
     pub(crate) run: Run,
 }
 
 impl Route {
     const fn new(methods: &'static [Method], pattern: Pattern, run: Run) -> Route {
-        Route { methods, pattern, access: Access::Pin, guard: Guard::Nothing, is_debug: false, run }
+        Route { methods, pattern, access: Access::Pin, guard: Guard::Nothing, is_debug: false, writes: false, run }
     }
 
     const fn api(name: &'static str, methods: &'static [Method], handler: Handler) -> Route {
@@ -106,6 +108,10 @@ impl Route {
 
     const fn debug(self) -> Route {
         Route { is_debug: true, ..self }
+    }
+
+    const fn writing(self) -> Route {
+        Route { writes: true, ..self }
     }
 
     const fn with(self, access: Access) -> Route {
@@ -136,14 +142,14 @@ pub(crate) const ROUTES: &[Route] = &[
     Route::api("log", GET, status::log),
     Route::api("hash", GET, files::hash),
     Route::api("debug/zeros", GET, debug::zeros).debug(),
-    Route::api("debug/null", &[Method::Put], debug::null).debug(),
+    Route::api("debug/null", &[Method::Put], debug::null).debug().writing(),
     Route::api("debug/tune", &[Method::Get, Method::Post], debug::tune).debug(),
-    Route::api("debug/card", POST, debug::card).debug(),
+    Route::api("debug/card", POST, debug::card).debug().writing(),
     Route::api("debug/internet", POST, debug::internet).debug(),
     Route::api("debug/speed", GET, debug::page).debug(),
     Route::api("cancel", POST, status::cancel),
     Route::api("launch", POST, titles::launch),
-    Route::api("backup", POST, titles::back_up),
+    Route::api("backup", POST, titles::back_up).writing(),
     Route::api("backups", GET, backups::list),
     Route::api("backups/zip", GET, backups::zip),
     Route::api("reboot", POST, titles::reboot),
@@ -155,26 +161,26 @@ pub(crate) const ROUTES: &[Route] = &[
     Route::api("remote/input", POST, remote::input),
     Route::api("when_done", POST, status::when_done),
     Route::api("undo", GET, undo::list),
-    Route::api("undo/restore", POST, undo::restore),
-    Route::api("undo/forget", POST, undo::forget),
+    Route::api("undo/restore", POST, undo::restore).writing(),
+    Route::api("undo/forget", POST, undo::forget).writing(),
     Route::api("part", PART, files::part),
-    Route::api("install", POST, install::http::post),
-    Route::api("extract", POST, files::extract),
-    Route::new(&[Method::Put], Pattern::Prefix("install/"), Run::Handler(install::http::put)),
+    Route::api("install", POST, install::http::post).writing(),
+    Route::api("extract", POST, files::extract).writing(),
+    Route::new(&[Method::Put], Pattern::Prefix("install/"), Run::Handler(install::http::put)).writing(),
     Route::new(PART, Pattern::Prefix("install/"), Run::Handler(install::http::part)),
     Route::new(&[Method::Delete], Pattern::Prefix("titles/"), Run::Handler(titles::remove)),
     Route::api("session", POST, auth::sign_in_script).with(Access::SignIn),
     Route::api("session/end", POST, auth::sign_out).with(Access::Open),
     Route::files(&[Method::Options], Guard::Nothing, Run::Options),
     Route::files(READ, Guard::Nothing, Run::Handler(dav::get)),
-    Route::files(&[Method::Put], Guard::Change, Run::Handler(dav::store)),
-    Route::files(&[Method::Delete], Guard::Change, Run::Handler(dav::delete)),
-    Route::files(&[Method::Mkcol], Guard::Change, Run::Handler(dav::make_dir)),
-    Route::files(&[Method::Move], Guard::Change, Run::Handler(dav::transfer)),
-    Route::files(&[Method::Copy], Guard::Copy, Run::Handler(dav::transfer)),
+    Route::files(&[Method::Put], Guard::Change, Run::Handler(dav::store)).writing(),
+    Route::files(&[Method::Delete], Guard::Change, Run::Handler(dav::delete)).writing(),
+    Route::files(&[Method::Mkcol], Guard::Change, Run::Handler(dav::make_dir)).writing(),
+    Route::files(&[Method::Move], Guard::Change, Run::Handler(dav::transfer)).writing(),
+    Route::files(&[Method::Copy], Guard::Copy, Run::Handler(dav::transfer)).writing(),
     Route::files(&[Method::Propfind], Guard::Nothing, Run::Handler(dav::propfind)),
     Route::files(&[Method::Proppatch], Guard::Change, Run::Handler(dav::proppatch)),
-    Route::files(&[Method::Lock], Guard::Change, Run::Handler(dav::lock)),
+    Route::files(&[Method::Lock], Guard::Change, Run::Handler(dav::lock)).writing(),
     Route::files(&[Method::Unlock], Guard::Nothing, Run::Handler(dav::unlock)),
 ];
 
@@ -247,6 +253,34 @@ mod tests {
                 .filter(|route| route.guard != Guard::Nothing)
                 .all(|route| route.pattern.area() == Area::Files)
         );
+    }
+
+    #[test]
+    fn what_writes_is_named_and_so_is_every_other_change() {
+        let changing = ROUTES.iter().filter(|route| {
+            let reads = [Method::Get, Method::Head, Method::Options, Method::Propfind];
+            route.methods.iter().any(|method| !reads.contains(method))
+        });
+        let (writing, others): (Vec<&Route>, Vec<&Route>) = changing.partition(|route| route.writes);
+        let named = |routes: &[&Route]| -> Vec<String> {
+            let name = |route: &&Route| match route.pattern {
+                Pattern::Name(name) | Pattern::Prefix(name) => name.to_string(),
+                Pattern::Any(_) => route.methods.iter().map(|method| method.as_str()).collect(),
+            };
+            routes.iter().map(name).collect()
+        };
+        let files = ["PUT", "DELETE", "MKCOL", "MOVE", "COPY", "LOCK"];
+        let api =
+            ["debug/null", "debug/card", "backup", "undo/restore", "undo/forget", "install", "extract", "install/"];
+        assert_eq!(named(&writing), [api.as_slice(), &files].concat());
+        // Small notes, orders, and what ends or reads.
+        let small =
+            ["titles", "play_later", "play_later", "debug/tune", "debug/internet", "cancel", "launch", "reboot"];
+        let rest =
+            ["poweroff", "web_theme", "screens", "remote/frame", "remote/input", "when_done", "part", "install/"];
+        let last = ["titles/", "session", "session/end", "PROPPATCH", "UNLOCK"];
+        assert_eq!(named(&others), [small.as_slice(), &rest, &last].concat());
+        assert!(ROUTES.iter().filter(|route| route.writes).all(|route| route.access == Access::Pin));
     }
 
     #[test]

@@ -184,13 +184,13 @@ impl Nav {
 
     /// The system keyboard on the line, unless work writes.
     fn system_input(&self, app: &App) -> Option<TextInput> {
+        let line = self.typing.as_ref()?.board.line.as_ref()?;
         // It lets the console sleep, which cuts a write short.
-        if app.state.is_writing() {
+        let Some(open) = app.state.open_keyboard() else {
             app.refusals.toast(Toast::KeyboardWaits, &[]);
             return None;
-        }
-        let line = self.typing.as_ref()?.board.line.as_ref()?;
-        Some(TextInput { hint: line.hint, initial: line.text.clone(), most: line.room() })
+        };
+        Some(TextInput { hint: line.hint, initial: line.text.clone(), most: line.room(), open })
     }
 
     /// Narrows the list by a search as it stands.

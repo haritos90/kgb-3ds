@@ -183,6 +183,7 @@ fn dispatch<'a>(
         Guard::Copy => vfs::refuse_copy(runtime, argument)?,
         Guard::Nothing => {}
     }
+    let _writing = route.writes.then(|| runtime.state.admit_writing()).transpose()?;
     match route.run {
         Run::Handler(handler) => handler(runtime, request, connection, argument),
         Run::Options => Ok(dav::options(routes::allowed(area, argument, runtime.state.settings().is_debug))),

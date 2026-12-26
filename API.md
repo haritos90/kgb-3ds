@@ -651,6 +651,8 @@ Where the server differs from the standard:
 
 ### Refusals of changes
 
+While the console's own system keyboard is open, the console may sleep at any moment and cut a write short. Until it closes, every request that writes answers 503 `keyboard_open`: `PUT`, `DELETE`, `MKCOL`, `MOVE`, `COPY` and `LOCK` of a path, `POST /:api/install`, `PUT /:api/install/{name}`, `POST /:api/extract`, `POST /:api/backup`, `POST /:api/undo/restore`, `POST /:api/undo/forget`, `PUT /:api/debug/null` and `POST /:api/debug/card`. Nothing was changed, and the same request works once the keyboard has closed; a paused upload keeps what it holds for its two minutes. While such a request runs, the system keyboard does not open.
+
 `PUT`, `DELETE`, `MKCOL`, `MOVE`, `PROPPATCH` and `LOCK` are refused before they run, and `MOVE` and `COPY` refuse their destination too, and so do `POST /:api/install` with `delete=1`, `GET /:api/part`, `POST /:api/part`, `DELETE /:api/part` and the new folder of `POST /:api/extract`:
 
 | Where | Answer |
@@ -872,6 +874,7 @@ Every failure has a `code` and a status. `error` is the English text of the defa
 | `certificates_missing` | 500 | Console certificates not found |
 | `closing` | 503 | Console is closing |
 | `app_in_background` | 503 | An install cannot begin while KGB is behind the HOME Menu |
+| `keyboard_open` | 503 | Nothing is written while the system keyboard is open on the console |
 | `no_wifi` | 503 | No Wi-Fi |
 | `no_dns_server` | 503 | No DNS server |
 | `no_thread` | 503 | No thread free |

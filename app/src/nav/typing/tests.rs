@@ -132,6 +132,7 @@ fn the_system_keyboard_takes_the_line_and_gives_it_back() {
     type_by_touch(&mut bench, "al");
     let Flow::Type(input) = tap(&mut bench, KeyAction::System) else { panic!("no system keyboard") };
     assert_eq!((input.hint, input.initial.as_str()), ("Search", "al"));
+    drop(input);
     bench.nav.typed(None);
     assert_eq!(text(&bench), "al", "cancelled, it changes nothing");
     tap(&mut bench, KeyAction::System);

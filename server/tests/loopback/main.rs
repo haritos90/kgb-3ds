@@ -51,6 +51,7 @@ mod speed;
 mod spellings;
 mod status;
 mod store;
+mod system_keyboard;
 mod ticket_abuse;
 mod tickets;
 mod title_room;

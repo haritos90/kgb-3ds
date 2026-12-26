@@ -141,6 +141,7 @@ const BOTTOM_GROUPS: &[BottomGroup] = &[
 pub fn tops() -> Vec<(&'static str, TopScreen)> {
     let all = vec![
         ("log-types", log::top_screen(log::TYPES, 0, log::TYPES.len())),
+        ("log-refused", log::top_screen(log::REFUSED, 0, log::REFUSED.len())),
         ("system", system_top()),
         ("system-old", system_old_top()),
         ("settings-date", settings_top()),

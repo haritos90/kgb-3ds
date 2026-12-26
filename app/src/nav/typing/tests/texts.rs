@@ -154,6 +154,10 @@ fn the_system_keyboard_waits_for_all_writing_work_and_says_so() {
     let Flow::Type(input) = tap(&mut bench, KeyAction::System) else { panic!("no system keyboard") };
     assert_eq!((input.hint, input.initial.as_str()), ("Name", "quarrys.cia"));
     assert!(bench.toast().is_none());
+    // Its text goes with it, however it was left.
+    assert!(bench.app.state.open_keyboard().is_none(), "it holds work back while it is open");
+    drop(input);
+    assert!(bench.app.state.open_keyboard().is_some());
 }
 
 #[test]

@@ -385,6 +385,9 @@ impl Loop {
                 self.keep_home();
                 let (primed, limit) = (input.primed(), input.limit());
                 let text = plat::screen::ask_text(&self.apt, &self.graphics, input.hint, primed, limit);
+                // Work held back counts by now, so sleep waits first.
+                self.guard_work(Instant::now());
+                drop(input.open);
                 self.nav.typed(text);
                 self.screens.forget();
             }

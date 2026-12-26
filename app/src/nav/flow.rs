@@ -1,5 +1,6 @@
 //! What the tabs and the navigator ask of each other.
 
+use server::state::OpenKeyboard;
 use ui::Label;
 use ui::model::LineField;
 
@@ -28,6 +29,8 @@ pub struct TextInput {
     pub initial: String,
     /// The most UTF-16 units the line takes.
     pub most: usize,
+    /// Holds writing work back until it drops.
+    pub open: OpenKeyboard,
 }
 
 impl TextInput {
@@ -87,7 +90,15 @@ pub(super) enum Effect {
 
 #[cfg(test)]
 mod tests {
+    use server::config::Settings;
+    use server::state::State;
+
     use super::TextInput;
+
+    fn input(initial: &str, most: usize) -> TextInput {
+        let open = State::new(Settings::default()).open_keyboard().unwrap();
+        TextInput { hint: "", initial: initial.into(), most, open }
+    }
 
     /// What the keyboard opens with: one unit per byte, ended.
     fn opened(text: &str) -> String {
@@ -99,14 +110,13 @@ mod tests {
     #[test]
     fn the_keyboard_opens_empty_or_with_the_whole_text() {
         for initial in ["", "a", "https://", "save.bin", "\u{e9}", "\u{65b0}\u{ff7}", "\u{1f600}"] {
-            let input = TextInput { hint: "", initial: initial.into(), most: 255 };
-            assert_eq!(opened(&input.primed()), initial);
+            assert_eq!(opened(&input(initial, 255).primed()), initial);
         }
     }
 
     #[test]
     fn the_keyboard_takes_the_line_s_most_and_the_text_it_opens_with() {
-        let limit = |initial: &str, most| TextInput { hint: "", initial: initial.into(), most }.limit();
+        let limit = |initial: &str, most| input(initial, most).limit();
         assert_eq!(limit("quarry.cia", 255), 255);
         assert_eq!(limit(&"\u{65b0}".repeat(100), 255), 300, "its bytes");
         assert_eq!(limit("", usize::MAX), u16::MAX);

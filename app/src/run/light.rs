@@ -149,7 +149,7 @@ impl Loop {
         !plat::is_close_ordered()
     }
 
-    /// The keyboard has the screens; installs may begin meanwhile.
+    /// The keyboard has the screens; work may begin after it.
     pub(super) fn keep_home(&mut self) {
         let (_, mut console) = self.lights();
         console.guard_home(true);

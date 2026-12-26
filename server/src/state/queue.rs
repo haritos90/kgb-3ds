@@ -78,7 +78,8 @@ impl<T> Queue<T> {
 impl State {
     /// Whether anything writes, or waits behind a long job.
     pub fn is_writing_or_queued(&self) -> bool {
-        self.with_transfers(|rows| rows.iter().any(|row| row.writes() || (row.is_queued() && !row.is_cancelled())))
+        let is_one = |row: &Arc<Transfer>| row.writes() || (row.is_queued() && !row.is_cancelled());
+        self.is_starting() || self.with_transfers(|rows| rows.iter().any(is_one))
     }
 }
 
