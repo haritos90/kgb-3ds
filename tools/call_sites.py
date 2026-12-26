@@ -414,16 +414,6 @@ class Walk:
         """Whether a value's part is the number 0."""
         return what == "made" and re.match(r"mov\w* \w+, #0$", self.lines[of]) is not None
 
-    def constants(self, values):
-        """The words of the code that `values` can be, a constant added or not."""
-        found, seen, todo = set(), set(), {*values}
-        while todo:
-            told = self.sources(todo) - seen
-            seen |= told
-            found |= {of for what, of, *_ in told if what == "word"}
-            todo = {of for what, of, *_ in told if what == "sum"}
-        return found
-
 
 def classify(code, words, funcs):
     """`(address, kinds, functions named)` for each call through a pointer in `code`."""

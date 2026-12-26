@@ -13,6 +13,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import check_stacks
 import elf_read
+import libraries
 import panics
 import stack_rules
 from test_call_sites import function
@@ -259,6 +260,14 @@ class AfterPanic(unittest.TestCase):
         errors, _ = self.verdict(names=names, symbols=symbols, **(base | {"standing": (*BODIES["standing"], f"bl {to('display')}")}))
         self.assertEqual(errors, [f"what aptExit calls through a pointer is not known: {STANDING} keeps one that is not followed"])
 
+    def test_what_a_thread_drops_as_it_ends_counts_where_it_is_deeper_than_the_work(self):
+        names = {"cleanup": libraries.ENDS_THREAD, "display": libraries.MAKES_KEY, "open": libraries.RUNS_LIST, "files": libraries.LISTS}
+        lists = ("ldr r1, [pc, #8]", f"bl {to('display')}", "ldr r1, [pc, #4]", f"b {to('files')}", f".word 0x{AT['open']:08x}", f".word 0x{AT['other']:08x}")
+        base = {"main": (*BODIES["main"], *lists), "cleanup": ("sub sp, sp, #8", "blx r3"), "open": ("sub sp, sp, #32", "blx r3"), "files": ("bx lr",)}
+        for size in (2000, 0):
+            errors, _ = self.verdict(names=names, **base, other=(f"sub sp, sp, #{size}",))
+            self.assertEqual((errors, self.threads["Standing"]), ([], 2048 + 16 + 8 + 32 + size))
+
     def test_a_librarys_own_thread_is_held_to_the_stack_that_the_library_gives_it(self):
         names = {"files": "aptInit", "display": "threadCreate", "cleanup": "aptEventHandler", "open": stack_rules.THREAD_BASE[0]}
         starts = ("ldr r0, [pc, #4]", "mov r2, #4096", f"bl {to('display')}", f".word 0x{AT['cleanup']:08x}")
@@ -371,9 +380,14 @@ class AfterPanic(unittest.TestCase):
 
     def test_an_error_made_elsewhere_can_be_in_any_message(self):
         deep = {"debug": ("sub sp, sp, #200",), "display": ("sub sp, sp, #40",)}
-        for methods, cost in ((("debug", "display", "other"), 200), (("other", "display"), 40), (("debug",), 0), (("debug", ANY, "other"), 0), (("other", "light"), 0)):
+        for methods, cost in ((("debug", "display", "other"), 200), (("other", "display", "debug"), 200), (("other", "display"), 40), (("debug",), 0), (("debug", ANY, "other"), 0), (("other", "light"), 0)):
             self.verdict(tables={0x500100: methods}, **deep)
             self.assertEqual((self.message, self.on_screen), (ENTRY + MESSAGE + cost,) * 2, methods)
+        # Code of another thread can hold it, but not as a number.
+        place = AT["cleanup"] + 4
+        for numbers, cost in ((), 200), ([place], 0):
+            self.verdict(plain=("debug",), cleanup=("bx lr", f".word 0x{PLAIN:08x}"), numbers=numbers, **deep)
+            self.assertEqual(self.message, ENTRY + MESSAGE + cost)
         # What starts the next object is no method.
         self.verdict(tables={PLAIN - 16: ("debug",)}, **deep)
         self.assertEqual(self.message, ENTRY + MESSAGE)
