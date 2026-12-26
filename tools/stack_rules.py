@@ -234,6 +234,11 @@ THREAD_BASE = (
 )
 
 
+# What reads a `dyn Source` or hands one on, each under `server`.
+SOURCE_READERS = ("cci::", "dav::", "homebrew::update::", "install::Installer>", "install::errand::", "install::http::", "install::link::going::")
+SOURCE_READERS += ("install::link::read_head", "install::link::start::", "install::prefix::", "install::run::", "pump::", "store::fetch::")
+SOURCE_READERS += ("store::run::", "upload::")
+
 # Non-chaining dynamic-dispatch rules: (trait_marker, caller_predicate).
 # The costly traits list their callers; a test finds those left out.
 TRAIT_DISPATCH = (
@@ -248,6 +253,7 @@ TRAIT_DISPATCH = (
         and "Output>" not in n,
     ),
     (" as server::x509::verify::Verify>", lambda n: "server::x509::" in n and "Verify>" not in n),
+    (" as server::pump::Source>", lambda n: is_above_platform(n) and any(f"server::{k}" in n for k in SOURCE_READERS)),
     (" as server::archive::Target>", lambda n: any(f"server::archive::{k}" in n for k in ("rar::extract", "sevenz::extract", "zip::extract", "unpack", "wants"))),
     (
         " as app::platform::Download>",

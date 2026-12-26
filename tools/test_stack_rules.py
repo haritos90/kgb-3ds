@@ -84,6 +84,14 @@ class TraitCallers(unittest.TestCase):
             self.assertTrue(callers, marker)
             self.assertEqual([name for name in callers if not rules[marker](name)], [], marker)
 
+    def test_every_reader_of_a_source_is_in_its_list(self):
+        may_call = dict(stack_rules.TRAIT_DISPATCH)[" as server::pump::Source>"]
+        ask = r"\bdyn (?:\w+::)*Source\b|\bpump::upload|\bPrefix::read|\bput\(runtime|\.install_from\("
+        callers = [(module, name) for module, body in shipped_functions() for name in callers_in(body, ask)]
+        self.assertGreaterEqual(len(callers), 25)
+        missed = [f"{module}::{name}" for module, name in callers if not may_call(f"{module}::{name}") and not may_call(f"<{module}::Installer>::{name}")]
+        self.assertEqual(missed, [])
+
     def test_every_update_worker_may_call_a_download(self):
         may_call = dict(stack_rules.TRAIT_DISPATCH)[" as app::platform::Download>"]
         roots = [root for root, _, _, budget in stack_rules.CLOSURE_RULES if budget == "Worker::UpdateCheck"]
@@ -281,6 +289,8 @@ class ClosureRules(unittest.TestCase):
         "server::x509::path::walk",
         "app::homebrew::run::go",
         "<server::vfs::Served as server::platform::fs::Fs>::stat",
+        "<server::http::connection::Connection as server::pump::Source>::pull",
+        "server::pump::upload::fill_block",
         "<server::archive::Destination as server::archive::Target>::file",
         "server::archive::unpack",
         "server::archive::zip::extract::{closure#2}",
